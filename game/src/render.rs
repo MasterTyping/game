@@ -8,13 +8,25 @@ use glam::{Mat4, Vec3, Vec4};
 use wgpu::*;
 use winit::window::Window;
 
-use crate::shapes::{self, Vertex};
+use crate::shapes::{self, Meshes, TEXTURE_SIZE, Vertex};
 
 // `Instance::material` 값. 셰이더와 같아야 한다.
 pub const PLAIN: u32 = 0;
 pub const TERRAIN: u32 = 1;
 pub const SKY: u32 = 2;
 pub const GLOW: u32 = 3;
+/// 바람에 흔들린다.
+pub const GRASS: u32 = 4;
+pub const CRYSTAL: u32 = 5;
+pub const WOOD: u32 = 6;
+pub const STONE: u32 = 7;
+pub const CLIFF: u32 = 8;
+
+/// 해가 있는 방향.
+const SUN: Vec3 = Vec3::new(0.42, 0.80, 0.43);
+const SHADOW_SIZE: u32 = 2048;
+/// 그림자를 그리는 범위의 절반(m). 넓을수록 흐려진다.
+const SHADOW_REACH: f32 = 50.0;
 
 const DEPTH: TextureFormat = TextureFormat::Depth32Float;
 const SAMPLES: u32 = 4;
@@ -25,6 +37,7 @@ const FOV_Y: f32 = 55.0;
 /// 분할 화면 사이의 간격(픽셀).
 const DIVIDER: f32 = 6.0;
 const MAX_INSTANCES: usize = 16384;
+const MAX_BONES: usize = 256;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -32,75 +45,145 @@ pub struct Instance {
     pub model: Mat4,
     pub color: Vec4,
     pub material: u32,
+    /// `Frame::bones`에서 이 도형의 첫 뼈가 있는 자리 + 1. 0이면 뼈가 없다.
+    pub bones: u32,
     /// `Shape`를 숫자로 바꾼 값. 셰이더는 쓰지 않는다.
     pub shape: u32,
-    pub pad: [u32; 2],
+    pub pad: u32,
 }
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct Scene {
     view_proj: Mat4,
+    sun_view_proj: Mat4,
+    /// w는 시각(초).
     eye: Vec4,
+    sun: Vec4,
+}
+
+/// 한 번에 그릴 것.
+pub struct Frame {
+    /// 화면마다 눈과 바라보는 곳. 화면을 세로로 나눠 그린다.
+    pub views: Vec<(Vec3, Vec3)>,
+    /// 같은 도형이 이어져 있을수록 빠르고, 반투명한 것은 맨 뒤에 있어야 한다.
+    pub instances: Vec<Instance>,
+    pub bones: Vec<Mat4>,
+    /// 시각(초).
+    pub time: f32,
+}
+
+/// 분할 화면 하나가 쓰는 것.
+struct View {
+    scene: Buffer,
+    shadow: TextureView,
+    shadow_group: BindGroup,
+    main_group: BindGroup,
 }
 
 pub struct Renderer {
-    surface: Surface<'static>,
+    /// 그림 파일로 저장할 때는 창이 없다.
+    surface: Option<Surface<'static>>,
     device: Device,
     queue: Queue,
     config: SurfaceConfiguration,
     pipeline: RenderPipeline,
-    /// 분할 화면마다 하나씩.
-    scenes: [(Buffer, BindGroup); 2],
+    shadow_pipeline: RenderPipeline,
+    views: [View; 2],
     vertices: Buffer,
     /// 도형마다 `vertices`에서 차지하는 범위.
     shapes: Vec<Range<u32>>,
     instances: Buffer,
+    bones: Buffer,
     color: TextureView,
     depth: TextureView,
 }
 
 impl Renderer {
-    pub fn new(window: Arc<Window>) -> Self {
-        let size = window.inner_size();
+    /// 창이 없으면 `capture`로만 그린다.
+    pub fn new(window: Option<Arc<Window>>, width: u32, height: u32) -> Self {
         let instance = wgpu::Instance::new(InstanceDescriptor::new_without_display_handle());
-        let surface = instance.create_surface(window).expect("화면 표면을 만들 수 없습니다");
+        let surface = window.map(|w| instance.create_surface(w).expect("화면 표면을 만들 수 없습니다"));
         let adapter = pollster::block_on(instance.request_adapter(&RequestAdapterOptions {
             power_preference: PowerPreference::HighPerformance,
-            compatible_surface: Some(&surface),
+            compatible_surface: surface.as_ref(),
             ..Default::default()
         }))
         .expect("사용할 수 있는 GPU가 없습니다");
         println!("GPU: {}", adapter.get_info().name);
         let (device, queue) = pollster::block_on(adapter.request_device(&DeviceDescriptor::default()))
             .expect("GPU 장치를 열 수 없습니다");
-        let config = surface
-            .get_default_config(&adapter, size.width.max(1), size.height.max(1))
-            .expect("GPU가 이 창을 지원하지 않습니다");
-        surface.configure(&device, &config);
+        let (width, height) = (width.max(1), height.max(1));
+        let config = match &surface {
+            Some(surface) => {
+                let config =
+                    surface.get_default_config(&adapter, width, height).expect("GPU가 이 창을 지원하지 않습니다");
+                surface.configure(&device, &config);
+                config
+            }
+            None => SurfaceConfiguration {
+                usage: TextureUsages::RENDER_ATTACHMENT,
+                format: TextureFormat::Rgba8UnormSrgb,
+                color_space: Default::default(),
+                width,
+                height,
+                present_mode: PresentMode::Fifo,
+                desired_maximum_frame_latency: 2,
+                alpha_mode: Default::default(),
+                view_formats: vec![],
+            },
+        };
 
         let shader = device.create_shader_module(include_wgsl!("shader.wgsl"));
+        let vertex_buffers = [
+            Some(VertexBufferLayout {
+                array_stride: size_of::<Vertex>() as u64,
+                step_mode: VertexStepMode::Vertex,
+                attributes: &vertex_attr_array![
+                    0 => Float32x3, 1 => Float32x3, 8 => Float32x3, 9 => Float32x2, 10 => Uint32,
+                    11 => Uint8x4, 12 => Unorm8x4
+                ],
+            }),
+            Some(VertexBufferLayout {
+                array_stride: size_of::<Instance>() as u64,
+                step_mode: VertexStepMode::Instance,
+                attributes: &vertex_attr_array![
+                    2 => Float32x4, 3 => Float32x4, 4 => Float32x4, 5 => Float32x4,
+                    6 => Float32x4, 7 => Uint32, 13 => Uint32
+                ],
+            }),
+        ];
+        let shadow_pipeline = device.create_render_pipeline(&RenderPipelineDescriptor {
+            label: None,
+            layout: None,
+            vertex: VertexState {
+                module: &shader,
+                entry_point: Some("vs_shadow"),
+                compilation_options: Default::default(),
+                buffers: &vertex_buffers,
+            },
+            primitive: PrimitiveState::default(),
+            depth_stencil: Some(DepthStencilState {
+                format: DEPTH,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(CompareFunction::Less),
+                stencil: Default::default(),
+                // 면이 자기 그림자에 얼룩지지 않게 민다.
+                bias: DepthBiasState { constant: 2, slope_scale: 2.0, clamp: 0.0 },
+            }),
+            multisample: Default::default(),
+            fragment: None,
+            multiview_mask: None,
+            cache: None,
+        });
         let pipeline = device.create_render_pipeline(&RenderPipelineDescriptor {
             label: None,
             layout: None,
             vertex: VertexState {
                 module: &shader,
-                entry_point: None,
+                entry_point: Some("vs"),
                 compilation_options: Default::default(),
-                buffers: &[
-                    Some(VertexBufferLayout {
-                        array_stride: size_of::<Vertex>() as u64,
-                        step_mode: VertexStepMode::Vertex,
-                        attributes: &vertex_attr_array![0 => Float32x3, 1 => Float32x3, 8 => Float32x3],
-                    }),
-                    Some(VertexBufferLayout {
-                    array_stride: size_of::<Instance>() as u64,
-                    step_mode: VertexStepMode::Instance,
-                    attributes: &vertex_attr_array![
-                        2 => Float32x4, 3 => Float32x4, 4 => Float32x4, 5 => Float32x4,
-                        6 => Float32x4, 7 => Uint32
-                    ],
-                })],
+                buffers: &vertex_buffers,
             },
             primitive: PrimitiveState::default(),
             depth_stencil: Some(DepthStencilState {
@@ -132,21 +215,56 @@ impl Renderer {
                 mapped_at_creation: false,
             })
         };
-        let (mesh, shapes) = shapes::build();
+        let Meshes { vertices: mesh, ranges: shapes, textures } = shapes::build();
         let vertices = buffer(size_of_val(&mesh[..]), BufferUsages::VERTEX);
         queue.write_buffer(&vertices, 0, bytemuck::cast_slice(&mesh));
         let instances = buffer(size_of::<Instance>() * MAX_INSTANCES, BufferUsages::VERTEX);
-        let scenes = std::array::from_fn(|_| {
+        let bones = buffer(size_of::<Mat4>() * MAX_BONES, BufferUsages::STORAGE);
+        let pictures = upload(&device, &queue, textures);
+        let picture_sampler = device.create_sampler(&SamplerDescriptor {
+            address_mode_u: AddressMode::Repeat,
+            address_mode_v: AddressMode::Repeat,
+            mag_filter: FilterMode::Linear,
+            min_filter: FilterMode::Linear,
+            mipmap_filter: MipmapFilterMode::Linear,
+            // 비스듬히 보는 바닥이 뭉개지지 않게 한다.
+            anisotropy_clamp: 8,
+            ..Default::default()
+        });
+        let shadow_sampler = device.create_sampler(&SamplerDescriptor {
+            mag_filter: FilterMode::Linear,
+            min_filter: FilterMode::Linear,
+            compare: Some(CompareFunction::LessEqual),
+            ..Default::default()
+        });
+        let views = std::array::from_fn(|_| {
             let scene = buffer(size_of::<Scene>(), BufferUsages::UNIFORM);
-            let bind_group = device.create_bind_group(&BindGroupDescriptor {
+            let usage = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
+            let shadow = target(&device, SHADOW_SIZE, SHADOW_SIZE, 1, DEPTH, usage);
+            let shadow_group = device.create_bind_group(&BindGroupDescriptor {
+                label: None,
+                layout: &shadow_pipeline.get_bind_group_layout(0),
+                entries: &[
+                    BindGroupEntry { binding: 0, resource: scene.as_entire_binding() },
+                    BindGroupEntry { binding: 5, resource: bones.as_entire_binding() },
+                ],
+            });
+            let main_group = device.create_bind_group(&BindGroupDescriptor {
                 label: None,
                 layout: &pipeline.get_bind_group_layout(0),
-                entries: &[BindGroupEntry { binding: 0, resource: scene.as_entire_binding() }],
+                entries: &[
+                    BindGroupEntry { binding: 0, resource: scene.as_entire_binding() },
+                    BindGroupEntry { binding: 1, resource: BindingResource::TextureView(&shadow) },
+                    BindGroupEntry { binding: 2, resource: BindingResource::Sampler(&shadow_sampler) },
+                    BindGroupEntry { binding: 3, resource: BindingResource::TextureView(&pictures) },
+                    BindGroupEntry { binding: 4, resource: BindingResource::Sampler(&picture_sampler) },
+                    BindGroupEntry { binding: 5, resource: bones.as_entire_binding() },
+                ],
             });
-            (scene, bind_group)
+            View { scene, shadow, shadow_group, main_group }
         });
         let (color, depth) = targets(&device, &config);
-        Self { surface, device, queue, config, pipeline, scenes, vertices, shapes, instances, color, depth }
+        Self { surface, device, queue, config, pipeline, shadow_pipeline, views, vertices, shapes, instances, bones, color, depth }
     }
 
     pub fn resize(&mut self, width: u32, height: u32) {
@@ -155,43 +273,115 @@ impl Renderer {
             return;
         }
         (self.config.width, self.config.height) = (width, height);
-        self.surface.configure(&self.device, &self.config);
+        if let Some(surface) = &self.surface {
+            surface.configure(&self.device, &self.config);
+        }
         (self.color, self.depth) = targets(&self.device, &self.config);
     }
 
-    /// 같은 도형이 이어져 있을수록 빠르다. 시점(눈, 바라보는 곳)마다 화면을 세로로 나눠 그린다. 그릴 수 없는 상태면 `false`.
-    pub fn draw(&mut self, views: &[(Vec3, Vec3)], instances: &[Instance]) -> bool {
-        let (frame, stale) = match self.surface.get_current_texture() {
+    /// 창에 그린다. 그릴 수 없는 상태면 `false`.
+    pub fn draw(&mut self, scene: &Frame) -> bool {
+        let Some(surface) = &self.surface else { return false };
+        let (frame, stale) = match surface.get_current_texture() {
             CurrentSurfaceTexture::Success(frame) => (frame, false),
             CurrentSurfaceTexture::Suboptimal(frame) => (frame, true),
             CurrentSurfaceTexture::Outdated | CurrentSurfaceTexture::Lost => {
-                self.surface.configure(&self.device, &self.config);
+                surface.configure(&self.device, &self.config);
                 return false;
             }
             _ => return false,
         };
+        let commands = self.render(&frame.texture.create_view(&Default::default()), scene);
+        self.queue.submit([commands.finish()]);
+        self.queue.present(frame);
+        if stale {
+            surface.configure(&self.device, &self.config);
+        }
+        true
+    }
 
+    /// 창 없이 그린 그림을 돌려준다.
+    pub fn capture(&self, frame: &Frame) -> image::RgbaImage {
+        let (width, height) = (self.config.width, self.config.height);
+        let size = Extent3d { width, height, depth_or_array_layers: 1 };
+        let texture = self.device.create_texture(&TextureDescriptor {
+            label: None,
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: TextureDimension::D2,
+            format: self.config.format,
+            usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        // GPU는 한 줄을 256바이트 단위로 맞춰 내보낸다.
+        let row = (width * 4).next_multiple_of(COPY_BYTES_PER_ROW_ALIGNMENT);
+        let buffer = self.device.create_buffer(&BufferDescriptor {
+            label: None,
+            size: u64::from(row * height),
+            usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut commands = self.render(&texture.create_view(&Default::default()), frame);
+        commands.copy_texture_to_buffer(
+            texture.as_image_copy(),
+            TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None },
+            },
+            size,
+        );
+        self.queue.submit([commands.finish()]);
+        buffer.map_async(MapMode::Read, .., |result| result.expect("그림을 읽을 수 없습니다"));
+        self.device.poll(PollType::wait_indefinitely()).expect("GPU가 응답하지 않습니다");
+        let data = buffer.get_mapped_range(..).expect("그림을 읽을 수 없습니다");
+        let pixels = data.chunks(row as usize).flat_map(|line| &line[..width as usize * 4]).copied().collect();
+        image::RgbaImage::from_raw(width, height, pixels).expect("그림 크기가 맞지 않습니다")
+    }
+
+    fn render(&self, screen: &TextureView, frame: &Frame) -> CommandEncoder {
+        let Frame { views, instances, bones, time } = frame;
+        self.queue.write_buffer(&self.bones, 0, bytemuck::cast_slice(bones));
         let height = self.config.height as f32;
         let gaps = DIVIDER * (views.len() - 1) as f32;
         let width = ((self.config.width as f32 - gaps) / views.len() as f32).max(1.0);
         let aspect = width / height;
         let half = (FOV_Y / 2.0).to_radians().tan() * (MIN_ASPECT / aspect).max(1.0);
         let projection = glam::camera::rh::proj::directx::perspective(half.atan() * 2.0, aspect, 0.1, 8000.0);
-        for (&(eye, target), (buffer, _)) in views.iter().zip(&self.scenes) {
+        for (&(eye, target), View { scene: buffer, .. }) in views.iter().zip(&self.views) {
             let view = glam::camera::rh::view::look_at_mat4(eye, target, Vec3::Y);
-            let scene = Scene { view_proj: projection * view, eye: eye.extend(1.0) };
+            let scene = Scene {
+                view_proj: projection * view,
+                sun_view_proj: sun_view(eye, target),
+                eye: eye.extend(*time),
+                sun: SUN.normalize().extend(0.0),
+            };
             self.queue.write_buffer(buffer, 0, bytemuck::bytes_of(&scene));
         }
         self.queue.write_buffer(&self.instances, 0, bytemuck::cast_slice(instances));
 
-        let screen = frame.texture.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&Default::default());
+        let solid = instances.partition_point(|i| i.color.w >= 1.0);
+        for view in &self.views[..views.len()] {
+            let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
+                depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
+                    view: &view.shadow,
+                    depth_ops: Some(Operations { load: LoadOp::Clear(1.0), store: StoreOp::Store }),
+                    stencil_ops: None,
+                }),
+                ..Default::default()
+            });
+            pass.set_pipeline(&self.shadow_pipeline);
+            pass.set_bind_group(0, &view.shadow_group, &[]);
+            self.draw_shapes(&mut pass, &instances[..solid]);
+        }
         {
             let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
                 color_attachments: &[Some(RenderPassColorAttachment {
                     view: &self.color,
                     depth_slice: None,
-                    resolve_target: Some(&screen),
+                    resolve_target: Some(screen),
                     ops: Operations {
                         load: LoadOp::Clear(Color::BLACK),
                         store: StoreOp::Discard,
@@ -205,43 +395,101 @@ impl Renderer {
                 ..Default::default()
             });
             pass.set_pipeline(&self.pipeline);
-            pass.set_vertex_buffer(0, self.vertices.slice(..));
-            pass.set_vertex_buffer(1, self.instances.slice(..));
-            for (i, (_, bind_group)) in self.scenes.iter().enumerate().take(views.len()) {
+            for (i, view) in self.views.iter().enumerate().take(views.len()) {
                 pass.set_viewport(i as f32 * (width + DIVIDER), 0.0, width, height, 0.0, 1.0);
-                pass.set_bind_group(0, bind_group, &[]);
-                let mut start = 0;
-                for run in instances.chunk_by(|a, b| a.shape == b.shape) {
-                    let end = start + run.len() as u32;
-                    pass.draw(self.shapes[run[0].shape as usize].clone(), start..end);
-                    start = end;
-                }
+                pass.set_bind_group(0, &view.main_group, &[]);
+                self.draw_shapes(&mut pass, instances);
             }
         }
-        self.queue.submit([encoder.finish()]);
-        self.queue.present(frame);
-        if stale {
-            self.surface.configure(&self.device, &self.config);
+        encoder
+    }
+
+    fn draw_shapes(&self, pass: &mut RenderPass, instances: &[Instance]) {
+        pass.set_vertex_buffer(0, self.vertices.slice(..));
+        pass.set_vertex_buffer(1, self.instances.slice(..));
+        let mut start = 0;
+        for run in instances.chunk_by(|a, b| a.shape == b.shape) {
+            let end = start + run.len() as u32;
+            pass.draw(self.shapes[run[0].shape as usize].clone(), start..end);
+            start = end;
         }
-        true
     }
 }
 
+/// 해에서 내려다본 시점. 카메라 앞쪽을 담는다.
+fn sun_view(eye: Vec3, target: Vec3) -> Mat4 {
+    let ahead = ((target - eye) * Vec3::new(1.0, 0.0, 1.0)).normalize_or_zero();
+    let view = glam::camera::rh::view::look_at_mat4(SUN.normalize(), Vec3::ZERO, Vec3::Y);
+    // 그림자 픽셀 단위로만 움직여 가장자리가 떨리지 않게 한다.
+    let texel = SHADOW_REACH * 2.0 / SHADOW_SIZE as f32;
+    let center = view.transform_point3(target + ahead * SHADOW_REACH * 0.7);
+    let (x, y) = ((center.x / texel).round() * texel, (center.y / texel).round() * texel);
+    let reach = SHADOW_REACH;
+    let depth = -center.z;
+    glam::camera::rh::proj::directx::orthographic(x - reach, x + reach, y - reach, y + reach, depth - 120.0, depth + 120.0)
+        * view
+}
+
+/// 텍스처를 작은 크기까지 줄여 가며 한 묶음으로 올린다.
+fn upload(device: &Device, queue: &Queue, textures: Vec<image::RgbaImage>) -> TextureView {
+    let levels = TEXTURE_SIZE.ilog2() + 1;
+    let texture = device.create_texture(&TextureDescriptor {
+        label: None,
+        size: Extent3d { width: TEXTURE_SIZE, height: TEXTURE_SIZE, depth_or_array_layers: textures.len() as u32 },
+        mip_level_count: levels,
+        sample_count: 1,
+        dimension: TextureDimension::D2,
+        format: TextureFormat::Rgba8UnormSrgb,
+        usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    for (layer, mut picture) in textures.into_iter().enumerate() {
+        for mip_level in 0..levels {
+            let size = TEXTURE_SIZE >> mip_level;
+            if mip_level > 0 {
+                picture = image::imageops::resize(&picture, size, size, image::imageops::FilterType::Triangle);
+            }
+            queue.write_texture(
+                TexelCopyTextureInfo {
+                    texture: &texture,
+                    mip_level,
+                    origin: Origin3d { x: 0, y: 0, z: layer as u32 },
+                    aspect: TextureAspect::All,
+                },
+                &picture,
+                TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size * 4), rows_per_image: None },
+                Extent3d { width: size, height: size, depth_or_array_layers: 1 },
+            );
+        }
+    }
+    texture.create_view(&TextureViewDescriptor { dimension: Some(TextureViewDimension::D2Array), ..Default::default() })
+}
+
 fn targets(device: &Device, config: &SurfaceConfiguration) -> (TextureView, TextureView) {
-    let make = |format| {
-        device
-            .create_texture(&TextureDescriptor {
-                label: None,
-                size: Extent3d { width: config.width, height: config.height, depth_or_array_layers: 1 },
-                mip_level_count: 1,
-                sample_count: SAMPLES,
-                dimension: TextureDimension::D2,
-                format,
-                usage: TextureUsages::RENDER_ATTACHMENT,
-                view_formats: &[],
-                texture_binding_view_dimension: None,
-            })
-            .create_view(&Default::default())
-    };
+    let make = |format| target(device, config.width, config.height, SAMPLES, format, TextureUsages::RENDER_ATTACHMENT);
     (make(config.format), make(DEPTH))
+}
+
+fn target(
+    device: &Device,
+    width: u32,
+    height: u32,
+    sample_count: u32,
+    format: TextureFormat,
+    usage: TextureUsages,
+) -> TextureView {
+    device
+        .create_texture(&TextureDescriptor {
+            label: None,
+            size: Extent3d { width, height, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count,
+            dimension: TextureDimension::D2,
+            format,
+            usage,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        })
+        .create_view(&Default::default())
 }

@@ -1,0 +1,485 @@
+//! 뼈대와 동작. 동작은 `assets/animals.py`가 GLB에 담고, 여기서 캐릭터의 상태에 맞게 고르고 섞는다.
+
+use glam::{Mat4, Quat, Vec2, Vec3};
+use gltf::animation::util::ReadOutputs;
+use sim::{DT, Player, Special};
+use std::f32::consts::TAU;
+
+/// GLB에 담긴 동작의 이름과 같다.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Clip {
+    Idle,
+    Walk,
+    Jog,
+    Sprint,
+    /// 한쪽 무릎을 든 점프.
+    Air,
+    /// 두 무릎을 모은 점프.
+    Tuck,
+    Land,
+    Dance,
+    Throw,
+    Glide,
+    Hang,
+    Curl,
+}
+
+const CLIPS: [Clip; 12] = [
+    Clip::Idle,
+    Clip::Walk,
+    Clip::Jog,
+    Clip::Sprint,
+    Clip::Air,
+    Clip::Tuck,
+    Clip::Land,
+    Clip::Dance,
+    Clip::Throw,
+    Clip::Glide,
+    Clip::Hang,
+    Clip::Curl,
+];
+
+struct Joint {
+    name: String,
+    /// 부모는 항상 자신보다 앞에 있다.
+    parent: Option<usize>,
+    at: Vec3,
+    turn: Quat,
+    inverse_bind: Mat4,
+}
+
+enum Keys {
+    Move(Vec<Vec3>),
+    Turn(Vec<Quat>),
+}
+
+struct Track {
+    joint: usize,
+    times: Vec<f32>,
+    keys: Keys,
+}
+
+struct Motion {
+    length: f32,
+    tracks: Vec<Track>,
+}
+
+pub struct Skeleton {
+    joints: Vec<Joint>,
+    /// `Clip` 순서와 같다.
+    motions: Vec<Motion>,
+}
+
+/// 관절마다 부모에 대한 회전. 위치는 맨 위 관절인 엉덩이만 움직인다.
+#[derive(Clone)]
+struct Pose {
+    hips: Vec3,
+    turns: Vec<Quat>,
+}
+
+impl Pose {
+    fn mix(&self, to: &Pose, t: f32) -> Pose {
+        self.mix_by(to, |_| t)
+    }
+
+    fn mix_by(&self, to: &Pose, weight: impl Fn(usize) -> f32) -> Pose {
+        Pose {
+            hips: self.hips.lerp(to.hips, weight(0)),
+            turns: self.turns.iter().zip(&to.turns).enumerate().map(|(i, (a, b))| a.slerp(*b, weight(i))).collect(),
+        }
+    }
+}
+
+impl Skeleton {
+    pub fn load(glb: &[u8]) -> Self {
+        let file = gltf::Gltf::from_slice(glb).expect("GLB를 읽을 수 없습니다");
+        let blob = file.blob.as_deref();
+        let skin = file.skins().next().expect("GLB에 뼈대가 없습니다");
+        let nodes: Vec<_> = skin.joints().collect();
+        let binds = skin.reader(|_| blob).read_inverse_bind_matrices().expect("뼈대의 기본 자세가 없습니다");
+        let joints: Vec<_> = nodes
+            .iter()
+            .zip(binds)
+            .map(|(node, bind)| {
+                let (at, turn, _) = node.transform().decomposed();
+                Joint {
+                    name: node.name().expect("이름 없는 뼈").to_owned(),
+                    parent: nodes.iter().position(|n| n.children().any(|c| c.index() == node.index())),
+                    at: at.into(),
+                    turn: Quat::from_array(turn),
+                    inverse_bind: Mat4::from_cols_array_2d(&bind),
+                }
+            })
+            .collect();
+        assert!(joints.iter().enumerate().all(|(i, j)| j.parent.is_none_or(|p| p < i)), "뼈의 순서가 맞지 않습니다");
+        let motions = CLIPS
+            .iter()
+            .map(|clip| {
+                let name = format!("{clip:?}");
+                // 변신한 모습은 자기가 쓰는 동작만 담고 있다. 없는 동작은 기본 자세가 된다.
+                let motion = file.animations().find(|a| a.name() == Some(&name));
+                let tracks: Vec<_> = motion
+                    .iter()
+                    .flat_map(|motion| motion.channels())
+                    .filter_map(|channel| {
+                        let joint = nodes.iter().position(|n| n.index() == channel.target().node().index())?;
+                        let reader = channel.reader(|_| blob);
+                        let keys = match reader.read_outputs()? {
+                            ReadOutputs::Rotations(r) => Keys::Turn(r.into_f32().map(Quat::from_array).collect()),
+                            ReadOutputs::Translations(t) if joint == 0 => Keys::Move(t.map(Vec3::from).collect()),
+                            _ => return None,
+                        };
+                        Some(Track { joint, times: reader.read_inputs()?.collect(), keys })
+                    })
+                    .collect();
+                Motion { length: tracks.iter().filter_map(|t| t.times.last()).fold(DT, |a, &b| a.max(b)), tracks }
+            })
+            .collect();
+        Self { joints, motions }
+    }
+
+    fn length(&self, clip: Clip) -> f32 {
+        self.motions[clip as usize].length
+    }
+
+    fn sample(&self, clip: Clip, time: f32) -> Pose {
+        let mut pose = Pose { hips: self.joints[0].at, turns: self.joints.iter().map(|j| j.turn).collect() };
+        for track in &self.motions[clip as usize].tracks {
+            let next = track.times.partition_point(|&t| t <= time).clamp(1, track.times.len().max(2) - 1);
+            let (a, b) = (next - 1, next.min(track.times.len() - 1));
+            let span = track.times[b] - track.times[a];
+            let t = if span > 0.0 { ((time - track.times[a]) / span).clamp(0.0, 1.0) } else { 0.0 };
+            match &track.keys {
+                Keys::Move(keys) => pose.hips = keys[a].lerp(keys[b], t),
+                Keys::Turn(keys) => pose.turns[track.joint] = keys[a].slerp(keys[b], t),
+            }
+        }
+        pose
+    }
+
+    fn looped(&self, clip: Clip, cycles: f32) -> Pose {
+        self.sample(clip, cycles.rem_euclid(1.0) * self.length(clip))
+    }
+
+    /// 기본 자세의 정점을 자세에 맞는 곳으로 옮기는 행렬. 정점이 가리키는 뼈 번호 순서다.
+    fn matrices(&self, pose: &Pose) -> Vec<Mat4> {
+        let mut world: Vec<Mat4> = Vec::with_capacity(self.joints.len());
+        for (i, joint) in self.joints.iter().enumerate() {
+            let at = if i == 0 { pose.hips } else { joint.at };
+            let local = Mat4::from_rotation_translation(pose.turns[i], at);
+            world.push(joint.parent.map_or(local, |p| world[p] * local));
+        }
+        world.iter().zip(&self.joints).map(|(m, j)| *m * j.inverse_bind).collect()
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum State {
+    Move,
+    Air,
+    Land,
+    Curl,
+    Glide,
+    Hang,
+    Dance,
+}
+
+/// 목표를 쫓아가며 출렁이는 값.
+#[derive(Clone, Copy, Default)]
+struct Spring {
+    value: Vec2,
+    speed: Vec2,
+}
+
+impl Spring {
+    fn tick(&mut self, target: Vec2, stiffness: f32, damping: f32) {
+        self.speed += ((target - self.value) * stiffness - self.speed * damping) * DT;
+        self.value += self.speed * DT;
+    }
+}
+
+/// 한 틱의 결과. 두 틱 사이는 섞어서 그린다.
+#[derive(Clone)]
+struct Frame {
+    pose: Pose,
+    beast: Pose,
+    change: f32,
+    stretch: f32,
+}
+
+/// 한 캐릭터의 두 모습.
+pub struct Cast {
+    pub kid: Skeleton,
+    /// 변신한 모습. 1P는 고양이, 2P는 새.
+    pub beast: Skeleton,
+}
+
+/// 화면에 그릴 모습 하나.
+pub struct Look {
+    pub beast: bool,
+    pub bones: Vec<Mat4>,
+    /// 위아래로 늘어난 정도.
+    pub stretch: f32,
+    /// 변신하는 동안 작아졌다 커진다.
+    pub size: f32,
+    /// 변신이 진행된 정도. 0은 아이, 1은 동물이다.
+    pub change: f32,
+}
+
+/// 캐릭터 하나의 동작 상태. 규칙(sim)에는 영향을 주지 않는다.
+pub struct Animator {
+    state: State,
+    /// 지금 상태가 된 뒤 흐른 시간.
+    clock: f32,
+    /// 걸음의 위치. 1이 두 걸음이다.
+    stride: f32,
+    /// 바뀌기 전의 자세와, 거기서 넘어오는 남은 틱.
+    from: Pose,
+    fade: u32,
+    /// 던지는 동작의 시간.
+    throw: Option<f32>,
+    /// 상자를 들어 팔을 올린 정도.
+    lift: f32,
+    /// 변신을 유지할 남은 틱.
+    wild: u32,
+    /// 고양이가 뛰어오른 정도.
+    leap: f32,
+    airborne: u32,
+    fall: f32,
+    facing: Vec3,
+    cooldown: u32,
+    stretch: Spring,
+    /// x는 위아래, y는 좌우.
+    tail: Spring,
+    now: Frame,
+    before: Frame,
+}
+
+const FADE: u32 = 8;
+/// 잠깐 발이 뜬 것은 점프로 보지 않는다.
+const GRACE: u32 = 4;
+/// 변신이 풀리기 전에 버티는 틱. 짧게 끊어 눌러도 깜박이지 않게 한다.
+const HOLD: u32 = 14;
+const CHANGE_TICKS: f32 = 10.0;
+
+impl Animator {
+    pub fn new(cast: &Cast) -> Self {
+        let pose = cast.kid.sample(Clip::Idle, 0.0);
+        let frame = Frame { pose: pose.clone(), beast: cast.beast.sample(Clip::Idle, 0.0), change: 0.0, stretch: 0.0 };
+        Self {
+            state: State::Move,
+            clock: 0.0,
+            stride: 0.0,
+            from: pose,
+            fade: 0,
+            throw: None,
+            lift: 0.0,
+            wild: 0,
+            leap: 0.0,
+            airborne: 0,
+            fall: 0.0,
+            facing: Vec3::NEG_Z,
+            cooldown: 0,
+            stretch: Spring::default(),
+            tail: Spring::default(),
+            now: frame.clone(),
+            before: frame,
+        }
+    }
+
+    /// 규칙이 한 틱 나아간 뒤에 부른다.
+    pub fn tick(&mut self, cast: &Cast, p: &Player, carrying: bool, won: bool) {
+        let skeleton = &cast.kid;
+        let speed = p.speed();
+        if p.ground.is_some() {
+            if self.airborne > GRACE {
+                // 세게 떨어질수록 납작해진다.
+                self.stretch.speed.x -= (self.fall * 0.45).min(7.0);
+            }
+            self.airborne = 0;
+        } else {
+            if self.airborne == 0 && p.vel.y > 4.0 {
+                self.stretch.speed.x += 3.5;
+            }
+            self.airborne += 1;
+            self.fall = -p.vel.y;
+        }
+        let flying = self.airborne > GRACE || (self.airborne > 0 && p.vel.y > 2.0);
+        let landing = (self.state == State::Air && !flying) || (self.state == State::Land && self.clock < 0.45);
+
+        let state = if p.rolling || p.pounding || p.flip > 0 {
+            State::Curl
+        } else if p.hook.is_some() {
+            State::Hang
+        } else if p.gliding {
+            State::Glide
+        } else if flying {
+            State::Air
+        } else if speed < 1.0 && landing {
+            State::Land
+        } else if speed < 1.0 && won {
+            State::Dance
+        } else {
+            State::Move
+        };
+        self.clock += DT;
+        if state != self.state {
+            self.state = state;
+            self.clock = 0.0;
+            self.from = self.now.pose.clone();
+            self.fade = FADE;
+        }
+
+        // 빠를수록 자주 딛지만, 짧은 다리가 헛돌아 보이지 않게 한계를 둔다.
+        self.stride += (0.7 + speed * 0.16).min(3.1) * DT;
+        let mut pose = match state {
+            State::Move => self.locomotion(skeleton, speed),
+            // 올라갈 때는 한쪽 무릎을 들고, 떨어질 때는 두 무릎을 모은다.
+            State::Air => {
+                let falling = ((4.0 - p.vel.y) / 10.0).clamp(0.0, 1.0);
+                skeleton.looped(Clip::Air, self.clock).mix(&skeleton.looped(Clip::Tuck, self.clock), falling)
+            }
+            // 앞부분의 웅크린 순간부터 쓴다.
+            State::Land => skeleton.sample(Clip::Land, 0.12 + self.clock * 1.6),
+            State::Curl => skeleton.sample(Clip::Curl, 0.0),
+            State::Glide => skeleton.sample(Clip::Glide, 0.0),
+            State::Hang => skeleton.sample(Clip::Hang, 0.0),
+            State::Dance => skeleton.looped(Clip::Dance, self.clock / skeleton.length(Clip::Dance)),
+        };
+        if self.fade > 0 {
+            self.fade -= 1;
+            let t = 1.0 - self.fade as f32 / FADE as f32;
+            pose = self.from.mix(&pose, t * t * (3.0 - 2.0 * t));
+        }
+
+        let name = |i: usize| skeleton.joints[i].name.as_str();
+        let is_arm = |i: usize| ["Arm", "Fore", "Hand"].iter().any(|part| name(i).starts_with(part));
+        // 다리는 그대로 두고 팔만 바꾼다.
+        self.lift += (f32::from(u8::from(carrying)) - self.lift) * 0.25;
+        if self.lift > 0.01 {
+            pose = pose.mix_by(&skeleton.sample(Clip::Hang, 0.0), |i| if is_arm(i) { self.lift } else { 0.0 });
+        }
+        if p.cooldown > self.cooldown {
+            self.throw = Some(0.0);
+        }
+        self.cooldown = p.cooldown;
+        if let Some(time) = &mut self.throw {
+            // 휘두르는 부분만 빠르게 쓴다.
+            const LENGTH: f32 = 0.28;
+            *time += DT;
+            let t = *time / LENGTH;
+            let weight = (t * 6.0).min((1.0 - t) * 3.0).clamp(0.0, 1.0);
+            pose = pose.mix_by(&skeleton.sample(Clip::Throw, 0.22 + t * 0.45), |i| match name(i) {
+                _ if is_arm(i) => weight,
+                "Chest" => weight * 0.6,
+                _ => 0.0,
+            });
+            if t >= 1.0 {
+                self.throw = None;
+            }
+        }
+
+        // 꼬리와 귀는 몸을 뒤늦게 따라간다.
+        let turning = self.facing.cross(p.facing).y / DT;
+        self.facing = p.facing;
+        let wag = if state == State::Move { (self.stride * TAU).sin() * 0.22 } else { 0.0 };
+        let target = Vec2::new((speed * 0.035).min(0.6) + (p.vel.y * 0.035).clamp(-0.7, 0.5), wag - (turning * 0.12).clamp(-0.9, 0.9));
+        self.tail.tick(target, 90.0, 9.0);
+        trail(skeleton, &mut pose, self.tail.value);
+
+        let rest = if flying { (p.vel.y * 0.008).clamp(-0.06, 0.12) } else { 0.0 };
+        self.stretch.tick(Vec2::new(rest, 0.0), 320.0, 17.0);
+
+        // 1P는 구르거나 대시할 때 고양이로, 2P는 활공할 때 새로 변신한다.
+        let changing = match p.special {
+            Special::Strength => p.rolling || p.dash > 0,
+            Special::Glide => p.gliding,
+        };
+        self.wild = if changing {
+            HOLD
+        } else if carrying || p.hook.is_some() || p.pounding || !p.active() {
+            0
+        } else {
+            self.wild.saturating_sub(1)
+        };
+        let step = if self.wild > 0 { 1.0 } else { -1.0 } / CHANGE_TICKS;
+        let change = (self.now.change + step).clamp(0.0, 1.0);
+        let mut beast = match p.special {
+            Special::Strength => {
+                self.leap += (f32::from(u8::from(flying)) - self.leap) * 0.2;
+                cast.beast.looped(Clip::Sprint, self.stride).mix(&cast.beast.sample(Clip::Air, 0.0), self.leap)
+            }
+            Special::Glide => cast.beast.looped(Clip::Glide, self.clock / cast.beast.length(Clip::Glide)),
+        };
+        trail(&cast.beast, &mut beast, self.tail.value * 0.6);
+        let frame = Frame { pose, beast, change, stretch: self.stretch.value.x.clamp(-0.35, 0.3) };
+        self.before = std::mem::replace(&mut self.now, frame);
+    }
+
+    /// 서기, 걷기, 조깅, 질주를 속도에 맞춰 섞는다. 걸음의 위치가 같아서 섞어도 발이 꼬이지 않는다.
+    fn locomotion(&self, skeleton: &Skeleton, speed: f32) -> Pose {
+        let gaits = [(0.0, Clip::Idle), (3.0, Clip::Walk), (7.5, Clip::Jog), (14.0, Clip::Sprint)];
+        let pose = |clip| match clip {
+            Clip::Idle => skeleton.looped(clip, self.clock / skeleton.length(clip)),
+            _ => skeleton.looped(clip, self.stride),
+        };
+        let faster = gaits.iter().position(|g| g.0 > speed).unwrap_or(gaits.len() - 1);
+        let ((low, slow), (high, fast)) = (gaits[faster - 1], gaits[faster]);
+        pose(slow).mix(&pose(fast), ((speed - low) / (high - low)).min(1.0))
+    }
+
+    /// 두 틱 사이의 `t`에서 그릴 모습.
+    pub fn look(&self, cast: &Cast, t: f32) -> Look {
+        let (a, b) = (&self.before, &self.now);
+        let change = a.change + (b.change - a.change) * t;
+        let beast = change >= 0.5;
+        let bones = if beast { cast.beast.matrices(&a.beast.mix(&b.beast, t)) } else { cast.kid.matrices(&a.pose.mix(&b.pose, t)) };
+        Look { beast, bones, stretch: a.stretch + (b.stretch - a.stretch) * t, size: 0.3 + 0.7 * (2.0 * change - 1.0).abs(), change }
+    }
+}
+
+/// 꼬리와 귀가 몸을 뒤늦게 따라가게 한다. x는 위아래, y는 좌우다.
+fn trail(skeleton: &Skeleton, pose: &mut Pose, sway: Vec2) {
+    for (joint, turn) in skeleton.joints.iter().zip(&mut pose.turns) {
+        let (pitch, yaw) = match joint.name.as_str() {
+            "Tail1" => (0.5, 0.5),
+            "Tail2" | "Tail3" => (0.35, 0.45),
+            "EarL" | "EarR" => (0.55, 0.0),
+            _ => continue,
+        };
+        *turn = Quat::from_rotation_y(sway.y * yaw) * Quat::from_rotation_x(sway.x * pitch) * *turn;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shapes::{BIRD, CAT, ONE, TWO};
+
+    #[test]
+    fn clips_fit_the_models() {
+        for (glb, clips) in [(ONE, &CLIPS[..]), (TWO, &CLIPS), (CAT, &[Clip::Sprint, Clip::Air]), (BIRD, &[Clip::Glide])] {
+            let skeleton = Skeleton::load(glb);
+            // 기본 자세의 정점은 제자리에 있어야 한다.
+            let rest = Pose { hips: skeleton.joints[0].at, turns: skeleton.joints.iter().map(|j| j.turn).collect() };
+            assert!(skeleton.matrices(&rest).iter().all(|m| m.abs_diff_eq(Mat4::IDENTITY, 1e-3)));
+            for &clip in clips {
+                assert!(!skeleton.motions[clip as usize].tracks.is_empty(), "{clip:?} 동작이 없다");
+            }
+            if clips.len() < CLIPS.len() {
+                continue;
+            }
+            let sole = Vec3::new(0.18, -0.49, 0.0);
+            let foot = |side| skeleton.joints.iter().position(|j| j.name == format!("Foot{side}")).unwrap();
+            for clip in [Clip::Idle, Clip::Walk, Clip::Jog, Clip::Sprint, Clip::Land, Clip::Dance] {
+                for i in 0..=20 {
+                    let bones = skeleton.matrices(&skeleton.looped(clip, i as f32 / 20.0));
+                    let right = bones[foot("R")].transform_point3(sole).y;
+                    let left = bones[foot("L")].transform_point3(sole * Vec3::new(-1.0, 1.0, 1.0)).y;
+                    let low = right.min(left);
+                    assert!((-0.62..-0.25).contains(&low), "{clip:?} {i}: 발이 {low}에 있다");
+                }
+            }
+        }
+    }
+}

@@ -6,7 +6,8 @@ use sim::{DT, FLIP_TICKS, Player, RADIUS, World};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::Device;
-use crate::render::{GLOW, Instance, PLAIN, SKY, TERRAIN};
+use crate::anim::{Animator, Cast};
+use crate::render::{CLIFF, CRYSTAL, GLOW, GRASS, Instance, PLAIN, SKY, STONE, TERRAIN, WOOD};
 use crate::shapes::Shape::{self, *};
 
 const WHITE: u32 = 0xfff8ea;
@@ -48,7 +49,7 @@ impl<'a> Rig<'a> {
 }
 
 fn instance(shape: Shape, at: Vec3, rot: Quat, size: Vec3, color: Vec4, material: u32) -> Instance {
-    Instance { model: Mat4::from_scale_rotation_translation(size, rot, at), color, material, shape: shape as u32, pad: [0; 2] }
+    Instance { model: Mat4::from_scale_rotation_translation(size, rot, at), color, material, shape: shape as u32, bones: 0, pad: 0 }
 }
 
 fn facing(dir: Vec3) -> Quat {
@@ -135,7 +136,7 @@ pub fn scenery(level: &Level) -> Vec<Instance> {
         random(seed)
     };
     for b in level.blocks.iter().filter(|b| matches!(b.look, Look::Floor | Look::Slope)) {
-        let mut rig = Rig::new(&mut out, b.center, b.rot);
+        let mut rig = Rig { material: CLIFF, ..Rig::new(&mut out, b.center, b.rot) };
         let length = b.half.z * 2.0;
         // 섬처럼 보이도록 바닥 밑에 거꾸로 선 바위를 단다.
         let roots = (length / 9.0).ceil();
@@ -143,12 +144,13 @@ pub fn scenery(level: &Level) -> Vec<Instance> {
             let z = -b.half.z + length * (i as f32 + 0.5) / roots;
             let width = b.half.x * (1.3 + next() * 0.4);
             let drop = 3.0 + b.half.x * (0.5 + next() * 0.7);
-            let rock = hex(if next() < 0.5 { 0x9c7153 } else { 0x86604a });
+            let rock = Vec3::splat(0.75 + next() * 0.25);
             let flip = Quat::from_rotation_x(PI) * Quat::from_rotation_y(next() * TAU);
             let size = Vec3::new(width, drop, (length / roots).max(width * 0.6));
             rig.turned(Cone, Vec3::new(0.0, -b.half.y - drop / 2.0 + 0.1, z), flip, size, rock);
         }
         // 달리는 길을 가리지 않게 가장자리에만 심는다.
+        rig.material = GRASS;
         for i in 0..(length / 2.5) as u32 {
             for side in [-1.0, 1.0] {
                 let at = [side * (b.half.x - 0.3 - next() * 0.3), b.half.y, -b.half.z + 1.0 + i as f32 * 2.5 + next()];
@@ -165,12 +167,17 @@ pub fn scenery(level: &Level) -> Vec<Instance> {
                         rig.part(Ball, [x, y + 0.42, z], [0.3, 0.12, 0.3], petal);
                         rig.part(Ball, [x, y + 0.48, z], [0.12, 0.1, 0.12], 0xf2a02c);
                     }
-                    3 => rig.part(Rock, [x, y + 0.08, z], [0.5, 0.35, 0.45], 0xa99a8c),
+                    3 => {
+                        rig.material = STONE;
+                        rig.turned(Rock, Vec3::new(x, y + 0.08, z), Quat::IDENTITY, Vec3::new(0.5, 0.35, 0.45), Vec3::ONE);
+                        rig.material = GRASS;
+                    }
                     _ => {}
                 }
             }
         }
     }
+    camp(&mut out, level);
     // 멀리 떠 있는 섬. 발판으로 착각하지 않게 길에서 떨어뜨리고 낮춘다.
     for i in 0..(level.length() / 16.0) as u32 {
         let s = i as f32 * 16.0;
@@ -186,10 +193,34 @@ pub fn scenery(level: &Level) -> Vec<Instance> {
     out
 }
 
+/// 출발점 옆의 작은 섬에 차린 야영지. 길 밖이라 부딪힐 일이 없다.
+fn camp(out: &mut Vec<Instance>, level: &Level) {
+    let s = 25.0;
+    let right = level.dir(s).cross(Vec3::Y);
+    let mut rig = Rig { material: CLIFF, ..Rig::new(out, level.at(s) + right * 16.0, facing(level.dir(s))) };
+    let size = Vec3::new(7.5, 6.0, 7.5);
+    rig.turned(Cone, Vec3::NEG_Y * 3.3, Quat::from_rotation_x(PI), size, Vec3::ONE);
+    rig.material = TERRAIN;
+    rig.turned(Cylinder, Vec3::NEG_Y * 0.4, Quat::IDENTITY, Vec3::new(8.0, 0.8, 8.0), hex(0x8ccf55));
+    rig.material = PLAIN;
+    let props = [
+        (Armchair, [1.2, 0.6], -0.9),
+        (Telescope, [-1.4, -1.6], 0.6),
+        (Suitcase, [2.2, -0.9], 0.4),
+        (Backpack, [0.1, 1.7], 1.2),
+        (Woodlog, [-1.3, 0.7], 0.2),
+        (Woodlog, [-1.2, 1.1], 1.4),
+    ];
+    for (shape, [x, z], turn) in props {
+        rig.turned(shape, Vec3::new(x, 0.0, z), Quat::from_rotation_y(turn), Vec3::splat(1.4), Vec3::ONE);
+    }
+}
+
 fn islet(out: &mut Vec<Instance>, at: Vec3, size: f32, turn: f32) {
-    let mut rig = Rig::new(out, at, Quat::from_rotation_y(turn));
+    let mut rig = Rig { material: CLIFF, ..Rig::new(out, at, Quat::from_rotation_y(turn)) };
     let flip = Quat::from_rotation_x(PI);
-    rig.turned(Cone, Vec3::NEG_Y * size * 0.5, flip, Vec3::new(size, size, size * 0.9), hex(0x8f684e));
+    rig.turned(Cone, Vec3::NEG_Y * size * 0.5, flip, Vec3::new(size, size, size * 0.9), Vec3::ONE);
+    rig.material = PLAIN;
     rig.part(Cylinder, [0.0, 0.05, 0.0], [size * 1.06, 0.7, size * 0.96], 0x7cc04f);
     for (x, z, tall) in [(-0.2, 0.1, 1.0), (0.22, -0.12, 0.75)] {
         let tall = tall * size * 0.55;
@@ -209,8 +240,16 @@ fn cloud(out: &mut Vec<Instance>, at: Vec3, size: f32) {
 }
 
 /// 매 프레임 바뀌는 모든 것.
-pub fn actors(world: &World, t: f32, devices: [Option<Device>; 2]) -> Vec<Instance> {
+/// 움직이는 것과, 캐릭터가 쓰는 뼈의 행렬.
+pub fn actors(
+    world: &World,
+    t: f32,
+    devices: [Option<Device>; 2],
+    casts: &[Cast; 2],
+    animators: &[Animator; 2],
+) -> (Vec<Instance>, Vec<Mat4>) {
     let mut out = vec![];
+    let mut bones = vec![];
     let time = (world.tick as f32 + t) * DT;
     blocks(&mut out, world);
     for sign in &world.level.signs {
@@ -238,7 +277,7 @@ pub fn actors(world: &World, t: f32, devices: [Option<Device>; 2]) -> Vec<Instan
     }
     let players = || world.players.iter().enumerate().filter_map(|(i, p)| Some((i, p.as_ref()?)));
     for (i, p) in players() {
-        player(&mut out, world, i, p, p.prev_pos.lerp(p.pos, t), time);
+        player(&mut out, &mut bones, world, (i, p), t, &casts[i], &animators[i]);
     }
     // 반투명한 것은 불투명한 것을 모두 그린 뒤에 그린다. 막은 버블보다 나중이다.
     for (_, p) in players().filter(|(_, p)| !p.active()) {
@@ -248,7 +287,7 @@ pub fn actors(world: &World, t: f32, devices: [Option<Device>; 2]) -> Vec<Instan
     for b in world.level.blocks.iter().filter(|b| b.look == Look::Barrier) {
         out.push(instance(Box, b.center, b.rot, b.half * 2.0, Vec4::new(0.75, 0.92, 1.0, 0.13), GLOW));
     }
-    out
+    (out, bones)
 }
 
 fn blocks(out: &mut Vec<Instance>, world: &World) {
@@ -261,9 +300,14 @@ fn blocks(out: &mut Vec<Instance>, world: &World) {
                 let grass = if b.look == Look::Floor { 0x8ccf55 } else { 0xb5d154 };
                 rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, size, hex(grass));
             }
-            Look::Prop => rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, size, hex(0xb9a48e)),
+            Look::Prop => {
+                rig.material = STONE;
+                rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, size, Vec3::ONE);
+            }
             Look::Goal => {
-                rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, size, hex(0xffcf3f));
+                rig.material = STONE;
+                rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, size, hex(0xffe08a));
+                rig.material = PLAIN;
                 for i in -5..=5 {
                     let x = i as f32 * 2.0;
                     let color = if i % 2 == 0 { 0xf0596a } else { WHITE };
@@ -271,7 +315,7 @@ fn blocks(out: &mut Vec<Instance>, world: &World) {
                 }
             }
             Look::Crystal => {
-                rig.material = GLOW;
+                rig.material = CRYSTAL;
                 // 부서질 것처럼 보이는 삐죽한 수정 무리
                 let count = (size.x / 1.1) as i32;
                 for i in 0..count {
@@ -284,6 +328,7 @@ fn blocks(out: &mut Vec<Instance>, world: &World) {
             }
             Look::Gate(group) => {
                 let color = group_color(group);
+                rig.material = WOOD;
                 rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, size, color);
                 // 테두리와 줄무늬로 바닥이나 바위와 구별한다.
                 let bridge = size.z > size.y;
@@ -352,12 +397,16 @@ fn puzzles(out: &mut Vec<Instance>, world: &World, t: f32) {
         }
     }
     for c in &world.level.crates {
-        let pos = c.prev_pos.lerp(c.pos, t);
-        if !c.held {
+        let mut pos = c.prev_pos.lerp(c.pos, t);
+        if c.held {
+            // 1P의 귀와 고글을 덮지 않게 보이는 위치만 올린다.
+            pos.y += 0.3;
+        } else {
             shadow(out, world, pos, 1.2);
         }
         let mut rig = Rig::new(out, pos, heading(&world.level, pos));
-        rig.part(Box, [0.0; 3], [1.12; 3], 0xc98f55);
+        rig.material = WOOD;
+        rig.part(Box, [0.0; 3], [1.12; 3], 0xe0a868);
         for y in [-0.5, 0.5] {
             rig.part(Box, [0.0, y, 0.0], [1.24, 0.2, 1.24], 0x8a5a34);
         }
@@ -422,7 +471,18 @@ fn urchin(out: &mut Vec<Instance>, pos: Vec3, time: f32) {
     }
 }
 
-fn player(out: &mut Vec<Instance>, world: &World, i: usize, p: &Player, pos: Vec3, time: f32) {
+/// 1P와 2P. 구르거나 활공하면 고양이와 새로 변신한다. 모형과 뼈대는 `assets/heroes.py`가 만든다.
+fn player(
+    out: &mut Vec<Instance>,
+    bones: &mut Vec<Mat4>,
+    world: &World,
+    (i, p): (usize, &Player),
+    t: f32,
+    cast: &Cast,
+    animator: &Animator,
+) {
+    let pos = p.prev_pos.lerp(p.pos, t);
+    let time = (world.tick as f32 + t) * DT;
     shadow(out, world, pos, 1.1);
     // 맞은 뒤 무적인 동안 깜박인다.
     if p.active() && p.invulnerable / 4 % 2 == 1 {
@@ -442,68 +502,43 @@ fn player(out: &mut Vec<Instance>, world: &World, i: usize, p: &Player, pos: Vec
             }
         }
     }
-    if p.rolling {
+    let look = animator.look(cast, t);
+    let cat = look.beast && i == 0;
+    if cat {
+        // 네 발로 달리므로 구르거나 기울지 않는다.
+    } else if p.rolling {
         rot *= Quat::from_rotation_x(-time * p.speed() / RADIUS);
     } else if p.flip > 0 {
         rot *= Quat::from_rotation_x(-TAU * (1.0 - p.flip as f32 / FLIP_TICKS as f32));
-    } else if p.hook.is_some() || p.dash > 0 {
-        rot *= Quat::from_rotation_x(-0.6);
+    } else if p.gliding {
+        // 배를 아래로 하고 바람에 흔들린다.
+        rot *= Quat::from_rotation_z((time * 2.6).sin() * 0.10) * Quat::from_rotation_x(-1.05 + (time * 3.7).sin() * 0.05);
+    } else if p.hook.is_some() {
+        rot *= Quat::from_rotation_x(-0.8);
+    } else if p.dash > 0 {
+        rot *= Quat::from_rotation_x(-0.45);
     }
-    let stride = if p.ground.is_some() { (time * 22.0).sin() * (p.speed() / 12.0).min(1.0) } else { 0.8 };
-    let mut rig = Rig::new(out, pos, rot);
-    if i == 0 { bear(&mut rig, p, world, stride) } else { bird(&mut rig, p, stride, time) }
-}
-
-/// 1P: 둥글고 넓은 곰. 모형은 `assets/bear.py`가 만든다.
-fn bear(rig: &mut Rig, p: &Player, world: &World, stride: f32) {
-    rig.turned(BearBody, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
-    let raised = p.hook.is_some() || world.level.crates.iter().any(|c| c.held);
-    for side in [-1.0, 1.0] {
-        // 오른쪽 부품을 뒤집어 왼쪽에도 쓴다.
-        let mirror = Vec3::new(side, 1.0, 1.0);
-        let swing = stride * side * 0.8;
-        // 상자를 들거나 매달리면 팔을 올린다.
-        let arm = if raised {
-            Quat::from_rotation_z(side * 0.35) * Quat::from_rotation_x(PI)
-        } else {
-            Quat::from_rotation_x(swing)
-        };
-        rig.turned(BearArm, Vec3::new(side * 0.36, 0.16, 0.0), arm, mirror, Vec3::ONE);
-        rig.turned(BearLeg, Vec3::new(side * 0.23, -0.22, 0.0), Quat::from_rotation_x(-swing), mirror, Vec3::ONE);
-    }
-}
-
-/// 2P: 날씬하고 볏이 솟은 새
-fn bird(rig: &mut Rig, p: &Player, stride: f32, time: f32) {
-    const FEATHER: u32 = 0x2f8fe8;
-    const DEEP: u32 = 0x1c5cb8;
-    const BEAK: u32 = 0xffb62e;
-    rig.part(Ball, [0.0, 0.02, 0.0], [0.72, 0.98, 0.7], FEATHER);
-    rig.part(Ball, [0.0, -0.04, -0.12], [0.54, 0.76, 0.52], WHITE);
-    rig.part(Ball, [0.0, 0.66, -0.04], [0.6, 0.58, 0.58], FEATHER);
-    let beak = Quat::from_rotation_x(-FRAC_PI_2);
-    rig.turned(Cone, Vec3::new(0.0, 0.62, -0.42), beak, Vec3::new(0.22, 0.32, 0.16), hex(BEAK));
-    rig.pair(Ball, [0.15, 0.74, -0.27], [0.12, 0.17, 0.08], DARK);
-    for (z, tall) in [(-0.05, 0.42), (0.1, 0.55), (0.25, 0.4)] {
-        rig.turned(Cone, Vec3::new(0.0, 0.98, z), Quat::from_rotation_x(0.5), Vec3::new(0.14, tall, 0.18), hex(0xffd23f));
-    }
-    // 뒤에서 보이는 꽁지깃
-    for turn in [-0.45, 0.0, 0.45] {
-        let tail = Quat::from_rotation_y(turn) * Quat::from_rotation_x(1.9);
-        rig.turned(Ball, Vec3::new(turn * 0.4, -0.15, 0.5), tail, Vec3::new(0.2, 0.6, 0.08), hex(DEEP));
-    }
-    rig.part(Ring, [0.0, 0.36, 0.0], [0.62, 1.4, 0.6], 0xe8433f);
-    for side in [-1.0, 1.0] {
-        if p.gliding || p.hook.is_some() {
-            // 활짝 편 날개
-            let flap = side * (0.12 + (time * 7.0).sin() * 0.08);
-            let turn = Quat::from_rotation_z(flap);
-            rig.turned(Ball, Vec3::new(side * 0.95, 0.3, 0.05), turn, Vec3::new(1.5, 0.12, 0.6), hex(FEATHER));
-            rig.turned(Ball, Vec3::new(side * 1.25, 0.32, 0.25), turn, Vec3::new(1.1, 0.08, 0.5), hex(DEEP));
-        } else {
-            let turn = Quat::from_rotation_z(side * 0.25);
-            rig.turned(Ball, Vec3::new(side * 0.4, 0.05, 0.06), turn, Vec3::new(0.16, 0.66, 0.46), hex(DEEP));
+    // 발밑이 아니라 몸 가운데를 축으로 돌고, 발밑을 기준으로 늘어난다.
+    let middle = Vec3::Y * 0.30;
+    let feet = Vec3::NEG_Y * RADIUS;
+    let wide = look.size / (1.0 + look.stretch).sqrt();
+    let model = Mat4::from_translation(pos + middle)
+        * Mat4::from_quat(rot)
+        * Mat4::from_translation(feet - middle)
+        * Mat4::from_scale(Vec3::new(wide, look.size * (1.0 + look.stretch), wide))
+        * Mat4::from_translation(-feet);
+    let first = bones.len() as u32 + 1;
+    bones.extend(look.bones);
+    let shape = [[One, Cat], [Two, Bird]][i][usize::from(look.beast)];
+    out.push(Instance { model, color: Vec4::ONE, material: PLAIN, shape: shape as u32, bones: first, pad: 0 });
+    // 변신하는 순간 몸을 감싸며 퍼지는 연기.
+    let puff = (look.change * PI).sin();
+    if puff > 0.01 {
+        let color = hex([0xd8f07a, 0xa9dcff][i]).extend(0.55);
+        for k in 0..9 {
+            let turn = Quat::from_rotation_y(k as f32 * 2.4 + look.change * 2.0);
+            let at = pos + turn * Vec3::new(0.35 + 0.55 * look.change, 0.15 + (k % 3) as f32 * 0.35, 0.0);
+            out.push(instance(Ball, at, Quat::IDENTITY, Vec3::splat(0.55 * puff), color, GLOW));
         }
-        rig.part(Ball, [side * 0.16, -0.45, -0.05 - stride * side * 0.22], [0.2, 0.1, 0.34], BEAK);
     }
 }

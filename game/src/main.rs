@@ -1,3 +1,4 @@
+mod anim;
 mod models;
 mod render;
 mod shapes;
@@ -6,9 +7,10 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use anim::{Animator, Cast, Skeleton};
 use gilrs::{Axis, Button, EventType, GamepadId, Gilrs};
 use glam::Vec2;
-use render::{Instance, Renderer};
+use render::{Frame, Instance, Renderer};
 use sim::level::Level;
 use sim::{DT, Input, World};
 use winit::application::ApplicationHandler;
@@ -60,6 +62,8 @@ struct App {
     world: World,
     /// 움직이지 않는 배경.
     scenery: Vec<Instance>,
+    casts: [Cast; 2],
+    animators: [Animator; 2],
     demo: bool,
     last: Instant,
     pending: f32,
@@ -83,6 +87,7 @@ impl App {
     fn restart(&mut self) {
         let joined = self.world.players.each_ref().map(Option::is_some);
         self.world = World::new(Level::greybox());
+        self.animators = std::array::from_fn(|i| Animator::new(&self.casts[i]));
         for i in (0..2).filter(|&i| joined[i]) {
             self.world.join(i);
         }
@@ -160,12 +165,38 @@ impl App {
         self.last = now;
         while self.pending >= DT {
             self.pending -= DT;
-            self.world.step([self.input(0), self.input(1)]);
+            self.tick();
             self.stats.ticks += 1;
         }
         self.stats.sim += now.elapsed();
 
         let t = self.pending / DT;
+        let frame = self.scene(t);
+        if let Some(renderer) = &mut self.renderer
+            && !renderer.draw(&frame)
+        {
+            // 가려진 창에서 CPU를 낭비하지 않는다.
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        self.stats.frames += 1;
+        self.update_title();
+    }
+
+    /// 규칙을 한 틱 진행하고 동작을 맞춘다.
+    fn tick(&mut self) {
+        self.world.step([self.input(0), self.input(1)]);
+        let won = self.world.finished.is_some();
+        for (i, animator) in self.animators.iter_mut().enumerate() {
+            if let Some(p) = &self.world.players[i] {
+                // 상자는 1P만 든다.
+                let carrying = i == 0 && self.world.level.crates.iter().any(|c| c.held);
+                animator.tick(&self.casts[i], p, carrying, won);
+            }
+        }
+    }
+
+    /// 그릴 것을 모은다. `t`는 두 틱 사이의 위치다.
+    fn scene(&self, t: f32) -> Frame {
         // 혼자면 전체 화면, 둘이면 1P가 왼쪽 화면을 쓴다.
         let mut views: Vec<_> = (0..2)
             .filter(|&i| self.world.players[i].is_some())
@@ -175,18 +206,29 @@ impl App {
         if views.is_empty() {
             views.push((self.world.cameras[0].eye(), self.world.cameras[0].target()));
         }
+        let time = (self.world.tick as f32 + t) * DT;
         let mut instances = self.scenery.clone();
-        instances.extend(models::actors(&self.world, t, self.devices));
+        let (actors, bones) = models::actors(&self.world, t, self.devices, &self.casts, &self.animators);
+        instances.extend(actors);
         // 반투명한 것은 순서를 지켜 맨 뒤에, 나머지는 도형끼리 모아서 그린다.
         instances.sort_by_key(|i| if i.color.w < 1.0 { (1, 0) } else { (0, i.shape) });
-        if let Some(renderer) = &mut self.renderer
-            && !renderer.draw(&views, &instances)
-        {
-            // 가려진 창에서 CPU를 낭비하지 않는다.
-            std::thread::sleep(Duration::from_millis(10));
+        Frame { views, instances, bones, time }
+    }
+
+    fn shoot(&mut self, ticks: &str) {
+        let renderer = Renderer::new(None, 1280, 720);
+        for tick in ticks.split(',').map(|t| t.parse().expect("--shot에는 틱 번호를 적어 주세요")) {
+            while self.world.tick < tick {
+                self.tick();
+            }
+            let frame = self.scene(1.0);
+            let path = format!("shot-{tick}.png");
+            let start = Instant::now();
+            let picture = renderer.capture(&frame);
+            let took = start.elapsed().as_secs_f32() * 1000.0;
+            picture.save(&path).expect("그림을 저장할 수 없습니다");
+            println!("{path}: 도형 {}개, 읽어 오기까지 {took:.1}ms", frame.instances.len());
         }
-        self.stats.frames += 1;
-        self.update_title();
     }
 
     fn update_title(&mut self) {
@@ -220,7 +262,8 @@ impl ApplicationHandler for App {
         }
         let attributes = Window::default_attributes().with_inner_size(LogicalSize::new(1280, 720));
         let window = Arc::new(event_loop.create_window(attributes).expect("창을 만들 수 없습니다"));
-        self.renderer = Some(Renderer::new(window.clone()));
+        let size = window.inner_size();
+        self.renderer = Some(Renderer::new(Some(window.clone()), size.width, size.height));
         self.window = Some(window);
         self.last = Instant::now();
     }
@@ -272,7 +315,10 @@ fn main() {
     let demo = std::env::args().any(|a| a == "--demo");
     let pads = Gilrs::new().inspect_err(|e| eprintln!("패드를 사용할 수 없습니다: {e}")).ok();
     let world = World::new(Level::greybox());
+    let casts = [(shapes::ONE, shapes::CAT), (shapes::TWO, shapes::BIRD)].map(|(kid, beast)| Cast { kid: Skeleton::load(kid), beast: Skeleton::load(beast) });
     let mut app = App {
+        animators: std::array::from_fn(|i| Animator::new(&casts[i])),
+        casts,
         window: None,
         renderer: None,
         pads,
@@ -290,6 +336,11 @@ fn main() {
         app.world.join(1);
         // 안내판에 키보드 버튼을 보여 준다. 입력은 자동이라 쓰이지 않는다.
         app.devices = [Some(Device::Keyboard(0)), Some(Device::Keyboard(1))];
+    }
+    // `--demo --shot=300,900`: 창 없이 그 틱의 화면을 shot-300.png처럼 저장하고 끝낸다.
+    if let Some(ticks) = std::env::args().find_map(|a| a.strip_prefix("--shot=").map(str::to_owned)) {
+        app.shoot(&ticks);
+        return;
     }
     let event_loop = EventLoop::new().expect("창 시스템에 연결할 수 없습니다");
     event_loop.set_control_flow(ControlFlow::Poll);

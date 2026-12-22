@@ -143,7 +143,8 @@ pub struct Player {
     /// 점프 버튼을 떼면 상승을 끊을 수 있는 상태.
     jump_rising: bool,
     stun: u32,
-    cooldown: u32,
+    /// 다시 쏠 수 있을 때까지 남은 틱.
+    pub cooldown: u32,
     /// 떨어지면 돌아올 자리.
     safe: Vec3,
 }

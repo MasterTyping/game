@@ -2,6 +2,8 @@
 
 use bytemuck::{Pod, Zeroable};
 use glam::{Vec2, Vec3};
+use image::RgbaImage;
+use std::collections::HashMap;
 use std::f32::consts::TAU;
 use std::ops::Range;
 
@@ -12,6 +14,22 @@ pub struct Vertex {
     pub normal: Vec3,
     /// 인스턴스 색에 곱한다. 기본 도형은 흰색이다.
     pub color: Vec3,
+    pub uv: Vec2,
+    /// 텍스처 번호. 0은 흰색이다.
+    pub layer: u32,
+    /// 따라가는 뼈 넷과 그 비율. 뼈가 없는 도형은 쓰지 않는다.
+    pub joints: [u8; 4],
+    pub weights: [u8; 4],
+}
+
+/// 텍스처 한 변의 크기. 모두 같아야 한 묶음에 담긴다.
+pub const TEXTURE_SIZE: u32 = 1024;
+
+pub struct Meshes {
+    pub vertices: Vec<Vertex>,
+    /// `Shape` 순서대로 각 도형이 차지하는 정점.
+    pub ranges: Vec<Range<u32>>,
+    pub textures: Vec<RgbaImage>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -25,17 +43,35 @@ pub enum Shape {
     Ring,
     /// 각진 바위나 보석.
     Rock,
-    BearBody,
-    BearArm,
-    BearLeg,
+    /// 1P와, 변신한 고양이.
+    One,
+    Cat,
+    /// 2P와, 변신한 새.
+    Two,
+    Bird,
+    Telescope,
+    Backpack,
+    Suitcase,
+    Armchair,
+    Woodlog,
 }
 
 const ALL: [Shape; 6] = [Shape::Box, Shape::Ball, Shape::Cylinder, Shape::Cone, Shape::Ring, Shape::Rock];
-/// `ALL`에 이어지는 `Shape`와, GLB 안에서 그 부품의 이름.
-const BEAR: [(Shape, &str); 3] = [(Shape::BearBody, "BearBody"), (Shape::BearArm, "BearArm"), (Shape::BearLeg, "BearLeg")];
+/// `ALL`에 차례로 이어지는 `Shape`와, GLB 안에서 그 부품의 이름.
+const HEROES: [(Shape, &str, &[u8]); 4] = [(Shape::One, "One", ONE), (Shape::Cat, "Cat", CAT), (Shape::Two, "Two", TWO), (Shape::Bird, "Bird", BIRD)];
+pub const ONE: &[u8] = include_bytes!("../assets/fab/one.glb");
+pub const CAT: &[u8] = include_bytes!("../assets/fab/cat.glb");
+pub const TWO: &[u8] = include_bytes!("../assets/fab/two.glb");
+pub const BIRD: &[u8] = include_bytes!("../assets/fab/bird.glb");
+const CAMP: [(Shape, &str); 5] = [
+    (Shape::Telescope, "SM_Telescope"),
+    (Shape::Backpack, "SM_Backpack"),
+    (Shape::Suitcase, "SM_Suitcase_01"),
+    (Shape::Armchair, "SM_Armchair"),
+    (Shape::Woodlog, "SM_Woodlog_02"),
+];
 
-/// 모든 도형의 정점과, `Shape` 순서대로 각 도형이 차지하는 범위.
-pub fn build() -> (Vec<Vertex>, Vec<Range<u32>>) {
+pub fn build() -> Meshes {
     let mut vertices = vec![];
     let mut ranges: Vec<_> = ALL
         .iter()
@@ -51,35 +87,75 @@ pub fn build() -> (Vec<Vertex>, Vec<Range<u32>>) {
                     let outline = [(0.0, 0.5), (0.32, 0.38), (0.5, 0.02), (0.36, -0.34), (0.0, -0.5)];
                     lathe(&mut vertices, &straight(&outline), 7, true);
                 }
-                Shape::BearBody | Shape::BearArm | Shape::BearLeg => unreachable!("GLB 부품"),
+                _ => unreachable!("GLB 부품"),
             }
             start..vertices.len() as u32
         })
         .collect();
     // 실행 파일에 넣으므로 따로 배포할 파일이 없다.
-    ranges.extend(load(&mut vertices, include_bytes!("../assets/bear.glb"), &BEAR));
-    (vertices, ranges)
+    // 앞의 다섯 장은 셰이더의 텍스처 번호와 순서가 같아야 한다.
+    let mut textures = vec![RgbaImage::from_pixel(TEXTURE_SIZE, TEXTURE_SIZE, image::Rgba([255; 4]))];
+    textures.extend(
+        [
+            &include_bytes!("../assets/textures/grass.jpg")[..],
+            include_bytes!("../assets/textures/cliff.jpg"),
+            include_bytes!("../assets/textures/stone.jpg"),
+            include_bytes!("../assets/textures/wood.jpg"),
+        ]
+        .map(decode),
+    );
+    for (shape, name, glb) in HEROES {
+        ranges.extend(load(&mut vertices, &mut textures, glb, &[(shape, name)]));
+    }
+    ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/fab/camp.glb"), &CAMP));
+    Meshes { vertices, ranges, textures }
 }
 
-/// GLB에서 이름이 맞는 부품을 차례로 읽는다. 재질은 기본 색만 쓴다.
-// shortcut: 텍스처, 뼈대, 노드 변환을 읽지 않는다, 그런 모형을 들여올 때 추가한다
-fn load(out: &mut Vec<Vertex>, glb: &[u8], parts: &[(Shape, &str)]) -> Vec<Range<u32>> {
+fn decode(bytes: &[u8]) -> RgbaImage {
+    let picture = image::load_from_memory(bytes).expect("텍스처를 읽을 수 없습니다").into_rgba8();
+    assert_eq!(picture.dimensions(), (TEXTURE_SIZE, TEXTURE_SIZE), "텍스처 크기가 다릅니다");
+    picture
+}
+
+/// GLB에서 이름이 맞는 부품을 차례로 읽는다. 재질은 기본 색과 기본 색 텍스처만 쓴다.
+// shortcut: 법선 텍스처와 노드 변환을 읽지 않는다, 그런 모형을 들여올 때 추가한다
+fn load(out: &mut Vec<Vertex>, textures: &mut Vec<RgbaImage>, glb: &[u8], parts: &[(Shape, &str)]) -> Vec<Range<u32>> {
     let file = gltf::Gltf::from_slice(glb).expect("GLB를 읽을 수 없습니다");
     let blob = file.blob.as_deref();
+    // 여러 부품이 함께 쓰는 텍스처는 한 번만 담는다.
+    let mut layers = HashMap::new();
     parts
         .iter()
         .map(|(_, name)| {
             let start = out.len() as u32;
             let mesh = file.meshes().find(|m| m.name() == Some(name)).unwrap_or_else(|| panic!("GLB에 {name}이 없습니다"));
             for primitive in mesh.primitives() {
-                let [r, g, b, _] = primitive.material().pbr_metallic_roughness().base_color_factor();
+                let material = primitive.material().pbr_metallic_roughness();
+                let [r, g, b, _] = material.base_color_factor();
+                let layer = material.base_color_texture().map_or(0, |info| {
+                    let picture = info.texture().source();
+                    *layers.entry(picture.index()).or_insert_with(|| {
+                        let gltf::image::Source::View { view, .. } = picture.source() else { panic!("GLB 밖의 텍스처") };
+                        let bytes = &blob.expect("GLB에 데이터가 없습니다")[view.offset()..][..view.length()];
+                        textures.push(decode(bytes));
+                        textures.len() as u32 - 1
+                    })
+                });
                 let reader = primitive.reader(|_| blob);
                 let positions: Vec<_> = reader.read_positions().expect("위치가 없습니다").collect();
                 let normals: Vec<_> = reader.read_normals().expect("법선이 없습니다").collect();
+                let uvs: Vec<_> = reader.read_tex_coords(0).map(|t| t.into_f32().collect()).unwrap_or_default();
+                let colors: Vec<_> = reader.read_colors(0).map(|c| c.into_rgb_f32().collect()).unwrap_or_default();
+                let joints: Vec<_> = reader.read_joints(0).map(|j| j.into_u16().collect()).unwrap_or_default();
+                let weights: Vec<_> = reader.read_weights(0).map(|w| w.into_u8().collect()).unwrap_or_default();
                 out.extend(reader.read_indices().expect("인덱스가 없습니다").into_u32().map(|i| Vertex {
                     position: positions[i as usize].into(),
                     normal: normals[i as usize].into(),
-                    color: Vec3::new(r, g, b),
+                    color: Vec3::new(r, g, b) * colors.get(i as usize).map_or(Vec3::ONE, |&c| Vec3::from(c)),
+                    uv: uvs.get(i as usize).copied().unwrap_or_default().into(),
+                    layer,
+                    joints: joints.get(i as usize).copied().unwrap_or_default().map(|j: u16| j as u8),
+                    weights: weights.get(i as usize).copied().unwrap_or_default(),
                 }));
             }
             start..out.len() as u32
@@ -122,7 +198,7 @@ fn lathe(out: &mut Vec<Vertex>, edges: &[Edge], segments: u32, flat: bool) {
             Vec3::new(v.x * cos, v.y, v.x * sin)
         };
         for edge in edges {
-            let corner = |(p, n): (Vec2, Vec2), i| Vertex { position: spin(p, i), normal: spin(n, i), color: Vec3::ONE };
+            let corner = |(p, n): (Vec2, Vec2), i| Vertex { position: spin(p, i), normal: spin(n, i), color: Vec3::ONE, uv: Vec2::ZERO, layer: 0, joints: [0; 4], weights: [0; 4] };
             let quad = [corner(edge.from, i), corner(edge.from, i + 1), corner(edge.to, i + 1), corner(edge.to, i)];
             // 각진 도형은 한 면의 법선을 모두 같게 한다.
             let face = quad.iter().map(|v| v.normal).sum::<Vec3>().normalize();
@@ -139,7 +215,7 @@ fn cuboid(out: &mut Vec<Vertex>) {
         for normal in [normal, -normal] {
             let v = normal.cross(u);
             for (a, b) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
-                out.push(Vertex { position: (normal + u * a + v * b) / 2.0, normal, color: Vec3::ONE });
+                out.push(Vertex { position: (normal + u * a + v * b) / 2.0, normal, color: Vec3::ONE, uv: Vec2::ZERO, layer: 0, joints: [0; 4], weights: [0; 4] });
             }
         }
     }
@@ -151,14 +227,16 @@ mod tests {
 
     #[test]
     fn shapes_fit_the_unit_box_and_face_outward() {
-        let (vertices, ranges) = build();
-        assert_eq!(ranges.len(), Shape::BearLeg as usize + 1);
-        for (i, (shape, _)) in BEAR.iter().enumerate() {
-            assert_eq!(*shape as usize, ALL.len() + i);
-            let part = &vertices[ranges[*shape as usize].start as usize..ranges[*shape as usize].end as usize];
+        let Meshes { vertices, ranges, textures } = build();
+        assert_eq!(ranges.len(), Shape::Woodlog as usize + 1);
+        assert!(vertices.iter().all(|v| (v.layer as usize) < textures.len()));
+        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).enumerate() {
+            assert_eq!(shape as usize, ALL.len() + i);
+            let part = &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize];
             assert!(!part.is_empty() && part.len() % 3 == 0);
             // 단위나 축이 틀리면 크기를 벗어난다.
-            assert!(part.iter().all(|v| v.position.abs().max_element() < 1.3 && (v.normal.length() - 1.0).abs() < 1e-2));
+            assert!(part.iter().all(|v| v.position.abs().max_element() < 2.0 && (v.normal.length() - 1.0).abs() < 1e-2));
+            assert!(part.iter().all(|v| v.layer > 0), "{shape:?} 텍스처");
         }
         for (shape, range) in ALL.iter().zip(ranges) {
             assert!(!range.is_empty() && range.len() % 3 == 0);

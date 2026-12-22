@@ -9,6 +9,7 @@ bytemuck = { version = "1", features = ["derive"] }
 gilrs = "0.11"
 gltf = { version = "1.4", default-features = false, features = ["names", "utils"] }
 glam = { version = "0.34", features = ["bytemuck"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 pollster = "1"
 wgpu = "31"
 winit = "0.30"
