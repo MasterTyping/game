@@ -767,19 +767,38 @@ fn blocks(out: &mut Vec<Instance>, world: &World) {
                 rig.turned(Cylinder, Vec3::ZERO, Quat::IDENTITY, size * Vec3::new(1.1, 0.8, 1.1), hex(0x6fd08a));
                 rig.turned(Cylinder, Vec3::Y * b.half.y * 0.6, Quat::IDENTITY, size * Vec3::new(0.9, 0.5, 0.9), hex(0xc8f5b0));
             }
-            Look::Sealed(Element::Gust) => {
-                for i in 0..14 {
-                    let at = Vec3::new(random(i) - 0.5, random(i + 30) - 0.5, random(i + 60) - 0.5) * size;
-                    let puff = 1.1 + random(i + 90) * 0.8;
-                    rig.turned(Ball, at, Quat::IDENTITY, Vec3::new(puff, puff * 0.75, puff), hex(if i % 2 == 0 { 0x6d6680 } else { 0x857d99 }));
-                }
-            }
-            Look::Sealed(Element::Magnet) => {
-                rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, size, hex(0x8b98a8));
-                for y in [-0.35, 0.0, 0.35] {
-                    rig.turned(Box, Vec3::Y * y * size.y, Quat::IDENTITY, Vec3::new(size.x + 0.1, 0.25, size.z + 0.1), hex(0x5d6b78));
-                    for z in [-0.4, 0.4] {
-                        rig.turned(Ball, Vec3::new(size.x / 2.0, y * size.y, z * size.z), Quat::IDENTITY, Vec3::splat(0.25), hex(0xe8433f));
+            Look::Sealed(element @ (Element::Gust | Element::Magnet)) => {
+                // 얇은 쪽이 앞이다. 앞에서 본 너비로 그리고 옆을 보는 벽이면 돌린다.
+                let side = size.x < size.z;
+                let (wide, thick) = if side { (size.z, size.x) } else { (size.x, size.z) };
+                rig.rot = Quat::from_rotation_y(if side { FRAC_PI_2 } else { 0.0 });
+                if element == Element::Gust {
+                    // 먹구름은 빈틈이 없도록 칸마다 하나씩 놓는다.
+                    let (across, up) = ((wide / 0.9).ceil() as u32, (size.y / 0.9).ceil() as u32);
+                    for n in 0..across * up {
+                        let (c, r) = ((n % across) as f32, (n / across) as f32);
+                        let at = Vec3::new(((c + 0.5) / across as f32 - 0.5) * wide, ((r + 0.5) / up as f32 - 0.5) * size.y, (random(n) - 0.5) * thick);
+                        let puff = 1.2 + random(n + 90) * 0.4;
+                        rig.turned(Ball, at, Quat::IDENTITY, Vec3::new(puff, puff * 0.85, puff), hex([0x6d6680, 0x857d99, 0x9a93ad][n as usize % 3]));
+                    }
+                } else {
+                    rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, Vec3::new(wide, size.y, thick), hex(0x8b98a8));
+                    for face in [-1.0, 1.0] {
+                        let z = face * thick / 2.0;
+                        for y in [-0.46, 0.46] {
+                            rig.turned(Box, Vec3::new(0.0, y * size.y, z), Quat::IDENTITY, Vec3::new(wide, 0.35, 0.16), hex(0x5d6b78));
+                            for n in 0..5 {
+                                let x = (n as f32 / 4.0 - 0.5) * (wide - 0.5);
+                                rig.turned(Ball, Vec3::new(x, y * size.y, z + face * 0.08), Quat::IDENTITY, Vec3::splat(0.18), hex(0xd8dee6));
+                            }
+                        }
+                        // 자석으로 연다는 표시
+                        let s = (wide.min(size.y) * 0.3).min(1.4);
+                        for x in [-1.0, 1.0] {
+                            rig.turned(Box, Vec3::new(x * s * 0.5, -s * 0.1, z), Quat::IDENTITY, Vec3::new(s * 0.36, s * 0.9, 0.2), hex(0xe8433f));
+                            rig.turned(Box, Vec3::new(x * s * 0.5, -s * 0.65, z), Quat::IDENTITY, Vec3::new(s * 0.36, s * 0.3, 0.22), hex(0xfff8ea));
+                        }
+                        rig.turned(Box, Vec3::new(0.0, s * 0.5, z), Quat::IDENTITY, Vec3::new(s * 1.36, s * 0.36, 0.2), hex(0xe8433f));
                     }
                 }
             }

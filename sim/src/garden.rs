@@ -7,7 +7,7 @@ use glam::Vec3;
 use crate::boss::{Arena, Boss};
 use crate::castle::{DEPTH, DOOR_HEIGHT, Floor, Good, Place, Wind, sees_enemy, walk};
 use crate::level::{EnemyKind, Lesson, Level, Look, Sign, SwitchKind};
-use crate::rpg::{FAN, GIANT, HOPPER, STAR, Ware};
+use crate::rpg::{Element, FAN, GIANT, HOPPER, STAR, Ware};
 use crate::{Input, World};
 
 /// 2단 점프로는 닿지 않는 높이.
@@ -35,6 +35,14 @@ pub(crate) fn level() -> Level {
     // 앞뜰의 동전 선반과 바람 뜰의 열쇠 선반
     l.wall(v(13.5, 4.0, -DEPTH), v(19.5, 4.5, -3.5), Look::Prop);
     l.wall(v(34.0, LEDGE - 0.5, -DEPTH), v(40.5, LEDGE, -3.0), Look::Prop);
+
+    // 다른 바람을 얻고 돌아오면 열 수 있는 선반 밑. 위로 타고 오르지 못하게 선반까지 막는다.
+    for (west, east, front, top, element) in [(13.5, 20.0, -4.2, 4.0, Element::Gust), (34.0, 41.0, -3.6, LEDGE - 0.5, Element::Magnet)] {
+        l.wall(v(west, 0.0, -DEPTH), v(west + 0.5, top, front), Look::Prop);
+        l.wall(v(east - 0.5, 0.0, -DEPTH), v(east, top, front), Look::Prop);
+        l.seal(v(west + 0.5, 0.0, front - 0.6), v(east - 0.5, top, front), element);
+        l.add_fruit(v(west + 1.6, 0.8, -6.0), true);
+    }
 
     // 열쇠로 여는 무대
     l.shut(61.0, LOCK);
@@ -65,7 +73,7 @@ pub(crate) fn level() -> Level {
     }
     let mut coins = vec![];
     for (x, y, z, count) in
-        [(6.0, 0.7, 0.0, 5), (14.5, 5.2, -5.5, 3), (22.5, 0.7, -1.0, 4), (44.0, 0.7, 3.0, 4), (50.5, 8.0, -4.0, 2)]
+        [(6.0, 0.7, 0.0, 5), (14.5, 5.2, -5.5, 3), (22.5, 0.7, -1.0, 4), (44.0, 0.7, 3.0, 4), (50.5, 8.0, -4.0, 2), (16.3, 1.2, -6.0, 2), (37.3, 1.2, -6.0, 2)]
     {
         coins.extend((0..count).map(|i| v(x + i as f32 * 1.7, y, z)));
     }
@@ -220,6 +228,7 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
 mod tests {
     use super::*;
     use crate::castle::BOUNTY;
+    use crate::rpg::{GUST, MAGNET};
     use crate::story::Scene;
 
     fn garden(players: usize) -> World {
@@ -421,5 +430,25 @@ mod tests {
         w.step([dash, Input::default()]);
         w.step([dash, Input::default()]);
         assert!(w.talk.is_none() && w.players[0].as_ref().unwrap().dash == 0);
+    }
+
+    /// 막힌 선반 밑은 맞는 대롱으로만 열리고, 열면 동전을 주울 수 있다.
+    #[test]
+    fn sealed_shelves_need_the_right_wind() {
+        for (x, z, right, wrong) in [(16.5, -2.6, GUST, MAGNET), (37.5, -2.0, MAGNET, GUST)] {
+            let mut w = World::new(level());
+            w.join(0);
+            w.level.enemies.clear();
+            w.players[0].as_mut().unwrap().pos = Vec3::new(x, 1.0, z);
+            let coins = w.level.floor.as_ref().unwrap().coins.len();
+            for (weapon, opens) in [(wrong, false), (right, true)] {
+                w.heroes[0].weapon = weapon;
+                for t in 0..240 {
+                    let stick = glam::Vec2::new(if t % 80 < 40 { 0.4 } else { -0.4 }, 1.0);
+                    w.step([Input { stick, attack: t % 20 == 0, ..Default::default() }, Input::default()]);
+                }
+                assert_eq!(w.level.floor.as_ref().unwrap().coins.len() < coins, opens, "대롱 {weapon}, x {x}");
+            }
+        }
     }
 }
