@@ -1,0 +1,646 @@
+//! 코스 중심선, 상자, 협동 장치, 적으로 이루어진 레벨.
+
+use glam::{Quat, Vec3};
+
+/// 갈라진 구간에서 중심선부터 각 길 가운데까지의 거리.
+pub const LANE: f32 = 7.0;
+const LANE_WIDTH: f32 = 8.0;
+const RUN_UP: u32 = 12;
+/// 점프로는 오를 수 없고 갈고리로만 오르는 탑의 높이.
+const TOWER: f32 = 8.0;
+const SHARED_WIDTH: f32 = 22.0;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Look {
+    Floor,
+    Slope,
+    Prop,
+    Goal,
+    /// 두 길 사이의 막. 플레이어는 막고 탄환은 통과시킨다.
+    Barrier,
+    /// 같은 번호의 스위치로 움직이는 문이나 다리.
+    Gate(usize),
+}
+
+#[derive(Clone, Debug)]
+pub struct Block {
+    pub center: Vec3,
+    pub half: Vec3,
+    pub rot: Quat,
+    pub look: Look,
+}
+
+impl Block {
+    /// 구가 겹쳐 있으면 밀어낼 방향과 깊이를 돌려준다.
+    pub fn push_out(&self, center: Vec3, radius: f32) -> Option<(Vec3, f32)> {
+        let local = self.rot.inverse() * (center - self.center);
+        let delta = local - local.clamp(-self.half, self.half);
+        let dist = delta.length();
+        if dist >= radius {
+            return None;
+        }
+        if dist > 1e-5 {
+            return Some((self.rot * (delta / dist), radius - dist));
+        }
+        // 중심이 상자 안에 있으면 가장 가까운 면으로 내보낸다.
+        let gap = self.half - local.abs();
+        let axis = if gap.x <= gap.y && gap.x <= gap.z {
+            Vec3::X
+        } else if gap.y <= gap.z {
+            Vec3::Y
+        } else {
+            Vec3::Z
+        };
+        Some((self.rot * (axis * local.signum()), gap.dot(axis) + radius))
+    }
+
+    /// 바로 아래로 쏜 광선이 닿는 거리와 면의 법선.
+    fn ray_down(&self, origin: Vec3) -> Option<(f32, Vec3)> {
+        let inv = self.rot.inverse();
+        let o = inv * (origin - self.center);
+        let d = inv * Vec3::NEG_Y;
+        let (mut near, mut far, mut normal) = (f32::NEG_INFINITY, f32::INFINITY, Vec3::ZERO);
+        for axis in 0..3 {
+            if d[axis].abs() < 1e-6 {
+                if o[axis].abs() > self.half[axis] {
+                    return None;
+                }
+                continue;
+            }
+            let a = (-self.half[axis] - o[axis]) / d[axis];
+            let b = (self.half[axis] - o[axis]) / d[axis];
+            if a.min(b) > near {
+                near = a.min(b);
+                normal = Vec3::ZERO;
+                normal[axis] = -d[axis].signum();
+            }
+            far = far.min(a.max(b));
+        }
+        (near >= 0.0 && near <= far).then(|| (near, self.rot * normal))
+    }
+}
+
+pub struct Ground {
+    pub dist: f32,
+    pub normal: Vec3,
+    pub look: Look,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum SwitchKind {
+    /// 쏘면 계속 켜져 있다.
+    Target,
+    /// 밟는 동안 켜진다.
+    Plate,
+}
+
+#[derive(Clone, Debug)]
+pub struct Switch {
+    pub kind: SwitchKind,
+    pub group: usize,
+    pub pos: Vec3,
+    /// 혼자일 때 추가로 쓰는 자리. 보통 반대쪽 길의 같은 곳이다.
+    pub solo_pos: Vec3,
+    pub on_until: u32,
+    /// 순서 퍼즐이면 몇 번째로 쏴야 하는지.
+    pub order: Option<usize>,
+}
+
+/// 순서 퍼즐의 답을 보여 주는 판.
+#[derive(Clone, Debug)]
+pub struct Board {
+    pub group: usize,
+    pub pos: Vec3,
+    pub across: Vec3,
+}
+
+/// 안내판이 가르치는 동작.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Lesson {
+    Dash,
+    Hook,
+    /// 갈고리로 날아가는 중의 점프.
+    Launch,
+    Throw,
+    Glide,
+}
+
+/// 길 위에 떠서 동작과 버튼을 알려 주는 안내판.
+#[derive(Clone, Debug)]
+pub struct Sign {
+    pub lesson: Lesson,
+    pub player: usize,
+    pub pos: Vec3,
+    pub across: Vec3,
+}
+
+/// 갈고리가 걸리는 고리. 번호가 있으면 그 스위치가 켜진 동안만 걸 수 있다.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Hook {
+    pub pos: Vec3,
+    pub group: Option<usize>,
+}
+
+/// 1P가 들어 던지는 상자. 발판에 올려 두면 계속 눌린다.
+#[derive(Clone, Debug)]
+pub struct Crate {
+    /// 같은 색 발판의 번호.
+    pub group: usize,
+    pub home: Vec3,
+    pub pos: Vec3,
+    pub prev_pos: Vec3,
+    pub vel: Vec3,
+    pub held: bool,
+    /// 발판이 아닌 곳에 놓여 있던 시간.
+    pub idle: u32,
+}
+
+/// 묶음의 스위치가 모두 켜지면 `closed`에서 `open`으로 움직이는 상자.
+#[derive(Clone, Debug)]
+pub struct Gate {
+    pub group: usize,
+    pub block: usize,
+    pub closed: Vec3,
+    pub open: Vec3,
+    /// 0은 닫힘, 1은 열림.
+    pub t: f32,
+    /// 한 번 열리면 닫히지 않는다.
+    pub latch: bool,
+    /// 막는 구간의 진행 거리와 길. 길이 0이면 양쪽 모두 막는다.
+    pub from: f32,
+    pub to: f32,
+    pub lane: f32,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum EnemyKind {
+    /// 가까운 플레이어를 쫓는다. 밟을 수 있다.
+    Chaser,
+    /// 좌우로 순찰한다. 가시가 있어 밟을 수 없다.
+    Spiky,
+}
+
+#[derive(Clone, Debug)]
+pub struct Enemy {
+    pub kind: EnemyKind,
+    pub home: Vec3,
+    /// 순찰 방향.
+    pub across: Vec3,
+    pub pos: Vec3,
+    pub prev_pos: Vec3,
+    pub alive: bool,
+}
+
+pub struct Level {
+    pub blocks: Vec<Block>,
+    pub switches: Vec<Switch>,
+    pub gates: Vec<Gate>,
+    pub enemies: Vec<Enemy>,
+    pub crates: Vec<Crate>,
+    pub boards: Vec<Board>,
+    pub hooks: Vec<Hook>,
+    pub signs: Vec<Sign>,
+    path: Vec<Vec3>,
+    /// `path`의 각 점까지 누적 거리.
+    distance: Vec<f32>,
+    /// 각 구간이 두 길로 갈라져 있는지.
+    split: Vec<bool>,
+}
+
+impl Level {
+    pub fn length(&self) -> f32 {
+        self.distance[self.distance.len() - 1]
+    }
+
+    /// 코스 중심선에서 가장 가까운 지점의 진행 거리.
+    // shortcut: 코스 전체에서 찾으므로 코스가 위아래로 겹치면 잘못된 층을 고른다, 겹치는 코스를 만들 때 이전 위치 주변만 찾도록 바꾼다
+    pub fn progress(&self, p: Vec3) -> f32 {
+        let mut best = (f32::INFINITY, 0.0);
+        for (i, seg) in self.path.windows(2).enumerate() {
+            let line = seg[1] - seg[0];
+            let t = ((p - seg[0]).dot(line) / line.length_squared()).clamp(0.0, 1.0);
+            let gap = p.distance_squared(seg[0] + line * t);
+            if gap < best.0 {
+                best = (gap, self.distance[i] + line.length() * t);
+            }
+        }
+        best.1
+    }
+
+    fn segment(&self, s: f32) -> usize {
+        self.distance.partition_point(|&d| d < s).clamp(1, self.path.len() - 1) - 1
+    }
+
+    /// 진행 거리에 해당하는 중심선 위의 점.
+    pub fn at(&self, s: f32) -> Vec3 {
+        let s = s.clamp(0.0, self.length());
+        let i = self.segment(s);
+        let (from, to) = (self.distance[i], self.distance[i + 1]);
+        self.path[i].lerp(self.path[i + 1], (s - from) / (to - from))
+    }
+
+    /// 앞뒤를 고르게 본 진행 방향.
+    pub fn dir(&self, s: f32) -> Vec3 {
+        (self.at(s + 6.0) - self.at(s - 8.0)).with_y(0.0).normalize()
+    }
+
+    fn right(&self, s: f32) -> Vec3 {
+        let i = self.segment(s);
+        (self.path[i + 1] - self.path[i]).with_y(0.0).normalize().cross(Vec3::Y)
+    }
+
+    /// 왼쪽 길이면 -1, 오른쪽 길이면 1.
+    pub fn lane_of(&self, p: Vec3) -> f32 {
+        let s = self.progress(p);
+        if (p - self.at(s)).dot(self.right(s)) < 0.0 { -1.0 } else { 1.0 }
+    }
+
+    /// 두 길이 합쳐진 구간인지.
+    pub fn shared(&self, s: f32) -> bool {
+        !self.split[self.segment(s)]
+    }
+
+    /// 해당 길의 가운데. 합쳐진 구간에서는 중심선 옆이다.
+    pub fn lane_at(&self, s: f32, lane: f32) -> Vec3 {
+        let offset = if self.split[self.segment(s)] { LANE } else { 1.5 };
+        self.at(s) + self.right(s) * offset * lane
+    }
+
+    /// 아래쪽에서 가장 가까운 바닥.
+    pub fn ground_below(&self, p: Vec3) -> Option<Ground> {
+        self.blocks
+            .iter()
+            .filter_map(|b| b.ray_down(p).map(|(dist, normal)| Ground { dist, normal, look: b.look }))
+            .min_by(|a, b| a.dist.total_cmp(&b.dist))
+    }
+
+    /// 주변까지 움직이지 않는 바닥이라 되돌려 놓아도 안전한 자리.
+    pub fn firm(&self, p: Vec3) -> bool {
+        [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z].iter().all(|&side| {
+            self.ground_below(p + side * 0.8 + Vec3::Y * 0.5)
+                .is_some_and(|g| g.dist < 2.0 && matches!(g.look, Look::Floor | Look::Slope))
+        })
+    }
+
+    /// 진행 거리 `s`나 그 뒤쪽에서 가장 가까운 안전한 자리.
+    pub fn firm_spot(&self, s: f32, lane: f32) -> Vec3 {
+        let mut s = s;
+        while s > 3.0 {
+            let p = self.lane_at(s, lane);
+            if self.firm(p) {
+                return p;
+            }
+            s -= 1.0;
+        }
+        self.lane_at(3.0, lane)
+    }
+
+    /// 이어진 바닥을 따라 뒤로 물러난 자리. 틈 앞에서 복귀해도 도움닫기를 할 수 있다.
+    pub fn run_up(&self, from: Vec3) -> Vec3 {
+        let s = self.progress(from);
+        let lane = self.lane_of(from);
+        (1..=RUN_UP)
+            .map(|back| self.lane_at(s - back as f32, lane))
+            .take_while(|&p| {
+                let gate = |b: &Block| {
+                    matches!(b.look, Look::Gate(_)) && b.push_out(p + Vec3::Y * 0.6, 0.5).is_some()
+                };
+                self.firm(p) && !self.blocks.iter().any(gate)
+            })
+            .last()
+            .unwrap_or(from)
+    }
+
+    pub fn group_on(&self, group: usize, tick: u32) -> bool {
+        self.switches.iter().filter(|s| s.group == group).all(|s| s.on_until >= tick)
+    }
+
+    /// 갈라진 길, 협동 장치, 적을 검증하는 코스.
+    // shortcut: 코스를 코드로 만든다, 스테이지를 병렬로 만들기 전에 RON 파일로 옮긴다
+    pub fn greybox() -> Self {
+        use EnemyKind::*;
+        use SwitchKind::*;
+        let (left, right) = (-1.0, 1.0);
+        let mut c = Course::new();
+        // 소개: 넓은 길에서 적을 만난다
+        c.run(35.0, 0.0);
+        c.enemy(Chaser, 12.0, -4.0);
+        c.enemy(Spiky, 8.0, 5.0);
+
+        // 점프만으로는 못 건너고 공중 대시를 더해야 닿는 거리
+        c.gap(13.5, 0.0);
+        c.run(20.0, 0.0);
+        for lane in [left, right] {
+            c.sign(Lesson::Dash, 26.0, lane);
+        }
+
+        // 응용: 표적을 쏴서 상대의 문을 연다
+        c.split = true;
+        c.run(60.0, 0.0);
+        c.enemy(Chaser, 50.0, -LANE);
+        c.enemy(Spiky, 50.0, LANE);
+        c.switch(Target, 0, 36.0, left);
+        c.door(0, 28.0, right, true);
+        c.switch(Target, 1, 16.0, right);
+        c.door(1, 8.0, left, true);
+        c.run(60.0, -16.0);
+        c.run(25.0, 0.0);
+        c.enemy(Spiky, 6.0, -LANE);
+        c.enemy(Chaser, 6.0, LANE);
+        c.split = false;
+        c.run(18.0, 0.0);
+        c.turn(-40.0);
+        c.run(18.0, 0.0);
+        c.enemy(Chaser, 6.0, 0.0);
+
+        // 결합: 발판을 밟아 주면 상대의 다리가 올라온다
+        c.split = true;
+        c.run(25.0, 0.0);
+        c.switch(Plate, 2, 4.0, left);
+        // 2P가 활공과 대시를 모두 써도 건널 수 없는 거리.
+        c.gap(34.0, 0.0);
+        c.bridge(2, right, false);
+        c.bridge(3, left, false);
+        c.run(35.0, 0.0);
+        c.switch(Plate, 3, 30.0, right);
+        // 혼자면 건너편 발판에 닿을 수 없으므로 다리 앞의 발판이 이 다리도 올린다.
+        let [.., near, far] = &mut c.level.switches[..] else { unreachable!() };
+        far.solo_pos = near.pos;
+        c.enemy(Chaser, 12.0, -LANE);
+        c.enemy(Spiky, 12.0, LANE);
+        for rise in [1.0, -1.0] {
+            c.gap(6.0, rise);
+            c.run(10.0, 0.0);
+        }
+        c.run(40.0, 8.0);
+        c.run(15.0, 0.0);
+
+        c.split = false;
+        c.run(18.0, 0.0);
+        c.turn(45.0);
+        c.run(18.0, 0.0);
+        c.enemy(Spiky, 6.0, -4.0);
+        c.enemy(Chaser, 6.0, 4.0);
+
+        // 퍼즐 1 무게: 2P가 발판을 떠나면 문이 닫힌다. 1P가 막 너머로 상자를 던져 준다
+        c.split = true;
+        c.run(60.0, 0.0);
+        c.crate_at(5, 52.0, -LANE);
+        c.sign(Lesson::Throw, 44.0, left);
+        c.switch(Plate, 5, 42.0, right);
+        c.door(5, 30.0, left, false);
+        c.door(5, 16.0, right, false);
+        // 퍼즐 2 릴레이: 먼저 건넌 쪽이 표적을 쏴서 상대의 고리를 켠다
+        c.run(10.0, 0.0);
+        c.gap(40.0, 0.0);
+        for back in [27.0, 11.0] {
+            c.hook(None, back, LANE, 6.0);
+            c.hook(Some(6), back, -LANE, 6.0);
+        }
+        c.run(25.0, 0.0);
+        for lane in [left, right] {
+            c.sign(Lesson::Hook, 65.0, lane);
+            c.sign(Lesson::Launch, 45.0, lane);
+        }
+        c.switch(Target, 6, 14.0, right);
+        c.solo_spot(71.0);
+        c.switch(Target, 8, 10.0, left);
+        c.gap(40.0, 0.0);
+        for back in [27.0, 11.0] {
+            c.hook(Some(8), back, LANE, 6.0);
+            c.hook(Some(9), back, -LANE, 6.0);
+        }
+        c.run(30.0, 0.0);
+        c.sign(Lesson::Glide, 34.0, right);
+        c.switch(Target, 9, 16.0, right);
+        c.solo_spot(76.0);
+        // 퍼즐 3 순서: 1P 쪽 판에 적힌 순서대로 2P가 쏜다
+        c.run(45.0, 0.0);
+        c.sequence(7, 22.0, [1, 2, 0]);
+        c.door(7, 8.0, left, true);
+        c.door(7, 8.0, right, true);
+        // 퍼즐 4 두 탑: 상자가 고리를 켜 두면 둘이 각자 탑으로 날아올라 함께 밟는다
+        c.split = false;
+        c.run(62.0, 0.0);
+        c.crate_at(10, 56.0, -4.0);
+        c.switch(Plate, 10, 44.0, 0.0);
+        for side in [left, right] {
+            c.block(10.0, side * LANE, 0.0, Vec3::new(3.0, TOWER / 2.0, 6.0), Look::Floor);
+            c.hook(Some(10), 17.5, side * LANE, TOWER + 2.0);
+            c.switch(Plate, 4, 9.0, side);
+            let plate = c.level.switches.last_mut().unwrap();
+            plate.pos.y += TOWER;
+            plate.solo_pos = plate.pos;
+        }
+        // 혼자면 왼쪽 탑의 발판 하나가 둘을 대신한다.
+        let [.., one, other] = &mut c.level.switches[..] else { unreachable!() };
+        other.solo_pos = one.pos;
+        c.door(4, 1.0, 0.0, true);
+        c.run(18.0, 0.0);
+        c.turn(-30.0);
+        c.run(18.0, 0.0);
+
+        // 절정: 긴 내리막의 속도 그대로 고리 넷을 타고 나란히 난다
+        c.split = true;
+        c.run(90.0, -24.0);
+        c.run(20.0, 0.0);
+        c.gap(70.0, -4.0);
+        for back in [57.0, 42.0, 27.0, 12.0] {
+            c.hook(None, back, -LANE, 8.0);
+            c.hook(None, back, LANE, 8.0);
+        }
+        c.run(45.0, 0.0);
+        c.enemy(Chaser, 15.0, -LANE);
+        c.enemy(Chaser, 15.0, LANE);
+        c.split = false;
+        c.run(25.0, 0.0);
+        c.block(2.0, 0.0, 5.0, Vec3::new(11.0, 0.5, 0.5), Look::Goal);
+        // 동료를 기다리다 떨어지지 않게 막는다.
+        c.block(-0.5, 0.0, 0.0, Vec3::new(11.0, 5.0, 0.5), Look::Prop);
+        c.level
+    }
+}
+
+/// 펜을 앞으로 움직이며 코스를 그린다.
+struct Course {
+    level: Level,
+    pos: Vec3,
+    yaw: f32,
+    split: bool,
+}
+
+impl Course {
+    fn new() -> Self {
+        Self {
+            level: Level {
+                blocks: vec![],
+                switches: vec![],
+                gates: vec![],
+                enemies: vec![],
+                crates: vec![],
+                boards: vec![],
+                hooks: vec![],
+                signs: vec![],
+                path: vec![Vec3::ZERO],
+                distance: vec![0.0],
+                split: vec![],
+            },
+            pos: Vec3::ZERO,
+            yaw: 0.0,
+            split: false,
+        }
+    }
+
+    fn heading(&self) -> Quat {
+        Quat::from_rotation_y(self.yaw)
+    }
+
+    /// 현재 위치에서 `back`만큼 뒤, `side`만큼 오른쪽, `lift`만큼 위.
+    fn spot(&self, back: f32, side: f32, lift: f32) -> Vec3 {
+        self.pos + self.heading() * Vec3::new(side, lift, back)
+    }
+
+    /// 바닥 없이 전진한다.
+    fn gap(&mut self, length: f32, rise: f32) {
+        let start = self.pos;
+        let next = self.spot(-length, 0.0, rise);
+        self.level.distance.push(self.level.length() + start.distance(next));
+        self.level.path.push(next);
+        self.level.split.push(self.split);
+        self.pos = next;
+        if self.split {
+            self.slab(start, 0.0, 0.3, 6.0, 4.0, Look::Barrier);
+        }
+    }
+
+    /// `start`부터 현재 위치까지 이어지는 상자.
+    fn slab(&mut self, start: Vec3, side: f32, width: f32, half_height: f32, lift: f32, look: Look) {
+        let line = self.pos - start;
+        let rot = self.heading() * Quat::from_rotation_x((line.y / line.with_y(0.0).length()).atan());
+        self.level.blocks.push(Block {
+            center: start.midpoint(self.pos) + rot * Vec3::new(side, lift, 0.0),
+            half: Vec3::new(width / 2.0, half_height, line.length() / 2.0),
+            rot,
+            look,
+        });
+    }
+
+    fn run(&mut self, length: f32, rise: f32) {
+        let start = self.pos;
+        self.gap(length, rise);
+        let look = if rise == 0.0 { Look::Floor } else { Look::Slope };
+        if self.split {
+            self.slab(start, -LANE, LANE_WIDTH, 1.0, -1.0, look);
+            self.slab(start, LANE, LANE_WIDTH, 1.0, -1.0, look);
+        } else {
+            self.slab(start, 0.0, SHARED_WIDTH, 1.0, -1.0, look);
+        }
+    }
+
+    /// 왼쪽이 양수. 앞뒤가 합쳐진 평지인 곳에서만 쓴다.
+    fn turn(&mut self, degrees: f32) {
+        // 바깥쪽 모서리에 틈이 생기지 않게 정사각형 바닥을 덧댄다.
+        let half = Vec3::new(SHARED_WIDTH / 2.0, 1.0, SHARED_WIDTH / 2.0);
+        self.block(0.0, 0.0, -2.0, half, Look::Floor);
+        self.yaw += degrees.to_radians();
+    }
+
+    fn block(&mut self, back: f32, side: f32, lift: f32, half: Vec3, look: Look) {
+        self.level.blocks.push(Block {
+            center: self.spot(back, side, lift + half.y),
+            half,
+            rot: self.heading(),
+            look,
+        });
+    }
+
+    fn enemy(&mut self, kind: EnemyKind, back: f32, side: f32) {
+        let home = self.spot(back, side, 0.6);
+        let across = self.heading() * Vec3::X;
+        self.level.enemies.push(Enemy { kind, home, across, pos: home, prev_pos: home, alive: true });
+    }
+
+    fn switch(&mut self, kind: SwitchKind, group: usize, back: f32, lane: f32) {
+        // 표적은 달리는 길을 막지 않게 바깥쪽 위에 띄운다.
+        let (side, lift) = match kind {
+            SwitchKind::Target => (LANE + 3.0, 1.8),
+            SwitchKind::Plate => (LANE, 0.0),
+        };
+        self.level.switches.push(Switch {
+            kind,
+            group,
+            pos: self.spot(back, side * lane, lift),
+            solo_pos: self.spot(back, -side * lane, lift),
+            on_until: 0,
+            order: None,
+        });
+    }
+
+    /// 왼쪽 길에는 1P, 오른쪽 길에는 2P의 버튼을 보여 준다.
+    fn sign(&mut self, lesson: Lesson, back: f32, lane: f32) {
+        // 카메라보다 높아 지나갈 때 플레이어를 가리지 않는다.
+        let pos = self.spot(back, lane * LANE, 9.5);
+        let across = self.heading() * Vec3::X;
+        self.level.signs.push(Sign { lesson, player: usize::from(lane > 0.0), pos, across });
+    }
+
+    fn hook(&mut self, group: Option<usize>, back: f32, side: f32, lift: f32) {
+        let pos = self.spot(back, side, lift);
+        self.level.hooks.push(Hook { pos, group });
+    }
+
+    fn crate_at(&mut self, group: usize, back: f32, side: f32) {
+        let home = self.spot(back, side, 0.6);
+        let (pos, prev_pos) = (home, home);
+        self.level.crates.push(Crate { group, home, pos, prev_pos, vel: Vec3::ZERO, held: false, idle: 0 });
+    }
+
+    /// 왼쪽 길의 바깥에 답을, 오른쪽에 표적 셋을 둔다. `orders`는 왼쪽 표적부터의 순서.
+    fn sequence(&mut self, group: usize, back: f32, orders: [usize; 3]) {
+        let across = self.heading() * Vec3::X;
+        self.level.boards.push(Board { group, pos: self.spot(back, -LANE - 8.5, 3.0), across });
+        for (order, offset) in orders.into_iter().zip([-3.0, 0.0, 3.0]) {
+            self.level.switches.push(Switch {
+                kind: SwitchKind::Target,
+                group,
+                pos: self.spot(back, LANE + offset, 2.2),
+                solo_pos: self.spot(back, -LANE + offset, 2.2),
+                on_until: 0,
+                order: Some(order),
+            });
+        }
+    }
+
+    /// 마지막 스위치를 혼자일 때는 왼쪽 길의 `back`만큼 뒤에서도 쏠 수 있게 한다.
+    fn solo_spot(&mut self, back: f32) {
+        let at = self.spot(back, -LANE - 3.0, 1.8);
+        self.level.switches.last_mut().expect("스위치를 먼저 놓는다").solo_pos = at;
+    }
+
+    /// `travel`이 음수면 내려가며, 양수면 올라오며 열린다.
+    fn gate(&mut self, group: usize, travel: f32, latch: bool, from: f32, to: f32, lane: f32) {
+        let block = self.level.blocks.len() - 1;
+        let start = self.level.blocks[block].center;
+        let (closed, open) = if travel < 0.0 { (0.0, travel) } else { (-travel, 0.0) };
+        let (closed, open) = (start + Vec3::Y * closed, start + Vec3::Y * open);
+        self.level.blocks[block].center = closed;
+        self.level.gates.push(Gate { group, block, closed, open, t: 0.0, latch, from, to, lane });
+    }
+
+    /// `lane`이 0이면 합쳐진 길 전체를 막는다.
+    fn door(&mut self, group: usize, back: f32, lane: f32, latch: bool) {
+        let width = if lane == 0.0 { SHARED_WIDTH } else { LANE_WIDTH };
+        // 점프로는 넘을 수 없는 높이.
+        self.block(back, lane * LANE, 0.0, Vec3::new(width / 2.0, 4.5, 0.5), Look::Gate(group));
+        let at = self.level.length() - back;
+        self.gate(group, -9.5, latch, at - 0.5, at + 0.5, lane);
+    }
+
+    /// 바로 앞에서 만든 틈을 잇는다.
+    fn bridge(&mut self, group: usize, lane: f32, latch: bool) {
+        let start = self.level.path[self.level.path.len() - 2];
+        self.slab(start, lane * LANE, LANE_WIDTH - 2.0, 0.5, -0.5, Look::Gate(group));
+        let to = self.level.length();
+        self.gate(group, 9.0, latch, to - start.distance(self.pos), to, lane);
+    }
+}

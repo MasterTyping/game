@@ -1,0 +1,11 @@
+[workspace]
+resolver = "3"
+members = ["sim", "game"]
+default-members = ["game"]
+
+# 개발 빌드에서도 60fps로 플레이테스트할 수 있어야 한다.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2

@@ -1,0 +1,1434 @@
+//! 게임 규칙. 창, GPU, 음향에 의존하지 않는다.
+
+pub mod level;
+
+use glam::{Vec2, Vec3};
+use level::{EnemyKind, Level, Look, Switch, SwitchKind};
+
+pub const DT: f32 = 1.0 / 60.0;
+pub const RADIUS: f32 = 0.5;
+
+// 이동감 조절값. 단위는 m, s.
+const RUN_SPEED: f32 = 12.0;
+const MAX_SPEED: f32 = 20.0;
+const ACCEL: f32 = RUN_SPEED / 1.2;
+const BRAKE: f32 = 30.0;
+const TURN: f32 = 30.0;
+const ROLL_TURN: f32 = 12.0;
+const STOP: f32 = 18.0;
+const AIR_STOP: f32 = 4.0;
+const OVERSPEED_DRAG: f32 = 1.5;
+const ROLL_DRAG: f32 = 0.8;
+const RUN_SLOPE: f32 = 0.4;
+const GRAVITY: f32 = 30.0;
+const JUMP_SPEED: f32 = 13.4; // 높이 약 3m
+const FALL_SPEED: f32 = 30.0;
+const GRACE_TICKS: u32 = 6; // 코요테 타임과 점프 버퍼
+const FLOOR_NORMAL_Y: f32 = 0.7;
+const SNAP: f32 = 0.4;
+
+// 전투 조절값.
+const SHOT_SPEED: f32 = 40.0;
+const SHOT_TICKS: u32 = 40;
+const SHOT_COOLDOWN: u32 = 15;
+const AIM_RANGE: f32 = 25.0;
+const AIM_COS: f32 = 0.6; // 정면에서 약 53도까지 자동으로 겨눈다
+const POUND_SPEED: f32 = 28.0;
+const POUND_RADIUS: f32 = 3.5;
+const BOUNCE_SPEED: f32 = 10.0;
+const ROLL_KILL_SPEED: f32 = 8.0;
+const STUN_TICKS: u32 = 20;
+const INVULNERABLE_TICKS: u32 = 90;
+const ENEMY_RADIUS: f32 = 0.6;
+const ENEMY_SPEED: f32 = 4.0;
+const ENEMY_SIGHT: f32 = 10.0;
+const ENEMY_LEASH: f32 = 3.0;
+
+// 특수 동작 조절값.
+const GRAB_RADIUS: f32 = 2.2;
+const CRATE_RADIUS: f32 = 0.6;
+const CRATE_RETURN_TICKS: u32 = 240;
+const THROW_RANGE: f32 = 22.0;
+const THROW_TIME: f32 = 0.9;
+const TOSS_DISTANCE: f32 = 7.0;
+const HOOK_RANGE: f32 = 18.0;
+const HOOK_SPEED: f32 = 24.0;
+const HOOK_TICKS: u32 = 60;
+const GLIDE_FALL: f32 = 3.0;
+/// 고리에 닿은 뒤에도 이만큼은 점프로 튀어 나갈 수 있다.
+const LAUNCH_TICKS: u32 = 15;
+const LAUNCH_RISE: f32 = 12.0;
+const DASH_SPEED: f32 = 34.0;
+/// 대시가 끝나도 적어도 이 속력은 남는다.
+const DASH_EXIT_SPEED: f32 = 16.0;
+const DASH_TICKS: u32 = 10;
+const DASH_COOLDOWN: u32 = 40;
+
+// 협동 조절값.
+const FALL_DEPTH: f32 = 12.0;
+/// 동료가 쏴 주지 않으면 이만큼 기다린다.
+const BUBBLE_TICKS: u32 = 180;
+const SOLO_BUBBLE_TICKS: u32 = 60;
+const LAG_DISTANCE: f32 = 90.0;
+/// 한 사람이 두 발판을 번갈아 밟을 수 없을 만큼 짧다.
+const PLATE_TICKS: u32 = 30;
+const SOLO_PLATE_TICKS: u32 = 600;
+const PLATE_RADIUS: f32 = 1.6;
+const GATE_TICKS: f32 = 40.0;
+
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Input {
+    /// 화면 기준. x는 오른쪽, y는 앞쪽.
+    pub stick: Vec2,
+    pub jump: bool,
+    pub roll: bool,
+    pub attack: bool,
+    pub special: bool,
+    pub dash: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum State {
+    Active,
+    /// 안전한 자리로 돌아가는 중.
+    Bubble { ticks: u32 },
+}
+
+/// 캐릭터별 특수 동작. 걸 수 있는 고리가 있으면 둘 다 갈고리가 먼저다.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Special {
+    /// 1P: 땅에서는 상자를 들고 던진다. 공중에서는 내려찍어 주변의 적을 모두 쓰러뜨린다.
+    /// 대시로 적을 들이받는다.
+    Strength,
+    /// 2P: 공중에서 누르고 있으면 활공한다. 대시로 적을 통과한다.
+    Glide,
+}
+
+#[derive(Clone, Debug)]
+pub struct Player {
+    pub pos: Vec3,
+    pub prev_pos: Vec3,
+    pub vel: Vec3,
+    pub facing: Vec3,
+    /// 밟고 있는 면의 법선.
+    pub ground: Option<Vec3>,
+    pub rolling: bool,
+    pub state: State,
+    pub special: Special,
+    /// 내려찍는 중.
+    pub pounding: bool,
+    /// 날아가고 있는 고리와 걸린 시간.
+    pub hook: Option<(Vec3, u32)>,
+    pub gliding: bool,
+    /// 고리에서 점프로 튀어 나갈 수 있는 남은 틱.
+    launch_window: u32,
+    /// 튀어 나간 뒤 잔상을 그리는 남은 틱.
+    pub launched: u32,
+    /// 대시가 끝날 때까지 남은 틱.
+    pub dash: u32,
+    /// 공중에서는 땅이나 고리에 닿을 때까지 한 번만 쓴다.
+    dash_ready: bool,
+    dash_cooldown: u32,
+    /// 대시가 끝나면 돌아갈 속력.
+    dash_from: f32,
+    pub invulnerable: u32,
+    held: Input,
+    coyote: u32,
+    jump_buffer: u32,
+    /// 점프 버튼을 떼면 상승을 끊을 수 있는 상태.
+    jump_rising: bool,
+    stun: u32,
+    cooldown: u32,
+    /// 떨어지면 돌아올 자리.
+    safe: Vec3,
+}
+
+impl Player {
+    fn new(pos: Vec3, facing: Vec3, special: Special) -> Self {
+        let pos = pos + Vec3::Y * RADIUS;
+        Self {
+            pos,
+            prev_pos: pos,
+            vel: Vec3::ZERO,
+            facing,
+            ground: None,
+            rolling: false,
+            state: State::Active,
+            special,
+            pounding: false,
+            hook: None,
+            gliding: false,
+            launch_window: 0,
+            launched: 0,
+            dash: 0,
+            dash_ready: true,
+            dash_cooldown: 0,
+            dash_from: 0.0,
+            invulnerable: 0,
+            held: Input::default(),
+            coyote: 0,
+            jump_buffer: 0,
+            jump_rising: false,
+            stun: 0,
+            cooldown: 0,
+            safe: pos,
+        }
+    }
+
+    pub fn active(&self) -> bool {
+        self.state == State::Active
+    }
+
+    pub fn speed(&self) -> f32 {
+        self.vel.with_y(0.0).length()
+    }
+
+    fn enter_bubble(&mut self) {
+        self.state = State::Bubble { ticks: 0 };
+        self.vel = Vec3::ZERO;
+        self.ground = None;
+        self.rolling = false;
+        self.pounding = false;
+        self.hook = None;
+        self.dash = 0;
+        self.gliding = false;
+    }
+
+    fn leave_bubble(&mut self) {
+        self.state = State::Active;
+        self.invulnerable = INVULNERABLE_TICKS;
+        self.pos = self.safe;
+        (self.coyote, self.jump_buffer, self.stun) = (0, 0, 0);
+    }
+
+    fn bounce(&mut self) {
+        self.vel.y = BOUNCE_SPEED;
+        self.ground = None;
+    }
+
+    /// 발동한 내려찍기가 이번 틱에 땅에 닿으면 `true`.
+    fn step(&mut self, input: Input, wish: Vec3, level: &Level) -> bool {
+        let special_pressed = input.special && !self.held.special;
+        self.coyote = if self.ground.is_some() { GRACE_TICKS } else { self.coyote.saturating_sub(1) };
+        self.rolling = input.roll;
+
+        let mut flat = self.vel.with_y(0.0);
+        let steering = wish.length() > 0.1;
+        if let Some(n) = self.ground
+            && (steering || self.rolling)
+        {
+            let pull = if self.rolling { 1.0 } else { RUN_SLOPE };
+            flat += n.with_y(0.0) * n.y * GRAVITY * pull * DT;
+        }
+        if steering {
+            let dir = wish.normalize();
+            let goal = RUN_SPEED * wish.length();
+            let mut along = flat.dot(dir);
+            let side = flat - dir * along;
+            let turn = if self.rolling { ROLL_TURN } else { TURN };
+            let side = side.move_towards(Vec3::ZERO, turn * DT);
+            if self.rolling {
+                along -= along.signum() * (ROLL_DRAG * DT).min(along.abs());
+            } else if along < goal {
+                let accel = if along < 0.0 { BRAKE } else { ACCEL };
+                along = (along + accel * DT).min(goal);
+            } else {
+                along = (along - OVERSPEED_DRAG * DT).max(goal);
+            }
+            flat = dir * along + side;
+        } else {
+            let drag = match (self.rolling, self.ground) {
+                (true, _) => ROLL_DRAG,
+                (false, Some(_)) => STOP,
+                (false, None) => AIR_STOP,
+            };
+            flat = flat.move_towards(Vec3::ZERO, drag * DT);
+        }
+        flat = flat.clamp_length_max(MAX_SPEED);
+        // 넉백으로 밀릴 때는 돌아보지 않는다.
+        if flat.length() > 0.5 && self.stun == 0 {
+            self.facing = flat.normalize();
+        }
+
+        let was_grounded = self.ground.take();
+        let mut up = self.vel.y;
+        let jumped = self.jump_buffer > 0 && self.coyote > 0;
+        if jumped {
+            up = JUMP_SPEED;
+            self.jump_buffer = 0;
+            self.coyote = 0;
+            self.jump_rising = true;
+        } else if let Some(n) = was_grounded {
+            up = -(n.x * flat.x + n.z * flat.z) / n.y;
+        } else {
+            up = (up - GRAVITY * DT).max(-FALL_SPEED);
+            if self.jump_rising && !input.jump && up > 0.0 {
+                up *= 0.5;
+                self.jump_rising = false;
+            }
+            self.pounding |= special_pressed && self.special == Special::Strength;
+        }
+        let pounding = self.pounding;
+        if pounding {
+            flat = Vec3::ZERO;
+            up = -POUND_SPEED;
+        }
+        self.gliding = self.special == Special::Glide && was_grounded.is_none() && input.special && up < 0.0;
+        if self.gliding {
+            up = up.max(-GLIDE_FALL);
+            flat = flat.clamp_length_max(RUN_SPEED);
+        }
+        self.vel = flat.with_y(up);
+        self.launch_window = self.launch_window.saturating_sub(1);
+        self.launched = self.launched.saturating_sub(1);
+        if let Some((at, ticks)) = &mut self.hook {
+            let to = *at - self.pos;
+            *ticks += 1;
+            if to.length() < 1.3 || *ticks > HOOK_TICKS {
+                // 고리에서 앞으로 튀어 올라 다음 고리를 노릴 수 있다.
+                self.vel = self.facing * RUN_SPEED + Vec3::Y * BOUNCE_SPEED;
+                self.dash_ready = true;
+                self.hook = None;
+                self.launch_window = LAUNCH_TICKS;
+            } else {
+                self.vel = to.normalize() * HOOK_SPEED;
+                self.facing = to.with_y(0.0).normalize_or(self.facing);
+                // 날아가는 동안 누른 점프는 고리에 닿을 때까지 기억한다.
+                if self.jump_buffer > 0 {
+                    self.jump_buffer = GRACE_TICKS;
+                }
+            }
+        }
+        if self.launch_window > 0 && self.jump_buffer > 0 {
+            self.vel = (self.facing * MAX_SPEED).with_y(LAUNCH_RISE);
+            self.jump_buffer = 0;
+            self.launch_window = 0;
+            self.launched = 25;
+        }
+
+        self.dash_cooldown = self.dash_cooldown.saturating_sub(1);
+        if input.dash && !self.held.dash && self.dash_ready && self.dash_cooldown == 0 && !pounding && self.hook.is_none()
+        {
+            self.dash = DASH_TICKS;
+            self.dash_ready = false;
+            self.dash_cooldown = DASH_COOLDOWN;
+            self.dash_from = flat.length().max(DASH_EXIT_SPEED);
+        }
+        if self.dash > 0 {
+            self.dash -= 1;
+            let speed = if self.dash == 0 { self.dash_from } else { DASH_SPEED };
+            let flat = self.facing * speed;
+            // 땅에서는 경사를 따라가고 공중에서는 높이를 지킨다.
+            self.vel = flat.with_y(match was_grounded {
+                Some(n) if !jumped => -(n.x * flat.x + n.z * flat.z) / n.y,
+                _ => self.vel.y.max(0.0),
+            });
+        }
+
+        // 한 번에 반지름의 절반 넘게 움직이지 않아 얇은 상자를 뚫지 않는다.
+        let steps = (self.vel.length() * DT / (RADIUS * 0.5)).ceil().max(1.0);
+        for _ in 0..steps as u32 {
+            self.pos += self.vel * DT / steps;
+            for block in &level.blocks {
+                let Some((n, depth)) = block.push_out(self.pos, RADIUS) else { continue };
+                self.pos += n * depth;
+                let into = self.vel.dot(n);
+                if into <= 0.0 {
+                    self.vel -= n * into;
+                    if n.y > FLOOR_NORMAL_Y {
+                        self.ground = Some(n);
+                    }
+                }
+            }
+        }
+
+        // 내리막과 언덕마루에서 발이 뜨지 않게 바닥에 붙인다.
+        let snap = if was_grounded.is_some() { SNAP } else { 0.03 };
+        if !jumped
+            && self.hook.is_none()
+            && (was_grounded.is_some() || self.vel.y <= 0.0)
+            && let Some(g) = level.ground_below(self.pos)
+            && g.normal.y > FLOOR_NORMAL_Y
+            && g.dist <= RADIUS / g.normal.y + snap
+        {
+            self.pos.y += RADIUS / g.normal.y - g.dist;
+            self.ground = Some(g.normal);
+        }
+        if self.ground.is_some() {
+            self.jump_rising = false;
+            self.pounding = false;
+            self.dash_ready = true;
+            if level.firm(self.pos - Vec3::Y * RADIUS) {
+                self.safe = self.pos;
+            }
+        }
+        pounding && self.ground.is_some()
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Shot {
+    pub pos: Vec3,
+    pub prev_pos: Vec3,
+    pub owner: usize,
+    vel: Vec3,
+    ticks: u32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Camera {
+    focus: Vec3,
+    dir: Vec3,
+}
+
+impl Camera {
+    pub fn eye(&self) -> Vec3 {
+        self.focus - self.dir * 10.0 + Vec3::Y * 6.0
+    }
+
+    pub fn target(&self) -> Vec3 {
+        self.focus + self.dir * 5.0 + Vec3::Y * 0.5
+    }
+
+    pub fn lerp(&self, to: &Camera, t: f32) -> Camera {
+        Camera { focus: self.focus.lerp(to.focus, t), dir: self.dir.lerp(to.dir, t).normalize() }
+    }
+
+    fn right(&self) -> Vec3 {
+        self.dir.cross(Vec3::Y)
+    }
+}
+
+pub struct World {
+    pub level: Level,
+    pub players: [Option<Player>; 2],
+    pub cameras: [Camera; 2],
+    pub prev_cameras: [Camera; 2],
+    pub shots: Vec<Shot>,
+    pub tick: u32,
+    pub finished: Option<u32>,
+    pub falls: u32,
+    pub kills: u32,
+}
+
+impl World {
+    pub fn new(level: Level) -> Self {
+        let camera = Camera { focus: level.at(3.0), dir: level.dir(3.0) };
+        Self {
+            level,
+            players: [None, None],
+            cameras: [camera; 2],
+            prev_cameras: [camera; 2],
+            shots: vec![],
+            tick: 0,
+            finished: None,
+            falls: 0,
+            kills: 0,
+        }
+    }
+
+    pub fn solo(&self) -> bool {
+        self.players.iter().flatten().count() < 2
+    }
+
+    /// 동료가 있으면 동료 옆길에서, 없으면 출발점에서 시작한다.
+    pub fn join(&mut self, i: usize) {
+        let (s, lane) = match &self.players[1 - i] {
+            Some(other) => (self.level.progress(other.pos), -self.level.lane_of(other.pos)),
+            None => (3.0, if i == 0 { -1.0 } else { 1.0 }),
+        };
+        let special = if i == 0 { Special::Strength } else { Special::Glide };
+        let p = Player::new(self.level.firm_spot(s, lane), self.level.dir(s), special);
+        self.cameras[i] = Camera { focus: p.pos, dir: p.facing };
+        self.prev_cameras[i] = self.cameras[i];
+        self.players[i] = Some(p);
+    }
+
+    pub fn leave(&mut self, i: usize) {
+        self.players[i] = None;
+    }
+
+    pub fn step(&mut self, inputs: [Input; 2]) {
+        self.prev_cameras = self.cameras;
+        if self.players.iter().all(Option::is_none) {
+            return;
+        }
+        self.tick += 1;
+        self.step_devices();
+        for (i, input) in inputs.into_iter().enumerate() {
+            self.step_player(i, input);
+        }
+        self.step_crates();
+        self.step_enemies();
+        self.step_shots();
+        self.pull_up_straggler();
+
+        let end = self.level.length() - 2.0;
+        if self.finished.is_none()
+            && self.players.iter().flatten().all(|p| p.active() && self.level.progress(p.pos) >= end)
+        {
+            self.finished = Some(self.tick);
+        }
+        for (camera, p) in self.cameras.iter_mut().zip(&self.players) {
+            let Some(p) = p else { continue };
+            // 점프할 때 화면이 출렁이지 않게 높이는 천천히 따라간다.
+            camera.focus += (p.pos - camera.focus) * Vec3::new(0.25, 0.1, 0.25);
+            let dir = self.level.dir(self.level.progress(p.pos));
+            camera.dir = camera.dir.lerp(dir, 0.06).normalize();
+        }
+    }
+
+    fn step_devices(&mut self) {
+        let solo = self.solo();
+        let hold = if solo { SOLO_PLATE_TICKS } else { PLATE_TICKS };
+        for switch in self.level.switches.iter_mut().filter(|s| s.kind == SwitchKind::Plate) {
+            let pressed = spots(switch, solo).any(|at| {
+                self.players.iter().flatten().any(|p| p.ground.is_some() && on_plate(p.pos, at))
+                    || self.level.crates.iter().any(|c| !c.held && on_plate(c.pos, at))
+            });
+            if pressed {
+                switch.on_until = self.tick + hold;
+            }
+        }
+        for i in 0..self.level.gates.len() {
+            let on = self.level.group_on(self.level.gates[i].group, self.tick);
+            let gate = &mut self.level.gates[i];
+            let open = on || (gate.latch && gate.t >= 1.0);
+            let step = if open { 1.0 } else { -1.0 } / GATE_TICKS;
+            gate.t = (gate.t + step).clamp(0.0, 1.0);
+            self.level.blocks[gate.block].center = gate.closed.lerp(gate.open, gate.t);
+        }
+    }
+
+    fn step_player(&mut self, i: usize, input: Input) {
+        let solo = self.solo();
+        let camera = self.cameras[i];
+        let Some(p) = &mut self.players[i] else { return };
+        p.prev_pos = p.pos;
+        p.invulnerable = p.invulnerable.saturating_sub(1);
+        p.cooldown = p.cooldown.saturating_sub(1);
+        if let State::Bubble { ticks } = &mut p.state {
+            *ticks += 1;
+            let done = *ticks >= if solo { SOLO_BUBBLE_TICKS } else { BUBBLE_TICKS };
+            p.pos = p.pos.lerp(p.safe + Vec3::Y * 2.0, 0.08);
+            p.held = input;
+            if done {
+                p.leave_bubble();
+            }
+            return;
+        }
+
+        let pressed = input.jump && !p.held.jump;
+        p.jump_buffer = if pressed { GRACE_TICKS } else { p.jump_buffer.saturating_sub(1) };
+        let control = if p.stun > 0 {
+            p.stun -= 1;
+            p.jump_buffer = 0;
+            Input::default()
+        } else {
+            input
+        };
+        let stick = control.stick.clamp_length_max(1.0);
+        let wish = camera.right() * stick.x + camera.dir * stick.y;
+        let mut control = control;
+        if control.special && !p.held.special {
+            let (pos, facing, grounded) = (p.pos, p.facing, p.ground.is_some());
+            let free = p.hook.is_none();
+            if p.special == Special::Strength && self.lift_or_throw(pos, facing, grounded) {
+                control.special = false;
+            } else if free && let Some(hook) = self.pick_hook(pos, facing) {
+                control.special = false;
+                if let Some(p) = &mut self.players[i] {
+                    p.hook = Some((hook, 0));
+                    // 걸기 전에 누른 점프는 세지 않고, 날아가며 누른 점프가 땅 점프로 쓰이지 않게 한다.
+                    p.jump_buffer = 0;
+                    p.coyote = 0;
+                    p.ground = None;
+                    p.pounding = false;
+                    p.dash = 0;
+                }
+            }
+        }
+        let Some(p) = &mut self.players[i] else { return };
+        let landed = p.step(control, wish, &self.level);
+        p.held = input;
+        let pos = p.pos;
+        if pos.y < self.level.at(self.level.progress(pos)).y - FALL_DEPTH {
+            p.enter_bubble();
+            p.safe = self.level.run_up(p.safe - Vec3::Y * RADIUS) + Vec3::Y * RADIUS;
+            self.falls += 1;
+            return;
+        }
+        // 상자를 든 손으로는 쏠 수 없다.
+        let carrying = p.special == Special::Strength && self.level.crates.iter().any(|c| c.held);
+        let fire = control.attack && p.cooldown == 0 && !carrying;
+        if fire {
+            p.cooldown = SHOT_COOLDOWN;
+        }
+        let facing = p.facing;
+        if landed {
+            for e in self.level.enemies.iter_mut().filter(|e| e.alive && e.pos.distance(pos) < POUND_RADIUS) {
+                e.alive = false;
+                self.kills += 1;
+            }
+        }
+        if fire {
+            let dir = self.aim(i, pos, facing);
+            let from = pos + dir * 0.7;
+            self.shots.push(Shot { pos: from, prev_pos: from, owner: i, vel: dir * SHOT_SPEED, ticks: 0 });
+        }
+    }
+
+    /// 앞쪽에서 가장 가까운 켜진 고리. 막 너머의 고리는 걸 수 없다.
+    pub fn pick_hook(&self, from: Vec3, facing: Vec3) -> Option<Vec3> {
+        let level = &self.level;
+        level
+            .hooks
+            .iter()
+            .filter(|h| h.group.is_none_or(|g| level.group_on(g, self.tick)))
+            .map(|h| h.pos)
+            .filter(|&h| level.shared(level.progress(h)) || level.lane_of(h) == level.lane_of(from))
+            .filter(|&h| {
+                let to = h - from;
+                (3.0..HOOK_RANGE).contains(&to.length()) && to.with_y(0.0).normalize_or_zero().dot(facing) > AIM_COS
+            })
+            .min_by(|a, b| a.distance(from).total_cmp(&b.distance(from)))
+    }
+
+    /// 상자를 들거나 던졌으면 `true`.
+    fn lift_or_throw(&mut self, pos: Vec3, facing: Vec3, grounded: bool) -> bool {
+        let solo = self.solo();
+        let level = &mut self.level;
+        let placed: Vec<Vec3> = level.crates.iter().filter(|c| !c.held).map(|c| c.pos).collect();
+        if let Some(c) = level.crates.iter_mut().find(|c| c.held) {
+            // 앞쪽에 상자가 없는 발판이 있으면 정확히 그 위에 떨어뜨린다. 동료가 밟고 있어도 대신해 준다.
+            let to = level
+                .switches
+                .iter()
+                .filter(|s| s.kind == SwitchKind::Plate)
+                .flat_map(|s| spots(s, solo))
+                .filter(|&at| !placed.iter().any(|&c| on_plate(c, at)))
+                .map(|at| at + Vec3::Y * CRATE_RADIUS - c.pos)
+                .filter(|to| to.length() < THROW_RANGE)
+                .filter(|to| to.with_y(0.0).normalize_or_zero().dot(facing) > AIM_COS)
+                .min_by(|a, b| a.length().total_cmp(&b.length()))
+                .unwrap_or(facing * TOSS_DISTANCE - Vec3::Y);
+            c.vel = to / THROW_TIME + Vec3::Y * GRAVITY * THROW_TIME / 2.0;
+            c.held = false;
+            return true;
+        }
+        let near = |c: &&mut level::Crate| c.pos.distance(pos) < GRAB_RADIUS;
+        match level.crates.iter_mut().find(near) {
+            Some(c) if grounded => {
+                c.held = true;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn step_crates(&mut self) {
+        let solo = self.solo();
+        let level = &mut self.level;
+        for c in &mut level.crates {
+            c.prev_pos = c.pos;
+            if c.held {
+                let holder = self.players.iter().flatten().find(|p| p.special == Special::Strength);
+                if let Some(p) = holder.filter(|p| p.active() && p.stun == 0) {
+                    c.pos = p.pos + Vec3::Y * 1.3;
+                    c.vel = Vec3::ZERO;
+                    c.idle = 0;
+                    continue;
+                }
+                c.held = false;
+            }
+            c.vel.y = (c.vel.y - GRAVITY * DT).max(-FALL_SPEED);
+            let flying = c.vel.with_y(0.0).length() > 3.0;
+            let steps = (c.vel.length() * DT / (CRATE_RADIUS * 0.5)).ceil().max(1.0);
+            for _ in 0..steps as u32 {
+                c.pos += c.vel * DT / steps;
+                for block in level.blocks.iter().filter(|b| b.look != Look::Barrier) {
+                    let Some((n, depth)) = block.push_out(c.pos, CRATE_RADIUS) else { continue };
+                    c.pos += n * depth;
+                    if n.y > FLOOR_NORMAL_Y {
+                        c.vel = Vec3::ZERO;
+                    } else {
+                        c.vel -= n * c.vel.dot(n).min(0.0);
+                    }
+                }
+            }
+            for e in level.enemies.iter_mut().filter(|e| flying && e.alive && e.pos.distance(c.pos) < 1.4) {
+                e.alive = false;
+                self.kills += 1;
+            }
+            // 2P는 상자를 들 수 없으므로 잘못 던진 상자는 제자리로 돌려보낸다.
+            let settled = level
+                .switches
+                .iter()
+                .filter(|s| s.kind == SwitchKind::Plate)
+                .any(|s| spots(s, solo).any(|at| on_plate(c.pos, at)));
+            c.idle = if settled || c.pos.distance(c.home) < 0.5 { 0 } else { c.idle + 1 };
+            if c.idle > CRATE_RETURN_TICKS {
+                (c.pos, c.prev_pos, c.vel, c.idle) = (c.home, c.home, Vec3::ZERO, 0);
+            }
+        }
+    }
+
+    /// 앞쪽의 적, 꺼진 표적, 동료의 버블 가운데 가장 가깝고 정면인 것을 겨눈다.
+    fn aim(&self, i: usize, from: Vec3, facing: Vec3) -> Vec3 {
+        let solo = self.solo();
+        let enemies = self.level.enemies.iter().filter(|e| e.alive).map(|e| e.pos);
+        let targets = self
+            .level
+            .switches
+            .iter()
+            .filter(|s| s.kind == SwitchKind::Target && s.on_until == 0)
+            .flat_map(|s| spots(s, solo));
+        let friend = self.players[1 - i].iter().filter(|p| !p.active()).map(|p| p.pos);
+        enemies
+            .chain(targets)
+            .chain(friend)
+            .map(|at| at - from)
+            .filter(|to| {
+                let flat = to.with_y(0.0).normalize_or_zero();
+                to.length() < AIM_RANGE && flat.dot(facing) > AIM_COS
+            })
+            .min_by(|a, b| {
+                // 나란한 표적은 바라보는 쪽을 고른다.
+                let cost = |to: &Vec3| to.length() * 0.3 - to.with_y(0.0).normalize().dot(facing) * 60.0;
+                cost(a).total_cmp(&cost(b))
+            })
+            .map_or(facing, Vec3::normalize)
+    }
+
+    fn step_enemies(&mut self) {
+        for e in self.level.enemies.iter_mut().filter(|e| e.alive) {
+            e.prev_pos = e.pos;
+            match e.kind {
+                EnemyKind::Spiky => {
+                    e.pos = e.home + e.across * (self.tick as f32 * DT * 1.5).sin() * ENEMY_LEASH;
+                }
+                EnemyKind::Chaser => {
+                    let prey = self
+                        .players
+                        .iter()
+                        .flatten()
+                        .filter(|p| p.active() && p.pos.distance(e.home) < ENEMY_SIGHT)
+                        .min_by(|a, b| a.pos.distance(e.pos).total_cmp(&b.pos.distance(e.pos)));
+                    // 바닥 밖으로 나가지 않게 집 주변만 쫓는다.
+                    let goal = prey.map_or(Vec3::ZERO, |p| (p.pos - e.home).with_y(0.0));
+                    let goal = e.home + goal.clamp_length_max(ENEMY_LEASH);
+                    e.pos = e.pos.move_towards(goal, ENEMY_SPEED * DT);
+                }
+            }
+            for p in self.players.iter_mut().flatten().filter(|p| p.active()) {
+                if p.pos.distance(e.pos) > RADIUS + ENEMY_RADIUS {
+                    continue;
+                }
+                let on_top = p.vel.y < -1.0 && p.pos.y > e.pos.y + 0.2;
+                let chaser = e.kind == EnemyKind::Chaser;
+                // 2P의 대시는 적을 그대로 통과한다.
+                if p.dash > 0 && p.special == Special::Glide {
+                    continue;
+                }
+                if p.pounding || p.hook.is_some() || p.dash > 0 || chaser && (on_top || p.rolling && p.speed() > ROLL_KILL_SPEED) {
+                    e.alive = false;
+                    self.kills += 1;
+                    if on_top && !p.pounding && p.hook.is_none() && p.dash == 0 {
+                        p.bounce();
+                    }
+                    break;
+                }
+                // shortcut: 체력이 없어 맞으면 밀려나기만 한다, 체력을 넣을 때 여기서 줄인다
+                if p.invulnerable == 0 {
+                    let away = (p.pos - e.pos).with_y(0.0).normalize_or(-p.facing);
+                    p.vel = away * 8.0 + Vec3::Y * 6.0;
+                    p.ground = None;
+                    p.stun = STUN_TICKS;
+                    p.invulnerable = INVULNERABLE_TICKS;
+                }
+            }
+        }
+    }
+
+    fn step_shots(&mut self) {
+        let solo = self.solo();
+        let mut shots = std::mem::take(&mut self.shots);
+        shots.retain_mut(|shot| {
+            shot.prev_pos = shot.pos;
+            shot.pos += shot.vel * DT;
+            shot.ticks += 1;
+            let at = shot.pos;
+            if let Some(e) = self.level.enemies.iter_mut().find(|e| e.alive && e.pos.distance(at) < 1.1) {
+                e.alive = false;
+                self.kills += 1;
+                return false;
+            }
+            if let Some(hit) = self.level.switches.iter().position(|s| {
+                s.kind == SwitchKind::Target && s.on_until == 0 && spots(s, solo).any(|p| p.distance(at) < 1.2)
+            }) {
+                self.hit_target(hit);
+                return false;
+            }
+            if let Some(friend) = &mut self.players[1 - shot.owner]
+                && !friend.active()
+                && friend.pos.distance(at) < 1.4
+            {
+                friend.leave_bubble();
+                return false;
+            }
+            let wall = |b: &level::Block| b.look != Look::Barrier && b.push_out(at, 0.15).is_some();
+            shot.ticks < SHOT_TICKS && !self.level.blocks.iter().any(wall)
+        });
+        self.shots = shots;
+    }
+
+    fn hit_target(&mut self, hit: usize) {
+        let Switch { group, order, .. } = self.level.switches[hit];
+        if order.is_some_and(|order| order != self.sequence_done(group)) {
+            // 순서가 틀리면 처음부터 다시 쏜다.
+            for s in self.level.switches.iter_mut().filter(|s| s.group == group) {
+                s.on_until = 0;
+            }
+        } else {
+            self.level.switches[hit].on_until = u32::MAX;
+        }
+    }
+
+    /// 순서 퍼즐에서 지금까지 맞힌 개수.
+    pub fn sequence_done(&self, group: usize) -> usize {
+        self.level.switches.iter().filter(|s| s.group == group && s.on_until > 0).count()
+    }
+
+    /// 너무 뒤처지면 동료의 옆길로 데려온다.
+    fn pull_up_straggler(&mut self) {
+        let [Some(a), Some(b)] = &self.players else { return };
+        let (sa, sb) = (self.level.progress(a.pos), self.level.progress(b.pos));
+        let (behind, ahead, s) = if sa < sb { (0, b, sb) } else { (1, a, sa) };
+        if (sa - sb).abs() < LAG_DISTANCE || !ahead.active() {
+            return;
+        }
+        let safe = self.level.firm_spot(s, -self.level.lane_of(ahead.pos)) + Vec3::Y * RADIUS;
+        if let Some(p) = &mut self.players[behind] {
+            if p.active() {
+                p.enter_bubble();
+            }
+            p.safe = safe;
+        }
+    }
+
+    /// 코스를 따라 달리는 자동 입력. 완주 시험과 시연에 쓴다.
+    pub fn bot(&self, i: usize) -> Input {
+        let Some(p) = &self.players[i] else { return Input::default() };
+        if !p.active() {
+            return Input::default();
+        }
+        let level = &self.level;
+        let s = level.progress(p.pos);
+        // 혼자 합쳐진 길에 있어도 원래 맡은 길로 간다.
+        let lane = if i == 0 { -1.0 } else { 1.0 };
+        let mine = |at: Vec3| level.lane_of(at) == lane;
+        let solo = self.solo();
+        let mut goal = level.lane_at(s + 5.0, lane);
+        let mut attack = level
+            .enemies
+            .iter()
+            .any(|e| e.alive && e.pos.distance(p.pos) < 14.0 && (e.pos - p.pos).dot(p.facing) > 0.0);
+
+        // 닫힌 문이나 내려간 다리 앞에서 기다린다.
+        if level.gates.iter().any(|g| {
+            (g.lane == 0.0 || g.lane == lane) && g.t < 1.0 && (0.0..6.0).contains(&(g.from - s))
+        }) {
+            goal = p.pos;
+        }
+        let friend = self.players[1 - i].as_ref().map(|f| f.pos);
+        let near = |at: Vec3| (-6.0..18.0).contains(&(level.progress(at) - s));
+        for switch in level.switches.iter().filter(|s| s.kind == SwitchKind::Target && s.on_until == 0) {
+            let Some(at) = spots(switch, solo).find(|&at| mine(at) && near(at)) else { continue };
+            match switch.order {
+                None => attack = true,
+                Some(order) if order == self.sequence_done(switch.group) => {
+                    let to = (at - p.pos).with_y(0.0);
+                    attack = p.facing.dot(to.normalize()) > 0.99;
+                    // 돌아서기만 하고 다가가지 않는다.
+                    goal = p.pos + to.normalize() * if attack { 0.0 } else { 0.6 };
+                }
+                Some(_) => {}
+            }
+        }
+        // 갈라진 길에서는 내 길의 발판, 합쳐진 길에서는 비어 있는 발판을 맡는다.
+        let mut plates: Vec<_> = level
+            .switches
+            .iter()
+            .filter(|w| w.kind == SwitchKind::Plate)
+            .filter_map(|w| Some((w, spots(w, solo).find(|&at| near(at) && (mine(at) || level.shared(s)))?)))
+            .filter(|(w, at)| {
+                let taken = level.crates.iter().any(|c| !c.held && on_plate(c.pos, *at))
+                    || friend.is_some_and(|f| on_plate(f, *at));
+                let waiting = level.gates.iter().any(|g| {
+                    let passed = friend.is_none_or(|f| (g.lane != 0.0 && g.lane == lane) || level.progress(f) > g.to + 1.0);
+                    g.group == w.group && !(g.latch && g.t >= 1.0) && !passed
+                });
+                !taken && if solo { w.on_until < self.tick } else { waiting }
+            })
+            .collect();
+        if i == 1 {
+            plates.reverse();
+        }
+        if let Some((_, at)) = plates.first()
+            && level.progress(*at) - s < 12.0
+        {
+            goal = *at;
+        }
+        let climb = plates.first().is_some_and(|(_, at)| at.y > p.pos.y + 3.0);
+        // 꺼진 고리 앞에서는 동료가 켜 줄 때까지 기다린다.
+        let cliff = level.ground_below(p.pos + p.facing * 5.0).is_none_or(|g| g.dist > 6.0);
+        if cliff
+            && p.ground.is_some()
+            && level.hooks.iter().any(|h| {
+                let ahead = level.progress(h.pos) - s;
+                mine(h.pos) && (0.0..20.0).contains(&ahead) && h.group.is_some_and(|g| !level.group_on(g, self.tick))
+            })
+        {
+            goal = p.pos;
+        }
+        let mut special = false;
+        let press = self.tick % 4 < 2;
+        if i == 0
+            && !solo
+            && let Some(c) = level.crates.iter().find(|c| near(c.pos) && (c.held || c.pos.distance(c.home) < 0.5))
+        {
+            let plate = level.switches.iter().rfind(|w| {
+                w.group == c.group && !level.crates.iter().any(|c| !c.held && on_plate(c.pos, w.pos))
+            });
+            if !c.held && plate.is_some() {
+                goal = c.pos;
+                special = press && c.pos.distance(p.pos) < 1.5;
+            } else if c.held && let Some(plate) = plate {
+                goal = p.pos + (plate.pos - p.pos).with_y(0.0).normalize() * 2.0;
+                special = press && p.facing.dot((goal - p.pos).normalize()) > 0.95;
+            }
+        }
+
+        let to = (goal - p.pos).with_y(0.0);
+        let wish = (to / 4.0).clamp_length_max(1.0);
+        let dir = wish.normalize_or_zero();
+        let edge = p.pos + dir * (0.6 + p.speed() * 0.08);
+        let no_floor = level.ground_below(edge).is_none_or(|g| g.dist > 3.0);
+        let hooking =
+            self.pick_hook(p.pos, p.facing).is_some() && (no_floor || climb || p.ground.is_none());
+        if hooking {
+            special = press && p.hook.is_none();
+        } else if i == 1 {
+            special = no_floor && p.vel.y < 0.0;
+        }
+        Input {
+            stick: Vec2::new(wish.dot(self.cameras[i].right()), wish.dot(self.cameras[i].dir)),
+            jump: if p.ground.is_some() { no_floor && p.speed() > 4.0 && !hooking } else if p.hook.is_some() {
+                // 시연에서 튀어 나가기를 보여 준다. 탑에서는 지나치므로 쓰지 않는다.
+                i == 0 && press && !level.shared(s)
+            } else {
+                p.vel.y > 0.0
+            },
+            attack,
+            special,
+            // 6m 앞에도 바닥이 없을 때만 쓴다. 가까운 발판은 지나치기 때문이다.
+            dash: p.ground.is_none()
+                && p.vel.y < 0.0
+                && !hooking
+                && p.hook.is_none()
+                && level.ground_below(p.pos + dir * 6.0).is_none_or(|g| g.dist > 6.0),
+            ..Default::default()
+        }
+    }
+}
+
+/// 플레이어나 상자가 발판 위에 있는지.
+fn on_plate(pos: Vec3, plate: Vec3) -> bool {
+    let gap = pos - plate;
+    gap.with_y(0.0).length() < PLATE_RADIUS && (0.0..1.5).contains(&gap.y)
+}
+
+/// 스위치가 있는 자리. 혼자일 때는 하나가 더 있다.
+pub fn spots(switch: &Switch, solo: bool) -> impl Iterator<Item = Vec3> + use<> {
+    [Some(switch.pos), solo.then_some(switch.solo_pos)].into_iter().flatten()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const IDLE: Input = Input { stick: Vec2::ZERO, jump: false, roll: false, attack: false, special: false, dash: false };
+    const JUMP: Input = Input { jump: true, ..IDLE };
+    const SPECIAL: Input = Input { special: true, ..IDLE };
+    const DASH: Input = Input { dash: true, ..IDLE };
+    const ATTACK: Input = Input { attack: true, ..IDLE };
+
+    fn world(players: usize) -> World {
+        let mut w = World::new(Level::greybox());
+        for i in 0..players {
+            w.join(i);
+        }
+        for _ in 0..10 {
+            w.step([IDLE; 2]);
+        }
+        w
+    }
+
+    fn player(w: &World, i: usize) -> &Player {
+        w.players[i].as_ref().unwrap()
+    }
+
+    fn put(w: &mut World, i: usize, pos: Vec3) {
+        w.players[i].as_mut().unwrap().pos = pos;
+    }
+
+    fn put_on(w: &mut World, i: usize, pos: Vec3) {
+        put(w, i, pos + Vec3::Y * RADIUS);
+        w.step([IDLE; 2]);
+    }
+
+    fn highest(w: &mut World, i: usize, ticks: u32, input: impl Fn(u32) -> Input) -> f32 {
+        let floor = player(w, i).pos.y;
+        let mut top = floor;
+        for t in 0..ticks {
+            let mut inputs = [IDLE; 2];
+            inputs[i] = input(t);
+            w.step(inputs);
+            top = top.max(player(w, i).pos.y);
+        }
+        assert!(player(w, i).ground.is_some(), "착지해야 한다");
+        top - floor
+    }
+
+    fn run_bots(players: usize) -> World {
+        let mut w = world(players);
+        while w.finished.is_none() && w.tick < 60 * 200 {
+            let falls = w.falls;
+            w.step([w.bot(0), w.bot(1)]);
+            if w.falls > falls {
+                let at: Vec<_> = w.players.iter().flatten().map(|p| (w.level.progress(p.pos), p.active(), p.safe)).collect();
+                println!("추락 {players}인 틱 {} {at:?}", w.tick);
+            }
+        }
+        let at: Vec<_> = w.players.iter().flatten().map(|p| w.level.progress(p.pos)).collect();
+        println!("{players}인: {}초, 추락 {}, 처치 {}, 위치 {at:?}", w.tick / 60, w.falls, w.kills);
+        w
+    }
+
+    #[test]
+    fn jump_height_depends_on_hold() {
+        let tap = highest(&mut world(1), 0, 90, |t| if t < 3 { JUMP } else { IDLE });
+        let full = highest(&mut world(1), 0, 90, |_| JUMP);
+        assert!((2.7..3.2).contains(&full), "최대 점프 {full}");
+        assert!(tap < full * 0.6, "짧은 점프 {tap}");
+    }
+
+    #[test]
+    fn course_can_be_finished_alone_and_together() {
+        for players in [1, 2] {
+            let w = run_bots(players);
+            assert!(w.finished.is_some(), "{players}인 완주 실패");
+            assert_eq!(w.falls, 0);
+            assert!(w.kills > 0);
+        }
+    }
+
+    #[test]
+    fn neither_can_finish_without_the_other() {
+        for i in 0..2 {
+            let mut w = world(2);
+            for _ in 0..60 * 60 {
+                let mut inputs = [IDLE; 2];
+                // 뒤처진 동료가 끌려오지 않도록 출발점에 남은 상황만 본다.
+                inputs[i] = w.bot(i);
+                w.step(inputs);
+            }
+            assert!(w.finished.is_none(), "{}P 혼자 완주했다", i + 1);
+        }
+    }
+
+    #[test]
+    fn same_input_gives_same_result() {
+        let (a, b) = (run_bots(2), run_bots(2));
+        assert_eq!(a.finished, b.finished);
+        assert_eq!(player(&a, 1).pos, player(&b, 1).pos);
+    }
+
+    #[test]
+    fn rolling_downhill_beats_running() {
+        let mut w = world(1);
+        let top_of_slope = w.level.lane_at(130.0, -1.0);
+        put_on(&mut w, 0, top_of_slope);
+        let mut top: f32 = 0.0;
+        for _ in 0..240 {
+            let on_slope = player(&w, 0).ground.is_some_and(|n| n.y < 0.99);
+            w.step([Input { roll: on_slope, ..w.bot(0) }, IDLE]);
+            top = top.max(player(&w, 0).speed());
+        }
+        assert!(top > RUN_SPEED + 4.0, "최고 속도 {top}");
+        assert!(top <= MAX_SPEED + 0.1);
+    }
+
+    #[test]
+    fn only_second_player_glides() {
+        let airtime = |i: usize| {
+            let mut w = world(2);
+            w.level.enemies.clear();
+            let mut inputs = [IDLE; 2];
+            for t in 0..240 {
+                inputs[i] = Input { jump: true, special: t > 26, ..IDLE };
+                w.step(inputs);
+                if t > 5 && player(&w, i).ground.is_some() {
+                    return t;
+                }
+            }
+            panic!("착지해야 한다");
+        };
+        assert!(airtime(0) < 45, "내려찍기 {}", airtime(0));
+        assert!(airtime(1) > 75, "활공 {}", airtime(1));
+    }
+
+    /// 고리 앞 여러 거리, 좌우 위치, 높이에서 걸어 본다.
+    #[test]
+    fn hooks_catch_from_many_positions() {
+        let level = Level::greybox();
+        let mut tried = 0;
+        for hook in level.hooks {
+            for back in [6.0, 9.0, 13.0] {
+                for side in [-2.5, 0.0, 2.5] {
+                    for lift in [0.5, 3.0] {
+                        let mut w = world(2);
+                        for s in &mut w.level.switches {
+                            s.on_until = u32::MAX;
+                        }
+                        let i = usize::from(w.level.lane_of(hook.pos) > 0.0);
+                        let s = w.level.progress(hook.pos);
+                        let dir = w.level.dir(s);
+                        let ground = hook.pos.with_y(w.level.at(s).y);
+                        put(&mut w, i, ground - dir * back + dir.cross(Vec3::Y) * side + Vec3::Y * lift);
+                        w.players[i].as_mut().unwrap().facing = dir;
+                        // 동료가 뒤처졌다고 끌려오지 않게 곁에 둔다.
+                        let mate = w.level.firm_spot(s, if i == 0 { 1.0 } else { -1.0 });
+                        put(&mut w, 1 - i, mate + Vec3::Y * RADIUS);
+                        let mut inputs = [IDLE; 2];
+                        inputs[i] = SPECIAL;
+                        w.step(inputs);
+                        let mut nearest = f32::INFINITY;
+                        for _ in 0..HOOK_TICKS {
+                            w.step([IDLE; 2]);
+                            nearest = nearest.min(player(&w, i).pos.distance(hook.pos));
+                        }
+                        assert!(nearest < 1.7, "{hook:?} 뒤 {back} 옆 {side} 위 {lift}: {nearest}");
+                        tried += 1;
+                    }
+                }
+            }
+        }
+        println!("갈고리 {tried}가지");
+    }
+
+    #[test]
+    fn unlit_hook_and_hook_beyond_barrier_do_not_catch() {
+        let w = world(2);
+        let lit = w.level.hooks.iter().position(|h| h.group.is_none()).unwrap();
+        let unlit = w.level.hooks.iter().position(|h| h.group.is_some()).unwrap();
+        let from = |i: usize| w.level.hooks[i].pos - w.level.dir(w.level.progress(w.level.hooks[i].pos)) * 10.0;
+        let dir = w.level.dir(w.level.progress(from(lit)));
+        assert!(w.pick_hook(from(lit), dir).is_some());
+        // 꺼진 고리는 막 너머 켜진 고리의 맞은편에 있다.
+        assert!(w.pick_hook(from(unlit), dir).is_none());
+    }
+
+    /// 날아가는 동안 언제 눌러도, 고리에 닿은 직후에 눌러도 튀어 나간다.
+    #[test]
+    fn launch_is_forgiving() {
+        let launch = |press: Option<u32>| {
+            let mut w = world(2);
+            let hook = w.level.hooks[0].pos;
+            let edge = w.level.firm_spot(w.level.progress(hook) - 13.0, 1.0);
+            let beside = w_side(&w, edge);
+            put(&mut w, 0, beside);
+            put_on(&mut w, 1, edge);
+            w.step([IDLE, SPECIAL]);
+            let (mut arrived, mut top) = (None, 0.0_f32);
+            for t in 0..70 {
+                w.step([IDLE, if press == Some(t) { JUMP } else { IDLE }]);
+                let p = player(&w, 1);
+                if p.hook.is_none() {
+                    arrived = arrived.or(Some(t));
+                    top = top.max(p.speed());
+                }
+            }
+            (arrived.unwrap(), top)
+        };
+        let (arrived, plain) = launch(None);
+        assert!(plain < RUN_SPEED + 1.0, "점프하지 않은 속력 {plain}");
+        for press in 1..arrived + LAUNCH_TICKS - 1 {
+            let (_, speed) = launch(Some(press));
+            assert!(speed > MAX_SPEED - 1.0, "도착 {arrived}틱, 누름 {press}틱: {speed}");
+        }
+        println!("튀어 나가기 입력 여유 {}틱", arrived + LAUNCH_TICKS - 2);
+    }
+
+    #[test]
+    fn dash_gap_needs_a_dash() {
+        for dash in [false, true] {
+            let mut w = world(1);
+            w.level.enemies.clear();
+            for _ in 0..60 * 8 {
+                let bot = w.bot(0);
+                w.step([Input { dash: dash && bot.dash, ..bot }, IDLE]);
+            }
+            assert_eq!(w.falls == 0, dash);
+        }
+    }
+
+    #[test]
+    fn dash_is_short_and_once_per_jump() {
+        let mut w = world(1);
+        w.level.enemies.clear();
+        let start = player(&w, 0).pos;
+        for _ in 0..DASH_TICKS {
+            w.step([DASH, IDLE]);
+        }
+        let moved = player(&w, 0).pos.distance(start);
+        assert!((4.5..6.5).contains(&moved), "대시 거리 {moved}");
+        for _ in 0..60 {
+            w.step([IDLE; 2]);
+        }
+        let mut dashes = 0;
+        for t in 0..50 {
+            let before = player(&w, 0).dash;
+            w.step([Input { jump: true, dash: t % 2 == 0, ..IDLE }, IDLE]);
+            let p = player(&w, 0);
+            dashes += u32::from(p.dash > before && p.ground.is_none());
+        }
+        assert_eq!(dashes, 1);
+    }
+
+    #[test]
+    fn first_player_rams_and_second_passes_through() {
+        for i in 0..2 {
+            let mut w = world(2);
+            let e = w.level.enemies.iter().position(|e| e.kind == EnemyKind::Spiky).unwrap();
+            let at = w.level.enemies[e].pos;
+            w.players[i].as_mut().unwrap().facing = Vec3::NEG_Z;
+            put(&mut w, i, at.with_y(RADIUS) + Vec3::Z * 2.5);
+            let mut inputs = [IDLE; 2];
+            inputs[i] = DASH;
+            for _ in 0..DASH_TICKS {
+                w.step(inputs);
+            }
+            assert_eq!(w.level.enemies[e].alive, i == 1);
+            assert_eq!(player(&w, i).invulnerable, 0);
+        }
+    }
+
+    /// 활공과 대시를 모두 써도 다리나 고리 없이는 건널 수 없어야 퍼즐이 성립한다.
+    #[test]
+    fn best_leap_cannot_skip_a_puzzle() {
+        for i in 0..2 {
+            for dash_at in [20, 40, 60, 80] {
+                let mut w = world(2);
+                w.level.hooks.clear();
+                let lane = if i == 0 { -1.0 } else { 1.0 };
+                let gate = w.level.gates.iter().find(|g| g.group == if i == 0 { 3 } else { 2 }).unwrap().clone();
+                let start = w.level.lane_at(gate.from - 1.0, lane);
+                put_on(&mut w, i, start);
+                let dir = w.level.dir(gate.from);
+                w.cameras[i].dir = dir;
+                w.players[i].as_mut().unwrap().vel = dir * (RUN_SPEED + 2.0);
+                let mut reach: f32 = 0.0;
+                for t in 0..180 {
+                    let mut inputs = [IDLE; 2];
+                    inputs[i] = Input { stick: Vec2::Y, jump: true, special: i == 1 && t > 28, dash: t == dash_at, ..IDLE };
+                    w.step(inputs);
+                    let p = player(&w, i);
+                    if !p.active() || p.pos.y < start.y - 0.5 {
+                        break;
+                    }
+                    reach = w.level.progress(p.pos) - gate.from;
+                }
+                assert!(reach < gate.to - gate.from - 1.0, "{}P가 {reach}m를 건넌다", i + 1);
+            }
+        }
+    }
+
+    fn w_side(w: &World, at: Vec3) -> Vec3 {
+        w.level.firm_spot(w.level.progress(at), -1.0) + Vec3::Y * RADIUS
+    }
+
+    /// 상자가 놓인 길의 여러 자리에서 막 너머 발판으로 던져 본다.
+    #[test]
+    fn crate_lands_on_the_plate_from_many_positions() {
+        // 동료가 발판 뒤에서 기다리거나, 이미 밟고 있거나.
+        for (mate_back, along) in [0.0, 8.0].into_iter().flat_map(|m| [-8.0, -4.0, 0.0, 4.0, 8.0].map(|a| (m, a))) {
+            for side in [-3.0, 0.0, 3.0] {
+                for turn in [-0.6_f32, 0.0, 0.6] {
+                    let mut w = world(2);
+                    let plate = w.level.switches.iter().find(|s| s.group == 5).unwrap().pos;
+                    let s = w.level.progress(plate);
+                    let dir = w.level.dir(s);
+                    let mate = w.level.firm_spot(s - mate_back, 1.0);
+                    put(&mut w, 1, mate + Vec3::Y * RADIUS);
+                    let from = w.level.lane_at(s + along, -1.0) + dir.cross(Vec3::Y) * side;
+                    put_on(&mut w, 0, from);
+                    w.level.crates[0].held = true;
+                    w.step([IDLE; 2]);
+                    let aim = (plate - from).with_y(0.0).normalize();
+                    w.players[0].as_mut().unwrap().facing = glam::Quat::from_rotation_y(turn) * aim;
+                    w.step([SPECIAL, IDLE]);
+                    for _ in 0..CRATE_RETURN_TICKS + 90 {
+                        w.step([IDLE; 2]);
+                    }
+                    let c = &w.level.crates[0];
+                    assert!(on_plate(c.pos, plate), "앞뒤 {along} 옆 {side} 각도 {turn}: {c:?}");
+                    assert!(w.level.gates.iter().filter(|g| g.group == 5).all(|g| g.t == 1.0));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn misthrown_crate_comes_home() {
+        let mut w = world(2);
+        w.level.crates[0].pos += Vec3::X * 40.0;
+        for _ in 0..CRATE_RETURN_TICKS + 30 {
+            w.step([IDLE; 2]);
+        }
+        assert!(w.level.crates[0].pos.distance(w.level.crates[0].home) < 0.1);
+    }
+
+    #[test]
+    fn wrong_order_resets_the_sequence() {
+        let mut w = world(2);
+        let at = |w: &World, order| w.level.switches.iter().position(|s| s.order == Some(order)).unwrap();
+        let (a, b, c) = (at(&w, 0), at(&w, 1), at(&w, 2));
+        w.hit_target(a);
+        w.hit_target(c);
+        assert_eq!(w.sequence_done(7), 0);
+        for hit in [a, b, c] {
+            w.hit_target(hit);
+        }
+        assert!(w.level.group_on(7, w.tick));
+    }
+
+    #[test]
+    fn pound_hits_everything_around() {
+        let mut w = world(1);
+        let spiky = w.level.enemies.iter().position(|e| e.kind == EnemyKind::Spiky).unwrap();
+        let beside = w.level.enemies[spiky].home + Vec3::Y * 4.0;
+        put(&mut w, 0, beside);
+        w.step([IDLE; 2]);
+        for _ in 0..30 {
+            w.step([SPECIAL, IDLE]);
+        }
+        assert!(!w.level.enemies[spiky].alive);
+        assert_eq!(player(&w, 0).invulnerable, 0, "맞지 않아야 한다");
+    }
+
+    #[test]
+    fn stomp_beats_chaser_but_not_spiky() {
+        for (kind, dies) in [(EnemyKind::Chaser, true), (EnemyKind::Spiky, false)] {
+            let mut w = world(1);
+            let e = w.level.enemies.iter().position(|e| e.kind == kind).unwrap();
+            for _ in 0..60 {
+                let above = w.level.enemies[e].pos.with_y(player(&w, 0).pos.y);
+                if w.kills == 0 && player(&w, 0).invulnerable == 0 {
+                    let high = above.with_y(if w.tick == 10 { 3.0 } else { above.y });
+                    put(&mut w, 0, high);
+                }
+                w.step([IDLE; 2]);
+            }
+            assert_eq!(!w.level.enemies[e].alive, dies, "{kind:?}");
+            assert_eq!(w.kills, u32::from(dies));
+        }
+    }
+
+    #[test]
+    fn target_opens_the_partners_door_for_good() {
+        let mut w = world(2);
+        let target = w.level.switches[0].pos;
+        let from = w.level.firm_spot(w.level.progress(target) - 8.0, -1.0);
+        w.level.enemies.clear();
+        put_on(&mut w, 0, from);
+        for _ in 0..90 {
+            w.step([ATTACK, IDLE]);
+        }
+        assert_eq!(w.level.gates[0].lane, 1.0);
+        assert_eq!(w.level.gates[0].t, 1.0);
+        assert_eq!(w.level.gates[1].t, 0.0);
+    }
+
+    #[test]
+    fn plate_holds_the_partners_bridge_only_while_pressed() {
+        let mut w = world(2);
+        let plate = w.level.switches.iter().find(|s| s.group == 2).unwrap().pos;
+        let bridge = w.level.gates.iter().position(|g| g.group == 2).unwrap();
+        let beside = w.level.firm_spot(w.level.progress(plate), 1.0);
+        put(&mut w, 1, beside + Vec3::Y * RADIUS);
+        put_on(&mut w, 0, plate);
+        for _ in 0..60 {
+            w.step([IDLE; 2]);
+        }
+        assert_eq!(w.level.gates[bridge].t, 1.0);
+        let off_plate = plate - w.level.dir(w.level.progress(plate)) * 8.0;
+        put_on(&mut w, 0, off_plate);
+        for _ in 0..PLATE_TICKS + 60 {
+            w.step([IDLE; 2]);
+        }
+        assert_eq!(w.level.gates[bridge].t, 0.0);
+    }
+
+    #[test]
+    fn fallen_player_returns_and_partner_can_speed_it_up() {
+        for rescue in [false, true] {
+            let mut w = world(2);
+            w.level.enemies.clear();
+            let home = w.level.at(25.0) + Vec3::Y * RADIUS;
+            put_on(&mut w, 1, home - Vec3::Y * RADIUS);
+            put(&mut w, 1, home - Vec3::Y * (FALL_DEPTH + 2.0));
+            w.step([IDLE; 2]);
+            assert!(!player(&w, 1).active());
+            // 동료가 버블 뒤에서 앞을 보고 쏜다.
+            let behind = home - player(&w, 0).facing * 18.0;
+            put(&mut w, 0, behind);
+            let mut ticks = 0;
+            while !player(&w, 1).active() {
+                w.step([Input { attack: rescue && ticks > 60, ..IDLE }, IDLE]);
+                ticks += 1;
+                assert!(ticks <= BUBBLE_TICKS);
+            }
+            let back = player(&w, 1).pos.distance(home);
+            assert!((5.0..15.0).contains(&back), "도움닫기 거리 {back}");
+            assert_eq!(ticks < 100, rescue, "{ticks}틱");
+        }
+    }
+
+    #[test]
+    fn straggler_is_brought_beside_the_leader() {
+        let mut w = world(2);
+        let far = w.level.firm_spot(170.0, -1.0);
+        put_on(&mut w, 0, far);
+        for _ in 0..BUBBLE_TICKS + 30 {
+            w.step([IDLE; 2]);
+        }
+        let p = player(&w, 1);
+        assert!(p.active() && p.ground.is_some());
+        assert!(p.pos.distance(player(&w, 0).pos) < 20.0);
+        assert_ne!(w.level.lane_of(p.pos), w.level.lane_of(far));
+    }
+
+    #[test]
+    fn enemies_and_switches_stand_on_firm_floor() {
+        let level = Level::greybox();
+        for e in &level.enemies {
+            for side in [-ENEMY_LEASH, 0.0, ENEMY_LEASH] {
+                assert!(level.firm(e.home - Vec3::Y * 0.6 + e.across * side), "{e:?}");
+            }
+        }
+        for s in level.switches.iter().filter(|s| s.kind == SwitchKind::Plate) {
+            assert!(level.firm(s.pos) && level.firm(s.solo_pos), "{s:?}");
+        }
+    }
+}
