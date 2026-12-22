@@ -1,7 +1,10 @@
 mod anim;
+mod hud;
 mod models;
 mod render;
+mod save;
 mod shapes;
+mod ui;
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -11,6 +14,7 @@ use anim::{Animator, Cast, Skeleton};
 use gilrs::{Axis, Button, EventType, GamepadId, Gilrs};
 use glam::Vec2;
 use render::{Frame, Instance, Renderer};
+use ui::Ui;
 use sim::level::Level;
 use sim::{DT, Input, World};
 use winit::application::ApplicationHandler;
@@ -20,8 +24,8 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
 
-/// 앞, 뒤, 왼쪽, 오른쪽, 점프, 구르기, 공격, 특수 동작, 대시
-type Keys = [KeyCode; 9];
+/// 앞, 뒤, 왼쪽, 오른쪽, 점프, 구르기, 공격, 특수 동작, 대시, 무기 바꾸기, 메뉴
+type Keys = [KeyCode; 11];
 const KEYS: [Keys; 2] = [
     [
         KeyCode::KeyW,
@@ -33,6 +37,8 @@ const KEYS: [Keys; 2] = [
         KeyCode::KeyF,
         KeyCode::KeyG,
         KeyCode::KeyE,
+        KeyCode::KeyQ,
+        KeyCode::Tab,
     ],
     [
         KeyCode::ArrowUp,
@@ -44,6 +50,8 @@ const KEYS: [Keys; 2] = [
         KeyCode::Period,
         KeyCode::Slash,
         KeyCode::Comma,
+        KeyCode::Semicolon,
+        KeyCode::Backspace,
     ],
 ];
 
@@ -65,6 +73,10 @@ struct App {
     casts: [Cast; 2],
     animators: [Animator; 2],
     demo: bool,
+    /// 시연과 시험 코스는 저장하지 않는다.
+    slot: Option<save::Slot>,
+    /// 마지막으로 저장할 것이 있는지 살핀 때.
+    saved: Instant,
     last: Instant,
     pending: f32,
     stats: Stats,
@@ -86,10 +98,31 @@ impl Stats {
 impl App {
     fn restart(&mut self) {
         let joined = self.world.players.each_ref().map(Option::is_some);
+        // 완주한 뒤라면 자란 것을 가지고 정원을 처음부터 다시 한다.
+        let save = self.world.save();
         self.world = World::new(level());
+        self.world.story = true;
+        self.world.restore(&save);
         self.animators = std::array::from_fn(|i| Animator::new(&self.casts[i]));
         for i in (0..2).filter(|&i| joined[i]) {
             self.world.join(i);
+        }
+    }
+
+    /// 시작 화면에서 저장한 것을 치우고 처음부터 한다.
+    fn start_over(&mut self) {
+        let waiting = self.world.players.iter().all(Option::is_none);
+        if waiting && self.slot.as_mut().is_some_and(|slot| !slot.is_empty() && slot.clear()) {
+            self.world = World::new(level());
+            self.world.story = true;
+        }
+    }
+
+    fn save(&mut self) {
+        if let Some(slot) = &mut self.slot
+            && self.world.players.iter().any(Option::is_some)
+        {
+            slot.write(&self.world);
         }
     }
 
@@ -113,6 +146,7 @@ impl App {
             match event.event {
                 EventType::ButtonPressed(Button::Start, _) if self.world.finished.is_some() => self.restart(),
                 EventType::ButtonPressed(Button::South | Button::Start, _) => self.join(device),
+                EventType::ButtonPressed(Button::North, _) => self.start_over(),
                 EventType::ButtonPressed(Button::Select, _) if self.devices[1] == Some(device) => {
                     self.devices[1] = None;
                     self.world.leave(1);
@@ -136,9 +170,10 @@ impl App {
         }
         match self.devices[i] {
             Some(Device::Keyboard(set)) => {
-                let [up, down, left, right, jump, roll, attack, special, dash] = KEYS[set].map(|k| self.keys.contains(&k));
+                let [up, down, left, right, jump, roll, attack, special, dash, swap, menu] =
+                    KEYS[set].map(|k| self.keys.contains(&k));
                 let axis = |plus, minus| f32::from(u8::from(plus)) - f32::from(u8::from(minus));
-                Input { stick: Vec2::new(axis(right, left), axis(up, down)), jump, roll, attack, special, dash }
+                Input { stick: Vec2::new(axis(right, left), axis(up, down)), jump, roll, attack, special, dash, swap, menu }
             }
             Some(Device::Pad(id)) => {
                 let Some(pad) = self.pads.as_ref().and_then(|g| g.connected_gamepad(id)) else {
@@ -151,6 +186,8 @@ impl App {
                     attack: pad.is_pressed(Button::West),
                     special: pad.is_pressed(Button::East),
                     dash: pad.is_pressed(Button::RightTrigger),
+                    swap: pad.is_pressed(Button::North),
+                    menu: pad.is_pressed(Button::Start),
                 }
             }
             None => Input::default(),
@@ -171,7 +208,8 @@ impl App {
         self.stats.sim += now.elapsed();
 
         let t = self.pending / DT;
-        let frame = self.scene(t);
+        let Some(size) = self.renderer.as_ref().map(Renderer::size) else { return };
+        let frame = self.scene(t, size);
         if let Some(renderer) = &mut self.renderer
             && !renderer.draw(&frame)
         {
@@ -180,14 +218,24 @@ impl App {
         }
         self.stats.frames += 1;
         self.update_title();
+        if self.saved.elapsed() > Duration::from_secs(1) {
+            self.saved = Instant::now();
+            self.save();
+        }
     }
 
     /// 규칙을 한 틱 진행하고 동작을 맞춘다.
     fn tick(&mut self) {
         self.world.step([self.input(0), self.input(1)]);
         let won = self.world.finished.is_some();
+        let paused = self.world.talk.is_some() || self.world.menu.is_some();
         for (i, animator) in self.animators.iter_mut().enumerate() {
             if let Some(p) = &self.world.players[i] {
+                if paused {
+                    // 멈추는 동안 바뀐 값을 공격으로 잘못 보지 않게 한다.
+                    animator.cooldown = p.cooldown;
+                    continue;
+                }
                 // 상자는 1P만 든다.
                 let carrying = i == 0 && self.world.level.crates.iter().any(|c| c.held);
                 animator.tick(&self.casts[i], p, carrying, won);
@@ -196,7 +244,9 @@ impl App {
     }
 
     /// 그릴 것을 모은다. `t`는 두 틱 사이의 위치다.
-    fn scene(&self, t: f32) -> Frame {
+    fn scene(&self, t: f32, size: Vec2) -> Frame {
+        // 대화나 메뉴로 멈춘 동안 두 틱 사이를 오가며 떨리지 않게 한다.
+        let t = if self.world.talk.is_some() || self.world.menu.is_some() { 1.0 } else { t };
         // 혼자면 전체 화면, 둘이면 1P가 왼쪽 화면을 쓴다.
         let mut views: Vec<_> = (0..2)
             .filter(|&i| self.world.players[i].is_some())
@@ -212,16 +262,22 @@ impl App {
         instances.extend(actors);
         // 반투명한 것은 순서를 지켜 맨 뒤에, 나머지는 도형끼리 모아서 그린다.
         instances.sort_by_key(|i| if i.color.w < 1.0 { (1, 0) } else { (0, i.shape) });
-        Frame { views, instances, bones, time }
+        let mut ui = Ui::new(size);
+        let beasts = std::array::from_fn(|i| self.animators[i].look(&self.casts[i], t).beast);
+        hud::draw(&mut ui, &self.world, &views, t, self.devices, beasts);
+        Frame { views, instances, bones, ui: ui.quads, time }
     }
 
     fn shoot(&mut self, ticks: &str) {
-        let renderer = Renderer::new(None, 1280, 720);
+        let renderer = Renderer::new(None, 1280, 720, &hud::PICTURES);
+        let mut passed = 0u32;
         for tick in ticks.split(',').map(|t| t.parse().expect("--shot에는 틱 번호를 적어 주세요")) {
-            while self.world.tick < tick {
+            // 대화 중에는 `world.tick`이 멈추므로 여기서 따로 센다.
+            while passed < tick {
                 self.tick();
+                passed += 1;
             }
-            let frame = self.scene(1.0);
+            let frame = self.scene(1.0, renderer.size());
             let path = format!("shot-{tick}.png");
             let start = Instant::now();
             let picture = renderer.capture(&frame);
@@ -266,7 +322,7 @@ impl ApplicationHandler for App {
         let attributes = Window::default_attributes().with_inner_size(LogicalSize::new(1280, 720));
         let window = Arc::new(event_loop.create_window(attributes).expect("창을 만들 수 없습니다"));
         let size = window.inner_size();
-        self.renderer = Some(Renderer::new(Some(window.clone()), size.width, size.height));
+        self.renderer = Some(Renderer::new(Some(window.clone()), size.width, size.height, &hud::PICTURES));
         self.window = Some(window);
         self.last = Instant::now();
     }
@@ -293,7 +349,8 @@ impl ApplicationHandler for App {
                 self.keys.insert(key);
                 match key {
                     KeyCode::Escape => event_loop.exit(),
-                    KeyCode::KeyR => self.restart(),
+                    KeyCode::KeyR if self.world.finished.is_some() => self.restart(),
+                    KeyCode::KeyN => self.start_over(),
                     _ => {
                         if let Some(set) = KEYS.iter().position(|keys| keys[4] == key) {
                             self.join(Device::Keyboard(set));
@@ -322,7 +379,9 @@ fn main() {
     // `--demo`: 두 캐릭터가 자동으로 코스를 달린다.
     let demo = std::env::args().any(|a| a == "--demo");
     let pads = Gilrs::new().inspect_err(|e| eprintln!("패드를 사용할 수 없습니다: {e}")).ok();
-    let world = World::new(level());
+    let mut world = World::new(level());
+    world.story = true;
+    let slot = if demo || world.level.garden.is_none() { None } else { save::Slot::open(&mut world) };
     let casts = [(shapes::ONE, shapes::CAT), (shapes::TWO, shapes::BIRD)].map(|(kid, beast)| Cast { kid: Skeleton::load(kid), beast: Skeleton::load(beast) });
     let mut app = App {
         animators: std::array::from_fn(|i| Animator::new(&casts[i])),
@@ -335,6 +394,8 @@ fn main() {
         scenery: models::scenery(&world.level),
         world,
         demo,
+        slot,
+        saved: Instant::now(),
         last: Instant::now(),
         pending: 0.0,
         stats: Stats::new(),
@@ -353,4 +414,5 @@ fn main() {
     let event_loop = EventLoop::new().expect("창 시스템에 연결할 수 없습니다");
     event_loop.set_control_flow(ControlFlow::Poll);
     event_loop.run_app(&mut app).expect("이벤트 루프 오류");
+    app.save();
 }

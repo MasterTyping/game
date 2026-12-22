@@ -247,7 +247,7 @@ pub struct Animator {
     airborne: u32,
     fall: f32,
     facing: Vec3,
-    cooldown: u32,
+    pub cooldown: u32,
     stretch: Spring,
     /// x는 위아래, y는 좌우.
     tail: Spring,

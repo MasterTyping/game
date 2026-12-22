@@ -1,0 +1,117 @@
+// 화면 위에 겹쳐 그리는 네모, 글자, 그림.
+
+struct Screen {
+    size: vec2f,
+    // 화면 형식이 sRGB로 바꿔 주지 않으면 1.
+    encode: f32,
+    pad: f32,
+}
+
+@group(0) @binding(0) var<uniform> screen: Screen;
+@group(0) @binding(1) var glyphs: texture_2d<f32>;
+@group(0) @binding(2) var pictures: texture_2d_array<f32>;
+@group(0) @binding(3) var smooth_sampler: sampler;
+
+// `ui.rs`의 값과 같아야 한다. SKIN부터는 `pictures`의 층 번호를 더한 값이다.
+const GLYPH: u32 = 1;
+const SKIN: u32 = 2;
+
+struct Quad {
+    @location(0) at: vec2f,
+    @location(1) size: vec2f,
+    @location(2) uv: vec4f,
+    @location(3) color: vec4f,
+    @location(4) border: vec4f,
+    @location(5) radius: f32,
+    @location(6) width: f32,
+    @location(7) kind: u32,
+}
+
+struct Varying {
+    @builtin(position) position: vec4f,
+    // 네모 가운데에서 잰 픽셀 거리.
+    @location(0) local: vec2f,
+    @location(1) uv: vec2f,
+    @location(2) @interpolate(flat) half_size: vec2f,
+    @location(3) @interpolate(flat) color: vec4f,
+    @location(4) @interpolate(flat) border: vec4f,
+    @location(5) @interpolate(flat) radius: f32,
+    @location(6) @interpolate(flat) width: f32,
+    @location(7) @interpolate(flat) kind: u32,
+    // 화면 1픽셀이 덮는 그림 픽셀 수.
+    @location(8) @interpolate(flat) texel: vec2f,
+}
+
+fn to_linear(c: vec4f) -> vec4f {
+    let rgb = select(pow((c.rgb + 0.055) / 1.055, vec3f(2.4)), c.rgb / 12.92, c.rgb <= vec3f(0.04045));
+    return vec4f(rgb, c.a);
+}
+
+fn to_srgb(c: vec3f) -> vec3f {
+    return select(1.055 * pow(c, vec3f(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3f(0.0031308));
+}
+
+@vertex
+fn vs(@builtin(vertex_index) i: u32, quad: Quad) -> Varying {
+    let corner = vec2f(f32(i & 1), f32(i >> 1));
+    // 픽셀에 걸친 가장자리도 부드럽게 칠하도록 1픽셀 넓게 그린다. 글자는 옆 글자가 비칠 수 있어 넓히지 않는다.
+    let grow = select(1.0, 0.0, quad.kind == GLYPH);
+    let inside = corner * (quad.size + 2.0 * grow) - grow;
+    let ndc = (quad.at + inside) / screen.size * 2.0 - 1.0;
+    var out: Varying;
+    out.position = vec4f(ndc.x, -ndc.y, 0.0, 1.0);
+    out.half_size = quad.size / 2.0;
+    out.local = inside - out.half_size;
+    out.uv = mix(quad.uv.xy, quad.uv.zw, inside / quad.size);
+    out.color = to_linear(quad.color);
+    out.border = to_linear(quad.border);
+    out.radius = min(quad.radius, min(out.half_size.x, out.half_size.y));
+    out.width = quad.width;
+    out.kind = quad.kind;
+    out.texel = (quad.uv.zw - quad.uv.xy) * vec2f(textureDimensions(pictures)) / quad.size;
+    return out;
+}
+
+// 화면 1픽셀이 덮는 넓이만큼 그림 픽셀을 섞는다. 정수배로 키우면 한 픽셀만 걸려 도트가 그대로 나오고,
+// 다른 배율에서는 경계에 걸친 픽셀만 섞여 도트 크기가 들쭉날쭉해 보이지 않는다.
+fn picture(uv: vec2f, texel: vec2f, layer: u32) -> vec4f {
+    let low = uv * vec2f(textureDimensions(pictures)) - texel / 2.0;
+    let high = low + texel;
+    let first = vec2i(floor(low));
+    let last = vec2i(ceil(high));
+    var sum = vec4f(0.0);
+    for (var y = first.y; y < last.y; y++) {
+        for (var x = first.x; x < last.x; x++) {
+            let c = textureLoad(pictures, vec2i(x, y), layer, 0);
+            let cover = min(high, vec2f(vec2i(x, y) + 1)) - max(low, vec2f(vec2i(x, y)));
+            sum += vec4f(c.rgb * c.a, c.a) * cover.x * cover.y;
+        }
+    }
+    return sum / (texel.x * texel.y);
+}
+
+@fragment
+fn fs(in: Varying) -> @location(0) vec4f {
+    // 텍스처는 분기 밖에서 읽어야 한다.
+    let glyph = textureSample(glyphs, smooth_sampler, in.uv).r;
+
+    var fill = vec4f(in.color.rgb * in.color.a, in.color.a);
+    if in.kind == GLYPH {
+        fill *= glyph;
+    } else if in.kind >= SKIN {
+        fill *= picture(in.uv, in.texel, in.kind - SKIN);
+    }
+    if in.kind != GLYPH {
+        let q = abs(in.local) - in.half_size + in.radius;
+        let distance = length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0) - in.radius;
+        let border = vec4f(in.border.rgb * in.border.a, in.border.a);
+        if in.width > 0.0 {
+            fill = mix(border, fill, saturate(0.5 - distance - in.width));
+        }
+        fill *= saturate(0.5 - distance);
+    }
+    if screen.encode > 0.0 && fill.a > 0.0 {
+        fill = vec4f(to_srgb(fill.rgb / fill.a) * fill.a, fill.a);
+    }
+    return fill;
+}

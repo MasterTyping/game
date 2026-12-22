@@ -54,6 +54,22 @@ pub enum Shape {
     Suitcase,
     Armchair,
     Woodlog,
+    /// 앞면이 +z를 보고, 원점은 양피지 한가운데다.
+    SignBoard,
+    PriceTag,
+    /// 물건을 놓는 면이 0.35, 바닥이 -0.5다.
+    Stand,
+    Banner,
+    Coin,
+    Key,
+    /// 원점은 바닥이고, 빈 고리의 중심은 높이 1.88, 안쪽 반지름은 0.37이다.
+    SavePost,
+    /// 원점은 기둥에 매인 자리다. 흰 천이라 게임에서 색을 입힌다.
+    SaveFlag,
+    /// 원점은 바닥이고 +x를 가리킨다.
+    Guidepost,
+    /// 안쪽 반지름이 1.45인 고리.
+    Portal,
 }
 
 const ALL: [Shape; 6] = [Shape::Box, Shape::Ball, Shape::Cylinder, Shape::Cone, Shape::Ring, Shape::Rock];
@@ -69,6 +85,18 @@ const CAMP: [(Shape, &str); 5] = [
     (Shape::Suitcase, "SM_Suitcase_01"),
     (Shape::Armchair, "SM_Armchair"),
     (Shape::Woodlog, "SM_Woodlog_02"),
+];
+const PROPS: [(Shape, &str); 10] = [
+    (Shape::SignBoard, "SignBoard"),
+    (Shape::PriceTag, "PriceTag"),
+    (Shape::Stand, "Stand"),
+    (Shape::Banner, "Banner"),
+    (Shape::Coin, "Coin"),
+    (Shape::Key, "Key"),
+    (Shape::SavePost, "SavePost"),
+    (Shape::SaveFlag, "SaveFlag"),
+    (Shape::Guidepost, "Guidepost"),
+    (Shape::Portal, "Portal"),
 ];
 
 pub fn build() -> Meshes {
@@ -108,6 +136,7 @@ pub fn build() -> Meshes {
         ranges.extend(load(&mut vertices, &mut textures, glb, &[(shape, name)]));
     }
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/fab/camp.glb"), &CAMP));
+    ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/props.glb"), &PROPS));
     Meshes { vertices, ranges, textures }
 }
 
@@ -228,15 +257,17 @@ mod tests {
     #[test]
     fn shapes_fit_the_unit_box_and_face_outward() {
         let Meshes { vertices, ranges, textures } = build();
-        assert_eq!(ranges.len(), Shape::Woodlog as usize + 1);
+        assert_eq!(ranges.len(), Shape::Portal as usize + 1);
         assert!(vertices.iter().all(|v| (v.layer as usize) < textures.len()));
-        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).enumerate() {
+        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).enumerate() {
             assert_eq!(shape as usize, ALL.len() + i);
             let part = &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize];
             assert!(!part.is_empty() && part.len() % 3 == 0);
             // 단위나 축이 틀리면 크기를 벗어난다.
-            assert!(part.iter().all(|v| v.position.abs().max_element() < 2.0 && (v.normal.length() - 1.0).abs() < 1e-2));
-            assert!(part.iter().all(|v| v.layer > 0), "{shape:?} 텍스처");
+            let reach = if matches!(shape, Shape::SignBoard | Shape::Banner) { 3.6 } else { 2.5 };
+            assert!(part.iter().all(|v| v.position.abs().max_element() < reach && (v.normal.length() - 1.0).abs() < 1e-2));
+            // 소품은 재질 색만 쓴다.
+            assert!(part.iter().all(|v| (v.layer > 0) == (shape < Shape::SignBoard)), "{shape:?} 텍스처");
         }
         for (shape, range) in ALL.iter().zip(ranges) {
             assert!(!range.is_empty() && range.len() % 3 == 0);

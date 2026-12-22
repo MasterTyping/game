@@ -2,7 +2,8 @@
 
 use glam::{Quat, Vec3};
 
-use crate::garden::{BOOTS, Garden};
+use crate::garden::{self, Garden, Ware};
+use crate::rpg;
 
 /// 갈라진 구간에서 중심선부터 각 길 가운데까지의 거리.
 pub const LANE: f32 = 7.0;
@@ -46,6 +47,15 @@ pub struct Block {
 }
 
 impl Block {
+    /// 숨은 발판은 나타나고 금 간 벽은 무너진다.
+    pub(crate) fn reveal(&mut self) {
+        if self.look == Look::Ghost {
+            self.look = Look::Found;
+        } else {
+            self.remove();
+        }
+    }
+
     /// 구가 겹쳐 있으면 밀어낼 방향과 깊이를 돌려준다.
     pub fn push_out(&self, center: Vec3, radius: f32) -> Option<(Vec3, f32)> {
         if self.look == Look::Ghost { None } else { self.overlap(center, radius) }
@@ -220,6 +230,16 @@ pub struct Enemy {
     pub pos: Vec3,
     pub prev_pos: Vec3,
     pub alive: bool,
+    pub hp: f32,
+}
+
+/// 먹으면 체력을 회복하고, 시간이 지나면 다시 열린다.
+#[derive(Clone, Debug)]
+pub struct Fruit {
+    pub pos: Vec3,
+    pub big: bool,
+    /// 다시 열리는 틱.
+    pub ripe_at: u32,
 }
 
 pub struct Level {
@@ -231,6 +251,7 @@ pub struct Level {
     pub boards: Vec<Board>,
     pub hooks: Vec<Hook>,
     pub signs: Vec<Sign>,
+    pub fruits: Vec<Fruit>,
     /// 성의 정원이면 숨은 것과 상점이 있다.
     pub garden: Option<Garden>,
     path: Vec<Vec3>,
@@ -277,6 +298,17 @@ impl Level {
         (self.at(s + 6.0) - self.at(s - 8.0)).with_y(0.0).normalize()
     }
 
+    /// 드러난 숨은 자리의 번호.
+    pub(crate) fn opened(&self) -> Vec<usize> {
+        let open = |b: &Block| b.look == Look::Found || b.look == Look::Cracked && b.half.y <= 0.0;
+        self.blocks.iter().enumerate().filter(|(_, b)| open(b)).map(|(i, _)| i).collect()
+    }
+
+    /// 벽으로 나뉘지 않은 자리인지. 코스에는 방이 없다.
+    pub(crate) fn same_room(&self, a: Vec3, b: Vec3) -> bool {
+        self.garden.is_none() || garden::room(a) == garden::room(b)
+    }
+
     /// 카메라가 보는 방향. 정원에서는 방의 안쪽을 본다.
     pub fn view(&self, s: f32) -> Vec3 {
         if self.garden.is_some() { Vec3::NEG_Z } else { self.dir(s) }
@@ -284,7 +316,7 @@ impl Level {
 
     /// 상점에서 장화를 사면 더 높이 뛴다.
     pub(crate) fn spring(&self) -> f32 {
-        if self.garden.as_ref().is_some_and(|g| g.goods[BOOTS].sold) { 1.2 } else { 1.0 }
+        if self.garden.as_ref().is_some_and(|g| g.has(Ware::Boots)) { 1.2 } else { 1.0 }
     }
 
     fn right(&self, s: f32) -> Vec3 {
@@ -356,7 +388,11 @@ impl Level {
     }
 
     pub(crate) fn add_enemy(&mut self, kind: EnemyKind, home: Vec3, across: Vec3) {
-        self.enemies.push(Enemy { kind, home, across, pos: home, prev_pos: home, alive: true });
+        self.enemies.push(Enemy { kind, home, across, pos: home, prev_pos: home, alive: true, hp: rpg::enemy(kind).0 });
+    }
+
+    pub(crate) fn add_fruit(&mut self, pos: Vec3, big: bool) {
+        self.fruits.push(Fruit { pos, big, ripe_at: 0 });
     }
 
     pub(crate) fn add_crate(&mut self, group: usize, home: Vec3) {
@@ -514,6 +550,13 @@ impl Level {
         c.block(2.0, 0.0, 5.0, Vec3::new(11.0, 0.5, 0.5), Look::Goal);
         // 동료를 기다리다 떨어지지 않게 막는다.
         c.block(-0.5, 0.0, 0.0, Vec3::new(11.0, 5.0, 0.5), Look::Prop);
+        // 체력이 다 닳기 전에 하나는 만나게 두 길에 고르게 둔다.
+        for i in 1..(c.level.length() / 90.0) as u32 {
+            for lane in [left, right] {
+                let at = c.level.firm_spot(i as f32 * 90.0, lane);
+                c.level.add_fruit(at + Vec3::Y * 0.8, i % 3 == 0);
+            }
+        }
         c.level
     }
 }
@@ -538,6 +581,7 @@ impl Course {
                 boards: vec![],
                 hooks: vec![],
                 signs: vec![],
+                fruits: vec![],
                 garden: None,
                 path: vec![Vec3::ZERO],
                 distance: vec![0.0],

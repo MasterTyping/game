@@ -21,6 +21,7 @@ const CRYSTAL = 5u;
 const WOOD = 6u;
 const STONE = 7u;
 const CLIFF = 8u;
+const BUBBLE = 9u;
 
 // 텍스처 번호. shapes.rs의 순서와 같아야 한다.
 const GRASS_PICTURE = 1u;
@@ -218,6 +219,13 @@ fn fs(in: Varying) -> @location(0) vec4f {
         color = base * (0.85 + 0.3 * direct) + rim;
     } else if (in.material == CRYSTAL) {
         color = crystal(in, normal, view);
+    }
+    if (in.material == BUBBLE) {
+        // 비누막은 가장자리일수록 진하고 무지갯빛이 흐른다.
+        let edge = 1.0 - abs(dot(normal, view));
+        let film = 0.5 + 0.5 * cos(6.283 * (edge * 1.6 + normal.y * 0.5 + scene.eye.w * 0.4 + vec3f(0.0, 0.33, 0.67)));
+        let shine = pow(max(dot(reflect(view, normal), scene.sun.xyz), 0.0), 40.0);
+        return vec4f(mix(base, film, 0.45) + 0.25 + shine, clamp(in.color.a + edge * edge * 0.75 + shine, 0.0, 1.0));
     }
     let far = distance(in.world, scene.eye.xyz);
     let fog = smoothstep(70.0, 320.0, far) * 0.9;
