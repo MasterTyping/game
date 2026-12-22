@@ -8,6 +8,7 @@ const LANE_WIDTH: f32 = 8.0;
 const RUN_UP: u32 = 12;
 /// 점프로는 오를 수 없고 갈고리로만 오르는 탑의 높이.
 const TOWER: f32 = 8.0;
+const LONG_GAP: f32 = 52.0;
 const SHARED_WIDTH: f32 = 22.0;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -18,6 +19,8 @@ pub enum Look {
     Goal,
     /// 두 길 사이의 막. 플레이어는 막고 탄환은 통과시킨다.
     Barrier,
+    /// 대시로 부딪히면 깨지는 벽.
+    Crystal,
     /// 같은 번호의 스위치로 움직이는 문이나 다리.
     Gate(usize),
 }
@@ -117,6 +120,7 @@ pub struct Board {
 /// 안내판이 가르치는 동작.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Lesson {
+    DoubleJump,
     Dash,
     Hook,
     /// 갈고리로 날아가는 중의 점프.
@@ -327,18 +331,22 @@ impl Level {
         c.enemy(Chaser, 12.0, -4.0);
         c.enemy(Spiky, 8.0, 5.0);
 
-        // 점프만으로는 못 건너고 공중 대시를 더해야 닿는 거리
+        // 한 번 점프로는 못 건너고 2단 점프로 닿는 거리
         c.gap(13.5, 0.0);
         c.run(20.0, 0.0);
         for lane in [left, right] {
-            c.sign(Lesson::Dash, 26.0, lane);
+            c.sign(Lesson::DoubleJump, 26.0, lane);
         }
 
         // 응용: 표적을 쏴서 상대의 문을 연다
         c.split = true;
         c.run(60.0, 0.0);
-        c.enemy(Chaser, 50.0, -LANE);
-        c.enemy(Spiky, 50.0, LANE);
+        for lane in [left, right] {
+            c.sign(Lesson::Dash, 50.0, lane);
+            c.block(54.0, lane * LANE, 0.0, Vec3::new(LANE_WIDTH / 2.0, 4.5, 0.4), Look::Crystal);
+        }
+        c.enemy(Chaser, 45.0, -LANE);
+        c.enemy(Spiky, 45.0, LANE);
         c.switch(Target, 0, 36.0, left);
         c.door(0, 28.0, right, true);
         c.switch(Target, 1, 16.0, right);
@@ -357,8 +365,8 @@ impl Level {
         c.split = true;
         c.run(25.0, 0.0);
         c.switch(Plate, 2, 4.0, left);
-        // 2P가 활공과 대시를 모두 써도 건널 수 없는 거리.
-        c.gap(34.0, 0.0);
+        // 2P가 2단 점프, 활공, 대시를 모두 써도 건널 수 없는 거리.
+        c.gap(LONG_GAP, 0.0);
         c.bridge(2, right, false);
         c.bridge(3, left, false);
         c.run(35.0, 0.0);
@@ -392,28 +400,28 @@ impl Level {
         c.door(5, 16.0, right, false);
         // 퍼즐 2 릴레이: 먼저 건넌 쪽이 표적을 쏴서 상대의 고리를 켠다
         c.run(10.0, 0.0);
-        c.gap(40.0, 0.0);
-        for back in [27.0, 11.0] {
+        c.gap(LONG_GAP, 0.0);
+        for back in [39.0, 25.0, 11.0] {
             c.hook(None, back, LANE, 6.0);
             c.hook(Some(6), back, -LANE, 6.0);
         }
         c.run(25.0, 0.0);
         for lane in [left, right] {
-            c.sign(Lesson::Hook, 65.0, lane);
-            c.sign(Lesson::Launch, 45.0, lane);
+            c.sign(Lesson::Hook, 25.0 + LONG_GAP, lane);
+            c.sign(Lesson::Launch, 57.0, lane);
         }
         c.switch(Target, 6, 14.0, right);
-        c.solo_spot(71.0);
+        c.solo_spot(31.0 + LONG_GAP);
         c.switch(Target, 8, 10.0, left);
-        c.gap(40.0, 0.0);
-        for back in [27.0, 11.0] {
+        c.gap(LONG_GAP, 0.0);
+        for back in [39.0, 25.0, 11.0] {
             c.hook(Some(8), back, LANE, 6.0);
             c.hook(Some(9), back, -LANE, 6.0);
         }
         c.run(30.0, 0.0);
         c.sign(Lesson::Glide, 34.0, right);
         c.switch(Target, 9, 16.0, right);
-        c.solo_spot(76.0);
+        c.solo_spot(36.0 + LONG_GAP);
         // 퍼즐 3 순서: 1P 쪽 판에 적힌 순서대로 2P가 쏜다
         c.run(45.0, 0.0);
         c.sequence(7, 22.0, [1, 2, 0]);
@@ -509,7 +517,7 @@ impl Course {
         self.level.split.push(self.split);
         self.pos = next;
         if self.split {
-            self.slab(start, 0.0, 0.3, 6.0, 4.0, Look::Barrier);
+            self.slab(start, 0.0, 0.3, 9.0, 7.0, Look::Barrier);
         }
     }
 
@@ -631,9 +639,11 @@ impl Course {
     fn door(&mut self, group: usize, back: f32, lane: f32, latch: bool) {
         let width = if lane == 0.0 { SHARED_WIDTH } else { LANE_WIDTH };
         // 점프로는 넘을 수 없는 높이.
-        self.block(back, lane * LANE, 0.0, Vec3::new(width / 2.0, 4.5, 0.5), Look::Gate(group));
+        // 탑 위에서 뛰어도 넘지 못하게 넓은 문은 더 높다.
+        let half_height = if lane == 0.0 { 8.5 } else { 4.5 };
+        self.block(back, lane * LANE, 0.0, Vec3::new(width / 2.0, half_height, 0.5), Look::Gate(group));
         let at = self.level.length() - back;
-        self.gate(group, -9.5, latch, at - 0.5, at + 0.5, lane);
+        self.gate(group, -2.0 * half_height - 0.5, latch, at - 0.5, at + 0.5, lane);
     }
 
     /// 바로 앞에서 만든 틈을 잇는다.

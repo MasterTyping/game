@@ -22,6 +22,8 @@ const ROLL_DRAG: f32 = 0.8;
 const RUN_SLOPE: f32 = 0.4;
 const GRAVITY: f32 = 30.0;
 const JUMP_SPEED: f32 = 13.4; // 높이 약 3m
+/// 2단 점프로 구르는 모습을 보여 주는 시간.
+pub const FLIP_TICKS: u32 = 22;
 const FALL_SPEED: f32 = 30.0;
 const GRACE_TICKS: u32 = 6; // 코요테 타임과 점프 버퍼
 const FLOOR_NORMAL_Y: f32 = 0.7;
@@ -69,7 +71,7 @@ const FALL_DEPTH: f32 = 12.0;
 /// 동료가 쏴 주지 않으면 이만큼 기다린다.
 const BUBBLE_TICKS: u32 = 180;
 const SOLO_BUBBLE_TICKS: u32 = 60;
-const LAG_DISTANCE: f32 = 90.0;
+const LAG_DISTANCE: f32 = 100.0;
 /// 한 사람이 두 발판을 번갈아 밟을 수 없을 만큼 짧다.
 const PLATE_TICKS: u32 = 30;
 const SOLO_PLATE_TICKS: u32 = 600;
@@ -135,6 +137,9 @@ pub struct Player {
     held: Input,
     coyote: u32,
     jump_buffer: u32,
+    /// 2단 점프가 남아 있는지.
+    air_jump: bool,
+    pub flip: u32,
     /// 점프 버튼을 떼면 상승을 끊을 수 있는 상태.
     jump_rising: bool,
     stun: u32,
@@ -168,6 +173,8 @@ impl Player {
             held: Input::default(),
             coyote: 0,
             jump_buffer: 0,
+            air_jump: true,
+            flip: 0,
             jump_rising: false,
             stun: 0,
             cooldown: 0,
@@ -266,6 +273,17 @@ impl Player {
                 up *= 0.5;
                 self.jump_rising = false;
             }
+            // 착지 직전이면 2단 점프를 쓰지 않고 땅 점프로 아껴 둔다.
+            let landing = up < 0.0
+                && level.ground_below(self.pos).is_some_and(|g| g.dist < RADIUS - up * DT * GRACE_TICKS as f32);
+            let free = self.hook.is_none() && self.launch_window == 0 && !self.pounding;
+            if self.jump_buffer > 0 && self.air_jump && free && !landing {
+                up = JUMP_SPEED;
+                self.jump_buffer = 0;
+                self.air_jump = false;
+                self.jump_rising = true;
+                self.flip = FLIP_TICKS;
+            }
             self.pounding |= special_pressed && self.special == Special::Strength;
         }
         let pounding = self.pounding;
@@ -281,6 +299,7 @@ impl Player {
         self.vel = flat.with_y(up);
         self.launch_window = self.launch_window.saturating_sub(1);
         self.launched = self.launched.saturating_sub(1);
+        self.flip = self.flip.saturating_sub(1);
         if let Some((at, ticks)) = &mut self.hook {
             let to = *at - self.pos;
             *ticks += 1;
@@ -288,6 +307,7 @@ impl Player {
                 // 고리에서 앞으로 튀어 올라 다음 고리를 노릴 수 있다.
                 self.vel = self.facing * RUN_SPEED + Vec3::Y * BOUNCE_SPEED;
                 self.dash_ready = true;
+                self.air_jump = true;
                 self.hook = None;
                 self.launch_window = LAUNCH_TICKS;
             } else {
@@ -358,6 +378,8 @@ impl Player {
             self.jump_rising = false;
             self.pounding = false;
             self.dash_ready = true;
+            self.air_jump = true;
+            self.flip = 0;
             if level.firm(self.pos - Vec3::Y * RADIUS) {
                 self.safe = self.pos;
             }
@@ -550,6 +572,16 @@ impl World {
         }
         let Some(p) = &mut self.players[i] else { return };
         let landed = p.step(control, wish, &self.level);
+        if p.dash > 0 {
+            let reach = RADIUS + 0.4;
+            for b in &mut self.level.blocks {
+                if b.look == Look::Crystal && b.push_out(p.pos, reach).is_some() {
+                    // 문이 상자 번호를 기억하므로 지우지 않고 닿지 않는 곳으로 치운다.
+                    b.half = Vec3::ZERO;
+                    b.center.y -= 1000.0;
+                }
+            }
+        }
         p.held = input;
         let pos = p.pos;
         if pos.y < self.level.at(self.level.progress(pos)).y - FALL_DEPTH {
@@ -881,7 +913,7 @@ impl World {
         }
         let climb = plates.first().is_some_and(|(_, at)| at.y > p.pos.y + 3.0);
         // 꺼진 고리 앞에서는 동료가 켜 줄 때까지 기다린다.
-        let cliff = level.ground_below(p.pos + p.facing * 5.0).is_none_or(|g| g.dist > 6.0);
+        let cliff = level.ground_below(p.pos + p.facing * (2.0 + p.speed().powi(2) / 30.0)).is_none_or(|g| g.dist > 6.0);
         if cliff
             && p.ground.is_some()
             && level.hooks.iter().any(|h| {
@@ -921,22 +953,24 @@ impl World {
         } else if i == 1 {
             special = no_floor && p.vel.y < 0.0;
         }
+        // 6m 앞에도 바닥이 없을 때만 멀리 뛴다. 가까운 발판은 지나치기 때문이다.
+        let far = p.ground.is_none()
+            && p.vel.y < 0.0
+            && !hooking
+            && p.hook.is_none()
+            && level.ground_below(p.pos + dir * 6.0).is_none_or(|g| g.dist > 14.0);
+        let crystal = level.blocks.iter().any(|b| b.look == Look::Crystal && b.push_out(p.pos + dir * 3.0, 1.0).is_some());
         Input {
             stick: Vec2::new(wish.dot(self.cameras[i].right()), wish.dot(self.cameras[i].dir)),
             jump: if p.ground.is_some() { no_floor && p.speed() > 4.0 && !hooking } else if p.hook.is_some() {
                 // 시연에서 튀어 나가기를 보여 준다. 탑에서는 지나치므로 쓰지 않는다.
                 i == 0 && press && !level.shared(s)
             } else {
-                p.vel.y > 0.0
+                p.vel.y > 0.0 || far && p.air_jump
             },
             attack,
             special,
-            // 6m 앞에도 바닥이 없을 때만 쓴다. 가까운 발판은 지나치기 때문이다.
-            dash: p.ground.is_none()
-                && p.vel.y < 0.0
-                && !hooking
-                && p.hook.is_none()
-                && level.ground_below(p.pos + dir * 6.0).is_none_or(|g| g.dist > 6.0),
+            dash: far && !p.air_jump || crystal,
             ..Default::default()
         }
     }
@@ -1171,16 +1205,32 @@ mod tests {
     }
 
     #[test]
-    fn dash_gap_needs_a_dash() {
-        for dash in [false, true] {
+    fn first_gap_needs_double_jump_and_crystal_needs_dash() {
+        let run = |jump: bool, dash: bool| {
             let mut w = world(1);
             w.level.enemies.clear();
             for _ in 0..60 * 8 {
+                if !jump {
+                    w.players[0].as_mut().unwrap().air_jump = false;
+                }
                 let bot = w.bot(0);
-                w.step([Input { dash: dash && bot.dash, ..bot }, IDLE]);
+                w.step([Input { dash: dash && bot.dash && jump, ..bot }, IDLE]);
             }
-            assert_eq!(w.falls == 0, dash);
-        }
+            (w.falls, w.level.progress(player(&w, 0).pos))
+        };
+        assert!(run(false, false).0 > 0, "한 번 점프로 건넜다");
+        let (falls, stuck) = run(true, false);
+        assert!(falls == 0 && stuck < 75.0, "대시 없이 {stuck}까지 갔다");
+        assert!(run(true, true).1 > 75.0);
+    }
+
+    #[test]
+    fn double_jump_works_once_and_stays_below_doors() {
+        let mut w = world(1);
+        let top = highest(&mut w, 0, 200, |t| Input { jump: t != 26 && t != 52, ..IDLE });
+        let door = w.level.blocks[w.level.gates[0].block].half.y * 2.0;
+        assert!((5.5..6.5).contains(&top), "2단 점프 높이 {top}");
+        assert!(top + RADIUS < door);
     }
 
     #[test]
@@ -1228,7 +1278,8 @@ mod tests {
     #[test]
     fn best_leap_cannot_skip_a_puzzle() {
         for i in 0..2 {
-            for dash_at in [20, 40, 60, 80] {
+            let mut best: f32 = 0.0;
+            for (air, dash_at) in [15, 26, 40, 50].into_iter().flat_map(|a| [20, 45, 70, 100, 140].map(|d| (a, d))) {
                 let mut w = world(2);
                 w.level.hooks.clear();
                 let lane = if i == 0 { -1.0 } else { 1.0 };
@@ -1239,9 +1290,15 @@ mod tests {
                 w.cameras[i].dir = dir;
                 w.players[i].as_mut().unwrap().vel = dir * (RUN_SPEED + 2.0);
                 let mut reach: f32 = 0.0;
-                for t in 0..180 {
+                for t in 0..300 {
                     let mut inputs = [IDLE; 2];
-                    inputs[i] = Input { stick: Vec2::Y, jump: true, special: i == 1 && t > 28, dash: t == dash_at, ..IDLE };
+                    inputs[i] = Input {
+                        stick: Vec2::Y,
+                        jump: t != air,
+                        special: i == 1 && t > air + 26,
+                        dash: t == dash_at,
+                        ..IDLE
+                    };
                     w.step(inputs);
                     let p = player(&w, i);
                     if !p.active() || p.pos.y < start.y - 0.5 {
@@ -1249,8 +1306,10 @@ mod tests {
                     }
                     reach = w.level.progress(p.pos) - gate.from;
                 }
+                best = best.max(reach);
                 assert!(reach < gate.to - gate.from - 1.0, "{}P가 {reach}m를 건넌다", i + 1);
             }
+            println!("{}P 최대 도약 {best}m", i + 1);
         }
     }
 

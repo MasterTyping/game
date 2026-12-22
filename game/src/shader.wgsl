@@ -4,14 +4,20 @@ struct Scene {
 }
 @group(0) @binding(0) var<uniform> scene: Scene;
 
+struct Vertex {
+    @location(0) position: vec3f,
+    @location(1) normal: vec3f,
+    @location(8) color: vec3f,
+}
+
 struct Instance {
-    @location(0) m0: vec4f,
-    @location(1) m1: vec4f,
-    @location(2) m2: vec4f,
-    @location(3) m3: vec4f,
-    @location(4) color: vec4f,
-    // 1이면 속도감을 위한 바닥 격자를 그린다.
-    @location(5) grid: f32,
+    @location(2) m0: vec4f,
+    @location(3) m1: vec4f,
+    @location(4) m2: vec4f,
+    @location(5) m3: vec4f,
+    @location(6) color: vec4f,
+    // 0은 단색, 1은 풀이 덮인 바위, 2는 하늘, 3은 빛나는 물체.
+    @location(7) material: u32,
 }
 
 struct Varying {
@@ -19,46 +25,72 @@ struct Varying {
     @location(0) world: vec3f,
     @location(1) normal: vec3f,
     @location(2) color: vec4f,
-    @location(3) grid: f32,
+    // 윗면에서 내려온 거리.
+    @location(3) depth: f32,
+    @location(4) @interpolate(flat) material: u32,
 }
 
-// 정점 버퍼 없이 번호만으로 정육면체를 만든다.
 @vertex
-fn vs(@builtin(vertex_index) index: u32, in: Instance) -> Varying {
-    var corners = array(
-        vec2f(-0.5, -0.5), vec2f(0.5, -0.5), vec2f(0.5, 0.5),
-        vec2f(-0.5, -0.5), vec2f(0.5, 0.5), vec2f(-0.5, 0.5),
-    );
-    let face = index / 6u;
-    let axis = face / 2u;
-    let side = f32(face % 2u) * 2.0 - 1.0;
-    let corner = corners[index % 6u];
-    var local = vec3f(0.0);
-    local[axis] = side * 0.5;
-    local[(axis + 1u) % 3u] = corner.x;
-    local[(axis + 2u) % 3u] = corner.y;
-
+fn vs(vertex: Vertex, in: Instance) -> Varying {
     let model = mat4x4f(in.m0, in.m1, in.m2, in.m3);
-    let world = model * vec4f(local, 1.0);
+    let world = model * vec4f(vertex.position, 1.0);
+    // 축마다 크기가 달라도 법선이 면에 수직이 되게 한다.
+    let scale = vec3f(dot(in.m0, in.m0), dot(in.m1, in.m1), dot(in.m2, in.m2));
     var out: Varying;
     out.clip = scene.view_proj * world;
     out.world = world.xyz;
-    out.normal = normalize(model[axis].xyz) * side;
-    out.color = in.color;
-    out.grid = in.grid;
+    out.normal = normalize((model * vec4f(vertex.normal / scale, 0.0)).xyz);
+    out.color = vec4f(in.color.rgb * vertex.color, in.color.a);
+    out.depth = (0.5 - vertex.position.y) * sqrt(scale.y);
+    out.material = in.material;
     return out;
 }
 
-const SKY = vec3f(0.55, 0.72, 0.88);
+const HORIZON = vec3f(0.80, 0.88, 0.86);
+const ZENITH = vec3f(0.10, 0.36, 0.68);
+const SUN = vec3f(0.42, 0.80, 0.43);
+
+fn sky(dir: vec3f) -> vec3f {
+    let glow = pow(max(dot(dir, normalize(SUN)), 0.0), 24.0);
+    // 구름 바다가 있는 아래쪽은 밝다.
+    let height = smoothstep(-0.05, 0.6, dir.y);
+    return mix(HORIZON, ZENITH, height) + vec3f(0.30, 0.22, 0.10) * glow;
+}
+
+fn terrain(in: Varying) -> vec3f {
+    if (in.normal.y > 0.7) {
+        // 달리는 속도와 거리를 읽을 수 있는 옅은 바둑판무늬.
+        let cell = floor(in.world.xz / 2.0);
+        let odd = abs((cell.x + cell.y) % 2.0);
+        return in.color.rgb * (0.92 + 0.13 * odd);
+    }
+    let wave = sin(in.world.x * 2.1) + sin(in.world.z * 1.7 + 1.0);
+    if (in.depth < 0.35 + 0.10 * wave) {
+        return in.color.rgb * 0.72;
+    }
+    let layer = fract(in.world.y * 0.45 + 0.08 * wave);
+    return mix(vec3f(0.42, 0.27, 0.18), vec3f(0.55, 0.37, 0.24), step(0.5, layer));
+}
 
 @fragment
 fn fs(in: Varying) -> @location(0) vec4f {
-    let sun = max(dot(in.normal, normalize(vec3f(0.4, 1.0, 0.3))), 0.0);
-    var color = in.color.rgb * (0.4 + 0.6 * sun);
-    let cell = in.world.xz / 2.0;
-    let line = abs(fract(cell - 0.5) - 0.5) / fwidth(cell);
-    let ink = (1.0 - min(min(line.x, line.y), 1.0)) * in.grid * step(0.7, in.normal.y);
-    color *= 1.0 - 0.3 * ink;
-    let fog = smoothstep(60.0, 220.0, distance(in.world, scene.eye.xyz));
-    return vec4f(mix(color, SKY, fog), in.color.a);
+    let view = normalize(in.world - scene.eye.xyz);
+    if (in.material == 2u) {
+        return vec4f(sky(view), 1.0);
+    }
+    let normal = normalize(in.normal);
+    var base = in.color.rgb;
+    if (in.material == 1u) {
+        base = terrain(in);
+    }
+    let sun = max(dot(normal, normalize(SUN)), 0.0);
+    let ambient = mix(vec3f(0.30, 0.28, 0.34), vec3f(0.46, 0.52, 0.60), normal.y * 0.5 + 0.5);
+    let rim = pow(1.0 - max(dot(normal, -view), 0.0), 3.0) * 0.12;
+    var color = base * (ambient + vec3f(0.78, 0.70, 0.56) * sun) + rim;
+    if (in.material == 3u) {
+        color = base * (0.85 + 0.3 * sun) + rim;
+    }
+    let far = distance(in.world, scene.eye.xyz);
+    let fog = smoothstep(70.0, 320.0, far) * 0.9;
+    return vec4f(mix(color, sky(vec3f(view.x, max(view.y, 0.0), view.z)), fog), in.color.a);
 }

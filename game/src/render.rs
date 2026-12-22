@@ -1,5 +1,6 @@
-//! 색 상자만 그리는 렌더러.
+//! 기본 도형을 여러 개씩 한꺼번에 그리는 렌더러.
 
+use std::ops::Range;
 use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
@@ -7,23 +8,33 @@ use glam::{Mat4, Vec3, Vec4};
 use wgpu::*;
 use winit::window::Window;
 
+use crate::shapes::{self, Vertex};
+
+// `Instance::material` 값. 셰이더와 같아야 한다.
+pub const PLAIN: u32 = 0;
+pub const TERRAIN: u32 = 1;
+pub const SKY: u32 = 2;
+pub const GLOW: u32 = 3;
+
 const DEPTH: TextureFormat = TextureFormat::Depth32Float;
 const SAMPLES: u32 = 4;
-// shortcut: 상자 수를 고정한다, 레벨이 이보다 커지면 버퍼를 늘린다
+// shortcut: 도형 수를 고정한다, 레벨이 이보다 커지면 버퍼를 늘린다
 /// 이보다 좁은 화면에서는 가로 시야가 줄지 않게 세로 시야를 넓힌다.
 const MIN_ASPECT: f32 = 1.1;
 const FOV_Y: f32 = 55.0;
 /// 분할 화면 사이의 간격(픽셀).
 const DIVIDER: f32 = 6.0;
-const MAX_CUBES: usize = 4096;
+const MAX_INSTANCES: usize = 16384;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
-pub struct Cube {
+pub struct Instance {
     pub model: Mat4,
     pub color: Vec4,
-    pub grid: f32,
-    pub pad: [f32; 3],
+    pub material: u32,
+    /// `Shape`를 숫자로 바꾼 값. 셰이더는 쓰지 않는다.
+    pub shape: u32,
+    pub pad: [u32; 2],
 }
 
 #[repr(C)]
@@ -41,7 +52,10 @@ pub struct Renderer {
     pipeline: RenderPipeline,
     /// 분할 화면마다 하나씩.
     scenes: [(Buffer, BindGroup); 2],
-    cubes: Buffer,
+    vertices: Buffer,
+    /// 도형마다 `vertices`에서 차지하는 범위.
+    shapes: Vec<Range<u32>>,
+    instances: Buffer,
     color: TextureView,
     depth: TextureView,
 }
@@ -49,7 +63,7 @@ pub struct Renderer {
 impl Renderer {
     pub fn new(window: Arc<Window>) -> Self {
         let size = window.inner_size();
-        let instance = Instance::new(InstanceDescriptor::new_without_display_handle());
+        let instance = wgpu::Instance::new(InstanceDescriptor::new_without_display_handle());
         let surface = instance.create_surface(window).expect("화면 표면을 만들 수 없습니다");
         let adapter = pollster::block_on(instance.request_adapter(&RequestAdapterOptions {
             power_preference: PowerPreference::HighPerformance,
@@ -73,12 +87,18 @@ impl Renderer {
                 module: &shader,
                 entry_point: None,
                 compilation_options: Default::default(),
-                buffers: &[Some(VertexBufferLayout {
-                    array_stride: size_of::<Cube>() as u64,
+                buffers: &[
+                    Some(VertexBufferLayout {
+                        array_stride: size_of::<Vertex>() as u64,
+                        step_mode: VertexStepMode::Vertex,
+                        attributes: &vertex_attr_array![0 => Float32x3, 1 => Float32x3, 8 => Float32x3],
+                    }),
+                    Some(VertexBufferLayout {
+                    array_stride: size_of::<Instance>() as u64,
                     step_mode: VertexStepMode::Instance,
                     attributes: &vertex_attr_array![
-                        0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4,
-                        4 => Float32x4, 5 => Float32
+                        2 => Float32x4, 3 => Float32x4, 4 => Float32x4, 5 => Float32x4,
+                        6 => Float32x4, 7 => Uint32
                     ],
                 })],
             },
@@ -112,7 +132,10 @@ impl Renderer {
                 mapped_at_creation: false,
             })
         };
-        let cubes = buffer(size_of::<Cube>() * MAX_CUBES, BufferUsages::VERTEX);
+        let (mesh, shapes) = shapes::build();
+        let vertices = buffer(size_of_val(&mesh[..]), BufferUsages::VERTEX);
+        queue.write_buffer(&vertices, 0, bytemuck::cast_slice(&mesh));
+        let instances = buffer(size_of::<Instance>() * MAX_INSTANCES, BufferUsages::VERTEX);
         let scenes = std::array::from_fn(|_| {
             let scene = buffer(size_of::<Scene>(), BufferUsages::UNIFORM);
             let bind_group = device.create_bind_group(&BindGroupDescriptor {
@@ -123,7 +146,7 @@ impl Renderer {
             (scene, bind_group)
         });
         let (color, depth) = targets(&device, &config);
-        Self { surface, device, queue, config, pipeline, scenes, cubes, color, depth }
+        Self { surface, device, queue, config, pipeline, scenes, vertices, shapes, instances, color, depth }
     }
 
     pub fn resize(&mut self, width: u32, height: u32) {
@@ -136,8 +159,8 @@ impl Renderer {
         (self.color, self.depth) = targets(&self.device, &self.config);
     }
 
-    /// 시점(눈, 바라보는 곳)마다 화면을 세로로 나눠 그린다. 그릴 수 없는 상태면 `false`.
-    pub fn draw(&mut self, views: &[(Vec3, Vec3)], cubes: &[Cube]) -> bool {
+    /// 같은 도형이 이어져 있을수록 빠르다. 시점(눈, 바라보는 곳)마다 화면을 세로로 나눠 그린다. 그릴 수 없는 상태면 `false`.
+    pub fn draw(&mut self, views: &[(Vec3, Vec3)], instances: &[Instance]) -> bool {
         let (frame, stale) = match self.surface.get_current_texture() {
             CurrentSurfaceTexture::Success(frame) => (frame, false),
             CurrentSurfaceTexture::Suboptimal(frame) => (frame, true),
@@ -153,13 +176,13 @@ impl Renderer {
         let width = ((self.config.width as f32 - gaps) / views.len() as f32).max(1.0);
         let aspect = width / height;
         let half = (FOV_Y / 2.0).to_radians().tan() * (MIN_ASPECT / aspect).max(1.0);
-        let projection = glam::camera::rh::proj::directx::perspective(half.atan() * 2.0, aspect, 0.1, 4000.0);
+        let projection = glam::camera::rh::proj::directx::perspective(half.atan() * 2.0, aspect, 0.1, 8000.0);
         for (&(eye, target), (buffer, _)) in views.iter().zip(&self.scenes) {
             let view = glam::camera::rh::view::look_at_mat4(eye, target, Vec3::Y);
             let scene = Scene { view_proj: projection * view, eye: eye.extend(1.0) };
             self.queue.write_buffer(buffer, 0, bytemuck::bytes_of(&scene));
         }
-        self.queue.write_buffer(&self.cubes, 0, bytemuck::cast_slice(cubes));
+        self.queue.write_buffer(&self.instances, 0, bytemuck::cast_slice(instances));
 
         let screen = frame.texture.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&Default::default());
@@ -182,11 +205,17 @@ impl Renderer {
                 ..Default::default()
             });
             pass.set_pipeline(&self.pipeline);
-            pass.set_vertex_buffer(0, self.cubes.slice(..));
+            pass.set_vertex_buffer(0, self.vertices.slice(..));
+            pass.set_vertex_buffer(1, self.instances.slice(..));
             for (i, (_, bind_group)) in self.scenes.iter().enumerate().take(views.len()) {
                 pass.set_viewport(i as f32 * (width + DIVIDER), 0.0, width, height, 0.0, 1.0);
                 pass.set_bind_group(0, bind_group, &[]);
-                pass.draw(0..36, 0..cubes.len() as u32);
+                let mut start = 0;
+                for run in instances.chunk_by(|a, b| a.shape == b.shape) {
+                    let end = start + run.len() as u32;
+                    pass.draw(self.shapes[run[0].shape as usize].clone(), start..end);
+                    start = end;
+                }
             }
         }
         self.queue.submit([encoder.finish()]);

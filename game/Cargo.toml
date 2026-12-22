@@ -7,6 +7,7 @@ edition = "2024"
 sim = { path = "../sim" }
 bytemuck = { version = "1", features = ["derive"] }
 gilrs = "0.11"
+gltf = { version = "1.4", default-features = false, features = ["names", "utils"] }
 glam = { version = "0.34", features = ["bytemuck"] }
 pollster = "1"
 wgpu = "31"
