@@ -140,7 +140,7 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
         }
         _ => {
             // 무대를 좌우로 오가며 다음 공격을 고른다.
-            let side = if b.round / 2 % 2 == 0 { 3.0 } else { -3.0 };
+            let side = if (b.round / 2).is_multiple_of(2) { 3.0 } else { -3.0 };
             let goal = Vec3::new(b.home.x + side, float, side * 0.8);
             b.pos = b.pos.move_towards(goal, if rage { 0.11 } else { 0.07 });
             if b.ticks > if rage { 55 } else { 85 } {
