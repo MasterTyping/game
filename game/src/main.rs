@@ -1,4 +1,8 @@
 mod anim;
+mod clock;
+mod crystal;
+mod garden;
+mod heart;
 mod hud;
 mod models;
 mod render;
@@ -15,6 +19,7 @@ use gilrs::{Axis, Button, EventType, GamepadId, Gilrs};
 use glam::Vec2;
 use render::{Frame, Instance, Renderer};
 use ui::Ui;
+use sim::castle::{PLACES, Place};
 use sim::level::Level;
 use sim::{DT, Input, World};
 use winit::application::ApplicationHandler;
@@ -68,7 +73,8 @@ struct App {
     keys: HashSet<KeyCode>,
     devices: [Option<Device>; 2],
     world: World,
-    /// 움직이지 않는 배경.
+    /// 움직이지 않는 배경과, 그 배경을 만든 층.
+    place: Place,
     scenery: Vec<Instance>,
     casts: [Cast; 2],
     animators: [Animator; 2],
@@ -96,13 +102,13 @@ impl Stats {
 }
 
 impl App {
+    /// 시험 코스를 처음부터 다시 한다. 성에서는 저절로 안뜰로 돌아간다.
     fn restart(&mut self) {
+        if self.world.level.floor.is_some() {
+            return;
+        }
         let joined = self.world.players.each_ref().map(Option::is_some);
-        // 완주한 뒤라면 자란 것을 가지고 정원을 처음부터 다시 한다.
-        let save = self.world.save();
         self.world = World::new(level());
-        self.world.story = true;
-        self.world.restore(&save);
         self.animators = std::array::from_fn(|i| Animator::new(&self.casts[i]));
         for i in (0..2).filter(|&i| joined[i]) {
             self.world.join(i);
@@ -227,6 +233,11 @@ impl App {
     /// 규칙을 한 틱 진행하고 동작을 맞춘다.
     fn tick(&mut self) {
         self.world.step([self.input(0), self.input(1)]);
+        if self.world.place() != self.place {
+            self.place = self.world.place();
+            self.scenery = models::scenery(&self.world.level);
+            self.animators = std::array::from_fn(|i| Animator::new(&self.casts[i]));
+        }
         let won = self.world.finished.is_some();
         let paused = self.world.talk.is_some() || self.world.menu.is_some();
         for (i, animator) in self.animators.iter_mut().enumerate() {
@@ -295,15 +306,12 @@ impl App {
         let mut title = match self.world.finished {
             Some(tick) => format!("완주 {:.1}초! R 또는 Start로 다시", tick as f32 * DT),
             None if self.world.players[0].is_none() => "점프를 눌러 시작 (Space / Enter / 패드 A)".into(),
-            None => format!("{:.1}초", self.world.tick as f32 * DT),
+            None => format!("{:.1}초", self.world.time() as f32 * DT),
         };
         for (i, p) in self.world.players.iter().enumerate() {
             if let Some(p) = p {
                 title += &format!(" | {}P {:.1} m/s", i + 1, p.speed());
             }
-        }
-        if let Some(garden) = &self.world.level.garden {
-            title += &format!(" | 동전 {}{}", garden.purse, if garden.key.is_none() { " | 열쇠" } else { "" });
         }
         let sim_ms = self.stats.sim.as_secs_f32() * 1000.0 / self.stats.ticks.max(1) as f32;
         title += &format!(" | {:.0} fps | sim {sim_ms:.2} ms", self.stats.frames as f32 / elapsed);
@@ -370,9 +378,15 @@ impl ApplicationHandler for App {
     }
 }
 
-/// 성 1층에서 시작한다. `--course`를 붙이면 앞서 만든 시험 코스를 연다.
+/// 성 1층에서 시작한다. `--course`를 붙이면 앞서 만든 시험 코스를, `--place=Clock`처럼 붙이면 그 층을 연다.
 fn level() -> Level {
-    if std::env::args().any(|a| a == "--course") { Level::greybox() } else { Level::garden() }
+    let place = asked().unwrap_or(Place::Garden);
+    if std::env::args().any(|a| a == "--course") { Level::greybox() } else { Level::of(place) }
+}
+
+fn asked() -> Option<Place> {
+    let name = std::env::args().find_map(|a| a.strip_prefix("--place=").map(str::to_owned))?;
+    PLACES.into_iter().find(|p| format!("{p:?}") == name)
 }
 
 fn main() {
@@ -381,7 +395,7 @@ fn main() {
     let pads = Gilrs::new().inspect_err(|e| eprintln!("패드를 사용할 수 없습니다: {e}")).ok();
     let mut world = World::new(level());
     world.story = true;
-    let slot = if demo || world.level.garden.is_none() { None } else { save::Slot::open(&mut world) };
+    let slot = if demo || asked().is_some() || world.level.floor.is_none() { None } else { save::Slot::open(&mut world) };
     let casts = [(shapes::ONE, shapes::CAT), (shapes::TWO, shapes::BIRD)].map(|(kid, beast)| Cast { kid: Skeleton::load(kid), beast: Skeleton::load(beast) });
     let mut app = App {
         animators: std::array::from_fn(|i| Animator::new(&casts[i])),
@@ -391,6 +405,7 @@ fn main() {
         pads,
         keys: HashSet::new(),
         devices: [None, None],
+        place: world.place(),
         scenery: models::scenery(&world.level),
         world,
         demo,

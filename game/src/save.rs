@@ -111,7 +111,7 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("wind-castle-test-{}", std::process::id()));
         let path = folder.join("save.json");
         let open = || {
-            let mut world = World::new(Level::garden());
+            let mut world = World::new(Level::of(sim::castle::Place::Garden));
             (Slot::at(path.clone(), &mut world).unwrap(), world)
         };
         let (mut slot, mut world) = open();

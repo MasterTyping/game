@@ -2,6 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::castle::Place;
+use crate::{clock, crystal, heart};
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Speaker {
     One,
@@ -10,6 +13,8 @@ pub enum Speaker {
     Keeper,
     /// 바람 도둑.
     Shadow,
+    /// 그 층의 보스.
+    Boss(Place),
 }
 
 pub struct Line {
@@ -24,16 +29,22 @@ pub enum Scene {
     Shop,
     Key,
     Exit,
+    /// 층에 처음 들어섰다.
+    Enter(Place),
+    Boss(Place),
+    /// 보스를 이겼다.
+    Won(Place),
+    Ending,
 }
 
 /// 글자 하나가 나타나는 틱.
 const TYPE_TICKS: u32 = 2;
 
-const fn say(who: Speaker, text: &'static str) -> Line {
+pub(crate) const fn say(who: Speaker, text: &'static str) -> Line {
     Line { who, happy: false, text }
 }
 
-const fn smile(who: Speaker, text: &'static str) -> Line {
+pub(crate) const fn smile(who: Speaker, text: &'static str) -> Line {
     Line { who, happy: true, text }
 }
 
@@ -66,10 +77,49 @@ impl Scene {
                     say(Shadow, "올라올 테면 올라와 봐. 바람은 이미 내 것이니까."),
                 ]
             },
+            Scene::Boss(Place::Garden) => const {
+                &[
+                    say(Boss(Place::Garden), "팔랑, 팔랑! 바람은 다 내 거야. 도둑님이 남은 바람을 나한테 줬거든!"),
+                    say(One, "허수아비가 말을 해!"),
+                    say(Two, "바닥을 훑는 바람은 뛰어서 넘고, 그림자가 보이면 비켜!"),
+                ]
+            },
+            Scene::Won(Place::Garden) => const {
+                &[
+                    smile(Boss(Place::Garden), "아이고 어지러워... 졌다, 졌어. 이 바람은 돌려줄게."),
+                    smile(One, "돌풍 대롱을 얻었다! 먹구름도 날려 버릴 수 있겠어."),
+                ]
+            },
+            Scene::Enter(Place::Hub) => const {
+                &[
+                    smile(Keeper, "정원에 바람이 다시 불어! 고맙다, 고마워. 여기는 성의 안뜰이야."),
+                    say(Keeper, "태엽 탑과 수정 온실은 아무 데나 먼저 가도 돼. 꼭대기 문은 세 바람을 모두 찾아야 열린단다."),
+                    say(One, "문 앞에서 특수 동작을 누르면 되지?"),
+                ]
+            },
+            Scene::Enter(place) => match place {
+                Place::Clock => clock::ENTER,
+                Place::Crystal => crystal::ENTER,
+                Place::Heart => heart::ENTER,
+                _ => &[],
+            },
+            Scene::Boss(place) => match place {
+                Place::Clock => clock::BOSS,
+                Place::Crystal => crystal::BOSS,
+                Place::Heart => heart::BOSS,
+                _ => &[],
+            },
+            Scene::Won(place) => match place {
+                Place::Clock => clock::WON,
+                Place::Crystal => crystal::WON,
+                Place::Heart => heart::WON,
+                _ => &[],
+            },
+            Scene::Ending => heart::ENDING,
             Scene::Exit => const {
                 &[
-                    say(One, "위에서 톱니바퀴 도는 소리가 들려."),
-                    say(Two, "태엽 탑이야. 도둑도 저기로 올라갔을 거야."),
+                    say(One, "성 안쪽에서 톱니바퀴 도는 소리가 들려."),
+                    say(Two, "도둑은 더 위에 있을 거야. 나머지 바람도 저 안에 있겠지."),
                     smile(One, "가자. 바람을 되찾으러!"),
                 ]
             },
@@ -90,6 +140,11 @@ pub struct Talk {
 impl Talk {
     pub fn new(scene: Scene, solo: bool) -> Self {
         Self { scene, line: 0, ticks: 0, solo }
+    }
+
+    /// 할 말이 있는 장면인지.
+    pub(crate) fn any(scene: Scene, solo: bool) -> bool {
+        Talk::new(scene, solo).spoken().next().is_some()
     }
 
     pub fn line(&self) -> &'static Line {
@@ -128,7 +183,9 @@ mod tests {
 
     #[test]
     fn every_scene_ends_and_nobody_absent_speaks() {
-        for scene in [Scene::Start, Scene::Shop, Scene::Key, Scene::Exit] {
+        let floors = crate::castle::PLACES.into_iter().flat_map(|p| [Scene::Enter(p), Scene::Boss(p), Scene::Won(p)]);
+        let scenes = floors.chain([Scene::Start, Scene::Shop, Scene::Key, Scene::Exit, Scene::Ending]);
+        for scene in scenes.filter(|&s| Talk::any(s, true)) {
             for solo in [false, true] {
                 let mut talk = Talk::new(scene, solo);
                 let mut presses = 1;

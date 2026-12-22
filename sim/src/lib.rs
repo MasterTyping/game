@@ -1,14 +1,20 @@
 //! 게임 규칙. 창, GPU, 음향에 의존하지 않는다.
 
+pub mod boss;
+pub mod castle;
+pub mod clock;
+pub mod crystal;
 pub mod garden;
+pub mod heart;
+pub mod hub;
 pub mod level;
 pub mod rpg;
 pub mod save;
 pub mod story;
 
 use glam::{Quat, Vec2, Vec3};
-use garden::Ware;
-use rpg::{Bubble, Event, Hero, Notice, Party, WEAPONS};
+use castle::Place;
+use rpg::{Bubble, Event, Hero, Notice, Party, WEAPONS, Ware};
 use story::{Scene, Talk};
 use level::{EnemyKind, Level, Look, Switch, SwitchKind};
 
@@ -93,6 +99,9 @@ const SOLO_PLATE_TICKS: u32 = 600;
 const PLATE_RADIUS: f32 = 1.6;
 const GATE_TICKS: f32 = 40.0;
 const LOCK_RADIUS: f32 = 3.0;
+/// 층을 깬 뒤 안뜰로 돌아가기까지. 마지막 층은 엔딩을 오래 보여 준다.
+const LEAVE_TICKS: u32 = 240;
+const ENDING_TICKS: u32 = 1500;
 
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Input {
@@ -282,7 +291,7 @@ impl Player {
         let mut up = self.vel.y;
         let jumped = self.jump_buffer > 0 && self.coyote > 0;
         if jumped {
-            up = JUMP_SPEED * level.spring();
+            up = JUMP_SPEED * level.spring;
             self.jump_buffer = 0;
             self.coyote = 0;
             self.jump_rising = true;
@@ -299,7 +308,7 @@ impl Player {
                 && level.ground_below(self.pos).is_some_and(|g| g.dist < RADIUS - up * DT * GRACE_TICKS as f32);
             let free = self.hook.is_none() && self.launch_window == 0 && !self.pounding;
             if self.jump_buffer > 0 && self.air_jump && free && !landing {
-                up = JUMP_SPEED * level.spring();
+                up = JUMP_SPEED * level.spring;
                 self.jump_buffer = 0;
                 self.air_jump = false;
                 self.jump_rising = true;
@@ -312,7 +321,7 @@ impl Player {
             flat = Vec3::ZERO;
             up = -POUND_SPEED;
         }
-        let wind = level.garden.as_ref().is_some_and(|g| g.lifts(self.pos));
+        let wind = level.floor.as_ref().is_some_and(|f| f.lifts(self.pos));
         self.gliding = self.special == Special::Glide && was_grounded.is_none() && input.special && (up < 0.0 || wind);
         if self.gliding {
             up = if wind { (up + WIND_LIFT * DT).min(WIND_SPEED) } else { up.max(-GLIDE_FALL) };
@@ -455,6 +464,9 @@ pub struct World {
     pub prev_cameras: [Camera; 2],
     pub shots: Vec<Shot>,
     pub tick: u32,
+    /// 이 층에 들어온 틱.
+    entered: u32,
+    /// 층을 깨는 데 걸린 틱.
     pub finished: Option<u32>,
     pub falls: u32,
     pub faints: u32,
@@ -482,6 +494,7 @@ impl World {
             prev_cameras: [camera; 2],
             shots: vec![],
             tick: 0,
+            entered: 0,
             finished: None,
             falls: 0,
             faints: 0,
@@ -510,8 +523,8 @@ impl World {
         let special = if i == 0 { Special::Strength } else { Special::Glide };
         let mut p = Player::new(self.level.firm_spot(s, lane), self.level.dir(s), special);
         // 저장한 이정표가 있으면 그 옆에서 시작한다.
-        let camp = self.level.garden.as_ref().filter(|_| self.players[1 - i].is_none()).and_then(|g| g.camp);
-        if let Some(at) = camp.map(|c| garden::CAMPS[c] + Vec3::new(1.4, RADIUS, 1.0)) {
+        let floor = self.level.floor.as_ref().filter(|_| self.players[1 - i].is_none());
+        if let Some(at) = floor.and_then(|f| Some(f.camps[f.camp?] + Vec3::new(1.4, RADIUS, 1.0))) {
             (p.pos, p.prev_pos, p.safe) = (at, at, at);
         }
         // 들어올 때 누른 버튼이 메뉴를 열거나 대사를 넘기지 않게 한다.
@@ -523,6 +536,34 @@ impl World {
         // 1P가 먼저 들어와 대화가 열렸으면 2P의 대사를 넣어 다시 시작한다.
         if !self.solo() && self.talk.as_ref().is_some_and(|t| t.scene == Scene::Start) {
             self.talk = Some(Talk::new(Scene::Start, false));
+        }
+    }
+
+    /// 지금 있는 층. 시험 코스는 층이 아니다.
+    pub fn place(&self) -> Place {
+        self.level.floor.as_ref().map_or(Place::Hub, |f| f.place)
+    }
+
+    /// 이 층에서 보낸 틱.
+    pub fn time(&self) -> u32 {
+        self.finished.unwrap_or(self.tick - self.entered)
+    }
+
+    /// 다른 층을 처음 모습으로 만들어 들어간다. 이미 가진 무기는 놓여 있지 않다.
+    pub fn enter(&mut self, place: Place) {
+        self.level = Level::of(place);
+        let floor = self.level.floor_mut();
+        floor.finds.retain(|f| !self.party.weapons.contains(&f.1));
+        self.shots.clear();
+        self.notices.clear();
+        self.finished = None;
+        self.entered = self.tick;
+        self.menu = None;
+        let joined = self.players.each_ref().map(Option::is_some);
+        self.players = [None, None];
+        for i in (0..2).filter(|&i| joined[i]) {
+            self.join(i);
+            self.heroes[i].hp = self.heroes[i].max_hp();
         }
     }
 
@@ -540,23 +581,37 @@ impl World {
         }
         self.tick += 1;
         self.notices.retain(|n| self.tick - n.tick < NOTICE_TICKS);
+        self.level.spring = if self.party.has(Ware::Boots) { 1.2 } else { 1.0 };
         self.step_devices();
         for (i, input) in inputs.into_iter().enumerate() {
             self.step_player(i, input);
         }
-        self.step_garden();
+        self.step_floor();
         self.step_crates();
         self.step_enemies();
+        self.step_boss();
+        self.step_hazards();
         self.step_shots();
         self.step_health();
         self.pull_up_straggler();
 
         let end = self.level.length() - 2.0;
-        if self.finished.is_none()
+        let ready = self.level.floor.as_ref().is_none_or(|f| f.place != Place::Hub && f.boss.as_ref().is_none_or(|b| b.hp <= 0.0));
+        if ready
+            && self.finished.is_none()
             && self.players.iter().flatten().all(|p| p.active() && self.level.progress(p.pos) >= end)
         {
-            self.finished = Some(self.tick);
-            self.tell(Scene::Exit);
+            self.finished = Some(self.tick - self.entered);
+            self.tell(if self.place() == Place::Heart { Scene::Ending } else { Scene::Exit });
+        }
+        if let Some(time) = self.finished
+            && self.level.floor.is_some()
+        {
+            let wait = if self.place() == Place::Heart { ENDING_TICKS } else { LEAVE_TICKS };
+            if self.talk.is_none() && self.tick - self.entered > time + wait {
+                self.enter(Place::Hub);
+                return;
+            }
         }
         for (camera, p) in self.cameras.iter_mut().zip(&self.players) {
             let Some(p) = p else { continue };
@@ -567,9 +622,10 @@ impl World {
         }
     }
 
-    /// 정원에서 처음 겪는 일이면 대화를 시작한다.
+    /// 성에서 처음 겪는 일이면 대화를 시작한다.
     fn tell(&mut self, scene: Scene) {
-        if self.story && self.level.garden.is_some() && self.talk.is_none() && !self.told.contains(&scene) {
+        let new = self.story && self.level.floor.is_some() && self.talk.is_none() && !self.told.contains(&scene);
+        if new && Talk::any(scene, self.solo()) {
             self.told.push(scene);
             self.talk = Some(Talk::new(scene, self.solo()));
         }
@@ -651,10 +707,14 @@ impl World {
             return;
         }
         self.kills += 1;
-        if let Some(garden) = &mut self.level.garden {
-            garden.purse += garden::BOUNTY;
+        if self.level.floor.is_some() {
+            self.party.purse += castle::BOUNTY;
         }
-        let levels = self.party.gain(rpg::enemy(kind).1);
+        self.gain(rpg::enemy(kind).1);
+    }
+
+    fn gain(&mut self, xp: u32) {
+        let levels = self.party.gain(xp);
         if levels > 0 {
             for hero in &mut self.heroes {
                 hero.points += levels;
@@ -668,20 +728,22 @@ impl World {
     /// 과일, 저절로 줄어드는 체력, 기절.
     fn step_health(&mut self) {
         let tick = self.tick;
+        let basket = if self.party.has(Ware::Basket) { 1.5 } else { 1.0 };
         for i in 0..2 {
             let Some(p) = self.players[i].as_mut().filter(|p| p.active()) else { continue };
             let pos = p.pos;
             let hero = &mut self.heroes[i];
-            // 상점에서는 쉬어 갈 수 있다.
-            let resting = self.finished.is_some() || self.level.garden.is_some() && garden::room(pos) == 0;
+            // 안뜰과 상점에서는 쉬어 갈 수 있고, 보스전에서는 서두르지 않아도 된다.
+            let calm = |f: &castle::Floor| f.place == Place::Hub || f.rest == Some(f.room(pos)) || f.fighting().is_some();
+            let resting = self.finished.is_some() || self.level.floor.as_ref().is_some_and(calm);
             if self.drain && !resting {
                 hero.hp -= DRAIN * DT;
             }
             if hero.hp <= 0.0 {
                 hero.hp = 0.0;
                 p.enter_bubble();
-                // 정원에는 틈이 없고, 물러난 자리가 벽 너머일 수 있다.
-                if self.level.garden.is_none() {
+                // 성에서는 물러난 자리가 벽 너머일 수 있다.
+                if self.level.floor.is_none() {
                     p.safe = self.level.run_up(p.safe - Vec3::Y * RADIUS) + Vec3::Y * RADIUS;
                 }
                 self.faints += 1;
@@ -691,7 +753,7 @@ impl World {
             let ripe = |f: &&mut level::Fruit| !full && f.ripe_at <= tick && f.pos.distance(pos) < FRUIT_REACH;
             if let Some(fruit) = self.level.fruits.iter_mut().find(ripe) {
                 fruit.ripe_at = tick + FRUIT_TICKS;
-                let healed = hero.heal(if fruit.big { BIG_FRUIT } else { FRUIT });
+                let healed = hero.heal(if fruit.big { BIG_FRUIT } else { FRUIT } * basket);
                 self.notify(Event::Heal(healed), pos);
             }
         }
@@ -717,6 +779,23 @@ impl World {
             gate.t = (gate.t + step).clamp(0.0, 1.0);
             self.level.blocks[gate.block].center = gate.closed.lerp(gate.open, gate.t);
         }
+        let Some(floor) = &self.level.floor else { return };
+        let movers = floor.movers.iter().map(|m| (m.block, m.at(self.tick)));
+        let sprouts = floor.sprouts.iter().map(|s| (s.block, s.next(self.level.blocks[s.block].center, self.tick)));
+        let moved: Vec<_> = movers.chain(sprouts).collect();
+        moved.into_iter().for_each(|(block, to)| self.carry(block, to));
+    }
+
+    /// 발판을 옮기고 위에 선 사람도 함께 옮긴다.
+    fn carry(&mut self, block: usize, to: Vec3) {
+        let b = &mut self.level.blocks[block];
+        let by = to - b.center;
+        for p in self.players.iter_mut().flatten().filter(|p| p.active() && p.ground.is_some()) {
+            if b.ray_down(p.pos).is_some_and(|(dist, _)| dist < RADIUS + 0.15) {
+                p.pos += by;
+            }
+        }
+        b.center = to;
     }
 
     fn step_player(&mut self, i: usize, input: Input) {
@@ -757,12 +836,11 @@ impl World {
             let (pos, facing, grounded) = (p.pos, p.facing, p.ground.is_some());
             let free = p.hook.is_none();
             let strong = p.special == Special::Strength;
-            let bought = self.level.garden.as_mut().filter(|_| grounded).and_then(|g| g.buy(pos));
-            if let Some(Ware::Weapon(weapon)) = bought {
-                self.party.own(weapon);
-                self.heroes[i].weapon = weapon;
+            let bought = grounded && self.buy(i, pos);
+            if grounded && self.knock_door(pos) {
+                return;
             }
-            if bought.is_some() || strong && self.lift_or_throw(pos, facing, grounded) {
+            if bought || strong && self.lift_or_throw(pos, facing, grounded) {
                 control.special = false;
             } else if free && let Some(hook) = self.pick_hook(pos, facing) {
                 control.special = false;
@@ -832,6 +910,30 @@ impl World {
         }
     }
 
+    /// 앞에 있는 물건을 샀으면 `true`.
+    fn buy(&mut self, i: usize, pos: Vec3) -> bool {
+        let good = self.level.floor.as_ref().and_then(|f| f.offer(pos, &self.party));
+        let Some((ware, price)) = good.map(|g| (g.ware, g.price)) else { return false };
+        if !self.party.buy(ware, price) {
+            return false;
+        }
+        match ware {
+            Ware::Weapon(weapon) => self.heroes[i].weapon = weapon,
+            Ware::Cake => self.heroes.iter_mut().for_each(|h| h.points += 1),
+            _ => {}
+        }
+        self.notify(Event::Bought, pos);
+        true
+    }
+
+    /// 열린 문 앞이면 둘 다 그 층으로 간다.
+    fn knock_door(&mut self, pos: Vec3) -> bool {
+        let to = self.level.floor.as_ref().and_then(|f| f.door(pos)).map(|d| d.to);
+        let Some(to) = to.filter(|to| to.open(&self.party)) else { return false };
+        self.enter(to);
+        true
+    }
+
     /// 앞쪽에서 가장 가까운 켜진 고리. 막 너머의 고리는 걸 수 없다.
     pub fn pick_hook(&self, from: Vec3, facing: Vec3) -> Option<Vec3> {
         let level = &self.level;
@@ -880,35 +982,48 @@ impl World {
         }
     }
 
-    fn step_garden(&mut self) {
-        let on = self.level.garden.as_ref().is_some_and(|g| self.level.group_on(g.wind.group, self.tick));
-        let Some(garden) = &mut self.level.garden else { return };
-        garden.wind.on = on;
-        let (mut shop, mut key) = (false, false);
-        let mut lit = None;
+    /// 바람, 줍기, 이정표, 자물쇠와 층의 대화.
+    fn step_floor(&mut self) {
+        let Some(floor) = &mut self.level.floor else { return };
+        let switches = &mut self.level.switches;
+        for wind in &mut floor.winds {
+            let on = |group| switches.iter().filter(|s| s.group == group).all(|s| s.on_until >= self.tick);
+            wind.on = wind.group.is_none_or(on);
+        }
+        let place = floor.place;
+        let (mut shop, mut lit, mut coins) = (false, None, None);
         for (p, hero) in self.players.iter().zip(&mut self.heroes) {
             let Some(p) = p.as_ref().filter(|p| p.active()) else { continue };
-            let room = garden::room(p.pos);
-            garden.visited[room] = true;
-            if let Some(weapon) = garden.collect(p.pos) {
+            let room = floor.room(p.pos);
+            floor.visited[room] = true;
+            let before = (floor.coins.len(), floor.key);
+            if let Some(weapon) = floor.collect(p.pos, &mut self.party) {
                 self.party.own(weapon);
                 hero.weapon = weapon;
+                coins = Some(p.pos);
             }
-            lit = garden.rest(p.pos).or(lit);
-            if room == 0 {
-                shop = true;
+            if before != (floor.coins.len(), floor.key) {
+                coins = Some(p.pos);
             }
-            if garden.key.is_none() {
+            lit = floor.light(p.pos).or(lit);
+            shop |= floor.rest == Some(room);
+            if floor.key.is_none() {
                 let near = |s: &&mut Switch| s.kind == SwitchKind::Lock && s.pos.distance(p.pos) < LOCK_RADIUS;
-                self.level.switches.iter_mut().filter(near).for_each(|s| s.on_until = u32::MAX);
-                key = true;
+                switches.iter_mut().filter(near).for_each(|s| s.on_until = u32::MAX);
             }
+        }
+        let found = floor.key.is_none();
+        if let Some(at) = coins {
+            self.notify(Event::Pick, at);
         }
         if let Some(at) = lit {
             self.notify(Event::Saved, at + Vec3::Y * 2.0);
         }
-        self.tell(Scene::Start);
-        if key {
+        self.tell(match place {
+            Place::Garden => Scene::Start,
+            _ => Scene::Enter(place),
+        });
+        if place == Place::Garden && found {
             self.tell(Scene::Key);
         }
         if shop {
@@ -973,10 +1088,12 @@ impl World {
             .filter(|s| s.kind == SwitchKind::Target && s.on_until == 0)
             .flat_map(|s| spots(s, solo));
         let friend = self.players[1 - i].iter().filter(|p| !p.active()).map(|p| p.pos);
+        let boss = self.level.floor.iter().filter_map(|f| f.fighting()).map(|b| b.pos);
         enemies
             .chain(targets)
             .chain(friend)
-            // 정원에서는 벽 너머를 겨누지 않는다.
+            .chain(boss)
+            // 성에서는 벽 너머를 겨누지 않는다.
             .filter(|&at| self.level.same_room(at, from))
             .map(|at| at - from)
             .filter(|to| {
@@ -1032,18 +1149,33 @@ impl World {
                     break;
                 }
                 if p.invulnerable == 0 {
-                    let away = (p.pos - e.pos).with_y(0.0).normalize_or(-p.facing);
-                    p.vel = away * 8.0 + Vec3::Y * 6.0;
-                    p.ground = None;
-                    p.stun = STUN_TICKS;
-                    p.invulnerable = INVULNERABLE_TICKS;
-                    self.heroes[i].hp -= rpg::HIT;
-                    hurt.push(p.pos);
+                    hurt.push((i, e.pos));
                 }
             }
         }
         struck.into_iter().for_each(|e| self.strike(e, rpg::SMASH));
-        hurt.into_iter().for_each(|pos| self.notify(Event::Hurt(rpg::HIT), pos));
+        hurt.into_iter().for_each(|(i, from)| self.hurt(i, from));
+    }
+
+    /// `from`에서 튕겨 나간다. 바로 뒤에는 다치지 않는다.
+    fn knock(&mut self, i: usize, from: Vec3) {
+        let Some(p) = &mut self.players[i] else { return };
+        let away = (p.pos - from).with_y(0.0).normalize_or(-p.facing);
+        p.vel = away * 8.0 + Vec3::Y * 6.0;
+        p.ground = None;
+        p.pounding = false;
+        p.hook = None;
+        p.dash = 0;
+        p.stun = STUN_TICKS;
+        p.invulnerable = INVULNERABLE_TICKS;
+    }
+
+    fn hurt(&mut self, i: usize, from: Vec3) {
+        let Some(p) = self.players[i].as_ref().filter(|p| p.active() && p.invulnerable == 0) else { return };
+        let pos = p.pos;
+        self.knock(i, from);
+        self.heroes[i].hp -= rpg::HIT;
+        self.notify(Event::Hurt(rpg::HIT), pos);
     }
 
     fn step_shots(&mut self) {
@@ -1071,6 +1203,21 @@ impl World {
                     return false;
                 }
             }
+            if let Some(floor) = &mut self.level.floor {
+                let orb = |h: &boss::Hazard| h.kind == boss::HazardKind::Orb && h.pos.distance(at) < h.size + bubble.radius;
+                let before = floor.hazards.len();
+                floor.hazards.retain(|h| !orb(h));
+                let popped = floor.hazards.len() < before;
+                let hit = floor.fighting().is_some_and(|b| b.pos.distance(at) < b.radius + bubble.radius + 0.2);
+                // 보스는 크므로 뚫는 방울도 한 번만 맞고 터진다.
+                if hit {
+                    self.strike_boss(shot.damage, bubble.element, at);
+                }
+                if hit || popped && !bubble.pierce {
+                    self.notify(Event::Pop(bubble.radius), at);
+                    return false;
+                }
+            }
             if let Some(hit) = self.level.switches.iter().position(|s| {
                 s.kind == SwitchKind::Target && s.on_until == 0 && spots(s, solo).any(|p| p.distance(at) < 0.85 + bubble.radius)
             }) {
@@ -1085,10 +1232,18 @@ impl World {
                 self.heroes[1 - shot.owner].recover();
                 return false;
             }
-            let hidden = |b: &&mut level::Block| matches!(b.look, Look::Ghost | Look::Cracked) && b.overlap(at, 0.05 + bubble.radius).is_some();
+            let hidden = |b: &&mut level::Block| b.opens(bubble.element) && b.overlap(at, 0.05 + bubble.radius).is_some();
             if let Some(b) = self.level.blocks.iter_mut().find(hidden) {
                 b.reveal();
                 return false;
+            }
+            if let Some(floor) = &mut self.level.floor {
+                let bud = |s: &&mut castle::Sprout| self.level.blocks[s.block].overlap(at, 0.4 + bubble.radius).is_some();
+                if let Some(sprout) = floor.sprouts.iter_mut().find(bud) {
+                    sprout.wake(self.tick);
+                    self.notify(Event::Pop(bubble.radius), at);
+                    return false;
+                }
             }
             // 큰 방울이 바닥에 쓸려 터지지 않게 벽에는 작은 심지만 닿는다.
             let wall = |b: &level::Block| if b.look == Look::Barrier { None } else { b.push_out(at, 0.15) };
@@ -1109,7 +1264,9 @@ impl World {
 
     /// 같은 방에서 가장 가까운 적 쪽으로 조금씩 돈다.
     fn steer(&self, shot: &mut Shot) {
-        let to = self.level.enemies.iter().filter(|e| e.alive && self.level.same_room(e.pos, shot.pos)).map(|e| e.pos - shot.pos);
+        let enemies = self.level.enemies.iter().filter(|e| e.alive).map(|e| e.pos);
+        let boss = self.level.floor.iter().filter_map(|f| f.fighting()).map(|b| b.pos);
+        let to = enemies.chain(boss).filter(|&at| self.level.same_room(at, shot.pos)).map(|at| at - shot.pos);
         let Some(to) = to.filter(|to| to.length() < AIM_RANGE / 2.0).min_by(|a, b| a.length().total_cmp(&b.length())) else { return };
         let angle = shot.vel.angle_between(to);
         if angle > 1e-3 {
@@ -1155,8 +1312,8 @@ impl World {
 
     /// 코스를 따라 달리는 자동 입력. 완주 시험과 시연에 쓴다.
     pub fn bot(&self, i: usize) -> Input {
-        if self.level.garden.is_some() {
-            return garden::bot(self, i);
+        if self.level.floor.is_some() {
+            return castle::bot(self, i);
         }
         let Some(p) = &self.players[i] else { return Input::default() };
         if !p.active() {

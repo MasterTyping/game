@@ -3,6 +3,7 @@
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
+use crate::castle::Place;
 use crate::level::EnemyKind;
 
 const BASE_HP: f32 = 100.0;
@@ -14,6 +15,31 @@ const FASTEST: f32 = 0.5;
 pub const HIT: f32 = 15.0;
 /// 밟기, 대시, 상자처럼 몸으로 부딪치는 공격은 한 번에 쓰러뜨린다.
 pub const SMASH: f32 = 1000.0;
+
+/// 보스에게서 얻은 바람의 성질. 약점을 찌르고, 같은 성질로 막힌 것을 연다.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Element {
+    /// 먹구름을 날려 버린다.
+    Gust,
+    /// 쇠로 된 것을 치운다.
+    Magnet,
+    /// 씨앗을 발판으로 키운다.
+    Root,
+}
+
+/// 상점에서 파는 것.
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
+pub enum Ware {
+    /// 숨은 발판의 윤곽이 보인다.
+    Lens,
+    /// 더 높이 뛴다.
+    Boots,
+    /// 과일이 더 많이 회복시킨다.
+    Basket,
+    /// 둘 다 성장 점수를 얻는다.
+    Cake,
+    Weapon(usize),
+}
 
 /// 비눗방울이 날아가는 방식. 새 무기는 `WEAPONS`에 한 줄을 더하면 된다.
 #[derive(Debug)]
@@ -32,6 +58,7 @@ pub struct Bubble {
     pub bounces: u32,
     /// 가까운 적 쪽으로 도는 빠르기(초당 라디안).
     pub homing: f32,
+    pub element: Option<Element>,
 }
 
 #[derive(Debug)]
@@ -43,14 +70,27 @@ pub struct Weapon {
     pub bubble: Bubble,
 }
 
-const PLAIN: Bubble =
-    Bubble { speed: 36.0, drag: 0.8, ticks: 72, radius: 0.35, count: 1, spread: 0.0, pierce: false, bounces: 0, homing: 0.0 };
+const PLAIN: Bubble = Bubble {
+    speed: 36.0,
+    drag: 0.8,
+    ticks: 72,
+    radius: 0.35,
+    count: 1,
+    spread: 0.0,
+    pierce: false,
+    bounces: 0,
+    homing: 0.0,
+    element: None,
+};
 
 pub const FAN: usize = 1;
 pub const GIANT: usize = 2;
 pub const HOPPER: usize = 3;
 pub const STAR: usize = 4;
-pub const WEAPONS: [Weapon; 5] = [
+pub const GUST: usize = 5;
+pub const MAGNET: usize = 6;
+pub const ROOT: usize = 7;
+pub const WEAPONS: [Weapon; 8] = [
     Weapon { name: "비눗방울 대롱", about: "곧고 멀리 날아간다", damage: 10.0, cooldown: 15, bubble: PLAIN },
     Weapon {
         name: "부채 대롱",
@@ -79,6 +119,27 @@ pub const WEAPONS: [Weapon; 5] = [
         damage: 8.0,
         cooldown: 18,
         bubble: Bubble { speed: 22.0, drag: 0.3, ticks: 90, radius: 0.3, homing: 9.0, ..PLAIN },
+    },
+    Weapon {
+        name: "돌풍 대롱",
+        about: "빠른 바람 방울. 먹구름을 날려 버린다",
+        damage: 11.0,
+        cooldown: 16,
+        bubble: Bubble { speed: 46.0, drag: 0.2, ticks: 60, radius: 0.5, element: Some(Element::Gust), ..PLAIN },
+    },
+    Weapon {
+        name: "자석 대롱",
+        about: "적에게 끌려간다. 쇠로 된 것을 치운다",
+        damage: 10.0,
+        cooldown: 18,
+        bubble: Bubble { speed: 24.0, drag: 0.2, ticks: 80, radius: 0.4, homing: 6.0, element: Some(Element::Magnet), ..PLAIN },
+    },
+    Weapon {
+        name: "뿌리 대롱",
+        about: "두 방울이 튕긴다. 씨앗을 발판으로 키운다",
+        damage: 7.0,
+        cooldown: 18,
+        bubble: Bubble { speed: 26.0, count: 2, spread: 0.16, bounces: 1, element: Some(Element::Root), ..PLAIN },
     },
 ];
 
@@ -166,11 +227,16 @@ pub struct Party {
     pub xp: u32,
     /// 가지고 있는 무기의 번호.
     pub weapons: Vec<usize>,
+    pub purse: u32,
+    /// 산 물건. 무기는 `weapons`에 있다.
+    pub wares: Vec<Ware>,
+    /// 보스를 이긴 층.
+    pub cleared: Vec<Place>,
 }
 
 impl Default for Party {
     fn default() -> Self {
-        Self { level: 1, xp: 0, weapons: vec![0] }
+        Self { level: 1, xp: 0, weapons: vec![0], purse: 0, wares: vec![], cleared: vec![] }
     }
 }
 
@@ -197,6 +263,24 @@ impl Party {
         }
     }
 
+    pub fn has(&self, ware: Ware) -> bool {
+        match ware {
+            Ware::Weapon(weapon) => self.weapons.contains(&weapon),
+            _ => self.wares.contains(&ware),
+        }
+    }
+
+    /// 돈이 모자라면 `false`.
+    pub(crate) fn buy(&mut self, ware: Ware, price: u32) -> bool {
+        let Some(left) = self.purse.checked_sub(price) else { return false };
+        self.purse = left;
+        match ware {
+            Ware::Weapon(weapon) => self.own(weapon),
+            _ => self.wares.push(ware),
+        }
+        true
+    }
+
     /// 가진 무기 가운데 다음 것.
     pub fn after(&self, weapon: usize) -> usize {
         let at = self.weapons.iter().position(|&w| w == weapon).unwrap_or(0);
@@ -218,9 +302,16 @@ pub enum Event {
     /// 방울이 터졌다. 값은 방울의 반지름.
     Pop(f32),
     Damage(f32),
+    /// 약점을 맞혔다.
+    Weak(f32),
+    /// 보스가 쓰러졌다.
+    Fanfare,
     Hurt(f32),
     Heal(f32),
     LevelUp,
+    /// 동전, 열쇠, 무기를 주웠다.
+    Pick,
+    Bought,
     /// 이정표에 불이 들어왔다.
     Saved,
 }

@@ -2,8 +2,8 @@
 
 use glam::{Quat, Vec3};
 
-use crate::garden::{self, Garden, Ware};
-use crate::rpg;
+use crate::castle::Floor;
+use crate::rpg::{self, Element};
 
 /// 갈라진 구간에서 중심선부터 각 길 가운데까지의 거리.
 pub const LANE: f32 = 7.0;
@@ -36,6 +36,12 @@ pub enum Look {
     Ghost,
     /// 쏴서 드러난 발판.
     Found,
+    /// 두 자리를 오가는 발판.
+    Mover,
+    /// 방울을 맞히면 한동안 자라는 발판.
+    Sprout,
+    /// 같은 속성의 방울로만 열린다. 뿌리는 씨앗이라 그 전에는 닿지 않는다.
+    Sealed(Element),
 }
 
 #[derive(Clone, Debug)]
@@ -49,7 +55,7 @@ pub struct Block {
 impl Block {
     /// 숨은 발판은 나타나고 금 간 벽은 무너진다.
     pub(crate) fn reveal(&mut self) {
-        if self.look == Look::Ghost {
+        if !self.solid() {
             self.look = Look::Found;
         } else {
             self.remove();
@@ -58,7 +64,21 @@ impl Block {
 
     /// 구가 겹쳐 있으면 밀어낼 방향과 깊이를 돌려준다.
     pub fn push_out(&self, center: Vec3, radius: f32) -> Option<(Vec3, f32)> {
-        if self.look == Look::Ghost { None } else { self.overlap(center, radius) }
+        if self.solid() { self.overlap(center, radius) } else { None }
+    }
+
+    /// 아직 드러나지 않은 발판은 없는 것과 같다.
+    fn solid(&self) -> bool {
+        !matches!(self.look, Look::Ghost | Look::Sealed(Element::Root))
+    }
+
+    /// 이 속성의 방울로 드러나거나 무너지는지.
+    pub(crate) fn opens(&self, element: Option<Element>) -> bool {
+        match self.look {
+            Look::Ghost | Look::Cracked => true,
+            Look::Sealed(needs) => element == Some(needs),
+            _ => false,
+        }
     }
 
     pub(crate) fn overlap(&self, center: Vec3, radius: f32) -> Option<(Vec3, f32)> {
@@ -90,7 +110,7 @@ impl Block {
     }
 
     /// 바로 아래로 쏜 광선이 닿는 거리와 면의 법선.
-    fn ray_down(&self, origin: Vec3) -> Option<(f32, Vec3)> {
+    pub(crate) fn ray_down(&self, origin: Vec3) -> Option<(f32, Vec3)> {
         let inv = self.rot.inverse();
         let o = inv * (origin - self.center);
         let d = inv * Vec3::NEG_Y;
@@ -251,8 +271,10 @@ pub struct Level {
     pub hooks: Vec<Hook>,
     pub signs: Vec<Sign>,
     pub fruits: Vec<Fruit>,
-    /// 성의 정원이면 숨은 것과 상점이 있다.
-    pub garden: Option<Garden>,
+    /// 성의 층이면 방과 숨은 것과 보스가 있다.
+    pub floor: Option<Floor>,
+    /// 점프 속도에 곱하는 값. 장화를 사면 커진다.
+    pub spring: f32,
     path: Vec<Vec3>,
     /// `path`의 각 점까지 누적 거리.
     distance: Vec<f32>,
@@ -299,23 +321,18 @@ impl Level {
 
     /// 드러난 숨은 자리의 번호.
     pub(crate) fn opened(&self) -> Vec<usize> {
-        let open = |b: &Block| b.look == Look::Found || b.look == Look::Cracked && b.half.y <= 0.0;
+        let open = |b: &Block| b.look == Look::Found || b.half.y <= 0.0 && matches!(b.look, Look::Cracked | Look::Sealed(_));
         self.blocks.iter().enumerate().filter(|(_, b)| open(b)).map(|(i, _)| i).collect()
     }
 
-    /// 벽으로 나뉘지 않은 자리인지. 코스에는 방이 없다.
+    /// 벽으로 나뉘지 않은 자리인지. 시험 코스에는 방이 없다.
     pub(crate) fn same_room(&self, a: Vec3, b: Vec3) -> bool {
-        self.garden.is_none() || garden::room(a) == garden::room(b)
+        self.floor.as_ref().is_none_or(|f| f.room(a) == f.room(b))
     }
 
-    /// 카메라가 보는 방향. 정원에서는 방의 안쪽을 본다.
+    /// 카메라가 보는 방향. 성에서는 방의 안쪽을 본다.
     pub fn view(&self, s: f32) -> Vec3 {
-        if self.garden.is_some() { Vec3::NEG_Z } else { self.dir(s) }
-    }
-
-    /// 상점에서 장화를 사면 더 높이 뛴다.
-    pub(crate) fn spring(&self) -> f32 {
-        if self.garden.as_ref().is_some_and(|g| g.has(Ware::Boots)) { 1.2 } else { 1.0 }
+        if self.floor.is_some() { Vec3::NEG_Z } else { self.dir(s) }
     }
 
     fn right(&self, s: f32) -> Vec3 {
@@ -344,7 +361,7 @@ impl Level {
     pub fn ground_below(&self, p: Vec3) -> Option<Ground> {
         self.blocks
             .iter()
-            .filter(|b| b.look != Look::Ghost)
+            .filter(|b| b.solid())
             .filter_map(|b| b.ray_down(p).map(|(dist, normal)| Ground { dist, normal, look: b.look }))
             .min_by(|a, b| a.dist.total_cmp(&b.dist))
     }
@@ -581,7 +598,8 @@ impl Course {
                 hooks: vec![],
                 signs: vec![],
                 fruits: vec![],
-                garden: None,
+                floor: None,
+                spring: 1.0,
                 path: vec![Vec3::ZERO],
                 distance: vec![0.0],
                 split: vec![],

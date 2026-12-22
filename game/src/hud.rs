@@ -1,8 +1,9 @@
 //! 화면 위에 겹쳐 그리는 것: 체력, 지도, 대화, 메뉴.
 
 use glam::{Vec2, Vec3, Vec4};
-use sim::garden::{self, DEPTH, EAST, Garden, WALLS, WEST, Ware};
-use sim::rpg::{Event, Hero, STATS, WEAPONS};
+use sim::boss::Boss;
+use sim::castle::{DEPTH, Floor, Place};
+use sim::rpg::{Element, Event, Hero, STATS, WEAPONS, Ware};
 use sim::story::Speaker;
 use sim::{DT, World};
 
@@ -78,9 +79,14 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Vec3, Vec3)], t: f32, devices:
     for &i in &players {
         status(ui, world, i, beasts[i], k);
     }
-    match &world.level.garden {
+    match &world.level.floor {
         _ if players.is_empty() => {}
-        Some(garden) => map(ui, world, garden, k),
+        Some(floor) => {
+            map(ui, world, floor, k);
+            if let Some(boss) = floor.fighting().filter(|_| world.menu.is_none() && world.talk.is_none()) {
+                rival(ui, boss, k);
+            }
+        }
         None => progress(ui, world, k),
     }
     if world.talk.is_some() {
@@ -108,7 +114,9 @@ fn over_enemies(ui: &mut Ui, world: &World, t: f32, k: f32, spot: impl Fn(Vec3) 
 fn notices(ui: &mut Ui, world: &World, t: f32, k: f32, spot: impl Fn(Vec3) -> Option<Vec2>) {
     for n in &world.notices {
         let (text, color, size) = match n.event {
-            Event::Pop(_) => continue,
+            Event::Pop(_) | Event::Pick | Event::Fanfare => continue,
+            Event::Bought => ("고마워요!".into(), CREAM, 26.0),
+            Event::Weak(d) => (format!("약점! {d:.0}"), GOLD, 32.0),
             Event::Damage(d) => (format!("{d:.0}"), CREAM, 24.0),
             Event::Hurt(d) => (format!("-{d:.0}"), RED, 28.0),
             Event::Heal(h) => (format!("+{h:.0}"), GREEN, 28.0),
@@ -178,11 +186,20 @@ fn status(ui: &mut Ui, world: &World, i: usize, beast: bool, k: f32) {
 }
 
 fn wand(weapon: usize) -> Icon {
-    [Icon::WandPlain, Icon::WandFan, Icon::WandGiant, Icon::WandHopper, Icon::WandStar][weapon]
+    [
+        Icon::WandPlain,
+        Icon::WandFan,
+        Icon::WandGiant,
+        Icon::WandHopper,
+        Icon::WandStar,
+        Icon::Breath,
+        Icon::Power,
+        Icon::Vigor,
+    ][weapon]
 }
 
 /// 가 본 방만 밝힌다. 숨은 상점은 찾기 전에는 그리지 않는다.
-fn map(ui: &mut Ui, world: &World, garden: &Garden, k: f32) {
+fn map(ui: &mut Ui, world: &World, floor: &Floor, k: f32) {
     let size = Vec2::new(360.0, 62.0) * k;
     let art = 2.0 * k;
     let at = Vec2::new((ui.size.x - size.x) / 2.0, 28.0 * k);
@@ -190,49 +207,74 @@ fn map(ui: &mut Ui, world: &World, garden: &Garden, k: f32) {
     // 작은 그림은 도트 하나를 화면 픽셀 하나로 그려 자리를 덜 차지하게 한다.
     let small = dots(16.0, k);
     let spot = |p: Vec3| {
-        let part = Vec2::new((p.x - WEST) / (EAST - WEST), (p.z + DEPTH) / (2.0 * DEPTH));
+        let part = Vec2::new((p.x - floor.west()) / (floor.east() - floor.west()), (p.z + DEPTH) / (2.0 * DEPTH));
         at + part.clamp(Vec2::ZERO, Vec2::ONE) * size
     };
     let dot = |ui: &mut Ui, p: Vec3, wide: f32, color: u32| {
         ui.rect(spot(p) - wide * k / 2.0, Vec2::splat(wide * k), rgba(color, 1.0), wide * k / 2.0);
     };
-    let edges: Vec<f32> = [WEST].into_iter().chain(WALLS).chain([EAST]).collect();
-    for (n, pair) in edges.windows(2).enumerate() {
+    // 상점은 찾기 전까지 지도에 그리지 않는다.
+    for (n, pair) in floor.edges.windows(2).enumerate() {
         let (a, b) = (spot(Vec3::new(pair[0], 0.0, -DEPTH)), spot(Vec3::new(pair[1], 0.0, DEPTH)));
         let (a, wide) = (a + 1.5 * k, b - a - 3.0 * k);
-        if garden.visited[n] {
-            ui.rect(a, wide, rgba(if n == 0 { 0xb98a5a } else { 0x6fae58 }, 1.0), 6.0 * k);
-        } else if n > 0 {
+        if floor.visited[n] {
+            ui.rect(a, wide, rgba(if floor.rest == Some(n) { 0xb98a5a } else { 0x6fae58 }, 1.0), 6.0 * k);
+        } else if floor.rest != Some(n) {
             ui.rect(a, wide, rgba(0x6d6680, 0.6), 6.0 * k);
             ui.text("?", a + Vec2::new(wide.x / 2.0, 18.0 * k), 24.0 * k, rgba(CREAM, 0.6), Align::Center);
         }
     }
-    let seen = |p: &Vec3| garden.visited[garden::room(*p)];
-    garden.coins.iter().filter(|p| seen(p)).for_each(|&p| dot(ui, p, 4.0, GOLD));
+    let seen = |p: &Vec3| floor.visited[floor.room(*p)];
+    floor.coins.iter().filter(|p| seen(p)).for_each(|&p| dot(ui, p, 4.0, GOLD));
     let ripe = world.level.fruits.iter().filter(|f| f.ripe_at <= world.tick).map(|f| f.pos);
     let foes = world.level.enemies.iter().filter(|e| e.alive).map(|e| e.pos);
     let mark = |ui: &mut Ui, icon: Icon, p: Vec3, tint: Vec4| ui.icon(icon, spot(p) - small / 2.0, small, tint);
-    if garden.visited[0] {
-        mark(ui, Icon::Home, Vec3::new(-7.5, 0.0, -4.0), Vec4::ONE);
+    if let Some(good) = floor.goods.get(1).filter(|g| seen(&g.pos)) {
+        mark(ui, Icon::Home, good.pos, Vec4::ONE);
     }
-    if garden.visited[WALLS.len()] {
-        mark(ui, Icon::Door, Vec3::new(67.0, 0.0, 0.0), Vec4::ONE);
+    let exit = world.level.at(world.level.length() - 1.0);
+    if floor.place != Place::Hub && seen(&exit) {
+        mark(ui, Icon::Door, exit, Vec4::ONE);
     }
-    for (n, p) in garden::CAMPS.iter().enumerate().filter(|(_, p)| seen(p)) {
-        let tint = if garden.camp == Some(n) { Vec4::ONE } else { Vec4::new(0.55, 0.55, 0.55, 0.8) };
+    for door in &floor.doors {
+        let tint = if door.to.open(&world.party) { Vec4::ONE } else { Vec4::new(0.5, 0.5, 0.5, 0.8) };
+        mark(ui, if world.party.cleared.contains(&door.to) { Icon::Star } else { Icon::Door }, door.pos, tint);
+    }
+    for (n, p) in floor.camps.iter().enumerate().filter(|(_, p)| seen(p)) {
+        let tint = if floor.camp == Some(n) { Vec4::ONE } else { Vec4::new(0.55, 0.55, 0.55, 0.8) };
         mark(ui, Icon::Flag, *p, tint);
     }
     ripe.filter(seen).for_each(|p| mark(ui, Icon::Berry, p, Vec4::ONE));
     foes.filter(seen).for_each(|p| mark(ui, Icon::Foe, p, Vec4::ONE));
-    garden.key.iter().filter(|p| seen(p)).for_each(|&p| mark(ui, Icon::Key, p, Vec4::ONE));
+    floor.key.iter().filter(|p| seen(p)).for_each(|&p| mark(ui, Icon::Key, p, Vec4::ONE));
     people(ui, world, k, spot);
 
     let line = at + Vec2::new(0.0, 74.0) * k;
     ui.icon(Icon::Coin, line - Vec2::new(0.0, 7.0) * k, dots(16.0, art), Vec4::ONE);
-    ui.text(&garden.purse.to_string(), line + Vec2::new(36.0, 0.0) * k, 18.0 * k, rgba(CREAM, 1.0), Align::Left);
-    let quest = if garden.key.is_none() { "출구로 가자" } else { "열쇠를 찾자" };
+    ui.text(&world.party.purse.to_string(), line + Vec2::new(36.0, 0.0) * k, 18.0 * k, rgba(CREAM, 1.0), Align::Left);
+    let quest = match &floor.boss {
+        _ if floor.key.is_some() => "열쇠를 찾자",
+        Some(b) if b.hp > 0.0 && !b.awake => "동쪽 끝으로 가자",
+        Some(b) if b.hp > 0.0 => "보스를 이기자",
+        Some(_) => "출구로 가자",
+        None => floor.place.name(),
+    };
     ui.text(quest, line + Vec2::new(180.0, 0.0) * k, 18.0 * k, rgba(CREAM, 1.0), Align::Center);
-    ui.text(&clock(world.finished.unwrap_or(world.tick)), at + Vec2::new(358.0, 74.0) * k, 18.0 * k, rgba(CREAM, 0.8), Align::Right);
+    ui.text(&clock(world.time()), at + Vec2::new(358.0, 74.0) * k, 18.0 * k, rgba(CREAM, 0.8), Align::Right);
+}
+
+/// 보스의 이름, 체력, 약점.
+fn rival(ui: &mut Ui, boss: &Boss, k: f32) {
+    let size = Vec2::new(560.0, 26.0) * k;
+    let at = Vec2::new((ui.size.x - size.x) / 2.0, ui.size.y - 56.0 * k);
+    ui.gauge(at, size, boss.hp / boss.max, rgba(if boss.shield > 0 { 0xb9a8e0 } else { RED }, 1.0), 2.0 * k);
+    title(ui, boss.name(), at + Vec2::new(size.x / 2.0, -52.0 * k), 22.0 * k, 300.0 * k, k);
+    let weak = match boss.weakness() {
+        Element::Gust => "돌풍",
+        Element::Magnet => "자석",
+        Element::Root => "뿌리",
+    };
+    outlined(ui, &format!("약점 {weak}"), at + Vec2::new(size.x + 14.0 * k, 4.0 * k), 17.0 * k, rgba(CREAM, 1.0), Align::Left);
 }
 
 /// 시험 코스는 길이 하나라 어디까지 왔는지만 보여 준다.
@@ -259,21 +301,36 @@ fn clock(tick: u32) -> String {
 
 /// 상점 물건 앞에 서면 무엇인지 알려 준다.
 fn offer(ui: &mut Ui, world: &World, i: usize, device: Option<Device>, at: Vec2, size: Vec2, k: f32) {
-    let (Some(garden), Some(p)) = (&world.level.garden, &world.players[i]) else { return };
-    let Some(good) = garden.offer(p.pos) else { return };
+    let (Some(floor), Some(p)) = (&world.level.floor, &world.players[i]) else { return };
+    if let Some(door) = floor.door(p.pos) {
+        let open = door.to.open(&world.party);
+        let about = if open { "둘이 함께 들어간다" } else { "세 층의 바람을 모두 되찾아야 열린다" };
+        let call = if open { format!("{}  들어가기", buttons(device).special) } else { "잠겨 있다".into() };
+        card(ui, door.to.name(), about, &call, open, at, size, k);
+        return;
+    }
+    let Some(good) = floor.offer(p.pos, &world.party) else { return };
     let (name, about) = match good.ware {
         Ware::Lens => ("돋보기", "숨은 발판의 윤곽이 보인다"),
         Ware::Boots => ("용수철 장화", "더 높이 뛴다"),
+        Ware::Basket => ("과일 바구니", "과일이 1.5배로 회복시킨다"),
+        Ware::Cake => ("힘나는 케이크", "둘 다 성장 점수를 하나 얻는다"),
         Ware::Weapon(w) => (WEAPONS[w].name, WEAPONS[w].about),
     };
+    let enough = world.party.purse >= good.price;
+    let price = if enough { format!("{}  {}냥", buttons(device).special, good.price) } else { format!("{}냥 모자라요", good.price - world.party.purse) };
+    card(ui, name, about, &price, enough, at, size, k);
+}
+
+/// 화면 아래에 뜨는 안내. `at`과 `size`는 그 사람의 화면이다.
+#[allow(clippy::too_many_arguments)]
+fn card(ui: &mut Ui, name: &str, about: &str, call: &str, good: bool, at: Vec2, size: Vec2, k: f32) {
     let wide = Vec2::new(460.0, 104.0) * k;
     let at = at + Vec2::new((size.x - wide.x) / 2.0, size.y - wide.y - 20.0 * k);
     ui.frame(Skin::Paper, at, wide, 2.0 * k, Vec4::ONE);
     ui.text(name, at + Vec2::new(28.0, 22.0) * k, 24.0 * k, rgba(INK, 1.0), Align::Left);
     ui.text(about, at + Vec2::new(28.0, 58.0) * k, 18.0 * k, rgba(INK, 0.8), Align::Left);
-    let enough = garden.purse >= good.price;
-    let price = if enough { format!("{}  {}냥", buttons(device).special, good.price) } else { format!("{}냥 모자라요", good.price - garden.purse) };
-    ui.text(&price, at + Vec2::new(432.0, 24.0) * k, 20.0 * k, rgba(if enough { 0x2f9e44 } else { 0xd9303c }, 1.0), Align::Right);
+    ui.text(call, at + Vec2::new(432.0, 24.0) * k, 20.0 * k, rgba(if good { 0x2f9e44 } else { 0xd9303c }, 1.0), Align::Right);
 }
 
 struct Buttons {
@@ -306,12 +363,16 @@ fn talk(ui: &mut Ui, world: &World, k: f32) {
         Speaker::Two => ("2P", 2),
         Speaker::Keeper => ("모리", 4),
         Speaker::Shadow => ("???", 6),
+        Speaker::Boss(Place::Garden) => ("팔랑", 6),
+        Speaker::Boss(Place::Clock) => ("째깍", 6),
+        Speaker::Boss(Place::Crystal) => ("반짝", 6),
+        Speaker::Boss(_) => ("바람 도둑", 6),
     };
     let size = Vec2::new(1040.0, 196.0) * k;
     let at = Vec2::new((ui.size.x - size.x) / 2.0, ui.size.y - size.y - 24.0 * k);
     ui.frame(Skin::Paper, at, size, 3.0 * k, Vec4::ONE);
     // 머그샷은 상자보다 조금 크게 두어 튀어나와 보인다.
-    portrait(ui, picture + usize::from(line.happy), at + Vec2::new(38.0, -38.0) * k, 192.0 * k, 3.0 * k);
+    portrait(ui, picture + usize::from(line.happy && picture < 6), at + Vec2::new(38.0, -38.0) * k, 192.0 * k, 3.0 * k);
     let text = at + Vec2::new(256.0, 0.0) * k;
     title(ui, name, text + Vec2::new(90.0, -34.0) * k, 24.0 * k, 180.0 * k, k);
     ui.wrapped(line.text, text + Vec2::new(8.0, 44.0) * k, 730.0 * k, 28.0 * k, rgba(INK, 1.0), talk.shown());
@@ -365,7 +426,10 @@ fn banner(ui: &mut Ui, world: &World, players: &[usize], saved: bool, k: f32) {
     let (text, about) = match world.finished {
         _ if players.is_empty() && saved => ("점프를 눌러 이어하기".to_owned(), "새로 시작: N / 패드 Y".to_owned()),
         _ if players.is_empty() => ("점프를 눌러 시작".to_owned(), "Space / Enter / 패드 A".to_owned()),
-        Some(tick) => (format!("완주! {:.1}초", tick as f32 * DT), "자란 그대로 다시: R / Start".to_owned()),
+        Some(tick) => (format!("완주! {:.1}초", tick as f32 * DT), match world.level.floor {
+                Some(_) => "곧 안뜰로 돌아간다".to_owned(),
+                None => "R 또는 Start로 다시".to_owned(),
+            }),
         None => {
             // 둘이 할 수 있다는 것을 처음 잠깐 알려 준다.
             if players.len() == 1 && world.tick < 600 {

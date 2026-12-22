@@ -3,13 +3,13 @@
 use serde::{Deserialize, Serialize};
 
 use crate::World;
-use crate::garden::{CAMPS, Ware};
-use crate::level::Look;
-use crate::rpg::{Hero, Party, WEAPONS};
+use crate::castle::Place;
+use crate::level::{Level, Look};
+use crate::rpg::{Hero, Party, WEAPONS, Ware};
 use crate::story::Scene;
 
-/// 저장 형식이나 정원의 배치가 바뀌면 올린다. 다른 판의 파일은 읽지 않는다.
-const VERSION: u32 = 1;
+/// 저장 형식이나 층의 배치가 바뀌면 올린다. 다른 판의 파일은 읽지 않는다.
+const VERSION: u32 = 2;
 
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct Save {
@@ -25,90 +25,113 @@ pub struct Progress {
     heroes: [Hero; 2],
     drain: bool,
     told: Vec<Scene>,
-    /// 완주했으면 없다. 자란 채로 정원을 처음부터 다시 한다.
-    garden: Option<Garden>,
+    /// 이어서 할 층.
+    place: Place,
+    /// 층을 깼으면 없다. 안뜰에서 이어 한다.
+    floor: Option<Floor>,
 }
 
-/// 목록은 모두 `Level::garden()`에서의 순서나 자리로 가리킨다.
+/// 목록은 모두 `Level::of(place)`에서의 순서나 자리로 가리킨다.
 #[derive(Clone, PartialEq, Serialize, Deserialize, Debug)]
-struct Garden {
+struct Floor {
     coins: Vec<[f32; 3]>,
-    purse: u32,
     key: bool,
-    sold: Vec<bool>,
     finds: Vec<usize>,
     visited: Vec<bool>,
     camp: Option<usize>,
     alive: Vec<bool>,
     /// 찾아낸 숨은 발판과 무너진 벽.
     opened: Vec<usize>,
+    /// 계속 켜져 있는 스위치.
+    lit: Vec<bool>,
+    /// 열린 채로 남는 문.
+    gates: Vec<bool>,
+    boss: bool,
 }
 
 impl World {
     pub fn save(&self) -> Save {
-        let garden = self.level.garden.as_ref().filter(|_| self.finished.is_none()).map(|g| Garden {
-            coins: g.coins.iter().map(|c| c.to_array()).collect(),
-            purse: g.purse,
-            key: g.key.is_some(),
-            sold: g.goods.iter().map(|g| g.sold).collect(),
-            finds: g.finds.iter().map(|f| f.1).collect(),
-            visited: g.visited.to_vec(),
-            camp: g.camp,
-            alive: self.level.enemies.iter().map(|e| e.alive).collect(),
-            opened: self.level.opened(),
+        let level = &self.level;
+        let floor = level.floor.as_ref().filter(|_| self.finished.is_none()).map(|f| Floor {
+            coins: f.coins.iter().map(|c| c.to_array()).collect(),
+            key: f.key.is_some(),
+            finds: f.finds.iter().map(|f| f.1).collect(),
+            visited: f.visited.clone(),
+            camp: f.camp,
+            alive: level.enemies.iter().map(|e| e.alive).collect(),
+            opened: level.opened(),
+            lit: level.switches.iter().map(|s| s.on_until == u32::MAX).collect(),
+            gates: level.gates.iter().map(|g| g.latch && g.t >= 1.0).collect(),
+            boss: f.boss.as_ref().is_some_and(|b| b.hp > 0.0),
         });
         let mut heroes = self.heroes.clone();
         // 체력은 쉴 새 없이 바뀐다. 이어서 할 때는 가득 찬 채로 시작한다.
         heroes.iter_mut().for_each(|h| h.hp = h.max_hp());
-        let progress = Progress { party: self.party.clone(), heroes, drain: self.drain, told: self.told.clone(), garden };
-        Save { version: VERSION, tick: if self.finished.is_some() { 0 } else { self.tick }, progress }
+        let place = if floor.is_some() { self.place() } else { Place::Hub };
+        let progress = Progress { party: self.party.clone(), heroes, drain: self.drain, told: self.told.clone(), place, floor };
+        Save { version: VERSION, tick: self.tick, progress }
     }
 
-    /// 갓 만든 정원에 저장한 것을 되살린다. 맞지 않는 파일이면 손대지 않고 `false`.
+    /// 저장한 층을 만들어 되살린다. 맞지 않는 파일이면 손대지 않고 `false`.
     pub fn restore(&mut self, save: &Save) -> bool {
-        let Progress { party, heroes, drain, told, garden: saved } = &save.progress;
+        let Progress { party, heroes, drain, told, place, floor: saved } = &save.progress;
         let owned = |w: &usize| *w < WEAPONS.len() && party.weapons.contains(w);
         // 레벨이 지나치게 크면 다음 경험치를 셈하다 넘친다.
         let fits = save.version == VERSION
             && party.weapons.iter().all(owned)
-            && heroes.iter().all(|h| owned(&h.weapon) && h.stats.iter().all(|&s| s <= party.level))
+            && party.wares.iter().all(|w| !matches!(w, Ware::Weapon(_)))
+            && heroes.iter().all(|h| owned(&h.weapon) && h.stats.iter().all(|&s| s <= party.level + 1))
             && (1..=9999).contains(&party.level)
-            && party.xp < party.goal();
-        let level = &mut self.level;
-        let Some(garden) = level.garden.as_mut().filter(|_| fits) else { return false };
+            && party.xp < party.goal()
+            && party.purse < 1_000_000
+            && save.tick < u32::MAX / 2
+            && place.open(party);
+        if !fits {
+            return false;
+        }
+        let mut level = Level::of(*place);
+        let floor = level.floor.as_mut().expect("성의 층이다");
         if let Some(s) = saved {
-            let hidden = |i: &usize| level.blocks.get(*i).is_some_and(|b| matches!(b.look, Look::Ghost | Look::Cracked));
-            if s.sold.len() != garden.goods.len()
-                || s.visited.len() != garden.visited.len()
+            let hidden = |i: &usize| level.blocks.get(*i).is_some_and(|b| matches!(b.look, Look::Ghost | Look::Cracked | Look::Sealed(_)));
+            if s.visited.len() != floor.visited.len()
                 || s.alive.len() != level.enemies.len()
-                || s.camp.is_some_and(|c| c >= CAMPS.len())
+                || s.lit.len() != level.switches.len()
+                || s.gates.len() != level.gates.len()
+                || s.camp.is_some_and(|c| c >= floor.camps.len())
                 || !s.opened.iter().all(hidden)
             {
                 return false;
             }
-            garden.coins.retain(|c| s.coins.contains(&c.to_array()));
-            garden.purse = s.purse;
-            garden.key = garden.key.filter(|_| s.key);
-            garden.goods.iter_mut().zip(&s.sold).for_each(|(g, &sold)| g.sold = sold);
-            garden.finds.retain(|f| s.finds.contains(&f.1));
-            garden.visited.copy_from_slice(&s.visited);
-            garden.camp = s.camp;
-            level.enemies.iter_mut().zip(&s.alive).for_each(|(e, &alive)| e.alive = alive);
-            s.opened.iter().for_each(|&i| level.blocks[i].reveal());
-        } else {
-            // 이미 가진 무기를 다시 사거나 줍지 않게 한다.
-            garden.finds.retain(|f| !party.weapons.contains(&f.1));
-            for good in &mut garden.goods {
-                good.sold = matches!(good.ware, Ware::Weapon(w) if party.weapons.contains(&w));
+            floor.coins.retain(|c| s.coins.contains(&c.to_array()));
+            floor.key = floor.key.filter(|_| s.key);
+            floor.finds.retain(|f| s.finds.contains(&f.1));
+            floor.visited.clone_from(&s.visited);
+            floor.camp = s.camp;
+            if let Some(boss) = floor.boss.as_mut().filter(|_| !s.boss) {
+                (boss.awake, boss.hp) = (true, 0.0);
             }
+            level.enemies.iter_mut().zip(&s.alive).for_each(|(e, &alive)| e.alive = alive);
+            level.switches.iter_mut().zip(&s.lit).filter(|(_, lit)| **lit).for_each(|(s, _)| s.on_until = u32::MAX);
+            level.gates.iter_mut().zip(&s.gates).filter(|(_, open)| **open).for_each(|(g, _)| g.t = 1.0);
+            s.opened.iter().for_each(|&i| level.blocks[i].reveal());
         }
-        (self.tick, self.drain) = (save.tick, *drain);
+        floor_ready(&mut level, party);
+        self.level = level;
+        (self.tick, self.entered, self.finished) = (save.tick, save.tick, None);
+        self.drain = *drain;
         self.party = party.clone();
         self.heroes = heroes.clone();
         self.heroes.iter_mut().for_each(|h| h.hp = h.max_hp());
         self.told = told.clone();
+        let camera = crate::Camera { focus: self.level.at(3.0), dir: self.level.view(3.0) };
+        (self.cameras, self.prev_cameras) = ([camera; 2], [camera; 2]);
         true
     }
+}
+
+/// 이미 가진 무기는 놓여 있지 않다.
+fn floor_ready(level: &mut Level, party: &Party) {
+    level.floor_mut().finds.retain(|f| !party.weapons.contains(&f.1));
 }
 
 #[cfg(test)]
@@ -118,7 +141,7 @@ mod tests {
     use crate::level::Level;
 
     fn garden() -> World {
-        let mut w = World::new(Level::garden());
+        let mut w = World::new(Level::of(Place::Garden));
         w.story = true;
         w
     }
@@ -140,19 +163,19 @@ mod tests {
             while w.finished.is_none() {
                 w.step([w.bot(0), w.bot(1)]);
                 steps += 1;
-                assert!(steps < 60 * 400, "{players}인 완주 실패");
+                assert!(steps < 60 * 1200, "{players}인 완주 실패");
                 // 대화도 전투도 도중에 끊어 본다.
-                if steps % 600 == 0 {
+                // 보스전은 처음부터 다시 하므로 그보다 드물게 끊는다. 모든 순간은 아래 시험이 본다.
+                if steps % 1500 == 0 {
                     let before = w.save();
                     w = reload(&w);
                     assert_eq!((w.save().progress, w.tick), (before.progress, before.tick));
                     (0..players).for_each(|i| w.join(i));
                 }
             }
-            // 완주하면 자란 것만 남고 정원은 처음으로 돌아간다.
+            // 층을 깨면 안뜰에서 이어 한다.
             let next = reload(&w);
-            let g = next.level.garden.as_ref().unwrap();
-            assert_eq!((next.tick, g.purse, g.key.is_some(), g.camp), (0, 0, true, None));
+            assert_eq!((next.place(), next.party.purse), (Place::Hub, w.party.purse));
             assert_eq!((next.party.level, next.told.len()), (w.party.level, w.told.len()));
         }
     }
@@ -171,14 +194,14 @@ mod tests {
                 if step % 30 == 0 {
                     let mut again = reload(&w);
                     (0..players).for_each(|i| again.join(i));
-                    let mut left = 60 * 120;
+                    let mut left = 60 * 240;
                     while again.finished.is_none() && left > 0 {
                         again.step([again.bot(0), again.bot(1)]);
                         left -= 1;
                     }
                     if left == 0 {
                         let at = again.players.iter().flatten().map(|p| p.pos).collect::<Vec<_>>();
-                        stuck.push(format!("{players}인 {step}틱 {:?} {at:?}", again.level.garden.as_ref().unwrap().camp));
+                        stuck.push(format!("{players}인 {step}틱 {:?} {at:?}", again.level.floor.as_ref().unwrap().camp));
                     }
                 }
                 w.step([w.bot(0), w.bot(1)]);
@@ -196,10 +219,12 @@ mod tests {
             ("/progress/party/xp", 4_000_000_000u32.into()),
             ("/progress/party/weapons", vec![77].into()),
             ("/progress/heroes/0/weapon", 3.into()),
-            ("/progress/garden/camp", 50.into()),
-            ("/progress/garden/sold", vec![true].into()),
-            ("/progress/garden/opened", vec![0].into()),
-            ("/progress/garden/opened", vec![9999].into()),
+            ("/progress/party/purse", 4_000_000_000u32.into()),
+            ("/progress/place", "Heart".into()),
+            ("/progress/floor/camp", 50.into()),
+            ("/progress/floor/lit", vec![true].into()),
+            ("/progress/floor/opened", vec![0].into()),
+            ("/progress/floor/opened", vec![9999].into()),
         ] {
             let mut bad = good.clone();
             *bad.pointer_mut(path).unwrap() = value;
@@ -214,14 +239,15 @@ mod tests {
         let mut w = garden();
         w.story = false;
         w.join(0);
-        w.players[0].as_mut().unwrap().pos = CAMPS[2] + glam::Vec3::new(1.0, 0.5, 0.5);
+        let camp = w.level.floor.as_ref().unwrap().camps[2];
+        w.players[0].as_mut().unwrap().pos = camp + glam::Vec3::new(1.0, 0.5, 0.5);
         w.step([Input::default(); 2]);
-        assert_eq!(w.level.garden.as_ref().unwrap().camp, Some(2));
+        assert_eq!(w.level.floor.as_ref().unwrap().camp, Some(2));
         let mut again = reload(&w);
         again.join(0);
         again.join(1);
         for p in again.players.iter().flatten() {
-            assert!(p.pos.distance(CAMPS[2]) < 6.0, "{}", p.pos);
+            assert!(p.pos.distance(camp) < 6.0, "{}", p.pos);
         }
     }
 }
