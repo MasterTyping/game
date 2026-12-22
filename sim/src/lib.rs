@@ -1,5 +1,6 @@
 //! 게임 규칙. 창, GPU, 음향에 의존하지 않는다.
 
+pub mod garden;
 pub mod level;
 
 use glam::{Vec2, Vec3};
@@ -57,6 +58,9 @@ const HOOK_RANGE: f32 = 18.0;
 const HOOK_SPEED: f32 = 24.0;
 const HOOK_TICKS: u32 = 60;
 const GLIDE_FALL: f32 = 3.0;
+/// 중력을 이기고 활공을 밀어 올리는 바람.
+const WIND_LIFT: f32 = 75.0;
+const WIND_SPEED: f32 = 9.0;
 /// 고리에 닿은 뒤에도 이만큼은 점프로 튀어 나갈 수 있다.
 const LAUNCH_TICKS: u32 = 15;
 const LAUNCH_RISE: f32 = 12.0;
@@ -77,6 +81,7 @@ const PLATE_TICKS: u32 = 30;
 const SOLO_PLATE_TICKS: u32 = 600;
 const PLATE_RADIUS: f32 = 1.6;
 const GATE_TICKS: f32 = 40.0;
+const LOCK_RADIUS: f32 = 3.0;
 
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Input {
@@ -262,7 +267,7 @@ impl Player {
         let mut up = self.vel.y;
         let jumped = self.jump_buffer > 0 && self.coyote > 0;
         if jumped {
-            up = JUMP_SPEED;
+            up = JUMP_SPEED * level.spring();
             self.jump_buffer = 0;
             self.coyote = 0;
             self.jump_rising = true;
@@ -279,7 +284,7 @@ impl Player {
                 && level.ground_below(self.pos).is_some_and(|g| g.dist < RADIUS - up * DT * GRACE_TICKS as f32);
             let free = self.hook.is_none() && self.launch_window == 0 && !self.pounding;
             if self.jump_buffer > 0 && self.air_jump && free && !landing {
-                up = JUMP_SPEED;
+                up = JUMP_SPEED * level.spring();
                 self.jump_buffer = 0;
                 self.air_jump = false;
                 self.jump_rising = true;
@@ -292,9 +297,10 @@ impl Player {
             flat = Vec3::ZERO;
             up = -POUND_SPEED;
         }
-        self.gliding = self.special == Special::Glide && was_grounded.is_none() && input.special && up < 0.0;
+        let wind = level.garden.as_ref().is_some_and(|g| g.lifts(self.pos));
+        self.gliding = self.special == Special::Glide && was_grounded.is_none() && input.special && (up < 0.0 || wind);
         if self.gliding {
-            up = up.max(-GLIDE_FALL);
+            up = if wind { (up + WIND_LIFT * DT).min(WIND_SPEED) } else { up.max(-GLIDE_FALL) };
             flat = flat.clamp_length_max(RUN_SPEED);
         }
         self.vel = flat.with_y(up);
@@ -436,7 +442,7 @@ pub struct World {
 
 impl World {
     pub fn new(level: Level) -> Self {
-        let camera = Camera { focus: level.at(3.0), dir: level.dir(3.0) };
+        let camera = Camera { focus: level.at(3.0), dir: level.view(3.0) };
         Self {
             level,
             players: [None, None],
@@ -462,7 +468,7 @@ impl World {
         };
         let special = if i == 0 { Special::Strength } else { Special::Glide };
         let p = Player::new(self.level.firm_spot(s, lane), self.level.dir(s), special);
-        self.cameras[i] = Camera { focus: p.pos, dir: p.facing };
+        self.cameras[i] = Camera { focus: p.pos, dir: self.level.view(s) };
         self.prev_cameras[i] = self.cameras[i];
         self.players[i] = Some(p);
     }
@@ -481,6 +487,7 @@ impl World {
         for (i, input) in inputs.into_iter().enumerate() {
             self.step_player(i, input);
         }
+        self.step_garden();
         self.step_crates();
         self.step_enemies();
         self.step_shots();
@@ -496,7 +503,7 @@ impl World {
             let Some(p) = p else { continue };
             // 점프할 때 화면이 출렁이지 않게 높이는 천천히 따라간다.
             camera.focus += (p.pos - camera.focus) * Vec3::new(0.25, 0.1, 0.25);
-            let dir = self.level.dir(self.level.progress(p.pos));
+            let dir = self.level.view(self.level.progress(p.pos));
             camera.dir = camera.dir.lerp(dir, 0.06).normalize();
         }
     }
@@ -556,7 +563,9 @@ impl World {
         if control.special && !p.held.special {
             let (pos, facing, grounded) = (p.pos, p.facing, p.ground.is_some());
             let free = p.hook.is_none();
-            if p.special == Special::Strength && self.lift_or_throw(pos, facing, grounded) {
+            let strong = p.special == Special::Strength;
+            let bought = grounded && self.level.garden.as_mut().is_some_and(|g| g.buy(pos));
+            if bought || strong && self.lift_or_throw(pos, facing, grounded) {
                 control.special = false;
             } else if free && let Some(hook) = self.pick_hook(pos, facing) {
                 control.special = false;
@@ -577,9 +586,7 @@ impl World {
             let reach = RADIUS + 0.4;
             for b in &mut self.level.blocks {
                 if b.look == Look::Crystal && b.push_out(p.pos, reach).is_some() {
-                    // 문이 상자 번호를 기억하므로 지우지 않고 닿지 않는 곳으로 치운다.
-                    b.half = Vec3::ZERO;
-                    b.center.y -= 1000.0;
+                    b.remove();
                 }
             }
         }
@@ -659,6 +666,19 @@ impl World {
         }
     }
 
+    fn step_garden(&mut self) {
+        let on = self.level.garden.as_ref().is_some_and(|g| self.level.group_on(g.wind.group, self.tick));
+        let Some(garden) = &mut self.level.garden else { return };
+        garden.wind.on = on;
+        for p in self.players.iter().flatten().filter(|p| p.active()) {
+            garden.collect(p.pos);
+            if garden.key.is_none() {
+                let near = |s: &&mut Switch| s.kind == SwitchKind::Lock && s.pos.distance(p.pos) < LOCK_RADIUS;
+                self.level.switches.iter_mut().filter(near).for_each(|s| s.on_until = u32::MAX);
+            }
+        }
+    }
+
     fn step_crates(&mut self) {
         let solo = self.solo();
         let level = &mut self.level;
@@ -720,6 +740,8 @@ impl World {
         enemies
             .chain(targets)
             .chain(friend)
+            // 정원에서는 벽 너머를 겨누지 않는다.
+            .filter(|&at| self.level.garden.is_none() || garden::room(at) == garden::room(from))
             .map(|at| at - from)
             .filter(|to| {
                 let flat = to.with_y(0.0).normalize_or_zero();
@@ -809,6 +831,15 @@ impl World {
                 friend.leave_bubble();
                 return false;
             }
+            let hidden = |b: &&mut level::Block| matches!(b.look, Look::Ghost | Look::Cracked) && b.overlap(at, 0.4).is_some();
+            if let Some(b) = self.level.blocks.iter_mut().find(hidden) {
+                if b.look == Look::Ghost {
+                    b.look = Look::Found;
+                } else {
+                    b.remove();
+                }
+                return false;
+            }
             let wall = |b: &level::Block| b.look != Look::Barrier && b.push_out(at, 0.15).is_some();
             shot.ticks < SHOT_TICKS && !self.level.blocks.iter().any(wall)
         });
@@ -851,6 +882,9 @@ impl World {
 
     /// 코스를 따라 달리는 자동 입력. 완주 시험과 시연에 쓴다.
     pub fn bot(&self, i: usize) -> Input {
+        if self.level.garden.is_some() {
+            return garden::bot(self, i);
+        }
         let Some(p) = &self.players[i] else { return Input::default() };
         if !p.active() {
             return Input::default();

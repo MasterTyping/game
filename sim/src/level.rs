@@ -2,6 +2,8 @@
 
 use glam::{Quat, Vec3};
 
+use crate::garden::{BOOTS, Garden};
+
 /// 갈라진 구간에서 중심선부터 각 길 가운데까지의 거리.
 pub const LANE: f32 = 7.0;
 const LANE_WIDTH: f32 = 8.0;
@@ -23,6 +25,16 @@ pub enum Look {
     Crystal,
     /// 같은 번호의 스위치로 움직이는 문이나 다리.
     Gate(usize),
+    /// 정원의 낮은 울타리.
+    Hedge,
+    /// 보이지 않는 벽.
+    Unseen,
+    /// 쏘면 무너지는 벽. 뒤에 숨은 방이 있다.
+    Cracked,
+    /// 쏘기 전에는 보이지도 닿지도 않는 발판.
+    Ghost,
+    /// 쏴서 드러난 발판.
+    Found,
 }
 
 #[derive(Clone, Debug)]
@@ -36,6 +48,10 @@ pub struct Block {
 impl Block {
     /// 구가 겹쳐 있으면 밀어낼 방향과 깊이를 돌려준다.
     pub fn push_out(&self, center: Vec3, radius: f32) -> Option<(Vec3, f32)> {
+        if self.look == Look::Ghost { None } else { self.overlap(center, radius) }
+    }
+
+    pub(crate) fn overlap(&self, center: Vec3, radius: f32) -> Option<(Vec3, f32)> {
         let local = self.rot.inverse() * (center - self.center);
         let delta = local - local.clamp(-self.half, self.half);
         let dist = delta.length();
@@ -55,6 +71,12 @@ impl Block {
             Vec3::Z
         };
         Some((self.rot * (axis * local.signum()), gap.dot(axis) + radius))
+    }
+
+    /// 문이 상자 번호를 기억하므로 지우지 않고 닿지 않는 곳으로 치운다.
+    pub(crate) fn remove(&mut self) {
+        self.half = Vec3::ZERO;
+        self.center.y -= 1000.0;
     }
 
     /// 바로 아래로 쏜 광선이 닿는 거리와 면의 법선.
@@ -95,6 +117,8 @@ pub enum SwitchKind {
     Target,
     /// 밟는 동안 켜진다.
     Plate,
+    /// 열쇠를 가지고 다가가면 켜진다.
+    Lock,
 }
 
 #[derive(Clone, Debug)]
@@ -127,6 +151,9 @@ pub enum Lesson {
     Launch,
     Throw,
     Glide,
+    /// 숨은 것을 쏴서 찾는다.
+    Shoot,
+    Buy,
 }
 
 /// 길 위에 떠서 동작과 버튼을 알려 주는 안내판.
@@ -204,6 +231,8 @@ pub struct Level {
     pub boards: Vec<Board>,
     pub hooks: Vec<Hook>,
     pub signs: Vec<Sign>,
+    /// 성의 정원이면 숨은 것과 상점이 있다.
+    pub garden: Option<Garden>,
     path: Vec<Vec3>,
     /// `path`의 각 점까지 누적 거리.
     distance: Vec<f32>,
@@ -248,6 +277,16 @@ impl Level {
         (self.at(s + 6.0) - self.at(s - 8.0)).with_y(0.0).normalize()
     }
 
+    /// 카메라가 보는 방향. 정원에서는 방의 안쪽을 본다.
+    pub fn view(&self, s: f32) -> Vec3 {
+        if self.garden.is_some() { Vec3::NEG_Z } else { self.dir(s) }
+    }
+
+    /// 상점에서 장화를 사면 더 높이 뛴다.
+    pub(crate) fn spring(&self) -> f32 {
+        if self.garden.as_ref().is_some_and(|g| g.goods[BOOTS].sold) { 1.2 } else { 1.0 }
+    }
+
     fn right(&self, s: f32) -> Vec3 {
         let i = self.segment(s);
         (self.path[i + 1] - self.path[i]).with_y(0.0).normalize().cross(Vec3::Y)
@@ -274,6 +313,7 @@ impl Level {
     pub fn ground_below(&self, p: Vec3) -> Option<Ground> {
         self.blocks
             .iter()
+            .filter(|b| b.look != Look::Ghost)
             .filter_map(|b| b.ray_down(p).map(|(dist, normal)| Ground { dist, normal, look: b.look }))
             .min_by(|a, b| a.dist.total_cmp(&b.dist))
     }
@@ -313,6 +353,15 @@ impl Level {
             })
             .last()
             .unwrap_or(from)
+    }
+
+    pub(crate) fn add_enemy(&mut self, kind: EnemyKind, home: Vec3, across: Vec3) {
+        self.enemies.push(Enemy { kind, home, across, pos: home, prev_pos: home, alive: true });
+    }
+
+    pub(crate) fn add_crate(&mut self, group: usize, home: Vec3) {
+        let (pos, prev_pos) = (home, home);
+        self.crates.push(Crate { group, home, pos, prev_pos, vel: Vec3::ZERO, held: false, idle: 0 });
     }
 
     pub fn group_on(&self, group: usize, tick: u32) -> bool {
@@ -470,15 +519,15 @@ impl Level {
 }
 
 /// 펜을 앞으로 움직이며 코스를 그린다.
-struct Course {
-    level: Level,
+pub(crate) struct Course {
+    pub level: Level,
     pos: Vec3,
-    yaw: f32,
+    pub yaw: f32,
     split: bool,
 }
 
 impl Course {
-    fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             level: Level {
                 blocks: vec![],
@@ -489,6 +538,7 @@ impl Course {
                 boards: vec![],
                 hooks: vec![],
                 signs: vec![],
+                garden: None,
                 path: vec![Vec3::ZERO],
                 distance: vec![0.0],
                 split: vec![],
@@ -509,7 +559,7 @@ impl Course {
     }
 
     /// 바닥 없이 전진한다.
-    fn gap(&mut self, length: f32, rise: f32) {
+    pub fn gap(&mut self, length: f32, rise: f32) {
         let start = self.pos;
         let next = self.spot(-length, 0.0, rise);
         self.level.distance.push(self.level.length() + start.distance(next));
@@ -565,14 +615,14 @@ impl Course {
     fn enemy(&mut self, kind: EnemyKind, back: f32, side: f32) {
         let home = self.spot(back, side, 0.6);
         let across = self.heading() * Vec3::X;
-        self.level.enemies.push(Enemy { kind, home, across, pos: home, prev_pos: home, alive: true });
+        self.level.add_enemy(kind, home, across);
     }
 
     fn switch(&mut self, kind: SwitchKind, group: usize, back: f32, lane: f32) {
         // 표적은 달리는 길을 막지 않게 바깥쪽 위에 띄운다.
         let (side, lift) = match kind {
             SwitchKind::Target => (LANE + 3.0, 1.8),
-            SwitchKind::Plate => (LANE, 0.0),
+            SwitchKind::Plate | SwitchKind::Lock => (LANE, 0.0),
         };
         self.level.switches.push(Switch {
             kind,
@@ -599,8 +649,7 @@ impl Course {
 
     fn crate_at(&mut self, group: usize, back: f32, side: f32) {
         let home = self.spot(back, side, 0.6);
-        let (pos, prev_pos) = (home, home);
-        self.level.crates.push(Crate { group, home, pos, prev_pos, vel: Vec3::ZERO, held: false, idle: 0 });
+        self.level.add_crate(group, home);
     }
 
     /// 왼쪽 길의 바깥에 답을, 오른쪽에 표적 셋을 둔다. `orders`는 왼쪽 표적부터의 순서.

@@ -86,7 +86,7 @@ impl Stats {
 impl App {
     fn restart(&mut self) {
         let joined = self.world.players.each_ref().map(Option::is_some);
-        self.world = World::new(Level::greybox());
+        self.world = World::new(level());
         self.animators = std::array::from_fn(|i| Animator::new(&self.casts[i]));
         for i in (0..2).filter(|&i| joined[i]) {
             self.world.join(i);
@@ -246,6 +246,9 @@ impl App {
                 title += &format!(" | {}P {:.1} m/s", i + 1, p.speed());
             }
         }
+        if let Some(garden) = &self.world.level.garden {
+            title += &format!(" | 동전 {}{}", garden.purse, if garden.key.is_none() { " | 열쇠" } else { "" });
+        }
         let sim_ms = self.stats.sim.as_secs_f32() * 1000.0 / self.stats.ticks.max(1) as f32;
         title += &format!(" | {:.0} fps | sim {sim_ms:.2} ms", self.stats.frames as f32 / elapsed);
         if let Some(window) = &self.window {
@@ -310,11 +313,16 @@ impl ApplicationHandler for App {
     }
 }
 
+/// 성 1층에서 시작한다. `--course`를 붙이면 앞서 만든 시험 코스를 연다.
+fn level() -> Level {
+    if std::env::args().any(|a| a == "--course") { Level::greybox() } else { Level::garden() }
+}
+
 fn main() {
     // `--demo`: 두 캐릭터가 자동으로 코스를 달린다.
     let demo = std::env::args().any(|a| a == "--demo");
     let pads = Gilrs::new().inspect_err(|e| eprintln!("패드를 사용할 수 없습니다: {e}")).ok();
-    let world = World::new(Level::greybox());
+    let world = World::new(level());
     let casts = [(shapes::ONE, shapes::CAT), (shapes::TWO, shapes::BIRD)].map(|(kid, beast)| Cast { kid: Skeleton::load(kid), beast: Skeleton::load(beast) });
     let mut app = App {
         animators: std::array::from_fn(|i| Animator::new(&casts[i])),
