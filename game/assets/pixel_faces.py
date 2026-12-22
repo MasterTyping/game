@@ -130,10 +130,12 @@ def kid(g, x, y, wide, mood, hair, eyes, tilt=0.0):
 
 def one(g, x, mood, lenses, tilt=0.0):
     redo(g, Y < 28, "cb", "m")
-    # 치켜든 앞발은 이 크기에서 줄무늬와 흰 점으로만 보여 뺀다.
-    slope = np.clip(Y - 50, 0, 8)
-    g[(Y > 31) & ((X < 18 - slope) | (X > 50 + slope)) & ~np.isin(g, list("QT")) | (Y > 40) & (X < 9)] = " "
-    redo(g, (Y > 50) & (X > 25) & (X < 46), "pe", "b"), redo(g, Y > 40, "pec", "m"), redo(g, (Y > 50) & ((X < 18) | (X > 50)), "bs", "m")
+    if mood == "happy":
+        # 치켜든 앞발은 이 크기에서 줄무늬와 흰 점으로만 보여 뺀다.
+        slope = np.clip(Y - 50, 0, 8)
+        g[(Y > 31) & ((X < 18 - slope) | (X > 50 + slope)) & ~np.isin(g, list("QT")) | (Y > 40) & (X < 9)] = " "
+        redo(g, (Y > 50) & ((X < 18) | (X > 50)), "bs", "m")
+    redo(g, (Y > 50) & (X > 25) & (X < 46), "pe", "b"), redo(g, Y > 40, "pec", "m")
     for (cx, cy), wide in zip(lenses, (9.5, 8.5)):
         oval(g, cx, cy, wide, 6.8, "o"), oval(g, cx, cy, wide - 1, 5.8, "t"), oval(g, cx, cy - 0.6, wide - 1.5, 5, "y")
         oval(g, cx, cy, wide - 2.5, 4.4, "D"), oval(g, cx, cy + 0.5, wide - 3, 4, "L")

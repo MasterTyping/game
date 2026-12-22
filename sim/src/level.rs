@@ -163,7 +163,6 @@ pub enum Lesson {
     Glide,
     /// 숨은 것을 쏴서 찾는다.
     Shoot,
-    Buy,
 }
 
 /// 길 위에 떠서 동작과 버튼을 알려 주는 안내판.

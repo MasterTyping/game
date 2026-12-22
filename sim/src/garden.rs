@@ -205,8 +205,6 @@ impl Level {
         for (lesson, player, x, y, z) in [
             (Lesson::Shoot, 0, 6.5, 5.5, -6.6),
             (Lesson::Shoot, 1, 12.5, 5.5, -6.6),
-            (Lesson::Buy, 0, -5.0, 7.5, -6.6),
-            (Lesson::Buy, 1, -9.0, 7.5, -6.6),
             (Lesson::Throw, 0, 31.3, 6.0, -6.6),
             (Lesson::Glide, 1, 26.2, 6.0, -6.6),
         ] {

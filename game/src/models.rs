@@ -97,7 +97,6 @@ fn lesson_text(lesson: Lesson, device: Option<Device>) -> [&'static str; 2] {
         Lesson::Throw => ["THROW", special],
         Lesson::Glide => ["GLIDE", special],
         Lesson::Shoot => ["SHOOT", attack],
-        Lesson::Buy => ["BUY", special],
     }
 }
 
@@ -535,8 +534,8 @@ pub fn actors(
         // 혼자면 비어 있는 자리의 안내는 필요 없다.
         if world.players[sign.player].is_some() {
             let [action, button] = lesson_text(sign.lesson, devices[sign.player]);
-            // 긴 말은 판을 옆으로 늘려 담는다.
-            let wide = 1.25 * (action.len().max(button.len()) as f32 / 6.0).max(1.0);
+            // 이웃한 판과 겹치지 않게 글자가 들어갈 만큼만 넓힌다.
+            let wide = (action.len().max(button.len()) as f32 * 0.8 + 0.6) / 4.86;
             let mut rig = Rig::new(&mut out, sign.pos, Quat::from_rotation_arc(Vec3::X, sign.across));
             rig.turned(SignBoard, Vec3::Z * -0.1, Quat::IDENTITY, Vec3::new(wide, 1.25, 1.0), Vec3::ONE);
             text(&mut out, action, sign.pos + Vec3::Y * 0.62, sign.across, 0.2, DARK);

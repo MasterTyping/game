@@ -365,7 +365,7 @@ fn banner(ui: &mut Ui, world: &World, players: &[usize], saved: bool, k: f32) {
     let (text, about) = match world.finished {
         _ if players.is_empty() && saved => ("점프를 눌러 이어하기".to_owned(), "새로 시작: N / 패드 Y".to_owned()),
         _ if players.is_empty() => ("점프를 눌러 시작".to_owned(), "Space / Enter / 패드 A".to_owned()),
-        Some(tick) => (format!("완주! {:.1}초", tick as f32 * DT), "R 또는 Start로 다시".to_owned()),
+        Some(tick) => (format!("완주! {:.1}초", tick as f32 * DT), "자란 그대로 다시: R / Start".to_owned()),
         None => {
             // 둘이 할 수 있다는 것을 처음 잠깐 알려 준다.
             if players.len() == 1 && world.tick < 600 {
