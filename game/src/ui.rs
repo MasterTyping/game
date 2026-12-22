@@ -100,6 +100,13 @@ pub enum Icon {
     WandGiant,
     WandHopper,
     WandStar,
+    WandGust,
+    WandMagnet,
+    WandRoot,
+    Gear,
+    Sound,
+    Screen,
+    Exit,
 }
 
 pub struct Ui {

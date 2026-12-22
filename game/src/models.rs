@@ -154,7 +154,8 @@ pub fn scenery(level: &Level) -> Vec<Instance> {
         }
         // 달리는 길을 가리지 않게 가장자리에만 심는다.
         rig.material = GRASS;
-        for i in 0..(length / 2.5) as u32 {
+        let green = level.floor.as_ref().is_none_or(|f| theme(f.place).green);
+        for i in 0..if green { (length / 2.5) as u32 } else { 0 } {
             for side in [-1.0, 1.0] {
                 let at = [side * (b.half.x - 0.3 - next() * 0.3), b.half.y, -b.half.z + 1.0 + i as f32 * 2.5 + next()];
                 let [x, y, z] = at;
@@ -651,6 +652,12 @@ pub fn actors(
     if let Some(floor) = &world.level.floor {
         treasures(&mut out, world, floor, time);
         dangers(&mut out, world, floor, t, time);
+        match floor.place {
+            Place::Clock => clock::alive(&mut out, time),
+            Place::Crystal => crystal::alive(&mut out, time),
+            Place::Heart => heart::alive(&mut out, time),
+            _ => {}
+        }
         hints(&mut out, world, world.party.has(Ware::Lens), time);
     }
     fruits(&mut out, world, time);

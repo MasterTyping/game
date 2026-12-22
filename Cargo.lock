@@ -492,10 +492,12 @@ dependencies = [
  "glam",
  "gltf",
  "image",
+ "libloading",
  "pollster",
  "serde_json",
  "sim",
  "wgpu",
+ "windows-sys 0.61.2",
  "winit",
 ]
 

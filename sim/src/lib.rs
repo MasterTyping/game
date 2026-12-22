@@ -339,7 +339,7 @@ impl Player {
                 self.jump_rising = true;
                 self.flip = FLIP_TICKS;
             }
-            self.pounding |= special_pressed && self.special == Special::Strength;
+            self.pounding |= special_pressed && self.special == Special::Strength && self.hook.is_none();
         }
         let pounding = self.pounding;
         if pounding {

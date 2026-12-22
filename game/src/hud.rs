@@ -13,7 +13,7 @@ use crate::settings::{STEPS, Settings};
 use crate::ui::{Align, Icon, Skin, Ui, project};
 
 /// 머그샷. 순서는 아래 번호와 같아야 한다.
-pub const PICTURES: [&[u8]; 11] = [
+pub const PICTURES: [&[u8]; 19] = [
     include_bytes!("../assets/portraits/one.png"),
     include_bytes!("../assets/portraits/one_happy.png"),
     include_bytes!("../assets/portraits/two.png"),
@@ -25,6 +25,14 @@ pub const PICTURES: [&[u8]; 11] = [
     include_bytes!("../assets/portraits/bird.png"),
     include_bytes!("../assets/portraits/one_hurt.png"),
     include_bytes!("../assets/portraits/two_hurt.png"),
+    include_bytes!("../assets/portraits/palang.png"),
+    include_bytes!("../assets/portraits/palang_happy.png"),
+    include_bytes!("../assets/portraits/toad.png"),
+    include_bytes!("../assets/portraits/toad_happy.png"),
+    include_bytes!("../assets/portraits/queen.png"),
+    include_bytes!("../assets/portraits/queen_happy.png"),
+    include_bytes!("../assets/portraits/cloud.png"),
+    include_bytes!("../assets/portraits/cloud_happy.png"),
 ];
 const CAT: usize = 7;
 const HURT: usize = 9;
@@ -209,9 +217,9 @@ fn wand(weapon: usize) -> Icon {
         Icon::WandGiant,
         Icon::WandHopper,
         Icon::WandStar,
-        Icon::Breath,
-        Icon::Power,
-        Icon::Vigor,
+        Icon::WandGust,
+        Icon::WandMagnet,
+        Icon::WandRoot,
     ][weapon]
 }
 
@@ -230,12 +238,18 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, k: f32) {
     let dot = |ui: &mut Ui, p: Vec3, wide: f32, color: u32| {
         ui.rect(spot(p) - wide * k / 2.0, Vec2::splat(wide * k), rgba(color, 1.0), wide * k / 2.0);
     };
+    let ground = match floor.place {
+        Place::Hub | Place::Garden => 0x6fae58,
+        Place::Clock => 0xc98f4e,
+        Place::Crystal => 0x5fb5a8,
+        Place::Heart => 0x7a6aa8,
+    };
     // 상점은 찾기 전까지 지도에 그리지 않는다.
     for (n, pair) in floor.edges.windows(2).enumerate() {
         let (a, b) = (spot(Vec3::new(pair[0], 0.0, -DEPTH)), spot(Vec3::new(pair[1], 0.0, DEPTH)));
         let (a, wide) = (a + 1.5 * k, b - a - 3.0 * k);
         if floor.visited[n] {
-            ui.rect(a, wide, rgba(if floor.rest == Some(n) { 0xb98a5a } else { 0x6fae58 }, 1.0), 6.0 * k);
+            ui.rect(a, wide, rgba(if floor.rest == Some(n) { 0xb98a5a } else { ground }, 1.0), 6.0 * k);
         } else if floor.rest != Some(n) {
             ui.rect(a, wide, rgba(0x6d6680, 0.6), 6.0 * k);
             ui.text("?", a + Vec2::new(wide.x / 2.0, 18.0 * k), 24.0 * k, rgba(CREAM, 0.6), Align::Center);
@@ -380,16 +394,18 @@ fn talk(ui: &mut Ui, world: &World, k: f32) {
         Speaker::Two => ("2P", 2),
         Speaker::Keeper => ("모리", 4),
         Speaker::Shadow => ("???", 6),
-        Speaker::Boss(Place::Garden) => ("팔랑", 6),
-        Speaker::Boss(Place::Clock) => ("째깍", 6),
-        Speaker::Boss(Place::Crystal) => ("반짝", 6),
-        Speaker::Boss(_) => ("바람 도둑", 6),
+        Speaker::Boss(Place::Garden) => ("팔랑", 11),
+        Speaker::Boss(Place::Clock) => ("째깍", 13),
+        Speaker::Boss(Place::Crystal) => ("반짝", 15),
+        // 이기기 전에는 두건 속을 보여 주지 않는다.
+        Speaker::Boss(_) if world.level.floor.as_ref().and_then(|f| f.boss.as_ref()).is_some_and(|b| b.hp > 0.0) => ("바람 도둑", 6),
+        Speaker::Boss(_) => ("바람 도둑", 17),
     };
     let size = Vec2::new(1040.0, 196.0) * k;
     let at = Vec2::new((ui.size.x - size.x) / 2.0, ui.size.y - size.y - 24.0 * k);
     ui.frame(Skin::Paper, at, size, 3.0 * k, Vec4::ONE);
     // 머그샷은 상자보다 조금 크게 두어 튀어나와 보인다.
-    portrait(ui, picture + usize::from(line.happy && picture < 6), at + Vec2::new(38.0, -38.0) * k, 192.0 * k, 3.0 * k);
+    portrait(ui, picture + usize::from(line.happy && picture != 6), at + Vec2::new(38.0, -38.0) * k, 192.0 * k, 3.0 * k);
     let text = at + Vec2::new(256.0, 0.0) * k;
     title(ui, name, text + Vec2::new(90.0, -34.0) * k, 24.0 * k, 180.0 * k, k);
     ui.wrapped(line.text, text + Vec2::new(8.0, 44.0) * k, 730.0 * k, 28.0 * k, rgba(INK, 1.0), talk.shown());
@@ -455,11 +471,11 @@ fn row(world: &World, settings: &Settings, i: usize, choice: Choice) -> (Icon, &
             (icon, STATS[stat as usize].1, format!("+{}", world.heroes[i].stat(stat)))
         }
         Choice::Drain => (Icon::Clock, "체력이 저절로 줄기", on(world.drain)),
-        Choice::Music => (Icon::Star, "음악", level(settings.music)),
-        Choice::Effects => (Icon::WandPlain, "효과음", level(settings.effects)),
-        Choice::Screen => (Icon::Arrow, "전체 화면", on(settings.full)),
+        Choice::Music => (Icon::Sound, "음악", level(settings.music)),
+        Choice::Effects => (Icon::Gear, "효과음", level(settings.effects)),
+        Choice::Screen => (Icon::Screen, "전체 화면", on(settings.full)),
         Choice::Home => (Icon::Home, "안뜰로 돌아가기", String::new()),
-        Choice::Quit => (Icon::Door, "저장하고 끝내기", String::new()),
+        Choice::Quit => (Icon::Exit, "저장하고 끝내기", String::new()),
     }
 }
 

@@ -9,7 +9,7 @@ use crate::rpg::{Hero, Party, WEAPONS, Ware};
 use crate::story::Scene;
 
 /// 저장 형식이나 층의 배치가 바뀌면 올린다. 다른 판의 파일은 읽지 않는다.
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct Save {

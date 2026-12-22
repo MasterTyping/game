@@ -9,6 +9,7 @@ mod render;
 mod save;
 mod settings;
 mod shapes;
+mod sound;
 mod ui;
 
 use std::collections::HashSet;
@@ -21,9 +22,12 @@ use glam::{Vec2, Vec3};
 use render::{Frame, Instance, Renderer};
 use ui::Ui;
 use settings::Settings;
+use sound::{Effect, Sound, Track};
 use sim::castle::{PLACES, Place};
 use sim::level::Level;
-use sim::{Choice, DT, Input, World};
+use sim::rpg::Event;
+use sim::story::Speaker;
+use sim::{Choice, DT, Input, Player, State, World};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::{ElementState, WindowEvent};
@@ -84,6 +88,7 @@ struct App {
     /// 시연과 시험 코스는 저장하지 않는다.
     slot: Option<save::Slot>,
     settings: Settings,
+    sound: Option<Sound>,
     /// 메뉴에서 끝내기를 골랐다.
     quit: bool,
     started: Instant,
@@ -246,7 +251,9 @@ impl App {
 
     /// 규칙을 한 틱 진행하고 동작을 맞춘다.
     fn tick(&mut self) {
+        let before = Before::of(&self.world);
         self.world.step([self.input(0), self.input(1)]);
+        self.hear(&before);
         for (choice, by) in std::mem::take(&mut self.world.wishes) {
             if choice == Choice::Quit {
                 self.quit = true;
@@ -277,6 +284,15 @@ impl App {
                 animator.tick(&self.casts[i], p, carrying, won);
             }
         }
+    }
+
+    fn hear(&self, before: &Before) {
+        let Some(sound) = &self.sound else { return };
+        // 귀는 크기를 곱으로 느끼므로 제곱해야 단계가 고르게 들린다.
+        let loud = |level: i32| (level as f32 / settings::STEPS as f32).powi(2);
+        sound.volume(loud(self.settings.music), loud(self.settings.effects));
+        sound.music(track(&self.world));
+        effects(before, &self.world).into_iter().for_each(|effect| sound.play(effect));
     }
 
     /// 그릴 것을 모은다. `t`는 두 틱 사이의 위치다.
@@ -419,6 +435,111 @@ impl ApplicationHandler for App {
     }
 }
 
+/// 소리로 알릴 변화를 찾으려고 틱 전에 적어 두는 것.
+struct Before {
+    place: Place,
+    tick: u32,
+    players: [Option<Player>; 2],
+    menu: Option<[usize; 2]>,
+    fighting: bool,
+    key: bool,
+    /// 켜진 스위치와 움직인 문의 수.
+    switches: usize,
+    gates: usize,
+}
+
+impl Before {
+    fn of(world: &World) -> Self {
+        let floor = world.level.floor.as_ref();
+        Self {
+            place: world.place(),
+            tick: world.tick,
+            players: world.players.clone(),
+            menu: world.menu,
+            fighting: floor.is_some_and(|f| f.fighting().is_some()),
+            key: floor.is_some_and(|f| f.key.is_some()),
+            switches: world.level.switches.iter().filter(|s| s.on_until > world.tick).count(),
+            gates: world.level.gates.iter().filter(|g| g.t > 0.0).count(),
+        }
+    }
+}
+
+fn track(world: &World) -> Track {
+    let fighting = world.level.floor.as_ref().is_some_and(|f| f.fighting().is_some());
+    match world.place() {
+        _ if world.players.iter().all(Option::is_none) => Track::Title,
+        Place::Heart if world.finished.is_some() => Track::Ending,
+        Place::Heart if fighting => Track::Finale,
+        _ if fighting => Track::Boss,
+        Place::Hub => Track::Hub,
+        Place::Garden => Track::Garden,
+        Place::Clock => Track::Clock,
+        Place::Crystal => Track::Crystal,
+        Place::Heart => Track::Heart,
+    }
+}
+
+fn effects(before: &Before, world: &World) -> Vec<Effect> {
+    let now = Before::of(world);
+    if now.place != before.place {
+        return vec![Effect::Portal];
+    }
+    let mut heard = vec![];
+    if let Some(talk) = world.talk.as_ref().filter(|t| t.ticks % 6 == 1 && !t.typed()) {
+        heard.push(Effect::Talk(match talk.line().who {
+            Speaker::One => 0,
+            Speaker::Two => 1,
+            Speaker::Keeper => 2,
+            Speaker::Shadow => 3,
+            Speaker::Boss(_) => 4,
+        }));
+    }
+    if now.menu != before.menu {
+        heard.push(Effect::Select);
+    }
+    // 멈춘 동안에는 지난 틱의 일이 그대로 남아 있으므로 다시 듣지 않는다.
+    if now.tick == before.tick {
+        return heard;
+    }
+    heard.extend(world.notices.iter().filter(|n| n.tick == now.tick).map(|n| match n.event {
+        Event::Pop(_) => Effect::Pop,
+        Event::Damage(_) => Effect::Hit,
+        Event::Weak(_) => Effect::Weak,
+        Event::Fanfare => Effect::Fanfare,
+        Event::Hurt(_) => Effect::Hurt,
+        Event::Heal(_) => Effect::Heal,
+        Event::LevelUp => Effect::LevelUp,
+        Event::Pick if before.key && !now.key => Effect::Key,
+        Event::Pick => Effect::Coin,
+        Event::Bought => Effect::Buy,
+        Event::Saved => Effect::Save,
+    }));
+    let changes = [
+        (now.fighting && !before.fighting, Effect::BossAppear),
+        (now.switches > before.switches, Effect::Switch),
+        (now.gates > before.gates, Effect::Gate),
+    ];
+    heard.extend(changes.into_iter().filter(|c| c.0).map(|c| c.1));
+    for (i, (old, new)) in before.players.iter().zip(&now.players).enumerate() {
+        let (Some(old), Some(new)) = (old, new) else { continue };
+        let down = |p: &Player| p.state != State::Active;
+        let changed = |p: &Player| p.rolling || p.dash > 0 || p.gliding;
+        let doubled = new.flip > old.flip;
+        let changes = [
+            (doubled, Effect::DoubleJump),
+            (!doubled && new.vel.y > 4.0 && new.vel.y - old.vel.y > 4.0, Effect::Jump),
+            (new.ground.is_some() && old.ground.is_none() && old.vel.y < -6.0, Effect::Land),
+            (new.dash > old.dash, Effect::Dash),
+            (new.cooldown > old.cooldown, Effect::Shoot(world.heroes[i].weapon)),
+            (new.hook.is_some() && old.hook.is_none(), Effect::Hook),
+            (changed(new) && !changed(old) && new.dash == 0, Effect::Transform),
+            (down(new) && !down(old), Effect::Faint),
+        ];
+        heard.extend(changes.into_iter().filter(|c| c.0).map(|c| c.1));
+    }
+    heard
+}
+
 /// 성 1층에서 시작한다. `--course`를 붙이면 앞서 만든 시험 코스를, `--place=Clock`처럼 붙이면 그 층을 연다.
 fn level() -> Level {
     let place = asked().unwrap_or(Place::Garden);
@@ -436,6 +557,10 @@ fn main() {
     let pads = Gilrs::new().inspect_err(|e| eprintln!("패드를 사용할 수 없습니다: {e}")).ok();
     let mut world = World::new(level());
     world.story = true;
+    if world.place() == Place::Heart {
+        // 이 층은 세 바람을 모두 얻은 뒤에만 들어올 수 있다.
+        [sim::rpg::GUST, sim::rpg::MAGNET, sim::rpg::ROOT].into_iter().for_each(|w| world.party.own(w));
+    }
     let slot = if demo || asked().is_some() || world.level.floor.is_none() { None } else { save::Slot::open(&mut world) };
     let casts = [(shapes::ONE, shapes::CAT), (shapes::TWO, shapes::BIRD)].map(|(kid, beast)| Cast { kid: Skeleton::load(kid), beast: Skeleton::load(beast) });
     let mut app = App {
@@ -452,6 +577,7 @@ fn main() {
         demo,
         slot,
         settings: Settings::load(),
+        sound: None,
         quit: false,
         started: Instant::now(),
         saved: Instant::now(),
@@ -470,6 +596,7 @@ fn main() {
         app.shoot(&ticks);
         return;
     }
+    app.sound = Sound::new();
     let event_loop = EventLoop::new().expect("창 시스템에 연결할 수 없습니다");
     event_loop.set_control_flow(ControlFlow::Poll);
     event_loop.run_app(&mut app).expect("이벤트 루프 오류");

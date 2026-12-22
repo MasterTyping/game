@@ -15,3 +15,10 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png"]
 pollster = "1"
 wgpu = "31"
 winit = "0.30"
+
+# 리눅스 소리는 실행할 때 libasound를 열어 쓴다. 개발용 ALSA 꾸러미가 없어도 빌드된다.
+[target.'cfg(not(windows))'.dependencies]
+libloading = "0.8"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Media_Audio"] }

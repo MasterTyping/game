@@ -1,17 +1,18 @@
 """대화창 얼굴 그림(256x256 PNG)을 64x64 도트 그림으로 만든다.
 
-python3 game/assets/pixel_faces.py 밑그림_폴더 나올_폴더
+python3 game/assets/pixel_faces.py 밑그림_폴더 나올_폴더 [이름 ...]
 
 밑그림은 portraits.py가 만든다. 옷과 털은 밑그림에서 옮기고, 표정은 여기서 한 점씩 찍는다.
+보스 셋과 두건을 벗은 바람 도둑은 밑그림 없이 여기서 모두 그린다.
 """
 
 import os
 import sys
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
-src, out = sys.argv[1:]
+src, out, *only = sys.argv[1:]
 N = 64
 
 # 모든 그림이 나눠 쓰는 색 32개. 나무, 양피지, 잎 색은 Kenney UI와 맞춘다.
@@ -228,6 +229,177 @@ def bird(g):
     stamp(g, 14, 31, ".ppp. ppppp .ppp."), stamp(g, 52, 31, ".pp. pppp .pp.")
 
 
+# ---- 밑그림 없이 그리는 얼굴
+
+def disc(x, y, wide, tall, power=2.0):
+    return np.abs((X - x) / wide) ** power + np.abs((Y - y) / tall) ** power < 1
+
+
+def poly(*points):
+    image = Image.new("1", (N, N))
+    ImageDraw.Draw(image).polygon(points, fill=1)
+    return np.asarray(image)
+
+
+def solid(g, mask, inks, by=2):
+    """테두리를 두른 덩어리. inks는 밝은 쪽, 바탕, 그늘. 빛은 왼쪽 위에서 온다."""
+    m = np.pad(mask, by, "edge")
+    g[near(mask)] = "k"
+    g[mask] = inks[1]
+    g[mask & ~m[:-2 * by, :-2 * by]] = inks[0]
+    g[mask & ~m[2 * by:, 2 * by:]] = inks[2]
+
+
+def line(g, points, ink, wide=1):
+    image = Image.new("1", (N, N))
+    ImageDraw.Draw(image).line(points, fill=1, width=wide)
+    g[np.asarray(image)] = ink
+
+
+def around(x, y, far, degrees):
+    a = np.radians(degrees)
+    return x + far * np.cos(a), y - far * np.sin(a)
+
+
+def mirror(rows):
+    return " ".join(row[::-1] for row in rows.split())
+
+
+BIG_SHUT = "..kkkkk.. .kkkkkkk. kkk...kkk kk.....kk"
+BIG_LAUGH = "kkkkkkkkkkkkkk kwwwwwwwwwwwwk kMMMMMMMMMMMMk .kMMMMMMMMMMk. .kMMppppppMMk. ..kMppppppMk.. ...kkppppkk... .....kkkk....."
+
+
+def palang(g, happy):
+    solid(g, disc(32, 66, 21, 14, 2.6), "SBB")
+    # 목 밑으로 삐져나온 짚
+    for x, low in ((21, 58), (26, 61), (32, 63), (38, 61), (43, 58)):
+        solid(g, poly((x - 4, 50), (x + 4, 50), (x + (x - 32) // 6, low)), "lyt", 1)
+    solid(g, disc(32, 51, 16, 5, 3), "ere")
+    solid(g, disc(32, 35.5, 19, 16.5, 2.4), "cdt", 3)
+    solid(g, disc(32, 20, 30, 5.7), "yta")
+    crown = poly((15, 19), (20, 7), (27, 2), (36, 1), (43, 6), (49, 19))
+    solid(g, crown, "lyt", 3)
+    band = crown & (Y > 12) & (Y < 18)
+    g[band] = "e"
+    g[band & (X > 42)] = "r"
+    for x in (22, 42):
+        if happy:
+            stamp(g, x - 4, 30, BIG_SHUT)
+        else:
+            stamp(g, x - 3, 28, ".kkkkk. kkwwkkk kkwwkkk kkkkkkk kkkkkkk kkkkkwk kkkkkkk .kkkkk.")
+    for x in (15, 45):
+        stamp(g, x, 39, ".ppp. ppppp .ppp.")
+    # 다문 입은 꿰맨 실이다.
+    if happy:
+        stamp(g, 25, 42, BIG_LAUGH)
+    else:
+        stamp(g, 22, 41, "k..................k kk................kk .kk..k........k..kk. ..kkkkkkkkkkkkkkkk.. ....kk........kk.... .....k........k.....")
+    solid(g, poly((29, 36), (31, 35), (42, 39), (42, 40), (31, 41), (29, 39)), "ygu", 1)
+    # 바람개비는 웃을 때 돈다.
+    for x, start in ((11, 60 if happy else 90), (53, 30 if happy else 0)):
+        for k, inks in enumerate(("per", "lyt", "LGD", "wcd")):
+            a = start + 90 * k
+            solid(g, poly((x, 53), around(x, 53, 11, a), around(x, 53, 9, a + 58)), inks, 1)
+        solid(g, disc(x, 53, 2.4, 2.4), "wyt", 1)
+
+
+def toad(g, happy):
+    # 등에 꽂힌 태엽 열쇠가 머리 위로 보인다.
+    solid(g, poly((30, 6), (34, 6), (34, 24), (30, 24)), "bss", 1)
+    for x in (23, 41):
+        solid(g, disc(x, 7, 7.4, 5.8), "wbs")
+        oval(g, x, 7, 4, 2.8, "k"), oval(g, x, 7, 3, 1.8, "h")
+    solid(g, disc(32, 63, 25, 14, 3), "yta")
+    solid(g, disc(32, 41, 29, 17, 2.4), "lyt", 3)
+    for x in (17, 47):
+        dial = disc(x, 24, 10, 10)
+        solid(g, disc(x, 24, 13.3, 13.3), "yta")
+        g[near(dial)] = "k"
+        g[dial] = "c"
+        g[dial & ~disc(x + 1, 25, 10, 10)] = "d"
+        for a in range(0, 360, 90):
+            tx, ty = around(x, 24, 8, a)
+            g[round(ty), round(tx)] = "a"
+        # 눈동자에서 시곗바늘이 나온다. 웃으면 두 바늘이 처져 눈웃음이 된다.
+        if happy:
+            line(g, [(x - 6, 27), (x, 21), (x + 6, 27)], "k", 3)
+        else:
+            line(g, [(x, 24), (x, 16)], "r", 2), line(g, [(x, 24), (x + 7, 24)], "r", 2)
+            g[disc(x, 24.5, 4.8, 5.3)] = "k"
+            stamp(g, x - 2, 21, "ww. ww. ... ... ..w")
+    for x in (7, 52):
+        stamp(g, x, 40, ".eee. eeeee .eee.")
+    if happy:
+        mouth = disc(32, 43, 17, 12) & (Y > 42)
+        solid(g, mouth, "MMM")
+        g[mouth & disc(32, 55, 10, 6)] = "p"
+    else:
+        line(g, [(13, 42), (17, 46), (25, 48), (39, 48), (47, 46), (51, 42)], "k", 2)
+    for x in (28, 34):
+        stamp(g, x, 38, "aa")
+    # 배의 덧판을 문 나사못
+    for x in (15, 45):
+        stamp(g, x, 57, ".kk. klyk kyak .kk.")
+
+
+def queen(g, happy):
+    # 결정처럼 가운데가 꺾인 꽃잎 깃
+    for far, inks, turns in ((31, "bIP", (12, 168, -24, 204, -60, 240)), (27, "wpe", (-6, 186, -42, 222, -90))):
+        for a in turns:
+            tip, middle = around(32, 38, far, a), around(32, 38, far - 14, a)
+            half = [around(32, 38, far - back, a + wide) for back, wide in ((12, 21), (6, 17), (2, 8))]
+            solid(g, poly((32, 38), *half, tip, *(around(32, 38, far - back, a - wide) for back, wide in ((2, 8), (6, 17), (12, 21)))), inks[1:2] + inks[1:], 1)
+            g[poly(middle, *half, tip)] = inks[0]
+    # 뒷머리와 얼굴
+    solid(g, disc(32, 31, 19.5, 17, 2.3), "IPV")
+    solid(g, disc(32, 36, 16, 14.8, 2.2), "wcf", 2)
+    solid(g, poly((14, 35), (14, 22), (32, 17), (36, 21), (24, 26), (18, 37)), "IPP", 1)
+    solid(g, poly((50, 35), (50, 22), (37, 18), (36, 21), (42, 26), (46, 37)), "PPV", 1)
+    for points in (((18, 21), (11, 9), (24, 14)), ((46, 21), (53, 9), (40, 14)), ((22, 20), (22, 4), (31, 14)), ((42, 20), (42, 4), (33, 14)), ((26, 20), (32, 0), (38, 20))):
+        solid(g, poly(*points), "wAQ", 1)
+    solid(g, poly((16, 19), (32, 16), (48, 19), (48, 22), (32, 19), (16, 22)), "lyt", 1)
+    solid(g, poly((32, 14), (35, 18), (32, 22), (29, 18)), "wpe", 1)
+    # 속눈썹이 긴 눈을 반쯤 내리깔아 새침하다.
+    if happy:
+        lash = "....kkkk.. ..kkkkkkk. .kkk...kkk k.kk....kk .k........"
+    else:
+        lash = "k..kkkkkk. .kkIIIIIkk kkkIIIIIkk .kkkkkkkkk ..kwPwwPk. ..kwPPPPk. ...kPIIPk. ....kkkk.."
+    stamp(g, 18, 30, lash), stamp(g, 36, 30, mirror(lash))
+    stamp(g, 18, 40, ".ppp. ppppp .ppp."), stamp(g, 41, 40, ".ppp. ppppp .ppp.")
+    if happy:
+        stamp(g, 27, 41, LAUGH)
+    else:
+        # 한쪽 입꼬리만 올린다.
+        stamp(g, 28, 42, "........k kk.....kk .kkkkkkk. ..rrrr...")
+
+
+def cloud(g, happy):
+    # 벗어 내린 두건은 shadow의 망토와 같은 색이다.
+    solid(g, disc(32, 53, 27, 9, 2.4), "PVV")
+    solid(g, disc(32, 68, 25, 17, 2.4), "IPV")
+    puffs = [(14, 35, 9.5), (50, 35, 9.5), (18, 23, 10.5), (46, 23, 10.5), (32, 18, 12.5), (21, 43, 9.5), (43, 43, 9.5), (32, 37, 16)]
+    solid(g, np.any([disc(x, y, r, r) for x, y, r in puffs], 0), "wwb", 3)
+    # 정수리의 소용돌이도 망토에 스치던 바람과 같다.
+    solid(g, disc(37, 8, 7.4, 7.4), "wwb", 1)
+    stamp(g, 33, 4, "..QQQ.. .Q...Q. Q..Q..Q Q.Q...Q Q..QQQ. .Q..... ..QQ...")
+    for x in (22, 42):
+        if happy:
+            stamp(g, x - 4, 31, BIG_SHUT)
+        else:
+            stamp(g, x - 4, 29, "..TTTTT.. .TTTTTTT. TTwwwTTTT TTwwwTTTT TTwwwTTTT TTTTTTTTT TQQQQQQQT TQAAAAwAT .TAAAAAT. ..TTTTT..")
+    stamp(g, 12, 39, ".pppp. pppppp .pppp."), stamp(g, 46, 39, ".pppp. pppppp .pppp.")
+    if happy:
+        stamp(g, 27, 40, LAUGH)
+    else:
+        # 눈썹이 처지고 입이 작아 수줍다.
+        stamp(g, 17, 24, "....SSS ..SSS.. SS....."), stamp(g, 40, 24, "SSS.... ..SSS.. .....SS")
+        stamp(g, 30, 43, ".kk. k..k")
+    # 수줍을 때는 두 손을 모으고, 웃을 때는 든다.
+    for x, y in ((8, 52), (56, 52)) if happy else ((26, 57), (38, 57)):
+        solid(g, disc(x, y, 6.5, 5.5), "wwb", 1)
+
+
+
 PLAIN = ((0, 0), (N, N))
 KID = ((0, 0), (40, 29), (56, 55), (64, 64))
 ONE = "nmspeQTAcb"
@@ -247,9 +419,18 @@ FACES = {
     "shadow": ("Ib", "VPInA", PLAIN, {}, shadow),
     "cat": ("Ll", "nmoMtacd", PLAIN, {}, cat),
     "bird": ("yl", "BSPIVgulwcn", PLAIN, {}, bird),
+    "palang": ("yl", "", PLAIN, {}, lambda g: palang(g, False)),
+    "palang_happy": ("yl", "", PLAIN, {}, lambda g: palang(g, True)),
+    "toad": ("uh", "", PLAIN, {}, lambda g: toad(g, False)),
+    "toad_happy": ("uh", "", PLAIN, {}, lambda g: toad(g, True)),
+    "queen": ("pc", "", PLAIN, {}, lambda g: queen(g, False)),
+    "queen_happy": ("pc", "", PLAIN, {}, lambda g: queen(g, True)),
+    "cloud": ("Ib", "", PLAIN, {}, lambda g: cloud(g, False)),
+    "cloud_happy": ("Ib", "", PLAIN, {}, lambda g: cloud(g, True)),
 }
-for name, (back, use, rows, read, draw) in FACES.items():
-    g = trace(name, use, rows, read)
+for name in only or FACES:
+    back, use, rows, read, draw = FACES[name]
+    g = trace(name, use, rows, read) if use else np.full((N, N), " ")
     draw(g)
     g[(g == " ") & near(g != " ")] = "k"
     g[(g == " ") & ((X - 31.5) ** 2 + (Y - 31.5) ** 2 < 28 ** 2)] = back[1]
