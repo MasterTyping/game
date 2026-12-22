@@ -5,10 +5,11 @@ use sim::boss::Boss;
 use sim::castle::{DEPTH, Floor, Place};
 use sim::rpg::{Element, Event, Hero, STATS, WEAPONS, Ware};
 use sim::story::Speaker;
-use sim::{DT, World};
+use sim::{Choice, DT, MENU, World};
 
 use crate::Device;
 use crate::render::view_rects;
+use crate::settings::{STEPS, Settings};
 use crate::ui::{Align, Icon, Skin, Ui, project};
 
 /// 머그샷. 순서는 아래 번호와 같아야 한다.
@@ -28,6 +29,8 @@ pub const PICTURES: [&[u8]; 11] = [
 const CAT: usize = 7;
 const HURT: usize = 9;
 
+// shortcut: 제목이 정해지지 않아 임시로 붙였다, 정하면 저장 폴더 이름과 함께 바꾼다
+pub const TITLE: &str = "바람의 성";
 const COLORS: [u32; 2] = [0xffb52e, 0x4fc3ff];
 const INK: u32 = 0x2b2438;
 const CREAM: u32 = 0xfff8ea;
@@ -56,10 +59,20 @@ fn portrait(ui: &mut Ui, picture: usize, at: Vec2, size: f32, art: f32) {
     ui.frame(Skin::Slot, at.round() - edge, Vec2::splat(size.round() + edge * 2.0), art, Vec4::ONE);
 }
 
+/// 규칙이 모르는 것 가운데 화면에 필요한 것.
+pub struct Screen<'a> {
+    /// 이어 할 기록이 있는지.
+    pub saved: bool,
+    pub settings: &'a Settings,
+    /// 시작 화면에서도 흐르는 초.
+    pub clock: f32,
+}
+
 /// 화면마다 눈과 바라보는 곳은 `Frame::views`와 같다.
-pub fn draw(ui: &mut Ui, world: &World, views: &[(Vec3, Vec3)], t: f32, devices: [Option<Device>; 2], beasts: [bool; 2], saved: bool) {
+pub fn draw(ui: &mut Ui, world: &World, views: &[(Vec3, Vec3)], t: f32, devices: [Option<Device>; 2], beasts: [bool; 2], app: Screen) {
     let k = scale(ui);
     let players: Vec<usize> = (0..2).filter(|&i| world.players[i].is_some()).collect();
+    let hidden = world.finished.is_some() && world.place() == Place::Heart && world.talk.is_none();
     for (n, (&(eye, target), (at, size))) in views.iter().zip(view_rects(ui.size, views.len())).enumerate() {
         let spot = |point| project(eye, target, at, size, point);
         let inside = |p: &Vec2| (at.x..at.x + size.x).contains(&p.x) && (at.y..at.y + size.y).contains(&p.y);
@@ -76,11 +89,11 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Vec3, Vec3)], t: f32, devices:
         let middle = Vec2::new(ui.size.x / 2.0 - 2.0 * k, 0.0);
         ui.rect(middle, Vec2::new(4.0 * k, ui.size.y), rgba(INK, 1.0), 0.0);
     }
-    for &i in &players {
+    for &i in players.iter().filter(|_| !hidden) {
         status(ui, world, i, beasts[i], k);
     }
     match &world.level.floor {
-        _ if players.is_empty() => {}
+        _ if players.is_empty() || hidden => {}
         Some(floor) => {
             map(ui, world, floor, k);
             if let Some(boss) = floor.fighting().filter(|_| world.menu.is_none() && world.talk.is_none()) {
@@ -92,9 +105,13 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Vec3, Vec3)], t: f32, devices:
     if world.talk.is_some() {
         talk(ui, world, k);
     } else if world.menu.is_some() {
-        menu(ui, world, devices, k);
+        menu(ui, world, devices, app.settings, k);
+    } else if players.is_empty() {
+        opening(ui, app.saved, app.clock, k);
+    } else if let Some(time) = world.finished.filter(|_| world.place() == Place::Heart) {
+        credits(ui, world, world.since(time), k);
     } else {
-        banner(ui, world, &players, saved, k);
+        banner(ui, world, &players, k);
     }
 }
 
@@ -383,16 +400,16 @@ fn talk(ui: &mut Ui, world: &World, k: f32) {
     }
 }
 
-fn menu(ui: &mut Ui, world: &World, devices: [Option<Device>; 2], k: f32) {
+fn menu(ui: &mut Ui, world: &World, devices: [Option<Device>; 2], settings: &Settings, k: f32) {
     let Some(rows) = world.menu else { return };
     ui.rect(Vec2::ZERO, ui.size, rgba(INK, 0.55), 0.0);
     let players: Vec<usize> = (0..2).filter(|&i| world.players[i].is_some()).collect();
-    let size = Vec2::new(540.0, 470.0) * k;
+    let size = Vec2::new(540.0, 640.0) * k;
     let gap = 24.0 * k;
     let left = (ui.size.x - size.x * players.len() as f32 - gap * (players.len() - 1) as f32) / 2.0;
     for (n, &i) in players.iter().enumerate() {
         let hero = &world.heroes[i];
-        let at = Vec2::new(left + (size.x + gap) * n as f32, (ui.size.y - size.y) / 2.0 + 30.0 * k);
+        let at = Vec2::new(left + (size.x + gap) * n as f32, (ui.size.y - size.y) / 2.0);
         ui.frame(Skin::Paper, at, size, 3.0 * k, Vec4::ONE);
         portrait(ui, i * 2 + usize::from(hero.points > 0), at + Vec2::new(38.0, 38.0) * k, 80.0 * k, 2.0 * k);
         ui.text(&format!("{}P  레벨 {}", i + 1, world.party.level), at + Vec2::new(142.0, 30.0) * k, 28.0 * k, rgba(INK, 1.0), Align::Left);
@@ -400,32 +417,119 @@ fn menu(ui: &mut Ui, world: &World, devices: [Option<Device>; 2], k: f32) {
         let weapon = &WEAPONS[hero.weapon];
         let about = format!("{}: {}", weapon.name, weapon.about);
         ui.text(&about, at + Vec2::new(142.0, 97.0) * k, 16.0 * k, rgba(INK, 0.8), Align::Left);
-        let row = |ui: &mut Ui, n: usize, icon: Icon, name: &str, about: &str, value: &str| {
-            let at = at + Vec2::new(36.0, 146.0 + n as f32 * 62.0) * k;
-            let chosen = rows[i] == n;
-            ui.frame(if chosen { Skin::Chosen } else { Skin::Plate }, at, Vec2::new(468.0, 56.0) * k, 2.0 * k, Vec4::ONE);
-            ui.icon(icon, at + Vec2::new(14.0, 12.0) * k, dots(16.0, 2.0 * k), Vec4::ONE);
-            ui.text(name, at + Vec2::new(58.0, 8.0) * k, 21.0 * k, rgba(INK, 1.0), Align::Left);
-            ui.text(about, at + Vec2::new(58.0, 32.0) * k, 15.0 * k, rgba(INK, 0.75), Align::Left);
-            ui.text(value, at + Vec2::new(450.0, 15.0) * k, 24.0 * k, rgba(INK, 1.0), Align::Right);
-        };
-        for (n, (stat, name, about)) in STATS.iter().enumerate() {
-            let icon = [Icon::Power, Icon::Vigor, Icon::Breath][n];
-            row(ui, n, icon, name, about, &format!("+{}", hero.stat(*stat)));
+        for (n, &choice) in MENU.iter().enumerate() {
+            let at = at + Vec2::new(36.0, 142.0 + n as f32 * 46.0) * k;
+            let (icon, name, value) = row(world, settings, i, choice);
+            let idle = choice == Choice::Home && !world.can_go_home();
+            let ink = rgba(INK, if idle { 0.4 } else { 1.0 });
+            ui.frame(if rows[i] == n { Skin::Chosen } else { Skin::Plate }, at, Vec2::new(468.0, 42.0) * k, 2.0 * k, Vec4::ONE);
+            ui.icon(icon, at + Vec2::new(14.0, 5.0) * k, dots(16.0, 2.0 * k), Vec4::ONE.with_w(ink.w));
+            ui.text(name, at + Vec2::new(58.0, 10.0) * k, 20.0 * k, ink, Align::Left);
+            ui.text(&value, at + Vec2::new(450.0, 10.0) * k, 20.0 * k, ink, Align::Right);
         }
-        row(ui, STATS.len(), Icon::Clock, "체력이 저절로 줄기", "끄면 느긋하게 둘러볼 수 있다 (둘 다 적용)", if world.drain { "켬" } else { "끔" });
+        // 고른 줄의 설명만 보여 주어 글이 많아 보이지 않게 한다.
+        let about = match MENU[rows[i]] {
+            Choice::Home if !world.can_go_home() => "안뜰에 가 본 뒤부터 쓸 수 있다",
+            Choice::Home if world.sure[i] => "한 번 더 누르면 돌아간다. 이 층에서 한 일은 사라진다",
+            Choice::Quit if world.sure[i] => "한 번 더 누르면 저장하고 끝낸다",
+            Choice::Stat(stat) => STATS[stat as usize].2,
+            Choice::Drain => "끄면 느긋하게 둘러볼 수 있다 (둘 다 적용)",
+            Choice::Music | Choice::Effects => "왼쪽과 오른쪽으로 조절한다",
+            Choice::Screen => "창과 전체 화면을 바꾼다",
+            Choice::Home => "층을 그만두고 다른 층을 고른다",
+            Choice::Quit => "지금까지 한 일을 저장하고 끝낸다",
+        };
+        ui.text(about, at + Vec2::new(270.0, 562.0) * k, 17.0 * k, rgba(0x9a4b12, 1.0), Align::Center);
         let b = buttons(devices[i]);
-        let help = format!("위아래: 고르기   {}: 올리기   {}: 닫기", b.jump, b.menu);
-        ui.text(&help, at + Vec2::new(270.0, 410.0) * k, 16.0 * k, rgba(INK, 0.75), Align::Center);
+        let help = format!("위아래: 고르기   {}: 누르기   {}: 닫기", b.jump, b.menu);
+        ui.text(&help, at + Vec2::new(270.0, 590.0) * k, 16.0 * k, rgba(INK, 0.75), Align::Center);
+    }
+}
+
+fn row(world: &World, settings: &Settings, i: usize, choice: Choice) -> (Icon, &'static str, String) {
+    let on = |on: bool| if on { "켬" } else { "끔" }.to_owned();
+    let level = |v: i32| if v == 0 { "끔".to_owned() } else { format!("{v} / {STEPS}") };
+    match choice {
+        Choice::Stat(stat) => {
+            let icon = [Icon::Power, Icon::Vigor, Icon::Breath][stat as usize];
+            (icon, STATS[stat as usize].1, format!("+{}", world.heroes[i].stat(stat)))
+        }
+        Choice::Drain => (Icon::Clock, "체력이 저절로 줄기", on(world.drain)),
+        Choice::Music => (Icon::Star, "음악", level(settings.music)),
+        Choice::Effects => (Icon::WandPlain, "효과음", level(settings.effects)),
+        Choice::Screen => (Icon::Arrow, "전체 화면", on(settings.full)),
+        Choice::Home => (Icon::Home, "안뜰로 돌아가기", String::new()),
+        Choice::Quit => (Icon::Door, "저장하고 끝내기", String::new()),
+    }
+}
+
+/// 게임 이름과 시작하는 방법.
+fn opening(ui: &mut Ui, saved: bool, time: f32, k: f32) {
+    let middle = ui.size.x / 2.0;
+    ui.rect(Vec2::ZERO, ui.size, rgba(INK, 0.22), 0.0);
+    // 글자마다 다르게 떠다니는 큰 제목
+    let letters: Vec<char> = TITLE.chars().collect();
+    let size = 112.0 * k;
+    let wide = ui.width(TITLE, size);
+    let mut x = middle - wide / 2.0;
+    for (n, c) in letters.iter().enumerate() {
+        let letter = c.to_string();
+        let lift = (time * 1.8 + n as f32 * 0.8).sin() * 7.0 * k;
+        let color = [GOLD, 0xff9f6a, 0x8fe3ff, 0xa6e86a][n % 4];
+        let at = Vec2::new(x, 118.0 * k + lift);
+        ui.text(&letter, at + Vec2::splat(6.0 * k), size, rgba(INK, 0.5), Align::Left);
+        x += outlined(ui, &letter, at, size, rgba(color, 1.0), Align::Left);
+    }
+    title(ui, "비눗방울과 두 아이의 모험", Vec2::new(middle, 262.0 * k), 24.0 * k, 420.0 * k, k);
+    let size = Vec2::new(620.0, 190.0) * k;
+    let at = Vec2::new(middle - size.x / 2.0, 430.0 * k);
+    ui.frame(Skin::Paper, at, size, 3.0 * k, Vec4::ONE);
+    let blink = 0.65 + (time * 4.0).sin() * 0.35;
+    let start = if saved { "점프를 눌러 이어하기" } else { "점프를 눌러 시작" };
+    ui.text(start, at + Vec2::new(310.0, 34.0) * k, 34.0 * k, rgba(INK, blink), Align::Center);
+    ui.text("1P Space   2P Enter   패드 A", at + Vec2::new(310.0, 84.0) * k, 20.0 * k, rgba(INK, 0.85), Align::Center);
+    ui.text("혼자서도 되고, 언제든 둘이 할 수 있다", at + Vec2::new(310.0, 112.0) * k, 17.0 * k, rgba(INK, 0.7), Align::Center);
+    let other = if saved { "N / 패드 Y: 새로 시작   Esc: 끝내기" } else { "Esc: 끝내기" };
+    ui.text(other, at + Vec2::new(310.0, 142.0) * k, 17.0 * k, rgba(0x9a4b12, 1.0), Align::Center);
+}
+
+/// 마지막 층을 깬 뒤 올라가는 이름들.
+fn credits(ui: &mut Ui, world: &World, seconds: f32, k: f32) {
+    ui.rect(Vec2::ZERO, ui.size, rgba(INK, (seconds * 0.4).min(0.72)), 0.0);
+    let middle = ui.size.x / 2.0;
+    let time = format!("걸린 시간 {}   레벨 {}   기절 {}번", clock(world.tick), world.party.level, world.faints);
+    let lines: [(&str, f32, u32); 17] = [
+        (TITLE, 72.0, GOLD),
+        ("바람이 성으로 돌아왔다", 28.0, CREAM),
+        (&time, 22.0, CREAM),
+        ("", 40.0, CREAM),
+        ("모형과 동작", 22.0, GOLD),
+        ("LapaModels   Kilutica 3d   Quaternius", 24.0, CREAM),
+        ("", 24.0, CREAM),
+        ("화면 틀의 바탕", 22.0, GOLD),
+        ("Kenney", 24.0, CREAM),
+        ("", 24.0, CREAM),
+        ("글꼴", 22.0, GOLD),
+        ("나눔스퀘어라운드", 24.0, CREAM),
+        ("", 24.0, CREAM),
+        ("그리고", 22.0, GOLD),
+        ("이 게임을 끝까지 놀아 준 두 사람을 위해", 24.0, CREAM),
+        ("", 60.0, CREAM),
+        ("고마워요!", 56.0, GOLD),
+    ];
+    let mut y = ui.size.y - seconds * 58.0 * k;
+    for (text, size, color) in lines {
+        if (-size * k..ui.size.y).contains(&y) && !text.is_empty() {
+            outlined(ui, text, Vec2::new(middle, y), size * k, rgba(color, 1.0), Align::Center);
+        }
+        y += (size + 20.0) * k;
     }
 }
 
 /// 시작과 완주를 알린다.
-fn banner(ui: &mut Ui, world: &World, players: &[usize], saved: bool, k: f32) {
+fn banner(ui: &mut Ui, world: &World, players: &[usize], k: f32) {
     let middle = ui.size / 2.0;
     let (text, about) = match world.finished {
-        _ if players.is_empty() && saved => ("점프를 눌러 이어하기".to_owned(), "새로 시작: N / 패드 Y".to_owned()),
-        _ if players.is_empty() => ("점프를 눌러 시작".to_owned(), "Space / Enter / 패드 A".to_owned()),
         Some(tick) => (format!("완주! {:.1}초", tick as f32 * DT), match world.level.floor {
                 Some(_) => "곧 안뜰로 돌아간다".to_owned(),
                 None => "R 또는 Start로 다시".to_owned(),

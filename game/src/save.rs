@@ -82,7 +82,7 @@ impl Slot {
 }
 
 /// 쓰다가 꺼져도 예전 기록이 남게, 다 쓴 다음 이름을 바꾼다.
-fn replace(path: &Path, text: &str) -> std::io::Result<()> {
+pub fn replace(path: &Path, text: &str) -> std::io::Result<()> {
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
     }
@@ -95,7 +95,7 @@ fn replace(path: &Path, text: &str) -> std::io::Result<()> {
 }
 
 // shortcut: 게임 제목이 정해지지 않아 임시 이름을 쓴다, 제목을 정하면 출시 전에 바꾼다
-fn folder() -> Option<PathBuf> {
+pub fn folder() -> Option<PathBuf> {
     let var = |name| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
     let base = if cfg!(windows) { var("APPDATA") } else { var("XDG_DATA_HOME").or_else(|| Some(var("HOME")?.join(".local/share"))) };
     Some(base?.join("wind-castle"))

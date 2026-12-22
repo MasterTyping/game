@@ -7,6 +7,7 @@ mod hud;
 mod models;
 mod render;
 mod save;
+mod settings;
 mod shapes;
 mod ui;
 
@@ -16,18 +17,19 @@ use std::time::{Duration, Instant};
 
 use anim::{Animator, Cast, Skeleton};
 use gilrs::{Axis, Button, EventType, GamepadId, Gilrs};
-use glam::Vec2;
+use glam::{Vec2, Vec3};
 use render::{Frame, Instance, Renderer};
 use ui::Ui;
+use settings::Settings;
 use sim::castle::{PLACES, Place};
 use sim::level::Level;
-use sim::{DT, Input, World};
+use sim::{Choice, DT, Input, World};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
-use winit::window::{Window, WindowId};
+use winit::window::{Fullscreen, Window, WindowId};
 
 /// 앞, 뒤, 왼쪽, 오른쪽, 점프, 구르기, 공격, 특수 동작, 대시, 무기 바꾸기, 메뉴
 type Keys = [KeyCode; 11];
@@ -81,6 +83,10 @@ struct App {
     demo: bool,
     /// 시연과 시험 코스는 저장하지 않는다.
     slot: Option<save::Slot>,
+    settings: Settings,
+    /// 메뉴에서 끝내기를 골랐다.
+    quit: bool,
+    started: Instant,
     /// 마지막으로 저장할 것이 있는지 살핀 때.
     saved: Instant,
     last: Instant,
@@ -179,6 +185,7 @@ impl App {
                 let [up, down, left, right, jump, roll, attack, special, dash, swap, menu] =
                     KEYS[set].map(|k| self.keys.contains(&k));
                 let axis = |plus, minus| f32::from(u8::from(plus)) - f32::from(u8::from(minus));
+                let menu = menu || self.keys.contains(&KeyCode::Escape);
                 Input { stick: Vec2::new(axis(right, left), axis(up, down)), jump, roll, attack, special, dash, swap, menu }
             }
             Some(Device::Pad(id)) => {
@@ -230,9 +237,27 @@ impl App {
         }
     }
 
+    /// 창을 설정에 맞춘다.
+    fn fit(&self) {
+        if let Some(window) = &self.window {
+            window.set_fullscreen(self.settings.full.then_some(Fullscreen::Borderless(None)));
+        }
+    }
+
     /// 규칙을 한 틱 진행하고 동작을 맞춘다.
     fn tick(&mut self) {
         self.world.step([self.input(0), self.input(1)]);
+        for (choice, by) in std::mem::take(&mut self.world.wishes) {
+            if choice == Choice::Quit {
+                self.quit = true;
+                continue;
+            }
+            self.settings.change(choice, by);
+            self.settings.store();
+            if choice == Choice::Screen {
+                self.fit();
+            }
+        }
         if self.world.place() != self.place {
             self.place = self.world.place();
             self.scenery = models::scenery(&self.world.level);
@@ -265,7 +290,9 @@ impl App {
             .map(|camera| (camera.eye(), camera.target()))
             .collect();
         if views.is_empty() {
-            views.push((self.world.cameras[0].eye(), self.world.cameras[0].target()));
+            // 시작 화면에서는 층을 천천히 오가며 보여 준다.
+            let drift = Vec3::X * (20.0 - 20.0 * (self.started.elapsed().as_secs_f32() * 0.07).cos());
+            views.push((self.world.cameras[0].eye() + drift, self.world.cameras[0].target() + drift));
         }
         let time = (self.world.tick as f32 + t) * DT;
         let mut instances = self.scenery.clone();
@@ -275,7 +302,12 @@ impl App {
         instances.sort_by_key(|i| if i.color.w < 1.0 { (1, 0) } else { (0, i.shape) });
         let mut ui = Ui::new(size);
         let beasts = std::array::from_fn(|i| self.animators[i].look(&self.casts[i], t).beast);
-        hud::draw(&mut ui, &self.world, &views, t, self.devices, beasts, self.slot.as_ref().is_some_and(|s| !s.is_empty()));
+        let screen = hud::Screen {
+            saved: self.slot.as_ref().is_some_and(|s| !s.is_empty()),
+            settings: &self.settings,
+            clock: self.started.elapsed().as_secs_f32(),
+        };
+        hud::draw(&mut ui, &self.world, &views, t, self.devices, beasts, screen);
         Frame { views, instances, bones, ui: ui.quads, time }
     }
 
@@ -332,6 +364,7 @@ impl ApplicationHandler for App {
         let size = window.inner_size();
         self.renderer = Some(Renderer::new(Some(window.clone()), size.width, size.height, &hud::PICTURES));
         self.window = Some(window);
+        self.fit();
         self.last = Instant::now();
     }
 
@@ -356,7 +389,10 @@ impl ApplicationHandler for App {
                 }
                 self.keys.insert(key);
                 match key {
-                    KeyCode::Escape => event_loop.exit(),
+                    // 놀고 있을 때는 메뉴를 연다. 패드만 쓰고 있으면 키보드에는 메뉴가 없다.
+                    KeyCode::Escape if self.demo || !self.devices.iter().any(|d| matches!(d, Some(Device::Keyboard(_)))) => {
+                        event_loop.exit();
+                    }
                     KeyCode::KeyR if self.world.finished.is_some() => self.restart(),
                     KeyCode::KeyN => self.start_over(),
                     _ => {
@@ -366,7 +402,12 @@ impl ApplicationHandler for App {
                     }
                 }
             }
-            WindowEvent::RedrawRequested => self.frame(),
+            WindowEvent::RedrawRequested => {
+                self.frame();
+                if self.quit {
+                    event_loop.exit();
+                }
+            }
             _ => {}
         }
     }
@@ -410,6 +451,9 @@ fn main() {
         world,
         demo,
         slot,
+        settings: Settings::load(),
+        quit: false,
+        started: Instant::now(),
         saved: Instant::now(),
         last: Instant::now(),
         pending: 0.0,

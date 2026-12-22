@@ -118,6 +118,31 @@ pub struct Input {
     pub menu: bool,
 }
 
+/// 메뉴의 줄. 소리와 화면은 규칙이 모르므로 `World::wishes`로 넘긴다.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Choice {
+    Stat(rpg::Stat),
+    Drain,
+    Music,
+    Effects,
+    Screen,
+    /// 안뜰로 돌아간다. 층에서 한 일은 사라진다.
+    Home,
+    Quit,
+}
+
+pub const MENU: [Choice; 9] = [
+    Choice::Stat(rpg::Stat::Power),
+    Choice::Stat(rpg::Stat::Vigor),
+    Choice::Stat(rpg::Stat::Breath),
+    Choice::Drain,
+    Choice::Music,
+    Choice::Effects,
+    Choice::Screen,
+    Choice::Home,
+    Choice::Quit,
+];
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum State {
     Active,
@@ -475,8 +500,12 @@ pub struct World {
     pub party: Party,
     pub notices: Vec<Notice>,
     pub talk: Option<Talk>,
-    /// 성장 메뉴가 열려 있으면 각자 고르고 있는 줄. 마지막 줄은 `drain`이다.
+    /// 메뉴가 열려 있으면 각자 고르고 있는 `MENU`의 줄.
     pub menu: Option<[usize; 2]>,
+    /// 되돌릴 수 없는 줄을 한 번 누른 사람. 다시 누르면 실행한다.
+    pub sure: [bool; 2],
+    /// 창과 소리를 다루는 쪽에서 처리할 일. 값은 늘리면 1, 줄이면 -1이다.
+    pub wishes: Vec<(Choice, i32)>,
     /// 끄면 체력이 저절로 줄지 않는다.
     pub drain: bool,
     /// 켜면 정해진 곳에서 대화가 시작된다.
@@ -504,6 +533,8 @@ impl World {
             notices: vec![],
             talk: None,
             menu: None,
+            sure: [false; 2],
+            wishes: vec![],
             drain: true,
             story: false,
             told: vec![],
@@ -542,6 +573,11 @@ impl World {
     /// 지금 있는 층. 시험 코스는 층이 아니다.
     pub fn place(&self) -> Place {
         self.level.floor.as_ref().map_or(Place::Hub, |f| f.place)
+    }
+
+    /// 층을 깬 뒤 흐른 초.
+    pub fn since(&self, finished: u32) -> f32 {
+        (self.tick - self.entered - finished) as f32 * DT
     }
 
     /// 이 층에서 보낸 틱.
@@ -648,11 +684,17 @@ impl World {
         true
     }
 
+    /// 안뜰을 찾기 전에는 돌아갈 수 없다.
+    pub fn can_go_home(&self) -> bool {
+        self.level.floor.is_some() && self.place() != Place::Hub && self.party.cleared.contains(&Place::Garden)
+    }
+
     /// 메뉴가 열려 있으면 `true`.
     fn step_menu(&mut self, inputs: [Input; 2]) -> bool {
         let toggled = self.players.iter().zip(inputs).any(|(p, input)| p.as_ref().is_some_and(|p| input.menu && !p.held.menu));
         if toggled {
             self.menu = if self.menu.is_some() { None } else { Some([0; 2]) };
+            self.sure = [false; 2];
         }
         // 여닫는 틱에도 멈춰 있어야 메뉴 버튼이 다음 틱에 다시 눌린 것으로 보이지 않는다.
         let Some(rows) = &mut self.menu else {
@@ -661,18 +703,30 @@ impl World {
             }
             return toggled;
         };
+        let mut home = false;
         for i in 0..2 {
             let Some(held) = self.players[i].as_ref().map(|p| p.held) else { continue };
-            let tilt = |stick: Vec2| if stick.y.abs() > 0.5 { -stick.y.signum() as i32 } else { 0 };
-            if tilt(inputs[i].stick) != tilt(held.stick) {
-                rows[i] = (rows[i] as i32 + tilt(inputs[i].stick)).rem_euclid(rpg::STATS.len() as i32 + 1) as usize;
+            let tilt = |v: f32| if v.abs() > 0.5 { v.signum() as i32 } else { 0 };
+            let (now, before) = (inputs[i].stick, held.stick);
+            if tilt(now.y) != tilt(before.y) && tilt(now.y) != 0 {
+                rows[i] = (rows[i] as i32 - tilt(now.y)).rem_euclid(MENU.len() as i32) as usize;
+                self.sure[i] = false;
             }
-            if inputs[i].jump && !held.jump {
-                match rpg::STATS.get(rows[i]) {
-                    Some((stat, ..)) => _ = self.heroes[i].raise(*stat),
-                    None => self.drain = !self.drain,
-                }
+            let turned = if tilt(now.x) != tilt(before.x) { tilt(now.x) } else { 0 };
+            let pressed = inputs[i].jump && !held.jump;
+            let choice = MENU[rows[i]];
+            match choice {
+                Choice::Music | Choice::Effects if pressed || turned != 0 => self.wishes.push((choice, if pressed { 1 } else { turned })),
+                _ if !pressed => {}
+                Choice::Stat(stat) => _ = self.heroes[i].raise(stat),
+                Choice::Drain => self.drain = !self.drain,
+                Choice::Home | Choice::Quit if !self.sure[i] => self.sure[i] = true,
+                Choice::Home => home = true,
+                _ => self.wishes.push((choice, 1)),
             }
+        }
+        if home && self.can_go_home() {
+            self.enter(Place::Hub);
         }
         self.hold(inputs);
         true
@@ -1607,6 +1661,32 @@ mod tests {
         assert!(!player(&w, 0).active() && w.faints == 1);
         (0..=SOLO_BUBBLE_TICKS).for_each(|_| w.step([IDLE; 2]));
         assert!(player(&w, 0).active() && w.heroes[0].hp > 49.0 && w.heroes[0].hp <= 50.0);
+    }
+
+    #[test]
+    fn menu_asks_twice_before_leaving() {
+        let row = |choice| MENU.iter().position(|&c| c == choice).unwrap();
+        let mut w = World::new(Level::of(Place::Garden));
+        w.join(0);
+        w.step([IDLE; 2]);
+        let press = |w: &mut World, choice| {
+            w.menu = Some([row(choice); 2]);
+            w.step([Input { jump: true, ..IDLE }, IDLE]);
+            w.step([IDLE; 2]);
+        };
+        press(&mut w, Choice::Quit);
+        assert!(w.wishes.is_empty());
+        press(&mut w, Choice::Quit);
+        assert_eq!(w.wishes, [(Choice::Quit, 1)]);
+        // 정원을 깨기 전에는 안뜰로 갈 수 없다.
+        w.sure = [false; 2];
+        for _ in 0..3 {
+            press(&mut w, Choice::Home);
+        }
+        assert_eq!(w.place(), Place::Garden);
+        w.party.cleared.push(Place::Garden);
+        press(&mut w, Choice::Home);
+        assert_eq!((w.place(), w.menu), (Place::Hub, None));
     }
 
     #[test]
