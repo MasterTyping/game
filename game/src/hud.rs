@@ -10,7 +10,7 @@ use sim::{Choice, DT, MENU, World};
 use crate::Device;
 use crate::render::view_rects;
 use crate::settings::{STEPS, Settings};
-use crate::ui::{Align, Icon, Skin, Ui, project};
+use crate::ui::{Align, Icon, Skin, Ui, project, whole};
 
 /// 머그샷. 순서는 아래 번호와 같아야 한다.
 pub const PICTURES: [&[u8]; 19] = [
@@ -34,7 +34,7 @@ pub const PICTURES: [&[u8]; 19] = [
     include_bytes!("../assets/portraits/cloud.png"),
     include_bytes!("../assets/portraits/cloud_happy.png"),
 ];
-const CAT: usize = 7;
+pub const CAT: usize = 7;
 const HURT: usize = 9;
 
 // shortcut: 제목이 정해지지 않아 임시로 붙였다, 정하면 저장 폴더 이름과 함께 바꾼다
@@ -57,7 +57,7 @@ fn scale(ui: &Ui) -> f32 {
 
 /// 도트 `n`픽셀짜리 틀의 테두리 폭. `Ui`가 도트를 정수배로 그리므로 같은 규칙으로 맞춘다.
 fn dots(n: f32, scale: f32) -> f32 {
-    n * scale.round().max(1.0)
+    n * whole(scale)
 }
 
 /// 나무 틀에 넣은 머그샷. `at`과 `size`는 그림의 자리이고 틀은 그 바깥에 두른다.
@@ -98,28 +98,28 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Vec3, Vec3)], t: f32, devices:
         ui.rect(middle, Vec2::new(4.0 * k, ui.size.y), rgba(INK, 1.0), 0.0);
     }
     for &i in players.iter().filter(|_| !hidden) {
-        status(ui, world, i, beasts[i], k);
+        status(ui, world, i, beasts[i], devices[i], k);
     }
     match &world.level.floor {
         _ if players.is_empty() || hidden => {}
         Some(floor) => {
             map(ui, world, floor, k);
             if let Some(boss) = floor.fighting().filter(|_| world.menu.is_none() && world.talk.is_none()) {
-                rival(ui, boss, k);
+                rival(ui, world, boss, k);
             }
         }
         None => progress(ui, world, k),
     }
     if world.talk.is_some() {
-        talk(ui, world, k);
+        talk(ui, world, devices, k);
     } else if world.menu.is_some() {
         menu(ui, world, devices, app.settings, k);
     } else if players.is_empty() {
-        opening(ui, app.saved, app.clock, k);
+        opening(ui, app.saved, world.sure[0], app.clock, k);
     } else if let Some(time) = world.finished.filter(|_| world.place() == Place::Heart) {
         credits(ui, world, world.since(time), k);
     } else {
-        banner(ui, world, &players, k);
+        banner(ui, world, &players, devices, k);
     }
 }
 
@@ -165,7 +165,7 @@ fn outlined(ui: &mut Ui, text: &str, at: Vec2, size: f32, color: Vec4, align: Al
 }
 
 /// 1P는 왼쪽 위, 2P는 오른쪽 위.
-fn status(ui: &mut Ui, world: &World, i: usize, beast: bool, k: f32) {
+fn status(ui: &mut Ui, world: &World, i: usize, beast: bool, device: Option<Device>, k: f32) {
     let hero: &Hero = &world.heroes[i];
     let art = 2.0 * k;
     let size = Vec2::new(356.0, 112.0) * k;
@@ -208,6 +208,9 @@ fn status(ui: &mut Ui, world: &World, i: usize, beast: bool, k: f32) {
     ui.gauge(left + Vec2::new(32.0, 65.0) * k, Vec2::new(188.0, 8.0) * k, xp, rgba(0xa98bff, 1.0), k);
     ui.icon(wand(hero.weapon), left + Vec2::new(-2.0, 70.0) * k, dots(16.0, art), Vec4::ONE);
     ui.text(WEAPONS[hero.weapon].name, left + Vec2::new(36.0, 77.0) * k, 18.0 * k, cream, Align::Left);
+    if world.party.weapons.len() > 1 {
+        ui.text(&format!("{} 교체", buttons(device).swap), left + Vec2::new(220.0, 77.0) * k, 16.0 * k, rgba(GOLD, 1.0), Align::Right);
+    }
 }
 
 fn wand(weapon: usize) -> Icon {
@@ -285,7 +288,7 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, k: f32) {
     ui.text(&world.party.purse.to_string(), line + Vec2::new(36.0, 0.0) * k, 18.0 * k, rgba(CREAM, 1.0), Align::Left);
     let quest = match &floor.boss {
         _ if floor.key.is_some() => "열쇠를 찾자",
-        Some(b) if b.hp > 0.0 && !b.awake => "동쪽 끝으로 가자",
+        Some(b) if b.hp > 0.0 && !b.awake => "오른쪽 끝으로 가자",
         Some(b) if b.hp > 0.0 => "보스를 이기자",
         Some(_) => "출구로 가자",
         None => floor.place.name(),
@@ -295,11 +298,16 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, k: f32) {
 }
 
 /// 보스의 이름, 체력, 약점.
-fn rival(ui: &mut Ui, boss: &Boss, k: f32) {
+fn rival(ui: &mut Ui, world: &World, boss: &Boss, k: f32) {
     let size = Vec2::new(560.0, 26.0) * k;
-    let at = Vec2::new((ui.size.x - size.x) / 2.0, ui.size.y - 56.0 * k);
+    let at = Vec2::new((ui.size.x - size.x) / 2.0, ui.size.y - 40.0 * k);
     ui.gauge(at, size, boss.hp / boss.max, rgba(if boss.shield > 0 { 0xb9a8e0 } else { RED }, 1.0), 2.0 * k);
-    title(ui, boss.name(), at + Vec2::new(size.x / 2.0, -52.0 * k), 22.0 * k, 300.0 * k, k);
+    // 막대 위에 따로 두면 아래쪽에 선 사람을 가린다.
+    outlined(ui, boss.name(), at + Vec2::new(size.x / 2.0, 4.0 * k), 18.0 * k, rgba(CREAM, 1.0), Align::Center);
+    // 아직 없는 바람을 알려 주면 찾아 헤맨다.
+    if !world.party.weapons.iter().any(|&w| WEAPONS[w].bubble.element == Some(boss.weakness())) {
+        return;
+    }
     let weak = match boss.weakness() {
         Element::Gust => "돌풍",
         Element::Magnet => "자석",
@@ -335,7 +343,13 @@ fn offer(ui: &mut Ui, world: &World, i: usize, device: Option<Device>, at: Vec2,
     let (Some(floor), Some(p)) = (&world.level.floor, &world.players[i]) else { return };
     if let Some(door) = floor.door(p.pos) {
         let open = door.to.open(&world.party);
-        let about = if open { "둘이 함께 들어간다" } else { "세 층의 바람을 모두 되찾아야 열린다" };
+        let about = if !open {
+            "세 층의 바람을 모두 되찾아야 열린다"
+        } else if world.solo() {
+            "안으로 들어간다"
+        } else {
+            "둘이 함께 들어간다"
+        };
         let call = if open { format!("{}  들어가기", buttons(device).special) } else { "잠겨 있다".into() };
         card(ui, door.to.name(), about, &call, open, at, size, k);
         return;
@@ -367,14 +381,16 @@ fn card(ui: &mut Ui, name: &str, about: &str, call: &str, good: bool, at: Vec2, 
 struct Buttons {
     jump: &'static str,
     special: &'static str,
+    dash: &'static str,
+    swap: &'static str,
     menu: &'static str,
 }
 
 fn buttons(device: Option<Device>) -> Buttons {
     match device {
-        Some(Device::Pad(_)) => Buttons { jump: "A", special: "B", menu: "Start" },
-        Some(Device::Keyboard(1)) => Buttons { jump: "Enter", special: "/", menu: "Backspace" },
-        _ => Buttons { jump: "Space", special: "G", menu: "Tab" },
+        Some(Device::Pad(_)) => Buttons { jump: "A", special: "B", dash: "RB", swap: "Y", menu: "Start" },
+        Some(Device::Keyboard(1)) => Buttons { jump: "Enter", special: "/", dash: ",", swap: ";", menu: "Backspace" },
+        _ => Buttons { jump: "Space", special: "G", dash: "E", swap: "Q", menu: "Tab" },
     }
 }
 
@@ -386,7 +402,7 @@ fn title(ui: &mut Ui, text: &str, at: Vec2, size: f32, least: f32, k: f32) {
     outlined(ui, text, middle, size, rgba(CREAM, 1.0), Align::Center);
 }
 
-fn talk(ui: &mut Ui, world: &World, k: f32) {
+fn talk(ui: &mut Ui, world: &World, devices: [Option<Device>; 2], k: f32) {
     let Some(talk) = &world.talk else { return };
     let line = talk.line();
     let (name, picture) = match line.who {
@@ -412,7 +428,9 @@ fn talk(ui: &mut Ui, world: &World, k: f32) {
     if talk.typed() {
         let blink = if talk.ticks / 20 % 2 == 0 { 0.75 } else { 0.4 };
         ui.icon(Icon::Arrow, at + Vec2::new(968.0, 106.0 - blink * 16.0) * k, dots(16.0, 2.0 * k), Vec4::ONE);
-        ui.text("점프: 다음   대시: 건너뛰기", at + Vec2::new(1000.0, 150.0) * k, 17.0 * k, rgba(INK, blink), Align::Right);
+        let b = buttons(devices[usize::from(world.players[0].is_none())]);
+        let help = format!("{}: 다음   {}: 건너뛰기", b.jump, b.dash);
+        ui.text(&help, at + Vec2::new(1000.0, 150.0) * k, 17.0 * k, rgba(INK, blink), Align::Right);
     }
 }
 
@@ -457,7 +475,15 @@ fn menu(ui: &mut Ui, world: &World, devices: [Option<Device>; 2], settings: &Set
         };
         ui.text(about, at + Vec2::new(270.0, 562.0) * k, 17.0 * k, rgba(0x9a4b12, 1.0), Align::Center);
         let b = buttons(devices[i]);
-        let help = format!("위아래: 고르기   {}: 누르기   {}: 닫기", b.jump, b.menu);
+        let leave = match devices[i] {
+            _ if i == 0 => "",
+            Some(Device::Pad(_)) => "   Select: 나가기",
+            _ => "   Delete: 나가기",
+        };
+        let help = match devices[i] {
+            None => "연결이 끊겼다. 패드 A나 키보드 점프를 누르면 이어서 한다".to_owned(),
+            _ => format!("위아래: 고르기   {}: 누르기   {}: 닫기{leave}", b.jump, b.menu),
+        };
         ui.text(&help, at + Vec2::new(270.0, 590.0) * k, 16.0 * k, rgba(INK, 0.75), Align::Center);
     }
 }
@@ -480,7 +506,7 @@ fn row(world: &World, settings: &Settings, i: usize, choice: Choice) -> (Icon, &
 }
 
 /// 게임 이름과 시작하는 방법.
-fn opening(ui: &mut Ui, saved: bool, time: f32, k: f32) {
+fn opening(ui: &mut Ui, saved: bool, sure: bool, time: f32, k: f32) {
     let middle = ui.size.x / 2.0;
     ui.rect(Vec2::ZERO, ui.size, rgba(INK, 0.22), 0.0);
     // 글자마다 다르게 떠다니는 큰 제목
@@ -505,7 +531,7 @@ fn opening(ui: &mut Ui, saved: bool, time: f32, k: f32) {
     ui.text(start, at + Vec2::new(310.0, 34.0) * k, 34.0 * k, rgba(INK, blink), Align::Center);
     ui.text("1P Space   2P Enter   패드 A", at + Vec2::new(310.0, 84.0) * k, 20.0 * k, rgba(INK, 0.85), Align::Center);
     ui.text("혼자서도 되고, 언제든 둘이 할 수 있다", at + Vec2::new(310.0, 112.0) * k, 17.0 * k, rgba(INK, 0.7), Align::Center);
-    let other = if saved { "N / 패드 Y: 새로 시작   Esc: 끝내기" } else { "Esc: 끝내기" };
+    let other = if sure { "한 번 더 누르면 지금까지의 기록을 치우고 처음부터 한다" } else if saved { "N / 패드 Y: 새로 시작   Esc: 끝내기" } else { "Esc: 끝내기" };
     ui.text(other, at + Vec2::new(310.0, 142.0) * k, 17.0 * k, rgba(0x9a4b12, 1.0), Align::Center);
 }
 
@@ -513,7 +539,7 @@ fn opening(ui: &mut Ui, saved: bool, time: f32, k: f32) {
 fn credits(ui: &mut Ui, world: &World, seconds: f32, k: f32) {
     ui.rect(Vec2::ZERO, ui.size, rgba(INK, (seconds * 0.4).min(0.72)), 0.0);
     let middle = ui.size.x / 2.0;
-    let time = format!("걸린 시간 {}   레벨 {}   기절 {}번", clock(world.tick), world.party.level, world.faints);
+    let time = format!("걸린 시간 {}   레벨 {}   기절 {}번", clock(world.tick - (seconds / DT).round() as u32), world.party.level, world.faints);
     let lines: [(&str, f32, u32); 17] = [
         (TITLE, 72.0, GOLD),
         ("바람이 성으로 돌아왔다", 28.0, CREAM),
@@ -543,7 +569,7 @@ fn credits(ui: &mut Ui, world: &World, seconds: f32, k: f32) {
 }
 
 /// 시작과 완주를 알린다.
-fn banner(ui: &mut Ui, world: &World, players: &[usize], k: f32) {
+fn banner(ui: &mut Ui, world: &World, players: &[usize], devices: [Option<Device>; 2], k: f32) {
     let middle = ui.size / 2.0;
     let (text, about) = match world.finished {
         Some(tick) => (format!("완주! {:.1}초", tick as f32 * DT), match world.level.floor {
@@ -554,7 +580,8 @@ fn banner(ui: &mut Ui, world: &World, players: &[usize], k: f32) {
             // 둘이 할 수 있다는 것을 처음 잠깐 알려 준다.
             if players.len() == 1 && world.tick < 600 {
                 let at = Vec2::new(ui.size.x - 16.0 * k, 16.0 * k);
-                outlined(ui, "둘이 하려면 다른 장치에서 점프", at, 18.0 * k, rgba(CREAM, 1.0), Align::Right);
+                let key = if devices[0] == Some(Device::Keyboard(1)) { "Space" } else { "Enter" };
+                outlined(ui, &format!("둘이 하려면 {key} 또는 패드 A"), at, 18.0 * k, rgba(CREAM, 1.0), Align::Right);
             }
             return;
         }

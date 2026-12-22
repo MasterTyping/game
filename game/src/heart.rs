@@ -206,8 +206,10 @@ fn nest(out: &mut Vec<Instance>) {
 }
 
 /// 구슬 속에서 맴도는 바람과 번개. 프레임마다 그린다.
-pub fn alive(out: &mut Vec<Instance>, time: f32) {
-    for (n, (at, size)) in GLOBES.into_iter().enumerate() {
+/// `free`면 바람이 풀려나 구슬이 비어 있다.
+pub fn alive(out: &mut Vec<Instance>, time: f32, free: bool) {
+    let globes = if free { &[][..] } else { &GLOBES[..] };
+    for (n, &(at, size)) in globes.iter().enumerate() {
         whirl(out, at, size * 0.42, 12, time * 1.6 + n as f32, if n % 2 == 0 { WIND } else { 0xffd66b });
     }
     // 심장이 뛰듯 부풀었다 줄어든다.
@@ -234,7 +236,7 @@ pub fn alive(out: &mut Vec<Instance>, time: f32) {
             }
         }
     }
-    for (at, size) in GLOBES.into_iter().chain([(CORE, 7.6 * beat)]) {
+    for (at, size) in globes.iter().copied().chain([(CORE, 7.6 * beat)]) {
         out.push(instance(Ball, at, Quat::IDENTITY, Vec3::splat(size), hex(0xb9d8ff).extend(0.14), BUBBLE));
     }
 }
@@ -283,7 +285,7 @@ pub fn boss(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
     let spin = if changing { t * 0.25 } else if b.act == act::SPIRAL && t > 40.0 { t * 0.3 } else { 0.0 };
     let rot = turn * Quat::from_rotation_y(spin) * Quat::from_rotation_x(-lean);
     let first = out.len();
-    let lit = b.flash > 7;
+    let lit = b.flash > 21;
     let mut rig = Rig { material: if lit { GLOW } else { PLAIN }, ..Rig::new(out, Vec3::ZERO, Quat::IDENTITY) };
     let c = |color: u32| if lit { 0xffffff } else { color };
     match stage {

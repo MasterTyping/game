@@ -15,7 +15,7 @@ pub(crate) fn level() -> Level {
     let floor = l.floor_mut();
     *floor = Floor {
         doors: vec![door(Place::Garden, 7.0), door(Place::Clock, 14.5), door(Place::Crystal, 22.0), door(Place::Heart, 31.0)],
-        goods: garden::stall([(Ware::Lens, 5), (Ware::Boots, 10), (Ware::Basket, 15), (Ware::Cake, 20)]),
+        goods: garden::stall([(Ware::Lens, 5), (Ware::Boots, 10), (Ware::Basket, 15), (Ware::Cake, 30)]),
         camps: vec![v(2.5, 0.0, 2.6)],
         ..floor.clone()
     };

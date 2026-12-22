@@ -3,6 +3,7 @@
 use glam::{Mat4, Quat, Vec3, Vec4};
 use sim::boss::HazardKind;
 use sim::castle::{self, Floor, Place};
+use sim::story::Scene;
 use sim::rpg::{Element, Event, FAN, GIANT, GUST, HOPPER, MAGNET, ROOT, Ware};
 use sim::level::{EnemyKind, Hook, Lesson, Level, Look, SwitchKind};
 use sim::{DT, FLIP_TICKS, Player, RADIUS, World};
@@ -85,40 +86,32 @@ fn symbol(order: usize) -> (Shape, Vec3, Vec3) {
 fn lesson_text(lesson: Lesson, device: Option<Device>) -> [&'static str; 2] {
     // 점프, 특수 동작, 대시, 공격 버튼
     let [jump, special, dash, attack] = match device {
-        Some(Device::Keyboard(0)) => ["SPACE", "G", "E", "F"],
-        Some(Device::Keyboard(_)) => ["ENTER", "SLASH", "COMMA", "DOT"],
+        Some(Device::Keyboard(0)) => ["Space", "G", "E", "F"],
+        Some(Device::Keyboard(_)) => ["Enter", "/", ",", "."],
         Some(Device::Pad(_)) => ["A", "B", "RB", "X"],
         None => ["", "", "", ""],
     };
     match lesson {
-        Lesson::DoubleJump => ["JUMP TWICE", jump],
-        Lesson::Dash => ["DASH", dash],
-        Lesson::Hook => ["HOOK", special],
-        Lesson::Launch => ["JUMP", jump],
-        Lesson::Throw => ["THROW", special],
-        Lesson::Glide => ["GLIDE", special],
-        Lesson::Shoot => ["SHOOT", attack],
+        Lesson::DoubleJump => ["두 번 점프", jump],
+        Lesson::Dash => ["대시", dash],
+        Lesson::Hook => ["걸기", special],
+        Lesson::Launch => ["점프", jump],
+        Lesson::Throw => ["던지기", special],
+        Lesson::Glide => ["날기", special],
+        Lesson::Shoot => ["쏘기", attack],
     }
 }
 
-/// A부터 Z까지와 0부터 9까지, 가로 3칸 세로 5칸. 8진수 한 자리가 위에서부터 한 줄이다.
-const FONT: [u16; 36] = [
-    0o25755, 0o65656, 0o34443, 0o65556, 0o74647, 0o74644, 0o34553, 0o55755, 0o72227, 0o11152, 0o55655, 0o44447,
-    0o57755, 0o65555, 0o75557, 0o65644, 0o25563, 0o65655, 0o34216, 0o72222, 0o55557, 0o55552, 0o55775, 0o55255,
-    0o55222, 0o71247, 0o75557, 0o26227, 0o71747, 0o71717, 0o55711, 0o74717, 0o74757, 0o71111, 0o75757, 0o75717,
-];
-
-fn text(out: &mut Vec<Instance>, text: &str, center: Vec3, across: Vec3, dot: f32, color: u32) {
-    let rot = Quat::from_rotation_arc(Vec3::X, across);
-    let mut rig = Rig::new(out, center, rot);
-    let left = -(text.len() as f32 * 4.0 - 2.0) / 2.0;
-    for (i, c) in text.bytes().enumerate().filter(|(_, c)| c.is_ascii_alphanumeric()) {
-        let glyph = FONT[usize::from(if c.is_ascii_digit() { c - b'0' + 26 } else { c - b'A' })];
-        for bit in (0..15).filter(|bit| glyph >> (14 - bit) & 1 == 1) {
-            let (row, column) = (bit / 3, bit % 3);
-            rig.part(Box, [(left + (i * 4 + column) as f32) * dot, (2.0 - row as f32) * dot, 0.0], [dot, dot, 0.12], color);
-        }
+/// 글자를 도트로 바꿔 상자로 세운다. `tall`은 글자의 높이다. 그린 너비를 돌려준다.
+fn text(out: &mut Vec<Instance>, text: &str, center: Vec3, across: Vec3, tall: f32, color: u32) -> f32 {
+    let (runs, wide) = crate::ui::dotted(text);
+    let dot = tall / crate::ui::DOTS;
+    let mut rig = Rig::new(out, center, Quat::from_rotation_arc(Vec3::X, across));
+    for [x, y, length] in runs {
+        let at = [(x + length / 2.0 - wide / 2.0) * dot, (crate::ui::DOTS / 2.0 - y - 0.5) * dot, 0.0];
+        rig.part(Box, at, [length * dot, dot, 0.12], color);
     }
+    wide * dot
 }
 
 /// 같은 번호면 늘 같은 0~1 사이 값.
@@ -416,7 +409,9 @@ fn dangers(out: &mut Vec<Instance>, world: &World, floor: &Floor, t: f32, time: 
             }
         }
     }
-    if let Some(boss) = floor.boss.as_ref().filter(|b| b.hp > 0.0) {
+    // 진 뒤에도 할 말이 남아 있으면 서 있다. 바람 도둑은 엔딩까지 함께한다.
+    let staying = floor.place == Place::Heart || world.talk.as_ref().is_some_and(|t| matches!(t.scene, Scene::Won(_)));
+    if let Some(boss) = floor.boss.as_ref().filter(|b| b.hp > 0.0 || staying) {
         shadow(out, world, boss.pos, boss.radius * 1.6);
         let at = boss.prev_pos.lerp(boss.pos, t);
         match boss.kind {
@@ -483,7 +478,7 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
         let color = if world.party.purse >= good.price { 0x2f9e44 } else { 0xe8433f };
         let at = good.pos + Vec3::new(0.0, 2.45, 0.2);
         prop(out, PriceTag, at, Quat::IDENTITY, 1.4);
-        text(out, &good.price.to_string(), at + Vec3::new(0.4, 0.0, 0.05), Vec3::X, 0.14, color);
+        text(out, &good.price.to_string(), at + Vec3::new(0.4, 0.0, 0.05), Vec3::X, 0.7, color);
         coin(out, at + Vec3::new(-0.6, 0.0, 0.3), 0.6);
     }
     if !floor.goods.is_empty() {
@@ -509,7 +504,7 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
         let mine = Vec3::new(-7.25, 4.9, -6.2);
         prop(out, Banner, mine, Quat::IDENTITY, 1.2);
         coin(out, mine + Vec3::new(-1.3, 0.0, 0.5), 0.8);
-        text(out, &world.party.purse.to_string(), mine + Vec3::new(0.5, 0.0, 0.05), Vec3::X, 0.16, WHITE);
+        text(out, &world.party.purse.to_string(), mine + Vec3::new(0.5, 0.0, 0.05), Vec3::X, 0.8, WHITE);
     }
 
     for (i, &at) in floor.camps.iter().enumerate() {
@@ -639,12 +634,12 @@ pub fn actors(
         // 혼자면 비어 있는 자리의 안내는 필요 없다.
         if world.players[sign.player].is_some() {
             let [action, button] = lesson_text(sign.lesson, devices[sign.player]);
+            let upper = text(&mut out, action, sign.pos + Vec3::Y * 0.6, sign.across, 1.15, DARK);
+            let lower = text(&mut out, button, sign.pos - Vec3::Y * 0.65, sign.across, 1.05, 0xd9461a);
             // 이웃한 판과 겹치지 않게 글자가 들어갈 만큼만 넓힌다.
-            let wide = (action.len().max(button.len()) as f32 * 0.8 + 0.6) / 4.86;
+            let wide = (upper.max(lower) + 1.0) / 4.86;
             let mut rig = Rig::new(&mut out, sign.pos, Quat::from_rotation_arc(Vec3::X, sign.across));
             rig.turned(SignBoard, Vec3::Z * -0.1, Quat::IDENTITY, Vec3::new(wide, 1.25, 1.0), Vec3::ONE);
-            text(&mut out, action, sign.pos + Vec3::Y * 0.62, sign.across, 0.2, DARK);
-            text(&mut out, button, sign.pos - Vec3::Y * 0.62, sign.across, 0.2, 0xf05a28);
         }
     }
     switches(&mut out, world, time);
@@ -655,7 +650,7 @@ pub fn actors(
         match floor.place {
             Place::Clock => clock::alive(&mut out, time),
             Place::Crystal => crystal::alive(&mut out, time),
-            Place::Heart => heart::alive(&mut out, time),
+            Place::Heart => heart::alive(&mut out, time, world.finished.is_some()),
             _ => {}
         }
         hints(&mut out, world, world.party.has(Ware::Lens), time);
@@ -787,6 +782,15 @@ fn blocks(out: &mut Vec<Instance>, world: &World) {
                         let at = Vec3::new(((c + 0.5) / across as f32 - 0.5) * wide, ((r + 0.5) / up as f32 - 0.5) * size.y, (random(n) - 0.5) * thick);
                         let puff = 1.2 + random(n + 90) * 0.4;
                         rig.turned(Ball, at, Quat::IDENTITY, Vec3::new(puff, puff * 0.85, puff), hex([0x6d6680, 0x857d99, 0x9a93ad][n as usize % 3]));
+                    }
+                    // 바람으로 연다는 표시
+                    rig.material = GLOW;
+                    let s = (wide.min(size.y) * 0.3).min(1.4);
+                    for face in [-1.0, 1.0] {
+                        for (x, y, r) in [(-0.35, 0.3, 1.1), (0.45, 0.0, 0.8), (-0.25, -0.5, 0.6)] {
+                            let at = Vec3::new(x * s, y * s, face * (thick / 2.0 + 0.7));
+                            rig.turned(Ring, at, Quat::from_rotation_x(FRAC_PI_2), Vec3::splat(r * s), hex(0x8ff0ff));
+                        }
                     }
                 } else {
                     rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, Vec3::new(wide, size.y, thick), hex(0x8b98a8));

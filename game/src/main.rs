@@ -1,3 +1,5 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod anim;
 mod clock;
 mod crystal;
@@ -26,14 +28,14 @@ use sound::{Effect, Sound, Track};
 use sim::castle::{PLACES, Place};
 use sim::level::Level;
 use sim::rpg::Event;
-use sim::story::Speaker;
+use sim::story::{Scene, Speaker};
 use sim::{Choice, DT, Input, Player, State, World};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
-use winit::window::{Fullscreen, Window, WindowId};
+use winit::window::{Fullscreen, Icon, Window, WindowId};
 
 /// 앞, 뒤, 왼쪽, 오른쪽, 점프, 구르기, 공격, 특수 동작, 대시, 무기 바꾸기, 메뉴
 type Keys = [KeyCode; 11];
@@ -92,6 +94,8 @@ struct App {
     /// 메뉴에서 끝내기를 골랐다.
     quit: bool,
     started: Instant,
+    /// 잃어버린 화면을 마지막으로 다시 만든 때.
+    rebuilt: Instant,
     /// 마지막으로 저장할 것이 있는지 살핀 때.
     saved: Instant,
     last: Instant,
@@ -129,7 +133,14 @@ impl App {
     /// 시작 화면에서 저장한 것을 치우고 처음부터 한다.
     fn start_over(&mut self) {
         let waiting = self.world.players.iter().all(Option::is_none);
-        if waiting && self.slot.as_mut().is_some_and(|slot| !slot.is_empty() && slot.clear()) {
+        if !waiting || self.slot.as_ref().is_none_or(save::Slot::is_empty) {
+            return;
+        }
+        if !self.world.sure[0] {
+            self.world.sure[0] = true;
+            return;
+        }
+        if self.slot.as_mut().is_some_and(save::Slot::clear) {
             self.world = World::new(level());
             self.world.story = true;
         }
@@ -149,11 +160,23 @@ impl App {
             return;
         }
         if let Some(i) = self.devices.iter().position(Option::is_none) {
-            self.devices[i] = Some(device);
             // 1P 패드가 끊겼다 다시 연결된 경우 캐릭터는 그대로 있다.
-            if self.world.players[i].is_none() {
+            if self.world.players[i].is_some() {
+                self.world.regrip(i);
+            } else if self.world.menu.is_some() || self.world.talk.as_ref().is_some_and(|t| t.scene != Scene::Start) {
+                // 메뉴나 대화를 넘기려다 둘째 사람을 부르지 않게 한다.
+                return;
+            } else {
+                self.world.sure[0] = false;
                 self.world.join(i);
             }
+            self.devices[i] = Some(device);
+        }
+    }
+
+    fn pause(&mut self) {
+        if !self.demo {
+            self.world.pause();
         }
     }
 
@@ -168,7 +191,8 @@ impl App {
                     self.devices[1] = None;
                     self.world.leave(1);
                 }
-                EventType::Disconnected => {
+                EventType::Disconnected if self.devices.contains(&Some(device)) => {
+                    self.pause();
                     if self.devices[1] == Some(device) {
                         self.world.leave(1);
                     }
@@ -235,7 +259,15 @@ impl App {
             std::thread::sleep(Duration::from_millis(10));
         }
         self.stats.frames += 1;
-        self.update_title();
+        if self.renderer.as_ref().is_some_and(|r| r.lost) && self.rebuilt.elapsed() > Duration::from_secs(1) {
+            self.rebuilt = Instant::now();
+            // 한 창에 표면을 둘 만들 수 없으므로 먼저 버린다.
+            self.renderer = None;
+            self.renderer = self.window.clone().map(renderer);
+        }
+        if cfg!(debug_assertions) {
+            self.update_title();
+        }
         if self.saved.elapsed() > Duration::from_secs(1) {
             self.saved = Instant::now();
             self.save();
@@ -310,6 +342,12 @@ impl App {
             let drift = Vec3::X * (20.0 - 20.0 * (self.started.elapsed().as_secs_f32() * 0.07).cos());
             views.push((self.world.cameras[0].eye() + drift, self.world.cameras[0].target() + drift));
         }
+        // 보스를 소개하는 동안에는 보스를 비춘다.
+        if self.world.talk.as_ref().is_some_and(|talk| matches!(talk.scene, Scene::Boss(_)))
+            && let Some(boss) = self.world.level.floor.as_ref().and_then(|f| f.boss.as_ref())
+        {
+            views = vec![(boss.pos + Vec3::new(0.0, 5.0, 11.0), boss.pos - Vec3::Y)];
+        }
         let time = (self.world.tick as f32 + t) * DT;
         let mut instances = self.scenery.clone();
         let (actors, bones) = models::actors(&self.world, t, self.devices, &self.casts, &self.animators);
@@ -375,10 +413,9 @@ impl ApplicationHandler for App {
         if self.window.is_some() {
             return;
         }
-        let attributes = Window::default_attributes().with_inner_size(LogicalSize::new(1280, 720));
+        let attributes = Window::default_attributes().with_title(hud::TITLE).with_window_icon(icon()).with_inner_size(LogicalSize::new(1280, 720));
         let window = Arc::new(event_loop.create_window(attributes).expect("창을 만들 수 없습니다"));
-        let size = window.inner_size();
-        self.renderer = Some(Renderer::new(Some(window.clone()), size.width, size.height, &hud::PICTURES));
+        self.renderer = Some(renderer(window.clone()));
         self.window = Some(window);
         self.fit();
         self.last = Instant::now();
@@ -393,7 +430,10 @@ impl ApplicationHandler for App {
                 }
             }
             // 창을 벗어난 사이에 뗀 키는 알 수 없으므로 모두 뗀 것으로 본다.
-            WindowEvent::Focused(false) => self.keys.clear(),
+            WindowEvent::Focused(false) => {
+                self.keys.clear();
+                self.pause();
+            }
             WindowEvent::KeyboardInput { event, .. } => {
                 let PhysicalKey::Code(key) = event.physical_key else { return };
                 if event.state == ElementState::Released {
@@ -411,6 +451,10 @@ impl ApplicationHandler for App {
                     }
                     KeyCode::KeyR if self.world.finished.is_some() => self.restart(),
                     KeyCode::KeyN => self.start_over(),
+                    KeyCode::Delete if matches!(self.devices[1], Some(Device::Keyboard(_))) => {
+                        self.devices[1] = None;
+                        self.world.leave(1);
+                    }
                     _ => {
                         if let Some(set) = KEYS.iter().position(|keys| keys[4] == key) {
                             self.join(Device::Keyboard(set));
@@ -432,6 +476,34 @@ impl ApplicationHandler for App {
         if let Some(window) = &self.window {
             window.request_redraw();
         }
+    }
+}
+
+fn renderer(window: Arc<Window>) -> Renderer {
+    let size = window.inner_size();
+    Renderer::new(Some(window), size.width, size.height, &hud::PICTURES)
+}
+
+fn icon() -> Option<Icon> {
+    let face = image::load_from_memory(hud::PICTURES[hud::CAT]).ok()?.into_rgba8();
+    let (width, height) = face.dimensions();
+    Icon::from_rgba(face.into_raw(), width, height).ok()
+}
+
+/// 멈춘 까닭을 남긴다. Steam에서 켜면 오류를 적을 터미널이 없다.
+fn report(info: &std::panic::PanicHookInfo) {
+    let text = format!("게임을 계속할 수 없습니다. 그래픽 드라이버를 새로 설치하면 해결되기도 합니다.\n\n{info}");
+    if let Some(folder) = save::folder() {
+        _ = save::replace(&folder.join("crash.txt"), &text);
+    }
+    // 소리 스레드가 멈춰도 게임은 이어지므로 창을 띄우지 않는다.
+    #[cfg(windows)]
+    if std::thread::current().name() == Some("main") {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MessageBoxW};
+        let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        let (text, title) = (wide(&text), wide(hud::TITLE));
+        // SAFETY: 두 글은 0으로 끝나고 창이 닫힐 때까지 살아 있다.
+        unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_ICONERROR) };
     }
 }
 
@@ -552,6 +624,11 @@ fn asked() -> Option<Place> {
 }
 
 fn main() {
+    let before = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        before(info);
+        report(info);
+    }));
     // `--demo`: 두 캐릭터가 자동으로 코스를 달린다.
     let demo = std::env::args().any(|a| a == "--demo");
     let pads = Gilrs::new().inspect_err(|e| eprintln!("패드를 사용할 수 없습니다: {e}")).ok();
@@ -580,6 +657,7 @@ fn main() {
         sound: None,
         quit: false,
         started: Instant::now(),
+        rebuilt: Instant::now(),
         saved: Instant::now(),
         last: Instant::now(),
         pending: 0.0,

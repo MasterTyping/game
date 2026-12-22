@@ -188,9 +188,11 @@ pub(crate) fn level() -> Level {
         coins,
         camps: camps.into(),
         winds: vec![Wind { pos: v(101.8, 0.0, 3.0), radius: 2.0, height: 14.0, group: Some(WIND), on: false }],
-        boss: Some(Boss::new(Place::Crystal, v(163.0, 1.7, 0.0), 1.4, 480.0)),
+        boss: Some(Boss::new(Place::Crystal, v(163.0, 1.7, 0.0), 1.4, 1200.0)),
         ..floor.clone()
     };
+    // 유리 상자의 뚜껑. 날던 2P가 빠지면 나올 수 없다. 저장이 벽을 순서로 가리키므로 맨 뒤에 둔다.
+    l.wall(case + v(-1.9, 7.3, -2.0), case + v(1.9, 7.5, 1.9), Look::Barrier);
     l
 }
 
@@ -534,5 +536,18 @@ mod tests {
             }
             assert_eq!(taken, reached, "{shelf} {from}");
         }
+    }
+
+    /// 날던 2P가 유리 상자 위에 내려도 빠지지 않는다.
+    #[test]
+    fn nobody_falls_into_the_glass_case() {
+        let mut w = World::new(level());
+        w.join(1);
+        w.players[1].as_mut().unwrap().pos = Vec3::new(102.0, 10.0, -5.0);
+        for _ in 0..180 {
+            w.step([Input::default(); 2]);
+        }
+        let p = w.players[1].as_ref().unwrap().pos;
+        assert!(p.y > 7.0, "{p}");
     }
 }

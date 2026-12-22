@@ -29,8 +29,8 @@ const PAIR: usize = 4;
 const CLOCK: Speaker = Speaker::Boss(Place::Clock);
 
 pub(crate) const ENTER: &[Line] = &[
-    say(Speaker::One, "우아, 온통 톱니바퀴야! 바닥까지 째깍째깍 움직여."),
-    say(Speaker::Two, "움직이는 발판은 가까이 올 때까지 기다렸다가 타자. 톱니에는 닿지 말고!"),
+    say(Speaker::Two, "우아, 온통 톱니바퀴야! 바닥까지 째깍째깍 움직여."),
+    say(Speaker::One, "움직이는 발판은 가까이 올 때까지 기다렸다가 타자. 톱니에는 닿지 말고!"),
     say(Speaker::Shadow, "어서 와. 이 탑의 시간은 내가 쥐고 있지. 늦으면 기다려 주지 않아."),
     smile(Speaker::One, "괜찮아. 지각이라면 내가 전문이거든!"),
 ];
@@ -42,9 +42,9 @@ pub(crate) const BOSS: &[Line] = &[
 ];
 pub(crate) const WON: &[Line] = &[
     say(CLOCK, "째... 깍... 태엽이 다 풀렸다. 이제야 좀 쉬겠네, 개굴."),
-    smile(Speaker::One, "푹 자. 알람은 꺼 둘게. 어, 자석 대롱이다!"),
+    smile(Speaker::Two, "푹 자. 알람은 꺼 둘게. 어, 자석 대롱이다!"),
     smile(CLOCK, "쇠로 된 건 뭐든 끌어당겨. 내 태엽만 빼고 마음껏 써!"),
-    say(Speaker::Two, "이걸로 막힌 쇠문도 치울 수 있겠다."),
+    say(Speaker::One, "이걸로 막힌 쇠문도 치울 수 있겠다."),
 ];
 
 pub(crate) fn level() -> Level {
@@ -187,7 +187,7 @@ pub(crate) fn level() -> Level {
             v(128.0, 0.0, -2.0),
             v(152.6, 0.0, -2.0),
         ],
-        boss: Some(Boss::new(Place::Clock, v(172.0, SIT, 0.0), 1.5, 700.0)),
+        boss: Some(Boss::new(Place::Clock, v(172.0, SIT, 0.0), 1.5, 1000.0)),
         ..floor.clone()
     };
     l

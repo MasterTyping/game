@@ -54,11 +54,11 @@ impl Slot {
             return;
         }
         let text = serde_json::to_string(&save).expect("저장 형식은 늘 글로 바꿀 수 있다");
-        if let Err(e) = replace(&self.path, &text) {
-            eprintln!("저장하지 못했습니다: {e}");
+        // 실패하면 1초 뒤와 끝낼 때 다시 쓴다.
+        match replace(&self.path, &text) {
+            Ok(()) => self.last = Some(save.progress),
+            Err(e) => eprintln!("저장하지 못했습니다: {e}"),
         }
-        // 실패해도 1초마다 같은 오류를 되풀이하지 않게 기억해 둔다. 다음 변화 때 다시 쓴다.
-        self.last = Some(save.progress);
     }
 
     /// 새로 시작한다. 지금까지의 기록은 이름만 바꿔 남겨 둔다.

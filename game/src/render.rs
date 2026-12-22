@@ -9,7 +9,7 @@ use glam::{Mat4, Vec2, Vec3, Vec4};
 use wgpu::*;
 use winit::window::Window;
 
-use crate::shapes::{self, Meshes, TEXTURE_SIZE, Vertex};
+use crate::shapes::{self, Meshes, Shape, TEXTURE_SIZE, Vertex};
 use crate::ui::{self, ATLAS_SIZE, Quad};
 
 // `Instance::material` 값. 셰이더와 같아야 한다.
@@ -115,6 +115,8 @@ pub struct Renderer {
     glyphs: Texture,
     /// GPU에 올린 글자 수.
     glyphs_sent: Cell<usize>,
+    /// 화면이나 GPU를 잃어 새로 만들어야 한다.
+    pub lost: bool,
 }
 
 impl Renderer {
@@ -357,6 +359,7 @@ impl Renderer {
             ],
         });
         Self {
+            lost: false,
             surface,
             device,
             queue,
@@ -402,8 +405,13 @@ impl Renderer {
         let (frame, stale) = match surface.get_current_texture() {
             CurrentSurfaceTexture::Success(frame) => (frame, false),
             CurrentSurfaceTexture::Suboptimal(frame) => (frame, true),
-            CurrentSurfaceTexture::Outdated | CurrentSurfaceTexture::Lost => {
+            CurrentSurfaceTexture::Outdated => {
                 surface.configure(&self.device, &self.config);
+                return false;
+            }
+            // GPU를 잃으면 `Lost`가 아니라 `Validation`으로 온다.
+            CurrentSurfaceTexture::Lost | CurrentSurfaceTexture::Validation => {
+                self.lost = true;
                 return false;
             }
             _ => return false,
@@ -474,7 +482,7 @@ impl Renderer {
 
         let mut encoder = self.device.create_command_encoder(&Default::default());
         let solid = instances.partition_point(|i| i.color.w >= 1.0);
-        for view in &self.views[..views.len()] {
+        for (view, &(eye, target)) in self.views.iter().zip(views) {
             let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
                 depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
                     view: &view.shadow,
@@ -485,7 +493,7 @@ impl Renderer {
             });
             pass.set_pipeline(&self.shadow_pipeline);
             pass.set_bind_group(0, &view.shadow_group, &[]);
-            self.draw_shapes(&mut pass, &instances[..solid]);
+            self.draw_shapes(&mut pass, &instances[..solid], sun_view(eye, target));
         }
         {
             let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
@@ -506,10 +514,10 @@ impl Renderer {
                 ..Default::default()
             });
             pass.set_pipeline(&self.pipeline);
-            for (view, (at, size)) in self.views.iter().zip(rects) {
+            for ((view, (at, size)), &(eye, target)) in self.views.iter().zip(rects).zip(views) {
                 pass.set_viewport(at.x, at.y, size.x, size.y, 0.0, 1.0);
                 pass.set_bind_group(0, &view.main_group, &[]);
-                self.draw_shapes(&mut pass, instances);
+                self.draw_shapes(&mut pass, instances, view_proj(eye, target, size));
             }
         }
         self.draw_ui(&mut encoder, screen, &ui[..ui.len().min(MAX_QUADS)]);
@@ -544,16 +552,38 @@ impl Renderer {
         pass.draw(0..4, 0..quads.len() as u32);
     }
 
-    fn draw_shapes(&self, pass: &mut RenderPass, instances: &[Instance]) {
+    /// `lens`에 비치는 것만 그린다.
+    fn draw_shapes(&self, pass: &mut RenderPass, instances: &[Instance], lens: Mat4) {
+        let planes = planes(lens);
+        let seen: Vec<bool> = instances.iter().map(|i| visible(&planes, i)).collect();
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.set_vertex_buffer(1, self.instances.slice(..));
         let mut start = 0;
-        for run in instances.chunk_by(|a, b| a.shape == b.shape) {
-            let end = start + run.len() as u32;
-            pass.draw(self.shapes[run[0].shape as usize].clone(), start..end);
+        while start < instances.len() {
+            let same = |i: &usize| instances[*i].shape == instances[start].shape && seen[*i] == seen[start];
+            let end = (start..instances.len()).take_while(same).last().map_or(start, |i| i + 1);
+            if seen[start] {
+                pass.draw(self.shapes[instances[start].shape as usize].clone(), start as u32..end as u32);
+            }
             start = end;
         }
     }
+}
+
+/// 화면에 담기는 공간을 두른 여섯 면. 안쪽이 양수다.
+fn planes(lens: Mat4) -> [Vec4; 6] {
+    let [x, y, z, w] = [0, 1, 2, 3].map(|i| lens.row(i));
+    [w + x, w - x, w + y, w - y, z, w - z].map(|p| p / p.truncate().length())
+}
+
+/// 도형을 감싼 공이 화면에 걸치는지. 넉넉하게 잡아 보이는 것을 버리지 않는다.
+fn visible(planes: &[Vec4; 6], i: &Instance) -> bool {
+    let size = (0..3).map(|n| i.model.col(n).truncate().length_squared()).sum::<f32>().sqrt();
+    // 기본 도형은 한 변이 1이고 GLB 부품은 더 크다. 풀은 셰이더에서 조금 흔들린다.
+    let bound = if i.shape <= Shape::Rock as u32 { 0.9 } else { 4.0 };
+    let reach = size * bound + 0.3;
+    let at = i.model.w_axis.truncate().extend(1.0);
+    planes.iter().all(|p| p.dot(at) > -reach)
 }
 
 /// 분할 화면마다 왼쪽 위와 크기(픽셀).

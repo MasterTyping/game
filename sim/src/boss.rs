@@ -9,11 +9,12 @@ use crate::{DT, Input, RADIUS, Special, World, clock, crystal, garden, heart};
 
 /// 몸으로 부딪친 피해. 방울보다 세지만 한 번에 쓰러지지는 않는다.
 const SMASH: f32 = 30.0;
-const SMASH_SHIELD: u32 = 30;
+/// 부딪친 사람이 다치지 않는 틱. 길면 계속 들이받기만 해도 이긴다.
+const SMASH_GRACE: u32 = 35;
 /// 약점을 맞히면 피해가 두 배다.
 const WEAK: f32 = 2.0;
-/// 둘이 싸우면 체력이 이만큼 늘어난다.
-const DUO: f32 = 1.5;
+/// 둘이 싸우면 피해를 이만큼 나눈다. 싸우는 중에 들고 나도 맞는다.
+const DUO: f32 = 1.8;
 /// 나타난 뒤 첫 공격까지 숨을 고르는 틱.
 const WAKE_TICKS: u32 = 90;
 const REWARD: (u32, u32) = (120, 10);
@@ -41,7 +42,7 @@ pub struct Boss {
     pub round: u32,
     /// 다치지 않는 남은 틱.
     pub shield: u32,
-    /// 방금 맞은 뒤 남은 틱. 7보다 크면 하얗게 그린다.
+    /// 방금 맞은 뒤 남은 틱. 21보다 크면 하얗게 그린다.
     pub flash: u32,
 }
 
@@ -185,14 +186,14 @@ impl Boss {
 
 impl World {
     pub(crate) fn step_boss(&mut self) {
-        let duo = !self.solo();
         let Some(floor) = &mut self.level.floor else { return };
         let Some(mut boss) = floor.boss.take() else { return };
         let room = floor.room(boss.home);
         let (west, east) = (floor.edges[room], floor.edges[room + 1]);
         let active = || self.players.iter().enumerate().filter_map(|(i, p)| Some((i, p.as_ref().filter(|p| p.active())?)));
-        // 문에서 떨어진 다음에 시작한다.
-        let prey: Vec<Vec3> = active().map(|(_, p)| p.pos).filter(|p| p.x > west + 2.0 && p.x < east).collect();
+        // 문에서 떨어진 다음에 시작한다. 시작한 뒤에는 문 앞도 안전하지 않다.
+        let door = if boss.awake { 0.0 } else { 2.0 };
+        let prey: Vec<Vec3> = active().map(|(_, p)| p.pos).filter(|p| p.x > west + door && p.x < east).collect();
         let mut woke = false;
         let mut touched = vec![];
         let mut smashed = false;
@@ -200,8 +201,6 @@ impl World {
             if !boss.awake {
                 woke = true;
                 boss.awake = true;
-                boss.max *= if duo { DUO } else { 1.0 };
-                boss.hp = boss.max;
                 boss.shield = WAKE_TICKS;
             }
             boss.prev_pos = boss.pos;
@@ -219,11 +218,18 @@ impl World {
                 if p.dash > 0 && p.special == Special::Glide {
                     continue;
                 }
-                smashed |= p.pounding || p.hook.is_some() || p.dash > 0;
-                touched.push((i, p.pounding || p.hook.is_some() || p.dash > 0));
+                let ram = p.pounding || p.hook.is_some() || p.dash > 0;
+                // 도둑은 빠르게 떠다녀서 피할 틈이 없다. 떠다닐 때는 스쳐도 다치지 않는다.
+                if !ram && boss.kind == Place::Heart && boss.act % 10 == heart::act::DRIFT {
+                    continue;
+                }
+                smashed |= ram;
+                touched.push((i, ram));
             }
         } else {
             boss.prev_pos = boss.pos;
+            // 방 밖에서 쏘아 이길 수 없게 한다.
+            boss.shield = boss.shield.max(2);
         }
         let at = boss.pos;
         floor.boss = Some(boss);
@@ -233,29 +239,34 @@ impl World {
         for (i, smash) in touched {
             if smash {
                 self.knock(i, at);
+                if let Some(p) = &mut self.players[i] {
+                    p.invulnerable = SMASH_GRACE;
+                }
             } else {
                 self.hurt(i, at);
             }
         }
-        if smashed && self.strike_boss(SMASH, None, at)
-            && let Some(boss) = self.level.floor.as_mut().and_then(|f| f.boss.as_mut())
-        {
-            boss.shield = SMASH_SHIELD;
+        if smashed {
+            self.strike_boss(SMASH, None, at);
         }
     }
 
     /// 보스에게 피해를 준다. 막혔으면 `false`.
     pub(crate) fn strike_boss(&mut self, damage: f32, element: Option<Element>, at: Vec3) -> bool {
+        let share = if self.solo() { 1.0 } else { DUO };
         let Some(floor) = &mut self.level.floor else { return false };
         let place = floor.place;
         let Some(boss) = floor.boss.as_mut().filter(|b| b.awake && b.hp > 0.0 && b.shield == 0) else { return false };
-        let weak = element == Some(boss.weakness());
-        let dealt = (damage * if weak { WEAK } else { 1.0 }).min(boss.hp);
-        boss.hp -= dealt;
-        // 이어서 맞아도 내내 하얗게 보이지 않게 짧게 번쩍인다.
-        boss.flash = if boss.flash == 0 { 10 } else { boss.flash };
+        // 태엽이 풀려 어지러운 동안에는 무엇으로 맞혀도 약점이다.
+        let dizzy = boss.kind == Place::Clock && boss.act == clock::act::DIZZY;
+        let weak = element == Some(boss.weakness()) || dizzy;
+        let dealt = (damage * if weak { WEAK } else { 1.0 }).min(boss.hp * share);
+        boss.hp -= dealt / share;
+        // 이어서 맞아도 1초에 세 번 넘게 번쩍이지 않는다. 눈이 예민한 사람에게 위험하다.
+        boss.flash = if boss.flash == 0 { 24 } else { boss.flash };
         let down = boss.hp <= 0.0;
         if down {
+            boss.flash = 0;
             floor.hazards.clear();
         }
         self.notify(if weak { Event::Weak(dealt) } else { Event::Damage(dealt) }, at);

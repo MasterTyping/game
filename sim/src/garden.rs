@@ -60,10 +60,10 @@ pub(crate) fn level() -> Level {
         l.add_enemy(kind, at, Vec3::Z);
     }
     for (lesson, player, x, y, z) in [
-        (Lesson::Shoot, 0, 6.5, 5.5, -6.6),
-        (Lesson::Shoot, 1, 12.5, 5.5, -6.6),
-        (Lesson::Throw, 0, 31.3, 6.0, -6.6),
-        (Lesson::Glide, 1, 26.2, 6.0, -6.6),
+        (Lesson::Shoot, 0, 6.4, 4.2, -6.6),
+        (Lesson::Shoot, 1, 11.1, 4.2, -6.6),
+        (Lesson::Throw, 0, 31.3, 4.4, -6.6),
+        (Lesson::Glide, 1, 26.2, 4.4, -6.6),
     ] {
         l.signs.push(Sign { lesson, player, pos: v(x, y, z), across: Vec3::X });
     }
@@ -86,7 +86,7 @@ pub(crate) fn level() -> Level {
         finds: vec![(v(18.6, 5.2, -5.0), GIANT), (v(53.0, 8.0, -4.0), STAR)],
         winds: vec![Wind { pos: v(29.0, 0.0, 2.0), radius: 2.0, height: 12.0, group: Some(WIND), on: false }],
         camps: vec![v(-1.8, 0.0, 3.2), v(2.5, 0.0, -3.0), v(22.2, 0.0, -3.0), v(43.2, 0.0, -3.0), v(58.5, 0.0, -4.0)],
-        boss: Some(Boss::new(Place::Garden, v(76.0, 1.8, 0.0), 1.5, 320.0)),
+        boss: Some(Boss::new(Place::Garden, v(76.0, 1.8, 0.0), 1.5, 550.0)),
         ..floor.clone()
     };
     l

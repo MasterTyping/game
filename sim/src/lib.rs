@@ -13,7 +13,7 @@ pub mod save;
 pub mod story;
 
 use glam::{Quat, Vec2, Vec3};
-use castle::Place;
+use castle::{Floor, Place};
 use rpg::{Bubble, Event, Hero, Notice, Party, WEAPONS, Ware};
 use story::{Scene, Talk};
 use level::{EnemyKind, Level, Look, Switch, SwitchKind};
@@ -50,7 +50,7 @@ const POUND_RADIUS: f32 = 3.5;
 const BOUNCE_SPEED: f32 = 10.0;
 const ROLL_KILL_SPEED: f32 = 8.0;
 /// 체력이 저절로 줄어드는 빠르기(초당).
-const DRAIN: f32 = 1.0;
+const DRAIN: f32 = 0.6;
 const FRUIT: f32 = 10.0;
 const BIG_FRUIT: f32 = 30.0;
 const FRUIT_TICKS: u32 = 1200;
@@ -396,12 +396,14 @@ impl Player {
             let flat = self.facing * speed;
             // 땅에서는 경사를 따라가고 공중에서는 높이를 지킨다.
             self.vel = flat.with_y(match was_grounded {
-                Some(n) if !jumped => -(n.x * flat.x + n.z * flat.z) / n.y,
+                // 모서리에 닿으면 가파른 땅으로 보인다. 점프보다 빨리 솟지는 않게 한다.
+                Some(n) if !jumped => (-(n.x * flat.x + n.z * flat.z) / n.y).min(JUMP_SPEED),
                 _ => self.vel.y.max(0.0),
             });
         }
 
         // 한 번에 반지름의 절반 넘게 움직이지 않아 얇은 상자를 뚫지 않는다.
+        let rise = self.vel.y;
         let steps = (self.vel.length() * DT / (RADIUS * 0.5)).ceil().max(1.0);
         for _ in 0..steps as u32 {
             self.pos += self.vel * DT / steps;
@@ -416,6 +418,11 @@ impl Player {
                     }
                 }
             }
+        }
+
+        // 대시로 턱에 부딪힌 힘이 위로 바뀌어 날아오르지 않게 한다.
+        if self.dash > 0 {
+            self.vel.y = self.vel.y.min(rise.max(0.0));
         }
 
         // 내리막과 언덕마루에서 발이 뜨지 않게 바닥에 붙인다.
@@ -603,6 +610,20 @@ impl World {
         }
     }
 
+    /// 패드가 빠지거나 창을 떠나면 멈춘다.
+    pub fn pause(&mut self) {
+        if self.menu.is_none() && self.players.iter().any(Option::is_some) {
+            (self.menu, self.sure) = (Some([0; 2]), [false; 2]);
+        }
+    }
+
+    /// 다시 이은 패드의 첫 버튼이 메뉴를 누르지 않게 한다.
+    pub fn regrip(&mut self, i: usize) {
+        if let Some(p) = &mut self.players[i] {
+            (p.held.menu, p.held.jump) = (true, true);
+        }
+    }
+
     pub fn leave(&mut self, i: usize) {
         self.players[i] = None;
     }
@@ -649,10 +670,13 @@ impl World {
                 return;
             }
         }
+        let rival = self.level.floor.as_ref().and_then(Floor::fighting).map(|b| b.pos);
         for (camera, p) in self.cameras.iter_mut().zip(&self.players) {
             let Some(p) = p else { continue };
+            // 좁은 반쪽 화면에서도 보스가 보이게 그쪽을 조금 더 비춘다.
+            let lean = rival.map_or(Vec3::ZERO, |b| ((b - p.pos) * Vec3::new(0.5, 0.0, 0.3)).clamp_length_max(5.0));
             // 점프할 때 화면이 출렁이지 않게 높이는 천천히 따라간다.
-            camera.focus += (p.pos - camera.focus) * Vec3::new(0.25, 0.1, 0.25);
+            camera.focus += (p.pos + lean - camera.focus) * Vec3::new(0.25, 0.1, 0.25);
             let dir = self.level.view(self.level.progress(p.pos));
             camera.dir = camera.dir.lerp(dir, 0.06).normalize();
         }
@@ -1644,7 +1668,7 @@ mod tests {
         let mut w = world(1);
         let before = w.heroes[0].hp;
         (0..60).for_each(|_| w.step([IDLE; 2]));
-        assert!((before - w.heroes[0].hp - 1.0).abs() < 0.01);
+        assert!((before - w.heroes[0].hp - DRAIN).abs() < 0.01);
 
         w.heroes[0].hp = 50.0;
         let fruit = w.level.fruits[0].clone();
@@ -1661,6 +1685,92 @@ mod tests {
         assert!(!player(&w, 0).active() && w.faints == 1);
         (0..=SOLO_BUBBLE_TICKS).for_each(|_| w.step([IDLE; 2]));
         assert!(player(&w, 0).active() && w.heroes[0].hp > 49.0 && w.heroes[0].hp <= 50.0);
+    }
+
+    /// 울타리의 턱에 대시로 부딪혀도 그냥 뛴 것보다 별로 높지 않다.
+    #[test]
+    fn dashing_into_a_ledge_is_no_rocket() {
+        for wait in 0..3 {
+            let mut w = World::new(Level::of(Place::Garden));
+            w.join(0);
+            put(&mut w, 0, Vec3::new(8.0, RADIUS, 5.0));
+            let south = Input { stick: Vec2::NEG_Y, ..IDLE };
+            (0..60).for_each(|_| w.step([south, IDLE]));
+            let mut top = 0.0f32;
+            for t in 0..60 {
+                w.step([Input { jump: true, dash: t >= wait, ..south }, IDLE]);
+                top = top.max(w.players[0].as_ref().unwrap().pos.y);
+            }
+            assert!(top < 4.5, "{wait}틱 뒤 대시로 {top:.1}m");
+        }
+    }
+
+    /// 보스를 깨운 뒤 문밖으로 물러나 쏘아서는 이길 수 없다.
+    #[test]
+    fn bosses_cannot_be_shot_from_outside() {
+        for place in [Place::Garden, Place::Clock, Place::Crystal, Place::Heart] {
+            let mut w = World::new(Level::of(place));
+            w.join(0);
+            let floor = w.level.floor_mut();
+            let boss = floor.boss.as_mut().unwrap();
+            boss.awake = true;
+            let (at, hp) = (boss.pos, boss.hp);
+            put(&mut w, 0, Vec3::new(8.0, RADIUS, 0.0));
+            w.step([IDLE; 2]);
+            assert!(!w.strike_boss(10.0, None, at));
+            assert_eq!(w.level.floor_mut().boss.as_ref().unwrap().hp, hp);
+        }
+    }
+
+    /// 둘이면 같은 방울이 덜 아프고, 한 사람이 나가면 바로 원래대로다.
+    #[test]
+    fn two_players_share_boss_damage() {
+        let mut w = World::new(Level::of(Place::Garden));
+        w.join(0);
+        w.join(1);
+        w.level.floor_mut().boss.as_mut().unwrap().awake = true;
+        let lost = |w: &mut World| {
+            let before = w.level.floor_mut().boss.as_ref().unwrap().hp;
+            assert!(w.strike_boss(18.0, None, Vec3::ZERO));
+            before - w.level.floor_mut().boss.as_ref().unwrap().hp
+        };
+        assert!((lost(&mut w) - 10.0).abs() < 0.01);
+        w.leave(1);
+        assert!((lost(&mut w) - 18.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn cakes_and_breath_have_sane_limits() {
+        let mut w = World::new(Level::of(Place::Garden));
+        w.join(0);
+        w.party.purse = 1000;
+        for _ in 0..5 {
+            assert!(!w.party.has(Ware::Cake) && w.party.buy(Ware::Cake, 30));
+        }
+        w.heroes[0].points = 5;
+        let raised = (0..5).filter(|_| w.heroes[0].raise(rpg::Stat::Breath)).count();
+        assert_eq!((raised, w.heroes[0].points), (4, 1));
+        w.heroes[0] = Hero { points: 6, ..Default::default() };
+        assert!((0..6).all(|_| w.heroes[0].raise(rpg::Stat::Power)));
+        w.faints = 7;
+        let save = w.save();
+        let mut again = World::new(Level::of(Place::Garden));
+        assert!(again.restore(&save), "케이크로 더 자란 기록을 읽지 못한다");
+        assert_eq!(again.faints, 7);
+    }
+
+    #[test]
+    fn nobody_joins_inside_a_wall() {
+        for place in castle::PLACES {
+            let level = Level::of(place);
+            for s in 3..level.length() as u32 {
+                for lane in [-1.0, 1.0] {
+                    let p = level.firm_spot(s as f32, lane);
+                    let buried = level.blocks.iter().any(|b| b.push_out(p + Vec3::Y * 0.5, 0.4).is_some());
+                    assert!(!buried, "{place:?} {s}m의 {p}");
+                }
+            }
+        }
     }
 
     #[test]

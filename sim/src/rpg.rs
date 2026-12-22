@@ -9,7 +9,7 @@ use crate::level::EnemyKind;
 const BASE_HP: f32 = 100.0;
 const VIGOR_HP: f32 = 15.0;
 const POWER_GAIN: f32 = 0.2;
-const BREATH_GAIN: f32 = 0.08;
+const BREATH_GAIN: f32 = 0.125;
 /// 숨을 아무리 길러도 이보다 빨리 불 수는 없다.
 const FASTEST: f32 = 0.5;
 pub const HIT: f32 = 15.0;
@@ -95,14 +95,14 @@ pub const WEAPONS: [Weapon; 8] = [
     Weapon {
         name: "부채 대롱",
         about: "세 방울이 부채꼴로 퍼진다",
-        damage: 7.0,
+        damage: 5.0,
         cooldown: 20,
         bubble: Bubble { count: 3, spread: 0.2, ticks: 45, ..PLAIN },
     },
     Weapon {
         name: "왕방울 대롱",
         about: "느리지만 크고, 적을 뚫고 지나간다",
-        damage: 18.0,
+        damage: 26.0,
         cooldown: 38,
         bubble: Bubble { speed: 16.0, drag: 0.4, ticks: 90, radius: 0.9, pierce: true, ..PLAIN },
     },
@@ -116,7 +116,7 @@ pub const WEAPONS: [Weapon; 8] = [
     Weapon {
         name: "꼬마별 대롱",
         about: "가까운 적을 따라간다",
-        damage: 8.0,
+        damage: 12.0,
         cooldown: 18,
         bubble: Bubble { speed: 22.0, drag: 0.3, ticks: 90, radius: 0.3, homing: 9.0, ..PLAIN },
     },
@@ -151,9 +151,9 @@ pub enum Stat {
 }
 
 pub const STATS: [(Stat, &str, &str); 3] = [
-    (Stat::Power, "힘", "방울이 20% 더 아프다"),
+    (Stat::Power, "힘", "방울이 20% 더 세진다"),
     (Stat::Vigor, "체력", "최대 체력이 15 늘어난다"),
-    (Stat::Breath, "숨", "8% 더 빨리 분다"),
+    (Stat::Breath, "숨", "12% 더 빨리 분다. 네 번까지 오른다"),
 ];
 
 /// 한 사람의 상태. 나갔다 들어와도 남는다.
@@ -205,9 +205,10 @@ impl Hero {
         }
     }
 
-    /// 성장 점수 하나를 쓴다. 점수가 없으면 `false`.
+    /// 성장 점수 하나를 쓴다. 점수가 없거나 더 올려도 소용없으면 `false`.
     pub fn raise(&mut self, stat: Stat) -> bool {
-        if self.points == 0 {
+        let full = stat == Stat::Breath && 1.0 - BREATH_GAIN * self.stat(stat) as f32 <= FASTEST;
+        if self.points == 0 || full {
             return false;
         }
         self.points -= 1;
@@ -266,6 +267,8 @@ impl Party {
     pub fn has(&self, ware: Ware) -> bool {
         match ware {
             Ware::Weapon(weapon) => self.weapons.contains(&weapon),
+            // 케이크는 몇 번이고 살 수 있다.
+            Ware::Cake => false,
             _ => self.wares.contains(&ware),
         }
     }

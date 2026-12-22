@@ -64,7 +64,7 @@ pub fn boss(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
     let turn = Quat::from_rotation_arc(Vec3::NEG_Z, b.facing);
     let lean = if b.act == act::STOMP { 0.0 } else { (time * 3.0).sin() * 0.12 };
     let mut rig = Rig::new(out, at, turn * Quat::from_rotation_z(lean));
-    let lit = b.flash > 7;
+    let lit = b.flash > 21;
     let c = |color: u32| if lit { 0xffffff } else { color };
     rig.material = if lit { GLOW } else { WOOD };
     rig.part(Cylinder, [0.0, -1.0, 0.0], [0.28, 1.9, 0.28], c(0x9a6a3c));

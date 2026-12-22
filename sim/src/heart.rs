@@ -23,7 +23,7 @@ pub(crate) const ENTER: &[Line] = &[
 ];
 
 pub(crate) const BOSS: &[Line] = &[
-    say(THIEF, "가까이 오지 마! 바람은 다 내 거야. 바람 소리라도 나야 조용하지 않단 말이야."),
+    say(THIEF, "가까이 오지 마! 바람은 다 내 거야. 바람 소리라도 있어야 덜 조용하단 말이야."),
     say(Two, "조용한 게 싫은 거야? 도둑치고는 이상한 말을 하네."),
     say(One, "바람을 가둬 두면 정원도 탑도 온실도 멈춰 버려. 이제 돌려줘!"),
     say(THIEF, "싫어! 전부 날려 버릴 테야!"),
@@ -208,7 +208,7 @@ pub(crate) fn level() -> Level {
             v(124.6, 0.0, -3.4),
             v(154.4, 0.0, -3.4),
         ],
-        boss: Some(Boss::new(Place::Heart, v(174.0, 1.9, 0.0), 1.5, 900.0)),
+        boss: Some(Boss::new(Place::Heart, v(174.0, 1.9, 0.0), 1.5, 1800.0)),
         ..floor.clone()
     };
     l

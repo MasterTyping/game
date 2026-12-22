@@ -24,6 +24,8 @@ pub struct Progress {
     party: Party,
     heroes: [Hero; 2],
     drain: bool,
+    #[serde(default)]
+    faints: u32,
     told: Vec<Scene>,
     /// 이어서 할 층.
     place: Place,
@@ -68,19 +70,21 @@ impl World {
         // 체력은 쉴 새 없이 바뀐다. 이어서 할 때는 가득 찬 채로 시작한다.
         heroes.iter_mut().for_each(|h| h.hp = h.max_hp());
         let place = if floor.is_some() { self.place() } else { Place::Hub };
-        let progress = Progress { party: self.party.clone(), heroes, drain: self.drain, told: self.told.clone(), place, floor };
+        let progress = Progress { party: self.party.clone(), heroes, drain: self.drain, faints: self.faints, told: self.told.clone(), place, floor };
         Save { version: VERSION, tick: self.tick, progress }
     }
 
     /// 저장한 층을 만들어 되살린다. 맞지 않는 파일이면 손대지 않고 `false`.
     pub fn restore(&mut self, save: &Save) -> bool {
-        let Progress { party, heroes, drain, told, place, floor: saved } = &save.progress;
+        let Progress { party, heroes, drain, faints, told, place, floor: saved } = &save.progress;
         let owned = |w: &usize| *w < WEAPONS.len() && party.weapons.contains(w);
+        // 케이크를 먹은 만큼은 레벨보다 더 자랄 수 있다.
+        let most = party.level as usize + 1 + party.wares.iter().filter(|w| **w == Ware::Cake).count();
         // 레벨이 지나치게 크면 다음 경험치를 셈하다 넘친다.
         let fits = save.version == VERSION
             && party.weapons.iter().all(owned)
             && party.wares.iter().all(|w| !matches!(w, Ware::Weapon(_)))
-            && heroes.iter().all(|h| owned(&h.weapon) && h.stats.iter().all(|&s| s <= party.level + 1))
+            && heroes.iter().all(|h| owned(&h.weapon) && h.stats.iter().all(|&s| s as usize <= most))
             && (1..=9999).contains(&party.level)
             && party.xp < party.goal()
             && party.purse < 1_000_000
@@ -118,7 +122,7 @@ impl World {
         floor_ready(&mut level, party);
         self.level = level;
         (self.tick, self.entered, self.finished) = (save.tick, save.tick, None);
-        self.drain = *drain;
+        (self.drain, self.faints) = (*drain, *faints);
         self.party = party.clone();
         self.heroes = heroes.clone();
         self.heroes.iter_mut().for_each(|h| h.hp = h.max_hp());
@@ -166,7 +170,7 @@ mod tests {
                 assert!(steps < 60 * 1200, "{players}인 완주 실패");
                 // 대화도 전투도 도중에 끊어 본다.
                 // 보스전은 처음부터 다시 하므로 그보다 드물게 끊는다. 모든 순간은 아래 시험이 본다.
-                if steps % 1500 == 0 {
+                if steps % 3000 == 0 {
                     let before = w.save();
                     w = reload(&w);
                     assert_eq!((w.save().progress, w.tick), (before.progress, before.tick));

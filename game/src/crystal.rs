@@ -196,7 +196,7 @@ pub fn boss(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
         }
     }
     let start = out.len();
-    let lit = b.flash > 7;
+    let lit = b.flash > 21;
     let c = |color: u32| hex(if lit { 0xffffff } else { color });
     let solid = if lit { GLOW } else { PLAIN };
     let dance = b.act == act::DANCE;

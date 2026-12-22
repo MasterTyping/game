@@ -379,7 +379,8 @@ impl Level {
         let mut s = s;
         while s > 3.0 {
             let p = self.lane_at(s, lane);
-            if self.firm(p) {
+            // 벽 안에서도 그 아래 바닥은 보이므로 벽에 묻히지 않는지도 본다.
+            if self.firm(p) && !self.blocks.iter().any(|b| b.push_out(p + Vec3::Y * 0.5, 0.4).is_some()) {
                 return p;
             }
             s -= 1.0;

@@ -3,7 +3,7 @@
 use std::array::from_fn;
 use std::f32::consts::TAU;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering::Relaxed};
-use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, channel, sync_channel};
+use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, sync_channel};
 use std::sync::{Arc, OnceLock};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -957,26 +957,23 @@ pub struct Sound {
 }
 
 impl Sound {
-    /// 소리 장치가 없으면 `None`. 게임은 소리 없이 돈다.
+    /// 소리 스레드를 만들 수 없으면 `None`. 장치는 나중에 연결해도 된다. 게임은 소리 없이 돈다.
     pub fn new() -> Option<Self> {
         let shared = Arc::new(Shared::new());
         let (queue, effects) = sync_channel(64);
-        let (ready, opened) = channel();
         let mut mixer = Mixer::new(shared.clone(), effects);
         let thread = thread::Builder::new().name("sound".into()).spawn(move || {
-            let Some(mut output) = Output::open() else { return };
-            _ = ready.send(());
-            drop(ready);
+            let mut output = Output::open();
             let mut block = [[0.0; 2]; BLOCK];
             while mixer.fill(&mut block) {
-                // 이어폰을 뽑는 등 장치가 사라지면 다시 열릴 때까지 기다린다.
-                while !output.write(&block) {
+                // 이어폰을 뽑는 등 장치가 없으면 열릴 때까지 기다린다.
+                while !output.as_mut().is_some_and(|o| o.write(&block)) {
                     thread::sleep(Duration::from_millis(500));
                     if !mixer.fill(&mut block) {
                         return;
                     }
                     if let Some(again) = Output::open() {
-                        output = again;
+                        output = Some(again);
                     }
                 }
             }
@@ -984,11 +981,12 @@ impl Sound {
             for (i, frame) in block.iter_mut().enumerate() {
                 *frame = frame.map(|x| x * (1.0 - i as f32 / BLOCK as f32));
             }
-            output.write(&block);
-            output.finish();
+            if let Some(mut output) = output {
+                output.write(&block);
+                output.finish();
+            }
         });
         let thread = thread.ok()?;
-        opened.recv().ok()?;
         // 게임이 끝나면 곡을 만들던 스레드도 하던 곡까지만 하고 멈춘다.
         let work = Arc::downgrade(&shared);
         thread::spawn(move || while work.upgrade().is_some_and(|shared| shared.prepare()) {});

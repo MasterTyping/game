@@ -247,7 +247,7 @@ pub fn boss(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
         turn *= Quat::from_rotation_z((time * 4.0).sin() * 0.14);
     }
     let mut rig = Rig::new(out, at, turn);
-    let lit = b.flash > 7;
+    let lit = b.flash > 21;
     let c = |color: u32| if lit { 0xffffff } else { color };
     rig.material = if lit { GLOW } else { PLAIN };
     let (skin, belly) = (c(if b.rage() { 0x9a9a3a } else { 0x4fa07c }), c(0xf3dfa8));

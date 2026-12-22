@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
-use ab_glyph::{Font, FontRef};
+use ab_glyph::{Font, FontRef, ScaleFont};
 use bytemuck::{Pod, Zeroable};
 use glam::{Vec2, Vec3, Vec4};
 
@@ -254,9 +254,40 @@ impl Ui {
     }
 }
 
-/// 도트 크기가 고르도록 정수로 맞춘 배율.
-fn whole(scale: f32) -> f32 {
-    scale.round().max(1.0)
+/// 안내판에 쓰는 도트 글자의 높이.
+pub const DOTS: f32 = 13.0;
+
+/// 글자를 도트로 바꾼다. 가로로 이어진 도트를 [왼쪽, 위, 길이]로 묶고 전체 너비와 함께 돌려준다.
+pub fn dotted(text: &str) -> (Vec<[f32; 3]>, f32) {
+    let font = FONT.as_scaled(DOTS * 1.12);
+    let mut runs: Vec<[f32; 3]> = vec![];
+    let mut left = 0.0f32;
+    for c in text.chars() {
+        let glyph = font.scaled_glyph(c);
+        let step = font.h_advance(glyph.id);
+        if let Some(shape) = font.outline_glyph(glyph) {
+            let bounds = shape.px_bounds();
+            let (x, y) = (left.round() + bounds.min.x, bounds.min.y + font.ascent() - 1.0);
+            // 글꼴은 위에서 아래로, 줄마다 왼쪽부터 칠한다.
+            shape.draw(|column, row, cover| {
+                if cover < 0.45 {
+                    return;
+                }
+                let (x, y) = (x + column as f32, y + row as f32);
+                match runs.last_mut() {
+                    Some([start, line, length]) if *line == y && *start + *length == x => *length += 1.0,
+                    _ => runs.push([x, y, 1.0]),
+                }
+            });
+        }
+        left += step;
+    }
+    (runs, left)
+}
+
+/// 도트 크기가 고르도록 정수로 맞춘 배율. 글자는 그대로 줄어들므로 크게 올리면 그림이 글자를 덮는다.
+pub fn whole(scale: f32) -> f32 {
+    (scale + 0.25).floor().max(1.0)
 }
 
 /// 길이를 양 끝과 가운데로 나눈 [시작, 끝, 그림 시작, 그림 끝].
@@ -457,7 +488,7 @@ mod tests {
                 // 귀퉁이의 도트는 크기에 상관없이 `scale`배다.
                 let first = ui.quads[0];
                 let art = (first.uv.z - first.uv.x) * SKIN_SIZE;
-                assert!((first.size.x - art * scale.round()).abs() < 0.01);
+                assert!((first.size.x - art * whole(scale)).abs() < 0.01);
             }
         }
     }
