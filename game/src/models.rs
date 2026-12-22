@@ -108,8 +108,7 @@ const FONT: [u16; 36] = [
     0o55222, 0o71247, 0o75557, 0o26227, 0o71747, 0o71717, 0o55711, 0o74717, 0o74757, 0o71111, 0o75757, 0o75717,
 ];
 
-fn text(out: &mut Vec<Instance>, text: &str, center: Vec3, across: Vec3, color: u32) {
-    const DOT: f32 = 0.24;
+fn text(out: &mut Vec<Instance>, text: &str, center: Vec3, across: Vec3, dot: f32, color: u32) {
     let rot = Quat::from_rotation_arc(Vec3::X, across);
     let mut rig = Rig::new(out, center, rot);
     let left = -(text.len() as f32 * 4.0 - 2.0) / 2.0;
@@ -117,7 +116,7 @@ fn text(out: &mut Vec<Instance>, text: &str, center: Vec3, across: Vec3, color: 
         let glyph = FONT[usize::from(if c.is_ascii_digit() { c - b'0' + 26 } else { c - b'A' })];
         for bit in (0..15).filter(|bit| glyph >> (14 - bit) & 1 == 1) {
             let (row, column) = (bit / 3, bit % 3);
-            rig.part(Box, [(left + (i * 4 + column) as f32) * DOT, (2.0 - row as f32) * DOT, 0.0], [DOT; 3], color);
+            rig.part(Box, [(left + (i * 4 + column) as f32) * dot, (2.0 - row as f32) * dot, 0.0], [dot, dot, 0.12], color);
         }
     }
 }
@@ -252,6 +251,11 @@ fn castle(out: &mut Vec<Instance>) {
         let color = [0xff8fb0, 0xf7f4ff, 0xffd84a, 0x5fae45, 0x4f9e3c][(next() * 5.0) as usize % 5];
         rig.part(Ball, [-14.5 + i as f32, 0.85, 7.2 + next() * 0.6], [0.45, 0.4, 0.45], color);
     }
+    // 다음 방으로 가는 문 옆의 길잡이
+    rig.material = PLAIN;
+    for wall in &garden::WALLS[1..] {
+        rig.turned(Guidepost, Vec3::new(wall - 2.2, 0.0, -3.6), Quat::IDENTITY, Vec3::splat(1.3), Vec3::ONE);
+    }
     // 상점의 진열대와 차양
     rig.part(Box, [-7.2, 3.6, -5.6], [9.5, 0.15, 2.8], 0xf0596a);
     for i in 0..5 {
@@ -338,23 +342,18 @@ fn bubbles(out: &mut Vec<Instance>, world: &World, t: f32) {
 }
 
 /// 동전, 열쇠, 상점, 바람처럼 상태에 따라 바뀌는 것.
+/// 제 색을 가진 GLB 소품을 그대로 놓는다.
+fn prop(out: &mut Vec<Instance>, shape: Shape, at: Vec3, rot: Quat, size: f32) {
+    out.push(instance(shape, at, rot, Vec3::splat(size), Vec4::ONE, PLAIN));
+}
+
 fn treasures(out: &mut Vec<Instance>, world: &World, garden: &Garden, time: f32) {
     let spin = Quat::from_rotation_y(time * 2.5);
-    let coin = |out: &mut Vec<Instance>, at: Vec3, size: f32| {
-        let mut rig = Rig { material: GLOW, ..Rig::new(out, at, spin * Quat::from_rotation_x(FRAC_PI_2)) };
-        rig.part(Cylinder, [0.0; 3], [size, size * 0.16, size], 0xffc928);
-        rig.part(Cylinder, [0.0; 3], [size * 0.6, size * 0.2, size * 0.6], 0xffec9a);
-    };
+    let coin = |out: &mut Vec<Instance>, at: Vec3, size: f32| prop(out, Coin, at, spin, size / 0.7);
     for &at in &garden.coins {
         coin(out, at + Vec3::Y * (time * 3.0 + at.x).sin() * 0.08, 0.7);
     }
-    let key = |out: &mut Vec<Instance>, at: Vec3, size: f32| {
-        let mut rig = Rig { material: GLOW, ..Rig::new(out, at, spin) };
-        rig.turned(Ring, Vec3::Y * 0.45 * size, Quat::from_rotation_x(FRAC_PI_2), Vec3::splat(0.8 * size), hex(0xffc928));
-        for (x, y, wide, tall) in [(0.0, -0.3, 0.16, 1.0), (0.18, -0.5, 0.3, 0.14), (0.18, -0.72, 0.3, 0.14)] {
-            rig.part(Box, [x * size, y * size, 0.0], [wide * size, tall * size, 0.16 * size], 0xffc928);
-        }
-    };
+    let key = |out: &mut Vec<Instance>, at: Vec3, size: f32| prop(out, Key, at, spin, size);
     match garden.key {
         Some(at) => key(out, at + Vec3::Y * (time * 2.0).sin() * 0.12, 1.0),
         // 주운 뒤에는 문이 열릴 때까지 머리 위에 떠 있다.
@@ -371,8 +370,7 @@ fn treasures(out: &mut Vec<Instance>, world: &World, garden: &Garden, time: f32)
     }
     for good in &garden.goods {
         let mut rig = Rig::new(out, good.pos, Quat::IDENTITY);
-        rig.part(Cylinder, [0.0, -0.1, 0.0], [1.5, 0.8, 1.5], 0x8a5a34);
-        rig.part(Cylinder, [0.0, 0.32, 0.0], [1.7, 0.1, 1.7], 0xf6e2b0);
+        rig.turned(Stand, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
         if good.sold {
             continue;
         }
@@ -391,9 +389,10 @@ fn treasures(out: &mut Vec<Instance>, world: &World, garden: &Garden, time: f32)
         }
         // 살 수 있으면 초록, 모자라면 빨강
         let color = if garden.purse >= good.price { 0x2f9e44 } else { 0xe8433f };
-        let at = good.pos + Vec3::new(0.0, 2.35, 0.2);
-        text(out, &good.price.to_string(), at + Vec3::X * 0.5, Vec3::X, color);
-        coin(out, at - Vec3::X * 1.1, 0.9);
+        let at = good.pos + Vec3::new(0.0, 2.45, 0.2);
+        prop(out, PriceTag, at, Quat::IDENTITY, 1.4);
+        text(out, &good.price.to_string(), at + Vec3::new(0.4, 0.0, 0.05), Vec3::X, 0.14, color);
+        coin(out, at + Vec3::new(-0.6, 0.0, 0.3), 0.6);
     }
     // 상점을 지키는 두더지 모리
     let mut rig = Rig::new(out, Vec3::new(-13.4, 0.95 + (time * 2.4).sin() * 0.03, -1.6), Quat::from_rotation_y(-2.2));
@@ -415,8 +414,20 @@ fn treasures(out: &mut Vec<Instance>, world: &World, garden: &Garden, time: f32)
 
     // 가진 동전
     let mine = Vec3::new(-7.25, 4.9, -6.2);
-    coin(out, mine - Vec3::X * 1.6, 1.1);
-    text(out, &garden.purse.to_string(), mine + Vec3::X * 0.7, Vec3::X, DARK);
+    prop(out, Banner, mine, Quat::IDENTITY, 1.2);
+    coin(out, mine + Vec3::new(-1.3, 0.0, 0.5), 0.8);
+    text(out, &garden.purse.to_string(), mine + Vec3::new(0.5, 0.0, 0.05), Vec3::X, 0.16, WHITE);
+
+    for (i, &at) in garden::CAMPS.iter().enumerate() {
+        prop(out, SavePost, at, Quat::IDENTITY, 1.0);
+        // 저장한 이정표에는 깃발이 오르고 고리에 비눗방울 막이 맺힌다.
+        if garden.camp == Some(i) {
+            let wave = Quat::from_rotation_y((time * 3.0).sin() * 0.18);
+            out.push(instance(SaveFlag, at + Vec3::new(0.16, 0.8, 0.0), wave, Vec3::ONE, hex(0xffb52e).extend(1.0), PLAIN));
+            let film = Vec3::new(0.76, 0.76, 0.2 + (time * 4.0).sin() * 0.05);
+            out.push(instance(Ball, at + Vec3::Y * 1.88, Quat::IDENTITY, film, Vec4::new(0.7, 0.95, 1.0, 0.45), BUBBLE));
+        }
+    }
 
     let wind = &garden.wind;
     let mut rig = Rig::new(out, wind.pos, Quat::IDENTITY);
@@ -434,8 +445,10 @@ fn treasures(out: &mut Vec<Instance>, world: &World, garden: &Garden, time: f32)
         }
     }
     let end = world.level.at(world.level.length() - 1.0);
-    let mut rig = Rig { material: GLOW, ..Rig::new(out, end + Vec3::Y * 1.9, Quat::from_rotation_y(0.7)) };
-    rig.turned(Ring, Vec3::ZERO, Quat::from_rotation_z(time) * Quat::from_rotation_x(FRAC_PI_2), Vec3::splat(3.4), hex(0xfff27a));
+    let (at, turn) = (end + Vec3::Y * 1.95, Quat::from_rotation_y(-0.5));
+    prop(out, Portal, at, turn, 1.0);
+    let film = Vec3::new(2.95, 2.95, 0.5 + (time * 2.0).sin() * 0.15);
+    out.push(instance(Ball, at, turn, film, Vec4::new(1.0, 0.95, 0.6, 0.45), BUBBLE));
 }
 
 /// 숨은 발판과 금 간 벽의 단서. 가끔 반짝이고, 상점의 돋보기를 사면 윤곽이 보인다.
@@ -522,8 +535,12 @@ pub fn actors(
         // 혼자면 비어 있는 자리의 안내는 필요 없다.
         if world.players[sign.player].is_some() {
             let [action, button] = lesson_text(sign.lesson, devices[sign.player]);
-            text(&mut out, action, sign.pos + Vec3::Y * 0.8, sign.across, DARK);
-            text(&mut out, button, sign.pos - Vec3::Y * 0.8, sign.across, 0xf05a28);
+            // 긴 말은 판을 옆으로 늘려 담는다.
+            let wide = 1.25 * (action.len().max(button.len()) as f32 / 6.0).max(1.0);
+            let mut rig = Rig::new(&mut out, sign.pos, Quat::from_rotation_arc(Vec3::X, sign.across));
+            rig.turned(SignBoard, Vec3::Z * -0.1, Quat::IDENTITY, Vec3::new(wide, 1.25, 1.0), Vec3::ONE);
+            text(&mut out, action, sign.pos + Vec3::Y * 0.62, sign.across, 0.2, DARK);
+            text(&mut out, button, sign.pos - Vec3::Y * 0.62, sign.across, 0.2, 0xf05a28);
         }
     }
     switches(&mut out, world, time);

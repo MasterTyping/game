@@ -264,7 +264,7 @@ impl App {
         instances.sort_by_key(|i| if i.color.w < 1.0 { (1, 0) } else { (0, i.shape) });
         let mut ui = Ui::new(size);
         let beasts = std::array::from_fn(|i| self.animators[i].look(&self.casts[i], t).beast);
-        hud::draw(&mut ui, &self.world, &views, t, self.devices, beasts);
+        hud::draw(&mut ui, &self.world, &views, t, self.devices, beasts, self.slot.as_ref().is_some_and(|s| !s.is_empty()));
         Frame { views, instances, bones, ui: ui.quads, time }
     }
 

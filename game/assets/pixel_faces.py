@@ -71,6 +71,12 @@ def near(mask):
     return ~mask & (m[:-2, 1:-1] | m[2:, 1:-1] | m[1:-1, :-2] | m[1:-1, 2:])
 
 
+def beside(mask):
+    """위아래와 양옆 가운데 mask인 칸 수."""
+    m = np.pad(mask, 1).astype(int)
+    return m[:-2, 1:-1] + m[2:, 1:-1] + m[1:-1, :-2] + m[1:-1, 2:]
+
+
 def stamp(g, x, y, rows, **swap):
     """(x, y)를 왼쪽 위로 글자 그림을 찍는다. 점은 비워 두고, swap은 글자를 바꿔 찍는다."""
     for j, row in enumerate(rows.split()):
@@ -125,8 +131,9 @@ def kid(g, x, y, wide, mood, hair, eyes, tilt=0.0):
 def one(g, x, mood, lenses, tilt=0.0):
     redo(g, Y < 28, "cb", "m")
     # 치켜든 앞발은 이 크기에서 줄무늬와 흰 점으로만 보여 뺀다.
-    g[(Y > 31) & ((X < 18) | (X > 50)) & ~np.isin(g, list("QT")) | (Y > 40) & (X < 9)] = " "
-    redo(g, Y > 50, "pe", "b")
+    slope = np.clip(Y - 50, 0, 8)
+    g[(Y > 31) & ((X < 18 - slope) | (X > 50 + slope)) & ~np.isin(g, list("QT")) | (Y > 40) & (X < 9)] = " "
+    redo(g, (Y > 50) & (X > 25) & (X < 46), "pe", "b"), redo(g, Y > 40, "pec", "m")
     for (cx, cy), wide in zip(lenses, (9.5, 8.5)):
         oval(g, cx, cy, wide, 6.8, "o"), oval(g, cx, cy, wide - 1, 5.8, "t"), oval(g, cx, cy - 0.6, wide - 1.5, 5, "y")
         oval(g, cx, cy, wide - 2.5, 4.4, "D"), oval(g, cx, cy + 0.5, wide - 3, 4, "L")
@@ -148,6 +155,8 @@ def spike(g, x, y, wide, tip, inks):
 def two(g, x, mood, lenses, tilt=0.0):
     # 투구는 옮기면 잔점투성이가 되고 앞발은 덩어리로 보여서, 머리카락과 목도리만 남기고 새로 그린다.
     hair = np.isin(g, list("LGlQTA")) & (Y > 25)
+    hair &= beside(hair) > 1
+    redo(g, hair, "l", "L"), redo(g, (X > 44) & (Y > 44), "Mn", "u")
     scarf = np.isin(g, list("geudnM")) & (Y > 44) & (X > 18) & (X < 53)
     g[~(hair | scarf)] = " "
     kept = g.copy()
@@ -160,11 +169,13 @@ def two(g, x, mood, lenses, tilt=0.0):
     g[shell & ((X > x + 15) | (v > 25))] = "m"
     g[shell & (np.abs(v - 19) < 3)] = "n"
     g[hair & (v > 25)] = kept[hair & (v > 25)]
+    redo(g, beside(hair) > 2, "smn", "G")
     for cx, cy in lenses:
         for grow, ink in ((0, "k"), (1, "e"), (3, "n")):
-            oval(g, cx, cy, 9 - grow, 7 - grow, ink, 4)
+            oval(g, cx, cy, 8.6 - grow, 6.6 - grow, ink, 4)
         stamp(g, cx - 6, cy - 6, ".ppppppp p....... p....... p......."), stamp(g, cx - 4, cy - 2, ".ww ww. w..")
     kid(g, x, 39, 13, mood, ((-13, -8, 5, "LG"), (-8, -2, -4, "LG"), (-1, 5, -6, "LG"), (8, 13, 2, "QT")), {"i": "B", "j": "S"}, tilt)
+    redo(g, v < 29, "fho", "L")
     if mood == "hurt":
         stamp(g, 47, 27, SWEAT)
 
@@ -228,7 +239,7 @@ FACES = {
     "one_hurt": ("Ll", ONE, KID, GOGGLES, lambda g: one(g, 34, "hurt", ((18, 21), (42, 17)), -0.17)),
     "two": ("Bb", TWO, KID, {}, lambda g: two(g, 36, "calm", ((25, 19), (45, 19)))),
     "two_happy": ("Bb", TWO, KID, {}, lambda g: two(g, 38, "happy", ((27, 18), (47, 19)), 0.05)),
-    "two_hurt": ("Bb", TWO, KID, {}, lambda g: two(g, 34, "hurt", ((24, 21), (43, 17)), -0.17)),
+    "two_hurt": ("Bb", TWO, KID, {}, lambda g: two(g, 34, "hurt", ((24, 19), (43, 15)), -0.17)),
     "keeper": ("hc", MOLE, PLAIN, STRAW, lambda g: keeper(g, False)),
     "keeper_happy": ("hc", MOLE, PLAIN, STRAW, lambda g: keeper(g, True)),
     "shadow": ("Ib", "VPInA", PLAIN, {}, shadow),

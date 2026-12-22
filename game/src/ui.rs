@@ -67,7 +67,6 @@ pub enum Align {
 
 /// `skin.png`의 첫 줄에 있는 순서.
 #[derive(Clone, Copy)]
-#[allow(dead_code)] // 임시: hud가 쓰기 시작하면 지운다
 pub enum Skin {
     /// 대화와 메뉴에 쓰는 종이.
     Paper,
@@ -81,7 +80,6 @@ pub enum Skin {
 
 /// `skin.png`의 셋째 줄부터 있는 순서.
 #[derive(Clone, Copy)]
-#[allow(dead_code)] // 임시: hud가 쓰기 시작하면 지운다
 pub enum Icon {
     Heart,
     Coin,
@@ -130,14 +128,12 @@ impl Ui {
     }
 
     /// 귀퉁이는 그대로 두고 가운데만 늘린 틀. `scale`은 도트 하나의 화면 픽셀 수이고 정수로 반올림한다.
-    #[allow(dead_code)] // 임시: hud가 쓰기 시작하면 지운다
     pub fn frame(&mut self, skin: Skin, at: Vec2, size: Vec2, scale: f32, tint: Vec4) {
         let art = Vec2::new(skin as u32 as f32 * CELL, 0.0);
         self.sliced(art, Vec2::splat(CELL), Vec2::splat(CORNER), at, size, scale, tint);
     }
 
     /// `size`가 16의 배수일 때 가장 또렷하다.
-    #[allow(dead_code)] // 임시: hud가 쓰기 시작하면 지운다
     pub fn icon(&mut self, icon: Icon, at: Vec2, size: f32, tint: Vec4) {
         let n = icon as u32;
         let art = Vec2::new((n % 8) as f32, (2 + n / 8) as f32) * CELL;
@@ -145,14 +141,12 @@ impl Ui {
     }
 
     /// 제목을 얹는 리본. 높이는 `scale`의 32배다.
-    #[allow(dead_code)] // 임시: hud가 쓰기 시작하면 지운다
     pub fn ribbon(&mut self, at: Vec2, width: f32, scale: f32) {
         let size = Vec2::new(width, CELL * whole(scale));
         self.sliced(Vec2::new(0.0, CELL), Vec2::new(CELL * 3.0, CELL), Vec2::new(CELL, 0.0), at, size, scale, Vec4::ONE);
     }
 
     /// `part`(0~1)만큼 찬 막대. `size`는 테두리를 포함한다.
-    #[allow(dead_code)] // 임시: hud가 쓰기 시작하면 지운다
     pub fn gauge(&mut self, at: Vec2, size: Vec2, part: f32, color: Vec4, scale: f32) {
         let art = Vec2::new(GAUGE * CELL, 0.0);
         self.sliced(art, Vec2::splat(CELL), Vec2::splat(CORNER), at, size, scale, Vec4::ONE);
