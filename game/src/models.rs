@@ -1,7 +1,7 @@
 //! 기본 도형을 조립한 모형과 배경.
 
 use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
-use sim::ball::{BALL_WARNING, rolled};
+use sim::ball::BALL_WARNING;
 use sim::boss::{Boss, HazardKind};
 use sim::castle::{self, Floor, Place};
 use sim::story::{Scene, Speaker};
@@ -1264,11 +1264,6 @@ fn shadow(out: &mut Vec<Instance>, world: &World, pos: Vec3, size: f32) {
     }
 }
 
-/// 두 틱 사이의 `t`까지 굴러간 자세.
-fn tumble(e: &Enemy, ball: &Orb, t: f32) -> Quat {
-    rolled((e.prev_pos - e.pos) * (1.0 - t)) * ball.turn
-}
-
 /// 공 안에서 함께 구르며 자는 적. 막보다 먼저 그린다.
 fn sleeper(out: &mut Vec<Instance>, world: &World, e: &Enemy, ball: &Orb, t: f32) {
     let time = (world.tick as f32 + t) * DT;
@@ -1279,7 +1274,7 @@ fn sleeper(out: &mut Vec<Instance>, world: &World, e: &Enemy, ball: &Orb, t: f32
         EnemyKind::Chaser => mushroom(out, Vec3::ZERO, Quat::IDENTITY, time * 0.25, true),
         EnemyKind::Spiky => urchin(out, Vec3::ZERO, 0.0),
     }
-    let place = Mat4::from_scale_rotation_translation(Vec3::splat(0.78), tumble(e, ball, t), pos);
+    let place = Mat4::from_scale_rotation_translation(Vec3::splat(0.78), ball.prev_turn.slerp(ball.turn, t), pos);
     out[first..].iter_mut().for_each(|i| i.model = place * i.model);
 }
 
@@ -1297,7 +1292,7 @@ fn film(out: &mut Vec<Instance>, e: &Enemy, ball: &Orb, t: f32, time: f32) {
     skin(Vec3::Y * 0.63, Vec3::new(1.45, 0.14, 1.45), thick + 0.2);
     // 막에 붙어 도는 빛이 구르는 것을 보여 준다.
     if ball.roll.is_some() {
-        let turn = tumble(e, ball, t);
+        let turn = ball.prev_turn.slerp(ball.turn, t);
         for i in 0..5 {
             let at = turn * (Quat::from_rotation_x(i as f32 * TAU / 5.0) * Vec3::new((i as f32 * 1.7).sin() * 0.45, 0.68, 0.0));
             out.push(instance(Ball, pos + at, Quat::IDENTITY, Vec3::splat(0.16), hex(WHITE).extend(0.85), GLOW));

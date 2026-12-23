@@ -480,7 +480,8 @@ impl Animator {
         // 다리는 그대로 걷고 몸과 팔로 공을 민다.
         let push = p.push.filter(|_| state == State::Move && !carrying);
         self.brace += (f32::from(u8::from(push.is_some())) - self.brace) * 0.25;
-        self.ball = push.unwrap_or(self.ball);
+        // 밀던 공에서 옆의 공으로 옮겨 갈 때 몸이 홱 돌지 않게 한다.
+        self.ball = push.map_or(self.ball, |to| self.ball.lerp(to, (1.0 - self.brace).max(0.15)));
         if self.brace > 0.01 {
             let ahead = Vec3::new(0.0, self.ball.y, -self.ball.with_y(0.0).length());
             pose = pose.mix(&skeleton.pushing(&pose, ahead), self.brace);

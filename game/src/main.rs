@@ -321,6 +321,8 @@ impl App {
         if self.world.room() != self.room {
             self.room = self.world.room();
             self.scenery = models::scenery(&self.world.level, self.room);
+            // 화면이 어두운 사이에 바꿔, 밀던 공이 없는 방에서 미는 자세로 나오지 않게 한다.
+            self.animators = std::array::from_fn(|i| Animator::new(&self.casts[i]));
         }
         for (i, form) in self.forms.iter_mut().enumerate() {
             let started = form.tick(self.world.heroes[i].weapon, self.world.players[i].as_ref().is_some_and(|p| p.swapping > 0));

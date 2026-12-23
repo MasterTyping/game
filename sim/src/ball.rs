@@ -27,11 +27,6 @@ const BALL_DAMAGE: f32 = 30.0;
 const NEST_TICKS: u32 = 300;
 const NEST_ROOM: f32 = 2.0;
 
-/// 바닥에서 `by`만큼 굴러간 공이 돈 각도.
-pub fn rolled(by: Vec3) -> Quat {
-    Quat::from_scaled_axis(Vec3::Y.cross(by) / BALL_RADIUS)
-}
-
 impl World {
     /// 앞쪽의 가장 가까운 공과, 그 공을 밟고 서 있는지. 밟고 있는 공이 먼저다.
     pub fn ball_near(&self, pos: Vec3, facing: Vec3) -> Option<(usize, bool)> {
@@ -66,7 +61,7 @@ impl World {
         let block = empty.unwrap_or(blocks.len());
         if empty.is_some() { blocks[block] = shape } else { blocks.push(shape) }
         let room = floor.as_ref().map_or(0, |f| f.room(e.pos));
-        e.ball = Some(Ball { block, vel: Vec3::ZERO, roll: None, turn: Quat::IDENTITY, bounces: 0, left: BALL_TICKS, grounded: false, room });
+        e.ball = Some(Ball { block, vel: Vec3::ZERO, roll: None, turn: Quat::IDENTITY, prev_turn: Quat::IDENTITY, bounces: 0, left: BALL_TICKS, grounded: false, room });
         let at = e.pos;
         self.notify(Event::Sleep, at);
     }
@@ -74,7 +69,7 @@ impl World {
     /// 공을 밀고 굴리고 터뜨린다.
     pub(crate) fn step_balls(&mut self) {
         let solo = self.solo();
-        self.players.iter_mut().flatten().for_each(|p| p.push = None);
+        let pushed = self.players.each_mut().map(|p| p.as_mut().is_some_and(|p| p.push.take().is_some()));
         for n in 0..self.level.enemies.len() {
             let Some(mut ball) = self.level.enemies[n].ball.take() else { continue };
             let from = self.level.enemies[n].pos;
@@ -106,7 +101,8 @@ impl World {
                     (n.y.abs() < 0.3).then(|| (n.with_y(0.0).normalize(), p.wish))
                 });
                 pushers = sides.map(|s| s.is_some_and(|(n, wish)| wish.dot(-n) > 0.5));
-                braced = pushers;
+                // 귀퉁이에서 각도가 오락가락해도 밀던 자세는 이어 간다.
+                braced = std::array::from_fn(|i| sides[i].is_some_and(|(n, wish)| wish.dot(-n) > if pushed[i] { 0.2 } else { 0.5 }));
                 if let Some(i) = pushers.iter().position(|&p| p) {
                     flat = sides[i].map_or(Vec3::ZERO, |(n, _)| -n * PUSH_SPEED);
                 }
@@ -141,7 +137,8 @@ impl World {
                 }
             }
             ball.vel = vel;
-            ball.turn = (rolled(pos - from) * ball.turn).normalize();
+            ball.prev_turn = ball.turn;
+            ball.turn = (Quat::from_scaled_axis(Vec3::Y.cross(pos - from) / BALL_RADIUS) * ball.turn).normalize();
             self.level.enemies[n].prev_pos = from;
             self.level.enemies[n].pos = pos;
             self.carry(ball.block, pos);
@@ -564,6 +561,23 @@ put(&mut w, 1, at + Vec3::new(-0.4, BALL_RADIUS, 0.0));
         assert!(ball(&w, n).unwrap().turn.angle_between(turn) < 0.05);
         run(&mut w, 2, [IDLE; 2]);
         assert!(player(&w, 0).push.is_none());
+    }
+
+    /// 둘이 한 공을 나란히 밀어도 자세가 깜박이지 않는다.
+    #[test]
+    fn two_pushers_do_not_flicker() {
+        let mut w = world(hall(&[]), 2);
+        asleep(&mut w, Vec3::new(5.0, 0.0, 0.0));
+        put(&mut w, 0, Vec3::new(2.4, 0.0, -0.9));
+        put(&mut w, 1, Vec3::new(3.5, 0.0, 0.4));
+        let (mut was, mut changes) = ([false; 2], 0);
+        for _ in 0..200 {
+            w.step([EAST; 2]);
+            let now = [0, 1].map(|i| player(&w, i).push.is_some());
+            changes += (0..2).filter(|&i| now[i] != was[i]).count();
+            was = now;
+        }
+        assert!((2..=6).contains(&changes), "{changes}");
     }
 
     #[test]

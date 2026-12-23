@@ -325,6 +325,8 @@ pub struct Ball {
     pub roll: Option<Vec3>,
     /// 밀리고 구른 만큼 돌아간 자세.
     pub turn: Quat,
+    /// 지난 틱의 `turn`.
+    pub prev_turn: Quat,
     pub(crate) bounces: u32,
     /// 터지기까지 남은 틱.
     pub left: u32,
