@@ -11,7 +11,7 @@ use sim::{DT, FLIP_TICKS, Player, RADIUS, World};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::{Device, clock, crystal, forms, garden, heart, rooms};
-use crate::anim::{Animator, Cast, FILM, RING};
+use crate::anim::{Animator, Cast, FILM, FILM_RISE, RING};
 use crate::forms::{Body, Form};
 use crate::render::{BUBBLE, CLIFF, CRYSTAL, GLOW, GRASS, Instance, PILLAR, PLAIN, RUNE, SKY, SPRITE, STONE, TERRAIN, WOOD};
 use crate::shapes::Shape::{self, *};
@@ -1274,11 +1274,11 @@ fn sleeper(out: &mut Vec<Instance>, world: &World, e: &Enemy, ball: &Orb, t: f32
         EnemyKind::Chaser => mushroom(out, Vec3::ZERO, Quat::IDENTITY, time * 0.25, true),
         EnemyKind::Spiky => urchin(out, Vec3::ZERO, 0.0),
     }
-    let place = Mat4::from_scale_rotation_translation(Vec3::splat(0.78), ball.prev_turn.slerp(ball.turn, t), pos);
+    let place = Mat4::from_scale_rotation_translation(Vec3::splat(0.78), ball.prev_turn.slerp(ball.turn, t), pos + Vec3::Y * FILM_RISE);
     out[first..].iter_mut().for_each(|i| i.model = place * i.model);
 }
 
-/// 공을 감싼 비누막. 납작한 윗면은 밟을 수 있다는 표시이고, 터지기 전에는 출렁인다.
+/// 공을 감싼 비누막. 터지기 전에는 출렁인다.
 fn film(out: &mut Vec<Instance>, e: &Enemy, ball: &Orb, t: f32, time: f32) {
     let pos = e.prev_pos.lerp(e.pos, t);
     let ending = 1.0 - (ball.left as f32 / BALL_WARNING as f32).min(1.0);
@@ -1286,17 +1286,14 @@ fn film(out: &mut Vec<Instance>, e: &Enemy, ball: &Orb, t: f32, time: f32) {
     let wave = (time * 2.0 * TAU).sin() * if ending > 0.0 { 0.05 + ending * 0.09 } else { 0.012 };
     let soft = Vec3::new(1.0 + wave, 1.0 - wave, 1.0 + wave);
     let tint = hex(0xa8e6ff);
-    let mut skin = |at: Vec3, size: Vec3, alpha: f32| out.push(instance(Ball, pos + at * soft, Quat::IDENTITY, size * soft, tint.extend(alpha), BUBBLE));
-    let thick = 0.22 - ending * 0.12;
-    skin(Vec3::ZERO, FILM, thick);
-    skin(Vec3::Y * 0.63, Vec3::new(1.45, 0.14, 1.45), thick + 0.2);
-    // 막에 붙어 도는 빛이 구르는 것을 보여 준다.
-    if ball.roll.is_some() {
-        let turn = ball.prev_turn.slerp(ball.turn, t);
-        for i in 0..5 {
-            let at = turn * (Quat::from_rotation_x(i as f32 * TAU / 5.0) * Vec3::new((i as f32 * 1.7).sin() * 0.45, 0.68, 0.0));
-            out.push(instance(Ball, pos + at, Quat::IDENTITY, Vec3::splat(0.16), hex(WHITE).extend(0.85), GLOW));
-        }
+    let middle = pos + Vec3::Y * FILM_RISE;
+    out.push(instance(Ball, middle, Quat::IDENTITY, soft * FILM * 2.0, tint.extend(0.26 - ending * 0.12), BUBBLE));
+    // 막에 고루 붙은 빛이 함께 돌아 구르는 것을 보여 준다.
+    let turn = ball.prev_turn.slerp(ball.turn, t);
+    for i in 0..7 {
+        let up = 1.0 - (i as f32 + 0.5) * 2.0 / 7.0;
+        let at = turn * Quat::from_rotation_y(i as f32 * 2.4) * Vec3::new((1.0 - up * up).sqrt(), up, 0.0);
+        out.push(instance(Ball, middle + at * soft * (FILM - 0.04), Quat::IDENTITY, Vec3::splat(0.1), hex(WHITE).extend(0.7), GLOW));
     }
 }
 

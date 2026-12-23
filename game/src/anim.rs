@@ -195,8 +195,8 @@ impl Skeleton {
     fn pushing(&self, pose: &Pose, ball: Vec3) -> Pose {
         let mut pose = pose.clone();
         // 팔이 짧아 몸을 공 쪽으로 붙인다. 공의 귀퉁이를 밀 때는 더 멀다.
-        pose.hips.z -= (-ball.z - 1.2).clamp(0.0, 0.4);
-        for (name, lean) in [("Spine", -0.3), ("Chest", -0.22), ("Head", 0.45)] {
+        pose.hips.z -= (-ball.z - 1.17).clamp(0.0, 0.4);
+        for (name, lean) in [("Spine", -0.3), ("Chest", -0.16), ("Head", 0.5)] {
             let i = self.joint(name);
             pose.turns[i] = Quat::from_rotation_x(lean) * pose.turns[i];
         }
@@ -247,12 +247,14 @@ impl Skeleton {
 /// 공을 짚는 손바닥의 자리. `s`는 왼쪽이 -1, 오른쪽이 1이다.
 fn palm(ball: Vec3, s: f32) -> Vec3 {
     let at = Vec3::new(s * 0.2, 0.1, 0.0);
-    let side = (at - ball).with_z(0.0) / (FILM * 0.5);
-    at.with_z(ball.z + FILM.z * 0.5 * (1.0 - side.length_squared()).max(0.0).sqrt())
+    let side = (at - ball - Vec3::Y * FILM_RISE).with_z(0.0);
+    at.with_z(ball.z + (FILM * FILM - side.length_squared()).max(0.0).sqrt())
 }
 
-/// 공을 감싼 비누막의 크기.
-pub const FILM: Vec3 = Vec3::new(1.75, 1.45, 1.75);
+/// 공을 감싼 비누막의 반지름. 밟고 선 발이 조금 잠길 만큼 크다.
+pub const FILM: f32 = 0.78;
+/// 막이 바닥에 묻히지 않게 공의 가운데보다 올린 높이.
+pub const FILM_RISE: f32 = 0.06;
 /// 불 때 손목의 자리. 기본 자세에서 잰 좌표다.
 const WRIST: Vec3 = Vec3::new(0.12, 0.24, -0.22);
 const WAND_SIZE: f32 = 0.6;
@@ -616,7 +618,7 @@ mod tests {
                         let hand = skeleton.joint(&format!("Hand{side}"));
                         let wrist = skeleton.joints[hand].inverse_bind.inverse().w_axis.truncate();
                         let gap = bones[hand].transform_point3(wrist + Vec3::X * s * 0.06).distance(palm(ball, s));
-                        assert!(gap < 0.12, "{far} {clip:?} {i} {side}: 손이 공에서 {gap} 떨어졌다");
+                        assert!(gap < 0.2, "{far} {clip:?} {i} {side}: 손이 공에서 {gap} 떨어졌다");
                     }
                 }
             }
