@@ -4,7 +4,7 @@ use glam::{Vec2, Vec3, Vec4};
 use sim::boss::Boss;
 use sim::castle::{DEPTH, Floor, Place};
 use sim::rpg::{Element, Event, Hero, STATS, WEAPONS, Ware};
-use sim::story::Speaker;
+use sim::story::{Mood, Speaker};
 use sim::{Choice, DT, MENU, World};
 
 use crate::{Device, forms, ring, title};
@@ -16,23 +16,38 @@ macro_rules! faces {
     ($($name:literal)*) => { [$(include_bytes!(concat!("../assets/portraits/", $name, ".png"))),*] };
 }
 
-/// 머그샷. 앞의 서른 장은 사람마다 원소 다섯(없음, 흙, 바람, 불, 물)에 표정 셋(보통, 웃음, 아픔)이다.
-pub const PICTURES: [&[u8]; 45] = faces!(
-    "one" "one_happy" "one_hurt" "one_earth" "one_earth_happy" "one_earth_hurt" "one_wind" "one_wind_happy" "one_wind_hurt"
-    "one_fire" "one_fire_happy" "one_fire_hurt" "one_water" "one_water_happy" "one_water_hurt"
-    "two" "two_happy" "two_hurt" "two_earth" "two_earth_happy" "two_earth_hurt" "two_wind" "two_wind_happy" "two_wind_hurt"
-    "two_fire" "two_fire_happy" "two_fire_hurt" "two_water" "two_water_happy" "two_water_hurt"
-    "cat" "bird" "shadow" "princess" "princess_happy" "keeper" "keeper_happy" "palang" "palang_happy"
-    "toad" "toad_happy" "queen" "queen_happy" "cloud" "cloud_happy"
+/// 머그샷. 앞의 쉰 장은 사람마다 원소 다섯(없음, 흙, 바람, 불, 물)에 표정 다섯(`Mood` 넷과 아픔)이고,
+/// 동물 둘 뒤로는 사람마다 `Mood` 넷이다.
+pub const PICTURES: [&[u8]; 80] = faces!(
+    "one" "one_happy" "one_sad" "one_angry" "one_hurt"
+    "one_earth" "one_earth_happy" "one_earth_sad" "one_earth_angry" "one_earth_hurt"
+    "one_wind" "one_wind_happy" "one_wind_sad" "one_wind_angry" "one_wind_hurt"
+    "one_fire" "one_fire_happy" "one_fire_sad" "one_fire_angry" "one_fire_hurt"
+    "one_water" "one_water_happy" "one_water_sad" "one_water_angry" "one_water_hurt"
+    "two" "two_happy" "two_sad" "two_angry" "two_hurt"
+    "two_earth" "two_earth_happy" "two_earth_sad" "two_earth_angry" "two_earth_hurt"
+    "two_wind" "two_wind_happy" "two_wind_sad" "two_wind_angry" "two_wind_hurt"
+    "two_fire" "two_fire_happy" "two_fire_sad" "two_fire_angry" "two_fire_hurt"
+    "two_water" "two_water_happy" "two_water_sad" "two_water_angry" "two_water_hurt"
+    "cat" "bird"
+    "shadow" "shadow_happy" "shadow_sad" "shadow_angry"
+    "princess" "princess_happy" "princess_sad" "princess_angry"
+    "keeper" "keeper_happy" "keeper_sad" "keeper_angry"
+    "palang" "palang_happy" "palang_sad" "palang_angry"
+    "toad" "toad_happy" "toad_sad" "toad_angry"
+    "queen" "queen_happy" "queen_sad" "queen_angry"
+    "cloud" "cloud_happy" "cloud_sad" "cloud_angry"
 );
-pub const CAT: usize = 30;
-const SHADOW: usize = 32;
-const PRINCESS: usize = 33;
-const KEEPER: usize = 35;
-const PALANG: usize = 37;
-const TOAD: usize = 39;
-const QUEEN: usize = 41;
-const CLOUD: usize = 43;
+/// 크게 다친 얼굴. `Mood` 다음 번호다.
+const HURT: usize = 4;
+pub const CAT: usize = 50;
+const SHADOW: usize = 52;
+const PRINCESS: usize = 56;
+const KEEPER: usize = 60;
+const PALANG: usize = 64;
+const TOAD: usize = 68;
+const QUEEN: usize = 72;
+const CLOUD: usize = 76;
 
 // shortcut: 제목이 정해지지 않아 임시로 붙였다, 정하면 저장 폴더 이름과 함께 바꾼다
 pub const TITLE: &str = "원소의 성";
@@ -57,9 +72,9 @@ pub(crate) fn dots(n: f32, scale: f32) -> f32 {
     n * whole(scale)
 }
 
-/// 원소의 옷을 입은 얼굴과 그 원소의 색. `mood`는 0 보통, 1 웃음, 2 아픔이다.
+/// 원소의 옷을 입은 얼굴과 그 원소의 색. `mood`는 `Mood`의 번호이거나 `HURT`다.
 fn face(element: Option<Element>, i: usize, mood: usize) -> (usize, u32) {
-    (i * 15 + element.map_or(0, |e| e as usize + 1) * 3 + mood, forms::color(element))
+    (i * 25 + element.map_or(0, |e| e as usize + 1) * 5 + mood, forms::color(element))
 }
 
 /// 나무 틀에 넣은 머그샷과 뒤에 까는 색. `at`과 `size`는 그림의 자리이고 틀은 그 바깥에 두른다.
@@ -188,7 +203,7 @@ fn status(ui: &mut Ui, world: &World, i: usize, worn: Option<Element>, beast: bo
     let at = Vec2::new(x, 12.0 * k);
     ui.frame(Skin::Wood, at, size, art, Vec4::ONE);
     let part = hero.hp / hero.max_hp();
-    let (picture, back) = face(worn, i, if part <= 0.25 { 2 } else { 0 });
+    let (picture, back) = face(worn, i, if part <= 0.25 { HURT } else { Mood::Calm as usize });
     // 동물 그림에는 원소의 옷이 없으므로 옷을 입었으면 얼굴을 그대로 둔다.
     portrait(ui, (if beast && worn.is_none() { CAT + i } else { picture }, back), at + 18.0 * k, 76.0 * k, art);
 
@@ -411,18 +426,18 @@ pub(crate) fn title(ui: &mut Ui, text: &str, at: Vec2, size: f32, least: f32, k:
 fn talk(ui: &mut Ui, world: &World, worn: [Option<Element>; 2], devices: [Option<Device>; 2], k: f32) {
     let Some(talk) = world.talk.as_ref().filter(|t| t.wait == 0) else { return };
     let line = talk.line();
-    let mood = usize::from(line.happy);
+    let mood = line.mood as usize;
     let (name, picture) = match line.who {
         Speaker::One => ("1P", face(worn[0], 0, mood)),
         Speaker::Two => ("2P", face(worn[1], 1, mood)),
         Speaker::Keeper => ("모리", (KEEPER + mood, 0xf0a878)),
-        Speaker::Shadow => ("???", (SHADOW, 0x8f86c8)),
+        Speaker::Shadow => ("???", (SHADOW + mood, 0x8f86c8)),
         Speaker::Princess => ("아리 공주", (PRINCESS + mood, 0xa8dcff)),
         Speaker::Boss(Place::Garden) => ("팔랑", (PALANG + mood, forms::color(Some(Element::Wind)))),
         Speaker::Boss(Place::Clock) => ("째깍", (TOAD + mood, forms::color(Some(Element::Fire)))),
         Speaker::Boss(Place::Crystal) => ("반짝", (QUEEN + mood, forms::color(Some(Element::Water)))),
         // 이기기 전에는 두건 속을 보여 주지 않는다.
-        Speaker::Boss(_) if world.level.floor.as_ref().and_then(|f| f.boss.as_ref()).is_some_and(|b| b.hp > 0.0) => ("원소 도둑", (SHADOW, 0x8f86c8)),
+        Speaker::Boss(_) if world.level.floor.as_ref().and_then(|f| f.boss.as_ref()).is_some_and(|b| b.hp > 0.0) => ("원소 도둑", (SHADOW + mood, 0x8f86c8)),
         Speaker::Boss(_) => ("꼬마 구름", (CLOUD + mood, 0x8fb4f0)),
     };
     let size = Vec2::new(1040.0, 196.0) * k;
@@ -453,7 +468,7 @@ fn menu(ui: &mut Ui, world: &World, devices: [Option<Device>; 2], settings: &Set
         let hero = &world.heroes[i];
         let at = Vec2::new(left + (size.x + gap) * n as f32, (ui.size.y - size.y) / 2.0);
         ui.frame(Skin::Paper, at, size, 3.0 * k, Vec4::ONE);
-        portrait(ui, face(WEAPONS[hero.weapon].bubble.element, i, usize::from(hero.points > 0)), at + Vec2::new(38.0, 38.0) * k, 80.0 * k, 2.0 * k);
+        portrait(ui, face(WEAPONS[hero.weapon].bubble.element, i, if hero.points > 0 { Mood::Happy } else { Mood::Calm } as usize), at + Vec2::new(38.0, 38.0) * k, 80.0 * k, 2.0 * k);
         ui.text(&format!("{}P  레벨 {}", i + 1, world.party.level), at + Vec2::new(142.0, 30.0) * k, 28.0 * k, rgba(INK, 1.0), Align::Left);
         ui.text(&format!("성장 점수 {}", hero.points), at + Vec2::new(142.0, 66.0) * k, 20.0 * k, rgba(0xb07600, 1.0), Align::Left);
         let weapon = &WEAPONS[hero.weapon];
@@ -580,12 +595,12 @@ mod tests {
         let mut seen = std::collections::HashSet::new();
         for i in 0..2 {
             for weapon in [0, sim::rpg::BOULDER, sim::rpg::GUST, sim::rpg::FLAME, sim::rpg::TIDE] {
-                (0..3).for_each(|mood| assert!(seen.insert(face(WEAPONS[weapon].bubble.element, i, mood).0)));
+                (0..=HURT).for_each(|mood| assert!(seen.insert(face(WEAPONS[weapon].bubble.element, i, mood).0)));
             }
         }
         assert_eq!((seen.len(), seen.iter().max()), (CAT, Some(&(CAT - 1))));
         for png in PICTURES {
-            assert_eq!(image::load_from_memory(png).unwrap().into_rgba8().dimensions(), (512, 512));
+            assert_eq!(image::load_from_memory(png).unwrap().into_rgba8().dimensions(), (384, 384));
         }
     }
 }

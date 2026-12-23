@@ -9,7 +9,7 @@ use crate::castle::{Blade, DEPTH, DOOR_HEIGHT, Floor, Place, WALL_HEIGHT, Wind, 
 use crate::level::{Block, EnemyKind, Gate, Hook, Level, Look, Switch, SwitchKind};
 use crate::rpg::{BOULDER, Element, FLAME, GUST, TIDE};
 use crate::story::Speaker::{self, Keeper, One, Princess, Shadow, Two};
-use crate::story::{Line, say, smile};
+use crate::story::{Line, cry, say, shout, smile};
 use crate::{Input, RADIUS, World};
 
 const THIEF: Speaker = Speaker::Boss(Place::Heart);
@@ -18,36 +18,36 @@ pub(crate) const ENTER: &[Line] = &[
     say(One, "유리구슬마다 원소 조각이 갇혀 있어! 되찾은 게 전부가 아니었구나."),
     say(Princess, "나 여기 있어! 성이 많이 가라앉았어. 발밑을 조심해서 올라와!"),
     say(Keeper, "아래층에서 외치는 모리다! 먹구름은 바람, 쇠문은 불, 씨앗은 물의 대롱이야. 바꿔 가며 불어!"),
-    say(Shadow, "...정말 여기까지 왔네. 돌아가. 혼자 있고 싶단 말이야."),
+    cry(Shadow, "...정말 여기까지 왔네. 돌아가. 혼자 있고 싶단 말이야."),
     say(Two, "밤마다 운다면서, 정말 혼자 있고 싶어?"),
     smile(One, "그런 것치고는 꽤 반가운 목소리인데?"),
 ];
 
 pub(crate) const BOSS: &[Line] = &[
-    say(THIEF, "가까이 오지 마! 공주님을 데리고 가 버릴 거잖아!"),
+    shout(THIEF, "가까이 오지 마! 공주님을 데리고 가 버릴 거잖아!"),
     say(Two, "혼자 남는 게 싫어서 가둔 거야?"),
-    say(One, "가둬 두면 공주님은 노래할 수 없어. 성도 떨어지고 있다고!"),
-    say(THIEF, "싫어! 아무도 못 가! 전부 날려 버릴 테야!"),
+    shout(One, "가둬 두면 공주님은 노래할 수 없어. 성도 떨어지고 있다고!"),
+    shout(THIEF, "싫어! 아무도 못 가! 전부 날려 버릴 테야!"),
     smile(One, "좋아, 간다! 도둑이 모습을 바꾸면 대롱도 바꿔 보자."),
 ];
 
 pub(crate) const WON: &[Line] = &[
-    say(THIEF, "으앙, 두건이 날아가 버렸어. 보지 마! 나 이렇게 조그맣단 말이야."),
+    cry(THIEF, "으앙, 두건이 날아가 버렸어. 보지 마! 나 이렇게 조그맣단 말이야."),
     say(One, "어? 무서운 도둑이 아니라 꼬마 구름이잖아!"),
-    say(THIEF, "밤마다 창밖에서 공주님 노래를 들었어. 노래가 끝나면 다시 나 혼자였어."),
-    say(THIEF, "원소도 공주님도 곁에 두면 안 외로울 줄 알았는데... 노래가 뚝 그쳤어."),
-    say(Two, "그래서 밤마다 울었구나."),
-    say(Princess, "창문을 두드리지 그랬니. 그랬으면 같이 불렀을 텐데."),
+    cry(THIEF, "밤마다 창밖에서 공주님 노래를 들었어. 노래가 끝나면 다시 나 혼자였어."),
+    cry(THIEF, "원소도 공주님도 곁에 두면 안 외로울 줄 알았는데... 노래가 뚝 그쳤어."),
+    cry(Two, "그래서 밤마다 울었구나."),
+    cry(Princess, "창문을 두드리지 그랬니. 그랬으면 같이 불렀을 텐데."),
     smile(One, "이제부터 그러면 되지! 빛나는 문까지 같이 가서 공주님을 꺼내 주자."),
 ];
 
 pub(crate) const ENDING: &[Line] = &[
-    say(THIEF, "유리구슬을 열었어. 공주님, 가둬서 미안해. 다들 정말 미안해."),
+    cry(THIEF, "유리구슬을 열었어. 공주님, 가둬서 미안해. 다들 정말 미안해."),
     smile(Princess, "아, 시원한 바깥 공기! 구해 줘서 고마워. 원소들아, 이제 집에 가자!"),
     smile(One, "들려? 바람개비가 돌고, 화로가 타닥거리고, 온실에 물이 흘러!"),
     smile(Two, "성이 떠오른다! 구름보다 높이 올라가고 있어!"),
     smile(Keeper, "아이고, 내 밀짚모자! 모자가 날아가는데 이렇게 기쁘기는 처음이네."),
-    say(THIEF, "저기... 그럼 나는 이제 가야 하지?"),
+    cry(THIEF, "저기... 그럼 나는 이제 가야 하지?"),
     smile(Princess, "가긴 어딜 가니? 오늘 노래는 창밖 말고 내 옆자리에서 들으렴."),
     smile(One, "노래가 끝나면 숨바꼭질하자! 숨바꼭질은 친구가 많아야 재미있거든."),
     smile(Two, "그럼 내가 먼저 숨는다! 백까지 세야 해!"),

@@ -19,9 +19,18 @@ pub enum Speaker {
     Boss(Place),
 }
 
+/// 말할 때의 표정.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Mood {
+    Calm,
+    Happy,
+    Sad,
+    Angry,
+}
+
 pub struct Line {
     pub who: Speaker,
-    pub happy: bool,
+    pub mood: Mood,
     pub text: &'static str,
 }
 
@@ -47,11 +56,19 @@ const TYPE_TICKS: u32 = 2;
 const DRESS_TICKS: u32 = 100;
 
 pub(crate) const fn say(who: Speaker, text: &'static str) -> Line {
-    Line { who, happy: false, text }
+    Line { who, mood: Mood::Calm, text }
 }
 
 pub(crate) const fn smile(who: Speaker, text: &'static str) -> Line {
-    Line { who, happy: true, text }
+    Line { who, mood: Mood::Happy, text }
+}
+
+pub(crate) const fn cry(who: Speaker, text: &'static str) -> Line {
+    Line { who, mood: Mood::Sad, text }
+}
+
+pub(crate) const fn shout(who: Speaker, text: &'static str) -> Line {
+    Line { who, mood: Mood::Angry, text }
 }
 
 impl Scene {
@@ -63,8 +80,8 @@ impl Scene {
                     smile(One, "비눗방울을 타고 오니 정말 구름 위의 성이야! 편지를 다시 읽어 보자."),
                     say(Princess, "내 비눗방울을 잡아 줘서 고마워. 나는 이 성에 사는 아리 공주야."),
                     say(Princess, "흙, 바람, 불, 물에게 노래를 불러 성을 띄우고 계절을 돌리는 게 내 일이지."),
-                    say(Princess, "그런데 두건 쓴 도둑이 원소들을 훔쳐 흩어 놓고, 나를 유리구슬에 가뒀어."),
-                    say(Princess, "성이 조금씩 가라앉고 있어. 부탁이야, 원소들을 찾아 줘!"),
+                    cry(Princess, "그런데 두건 쓴 도둑이 원소들을 훔쳐 흩어 놓고, 나를 유리구슬에 가뒀어."),
+                    cry(Princess, "성이 조금씩 가라앉고 있어. 부탁이야, 원소들을 찾아 줘!"),
                     say(Two, "앗, 방금 덜컹했어! 바람이 멎어서 새가 되어도 높이는 못 날겠는걸."),
                     say(One, "공주님은 어디에 갇혀 있을까? 위로 가는 문은 잠겼을 테니 열쇠부터 찾자."),
                     smile(One, "저 반짝이는 벽 좀 봐! 비눗방울을 불어 볼까?"),
@@ -82,7 +99,7 @@ impl Scene {
             Scene::Shop => const {
                 &[
                     say(Keeper, "아이고, 깜짝이야! 벽을 뚫고 들어온 손님은 처음이네."),
-                    say(Keeper, "나는 정원을 돌보는 두더지 모리야. 원소들이 사라지고는 손님이 뚝 끊겼지."),
+                    cry(Keeper, "나는 정원을 돌보는 두더지 모리야. 원소들이 사라지고는 손님이 뚝 끊겼지."),
                     say(One, "아리 공주를 구하러 왔어. 도둑은 어떻게 생겼어?"),
                     say(Keeper, "두건 쓴 그림자밖에 못 봤단다. 공주님이 노래하는 밤마다 창밖을 맴돌던걸."),
                     say(Keeper, "흙은 무거워서 멀리 못 가고 앞뜰에 쿵 떨어졌단다. 선반 위는 살펴봤니?"),
@@ -94,8 +111,8 @@ impl Scene {
                     smile(One, "열쇠다! 이제 위층으로 갈 수 있어."),
                     say(Shadow, "...누가 정원에서 방울을 부는 거지?"),
                     say(Two, "방금 그 목소리, 들었어?"),
-                    say(One, "원소 도둑이구나! 아리 공주를 돌려줘!"),
-                    say(Shadow, "올라올 테면 올라와 봐. 원소도 노래도 이제 다 내 거야."),
+                    shout(One, "원소 도둑이구나! 아리 공주를 돌려줘!"),
+                    shout(Shadow, "올라올 테면 올라와 봐. 원소도 노래도 이제 다 내 거야."),
                 ]
             },
             Scene::Boss(Place::Garden) => const {
@@ -109,7 +126,7 @@ impl Scene {
                 &[
                     smile(Boss(Place::Garden), "아이고 어지러워... 졌다, 졌어. 바람은 돌려줄게. 혼자 도는 것도 심심했거든."),
                     smile(One, "바람이 몸을 감싸더니 새 옷이 됐어! 바람의 대롱이면 먹구름도 날려 버리겠다."),
-                    say(Princess, "...들... 려? 나... 아리... 고마... 워..."),
+                    cry(Princess, "...들... 려? 나... 아리... 고마... 워..."),
                     smile(Two, "공주님 목소리야! 바람이 실어다 주나 봐."),
                     say(One, "아직 드문드문 들려. 원소를 더 찾으면 또렷해질 거야!"),
                 ]

@@ -11,7 +11,7 @@ use crate::castle::{DEPTH, Floor, Place, Wind, sees_enemy, walk};
 use crate::level::{Block, EnemyKind, Hook, Lesson, Level, Look, Sign, SwitchKind};
 use crate::rpg::Element;
 use crate::story::Speaker::{Boss as Queen, Keeper, One, Princess, Shadow, Two};
-use crate::story::{Line, say, smile};
+use crate::story::{Line, cry, say, shout, smile};
 use crate::{Input, RADIUS, World};
 
 pub(crate) const ENTER: &[Line] = &[
@@ -24,19 +24,19 @@ pub(crate) const ENTER: &[Line] = &[
 pub(crate) const BOSS: &[Line] = &[
     say(Queen(Place::Crystal), "어머, 거울 닦으러 왔니? 이 온실에서 가장 반짝이는 건 바로 나, 반짝이란다!"),
     say(Two, "말하면서도 거울만 보고 있어..."),
-    say(One, "물의 원소를 찾으러 왔어. 꽃들이 목말라서 다 굳어 버렸잖아!"),
-    say(Queen(Place::Crystal), "물은 내 거울이야! 쇠 왕관에 지문이라도 묻히면 수정 비를 흠뻑 맞게 해 줄 테다!"),
+    shout(One, "물의 원소를 찾으러 왔어. 꽃들이 목말라서 다 굳어 버렸잖아!"),
+    shout(Queen(Place::Crystal), "물은 내 거울이야! 쇠 왕관에 지문이라도 묻히면 수정 비를 흠뻑 맞게 해 줄 테다!"),
     smile(One, "쇠 왕관이라... 불에는 금방 녹겠는걸?"),
 ];
 pub(crate) const WON: &[Line] = &[
-    say(Queen(Place::Crystal), "내 쇠 왕관이... 어라? 쇠 왕관이 없으니까 목이 하나도 안 아프네?"),
+    cry(Queen(Place::Crystal), "내 쇠 왕관이... 어라? 쇠 왕관이 없으니까 목이 하나도 안 아프네?"),
     smile(One, "작은 수정 왕관만으로도 충분히 반짝거려!"),
     smile(Queen(Place::Crystal), "정말? 그럼 물을 돌려줄게. 물의 대롱을 씨앗에 불면 어디서든 발판이 자란단다."),
     smile(One, "찰랑찰랑, 물방울 옷이 됐어!"),
-    say(Princess, "물소리에 실어 말할게. 있잖아, 그 도둑은 밤마다 혼자 울어."),
+    cry(Princess, "물소리에 실어 말할게. 있잖아, 그 도둑은 밤마다 혼자 울어."),
     say(Two, "울어? 원소를 다 훔쳐 간 도둑이?"),
-    say(One, "나쁜 도둑인 줄만 알았는데... 만나서 직접 물어봐야겠어."),
-    say(Shadow, "...누, 누가 운다고 그래! 꼭대기에는 오지 마!"),
+    cry(One, "나쁜 도둑인 줄만 알았는데... 만나서 직접 물어봐야겠어."),
+    shout(Shadow, "...누, 누가 운다고 그래! 꼭대기에는 오지 마!"),
 ];
 
 const WIND: usize = 0;

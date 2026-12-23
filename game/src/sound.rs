@@ -12,7 +12,7 @@ const RATE: f32 = 48_000.0;
 /// 한 번에 내보내는 양. 10ms다.
 const BLOCK: usize = 480;
 /// 함께 울리는 효과음 수.
-const VOICES: usize = 16;
+const VOICES: usize = 32;
 /// 같은 효과음은 40ms 안에 다시 울리지 않는다.
 const REPEAT: u64 = 1920;
 /// 음악이 바뀌는 데 걸리는 시간(초).
@@ -201,6 +201,15 @@ fn corner(phase: f32, step: f32) -> f32 {
 fn limit(x: f32) -> f32 {
     let over = x.abs() - 0.7;
     if over <= 0.0 { x } else { (0.7 + 0.3 * (over / 0.3).tanh()).copysign(x) }
+}
+
+/// 넘치는 동안 전체를 함께 줄인다. 파형만 누르면 효과음이 겹칠 때마다 음악이 찌그러진다.
+/// 2ms 만에 줄이고 0.2초에 걸쳐 되돌린다. 그 사이에 넘친 끝은 `limit`이 누른다.
+fn duck(gain: &mut f32, frame: [f32; 2]) -> [f32; 2] {
+    let goal = (0.7 / frame[0].abs().max(frame[1].abs())).min(1.0);
+    let time = if goal < *gain { 0.002 } else { 0.2 };
+    *gain += (goal - *gain) / (time * RATE);
+    frame.map(|x| limit(x * *gain))
 }
 
 // ---- 악보 ----
@@ -912,6 +921,8 @@ struct Mixer {
     /// 효과음마다 다시 울릴 수 있는 때.
     ready: [u64; EFFECTS.len()],
     volumes: [f32; 2],
+    /// 넘치지 않게 줄인 크기.
+    gain: f32,
 }
 
 impl Mixer {
@@ -924,6 +935,7 @@ impl Mixer {
             clock: 0,
             ready: [0; EFFECTS.len()],
             volumes: [0.0; 2],
+            gain: 1.0,
         }
     }
 
@@ -967,7 +979,7 @@ impl Mixer {
                     *voice = None;
                 }
             }
-            *frame = sum.map(limit);
+            *frame = duck(&mut self.gain, sum);
         }
         self.clock += out.len() as u64;
         open
@@ -979,8 +991,10 @@ impl Mixer {
             return;
         }
         self.ready[i] = self.clock + REPEAT;
-        // 자리가 없으면 가장 오래 울려 거의 사그라진 것을 바꾼다.
-        let slot = self.voices.iter_mut().max_by_key(|v| v.map_or(usize::MAX, |(_, at)| at));
+        // 자리가 없으면 곧 끝날 것을 바꾼다. 긴 소리를 중간에 자르면 끊겨 들린다.
+        let effects = self.shared.effects.get();
+        let left = |&(i, at): &(usize, usize)| effects.map_or(1, |e| e[i].len() - at);
+        let slot = self.voices.iter_mut().min_by_key(|v| v.as_ref().map_or(0, left));
         *slot.expect("자리는 늘 있다") = Some((i, 0));
     }
 }
@@ -1095,8 +1109,9 @@ mod device {
                     return None;
                 }
                 let output = Self { library, pcm, write, recover };
-                // 리틀 엔디언 f32(14), 좌우를 번갈아 쓰기(3), 늦어짐 50ms.
-                (set(pcm, 14, 3, 2, RATE as c_uint, 1, 50_000) >= 0).then_some(output)
+                // 리틀 엔디언 f32(14), 좌우를 번갈아 쓰기(3), 늦어짐 100ms.
+                // 소리 서버가 한 번에 43ms까지 가져가므로 50ms로는 조금만 밀려도 끊긴다.
+                (set(pcm, 14, 3, 2, RATE as c_uint, 1, 100_000) >= 0).then_some(output)
             }
         }
 
@@ -1147,8 +1162,8 @@ mod device {
 
     use super::{BLOCK, RATE};
 
-    /// 미리 넣어 두는 조각 수. 60ms다.
-    const BUFFERS: usize = 6;
+    /// 미리 넣어 두는 조각 수. 100ms다.
+    const BUFFERS: usize = 10;
     const HEADER: u32 = size_of::<WAVEHDR>() as u32;
 
     struct Buffer {
@@ -1342,5 +1357,29 @@ mod tests {
             mixer.fill(&mut block);
             assert_eq!(mixer.voices.iter().flatten().count(), expected);
         }
+    }
+
+    #[test]
+    fn long_effect_is_not_cut_by_many_short_ones() {
+        let (queue, mut mixer) = mixer();
+        let mut block = [[0.0; 2]; BLOCK];
+        let long = EFFECTS.iter().position(|&e| e == Fanfare).unwrap();
+        queue.try_send(Fanfare).unwrap();
+        for _ in 0..100 {
+            // 둘이 보스를 연타할 때 나는 소리들이다.
+            [Shoot(1), Shoot(6), Pop, Hit, Weak, Coin, Hurt, Jump].into_iter().for_each(|e| queue.try_send(e).unwrap());
+            mixer.fill(&mut block);
+        }
+        assert!(mixer.voices.iter().flatten().any(|&v| v == (long, 100 * BLOCK)));
+    }
+
+    #[test]
+    fn overload_turns_down_without_bending_the_wave() {
+        let mut gain = 1.0;
+        let wave = |i: usize| 1.4 * (TAU * 220.0 * i as f32 / RATE).sin();
+        let heard: Vec<_> = (0..24_000).map(|i| duck(&mut gain, [wave(i); 2])[0]).collect();
+        let ratios = (12_000..24_000).filter(|&i| wave(i).abs() > 0.3).map(|i| heard[i] / wave(i));
+        let (low, high) = ratios.fold((1.0f32, 0.0f32), |(low, high), r| (low.min(r), high.max(r)));
+        assert!(high < 0.65 && low / high > 0.9, "{low} {high}");
     }
 }

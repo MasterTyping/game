@@ -8,7 +8,7 @@ use crate::boss::{Arena, Boss};
 use crate::castle::{Blade, DEPTH, Floor, Place, Wind, sees_enemy, walk};
 use crate::level::{Block, EnemyKind, Gate, Hook, Lesson, Level, Look, Sign, SwitchKind};
 use crate::rpg::Element;
-use crate::story::{Line, Speaker, say, smile};
+use crate::story::{Line, Speaker, cry, say, shout, smile};
 use crate::{Input, Player, RADIUS, World};
 
 /// 방을 나누는 벽. 장식도 이 자리를 본다.
@@ -31,18 +31,18 @@ const CLOCK: Speaker = Speaker::Boss(Place::Clock);
 pub(crate) const ENTER: &[Line] = &[
     say(Speaker::Two, "우아, 온통 톱니바퀴야! 바닥까지 째깍째깍 움직여."),
     say(Speaker::One, "움직이는 발판은 가까이 올 때까지 기다렸다가 타자. 톱니에는 닿지 말고!"),
-    say(Speaker::Shadow, "왜 이제 왔어! 아, 아니, 기다린 건 아니야. 이 탑의 불은 째깍이 꽉 쥐고 있다고!"),
+    shout(Speaker::Shadow, "왜 이제 왔어! 아, 아니, 기다린 건 아니야. 이 탑의 불은 째깍이 꽉 쥐고 있다고!"),
     smile(Speaker::One, "방금 기다렸다고 한 거지? 참 이상한 도둑이네."),
 ];
 pub(crate) const BOSS: &[Line] = &[
-    say(CLOCK, "째깍! 개굴! 약속 시간보다 삼 초 늦었어. 지각생은 납작하게 눌러 주지!"),
+    shout(CLOCK, "째깍! 개굴! 약속 시간보다 삼 초 늦었어. 지각생은 납작하게 눌러 주지!"),
     say(CLOCK, "화로의 불을 꿀꺽 삼켜서 힘이 펄펄 난다고. 불 꺼지니까 바람은 불지 마, 개굴!"),
     say(Speaker::Two, "바람에 약하다고 자기 입으로 말했어!"),
     say(Speaker::One, "등에 태엽도 달렸네! 다 풀려서 어지러워할 때를 노리자."),
-    say(CLOCK, "개, 개굴? 그건 비밀이었는데!"),
+    cry(CLOCK, "개, 개굴? 그건 비밀이었는데!"),
 ];
 pub(crate) const WON: &[Line] = &[
-    say(CLOCK, "째... 깍... 태엽이 다 풀렸다. 이제야 좀 쉬겠네, 개굴."),
+    cry(CLOCK, "째... 깍... 태엽이 다 풀렸다. 이제야 좀 쉬겠네, 개굴."),
     smile(CLOCK, "불은 가져가. 도둑님이 조용한 건 싫다고 해서 밤새 째깍거리느라 졸렸거든."),
     smile(Speaker::One, "불꽃이 따뜻한 옷이 됐어! 불의 대롱이면 막힌 쇠문도 녹이겠다."),
     say(Speaker::Princess, "불빛에 실어 말할게. 나는 성 꼭대기, 가장 큰 유리구슬 안에 있어."),

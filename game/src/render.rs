@@ -58,7 +58,7 @@ const MAX_BONES: usize = 256;
 // shortcut: 넘치는 화면 요소는 그리지 않는다, 글자가 잘리면 버퍼를 늘린다
 const MAX_QUADS: usize = 8192;
 /// 화면 요소로 쓰는 그림의 한 변(픽셀).
-const PICTURE_SIZE: u32 = 512;
+const PICTURE_SIZE: u32 = 384;
 /// 틀과 아이콘. 그림 묶음의 맨 앞에 넣는다.
 const SKIN: &[u8] = include_bytes!("../assets/skin.png");
 
