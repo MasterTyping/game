@@ -1411,6 +1411,8 @@ fn switches(out: &mut Vec<Instance>, world: &World, time: f32) {
                     }
                 }
                 SwitchKind::Wedge => {}
+                // 아직 나오지 않은 바닥 위의 발판은 그리지 않는다.
+                SwitchKind::Plate if world.level.ground_below(at + Vec3::Y).is_none_or(|g| g.dist > 2.0) => {}
                 SwitchKind::Plate => {
                     let lift = if on { 0.04 } else { 0.14 };
                     rig.part(Cylinder, [0.0, 0.03, 0.0], [3.2, 0.1, 3.2], 0x6b5a52);

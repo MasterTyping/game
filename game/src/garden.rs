@@ -5,13 +5,20 @@ mod yard;
 
 use glam::{Quat, Vec3};
 use sim::boss::{Boss, Prop, PropKind};
-use sim::garden::{BLOW, act};
+use sim::garden::{BLOW, SPANS, act};
 use sim::level::Level;
 use std::f32::consts::FRAC_PI_2;
 
 use crate::models::{glare, DARK, Rig, Theme, WHITE, hex, theme};
-use crate::render::{GLOW, Instance, PLAIN, STONE, TERRAIN, WOOD};
+use crate::render::{GLOW, GRASS, Instance, PLAIN, STONE, TERRAIN, WOOD};
+use crate::rooms;
 use crate::shapes::Shape::*;
+
+mod meadow;
+mod tree;
+
+const LEAVES: [u32; 3] = [0x4f9e3c, 0x5fae45, 0x3f8f58];
+const PETALS: [u32; 3] = [0xff8fb0, 0xf7f4ff, 0xffd84a];
 
 pub const THEME: Theme = Theme {
     floor: (TERRAIN, 0x8fbe62),
@@ -23,9 +30,25 @@ pub const THEME: Theme = Theme {
 };
 
 pub fn decor(out: &mut Vec<Instance>, level: &Level) {
-    crate::rooms::dress(out, level, &THEME);
-    yard::decor(out, level, sim::garden::SPANS[0][0]);
-    wall::decor(out, level, sim::garden::SPANS[5][0]);
+    rooms::dress(out, level, &THEME);
+    tree::decor(out, level, SPANS[1][0]);
+    meadow::decor(out, level, SPANS[2][0]);
+    yard::decor(out, level, SPANS[0][0]);
+    wall::decor(out, level, SPANS[5][0]);
+}
+
+/// 공용 장식이 풀을 깔지 않는 깊은 자리의 풀과 둘레의 잎. `top`은 윗면의 가운데다.
+fn turf(rig: &mut Rig, top: Vec3, wide: f32, deep: f32) {
+    rig.material = TERRAIN;
+    rig.turned(Box, top - Vec3::Y * 0.1, Quat::IDENTITY, Vec3::new(wide * 2.0 + 0.1, 0.24, deep * 2.0 + 0.1), hex(THEME.floor.1));
+    rig.material = GRASS;
+    let round = ((wide + deep) * 3.6) as u32;
+    for i in 0..round {
+        let turn = i as f32 / round as f32 * std::f32::consts::TAU;
+        let way = Vec3::new(turn.sin() * wide, 0.0, turn.cos() * deep);
+        let edge = way / (way.x.abs() / wide).max(way.z.abs() / deep);
+        rig.turned(Bush, top + edge - Vec3::Y * 0.3, Quat::from_rotation_y(i as f32), Vec3::new(0.9, 0.7, 0.9), hex(LEAVES[i as usize % 3]));
+    }
 }
 
 /// 모리의 상점. 천막 밑에 물건을 늘어놓고, 짐과 등불과 깔개로 방을 채운다.
