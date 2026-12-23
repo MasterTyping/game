@@ -8,7 +8,7 @@ use crate::level::{Level, Look};
 use crate::rpg::{Hero, Party, WEAPONS, Ware};
 use crate::story::Scene;
 
-/// 저장 형식이나 층의 배치가 바뀌면 올린다. 다른 판의 파일은 읽지 않는다.
+/// 저장 형식이 바뀌면 올린다. 다른 판의 파일은 읽지 않는다. 층의 배치는 `Floor::stamp`가 가려낸다.
 const VERSION: u32 = 3;
 
 #[derive(Clone, Serialize, Deserialize, Debug)]
@@ -36,6 +36,9 @@ pub struct Progress {
 /// 목록은 모두 `Level::of(place)`에서의 순서나 자리로 가리킨다.
 #[derive(Clone, PartialEq, Serialize, Deserialize, Debug)]
 struct Floor {
+    /// 도장이 없던 때의 파일은 0이다.
+    #[serde(default)]
+    stamp: u64,
     coins: Vec<[f32; 3]>,
     key: bool,
     finds: Vec<usize>,
@@ -55,6 +58,7 @@ impl World {
     pub fn save(&self) -> Save {
         let level = &self.level;
         let floor = level.floor.as_ref().filter(|_| self.finished.is_none()).map(|f| Floor {
+            stamp: f.stamp,
             coins: f.coins.iter().map(|c| c.to_array()).collect(),
             key: f.key.is_some(),
             finds: f.finds.iter().map(|f| f.1).collect(),
@@ -75,6 +79,7 @@ impl World {
     }
 
     /// 저장한 층을 만들어 되살린다. 맞지 않는 파일이면 손대지 않고 `false`.
+    /// 층의 상태만 맞지 않으면 그 층을 처음부터 시작한다.
     pub fn restore(&mut self, save: &Save) -> bool {
         let Progress { party, heroes, drain, faints, told, place, floor: saved } = &save.progress;
         let owned = |w: &usize| *w < WEAPONS.len() && party.weapons.contains(w);
@@ -95,17 +100,17 @@ impl World {
         }
         let mut level = Level::of(*place);
         let floor = level.floor.as_mut().expect("성의 층이다");
-        if let Some(s) = saved {
-            let hidden = |i: &usize| level.blocks.get(*i).is_some_and(|b| matches!(b.look, Look::Ghost | Look::Cracked | Look::Sealed(_)));
-            if s.visited.len() != floor.visited.len()
-                || s.alive.len() != level.enemies.len()
-                || s.lit.len() != level.switches.len()
-                || s.gates.len() != level.gates.len()
-                || s.camp.is_some_and(|c| c >= floor.camps.len())
-                || !s.opened.iter().all(hidden)
-            {
-                return false;
-            }
+        let hidden = |i: &usize| level.blocks.get(*i).is_some_and(|b| matches!(b.look, Look::Ghost | Look::Cracked | Look::Sealed(_)));
+        let same = |s: &&Floor| {
+            [0, floor.stamp].contains(&s.stamp)
+                && s.visited.len() == floor.visited.len()
+                && s.alive.len() == level.enemies.len()
+                && s.lit.len() == level.switches.len()
+                && s.gates.len() == level.gates.len()
+                && s.camp.is_none_or(|c| c < floor.camps.len())
+                && s.opened.iter().all(hidden)
+        };
+        if let Some(s) = saved.as_ref().filter(same) {
             floor.coins.retain(|c| s.coins.contains(&c.to_array()));
             floor.key = floor.key.filter(|_| s.key);
             floor.finds.retain(|f| s.finds.contains(&f.1));
@@ -127,7 +132,7 @@ impl World {
         self.heroes = heroes.clone();
         self.heroes.iter_mut().for_each(|h| h.hp = h.max_hp());
         self.told = told.clone();
-        let camera = crate::Camera { focus: self.level.at(3.0), dir: self.level.view(3.0) };
+        let camera = crate::Camera::new(self.level.at(3.0), self.level.view(3.0));
         (self.cameras, self.prev_cameras) = ([camera; 2], [camera; 2]);
         true
     }
@@ -226,10 +231,7 @@ mod tests {
             ("/progress/heroes/0/weapon", 3.into()),
             ("/progress/party/purse", 4_000_000_000u32.into()),
             ("/progress/place", "Heart".into()),
-            ("/progress/floor/camp", 50.into()),
-            ("/progress/floor/lit", vec![true].into()),
-            ("/progress/floor/opened", vec![0].into()),
-            ("/progress/floor/opened", vec![9999].into()),
+            ("/progress/place", "Rooms".into()),
         ] {
             let mut bad = good.clone();
             *bad.pointer_mut(path).unwrap() = value;
@@ -237,6 +239,43 @@ mod tests {
             assert!(!w.restore(&serde_json::from_value(bad).unwrap()), "{path}");
             assert_eq!(w.save().progress, garden().save().progress);
         }
+    }
+
+    /// 배치가 바뀐 층만 처음부터 하고, 자란 것과 들은 이야기는 남는다.
+    #[test]
+    fn changed_floors_start_fresh_and_keep_the_party() {
+        let mut w = garden();
+        w.join(0);
+        w.party.gain(100);
+        w.party.purse = 33;
+        w.party.skills.push(crate::rpg::Skill::Dash);
+        w.heroes[0].points = 2;
+        w.told.push(Scene::Key);
+        w.level.enemies[0].alive = false;
+        w.level.floor_mut().camp = Some(1);
+        let good = serde_json::to_value(w.save()).unwrap();
+        let load = |value: &serde_json::Value| {
+            let mut again = garden();
+            assert!(again.restore(&serde_json::from_value(value.clone()).unwrap()));
+            again.save().progress
+        };
+        for (path, value) in [
+            ("/stamp", 1.into()),
+            ("/camp", 50.into()),
+            ("/lit", vec![true].into()),
+            ("/opened", vec![0].into()),
+            ("/opened", vec![9999].into()),
+        ] {
+            let mut moved = good.clone();
+            *moved.pointer_mut(&format!("/progress/floor{path}")).unwrap() = value;
+            assert_eq!(load(&moved), Progress { floor: garden().save().progress.floor, ..w.save().progress }, "{path}");
+        }
+        // 도장과 능력이 없던 때의 파일은 층의 상태까지 그대로 읽는다.
+        let mut old = good.clone();
+        old["progress"]["floor"].as_object_mut().unwrap().remove("stamp");
+        old["progress"]["party"].as_object_mut().unwrap().remove("skills");
+        w.party.skills.clear();
+        assert_eq!(load(&old), w.save().progress);
     }
 
     #[test]

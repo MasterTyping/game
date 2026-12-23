@@ -234,6 +234,12 @@ enum State {
     Curl,
     Glide,
     Hang,
+    /// 거친 벽에 붙어 미끄러진다.
+    Slide,
+    /// 벽을 박찬다.
+    Kick,
+    /// 구르는 공 위에서 발을 놀린다.
+    Ride,
     Dance,
 }
 
@@ -363,7 +369,13 @@ impl Animator {
         let flying = self.airborne > GRACE || (self.airborne > 0 && p.vel.y > 2.0);
         let landing = (self.state == State::Air && !flying) || (self.state == State::Land && self.clock < 0.45);
 
-        let state = if p.rolling || p.pounding || p.flip > 0 {
+        let state = if p.sliding.is_some() {
+            State::Slide
+        } else if p.kicking() {
+            State::Kick
+        } else if p.ride.is_some() {
+            State::Ride
+        } else if p.rolling || p.pounding || p.flip > 0 {
             State::Curl
         } else if p.hook.is_some() {
             State::Hang
@@ -386,6 +398,8 @@ impl Animator {
             self.fade = FADE;
         }
 
+        let name = |i: usize| skeleton.joints[i].name.as_str();
+        let is_arm = |i: usize| ["Arm", "Fore", "Hand"].iter().any(|part| name(i).starts_with(part));
         // 빠를수록 자주 딛지만, 짧은 다리가 헛돌아 보이지 않게 한계를 둔다.
         self.stride += (0.7 + speed * 0.16).min(3.1) * DT;
         let mut pose = match state {
@@ -400,6 +414,12 @@ impl Animator {
             State::Curl => skeleton.sample(Clip::Curl, 0.0),
             State::Glide => skeleton.sample(Clip::Glide, 0.0),
             State::Hang => skeleton.sample(Clip::Hang, 0.0),
+            // 팔로 벽을 짚고 무릎을 모은다.
+            State::Slide => skeleton.sample(Clip::Tuck, 0.0).mix(&skeleton.sample(Clip::Hang, 0.0), 0.5),
+            // 다리를 가장 크게 벌린 순간
+            State::Kick => skeleton.looped(Clip::Sprint, 0.25),
+            // 공의 윗면은 앞으로 구르므로 뒤로 걷는다. 두 팔은 벌려 균형을 잡는다.
+            State::Ride => skeleton.looped(Clip::Jog, -self.clock * 2.4).mix_by(&skeleton.sample(Clip::Glide, 0.0), |i| if is_arm(i) { 1.0 } else { 0.0 }),
             State::Dance => skeleton.looped(Clip::Dance, self.clock / skeleton.length(Clip::Dance)),
         };
         if self.fade > 0 {
@@ -408,8 +428,6 @@ impl Animator {
             pose = self.from.mix(&pose, t * t * (3.0 - 2.0 * t));
         }
 
-        let name = |i: usize| skeleton.joints[i].name.as_str();
-        let is_arm = |i: usize| ["Arm", "Fore", "Hand"].iter().any(|part| name(i).starts_with(part));
         // 다리는 그대로 두고 팔만 바꾼다.
         self.lift += (f32::from(u8::from(carrying)) - self.lift) * 0.25;
         if self.lift > 0.01 {

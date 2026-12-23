@@ -4,10 +4,11 @@ use glam::{Quat, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
 use crate::boss::{Boss, Hazard};
+use crate::camera::{View, Zone};
 use crate::chat::Folk;
 use crate::level::{Block, Course, Gate, Level, Look, Switch, SwitchKind};
-use crate::rpg::{Element, GUST, FLAME, Party, TIDE, Ware};
-use crate::{Input, World, clock, crystal, garden, heart, hub};
+use crate::rpg::{Element, GUST, FLAME, Party, Skill, TIDE, Ware};
+use crate::{DT, GRAVITY, Input, World, clock, crystal, garden, heart, hub, rooms};
 
 /// 방의 남북 절반 길이.
 pub const DEPTH: f32 = 7.0;
@@ -15,7 +16,10 @@ pub const WALL_HEIGHT: f32 = 10.0;
 /// 보이지 않는 벽까지의 높이. 성벽을 넘어가지 못한다.
 const SKY: f32 = 45.0;
 pub const DOOR_HEIGHT: f32 = 4.5;
-const HEDGE: f32 = 0.8;
+pub(crate) const HEDGE: f32 = 0.8;
+/// 새 방의 보이지 않는 벽 높이와, 이웃한 방 사이의 빈 거리.
+const TALL: f32 = 60.0;
+const APART: f32 = 42.0;
 /// 적이 떨어뜨리는 동전.
 pub const BOUNTY: u32 = 2;
 const CAMP_REACH: f32 = 2.4;
@@ -34,8 +38,11 @@ pub enum Place {
     Clock,
     Crystal,
     Heart,
+    /// 만들고 있는 새 방. 안뜰에서 갈 수 없고 저장하지 않는다. 여기서만 능력이 잠긴다.
+    Rooms,
 }
 
+/// 저장하고 오갈 수 있는 층.
 pub const PLACES: [Place; 5] = [Place::Hub, Place::Garden, Place::Clock, Place::Crystal, Place::Heart];
 
 impl Place {
@@ -46,6 +53,7 @@ impl Place {
             Place::Clock => "태엽 탑",
             Place::Crystal => "수정 온실",
             Place::Heart => "성의 심장",
+            Place::Rooms => "시험 방",
         }
     }
 
@@ -55,19 +63,25 @@ impl Place {
             Place::Garden => Some(GUST),
             Place::Clock => Some(FLAME),
             Place::Crystal => Some(TIDE),
-            Place::Hub | Place::Heart => None,
+            Place::Hub | Place::Heart | Place::Rooms => None,
         }
     }
 
     /// 성의 심장은 세 층을 모두 깨야 열린다.
     pub fn open(self, party: &Party) -> bool {
-        self != Place::Heart || [Place::Garden, Place::Clock, Place::Crystal].iter().all(|p| party.cleared.contains(p))
+        match self {
+            Place::Heart => [Place::Garden, Place::Clock, Place::Crystal].iter().all(|p| party.cleared.contains(p)),
+            Place::Rooms => false,
+            _ => true,
+        }
     }
 }
 
 #[derive(Clone, Debug)]
 pub struct Floor {
     pub place: Place,
+    /// 배치의 도장. 저장한 층의 상태가 이 배치의 것인지 가려낸다.
+    pub(crate) stamp: u64,
     /// 서쪽 끝, 방을 나누는 벽들, 동쪽 끝의 x 좌표. 문은 모두 z = 0에 있다.
     pub edges: Vec<f32>,
     /// 체력이 줄지 않는 방.
@@ -82,12 +96,19 @@ pub struct Floor {
     pub winds: Vec<Wind>,
     pub movers: Vec<Mover>,
     pub blades: Vec<Blade>,
+    pub drops: Vec<Drop>,
     pub sprouts: Vec<Sprout>,
     pub doors: Vec<Door>,
+    /// 같은 층의 방과 방을 잇는 문.
+    pub passages: Vec<Passage>,
+    pub nets: Vec<Net>,
+    pub zones: Vec<Zone>,
     /// 저장하는 이정표. 불이 들어온 곳에서 다시 시작한다.
     pub camps: Vec<Vec3>,
     /// 마지막으로 불을 켠 이정표의 번호.
     pub camp: Option<usize>,
+    /// 켜지면 층이 끝나는 스위치의 번호. 없으면 길 끝에 닿아야 끝난다.
+    pub last: Option<usize>,
     /// 한 번이라도 들어가 본 방. 지도에 그린다.
     pub visited: Vec<bool>,
     /// 말을 걸 수 있는 이웃.
@@ -123,6 +144,8 @@ pub struct Mover {
     /// 한 번 다녀오는 틱과, 그 가운데 시작하는 때(0~1).
     pub period: u32,
     pub phase: f32,
+    /// 이 번호의 스위치가 켜져야 나타난다.
+    pub group: Option<usize>,
 }
 
 /// 두 자리를 오가는 톱니. 닿으면 다친다. 쓰러뜨릴 수 없다.
@@ -133,6 +156,31 @@ pub struct Blade {
     pub period: u32,
     pub phase: f32,
     pub radius: f32,
+    /// 톱니 대신 흔들리는 등불.
+    pub lamp: Option<Lamp>,
+}
+
+/// `from`이 켜지면 나타나고 `until`이 켜지면 없어지는 등불.
+#[derive(Clone, Copy, Debug)]
+pub struct Lamp {
+    pub from: usize,
+    pub until: usize,
+    pub lit: bool,
+}
+
+/// 천장에서 되풀이해 떨어지는 돌이나 등불. 흔들려 알린 뒤에 떨어진다.
+#[derive(Clone, Debug)]
+pub struct Drop {
+    pub top: Vec3,
+    /// 부서지는 바닥의 높이.
+    pub floor: f32,
+    pub period: u32,
+    /// 늦게 시작하는 틱.
+    pub late: u32,
+    pub lamp: bool,
+    /// 이 번호의 스위치가 켜졌는지가 값과 같을 때만 떨어진다.
+    pub when: Option<(usize, bool)>,
+    pub on: bool,
 }
 
 /// 방울을 맞히면 한동안 `low`에서 `high`로 자라는 발판.
@@ -151,6 +199,37 @@ pub struct Door {
     pub pos: Vec3,
 }
 
+/// 떨어져 있는 두 방을 잇는 문. 둘이 늘 함께 지난다.
+#[derive(Clone, Debug)]
+pub struct Passage {
+    /// 양쪽 문의 바닥 자리와 나오는 쪽.
+    pub ends: [(Vec3, Vec3); 2],
+    /// 열리는 데 필요한 능력과 스위치의 번호.
+    pub skill: Option<Skill>,
+    pub group: Option<usize>,
+    /// 한 번이라도 지났다.
+    pub used: bool,
+}
+
+/// 높은 곳에서 떨어진 사람을 받는 바람 그물.
+#[derive(Clone, Copy, Debug)]
+pub struct Net {
+    /// 북서쪽과 남동쪽 귀퉁이의 x와 z.
+    pub low: Vec2,
+    pub high: Vec2,
+    pub top: f32,
+    /// 이 번호의 스위치가 켜져야 생긴다.
+    pub group: Option<usize>,
+}
+
+impl Net {
+    /// 발이 이번 틱에 `feet`의 앞 높이에서 뒤 높이로 윗면을 지나 내려갔는지.
+    pub(crate) fn crossed(&self, p: Vec3, feet: [f32; 2]) -> bool {
+        let at = Vec2::new(p.x, p.z);
+        at.cmpge(self.low).all() && at.cmple(self.high).all() && feet[0] > self.top && feet[1] <= self.top
+    }
+}
+
 /// 0에서 1로 갔다가 돌아온다. 양 끝에서 느려진다.
 fn swing(tick: u32, period: u32, phase: f32) -> f32 {
     let turn = (tick % period) as f32 / period as f32 + phase;
@@ -166,6 +245,20 @@ impl Mover {
 impl Blade {
     pub fn at(&self, tick: u32) -> Vec3 {
         self.from.lerp(self.to, swing(tick, self.period, self.phase))
+    }
+}
+
+impl Drop {
+    /// 떨어지기 전에 흔들리는 틱과 크기.
+    pub const WARN: u32 = 50;
+    pub const RADIUS: f32 = 0.7;
+
+    /// 지금 있는 자리와 떨어지는 중인지. 부서진 뒤에는 없다.
+    pub fn at(&self, tick: u32) -> Option<(Vec3, bool)> {
+        let age = (tick + self.period - self.late) % self.period;
+        let fallen = age.saturating_sub(Self::WARN) as f32 * DT;
+        let at = self.top - Vec3::Y * GRAVITY / 2.0 * fallen * fallen;
+        (self.on && at.y > self.floor + Self::RADIUS * 0.5).then_some((at, age > Self::WARN))
     }
 }
 
@@ -201,18 +294,40 @@ impl Floor {
         &self.edges[1..self.edges.len() - 1]
     }
 
+    /// 닿으면 다치는 것들의 자리와 반지름.
+    pub(crate) fn sharp(&self, tick: u32) -> impl Iterator<Item = (Vec3, f32)> {
+        let drops = self.drops.iter().filter_map(move |d| d.at(tick)).filter(|d| d.1).map(|d| (d.0, Drop::RADIUS));
+        let blades = self.blades.iter().filter(|b| b.lamp.is_none_or(|l| l.lit));
+        blades.map(move |b| (b.at(tick), b.radius)).chain(drops)
+    }
+
     /// 몇 번째 방인지.
     pub fn room(&self, p: Vec3) -> usize {
         self.walls().iter().filter(|&&x| p.x > x).count()
+    }
+
+    /// 방의 서쪽과 동쪽 끝. 새 방은 `edges`를 가운데로 두고 서로 떨어져 있다.
+    pub fn span(&self, room: usize) -> [f32; 2] {
+        let gap = if self.place == Place::Rooms { APART / 2.0 } else { 0.0 };
+        // 층의 양 끝은 벽이 있는 자리 그대로다.
+        let inner = |n: usize| if n == 0 || n + 1 == self.edges.len() { 0.0 } else { gap };
+        [self.edges[room] + inner(room), self.edges[room + 1] - inner(room + 1)]
     }
 
     pub fn lifts(&self, p: Vec3) -> bool {
         self.winds.iter().any(|w| w.lifts(p))
     }
 
-    /// 다른 이정표에 닿아 불이 옮겨 붙었으면 그 자리.
-    pub(crate) fn light(&mut self, p: Vec3) -> Option<Vec3> {
-        let near = self.camps.iter().position(|c| c.distance(p) < CAMP_REACH)?;
+    /// 다른 이정표에 막 닿아 불이 옮겨 붙었으면 그 자리. `touched`는 그 사람이 지난 틱에 닿아 있던 이정표다.
+    pub(crate) fn light(&mut self, p: Vec3, touched: &mut Option<usize>) -> Option<Vec3> {
+        // 새 방은 길이 넓어 이정표 옆을 그냥 지나치기 쉬우므로, 방의 깊이는 따지지 않는다.
+        let deep = if self.place == Place::Rooms { 0.0 } else { 1.0 };
+        let near = self.camps.iter().position(|&c| ((p - c) * Vec3::new(1.0, 1.0, deep)).length() < CAMP_REACH);
+        // 두 이정표에 따로 선 둘이 불을 서로 빼앗지 않게, 새로 닿을 때만 켠다.
+        if std::mem::replace(touched, near) == near {
+            return None;
+        }
+        let near = near?;
         (self.camp.replace(near) != Some(near)).then_some(self.camps[near])
     }
 
@@ -224,6 +339,12 @@ impl Floor {
 
     pub fn door(&self, p: Vec3) -> Option<&Door> {
         self.doors.iter().find(|d| d.pos.distance(p) < DOOR_REACH)
+    }
+
+    /// 손이 닿는 방 문의 번호와 이쪽 끝.
+    pub fn passage(&self, p: Vec3) -> Option<(usize, usize)> {
+        let ends = self.passages.iter().enumerate().flat_map(|(n, d)| [(n, 0, d.ends[0].0), (n, 1, d.ends[1].0)]);
+        ends.map(|(n, side, at)| (n, side, at.distance(p))).filter(|d| d.2 < DOOR_REACH).min_by(|a, b| a.2.total_cmp(&b.2)).map(|d| (d.0, d.1))
     }
 
     /// 손이 닿는 동전, 열쇠, 무기를 줍는다. 주운 무기를 돌려준다.
@@ -244,26 +365,88 @@ impl Floor {
 
 impl Level {
     pub fn of(place: Place) -> Self {
-        match place {
+        let mut level = match place {
             Place::Hub => hub::level(),
             Place::Garden => garden::level(),
             Place::Clock => clock::level(),
             Place::Crystal => crystal::level(),
             Place::Heart => heart::level(),
-        }
+            Place::Rooms => rooms::level(),
+        };
+        level.floor_mut().stamp = level.stamp();
+        level
+    }
+
+    /// 저장 파일이 차례로 가리키는 것들의 자리를 섞은 값(FNV-1a). PC마다 소수 끝자리가 달라도 같게 밀리미터로 센다.
+    fn stamp(&self) -> u64 {
+        let blocks = self.blocks.iter().flat_map(|b| [b.center, b.half]);
+        let things = self.enemies.iter().map(|e| e.home).chain(self.switches.iter().map(|s| s.pos));
+        let camps = self.floor.iter().flat_map(|f| f.camps.iter().copied());
+        let numbers = blocks.chain(things).chain(camps).flat_map(|p| p.to_array());
+        numbers.fold(0xcbf2_9ce4_8422_2325, |hash, x| (hash ^ (x * 1000.0).round() as i64 as u64).wrapping_mul(0x100_0000_01b3))
     }
 
     pub(crate) fn floor_mut(&mut self) -> &mut Floor {
         self.floor.as_mut().expect("층을 만드는 중이다")
     }
 
+    /// 떨어져 있는 방들로 이루어진 층. `spans`는 방마다 서쪽과 동쪽 끝이고, 벽과 바닥은 `chamber`로 놓는다.
+    pub(crate) fn rooms(spans: &[[f32; 2]], exit: f32) -> Self {
+        assert!(spans.windows(2).all(|w| w[1][0] - w[0][1] == APART), "방 사이는 {APART}m여야 한다");
+        let between = spans.windows(2).map(|w| w[0][1] + APART / 2.0);
+        let edges: Vec<f32> = [spans[0][0]].into_iter().chain(between).chain([spans[spans.len() - 1][1]]).collect();
+        Level::bare(Place::Rooms, &edges, exit)
+    }
+
+    /// 바닥 하나를 네 벽으로 두른 방. `high`는 서, 동, 북, 남쪽 벽이 보이는 높이고 그 위는 보이지 않게 막는다.
+    pub(crate) fn chamber(&mut self, [west, east]: [f32; 2], [north, south]: [f32; 2], high: [f32; 4]) {
+        self.ground([west, east], [north, south]);
+        self.fence([west, east], [north, south], high);
+    }
+
+    /// 윗면이 0인 바닥.
+    pub(crate) fn ground(&mut self, [west, east]: [f32; 2], [north, south]: [f32; 2]) {
+        // 바닥은 진행 방향으로 길게 놓아야 밑의 바위와 풀이 제대로 붙는다.
+        self.blocks.push(Block {
+            center: Vec3::new((west + east) / 2.0, -1.0, (north + south) / 2.0),
+            half: Vec3::new((south - north) / 2.0, 1.0, (east - west) / 2.0),
+            rot: Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2),
+            look: Look::Floor,
+        });
+    }
+
+    /// 방을 두르는 네 벽. `high`는 `chamber`와 같다.
+    pub(crate) fn fence(&mut self, [west, east]: [f32; 2], [north, south]: [f32; 2], high: [f32; 4]) {
+        let v = Vec3::new;
+        let sides = [
+            (v(west - 1.0, 0.0, north), v(west, 0.0, south)),
+            (v(east, 0.0, north), v(east + 1.0, 0.0, south)),
+            (v(west - 1.0, 0.0, north - 1.0), v(east + 1.0, 0.0, north)),
+            (v(west - 1.0, 0.0, south), v(east + 1.0, 0.0, south + 1.0)),
+        ];
+        for ((from, to), high) in sides.into_iter().zip(high) {
+            self.wall(from.with_y(-2.0), to.with_y(high), if high > HEDGE { Look::Prop } else { Look::Hedge });
+            self.wall(from.with_y(high), to.with_y(TALL), Look::Unseen);
+        }
+    }
+
+    pub(crate) fn zone(&mut self, low: Vec3, high: Vec3, view: View) {
+        self.floor_mut().zones.push(Zone { low, high, view });
+    }
+
+    /// 두 방을 잇는 문. 끝마다 바닥 자리와 나오는 쪽을 적는다.
+    pub(crate) fn passage(&mut self, ends: [(Vec3, Vec3); 2], skill: Option<Skill>, group: Option<usize>) {
+        self.floor_mut().passages.push(Passage { ends, skill, group, used: false });
+    }
+
+    /// 윗면이 `top`인 바람 그물.
+    pub(crate) fn net(&mut self, [west, east]: [f32; 2], [north, south]: [f32; 2], top: f32) {
+        self.floor_mut().nets.push(Net { low: Vec2::new(west, north), high: Vec2::new(east, south), top, group: None });
+    }
+
     /// 벽과 바닥만 있는 층. `pits`는 바닥이 없는 x 구간이고, `exit`에 닿으면 층이 끝난다.
     pub(crate) fn shell(place: Place, edges: &[f32], pits: &[[f32; 2]], exit: f32) -> Self {
-        let mut c = Course::new();
-        c.yaw = -std::f32::consts::FRAC_PI_2;
-        // 끝나기 2m 앞에서 완주로 친다.
-        c.gap(exit + 2.0, 0.0);
-        let mut l = c.level;
+        let mut l = Level::bare(place, edges, exit);
         let v = Vec3::new;
         let (west, east) = (edges[0], edges[edges.len() - 1]);
 
@@ -298,8 +481,19 @@ impl Level {
                 l.wall(v(a, WALL_HEIGHT, -2.0), v(b, SKY, 2.0), Look::Unseen);
             }
         }
+        l
+    }
+
+    /// 길과 방의 경계만 있는 빈 층.
+    fn bare(place: Place, edges: &[f32], exit: f32) -> Self {
+        let mut c = Course::new();
+        c.yaw = -std::f32::consts::FRAC_PI_2;
+        // 끝나기 2m 앞에서 완주로 친다.
+        c.gap(exit + 2.0, 0.0);
+        let mut l = c.level;
         l.floor = Some(Floor {
             place,
+            stamp: 0,
             edges: edges.into(),
             rest: None,
             coins: vec![],
@@ -309,10 +503,15 @@ impl Level {
             winds: vec![],
             movers: vec![],
             blades: vec![],
+            drops: vec![],
             sprouts: vec![],
             doors: vec![],
+            passages: vec![],
+            nets: vec![],
+            zones: vec![],
             camps: vec![],
             camp: None,
+            last: None,
             visited: vec![false; edges.len() - 1],
             folks: vec![],
             boss: None,
@@ -343,14 +542,14 @@ impl Level {
     }
 
     pub(crate) fn switch(&mut self, kind: SwitchKind, group: usize, pos: Vec3) {
-        self.switches.push(Switch { kind, group, pos, solo_pos: pos, on_until: 0, order: None });
+        self.switches.push(Switch { kind, group, pos, solo_pos: pos, on_until: 0, hold: None, order: None });
     }
 
     /// 윗면이 `from`과 `to`를 오가는 발판.
     pub(crate) fn mover(&mut self, from: Vec3, to: Vec3, wide: Vec2, seconds: f32, phase: f32) {
         let block = self.slab(from, wide, Look::Mover);
         let (from, to) = (from - Vec3::Y * 0.35, to - Vec3::Y * 0.35);
-        self.floor_mut().movers.push(Mover { block, from, to, period: (seconds * 60.0) as u32, phase });
+        self.floor_mut().movers.push(Mover { block, from, to, period: (seconds * 60.0) as u32, phase, group: None });
     }
 
     /// 맞히면 윗면이 `low`에서 `high`로 자라는 발판.
@@ -358,6 +557,12 @@ impl Level {
         let block = self.slab(low, wide, Look::Sprout);
         let low = low - Vec3::Y * 0.35;
         self.floor_mut().sprouts.push(Sprout { block, low, high: low.with_y(high - 0.35), until: 0 });
+    }
+
+    /// 겉면이 `x`에 있고 `out`(1이나 -1) 쪽을 보는 거친 판. 두께는 벽 속으로 묻는다.
+    pub(crate) fn rough(&mut self, x: f32, out: f32, [low, high]: [f32; 2], [north, south]: [f32; 2]) {
+        let back = x - out * 0.2;
+        self.wall(Vec3::new(x.min(back), low, north), Vec3::new(x.max(back), high, south), Look::Rough);
     }
 
     /// 같은 원소의 방울로만 열리는 것. 씨앗은 발판이 되고 나머지는 사라진다.
@@ -385,6 +590,7 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
         Place::Clock => clock::bot(w, i),
         Place::Crystal => crystal::bot(w, i),
         Place::Heart => heart::bot(w, i),
+        Place::Rooms => rooms::bot(w, i),
     }
 }
 
@@ -400,7 +606,7 @@ pub(crate) fn walk(w: &World, i: usize, goal: Vec3) -> Vec2 {
     }
     let wish = ((goal - p.pos).with_y(0.0) * 0.5 - p.vel.with_y(0.0) * 0.12).clamp_length_max(1.0);
     let camera = w.cameras[i];
-    Vec2::new(wish.dot(camera.right()), wish.dot(camera.dir))
+    Vec2::new(wish.dot(camera.right()), wish.dot(camera.heading))
 }
 
 /// 같은 방의 앞쪽에 쏠 적이 있는지.

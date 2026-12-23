@@ -95,7 +95,7 @@ pub(crate) fn level() -> Level {
     // 유리구슬 회랑. 2P가 먼저 날아가 과녁을 맞히면 1P의 고리가 켜진다.
     l.wall(v(43.2, 0.0, -DEPTH), v(43.8, 5.0, -3.4), Look::Prop);
     let solo_pos = v(21.0, 4.0, -6.4);
-    l.switches.push(Switch { kind: SwitchKind::Target, group: RINGS, pos: v(45.2, 2.2, -6.2), solo_pos, on_until: 0, order: None });
+    l.switches.push(Switch { kind: SwitchKind::Target, group: RINGS, pos: v(45.2, 2.2, -6.2), solo_pos, on_until: 0, hold: None, order: None });
     for x in [29.5, 37.0] {
         l.hooks.push(Hook { pos: v(x, 6.2, 0.0), group: Some(RINGS) });
     }
@@ -118,7 +118,7 @@ pub(crate) fn level() -> Level {
     l.add_crate(LIFT, v(84.5, 0.6, 4.2));
     l.switch(SwitchKind::Plate, TOWERS, v(80.0, LOW_TOWER, -5.0));
     let solo_pos = v(96.5, 0.0, 3.4);
-    l.switches.push(Switch { kind: SwitchKind::Plate, group: TOWERS, pos: v(94.0, HIGH_TOWER, -5.0), solo_pos, on_until: 0, order: None });
+    l.switches.push(Switch { kind: SwitchKind::Plate, group: TOWERS, pos: v(94.0, HIGH_TOWER, -5.0), solo_pos, on_until: 0, hold: None, order: None });
     l.shut(100.0, TOWERS);
 
     // 세 원소의 자물쇠. 막 너머의 문을 서로 열어 준다.
@@ -193,7 +193,7 @@ pub(crate) fn level() -> Level {
     ] {
         coins.extend((0..count).map(|i| from + step * i as f32));
     }
-    let blade = |from, to, seconds: f32, phase, radius| Blade { from, to, period: (seconds * 60.0) as u32, phase, radius };
+    let blade = |from, to, seconds: f32, phase, radius| Blade { from, to, period: (seconds * 60.0) as u32, phase, radius, lamp: None };
     let wind = |pos, radius, height, group| Wind { pos, radius, height, group, on: false };
     let floor = l.floor_mut();
     *floor = Floor {

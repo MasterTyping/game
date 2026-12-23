@@ -77,7 +77,7 @@ impl Hazard {
         ROCK_HEIGHT - self.ticks.saturating_sub(self.life) as f32 * DT * ROCK_SPEED
     }
 
-    fn touches(&self, p: Vec3) -> bool {
+    pub(crate) fn touches(&self, p: Vec3) -> bool {
         let flat = (p - self.pos).with_y(0.0).length();
         match self.kind {
             HazardKind::Orb => p.distance(self.pos) < self.size + RADIUS,
@@ -155,7 +155,7 @@ impl Boss {
             Place::Garden => "바람개비 허수아비 팔랑",
             Place::Clock => "태엽 두꺼비 째깍",
             Place::Crystal => "수정꽃 여왕 반짝",
-            Place::Heart | Place::Hub => "원소 도둑",
+            Place::Heart | Place::Hub | Place::Rooms => "원소 도둑",
         }
     }
 
@@ -164,7 +164,7 @@ impl Boss {
             Place::Garden => Element::Water,
             Place::Clock => Element::Wind,
             Place::Crystal => Element::Fire,
-            Place::Heart | Place::Hub => heart::weakness(self),
+            Place::Heart | Place::Hub | Place::Rooms => heart::weakness(self),
         }
     }
 
@@ -212,7 +212,7 @@ impl World {
                 Place::Garden => garden::attack(&mut boss, &mut arena),
                 Place::Clock => clock::attack(&mut boss, &mut arena),
                 Place::Crystal => crystal::attack(&mut boss, &mut arena),
-                Place::Heart | Place::Hub => heart::attack(&mut boss, &mut arena),
+                Place::Heart | Place::Hub | Place::Rooms => heart::attack(&mut boss, &mut arena),
             }
             for (i, p) in active().filter(|(_, p)| p.pos.distance(boss.pos) < boss.radius + RADIUS) {
                 if p.dash > 0 && p.special == Special::Glide {
@@ -292,7 +292,7 @@ impl World {
         let tick = self.tick;
         let Some(floor) = &mut self.level.floor else { return };
         let mut struck = vec![];
-        let blades: Vec<(Vec3, f32)> = floor.blades.iter().map(|b| (b.at(tick), b.radius)).collect();
+        let blades: Vec<(Vec3, f32)> = floor.sharp(tick).collect();
         let mut popped = vec![];
         for h in &mut floor.hazards {
             h.prev_pos = h.pos;
@@ -365,7 +365,7 @@ pub(crate) fn fight(w: &World, i: usize, boss: &Boss) -> Option<Input> {
     }
     let camera = w.cameras[i];
     let wish = wish.clamp_length_max(1.0);
-    let stick = Vec2::new(wish.dot(camera.right()), wish.dot(camera.dir));
+    let stick = Vec2::new(wish.dot(camera.right()), wish.dot(camera.heading));
     // 누르고 있어야 높이 뛴다.
     let jump = jump || p.ground.is_none() && p.vel.y > 0.0;
     Some(Input { stick, jump, attack: p.facing.dot(ahead) > 0.6, ..Default::default() })

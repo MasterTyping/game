@@ -97,6 +97,8 @@ struct Scene {
 pub struct Frame {
     /// 화면마다 눈과 바라보는 곳. 화면을 세로로 나눠 그린다.
     pub views: Vec<(Vec3, Vec3)>,
+    /// 두 화면이 하나로 합쳐진 정도. 1이면 첫 화면이 전체를 덮는다.
+    pub joined: f32,
     /// 같은 도형이 이어져 있을수록 빠르고, 반투명한 것은 맨 뒤에 있어야 한다.
     pub instances: Vec<Instance>,
     pub bones: Vec<Mat4>,
@@ -510,9 +512,9 @@ impl Renderer {
     }
 
     fn render(&self, screen: &TextureView, frame: &Frame) -> CommandEncoder {
-        let Frame { views, instances, bones, ui, time } = frame;
+        let Frame { views, joined, instances, bones, ui, time } = frame;
         self.queue.write_buffer(&self.bones, 0, bytemuck::cast_slice(bones));
-        let rects = view_rects(self.size(), views.len());
+        let rects = view_rects(self.size(), views.len(), *joined);
         for ((&(eye, target), View { scene: buffer, .. }), &(_, size)) in views.iter().zip(&self.views).zip(&rects) {
             let scene = Scene {
                 view_proj: view_proj(eye, target, size),
@@ -638,11 +640,16 @@ fn visible(planes: &[Vec4; 6], i: &Instance) -> bool {
     planes.iter().all(|p| p.dot(at) > -reach)
 }
 
-/// 분할 화면마다 왼쪽 위와 크기(픽셀).
-pub fn view_rects(screen: Vec2, count: usize) -> Vec<(Vec2, Vec2)> {
+/// 분할 화면마다 왼쪽 위와 크기(픽셀). 합쳐질 때는 왼쪽이 넓어지며 오른쪽을 화면 밖으로 밀어낸다.
+pub fn view_rects(screen: Vec2, count: usize, joined: f32) -> Vec<(Vec2, Vec2)> {
     let gaps = DIVIDER * count.saturating_sub(1) as f32;
     let width = ((screen.x - gaps) / count as f32).max(1.0);
-    (0..count).map(|i| (Vec2::new(i as f32 * (width + DIVIDER), 0.0), Vec2::new(width, screen.y))).collect()
+    let pushed = if count > 1 { (width + DIVIDER) * joined } else { 0.0 };
+    let rect = |i: usize| {
+        let (x, grown) = if i == 0 { (0.0, pushed) } else { (i as f32 * (width + DIVIDER) + pushed, 0.0) };
+        (Vec2::new(x, 0.0), Vec2::new(width + grown, screen.y))
+    };
+    (0..count).map(rect).collect()
 }
 
 /// `size` 크기의 화면에 월드를 비추는 행렬.
@@ -729,4 +736,18 @@ fn target(
             texture_binding_view_dimension: None,
         })
         .create_view(&Default::default())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn divider_slides_off_the_right_edge() {
+        let screen = Vec2::new(1280.0, 720.0);
+        [0.0, 1.0].iter().for_each(|&joined| assert_eq!(view_rects(screen, 1, joined), [(Vec2::ZERO, screen)]));
+        assert_eq!(view_rects(screen, 2, 0.0), [(Vec2::ZERO, Vec2::new(637.0, 720.0)), (Vec2::new(643.0, 0.0), Vec2::new(637.0, 720.0))]);
+        let [left, right] = view_rects(screen, 2, 1.0)[..] else { unreachable!() };
+        assert!(left == (Vec2::ZERO, screen) && right.0.x >= screen.x);
+    }
 }

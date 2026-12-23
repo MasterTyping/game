@@ -2,8 +2,9 @@
 
 use glam::{Quat, Vec3};
 
-use crate::castle::Floor;
-use crate::rpg::{self, Element};
+use crate::RADIUS;
+use crate::castle::{Floor, Place};
+use crate::rpg::{self, Element, Skill};
 
 /// 갈라진 구간에서 중심선부터 각 길 가운데까지의 거리.
 pub const LANE: f32 = 7.0;
@@ -13,6 +14,8 @@ const RUN_UP: u32 = 12;
 const TOWER: f32 = 8.0;
 const LONG_GAP: f32 = 52.0;
 const SHARED_WIDTH: f32 = 22.0;
+/// 가시 이랑의 그물 높이. 공 위의 발은 1.4m라 지나간다.
+const NET: f32 = 1.2;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Look {
@@ -42,6 +45,12 @@ pub enum Look {
     Sprout,
     /// 같은 원소의 방울로만 열린다. 씨앗은 그 전에는 닿지 않는다.
     Sealed(Element),
+    /// 벽차기가 되는 거친 판. 얇은 쪽의 두 면만 거칠고 위와 옆은 매끈하다.
+    Rough,
+    /// 잠든 적이 든 방울 공. `true`면 위에서만 단단하다.
+    Ball(bool),
+    /// 갱의 입구를 막고 도는 수차. 같은 번호의 스위치가 켜지면 들려서 멈춘다.
+    Wheel(usize),
 }
 
 #[derive(Clone, Debug)]
@@ -64,11 +73,21 @@ impl Block {
 
     /// 구가 겹쳐 있으면 밀어낼 방향과 깊이를 돌려준다.
     pub fn push_out(&self, center: Vec3, radius: f32) -> Option<(Vec3, f32)> {
-        if self.solid() { self.overlap(center, radius) } else { None }
+        if self.solid() && !self.passes(center, radius) { self.overlap(center, radius) } else { None }
+    }
+
+    /// 위에서만 단단한 공을 옆이나 밑에서 만났는지. 이 규칙이 없으면 머리에 떨어진 공이 사람을 바닥 속으로 민다.
+    fn passes(&self, center: Vec3, radius: f32) -> bool {
+        self.look == Look::Ball(true) && center.y - radius < self.center.y + self.half.y - 0.3
+    }
+
+    /// 몸의 가운데가 `p`인 사람이 윗면에 서 있는지.
+    pub(crate) fn holds(&self, p: Vec3) -> bool {
+        self.ray_down(p).is_some_and(|(dist, _)| dist < RADIUS + 0.15)
     }
 
     /// 아직 드러나지 않은 발판은 없는 것과 같다.
-    fn solid(&self) -> bool {
+    pub(crate) fn solid(&self) -> bool {
         !matches!(self.look, Look::Ghost | Look::Sealed(Element::Water))
     }
 
@@ -109,11 +128,22 @@ impl Block {
         self.center.y -= 1000.0;
     }
 
+    /// 법선이 `n`인 면을 찰 수 있는지. 모서리에 비스듬히 닿은 것은 치지 않는다.
+    fn grips(&self, n: Vec3) -> bool {
+        let thin = if self.half.x < self.half.z { Vec3::X } else { Vec3::Z };
+        self.look == Look::Rough && (self.rot * thin).dot(n).abs() > 0.99
+    }
+
     /// 바로 아래로 쏜 광선이 닿는 거리와 면의 법선.
     pub(crate) fn ray_down(&self, origin: Vec3) -> Option<(f32, Vec3)> {
+        self.ray(origin, Vec3::NEG_Y)
+    }
+
+    /// `dir`로 쏜 광선이 닿는 곳(`dir`의 몇 배인지)과 면의 법선.
+    pub(crate) fn ray(&self, origin: Vec3, dir: Vec3) -> Option<(f32, Vec3)> {
         let inv = self.rot.inverse();
         let o = inv * (origin - self.center);
-        let d = inv * Vec3::NEG_Y;
+        let d = inv * dir;
         let (mut near, mut far, mut normal) = (f32::NEG_INFINITY, f32::INFINITY, Vec3::ZERO);
         for axis in 0..3 {
             if d[axis].abs() < 1e-6 {
@@ -149,6 +179,10 @@ pub enum SwitchKind {
     Plate,
     /// 열쇠를 가지고 다가가면 켜진다.
     Lock,
+    /// 능력이 든 유리구슬. 닿으면 터지고 둘이 함께 배운다.
+    Orb(Skill),
+    /// 공을 끼우면 영영 멈추는 바퀴의 밑.
+    Wedge,
 }
 
 #[derive(Clone, Debug)]
@@ -159,6 +193,8 @@ pub struct Switch {
     /// 혼자일 때 추가로 쓰는 자리. 보통 반대쪽 길의 같은 곳이다.
     pub solo_pos: Vec3,
     pub on_until: u32,
+    /// 켜져 있는 틱. 없으면 발판은 사람 수에 따라 정해지고 표적은 꺼지지 않는다.
+    pub hold: Option<u32>,
     /// 순서 퍼즐이면 몇 번째로 쏴야 하는지.
     pub order: Option<usize>,
 }
@@ -183,6 +219,13 @@ pub enum Lesson {
     Glide,
     /// 숨은 것을 쏴서 찾는다.
     Shoot,
+    /// 적을 방울로 재운다.
+    Wrap,
+    /// 공 위에 올라선다.
+    Stand,
+    KickBall,
+    Ride,
+    WallKick,
 }
 
 /// 길 위에 떠서 동작과 버튼을 알려 주는 안내판.
@@ -250,6 +293,45 @@ pub struct Enemy {
     pub prev_pos: Vec3,
     pub alive: bool,
     pub hp: f32,
+    /// 잠들었으면 몸을 감싼 공. 자리는 `pos`다.
+    pub ball: Option<Ball>,
+    /// 경험치와 동전을 이미 주었다.
+    pub paid: bool,
+    /// 바구니에서 다시 나오는 적.
+    pub nest: bool,
+    /// 공까지 없어진 뒤 흐른 틱.
+    pub gone: u32,
+}
+
+/// 밀고 차고 타는 공. 몸은 구처럼 움직이고, 사람은 윗면이 납작한 상자에 닿는다.
+#[derive(Clone, Debug)]
+pub struct Ball {
+    pub(crate) block: usize,
+    pub(crate) vel: Vec3,
+    /// 구르는 방향. 없으면 쉬고 있다.
+    pub roll: Option<Vec3>,
+    pub(crate) bounces: u32,
+    /// 터지기까지 남은 틱.
+    pub left: u32,
+    pub(crate) grounded: bool,
+    /// 태어난 방. 벗어나면 터진다.
+    pub(crate) room: usize,
+}
+
+/// 가시 이랑. 단단한 바닥 위에 그물이 깔려 있어 공 위에 선 사람만 지난다.
+#[derive(Clone, Copy, Debug)]
+pub struct Bramble {
+    /// 바닥의 북서쪽 귀퉁이와 그물의 남동쪽 귀퉁이.
+    pub low: Vec3,
+    pub high: Vec3,
+}
+
+impl Bramble {
+    /// 발이 그물에 걸리는 자리인지. `margin`만큼 넓혀서 본다.
+    fn snags(&self, feet: Vec3, margin: f32) -> bool {
+        let wide = Vec3::new(margin, 0.5, margin);
+        feet.cmpgt(self.low - wide).all() && feet.cmplt(self.high + wide.with_y(0.0)).all()
+    }
 }
 
 /// 먹으면 체력을 회복하고, 시간이 지나면 다시 열린다.
@@ -271,6 +353,7 @@ pub struct Level {
     pub hooks: Vec<Hook>,
     pub signs: Vec<Sign>,
     pub fruits: Vec<Fruit>,
+    pub brambles: Vec<Bramble>,
     /// 성의 층이면 방과 숨은 것과 보스가 있다.
     pub floor: Option<Floor>,
     /// 점프 속도에 곱하는 값. 장화를 사면 커진다.
@@ -325,9 +408,31 @@ impl Level {
         self.blocks.iter().enumerate().filter(|(_, b)| open(b)).map(|(i, _)| i).collect()
     }
 
-    /// 벽으로 나뉘지 않은 자리인지. 시험 코스에는 방이 없다.
-    pub(crate) fn same_room(&self, a: Vec3, b: Vec3) -> bool {
-        self.floor.as_ref().is_none_or(|f| f.room(a) == f.room(b))
+    /// 여러 단으로 쌓인 층인지. 예전 층은 바닥이 한 높이에 있다.
+    pub(crate) fn tall(&self) -> bool {
+        self.floor.as_ref().is_some_and(|f| f.place == Place::Rooms)
+    }
+
+    /// `from`에서 벽이나 바닥으로 나뉘지 않은 자리인지. 시험 코스에는 방이 없다.
+    pub(crate) fn same_room(&self, at: Vec3, from: Vec3) -> bool {
+        self.floor.as_ref().is_none_or(|f| f.room(at) == f.room(from)) && (!self.tall() || self.clear(from, at))
+    }
+
+    /// 방울이 `from`에서 `to`까지 막히지 않는지. 벽에 붙은 표적도 맞힐 수 있게 끝의 0.8m는 보지 않는다.
+    fn clear(&self, from: Vec3, to: Vec3) -> bool {
+        let way = to - from;
+        let near = 1.0 - 0.8 / way.length().max(0.8);
+        !self.blocks.iter().filter(|b| b.solid() && !matches!(b.look, Look::Barrier | Look::Ball(_))).any(|b| b.ray(from, way).is_some_and(|(t, _)| t < near))
+    }
+
+    /// 몸이 닿은 옆면의 법선과 거친지. 거친 면이 먼저다.
+    pub(crate) fn wall_beside(&self, p: Vec3) -> Option<(Vec3, bool)> {
+        let mut walls = self.blocks.iter().filter(|b| !matches!(b.look, Look::Unseen | Look::Ball(_))).filter_map(|b| {
+            let (n, _) = b.push_out(p, RADIUS + 0.1)?;
+            (n.y.abs() < 0.2).then(|| (n, b.grips(n)))
+        });
+        let first = walls.next()?;
+        Some(if first.1 { first } else { walls.find(|w| w.1).unwrap_or(first) })
     }
 
     /// 카메라가 보는 방향. 성에서는 방의 안쪽을 본다.
@@ -361,17 +466,37 @@ impl Level {
     pub fn ground_below(&self, p: Vec3) -> Option<Ground> {
         self.blocks
             .iter()
-            .filter(|b| b.solid())
+            .filter(|b| b.solid() && !b.passes(p, RADIUS))
             .filter_map(|b| b.ray_down(p).map(|(dist, normal)| Ground { dist, normal, look: b.look }))
             .min_by(|a, b| a.dist.total_cmp(&b.dist))
     }
 
     /// 주변까지 움직이지 않는 바닥이라 되돌려 놓아도 안전한 자리.
     pub fn firm(&self, p: Vec3) -> bool {
-        [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z].iter().all(|&side| {
-            self.ground_below(p + side * 0.8 + Vec3::Y * 0.5)
-                .is_some_and(|g| g.dist < 2.0 && matches!(g.look, Look::Floor | Look::Slope))
+        !self.snagged(p, 1.0) && [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z].iter().all(|&side| {
+            let from = p + side * 0.8 + Vec3::Y * 0.5;
+            // 공의 모서리에 걸친 발은 그물보다 높아도 그 밑은 그물일 수 있다.
+            self.ground_below(from)
+                .is_some_and(|g| g.dist < 2.0 && !self.snagged(from - Vec3::Y * g.dist, 0.0) && (matches!(g.look, Look::Floor | Look::Slope) || self.tall() && g.look == Look::Prop))
         })
+    }
+
+    /// 발이 가시 이랑의 그물에 걸리는 자리인지.
+    pub(crate) fn snagged(&self, feet: Vec3, margin: f32) -> bool {
+        self.brambles.iter().any(|b| b.snags(feet, margin))
+    }
+
+    /// 벽에 묻히는 자리인지. 벽 안에서도 그 아래 바닥은 보이므로 따로 본다.
+    fn buried(&self, p: Vec3) -> bool {
+        self.blocks.iter().any(|b| b.push_out(p + Vec3::Y * 0.5, 0.4).is_some())
+    }
+
+    /// `at`에 선 사람 곁의 같은 높이. 곁이 좁으면 같은 자리다.
+    pub(crate) fn beside(&self, at: Vec3) -> Vec3 {
+        let up = Vec3::Y * 0.5;
+        let level = |p: Vec3| self.ground_below(p + up).is_some_and(|g| (g.dist - 0.5).abs() < 0.1);
+        let sides = [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z].map(|side| at + side * 1.4);
+        sides.into_iter().find(|&p| self.firm(p) && level(p) && !self.buried(p) && self.clear(at + up, p + up)).unwrap_or(at)
     }
 
     /// 진행 거리 `s`나 그 뒤쪽에서 가장 가까운 안전한 자리.
@@ -379,8 +504,7 @@ impl Level {
         let mut s = s;
         while s > 3.0 {
             let p = self.lane_at(s, lane);
-            // 벽 안에서도 그 아래 바닥은 보이므로 벽에 묻히지 않는지도 본다.
-            if self.firm(p) && !self.blocks.iter().any(|b| b.push_out(p + Vec3::Y * 0.5, 0.4).is_some()) {
+            if self.firm(p) && !self.buried(p) {
                 return p;
             }
             s -= 1.0;
@@ -390,6 +514,10 @@ impl Level {
 
     /// 이어진 바닥을 따라 뒤로 물러난 자리. 틈 앞에서 복귀해도 도움닫기를 할 수 있다.
     pub fn run_up(&self, from: Vec3) -> Vec3 {
+        // 높은 단에서 물러나면 중심선이 있는 맨 아래 바닥으로 내려가 버린다.
+        if self.tall() {
+            return from;
+        }
         let s = self.progress(from);
         let lane = self.lane_of(from);
         (1..=RUN_UP)
@@ -405,7 +533,20 @@ impl Level {
     }
 
     pub(crate) fn add_enemy(&mut self, kind: EnemyKind, home: Vec3, across: Vec3) {
-        self.enemies.push(Enemy { kind, home, across, pos: home, prev_pos: home, alive: true, hp: rpg::enemy(kind).0 });
+        let hp = rpg::enemy(kind).0;
+        self.enemies.push(Enemy { kind, home, across, pos: home, prev_pos: home, alive: true, hp, ball: None, paid: false, nest: false, gone: 0 });
+    }
+
+    /// 없어져도 다시 나오는 적. 공이 꼭 필요한 곳에 둔다.
+    // shortcut: 새 방에서만 부른다, 저장하는 층에 놓을 때 `paid`도 저장한다
+    pub(crate) fn add_nest(&mut self, kind: EnemyKind, home: Vec3, across: Vec3) {
+        self.add_enemy(kind, home, across);
+        self.enemies.last_mut().expect("방금 넣었다").nest = true;
+    }
+
+    /// 윗면이 `y`인 바닥에 가시 이랑을 깐다.
+    pub(crate) fn bramble(&mut self, [west, east]: [f32; 2], [north, south]: [f32; 2], y: f32) {
+        self.brambles.push(Bramble { low: Vec3::new(west, y, north), high: Vec3::new(east, y + NET, south) });
     }
 
     pub(crate) fn add_fruit(&mut self, pos: Vec3, big: bool) {
@@ -599,6 +740,7 @@ impl Course {
                 hooks: vec![],
                 signs: vec![],
                 fruits: vec![],
+                brambles: vec![],
                 floor: None,
                 spring: 1.0,
                 path: vec![Vec3::ZERO],
@@ -684,7 +826,7 @@ impl Course {
         // 표적은 달리는 길을 막지 않게 바깥쪽 위에 띄운다.
         let (side, lift) = match kind {
             SwitchKind::Target => (LANE + 3.0, 1.8),
-            SwitchKind::Plate | SwitchKind::Lock => (LANE, 0.0),
+            _ => (LANE, 0.0),
         };
         self.level.switches.push(Switch {
             kind,
@@ -692,6 +834,7 @@ impl Course {
             pos: self.spot(back, side * lane, lift),
             solo_pos: self.spot(back, -side * lane, lift),
             on_until: 0,
+            hold: None,
             order: None,
         });
     }
@@ -725,6 +868,7 @@ impl Course {
                 pos: self.spot(back, LANE + offset, 2.2),
                 solo_pos: self.spot(back, -LANE + offset, 2.2),
                 on_until: 0,
+                hold: None,
                 order: Some(order),
             });
         }
