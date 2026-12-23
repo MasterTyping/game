@@ -786,7 +786,11 @@ impl World {
     }
 
     fn open(&mut self, place: Place, saved: Option<&save::Floor>, linked: bool) {
+        let from = self.place();
         self.level = save::build(place, saved, linked, &self.party, &self.told);
+        if place == Place::Hub {
+            hub::arrive(&mut self.level, from);
+        }
         self.shots.clear();
         self.notices.clear();
         self.finished = None;
@@ -798,6 +802,10 @@ impl World {
         for i in (0..2).filter(|&i| joined[i]) {
             self.join(i);
             self.heroes[i].hp = self.heroes[i].max_hp();
+        }
+        // 들어서자마자 대화가 열려도 이미 한 화면이다.
+        if place == Place::Hub {
+            self.cut_cameras();
         }
     }
 

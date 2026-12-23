@@ -38,15 +38,16 @@ pub(crate) fn gather(level: &mut Level, told: &[Scene]) {
     if level.floor_mut().place != Place::Hub {
         return;
     }
+    let v = Vec3::new;
+    // 저마다 제 층의 문 곁에 있고, 심장에서 온 둘은 꼭대기에 있다.
     let friends = [
-        (PALANG, Scene::Won(Place::Garden), 10.7),
-        (TOAD, Scene::Won(Place::Clock), 18.2),
-        (QUEEN, Scene::Won(Place::Crystal), 26.4),
-        (Princess, Scene::Ending, 34.6),
-        (CLOUD, Scene::Ending, 36.7),
+        (PALANG, Scene::Won(Place::Garden), v(57.0, 0.0, -5.4)),
+        (TOAD, Scene::Won(Place::Clock), v(17.6, 16.5, -12.6)),
+        (QUEEN, Scene::Won(Place::Crystal), v(137.0, 16.5, -12.4)),
+        (Princess, Scene::Ending, v(67.0, 36.0, -23.8)),
+        (CLOUD, Scene::Ending, v(82.3, 36.0, -23.8)),
     ];
-    for (who, _, x) in friends.into_iter().filter(|(_, after, _)| told.contains(after)) {
-        let pos = Vec3::new(x, 0.0, -5.2);
+    for (who, _, pos) in friends.into_iter().filter(|(_, after, _)| told.contains(after)) {
         let half = Vec3::new(0.7, 0.0, 0.7);
         level.wall(pos - half, pos + half + Vec3::Y * 3.0, Look::Unseen);
         level.floor_mut().folks.push(Folk { who, pos });
