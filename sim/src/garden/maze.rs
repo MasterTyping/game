@@ -211,8 +211,8 @@ pub(super) fn build(l: &mut Level, at: f32) {
     l.switch(SwitchKind::Lock, KEY, v(32.0, -1.5, 0.0));
     let cage = l.wall(v(30.0, 0.0, -2.0), v(34.0, 2.4, 2.0), Look::Gate(CAGE));
     slide(l, CAGE, cage, Vec3::NEG_Y * 2.5, true);
-    l.switch(SwitchKind::Lock, MAZE, v(163.0, 1.2, 0.0));
-    l.switch(SwitchKind::Lock, HALVES, v(163.0, 1.2, 0.0));
+    l.switch(SwitchKind::Lock, MAZE, v(165.0, 1.2, 0.0));
+    l.switch(SwitchKind::Lock, HALVES, v(165.0, 1.2, 0.0));
 
     l.add_enemy(EnemyKind::Chaser, v(16.0, 0.6, 1.5), Vec3::Z);
     l.add_enemy(EnemyKind::Spiky, v(52.0, 0.6, 0.0), Vec3::Z);
@@ -226,7 +226,7 @@ pub(super) fn build(l: &mut Level, at: f32) {
     let coins = [(24.0, 30.0), (22.0, 30.0), (8.0, 19.0), (2.0, -30.0), (30.0, -30.0), (34.0, -30.0), (62.0, -7.5), (39.5, 30.0), (62.0, 24.0), (82.8, 1.8), (120.5, 0.0), (149.0, -1.8)];
     floor.coins.extend(coins.map(|(x, z)| v(x, 1.0, z)));
     // 이정표는 x만 맞으면 켜지므로 언제든 되돌아가도 되는 길 위에만 둔다.
-    floor.camps.extend([(30.2, 8.0), (23.5, 1.5), (39.0, -2.0), (68.0, 1.8), (103.0, 1.8), (141.0, 1.8)].map(|(x, z)| v(x, 0.0, z)));
+    floor.camps.extend([(30.2, 8.0), (23.5, 1.5), (39.0, -2.0), (68.0, 1.8), (103.0, 1.8), (141.0, 1.8), (161.0, 1.8)].map(|(x, z)| v(x, 0.0, z)));
     for (x, z, big) in [(30.0, 21.0, false), (24.0, 14.0, false), (15.0, -30.5, false), (32.0, -28.0, true), (47.0, 7.5, false), (62.0, 16.0, false), (104.0, -4.5, false), (140.5, -4.0, true)] {
         l.add_fruit(v(x, 0.8, z), big);
     }
@@ -283,7 +283,7 @@ const AREAS: [[f32; 4]; 23] = [
     [65.0, 90.0, -6.0, 6.0],
 ];
 /// 네모와 네모가 만나는 자리와, 그 사이를 막은 문.
-const LINKS: [(usize, usize, [f32; 2], Option<usize>); 27] = [
+const LINKS: [(usize, usize, [f32; 2], Option<usize>); 29] = [
     (0, 2, [29.0, 3.0], None),
     (0, 3, [35.0, 3.0], None),
     (1, 2, [29.0, -3.0], None),
@@ -311,6 +311,8 @@ const LINKS: [(usize, usize, [f32; 2], Option<usize>); 27] = [
     (19, 20, [57.5, 26.5], Some(THIRD)),
     (17, 20, [44.0, 29.5], None),
     (0, 20, [36.75, 29.5], Some(SOUTH_EAST)),
+    (21, 3, [34.5, 0.0], Some(KEY)),
+    (3, 22, [64.5, 0.0], Some(KEY)),
 ];
 
 /// 방 안에 있고 아직 끝내지 않았을 때의 자동 입력. 끝낸 뒤 나가는 것은 `garden::bot`이 한다.
@@ -324,11 +326,13 @@ pub(super) fn bot(bot: &Bot, at: f32) -> Input {
             117.5..125.5 => (-3.5, if foot.y > -1.7 { 1.0 } else { 9.0 }),
             _ => (1.75 * if bot.lane == 0.0 { 1.0 } else { bot.lane }, 9.0),
         };
-        return bot.go((p.pos.x + ahead).min(at + 163.0), 0.0, z);
+        // 문은 둘을 함께 옮기므로, 뒤처진 짝이 있으면 끝내지 않고 기다린다.
+        let late = w.players.iter().flatten().any(|o| o.pos.x < at + 150.0);
+        return bot.go((p.pos.x + ahead).min(at + if late { 155.0 } else { 165.0 }), 0.0, z);
     }
     let bot = Guide { bot, at, foot };
     let input = match LAMPS.iter().position(|&lamp| !bot.bot.on(lamp)) {
-        _ if bot.bot.on(KEY) => bot.straight(YARDS + 4.0, 0.0),
+        _ if bot.bot.on(KEY) => bot.to([YARDS + 4.0, 0.0]),
         Some(0) if bot.bot.on(BANK) || bot.open(4, 5) => bot.to(LIGHTS[0]),
         Some(0) if lead => bot.bank(),
         Some(0) => bot.to([24.0, 13.0]),
@@ -577,7 +581,7 @@ mod tests {
     #[test]
     fn maze_is_finished_from_every_camp() {
         for players in [&[0][..], &[1], &[0, 1]] {
-            for camp in [None].into_iter().chain((0..6).map(Some)) {
+            for camp in [None].into_iter().chain((0..7).map(Some)) {
                 let lit: &[usize] = if camp.is_some_and(|c| c > 2) { &[KEY, CAGE] } else { &[] };
                 trial(ROOM, (WIDE, ENTER.0), players, (camp, lit), None);
             }

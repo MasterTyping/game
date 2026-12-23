@@ -50,9 +50,9 @@ pub fn lock(out: &mut Vec<Instance>, group: usize, at: Vec3, on: bool, time: f32
             }
             rig.part(Ball, [0.0, 2.8, 0.0], [1.3; 3], if on { 0xffd98a } else { 0x6f7a88 });
         }
-        // 방의 끝을 알리는 바람개비. 다다르면 돈다.
+        // 방의 끝을 알리는 바람개비. 문을 가리지 않게 옆에 서고, 다다르면 돈다.
         60 | 80 => {
-            let mut rig = Rig::new(out, at.with_y(0.0), Quat::IDENTITY);
+            let mut rig = Rig::new(out, Vec3::new(at.x, 0.0, -3.5), Quat::IDENTITY);
             rig.part(Cylinder, [0.0, 1.3, 0.0], [0.18, 2.6, 0.18], 0x8a5a34);
             rig.turned(Pinwheel, Vec3::new(0.0, 2.7, 0.15), Quat::from_rotation_z(if on { time * 9.0 } else { 0.0 }), Vec3::splat(1.1), Vec3::ONE);
         }

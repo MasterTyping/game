@@ -95,8 +95,8 @@ pub(super) fn build(l: &mut Level, at: f32) {
     deck(l, [36.0, WIDE], 6.0);
     l.add_nest(EnemyKind::Chaser, v(33.0, 0.6, 0.0), Vec3::X);
     plate(l, GRIST, v(26.0, 0.0, 0.0), Some(30));
-    l.switch(SwitchKind::Lock, MILL, v(44.5, 1.2, 0.0));
-    l.switch(SwitchKind::Lock, HALVES, v(44.5, 1.2, 0.0));
+    l.switch(SwitchKind::Lock, MILL, v(46.0, 1.2, 0.0));
+    l.switch(SwitchKind::Lock, HALVES, v(46.0, 1.2, 0.0));
 
     l.add_enemy(EnemyKind::Spiky, v(21.5, 11.6, 0.0), Vec3::X * 0.5);
     l.add_enemy(EnemyKind::Spiky, v(37.0, 23.6, 0.0), Vec3::X * 0.6);
@@ -108,7 +108,7 @@ pub(super) fn build(l: &mut Level, at: f32) {
     let floor = l.floor_mut();
     floor.coins.extend([(20.0, 12.0), (14.5, 24.0), (28.3, 20.0), (1.9, 40.0), (1.9, 32.0), (1.9, 18.0), (1.9, 10.0), (37.2, 43.5), (47.0, 7.0)].map(|(x, y)| v(x, y, 0.0)));
     // 이정표는 어느 층에서든 바로 오를 수 있는 단에 둔다.
-    floor.camps.extend([(8.0, 0.0), (6.5, 5.5), (19.0, 11.0), (34.0, 23.0), (15.0, 23.0), (17.0, 35.5), (34.6, 42.5), (28.5, 0.0)].map(|(x, y)| v(x, y, 1.0)));
+    floor.camps.extend([(8.0, 0.0), (6.5, 5.5), (19.0, 11.0), (34.0, 23.0), (15.0, 23.0), (17.0, 35.5), (34.6, 42.5), (28.5, 0.0), (42.0, 0.0)].map(|(x, y)| v(x, y, 1.0)));
     for (x, y, big) in [(22.0, 0.0, false), (24.0, 11.0, false), (40.0, 23.0, true), (10.5, 23.0, false), (30.0, 42.5, false), (15.0, 47.0, true)] {
         l.add_fruit(v(x, y + 0.8, 0.0), big);
     }
@@ -147,13 +147,15 @@ pub(super) fn bot(bot: &Bot, at: f32) -> Input {
         return Input { attack: turned, ..bot.walk(p.pos + way * if turned { 0.0 } else { 0.4 }) };
     }
     if bot.on(KEY) {
-        return match y {
-            _ if x < CHUTE && y > 5.0 => bot.walk(Vec3::new(at + 1.9, 0.0, 0.0)),
-            46.0.. => bot.walk(Vec3::new(at + 1.5, 0.0, 0.0)),
-            _ if y > 5.5 || x > 37.2 && x < 40.0 && open(GRIST) => if y > 5.5 { go(if x < 14.0 { 14.0 } else { x - 8.0 }, 0.0) } else { go(44.5, 0.0) },
-            _ if x > 39.5 => go(44.5, 0.0),
-            _ => grist(bot, at),
-        };
+        match y {
+            _ if x < CHUTE && y > 5.0 => return bot.walk(Vec3::new(at + 1.9, 0.0, 0.0)),
+            46.0.. => return Input { jump: bot.hop(false), ..bot.walk(Vec3::new(at + 1.5, 0.0, 0.0)) },
+            _ if x > 40.0 => return go(46.0, 0.0),
+            _ if y < 5.0 => return grist(bot, at),
+            _ if y < 10.5 => return go(14.0, 0.0),
+            // 그물이 밑을 막으므로, 짝이 열쇠를 쥐었을 때 위에 있었으면 마저 올라가 뛰어내린다.
+            _ => {}
+        }
     }
     match y {
         46.0.. => go(HALF.x, 47.0),
@@ -232,11 +234,13 @@ fn scale(bot: &Bot, at: f32) -> Input {
 fn grist(bot: &Bot, at: f32) -> Input {
     let x = bot.p.pos.x - at;
     let nest = [at + 23.6, at + 36.0];
-    if x < 24.0 {
+    // 문은 둘을 함께 옮기므로, 아직 위에 있는 짝을 기다린다.
+    let late = bot.w.players.iter().flatten().any(|o| o.pos.y > 6.0);
+    if x < 24.0 || late {
         return bot.go(at + 25.0, 0.0, 0.0);
     }
     match bot.ball(nest) {
-        Some(ball) if (ball.x - at - 26.0).abs() < 1.3 => bot.go(at + if bot.on(GRIST) { 44.5 } else { 39.0 }, 0.0, 0.0),
+        Some(ball) if (ball.x - at - 26.0).abs() < 1.3 => bot.go(at + if bot.on(GRIST) { 46.0 } else { 39.0 }, 0.0, 0.0),
         _ if !bot.lead([at + 20.0, at + WIDE]) => bot.go(at + 38.4, 0.0, 0.0),
         // 공의 동쪽으로 뛰어넘어 서쪽으로 민다.
         Some(ball) if bot.p.pos.x < ball.x + 1.2 => Input { jump: bot.hop(bot.p.pos.x < ball.x), ..bot.walk(ball + Vec3::X * 3.0) },
@@ -255,9 +259,9 @@ mod tests {
     #[test]
     fn mill_is_finished_from_every_camp() {
         for players in [&[0][..], &[1], &[0, 1]] {
-            for camp in [None].into_iter().chain((0..8).map(Some)) {
+            for camp in [None].into_iter().chain((0..9).map(Some)) {
                 let lit: &[usize] = match camp {
-                    Some(7) => &[KEY],
+                    Some(7 | 8) => &[KEY],
                     Some(4..7) => &[SAILS],
                     _ => &[],
                 };
