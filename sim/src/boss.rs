@@ -132,6 +132,11 @@ impl PropKind {
         matches!(self, PropKind::Bomb | PropKind::Mirror)
     }
 
+    /// 보스를 지키는지. 모두 함께 멈춰야 보호가 풀린다.
+    pub(crate) fn guards(self) -> bool {
+        matches!(self, PropKind::Pinwheel | PropKind::Mirror)
+    }
+
     /// 걸어서는 지나갈 수 없는지.
     fn solid(self) -> bool {
         matches!(self, PropKind::Pillar | PropKind::Mirror)
@@ -142,7 +147,8 @@ impl Prop {
     /// 방울이 알아서 겨누는지.
     fn lures(&self) -> bool {
         match self.kind {
-            PropKind::Mirror => self.down == 0,
+            PropKind::Mirror | PropKind::Pinwheel => self.down == 0,
+            PropKind::Bomb | PropKind::Bale | PropKind::Gear => self.flung.is_none(),
             PropKind::Double => self.hp > 0.0,
             PropKind::Bud => self.holds.is_some(),
             _ => false,
@@ -230,10 +236,12 @@ impl Arena<'_> {
         self.props.push(Prop { kind, pos, prev_pos: pos, vel: Vec3::ZERO, size, ticks: 0, life, hp, down: 0, flung: None, holds: None, rest: 0 });
     }
 
-    /// 이 종류의 물건이 있고 모두 멈춰 있다.
-    pub fn all_down(&self, kind: PropKind) -> bool {
-        let mut all = self.props.iter().filter(|p| p.kind == kind).peekable();
-        all.peek().is_some() && all.all(|p| p.down > 0)
+    /// 지키는 장치가 모두 멈춰 있으면 치우고 보스를 `ticks` 동안 비틀거리게 한다. 거울과 바람개비도 짝이 된다.
+    pub fn unlock(&mut self, b: &mut Boss, ticks: u32) {
+        if self.props.iter().all(|p| !p.kind.guards() || p.down > 0) {
+            self.props.iter_mut().filter(|p| p.kind.guards()).for_each(|p| p.life = 0);
+            b.daze(ticks);
+        }
     }
 
     pub fn count(&self, kind: PropKind) -> usize {
@@ -287,6 +295,8 @@ impl Boss {
     pub fn turns(&self) -> &'static [f32] {
         match self.kind {
             Place::Garden => &[0.55],
+            // 마지막 토막은 층의 장치를 모두 섞는 마무리다.
+            Place::Heart => &[0.66, 0.33, 0.17],
             _ => &[0.66, 0.33],
         }
     }
@@ -409,6 +419,7 @@ impl World {
             let dazed = boss.dazed;
             match boss.kind {
                 Place::Clock if dazed > 0 => clock::slump(&mut boss),
+                Place::Heart if dazed > 0 => heart::slump(&mut boss),
                 _ if dazed > 0 => {}
                 Place::Garden => garden::attack(&mut boss, &mut arena),
                 Place::Clock => clock::attack(&mut boss, &mut arena),
@@ -422,8 +433,8 @@ impl World {
                     continue;
                 }
                 let ram = p.pounding || p.hook.is_some() || p.dash > 0;
-                // 도둑은 빠르게 떠다녀서 피할 틈이 없다. 떠다닐 때는 스쳐도 다치지 않는다.
-                if !ram && boss.kind == Place::Heart && boss.act % 10 == heart::act::DRIFT {
+                // 비틀거리는 보스나 떠다니는 도둑은 스쳐도 다치지 않는다. 도둑은 빨라서 덮치거나 찍을 때만 위험하다.
+                if !ram && (boss.dazed > 0 || boss.kind == Place::Heart && !matches!(boss.act, heart::act::DIVE | heart::act::STOMP)) {
                     continue;
                 }
                 smashed |= ram;

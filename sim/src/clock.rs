@@ -252,6 +252,8 @@ const WOUND: [&[u32]; 3] = [
 /// 떨어진 폭탄이 터지기까지의 틱, 한꺼번에 놓이는 수, 튕겨 보냈을 때의 피해.
 pub const FUSE: u32 = 240;
 const BOMBS: usize = 3;
+/// 폭탄이 되는 낙하물의 크기.
+pub(crate) const BOMB_SEED: f32 = 1.0;
 const BLAST: f32 = 80.0;
 /// 폭탄의 고리가 퍼지는 빠르기와 틱. 몇 개가 겹쳐도 피할 수 있게 멀리 가지 않는다.
 const BURST: (f32, u32) = (7.0, 48);
@@ -292,7 +294,8 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
         // 새 단계는 새 장치부터 보여 준다.
         b.round = 0;
     }
-    machines(b, a);
+    machines(a);
+    armor(b, a);
     if b.dazed > 0 {
         return;
     }
@@ -354,29 +357,21 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
                 let turn = (n * 5) as f32;
                 let aside = Vec3::new(turn.cos(), 0.0, turn.sin()) * 3.5;
                 let at = if n.is_multiple_of(2) { prey } else { prey + aside };
-                a.rock(Vec3::new(at.x.clamp(a.west + 1.5, a.east - 1.5), 0.0, at.z.clamp(-5.5, 5.5)), 1.0, 60);
+                a.rock(Vec3::new(at.x.clamp(a.west + 1.5, a.east - 1.5), 0.0, at.z.clamp(-5.5, 5.5)), BOMB_SEED, 60);
             }
             if b.ticks > 165 {
                 b.act(act::SIT);
             }
         }
         act::GEARS => {
-            // 서 있는 길부터, 양쪽 벽에서 번갈아 나온다.
-            if b.ticks >= 20 && b.ticks < 95 && (b.ticks - 20).is_multiple_of(25) {
-                let n = (b.ticks as usize - 20) / 25;
-                let mine = LANES.iter().position(|z| (z - prey.z).abs() < 2.2).unwrap_or(0);
-                let x = if (n + b.round as usize / 2).is_multiple_of(2) { a.west + 1.3 } else { a.east - 1.3 };
-                a.prop(PropKind::Gear, Vec3::new(x, 0.8, LANES[(mine + n) % 3]), 0.8, 50.0, 900);
-            }
+            gears(b, a, prey);
             if b.ticks > 130 {
                 b.act(act::SIT);
             }
         }
         act::CLAD => {
             if b.ticks == 30 {
-                for side in [-1.0, 1.0] {
-                    a.prop(PropKind::Plate, middle + Vec3::new(side * 6.5, 0.1, side * LANES[2]), 1.1, b.hp - ARMOR, u32::MAX);
-                }
+                plates(b, a);
             }
             if b.ticks > 70 {
                 b.act(act::SIT);
@@ -403,10 +398,28 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
     }
 }
 
-/// 폭탄이 내려앉고 터지는 것, 톱니가 구르기 시작하는 것, 발판과 갑옷.
-fn machines(b: &mut Boss, a: &mut Arena) {
+/// 톱니 셋을 서 있는 길부터, 양쪽 벽에서 번갈아 내보낸다.
+pub(crate) fn gears(b: &Boss, a: &mut Arena, prey: Vec3) {
+    if (20..95).contains(&b.ticks) && (b.ticks - 20).is_multiple_of(25) {
+        let n = (b.ticks as usize - 20) / 25;
+        let mine = LANES.iter().position(|z| (z - prey.z).abs() < 2.2).unwrap_or(0);
+        let x = if (n + b.round as usize / 2).is_multiple_of(2) { a.west + 1.3 } else { a.east - 1.3 };
+        a.prop(PropKind::Gear, Vec3::new(x, 0.8, LANES[(mine + n) % 3]), 0.8, 50.0, 900);
+    }
+}
+
+/// 갑옷을 입고 사슬 발판 둘을 세운다.
+pub(crate) fn plates(b: &Boss, a: &mut Arena) {
+    let middle = Vec3::new((a.west + a.east) / 2.0, 0.1, 0.0);
+    for side in [-1.0, 1.0] {
+        a.prop(PropKind::Plate, middle + Vec3::new(side * 6.5, 0.0, side * LANES[2]), 1.1, b.hp - ARMOR, u32::MAX);
+    }
+}
+
+/// 폭탄이 내려앉고 터지는 것, 톱니가 구르기 시작하는 것.
+pub(crate) fn machines(a: &mut Arena) {
     // 바닥에 닿기 바로 앞 틱의 폭탄이 태엽 폭탄으로 선다.
-    let landed: Vec<Vec3> = a.hazards.iter().filter(|h| h.kind == HazardKind::Rock && h.height() < 0.43).map(|h| h.pos).collect();
+    let landed: Vec<Vec3> = a.hazards.iter().filter(|h| h.kind == HazardKind::Rock && h.size == BOMB_SEED && h.lands()).map(|h| h.pos).collect();
     for at in landed {
         if a.count(PropKind::Bomb) < BOMBS {
             a.prop(PropKind::Bomb, at + Vec3::Y * 0.7, 0.7, 40.0, FUSE);
@@ -424,6 +437,10 @@ fn machines(b: &mut Boss, a: &mut Arena) {
         p.vel.x = (middle - p.pos.x).signum() * ROLL;
         p.life = p.ticks + ((middle - p.pos.x).abs() * 2.0 / ROLL / DT) as u32;
     }
+}
+
+/// 발판이 사슬로 보스를 붙들고 갑옷을 벌린다.
+pub(crate) fn armor(b: &mut Boss, a: &mut Arena) {
     let mut plates: Vec<&mut Prop> = a.props.iter_mut().filter(|p| p.kind == PropKind::Plate).collect();
     b.chain = plates.iter().find(|p| p.down > 0).map(|p| p.pos);
     if plates.is_empty() {

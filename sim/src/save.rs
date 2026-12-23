@@ -214,7 +214,7 @@ mod tests {
                 assert!(steps < 60 * 1200, "{players}인 완주 실패");
                 // 대화도 전투도 도중에 끊어 본다.
                 // 보스전은 처음부터 다시 하므로 그보다 드물게 끊는다. 모든 순간은 아래 시험이 본다.
-                if steps % 3000 == 0 {
+                if steps % 4200 == 0 {
                     let before = w.save();
                     w = reload(&w);
                     assert_eq!((w.save().progress, w.tick), (before.progress, before.tick));

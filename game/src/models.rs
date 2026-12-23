@@ -608,7 +608,9 @@ fn dangers(out: &mut Vec<Instance>, world: &World, floor: &Floor, t: f32, time: 
         let size = Vec3::new(blade.radius, blade.radius, 1.0);
         out.push(instance(Saw, at, Quat::from_rotation_z(time * 6.0), size, Vec4::ONE, PLAIN));
     }
-    let color = hex(theme(floor.place).cloths[1]);
+    // 두건이 벗겨진 꼬마 구름이 뿌리는 것은 눈물이다.
+    let tears = floor.place == Place::Heart && floor.boss.as_ref().is_some_and(|b| b.phase >= 2);
+    let color = hex(if tears { 0x6fd0f0 } else { theme(floor.place).cloths[1] });
     for h in &floor.hazards {
         let at = h.prev_pos.lerp(h.pos, t);
         match h.kind {

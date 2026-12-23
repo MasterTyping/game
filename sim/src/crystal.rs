@@ -240,7 +240,7 @@ pub const SWELL: u32 = 45;
 const PILLAR_LIFE: u32 = 480;
 const PILLAR_HP: f32 = 5.0;
 /// 수정이 되어 남는 비의 크기. 다른 비보다 크다.
-const SEED: f32 = 1.15;
+pub(crate) const SEED: f32 = 1.15;
 const SHARDS: f32 = 45.0;
 const MIRROR_LIFE: u32 = 1200;
 const MIRROR_HP: f32 = 5.0;
@@ -273,7 +273,7 @@ pub fn spots(b: &Boss) -> Vec<Vec3> {
 }
 
 /// `from`에서 `at` 쪽으로 꽃잎을 부채로 뿌린다.
-fn fan(a: &mut Arena, from: Vec3, at: Vec3, count: u32, speed: f32) {
+pub(crate) fn fan(a: &mut Arena, from: Vec3, at: Vec3, count: u32, speed: f32) {
     let way = (at - from).with_y(0.0).normalize_or(Vec3::Z);
     for n in 0..count {
         let turn = (n as f32 - (count - 1) as f32 / 2.0) * 0.36;
@@ -282,9 +282,23 @@ fn fan(a: &mut Arena, from: Vec3, at: Vec3, count: u32, speed: f32) {
 }
 
 /// 사람마다 돌아가며 발밑에 봉오리를 심는다.
-fn bud(a: &mut Arena, n: u32) {
+pub(crate) fn bud(a: &mut Arena, n: u32) {
     let at = a.prey[n as usize % a.prey.len()];
     a.prop(PropKind::Bud, at.with_y(0.5), 0.9, 1.0, WILT);
+}
+
+/// 큰 비는 떨어진 자리에 기둥으로 남는다.
+pub(crate) fn land(a: &mut Arena) {
+    let fallen: Vec<Vec3> = a.hazards.iter().filter(|h| h.kind == HazardKind::Rock && h.size == SEED && h.lands()).map(|h| h.pos).collect();
+    for at in fallen {
+        if a.count(PropKind::Pillar) < 3 {
+            a.prop(PropKind::Pillar, at.with_y(1.0), 1.0, PILLAR_HP, PILLAR_LIFE);
+        }
+    }
+}
+
+pub(crate) fn mirror(a: &mut Arena, x: f32) {
+    a.prop(PropKind::Mirror, Vec3::new(x, 1.3, 0.0), 1.2, MIRROR_HP, MIRROR_LIFE);
 }
 
 /// 자리를 옮길 때마다 단계의 동작을 차례로 쓴다. 앞에서 만든 것이 남아 다음 동작과 겹친다.
@@ -296,13 +310,7 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
         b.round = 0;
     }
     b.guard = a.count(PropKind::Mirror) > 0;
-    // 큰 비는 떨어진 자리에 기둥으로 남는다.
-    let fallen: Vec<Vec3> = a.hazards.iter().filter(|h| h.kind == HazardKind::Rock && h.size == SEED && h.lands()).map(|h| h.pos).collect();
-    for at in fallen {
-        if a.count(PropKind::Pillar) < 3 {
-            a.prop(PropKind::Pillar, at.with_y(1.0), 1.0, PILLAR_HP, PILLAR_LIFE);
-        }
-    }
+    land(a);
     let burst: Vec<Vec3> = a.props.iter().filter(|p| p.kind == PropKind::Double && p.hp <= 0.0 && p.ticks + 1 == p.life).map(|p| p.pos).collect();
     for at in burst {
         let to = a.nearest(at);
@@ -367,9 +375,7 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
         act::MIRROR => {
             b.face(prey);
             if b.ticks == 1 && !b.guard {
-                for x in [a.west + 3.0, a.east - 3.0] {
-                    a.prop(PropKind::Mirror, Vec3::new(x, 1.3, 0.0), 1.2, MIRROR_HP, MIRROR_LIFE);
-                }
+                [a.west + 3.0, a.east - 3.0].into_iter().for_each(|x| mirror(a, x));
             }
             if b.ticks > 70 {
                 b.act(act::VANISH);
@@ -428,10 +434,7 @@ pub(crate) fn touch(b: &mut Boss, a: &mut Arena, n: usize, how: Touch, who: usiz
             if p.hp <= 0.0 {
                 (p.hp, p.down) = (MIRROR_HP, if solo { MIRROR_STOP_SOLO } else { MIRROR_STOP });
             }
-            if a.all_down(PropKind::Mirror) {
-                a.props.iter_mut().filter(|p| p.kind == PropKind::Mirror).for_each(|p| p.life = 0);
-                b.daze(MIRROR_DAZE);
-            }
+            a.unlock(b, MIRROR_DAZE);
         }
         (PropKind::Bud, _) => match p.holds {
             // 물린 사람이 미리 불어 둔 방울로는 열리지 않는다.

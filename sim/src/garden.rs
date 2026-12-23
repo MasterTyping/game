@@ -124,7 +124,7 @@ pub const BLOW: std::ops::Range<u32> = 90..240;
 /// 바람이 미는 빠르기. 거슬러 달리면 제자리에서 버틴다.
 const BLOW_SPEED: f32 = 3.5;
 /// 건초를 남기는 마지막 씨앗의 크기.
-const LAST_SEED: f32 = 1.1;
+pub(crate) const LAST_SEED: f32 = 1.1;
 /// 사람이 부딪치지 않게 떠다닐 때 더 오르는 높이.
 const HIGH: f32 = 2.6;
 const BALE: f32 = 0.9;
@@ -143,13 +143,7 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
     if b.act != act::GALE {
         b.face(prey);
     }
-    // 마지막 씨앗은 땅에 닿을 때 건초 뭉치가 된다.
-    let landing = |h: &&Hazard| h.kind == HazardKind::Rock && h.size == LAST_SEED && (0.0..DT * ROCK_SPEED).contains(&h.height());
-    if let Some(at) = a.hazards.iter().find(landing).map(|h| h.pos)
-        && a.count(PropKind::Bale) < 2
-    {
-        a.prop(PropKind::Bale, at.with_y(BALE), BALE, BALE_HP, 720);
-    }
+    land(a);
     // 지키는 동안에는 그 밑으로 지나다닐 수 있게 높이 떠서 가운데에 머문다.
     let middle = Vec3::new((a.west + a.east) / 2.0, b.home.y + HIGH, 0.0);
     let float = b.home.y + (b.ticks as f32 * 0.08).sin() * 0.25;
@@ -192,9 +186,7 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
             b.pos.y = (b.pos.y + 0.12).min(middle.y);
             b.pos = b.pos.move_towards(middle, 0.12);
             if b.ticks == 45 && a.count(PropKind::Pinwheel) == 0 {
-                for x in [a.west + 3.0, a.east - 3.0] {
-                    a.prop(PropKind::Pinwheel, Vec3::new(x, 1.3, -4.5), 1.1, PINWHEEL_HP, u32::MAX);
-                }
+                [a.west + 3.0, a.east - 3.0].into_iter().for_each(|x| pinwheel(a, x));
                 b.guard = true;
             }
             if b.ticks > 75 {
@@ -258,6 +250,20 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
     }
 }
 
+/// 마지막 씨앗은 땅에 닿을 때 건초 뭉치가 된다.
+pub(crate) fn land(a: &mut Arena) {
+    let landing = |h: &&Hazard| h.kind == HazardKind::Rock && h.size == LAST_SEED && (0.0..DT * ROCK_SPEED).contains(&h.height());
+    if let Some(at) = a.hazards.iter().find(landing).map(|h| h.pos)
+        && a.count(PropKind::Bale) < 2
+    {
+        a.prop(PropKind::Bale, at.with_y(BALE), BALE, BALE_HP, 720);
+    }
+}
+
+pub(crate) fn pinwheel(a: &mut Arena, x: f32) {
+    a.prop(PropKind::Pinwheel, Vec3::new(x, 1.3, -4.5), 1.1, PINWHEEL_HP, u32::MAX);
+}
+
 /// 물건을 건드렸을 때. 건드린 사람이 다치면 `true`.
 pub(crate) fn touch(b: &mut Boss, a: &mut Arena, n: usize, how: Touch, who: usize) -> bool {
     let p = &mut a.props[n];
@@ -282,10 +288,7 @@ pub(crate) fn touch(b: &mut Boss, a: &mut Arena, n: usize, how: Touch, who: usiz
     if p.down == 0 {
         p.down = if a.solo { SOLO_PINWHEEL_DOWN } else { PINWHEEL_DOWN };
     }
-    if a.all_down(PropKind::Pinwheel) {
-        a.props.iter_mut().filter(|p| p.kind == PropKind::Pinwheel).for_each(|p| p.life = 0);
-        b.daze(240);
-    }
+    a.unlock(b, 240);
     false
 }
 

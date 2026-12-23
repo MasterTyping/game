@@ -7,7 +7,7 @@ use sim::heart::act;
 use sim::rpg::Element;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::forms;
+use crate::{clock, forms};
 use crate::models::{glare, DARK, Rig, Theme, WHITE, hex, instance, random};
 use crate::render::{BUBBLE, CLIFF, CRYSTAL, GLOW, Instance, PLAIN, STONE};
 use crate::shapes::Shape::*;
@@ -272,7 +272,7 @@ pub fn freed(out: &mut Vec<Instance>, at: Vec3, time: f32) {
 pub fn friend(out: &mut Vec<Instance>, at: Vec3, size: f32, time: f32) {
     let pose = Mat4::from_scale_rotation_translation(Vec3::splat(size), Quat::from_rotation_y(PI + 0.4), at + Vec3::Y * (time * 1.8).sin() * 0.1);
     let first = out.len();
-    child(&mut Rig::new(out, Vec3::ZERO, Quat::IDENTITY), act::DRIFT, time, true, false, |c| c);
+    child(&mut Rig::new(out, Vec3::ZERO, Quat::IDENTITY), act::DRIFT, 0, time, true, false, |c| c);
     out[first..].iter_mut().for_each(|part| part.model = pose * part.model);
 }
 
@@ -395,15 +395,16 @@ fn ari(out: &mut Vec<Instance>, at: Vec3, rot: Quat, size: f32, time: f32, awake
 /// 원소 도둑. 두건 쓴 그림자, 쇠로 무장한 도둑, 꼬마 구름의 차례로 바뀐다.
 pub fn boss(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
     let stage = b.act / 10;
-    let t = b.ticks as f32;
+    let t = if b.act == act::DIVE { b.ticks % act::LUNGE } else { b.ticks } as f32;
+    let crouch = act::CROUCH as f32;
     let turn = Quat::from_rotation_arc(Vec3::NEG_Z, b.facing);
     let changing = b.act % 10 == act::CHANGE;
-    if b.act == act::DIVE && t < 38.0 {
+    if b.act == act::DIVE && b.ticks < act::LUNGE * 2 && t < crouch {
         // 덮칠 길을 바닥에 미리 보여 준다.
         let mut rig = Rig { material: GLOW, ..Rig::new(out, at.with_y(0.05), turn) };
         for i in 0..6 {
             let z = -2.0 - i as f32 * 2.0;
-            let on = t / 38.0 * 6.0 > i as f32;
+            let on = t / crouch * 6.0 > i as f32;
             for side in [-0.6f32, 0.6] {
                 let lean = Quat::from_rotation_y(-side.signum() * 0.7);
                 rig.turned(Box, Vec3::new(side, 0.0, z), lean, Vec3::new(1.7, 0.05, 0.4), hex(if on { 0xff4d6d } else { 0x9a4a8a }));
@@ -413,7 +414,7 @@ pub fn boss(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
     // 떨면서 부풀거나, 덮치기 전에 뒤로 젖히거나, 찍을 때 납작해진다.
     let (mut lean, mut tall) = (0.0, 1.0 + (time * 3.0).sin() * 0.03);
     match b.act {
-        act::DIVE if t < 38.0 => lean = -0.35,
+        act::DIVE if t < crouch => lean = -0.35,
         act::DIVE if t < 72.0 => lean = 0.8,
         act::STOMP => tall = if b.ticks % 45 < 28 { 1.15 } else { 0.8 },
         act::SOB => tall = 1.0 + (time * 30.0).sin() * 0.05,
@@ -427,7 +428,7 @@ pub fn boss(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
     let c = |color: u32| if lit { 0xffffff } else { color };
     match stage {
         0 | 1 => thief(&mut rig, b, time, stage == 1, lit, c),
-        _ => child(&mut rig, b.act, time, false, lit, c),
+        _ => child(&mut rig, b.act, b.ticks, time, false, lit, c),
     }
     // 조립한 뒤 한꺼번에 기울이고 늘인다.
     let pose = Mat4::from_scale_rotation_translation(Vec3::new(1.0 / tall.sqrt(), tall, 1.0 / tall.sqrt()), rot, at);
@@ -437,6 +438,7 @@ pub fn boss(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
     for (n, element) in ELEMENTS.into_iter().enumerate() {
         whirl(out, at - Vec3::Y * if changing { 0.0 } else { 1.1 }, reach, if changing { 8 } else { 3 }, time * 6.0 + n as f32 * FRAC_PI_2, forms::color(Some(element)));
     }
+    clock::chain(out, b, at);
     if changing {
         out.push(instance(Ball, at, Quat::IDENTITY, Vec3::splat(5.2), Vec4::new(0.8, 0.7, 1.0, 0.3), BUBBLE));
     }
@@ -452,7 +454,7 @@ fn thief(rig: &mut Rig, b: &Boss, time: f32, armed: bool, lit: bool, c: impl Fn(
     }
     rig.material = old;
     // 떠 있는 장갑. 공격할 때 치켜들고 기운을 모은다.
-    let raised = matches!(b.act, act::SWEEP | act::SPIRAL | act::DIVE);
+    let raised = matches!(b.act, act::SWEEP | act::SPIRAL | act::DIVE | act::GEARS) || matches!(b.act % 10, act::THROW | act::GUARD);
     for side in [-1.0, 1.0] {
         let hand = Vec3::new(side * 1.75, if raised { 1.1 } else { 0.1 } + (time * 3.0 + side).sin() * 0.1, -0.5);
         rig.turned(ThiefGlove, hand, Quat::IDENTITY, Vec3::new(side, 1.0, 1.0), glare(lit));
@@ -472,7 +474,7 @@ fn thief(rig: &mut Rig, b: &Boss, time: f32, armed: bool, lit: bool, c: impl Fn(
 }
 
 /// 두건이 벗겨진 꼬마 구름. `glad`면 눈물을 그치고 웃는다.
-fn child(rig: &mut Rig, doing: u32, time: f32, glad: bool, lit: bool, c: impl Fn(u32) -> u32) {
+fn child(rig: &mut Rig, doing: u32, ticks: u32, time: f32, glad: bool, lit: bool, c: impl Fn(u32) -> u32) {
     let sobbing = doing == act::SOB;
     let breathe = 1.0 + (time * 2.5).sin() * 0.02;
     rig.turned(Cloud, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(breathe), glare(lit));
@@ -493,10 +495,19 @@ fn child(rig: &mut Rig, doing: u32, time: f32, glad: bool, lit: bool, c: impl Fn
             rig.part(Ball, [side * (1.1 + fall * if sobbing { 1.6 } else { 0.2 }), -0.15 - fall * 1.1, -1.12], [0.17, 0.26, 0.17], 0x6fd0f0);
         }
         // 작은 손
-        let up = if doing == act::HAIL { 1.3 } else if sobbing { 0.35 } else { -0.45 };
+        let up = if doing == act::HAIL || matches!(doing % 10, act::THROW | act::GUARD) { 1.3 } else if sobbing { 0.35 } else { -0.45 };
         rig.part(Ball, [side.signum() * 1.4, up + (time * 6.0 + side).sin() * 0.08, -0.55], [0.55; 3], c(0xffffff));
     }
     rig.part(Ball, [0.0, -0.38, -1.06], [if sobbing || glad { 0.5 } else { 0.26 }, if sobbing { 0.42 } else if glad { 0.24 } else { 0.12 }, 0.14], c(0xb0457a));
+    if !glad && doing == 20 + act::DRIFT {
+        // 곧 뿌릴 눈물이 머리 위에 맺힌다.
+        let grow = (ticks as f32 / act::SNIFF as f32).min(1.0) * if ticks <= act::SNIFF { 0.6 } else { 0.0 };
+        let old = std::mem::replace(&mut rig.material, GLOW);
+        for side in [-0.6, 0.0, 0.6] {
+            rig.part(Rock, [side, 2.6 - side.abs() * 0.4, -0.2], [grow; 3], 0x6fd0f0);
+        }
+        rig.material = old;
+    }
     // 머리에 돋은 새싹
     for side in [-1.0, 1.0] {
         let leaf = Quat::from_rotation_z(-side * (1.0 + (time * 4.0).sin() * 0.12));

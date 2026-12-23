@@ -283,7 +283,8 @@ fn rolling(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32) {
     let way = if waiting { (STAGE - at.x).signum() } else { p.vel.x.signum() };
     let mut rig = Rig::new(out, at, Quat::IDENTITY);
     if waiting {
-        let long = (STAGE - at.x).abs() * 2.0 * (p.ticks as f32 / REV as f32).min(1.0);
+        // 째깍과 도둑의 무대 모두 벽에서 벽까지 닿는 길이다.
+        let long = 24.0 * (p.ticks as f32 / REV as f32).min(1.0);
         rig.material = GLOW;
         for side in [-0.75, 0.75] {
             rig.part(Box, [way * long / 2.0, 0.05 - at.y, side], [long, 0.05, 0.14], 0xff7a4a);
@@ -393,7 +394,11 @@ pub fn boss(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
     let wide = 1.0 / tall.sqrt();
     let squash = Mat4::from_translation(foot) * Mat4::from_scale(Vec3::new(wide, tall, wide)) * Mat4::from_translation(-foot);
     out[first..].iter_mut().for_each(|i| i.model = squash * i.model);
-    // 발판에서 두꺼비까지 팽팽하게 이어진 사슬
+    chain(out, b, at);
+}
+
+/// 발판에서 보스까지 팽팽하게 이어진 사슬.
+pub fn chain(out: &mut Vec<Instance>, b: &Boss, at: Vec3) {
     if let Some(from) = b.chain.filter(|_| b.hp > 0.0) {
         let (from, to) = (from + Vec3::Y * 0.3, at - Vec3::Y * 0.4);
         let along = to - from;
