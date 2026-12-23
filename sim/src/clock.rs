@@ -2,9 +2,9 @@
 //!
 //! 시계 현관(승강기) | 태엽 건널목 | 톱니 골목 | 시계추 탑 | 두 사람의 톱니문 | 폭주하는 태엽 | 째깍의 무대
 
-use glam::{Vec2, Vec3};
+use glam::{Quat, Vec2, Vec3};
 
-use crate::boss::{Arena, Boss, Prop, PropKind, Touch};
+use crate::boss::{Arena, Beat, Boss, HazardKind, Layer, Prop, PropKind, Touch};
 use crate::castle::{Blade, DEPTH, Floor, Place, Wind, sees_enemy, walk};
 use crate::level::{Block, EnemyKind, Gate, Hook, Lesson, Level, Look, Sign, SwitchKind};
 use crate::rpg::{Element, Skill};
@@ -203,7 +203,7 @@ pub(crate) fn level() -> Level {
             v(128.0, 0.0, -2.0),
             v(152.6, 0.0, -2.0),
         ],
-        boss: Some(Boss::new(Place::Clock, v(172.0, SIT, 0.0), 1.5, 2400.0)),
+        boss: Some(Boss::new(Place::Clock, v(172.0, SIT, 0.0), 1.5, 4800.0)),
         ..floor.clone()
     };
     l
@@ -213,7 +213,7 @@ pub(crate) fn level() -> Level {
 fn cog(l: &mut Level) {
     let closed = Vec3::new(112.0, BALCONY / 2.0, 0.0);
     let look = Look::Gate(COG);
-    l.blocks.push(Block { center: closed, half: Vec3::new(0.5, BALCONY / 2.0, DEPTH), rot: glam::Quat::IDENTITY, look });
+    l.blocks.push(Block { center: closed, half: Vec3::new(0.5, BALCONY / 2.0, DEPTH), rot: Quat::IDENTITY, look });
     let open = closed - Vec3::Y * (BALCONY + 0.2);
     l.gates.push(Gate { group: COG, block: l.blocks.len() - 1, closed, open, t: 0.0, latch: true, from: 111.5, to: 112.5, lane: 0.0 });
 }
@@ -231,6 +231,14 @@ pub mod act {
     pub const GEARS: u32 = 5;
     /// 태엽 갑옷을 입는다. 발판 둘이 솟는다.
     pub const CLAD: u32 = 6;
+    /// 사람이 선 줄로 곧게 들이받는다. 벽에 부딪치면 비틀거린다.
+    pub const CHARGE: u32 = 7;
+    /// 혀로 바닥을 낮게 훑는다.
+    pub const TONGUE: u32 = 8;
+    /// 서쪽 벽과 동쪽 벽에서 번갈아 물결이 온다.
+    pub const PENDULUM: u32 = 9;
+    /// 무대 한가운데에서 긴 바늘과 짧은 바늘이 돈다.
+    pub const CHIME: u32 = 10;
     /// 웅크렸다가 뛰어오르는 틱과 내려앉는 틱.
     pub const LEAP: u32 = 32;
     pub const LAND: u32 = 68;
@@ -243,23 +251,69 @@ pub mod act {
 
 /// 앉아 있을 때 몸 가운데의 높이.
 const SIT: f32 = 1.4;
-/// 태엽을 한 번 감아 하는 동작들. 단계마다 새 장치가 하나씩 는다.
-const WOUND: [&[u32]; 3] = [
-    // 첫 공격은 보스마다 다르게 한다. 두꺼비는 몸으로 덮친다.
-    &[act::HOP, act::BOMBS, act::HOP, act::SPIT, act::DIZZY],
-    &[act::CLAD, act::HOP, act::SPIT, act::HOP, act::BOMBS, act::DIZZY],
-    &[act::GEARS, act::HOP, act::BOMBS, act::GEARS, act::CLAD, act::SPIT, act::DIZZY],
+/// 단계마다 하는 동작들. 새로 보이는 것을 맨 앞에 둬서 꼭 만나게 한다.
+pub(crate) const PHASES: [&[Beat]; 10] = [
+    &[&[(act::CHARGE, 1)], &[(act::HOP, 1)], &[(act::CHARGE, 2)], &[(act::SPIT, 1)], &[(act::HOP, 1)], &[(act::DIZZY, 1)]],
+    &[&[(act::TONGUE, 1)], &[(act::CHARGE, 2)], &[(act::HOP, 1)], &[(act::TONGUE, 2)], &[(act::SPIT, 1)], &[(act::DIZZY, 1)]],
+    &[&[(act::BOMBS, 1)], &[(act::CHARGE, 2)], &[(act::HOP, 2)], &[(act::TONGUE, 1)], &[(act::BOMBS, 1)], &[(act::DIZZY, 1)]],
+    // 갑옷을 입는다.
+    &[&[(act::CLAD, 1)], &[(act::SPIT, 2)], &[(act::CHARGE, 2)], &[(act::TONGUE, 2)], &[(act::HOP, 2)], &[(act::DIZZY, 1)]],
+    &[&[(act::PENDULUM, 1)], &[(act::CHARGE, 2)], &[(act::SPIT, 1), (act::PENDULUM, 1)], &[(act::CLAD, 1)], &[(act::HOP, 2)], &[(act::BOMBS, 1)]],
+    &[&[(act::CHARGE, 2), (act::BOMBS, 1)], &[(act::BOMBS, 1), (act::PENDULUM, 1)], &[(act::HOP, 2)], &[(act::CLAD, 1)], &[(act::DIZZY, 1)]],
+    // 무대의 시계가 돌기 시작한다.
+    &[&[(act::GEARS, 1)], &[(act::CHARGE, 2)], &[(act::TONGUE, 1), (act::GEARS, 1)], &[(act::HOP, 2)], &[(act::CLAD, 1)], &[(act::BOMBS, 2)], &[(act::DIZZY, 1)]],
+    &[&[(act::CHIME, 1)], &[(act::CHARGE, 3)], &[(act::SPIT, 2), (act::CHIME, 1)], &[(act::HOP, 2)], &[(act::GEARS, 1)], &[(act::TONGUE, 2)]],
+    &[&[(act::CHARGE, 2), (act::PENDULUM, 1)], &[(act::CLAD, 1), (act::CHIME, 1)], &[(act::HOP, 2)], &[(act::BOMBS, 2)], &[(act::TONGUE, 2)]],
+    &[&[(act::SPIT, 2), (act::CHIME, 1), (act::GEARS, 1)], &[(act::CHARGE, 3)], &[(act::TONGUE, 2), (act::BOMBS, 1)], &[(act::HOP, 3)]],
 ];
-/// 떨어진 폭탄이 터지기까지의 틱, 한꺼번에 놓이는 수, 튕겨 보냈을 때의 피해.
+
+/// 동작마다 사람이 읽고 해내야 하는 양.
+#[cfg(test)]
+pub(crate) fn weight(act: u32) -> f32 {
+    match act {
+        act::HOP | act::TONGUE => 1.5,
+        act::BOMBS | act::GEARS | act::CHARGE | act::PENDULUM => 2.0,
+        act::CLAD | act::CHIME => 2.5,
+        _ => 1.0,
+    }
+}
+
+/// 줄을 맞추는 틱, 멈춰 서서 알리는 틱, 달리는 빠르기, 달린 뒤 숨을 고르는 틱. 세기만큼 거듭 들이받는다.
+const LINE_UP: u32 = 40;
+const LOCK: [u32; 3] = [50, 44, 40];
+const RUSH: [f32; 3] = [14.0, 16.0, 18.0];
+const SKID: u32 = 22;
+/// 한 번에 달리는 거리. 무대 한가운데에서는 벽에 닿지 않아, 벽 쪽으로 꾀어내야 부딪친다.
+const RUN: f32 = 10.0;
+/// 벽에 부딪친 몸 가운데와 벽의 거리, 그때 비틀거리는 틱.
+const WALL: f32 = 1.6;
+const CRASH: u32 = 160;
+/// 고리의 빠르기. 뒤의 것이 늘 더 느려서 다시 뛸 틈이 있다.
+const RINGS: [&[f32]; 3] = [&[7.5], &[9.0, 6.5], &[9.5, 7.5, 6.0]];
+const BOUNCE: u32 = act::STOMP - act::LAND;
+const FANS: [&[f32]; 3] = [&[0.0], &[-0.45, 0.0, 0.45], &[-0.8, -0.4, 0.0, 0.4, 0.8]];
+/// 혀를 내밀기까지의 틱, 훑기 전에 알리는 틱, 훑는 각도의 반, 초당 도는 각도, 길이.
+const LICK: u32 = 24;
+const LASH_WAIT: u32 = 36;
+pub const LASH_ARC: f32 = 1.1;
+const LASH_TURN: [f32; 3] = [2.0, 2.4, 2.8];
+pub const LASH: f32 = 9.5;
+/// 물결의 수, 사이의 틱, 빠르기. 첫 물결은 `TICK`에 서쪽에서 온다. 사이가 한 번 뛰었다 내려서는 54틱보다 짧으면 가운데에서는 피할 수 없다.
+const SWINGS: [(u32, u32, f32); 3] = [(3, 70, 8.0), (4, 60, 9.0), (6, 58, 10.0)];
+const TICK: u32 = 45;
+/// 긴 바늘과 짧은 바늘이 초당 도는 각도, 도는 틱. 바늘의 길이와 알리는 틱.
+const HANDS: [(f32, f32, u32); 3] = [(1.2, 0.8, 360), (1.3, -0.8, 400), (1.5, -1.0, 420)];
+const HAND: (f32, f32) = (10.0, 5.0);
+const HAND_WAIT: u32 = 48;
+/// 떨어진 폭탄이 터지기까지의 틱과, 튕겨 보냈을 때의 피해.
 pub const FUSE: u32 = 240;
-const BOMBS: u32 = 3;
 pub(crate) const BOMB: f32 = 0.7;
 pub(crate) const BOMB_HP: f32 = 40.0;
 /// 폭탄이 되는 낙하물의 크기.
 pub(crate) const BOMB_SEED: f32 = 1.0;
 const BLAST: f32 = 80.0;
-/// 폭탄의 고리가 퍼지는 빠르기와 틱. 몇 개가 겹쳐도 피할 수 있게 멀리 가지 않는다.
-const BURST: (f32, u32) = (7.0, 48);
+/// 폭탄이 네 쪽으로 보내는 짧은 물결의 빠르기, 틱, 반쪽. 대각선은 비어 있다.
+pub const BURST: (f32, u32, f32) = (7.0, 40, 0.8);
 /// 발판이 눌려 있는 틱. 둘이면 뛰어 피하는 동안만 버티고, 혼자면 내려와서 때릴 틈을 준다.
 const HOLD: u32 = 45;
 const SOLO_HOLD: u32 = 420;
@@ -273,19 +327,54 @@ const LANES: [f32; 3] = [-4.4, 0.0, 4.4];
 pub const REV: u32 = 48;
 const ROLL: f32 = 7.5;
 
-fn wind(b: &Boss) -> (usize, &'static [u32]) {
-    let table = WOUND[b.phase as usize % WOUND.len()];
-    (b.round as usize / 2 % table.len(), table)
-}
-
 /// 다음에 태엽이 풀릴 때까지 남은 정도(0~1). 등의 태엽이 이만큼 빠르게 돈다.
 pub fn wound(b: &Boss) -> f32 {
-    let (n, table) = wind(b);
-    1.0 - n as f32 / table.len() as f32
+    let len = PHASES[b.phase as usize].len() as u32;
+    1.0 - (b.beat.saturating_sub(1) % len) as f32 / len as f32
 }
 
-/// 비틀거리는 동안 바닥으로 내려앉는다. 하던 공격은 예고부터 다시 하게 그만둔다.
-pub(crate) fn slump(b: &mut Boss) {
+/// 세기로 고른다.
+fn tier<T: Copy>(table: [T; 3], level: u32) -> T {
+    table[(level.clamp(1, 3) - 1) as usize]
+}
+
+/// 한 번 들이받는 데 걸리는 틱.
+fn stride(level: u32) -> u32 {
+    LINE_UP + tier(LOCK, level) + (RUN / tier(RUSH, level) / DT) as u32 + SKID
+}
+
+/// 들이받는 동작의 때. (멈춰 서서 알리는 정도 0~1, 남은 거리). 0이면 아직 줄을 맞추는 중이다.
+pub fn charge(b: &Boss) -> (f32, f32) {
+    let (t, lock) = (b.ticks % stride(b.level), tier(LOCK, b.level));
+    let ready = (t.saturating_sub(LINE_UP) as f32 / lock as f32).min(1.0);
+    (ready, (RUN - t.saturating_sub(LINE_UP + lock) as f32 * tier(RUSH, b.level) * DT).max(0.0))
+}
+
+/// 지금 훑으려는 혀. (도는 쪽, 알리는 정도. 1이 넘으면 훑는 중이다)
+pub fn licking(b: &Boss) -> Option<(f32, f32)> {
+    let since = b.ticks.checked_sub(LICK).filter(|_| b.act == act::TONGUE)?;
+    let (one, n) = (LASH_WAIT + lash(b.level), since / (LASH_WAIT + lash(b.level)));
+    (n < b.level).then(|| (if n.is_multiple_of(2) { 1.0 } else { -1.0 }, (since % one) as f32 / LASH_WAIT as f32))
+}
+
+/// 혀가 훑는 틱.
+fn lash(level: u32) -> u32 {
+    (LASH_ARC * 2.0 / tier(LASH_TURN, level) / DT) as u32
+}
+
+/// 지금 알리는 물결. (서쪽이면 -1, 동쪽이면 1, 알리는 정도 0~1)
+pub fn swing(level: u32, ticks: u32) -> Option<(f32, f32)> {
+    let (count, gap, _) = tier(SWINGS, level);
+    let n = ticks.saturating_sub(TICK).div_ceil(gap);
+    let left = TICK + n * gap - ticks;
+    (n < count && left <= TICK).then(|| (if n.is_multiple_of(2) { -1.0 } else { 1.0 }, 1.0 - left as f32 / TICK as f32))
+}
+
+/// 비틀거리는 동안 바닥으로 내려앉는다. 하던 공격은 예고부터 다시 하게 그만두고, 혀와 시곗바늘도 멎는다.
+pub(crate) fn slump(b: &mut Boss, a: &mut Arena) {
+    // 이미 떨어지던 폭탄은 그대로 내려앉고, 알린 대로 터진다.
+    machines(a);
+    a.hazards.retain(|h| h.kind != HazardKind::Beam);
     b.pos.y = (b.pos.y - 0.25).max(SIT);
     if !matches!(b.act, act::SIT | act::DIZZY) {
         b.act(act::SIT);
@@ -293,31 +382,35 @@ pub(crate) fn slump(b: &mut Boss) {
 }
 
 pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
-    if b.act == act::SIT && b.ticks == 1 && b.shield > 0 {
-        // 새 단계는 새 장치부터 보여 준다.
-        b.round = 0;
-    }
     machines(a);
     armor(b, a);
     if b.dazed > 0 {
         return;
     }
-    let rage = b.phase == 2;
+    let middle = Vec3::new((a.west + a.east) / 2.0, 0.0, 0.0);
+    for l in b.layers() {
+        if perform(b, a, l) {
+            b.over.retain(|o| o.act != l.act);
+        }
+    }
     // 사슬에 묶이면 묶은 사람을 노린다.
     let prey = a.nearest(b.chain.unwrap_or(b.pos));
-    let middle = Vec3::new((a.west + a.east) / 2.0, 0.0, 0.0);
     match b.act {
+        // 묶인 채로는 뛰거나 달리지 못한다.
+        act::CHARGE if b.chain.is_some() => b.act(act::SIT),
+        act::HOP if b.ticks < act::LEAP && b.chain.is_some() => b.act(act::SIT),
         act::HOP if b.ticks < act::LEAP => {
             // 구석에서만 싸우지 않게, 가운데에서 멀어지면 돌아간다.
             b.face(if (b.pos.x - middle.x).abs() > 5.0 { middle } else { prey });
-            if b.chain.is_some() {
-                b.act(act::SIT);
-            }
         }
         act::HOP => {
             // 뛰는 동안에는 방향을 바꾸지 않는다.
+            let rings = tier(RINGS, b.level);
             let arc = |from: u32, to: u32| (b.ticks.clamp(from, to) - from) as f32 / (to - from) as f32;
-            let (t, again) = (arc(act::LEAP, act::LAND), arc(act::AGAIN, act::STOMP));
+            let since = b.ticks.saturating_sub(act::LAND);
+            let (turn, beat) = (since / BOUNCE, since % BOUNCE);
+            let t = arc(act::LEAP, act::LAND);
+            let again = if turn + 1 < rings.len() as u32 { beat.saturating_sub(act::AGAIN - act::LAND) as f32 / (act::STOMP - act::AGAIN) as f32 } else { 0.0 };
             b.pos.y = SIT + 14.4 * t * (1.0 - t) + 8.0 * again * (1.0 - again);
             // 몸으로 깔아뭉개지 않게 사람 바로 앞에 내린다.
             if b.ticks <= act::LAND && (a.nearest(b.pos) - b.pos).with_y(0.0).length() > 2.8 {
@@ -325,15 +418,30 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
                 b.pos.x = b.pos.x.clamp(a.west + 5.0, a.east - 5.0);
                 b.pos.z = b.pos.z.clamp(-4.5, 4.5);
             }
-            // 두 번째 고리가 더 느려서 두 번 뛸 틈이 늘 있다.
-            match b.ticks {
-                act::LAND => a.ring(b.pos.with_y(0.0), if rage { 9.0 } else { 7.5 }),
-                act::STOMP if rage => a.ring(b.pos.with_y(0.0), 6.5),
-                _ => {}
+            if b.ticks >= act::LAND && beat == 0 {
+                a.ring(b.pos.with_y(0.0), rings[turn as usize]);
             }
-            if b.ticks >= if rage { act::STOMP + 22 } else { act::AGAIN } {
+            if since >= (rings.len() as u32 - 1) * BOUNCE + 20 {
                 b.pos.y = SIT;
                 b.act(act::SIT);
+            }
+        }
+        act::CHARGE => {
+            let (ready, left) = charge(b);
+            if b.ticks >= stride(b.level) * b.level {
+                b.act(act::SIT);
+            } else if ready == 0.0 {
+                b.facing = Vec3::X * if prey.x < b.pos.x { -1.0 } else { 1.0 };
+                if (prey - b.pos).with_y(0.0).length() > 2.8 {
+                    b.pos.z += (prey.z.clamp(-4.5, 4.5) - b.pos.z).clamp(-0.08, 0.08);
+                }
+            } else if ready == 1.0 && left > 0.0 {
+                b.pos.x += b.facing.x * tier(RUSH, b.level) * DT;
+                let (west, east) = (a.west + WALL, a.east - WALL);
+                if b.pos.x < west || b.pos.x > east {
+                    b.pos.x = b.pos.x.clamp(west, east);
+                    b.daze(CRASH);
+                }
             }
         }
         act::SPIT => {
@@ -341,72 +449,133 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
                 b.face(prey);
             }
             let since = b.ticks.saturating_sub(act::GULP);
-            // 혀처럼 곧게 이어지는 공을 뱉고, 화가 나면 양옆으로도 뱉는다.
+            // 혀처럼 곧게 이어지는 공을 뱉고, 세면 양옆으로도 뱉는다.
             if b.ticks >= act::GULP && since <= 24 && since.is_multiple_of(8) {
-                let turns: &[f32] = if rage { &[-0.45, 0.0, 0.45] } else { &[0.0] };
-                for &turn in turns {
-                    let dir = glam::Quat::from_rotation_y(turn) * b.facing;
+                for &turn in tier(FANS, b.level) {
+                    let dir = Quat::from_rotation_y(turn) * b.facing;
                     a.orb(b.pos.with_y(0.8) + dir * 1.4, dir * 11.0, 0.45);
                 }
             }
-            if since > 50 {
+            if since > 50 && b.over.is_empty() {
                 b.act(act::SIT);
+            } else if since > 50 + b.pause() {
+                // 겹친 것이 끝날 때까지 쉬엄쉬엄 거듭 뱉는다.
+                b.act(act::SPIT);
             }
         }
-        act::BOMBS => {
-            // 사람 머리 위로 하나씩, 그 사이에 무대 곳곳으로 떨어진다. 마지막 것은 터지지 않는 쇳조각이다.
-            if b.ticks > 24 && b.ticks < 125 && b.ticks.is_multiple_of(25) {
-                let n = b.ticks / 25;
-                let turn = (n * 5) as f32;
-                let aside = Vec3::new(turn.cos(), 0.0, turn.sin()) * 3.5;
-                let at = if n.is_multiple_of(2) { prey } else { prey + aside };
-                a.rock(Vec3::new(at.x.clamp(a.west + 1.5, a.east - 1.5), 0.0, at.z.clamp(-5.5, 5.5)), if n > BOMBS { 0.9 } else { BOMB_SEED }, 60);
+        act::TONGUE => {
+            let one = LASH_WAIT + lash(b.level);
+            let since = b.ticks.saturating_sub(LICK);
+            // 다 훑고 혀를 감는 동안에는 돌아보지 않는다.
+            if since.is_multiple_of(one) && since / one < b.level {
+                b.face(prey);
             }
-            if b.ticks > 165 {
-                b.act(act::SIT);
+            if b.ticks >= LICK && since.is_multiple_of(one) && since / one < b.level {
+                let way = if (since / one).is_multiple_of(2) { 1.0 } else { -1.0 };
+                a.beam(b.pos.with_y(0.5), Quat::from_rotation_y(-way * LASH_ARC) * b.facing * LASH, way * tier(LASH_TURN, b.level), LASH_WAIT, one);
             }
-        }
-        act::GEARS => {
-            gears(b, a, prey);
-            if b.ticks > 130 {
-                b.act(act::SIT);
-            }
-        }
-        act::CLAD => {
-            if b.ticks == 30 {
-                plates(b, a);
-            }
-            if b.ticks > 70 {
+            if since > one * b.level + 10 {
                 b.act(act::SIT);
             }
         }
         act::DIZZY => {
-            if b.ticks > if rage { 130 } else { 170 } {
+            if b.ticks > 130 {
                 b.act(act::SIT);
             }
         }
-        _ => {
+        act::SIT => {
             b.face(prey);
-            b.pos.y = SIT;
-            if b.ticks > [30, 26, 20][b.phase as usize % 3] {
-                let (n, table) = wind(b);
-                b.act(match table[n] {
-                    // 묶인 채로는 뛰지 못한다.
-                    act::HOP | act::BOMBS if b.chain.is_some() => act::SPIT,
-                    act::CLAD if a.count(PropKind::Plate) > 0 => act::SPIT,
-                    next => next,
-                });
+            // 뛰는 중에 모습이 바뀌었으면 내려앉는다.
+            b.pos.y = (b.pos.y - 0.25).max(SIT);
+            if b.ticks > b.pause() && b.over.is_empty() {
+                b.begin(PHASES[b.phase as usize]);
+                while b.chain.is_some() && matches!(b.act, act::HOP | act::CHARGE) {
+                    // 묶인 채로 할 수 있는 다음 것을 한다. 어느 단계에나 있다.
+                    b.begin(PHASES[b.phase as usize]);
+                }
+                if b.act == act::CLAD && a.count(PropKind::Plate) > 0 {
+                    b.act = act::SPIT;
+                }
+            }
+        }
+        _ => {
+            if perform(b, a, Layer { act: b.act, level: b.level, ticks: b.ticks }) {
+                b.act(act::SIT);
             }
         }
     }
 }
 
+/// 무대에서 벌어지는 동작을 한 틱 보낸다. 몸으로 하든 겹치든 같다. 끝났으면 `true`.
+fn perform(b: &Boss, a: &mut Arena, l: Layer) -> bool {
+    let prey = a.nearest(b.pos);
+    match l.act {
+        act::BOMBS => {
+            // 사람 머리 위로 하나씩, 그 사이에 무대 곳곳으로 떨어진다. 마지막 것은 터지지 않는 쇳조각이다.
+            let (n, count) = (l.ticks / 25, 3 + l.level);
+            if l.ticks.is_multiple_of(25) && (1..=count).contains(&n) {
+                let turn = (n * 5) as f32;
+                let aside = Vec3::new(turn.cos(), 0.0, turn.sin()) * 3.5;
+                let at = if n.is_multiple_of(2) { prey } else { prey + aside };
+                a.rock(Vec3::new(at.x.clamp(a.west + 1.5, a.east - 1.5), 0.0, at.z.clamp(-5.5, 5.5)), if n == count { 0.9 } else { BOMB_SEED }, 60);
+            }
+            l.ticks > count * 25 + 65
+        }
+        act::GEARS => {
+            roll_out(a, prey, l, b.round);
+            l.ticks > 55 + gear_count(l.level) * 25
+        }
+        act::PENDULUM => {
+            let (count, gap, speed) = tier(SWINGS, l.level);
+            let since = l.ticks.saturating_sub(TICK);
+            if l.ticks >= TICK && since.is_multiple_of(gap) && since / gap < count {
+                let (x, way) = if (since / gap).is_multiple_of(2) { (a.west, 1.0) } else { (a.east, -1.0) };
+                a.wave(Vec3::X * x, Vec3::X * way * speed, Vec3::Z * DEPTH);
+                if let Some(wave) = a.hazards.last_mut() {
+                    // 맞은편 벽에서 사라진다.
+                    wave.life = ((a.east - a.west) / speed / DT) as u32;
+                }
+            }
+            since > (count - 1) * gap + 80
+        }
+        act::CHIME => {
+            let (long, short, life) = tier(HANDS, l.level);
+            if l.ticks == 1 {
+                let at = Vec3::new((a.west + a.east) / 2.0, 0.5, 0.0);
+                a.beam(at, Vec3::X * HAND.0, long, HAND_WAIT, life);
+                a.beam(at, Vec3::NEG_X * HAND.1, short, HAND_WAIT, life);
+            }
+            // 긴 바늘이 벽 너머까지 뻗지 않게 깎는다.
+            for h in a.hazards.iter_mut().filter(|h| h.kind == HazardKind::Beam && h.turn == long) {
+                let way = h.way.normalize_or(Vec3::X);
+                h.way = way * HAND.0.min((DEPTH - 0.2) / way.z.abs().max(1e-3));
+            }
+            l.ticks > life
+        }
+        act::CLAD => {
+            if l.ticks == 30 && a.count(PropKind::Plate) == 0 {
+                plates(b, a);
+            }
+            l.ticks > 70
+        }
+        _ => true,
+    }
+}
+
 /// 톱니 셋을 서 있는 길부터, 양쪽 벽에서 번갈아 내보낸다.
 pub(crate) fn gears(b: &Boss, a: &mut Arena, prey: Vec3) {
-    if (20..95).contains(&b.ticks) && (b.ticks - 20).is_multiple_of(25) {
-        let n = (b.ticks as usize - 20) / 25;
+    roll_out(a, prey, Layer { act: act::GEARS, level: 1, ticks: b.ticks }, b.round);
+}
+
+fn gear_count(level: u32) -> u32 {
+    1 + level * 2
+}
+
+fn roll_out(a: &mut Arena, prey: Vec3, l: Layer, round: u32) {
+    if (20..20 + gear_count(l.level) * 25).contains(&l.ticks) && (l.ticks - 20).is_multiple_of(25) {
+        let n = (l.ticks as usize - 20) / 25;
         let mine = LANES.iter().position(|z| (z - prey.z).abs() < 2.2).unwrap_or(0);
-        let x = if (n + b.round as usize / 2).is_multiple_of(2) { a.west + 1.3 } else { a.east - 1.3 };
+        let x = if (n + round as usize / 2).is_multiple_of(2) { a.west + 1.3 } else { a.east - 1.3 };
         a.prop(PropKind::Gear, Vec3::new(x, 0.8, LANES[(mine + n) % 3]), 0.8, 50.0, 900);
     }
 }
@@ -421,13 +590,15 @@ pub(crate) fn plates(b: &Boss, a: &mut Arena) {
 
 /// 폭탄이 내려앉고 터지는 것, 톱니가 구르기 시작하는 것.
 pub(crate) fn machines(a: &mut Arena) {
-    // 밀려난 폭탄이 갑자기 터지지 않게 수를 넉넉히 둔다. 한 번에 놓이는 것은 `BOMBS`개뿐이다.
+    // 밀려난 폭탄이 갑자기 터지지 않게 수를 넉넉히 둔다. 한 번에 놓이는 것은 다섯 개까지다.
     a.land(PropKind::Bomb, 9, FUSE);
     let burst: Vec<Vec3> = a.props.iter().filter(|p| p.kind == PropKind::Bomb && p.flung.is_none() && p.ticks + 1 == p.life).map(|p| p.pos).collect();
     for at in burst {
-        a.ring(at.with_y(0.0), BURST.0);
-        if let Some(ring) = a.hazards.last_mut() {
-            ring.life = BURST.1;
+        for way in [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z] {
+            a.wave(at, way * BURST.0, way.cross(Vec3::Y) * BURST.2);
+            if let Some(wave) = a.hazards.last_mut() {
+                wave.life = BURST.1;
+            }
         }
     }
     let middle = (a.west + a.east) / 2.0;
@@ -483,6 +654,15 @@ pub(crate) fn touch(_b: &mut Boss, a: &mut Arena, n: usize, how: Touch, _who: us
 pub(crate) fn aid(w: &World, i: usize, boss: &Boss) -> Option<(Vec3, bool)> {
     let (p, props) = (w.players[i].as_ref()?, &w.level.floor.as_ref()?.props);
     let flat = |v: Vec3| v.with_y(0.0);
+    // 두꺼비가 들이받을 줄에서 옆으로 비킨다.
+    if boss.kind == Place::Clock && boss.act == act::CHARGE && boss.dazed == 0 && charge(boss).0 > 0.0 && charge(boss).1 > 0.0 {
+        let to = p.pos - boss.pos;
+        if to.z.abs() < 2.8 && (-1.5..RUN + 2.5).contains(&(to.x * boss.facing.x)) {
+            // 가장자리에 몰리지 않는 쪽으로 비킨다.
+            let side = if boss.pos.z.abs() > 2.5 { -boss.pos.z.signum() } else { 1.0_f32.copysign(to.z) };
+            return Some((p.pos.with_z(boss.pos.z + side * 4.0), false));
+        }
+    }
     // 톱니가 굴러오면 길 사이로 비킨다.
     let coming = |g: &&Prop| g.vel.x != 0.0 && (g.pos.z - p.pos.z).abs() < 1.8 && (-1.5..8.0).contains(&((p.pos.x - g.pos.x) * g.vel.x.signum()));
     if let Some(g) = props.iter().filter(|g| g.kind == PropKind::Gear).find(coming) {
@@ -512,11 +692,18 @@ pub(crate) fn aid(w: &World, i: usize, boss: &Boss) -> Option<(Vec3, bool)> {
 
 /// 지금 해야 할 일. 화면 아래에 뜬다.
 pub(crate) fn hint(b: &Boss, props: &[Prop]) -> Option<&'static str> {
+    // 도둑도 이 함수를 쓰는데 동작의 번호가 다르다.
+    let doing = |act| b.kind == Place::Clock && (b.act == act || b.over.iter().any(|l| l.act == act));
     let any = |kind| props.iter().any(|p| p.kind == kind && p.flung.is_none());
     match () {
         _ if b.act == act::DIZZY => Some("태엽이 풀렸다! 몰아쳐라"),
-        _ if any(PropKind::Gear) => Some("톱니를 뛰어넘거나 부숴라"),
         _ if b.chain.is_some() => Some("묶였다! 지금 때려라"),
+        _ if doing(act::CHARGE) => Some("벽으로 꾀어 들이받게 해라"),
+        _ if doing(act::TONGUE) => Some("훑는 혀를 뛰어넘어라"),
+        _ if b.guard && doing(act::CHIME) => Some("발판을 밟아 사슬로 묶어라"),
+        _ if doing(act::CHIME) => Some("도는 시곗바늘을 뛰어넘어라"),
+        _ if doing(act::PENDULUM) => Some("똑딱! 양쪽 물결을 뛰어넘어라"),
+        _ if any(PropKind::Gear) => Some("톱니를 뛰어넘거나 부숴라"),
         _ if any(PropKind::Plate) => Some("발판을 밟아 사슬로 묶어라"),
         _ if any(PropKind::Bomb) => Some("내려찍기나 갈고리로 폭탄을 날려라"),
         _ => None,
@@ -696,65 +883,220 @@ mod tests {
         w.step(IDLE);
         let b = boss(&mut w);
         (b.phase, b.shield, b.pos) = (phase, 0, Vec3::new(176.0, SIT, 0.0));
-        b.hp = [1.0, 0.66, 0.33][phase as usize] * b.max - 1.0;
+        b.hp = (1.0 - phase as f32 * 0.1) * b.max - 1.0;
         b.act(act);
+        (b.level, b.beat) = (1, 1);
         w
     }
 
-    /// 세 단계의 새 장치를 사람 수와 상관없이 만나고, 자동 입력도 갑옷을 부순다.
     #[test]
-    fn every_phase_brings_its_own_machine() {
-        for who in [&[0][..], &[1], &[0, 1]] {
-            let mut w = arena(Place::Clock, 0, who);
-            let (mut seen, mut ticks, mut broken) = ([[false; 3]; 3], [0; 3], 0);
-            while boss(&mut w).hp > 0.0 {
-                let phase = boss(&mut w).phase as usize;
-                ticks[phase] += 1;
-                for (n, kind) in [PropKind::Bomb, PropKind::Plate, PropKind::Gear].into_iter().enumerate() {
-                    seen[phase][n] |= !all(&w, kind).is_empty();
-                }
-                w.step([w.bot(0), w.bot(1)]);
-                broken += u32::from(boss(&mut w).dazed == BROKEN);
-                assert!(w.tick < 60 * 400);
-            }
-            println!("{who:?} 단계마다 {:?}초, 부순 갑옷 {broken}", ticks.map(|t| t / 60));
-            assert_eq!([seen[0], [false, seen[1][1], seen[1][2]]], [[true, false, false], [false, true, false]], "{who:?}");
-            assert!(seen[2][2] && broken > 0, "{who:?} {seen:?}");
-        }
+    fn it_grows_harder_along_the_curve() {
+        crate::boss::tests::follows_the_curve(&PHASES, weight, 10);
     }
 
+    /// 단계마다 맨 앞의 새 동작은 꼭 만나고, 둘째도 거의 만난다. 폭탄을 잘 되받으면 그 전에 끝나기도 한다. 자동 입력도 갑옷을 부수고 벽으로 꾀어낸다.
     #[test]
-    fn bombs_wind_down_into_rings_that_do_not_reach_far() {
-        let mut w = stage(0, act::BOMBS, &[0]);
+    fn every_phase_shows_its_first_two_beats() {
+        let (mut lured, mut short) = (0, 0);
+        for who in [&[0][..], &[1], &[0, 1]] {
+            let mut w = arena(Place::Clock, 0, who);
+            let (mut seen, mut ticks, mut hits, mut broken, mut crashed) = (vec![vec![]; 10], [0; 10], [0; 10], 0, 0);
+            let mut held = [false; 10];
+            while boss(&mut w).hp > 0.0 {
+                let b = boss(&mut w).clone();
+                let phase = b.phase as usize;
+                ticks[phase] += 1;
+                seen[phase].push(b.act);
+                seen[phase].extend(b.over.iter().map(|l| l.act));
+                held[phase] |= b.chain.is_some();
+                let hp = w.heroes.each_ref().map(|h| h.hp);
+                w.step([w.bot(0), w.bot(1)]);
+                hits[phase] += (0..2).filter(|&i| w.heroes[i].hp < hp[i] - 5.0).count();
+                broken += u32::from(boss(&mut w).dazed == BROKEN);
+                crashed += u32::from(b.act == act::CHARGE && boss(&mut w).dazed == CRASH);
+                let floor = w.level.floor.as_ref().unwrap();
+                assert!(hint(floor.boss.as_ref().unwrap(), &floor.props).is_none_or(|h| h.chars().count() <= 22));
+                assert!(w.tick < 60 * 400);
+            }
+            println!("{who:?} 단계마다 {:?}초, 맞음 {hits:?}, 부순 갑옷 {broken}, 벽에 박은 {crashed}", ticks.map(|t| t / 60));
+            for (n, beats) in PHASES.iter().enumerate() {
+                // 사슬에 묶인 동안은 뛰고 달리는 것을 건너뛰고, 서 있는 발판을 또 세우지 않는다.
+                let skipped = |act: &u32| held[n] && matches!(*act, act::HOP | act::CHARGE | act::CLAD);
+                let missed = |beat: Beat| beat.iter().any(|(act, _)| !seen[n].contains(act) && !skipped(act));
+                assert!(!missed(beats[0]), "{who:?} {n}");
+                short += u32::from(missed(beats[1]));
+            }
+            assert!(broken > 0, "{who:?}");
+            lured += crashed;
+        }
+        assert!(lured > 0 && short <= 3, "{lured} {short}");
+    }
+
+    /// 폭탄은 네 쪽으로 짧은 물결을 보내고, 대각선에 서 있으면 다치지 않는다.
+    #[test]
+    fn bombs_burst_into_a_cross_with_safe_corners() {
+        let mut w = stage(2, act::BOMBS, &[0]);
         let mut most = 0;
-        for _ in 0..220 {
+        for _ in 0..200 {
             most = most.max(all(&w, PropKind::Bomb).len());
             w.step(IDLE);
         }
-        assert_eq!(most, BOMBS as usize);
-        let at = all(&w, PropKind::Bomb)[0].pos;
-        put(&mut w, 0, at + Vec3::X * 0.8, Vec3::X);
-        let hp = w.heroes[0].hp;
-        w.step(IDLE);
-        assert_eq!(w.heroes[0].hp, hp, "닿기만 해서는 다치지 않는다");
-        put(&mut w, 0, Vec3::new(177.0, 0.5, 5.5), Vec3::X);
-        boss(&mut w).act(act::DIZZY);
-        let mut rings = 0;
-        let mut wide = 0.0_f32;
-        for _ in 0..260 {
-            w.step(IDLE);
-            let hazards = &w.level.floor_mut().hazards;
-            rings += hazards.iter().filter(|h| h.kind == HazardKind::Ring && h.ticks == 1).count();
-            wide = hazards.iter().fold(wide, |m, h| m.max(h.size));
+        assert_eq!(most, 3);
+        for (aside, hurt) in [(Vec3::new(3.0, 0.0, 0.0), true), (Vec3::new(2.2, 0.0, 2.2), false), (Vec3::new(6.0, 0.0, 0.0), false)] {
+            let mut w = stage(2, act::DIZZY, &[0]);
+            let at = Vec3::new(166.0, BOMB, 0.0);
+            let floor = w.level.floor_mut();
+            let mut a = Arena { prey: vec![], hazards: &mut floor.hazards, props: &mut floor.props, solo: true, push: Vec3::ZERO, west: 156.0, east: 182.0 };
+            a.prop(PropKind::Bomb, at, BOMB, BOMB_HP, 30);
+            put(&mut w, 0, at + aside, Vec3::X);
+            let (hp, mut waves) = (w.heroes[0].hp, 0);
+            for _ in 0..90 {
+                w.step(IDLE);
+                waves += w.level.floor_mut().hazards.iter().filter(|h| h.kind == HazardKind::Wave && h.ticks == 1).count();
+            }
+            assert_eq!((waves, w.heroes[0].hp < hp - 5.0), (4, hurt), "{aside}");
         }
-        assert!(rings == BOMBS as usize && wide < 6.5, "{rings} {wide}");
+    }
+
+    /// 무대 한가운데에서는 벽에 닿지 않고, 벽 쪽으로 꾀어내면 부딪쳐 비틀거린다. 알린 뒤에 옆으로 걸으면 피한다.
+    #[test]
+    fn a_lured_charge_ends_in_the_wall() {
+        for (x, crash) in [(169.0, false), (165.0, true)] {
+            for level in 1..=3 {
+                for near in [2.9, 5.0] {
+                    let mut w = stage(0, act::CHARGE, &[0]);
+                    let b = boss(&mut w);
+                    (b.pos.x, b.level) = (x, level);
+                    let at = Vec3::new(x - near, 0.5, 1.0);
+                    let (hp, mut dazed) = (w.heroes[0].hp, false);
+                    for _ in 0..stride(level) - 1 {
+                        let ready = charge(boss(&mut w)).0;
+                        if ready == 0.0 {
+                            put(&mut w, 0, at, Vec3::X);
+                        }
+                        let stick = if ready > 0.0 { walk(&w, 0, at.with_z(-3.0)) } else { Vec2::ZERO };
+                        w.step([Input { stick, ..Default::default() }, Input::default()]);
+                        dazed |= boss(&mut w).dazed > 0;
+                    }
+                    assert_eq!((dazed, w.heroes[0].hp > hp - 5.0), (crash, true), "{x} {level} {near}");
+                }
+            }
+        }
+    }
+
+    /// 혀와 물결과 시곗바늘은 어느 세기든, 어디에 서 있든 제자리에서 한 번씩만 뛰어도 피한다.
+    #[test]
+    fn sweeps_can_be_jumped_on_the_spot() {
+        for (act, level) in [act::TONGUE, act::PENDULUM, act::CHIME].into_iter().flat_map(|a| (1..=3).map(move |l| (a, l))) {
+            let mut hits = vec![];
+            for at in (0..11).map(|n| Vec3::new(158.5 + n as f32 * 2.1, 0.5, [1.0, 3.0, -3.0, 4.5][n % 4])) {
+                if act == act::CHIME && at.with_y(0.0).distance(Vec3::X * 169.0) < 4.0 {
+                    // 바늘의 뿌리 가까이는 느려서 제자리에서 넘지 못한다. 걸어 나온다.
+                    continue;
+                }
+                let mut w = stage(8, act, &[0]);
+                let b = boss(&mut w);
+                (b.level, b.pos) = (level, Vec3::new(169.0, SIT, 0.0));
+                put(&mut w, 0, at, Vec3::X);
+                let mut lost = vec![];
+                for t in 0..460 {
+                    let grounded = w.players[0].as_ref().unwrap().ground.is_some();
+                    let up = w.players[0].as_ref().unwrap().vel.y > 0.0;
+                    // 닿기 직전에 뛴다. 다음 것이 내려올 때 겹치겠으면 일찍 뛰어 한 번 더 뛸 틈을 번다.
+                    let due: Vec<f32> = w.level.floor_mut().hazards.iter().filter(|h| h.ticks + 40 >= h.wait).filter_map(|h| h.soon(at)).collect();
+                    let next = due.iter().any(|t| due.iter().any(|s| (0.62..0.74).contains(s) && (0.5..1.0).contains(&(t - s))));
+                    let jump = !grounded && up || next || due.iter().any(|s| *s < 0.24);
+                    let old = w.heroes[0].hp;
+                    w.step([Input { jump, ..Default::default() }, Input::default()]);
+                    if w.heroes[0].hp < old - 5.0 {
+                        lost.push(t);
+                    }
+                    let b = boss(&mut w);
+                    if b.act == act::SIT {
+                        (b.act, b.ticks) = (act::DIZZY, 1);
+                    }
+                }
+                if !lost.is_empty() {
+                    hits.push((at, lost));
+                }
+            }
+            assert!(hits.is_empty(), "{act} {level} {hits:?}");
+        }
+    }
+
+    /// 물결은 오기 전에 반 초 넘게 알린다.
+    #[test]
+    fn every_wave_is_told_half_a_second_ahead() {
+        for level in 1..=3 {
+            let (count, gap, _) = tier(SWINGS, level);
+            for n in 0..count {
+                let at = TICK + n * gap;
+                let side = if n % 2 == 0 { -1.0 } else { 1.0 };
+                assert!((at - 30..at).all(|t| swing(level, t).is_some_and(|s| s.0 == side)), "{level} {n}");
+            }
+        }
+    }
+
+    /// 체력이 단계의 문턱 바로 위일 때 입은 갑옷도 부서진다.
+    #[test]
+    fn armor_breaks_across_a_phase_edge() {
+        let mut w = stage(4, act::CLAD, &[0]);
+        let b = boss(&mut w);
+        b.hp = b.max * 0.5 + 141.0;
+        (0..40).for_each(|_| w.step(IDLE));
+        for _ in 0..300 {
+            let at = boss(&mut w).pos;
+            w.strike_boss(10.0, None, at);
+            w.step(IDLE);
+            if boss(&mut w).dazed > 0 {
+                break;
+            }
+        }
+        assert!(boss(&mut w).dazed > 200 && !boss(&mut w).guard && all(&w, PropKind::Plate).is_empty());
+    }
+
+    /// 비틀거리면 혀는 멎고, 떨어지던 폭탄은 내려앉아 알린 대로 터진다.
+    #[test]
+    fn a_dazed_toad_stops_its_tongue_but_not_its_bombs() {
+        let mut w = stage(9, act::TONGUE, &[0]);
+        (0..LICK + 5).for_each(|_| w.step(IDLE));
+        assert!(w.level.floor_mut().hazards.iter().any(|h| h.kind == HazardKind::Beam));
+        let floor = w.level.floor_mut();
+        let mut a = Arena { prey: vec![], hazards: &mut floor.hazards, props: &mut floor.props, solo: true, push: Vec3::ZERO, west: 156.0, east: 182.0 };
+        a.rock(Vec3::X * 170.0, BOMB_SEED, 0);
+        boss(&mut w).daze(400);
+        w.step(IDLE);
+        assert!(w.level.floor_mut().hazards.iter().all(|h| h.kind != HazardKind::Beam));
+        (0..60).for_each(|_| w.step(IDLE));
+        assert_eq!(all(&w, PropKind::Bomb).len(), 1);
+        let burst = (0..FUSE).any(|_| {
+            w.step(IDLE);
+            w.level.floor_mut().hazards.iter().any(|h| h.kind == HazardKind::Wave)
+        });
+        assert!(burst && boss(&mut w).dazed > 0);
+    }
+
+    /// 시곗바늘이 도는 동안 두꺼비는 가만히 앉아 있지 않고 거듭 뱉는다.
+    #[test]
+    fn the_toad_keeps_spitting_under_the_hands() {
+        let mut w = stage(7, act::SIT, &[0]);
+        let b = boss(&mut w);
+        (b.beat, b.ticks) = (2, 100);
+        let mut spat = 0;
+        for _ in 0..350 {
+            w.step(IDLE);
+            let b = boss(&mut w);
+            assert!(b.act == act::SPIT && !b.over.is_empty());
+            spat += u32::from(b.ticks == act::GULP);
+        }
+        assert!(spat >= 3, "{spat}");
     }
 
     /// 1P의 내려찍기, 누구나 쓰는 갈고리와 방울이 폭탄을 되돌려 보낸다.
     #[test]
     fn bombs_fly_back_at_the_toad() {
         for (who, how) in [(0, "내려찍기"), (0, "갈고리"), (1, "갈고리"), (0, "방울"), (1, "방울")] {
-            let mut w = stage(0, act::DIZZY, &[who]);
+            let mut w = stage(6, act::DIZZY, &[who]);
             let bomb = Vec3::new(168.0, 0.7, 0.0);
             let floor = w.level.floor_mut();
             let mut a = Arena { prey: vec![], hazards: &mut floor.hazards, props: &mut floor.props, solo: true, push: Vec3::ZERO, west: 156.0, east: 182.0 };
@@ -779,7 +1121,7 @@ mod tests {
     #[test]
     fn a_plate_holds_the_toad_longer_for_one_person() {
         for (who, least, most) in [(&[0][..], 400, 425), (&[1], 400, 425), (&[0, 1], 30, 50)] {
-            let mut w = stage(1, act::CLAD, who);
+            let mut w = stage(3, act::CLAD, who);
             (0..40).for_each(|_| w.step(IDLE));
             assert!(boss(&mut w).guard && all(&w, PropKind::Plate).len() == 2);
             let plate = all(&w, PropKind::Plate)[0].pos;
@@ -801,7 +1143,7 @@ mod tests {
     #[test]
     fn the_armor_breaks_while_it_is_held() {
         for hit in [true, false] {
-            let mut w = stage(1, act::CLAD, &[0]);
+            let mut w = stage(3, act::CLAD, &[0]);
             (0..40).for_each(|_| w.step(IDLE));
             let plate = all(&w, PropKind::Plate)[0].pos;
             for t in 1..=700 {
@@ -858,7 +1200,7 @@ mod tests {
 
     /// 가운데 길의 서쪽 끝에 톱니 하나를 놓는다.
     fn gear(who: usize, at: Vec3) -> World {
-        let mut w = stage(2, act::DIZZY, &[who]);
+        let mut w = stage(6, act::DIZZY, &[who]);
         let floor = w.level.floor_mut();
         let mut a = Arena { prey: vec![], hazards: &mut floor.hazards, props: &mut floor.props, solo: true, push: Vec3::ZERO, west: 156.0, east: 182.0 };
         a.prop(PropKind::Gear, Vec3::new(157.3, 0.8, 0.0), 0.8, 50.0, 900);
@@ -866,17 +1208,17 @@ mod tests {
         w
     }
 
-    /// 화가 난 두꺼비의 두 고리는 어디에 서 있어도 한 번씩 뛰어 피한다.
+    /// 거듭 뛰는 두꺼비의 고리들은 어디에 서 있어도 한 번씩 뛰어 피한다.
     #[test]
-    fn two_rings_leave_time_for_two_jumps() {
-        for far in [3.0, 6.0, 9.0, 13.0] {
-            let mut w = stage(2, act::HOP, &[0]);
+    fn rings_leave_time_for_every_jump() {
+        for (far, level) in [3.0, 6.0, 9.0, 13.0].into_iter().flat_map(|far| [(far, 2), (far, 3)]) {
+            let mut w = stage(5, act::HOP, &[0]);
             let b = boss(&mut w);
-            (b.ticks, b.pos) = (act::LAND - 1, Vec3::new(172.0, SIT, 0.0));
+            (b.ticks, b.pos, b.level) = (act::LAND - 1, Vec3::new(172.0, SIT, 0.0), level);
             b.facing = Vec3::ZERO;
             put(&mut w, 0, Vec3::new(172.0 - far, 0.5, 0.0), Vec3::X);
             let (hp, mut rings) = (w.heroes[0].hp, 0);
-            for _ in 0..200 {
+            for _ in 0..300 {
                 let p = w.players[0].as_ref().unwrap();
                 let near = w.level.floor.as_ref().unwrap().hazards.iter().any(|h| h.kind == HazardKind::Ring && (0.0..2.6).contains(&(p.pos.distance(h.pos.with_y(p.pos.y)) - h.size)));
                 let up = p.ground.is_none() && p.vel.y > 0.0;
@@ -887,7 +1229,7 @@ mod tests {
                     (b.act, b.ticks) = (act::DIZZY, 1);
                 }
             }
-            assert!(rings == 2 && w.heroes[0].hp > hp - 5.0, "{far} {rings}");
+            assert!(rings == level as usize && w.heroes[0].hp > hp - 5.0, "{far} {level} {rings}");
         }
     }
 

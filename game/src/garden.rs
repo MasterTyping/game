@@ -1,12 +1,13 @@
 //! 바람의 정원과 안뜰, 두 곳에 있는 모리의 상점, 보스 팔랑.
 
 use glam::{Quat, Vec3};
-use sim::boss::{Boss, Prop, PropKind};
+use sim::boss::{Boss, Hazard, Prop, PropKind, TWISTER_HEIGHT};
 use sim::castle::Floor;
-use sim::garden::{BLOW, act};
-use std::f32::consts::FRAC_PI_2;
+use sim::garden::{BLOW, FAN_GAP, LANE_HALF, act, aimed, fan, lane};
+use std::f32::consts::{FRAC_PI_2, TAU};
 
 use crate::models::{glare, DARK, Rig, Theme, WHITE, hex, theme};
+use crate::fx::DANGER;
 use crate::render::{GLOW, Instance, PLAIN, STONE, TERRAIN};
 use crate::shapes::Shape::*;
 
@@ -122,6 +123,54 @@ fn gale(out: &mut Vec<Instance>, b: &Boss, time: f32) {
     }
 }
 
+/// 바닥에 미리 그리는 자리. 낮게 달려올 길과 부채가 날아갈 줄이다.
+pub fn omen(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
+    let mut rig = Rig { material: GLOW, ..Rig::new(out, at.with_y(0.05), Quat::IDENTITY) };
+    if let Some(left) = lane(b) {
+        // 땅에 선 사람의 가운데가 이 띠에 들면 맞는다. 화살표가 달릴 쪽으로 흐른다.
+        let (ahead, long) = (b.facing, left + LANE_HALF * 2.0);
+        rig.turned(Box, ahead * left / 2.0, Quat::IDENTITY, Vec3::new(long, 0.02, LANE_HALF * 2.0), hex(DANGER) * 0.35);
+        for side in [-1.0, 1.0] {
+            rig.turned(Box, ahead * left / 2.0 + Vec3::Z * side * (LANE_HALF - 0.06), Quat::IDENTITY, Vec3::new(long, 0.05, 0.12), hex(DANGER));
+        }
+        for n in 0..(left / 2.5) as u32 {
+            let x = (n as f32 + (time * 1.5).fract()) * 2.5;
+            for side in [-1.0, 1.0] {
+                rig.turned(Box, ahead * x + Vec3::new(0.0, 0.02, side * 0.35), Quat::from_rotation_y(side * b.facing.x * 0.8), Vec3::new(1.0, 0.03, 0.2), hex(DANGER));
+            }
+        }
+    }
+    if aimed(b) {
+        let shots = fan(b.level);
+        for n in 0..shots {
+            let way = Quat::from_rotation_y((n as f32 - (shots - 1) as f32 / 2.0) * FAN_GAP) * b.facing;
+            rig.turned(Box, way * 5.5, Quat::from_rotation_arc(Vec3::X, way), Vec3::new(8.0, 0.02, 0.14), hex(DANGER));
+        }
+    }
+}
+
+/// 떠도는 회오리. 자라는 동안은 가늘고, 바닥의 테가 맞는 자리다. 앞의 화살표가 갈 쪽이다.
+pub fn twister(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, time: f32) {
+    let grown = (h.ticks as f32 / h.wait as f32).min(1.0).min((h.life - h.ticks) as f32 / 20.0);
+    let mut rig = Rig::new(out, at, Quat::IDENTITY);
+    for n in 0..9 {
+        let up = n as f32 / 8.0;
+        let wide = h.size * (0.5 + 1.7 * up) * grown;
+        let sway = Quat::from_rotation_y(time * 5.0 + up * 4.0) * Vec3::X * 0.2 * (1.0 - up);
+        rig.material = GLOW;
+        rig.turned(Ring, sway + Vec3::Y * (0.15 + up * (TWISTER_HEIGHT - 0.4) * grown), Quat::from_rotation_y(time * 6.0 + up * 2.0) * Quat::from_rotation_z(0.2), Vec3::new(wide, 0.7, wide), hex([0xe8fbff, 0xbfe9d8][n % 2]));
+        rig.material = PLAIN;
+        let turn = Quat::from_rotation_y(-time * 9.0 + n as f32 * TAU / 3.5);
+        rig.turned(Petal, sway + turn * Vec3::X * wide / 2.0 + Vec3::Y * (0.3 + up * 2.8 * grown), turn * Quat::from_rotation_x(time * 7.0), Vec3::splat(0.6 * grown), hex([0x7fc94a, 0xf2b632][n % 2]));
+    }
+    rig.material = GLOW;
+    rig.turned(Ring, Vec3::Y * 0.05, Quat::IDENTITY, Vec3::new(h.size * 2.4, 0.5, h.size * 2.4), hex(DANGER));
+    let way = h.way.normalize_or(Vec3::X);
+    for (step, wide) in [(1.7, 0.5), (2.3, 0.36), (2.8, 0.24)] {
+        rig.turned(Box, way * step + Vec3::Y * 0.05, Quat::from_rotation_arc(Vec3::X, way), Vec3::new(0.22, 0.03, wide), hex(DANGER));
+    }
+}
+
 /// 바람개비 허수아비 팔랑.
 pub fn boss(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
     if b.act == act::GALE && (20..BLOW.end).contains(&b.ticks) && b.dazed == 0 {
@@ -129,7 +178,7 @@ pub fn boss(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
     }
     let turn = Quat::from_rotation_arc(Vec3::NEG_Z, b.facing);
     let dazed = b.dazed > 0;
-    let lean = if b.act == act::STOMP { 0.0 } else { (time * 3.0).sin() * 0.12 };
+    let lean = if b.act == act::SWOOP { 0.0 } else { (time * 3.0).sin() * 0.12 };
     // 비틀거리면 앞으로 꺾이고 바람개비가 멎는다.
     let bow = if dazed { Quat::from_rotation_x(-0.45) * Quat::from_rotation_z(0.25) } else { Quat::IDENTITY };
     let mut rig = Rig::new(out, at, turn * bow * Quat::from_rotation_z(lean));
@@ -138,7 +187,7 @@ pub fn boss(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
     rig.material = if lit { GLOW } else { PLAIN };
     rig.turned(Palang, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, glare(lit));
     // 부채와 바람 공격 앞에는 바람개비가 빠르게 돈다.
-    let speed = if dazed { 0.0 } else if matches!(b.act, act::FAN | act::WALL | act::GALE) { 16.0 } else { 4.0 };
+    let speed = if dazed { 0.0 } else if matches!(b.act, act::FAN | act::TWISTER | act::GALE) { 16.0 } else { 4.0 };
     for side in [-1.0, 1.0] {
         rig.turned(Pinwheel, Vec3::new(side * 1.75, 0.1, -0.25), Quat::from_rotation_z(time * speed * side), Vec3::ONE, glare(lit));
     }

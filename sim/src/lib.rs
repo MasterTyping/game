@@ -1766,8 +1766,9 @@ impl World {
         let Some(p) = self.players[i].as_ref().filter(|p| p.active() && p.invulnerable == 0) else { return };
         let pos = p.pos;
         self.knock(i, from);
-        self.heroes[i].hp -= rpg::HIT;
-        self.notify(Event::Hurt(rpg::HIT), pos);
+        let harm = self.level.floor.as_ref().and_then(|f| f.fighting()).map_or(rpg::HIT, |b| b.harm());
+        self.heroes[i].hp -= harm;
+        self.notify(Event::Hurt(harm), pos);
     }
 
     fn step_shots(&mut self) {

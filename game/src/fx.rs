@@ -11,7 +11,7 @@ use crate::models::{hex, instance, random};
 use crate::render::{ENERGY, Instance, PILLAR, RIBBON, RUNE, SPRITE, TRAIL, VORTEX};
 use crate::shapes::Shape::{self, *};
 
-const DANGER: u32 = 0xff3a2c;
+pub const DANGER: u32 = 0xff3a2c;
 const GOLD: u32 = 0xffc23f;
 
 /// 빛 한 조각. `form`은 `forms::pack`이나 `forms::tinted`가 만든 값이다.
@@ -96,9 +96,28 @@ pub fn hazard(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, color: Vec3) {
         HazardKind::Orb => {
             sprite(out, at, h.size * 5.0, (color, 0.6), (0, 0.0, 0.0));
             trail(out, at, h.vel, (h.size * 2.0, h.size * 5.0), (color, 0.9), h.ticks);
+            if h.vel.y < -1.0 && at.y > 0.5 {
+                // 위에서 쏜 공은 떨어질 자리를 바닥에 알린다.
+                let left = (at.y - 0.5) / -h.vel.y;
+                mark(out, (at + h.vel * left).with_y(0.0), h.size * 2.4, 1.0 - left.min(1.0));
+            }
         }
         // 고리의 빛이 맞는 폭보다 넓으면 어디를 뛰어야 할지 헷갈린다.
-        HazardKind::Ring => {}
+        HazardKind::Ring | HazardKind::Wave => {}
+        // 회오리는 `garden.rs`가 자리까지 그린다.
+        HazardKind::Twister => {}
+        // 솟는 수정 창은 `crystal::spear`가 그린다.
+        HazardKind::Beam if h.way.y > 0.0 => {}
+        HazardKind::Beam => {
+            let way = h.way * h.reach;
+            let (middle, turn) = (at + way / 2.0, Quat::from_rotation_arc(Vec3::X, way.normalize_or(Vec3::X)));
+            // 다치기 전에는 가는 선이 자리만 알린다. 켜지면 맞는 굵기 그대로다.
+            let live = h.ticks >= h.wait;
+            let wide = if live { h.size * 2.0 } else { 0.06 + 0.1 * h.ticks as f32 / h.wait.max(1) as f32 };
+            out.push(instance(Box, middle, turn, Vec3::new(way.length(), wide, wide), if live { Vec3::ONE.lerp(color, 0.35) } else { color }.extend(1.0), if live { ENERGY } else { crate::render::GLOW }));
+            // 밑의 바닥에도 줄을 그어 어디에 섰는지 가려낸다.
+            out.push(instance(Box, middle.with_y(0.04), turn, Vec3::new(way.length(), 0.03, if live { h.size * 2.0 } else { 0.12 }), hex(DANGER).extend(1.0), crate::render::GLOW));
+        }
         HazardKind::Rock => {
             let near = (h.ticks as f32 / h.life as f32).min(1.0);
             // 여럿이 한꺼번에 떨어지므로 길까지 비추면 사람이 가려진다. 자리만 알린다.
@@ -135,7 +154,7 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: Option<(u32, u32)>,
             }
             Event::Damage(_) => impact(out, at, 2.5, 0xffb84a, run(14.0), seed),
             Event::Guarded => ring(out, at, 1.8, 0xcdb8ff, run(16.0)),
-            Event::Broken => {
+            Event::Broken | Event::Downed => {
                 impact(out, at, 5.0, 0xffd76a, run(36.0), seed);
                 ring(out, at, 7.0, 0xcdb8ff, run(42.0));
             }
@@ -252,7 +271,7 @@ mod tests {
         world.tick = 1000;
         let events = [
             Event::Pop(0.35), Event::Crash(1.2), Event::Damage(5.0), Event::Weak(9.0), Event::Hurt(9.0), Event::Heal(9.0), Event::Fanfare, Event::LevelUp,
-            Event::Pick, Event::Bought, Event::Saved, Event::Slip, Event::Sleep, Event::Kick, Event::Learned(Skill::Dash), Event::Guarded, Event::Broken,
+            Event::Pick, Event::Bought, Event::Saved, Event::Slip, Event::Sleep, Event::Kick, Event::Learned(Skill::Dash), Event::Guarded, Event::Broken, Event::Downed,
             Event::Knock(1), Event::Prize(sim::sign::Prize::Point, 0),
         ];
         for event in events {

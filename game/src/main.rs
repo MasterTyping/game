@@ -676,7 +676,7 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
         Event::Damage(_) => Effect::Hit,
         Event::Weak(_) => Effect::Weak,
         Event::Guarded => Effect::Locked,
-        Event::Broken => Effect::Fanfare,
+        Event::Broken | Event::Downed => Effect::Fanfare,
         Event::Fanfare => Effect::Fanfare,
         Event::Hurt(_) => Effect::Hurt,
         Event::Heal(_) => Effect::Heal,
@@ -764,7 +764,7 @@ fn main() {
         (0..sim::rpg::WEAPONS.len()).for_each(|w| world.party.own(w));
         world.heroes.iter_mut().for_each(|h| h.weapon = wand);
     }
-    // 확인용. `--boss`나 `--boss=2`: `--place`의 보스 방에서, 적은 단계부터 시작한다. 원소 도둑의 마무리는 4다.
+    // 확인용. `--boss`나 `--boss=2`: `--place`의 보스 방에서, 적은 단계(1~10)부터 시작한다.
     let boss = std::env::args().find_map(|a| if a == "--boss" { Some(1) } else { a.strip_prefix("--boss=")?.parse::<usize>().ok() });
     if let Some(phase) = boss {
         world.face_boss(phase.saturating_sub(1));

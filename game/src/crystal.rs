@@ -1,11 +1,12 @@
 //! 수정 온실의 장식과 보스 반짝.
 
 use glam::{Mat4, Quat, Vec3};
-use sim::boss::{Boss, Prop, PropKind};
+use sim::boss::{Boss, Hazard, Prop, PropKind, RING_WIDTH};
 use sim::castle::{Floor, Place, WALL_HEIGHT};
-use sim::crystal::{BEDS, BITE, MIRROR_STOP, PITS, SWELL, act, blink, spots};
+use sim::crystal::{BEDS, BITE, MIRROR_STOP, PITS, SWELL, act, blink, settled, spots, sweep, tell};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
+use crate::fx;
 use crate::models::{glare, DARK, Rig, Theme, WHITE, hex, random};
 use crate::render::{CRYSTAL, GLOW, Instance, PLAIN, STONE};
 use crate::shapes::Shape::*;
@@ -204,6 +205,11 @@ pub fn prop(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32) {
                 let long = (1.5 + random(i + 7) * 0.8) * tall;
                 rig.turned(Rock, lean * Vec3::Y * long * 0.45 + lean * Vec3::Z * 0.25, lean, Vec3::new(0.6, long, 0.6), hex(GEMS[i as usize % 4]));
             }
+            if p.down > 0 {
+                // 광선을 받아 빛이 차오른다. 다 차면 깨져 날아간다.
+                let mut rig = Rig { material: GLOW, ..Rig::new(out, foot, Quat::IDENTITY) };
+                rig.turned(Rock, Vec3::Y * 1.25 * tall, Quat::from_rotation_y(time * 6.0), Vec3::new(1.2, 3.4 * tall, 1.2), hex(0xfff2a0) * (0.6 + p.down as f32 * 0.04));
+            }
             scale(&mut out[start..], foot, grown);
         }
         PropKind::Mirror => {
@@ -234,8 +240,8 @@ pub fn prop(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32) {
             scale(&mut out[start..], foot, grown);
         }
         PropKind::Double => {
-            // 진짜와 똑같지만 빛나는 왕관이 없고 늘 화면 쪽만 본다.
-            let b = Boss { facing: Vec3::Z, ..Boss::new(Place::Crystal, at, 1.4, 0.0) };
+            // 진짜와 똑같지만 왕관이 반짝이지 않고 늘 화면 쪽만 본다. 들키면 왕관이 사라진다.
+            let b = Boss { facing: Vec3::Z, max: 1.0, ..Boss::new(Place::Crystal, at, 1.4, p.hp) };
             boss(out, &b, at, time);
             let left = if p.hp > 0.0 { SWELL as f32 } else { p.life as f32 - ticks };
             let swell = 1.0 - left / SWELL as f32;
@@ -267,6 +273,51 @@ pub fn prop(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32) {
             }
         }
         _ => {}
+    }
+}
+
+/// 바닥에서 솟는 수정 창. 솟기 전에는 맞을 자리가 차오른다.
+pub fn spear(out: &mut Vec<Instance>, h: &Hazard, at: Vec3) {
+    let near = (h.ticks as f32 / h.wait as f32).min(1.0);
+    fx::floor(out, at + Vec3::Y * 0.06, h.size * 2.4, (hex(0xff3a2c), 1.0), (2, near));
+    if h.ticks >= h.wait {
+        // 솟았다가 사라지기 직전에 가라앉는다.
+        let up = ((h.ticks - h.wait) as f32 / 4.0).min((h.life - h.ticks) as f32 / 5.0).clamp(0.05, 1.0);
+        let mut rig = Rig { material: CRYSTAL, ..Rig::new(out, at, Quat::from_rotation_y(at.x * 3.0)) };
+        rig.turned(Rock, Vec3::Y * h.way.y * up * 0.5, Quat::IDENTITY, Vec3::new(h.size * 1.5, h.way.y * 1.15 * up, h.size * 1.5), hex(GEMS[1]));
+        for i in 0..4 {
+            let lean = Quat::from_rotation_y(i as f32 * FRAC_PI_2) * Quat::from_rotation_x(0.3);
+            let long = h.way.y * 0.65 * up;
+            rig.turned(Rock, lean * Vec3::Y * long * 0.45 + lean * Vec3::Z * h.size * 0.3, lean, Vec3::new(h.size * 0.8, long, h.size * 0.8), hex(GEMS[i % 4]));
+        }
+    }
+}
+
+/// 여왕의 동작을 미리 알리는 바닥의 표시.
+pub fn omen(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
+    if b.dazed > 0 {
+        return;
+    }
+    if let Some((from, vel, half, near)) = sweep(b) {
+        // 물결이 나갈 줄과 가는 쪽. 줄의 폭은 물결이 맞는 폭과 같다.
+        let mut rig = Rig { material: GLOW, ..Rig::new(out, from, Quat::from_rotation_arc(Vec3::X, vel.normalize_or(Vec3::X))) };
+        rig.part(Box, [0.0, 0.04, 0.0], [RING_WIDTH * 2.0 * near, 0.03, half.length() * 2.0], 0xff3a2c);
+        for i in 0..5 {
+            let go = (time * 1.6).fract();
+            for side in [-1.0, 1.0] {
+                let turn = Quat::from_rotation_y(side * 0.7);
+                rig.turned(Box, Vec3::new(1.0 + go * 1.6, 0.05, (i as f32 - 2.0) * 2.6 + side * 0.26), turn, Vec3::new(0.75, 0.04, 0.16), hex(0xff8fd0));
+            }
+        }
+    }
+    // 휘는 꽃잎을 뿌리기 전에 발밑에서 반짝이가 모인다. 겹쳐서 할 때는 몸짓으로 알 수 없다.
+    let petals = b.over.iter().find(|l| l.act == act::PETALS && l.level == 1).map(|l| l.ticks).or((b.act == act::PETALS && b.level == 1).then_some(b.ticks));
+    if let Some(near) = petals.filter(|t| *t < 50).map(|t| t as f32 / 50.0) {
+        let mut rig = Rig { material: GLOW, ..Rig::new(out, at.with_y(0.9), Quat::IDENTITY) };
+        for i in 0..8 {
+            let turn = Quat::from_rotation_y(i as f32 * TAU / 8.0 + time * 5.0);
+            rig.turned(Petal, turn * Vec3::X * (2.6 - near * 1.4), turn, Vec3::splat(0.3 + near * 0.3), hex(0xffa6d8));
+        }
     }
 }
 
@@ -314,7 +365,7 @@ pub fn boss(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
     // 얼굴 뒤의 꽃잎. 부채를 쏘기 전에 벌어지며 빛난다.
     let charge = match b.act {
         act::PETALS => (ticks / 30.0).min(1.0),
-        act::TRICK => ((ticks % 90.0 - 36.0) / 30.0).clamp(0.0, 1.0),
+        act::TRICK => settled(b).map_or(0.0, |t| (((t % 90) as f32 - 36.0) / 30.0).clamp(0.0, 1.0)),
         _ => 0.0,
     };
     for i in 0..9 {
@@ -348,7 +399,7 @@ pub fn boss(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
     // 지면 쇠 왕관이 벗겨진다.
     if b.hp > 0.0 {
         rig.turned(Crown, head + Vec3::Y * 0.08, tilt, Vec3::ONE, glare(lit));
-        if b.act == act::TRICK || vanish && ticks > gone {
+        if tell(b) || vanish && ticks > gone {
             // 가짜 틈에서 멀리서도 가려낼 수 있게 진짜의 왕관만 금빛으로 반짝인다.
             rig.material = GLOW;
             for i in 0..6 {

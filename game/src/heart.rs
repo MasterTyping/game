@@ -1,13 +1,13 @@
 //! 성의 심장의 장식과 원소 도둑, 아리 공주. 북쪽 벽이 없어 폭풍이 그대로 보인다.
 
 use glam::{Mat4, Quat, Vec3, Vec4};
-use sim::boss::Boss;
-use sim::castle::{Floor, WALL_HEIGHT};
-use sim::heart::act;
+use sim::boss::{Boss, Prop};
+use sim::castle::{DEPTH, Floor, WALL_HEIGHT};
+use sim::heart::{MARBLE_BEAT, MARBLE_WARN, SLASH_HALF, act, wind_up};
 use sim::rpg::Element;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::{clock, forms};
+use crate::{clock, forms, fx};
 use crate::models::{glare, DARK, Rig, Theme, WHITE, hex, instance, random};
 use crate::render::{BUBBLE, CLIFF, CRYSTAL, ENERGY, GLOW, Instance, PLAIN, STONE};
 use crate::shapes::Shape::*;
@@ -441,6 +441,77 @@ pub fn boss(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
     clock::chain(out, b, at);
     if changing {
         out.push(instance(Ball, at, Quat::IDENTITY, Vec3::splat(5.2), Vec4::new(0.8, 0.7, 1.0, 0.3), BUBBLE));
+    }
+}
+
+/// 도둑이 곧 할 일을 바닥과 공중에 미리 보여 준다. 띠의 너비가 맞는 너비다.
+pub fn omen(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
+    if b.hp <= 0.0 || b.dazed > 0 {
+        return;
+    }
+    match b.act {
+        act::BLINK if b.ticks < act::FLIT * b.level => {
+            let t = b.ticks % act::FLIT;
+            if t < act::SWAP {
+                // 나타날 자리에 바람이 모인다.
+                let near = t as f32 / act::SWAP as f32;
+                whirl(out, b.mark, 1.8 - 0.6 * near, 9, time * 9.0, WIND);
+                fx::floor(out, b.mark.with_y(0.06), 2.0 + near, (hex(WIND), 0.4 + 0.6 * near), (3, 0.0));
+            } else if t < act::SLASH {
+                // 떠난 자리에 흐려지는 허깨비가 남는다.
+                let left = 1.0 - (t - act::SWAP) as f32 / (act::SLASH - act::SWAP) as f32;
+                let turn = Quat::from_rotation_arc(Vec3::NEG_Z, (at - b.mark).with_y(0.0).normalize_or(Vec3::NEG_Z));
+                out.push(instance(Thief, b.mark, turn, Vec3::ONE, hex(0x8a5fe0).extend(0.5 * left), BUBBLE));
+                lane(out, b, at + b.facing * 1.5, 40.0, SLASH_HALF, 1.0 - left);
+            }
+        }
+        act::DIVE if b.ticks < act::LUNGE * b.level && b.ticks % act::LUNGE < act::CROUCH => {
+            lane(out, b, at, 12.0 + b.radius, b.radius, (b.ticks % act::LUNGE) as f32 / act::CROUCH as f32);
+        }
+        // 속임수에는 띠가 없다. 띠가 보이면 진짜다.
+        act::RUSH if (wind_up(b) + 1..=wind_up(b) + act::WIND_UP).contains(&b.ticks) => {
+            lane(out, b, at, at.distance(b.mark) + b.radius, b.radius, (b.ticks - wind_up(b)) as f32 / act::WIND_UP as f32);
+        }
+        act::KITE => whirl(out, at - Vec3::Y * 1.2, 2.0, 10, time * 8.0, WIND),
+        act::STORM => {
+            // 타고 다니는 먹구름. 비는 그 밑에만 떨어진다.
+            let mut rig = Rig { material: PLAIN, ..Rig::new(out, at - Vec3::Y * 1.1, Quat::IDENTITY) };
+            for i in 0..9 {
+                let turn = Quat::from_rotation_y(i as f32 * TAU / 9.0 + time * 0.4);
+                let size = 1.2 + random(i + 640) * 0.8;
+                rig.turned(Ball, turn * Vec3::X * 1.4, turn, Vec3::new(size, size * 0.6, size), hex([0x5d4a9a, 0x7a68b8, 0x4a3a82][i as usize % 3]));
+            }
+            rig.part(Ball, [0.0, 0.0, 0.0], [2.8, 0.9, 2.8], 0x5d4a9a);
+        }
+        _ => {}
+    }
+}
+
+/// `from`에서 보스가 보는 쪽으로 지나갈 바닥의 띠. 무대 밖은 그리지 않는다. `near`는 지나갈 때가 가까운 정도다.
+fn lane(out: &mut Vec<Instance>, b: &Boss, from: Vec3, long: f32, half: f32, near: f32) {
+    let edge = |at: f32, way: f32, wall: f32| if way.abs() < 0.01 { f32::INFINITY } else { (wall * way.signum() - at) / way };
+    let long = long.min(edge(from.z, b.facing.z, DEPTH)).min(edge(from.x - b.home.x, b.facing.x, if b.facing.x > 0.0 { 10.0 } else { 17.0 })).max(0.0);
+    let turn = Quat::from_rotation_arc(Vec3::X, b.facing);
+    let middle = (from + b.facing * long / 2.0).with_y(0.05);
+    out.push(instance(Box, middle, turn, Vec3::new(long, 0.02, half * 2.0), hex(0xff4d6d).extend(0.2 + 0.3 * near), GLOW));
+    for side in [-1.0, 1.0] {
+        out.push(instance(Box, middle + turn * Vec3::Z * side * (half - 0.05), turn, Vec3::new(long, 0.05, 0.1), hex(0xff4d6d).extend(1.0), GLOW));
+    }
+}
+
+/// 훔친 유리구슬. 갇힌 원소가 빨리 돌고 밝아지면 곧 뿜는다.
+pub fn prop(out: &mut Vec<Instance>, p: &Prop, element: Element, at: Vec3, time: f32) {
+    let size = p.size * (p.ticks as f32 / 40.0).min(1.0) * (p.life.saturating_sub(p.ticks) as f32 / 20.0).min(1.0);
+    let left = MARBLE_BEAT - p.ticks % MARBLE_BEAT;
+    let ripe = 1.0 - (left as f32 / MARBLE_WARN as f32).min(1.0);
+    let color = hex(forms::color(Some(element)));
+    spirit(out, element, at, size * 0.75, 9, time * (3.0 + if p.flung.is_some() { 9.0 } else { 0.0 }));
+    if ripe > 0.0 {
+        out.push(instance(Ball, at, Quat::IDENTITY, Vec3::splat(size * 1.1 * ripe), color.lerp(Vec3::ONE, 0.4).extend(1.0), ENERGY));
+    }
+    out.push(instance(Ball, at, Quat::IDENTITY, Vec3::splat(size * 2.0), color.lerp(Vec3::ONE, 0.5).extend(0.3), BUBBLE));
+    if p.flung.is_none() {
+        out.push(instance(Ring, at.with_y(0.12), Quat::IDENTITY, Vec3::new(size * 1.6, 0.8, size * 1.6), hex(GOLD).extend(1.0), PLAIN));
     }
 }
 

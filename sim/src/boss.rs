@@ -28,6 +28,12 @@ const FLING_DAZE: u32 = 70;
 const PROP_REST: u32 = 12;
 /// 붙들린 동안과 풀려난 직후 다치지 않는 틱. 피할 수 없는 때에 맞지 않게 한다. 깜박이면 붙들린 모습이 안 보이므로 몸이 보이는 값으로 둔다.
 const HELD_GRACE: u32 = 26;
+/// 보스가 모습을 바꿀 때 돌려받는 체력의 비율.
+const BREATHER: f32 = 0.35;
+/// 격추된 보스가 비틀거리는 틱.
+const FALL_DAZE: u32 = 200;
+/// 단계의 첫 동작을 하기 전에 비틀거리는 틱.
+const GET_UP: u32 = 40;
 const REWARD: (u32, u32) = (120, 10);
 const ROCK_HEIGHT: f32 = 14.0;
 pub(crate) const ROCK_SPEED: f32 = 26.0;
@@ -35,6 +41,7 @@ pub(crate) const ROCK_SPEED: f32 = 26.0;
 const RING_HEIGHT: f32 = 1.1;
 /// 고리의 한가운데에서 안팎으로 맞는 폭.
 pub const RING_WIDTH: f32 = 0.55;
+pub const TWISTER_HEIGHT: f32 = 3.4;
 
 #[derive(Clone, Debug)]
 pub struct Boss {
@@ -64,6 +71,43 @@ pub struct Boss {
     pub dazed: u32,
     /// 사슬로 보스를 붙든 발판의 자리. 그림이 사슬을 잇는다.
     pub chain: Option<Vec3>,
+    /// 이 단계에서 벌인 동작의 수. 다음에 할 것을 고른다.
+    pub beat: u32,
+    /// 지금 동작의 세기(1~3)와 겹친 동작들.
+    pub level: u32,
+    pub over: Vec<Layer>,
+    /// 나는 동안 버티는 힘과 그 처음 값. 다 깎이면 떨어져 비틀거린다. 0이면 격추할 수 없다.
+    pub grip: f32,
+    pub grip_max: f32,
+    /// 지금 동작이 노리는 자리. 그림이 미리 알린다.
+    pub mark: Vec3,
+}
+
+/// 보스마다 거치는 단계의 수. 성 전체로는 네 보스가 1부터 40까지 이어진다.
+pub const STEPS: u32 = 10;
+
+/// 한 번에 벌이는 동작과 세기(1~3). 첫째는 몸으로 하고 나머지는 무대에 겹친다.
+pub(crate) type Beat = &'static [(u32, u32)];
+
+/// 몸의 동작과 겹쳐 무대에서 벌어지는 동작.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Layer {
+    pub act: u32,
+    pub level: u32,
+    pub ticks: u32,
+}
+
+/// 성 전체의 `n`번째 단계가 가져야 할 복잡도. 첫 보스의 마지막 단계가 10이고 N·log N으로 자란다.
+#[cfg(test)]
+pub(crate) fn goal(n: u32) -> f32 {
+    (n as f32 * (n as f32).log10()).max(1.0)
+}
+
+/// 한 단계의 복잡도. 동작의 무게에 세기를 곱하고, 겹치는 만큼 더 친다.
+#[cfg(test)]
+pub(crate) fn score(beats: &[Beat], weight: fn(u32) -> f32) -> f32 {
+    let beat = |b: &Beat| b.iter().map(|&(act, level)| weight(act) * level as f32).sum::<f32>() * (1.0 + 0.25 * (b.len() - 1) as f32);
+    beats.iter().map(beat).sum()
 }
 
 /// 보스가 만든 물건. 무엇으로 건드리면 어떻게 되는지는 층마다 `touch`가 정한다.
@@ -87,6 +131,8 @@ pub enum PropKind {
     Double,
     /// 사람을 붙드는 꽃봉오리.
     Bud,
+    /// 도둑이 원소를 가둔 유리구슬.
+    Orbit(Element),
 }
 
 #[derive(Clone, Debug)]
@@ -153,7 +199,7 @@ impl Prop {
     fn lures(&self) -> bool {
         match self.kind {
             PropKind::Mirror | PropKind::Pinwheel => self.down == 0,
-            PropKind::Bomb | PropKind::Bale | PropKind::Gear => self.flung.is_none(),
+            PropKind::Bomb | PropKind::Bale | PropKind::Gear | PropKind::Orbit(_) => self.flung.is_none(),
             PropKind::Double => self.hp > 0.0,
             PropKind::Bud => self.holds.is_some(),
             _ => false,
@@ -169,6 +215,12 @@ pub enum HazardKind {
     Ring,
     /// 그림자로 자리를 알리고 떨어지는 것.
     Rock,
+    /// `pos`에서 `way`까지 뻗은 빛줄기. `wait`틱 동안 가늘게 알린 뒤 다친다. 수정 기둥이 가로막는다.
+    Beam,
+    /// 바닥을 한쪽으로 쓸고 가는 곧은 물결. `pos`에서 양쪽으로 `way`만큼 뻗는다. 뛰어서 피한다.
+    Wave,
+    /// 떠도는 회오리. `wait`틱 동안 제자리에서 자란 뒤 `way`로 간다. 뛰어서는 넘지 못한다.
+    Twister,
 }
 
 /// 보스가 만든 위험한 것.
@@ -184,6 +236,11 @@ pub struct Hazard {
     pub ticks: u32,
     /// 사라지는 틱. 떨어지는 것은 떨어지기 시작하는 틱이다.
     pub life: u32,
+    /// 빛줄기의 끝이나 물결의 반쪽, 초당 도는 각도, 다치기 시작하는 틱, 가로막히지 않은 비율.
+    pub way: Vec3,
+    pub turn: f32,
+    pub wait: u32,
+    pub reach: f32,
 }
 
 impl Hazard {
@@ -204,7 +261,10 @@ impl Hazard {
             garden::LAST_SEED => (PropKind::Bale, garden::BALE, garden::BALE_HP),
             clock::BOMB_SEED => (PropKind::Bomb, clock::BOMB, clock::BOMB_HP),
             crystal::SEED => (PropKind::Pillar, crystal::PILLAR, crystal::PILLAR_HP),
-            _ => return None,
+            size => {
+                let (_, element) = heart::MARBLES.into_iter().find(|m| m.0 == size)?;
+                (PropKind::Orbit(element), heart::MARBLE, heart::MARBLE_HP)
+            }
         };
         // 다 자란 모습으로 떨어진다.
         Some(Prop { ticks: 60, ..Prop::new(kind, self.pos.with_y(size), size, hp, u32::MAX) })
@@ -215,8 +275,34 @@ impl Hazard {
         match self.kind {
             HazardKind::Orb => p.distance(self.pos) < self.size + RADIUS,
             HazardKind::Ring => (flat - self.size).abs() < RING_WIDTH && p.y - self.pos.y < RING_HEIGHT,
+            HazardKind::Beam => self.ticks >= self.wait && self.gap(p).length() < self.size + RADIUS * 0.6,
+            HazardKind::Wave => self.gap(p).with_y(0.0).length() < RING_WIDTH && p.y - self.pos.y < RING_HEIGHT,
             HazardKind::Rock => flat < self.size + RADIUS * 0.6 && (p.y - self.pos.y - self.height()).abs() < self.size + RADIUS,
+            HazardKind::Twister => self.ticks >= self.wait && flat < self.size + RADIUS * 0.6 && p.y - self.pos.y < TWISTER_HEIGHT,
         }
+    }
+
+    /// 빛줄기나 물결의 가장 가까운 곳에서 `p`까지.
+    pub(crate) fn gap(&self, p: Vec3) -> Vec3 {
+        let (from, to) = match self.kind {
+            HazardKind::Wave => (self.pos - self.way, self.pos + self.way),
+            _ => (self.pos, self.pos + self.way * self.reach),
+        };
+        let along = to - from;
+        p - from - along * ((p - from).dot(along) / along.length_squared().max(1e-6)).clamp(0.0, 1.0)
+    }
+
+    /// `p`에 닿기까지 남은 초. 멀어지는 중이면 `None`.
+    pub(crate) fn soon(&self, p: Vec3) -> Option<f32> {
+        let gap = self.gap(p).with_y(0.0);
+        let speed = match self.kind {
+            HazardKind::Beam => (Vec3::Y * self.turn).cross((p - self.pos).with_y(0.0)),
+            _ => self.vel,
+        };
+        let closing = speed.dot(gap.normalize_or_zero());
+        // 느린 빛줄기는 굵기만큼 먼저 닿는다.
+        let wide = if self.kind == HazardKind::Beam { self.size + RADIUS * 0.6 } else { 0.0 };
+        (closing > 0.1).then(|| (gap.length() - wide).max(0.0) / closing)
     }
 
     fn done(&self) -> bool {
@@ -280,7 +366,7 @@ impl Arena<'_> {
     }
 
     fn add(&mut self, kind: HazardKind, pos: Vec3, vel: Vec3, size: f32, grow: f32, life: u32) {
-        self.hazards.push(Hazard { kind, pos, prev_pos: pos, vel, size, grow, ticks: 0, life });
+        self.hazards.push(Hazard { kind, pos, prev_pos: pos, vel, size, grow, ticks: 0, life, way: Vec3::ZERO, turn: 0.0, wait: 0, reach: 1.0 });
     }
 
     pub fn orb(&mut self, pos: Vec3, vel: Vec3, size: f32) {
@@ -290,6 +376,30 @@ impl Arena<'_> {
     /// `at`에서 초당 `speed`로 퍼지는 고리.
     pub fn ring(&mut self, at: Vec3, speed: f32) {
         self.add(HazardKind::Ring, at, Vec3::ZERO, 0.5, speed, (22.0 / speed * 60.0) as u32);
+    }
+
+    /// `at`에서 `way`까지 뻗어 `wait`틱 동안 알린 뒤 초당 `turn`만큼 돌다가 `life`틱에 사라진다.
+    pub fn beam(&mut self, at: Vec3, way: Vec3, turn: f32, wait: u32, life: u32) {
+        self.add(HazardKind::Beam, at, Vec3::ZERO, 0.3, 0.0, life);
+        if let Some(h) = self.hazards.last_mut() {
+            (h.way, h.turn, h.wait) = (way, turn, wait);
+        }
+    }
+
+    /// `at`에서 양쪽으로 `half`만큼 뻗어 `vel`로 바닥을 쓸고 간다.
+    pub fn wave(&mut self, at: Vec3, vel: Vec3, half: Vec3) {
+        self.add(HazardKind::Wave, at.with_y(0.0), vel, RING_WIDTH, 0.0, (32.0 / vel.length().max(1.0) * 60.0) as u32);
+        if let Some(h) = self.hazards.last_mut() {
+            h.way = half;
+        }
+    }
+
+    /// `at`에서 `wait`틱 동안 자란 뒤 `way`로 떠나는 회오리. 벽에서 돌아서는 것은 층이 정한다.
+    pub fn twister(&mut self, at: Vec3, way: Vec3, wait: u32, life: u32) {
+        self.add(HazardKind::Twister, at.with_y(0.0), Vec3::ZERO, 0.9, 0.0, life);
+        if let Some(h) = self.hazards.last_mut() {
+            (h.way, h.wait) = (way, wait);
+        }
     }
 
     /// `wait`틱 뒤 `at`에 떨어진다.
@@ -319,22 +429,86 @@ impl Boss {
             guard: false,
             dazed: 0,
             chain: None,
+            beat: 0,
+            level: 1,
+            over: vec![],
+            grip: 0.0,
+            grip_max: 0.0,
+            mark: home,
         }
     }
 
-    /// 단계가 바뀌는 체력의 비율. 뒤의 보스일수록 단계가 많다.
+    /// 단계가 바뀌는 체력의 비율.
     pub fn turns(&self) -> &'static [f32] {
+        &[0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1]
+    }
+
+    /// 크게 모습을 바꾸는 단계들. 이때는 숨을 고르고 무대를 치운다.
+    pub fn changes(&self) -> &'static [u32] {
         match self.kind {
-            Place::Garden => &[0.55],
+            Place::Garden => &[5],
             // 마지막 토막은 층의 장치를 모두 섞는 마무리다.
-            Place::Heart => &[0.66, 0.33, 0.17],
-            _ => &[0.66, 0.33],
+            Place::Heart => &[3, 6, 8],
+            _ => &[3, 6],
         }
+    }
+
+    /// 지금까지 크게 바꾼 모습의 수.
+    pub fn form(&self) -> u32 {
+        self.changes().iter().filter(|&&n| self.phase >= n).count() as u32
+    }
+
+    /// 성 전체에서 몇 번째 단계인지. 1부터 40까지다.
+    pub fn rank(&self) -> u32 {
+        let before = match self.kind {
+            Place::Garden => 0,
+            Place::Clock => 1,
+            Place::Crystal => 2,
+            _ => 3,
+        };
+        before * STEPS + self.phase.min(STEPS - 1) + 1
+    }
+
+    /// 동작 사이에 숨을 고르는 틱. 뒤로 갈수록 짧다.
+    pub(crate) fn pause(&self) -> u32 {
+        80 - self.rank() * 5 / 4
+    }
+
+    /// 맞은 사람이 잃는 체력.
+    pub fn harm(&self) -> f32 {
+        match self.kind {
+            Place::Garden => 15.0,
+            Place::Clock => 18.0,
+            Place::Crystal => 20.0,
+            _ => 22.0,
+        }
+    }
+
+    /// 단계의 다음 동작을 겹친 것까지 함께 시작한다.
+    pub(crate) fn begin(&mut self, beats: &[Beat]) {
+        let beat = beats[self.beat as usize % beats.len()];
+        self.beat += 1;
+        self.act(beat[0].0);
+        self.level = beat[0].1;
+        self.over = beat[1..].iter().map(|&(act, level)| Layer { act, level, ticks: 0 }).collect();
+    }
+
+    /// 겹친 동작을 한 틱 보내고 돌려준다. 끝난 것은 층이 `over`에서 뺀다.
+    pub(crate) fn layers(&mut self) -> Vec<Layer> {
+        self.over.iter_mut().for_each(|l| l.ticks += 1);
+        self.over.clone()
+    }
+
+    /// 날아올라 `grip`만큼 맞으면 떨어진다. 내려앉으면 0으로 부른다.
+    pub(crate) fn fly(&mut self, grip: f32) {
+        (self.grip, self.grip_max) = (grip, grip);
     }
 
     /// 지키던 것이 무너져 `ticks` 동안 비틀거린다.
     pub(crate) fn daze(&mut self, ticks: u32) {
         (self.guard, self.dazed) = (false, self.dazed.max(ticks));
+        self.fly(0.0);
+        self.over.clear();
     }
 
     pub fn name(&self) -> &'static str {
@@ -429,6 +603,7 @@ impl World {
         let mut touched = vec![];
         let mut smashed = false;
         let mut broke = false;
+        let mut changed = false;
         let mut push = Vec3::ZERO;
         if boss.hp > 0.0 && !prey.is_empty() {
             if !boss.awake {
@@ -441,11 +616,22 @@ impl World {
             boss.flash = boss.flash.saturating_sub(1);
             let below = boss.turns().iter().filter(|&&t| boss.hp <= boss.max * t).count() as u32;
             if below > boss.phase {
-                // 앞 단계에서 만든 것을 치우고 새로 시작한다.
-                (boss.phase, boss.guard, boss.dazed, boss.shield) = (below, false, 0, TURN_TICKS);
-                boss.act(0);
-                floor.hazards.clear();
-                floor.props.clear();
+                let form = boss.form();
+                (boss.phase, boss.beat) = (below, 0);
+                if boss.form() > form {
+                    // 앞에서 만든 것을 치우고 새로 시작한다.
+                    (boss.guard, boss.dazed, boss.shield) = (false, 0, TURN_TICKS);
+                    boss.fly(0.0);
+                    boss.over.clear();
+                    boss.act(0);
+                    floor.hazards.clear();
+                    floor.props.clear();
+                    changed = true;
+                }
+            }
+            if boss.beat == 0 {
+                // 단계의 새 동작을 보이기 전에는 오래 비틀거리지 않는다.
+                boss.dazed = boss.dazed.min(GET_UP);
             }
             if boss.dazed == 1 {
                 // 숨을 고르는 것부터 다시 해서 공격이 예고 없이 이어지지 않게 한다.
@@ -459,9 +645,9 @@ impl World {
             let dazed = boss.dazed;
             match boss.kind {
                 // 비틀거리고 나면 하던 공격은 끝난다. 다시 하면 그 공격이 세운 장치를 되풀이해 부술 수 있다.
-                Place::Garden if dazed > 0 => garden::slump(&mut boss),
-                Place::Clock if dazed > 0 => clock::slump(&mut boss),
-                Place::Crystal if dazed > 0 => crystal::slump(&mut boss),
+                Place::Garden if dazed > 0 => garden::slump(&mut boss, &mut arena),
+                Place::Clock if dazed > 0 => clock::slump(&mut boss, &mut arena),
+                Place::Crystal if dazed > 0 => crystal::slump(&mut boss, &mut arena),
                 Place::Heart | Place::Hub | Place::Rooms if dazed > 0 => heart::slump(&mut boss),
                 Place::Garden => garden::attack(&mut boss, &mut arena),
                 Place::Clock => clock::attack(&mut boss, &mut arena),
@@ -476,7 +662,7 @@ impl World {
                 }
                 let ram = p.pounding || p.hook.is_some() || p.dash > 0;
                 // 비틀거리는 보스나 떠다니는 도둑은 스쳐도 다치지 않는다. 도둑은 빨라서 덮치거나 찍을 때만 위험하다.
-                if !ram && (boss.dazed > 0 || boss.kind == Place::Heart && !matches!(boss.act, heart::act::DIVE | heart::act::STOMP)) {
+                if !ram && (boss.dazed > 0 || boss.kind == Place::Heart && !heart::rams(&boss)) {
                     continue;
                 }
                 smashed |= ram;
@@ -484,6 +670,8 @@ impl World {
             }
         } else {
             boss.prev_pos = boss.pos;
+            // 여왕이 멈추면 자리를 바꾸던 가짜도 멈춘다.
+            floor.props.iter_mut().filter(|p| p.kind == PropKind::Double).for_each(|p| p.vel = Vec3::ZERO);
             // 방 밖에서 쏘아 이길 수 없게 한다.
             boss.shield = boss.shield.max(2);
         }
@@ -500,6 +688,16 @@ impl World {
         }
         if broke {
             self.notify(Event::Broken, at + Vec3::Y);
+        }
+        if changed {
+            // 긴 싸움이라 모습을 바꿀 때마다 숨을 돌리게 한다.
+            for i in 0..2 {
+                let Some(pos) = self.players[i].as_ref().filter(|p| p.active()).map(|p| p.pos) else { continue };
+                let healed = self.heroes[i].heal(self.heroes[i].max_hp() * BREATHER);
+                if healed >= 1.0 {
+                    self.notify(Event::Heal(healed), pos);
+                }
+            }
         }
         if woke {
             self.tell(Scene::Boss(self.place()));
@@ -694,6 +892,12 @@ impl World {
         let scale = if guarded { GUARDED } else if weak { WEAK } else { 1.0 };
         let dealt = (damage * scale).min((boss.hp - floor_hp).max(0.0) * share);
         boss.hp -= dealt / share;
+        let held = boss.grip > 0.0;
+        boss.grip = (boss.grip - damage * scale / share).max(0.0);
+        let shot_down = held && boss.grip == 0.0 && boss.hp > 0.0;
+        if shot_down {
+            boss.daze(FALL_DAZE);
+        }
         // 이어서 맞아도 1초에 세 번 넘게 번쩍이지 않는다. 눈이 예민한 사람에게 위험하다.
         boss.flash = if boss.flash == 0 { 24 } else { boss.flash };
         let down = boss.hp <= 0.0;
@@ -703,6 +907,9 @@ impl World {
             floor.props.clear();
         }
         self.notify(if guarded { Event::Guarded } else if weak { Event::Weak(dealt) } else { Event::Damage(dealt) }, at);
+        if shot_down {
+            self.notify(Event::Downed, at + Vec3::Y);
+        }
         if down {
             self.kills += 1;
             self.notify(Event::Fanfare, at);
@@ -725,11 +932,26 @@ impl World {
         let mut struck = vec![];
         let blades: Vec<(Vec3, f32)> = floor.sharp(tick).collect();
         let mut crashed = vec![];
+        let pillars: Vec<(Vec3, f32)> = floor.props.iter().filter(|p| p.kind == PropKind::Pillar && p.flung.is_none()).map(|p| (p.pos, p.size)).collect();
         for h in &mut floor.hazards {
             h.prev_pos = h.pos;
             h.pos += h.vel * DT;
             h.size += h.grow * DT;
             h.ticks += 1;
+            if h.kind == HazardKind::Beam {
+                if h.ticks >= h.wait {
+                    h.way = Quat::from_rotation_y(h.turn * DT) * h.way;
+                }
+                // 가장 가까운 기둥에서 멎는다.
+                let long = h.way.with_y(0.0).length().max(1e-3);
+                let blocked = pillars.iter().filter_map(|&(at, size)| {
+                    let to = (at - h.pos).with_y(0.0);
+                    let along = to.dot(h.way.with_y(0.0)) / long;
+                    let off = (to.length_squared() - along * along).max(0.0).sqrt();
+                    (along > 0.0 && off < size * 0.8).then_some(along / long)
+                });
+                h.reach = blocked.fold(1.0, f32::min);
+            }
             if h.done() && h.kind == HazardKind::Rock {
                 crashed.push((h.pos, h.size));
             }
@@ -784,11 +1006,18 @@ pub(crate) fn fight(w: &World, i: usize, boss: &Boss) -> Option<Input> {
         wish = if shoot { aim * if to.length() > 9.0 { 1.0 } else { 0.12 } } else { (to * 0.8).clamp_length_max(1.0) };
     }
     for h in &floor.hazards {
+        // 도둑의 공격은 겹쳐 오므로 옆으로 비킬 것은 `heart::aid`가 한꺼번에 본다. 남은 것은 뛰어넘는다.
+        if boss.kind == Place::Heart && !matches!(h.kind, HazardKind::Ring | HazardKind::Wave) {
+            jump |= h.kind == HazardKind::Orb && [0.12, 0.2, 0.28].iter().any(|s| flat(h.pos + h.vel * *s - p.pos - p.vel * *s).length() < h.size + RADIUS);
+            continue;
+        }
         let from = flat(p.pos - h.pos);
         match h.kind {
             HazardKind::Ring => jump |= (0.0..h.grow * 0.28 + 0.6).contains(&(from.length() - h.size)),
+            HazardKind::Beam | HazardKind::Wave => jump |= h.ticks + 12 >= h.wait && h.gap(p.pos).y < 2.0 && h.soon(p.pos).is_some_and(|s| s < 0.24),
             HazardKind::Rock if from.length() < h.size + 1.6 => wish = from.normalize_or(Vec3::Z),
-            HazardKind::Orb => {
+            HazardKind::Twister if h.ticks < h.wait && from.length() < h.size + 1.6 => wish = from.normalize_or(Vec3::Z),
+            HazardKind::Orb | HazardKind::Twister => {
                 // 공이 가장 가까이 지나갈 때 부딪칠 것 같으면 옆으로 비킨다.
                 let speed = h.vel.length_squared().max(1e-3);
                 let soon = (from.dot(flat(h.vel)) / speed).clamp(0.0, 0.7);
@@ -834,7 +1063,7 @@ pub(crate) mod tests {
     fn duel(place: Place, who: &[usize]) -> (f32, u32, u32) {
         let mut w = arena(place, 0, who);
         let (mut hits, mut downs) = (0, 0);
-        for tick in 0..60 * 400 {
+        for tick in 0..60 * 600 {
             if w.level.floor_mut().boss.as_ref().unwrap().hp <= 0.0 {
                 return (tick as f32 / 60.0, hits, downs);
             }
@@ -845,16 +1074,44 @@ pub(crate) mod tests {
                 downs += u32::from(before[i].1 == Some(State::Active) && w.players[i].as_ref().is_some_and(|p| p.state != State::Active));
             }
         }
-        panic!("{place:?} {who:?}: 400초 안에 이기지 못했다");
+        panic!("{place:?} {who:?}: 600초 안에 이기지 못했다");
+    }
+
+    /// 혼자서도 둘이서도 이긴다. 시험끼리 나란히 돌게 보스마다 나눈다.
+    fn beaten_by_anyone(place: Place) {
+        for who in [&[0][..], &[1], &[0, 1]] {
+            let (time, hits, downs) = duel(place, who);
+            println!("{place:?} {who:?}: {time:.0}초, 맞음 {hits}, 쓰러짐 {downs}");
+        }
     }
 
     #[test]
-    fn every_boss_can_be_beaten_by_anyone() {
-        for place in [Place::Garden, Place::Clock, Place::Crystal, Place::Heart] {
-            for who in [&[0][..], &[1], &[0, 1]] {
-                let (time, hits, downs) = duel(place, who);
-                println!("{place:?} {who:?}: {time:.0}초, 맞음 {hits}, 쓰러짐 {downs}");
-            }
+    fn garden_can_be_beaten_by_anyone() {
+        beaten_by_anyone(Place::Garden);
+    }
+
+    #[test]
+    fn clock_can_be_beaten_by_anyone() {
+        beaten_by_anyone(Place::Clock);
+    }
+
+    #[test]
+    fn crystal_can_be_beaten_by_anyone() {
+        beaten_by_anyone(Place::Crystal);
+    }
+
+    #[test]
+    fn heart_can_be_beaten_by_anyone() {
+        beaten_by_anyone(Place::Heart);
+    }
+
+    /// 단계마다 복잡도가 N·log N 곡선에서 15% 안에 있고 늘 자란다. `before`는 앞 보스들의 단계 수다.
+    pub(crate) fn follows_the_curve(phases: &[&[Beat]; STEPS as usize], weight: fn(u32) -> f32, before: u32) {
+        let mut last = 0.0;
+        for (n, beats) in phases.iter().enumerate() {
+            let (is, want) = (score(beats, weight), goal(before + n as u32 + 1));
+            assert!((is / want - 1.0).abs() <= 0.15 && is > last, "{}단계: {is:.1}, 곡선은 {want:.1}", n + 1);
+            last = is;
         }
     }
 
@@ -874,7 +1131,12 @@ pub(crate) mod tests {
         let b = boss(&mut w);
         assert_eq!((b.hp, b.phase), (b.max * b.turns()[0], 0));
         w.step([Input::default(); 2]);
-        assert_eq!(boss(&mut w).phase, 1);
+        assert_eq!((boss(&mut w).phase, boss(&mut w).shield), (1, 0));
+        // 모습이 크게 바뀔 때만 숨을 고른다.
+        for _ in 1..boss(&mut w).changes()[0] {
+            w.strike_boss(1e6, None, at);
+            w.step([Input::default(); 2]);
+        }
         assert!(boss(&mut w).shield > 0);
     }
 
@@ -885,7 +1147,7 @@ pub(crate) mod tests {
         w.step([Input::default(); 2]);
         let floor = w.level.floor_mut();
         let b = floor.boss.as_mut().unwrap();
-        (b.shield, b.guard) = (0, true);
+        (b.shield, b.guard, b.beat) = (0, true, 1);
         let (at, hp) = (b.pos, b.hp);
         let from = at - Vec3::X * 6.0;
         floor.props.push(Prop { flung: Some(40.0), ..Prop::new(PropKind::Bale, from, 1.0, 1.0, 600) });

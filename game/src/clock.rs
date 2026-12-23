@@ -2,9 +2,9 @@
 
 use glam::{Mat4, Quat, Vec3};
 use sim::DT;
-use sim::boss::{Boss, Prop, PropKind};
-use sim::castle::Floor;
-use sim::clock::{EDGES, FUSE, REV, STAND, TOWER, act, wound};
+use sim::boss::{Boss, Prop, PropKind, RING_WIDTH};
+use sim::castle::{DEPTH, Floor};
+use sim::clock::{BURST, EDGES, FUSE, LASH, LASH_ARC, REV, STAND, TOWER, act, charge, licking, swing, wound};
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 use crate::models::{glare, DARK, Rig, Theme, WHITE, hex};
@@ -16,6 +16,7 @@ const COPPER: u32 = 0xc8703f;
 const OAK: u32 = 0x7a4a2c;
 const IRON: u32 = 0x5b5561;
 const FACE: u32 = 0xfff1d0;
+const WARN: u32 = 0xff5a3a;
 
 pub const THEME: Theme = Theme {
     floor: (WOOD, 0xe0ad72),
@@ -258,6 +259,23 @@ fn bomb(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32) {
         rig.turned(Cylinder, Vec3::Z * side * 0.64, Quat::from_rotation_x(FRAC_PI_2), Vec3::new(0.8, 0.12, 0.8), hex(FACE));
         rig.turned(Box, Vec3::Z * side * 0.73 + hand * Vec3::Y * 0.15, hand, Vec3::new(0.09, 0.34, 0.05), hex(0xd9303c));
     }
+    if !flying && left < 0.3 {
+        // 터지면 네 쪽으로 가는 물결이 닿을 자리. 대각선은 비어 있다.
+        rig.rot = Quat::IDENTITY;
+        rig.material = GLOW;
+        let (long, wide) = (BURST.0 * BURST.1 as f32 * DT + RING_WIDTH, (BURST.2 + RING_WIDTH) * 2.0);
+        for (x, z) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+            let turn = Quat::from_rotation_arc(Vec3::X, Vec3::new(x, 0.0, z));
+            // 무대 밖에는 긋지 않는다.
+            let long = if z == 0.0 { long } else { long.min(DEPTH - at.z * z) };
+            for side in [-0.5, 0.5] {
+                rig.turned(Box, turn * Vec3::new(long / 2.0, 0.05 - at.y, side * wide), turn, Vec3::new(long, 0.04, 0.12), hex(WARN));
+            }
+            rig.turned(Box, turn * Vec3::new(long, 0.05 - at.y, 0.0), turn, Vec3::new(0.12, 0.04, wide), hex(WARN));
+        }
+        rig.rot = turn;
+        rig.material = PLAIN;
+    }
     // 남은 시간만큼 느려지는 태엽. 시간의 제곱을 따라 돌아 부드럽게 멈춘다.
     rig.turned(WindKey, Vec3::Y * 1.15, Quat::from_rotation_y(left * left * 40.0), Vec3::splat(0.42), Vec3::ONE);
 }
@@ -299,12 +317,64 @@ fn rolling(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32) {
     rig.turned(Cylinder, Vec3::ZERO, front, Vec3::new(0.5, 0.8, 0.5) * grown, hex(IRON));
 }
 
+/// 째깍이 곧 할 일을 바닥에 알린다. 그은 자리가 맞는 자리다.
+pub fn omen(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
+    if b.hp <= 0.0 {
+        return;
+    }
+    let mut rig = Rig { material: GLOW, ..Rig::new(out, Vec3::ZERO, Quat::IDENTITY) };
+    let (west, east) = (EDGES[6], EDGES[7]);
+    if b.act == act::CHARGE && b.dazed == 0 {
+        let (ready, left) = charge(b);
+        // 달릴 길. 알리는 동안 차오르고, 벽에 닿으면 금빛으로 알려 꾀어낸 것을 안다.
+        let end = (at.x + b.facing.x * left).clamp(west + 1.6, east - 1.6);
+        let crash = left > 0.0 && (end - at.x).abs() < left - 0.01;
+        let color = hex(if crash { 0xffd23a } else { WARN });
+        let (tip, middle) = (end + b.facing.x * b.radius, at.with_y(0.05));
+        if ready > 0.0 && left > 0.0 {
+            let long = (tip - at.x).abs();
+            for side in [-1.0, 1.0] {
+                rig.turned(Box, middle + Vec3::new(b.facing.x * long / 2.0, 0.0, side * b.radius), Quat::IDENTITY, Vec3::new(long, 0.05, 0.14), color);
+            }
+            rig.turned(Box, middle + Vec3::X * b.facing.x * long, Quat::IDENTITY, Vec3::new(0.14, 0.05, b.radius * 2.0), color);
+            // 앞으로 흐르는 화살
+            for i in 0..(long / 1.4) as u32 {
+                let x = i as f32 * 1.4 + (time * 5.0).fract() * 1.4;
+                if x < long * ready {
+                    for side in [-1.0, 1.0] {
+                        let turn = Quat::from_rotation_y(side * b.facing.x * 0.8);
+                        rig.turned(Box, middle + Vec3::new(b.facing.x * x, 0.0, side * 0.36), turn, Vec3::new(1.0, 0.04, 0.16), color);
+                    }
+                }
+            }
+        }
+    }
+    if let Some((way, ready)) = licking(b).filter(|_| b.dazed == 0) {
+        // 혀가 훑을 넓이의 끝을 도는 쪽으로 점점이 긋는다.
+        let count = 24;
+        for i in 0..=(count as f32 * ready.min(1.0)) as u32 {
+            let turn = Quat::from_rotation_y(way * LASH_ARC * (i as f32 / count as f32 * 2.0 - 1.0));
+            let spot = at.with_y(0.05) + turn * b.facing * LASH;
+            if spot.z.abs() < DEPTH && spot.x > west && spot.x < east {
+                rig.turned(Cylinder, spot, Quat::IDENTITY, Vec3::new(0.32, 0.05, 0.32), hex(WARN));
+            }
+        }
+    }
+    for (level, ticks) in b.over.iter().map(|l| (l.act, l.level, l.ticks)).chain([(b.act, b.level, b.ticks)]).filter(|l| l.0 == act::PENDULUM).map(|l| (l.1, l.2)) {
+        // 다음 물결이 나올 벽 밑을 가운데부터 채운다.
+        if let Some((side, ready)) = swing(level, ticks) {
+            let x = if side < 0.0 { west } else { east };
+            rig.turned(Box, Vec3::new(x, 0.06, 0.0), Quat::IDENTITY, Vec3::new(RING_WIDTH * 2.0, 0.05, DEPTH * 2.0 * ready), hex(WARN));
+        }
+    }
+}
+
 /// 태엽 두꺼비 째깍.
 pub fn boss(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
     let first = out.len();
     let t = b.ticks as f32;
     let dizzy = b.act == act::DIZZY || b.dazed > 0;
-    let rage = b.phase == 2;
+    let rage = b.form() == 2;
     let leaping = b.pos.y > 1.45 && b.hp > 0.0;
     let mut turn = Quat::from_rotation_y((-b.facing.x).atan2(-b.facing.z));
     if dizzy {
@@ -413,5 +483,26 @@ pub fn chain(out: &mut Vec<Instance>, b: &Boss, at: Vec3) {
         rig.at = at;
         rig.rot = Quat::IDENTITY;
         rig.part(Ring, [0.0, -0.5, 0.0], [3.6, 4.0, 3.6], IRON);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sim::castle::Place;
+
+    /// 벽에 부딪칠 줄만 금빛이고, 줄의 끝은 몸이 멈추는 벽 앞이다.
+    #[test]
+    fn a_lane_into_the_wall_turns_gold() {
+        for (x, gold) in [(STAGE, false), (STAGE - 4.0, true)] {
+            let at = Vec3::new(x, 1.4, 0.0);
+            let mut b = Boss::new(Place::Clock, at, 1.5, 100.0);
+            (b.act, b.ticks) = (act::CHARGE, 60);
+            let mut out = vec![];
+            omen(&mut out, &b, at, 0.0);
+            let color = hex(if gold { 0xffd23a } else { WARN });
+            assert!(!out.is_empty() && out.iter().all(|i| i.color.truncate() == color), "{x}");
+            assert!(out.iter().all(|i| i.model.w_axis.x >= EDGES[6]), "{x}");
+        }
     }
 }

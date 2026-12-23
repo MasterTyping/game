@@ -233,6 +233,7 @@ fn notices(ui: &mut Ui, world: &World, t: f32, k: f32, spot: impl Fn(Vec3) -> Op
             Event::Bought => ("고맙네!".into(), CREAM, 26.0),
             Event::Weak(d) => (format!("약점! {d:.0}"), GOLD, 32.0),
             Event::Guarded => ("막혔다".into(), 0xcdb8ff, 22.0),
+            Event::Downed => ("격추!".into(), GOLD, 40.0),
             Event::Broken => ("무너졌다!".into(), GOLD, 36.0),
             Event::Damage(d) => (format!("{d:.0}"), CREAM, 24.0),
             Event::Hurt(d) => (format!("-{d:.0}"), RED, 28.0),
@@ -460,8 +461,16 @@ fn rival(ui: &mut Ui, world: &World, boss: &Boss, k: f32) {
     let at = Vec2::new((ui.size.x - size.x) / 2.0, ui.size.y - 40.0 * k);
     ui.gauge(at, size, boss.hp / boss.max, rgba(if boss.shield > 0 || boss.guard { 0xb9a8e0 } else if boss.open() { GOLD } else { RED }, 1.0), 2.0 * k);
     // 단계가 바뀌는 자리
-    for turn in boss.turns() {
-        ui.rect(at + Vec2::new(size.x * turn - k, 4.0 * k), Vec2::new(2.0 * k, size.y - 8.0 * k), rgba(CREAM, 0.9), 0.0);
+    for (n, turn) in boss.turns().iter().enumerate() {
+        // 크게 모습을 바꾸는 자리는 굵다.
+        let wide = if boss.changes().contains(&(n as u32 + 1)) { 4.0 } else { 1.5 } * k;
+        ui.rect(at + Vec2::new(size.x * turn - wide / 2.0, 4.0 * k), Vec2::new(wide, size.y - 8.0 * k), rgba(CREAM, 0.9), 0.0);
+    }
+    outlined(ui, &format!("{} / {}단계", boss.phase + 1, sim::boss::STEPS), at + Vec2::new(-14.0 * k, 4.0 * k), 17.0 * k, rgba(CREAM, 1.0), Align::Right);
+    if boss.grip > 0.0 {
+        // 나는 동안 버티는 힘. 다 깎으면 떨어진다.
+        let wide = Vec2::new(220.0, 10.0) * k;
+        ui.gauge(at + Vec2::new((size.x - wide.x) / 2.0, -52.0 * k), wide, boss.grip / boss.grip_max.max(1.0), rgba(0x8fe0ff, 1.0), 2.0 * k);
     }
     let props = world.level.floor.as_ref().map_or(&[][..], |f| &f.props);
     // 폭탄에 맞아 비틀거려도 갑옷이 남아 있으면 푸는 법을 알린다.

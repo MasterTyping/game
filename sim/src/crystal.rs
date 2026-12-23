@@ -2,11 +2,11 @@
 //!
 //! 새싹 문간 | 수정 커튼 | 수련 연못 | 덩굴 탑 | 두 꽃밭 | 깨지는 지붕 | 반짝의 무대
 
-use std::f32::consts::{FRAC_PI_2, TAU};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use glam::{Quat, Vec2, Vec3};
 
-use crate::boss::{Arena, Boss, HazardKind, Prop, PropKind, TURN_TICKS, Touch};
+use crate::boss::{Arena, Beat, Boss, HazardKind, Prop, PropKind, Touch};
 use crate::castle::{DEPTH, Floor, Place, Wind, sees_enemy, walk};
 use crate::level::{Block, EnemyKind, Hook, Lesson, Level, Look, Sign, SwitchKind};
 use crate::rpg::{Element, Skill};
@@ -206,7 +206,7 @@ pub(crate) fn level() -> Level {
         coins,
         camps: camps.into(),
         winds: vec![Wind { pos: v(101.8, 0.0, 3.0), radius: 2.0, height: 14.0, group: Some(WIND), on: false }],
-        boss: Some(Boss::new(Place::Crystal, v(163.0, 1.7, 0.0), 1.4, 1600.0)),
+        boss: Some(Boss::new(Place::Crystal, v(163.0, 1.7, 0.0), 1.4, 2700.0)),
         ..floor.clone()
     };
     // 유리 상자의 뚜껑. 날던 2P가 빠지면 나올 수 없다. 저장이 벽을 순서로 가리키므로 맨 뒤에 둔다.
@@ -226,15 +226,56 @@ pub mod act {
     pub const MIRROR: u32 = 5;
     /// 꽃봉오리로 사람을 문다.
     pub const BUDS: u32 = 6;
+    /// 사람을 따라오다 멎는 광선. 수정 기둥이 받으면 깨지며 여왕에게 날아간다.
+    pub const BEAM: u32 = 7;
+    /// 한 칸을 비운 빛의 격자가 가로와 세로로 번갈아 켜진다.
+    pub const PRISM: u32 = 8;
+    /// 바닥에서 수정 창이 줄지어 솟는다. 비는 줄이 옮겨 간다.
+    pub const SPEAR: u32 = 9;
+    /// 무대 가운데서 돌며 몸에서 뻗은 빛줄기를 함께 돌린다.
+    pub const CAROUSEL: u32 = 10;
 }
 
-/// 단계마다 도는 동작. 새로 배울 것이 맨 앞에 온다.
-const PHASES: [&[u32]; 3] = [
-    &[act::DANCE, act::RAIN, act::PETALS],
-    &[act::TRICK, act::MIRROR, act::PETALS, act::DANCE, act::RAIN],
-    &[act::BUDS, act::MIRROR, act::RAIN, act::DANCE, act::TRICK, act::PETALS],
+/// 단계마다 도는 동작. 새로 배울 것이 맨 앞에 온다. 비틀거리게 할 수 있는 광선과 춤은 잇달아 두지 않는다.
+pub(crate) const PHASES: [&[Beat]; 10] = [
+    // 광선과 수정 기둥, 수정 창
+    &[&[(act::BEAM, 1)], &[(act::SPEAR, 1)], &[(act::PETALS, 2)], &[(act::BEAM, 2)], &[(act::RAIN, 2), (act::SPEAR, 1)], &[(act::BEAM, 1), (act::PETALS, 1)], &[(act::SPEAR, 2)]],
+    // 날아올라 춤춘다. 쏴서 떨어뜨린다.
+    &[&[(act::DANCE, 1)], &[(act::SPEAR, 2)], &[(act::BEAM, 2), (act::RAIN, 1)], &[(act::PETALS, 2)], &[(act::DANCE, 2)], &[(act::RAIN, 2), (act::SPEAR, 1)]],
+    // 빛의 격자
+    &[&[(act::PRISM, 1)], &[(act::SPEAR, 2), (act::PETALS, 1)], &[(act::DANCE, 1), (act::RAIN, 1)], &[(act::PRISM, 2)], &[(act::BEAM, 2), (act::PETALS, 1)], &[(act::PRISM, 1), (act::RAIN, 1)]],
+    // 가짜 둘
+    &[&[(act::TRICK, 1)], &[(act::PRISM, 2), (act::RAIN, 1)], &[(act::DANCE, 2)], &[(act::TRICK, 1), (act::PETALS, 1)], &[(act::BEAM, 2), (act::SPEAR, 1)], &[(act::SPEAR, 2)]],
+    // 도는 빛
+    &[&[(act::CAROUSEL, 1)], &[(act::SPEAR, 2), (act::RAIN, 1)], &[(act::TRICK, 1), (act::PETALS, 2)], &[(act::DANCE, 2), (act::PETALS, 1)], &[(act::CAROUSEL, 1), (act::RAIN, 1)], &[(act::BEAM, 2)]],
+    // 봉오리와 자리를 바꾸는 가짜
+    &[&[(act::BUDS, 1)], &[(act::TRICK, 2)], &[(act::DANCE, 2), (act::RAIN, 1)], &[(act::CAROUSEL, 1), (act::BUDS, 1)], &[(act::BEAM, 2), (act::BUDS, 1)], &[(act::PRISM, 2), (act::PETALS, 1)]],
+    // 떠 있다가 내리꽂는 꽃잎, 거꾸로 도는 빛
+    &[&[(act::PETALS, 3)], &[(act::CAROUSEL, 2), (act::RAIN, 1)], &[(act::DANCE, 2), (act::PETALS, 1)], &[(act::SPEAR, 3)], &[(act::TRICK, 2), (act::BUDS, 1)]],
+    // 두 갈래 광선이 격자와 겹친다
+    &[&[(act::BEAM, 3), (act::PRISM, 1)], &[(act::SPEAR, 3), (act::BUDS, 1)], &[(act::DANCE, 3)], &[(act::CAROUSEL, 2)], &[(act::TRICK, 2)]],
+    // 가짜도 꽃잎을 뿌린다
+    &[&[(act::TRICK, 3)], &[(act::PRISM, 3)], &[(act::DANCE, 3), (act::RAIN, 1)], &[(act::CAROUSEL, 2), (act::PETALS, 1)], &[(act::BEAM, 3)]],
+    // 모두 겹친다
+    &[&[(act::CAROUSEL, 3), (act::PETALS, 1)], &[(act::TRICK, 3), (act::PRISM, 1)], &[(act::DANCE, 3), (act::RAIN, 1), (act::BUDS, 1)], &[(act::RAIN, 3)]],
 ];
-const TRICK_TICKS: u32 = 340;
+
+/// 읽고 해야 할 것이 많은 만큼의 무게.
+#[cfg(test)]
+pub(crate) fn weight(act: u32) -> f32 {
+    match act {
+        act::PETALS | act::RAIN | act::BUDS => 1.5,
+        act::BEAM | act::SPEAR => 2.0,
+        act::DANCE | act::PRISM => 2.5,
+        _ => 3.0,
+    }
+}
+
+/// 가짜가 나타나 있는 가장 긴 틱.
+const TRICK_LIFE: u32 = 700;
+/// 세기마다 자리를 바꾸는 횟수와 한 번에 걸리는 틱. 그 앞에 진짜를 보여 주는 틱.
+const SHUFFLES: [(u32, u32); 3] = [(0, 1), (3, 46), (5, 38)];
+const SHOW: u32 = 60;
 /// 건드린 가짜가 부풀다가 터질 때까지의 틱.
 pub const SWELL: u32 = 45;
 const PILLAR_LIFE: u32 = 480;
@@ -243,8 +284,26 @@ pub(crate) const PILLAR_HP: f32 = 5.0;
 /// 수정이 되어 남는 비의 크기. 다른 비보다 크다.
 pub(crate) const SEED: f32 = 1.15;
 const SHARDS: f32 = 45.0;
-/// 소용돌이치는 꽃잎의 수, 크기, 초당 빠르기, 틱마다 휘는 각도. 크기로 곧게 나는 꽃잎과 가린다.
-const WHIRL: (u32, f32, f32, f32) = (11, 0.5, 7.5, 0.007);
+/// 꽃잎이 바닥을 스치듯 나는 높이.
+const SKIM: f32 = 0.9;
+/// 휘는 꽃잎의 초당 빠르기와 초당 휘는 각도.
+const CURVE: (f32, f32) = (7.5, 0.6);
+/// 빛줄기의 높이. 한 번 뛰면 넘는다.
+const LOW_LIGHT: f32 = 0.7;
+/// 사람을 겨누는 광선의 굵기. 다른 빛줄기와 이것으로 가린다. 켜지기 전 멎어 있는 틱과, 기둥이 깨지기까지 받아야 하는 틱.
+const AIMED: f32 = 0.42;
+const LOCK: u32 = 36;
+const CHARGE: u32 = 20;
+/// 춤추며 오가는 폭과 높이, 떨어뜨릴 때까지 맞혀야 하는 피해.
+const WALTZ: (f32, f32) = (8.0, 3.8);
+const GRIP: [f32; 3] = [100.0, 120.0, 140.0];
+/// 비틀거리는 가장 긴 틱.
+const DAZE: u32 = 100;
+/// 세기마다 한 번 건너가는 틱, 건너가는 횟수, 물결의 수와 빠르기.
+const PASS: [(u32, u32, u32, f32); 3] = [(130, 3, 1, 7.0), (210, 2, 2, 8.0), (210, 3, 2, 9.5)];
+/// 물결이 나갈 자리를 바닥에 알리는 틱과 물결 사이의 틱.
+const SWEEP: u32 = 44;
+const AGAIN: u32 = 80;
 const MIRROR_LIFE: u32 = 1200;
 const MIRROR_HP: f32 = 5.0;
 /// 거울 하나가 멈춰 있는 틱. 둘이면 이 안에 다른 사람이 나머지를 멈춘다.
@@ -257,22 +316,60 @@ pub const WILT: u32 = 74;
 const HOLD: u32 = 150;
 const HOLD_SOLO: u32 = 72;
 
-/// 사라졌다가 다시 나타나는 틱. 화난 뒤에는 서두른다.
+/// 사라졌다가 다시 나타나는 틱. 뒤로 갈수록 서두른다.
 pub fn blink(b: &Boss) -> u32 {
-    if b.rage() { 42 } else { 60 }
+    b.pause()
+}
+
+fn beats(b: &Boss) -> &'static [Beat] {
+    PHASES[b.phase.min(9) as usize]
 }
 
 /// 이번에 나타나서 할 동작.
 fn next(b: &Boss) -> u32 {
-    let turns = PHASES[(b.phase as usize).min(2)];
-    turns[(b.round / 2) as usize % turns.len()]
+    let beats = beats(b);
+    beats[b.beat as usize % beats.len()][0].0
 }
 
 /// 이번에 사라지면 나타날 자리. 미리 반짝여서 알린다. 여럿이면 하나만 진짜다. 화면을 가리지 않게 남쪽 끝은 비운다.
 pub fn spots(b: &Boss) -> Vec<Vec3> {
     let spots = [(-4.5, -2.5), (4.5, 0.5), (0.0, -4.0), (-5.0, 1.0), (5.0, -2.5)];
-    let all: &[(f32, f32)] = if next(b) == act::TRICK { &[(-5.5, -1.0), (0.0, -3.5), (5.5, -1.0)] } else { &spots[(b.round / 2) as usize % spots.len()..][..1] };
+    let all: &[(f32, f32)] = match next(b) {
+        act::TRICK => &[(-4.6, -0.5), (0.0, -2.6), (4.6, -0.5)],
+        act::CAROUSEL => &[(0.0, -0.5)],
+        _ => &spots[(b.round / 2) as usize % spots.len()..][..1],
+    };
     all.iter().map(|&(x, z)| b.home + Vec3::new(x, 0.0, z)).collect()
+}
+
+/// 진짜의 왕관이 반짝이는 때. 자리를 바꾸기 시작하면 꺼지고, 그다음은 눈으로 쫓아야 한다.
+pub fn tell(b: &Boss) -> bool {
+    b.act == act::TRICK && (b.level < 2 || b.ticks < SHOW)
+}
+
+/// 자리를 다 바꾼 뒤의 틱. 꽃잎을 뿌리려고 빛나는 때도 이것으로 센다.
+pub fn settled(b: &Boss) -> Option<u32> {
+    let (count, long) = SHUFFLES[b.level as usize - 1];
+    b.ticks.checked_sub(SHOW + count * (long + 10))
+}
+
+/// 춤추며 이번에 보낼 물결의 자리, 초당 가는 쪽, 양쪽으로 뻗은 만큼, 나갈 때가 가까운 정도. 바닥의 표시도 이것을 본다.
+pub fn sweep(b: &Boss) -> Option<(Vec3, Vec3, Vec3, f32)> {
+    let (long, passes, waves, speed) = PASS[b.level as usize - 1];
+    let t = b.ticks.checked_sub(30).filter(|t| b.act == act::DANCE && *t < long * passes)?;
+    let (pass, t) = (t / long, t % long);
+    let n = (0..waves).find(|n| (1..=SWEEP).contains(&(t + SWEEP).saturating_sub(100 + n * AGAIN)))?;
+    let side = side(b, pass);
+    // 센 물결은 비스듬히 온다. 더 기울이면 무대 끝에서 두 물결 사이에 내려설 틈이 없다.
+    let lean = Quat::from_rotation_y(if b.level == 3 { 0.15 - 0.3 * n as f32 } else { 0.0 });
+    let near = (t + SWEEP - 100 - n * AGAIN) as f32 / SWEEP as f32;
+    Some((b.home.with_y(0.0) + Vec3::X * side * WALTZ.0, lean * Vec3::X * -side * speed, lean * Vec3::Z * 7.5, near))
+}
+
+/// 춤추며 `pass`번째로 서는 쪽.
+fn side(b: &Boss, pass: u32) -> f32 {
+    // `beat`은 단계가 바뀌면 0이 되어 춤추는 도중에 알린 쪽이 뒤집힌다.
+    if (b.round / 2 + pass).is_multiple_of(2) { 1.0 } else { -1.0 }
 }
 
 /// `from`에서 `at` 쪽으로 꽃잎을 부채로 뿌린다.
@@ -284,15 +381,23 @@ pub(crate) fn fan(a: &mut Arena, from: Vec3, at: Vec3, count: u32, speed: f32) {
     }
 }
 
-/// 둘레로 퍼지며 휘어 도는 꽃잎. `gap`이면 `at`이 꽃잎 사이에 온다.
-fn whirl(a: &mut Arena, from: Vec3, at: Vec3, gap: bool) {
-    let (count, size, speed, bend) = WHIRL;
+/// 휘어 날아 `at`에 닿는 꽃잎. `side`가 어느 쪽으로 도는지다.
+fn curl(a: &mut Arena, from: Vec3, at: Vec3, side: f32) {
+    let (speed, bend) = CURVE;
     let to = (at - from).with_y(0.0);
     // 닿을 때까지 휘는 만큼 미리 틀어 겨눈다.
-    let lead = bend * to.length() / speed / DT / 2.0;
-    for n in 0..count {
-        let turn = (n as f32 + if gap { 0.5 } else { 0.0 }) * TAU / count as f32 - lead;
-        a.orb(from.with_y(0.9), Quat::from_rotation_y(turn) * to.normalize_or(Vec3::Z) * speed, size);
+    let lead = side * bend * to.length() / speed / 2.0;
+    a.orb(from.with_y(SKIM), Quat::from_rotation_y(-lead) * to.normalize_or(Vec3::Z) * speed, 0.45);
+    if let Some(h) = a.hazards.last_mut() {
+        h.turn = side * bend;
+    }
+}
+
+/// `at`에 떠 있다가 `wait`틱 뒤 사람에게 내리꽂는 꽃잎.
+fn hover(a: &mut Arena, at: Vec3, wait: u32) {
+    a.orb(at, Vec3::ZERO, 0.45);
+    if let Some(h) = a.hazards.last_mut() {
+        h.wait = wait;
     }
 }
 
@@ -310,8 +415,18 @@ pub(crate) fn land(a: &mut Arena) {
     a.land(PropKind::Pillar, 3, PILLAR_LIFE);
 }
 
-/// 비틀거리고 나면 하던 공격을 그만두고 사라진다. 비틀거리는 동안은 모습을 바꾸지 않는다.
-pub(crate) fn slump(b: &mut Boss) {
+/// 비틀거리면 부린 재주가 모두 꺼지고 바닥으로 내려온다. 정신이 들면 하던 공격을 그만두고 사라진다.
+pub(crate) fn slump(b: &mut Boss, a: &mut Arena) {
+    // 떨어진 한 번에 한 단계가 다 지나가지 않게 금방 정신을 차린다.
+    b.dazed = b.dazed.min(DAZE);
+    a.hazards.clear();
+    b.over.clear();
+    // 기둥에 맞아 떨어져도 격추할 수 있는 채로 남지 않는다.
+    b.fly(0.0);
+    // 진짜만 내려오면 들키므로 가짜도 함께 내려온다.
+    let fall = |y: f32| (b.home.y - y) * 0.12;
+    a.props.iter_mut().filter(|p| p.kind == PropKind::Double).for_each(|p| p.vel = Vec3::Y * fall(p.pos.y) / DT);
+    b.pos.y += fall(b.pos.y);
     if b.dazed == 1 && b.act != act::VANISH {
         b.act(act::VANISH);
     }
@@ -321,104 +436,296 @@ pub(crate) fn mirror(a: &mut Arena, x: f32) {
     a.prop(PropKind::Mirror, Vec3::new(x, 1.3, 0.0), 1.2, MIRROR_HP, MIRROR_LIFE);
 }
 
+/// 이미 나온 꽃잎과 광선을 한 틱 보낸다. 휘고, 떠 있다가 내리꽂고, 사람을 따라간다.
+fn glow(b: &mut Boss, a: &mut Arena) {
+    let prey = a.prey.clone();
+    for (n, h) in a.hazards.iter_mut().filter(|h| h.kind == HazardKind::Orb).enumerate() {
+        h.vel = Quat::from_rotation_y(h.turn * DT) * h.vel;
+        if h.wait > 0 && h.ticks == h.wait {
+            h.vel = (prey[n % prey.len()].with_y(SKIM) - h.pos).normalize_or(Vec3::NEG_Y) * 10.0;
+        }
+        if h.pos.y <= SKIM {
+            h.vel.y = 0.0;
+        }
+    }
+    let nearest = a.nearest(b.pos);
+    for (n, h) in a.hazards.iter_mut().filter(|h| h.size == AIMED && h.ticks + LOCK < h.wait).enumerate() {
+        // 둘째 갈래는 동료를 겨누고, 혼자면 옆에서 조여 온다.
+        let friend = prey.iter().copied().find(|&p| p != nearest);
+        let (at, turn) = if n == 0 { (nearest, 0.0) } else { (friend.unwrap_or(nearest), if friend.is_some() { 0.0 } else { 0.45 }) };
+        h.way = Quat::from_rotation_y(turn) * (at - h.pos).with_y(0.0).normalize_or(Vec3::Z) * h.way.length();
+    }
+    // 켜진 광선을 받은 기둥은 빛이 차오르다 깨져 여왕에게 날아간다.
+    let live: Vec<Vec3> = a.hazards.iter().filter(|h| h.size == AIMED && h.ticks >= h.wait && h.reach < 1.0).map(|h| h.pos + h.way * h.reach).collect();
+    let mut broke = false;
+    for p in a.props.iter_mut().filter(|p| p.kind == PropKind::Pillar && p.flung.is_none()) {
+        if live.iter().any(|end| (*end - p.pos).with_y(0.0).length() < p.size) {
+            p.down += 2;
+            if p.down >= CHARGE {
+                p.flung = Some(SHARDS);
+                broke = true;
+            }
+        }
+    }
+    if broke {
+        // 깨진 기둥이 빛을 가져가 뒤에 숨은 사람이 다치지 않는다.
+        a.hazards.retain(|h| h.size != AIMED);
+    }
+}
+
+/// 선 기둥이 모자라면 `spots`에 채워 심는다. 광선을 쓰는 동작에는 늘 가릴 곳이 있다.
+fn plant(a: &mut Arena, spots: &[Vec3]) {
+    for &at in &spots[a.count(PropKind::Pillar).min(spots.len())..] {
+        a.rock(at.clamp(Vec3::new(a.west + 2.5, 0.0, -4.5), Vec3::new(a.east - 2.5, 0.0, 4.5)), SEED, 30);
+    }
+}
+
+/// 무대에서 벌이는 동작의 한 틱. 몸으로 해도, 다른 동작에 겹쳐도 같다. 끝났으면 `true`.
+fn cast(b: &Boss, a: &mut Arena, act: u32, level: u32, t: u32) -> bool {
+    let prey = a.nearest(b.pos);
+    let n = level as usize - 1;
+    let (wide, flip) = (a.east - a.west, b.beat.is_multiple_of(2));
+    match act {
+        act::PETALS if level == 1 => {
+            // 양쪽으로 번갈아 휘는 줄기
+            if t > 40 && t <= 140 && t.is_multiple_of(10) {
+                curl(a, b.pos, prey, if t % 80 < 40 { 1.0 } else { -1.0 });
+            }
+            t > 180
+        }
+        act::PETALS if level == 2 => {
+            // 한쪽 끝에서 내려와 물결치며 건너가는 띠
+            if t >= 30 && t < 30 + 14 * 14 && (t - 30).is_multiple_of(14) {
+                let (from, way) = if flip { (a.west + 0.8, 1.0) } else { (a.east - 0.8, -1.0) };
+                a.orb(Vec3::new(from, 4.8, ((t - 30) as f32 / 26.0).sin() * 5.0), Vec3::new(way * 6.2, -7.0, 0.0), 0.45);
+            }
+            t > 300
+        }
+        act::PETALS => {
+            // 머리 위에 부채로 떠 있다가 하나씩 내리꽂는다.
+            if t > 10 && t <= 60 && t.is_multiple_of(5) {
+                let k = t / 5 - 3;
+                let turn = PI * (k as f32 + 0.5) / 10.0;
+                hover(a, b.pos.with_y(4.2) + Vec3::new(turn.cos() * 3.4, turn.sin() * 1.8, 0.0), 60 + k * 9);
+            }
+            t > 240
+        }
+        act::RAIN => {
+            let (every, count) = [(20, 6), (18, 7), (15, 8)][n];
+            if t > 30 && t <= 30 + every * count && (t - 30).is_multiple_of(every) {
+                let k = (t - 30) / every;
+                // 센 비는 모두를 쫓는다.
+                let chased = if level == 3 { a.prey.clone() } else { vec![prey] };
+                chased.into_iter().for_each(|at| a.rock(at, 0.9, 52));
+                // 달아날 길 하나는 늘 남도록 쫓는 비 말고는 한 줄로만 내린다.
+                let size = if k % 3 == 2 { SEED } else { 0.9 };
+                let z = if flip != (level > 1 && k % 2 == 0) { 3.5 } else { -3.5 };
+                a.rock(Vec3::new(a.west + 2.5 + k as f32 * (wide - 5.6) / 6.0 % (wide - 5.0), 0.0, z), size, 52);
+            }
+            t > 60 + every * count
+        }
+        act::BUDS => {
+            let (every, count) = [(80, 2), (70, 3), (62, 4)][n];
+            if t % every == 20 && t < every * count + 20 {
+                bud(a, t / every);
+            }
+            t > every * count + 50
+        }
+        act::BEAM => {
+            let shots = [2, 3, 2][n];
+            if t == 1 {
+                // 사람과 여왕 사이에서 조금 비켜난 곳. 그 뒤로 돌아가면 광선을 꾈 수 있다.
+                let to = (prey - b.pos).with_y(0.0);
+                let far = to.length().max(5.5) * 0.55;
+                let way = to.normalize_or(Vec3::NEG_X);
+                let off = way.cross(Vec3::Y) * 2.4;
+                plant(a, &[b.pos + way * far + if prey.z * off.z > 0.0 { -off } else { off }]);
+            }
+            if t % 145 == 50 && t < 145 * shots {
+                for _ in 0..if level == 3 { 2 } else { 1 } {
+                    a.beam(b.pos.with_y(LOW_LIGHT), (prey - b.pos).with_y(0.0).normalize_or(Vec3::Z) * wide, 0.0, 78, 118);
+                    if let Some(h) = a.hazards.last_mut() {
+                        h.size = AIMED;
+                    }
+                }
+            }
+            t > 145 * shots + 30
+        }
+        act::PRISM => {
+            let (waves, wait) = [(2, 64), (3, 58), (4, 52)][n];
+            let every = wait + 34;
+            if t % every == 10 && t < every * waves {
+                let k = t / every;
+                if k.is_multiple_of(2) == flip {
+                    for lane in (0..6).filter(|&lane| lane != (k * 2 + b.beat) % 6) {
+                        a.beam(Vec3::new(a.west + 0.2, LOW_LIGHT, lane as f32 * 2.2 - 5.5), Vec3::X * (wide - 0.4), 0.0, wait, wait + 20);
+                    }
+                } else {
+                    // 빈칸은 사람에게서 한 칸 옆이다.
+                    let gap = ((prey.x - a.west - 1.7) / 2.6).round() as i32 + if flip { 1 } else { -1 };
+                    for lane in (0..((wide - 1.7) / 2.6) as i32 + 1).filter(|&lane| lane != gap) {
+                        a.beam(Vec3::new(a.west + 1.7 + lane as f32 * 2.6, LOW_LIGHT, -6.6), Vec3::Z * 13.2, 0.0, wait, wait + 20);
+                    }
+                }
+            }
+            t > every * waves + 10
+        }
+        act::SPEAR => {
+            let every = [17, 15, 13][n];
+            let rows = ((wide - 3.0) / 2.6) as u32 + 1;
+            if t > 10 && (t - 10).is_multiple_of(every) && (t - 10) / every <= rows {
+                let row = (t - 10) / every - 1;
+                // 비는 줄은 한 칸씩 오간다. 센 창은 양쪽 끝에서 함께 온다.
+                let safe = [0, 1, 2, 3, 2, 1][((row / 2 + b.beat) % 6) as usize];
+                for east in [false, true].into_iter().filter(|&east| level == 3 || east != flip) {
+                    let along = 1.8 + row as f32 * 2.6;
+                    let x = if east { a.east - along } else { a.west + along };
+                    for lane in (0..4).filter(|&lane| lane != safe && (level > 1 || lane != (safe + 1) % 4)) {
+                        a.beam(Vec3::new(x, 0.0, lane as f32 * 3.3 - 4.95), Vec3::Y * 2.2, 0.0, 50, 68);
+                        if let Some(h) = a.hazards.last_mut() {
+                            h.size = 0.7;
+                        }
+                    }
+                }
+            }
+            t > 80 + every * rows
+        }
+        _ => true,
+    }
+}
+
+/// 두 갈래에서 네 갈래의 빛을 함께 돌린다. 센 빛은 도중에 멎었다가 거꾸로 돈다.
+fn carousel(b: &mut Boss, a: &mut Arena, prey: Vec3) -> bool {
+    let (count, speed, long) = [(2, 0.5, 210), (3, 0.5, 300), (4, 0.5, 340)][b.level as usize - 1];
+    let t = b.ticks;
+    if t == 1 {
+        plant(a, &[b.home + Vec3::new(-5.5, 0.0, 2.6), b.home + Vec3::new(5.5, 0.0, 2.6)]);
+    }
+    if t == 20 {
+        let to = (prey - b.pos).with_y(0.0).normalize_or(Vec3::Z) * 15.0;
+        for n in 0..count {
+            // 사람은 두 갈래의 한가운데에서 시작한다.
+            let turn = Quat::from_rotation_y((n as f32 + 0.5) * TAU / count as f32);
+            a.beam(b.pos.with_y(LOW_LIGHT), turn * to, speed, 66, 66 + long);
+        }
+    }
+    let half = 86 + long / 2;
+    let turn = match t {
+        _ if b.level == 1 || t < half => speed,
+        _ if t < half + 40 => 0.0,
+        _ => -speed,
+    };
+    let at = b.pos;
+    for h in a.hazards.iter_mut().filter(|h| h.kind == HazardKind::Beam && (h.pos - at).with_y(0.0).length() < 0.1) {
+        h.turn = turn;
+    }
+    let spin = t as f32 * 0.1;
+    b.facing = Vec3::new(spin.cos(), 0.0, spin.sin());
+    t > 100 + long
+}
+
+/// 가짜와 자리를 바꾸고, 다 바꾸면 꽃잎을 뿌린다. 가짜를 다 없애거나 때가 되면 끝난다.
+fn trick(b: &mut Boss, a: &mut Arena, prey: Vec3) -> bool {
+    if b.level < 2 {
+        b.face(prey);
+    } else {
+        // 가짜처럼 화면 쪽만 봐서 몸을 돌린 쪽으로 들키지 않는다.
+        b.facing = Vec3::Z;
+    }
+    let (count, long) = SHUFFLES[b.level as usize - 1];
+    let every = long + 10;
+    let since = b.ticks.saturating_sub(SHOW);
+    let (k, s) = (since / every, since % every);
+    let swap = b.ticks > SHOW && k < count && (1..=long).contains(&s);
+    let rise = if swap { (s as f32 / long as f32 * PI).sin() * 2.8 } else { 0.0 };
+    let double = |p: &&mut Prop| p.kind == PropKind::Double;
+    if swap && s == 1 {
+        // 짝은 처음에 한 번만 고른다. 도중에 맞거나 가짜가 터지거나 싸우던 사람이 쓰러져도 바뀌지 않는다.
+        let live = a.props.iter().filter(|p| p.kind == PropKind::Double && p.hp > 0.0).count().max(1);
+        let pick = (k + b.hp as u32) as usize % live;
+        a.props.iter_mut().filter(double).for_each(|p| p.down = 0);
+        a.props.iter_mut().filter(double).filter(|p| p.hp > 0.0).skip(pick).take(1).for_each(|p| p.down = TRICK_LIFE);
+    }
+    b.pos.y = b.home.y;
+    for p in a.props.iter_mut().filter(double) {
+        p.vel = Vec3::ZERO;
+        if swap && p.down > 0 {
+            // 머리 위로 떠올라 서로의 둘레를 반 바퀴 돈다.
+            let middle = (p.pos + b.pos).with_y(0.0) / 2.0;
+            let turn = Quat::from_rotation_y(PI / long as f32);
+            let to = middle + turn * (p.pos.with_y(0.0) - middle);
+            p.vel = (to.with_y(b.home.y + rise) - p.pos) / DT;
+            b.pos = (middle + turn * (b.pos.with_y(0.0) - middle)).with_y(b.home.y + rise);
+        }
+    }
+    let doubles = a.count(PropKind::Double);
+    let calm = settled(b);
+    if calm.is_some_and(|t| t % 90 == 70) {
+        // 진짜의 꽃잎은 양쪽에서 휘어 와 만난다.
+        [1.0, -1.0].into_iter().for_each(|side| curl(a, b.pos, prey, side));
+    }
+    if b.level == 3 && calm.is_some_and(|t| t % 90 == 30) {
+        // 센 속임수에서는 가짜도 머리 위에 한 장을 띄웠다가 진짜와 함께 내리꽂는다.
+        let fakes: Vec<Vec3> = a.props.iter().filter(|p| p.kind == PropKind::Double && p.hp > 0.0).map(|p| p.pos).collect();
+        fakes.into_iter().for_each(|at| hover(a, at.with_y(4.2), 40));
+    }
+    let done = calm.is_some_and(|t| t > 280) || b.ticks > SHOW && doubles == 0;
+    if done {
+        a.props.iter_mut().filter(|p| p.kind == PropKind::Double).for_each(|p| p.life = 0);
+    }
+    done
+}
+
+/// 날아올라 양쪽을 오가며 물결을 보낸다. 다 추거나 맞아 떨어질 때까지다.
+fn waltz(b: &mut Boss, a: &mut Arena) -> bool {
+    let (long, passes, ..) = PASS[b.level as usize - 1];
+    if b.ticks == 20 {
+        b.fly(GRIP[b.level as usize - 1]);
+    }
+    let spin = b.ticks as f32 * 0.2;
+    b.facing = Vec3::new(spin.cos(), 0.0, spin.sin());
+    let pass = (b.ticks.saturating_sub(30) / long).min(passes - 1);
+    let goal = b.home + Vec3::new(side(b, pass) * WALTZ.0, WALTZ.1 + (b.ticks as f32 * 0.07).sin() * 0.2, -1.0);
+    b.pos.y += (goal.y - b.pos.y) * 0.08;
+    b.pos = b.pos.move_towards(goal.with_y(b.pos.y), 0.24);
+    if let Some((at, vel, half, near)) = sweep(b)
+        && near >= 1.0
+    {
+        a.wave(at, vel, half);
+    }
+    let done = b.ticks > 30 + long * passes;
+    if done {
+        b.fly(0.0);
+    }
+    done
+}
+
 /// 자리를 옮길 때마다 단계의 동작을 차례로 쓴다. 앞에서 만든 것이 남아 다음 동작과 겹친다.
 pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
     let prey = a.nearest(b.pos);
-    let rage = b.rage();
-    if b.act == act::VANISH && b.ticks == 1 && b.shield >= TURN_TICKS {
-        // 단계가 바뀌면 그 단계의 첫 동작부터 보인다.
-        b.round = 0;
-    }
-    b.guard = a.count(PropKind::Mirror) > 0;
     land(a);
-    for petal in a.hazards.iter_mut().filter(|h| h.kind == HazardKind::Orb && h.size == WHIRL.1) {
-        petal.vel = Quat::from_rotation_y(WHIRL.3) * petal.vel;
-    }
+    glow(b, a);
     let burst: Vec<Vec3> = a.props.iter().filter(|p| p.kind == PropKind::Double && p.hp <= 0.0 && p.ticks + 1 == p.life).map(|p| p.pos).collect();
     for at in burst {
         let to = a.nearest(at);
         fan(a, at, to, 4, 7.0);
     }
-    match b.act {
-        act::PETALS => {
-            b.face(prey);
-            let beat = if rage { 24 } else { 32 };
-            let waves = if rage { 3 } else { 2 };
-            if b.ticks > beat && b.ticks.is_multiple_of(beat) && b.ticks / beat <= waves + 1 {
-                // 다음 물결은 앞 물결의 틈으로 날아간다.
-                whirl(a, b.pos, prey, (b.ticks / beat) % 2 == 1);
-            }
-            if b.ticks > beat * (waves + 2) {
-                b.act(act::VANISH);
-            }
+    for l in b.layers() {
+        if cast(b, a, l.act, l.level, l.ticks) {
+            b.over.retain(|o| o.act != l.act);
         }
-        act::RAIN => {
-            b.face(prey);
-            b.pos.y = (b.pos.y + 0.03).min(b.home.y + 1.0);
-            let every = if rage { 15 } else { 20 };
-            if b.ticks > 30 && b.ticks <= 30 + every * 6 && (b.ticks - 30).is_multiple_of(every) {
-                a.rock(prey, 0.9, 52);
-                // 달아날 길 하나는 늘 남도록 쫓는 비 말고는 한 줄로만 내린다.
-                let n = (b.ticks - 30) / every;
-                let size = if n % 3 == 2 { SEED } else { 0.9 };
-                a.rock(Vec3::new(a.west + 2.5 + n as f32 * 3.4, 0.0, if b.round % 4 < 2 { 3.5 } else { -3.5 }), size, 52);
-            }
-            if b.ticks > 60 + every * 6 {
-                b.act(act::VANISH);
-            }
-        }
-        act::DANCE => {
-            // 빙글빙글 돌며 무대 가운데를 한 바퀴 돌고, 발을 구를 때마다 고리를 퍼뜨린다.
-            let spin = b.ticks as f32 * 0.2;
-            b.facing = Vec3::new(spin.cos(), 0.0, spin.sin());
-            let turn = b.ticks as f32 * 0.03;
-            b.pos = b.pos.move_towards(b.home + Vec3::new(turn.cos() * 4.0, 0.0, turn.sin() * 2.5 - 1.0), 0.09);
-            let beat = if rage { 40 } else { 55 };
-            if b.ticks.is_multiple_of(beat) && b.ticks / beat <= 3 {
-                a.ring(b.pos.with_y(0.0), 8.0);
-            }
-            if b.phase == 2 && b.ticks % beat == beat / 2 && b.ticks / beat < 3 {
-                bud(a, b.ticks / beat);
-            }
-            if b.ticks > beat * 3 + 40 {
-                b.act(act::VANISH);
-            }
-        }
-        act::TRICK => {
-            // 꽃잎은 진짜만 뿌린다.
-            b.face(prey);
-            if b.ticks % 90 == 70 {
-                fan(a, b.pos, prey, 3, 8.0);
-            }
-            if b.ticks > TRICK_TICKS || b.ticks > 60 && a.count(PropKind::Double) == 0 {
-                a.props.iter_mut().filter(|p| p.kind == PropKind::Double).for_each(|p| p.life = 0);
-                b.act(act::VANISH);
-            }
-        }
-        act::MIRROR => {
-            b.face(prey);
-            if b.ticks == 1 && !b.guard {
-                [a.west + 3.0, a.east - 3.0].into_iter().for_each(|x| mirror(a, x));
-            }
-            if b.ticks > 70 {
-                b.act(act::VANISH);
-            }
-        }
-        act::BUDS => {
-            b.face(prey);
-            if b.ticks % 80 == 20 && b.ticks < 260 {
-                bud(a, b.ticks / 80);
-            }
-            if b.ticks > 290 {
-                b.act(act::VANISH);
-            }
-        }
-        _ => {
+    }
+    let done = match b.act {
+        act::VANISH => {
             b.face(prey);
             let gone = blink(b);
             if b.ticks == 1 {
                 // 비틀거려 속임수가 끊겨도 가짜가 남아 다음 자리와 겹치지 않게 한다.
                 a.props.iter_mut().filter(|p| p.kind == PropKind::Double).for_each(|p| p.life = 0);
+            }
+            if b.ticks < gone {
+                // 사라지는 동안 단계가 바뀌면 알린 자리와 나타날 자리가 달라진다.
+                b.shield = b.shield.max(2);
             }
             if b.ticks == gone {
                 let mut spots = spots(b);
@@ -427,17 +734,37 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
                 // 사이를 가로지르지 않고 새 자리에서 피어난다.
                 b.prev_pos = b.pos;
                 for at in spots {
-                    a.prop(PropKind::Double, at, 1.2, 1.0, TRICK_TICKS * 2);
+                    // 남은 체력이 같아야 화난 얼굴까지 닮는다.
+                    a.prop(PropKind::Double, at, 1.2, b.hp / b.max, TRICK_LIFE);
                 }
             }
             if b.ticks > gone + 25 {
-                b.act(next(b));
+                b.begin(beats(b));
             }
+            false
         }
+        act::DANCE => waltz(b, a),
+        act::TRICK => trick(b, a, prey),
+        act::CAROUSEL => carousel(b, a, prey),
+        act => {
+            b.face(prey);
+            cast(b, a, act, b.level, b.ticks)
+        }
+    };
+    // 단계가 바뀌면 하던 것을 접고 새 동작부터 보인다. 날고 있으면 떨어뜨릴 때까지 기다려 준다.
+    let stale = b.beat == 0 && !matches!(b.act, act::VANISH | act::DANCE);
+    if stale {
+        b.over.clear();
+        a.hazards.retain(|h| h.kind != HazardKind::Beam);
     }
-    let float = b.home.y + (b.ticks as f32 * 0.07).sin() * 0.15;
-    if b.act != act::RAIN {
-        b.pos.y += (float - b.pos.y) * 0.1;
+    // 겹친 것이 다 끝나야 자리를 옮긴다.
+    if stale || done && b.over.is_empty() {
+        b.act(act::VANISH);
+    }
+    // 높은 데서 끝났으면 그대로 사라져 밑에 선 사람을 덮치지 않는다.
+    if !matches!(b.act, act::DANCE | act::TRICK) && !(b.act == act::VANISH && b.ticks < blink(b) && b.pos.y > b.home.y + 0.5) {
+        let high = b.home.y + (b.ticks as f32 * 0.07).sin() * 0.15 + if b.act == act::RAIN { 1.0 } else { 0.0 };
+        b.pos.y += (high - b.pos.y) * 0.1;
     }
 }
 
@@ -489,6 +816,22 @@ pub(crate) fn aid(w: &World, i: usize, boss: &Boss) -> Option<(Vec3, bool)> {
         return Some((bud.pos, true));
     }
     let away = |q: &Prop| (p.pos - q.pos).with_y(0.0);
+    if boss.kind == Place::Crystal {
+        // 겨누는 광선은 기둥 뒤에서 받고, 곧 켜질 빛에서는 비킨다.
+        let aimed = floor.hazards.iter().find(|h| h.size == AIMED);
+        if let Some(pillar) = of(PropKind::Pillar).find(|q| aimed.is_some() && q.flung.is_none() && (q.pos - boss.pos).with_y(0.0).length() > 2.5) {
+            return Some((pillar.pos + (pillar.pos - boss.pos).with_y(0.0).normalize_or(Vec3::Z) * 2.2, false));
+        }
+        // 여왕이 피어날 자리에서도 물러난다.
+        let bloom = if boss.act == act::VANISH && boss.ticks < blink(boss) { spots(boss) } else { vec![] };
+        if let Some(at) = bloom.into_iter().find(|&at| (p.pos - at).with_y(0.0).length() < 3.5) {
+            return Some((p.pos + (p.pos - at).with_y(0.0).normalize_or(Vec3::Z) * 3.0, false));
+        }
+        let near = floor.hazards.iter().filter(|h| h.kind == HazardKind::Beam && h.turn == 0.0 && h.ticks < h.life).map(|h| (h.gap(p.pos).with_y(0.0), h.size + 0.9));
+        if let Some((gap, _)) = near.filter(|(gap, wide)| gap.length() < *wide).min_by(|a, b| a.0.length().total_cmp(&b.0.length())) {
+            return Some((p.pos + gap.normalize_or(Vec3::Z) * 2.0, false));
+        }
+    }
     if let Some(bud) = of(PropKind::Bud).find(|q| q.holds.is_none() && away(q).length() < 2.4) {
         return Some((p.pos + away(bud).normalize_or((boss.home - p.pos).with_y(0.0).normalize_or(Vec3::Z)) * 3.0, false));
     }
@@ -513,7 +856,17 @@ pub(crate) fn hint(b: &Boss, props: &[Prop]) -> Option<&'static str> {
     } else if any(PropKind::Mirror, |_| true) {
         Some("양쪽 끝의 빛나는 거울을 멈춰라")
     } else if b.act == act::TRICK {
-        Some("왕관을 쓴 여왕이 진짜다")
+        Some(if b.level < 2 { "왕관이 반짝이는 여왕이 진짜다" } else { "바뀌는 자리를 쫓아 진짜를 쳐라" })
+    } else if b.kind == Place::Crystal && b.grip > 0.0 {
+        Some("춤추는 여왕을 쏴 떨어뜨려라")
+    } else if b.kind == Place::Crystal && b.act == act::BEAM && any(PropKind::Pillar, |p| p.flung.is_none()) {
+        Some("기둥 뒤로 가 광선을 꾀어라")
+    } else if b.kind == Place::Crystal && b.act == act::CAROUSEL {
+        Some("도는 빛을 넘거나 기둥 뒤로")
+    } else if b.kind == Place::Crystal && b.act == act::PRISM {
+        Some("빛줄기 사이의 빈칸에 서라")
+    } else if b.kind == Place::Crystal && b.act == act::SPEAR {
+        Some("창이 솟지 않는 줄로 피해라")
     } else {
         any(PropKind::Pillar, |p| p.flung.is_none()).then_some("수정 기둥을 대시로 깨라")
     }
@@ -664,8 +1017,8 @@ mod tests {
         for (players, story) in [(1, false), (2, false), (1, true), (2, true)] {
             let mut w = greenhouse(players);
             w.story = story;
-            assert!(finish(&mut w, 60 * 300).is_some(), "{players}인 {:?}", at(&w));
-            assert!(w.faints < 4, "{}", w.faints);
+            assert!(finish(&mut w, 60 * 420).is_some(), "{players}인 {:?}", at(&w));
+            assert!(w.faints < 6 * players as u32, "{}", w.faints);
             assert!(w.party.cleared.contains(&Place::Crystal));
             println!("{players}인 {:.1}초, 추락 {}, 기절 {}", w.finished.unwrap() as f32 / 60.0, w.falls, w.faints);
         }
@@ -682,7 +1035,7 @@ mod tests {
                     let mut again = World::new(level());
                     assert!(again.restore(&w.save()));
                     (0..players).for_each(|i| again.join(i));
-                    if finish(&mut again, 60 * 240).is_none() {
+                    if finish(&mut again, 60 * 420).is_none() {
                         stuck.push(format!("{players}인 {}틱 {:?} -> {:?}", w.tick, at(&w), at(&again)));
                     }
                 }
@@ -797,7 +1150,7 @@ mod tests {
             w.party.own(weapon);
             w.heroes[0].weapon = weapon;
             (0..late).for_each(|_| w.step([Input::default(); 2]));
-            assert!(finish(&mut w, 60 * 300).is_some(), "{weapon} {late} {:?}", at(&w));
+            assert!(finish(&mut w, 60 * 420).is_some(), "{weapon} {late} {:?}", at(&w));
         }
     }
 
@@ -812,10 +1165,32 @@ mod tests {
         w.step(STILL);
         let b = queen(&mut w);
         b.phase = phase as u32;
-        b.hp = b.max * [1.0, 0.6, 0.3][phase];
+        b.hp = b.max * if phase == 0 { 1.0 } else { b.turns()[phase - 1] };
         b.shield = 0;
         b.act(act);
+        b.beat = u32::from(act != act::VANISH);
         w
+    }
+
+    /// 여왕이 아무것도 하지 않는 한 틱.
+    fn idle(w: &mut World, inputs: [Input; 2]) {
+        let b = queen(w);
+        (b.act, b.ticks) = (act::VANISH, 1);
+        w.step(inputs);
+    }
+
+    /// 원소 도둑이 세우는 것과 같은 거울 한 쌍으로 지키는 여왕.
+    fn mirrored(who: &[usize]) -> World {
+        let mut w = stage(3, who, act::VANISH);
+        yard(&mut w, |a| [a.west + 3.0, a.east - 3.0].into_iter().for_each(|x| mirror(a, x)));
+        queen(&mut w).guard = true;
+        w
+    }
+
+    /// 무대에 바로 무언가를 놓는다. 사람은 서쪽에 하나 있는 것으로 친다.
+    fn yard(w: &mut World, put: impl FnOnce(&mut Arena)) {
+        let floor = w.level.floor_mut();
+        put(&mut Arena { prey: vec![Vec3::new(156.0, 0.5, 0.0)], hazards: &mut floor.hazards, props: &mut floor.props, solo: true, push: Vec3::ZERO, west: 150.0, east: 176.0 });
     }
 
     fn queen(w: &mut World) -> &mut Boss {
@@ -833,9 +1208,7 @@ mod tests {
     }
 
     fn give(w: &mut World, kind: PropKind, pos: Vec3, size: f32, hp: f32, life: u32) {
-        let floor = w.level.floor_mut();
-        let mut a = Arena { prey: vec![], hazards: &mut floor.hazards, props: &mut floor.props, solo: true, push: Vec3::ZERO, west: 150.0, east: 176.0 };
-        a.prop(kind, pos, size, hp, life);
+        yard(w, |a| a.prop(kind, pos, size, hp, life));
     }
 
     /// `i`만 누른다.
@@ -902,10 +1275,9 @@ mod tests {
         for who in SOLO_AND_DUO {
             for weapon in [0, FLAME] {
                 let i = who[0];
-                let mut w = stage(1, who, act::VANISH);
+                let mut w = stage(3, who, act::VANISH);
                 w.party.own(weapon);
                 w.heroes[i].weapon = weapon;
-                queen(&mut w).round = 0;
                 while queen(&mut w).act != act::TRICK {
                     w.step(STILL);
                 }
@@ -931,15 +1303,13 @@ mod tests {
     #[test]
     fn both_mirrors_break_the_guard() {
         for (who, late, broken) in [(&[0][..], 700, true), (&[1], 700, true), (&[0], 730, false), (&[0, 1], 170, true), (&[0, 1], 190, false)] {
-            let mut w = stage(1, who, act::MIRROR);
-            (0..3).for_each(|_| w.step(STILL));
-            assert!(queen(&mut w).guard && count(&w, PropKind::Mirror) == 2);
+            let mut w = mirrored(who);
             let first = who[0];
             w.touch(0, Touch::Dash, first);
             for _ in 0..late {
                 // 이 시험은 시간만 본다.
                 w.heroes.iter_mut().for_each(|h| h.hp = 100.0);
-                w.step(STILL);
+                idle(&mut w, STILL);
             }
             let n = w.level.floor_mut().props.iter().position(|p| p.kind == PropKind::Mirror && p.pos.x > 163.0).unwrap();
             w.touch(n, Touch::Hook, who[who.len() - 1]);
@@ -952,20 +1322,19 @@ mod tests {
     fn mirrors_stop_by_dash_hook_or_bubbles_and_fade_by_themselves() {
         for i in 0..2 {
             for (from, input) in [(3.0, Input { dash: true, ..Default::default() }), (8.0, Input { special: true, ..Default::default() }), (8.0, Input { attack: true, ..Default::default() })] {
-                let mut w = stage(1, &[i], act::MIRROR);
-                (0..3).for_each(|_| w.step(STILL));
+                let mut w = mirrored(&[i]);
                 put(&mut w, i, Vec3::new(153.0 + from, 0.5, 0.0), Vec3::NEG_X);
                 let stopped = |w: &World| w.level.floor.as_ref().unwrap().props.iter().any(|p| p.down > 0);
-                let took = (0..110).take_while(|_| { w.step(press(i, input)); !stopped(&w) }).count();
+                let took = (0..110).take_while(|_| { idle(&mut w, press(i, input)); !stopped(&w) }).count();
                 assert!(took < 110, "{i} {input:?}");
             }
         }
-        let mut w = stage(1, &[0], act::MIRROR);
+        let mut w = mirrored(&[0]);
         for _ in 0..MIRROR_LIFE + 5 {
             w.heroes[0].hp = 100.0;
-            w.step(STILL);
+            idle(&mut w, STILL);
         }
-        assert!(!queen(&mut w).guard);
+        assert_eq!(count(&w, PropKind::Mirror), 0);
     }
 
     /// 물 때까지 1초가 있어 걸어서 피하고, 물리면 동료가 바로 구하거나 저절로 열린다. 물린 동안에는 다치지 않는다.
@@ -976,11 +1345,9 @@ mod tests {
         for (who, longest) in [(&[0][..], HOLD_SOLO), (&[1], HOLD_SOLO), (&[0, 1], HOLD)] {
             let i = who[0];
             for flee in [true, false] {
-                let mut w = stage(2, who, act::MIRROR);
-                (0..75).for_each(|_| w.step(STILL));
+                let mut w = stage(6, who, act::VANISH);
                 put(&mut w, 1, Vec3::new(170.0, 0.5, 5.0), Vec3::X);
                 put(&mut w, i, here, Vec3::X);
-                w.step(STILL);
                 give(&mut w, PropKind::Bud, here, 0.9, 1.0, WILT);
                 let mut time = 0;
                 for t in 0..300 {
@@ -989,16 +1356,14 @@ mod tests {
                     if shut {
                         // 물린 사람 위로 고리가 지나가게 한다.
                         let hp = w.heroes[i].hp;
-                        let floor = w.level.floor_mut();
-                        let mut a = Arena { prey: vec![], hazards: &mut floor.hazards, props: &mut floor.props, solo: true, push: Vec3::ZERO, west: 150.0, east: 176.0 };
-                        a.ring(here.with_y(0.0), 8.0);
-                        w.step(STILL);
+                        yard(&mut w, |a| a.ring(here.with_y(0.0), 8.0));
+                        idle(&mut w, STILL);
                         assert_eq!(w.heroes[i].hp, hp);
                         time += 1;
                     } else {
                         // 알아차리는 데 0.3초를 준다.
                         let go = if flee && t > 18 { walk(&w, i, here - Vec3::Z * 5.0) } else { Vec2::ZERO };
-                        w.step(press(i, Input { stick: go, ..Default::default() }));
+                        idle(&mut w, press(i, Input { stick: go, ..Default::default() }));
                     }
                 }
                 assert_eq!(time > 0, !flee, "{who:?}");
@@ -1008,61 +1373,254 @@ mod tests {
         // 동료의 방울은 놓아주고, 물린 사람의 방울은 듣지 않는다.
         for (friend, free) in [(1, true), (0, false)] {
             for how in [Touch::Dash, Touch::Bubble(10.0, None)] {
-                let mut w = stage(2, &[0, 1], act::MIRROR);
+                let mut w = stage(6, &[0, 1], act::VANISH);
                 give(&mut w, PropKind::Bud, here, 0.9, 1.0, 300);
                 let bud = &mut w.level.floor_mut().props[0];
                 bud.ticks = BITE;
                 w.touch(0, Touch::Bump, 0);
                 assert!(held(&w));
                 w.touch(0, how, friend);
-                w.step(STILL);
+                idle(&mut w, STILL);
                 assert_eq!(held(&w), !free);
             }
         }
     }
 
+    /// 열 단계가 저마다 정해 둔 첫 동작부터 보이고, 도움말은 화면에 들어간다.
     #[test]
     fn hints_fit_the_screen_and_every_phase_starts_with_its_own_trick() {
-        for (phase, first) in [act::DANCE, act::TRICK, act::BUDS].into_iter().enumerate() {
-            let mut w = crate::boss::tests::arena(Place::Crystal, phase, &[0]);
-            if phase > 0 {
-                w.step(STILL);
+        for (phase, beats) in PHASES.iter().enumerate() {
+            let mut w = stage(phase, &[0], act::VANISH);
+            let mut seen = vec![];
+            for _ in 0..1500 {
                 put(&mut w, 0, Vec3::new(156.0, 0.5, 5.0), Vec3::X);
-                w.step(STILL);
-                let b = queen(&mut w);
-                b.act(act::RAIN);
-                b.hp -= 2.0;
-            }
-            let mut seen = act::VANISH;
-            for _ in 0..300 {
-                put(&mut w, 0, Vec3::new(156.0, 0.5, 5.0), Vec3::X);
+                w.heroes[0].hp = 100.0;
                 w.step(STILL);
                 let floor = w.level.floor_mut();
                 let b = floor.boss.as_ref().unwrap();
                 assert!(hint(b, &floor.props).is_none_or(|h| h.chars().count() <= 22));
-                if seen == act::VANISH && b.phase == phase as u32 {
-                    seen = b.act;
+                if b.act != act::VANISH && b.ticks == 1 {
+                    let over = b.over.iter().map(|l| (l.act, l.level));
+                    seen.push([(b.act, b.level)].into_iter().chain(over).collect::<Vec<_>>());
                 }
             }
-            assert_eq!(seen, first, "{phase}");
+            // 처음 두 동작은 새로 나온 것부터 차례대로다.
+            assert!(seen.len() >= 2 && seen[0] == beats[0] && seen[1] == beats[1], "{phase} {seen:?}");
         }
     }
 
-    /// 거울이나 제 기둥에 비틀거린 여왕은 하던 동작을 되풀이하지 않는다. 되풀이하면 끝없이 비틀거리게 할 수 있다.
+    #[test]
+    fn complexity_follows_the_curve_and_every_phase_is_new() {
+        crate::boss::tests::follows_the_curve(&PHASES, weight, 20);
+        let opens = |act| matches!(act, act::BEAM | act::DANCE);
+        for (n, beats) in PHASES.iter().enumerate() {
+            // 격추나 되돌린 광선으로 비틀거린 다음에는 다른 동작이 온다.
+            for k in 0..beats.len() {
+                assert!(!(opens(beats[k][0].0) && opens(beats[(k + 1) % beats.len()][0].0)), "{n} {k}");
+            }
+            if let Some(next) = PHASES.get(n + 1) {
+                assert!(next[0] != beats[0] && next[1] != beats[1], "{n}");
+                assert!(beats.iter().all(|b| *b != next[0]), "{n}");
+            }
+        }
+    }
+
+    /// 비틀거린 여왕은 하던 동작을 되풀이하지 않는다. 되풀이하면 끝없이 비틀거리게 할 수 있다.
     #[test]
     fn a_dazed_queen_never_repeats_the_same_act() {
-        for act in [act::MIRROR, act::RAIN] {
-            let mut w = stage(1, &[0, 1], act);
+        for (act, by) in [(act::DANCE, 100.0), (act::RAIN, 0.0)] {
+            let mut w = stage(3, &[0, 1], act);
             while queen(&mut w).dazed == 0 {
                 w.step(STILL);
                 assert_eq!(queen(&mut w).act, act);
                 (0..w.level.floor_mut().props.len()).for_each(|n| w.touch(n, Touch::Dash, n % 2));
+                let at = queen(&mut w).pos;
+                if queen(&mut w).grip > 0.0 {
+                    w.strike_boss(by, None, at);
+                }
             }
             while queen(&mut w).dazed > 0 {
                 w.step(STILL);
+                assert!(w.level.floor_mut().hazards.is_empty() && queen(&mut w).over.is_empty());
             }
             w.step(STILL);
-            assert_eq!((queen(&mut w).act, count(&w, PropKind::Mirror)), (act::VANISH, 0), "{act}");
+            assert_eq!(queen(&mut w).act, act::VANISH, "{act}");
+            assert!((queen(&mut w).pos.y - 1.7).abs() < 0.4);
+        }
+    }
+
+    /// 겨누는 광선은 켜지기 0.5초 전에 멎고, 기둥 뒤의 사람은 다치지 않으며, 그 기둥이 여왕에게 날아간다.
+    #[test]
+    fn a_lured_beam_breaks_the_pillar_onto_the_queen() {
+        for behind in [true, false] {
+            let mut w = stage(0, &[0], act::BEAM);
+            queen(&mut w).pos = Vec3::new(163.0, 1.7, 0.0);
+            let at = Vec3::new(159.0, 1.0, 0.0);
+            give(&mut w, PropKind::Pillar, at, 1.0, PILLAR_HP, 900);
+            let me = Vec3::new(156.0, 0.5, if behind { 0.0 } else { 5.0 });
+            put(&mut w, 0, me, Vec3::X);
+            let (hp, max) = (w.heroes[0].hp, queen(&mut w).hp);
+            let mut locked = None;
+            for _ in 0..165 {
+                w.step(STILL);
+                let Some(h) = w.level.floor_mut().hazards.iter().find(|h| h.size == AIMED).cloned() else { continue };
+                if h.ticks + LOCK > h.wait {
+                    assert_eq!(*locked.get_or_insert(h.way), h.way);
+                }
+            }
+            assert!(locked.is_some());
+            // 저절로 줄어드는 체력은 3을 넘지 않는다.
+            assert_eq!((hp - w.heroes[0].hp < 5.0, queen(&mut w).hp <= max - SHARDS), (behind, behind));
+        }
+    }
+
+    /// 날아오른 여왕은 기본 방울을 절반만 맞혀도 다 추기 전에 떨어진다. 스스로 내려오면 격추할 수 없다.
+    #[test]
+    fn a_dancing_queen_can_be_shot_down_or_lands_by_herself() {
+        for level in 1..=3 {
+            let mut w = stage(1, &[0], act::DANCE);
+            queen(&mut w).level = level;
+            for t in 0.. {
+                w.step(STILL);
+                w.heroes[0].hp = 100.0;
+                let b = queen(&mut w);
+                let (at, act) = (b.pos, b.act);
+                if t > 25 && t % 30 == 0 && act == act::DANCE {
+                    w.strike_boss(10.0, None, at);
+                }
+                if queen(&mut w).dazed > 0 {
+                    break;
+                }
+                assert_eq!(act, act::DANCE, "{level}");
+            }
+            let mut w = stage(1, &[0], act::DANCE);
+            queen(&mut w).level = level;
+            while queen(&mut w).act == act::DANCE {
+                w.step(STILL);
+                w.heroes[0].hp = 100.0;
+            }
+            assert_eq!((queen(&mut w).grip, queen(&mut w).dazed), (0.0, 0));
+        }
+    }
+
+    /// 춤추는 도중에 단계가 바뀌어도 물결은 알린 쪽에서 나가고, 다 추고 내려오며 밑에 선 사람을 덮치지 않는다.
+    #[test]
+    fn a_dance_keeps_its_word_through_a_phase_change() {
+        for beat in 1..3 {
+            let mut w = stage(1, &[0], act::DANCE);
+            queen(&mut w).beat = beat;
+            let (mut told, mut waves) = (0.0, 0);
+            while queen(&mut w).act == act::DANCE {
+                if queen(&mut w).ticks == 120 {
+                    queen(&mut w).hp = queen(&mut w).max * 0.8;
+                }
+                w.step(STILL);
+                w.heroes[0].hp = 100.0;
+                let b = queen(&mut w).clone();
+                if let Some((from, .., near)) = sweep(&b) {
+                    // 표시는 처음 알린 자리에서 물결이 나갈 때까지 움직이지 않는다.
+                    if near < 0.03 {
+                        (told, waves) = (from.x, waves + 1);
+                    }
+                    assert_eq!(told, from.x);
+                }
+            }
+            assert_eq!((waves, queen(&mut w).phase), (3, 2));
+            let under = queen(&mut w).pos.with_y(0.5);
+            w.players[0].as_mut().unwrap().invulnerable = 0;
+            while queen(&mut w).ticks < blink(queen(&mut w)) - 1 {
+                put(&mut w, 0, under, Vec3::X);
+                w.step(STILL);
+                assert!(w.players[0].as_ref().unwrap().invulnerable == 0);
+            }
+        }
+    }
+
+    /// 나는 중에 수정 기둥에 맞아 떨어진 여왕은 땅에서 다시 격추되지 않는다.
+    #[test]
+    fn a_grounded_queen_has_nothing_left_to_shoot_down() {
+        let mut w = stage(1, &[0], act::DANCE);
+        (0..60).for_each(|_| w.step(STILL));
+        let at = queen(&mut w).pos;
+        give(&mut w, PropKind::Pillar, at, 1.0, PILLAR_HP, 900);
+        w.level.floor_mut().props[0].flung = Some(SHARDS);
+        (0..3).for_each(|_| w.step(STILL));
+        assert!(queen(&mut w).dazed > 0 && queen(&mut w).grip == 0.0);
+    }
+
+    /// 어느 동작이든, 어디 서 있든 위험이 닿기 0.5초 전에는 알 수 있다. 꽃잎은 여왕 곁에서 나므로 따로 본다.
+    #[test]
+    fn every_light_and_spear_warns_first_and_leaves_room() {
+        for level in 1..=3 {
+            for act in [act::BEAM, act::PRISM, act::SPEAR, act::CAROUSEL] {
+                let mut w = stage(8, &[0], act);
+                queen(&mut w).level = level;
+                queen(&mut w).pos = Vec3::new(163.0, 1.7, -0.5);
+                let mut drawn = 0;
+                while queen(&mut w).act == act {
+                    w.step(STILL);
+                    w.heroes[0].hp = 100.0;
+                    let me = w.players[0].as_ref().unwrap().pos;
+                    let floor = w.level.floor_mut();
+                    drawn = drawn.max(floor.hazards.len());
+                    let beams: Vec<_> = floor.hazards.iter().filter(|h| h.kind == HazardKind::Beam).collect();
+                    assert!(beams.iter().all(|h| h.wait >= 50));
+                    if act == act::PRISM || act == act::SPEAR {
+                        // 켜질 때까지 뛰지 않고 걸어갈 만한 곳에 빈자리가 있다.
+                        let free = (0..16).any(|n| (0..6).any(|far| {
+                            let at = me + Quat::from_rotation_y(n as f32 * TAU / 16.0) * Vec3::X * far as f32 * 0.5;
+                            at.z.abs() < 6.3 && at.x > 150.6 && beams.iter().all(|h| h.gap(at).length() > h.size + RADIUS * 0.6)
+                        }));
+                        assert!(free, "{act} {level} {me}");
+                    }
+                }
+                assert!(drawn >= level as usize, "{act} {level}");
+            }
+        }
+    }
+
+    /// 자리를 바꾸는 도중에 맞거나 사람이 쓰러져도 셋은 여전히 세 자리에 서고, 왕관도 몸을 돌린 쪽도 진짜를 알려 주지 않는다.
+    #[test]
+    fn the_shell_game_swaps_places_overhead() {
+        for level in 2..=3 {
+            let mut w = stage(5, &[0], act::VANISH);
+            while queen(&mut w).act != act::TRICK {
+                w.step(STILL);
+                queen(&mut w).beat = 1;
+            }
+            queen(&mut w).level = level;
+            let places = |w: &mut World| {
+                let mut all: Vec<Vec3> = w.level.floor_mut().props.iter().filter(|p| p.kind == PropKind::Double).map(|p| p.pos).collect();
+                all.push(queen(w).pos);
+                all.sort_by(|a, b| a.x.total_cmp(&b.x));
+                all
+            };
+            let (first, from) = (places(&mut w), queen(&mut w).pos);
+            assert_eq!(first.len(), 3);
+            let (count, long) = SHUFFLES[level as usize - 1];
+            let (mut high, mut far) = (0.0_f32, 0.0_f32);
+            while queen(&mut w).ticks < SHOW + count * (long + 10) {
+                w.step(STILL);
+                w.heroes[0].hp = 100.0;
+                w.level.floor_mut().hazards.clear();
+                assert_eq!(tell(queen(&mut w)), queen(&mut w).ticks < SHOW);
+                assert_eq!(queen(&mut w).facing, Vec3::Z);
+                let (at, ticks) = (queen(&mut w).pos, queen(&mut w).ticks);
+                if ticks.is_multiple_of(13) {
+                    w.strike_boss(3.0, None, at);
+                }
+                if ticks == SHOW + long / 2 {
+                    // 아무도 없는 동안에는 가짜도 함께 멈춘다.
+                    let me = w.players[0].take();
+                    (0..60).for_each(|_| w.step(STILL));
+                    w.players[0] = me;
+                }
+                high = high.max(queen(&mut w).pos.y);
+                far = far.max(queen(&mut w).pos.with_y(0.0).distance(from.with_y(0.0)));
+            }
+            let last = places(&mut w);
+            assert!(high > 4.0 && far > 4.0, "{high} {far}");
+            assert!(first.iter().zip(&last).all(|(a, b)| a.with_y(0.0).distance(b.with_y(0.0)) < 0.2), "{first:?} {last:?}");
         }
     }
 
@@ -1070,8 +1628,7 @@ mod tests {
     #[test]
     fn fakes_never_pile_up() {
         for shift in 0..12 {
-            let mut w = stage(1, &[0], act::VANISH);
-            queen(&mut w).round = 0;
+            let mut w = stage(3, &[0], act::VANISH);
             while count(&w, PropKind::Double) == 0 {
                 w.step(STILL);
             }
@@ -1092,7 +1649,7 @@ mod tests {
     fn one_bite_never_becomes_a_chain() {
         for who in SOLO_AND_DUO {
             for dir in 0..8 {
-                let mut w = stage(2, who, act::BUDS);
+                let mut w = stage(6, who, act::BUDS);
                 put(&mut w, 1, Vec3::new(160.0, 0.5, 4.0), Vec3::X);
                 put(&mut w, who[0], Vec3::new(157.0, 0.5, 0.0), Vec3::X);
                 let (mut bites, mut was) = (0, false);
@@ -1118,38 +1675,36 @@ mod tests {
     #[test]
     fn a_bud_wraps_the_one_it_holds() {
         let at = Vec3::new(165.0, 0.5, 4.0);
-        let mut w = stage(2, &[0, 1], act::MIRROR);
+        let mut w = stage(6, &[0, 1], act::VANISH);
         put(&mut w, 1, at + Vec3::X * 1.2, Vec3::X);
         put(&mut w, 0, at, Vec3::X);
         give(&mut w, PropKind::Bud, at, 0.9, 1.0, 300);
         w.level.floor_mut().props[0].ticks = BITE;
         w.touch(0, Touch::Bump, 1);
-        w.step(STILL);
+        idle(&mut w, STILL);
         let bud = w.level.floor_mut().props[0].clone();
         assert!(bud.holds == Some(1) && bud.pos.distance(w.players[1].as_ref().unwrap().pos) < 0.1, "{bud:?}");
         w.leave(1);
         w.join(1);
-        (0..2).for_each(|_| w.step(STILL));
+        (0..2).for_each(|_| idle(&mut w, STILL));
         assert_eq!(count(&w, PropKind::Bud), 0);
     }
 
-    /// 꽃잎은 휘어 돌면서도 가만히 선 사람에게 닿는다.
+    /// 꽃잎은 어느 쪽으로 휘어도 가만히 선 사람에게 닿는다.
     #[test]
-    fn whirling_petals_bend_towards_whoever_stands_still() {
-        for far in [4.0, 6.0, 8.0] {
-            let (mut hazards, mut props) = (vec![], vec![]);
+    fn curling_petals_bend_towards_whoever_stands_still() {
+        for (far, side) in [4.0, 6.0, 8.0].into_iter().flat_map(|far| [(far, 1.0), (far, -1.0)]) {
+            let mut w = stage(0, &[0], act::VANISH);
             let from = Vec3::new(163.0, 1.7, 0.0);
             let at = Vec3::new(163.0 - far, 0.5, 0.0);
-            let mut a = Arena { prey: vec![at], hazards: &mut hazards, props: &mut props, solo: true, push: Vec3::ZERO, west: 150.0, east: 176.0 };
-            whirl(&mut a, from, at, false);
+            yard(&mut w, |a| curl(a, from, at, side));
+            let mut h = w.level.floor_mut().hazards.remove(0);
             let hit = (0..120).any(|_| {
-                for h in &mut hazards {
-                    h.vel = Quat::from_rotation_y(WHIRL.3) * h.vel;
-                    h.pos += h.vel * DT;
-                }
-                hazards.iter().any(|h| h.touches(at))
+                h.vel = Quat::from_rotation_y(h.turn * DT) * h.vel;
+                h.pos += h.vel * DT;
+                h.touches(at)
             });
-            assert!(hit, "{far}");
+            assert!(hit, "{far} {side}");
         }
     }
 }

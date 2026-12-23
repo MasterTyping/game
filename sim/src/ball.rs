@@ -634,7 +634,7 @@ put(&mut w, 1, at + Vec3::new(-0.4, BALL_RADIUS, 0.0));
         let quiet = |_: &mut World| {};
         let blade = |w: &mut World| w.level.floor_mut().blades.push(Blade { from: AT + Vec3::X, to: AT + Vec3::X, period: 60, phase: 0.0, radius: 1.0, lamp: None });
         let rock = |w: &mut World| {
-            w.level.floor_mut().hazards.push(Hazard { kind: HazardKind::Rock, pos: AT.with_y(0.0), prev_pos: AT, vel: Vec3::ZERO, size: 1.0, grow: 0.0, ticks: 0, life: 20 });
+            w.level.floor_mut().hazards.push(Hazard { kind: HazardKind::Rock, pos: AT.with_y(0.0), prev_pos: AT, vel: Vec3::ZERO, size: 1.0, grow: 0.0, ticks: 0, life: 20, way: Vec3::ZERO, turn: 0.0, wait: 0, reach: 1.0 });
         };
         let gate = |w: &mut World| {
             w.level.shut(20.0, 7);

@@ -651,7 +651,7 @@ fn dangers(out: &mut Vec<Instance>, world: &World, floor: &Floor, t: f32, time: 
         out.push(instance(Saw, at, turn * roll, size, Vec4::ONE, PLAIN));
         rail(out, world, blade, way);
     }
-    let look = match (floor.place, floor.boss.as_ref().map_or(0, |b| b.phase)) {
+    let look = match (floor.place, floor.boss.as_ref().map_or(0, |b| b.form())) {
         (Place::Garden, _) => Danger::Leaf,
         (Place::Clock, _) | (Place::Heart, 1) => Danger::Cog,
         (Place::Crystal, _) => Danger::Petal,
@@ -666,6 +666,11 @@ fn dangers(out: &mut Vec<Instance>, world: &World, floor: &Floor, t: f32, time: 
         match h.kind {
             HazardKind::Orb => orb(out, h, at, look, color, time),
             HazardKind::Ring => wave(out, h, at, look, color),
+            // 빛줄기는 `fx::hazard`가 그린다.
+            HazardKind::Beam if h.way.y > 0.0 => crystal::spear(out, h, at),
+            HazardKind::Beam => {}
+            HazardKind::Wave => swell(out, h, at, look, color),
+            HazardKind::Twister => garden::twister(out, h, at, time),
             HazardKind::Rock => {
                 let high = Vec3::Y * h.height();
                 // 물건으로 남을 것은 떨어질 때부터 그 모습이라 쓸모 있는 것을 가려낼 수 있다.
@@ -686,11 +691,23 @@ fn dangers(out: &mut Vec<Instance>, world: &World, floor: &Floor, t: f32, time: 
     if let Some(boss) = floor.boss.as_ref().filter(|b| b.hp > 0.0 || staying) {
         shadow(out, world, boss.pos, boss.radius * 1.6);
         let at = boss.prev_pos.lerp(boss.pos, t);
+        if boss.kind == Place::Garden && boss.hp > 0.0 {
+            garden::omen(out, boss, at, time);
+        }
         match boss.kind {
             Place::Garden | Place::Hub | Place::Rooms => garden::boss(out, boss, at, time),
-            Place::Clock => clock::boss(out, boss, at, time),
-            Place::Crystal => crystal::boss(out, boss, at, time),
-            Place::Heart => heart::boss(out, boss, at, time),
+            Place::Clock => {
+                clock::boss(out, boss, at, time);
+                clock::omen(out, boss, at, time);
+            }
+            Place::Crystal => {
+                crystal::omen(out, boss, at, time);
+                crystal::boss(out, boss, at, time);
+            }
+            Place::Heart => {
+                heart::boss(out, boss, at, time);
+                heart::omen(out, boss, at, time);
+            }
         }
         if boss.guard && boss.hp > 0.0 {
             // 지키는 동안 도는 두 겹의 고리
@@ -737,6 +754,7 @@ fn made(out: &mut Vec<Instance>, prop: &Prop, at: Vec3, time: f32) {
         PropKind::Bale | PropKind::Pinwheel => garden::prop(out, prop, at, time),
         PropKind::Bomb | PropKind::Plate | PropKind::Gear => clock::prop(out, prop, at, time),
         PropKind::Pillar | PropKind::Mirror | PropKind::Double | PropKind::Bud => crystal::prop(out, prop, at, time),
+        PropKind::Orbit(element) => heart::prop(out, prop, element, at, time),
     }
 }
 
@@ -829,6 +847,25 @@ fn wave(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, look: Danger, color: u32)
             Danger::Petal => rig.turned(Rock, Vec3::Y * 0.3, Quat::from_rotation_z(-0.35), Vec3::new(0.4, if odd { 1.0 } else { 0.7 }, 0.4), hex(if odd { 0xffa6d8 } else { color })),
             _ => rig.turned(Ball, Vec3::Y * 0.2, Quat::IDENTITY, Vec3::new(0.55, if odd { 0.65 } else { 0.5 }, long * 1.35), hex(color).lerp(Vec3::ONE, if odd { 0.35 } else { 0.15 })),
         }
+    }
+}
+
+/// 바닥을 한쪽으로 쓸고 가는 물결. 맞는 폭 그대로다.
+fn swell(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, look: Danger, color: u32) {
+    let long = h.way.length() * 2.0;
+    let turn = Quat::from_rotation_arc(Vec3::X, h.way.normalize_or(Vec3::Z));
+    let mut rig = Rig { material: ENERGY, ..Rig::new(out, at, turn) };
+    rig.turned(Box, Vec3::Y * 0.05, Quat::IDENTITY, Vec3::new(long, 0.04, RING_WIDTH * 2.0), hex(color) * 0.7);
+    let count = (long / 0.8).ceil().max(1.0);
+    for i in 0..count as u32 {
+        let x = ((i as f32 + 0.5) / count - 0.5) * long;
+        let tall = if i % 2 == 0 { 0.85 } else { 0.6 };
+        let shape = match look {
+            Danger::Cog => Gear,
+            Danger::Petal => Rock,
+            _ => Ball,
+        };
+        rig.turned(shape, Vec3::new(x, tall / 2.0, 0.0), Quat::IDENTITY, Vec3::new(0.75, tall, 0.6), hex(color).lerp(Vec3::ONE, if i % 2 == 0 { 0.3 } else { 0.1 }));
     }
 }
 
