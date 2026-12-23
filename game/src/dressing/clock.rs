@@ -43,10 +43,6 @@ const SMALL: [Piece; 3] = [
     piece(OilCans, 0.85, 0.62, 0.7, 1.3, 0.24),
 ];
 
-/// 벽에 건 것 위로는 안내판이 걸리는 높이다.
-// shortcut: 자리에는 안내판의 위치가 없어 북쪽 벽의 이 띠를 통째로 비운다, Spot이 가려진 높이를 알려 주면 채운다
-const SIGNS: [f32; 2] = [4.0, 8.0];
-
 pub fn dress(out: &mut Vec<Instance>, spots: &Spots) {
     // 큰 것, 중간 것, 작은 것, 벽에 거는 것의 차례. 놓을 때마다 다음 모형으로 넘어가야 한 화면에 여러 가지가 보인다.
     let mut turns = spots.feet.first().map_or([0; 4], |s| [2, 3, 4, 18].map(|n| (s.roll(n) * 30.0) as usize));
@@ -170,8 +166,7 @@ fn climb(out: &mut Vec<Instance>, wall: &[Spot], turn: &mut usize) {
             if y + tall > s.high {
                 break;
             }
-            let hidden = s.out == Vec3::Z && y + tall > SIGNS[0] && y < SIGNS[1];
-            if !hidden && s.roll(60 + n) < 0.55 / (1.0 + y * 0.08) {
+            if s.roll(60 + n) < 0.55 / (1.0 + y * 0.08) {
                 let at = s.at + Vec3::Y * y;
                 match shape {
                     HangingChains => hang(out, at + Vec3::Y * tall + s.out * 0.36, s.turn(), 1.0),

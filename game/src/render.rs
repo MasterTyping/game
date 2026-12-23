@@ -10,7 +10,7 @@ use wgpu::*;
 use winit::window::Window;
 
 use crate::post::{self, Glow, HDR, Post, SHADE};
-use crate::shapes::{self, Meshes, Shape, TEXTURE_SIZE, Vertex};
+use crate::shapes::{self, Meshes, TEXTURE_SIZE, Vertex};
 use crate::ui::{self, ATLAS_SIZE, Quad};
 
 // `Instance::material` 값. 셰이더와 같아야 한다.
@@ -60,7 +60,13 @@ const MIN_ASPECT: f32 = 1.1;
 const FOV_Y: f32 = 55.0;
 /// 분할 화면 사이의 간격(픽셀).
 const DIVIDER: f32 = 6.0;
-const MAX_INSTANCES: usize = 32768;
+/// 화면과 그림자마다 보이는 것을 따로 담으므로, 방에 놓인 것보다 여러 배로 잡는다.
+const MAX_INSTANCES: usize = 131072;
+/// 이보다 작은 것(반지름 m)은 해에서 볼 때 이 거리(m) 너머에서 그림자를 만들지 않는다.
+const SHADOW_SMALL: f32 = 0.6;
+const SHADOW_NEAR: f32 = 30.0;
+/// 반지름이 거리의 이 비율보다 작은 것은 그리지 않는다. 세로 1080픽셀에서 지름 5픽셀쯤이다.
+const SPECK: f32 = 0.0025;
 const MAX_BONES: usize = 256;
 // shortcut: 넘치는 화면 요소는 그리지 않는다, 글자가 잘리면 버퍼를 늘린다
 const MAX_QUADS: usize = 8192;
@@ -154,6 +160,8 @@ pub struct Renderer {
     vertices: Buffer,
     /// 도형마다 `vertices`에서 차지하는 범위.
     shapes: Vec<Range<u32>>,
+    /// 도형마다 감싼 공의 가운데와 반지름.
+    spheres: Vec<Vec4>,
     instances: Buffer,
     bones: Buffer,
     color: TextureView,
@@ -309,6 +317,7 @@ impl Renderer {
             })
         };
         let Meshes { vertices: mesh, ranges: shapes, mut textures } = shapes::build();
+        let spheres = shapes.iter().map(|r| sphere(&mesh[r.start as usize..r.end as usize])).collect();
         let vertices = buffer(size_of_val(&mesh[..]), BufferUsages::VERTEX);
         queue.write_buffer(&vertices, 0, bytemuck::cast_slice(&mesh));
         let instances = buffer(size_of::<Instance>() * MAX_INSTANCES, BufferUsages::VERTEX);
@@ -460,6 +469,7 @@ impl Renderer {
             views,
             vertices,
             shapes,
+            spheres,
             instances,
             bones,
             color,
@@ -579,14 +589,30 @@ impl Renderer {
             };
             self.queue.write_buffer(buffer, 0, bytemuck::bytes_of(&scene));
         }
-        // 넘치면 맨 뒤의 빛부터 빠진다.
-        let instances = &instances[..instances.len().min(MAX_INSTANCES)];
-        self.queue.write_buffer(&self.instances, 0, bytemuck::cast_slice(instances));
-
-        let mut encoder = self.device.create_command_encoder(&Default::default());
         let solid = instances.partition_point(|i| i.order().0 == 0);
         let lights = instances.partition_point(|i| i.order().0 < 2);
-        for &(view, ((eye, target), _)) in &shots {
+        let around: Vec<Vec4> = instances.iter().map(|i| reach(self.spheres[i.shape as usize], i)).collect();
+        let mut seen = vec![];
+        // 화면마다 불투명한 것, 반투명한 것, 빛의 차례다. 넘치면 뒤에 담는 그림자부터 빠진다.
+        let lists: Vec<_> = shots
+            .iter()
+            .map(|&(_, ((eye, target), (_, size)))| {
+                let lens = view_proj(eye, target, size);
+                let large = |_: &Instance, at: Vec3, reach: f32| reach > at.distance(eye) * SPECK;
+                [0..solid, solid..lights, lights..instances.len()].map(|range| pick(&mut seen, (instances, &around), range, lens, large))
+            })
+            .collect();
+        let shadows: Vec<_> = shots
+            .iter()
+            .map(|&(_, ((eye, target), _))| {
+                let casts = |i: &Instance, at: Vec3, reach: f32| !matches!(i.material, SKY | GLOW | FLAME | ENERGY) && (reach > SHADOW_SMALL || at.distance(target) < SHADOW_NEAR);
+                pick(&mut seen, (instances, &around), 0..solid, sun_view(eye, target), casts)
+            })
+            .collect();
+        self.queue.write_buffer(&self.instances, 0, bytemuck::cast_slice(&seen));
+
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        for (&(view, _), draws) in shots.iter().zip(&shadows) {
             let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
                 depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
                     view: &view.shadow,
@@ -597,10 +623,10 @@ impl Renderer {
             });
             pass.set_pipeline(&self.shadow_pipeline);
             pass.set_bind_group(0, &view.shadow_group, &[]);
-            self.draw_shapes(&mut pass, instances, 0..solid, sun_view(eye, target));
+            self.draw_shapes(&mut pass, draws);
         }
         // 작은 화면은 깊이를 지우고 그 위에 다시 그린다.
-        for (first, shots) in [(true, &shots[..main]), (false, &shots[main..])] {
+        for (first, shots, lists) in [(true, &shots[..main], &lists[..main]), (false, &shots[main..], &lists[main..])] {
             if shots.is_empty() {
                 continue;
             }
@@ -622,18 +648,17 @@ impl Renderer {
                 }),
                 ..Default::default()
             });
-            for &(view, ((eye, target), (at, size))) in shots {
+            for (&(view, (_, (at, size))), [solid, clear, light]) in shots.iter().zip(lists) {
                 pass.set_viewport(at.x, at.y, size.x, size.y, 0.0, 1.0);
-                let lens = view_proj(eye, target, size);
                 pass.set_pipeline(&self.pipeline);
                 pass.set_bind_group(0, &view.main_group, &[]);
-                self.draw_shapes(&mut pass, instances, 0..solid, lens);
+                self.draw_shapes(&mut pass, solid);
                 pass.set_pipeline(&self.clear_pipeline);
                 pass.set_bind_group(0, &view.clear_group, &[]);
-                self.draw_shapes(&mut pass, instances, solid..lights, lens);
+                self.draw_shapes(&mut pass, clear);
                 pass.set_pipeline(&self.light_pipeline);
                 pass.set_bind_group(0, &view.light_group, &[]);
-                self.draw_shapes(&mut pass, instances, lights..instances.len(), lens);
+                self.draw_shapes(&mut pass, light);
             }
             drop(pass);
             // 작은 화면이 깊이를 지우기 전에 큰 화면의 그늘을 먼저 그린다.
@@ -689,38 +714,63 @@ impl Renderer {
         pass.draw(0..4, 0..quads.len() as u32);
     }
 
-    /// `range`에서 `lens`에 비치는 것만 그린다.
-    fn draw_shapes(&self, pass: &mut RenderPass, instances: &[Instance], range: Range<usize>, lens: Mat4) {
-        let planes = planes(lens);
-        let seen: Vec<bool> = instances.iter().map(|i| visible(&planes, i)).collect();
+    fn draw_shapes(&self, pass: &mut RenderPass, draws: &[Draw]) {
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.set_vertex_buffer(1, self.instances.slice(..));
-        let mut start = range.start;
-        while start < range.end {
-            let same = |i: &usize| instances[*i].shape == instances[start].shape && seen[*i] == seen[start];
-            let end = (start..range.end).take_while(same).last().map_or(start, |i| i + 1);
-            if seen[start] {
-                pass.draw(self.shapes[instances[start].shape as usize].clone(), start as u32..end as u32);
-            }
-            start = end;
+        for (shape, range) in draws {
+            pass.draw(self.shapes[*shape as usize].clone(), range.clone());
         }
     }
+}
+
+/// 한 번에 그리는 도형 하나와, 인스턴스 버퍼에서 이어진 범위.
+type Draw = (u32, Range<u32>);
+
+/// `range`에서 `lens`에 비치고 `keep`이 남기는 것을 `seen`에 차례 그대로 옮겨 담는다. `keep`은 감싼 공의 가운데와 반지름도 받는다.
+fn pick(seen: &mut Vec<Instance>, (instances, around): (&[Instance], &[Vec4]), range: Range<usize>, lens: Mat4, keep: impl Fn(&Instance, Vec3, f32) -> bool) -> Vec<Draw> {
+    let planes = planes(lens);
+    let mut draws: Vec<Draw> = vec![];
+    for (i, ball) in instances[range.clone()].iter().zip(&around[range]) {
+        let (middle, reach) = (ball.truncate(), ball.w);
+        if seen.len() == MAX_INSTANCES || !keep(i, middle, reach) || !planes.iter().all(|p| p.dot(middle.extend(1.0)) > -reach) {
+            continue;
+        }
+        let at = seen.len() as u32;
+        match draws.last_mut() {
+            Some((shape, range)) if *shape == i.shape => range.end = at + 1,
+            _ => draws.push((i.shape, at..at + 1)),
+        }
+        seen.push(*i);
+    }
+    draws
+}
+
+/// 점들을 감싼 공.
+fn sphere(vertices: &[Vertex]) -> Vec4 {
+    let points = || vertices.iter().map(|v| v.position);
+    let (low, high) = points().fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(low, high), p| (low.min(p), high.max(p)));
+    let middle = low.midpoint(high);
+    middle.extend(points().map(|p| p.distance(middle)).fold(0.0, f32::max))
+}
+
+/// 놓인 도형을 감싼 공. 넉넉하게 잡아 보이는 것을 버리지 않는다.
+fn reach(sphere: Vec4, i: &Instance) -> Vec4 {
+    let size = (0..3).map(|n| i.model.col(n).truncate().length_squared()).fold(0.0, f32::max).sqrt();
+    // 팔다리를 뻗으면 서 있는 모형보다 커진다.
+    let bound = if i.bones > 0 { 2.0 } else { 1.0 };
+    // 셰이더가 흔들거나 부풀리는 만큼
+    let sway = match i.material {
+        AURA => 1.3,
+        GRASS | FLAME | FIN | SPRITE => 0.3,
+        _ => 0.0,
+    };
+    i.model.transform_point3(sphere.truncate()).extend(sphere.w * size * bound + sway)
 }
 
 /// 화면에 담기는 공간을 두른 여섯 면. 안쪽이 양수다.
 fn planes(lens: Mat4) -> [Vec4; 6] {
     let [x, y, z, w] = [0, 1, 2, 3].map(|i| lens.row(i));
     [w + x, w - x, w + y, w - y, z, w - z].map(|p| p / p.truncate().length())
-}
-
-/// 도형을 감싼 공이 화면에 걸치는지. 넉넉하게 잡아 보이는 것을 버리지 않는다.
-fn visible(planes: &[Vec4; 6], i: &Instance) -> bool {
-    let size = (0..3).map(|n| i.model.col(n).truncate().length_squared()).sum::<f32>().sqrt();
-    // 기본 도형은 한 변이 1이고 GLB 부품은 더 크다. 풀은 셰이더에서 조금 흔들린다.
-    let bound = if i.shape <= Shape::Rock as u32 { 0.9 } else { 4.0 };
-    let reach = size * bound + 0.3;
-    let at = i.model.w_axis.truncate().extend(1.0);
-    planes.iter().all(|p| p.dot(at) > -reach)
 }
 
 /// 분할 화면마다 왼쪽 위와 크기(픽셀). 합쳐질 때는 왼쪽이 넓어지며 오른쪽을 화면 밖으로 밀어낸다.

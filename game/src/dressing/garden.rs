@@ -1,6 +1,5 @@
 use glam::{Quat, Vec3};
 use sim::castle::Place;
-use sim::level::Level;
 
 use super::{Spot, Spots};
 use crate::models::{Rig, hex, instance};
@@ -104,9 +103,6 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots, place: Place) {
         Place::Rooms => &[GROVE, RUIN, FALLEN, LANTERN, RUIN],
         _ => &[GROVE, SHED, RUIN, APIARY, HARVEST, FALLEN, LANTERN],
     };
-    // 벽에 걸린 안내판은 바닥보다 높아 자리를 고를 때 걸러지지 않는다. 키 큰 것과 덩굴이 피해야 한다.
-    let signs: Vec<Vec3> = Level::of(place).signs.iter().map(|s| s.pos).collect();
-    let hides = |at: Vec3, wide: f32, low: f32, high: f32| signs.iter().any(|p| (p.x - at.x).abs() < wide + 1.9 && p.y + 1.3 > low && p.y - 1.3 < high);
     // 아주 넓은 방에서는 같은 양을 더 넓게 편다. 그대로 두면 방 하나가 삼각형 예산을 넘는다.
     let (vast, open) = ((spots.feet.len() as f32 / 220.0).max(1.0), (800.0 / spots.ground.len() as f32).min(1.0));
     let mut centers: Vec<Vec3> = vec![];
@@ -120,8 +116,7 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots, place: Place) {
         }
         let first = centers.len();
         let Some(set) = (0..sets.len()).map(|n| sets[(first + n) % sets.len()]).find(|set| {
-            let tall = set[0].4 * set[0].3 * BIG;
-            tall <= s.high && !(tall > 2.5 && hides(s.at, 1.8, s.at.y, s.at.y + tall))
+            set[0].4 * set[0].3 * BIG <= s.high
         }) else { continue };
         centers.push(s.at);
         let mirror = if s.roll(5) < 0.5 { -1.0 } else { 1.0 };
@@ -182,7 +177,7 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots, place: Place) {
                 let y = 3.3 + n as f32 * 3.1 + s.roll(70 + n) * 0.9;
                 let size = 0.95 + s.roll(80 + n) * 0.65;
                 let run = (along * 0.62 / vast + n as f32 * 2.3 + s.at.y + s.out.x).sin();
-                if y < s.high && run > 1.0 - (0.5 - n as f32 * 0.14) / vast.powi(3) && s.roll(90 + n) < 0.85 && !hides(s.at, 0.8 * size, s.at.y + y - 2.1 * size, s.at.y + y) {
+                if y < s.high && run > 1.0 - (0.5 - n as f32 * 0.14) / vast.powi(3) && s.roll(90 + n) < 0.85 {
                     put(out, VineCurtain, s, s.at + Vec3::Y * y + s.out * 0.03, s.turn(), size);
                 }
             }
@@ -191,7 +186,8 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots, place: Place) {
 
     for s in spots.ground.iter().filter(|_| !shop) {
         // 벽 밑에서 길로 나올수록 성글어지고, 길 한가운데에는 작은 풀밭만 군데군데 남는다.
-        let wall = spots.feet.iter().filter(|f| (f.at.y - s.at.y).abs() < 0.1).map(|f| f.at.distance_squared(s.at)).fold(36.0, f32::min).sqrt();
+        let close = |x: f32| spots.feet.partition_point(|f| f.at.x < s.at.x + x);
+        let wall = spots.feet[close(-6.0)..close(6.0)].iter().filter(|f| (f.at.y - s.at.y).abs() < 0.1).map(|f| f.at.distance_squared(s.at)).fold(36.0, f32::min).sqrt();
         let patch = (s.at.x * 0.83 + (s.at.z * 0.6).sin() * 1.7).sin() * (s.at.z * 0.94 + s.at.x * 0.31).cos();
         let many = (0.8 * open.sqrt() * (1.0 - wall / 4.0)).max(if patch > 0.86 - 0.36 * open { 0.7 } else { 0.04 * open });
         for n in 0..2 {
@@ -207,8 +203,7 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots, place: Place) {
 
     for s in &spots.brinks {
         let size = 0.42 + s.roll(2) * 0.14;
-        // 단의 끝은 안내판보다 앞에 있어 겹치면 글자를 가린다.
-        if s.luck < 0.34 / (vast * vast) && !hides(s.at, 1.0, s.at.y - 3.0, s.at.y + 1.0) {
+        if s.luck < 0.34 / (vast * vast) {
             put(out, VineCurtain, s, s.at + s.out * 0.02, s.turn(), size);
         }
         if s.roll(3) < 0.55 / vast {

@@ -145,9 +145,6 @@ fn wall(out: &mut Vec<Instance>, feet: &[Spot], s: &Spot, low: f32, hung: &mut V
                 continue;
             }
             put(out, VineSwag, at, s.turn(), 1.2 + s.roll(6) * 0.4, s);
-        } else if s.out.z > 0.5 && up < 6.5 {
-            // 북쪽 벽에는 안내판이 걸린다. 자리에는 바닥에서 먼 안내판이 담기지 않으므로 튀어나온 것은 그 위에만 단다.
-            continue;
         } else if kind < 0.85 {
             // 벽에 박은 까치발 끝에 건다.
             let mut rig = Rig::new(out, at, s.turn());
