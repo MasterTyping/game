@@ -112,10 +112,10 @@ pub(super) fn build(l: &mut Level, at: f32) {
     for (x, y, big) in [(22.0, 0.0, false), (24.0, 11.0, false), (40.0, 23.0, true), (10.5, 23.0, false), (30.0, 42.5, false), (15.0, 47.0, true)] {
         l.add_fruit(v(x, y + 0.8, 0.0), big);
     }
-    sign(l, Lesson::WallKick, v(21.0, 16.0, -5.2));
+    sign(l, Lesson::WallKick, v(18.5, 16.0, -5.2));
 
     // 날개에 타면 바깥에서, 뛰어내릴 때는 위에서 본다.
-    l.zone(v(CHUTE, 22.6, north), v(12.9, 34.5, south), View::Fixed { eye: v(4.0, 30.0, 30.0), target: v(9.5, 28.5, 0.0) });
+    l.zone(v(CHUTE, 22.6, north), v(12.9, 34.5, south), View::Fixed { eye: v(7.0, 30.0, 21.0), target: v(8.8, 28.5, 0.0) });
     l.zone(v(-1.0, 7.0, north), v(CHUTE - 0.4, 46.6, south), View::Top(Vec3::NEG_Z));
     l.zone(v(-1.0, -20.0, north), v(WIDE + 1.0, 60.0, south), View::Side { dir: Vec3::NEG_Z, at: Vec3::ZERO });
 }

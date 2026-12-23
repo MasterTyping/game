@@ -22,8 +22,8 @@ pub(super) const ENTER: (Vec3, Vec3) = (Vec3::new(32.0, 0.0, 29.0), Vec3::NEG_Z)
 /// 끝난 뒤 앞마당으로 나가는 문의 자리와 나오는 쪽.
 pub(super) const LEAVE: (Vec3, Vec3) = (Vec3::new(167.0, 0.0, 0.0), Vec3::NEG_X);
 
-/// 울타리가 보이는 높이. 더 높으면 위에서 볼 때 바로 북쪽에 선 사람을 가린다.
-const TALL: f32 = 4.5;
+/// 울타리가 보이는 높이. 더 높으면 위에서 볼 때 바로 북쪽에 선 사람을, 뒤에서 볼 때는 카메라를 가린다.
+const TALL: f32 = 2.2;
 const SKY: f32 = 60.0;
 /// 새의 바람으로만 넘는 창턱의 높이.
 const SILL: f32 = 8.0;
@@ -209,8 +209,8 @@ pub(super) fn build(l: &mut Level, at: f32) {
     }
     // 새장 밖에서는 닿지 않게 바닥 밑에 둔다.
     l.switch(SwitchKind::Lock, KEY, v(32.0, -1.5, 0.0));
-    let cage = l.wall(v(30.0, 0.0, -2.0), v(34.0, 4.0, 2.0), Look::Gate(CAGE));
-    slide(l, CAGE, cage, Vec3::NEG_Y * 4.1, true);
+    let cage = l.wall(v(30.0, 0.0, -2.0), v(34.0, 2.4, 2.0), Look::Gate(CAGE));
+    slide(l, CAGE, cage, Vec3::NEG_Y * 2.5, true);
     l.switch(SwitchKind::Lock, MAZE, v(163.0, 1.2, 0.0));
     l.switch(SwitchKind::Lock, HALVES, v(163.0, 1.2, 0.0));
 
@@ -230,8 +230,8 @@ pub(super) fn build(l: &mut Level, at: f32) {
     for (x, z, big) in [(30.0, 21.0, false), (24.0, 14.0, false), (15.0, -30.5, false), (32.0, -28.0, true), (47.0, 7.5, false), (62.0, 16.0, false), (104.0, -4.5, false), (140.5, -4.0, true)] {
         l.add_fruit(v(x, 0.8, z), big);
     }
-    for (lesson, x, z) in [(Lesson::KickBall, 18.5, 6.8), (Lesson::Throw, 18.5, 3.4)] {
-        sign(l, lesson, v(x, 5.6, z));
+    for (lesson, x, z) in [(Lesson::KickBall, 12.0, 6.8), (Lesson::Throw, 12.0, 3.4)] {
+        sign(l, lesson, v(x, 3.9, z));
     }
 
     l.zone(v(-1.0, -20.0, north - 1.0), v(YARDS + 1.0, SKY, south + 1.0), View::Top(Vec3::NEG_Z));
