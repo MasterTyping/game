@@ -7,7 +7,7 @@ use sim::sign::Prize;
 use sim::rpg::{Element, Event, Hero, STATS, Skill, WEAPONS, Ware};
 use sim::story::{Mood, Speaker};
 use sim::shop::Curtain;
-use sim::{Bar, Choice, DT, World};
+use sim::{Choice, DT, World};
 
 use crate::{Device, forms, ring, title};
 use crate::render::{view_rects, window_rect};
@@ -496,8 +496,6 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, k: f32) {
     ui.text(&world.party.purse.to_string(), line + Vec2::new(36.0, 0.0) * k, 18.0 * k, rgba(CREAM, 1.0), Align::Left);
     let quest = match &floor.boss {
         _ if let Some(goal) = sim::castle::goal(world) => goal,
-        _ if world.bar() == Some(Bar::Bell) => "둥근 문으로 들어가자",
-        _ if world.bar() == Some(Bar::Beast) => "선반 위 구슬로 오르자",
         _ if floor.key.is_some() => "열쇠를 찾자",
         Some(b) if b.hp > 0.0 && !b.awake => "오른쪽 끝으로 가자",
         Some(b) if b.hp > 0.0 => "보스를 이기자",
@@ -585,21 +583,23 @@ fn offer(ui: &mut Ui, world: &World, i: usize, device: Option<Device>, at: Vec2,
         return;
     }
     let line = |ui: &mut Ui, help: &str| outlined(ui, help, at + Vec2::new(size.x / 2.0, size.y - 64.0 * k), 24.0 * k, rgba(CREAM, 1.0), Align::Center);
-    if let Some((n, _)) = floor.passage(p.pos).filter(|_| p.active() && p.ground.is_some()) {
+    if let Some((n, side)) = floor.passage(p.pos).filter(|_| p.active() && p.ground.is_some()) {
         let door = &floor.passages[n];
+        if floor.place == Place::Garden {
+            // 문이 많은 정원은 가는 곳의 이름과 열리는 까닭을 적는다.
+            let open = world.passable(door);
+            let (name, lock) = sim::garden::door(world, n, side);
+            let about = if !open { lock } else if world.solo() { "안으로 들어간다" } else { "둘이 함께 들어간다" };
+            let call = if open { format!("{}  들어가기", buttons(device).special) } else { "잠겨 있다".into() };
+            card(ui, name, about, &call, open, at, size, k);
+            return;
+        }
         let help = match door.skill.filter(|&s| !world.can(s)) {
             _ if world.passable(door) => format!("{}  {}들어가기", buttons(device).special, if world.solo() { "" } else { "함께 " }),
             Some(skill) => format!("잠긴 문  필요한 능력: {}", skill.name()),
             None => "잠긴 문  같은 색 스위치를 켜면 열린다".into(),
         };
         line(ui, &help);
-        return;
-    }
-    if let Some(bar) = world.bar().filter(|_| world.at_bar(p.pos)) {
-        line(ui, match bar {
-            Bar::Bell => "빗장이 걸려 있다  둥근 문 너머의 종을 울리자",
-            Bar::Beast => "빗장이 걸려 있다  선반 위 구슬에서 변신을 배우자",
-        });
         return;
     }
     let Some(good) = floor.offer(p.pos, &world.party) else {

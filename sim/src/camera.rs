@@ -598,7 +598,7 @@ mod tests {
             let mut w = world(1, &[(-40.0, 80.0, View::Side { dir: Vec3::NEG_Z, at: Vec3::ZERO })]);
             put(&mut w, 0, 0.0, 0.0, 0.0);
             w.level.shut(far, 5);
-            w.level.switch(crate::level::SwitchKind::Lock, 5, Vec3::new(0.0, 0.0, 30.0));
+            w.level.switch(crate::level::SwitchKind::Plate, 5, Vec3::new(0.0, 0.0, 30.0));
             run(&mut w, 60, [IDLE; 2]);
             w.level.switches.last_mut().unwrap().on_until = u32::MAX;
             let (mut windows, mut seen_gate, from) = (0, false, at(&w, 0).x);

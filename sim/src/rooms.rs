@@ -445,7 +445,9 @@ impl<'a> Bot<'a> {
         let wait = self.struck(p.pos, Vec3::new(way * 6.0, 6.0, 0.0), [0, 24], false) && !self.struck(p.pos, Vec3::NEG_Y * 3.0, [0, 24], false);
         let jump = if p.wall.is_some() || p.ground.is_some() { !p.held.jump && !wait } else { p.vel.y > 0.0 };
         let stick = p.wall.filter(|_| wait).map_or(way, |(n, _)| -n.x);
-        Input { stick: Vec2::X * stick, jump, ..Default::default() }
+        // 스틱을 기울인 채 구역을 넘으면 위쪽이 아직 예전 방향이다.
+        let camera = self.w.cameras[self.i];
+        Input { stick: Vec2::new(camera.right().x, camera.heading.x) * stick, jump, ..Default::default() }
     }
 
     /// x의 두 값 사이에 잠든 공.

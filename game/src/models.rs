@@ -899,8 +899,8 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
     let key = |out: &mut Vec<Instance>, at: Vec3, size: f32| prop(out, Key, at, spin, size);
     match floor.key {
         Some(at) => key(out, at + Vec3::Y * (time * 2.0).sin() * 0.12, 1.0),
-        // 주운 뒤에는 문이 열릴 때까지 머리 위에 떠 있다.
-        None if floor.place == Place::Garden && world.level.gates.iter().any(|g| g.t < 1.0) => {
+        // 정원의 반쪽 열쇠가 하나로 맞물리면 성벽의 문을 지날 때까지 머리 위에 떠 있다.
+        None if floor.place == Place::Garden && sim::garden::holds_key(world) => {
             for p in world.players.iter().flatten() {
                 key(out, p.pos + Vec3::Y * 2.0, 0.5);
             }
@@ -1402,15 +1402,6 @@ fn switches(out: &mut Vec<Instance>, world: &World, time: f32) {
                         let ring = if on { Vec3::ONE } else { ring };
                         let size = Vec3::new(wide, 0.25 + i as f32 * 0.08, wide);
                         rig.turned(Cylinder, bob, face, size, ring);
-                    }
-                }
-                SwitchKind::Lock => {
-                    rig.material = PLAIN;
-                    // 문 위의 자물쇠. 열리면 사라진다.
-                    if !on {
-                        rig.part(Box, [0.3, 2.0, 0.0], [0.3, 1.0, 1.1], 0xf2b632);
-                        rig.turned(Ring, Vec3::new(0.3, 2.6, 0.0), Quat::from_rotation_z(FRAC_PI_2), Vec3::splat(0.9), hex(0x8f97a3));
-                        rig.part(Cylinder, [0.14, 2.05, 0.0], [0.24, 0.24, 0.24], DARK);
                     }
                 }
                 SwitchKind::Orb(_) => {
