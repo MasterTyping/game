@@ -10,7 +10,7 @@ use sim::{Choice, DT, MENU, World};
 use crate::{Device, forms, ring, title};
 use crate::render::view_rects;
 use crate::settings::{STEPS, Settings};
-use crate::ui::{Align, Icon, Skin, Ui, project, whole};
+use crate::ui::{Align, Change, Icon, Skin, Ui, project, whole};
 
 macro_rules! faces {
     ($($name:literal)*) => { [$(include_bytes!(concat!("../assets/portraits/", $name, ".png"))),*] };
@@ -77,13 +77,50 @@ fn face(element: Option<Element>, i: usize, mood: usize) -> (usize, u32) {
     (i * 25 + element.map_or(0, |e| e as usize + 1) * 5 + mood, forms::color(element))
 }
 
+/// 그림에서 두 눈의 자리와, 눈을 감을 때 끌어내리는 눈 위의 높이(두 눈 사이가 1). 사람마다 모든 표정이 같은 자리에 있다.
+/// 높이가 모자라면 속눈썹이, 넘치면 눈썹이나 앞머리가 눈꺼풀에 번진다.
+fn eyes(picture: usize) -> ([f32; 4], f32) {
+    match picture {
+        ..25 => ([0.453, 0.505, 0.626, 0.543], 0.23),
+        25..CAT => ([0.405, 0.5, 0.625, 0.552], 0.23),
+        SHADOW..PRINCESS => ([0.361, 0.55, 0.589, 0.536], 0.31),
+        PRINCESS..KEEPER => ([0.405, 0.5, 0.637, 0.559], 0.23),
+        KEEPER..PALANG => ([0.376, 0.311, 0.617, 0.298], 0.23),
+        PALANG..TOAD => ([0.408, 0.575, 0.633, 0.583], 0.31),
+        TOAD..QUEEN => ([0.317, 0.293, 0.693, 0.288], 0.31),
+        QUEEN..CLOUD => ([0.371, 0.598, 0.607, 0.586], 0.18),
+        _ => ([0.361, 0.542, 0.674, 0.545], 0.31),
+    }
+}
+
+/// 눈썹, 눈, 입이 차례로 움직이기 시작하는 때와 저마다 걸리는 시간(초).
+const STARTS: [f32; 3] = [0.0, 0.08, 0.16];
+const LONG: f32 = 0.36;
+/// 눈은 새 눈으로 반쯤 바뀌는 때에 가장 많이 감긴다. 끝까지 감으면 눌린 그림이 드러난다.
+const SHUT: f32 = STARTS[1] + LONG / 2.0;
+const LID: f32 = 0.8;
+
+/// 새 표정이 되기 시작한 지 `time`초가 지난 얼굴. 다 바뀌었으면 `None`.
+fn change(time: f32) -> Option<Change> {
+    let ease = |part: f32| part.clamp(0.0, 1.0).powi(2) * (3.0 - 2.0 * part.clamp(0.0, 1.0));
+    let end = STARTS[2] + LONG;
+    // 감을 때가 뜰 때보다 빠르다.
+    let lid = if time < SHUT { 1.0 - (SHUT - time) / 0.09 } else { 1.0 - (time - SHUT) / 0.17 };
+    let sway = ease(time / SHUT) * ease((end - time) / (end - SHUT));
+    (time < end).then(|| Change { parts: STARTS.map(|start| ease((time - start) / LONG)), blink: LID * ease(lid), nod: 0.012 * sway, tilt: 0.014 * sway })
+}
+
 /// 나무 틀에 넣은 머그샷과 뒤에 까는 색. `at`과 `size`는 그림의 자리이고 틀은 그 바깥에 두른다.
-fn portrait(ui: &mut Ui, (picture, back): (usize, u32), at: Vec2, size: f32, art: f32) {
+/// `turn`은 바뀌기 전의 그림과 바뀌는 모습이다.
+fn portrait(ui: &mut Ui, (picture, back): (usize, u32), turn: Option<(usize, Change)>, at: Vec2, size: f32, art: f32) {
     let edge = dots(6.0, art);
     let shade = |light: f32| (rgba(back, 1.0) * light).with_w(1.0);
     ui.rect(at, Vec2::splat(size), shade(0.5), 0.0);
     ui.rect(at + size * 0.04, Vec2::splat(size * 0.92), shade(0.92), size);
-    ui.picture(picture, at, Vec2::splat(size), 0.0, Vec4::ONE);
+    match turn {
+        Some((from, change)) => ui.face([from, picture], at, Vec2::splat(size), eyes(picture), change),
+        None => ui.picture(picture, at, Vec2::splat(size), 0.0, Vec4::ONE),
+    }
     ui.frame(Skin::Slot, at.round() - edge, Vec2::splat(size.round() + edge * 2.0), art, Vec4::ONE);
 }
 
@@ -217,7 +254,7 @@ fn status(ui: &mut Ui, world: &World, i: usize, worn: Option<Element>, beast: bo
     let part = hero.hp / hero.max_hp();
     let (picture, back) = face(worn, i, if part <= 0.25 { HURT } else { Mood::Calm as usize });
     // 동물 그림에는 원소의 옷이 없으므로 옷을 입었으면 얼굴을 그대로 둔다.
-    portrait(ui, (if beast && worn.is_none() { CAT + i } else { picture }, back), at + 18.0 * k, 76.0 * k, art);
+    portrait(ui, (if beast && worn.is_none() { CAT + i } else { picture }, back), None, at + 18.0 * k, 76.0 * k, art);
 
     let left = at + Vec2::new(116.0, 0.0) * k;
     let cream = rgba(CREAM, 1.0);
@@ -462,11 +499,13 @@ fn talk(ui: &mut Ui, world: &World, worn: [Option<Element>; 2], devices: [Option
     let Some(talk) = world.talk.as_ref().filter(|t| t.wait == 0) else { return };
     let line = talk.line();
     let (name, picture) = person(world, worn, line.who, line.mood as usize);
+    let (_, (from, _)) = person(world, worn, line.who, talk.before() as usize);
+    let turn = change(talk.age as f32 * DT).filter(|_| from != picture.0).map(|c| (from, c));
     let size = Vec2::new(1040.0, 196.0) * k;
     let at = Vec2::new((ui.size.x - size.x) / 2.0, ui.size.y - size.y - 24.0 * k);
     ui.frame(Skin::Paper, at, size, 3.0 * k, Vec4::ONE);
     // 머그샷은 상자보다 조금 크게 두어 튀어나와 보인다.
-    portrait(ui, picture, at + Vec2::new(38.0, -38.0) * k, 192.0 * k, 3.0 * k);
+    portrait(ui, picture, turn, at + Vec2::new(38.0, -38.0) * k, 192.0 * k, 3.0 * k);
     let text = at + Vec2::new(256.0, 0.0) * k;
     title(ui, name, text + Vec2::new(108.0, -34.0) * k, 24.0 * k, 180.0 * k, k);
     ui.wrapped(line.text, text + Vec2::new(8.0, 44.0) * k, 730.0 * k, 28.0 * k, rgba(INK, 1.0), talk.shown());
@@ -490,7 +529,7 @@ fn menu(ui: &mut Ui, world: &World, devices: [Option<Device>; 2], settings: &Set
         let hero = &world.heroes[i];
         let at = Vec2::new(left + (size.x + gap) * n as f32, (ui.size.y - size.y) / 2.0);
         ui.frame(Skin::Paper, at, size, 3.0 * k, Vec4::ONE);
-        portrait(ui, face(WEAPONS[hero.weapon].bubble.element, i, if hero.points > 0 { Mood::Happy } else { Mood::Calm } as usize), at + Vec2::new(38.0, 38.0) * k, 80.0 * k, 2.0 * k);
+        portrait(ui, face(WEAPONS[hero.weapon].bubble.element, i, if hero.points > 0 { Mood::Happy } else { Mood::Calm } as usize), None, at + Vec2::new(38.0, 38.0) * k, 80.0 * k, 2.0 * k);
         ui.text(&format!("{}P  레벨 {}", i + 1, world.party.level), at + Vec2::new(142.0, 30.0) * k, 28.0 * k, rgba(INK, 1.0), Align::Left);
         ui.text(&format!("성장 점수 {}", hero.points), at + Vec2::new(142.0, 66.0) * k, 20.0 * k, rgba(0xb07600, 1.0), Align::Left);
         let weapon = &WEAPONS[hero.weapon];
@@ -611,6 +650,19 @@ fn banner(ui: &mut Ui, world: &World, players: &[usize], devices: [Option<Device
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_face_turns_brow_first_and_never_jumps() {
+        let frames: Vec<Change> = (0..200).map_while(|n| change(n as f32 / 120.0)).collect();
+        let (first, last) = (frames[0], frames[frames.len() - 1]);
+        assert!(first.parts == [0.0; 3] && last.parts.iter().all(|&p| p > 0.99));
+        assert!([first, last].iter().all(|c| c.blink < 0.01 && c.nod < 0.001 && c.tilt < 0.001));
+        assert!(frames.iter().all(|c| c.parts.is_sorted_by(|a, b| a >= b) && c.blink <= 0.8));
+        assert!(frames.iter().any(|c| c.blink > 0.75));
+        for pair in frames.windows(2) {
+            assert!((0..3).all(|i| (0.0..0.05).contains(&(pair[1].parts[i] - pair[0].parts[i]))));
+        }
+    }
 
     #[test]
     fn every_worn_element_has_its_own_picture() {

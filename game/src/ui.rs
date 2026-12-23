@@ -25,6 +25,8 @@ const GLYPH: u32 = 1;
 /// 렌더러가 그림 묶음의 맨 앞에 넣는다.
 const SKIN: u32 = 2;
 const PICTURE: u32 = 3;
+/// `kind`에 더하면 표정이 바뀌는 얼굴이다. `Quad`의 다른 값을 `Ui::face`대로 쓴다.
+const FACE: u32 = 1 << 16;
 
 // `assets/skin.py`와 같아야 한다.
 /// 틀 텍스처의 한 변과 한 칸(픽셀).
@@ -55,7 +57,20 @@ pub struct Quad {
     pub radius: f32,
     pub width: f32,
     pub kind: u32,
-    pub pad: u32,
+    /// 얼굴이 바뀌기 전의 그림. 얼굴이 아니면 쓰지 않는다.
+    pub from: u32,
+}
+
+/// 표정이 바뀌는 한순간.
+#[derive(Clone, Copy, Debug)]
+pub struct Change {
+    /// 눈썹, 눈, 입이 새 표정으로 넘어간 정도(0~1).
+    pub parts: [f32; 3],
+    /// 눈을 감은 정도(0~1).
+    pub blink: f32,
+    /// 고개를 숙인 거리와 기울인 각(라디안). 거리는 그림 크기가 1이다.
+    pub nod: f32,
+    pub tilt: f32,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -136,6 +151,22 @@ impl Ui {
         self.push(at.round(), size.round(), tint, Vec4::ZERO, 0.0, radius, PICTURE + picture as u32);
     }
 
+    /// `from`에서 `to`로 표정이 바뀌는 네모난 얼굴. `eyes`는 그림에서 두 눈의 자리(0~1)와 눈꺼풀의 높이다.
+    pub fn face(&mut self, [from, to]: [usize; 2], at: Vec2, size: Vec2, (eyes, lid): ([f32; 4], f32), change: Change) {
+        let [brow, eye, mouth] = change.parts;
+        self.quads.push(Quad {
+            at: at.round(),
+            size: size.round(),
+            uv: Vec4::new(brow, eye, mouth, change.blink),
+            color: Vec4::splat(lid),
+            border: eyes.into(),
+            radius: change.nod,
+            width: change.tilt,
+            kind: FACE + PICTURE + to as u32,
+            from: PICTURE + from as u32,
+        });
+    }
+
     /// 귀퉁이는 그대로 두고 가운데만 늘린 틀. `scale`은 도트 하나의 화면 픽셀 수이고 정수로 반올림한다.
     pub fn frame(&mut self, skin: Skin, at: Vec2, size: Vec2, scale: f32, tint: Vec4) {
         let art = Vec2::new(skin as u32 as f32 * CELL, 0.0);
@@ -200,7 +231,7 @@ impl Ui {
     fn skin(&mut self, from: Vec2, to: Vec2, at: Vec2, size: Vec2, color: Vec4) {
         if size.min_element() > 0.0 {
             let uv = Vec4::new(from.x, from.y, to.x, to.y) / SKIN_SIZE;
-            self.quads.push(Quad { at, size, uv, color, border: Vec4::ZERO, radius: 0.0, width: 0.0, kind: SKIN, pad: 0 });
+            self.quads.push(Quad { at, size, uv, color, border: Vec4::ZERO, radius: 0.0, width: 0.0, kind: SKIN, from: 0 });
         }
     }
 
@@ -209,7 +240,7 @@ impl Ui {
         // 빈 체력 막대처럼 크기가 없는 것은 점으로도 남지 않게 한다.
         if size.min_element() > 0.0 {
             let uv = Vec4::new(0.0, 0.0, 1.0, 1.0);
-            self.quads.push(Quad { at, size, uv, color, border, radius, width, kind, pad: 0 });
+            self.quads.push(Quad { at, size, uv, color, border, radius, width, kind, from: 0 });
         }
     }
 
@@ -260,7 +291,7 @@ impl Ui {
                     radius: 0.0,
                     width: 0.0,
                     kind: GLYPH,
-                    pad: 0,
+                    from: 0,
                 });
             }
             x += advance(c) * size;

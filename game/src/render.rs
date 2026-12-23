@@ -339,7 +339,7 @@ impl Renderer {
                     step_mode: VertexStepMode::Instance,
                     attributes: &vertex_attr_array![
                         0 => Float32x2, 1 => Float32x2, 2 => Float32x4, 3 => Float32x4, 4 => Float32x4,
-                        5 => Float32, 6 => Float32, 7 => Uint32
+                        5 => Float32, 6 => Float32, 7 => Uint32, 8 => Uint32
                     ],
                 })],
             },

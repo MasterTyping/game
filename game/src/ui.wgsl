@@ -15,6 +15,7 @@ struct Screen {
 // `ui.rs`의 값과 같아야 한다. SKIN부터는 `pictures`의 층 번호를 더한 값이다.
 const GLYPH: u32 = 1;
 const SKIN: u32 = 2;
+const FACE: u32 = 65536;
 
 struct Quad {
     @location(0) at: vec2f,
@@ -25,6 +26,7 @@ struct Quad {
     @location(5) radius: f32,
     @location(6) width: f32,
     @location(7) kind: u32,
+    @location(8) from_kind: u32,
 }
 
 struct Varying {
@@ -40,6 +42,10 @@ struct Varying {
     @location(7) @interpolate(flat) kind: u32,
     // 화면 1픽셀이 덮는 그림 픽셀 수.
     @location(8) @interpolate(flat) texel: vec2f,
+    // 얼굴에만 쓴다. 눈썹, 눈, 입이 바뀐 정도와 눈을 감은 정도, 그리고 두 눈의 자리.
+    @location(9) @interpolate(flat) parts: vec4f,
+    @location(10) @interpolate(flat) eyes: vec4f,
+    @location(11) @interpolate(flat) from_kind: u32,
 }
 
 fn to_linear(c: vec4f) -> vec4f {
@@ -69,6 +75,13 @@ fn vs(@builtin(vertex_index) i: u32, quad: Quad) -> Varying {
     out.width = quad.width;
     out.kind = quad.kind;
     out.texel = (quad.uv.zw - quad.uv.xy) * vec2f(textureDimensions(pictures)) / quad.size;
+    out.parts = quad.uv;
+    out.eyes = quad.border;
+    out.from_kind = quad.from_kind;
+    if quad.kind >= FACE {
+        out.uv = inside / quad.size;
+        out.texel = vec2f(textureDimensions(pictures)) / quad.size;
+    }
     return out;
 }
 
@@ -90,12 +103,50 @@ fn picture(uv: vec2f, texel: vec2f, layer: u32) -> vec4f {
     return sum / (texel.x * texel.y);
 }
 
+// 눈을 `shut`만큼 감는다. 눈을 위아래로 눌러 가늘게 하고 빈 곳은 눈가의 살로 채운다.
+fn blink(uv: vec2f, eye: vec2f, apart: f32, lid: f32, shut: f32) -> vec2f {
+    // 윗눈꺼풀이 더 많이 움직이도록 눈의 조금 아래로 모은다.
+    let away = uv - eye - vec2f(0.0, 0.05 * apart);
+    let reach = apart * select(0.15, lid, away.y < 0.0);
+    if abs(away.y) >= reach {
+        return uv;
+    }
+    let open = 1.0 - shut * (1.0 - smoothstep(0.26, 0.42, abs(away.x) / apart));
+    let y = sign(away.y) * reach * min(abs(away.y) / reach / open, 1.0);
+    return vec2f(uv.x, uv.y - away.y + y);
+}
+
+fn face(in: Varying) -> vec4f {
+    // 어깨는 두고 머리만 움직인다.
+    let head = 1.0 - smoothstep(0.55, 0.95, in.uv.y);
+    let arm = in.uv - vec2f(0.5, 0.85);
+    var uv = in.uv - head * (vec2f(0.0, in.radius) + in.width * vec2f(-arm.y, arm.x));
+    let apart = distance(in.eyes.xy, in.eyes.zw);
+    let line = mix(in.eyes.y, in.eyes.w, (uv.x - in.eyes.x) / (in.eyes.z - in.eyes.x));
+    let below = (uv.y - line) / apart;
+    var turn = mix(in.parts.x, in.parts.y, smoothstep(-0.28, -0.14, below));
+    turn = mix(turn, in.parts.z, smoothstep(0.2, 0.45, below));
+    uv = blink(blink(uv, in.eyes.xy, apart, in.color.a, in.parts.w), in.eyes.zw, apart, in.color.a, in.parts.w);
+    let rim = in.texel / 2.0 / vec2f(textureDimensions(pictures));
+    uv = clamp(uv, rim, 1.0 - rim);
+    return mix(picture(uv, in.texel, in.from_kind - SKIN), picture(uv, in.texel, in.kind - FACE - SKIN), turn);
+}
+
 @fragment
 fn fs(in: Varying) -> @location(0) vec4f {
     // 텍스처는 분기 밖에서 읽어야 한다.
     let glyph = textureSample(glyphs, smooth_sampler, in.uv).r;
 
     var fill = vec4f(in.color.rgb * in.color.a, in.color.a);
+    if in.kind >= FACE {
+        fill = face(in);
+        let edge = abs(in.local) - in.half_size;
+        fill *= saturate(0.5 - max(edge.x, edge.y));
+        if screen.encode > 0.0 && fill.a > 0.0 {
+            fill = vec4f(to_srgb(fill.rgb / fill.a) * fill.a, fill.a);
+        }
+        return fill;
+    }
     if in.kind == GLYPH {
         fill *= glyph;
     } else if in.kind >= SKIN {

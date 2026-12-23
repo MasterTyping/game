@@ -195,6 +195,8 @@ pub struct Talk {
     /// 말을 시작하기까지 남은 틱. 그동안 대화 상자를 그리지 않는다.
     pub wait: u32,
     pub ticks: u32,
+    /// 이 대사가 시작된 뒤 흐른 틱. `ticks`와 달리 글자를 한꺼번에 띄워도 건너뛰지 않는다.
+    pub age: u32,
     /// 혼자면 2P의 대사를 건너뛴다.
     solo: bool,
 }
@@ -202,7 +204,7 @@ pub struct Talk {
 impl Talk {
     pub fn new(scene: Scene, solo: bool) -> Self {
         let dressing = matches!(scene, Scene::Earth | Scene::Won(Place::Garden | Place::Clock | Place::Crystal));
-        Self { scene, line: 0, wait: if dressing { DRESS_TICKS } else { 0 }, ticks: 0, solo }
+        Self { scene, line: 0, wait: if dressing { DRESS_TICKS } else { 0 }, ticks: 0, age: 0, solo }
     }
 
     /// 할 말이 있는 장면인지.
@@ -212,6 +214,12 @@ impl Talk {
 
     pub fn line(&self) -> &'static Line {
         self.spoken().nth(self.line).expect("대사가 남아 있을 때만 대화 중이다")
+    }
+
+    /// 말하는 이가 이 장면에서 바로 전에 지은 표정. 처음 말하면 `Calm`이다.
+    pub fn before(&self) -> Mood {
+        let who = self.line().who;
+        self.spoken().take(self.line).filter(|l| l.who == who).last().map_or(Mood::Calm, |l| l.mood)
     }
 
     fn spoken(&self) -> impl Iterator<Item = &'static Line> + use<> {
@@ -236,6 +244,7 @@ impl Talk {
         }
         self.line += 1;
         self.ticks = 0;
+        self.age = 0;
         self.line < self.spoken().count()
     }
 }

@@ -734,6 +734,7 @@ impl World {
             return true;
         }
         talk.ticks += 1;
+        talk.age += 1;
         let (mut next, mut skip) = (false, false);
         for (p, input) in self.players.iter().zip(inputs) {
             let Some(p) = p else { continue };
