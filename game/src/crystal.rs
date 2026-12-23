@@ -2,8 +2,9 @@
 
 use glam::{Mat4, Quat, Vec3};
 use sim::boss::{Boss, Prop, PropKind};
-use sim::castle::{Floor, Place, WALL_HEIGHT};
+use sim::castle::{Place, WALL_HEIGHT};
 use sim::crystal::{BEDS, BITE, MIRROR_STOP, PITS, SWELL, act, blink, spots};
+use sim::level::Level;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::models::{glare, DARK, Rig, Theme, WHITE, hex, random};
@@ -44,7 +45,8 @@ fn bloom(rig: &mut Rig, at: Vec3, size: f32, color: u32) {
     rig.material = PLAIN;
 }
 
-pub fn decor(out: &mut Vec<Instance>, floor: &Floor) {
+pub fn decor(out: &mut Vec<Instance>, level: &Level) {
+    let floor = level.floor.as_ref().expect("성의 층이다");
     let mut rig = Rig::new(out, Vec3::ZERO, Quat::IDENTITY);
     let mut seed = 40;
     for (n, pair) in floor.edges.windows(2).enumerate() {

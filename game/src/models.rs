@@ -201,11 +201,11 @@ pub fn scenery(level: &Level, room: Option<usize>) -> Vec<Instance> {
             castle(&mut out, floor);
         }
         match floor.place {
-            Place::Hub => garden::hub(&mut out, floor),
-            Place::Garden => garden::decor(&mut out, floor),
-            Place::Clock => clock::decor(&mut out, floor),
-            Place::Crystal => crystal::decor(&mut out, floor),
-            Place::Heart => heart::decor(&mut out, floor),
+            Place::Hub => garden::hub(&mut out, level),
+            Place::Garden => garden::decor(&mut out, level),
+            Place::Clock => clock::decor(&mut out, level),
+            Place::Crystal => crystal::decor(&mut out, level),
+            Place::Heart => heart::decor(&mut out, level),
             Place::Rooms => rooms::decor(&mut out, level),
             Place::Shop => garden::shop(&mut out),
         }

@@ -2,8 +2,8 @@
 
 use glam::{Quat, Vec3};
 use sim::boss::{Boss, Prop, PropKind};
-use sim::castle::Floor;
 use sim::garden::{BLOW, act};
+use sim::level::Level;
 use std::f32::consts::FRAC_PI_2;
 
 use crate::models::{glare, DARK, Rig, Theme, WHITE, hex, theme};
@@ -19,7 +19,7 @@ pub const THEME: Theme = Theme {
     green: true,
 };
 
-pub fn decor(_: &mut Vec<Instance>, _: &Floor) {}
+pub fn decor(_: &mut Vec<Instance>, _: &Level) {}
 
 /// 모리의 상점. 천막 밑에 물건을 늘어놓고, 짐과 등불과 깔개로 방을 채운다.
 pub fn shop(out: &mut Vec<Instance>) {
@@ -63,7 +63,8 @@ pub fn shop(out: &mut Vec<Instance>) {
 }
 
 /// 가운데 분수와 층마다 다른 문 앞의 길.
-pub fn hub(out: &mut Vec<Instance>, floor: &Floor) {
+pub fn hub(out: &mut Vec<Instance>, level: &Level) {
+    let floor = level.floor.as_ref().expect("성의 층이다");
     let mut rig = Rig { material: STONE, ..Rig::new(out, Vec3::new(18.0, 0.0, 4.4), Quat::IDENTITY) };
     rig.turned(Ring, Vec3::Y * 0.2, Quat::IDENTITY, Vec3::new(4.2, 3.4, 4.2), Vec3::ONE);
     rig.turned(Cylinder, Vec3::Y * 0.8, Quat::IDENTITY, Vec3::new(0.6, 1.6, 0.6), Vec3::ONE);

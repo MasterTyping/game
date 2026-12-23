@@ -3,8 +3,8 @@
 use glam::{Mat4, Quat, Vec3};
 use sim::DT;
 use sim::boss::{Boss, Prop, PropKind};
-use sim::castle::Floor;
 use sim::clock::{EDGES, FUSE, REV, STAND, TOWER, act, wound};
+use sim::level::Level;
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 use crate::models::{glare, DARK, Rig, Theme, WHITE, hex};
@@ -119,7 +119,8 @@ pub fn alive(out: &mut Vec<Instance>, time: f32) {
 /// 북쪽 벽에 기대선 괘종시계.
 const CASES: [(f32, f32); 6] = [(-4.0, -6.4), (22.6, -6.4), (72.9, -6.4), (98.2, -6.4), (128.3, -6.4), (153.6, -6.4)];
 
-pub fn decor(out: &mut Vec<Instance>, floor: &Floor) {
+pub fn decor(out: &mut Vec<Instance>, level: &Level) {
+    let floor = level.floor.as_ref().expect("성의 층이다");
     let front = Quat::from_rotation_x(FRAC_PI_2);
     let v = Vec3::new;
     let mut rig = Rig::new(out, Vec3::ZERO, Quat::IDENTITY);

@@ -420,6 +420,14 @@ impl Level {
         numbers.fold(0xcbf2_9ce4_8422_2325, |hash, x| (hash ^ (x * 1000.0).round() as i64 as u64).wrapping_mul(0x100_0000_01b3))
     }
 
+    /// 방 바닥의 북쪽과 남쪽 끝. 지도에 쓴다.
+    pub fn deep(&self, room: usize) -> [f32; 2] {
+        let [west, east] = self.floor.as_ref().map_or([0.0; 2], |f| f.span(room));
+        let grounds = self.blocks.iter().filter(|b| b.look == Look::Floor && (west..=east).contains(&b.center.x));
+        let ends = grounds.fold([f32::MAX, f32::MIN], |[n, s], b| [n.min(b.center.z - b.half.x), s.max(b.center.z + b.half.x)]);
+        if ends[0] < ends[1] { ends } else { [-DEPTH, DEPTH] }
+    }
+
     pub(crate) fn floor_mut(&mut self) -> &mut Floor {
         self.floor.as_mut().expect("층을 만드는 중이다")
     }
@@ -616,6 +624,14 @@ impl Level {
     /// 같은 원소의 방울로만 열리는 것. 씨앗은 발판이 되고 나머지는 사라진다.
     pub(crate) fn seal(&mut self, from: Vec3, to: Vec3, element: Element) -> usize {
         self.wall(from, to, Look::Sealed(element))
+    }
+}
+
+/// 할 일 줄에 적을 다음 목표. 보스 방처럼 따로 적을 것이 없으면 `None`.
+pub fn goal(w: &World) -> Option<&'static str> {
+    match w.place() {
+        Place::Rooms => Some(rooms::goal(w)),
+        _ => None,
     }
 }
 

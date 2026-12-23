@@ -433,10 +433,16 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, k: f32) {
     let art = 2.0 * k;
     let at = Vec2::new((ui.size.x - size.x) / 2.0, 28.0 * k);
     ui.frame(Skin::Wood, at - 16.0 * k, size + Vec2::new(32.0, 68.0) * k, art, Vec4::ONE);
+    // 떨어진 방들로 된 층에서는 지금 있는 방만 크게 그린다.
+    let here = world.room().filter(|_| floor.tall);
+    let ([west, east], [north, south]) = match here {
+        Some(room) => (floor.span(room), world.level.deep(room)),
+        None => ([floor.west(), floor.east()], [-DEPTH, DEPTH]),
+    };
     // 작은 그림은 도트 하나를 화면 픽셀 하나로 그려 자리를 덜 차지하게 한다.
     let small = dots(16.0, k);
     let spot = |p: Vec3| {
-        let part = Vec2::new((p.x - floor.west()) / (floor.east() - floor.west()), (p.z + DEPTH) / (2.0 * DEPTH));
+        let part = Vec2::new((p.x - west) / (east - west), (p.z - north) / (south - north));
         at + part.clamp(Vec2::ZERO, Vec2::ONE) * size
     };
     let dot = |ui: &mut Ui, p: Vec3, wide: f32, color: u32| {
@@ -448,9 +454,9 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, k: f32) {
         Place::Crystal => 0x5fb5a8,
         Place::Heart => 0x7a6aa8,
     };
-    for n in 0..floor.visited.len() {
+    for n in (0..floor.visited.len()).filter(|&n| here.is_none_or(|h| h == n)) {
         let pair = floor.span(n);
-        let (a, b) = (spot(Vec3::new(pair[0], 0.0, -DEPTH)), spot(Vec3::new(pair[1], 0.0, DEPTH)));
+        let (a, b) = (spot(Vec3::new(pair[0], 0.0, north)), spot(Vec3::new(pair[1], 0.0, south)));
         let (a, wide) = (a + 1.5 * k, b - a - 3.0 * k);
         if floor.visited[n] {
             ui.rect(a, wide, rgba(ground, 1.0), 6.0 * k);
@@ -459,7 +465,7 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, k: f32) {
             ui.text("?", a + Vec2::new(wide.x / 2.0, 18.0 * k), 24.0 * k, rgba(CREAM, 0.6), Align::Center);
         }
     }
-    let seen = |p: &Vec3| floor.visited[floor.room(*p)];
+    let seen = |p: &Vec3| floor.visited[floor.room(*p)] && here.is_none_or(|h| floor.room(*p) == h);
     floor.coins.iter().filter(|p| seen(p)).for_each(|&p| dot(ui, p, 4.0, GOLD));
     let ripe = world.level.fruits.iter().filter(|f| f.ripe_at <= world.tick).map(|f| f.pos);
     let foes = world.level.enemies.iter().filter(|e| e.alive).map(|e| e.pos);
@@ -489,6 +495,7 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, k: f32) {
     ui.icon(Icon::Coin, line - Vec2::new(0.0, 7.0) * k, dots(16.0, art), Vec4::ONE);
     ui.text(&world.party.purse.to_string(), line + Vec2::new(36.0, 0.0) * k, 18.0 * k, rgba(CREAM, 1.0), Align::Left);
     let quest = match &floor.boss {
+        _ if let Some(goal) = sim::castle::goal(world) => goal,
         _ if world.bar() == Some(Bar::Bell) => "둥근 문으로 들어가자",
         _ if world.bar() == Some(Bar::Beast) => "선반 위 구슬로 오르자",
         _ if floor.key.is_some() => "열쇠를 찾자",
@@ -497,7 +504,6 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, k: f32) {
         Some(_) if !floor.signed => "팻말을 밑에서 뛰어 치자",
         Some(_) if floor.place == Place::Heart => "공주님에게 가자",
         Some(_) => "출구로 가자",
-        None if floor.place == Place::Rooms => sim::rooms::goal(world),
         None => floor.place.name(),
     };
     ui.text(quest, line + Vec2::new(180.0, 0.0) * k, 18.0 * k, rgba(CREAM, 1.0), Align::Center);

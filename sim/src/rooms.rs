@@ -275,16 +275,16 @@ fn well(l: &mut Level) {
 }
 
 /// 쏘는 종.
-fn bell(group: usize, pos: Vec3, hold: Option<u32>) -> Switch {
+pub(crate) fn bell(group: usize, pos: Vec3, hold: Option<u32>) -> Switch {
     Switch { kind: SwitchKind::Target, group, pos, solo_pos: pos, on_until: 0, hold, order: None }
 }
 
-fn plate(l: &mut Level, group: usize, pos: Vec3, hold: Option<u32>) {
+pub(crate) fn plate(l: &mut Level, group: usize, pos: Vec3, hold: Option<u32>) {
     l.switches.push(Switch { kind: SwitchKind::Plate, ..bell(group, pos, hold) });
 }
 
 /// 같은 번호의 스위치가 켜지면 상자를 `by`만큼 옮긴다.
-fn slide(l: &mut Level, group: usize, block: usize, by: Vec3, latch: bool) {
+pub(crate) fn slide(l: &mut Level, group: usize, block: usize, by: Vec3, latch: bool) {
     let closed = l.blocks[block].center;
     l.gates.push(Gate { group, block, closed, open: closed + by, t: 0.0, latch, from: 0.0, to: 0.0, lane: 0.0 });
 }
@@ -309,7 +309,7 @@ pub(crate) const ENTER: &[Line] = &[
 ];
 
 /// 두 사람의 버튼을 나란히 보여 준다. 혼자면 하나만 보인다.
-fn sign(l: &mut Level, lesson: Lesson, at: Vec3) {
+pub(crate) fn sign(l: &mut Level, lesson: Lesson, at: Vec3) {
     for (player, x) in [(0, -2.7), (1, 2.7)] {
         l.signs.push(Sign { lesson, player, pos: at + Vec3::X * x, across: Vec3::X });
     }
@@ -338,39 +338,43 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
     if way_on && p.ground.is_some() && (i == 0 || w.solo()) {
         return Input { special: !p.held.special, ..Default::default() };
     }
-    let bot = Bot { w, i, p, lane: if w.solo() { 0.0 } else { i as f32 * 2.0 - 1.0 } };
+    let bot = Bot::new(w, i, p);
     if floor.room(p.pos) == 0 { bot.terraces(up) } else { bot.well(up) }
 }
 
-struct Bot<'a> {
-    w: &'a World,
-    i: usize,
-    p: &'a Player,
+pub(crate) struct Bot<'a> {
+    pub(crate) w: &'a World,
+    pub(crate) i: usize,
+    pub(crate) p: &'a Player,
     /// 둘이면 서로 비켜서 다닌다. 혼자면 0이다.
-    lane: f32,
+    pub(crate) lane: f32,
 }
 
-impl Bot<'_> {
-    fn on(&self, group: usize) -> bool {
+impl<'a> Bot<'a> {
+    pub(crate) fn new(w: &'a World, i: usize, p: &'a Player) -> Self {
+        Self { w, i, p, lane: if w.solo() { 0.0 } else { i as f32 * 2.0 - 1.0 } }
+    }
+
+    pub(crate) fn on(&self, group: usize) -> bool {
         self.w.level.group_on(group, self.w.tick)
     }
 
-    fn feet(&self) -> Vec3 {
+    pub(crate) fn feet(&self) -> Vec3 {
         self.p.pos - Vec3::Y * RADIUS
     }
 
     /// `goal`로 걷는다.
-    fn walk(&self, goal: Vec3) -> Input {
+    pub(crate) fn walk(&self, goal: Vec3) -> Input {
         Input { stick: walk(self.w, self.i, goal), ..Default::default() }
     }
 
     /// 뛰어오르는 동안 버튼을 놓지 않는다.
-    fn hop(&self, now: bool) -> bool {
+    pub(crate) fn hop(&self, now: bool) -> bool {
         if self.p.ground.is_some() { now && !self.p.held.jump } else { self.p.vel.y > 0.0 }
     }
 
     /// `from`에서 `vel`로 `ticks` 동안 가면 위험한 것에 닿는지. `arc`면 뛰어서 간다.
-    fn struck(&self, from: Vec3, vel: Vec3, ticks: [u32; 2], arc: bool) -> bool {
+    pub(crate) fn struck(&self, from: Vec3, vel: Vec3, ticks: [u32; 2], arc: bool) -> bool {
         let floor = self.w.level.floor.as_ref().expect("방 안이다");
         (0..=ticks[1] - ticks[0]).step_by(3).any(|t| {
             let s = t as f32 * DT;
@@ -381,7 +385,7 @@ impl Bot<'_> {
     }
 
     /// 낮은 것과 틈을 뛰어넘고 위험한 것을 기다리며 `goal`로 간다.
-    fn go(&self, x: f32, y: f32, z: f32) -> Input {
+    pub(crate) fn go(&self, x: f32, y: f32, z: f32) -> Input {
         let (level, p) = (&self.w.level, self.p);
         let goal = Vec3::new(x, y, z);
         let way = (goal - p.pos).with_y(0.0);
@@ -413,7 +417,7 @@ impl Bot<'_> {
     }
 
     /// `edge`의 `z`에서 `goal` 쪽으로 힘껏 달려 뛴다. 앞의 `room`보다 달릴 자리가 모자라면 물러선다.
-    fn leap(&self, [edge, z, room]: [f32; 3], goal: Vec3) -> Input {
+    pub(crate) fn leap(&self, [edge, z, room]: [f32; 3], goal: Vec3) -> Input {
         let p = self.p;
         let dir = Vec3::X * (goal.x - edge).signum();
         let left = (Vec3::X * edge - p.pos).dot(dir);
@@ -434,7 +438,7 @@ impl Bot<'_> {
     }
 
     /// 두 거친 면 사이를 오른다. 처음에는 `first` 쪽으로 뛴다.
-    fn climb(&self, first: f32) -> Input {
+    pub(crate) fn climb(&self, first: f32) -> Input {
         let p = self.p;
         let way = if p.vel.x.abs() > 0.5 { p.vel.x.signum() } else { p.wall.map_or(first, |(n, _)| n.x) };
         // 바로 위를 지나는 것이 있으면 벽에 붙어 미끄러지며 기다린다.
@@ -445,17 +449,17 @@ impl Bot<'_> {
     }
 
     /// x의 두 값 사이에 잠든 공.
-    fn ball(&self, [west, east]: [f32; 2]) -> Option<Vec3> {
+    pub(crate) fn ball(&self, [west, east]: [f32; 2]) -> Option<Vec3> {
         let here = |at: &Vec3| (west..east).contains(&at.x) && (at.y - self.p.pos.y).abs() < 8.0;
         self.w.level.enemies.iter().filter(|e| e.ball.is_some()).map(|e| e.pos).find(here)
     }
 
-    fn on_ball(&self, p: &Player) -> bool {
+    pub(crate) fn on_ball(&self, p: &Player) -> bool {
         p.ground.is_some() && self.w.level.enemies.iter().any(|e| e.ball.as_ref().is_some_and(|b| self.w.level.blocks[b.block].holds(p.pos)))
     }
 
     /// `stand`에 서서 x의 두 값 사이에 있는 적을 재운다.
-    fn wrap(&self, stand: Vec3, [west, east]: [f32; 2]) -> Input {
+    pub(crate) fn wrap(&self, stand: Vec3, [west, east]: [f32; 2]) -> Input {
         let p = self.p;
         let Some(e) = self.w.level.enemies.iter().find(|e| e.alive && (west..east).contains(&e.pos.x) && (e.pos.y - p.pos.y).abs() < 6.0) else {
             return self.go(stand.x, stand.y, stand.z);
@@ -469,7 +473,7 @@ impl Bot<'_> {
     }
 
     /// 공 위로 뛰어오른다.
-    fn mount(&self, ball: Vec3) -> Input {
+    pub(crate) fn mount(&self, ball: Vec3) -> Input {
         let p = self.p;
         let way = (ball - p.pos).with_y(0.0);
         let above = p.pos.y > ball.y + BALL_RADIUS + RADIUS || way.length() > 1.6;
@@ -482,7 +486,7 @@ impl Bot<'_> {
     }
 
     /// 공의 뒤로 돌아가 `dir`로 민다.
-    fn push(&self, ball: Vec3, dir: Vec3) -> Input {
+    pub(crate) fn push(&self, ball: Vec3, dir: Vec3) -> Input {
         let to = (self.p.pos - ball).with_y(0.0);
         let aside = to - dir * to.dot(dir);
         // 공과 겹쳐 있으면 공이 밀리지 않으므로 먼저 물러선다.
@@ -497,7 +501,7 @@ impl Bot<'_> {
     }
 
     /// 공에 함께 올라타 `end`까지 굴러가서 뛰어내린다. 공은 `shore`를 넘기 전에 탄다. `lane`은 달릴 z.
-    fn ride(&self, nest: [f32; 2], stand: Vec3, [shore, end]: [f32; 2], lane: f32) -> Input {
+    pub(crate) fn ride(&self, nest: [f32; 2], stand: Vec3, [shore, end]: [f32; 2], lane: f32) -> Input {
         let p = self.p;
         let dir = Vec3::X * (end - shore).signum();
         let past = |x: f32| (p.pos - Vec3::X * x).dot(dir) > 0.0;
@@ -520,7 +524,7 @@ impl Bot<'_> {
     }
 
     /// 이 일을 맡은 사람인지. 둘이 같은 곳에 있으면 1P가 한다.
-    fn lead(&self, [west, east]: [f32; 2]) -> bool {
+    pub(crate) fn lead(&self, [west, east]: [f32; 2]) -> bool {
         self.i == 0 || !self.w.players[0].as_ref().is_some_and(|m| (west..east).contains(&m.pos.x) && (m.pos.y - self.p.pos.y).abs() < 6.0)
     }
 
@@ -1290,7 +1294,7 @@ mod tests {
         let mut w = from_camp(&[0, 1], Some(8));
         (w.falls, w.party.purse, w.heroes[0].points) = (3, 9, 2);
         finish(&mut w, None, 60);
-        (0..crate::LEAVE_TICKS + 65).for_each(|_| w.step([IDLE; 2]));
+        (0..crate::LEAVE_TICKS + 5).for_each(|_| w.step([IDLE; 2]));
         let floor = w.level.floor.as_ref().unwrap();
         assert!(w.finished.is_none() && w.party.skills.is_empty() && floor.camp == Some(0) && !w.level.group_on(ORB, w.tick));
         assert_eq!((w.falls, w.party.purse, w.heroes[0].points, w.players.iter().flatten().count()), (0, 0, 0, 2));

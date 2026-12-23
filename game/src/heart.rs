@@ -2,9 +2,10 @@
 
 use glam::{Mat4, Quat, Vec3, Vec4};
 use sim::boss::Boss;
-use sim::castle::{Floor, WALL_HEIGHT};
+use sim::castle::WALL_HEIGHT;
 use sim::heart::act;
 use sim::rpg::Element;
+use sim::level::Level;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::{clock, forms};
@@ -61,7 +62,8 @@ const ELEMENTS: [Element; 4] = [Element::Earth, Element::Wind, Element::Fire, El
 const FREED: Vec3 = Vec3::new(177.2, 0.89, -7.5);
 const FRIEND: Vec3 = Vec3::new(174.7, 2.6, -7.9);
 
-pub fn decor(out: &mut Vec<Instance>, floor: &Floor) {
+pub fn decor(out: &mut Vec<Instance>, level: &Level) {
+    let floor = level.floor.as_ref().expect("성의 층이다");
     let (west, east) = (floor.west(), floor.east());
     storm(out, west, east);
     let mut rig = Rig::new(out, Vec3::ZERO, Quat::IDENTITY);
