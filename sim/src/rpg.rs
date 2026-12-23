@@ -268,11 +268,14 @@ pub struct Party {
     /// 팻말에서 성장 점수를 받은 층.
     #[serde(default)]
     pub signs: Vec<Place>,
+    /// 안뜰에서 주운 동전의 자리. 안뜰은 늘 새로 지으므로 따로 적는다.
+    #[serde(default)]
+    pub trove: Vec<[i32; 3]>,
 }
 
 impl Default for Party {
     fn default() -> Self {
-        Self { level: 1, xp: 0, weapons: vec![0], purse: 0, wares: vec![], cleared: vec![], skills: vec![], signs: vec![] }
+        Self { level: 1, xp: 0, weapons: vec![0], purse: 0, wares: vec![], cleared: vec![], skills: vec![], signs: vec![], trove: vec![] }
     }
 }
 

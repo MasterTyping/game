@@ -1,37 +1,433 @@
-//! 층을 고르는 "성의 안뜰".
+//! 층을 고르는 "성의 안뜰". 성의 앞면을 마당, 두 탑의 테라스, 3층, 꼭대기의 차례로 타고 오른다.
+//! 자리와 이름은 `docs/LEVEL_DESIGN.md` 4장의 것이다.
 
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 
-use crate::castle::{Door, Floor, Place, walk};
-use crate::level::Level;
-use crate::rpg::Ware;
+use crate::camera::View;
+use crate::castle::{Door, Floor, HEDGE, Place, Wind};
+use crate::level::{Hook, Level, Look};
+use crate::rooms::Bot;
+use crate::rpg::{Element, Ware};
 use crate::{Input, World, chat};
 
+/// 마당의 서쪽과 동쪽 끝.
+const YARD: [f32; 2] = [0.0, 140.0];
+/// 두 탑의 테라스, 2층, 3층, 꼭대기의 높이.
+const TOWER: f32 = 16.5;
+const SECOND: f32 = 12.0;
+const THIRD: f32 = 24.0;
+const PEAK: f32 = 36.0;
+/// 층마다 앞면의 z. 위로 갈수록 6m씩 물러나 아래 테라스를 가리지 않는다.
+const FRONT: [f32; 4] = [-8.0, -14.0, -20.0, -26.0];
+
 pub(crate) fn level() -> Level {
-    let mut l = Level::shell(Place::Hub, &[0.0, 38.0], &[], 34.0);
+    let mut l = Level::rooms(Place::Hub, &[YARD], YARD[1]);
     let v = Vec3::new;
-    let door = |to, x| Door { to, pos: v(x, 0.0, -3.6), hidden: None };
-    l.add_fruit(v(3.0, 0.8, 5.0), true);
+    let [first, second, third, back] = FRONT;
+    l.ground(YARD, [back, 12.0]);
+    l.fence(YARD, [back, 12.0], [HEDGE; 4]);
+    let mass = |l: &mut Level, [west, east]: [f32; 2], [high, low]: [f32; 2], [north, south]: [f32; 2]| l.wall(v(west, low, north), v(east, high, south), Look::Prop);
+
+    // 2층 테라스와 양 끝에 솟은 탑의 테라스. x 96~100은 쇠문 뒤의 벽장이다.
+    for (span, high) in [([0.0, 20.0], TOWER), ([20.0, 96.0], SECOND), ([100.0, 120.0], SECOND), ([120.0, 140.0], TOWER)] {
+        mass(&mut l, span, [high, 0.0], [second, first]);
+    }
+    mass(&mut l, [96.0, 100.0], [SECOND, 0.0], [second, first - 3.0]);
+    mass(&mut l, [96.0, 100.0], [SECOND, 4.0], [first - 3.0, first]);
+    // 서쪽 시계탑, 3층 테라스, 동쪽 유리 돔의 탑
+    for (span, high) in [([0.0, 20.0], 44.0), ([20.0, 38.0], 28.0), ([38.0, 102.0], THIRD), ([102.0, 120.0], 28.0), ([120.0, 140.0], 38.0)] {
+        mass(&mut l, span, [high, 0.0], [third, second]);
+    }
+    // 꼭대기와 그 양옆. x 44~48은 수정으로 막힌 벽감이다.
+    for (span, high) in [([0.0, 38.0], 28.0), ([38.0, 44.0], 30.0), ([48.0, 56.0], 30.0), ([56.0, 84.0], PEAK), ([84.0, 102.0], 30.0), ([102.0, 140.0], 28.0)] {
+        mass(&mut l, span, [high, 0.0], [back, third]);
+    }
+    mass(&mut l, [44.0, 48.0], [30.0, 0.0], [back, third - 3.0]);
+    mass(&mut l, [44.0, 48.0], [THIRD, 0.0], [third - 3.0, third]);
+    mass(&mut l, [44.0, 48.0], [30.0, 28.0], [third - 3.0, third]);
+    // 심장의 문이 난 본성. 서쪽은 전망대로 트여 있다.
+    mass(&mut l, [66.0, 84.0], [46.0, PEAK], [back, back + 0.6]);
+
+    // 오르는 발판: 마당의 q1과 q2, 2층의 w1과 w2, 3층의 v1과 v2
+    for (at, deep) in [(v(40.0, 4.5, -6.0), 4.0), (v(47.0, 8.5, -6.0), 4.0), (v(60.0, 16.5, -12.5), 3.0), (v(67.0, 20.5, -12.5), 3.0), (v(64.0, 28.5, -18.5), 3.0), (v(71.0, 32.5, -18.5), 3.0)] {
+        l.slab(at, Vec2::new(5.0, deep), Look::Prop);
+    }
+    // 분수대의 턱
+    l.wall(v(68.2, 0.0, 3.2), v(71.8, 0.5, 6.8), Look::Unseen);
+
+    let mut coins = vec![];
+    // 벽차기: 가게 옆의 거친 굴뚝
+    l.wall(v(10.0, 0.0, first), v(10.6, 10.0, -5.0), Look::Prop);
+    l.wall(v(15.6, 3.0, first), v(16.0, 8.3, -5.0), Look::Prop);
+    l.rough(10.8, 1.0, [0.0, 9.0], [first, -5.0]);
+    l.rough(15.4, -1.0, [3.0, 8.3], [first, -5.0]);
+    l.slab(v(17.7, 9.0, -6.5), Vec2::new(4.6, 3.0), Look::Prop);
+    coins.extend([v(16.6, 9.9, -6.5), v(17.8, 9.9, -6.5), v(19.0, 9.9, -6.5)]);
+    // 2단 점프: 처마
+    l.slab(v(84.0, 5.6, -6.5), Vec2::new(5.0, 3.0), Look::Prop);
+    coins.extend([v(83.2, 6.5, -6.5), v(84.8, 6.5, -6.5)]);
+    // 변신: 우물의 바람 꼭대기. 새는 이 바람으로 2층에도 오른다.
+    let well = v(110.0, 0.0, 6.0);
+    coins.extend([13.5, 15.0, 16.5].map(|y| well + Vec3::Y * y));
+    // 갈고리: 시계탑의 발코니. 테라스에서 9.5m 위라 뛰어서는 못 간다.
+    l.hooks.push(Hook { pos: v(12.5, 24.0, -11.0), group: None });
+    l.slab(v(3.75, 26.0, -12.5), Vec2::new(7.5, 3.0), Look::Prop);
+    coins.extend([v(2.0, 26.9, -12.5), v(3.5, 26.9, -12.5), v(5.0, 26.9, -12.5)]);
+    // 대시: 수정 벽감
+    l.wall(v(44.0, THIRD, third - 0.7), v(48.0, 28.0, third - 0.1), Look::Crystal);
+    coins.extend([v(45.2, THIRD + 0.9, third - 2.0), v(46.8, THIRD + 0.9, third - 2.0)]);
+    // 불: 태엽 탑을 이기고 얻은 불로 녹이는 쇠문
+    l.seal(v(96.0, 0.0, first - 0.9), v(100.0, 4.0, first - 0.2), Element::Fire);
+    coins.extend([v(97.2, 0.9, first - 2.0), v(98.8, 0.9, first - 2.0)]);
+
+    l.add_fruit(v(6.0, 0.8, 8.0), true);
+    // 전망대에서는 성을 등지고 지나온 마당을 내려다본다.
+    l.zone(v(56.0, PEAK - 0.5, back), v(61.0, 48.0, third + 0.5), View::Fixed { eye: v(60.0, 52.0, -29.0), target: v(57.0, 23.0, -5.0) });
+    // 분수 남쪽의 의자에서는 성 전체를 멀리서 올려다본다.
+    l.zone(v(64.0, -1.0, 8.2), v(76.0, 5.0, 12.0), View::Far { dir: Vec3::NEG_Z, back: 80.0, up: 24.0, aim: 27.0 });
+    l.zone(v(-1.0, -5.0, back - 1.0), v(141.0, 62.0, 13.0), View::Far { dir: Vec3::NEG_Z, back: 27.0, up: 8.0, aim: 5.0 });
+
+    let door = |to, x, y, wall: f32| Door { to, pos: v(x, y, wall + 1.4), hidden: None };
     let floor = l.floor_mut();
     *floor = Floor {
-        doors: vec![door(Place::Garden, 7.0), door(Place::Clock, 14.5), door(Place::Crystal, 22.0), door(Place::Heart, 31.0), door(Place::Shop, 2.6)],
+        doors: vec![
+            door(Place::Garden, 52.0, 0.0, first),
+            door(Place::Clock, 8.0, TOWER, second),
+            door(Place::Crystal, 132.0, TOWER, second),
+            door(Place::Heart, 74.0, PEAK, back + 0.6),
+            door(Place::Shop, 24.0, 0.0, first),
+        ],
         wares: vec![(Ware::Lens, 5), (Ware::Boots, 10), (Ware::Basket, 15), (Ware::Cake, 30)],
-        camps: vec![v(2.5, 0.0, 2.6)],
-        folks: chat::keeper(v(13.5, 0.0, 3.5)),
+        winds: vec![Wind { pos: well, radius: 2.4, height: 16.0, group: None, on: true }],
+        camps: vec![v(5.0, 0.0, 3.0), v(58.5, 0.0, -1.5), v(14.0, TOWER, -10.5), v(126.0, TOWER, -10.5), v(76.0, THIRD, -16.5), v(79.5, PEAK, -22.0)],
+        folks: chat::keeper(v(29.0, 0.0, -5.0)),
+        coins,
         ..floor.clone()
     };
     l
 }
 
-/// 아직 깨지 않은 층의 문으로 간다.
-pub(crate) fn bot(w: &World, i: usize) -> Input {
-    let (Some(p), Some(floor)) = (&w.players[i], &w.level.floor) else { return Input::default() };
-    let next = floor.doors.iter().find(|d| !w.party.cleared.contains(&d.to)).unwrap_or(&floor.doors[3]);
-    let goal = next.pos + v2(if i == 0 { -0.8 } else { 0.8 });
-    let near = goal.distance(p.pos) < 1.4;
-    Input { stick: walk(w, i, goal), special: i == 0 && near && w.tick % 30 < 2, ..Default::default() }
+/// `from`에서 돌아왔으면 그 문에서 가장 가까운 이정표에서 시작한다.
+pub(crate) fn arrive(level: &mut Level, from: Place) {
+    let floor = level.floor_mut();
+    let Some(door) = floor.doors.iter().find(|d| d.to == from).map(|d| d.pos) else { return };
+    floor.camp = (0..floor.camps.len()).min_by(|&a, &b| floor.camps[a].distance(door).total_cmp(&floor.camps[b].distance(door)));
 }
 
-fn v2(x: f32) -> Vec3 {
-    Vec3::new(x, 0.0, 1.0)
+/// 할 일 줄에 적을 다음 목표.
+pub(crate) fn goal(w: &World) -> Option<&'static str> {
+    let done = |p| w.party.cleared.contains(&p);
+    match [Place::Garden, Place::Clock, Place::Crystal, Place::Heart].map(done) {
+        [false, ..] => Some("마당의 정원 문으로"),
+        [_, false, false, _] => Some("서쪽 탑이나 동쪽 온실로"),
+        [_, false, ..] => Some("서쪽 위 태엽 탑으로"),
+        [_, _, false, _] => Some("동쪽 위 수정 온실로"),
+        [.., false] => Some("꼭대기의 심장 문으로"),
+        _ => None,
+    }
+}
+
+/// 아직 깨지 않은 층의 문으로 간다.
+pub(crate) fn bot(w: &World, i: usize) -> Input {
+    let Some(floor) = &w.level.floor else { return Input::default() };
+    let next = floor.doors.iter().find(|d| !w.party.cleared.contains(&d.to)).unwrap_or(&floor.doors[3]);
+    toward(w, i, next.pos)
+}
+
+/// 마당에서 2층으로, 2층에서 두 탑이나 꼭대기로 오르는 길. 차례로 딛는 자리다.
+const CLIMB: [Vec3; 4] = [Vec3::new(35.8, 0.0, -6.0), Vec3::new(40.0, 4.5, -6.0), Vec3::new(47.0, 8.5, -6.0), Vec3::new(47.0, SECOND, -10.0)];
+const WEST: [Vec3; 2] = [Vec3::new(21.6, SECOND, -10.0), Vec3::new(17.0, TOWER, -10.0)];
+const EAST: [Vec3; 2] = [Vec3::new(118.4, SECOND, -10.0), Vec3::new(123.0, TOWER, -10.0)];
+const TOP: [Vec3; 8] = [
+    Vec3::new(55.8, SECOND, -12.0),
+    Vec3::new(60.0, 16.5, -12.5),
+    Vec3::new(67.0, 20.5, -12.5),
+    Vec3::new(67.0, THIRD, -16.0),
+    Vec3::new(59.8, THIRD, -18.0),
+    Vec3::new(64.0, 28.5, -18.5),
+    Vec3::new(71.0, 32.5, -18.5),
+    Vec3::new(71.0, PEAK, -22.0),
+];
+
+/// 어디에 서 있든 `door`로 간다. 마지막으로 디딘 높이로 길의 어디쯤인지 안다.
+fn toward(w: &World, i: usize, door: Vec3) -> Input {
+    let Some(p) = &w.players[i] else { return Input::default() };
+    let bot = Bot::new(w, i, p);
+    let solo = w.solo();
+    let up: &[Vec3] = if door.y == PEAK { &TOP } else if door.x < 70.0 { &WEST } else { &EAST };
+    let path = || CLIMB.iter().chain(up).copied();
+    // 마당에서는 북쪽 벽에 붙은 굴뚝과 이웃, 남쪽의 분수를 피해 가운데로 다닌다.
+    let stroll = |goal: Vec3| match p.pos.z {
+        _ if p.stood > 1.0 || (goal.x - p.pos.x).abs() < 3.0 => bot.walk(goal),
+        ..-4.0 | 2.5.. => bot.walk(Vec3::new(p.pos.x, 0.0, 0.0)),
+        _ => bot.walk(goal.with_z(-2.0)),
+    };
+    let near = |s: Vec3| Vec2::new(s.x - p.pos.x, s.z - p.pos.z).length();
+    // 높이가 비슷한 다른 단을 길로 여기지 않게, 좁은 발판은 그 위에 섰을 때만 친다.
+    let wide = |s: Vec3| [0.0, SECOND, THIRD, PEAK].contains(&s.y);
+    let level = |s: Vec3| (s.y - p.stood).abs() < 0.6 && (wide(s) || near(s) < 4.0);
+    if (door.y - p.stood).abs() < 0.6 && (door.y != TOWER || near(door) < 22.0) || door.y == 0.0 {
+        let goal = door + Vec3::new(if solo { 0.0 } else { bot.lane * 0.8 }, 0.0, 1.0);
+        let ready = goal.distance(p.pos) < 1.4 && (i == 0 || solo);
+        return Input { stick: stroll(goal).stick, special: ready && w.tick % 30 < 2, ..Default::default() };
+    }
+    let Some(n) = path().collect::<Vec<_>>().iter().rposition(|&s| level(s)) else {
+        // 길에서 벗어난 단에서는 남쪽으로 내려와 다시 찾는다.
+        let x = p.pos.x.clamp(24.0, 116.0);
+        let z = if (x - p.pos.x).abs() > 1.0 && p.stood > TOWER + 1.0 { p.pos.z } else if p.stood > SECOND + 1.0 { -9.0 } else { 0.0 };
+        return bot.walk(Vec3::new(x, 0.0, z));
+    };
+    let Some((here, next)) = path().nth(n).zip(path().nth(n + 1)) else { return Input::default() };
+    let side = Vec3::new(0.0, 0.0, bot.lane * 0.5);
+    // 좁은 발판에서는 다음 발판 쪽 끝으로 간다.
+    let here = here + if wide(here) { side } else { ((next - here) * Vec3::new(1.0, 0.0, 1.0)).clamp(Vec3::new(-1.9, 0.0, -0.8), Vec3::new(1.9, 0.0, 0.8)) + side };
+    if p.ground.is_some() && near(here) > 0.7 {
+        return stroll(here);
+    }
+    // 땅에서 한 번, 다 올라갔을 때 또 한 번 뛴다.
+    let again = p.air_jump && p.vel.y < 1.0 && p.pos.y < next.y + 1.2;
+    let jump = if p.ground.is_some() || again { !p.held.jump } else { p.vel.y > 0.0 };
+    // 발판의 옆면보다 낮을 때 다가가면 밑에 갇혀 머리를 부딪힌다.
+    Input { jump, ..bot.walk(if p.pos.y > next.y - 0.6 { next + side } else { here }) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::RADIUS;
+    use crate::rpg::FLAME;
+    use crate::rpg::Skill::*;
+
+    const IDLE: Input = Input { stick: Vec2::ZERO, jump: false, roll: false, attack: false, special: false, dash: false, swap: false, menu: false };
+    const FLOORS: [Place; 4] = [Place::Garden, Place::Clock, Place::Crystal, Place::Heart];
+
+    /// 안뜰에 처음 오는 사람. `cleared`는 깬 층이다.
+    fn world(players: &[usize], cleared: &[Place]) -> World {
+        let mut w = World::new(Level::of(Place::Hub));
+        cleared.iter().for_each(|&p| w.party.clear(p));
+        players.iter().for_each(|&i| w.join(i));
+        w
+    }
+
+    fn put(w: &mut World, i: usize, feet: Vec3, facing: Vec3) {
+        w.players[i].as_mut().unwrap().seat(feet + Vec3::Y * RADIUS, facing);
+        (0..5).for_each(|_| w.step([IDLE; 2]));
+    }
+
+    fn door(w: &World, to: Place) -> Vec3 {
+        w.level.floor.as_ref().unwrap().doors.iter().find(|d| d.to == to).unwrap().pos
+    }
+
+    fn coins(w: &World) -> usize {
+        w.level.floor.as_ref().unwrap().coins.len()
+    }
+
+    /// `to`의 문으로 들어갈 때까지 걸은 초와 거리. `change`는 그 틱에 들어오거나 나가는 사람이다.
+    fn visit(w: &mut World, to: Place, change: Option<(u32, usize)>) -> (f32, f32) {
+        let (goal, mut far) = (door(w, to), 0.0);
+        for t in 0..60 * 60 {
+            if let Some((_, i)) = change.filter(|c| c.0 == t) {
+                if w.players[i].is_some() { w.leave(i) } else { w.join(i) }
+            }
+            let before = w.players.iter().flatten().next().unwrap().pos;
+            w.step([toward(w, 0, goal), toward(w, 1, goal)]);
+            if w.place() == to {
+                assert!(w.heroes.iter().all(|h| h.hp == h.max_hp()) && w.falls + w.faints == 0);
+                return (t as f32 / 60.0, far);
+            }
+            far += w.players.iter().flatten().next().unwrap().pos.distance(before);
+        }
+        panic!("{to:?} {:?}", w.players.iter().flatten().map(|p| (p.pos, p.stood)).collect::<Vec<_>>());
+    }
+
+    /// 어느 이정표에서든, 어느 문에서 나왔든 모든 문에 닿는다. 안뜰에 처음 올 때의 능력만 쓴다.
+    fn visit_all(players: &[usize]) {
+        let camps = Level::of(Place::Hub).floor.unwrap().camps.len();
+        for camp in [None].into_iter().chain((0..camps).map(Some)) {
+            print!("{players:?} {camp:?}:");
+            for to in FLOORS.into_iter().chain([Place::Shop]) {
+                let mut w = World::new(Level::of(Place::Hub));
+                assert_eq!(w.party.skills, [WallKick, DoubleJump, Beast]);
+                w.level.floor_mut().camp = camp;
+                w.party.cleared = FLOORS[..3].to_vec();
+                players.iter().for_each(|&i| w.join(i));
+                let (time, far) = visit(&mut w, to, None);
+                print!(" {to:?} {time:.0}초 {far:.0}m");
+            }
+            println!();
+        }
+    }
+
+    #[test]
+    fn first_player_reaches_every_door_from_every_camp() {
+        visit_all(&[0]);
+    }
+
+    #[test]
+    fn second_player_reaches_every_door_from_every_camp() {
+        visit_all(&[1]);
+    }
+
+    #[test]
+    fn both_reach_every_door_from_every_camp() {
+        visit_all(&[0, 1]);
+    }
+
+    #[test]
+    fn joining_or_leaving_never_blocks_the_way() {
+        for tick in (0..1500).step_by(150) {
+            for (players, i) in [(&[0, 1][..], 0), (&[0, 1], 1), (&[0], 1), (&[1], 0)] {
+                visit(&mut world(players, &FLOORS[..3]), Place::Heart, Some((tick, i)));
+            }
+        }
+    }
+
+    /// 어디에 떨어지든 갇히지 않고 꼭대기까지 간다.
+    #[test]
+    fn nowhere_is_a_trap() {
+        for x in (1..140).step_by(6) {
+            for z in [-24.0, -21.5, -17.0, -13.0, -9.0, -6.0, 0.0, 11.0] {
+                let mut w = world(&[0], &FLOORS[..3]);
+                w.players[0].as_mut().unwrap().seat(Vec3::new(x as f32, 50.0, z), Vec3::X);
+                (0..150).for_each(|_| w.step([IDLE; 2]));
+                visit(&mut w, Place::Heart, None);
+            }
+        }
+    }
+
+    /// 층에서 돌아오면 그 층의 문이 보이는 곳에 서고, 거기서 저장된다.
+    #[test]
+    fn you_come_back_beside_the_door_you_took() {
+        for from in FLOORS {
+            let mut w = World::new(Level::of(from));
+            w.party.cleared = FLOORS[..3].to_vec();
+            (0..2).for_each(|i| w.join(i));
+            w.enter(Place::Hub);
+            (0..30).for_each(|_| w.step([IDLE; 2]));
+            let at = door(&w, from);
+            for p in w.players.iter().flatten() {
+                assert!((p.pos.y - RADIUS - at.y).abs() < 0.1 && p.pos.distance(at) < 13.0, "{from:?} {}", p.pos);
+            }
+            let mut again = World::new(Level::of(Place::Garden));
+            assert!(again.restore(&w.save()));
+            again.join(0);
+            assert!(again.players[0].as_ref().unwrap().pos.distance(at) < 13.0);
+        }
+    }
+
+    /// 이웃과 이정표가 문이나 서로를 가리지 않는다.
+    #[test]
+    fn everyone_stands_clear_of_the_doors() {
+        use crate::story::Scene;
+        let mut l = Level::of(Place::Hub);
+        chat::gather(&mut l, &[Scene::Won(Place::Garden), Scene::Won(Place::Clock), Scene::Won(Place::Crystal), Scene::Ending]);
+        let f = l.floor.as_ref().unwrap();
+        assert_eq!(f.folks.len(), 6);
+        for (n, at) in f.folks.iter().map(|k| k.pos).chain(f.camps.iter().copied()).enumerate() {
+            assert!(f.doors.iter().all(|d| d.pos.distance(at) > 4.0), "{n} {at}");
+            assert!(l.ground_below(at + Vec3::Y * 0.5).is_some_and(|g| (g.dist - 0.5).abs() < 0.01), "{n} {at}");
+        }
+    }
+
+    #[test]
+    fn next_goal_names_the_doors_left() {
+        let mut w = world(&[0], &[]);
+        let mut seen = vec![];
+        for place in FLOORS {
+            seen.push(goal(&w));
+            w.party.clear(place);
+        }
+        assert!(seen.iter().all(Option::is_some) && goal(&w).is_none());
+        seen.dedup();
+        assert_eq!(seen.len(), 4);
+    }
+
+    /// 능력마다 하나씩의 비밀. 모두 합쳐 동전 15개다.
+    /// 주운 동전은 층을 다녀와도, 저장했다 이어도 다시 생기지 않는다.
+    #[test]
+    fn coins_are_found_only_once() {
+        let mut w = world(&[0], &[]);
+        put(&mut w, 0, Vec3::new(17.8, 9.0, -6.5), Vec3::X);
+        let left = coins(&w);
+        assert!(left < 15 && w.party.purse == 15 - left as u32);
+        w.open(Place::Garden, None, false);
+        w.open(Place::Hub, None, false);
+        assert_eq!(coins(&w), left);
+        let mut again = World::new(Level::of(Place::Hub));
+        assert!(again.restore(&w.save()));
+        assert_eq!((coins(&again), again.party.trove.len()), (left, 15 - left));
+    }
+
+    #[test]
+    fn every_ability_has_its_own_coins() {
+        let mut w = world(&[0, 1], &[]);
+        assert_eq!(coins(&w), 15);
+        let v = Vec3::new;
+        // 벽차기: 고양이가 굴뚝을 오른다.
+        put(&mut w, 0, v(13.0, 0.0, -6.5), Vec3::X);
+        for _ in 0..600 {
+            let p = w.players[0].as_ref().unwrap();
+            let bot = Bot::new(&w, 0, p);
+            let input = if p.pos.y > 9.6 { bot.walk(v(19.0, 9.0, -6.5)) } else { bot.climb(-1.0) };
+            w.step([input, IDLE]);
+        }
+        assert_eq!(coins(&w), 12);
+        // 2단 점프: 처마 끝에서 뛰어오른다.
+        put(&mut w, 0, v(80.0, 0.0, -6.5), Vec3::X);
+        for t in 0..120 {
+            let p = w.players[0].as_ref().unwrap();
+            let bot = Bot::new(&w, 0, p);
+            let jump = t < 20 || t > 24 && p.vel.y > -1.0;
+            w.step([Input { jump, ..bot.walk(v(if t < 20 { 80.0 } else { 85.0 }, 5.6, -6.5)) }, IDLE]);
+        }
+        assert_eq!(coins(&w), 10);
+        // 변신: 새가 우물의 바람을 타고 오른다.
+        put(&mut w, 1, v(110.0, 0.0, 6.0), Vec3::X);
+        (0..240).for_each(|t| w.step([IDLE, Input { jump: t < 20, special: t > 10, ..IDLE }]));
+        assert_eq!(coins(&w), 7);
+        assert!(w.players[1].as_ref().unwrap().pos.y > SECOND + 1.0);
+        // 나머지 셋은 다른 층에서 얻는 것이 있어야 열린다.
+        assert_eq!((hook(&mut w), dash(&mut w), melt(&mut w)), (7, 7, 7));
+        [Hook, Dash].into_iter().for_each(|s| w.party.learn(s));
+        w.party.own(FLAME);
+        assert_eq!((hook(&mut w), dash(&mut w), melt(&mut w)), (4, 2, 0));
+    }
+
+    /// 시계탑의 고리로 발코니까지 간 뒤에 남은 동전.
+    fn hook(w: &mut World) -> usize {
+        put(w, 0, Vec3::new(17.0, TOWER, -10.5), Vec3::NEG_X);
+        for t in 0..240 {
+            let p = w.players[0].as_ref().unwrap();
+            let on = p.pos.y > 26.0;
+            let bot = Bot::new(w, 0, p);
+            let input = if on || p.launched > 0 { bot.walk(Vec3::new(if t < 170 { 5.0 } else { 1.8 }, 26.0, -12.5)) } else { IDLE };
+            // 고리에 닿을 때 튀어 오르고, 다 오르면 한 번 더 뛴다.
+            let jump = p.hook.is_some() && t % 4 < 2 || p.launched > 0 && p.vel.y < 1.0 && !p.held.jump || p.vel.y > 0.0 && p.held.jump && p.hook.is_none();
+            w.step([Input { special: t == 1, jump, ..input }, IDLE]);
+        }
+        coins(w)
+    }
+
+    /// 수정에 대시로 부딪힌 뒤에 남은 동전.
+    fn dash(w: &mut World) -> usize {
+        for x in [45.2, 46.8] {
+            put(w, 0, Vec3::new(x, THIRD, -17.0), Vec3::NEG_Z);
+            for t in 0..60 {
+                w.step([Input { dash: t == 0, stick: Vec2::Y, ..IDLE }, IDLE]);
+            }
+        }
+        coins(w)
+    }
+
+    /// 가진 대롱으로 쇠문을 쏜 뒤에 남은 동전.
+    fn melt(w: &mut World) -> usize {
+        w.heroes[0].weapon = if w.party.weapons.contains(&FLAME) { FLAME } else { 0 };
+        for x in [97.2, 98.8] {
+            put(w, 0, Vec3::new(x, 0.0, -4.0), Vec3::NEG_Z);
+            for t in 0..120 {
+                w.step([Input { attack: t == 0, stick: if t > 60 { Vec2::Y } else { Vec2::ZERO }, ..IDLE }, IDLE]);
+            }
+        }
+        coins(w)
+    }
 }

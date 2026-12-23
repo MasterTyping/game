@@ -445,7 +445,9 @@ impl<'a> Bot<'a> {
         let wait = self.struck(p.pos, Vec3::new(way * 6.0, 6.0, 0.0), [0, 24], false) && !self.struck(p.pos, Vec3::NEG_Y * 3.0, [0, 24], false);
         let jump = if p.wall.is_some() || p.ground.is_some() { !p.held.jump && !wait } else { p.vel.y > 0.0 };
         let stick = p.wall.filter(|_| wait).map_or(way, |(n, _)| -n.x);
-        Input { stick: Vec2::X * stick, jump, ..Default::default() }
+        // 스틱을 기울인 채 구역을 넘으면 위쪽이 아직 예전 방향이다.
+        let camera = self.w.cameras[self.i];
+        Input { stick: Vec2::new(camera.right().x, camera.heading.x) * stick, jump, ..Default::default() }
     }
 
     /// x의 두 값 사이에 잠든 공.
@@ -750,6 +752,7 @@ fn z_near(p: Vec3, x: f32, z: f32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::garden::TREE;
     use crate::rpg::{Event, Skill};
     use crate::castle::{Place, WALL_HEIGHT};
     use crate::{Choice, DASH_COOLDOWN, KICK_LOCK, NOTICE_TICKS, Player};
@@ -1218,7 +1221,10 @@ mod tests {
     fn calm_row_shows_only_where_views_change() {
         assert!(world(level(), 1, &[]).rows().contains(&Choice::Calm));
         for place in crate::castle::PLACES {
-            assert!(!World::new(Level::of(place)).rows().contains(&Choice::Calm));
+            // 넓은 층은 방마다 시점이 바뀐다.
+            let level = Level::of(place);
+            let moves = !level.floor.as_ref().unwrap().zones.is_empty();
+            assert_eq!(World::new(level).rows().contains(&Choice::Calm), moves, "{place:?}");
         }
         let mut w = world(yard(), 1, &[]);
         w.menu = Some([w.rows().len() - 1; 2]);
@@ -1531,8 +1537,10 @@ mod tests {
     fn visit(players: &[usize]) -> World {
         let mut w = World::new(Level::of(Place::Garden));
         players.iter().for_each(|&i| w.join(i));
+        // 나무의 종은 이미 울렸다.
+        w.level.switches.iter_mut().filter(|s| s.group == TREE).for_each(|s| s.on_until = u32::MAX);
         let floor = w.level.floor_mut();
-        (floor.key, floor.camp) = (None, Some(2));
+        floor.camp = Some(2);
         floor.coins.truncate(3);
         w.party.purse = 7;
         go_in(&mut w);
@@ -1581,7 +1589,7 @@ mod tests {
                 let time = w.time();
                 go_in(&mut w);
                 let garden = w.level.floor.as_ref().unwrap();
-                assert!(garden.key.is_none() && garden.camp.is_some() && garden.coins.len() <= 3, "{players:?}");
+                assert!(w.level.group_on(TREE, w.tick) && garden.camp.is_some() && garden.coins.len() <= 3, "{players:?}");
                 let door = garden.doors[0].pos;
                 assert!(w.players.iter().flatten().all(|p| p.pos.distance(door) < 4.0));
                 if saved {
@@ -1621,10 +1629,10 @@ mod tests {
                 }
             }
             let late = reload(&w, players);
-            assert!(late.place() == Place::Garden && late.level.floor.as_ref().unwrap().key.is_none());
+            assert!(late.place() == Place::Garden && late.level.group_on(TREE, late.tick));
             let party = w.party.clone();
             (0..crate::LEAVE_TICKS + 65).for_each(|_| w.step([IDLE; 2]));
-            assert!(w.place() == Place::Garden && w.level.floor.as_ref().unwrap().key.is_none());
+            assert!(w.place() == Place::Garden && w.level.group_on(TREE, w.tick));
             assert!(w.party == party && w.can(Skill::WallKick));
             // 다시 가면 처음부터 하고, 이미 배운 것을 또 배우지 않는다.
             go_in(&mut w);
@@ -1632,7 +1640,7 @@ mod tests {
             finish(&mut w, None, 60 * 60);
             assert_eq!(w.party.skills, [Skill::WallKick, Skill::DoubleJump]);
             (0..crate::LEAVE_TICKS + 65).for_each(|_| w.step([IDLE; 2]));
-            let end = w.tick + 60 * 240;
+            let end = w.tick + 60 * 900;
             while w.finished.is_none() {
                 assert!(w.tick < end, "{players:?} 정원을 못 끝냈다");
                 w.step([w.bot(0), w.bot(1)]);

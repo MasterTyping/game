@@ -234,34 +234,51 @@ mod tests {
         }
     }
 
-    /// 어느 순간에 끊어도 이어서 끝낼 수 있어야 한다.
-    #[test]
-    fn no_save_leaves_you_stuck() {
-        let mut stuck = vec![];
-        for players in [1, 2] {
+    /// 어느 순간에 끊어도 이어서 끝낼 수 있어야 한다. 층이 길어져도 처음부터 끝까지 고르게 끊는다.
+    fn never_stuck(players: usize) {
+        const MOMENTS: u32 = 24;
+        let start = || {
             let mut w = garden();
             (0..players).for_each(|i| w.join(i));
-            for step in 0.. {
-                if w.finished.is_some() {
-                    break;
-                }
-                if step % 30 == 0 {
-                    let mut again = reload(&w);
-                    (0..players).for_each(|i| again.join(i));
-                    let mut left = 60 * 240;
-                    while again.finished.is_none() && left > 0 {
-                        again.step([again.bot(0), again.bot(1)]);
-                        left -= 1;
-                    }
-                    if left == 0 {
-                        let at = again.players.iter().flatten().map(|p| p.pos).collect::<Vec<_>>();
-                        stuck.push(format!("{players}인 {step}틱 {:?} {at:?}", again.level.floor.as_ref().unwrap().camp));
-                    }
-                }
-                w.step([w.bot(0), w.bot(1)]);
-            }
+            w
+        };
+        let mut whole = start();
+        while whole.finished.is_none() {
+            assert!(whole.time() < 60 * 1200, "{players}인 완주 실패");
+            whole.step([whole.bot(0), whole.bot(1)]);
         }
-        assert!(stuck.is_empty(), "{stuck:#?}");
+        let (whole, gap) = (whole.time(), whole.time() / MOMENTS);
+        let (mut w, mut stuck) = (start(), vec![]);
+        for step in 0.. {
+            if w.finished.is_some() {
+                break;
+            }
+            if step % gap == 0 {
+                let mut again = reload(&w);
+                (0..players).for_each(|i| again.join(i));
+                let mut left = whole + 60 * 60;
+                while again.finished.is_none() && left > 0 {
+                    again.step([again.bot(0), again.bot(1)]);
+                    left -= 1;
+                }
+                if left == 0 {
+                    let at = again.players.iter().flatten().map(|p| p.pos).collect::<Vec<_>>();
+                    stuck.push(format!("{step}틱 {:?} {at:?}", again.level.floor.as_ref().unwrap().camp));
+                }
+            }
+            w.step([w.bot(0), w.bot(1)]);
+        }
+        assert!(stuck.is_empty(), "{players}인 {stuck:#?}");
+    }
+
+    #[test]
+    fn no_save_leaves_you_stuck_alone() {
+        never_stuck(1);
+    }
+
+    #[test]
+    fn no_save_leaves_you_stuck_together() {
+        never_stuck(2);
     }
 
     #[test]

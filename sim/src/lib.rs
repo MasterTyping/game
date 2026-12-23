@@ -142,7 +142,7 @@ const ORB_REACH: f32 = 1.8;
 /// 바퀴의 가운데에서 이 안에 든 공이 바퀴를 멈춘다. 바퀴는 방의 깊이만큼 길어 깊이는 보지 않는다.
 const WEDGE_REACH: f32 = 1.2;
 const GATE_TICKS: f32 = 40.0;
-const LOCK_RADIUS: f32 = 3.0;
+const TOUCH_RADIUS: f32 = 3.0;
 /// 층을 깬 뒤 안뜰로 돌아가기까지. 마지막 층은 엔딩을 오래 보여 준다.
 const LEAVE_TICKS: u32 = 240;
 const ENDING_TICKS: u32 = 1500;
@@ -610,13 +610,6 @@ pub struct Shot {
     hit: Vec<usize>,
 }
 
-/// 정원 앞뜰의 빗장을 풀려면 남은 일.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Bar {
-    Bell,
-    Beast,
-}
-
 pub struct World {
     pub level: Level,
     pub players: [Option<Player>; 2],
@@ -770,23 +763,6 @@ impl World {
         self.place() == Place::Rooms && self.away.is_none()
     }
 
-    /// 앞뜰을 나가기 전에 할 일. 새 방의 종을 울리고 선반에서 변신을 배워야 빗장이 풀린다.
-    pub fn bar(&self) -> Option<Bar> {
-        let party = &self.party;
-        if self.place() != Place::Garden || party.cleared.contains(&Place::Garden) {
-            None
-        } else if !party.cleared.contains(&Place::Rooms) {
-            Some(Bar::Bell)
-        } else {
-            (!self.can(Skill::Beast)).then_some(Bar::Beast)
-        }
-    }
-
-    /// 빗장 앞에 섰는지.
-    pub fn at_bar(&self, p: Vec3) -> bool {
-        self.level.switches.iter().any(|s| s.kind == SwitchKind::Lock && s.group == garden::BAR && s.pos.distance(p) < LOCK_RADIUS)
-    }
-
     /// 정원과 새 방 사이를 오간다. 떠나는 쪽의 상태를 남겨 두고, 다 끝낸 방은 다음에 처음부터 한다.
     fn cross(&mut self, to: Place) {
         let here = save::Floor::of(&self.level).filter(|_| self.finished.is_none());
@@ -810,7 +786,13 @@ impl World {
     }
 
     fn open(&mut self, place: Place, saved: Option<&save::Floor>, linked: bool) {
+        let from = self.place();
         self.level = save::build(place, saved, linked, &self.party, &self.told);
+        if place == Place::Hub {
+            hub::arrive(&mut self.level, from);
+            let trove = &self.party.trove;
+            self.level.floor_mut().coins.retain(|c| !trove.contains(&c.round().as_ivec3().to_array()));
+        }
         self.shots.clear();
         self.notices.clear();
         self.finished = None;
@@ -822,6 +804,10 @@ impl World {
         for i in (0..2).filter(|&i| joined[i]) {
             self.join(i);
             self.heroes[i].hp = self.heroes[i].max_hp();
+        }
+        // 들어서자마자 대화가 열려도 이미 한 화면이다.
+        if place == Place::Hub {
+            self.cut_cameras();
         }
     }
 
@@ -1010,6 +996,8 @@ impl World {
             let Some(p) = p else { continue };
             p.seat(at + out * 1.2 + out.cross(Vec3::Y) * way * 0.9 + Vec3::Y * RADIUS, out);
         }
+        // 앞 방의 문을 비추던 작은 창은 두고 간다.
+        self.show = None;
         self.cut_cameras();
     }
 
@@ -1535,9 +1523,8 @@ impl World {
         }
     }
 
-    /// 바람, 줍기, 이정표, 자물쇠와 층의 대화.
+    /// 바람, 줍기, 이정표와 층의 대화.
     fn step_floor(&mut self) {
-        let barred = self.bar().is_some();
         let Some(floor) = &mut self.level.floor else { return };
         let switches = &mut self.level.switches;
         for wind in &mut floor.winds {
@@ -1564,11 +1551,13 @@ impl World {
                 coins = Some(p.pos);
             }
             lit = floor.light(p.pos, &mut p.camp).or(lit);
-            let opens = |s: &&mut Switch| if s.group == garden::BAR { !barred } else { floor.key.is_none() };
-            let near = |s: &&mut Switch| s.kind == SwitchKind::Lock && s.pos.distance(p.pos) < LOCK_RADIUS;
-            switches.iter_mut().filter(near).filter(opens).for_each(|s| s.on_until = u32::MAX);
         }
-        let found = floor.key.is_none();
+        // 반쪽 열쇠 둘을 들고 앞마당에 돌아오면 하나로 맞물린다.
+        let joined = place == Place::Garden && on(garden::HALVES) && self.players.iter().flatten().any(|p| p.active() && floor.room(p.pos) == 0);
+        for p in self.players.iter().flatten().filter(|p| p.active()) {
+            let near = |s: &&mut Switch| s.kind == SwitchKind::Touch && s.pos.distance(p.pos) < TOUCH_RADIUS;
+            switches.iter_mut().filter(near).for_each(|s| s.on_until = u32::MAX);
+        }
         if let Some(at) = coins {
             self.notify(Event::Pick, at);
         }
@@ -1587,7 +1576,7 @@ impl World {
                 _ => Scene::Enter(place),
             });
         }
-        if place == Place::Garden && found {
+        if joined {
             self.tell(Scene::Key);
         }
         // 안뜰에서 모리와 인사한 뒤에는 처음 만난 척하지 않는다.

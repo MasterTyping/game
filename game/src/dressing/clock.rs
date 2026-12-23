@@ -239,7 +239,7 @@ fn run(out: &mut Vec<Instance>, face: &mut Face, [west, east]: [f32; 2], y: f32,
         let (long, from) = (to - x - 0.5, x + 0.25);
         face.take(from + long / 2.0, y, [long, 0.9], 0.0);
         let mut rig = Rig::new(out, face.at(from, y), face.turn);
-        if (turn + x as i32 as usize).is_multiple_of(3) { cables(&mut rig, long) } else { conduit(&mut rig, long, turn) }
+        if turn.wrapping_add(x as i32 as usize).is_multiple_of(3) { cables(&mut rig, long) } else { conduit(&mut rig, long, turn) }
         x = to + 2.0;
     }
 }

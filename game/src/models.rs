@@ -82,7 +82,7 @@ fn group_color(group: usize) -> Vec3 {
 }
 
 /// 순서 퍼즐의 기호. 색을 구별하기 어려워도 모양으로 알 수 있다.
-fn symbol(order: usize) -> (Shape, Vec3, Vec3) {
+pub(crate) fn symbol(order: usize) -> (Shape, Vec3, Vec3) {
     [
         (Ball, hex(0xe8433f), Vec3::splat(1.3)),
         (Cone, hex(0xffc928), Vec3::new(1.3, 1.6, 1.3)),
@@ -662,6 +662,8 @@ fn dangers(out: &mut Vec<Instance>, world: &World, floor: &Floor, t: f32, time: 
     };
     // 두건이 벗겨진 꼬마 구름이 뿌리는 것은 눈물이다.
     let color = if look == Danger::Tear { 0x6fd0f0 } else { theme(floor.place).cloths[1] };
+    let [west, east] = floor.span(floor.visited.len() - 1);
+    let middle = (west + east) / 2.0;
     for h in &floor.hazards {
         let at = h.prev_pos.lerp(h.pos, t);
         fx::hazard(out, h, at, hex(color));
@@ -672,7 +674,7 @@ fn dangers(out: &mut Vec<Instance>, world: &World, floor: &Floor, t: f32, time: 
                 let high = Vec3::Y * h.height();
                 // 물건으로 남을 것은 떨어질 때부터 그 모습이라 쓸모 있는 것을 가려낼 수 있다.
                 match h.seed() {
-                    Some(seed) => made(out, &seed, seed.pos + high, time),
+                    Some(seed) => made(out, &seed, seed.pos + high, time, middle),
                     None => debris(out, h, at + high, look, color, time),
                 }
             }
@@ -681,7 +683,7 @@ fn dangers(out: &mut Vec<Instance>, world: &World, floor: &Floor, t: f32, time: 
     for prop in &floor.props {
         let at = prop.prev_pos.lerp(prop.pos, t);
         shadow(out, world, at, prop.size * 1.6);
-        made(out, prop, at, time);
+        made(out, prop, at, time, middle);
     }
     // 진 뒤에도 할 말이 남아 있으면 서 있다. 원소 도둑은 출구까지 함께하고, 거기서는 공주 곁에 그린다.
     let staying = floor.place == Place::Heart && world.finished.is_none() || world.talk.as_ref().is_some_and(|t| matches!(t.scene, Scene::Won(_)));
@@ -733,11 +735,11 @@ enum Danger {
     Tear,
 }
 
-/// 보스가 만든 물건 하나.
-fn made(out: &mut Vec<Instance>, prop: &Prop, at: Vec3, time: f32) {
+/// 보스가 만든 물건 하나. `middle`은 무대 가운데의 x다.
+fn made(out: &mut Vec<Instance>, prop: &Prop, at: Vec3, time: f32, middle: f32) {
     match prop.kind {
         PropKind::Bale | PropKind::Pinwheel => garden::prop(out, prop, at, time),
-        PropKind::Bomb | PropKind::Plate | PropKind::Gear => clock::prop(out, prop, at, time),
+        PropKind::Bomb | PropKind::Plate | PropKind::Gear => clock::prop(out, prop, at, time, middle),
         PropKind::Pillar | PropKind::Mirror | PropKind::Double | PropKind::Bud => crystal::prop(out, prop, at, time),
     }
 }
@@ -900,8 +902,8 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
     let key = |out: &mut Vec<Instance>, at: Vec3, size: f32| prop(out, Key, at, spin, size);
     match floor.key {
         Some(at) => key(out, at + Vec3::Y * (time * 2.0).sin() * 0.12, 1.0),
-        // 주운 뒤에는 문이 열릴 때까지 머리 위에 떠 있다.
-        None if floor.place == Place::Garden && world.level.gates.iter().any(|g| g.t < 1.0) => {
+        // 정원의 반쪽 열쇠가 하나로 맞물리면 성벽의 문을 지날 때까지 머리 위에 떠 있다.
+        None if floor.place == Place::Garden && sim::garden::holds_key(world) => {
             for p in world.players.iter().flatten() {
                 key(out, p.pos + Vec3::Y * 2.0, 0.5);
             }
@@ -1124,7 +1126,8 @@ pub fn actors(
         passages(&mut out, world, floor, time);
         nets(&mut out, world, floor, time);
         match floor.place {
-            Place::Clock => clock::alive(&mut out, time),
+            Place::Hub => garden::awake(&mut out, world, time),
+            Place::Clock => clock::alive(&mut out, floor, time),
             Place::Crystal => crystal::alive(&mut out, time),
             Place::Heart => heart::alive(&mut out, time, floor.boss.as_ref().is_some_and(|b| b.hp <= 0.0), world.finished.is_some()),
             _ => {}
@@ -1208,12 +1211,15 @@ fn blocks(out: &mut Vec<Instance>, world: &World) {
                 rig.material = CRYSTAL;
                 // 부서질 것처럼 보이는 삐죽한 수정 무리
                 let count = (size.x / 1.1) as i32;
-                for i in 0..count {
+                // 바닥으로 깔린 것은 여러 줄이다.
+                let rows = ((size.z / 1.3) as i32).max(1);
+                for (row, i) in (0..rows).flat_map(|row| (0..count).map(move |i| (row, i))) {
+                    let z = size.z * ((row as f32 + 0.5) / rows as f32 - 0.5);
                     let x = -b.half.x + size.x * (i as f32 + 0.5) / count as f32;
                     let tall = size.y * (0.75 + 0.3 * random(i as u32));
                     let lean = Quat::from_rotation_z((random(i as u32 + 40) - 0.5) * 0.25);
                     let color = hex(if i % 2 == 0 { 0x7fe9f5 } else { 0x4cc4e8 });
-                    rig.turned(Rock, Vec3::new(x, (tall - size.y) / 2.0, 0.0), lean, Vec3::new(1.7, tall, 1.2), color);
+                    rig.turned(Rock, Vec3::new(x, (tall - size.y) / 2.0, z), lean, Vec3::new(1.7, tall, 1.2), color);
                 }
             }
             Look::Gate(group) => {
@@ -1405,15 +1411,7 @@ fn switches(out: &mut Vec<Instance>, world: &World, time: f32) {
                         rig.turned(Cylinder, bob, face, size, ring);
                     }
                 }
-                SwitchKind::Lock => {
-                    rig.material = PLAIN;
-                    // 문 위의 자물쇠. 열리면 사라진다.
-                    if !on {
-                        rig.part(Box, [0.3, 2.0, 0.0], [0.3, 1.0, 1.1], 0xf2b632);
-                        rig.turned(Ring, Vec3::new(0.3, 2.6, 0.0), Quat::from_rotation_z(FRAC_PI_2), Vec3::splat(0.9), hex(0x8f97a3));
-                        rig.part(Cylinder, [0.14, 2.05, 0.0], [0.24, 0.24, 0.24], DARK);
-                    }
-                }
+                SwitchKind::Touch => garden::lock(rig.out, s.group, at, on, time),
                 SwitchKind::Orb(_) => {
                     if !on {
                         beacon(rig.out, at.with_y(at.y - 1.4), time);
@@ -1421,6 +1419,8 @@ fn switches(out: &mut Vec<Instance>, world: &World, time: f32) {
                     }
                 }
                 SwitchKind::Wedge => {}
+                // 아직 나오지 않은 바닥 위의 발판은 그리지 않는다.
+                SwitchKind::Plate if world.level.ground_below(at + Vec3::Y).is_none_or(|g| g.dist > 2.0) => {}
                 SwitchKind::Plate => {
                     let lift = if on { 0.04 } else { 0.14 };
                     rig.part(Cylinder, [0.0, 0.03, 0.0], [3.2, 0.1, 3.2], 0x6b5a52);

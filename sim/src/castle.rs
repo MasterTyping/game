@@ -14,8 +14,6 @@ use crate::{DT, GRAVITY, Input, World, clock, crystal, garden, heart, hub, rooms
 /// 방의 남북 절반 길이.
 pub const DEPTH: f32 = 7.0;
 pub const WALL_HEIGHT: f32 = 10.0;
-/// 보이지 않는 벽까지의 높이. 성벽을 넘어가지 못한다.
-const SKY: f32 = 45.0;
 pub const DOOR_HEIGHT: f32 = 4.5;
 pub(crate) const HEDGE: f32 = 0.8;
 /// 새 방의 보이지 않는 벽 높이와, 이웃한 방 사이의 빈 거리.
@@ -382,6 +380,9 @@ impl Floor {
 
     /// 손이 닿는 동전, 열쇠, 무기를 줍는다. 주운 무기를 돌려준다.
     pub(crate) fn collect(&mut self, p: Vec3, party: &mut Party) -> Option<usize> {
+        if self.place == Place::Hub {
+            party.trove.extend(self.coins.iter().filter(|c| c.distance(p) <= REACH).map(|c| c.round().as_ivec3().to_array()));
+        }
         let before = self.coins.len();
         self.coins.retain(|c| c.distance(p) > REACH);
         party.purse += (before - self.coins.len()) as u32;
@@ -497,8 +498,10 @@ impl Level {
     }
 
     /// 벽과 바닥만 있는 층. `pits`는 바닥이 없는 x 구간이고, `exit`에 닿으면 층이 끝난다.
+    #[cfg(test)]
     pub(crate) fn shell(place: Place, edges: &[f32], pits: &[[f32; 2]], exit: f32) -> Self {
         let mut l = Level::bare(place, edges, exit);
+        const SKY: f32 = 45.0;
         let v = Vec3::new;
         let (west, east) = (edges[0], edges[edges.len() - 1]);
 
@@ -630,8 +633,12 @@ impl Level {
 /// 할 일 줄에 적을 다음 목표. 보스 방처럼 따로 적을 것이 없으면 `None`.
 pub fn goal(w: &World) -> Option<&'static str> {
     match w.place() {
+        Place::Hub => hub::goal(w),
         Place::Rooms => Some(rooms::goal(w)),
         Place::Garden => garden::goal(w),
+        Place::Clock => clock::goal(w),
+        Place::Crystal => crystal::goal(w),
+        Place::Heart => heart::goal(w),
         _ => None,
     }
 }
@@ -707,13 +714,38 @@ mod tests {
                     order.push(w.place());
                 }
                 let at: Vec<_> = w.players.iter().flatten().map(|p| p.pos).collect();
-                assert!(w.time() < 60 * 400, "{players}인 {:?} {at:?}", w.place());
+                assert!(w.time() < 60 * 900, "{players}인 {:?} {at:?}", w.place());
             }
             use Place::*;
             assert_eq!(order, [Garden, Rooms, Garden, Hub, Clock, Hub, Crystal, Hub, Heart]);
             assert_eq!(w.party.cleared, [Rooms, Garden, Clock, Crystal, Heart]);
             println!("{players}인 전체 {:.0}초, 레벨 {}, 기절 {}", w.tick as f32 / 60.0, w.party.level, w.faints);
         }
+    }
+
+    /// 방에 막 들어선 사람과 카메라 사이에 둥근 문이 서지 않는다.
+    #[test]
+    fn doors_never_hide_who_just_came_in() {
+        let mut hidden = vec![];
+        for place in [Place::Garden, Place::Rooms, Place::Clock, Place::Crystal, Place::Heart] {
+            for n in 0..Level::of(place).floor_mut().passages.len() {
+                for side in 0..2 {
+                    let mut w = World::new(Level::of(place));
+                    w.join(0);
+                    w.step([Input::default(); 2]);
+                    w.pass(n, side);
+                    (0..30).for_each(|_| w.step([Input::default(); 2]));
+                    let (at, way) = w.level.floor_mut().passages[n].ends[side];
+                    let (door, p, eye) = (at - way * 0.8 + Vec3::Y * 1.95, w.players[0].as_ref().unwrap().pos, w.cameras[0].eye());
+                    // 문의 면을 눈과 사람을 잇는 선이 지나는 자리
+                    let t = (door - eye).dot(way) / (p - eye).dot(way);
+                    if (0.0..1.0).contains(&t) && eye.lerp(p, t).distance(door) < 1.9 {
+                        hidden.push((place, n, side, at));
+                    }
+                }
+            }
+        }
+        assert!(hidden.is_empty(), "{hidden:#?}");
     }
 
     /// 새 게임은 능력 없이 시작하고, 층을 끝낼 때마다 정해진 능력이 는다. 탑과 온실은 어느 쪽부터 가도 된다.
@@ -732,7 +764,7 @@ mod tests {
                     while w.finished.is_none() {
                         w.step([w.bot(0), w.bot(1)]);
                         let at: Vec<_> = w.players.iter().flatten().map(|p| (p.pos, p.state)).collect();
-                        assert!(w.time() < 60 * 400, "{players}인 {order:?} {place:?} {at:?}");
+                        assert!(w.time() < 60 * 900, "{players}인 {order:?} {place:?} {at:?}");
                     }
                     assert!(place.skills().iter().all(|&s| w.can(s)) && w.party.skills.len() > before, "{place:?} {:?}", w.party.skills);
                 }

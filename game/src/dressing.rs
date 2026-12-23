@@ -75,7 +75,7 @@ pub fn dress(out: &mut Vec<Instance>, level: &Level, room: Option<usize>) {
     let mut moving = vec![];
     if floor.place == Place::Clock {
         // 벽에서 도는 톱니는 매 프레임 그리므로 `out`에 없다.
-        crate::clock::alive(&mut moving, 0.0);
+        crate::clock::alive(&mut moving, floor, 0.0);
     }
     let decor: Vec<Bounds> = out.iter().chain(&moving).filter_map(bulk).collect();
     for n in (0..floor.visited.len()).filter(|n| room.is_none_or(|r| r == *n)) {
