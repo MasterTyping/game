@@ -82,7 +82,7 @@ fn group_color(group: usize) -> Vec3 {
 }
 
 /// 순서 퍼즐의 기호. 색을 구별하기 어려워도 모양으로 알 수 있다.
-fn symbol(order: usize) -> (Shape, Vec3, Vec3) {
+pub(crate) fn symbol(order: usize) -> (Shape, Vec3, Vec3) {
     [
         (Ball, hex(0xe8433f), Vec3::splat(1.3)),
         (Cone, hex(0xffc928), Vec3::new(1.3, 1.6, 1.3)),
@@ -1404,6 +1404,7 @@ fn switches(out: &mut Vec<Instance>, world: &World, time: f32) {
                         rig.turned(Cylinder, bob, face, size, ring);
                     }
                 }
+                SwitchKind::Touch => garden::lock(rig.out, s.group, at, on, time),
                 SwitchKind::Orb(_) => {
                     if !on {
                         beacon(rig.out, at.with_y(at.y - 1.4), time);

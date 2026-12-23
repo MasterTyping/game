@@ -14,7 +14,9 @@ use crate::render::{GLOW, GRASS, Instance, PLAIN, STONE, TERRAIN, WOOD};
 use crate::rooms;
 use crate::shapes::Shape::*;
 
+mod maze;
 mod meadow;
+mod mill;
 mod tree;
 
 const LEAVES: [u32; 3] = [0x4f9e3c, 0x5fae45, 0x3f8f58];
@@ -33,6 +35,8 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     rooms::dress(out, level, &THEME);
     tree::decor(out, level, SPANS[1][0]);
     meadow::decor(out, level, SPANS[2][0]);
+    maze::decor(out, level, SPANS[3][0]);
+    mill::decor(out, level, SPANS[4][0]);
     yard::decor(out, level, SPANS[0][0]);
     wall::decor(out, level, SPANS[5][0]);
 }
@@ -48,6 +52,38 @@ fn turf(rig: &mut Rig, top: Vec3, wide: f32, deep: f32) {
         let way = Vec3::new(turn.sin() * wide, 0.0, turn.cos() * deep);
         let edge = way / (way.x.abs() / wide).max(way.z.abs() / deep);
         rig.turned(Bush, top + edge - Vec3::Y * 0.3, Quat::from_rotation_y(i as f32), Vec3::new(0.9, 0.7, 0.9), hex(LEAVES[i as usize % 3]));
+    }
+}
+
+/// 다가가면 켜지는 것의 모습. 번호는 `sim::garden`의 미로(60부터)와 풍차(80부터)의 것이다.
+pub fn lock(out: &mut Vec<Instance>, group: usize, at: Vec3, on: bool, time: f32) {
+    let spin = Quat::from_rotation_y(time * 1.6);
+    match group {
+        // 반쪽 열쇠. 미로의 것은 바닥 밑에 있으므로 새장 위로 올려 그린다.
+        61 | 81 if !on => {
+            let at = at.with_y(at.y.max(3.6) + (time * 2.0).sin() * 0.12);
+            let mut rig = Rig { material: GLOW, ..Rig::new(out, at, spin) };
+            rig.turned(Key, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(1.5), Vec3::splat(1.6));
+        }
+        // 뜰의 등불. 위에서 보므로 지붕을 덮지 않는다.
+        63..=66 => {
+            let mut rig = Rig::new(out, at.with_y(0.0), Quat::IDENTITY);
+            rig.part(Cylinder, [0.0, 0.12, 0.0], [1.3, 0.24, 1.3], 0x9a8f86);
+            rig.part(Cylinder, [0.0, 1.2, 0.0], [0.22, 2.2, 0.22], 0x5a4030);
+            rig.part(Ring, [0.0, 2.6, 0.0], [1.0, 1.0, 1.0], 0xf2b632);
+            if on {
+                rig.material = GLOW;
+                rig.part(Ring, [0.0, 0.1, 0.0], [2.6, 0.5, 2.6], 0xffd98a);
+            }
+            rig.part(Ball, [0.0, 2.8, 0.0], [1.3; 3], if on { 0xffd98a } else { 0x6f7a88 });
+        }
+        // 방의 끝을 알리는 바람개비. 문을 가리지 않게 옆에 서고, 다다르면 돈다.
+        60 | 80 => {
+            let mut rig = Rig::new(out, Vec3::new(at.x, 0.0, -3.5), Quat::IDENTITY);
+            rig.part(Cylinder, [0.0, 1.3, 0.0], [0.18, 2.6, 0.18], 0x8a5a34);
+            rig.turned(Pinwheel, Vec3::new(0.0, 2.7, 0.15), Quat::from_rotation_z(if on { time * 9.0 } else { 0.0 }), Vec3::splat(1.1), Vec3::ONE);
+        }
+        _ => {}
     }
 }
 

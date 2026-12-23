@@ -5,7 +5,7 @@ use glam::{Vec2, Vec3};
 use super::TREE;
 use crate::camera::View;
 use crate::castle::{HEDGE, Wind, sees_enemy};
-use crate::level::{EnemyKind, Lesson, Level, Look, Sign};
+use crate::level::{EnemyKind, Lesson, Level, Look, Sign, SwitchKind};
 use crate::rooms::{Bot, bell, plate, slide};
 use crate::rpg::BOULDER;
 use crate::{Input, RADIUS, World};
@@ -113,7 +113,7 @@ pub(super) fn build(l: &mut Level, at: f32) {
     plate(l, PAD_HIGH, SPOTS[SOUTH[1]].0 + shift, None);
     // 13 보아 둔 선반과 덩굴 승강기
     l.slab(SHELF + shift, Vec2::new(6.0, 5.0), Look::Prop);
-    l.mover(v(15.5, 30.3, 17.5), v(15.5, 38.7, 17.5), Vec2::splat(3.0), 7.0, 0.0);
+    l.mover(v(15.5, 30.3, 17.5), v(15.5, 35.9, 17.5), Vec2::splat(3.0), 7.0, 0.0);
     l.floor_mut().finds.push((v(21.0, 30.8, 14.0), BOULDER));
     // 14 숙는 가지: 한쪽 끝을 밟으면 양쪽에 디딤돌이 반쪽씩 나온다. 밟은 사람도 뒤따라 오르게 그대로 남는다.
     for (group, pad, side) in [(BOW[0], SOUTH[2], -1.6), (BOW[1], NORTH[2], 1.6)] {
@@ -125,7 +125,7 @@ pub(super) fn build(l: &mut Level, at: f32) {
         }
     }
     // 15 꼭대기에서 만나기
-    l.switches.push(bell(TREE, v(-3.5, 51.8, 1.0), None));
+    l.switch(SwitchKind::Touch, TREE, v(-3.5, 51.0, 1.0));
 
     for top in [7.5, 20.5, 31.5, 40.5] {
         l.net([at, at + WIDE], DEEP, top);
@@ -177,7 +177,7 @@ pub(super) fn goal(w: &World) -> &'static str {
     } else if !on(CALL) {
         "발판과 종으로 길을 내자"
     } else {
-        "꼭대기의 종을 치자"
+        "꼭대기의 바람개비로 가자"
     }
 }
 
@@ -257,10 +257,9 @@ pub(super) fn bot(bot: &Bot, at: f32) -> Input {
     };
     let ready = |n: usize| w.level.gates.iter().any(|g| g.group == n && g.t >= 1.0);
     if feet > 49.0 {
-        // 다음 방으로는 함께 가므로 둘 다 오른 뒤에 친다.
+        // 다음 방으로는 함께 가므로 둘 다 오른 뒤에 다가간다.
         let all = w.players.iter().flatten().all(|p| p.ground.is_some() && p.pos.y > 50.0);
-        let input = shoot(Vec3::new(-0.5, 50.0, 1.0), Vec3::new(-3.5, 0.0, 1.0));
-        return Input { attack: input.attack && all, ..input };
+        return bot.walk(Vec3::new(if all { -3.5 } else { 1.0 }, 50.0, 1.0) + shift);
     }
     if (p.stood - SPOTS[SOUTH[3]].0.y).abs() < 0.3 {
         return spring(bot, SPOTS[TOP].0 + shift, SPOTS[TOP].1);

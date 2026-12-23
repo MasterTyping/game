@@ -232,7 +232,7 @@ fn cliff(l: &mut Level, at: f32) {
         slide(l, STEPS, block, Vec3::X * (x - 33.4), true);
     }
     // 15 벼랑의 문
-    l.switches.push(bell(MEADOW, v(26.0, 14.2, -11.0), None));
+    l.switch(SwitchKind::Touch, MEADOW, v(26.0, 13.4, -10.0));
 }
 
 pub(super) fn goal(w: &World) -> &'static str {
@@ -246,7 +246,7 @@ pub(super) fn goal(w: &World) -> &'static str {
     } else if !on(STEPS) {
         "벼랑 밑 발판을 밟자"
     } else {
-        "벼랑 위의 종을 치자"
+        "벼랑 위의 바람개비로 가자"
     }
 }
 
@@ -291,8 +291,8 @@ pub(super) fn bot(bot: &Bot, at: f32) -> Input {
             let camera = bot.w.cameras[bot.i];
             // 턱이 가까우면 동쪽 벽만 되풀이해 차고, 손이 닿으면 차지 않고 짚고 오른다.
             let kick = if p.vel.y > 0.0 { p.held.jump } else { y < 18.6 && p.wall.is_some() && !p.held.jump };
-            let input = if y > 16.8 { Input { stick: Vec2::X, jump: kick, ..Default::default() } } else { bot.climb(1.0) };
-            Input { stick: Vec2::new(camera.right().x, camera.heading.x) * input.stick.x, ..input }
+            let input = if y > 16.8 { Input { stick: Vec2::new(camera.right().x, camera.heading.x), jump: kick, ..Default::default() } } else { bot.climb(1.0) };
+            input
         }
         ..262.5 => bot.walk(v(260.5, 10.4, lane)),
         _ if !on(ORB) => go(272.0, 15.6, -3.5),

@@ -142,6 +142,7 @@ const ORB_REACH: f32 = 1.8;
 /// 바퀴의 가운데에서 이 안에 든 공이 바퀴를 멈춘다. 바퀴는 방의 깊이만큼 길어 깊이는 보지 않는다.
 const WEDGE_REACH: f32 = 1.2;
 const GATE_TICKS: f32 = 40.0;
+const TOUCH_RADIUS: f32 = 3.0;
 /// 층을 깬 뒤 안뜰로 돌아가기까지. 마지막 층은 엔딩을 오래 보여 준다.
 const LEAVE_TICKS: u32 = 240;
 const ENDING_TICKS: u32 = 1500;
@@ -1541,6 +1542,10 @@ impl World {
         }
         // 반쪽 열쇠 둘을 들고 앞마당에 돌아오면 하나로 맞물린다.
         let joined = place == Place::Garden && on(garden::HALVES) && self.players.iter().flatten().any(|p| p.active() && floor.room(p.pos) == 0);
+        for p in self.players.iter().flatten().filter(|p| p.active()) {
+            let near = |s: &&mut Switch| s.kind == SwitchKind::Touch && s.pos.distance(p.pos) < TOUCH_RADIUS;
+            switches.iter_mut().filter(near).for_each(|s| s.on_until = u32::MAX);
+        }
         if let Some(at) = coins {
             self.notify(Event::Pick, at);
         }
