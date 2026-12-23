@@ -20,7 +20,7 @@ pub const DOOR_HEIGHT: f32 = 4.5;
 pub(crate) const HEDGE: f32 = 0.8;
 /// 새 방의 보이지 않는 벽 높이와, 이웃한 방 사이의 빈 거리.
 const TALL: f32 = 60.0;
-const APART: f32 = 42.0;
+pub(crate) const APART: f32 = 42.0;
 /// 적이 떨어뜨리는 동전.
 pub const BOUNTY: u32 = 2;
 const CAMP_REACH: f32 = 2.4;
@@ -631,6 +631,7 @@ impl Level {
 pub fn goal(w: &World) -> Option<&'static str> {
     match w.place() {
         Place::Rooms => Some(rooms::goal(w)),
+        Place::Garden => garden::goal(w),
         _ => None,
     }
 }
