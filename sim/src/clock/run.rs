@@ -584,6 +584,20 @@ mod tests {
         assert!(stuck.is_empty(), "{stuck:#?}");
     }
 
+    /// 조립 벨트의 2층에서 3층으로 바로 날아가지 못한다. 3층의 서쪽에 다다르면 고리가 켜진다.
+    #[test]
+    fn belt_rings_wait_for_the_third_floor() {
+        let mut w = World::new(level());
+        w.join(0);
+        w.step(IDLE);
+        let v = |x, y| super::super::halls::at(BELT, x, y, 0.0);
+        let found = |w: &World| (44..72).any(|x| [Vec3::X, Vec3::NEG_X].iter().any(|&way| w.pick_hook(v(x as f32, 18.5), way).is_some()));
+        assert!(!found(&w));
+        w.players[0].as_mut().unwrap().seat(v(22.0, 26.5), Vec3::X);
+        w.step(IDLE);
+        assert!(found(&w));
+    }
+
     /// 이야기까지 켜고 처음부터 째깍을 이길 때까지. 예전 층은 보스 앞까지 38초였다.
     #[test]
     fn clock_can_be_finished_alone_and_together() {

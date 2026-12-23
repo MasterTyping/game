@@ -63,7 +63,7 @@ pub(crate) fn level() -> Level {
         l.passage([(west + leave.0, leave.1), (yard::DOORS[n * 2 + 1], Vec3::Z)], None, Some(done));
     }
     let wall = Vec3::X * SPANS[5][0];
-    l.passage([(yard::DOORS[8], Vec3::Z), (wall + wall::ENTER, Vec3::X)], Some(Skill::Beast), Some(HALVES));
+    l.passage([(yard::DOORS[8], Vec3::Z), (wall + wall::ENTER.0, wall::ENTER.1)], Some(Skill::Beast), Some(HALVES));
     l.passage([(wall + wall::LEAVE, Vec3::NEG_X), (v(arena + 2.0, 0.0, 0.0), Vec3::X)], None, Some(WALL));
     l.floor_mut().boss = Some(Boss::new(Place::Garden, v(arena + 15.0, 1.8, 0.0), 1.5, 850.0));
     l

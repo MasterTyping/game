@@ -790,6 +790,8 @@ impl World {
         self.level = save::build(place, saved, linked, &self.party, &self.told);
         if place == Place::Hub {
             hub::arrive(&mut self.level, from);
+            let trove = &self.party.trove;
+            self.level.floor_mut().coins.retain(|c| !trove.contains(&c.round().as_ivec3().to_array()));
         }
         self.shots.clear();
         self.notices.clear();
@@ -994,6 +996,8 @@ impl World {
             let Some(p) = p else { continue };
             p.seat(at + out * 1.2 + out.cross(Vec3::Y) * way * 0.9 + Vec3::Y * RADIUS, out);
         }
+        // 앞 방의 문을 비추던 작은 창은 두고 간다.
+        self.show = None;
         self.cut_cameras();
     }
 

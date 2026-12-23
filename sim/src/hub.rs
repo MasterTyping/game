@@ -343,6 +343,21 @@ mod tests {
     }
 
     /// 능력마다 하나씩의 비밀. 모두 합쳐 동전 15개다.
+    /// 주운 동전은 층을 다녀와도, 저장했다 이어도 다시 생기지 않는다.
+    #[test]
+    fn coins_are_found_only_once() {
+        let mut w = world(&[0], &[]);
+        put(&mut w, 0, Vec3::new(17.8, 9.0, -6.5), Vec3::X);
+        let left = coins(&w);
+        assert!(left < 15 && w.party.purse == 15 - left as u32);
+        w.open(Place::Garden, None, false);
+        w.open(Place::Hub, None, false);
+        assert_eq!(coins(&w), left);
+        let mut again = World::new(Level::of(Place::Hub));
+        assert!(again.restore(&w.save()));
+        assert_eq!((coins(&again), again.party.trove.len()), (left, 15 - left));
+    }
+
     #[test]
     fn every_ability_has_its_own_coins() {
         let mut w = world(&[0, 1], &[]);

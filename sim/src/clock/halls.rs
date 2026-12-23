@@ -51,6 +51,8 @@ pub(super) const SONG: usize = 5;
 pub(super) const TOLL: usize = 6;
 pub(super) const COG: usize = 9;
 const POUND: usize = 10;
+/// 조립 벨트 3층의 고리 둘을 켜는 자리.
+const RINGS: usize = 12;
 pub(super) const HOOK: usize = 11;
 
 /// 새가 바람을 타야 닿는 난간과, 그 너머의 높은 단.
@@ -516,8 +518,9 @@ fn belt(l: &mut Level) {
     for span in [[8.6, 30.0], [66.0, 84.0], [92.0, 118.2]] {
         deck(l, BELT, span, 26.0, NARROW);
     }
-    hook(l, v(41.0, 32.0));
-    hook(l, v(54.0, 32.0));
+    // 2층에서 바로 걸고 오르지 못하게, 3층의 서쪽에 다다라야 켜진다.
+    l.switch(SwitchKind::Touch, RINGS, v(22.0, 27.0));
+    l.hooks.extend([41.0, 54.0].map(|x| Hook { pos: v(x, 32.0), group: Some(RINGS) }));
     for (x, turn) in [(72.0, 0.0), (78.0, 0.4), (98.0, 0.2), (104.0, 0.6)] {
         hammer(l, v(x, 38.0), 26.0, turn);
     }
@@ -601,9 +604,9 @@ fn belfry(l: &mut Level) {
         line(l, x, z);
     }
     fruits(l, BELFRY, &[(23.0, 0.0, 5.0, false), (18.0, 20.0, -4.0, false), (43.0, 48.0, 5.5, true), (153.0, 24.0, -5.5, false), (272.0, 0.0, -5.5, true), (280.0, 0.0, 5.5, false)]);
-    // 낮은 데서 올려다보는 화면 둘. 꼭대기부터는 뒤에서 따라간다.
+    // 낮은 데서 올려다보다가, 발판이 사람을 가리는 높이부터는 조금 위에서 본다. 꼭대기부터는 뒤에서 따라간다.
     zone(l, BELFRY, [30.0, 297.0], View::Follow(Vec3::X));
-    l.zone(v(-1.0, 19.0, -9.0), v(30.0, 60.0, 9.0), View::Fixed { eye: v(15.0, 24.0, 36.0), target: v(15.0, 36.0, -2.0) });
+    l.zone(v(-1.0, 19.0, -9.0), v(30.0, 60.0, 9.0), View::Far { dir: Vec3::NEG_Z, back: 22.0, up: 7.0, aim: 3.0 });
     l.zone(v(-1.0, -20.0, -9.0), v(30.0, 19.0, 9.0), View::Fixed { eye: v(15.0, 5.0, 27.0), target: v(15.0, 11.5, -2.0) });
 }
 

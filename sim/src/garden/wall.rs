@@ -17,7 +17,8 @@ use crate::{Input, World};
 
 pub(super) const WIDE: f32 = 530.0;
 /// 앞마당에서 들어서는 자리와, 무대로 나가는 문.
-pub(super) const ENTER: Vec3 = Vec3::new(4.0, 0.0, 0.0);
+/// 뒤에서 보는 카메라를 가리지 않게 북쪽을 등진다.
+pub(super) const ENTER: (Vec3, Vec3) = (Vec3::new(4.5, 0.0, -4.6), Vec3::Z);
 pub(super) const LEAVE: Vec3 = Vec3::new(526.0, 24.0, 0.0);
 const DEEP: [f32; 2] = [-8.0, 8.0];
 /// 성벽 길의 남북 끝. 그 밖은 바람 그물이 받는다.

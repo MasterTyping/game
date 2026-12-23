@@ -20,7 +20,7 @@ const NORTH: [f32; 2] = [DEEP[0], HALF];
 /// 내리막의 가운데.
 const LANE: f32 = 8.5;
 /// 들어서는 자리와 나오는 쪽.
-pub(super) const ENTER: (Vec3, Vec3) = (Vec3::new(4.0, 0.0, 2.0), Vec3::X);
+pub(super) const ENTER: (Vec3, Vec3) = (Vec3::new(5.0, 0.0, -9.0), Vec3::Z);
 /// 끝난 뒤 앞마당으로 나가는 문의 자리와 나오는 쪽. 벼랑 위에 있다.
 pub(super) const LEAVE: (Vec3, Vec3) = (Vec3::new(33.0, 12.4, -11.0), Vec3::Z);
 

@@ -220,11 +220,11 @@ impl World {
         smooth(before + (now - before) * t)
     }
 
-    /// 구역의 화면. 흔들림이 적은 설정이면 옆이나 멀리서 보는 곳을 빼고 뒤에서 따라간다.
+    /// 구역의 화면. 흔들림이 적은 설정이면 고정 화면만 뒤에서 따라가게 바꾼다. 위에서 보는 방은 뒤에서 보면 벽이 화면을 막는다.
     pub(crate) fn view(&self, zone: usize) -> Option<View> {
         let view = self.level.floor.as_ref()?.zones.get(zone)?.view;
         // 상점은 움직이지 않는 한 화면이라 흔들릴 일이 없다.
-        Some(if self.calm && self.place() != Place::Shop && !matches!(view, View::Side { .. } | View::Far { .. }) { View::Follow(view.dir()) } else { view })
+        Some(if self.calm && self.place() != Place::Shop && matches!(view, View::Fixed { .. }) { View::Follow(view.dir()) } else { view })
     }
 
     /// 두 사람을 한 화면에 담을 만큼 가까운지. 고정 화면은 둘이 똑같은 그림을 보므로 거리를 따지지 않는다.
@@ -667,11 +667,11 @@ mod tests {
     }
 
     #[test]
-    fn calm_setting_keeps_only_follow_side_and_far() {
+    fn calm_setting_replaces_only_fixed_views() {
         let far = View::Far { dir: Vec3::NEG_Z, back: 27.0, up: 8.0, aim: 5.0 };
         let fixed = View::Fixed { eye: Vec3::new(0.0, 9.0, 15.0), target: Vec3::ZERO };
         let side = View::Side { dir: Vec3::NEG_Z, at: Vec3::ZERO };
-        for (view, calm) in [(View::Top(Vec3::X), View::Follow(Vec3::X)), (fixed, View::Follow(Vec3::NEG_Z)), (side, side), (far, far)] {
+        for (view, calm) in [(View::Top(Vec3::X), View::Top(Vec3::X)), (fixed, View::Follow(Vec3::NEG_Z)), (side, side), (far, far)] {
             let mut w = world(1, &[(-40.0, 80.0, view)]);
             assert_eq!(w.view(0), Some(view));
             w.calm = true;

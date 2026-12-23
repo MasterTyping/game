@@ -14,8 +14,6 @@ use crate::{DT, GRAVITY, Input, World, clock, crystal, garden, heart, hub, rooms
 /// 방의 남북 절반 길이.
 pub const DEPTH: f32 = 7.0;
 pub const WALL_HEIGHT: f32 = 10.0;
-/// 보이지 않는 벽까지의 높이. 성벽을 넘어가지 못한다.
-const SKY: f32 = 45.0;
 pub const DOOR_HEIGHT: f32 = 4.5;
 pub(crate) const HEDGE: f32 = 0.8;
 /// 새 방의 보이지 않는 벽 높이와, 이웃한 방 사이의 빈 거리.
@@ -382,6 +380,9 @@ impl Floor {
 
     /// 손이 닿는 동전, 열쇠, 무기를 줍는다. 주운 무기를 돌려준다.
     pub(crate) fn collect(&mut self, p: Vec3, party: &mut Party) -> Option<usize> {
+        if self.place == Place::Hub {
+            party.trove.extend(self.coins.iter().filter(|c| c.distance(p) <= REACH).map(|c| c.round().as_ivec3().to_array()));
+        }
         let before = self.coins.len();
         self.coins.retain(|c| c.distance(p) > REACH);
         party.purse += (before - self.coins.len()) as u32;
@@ -497,8 +498,10 @@ impl Level {
     }
 
     /// 벽과 바닥만 있는 층. `pits`는 바닥이 없는 x 구간이고, `exit`에 닿으면 층이 끝난다.
+    #[cfg(test)]
     pub(crate) fn shell(place: Place, edges: &[f32], pits: &[[f32; 2]], exit: f32) -> Self {
         let mut l = Level::bare(place, edges, exit);
+        const SKY: f32 = 45.0;
         let v = Vec3::new;
         let (west, east) = (edges[0], edges[edges.len() - 1]);
 

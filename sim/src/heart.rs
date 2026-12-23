@@ -368,6 +368,7 @@ mod tests {
     use crate::castle::walk;
     use crate::level::Look;
     use crate::rpg::{FLAME, GUST, TIDE};
+    use crate::rooms::Bot;
     use crate::{DT, Input, RADIUS};
 
     fn heart(players: usize) -> World {
@@ -401,6 +402,28 @@ mod tests {
     }
 
     /// 한 번의 기절 수는 톱니와 만나는 박자에 따라 달라지므로 여러 박자의 평균을 본다.
+    /// 눈의 둘레의 모퉁이에서 온 쪽으로 걸어 나가도 아래 바퀴의 길로 떨어지지 않는다.
+    #[test]
+    fn corners_of_the_eye_have_no_way_down() {
+        for turn in 0..layout::TURNS {
+            for w0 in [-4.0, 0.0, 4.0] {
+                let mut w = heart(1);
+                w.drain = false;
+                w.level.enemies.clear();
+                w.players[0].as_mut().unwrap().seat(round(turn, 4.0, w0, ledge(turn) + RADIUS), Vec3::X);
+                for t in 0..240 {
+                    let p = w.players[0].as_ref().unwrap();
+                    let bot = Bot::new(&w, 0, p);
+                    // 걷기만 해도, 뛰면서 가도 같다.
+                    let input = Input { jump: t % 60 < 30, ..bot.walk(p.pos - heading(turn + 3) * 9.0) };
+                    w.step([input, Input::default()]);
+                    let low = w.players[0].as_ref().unwrap().pos.y;
+                    assert!(low > ledge(turn), "{turn} {w0} {low}");
+                }
+            }
+        }
+    }
+
     fn finishes(players: usize) {
         let faints = each(&[0, 1, 2, 3, 4, 5, 6, 7], |late| {
             let mut w = heart(players);

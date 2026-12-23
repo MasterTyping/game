@@ -651,6 +651,18 @@ fn eye(l: &mut Level) {
             l.net([a.x.min(b.x), a.x.max(b.x)], [a.z.min(b.z), a.z.max(b.z)], y - CATCH + 0.02);
         }
     }
+    // 온 쪽으로 거꾸로 나가면 세 바퀴 아래의 길로 떨어진다. 모퉁이의 턱과 받치는 바닥의 뒤끝을 막는다.
+    for turn in 0..TURNS {
+        let catch = ledge(turn) - CATCH - 0.5;
+        for (s, low, high) in [(11.4, catch, ledge(turn) - 0.5), (39.4, ledge(turn + 1) - 1.0, catch)] {
+            let (a, b) = (round(turn, s, -6.0, low), round(turn, s + 0.6, 6.0, high));
+            l.wall(a.min(b), a.max(b), Look::Prop);
+        }
+    }
+    // 처음 모퉁이에는 온 길이 없다.
+    let (a, b) = (round(3, 39.4, -6.0, TOP - 1.0), round(3, 40.0, 6.0, TOP));
+    l.wall(a.min(b), a.max(b).with_y(TOP + 0.8), Look::Hedge);
+    unseen(l, a.min(b).with_y(TOP + 0.8), a.max(b).with_y(SKY));
     let up = |turn: usize, s: f32, w: f32, rise: f32| round(turn, s, w, ledge(turn) + rise);
     for (turn, s, seconds, phase) in [(0, 26.0, 4.2, 0.0), (6, 18.0, 3.8, 0.0), (6, 29.0, 3.8, 0.5)] {
         blade(l, up(turn, s, -4.8, 0.9), up(turn, s, 4.8, 0.9), seconds, phase, 1.0);

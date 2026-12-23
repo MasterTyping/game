@@ -15,7 +15,7 @@ const DEEP: [f32; 2] = [-24.0, 24.0];
 /// 줄기의 가운데. 아래의 자리는 모두 여기서부터 잰다.
 const AXIS: f32 = 24.0;
 /// 들어서는 자리와 나오는 쪽.
-pub(super) const ENTER: (Vec3, Vec3) = (Vec3::new(AXIS, 0.0, 20.0), Vec3::NEG_Z);
+pub(super) const ENTER: (Vec3, Vec3) = (Vec3::new(AXIS - 5.0, 0.0, 20.5), Vec3::X);
 /// 끝난 뒤 앞마당으로 나가는 문의 자리와 나오는 쪽. 나무 꼭대기에 있다.
 pub(super) const LEAVE: (Vec3, Vec3) = (Vec3::new(AXIS + 3.0, 50.0, -4.4), Vec3::Z);
 

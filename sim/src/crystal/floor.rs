@@ -63,7 +63,7 @@ const PETALS: usize = 30;
 const RUN: usize = 5;
 const PETAL: f32 = 8.0;
 /// 지면 가라앉는 깊이. 그물보다 넉넉히 낮아야 그물이 떨어진 사람을 받는다.
-const SUNK: f32 = 14.0;
+const SUNK: f32 = 7.0;
 /// 꽃잎이 피어 있는 틱.
 const BLOOM_TICKS: u32 = 240;
 /// 달이 떠 있는 틱.
@@ -544,8 +544,10 @@ fn rose(l: &mut Level) {
             // 첫 다리는 좌우로 굽이치고, 옆에서 보는 둘째 다리는 곧다.
             let z = |n: usize| if run == 0 { [0.0, 1.4, -1.4][n % 3] } else { 0.0 };
             let west = start + n as f32 * PETAL;
-            let petal = l.wall(v(west + 0.1, BRIDGE - SUNK - 0.7, z(n) - 2.6), v(west + PETAL - 0.1, BRIDGE - SUNK, z(n) + 2.6), Look::Gate(group));
-            slide(l, group, petal, Vec3::Y * SUNK, false);
+            // 옆에서 보는 다리에서는 깊이로 걸어 나갈 수 없으므로, 질 때 북쪽으로 빠져 사람을 그물에 떨군다.
+            let shut = Vec3::new(0.0, -SUNK, [0.0, -8.0][run]);
+            let petal = l.wall(v(west + 0.1, BRIDGE - 0.7, z(n) - 2.6) + shut, v(west + PETAL - 0.1, BRIDGE, z(n) + 2.6) + shut, Look::Gate(group));
+            slide(l, group, petal, -shut, false);
             let (x, side) = match n {
                 0 => (start - 5.6, 0.0),
                 1 => (start - 2.2, 0.0),
@@ -930,6 +932,36 @@ mod tests {
     fn spots(w: &World) -> Vec<Vec3> {
         let floor = w.level.floor.as_ref().unwrap();
         w.players.iter().flatten().map(|p| p.pos - Vec3::X * floor.span(floor.room(p.pos))[0]).collect()
+    }
+
+    /// 시든 꽃잎에 남아도 걸어 나가면 바람 그물이 다리로 되돌린다.
+    #[test]
+    fn wilted_petals_never_trap_anyone() {
+        for i in 0..2 {
+            for (start, side) in RUNS.into_iter().zip([1.0, -1.0]) {
+                let mut w = greenhouse(&[i]);
+                w.drain = false;
+                w.level.enemies.clear();
+                let seat = at(ROSE, start - 5.6, BRIDGE, 0.0);
+                w.players[i].as_mut().unwrap().seat(seat + Vec3::Y * RADIUS, Vec3::X);
+                // 핀 꽃잎까지 가서 질 때까지 서 있다가, 옆으로 걸어 나간다.
+                let mut low = f32::MAX;
+                let up = (0..1200).any(|t| {
+                    let p = w.players[i].as_ref().unwrap();
+                    let to = match t {
+                        0..60 => p.pos,
+                        60..500 => at(ROSE, start + PETAL / 2.0, BRIDGE, 0.0),
+                        _ => p.pos.with_z(side * 9.0),
+                    };
+                    let input = Bot::new(&w, i, p).walk(to);
+                    w.step([input; 2]);
+                    let p = w.players[i].as_ref().unwrap();
+                    low = low.min(p.pos.y);
+                    low < BRIDGE - 3.0 && p.ground.is_some() && p.pos.y > BRIDGE
+                });
+                assert!(up, "{i} {start} {}", w.players[i].as_ref().unwrap().pos);
+            }
+        }
     }
 
     /// 두 분 안에 다음 방에 들어서거나 층을 끝내는지.
