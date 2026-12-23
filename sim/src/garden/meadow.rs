@@ -232,7 +232,7 @@ fn cliff(l: &mut Level, at: f32) {
         slide(l, STEPS, block, Vec3::X * (x - 33.4), true);
     }
     // 15 벼랑의 문
-    l.switch(SwitchKind::Touch, MEADOW, v(26.0, 13.4, -10.0));
+    l.switch(SwitchKind::Touch, MEADOW, v(35.0, 13.4, -7.0));
 }
 
 pub(super) fn goal(w: &World) -> &'static str {
@@ -354,13 +354,9 @@ fn cliffs(bot: &Bot, at: f32) -> Input {
         if !on(STEPS) {
             return bot.walk(v(28.0, 0.0, -7.8));
         }
-        let stand = v(27.5, 0.0, -8.8);
-        // 다음 방으로는 함께 가므로 둘 다 오른 뒤에 친다.
+        // 다음 방으로는 함께 가므로 둘 다 오른 뒤에 다가간다.
         let all = bot.w.players.iter().flatten().all(|p| p.ground.is_some() && p.pos.y > 12.4);
-        let way = (v(26.0, 0.0, -11.0) - p.pos).with_y(0.0).normalize();
-        let turned = p.facing.dot(way) > 0.95;
-        let near = (stand - p.pos).with_y(0.0).length() < 0.8;
-        return Input { attack: near && turned && all, ..bot.walk(if !near { stand } else { p.pos + way * if turned { 0.0 } else { 0.4 } }) };
+        return bot.walk(if all { v(34.8, 0.0, -7.4) } else { v(29.5, 0.0, -8.0) });
     }
     if bird && (on(GUST) || y > 3.0 && x < 24.0) && (p.ground.is_none() || x < 28.0 || z > -6.0) {
         if z > -6.5 && x > 24.0 && p.ground.is_some() {

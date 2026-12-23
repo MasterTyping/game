@@ -265,6 +265,9 @@ fn lanes(bot: &Bot, at: f32, x: f32) -> Input {
     if x < 214.5 {
         return go(x + 6.0, if bot.w.solo() { 0 } else { bot.i });
     }
+    if p.ground.is_none() && p.pos.z.abs() < 1.9 && p.vel.z.abs() > 1.0 {
+        return Input { jump: p.vel.y > 0.0 && p.held.jump, ..bot.walk(p.pos.with_z(z(usize::from(p.vel.z < 0.0)))) };
+    }
     let swing = |group: usize| bot.w.level.gates.iter().find(|g| g.group == group).map_or(0.0, |g| g.t);
     let Some(n) = GATES.iter().position(|&g| x < g + 1.0) else { return go(x + 8.0, side) };
     if n == 2 {

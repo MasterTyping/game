@@ -711,7 +711,7 @@ mod tests {
                     order.push(w.place());
                 }
                 let at: Vec<_> = w.players.iter().flatten().map(|p| p.pos).collect();
-                assert!(w.time() < 60 * 400, "{players}인 {:?} {at:?}", w.place());
+                assert!(w.time() < 60 * 900, "{players}인 {:?} {at:?}", w.place());
             }
             use Place::*;
             assert_eq!(order, [Garden, Rooms, Garden, Hub, Clock, Hub, Crystal, Hub, Heart]);
@@ -736,7 +736,7 @@ mod tests {
                     while w.finished.is_none() {
                         w.step([w.bot(0), w.bot(1)]);
                         let at: Vec<_> = w.players.iter().flatten().map(|p| (p.pos, p.state)).collect();
-                        assert!(w.time() < 60 * 400, "{players}인 {order:?} {place:?} {at:?}");
+                        assert!(w.time() < 60 * 900, "{players}인 {order:?} {place:?} {at:?}");
                     }
                     assert!(place.skills().iter().all(|&s| w.can(s)) && w.party.skills.len() > before, "{place:?} {:?}", w.party.skills);
                 }

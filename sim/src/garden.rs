@@ -458,7 +458,9 @@ mod tests {
 
     /// 앞마당이면 나무의 종을, 성벽이면 무대를 볼 때까지 간다. `flip`의 틱에는 그 사람이 들어오거나 나간다.
     fn next(w: &mut World, flip: Option<(u32, usize)>, about: &str) {
-        let wall = w.room() == Some(5) || w.level.group_on(MILL, w.tick);
+        let wall = w.room() == Some(5);
+        // 첫 틱에는 모든 스위치가 켜져 있다고 나온다.
+        w.step([Input::default(); 2]);
         while if wall { w.room() != Some(6) } else { !w.level.group_on(TREE, w.tick) } {
             assert!(w.tick < 60 * 200, "{about} {flip:?} {:?}", w.players.iter().flatten().map(|p| p.pos - Vec3::X * SPANS[w.room().unwrap()][0]).collect::<Vec<_>>());
             if let Some((_, i)) = flip.filter(|f| f.0 == w.tick) {
@@ -562,7 +564,7 @@ mod tests {
         for x in [31.0, 34.0, 37.0] {
             w.level.blocks.push(Block { center: Vec3::new(x, 0.6, 5.0), half: Vec3::splat(0.6), rot: glam::Quat::IDENTITY, look: Look::Ghost });
         }
-        let count = |w: &World, look: Look| w.level.blocks.iter().filter(|b| b.look == look).count();
+        let count = |w: &World, look: Look| w.level.blocks.iter().filter(|b| b.look == look && b.center.x < yard::WIDE).count();
         // 드러나기 전의 발판은 그대로 지나간다.
         assert!(w.level.blocks.iter().filter(|b| b.look == Look::Ghost).all(|b| b.push_out(b.center, 0.5).is_none()));
         put(&mut w, 0, 26.0, 0.5, 5.0);

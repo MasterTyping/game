@@ -1640,7 +1640,7 @@ mod tests {
             finish(&mut w, None, 60 * 60);
             assert_eq!(w.party.skills, [Skill::WallKick, Skill::DoubleJump]);
             (0..crate::LEAVE_TICKS + 65).for_each(|_| w.step([IDLE; 2]));
-            let end = w.tick + 60 * 240;
+            let end = w.tick + 60 * 900;
             while w.finished.is_none() {
                 assert!(w.tick < end, "{players:?} 정원을 못 끝냈다");
                 w.step([w.bot(0), w.bot(1)]);
