@@ -175,7 +175,7 @@ fn blade(l: &mut Level, from: Vec3, to: Vec3, seconds: f32, phase: f32, radius: 
 
 /// 되풀이해 떨어지는 돌.
 fn stone(l: &mut Level, top: Vec3, floor: f32, late: u32) {
-    l.floor_mut().drops.push(Drop { top, floor, period: 200, late, lamp: false, when: None, on: false });
+    l.floor_mut().drops.push(Drop { top, floor, period: 200, late: late % 200, lamp: false, when: None, on: false });
 }
 
 fn wind(l: &mut Level, pos: Vec3, radius: f32, height: f32, group: Option<usize>) {
