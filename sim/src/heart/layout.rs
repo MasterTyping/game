@@ -100,7 +100,7 @@ pub(crate) fn level() -> Level {
         ((v(SHAFT + 60.0, 48.0, -2.0), Vec3::Z), (v(INVERT + 5.0, EAVES, -4.6), Vec3::Z), None),
         ((v(INVERT + 6.0, 0.0, -4.6), Vec3::Z), (v(RING + 34.0, 0.0, 23.4), Vec3::Z), None),
         ((v(RING + 34.0, 0.0, -32.6), Vec3::Z), (v(MEMORY + 5.0, 0.0, -5.6), Vec3::Z), Some(MEET)),
-        ((v(OLD + 125.0, 0.0, -5.6), Vec3::Z), (v(EYE + 1.8, TOP, 20.0), Vec3::X), None),
+        ((v(OLD + 125.0, 0.0, -5.6), Vec3::Z), (v(EYE + 5.0, TOP, 16.0), Vec3::Z), None),
         ((v(EYE + 6.0, 0.0, -7.0), Vec3::NEG_Z), (v(WAY + 5.0, 0.0, -6.6), Vec3::Z), None),
         ((v(WAY + 427.6, 0.0, 0.0), Vec3::NEG_X), (v(ARENA + 1.0, 0.0, 0.0), Vec3::X), None),
     ] {

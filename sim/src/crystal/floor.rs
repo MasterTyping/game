@@ -121,8 +121,8 @@ pub(crate) fn level() -> Level {
         ((at(CURTAIN, 8.0, 12.0, -1.6), south), (at(GLASS, 3.0, 0.0, 0.0), east), None),
         ((at(GLASS, 28.0, 36.0, -1.6), south), (at(MOON, 3.0, 0.0, 0.0), east), None),
         ((at(MOON, 38.0, 0.0, -2.4), Vec3::NEG_Z), (at(UNDER, 5.0, 36.0, -1.6), south), Some(KEY)),
-        ((at(UNDER, 74.0, 0.0, -1.6), south), (at(RAIN, 3.0, 0.0, 0.0), east), None),
-        ((at(RAIN, 167.0, 0.0, 0.0), west), (at(ROSE, 3.0, 0.0, 0.0), east), None),
+        ((at(UNDER, 74.0, 0.0, -1.6), south), (at(RAIN, 7.5, 0.0, -5.6), south), None),
+        ((at(RAIN, 167.0, 0.0, 0.0), west), (at(ROSE, 7.0, 0.0, -5.6), south), None),
         ((at(ROSE, 163.0, BRIDGE, 0.0), west), (at(YARD, 94.0, 12.0, -6.6), south), None),
         ((at(YARD, 104.0, 0.0, -6.6), south), (Vec3::new(152.0, 0.0, 0.0), east), Some(CROWN)),
     ] {
@@ -521,7 +521,7 @@ fn rain(l: &mut Level) {
             l.signs.push(crate::level::Sign { lesson, player, pos: v(x, 5.4, z), across: Vec3::Z });
         }
     }
-    l.floor_mut().camps.extend([5.5, 66.0, 77.5, 150.0].map(|x| v(x, 0.0, -3.5)));
+    l.floor_mut().camps.extend([(5.5, 3.5), (66.0, -3.5), (77.5, -3.5), (150.0, -3.5)].map(|(x, z)| v(x, 0.0, z)));
     l.zone(v(-1.0, -20.0, HALL[0]), v(171.0, 60.0, HALL[1]), View::Follow(Vec3::X));
 }
 
@@ -567,7 +567,7 @@ fn rose(l: &mut Level) {
     for (x, y, z, big) in [(9.0, 0.8, 5.0, false), (27.0, 8.0, 5.0, false), (46.0, 15.2, 5.0, true), (107.0, BRIDGE + 0.8, 5.0, true), (155.0, BRIDGE + 0.8, 5.0, false)] {
         l.add_fruit(v(x, y, z), big);
     }
-    l.floor_mut().camps.extend([(6.5, 0.0), (22.0, 7.2), (39.0, 14.4), (57.0, BRIDGE), (105.0, BRIDGE), (156.0, BRIDGE)].map(|(x, y)| v(x, y, -4.5)));
+    l.floor_mut().camps.extend([(6.5, 0.0, 4.5), (22.0, 7.2, -4.5), (39.0, 14.4, -4.5), (57.0, BRIDGE, -4.5), (105.0, BRIDGE, -4.5), (156.0, BRIDGE, -4.5)].map(|(x, y, z)| v(x, y, z)));
     l.zone(v(110.5, 0.0, HALL[0]), v(167.0, 60.0, HALL[1]), View::Side { dir: Vec3::NEG_Z, at: Vec3::ZERO });
     l.zone(v(-1.0, -20.0, HALL[0]), v(111.0, 60.0, HALL[1]), View::Follow(Vec3::X));
 }

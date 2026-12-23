@@ -723,6 +723,31 @@ mod tests {
         }
     }
 
+    /// 방에 막 들어선 사람과 카메라 사이에 둥근 문이 서지 않는다.
+    #[test]
+    fn doors_never_hide_who_just_came_in() {
+        let mut hidden = vec![];
+        for place in [Place::Garden, Place::Rooms, Place::Clock, Place::Crystal, Place::Heart] {
+            for n in 0..Level::of(place).floor_mut().passages.len() {
+                for side in 0..2 {
+                    let mut w = World::new(Level::of(place));
+                    w.join(0);
+                    w.step([Input::default(); 2]);
+                    w.pass(n, side);
+                    (0..30).for_each(|_| w.step([Input::default(); 2]));
+                    let (at, way) = w.level.floor_mut().passages[n].ends[side];
+                    let (door, p, eye) = (at - way * 0.8 + Vec3::Y * 1.95, w.players[0].as_ref().unwrap().pos, w.cameras[0].eye());
+                    // 문의 면을 눈과 사람을 잇는 선이 지나는 자리
+                    let t = (door - eye).dot(way) / (p - eye).dot(way);
+                    if (0.0..1.0).contains(&t) && eye.lerp(p, t).distance(door) < 1.9 {
+                        hidden.push((place, n, side, at));
+                    }
+                }
+            }
+        }
+        assert!(hidden.is_empty(), "{hidden:#?}");
+    }
+
     /// 새 게임은 능력 없이 시작하고, 층을 끝낼 때마다 정해진 능력이 는다. 탑과 온실은 어느 쪽부터 가도 된다.
     #[test]
     fn skills_come_one_floor_at_a_time_in_either_order() {
