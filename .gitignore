@@ -1,2 +1,3 @@
 /target
 /.playwright-mcp
+__pycache__/
