@@ -20,6 +20,11 @@ pub const SKY: u32 = 2;
 pub const GLOW: u32 = 3;
 /// 바람에 흔들린다.
 pub const GRASS: u32 = 4;
+/// `GLOW`의 `Instance::form`: 흐르는 물과 색유리.
+pub const RUNNING: u32 = 1;
+pub const GLAZED: u32 = 2;
+/// `PLAIN`의 `Instance::form`: 초록 잎이 분홍 꽃으로 핀 나무.
+pub const BLOSSOM: u32 = 3;
 pub const CRYSTAL: u32 = 5;
 pub const WOOD: u32 = 6;
 pub const STONE: u32 = 7;

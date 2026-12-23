@@ -5,8 +5,8 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 use super::{Spot, Spots};
 use crate::fx;
 use crate::forms::tinted;
-use crate::models::{Rig, hex, instance, prop};
-use crate::render::{BUBBLE, GLOW, Instance, PLAIN, RUNE, STONE};
+use crate::models::{Rig, hex, instance, prop, random};
+use crate::render::{BUBBLE, GLAZED, GLOW, Instance, PLAIN, RUNE, SPRITE, STONE};
 use crate::shapes::Shape::{self, *};
 
 /// 물건 하나. 벽을 등지고 볼 때 오른쪽이 +x, 벽에서 나오는 쪽이 +z다. 뒤의 둘은 도는 각도와 크기.
@@ -49,6 +49,7 @@ const SILL: f32 = 1.3;
 const CANDLE: u32 = 0xffb24a;
 
 pub fn dress(out: &mut Vec<Instance>, spots: &Spots) {
+    repaint(out);
     // 방의 북쪽 끝은 낮은 창턱뿐이지만 그 앞은 높아도 아무도 가리지 않는다.
     // 옆벽에 기댄 자리는 북쪽 끝에서 반 칸쯤 떨어져 있다. 북쪽 벽 밑이 모두 막힌 방은 그것으로 어림한다.
     let north = spots.feet.iter().map(|s| if s.out == Vec3::Z { s.at.z } else { s.at.z - 0.5 }).fold(f32::MAX, f32::min);
@@ -74,13 +75,18 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots) {
         float(out, &over.collect::<Vec<_>>());
     }
     spread(out, &spots.ground);
-    gallery(out, &spots.walls);
+    chart(out, &spots.stage);
+    // 톱니와 색유리 앞에 걸개가 겹치면 둘 다 읽히지 않는다.
+    let behind = |i: &&Instance| i.shape == Gear as u32 || i.material == GLOW && i.form == GLAZED;
+    let behind: Vec<(Vec3, Vec3)> = out.iter().filter(behind).map(|i| (i.model.w_axis.truncate(), (0..3).map(|n| i.model.col(n).truncate().abs()).sum::<Vec3>())).collect();
+    let clear = |s: &Spot| !behind.iter().any(|(at, size)| ((s.at - Vec3::Y * 1.45 - at).abs() - *size).cmplt(Vec3::new(0.6, 1.2, 6.0)).all());
+    gallery(out, spots);
     // 바로 밑에 사람이 다니는 층이 있으면 늘어뜨린 것이 사람을 가린다.
     let over = |s: &Spot, deep: f32| spots.ground.iter().chain(&spots.feet).any(|g| (0.5..deep).contains(&(s.at.y - g.at.y)) && (s.at + s.out - g.at).with_y(0.0).length() < 1.8);
     for s in &spots.brinks {
         // 모서리를 따라 5m마다 한 번 되풀이해 줄을 맞춘다. 가장자리가 어디인지 보여야 하므로 윗면에는 아무것도 얹지 않는다.
         match s.at.dot(s.turn() * Vec3::X).floor().rem_euclid(5.0) as u32 {
-            0 if s.luck < 0.7 && !over(s, 6.0) => rug(out, s.at + s.out * 0.06 - Vec3::Y * 1.45, s.turn() * Quat::from_rotation_x(FRAC_PI_2), 0.62, s.roll(3)),
+            0 if s.luck < 0.7 && !over(s, 6.0) && clear(s) => rug(out, s.at + s.out * 0.06 - Vec3::Y * 1.45, s.turn() * Quat::from_rotation_x(FRAC_PI_2), 0.62, s.roll(3)),
             2 if s.luck < 0.4 && !over(s, 6.0) => lamp(out, s.at + s.out * 0.32 - Vec3::Y * 0.02, s.turn(), 0.8),
             // 발판으로 보이지 않게 한참 밑에 띄운다.
             3 if open && s.luck < 0.2 && !over(s, 60.0) => prop(out, FloatingRocks, s.at + s.out * 0.9 - Vec3::Y * (4.0 + s.roll(5) * 2.0), s.spin(), 0.7 + s.roll(2) * 0.5),
@@ -92,6 +98,63 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots) {
             lamp(out, s.at, s.spin(), (s.high / 2.05).min(0.9 + s.roll(2) * 0.3));
         } else if s.luck < 0.065 && s.high > 1.1 {
             prop(out, StarMobile, s.at, s.spin(), (s.high / 1.75).min(0.8 + s.roll(2) * 0.4));
+        }
+    }
+}
+
+/// 지도가 단색으로 놓은 창과 구름에 결을 준다. 납작한 공을 겹친 구름은 눈사람처럼 보이므로 가장자리가 풀어지는 그림으로 바꾸고, 바닥보다 낮은 것은 어둡게 가라앉힌다.
+fn repaint(out: &mut Vec<Instance>) {
+    // 벽에 붙인 단색 깃발: 네모난 천과 그 끝의 뾰족한 조각
+    let near = |size: [f32; 3], of: [f32; 3]| size.iter().zip(of).all(|(a, b)| (a - b).abs() < 0.05);
+    out.retain(|i| i.shape != Cone as u32 || i.material != PLAIN || !near([0, 1, 2].map(|n| i.model.col(n).truncate().length()), [1.3, 0.9, 0.08]));
+    for (n, i) in out.iter_mut().enumerate() {
+        let size = [0, 1, 2].map(|n| i.model.col(n).truncate().length());
+        if i.shape == Box as u32 && i.material == PLAIN && near(size, [1.3, 2.6, 0.08]) {
+            let dye = Vec3::ONE.lerp(i.color.truncate() * 3.0, 0.45);
+            *i = instance(RugRolls, i.model.w_axis.truncate(), Quat::from_rotation_x(FRAC_PI_2), Vec3::splat(0.8), dye.extend(1.0), PLAIN);
+        }
+        if i.material != GLOW {
+            continue;
+        }
+        if i.shape == Ball as u32 && size[0] > 4.0 && size[1] < size[0] * 0.6 {
+            let at = i.model.w_axis.truncate();
+            let deep = if at.y < 0.0 { 0.62 } else { 1.0 };
+            let roll = random(n as u32);
+            *i = Instance { form: tinted(11, (roll * 24.0) as u32, 0.0), ..instance(Box, at, Quat::IDENTITY, Vec3::new(size[0] * 1.25, size[1] * 1.7, 1.0), (i.color.truncate() * deep).extend(0.75), SPRITE) };
+        } else if matches!(i.shape, s if s == Box as u32 || s == Ball as u32) && size[2] < 0.2 && size[0] > 1.0 && size[1] > 1.0 {
+            i.form = GLAZED;
+        }
+    }
+}
+
+/// 보스 무대에 새긴 바랜 별자리판. 공격의 표시가 묻히지 않게 바닥의 돌과 비슷한 빛깔만 쓴다.
+fn chart(out: &mut Vec<Instance>, stage: &[Spot]) {
+    let Some((middle, far)) = super::center(stage) else { return };
+    let mut rig = Rig { material: STONE, ..Rig::new(out, middle, Quat::IDENTITY) };
+    let line = |rig: &mut Rig, from: Vec3, to: Vec3, wide: f32, color: u32| {
+        let way = to - from;
+        rig.turned(Box, from.midpoint(to) + Vec3::Y * 0.012, Quat::from_rotation_arc(Vec3::X, way.normalize()), Vec3::new(way.length() + wide, 0.024, wide), hex(color));
+    };
+    let on = |part: f32, turn: f32| Vec3::new(turn.sin(), 0.0, turn.cos()) * far * part;
+    for (part, wide, color) in [(0.94, 0.34, 0xd8c8ff), (0.88, 0.14, 0xe0b768), (0.56, 0.18, 0xd8c8ff)] {
+        (0..32).for_each(|k| line(&mut rig, on(part, k as f32 * TAU / 32.0), on(part, (k + 1) as f32 * TAU / 32.0), wide, color));
+    }
+    for k in 0..24 {
+        let turn = k as f32 * TAU / 24.0;
+        line(&mut rig, on(if k % 6 == 0 { 0.74 } else { 0.82 }, turn), on(0.88, turn), 0.16, 0xe0b768);
+    }
+    // 가운데의 여덟 모 별
+    for k in 0..8 {
+        let turn = Quat::from_rotation_y(k as f32 * TAU / 8.0);
+        let long = far * if k % 2 == 0 { 0.50 } else { 0.32 };
+        rig.turned(Cone, turn * Vec3::new(0.0, 0.012 + (k % 2) as f32 * 0.004, -long / 2.0), turn * Quat::from_rotation_x(-FRAC_PI_2), Vec3::new(far * 0.14, long, 0.03), hex(if k % 2 == 0 { 0xe0b768 } else { 0x9a86d8 }));
+    }
+    // 둘레를 도는 별자리 넷
+    for k in 0..4 {
+        let star = |n: u32| on(0.62 + random(k * 9 + n + 70) * 0.16, (k as f32 + n as f32 * 0.17 + 0.16) * TAU / 4.0);
+        (0..4).for_each(|n| line(&mut rig, star(n), star(n + 1), 0.10, 0xd8c8ff));
+        for n in 0..5 {
+            rig.turned(Box, star(n) + Vec3::Y * 0.016, Quat::from_rotation_y(n as f32), Vec3::new(0.26, 0.028, 0.26), hex(0xf0d08a));
         }
     }
 }
@@ -212,10 +275,12 @@ fn feather(out: &mut Vec<Instance>, s: &Spot) {
 }
 
 /// 머리 위의 벽. 큰 것과 작은 것을 번갈아 걸고, 층마다 엇갈리게 쌓는다. 벽마다 가운데에서 같은 간격으로 벌어진다.
-fn gallery(out: &mut Vec<Instance>, spots: &[Spot]) {
+///
+/// 고르게 늘어놓으면 벽지처럼 보이므로 셋씩 모으고, 무리 사이의 벽은 비운다.
+fn gallery(out: &mut Vec<Instance>, all: &Spots) {
     let along = |s: &Spot| s.at.dot(s.turn() * Vec3::X);
     let face = |s: &Spot| [s.out.x, s.out.z, s.at.dot(s.out)].map(|v| (v * 10.0).round() as i32);
-    let mut spots = spots.to_vec();
+    let mut spots = all.walls.clone();
     spots.sort_by(|a, b| face(a).cmp(&face(b)).then(along(a).total_cmp(&along(b))).then(a.at.y.total_cmp(&b.at.y)));
     for wall in spots.chunk_by(|a, b| face(a) == face(b)) {
         for (n, column) in wall.chunk_by(|a, b| along(b) - along(a) < 0.5).enumerate() {
@@ -225,22 +290,24 @@ fn gallery(out: &mut Vec<Instance>, spots: &[Spot]) {
                 if s.at.y < from {
                     continue;
                 }
-                let tier = (s.at.y / 6.0).floor() as i32;
-                let turn = n as i32 + tier * 2;
-                let kind = (n as i32 / 4 + tier) as u32;
-                let tall = match turn.rem_euclid(4) {
-                    0 => grand(out, s, kind),
-                    2 => small(out, s, kind),
+                let tier = (s.at.y / 8.0).floor() as i32;
+                let turn = n as i32 + tier * 5;
+                let kind = (n as i32 / 10 + tier) as u32;
+                // 동전 곁의 등불은 동전과 헷갈린다.
+                let lamps = all.prizes.iter().all(|p| p.distance(s.at + Vec3::Y * 1.2) > 4.0);
+                let tall = match turn.rem_euclid(10) {
+                    3 => grand(out, s, kind, lamps),
+                    1 | 5 => small(out, s, kind, lamps),
                     _ => continue,
                 };
-                from = s.at.y + tall + 1.6;
+                from = s.at.y + tall + 3.0;
             }
         }
     }
 }
 
 /// 벽을 이끄는 큰 것. 차지한 높이를 돌려준다.
-fn grand(out: &mut Vec<Instance>, s: &Spot, kind: u32) -> f32 {
+fn grand(out: &mut Vec<Instance>, s: &Spot, kind: u32, lamps: bool) -> f32 {
     let top = |tall: f32| s.at + Vec3::Y * tall;
     match kind.wrapping_mul(2) + (s.roll(50) * 2.0) as u32 {
         k if k % 3 == 0 && s.high > 4.3 => {
@@ -255,14 +322,14 @@ fn grand(out: &mut Vec<Instance>, s: &Spot, kind: u32) -> f32 {
             prop(out, VelvetDrape, top(3.6) + s.out * 0.02, s.turn(), 1.18);
             3.7
         }
-        _ => small(out, s, kind),
+        _ => small(out, s, kind, lamps),
     }
 }
 
 /// 큰 것 사이의 작은 것.
-fn small(out: &mut Vec<Instance>, s: &Spot, kind: u32) -> f32 {
+fn small(out: &mut Vec<Instance>, s: &Spot, kind: u32, lamps: bool) -> f32 {
     match kind.wrapping_add((s.roll(51) * 3.0) as u32) % 3 {
-        0 if s.high > 2.4 => {
+        0 if s.high > 2.4 && lamps => {
             // 벽에 박은 팔에 사슬등을 건다.
             let mut rig = Rig::new(out, s.at + Vec3::Y * 2.3, s.turn());
             rig.part(Box, [0.0, 0.0, 0.03], [0.22, 0.46, 0.06], 0xb8842e);

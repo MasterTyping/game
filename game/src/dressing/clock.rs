@@ -66,7 +66,7 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots) {
         hangings(out, face, &mut turns[3]);
     }
     floors(out, &spots.ground);
-    skirts(out, spots);
+    skirts(out, &spots.rails);
     let mut last = Vec3::INFINITY;
     for s in &spots.ground {
         // 벽에서 굴러 나온 듯 가까이에만 두고 길 한가운데는 비운다.
@@ -460,9 +460,9 @@ fn flipped(rig: &mut Rig, shape: Shape, y: f32, size: f32, s: &Spot) {
 
 // ---- 바닥
 
-/// 긴 쪽과 짧은 쪽(m), 만드는 함수. 모두 바닥과 거의 같은 높이라 밟고 지나간다. 둥근 것은 발판 스위치로 보이므로 만들지 않는다.
-const BROAD: [([f32; 2], Maker); 6] = [([7.0, 5.0], inlay), ([8.0, 2.0], strip), ([4.0, 4.0], chalk), ([5.0, 3.0], rug), ([4.0, 3.0], plates), ([5.0, 3.0], shavings)];
-const NARROW: [([f32; 2], Maker); 4] = [([3.0, 2.0], grate), ([3.0, 3.0], shavings), ([3.0, 2.0], patches), ([2.0, 2.0], hatch)];
+/// 긴 쪽과 짧은 쪽(m), 만드는 함수. 모두 바닥과 거의 같은 높이라 밟고 지나간다. 둥근 것은 발판 스위치로, 문짝과 쇠살과 쇠판은 함정으로 보이므로 만들지 않는다.
+const BROAD: [([f32; 2], Maker); 5] = [([7.0, 5.0], inlay), ([8.0, 2.0], strip), ([4.0, 4.0], chalk), ([5.0, 3.0], rug), ([5.0, 3.0], shavings)];
+const NARROW: [([f32; 2], Maker); 2] = [([3.0, 3.0], shavings), ([3.0, 2.0], patches)];
 
 /// 넓은 마루의 가운데를 채운다. 큰 것을 띄엄띄엄 놓은 다음, 남은 곳에 작은 것을 더 성기게 놓는다.
 fn floors(out: &mut Vec<Instance>, ground: &[Spot]) {
@@ -478,7 +478,7 @@ fn floors(out: &mut Vec<Instance>, ground: &[Spot]) {
     order.sort_by(|a, b| a.luck.total_cmp(&b.luck));
     let mut taken: Vec<(Vec3, [f32; 2], usize)> = vec![];
     // 뒤의 둘은 서로 띄우는 거리와, 같은 것끼리 띄우는 거리다.
-    for (first, kinds, apart, alike) in [(0, &BROAD[..], 1.4, 15.0), (10, &NARROW[..], 1.6, 9.0)] {
+    for (first, kinds, apart, alike) in [(0, &BROAD[..], 3.4, 18.0), (10, &NARROW[..], 3.4, 14.0)] {
         let mut turn = 0;
         for s in &order {
             let ways = (0..kinds.len() * 2).map(|n| ((turn + n / 2) % kinds.len(), (n % 2 == 0) == (s.roll(2) < 0.6)));
@@ -551,20 +551,6 @@ fn strip(rig: &mut Rig, s: &Spot) {
     }
 }
 
-/// 구리와 쇠를 엇갈려 이은 바닥판.
-fn plates(rig: &mut Rig, s: &Spot) {
-    for i in 0..6 {
-        let (x, z) = ((i % 3) as f32 * 1.2 - 1.2, (i / 3) as f32 * 1.2 - 0.6);
-        let color = [0x8a7c68, 0xa0714c, 0x74706e][(i as usize + (s.roll(1) * 3.0) as usize) % 3];
-        rig.part(Box, [x, 0.0, z], [1.16, 0.03, 1.16], color);
-        // 미끄럼을 막는 줄무늬
-        for k in [-0.24, 0.24] {
-            rig.turned(Box, Vec3::new(x + k, 0.006, z), Quat::from_rotation_y(if i % 2 == 0 { FRAC_PI_4 } else { -FRAC_PI_4 }), Vec3::new(0.5, 0.034, 0.07), hex(color) * 1.2);
-        }
-    }
-    border(rig, [3.76, 2.56], 0.006, 0.1, BRASS);
-}
-
 /// 술이 달린 깔개.
 fn rug(rig: &mut Rig, s: &Spot) {
     let (wide, deep) = (4.6, 2.6);
@@ -584,35 +570,6 @@ fn rug(rig: &mut Rig, s: &Spot) {
             rig.turned(Box, Vec3::new(side * (wide / 2.0 + 0.08), 0.0, i as f32 * 0.39 - 1.17), Quat::IDENTITY, Vec3::new(0.2, 0.02, 0.18), hex(FACE) * 0.85);
         }
     }
-}
-
-/// 밑이 들여다보이는 쇠살.
-fn grate(rig: &mut Rig, _: &Spot) {
-    rig.part(Box, [0.0, -0.012, 0.0], [2.6, 0.03, 1.6], 0x17141c);
-    for i in 0..11 {
-        rig.part(Box, [-1.15 + i as f32 * 0.23, 0.0, 0.0], [0.08, 0.035, 1.6], IRON);
-    }
-    rig.part(Box, [0.0, 0.002, 0.0], [2.6, 0.035, 0.08], IRON);
-    border(rig, [2.8, 1.8], 0.006, 0.16, BRASS);
-    for (x, z) in [(-1.3, -0.8), (1.3, -0.8), (-1.3, 0.8), (1.3, 0.8)] {
-        rig.part(Box, [x, 0.012, z], [0.2, 0.035, 0.2], IRON);
-    }
-}
-
-/// 마루에 낸 문짝. 경첩과 널의 결이 보여 스위치와 다르다.
-fn hatch(rig: &mut Rig, s: &Spot) {
-    rig.rot *= Quat::from_rotation_y((s.roll(1) * 4.0).floor() * FRAC_PI_2);
-    rig.part(Box, [0.0, -0.01, 0.0], [1.8, 0.03, 1.8], 0x2a1c18);
-    rig.material = WOOD;
-    for i in 0..5 {
-        rig.turned(Box, Vec3::new(-0.66 + i as f32 * 0.33, 0.002, 0.0), Quat::IDENTITY, Vec3::new(0.3, 0.035, 1.62), hex(if i % 2 == 0 { OAK } else { 0x8c5836 }));
-    }
-    rig.material = PLAIN;
-    for z in [-0.5, 0.5] {
-        rig.part(Box, [-0.2, 0.012, z], [1.35, 0.035, 0.14], IRON);
-        rig.part(Box, [-0.88, 0.012, z], [0.14, 0.05, 0.3], BRASS);
-    }
-    rig.part(Box, [0.6, 0.014, 0.0], [0.12, 0.035, 0.36], BRASS);
 }
 
 /// 분필로 그린 톱니의 설계도.
@@ -670,40 +627,21 @@ fn shavings(rig: &mut Rig, s: &Spot) {
     rig.turned(Box, Vec3::new(-0.1, 0.03, -0.35), Quat::from_rotation_y(0.32), Vec3::new(1.4, 0.05, 0.2), hex(OAK));
 }
 
-/// 못질해 덧댄 널과 쇠판.
+/// 못질해 덧댄 널.
 fn patches(rig: &mut Rig, s: &Spot) {
     rig.rot *= Quat::from_rotation_y((s.roll(1) - 0.5) * 0.3);
-    rig.part(Box, [0.1, 0.0, 0.5], [1.5, 0.03, 1.0], 0x7a6a58);
-    for (x, z) in [(-0.55, 0.1), (0.75, 0.1), (-0.55, 0.9), (0.75, 0.9)] {
-        rig.part(Ball, [x, 0.015, z], [0.09, 0.03, 0.09], IRON);
-    }
     rig.material = WOOD;
-    for i in 0..3 {
-        rig.turned(Box, Vec3::new(-0.05, 0.002, -1.05 + i as f32 * 0.3), Quat::from_rotation_y((s.roll(5 + i) - 0.5) * 0.12), Vec3::new(1.7, 0.035, 0.26), hex([OAK, 0x966038, SHADE][i as usize]));
+    for i in 0..4 {
+        rig.turned(Box, Vec3::new((s.roll(8 + i) - 0.5) * 0.5, 0.002, -0.45 + i as f32 * 0.3), Quat::from_rotation_y((s.roll(5 + i) - 0.5) * 0.12), Vec3::new(1.7, 0.035, 0.26), hex([OAK, 0x966038, SHADE][i as usize % 3]));
     }
 }
 
-/// 방을 두른 낮은 난간의 바깥 면. 남쪽을 등진 화면에서는 맨 앞에 크게 보인다. 난간은 두께 1m이고 -2m에서 0.8m까지 선다.
-fn skirts(out: &mut Vec<Instance>, spots: &Spots) {
-    for way in [Vec3::Z, Vec3::NEG_X, Vec3::NEG_Z] {
-        let level = || spots.ground.iter().chain(&spots.feet).filter(|s| s.at.y.abs() < 0.1);
-        let rim = level().map(|s| s.at.dot(way)).fold(f32::NEG_INFINITY, f32::max);
-        // 벽 밑이나 끊긴 모서리가 더 바깥에 있으면 난간이 아니다.
-        let open = |s: &&Spot| s.at.y.abs() < 0.1 && s.at.dot(way) > rim - 0.2;
-        if !rim.is_finite() || spots.brinks.iter().filter(open).any(|s| s.out == way) || spots.feet.iter().filter(open).any(|s| s.out == -way) {
-            continue;
-        }
+/// 방을 두른 낮은 난간의 바깥 면. 남쪽을 등진 화면에서는 맨 앞에 크게 보인다. 난간은 -2m에서 0.8m까지 선다.
+fn skirts(out: &mut Vec<Instance>, rails: &[(Vec3, Vec3, f32)]) {
+    for &(middle, way, long) in rails {
         let turn = Quat::from_rotation_y(way.x.atan2(way.z));
-        let side = turn * Vec3::X;
-        // 문 앞에는 자리가 없으므로 바닥 전체의 끝에서 끝까지 잰다.
-        let along = level().map(|s| s.at.dot(side));
-        let (from, to) = along.fold((f32::INFINITY, f32::NEG_INFINITY), |(l, h), x| (l.min(x), h.max(x)));
-        if to - from < 8.0 {
-            continue;
-        }
-        let (from, to) = (from - 0.5, to + 0.5);
-        let (long, bays) = (to - from, ((to - from) / 4.0).round());
-        let mut rig = Rig::new(out, way * (rim + 1.5) + side * from, turn);
+        let bays = (long / 4.0).round();
+        let mut rig = Rig::new(out, middle - turn * Vec3::X * long / 2.0, turn);
         rig.part(Box, [long / 2.0, 0.62, 0.05], [long, 0.14, 0.1], BRASS);
         rig.part(Box, [long / 2.0, -1.72, 0.05], [long, 0.2, 0.1], IRON);
         for i in 0..=bays as u32 {
@@ -765,13 +703,6 @@ fn slopes(out: &mut Vec<Instance>) {
             rig.material = PLAIN;
             rig.part(Box, [0.0, 0.02, side * (half - 1.8)], [gap, 0.05, 0.12], BRASS);
             rig.part(Box, [0.0, 0.03, side * (half - 0.9)], [0.3, 0.05, 1.6], if n % 3 == 0 { BRASS } else { IRON });
-        }
-        rig.material = WOOD;
-        // 내려가는 쪽을 가리키는 화살 무늬
-        if n % 2 == 0 {
-            for side in [-1.0, 1.0] {
-                rig.turned(Box, Vec3::new(0.0, 0.012, side * 1.05), Quat::from_rotation_y(side * 0.62), Vec3::new(0.5, 0.04, 2.6), hex(0xa8703f));
-            }
         }
         // 난간 밖에 세운 등불과, 옆면에 늘어뜨린 깃발
         let upright = |side: f32, y: f32| at.midpoint(next) + Vec3::new(0.0, y, side * (half + 0.75));

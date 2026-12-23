@@ -9,7 +9,6 @@ from kit import *
 DUST = (0x4A4278, 0x8E88BE, 0xD8D4EC)
 
 GOLD = paint("metal", 0x4A2038, 0xB87A28, 0xF4D680)
-HOARD = paint("metal", 0x743C2C, 0xB07A30, 0xE4C068)
 BRASS = paint("metal", 0x33203C, 0x86602E, 0xD8B468)
 STEEL = paint("metal", 0x262648, 0x6C7498, 0xD0D6E0)
 STONE = paint("stone", 0x4A4076, 0x8379AC, 0xC8BCD6, over=DUST, amount=0.10)
@@ -566,53 +565,26 @@ def chain_lamp(m):
 # ---- 보물 더미. 동전은 게임의 동전으로 보이지 않게 작고 어둡다.
 
 def treasure_heap(m):
-    for v in (mound := ball(0.72, 0.36, 0.45, 3, 0.02)).verts:
-        v.co.y = max(v.co.y, -0.01)
-    m.add(mound, HOARD)
-    for k in range(230):
-        # 봉긋한 겉면에 고르게 흩고 면을 따라 눕힌다.
-        y, a = 0.985 - 0.96 * (k + 0.5) / 230, k * 2.39996
-        s = math.sqrt(1 - y * y)
-        way = Vector((s * math.cos(a) / 0.72, y / 0.36, s * math.sin(a) / 0.45)).normalized() + Vector([random.uniform(-0.45, 0.45) for _ in range(3)])
-        coin = lathe([(0.046, 0), (0.046, 0.013)], 8, 0, 0)
-        bmesh.ops.delete(coin, geom=[f for f in coin.faces if f.calc_center_median().y < 0.001], context="FACES")
-        coin.transform(UP.rotation_difference(way).to_matrix().to_4x4())
-        m.add(coin, GOLD if k % 3 else BRASS, at=(s * math.cos(a) * 0.72, y * 0.36, s * math.sin(a) * 0.45))
-    # 반쯤 열린 궤
-    at, tilt = (-0.38, 0.16, -0.12), (6, 16, 5)
+    # 이 놀이에서는 동전을 줍는다. 금화나 열린 궤가 보이면 주울 것으로 읽히므로 닫힌 궤와 천만 둔다.
+    at, tilt = (-0.20, 0, -0.06), (0, 9, 0)
     def part(bm, coat, *place):
         m.add(put(bm, *place), coat, at=at, tilt=tilt)
-    part(brick(0.52, 0.24, 0.34, 0.012), WOOD)
-    part(brick(0.46, 0.02, 0.28, 0.0), PLUM, (0, 0.235, 0))
-    for x in (-0.20, 0, 0.20):
-        part(brick(0.045, 0.25, 0.355, 0.006), GOLD, (x, -0.004, 0))
-    lid = [(0.17 * math.cos(math.pi * k / 8), 0.13 * math.sin(math.pi * k / 8)) for k in range(9)]
-    part(prism(lid, 0.53, 0.008), WOOD, (0, 0.33, -0.21), (0, 90, 0), (1, 1, 1))
-    for x in (-0.20, 0, 0.20):
-        part(prism([(p * 1.04, q * 1.05) for p, q in lid], 0.045, 0.004), GOLD, (x, 0.33, -0.21), (0, 90, 0))
-    part(brick(0.08, 0.09, 0.03, 0.008), GOLD, (0, 0.13, 0.175))
-    # 왕관
-    at, tilt = (0.16, 0.375, 0.06), (13, 20, -9)
-    part(hoop(0.125, 0.05, 0.014, 28, 0.001), GOLD)
-    for k in range(7):
-        a = 360 * k / 7
-        part(put(prism([(-0.052, 0), (0.052, 0), (0.030, 0.055), (0, 0.13), (-0.030, 0.055)], 0.014, 0.003), (0, 0.02, 0.132)), GOLD, (0, 0, 0), (0, a, 0))
-        s, c = math.sin(math.radians(a)), math.cos(math.radians(a))
-        part(ball(0.017, 0.017, 0.017, 1), MOON, (0.132 * s, 0.165, 0.132 * c))
-        part(ball(0.014, 0.017, 0.010, 1), RUBY if k % 2 else JADE, (0.143 * s, 0.002, 0.143 * c))
-    part(ball(0.115, 0.085, 0.115, 2), PLUM, (0, 0.02, 0))
-    # 잔 둘, 기운 쟁반
-    cup = [(0.055, 0), (0.05, 0.012), (0.014, 0.03), (0.012, 0.085), (0.026, 0.10), (0.056, 0.13), (0.066, 0.18), (0.064, 0.225), (0.056, 0.225), (0.050, 0.15), (0, 0.13)]
-    for at, tilt in (((0.44, 0.27, 0.10), (8, 0, -14)), ((0.36, 0.10, 0.36), (68, 30, 0)), ((-0.10, 0.36, 0.10), (-6, 0, 9))):
-        part(lathe(cup, 16, 0, 0.001), GOLD)
-        bead_at = [(0.064 * math.sin(k * math.tau / 6), 0.17, 0.064 * math.cos(k * math.tau / 6)) for k in range(6)]
-        for p in bead_at:
-            part(ball(0.013, 0.013, 0.013, 1), RUBY, p)
-    at, tilt = (0.66, 0.20, 0.10), (62, 28, 0)
-    part(lathe([(0.10, 0), (0.17, 0.018), (0.19, 0.030), (0.175, 0.032), (0.10, 0.014), (0, 0.014)], 24, 0, 0.001), CHINA)
-    part(star(0.075, 0.01), GOLD, (0, 0.02, 0), (90, 0, 0))
+    part(brick(0.96, 0.40, 0.54, 0.018), WOOD)
+    lid = [(0.28 * math.cos(math.pi * k / 8), 0.20 * math.sin(math.pi * k / 8)) for k in range(9)]
+    part(prism(lid, 0.98, 0.010), WOOD, (0, 0.415, 0), (0, 90, 0))
+    for x in (-0.36, 0.36):
+        part(brick(0.07, 0.41, 0.56, 0.006), STEEL, (x, -0.004, 0))
+        part(prism([(p * 1.04, q * 1.05) for p, q in lid], 0.07, 0.004), STEEL, (x, 0.415, 0), (0, 90, 0))
+    part(brick(0.13, 0.15, 0.03, 0.008), STEEL, (0, 0.30, 0.275))
+    part(ball(0.022, 0.030, 0.012, 1), INK, (0, 0.36, 0.292))
+    # 궤 위에 걸친 담요와, 곁에 개어 둔 천
+    part(prism([(p * 1.08, q * 1.10) for p, q in lid], 0.42, 0.012), INDIGO, (-0.05, 0.415, 0), (0, 90, 0))
+    part(brick(0.42, 0.20, 0.02, 0.006), INDIGO, (-0.05, 0.235, 0.292))
+    at, tilt = (0.60, 0, 0.12), (0, -14, 0)
+    for k, coat in enumerate((TEAL, LINEN, VIOLET)):
+        part(brick(0.46 - k * 0.03, 0.085, 0.36 - k * 0.02, 0.022), coat, (0.01 * k, 0.085 * k, 0), (0, 7 * k - 7, 0))
     # 비스듬히 꽂힌 류트
-    at, tilt = (0.36, 0.26, -0.16), (-14, -18, -24)
+    at, tilt = (0.42, 0.06, -0.18), (-10, -18, -16)
     body = ball(0.17, 0.23, 0.11, 3)
     for v in body.verts:
         v.co.z = min(v.co.z, 0.012)
@@ -628,11 +600,6 @@ def treasure_heap(m):
     for k in range(3):
         for side in (-1, 1):
             part(ball(0.013, 0.009, 0.009, 1), GOLD, (side * 0.045, 0.83 + k * 0.035, -0.03 - k * 0.018))
-    # 흘러내린 진주 목걸이와 보석
-    path = curve([(-0.32, 0.41, 0.03), (-0.26, 0.40, 0.14), (-0.20, 0.27, 0.32), (-0.05, 0.16, 0.42), (0.10, 0.24, 0.38), (0.12, 0.35, 0.24)], 9)
-    bead(path[::2], 0.018, m, MOON)
-    for at, tilt, coat in (((-0.52, 0.10, 0.34), 30, RUBY), ((0.10, 0.09, 0.46), 70, JADE), ((-0.18, 0.34, 0.22), 10, WATER), ((0.60, 0.05, 0.32), 50, RUBY), ((-0.66, 0.06, 0.16), 90, JADE)):
-        m.add(gem(0.045, 0.075), coat, at=at, tilt=(40, tilt, 20))
 
 
 # ---- 금테 거울

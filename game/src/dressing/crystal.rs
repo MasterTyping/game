@@ -6,7 +6,7 @@ use std::f32::consts::{FRAC_PI_2, PI};
 
 use super::{Spot, Spots};
 use crate::models::{Rig, hex, instance};
-use crate::render::{GLOW, Instance, PLAIN};
+use crate::render::{GLAZED, GLOW, Instance, PLAIN, RUNNING};
 use crate::shapes::Shape::{self, *};
 
 /// (모형, 키, 벽에서 가운데까지의 거리)
@@ -23,6 +23,7 @@ const GROUP: f32 = 7.0;
 const CROWD: f32 = 130.0;
 
 pub fn dress(out: &mut Vec<Instance>, spots: &Spots) {
+    repaint(out);
     let thin = (spots.feet.len() as f32 / CROWD).max(1.0);
     // 바닥에 그린 물과 무늬. 그 위에는 놓지 않는다.
     let drawn: Vec<(Vec3, Vec3)> = out.iter().filter(|i| i.model.y_axis.length() < 0.12 && i.model.x_axis.length() > 0.9 && i.model.z_axis.length() > 0.9).map(|i| (i.model.w_axis.truncate(), (i.model.x_axis.abs() + i.model.z_axis.abs()).truncate() / 2.0)).collect();
@@ -95,6 +96,23 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots) {
     walls(out, &spots.walls, thin);
 }
 
+/// 지도가 단색 판으로 놓은 물과 유리창에 결을 준다. 물은 붉은빛이 거의 없는 하늘색이고, 유리는 그보다 옅다.
+fn repaint(out: &mut [Instance]) {
+    for i in out.iter_mut().filter(|i| i.material == GLOW && i.shape <= Cylinder as u32) {
+        let [r, g, b, _] = i.color.to_array();
+        let mut size = [0, 1, 2].map(|n| i.model.col(n).truncate().length());
+        size.sort_by(f32::total_cmp);
+        if size[0] > 0.2 || size[1] < 0.9 {
+            continue;
+        }
+        if r < 0.3 && b > g * 0.8 {
+            i.form = RUNNING;
+        } else if size[2] > 2.0 {
+            i.form = GLAZED;
+        }
+    }
+}
+
 /// 벽에서 떨어진 바닥. 둘레가 모두 비어 있는 곳에만 이끼밭, 뿌리, 바닥에 묻힌 연못을 넓게 깐다. 밟고 지나가는 것이라 낮다.
 fn floor(out: &mut Vec<Instance>, ground: &[Spot], thin: f32) {
     // 둘레 1m가 모두 비어 있는지. 모서리, 장치, 동전 곁이면 빠진 자리가 있다.
@@ -137,7 +155,7 @@ fn floor(out: &mut Vec<Instance>, ground: &[Spot], thin: f32) {
 
 /// 벽에 거는 것: (모형, 반폭, 자리에서 위로 차지하는 높이). 모두 키우기 전의 크기다.
 type Hung = (Shape, f32, f32);
-const LARGE: [Hung; 3] = [(RoseTrellis, 1.2, 2.75), (RootTangle, 1.25, 1.5), (VineSwag, 1.15, 1.35)];
+const LARGE: [Hung; 2] = [(RoseTrellis, 1.2, 2.75), (VineSwag, 1.15, 1.35)];
 /// 창과 창 사이에도 들어가는 좁은 것
 const NARROW: [Hung; 5] = [(RoseTrellis, 0.72, 2.75), (GiantFern, 0.65, 1.6), (VineSwag, 1.15, 1.35), (RoseTrellis, 0.72, 2.75), (CrystalCluster, 0.55, 0.9)];
 
@@ -148,7 +166,7 @@ fn walls(out: &mut Vec<Instance>, walls: &[Spot], thin: f32) {
     order.sort_by(|a, b| a.roll(30).total_cmp(&b.roll(30)));
     for large in [true, false] {
         for (n, s) in order.iter().enumerate() {
-            let (shape, half, tall) = if large { LARGE[n % 3] } else { NARROW[n % 5] };
+            let (shape, half, tall) = if large { LARGE[n % 2] } else { NARROW[n % 5] };
             let [least, most] = if large { [1.5, 2.8] } else { [0.95, 1.3] };
             let size = (s.high / tall).min(most - s.roll(31) * 0.3 * most);
             let gap = if large { 2.4 } else { 1.1 } * thin.powf(1.5);
@@ -171,7 +189,6 @@ fn walls(out: &mut Vec<Instance>, walls: &[Spot], thin: f32) {
                 }
             }
             match shape {
-                RootTangle => put(out, shape, s.at + Vec3::Y * 1.2 * size, lying, Vec3::new(mirror * size, 0.55, size), s),
                 VineSwag => put(out, shape, s.at + Vec3::Y * tall, s.turn(), Vec3::new(mirror * size, size, 1.0), s),
                 GiantFern => put(out, shape, s.at + Vec3::Y * 0.9 * size, s.turn() * Quat::from_rotation_x(0.9), Vec3::splat(size * 0.8), s),
                 CrystalCluster => put(out, shape, s.at + Vec3::Y * 0.45 * size, lying, Vec3::splat(size), s),

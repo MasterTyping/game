@@ -14,7 +14,7 @@ use sim::level::{Block, Level, Look, SwitchKind};
 use std::f32::consts::TAU;
 
 use crate::models::random;
-use crate::render::{GRASS, Instance, SKY};
+use crate::render::{CLIFF, GRASS, Instance, SKY};
 use crate::shapes::Shape;
 
 /// 소품 하나가 설 자리.
@@ -53,6 +53,13 @@ pub struct Spots {
     pub feet: Vec<Spot>,
     /// 벽에서 떨어진 빈 바닥. 낮은 것만 놓는다. 보스의 무대에는 없다.
     pub ground: Vec<Spot>,
+    /// 보스 무대의 빈 바닥. 공격의 표시가 잘 보여야 하므로 바닥에 옅게 그린 것만 깐다.
+    pub stage: Vec<Spot>,
+    /// 방을 두른 낮은 난간의 바깥 면: 높이 0에서 잰 가운데, 바깥쪽, 길이.
+    pub rails: Vec<(Vec3, Vec3, f32)>,
+    pub doors: Vec<Vec3>,
+    /// 동전과 과일.
+    pub prizes: Vec<Vec3>,
     /// 단이나 바닥이 끊기는 모서리.
     pub brinks: Vec<Spot>,
     /// 머리 위를 덮은 것의 밑면. 움직이거나 사라지는 것에는 없다.
@@ -65,12 +72,14 @@ pub struct Spots {
 /// 방에 소품을 놓는다. `rooms`의 방만 채운다.
 pub fn dress(out: &mut Vec<Instance>, level: &Level, room: Option<usize>) {
     let Some(floor) = &level.floor else { return };
-    let decor: Vec<Bounds> = out.iter().filter_map(bulk).collect();
+    let mut moving = vec![];
+    if floor.place == Place::Clock {
+        // 벽에서 도는 톱니는 매 프레임 그리므로 `out`에 없다.
+        crate::clock::alive(&mut moving, 0.0);
+    }
+    let decor: Vec<Bounds> = out.iter().chain(&moving).filter_map(bulk).collect();
     for n in (0..floor.visited.len()).filter(|n| room.is_none_or(|r| r == *n)) {
         let spots = Spots::of(level, floor, n, &decor);
-        if std::env::var_os("DRESS_SPOTS").is_some() {
-            show(out, &spots);
-        }
         match floor.place {
             Place::Hub | Place::Garden | Place::Rooms | Place::Shop => garden::dress(out, &spots, floor.place),
             Place::Clock => clock::dress(out, &spots),
@@ -121,9 +130,9 @@ fn bulk(i: &Instance) -> Option<Bounds> {
     // 긴 상자는 벽에 두른 판이라 그 앞에 놓는다.
     let skin = i.shape == Shape::Box as u32 && size.x.max(size.z) > 4.0;
     let leaf = [Shape::Bush as u32, Shape::Flower as u32].contains(&i.shape);
-    // 방을 통째로 두르는 하늘의 띠는 자리를 막지 않는다.
+    // 방을 통째로 두르는 하늘의 띠와, 섬 밑에 달린 바위는 자리를 막지 않는다.
     let around = size.x.min(size.z) > 15.0;
-    (!skin && !leaf && !around && !matches!(i.material, SKY | GRASS) && sides[2] > 1.2 && sides[1] > 0.3).then(|| Bounds::of(i.model.w_axis.truncate(), size.max(Vec3::splat(0.1))))
+    (!skin && !leaf && !around && !matches!(i.material, SKY | GRASS | CLIFF) && sides[2] > 1.2 && sides[1] > 0.3).then(|| Bounds::of(i.model.w_axis.truncate(), size.max(Vec3::splat(0.1))))
 }
 
 /// 그 자리에 선 사람의 화면이 향하는 쪽과, 눈이 뒤로 물러난 거리, 발에서 올라간 높이. sim/src/camera.rs와 같다.
@@ -153,6 +162,11 @@ struct Shown {
 }
 
 impl Shown {
+    /// 이 밖의 것은 가리지 않는다.
+    fn reach(&self) -> Bounds {
+        self.body.wide(Vec3::splat(self.clear[0].max(self.clear[1]) + 1.2))
+    }
+
     /// `p`에 놓은 것이 이것을 가리는 높이의 범위.
     fn hidden(&self, p: Vec3) -> Option<[f32; 2]> {
         let (middle, half) = (self.body.low.midpoint(self.body.high), (self.body.high - self.body.low) / 2.0);
@@ -178,8 +192,10 @@ fn shown(level: &Level, floor: &Floor) -> Vec<Shown> {
     // 쏘거나 부딪혀야 하는 벽. 깨기 전에 가려지면 있는지도 모른다.
     let walls = level.blocks.iter().filter(|b| b.half.y > 0.0 && matches!(b.look, Look::Secret | Look::Crystal | Look::Sealed(_) | Look::Rough)).map(bounds);
     let stands: Vec<Bounds> = level.blocks.iter().filter(|b| matches!(b.look, Look::Floor | Look::Prop | Look::Slope)).map(bounds).collect();
+    // 동전과 과일은 바로 뒤가 비어야 윤곽이 보인다. 많아서 멀리까지 비우면 방이 휑해진다.
+    let prizes = floor.coins.iter().copied().chain(level.fruits.iter().map(|f| f.pos)).map(|p| (Bounds::of(p, Vec3::splat(0.4)), Some([1.5, 2.0])));
     // 문은 벽에서 떨어져 서 있어 뒤의 벽은 비우지 않는다. 바닥까지 닿아서, 멀리까지 비우면 옆벽 밑이 통째로 빈다.
-    let all = signs.chain(boards).chain(hooks).chain(targets).chain(walls).map(|b| (b, None)).chain(doors.map(|b| (b, Some([0.0, 4.0]))));
+    let all = signs.chain(boards).chain(hooks).chain(targets).chain(walls).map(|b| (b, None)).chain(doors.map(|b| (b, Some([0.0, 4.0])))).chain(prizes);
     all.map(|(body, clear)| {
         let at = body.low.midpoint(body.high);
         let view = floor.zones.iter().find(|z| Bounds { low: z.low, high: z.high }.holds(at, 1.0)).map(|z| z.view);
@@ -213,7 +229,7 @@ fn busy(level: &Level, floor: &Floor) -> Vec<Bounds> {
     level.hooks.iter().for_each(|h| point(h.pos, 1.2));
     level.enemies.iter().for_each(|e| point(e.home, 1.2));
     level.fruits.iter().for_each(|f| point(f.pos, 0.9));
-    floor.coins.iter().for_each(|&c| point(c, 0.7));
+    floor.coins.iter().for_each(|&c| point(c, 1.1));
     floor.key.iter().for_each(|&k| point(k, 1.2));
     floor.goods.iter().for_each(|g| point(g.pos, 2.0));
     floor.finds.iter().for_each(|f| point(f.0, 1.5));
@@ -223,7 +239,7 @@ fn busy(level: &Level, floor: &Floor) -> Vec<Bounds> {
     for d in &floor.drops {
         out.push(Bounds { low: d.top.with_y(d.floor), high: d.top }.wide(Vec3::splat(1.6)));
     }
-    for (a, b, wide) in floor.blades.iter().map(|b| (b.from, b.to, b.radius + 0.6)) {
+    for (a, b, wide) in floor.blades.iter().map(|b| (b.from, b.to, b.radius + 1.5)) {
         out.push(Bounds { low: a.min(b), high: a.max(b) }.wide(Vec3::splat(wide)));
     }
     let half = |block: usize| level.blocks[block].half.max_element().min(6.0);
@@ -263,15 +279,17 @@ impl Spots {
         let busy: Vec<Bounds> = busy(level, floor).into_iter().filter(near).collect();
         let decor: Vec<Bounds> = decor.iter().copied().filter(near).collect();
         let shown: Vec<Shown> = shown(level, floor).into_iter().filter(|s| near(&s.body)).collect();
-        let hides = |p: Vec3, low: f32, high: f32| shown.iter().filter_map(|s| s.hidden(p)).any(|[l, h]| l < high && h > low);
         let arena = floor.boss.as_ref().is_some_and(|b| floor.room(b.home) == room);
-        let mut spots = Self::default();
+        let doors = floor.doors.iter().map(|d| d.pos).chain(floor.passages.iter().flat_map(|p| p.ends).map(|e| e.0)).collect();
+        let mut spots = Self { doors, prizes: floor.coins.iter().copied().chain(level.fruits.iter().map(|f| f.pos)).collect(), ..Self::default() };
         for &(top, _) in solid.iter().filter(|(b, still)| *still && b.high.x - b.low.x > 1.6 && b.high.z - b.low.z > 1.6) {
             // 넓은 방에서는 칸마다 방 전체를 뒤지면 느리다.
             let around = top.wide(Vec3::splat(1.5));
             let solid: Vec<(Bounds, bool)> = solid.iter().copied().filter(|(b, _)| b.over(&around) && b.high.y > top.high.y - 1.5).collect();
             let busy: Vec<Bounds> = busy.iter().copied().filter(|b| b.over(&around)).collect();
             let decor: Vec<Bounds> = decor.iter().copied().filter(|b| b.over(&around)).collect();
+            let shown: Vec<&Shown> = shown.iter().filter(|s| s.reach().over(&around)).collect();
+            let hides = |p: Vec3, low: f32, high: f32| shown.iter().filter_map(|s| s.hidden(p)).any(|[l, h]| l < high && h > low);
             let covered = |p: Vec3, margin: f32| solid.iter().any(|(b, _)| b.holds(p, margin));
             // 이 바로 밑에 디딜 곳이 있는지
             let ground = |p: Vec3, down: f32| solid.iter().any(|(b, _)| p.x > b.low.x && p.x < b.high.x && p.z > b.low.z && p.z < b.high.z && b.high.y <= p.y && b.high.y > p.y - down);
@@ -320,7 +338,9 @@ impl Spots {
                         spots.brinks.push(Spot { at: at + out * (edge - at).dot(out), out, high: 0.4, luck });
                     }
                 }
-                if !walled && !arena && !hides(at, at.y, at.y + 0.45) {
+                if arena {
+                    spots.stage.push(Spot { at, out: Vec3::Z, high: 0.0, luck });
+                } else if !walled && !hides(at, at.y, at.y + 0.45) {
                     spots.ground.push(Spot { at, out: Vec3::Z, high: 0.45, luck });
                 }
                 if let Some((b, true)) = roof {
@@ -343,6 +363,7 @@ impl Spots {
                 }
                 let front = Bounds { low: plane.min(plane + out) + side * from, high: plane.max(plane + out) + side * to };
                 let [solid, busy, decor] = [&blocks, &busy, &decor].map(|list| list.iter().filter(|b| b.over(&front)).collect::<Vec<_>>());
+                let shown: Vec<&Shown> = shown.iter().filter(|s| s.reach().over(&front)).collect();
                 let zones: Vec<&Zone> = floor.zones.iter().filter(|z| Bounds { low: z.low, high: z.high }.wide(Vec3::ONE).over(&front)).collect();
                 let columns = ((to - from) / GRID[0]).max(1.0) as u32;
                 for n in 0..columns {
@@ -357,7 +378,9 @@ impl Spots {
                     let span = |b: &&&Bounds| b.over(&front);
                     // 가린 것마다 차지하는 높이. 밟을 수 있는 것 위에는 사람이 선다.
                     let mut taken: Vec<[f32; 2]> = solid.iter().filter(span).map(|b| [b.low.y, b.high.y + 2.5]).collect();
-                    taken.extend(busy.iter().chain(&decor).filter(span).map(|b| [b.low.y, b.high.y]));
+                    taken.extend(busy.iter().filter(span).map(|b| [b.low.y, b.high.y]));
+                    // 바로 위에 두면 커튼 봉이나 창틀을 딛고 선 것처럼 보인다.
+                    taken.extend(decor.iter().filter(span).map(|b| [b.low.y - 0.3, b.high.y + 0.7]));
                     taken.extend(shown.iter().filter_map(|s| s.hidden(foot + out * 0.4)));
                     taken.push([face.high.y, f32::INFINITY]);
                     taken.sort_by(|a, b| a[0].total_cmp(&b[0]));
@@ -373,11 +396,30 @@ impl Spots {
                 }
             }
         }
-        for list in [&mut spots.feet, &mut spots.ground, &mut spots.brinks, &mut spots.roofs, &mut spots.walls] {
+        // 길을 가로막는 울타리와 달리, 방을 두른 난간은 바닥 밑에서부터 선다.
+        for b in level.blocks.iter().filter(|b| b.look == Look::Hedge && b.center.y - b.half.y < -1.0).map(bounds).filter(near) {
+            let b = Bounds { low: b.low.with_x(b.low.x.max(west - 1.0)), high: b.high.with_x(b.high.x.min(east + 1.0)) };
+            let (center, half) = (b.low.midpoint(b.high), (b.high - b.low) / 2.0);
+            for (out, edge) in [(Vec3::Z, south), (Vec3::NEG_X, -west), (Vec3::NEG_Z, -north)] {
+                let long = half.dot(out.cross(Vec3::Y).abs()) * 2.0;
+                if long > 8.0 && center.dot(out) > edge && half.dot(out.abs()) < 0.6 {
+                    spots.rails.push(((center + half * out).with_y(0.0), out, long));
+                }
+            }
+        }
+        for list in [&mut spots.feet, &mut spots.ground, &mut spots.stage, &mut spots.brinks, &mut spots.roofs, &mut spots.walls] {
             list.sort_by(|a, b| a.at.x.total_cmp(&b.at.x));
         }
         spots
     }
+}
+
+/// 보스 무대의 가운데와, 그 둘레에 그릴 수 있는 원의 반지름.
+fn center(stage: &[Spot]) -> Option<(Vec3, f32)> {
+    let first = stage.first()?.at;
+    let (low, high) = stage.iter().fold((first, first), |(l, h), s| (l.min(s.at), h.max(s.at)));
+    let size = (high - low) / 2.0;
+    Some((low.midpoint(high).with_y(first.y), size.x.min(size.z)))
 }
 
 fn luck(at: Vec3) -> f32 {
@@ -389,19 +431,6 @@ fn column(foot: Vec3, out: Vec3, wide: f32) -> Bounds {
     let side = out.cross(Vec3::Y).abs() * wide;
     let (near, far) = (foot + out * 0.05, foot + out * 0.9);
     Bounds { low: near.min(far) - side, high: near.max(far) + side }
-}
-
-/// `DRESS_SPOTS=1`이면 찾은 자리를 색 막대로 보여 준다. 벽 밑은 빨강, 바닥은 초록, 모서리는 파랑, 천장은 노랑, 벽은 보라다.
-fn show(out: &mut Vec<Instance>, spots: &Spots) {
-    use crate::models::{Rig, hex};
-    for (list, color, up) in [(&spots.feet, 0xff2020, 1.0), (&spots.ground, 0x20ff20, 1.0), (&spots.brinks, 0x2040ff, 1.0), (&spots.roofs, 0xffe020, -1.0), (&spots.walls, 0xc040ff, 1.0)] {
-        for s in list {
-            let tall = s.high.min(3.0);
-            let mut rig = Rig { material: crate::render::GLOW, ..Rig::new(out, s.at, s.turn()) };
-            rig.turned(Shape::Box, Vec3::Y * up * tall / 2.0, Quat::IDENTITY, Vec3::new(0.12, tall, 0.12), hex(color));
-            rig.turned(Shape::Box, Vec3::new(0.0, up * 0.1, 0.25), Quat::IDENTITY, Vec3::new(0.06, 0.06, 0.5), hex(color));
-        }
-    }
 }
 
 #[cfg(test)]
@@ -422,7 +451,6 @@ mod tests {
         for (place, level, n) in rooms() {
             let floor = level.floor.as_ref().unwrap();
             let spots = Spots::of(&level, floor, n, &[]);
-            assert!(spots.feet.len() + spots.brinks.len() > 8, "{place:?} {n}번 방이 비었다");
             let busy = busy(&level, floor);
             for s in spots.feet.iter().chain(&spots.ground).chain(&spots.brinks) {
                 assert!((s.out.length() - 1.0).abs() < 1e-3 && (0.0..=1.0).contains(&s.luck) && s.high > 0.0, "{place:?} {s:?}");
@@ -517,27 +545,53 @@ mod tests {
         assert!(bulk(&ring(Vec3::splat(3.0))).is_some());
     }
 
-    /// 노트북 GPU(RTX 5060보다 서너 배 느린 것)로 두 화면을 60프레임에 그리는 양. 그림자가 100m를 담으므로 그 안의 양도 따로 잰다.
+    /// 노트북 GPU(RTX 5060보다 서너 배 느린 것)로 두 화면을 60프레임에 그리는 양. 개수와 합은 소품만, 그림자가 담는 100m 안은 지도의 장식까지 센다.
     const MOST: usize = 4000;
     const TRIANGLES: usize = 1_800_000;
     const DENSE: usize = 1_500_000;
 
+    /// 빈 방이 아니라 지도의 장식까지 놓인, 실제로 그리는 방을 잰다. 장식이 자리를 모두 막아 소품이 하나도 없던 적이 있다.
     #[test]
     fn every_room_is_dressed_within_budget() {
         let meshes = crate::shapes::build();
+        let points = |i: &Instance| meshes.ranges[i.shape as usize].clone().map(|v| i.model.transform_point3(meshes.vertices[v as usize].position)).collect::<Vec<_>>();
         for (place, level, n) in rooms() {
-            let mut out = vec![];
+            let floor = level.floor.as_ref().unwrap();
             let start = std::time::Instant::now();
-            dress(&mut out, &level, Some(n));
+            let out = crate::models::scenery(&level, Some(n));
             let took = start.elapsed().as_secs_f32() * 1000.0;
-            // 서쪽에서 동쪽으로 늘어놓은 소품의 자리와 삼각형 수
+            // 서쪽에서 동쪽으로 늘어놓은 것의 자리와 삼각형 수
             let mut parts: Vec<(f32, usize)> = out.iter().map(|i| (i.model.w_axis.x, meshes.ranges[i.shape as usize].len() / 3)).collect();
             parts.sort_by(|a, b| a.0.total_cmp(&b.0));
-            let triangles: usize = parts.iter().map(|p| p.1).sum();
             let dense = (0..parts.len()).map(|n| parts[n..].iter().take_while(|p| p.0 < parts[n].0 + 100.0).map(|p| p.1).sum::<usize>()).max().unwrap_or(0);
-            println!("{place:?} {n}: 소품 {}개, 삼각형 {triangles}개, 100m 안에 {dense}개, {took:.1}ms", out.len());
-            assert!(out.len() < MOST && triangles < TRIANGLES && dense < DENSE, "{place:?} {n}: {} {triangles} {dense}", out.len());
+            let props: Vec<&Instance> = out.iter().filter(|i| i.shape >= Shape::OakTree as u32).collect();
+            let triangles: usize = props.iter().map(|i| meshes.ranges[i.shape as usize].len() / 3).sum();
+            println!("{place:?} {n}: 모두 {}개, 소품 {}개, 삼각형 {triangles}개, 100m 안에 {dense}개, {took:.1}ms", out.len(), props.len());
+            assert!(props.len() > 4, "{place:?} {n}번 방이 비었다");
+            assert!(props.len() < MOST && triangles < TRIANGLES && dense < DENSE, "{place:?} {n}: {} {triangles} {dense}", props.len());
             assert!(out.iter().all(|i| i.model.is_finite() && i.color.is_finite()), "{place:?} {n}");
+            for &coin in &floor.coins {
+                let near = props.iter().filter(|i| i.model.w_axis.truncate().distance(coin) < 3.5);
+                let hit = near.clone().find(|i| points(i).iter().any(|p| p.distance(coin) < 0.25));
+                assert!(hit.is_none(), "{place:?} {n} 동전 {coin} 속의 소품 {:?}", hit.map(|i| (i.shape - Shape::OakTree as u32, i.model.w_axis)));
+            }
         }
+    }
+
+    /// 난간의 장식은 바닥 한가운데가 아니라 방의 끝에 붙는다.
+    #[test]
+    fn rails_stand_past_the_floor() {
+        let mut seen = 0;
+        for (place, level, n) in rooms() {
+            let spots = Spots::of(&level, level.floor.as_ref().unwrap(), n, &[]);
+            for &(at, out, long) in &spots.rails {
+                seen += 1;
+                let side = out.cross(Vec3::Y);
+                for s in spots.ground.iter().chain(&spots.stage).chain(&spots.feet) {
+                    assert!((s.at - at).dot(out) < 0.0 || (s.at - at).dot(side).abs() > long / 2.0, "{place:?} {n} {at} {s:?}");
+                }
+            }
+        }
+        assert!(seen > 0);
     }
 }
