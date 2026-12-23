@@ -102,7 +102,7 @@ pub(crate) fn goal(w: &World) -> Option<&'static str> {
         0 if !w.can(Skill::DoubleJump) => "둥근 문으로 들어가자",
         0 if !on(TREE) => "나선 나무로 가자",
         0 if !on(MEADOW) => "긴 풀밭으로 가자",
-        0 if !on(HALVES) => "미로와 풍차에서 반쪽 열쇠를 찾자",
+        0 if !on(HALVES) => "반쪽 열쇠 둘을 찾자",
         0 => "성벽으로 오르자",
         1 if !on(TREE) => tree::goal(w),
         2 if !on(MEADOW) => meadow::goal(w),

@@ -1,5 +1,8 @@
 //! 바람의 정원과 안뜰, 모리의 상점, 보스 팔랑.
 
+mod wall;
+mod yard;
+
 use glam::{Quat, Vec3};
 use sim::boss::{Boss, Prop, PropKind};
 use sim::garden::{BLOW, act};
@@ -19,7 +22,11 @@ pub const THEME: Theme = Theme {
     green: true,
 };
 
-pub fn decor(_: &mut Vec<Instance>, _: &Level) {}
+pub fn decor(out: &mut Vec<Instance>, level: &Level) {
+    crate::rooms::dress(out, level, &THEME);
+    yard::decor(out, level, sim::garden::SPANS[0][0]);
+    wall::decor(out, level, sim::garden::SPANS[5][0]);
+}
 
 /// 모리의 상점. 천막 밑에 물건을 늘어놓고, 짐과 등불과 깔개로 방을 채운다.
 pub fn shop(out: &mut Vec<Instance>) {

@@ -86,9 +86,9 @@ pub(super) fn build(l: &mut Level, at: f32) {
         }
         l.wall(v(a, 0.0, -1.7), v(b, 12.0, 1.7), Look::Prop);
         l.wall(v(a, 12.0, -1.7), v(b, 16.0, 1.7), Look::Barrier);
-        // 문틀의 위는 지나온 사람을 보는 눈을 가리지 않게 얇다.
-        l.wall(v(a, 16.0, north), v(b, 16.7, south), Look::Prop);
-        l.wall(v(a, 16.7, north), v(b, 60.0, south), Look::Unseen);
+        // 문틀이 얇으면 카메라가 가리는 벽으로 치지 않아, 지나온 사람을 문 너머에서 보게 된다.
+        l.wall(v(a, 16.0, north), v(b, 17.0, south), Look::Prop);
+        l.wall(v(a, 17.0, north), v(b, 60.0, south), Look::Unseen);
         for (side, z) in [4.0, -4.0].into_iter().enumerate() {
             let group = groups.map_or(CHIMES, |g| g[side]);
             let block = l.wall(v(a, 12.0, z - 2.0), v(b, 16.0, z + 2.0), Look::Gate(group));
@@ -123,8 +123,8 @@ pub(super) fn build(l: &mut Level, at: f32) {
     for [from, to] in [[north, -2.5], [2.5, south]] {
         l.wall(v(362.0, 0.0, from), v(362.8, 17.0, to), Look::Prop);
     }
-    l.wall(v(362.0, 17.0, north), v(362.8, 17.7, south), Look::Prop);
-    l.wall(v(362.0, 17.7, north), v(362.8, 60.0, south), Look::Unseen);
+    l.wall(v(362.0, 17.0, north), v(362.8, 18.0, south), Look::Prop);
+    l.wall(v(362.0, 18.0, north), v(362.8, 60.0, south), Look::Unseen);
     let door = l.wall(v(362.0, 12.0, -2.5), v(362.8, 17.0, 2.5), Look::Gate(BRIDGE));
     slide(l, BRIDGE, door, Vec3::NEG_Y * 5.2, true);
 
@@ -198,8 +198,8 @@ pub(super) fn goal(w: &World) -> &'static str {
         _ if on(WALL) => "팔랑의 무대로 가자",
         ..177.0 => "성벽을 따라 동쪽으로 달리자",
         ..210.0 => "굴뚝을 차고 오르자",
-        ..GATE_ONE if !open(FIRST[0]) || !open(FIRST[1]) => "발판으로 건너편 줄의 문을 열자",
-        ..GATE_TWO => "건너편 문이 닫히기 전에 지나가자",
+        ..GATE_ONE if !open(FIRST[0]) || !open(FIRST[1]) => "발판으로 건너편 문을 열자",
+        ..GATE_TWO => "문이 닫히기 전에 지나가자",
         ..GATE_THREE if !open(CHIMES) => "한 호흡에 종 둘을 울리자",
         ..300.0 => "풍향계의 팔을 타고 건너자",
         ..345.0 if !open(BRIDGE) => "발판 둘로 도개교를 올리자",
