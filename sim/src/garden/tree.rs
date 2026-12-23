@@ -22,7 +22,7 @@ pub(super) const LEAVE: (Vec3, Vec3) = (Vec3::new(AXIS + 3.0, 50.0, -4.4), Vec3:
 /// 줄기를 돌며 깨우는 봉오리 셋.
 const BUDS: usize = TREE + 1;
 const CHIME: usize = TREE + 2;
-/// 두 계단이 서로의 가지를 내민다. 발판은 남쪽 계단, 종은 북쪽 계단에 있다.
+/// 발판과 종으로 길을 내자. 발판은 남쪽 계단, 종은 북쪽 계단에 있다.
 const PAD: usize = TREE + 3;
 const CALL: usize = TREE + 4;
 const PAD_HIGH: usize = TREE + 5;
@@ -127,12 +127,9 @@ pub(super) fn build(l: &mut Level, at: f32) {
     // 15 꼭대기에서 만나기
     l.switches.push(bell(TREE, v(-3.5, 51.8, 1.0), None));
 
-    for top in [7.0, 14.5, 20.0, 25.5, 31.5, 40.5, 46.0] {
+    for top in [7.5, 20.5, 31.5, 40.5] {
         l.net([at, at + WIDE], DEEP, top);
     }
-    // 선반으로 뛰어내리는 곳만 비운다.
-    l.net([at, at + AXIS + 13.0], DEEP, 36.5);
-    l.net([at + AXIS + 13.0, at + WIDE], [DEEP[0], 10.0], 36.5);
 
     let floor = l.floor_mut();
     // 마른 그루터기: 변신을 배운 뒤 다시 오면 날아올라 구멍에 든다.
@@ -146,7 +143,7 @@ pub(super) fn build(l: &mut Level, at: f32) {
     }
     l.slab(hollow, Vec2::splat(5.0), Look::Prop);
     post(l, Lesson::DoubleJump, v(0.0, 8.5, 5.8), Vec3::X);
-    post(l, Lesson::Stand, v(-5.8, 32.0, 3.0), Vec3::Z);
+    post(l, Lesson::Stand, v(-5.8, 30.9, 3.0), Vec3::Z);
 
     // 갱은 바깥에서 옆으로 보고, 꼭대기는 멀리서 내려다본다. 나머지는 둘레를 여덟 쪽으로 나눠 늘 줄기를 본다.
     l.zone(v(13.0, 10.0, 3.8), v(20.0, 18.6, 8.8), View::Side { dir: Vec3::NEG_X, at: v(16.5, 0.0, 0.0) });
@@ -174,11 +171,11 @@ pub(super) fn post(l: &mut Level, lesson: Lesson, at: Vec3, across: Vec3) {
 pub(super) fn goal(w: &World) -> &'static str {
     let on = |group| w.level.group_on(group, w.tick);
     if !on(BUDS) {
-        "줄기를 한 바퀴 돌며 종 셋을 치자"
+        "줄기 둘레의 종 셋을 치자"
     } else if !on(CHIME) {
-        "가지를 타고 올라 나무 뒤의 종을 찾자"
+        "나무 뒤의 종을 찾자"
     } else if !on(CALL) {
-        "두 계단이 서로의 가지를 내민다"
+        "발판과 종으로 길을 내자"
     } else {
         "꼭대기의 종을 치자"
     }
@@ -261,7 +258,7 @@ pub(super) fn bot(bot: &Bot, at: f32) -> Input {
     let ready = |n: usize| w.level.gates.iter().any(|g| g.group == n && g.t >= 1.0);
     if feet > 49.0 {
         // 다음 방으로는 함께 가므로 둘 다 오른 뒤에 친다.
-        let all = w.players.iter().flatten().all(|p| p.pos.y > 50.0);
+        let all = w.players.iter().flatten().all(|p| p.ground.is_some() && p.pos.y > 50.0);
         let input = shoot(Vec3::new(-0.5, 50.0, 1.0), Vec3::new(-3.5, 0.0, 1.0));
         return Input { attack: input.attack && all, ..input };
     }

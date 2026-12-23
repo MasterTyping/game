@@ -129,19 +129,20 @@ pub(super) fn build(l: &mut Level, at: f32) {
     let coins = [(52.0, 1.5, -3.0), (90.0, 2.5, -3.0), (127.0, 9.5, -3.5), (148.0, 7.8, 2.0), (174.0, 7.8, -8.0), (232.0, 12.5, -3.5), (226.0, 13.0, -3.5), (238.0, 13.0, -3.5), (259.6, 15.0, -3.5), (289.0, 30.0, 1.0), (314.0, 19.6, LANE), (308.0, 18.0, LANE), (230.0, 11.4, LANE), (200.0, 7.5, LANE), (140.0, 2.9, LANE), (40.0, 9.4, -9.0)];
     floor.coins.extend(coins.map(|(x, y, z)| Vec3::new(x, y, z)).into_iter().chain(sky([276.0, 244.0], 31.0)).chain(sky([168.0, 140.0], 19.0)).map(|c| c + Vec3::X * at));
     // 문서의 자리에서 조금씩 옮겼다. 넓은 방의 이정표는 깊이를 보지 않으므로 나란한 두 길의 것이 서로 닿지 않아야 한다.
-    floor.camps.extend([(5.0, 0.0, 0.0), (18.0, 0.0, -1.0), (106.0, 5.2, 0.0), (136.5, 5.2, 1.0), (208.0, 10.4, 0.0), (249.0, 10.4, -3.0), (281.0, 15.6, -8.0), (301.5, 20.8, 0.0), (214.0, 8.2, LANE), (110.0, 1.4, LANE), (31.5, 12.4, -8.5)].map(|(x, y, z)| v(x, y, z)));
+    floor.camps.extend([(5.0, 0.0, 0.0), (18.0, 0.0, -1.0), (106.0, 5.2, 0.0), (136.5, 5.2, 1.0), (208.0, 10.4, 0.0), (249.0, 10.4, -3.0), (281.0, 15.6, -8.0), (301.5, 20.8, 0.0), (214.0, 8.2, LANE), (110.0, 1.4, LANE), (29.2, 12.4, -10.6)].map(|(x, y, z)| v(x, y, z)));
     for (spot, big) in [(v(22.0, 0.8, 3.0), false), (v(112.0, 6.0, 2.0), false), (v(250.0, 11.2, 2.0), false), (v(343.0, 21.6, -10.0), true), (v(294.0, 16.4, -9.0), false), (v(218.0, 9.0, 11.0), false), (v(144.0, 3.2, 11.0), false)] {
         l.add_fruit(spot, big);
     }
-    post(l, Lesson::Ride, v(142.5, 11.0, -3.5), Vec3::Z);
-    post(l, Lesson::Shoot, v(219.0, 16.0, -3.5), Vec3::Z);
-    post(l, Lesson::WallKick, v(255.8, 17.0, -3.5), Vec3::Z);
+    post(l, Lesson::Ride, v(142.5, 9.3, -3.5), Vec3::Z);
+    post(l, Lesson::Shoot, v(219.0, 14.5, -3.5), Vec3::Z);
+    post(l, Lesson::WallKick, v(255.8, 15.2, -3.5), Vec3::Z);
     for (pos, across) in [(HOP + Vec3::new(0.0, 6.0, -3.0), Vec3::X), (SOAR + Vec3::new(0.0, 6.0, 4.0), Vec3::NEG_X), (RISE + Vec3::new(0.0, 5.0, -2.5), Vec3::X)] {
         l.signs.push(Sign { lesson: Lesson::Glide, player: 1, pos: pos + Vec3::X * at, across });
     }
 
     let zones = [
-        (v(257.0, 9.0, -12.0), v(262.4, 22.0, 4.8), View::Side { dir: Vec3::NEG_Z, at: v(0.0, 0.0, -3.5) }),
+        // 남쪽에서 보면 내리막이 굴뚝을 가린다.
+        (v(257.0, 9.0, -12.0), v(262.4, 22.0, 4.8), View::Side { dir: Vec3::Z, at: v(0.0, 0.0, -3.5) }),
         (v(23.5, 12.0, -12.0), v(36.5, 60.0, -5.5), View::Fixed { eye: v(11.0, 21.0, -3.0), target: v(45.0, 7.5, -6.0) }),
         (v(12.0, -20.0, -12.0), v(56.0, 60.0, -4.5), View::Follow(Vec3::NEG_Z)),
         (v(264.0, -20.0, -12.0), v(290.0, 60.0, 4.8), View::Follow(Vec3::NEG_Z)),
@@ -237,13 +238,13 @@ fn cliff(l: &mut Level, at: f32) {
 pub(super) fn goal(w: &World) -> &'static str {
     let on = |group| w.level.group_on(group, w.tick);
     if !on(ORB) {
-        "동쪽 끝까지 달려 바람 구슬을 찾자"
+        "동쪽 끝의 구슬을 찾자"
     } else if !on(LATCH) {
-        "고양이는 구멍으로, 새는 바람으로 울타리를 지나자"
+        "변신해 울타리를 지나자"
     } else if !on(ROOT) {
-        "내리막에서 구르면 빨라진다. 빈틈을 뛰어넘자"
+        "구르거나 날아서 내려가자"
     } else if !on(STEPS) {
-        "벼랑 밑 구멍의 발판으로 바람을 켜자"
+        "벼랑 밑 발판을 밟자"
     } else {
         "벼랑 위의 종을 치자"
     }
@@ -279,7 +280,7 @@ pub(super) fn bot(bot: &Bot, at: f32) -> Input {
                 let stand = v(217.5, 10.4, -3.5 + bot.lane * 0.7);
                 let near = (stand - p.pos).with_y(0.0).length() < 0.8;
                 let turned = p.facing.x > 0.99;
-                return if near { Input { attack: turned, ..bot.walk(p.pos + Vec3::X * if turned { 0.0 } else { 0.4 }) } } else { go(217.5, 10.4, stand.z) };
+                return if near { Input { attack: turned, ..bot.walk(p.pos + Vec3::X * if turned { 0.0 } else { 0.4 }) } } else { bot.walk(stand) };
             }
             spring(bot, GHOST + Vec3::new(at, 0.0, bot.lane * 0.7), Vec2::splat(4.0))
         }
@@ -355,7 +356,7 @@ fn cliffs(bot: &Bot, at: f32) -> Input {
         }
         let stand = v(27.5, 0.0, -8.8);
         // 다음 방으로는 함께 가므로 둘 다 오른 뒤에 친다.
-        let all = bot.w.players.iter().flatten().all(|p| p.pos.y > 12.4);
+        let all = bot.w.players.iter().flatten().all(|p| p.ground.is_some() && p.pos.y > 12.4);
         let way = (v(26.0, 0.0, -11.0) - p.pos).with_y(0.0).normalize();
         let turned = p.facing.dot(way) > 0.95;
         let near = (stand - p.pos).with_y(0.0).length() < 0.8;

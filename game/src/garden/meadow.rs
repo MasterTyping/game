@@ -5,7 +5,7 @@ use sim::level::{Level, Look};
 
 use super::{LEAVES, PETALS, turf};
 use crate::models::{Rig, hex, random};
-use crate::render::{GRASS, Instance, PLAIN, STONE, WOOD};
+use crate::render::{GRASS, Instance, PLAIN, STONE, TERRAIN, WOOD};
 use crate::shapes::Shape::*;
 
 const WIDE: f32 = 345.0;
@@ -20,10 +20,19 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
         rig.turned(Flower, Vec3::new(x, 0.25, z), Quat::from_rotation_y(random(i + 600) * 2.0 - 1.0) * Quat::from_rotation_x(-0.7), Vec3::splat(0.4 + random(i + 900) * 0.4), hex(PETALS[i as usize % 3]));
     }
     // 울타리 너머의 언덕 숲과 풍차
+    rig.material = TERRAIN;
+    for ends in [0.0, 100.0, 206.0, 264.0, 298.0, WIDE].windows(2) {
+        let (high, middle) = (ground(ends[0]) - 0.4, (ends[0] + ends[1]) / 2.0);
+        rig.part(Box, [middle, high - 3.0, -18.6], [ends[1] - ends[0], 6.0, 12.0], 0x7fb056);
+    }
     for i in 0..58 {
         let x = i as f32 * 6.0 + random(i + 1200) * 3.0;
         let size = 5.0 + random(i + 1300) * 4.0;
         let high = ground(x);
+        // 굴뚝은 북쪽에서 본다.
+        if (244.0..276.0).contains(&x) {
+            continue;
+        }
         rig.material = GRASS;
         rig.turned(Bush, Vec3::new(x, high + size * 0.5, -17.0 - random(i + 1400) * 5.0), Quat::from_rotation_y(i as f32), Vec3::splat(size), hex(LEAVES[i as usize % 3]) * 0.85);
         rig.material = WOOD;
