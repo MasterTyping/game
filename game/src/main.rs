@@ -682,7 +682,7 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
         Event::Pick => Effect::Coin,
         Event::Bought => Effect::Buy,
         Event::Saved => Effect::Save,
-        Event::Locked => Effect::Locked,
+        Event::Locked(_) => Effect::Locked,
         Event::Slip => Effect::Slip,
         Event::Sleep => Effect::Lull,
         Event::Kick => Effect::Boot,

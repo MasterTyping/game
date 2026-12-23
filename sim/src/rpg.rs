@@ -370,7 +370,7 @@ pub enum Event {
     /// 이정표에 불이 들어왔다.
     Saved,
     /// 아직 배우지 않은 능력의 버튼을 눌렀다.
-    Locked,
+    Locked(Skill),
     /// 매끈한 벽을 차려 했다.
     Slip,
     /// 적이 방울 속에서 잠들었다.

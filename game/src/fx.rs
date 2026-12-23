@@ -177,7 +177,7 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: Option<(u32, u32)>,
                 }
                 rising(out, at - Vec3::Y, 0xffe9a0, run(60.0), (28, 2.6), seed);
             }
-            Event::Locked => {}
+            Event::Locked(_) => {}
         }
     }
 }

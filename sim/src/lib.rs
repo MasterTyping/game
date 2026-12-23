@@ -1289,7 +1289,11 @@ impl World {
             input
         };
         let mut control = control;
-        let mut locked = control.dash && !p.held.dash && !dashes || control.roll && !p.held.roll && !beast;
+        let mut locked = if control.dash && !p.held.dash && !dashes {
+            Some(Skill::Dash)
+        } else {
+            (control.roll && !p.held.roll && !beast).then_some(Skill::Beast)
+        };
         control.dash &= dashes;
         control.roll &= beast;
         p.air_jump &= doubles;
@@ -1362,7 +1366,13 @@ impl World {
                     p.let_go();
                 }
             } else {
-                locked |= !own || grounded && !hooks && self.pick_hook(pos, facing).is_some();
+                // 고리를 보고 눌렀으면 갈고리를 쓰려던 것이다.
+                let missing = if !hooks && self.pick_hook(pos, facing).is_some() && (grounded || !own) {
+                    Some(Skill::Hook)
+                } else {
+                    (!own).then_some(if strong { Skill::Pound } else { Skill::Beast })
+                };
+                locked = locked.or(missing);
             }
         }
         let Some(p) = &mut self.players[i] else { return };
@@ -1382,11 +1392,11 @@ impl World {
         // 쓰이지 못하고 사라지는 점프만 알린다. 땅이나 벽에 닿기 직전에 누른 것은 기다렸다 쓴다.
         let wasted = p.jump_buffer == 1 && p.ground.is_none() && p.hook.is_none() && p.kick == 0;
         let refusal = match wasted.then(|| self.level.wall_beside(p.pos)).flatten() {
-            _ if locked => Some((Event::Locked, p.pos)),
+            _ if let Some(skill) = locked => Some((Event::Locked(skill), p.pos)),
             // 거친 벽이 없는 층에서는 벽차기를 떠올릴 일이 없다.
             Some((n, false)) if kicks && self.level.blocks.iter().any(|b| b.look == Look::Rough) => Some((Event::Slip, p.pos - n * RADIUS)),
-            Some((_, true)) if !kicks => Some((Event::Locked, p.pos)),
-            _ => (wasted && !doubles).then_some((Event::Locked, p.pos)),
+            Some((_, true)) if !kicks => Some((Event::Locked(Skill::WallKick), p.pos)),
+            _ => (wasted && !doubles).then_some((Event::Locked(Skill::DoubleJump), p.pos)),
         };
         let refusal = refusal.filter(|_| p.refused == 0);
         if refusal.is_some() {

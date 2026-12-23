@@ -1000,7 +1000,8 @@ mod tests {
                     let mut inputs = [IDLE; 2];
                     inputs[i] = if t % 12 < 6 { input } else { IDLE };
                     w.step(inputs);
-                    answers += heard(&w, Event::Locked);
+                    let missing = if input.dash { Skill::Dash } else if input.jump { Skill::DoubleJump } else if input.special && i == 0 { Skill::Pound } else { Skill::Beast };
+                    answers += heard(&w, Event::Locked(missing));
                     let p = player(&w, i);
                     acted |= p.rolling || p.dash > 0 || p.pounding || p.gliding || p.flip > 0;
                 }
@@ -1014,7 +1015,7 @@ mod tests {
         for t in 0..20 {
             w.step([Input { jump: t % 8 < 4, ..IDLE }, IDLE]);
             dry += heard(&w, Event::Slip);
-            assert_eq!(heard(&w, Event::Locked), 0);
+            assert!(!w.notices.iter().any(|n| matches!(n.event, Event::Locked(_))));
         }
         assert_eq!(dry, 1);
         assert!(player(&w, 0).kick == 0 && NOTICE_TICKS > DASH_COOLDOWN);
