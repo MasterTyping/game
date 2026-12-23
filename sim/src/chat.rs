@@ -29,8 +29,8 @@ pub struct Folk {
 }
 
 /// 가게를 지키는 모리.
-pub(crate) fn keeper() -> Vec<Folk> {
-    vec![Folk { who: Keeper, pos: Vec3::new(-13.4, 0.0, -1.6) }]
+pub(crate) fn keeper(pos: Vec3) -> Vec<Folk> {
+    vec![Folk { who: Keeper, pos }]
 }
 
 /// 지금까지 본 장면에 맞춰 안뜰에 친구들을 세운다.
@@ -38,15 +38,16 @@ pub(crate) fn gather(level: &mut Level, told: &[Scene]) {
     if level.floor_mut().place != Place::Hub {
         return;
     }
+    let v = Vec3::new;
+    // 저마다 제 층의 문 곁에 있고, 심장에서 온 둘은 꼭대기에 있다.
     let friends = [
-        (PALANG, Scene::Won(Place::Garden), 10.7),
-        (TOAD, Scene::Won(Place::Clock), 18.2),
-        (QUEEN, Scene::Won(Place::Crystal), 26.4),
-        (Princess, Scene::Ending, 34.6),
-        (CLOUD, Scene::Ending, 36.7),
+        (PALANG, Scene::Won(Place::Garden), v(57.0, 0.0, -5.4)),
+        (TOAD, Scene::Won(Place::Clock), v(17.6, 16.5, -12.6)),
+        (QUEEN, Scene::Won(Place::Crystal), v(137.0, 16.5, -12.4)),
+        (Princess, Scene::Ending, v(67.0, 36.0, -23.8)),
+        (CLOUD, Scene::Ending, v(82.3, 36.0, -23.8)),
     ];
-    for (who, _, x) in friends.into_iter().filter(|(_, after, _)| told.contains(after)) {
-        let pos = Vec3::new(x, 0.0, -5.2);
+    for (who, _, pos) in friends.into_iter().filter(|(_, after, _)| told.contains(after)) {
         let half = Vec3::new(0.7, 0.0, 0.7);
         level.wall(pos - half, pos + half + Vec3::Y * 3.0, Look::Unseen);
         level.floor_mut().folks.push(Folk { who, pos });
@@ -330,7 +331,7 @@ pub(crate) fn favor(place: Place) -> &'static [Line] {
 impl World {
     /// 말을 걸 수 있는 이웃. 물건이나 문 앞에서는 그쪽이 먼저다.
     pub fn neighbor(&self, p: Vec3) -> Option<&Folk> {
-        let floor = self.level.floor.as_ref().filter(|f| self.story && f.door(p).is_none() && f.offer(p, &self.party).is_none())?;
+        let floor = self.level.floor.as_ref().filter(|f| self.story && self.level.door(p).is_none() && f.offer(p, &self.party).is_none())?;
         floor.folks.iter().filter(|f| f.pos.distance(p) < CHAT_REACH).min_by(|a, b| a.pos.distance(p).total_cmp(&b.pos.distance(p)))
     }
 

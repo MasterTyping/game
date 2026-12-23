@@ -3,7 +3,7 @@
 use glam::{Quat, Vec3};
 
 use crate::RADIUS;
-use crate::castle::{Floor, Place};
+use crate::castle::{DOOR_REACH, Door, Floor};
 use crate::rpg::{self, Element, Skill};
 
 /// 갈라진 구간에서 중심선부터 각 길 가운데까지의 거리.
@@ -33,8 +33,8 @@ pub enum Look {
     Hedge,
     /// 보이지 않는 벽.
     Unseen,
-    /// 쏘면 무너지는 벽. 뒤에 숨은 방이 있다.
-    Cracked,
+    /// 숨은 문을 덮은 벽. 쏘면 사라지고 문이 드러난다.
+    Secret,
     /// 쏘기 전에는 보이지도 닿지도 않는 발판.
     Ghost,
     /// 쏴서 드러난 발판.
@@ -62,7 +62,7 @@ pub struct Block {
 }
 
 impl Block {
-    /// 숨은 발판은 나타나고 금 간 벽은 무너진다.
+    /// 숨은 발판은 나타나고 숨은 문을 덮은 것은 사라진다.
     pub(crate) fn reveal(&mut self) {
         if !self.solid() {
             self.look = Look::Found;
@@ -94,7 +94,7 @@ impl Block {
     /// 이 속성의 방울로 드러나거나 무너지는지.
     pub(crate) fn opens(&self, element: Option<Element>) -> bool {
         match self.look {
-            Look::Ghost | Look::Cracked => true,
+            Look::Ghost | Look::Secret => true,
             Look::Sealed(needs) => element == Some(needs),
             _ => false,
         }
@@ -177,8 +177,8 @@ pub enum SwitchKind {
     Target,
     /// 밟는 동안 켜진다.
     Plate,
-    /// 열쇠를 가지고 다가가면 켜진다.
-    Lock,
+    /// 다가가면 켜져서 꺼지지 않는다.
+    Touch,
     /// 능력이 든 유리구슬. 닿으면 터지고 둘이 함께 배운다.
     Orb(Skill),
     /// 공을 끼우면 영영 멈추는 바퀴의 밑.
@@ -428,13 +428,23 @@ impl Level {
 
     /// 드러난 숨은 자리의 번호.
     pub(crate) fn opened(&self) -> Vec<usize> {
-        let open = |b: &Block| b.look == Look::Found || b.half.y <= 0.0 && matches!(b.look, Look::Cracked | Look::Sealed(_));
+        let open = |b: &Block| b.look == Look::Found || b.half.y <= 0.0 && matches!(b.look, Look::Secret | Look::Sealed(_));
         self.blocks.iter().enumerate().filter(|(_, b)| open(b)).map(|(i, _)| i).collect()
+    }
+
+    /// 손이 닿는 문. 아직 숨은 문은 없는 것과 같다.
+    pub fn door(&self, p: Vec3) -> Option<&Door> {
+        self.floor.as_ref()?.doors.iter().find(|d| d.pos.distance(p) < DOOR_REACH && self.shown(d))
+    }
+
+    /// 드러난 문인지.
+    pub fn shown(&self, door: &Door) -> bool {
+        door.hidden.is_none_or(|b| self.blocks[b].half.y <= 0.0)
     }
 
     /// 여러 단으로 쌓인 층인지. 예전 층은 바닥이 한 높이에 있다.
     pub(crate) fn tall(&self) -> bool {
-        self.floor.as_ref().is_some_and(|f| f.place == Place::Rooms)
+        self.floor.as_ref().is_some_and(|f| f.tall)
     }
 
     /// `from`에서 벽이나 바닥으로 나뉘지 않은 자리인지. 시험 코스에는 방이 없다.

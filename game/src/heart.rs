@@ -3,12 +3,15 @@
 use glam::{Mat4, Quat, Vec3, Vec4};
 use sim::boss::{Boss, Prop};
 use sim::castle::{DEPTH, Floor, WALL_HEIGHT};
+use sim::heart::layout::{ARENA, COURT, EYE, HALL, INVERT, MEMORY, OLD, RING, SHAFT, WAY};
 use sim::heart::{MARBLE_BEAT, MARBLE_WARN, SLASH_HALF, act, wind_up};
+use sim::level::{Level, Look};
 use sim::rpg::Element;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::{clock, forms, fx};
 use crate::models::{glare, DARK, Rig, Theme, WHITE, hex, instance, random};
+use crate::rooms::dress;
+use crate::{clock, forms, fx, models};
 use crate::render::{BUBBLE, CLIFF, CRYSTAL, ENERGY, GLOW, Instance, PLAIN, STONE};
 use crate::shapes::Shape::*;
 
@@ -25,7 +28,7 @@ const GOLD: u32 = 0xf2b632;
 const WIND: u32 = 0x8ff0ff;
 const LASH: u32 = 0x3a1a4a;
 /// 하늘을 가로로 나눈 띠. 아래부터 윗변의 높이와 색이다.
-const SKY: [(f32, u32); 9] = [
+const SKY: [(f32, u32); 10] = [
     (-14.0, 0x20143f),
     (-6.0, 0x35205f),
     (0.0, 0x563186),
@@ -35,65 +38,300 @@ const SKY: [(f32, u32); 9] = [
     (20.0, 0x36246c),
     (30.0, 0x261a55),
     (60.0, 0x1a1242),
+    (130.0, 0x140e35),
 ];
-const SKY_Z: f32 = -36.0;
 
-/// 원소를 가둔 유리구슬. 자리와 지름이다. 창턱 너머에 떠 있다.
-const GLOBES: [(Vec3, f32); 13] = [
-    (Vec3::new(5.0, 4.6, -12.5), 4.2),
-    (Vec3::new(13.5, 6.2, -17.0), 3.2),
-    (Vec3::new(24.0, 5.0, -13.0), 4.6),
-    (Vec3::new(33.0, 3.2, -11.5), 3.4),
-    (Vec3::new(41.0, 5.6, -15.0), 4.4),
-    (Vec3::new(66.0, 4.4, -12.5), 4.4),
-    (Vec3::new(87.0, 5.0, -13.0), 5.0),
-    (Vec3::new(105.0, 5.0, -13.5), 4.0),
-    (Vec3::new(122.5, 4.4, -12.0), 4.2),
-    (Vec3::new(134.5, 5.2, -14.0), 4.6),
-    (Vec3::new(149.5, 4.0, -12.0), 3.8),
-    (Vec3::new(161.0, 5.4, -13.5), 4.2),
-    (Vec3::new(180.0, 5.4, -13.5), 4.2),
+/// 원소를 가둔 유리구슬. 자리와 지름이다. 길에서 떨어진 허공이나 벽 앞에 떠 있다.
+const GLOBES: [(Vec3, f32); 42] = [
+    globe(COURT + 8.0, 5.5, -14.0, 4.4),
+    globe(COURT + 33.0, 5.0, -13.0, 3.6),
+    globe(COURT + 58.0, 7.0, -15.0, 5.0),
+    globe(COURT + 88.0, 6.0, -14.0, 4.4),
+    globe(COURT + 106.0, 9.0, -16.0, 4.0),
+    globe(HALL + 20.0, 4.0, -14.0, 4.4),
+    globe(HALL + 40.0, 6.0, -20.0, 5.0),
+    globe(HALL + 88.0, 5.0, -16.0, 4.6),
+    globe(HALL + 108.0, 6.0, -18.0, 5.2),
+    globe(HALL + 44.0, 9.0, -48.0, 5.0),
+    globe(HALL + 78.0, 8.0, -60.0, 5.4),
+    globe(SHAFT + 16.0, 6.0, -2.1, 1.7),
+    globe(SHAFT + 46.0, 7.0, -2.1, 1.7),
+    globe(SHAFT + 24.0, 18.0, -2.1, 1.7),
+    globe(SHAFT + 50.0, 18.0, -2.1, 1.7),
+    globe(SHAFT + 32.0, 30.0, -2.1, 1.7),
+    globe(SHAFT + 60.0, 30.0, -2.1, 1.7),
+    globe(SHAFT + 18.0, 42.0, -2.1, 1.7),
+    globe(SHAFT + 45.0, 42.0, -2.1, 1.7),
+    globe(INVERT + 30.0, 10.5, -4.6, 2.2),
+    globe(INVERT + 92.0, 10.5, -4.6, 2.2),
+    globe(INVERT + 51.0, 29.5, -4.6, 2.4),
+    globe(INVERT + 110.0, 29.0, -4.6, 2.4),
+    globe(RING + 34.0, -6.0, 0.0, 13.0),
+    globe(MEMORY + 24.0, 12.5, -10.5, 4.0),
+    globe(MEMORY + 66.0, 13.0, -10.5, 4.4),
+    globe(MEMORY + 88.0, 15.0, -10.5, 4.0),
+    globe(MEMORY + 118.0, 12.5, -10.5, 4.4),
+    globe(EYE + 26.0, 46.0, 0.0, 10.0),
+    globe(EYE + 26.0, 26.0, 0.0, 11.0),
+    globe(EYE + 26.0, 6.0, 0.0, 10.0),
+    globe(WAY + 24.0, 5.0, -13.5, 4.4),
+    globe(WAY + 66.0, 6.0, -15.0, 5.0),
+    globe(WAY + 108.0, 5.0, -13.5, 4.2),
+    globe(WAY + 156.0, 6.5, -16.0, 5.4),
+    globe(WAY + 200.0, 4.6, -13.0, 4.2),
+    globe(WAY + 232.0, 5.5, -14.0, 4.8),
+    globe(WAY + 306.0, 6.0, -15.0, 5.0),
+    globe(WAY + 366.0, 5.0, -13.5, 4.6),
+    globe(WAY + 412.0, 6.0, -14.0, 4.4),
+    globe(ARENA + 4.0, 5.4, -13.5, 4.2),
+    globe(ARENA + 23.0, 5.4, -13.5, 4.2),
 ];
+
+const fn globe(x: f32, y: f32, z: f32, size: f32) -> (Vec3, f32) {
+    (Vec3::new(x, y, z), size)
+}
+
 /// 무대 뒤에 뜬 커다란 유리구슬. 아리 공주가 갇혀 있다.
-const CORE: Vec3 = Vec3::new(170.5, 5.2, -17.5);
+const CORE: Vec3 = Vec3::new(ARENA + 13.5, 5.2, -17.5);
 const ELEMENTS: [Element; 4] = [Element::Earth, Element::Wind, Element::Fire, Element::Water];
 /// 풀려난 공주와 꼬마 구름의 자리. 창턱 위라 아무도 밟을 수 없어 길을 막지 않는다.
-const FREED: Vec3 = Vec3::new(177.2, 0.89, -7.5);
-const FRIEND: Vec3 = Vec3::new(174.7, 2.6, -7.9);
+const FREED: Vec3 = Vec3::new(ARENA + 20.2, 0.89, -7.5);
+const FRIEND: Vec3 = Vec3::new(ARENA + 17.7, 2.6, -7.9);
 
-pub fn decor(out: &mut Vec<Instance>, floor: &Floor) {
-    let (west, east) = (floor.west(), floor.east());
-    storm(out, west, east);
-    let mut rig = Rig::new(out, Vec3::ZERO, Quat::IDENTITY);
-    // 창턱과 들보를 두른 금테, 난간의 등불
-    let (middle, length) = ((west + east) / 2.0, east - west);
-    rig.part(Box, [middle, 0.84, -7.5], [length, 0.1, 1.2], GOLD);
-    rig.part(Box, [middle, WALL_HEIGHT - 0.95, -7.45], [length, 0.14, 1.2], GOLD);
-    for i in 0..(length / 4.0) as i32 {
-        let x = west + 2.0 + i as f32 * 4.0;
-        rig.material = STONE;
-        rig.part(Cylinder, [x, 0.95, 7.5], [0.5, 0.3, 0.5], 0x8a7fb0);
-        rig.material = GLOW;
-        rig.part(Rock, [x, 1.25, 7.5], [0.32, 0.5, 0.32], if i % 2 == 0 { WIND } else { 0xffd66b });
+pub fn decor(out: &mut Vec<Instance>, level: &Level) {
+    let floor = level.floor.as_ref().expect("성의 층이다");
+    dress(out, level, &THEME);
+    // 방마다 하늘을 두를 남북의 끝과, 하늘의 띠를 위아래로 늘리는 배율
+    let skies = [([-8.0, 8.0], 1.0), ([-64.0, 12.0], 1.0), ([-3.0, 5.0], 1.0), ([-6.0, 6.0], 1.0), ([-34.0, 34.0], 1.0), ([-7.0, 7.0], 1.0), ([-26.0, 26.0], 7.0), ([-8.0, 8.0], 1.0), ([-7.0, 7.0], 1.0)];
+    for (room, (deep, tall)) in skies.into_iter().enumerate() {
+        storm(out, room as u32, floor.span(room), deep, tall);
     }
-    // 들보에 매달린 사슬과 수정등
-    for i in 0..(length / 6.5) as u32 {
-        let x = west + 4.0 + i as f32 * 6.5;
-        let drop = 0.9 + random(i + 40) * 1.4;
-        rig.material = PLAIN;
-        rig.part(Cylinder, [x, WALL_HEIGHT - 1.0 - drop / 2.0, -7.2], [0.07, drop, 0.07], GOLD);
-        rig.material = CRYSTAL;
-        rig.turned(Rock, Vec3::new(x, WALL_HEIGHT - 1.3 - drop, -7.2), Quat::IDENTITY, Vec3::new(0.45, 0.9, 0.45), hex(WIND));
-    }
+    trims(out, level);
     for (at, size) in GLOBES {
         cradle(out, at, size);
     }
-    clockwork(out);
+    court(out);
+    shaft(out);
+    invert(out);
+    memory(out);
+    way(out);
+    arena(out, floor);
+}
+
+/// 떠 있는 바닥의 금테와 모퉁이의 등불, 허공 쪽 벼랑의 윗면.
+fn trims(out: &mut Vec<Instance>, level: &Level) {
+    for b in level.blocks.iter().filter(|b| b.look == Look::Floor && b.half.y == 0.5) {
+        let mut rig = Rig::new(out, b.center + Vec3::Y * 0.5, b.rot);
+        for side in [-1.0, 1.0] {
+            rig.part(Box, [side * b.half.x, -0.16, 0.0], [0.24, 0.3, b.half.z * 2.0 + 0.24], GOLD);
+            rig.part(Box, [0.0, -0.16, side * b.half.z], [b.half.x * 2.0, 0.3, 0.24], GOLD);
+        }
+        rig.material = GLOW;
+        for (x, z) in [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)] {
+            rig.part(Rock, [x * (b.half.x - 0.3), 0.3, z * (b.half.z - 0.3)], [0.36, 0.6, 0.36], WIND);
+        }
+    }
+    // `dress`는 길에서 먼 벼랑의 윗면을 깔지 않는다.
+    for b in level.blocks.iter().filter(|b| b.look == Look::Prop && b.half.x > 1.3 && b.half.z > 1.3 && b.center.z.abs() >= 8.0) {
+        let mut rig = Rig { material: STONE, ..Rig::new(out, b.center + Vec3::Y * b.half.y, Quat::IDENTITY) };
+        rig.part(Box, [0.0, -0.1, 0.0], [b.half.x * 2.0 + 0.1, 0.24, b.half.z * 2.0 + 0.1], THEME.floor.1);
+    }
+}
+
+/// 폭풍 치는 하늘과 구름, 떠 있는 돌. 어느 쪽을 보아도 이어지게 방을 둘러싼다.
+fn storm(out: &mut Vec<Instance>, room: u32, [west, east]: [f32; 2], [north, south]: [f32; 2], tall: f32) {
+    let middle = Vec3::new((west + east) / 2.0, 0.0, (north + south) / 2.0);
+    let (long, deep) = (east - west, south - north);
+    let mut rig = Rig { material: GLOW, ..Rig::new(out, middle, Quat::IDENTITY) };
+    // 안쪽 면의 반지름이 0.34인 고리를 크게 늘여 띠로 쓴다. 이웃한 띠와 겹쳐 틈이 없다.
+    let wide = [(long + 60.0) / 0.68, (deep + 56.0) / 0.68];
+    let mut low = -40.0;
+    for (high, color) in SKY {
+        rig.part(Ring, [0.0, (low + high) / 2.0 * tall, 0.0], [wide[0], (high - low) * tall / 0.09, wide[1]], color);
+        low = high;
+    }
+    // 구덩이 밑으로도 하늘이 이어진다.
+    rig.part(Box, [0.0, -32.0, 0.0], [long + 60.0, 0.4, deep + 56.0], SKY[0].1);
+    let r = |i: u32, n: u32| random(room * 1000 + i * 7 + n + 3000);
+    // 북쪽 하늘과 방 밑의 구름. 짙은 것이 높이 뜬다.
+    for i in 0..(long * 0.55) as u32 {
+        let x = -long / 2.0 + (i as f32 + r(i, 0)) * long / (long * 0.55);
+        let depth = r(i, 1);
+        let y = [-8.0, -3.0, 1.0, 12.0, 17.0][i as usize % 5] + r(i, 2) * 4.0;
+        let size = 7.0 + r(i, 3) * 9.0;
+        let shades: [u32; 3] = if y < 6.0 { [0x9a5fc4, 0x7a4ab0, 0x5d3a96] } else { [0x4a3390, 0x3b2878, 0x2f2068] };
+        let color = shades[(depth * 2.99) as usize];
+        let z = -deep / 2.0 - 25.0 + depth * 9.0;
+        rig.part(Ball, [x, y * tall, z], [size, size * 0.3, 3.0], color);
+        rig.part(Ball, [x + size * 0.3, y * tall + size * 0.09, z - 0.6], [size * 0.55, size * 0.3, 3.0], color);
+    }
+    for i in 0..(long * 0.3) as u32 {
+        let size = 5.0 + r(i, 4) * 7.0;
+        let at = [(r(i, 5) - 0.5) * long, -10.0 - r(i, 6) * 7.0, (r(i, 7) - 0.5) * (deep + 14.0)];
+        rig.part(Ball, at, [size, size * 0.3, size * 0.7], [0x5d3a96, 0x7a4ab0, 0x3b2878][i as usize % 3]);
+    }
+    // 발판으로 보이지 않게 방에서 떨어뜨린 돌
+    for i in 0..(long / 6.0) as u32 {
+        let x = -long / 2.0 + (i as f32 + r(i, 8)) * 6.0;
+        let at = middle + Vec3::new(x, -2.0 + r(i, 9) * 12.0, -deep / 2.0 - 8.0 - r(i, 10) * 10.0);
+        let size = 1.2 + r(i, 11) * 2.6;
+        let mut rig = Rig { material: CLIFF, ..Rig::new(rig.out, at, Quat::from_rotation_y(r(i, 12) * TAU)) };
+        rig.turned(Cone, Vec3::NEG_Y * size * 0.5, Quat::from_rotation_x(PI), Vec3::new(size, size * 1.3, size * 0.9), hex(0xb59fe0));
+        rig.material = STONE;
+        rig.turned(Rock, Vec3::Y * size * 0.12, Quat::IDENTITY, Vec3::new(size * 1.1, size * 0.5, size), hex(0x9a8cc8));
+    }
+}
+
+/// 남쪽 난간을 따라 선 등불.
+fn rail(out: &mut Vec<Instance>, [west, east]: [f32; 2], z: f32, step: f32) {
+    let mut rig = Rig::new(out, Vec3::ZERO, Quat::IDENTITY);
+    for i in 0..((east - west) / step) as u32 {
+        let x = west + step / 2.0 + i as f32 * step;
+        rig.material = STONE;
+        rig.part(Cylinder, [x, 0.95, z], [0.5, 0.3, 0.5], 0x8a7fb0);
+        rig.material = GLOW;
+        rig.part(Rock, [x, 1.25, z], [0.32, 0.5, 0.32], if i % 2 == 0 { WIND } else { 0xffd66b });
+    }
+}
+
+/// 북쪽 허공에 늘어선 부러진 기둥과 끊긴 아치.
+fn ruins(out: &mut Vec<Instance>, [west, east]: [f32; 2], z: f32) {
+    for i in 0..((east - west) / 13.0) as u32 {
+        let r = |n: u32| random(i * 11 + n + 4000 + west as u32);
+        let tall = 4.0 + r(0) * 7.0;
+        let mut rig = Rig { material: STONE, ..Rig::new(out, Vec3::new(west + 5.0 + i as f32 * 13.0, -1.0, z), Quat::from_rotation_z((r(1) - 0.5) * 0.12)) };
+        rig.part(Box, [0.0, 0.4, 0.0], [2.2, 1.6, 2.0], 0x7d70a6);
+        rig.part(Cylinder, [0.0, tall / 2.0, 0.0], [1.4, tall, 1.4], THEME.trim);
+        rig.turned(Rock, Vec3::Y * tall, Quat::from_rotation_y(r(2) * TAU), Vec3::new(1.6, 1.0, 1.6), hex(0x9a8cc8));
+        if i % 3 == 0 {
+            rig.turned(Box, Vec3::new(2.0, tall + 0.4, 0.0), Quat::from_rotation_z(0.35), Vec3::new(4.6, 0.7, 1.1), hex(THEME.trim));
+        }
+        rig.material = PLAIN;
+        rig.part(Cylinder, [0.0, tall * 0.7, 0.0], [1.6, 0.2, 1.6], GOLD);
+    }
+}
+
+fn court(out: &mut Vec<Instance>) {
+    rail(out, [COURT, COURT + 112.0], 8.5, 5.0);
+    ruins(out, [COURT + 18.0, COURT + 112.0], -11.0);
+    // 위 테라스를 받치는 금빛 까치발과 매달린 사슬등
+    for x in [27.0, 33.0, 39.0, 45.0, 65.0, 71.0, 77.0, 83.0] {
+        let mut rig = Rig::new(out, Vec3::new(COURT + x, 11.9, -1.2), Quat::IDENTITY);
+        rig.turned(Cone, Vec3::new(0.0, -0.8, -0.6), Quat::from_rotation_x(PI), Vec3::new(0.9, 1.6, 0.9), hex(GOLD));
+        rig.part(Cylinder, [0.0, -2.0, -0.6], [0.07, 1.4, 0.07], GOLD);
+        rig.material = CRYSTAL;
+        rig.turned(Rock, Vec3::new(0.0, -3.0, -0.6), Quat::IDENTITY, Vec3::new(0.45, 0.9, 0.45), hex(WIND));
+    }
+}
+
+/// 갱의 벽에 붙은 톱니와 금빛 관. 구슬이 관을 따라 구른다.
+fn shaft(out: &mut Vec<Instance>) {
+    let mut rig = Rig::new(out, Vec3::new(SHAFT, 0.0, -2.8), Quat::IDENTITY);
+    for (n, y) in [9.0, 21.0, 33.0, 45.0].into_iter().enumerate() {
+        rig.material = PLAIN;
+        rig.part(Box, [38.0, y, 0.0], [60.0, 0.34, 0.3], GOLD);
+        for i in 0..8 {
+            let x = 11.0 + i as f32 * 7.6;
+            rig.material = PLAIN;
+            rig.part(Cylinder, [x, y - 2.0, 0.0], [0.2, 4.0, 0.2], 0xa8742c);
+            rig.material = GLOW;
+            // 벽의 높은 창
+            rig.part(Box, [x + 3.8, y - 4.4, -0.1], [1.3, 2.6, 0.12], [0x6a3c9c, 0x7b45a6, 0x2fa9c9][(i + n) % 3]);
+            rig.part(Ball, [x + 3.8, y - 3.1, -0.1], [1.3, 1.3, 0.12], [0x6a3c9c, 0x7b45a6, 0x2fa9c9][(i + n) % 3]);
+        }
+    }
+    for (x, y, size, color) in [(33.0, 5.0, 2.6, 0x8b7fc0), (13.0, 17.0, 2.2, 0xa8742c), (38.0, 19.0, 3.0, 0x8b7fc0), (26.0, 29.5, 2.4, 0xa8742c), (45.0, 30.0, 3.2, 0x8b7fc0), (55.0, 42.0, 2.6, 0xa8742c), (30.0, 43.0, 2.4, 0x8b7fc0)] {
+        Rig::new(out, Vec3::new(SHAFT + x, y, -2.6), Quat::from_rotation_z(x)).turned(Gear, Vec3::ZERO, Quat::IDENTITY, Vec3::new(size, size, 0.5), hex(color));
+    }
+}
+
+/// 거꾸로 매달린 앞마당. 나무와 바람개비와 탑이 모두 아래로 자란다.
+fn invert(out: &mut Vec<Instance>) {
+    let down = Quat::from_rotation_x(PI);
+    let mut rig = Rig::new(out, Vec3::new(INVERT, 0.0, 0.0), Quat::IDENTITY);
+    // 윗길의 아랫면에서 매달린 첨탑들
+    for i in 0..15 {
+        let (x, grain) = (6.0 + i as f32 * 8.6, random(i + 6000));
+        if (18.0..24.0).contains(&x) {
+            continue;
+        }
+        let long = 3.0 + grain * 3.0;
+        rig.material = STONE;
+        rig.part(Cylinder, [x, 16.6 - long / 2.0, -4.4], [2.0, long, 2.0], if i % 2 == 0 { 0x7d70a6 } else { 0x9a8cc8 });
+        rig.part(Cylinder, [x, 16.6 - long, -4.4], [2.5, 0.5, 2.5], THEME.trim);
+        rig.material = PLAIN;
+        rig.turned(Cone, Vec3::new(x, 15.4 - long, -4.4), down, Vec3::new(2.4, 2.4, 2.4), hex(THEME.cloths[i as usize % 3]));
+        rig.material = GLOW;
+        rig.part(Box, [x, 16.9 - long * 0.6, -3.4], [0.5, 1.0, 0.1], 0xffd66b);
+        rig.part(Ball, [x, 16.4 - long * 0.6, -3.4], [0.5, 0.5, 0.1], 0xffd66b);
+    }
+    // 발코니 아랫면에서 자라는 풀과 꽃, 거꾸로 도는 바람개비
+    for i in 0..60 {
+        let (x, z) = (10.6 + i as f32 * 0.44, -5.0 + random(i + 6100) * 3.0);
+        let size = 0.5 + random(i + 6200) * 0.5;
+        rig.material = PLAIN;
+        rig.turned(Bush, Vec3::new(x, 24.9, z), down, Vec3::splat(size), hex([0x7a5ac0, 0x5b3fa8, 0x9a6fd0][i as usize % 3]));
+        if i % 4 == 0 {
+            rig.turned(Flower, Vec3::new(x, 24.6, z + 0.5), Quat::from_rotation_x(0.6), Vec3::splat(0.5), hex([0xff8fb0, 0xffd84a, WHITE][i as usize / 4 % 3]));
+        }
+    }
+    for (x, y) in [(14.0, 25.0), (33.0, 25.0), (70.0, 34.0), (92.0, 34.0)] {
+        models::prop(out, Pinwheel, Vec3::new(INVERT + x, y, -5.0), down, 1.5);
+    }
+    // 벽에 거꾸로 그려진 성문과 창
+    let mut rig = Rig::new(out, Vec3::new(INVERT, 0.0, -5.95), Quat::IDENTITY);
+    for i in 0..13 {
+        let x = 8.0 + i as f32 * 10.0;
+        rig.material = GLOW;
+        for y in [30.0, 7.0] {
+            if (18.0..24.5).contains(&x) && y < 10.0 {
+                continue;
+            }
+            rig.part(Box, [x, y + 0.6, 0.0], [1.5, 2.4, 0.14], [0x7b45a6, 0xb56fd0, 0x2fa9c9][i % 3]);
+            rig.part(Ball, [x, y - 0.6, 0.0], [1.5, 1.5, 0.14], [0x7b45a6, 0xb56fd0, 0x2fa9c9][i % 3]);
+        }
+        rig.material = PLAIN;
+        rig.part(Box, [x + 5.0, 27.4, 0.05], [1.3, 2.6, 0.08], THEME.cloths[i % 5]);
+        rig.turned(Cone, Vec3::new(x + 5.0, 29.1, 0.05), Quat::IDENTITY, Vec3::new(1.3, 0.9, 0.08), hex(THEME.cloths[i % 5]));
+    }
+    rail(out, [INVERT, INVERT + 74.0], 6.5, 5.0);
+    rail(out, [INVERT + 88.0, INVERT + 136.0], 6.5, 5.0);
+}
+
+/// 정원, 태엽 탑, 온실의 기억. 저마다 그 층의 소품이 유리빛으로 남았다.
+fn memory(out: &mut Vec<Instance>) {
+    rail(out, [MEMORY, MEMORY + 125.0], 7.5, 5.0);
+    let mut rig = Rig::new(out, Vec3::new(MEMORY, 0.0, 0.0), Quat::IDENTITY);
+    for i in 0..70 {
+        let x = 1.0 + i as f32 * 0.6;
+        if (13.0..23.0).contains(&x) || (27.0..34.0).contains(&x) || (2.5..8.0).contains(&x) {
+            continue;
+        }
+        let size = 0.6 + random(i + 6300) * 0.6;
+        rig.turned(Bush, Vec3::new(x, size * 0.3, -6.6), Quat::from_rotation_y(i as f32), Vec3::splat(size), hex([0x4f9e3c, 0x5fae45, 0x3f8f58][i as usize % 3]));
+        if i % 2 == 0 {
+            rig.turned(Flower, Vec3::new(x, size * 0.8, -6.2), Quat::from_rotation_x(-0.5), Vec3::splat(0.42), hex([0xff8fb0, 0xf7f4ff, 0xffd84a][i as usize / 2 % 3]));
+        }
+    }
+    for x in [10.5, 38.5] {
+        models::prop(out, Pinwheel, Vec3::new(MEMORY + x, 2.6, -6.6), Quat::IDENTITY, 1.3);
+    }
+    for (x, y, size, color, turn) in [(52.0, 5.5, 3.0, 0xc98f2e, 0.0), (55.5, 9.0, 2.0, 0x8b98a8, 0.2), (65.0, 6.0, 2.6, 0xa8742c, 0.1)] {
+        Rig::new(out, Vec3::new(OLD + x, y, -6.7), Quat::from_rotation_z(turn)).turned(Gear, Vec3::ZERO, Quat::IDENTITY, Vec3::new(size, size, 0.6), hex(color));
+    }
+    // 온실의 수정 무리
+    let mut rig = Rig { material: CRYSTAL, ..Rig::new(out, Vec3::new(OLD, 0.0, 0.0), Quat::IDENTITY) };
+    for i in 0..26 {
+        let (x, grain) = (76.0 + i as f32 * 1.9, random(i + 6400));
+        if (77.0..83.0).contains(&x) || (91.0..97.0).contains(&x) || (98.5..101.5).contains(&x) || (109.0..117.5).contains(&x) {
+            continue;
+        }
+        rig.turned(Rock, Vec3::new(x, 0.5 + grain, -6.5), Quat::from_rotation_z((grain - 0.5) * 0.7), Vec3::new(0.7, 2.0 + grain * 2.0, 0.7), hex([WIND, 0xff9fd0, 0xb79cff][i as usize % 3]));
+    }
     lanes(out);
-    nest(out);
     // 두 탑의 금테
     for (x, top) in [(80.0, 7.0), (94.0, 12.0)] {
-        let mut rig = Rig::new(out, Vec3::new(x, top, -5.0), Quat::IDENTITY);
+        let mut rig = Rig::new(out, Vec3::new(OLD + x, top, -5.0), Quat::IDENTITY);
         rig.part(Box, [0.0, -0.35, 0.0], [4.16, 0.3, 4.16], GOLD);
         rig.part(Box, [0.0, -top + 0.2, 0.0], [4.3, 0.4, 4.3], 0x5a4d85);
         rig.material = GLOW;
@@ -104,46 +342,44 @@ pub fn decor(out: &mut Vec<Instance>, floor: &Floor) {
     }
 }
 
-/// 폭풍 치는 하늘과 구름, 떠 있는 돌.
-fn storm(out: &mut Vec<Instance>, west: f32, east: f32) {
-    let mut rig = Rig { material: GLOW, ..Rig::new(out, Vec3::ZERO, Quat::IDENTITY) };
-    let (middle, length) = ((west + east) / 2.0, east - west + 160.0);
-    let mut low = -40.0;
-    for (high, color) in SKY {
-        rig.part(Box, [middle, (low + high) / 2.0, SKY_Z], [length, high - low, 0.4], color);
-        low = high;
+/// 달리는 길의 양옆에 무너진 기둥, 머리 위에 끊긴 아치.
+fn way(out: &mut Vec<Instance>) {
+    rail(out, [WAY, WAY + 430.0], 8.5, 6.0);
+    ruins(out, [WAY + 4.0, WAY + 426.0], -10.6);
+    for (n, x) in [28.0, 68.0, 107.0, 305.0, 347.0, 386.0, 415.0].into_iter().enumerate() {
+        let mut rig = Rig { material: STONE, ..Rig::new(out, Vec3::new(WAY + x, 0.0, 0.0), Quat::IDENTITY) };
+        for z in [-7.5, 7.5] {
+            rig.part(Box, [0.0, 4.6, z], [1.3, 9.2, 1.0], THEME.trim);
+        }
+        // 셋에 하나는 들보가 부러졌다.
+        if n % 3 == 1 {
+            rig.turned(Box, Vec3::new(0.0, 8.6, -5.0), Quat::from_rotation_x(0.3), Vec3::new(1.2, 0.9, 5.6), hex(THEME.trim));
+        } else {
+            rig.part(Box, [0.0, 9.5, 0.0], [1.4, 1.0, 16.4], THEME.trim);
+            rig.material = PLAIN;
+            rig.part(Box, [0.0, 8.9, 0.0], [0.12, 0.3, 15.0], GOLD);
+            rig.part(Box, [0.02, 7.9, 0.0], [0.08, 1.9, 2.2], THEME.cloths[n % 5]);
+        }
     }
-    // 구덩이 밑으로도 하늘이 이어진다.
-    rig.part(Box, [middle, -32.0, -10.0], [length, 0.4, 60.0], 0x20143f);
-    for i in 0..96 {
-        let r = |n: u32| random(i * 7 + n + 3000);
-        let x = west - 30.0 + (i as f32 + r(0)) * (east - west + 60.0) / 96.0;
-        let depth = r(1);
-        let y = [-8.0, -3.0, 1.0, 12.0, 17.0][i as usize % 5] + r(2) * 4.0;
-        let size = 7.0 + r(3) * 9.0;
-        let shades: [u32; 3] = if y < 6.0 { [0x9a5fc4, 0x7a4ab0, 0x5d3a96] } else { [0x4a3390, 0x3b2878, 0x2f2068] };
-        let at = [x, y, SKY_Z + 3.0 + depth * 9.0];
-        rig.part(Ball, at, [size, size * 0.3, 3.0], shades[(depth * 2.99) as usize]);
-        rig.part(Ball, [at[0] + size * 0.3, y + size * 0.09, at[2] - 0.6], [size * 0.55, size * 0.3, 3.0], shades[(depth * 2.99) as usize]);
+}
+
+/// 보스 무대의 창턱과 들보, 매달린 수정등.
+fn arena(out: &mut Vec<Instance>, floor: &Floor) {
+    let [west, east] = floor.span(8);
+    let (middle, length) = ((west + east) / 2.0, east - west);
+    rail(out, [west, east], 7.5, 4.0);
+    let mut rig = Rig::new(out, Vec3::ZERO, Quat::IDENTITY);
+    rig.part(Box, [middle, 0.84, -7.5], [length, 0.1, 1.2], GOLD);
+    rig.part(Box, [middle, WALL_HEIGHT - 0.95, -7.45], [length, 0.14, 1.2], GOLD);
+    for i in 0..(length / 6.5) as u32 {
+        let x = west + 4.0 + i as f32 * 6.5;
+        let drop = 0.9 + random(i + 40) * 1.4;
+        rig.material = PLAIN;
+        rig.part(Cylinder, [x, WALL_HEIGHT - 1.0 - drop / 2.0, -7.2], [0.07, drop, 0.07], GOLD);
+        rig.material = CRYSTAL;
+        rig.turned(Rock, Vec3::new(x, WALL_HEIGHT - 1.3 - drop, -7.2), Quat::IDENTITY, Vec3::new(0.45, 0.9, 0.45), hex(WIND));
     }
-    // 구덩이 아래에서 소용돌이치는 구름
-    for i in 0..45 {
-        let (a, b) = (random(i + 7000), random(i + 7100));
-        let x = [32.0, 64.5, 142.5][i as usize % 3] + (a - 0.5) * 30.0;
-        let size = 5.0 + b * 7.0;
-        rig.part(Ball, [x, -9.0 - b * 6.0, -9.0 + 14.0 * random(i + 7200)], [size, size * 0.3, size * 0.7], [0x5d3a96, 0x7a4ab0, 0x3b2878][i as usize / 3 % 3]);
-    }
-    for i in 0..34 {
-        let r = |n: u32| random(i * 5 + n + 5000);
-        let x = west + (i as f32 + r(0)) * (east - west) / 34.0;
-        // 발판으로 보이지 않게 방에서 떨어뜨린다.
-        let at = Vec3::new(x, -2.0 + r(1) * 12.0, -16.0 - r(2) * 10.0);
-        let size = 1.2 + r(3) * 2.6;
-        let mut rig = Rig { material: CLIFF, ..Rig::new(rig.out, at, Quat::from_rotation_y(r(4) * TAU)) };
-        rig.turned(Cone, Vec3::NEG_Y * size * 0.5, Quat::from_rotation_x(PI), Vec3::new(size, size * 1.3, size * 0.9), hex(0xb59fe0));
-        rig.material = STONE;
-        rig.turned(Rock, Vec3::Y * size * 0.12, Quat::IDENTITY, Vec3::new(size * 1.1, size * 0.5, size), hex(0x9a8cc8));
-    }
+    nest(out);
 }
 
 /// 유리구슬을 받치는 금빛 받침. 바위가 떠받친다.
@@ -158,18 +394,10 @@ fn cradle(out: &mut Vec<Instance>, at: Vec3, size: f32) {
     rig.turned(Cone, Vec3::NEG_Y * size * 0.5, Quat::from_rotation_x(PI), Vec3::new(size * 0.95, size, size * 0.95), hex(0xb59fe0));
 }
 
-/// 태엽 다리 뒤의 커다란 톱니바퀴.
-fn clockwork(out: &mut Vec<Instance>) {
-    for (x, y, size, color, turn) in [(52.5, 5.5, 7.0, 0xc98f2e, 0.0), (58.6, 8.6, 4.6, 0x8b98a8, 0.2), (47.5, 9.0, 4.0, 0xa8742c, 0.1)] {
-        let half = size / 2.0;
-        Rig::new(out, Vec3::new(x, y, -11.0), Quat::from_rotation_z(turn)).turned(Gear, Vec3::ZERO, Quat::IDENTITY, Vec3::new(half, half, 2.5), hex(color));
-    }
-}
-
 /// 두 길의 문틀. 낮은 남쪽 벽에도 문이 있는 자리를 알려 준다.
 fn lanes(out: &mut Vec<Instance>) {
     for x in [108.0, 118.0] {
-        let mut rig = Rig::new(out, Vec3::new(x, 0.0, 3.0), Quat::IDENTITY);
+        let mut rig = Rig::new(out, Vec3::new(OLD + x, 0.0, 3.0), Quat::IDENTITY);
         for z in [-1.7, 1.7] {
             rig.part(Box, [0.0, 2.35, z], [1.0, 4.7, 0.36], 0xc3b2ee);
             rig.part(Ball, [0.0, 4.9, z], [0.6; 3], GOLD);
@@ -223,8 +451,16 @@ pub fn alive(out: &mut Vec<Instance>, time: f32, beaten: bool, free: bool) {
     let turn = (time / 3.7) as u32;
     let age = time % 3.7;
     if age < 0.22 {
-        for k in 0..6 {
-            let mut at = Vec3::new(random(turn * 9 + k) * 30.0 + k as f32 * 32.0 - 6.0, 19.0, SKY_Z + 2.0);
+        // 층이 길어 26m마다 하나씩 친다. 다른 방의 것은 그리지 않는다.
+        for k in 0..(ARENA / 26.0) as u32 + 2 {
+            let mut at = Vec3::new(random(turn * 9 + k) * 20.0 + k as f32 * 26.0, 19.0, 0.0);
+            // 방의 북쪽 끝보다 뒤에 친다.
+            at.z = match at.x {
+                HALL..SHAFT => -86.0,
+                RING..MEMORY => -58.0,
+                EYE..WAY => -50.0,
+                _ => -32.0,
+            };
             for i in 0..5 {
                 let to = at + Vec3::new((random(turn * 31 + k * 5 + i) - 0.5) * 6.0, -4.2, 0.0);
                 let rot = Quat::from_rotation_arc(Vec3::Y, (to - at).normalize());
@@ -240,7 +476,7 @@ pub fn alive(out: &mut Vec<Instance>, time: f32, beaten: bool, free: bool) {
 }
 
 /// 구한 뒤의 눈과 바라보는 곳. 대화 상자 위로 둘의 얼굴이 보이게 낮은 곳을 본다.
-pub const ENDING_VIEW: (Vec3, Vec3) = (Vec3::new(176.0, 3.0, 0.2), Vec3::new(176.0, 1.3, -7.5));
+pub const ENDING_VIEW: (Vec3, Vec3) = (Vec3::new(ARENA + 19.0, 3.0, 0.2), Vec3::new(ARENA + 19.0, 1.3, -7.5));
 
 /// 맑게 갠 하늘 앞의 공주와 꼬마 구름.
 pub fn ending(out: &mut Vec<Instance>, time: f32) {

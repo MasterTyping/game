@@ -3,6 +3,7 @@
 mod anim;
 mod clock;
 mod crystal;
+mod dressing;
 mod forms;
 mod fx;
 mod garden;
@@ -28,7 +29,7 @@ use anim::{Animator, Cast, Skeleton};
 use forms::Form;
 use gilrs::{Axis, Button, EventType, GamepadId, Gilrs};
 use glam::{Vec2, Vec3};
-use render::{Frame, Instance, Renderer};
+use render::{Frame, Instance, Renderer, window_rect};
 use ui::Ui;
 use settings::Settings;
 use sound::{Effect, Sound, Track};
@@ -95,6 +96,9 @@ struct App {
     room: Option<usize>,
     /// 이번 판에 불을 켠 이정표. 시험 방에서만 센다.
     camps: Vec<usize>,
+    /// 확인용. `--shot`으로 지나간 틱과 `--press`로 누를 버튼.
+    passed: u32,
+    script: Option<Vec<(char, u32)>>,
     scenery: Vec<Instance>,
     casts: [Cast; 2],
     animators: [Animator; 2],
@@ -224,6 +228,10 @@ impl App {
     }
 
     fn input(&self, i: usize) -> Input {
+        if let Some(script) = &self.script {
+            let now = |c: char| script.iter().any(|&(key, at)| key == c && (at..at + 4).contains(&self.passed));
+            return Input { special: now('s'), attack: now('a'), jump: now('j'), ..Input::default() };
+        }
         if self.demo {
             return self.world.bot(i);
         }
@@ -345,7 +353,8 @@ impl App {
             }
         }
         let won = self.world.finished.is_some();
-        let paused = self.world.paused();
+        // 문으로 걸어 들어가는 동안에는 규칙이 멈춰도 걷는다.
+        let paused = self.world.paused() && !self.world.strolling();
         for (i, animator) in self.animators.iter_mut().enumerate() {
             if let Some(p) = &self.world.players[i] {
                 if paused {
@@ -399,6 +408,8 @@ impl App {
         if rescued {
             views = vec![heart::ENDING_VIEW];
         }
+        // 멀리서 열리는 문은 놀이를 멈추지 않고 작은 창으로 보여 준다.
+        let inset = self.world.window(t).map(|([eye, target], part)| ((eye, target), window_rect(size, part)));
         let time = (self.world.tick as f32 + t) * DT;
         let mut instances = self.scenery.clone();
         let (actors, bones) = models::actors(&self.world, t, self.devices, &self.casts, &self.animators, &self.forms, self.held);
@@ -418,7 +429,7 @@ impl App {
             worn: self.forms.each_ref().map(Form::shown),
         };
         hud::draw(&mut ui, &self.world, (&views, joined), t, self.devices, beasts, screen);
-        Frame { views, joined, instances, bones, ui: ui.quads, time }
+        Frame { views, joined, inset, instances, bones, ui: ui.quads, time }
     }
 
     /// 시작 화면. 아직 아무도 들어오지 않았다.
@@ -432,7 +443,7 @@ impl App {
         let saved = self.slot.as_ref().is_some_and(|s| !s.is_empty());
         let screen = hud::Screen { saved, settings: &self.settings, clock: time, worn: [None; 2] };
         hud::draw(&mut ui, &self.world, (&views, 0.0), 1.0, self.devices, [false; 2], screen);
-        Frame { views, joined: 0.0, instances, bones: vec![], ui: ui.quads, time }
+        Frame { views, joined: 0.0, inset: None, instances, bones: vec![], ui: ui.quads, time }
     }
 
     /// 시험 방에서 이정표에 처음 닿거나 끝냈을 때 터미널에 한 줄을 남긴다. 시험 플레이의 기록이다.
@@ -458,6 +469,7 @@ impl App {
         for tick in ticks.split(',').map(|t| t.parse().expect("--shot에는 틱 번호를 적어 주세요")) {
             // 대화 중에는 `world.tick`이 멈추므로 여기서 따로 센다.
             while passed < tick {
+                self.passed = passed;
                 self.tick();
                 passed += 1;
             }
@@ -602,6 +614,8 @@ struct Before {
     menu: Option<[usize; 2]>,
     /// 방 문을 지나는 중.
     passing: bool,
+    /// 장면을 바꾸는 문짝이 움직인 틱.
+    curtain: Option<u32>,
     finished: bool,
     fighting: bool,
     key: bool,
@@ -619,6 +633,7 @@ impl Before {
             players: world.players.clone(),
             menu: world.menu,
             passing: world.dark() > 0.0,
+            curtain: world.curtain().map(|c| c.ticks),
             finished: world.finished.is_some(),
             fighting: floor.is_some_and(|f| f.fighting().is_some()),
             key: floor.is_some_and(|f| f.key.is_some()),
@@ -635,7 +650,7 @@ fn track(world: &World) -> Track {
         Place::Heart if world.finished.is_some() => Track::Ending,
         Place::Heart if fighting => Track::Finale,
         _ if fighting => Track::Boss,
-        Place::Hub => Track::Hub,
+        Place::Hub | Place::Shop => Track::Hub,
         Place::Garden | Place::Rooms => Track::Garden,
         Place::Clock => Track::Clock,
         Place::Crystal => Track::Crystal,
@@ -662,13 +677,18 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
     if now.menu != before.menu {
         heard.push(Effect::Select);
     }
+    if now.curtain != before.curtain {
+        heard.extend(match now.curtain {
+            Some(1) => Some(Effect::Gate),
+            Some(sim::shop::SHUT) => Some(Effect::Land),
+            _ => None,
+        });
+    }
     if now.passing && !before.passing {
         heard.push(Effect::Portal);
     }
     // 멈춘 동안에는 지난 틱의 일이 그대로 남아 있으므로 다시 듣지 않는다.
     if now.tick == before.tick {
-        // 열리는 문을 비추는 동안에는 문만 움직인다.
-        heard.extend((now.gates > before.gates).then_some(Effect::Gate));
         return heard;
     }
     heard.extend(world.notices.iter().filter(|n| n.tick == now.tick).map(|n| match n.event {
@@ -689,6 +709,7 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
         Event::Slip => Effect::Slip,
         Event::Sleep => Effect::Lull,
         Event::Kick => Effect::Boot,
+        Event::Secret => Effect::Key,
         Event::Learned(_) => Effect::Fanfare,
         Event::Whistle => Effect::Whistle,
         Event::Knock(hits) => Effect::Knock((hits as usize - 1).min(8)),
@@ -785,6 +806,8 @@ fn main() {
         place: world.place(),
         room: world.room(),
         camps: vec![],
+        passed: 0,
+        script: None,
         scenery: models::scenery(&world.level, world.room()),
         world,
         demo,
@@ -805,6 +828,16 @@ fn main() {
         app.world.join(1);
         // 안내판에 키보드 버튼을 보여 준다. 입력은 자동이라 쓰이지 않는다.
         app.devices = [Some(Device::Keyboard(0)), Some(Device::Keyboard(1))];
+    }
+    // 확인용. `--at=x,y,z`: 발을 그 자리에 두고 가만히 선다. `--press=s60,a90`: 그 틱에 특수 동작(s), 공격(a), 점프(j)를 누른다.
+    if let Some(at) = std::env::args().find_map(|a| a.strip_prefix("--at=").map(str::to_owned)) {
+        let at: Vec<f32> = at.split(',').map(|v| v.parse().expect("--at에는 x,y,z를 적어 주세요")).collect();
+        app.world.stand(Vec3::from_slice(&at));
+        app.world.drain = false;
+        app.world.story = false;
+        let press = std::env::args().find_map(|a| a.strip_prefix("--press=").map(str::to_owned)).unwrap_or_default();
+        let key = |p: &str| Some((p.chars().next()?, p.get(1..)?.parse().ok()?));
+        app.script = Some(press.split(',').filter_map(key).collect());
     }
     // `--demo --shot=300,900`: 창 없이 그 틱의 화면을 shot-300.png처럼 저장하고 끝낸다.
     if let Some(ticks) = std::env::args().find_map(|a| a.strip_prefix("--shot=").map(str::to_owned)) {

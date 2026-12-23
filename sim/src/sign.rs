@@ -102,7 +102,7 @@ impl World {
         let floor = self.level.floor.as_ref()?;
         let boss = floor.boss.as_ref()?;
         let home = boss.home;
-        let west = floor.edges[floor.room(home)];
+        let west = floor.span(floor.room(home))[0];
         let near = |p: &Vec3| p.with_y(0.0).distance_squared(home.with_y(0.0));
         let from = self.players.iter().flatten().filter(|p| p.active() && p.pos.x > west + 1.0).map(|p| p.pos).min_by(|a, b| near(a).total_cmp(&near(b)))?;
         // 진 보스가 아직 서 있으면 화면에서 옆으로 비켜 떨어져야 가려지지 않는다.

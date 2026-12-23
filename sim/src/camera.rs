@@ -2,9 +2,9 @@
 
 use glam::{Quat, Vec3};
 
-use crate::castle::Floor;
+use crate::castle::{Floor, Place};
 use crate::level::{Gate, Level, Look};
-use crate::{Input, Player, World};
+use crate::{Player, World};
 
 /// 화면이 바뀔 때 섞는 틱.
 const BLEND_TICKS: u32 = 40;
@@ -23,10 +23,10 @@ const NEAREST: f32 = 1.0;
 const CLEARANCE: f32 = 0.6;
 /// 이보다 얇은 발판은 카메라를 밀지 않는다. 머리 위의 화분이 화면을 코앞까지 당기면 내려설 곳이 안 보인다.
 const THIN: f32 = 0.8;
-/// 멀리서 열리는 것을 비추러 가고, 비추고, 돌아오는 틱. 높이 이어진 것은 1m마다 더 비춘다.
-const SHOW_GO: u32 = 36;
-const SHOW_HOLD: u32 = 64;
-const SHOW_BACK: u32 = 30;
+/// 멀리서 열리는 것을 비추는 작은 창이 다 열리는 틱, 문이 움직이기 시작하는 틱, 그 뒤로 비추는 틱. 높이 이어진 것은 1m마다 더 비춘다.
+const SHOW_OPEN: u32 = 14;
+const SHOW_GO: u32 = 24;
+const SHOW_HOLD: u32 = 84;
 const SHOW_CLIMB: f32 = 1.5;
 /// 이 안에서 열리면 보던 화면에 이미 들어 있다.
 const SHOW_NEAR: f32 = 8.0;
@@ -40,6 +40,8 @@ pub enum View {
     Follow(Vec3),
     /// 옆 18m. 사람을 `at`을 지나는 한 면으로 살살 모은다.
     Side { dir: Vec3, at: Vec3 },
+    /// 뒤 `back`, 위 `up`에서 머리 위 `aim`을 본다. 높은 성의 앞면이 함께 보인다.
+    Far { dir: Vec3, back: f32, up: f32, aim: f32 },
     /// 26m 위에서 12도 기울여 본다.
     Top(Vec3),
     Fixed { eye: Vec3, target: Vec3 },
@@ -48,7 +50,7 @@ pub enum View {
 impl View {
     fn dir(self) -> Vec3 {
         match self {
-            View::Follow(dir) | View::Side { dir, .. } | View::Top(dir) => dir,
+            View::Follow(dir) | View::Side { dir, .. } | View::Far { dir, .. } | View::Top(dir) => dir,
             View::Fixed { eye, target } => (target - eye).with_y(0.0).normalize(),
         }
     }
@@ -58,6 +60,7 @@ impl View {
         match self {
             View::Follow(dir) => [focus - dir * 14.0 + Vec3::Y * 5.0, focus + dir * 5.0 + Vec3::Y * 0.5],
             View::Side { dir, .. } => [focus - dir * 18.0 + Vec3::Y * 2.5, focus + Vec3::Y * 1.5],
+            View::Far { dir, back, up, aim } => [focus - dir * back + Vec3::Y * up, focus + Vec3::Y * aim],
             View::Top(dir) => {
                 let (back, up) = 12f32.to_radians().sin_cos();
                 [focus + (Vec3::Y * up - dir * back) * 26.0, focus]
@@ -168,20 +171,27 @@ impl Camera {
     }
 }
 
-fn smooth(t: f32) -> f32 {
+pub(crate) fn smooth(t: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// 멀리서 열리는 문을 비추는 장면. 그동안 그 문만 움직이고 나머지는 멈춘다.
+/// 멀리서 열리는 문을 작은 창으로 비추는 장면. 놀이는 멈추지 않고, 그 문만 창이 열린 다음에 움직인다.
 pub(crate) struct Show {
-    pub(crate) ticks: u32,
+    ticks: u32,
     hold: u32,
     group: usize,
     /// 비추는 길의 처음과 끝. 아래에서 위로 훑는다.
     path: [Vec3; 2],
     /// 바라보는 쪽. 문이 비스듬히 보이게 조금 돌린다.
     dir: Vec3,
-    pub(crate) home: [Camera; 2],
+}
+
+impl Show {
+    /// 이제 움직여도 되는 문인지. 창이 훑는 순서대로 아래부터 열린다.
+    pub(crate) fn lets(&self, gate: &Gate) -> bool {
+        let late = ((gate.closed.y - self.path[0].y) * SHOW_CLIMB).max(0.0) as u32;
+        gate.group != self.group || !gate.latch || self.ticks >= SHOW_GO + late
+    }
 }
 
 impl Floor {
@@ -210,10 +220,11 @@ impl World {
         smooth(before + (now - before) * t)
     }
 
-    /// 구역의 화면. 흔들림이 적은 설정이면 옆에서 보는 곳을 빼고 뒤에서 따라간다.
+    /// 구역의 화면. 흔들림이 적은 설정이면 고정 화면만 뒤에서 따라가게 바꾼다. 위에서 보는 방은 뒤에서 보면 벽이 화면을 막는다.
     pub(crate) fn view(&self, zone: usize) -> Option<View> {
         let view = self.level.floor.as_ref()?.zones.get(zone)?.view;
-        Some(if self.calm && !matches!(view, View::Side { .. }) { View::Follow(view.dir()) } else { view })
+        // 상점은 움직이지 않는 한 화면이라 흔들릴 일이 없다.
+        Some(if self.calm && self.place() != Place::Shop && matches!(view, View::Fixed { .. }) { View::Follow(view.dir()) } else { view })
     }
 
     /// 두 사람을 한 화면에 담을 만큼 가까운지. 고정 화면은 둘이 똑같은 그림을 보므로 거리를 따지지 않는다.
@@ -235,55 +246,40 @@ impl World {
         }
         let (low, high) = spots.iter().fold((Vec3::MAX, Vec3::MIN), |(a, b), s| (a.min(*s), b.max(*s)));
         let path = [low.midpoint(high).with_y(low.y), low.midpoint(high).with_y(high.y)];
+        // 다른 방은 그리지 않으므로 비추어도 빈 곳이다.
+        if self.room().is_some_and(|n| floor.room(path[0]) != n) {
+            return;
+        }
         let near = |p: &Player| spots.iter().any(|s| s.distance(p.pos) < SHOW_NEAR);
         let Some(who) = self.players.iter().flatten().find(|p| p.active() && !near(p)) else { return };
         let dir = floor.zone(path[0], None).and_then(|z| self.view(z)).map_or_else(|| self.level.view(self.level.progress(path[0])), View::dir);
         let side = (who.pos - path[0]).dot(dir.cross(Vec3::Y));
         let dir = Quat::from_rotation_y(0.4f32.copysign(side)) * dir;
         let hold = SHOW_HOLD + ((high.y - low.y) * SHOW_CLIMB) as u32;
-        self.show = Some(Show { ticks: 0, hold, group, path, dir, home: self.cameras });
+        self.show = Some(Show { ticks: 0, hold, group, path, dir });
     }
 
-    /// 열리는 것을 비추는 중이면 `true`. 대시로 건너뛴다.
-    pub(crate) fn step_show(&mut self, inputs: [Input; 2]) -> bool {
-        let Some(mut show) = self.show.take() else { return false };
-        let skip = self.players.iter().zip(inputs).any(|(p, input)| p.as_ref().is_some_and(|p| input.dash && !p.held.dash));
-        self.hold(inputs);
-        if show.ticks == 0 {
-            show.home = self.cameras;
-        }
+    pub(crate) fn step_show(&mut self) {
+        let Some(show) = &mut self.show else { return };
         show.ticks += 1;
-        let end = SHOW_GO + show.hold;
-        if skip && (SHOW_GO..end).contains(&show.ticks) {
-            // 아직 안 움직인 문이 남으면 다음 틱에 다시 비추게 된다.
-            self.step_gates(|g| g.group == show.group);
-            show.ticks = end;
+        if show.ticks >= SHOW_GO + show.hold {
+            self.show = None;
         }
-        let t = show.ticks;
-        if t >= end + SHOW_BACK {
-            self.cameras = show.home;
-            return true;
-        }
+    }
+
+    /// 열리는 문을 비추는 작은 창의 눈과 바라보는 곳, 창이 열린 정도.
+    pub fn window(&self, t: f32) -> Option<([Vec3; 2], f32)> {
+        let show = self.show.as_ref().filter(|_| !self.paused())?;
         let [low, high] = show.path;
-        if t >= SHOW_GO {
-            // 화면이 훑는 순서대로 아래부터 열린다.
-            let late = |y: f32| ((y - low.y) * SHOW_CLIMB) as u32;
-            self.step_gates(|g| g.group == show.group && t >= SHOW_GO + late(g.closed.y));
-        }
-        let along = (t.saturating_sub(SHOW_GO) as f32 / (show.hold - SHOW_HOLD / 2) as f32).min(1.0);
+        let now = show.ticks as f32 + t;
+        let end = (SHOW_GO + show.hold) as f32;
+        let along = ((now - SHOW_GO as f32) / (show.hold - SHOW_HOLD / 2) as f32).clamp(0.0, 1.0);
         let target = low.lerp(high, smooth(along));
         let moving = self.level.gates.iter().any(|g| g.group == show.group && g.t > 0.0 && g.t < 1.0);
-        let shake = if moving && !self.calm { Vec3::Y * (t as f32 * 1.9).sin() * 0.05 } else { Vec3::ZERO };
-        let eye = target - show.dir * 15.0 + Vec3::Y * 4.0;
-        let pose = [target.lerp(eye, self.level.sight(target, eye)) + shake, target + shake];
-        let part = if t < end { smooth((t as f32 / SHOW_GO as f32).min(1.0)) } else { smooth(1.0 - (t - end) as f32 / SHOW_BACK as f32) };
-        // 흔들림이 적은 화면은 훑고 가지 않고 바로 바꾼다.
-        let part = if self.calm { part.round() } else { part };
-        for (camera, home) in self.cameras.iter_mut().zip(&show.home) {
-            camera.pose = Some([home.eye().lerp(pose[0], part), home.target().lerp(pose[1], part)]);
-        }
-        self.show = Some(show);
-        true
+        let shake = if moving && !self.calm { Vec3::Y * (now * 1.9).sin() * 0.05 } else { Vec3::ZERO };
+        let eye = target - show.dir * 13.0 + Vec3::Y * 4.0;
+        let part = (now / SHOW_OPEN as f32).min((end - now) / SHOW_OPEN as f32).clamp(0.0, 1.0);
+        Some(([target.lerp(eye, self.level.sight(target, eye)) + shake, target + shake], smooth(part)))
     }
 
     pub(crate) fn step_cameras(&mut self) {
@@ -323,8 +319,12 @@ impl World {
                 // 좁은 반쪽 화면에서도 보스가 보이게 그쪽을 조금 더 비춘다.
                 let lean = rival.map_or(Vec3::ZERO, |b| ((b - p.pos) * Vec3::new(0.5, 0.0, 0.3)).clamp_length_max(5.0));
                 // 점프할 때 화면이 출렁이지 않게 높이는 천천히 따라간다.
-                camera.focus += (p.pos + lean - camera.focus) * Vec3::new(0.25, 0.1, 0.25);
                 let dir = self.level.view(self.level.progress(p.pos));
+                if camera.cut && self.level.tall() {
+                    // 문으로 건너온 방에 구역이 없으면 지나온 방에서 끌고 오지 않고 바로 옮긴다.
+                    (camera.focus, camera.dir, camera.left) = (p.pos + lean, dir, 0);
+                }
+                camera.focus += (p.pos + lean - camera.focus) * Vec3::new(0.25, 0.1, 0.25);
                 camera.dir = camera.dir.lerp(dir, 0.06).normalize();
                 camera.pose = None;
                 if turned || camera.left > 0 {
@@ -336,7 +336,7 @@ impl World {
                 camera.heading = camera.dir;
             }
             camera.zone = zones[i];
-            if std::mem::take(&mut camera.cut) && view.is_some() {
+            if std::mem::take(&mut camera.cut) && (view.is_some() || self.level.tall()) {
                 self.prev_cameras[i] = camera;
             }
             self.cameras[i] = camera;
@@ -384,7 +384,7 @@ mod tests {
     use super::*;
     use crate::castle::PLACES;
     use crate::rpg::Skill;
-    use crate::RADIUS;
+    use crate::{Input, RADIUS};
     use glam::Vec2;
 
     const IDLE: Input = Input { stick: Vec2::ZERO, jump: false, roll: false, attack: false, special: false, dash: false, swap: false, menu: false };
@@ -392,7 +392,7 @@ mod tests {
 
     /// 넓은 방 하나를 구역으로 채운 세계.
     fn world(players: usize, zones: &[(f32, f32, View)]) -> World {
-        let mut l = Level::rooms(&[[-40.0, 80.0]], 78.0);
+        let mut l = Level::rooms(Place::Rooms, &[[-40.0, 80.0]], 78.0);
         l.chamber([-40.0, 80.0], [-SOUTH, SOUTH], [10.0, 10.0, 10.0, 0.8]);
         for &(west, east, view) in zones {
             l.zone(Vec3::new(west, -20.0, -SOUTH), Vec3::new(east, 60.0, SOUTH), view);
@@ -434,7 +434,7 @@ mod tests {
     /// 구역이 생기기 전의 식을 그대로 옮겨 견준다.
     #[test]
     fn old_floors_keep_their_camera() {
-        let levels = PLACES.map(Level::of).into_iter().chain([Level::greybox()]);
+        let levels = PLACES.map(Level::of).into_iter().filter(|l| !l.tall()).chain([Level::greybox()]);
         for level in levels {
             let mut w = World::new(level);
             (0..2).for_each(|i| w.join(i));
@@ -442,7 +442,7 @@ mod tests {
             let place = w.place();
             for _ in 0..1500 {
                 w.step([w.bot(0), w.bot(1)]);
-                if w.place() != place {
+                if w.place() != place || w.paused() {
                     break;
                 }
                 let rival = w.level.floor.as_ref().and_then(Floor::fighting).map(|b| b.pos);
@@ -598,49 +598,33 @@ mod tests {
         assert!((pose(&w, 0)[0].z - 20.0).abs() < 0.01);
     }
 
-    /// 멀리서 열리는 문은 화면이 가서 비추고, 그동안 사람과 시계는 멈춘다.
+    /// 멀리서 열리는 문은 작은 창으로 비추고, 그동안에도 놀이는 멈추지 않는다.
     #[test]
-    fn far_gate_is_shown_once_and_the_view_comes_back() {
-        for (far, dash) in [(40.0, false), (40.0, true), (3.0, false)] {
+    fn far_gate_is_shown_in_a_window_while_the_game_goes_on() {
+        for far in [40.0, 3.0] {
             let mut w = world(1, &[(-40.0, 80.0, View::Side { dir: Vec3::NEG_Z, at: Vec3::ZERO })]);
             put(&mut w, 0, 0.0, 0.0, 0.0);
             w.level.shut(far, 5);
-            w.level.switch(crate::level::SwitchKind::Lock, 5, Vec3::new(0.0, 0.0, 30.0));
+            w.level.switch(crate::level::SwitchKind::Plate, 5, Vec3::new(0.0, 0.0, 30.0));
             run(&mut w, 60, [IDLE; 2]);
-            let before = pose(&w, 0);
             w.level.switches.last_mut().unwrap().on_until = u32::MAX;
-            w.step([IDLE; 2]);
-            assert_eq!(w.paused(), far > SHOW_NEAR);
-            let (tick, mut seen_gate, mut steps) = (w.tick, false, 0);
-            while w.paused() {
-                w.step([Input { dash: dash && steps > 50, ..IDLE }, IDLE]);
-                steps += 1;
-                seen_gate |= seen(pose(&w, 0), Vec3::new(far, 1.5, 0.0));
-                assert!(w.tick == tick && steps < 200);
+            let (mut windows, mut seen_gate, from) = (0, false, at(&w, 0).x);
+            for t in 0..200 {
+                let tick = w.tick;
+                w.step([Input { stick: Vec2::NEG_X, ..IDLE }, IDLE]);
+                assert!(!w.paused() && w.tick == tick + 1);
+                // 큰 화면은 늘 사람을 따라간다.
+                assert!(seen(pose(&w, 0), at(&w, 0)), "{t}");
+                if let Some((pose, part)) = w.window(1.0) {
+                    windows += 1;
+                    let gate = w.level.gates.last().unwrap();
+                    assert!(gate.t == 0.0 || part == 1.0 || gate.t == 1.0);
+                    seen_gate |= part == 1.0 && seen(pose, Vec3::new(far, 1.5, 0.0));
+                }
             }
-            assert_eq!(seen_gate, far > SHOW_NEAR);
-            assert!(!dash || steps < 90, "{steps}");
-            run(&mut w, 60, [IDLE; 2]);
-            assert!(!w.paused() && w.level.gates.last().unwrap().t == 1.0);
-            assert!(pose(&w, 0)[0].distance(before[0]) < 0.1);
+            assert_eq!((seen_gate, windows > 0), (far > SHOW_NEAR, far > SHOW_NEAR));
+            assert!(w.window(1.0).is_none() && w.level.gates.last().unwrap().t == 1.0 && at(&w, 0).x < from - 20.0);
         }
-    }
-
-    #[test]
-    fn joining_during_a_show_returns_to_the_new_player() {
-        let mut w = world(1, &[(-40.0, 80.0, View::Side { dir: Vec3::NEG_Z, at: Vec3::ZERO })]);
-        put(&mut w, 0, 60.0, 0.0, 0.0);
-        w.level.shut(20.0, 5);
-        w.level.switch(crate::level::SwitchKind::Lock, 5, Vec3::new(0.0, 0.0, 30.0));
-        run(&mut w, 60, [IDLE; 2]);
-        w.level.switches.last_mut().unwrap().on_until = u32::MAX;
-        run(&mut w, 40, [IDLE; 2]);
-        assert!(w.paused());
-        w.join(1);
-        while w.paused() {
-            w.step([IDLE; 2]);
-        }
-        assert!((pose(&w, 1)[1].x - at(&w, 1).x).abs() < 3.0, "{} {}", pose(&w, 1)[1], at(&w, 1));
     }
 
     /// 옆에서 보는 곳에서는 사람이 비킬 수 없으므로 적도 공도 깊이로 움직이지 않는다.
@@ -683,10 +667,11 @@ mod tests {
     }
 
     #[test]
-    fn calm_setting_keeps_only_follow_and_side() {
+    fn calm_setting_replaces_only_fixed_views() {
+        let far = View::Far { dir: Vec3::NEG_Z, back: 27.0, up: 8.0, aim: 5.0 };
         let fixed = View::Fixed { eye: Vec3::new(0.0, 9.0, 15.0), target: Vec3::ZERO };
         let side = View::Side { dir: Vec3::NEG_Z, at: Vec3::ZERO };
-        for (view, calm) in [(View::Top(Vec3::X), View::Follow(Vec3::X)), (fixed, View::Follow(Vec3::NEG_Z)), (side, side)] {
+        for (view, calm) in [(View::Top(Vec3::X), View::Top(Vec3::X)), (fixed, View::Follow(Vec3::NEG_Z)), (side, side), (far, far)] {
             let mut w = world(1, &[(-40.0, 80.0, view)]);
             assert_eq!(w.view(0), Some(view));
             w.calm = true;
