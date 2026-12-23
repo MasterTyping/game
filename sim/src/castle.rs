@@ -634,6 +634,7 @@ pub fn goal(w: &World) -> Option<&'static str> {
         Place::Rooms => Some(rooms::goal(w)),
         Place::Garden => garden::goal(w),
         Place::Clock => clock::goal(w),
+        Place::Crystal => crystal::goal(w),
         _ => None,
     }
 }
