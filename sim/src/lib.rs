@@ -810,7 +810,11 @@ impl World {
     }
 
     fn open(&mut self, place: Place, saved: Option<&save::Floor>, linked: bool) {
+        let from = self.place();
         self.level = save::build(place, saved, linked, &self.party, &self.told);
+        if place == Place::Hub {
+            hub::arrive(&mut self.level, from);
+        }
         self.shots.clear();
         self.notices.clear();
         self.finished = None;

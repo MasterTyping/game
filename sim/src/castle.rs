@@ -630,6 +630,7 @@ impl Level {
 /// 할 일 줄에 적을 다음 목표. 보스 방처럼 따로 적을 것이 없으면 `None`.
 pub fn goal(w: &World) -> Option<&'static str> {
     match w.place() {
+        Place::Hub => hub::goal(w),
         Place::Rooms => Some(rooms::goal(w)),
         _ => None,
     }

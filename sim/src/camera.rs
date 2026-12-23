@@ -40,6 +40,8 @@ pub enum View {
     Follow(Vec3),
     /// 옆 18m. 사람을 `at`을 지나는 한 면으로 살살 모은다.
     Side { dir: Vec3, at: Vec3 },
+    /// 뒤 24m에서 수평으로 본다. 높은 성의 앞면이 함께 보인다.
+    Far(Vec3),
     /// 26m 위에서 12도 기울여 본다.
     Top(Vec3),
     Fixed { eye: Vec3, target: Vec3 },
@@ -48,7 +50,7 @@ pub enum View {
 impl View {
     fn dir(self) -> Vec3 {
         match self {
-            View::Follow(dir) | View::Side { dir, .. } | View::Top(dir) => dir,
+            View::Follow(dir) | View::Side { dir, .. } | View::Far(dir) | View::Top(dir) => dir,
             View::Fixed { eye, target } => (target - eye).with_y(0.0).normalize(),
         }
     }
@@ -58,6 +60,7 @@ impl View {
         match self {
             View::Follow(dir) => [focus - dir * 14.0 + Vec3::Y * 5.0, focus + dir * 5.0 + Vec3::Y * 0.5],
             View::Side { dir, .. } => [focus - dir * 18.0 + Vec3::Y * 2.5, focus + Vec3::Y * 1.5],
+            View::Far(dir) => [focus - dir * 24.0 + Vec3::Y * 7.0, focus + Vec3::Y * 6.5],
             View::Top(dir) => {
                 let (back, up) = 12f32.to_radians().sin_cos();
                 [focus + (Vec3::Y * up - dir * back) * 26.0, focus]
