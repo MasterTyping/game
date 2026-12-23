@@ -237,18 +237,30 @@ mod tests {
     /// 어느 순간에 끊어도 이어서 끝낼 수 있어야 한다.
     #[test]
     fn no_save_leaves_you_stuck() {
+        const MOMENTS: u32 = 24;
         let mut stuck = vec![];
         for players in [1, 2] {
-            let mut w = garden();
-            (0..players).for_each(|i| w.join(i));
+            let start = || {
+                let mut w = garden();
+                (0..players).for_each(|i| w.join(i));
+                w
+            };
+            let mut whole = start();
+            while whole.finished.is_none() {
+                assert!(whole.time() < 60 * 1200, "{players}인 완주 실패");
+                whole.step([whole.bot(0), whole.bot(1)]);
+            }
+            let (whole, gap) = (whole.time(), whole.time() / MOMENTS);
+            let mut w = start();
             for step in 0.. {
                 if w.finished.is_some() {
                     break;
                 }
-                if step % 30 == 0 {
+                // 층이 길어져도 처음부터 끝까지 고르게 끊는다.
+                if step % gap == 0 {
                     let mut again = reload(&w);
                     (0..players).for_each(|i| again.join(i));
-                    let mut left = 60 * 240;
+                    let mut left = whole + 60 * 60;
                     while again.finished.is_none() && left > 0 {
                         again.step([again.bot(0), again.bot(1)]);
                         left -= 1;
