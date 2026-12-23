@@ -1,6 +1,6 @@
 //! 보스전의 공통 규칙. 공격 순서는 층마다 `clock.rs` 같은 파일의 `attack`이 정한다.
 
-use glam::{Vec2, Vec3};
+use glam::{Quat, Vec2, Vec3};
 
 use crate::castle::Place;
 use crate::rpg::{Element, Event};
@@ -20,12 +20,14 @@ const WAKE_TICKS: u32 = 90;
 /// 지키는 중에 받는 피해의 비율. 0이 아니라서 장치를 풀지 못해도 언젠가는 이긴다.
 const GUARDED: f32 = 0.25;
 /// 단계가 바뀔 때 다치지 않는 틱.
-const TURN_TICKS: u32 = 80;
+pub(crate) const TURN_TICKS: u32 = 80;
 /// 물건이 보스에게 날아가는 빠르기와, 맞은 보스가 비틀거리는 틱.
 const FLING_SPEED: f32 = 22.0;
 const FLING_DAZE: u32 = 70;
 /// 한 번 건드린 물건을 다시 건드릴 때까지의 틱.
 const PROP_REST: u32 = 12;
+/// 붙들린 동안과 풀려난 직후 다치지 않는 틱. 피할 수 없는 때에 맞지 않게 한다. 깜박이면 붙들린 모습이 안 보이므로 몸이 보이는 값으로 둔다.
+const HELD_GRACE: u32 = 26;
 const REWARD: (u32, u32) = (120, 10);
 const ROCK_HEIGHT: f32 = 14.0;
 const ROCK_SPEED: f32 = 26.0;
@@ -127,6 +129,23 @@ impl PropKind {
     pub fn hooks(self) -> bool {
         matches!(self, PropKind::Bomb | PropKind::Mirror)
     }
+
+    /// 걸어서는 지나갈 수 없는지.
+    fn solid(self) -> bool {
+        matches!(self, PropKind::Pillar | PropKind::Mirror)
+    }
+}
+
+impl Prop {
+    /// 방울이 알아서 겨누는지.
+    fn lures(&self) -> bool {
+        match self.kind {
+            PropKind::Mirror => self.down == 0,
+            PropKind::Double => self.hp > 0.0,
+            PropKind::Bud => self.holds.is_some(),
+            _ => false,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -158,6 +177,11 @@ impl Hazard {
     /// 떨어지는 것이 바닥에서 떠 있는 높이.
     pub fn height(&self) -> f32 {
         ROCK_HEIGHT - self.ticks.saturating_sub(self.life) as f32 * DT * ROCK_SPEED
+    }
+
+    /// 이번 틱에 바닥에 닿는다.
+    pub(crate) fn lands(&self) -> bool {
+        self.height() <= DT * ROCK_SPEED
     }
 
     pub(crate) fn touches(&self, p: Vec3) -> bool {
@@ -422,6 +446,7 @@ impl World {
             self.strike_boss(SMASH, None, at);
         }
         self.step_props();
+        self.lure_shots();
     }
 
     /// 보스가 만든 물건을 움직이고, 닿은 사람을 층의 `touch`에 넘긴다.
@@ -450,7 +475,17 @@ impl World {
         for p in &floor.props {
             if let Some(p) = p.holds.and_then(|i| self.players[i].as_mut()).filter(|p| p.active()) {
                 p.stun = p.stun.max(2);
+                p.invulnerable = p.invulnerable.max(HELD_GRACE);
                 (p.vel.x, p.vel.z) = (0.0, 0.0);
+            }
+        }
+        for p in self.players.iter_mut().flatten().filter(|p| p.active() && p.dash == 0 && p.hook.is_none()) {
+            for q in floor.props.iter().filter(|q| q.kind.solid() && q.flung.is_none()) {
+                let to = p.pos - q.pos;
+                let deep = q.size * 0.6 + RADIUS - to.with_y(0.0).length();
+                if deep > 0.0 && to.y < q.size + RADIUS {
+                    p.pos += to.with_y(0.0).normalize_or(-p.facing) * deep;
+                }
             }
         }
         let mut touches = vec![];
@@ -537,11 +572,33 @@ impl World {
 
     /// 방울이 물건에 맞았으면 `true`.
     pub(crate) fn shoot_prop(&mut self, at: Vec3, radius: f32, damage: f32, element: Option<Element>, who: usize) -> bool {
-        // 발판은 방울이 지나간다.
-        let hit = |p: &Prop| p.kind != PropKind::Plate && p.life > 0 && p.flung.is_none() && p.pos.distance(at) < p.size + radius;
+        // 발판과 아직 아무도 물지 않은 꽃봉오리는 방울이 지나간다.
+        let open = |p: &Prop| p.kind == PropKind::Plate || p.kind == PropKind::Bud && p.holds.is_none();
+        let hit = |p: &Prop| !open(p) && p.life > 0 && p.flung.is_none() && p.pos.distance(at) < p.size + radius;
         let Some(n) = self.level.floor.as_ref().and_then(|f| f.props.iter().position(hit)) else { return false };
         self.touch(n, Touch::Bubble(damage, element), who);
         true
+    }
+
+    /// 보스보다 물건을 더 똑바로 보고 불었으면 방울을 물건으로 돌린다. `aim`은 물건을 모른다.
+    fn lure_shots(&mut self) {
+        let Some(floor) = self.level.floor.as_ref().filter(|f| f.props.iter().any(Prop::lures)) else { return };
+        let Some(boss) = floor.fighting() else { return };
+        let mut turns = vec![];
+        for (n, shot) in self.shots.iter().enumerate() {
+            // 적을 따라가는 방울은 도중에 보스 쪽으로 휘므로 계속 바로잡는다.
+            let (way, from) = match &self.players[shot.owner] {
+                Some(p) if shot.ticks == 0 => (p.facing, self.aim(shot.owner, shot.pos, p.facing)),
+                _ if shot.ticks > 0 && shot.bubble.homing > 0.0 => (shot.vel.normalize_or_zero(), shot.vel.normalize_or_zero()),
+                _ => continue,
+            };
+            let ahead = |at: Vec3| (at - shot.pos).with_y(0.0).normalize_or_zero().dot(way);
+            let near = floor.props.iter().filter(|p| p.lures()).map(|p| p.pos).max_by(|a, b| ahead(*a).total_cmp(&ahead(*b)));
+            if let Some(at) = near.filter(|&at| ahead(at) > crate::AIM_COS.max(ahead(boss.pos))) {
+                turns.push((n, Quat::from_rotation_arc(from, (at - shot.pos).normalize_or(from))));
+            }
+        }
+        turns.into_iter().for_each(|(n, turn)| self.shots[n].vel = turn * self.shots[n].vel);
     }
 
     /// 보스에게 피해를 준다. 막혔으면 `false`.
