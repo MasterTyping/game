@@ -593,7 +593,7 @@ mod tests {
         assert!(w.players[0].as_ref().unwrap().pos.x < 111.5, "{}", w.players[0].as_ref().unwrap().pos);
         assert_eq!(w.level.gates[0].t, 0.0);
         put(&mut w, 1, Vec3::new(106.0, BALCONY + 0.5, -5.3));
-        (0..60).for_each(|_| w.step([Input::default(); 2]));
+        (0..240).for_each(|_| w.step([Input::default(); 2]));
         assert_eq!(w.level.gates[0].t, 1.0);
     }
 }

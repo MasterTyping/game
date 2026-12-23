@@ -4,10 +4,12 @@ mod anim;
 mod clock;
 mod crystal;
 mod forms;
+mod fx;
 mod garden;
 mod heart;
 mod hud;
 mod models;
+mod post;
 mod render;
 mod ring;
 mod rooms;
@@ -35,7 +37,7 @@ use sim::castle::{PLACES, Place};
 use sim::level::Level;
 use sim::rpg::Event;
 use sim::story::{Scene, Speaker};
-use sim::{Choice, DT, Input, Player, State, World};
+use sim::{Choice, DT, Input, Player, STOMP_HIT, STOMP_TICKS, State, World};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::{ElementState, WindowEvent};
@@ -100,6 +102,8 @@ struct App {
     /// 시작 화면의 성.
     front: Vec<Instance>,
     demo: bool,
+    /// 규칙이 마지막으로 멈춘 틱과 멈춰 있던 길이. 대화하는 동안에도 폭죽은 끝까지 터진다.
+    held: Option<(u32, u32)>,
     /// 시연과 시험 코스는 저장하지 않는다.
     slot: Option<save::Slot>,
     settings: Settings,
@@ -298,7 +302,16 @@ impl App {
     fn tick(&mut self) {
         let before = Before::of(&self.world);
         self.world.calm = self.settings.calm;
+        let tick = self.world.tick;
         self.world.step([self.input(0), self.input(1)]);
+        if self.world.tick != tick {
+            // 층을 옮기면 시각이 처음으로 돌아갈 수 있다.
+            self.held = self.held.filter(|h| h.0 <= self.world.tick);
+        } else if let Some((at, ticks)) = &mut self.held && *at == tick {
+            *ticks += 1;
+        } else {
+            self.held = Some((tick, 1));
+        }
         self.hear(&before);
         self.record(&before);
         for (choice, by) in std::mem::take(&mut self.world.wishes) {
@@ -358,11 +371,13 @@ impl App {
     /// 그릴 것을 모은다. `t`는 두 틱 사이의 위치다.
     fn scene(&self, t: f32, size: Vec2) -> Frame {
         // 대화나 메뉴나 방 문으로 멈춘 동안 두 틱 사이를 오가며 떨리지 않게 한다.
+        let between = t;
         let t = if self.world.paused() { 1.0 } else { t };
+        // 카메라는 멈춘 동안에도 움직일 수 있다.
         // 혼자면 전체 화면, 둘이면 1P가 왼쪽 화면을 쓴다.
         let mut views: Vec<_> = (0..2)
             .filter(|&i| self.world.players[i].is_some())
-            .map(|i| self.world.prev_cameras[i].lerp(&self.world.cameras[i], t))
+            .map(|i| self.world.prev_cameras[i].lerp(&self.world.cameras[i], between))
             .map(|camera| (camera.eye(), camera.target()))
             .collect();
         if views.is_empty() {
@@ -385,7 +400,7 @@ impl App {
         }
         let time = (self.world.tick as f32 + t) * DT;
         let mut instances = self.scenery.clone();
-        let (actors, bones) = models::actors(&self.world, t, self.devices, &self.casts, &self.animators, &self.forms);
+        let (actors, bones) = models::actors(&self.world, t, self.devices, &self.casts, &self.animators, &self.forms, self.held);
         instances.extend(actors);
         if rescued {
             // 대화로 규칙이 멈춰도 공주는 손을 흔든다.
@@ -651,10 +666,12 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
     }
     // 멈춘 동안에는 지난 틱의 일이 그대로 남아 있으므로 다시 듣지 않는다.
     if now.tick == before.tick {
+        // 열리는 문을 비추는 동안에는 문만 움직인다.
+        heard.extend((now.gates > before.gates).then_some(Effect::Gate));
         return heard;
     }
     heard.extend(world.notices.iter().filter(|n| n.tick == now.tick).map(|n| match n.event {
-        Event::Pop(_) => Effect::Pop,
+        Event::Pop(_) | Event::Crash(_) => Effect::Pop,
         Event::Damage(_) => Effect::Hit,
         Event::Weak(_) => Effect::Weak,
         Event::Fanfare => Effect::Fanfare,
@@ -691,6 +708,8 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
         let changes = [
             (doubled, Effect::DoubleJump),
             (kicked, Effect::Kick),
+            // 구른 발이 땅에 닿는 소리
+            (new.ground.is_some() && new.stomp != old.stomp && new.stomp == STOMP_TICKS - STOMP_HIT, Effect::Land),
             (!doubled && !kicked && new.vel.y > 4.0 && new.vel.y - old.vel.y > 4.0, Effect::Jump),
             (new.ground.is_some() && old.ground.is_none() && old.vel.y < -6.0, Effect::Land),
             (new.dash > old.dash, Effect::Dash),
@@ -757,6 +776,7 @@ fn main() {
         scenery: models::scenery(&world.level, world.room()),
         world,
         demo,
+        held: None,
         slot,
         settings: Settings::load(),
         sound: None,

@@ -354,6 +354,8 @@ pub fn enemy(kind: EnemyKind) -> (f32, u32) {
 pub enum Event {
     /// 방울이 터졌다. 값은 방울의 반지름.
     Pop(f32),
+    /// 보스가 떨어뜨린 것이 바닥에 부딪쳤다. 값은 반지름.
+    Crash(f32),
     Damage(f32),
     /// 약점을 맞혔다.
     Weak(f32),

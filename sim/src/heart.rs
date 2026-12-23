@@ -714,10 +714,16 @@ mod tests {
     #[test]
     fn heart_can_be_finished_alone_and_together() {
         for players in [1, 2] {
-            let mut w = heart(players);
-            assert!(run(&mut w, 240), "{players}인 {}", at(&w));
-            println!("{players}인 {:.1}초, 추락 {}, 기절 {}", w.finished.unwrap() as f32 / 60.0, w.falls, w.faints);
-            assert!(w.faints < 4, "{}", w.faints);
+            // 한 번의 기절 수는 톱니와 만나는 박자에 따라 0에서 5까지 달라지므로 여러 박자의 평균을 본다.
+            let mut faints = 0;
+            for late in 0..8 {
+                let mut w = heart(players);
+                (w.tick, w.entered) = (late * 17, late * 17);
+                assert!(run(&mut w, 240), "{players}인 {}", at(&w));
+                println!("{players}인 {:.1}초, 추락 {}, 기절 {}", w.finished.unwrap() as f32 / 60.0, w.falls, w.faints);
+                faints += w.faints;
+            }
+            assert!(faints < 8 * 3, "{faints}");
         }
     }
 

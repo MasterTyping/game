@@ -291,14 +291,14 @@ impl World {
         let Some(floor) = &mut self.level.floor else { return };
         let mut struck = vec![];
         let blades: Vec<(Vec3, f32)> = floor.sharp(tick).collect();
-        let mut popped = vec![];
+        let mut crashed = vec![];
         for h in &mut floor.hazards {
             h.prev_pos = h.pos;
             h.pos += h.vel * DT;
             h.size += h.grow * DT;
             h.ticks += 1;
             if h.done() && h.kind == HazardKind::Rock {
-                popped.push(h.pos);
+                crashed.push((h.pos, h.size));
             }
         }
         for (i, p) in self.players.iter().enumerate() {
@@ -313,7 +313,7 @@ impl World {
         }
         floor.hazards.retain(|h| !h.done());
         struck.into_iter().for_each(|(i, at)| self.hurt(i, at));
-        popped.into_iter().for_each(|at| self.notify(Event::Pop(1.0), at));
+        crashed.into_iter().for_each(|(at, size)| self.notify(Event::Crash(size), at));
     }
 }
 

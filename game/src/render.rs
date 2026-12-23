@@ -9,6 +9,7 @@ use glam::{Mat4, Vec2, Vec3, Vec4};
 use wgpu::*;
 use winit::window::Window;
 
+use crate::post::{Glow, HDR, Post};
 use crate::shapes::{self, Meshes, Shape, TEXTURE_SIZE, Vertex};
 use crate::ui::{self, ATLAS_SIZE, Quad};
 
@@ -27,17 +28,23 @@ pub const BUBBLE: u32 = 9;
 /// 원소의 옷을 입는 캐릭터. `Instance::form`에 옷과 연출의 진행을 담는다.
 pub const HERO: u32 = 10;
 pub const FLAME: u32 = 11;
+/// 이글거리는 힘. 보스의 공격처럼 닿으면 위험한 것에 쓴다.
+pub const ENERGY: u32 = 12;
 // 여기부터는 빛이다. 깊이를 적지 않고 앞뒤 면을 모두 그린다. 색의 w는 세기다.
 /// 몸을 부풀린 껍질.
-pub const AURA: u32 = 12;
-pub const RIBBON: u32 = 13;
-pub const PILLAR: u32 = 14;
+pub const AURA: u32 = 13;
+pub const RIBBON: u32 = 14;
+pub const PILLAR: u32 = 15;
 /// 윗면에 그리는 마법진.
-pub const RUNE: u32 = 15;
+pub const RUNE: u32 = 16;
 /// 늘 카메라를 보는 작은 그림.
-pub const SPRITE: u32 = 16;
+pub const SPRITE: u32 = 17;
 /// 얇고 비치는 것. 물의 지느러미와 바람의 목도리다.
-pub const FIN: u32 = 17;
+pub const FIN: u32 = 18;
+/// 문 안의 소용돌이. 상자의 앞면(+z)에 그린다.
+pub const VORTEX: u32 = 19;
+/// 날아가는 것의 꼬리. 원뿔의 뾰족한 끝이 뒤다.
+pub const TRAIL: u32 = 20;
 
 /// 해가 있는 방향.
 const SUN: Vec3 = Vec3::new(0.42, 0.80, 0.43);
@@ -77,9 +84,9 @@ pub struct Instance {
 }
 
 impl Instance {
-    /// 그리는 순서. 불투명한 것은 도형끼리 모으고, 반투명한 것과 빛은 넣은 순서대로 뒤에 그린다.
+    /// 그리는 순서. 불투명한 것은 도형끼리 모으고, 반투명한 것과 빛은 넣은 순서대로 뒤에 그린다. 문의 소용돌이는 앞의 방울을 덮지 않게 반투명한 것과 함께 그린다.
     pub fn order(&self) -> (u32, u32) {
-        if self.material >= AURA { (2, 0) } else if self.color.w < 1.0 { (1, 0) } else { (0, self.shape) }
+        if self.material >= AURA && self.material != VORTEX { (2, 0) } else if self.color.w < 1.0 || self.material == VORTEX { (1, 0) } else { (0, self.shape) }
     }
 }
 
@@ -136,6 +143,8 @@ pub struct Renderer {
     bones: Buffer,
     color: TextureView,
     depth: TextureView,
+    post: Post,
+    glow: Glow,
     ui_pipeline: RenderPipeline,
     ui_group: BindGroup,
     ui_screen: Buffer,
@@ -247,7 +256,7 @@ impl Renderer {
                 entry_point: Some(fragment),
                 compilation_options: Default::default(),
                 targets: &[Some(ColorTargetState {
-                    format: config.format,
+                    format: HDR,
                     blend: Some(blend),
                     write_mask: ColorWrites::ALL,
                 })],
@@ -327,6 +336,8 @@ impl Renderer {
             View { scene, shadow, shadow_group, main_group, clear_group, light_group }
         });
         let (color, depth) = targets(&device, &config);
+        let post = Post::new(&device, config.format);
+        let glow = post.glow(&device, config.width, config.height);
 
         let ui_shader = device.create_shader_module(include_wgsl!("ui.wgsl"));
         let ui_pipeline = device.create_render_pipeline(&RenderPipelineDescriptor {
@@ -419,6 +430,8 @@ impl Renderer {
             bones,
             color,
             depth,
+            post,
+            glow,
             ui_pipeline,
             ui_group,
             ui_screen,
@@ -443,6 +456,7 @@ impl Renderer {
             surface.configure(&self.device, &self.config);
         }
         (self.color, self.depth) = targets(&self.device, &self.config);
+        self.glow = self.post.glow(&self.device, width, height);
     }
 
     /// 창에 그린다. 그릴 수 없는 상태면 `false`.
@@ -547,7 +561,7 @@ impl Renderer {
                 color_attachments: &[Some(RenderPassColorAttachment {
                     view: &self.color,
                     depth_slice: None,
-                    resolve_target: Some(screen),
+                    resolve_target: Some(&self.glow.scene),
                     ops: Operations {
                         load: LoadOp::Clear(Color::BLACK),
                         store: StoreOp::Discard,
@@ -560,7 +574,7 @@ impl Renderer {
                 }),
                 ..Default::default()
             });
-            for ((view, (at, size)), &(eye, target)) in self.views.iter().zip(rects).zip(views) {
+            for ((view, &(at, size)), &(eye, target)) in self.views.iter().zip(&rects).zip(views) {
                 pass.set_viewport(at.x, at.y, size.x, size.y, 0.0, 1.0);
                 let lens = view_proj(eye, target, size);
                 pass.set_pipeline(&self.pipeline);
@@ -574,6 +588,7 @@ impl Renderer {
                 self.draw_shapes(&mut pass, instances, lights..instances.len(), lens);
             }
         }
+        self.post.draw(&mut encoder, &self.glow, screen, &rects, self.size());
         self.draw_ui(&mut encoder, screen, &ui[..ui.len().min(MAX_QUADS)]);
         encoder
     }
@@ -712,7 +727,7 @@ fn upload(device: &Device, queue: &Queue, textures: Vec<image::RgbaImage>, side:
 
 fn targets(device: &Device, config: &SurfaceConfiguration) -> (TextureView, TextureView) {
     let make = |format| target(device, config.width, config.height, SAMPLES, format, TextureUsages::RENDER_ATTACHMENT);
-    (make(config.format), make(DEPTH))
+    (make(HDR), make(DEPTH))
 }
 
 fn target(

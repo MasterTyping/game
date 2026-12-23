@@ -93,6 +93,11 @@ pub(crate) fn pack(element: Option<Element>, kind: u32, seed: u32, part: f32) ->
     code(element) | kind << 4 | (seed & 255) << 8 | ((part.clamp(0.0, 1.0) * 65535.0) as u32) << 16
 }
 
+/// 원소 대신 `Instance::color`의 색으로 빛나게 한다.
+pub(crate) fn tinted(kind: u32, seed: u32, part: f32) -> u32 {
+    5 | pack(None, kind, seed, part)
+}
+
 /// 0에서 1로 부드럽게 오른다.
 fn ease(from: f32, to: f32, at: f32) -> f32 {
     let t = ((at - from) / (to - from)).clamp(0.0, 1.0);
