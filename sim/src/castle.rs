@@ -631,6 +631,7 @@ impl Level {
 pub fn goal(w: &World) -> Option<&'static str> {
     match w.place() {
         Place::Rooms => Some(rooms::goal(w)),
+        Place::Heart => heart::goal(w),
         _ => None,
     }
 }
