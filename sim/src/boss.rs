@@ -28,7 +28,7 @@ const FLING_DAZE: u32 = 70;
 const PROP_REST: u32 = 12;
 const REWARD: (u32, u32) = (120, 10);
 const ROCK_HEIGHT: f32 = 14.0;
-const ROCK_SPEED: f32 = 26.0;
+pub(crate) const ROCK_SPEED: f32 = 26.0;
 /// 바닥을 훑는 고리는 이보다 높이 뛰면 피한다.
 const RING_HEIGHT: f32 = 1.1;
 const RING_WIDTH: f32 = 0.55;
@@ -369,6 +369,10 @@ impl World {
                 floor.hazards.clear();
                 floor.props.clear();
             }
+            if boss.dazed == 1 {
+                // 하던 공격을 처음부터 다시 해서 예고 없이 이어지지 않게 한다.
+                boss.ticks = 0;
+            }
             boss.dazed = boss.dazed.saturating_sub(1);
             let mut arena = Arena { prey, hazards: &mut floor.hazards, props: &mut floor.props, solo, push: Vec3::ZERO, west, east };
             if boss.dazed == 0 {
@@ -401,9 +405,14 @@ impl World {
         }
         let at = boss.pos;
         floor.boss = Some(boss);
-        for p in self.players.iter_mut().flatten().filter(|p| p.active() && p.ground.is_some() && p.pos.x > west + 1.0 && p.pos.x < east - 1.0) {
-            // 벽을 뚫지 않게 속도로 민다. 땅에서는 마찰이 크므로 매 틱 더한다.
-            p.vel += push * DT * 8.0;
+        let (dir, speed) = (push.normalize_or_zero(), push.length());
+        for p in self.players.iter_mut().flatten().filter(|p| speed > 0.0 && p.active() && p.ground.is_some() && p.pos.x > west && p.pos.x < east) {
+            // 벽을 뚫지 않게 속도로 민다. 땅에서는 마찰이 크므로 매 틱 더하되 `push`보다 빨라지지 않는다.
+            if p.pos.x > west + 1.0 && p.pos.x < east - 1.0 {
+                p.vel += dir * (speed * DT * 8.0).min((speed - p.vel.dot(dir)).max(0.0));
+            }
+            // 바람에 등을 돌리지 않고, 버티면서도 겨눈 쪽을 쏠 수 있게 한다.
+            p.facing = p.wish.normalize_or(-dir);
         }
         if woke {
             self.tell(Scene::Boss(self.place()));
