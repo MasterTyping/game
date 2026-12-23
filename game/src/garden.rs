@@ -1,7 +1,7 @@
 //! 바람의 정원과 안뜰, 두 곳에 있는 모리의 상점, 보스 팔랑.
 
 use glam::{Quat, Vec3};
-use sim::boss::Boss;
+use sim::boss::{Boss, Prop};
 use sim::castle::Floor;
 use sim::garden::act;
 
@@ -56,6 +56,11 @@ pub fn hub(out: &mut Vec<Instance>, floor: &Floor) {
             rig.part(Ball, [side, 1.8, -0.2], [0.5; 3], theme(door.to).cloths[1]);
         }
     }
+}
+
+/// 보스가 만든 물건.
+pub fn prop(out: &mut Vec<Instance>, p: &Prop, at: Vec3, _time: f32) {
+    Rig::new(out, at, Quat::IDENTITY).turned(Pinwheel, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(p.size), Vec3::ONE);
 }
 
 /// 바람개비 허수아비 팔랑.

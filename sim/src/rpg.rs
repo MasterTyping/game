@@ -357,6 +357,10 @@ pub enum Event {
     Damage(f32),
     /// 약점을 맞혔다.
     Weak(f32),
+    /// 보스가 지키는 중이라 거의 듣지 않는다.
+    Guarded,
+    /// 보스를 지키던 장치가 무너졌다.
+    Broken,
     /// 보스가 쓰러졌다.
     Fanfare,
     Hurt(f32),

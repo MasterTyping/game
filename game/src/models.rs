@@ -2,7 +2,7 @@
 
 use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
 use sim::ball::BALL_WARNING;
-use sim::boss::{Boss, HazardKind};
+use sim::boss::{Boss, HazardKind, PropKind};
 use sim::castle::{self, Floor, Place};
 use sim::story::{Scene, Speaker};
 use sim::rpg::{Element, Event, FAN, HOPPER, Skill, Ware};
@@ -629,6 +629,15 @@ fn dangers(out: &mut Vec<Instance>, world: &World, floor: &Floor, t: f32, time: 
             }
         }
     }
+    for prop in &floor.props {
+        let at = prop.prev_pos.lerp(prop.pos, t);
+        shadow(out, world, at, prop.size * 1.6);
+        match prop.kind {
+            PropKind::Bale | PropKind::Pinwheel => garden::prop(out, prop, at, time),
+            PropKind::Bomb | PropKind::Plate | PropKind::Gear => clock::prop(out, prop, at, time),
+            PropKind::Pillar | PropKind::Mirror | PropKind::Double | PropKind::Bud => crystal::prop(out, prop, at, time),
+        }
+    }
     // 진 뒤에도 할 말이 남아 있으면 서 있다. 원소 도둑은 출구까지 함께하고, 거기서는 공주 곁에 그린다.
     let staying = floor.place == Place::Heart && world.finished.is_none() || world.talk.as_ref().is_some_and(|t| matches!(t.scene, Scene::Won(_)));
     if let Some(boss) = floor.boss.as_ref().filter(|b| b.hp > 0.0 || staying) {
@@ -639,6 +648,21 @@ fn dangers(out: &mut Vec<Instance>, world: &World, floor: &Floor, t: f32, time: 
             Place::Clock => clock::boss(out, boss, at, time),
             Place::Crystal => crystal::boss(out, boss, at, time),
             Place::Heart => heart::boss(out, boss, at, time),
+        }
+        if boss.guard && boss.hp > 0.0 {
+            // 지키는 동안 도는 두 겹의 고리
+            for (n, tilt) in [0.35_f32, -0.35].into_iter().enumerate() {
+                let turn = Quat::from_rotation_y(time * (1.6 - 3.2 * n as f32)) * Quat::from_rotation_x(tilt);
+                let wide = boss.radius * 3.0;
+                out.push(instance(Ring, at, turn, Vec3::new(wide, 1.6, wide), hex(0xcdb8ff).extend(1.0), GLOW));
+            }
+        }
+        if boss.dazed > 0 && boss.hp > 0.0 {
+            for n in 0..4 {
+                let (s, c) = (time * 4.0 + n as f32 * FRAC_PI_2).sin_cos();
+                let star = at + Vec3::new(c * boss.radius * 0.8, boss.radius + 0.7, s * boss.radius * 0.8);
+                out.push(instance(Ball, star, Quat::IDENTITY, Vec3::splat(0.26), hex(0xffe27a).extend(1.0), GLOW));
+            }
         }
     }
 }

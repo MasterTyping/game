@@ -1381,6 +1381,7 @@ impl World {
             self.notify(event, at);
         }
         if landed {
+            self.pound_props(pos, POUND_RADIUS, i);
             for e in 0..self.level.enemies.len() {
                 if self.level.enemies[e].pos.distance(pos) < POUND_RADIUS {
                     self.strike(e, rpg::SMASH, false);
@@ -1456,6 +1457,7 @@ impl World {
             .iter()
             .filter(|h| h.group.is_none_or(|g| level.group_on(g, self.tick)))
             .map(|h| h.pos)
+            .chain(level.floor.iter().flat_map(|f| &f.props).filter(|p| p.kind.hooks() && p.flung.is_none()).map(|p| p.pos))
             .filter(|&h| level.shared(level.progress(h)) || level.lane_of(h) == level.lane_of(from))
             .filter(|&h| {
                 let to = h - from;
@@ -1751,6 +1753,10 @@ impl World {
                     self.notify(Event::Pop(bubble.radius), at);
                     return false;
                 }
+            }
+            if self.shoot_prop(at, bubble.radius, shot.damage, bubble.element, shot.owner) {
+                self.notify(Event::Pop(bubble.radius), at);
+                return false;
             }
             if self.treat(at, &bubble) {
                 self.notify(Event::Pop(bubble.radius), at);

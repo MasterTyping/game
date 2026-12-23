@@ -2,7 +2,7 @@
 
 use glam::{Mat4, Quat, Vec3};
 use sim::DT;
-use sim::boss::Boss;
+use sim::boss::{Boss, Prop};
 use sim::castle::Floor;
 use sim::clock::{EDGES, STAND, TOWER, act, wound};
 use std::f32::consts::{FRAC_PI_2, TAU};
@@ -223,6 +223,11 @@ pub fn decor(out: &mut Vec<Instance>, floor: &Floor) {
         let long = if i % 3 == 0 { 1.6 } else { 0.8 };
         rig.turned(Box, middle + turn * v(4.3, 0.03, 0.0), turn, v(long, 0.05, 0.35), hex(COPPER));
     }
+}
+
+/// 보스가 만든 물건.
+pub fn prop(out: &mut Vec<Instance>, p: &Prop, at: Vec3, _time: f32) {
+    Rig::new(out, at, Quat::IDENTITY).turned(Gear, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(p.size), Vec3::ONE);
 }
 
 /// 태엽 두꺼비 째깍.

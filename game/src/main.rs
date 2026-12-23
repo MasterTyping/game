@@ -657,6 +657,8 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
         Event::Pop(_) => Effect::Pop,
         Event::Damage(_) => Effect::Hit,
         Event::Weak(_) => Effect::Weak,
+        Event::Guarded => Effect::Locked,
+        Event::Broken => Effect::Fanfare,
         Event::Fanfare => Effect::Fanfare,
         Event::Hurt(_) => Effect::Hurt,
         Event::Heal(_) => Effect::Heal,
@@ -738,7 +740,12 @@ fn main() {
         (0..sim::rpg::WEAPONS.len()).for_each(|w| world.party.own(w));
         world.heroes.iter_mut().for_each(|h| h.weapon = wand);
     }
-    let slot = if wand.is_some() || demo || asked().is_some() || world.place() == Place::Rooms || world.level.floor.is_none() { None } else { save::Slot::open(&mut world) };
+    // 확인용. `--boss`나 `--boss=2`: `--place`의 보스 방에서, 적은 단계부터 시작한다.
+    let boss = std::env::args().find_map(|a| if a == "--boss" { Some(1) } else { a.strip_prefix("--boss=")?.parse::<usize>().ok() });
+    if let Some(phase) = boss {
+        world.face_boss(phase.saturating_sub(1));
+    }
+    let slot = if wand.is_some() || boss.is_some() || demo || asked().is_some() || world.place() == Place::Rooms || world.level.floor.is_none() { None } else { save::Slot::open(&mut world) };
     let casts = [(shapes::ONE, shapes::CAT), (shapes::TWO, shapes::BIRD)].map(|(kid, beast)| Cast { kid: Skeleton::load(kid), beast: Skeleton::load(beast) });
     let mut app = App {
         animators: std::array::from_fn(|i| Animator::new(&casts[i])),

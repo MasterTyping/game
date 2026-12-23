@@ -3,7 +3,7 @@
 use glam::{Quat, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
-use crate::boss::{Boss, Hazard};
+use crate::boss::{Boss, Hazard, Prop};
 use crate::camera::{View, Zone};
 use crate::chat::Folk;
 use crate::level::{Block, Course, Gate, Level, Look, Switch, SwitchKind};
@@ -139,6 +139,8 @@ pub struct Floor {
     pub folks: Vec<Folk>,
     pub boss: Option<Boss>,
     pub hazards: Vec<Hazard>,
+    /// 보스가 만든, 건드릴 수 있는 물건.
+    pub props: Vec<Prop>,
 }
 
 #[derive(Clone, Debug)]
@@ -540,6 +542,7 @@ impl Level {
             folks: vec![],
             boss: None,
             hazards: vec![],
+            props: vec![],
         });
         l
     }
@@ -781,7 +784,7 @@ mod tests {
             let mut w = World::new(Level::of(Place::Garden));
             w.join(0);
             let floor = w.level.floor_mut();
-            let mut arena = crate::boss::Arena { prey: vec![], hazards: &mut floor.hazards, west: 0.0, east: 20.0 };
+            let mut arena = crate::boss::Arena { prey: vec![], hazards: &mut floor.hazards, props: &mut floor.props, solo: true, push: Vec3::ZERO, west: 0.0, east: 20.0 };
             arena.ring(Vec3::new(10.0, 0.0, 0.0), 8.0);
             w.level.enemies.clear();
             w.players[0].as_mut().unwrap().pos = Vec3::new(5.0, 0.5, 0.0);

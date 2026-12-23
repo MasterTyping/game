@@ -4,7 +4,7 @@
 
 use glam::{Vec2, Vec3};
 
-use crate::boss::{Arena, Boss};
+use crate::boss::{Arena, Boss, Prop, Touch};
 use crate::castle::{Blade, DEPTH, Floor, Place, Wind, sees_enemy, walk};
 use crate::level::{Block, EnemyKind, Gate, Hook, Lesson, Level, Look, Sign, SwitchKind};
 use crate::rpg::{Element, Skill};
@@ -311,6 +311,21 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
             }
         }
     }
+}
+
+/// 물건을 건드렸을 때. 건드린 사람이 다치면 `true`.
+pub(crate) fn touch(_b: &mut Boss, _a: &mut Arena, _n: usize, _how: Touch, _who: usize) -> bool {
+    false
+}
+
+/// 자동 입력이 싸우며 풀 장치. 갈 자리와, 그쪽으로 쏘기만 하면 되는지.
+pub(crate) fn aid(_w: &World, _i: usize, _boss: &Boss) -> Option<(Vec3, bool)> {
+    None
+}
+
+/// 지금 해야 할 일. 화면 아래에 뜬다.
+pub(crate) fn hint(_b: &Boss, _props: &[Prop]) -> Option<&'static str> {
+    None
 }
 
 /// 움직이는 발판의 윗면 가운데.

@@ -1,7 +1,7 @@
 //! 수정 온실의 장식과 보스 반짝.
 
 use glam::{Mat4, Quat, Vec3};
-use sim::boss::Boss;
+use sim::boss::{Boss, Prop};
 use sim::castle::{Floor, WALL_HEIGHT};
 use sim::crystal::{BEDS, PITS, act, blink, spot};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -171,6 +171,11 @@ pub fn alive(out: &mut Vec<Instance>, time: f32) {
             rig.turned(Ball, at + wing, flap, Vec3::new(0.4, 0.05, 0.5), hex(GEMS[i % 4]));
         }
     }
+}
+
+/// 보스가 만든 물건.
+pub fn prop(out: &mut Vec<Instance>, p: &Prop, at: Vec3, _time: f32) {
+    Rig::new(out, at, Quat::IDENTITY).turned(Bloom, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(p.size), Vec3::ONE);
 }
 
 /// 수정꽃 여왕 반짝. 손거울을 놓지 않고, 사라질 때는 꽃잎을 오므린다.
