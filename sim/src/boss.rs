@@ -59,6 +59,8 @@ pub struct Boss {
     pub guard: bool,
     /// 비틀거리는 남은 틱. 움직이지 못하고 피해를 두 배로 받는다.
     pub dazed: u32,
+    /// 사슬로 보스를 붙든 발판의 자리. 그림이 사슬을 잇는다.
+    pub chain: Option<Vec3>,
 }
 
 /// 보스가 만든 물건. 무엇으로 건드리면 어떻게 되는지는 층마다 `touch`가 정한다.
@@ -253,6 +255,7 @@ impl Boss {
             phase: 0,
             guard: false,
             dazed: 0,
+            chain: None,
         }
     }
 
@@ -351,6 +354,7 @@ impl World {
         let mut woke = false;
         let mut touched = vec![];
         let mut smashed = false;
+        let mut broke = false;
         let mut push = Vec3::ZERO;
         if boss.hp > 0.0 && !prey.is_empty() {
             if !boss.awake {
@@ -374,13 +378,16 @@ impl World {
             if boss.dazed == 0 {
                 boss.ticks += 1;
             }
+            let dazed = boss.dazed;
             match boss.kind {
-                _ if boss.dazed > 0 => {}
+                Place::Clock if dazed > 0 => clock::slump(&mut boss),
+                _ if dazed > 0 => {}
                 Place::Garden => garden::attack(&mut boss, &mut arena),
                 Place::Clock => clock::attack(&mut boss, &mut arena),
                 Place::Crystal => crystal::attack(&mut boss, &mut arena),
                 Place::Heart | Place::Hub | Place::Rooms => heart::attack(&mut boss, &mut arena),
             }
+            broke = boss.dazed > dazed;
             push = arena.push;
             for (i, p) in active().filter(|(_, p)| p.pos.distance(boss.pos) < boss.radius + RADIUS) {
                 if p.dash > 0 && p.special == Special::Glide {
@@ -404,6 +411,9 @@ impl World {
         for p in self.players.iter_mut().flatten().filter(|p| p.active() && p.ground.is_some() && p.pos.x > west + 1.0 && p.pos.x < east - 1.0) {
             // 벽을 뚫지 않게 속도로 민다. 땅에서는 마찰이 크므로 매 틱 더한다.
             p.vel += push * DT * 8.0;
+        }
+        if broke {
+            self.notify(Event::Broken, at + Vec3::Y);
         }
         if woke {
             self.tell(Scene::Boss(self.place()));
