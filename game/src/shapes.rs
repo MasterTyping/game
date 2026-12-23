@@ -235,8 +235,11 @@ const BOSSES: [(Shape, &str); 27] = [
     (Shape::PrincessArm, "PrincessArm"),
 ];
 
+/// 층 하나의 소품 파일과, 그 안의 모형 열여섯.
+type Kit = (&'static [u8], [(Shape, &'static str); 16]);
+
 /// `BOSSES`에 이어지는 소품. 층마다 GLB 하나다.
-pub const DRESSING: [(&[u8], [(Shape, &str); 16]); 4] = [
+pub const DRESSING: [Kit; 4] = [
     (include_bytes!("../assets/dressing/garden.glb"), [
         (Shape::OakTree, "OakTree"),
         (Shape::Shrub, "Shrub"),
