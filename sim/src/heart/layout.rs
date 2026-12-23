@@ -101,7 +101,7 @@ pub(crate) fn level() -> Level {
         ((v(INVERT + 6.0, 0.0, -4.6), Vec3::Z), (v(RING + 34.0, 0.0, 23.4), Vec3::Z), None),
         ((v(RING + 34.0, 0.0, -32.6), Vec3::Z), (v(MEMORY + 5.0, 0.0, -5.6), Vec3::Z), Some(MEET)),
         ((v(OLD + 125.0, 0.0, -5.6), Vec3::Z), (v(EYE + 1.8, TOP, 20.0), Vec3::X), None),
-        ((v(EYE + 6.0, 0.0, -7.0), Vec3::NEG_Z), (v(WAY + 1.8, 0.0, 0.0), Vec3::X), None),
+        ((v(EYE + 6.0, 0.0, -7.0), Vec3::NEG_Z), (v(WAY + 5.0, 0.0, -6.6), Vec3::Z), None),
         ((v(WAY + 427.6, 0.0, 0.0), Vec3::NEG_X), (v(ARENA + 1.0, 0.0, 0.0), Vec3::X), None),
     ] {
         l.passage([from, to], None, group);
@@ -145,14 +145,14 @@ fn curtain(l: &mut Level, foot: Vec3, along: Vec3, [wide, high]: [f32; 2]) {
     });
 }
 
-/// 바닥이 `y`인 길을 가로막는 벽과 가운데에 난 문. 남쪽은 카메라를 가리지 않게 낮다.
-fn doorway(l: &mut Level, x: f32, [north, south]: [f32; 2], y: f32, high: f32) {
+/// 바닥이 `y`인 길을 가로막는 벽과 가운데에 난 문. 남쪽은 카메라를 가리지 않게 낮다. `beam`은 문 위의 들보로, 뒤에서 따라가는 곳에서는 보이지 않게 한다.
+fn doorway(l: &mut Level, x: f32, [north, south]: [f32; 2], y: f32, high: f32, beam: Look) {
     let v = Vec3::new;
     let middle = (north + south) / 2.0;
     let (a, b) = (x - 0.5, x + 0.5);
     let base = if y > 0.0 { y } else { -2.0 };
     l.wall(v(a, base, north), v(b, y + high, middle - 2.0), Look::Prop);
-    l.wall(v(a, y + DOOR_HEIGHT, middle - 2.0), v(b, y + DOOR_HEIGHT + 0.7, middle + 2.0), Look::Prop);
+    l.wall(v(a, y + DOOR_HEIGHT, middle - 2.0), v(b, y + DOOR_HEIGHT + 0.7, middle + 2.0), beam);
     l.wall(v(a, base, middle + 2.0), v(b, y + HEDGE, south), Look::Hedge);
     unseen(l, v(a, y + high, north), v(b, SKY, middle - 2.0));
     unseen(l, v(a, y + DOOR_HEIGHT + 0.7, middle - 2.0), v(b, SKY, middle + 2.0));
@@ -200,7 +200,7 @@ fn court(l: &mut Level) {
     l.ground([COURT + 47.0, COURT + 112.0], DEEP);
     l.fence(SPANS[0], DEEP, [10.0, 10.0, 2.0, HEDGE]);
     // 먹구름 문. 씨앗 둘을 키우면 숨은 다락에 오른다.
-    doorway(l, COURT + 22.0, DEEP, 0.0, 10.0);
+    doorway(l, COURT + 22.0, DEEP, 0.0, 10.0, Look::Prop);
     sealed(l, COURT + 22.0, 0.0, 0.0, Element::Wind);
     l.wall(v(9.6, LOFT - 0.6, north), v(15.4, LOFT, -3.8), Look::Prop);
     seed(l, v(4.8, 1.35, -4.8));
@@ -218,7 +218,7 @@ fn court(l: &mut Level) {
     isle(l, [COURT + 54.0, COURT + 58.0], [-6.5, -2.0], TERRACE + 1.0);
     blade(l, v(76.0, TERRACE + 0.9, -7.0), v(76.0, TERRACE + 0.9, -2.0), 3.6, 0.0, 0.9);
     l.switches.push(bell(YARD, v(66.0, TERRACE + 2.2, -7.0), None));
-    doorway(l, COURT + 36.0, back, TERRACE, 6.0);
+    doorway(l, COURT + 36.0, back, TERRACE, 6.0, Look::Prop);
     unseen(l, v(35.5, TERRACE - 0.7, -1.0), v(36.5, SKY, south));
     sealed(l, COURT + 36.0, TERRACE, -4.5, Element::Fire);
     for (n, x) in [46.5, 42.0].into_iter().enumerate() {
@@ -260,7 +260,7 @@ fn hall(l: &mut Level) {
     l.ground(span(74.0, 91.0), arm);
     l.ground(span(104.0, 121.0), arm);
     for (x, element) in [(46.0, Element::Wind), (78.0, Element::Fire)] {
-        doorway(l, HALL + x, arm, 0.0, 7.0);
+        doorway(l, HALL + x, arm, 0.0, 7.0, Look::Prop);
         sealed(l, HALL + x, 0.0, 0.0, element);
         for [from, to] in [[north, arm[0]], [arm[1], south]] {
             unseen(l, v(x - 0.5, PIT, from), v(x + 0.5, SKY, to));
@@ -507,12 +507,12 @@ fn memory(l: &mut Level) {
     l.add_enemy(EnemyKind::Chaser, v(25.0, 0.6, 3.5), Vec3::Z);
     l.add_fruit(v(37.0, 0.8, 4.0), true);
     coins(l, v(29.5, 8.4, -3.0), Vec3::X * 1.4, 3);
-    doorway(l, MEMORY + 44.0, depth, 0.0, WALL_HEIGHT);
+    doorway(l, MEMORY + 44.0, depth, 0.0, WALL_HEIGHT, Look::Prop);
     bridge(l);
     towers(l);
     lanes(l);
     for x in [73.0, 100.0] {
-        doorway(l, OLD + x, depth, 0.0, WALL_HEIGHT);
+        doorway(l, OLD + x, depth, 0.0, WALL_HEIGHT, Look::Prop);
     }
     let old = |x: f32, y: f32, z: f32| Vec3::new(OLD + x, y, z);
     l.floor_mut().camps.extend([v(10.0, 0.0, 3.0), v(40.0, 0.0, 3.0), old(70.2, 0.0, 4.4), old(76.0, 0.0, 0.8), old(103.0, 0.0, -5.4), old(121.0, 0.0, 4.5)]);
@@ -734,7 +734,7 @@ fn way(l: &mut Level) {
 
     // 마지막 질주: 달리면서 대롱을 바꿔 쇠문과 먹구름을 연다.
     for (x, element) in [(316.0, Element::Fire), (338.0, Element::Wind)] {
-        doorway(l, WAY + x, DEEP, 0.0, 9.0);
+        doorway(l, WAY + x, DEEP, 0.0, 9.0, Look::Unseen);
         sealed(l, WAY + x, 0.0, 0.0, element);
     }
     for x in [358.5, 368.0] {
@@ -777,9 +777,11 @@ fn way(l: &mut Level) {
     }
     l.floor_mut().camps.extend([(9.0, 0.0, -3.0), (86.0, 0.0, 4.0), (112.0, 0.0, -5.0), (196.0, 0.0, 3.0), (243.0, 0.0, 3.0), (303.0, 0.0, 3.0), (345.0, 0.0, 4.0), (421.0, 0.0, 3.0)].map(|(x, y, z)| v(x, y, z)));
     let (low, high) = (|x: f32| v(x, -20.0, north), |x: f32| v(x, SKY, south));
-    l.zone(low(-1.0), high(187.0), View::Follow(Vec3::X));
-    l.zone(low(187.0), high(300.0), View::Side { dir: Vec3::NEG_Z, at: Vec3::ZERO });
-    l.zone(low(300.0), high(431.0), View::Follow(Vec3::X));
+    // 서쪽 벽에 붙어 서면 뒤에서 볼 자리가 없다. 들어선 곳은 남쪽에서 본다.
+    l.zone(low(-1.0), high(15.5), View::Follow(Vec3::NEG_Z));
+    l.zone(low(15.5), high(187.0), View::Follow(Vec3::X));
+    l.zone(low(187.0), high(312.0), View::Side { dir: Vec3::NEG_Z, at: Vec3::ZERO });
+    l.zone(low(312.0), high(431.0), View::Follow(Vec3::X));
 }
 
 /// 원소 도둑의 무대. 북쪽 벽을 헐고 들보만 남겨 폭풍이 보인다.
