@@ -3,6 +3,7 @@
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
+use crate::NOTICE_TICKS;
 use crate::castle::Place;
 use crate::level::EnemyKind;
 
@@ -27,6 +28,32 @@ pub enum Element {
     Fire,
     /// 씨앗을 발판으로 키운다.
     Water,
+}
+
+/// 배우는 능력. 예전 층에서는 모두 할 수 있고, 새 방에서는 `Party::skills`에 있는 것만 된다.
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
+pub enum Skill {
+    /// 거친 벽에서만 된다.
+    WallKick,
+    DoubleJump,
+    /// 구르기와 활공.
+    Beast,
+    Hook,
+    Dash,
+    Pound,
+}
+
+impl Skill {
+    pub fn name(self) -> &'static str {
+        match self {
+            Skill::WallKick => "벽차기",
+            Skill::DoubleJump => "2단 점프",
+            Skill::Beast => "변신",
+            Skill::Hook => "갈고리",
+            Skill::Dash => "대시",
+            Skill::Pound => "내려찍기",
+        }
+    }
 }
 
 /// 상점에서 파는 것.
@@ -235,11 +262,13 @@ pub struct Party {
     pub wares: Vec<Ware>,
     /// 보스를 이긴 층.
     pub cleared: Vec<Place>,
+    #[serde(default)]
+    pub skills: Vec<Skill>,
 }
 
 impl Default for Party {
     fn default() -> Self {
-        Self { level: 1, xp: 0, weapons: vec![0], purse: 0, wares: vec![], cleared: vec![] }
+        Self { level: 1, xp: 0, weapons: vec![0], purse: 0, wares: vec![], cleared: vec![], skills: vec![] }
     }
 }
 
@@ -324,6 +353,23 @@ pub enum Event {
     Bought,
     /// 이정표에 불이 들어왔다.
     Saved,
+    /// 아직 배우지 않은 능력의 버튼을 눌렀다.
+    Locked,
+    /// 매끈한 벽을 차려 했다.
+    Slip,
+    /// 적이 방울 속에서 잠들었다.
+    Sleep,
+    /// 공을 찼다.
+    Kick,
+    /// 구슬이 터지며 능력을 배웠다.
+    Learned(Skill),
+}
+
+impl Event {
+    /// 화면에 남아 있는 틱. 배운 능력은 이름을 읽을 틈을 더 준다.
+    pub fn ticks(self) -> u32 {
+        if matches!(self, Event::Learned(_)) { NOTICE_TICKS * 3 } else { NOTICE_TICKS }
+    }
 }
 
 #[derive(Clone, Debug)]

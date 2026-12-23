@@ -10,6 +10,7 @@ mod hud;
 mod models;
 mod render;
 mod ring;
+mod rooms;
 mod save;
 mod settings;
 mod shapes;
@@ -29,6 +30,7 @@ use render::{Frame, Instance, Renderer};
 use ui::Ui;
 use settings::Settings;
 use sound::{Effect, Sound, Track};
+use sim::ball::BALL_WARNING;
 use sim::castle::{PLACES, Place};
 use sim::level::Level;
 use sim::rpg::Event;
@@ -85,8 +87,11 @@ struct App {
     keys: HashSet<KeyCode>,
     devices: [Option<Device>; 2],
     world: World,
-    /// 움직이지 않는 배경과, 그 배경을 만든 층.
+    /// 움직이지 않는 배경과, 그 배경을 만든 층과 방.
     place: Place,
+    room: Option<usize>,
+    /// 이번 판에 불을 켠 이정표. 시험 방에서만 센다.
+    camps: Vec<usize>,
     scenery: Vec<Instance>,
     casts: [Cast; 2],
     animators: [Animator; 2],
@@ -292,8 +297,10 @@ impl App {
     /// 규칙을 한 틱 진행하고 동작을 맞춘다.
     fn tick(&mut self) {
         let before = Before::of(&self.world);
+        self.world.calm = self.settings.calm;
         self.world.step([self.input(0), self.input(1)]);
         self.hear(&before);
+        self.record(&before);
         for (choice, by) in std::mem::take(&mut self.world.wishes) {
             if choice == Choice::Quit {
                 self.quit = true;
@@ -306,10 +313,14 @@ impl App {
             }
         }
         if self.world.place() != self.place {
-            self.place = self.world.place();
-            self.scenery = models::scenery(&self.world.level);
+            (self.place, self.room) = (self.world.place(), self.world.room());
+            self.scenery = models::scenery(&self.world.level, self.room);
             self.animators = std::array::from_fn(|i| Animator::new(&self.casts[i]));
             self.forms = std::array::from_fn(|i| Form::wearing(self.world.heroes[i].weapon));
+        }
+        if self.world.room() != self.room {
+            self.room = self.world.room();
+            self.scenery = models::scenery(&self.world.level, self.room);
         }
         for (i, form) in self.forms.iter_mut().enumerate() {
             let started = form.tick(self.world.heroes[i].weapon, self.world.players[i].as_ref().is_some_and(|p| p.swapping > 0));
@@ -318,7 +329,7 @@ impl App {
             }
         }
         let won = self.world.finished.is_some();
-        let paused = self.world.talk.is_some() || self.world.menu.is_some();
+        let paused = self.world.paused();
         for (i, animator) in self.animators.iter_mut().enumerate() {
             if let Some(p) = &self.world.players[i] {
                 if paused {
@@ -344,8 +355,8 @@ impl App {
 
     /// 그릴 것을 모은다. `t`는 두 틱 사이의 위치다.
     fn scene(&self, t: f32, size: Vec2) -> Frame {
-        // 대화나 메뉴로 멈춘 동안 두 틱 사이를 오가며 떨리지 않게 한다.
-        let t = if self.world.talk.is_some() || self.world.menu.is_some() { 1.0 } else { t };
+        // 대화나 메뉴나 방 문으로 멈춘 동안 두 틱 사이를 오가며 떨리지 않게 한다.
+        let t = if self.world.paused() { 1.0 } else { t };
         // 혼자면 전체 화면, 둘이면 1P가 왼쪽 화면을 쓴다.
         let mut views: Vec<_> = (0..2)
             .filter(|&i| self.world.players[i].is_some())
@@ -354,6 +365,10 @@ impl App {
             .collect();
         if views.is_empty() {
             return self.front(size);
+        }
+        let joined = self.world.joined(t);
+        if joined >= 1.0 {
+            views.truncate(1);
         }
         // 보스를 소개하는 동안에는 보스를 비춘다.
         if self.world.talk.as_ref().is_some_and(|talk| matches!(talk.scene, Scene::Boss(_)))
@@ -384,8 +399,8 @@ impl App {
             clock: self.started.elapsed().as_secs_f32(),
             worn: self.forms.each_ref().map(Form::shown),
         };
-        hud::draw(&mut ui, &self.world, &views, t, self.devices, beasts, screen);
-        Frame { views, instances, bones, ui: ui.quads, time }
+        hud::draw(&mut ui, &self.world, (&views, joined), t, self.devices, beasts, screen);
+        Frame { views, joined, instances, bones, ui: ui.quads, time }
     }
 
     /// 시작 화면. 아직 아무도 들어오지 않았다.
@@ -398,8 +413,25 @@ impl App {
         let mut ui = Ui::new(size);
         let saved = self.slot.as_ref().is_some_and(|s| !s.is_empty());
         let screen = hud::Screen { saved, settings: &self.settings, clock: time, worn: [None; 2] };
-        hud::draw(&mut ui, &self.world, &views, 1.0, self.devices, [false; 2], screen);
-        Frame { views, instances, bones: vec![], ui: ui.quads, time }
+        hud::draw(&mut ui, &self.world, (&views, 0.0), 1.0, self.devices, [false; 2], screen);
+        Frame { views, joined: 0.0, instances, bones: vec![], ui: ui.quads, time }
+    }
+
+    /// 시험 방에서 이정표에 처음 닿거나 끝냈을 때 터미널에 한 줄을 남긴다. 시험 플레이의 기록이다.
+    fn record(&mut self, before: &Before) {
+        let Some(floor) = self.world.level.floor.as_ref().filter(|f| f.place == Place::Rooms) else { return };
+        if before.finished && self.world.finished.is_none() {
+            self.camps.clear();
+        }
+        let new = floor.camp.filter(|c| !self.camps.contains(c));
+        let what = match new {
+            _ if self.world.finished.is_some() && !before.finished => "끝".to_owned(),
+            Some(camp) => format!("이정표 {}", camp + 1),
+            None => return,
+        };
+        self.camps.extend(new);
+        let people: Vec<&str> = [(0, "1P"), (1, "2P")].into_iter().filter(|p| self.world.players[p.0].is_some()).map(|p| p.1).collect();
+        println!("{what}  {:.1}초  떨어짐 {}  {}", self.world.time() as f32 * DT, self.world.falls, people.join(" "));
     }
 
     fn shoot(&mut self, ticks: &str) {
@@ -550,6 +582,9 @@ struct Before {
     tick: u32,
     players: [Option<Player>; 2],
     menu: Option<[usize; 2]>,
+    /// 방 문을 지나는 중.
+    passing: bool,
+    finished: bool,
     fighting: bool,
     key: bool,
     /// 켜진 스위치와 움직인 문의 수.
@@ -565,6 +600,8 @@ impl Before {
             tick: world.tick,
             players: world.players.clone(),
             menu: world.menu,
+            passing: world.dark() > 0.0,
+            finished: world.finished.is_some(),
             fighting: floor.is_some_and(|f| f.fighting().is_some()),
             key: floor.is_some_and(|f| f.key.is_some()),
             switches: world.level.switches.iter().filter(|s| s.on_until > world.tick).count(),
@@ -581,7 +618,7 @@ fn track(world: &World) -> Track {
         Place::Heart if fighting => Track::Finale,
         _ if fighting => Track::Boss,
         Place::Hub => Track::Hub,
-        Place::Garden => Track::Garden,
+        Place::Garden | Place::Rooms => Track::Garden,
         Place::Clock => Track::Clock,
         Place::Crystal => Track::Crystal,
         Place::Heart => Track::Heart,
@@ -607,6 +644,9 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
     if now.menu != before.menu {
         heard.push(Effect::Select);
     }
+    if now.passing && !before.passing {
+        heard.push(Effect::Portal);
+    }
     // 멈춘 동안에는 지난 틱의 일이 그대로 남아 있으므로 다시 듣지 않는다.
     if now.tick == before.tick {
         return heard;
@@ -623,8 +663,18 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
         Event::Pick => Effect::Coin,
         Event::Bought => Effect::Buy,
         Event::Saved => Effect::Save,
+        Event::Locked => Effect::Locked,
+        Event::Slip => Effect::Slip,
+        Event::Sleep => Effect::Lull,
+        Event::Kick => Effect::Boot,
+        Event::Learned(_) => Effect::Fanfare,
     }));
+    // 멀리서 구르는 공은 들리지 않는다.
+    let near = |at: Vec3| world.players.iter().flatten().any(|p| p.pos.distance(at) < 25.0);
+    let balls = || world.level.enemies.iter().filter(|e| near(e.pos)).filter_map(|e| e.ball.as_ref());
     let changes = [
+        (now.tick.is_multiple_of(9) && balls().any(|b| b.roll.is_some()), Effect::Rumble),
+        (balls().any(|b| b.left < BALL_WARNING && b.left % 30 == 29), Effect::Wobble),
         (now.fighting && !before.fighting, Effect::BossAppear),
         (now.switches > before.switches, Effect::Switch),
         (now.gates > before.gates, Effect::Gate),
@@ -635,9 +685,11 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
         let down = |p: &Player| p.state != State::Active;
         let changed = |p: &Player| p.rolling || p.dash > 0 || p.gliding;
         let doubled = new.flip > old.flip;
+        let kicked = new.kick > old.kick;
         let changes = [
             (doubled, Effect::DoubleJump),
-            (!doubled && new.vel.y > 4.0 && new.vel.y - old.vel.y > 4.0, Effect::Jump),
+            (kicked, Effect::Kick),
+            (!doubled && !kicked && new.vel.y > 4.0 && new.vel.y - old.vel.y > 4.0, Effect::Jump),
             (new.ground.is_some() && old.ground.is_none() && old.vel.y < -6.0, Effect::Land),
             (new.dash > old.dash, Effect::Dash),
             (new.cooldown > old.cooldown, Effect::Shoot(world.heroes[i].weapon)),
@@ -650,9 +702,10 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
     heard
 }
 
-/// 성 1층에서 시작한다. `--course`를 붙이면 앞서 만든 시험 코스를, `--place=Clock`처럼 붙이면 그 층을 연다.
+/// 성 1층에서 시작한다. `--course`를 붙이면 앞서 만든 시험 코스를, `--place=Clock`처럼 붙이면 그 층을, `--rooms`를 붙이면 만들고 있는 새 방을 연다.
 fn level() -> Level {
-    let place = asked().unwrap_or(Place::Garden);
+    let rooms = std::env::args().any(|a| a == "--rooms");
+    let place = if rooms { Place::Rooms } else { asked().unwrap_or(Place::Garden) };
     if std::env::args().any(|a| a == "--course") { Level::greybox() } else { Level::of(place) }
 }
 
@@ -671,7 +724,8 @@ fn main() {
     let demo = std::env::args().any(|a| a == "--demo");
     let pads = Gilrs::new().inspect_err(|e| eprintln!("패드를 사용할 수 없습니다: {e}")).ok();
     let mut world = World::new(level());
-    world.story = true;
+    // 새 방에는 아직 이야기가 없다.
+    world.story = world.place() != Place::Rooms;
     if world.place() == Place::Heart {
         // 이 층은 바람, 불, 물을 모두 얻은 뒤에만 들어올 수 있다.
         [sim::rpg::GUST, sim::rpg::FLAME, sim::rpg::TIDE].into_iter().for_each(|w| world.party.own(w));
@@ -682,7 +736,7 @@ fn main() {
         (0..sim::rpg::WEAPONS.len()).for_each(|w| world.party.own(w));
         world.heroes.iter_mut().for_each(|h| h.weapon = wand);
     }
-    let slot = if wand.is_some() || demo || asked().is_some() || world.level.floor.is_none() { None } else { save::Slot::open(&mut world) };
+    let slot = if wand.is_some() || demo || asked().is_some() || world.place() == Place::Rooms || world.level.floor.is_none() { None } else { save::Slot::open(&mut world) };
     let casts = [(shapes::ONE, shapes::CAT), (shapes::TWO, shapes::BIRD)].map(|(kid, beast)| Cast { kid: Skeleton::load(kid), beast: Skeleton::load(beast) });
     let mut app = App {
         animators: std::array::from_fn(|i| Animator::new(&casts[i])),
@@ -696,7 +750,9 @@ fn main() {
         keys: HashSet::new(),
         devices: [None, None],
         place: world.place(),
-        scenery: models::scenery(&world.level),
+        room: world.room(),
+        camps: vec![],
+        scenery: models::scenery(&world.level, world.room()),
         world,
         demo,
         slot,

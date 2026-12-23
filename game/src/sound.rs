@@ -22,6 +22,20 @@ const FADE: f32 = 0.8;
 pub enum Effect {
     Jump,
     DoubleJump,
+    /// 거친 벽을 찬다.
+    Kick,
+    /// 매끈한 벽을 차려 했다.
+    Slip,
+    /// 아직 배우지 않은 능력.
+    Locked,
+    /// 적이 방울 속에서 잠든다.
+    Lull,
+    /// 공을 찬다.
+    Boot,
+    /// 공이 굴러가는 동안 되풀이한다.
+    Rumble,
+    /// 공이 곧 터진다.
+    Wobble,
     Dash,
     /// `WEAPONS`의 번호.
     Shoot(usize),
@@ -54,8 +68,8 @@ pub enum Effect {
 use Effect::*;
 use sim::rpg::Element::*;
 
-const EFFECTS: [Effect; 42] = [
-    Jump, DoubleJump, Dash, Shoot(0), Shoot(1), Shoot(2), Shoot(3), Shoot(4), Shoot(5), Shoot(6), Shoot(7), Pop, Hit,
+const EFFECTS: [Effect; 49] = [
+    Jump, DoubleJump, Kick, Slip, Locked, Lull, Boot, Rumble, Wobble, Dash, Shoot(0), Shoot(1), Shoot(2), Shoot(3), Shoot(4), Shoot(5), Shoot(6), Shoot(7), Pop, Hit,
     Weak, Hurt, Heal, Coin, Key, Buy, Save, LevelUp, Switch, Gate, Hook, Transform, Land, Talk(0), Talk(1), Talk(2),
     Talk(3), Talk(4), Talk(5), Select, BossAppear, Fanfare, Faint, Portal, Element(None), Element(Some(Earth)),
     Element(Some(Wind)), Element(Some(Fire)), Element(Some(Water)),
@@ -727,6 +741,17 @@ fn recipe(effect: Effect) -> (f32, Vec<Note>) {
     match effect {
         Jump => (0.28, vec![n(&SQUARE, 0.0, 0.13, 300.0, 640.0, 0.6), n(&BLOOP, 0.0, 0.13, 300.0, 640.0, 0.6)]),
         DoubleJump => (0.34, vec![n(&SQUARE, 0.0, 0.12, 460.0, 980.0, 0.5), n(&BLOOP, 0.05, 0.14, 700.0, 1500.0, 0.7)]),
+        Kick => (0.34, vec![n(&WOOD, 0.0, 0.04, 620.0, 420.0, 1.0), n(&HISS, 0.0, 0.05, 7000.0, 3000.0, 0.4), n(&BLOOP, 0.02, 0.12, 420.0, 900.0, 0.7)]),
+        Slip => (0.2, vec![n(&WOOD, 0.0, 0.03, 1100.0, 900.0, 0.8), n(&HISS, 0.01, 0.06, 5000.0, 2500.0, 0.4)]),
+        Locked => (0.2, vec![n(&WIND, 0.0, 0.25, 1800.0, 900.0, 1.0)]),
+        Lull => {
+            let mut notes = tune(&BELL, 0.08, 0.5, "e6 c6 g5 - -");
+            notes.extend([n(&BLOOP, 0.0, 0.22, 260.0, 720.0, 0.9), n(&FLUTE, 0.16, 0.3, 523.0, 392.0, 0.4)]);
+            (0.4, notes)
+        }
+        Boot => (0.4, vec![n(&DRUM, 0.0, 0.08, 240.0, 90.0, 1.0), n(&BLOOP, 0.0, 0.14, 240.0, 620.0, 0.9)]),
+        Rumble => (0.2, vec![n(&DRUM, 0.0, 0.09, 95.0, 70.0, 1.0), n(&BLOOP, 0.0, 0.08, 150.0, 210.0, 0.5)]),
+        Wobble => (0.2, vec![n(&BLOOP, 0.0, 0.1, 620.0, 540.0, 0.8), n(&BLOOP, 0.1, 0.1, 540.0, 640.0, 0.6)]),
         Dash => (0.38, vec![n(&WIND, 0.0, 0.16, 2500.0, 14000.0, 1.0), n(&SQUARE, 0.0, 0.1, 240.0, 420.0, 0.25)]),
         Shoot(weapon) => {
             let notes = match weapon {

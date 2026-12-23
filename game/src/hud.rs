@@ -5,7 +5,7 @@ use sim::boss::Boss;
 use sim::castle::{DEPTH, Floor, Place};
 use sim::rpg::{Element, Event, Hero, STATS, WEAPONS, Ware};
 use sim::story::Speaker;
-use sim::{Choice, DT, MENU, World};
+use sim::{Choice, DT, World};
 
 use crate::{Device, forms, ring, title};
 use crate::render::view_rects;
@@ -83,34 +83,37 @@ pub struct Screen<'a> {
     pub worn: [Option<Element>; 2],
 }
 
-/// 화면마다 눈과 바라보는 곳은 `Frame::views`와 같다.
-pub fn draw(ui: &mut Ui, world: &World, views: &[(Vec3, Vec3)], t: f32, devices: [Option<Device>; 2], beasts: [bool; 2], app: Screen) {
+/// 화면마다 눈과 바라보는 곳, 합쳐진 정도는 `Frame`과 같다.
+pub fn draw(ui: &mut Ui, world: &World, (views, joined): (&[(Vec3, Vec3)], f32), t: f32, devices: [Option<Device>; 2], beasts: [bool; 2], app: Screen) {
     let k = scale(ui);
     let players: Vec<usize> = (0..2).filter(|&i| world.players[i].is_some()).collect();
     let hidden = world.finished.is_some() && world.place() == Place::Heart && world.talk.is_none();
-    for (n, (&(eye, target), (at, size))) in views.iter().zip(view_rects(ui.size, views.len())).enumerate() {
+    let rects = view_rects(ui.size, views.len(), joined);
+    for (n, (&(eye, target), &(at, size))) in views.iter().zip(&rects).enumerate() {
         let spot = |point| project(eye, target, at, size, point);
         let inside = |p: &Vec2| (at.x..at.x + size.x).contains(&p.x) && (at.y..at.y + size.y).contains(&p.y);
         over_enemies(ui, world, t, k, |p| spot(p).filter(inside));
         notices(ui, world, t, k, |p| spot(p).filter(inside));
-        if let Some(&i) = players.get(n)
-            && world.talk.is_none()
-            && world.menu.is_none()
-        {
+        // 한 화면이면 두 사람의 안내를 모두 여기에 띄운다.
+        let mine = if joined >= 1.0 { &players[..] } else { players.get(n).map_or(&[][..], std::slice::from_ref) };
+        for &i in mine.iter().filter(|_| !world.paused()) {
             if let Some(p) = world.players[i].as_ref().filter(|p| p.ring > 0)
                 && let Some(body) = spot(p.prev_pos.lerp(p.pos, t) + Vec3::Y * 0.5)
             {
                 ring::draw(ui, world, i, body, (at, size), t, k);
             } else {
                 // 고리의 이름표와 같은 자리에 뜬다.
+                // 한 화면에서도 서로 겹치지 않게 1P는 왼쪽 절반, 2P는 오른쪽 절반에 띄운다.
+                let (at, size) = if mine.len() == 2 { view_rects(ui.size, 2, 0.0)[i] } else { (at, size) };
                 offer(ui, world, i, devices[i], at, size, k);
             }
         }
     }
-    if views.len() == 2 {
-        let middle = Vec2::new(ui.size.x / 2.0 - 2.0 * k, 0.0);
+    if let [_, (right, _)] = rects[..] {
+        let middle = Vec2::new((rects[0].1.x + right.x) / 2.0 - 2.0 * k, 0.0);
         ui.rect(middle, Vec2::new(4.0 * k, ui.size.y), rgba(INK, 1.0), 0.0);
     }
+    ui.rect(Vec2::ZERO, ui.size, rgba(0x000000, world.dark()), 0.0);
     for &i in players.iter().filter(|_| !hidden) {
         status(ui, world, i, app.worn[i], beasts[i], devices[i], k);
     }
@@ -137,9 +140,14 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Vec3, Vec3)], t: f32, devices:
     }
 }
 
+/// 지금 그리는 방에 있는지. 예전 층은 모두 그린다.
+fn here(world: &World, p: Vec3) -> bool {
+    world.room().is_none_or(|n| world.level.floor.as_ref().is_some_and(|f| f.room(p) == n))
+}
+
 /// 다친 적의 머리 위에 남은 체력을 보여 준다.
 fn over_enemies(ui: &mut Ui, world: &World, t: f32, k: f32, spot: impl Fn(Vec3) -> Option<Vec2>) {
-    for e in world.level.enemies.iter().filter(|e| e.alive) {
+    for e in world.level.enemies.iter().filter(|e| e.alive && here(world, e.pos)) {
         let part = e.hp / sim::rpg::enemy(e.kind).0;
         if part < 1.0
             && let Some(p) = spot(e.prev_pos.lerp(e.pos, t) + Vec3::Y * 1.3)
@@ -153,17 +161,21 @@ fn over_enemies(ui: &mut Ui, world: &World, t: f32, k: f32, spot: impl Fn(Vec3) 
 fn notices(ui: &mut Ui, world: &World, t: f32, k: f32, spot: impl Fn(Vec3) -> Option<Vec2>) {
     for n in &world.notices {
         let (text, color, size) = match n.event {
-            Event::Pop(_) | Event::Pick | Event::Fanfare => continue,
+            Event::Pop(_) | Event::Pick | Event::Fanfare | Event::Slip | Event::Sleep | Event::Kick => continue,
             Event::Bought => ("고마워요!".into(), CREAM, 26.0),
             Event::Weak(d) => (format!("약점! {d:.0}"), GOLD, 32.0),
             Event::Damage(d) => (format!("{d:.0}"), CREAM, 24.0),
             Event::Hurt(d) => (format!("-{d:.0}"), RED, 28.0),
             Event::Heal(h) => (format!("+{h:.0}"), GREEN, 28.0),
+            Event::Learned(skill) => (format!("배웠다: {}", skill.name()), GOLD, 34.0),
             Event::LevelUp => ("레벨 업!".into(), GOLD, 34.0),
+            // 새 방은 저장하지 않는다.
+            Event::Saved if world.place() == Place::Rooms => ("불을 밝혔다".into(), CREAM, 26.0),
             Event::Saved => ("여기에 저장했다".into(), CREAM, 26.0),
+            Event::Locked => ("아직 바람이 모자라다".into(), CREAM, 22.0),
         };
         let age = (world.tick - n.tick) as f32 + t;
-        let part = age / sim::NOTICE_TICKS as f32;
+        let part = age / n.event.ticks() as f32;
         let Some(p) = spot(n.pos + Vec3::Y * (1.2 + part * 1.4)) else { continue };
         outlined(ui, &text, p, size * k, rgba(color, (2.0 - part * 2.0).min(1.0)), Align::Center);
     }
@@ -252,13 +264,14 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, k: f32) {
         ui.rect(spot(p) - wide * k / 2.0, Vec2::splat(wide * k), rgba(color, 1.0), wide * k / 2.0);
     };
     let ground = match floor.place {
-        Place::Hub | Place::Garden => 0x6fae58,
+        Place::Hub | Place::Garden | Place::Rooms => 0x6fae58,
         Place::Clock => 0xc98f4e,
         Place::Crystal => 0x5fb5a8,
         Place::Heart => 0x7a6aa8,
     };
     // 상점은 찾기 전까지 지도에 그리지 않는다.
-    for (n, pair) in floor.edges.windows(2).enumerate() {
+    for n in 0..floor.visited.len() {
+        let pair = floor.span(n);
         let (a, b) = (spot(Vec3::new(pair[0], 0.0, -DEPTH)), spot(Vec3::new(pair[1], 0.0, DEPTH)));
         let (a, wide) = (a + 1.5 * k, b - a - 3.0 * k);
         if floor.visited[n] {
@@ -277,12 +290,16 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, k: f32) {
         mark(ui, Icon::Home, good.pos, Vec4::ONE);
     }
     let exit = world.level.at(world.level.length() - 1.0);
-    if floor.place != Place::Hub && seen(&exit) {
+    if floor.place != Place::Hub && floor.last.is_none() && seen(&exit) {
         mark(ui, Icon::Door, exit, Vec4::ONE);
     }
     for door in &floor.doors {
         let tint = if door.to.open(&world.party) { Vec4::ONE } else { Vec4::new(0.5, 0.5, 0.5, 0.8) };
         mark(ui, if world.party.cleared.contains(&door.to) { Icon::Star } else { Icon::Door }, door.pos, tint);
+    }
+    for passage in &floor.passages {
+        let tint = if world.passable(passage) { Vec4::ONE } else { Vec4::new(0.5, 0.5, 0.5, 0.8) };
+        passage.ends.iter().map(|e| e.0).filter(seen).for_each(|p| mark(ui, Icon::Door, p, tint));
     }
     for (n, p) in floor.camps.iter().enumerate().filter(|(_, p)| seen(p)) {
         let tint = if floor.camp == Some(n) { Vec4::ONE } else { Vec4::new(0.55, 0.55, 0.55, 0.8) };
@@ -302,6 +319,7 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, k: f32) {
         Some(b) if b.hp > 0.0 => "보스를 이기자",
         Some(_) if floor.place == Place::Heart => "공주님에게 가자",
         Some(_) => "출구로 가자",
+        None if floor.place == Place::Rooms => sim::rooms::goal(world),
         None => floor.place.name(),
     };
     ui.text(quest, line + Vec2::new(180.0, 0.0) * k, 18.0 * k, rgba(CREAM, 1.0), Align::Center);
@@ -344,7 +362,7 @@ fn clock(tick: u32) -> String {
     format!("{}:{:02}", seconds / 60, seconds % 60)
 }
 
-/// 상점 물건 앞에 서면 무엇인지 알려 준다.
+/// 상점 물건, 문, 공 앞에 서면 무엇을 할 수 있는지 알려 준다.
 fn offer(ui: &mut Ui, world: &World, i: usize, device: Option<Device>, at: Vec2, size: Vec2, k: f32) {
     let (Some(floor), Some(p)) = (&world.level.floor, &world.players[i]) else { return };
     if let Some(door) = floor.door(p.pos) {
@@ -360,7 +378,29 @@ fn offer(ui: &mut Ui, world: &World, i: usize, device: Option<Device>, at: Vec2,
         card(ui, door.to.name(), about, &call, open, at, size, k);
         return;
     }
-    let Some(good) = floor.offer(p.pos, &world.party) else { return };
+    let line = |ui: &mut Ui, help: &str| outlined(ui, help, at + Vec2::new(size.x / 2.0, size.y - 64.0 * k), 24.0 * k, rgba(CREAM, 1.0), Align::Center);
+    if let Some((n, _)) = floor.passage(p.pos).filter(|_| p.active() && p.ground.is_some()) {
+        let door = &floor.passages[n];
+        let help = match door.skill.filter(|&s| !world.can(s)) {
+            _ if world.passable(door) => format!("{}  {}들어가기", buttons(device).special, if world.solo() { "" } else { "함께 " }),
+            Some(skill) => format!("잠긴 문  필요한 능력: {}", skill.name()),
+            None => "잠긴 문  같은 색 스위치를 켜면 열린다".into(),
+        };
+        line(ui, &help);
+        return;
+    }
+    let Some(good) = floor.offer(p.pos, &world.party) else {
+        // 공으로 할 수 있는 일을 한 줄로 알려 준다.
+        let Some((_, on)) = world.ball_near(p.pos, p.facing).filter(|_| p.active() && p.ground.is_some()) else { return };
+        let b = buttons(device);
+        let help = match (on, p.ride) {
+            (true, Some(_)) => format!("{}  멈추기     {}  뛰어내리기", b.special, b.jump),
+            (true, None) => format!("{}  타고 구르기", b.special),
+            (false, _) => format!("{}  차기", b.special),
+        };
+        line(ui, &help);
+        return;
+    };
     let (name, about) = match good.ware {
         Ware::Lens => ("돋보기", "숨은 발판의 윤곽이 보인다"),
         Ware::Boots => ("용수철 장화", "더 높이 뛴다"),
@@ -444,6 +484,8 @@ fn talk(ui: &mut Ui, world: &World, worn: [Option<Element>; 2], devices: [Option
 
 fn menu(ui: &mut Ui, world: &World, devices: [Option<Device>; 2], settings: &Settings, k: f32) {
     let Some(rows) = world.menu else { return };
+    // 줄이 늘어도 아래의 설명을 가리지 않는다.
+    let step = 414.0 / world.rows().len() as f32;
     ui.rect(Vec2::ZERO, ui.size, rgba(INK, 0.55), 0.0);
     let players: Vec<usize> = (0..2).filter(|&i| world.players[i].is_some()).collect();
     let size = Vec2::new(540.0, 640.0) * k;
@@ -459,18 +501,18 @@ fn menu(ui: &mut Ui, world: &World, devices: [Option<Device>; 2], settings: &Set
         let weapon = &WEAPONS[hero.weapon];
         let about = format!("{}: {}", weapon.name, weapon.about);
         ui.text(&about, at + Vec2::new(142.0, 97.0) * k, 16.0 * k, rgba(INK, 0.8), Align::Left);
-        for (n, &choice) in MENU.iter().enumerate() {
-            let at = at + Vec2::new(36.0, 142.0 + n as f32 * 46.0) * k;
+        for (n, &choice) in world.rows().iter().enumerate() {
+            let at = at + Vec2::new(36.0, 142.0 + n as f32 * step) * k;
             let (icon, name, value) = row(world, settings, i, choice);
             let idle = choice == Choice::Home && !world.can_go_home();
             let ink = rgba(INK, if idle { 0.4 } else { 1.0 });
-            ui.frame(if rows[i] == n { Skin::Chosen } else { Skin::Plate }, at, Vec2::new(468.0, 42.0) * k, 2.0 * k, Vec4::ONE);
+            ui.frame(if rows[i] == n { Skin::Chosen } else { Skin::Plate }, at, Vec2::new(468.0, step - 4.0) * k, 2.0 * k, Vec4::ONE);
             ui.icon(icon, at + Vec2::new(14.0, 5.0) * k, dots(16.0, 2.0 * k), Vec4::ONE.with_w(ink.w));
             ui.text(name, at + Vec2::new(58.0, 10.0) * k, 20.0 * k, ink, Align::Left);
             ui.text(&value, at + Vec2::new(450.0, 10.0) * k, 20.0 * k, ink, Align::Right);
         }
         // 고른 줄의 설명만 보여 주어 글이 많아 보이지 않게 한다.
-        let about = match MENU[rows[i]] {
+        let about = match world.rows()[rows[i]] {
             Choice::Home if !world.can_go_home() => "안뜰에 가 본 뒤부터 쓸 수 있다",
             Choice::Home if world.sure[i] => "한 번 더 누르면 돌아간다. 이 층에서 한 일은 사라진다",
             Choice::Quit if world.sure[i] => "한 번 더 누르면 저장하고 끝낸다",
@@ -478,6 +520,7 @@ fn menu(ui: &mut Ui, world: &World, devices: [Option<Device>; 2], settings: &Set
             Choice::Drain => "끄면 느긋하게 둘러볼 수 있다 (둘 다 적용)",
             Choice::Music | Choice::Effects => "왼쪽과 오른쪽으로 조절한다",
             Choice::Screen => "창과 전체 화면을 바꾼다",
+            Choice::Calm => "시점을 바꾸지 않고 되도록 뒤에서 따라간다",
             Choice::Home => "층을 그만두고 다른 층을 고른다",
             Choice::Quit => "지금까지 한 일을 저장하고 끝낸다",
         };
@@ -508,6 +551,7 @@ fn row(world: &World, settings: &Settings, i: usize, choice: Choice) -> (Icon, &
         Choice::Music => (Icon::Sound, "음악", level(settings.music)),
         Choice::Effects => (Icon::Gear, "효과음", level(settings.effects)),
         Choice::Screen => (Icon::Screen, "전체 화면", on(settings.full)),
+        Choice::Calm => (Icon::Screen, "흔들림이 적은 화면", on(settings.calm)),
         Choice::Home => (Icon::Home, "안뜰로 돌아가기", String::new()),
         Choice::Quit => (Icon::Exit, "저장하고 끝내기", String::new()),
     }
@@ -551,6 +595,7 @@ fn banner(ui: &mut Ui, world: &World, players: &[usize], devices: [Option<Device
     let middle = ui.size / 2.0;
     let (text, about) = match world.finished {
         Some(tick) => (format!("완주! {:.1}초", tick as f32 * DT), match world.level.floor {
+                Some(_) if world.place() == Place::Rooms => format!("떨어짐 {}  곧 처음부터 다시 한다", world.falls),
                 Some(_) => "곧 안뜰로 돌아간다".to_owned(),
                 None => "R 또는 Start로 다시".to_owned(),
             }),

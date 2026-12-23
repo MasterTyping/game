@@ -161,7 +161,7 @@ pub(crate) fn level() -> Level {
     coins.extend([29.8, 34.8, 39.8].map(|x| v(x, 2.4, 0.0)));
     coins.extend([53.8, 58.6, 63.4].map(|x| v(x, 0.7, 1.0)));
 
-    let blade = |from, to, seconds: f32, phase, radius| Blade { from, to, period: (seconds * 60.0) as u32, phase, radius };
+    let blade = |from, to, seconds: f32, phase, radius| Blade { from, to, period: (seconds * 60.0) as u32, phase, radius, lamp: None };
     let sweep = |x, seconds, phase| blade(v(x, 0.9, -2.6), v(x, 0.9, 5.8), seconds, phase, 1.1);
     let floor = l.floor_mut();
     *floor = Floor {
