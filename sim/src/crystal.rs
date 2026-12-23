@@ -230,7 +230,7 @@ pub mod act {
 
 /// 단계마다 도는 동작. 새로 배울 것이 맨 앞에 온다.
 const PHASES: [&[u32]; 3] = [
-    &[act::RAIN, act::PETALS, act::DANCE],
+    &[act::DANCE, act::RAIN, act::PETALS],
     &[act::TRICK, act::MIRROR, act::PETALS, act::DANCE, act::RAIN],
     &[act::BUDS, act::MIRROR, act::RAIN, act::DANCE, act::TRICK, act::PETALS],
 ];
@@ -1023,7 +1023,7 @@ mod tests {
 
     #[test]
     fn hints_fit_the_screen_and_every_phase_starts_with_its_own_trick() {
-        for (phase, first) in [act::RAIN, act::TRICK, act::BUDS].into_iter().enumerate() {
+        for (phase, first) in [act::DANCE, act::TRICK, act::BUDS].into_iter().enumerate() {
             let mut w = crate::boss::tests::arena(Place::Crystal, phase, &[0]);
             if phase > 0 {
                 w.step(STILL);

@@ -228,7 +228,7 @@ fn over_folks(ui: &mut Ui, world: &World, k: f32, spot: impl Fn(Vec3) -> Option<
 fn notices(ui: &mut Ui, world: &World, t: f32, k: f32, spot: impl Fn(Vec3) -> Option<Vec2>) {
     for n in &world.notices {
         let (text, color, size) = match n.event {
-            Event::Pop(_) | Event::Pick | Event::Fanfare | Event::Slip | Event::Sleep | Event::Kick | Event::Learned(_) => continue,
+            Event::Pop(_) | Event::Crash(_) | Event::Pick | Event::Fanfare | Event::Slip | Event::Sleep | Event::Kick | Event::Learned(_) => continue,
             Event::Bought => ("고맙네!".into(), CREAM, 26.0),
             Event::Weak(d) => (format!("약점! {d:.0}"), GOLD, 32.0),
             Event::Guarded => ("막혔다".into(), 0xcdb8ff, 22.0),
@@ -240,12 +240,25 @@ fn notices(ui: &mut Ui, world: &World, t: f32, k: f32, spot: impl Fn(Vec3) -> Op
             // 시험 방은 저장하지 않는다.
             Event::Saved if world.trial() => ("불을 밝혔다".into(), CREAM, 26.0),
             Event::Saved => ("여기에 저장했다".into(), CREAM, 26.0),
-            Event::Locked => ("아직 바람이 모자라다".into(), CREAM, 22.0),
+            Event::Locked(skill) => (format!("{}: {}에서 배운다", skill.name(), school(skill, world.place())), CREAM, 22.0),
         };
         let age = (world.tick - n.tick) as f32 + t;
         let part = age / n.event.ticks() as f32;
         let Some(p) = spot(n.pos + Vec3::Y * (1.2 + part * 1.4)) else { continue };
         outlined(ui, &text, p, size * k, rgba(color, (2.0 - part * 2.0).min(1.0)), Align::Center);
+    }
+}
+
+/// 아직 없는 능력을 배우는 곳. 지금 `here`에 있다.
+fn school(skill: Skill, here: Place) -> &'static str {
+    match (skill, here) {
+        (Skill::WallKick | Skill::DoubleJump, Place::Rooms) | (Skill::Beast, Place::Garden) => "이곳",
+        (Skill::Hook, Place::Clock | Place::Crystal) | (Skill::Pound, Place::Clock) | (Skill::Dash, Place::Crystal) => "이곳",
+        (Skill::WallKick | Skill::DoubleJump, _) => "정원의 둥근 문 너머",
+        (Skill::Beast, _) => "바람의 정원",
+        (Skill::Hook, _) => "태엽 탑이나 수정 온실",
+        (Skill::Pound, _) => "태엽 탑",
+        (Skill::Dash, _) => "수정 온실",
     }
 }
 

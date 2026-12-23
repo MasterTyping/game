@@ -245,7 +245,8 @@ pub mod act {
 const SIT: f32 = 1.4;
 /// 태엽을 한 번 감아 하는 동작들. 단계마다 새 장치가 하나씩 는다.
 const WOUND: [&[u32]; 3] = [
-    &[act::BOMBS, act::HOP, act::SPIT, act::HOP, act::DIZZY],
+    // 첫 공격은 보스마다 다르게 한다. 두꺼비는 몸으로 덮친다.
+    &[act::HOP, act::BOMBS, act::HOP, act::SPIT, act::DIZZY],
     &[act::CLAD, act::HOP, act::SPIT, act::HOP, act::BOMBS, act::DIZZY],
     &[act::GEARS, act::HOP, act::BOMBS, act::GEARS, act::CLAD, act::SPIT, act::DIZZY],
 ];
@@ -1020,7 +1021,7 @@ mod tests {
         assert!(w.players[0].as_ref().unwrap().pos.x < 111.5, "{}", w.players[0].as_ref().unwrap().pos);
         assert_eq!(w.level.gates[0].t, 0.0);
         put(&mut w, 1, Vec3::new(106.0, BALCONY + 0.5, -5.3));
-        (0..60).for_each(|_| w.step([Input::default(); 2]));
+        (0..240).for_each(|_| w.step([Input::default(); 2]));
         assert_eq!(w.level.gates[0].t, 1.0);
     }
 }

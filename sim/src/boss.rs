@@ -390,6 +390,10 @@ impl World {
     /// 확인용. 이 층의 능력을 모두 배운 채 보스의 방에서 시작한다. `phase`단계(0부터) 직전까지 깎아 둔다.
     pub fn face_boss(&mut self, phase: usize) {
         let place = self.place();
+        if place == Place::Garden {
+            // 빗장 안내가 나오지 않게 새 방을 끝낸 것으로 친다.
+            self.party.clear(Place::Rooms);
+        }
         for &skill in place.skills() {
             if !self.can(skill) {
                 self.party.skills.push(skill);
@@ -720,14 +724,14 @@ impl World {
         let Some(floor) = &mut self.level.floor else { return };
         let mut struck = vec![];
         let blades: Vec<(Vec3, f32)> = floor.sharp(tick).collect();
-        let mut popped = vec![];
+        let mut crashed = vec![];
         for h in &mut floor.hazards {
             h.prev_pos = h.pos;
             h.pos += h.vel * DT;
             h.size += h.grow * DT;
             h.ticks += 1;
             if h.done() && h.kind == HazardKind::Rock {
-                popped.push(h.pos);
+                crashed.push((h.pos, h.size));
             }
         }
         for (i, p) in self.players.iter().enumerate() {
@@ -742,7 +746,7 @@ impl World {
         }
         floor.hazards.retain(|h| !h.done());
         struck.into_iter().for_each(|(i, at)| self.hurt(i, at));
-        popped.into_iter().for_each(|at| self.notify(Event::Pop(1.0), at));
+        crashed.into_iter().for_each(|(at, size)| self.notify(Event::Crash(size), at));
     }
 }
 

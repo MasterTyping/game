@@ -288,6 +288,13 @@ pub struct Gate {
     pub lane: f32,
 }
 
+impl Gate {
+    /// 여닫는 것이 보이는 자리. 벽 뒤에서 나오는 것은 나온 자리다.
+    pub fn spot(&self) -> Vec3 {
+        if self.open.z.abs() < self.closed.z.abs() { self.open } else { self.closed }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum EnemyKind {
     /// 가까운 플레이어를 쫓는다. 밟을 수 있다.

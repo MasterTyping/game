@@ -212,20 +212,23 @@ fn well(l: &mut Level) {
     wall(l, [78.6, 79.2], [15.0, 23.3]);
     rough(l, 79.4, 1.0, [15.0, 23.3]);
     rough(l, 84.0, -1.0, [12.0, 24.0]);
+    // 돌이 닿지 않는 쪽의 쉴 턱. 예고를 보고 여기서 기다린다.
+    l.slab(v(83.5, 18.0, 0.0), Vec2::new(1.0, 3.0), Look::Prop);
     let mut drop = |x: f32, [top, floor]: [f32; 2], late, lamp, when| {
-        l.floor_mut().drops.push(Drop { top: v(x, top, 0.0), floor, period: 120, late, lamp, when, on: false });
+        l.floor_mut().drops.push(Drop { top: v(x, top, 0.0), floor, period: 240, late, lamp, when, on: false });
     };
     drop(80.2, [23.6, 12.0], 0, false, None);
     // 14 끝에 달린 종: 갈 때는 돌이, 올 때는 등불이 떨어진다.
     for (n, x) in [50.0, 60.0, 70.0].into_iter().enumerate() {
-        drop(x, [46.0, 36.0], n as u32 * 40, false, Some((UP, false)));
-        drop(x - 5.0, [46.0, 36.0], 80 - n as u32 * 40, true, Some((UP, true)));
+        drop(x, [46.0, 36.0], n as u32 * 80, false, Some((UP, false)));
+        drop(x - 5.0, [46.0, 36.0], 160 - n as u32 * 80, true, Some((UP, true)));
     }
     // 9 밀대 복도
     for (from, to, phase) in [(46.0, 56.0, 0.0), (62.0, 72.0, 0.5)] {
         l.floor_mut().blades.push(Blade { from: v(from, 24.9, 0.0), to: v(to, 24.9, 0.0), period: 240, phase, radius: 0.9, lamp: None });
     }
-    l.add_nest(EnemyKind::Spiky, v(50.0, 24.6, 0.0), Vec3::Z);
+    // 두 톱니 사이는 쉴 자리로 비우고, 가시형은 톱니를 다 지난 곳에서 짧게 오간다.
+    l.add_nest(EnemyKind::Spiky, v(41.5, 24.6, 0.0), Vec3::X * 0.5);
     // 10 두레박: 서쪽 단의 턱이 높아 8m를 그냥 건너뛸 수는 없다.
     l.mover(v(32.0, 20.5, 0.0), v(32.0, 26.5, 0.0), Vec2::splat(4.0), 5.0, 0.0);
     l.floor_mut().movers.last_mut().expect("방금 넣었다").group = Some(ORB);
@@ -997,7 +1000,8 @@ mod tests {
                     let mut inputs = [IDLE; 2];
                     inputs[i] = if t % 12 < 6 { input } else { IDLE };
                     w.step(inputs);
-                    answers += heard(&w, Event::Locked);
+                    let missing = if input.dash { Skill::Dash } else if input.jump { Skill::DoubleJump } else if input.special && i == 0 { Skill::Pound } else { Skill::Beast };
+                    answers += heard(&w, Event::Locked(missing));
                     let p = player(&w, i);
                     acted |= p.rolling || p.dash > 0 || p.pounding || p.gliding || p.flip > 0;
                 }
@@ -1011,7 +1015,7 @@ mod tests {
         for t in 0..20 {
             w.step([Input { jump: t % 8 < 4, ..IDLE }, IDLE]);
             dry += heard(&w, Event::Slip);
-            assert_eq!(heard(&w, Event::Locked), 0);
+            assert!(!w.notices.iter().any(|n| matches!(n.event, Event::Locked(_))));
         }
         assert_eq!(dry, 1);
         assert!(player(&w, 0).kick == 0 && NOTICE_TICKS > DASH_COOLDOWN);
@@ -1301,7 +1305,7 @@ mod tests {
         put(&mut w, 0, Vec3::new(WELL + 32.0, 47.0, 0.0));
         put(&mut w, 1, Vec3::new(WELL + 40.0, 0.0, 0.0));
         assert!(bucket(&w) < -900.0 && !w.can(Skill::WallKick));
-        for _ in 0..200 {
+        for _ in 0..400 {
             w.step([IDLE; 2]);
             // 떨어지는 동안에도 화면은 바닥 밑을 비추지 않는다.
             assert!(w.cameras[0].target().y > 0.0);
@@ -1361,7 +1365,7 @@ mod tests {
             let mut w = world(level(), players, &[]);
             w.pass(0, 1);
             let push = Input { stick: Vec2::X * way, ..IDLE };
-            (0..240).for_each(|_| w.step([push; 2]));
+            (0..480).for_each(|_| w.step([push; 2]));
             assert!(w.players.iter().flatten().all(|p| p.pos.y > 48.0 || p.pos.y < 1.0), "{players}인 {way} {:?}", player(&w, 0).pos);
         }
     }
@@ -1466,6 +1470,22 @@ mod tests {
     }
 
     /// 발판에서 힘껏 달려가도 문은 이미 뛰어넘을 수 없게 올라와 있다.
+    /// 예고를 보고 기다린 사람이 다음 돌이 떨어지기 전에 지날 틈이 있어야 한다. 갱의 반은 2초쯤 걸린다.
+    #[test]
+    fn stones_leave_time_to_pass_and_a_place_to_wait() {
+        let mut l = level();
+        let ledge = Vec3::new(WELL + 83.4, 18.0 + RADIUS, 0.0);
+        assert!(l.blocks.iter().any(|b| b.solid() && b.push_out(ledge - Vec3::Y * 0.1, RADIUS).is_some_and(|(n, _)| n.y > 0.9)));
+        for d in &mut l.floor_mut().drops {
+            d.on = true;
+            let falling = |t: &u32| d.at(*t + 1000).is_some_and(|(_, falling)| falling);
+            let clear = (0..d.period).filter(|t| !falling(t)).count();
+            assert!(clear > 150, "{clear}");
+            let reach = Drop::RADIUS + RADIUS;
+            assert!((0..d.period).filter_map(|t| d.at(t)).all(|(at, _)| at.distance(ledge) > reach));
+        }
+    }
+
     #[test]
     fn nobody_outruns_the_weight_door() {
         for (z, aim) in [(5.0, 1.5), (4.0, 1.5), (3.5, 0.0)] {
@@ -1520,6 +1540,8 @@ mod tests {
         let i = w.players.iter().position(Option::is_some).unwrap();
         put(w, i, door + Vec3::Z);
         w.step([IDLE; 2]);
+        // 켜 둔 스위치의 문을 비추는 장면을 지나 보낸다.
+        run(w, if w.paused() { 200 } else { 0 });
         // 누르고 있어도 한 번만 지난다.
         let press = Input { special: true, ..IDLE };
         let to = w.level.floor.as_ref().unwrap().doors[0].to;

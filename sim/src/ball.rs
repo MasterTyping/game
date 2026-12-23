@@ -112,6 +112,15 @@ impl World {
                     (flat, pushers) = (Vec3::ZERO, [false; 2]);
                 }
             }
+            // 옆에서 보는 곳에서는 사람처럼 한 면에 모은다. 비스듬히 차도 똑바로 구른다.
+            if let Some((dir, at)) = self.level.floor.as_ref().and_then(|f| f.plane(from)) {
+                let along = dir.cross(Vec3::Y);
+                if let Some(roll) = &mut ball.roll {
+                    *roll = along * 1f32.copysign(roll.dot(along));
+                    flat = *roll * BALL_SPEED;
+                }
+                flat = along * flat.dot(along) + dir * ((at - from).dot(dir) * 5.0).clamp(-PUSH_SPEED, PUSH_SPEED);
+            }
 
             let mut pos = from;
             let weight = if ball.roll.is_some() { ROLL_GRAVITY } else { GRAVITY };
@@ -534,6 +543,22 @@ put(&mut w, 1, at + Vec3::new(-0.4, BALL_RADIUS, 0.0));
             run(&mut w, 2000, [IDLE; 2]);
             assert!(!w.level.enemies[1].alive);
         }
+    }
+
+    /// 앞의 공을 찰 때만 발을 구르고, 공에 올라탈 때는 구르지 않는다.
+    #[test]
+    fn kicking_a_ball_stomps_once() {
+        let mut w = world(hall(&[]), 1);
+        let n = asleep(&mut w, Vec3::new(10.0, 0.0, 0.0));
+        put(&mut w, 0, Vec3::new(8.6, 0.0, 0.0));
+        run(&mut w, 2, [IDLE; 2]);
+        w.step([SPECIAL, IDLE]);
+        assert!(ball(&w, n).unwrap().roll.is_some() && player(&w, 0).stomp == crate::STOMP_TICKS - 1);
+        run(&mut w, crate::STOMP_TICKS, [SPECIAL, IDLE]);
+        assert!(player(&w, 0).stomp == 0);
+        let mut w = world(hall(&[]), 1);
+        mount(&mut w, 10.0);
+        assert!(player(&w, 0).ride.is_some() && player(&w, 0).stomp == 0);
     }
 
     /// 동작은 `push`를 보고 고른다. 벽에 막힌 공을 밀 때도 버티는 자세를 한다.

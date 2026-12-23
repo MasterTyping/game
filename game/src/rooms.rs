@@ -6,9 +6,10 @@ use glam::{Quat, Vec3};
 use sim::castle::{Blade, Drop};
 use sim::level::{Level, Look};
 
+use crate::fx;
 use crate::garden::THEME;
 use crate::models::{Rig, hex, instance, prop, random};
-use crate::render::{BUBBLE, GLOW, GRASS, Instance, PLAIN, STONE, WOOD};
+use crate::render::{BUBBLE, ENERGY, GLOW, GRASS, Instance, PLAIN, STONE, WOOD};
 use crate::shapes::Shape::{Ball, Box, Bush, Cone, Cylinder, Flower, Gear, Guidepost, Pinwheel, Ring, Rock};
 
 const LEAVES: [u32; 3] = [0x4f9e3c, 0x5fae45, 0x3f8f58];
@@ -160,8 +161,8 @@ pub fn lantern(out: &mut Vec<Instance>, blade: &Blade, at: Vec3) {
 }
 
 fn lamp(out: &mut Vec<Instance>, at: Vec3, turn: Quat, radius: f32) {
-    let mut rig = Rig { material: GLOW, ..Rig::new(out, at, turn) };
-    rig.turned(Ball, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(radius * 1.6), hex(0xffc04a));
+    let mut rig = Rig { material: ENERGY, ..Rig::new(out, at, turn) };
+    rig.turned(Ball, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(radius * 1.6), hex(0xffc04a) * 1.5);
     rig.material = PLAIN;
     let iron = hex(0x3a3548);
     for y in [-0.72, 0.72] {
@@ -180,8 +181,15 @@ pub fn drops(out: &mut Vec<Instance>, drops: &[Drop], tick: u32, t: f32, time: f
         let Some((at, falling)) = d.at(tick) else { continue };
         let at = d.at(tick.saturating_sub(1)).map_or(at, |before| before.0.lerp(at, t));
         let near = if falling { 1.0 } else { 0.45 };
-        let mark = Vec3::new(Drop::RADIUS * 2.6 * near, 0.04, Drop::RADIUS * 2.6 * near);
-        out.push(instance(Cylinder, d.top.with_y(d.floor + 0.05), Quat::IDENTITY, mark, hex(0xd9303c).extend(1.0), GLOW));
+        // 갱에서는 천장도 바닥도 화면 밖일 수 있으므로 떨어질 길 전체를 붉게 비추고 잔돌을 먼저 흘린다.
+        let long = d.top.y - d.floor;
+        fx::falling(out, d.top.with_y(d.floor), Drop::RADIUS * 2.6, long, near);
+        for i in 0..12 {
+            let down = (random(i) + time * 1.1).fract();
+            let side = Vec3::new(random(i + 50) - 0.5, 0.0, random(i + 90) - 0.5) * Drop::RADIUS * 1.6;
+            let grit = Vec3::splat(0.12 + 0.12 * random(i + 130));
+            out.push(instance(Rock, d.top + side - Vec3::Y * down * down * long, Quat::from_rotation_y(time * 5.0), grit, hex(0xc9b08e).extend(1.0), PLAIN));
+        }
         let shake = if falling { 0.0 } else { (time * 40.0).sin() * 0.09 };
         let at = at + Vec3::X * shake;
         if d.lamp {

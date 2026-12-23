@@ -2,7 +2,7 @@
 
 use glam::{Mat3, Mat4, Quat, Vec2, Vec3};
 use gltf::animation::util::ReadOutputs;
-use sim::{DT, Player, Special};
+use sim::{DT, Player, STOMP_HIT, STOMP_TICKS, Special};
 use std::f32::consts::{PI, TAU};
 
 /// GLB에 담긴 동작의 이름과 같다.
@@ -204,6 +204,21 @@ impl Skeleton {
             // 손끝은 위로, 손바닥은 앞으로, 엄지는 안쪽으로 둔다.
             let grip = Quat::from_mat3(&Mat3::from_cols(Vec3::Y * s, Vec3::Z * s, Vec3::X));
             pose = self.reach(&pose, side, palm(ball, s) + Vec3::new(0.0, -0.06, 0.06), grip);
+        }
+        pose
+    }
+
+    /// 오른발을 `knee`(0~1)만큼 든 자세. 들 때는 몸을 젖히고 내리찍으면 숙인다.
+    fn stomping(&self, pose: &Pose, knee: f32) -> Pose {
+        let mut pose = pose.clone();
+        let hold = 1.0 - knee;
+        for (name, bend) in [("ThighR", 1.7 * knee + 0.25 * hold), ("ShinR", -1.5 * knee - 0.25 * hold), ("FootR", 0.3 * knee)] {
+            let i = self.joint(name);
+            pose.turns[i] = Quat::from_rotation_x(bend) * self.joints[i].turn;
+        }
+        for (name, lean) in [("Spine", 0.22 * knee - 0.24 * hold), ("Chest", 0.12 * knee - 0.14 * hold), ("Head", 0.2 * hold - 0.2 * knee)] {
+            let i = self.joint(name);
+            pose.turns[i] = Quat::from_rotation_x(lean) * pose.turns[i];
         }
         pose
     }
@@ -487,6 +502,18 @@ impl Animator {
         if self.brace > 0.01 {
             let ahead = Vec3::new(0.0, self.ball.y, -self.ball.with_y(0.0).length());
             pose = pose.mix(&skeleton.pushing(&pose, ahead), self.brace);
+        }
+        if p.stomp > 0 && matches!(state, State::Move | State::Land) {
+            // 번쩍 들어 쿵 찍고, 찍은 뒤에는 잠깐 버티다 푼다. 달리고 있으면 발이 끌리지 않게 바로 푼다.
+            const UP: f32 = STOMP_HIT as f32 / 2.0;
+            let age = (STOMP_TICKS - p.stomp) as f32;
+            let knee = if age < UP { age / UP } else { (1.0 - ((age - UP) / UP).powi(2)).max(0.0) };
+            let left = (p.stomp as f32 / 12.0).min(1.0);
+            let hold = if age <= STOMP_HIT as f32 { (age / UP).min(1.0) } else { left * (1.0 - speed / 8.0).max(0.0) };
+            pose = pose.mix(&skeleton.stomping(&pose, knee), hold);
+            if p.stomp == STOMP_TICKS - STOMP_HIT {
+                self.stretch.speed.x -= 4.0;
+            }
         }
         self.blown += DT;
         if p.cooldown > self.cooldown {

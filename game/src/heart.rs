@@ -9,7 +9,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::{clock, forms};
 use crate::models::{glare, DARK, Rig, Theme, WHITE, hex, instance, random};
-use crate::render::{BUBBLE, CLIFF, CRYSTAL, GLOW, Instance, PLAIN, STONE};
+use crate::render::{BUBBLE, CLIFF, CRYSTAL, ENERGY, GLOW, Instance, PLAIN, STONE};
 use crate::shapes::Shape::*;
 
 pub const THEME: Theme = Theme {
@@ -228,8 +228,8 @@ pub fn alive(out: &mut Vec<Instance>, time: f32, beaten: bool, free: bool) {
             for i in 0..5 {
                 let to = at + Vec3::new((random(turn * 31 + k * 5 + i) - 0.5) * 6.0, -4.2, 0.0);
                 let rot = Quat::from_rotation_arc(Vec3::Y, (to - at).normalize());
-                let mut rig = Rig { material: GLOW, ..Rig::new(out, at.midpoint(to), rot) };
-                rig.part(Box, [0.0; 3], [0.3 * (1.0 - age * 3.0), at.distance(to) + 0.1, 0.1], 0xf4eaff);
+                let mut rig = Rig { material: ENERGY, ..Rig::new(out, at.midpoint(to), rot) };
+                rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, Vec3::new(0.3 * (1.0 - age * 3.0), at.distance(to) + 0.1, 0.1), hex(0xd9c4ff) * 2.0);
                 at = to;
             }
         }
@@ -333,8 +333,8 @@ fn lights(out: &mut Vec<Instance>, at: Vec3, reach: f32, size: f32, time: f32) {
             let back = i as f32;
             let turn = time * 0.7 + n as f32 * FRAC_PI_2 - back * 0.075;
             let spot = at + Vec3::new(turn.cos() * reach, (turn * 2.0 + n as f32).sin() * reach * 0.22, turn.sin() * reach * 0.8);
-            let shade = color.lerp(Vec3::ONE, if i == 0 { 0.35 } else { 0.0 });
-            out.push(instance(Ball, spot, Quat::IDENTITY, Vec3::splat(size * (1.0 - back * 0.1)), shade.extend(1.0), GLOW));
+            let shade = color.lerp(Vec3::ONE, if i == 0 { 0.35 } else { 0.0 }) * (1.4 - back * 0.08);
+            out.push(instance(Ball, spot, Quat::IDENTITY, Vec3::splat(size * (1.0 - back * 0.1)), shade.extend(1.0), ENERGY));
         }
     }
 }
