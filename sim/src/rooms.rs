@@ -1218,7 +1218,8 @@ mod tests {
     fn calm_row_shows_only_where_views_change() {
         assert!(world(level(), 1, &[]).rows().contains(&Choice::Calm));
         for place in crate::castle::PLACES {
-            assert!(!World::new(Level::of(place)).rows().contains(&Choice::Calm));
+            let w = World::new(Level::of(place));
+            assert_eq!(w.rows().contains(&Choice::Calm), !w.level.floor.as_ref().unwrap().zones.is_empty(), "{place:?}");
         }
         let mut w = world(yard(), 1, &[]);
         w.menu = Some([w.rows().len() - 1; 2]);

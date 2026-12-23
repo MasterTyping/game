@@ -316,8 +316,12 @@ impl World {
                 // 좁은 반쪽 화면에서도 보스가 보이게 그쪽을 조금 더 비춘다.
                 let lean = rival.map_or(Vec3::ZERO, |b| ((b - p.pos) * Vec3::new(0.5, 0.0, 0.3)).clamp_length_max(5.0));
                 // 점프할 때 화면이 출렁이지 않게 높이는 천천히 따라간다.
-                camera.focus += (p.pos + lean - camera.focus) * Vec3::new(0.25, 0.1, 0.25);
                 let dir = self.level.view(self.level.progress(p.pos));
+                if camera.cut && self.level.tall() {
+                    // 문으로 건너온 방에 구역이 없으면 지나온 방에서 끌고 오지 않고 바로 옮긴다.
+                    (camera.focus, camera.dir, camera.left) = (p.pos + lean, dir, 0);
+                }
+                camera.focus += (p.pos + lean - camera.focus) * Vec3::new(0.25, 0.1, 0.25);
                 camera.dir = camera.dir.lerp(dir, 0.06).normalize();
                 camera.pose = None;
                 if turned || camera.left > 0 {
@@ -329,7 +333,7 @@ impl World {
                 camera.heading = camera.dir;
             }
             camera.zone = zones[i];
-            if std::mem::take(&mut camera.cut) && view.is_some() {
+            if std::mem::take(&mut camera.cut) && (view.is_some() || self.level.tall()) {
                 self.prev_cameras[i] = camera;
             }
             self.cameras[i] = camera;

@@ -661,6 +661,8 @@ fn dangers(out: &mut Vec<Instance>, world: &World, floor: &Floor, t: f32, time: 
     };
     // 두건이 벗겨진 꼬마 구름이 뿌리는 것은 눈물이다.
     let color = if look == Danger::Tear { 0x6fd0f0 } else { theme(floor.place).cloths[1] };
+    let [west, east] = floor.span(floor.visited.len() - 1);
+    let middle = (west + east) / 2.0;
     for h in &floor.hazards {
         let at = h.prev_pos.lerp(h.pos, t);
         fx::hazard(out, h, at, hex(color));
@@ -671,7 +673,7 @@ fn dangers(out: &mut Vec<Instance>, world: &World, floor: &Floor, t: f32, time: 
                 let high = Vec3::Y * h.height();
                 // 물건으로 남을 것은 떨어질 때부터 그 모습이라 쓸모 있는 것을 가려낼 수 있다.
                 match h.seed() {
-                    Some(seed) => made(out, &seed, seed.pos + high, time),
+                    Some(seed) => made(out, &seed, seed.pos + high, time, middle),
                     None => debris(out, h, at + high, look, color, time),
                 }
             }
@@ -680,7 +682,7 @@ fn dangers(out: &mut Vec<Instance>, world: &World, floor: &Floor, t: f32, time: 
     for prop in &floor.props {
         let at = prop.prev_pos.lerp(prop.pos, t);
         shadow(out, world, at, prop.size * 1.6);
-        made(out, prop, at, time);
+        made(out, prop, at, time, middle);
     }
     // 진 뒤에도 할 말이 남아 있으면 서 있다. 원소 도둑은 출구까지 함께하고, 거기서는 공주 곁에 그린다.
     let staying = floor.place == Place::Heart && world.finished.is_none() || world.talk.as_ref().is_some_and(|t| matches!(t.scene, Scene::Won(_)));
@@ -732,11 +734,11 @@ enum Danger {
     Tear,
 }
 
-/// 보스가 만든 물건 하나.
-fn made(out: &mut Vec<Instance>, prop: &Prop, at: Vec3, time: f32) {
+/// 보스가 만든 물건 하나. `middle`은 무대 가운데의 x다.
+fn made(out: &mut Vec<Instance>, prop: &Prop, at: Vec3, time: f32, middle: f32) {
     match prop.kind {
         PropKind::Bale | PropKind::Pinwheel => garden::prop(out, prop, at, time),
-        PropKind::Bomb | PropKind::Plate | PropKind::Gear => clock::prop(out, prop, at, time),
+        PropKind::Bomb | PropKind::Plate | PropKind::Gear => clock::prop(out, prop, at, time, middle),
         PropKind::Pillar | PropKind::Mirror | PropKind::Double | PropKind::Bud => crystal::prop(out, prop, at, time),
     }
 }
@@ -1123,7 +1125,7 @@ pub fn actors(
         passages(&mut out, world, floor, time);
         nets(&mut out, world, floor, time);
         match floor.place {
-            Place::Clock => clock::alive(&mut out, time),
+            Place::Clock => clock::alive(&mut out, floor, time),
             Place::Crystal => crystal::alive(&mut out, time),
             Place::Heart => heart::alive(&mut out, time, floor.boss.as_ref().is_some_and(|b| b.hp <= 0.0), world.finished.is_some()),
             _ => {}
