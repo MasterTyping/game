@@ -318,13 +318,13 @@ pub(super) fn bot(bot: &Bot, at: f32) -> Input {
     let (p, w, lead) = (bot.p, bot.w, bot.i == 0 || bot.w.solo());
     let foot = Vec2::new(p.pos.x - at, p.pos.z);
     if foot.x > YARDS + 0.5 {
-        // 지그재그에서는 트인 쪽으로 돈다.
-        let z = match foot.x {
-            110.0..118.0 => 3.5,
-            118.0..126.0 => -3.5,
-            _ => 1.75 * if bot.lane == 0.0 { 1.0 } else { bot.lane },
+        // 지그재그에서는 트인 쪽에 선 다음에 나아간다.
+        let (z, ahead) = match foot.x {
+            110.0..117.5 => (3.5, if foot.y < 1.7 { 1.0 } else { 9.0 }),
+            117.5..125.5 => (-3.5, if foot.y > -1.7 { 1.0 } else { 9.0 }),
+            _ => (1.75 * if bot.lane == 0.0 { 1.0 } else { bot.lane }, 9.0),
         };
-        return bot.go((p.pos.x + 9.0).min(at + 163.0), 0.0, z);
+        return bot.go((p.pos.x + ahead).min(at + 163.0), 0.0, z);
     }
     let bot = Guide { bot, at, foot };
     let input = match LAMPS.iter().position(|&lamp| !bot.bot.on(lamp)) {
