@@ -516,7 +516,7 @@ fn rain(l: &mut Level) {
     for (x, z, big) in [(15.0, -5.0, false), (67.0, 5.0, true), (87.0, -5.0, false), (152.0, 5.0, true)] {
         l.add_fruit(v(x, 0.8, z), big);
     }
-    for (lesson, x) in [(Lesson::Wrap, 9.0), (Lesson::Stand, 13.0), (Lesson::Ride, 17.0)] {
+    for (lesson, x) in [(Lesson::Wrap, 17.0), (Lesson::Stand, 21.0), (Lesson::Ride, 25.0)] {
         for (player, z) in [(0, -4.5), (1, 4.5)] {
             l.signs.push(crate::level::Sign { lesson, player, pos: v(x, 5.4, z), across: Vec3::Z });
         }
