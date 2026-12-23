@@ -326,9 +326,9 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
     let (Some(p), Some(floor)) = (&w.players[i], &w.level.floor) else { return Input::default() };
     let bot = Bot::new(w, i, p);
     let on = |group| w.level.group_on(group, w.tick);
-    let lead = i == 0 || w.solo();
-    // 문은 둘을 함께 옮기므로 한 사람만 누른다.
+    // 문은 둘을 함께 옮기므로 한 사람만 누른다. 짝이 못 오는 자리에 있으면 온 사람이 누른다.
     let through = |at: Vec3| {
+        let lead = i == 0 || w.players[0].as_ref().is_none_or(|p| p.pos.distance(at) > 4.0);
         let near = at.distance(p.pos) < 1.8 && p.ground.is_some();
         near.then(|| Input { special: lead && !p.held.special, ..Input::default() })
     };
