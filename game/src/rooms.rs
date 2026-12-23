@@ -8,15 +8,27 @@ use sim::level::{Level, Look};
 
 use crate::fx;
 use crate::garden::THEME;
-use crate::models::{Rig, hex, instance, prop, random};
+use crate::models::{Rig, Theme, hex, instance, prop, random};
 use crate::render::{BUBBLE, ENERGY, GLOW, GRASS, Instance, PLAIN, STONE, WOOD};
 use crate::shapes::Shape::{Ball, Box, Bush, Cone, Cylinder, Flower, Gear, Guidepost, Pinwheel, Ring, Rock};
 
 const LEAVES: [u32; 3] = [0x4f9e3c, 0x5fae45, 0x3f8f58];
 const PETALS: [u32; 3] = [0xff8fb0, 0xf7f4ff, 0xffd84a];
 
-/// 단마다 풀과 꽃을 심고, 북쪽 벽에 기둥과 담쟁이를 두른다.
 pub fn decor(out: &mut Vec<Instance>, level: &Level) {
+    dress(out, level, &THEME);
+    // 갈림길마다 갈 쪽을 가리킨다. 1번 방의 가운데 단만 서쪽으로 간다. 마지막 것은 우물 바닥에서 둥지를 가리킨다.
+    for (x, y, west) in [(9.0, 0.0, false), (126.5, 0.0, false), (196.0, 12.0, true), (121.0, 12.0, true), (116.0, 24.0, false), (323.0, 0.0, false)] {
+        let turn = Quat::from_rotation_y(if west { PI } else { 0.0 });
+        prop(out, Guidepost, Vec3::new(x, y, if x < 240.0 { -7.2 } else { -4.2 }), turn, 1.3);
+    }
+    for x in [36.0, 72.0] {
+        prop(out, Pinwheel, Vec3::new(x, 3.0, -7.4), Quat::IDENTITY, 1.2);
+    }
+}
+
+/// 넓은 층이면 어디나 두르는 장식. 단마다 `theme`의 바닥을 깔고 북쪽 벽에 기둥을 세운다. 푸른 층에는 풀, 꽃, 담쟁이가 자란다.
+pub fn dress(out: &mut Vec<Instance>, level: &Level, theme: &Theme) {
     let mut seed = 7000;
     let mut next = || {
         seed += 1;
@@ -26,11 +38,11 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     let deck = |b: &&sim::level::Block| b.look == Look::Prop && b.half.x > 1.3 && b.half.z > 1.3 && b.half.z < 9.0 && b.center.z.abs() < 8.0;
     for b in level.blocks.iter().filter(deck) {
         let top = b.center + Vec3::Y * b.half.y;
-        let mut rig = Rig { material: THEME.floor.0, ..Rig::new(out, top, Quat::IDENTITY) };
+        let mut rig = Rig { material: theme.floor.0, ..Rig::new(out, top, Quat::IDENTITY) };
         let (wide, deep) = (b.half.x, b.half.z);
-        rig.turned(Box, Vec3::NEG_Y * 0.1, Quat::IDENTITY, Vec3::new(wide * 2.0 + 0.1, 0.24, deep * 2.0 + 0.1), hex(THEME.floor.1));
+        rig.turned(Box, Vec3::NEG_Y * 0.1, Quat::IDENTITY, Vec3::new(wide * 2.0 + 0.1, 0.24, deep * 2.0 + 0.1), hex(theme.floor.1));
         rig.material = GRASS;
-        for i in 0..(wide * 2.0 / 1.1) as u32 {
+        for i in 0..if theme.green { (wide * 2.0 / 1.1) as u32 } else { 0 } {
             let x = -wide + 0.5 + i as f32 * 1.1 + next() * 0.3;
             for z in [-deep + 0.25, deep - 0.05] {
                 let size = 0.3 + next() * 0.3;
@@ -59,10 +71,10 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
         for i in 0..=((east - west) / step) as u32 {
             let x = west + 1.0 + i as f32 * step;
             rig.material = STONE;
-            rig.turned(Box, Vec3::new(x, top / 2.0, z + 0.05), Quat::IDENTITY, Vec3::new(1.4, top, 0.5), hex(THEME.trim) * 0.82);
-            rig.turned(Box, Vec3::new(x + step / 2.0, top + 0.5, z - 0.5), Quat::IDENTITY, Vec3::new(step * 0.5, 1.0, 1.0), hex(THEME.trim));
+            rig.turned(Box, Vec3::new(x, top / 2.0, z + 0.05), Quat::IDENTITY, Vec3::new(1.4, top, 0.5), hex(theme.trim) * 0.82);
+            rig.turned(Box, Vec3::new(x + step / 2.0, top + 0.5, z - 0.5), Quat::IDENTITY, Vec3::new(step * 0.5, 1.0, 1.0), hex(theme.trim));
             rig.material = PLAIN;
-            for n in 0..(top / 0.8) as u32 {
+            for n in 0..if theme.green { (top / 0.8) as u32 } else { 0 } {
                 let size = 0.5 + next() * 0.6;
                 let at = Vec3::new(x + (next() - 0.5) * 1.8, n as f32 * 0.8 + 0.3, z + 0.35);
                 rig.turned(Bush, at, Quat::from_rotation_z(n as f32), Vec3::new(size, size, size * 0.4), hex(LEAVES[n as usize % 3]));
@@ -78,14 +90,6 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
             let mut rig = Rig::new(out, e.home - Vec3::Y * 0.4, Quat::IDENTITY);
             [-1.1, 1.1].into_iter().for_each(|x| rope(&mut rig, Vec3::X * x, ceiling + 0.4));
         }
-    }
-    // 갈림길마다 갈 쪽을 가리킨다. 1번 방의 가운데 단만 서쪽으로 간다. 마지막 것은 우물 바닥에서 둥지를 가리킨다.
-    for (x, y, west) in [(9.0, 0.0, false), (126.5, 0.0, false), (196.0, 12.0, true), (121.0, 12.0, true), (116.0, 24.0, false), (323.0, 0.0, false)] {
-        let turn = Quat::from_rotation_y(if west { PI } else { 0.0 });
-        prop(out, Guidepost, Vec3::new(x, y, if x < 240.0 { -7.2 } else { -4.2 }), turn, 1.3);
-    }
-    for x in [36.0, 72.0] {
-        prop(out, Pinwheel, Vec3::new(x, 3.0, -7.4), Quat::IDENTITY, 1.2);
     }
 }
 

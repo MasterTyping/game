@@ -293,7 +293,7 @@ put(&mut w, 0, at + Vec3::Y * 1.5);
         // 고양이의 돌진은 재우고, 밟기와 예전 층의 방울은 쓰러뜨린다.
         for (place, stomp, sleeps) in [(Place::Rooms, false, true), (Place::Rooms, true, false), (Place::Garden, false, false)] {
             let mut l = hall(&[]);
-            l.floor_mut().place = place;
+            l.floor_mut().tall = place == Place::Rooms;
             l.add_enemy(EnemyKind::Chaser, Vec3::new(8.0, 0.6, 0.0), Vec3::Z);
             let mut w = world(l, 1);
             w.party.skills = vec![Skill::Beast];

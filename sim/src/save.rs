@@ -51,7 +51,7 @@ pub(crate) struct Floor {
     /// 이미 보상을 준 적. 둥지의 적은 다시 나와도 또 주지 않는다.
     #[serde(default)]
     paid: Vec<bool>,
-    /// 찾아낸 숨은 발판과 무너진 벽.
+    /// 찾아낸 숨은 발판과 치운 벽.
     opened: Vec<usize>,
     /// 계속 켜져 있는 스위치.
     lit: Vec<bool>,
@@ -67,7 +67,8 @@ impl World {
     pub fn save(&self) -> Save {
         // 새 방을 끝냈으면 정원에서, 다른 층을 깼으면 안뜰에서 이어 한다.
         let (place, floor, away) = match self.finished {
-            None => (self.place(), Floor::of(&self.level), self.away.clone()),
+            // 상점에서는 멈춰 있는 바깥 층을 저장한다.
+            None => (self.main_level().floor.as_ref().map_or(Place::Hub, |f| f.place), Floor::of(self.main_level()), self.away.clone()),
             Some(_) if self.place() == Place::Rooms => (Place::Garden, self.away.clone(), None),
             Some(_) => (Place::Hub, None, None),
         };
@@ -105,7 +106,7 @@ impl World {
         self.away = away.clone().or_else(|| (*place == Place::Rooms).then(Floor::default));
         self.level = build(*place, saved.as_ref(), self.away.is_some(), &self.party, told);
         (self.tick, self.entered, self.finished) = (save.tick, save.tick, None);
-        self.away_time = 0;
+        (self.away_time, self.outside) = (0, None);
         (self.drain, self.faints) = (*drain, *faints);
         self.heroes = heroes.clone();
         self.heroes.iter_mut().for_each(|h| h.hp = h.max_hp());
@@ -140,7 +141,7 @@ impl Floor {
 pub(crate) fn build(place: Place, saved: Option<&Floor>, linked: bool, party: &Party, told: &[Scene]) -> Level {
     let mut level = Level::of(place);
     let floor = level.floor.as_mut().expect("성의 층이다");
-    let hidden = |i: &usize| level.blocks.get(*i).is_some_and(|b| matches!(b.look, Look::Ghost | Look::Cracked | Look::Sealed(_)));
+    let hidden = |i: &usize| level.blocks.get(*i).is_some_and(|b| matches!(b.look, Look::Ghost | Look::Secret | Look::Sealed(_)));
     let same = |s: &&Floor| {
         [0, floor.stamp].contains(&s.stamp)
             && s.visited.len() == floor.visited.len()
@@ -233,34 +234,51 @@ mod tests {
         }
     }
 
-    /// 어느 순간에 끊어도 이어서 끝낼 수 있어야 한다.
-    #[test]
-    fn no_save_leaves_you_stuck() {
-        let mut stuck = vec![];
-        for players in [1, 2] {
+    /// 어느 순간에 끊어도 이어서 끝낼 수 있어야 한다. 층이 길어져도 처음부터 끝까지 고르게 끊는다.
+    fn never_stuck(players: usize) {
+        const MOMENTS: u32 = 24;
+        let start = || {
             let mut w = garden();
             (0..players).for_each(|i| w.join(i));
-            for step in 0.. {
-                if w.finished.is_some() {
-                    break;
-                }
-                if step % 30 == 0 {
-                    let mut again = reload(&w);
-                    (0..players).for_each(|i| again.join(i));
-                    let mut left = 60 * 240;
-                    while again.finished.is_none() && left > 0 {
-                        again.step([again.bot(0), again.bot(1)]);
-                        left -= 1;
-                    }
-                    if left == 0 {
-                        let at = again.players.iter().flatten().map(|p| p.pos).collect::<Vec<_>>();
-                        stuck.push(format!("{players}인 {step}틱 {:?} {at:?}", again.level.floor.as_ref().unwrap().camp));
-                    }
-                }
-                w.step([w.bot(0), w.bot(1)]);
-            }
+            w
+        };
+        let mut whole = start();
+        while whole.finished.is_none() {
+            assert!(whole.time() < 60 * 1200, "{players}인 완주 실패");
+            whole.step([whole.bot(0), whole.bot(1)]);
         }
-        assert!(stuck.is_empty(), "{stuck:#?}");
+        let (whole, gap) = (whole.time(), whole.time() / MOMENTS);
+        let (mut w, mut stuck) = (start(), vec![]);
+        for step in 0.. {
+            if w.finished.is_some() {
+                break;
+            }
+            if step % gap == 0 {
+                let mut again = reload(&w);
+                (0..players).for_each(|i| again.join(i));
+                let mut left = whole + 60 * 60;
+                while again.finished.is_none() && left > 0 {
+                    again.step([again.bot(0), again.bot(1)]);
+                    left -= 1;
+                }
+                if left == 0 {
+                    let at = again.players.iter().flatten().map(|p| p.pos).collect::<Vec<_>>();
+                    stuck.push(format!("{step}틱 {:?} {at:?}", again.level.floor.as_ref().unwrap().camp));
+                }
+            }
+            w.step([w.bot(0), w.bot(1)]);
+        }
+        assert!(stuck.is_empty(), "{players}인 {stuck:#?}");
+    }
+
+    #[test]
+    fn no_save_leaves_you_stuck_alone() {
+        never_stuck(1);
+    }
+
+    #[test]
+    fn no_save_leaves_you_stuck_together() {
+        never_stuck(2);
     }
 
     #[test]
