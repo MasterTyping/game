@@ -399,14 +399,15 @@ mod tests {
             let mut w = World::new(level());
             w.party.clear(Place::Rooms);
             players.iter().for_each(|&i| w.join(i));
-            let (mut walked, mut spent) = (0.0, [0; SPANS.len()]);
+            let (mut walked, mut spent) = ([0.0; SPANS.len()], [0; SPANS.len()]);
             while w.finished.is_none() {
                 assert!(w.tick < 60 * 900, "{players:?} {:?} {:?}", w.room(), w.players.iter().flatten().map(|p| p.pos).collect::<Vec<_>>());
                 w.step([w.bot(0), w.bot(1)]);
-                walked += w.players.iter().flatten().next().map_or(0.0, |p| p.pos.distance(p.prev_pos).min(1.0));
-                spent[w.room().unwrap()] += 1;
+                let room = w.room().unwrap();
+                walked[room] += w.players.iter().flatten().next().map_or(0.0, |p| p.pos.distance(p.prev_pos).min(1.0));
+                spent[room] += 1;
             }
-            println!("{players:?}: 방마다 {:?}초, {walked:.0}m, 떨어짐 {}, 기절 {}", spent.map(|t| t / 60), w.falls, w.faints);
+            println!("{players:?}: 방마다 {:?}초, {walked:.0?}m, 모두 {:.0}m, 떨어짐 {}, 기절 {}", spent.map(|t| t / 60), walked.iter().sum::<f32>(), w.falls, w.faints);
         }
     }
 
