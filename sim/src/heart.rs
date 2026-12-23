@@ -391,17 +391,25 @@ mod tests {
         format!("{at:?} 보스 {:?}", w.level.floor.as_ref().unwrap().boss.as_ref().map(|b| b.hp))
     }
 
+    /// 긴 층이라 여러 번 돌리는 시험은 나눠서 한꺼번에 돌린다.
+    fn each<T: Sync, R: Send>(items: &[T], run: impl Fn(&T) -> R + Sync) -> Vec<R> {
+        let run = &run;
+        std::thread::scope(|s| {
+            let parts: Vec<_> = items.chunks(items.len().div_ceil(8)).map(|part| s.spawn(move || part.iter().map(run).collect::<Vec<_>>())).collect();
+            parts.into_iter().flat_map(|part| part.join().unwrap()).collect()
+        })
+    }
+
     /// 한 번의 기절 수는 톱니와 만나는 박자에 따라 달라지므로 여러 박자의 평균을 본다.
     fn finishes(players: usize) {
-        let mut faints = 0;
-        for late in 0..8 {
+        let faints = each(&[0, 1, 2, 3, 4, 5, 6, 7], |late| {
             let mut w = heart(players);
             (w.tick, w.entered) = (late * 17, late * 17);
             assert!(run(&mut w, 600), "{players}인 {}", at(&w));
             println!("{players}인 {:.1}초, 추락 {}, 기절 {}", w.finished.unwrap() as f32 / 60.0, w.falls, w.faints);
-            faints += w.faints;
-        }
-        assert!(faints < 8 * 3, "{faints}");
+            w.faints
+        });
+        assert!(faints.iter().sum::<u32>() < 8 * 3, "{faints:?}");
     }
 
     #[test]
@@ -466,27 +474,6 @@ mod tests {
         assert!(stuck.is_empty(), "{players:?} {stuck:#?}");
     }
 
-    // TRACE
-    #[test]
-    fn trace() {
-        let e = |k: &str, d: usize| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
-        let who = [&[0][..], &[1], &[0, 1]][e("WHO", 0)];
-        let mut w = from_camp(who, e("CAMP", 0));
-        (w.tick, w.entered) = (e("LATE", 0) as u32, e("LATE", 0) as u32);
-        for t in 0..e("T", 600) {
-            let input = [w.bot(0), w.bot(1)];
-            w.step(input);
-            if t % e("EACH", 30) == 0 && t >= e("FROM", 0) {
-                for (i, p) in w.players.iter().enumerate() {
-                    if let Some(p) = p {
-                        let west = SPANS[w.room().unwrap()][0];
-                        println!("{t} {i} r{} ({:.1} {:.1} {:.1}) v({:.1} {:.1} {:.1}) g{} st({:.1} {:.1}) j{} s{} a{} d{} f({:.1} {:.1}) hook{} act{} falls{}", w.room().unwrap(), p.pos.x - west, p.pos.y - 0.5, p.pos.z, p.vel.x, p.vel.y, p.vel.z, p.ground.is_some() as u8, input[i].stick.x, input[i].stick.y, input[i].jump as u8, input[i].special as u8, input[i].attack as u8, input[i].dash as u8, p.facing.x, p.facing.z, p.hook.is_some() as u8, p.active() as u8, w.falls);
-                    }
-                }
-            }
-        }
-    }
-
     #[test]
     fn first_player_passes_every_room_from_every_camp() {
         every_camp(&[0]);
@@ -514,11 +501,11 @@ mod tests {
 
     /// 방마다 여러 때에 한 사람이 들어오거나 나가도 그 방을 지난다.
     fn flips(players: &[usize], i: usize) {
-        for (room, &camp) in CAMPS[..8].iter().enumerate() {
+        each(&[0, 7, 1, 6, 2, 5, 3, 4], |&room| {
             for tick in (60..2900).step_by(230) {
-                walk_on(&mut from_camp(players, camp), Some((tick, i)), room + 1, 200).unwrap();
+                walk_on(&mut from_camp(players, CAMPS[room]), Some((tick, i)), room + 1, 200).unwrap();
             }
-        }
+        });
     }
 
     #[test]
@@ -539,21 +526,21 @@ mod tests {
 
     /// 어느 순간에 끊어도 이어서 갈 수 있어야 한다. 사람 수가 바뀌어도 그렇다. 다음 방부터는 그 방에서 끊은 기록이 맡는다.
     fn no_save_leaves_you_stuck(players: usize) {
-        let mut stuck = vec![];
         let mut w = heart(players);
-        for n in 0.. {
+        let mut saves = vec![w.save()];
+        while !run(&mut w, 2) {
+            saves.push(w.save());
+        }
+        let numbers: Vec<usize> = (0..saves.len()).collect();
+        let stuck = each(&numbers, |&n| {
             let mut again = World::new(level());
-            assert!(again.restore(&w.save()));
+            assert!(again.restore(&saves[n]));
             let resumed = if n % 3 == 2 { 3 - players } else { players };
             (0..resumed).for_each(|i| again.join(i));
             let room = again.room().unwrap();
-            if let Err(at) = walk_on(&mut again, None, room + 1, 240) {
-                stuck.push(format!("{players}인 {}초 {resumed}인으로 {at}", n * 2));
-            }
-            if run(&mut w, 2) {
-                break;
-            }
-        }
+            walk_on(&mut again, None, room + 1, 240).err().map(|at| format!("{players}인 {}초 {resumed}인으로 {at}", n * 2))
+        });
+        let stuck: Vec<_> = stuck.into_iter().flatten().collect();
         assert!(stuck.is_empty(), "{stuck:#?}");
     }
 
