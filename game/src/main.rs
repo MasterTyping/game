@@ -3,6 +3,7 @@
 mod anim;
 mod clock;
 mod crystal;
+mod dressing;
 mod forms;
 mod fx;
 mod garden;
