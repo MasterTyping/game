@@ -25,12 +25,13 @@ def unwrap(o, corner, side):
 kit.unwrap = unwrap
 
 STONE = paint("stone", 0x4C4660, 0x948A84, 0xE2D2B0, over=MOSS, amount=0.26)
+MARBLE = paint("stone", 0x5C5468, 0xB4A896, 0xECDDBE, over=MOSS, amount=0.18)
 ROCK = paint("stone", 0x464862, 0x878A90, 0xDAD5C2, over=MOSS, amount=0.46)
 IRON = paint("metal", 0x1E1C2C, 0x4A4654, 0xB79F7C)
 PANE = paint("glow", 0xE8862C, 0xFFC85A, 0xFFEFB0)
 IVY = paint("leaf", 0x1F4A30, 0x4C8C34, 0xB4CC50)
 STEM = paint("bark", 0x33261E, 0x6A4C30, 0xA88A58)
-BLADE = paint("leaf", 0x3A7030, 0x86B83C, 0xE0E070)
+BLADE = paint("leaf", 0x33662E, 0x78AC3A, 0xC6D45C)
 BARK = paint("bark", 0x33283A, 0x745640, 0xC49E6C, over=MOSS, amount=0.12)
 LOG = paint("bark", 0x33283A, 0x745640, 0xC49E6C, over=MOSS, amount=0.48)
 CORE = paint("wood", 0x5C3A2C, 0xB9824C, 0xEBC98A)
@@ -75,6 +76,18 @@ def broad(length, wide, bend=0.4, fold=0.22):
         # 두 쪽 다 위를 보아야 그늘이 바로 구워진다.
         bm.faces.new(face if s < 0 else face[::-1])
     return bm
+
+
+def thrifty(make, keep):
+    """둥글게 빚은 조각의 삼각형을 솎는다. 카메라가 14m 밖에 있어 작은 굴곡은 보이지 않는다."""
+    def run(m):
+        add = m.add
+        def lighter(bm, coat, **where):
+            many = sum(len(f.verts) - 2 for f in bm.faces)
+            add(slim(bm, int(many * keep)) if many > 120 and coat[0] not in ("leaf", "petal") else bm, coat, **where)
+        m.add = lighter
+        make(m)
+    return run
 
 
 def grass(m, at, count=7, tall=0.22):
@@ -246,27 +259,48 @@ def fern_clump(m):
         m.add(tube([(x * 0.4, 0, 0.03), (x + 0.05, tall * 0.6, 0.06), *curl], [0.013, 0.013, 0.008], 4, 1), FERN)
 
 
+def clover(m, count, wide, deep):
+    """땅에 붙은 세 잎. 포기 사이의 빈 땅을 덮는다."""
+    rows = []
+    for k in range(count):
+        a, far, tall = k * 2.39996 + 0.8, math.sqrt((k + 0.5) / count), random.uniform(0.04, 0.10)
+        x, z, turn, big = wide * far * math.sin(a), deep * far * math.cos(a), random.uniform(0, 6), random.uniform(0.075, 0.115)
+        for i in range(3):
+            b = turn + i * math.tau / 3
+            rows.append(((x, tall, z), (x + big * math.sin(b), tall + 0.012, z + big * math.cos(b)), big * 0.95))
+    m.add(spray(rows, broadest=0.62), SHRUB)
+
+
 def grass_tuft(m):
-    for k in range(19):
-        tall = random.uniform(0.22, 0.46)
-        a = k * 2.39996
-        far = 0.10 * math.sqrt(k / 19)
-        blade = leaf(tall, 0.048, bend=random.uniform(0.35, 1.0), fold=0.5, steps=3, round=0.32)
-        m.add(blade, BLADE, at=(far * math.sin(a), 0, far * math.cos(a)), tilt=(random.uniform(-86, -66), math.degrees(a), 0))
+    # 세 포기가 기울어 모인 한 무더기. 하나씩 심으면 점으로 보인다.
+    for x, z, count, high in ((-0.20, -0.04, 11, 0.46), (0.17, -0.12, 9, 0.38), (0.10, 0.22, 7, 0.27)):
+        for k in range(count):
+            a = k * 2.39996
+            far = 0.09 * math.sqrt(k / count)
+            blade = leaf(high * random.uniform(0.55, 1.05), 0.05, bend=random.uniform(0.35, 1.0), fold=0.5, steps=2, round=0.32)
+            m.add(blade, BLADE, at=(x + far * math.sin(a), 0, z + far * math.cos(a)), tilt=(random.uniform(-86, -62), math.degrees(a), 0))
     # 이삭
-    for x, z, tall in ((0.05, 0.05, 0.50), (-0.07, 0.02, 0.44)):
-        m.add(spray([((x * 0.4, 0, z * 0.4), (x * 1.6, tall, z), 0.012), *[((x * (1.2 + 0.1 * k), tall * (0.74 + 0.07 * k), z), (x * (1.2 + 0.1 * k) + (0.035 if k % 2 else -0.035), tall * (0.84 + 0.07 * k), z + 0.01), 0.026) for k in range(4)]], lambda p: Vector((0, 0, 1))), STRAW)
+    for x, z, tall in ((-0.16, 0.0, 0.50), (-0.27, -0.02, 0.44), (0.19, -0.09, 0.42)):
+        m.add(spray([((x, 0, z), (x * 1.2, tall, z), 0.012), *[((x * (1.12 + 0.03 * k), tall * (0.74 + 0.07 * k), z), (x * (1.12 + 0.03 * k) + (0.035 if k % 2 else -0.035), tall * (0.84 + 0.07 * k), z + 0.01), 0.028) for k in range(3)]], lambda p: Vector((0, 0, 1))), STRAW)
+    clover(m, 11, 0.48, 0.40)
+    # 떨어진 잎
+    for x, z, turn, coat in ((-0.42, 0.20, 30, TAN), (0.40, 0.10, 200, STRAW), (0.02, 0.38, 110, TAN)):
+        m.add(broad(0.13, 0.075, bend=0.2), coat, at=(x, 0.025, z), tilt=(-6, turn, 0))
 
 
 def wildflowers(m):
-    kinds = [(WHITE, 0.20, 9, YELLOW), (BLUE, 0.16, 7, WHITE), (ROSE, 0.19, 6, YELLOW), (WHITE, 0.17, 9, YELLOW), (YELLOW, 0.14, 6, CAP), (BLUE, 0.13, 7, WHITE), (ROSE, 0.13, 6, YELLOW)]
-    for k, (coat, wide, count, heart) in enumerate(kinds):
-        a = k * 2.39996 + 0.4
-        x, z, tall = 0.21 * math.sin(a), 0.17 * math.cos(a), (0.42, 0.34, 0.38, 0.25, 0.29, 0.22, 0.19)[k]
-        m.add(spray([((x * 0.6, 0, z * 0.6), (x, tall, z), 0.022), ((x * 0.7, tall * 0.25, z * 0.7), (x * 0.7 + 0.09 * math.cos(k), tall * 0.55, z * 0.7 + 0.09 * math.sin(k)), 0.045)], lambda p: Vector((0, 0.3, 1)).normalized()), FERN)
+    # 키와 색이 섞여 번진 꽃밭 한 자락. 큰 꽃 셋이 가운데를 잡고 작은 꽃이 둘레로 흩어진다.
+    kinds = [(WHITE, 0.21, 9, YELLOW, 0.44), (ROSE, 0.20, 6, YELLOW, 0.38), (BLUE, 0.17, 7, WHITE, 0.35), (WHITE, 0.17, 9, YELLOW, 0.30), (YELLOW, 0.15, 6, CAP, 0.31), (BLUE, 0.14, 7, WHITE, 0.24),
+             (ROSE, 0.14, 6, YELLOW, 0.21), (WHITE, 0.15, 7, YELLOW, 0.19), (BLUE, 0.12, 5, WHITE, 0.15), (YELLOW, 0.12, 6, CAP, 0.17), (WHITE, 0.12, 7, YELLOW, 0.12)]
+    for k, (coat, wide, count, heart, tall) in enumerate(kinds):
+        a, far = k * 2.39996 + 0.4, math.sqrt((k + 0.3) / len(kinds))
+        x, z = 0.56 * far * math.sin(a), 0.42 * far * math.cos(a)
+        m.add(spray([((x * 0.9, 0, z * 0.9), (x, tall, z), 0.022), ((x * 0.92, tall * 0.2, z * 0.92), (x * 0.9 + 0.10 * math.cos(k), tall * 0.6, z * 0.9 + 0.10 * math.sin(k)), 0.05)], lambda p: Vector((0, 0.3, 1)).normalized()), FERN)
         bloom(m, (x, tall, z), coat, wide, count, (random.uniform(18, 42), random.uniform(-50, 50), 0), heart)
-    for k in range(11):
-        m.add(leaf(random.uniform(0.18, 0.30), 0.05, bend=0.8, fold=0.4, steps=2, round=0.4), BLADE, tilt=(random.uniform(-75, -35), k * 137.5, 0))
+    for k in range(15):
+        a, far = k * 2.39996, math.sqrt((k + 0.5) / 15)
+        m.add(leaf(random.uniform(0.18, 0.32), 0.05, bend=0.8, fold=0.4, steps=2, round=0.4), BLADE, at=(0.5 * far * math.sin(a), 0, 0.36 * far * math.cos(a)), tilt=(random.uniform(-78, -40), k * 137.5, 0))
+    clover(m, 12, 0.60, 0.46)
 
 
 def mossy_log(m):
@@ -452,15 +486,15 @@ def fluted(r0, r1, h, chip=0.10, flutes=11):
 
 
 def broken_column(m):
-    m.add(box(0.82, 0.16, 0.76, 0.03, 0.014, 4), STONE, tilt=(0, 4, 0))
-    m.add(lathe(rounded([(0.33, 0.15), (0.38, 0.19), (0.37, 0.25), (0.31, 0.28), (0.30, 0.31), (0.33, 0.34), (0.32, 0.38), (0.27, 0.41)], 3), 28, 0, 0.008), STONE)
-    m.add(fluted(0.27, 0.245, 1.18, 0.13), STONE, at=(0, 0.38, 0), tilt=(0, 15, 1.5))
+    m.add(box(0.82, 0.16, 0.76, 0.03, 0.014, 4), MARBLE, tilt=(0, 4, 0))
+    m.add(lathe(rounded([(0.33, 0.15), (0.38, 0.19), (0.37, 0.25), (0.31, 0.28), (0.30, 0.31), (0.33, 0.34), (0.32, 0.38), (0.27, 0.41)], 3), 28, 0, 0.008), MARBLE)
+    m.add(fluted(0.27, 0.245, 1.18, 0.13), MARBLE, at=(0, 0.38, 0), tilt=(0, 15, 1.5))
     # 굴러떨어진 토막과 기둥머리
-    m.add(fluted(0.245, 0.235, 0.52, 0.06), STONE, at=(0.50, 0.23, 0.22), tilt=(0, 0, -90))
-    m.add(hexed([(0.17, 0), (0.19, 0.06), (0.25, 0.12), (0.27, 0.20), (0.27, 0.27), (0, 0.27)], 4, 0.02, 0.012), STONE, at=(-0.56, 0.10, 0.20), tilt=(24, 35, 12))
-    m.add(hoop(0.18, 0.05, 0.05, 20, 0.006), STONE, at=(-0.55, 0.16, 0.22), tilt=(24, 35, 12))
+    m.add(fluted(0.245, 0.235, 0.52, 0.06), MARBLE, at=(0.50, 0.23, 0.22), tilt=(0, 0, -90))
+    m.add(hexed([(0.17, 0), (0.19, 0.06), (0.25, 0.12), (0.27, 0.20), (0.27, 0.27), (0, 0.27)], 4, 0.02, 0.012), MARBLE, at=(-0.56, 0.10, 0.20), tilt=(24, 35, 12))
+    m.add(hoop(0.18, 0.05, 0.05, 20, 0.006), MARBLE, at=(-0.55, 0.16, 0.22), tilt=(24, 35, 12))
     for at, size in (((0.38, 0, 0.52), 0.18), ((-0.18, 0, 0.50), 0.13), ((-0.80, 0, 0.35), 0.15), ((0.12, 0, 0.56), 0.09)):
-        m.add(rock(size * 1.2, size * 0.8, size, 3, 9), STONE, at=at, tilt=(0, random.uniform(0, 360), 0))
+        m.add(rock(size * 1.2, size * 0.8, size, 3, 9), MARBLE, at=at, tilt=(0, random.uniform(0, 360), 0))
     ivy(m, [(0.46, 0.05, 0.30), (0.34, 0.30, 0.28), (0.18, 0.55, 0.25), (-0.06, 0.74, 0.29), (-0.24, 0.96, 0.17), (-0.28, 1.18, -0.02), (-0.14, 1.42, -0.23)], 0.055, 0.12)
     ivy(m, [(-0.42, 0.17, 0.30), (-0.26, 0.42, 0.24), (-0.10, 0.62, 0.27), (0.12, 0.88, 0.27), (0.24, 1.10, 0.17), (0.20, 1.40, 0.18), (0.10, 1.62, 0.10)], 0.055, 0.12)
     crown(m, (0.04, 1.60, 0.0), IVY, 26, (0.17, 0.09, 0.17), 0.15, 0.13, up=0.1)
@@ -469,23 +503,25 @@ def broken_column(m):
 
 
 def vine_curtain(m):
-    # 위쪽을 가로지르는 굵은 덩굴에서 여러 가닥이 늘어진다.
-    m.add(tube([(-0.80, -0.06, 0.02), (-0.40, -0.02, 0.09), (0.05, -0.07, 0.04), (0.45, -0.02, 0.09), (0.82, -0.08, 0.02)], [0.030, 0.042, 0.028], 7, 4, 0.008), STEM)
-    crown(m, (-0.38, -0.08, 0.07), VINE, 48, (0.42, 0.13, 0.14), 0.19, 0.16, up=-0.4)
-    crown(m, (0.40, -0.08, 0.07), VINE, 48, (0.42, 0.13, 0.14), 0.19, 0.16, up=-0.4)
-    for k, long in enumerate((0.85, 1.45, 1.05, 1.90, 1.30, 2.00, 0.95, 1.55, 0.70)):
-        x = -0.74 + 0.185 * k
-        z = 0.05 + 0.05 * (k % 2)
-        path = [(x + 0.05 * math.sin(k + 2.6 * t), -0.05 - long * t, z + 0.03 * math.sin(k * 2 + 4 * t)) for t in (0, 0.25, 0.5, 0.75, 1)]
-        m.add(tube(path, [0.012, 0.004], 3, 2), STEM)
-        points = curve(path, max(2, int(long * 3)))
-        for i, p in enumerate(points[1:], 1):
-            t = i / (len(points) - 1)
-            for s in (-1, 1):
-                big = random.uniform(0.15, 0.25) * (1 - 0.45 * t)
-                m.add(broad(big, big * 0.95), VINE, at=p, tilt=(random.uniform(25, 80), s * random.uniform(10, 95), 0))
-            if random.random() < 0.20 * (1.2 - t):
-                bloom(m, p + Vector((0.02, -0.02, 0.06)), WHITE if k % 3 else ROSE, random.uniform(0.09, 0.14), 6, (70, random.uniform(-30, 30), 0))
+    # 비스듬히 뻗은 굵은 줄기에서 길이가 제각각인 가닥이 늘어진다. 윗선이 반듯하면 벽에 붙인 선반으로 보인다.
+    stem = [(-0.86, -0.42, 0.02), (-0.58, -0.20, 0.07), (-0.22, -0.03, 0.06), (0.14, -0.08, 0.09), (0.46, -0.27, 0.05), (0.84, -0.36, 0.03)]
+    m.add(tube(stem, [0.020, 0.040, 0.034, 0.018], 6, 3, 0.008), STEM)
+    for at, count, spread in (((-0.52, -0.21, 0.07), 24, (0.26, 0.15, 0.13)), ((-0.08, -0.08, 0.08), 32, (0.30, 0.17, 0.15)), ((0.50, -0.31, 0.06), 20, (0.24, 0.13, 0.12))):
+        crown(m, at, VINE, count, spread, 0.21, 0.17, up=-0.4)
+    line = curve(stem, 6)
+    for k, (x, long) in enumerate(((-0.80, 0.55), (-0.62, 1.25), (-0.45, 0.60), (-0.27, 1.75), (-0.10, 0.95), (0.08, 2.05), (0.24, 1.35), (0.42, 0.45), (0.58, 1.10), (0.76, 0.40))):
+        root = min(line, key=lambda p: abs(p.x - x))
+        path = [(x + 0.06 * math.sin(k * 1.7 + 2.6 * t), root.y - long * t, root.z + 0.02 + 0.03 * math.sin(k * 2 + 4 * t)) for t in (0, 0.35, 0.7, 1)]
+        m.add(tube(path, [0.012, 0.004], 3, 1), STEM)
+        count = max(2, int(long * 5.5))
+        points = curve(path, count)
+        for i in range(1, count * 3, 2):
+            t = i / (count * 3)
+            p = points[min(i, len(points) - 1)]
+            big = random.uniform(0.19, 0.31) * (1 - 0.50 * t)
+            m.add(broad(big, big * 0.95), VINE, at=p, tilt=(random.uniform(25, 80), (1 if i % 4 == 1 else -1) * random.uniform(10, 95), 0))
+            if random.random() < 0.10:
+                bloom(m, p + Vector((0.02, -0.02, 0.07)), WHITE if k % 3 else ROSE, random.uniform(0.10, 0.15), 6, (70, random.uniform(-30, 30), 0))
         m.add(leaf(0.09, 0.05, bend=0.2, steps=2), VINE, at=path[-1], tilt=(86, 0, 0))
 
 
@@ -601,6 +637,6 @@ ATLASES = [
 ]
 
 build({
-    "OakTree": oak_tree, "Shrub": shrub, "FernClump": fern_clump, "GrassTuft": grass_tuft, "Wildflowers": wildflowers, "Boulder": boulder, "MossyLog": mossy_log, "StoneLantern": stone_lantern,
-    "ClayPots": clay_pots, "Barrels": barrels, "HayCart": hay_cart, "BrokenColumn": broken_column, "VineCurtain": vine_curtain, "ToadstoolRing": toadstool_ring, "PicketFence": picket_fence, "BeeHive": bee_hive,
+    "OakTree": oak_tree, "Shrub": shrub, "FernClump": fern_clump, "GrassTuft": grass_tuft, "Wildflowers": wildflowers, "Boulder": thrifty(boulder, 0.6), "MossyLog": mossy_log, "StoneLantern": thrifty(stone_lantern, 0.6),
+    "ClayPots": thrifty(clay_pots, 0.6), "Barrels": thrifty(barrels, 0.6), "HayCart": thrifty(hay_cart, 0.55), "BrokenColumn": thrifty(broken_column, 0.6), "VineCurtain": vine_curtain, "ToadstoolRing": thrifty(toadstool_ring, 0.5), "PicketFence": thrifty(picket_fence, 0.6), "BeeHive": thrifty(bee_hive, 0.5),
 }, ATLASES, hanging={"VineCurtain"})
