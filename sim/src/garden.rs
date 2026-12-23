@@ -1,14 +1,14 @@
 //! 성 1층 "바람의 정원".
 //!
-//! 숨은 상점 | 앞뜰(시작) | 바람 뜰(열쇠) | 뒤뜰 | 팔랑의 무대
+//! 앞뜰(시작, 숨은 상점의 문) | 바람 뜰(열쇠) | 뒤뜰 | 팔랑의 무대
 
 use glam::Vec3;
 
 use crate::boss::{Arena, Boss, Prop, PropKind, Touch};
-use crate::castle::{DEPTH, DOOR_HEIGHT, Door, Floor, Good, Place, Wind, sees_enemy, walk};
+use crate::castle::{DEPTH, Door, Floor, Place, Wind, sees_enemy, walk};
 use crate::level::{EnemyKind, Lesson, Level, Look, Sign, SwitchKind};
 use crate::rpg::{Element, FAN, BOULDER, HOPPER, STAR, Skill, Ware};
-use crate::{Bar, DT, Input, World, chat};
+use crate::{Bar, DT, Input, World};
 
 /// 2단 점프로는 닿지 않는 높이.
 pub const LEDGE: f32 = 7.5;
@@ -23,17 +23,9 @@ const BEAST: usize = 6;
 const SHELF: f32 = 4.5;
 const ORB: Vec3 = Vec3::new(16.4, SHELF + 1.4, -5.2);
 
-/// 상점의 물건. 안뜰의 상점도 같은 자리에 진열한다.
-pub(crate) fn stall(goods: [(Ware, u32); 4]) -> Vec<Good> {
-    let spots = [-3.2, -6.0, -8.8, -11.6].map(|x| Vec3::new(x, 0.5, -3.5));
-    goods.into_iter().zip(spots).map(|((ware, price), pos)| Good { ware, pos, price }).collect()
-}
-
 pub(crate) fn level() -> Level {
-    let mut l = Level::shell(Place::Garden, &[-15.0, 0.0, 20.0, 41.0, 61.0, 86.0], &[], 82.0);
+    let mut l = Level::shell(Place::Garden, &[0.0, 20.0, 41.0, 61.0, 86.0], &[], 82.0);
     let v = Vec3::new;
-    // 상점으로 가는 금 간 벽
-    l.wall(v(-0.45, 0.0, -2.0), v(0.45, DOOR_HEIGHT, 2.0), Look::Cracked);
     for step in STEPS {
         let half = v(1.1, 0.35, 1.1);
         l.wall(step - half, step + half, Look::Ghost);
@@ -93,17 +85,15 @@ pub(crate) fn level() -> Level {
     *floor = Floor {
         coins,
         key: Some(v(38.0, LEDGE + 1.0, -5.0)),
-        goods: stall([(Ware::Lens, 5), (Ware::Boots, 10), (Ware::Weapon(FAN), 6), (Ware::Weapon(HOPPER), 8)]),
-        rest: Some(0),
         finds: vec![(v(18.6, 5.2, -5.0), BOULDER), (v(53.0, 8.0, -4.0), STAR)],
         winds: vec![Wind { pos: v(29.0, 0.0, 2.0), radius: 2.0, height: 12.0, group: Some(WIND), on: false }],
-        camps: vec![v(-1.8, 0.0, 3.2), v(2.5, 0.0, -3.0), v(22.2, 0.0, -3.0), v(43.2, 0.0, -3.0), v(58.5, 0.0, -4.0)],
+        camps: vec![v(2.5, 0.0, -3.0), v(22.2, 0.0, -3.0), v(43.2, 0.0, -3.0), v(58.5, 0.0, -4.0)],
         // 새 방으로 가는 문. 1번 방의 자리에 맞춰 앞뜰에 둔다.
-        doors: vec![Door { to: Place::Rooms, pos: v(8.8, 0.0, -4.4) }],
-        folks: chat::keeper(),
+        doors: vec![Door { to: Place::Rooms, pos: v(8.8, 0.0, -4.4), hidden: None }],
         boss: Some(Boss::new(Place::Garden, v(76.0, 1.8, 0.0), 1.5, 850.0)),
         ..floor.clone()
     };
+    l.hidden_shop(v(3.0, 0.0, -5.8), &[(Ware::Lens, 5), (Ware::Boots, 10), (Ware::Weapon(FAN), 6), (Ware::Weapon(HOPPER), 8)]);
     l
 }
 
@@ -347,19 +337,6 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
                 goal = v(38.0, 0.0, -5.0);
             }
         }
-    } else if i == 0 && !w.party.has(Ware::Lens) {
-        let lens = &g.goods[0];
-        let coin = g.coins.iter().filter(|c| c.y < 1.0 && g.room(**c) == 1);
-        let nearest = coin.min_by(|a, b| a.distance(p.pos).total_cmp(&b.distance(p.pos)));
-        if w.party.purse < lens.price && let Some(&coin) = nearest {
-            goal = coin;
-        } else if w.level.blocks.iter().any(|b| b.look == Look::Cracked && b.half.y > 0.0) {
-            goal = v(1.5, 0.0, 0.0);
-            attack = p.facing.x < -0.9;
-        } else {
-            goal = lens.pos + Vec3::Z;
-            special = press && goal.distance(p.pos) < 1.0;
-        }
     } else if i == 0 && g.key.is_some() && w.solo() {
         let [first, second, _] = STEPS;
         let above = |step: Vec3| p.pos.y > step.y && (p.pos - step).with_y(0.0).length() < 1.6;
@@ -402,7 +379,6 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::castle::BOUNTY;
     use crate::rpg::{GUST, FLAME};
     use crate::story::Scene;
 
@@ -446,7 +422,7 @@ mod tests {
             assert!(w.finished.is_some(), "{players}인: {at:?} {:?}", state(&w));
             assert!(w.falls == 0 && w.faints < 3, "{}", w.faints);
             assert!(w.party.cleared.contains(&Place::Garden));
-            assert_eq!(w.told.len(), if story { 6 } else { 0 }, "{players}인 {:?}", w.told);
+            assert_eq!(w.told.len(), if story { 5 } else { 0 }, "{players}인 {:?}", w.told);
             println!("{players}인 {:.1}초", w.finished.unwrap() as f32 / 60.0);
         }
     }
@@ -456,11 +432,6 @@ mod tests {
         let mut w = garden(1);
         w.level.enemies.clear();
         let shoot = Input { attack: true, ..Default::default() };
-        put(&mut w, 0, 4.0, 0.5, 0.0);
-        w.players[0].as_mut().unwrap().facing = Vec3::NEG_X;
-        w.step([shoot, Input::default()]);
-        wait(&mut w, 30);
-        assert_eq!(count(&w, Look::Cracked), 0);
         // 드러나기 전의 발판은 그대로 지나간다.
         assert!(w.level.blocks.iter().filter(|b| b.look == Look::Ghost).all(|b| b.push_out(b.center, 0.5).is_none()));
         put(&mut w, 0, 26.0, 0.5, -5.0);
@@ -563,29 +534,9 @@ mod tests {
     }
 
     #[test]
-    fn shop_takes_exactly_the_price() {
-        let mut w = garden(1);
-        let boots = state(&w).goods[1].clone();
-        let press = Input { special: true, ..Default::default() };
-        for (purse, bought, left) in [(9, false, 9), (12, true, 2), (12, true, 12)] {
-            w.party.purse = purse;
-            put(&mut w, 0, boots.pos.x, 0.5, -2.2);
-            w.step([press, Input::default()]);
-            assert_eq!((w.party.has(Ware::Boots), w.party.purse), (bought, left));
-        }
-        let g = state(&w);
-        // 동전을 다 모으고 적을 다 쓰러뜨리면 모두 살 수 있다.
-        let all = g.coins.len() as u32 + BOUNTY * w.level.enemies.len() as u32;
-        assert!(all >= g.goods.iter().map(|g| g.price).sum(), "{all}");
-    }
-
-    #[test]
-    fn found_and_bought_weapons_are_equipped() {
+    fn found_weapons_are_equipped_and_shared() {
         let mut w = garden(2);
-        w.party.purse = 6;
-        put(&mut w, 1, -8.8, 0.5, -2.2);
-        w.step([Input::default(), Input { special: true, ..Default::default() }]);
-        assert_eq!((w.heroes[1].weapon, w.heroes[0].weapon), (FAN, 0));
+        w.party.own(FAN);
         put(&mut w, 0, 18.6, 5.0, -5.0);
         assert_eq!(w.heroes[0].weapon, BOULDER);
         // 무기는 함께 쓰므로 상대가 구한 것으로도 바꿀 수 있다.
@@ -627,7 +578,7 @@ mod tests {
     }
 
     #[test]
-    fn late_friend_and_late_shop_still_get_their_scenes() {
+    fn late_friend_still_gets_the_scenes() {
         let mut w = World::new(level());
         w.story = true;
         w.join(0);
@@ -643,12 +594,8 @@ mod tests {
         };
         assert_eq!(skip(&mut w), 16);
         w.level.floor_mut().key = None;
-        put(&mut w, 0, -5.0, 0.5, 0.0);
-        for scene in [Scene::Key, Scene::Shop] {
-            wait(&mut w, 2);
-            assert_eq!(w.talk.as_ref().map(|t| t.scene), Some(scene));
-            skip(&mut w);
-        }
+        wait(&mut w, 2);
+        assert_eq!(w.talk.as_ref().map(|t| t.scene), Some(Scene::Key));
     }
 
     fn palang(w: &mut World) -> &mut Boss {

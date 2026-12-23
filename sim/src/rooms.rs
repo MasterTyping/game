@@ -34,7 +34,7 @@ const WINDOW: usize = 8;
 const UP: usize = 9;
 
 pub(crate) fn level() -> Level {
-    let mut l = Level::rooms(&SPANS, SPANS[1][1]);
+    let mut l = Level::rooms(Place::Rooms, &SPANS, SPANS[1][1]);
     terraces(&mut l);
     well(&mut l);
     let v = Vec3::new;
@@ -46,7 +46,7 @@ pub(crate) fn level() -> Level {
 
 /// 정원으로 돌아가는 문.
 pub(crate) fn way_back() -> Door {
-    Door { to: Place::Garden, pos: Vec3::new(12.0, 0.0, -4.6) }
+    Door { to: Place::Garden, pos: Vec3::new(12.0, 0.0, -4.6), hidden: None }
 }
 
 /// 1번 방: 층층 화단. 북쪽을 보고 동쪽으로 달린 뒤, 위 단으로 되돌아온다.
@@ -748,7 +748,7 @@ mod tests {
     use super::*;
     use crate::rpg::{Event, Skill};
     use crate::castle::{Place, WALL_HEIGHT};
-    use crate::{Choice, DASH_COOLDOWN, FADE_TICKS, KICK_LOCK, NOTICE_TICKS, Player};
+    use crate::{Choice, DASH_COOLDOWN, KICK_LOCK, NOTICE_TICKS, Player};
 
     /// 능력마다 규칙을 시험하는 옛 방 셋.
     /// 방마다 서쪽과 동쪽 끝, 그리고 남북 끝.
@@ -765,7 +765,7 @@ mod tests {
     const DEEP: [f32; 2] = [-7.0, 7.0];
 
     fn yard() -> Level {
-        let mut l = Level::rooms(&YARD, LAST);
+        let mut l = Level::rooms(Place::Rooms, &YARD, LAST);
         let v = Vec3::new;
         let [first, maze, high] = YARD;
         // 카메라가 서는 쪽은 낮은 울타리만 둔다.
@@ -1067,7 +1067,7 @@ mod tests {
 
     /// 문 하나로 이어진 두 방. 발판은 0번 스위치다.
     fn doors(skill: Option<Skill>, group: Option<usize>) -> Level {
-        let mut l = Level::rooms(&[[0.0, 40.0], [82.0, 120.0]], 118.0);
+        let mut l = Level::rooms(Place::Rooms, &[[0.0, 40.0], [82.0, 120.0]], 118.0);
         l.chamber([0.0, 40.0], DEEP, [3.0; 4]);
         l.chamber([82.0, 120.0], DEEP, [3.0; 4]);
         l.switch(SwitchKind::Plate, 0, Vec3::new(20.0, 0.0, 0.0));
@@ -1093,7 +1093,7 @@ mod tests {
             knock(&mut w, i);
             let tick = w.tick;
             let mut dark = 0.0f32;
-            for t in 1..=FADE_TICKS {
+            for t in 1..=crate::shop::FADE_TICKS {
                 assert!(w.paused(), "{t}");
                 let room = w.room().unwrap();
                 assert!(room == 0 || dark == 1.0, "밝을 때 옮겨졌다");
@@ -1110,7 +1110,7 @@ mod tests {
             assert_eq!((w.falls, w.faints), (0, 0));
             // 같은 문으로 돌아온다.
             knock(&mut w, 1 - i);
-            run(&mut w, FADE_TICKS);
+            run(&mut w, crate::shop::FADE_TICKS);
             assert_eq!(w.room(), Some(0));
         }
     }
@@ -1136,7 +1136,7 @@ mod tests {
         run(&mut w, 200);
         assert!(w.room() == Some(1) && !w.level.group_on(0, w.tick));
         knock(&mut w, 0);
-        run(&mut w, FADE_TICKS);
+        run(&mut w, crate::shop::FADE_TICKS);
         assert_eq!(w.room(), Some(0));
     }
 
@@ -1157,7 +1157,7 @@ mod tests {
             // 그물보다 낮은 땅에서 뛰어올라 지났다가 떨어진다.
             (6.0, 0.0, false, false),
         ] {
-            let mut l = Level::rooms(&[[0.0, 40.0]], 38.0);
+            let mut l = Level::rooms(Place::Rooms, &[[0.0, 40.0]], 38.0);
             l.chamber([0.0, 40.0], DEEP, [3.0; 4]);
             l.wall(Vec3::new(0.0, 0.0, -7.0), Vec3::new(10.0, from, 7.0), Look::Prop);
             if below > 0.0 {
@@ -1290,7 +1290,7 @@ mod tests {
         let mut w = from_camp(&[0, 1], Some(8));
         (w.falls, w.party.purse, w.heroes[0].points) = (3, 9, 2);
         finish(&mut w, None, 60);
-        (0..crate::LEAVE_TICKS + 5).for_each(|_| w.step([IDLE; 2]));
+        (0..crate::LEAVE_TICKS + 65).for_each(|_| w.step([IDLE; 2]));
         let floor = w.level.floor.as_ref().unwrap();
         assert!(w.finished.is_none() && w.party.skills.is_empty() && floor.camp == Some(0) && !w.level.group_on(ORB, w.tick));
         assert_eq!((w.falls, w.party.purse, w.heroes[0].points, w.players.iter().flatten().count()), (0, 0, 0, 2));
@@ -1417,9 +1417,9 @@ mod tests {
     #[test]
     fn a_door_knocked_on_the_last_tick_does_not_open_in_the_next_run() {
         let mut w = world(level(), 2, &[]);
-        w.fade = Some((0, 0, 1));
+        w.go(crate::shop::Way::Passage(0, 1), Vec3::ZERO);
         w.enter(Place::Rooms);
-        run(&mut w, FADE_TICKS + 5);
+        run(&mut w, crate::shop::FADE_TICKS + 5);
         assert_eq!(w.room(), Some(0));
     }
 
@@ -1540,14 +1540,13 @@ mod tests {
         let i = w.players.iter().position(Option::is_some).unwrap();
         put(w, i, door + Vec3::Z);
         w.step([IDLE; 2]);
-        // 켜 둔 스위치의 문을 비추는 장면을 지나 보낸다.
-        run(w, if w.paused() { 200 } else { 0 });
         // 누르고 있어도 한 번만 지난다.
         let press = Input { special: true, ..IDLE };
         let to = w.level.floor.as_ref().unwrap().doors[0].to;
-        for _ in 0..30 {
+        run(w, 1);
+        for t in 0..90 {
             w.step([press; 2]);
-            assert_eq!(w.place(), to);
+            assert!(t < 40 || w.place() == to);
         }
         w.step([IDLE; 2]);
     }
@@ -1598,6 +1597,7 @@ mod tests {
                 w.step([Input { jump: true, ..IDLE }; 2]);
                 w.step([IDLE; 2]);
             }
+            run(&mut w, 60);
             assert_eq!((w.place(), w.party.purse), (Place::Garden, 7));
         }
     }
@@ -1619,7 +1619,7 @@ mod tests {
             let late = reload(&w, players);
             assert!(late.place() == Place::Garden && late.level.floor.as_ref().unwrap().key.is_none());
             let party = w.party.clone();
-            (0..crate::LEAVE_TICKS + 5).for_each(|_| w.step([IDLE; 2]));
+            (0..crate::LEAVE_TICKS + 65).for_each(|_| w.step([IDLE; 2]));
             assert!(w.place() == Place::Garden && w.level.floor.as_ref().unwrap().key.is_none());
             assert!(w.party == party && w.can(Skill::WallKick));
             // 다시 가면 처음부터 하고, 이미 배운 것을 또 배우지 않는다.
@@ -1627,7 +1627,7 @@ mod tests {
             assert!(w.place() == Place::Rooms && w.finished.is_none() && !w.level.group_on(ORB, w.tick));
             finish(&mut w, None, 60 * 60);
             assert_eq!(w.party.skills, [Skill::WallKick, Skill::DoubleJump]);
-            (0..crate::LEAVE_TICKS + 5).for_each(|_| w.step([IDLE; 2]));
+            (0..crate::LEAVE_TICKS + 65).for_each(|_| w.step([IDLE; 2]));
             let end = w.tick + 60 * 240;
             while w.finished.is_none() {
                 assert!(w.tick < end, "{players:?} 정원을 못 끝냈다");

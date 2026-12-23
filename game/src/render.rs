@@ -60,7 +60,7 @@ const MIN_ASPECT: f32 = 1.1;
 const FOV_Y: f32 = 55.0;
 /// 분할 화면 사이의 간격(픽셀).
 const DIVIDER: f32 = 6.0;
-const MAX_INSTANCES: usize = 16384;
+const MAX_INSTANCES: usize = 32768;
 const MAX_BONES: usize = 256;
 // shortcut: 넘치는 화면 요소는 그리지 않는다, 글자가 잘리면 버퍼를 늘린다
 const MAX_QUADS: usize = 8192;
@@ -106,6 +106,8 @@ pub struct Frame {
     pub views: Vec<(Vec3, Vec3)>,
     /// 두 화면이 하나로 합쳐진 정도. 1이면 첫 화면이 전체를 덮는다.
     pub joined: f32,
+    /// 그 위에 겹쳐 그리는 작은 화면의 눈과 바라보는 곳, 왼쪽 위와 크기(픽셀).
+    pub inset: Option<((Vec3, Vec3), (Vec2, Vec2))>,
     /// 같은 도형이 이어져 있을수록 빠르고, 반투명한 것은 맨 뒤에 있어야 한다.
     pub instances: Vec<Instance>,
     pub bones: Vec<Mat4>,
@@ -135,7 +137,8 @@ pub struct Renderer {
     clear_pipeline: RenderPipeline,
     light_pipeline: RenderPipeline,
     shadow_pipeline: RenderPipeline,
-    views: [View; 2],
+    /// 마지막은 작은 화면의 것이다.
+    views: [View; 3],
     vertices: Buffer,
     /// 도형마다 `vertices`에서 차지하는 범위.
     shapes: Vec<Range<u32>>,
@@ -526,10 +529,13 @@ impl Renderer {
     }
 
     fn render(&self, screen: &TextureView, frame: &Frame) -> CommandEncoder {
-        let Frame { views, joined, instances, bones, ui, time } = frame;
+        let Frame { views, joined, inset, instances, bones, ui, time } = frame;
         self.queue.write_buffer(&self.bones, 0, bytemuck::cast_slice(bones));
         let rects = view_rects(self.size(), views.len(), *joined);
-        for ((&(eye, target), View { scene: buffer, .. }), &(_, size)) in views.iter().zip(&self.views).zip(&rects) {
+        let mut shots: Vec<_> = self.views.iter().zip(views.iter().copied().zip(rects.iter().copied())).collect();
+        let main = shots.len();
+        shots.extend(inset.map(|inset| (&self.views[2], inset)));
+        for &(View { scene: buffer, .. }, ((eye, target), (_, size))) in &shots {
             let scene = Scene {
                 view_proj: view_proj(eye, target, size),
                 sun_view_proj: sun_view(eye, target),
@@ -538,12 +544,14 @@ impl Renderer {
             };
             self.queue.write_buffer(buffer, 0, bytemuck::bytes_of(&scene));
         }
+        // 넘치면 맨 뒤의 빛부터 빠진다.
+        let instances = &instances[..instances.len().min(MAX_INSTANCES)];
         self.queue.write_buffer(&self.instances, 0, bytemuck::cast_slice(instances));
 
         let mut encoder = self.device.create_command_encoder(&Default::default());
         let solid = instances.partition_point(|i| i.order().0 == 0);
         let lights = instances.partition_point(|i| i.order().0 < 2);
-        for (view, &(eye, target)) in self.views.iter().zip(views) {
+        for &(view, ((eye, target), _)) in &shots {
             let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
                 depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
                     view: &view.shadow,
@@ -556,15 +564,20 @@ impl Renderer {
             pass.set_bind_group(0, &view.shadow_group, &[]);
             self.draw_shapes(&mut pass, instances, 0..solid, sun_view(eye, target));
         }
-        {
+        // 작은 화면은 깊이를 지우고 그 위에 다시 그린다.
+        for (first, shots) in [(true, &shots[..main]), (false, &shots[main..])] {
+            if shots.is_empty() {
+                continue;
+            }
+            let last = !first || inset.is_none();
             let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
                 color_attachments: &[Some(RenderPassColorAttachment {
                     view: &self.color,
                     depth_slice: None,
-                    resolve_target: Some(&self.glow.scene),
+                    resolve_target: last.then_some(&self.glow.scene),
                     ops: Operations {
-                        load: LoadOp::Clear(Color::BLACK),
-                        store: StoreOp::Discard,
+                        load: if first { LoadOp::Clear(Color::BLACK) } else { LoadOp::Load },
+                        store: if last { StoreOp::Discard } else { StoreOp::Store },
                     },
                 })],
                 depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
@@ -574,7 +587,7 @@ impl Renderer {
                 }),
                 ..Default::default()
             });
-            for ((view, &(at, size)), &(eye, target)) in self.views.iter().zip(&rects).zip(views) {
+            for &(view, ((eye, target), (at, size))) in shots {
                 pass.set_viewport(at.x, at.y, size.x, size.y, 0.0, 1.0);
                 let lens = view_proj(eye, target, size);
                 pass.set_pipeline(&self.pipeline);
@@ -665,6 +678,16 @@ pub fn view_rects(screen: Vec2, count: usize, joined: f32) -> Vec<(Vec2, Vec2)> 
         (Vec2::new(x, 0.0), Vec2::new(width + grown, screen.y))
     };
     (0..count).map(rect).collect()
+}
+
+/// 멀리서 열리는 문을 비추는 작은 창의 왼쪽 위와 크기(픽셀). `part`만큼 가운데에서 벌어진다.
+pub fn window_rect(screen: Vec2, part: f32) -> (Vec2, Vec2) {
+    let k = (screen.x / 1280.0).min(screen.y / 720.0);
+    let full = Vec2::new(400.0, 225.0) * k;
+    // 위쪽 가운데의 지도 바로 밑이다.
+    let middle = Vec2::new(screen.x / 2.0, 142.0 * k + full.y / 2.0);
+    let size = (full * Vec2::new(1.0, part)).max(Vec2::ONE);
+    (middle - size / 2.0, size)
 }
 
 /// `size` 크기의 화면에 월드를 비추는 행렬.

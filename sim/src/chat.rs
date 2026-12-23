@@ -29,8 +29,8 @@ pub struct Folk {
 }
 
 /// 가게를 지키는 모리.
-pub(crate) fn keeper() -> Vec<Folk> {
-    vec![Folk { who: Keeper, pos: Vec3::new(-13.4, 0.0, -1.6) }]
+pub(crate) fn keeper(pos: Vec3) -> Vec<Folk> {
+    vec![Folk { who: Keeper, pos }]
 }
 
 /// 지금까지 본 장면에 맞춰 안뜰에 친구들을 세운다.
@@ -330,7 +330,7 @@ pub(crate) fn favor(place: Place) -> &'static [Line] {
 impl World {
     /// 말을 걸 수 있는 이웃. 물건이나 문 앞에서는 그쪽이 먼저다.
     pub fn neighbor(&self, p: Vec3) -> Option<&Folk> {
-        let floor = self.level.floor.as_ref().filter(|f| self.story && f.door(p).is_none() && f.offer(p, &self.party).is_none())?;
+        let floor = self.level.floor.as_ref().filter(|f| self.story && self.level.door(p).is_none() && f.offer(p, &self.party).is_none())?;
         floor.folks.iter().filter(|f| f.pos.distance(p) < CHAT_REACH).min_by(|a, b| a.pos.distance(p).total_cmp(&b.pos.distance(p)))
     }
 

@@ -342,7 +342,7 @@ impl Boss {
             Place::Garden => "바람개비 허수아비 팔랑",
             Place::Clock => "태엽 두꺼비 째깍",
             Place::Crystal => "수정꽃 여왕 반짝",
-            Place::Heart | Place::Hub | Place::Rooms => "원소 도둑",
+            Place::Heart | Place::Hub | Place::Rooms | Place::Shop => "원소 도둑",
         }
     }
 
@@ -351,7 +351,7 @@ impl Boss {
             Place::Garden => Element::Water,
             Place::Clock => Element::Wind,
             Place::Crystal => Element::Fire,
-            Place::Heart | Place::Hub | Place::Rooms => heart::weakness(self),
+            Place::Heart | Place::Hub | Place::Rooms | Place::Shop => heart::weakness(self),
         }
     }
 
@@ -371,7 +371,7 @@ impl Boss {
             Place::Garden => garden::hint(self, props),
             Place::Clock => clock::hint(self, props),
             Place::Crystal => crystal::hint(self, props),
-            Place::Heart | Place::Hub | Place::Rooms => heart::hint(self, props),
+            Place::Heart | Place::Hub | Place::Rooms | Place::Shop => heart::hint(self, props),
         }
     }
 
@@ -409,8 +409,9 @@ impl World {
         let home = boss.home;
         let room = floor.room(home);
         floor.key = None;
+        let west = floor.span(room)[0];
         if let Some(last) = floor.camps.last_mut() {
-            *last = Vec3::new(floor.edges[room] + 1.5, 0.0, 2.0);
+            *last = Vec3::new(west + 1.5, 0.0, 2.0);
         }
         floor.camp = floor.camps.len().checked_sub(1);
     }
@@ -420,7 +421,7 @@ impl World {
         let Some(floor) = &mut self.level.floor else { return };
         let Some(mut boss) = floor.boss.take() else { return };
         let room = floor.room(boss.home);
-        let (west, east) = (floor.edges[room], floor.edges[room + 1]);
+        let [west, east] = floor.span(room);
         let active = || self.players.iter().enumerate().filter_map(|(i, p)| Some((i, p.as_ref().filter(|p| p.active())?)));
         // 문에서 떨어진 다음에 시작한다. 시작한 뒤에는 문 앞도 안전하지 않다.
         let door = if boss.awake { 0.0 } else { 2.0 };
@@ -462,11 +463,11 @@ impl World {
                 Place::Garden if dazed > 0 => garden::slump(&mut boss),
                 Place::Clock if dazed > 0 => clock::slump(&mut boss),
                 Place::Crystal if dazed > 0 => crystal::slump(&mut boss),
-                Place::Heart | Place::Hub | Place::Rooms if dazed > 0 => heart::slump(&mut boss),
+                Place::Heart | Place::Hub | Place::Rooms | Place::Shop if dazed > 0 => heart::slump(&mut boss),
                 Place::Garden => garden::attack(&mut boss, &mut arena),
                 Place::Clock => clock::attack(&mut boss, &mut arena),
                 Place::Crystal => crystal::attack(&mut boss, &mut arena),
-                Place::Heart | Place::Hub | Place::Rooms => heart::attack(&mut boss, &mut arena),
+                Place::Heart | Place::Hub | Place::Rooms | Place::Shop => heart::attack(&mut boss, &mut arena),
             }
             broke = boss.dazed > dazed;
             push = arena.push;
@@ -611,7 +612,7 @@ impl World {
         let Some(floor) = &mut self.level.floor else { return };
         let Some(mut boss) = floor.boss.take() else { return };
         let room = floor.room(boss.home);
-        let (west, east) = (floor.edges[room], floor.edges[room + 1]);
+        let [west, east] = floor.span(room);
         let Some(at) = floor.props.get(n).filter(|p| p.life > 0).map(|p| p.pos) else {
             floor.boss = Some(boss);
             return;
@@ -623,7 +624,7 @@ impl World {
             Place::Garden => garden::touch(&mut boss, &mut arena, n, how, who),
             Place::Clock => clock::touch(&mut boss, &mut arena, n, how, who),
             Place::Crystal => crystal::touch(&mut boss, &mut arena, n, how, who),
-            Place::Heart | Place::Hub | Place::Rooms => heart::touch(&mut boss, &mut arena, n, how, who),
+            Place::Heart | Place::Hub | Place::Rooms | Place::Shop => heart::touch(&mut boss, &mut arena, n, how, who),
         };
         let broke = before.0 && !boss.guard && boss.dazed > before.1;
         let gone = arena.props[n].life == 0;
@@ -754,7 +755,7 @@ impl World {
 pub(crate) fn fight(w: &World, i: usize, boss: &Boss) -> Option<Input> {
     let (p, floor) = (w.players[i].as_ref()?, w.level.floor.as_ref()?);
     let room = floor.room(boss.home);
-    let (west, east) = (floor.edges[room], floor.edges[room + 1]);
+    let [west, east] = floor.span(room);
     if p.pos.x < west + 1.5 {
         return None;
     }
@@ -774,7 +775,7 @@ pub(crate) fn fight(w: &World, i: usize, boss: &Boss) -> Option<Input> {
         Place::Garden => garden::aid(w, i, boss),
         Place::Clock => clock::aid(w, i, boss),
         Place::Crystal => crystal::aid(w, i, boss),
-        Place::Heart | Place::Hub | Place::Rooms => heart::aid(w, i, boss),
+        Place::Heart | Place::Hub | Place::Rooms | Place::Shop => heart::aid(w, i, boss),
     };
     let mut aim = ahead;
     if let Some((goal, shoot)) = helped {

@@ -51,7 +51,7 @@ pub(crate) struct Floor {
     /// 이미 보상을 준 적. 둥지의 적은 다시 나와도 또 주지 않는다.
     #[serde(default)]
     paid: Vec<bool>,
-    /// 찾아낸 숨은 발판과 무너진 벽.
+    /// 찾아낸 숨은 발판과 치운 벽.
     opened: Vec<usize>,
     /// 계속 켜져 있는 스위치.
     lit: Vec<bool>,
@@ -67,7 +67,8 @@ impl World {
     pub fn save(&self) -> Save {
         // 새 방을 끝냈으면 정원에서, 다른 층을 깼으면 안뜰에서 이어 한다.
         let (place, floor, away) = match self.finished {
-            None => (self.place(), Floor::of(&self.level), self.away.clone()),
+            // 상점에서는 멈춰 있는 바깥 층을 저장한다.
+            None => (self.main_level().floor.as_ref().map_or(Place::Hub, |f| f.place), Floor::of(self.main_level()), self.away.clone()),
             Some(_) if self.place() == Place::Rooms => (Place::Garden, self.away.clone(), None),
             Some(_) => (Place::Hub, None, None),
         };
@@ -105,7 +106,7 @@ impl World {
         self.away = away.clone().or_else(|| (*place == Place::Rooms).then(Floor::default));
         self.level = build(*place, saved.as_ref(), self.away.is_some(), &self.party, told);
         (self.tick, self.entered, self.finished) = (save.tick, save.tick, None);
-        self.away_time = 0;
+        (self.away_time, self.outside) = (0, None);
         (self.drain, self.faints) = (*drain, *faints);
         self.heroes = heroes.clone();
         self.heroes.iter_mut().for_each(|h| h.hp = h.max_hp());
@@ -140,7 +141,7 @@ impl Floor {
 pub(crate) fn build(place: Place, saved: Option<&Floor>, linked: bool, party: &Party, told: &[Scene]) -> Level {
     let mut level = Level::of(place);
     let floor = level.floor.as_mut().expect("성의 층이다");
-    let hidden = |i: &usize| level.blocks.get(*i).is_some_and(|b| matches!(b.look, Look::Ghost | Look::Cracked | Look::Sealed(_)));
+    let hidden = |i: &usize| level.blocks.get(*i).is_some_and(|b| matches!(b.look, Look::Ghost | Look::Secret | Look::Sealed(_)));
     let same = |s: &&Floor| {
         [0, floor.stamp].contains(&s.stamp)
             && s.visited.len() == floor.visited.len()

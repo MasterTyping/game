@@ -385,6 +385,8 @@ pub enum Event {
     Sleep,
     /// 공을 찼다.
     Kick,
+    /// 숨은 문이 드러났다.
+    Secret,
     /// 구슬이 터지며 능력을 배웠다.
     Learned(Skill),
     /// 팻말이 떨어지기 시작했다.

@@ -197,7 +197,7 @@ pub fn scenery(level: &Level, room: Option<usize>) -> Vec<Instance> {
     level.brambles.iter().for_each(|b| bramble(&mut out, level, b));
     if let Some(floor) = &level.floor {
         // 새 방은 크기가 제각각이라 예전 층의 벽 장식이 맞지 않는다.
-        if floor.place != Place::Rooms {
+        if !floor.tall {
             castle(&mut out, floor);
         }
         match floor.place {
@@ -207,6 +207,7 @@ pub fn scenery(level: &Level, room: Option<usize>) -> Vec<Instance> {
             Place::Crystal => crystal::decor(&mut out, floor),
             Place::Heart => heart::decor(&mut out, floor),
             Place::Rooms => rooms::decor(&mut out, level),
+            Place::Shop => garden::shop(&mut out),
         }
     } else {
         camp(&mut out, level);
@@ -268,7 +269,7 @@ pub(crate) struct Theme {
 
 pub(crate) fn theme(place: Place) -> &'static Theme {
     match place {
-        Place::Hub | Place::Garden | Place::Rooms => &garden::THEME,
+        Place::Hub | Place::Garden | Place::Rooms | Place::Shop => &garden::THEME,
         Place::Clock => &clock::THEME,
         Place::Crystal => &crystal::THEME,
         Place::Heart => &heart::THEME,
@@ -330,7 +331,7 @@ fn castle(out: &mut Vec<Instance>, floor: &Floor) {
     }
     // 다음 방으로 가는 문 옆의 길잡이
     rig.material = PLAIN;
-    for wall in &floor.walls()[usize::from(floor.rest == Some(0) || floor.place == Place::Hub)..] {
+    for wall in floor.walls() {
         rig.turned(Guidepost, Vec3::new(wall - 2.2, 0.0, -3.6), Quat::IDENTITY, Vec3::splat(1.3), Vec3::ONE);
     }
 }
@@ -687,7 +688,7 @@ fn dangers(out: &mut Vec<Instance>, world: &World, floor: &Floor, t: f32, time: 
         shadow(out, world, boss.pos, boss.radius * 1.6);
         let at = boss.prev_pos.lerp(boss.pos, t);
         match boss.kind {
-            Place::Garden | Place::Hub | Place::Rooms => garden::boss(out, boss, at, time),
+            Place::Garden | Place::Hub | Place::Rooms | Place::Shop => garden::boss(out, boss, at, time),
             Place::Clock => clock::boss(out, boss, at, time),
             Place::Crystal => crystal::boss(out, boss, at, time),
             Place::Heart => heart::boss(out, boss, at, time),
@@ -954,13 +955,13 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
         text(out, &good.price.to_string(), at + Vec3::new(0.4, 0.0, 0.05), Vec3::X, 0.7, color);
         coin(out, at + Vec3::new(-0.6, 0.0, 0.3), 0.6);
     }
-    if !floor.goods.is_empty() {
-        // 상점을 지키는 두더지 모리
-        let at = Vec3::new(-13.4, 1.59 + (time * 2.4).sin() * 0.03, -1.6);
-        prop(out, Mole, at, Quat::from_rotation_y(-2.2), 1.3);
-
+    // 두더지 모리
+    for folk in floor.folks.iter().filter(|f| f.who == Speaker::Keeper) {
+        prop(out, Mole, folk.pos + Vec3::Y * (1.59 + (time * 2.4).sin() * 0.03), Quat::from_rotation_y(-2.2), 1.3);
+    }
+    if floor.place == Place::Shop {
         // 가진 동전
-        let mine = Vec3::new(-7.25, 4.9, -6.2);
+        let mine = Vec3::new(12.15, 4.9, -6.2);
         prop(out, Banner, mine, Quat::IDENTITY, 1.2);
         coin(out, mine + Vec3::new(-1.3, 0.0, 0.5), 0.8);
         text(out, &world.party.purse.to_string(), mine + Vec3::new(0.5, 0.0, 0.05), Vec3::X, 0.8, WHITE);
@@ -994,12 +995,12 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
         }
     }
     // 보스를 이겨야 열리는 출구
-    if floor.place != Place::Hub && floor.last.is_none() && floor.boss.as_ref().is_none_or(|b| b.hp <= 0.0) {
+    if !matches!(floor.place, Place::Hub | Place::Shop) && floor.last.is_none() && floor.boss.as_ref().is_none_or(|b| b.hp <= 0.0) {
         portal(out, world.level.at(world.level.length() - 1.0), Quat::IDENTITY, hex(0xfff2a0), time);
     }
-    for door in &floor.doors {
+    for door in floor.doors.iter().filter(|d| world.level.shown(d)) {
         let open = door.to.open(&world.party);
-        let color = if open { theme(door.to).cloths[1] } else { 0x3a3548 };
+        let color = if door.to == Place::Shop { 0xf2b632 } else if open { theme(door.to).cloths[1] } else { 0x3a3548 };
         let foot = door.pos - Vec3::Z * 0.8;
         if open {
             portal(out, foot, Quat::IDENTITY, hex(color), time);
@@ -1016,9 +1017,9 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
     }
 }
 
-/// 숨은 발판과 금 간 벽의 단서. 가끔 반짝이고, 상점의 돋보기를 사면 윤곽이 보인다.
+/// 숨은 발판과 숨은 문의 단서. 가끔 반짝이고, 상점의 돋보기를 사면 윤곽이 보인다.
 fn hints(out: &mut Vec<Instance>, world: &World, lens: bool, time: f32) {
-    for (n, b) in world.level.blocks.iter().filter(|b| matches!(b.look, Look::Ghost | Look::Cracked) && b.half.y > 0.0).enumerate() {
+    for (n, b) in world.level.blocks.iter().filter(|b| matches!(b.look, Look::Ghost | Look::Secret) && b.half.y > 0.0).enumerate() {
         let mut rig = Rig { material: GLOW, ..Rig::new(out, b.center, Quat::from_rotation_y(time)) };
         for i in 0..3 {
             let beat = (time * 0.45 + n as f32 * 0.37 + i as f32 * 0.09).fract();
@@ -1026,12 +1027,12 @@ fn hints(out: &mut Vec<Instance>, world: &World, lens: bool, time: f32) {
             if size > 0.0 {
                 let seed = (n * 8 + i) as u32 + 700;
                 let at = Vec3::new(random(seed) - 0.5, random(seed + 100) - 0.5, random(seed + 200) - 0.5) * b.half * 1.6;
-                rig.turned(Rock, at + Vec3::X * b.half.x.min(0.5), Quat::IDENTITY, Vec3::new(size, size * 1.6, size), hex(0xfff6c0));
+                rig.turned(Rock, at + Vec3::X * if b.look == Look::Secret { 0.0 } else { b.half.x.min(0.5) }, Quat::IDENTITY, Vec3::new(size, size * 1.6, size), hex(0xfff6c0));
             }
         }
     }
     if lens {
-        for b in world.level.blocks.iter().filter(|b| b.look == Look::Ghost) {
+        for b in world.level.blocks.iter().filter(|b| b.look == Look::Ghost || b.look == Look::Secret && b.half.y > 0.0) {
             out.push(instance(Box, b.center, b.rot, b.half * 2.0, hex(0xb07cff).extend(0.35), GLOW));
         }
     }
@@ -1246,14 +1247,14 @@ fn blocks(out: &mut Vec<Instance>, world: &World) {
                 rig.material = WOOD;
                 rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, size, hex(0xffd27a));
             }
-            Look::Cracked => {
-                rig.material = STONE;
-                rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, size, hex(0xe6d2b4));
-                // 양쪽 면에 번개 모양으로 간 금
-                rig.material = PLAIN;
-                for (y, z, lean) in [(0.9, 0.3, 0.5), (0.2, 0.1, -0.6), (-0.6, 0.35, 0.45), (0.4, -0.7, 1.1), (-0.2, 0.9, -1.0)] {
-                    let bar = Vec3::new(size.x + 0.04, 1.0, 0.09);
-                    rig.turned(Box, Vec3::new(0.0, y, z), Quat::from_rotation_x(lean), bar, hex(0x4a4048));
+            Look::Secret => {
+                // 둘레의 벽과 거의 같지만 돌의 크기와 빛깔이 조금 다르다.
+                let (material, color) = theme.map_or((STONE, Vec3::ONE), |t| (t.wall.0, hex(t.wall.1)));
+                rig.material = material;
+                rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, size, color * 0.86);
+                rig.turned(Box, Vec3::Y * (b.half.y - 0.2), Quat::IDENTITY, Vec3::new(size.x + 0.3, 0.4, size.z + 0.25), color * 0.7);
+                for side in [-1.0, 1.0] {
+                    rig.turned(Box, Vec3::X * side * b.half.x, Quat::IDENTITY, Vec3::new(0.35, size.y, size.z + 0.15), color * 0.75);
                 }
             }
             Look::Mover => {
@@ -1391,7 +1392,7 @@ fn switches(out: &mut Vec<Instance>, world: &World, time: f32) {
                 continue;
             }
             match s.kind {
-                SwitchKind::Target if world.place() == Place::Rooms => rooms::bell(rig.out, at, on, color, time),
+                SwitchKind::Target if world.level.floor.as_ref().is_some_and(|f| f.tall) => rooms::bell(rig.out, at, on, color, time),
                 SwitchKind::Target => {
                     // 정면을 보는 과녁. 맞으면 하얗게 켜진다.
                     let face = Quat::from_rotation_x(FRAC_PI_2);

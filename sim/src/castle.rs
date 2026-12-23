@@ -9,7 +9,7 @@ use crate::chat::Folk;
 use crate::level::{Block, Course, Gate, Level, Look, Switch, SwitchKind};
 use crate::sign::Sign;
 use crate::rpg::{Element, GUST, FLAME, Party, Skill, TIDE, Ware};
-use crate::{DT, GRAVITY, Input, World, clock, crystal, garden, heart, hub, rooms};
+use crate::{DT, GRAVITY, Input, World, clock, crystal, garden, heart, hub, rooms, shop};
 
 /// 방의 남북 절반 길이.
 pub const DEPTH: f32 = 7.0;
@@ -26,7 +26,7 @@ pub const BOUNTY: u32 = 2;
 const CAMP_REACH: f32 = 2.4;
 const REACH: f32 = 1.3;
 const SHOP_REACH: f32 = 2.0;
-const DOOR_REACH: f32 = 2.6;
+pub(crate) const DOOR_REACH: f32 = 2.6;
 /// 새싹이 다 자라고 다시 움츠러들 때까지의 틱.
 const SPROUT_TICKS: u32 = 480;
 const SPROUT_SPEED: f32 = 0.12;
@@ -41,6 +41,8 @@ pub enum Place {
     Heart,
     /// 정원 앞뜰의 문으로 이어진 새 방. 벽차기와 2단 점프를 배운다.
     Rooms,
+    /// 숨은 상점. 어느 층에서 들어왔든 나가면 그 층이다.
+    Shop,
 }
 
 /// 안뜰에서 오갈 수 있는 층과 안뜰.
@@ -55,6 +57,7 @@ impl Place {
             Place::Crystal => "수정 온실",
             Place::Heart => "성의 심장",
             Place::Rooms => "층층 화단과 마른 우물",
+            Place::Shop => "모리의 상점",
         }
     }
 
@@ -64,7 +67,7 @@ impl Place {
             Place::Garden => Some(GUST),
             Place::Clock => Some(FLAME),
             Place::Crystal => Some(TIDE),
-            Place::Hub | Place::Heart | Place::Rooms => None,
+            Place::Hub | Place::Heart | Place::Rooms | Place::Shop => None,
         }
     }
 
@@ -75,14 +78,14 @@ impl Place {
             Place::Garden => &[Skill::WallKick, Skill::DoubleJump, Skill::Beast],
             Place::Clock => &[Skill::Pound, Skill::Hook],
             Place::Crystal => &[Skill::Hook, Skill::Dash],
-            Place::Hub | Place::Heart => &[],
+            Place::Hub | Place::Heart | Place::Shop => &[],
         }
     }
 
     /// 이곳에 처음 올 때까지 끝낸 층.
     fn before(self) -> &'static [Place] {
         match self {
-            Place::Garden | Place::Rooms => &[],
+            Place::Garden | Place::Rooms | Place::Shop => &[],
             Place::Hub | Place::Clock | Place::Crystal => &[Place::Garden],
             Place::Heart => &[Place::Garden, Place::Clock, Place::Crystal],
         }
@@ -105,17 +108,19 @@ impl Place {
 #[derive(Clone, Debug)]
 pub struct Floor {
     pub place: Place,
+    /// 서로 떨어진 높은 방들로 이루어졌다. 여러 단으로 쌓여 있어 겨누기, 안전한 자리, 그리기의 규칙이 다르다.
+    pub tall: bool,
     /// 배치의 도장. 저장한 층의 상태가 이 배치의 것인지 가려낸다.
     pub(crate) stamp: u64,
     /// 서쪽 끝, 방을 나누는 벽들, 동쪽 끝의 x 좌표. 문은 모두 z = 0에 있다.
     pub edges: Vec<f32>,
-    /// 체력이 줄지 않는 방.
-    pub rest: Option<usize>,
     /// 아직 줍지 않은 동전.
     pub coins: Vec<Vec3>,
     /// 놓여 있는 열쇠. 주우면 `None`이 된다. 열쇠가 없는 층도 `None`이다.
     pub key: Option<Vec3>,
     pub goods: Vec<Good>,
+    /// 이 층의 상점에서 파는 것과 값.
+    pub wares: Vec<(Ware, u32)>,
     /// 놓여 있는 무기와 자리.
     pub finds: Vec<(Vec3, usize)>,
     pub winds: Vec<Wind>,
@@ -222,11 +227,13 @@ pub struct Sprout {
     pub until: u32,
 }
 
-/// 안뜰에서 다른 층으로, 또는 정원과 새 방 사이를 오가는 문.
+/// 다른 층이나 상점으로 가는 문.
 #[derive(Clone, Debug)]
 pub struct Door {
     pub to: Place,
     pub pos: Vec3,
+    /// 문을 덮은 `Look::Secret`의 번호. 쏴서 치우기 전에는 문이 없는 것과 같다.
+    pub hidden: Option<usize>,
 }
 
 /// 떨어져 있는 두 방을 잇는 문. 둘이 늘 함께 지난다.
@@ -336,9 +343,9 @@ impl Floor {
         self.walls().iter().filter(|&&x| p.x > x).count()
     }
 
-    /// 방의 서쪽과 동쪽 끝. 새 방은 `edges`를 가운데로 두고 서로 떨어져 있다.
+    /// 방의 서쪽과 동쪽 끝. 넓은 층은 `edges`를 가운데로 두고 서로 떨어져 있다.
     pub fn span(&self, room: usize) -> [f32; 2] {
-        let gap = if self.place == Place::Rooms { APART / 2.0 } else { 0.0 };
+        let gap = if self.tall { APART / 2.0 } else { 0.0 };
         // 층의 양 끝은 벽이 있는 자리 그대로다.
         let inner = |n: usize| if n == 0 || n + 1 == self.edges.len() { 0.0 } else { gap };
         [self.edges[room] + inner(room), self.edges[room + 1] - inner(room + 1)]
@@ -351,7 +358,7 @@ impl Floor {
     /// 다른 이정표에 막 닿아 불이 옮겨 붙었으면 그 자리. `touched`는 그 사람이 지난 틱에 닿아 있던 이정표다.
     pub(crate) fn light(&mut self, p: Vec3, touched: &mut Option<usize>) -> Option<Vec3> {
         // 새 방은 길이 넓어 이정표 옆을 그냥 지나치기 쉬우므로, 방의 깊이는 따지지 않는다.
-        let deep = if self.place == Place::Rooms { 0.0 } else { 1.0 };
+        let deep = if self.tall { 0.0 } else { 1.0 };
         let near = self.camps.iter().position(|&c| ((p - c) * Vec3::new(1.0, 1.0, deep)).length() < CAMP_REACH);
         // 두 이정표에 따로 선 둘이 불을 서로 빼앗지 않게, 새로 닿을 때만 켠다.
         if std::mem::replace(touched, near) == near {
@@ -365,10 +372,6 @@ impl Floor {
     pub fn offer(&self, p: Vec3, party: &Party) -> Option<&Good> {
         let near = self.goods.iter().filter(|g| !party.has(g.ware) && g.pos.distance(p) < SHOP_REACH);
         near.min_by(|a, b| a.pos.distance(p).total_cmp(&b.pos.distance(p)))
-    }
-
-    pub fn door(&self, p: Vec3) -> Option<&Door> {
-        self.doors.iter().find(|d| d.pos.distance(p) < DOOR_REACH)
     }
 
     /// 손이 닿는 방 문의 번호와 이쪽 끝.
@@ -402,6 +405,7 @@ impl Level {
             Place::Crystal => crystal::level(),
             Place::Heart => heart::level(),
             Place::Rooms => rooms::level(),
+            Place::Shop => shop::level(&[]),
         };
         level.floor_mut().stamp = level.stamp();
         level
@@ -421,11 +425,13 @@ impl Level {
     }
 
     /// 떨어져 있는 방들로 이루어진 층. `spans`는 방마다 서쪽과 동쪽 끝이고, 벽과 바닥은 `chamber`로 놓는다.
-    pub(crate) fn rooms(spans: &[[f32; 2]], exit: f32) -> Self {
+    pub(crate) fn rooms(place: Place, spans: &[[f32; 2]], exit: f32) -> Self {
         assert!(spans.windows(2).all(|w| w[1][0] - w[0][1] == APART), "방 사이는 {APART}m여야 한다");
         let between = spans.windows(2).map(|w| w[0][1] + APART / 2.0);
         let edges: Vec<f32> = [spans[0][0]].into_iter().chain(between).chain([spans[spans.len() - 1][1]]).collect();
-        Level::bare(Place::Rooms, &edges, exit)
+        let mut level = Level::bare(place, &edges, exit);
+        level.floor_mut().tall = true;
+        level
     }
 
     /// 바닥 하나를 네 벽으로 두른 방. `high`는 서, 동, 북, 남쪽 벽이 보이는 높이고 그 위는 보이지 않게 막는다.
@@ -462,6 +468,14 @@ impl Level {
 
     pub(crate) fn zone(&mut self, low: Vec3, high: Vec3, view: View) {
         self.floor_mut().zones.push(Zone { low, high, view });
+    }
+
+    /// `foot`(북쪽 벽 바로 앞의 바닥)에 숨은 상점의 문을 둔다. 앞을 덮은 벽을 쏘면 드러난다.
+    pub(crate) fn hidden_shop(&mut self, foot: Vec3, wares: &[(Ware, u32)]) {
+        let block = self.wall(foot + Vec3::new(-1.7, 0.0, -0.9), foot + Vec3::new(1.7, 3.9, -0.2), Look::Secret);
+        let floor = self.floor_mut();
+        floor.doors.push(Door { to: Place::Shop, pos: foot, hidden: Some(block) });
+        floor.wares = wares.into();
     }
 
     /// 두 방을 잇는 문. 끝마다 바닥 자리와 나오는 쪽을 적는다.
@@ -523,12 +537,13 @@ impl Level {
         let mut l = c.level;
         l.floor = Some(Floor {
             place,
+            tall: place == Place::Rooms,
             stamp: 0,
             edges: edges.into(),
-            rest: None,
             coins: vec![],
             key: None,
             goods: vec![],
+            wares: vec![],
             finds: vec![],
             winds: vec![],
             movers: vec![],
@@ -624,6 +639,11 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
         Place::Crystal => crystal::bot(w, i),
         Place::Heart => heart::bot(w, i),
         Place::Rooms => rooms::bot(w, i),
+        // 살 것을 정해 두지 않으므로 바로 나간다.
+        Place::Shop => {
+            let goal = floor.doors[0].pos + Vec3::Z;
+            Input { stick: walk(w, i, goal), special: w.tick % 30 < 2 && goal.distance(p.pos) < 1.4, ..Default::default() }
+        }
     }
 }
 
@@ -728,6 +748,7 @@ mod tests {
             w.players[0].as_mut().unwrap().pos = heart + Vec3::Y * 0.5;
             (0..5).for_each(|_| w.step([Input::default(); 2]));
             w.step([press, Input::default()]);
+            (0..60).for_each(|_| w.step([Input::default(); 2]));
             assert_eq!(w.place() == Place::Heart, open);
         }
     }

@@ -1,4 +1,4 @@
-//! 바람의 정원과 안뜰, 두 곳에 있는 모리의 상점, 보스 팔랑.
+//! 바람의 정원과 안뜰, 모리의 상점, 보스 팔랑.
 
 use glam::{Quat, Vec3};
 use sim::boss::{Boss, Prop, PropKind};
@@ -7,7 +7,7 @@ use sim::garden::{BLOW, act};
 use std::f32::consts::FRAC_PI_2;
 
 use crate::models::{glare, DARK, Rig, Theme, WHITE, hex, theme};
-use crate::render::{GLOW, Instance, PLAIN, STONE, TERRAIN};
+use crate::render::{GLOW, Instance, PLAIN, STONE, TERRAIN, WOOD};
 use crate::shapes::Shape::*;
 
 pub const THEME: Theme = Theme {
@@ -19,12 +19,11 @@ pub const THEME: Theme = Theme {
     green: true,
 };
 
-pub fn decor(out: &mut Vec<Instance>, _: &Floor) {
-    stall(out);
-}
+pub fn decor(_: &mut Vec<Instance>, _: &Floor) {}
 
-fn stall(out: &mut Vec<Instance>) {
-    let mut rig = Rig::new(out, Vec3::ZERO, Quat::IDENTITY);
+/// 모리의 상점. 천막 밑에 물건을 늘어놓고, 짐과 등불과 깔개로 방을 채운다.
+pub fn shop(out: &mut Vec<Instance>) {
+    let mut rig = Rig::new(out, Vec3::new(19.4, 0.0, 0.0), Quat::IDENTITY);
     rig.part(Box, [-7.2, 3.6, -5.6], [9.5, 0.15, 2.8], 0xf0596a);
     for i in 0..5 {
         rig.part(Box, [-11.0 + i as f32 * 1.9, 3.62, -5.6], [0.95, 0.17, 2.82], WHITE);
@@ -35,18 +34,43 @@ fn stall(out: &mut Vec<Instance>) {
     for (shape, x, z, turn) in [(Suitcase, -13.2, -4.6, 0.5), (Armchair, -7.3, -5.6, 3.4), (Backpack, -1.7, -5.6, 2.8)] {
         rig.turned(shape, Vec3::new(x, 0.0, z), Quat::from_rotation_y(turn), Vec3::splat(1.4), Vec3::ONE);
     }
+    let mut rig = Rig { material: WOOD, ..Rig::new(out, Vec3::ZERO, Quat::IDENTITY) };
+    // 판자 바닥과 깔개
+    for i in 0..10 {
+        rig.part(Box, [1.0 + i as f32 * 2.0, 0.02, -1.25], [2.0, 0.06, 11.4], [0xc98f4e, 0xbd8245][i % 2]);
+    }
+    rig.material = PLAIN;
+    for (n, wide) in [6.4, 5.4, 4.2, 2.6].into_iter().enumerate() {
+        rig.part(Cylinder, [11.0, 0.06 + n as f32 * 0.015, 1.0], [wide * 1.6, 0.02, wide], [0x8a3f5c, 0xf2b632, 0xb0506e, 0xffe6c2][n]);
+    }
+    // 북쪽 벽의 선반과 병
+    for (x, y) in [(5.4, 5.6), (18.4, 3.0), (18.4, 5.0)] {
+        rig.part(Box, [x, y, -6.6], [2.6, 0.14, 0.8], 0x8a5a34);
+        for i in 0..4 {
+            let color = [0xf0596a, 0x6fd0f0, 0xf2b632, 0x7dd87d][(i + x as usize) % 4];
+            rig.part(Cylinder, [x - 0.9 + i as f32 * 0.6, y + 0.36, -6.6], [0.34, 0.55, 0.34], color);
+            rig.part(Ball, [x - 0.9 + i as f32 * 0.6, y + 0.72, -6.6], [0.2; 3], 0x8a5a34);
+        }
+    }
+    // 천장에서 드리운 등불
+    for x in [3.4, 10.0, 16.6] {
+        rig.material = PLAIN;
+        rig.part(Cylinder, [x, 7.6, -1.0], [0.05, 2.6, 0.05], 0x5a4030);
+        rig.part(Cone, [x, 6.4, -1.0], [0.9, 0.5, 0.9], 0x8a5a34);
+        rig.material = GLOW;
+        rig.part(Ball, [x, 6.0, -1.0], [0.55; 3], 0xffd98a);
+    }
 }
 
 /// 가운데 분수와 층마다 다른 문 앞의 길.
 pub fn hub(out: &mut Vec<Instance>, floor: &Floor) {
-    stall(out);
     let mut rig = Rig { material: STONE, ..Rig::new(out, Vec3::new(18.0, 0.0, 4.4), Quat::IDENTITY) };
     rig.turned(Ring, Vec3::Y * 0.2, Quat::IDENTITY, Vec3::new(4.2, 3.4, 4.2), Vec3::ONE);
     rig.turned(Cylinder, Vec3::Y * 0.8, Quat::IDENTITY, Vec3::new(0.6, 1.6, 0.6), Vec3::ONE);
     rig.material = PLAIN;
     rig.part(Cylinder, [0.0, 0.18, 0.0], [3.6, 0.12, 3.6], 0x6fd0f0);
     rig.part(Cylinder, [0.0, 1.6, 0.0], [1.6, 0.2, 1.6], 0x9fe4f7);
-    for door in &floor.doors {
+    for door in floor.doors.iter().filter(|d| d.to != sim::castle::Place::Shop) {
         let mut rig = Rig { material: STONE, ..Rig::new(out, door.pos, Quat::IDENTITY) };
         for (i, z) in [0.3, 1.6, 2.8].into_iter().enumerate() {
             rig.part(Cylinder, [0.2 * (i as f32 - 1.0), 0.03, z], [1.5 - i as f32 * 0.2, 0.08, 1.0], 0xf3e3c2);
