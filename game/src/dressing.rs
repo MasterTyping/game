@@ -121,7 +121,9 @@ fn bulk(i: &Instance) -> Option<Bounds> {
     // 긴 상자는 벽에 두른 판이라 그 앞에 놓는다.
     let skin = i.shape == Shape::Box as u32 && size.x.max(size.z) > 4.0;
     let leaf = [Shape::Bush as u32, Shape::Flower as u32].contains(&i.shape);
-    (!skin && !leaf && !matches!(i.material, SKY | GRASS) && sides[2] > 1.2 && sides[1] > 0.3).then(|| Bounds::of(i.model.w_axis.truncate(), size))
+    // 방을 통째로 두르는 하늘의 띠는 자리를 막지 않는다.
+    let around = size.x.min(size.z) > 15.0;
+    (!skin && !leaf && !around && !matches!(i.material, SKY | GRASS) && sides[2] > 1.2 && sides[1] > 0.3).then(|| Bounds::of(i.model.w_axis.truncate(), size.max(Vec3::splat(0.1))))
 }
 
 /// 그 자리에 선 사람의 화면이 향하는 쪽과, 눈이 뒤로 물러난 거리, 발에서 올라간 높이. sim/src/camera.rs와 같다.
@@ -506,6 +508,13 @@ mod tests {
         let lid = level.blocks.iter().position(|b| bounds(b).holds(at + Vec3::Y * 0.01, 0.0)).unwrap();
         level.blocks[lid].look = Look::Found;
         assert!(roofs(&level).iter().all(|s| s.at != at));
+    }
+
+    #[test]
+    fn sky_bands_do_not_fill_the_room() {
+        let ring = |size: Vec3| crate::models::instance(Shape::Ring, Vec3::ZERO, Quat::IDENTITY, size, glam::Vec4::ONE, crate::render::GLOW);
+        assert!(bulk(&ring(Vec3::new(300.0, 20.0, 300.0))).is_none());
+        assert!(bulk(&ring(Vec3::splat(3.0))).is_some());
     }
 
     /// 노트북 GPU(RTX 5060보다 서너 배 느린 것)로 두 화면을 60프레임에 그리는 양. 그림자가 100m를 담으므로 그 안의 양도 따로 잰다.
