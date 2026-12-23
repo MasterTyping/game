@@ -354,10 +354,12 @@ fn cliffs(bot: &Bot, at: f32) -> Input {
             return bot.walk(v(28.0, 0.0, -7.8));
         }
         let stand = v(27.5, 0.0, -8.8);
+        // 다음 방으로는 함께 가므로 둘 다 오른 뒤에 친다.
+        let all = bot.w.players.iter().flatten().all(|p| p.pos.y > 12.4);
         let way = (v(26.0, 0.0, -11.0) - p.pos).with_y(0.0).normalize();
         let turned = p.facing.dot(way) > 0.95;
         let near = (stand - p.pos).with_y(0.0).length() < 0.8;
-        return Input { attack: near && turned, ..bot.walk(if !near { stand } else { p.pos + way * if turned { 0.0 } else { 0.4 } }) };
+        return Input { attack: near && turned && all, ..bot.walk(if !near { stand } else { p.pos + way * if turned { 0.0 } else { 0.4 } }) };
     }
     if bird && (on(GUST) || y > 3.0 && x < 24.0) && (p.ground.is_none() || x < 28.0 || z > -6.0) {
         if z > -6.5 && x > 24.0 && p.ground.is_some() {

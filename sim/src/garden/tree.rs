@@ -26,7 +26,7 @@ const CHIME: usize = TREE + 2;
 const PAD: usize = TREE + 3;
 const CALL: usize = TREE + 4;
 const PAD_HIGH: usize = TREE + 5;
-/// 밟고 있는 동안 양쪽 꼭대기 앞에 디딤돌이 나온다.
+/// 밟으면 양쪽 꼭대기 앞에 디딤돌이 나온다.
 const BOW: [usize; 2] = [TREE + 6, TREE + 7];
 
 const BUD_SPOTS: [Vec3; 3] = [Vec3::new(-5.8, 2.0, 0.0), Vec3::new(0.0, 2.0, -5.8), Vec3::new(5.8, 2.0, 0.0)];
@@ -115,13 +115,13 @@ pub(super) fn build(l: &mut Level, at: f32) {
     l.slab(SHELF + shift, Vec2::new(6.0, 5.0), Look::Prop);
     l.mover(v(15.5, 30.3, 17.5), v(15.5, 38.7, 17.5), Vec2::splat(3.0), 7.0, 0.0);
     l.floor_mut().finds.push((v(21.0, 30.8, 14.0), BOULDER));
-    // 14 숙는 가지: 한 사람이 끝에 서면 양쪽에 디딤돌이 반쪽씩 나온다. 혼자면 내려와도 한참 남아 있다.
+    // 14 숙는 가지: 한쪽 끝을 밟으면 양쪽에 디딤돌이 반쪽씩 나온다. 밟은 사람도 뒤따라 오르게 그대로 남는다.
     for (group, pad, side) in [(BOW[0], SOUTH[2], -1.6), (BOW[1], NORTH[2], 1.6)] {
         plate(l, group, SPOTS[pad].0 + shift, None);
         for (n, wide, aside) in [(SOUTH[3], Vec2::new(4.0, 2.9), Vec3::Z), (NORTH[3], Vec2::new(2.9, 3.4), Vec3::X)] {
             let top = SPOTS[n].0;
             let block = l.slab(top * Vec3::Y + aside * side + shift, wide, Look::Gate(group));
-            slide(l, group, block, top.with_y(0.0), false);
+            slide(l, group, block, top.with_y(0.0), true);
         }
     }
     // 15 꼭대기에서 만나기
@@ -260,15 +260,17 @@ pub(super) fn bot(bot: &Bot, at: f32) -> Input {
     };
     let ready = |n: usize| w.level.gates.iter().any(|g| g.group == n && g.t >= 1.0);
     if feet > 49.0 {
-        return shoot(Vec3::new(-0.5, 50.0, 1.0), Vec3::new(-3.5, 0.0, 1.0));
+        // 다음 방으로는 함께 가므로 둘 다 오른 뒤에 친다.
+        let all = w.players.iter().flatten().all(|p| p.pos.y > 50.0);
+        let input = shoot(Vec3::new(-0.5, 50.0, 1.0), Vec3::new(-3.5, 0.0, 1.0));
+        return Input { attack: input.attack && all, ..input };
     }
     if (p.stood - SPOTS[SOUTH[3]].0.y).abs() < 0.3 {
         return spring(bot, SPOTS[TOP].0 + shift, SPOTS[TOP].1);
     }
     // 디딤돌은 나온 반쪽만 밟는다.
     let half = BOW.iter().position(|&g| ready(g)).map(|n| [-1.6, 1.6][n]);
-    let climbs = !duo || bot.i == 1;
-    if let Some(aside) = half.filter(|_| climbs && here == goal) {
+    if let Some(aside) = half.filter(|_| here == goal) {
         let (step, wide) = SPOTS[if goal == SOUTH[2] { SOUTH[3] } else { NORTH[3] }];
         let step = if goal == SOUTH[2] { step + Vec3::Z * aside } else { step + Vec3::X * aside };
         return spring(bot, step + shift, wide.min(Vec2::splat(2.9)));
@@ -390,7 +392,6 @@ pub(super) mod tests {
                 _ => Input::default(),
             });
             w.step(inputs);
-            if std::env::var("T").is_ok_and(|t| { let v: Vec<u32> = t.split(',').map(|x| x.parse().unwrap()).collect(); (v[0]..v[1]).contains(&w.tick) && w.tick % v[2] == 0 }) { for (i, p) in w.players.iter().enumerate() { if let Some(p) = p { println!("{} {i} {:.1} v{:.1} g{} {:?} j{} a{}", w.tick, p.pos, p.vel, p.ground.is_some(), p.state, inputs[i].jump, inputs[i].attack); } } }
             walked += w.players.iter().flatten().next().map_or(0.0, |p| p.pos.distance(p.prev_pos).min(1.0));
         }
         let ticks = w.tick - start;
