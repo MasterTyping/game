@@ -11,7 +11,7 @@ use sim::level::{Ball as Orb, Block, Bramble, Enemy, EnemyKind, Hook, Lesson, Le
 use sim::{DT, FLIP_TICKS, Player, RADIUS, STOMP_HIT, STOMP_TICKS, World};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::{Device, clock, crystal, forms, fx, garden, heart, rooms};
+use crate::{Device, clock, crystal, dressing, forms, fx, garden, heart, rooms};
 use crate::anim::{Animator, Cast, FILM, FILM_RISE, RING};
 use crate::forms::{Body, Form};
 use crate::render::{BUBBLE, CLIFF, CRYSTAL, ENERGY, GLOW, GRASS, Instance, PILLAR, PLAIN, RUNE, SKY, SPRITE, STONE, TERRAIN, WOOD};
@@ -212,6 +212,7 @@ pub fn scenery(level: &Level, room: Option<usize>) -> Vec<Instance> {
     } else {
         camp(&mut out, level);
     }
+    dressing::dress(&mut out, level, room);
     only(&mut out, level, room);
     // 멀리 떠 있는 섬. 발판으로 착각하지 않게 길에서 떨어뜨리고 낮춘다.
     for i in 0..(level.length() / 16.0) as u32 {

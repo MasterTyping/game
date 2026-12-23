@@ -108,6 +108,75 @@ pub enum Shape {
     /// 아리 공주. 원점은 바닥이고 키는 1.6이다. 팔은 오른쪽이고 어깨가 원점이다.
     Princess,
     PrincessArm,
+    // 방을 채우는 소품. 원점은 바닥에 닿는 점이고 +z가 앞이다. 늘어뜨리는 것은 매달린 점이 원점이다.
+    // 정원과 안뜰
+    OakTree,
+    Shrub,
+    FernClump,
+    GrassTuft,
+    Wildflowers,
+    Boulder,
+    MossyLog,
+    ClayPots,
+    Barrels,
+    HayCart,
+    StoneLantern,
+    BrokenColumn,
+    VineCurtain,
+    ToadstoolRing,
+    PicketFence,
+    BeeHive,
+    // 태엽 탑
+    GearHeap,
+    CrateStack,
+    WorkBench,
+    PipeCluster,
+    SteamBoiler,
+    SpringCoils,
+    LampPost,
+    CableSpool,
+    OilCans,
+    HangingChains,
+    ValveWheel,
+    DrawingEasel,
+    PartsShelf,
+    BrassVases,
+    CoalPile,
+    ClockCase,
+    // 수정 온실
+    CrystalCluster,
+    CrystalSpire,
+    GlassCloche,
+    PlanterBox,
+    GiantFern,
+    LilyBasin,
+    RoseTrellis,
+    RootTangle,
+    GlassLantern,
+    CactusPots,
+    PetalDrift,
+    WateringCans,
+    HangingBasket,
+    GlowCaps,
+    BrokenArch,
+    VineSwag,
+    // 성의 심장
+    Candelabra,
+    BookStacks,
+    ElementJars,
+    VelvetDrape,
+    KnightBust,
+    GildedUrn,
+    CrackedPillar,
+    CloudTuft,
+    StarMobile,
+    ChainLamp,
+    TreasureHeap,
+    MirrorFrame,
+    RugRolls,
+    MusicBox,
+    FloatingRocks,
+    ToyPile,
 }
 
 const ALL: [Shape; 6] = [Shape::Box, Shape::Ball, Shape::Cylinder, Shape::Cone, Shape::Ring, Shape::Rock];
@@ -166,6 +235,85 @@ const BOSSES: [(Shape, &str); 27] = [
     (Shape::PrincessArm, "PrincessArm"),
 ];
 
+/// 층 하나의 소품 파일과, 그 안의 모형 열여섯.
+type Kit = (&'static [u8], [(Shape, &'static str); 16]);
+
+/// `BOSSES`에 이어지는 소품. 층마다 GLB 하나다.
+pub const DRESSING: [Kit; 4] = [
+    (include_bytes!("../assets/dressing/garden.glb"), [
+        (Shape::OakTree, "OakTree"),
+        (Shape::Shrub, "Shrub"),
+        (Shape::FernClump, "FernClump"),
+        (Shape::GrassTuft, "GrassTuft"),
+        (Shape::Wildflowers, "Wildflowers"),
+        (Shape::Boulder, "Boulder"),
+        (Shape::MossyLog, "MossyLog"),
+        (Shape::ClayPots, "ClayPots"),
+        (Shape::Barrels, "Barrels"),
+        (Shape::HayCart, "HayCart"),
+        (Shape::StoneLantern, "StoneLantern"),
+        (Shape::BrokenColumn, "BrokenColumn"),
+        (Shape::VineCurtain, "VineCurtain"),
+        (Shape::ToadstoolRing, "ToadstoolRing"),
+        (Shape::PicketFence, "PicketFence"),
+        (Shape::BeeHive, "BeeHive"),
+    ]),
+    (include_bytes!("../assets/dressing/clock.glb"), [
+        (Shape::GearHeap, "GearHeap"),
+        (Shape::CrateStack, "CrateStack"),
+        (Shape::WorkBench, "WorkBench"),
+        (Shape::PipeCluster, "PipeCluster"),
+        (Shape::SteamBoiler, "SteamBoiler"),
+        (Shape::SpringCoils, "SpringCoils"),
+        (Shape::LampPost, "LampPost"),
+        (Shape::CableSpool, "CableSpool"),
+        (Shape::OilCans, "OilCans"),
+        (Shape::HangingChains, "HangingChains"),
+        (Shape::ValveWheel, "ValveWheel"),
+        (Shape::DrawingEasel, "DrawingEasel"),
+        (Shape::PartsShelf, "PartsShelf"),
+        (Shape::BrassVases, "BrassVases"),
+        (Shape::CoalPile, "CoalPile"),
+        (Shape::ClockCase, "ClockCase"),
+    ]),
+    (include_bytes!("../assets/dressing/crystal.glb"), [
+        (Shape::CrystalCluster, "CrystalCluster"),
+        (Shape::CrystalSpire, "CrystalSpire"),
+        (Shape::GlassCloche, "GlassCloche"),
+        (Shape::PlanterBox, "PlanterBox"),
+        (Shape::GiantFern, "GiantFern"),
+        (Shape::LilyBasin, "LilyBasin"),
+        (Shape::RoseTrellis, "RoseTrellis"),
+        (Shape::RootTangle, "RootTangle"),
+        (Shape::GlassLantern, "GlassLantern"),
+        (Shape::CactusPots, "CactusPots"),
+        (Shape::PetalDrift, "PetalDrift"),
+        (Shape::WateringCans, "WateringCans"),
+        (Shape::HangingBasket, "HangingBasket"),
+        (Shape::GlowCaps, "GlowCaps"),
+        (Shape::BrokenArch, "BrokenArch"),
+        (Shape::VineSwag, "VineSwag"),
+    ]),
+    (include_bytes!("../assets/dressing/heart.glb"), [
+        (Shape::Candelabra, "Candelabra"),
+        (Shape::BookStacks, "BookStacks"),
+        (Shape::ElementJars, "ElementJars"),
+        (Shape::VelvetDrape, "VelvetDrape"),
+        (Shape::KnightBust, "KnightBust"),
+        (Shape::GildedUrn, "GildedUrn"),
+        (Shape::CrackedPillar, "CrackedPillar"),
+        (Shape::CloudTuft, "CloudTuft"),
+        (Shape::StarMobile, "StarMobile"),
+        (Shape::ChainLamp, "ChainLamp"),
+        (Shape::TreasureHeap, "TreasureHeap"),
+        (Shape::MirrorFrame, "MirrorFrame"),
+        (Shape::RugRolls, "RugRolls"),
+        (Shape::MusicBox, "MusicBox"),
+        (Shape::FloatingRocks, "FloatingRocks"),
+        (Shape::ToyPile, "ToyPile"),
+    ]),
+];
+
 pub fn build() -> Meshes {
     let mut vertices = vec![];
     let mut ranges: Vec<_> = ALL
@@ -206,6 +354,9 @@ pub fn build() -> Meshes {
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/fab/camp.glb"), &CAMP));
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/props.glb"), &PROPS));
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/bosses.glb"), &BOSSES));
+    for (glb, parts) in &DRESSING {
+        ranges.extend(load(&mut vertices, &mut textures, glb, parts));
+    }
     Meshes { vertices, ranges, textures }
 }
 
@@ -326,17 +477,17 @@ mod tests {
     #[test]
     fn shapes_fit_the_unit_box_and_face_outward() {
         let Meshes { vertices, ranges, textures } = build();
-        assert_eq!(ranges.len(), Shape::PrincessArm as usize + 1);
+        assert_eq!(ranges.len(), Shape::ToyPile as usize + 1);
         assert!(vertices.iter().all(|v| (v.layer as usize) < textures.len()));
-        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(BOSSES).enumerate() {
+        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).enumerate() {
             assert_eq!(shape as usize, ALL.len() + i);
             let part = &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize];
             assert!(!part.is_empty() && part.len() % 3 == 0);
             // 단위나 축이 틀리면 크기를 벗어난다.
-            let reach = if matches!(shape, Shape::SignBoard | Shape::Banner) { 3.6 } else { 2.5 };
+            let reach = if shape >= Shape::OakTree { 7.0 } else if matches!(shape, Shape::SignBoard | Shape::Banner) { 3.6 } else { 2.5 };
             assert!(part.iter().all(|v| v.position.abs().max_element() < reach && (v.normal.length() - 1.0).abs() < 1e-2));
             // 소품은 재질 색만 쓴다.
-            assert!(part.iter().all(|v| (v.layer > 0) == (shape < Shape::SignBoard)), "{shape:?} 텍스처");
+            assert!(shape >= Shape::OakTree || part.iter().all(|v| (v.layer > 0) == (shape < Shape::SignBoard)), "{shape:?} 텍스처");
         }
         for (shape, range) in ALL.iter().zip(ranges) {
             assert!(!range.is_empty() && range.len() % 3 == 0);
