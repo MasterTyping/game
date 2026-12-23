@@ -37,7 +37,7 @@ STRAW = paint("leaf", 0x6A4838, 0xC49A4C, 0xE4D088)
 JAR = paint("glass", 0x2A6470, 0x62AAA2, 0xC8E4D0)
 AMBER = paint("glass", 0x6A3024, 0xC07830, 0xE4C478)
 FIRE = paint("glow", 0xD8641E, 0xFFB648, 0xFFEFB0)
-COAL = paint("stone", 0x131220, 0x32313F, 0x9294AC)
+COAL = paint("stone", 0x1B1A30, 0x44465C, 0xAEB2CC)
 LEATHER = paint("cloth", 0x2E1C2A, 0x74442E, 0xBC8450)
 
 FLAT = (90, 0, 0)       # y축으로 돌린 것이 앞(+z)을 본다
@@ -422,32 +422,31 @@ def steam_boiler(m):
 
 
 def spring_coils(m):
-    # 눌러 뛰는 발판으로 보이지 않게 모두 기대거나 눕힌다.
-    big = Group(m, (-0.28, 0.02, 0.62), (-20, 0, 7))
-    big.add(spring(0.19, 6.5, 0.028, 0.92, 8), OLD)
-    big.add(lathe([(0.23, 0), (0.23, 0.035), (0.10, 0.045)], 18, 0.006, 0.002), IRON, at=(0, -0.02, 0))
-    big.add(lathe([(0.10, 0), (0.23, 0.005), (0.23, 0.035), (0.07, 0.05), (0.06, 0.09), (0, 0.09)], 18, 0.005, 0.002), IRON, at=(0, 0.90, 0))
-    lying = Group(m, (0.02, 0.150, 0.86), (0, 0, -90))
-    lying.add(spring(0.125, 7, 0.024, 0.70, 8), COPPER, tilt=(0, 40, 0))
-    thin = Group(m, (0.42, 0.0, 0.52), (-15, 20, -13))
-    thin.add(spring(0.105, 9, 0.016, 0.78, 7), IRON)
-    thin.add(lathe([(0.13, 0), (0.13, 0.03), (0, 0.03)], 14, 0.005, 0.001), BRASS, at=(0, 0.765, 0))
+    # 눌러 뛰는 발판으로 보이지 않게 모두 기대거나 눕힌다. 철사는 멀리서도 굵기가 보이게 두껍다.
+    m.add(box(1.40, 0.10, 0.56, 0.016, 0.006, 4), DARK, at=(0, 0, 0.36))
+    m.add(box(1.46, 0.34, 0.05, 0.014, 0.006, 4), OAK, at=(0, 0, 0.63))
+    m.add(box(1.46, 0.64, 0.05, 0.014, 0.006, 4), PALE, at=(0, 0, 0.08))
+    for x in (-0.71, 0.71):
+        m.add(box(0.54, 0.40, 0.05, 0.014, 0.006, 3), OAK, at=(x, 0, 0.36), tilt=(0, 90, 0))
+        for z in (0.09, 0.63):
+            m.add(box(0.09, 0.44, 0.09, 0.012, 0.004, axis=1), IRON, at=(x, 0, z))
+    big = Group(m, (-0.40, 0.09, 0.40), (-9, 0, 10))
+    big.add(spring(0.17, 5, 0.040, 0.84, 8, 12), COPPER)
+    big.add(lathe([(0.10, 0), (0.22, 0.005), (0.22, 0.045), (0.07, 0.06), (0.06, 0.10), (0, 0.10)], 18, 0.005, 0.002), BRASS, at=(0, 0.83, 0))
+    thin = Group(m, (0.00, 0.09, 0.36), (-6, 20, -8))
+    thin.add(spring(0.12, 6, 0.028, 0.66, 7, 12), IRON)
+    thin.add(lathe([(0.15, 0), (0.15, 0.04), (0, 0.04)], 14, 0.005, 0.001), OLD, at=(0, 0.65, 0))
     # 태엽: 통 안의 납작한 소용돌이
-    coil = Group(m, (0.44, 0.0, 0.22), (14, 0, -4))
-    for k in range(5):
-        coil.add(hoop(0.05 + 0.036 * k, 0.085, 0.010, 20, 0.001), BRASS if k % 2 else OLD, at=(0, 0.24, 0.05), tilt=(78, 0, 0))
-    coil.add(hoop(0.225, 0.13, 0.022, 24, 0.002), IRON, at=(0, 0.24, 0.04), tilt=(78, 0, 0))
-    coil.add(lathe([(0.035, -0.05), (0.035, 0.06), (0, 0.065)], 8, 0.004, 0), IRON, at=(0, 0.24, 0.05), tilt=(78, 0, 0))
-    # 겹판 용수철
-    for k in range(5):
-        long = 0.66 - 0.11 * k
-        strip = box(long, 0.016, 0.07, 0.003, 0, 8)
-        for v in strip.verts:
-            v.co.y += 0.45 * v.co.x ** 2
-        m.add(strip, RUST if k % 2 else IRON, at=(-0.45, 0.075 - 0.0165 * k, 0.98), tilt=(0, 14, 0))
-    m.add(hoop(0.036, 0.09, 0.013, 12, 0.001), BRASS, at=(-0.45, 0.055, 0.98), tilt=(0, 14, 90))
-    m.add(chip(0.10, 0.14, 0.005, 0.001, 0), PAGE, at=(-0.22, 0.46, 0.685), tilt=(-20, 0, -9))
-    m.add(tube([(-0.20, 0.60, 0.61), (-0.22, 0.62, 0.65), (-0.20, 0.56, 0.665)], 0.004, 4, 3), HEMP)
+    coil = Group(m, (0.42, 0.10, 0.42), (-10, -8, -6))
+    for k in range(4):
+        coil.add(hoop(0.06 + 0.048 * k, 0.10, 0.016, 20, 0.001), BRASS if k % 2 else OLD, at=(0, 0.28, 0.02), tilt=(90, 0, 0))
+    coil.add(hoop(0.265, 0.16, 0.030, 24, 0.002), GREEN, at=(0, 0.28, 0), tilt=(90, 0, 0))
+    coil.add(lathe([(0.265, 0), (0, 0)], 24, 0, 0), IRON, at=(0, 0.28, -0.06), tilt=FLAT)
+    coil.add(lathe([(0.045, -0.05), (0.045, 0.10), (0, 0.105)], 8, 0.004, 0), IRON, at=(0, 0.28, 0), tilt=FLAT)
+    # 앞에 굴러 나온 것
+    lying = Group(m, (-0.42, 0.135, 0.88), (0, -12, -90))
+    lying.add(spring(0.10, 5, 0.032, 0.56, 8, 12), IRON, tilt=(0, 40, 0))
+    m.add(chip(0.22, 0.13, 0.010, 0.002, 0), PAGE, at=(0.02, 0.13, 0.662), tilt=(0, 0, -3))
 
 
 # 등불의 가운데. clock.rs가 이 자리에 빛을 겹친다: LampPost (0.42, 1.87, 0.34), HangingChains (0.30, -1.33, 0), CrateStack (0.55, 0.82, 0.34)
@@ -553,24 +552,22 @@ def hanging_chains(m):
     m.add(box(0.74, 0.09, 0.10, 0.012, 0.005, 3), OAK, at=(0, -0.21, 0))
     m.add(rivets([(-0.30, -0.165, 0.052), (0, -0.165, 0.052), (0.30, -0.165, 0.052)], 0.018), BRASS)
     # 도르래
-    m.add(chain([(-0.18, -0.21, 0), (-0.18, -0.50, 0)], 0.075, 0.011), IRON)
+    m.add(chain([(-0.18, -0.21, 0), (-0.18, -0.50, 0)], 0.10, 0.017), IRON)
     for z in (-0.045, 0.045):
         m.add(prism([(-0.07, 0), (0.07, 0), (0.09, -0.16), (0.045, -0.29), (-0.045, -0.29), (-0.09, -0.16)], 0.022, 0.006), OAK, at=(-0.18, -0.48, z))
     m.add(lathe([(0.12, -0.028), (0.135, -0.028), (0.10, -0.008), (0.10, 0.008), (0.135, 0.028), (0.12, 0.028)], 20, 0, 0.001), BRASS, at=(-0.18, -0.64, 0), tilt=FLAT)
     m.add(lathe([(0.025, -0.075), (0.025, 0.075)], 8, 0.005, 0), IRON, at=(-0.18, -0.64, 0), tilt=FLAT)
     # 밧줄에 매단 추 둘
-    m.add(rope([(-0.29, -1.36, 0), (-0.295, -1.0, 0), (-0.29, -0.66, 0), (-0.255, -0.555, 0), (-0.18, -0.52, 0), (-0.105, -0.555, 0), (-0.07, -0.66, 0), (-0.065, -0.84, 0), (-0.07, -0.96, 0)], 0.016, 8, 6), HEMP)
-    for x, y, s, coat in ((-0.29, -1.36, 1.0, OLD), (-0.07, -0.96, 0.72, IRON)):
+    m.add(rope([(-0.29, -1.30, 0), (-0.295, -1.0, 0), (-0.29, -0.66, 0), (-0.255, -0.555, 0), (-0.18, -0.52, 0), (-0.105, -0.555, 0), (-0.07, -0.66, 0), (-0.065, -0.84, 0), (-0.07, -0.96, 0)], 0.022, 8, 6), HEMP)
+    for x, y, s, coat in ((-0.29, -1.30, 1.15, OLD), (-0.07, -0.96, 0.85, COPPER)):
         m.add(hoop(0.026 * s, 0.014, 0.012, 12, 0), IRON, at=(x, y - 0.02 * s, 0), tilt=FLAT)
         m.add(lathe([(0, -0.40 * s), (0.055 * s, -0.385 * s), (0.10 * s, -0.33 * s), (0.105 * s, -0.12 * s), (0.08 * s, -0.08 * s), (0.03 * s, -0.045 * s), (0, -0.045 * s)], 16, 0, 0.002), coat, at=(x, y, 0))
         for d in (-0.15, -0.28):
             m.add(hoop(0.104 * s, 0.022 * s, 0.010, 16, 0.001), BRASS, at=(x, y + d * s, 0))
     # 사슬 끝의 등과 늘어진 사슬
-    m.add(chain([(0.30, -0.20, 0), (0.30, -0.98, 0)], 0.075, 0.011), IRON)
-    lantern(m, (0.30, -0.98, 0), 1.05)
-    m.add(chain([(0.30, -0.22, 0.03), (0.22, -0.42, 0.05), (0.10, -0.50, 0.06), (0.0, -0.40, 0.05), (-0.03, -0.22, 0.04)], 0.065, 0.009), OLD)
-    m.add(chain([(0.10, -0.21, -0.03), (0.10, -1.05, -0.03)], 0.062, 0.009), RUST)
-    wrench(m, (0.10, -1.14, -0.03), (0, 35, 180), 0.18)
+    m.add(chain([(0.30, -0.20, 0), (0.30, -0.87, 0)], 0.105, 0.017), IRON)
+    lantern(m, (0.30, -0.87, 0), 1.4)
+    m.add(chain([(0.30, -0.22, 0.03), (0.22, -0.44, 0.05), (0.10, -0.54, 0.06), (-0.01, -0.42, 0.05), (-0.04, -0.22, 0.04)], 0.095, 0.015), OLD)
 
 
 def valve_wheel(m):
@@ -740,31 +737,39 @@ def brass_vases(m):
 
 
 def coal_pile(m):
-    m.add(slim(rock(1.16, 0.34, 0.74, 4, 16, 0.24), 420), COAL, at=(0, 0, 0.46))
+    # 검은 덩어리로만 보이지 않게 앞이 터진 나무 우리에 담는다.
+    for k in range(3):
+        m.add(box(1.36, 0.235, 0.05, 0.014, 0.007, 4), (OAK, PALE, OAK)[k], at=(0, 0.02 + 0.245 * k, 0.07))
+        for x in (-0.68, 0.68):
+            m.add(box((0.86, 0.80, 0.60)[k], 0.235, 0.05, 0.014, 0.007, 3), (PALE, OAK, PALE)[k], at=(x, 0.02 + 0.245 * k, 0.07 + (0.86, 0.80, 0.60)[k] / 2), tilt=(0, 90, 0))
+    for x in (-0.70, 0.70):
+        m.add(box(0.11, 0.86, 0.11, 0.016, 0.006, 3, axis=1), DARK, at=(x, 0, 0.09))
+        m.add(box(0.11, 0.42, 0.11, 0.016, 0.006, 2, axis=1), DARK, at=(x, 0, 0.93))
+        for y in (0.12, 0.36):
+            m.add(rivets([(x, y, 0.99)], 0.022), BRASS)
+    m.add(box(1.30, 0.17, 0.05, 0.014, 0.006, 4), OAK, at=(0, 0.01, 0.93))
+    m.add(slim(rock(1.20, 0.52, 0.78, 4, 16, 0.20), 300), COAL, at=(0, 0.02, 0.48))
     # 덩이는 산비탈을 따라 놓는다.
-    for k in range(64):
-        a, far = k * 2.39996, math.sqrt((k + 0.5) / 64)
-        x, z = 0.72 * far * math.cos(a), 0.50 * far * math.sin(a)
-        s = random.uniform(0.10, 0.20) * (1.1 - 0.35 * far)
-        m.add(rock(s * 1.2, s, s, 2, 9, 0.1, 0.3), COAL, at=(x, 0.38 * max(0, 1 - far ** 1.7), 0.50 + z), tilt=(random.uniform(-25, 25), random.uniform(0, 360), random.uniform(-25, 25)))
+    for k in range(46):
+        a, far = k * 2.39996, math.sqrt((k + 0.5) / 46)
+        x, z = 0.56 * far * math.cos(a), 0.36 * far * math.sin(a)
+        s = random.uniform(0.15, 0.25) * (1.1 - 0.3 * far)
+        m.add(rock(s * 1.2, s, s, 2, 9, 0.1, 0.3), COAL, at=(x, 0.10 + 0.40 * max(0, 1 - far ** 1.7), 0.50 + z), tilt=(random.uniform(-25, 25), random.uniform(0, 360), random.uniform(-25, 25)))
     # 꽂아 둔 삽
-    s = Group(m, (0.26, 0.28, 0.46), (-20, 0, -13))
+    s = Group(m, (-0.22, 0.30, 0.50), (-18, 0, 11))
     s.add(tube([(0, 0.18, 0), (0.008, 0.55, 0.012), (0, 0.98, 0)], [0.020, 0.018, 0.020], 8, 3), PALE)
     s.add(tube([(0, 0.10, 0), (0, 0.32, 0)], [0.030, 0.024], 8, 1), IRON)
     s.add(tube([(-0.075, 1.09, 0), (-0.06, 1.02, 0), (0, 0.97, 0), (0.06, 1.02, 0), (0.075, 1.09, 0)], 0.013, 7, 3), IRON)
     s.add(tube([(-0.085, 1.09, 0), (0.085, 1.09, 0)], 0.020, 8, 1), OAK)
     s.add(prism([(-0.13, 0.16), (-0.14, -0.10), (-0.07, -0.20), (0.07, -0.20), (0.14, -0.10), (0.13, 0.16)], 0.018, 0.005), IRON)
     # 들통
-    b = Group(m, (-0.52, 0, 0.86), (3, 0, -4))
+    b = Group(m, (0.34, 0, 0.96), (3, 0, -4))
     b.add(lathe([(0.135, 0), (0.18, 0.28), (0.192, 0.285), (0.192, 0.31), (0.172, 0.31), (0.155, 0.20), (0, 0.20)], 18, 0, 0.004), RUST)
     b.add(hoop(0.150, 0.030, 0.010, 18, 0.002), IRON, at=(0, 0.09, 0))
     b.add(tube([(-0.185, 0.27, 0), (-0.20, 0.36, 0.09), (0, 0.40, 0.19), (0.20, 0.36, 0.09), (0.185, 0.27, 0)], 0.010, 6, 4), IRON)
     for k in range(7):
         a = k * 2.4
         b.add(rock(0.13, 0.11, 0.12, 2, 9), COAL, at=(0.09 * math.cos(a) * (k > 0), 0.23 + 0.04 * (k == 0), 0.09 * math.sin(a) * (k > 0)), tilt=(0, 50 * k, 0))
-    for k in range(8):
-        s = random.uniform(0.045, 0.085)
-        m.add(rock(s, s * 0.8, s, 2, 8), COAL, at=(-0.30 + 0.15 * k + random.uniform(-0.05, 0.05), 0, random.uniform(0.98, 1.12)), tilt=(0, 70 * k, 0))
 
 
 def clock_case(m):
@@ -802,6 +807,19 @@ def clock_case(m):
         m.add(lathe(rounded([(0.03, 0), (0.035, 0.02), (0.018, 0.04), (0.045, 0.085), (0.02, 0.13), (0.004, 0.17), (0, 0.17)], 2), 10, 0, 0), BRASS, at=(x, y, z - 0.02))
 
 
+# 게임에서는 수십 개가 한 화면에 선다. 고리와 못머리처럼 작은 것의 모서리는 멀리서 보이지 않으므로 이만큼으로 줄인다.
+SLIM = {"GearHeap": 5000, "CrateStack": 6000, "WorkBench": 5500, "PipeCluster": 4200, "SteamBoiler": 5200, "SpringCoils": 4200, "CableSpool": 5000, "HangingChains": 3200,
+        "ValveWheel": 3000, "PartsShelf": 6800, "BrassVases": 4000, "CoalPile": 4500, "ClockCase": 5000, "LampPost": 3800, "DrawingEasel": 4200}
+
+
+def slimmed(name, make):
+    def made(m):
+        make(m)
+        m.bm = slim(m.bm, SLIM[name])
+        layers(m.bm)
+    return made if name in SLIM else make
+
+
 ATLASES = [
     ["SteamBoiler", "ClockCase", "LampPost", "PipeCluster"],
     ["WorkBench", "PartsShelf", "CrateStack", "DrawingEasel"],
@@ -809,8 +827,8 @@ ATLASES = [
     ["SpringCoils", "OilCans", "BrassVases", "CoalPile"],
 ]
 
-build({
+build({name: slimmed(name, make) for name, make in {
     "GearHeap": gear_heap, "CrateStack": crate_stack, "WorkBench": work_bench, "PipeCluster": pipe_cluster, "SteamBoiler": steam_boiler,
     "SpringCoils": spring_coils, "LampPost": lamp_post, "CableSpool": cable_spool, "OilCans": oil_cans, "HangingChains": hanging_chains,
     "ValveWheel": valve_wheel, "DrawingEasel": drawing_easel, "PartsShelf": parts_shelf, "BrassVases": brass_vases, "CoalPile": coal_pile, "ClockCase": clock_case,
-}, ATLASES, hanging={"HangingChains", "ValveWheel", "PipeCluster"})
+}.items()}, ATLASES, hanging={"HangingChains", "ValveWheel", "PipeCluster"})

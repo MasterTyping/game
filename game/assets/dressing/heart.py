@@ -19,6 +19,8 @@ LUTE = paint("wood", 0x5A2A24, 0xB8713A, 0xF0C078)
 PLUM = paint("cloth", 0x2C0C3C, 0x86204E, 0xDC6A78)
 NIGHT = paint("cloth", 0x18164A, 0x35419C, 0x86A6E4)
 VIOLET = paint("cloth", 0x26124E, 0x6A3AA0, 0xBE8CDC)
+# 붉은 위험 표시와 헷갈리지 않게 바닥에 까는 것은 남보라다.
+INDIGO = paint("cloth", 0x1C0E48, 0x4A2C8C, 0x9470C8)
 TEAL = paint("cloth", 0x0E2A48, 0x227884, 0x7ED0BC)
 LINEN = paint("cloth", 0x6A5280, 0xC8AE98, 0xF2E4C4)
 FRINGE = paint("rope", 0x5C2C38, 0xC08830, 0xF4DC90)
@@ -36,7 +38,7 @@ CHINA = paint("ceramic", 0x141848, 0x2C489C, 0x86B4E8)
 PORCELAIN = paint("ceramic", 0x6A5C90, 0xCCBCC8, 0xF4EADC)
 RUBY = paint("glass", 0x4C0C30, 0xB02048, 0xF48C90)
 JADE = paint("glass", 0x103C48, 0x2A9080, 0xA0ECC8)
-CLOUD = paint("petal", 0x5C50A0, 0x9288CA, 0xCFC6EA)
+CLOUD = paint("petal", 0x4C4490, 0x7E74BC, 0xB6AEDC)
 ROCK = paint("stone", 0x2C2450, 0x6E609C, 0xBEB0DC, over=DUST, amount=0.34)
 FUR = paint("cloth", 0x40243C, 0x9C6444, 0xDCAA74)
 FEATHER = paint("leaf", 0x143C50, 0x1E8C80, 0xA8D060)
@@ -474,7 +476,7 @@ def cracked_pillar(m):
         m.add(rock(w, h, w * 0.85, 3), MARBLE, at=at, tilt=(0, w * 700, 0))
 
 
-# ---- 바닥에 깔린 구름
+# ---- 바닥에 깔린 구름. 디딜 것으로 보이지 않게 납작하다.
 
 def puff(at, r):
     """둥근 구름 한 덩이. 위는 달빛을 받아 밝고 밑은 짙은 보라다."""
@@ -495,8 +497,8 @@ def puff(at, r):
 def cloud_tuft(m):
     spots = [((0.05, 0.06, -0.05), 0.36), ((0.38, 0.02, 0.06), 0.27), ((-0.32, 0.03, -0.02), 0.30), ((0.20, 0.0, 0.26), 0.25), ((-0.16, 0.0, 0.26), 0.27), ((0.10, 0.0, -0.30), 0.24), ((-0.30, -0.02, -0.26), 0.18),
              ((0.60, -0.02, 0.16), 0.14), ((-0.58, -0.02, 0.12), 0.16), ((0.38, -0.03, -0.22), 0.16), ((0.02, -0.03, 0.50), 0.13), ((-0.74, -0.03, 0.20), 0.09), ((0.74, -0.03, 0.22), 0.08), ((0.52, -0.03, -0.30), 0.10)]
-    for at, r in spots:
-        m.add(puff(at, r), CLOUD, at=at)
+    for (x, y, z), r in spots:
+        m.add(puff((x, y, z), r), CLOUD, at=(x * 1.25, y * 0.4, z), size=(1.3, 0.42, 1.0))
 
 
 # ---- 별 모빌
@@ -693,41 +695,58 @@ def mirror_frame(m):
     m.add(back, VIOLET, at=(0.36, 1.60, 0.0), tilt=(0, 0, 9))
 
 
-# ---- 말아 둔 양탄자
+# ---- 펼친 양탄자. 바닥에 깔고, 말린 쪽(-z)을 위로 세워 벽에도 건다. 원점은 가운데의 밑면이다.
 
 def rug_rolls(m):
-    def roll(at, tilt, r, long, coat, edge):
-        def part(bm, c, *place):
-            m.add(put(bm, *place), c, at=at, tilt=tilt)
-        part(lathe([(r * 0.96, -long / 2), (r, -long / 2 + 0.02), (r * 0.985, -long / 6), (r, long / 6), (r, long / 2 - 0.02), (r * 0.96, long / 2)], 24, 0, 0.007), coat, (0, 0, 0), (0, 0, 90))
-        for x in (-0.44, -0.40, 0.40, 0.44):
-            part(hoop(r - 0.004, 0.022 if abs(x) > 0.42 else 0.05, 0.012, 24, 0.002), GOLD if abs(x) > 0.42 else edge, (x * long, 0, 0), (0, 0, 90))
-        # 무늬 마름모
-        for k in range(8):
-            a = k * 45
-            for x in (-0.22, 0, 0.22):
-                big = 0.085 if x == 0 else 0.06
-                part(put(prism([(-big, 0), (0, -big * 0.7), (big, 0), (0, big * 0.7)], 0.008, 0), (0, 0, r + 0.002)), edge if (k + (x == 0)) % 2 else LACE, (x * long, 0, 0), (a, 0, 0))
+    wide, long = 0.80, 1.80
+
+    def panel(x, z, y, coat, thick=0.012):
+        """가운데가 원점인 납작한 천. 길이로 조금 물결친다."""
+        m.add(brick(x * 2, thick, z * 2, 0.003, 2), coat, at=(0, y, 0))
+
+    def flat(shape, x, z, y, coat, turn=0):
+        """xy 평면의 판을 눕힌다. 판의 위(+y)가 -z를 본다."""
+        m.add(put(shape, tilt=(-90, 0, 0)), coat, at=(x, y, z), tilt=(0, turn, 0))
+    panel(wide, long, 0, INDIGO)
+    panel(wide - 0.07, long - 0.09, 0.005, LACE)
+    panel(wide - 0.10, long - 0.12, 0.009, NIGHT)
+    panel(wide - 0.27, long - 0.29, 0.013, LACE)
+    panel(wide - 0.295, long - 0.315, 0.017, INDIGO)
+    # 테두리를 도는 마름모와 별
+    for k in range(11):
+        z = (k - 5) * 0.30
+        for x in (-wide + 0.185, wide - 0.185):
+            flat(star(0.062, 0.010) if k % 2 else prism([(-0.040, 0), (0, -0.085), (0.040, 0), (0, 0.085)], 0.010, 0), x, z, 0.024, LACE if k % 2 else TEAL)
+    for k in range(4):
+        for z in (-long + 0.205, long - 0.205):
+            flat(prism([(-0.085, 0), (0, -0.040), (0.085, 0), (0, 0.040)], 0.010, 0), (k - 1.5) * 0.27, z, 0.024, TEAL if k % 2 else LACE)
+    # 가운데의 폭풍의 눈: 겹친 마름모, 여덟 갈래 별, 달
+    for r, y, coat in ((0.50, 0.029, LACE), (0.465, 0.033, NIGHT), (0.36, 0.037, TEAL)):
+        flat(prism([(-r * 0.92, 0), (0, -r * 1.5), (r * 0.92, 0), (0, r * 1.5)], 0.010, 0), 0, 0, y, coat)
+    points = [((0.30 if k % 4 == 0 else 0.20 if k % 2 == 0 else 0.085) * math.sin(math.tau * k / 16), (0.42 if k % 8 == 0 else 0.30 if k % 4 == 0 else 0.20 if k % 2 == 0 else 0.085) * math.cos(math.tau * k / 16)) for k in range(16)]
+    flat(prism(points, 0.010, 0), 0, 0, 0.041, LACE)
+    flat(crescent(0.082, 0.010), 0.012, 0, 0.046, NIGHT, 20)
+    # 위아래의 소용돌이와 작은 별
+    for end in (-1, 1):
         for side in (-1, 1):
-            part(put(spiral(0.012, r * 0.93, 3.4, 0.0085, 4), size=(1, side, 1)), LINEN, (side * (long / 2 + 0.002), 0, 0), (0, 90, 0))
-            for k in range(26):
-                a = k * math.tau / 26
-                part(put(leaf(0.075, 0.018, bend=0.5, fold=0.2, steps=1, tip=0.014), (0, 0, 0), (0, side * 90, 0)), LACE, (side * (long / 2 - 0.004), r * 0.97 * math.sin(a), r * 0.97 * math.cos(a)))
-        for x in (-0.31, 0.31):
-            part(put(rope([(( r + 0.012) * math.cos(t * math.tau / 14), 0, (r + 0.012) * math.sin(t * math.tau / 14)) for t in range(15)], 0.013, 6, 2)), LINEN, (x * long, 0, 0), (0, 0, 90))
-    roll((0.02, 0.185, -0.12), (0, 5, 0), 0.185, 1.62, PLUM, NIGHT)
-    roll((-0.05, 0.150, 0.225), (24, -4, 0), 0.150, 1.40, NIGHT, VIOLET)
-    roll((0.05, 0.435, 0.04), (-10, 10, 1.5), 0.125, 1.25, TEAL, PLUM)
-    # 풀려 나온 자락
-    sheet = [(0.10, 0.0), (0.24, 0.0), (0.42, 0.006), (0.55, 0.018), (0.62, 0.012)]
-    for lo, hi, coat, up in ((-0.46, 0.46, NIGHT, 0), (-0.40, -0.35, GOLD, 0.005), (0.35, 0.40, GOLD, 0.005), (-0.30, 0.30, VIOLET, 0.004)):
-        rings = [[(lo, y + up, z), (lo, y + up + 0.014, z), (hi, y + up + 0.014, z), (hi, y + up, z)] for z, y in sheet]
-        m.add(loft(rings, 0, True), coat, at=(-0.05, 0.002, 0), tilt=(0, -4, 0))
-    for k in range(5):
-        x = (k - 2) * 0.13
-        m.add(prism([(-0.05, 0), (0, -0.085), (0.05, 0), (0, 0.085)], 0.006, 0), LACE if k % 2 == 0 else LINEN, at=(-0.05 + x, 0.026, 0.46), tilt=(90, -4, 0))
-    for k in range(26):
-        m.add(leaf(0.075, 0.022, bend=0.1, fold=0.1, steps=1, tip=0.016), LACE, at=(-0.05 + (k - 12.5) * 0.036, 0.018, 0.615), tilt=(0, random.uniform(-20, 20), 0))
+            curl = spiral(0.020, 0.150, 1.6, [0.008, 0.016], 4)
+            m.add(put(curl, tilt=(-90, 0, 0), size=(side, end, 0.5)), LACE, at=(side * 0.225, 0.030, end * 1.10))
+            flat(leaf_flat(0.26, 0.09), side * 0.30, end * 0.80, 0.027, TEAL, side * end * 52 + (0 if end < 0 else 180))
+        flat(star(0.095, 0.010), 0, end * 1.30, 0.027, LINEN)
+        flat(prism([(-0.050, 0), (0, -0.10), (0.050, 0), (0, 0.10)], 0.010, 0), 0, end * 0.98, 0.027, LACE)
+    # 한쪽 끝은 덜 풀린 채로 말려 있고 봉이 꽂혀 있다
+    m.add(put(lathe([(0.052, -wide), (0.055, -wide * 0.3), (0.055, wide * 0.3), (0.052, wide)], 12, 0, 0.003), tilt=(0, 0, 90)), INDIGO, at=(0, 0.045, -long))
+    for side in (-1, 1):
+        m.add(put(lathe(rounded([(0.022, 0), (0.030, 0.05), (0.050, 0.075), (0.050, 0.105), (0.002, 0.17)], 2), 10, 0, 0), tilt=(0, 0, -side * 90)), GOLD, at=(side * wide, 0.045, -long))
+        m.add(hoop(0.058, 0.03, 0.012, 14, 0), GOLD, at=(side * 0.45, 0.045, -long), tilt=(0, 0, 90))
+    # 다른 쪽 끝의 술
+    for k in range(23):
+        x = (k - 11) * 0.069
+        m.add(leaf(0.17, 0.045, bend=0.1, fold=0.15, steps=1, tip=0.030), LACE, at=(x, 0.008, long - 0.01), tilt=(0, random.uniform(-9, 9), 0))
+
+
+def leaf_flat(long, wide):
+    return prism([(0, 0), (wide * 0.5, long * 0.35), (wide * 0.35, long * 0.7), (0, long), (-wide * 0.35, long * 0.7), (-wide * 0.5, long * 0.35)], 0.010, 0)
 
 
 # ---- 오르골
@@ -797,33 +816,25 @@ def music_box(m):
 # ---- 떠 있는 성의 조각. 디딜 곳으로 보이지 않게 작고 뾰족하다.
 
 def floating_rocks(m):
-    def shard(at, w, h, detail, tilt):
-        bm = rock(w, h, w * 0.85, detail, 13, 0.16, 0)
-        for v in bm.verts:
-            t = v.co.y / h
-            narrow = 0.12 + 0.88 * min(1, max(0, t)) ** 0.75
-            v.co.x, v.co.z = v.co.x * narrow, v.co.z * narrow
+    def shard(at, w, h, sides, tilt):
+        """위가 깨져 평평하고 아래로 뾰족한 돌. 면이 크고 또렷하다."""
+        rings = []
+        for y, r in ((0, 0.04), (0.25, 0.30), (0.55, 0.66), (0.82, 1.0), (1.0, 0.86)):
+            rings.append([(w / 2 * r * random.uniform(0.80, 1.12) * math.sin(math.tau * (k + y * 0.7) / sides), h * (y + (random.uniform(-0.05, 0.05) if 0 < y < 1 else 0)), w * 0.42 * r * random.uniform(0.80, 1.12) * math.cos(math.tau * (k + y * 0.7) / sides)) for k in range(sides)])
+        bm = loft(rings, 0)
+        bmesh.ops.bevel(bm, geom=list(bm.edges), offset=min(w, h) * 0.022, segments=1, affect="EDGES", clamp_overlap=True)
         m.add(grained(bm), ROCK, at=at, tilt=tilt)
-    shard((0, 0.52, 0), 0.78, 0.80, 4, (6, 20, -8))
-    shard((-0.62, 0.92, 0.10), 0.36, 0.42, 3, (-14, 60, 16))
-    shard((0.58, 0.40, 0.12), 0.32, 0.42, 3, (10, 130, 12))
-    shard((0.44, 1.30, -0.05), 0.22, 0.27, 3, (24, 10, -20))
-    for k in range(9):
-        a = k * 2.4
-        r = random.uniform(0.42, 0.80)
-        m.add(rock(*(random.uniform(0.05, 0.11) for _ in range(3)), 2, 8, 0.1, 0), ROCK, at=(r * math.sin(a), random.uniform(0.25, 1.45), r * math.cos(a) * 0.5), tilt=(k * 50, k * 30, 0))
-    # 부서진 난간과 금테가 붙어 있다
-    for at, tilt, w in (((-0.10, 1.22, 0.02), (4, 14, -13), 0.30), ((0.12, 1.24, 0.10), (-8, -20, 10), 0.24), ((-0.02, 1.36, -0.03), (10, 36, 8), 0.22)):
-        m.add(box(w, 0.13, 0.17, 0.018, 0.012, 2), MARBLE, at=at, tilt=tilt)
-    m.add(tube([(-0.35, 1.13, 0.10), (-0.24, 1.10, 0.23), (-0.02, 1.08, 0.30), (0.20, 1.13, 0.25), (0.33, 1.17, 0.08)], [0.020, 0.028, 0.018], 6, 4), GOLD)
-    m.add(lathe(rounded([(0.05, 0), (0.035, 0.05), (0.06, 0.12), (0.035, 0.20), (0.045, 0.24)], 3), 12, 0, 0.003), MARBLE, at=(0.20, 1.32, 0.0), tilt=(10, 0, -22))
-    # 금빛 맥과 박힌 수정
-    for side, path in enumerate(([(-0.20, 1.02, 0.31), (-0.08, 0.90, 0.31), (-0.10, 0.78, 0.25), (0.02, 0.68, 0.17)], [(0.24, 1.04, 0.24), (0.17, 0.90, 0.24), (0.21, 0.80, 0.17)])):
-        m.add(tube(path, [0.007, 0.012, 0.005], 5, 2), GOLD)
-    for at, r, tall, tilt in (((0.12, 0.98, 0.25), 0.065, 0.42, (34, 30, 0)), ((0.20, 0.95, 0.24), 0.046, 0.28, (48, 70, 0)), ((0.03, 0.96, 0.27), 0.042, 0.26, (44, -35, 0)), ((-0.62, 1.10, 0.18), 0.038, 0.22, (30, -30, 0)), ((0.57, 0.60, 0.20), 0.034, 0.19, (40, 40, 0))):
+    shard((0, 0.40, 0), 0.86, 0.98, 7, (4, 20, -6))
+    shard((-0.60, 0.86, 0.08), 0.34, 0.46, 6, (-12, 60, 15))
+    shard((0.60, 0.52, 0.10), 0.28, 0.42, 5, (10, 130, 12))
+    shard((0.50, 1.24, -0.05), 0.18, 0.26, 5, (20, 10, -20))
+    # 윗면에 남은 난간과 금테
+    m.add(brick(0.40, 0.11, 0.30, 0.015), MARBLE, at=(-0.08, 1.33, 0), tilt=(2, 14, -7))
+    m.add(brick(0.24, 0.10, 0.20, 0.015), MARBLE, at=(-0.02, 1.43, -0.03), tilt=(6, 36, 6))
+    m.add(brick(0.43, 0.03, 0.33, 0.006), GOLD, at=(-0.08, 1.31, 0), tilt=(2, 14, -7))
+    # 앞면에 박힌 수정 무리
+    for at, r, tall, tilt in (((0.10, 0.98, 0.26), 0.080, 0.50, (36, 22, 0)), ((0.24, 0.92, 0.22), 0.055, 0.32, (52, 62, 0)), ((-0.04, 0.94, 0.27), 0.050, 0.30, (46, -34, 0)), ((-0.60, 1.10, 0.14), 0.040, 0.22, (30, -30, 0))):
         m.add(hexed([(r * 0.8, 0), (r, tall * 0.7), (0.002, tall)], bevel=0, wear=0), MINT, at=at, tilt=tilt)
-    m.add(chain([(-0.16, 0.78, 0.12), (-0.19, 0.60, 0.13), (-0.17, 0.30, 0.13)], 0.075, 0.009), BRASS)
-    m.add(chain([(-0.38, 1.14, 0.12), (-0.48, 1.08, 0.14), (-0.56, 1.16, 0.14)], 0.065, 0.008), BRASS)
 
 
 # ---- 장난감 더미
@@ -914,9 +925,26 @@ ATLASES = [
     ["RugRolls", "MusicBox", "FloatingRocks", "ToyPile"],
 ]
 
-build({
+# 화면에서는 2m짜리도 백 칸 남짓이라, 자리마다 수백 개를 놓을 수 있게 줄인다.
+LIGHT = {
+    "Candelabra": 3900, "BookStacks": 3600, "ElementJars": 4100, "VelvetDrape": 3300, "KnightBust": 3700, "GildedUrn": 3100, "CrackedPillar": 3200, "CloudTuft": 1100,
+    "StarMobile": 2700, "ChainLamp": 2000, "TreasureHeap": 4600, "MirrorFrame": 2200, "RugRolls": 2000, "MusicBox": 3800, "ToyPile": 4000,
+}
+
+
+def lighter(make, count):
+    def made(m):
+        make(m)
+        m.bm = slim(m.bm, count)
+        layers(m.bm)
+    return made
+
+
+MAKERS = {
     "Candelabra": candelabra, "BookStacks": book_stacks, "ElementJars": element_jars, "VelvetDrape": velvet_drape,
     "KnightBust": knight_bust, "GildedUrn": gilded_urn, "CrackedPillar": cracked_pillar, "CloudTuft": cloud_tuft,
     "StarMobile": star_mobile, "ChainLamp": chain_lamp, "TreasureHeap": treasure_heap, "MirrorFrame": mirror_frame,
     "RugRolls": rug_rolls, "MusicBox": music_box, "FloatingRocks": floating_rocks, "ToyPile": toy_pile,
-}, ATLASES, hanging={"VelvetDrape", "StarMobile", "ChainLamp", "FloatingRocks"})
+}
+
+build({name: lighter(make, LIGHT[name]) if name in LIGHT else make for name, make in MAKERS.items()}, ATLASES, hanging={"VelvetDrape", "StarMobile", "ChainLamp", "FloatingRocks", "RugRolls"})
