@@ -614,8 +614,9 @@ fn lanes(w: &World, i: usize, south: bool, north: bool) -> Input {
             return go(v(105.5, 0.0, 3.0));
         }
         let door = v(108.0, 2.25, -3.5);
-        if at.x < OLD + 104.0 && at.z > -1.0 {
-            return go(v(102.6, 0.0, -3.5));
+        // 막 남쪽에 있으면 서쪽 끝을 돌아 온다.
+        if at.x < OLD + 109.0 && at.z > -1.0 {
+            return go(v(102.6, 0.0, if at.x > OLD + 103.4 { at.z } else { -3.5 }));
         }
         if let Some(input) = unseal(w, i, Element::Wind, door, v(104.6, 0.0, -3.5)) {
             return input;
@@ -652,6 +653,13 @@ fn lanes(w: &World, i: usize, south: bool, north: bool) -> Input {
         // 북쪽 길에 있으면 막을 돌아 나온다.
         if at.x < OLD + 104.6 && at.z < 1.5 {
             return go(v(102.8, 0.0, 3.0));
+        }
+        // 낮은 씨앗 발판을 선반 밑으로 비켜 간다.
+        if at.z < 0.0 && at.x > OLD + 109.6 {
+            return go(v(if at.z > -4.7 { at.x - OLD } else { 109.0 }, 0.0, -5.3));
+        }
+        if at.z < 0.0 && at.x > OLD + 108.6 && (at.z + 3.5).abs() > 0.7 {
+            return go(v(109.0, 0.0, -3.5));
         }
         if at.z < 0.0 {
             return go(through(at, OLD + 108.0, -3.5, v(103.0, 0.0, -3.5)));

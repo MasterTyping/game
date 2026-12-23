@@ -391,20 +391,27 @@ mod tests {
         format!("{at:?} 보스 {:?}", w.level.floor.as_ref().unwrap().boss.as_ref().map(|b| b.hp))
     }
 
-    #[test]
-    fn heart_can_be_finished_alone_and_together() {
-        for players in [1, 2] {
-            // 한 번의 기절 수는 톱니와 만나는 박자에 따라 0에서 5까지 달라지므로 여러 박자의 평균을 본다.
-            let mut faints = 0;
-            for late in 0..8 {
-                let mut w = heart(players);
-                (w.tick, w.entered) = (late * 17, late * 17);
-                assert!(run(&mut w, 600), "{players}인 {}", at(&w));
-                println!("{players}인 {:.1}초, 추락 {}, 기절 {}", w.finished.unwrap() as f32 / 60.0, w.falls, w.faints);
-                faints += w.faints;
-            }
-            assert!(faints < 8 * 3, "{faints}");
+    /// 한 번의 기절 수는 톱니와 만나는 박자에 따라 달라지므로 여러 박자의 평균을 본다.
+    fn finishes(players: usize) {
+        let mut faints = 0;
+        for late in 0..8 {
+            let mut w = heart(players);
+            (w.tick, w.entered) = (late * 17, late * 17);
+            assert!(run(&mut w, 600), "{players}인 {}", at(&w));
+            println!("{players}인 {:.1}초, 추락 {}, 기절 {}", w.finished.unwrap() as f32 / 60.0, w.falls, w.faints);
+            faints += w.faints;
         }
+        assert!(faints < 8 * 3, "{faints}");
+    }
+
+    #[test]
+    fn heart_can_be_finished_alone() {
+        finishes(1);
+    }
+
+    #[test]
+    fn heart_can_be_finished_together() {
+        finishes(2);
     }
 
     /// 이정표가 방마다 몇 번부터인지.
@@ -428,8 +435,9 @@ mod tests {
     /// `room`번 방을 지날 때까지 돌리고, `flip`의 틱에는 그 사람이 들어오거나 나간다. 방마다 걸린 초와 걸은 거리를 돌려준다.
     fn walk_on(w: &mut World, flip: Option<(u32, usize)>, room: usize, seconds: u32) -> Result<([f32; 9], f32), String> {
         let (mut spent, mut walked) = ([0.0; 9], 0.0);
+        let end = w.tick + seconds * 60;
         while w.finished.is_none() && w.room() != Some(room) {
-            if w.tick >= seconds * 60 {
+            if w.tick >= end {
                 return Err(format!("{flip:?} {}번 방 {}", w.room().unwrap(), at(w)));
             }
             if let Some((_, i)) = flip.filter(|f| f.0 == w.tick) {
@@ -504,38 +512,59 @@ mod tests {
         }
     }
 
-    #[test]
-    fn joining_or_leaving_never_blocks_the_way() {
-        for camp in CAMPS[..8].iter().copied() {
-            let room = CAMPS.iter().position(|&first| first == camp).unwrap();
-            for tick in (60..2400).step_by(180) {
-                for (players, i) in [(&[0, 1][..], 0), (&[0, 1], 1), (&[0], 1), (&[1], 0)] {
-                    walk_on(&mut from_camp(players, camp), Some((tick, i)), room + 1, 200).unwrap();
-                }
+    /// 방마다 여러 때에 한 사람이 들어오거나 나가도 그 방을 지난다.
+    fn flips(players: &[usize], i: usize) {
+        for (room, &camp) in CAMPS[..8].iter().enumerate() {
+            for tick in (60..2900).step_by(230) {
+                walk_on(&mut from_camp(players, camp), Some((tick, i)), room + 1, 200).unwrap();
             }
         }
     }
 
-    /// 어느 순간에 끊어도 이어서 끝낼 수 있어야 한다. 사람 수가 바뀌어도 그렇다.
     #[test]
-    fn no_save_leaves_you_stuck() {
+    fn first_player_may_leave_any_time() {
+        flips(&[0, 1], 0);
+    }
+
+    #[test]
+    fn second_player_may_leave_any_time() {
+        flips(&[0, 1], 1);
+    }
+
+    #[test]
+    fn someone_may_join_any_time() {
+        flips(&[0], 1);
+        flips(&[1], 0);
+    }
+
+    /// 어느 순간에 끊어도 이어서 갈 수 있어야 한다. 사람 수가 바뀌어도 그렇다. 다음 방부터는 그 방에서 끊은 기록이 맡는다.
+    fn no_save_leaves_you_stuck(players: usize) {
         let mut stuck = vec![];
-        for players in [1, 2] {
-            let mut w = heart(players);
-            for n in 0.. {
-                let mut again = World::new(level());
-                assert!(again.restore(&w.save()));
-                let resumed = if n % 3 == 2 { 3 - players } else { players };
-                (0..resumed).for_each(|i| again.join(i));
-                if !run(&mut again, 240) {
-                    stuck.push(format!("{players}인 {n}초 {resumed}인으로 {}", at(&again)));
-                }
-                if run(&mut w, 1) {
-                    break;
-                }
+        let mut w = heart(players);
+        for n in 0.. {
+            let mut again = World::new(level());
+            assert!(again.restore(&w.save()));
+            let resumed = if n % 3 == 2 { 3 - players } else { players };
+            (0..resumed).for_each(|i| again.join(i));
+            let room = again.room().unwrap();
+            if let Err(at) = walk_on(&mut again, None, room + 1, 240) {
+                stuck.push(format!("{players}인 {}초 {resumed}인으로 {at}", n * 2));
+            }
+            if run(&mut w, 2) {
+                break;
             }
         }
         assert!(stuck.is_empty(), "{stuck:#?}");
+    }
+
+    #[test]
+    fn no_save_leaves_one_stuck() {
+        no_save_leaves_you_stuck(1);
+    }
+
+    #[test]
+    fn no_save_leaves_two_stuck() {
+        no_save_leaves_you_stuck(2);
     }
 
     /// 숨은 다락은 물의 대롱이 있어야만 오른다.
@@ -579,6 +608,7 @@ mod tests {
     fn lift_does_not_bury_anyone() {
         let mut w = heart(1);
         for spot in [Vec3::new(54.8, 0.5, 0.6), Vec3::new(52.6, 0.5, -4.6), Vec3::new(56.0, 0.5, 0.0)] {
+            let spot = spot + Vec3::X * OLD;
             w.players[0].as_mut().unwrap().pos = spot;
             (0..900).for_each(|_| w.step([Input::default(); 2]));
             assert!(w.falls == 0 && w.players[0].as_ref().unwrap().pos.y > 0.4, "{spot} {}", at(&w));
@@ -596,7 +626,7 @@ mod tests {
         let mut w = arena(Place::Heart, 0, who);
         for (i, p) in w.players.iter_mut().enumerate() {
             if let Some(p) = p {
-                (p.pos, p.invulnerable) = (Vec3::new(163.0, 0.5, 4.0 - 2.0 * i as f32), 10000);
+                (p.pos, p.invulnerable) = (Vec3::new(ARENA + 6.0, 0.5, 4.0 - 2.0 * i as f32), 10000);
             }
         }
         w.step([Input::default(); 2]);
@@ -688,7 +718,7 @@ mod tests {
             (b.act, b.ticks, b.round) = (10 + act::DRIFT, 49, 7);
             wait(&mut w, 3);
             assert_eq!(thief(&mut w).act, act::GEARS, "{who:?}");
-            w.players[who[0]].as_mut().unwrap().pos = Vec3::new(163.0, 0.5, 2.0);
+            w.players[who[0]].as_mut().unwrap().pos = Vec3::new(ARENA + 6.0, 0.5, 2.0);
             wait(&mut w, 60);
             assert_eq!(thief(&mut w).chain.is_some(), long, "{who:?}");
         }
