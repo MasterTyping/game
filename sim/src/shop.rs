@@ -315,6 +315,8 @@ mod tests {
     fn hidden_doors_appear_when_shot() {
         for place in PLACES {
             let mut w = World::new(Level::of(place));
+            // 앞의 층을 깨야 열리는 층의 기록도 불러올 수 있다.
+            PLACES.into_iter().filter(|&p| p != place).for_each(|p| w.party.clear(p));
             w.join(0);
             let Some(Door { pos, hidden: Some(block), .. }) = shop_door(&w) else { continue };
             w.level.enemies.iter_mut().for_each(|e| e.alive = false);
