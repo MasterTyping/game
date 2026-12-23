@@ -1,9 +1,9 @@
 //! 뼈대와 동작. 동작은 `assets/animals.py`가 GLB에 담고, 여기서 캐릭터의 상태에 맞게 고르고 섞는다.
 
-use glam::{Mat4, Quat, Vec2, Vec3};
+use glam::{Mat3, Mat4, Quat, Vec2, Vec3};
 use gltf::animation::util::ReadOutputs;
 use sim::{DT, Player, Special};
-use std::f32::consts::TAU;
+use std::f32::consts::{PI, TAU};
 
 /// GLB에 담긴 동작의 이름과 같다.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -18,13 +18,12 @@ enum Clip {
     Tuck,
     Land,
     Dance,
-    Throw,
     Glide,
     Hang,
     Curl,
 }
 
-const CLIPS: [Clip; 12] = [
+const CLIPS: [Clip; 11] = [
     Clip::Idle,
     Clip::Walk,
     Clip::Jog,
@@ -33,7 +32,6 @@ const CLIPS: [Clip; 12] = [
     Clip::Tuck,
     Clip::Land,
     Clip::Dance,
-    Clip::Throw,
     Clip::Glide,
     Clip::Hang,
     Clip::Curl,
@@ -168,15 +166,65 @@ impl Skeleton {
 
     /// 기본 자세의 정점을 자세에 맞는 곳으로 옮기는 행렬. 정점이 가리키는 뼈 번호 순서다.
     fn matrices(&self, pose: &Pose) -> Vec<Mat4> {
+        self.world(pose).iter().zip(&self.joints).map(|(m, j)| *m * j.inverse_bind).collect()
+    }
+
+    /// 자세를 잡은 관절의 자리.
+    fn world(&self, pose: &Pose) -> Vec<Mat4> {
         let mut world: Vec<Mat4> = Vec::with_capacity(self.joints.len());
         for (i, joint) in self.joints.iter().enumerate() {
             let at = if i == 0 { pose.hips } else { joint.at };
             let local = Mat4::from_rotation_translation(pose.turns[i], at);
             world.push(joint.parent.map_or(local, |p| world[p] * local));
         }
-        world.iter().zip(&self.joints).map(|(m, j)| *m * j.inverse_bind).collect()
+        world
+    }
+
+    /// 대롱을 쥔 오른팔을 들어 고리를 입 앞에 댄 자세. 머리를 따라 움직인다.
+    fn blowing(&self, pose: &Pose) -> Pose {
+        let mut pose = pose.clone();
+        let [head, arm, fore, hand] = ["Head", "ArmR", "ForeR", "HandR"].map(|name| self.joint(name));
+        let world = self.world(&pose);
+        let rest = |i: usize| self.joints[i].inverse_bind.inverse();
+        let face = world[head] * self.joints[head].inverse_bind;
+        let (upper, lower) = ((rest(fore).w_axis - rest(arm).w_axis).length(), (rest(hand).w_axis - rest(fore).w_axis).length());
+
+        let way = face.transform_point3(WRIST) - world[arm].w_axis.truncate();
+        let far = way.length().clamp(0.05, (upper + lower) * 0.99);
+        let way = way.normalize_or(Vec3::NEG_Z);
+        // 팔꿈치는 아래 바깥쪽으로 굽힌다.
+        let bend = Vec3::new(0.5, -1.0, 0.0).reject_from_normalized(way).normalize_or(Vec3::X);
+        let along = (upper * upper + far * far - lower * lower) / (2.0 * upper * far);
+        let elbow = way * along + bend * (1.0 - along * along).max(0.0).sqrt();
+        let wrist = (way * far - elbow * upper).normalize();
+
+        // 기본 자세의 팔은 +x로 뻗어 있다. 엄지 쪽(-z)이 대롱의 끝, 손끝(+x)이 부는 쪽이 된다.
+        let tip = Vec3::new(-0.3, 0.9, -0.3).normalize();
+        let ahead = Vec3::NEG_Z.reject_from_normalized(tip).normalize();
+        let grip = Quat::from_mat4(&face) * Quat::from_mat3(&Mat3::from_cols(ahead, ahead.cross(tip), -tip));
+        let mut parent = Quat::from_mat4(&world[self.joints[arm].parent.expect("어깨의 부모")]);
+        for (i, turn) in [(arm, Quat::from_rotation_arc(Vec3::X, elbow)), (fore, Quat::from_rotation_arc(Vec3::X, wrist)), (hand, grip)] {
+            let turned = turn * Quat::from_mat4(&rest(i));
+            pose.turns[i] = parent.inverse() * turned;
+            parent = turned;
+        }
+        pose
+    }
+
+    /// 오른손에 쥔 대롱의 자리. `bones`는 `Look::bones`다.
+    pub fn wand(&self, bones: &[Mat4]) -> Mat4 {
+        let hand = self.joint("HandR");
+        let palm = self.joints[hand].inverse_bind.inverse().w_axis.truncate() + Vec3::X * 0.08;
+        let turn = Quat::from_mat3(&Mat3::from_cols(Vec3::NEG_Y, Vec3::NEG_Z, Vec3::X));
+        bones[hand] * Mat4::from_scale_rotation_translation(Vec3::splat(WAND_SIZE), turn, palm) * Mat4::from_translation(Vec3::Y * 0.3)
     }
 }
+
+/// 불 때 손목의 자리. 기본 자세에서 잰 좌표다.
+const WRIST: Vec3 = Vec3::new(0.12, 0.24, -0.22);
+const WAND_SIZE: f32 = 0.6;
+/// 대롱의 고리 한가운데. `Skeleton::wand`의 좌표다.
+pub const RING: Vec3 = Vec3::new(0.0, 0.45, 0.0);
 
 #[derive(Clone, Copy, PartialEq)]
 enum State {
@@ -241,8 +289,10 @@ pub struct Animator {
     /// 바뀌기 전의 자세와, 거기서 넘어오는 남은 틱.
     from: Pose,
     fade: u32,
-    /// 던지는 동작의 시간.
-    throw: Option<f32>,
+    /// 마지막으로 방울을 분 뒤 흐른 시간.
+    blown: f32,
+    /// 대롱을 입 앞으로 올린 정도.
+    raise: f32,
     /// 상자를 들어 팔을 올린 정도.
     lift: f32,
     /// 변신을 유지할 남은 틱.
@@ -277,7 +327,8 @@ impl Animator {
             stride: 0.0,
             from: pose,
             fade: 0,
-            throw: None,
+            blown: f32::MAX,
+            raise: 0.0,
             lift: 0.0,
             wild: 0,
             leap: 0.0,
@@ -364,24 +415,20 @@ impl Animator {
         if self.lift > 0.01 {
             pose = pose.mix_by(&skeleton.sample(Clip::Hang, 0.0), |i| if is_arm(i) { self.lift } else { 0.0 });
         }
+        self.blown += DT;
         if p.cooldown > self.cooldown {
-            self.throw = Some(0.0);
+            self.blown = 0.0;
         }
         self.cooldown = p.cooldown;
-        if let Some(time) = &mut self.throw {
-            // 휘두르는 부분만 빠르게 쓴다.
-            const LENGTH: f32 = 0.28;
-            *time += DT;
-            let t = *time / LENGTH;
-            let weight = (t * 6.0).min((1.0 - t) * 3.0).clamp(0.0, 1.0);
-            pose = pose.mix_by(&skeleton.sample(Clip::Throw, 0.22 + t * 0.45), |i| match name(i) {
-                _ if is_arm(i) => weight,
-                "Chest" => weight * 0.6,
-                _ => 0.0,
-            });
-            if t >= 1.0 {
-                self.throw = None;
-            }
+        // 이어서 부는 동안에는 대롱을 내리지 않는다. 두 손을 쓰는 동안에는 대롱이 없다.
+        self.raise += if self.blown < 0.45 && !carrying && p.hook.is_none() { (1.0 - self.raise) * 0.5 } else { -self.raise * 0.15 };
+        if self.raise > 0.01 {
+            // 훅 부는 순간 고개를 내민다.
+            const PUFF: f32 = 0.2;
+            let puff = ((self.blown / PUFF).min(1.0) * PI).sin();
+            let head = skeleton.joint("Head");
+            pose.turns[head] = Quat::from_rotation_x(-0.22 * puff) * pose.turns[head];
+            pose = pose.mix_by(&skeleton.blowing(&pose), |i| if is_arm(i) && name(i).ends_with('R') { self.raise } else { 0.0 });
         }
 
         // 꼬리와 귀는 몸을 뒤늦게 따라간다.
@@ -460,6 +507,22 @@ fn trail(skeleton: &Skeleton, pose: &mut Pose, sway: Vec2) {
 mod tests {
     use super::*;
     use crate::shapes::{BIRD, CAT, ONE, TWO};
+
+    #[test]
+    fn blowing_holds_the_ring_at_the_mouth() {
+        for glb in [ONE, TWO] {
+            let skeleton = Skeleton::load(glb);
+            for clip in [Clip::Idle, Clip::Jog, Clip::Sprint, Clip::Air] {
+                for i in 0..=10 {
+                    let bones = skeleton.matrices(&skeleton.blowing(&skeleton.looped(clip, i as f32 / 10.0)));
+                    let ring = skeleton.wand(&bones).transform_point3(RING);
+                    // 머리가 움직인 만큼 되돌려 얼굴을 기준으로 잰다.
+                    let ring = bones[skeleton.joint("Head")].inverse().transform_point3(ring);
+                    assert!(ring.distance(Vec3::new(0.0, 0.55, -0.45)) < 0.2, "{clip:?} {i}: 고리가 {ring}에 있다");
+                }
+            }
+        }
+    }
 
     #[test]
     fn clips_fit_the_models() {

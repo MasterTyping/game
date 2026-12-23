@@ -10,7 +10,7 @@ use sim::{DT, FLIP_TICKS, Player, RADIUS, World};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::{Device, clock, crystal, forms, garden, heart};
-use crate::anim::{Animator, Cast};
+use crate::anim::{Animator, Cast, RING};
 use crate::forms::{Body, Form};
 use crate::render::{BUBBLE, CLIFF, CRYSTAL, GLOW, GRASS, Instance, PILLAR, PLAIN, RUNE, SKY, SPRITE, STONE, TERRAIN, WOOD};
 use crate::shapes::Shape::{self, *};
@@ -393,19 +393,27 @@ fn fruits(out: &mut Vec<Instance>, world: &World, time: f32) {
     }
 }
 
+/// 방울이 고리에서 다 부풀어 떠나기까지.
+const BLOW_TICKS: f32 = 6.0;
+
 /// 비눗방울과, 터지면서 튀는 물방울. 반투명해서 맨 나중에 그린다.
-fn bubbles(out: &mut Vec<Instance>, world: &World, t: f32) {
+fn bubbles(out: &mut Vec<Instance>, world: &World, rings: [Option<Vec3>; 2], t: f32) {
     for shot in &world.shots {
-        // 불자마자 커지고 말랑하게 흔들린다.
+        // 고리에서 부풀고 말랑하게 흔들린다.
         let age = shot.ticks as f32 + t;
-        let size = shot.bubble.radius * 2.0 * (0.35 + age / 8.0).min(1.0);
+        let size = shot.bubble.radius * 2.0 * (0.2 + age / BLOW_TICKS).min(1.0);
         let wobble = (age * 0.45).sin() * 0.08;
         let tint = match shot.bubble.element {
             None if shot.owner == 0 => 0xffc46b,
             None => 0x7fe6ff,
             element => forms::color(element),
         };
-        let at = shot.prev_pos.lerp(shot.pos, t);
+        let mut at = shot.prev_pos.lerp(shot.pos, t);
+        if let Some(ring) = rings[shot.owner] {
+            // 규칙의 방울은 몸 가운데서 바로 떠난다. 보이는 방울은 고리에 맺혔다가 따라잡는다.
+            let mouth = ring + (shot.pos - shot.prev_pos).normalize_or_zero() * size / 2.0;
+            at = mouth.lerp(at, (age / BLOW_TICKS).min(1.0).powi(2));
+        }
         if let Some(element) = shot.bubble.element {
             essence(out, element, at, shot.pos - shot.prev_pos, size, age);
         }
@@ -791,11 +799,12 @@ pub fn actors(
         }
     }
     let players = || world.players.iter().enumerate().filter_map(|(i, p)| Some((i, p.as_ref()?)));
+    let mut rings = [None; 2];
     for (i, p) in players() {
-        player(&mut out, &mut bones, world, (i, p), t, &casts[i], (&animators[i], &forms[i]));
+        rings[i] = Some(player(&mut out, &mut bones, world, (i, p), t, &casts[i], (&animators[i], &forms[i])));
     }
     // 반투명한 것은 불투명한 것을 모두 그린 뒤에 그린다. 막은 버블보다 나중이다.
-    bubbles(&mut out, world, t);
+    bubbles(&mut out, world, rings, t);
     for (_, p) in players().filter(|(_, p)| !p.active()) {
         let color = Vec4::new(0.6, 0.9, 1.0, 0.2);
         out.push(instance(Ball, p.prev_pos.lerp(p.pos, t), Quat::IDENTITY, Vec3::splat(2.3), color, BUBBLE));
@@ -1086,6 +1095,7 @@ fn urchin(out: &mut Vec<Instance>, pos: Vec3, time: f32) {
 }
 
 /// 1P와 2P. 구르거나 활공하면 고양이와 새로 변신한다. 모형과 뼈대는 `assets/heroes.py`가 만든다.
+/// 방울이 나올 자리를 돌려준다.
 fn player(
     out: &mut Vec<Instance>,
     bones: &mut Vec<Mat4>,
@@ -1094,7 +1104,7 @@ fn player(
     t: f32,
     cast: &Cast,
     (animator, form): (&Animator, &Form),
-) {
+) -> Vec3 {
     let mut pos = p.prev_pos.lerp(p.pos, t);
     let time = (world.tick as f32 + t) * DT;
     shadow(out, world, pos, 1.1);
@@ -1154,12 +1164,23 @@ fn player(
     let body = Body { form, part, skeleton, look: &look, shape, model, bones: first, vel: p.vel, time };
     let ground = world.level.ground_below(pos).filter(|g| g.dist < 3.0).map_or(RADIUS, |g| g.dist);
     body.change(out, pos - Vec3::Y * ground);
+    // 동물이거나 두 손을 쓰는 동안에는 대롱을 넣어 둔다.
+    let busy = look.beast || p.hook.is_some() || (i == 0 && world.level.crates.iter().any(|c| c.held));
+    let held = (!busy).then(|| model * skeleton.wand(&look.bones));
+    // 몸이 도는 동안에는 방울이 고리를 따라 돌지 않게 몸 가운데서 나온다.
+    let spinning = p.rolling || p.flip > 0;
+    let ring = held.filter(|_| !spinning).map_or(pos, |held| held.transform_point3(RING));
     // 맞은 뒤 무적인 동안 깜박인다.
     let paused = world.talk.is_some() || world.menu.is_some();
     if p.active() && !paused && p.invulnerable / 4 % 2 == 1 {
-        return;
+        return ring;
     }
     body.wear(out);
+    if let Some(held) = held {
+        let first = out.len();
+        wand(out, Vec3::ZERO, Quat::IDENTITY, world.heroes[i].weapon);
+        out[first..].iter_mut().for_each(|part| part.model = held * part.model);
+    }
     // 변신하는 순간 몸을 감싸며 퍼지는 연기.
     let puff = (look.change * PI).sin();
     if puff > 0.01 {
@@ -1170,4 +1191,5 @@ fn player(
             out.push(instance(Ball, at, Quat::IDENTITY, Vec3::splat(0.55 * puff), color, GLOW));
         }
     }
+    ring
 }
