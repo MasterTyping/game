@@ -2,7 +2,7 @@
 
 use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
 use sim::ball::BALL_WARNING;
-use sim::boss::Boss;
+use sim::boss::{Boss, Hazard, HazardKind, Prop, PropKind, RING_WIDTH};
 use sim::castle::{self, Blade, Floor, Place};
 use sim::story::{Scene, Speaker};
 use sim::sign::Prize;
@@ -14,7 +14,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use crate::{Device, clock, crystal, forms, fx, garden, heart, rooms};
 use crate::anim::{Animator, Cast, FILM, FILM_RISE, RING};
 use crate::forms::{Body, Form};
-use crate::render::{BUBBLE, CLIFF, CRYSTAL, GLOW, GRASS, Instance, PILLAR, PLAIN, RUNE, SKY, SPRITE, STONE, TERRAIN, WOOD};
+use crate::render::{BUBBLE, CLIFF, CRYSTAL, ENERGY, GLOW, GRASS, Instance, PILLAR, PLAIN, RUNE, SKY, SPRITE, STONE, TERRAIN, WOOD};
 use crate::shapes::Shape::{self, *};
 
 pub(crate) const WHITE: u32 = 0xfff8ea;
@@ -651,10 +651,35 @@ fn dangers(out: &mut Vec<Instance>, world: &World, floor: &Floor, t: f32, time: 
         out.push(instance(Saw, at, turn * roll, size, Vec4::ONE, PLAIN));
         rail(out, world, blade, way);
     }
-    let color = hex(theme(floor.place).cloths[1]);
+    let look = match (floor.place, floor.boss.as_ref().map_or(0, |b| b.phase)) {
+        (Place::Garden, _) => Danger::Leaf,
+        (Place::Clock, _) | (Place::Heart, 1) => Danger::Cog,
+        (Place::Crystal, _) => Danger::Petal,
+        (Place::Heart, 2..) => Danger::Tear,
+        _ => Danger::Wind,
+    };
+    // 두건이 벗겨진 꼬마 구름이 뿌리는 것은 눈물이다.
+    let color = if look == Danger::Tear { 0x6fd0f0 } else { theme(floor.place).cloths[1] };
     for h in &floor.hazards {
         let at = h.prev_pos.lerp(h.pos, t);
-        fx::hazard(out, h, at, color, time);
+        fx::hazard(out, h, at, hex(color));
+        match h.kind {
+            HazardKind::Orb => orb(out, h, at, look, color, time),
+            HazardKind::Ring => wave(out, h, at, look, color),
+            HazardKind::Rock => {
+                let high = Vec3::Y * h.height();
+                // 물건으로 남을 것은 떨어질 때부터 그 모습이라 쓸모 있는 것을 가려낼 수 있다.
+                match h.seed() {
+                    Some(seed) => made(out, &seed, seed.pos + high, time),
+                    None => debris(out, h, at + high, look, color, time),
+                }
+            }
+        }
+    }
+    for prop in &floor.props {
+        let at = prop.prev_pos.lerp(prop.pos, t);
+        shadow(out, world, at, prop.size * 1.6);
+        made(out, prop, at, time);
     }
     // 진 뒤에도 할 말이 남아 있으면 서 있다. 원소 도둑은 출구까지 함께하고, 거기서는 공주 곁에 그린다.
     let staying = floor.place == Place::Heart && world.finished.is_none() || world.talk.as_ref().is_some_and(|t| matches!(t.scene, Scene::Won(_)));
@@ -666,6 +691,143 @@ fn dangers(out: &mut Vec<Instance>, world: &World, floor: &Floor, t: f32, time: 
             Place::Clock => clock::boss(out, boss, at, time),
             Place::Crystal => crystal::boss(out, boss, at, time),
             Place::Heart => heart::boss(out, boss, at, time),
+        }
+        if boss.guard && boss.hp > 0.0 {
+            // 지키는 동안 도는 두 겹의 고리
+            for (n, tilt) in [0.35_f32, -0.35].into_iter().enumerate() {
+                let turn = Quat::from_rotation_y(time * (1.6 - 3.2 * n as f32)) * Quat::from_rotation_x(tilt);
+                let wide = boss.radius * 3.0;
+                out.push(instance(Ring, at, turn, Vec3::new(wide, 1.6, wide), hex(0xcdb8ff).extend(1.0), GLOW));
+            }
+            // 켜진 장치에서 보스에게 흐르는 빛. 무엇을 멈춰야 하는지 보인다.
+            for p in floor.props.iter().filter(|p| p.kind.guards() && p.down == 0) {
+                let from = p.pos + Vec3::Y * 0.4;
+                let way = at - from;
+                let turn = Quat::from_rotation_arc(Vec3::X, way.normalize_or(Vec3::X));
+                out.push(instance(Box, from + way / 2.0, turn, Vec3::new(way.length(), 0.07, 0.07), hex(0xcdb8ff).extend(1.0), GLOW));
+                for i in 0..5 {
+                    let along = (time * 0.7 + i as f32 / 5.0).fract();
+                    out.push(instance(Ball, from + way * along, Quat::IDENTITY, Vec3::splat(0.24), hex(0xf1eaff).extend(1.0), GLOW));
+                }
+            }
+        }
+        if boss.dazed > 0 && boss.open() && boss.hp > 0.0 {
+            for n in 0..4 {
+                let (s, c) = (time * 4.0 + n as f32 * FRAC_PI_2).sin_cos();
+                let star = at + Vec3::new(c * boss.radius * 0.8, boss.radius + 0.7, s * boss.radius * 0.8);
+                out.push(instance(Ball, star, Quat::IDENTITY, Vec3::splat(0.26), hex(0xffe27a).extend(1.0), GLOW));
+            }
+        }
+    }
+}
+
+/// 층마다 다른 위험한 것의 생김새. 맞는 크기는 같다.
+#[derive(Clone, Copy, PartialEq)]
+enum Danger {
+    Leaf,
+    Cog,
+    Petal,
+    Wind,
+    Tear,
+}
+
+/// 보스가 만든 물건 하나.
+fn made(out: &mut Vec<Instance>, prop: &Prop, at: Vec3, time: f32) {
+    match prop.kind {
+        PropKind::Bale | PropKind::Pinwheel => garden::prop(out, prop, at, time),
+        PropKind::Bomb | PropKind::Plate | PropKind::Gear => clock::prop(out, prop, at, time),
+        PropKind::Pillar | PropKind::Mirror | PropKind::Double | PropKind::Bud => crystal::prop(out, prop, at, time),
+    }
+}
+
+/// 날아오는 것. 어느 층에서나 빛나는 알맹이가 맞는 자리다.
+fn orb(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, look: Danger, color: u32, time: f32) {
+    let mut rig = Rig { material: ENERGY, ..Rig::new(out, at, facing(h.vel)) };
+    let wide = h.size * 2.0;
+    let spin = Quat::from_rotation_z(time * 9.0);
+    if look != Danger::Tear {
+        rig.part(Ball, [0.0; 3], [wide * 0.6; 3], color);
+    }
+    match look {
+        Danger::Leaf => {
+            // 어느 쪽으로 날아도 날개가 화면을 본다.
+            rig.rot = Quat::IDENTITY;
+            rig.turned(Ring, Vec3::ZERO, Quat::from_rotation_x(FRAC_PI_2), Vec3::new(wide * 1.15, 0.6, wide * 1.15), hex(color));
+            rig.material = PLAIN;
+            rig.turned(Pinwheel, Vec3::Z * 0.1, spin, Vec3::splat(wide * 0.62), Vec3::ONE);
+        }
+        Danger::Cog => {
+            rig.rot = Quat::from_rotation_x(-0.5);
+            rig.turned(Gear, Vec3::ZERO, spin, Vec3::new(h.size, h.size, 0.9), hex(color));
+        }
+        Danger::Petal => {
+            for i in 0..5 {
+                let turn = spin * Quat::from_rotation_z(i as f32 * TAU / 5.0) * Quat::from_rotation_x(0.5);
+                rig.turned(Petal, turn * Vec3::Y * wide * 0.35, turn, Vec3::splat(wide * 0.75), hex(if i % 2 == 0 { color } else { 0xffa6d8 }));
+            }
+        }
+        Danger::Wind => {
+            // 날이 선 바람. 날아가는 쪽이 뾰족하다.
+            for side in [-1.0, 1.0] {
+                rig.turned(Ball, Vec3::new(side * wide * 0.28, 0.0, wide * 0.12), Quat::from_rotation_y(-side * 0.6), Vec3::new(wide * 0.75, wide * 0.3, wide * 0.4), hex(0xffc4ea));
+            }
+        }
+        Danger::Tear => drop(&mut rig, Vec3::ZERO, Quat::from_rotation_x(FRAC_PI_2), Vec3::splat(wide), hex(color)),
+    }
+}
+
+/// 부서지고 마는 낙하물.
+fn debris(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, look: Danger, color: u32, time: f32) {
+    let mut rig = Rig::new(out, at, Quat::from_rotation_y(time * 3.0));
+    let wide = h.size * 2.0;
+    match look {
+        Danger::Leaf => {
+            // 잎을 프로펠러처럼 돌리며 떨어지는 씨앗
+            rig.turned(Ball, Vec3::ZERO, Quat::IDENTITY, Vec3::new(wide * 0.75, wide * 0.95, wide * 0.75), hex(0xa8643a));
+            rig.turned(Ball, Vec3::Y * wide * 0.28, Quat::IDENTITY, Vec3::new(wide * 0.85, wide * 0.5, wide * 0.85), hex(0x6f4526));
+            for i in 0..3 {
+                let turn = Quat::from_rotation_y(i as f32 * TAU / 3.0) * Quat::from_rotation_z(-1.15);
+                rig.turned(Petal, Vec3::Y * wide * 0.6 + turn * Vec3::Y * wide * 0.45, turn, Vec3::new(0.9, wide, 0.9), hex(0x8fd04a));
+            }
+        }
+        Danger::Cog => {
+            let turn = Quat::from_rotation_z(time * 4.0) * Quat::from_rotation_x(0.6);
+            rig.turned(Gear, Vec3::ZERO, turn, Vec3::new(h.size, h.size, 3.0), hex(color));
+            rig.turned(Cylinder, Vec3::ZERO, turn * Quat::from_rotation_x(FRAC_PI_2), Vec3::new(wide * 0.4, wide * 0.5, wide * 0.4), hex(0x5b5561));
+        }
+        Danger::Petal => {
+            rig.material = CRYSTAL;
+            for i in 0..3 {
+                let turn = Quat::from_rotation_y(i as f32 * TAU / 3.0) * Quat::from_rotation_x(if i == 0 { 0.0 } else { 0.35 });
+                rig.turned(Rock, turn * Vec3::Y * 0.3, turn, Vec3::new(wide * 0.5, wide * 1.2, wide * 0.5), hex([color, 0xffa6d8][i % 2]));
+            }
+        }
+        Danger::Wind => rig.turned(Rock, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(wide), hex(color)),
+        Danger::Tear => drop(&mut rig, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(wide * 0.85), hex(color)),
+    }
+}
+
+/// 바닥을 훑는 고리. 바닥의 띠가 맞는 폭이라 아무리 커져도 넓어지지 않는다. 벽 너머는 그리지 않는다.
+fn wave(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, look: Danger, color: u32) {
+    let count = (h.size * 2.6).clamp(14.0, 56.0) as u32;
+    let long = h.size * TAU / count as f32;
+    for i in 0..count {
+        let turn = Quat::from_rotation_y(i as f32 * TAU / count as f32);
+        let spot = at + turn * Vec3::X * h.size;
+        if spot.z.abs() > castle::DEPTH {
+            continue;
+        }
+        let mut rig = Rig { material: ENERGY, ..Rig::new(out, spot, turn) };
+        rig.turned(Box, Vec3::Y * 0.05, Quat::IDENTITY, Vec3::new(RING_WIDTH * 2.0, 0.04, long * 1.1), hex(color) * 0.7);
+        let odd = i % 2 == 1;
+        match look {
+            Danger::Leaf => {
+                let lean = Quat::from_rotation_z(-0.5) * Quat::from_rotation_x(if odd { 0.5 } else { -0.5 });
+                rig.turned(Petal, Vec3::Y * 0.4, lean, Vec3::splat(0.85), hex(if odd { 0xf2b632 } else { color }));
+            }
+            Danger::Cog => rig.turned(Box, Vec3::Y * 0.2, Quat::IDENTITY, Vec3::new(0.45, if odd { 0.65 } else { 0.35 }, long * 0.75), hex(if odd { 0xffb35a } else { color })),
+            Danger::Petal => rig.turned(Rock, Vec3::Y * 0.3, Quat::from_rotation_z(-0.35), Vec3::new(0.4, if odd { 1.0 } else { 0.7 }, 0.4), hex(if odd { 0xffa6d8 } else { color })),
+            _ => rig.turned(Ball, Vec3::Y * 0.2, Quat::IDENTITY, Vec3::new(0.55, if odd { 0.65 } else { 0.5 }, long * 1.35), hex(color).lerp(Vec3::ONE, if odd { 0.35 } else { 0.15 })),
         }
     }
 }

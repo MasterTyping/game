@@ -1,9 +1,9 @@
 //! 수정 온실의 장식과 보스 반짝.
 
 use glam::{Mat4, Quat, Vec3};
-use sim::boss::Boss;
-use sim::castle::{Floor, WALL_HEIGHT};
-use sim::crystal::{BEDS, PITS, act, blink, spot};
+use sim::boss::{Boss, Prop, PropKind};
+use sim::castle::{Floor, Place, WALL_HEIGHT};
+use sim::crystal::{BEDS, BITE, MIRROR_STOP, PITS, SWELL, act, blink, spots};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::models::{glare, DARK, Rig, Theme, WHITE, hex, random};
@@ -132,14 +132,14 @@ pub fn decor(out: &mut Vec<Instance>, floor: &Floor) {
         for (x, size) in [(-5.4, 0.8), (0.0, 1.25), (5.4, 0.8)] {
             let at = home + Vec3::new(x, 1.0 + 2.6 * size, -6.6);
             rig.material = PLAIN;
-            rig.turned(Ball, at, Quat::IDENTITY, Vec3::new(3.3, 4.8, 0.4) * size, hex(0xffc928));
+            // 여왕이 세우는 거울과 헷갈리지 않게 벽의 거울은 어둡고 빛나지 않는다.
+            rig.turned(Ball, at, Quat::IDENTITY, Vec3::new(3.3, 4.8, 0.4) * size, hex(0x8f7a4a));
             for i in 0..5 {
                 let turn = Quat::from_rotation_z((i as f32 - 2.0) * 0.42);
-                rig.turned(Rock, at + turn * Vec3::Y * 2.5 * size, turn, Vec3::new(0.5, 1.1, 0.4) * size, hex(0xff6fb4));
+                rig.turned(Rock, at + turn * Vec3::Y * 2.5 * size, turn, Vec3::new(0.5, 1.1, 0.4) * size, hex(0x8a5a86));
             }
-            rig.material = GLOW;
-            rig.turned(Ball, at + Vec3::Z * 0.1, Quat::IDENTITY, Vec3::new(2.8, 4.2, 0.4) * size, hex(0xc9f4ff));
-            rig.turned(Box, at + Vec3::new(-0.35, 0.5, 0.3) * size, Quat::from_rotation_z(-0.5), Vec3::new(0.16, 1.6, 0.06) * size, hex(0xffffff));
+            rig.turned(Ball, at + Vec3::Z * 0.1, Quat::IDENTITY, Vec3::new(2.8, 4.2, 0.4) * size, hex(0x566a86));
+            rig.turned(Box, at + Vec3::new(-0.35, 0.5, 0.3) * size, Quat::from_rotation_z(-0.5), Vec3::new(0.16, 1.6, 0.06) * size, hex(0x8ea2bd));
         }
     }
     // 화단 옆면을 타고 오르는 수정 등불
@@ -173,6 +173,103 @@ pub fn alive(out: &mut Vec<Instance>, time: f32) {
     }
 }
 
+/// `at`을 가운데로 키우거나 줄인다.
+fn scale(out: &mut [Instance], at: Vec3, size: f32) {
+    let squeeze = Mat4::from_translation(at) * Mat4::from_scale(Vec3::splat(size.max(0.01))) * Mat4::from_translation(-at);
+    out.iter_mut().for_each(|part| part.model = squeeze * part.model);
+}
+
+/// 보스가 만든 물건.
+pub fn prop(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32) {
+    let start = out.len();
+    let ticks = p.ticks as f32;
+    // 솟아나고, 저절로 사라지기 전에 줄어든다.
+    let grown = (ticks / 14.0).min(1.0) * ((p.life as f32 - ticks) / 20.0).min(1.0);
+    match p.kind {
+        PropKind::Pillar if p.flung.is_some() => {
+            let mut rig = Rig { material: GLOW, ..Rig::new(out, at, Quat::IDENTITY) };
+            for i in 0..8 {
+                let turn = Quat::from_rotation_y(i as f32 * TAU / 8.0 + time * 9.0) * Quat::from_rotation_z(i as f32 * 1.3);
+                rig.turned(Rock, turn * Vec3::X * 0.75, turn, Vec3::new(0.3, 0.75, 0.3), hex(GEMS[i % 4]) * 1.3);
+            }
+        }
+        PropKind::Pillar => {
+            // 방울에 맞을수록 낮아진다.
+            let tall = 0.6 + p.hp * 0.08;
+            let foot = at - Vec3::Y * p.size;
+            let mut rig = Rig { material: CRYSTAL, ..Rig::new(out, foot, Quat::from_rotation_y(p.pos.x)) };
+            rig.turned(Rock, Vec3::Y * 1.25 * tall, Quat::IDENTITY, Vec3::new(1.15, 3.3 * tall, 1.15), hex(0x6ff0e6));
+            for i in 0..6 {
+                let lean = Quat::from_rotation_y(i as f32 * TAU / 6.0) * Quat::from_rotation_x(0.42);
+                let long = (1.5 + random(i + 7) * 0.8) * tall;
+                rig.turned(Rock, lean * Vec3::Y * long * 0.45 + lean * Vec3::Z * 0.25, lean, Vec3::new(0.6, long, 0.6), hex(GEMS[i as usize % 4]));
+            }
+            scale(&mut out[start..], foot, grown);
+        }
+        PropKind::Mirror => {
+            let foot = at.with_y(0.0);
+            let stopped = p.down > 0;
+            // 멈추면 고개를 숙이고, 다시 켜질 때가 가까우면 떨린다.
+            let shake = if (1..60).contains(&p.down) { (time * 30.0).sin() * 0.05 } else { 0.0 };
+            let lean = Quat::from_rotation_y(if p.pos.x > 163.0 { -0.45 } else { 0.45 }) * Quat::from_rotation_z(shake) * Quat::from_rotation_x(if stopped { 0.35 } else { 0.0 });
+            let mut rig = Rig::new(out, foot, lean);
+            // 켜져 있으면 보스를 도는 고리와 같은 빛깔로 빛난다.
+            rig.material = if stopped { PLAIN } else { GLOW };
+            let gold = hex(if stopped { 0x8f86a0 } else { 0xb79bff });
+            rig.turned(Cylinder, Vec3::Y * 0.12, Quat::IDENTITY, Vec3::new(1.5, 0.24, 1.0), gold);
+            rig.turned(Ball, Vec3::Y * 1.65, Quat::IDENTITY, Vec3::new(2.3, 3.0, 0.4), gold);
+            for i in 0..5 {
+                let turn = Quat::from_rotation_z((i as f32 - 2.0) * 0.42);
+                rig.turned(Rock, Vec3::Y * 1.65 + turn * Vec3::Y * 1.6, turn, Vec3::new(0.35, 0.8, 0.3), hex(if stopped { 0x6d6480 } else { 0xf1eaff }));
+            }
+            rig.turned(Ball, Vec3::new(0.0, 1.65, 0.08), Quat::IDENTITY, Vec3::new(1.9, 2.55, 0.4), hex(0x4a4462));
+            rig.material = GLOW;
+            // 빛은 맞을수록 줄고, 멈춘 뒤에는 아래부터 다시 차오른다.
+            let full = if stopped { 1.0 - (p.down as f32 / MIRROR_STOP as f32).min(1.0) } else { 0.4 + p.hp * 0.12 };
+            rig.turned(Ball, Vec3::new(0.0, 0.45 + 1.2 * full, 0.14), Quat::IDENTITY, Vec3::new(1.75, 2.4, 0.4) * full.max(0.01), hex(if stopped { 0x8a93c8 } else { 0xf4ecff }));
+            if !stopped {
+                rig.turned(Box, Vec3::new(-0.25, 1.95, 0.36), Quat::from_rotation_z(-0.5), Vec3::new(0.12, 1.0, 0.05), hex(0xb79bff));
+                rig.turned(Ring, Vec3::Y * 0.08, Quat::IDENTITY, Vec3::new(3.2, 0.7, 3.2), hex(0xcdb8ff));
+            }
+            scale(&mut out[start..], foot, grown);
+        }
+        PropKind::Double => {
+            // 진짜와 똑같지만 빛나는 왕관이 없고 늘 화면 쪽만 본다.
+            let b = Boss { facing: Vec3::Z, ..Boss::new(Place::Crystal, at, 1.4, 0.0) };
+            boss(out, &b, at, time);
+            let left = if p.hp > 0.0 { SWELL as f32 } else { p.life as f32 - ticks };
+            let swell = 1.0 - left / SWELL as f32;
+            scale(&mut out[start..], at, (ticks / 16.0).min(1.0) * (1.0 + swell * 0.45));
+            if swell > 0.0 {
+                let mut rig = Rig { material: GLOW, ..Rig::new(out, at.with_y(0.0), Quat::IDENTITY) };
+                rig.turned(Ring, Vec3::Y * 0.08, Quat::IDENTITY, Vec3::new(4.4, 1.2, 4.4), hex(0xff2f7a));
+            }
+        }
+        PropKind::Bud => {
+            let near = (ticks / BITE as f32).min(1.0);
+            let held = p.holds.is_some();
+            let mut rig = Rig { material: GLOW, ..Rig::new(out, at.with_y(0.0), Quat::IDENTITY) };
+            if !held {
+                // 물리는 자리. 안쪽이 다 차면 다문다.
+                let wide = (p.size + 0.5) * 2.0;
+                rig.turned(Ring, Vec3::Y * 0.06, Quat::IDENTITY, Vec3::new(wide / 0.92, 0.7, wide / 0.92), hex(0xff2f7a));
+                rig.turned(Cylinder, Vec3::Y * 0.03, Quat::IDENTITY, Vec3::new(wide * near, 0.04, wide * near), hex(0xd9303c));
+            }
+            rig.material = PLAIN;
+            // 바닥에 펼쳐졌던 꽃잎이 때가 되면 몸을 감싼다.
+            let shut = if held { 1.0 } else { ((ticks - BITE as f32 + 6.0) / 8.0).clamp(0.0, 1.0) };
+            for i in 0..7 {
+                let around = Quat::from_rotation_y(i as f32 * TAU / 7.0);
+                let petal = around * Quat::from_rotation_x(1.35 - shut * 1.45);
+                let long = 1.5 * (0.35 + near * 0.65);
+                let color = if i % 2 == 0 { 0xff6fb4 } else { 0xb58bff };
+                rig.turned(Petal, around * Vec3::Z * (0.35 + shut * 0.4) + Vec3::Y * 0.1 + petal * Vec3::Y * long * 0.45, petal, Vec3::new(1.0, long, 0.8), hex(color));
+            }
+        }
+        _ => {}
+    }
+}
+
 /// 수정꽃 여왕 반짝. 손거울을 놓지 않고, 사라질 때는 꽃잎을 오므린다.
 pub fn boss(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
     let ticks = b.ticks as f32;
@@ -181,13 +278,15 @@ pub fn boss(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
     if vanish && ticks < gone {
         // 나타날 자리에 빛기둥과 모여드는 반짝이
         let near = ticks / gone;
-        let mut rig = Rig { material: GLOW, ..Rig::new(out, spot(b).with_y(0.0), Quat::IDENTITY) };
-        rig.turned(Ring, Vec3::Y * 0.08, Quat::IDENTITY, Vec3::new(3.6, 0.8, 3.6), hex(0xff4f9a));
-        for i in 0..14 {
-            let turn = Quat::from_rotation_y(i as f32 * TAU / 14.0 + time * 4.0);
-            let lift = (i as f32 * 0.37 + time * 1.5).fract() * 3.2;
-            let size = 0.14 + near * 0.26;
-            rig.turned(Rock, turn * Vec3::X * (2.2 - near * 1.5) + Vec3::Y * lift, turn, Vec3::new(size, size * 1.7, size), hex(0xfff2a0));
+        for spot in spots(b) {
+            let mut rig = Rig { material: GLOW, ..Rig::new(out, spot.with_y(0.0), Quat::IDENTITY) };
+            rig.turned(Ring, Vec3::Y * 0.08, Quat::IDENTITY, Vec3::new(3.6, 0.8, 3.6), hex(0xff4f9a));
+            for i in 0..14 {
+                let turn = Quat::from_rotation_y(i as f32 * TAU / 14.0 + time * 4.0);
+                let lift = (i as f32 * 0.37 + time * 1.5).fract() * 3.2;
+                let size = 0.14 + near * 0.26;
+                rig.turned(Rock, turn * Vec3::X * (2.2 - near * 1.5) + Vec3::Y * lift, turn, Vec3::new(size, size * 1.7, size), hex(0xfff2a0));
+            }
         }
     }
     let start = out.len();
@@ -213,7 +312,11 @@ pub fn boss(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
     rig.turned(Queen, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, glare(lit));
 
     // 얼굴 뒤의 꽃잎. 부채를 쏘기 전에 벌어지며 빛난다.
-    let charge = if b.act == act::PETALS { (ticks / 30.0).min(1.0) } else { 0.0 };
+    let charge = match b.act {
+        act::PETALS => (ticks / 30.0).min(1.0),
+        act::TRICK => ((ticks % 90.0 - 36.0) / 30.0).clamp(0.0, 1.0),
+        _ => 0.0,
+    };
     for i in 0..9 {
         let spin = Quat::from_rotation_z(i as f32 * TAU / 9.0 + if dance { time * 5.0 } else { 0.0 });
         let long = 0.95 + charge * 0.6;
@@ -245,10 +348,20 @@ pub fn boss(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
     // 지면 쇠 왕관이 벗겨진다.
     if b.hp > 0.0 {
         rig.turned(Crown, head + Vec3::Y * 0.08, tilt, Vec3::ONE, glare(lit));
+        if b.act == act::TRICK || vanish && ticks > gone {
+            // 가짜 틈에서 멀리서도 가려낼 수 있게 진짜의 왕관만 금빛으로 반짝인다.
+            rig.material = GLOW;
+            for i in 0..6 {
+                let around = Quat::from_rotation_y(i as f32 * TAU / 6.0 + time * 2.0);
+                let size = 0.16 + (time * 5.0 + i as f32 * 2.0).sin() * 0.05;
+                rig.turned(Rock, head + around * Vec3::X * 0.75 + Vec3::Y * (0.45 + (i % 2) as f32 * 0.3), around, Vec3::new(size, size * 2.2, size), hex(0xffd84a) * 1.3);
+            }
+            rig.material = solid;
+        }
     }
 
     // 왼손은 허리에, 오른손에는 손거울. 수정 비를 부를 때는 거울을 치켜든다.
-    let raise = if b.act == act::RAIN { 1.0 } else if dance { 0.6 } else { 0.0 };
+    let raise = if matches!(b.act, act::RAIN | act::MIRROR | act::BUDS) { 1.0 } else if dance { 0.6 } else { 0.0 };
     let hand = Vec3::new(1.0, 0.45 + raise * 1.15, -0.35);
     for (shoulder, to) in [(Vec3::new(0.35, 0.42, 0.0), hand), (Vec3::new(-0.35, 0.42, 0.0), Vec3::new(-0.8, if dance { 0.8 } else { 0.0 }, -0.1))] {
         let arm = to - shoulder;
@@ -268,6 +381,5 @@ pub fn boss(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
     } else {
         ((ticks - gone) / 16.0).min(1.0)
     };
-    let squeeze = Mat4::from_translation(at) * Mat4::from_scale(Vec3::splat(size.max(0.01))) * Mat4::from_translation(-at);
-    out[start..].iter_mut().for_each(|part| part.model = squeeze * part.model);
+    scale(&mut out[start..], at, size);
 }

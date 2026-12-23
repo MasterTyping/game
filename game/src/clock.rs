@@ -2,9 +2,9 @@
 
 use glam::{Mat4, Quat, Vec3};
 use sim::DT;
-use sim::boss::Boss;
+use sim::boss::{Boss, Prop, PropKind};
 use sim::castle::Floor;
-use sim::clock::{EDGES, STAND, TOWER, act, wound};
+use sim::clock::{EDGES, FUSE, REV, STAND, TOWER, act, wound};
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 use crate::models::{glare, DARK, Rig, Theme, WHITE, hex};
@@ -61,6 +61,9 @@ const DEEP_GEARS: [(f32, f32, f32, u32); 6] = [
     (143.6, -1.5, 8.5, COPPER),
     (149.6, 3.8, 4.4, IRON),
 ];
+
+/// 째깍의 무대 한가운데.
+const STAGE: f32 = (EDGES[6] + EDGES[7]) / 2.0;
 
 /// 축이 +y인 톱니바퀴.
 fn gear(rig: &mut Rig, at: Vec3, turn: Quat, wide: f32, color: u32) {
@@ -215,7 +218,7 @@ pub fn decor(out: &mut Vec<Instance>, floor: &Floor) {
     }
     // 째깍의 무대 바닥에 새긴 커다란 시계판
     rig.material = PLAIN;
-    let middle = v(169.0, 0.0, 0.0);
+    let middle = v(STAGE, 0.0, 0.0);
     rig.turned(Cylinder, middle, Quat::IDENTITY, v(11.6, 0.05, 11.6), hex(0xf0cf95));
     rig.turned(Ring, middle, Quat::IDENTITY, v(12.8, 0.6, 12.8), hex(BRASS));
     for i in 0..12 {
@@ -225,12 +228,84 @@ pub fn decor(out: &mut Vec<Instance>, floor: &Floor) {
     }
 }
 
+/// 보스가 만든 물건.
+pub fn prop(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32) {
+    match p.kind {
+        PropKind::Plate => plate(out, p, at, time),
+        PropKind::Gear => rolling(out, p, at, time),
+        _ => bomb(out, p, at, time),
+    }
+}
+
+/// 태엽 폭탄. 등의 태엽이 점점 느려지고, 터지기 직전에는 붉게 부푼다.
+fn bomb(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32) {
+    let flying = p.flung.is_some();
+    let left = if flying { 1.0 } else { 1.0 - p.ticks as f32 / FUSE as f32 };
+    let turn = if flying { Quat::from_rotation_z(time * 12.0) } else { Quat::from_rotation_z((time * 9.0).sin() * 0.06) };
+    // 1초에 두 번만 깜박인다.
+    let hot = !flying && left < 0.3 && (left * FUSE as f32 / 60.0 * 2.0).fract() > 0.5;
+    let mut rig = Rig::new(out, at, turn);
+    let wide = if left < 0.3 { 1.5 } else { 1.35 };
+    rig.material = if hot { GLOW } else { PLAIN };
+    rig.part(Ball, [0.0; 3], [wide; 3], if hot { 0xff6a4a } else { 0x3f3a55 });
+    rig.material = PLAIN;
+    rig.turned(Ring, Vec3::ZERO, Quat::from_rotation_x(FRAC_PI_2), Vec3::new(1.55, 1.6, 1.55), hex(BRASS));
+    rig.part(Ring, [0.0; 3], [1.55, 1.6, 1.55], BRASS);
+    rig.part(Cylinder, [0.0, 0.72, 0.0], [0.5, 0.2, 0.5], COPPER);
+    // 앞뒤의 시계판. 바늘이 한 바퀴 돌면 터진다.
+    for side in [-1.0, 1.0] {
+        let hand = Quat::from_rotation_z(-side * (1.0 - left) * TAU);
+        rig.turned(Cylinder, Vec3::Z * side * 0.64, Quat::from_rotation_x(FRAC_PI_2), Vec3::new(0.8, 0.12, 0.8), hex(FACE));
+        rig.turned(Box, Vec3::Z * side * 0.73 + hand * Vec3::Y * 0.15, hand, Vec3::new(0.09, 0.34, 0.05), hex(0xd9303c));
+    }
+    // 남은 시간만큼 느려지는 태엽. 시간의 제곱을 따라 돌아 부드럽게 멈춘다.
+    rig.turned(WindKey, Vec3::Y * 1.15, Quat::from_rotation_y(left * left * 40.0), Vec3::splat(0.42), Vec3::ONE);
+}
+
+/// 사슬 발판. 솟아오르고, 눌리면 내려앉아 빛난다.
+fn plate(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32) {
+    let rise = (p.ticks as f32 / 30.0).min(1.0);
+    let held = p.down > 0;
+    let mut rig = Rig::new(out, at.with_y(if held { -0.06 } else { 0.06 } - (1.0 - rise) * 0.4), Quat::IDENTITY);
+    rig.part(Cylinder, [0.0; 3], [3.6, 0.16, 3.6], IRON);
+    rig.turned(Gear, Vec3::Y * 0.08, Quat::from_rotation_y(time * if held { 3.0 } else { 0.5 }) * Quat::from_rotation_x(FRAC_PI_2), Vec3::new(1.4, 1.4, 0.3), hex(BRASS));
+    rig.part(Cylinder, [0.0, 0.12, 0.0], [1.9, 0.12, 1.9], if held { 0xffe9a8 } else { COPPER });
+    rig.material = GLOW;
+    // 눌린 채 남은 시간만큼 줄어드는 고리. 비어 있으면 눈에 띄게 숨 쉰다.
+    let wide = if held { 1.2 + 2.6 * (p.down as f32 / 60.0).min(1.0) } else { 3.7 + (time * 4.0).sin() * 0.12 };
+    rig.part(Ring, [0.0, 0.14, 0.0], [wide, 1.0, wide], if held { 0xffd84a } else { 0x7fe0d0 });
+}
+
+/// 길을 따라 구르는 톱니. 구르기 전에는 제자리에서 돌며 지나갈 길을 비춘다.
+fn rolling(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32) {
+    let waiting = p.vel.x == 0.0;
+    // 방의 가운데가 무대에 새긴 시계판의 가운데다.
+    let way = if waiting { (STAGE - at.x).signum() } else { p.vel.x.signum() };
+    let mut rig = Rig::new(out, at, Quat::IDENTITY);
+    if waiting {
+        // 째깍과 도둑의 무대 모두 벽에서 벽까지 닿는 길이다.
+        let long = 24.0 * (p.ticks as f32 / REV as f32).min(1.0);
+        rig.material = GLOW;
+        for side in [-0.75, 0.75] {
+            rig.part(Box, [way * long / 2.0, 0.05 - at.y, side], [long, 0.05, 0.14], 0xff7a4a);
+        }
+        rig.material = PLAIN;
+    }
+    let spin = Quat::from_rotation_z(if waiting { -way * time * 14.0 } else { -at.x / p.size });
+    let grown = (p.ticks as f32 / 12.0).min(1.0);
+    rig.turned(Gear, Vec3::ZERO, spin, Vec3::new(0.86, 0.86, 1.6) * grown, hex(COPPER));
+    let front = spin * Quat::from_rotation_x(FRAC_PI_2);
+    rig.turned(Ring, Vec3::ZERO, front, Vec3::new(1.3, 5.0, 1.3) * grown, hex(BRASS));
+    rig.turned(Cylinder, Vec3::ZERO, front, Vec3::new(0.5, 0.8, 0.5) * grown, hex(IRON));
+}
+
 /// 태엽 두꺼비 째깍.
 pub fn boss(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
     let first = out.len();
     let t = b.ticks as f32;
-    let dizzy = b.act == act::DIZZY;
-    let leaping = b.act == act::HOP && (act::LEAP..=act::LAND).contains(&b.ticks);
+    let dizzy = b.act == act::DIZZY || b.dazed > 0;
+    let rage = b.phase == 2;
+    let leaping = b.pos.y > 1.45 && b.hp > 0.0;
     let mut turn = Quat::from_rotation_y((-b.facing.x).atan2(-b.facing.z));
     if dizzy {
         turn *= Quat::from_rotation_z((time * 4.0).sin() * 0.14);
@@ -239,14 +314,14 @@ pub fn boss(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
     let lit = b.flash > 21;
     let c = |color: u32| if lit { 0xffffff } else { color };
     rig.material = if lit { GLOW } else { PLAIN };
-    let skin = c(if b.rage() { 0x9a9a3a } else { 0x4fa07c });
-    let tint = if b.rage() && !lit { Vec3::new(2.4, 0.85, 0.45) } else { glare(lit) };
+    let skin = c(if rage { 0x9a9a3a } else { 0x4fa07c });
+    let tint = if rage && !lit { Vec3::new(2.4, 0.85, 0.45) } else { glare(lit) };
     rig.turned(Toad, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, tint);
     // 뒷다리와 앞다리. 뛰어오르면 뒤로 뻗는다.
     for side in [-1.0, 1.0] {
         let (y, z) = if leaping { (-1.2, 1.2) } else { (-0.75, 0.55) };
         rig.turned(ToadLeg, Vec3::new(side * 1.35, y, z), Quat::IDENTITY, Vec3::new(side, 1.0, 1.0), tint);
-        let raise = if b.act == act::BOMBS { 1.3 + (time * 14.0).sin() * 0.2 } else { 0.0 };
+        let raise = if matches!(b.act, act::BOMBS | act::GEARS) && !dizzy { 1.3 + (time * 14.0).sin() * 0.2 } else { 0.0 };
         rig.turned(ToadArm, Vec3::new(side * 1.15, -0.85 + raise, -1.0), Quat::from_rotation_x(raise * 0.9), Vec3::new(side, 1.0, 1.0), tint);
     }
     // 튀어나온 눈. 어지러우면 소용돌이가 돈다.
@@ -262,12 +337,12 @@ pub fn boss(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
         } else {
             rig.part(Ball, [eye.x - side * 0.1, eye.y, eye.z], [0.24, 0.52, 0.2], DARK);
             rig.part(Ball, [eye.x - side * 0.04, eye.y + 0.14, eye.z - 0.09], [0.1; 3], WHITE);
-            let brow = Quat::from_rotation_z(side * if b.rage() { 0.45 } else { 0.12 });
+            let brow = Quat::from_rotation_z(side * if rage { 0.45 } else { 0.12 });
             rig.turned(Box, eye + Vec3::new(0.0, 0.46, 0.12), brow, Vec3::new(0.85, 0.17, 0.3), hex(c(BRASS)));
         }
     }
     // 입. 뱉기 전에 볼을 부풀리고 크게 벌린다.
-    if b.act == act::SPIT && b.ticks < act::GULP + 34 {
+    if b.act == act::SPIT && !dizzy && b.ticks < act::GULP + 34 {
         let open = (t / act::GULP as f32).min(1.0);
         rig.part(Ball, [0.0, -0.1, -1.3], [1.2 + open * 0.6, 0.2 + open * 1.0, 0.6], 0x7c2433);
         rig.part(Ball, [0.0, -0.38, -1.5], [0.8, 0.25, 0.7], 0xff7f8f);
@@ -286,12 +361,20 @@ pub fn boss(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
     let hand = Quat::from_rotation_z(-wound(b) * TAU);
     rig.turned(Box, dial + Vec3::new(0.0, 0.0, -0.2) + hand * Vec3::Y * 0.12, hand, Vec3::new(0.07, 0.3, 0.06), hex(DARK));
     // 등의 태엽. 남은 만큼만 빠르게 돌고, 다 풀리면 멈춘다.
-    let speed = if dizzy { 0.0 } else { 2.0 + 7.0 * wound(b) };
+    let speed = if dizzy { 0.0 } else if b.act == act::CLAD { 16.0 } else { 2.0 + 7.0 * wound(b) };
     let lean = Quat::from_rotation_x(0.5);
     let spin = lean * Quat::from_rotation_y(if dizzy { (time * 9.0).sin() * 0.1 } else { time * speed });
     let root = Vec3::new(0.0, 0.7, 0.8);
     rig.turned(WindKey, root + lean * Vec3::Y * 1.6, spin, Vec3::ONE, glare(lit));
-    if dizzy {
+    // 태엽 갑옷. 묶이면 벌어져 등의 태엽이 드러난다.
+    if b.guard {
+        for (y, z, wide) in [(-0.35, 0.0, 3.5), (0.3, 0.1, 3.2)] {
+            rig.turned(Ring, Vec3::new(0.0, y, z), Quat::IDENTITY, Vec3::new(wide, 4.0, wide * 0.95), hex(c(BRASS)));
+        }
+        rig.turned(Ball, Vec3::new(0.0, 0.75, 0.75), lean, Vec3::new(2.3, 1.2, 2.0), hex(c(COPPER)));
+        rig.turned(Gear, Vec3::new(0.0, 1.35, 1.1), lean * Quat::from_rotation_x(FRAC_PI_2), Vec3::new(0.7, 0.7, 0.5), hex(c(BRASS)));
+    }
+    if b.act == act::DIZZY && b.dazed == 0 {
         rig.material = GLOW;
         for i in 0..5 {
             let a = time * 3.0 + i as f32 * TAU / 5.0;
@@ -300,14 +383,35 @@ pub fn boss(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
     }
     // 웅크리고, 뛰어오르며 늘어나고, 내려앉으며 납작해진다.
     let tall = match b.act {
+        _ if leaping => 1.12,
         act::HOP if b.ticks < act::LEAP => 1.0 - 0.38 * (t / act::LEAP as f32),
-        act::HOP if leaping => 1.12,
-        act::HOP => 0.7 + 0.3 * ((t - act::LAND as f32) / 20.0).min(1.0),
-        act::DIZZY => 0.8 + (time * 2.5).sin() * 0.03,
+        act::HOP if b.ticks > act::STOMP => 0.7 + 0.3 * ((t - act::STOMP as f32) / 20.0).min(1.0),
+        act::HOP => 0.7,
+        _ if dizzy => 0.8 + (time * 2.5).sin() * 0.03,
         _ => 1.0 + (time * 5.0).sin() * 0.03,
     };
     let foot = at - Vec3::Y * 1.4;
     let wide = 1.0 / tall.sqrt();
     let squash = Mat4::from_translation(foot) * Mat4::from_scale(Vec3::new(wide, tall, wide)) * Mat4::from_translation(-foot);
     out[first..].iter_mut().for_each(|i| i.model = squash * i.model);
+    chain(out, b, at);
+}
+
+/// 발판에서 보스까지 팽팽하게 이어진 사슬.
+pub fn chain(out: &mut Vec<Instance>, b: &Boss, at: Vec3) {
+    if let Some(from) = b.chain.filter(|_| b.hp > 0.0) {
+        let (from, to) = (from + Vec3::Y * 0.3, at - Vec3::Y * 0.4);
+        let along = to - from;
+        let turn = Quat::from_rotation_arc(Vec3::X, along.normalize_or(Vec3::X));
+        let mut rig = Rig::new(out, from, turn);
+        let links = (along.length() / 0.5) as u32;
+        for i in 0..links {
+            // 이웃한 고리는 서로 직각으로 꿰인다.
+            let roll = Quat::from_rotation_x(if i % 2 == 0 { 0.0 } else { FRAC_PI_2 });
+            rig.turned(Ring, Vec3::X * (i as f32 * 0.5), roll, Vec3::new(0.75, 1.6, 0.5), hex(if i % 2 == 0 { 0xffd36b } else { BRASS }));
+        }
+        rig.at = at;
+        rig.rot = Quat::IDENTITY;
+        rig.part(Ring, [0.0, -0.5, 0.0], [3.6, 4.0, 3.6], IRON);
+    }
 }

@@ -232,6 +232,8 @@ fn notices(ui: &mut Ui, world: &World, t: f32, k: f32, spot: impl Fn(Vec3) -> Op
             Event::Pop(_) | Event::Crash(_) | Event::Pick | Event::Fanfare | Event::Slip | Event::Sleep | Event::Kick | Event::Learned(_) | Event::Whistle => continue,
             Event::Bought => ("고맙네!".into(), CREAM, 26.0),
             Event::Weak(d) => (format!("약점! {d:.0}"), GOLD, 32.0),
+            Event::Guarded => ("막혔다".into(), 0xcdb8ff, 22.0),
+            Event::Broken => ("무너졌다!".into(), GOLD, 36.0),
             Event::Damage(d) => (format!("{d:.0}"), CREAM, 24.0),
             Event::Hurt(d) => (format!("-{d:.0}"), RED, 28.0),
             Event::Heal(h) => (format!("+{h:.0}"), GREEN, 28.0),
@@ -456,7 +458,17 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, k: f32) {
 fn rival(ui: &mut Ui, world: &World, boss: &Boss, k: f32) {
     let size = Vec2::new(560.0, 26.0) * k;
     let at = Vec2::new((ui.size.x - size.x) / 2.0, ui.size.y - 40.0 * k);
-    ui.gauge(at, size, boss.hp / boss.max, rgba(if boss.shield > 0 { 0xb9a8e0 } else { RED }, 1.0), 2.0 * k);
+    ui.gauge(at, size, boss.hp / boss.max, rgba(if boss.shield > 0 || boss.guard { 0xb9a8e0 } else if boss.open() { GOLD } else { RED }, 1.0), 2.0 * k);
+    // 단계가 바뀌는 자리
+    for turn in boss.turns() {
+        ui.rect(at + Vec2::new(size.x * turn - k, 4.0 * k), Vec2::new(2.0 * k, size.y - 8.0 * k), rgba(CREAM, 0.9), 0.0);
+    }
+    let props = world.level.floor.as_ref().map_or(&[][..], |f| &f.props);
+    // 폭탄에 맞아 비틀거려도 갑옷이 남아 있으면 푸는 법을 알린다.
+    let hint = if boss.dazed > 0 && boss.open() { Some("지금이다! 몰아쳐라") } else { boss.hint(props) };
+    if let Some(hint) = hint {
+        outlined(ui, hint, at + Vec2::new(size.x / 2.0, -30.0 * k), 20.0 * k, rgba(GOLD, 1.0), Align::Center);
+    }
     // 막대 위에 따로 두면 아래쪽에 선 사람을 가린다.
     outlined(ui, boss.name(), at + Vec2::new(size.x / 2.0, 4.0 * k), 18.0 * k, rgba(CREAM, 1.0), Align::Center);
     // 아직 없는 원소를 알려 주면 찾아 헤맨다.
@@ -752,9 +764,11 @@ fn banner(ui: &mut Ui, world: &World, players: &[usize], devices: [Option<Device
         None => {
             // 둘이 할 수 있다는 것을 처음 잠깐 알려 준다.
             if players.len() == 1 && world.tick < 600 {
-                let at = Vec2::new(ui.size.x - 16.0 * k, 16.0 * k);
+                // 비어 있는 쪽에 띄운다.
+                let (x, align) = if players[0] == 0 { (ui.size.x - 16.0 * k, Align::Right) } else { (16.0 * k, Align::Left) };
+                let at = Vec2::new(x, 16.0 * k);
                 let key = if devices[0] == Some(Device::Keyboard(1)) { "Space" } else { "Enter" };
-                outlined(ui, &format!("둘이 하려면 {key} 또는 패드 A"), at, 18.0 * k, rgba(CREAM, 1.0), Align::Right);
+                outlined(ui, &format!("둘이 하려면 {key} 또는 패드 A"), at, 18.0 * k, rgba(CREAM, 1.0), align);
             }
             return;
         }

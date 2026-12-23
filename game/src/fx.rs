@@ -90,26 +90,20 @@ pub fn landing(out: &mut Vec<Instance>, spot: Vec3, height: f32) {
     light(out, Cylinder, spot + Vec3::Y * height / 2.0, Quat::IDENTITY, Vec3::new(1.6, height, 1.6), (color, 0.35), (PILLAR, tinted(2, 0, 0.0)));
 }
 
-/// 보스의 공격. 모양과 크기는 규칙의 것 그대로다.
-pub fn hazard(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, color: Vec3, time: f32) {
+/// 보스가 만든 위험한 것의 빛과 꼬리, 떨어질 자리. 몸은 층마다 달라 `models.rs`가 그린다.
+pub fn hazard(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, color: Vec3) {
     match h.kind {
         HazardKind::Orb => {
-            out.push(instance(Rock, at, Quat::from_rotation_y(time * 7.0), Vec3::splat(h.size * 2.2), color.extend(1.0), ENERGY));
-            sprite(out, at, h.size * 5.0, (color, 0.8), (0, 0.0, 0.0));
+            sprite(out, at, h.size * 5.0, (color, 0.6), (0, 0.0, 0.0));
             trail(out, at, h.vel, (h.size * 2.0, h.size * 5.0), (color, 0.9), h.ticks);
         }
-        HazardKind::Ring => {
-            let wide = h.size * 2.0 / 0.92;
-            out.push(instance(Ring, at + Vec3::Y * 0.25, Quat::IDENTITY, Vec3::new(wide, 2.6, wide), color.extend(1.0), ENERGY));
-            light(out, Cylinder, at + Vec3::Y * 0.6, Quat::IDENTITY, Vec3::new(wide, 1.2, wide), (color, 0.9), (PILLAR, tinted(3, 0, 0.0)));
-            floor(out, at + Vec3::Y * 0.07, wide * 0.98, (color, 0.5), (1, 0.5));
-        }
+        // 고리의 빛이 맞는 폭보다 넓으면 어디를 뛰어야 할지 헷갈린다.
+        HazardKind::Ring => {}
         HazardKind::Rock => {
             let near = (h.ticks as f32 / h.life as f32).min(1.0);
             // 여럿이 한꺼번에 떨어지므로 길까지 비추면 사람이 가려진다. 자리만 알린다.
             mark(out, at, h.size * 2.4, near);
             trail(out, at + Vec3::Y * h.height(), Vec3::NEG_Y, (h.size * 1.7, h.size * 4.0), (color, 0.8), 0);
-            out.push(instance(Rock, at + Vec3::Y * h.height(), Quat::from_rotation_y(time * 3.0), Vec3::splat(h.size * 2.0), color.extend(1.0), ENERGY));
         }
     }
 }
@@ -140,6 +134,11 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: Option<(u32, u32)>,
                 }
             }
             Event::Damage(_) => impact(out, at, 2.5, 0xffb84a, run(14.0), seed),
+            Event::Guarded => ring(out, at, 1.8, 0xcdb8ff, run(16.0)),
+            Event::Broken => {
+                impact(out, at, 5.0, 0xffd76a, run(36.0), seed);
+                ring(out, at, 7.0, 0xcdb8ff, run(42.0));
+            }
             Event::Weak(_) => {
                 impact(out, at, 3.4, 0xff9a3c, run(22.0), seed);
                 ring(out, at, 3.6, 0xffc65a, run(26.0));
@@ -253,7 +252,7 @@ mod tests {
         world.tick = 1000;
         let events = [
             Event::Pop(0.35), Event::Crash(1.2), Event::Damage(5.0), Event::Weak(9.0), Event::Hurt(9.0), Event::Heal(9.0), Event::Fanfare, Event::LevelUp,
-            Event::Pick, Event::Bought, Event::Saved, Event::Slip, Event::Sleep, Event::Kick, Event::Learned(Skill::Dash),
+            Event::Pick, Event::Bought, Event::Saved, Event::Slip, Event::Sleep, Event::Kick, Event::Learned(Skill::Dash), Event::Guarded, Event::Broken,
             Event::Knock(1), Event::Prize(sim::sign::Prize::Point, 0),
         ];
         for event in events {
