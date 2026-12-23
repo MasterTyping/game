@@ -10,7 +10,7 @@ use wgpu::*;
 use winit::window::Window;
 
 use crate::post::{self, Glow, HDR, Post, SHADE};
-use crate::shapes::{self, Meshes, TEXTURE_SIZE, Vertex};
+use crate::shapes::{self, Meshes, Shape, TEXTURE_SIZE, Vertex};
 use crate::ui::{self, ATLAS_SIZE, Quad};
 
 // `Instance::material` 값. 셰이더와 같아야 한다.
@@ -65,8 +65,8 @@ const MAX_INSTANCES: usize = 131072;
 /// 이보다 작은 것(반지름 m)은 해에서 볼 때 이 거리(m) 너머에서 그림자를 만들지 않는다.
 const SHADOW_SMALL: f32 = 0.6;
 const SHADOW_NEAR: f32 = 30.0;
-/// 반지름이 거리의 이 비율보다 작은 것은 그리지 않는다. 세로 1080픽셀에서 지름 5픽셀쯤이다.
-const SPECK: f32 = 0.0025;
+/// 반지름이 거리의 이 비율보다 작은 소품과 풀꽃은 그리지 않는다. 세로 1080픽셀에서 지름 8픽셀쯤이다.
+const SPECK: f32 = 0.004;
 const MAX_BONES: usize = 256;
 // shortcut: 넘치는 화면 요소는 그리지 않는다, 글자가 잘리면 버퍼를 늘린다
 const MAX_QUADS: usize = 8192;
@@ -598,7 +598,9 @@ impl Renderer {
             .iter()
             .map(|&(_, ((eye, target), (_, size)))| {
                 let lens = view_proj(eye, target, size);
-                let large = |_: &Instance, at: Vec3, reach: f32| reach > at.distance(eye) * SPECK;
+                // 안내판의 글자는 작은 도형을 모은 것이라 획이 빠지면 안 된다.
+                let small = |i: &Instance| i.shape >= Shape::OakTree as u32 || i.shape == Shape::Bush as u32 || i.shape == Shape::Flower as u32;
+                let large = |i: &Instance, at: Vec3, reach: f32| !small(i) || reach > at.distance(eye) * SPECK;
                 [0..solid, solid..lights, lights..instances.len()].map(|range| pick(&mut seen, (instances, &around), range, lens, large))
             })
             .collect();
@@ -903,5 +905,18 @@ mod tests {
         assert_eq!(view_rects(screen, 2, 0.0), [(Vec2::ZERO, Vec2::new(637.0, 720.0)), (Vec2::new(643.0, 0.0), Vec2::new(637.0, 720.0))]);
         let [left, right] = view_rects(screen, 2, 1.0)[..] else { unreachable!() };
         assert!(left == (Vec2::ZERO, screen) && right.0.x >= screen.x);
+    }
+
+    /// 화면 밖의 것만 빠지고, 남은 것은 차례를 지키며 같은 도형끼리 이어진다.
+    #[test]
+    fn only_what_is_seen_is_drawn_in_order() {
+        let ball = |shape: Shape, x: f32, z: f32| Instance { model: Mat4::from_translation(Vec3::new(x, 0.0, z)), color: Vec4::ONE, material: PLAIN, bones: 0, form: 0, shape: shape as u32 };
+        let all = [ball(Shape::Box, 0.0, -5.0), ball(Shape::Box, 90.0, -5.0), ball(Shape::Box, 1.0, -5.0), ball(Shape::Ball, 0.0, 9.0), ball(Shape::Ball, -1.0, -5.0), ball(Shape::Box, 0.0, -8.0)];
+        let around: Vec<Vec4> = all.iter().map(|i| reach(Vec4::new(0.0, 0.0, 0.0, 0.9), i)).collect();
+        let lens = view_proj(Vec3::ZERO, Vec3::NEG_Z, Vec2::splat(100.0));
+        let mut seen = vec![];
+        let draws = pick(&mut seen, (&all, &around), 0..all.len(), lens, |_, _, _| true);
+        assert_eq!(draws, [(Shape::Box as u32, 0..2), (Shape::Ball as u32, 2..3), (Shape::Box as u32, 3..4)]);
+        assert_eq!(seen.iter().map(|i| i.model.w_axis.x).collect::<Vec<_>>(), [0.0, 1.0, -1.0, 0.0]);
     }
 }

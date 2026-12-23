@@ -509,9 +509,9 @@ mod tests {
     }
 
     /// 노트북 GPU(RTX 5060보다 서너 배 느린 것)로 두 화면을 60프레임에 그리는 양. 그림자가 100m를 담으므로 그 안의 양도 따로 잰다.
-    const MOST: usize = 5000;
-    const TRIANGLES: usize = 2_000_000;
-    const DENSE: usize = 1_600_000;
+    const MOST: usize = 4000;
+    const TRIANGLES: usize = 1_800_000;
+    const DENSE: usize = 1_500_000;
 
     #[test]
     fn every_room_is_dressed_within_budget() {
