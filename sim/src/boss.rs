@@ -131,7 +131,7 @@ impl Arena<'_> {
 }
 
 impl Boss {
-    pub(crate) fn new(kind: Place, home: Vec3, radius: f32, hp: f32) -> Self {
+    pub fn new(kind: Place, home: Vec3, radius: f32, hp: f32) -> Self {
         Self {
             kind,
             home,

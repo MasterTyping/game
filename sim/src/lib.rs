@@ -2,6 +2,7 @@
 
 pub mod boss;
 pub mod castle;
+pub mod chat;
 pub mod clock;
 pub mod crystal;
 pub mod garden;
@@ -622,8 +623,7 @@ impl World {
     /// 다른 층을 처음 모습으로 만들어 들어간다. 이미 가진 무기는 놓여 있지 않다.
     pub fn enter(&mut self, place: Place) {
         self.level = Level::of(place);
-        let floor = self.level.floor_mut();
-        floor.finds.retain(|f| !self.party.weapons.contains(&f.1));
+        save::floor_ready(&mut self.level, &self.party, &self.told);
         self.shots.clear();
         self.notices.clear();
         self.finished = None;
@@ -686,7 +686,12 @@ impl World {
             && self.players.iter().flatten().all(|p| p.active() && self.level.progress(p.pos) >= end)
         {
             self.finished = Some(self.tick - self.entered);
-            self.tell(if self.place() == Place::Heart { Scene::Ending } else { Scene::Exit });
+            if self.place() == Place::Heart {
+                self.tell(Scene::Ending);
+            } else if self.party.cleared == [Place::Garden] {
+                // 출구 대신 메뉴로 돌아갔다면, 불이나 물을 찾은 뒤에는 어울리지 않는 말이다.
+                self.tell(Scene::Exit);
+            }
         }
         if let Some(time) = self.finished
             && self.level.floor.is_some()
@@ -709,13 +714,15 @@ impl World {
         }
     }
 
-    /// 성에서 처음 겪는 일이면 대화를 시작한다.
-    fn tell(&mut self, scene: Scene) {
+    /// 성에서 처음 겪는 일이면 대화를 시작하고 `true`.
+    fn tell(&mut self, scene: Scene) -> bool {
         let new = self.story && self.level.floor.is_some() && self.talk.is_none() && !self.told.contains(&scene);
-        if new && Talk::any(scene, self.solo()) {
+        let new = new && Talk::any(scene, self.solo());
+        if new {
             self.told.push(scene);
             self.talk = Some(Talk::new(scene, self.solo()));
         }
+        new
     }
 
     /// 대화 중이면 `true`. 점프나 공격으로 넘기고 대시로 건너뛴다.
@@ -975,7 +982,7 @@ impl World {
             if grounded && self.knock_door(pos) {
                 return;
             }
-            if bought || strong && self.lift_or_throw(pos, facing, grounded) {
+            if bought || grounded && self.chat(pos) || strong && self.lift_or_throw(pos, facing, grounded) {
                 control.special = false;
             } else if free && let Some(hook) = self.pick_hook(pos, facing) {
                 control.special = false;
@@ -1359,6 +1366,10 @@ impl World {
                     self.notify(Event::Pop(bubble.radius), at);
                     return false;
                 }
+            }
+            if self.treat(at, &bubble) {
+                self.notify(Event::Pop(bubble.radius), at);
+                return false;
             }
             if let Some(hit) = self.level.switches.iter().position(|s| {
                 s.kind == SwitchKind::Target && s.on_until == 0 && spots(s, solo).any(|p| p.distance(at) < 0.85 + bubble.radius)

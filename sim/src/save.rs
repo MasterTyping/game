@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::World;
+use crate::{World, chat};
 use crate::castle::Place;
 use crate::level::{Level, Look};
 use crate::rpg::{Hero, Party, WEAPONS, Ware};
@@ -119,7 +119,7 @@ impl World {
             level.gates.iter_mut().zip(&s.gates).filter(|(_, open)| **open).for_each(|(g, _)| g.t = 1.0);
             s.opened.iter().for_each(|&i| level.blocks[i].reveal());
         }
-        floor_ready(&mut level, party);
+        floor_ready(&mut level, party, told);
         self.level = level;
         (self.tick, self.entered, self.finished) = (save.tick, save.tick, None);
         (self.drain, self.faints) = (*drain, *faints);
@@ -133,8 +133,9 @@ impl World {
     }
 }
 
-/// 이미 가진 무기는 놓여 있지 않다.
-fn floor_ready(level: &mut Level, party: &Party) {
+/// 이미 가진 무기는 놓여 있지 않고, 사귄 친구는 안뜰에 와 있다.
+pub(crate) fn floor_ready(level: &mut Level, party: &Party, told: &[Scene]) {
+    chat::gather(level, told);
     level.floor_mut().finds.retain(|f| !party.weapons.contains(&f.1));
 }
 

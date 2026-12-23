@@ -1,9 +1,9 @@
 //! 기본 도형을 조립한 모형과 배경.
 
 use glam::{Mat4, Quat, Vec3, Vec4};
-use sim::boss::HazardKind;
+use sim::boss::{Boss, HazardKind};
 use sim::castle::{self, Floor, Place};
-use sim::story::Scene;
+use sim::story::{Scene, Speaker};
 use sim::rpg::{Element, Event, FAN, HOPPER, Ware};
 use sim::level::{EnemyKind, Hook, Lesson, Level, Look, SwitchKind};
 use sim::{DT, FLIP_TICKS, Player, RADIUS, World};
@@ -524,6 +524,35 @@ fn dangers(out: &mut Vec<Instance>, world: &World, floor: &Floor, t: f32, time: 
     }
 }
 
+/// 안뜰에 놀러 온 친구들. 싸울 때보다 작게 그린다. 모리는 상점과 함께 그린다.
+fn friends(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
+    for folk in &floor.folks {
+        let first = out.len();
+        // 체력이 없는 보스는 화내지 않고 쇠 왕관도 쓰지 않는다.
+        let calm = |place, height: f32| Boss { facing: Vec3::Z, ..Boss::new(place, folk.pos + Vec3::Y * height, 1.0, 0.0) };
+        match folk.who {
+            Speaker::Boss(Place::Garden) => {
+                let b = calm(Place::Garden, 1.8);
+                garden::boss(out, &b, b.pos, time);
+            }
+            Speaker::Boss(Place::Clock) => {
+                let b = calm(Place::Clock, 1.4);
+                clock::boss(out, &b, b.pos, time);
+            }
+            Speaker::Boss(Place::Crystal) => {
+                let b = calm(Place::Crystal, 1.7);
+                crystal::boss(out, &b, b.pos, time);
+            }
+            Speaker::Boss(_) => heart::friend(out, folk.pos + Vec3::Y * 2.2, 0.85, time),
+            Speaker::Princess => heart::freed(out, folk.pos, time),
+            _ => continue,
+        }
+        let small = Mat4::from_translation(folk.pos) * Mat4::from_scale(Vec3::splat(if folk.who == Speaker::Princess { 1.0 } else { 0.7 })) * Mat4::from_translation(-folk.pos);
+        out[first..].iter_mut().for_each(|i| i.model = small * i.model);
+        shadow(out, world, folk.pos + Vec3::Y * 0.1, 1.6);
+    }
+}
+
 /// 동전, 열쇠, 상점, 바람기둥처럼 상태에 따라 바뀌는 것.
 fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
     let spin = Quat::from_rotation_y(time * 2.5);
@@ -742,6 +771,7 @@ pub fn actors(
     puzzles(&mut out, world, t);
     if let Some(floor) = &world.level.floor {
         treasures(&mut out, world, floor, time);
+        friends(&mut out, world, floor, time);
         dangers(&mut out, world, floor, t, time);
         match floor.place {
             Place::Clock => clock::alive(&mut out, time),

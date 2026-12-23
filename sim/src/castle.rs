@@ -4,6 +4,7 @@ use glam::{Quat, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
 use crate::boss::{Boss, Hazard};
+use crate::chat::Folk;
 use crate::level::{Block, Course, Gate, Level, Look, Switch, SwitchKind};
 use crate::rpg::{Element, GUST, FLAME, Party, TIDE, Ware};
 use crate::{Input, World, clock, crystal, garden, heart, hub};
@@ -89,6 +90,8 @@ pub struct Floor {
     pub camp: Option<usize>,
     /// 한 번이라도 들어가 본 방. 지도에 그린다.
     pub visited: Vec<bool>,
+    /// 말을 걸 수 있는 이웃.
+    pub folks: Vec<Folk>,
     pub boss: Option<Boss>,
     pub hazards: Vec<Hazard>,
 }
@@ -311,6 +314,7 @@ impl Level {
             camps: vec![],
             camp: None,
             visited: vec![false; edges.len() - 1],
+            folks: vec![],
             boss: None,
             hazards: vec![],
         });

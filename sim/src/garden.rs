@@ -8,7 +8,7 @@ use crate::boss::{Arena, Boss};
 use crate::castle::{DEPTH, DOOR_HEIGHT, Floor, Good, Place, Wind, sees_enemy, walk};
 use crate::level::{EnemyKind, Lesson, Level, Look, Sign, SwitchKind};
 use crate::rpg::{Element, FAN, BOULDER, HOPPER, STAR, Ware};
-use crate::{Input, World};
+use crate::{Input, World, chat};
 
 /// 2단 점프로는 닿지 않는 높이.
 pub const LEDGE: f32 = 7.5;
@@ -86,6 +86,7 @@ pub(crate) fn level() -> Level {
         finds: vec![(v(18.6, 5.2, -5.0), BOULDER), (v(53.0, 8.0, -4.0), STAR)],
         winds: vec![Wind { pos: v(29.0, 0.0, 2.0), radius: 2.0, height: 12.0, group: Some(WIND), on: false }],
         camps: vec![v(-1.8, 0.0, 3.2), v(2.5, 0.0, -3.0), v(22.2, 0.0, -3.0), v(43.2, 0.0, -3.0), v(58.5, 0.0, -4.0)],
+        folks: chat::keeper(),
         boss: Some(Boss::new(Place::Garden, v(76.0, 1.8, 0.0), 1.5, 550.0)),
         ..floor.clone()
     };
@@ -425,6 +426,25 @@ mod tests {
             wait(&mut w, 2);
             assert_eq!(w.talk.as_ref().map(|t| t.scene), Some(scene));
             skip(&mut w);
+        }
+    }
+
+    /// 메뉴로 돌아가 불을 먼저 찾았으면, 불을 찾으러 가자는 말은 나오지 않는다.
+    #[test]
+    fn exit_scene_fits_what_is_already_found() {
+        for (cleared, said) in [(vec![Place::Garden], true), (vec![Place::Garden, Place::Clock], false)] {
+            let mut w = World::new(level());
+            w.story = true;
+            w.told = vec![Scene::Start, Scene::Key];
+            w.party.cleared = cleared;
+            w.join(0);
+            let floor = w.level.floor_mut();
+            floor.key = None;
+            let boss = floor.boss.as_mut().unwrap();
+            (boss.awake, boss.hp) = (true, 0.0);
+            put(&mut w, 0, 83.0, 0.5, 0.0);
+            assert!(w.finished.is_some());
+            assert_eq!(w.talk.is_some_and(|t| t.scene == Scene::Exit), said);
         }
     }
 

@@ -15,28 +15,33 @@ use crate::story::{Line, cry, say, shout, smile};
 use crate::{Input, RADIUS, World};
 
 pub(crate) const ENTER: &[Line] = &[
-    smile(One, "우아, 온실 안이 온통 반짝반짝해! 꽃까지 수정으로 되어 있어."),
-    say(Keeper, "물의 원소가 붙들려서 그렇단다. 새싹은 방울을 맞히면 쑥 자라니까 타고 가렴!"),
-    say(Two, "저 통통한 새싹 말이지? 정말 쑥 자랄 것 같아!"),
-    say(Keeper, "금방 움츠러드니 서두르렴! 길을 막은 수정은 힘껏 돌진하면 깨진단다."),
-    smile(One, "새싹 엘리베이터라니, 이건 꼭 타 봐야 해!"),
+    say(One, "꽃까지 전부 수정이야. 건드리면 소리가 날 것 같아."),
+    shout(Keeper, "만지지 말게! 온실 밖의 모리일세. 물이 붙들려서 다 굳어 버린 거라네."),
+    say(Two, "저 새싹은 안 굳었는데요?"),
+    say(Keeper, "새싹은 방울을 맞히면 쑥 자라네. 타고 올라가되, 금방 움츠러드니 머뭇거리지 말고."),
+    say(One, "길을 막은 수정은요?"),
+    say(Keeper, "힘껏 돌진하면 깨지네. 유리값은 안 받을 테니 걱정 말고."),
 ];
 pub(crate) const BOSS: &[Line] = &[
-    say(Queen(Place::Crystal), "어머, 거울 닦으러 왔니? 이 온실에서 가장 반짝이는 건 바로 나, 반짝이란다!"),
-    say(Two, "말하면서도 거울만 보고 있어..."),
-    shout(One, "물의 원소를 찾으러 왔어. 꽃들이 목말라서 다 굳어 버렸잖아!"),
-    shout(Queen(Place::Crystal), "물은 내 거울이야! 쇠 왕관에 지문이라도 묻히면 수정 비를 흠뻑 맞게 해 줄 테다!"),
-    smile(One, "쇠 왕관이라... 불에는 금방 녹겠는걸?"),
+    say(Queen(Place::Crystal), "노크도 없이 들어오네. 뭐, 나를 보러 온 거라면 이해할게."),
+    say(Two, "거울만 보면서 말하고 있어..."),
+    say(One, "물을 돌려받으러 왔어. 꽃들이 말라서 다 굳어 버렸잖아."),
+    say(Queen(Place::Crystal), "굳은 게 아니라 완성된 거야. 이제 시들지 않잖아."),
+    say(One, "자라지도 않지."),
+    shout(Queen(Place::Crystal), "건방지네. 이 쇠 왕관에 손자국이라도 내면 수정 비를 맞을 줄 알아."),
+    smile(One, "쇠라면 불에는 약하겠네."),
 ];
 pub(crate) const WON: &[Line] = &[
-    cry(Queen(Place::Crystal), "내 쇠 왕관이... 어라? 쇠 왕관이 없으니까 목이 하나도 안 아프네?"),
-    smile(One, "작은 수정 왕관만으로도 충분히 반짝거려!"),
-    smile(Queen(Place::Crystal), "정말? 그럼 물을 돌려줄게. 물의 대롱을 씨앗에 불면 어디서든 발판이 자란단다."),
-    smile(One, "찰랑찰랑, 물방울 옷이 됐어!"),
-    cry(Princess, "물소리에 실어 말할게. 있잖아, 그 도둑은 밤마다 혼자 울어."),
-    say(Two, "울어? 원소를 다 훔쳐 간 도둑이?"),
-    cry(One, "나쁜 도둑인 줄만 알았는데... 만나서 직접 물어봐야겠어."),
-    shout(Shadow, "...누, 누가 운다고 그래! 꼭대기에는 오지 마!"),
+    cry(Queen(Place::Crystal), "내 왕관이... 어, 이상하다. 목이 안 아파."),
+    say(One, "그 무거운 걸 매일 쓰고 있었어?"),
+    cry(Queen(Place::Crystal), "벗으면 아무도 안 볼 줄 알았지."),
+    say(One, "지금도 보고 있는데."),
+    smile(Queen(Place::Crystal), "...물은 가져가. 물의 대롱을 씨앗에 불면 어디서든 발판이 자랄 거야."),
+    smile(One, "물의 옷이다. 움직일 때마다 찰랑거려."),
+    cry(Princess, "그 도둑 말인데요. 밤마다 혼자 울어요. 유리 너머로 다 들려요."),
+    say(Two, "울어요? 원소를 다 훔쳐 간 쪽이요?"),
+    say(One, "만나서 직접 물어볼게요."),
+    shout(Shadow, "누가 운다고 그래! 꼭대기에는 오지 마."),
 ];
 
 const WIND: usize = 0;

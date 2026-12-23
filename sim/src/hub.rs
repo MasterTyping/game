@@ -5,7 +5,7 @@ use glam::Vec3;
 use crate::castle::{Door, Floor, Place, walk};
 use crate::level::Level;
 use crate::rpg::Ware;
-use crate::{Input, World, garden};
+use crate::{Input, World, chat, garden};
 
 pub(crate) fn level() -> Level {
     let mut l = Level::shell(Place::Hub, &[-15.0, 0.0, 38.0], &[], 34.0);
@@ -17,6 +17,7 @@ pub(crate) fn level() -> Level {
         doors: vec![door(Place::Garden, 7.0), door(Place::Clock, 14.5), door(Place::Crystal, 22.0), door(Place::Heart, 31.0)],
         goods: garden::stall([(Ware::Lens, 5), (Ware::Boots, 10), (Ware::Basket, 15), (Ware::Cake, 30)]),
         camps: vec![v(2.5, 0.0, 2.6)],
+        folks: chat::keeper(),
         ..floor.clone()
     };
     l

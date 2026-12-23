@@ -242,7 +242,10 @@ pub fn boss(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
     // 쇠 왕관. 화나면 삐뚤어진다.
     let tilt = Quat::from_rotation_z(if b.rage() { 0.38 } else { 0.0 });
     let head = Vec3::Y * 1.72;
-    rig.turned(Crown, head + Vec3::Y * 0.08, tilt, Vec3::ONE, glare(lit));
+    // 지면 쇠 왕관이 벗겨진다.
+    if b.hp > 0.0 {
+        rig.turned(Crown, head + Vec3::Y * 0.08, tilt, Vec3::ONE, glare(lit));
+    }
 
     // 왼손은 허리에, 오른손에는 손거울. 수정 비를 부를 때는 거울을 치켜든다.
     let raise = if b.act == act::RAIN { 1.0 } else if dance { 0.6 } else { 0.0 };

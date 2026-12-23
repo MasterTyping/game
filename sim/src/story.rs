@@ -3,9 +3,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::castle::Place;
-use crate::{clock, crystal, heart};
+use crate::{chat, clock, crystal, heart};
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Debug)]
 pub enum Speaker {
     One,
     Two,
@@ -48,6 +48,10 @@ pub enum Scene {
     /// 보스를 이겼다.
     Won(Place),
     Ending,
+    /// 말을 걸어서 들은 이야기와 그 번호.
+    Chat(Speaker, usize),
+    /// 안뜰에 놀러 온 보스가 바라던 원소를 불어 줬다.
+    Favor(Place),
 }
 
 /// 글자 하나가 나타나는 틱.
@@ -77,67 +81,78 @@ impl Scene {
         match self {
             Scene::Start => const {
                 &[
-                    smile(One, "비눗방울을 타고 오니 정말 구름 위의 성이야! 편지를 다시 읽어 보자."),
-                    say(Princess, "내 비눗방울을 잡아 줘서 고마워. 나는 이 성에 사는 아리 공주야."),
-                    say(Princess, "흙, 바람, 불, 물에게 노래를 불러 성을 띄우고 계절을 돌리는 게 내 일이지."),
-                    cry(Princess, "그런데 두건 쓴 도둑이 원소들을 훔쳐 흩어 놓고, 나를 유리구슬에 가뒀어."),
-                    cry(Princess, "성이 조금씩 가라앉고 있어. 부탁이야, 원소들을 찾아 줘!"),
-                    say(Two, "앗, 방금 덜컹했어! 바람이 멎어서 새가 되어도 높이는 못 날겠는걸."),
-                    say(One, "공주님은 어디에 갇혀 있을까? 위로 가는 문은 잠겼을 테니 열쇠부터 찾자."),
-                    smile(One, "저 반짝이는 벽 좀 봐! 비눗방울을 불어 볼까?"),
+                    say(One, "구름 위에 진짜 성이 있었네. 편지, 다시 한번 읽어 볼게."),
+                    say(Princess, "'이 비눗방울이 누군가에게 닿았다면 다행입니다. 저는 이 성에 사는 아리라고 합니다.'"),
+                    say(Princess, "'흙, 바람, 불, 물에게 노래를 불러 성을 띄우고 계절을 돌리는 것이 제 일이었습니다.'"),
+                    cry(Princess, "'얼마 전 두건을 쓴 도둑이 원소들을 훔쳐 흩어 놓고, 저를 유리구슬에 가뒀습니다.'"),
+                    cry(Princess, "'성이 가라앉고 있습니다. 염치없지만 부탁드립니다. 원소들을 찾아 주세요.'"),
+                    say(Two, "방금 바닥이 흔들렸어. 편지에 적힌 그대로야. 바람도 멎어서, 새가 돼도 높이는 못 날겠고."),
+                    say(One, "어떻게든 올라가야지. 위로 가는 문은 잠겼을 테니 열쇠부터 찾자."),
+                    say(One, "잠깐, 저 벽만 빛이 달라. 비눗방울을 한번 불어 볼까."),
                 ]
             },
             Scene::Earth => const {
                 &[
-                    smile(One, "흙의 원소다! 빛이 몸을 감싸더니 흙의 옷이 됐어. 편지 끝에 뭐라고 쓰여 있더라?"),
-                    say(Princess, "추신. 원소는 마음이 맞는 친구에게 옷을 지어 준단다. 잘 어울릴 거야!"),
-                    say(Two, "대롱도 흙의 대롱이 됐네. 이제 흙 방울이 나오나 봐."),
-                    say(One, "흙 방울은 느려도 묵직해서, 늘어선 적을 한 번에 뚫고 가겠다."),
-                    smile(One, "대롱 바꾸기를 누르고 있으면 고리가 열려. 그대로 좌우로 움직여 골라 보자!"),
+                    say(One, "흙의 원소야. 손만 댔는데 옷까지 바뀌었어. 편지 뒷장에 뭐가 더 있었는데."),
+                    say(Princess, "'추신. 원소는 마음에 든 사람에게 옷을 지어 줍니다. 놀라지 않으셨으면 좋겠네요.'"),
+                    say(Two, "벌써 놀랐는데. 그보다 대롱도 달라졌어."),
+                    say(One, "흙 방울이 나와. 느리지만 묵직해서, 늘어선 적을 한 번에 뚫겠어."),
+                    say(One, "대롱 바꾸기를 누르고 있으면 고리가 열려. 그대로 좌우로 움직여서 고르면 돼."),
                 ]
             },
             Scene::Shop => const {
                 &[
-                    say(Keeper, "아이고, 깜짝이야! 벽을 뚫고 들어온 손님은 처음이네."),
-                    cry(Keeper, "나는 정원을 돌보는 두더지 모리야. 원소들이 사라지고는 손님이 뚝 끊겼지."),
-                    say(One, "아리 공주를 구하러 왔어. 도둑은 어떻게 생겼어?"),
-                    say(Keeper, "두건 쓴 그림자밖에 못 봤단다. 공주님이 노래하는 밤마다 창밖을 맴돌던걸."),
-                    say(Keeper, "흙은 무거워서 멀리 못 가고 앞뜰에 쿵 떨어졌단다. 선반 위는 살펴봤니?"),
-                    smile(Keeper, "숨은 것이 궁금하면 돋보기, 높이 뛰고 싶으면 장화를 사 가. 새 대롱도 있단다!"),
+                    say(Keeper, "문도 아니고 벽으로 들어온 손님은 처음이군."),
+                    say(One, "죄송해요. 금이 가 있길래... 여기는 뭐 하는 곳이에요?"),
+                    say(Keeper, "가게지. 나는 모리. 정원을 돌보는 두더지라네. 원소가 사라진 뒤로는 손님도 끊겼고."),
+                    say(One, "아리 공주님을 찾고 있어요. 혹시 도둑을 보셨어요?"),
+                    say(Keeper, "두건 쓴 그림자만 봤네. 공주님이 노래하는 밤마다 창밖에 서 있더군."),
+                    say(One, "그런데 안 쫓아내셨어요?"),
+                    say(Keeper, "듣기만 하다 가는데 무슨 수로 쫓아내나. ...그때 말이라도 걸어 볼 걸 그랬지."),
+                    say(Keeper, "흙은 무거워서 멀리 못 갔지. 앞뜰에 떨어지는 소리가 났는데, 선반 위는 살펴봤나?"),
+                    smile(Keeper, "숨은 것을 보려면 돋보기, 높이 뛰려면 장화. 새 대롱도 있네. 외상은 안 되고."),
                 ]
             },
             Scene::Key => const {
                 &[
-                    smile(One, "열쇠다! 이제 위층으로 갈 수 있어."),
-                    say(Shadow, "...누가 정원에서 방울을 부는 거지?"),
-                    say(Two, "방금 그 목소리, 들었어?"),
-                    shout(One, "원소 도둑이구나! 아리 공주를 돌려줘!"),
-                    shout(Shadow, "올라올 테면 올라와 봐. 원소도 노래도 이제 다 내 거야."),
+                    smile(One, "찾았다. 이제 위층으로 갈 수 있어."),
+                    say(Shadow, "누구야. 정원에서 방울 부는 거."),
+                    say(Two, "방금 그 목소리, 들었지?"),
+                    shout(One, "네가 원소를 훔쳤구나. 공주님은 어디 있어?"),
+                    say(Shadow, "알아서 뭐 하게. 원소도 노래도 이제 내 거야. 돌아가."),
+                    say(One, "안 돌아가면?"),
+                    shout(Shadow, "...그럼 올라와 보든가."),
                 ]
             },
             Scene::Boss(Place::Garden) => const {
                 &[
-                    say(Boss(Place::Garden), "팔랑, 팔랑! 도둑님이 나한테 바람을 맡겼어. 이제 온종일 빙글빙글 돌 거야!"),
-                    say(Two, "허수아비가 말을 해! 바람을 혼자 다 쓰고 있었구나."),
-                    say(One, "바닥을 훑는 바람은 뛰어서 넘고, 그림자가 보이면 비켜!"),
+                    smile(Boss(Place::Garden), "손님이네. 구경은 해도 되는데 말리지는 마. 도둑님이 이 바람, 나한테 맡겼거든."),
+                    say(Two, "허수아비가 말을 하네."),
+                    say(One, "돌려줘. 그 바람이 없어서 성이 가라앉고 있어."),
+                    shout(Boss(Place::Garden), "싫어. 평생 한자리에 서 있었다고. 이제 겨우 돌 수 있게 됐는데!"),
+                    say(One, "온다. 바닥을 훑는 바람은 뛰어넘고, 그림자가 지면 비켜!"),
                 ]
             },
             Scene::Won(Place::Garden) => const {
                 &[
-                    smile(Boss(Place::Garden), "아이고 어지러워... 졌다, 졌어. 바람은 돌려줄게. 혼자 도는 것도 심심했거든."),
-                    smile(One, "바람이 몸을 감싸더니 새 옷이 됐어! 바람의 대롱이면 먹구름도 날려 버리겠다."),
-                    cry(Princess, "...들... 려? 나... 아리... 고마... 워..."),
-                    smile(Two, "공주님 목소리야! 바람이 실어다 주나 봐."),
-                    say(One, "아직 드문드문 들려. 원소를 더 찾으면 또렷해질 거야!"),
+                    cry(Boss(Place::Garden), "...졌네. 나는 멈췄는데 세상은 아직도 돌아."),
+                    say(One, "괜찮아?"),
+                    smile(Boss(Place::Garden), "응. 바람은 가져가. 혼자 도는 거, 생각보다 금방 심심해지더라."),
+                    smile(One, "바람의 옷이야. 이 대롱이면 먹구름도 날려 버리겠어."),
+                    cry(Princess, "...들려요...? 저... 아리... 고마..."),
+                    smile(Two, "공주님 목소리야. 바람에 실려 왔나 봐."),
+                    say(One, "자꾸 끊겨. 원소를 더 찾으면 제대로 들릴 거야."),
                 ]
             },
             Scene::Enter(Place::Hub) => const {
                 &[
-                    smile(Keeper, "정원에 바람이 다시 불어! 나, 두더지 모리가 고맙다고 절하마. 여기는 성의 안뜰이야."),
-                    say(Keeper, "불은 태엽 탑에, 물은 수정 온실에 있단다. 어디든 먼저 가도 돼."),
-                    say(Keeper, "꼭대기 문은 바람, 불, 물을 모두 되찾아야 열린단다. 도둑이 그리로 올라가더구나."),
-                    smile(Keeper, "대롱 바꾸기를 누른 채 좌우로 고르면 옷도 따라 바뀐단다. 멋쟁이가 따로 없지!"),
-                    say(One, "문 앞에서 특수 동작을 누르면 되지? 다녀올게!"),
+                    smile(Keeper, "바람이 돌아왔더군. 고맙네. 정원을 돌보는 두더지 모리일세. 여기는 성의 안뜰이고."),
+                    say(One, "남은 원소는 어디 있어요?"),
+                    say(Keeper, "불은 태엽 탑, 물은 수정 온실. 어느 쪽을 먼저 가도 되네."),
+                    say(One, "도둑은요?"),
+                    say(Keeper, "꼭대기로 올라갔네. 그 문은 바람, 불, 물이 다 모여야 열리지."),
+                    say(Keeper, "대롱 바꾸기를 누른 채 좌우로 고르면 옷도 따라 바뀌네. 급하다고 잊지 말게."),
+                    smile(One, "문 앞에서 특수 동작을 누르면 되죠? 다녀올게요."),
                 ]
             },
             Scene::Enter(place) => match place {
@@ -159,11 +174,13 @@ impl Scene {
                 _ => &[],
             },
             Scene::Ending => heart::ENDING,
+            Scene::Chat(who, n) => chat::chats(who)[n].lines,
+            Scene::Favor(place) => chat::favor(place),
             Scene::Exit => const {
                 &[
-                    say(One, "성 안쪽에서 톱니바퀴 도는 소리가 들려."),
-                    say(Two, "바닥이 또 덜컹했어. 바람만으로는 성을 띄우기 힘든가 봐."),
-                    smile(One, "불과 물도 저 안에 있을 거야. 가자, 공주님이 기다려!"),
+                    say(One, "성 안쪽에서 톱니 도는 소리가 나."),
+                    say(Two, "바닥도 아직 흔들려. 바람 하나로는 모자란가 봐."),
+                    say(One, "불하고 물도 저 안에 있을 거야. 가자. 기다리는 사람이 있어."),
                 ]
             },
         }
@@ -231,6 +248,9 @@ mod tests {
     fn every_scene_ends_and_nobody_absent_speaks() {
         let floors = crate::castle::PLACES.into_iter().flat_map(|p| [Scene::Enter(p), Scene::Boss(p), Scene::Won(p)]);
         let scenes = floors.chain([Scene::Start, Scene::Earth, Scene::Shop, Scene::Key, Scene::Exit, Scene::Ending]);
+        let folks = crate::castle::PLACES.map(Speaker::Boss).into_iter().chain([Speaker::Keeper, Speaker::Princess]);
+        let chats = folks.flat_map(|who| (0..chat::chats(who).len()).map(move |n| Scene::Chat(who, n)));
+        let scenes = scenes.chain(chats).chain(crate::castle::PLACES.map(Scene::Favor));
         for scene in scenes.filter(|&s| Talk::any(s, true)) {
             // 대화 상자에는 세 줄까지 들어간다.
             assert!(scene.lines().iter().all(|l| l.text.chars().count() <= 70), "{scene:?}");

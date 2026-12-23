@@ -29,25 +29,30 @@ const PAIR: usize = 4;
 const CLOCK: Speaker = Speaker::Boss(Place::Clock);
 
 pub(crate) const ENTER: &[Line] = &[
-    say(Speaker::Two, "우아, 온통 톱니바퀴야! 바닥까지 째깍째깍 움직여."),
-    say(Speaker::One, "움직이는 발판은 가까이 올 때까지 기다렸다가 타자. 톱니에는 닿지 말고!"),
-    shout(Speaker::Shadow, "왜 이제 왔어! 아, 아니, 기다린 건 아니야. 이 탑의 불은 째깍이 꽉 쥐고 있다고!"),
-    smile(Speaker::One, "방금 기다렸다고 한 거지? 참 이상한 도둑이네."),
+    say(Speaker::Two, "바닥이 전부 톱니야. 가만히 있는 게 하나도 없어."),
+    say(Speaker::One, "발판은 가까이 올 때까지 기다렸다가 타. 톱니에는 닿지 말고."),
+    shout(Speaker::Shadow, "왜 이렇게 늦었어!"),
+    say(Speaker::One, "기다렸어?"),
+    shout(Speaker::Shadow, "아니거든. 불은 째깍이 쥐고 있으니까 헛걸음하지 말라는 얘기야."),
+    smile(Speaker::One, "늦었다고 해 놓고는."),
 ];
 pub(crate) const BOSS: &[Line] = &[
-    shout(CLOCK, "째깍! 개굴! 약속 시간보다 삼 초 늦었어. 지각생은 납작하게 눌러 주지!"),
-    say(CLOCK, "화로의 불을 꿀꺽 삼켜서 힘이 펄펄 난다고. 불 꺼지니까 바람은 불지 마, 개굴!"),
-    say(Speaker::Two, "바람에 약하다고 자기 입으로 말했어!"),
-    say(Speaker::One, "등에 태엽도 달렸네! 다 풀려서 어지러워할 때를 노리자."),
-    cry(CLOCK, "개, 개굴? 그건 비밀이었는데!"),
+    shout(CLOCK, "약속보다 삼 초 늦었군."),
+    say(Speaker::One, "약속한 적 없는데."),
+    say(CLOCK, "야간 당직은 변명을 듣지 않는다. 화로의 불을 삼켜서 힘은 남아돌지. 바람만 불지 마라."),
+    say(Speaker::Two, "방금 자기 약점을 말한 거지?"),
+    cry(CLOCK, "...못 들은 걸로 해라."),
+    say(Speaker::One, "등에 태엽도 달렸어. 다 풀려서 어지러워할 때를 노리자."),
 ];
 pub(crate) const WON: &[Line] = &[
-    cry(CLOCK, "째... 깍... 태엽이 다 풀렸다. 이제야 좀 쉬겠네, 개굴."),
-    smile(CLOCK, "불은 가져가. 도둑님이 조용한 건 싫다고 해서 밤새 째깍거리느라 졸렸거든."),
-    smile(Speaker::One, "불꽃이 따뜻한 옷이 됐어! 불의 대롱이면 막힌 쇠문도 녹이겠다."),
-    say(Speaker::Princess, "불빛에 실어 말할게. 나는 성 꼭대기, 가장 큰 유리구슬 안에 있어."),
-    smile(Speaker::Two, "공주님이 어디 있는지 알았어!"),
-    say(Speaker::One, "꼭 데리러 갈게. 조금만 기다려!"),
+    cry(CLOCK, "태엽이... 다 풀렸군. 앉아 보는 게 며칠 만인지."),
+    say(Speaker::One, "며칠을 계속 서 있었다고?"),
+    say(CLOCK, "밤새 종을 쳐야 하니까. 도둑님이 조용한 건 싫다더군. 까닭은 안 물었다. ...불은 가져가라."),
+    smile(Speaker::One, "따뜻해. 불의 대롱이면 막힌 쇠문도 녹이겠어."),
+    say(Speaker::Princess, "들려요? 저는 성 꼭대기에 있어요. 가장 큰 유리구슬 안이에요."),
+    say(Speaker::Two, "들려요! 다친 데는 없어요?"),
+    smile(Speaker::Princess, "저는 괜찮아요. 여기까지 발소리가 들리거든요. 요즘은 그 소리를 세고 있어요."),
+    say(Speaker::One, "금방 갈게요. 조금만 더 세고 있어요."),
 ];
 
 pub(crate) fn level() -> Level {

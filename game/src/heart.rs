@@ -258,12 +258,22 @@ pub fn ending(out: &mut Vec<Instance>, time: f32) {
         rig.part(Ball, [x, y, -21.5], [size, size * 0.36, 1.2], WHITE);
         rig.part(Ball, [x + size * 0.22, y + size * 0.12, -21.2], [size * 0.5, size * 0.4, 1.2], WHITE);
     }
-    ari(out, FREED, Quat::from_rotation_y(PI + 0.2), 1.35, time, true);
-    let pose = Mat4::from_scale_rotation_translation(Vec3::splat(0.85), Quat::from_rotation_y(PI + 0.4), FRIEND + Vec3::Y * (time * 1.8).sin() * 0.1);
+    freed(out, FREED, time);
+    friend(out, FRIEND, 0.85, time);
+    lights(out, FREED + Vec3::Y * 2.7, 1.5, 0.22, time);
+}
+
+/// 풀려난 공주. `at`은 발밑이다.
+pub fn freed(out: &mut Vec<Instance>, at: Vec3, time: f32) {
+    ari(out, at, Quat::from_rotation_y(PI + 0.2), 1.35, time, true);
+}
+
+/// 웃는 꼬마 구름. `at`은 몸 가운데다.
+pub fn friend(out: &mut Vec<Instance>, at: Vec3, size: f32, time: f32) {
+    let pose = Mat4::from_scale_rotation_translation(Vec3::splat(size), Quat::from_rotation_y(PI + 0.4), at + Vec3::Y * (time * 1.8).sin() * 0.1);
     let first = out.len();
     child(&mut Rig::new(out, Vec3::ZERO, Quat::IDENTITY), act::DRIFT, time, true, false, |c| c);
     out[first..].iter_mut().for_each(|part| part.model = pose * part.model);
-    lights(out, FREED + Vec3::Y * 2.7, 1.5, 0.22, time);
 }
 
 /// 소용돌이치는 바람 줄기.

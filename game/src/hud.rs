@@ -107,6 +107,9 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Vec3, Vec3)], t: f32, devices:
         let spot = |point| project(eye, target, at, size, point);
         let inside = |p: &Vec2| (at.x..at.x + size.x).contains(&p.x) && (at.y..at.y + size.y).contains(&p.y);
         over_enemies(ui, world, t, k, |p| spot(p).filter(inside));
+        if world.talk.is_none() && world.menu.is_none() {
+            over_folks(ui, world, k, |p| spot(p).filter(inside));
+        }
         notices(ui, world, t, k, |p| spot(p).filter(inside));
         if let Some(&i) = players.get(n)
             && world.talk.is_none()
@@ -164,12 +167,21 @@ fn over_enemies(ui: &mut Ui, world: &World, t: f32, k: f32, spot: impl Fn(Vec3) 
     }
 }
 
+/// 아직 안 들은 이야기가 있는 이웃의 머리 위에 느낌표를 띄운다.
+fn over_folks(ui: &mut Ui, world: &World, k: f32, spot: impl Fn(Vec3) -> Option<Vec2>) {
+    for folk in world.level.floor.iter().flat_map(|f| &f.folks).filter(|f| world.has_news(f.who)) {
+        if let Some(p) = spot(folk.pos + Vec3::Y * 3.6) {
+            outlined(ui, "!", p, 40.0 * k, rgba(GOLD, 1.0), Align::Center);
+        }
+    }
+}
+
 /// 피해와 회복을 그 자리에서 떠오르는 숫자로 보여 준다.
 fn notices(ui: &mut Ui, world: &World, t: f32, k: f32, spot: impl Fn(Vec3) -> Option<Vec2>) {
     for n in &world.notices {
         let (text, color, size) = match n.event {
             Event::Pop(_) | Event::Pick | Event::Fanfare => continue,
-            Event::Bought => ("고마워요!".into(), CREAM, 26.0),
+            Event::Bought => ("고맙네!".into(), CREAM, 26.0),
             Event::Weak(d) => (format!("약점! {d:.0}"), GOLD, 32.0),
             Event::Damage(d) => (format!("{d:.0}"), CREAM, 24.0),
             Event::Hurt(d) => (format!("-{d:.0}"), RED, 28.0),
@@ -375,6 +387,12 @@ fn offer(ui: &mut Ui, world: &World, i: usize, device: Option<Device>, at: Vec2,
         card(ui, door.to.name(), about, &call, open, at, size, k);
         return;
     }
+    if let Some(folk) = world.neighbor(p.pos) {
+        let about = if world.has_news(folk.who) { "할 이야기가 있나 보다" } else { "들은 이야기를 다시 듣는다" };
+        let call = format!("{}  이야기하기", buttons(device).special);
+        card(ui, person(world, [None; 2], folk.who, 0).0, about, &call, true, at, size, k);
+        return;
+    }
     let Some(good) = floor.offer(p.pos, &world.party) else { return };
     let (name, about) = match good.ware {
         Ware::Lens => ("돋보기", "숨은 발판의 윤곽이 보인다"),
@@ -423,11 +441,9 @@ pub(crate) fn title(ui: &mut Ui, text: &str, at: Vec2, size: f32, least: f32, k:
     outlined(ui, text, middle, size, rgba(CREAM, 1.0), Align::Center);
 }
 
-fn talk(ui: &mut Ui, world: &World, worn: [Option<Element>; 2], devices: [Option<Device>; 2], k: f32) {
-    let Some(talk) = world.talk.as_ref().filter(|t| t.wait == 0) else { return };
-    let line = talk.line();
-    let mood = line.mood as usize;
-    let (name, picture) = match line.who {
+/// 말하는 이의 이름과 머그샷.
+fn person(world: &World, worn: [Option<Element>; 2], who: Speaker, mood: usize) -> (&'static str, (usize, u32)) {
+    match who {
         Speaker::One => ("1P", face(worn[0], 0, mood)),
         Speaker::Two => ("2P", face(worn[1], 1, mood)),
         Speaker::Keeper => ("모리", (KEEPER + mood, 0xf0a878)),
@@ -439,7 +455,13 @@ fn talk(ui: &mut Ui, world: &World, worn: [Option<Element>; 2], devices: [Option
         // 이기기 전에는 두건 속을 보여 주지 않는다.
         Speaker::Boss(_) if world.level.floor.as_ref().and_then(|f| f.boss.as_ref()).is_some_and(|b| b.hp > 0.0) => ("원소 도둑", (SHADOW + mood, 0x8f86c8)),
         Speaker::Boss(_) => ("꼬마 구름", (CLOUD + mood, 0x8fb4f0)),
-    };
+    }
+}
+
+fn talk(ui: &mut Ui, world: &World, worn: [Option<Element>; 2], devices: [Option<Device>; 2], k: f32) {
+    let Some(talk) = world.talk.as_ref().filter(|t| t.wait == 0) else { return };
+    let line = talk.line();
+    let (name, picture) = person(world, worn, line.who, line.mood as usize);
     let size = Vec2::new(1040.0, 196.0) * k;
     let at = Vec2::new((ui.size.x - size.x) / 2.0, ui.size.y - size.y - 24.0 * k);
     ui.frame(Skin::Paper, at, size, 3.0 * k, Vec4::ONE);
