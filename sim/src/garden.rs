@@ -4,7 +4,7 @@
 
 use glam::Vec3;
 
-use crate::boss::{Arena, Boss, Hazard, HazardKind, Prop, PropKind, ROCK_SPEED, Touch};
+use crate::boss::{Arena, Boss, Prop, PropKind, Touch};
 use crate::castle::{DEPTH, DOOR_HEIGHT, Door, Floor, Good, Place, Wind, sees_enemy, walk};
 use crate::level::{EnemyKind, Lesson, Level, Look, Sign, SwitchKind};
 use crate::rpg::{Element, FAN, BOULDER, HOPPER, STAR, Skill, Ware};
@@ -127,15 +127,23 @@ const BLOW_SPEED: f32 = 3.5;
 pub(crate) const LAST_SEED: f32 = 1.1;
 /// 사람이 부딪치지 않게 떠다닐 때 더 오르는 높이.
 const HIGH: f32 = 2.6;
-const BALE: f32 = 0.9;
+pub(crate) const BALE: f32 = 0.9;
 /// 건초를 쳐 보내는 데 드는 방울의 피해. 기본 방울로 네 번이다.
-const BALE_HP: f32 = 40.0;
+pub(crate) const BALE_HP: f32 = 40.0;
 const PINWHEEL_HP: f32 = 30.0;
 /// 바람개비가 멈춰 있는 틱. 혼자면 반대쪽 끝까지 달려갈 수 있다.
 const PINWHEEL_DOWN: u32 = 210;
 const SOLO_PINWHEEL_DOWN: u32 = 720;
 
-/// 떠다니다가 바람개비 부채, 내려찍기, 떨어지는 씨앗을 차례로 쓴다.
+/// 비틀거리는 동안 바닥으로 내려앉는다. 하던 공격은 그만둔다.
+pub(crate) fn slump(b: &mut Boss) {
+    b.pos.y = (b.pos.y - 0.2).max(b.home.y - 0.3).min(b.pos.y);
+    if b.act != act::DRIFT {
+        b.act(act::DRIFT);
+    }
+}
+
+/// 떠다니다가 떨어지는 씨앗, 바람개비 부채, 내려찍기를 차례로 쓴다. 제 물건인 건초부터 보인다.
 /// 두 번째 단계에서는 바람막이로 시작하고 바람도 분다.
 pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
     let prey = a.nearest(b.pos);
@@ -143,7 +151,7 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
     if b.act != act::GALE {
         b.face(prey);
     }
-    land(a);
+    a.land(PropKind::Bale, 2, 720);
     // 지키는 동안에는 그 밑으로 지나다닐 수 있게 높이 떠서 가운데에 머문다.
     let middle = Vec3::new((a.west + a.east) / 2.0, b.home.y + HIGH, 0.0);
     let float = b.home.y + (b.ticks as f32 * 0.08).sin() * 0.25;
@@ -239,7 +247,7 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
             if b.ticks > if rage || b.phase > 0 { 55 } else { 85 } {
                 let turn = b.round as usize / 2;
                 b.act(match [act::WALL, act::SEEDS, act::STOMP, act::GALE, act::FAN][turn % 5] {
-                    _ if b.phase == 0 => [act::FAN, act::STOMP, act::SEEDS][turn % 3],
+                    _ if b.phase == 0 => [act::SEEDS, act::FAN, act::STOMP][turn % 3],
                     act::WALL if b.guard => act::FAN,
                     // 바람개비 앞에 선 사람 위로 날아들지 않는다.
                     act::GALE if b.guard => act::STOMP,
@@ -247,16 +255,6 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
                 });
             }
         }
-    }
-}
-
-/// 마지막 씨앗은 땅에 닿을 때 건초 뭉치가 된다.
-pub(crate) fn land(a: &mut Arena) {
-    let landing = |h: &&Hazard| h.kind == HazardKind::Rock && h.size == LAST_SEED && (0.0..DT * ROCK_SPEED).contains(&h.height());
-    if let Some(at) = a.hazards.iter().find(landing).map(|h| h.pos)
-        && a.count(PropKind::Bale) < 2
-    {
-        a.prop(PropKind::Bale, at.with_y(BALE), BALE, BALE_HP, 720);
     }
 }
 
@@ -848,6 +846,26 @@ mod tests {
                 }
                 assert_eq!(w.level.floor.as_ref().unwrap().coins.len() < coins, opens, "대롱 {weapon}, x {x}");
             }
+        }
+    }
+
+    /// 바람막이가 무너진 팔랑은 바닥에 내려앉고, 깨어나서 바람막이를 되풀이하지 않는다.
+    #[test]
+    fn a_broken_wall_is_not_put_up_again() {
+        let mut w = duel(&[0, 1], act::WALL);
+        wait(&mut w, 60);
+        assert!(palang(&mut w).pos.y > 3.0);
+        (0..2).for_each(|i| w.touch(i, Touch::Roll, i));
+        assert!(palang(&mut w).dazed > 200);
+        wait(&mut w, 30);
+        let b = palang(&mut w);
+        assert!(b.pos.y < b.home.y, "{}", b.pos);
+        while palang(&mut w).dazed > 0 {
+            wait(&mut w, 1);
+        }
+        for _ in 0..200 {
+            assert!(palang(&mut w).act != act::WALL && kinds(&w, PropKind::Pinwheel).is_empty());
+            wait(&mut w, 1);
         }
     }
 }

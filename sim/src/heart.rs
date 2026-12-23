@@ -338,7 +338,7 @@ pub(crate) fn slump(b: &mut Boss) {
 
 pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
     // 다른 층에서 훔친 물건은 그 층의 규칙대로 움직인다.
-    garden::land(a);
+    a.land(PropKind::Bale, 2, 720);
     crystal::land(a);
     clock::machines(a);
     clock::armor(b, a);
@@ -346,6 +346,13 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
         return;
     }
     let high = a.props.iter().any(|p| p.kind.guards());
+    if high {
+        // 거울이 먼저 저절로 사라졌으면 남은 바람개비만 멈춰 있어도 풀린다.
+        a.unlock(b, 240);
+        if b.dazed > 0 {
+            return;
+        }
+    }
     b.guard |= high;
     let stage = stage(b);
     let prey = a.nearest(b.pos);
@@ -1054,5 +1061,23 @@ mod tests {
             assert!(b.hint(&floor.props).is_none_or(|h| h.chars().count() <= 22));
         }
         panic!("이기지 못했다 {}", at(&w));
+    }
+
+    /// 바람개비를 멈춰 둔 동안 거울이 저절로 사라지면 그것으로 풀린다.
+    #[test]
+    fn the_last_guard_falls_when_only_stopped_devices_are_left() {
+        let mut w = stage(3, 20 + act::GUARD, &[0]);
+        wait(&mut w, 50);
+        for p in &mut w.level.floor_mut().props {
+            if p.kind == PropKind::Mirror {
+                p.ticks = p.life - 100;
+            }
+        }
+        let n = w.level.floor_mut().props.iter().position(|p| p.kind == PropKind::Pinwheel).unwrap();
+        w.touch(n, Touch::Dash, 0);
+        wait(&mut w, 60);
+        assert!(thief(&mut w).guard);
+        wait(&mut w, 45);
+        assert!(!thief(&mut w).guard && thief(&mut w).dazed > 0);
     }
 }

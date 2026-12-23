@@ -4,7 +4,7 @@
 
 use glam::{Vec2, Vec3};
 
-use crate::boss::{Arena, Boss, HazardKind, Prop, PropKind, Touch};
+use crate::boss::{Arena, Boss, Prop, PropKind, Touch};
 use crate::castle::{Blade, DEPTH, Floor, Place, Wind, sees_enemy, walk};
 use crate::level::{Block, EnemyKind, Gate, Hook, Lesson, Level, Look, Sign, SwitchKind};
 use crate::rpg::{Element, Skill};
@@ -245,13 +245,15 @@ pub mod act {
 const SIT: f32 = 1.4;
 /// 태엽을 한 번 감아 하는 동작들. 단계마다 새 장치가 하나씩 는다.
 const WOUND: [&[u32]; 3] = [
-    &[act::HOP, act::SPIT, act::BOMBS, act::HOP, act::DIZZY],
+    &[act::BOMBS, act::HOP, act::SPIT, act::HOP, act::DIZZY],
     &[act::CLAD, act::HOP, act::SPIT, act::HOP, act::BOMBS, act::DIZZY],
     &[act::GEARS, act::HOP, act::BOMBS, act::GEARS, act::CLAD, act::SPIT, act::DIZZY],
 ];
 /// 떨어진 폭탄이 터지기까지의 틱, 한꺼번에 놓이는 수, 튕겨 보냈을 때의 피해.
 pub const FUSE: u32 = 240;
-const BOMBS: usize = 3;
+const BOMBS: u32 = 3;
+pub(crate) const BOMB: f32 = 0.7;
+pub(crate) const BOMB_HP: f32 = 40.0;
 /// 폭탄이 되는 낙하물의 크기.
 pub(crate) const BOMB_SEED: f32 = 1.0;
 const BLAST: f32 = 80.0;
@@ -351,13 +353,13 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
             }
         }
         act::BOMBS => {
-            // 사람 머리 위로 하나씩, 그 사이에 무대 곳곳으로 떨어진다.
+            // 사람 머리 위로 하나씩, 그 사이에 무대 곳곳으로 떨어진다. 마지막 것은 터지지 않는 쇳조각이다.
             if b.ticks > 24 && b.ticks < 125 && b.ticks.is_multiple_of(25) {
                 let n = b.ticks / 25;
                 let turn = (n * 5) as f32;
                 let aside = Vec3::new(turn.cos(), 0.0, turn.sin()) * 3.5;
                 let at = if n.is_multiple_of(2) { prey } else { prey + aside };
-                a.rock(Vec3::new(at.x.clamp(a.west + 1.5, a.east - 1.5), 0.0, at.z.clamp(-5.5, 5.5)), BOMB_SEED, 60);
+                a.rock(Vec3::new(at.x.clamp(a.west + 1.5, a.east - 1.5), 0.0, at.z.clamp(-5.5, 5.5)), if n > BOMBS { 0.9 } else { BOMB_SEED }, 60);
             }
             if b.ticks > 165 {
                 b.act(act::SIT);
@@ -418,13 +420,8 @@ pub(crate) fn plates(b: &Boss, a: &mut Arena) {
 
 /// 폭탄이 내려앉고 터지는 것, 톱니가 구르기 시작하는 것.
 pub(crate) fn machines(a: &mut Arena) {
-    // 바닥에 닿기 바로 앞 틱의 폭탄이 태엽 폭탄으로 선다.
-    let landed: Vec<Vec3> = a.hazards.iter().filter(|h| h.kind == HazardKind::Rock && h.size == BOMB_SEED && h.lands()).map(|h| h.pos).collect();
-    for at in landed {
-        if a.count(PropKind::Bomb) < BOMBS {
-            a.prop(PropKind::Bomb, at + Vec3::Y * 0.7, 0.7, 40.0, FUSE);
-        }
-    }
+    // 밀려난 폭탄이 갑자기 터지지 않게 수를 넉넉히 둔다. 한 번에 놓이는 것은 `BOMBS`개뿐이다.
+    a.land(PropKind::Bomb, 9, FUSE);
     let burst: Vec<Vec3> = a.props.iter().filter(|p| p.kind == PropKind::Bomb && p.flung.is_none() && p.ticks + 1 == p.life).map(|p| p.pos).collect();
     for at in burst {
         a.ring(at.with_y(0.0), BURST.0);
@@ -673,7 +670,7 @@ fn together(w: &World, i: usize, p: &Player, f: &Floor, shoot: bool) -> (Vec3, b
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::boss::tests::arena;
+    use crate::boss::{HazardKind, tests::arena};
     use crate::rpg::{GUST, TIDE};
 
     const IDLE: [Input; 2] = [Input { stick: Vec2::ZERO, jump: false, roll: false, attack: false, special: false, dash: false, swap: false, menu: false }; 2];
@@ -733,7 +730,7 @@ mod tests {
             most = most.max(all(&w, PropKind::Bomb).len());
             w.step(IDLE);
         }
-        assert_eq!(most, BOMBS);
+        assert_eq!(most, BOMBS as usize);
         let at = all(&w, PropKind::Bomb)[0].pos;
         put(&mut w, 0, at + Vec3::X * 0.8, Vec3::X);
         let hp = w.heroes[0].hp;
@@ -749,7 +746,7 @@ mod tests {
             rings += hazards.iter().filter(|h| h.kind == HazardKind::Ring && h.ticks == 1).count();
             wide = hazards.iter().fold(wide, |m, h| m.max(h.size));
         }
-        assert!(rings == BOMBS && wide < 6.5, "{rings} {wide}");
+        assert!(rings == BOMBS as usize && wide < 6.5, "{rings} {wide}");
     }
 
     /// 1P의 내려찍기, 누구나 쓰는 갈고리와 방울이 폭탄을 되돌려 보낸다.

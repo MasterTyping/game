@@ -5,7 +5,7 @@ use glam::{Quat, Vec2, Vec3};
 use crate::castle::Place;
 use crate::rpg::{Element, Event};
 use crate::story::Scene;
-use crate::{DT, Input, RADIUS, Special, World, clock, crystal, garden, heart};
+use crate::{DT, Input, Player, RADIUS, Special, World, clock, crystal, garden, heart};
 
 /// 몸으로 부딪친 피해. 방울보다 세지만 한 번에 쓰러지지는 않는다.
 const SMASH: f32 = 30.0;
@@ -33,7 +33,8 @@ const ROCK_HEIGHT: f32 = 14.0;
 pub(crate) const ROCK_SPEED: f32 = 26.0;
 /// 바닥을 훑는 고리는 이보다 높이 뛰면 피한다.
 const RING_HEIGHT: f32 = 1.1;
-const RING_WIDTH: f32 = 0.55;
+/// 고리의 한가운데에서 안팎으로 맞는 폭.
+pub const RING_WIDTH: f32 = 0.55;
 
 #[derive(Clone, Debug)]
 pub struct Boss {
@@ -133,7 +134,7 @@ impl PropKind {
     }
 
     /// 보스를 지키는지. 모두 함께 멈춰야 보호가 풀린다.
-    pub(crate) fn guards(self) -> bool {
+    pub fn guards(self) -> bool {
         matches!(self, PropKind::Pinwheel | PropKind::Mirror)
     }
 
@@ -144,6 +145,10 @@ impl PropKind {
 }
 
 impl Prop {
+    fn new(kind: PropKind, pos: Vec3, size: f32, hp: f32, life: u32) -> Self {
+        Self { kind, pos, prev_pos: pos, vel: Vec3::ZERO, size, ticks: 0, life, hp, down: 0, flung: None, holds: None, rest: 0 }
+    }
+
     /// 방울이 알아서 겨누는지.
     fn lures(&self) -> bool {
         match self.kind {
@@ -192,6 +197,19 @@ impl Hazard {
         self.height() <= DT * ROCK_SPEED
     }
 
+    /// 떨어진 자리에 남을 물건. 크기로 가려내고, 그림은 떨어질 때부터 이것을 보인다.
+    pub fn seed(&self) -> Option<Prop> {
+        let (kind, size, hp) = match self.size {
+            _ if self.kind != HazardKind::Rock => return None,
+            garden::LAST_SEED => (PropKind::Bale, garden::BALE, garden::BALE_HP),
+            clock::BOMB_SEED => (PropKind::Bomb, clock::BOMB, clock::BOMB_HP),
+            crystal::SEED => (PropKind::Pillar, crystal::PILLAR, crystal::PILLAR_HP),
+            _ => return None,
+        };
+        // 다 자란 모습으로 떨어진다.
+        Some(Prop { ticks: 60, ..Prop::new(kind, self.pos.with_y(size), size, hp, u32::MAX) })
+    }
+
     pub(crate) fn touches(&self, p: Vec3) -> bool {
         let flat = (p - self.pos).with_y(0.0).length();
         match self.kind {
@@ -233,7 +251,20 @@ impl Arena<'_> {
 
     /// 땅에 선 물건을 놓는다. `pos`는 물건의 가운데다.
     pub fn prop(&mut self, kind: PropKind, pos: Vec3, size: f32, hp: f32, life: u32) {
-        self.props.push(Prop { kind, pos, prev_pos: pos, vel: Vec3::ZERO, size, ticks: 0, life, hp, down: 0, flung: None, holds: None, rest: 0 });
+        self.props.push(Prop::new(kind, pos, size, hp, life));
+    }
+
+    /// 이번 틱에 떨어진 것을 물건으로 남긴다. `most`개가 넘으면 가장 오래된 것이 줄어들며 사라진다.
+    pub fn land(&mut self, kind: PropKind, most: usize, life: u32) {
+        let fallen: Vec<Prop> = self.hazards.iter().filter(|h| h.lands()).filter_map(Hazard::seed).filter(|p| p.kind == kind).collect();
+        for p in fallen {
+            if self.count(kind) >= most
+                && let Some(old) = self.props.iter_mut().find(|p| p.kind == kind && p.flung.is_none())
+            {
+                old.life = old.life.min(old.ticks + 40);
+            }
+            self.prop(kind, p.pos, p.size, p.hp, life);
+        }
     }
 
     /// 지키는 장치가 모두 멈춰 있으면 치우고 보스를 `ticks` 동안 비틀거리게 한다. 거울과 바람개비도 짝이 된다.
@@ -324,6 +355,11 @@ impl Boss {
         }
     }
 
+    /// 무엇으로 맞혀도 약점인 때. 태엽이 풀려 어지러운 동안도 그렇다.
+    pub fn open(&self) -> bool {
+        !self.guard && (self.dazed > 0 || self.kind == Place::Clock && self.act == clock::act::DIZZY)
+    }
+
     /// 체력이 절반 아래면 공격이 빨라진다.
     pub fn rage(&self) -> bool {
         self.hp < self.max / 2.0
@@ -408,7 +444,7 @@ impl World {
                 floor.props.clear();
             }
             if boss.dazed == 1 {
-                // 하던 공격을 처음부터 다시 해서 예고 없이 이어지지 않게 한다.
+                // 숨을 고르는 것부터 다시 해서 공격이 예고 없이 이어지지 않게 한다.
                 boss.ticks = 0;
             }
             boss.dazed = boss.dazed.saturating_sub(1);
@@ -418,9 +454,11 @@ impl World {
             }
             let dazed = boss.dazed;
             match boss.kind {
+                // 비틀거리고 나면 하던 공격은 끝난다. 다시 하면 그 공격이 세운 장치를 되풀이해 부술 수 있다.
+                Place::Garden if dazed > 0 => garden::slump(&mut boss),
                 Place::Clock if dazed > 0 => clock::slump(&mut boss),
-                Place::Heart if dazed > 0 => heart::slump(&mut boss),
-                _ if dazed > 0 => {}
+                Place::Crystal if dazed > 0 => crystal::slump(&mut boss),
+                Place::Heart | Place::Hub | Place::Rooms if dazed > 0 => heart::slump(&mut boss),
                 Place::Garden => garden::attack(&mut boss, &mut arena),
                 Place::Clock => clock::attack(&mut boss, &mut arena),
                 Place::Crystal => crystal::attack(&mut boss, &mut arena),
@@ -502,12 +540,20 @@ impl World {
             prop.pos += prop.vel * DT;
         }
         floor.props.retain(|p| p.ticks < p.life);
-        for p in &floor.props {
-            if let Some(p) = p.holds.and_then(|i| self.players[i].as_mut()).filter(|p| p.active()) {
-                p.stun = p.stun.max(2);
-                p.invulnerable = p.invulnerable.max(HELD_GRACE);
-                (p.vel.x, p.vel.z) = (0.0, 0.0);
-            }
+        for q in &mut floor.props {
+            let Some(i) = q.holds else { continue };
+            // 나갔다가 다른 자리로 들어온 사람은 붙들지 않는다.
+            let near = |p: &&mut Player| p.active() && (p.pos - q.pos).with_y(0.0).length() < q.size + 1.0;
+            let Some(p) = self.players[i].as_mut().filter(near) else {
+                q.life = 0;
+                continue;
+            };
+            p.stun = p.stun.max(2);
+            p.invulnerable = p.invulnerable.max(HELD_GRACE);
+            (p.vel.x, p.vel.z) = (0.0, 0.0);
+            // 곁에 선 동료가 아니라 붙들린 사람을 감싼다.
+            q.pos = p.pos.with_y(q.pos.y);
+            q.prev_pos = q.pos;
         }
         for p in self.players.iter_mut().flatten().filter(|p| p.active() && p.dash == 0 && p.hook.is_none()) {
             for q in floor.props.iter().filter(|q| q.kind.solid() && q.flung.is_none()) {
@@ -637,9 +683,7 @@ impl World {
         let Some(floor) = &mut self.level.floor else { return false };
         let place = floor.place;
         let Some(boss) = floor.boss.as_mut().filter(|b| b.awake && b.hp > 0.0 && b.shield == 0) else { return false };
-        // 태엽이 풀려 어지러운 동안에는 무엇으로 맞혀도 약점이다.
-        let dizzy = boss.dazed > 0 || boss.kind == Place::Clock && boss.act == clock::act::DIZZY;
-        let weak = element == Some(boss.weakness()) || dizzy;
+        let weak = element == Some(boss.weakness()) || boss.open();
         let guarded = boss.guard;
         // 한 방에 단계를 건너뛰지 않게 다음 단계의 문턱에서 멈춘다.
         let floor_hp = boss.turns().get(boss.phase as usize).map_or(0.0, |t| boss.max * t);
@@ -840,12 +884,43 @@ pub(crate) mod tests {
         (b.shield, b.guard) = (0, true);
         let (at, hp) = (b.pos, b.hp);
         let from = at - Vec3::X * 6.0;
-        floor.props.push(Prop {
-            kind: PropKind::Bale, pos: from, prev_pos: from, vel: Vec3::ZERO, size: 1.0, ticks: 0, life: 600, hp: 1.0, down: 0, flung: Some(40.0), holds: None, rest: 0,
-        });
+        floor.props.push(Prop { flung: Some(40.0), ..Prop::new(PropKind::Bale, from, 1.0, 1.0, 600) });
         (0..60).for_each(|_| w.step([Input::default(); 2]));
         let b = w.level.floor_mut().boss.as_ref().unwrap();
         assert!(b.hp <= hp - 40.0 && b.dazed > 0 && b.guard, "{b:?}");
         assert!(w.level.floor_mut().props.is_empty());
+    }
+
+    /// 화면은 `open`을 보고 몰아치라고 알린다. 지키는 동안에는 비틀거려도 약점이 아니다.
+    #[test]
+    fn a_guarded_boss_is_never_open() {
+        let mut b = Boss::new(Place::Clock, Vec3::ZERO, 1.5, 100.0);
+        assert!(!b.open());
+        b.act = clock::act::DIZZY;
+        assert!(b.open());
+        (b.act, b.dazed) = (0, 70);
+        assert!(b.open());
+        b.guard = true;
+        assert!(!b.open());
+    }
+
+    /// 떨어지는 동안 보인 물건은 자리가 다 찼어도 꼭 남는다.
+    #[test]
+    fn what_falls_is_what_stays() {
+        for (size, kind) in [(garden::LAST_SEED, PropKind::Bale), (clock::BOMB_SEED, PropKind::Bomb), (crystal::SEED, PropKind::Pillar)] {
+            let (mut hazards, mut props) = (vec![], vec![]);
+            let mut a = Arena { prey: vec![], hazards: &mut hazards, props: &mut props, solo: true, push: Vec3::ZERO, west: 0.0, east: 20.0 };
+            for x in 1..4 {
+                a.rock(Vec3::X * x as f32, size, 0);
+                a.hazards[0].ticks = 32;
+                assert_eq!(a.hazards[0].seed().map(|p| p.kind), Some(kind));
+                a.land(kind, 2, 500);
+                a.hazards.clear();
+                assert_eq!((a.props.len(), a.props[x - 1].pos.x), (x, x as f32));
+            }
+            assert_eq!(a.props.iter().map(|p| p.life).collect::<Vec<_>>(), [40, 500, 500]);
+            a.rock(Vec3::ZERO, 0.9, 0);
+            assert!(a.hazards[0].seed().is_none());
+        }
     }
 }

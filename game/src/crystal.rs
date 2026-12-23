@@ -132,14 +132,14 @@ pub fn decor(out: &mut Vec<Instance>, floor: &Floor) {
         for (x, size) in [(-5.4, 0.8), (0.0, 1.25), (5.4, 0.8)] {
             let at = home + Vec3::new(x, 1.0 + 2.6 * size, -6.6);
             rig.material = PLAIN;
-            rig.turned(Ball, at, Quat::IDENTITY, Vec3::new(3.3, 4.8, 0.4) * size, hex(0xffc928));
+            // 여왕이 세우는 거울과 헷갈리지 않게 벽의 거울은 어둡고 빛나지 않는다.
+            rig.turned(Ball, at, Quat::IDENTITY, Vec3::new(3.3, 4.8, 0.4) * size, hex(0x8f7a4a));
             for i in 0..5 {
                 let turn = Quat::from_rotation_z((i as f32 - 2.0) * 0.42);
-                rig.turned(Rock, at + turn * Vec3::Y * 2.5 * size, turn, Vec3::new(0.5, 1.1, 0.4) * size, hex(0xff6fb4));
+                rig.turned(Rock, at + turn * Vec3::Y * 2.5 * size, turn, Vec3::new(0.5, 1.1, 0.4) * size, hex(0x8a5a86));
             }
-            rig.material = GLOW;
-            rig.turned(Ball, at + Vec3::Z * 0.1, Quat::IDENTITY, Vec3::new(2.8, 4.2, 0.4) * size, hex(0xc9f4ff));
-            rig.turned(Box, at + Vec3::new(-0.35, 0.5, 0.3) * size, Quat::from_rotation_z(-0.5), Vec3::new(0.16, 1.6, 0.06) * size, hex(0xffffff));
+            rig.turned(Ball, at + Vec3::Z * 0.1, Quat::IDENTITY, Vec3::new(2.8, 4.2, 0.4) * size, hex(0x566a86));
+            rig.turned(Box, at + Vec3::new(-0.35, 0.5, 0.3) * size, Quat::from_rotation_z(-0.5), Vec3::new(0.16, 1.6, 0.06) * size, hex(0x8ea2bd));
         }
     }
     // 화단 옆면을 타고 오르는 수정 등불
@@ -213,20 +213,22 @@ pub fn prop(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32) {
             let shake = if (1..60).contains(&p.down) { (time * 30.0).sin() * 0.05 } else { 0.0 };
             let lean = Quat::from_rotation_y(if p.pos.x > 163.0 { -0.45 } else { 0.45 }) * Quat::from_rotation_z(shake) * Quat::from_rotation_x(if stopped { 0.35 } else { 0.0 });
             let mut rig = Rig::new(out, foot, lean);
-            let gold = hex(if stopped { 0x8f86a0 } else { 0xffc928 });
+            // 켜져 있으면 보스를 도는 고리와 같은 빛깔로 빛난다.
+            rig.material = if stopped { PLAIN } else { GLOW };
+            let gold = hex(if stopped { 0x8f86a0 } else { 0xb79bff });
             rig.turned(Cylinder, Vec3::Y * 0.12, Quat::IDENTITY, Vec3::new(1.5, 0.24, 1.0), gold);
             rig.turned(Ball, Vec3::Y * 1.65, Quat::IDENTITY, Vec3::new(2.3, 3.0, 0.4), gold);
             for i in 0..5 {
                 let turn = Quat::from_rotation_z((i as f32 - 2.0) * 0.42);
-                rig.turned(Rock, Vec3::Y * 1.65 + turn * Vec3::Y * 1.6, turn, Vec3::new(0.35, 0.8, 0.3), hex(if stopped { 0x6d6480 } else { 0xff6fb4 }));
+                rig.turned(Rock, Vec3::Y * 1.65 + turn * Vec3::Y * 1.6, turn, Vec3::new(0.35, 0.8, 0.3), hex(if stopped { 0x6d6480 } else { 0xf1eaff }));
             }
             rig.turned(Ball, Vec3::new(0.0, 1.65, 0.08), Quat::IDENTITY, Vec3::new(1.9, 2.55, 0.4), hex(0x4a4462));
             rig.material = GLOW;
             // 빛은 맞을수록 줄고, 멈춘 뒤에는 아래부터 다시 차오른다.
             let full = if stopped { 1.0 - (p.down as f32 / MIRROR_STOP as f32).min(1.0) } else { 0.4 + p.hp * 0.12 };
-            rig.turned(Ball, Vec3::new(0.0, 0.45 + 1.2 * full, 0.14), Quat::IDENTITY, Vec3::new(1.75, 2.4, 0.4) * full.max(0.01), hex(if stopped { 0x8a93c8 } else { 0xc9f4ff }));
+            rig.turned(Ball, Vec3::new(0.0, 0.45 + 1.2 * full, 0.14), Quat::IDENTITY, Vec3::new(1.75, 2.4, 0.4) * full.max(0.01), hex(if stopped { 0x8a93c8 } else { 0xf4ecff }));
             if !stopped {
-                rig.turned(Box, Vec3::new(-0.25, 1.95, 0.36), Quat::from_rotation_z(-0.5), Vec3::new(0.12, 1.0, 0.05), hex(WHITE));
+                rig.turned(Box, Vec3::new(-0.25, 1.95, 0.36), Quat::from_rotation_z(-0.5), Vec3::new(0.12, 1.0, 0.05), hex(0xb79bff));
                 rig.turned(Ring, Vec3::Y * 0.08, Quat::IDENTITY, Vec3::new(3.2, 0.7, 3.2), hex(0xcdb8ff));
             }
             scale(&mut out[start..], foot, grown);

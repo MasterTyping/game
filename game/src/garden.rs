@@ -128,14 +128,17 @@ pub fn boss(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
         gale(out, b, time);
     }
     let turn = Quat::from_rotation_arc(Vec3::NEG_Z, b.facing);
+    let dazed = b.dazed > 0;
     let lean = if b.act == act::STOMP { 0.0 } else { (time * 3.0).sin() * 0.12 };
-    let mut rig = Rig::new(out, at, turn * Quat::from_rotation_z(lean));
+    // 비틀거리면 앞으로 꺾이고 바람개비가 멎는다.
+    let bow = if dazed { Quat::from_rotation_x(-0.45) * Quat::from_rotation_z(0.25) } else { Quat::IDENTITY };
+    let mut rig = Rig::new(out, at, turn * bow * Quat::from_rotation_z(lean));
     let lit = b.flash > 21;
     let c = |color: u32| if lit { 0xffffff } else { color };
     rig.material = if lit { GLOW } else { PLAIN };
     rig.turned(Palang, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, glare(lit));
     // 부채와 바람 공격 앞에는 바람개비가 빠르게 돈다.
-    let speed = if matches!(b.act, act::FAN | act::WALL | act::GALE) { 16.0 } else { 4.0 };
+    let speed = if dazed { 0.0 } else if matches!(b.act, act::FAN | act::WALL | act::GALE) { 16.0 } else { 4.0 };
     for side in [-1.0, 1.0] {
         rig.turned(Pinwheel, Vec3::new(side * 1.75, 0.1, -0.25), Quat::from_rotation_z(time * speed * side), Vec3::ONE, glare(lit));
     }
