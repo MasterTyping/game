@@ -40,8 +40,8 @@ pub enum View {
     Follow(Vec3),
     /// 옆 18m. 사람을 `at`을 지나는 한 면으로 살살 모은다.
     Side { dir: Vec3, at: Vec3 },
-    /// 뒤 24m에서 수평으로 본다. 높은 성의 앞면이 함께 보인다.
-    Far(Vec3),
+    /// 뒤 `back`, 위 `up`에서 머리 위 `aim`을 본다. 높은 성의 앞면이 함께 보인다.
+    Far { dir: Vec3, back: f32, up: f32, aim: f32 },
     /// 26m 위에서 12도 기울여 본다.
     Top(Vec3),
     Fixed { eye: Vec3, target: Vec3 },
@@ -50,7 +50,7 @@ pub enum View {
 impl View {
     fn dir(self) -> Vec3 {
         match self {
-            View::Follow(dir) | View::Side { dir, .. } | View::Far(dir) | View::Top(dir) => dir,
+            View::Follow(dir) | View::Side { dir, .. } | View::Far { dir, .. } | View::Top(dir) => dir,
             View::Fixed { eye, target } => (target - eye).with_y(0.0).normalize(),
         }
     }
@@ -60,7 +60,7 @@ impl View {
         match self {
             View::Follow(dir) => [focus - dir * 14.0 + Vec3::Y * 5.0, focus + dir * 5.0 + Vec3::Y * 0.5],
             View::Side { dir, .. } => [focus - dir * 18.0 + Vec3::Y * 2.5, focus + Vec3::Y * 1.5],
-            View::Far(dir) => [focus - dir * 24.0 + Vec3::Y * 7.0, focus + Vec3::Y * 6.5],
+            View::Far { dir, back, up, aim } => [focus - dir * back + Vec3::Y * up, focus + Vec3::Y * aim],
             View::Top(dir) => {
                 let (back, up) = 12f32.to_radians().sin_cos();
                 [focus + (Vec3::Y * up - dir * back) * 26.0, focus]
@@ -220,11 +220,11 @@ impl World {
         smooth(before + (now - before) * t)
     }
 
-    /// 구역의 화면. 흔들림이 적은 설정이면 옆에서 보는 곳을 빼고 뒤에서 따라간다.
+    /// 구역의 화면. 흔들림이 적은 설정이면 옆이나 멀리서 보는 곳을 빼고 뒤에서 따라간다.
     pub(crate) fn view(&self, zone: usize) -> Option<View> {
         let view = self.level.floor.as_ref()?.zones.get(zone)?.view;
         // 상점은 움직이지 않는 한 화면이라 흔들릴 일이 없다.
-        Some(if self.calm && self.place() != Place::Shop && !matches!(view, View::Side { .. }) { View::Follow(view.dir()) } else { view })
+        Some(if self.calm && self.place() != Place::Shop && !matches!(view, View::Side { .. } | View::Far { .. }) { View::Follow(view.dir()) } else { view })
     }
 
     /// 두 사람을 한 화면에 담을 만큼 가까운지. 고정 화면은 둘이 똑같은 그림을 보므로 거리를 따지지 않는다.
@@ -663,10 +663,11 @@ mod tests {
     }
 
     #[test]
-    fn calm_setting_keeps_only_follow_and_side() {
+    fn calm_setting_keeps_only_follow_side_and_far() {
+        let far = View::Far { dir: Vec3::NEG_Z, back: 27.0, up: 8.0, aim: 5.0 };
         let fixed = View::Fixed { eye: Vec3::new(0.0, 9.0, 15.0), target: Vec3::ZERO };
         let side = View::Side { dir: Vec3::NEG_Z, at: Vec3::ZERO };
-        for (view, calm) in [(View::Top(Vec3::X), View::Follow(Vec3::X)), (fixed, View::Follow(Vec3::NEG_Z)), (side, side)] {
+        for (view, calm) in [(View::Top(Vec3::X), View::Follow(Vec3::X)), (fixed, View::Follow(Vec3::NEG_Z)), (side, side), (far, far)] {
             let mut w = world(1, &[(-40.0, 80.0, view)]);
             assert_eq!(w.view(0), Some(view));
             w.calm = true;

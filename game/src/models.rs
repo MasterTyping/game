@@ -1123,6 +1123,7 @@ pub fn actors(
         passages(&mut out, world, floor, time);
         nets(&mut out, world, floor, time);
         match floor.place {
+            Place::Hub => garden::awake(&mut out, world, time),
             Place::Clock => clock::alive(&mut out, time),
             Place::Crystal => crystal::alive(&mut out, time),
             Place::Heart => heart::alive(&mut out, time, floor.boss.as_ref().is_some_and(|b| b.hp <= 0.0), world.finished.is_some()),

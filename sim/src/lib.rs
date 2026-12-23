@@ -827,6 +827,10 @@ impl World {
             self.join(i);
             self.heroes[i].hp = self.heroes[i].max_hp();
         }
+        // 들어서자마자 대화가 열려도 이미 한 화면이다.
+        if place == Place::Hub {
+            self.cut_cameras();
+        }
     }
 
     /// 패드가 빠지거나 창을 떠나면 멈춘다.

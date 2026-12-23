@@ -82,8 +82,10 @@ pub(crate) fn level() -> Level {
 
     l.add_fruit(v(6.0, 0.8, 8.0), true);
     // 전망대에서는 성을 등지고 지나온 마당을 내려다본다.
-    l.zone(v(56.0, PEAK - 0.5, back), v(61.0, 48.0, third + 0.5), View::Fixed { eye: v(60.0, 43.5, -32.0), target: v(57.0, 25.0, 6.0) });
-    l.zone(v(-1.0, -5.0, back - 1.0), v(141.0, 62.0, 13.0), View::Far(Vec3::NEG_Z));
+    l.zone(v(56.0, PEAK - 0.5, back), v(61.0, 48.0, third + 0.5), View::Fixed { eye: v(60.0, 52.0, -29.0), target: v(57.0, 23.0, -5.0) });
+    // 분수 남쪽의 의자에서는 성 전체를 멀리서 올려다본다.
+    l.zone(v(64.0, -1.0, 8.2), v(76.0, 5.0, 12.0), View::Far { dir: Vec3::NEG_Z, back: 80.0, up: 24.0, aim: 27.0 });
+    l.zone(v(-1.0, -5.0, back - 1.0), v(141.0, 62.0, 13.0), View::Far { dir: Vec3::NEG_Z, back: 27.0, up: 8.0, aim: 5.0 });
 
     let door = |to, x, y, wall: f32| Door { to, pos: v(x, y, wall + 1.4), hidden: None };
     let floor = l.floor_mut();
