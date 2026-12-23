@@ -9,7 +9,7 @@ use glam::{Mat4, Vec2, Vec3, Vec4};
 use wgpu::*;
 use winit::window::Window;
 
-use crate::post::{Glow, HDR, Post};
+use crate::post::{self, Glow, HDR, Post, SHADE};
 use crate::shapes::{self, Meshes, Shape, TEXTURE_SIZE, Vertex};
 use crate::ui::{self, ATLAS_SIZE, Quad};
 
@@ -66,6 +66,13 @@ const MAX_BONES: usize = 256;
 const MAX_QUADS: usize = 8192;
 /// 화면 요소로 쓰는 그림의 한 변(픽셀).
 const PICTURE_SIZE: u32 = 384;
+/// 풀, 절벽, 돌, 나무의 굴곡. 셰이더의 텍스처 번호와 순서가 같아야 한다.
+const RELIEFS: [&[u8]; 4] = [
+    include_bytes!("../assets/textures/grass_relief.jpg"),
+    include_bytes!("../assets/textures/cliff_relief.jpg"),
+    include_bytes!("../assets/textures/stone_relief.jpg"),
+    include_bytes!("../assets/textures/wood_relief.jpg"),
+];
 /// 틀과 아이콘. 그림 묶음의 맨 앞에 넣는다.
 const SKIN: &[u8] = include_bytes!("../assets/skin.png");
 
@@ -98,6 +105,8 @@ struct Scene {
     /// w는 시각(초).
     eye: Vec4,
     sun: Vec4,
+    /// 이 화면의 왼쪽 위와 크기(픽셀).
+    rect: Vec4,
 }
 
 /// 한 번에 그릴 것.
@@ -125,6 +134,8 @@ struct View {
     main_group: BindGroup,
     clear_group: BindGroup,
     light_group: BindGroup,
+    /// 깊이를 읽으므로 창의 크기가 바뀌면 다시 만든다.
+    shade_group: BindGroup,
 }
 
 pub struct Renderer {
@@ -137,6 +148,7 @@ pub struct Renderer {
     clear_pipeline: RenderPipeline,
     light_pipeline: RenderPipeline,
     shadow_pipeline: RenderPipeline,
+    shade_pipeline: RenderPipeline,
     /// 마지막은 작은 화면의 것이다.
     views: [View; 3],
     vertices: Buffer,
@@ -272,6 +284,22 @@ impl Renderer {
         let clear_pipeline = scene_pipeline("fs", PrimitiveState::default(), false, BlendState::ALPHA_BLENDING);
         // 알파를 미리 곱한 색이라 빛나는 것과 가리는 것을 한 번에 그린다.
         let light_pipeline = scene_pipeline("fs_light", PrimitiveState::default(), false, BlendState::PREMULTIPLIED_ALPHA_BLENDING);
+        let shade_pipeline = device.create_render_pipeline(&RenderPipelineDescriptor {
+            label: None,
+            layout: None,
+            vertex: VertexState { module: &shader, entry_point: Some("vs_shade"), compilation_options: Default::default(), buffers: &[] },
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            fragment: Some(FragmentState {
+                module: &shader,
+                entry_point: Some("fs_shade"),
+                compilation_options: Default::default(),
+                targets: &[Some(SHADE.into())],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
         let buffer = |size: usize, usage| {
             device.create_buffer(&BufferDescriptor {
                 label: None,
@@ -280,11 +308,12 @@ impl Renderer {
                 mapped_at_creation: false,
             })
         };
-        let Meshes { vertices: mesh, ranges: shapes, textures } = shapes::build();
+        let Meshes { vertices: mesh, ranges: shapes, mut textures } = shapes::build();
         let vertices = buffer(size_of_val(&mesh[..]), BufferUsages::VERTEX);
         queue.write_buffer(&vertices, 0, bytemuck::cast_slice(&mesh));
         let instances = buffer(size_of::<Instance>() * MAX_INSTANCES, BufferUsages::VERTEX);
         let bones = buffer(size_of::<Mat4>() * MAX_BONES, BufferUsages::STORAGE);
+        textures.extend(RELIEFS.map(|bytes| image::load_from_memory(bytes).expect("텍스처를 읽을 수 없습니다").into_rgba8()));
         let textures = upload(&device, &queue, textures, TEXTURE_SIZE);
         let picture_sampler = device.create_sampler(&SamplerDescriptor {
             address_mode_u: AddressMode::Repeat,
@@ -302,6 +331,7 @@ impl Renderer {
             compare: Some(CompareFunction::LessEqual),
             ..Default::default()
         });
+        let (color, depth) = targets(&device, &config);
         let views = std::array::from_fn(|_| {
             let scene = buffer(size_of::<Scene>(), BufferUsages::UNIFORM);
             let usage = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
@@ -336,9 +366,9 @@ impl Renderer {
             });
             let clear_group = main_group(&clear_pipeline);
             let main_group = main_group(&pipeline);
-            View { scene, shadow, shadow_group, main_group, clear_group, light_group }
+            let shade_group = shade_group(&device, &shade_pipeline, &scene, &depth);
+            View { scene, shadow, shadow_group, main_group, clear_group, light_group, shade_group }
         });
-        let (color, depth) = targets(&device, &config);
         let post = Post::new(&device, config.format);
         let glow = post.glow(&device, config.width, config.height);
 
@@ -426,6 +456,7 @@ impl Renderer {
             clear_pipeline,
             light_pipeline,
             shadow_pipeline,
+            shade_pipeline,
             views,
             vertices,
             shapes,
@@ -459,6 +490,9 @@ impl Renderer {
             surface.configure(&self.device, &self.config);
         }
         (self.color, self.depth) = targets(&self.device, &self.config);
+        for view in &mut self.views {
+            view.shade_group = shade_group(&self.device, &self.shade_pipeline, &view.scene, &self.depth);
+        }
         self.glow = self.post.glow(&self.device, width, height);
     }
 
@@ -535,12 +569,13 @@ impl Renderer {
         let mut shots: Vec<_> = self.views.iter().zip(views.iter().copied().zip(rects.iter().copied())).collect();
         let main = shots.len();
         shots.extend(inset.map(|inset| (&self.views[2], inset)));
-        for &(View { scene: buffer, .. }, ((eye, target), (_, size))) in &shots {
+        for &(View { scene: buffer, .. }, ((eye, target), (at, size))) in &shots {
             let scene = Scene {
                 view_proj: view_proj(eye, target, size),
                 sun_view_proj: sun_view(eye, target),
                 eye: eye.extend(*time),
                 sun: SUN.normalize().extend(0.0),
+                rect: Vec4::new(at.x, at.y, size.x, size.y),
             };
             self.queue.write_buffer(buffer, 0, bytemuck::bytes_of(&scene));
         }
@@ -582,7 +617,7 @@ impl Renderer {
                 })],
                 depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
                     view: &self.depth,
-                    depth_ops: Some(Operations { load: LoadOp::Clear(1.0), store: StoreOp::Discard }),
+                    depth_ops: Some(Operations { load: LoadOp::Clear(1.0), store: StoreOp::Store }),
                     stencil_ops: None,
                 }),
                 ..Default::default()
@@ -599,6 +634,26 @@ impl Renderer {
                 pass.set_pipeline(&self.light_pipeline);
                 pass.set_bind_group(0, &view.light_group, &[]);
                 self.draw_shapes(&mut pass, instances, lights..instances.len(), lens);
+            }
+            drop(pass);
+            // 작은 화면이 깊이를 지우기 전에 큰 화면의 그늘을 먼저 그린다.
+            let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
+                color_attachments: &[Some(RenderPassColorAttachment {
+                    view: &self.glow.shade,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: Operations { load: if first { LoadOp::Clear(Color::WHITE) } else { LoadOp::Load }, store: StoreOp::Store },
+                })],
+                ..Default::default()
+            });
+            pass.set_pipeline(&self.shade_pipeline);
+            let half = (self.size() / 2.0).floor().max(Vec2::ONE);
+            for &(view, (_, (at, size))) in shots {
+                if let Some([x, y, width, height]) = post::inside((at / 2.0, size / 2.0), half) {
+                    pass.set_bind_group(0, &view.shade_group, &[]);
+                    pass.set_scissor_rect(x, y, width, height);
+                    pass.draw(0..3, 0..1);
+                }
             }
         }
         self.post.draw(&mut encoder, &self.glow, screen, &rects, self.size());
@@ -749,8 +804,19 @@ fn upload(device: &Device, queue: &Queue, textures: Vec<image::RgbaImage>, side:
 }
 
 fn targets(device: &Device, config: &SurfaceConfiguration) -> (TextureView, TextureView) {
-    let make = |format| target(device, config.width, config.height, SAMPLES, format, TextureUsages::RENDER_ATTACHMENT);
-    (make(HDR), make(DEPTH))
+    let make = |format, usage| target(device, config.width, config.height, SAMPLES, format, TextureUsages::RENDER_ATTACHMENT | usage);
+    (make(HDR, TextureUsages::empty()), make(DEPTH, TextureUsages::TEXTURE_BINDING))
+}
+
+fn shade_group(device: &Device, pipeline: &RenderPipeline, scene: &Buffer, depth: &TextureView) -> BindGroup {
+    device.create_bind_group(&BindGroupDescriptor {
+        label: None,
+        layout: &pipeline.get_bind_group_layout(0),
+        entries: &[
+            BindGroupEntry { binding: 0, resource: scene.as_entire_binding() },
+            BindGroupEntry { binding: 6, resource: BindingResource::TextureView(depth) },
+        ],
+    })
 }
 
 fn target(

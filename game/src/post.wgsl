@@ -2,6 +2,8 @@
 @group(0) @binding(0) var source: texture_2d<f32>;
 @group(0) @binding(1) var smooth_sampler: sampler;
 @group(0) @binding(2) var glow: texture_2d<f32>;
+// 구석의 그늘. 1이면 그늘이 없다.
+@group(0) @binding(3) var shade: texture_2d<f32>;
 
 struct Varying {
     @builtin(position) clip: vec4f,
@@ -57,7 +59,17 @@ fn soft(x: f32) -> f32 {
 
 @fragment
 fn fs_last(in: Varying) -> @location(0) vec4f {
-    let c = tap(in.uv, 0.0, 0.0) + textureSampleLevel(glow, smooth_sampler, in.uv, 0.0).rgb * 0.30;
+    let scene = tap(in.uv, 0.0, 0.0);
+    // 점무늬가 네 칸마다 되풀이되므로 네 칸을 고르게 섞는다.
+    let size = vec2f(textureDimensions(shade));
+    let corner = round(in.uv * size);
+    var open = 0.0;
+    for (var i = 0u; i < 4u; i++) {
+        open += textureSampleLevel(shade, smooth_sampler, (corner + vec2f(f32(i & 1u), f32(i >> 1u)) * 2.0 - 1.0) / size, 0.0).r / 4.0;
+    }
+    // 빛나는 것에는 그늘이 지지 않는다.
+    open = mix(open, 1.0, smoothstep(0.9, 1.2, max(scene.r, max(scene.g, scene.b))));
+    let c = scene * mix(vec3f(0.30, 0.26, 0.40), vec3f(1.0), open) + textureSampleLevel(glow, smooth_sampler, in.uv, 0.0).rgb * 0.30;
     // 어깨 아래의 색은 그대로 두고, 그 위만 부드럽게 눌러 담는다. 밝아도 원소의 색이 남게 비율을 섞어 지킨다.
     let high = max(c.r, max(c.g, c.b));
     return vec4f(mix(vec3f(soft(c.r), soft(c.g), soft(c.b)), c * soft(high) / max(high, 0.001), 0.65), 1.0);
