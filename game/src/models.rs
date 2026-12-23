@@ -1207,12 +1207,15 @@ fn blocks(out: &mut Vec<Instance>, world: &World) {
                 rig.material = CRYSTAL;
                 // 부서질 것처럼 보이는 삐죽한 수정 무리
                 let count = (size.x / 1.1) as i32;
-                for i in 0..count {
+                // 바닥으로 깔린 것은 여러 줄이다.
+                let rows = ((size.z / 1.3) as i32).max(1);
+                for (row, i) in (0..rows).flat_map(|row| (0..count).map(move |i| (row, i))) {
+                    let z = size.z * ((row as f32 + 0.5) / rows as f32 - 0.5);
                     let x = -b.half.x + size.x * (i as f32 + 0.5) / count as f32;
                     let tall = size.y * (0.75 + 0.3 * random(i as u32));
                     let lean = Quat::from_rotation_z((random(i as u32 + 40) - 0.5) * 0.25);
                     let color = hex(if i % 2 == 0 { 0x7fe9f5 } else { 0x4cc4e8 });
-                    rig.turned(Rock, Vec3::new(x, (tall - size.y) / 2.0, 0.0), lean, Vec3::new(1.7, tall, 1.2), color);
+                    rig.turned(Rock, Vec3::new(x, (tall - size.y) / 2.0, z), lean, Vec3::new(1.7, tall, 1.2), color);
                 }
             }
             Look::Gate(group) => {
