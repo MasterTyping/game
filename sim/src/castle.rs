@@ -633,6 +633,7 @@ pub fn goal(w: &World) -> Option<&'static str> {
         Place::Hub => hub::goal(w),
         Place::Rooms => Some(rooms::goal(w)),
         Place::Garden => garden::goal(w),
+        Place::Clock => clock::goal(w),
         _ => None,
     }
 }
