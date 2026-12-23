@@ -103,8 +103,31 @@ def wood():
     save("wood", shade[..., None] * np.array([1.0, 0.95, 0.88]))
 
 
+def paint():
+    """단색 부품에 입히는 붓질. 캐릭터 텍스처처럼 얼룩과 굵은 획이 있다."""
+    base = 205 + (noise(4) - 0.5) * 95
+    image = Image.fromarray(np.clip(base, 0, 255).astype(np.uint8))
+    under = np.asarray(image, float)
+    draw = ImageDraw.Draw(image)
+    for _ in range(2600):
+        x, y = rng.uniform(0, SIZE, 2)
+        long, wide, angle = rng.uniform(30, 95), rng.uniform(5, 15), rng.normal(0.9, 0.45)
+        dx, dy = np.cos(angle) * long / 2, np.sin(angle) * long / 2
+        nx, ny = -np.sin(angle) * wide / 2, np.cos(angle) * wide / 2
+        tone = int(np.clip(under[int(y), int(x)] + rng.normal(0, 17), 110, 255))
+        for ox in (-SIZE, 0, SIZE):
+            for oy in (-SIZE, 0, SIZE):
+                a, b = x + ox, y + oy
+                if -60 < a < SIZE + 60 and -60 < b < SIZE + 60:
+                    draw.polygon([(a - dx, b - dy), (a + nx, b + ny), (a + dx, b + dy), (a - nx, b - ny)], fill=tone)
+    soft = np.pad(np.asarray(image), 8, mode="wrap")
+    soft = np.asarray(Image.fromarray(soft).filter(ImageFilter.GaussianBlur(1.2)), float)[8:-8, 8:-8]
+    save("paint", np.repeat(soft[..., None], 3, 2))
+
+
 Path(sys.argv[1]).mkdir(parents=True, exist_ok=True)
 grass()
 stones("cliff", 5, 7, 0.36, (112, 74, 54), (178, 126, 88), (66, 44, 38))
 stones("stone", 6, 8, 0.16, (142, 138, 146), (206, 200, 196), (88, 82, 94))
 wood()
+paint()

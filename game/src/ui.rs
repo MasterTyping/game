@@ -76,6 +76,8 @@ pub enum Skin {
     Slot,
     Plate,
     Chosen,
+    /// 무기 고리 밑의 어두운 양피지. 다섯째 칸은 막대다.
+    Scroll = 6,
 }
 
 /// `skin.png`의 셋째 줄부터 있는 순서.
@@ -97,12 +99,12 @@ pub enum Icon {
     Door,
     WandPlain,
     WandFan,
-    WandGiant,
+    WandEarth,
     WandHopper,
     WandStar,
-    WandGust,
-    WandMagnet,
-    WandRoot,
+    WandWind,
+    WandFire,
+    WandWater,
     Gear,
     Sound,
     Screen,
@@ -145,6 +147,18 @@ impl Ui {
         let n = icon as u32;
         let art = Vec2::new((n % 8) as f32, (2 + n / 8) as f32) * CELL;
         self.skin(art, art + CELL / 2.0, at.round(), Vec2::splat(size.round()), tint);
+    }
+
+    /// 무기 고리의 둥근 받침. `middle`은 한가운데다.
+    pub fn medal(&mut self, middle: Vec2, size: f32, tint: Vec4) {
+        let art = Vec2::new(0.0, 6.0) * CELL;
+        self.skin(art, art + CELL, middle - size / 2.0, Vec2::splat(size), tint);
+    }
+
+    /// 고른 것을 감싸는 금빛 커서. 그림이 받침보다 반만큼 더 크다.
+    pub fn cursor(&mut self, middle: Vec2, size: f32, tint: Vec4) {
+        let art = Vec2::new(1.0, 6.0) * CELL;
+        self.skin(art, art + CELL * 1.5, middle - size / 2.0, Vec2::splat(size), tint);
     }
 
     /// 제목을 얹는 리본. 높이는 `scale`의 32배다.

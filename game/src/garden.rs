@@ -4,16 +4,15 @@ use glam::{Quat, Vec3};
 use sim::boss::Boss;
 use sim::castle::Floor;
 use sim::garden::act;
-use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::models::{DARK, Rig, Theme, WHITE, hex, theme};
-use crate::render::{GLOW, Instance, PLAIN, STONE, TERRAIN, WOOD};
+use crate::models::{glare, DARK, Rig, Theme, WHITE, hex, theme};
+use crate::render::{GLOW, Instance, PLAIN, STONE, TERRAIN};
 use crate::shapes::Shape::*;
 
 pub const THEME: Theme = Theme {
-    floor: (TERRAIN, 0x8ccf55),
+    floor: (TERRAIN, 0x8fbe62),
     wall: (STONE, 0xffe6c2),
-    hedge: (TERRAIN, 0x5fae45),
+    hedge: (TERRAIN, 0x5f9a4c),
     trim: 0xffe6c2,
     cloths: [0xb07cff, 0xf0596a, 0x2fb5d8, 0x3fbf6b, 0xf2b632],
     green: true,
@@ -66,39 +65,17 @@ pub fn boss(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
     let mut rig = Rig::new(out, at, turn * Quat::from_rotation_z(lean));
     let lit = b.flash > 21;
     let c = |color: u32| if lit { 0xffffff } else { color };
-    rig.material = if lit { GLOW } else { WOOD };
-    rig.part(Cylinder, [0.0, -1.0, 0.0], [0.28, 1.9, 0.28], c(0x9a6a3c));
-    rig.part(Cylinder, [0.0, 0.25, 0.0], [0.22, 0.22, 0.22], c(0x9a6a3c));
     rig.material = if lit { GLOW } else { PLAIN };
-    // 옷과 짚
-    rig.part(Cone, [0.0, -0.2, 0.0], [1.9, 1.7, 1.5], c(0x4c9ad6));
-    for i in 0..8 {
-        let a = i as f32 * TAU / 8.0;
-        rig.turned(Cone, Vec3::new(a.cos() * 0.7, -1.05, a.sin() * 0.55), Quat::from_rotation_x(PI), Vec3::new(0.3, 0.6, 0.3), hex(c(0xf2cf6a)));
-    }
-    rig.part(Cylinder, [0.0, 0.45, 0.0], [0.9, 0.25, 0.9], c(0xe8433f));
-    // 양팔과 바람개비. 부채 공격 앞에는 빠르게 돈다.
+    rig.turned(Palang, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, glare(lit));
+    // 부채 공격 앞에는 바람개비가 빠르게 돈다.
     let speed = if b.act == act::FAN { 16.0 } else { 4.0 };
     for side in [-1.0, 1.0] {
-        rig.turned(Cylinder, Vec3::new(side * 1.0, 0.1, 0.0), Quat::from_rotation_z(FRAC_PI_2), Vec3::new(0.2, 1.3, 0.2), hex(c(0x9a6a3c)));
-        for i in 0..4 {
-            let spin = Quat::from_rotation_z(time * speed * side + i as f32 * FRAC_PI_2);
-            let color = [0xff7f6a, 0xffd84a, 0x6fd08a, 0xfff8ea][i];
-            rig.turned(Cone, Vec3::new(side * 1.75, 0.1, -0.35) + spin * Vec3::Y * 0.5, spin, Vec3::new(0.65, 1.0, 0.12), hex(c(color)));
-        }
-        rig.part(Ball, [side * 1.75, 0.1, -0.45], [0.26; 3], c(0xffc928));
+        rig.turned(Pinwheel, Vec3::new(side * 1.75, 0.1, -0.25), Quat::from_rotation_z(time * speed * side), Vec3::ONE, glare(lit));
     }
-    // 자루 머리와 밀짚모자
-    rig.part(Ball, [0.0, 1.05, 0.0], [1.35, 1.2, 1.25], c(0xf1dcae));
-    for side in [-0.28, 0.28] {
-        rig.part(Ball, [side, 1.12, -0.58], [0.2, 0.28, 0.14], DARK);
+    for side in [-0.26, 0.26] {
+        rig.part(Ball, [side, 1.13, -0.58], [0.24, 0.3, 0.14], DARK);
+        rig.part(Ball, [side - 0.04, 1.2, -0.645], [0.08, 0.09, 0.04], WHITE);
         let brow = if b.rage() { side.signum() * 0.5 } else { -side.signum() * 0.2 };
-        rig.turned(Box, Vec3::new(side, 1.36, -0.58), Quat::from_rotation_z(brow), Vec3::new(0.34, 0.08, 0.08), hex(DARK));
-        rig.part(Ball, [side * 1.7, 0.9, -0.5], [0.24, 0.16, 0.12], c(0xff9f8a));
+        rig.turned(Box, Vec3::new(side, 1.36, -0.57), Quat::from_rotation_z(brow), Vec3::new(0.34, 0.08, 0.08), hex(c(0x5a3a22)));
     }
-    rig.part(Cone, [0.0, 0.98, -0.72], [0.2, 0.3, 0.2], c(0xf28b3a));
-    rig.part(Box, [0.0, 0.76, -0.56], [0.5, 0.07, 0.1], DARK);
-    rig.part(Cylinder, [0.0, 1.55, 0.0], [2.1, 0.1, 2.1], c(0xe5b95a));
-    rig.part(Cone, [0.0, 1.95, 0.0], [1.2, 0.9, 1.2], c(0xe5b95a));
-    rig.part(Cylinder, [0.0, 1.66, 0.0], [1.15, 0.14, 1.15], c(0xe8433f));
 }

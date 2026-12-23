@@ -3,15 +3,18 @@
 mod anim;
 mod clock;
 mod crystal;
+mod forms;
 mod garden;
 mod heart;
 mod hud;
 mod models;
 mod render;
+mod ring;
 mod save;
 mod settings;
 mod shapes;
 mod sound;
+mod title;
 mod ui;
 
 use std::collections::HashSet;
@@ -19,6 +22,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anim::{Animator, Cast, Skeleton};
+use forms::Form;
 use gilrs::{Axis, Button, EventType, GamepadId, Gilrs};
 use glam::{Vec2, Vec3};
 use render::{Frame, Instance, Renderer};
@@ -86,6 +90,10 @@ struct App {
     scenery: Vec<Instance>,
     casts: [Cast; 2],
     animators: [Animator; 2],
+    /// 두 사람이 입은 원소의 옷.
+    forms: [Form; 2],
+    /// 시작 화면의 성.
+    front: Vec<Instance>,
     demo: bool,
     /// 시연과 시험 코스는 저장하지 않는다.
     slot: Option<save::Slot>,
@@ -301,6 +309,13 @@ impl App {
             self.place = self.world.place();
             self.scenery = models::scenery(&self.world.level);
             self.animators = std::array::from_fn(|i| Animator::new(&self.casts[i]));
+            self.forms = std::array::from_fn(|i| Form::wearing(self.world.heroes[i].weapon));
+        }
+        for (i, form) in self.forms.iter_mut().enumerate() {
+            let started = form.tick(self.world.heroes[i].weapon, self.world.players[i].as_ref().is_some_and(|p| p.swapping > 0));
+            if started && self.world.players[i].is_some() && let Some(sound) = &self.sound {
+                sound.play(Effect::Element(form.now));
+            }
         }
         let won = self.world.finished.is_some();
         let paused = self.world.talk.is_some() || self.world.menu.is_some();
@@ -338,9 +353,7 @@ impl App {
             .map(|camera| (camera.eye(), camera.target()))
             .collect();
         if views.is_empty() {
-            // 시작 화면에서는 층을 천천히 오가며 보여 준다.
-            let drift = Vec3::X * (20.0 - 20.0 * (self.started.elapsed().as_secs_f32() * 0.07).cos());
-            views.push((self.world.cameras[0].eye() + drift, self.world.cameras[0].target() + drift));
+            return self.front(size);
         }
         // 보스를 소개하는 동안에는 보스를 비춘다.
         if self.world.talk.as_ref().is_some_and(|talk| matches!(talk.scene, Scene::Boss(_)))
@@ -348,21 +361,45 @@ impl App {
         {
             views = vec![(boss.pos + Vec3::new(0.0, 5.0, 11.0), boss.pos - Vec3::Y)];
         }
+        // 공주를 구한 뒤에는 이름이 다 올라갈 때까지 공주와 꼬마 구름을 비춘다.
+        let rescued = self.world.finished.is_some() && self.world.place() == Place::Heart;
+        if rescued {
+            views = vec![heart::ENDING_VIEW];
+        }
         let time = (self.world.tick as f32 + t) * DT;
         let mut instances = self.scenery.clone();
-        let (actors, bones) = models::actors(&self.world, t, self.devices, &self.casts, &self.animators);
+        let (actors, bones) = models::actors(&self.world, t, self.devices, &self.casts, &self.animators, &self.forms);
         instances.extend(actors);
+        if rescued {
+            // 대화로 규칙이 멈춰도 공주는 손을 흔든다.
+            heart::ending(&mut instances, self.started.elapsed().as_secs_f32());
+        }
         // 반투명한 것은 순서를 지켜 맨 뒤에, 나머지는 도형끼리 모아서 그린다.
-        instances.sort_by_key(|i| if i.color.w < 1.0 { (1, 0) } else { (0, i.shape) });
+        instances.sort_by_key(Instance::order);
         let mut ui = Ui::new(size);
         let beasts = std::array::from_fn(|i| self.animators[i].look(&self.casts[i], t).beast);
         let screen = hud::Screen {
             saved: self.slot.as_ref().is_some_and(|s| !s.is_empty()),
             settings: &self.settings,
             clock: self.started.elapsed().as_secs_f32(),
+            worn: self.forms.each_ref().map(Form::shown),
         };
         hud::draw(&mut ui, &self.world, &views, t, self.devices, beasts, screen);
         Frame { views, instances, bones, ui: ui.quads, time }
+    }
+
+    /// 시작 화면. 아직 아무도 들어오지 않았다.
+    fn front(&self, size: Vec2) -> Frame {
+        let time = self.started.elapsed().as_secs_f32();
+        let views = vec![title::view(time)];
+        let mut instances = self.front.clone();
+        title::alive(&mut instances, time);
+        instances.sort_by_key(Instance::order);
+        let mut ui = Ui::new(size);
+        let saved = self.slot.as_ref().is_some_and(|s| !s.is_empty());
+        let screen = hud::Screen { saved, settings: &self.settings, clock: time, worn: [None; 2] };
+        hud::draw(&mut ui, &self.world, &views, 1.0, self.devices, [false; 2], screen);
+        Frame { views, instances, bones: vec![], ui: ui.quads, time }
     }
 
     fn shoot(&mut self, ticks: &str) {
@@ -564,6 +601,7 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
             Speaker::Keeper => 2,
             Speaker::Shadow => 3,
             Speaker::Boss(_) => 4,
+            Speaker::Princess => 5,
         }));
     }
     if now.menu != before.menu {
@@ -635,14 +673,23 @@ fn main() {
     let mut world = World::new(level());
     world.story = true;
     if world.place() == Place::Heart {
-        // 이 층은 세 바람을 모두 얻은 뒤에만 들어올 수 있다.
-        [sim::rpg::GUST, sim::rpg::MAGNET, sim::rpg::ROOT].into_iter().for_each(|w| world.party.own(w));
+        // 이 층은 바람, 불, 물을 모두 얻은 뒤에만 들어올 수 있다.
+        [sim::rpg::GUST, sim::rpg::FLAME, sim::rpg::TIDE].into_iter().for_each(|w| world.party.own(w));
     }
-    let slot = if demo || asked().is_some() || world.level.floor.is_none() { None } else { save::Slot::open(&mut world) };
+    // 확인용. `--wand=6`: 모든 대롱을 가지고 그 번호를 든 채로 시작한다.
+    let wand = std::env::args().find_map(|a| a.strip_prefix("--wand=")?.parse().ok()).filter(|w| *w < sim::rpg::WEAPONS.len());
+    if let Some(wand) = wand {
+        (0..sim::rpg::WEAPONS.len()).for_each(|w| world.party.own(w));
+        world.heroes.iter_mut().for_each(|h| h.weapon = wand);
+    }
+    let slot = if wand.is_some() || demo || asked().is_some() || world.level.floor.is_none() { None } else { save::Slot::open(&mut world) };
     let casts = [(shapes::ONE, shapes::CAT), (shapes::TWO, shapes::BIRD)].map(|(kid, beast)| Cast { kid: Skeleton::load(kid), beast: Skeleton::load(beast) });
     let mut app = App {
         animators: std::array::from_fn(|i| Animator::new(&casts[i])),
         casts,
+        // `--wand`로 시작하면 갈아입는 모습부터 보여 준다.
+        forms: if wand.is_some() { Default::default() } else { std::array::from_fn(|i| Form::wearing(world.heroes[i].weapon)) },
+        front: title::scenery(),
         window: None,
         renderer: None,
         pads,

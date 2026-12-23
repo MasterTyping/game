@@ -31,20 +31,23 @@ const CLOCK: Speaker = Speaker::Boss(Place::Clock);
 pub(crate) const ENTER: &[Line] = &[
     say(Speaker::Two, "우아, 온통 톱니바퀴야! 바닥까지 째깍째깍 움직여."),
     say(Speaker::One, "움직이는 발판은 가까이 올 때까지 기다렸다가 타자. 톱니에는 닿지 말고!"),
-    say(Speaker::Shadow, "어서 와. 이 탑의 시간은 내가 쥐고 있지. 늦으면 기다려 주지 않아."),
-    smile(Speaker::One, "괜찮아. 지각이라면 내가 전문이거든!"),
+    say(Speaker::Shadow, "왜 이제 왔어! 아, 아니, 기다린 건 아니야. 이 탑의 불은 째깍이 꽉 쥐고 있다고!"),
+    smile(Speaker::One, "방금 기다렸다고 한 거지? 참 이상한 도둑이네."),
 ];
 pub(crate) const BOSS: &[Line] = &[
     say(CLOCK, "째깍! 개굴! 약속 시간보다 삼 초 늦었어. 지각생은 납작하게 눌러 주지!"),
-    say(Speaker::One, "등에 태엽이 달린 두꺼비잖아! 저렇게 뛰면 금방 풀릴 텐데?"),
-    say(Speaker::Two, "맞아, 태엽이 다 풀려서 어지러워할 때를 노리자!"),
+    say(CLOCK, "화로의 불을 꿀꺽 삼켜서 힘이 펄펄 난다고. 불 꺼지니까 바람은 불지 마, 개굴!"),
+    say(Speaker::Two, "바람에 약하다고 자기 입으로 말했어!"),
+    say(Speaker::One, "등에 태엽도 달렸네! 다 풀려서 어지러워할 때를 노리자."),
     say(CLOCK, "개, 개굴? 그건 비밀이었는데!"),
 ];
 pub(crate) const WON: &[Line] = &[
     say(CLOCK, "째... 깍... 태엽이 다 풀렸다. 이제야 좀 쉬겠네, 개굴."),
-    smile(Speaker::Two, "푹 자. 알람은 꺼 둘게. 어, 자석 대롱이다!"),
-    smile(CLOCK, "쇠로 된 건 뭐든 끌어당겨. 내 태엽만 빼고 마음껏 써!"),
-    say(Speaker::One, "이걸로 막힌 쇠문도 치울 수 있겠다."),
+    smile(CLOCK, "불은 가져가. 도둑님이 조용한 건 싫다고 해서 밤새 째깍거리느라 졸렸거든."),
+    smile(Speaker::One, "불꽃이 따뜻한 옷이 됐어! 불의 대롱이면 막힌 쇠문도 녹이겠다."),
+    say(Speaker::Princess, "불빛에 실어 말할게. 나는 성 꼭대기, 가장 큰 유리구슬 안에 있어."),
+    smile(Speaker::Two, "공주님이 어디 있는지 알았어!"),
+    say(Speaker::One, "꼭 데리러 갈게. 조금만 기다려!"),
 ];
 
 pub(crate) fn level() -> Level {
@@ -65,14 +68,14 @@ pub(crate) fn level() -> Level {
     l.mover(v(39.8, -0.6, 0.0), v(39.8, 1.4, 0.0), wide(3.6), 4.0, 0.0);
     // 씨앗을 키워야 오르는 선반
     l.wall(v(40.5, 7.6, -DEPTH), v(46.4, 8.1, -4.2), Look::Prop);
-    l.seal(v(42.7, 2.9, -3.4), v(44.9, 3.6, -1.2), Element::Root);
+    l.seal(v(42.7, 2.9, -3.4), v(44.9, 3.6, -1.2), Element::Water);
 
     // 톱니 골목: 아래는 쓸고 지나가는 톱니, 위는 난간 길
     l.wall(v(51.5, 3.6, -DEPTH), v(67.5, 4.2, -4.0), Look::Prop);
     for x in [56.5, 62.5] {
         l.wall(v(x - 0.4, 0.0, -DEPTH), v(x + 0.4, 3.6, -4.0), Look::Prop);
     }
-    l.seal(v(56.9, 0.0, -4.7), v(62.1, 3.6, -4.1), Element::Gust);
+    l.seal(v(56.9, 0.0, -4.7), v(62.1, 3.6, -4.1), Element::Wind);
 
     // 시계추 탑: 승강기, 쉼터, 톱니가 지키는 비스듬한 승강기
     l.mover(v(76.0, 0.3, 1.0), v(76.0, REST + 0.1, 1.0), wide(3.6), 7.0, 0.0);
@@ -444,7 +447,7 @@ fn together(w: &World, i: usize, p: &Player, f: &Floor, shoot: bool) -> (Vec3, b
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rpg::{GUST, ROOT};
+    use crate::rpg::{GUST, TIDE};
 
     fn clock(players: usize) -> World {
         let mut w = World::new(level());
@@ -512,7 +515,7 @@ mod tests {
     #[test]
     fn seals_hide_reachable_coins() {
         let up = |t: u32, first: u32| t >= first && t != first + 27;
-        for (weapon, start, coin) in [(ROOT, Vec3::new(40.0, 3.0, -2.3), Vec3::new(42.9, 8.8, -5.5)), (GUST, Vec3::new(59.0, 0.5, 0.0), Vec3::new(59.3, 0.7, -5.8))] {
+        for (weapon, start, coin) in [(TIDE, Vec3::new(40.0, 3.0, -2.3), Vec3::new(42.9, 8.8, -5.5)), (GUST, Vec3::new(59.0, 0.5, 0.0), Vec3::new(59.3, 0.7, -5.8))] {
             for owned in [false, true] {
                 let mut w = clock(1);
                 w.level.enemies.clear();
@@ -521,7 +524,7 @@ mod tests {
                     w.party.own(weapon);
                     w.heroes[0].weapon = weapon;
                 }
-                let root = weapon == ROOT;
+                let root = weapon == TIDE;
                 // 씨앗은 멀리서 뛰며 맞힌다.
                 let p = w.players[0].as_mut().unwrap();
                 (p.pos, p.facing) = (start, if root { Vec3::X } else { Vec3::NEG_Z });

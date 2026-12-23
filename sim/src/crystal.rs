@@ -10,27 +10,33 @@ use crate::boss::{Arena, Boss};
 use crate::castle::{DEPTH, Floor, Place, Wind, sees_enemy, walk};
 use crate::level::{Block, EnemyKind, Hook, Lesson, Level, Look, Sign, SwitchKind};
 use crate::rpg::Element;
-use crate::story::Speaker::{Boss as Queen, Keeper, One, Shadow, Two};
+use crate::story::Speaker::{Boss as Queen, Keeper, One, Princess, Shadow, Two};
 use crate::story::{Line, say, smile};
 use crate::{Input, RADIUS, World};
 
 pub(crate) const ENTER: &[Line] = &[
     smile(One, "우아, 온실 안이 온통 반짝반짝해! 꽃까지 수정으로 되어 있어."),
-    say(Two, "저 통통한 새싹 좀 봐. 방울을 맞으면 쑥 자랄 것 같지 않아?"),
-    say(Keeper, "새싹은 금방 다시 움츠러드니 서둘러 타렴! 길을 막은 수정은 힘껏 돌진하면 깨진단다."),
+    say(Keeper, "물의 원소가 붙들려서 그렇단다. 새싹은 방울을 맞히면 쑥 자라니까 타고 가렴!"),
+    say(Two, "저 통통한 새싹 말이지? 정말 쑥 자랄 것 같아!"),
+    say(Keeper, "금방 움츠러드니 서두르렴! 길을 막은 수정은 힘껏 돌진하면 깨진단다."),
     smile(One, "새싹 엘리베이터라니, 이건 꼭 타 봐야 해!"),
 ];
 pub(crate) const BOSS: &[Line] = &[
-    say(Queen(Place::Crystal), "어머, 거울 닦으러 온 아이들이니? 이 온실에서 가장 반짝이는 건 바로 나, 반짝이란다!"),
+    say(Queen(Place::Crystal), "어머, 거울 닦으러 왔니? 이 온실에서 가장 반짝이는 건 바로 나, 반짝이란다!"),
     say(Two, "말하면서도 거울만 보고 있어..."),
-    say(One, "우리는 바람을 찾으러 왔어. 거울은 그다음에 닦아 줄게!"),
-    say(Queen(Place::Crystal), "내 쇠 왕관에 지문이라도 묻혀 봐. 수정 비를 흠뻑 맞게 해 줄 테니까!"),
+    say(One, "물의 원소를 찾으러 왔어. 꽃들이 목말라서 다 굳어 버렸잖아!"),
+    say(Queen(Place::Crystal), "물은 내 거울이야! 쇠 왕관에 지문이라도 묻히면 수정 비를 흠뻑 맞게 해 줄 테다!"),
+    smile(One, "쇠 왕관이라... 불에는 금방 녹겠는걸?"),
 ];
 pub(crate) const WON: &[Line] = &[
-    say(Queen(Place::Crystal), "내 왕관이... 어라? 왕관이 없으니까 목이 하나도 안 아프네?"),
-    smile(One, "왕관이 없어도 충분히 반짝거려!"),
-    smile(Queen(Place::Crystal), "정말? 그럼 이 뿌리 대롱을 가져가렴. 씨앗에 불면 어디서든 발판이 자란단다."),
-    say(Shadow, "...꽃 한 송이도 제대로 못 지키다니. 꼭대기에서 기다리마."),
+    say(Queen(Place::Crystal), "내 쇠 왕관이... 어라? 쇠 왕관이 없으니까 목이 하나도 안 아프네?"),
+    smile(One, "작은 수정 왕관만으로도 충분히 반짝거려!"),
+    smile(Queen(Place::Crystal), "정말? 그럼 물을 돌려줄게. 물의 대롱을 씨앗에 불면 어디서든 발판이 자란단다."),
+    smile(One, "찰랑찰랑, 물방울 옷이 됐어!"),
+    say(Princess, "물소리에 실어 말할게. 있잖아, 그 도둑은 밤마다 혼자 울어."),
+    say(Two, "울어? 원소를 다 훔쳐 간 도둑이?"),
+    say(One, "나쁜 도둑인 줄만 알았는데... 만나서 직접 물어봐야겠어."),
+    say(Shadow, "...누, 누가 운다고 그래! 꼭대기에는 오지 마!"),
 ];
 
 const WIND: usize = 0;
@@ -97,7 +103,7 @@ pub(crate) fn level() -> Level {
     l.wall(v(38.4, 0.0, -DEPTH), v(38.8, 3.0, -4.2), Look::Prop);
     l.wall(v(41.0, 0.0, -DEPTH), v(41.4, 3.0, -4.2), Look::Prop);
     l.wall(v(38.4, 3.0, -DEPTH), v(41.4, 3.5, -4.2), Look::Prop);
-    l.seal(v(38.8, 0.0, -4.7), v(41.0, 3.0, -4.3), Element::Magnet);
+    l.seal(v(38.8, 0.0, -4.7), v(41.0, 3.0, -4.3), Element::Fire);
     // 수련 연못: 자란 새싹에서만 닿는 선반
     l.wall(v(51.0, 6.5, -DEPTH), v(56.5, 7.0, -4.6), Look::Prop);
     // 덩굴 탑: 꼭대기의 커튼을 깨고 뛰어내린다
@@ -400,7 +406,7 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rpg::MAGNET;
+    use crate::rpg::FLAME;
     use std::f32::consts::TAU;
 
     fn greenhouse(players: usize) -> World {
@@ -456,7 +462,7 @@ mod tests {
 
     #[test]
     fn magnet_opens_the_iron_door_and_its_treasure_can_be_taken() {
-        for (weapon, taken) in [(0, 0), (MAGNET, 6)] {
+        for (weapon, taken) in [(0, 0), (FLAME, 6)] {
             let mut w = greenhouse(1);
             w.party.own(weapon);
             w.heroes[0].weapon = weapon;

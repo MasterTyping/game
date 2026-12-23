@@ -39,8 +39,10 @@ pub enum Effect {
     Gate,
     Hook,
     Transform,
+    /// 원소의 옷으로 갈아입는다. 원소를 벗으면 `None`이다.
+    Element(Option<sim::rpg::Element>),
     Land,
-    /// 말소리 한 음절. 1P, 2P, 상점 두더지, 바람 도둑, 보스 순서다.
+    /// 말소리 한 음절. 1P, 2P, 상점 두더지, 원소 도둑, 보스, 공주 순서다.
     Talk(usize),
     Select,
     BossAppear,
@@ -50,11 +52,13 @@ pub enum Effect {
 }
 
 use Effect::*;
+use sim::rpg::Element::*;
 
-const EFFECTS: [Effect; 36] = [
+const EFFECTS: [Effect; 42] = [
     Jump, DoubleJump, Dash, Shoot(0), Shoot(1), Shoot(2), Shoot(3), Shoot(4), Shoot(5), Shoot(6), Shoot(7), Pop, Hit,
     Weak, Hurt, Heal, Coin, Key, Buy, Save, LevelUp, Switch, Gate, Hook, Transform, Land, Talk(0), Talk(1), Talk(2),
-    Talk(3), Talk(4), Select, BossAppear, Fanfare, Faint, Portal,
+    Talk(3), Talk(4), Talk(5), Select, BossAppear, Fanfare, Faint, Portal, Element(None), Element(Some(Earth)),
+    Element(Some(Wind)), Element(Some(Fire)), Element(Some(Water)),
 ];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -783,6 +787,37 @@ fn recipe(effect: Effect) -> (f32, Vec<Note>) {
             notes.extend([n(&WIND, 0.0, 0.3, 2000.0, 16000.0, 0.5), n(&BLOOP, 0.0, 0.3, 300.0, 1200.0, 0.4)]);
             (0.45, notes)
         }
+        Element(element) => {
+            // 앞의 0.6초는 빛이 차오르고, 새 옷이 나타나는 0.65초쯤에 화음이 터진다.
+            let (climb, chord, own) = match element {
+                None => return (0.35, [tune(&BELL, 0.09, 0.5, "c6 g5 e5 c5 -"), vec![n(&WIND, 0.0, 0.5, 6000.0, 1500.0, 0.3)]].concat()),
+                Some(Earth) => ("c4 e4 g4 c5 e5 g5 a5 b5", ["c4", "g4", "e5", "c6"], vec![
+                    n(&TIMPANI, 0.0, 0.2, 70.0, 55.0, 1.1), n(&TIMPANI, 0.3, 0.2, 80.0, 60.0, 1.0), n(&TIMPANI, 0.66, 0.4, 98.0, 49.0, 1.6),
+                    n(&WIND, 0.0, 0.6, 180.0, 420.0, 1.0), n(&WOOD, 0.45, 0.04, 500.0, 420.0, 0.7), n(&WOOD, 0.55, 0.04, 700.0, 600.0, 0.7),
+                ]),
+                Some(Wind) => ("d5 f#5 a5 d6 e6 f#6 a6 b6", ["d5", "a5", "f#6", "d7"], vec![
+                    n(&WIND, 0.0, 0.6, 900.0, 14000.0, 1.0), n(&WIND, 0.62, 0.7, 12000.0, 1500.0, 0.8), n(&FLUTE, 0.1, 0.5, 440.0, 1175.0, 0.4),
+                ]),
+                Some(Fire) => ("e4 g#4 b4 e5 f#5 g#5 b5 d#6", ["e4", "b4", "g#5", "e6"], vec![
+                    n(&WIND, 0.0, 0.65, 250.0, 5000.0, 1.0), n(&HISS, 0.64, 0.3, 9000.0, 1200.0, 0.9), n(&TIMPANI, 0.64, 0.3, 120.0, 50.0, 1.4),
+                    n(&HISS, 0.15, 0.03, 9000.0, 5000.0, 0.5), n(&HISS, 0.27, 0.03, 12000.0, 6000.0, 0.5), n(&HISS, 0.42, 0.03, 8000.0, 5000.0, 0.5),
+                ]),
+                Some(Water) => ("f5 a5 c6 f6 g6 a6 c7 e7", ["f4", "c5", "a5", "f6"], vec![
+                    n(&BLOOP, 0.0, 0.08, 300.0, 900.0, 0.7), n(&BLOOP, 0.16, 0.08, 400.0, 1200.0, 0.7), n(&BLOOP, 0.34, 0.08, 350.0, 1100.0, 0.7),
+                    n(&BLOOP, 0.5, 0.1, 500.0, 1700.0, 0.7), n(&WIND, 0.6, 0.7, 7000.0, 900.0, 0.9),
+                ]),
+            };
+            let mut notes = tune(&BELL, 0.08, 0.45, climb);
+            notes.extend(own);
+            for (i, note) in chord.into_iter().enumerate() {
+                let held = format!("{note} - - -");
+                for (voice, gain) in [(&HORN, 0.3), (&STRINGS, 0.25), (&BELL, 0.4)] {
+                    // 낮은 음부터 살짝 굴려 울린다.
+                    notes.extend(tune(voice, 0.17, gain, &held).into_iter().map(|n| Note { at: n.at + 0.65 + i as f32 * 0.03, ..n }));
+                }
+            }
+            (0.5, notes)
+        }
         Land => (0.3, vec![n(&DRUM, 0.0, 0.07, 170.0, 70.0, 1.0), n(&HISS, 0.0, 0.03, 4000.0, 2000.0, 0.4)]),
         Talk(who) => {
             let notes = match who {
@@ -790,6 +825,7 @@ fn recipe(effect: Effect) -> (f32, Vec<Note>) {
                 1 => vec![n(&FLUTE, 0.0, 0.045, 720.0, 640.0, 1.0)],
                 2 => vec![n(&REED, 0.0, 0.06, 210.0, 180.0, 1.0)],
                 3 => vec![n(&HISS, 0.0, 0.05, 3000.0, 5000.0, 0.4), n(&SQUARE, 0.0, 0.05, 330.0, 290.0, 0.8)],
+                5 => vec![n(&FLUTE, 0.0, 0.05, 880.0, 990.0, 0.9)],
                 _ => vec![n(&HORN, 0.0, 0.07, 130.0, 105.0, 1.0)],
             };
             (0.25, notes)

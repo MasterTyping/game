@@ -7,62 +7,67 @@ use sim::rpg::{Element, Event, Hero, STATS, WEAPONS, Ware};
 use sim::story::Speaker;
 use sim::{Choice, DT, MENU, World};
 
-use crate::Device;
+use crate::{Device, forms, ring, title};
 use crate::render::view_rects;
 use crate::settings::{STEPS, Settings};
 use crate::ui::{Align, Icon, Skin, Ui, project, whole};
 
-/// 머그샷. 순서는 아래 번호와 같아야 한다.
-pub const PICTURES: [&[u8]; 19] = [
-    include_bytes!("../assets/portraits/one.png"),
-    include_bytes!("../assets/portraits/one_happy.png"),
-    include_bytes!("../assets/portraits/two.png"),
-    include_bytes!("../assets/portraits/two_happy.png"),
-    include_bytes!("../assets/portraits/keeper.png"),
-    include_bytes!("../assets/portraits/keeper_happy.png"),
-    include_bytes!("../assets/portraits/shadow.png"),
-    include_bytes!("../assets/portraits/cat.png"),
-    include_bytes!("../assets/portraits/bird.png"),
-    include_bytes!("../assets/portraits/one_hurt.png"),
-    include_bytes!("../assets/portraits/two_hurt.png"),
-    include_bytes!("../assets/portraits/palang.png"),
-    include_bytes!("../assets/portraits/palang_happy.png"),
-    include_bytes!("../assets/portraits/toad.png"),
-    include_bytes!("../assets/portraits/toad_happy.png"),
-    include_bytes!("../assets/portraits/queen.png"),
-    include_bytes!("../assets/portraits/queen_happy.png"),
-    include_bytes!("../assets/portraits/cloud.png"),
-    include_bytes!("../assets/portraits/cloud_happy.png"),
-];
-pub const CAT: usize = 7;
-const HURT: usize = 9;
+macro_rules! faces {
+    ($($name:literal)*) => { [$(include_bytes!(concat!("../assets/portraits/", $name, ".png"))),*] };
+}
+
+/// 머그샷. 앞의 서른 장은 사람마다 원소 다섯(없음, 흙, 바람, 불, 물)에 표정 셋(보통, 웃음, 아픔)이다.
+pub const PICTURES: [&[u8]; 45] = faces!(
+    "one" "one_happy" "one_hurt" "one_earth" "one_earth_happy" "one_earth_hurt" "one_wind" "one_wind_happy" "one_wind_hurt"
+    "one_fire" "one_fire_happy" "one_fire_hurt" "one_water" "one_water_happy" "one_water_hurt"
+    "two" "two_happy" "two_hurt" "two_earth" "two_earth_happy" "two_earth_hurt" "two_wind" "two_wind_happy" "two_wind_hurt"
+    "two_fire" "two_fire_happy" "two_fire_hurt" "two_water" "two_water_happy" "two_water_hurt"
+    "cat" "bird" "shadow" "princess" "princess_happy" "keeper" "keeper_happy" "palang" "palang_happy"
+    "toad" "toad_happy" "queen" "queen_happy" "cloud" "cloud_happy"
+);
+pub const CAT: usize = 30;
+const SHADOW: usize = 32;
+const PRINCESS: usize = 33;
+const KEEPER: usize = 35;
+const PALANG: usize = 37;
+const TOAD: usize = 39;
+const QUEEN: usize = 41;
+const CLOUD: usize = 43;
 
 // shortcut: 제목이 정해지지 않아 임시로 붙였다, 정하면 저장 폴더 이름과 함께 바꾼다
-pub const TITLE: &str = "바람의 성";
-const COLORS: [u32; 2] = [0xffb52e, 0x4fc3ff];
-const INK: u32 = 0x2b2438;
-const CREAM: u32 = 0xfff8ea;
-const GOLD: u32 = 0xffc928;
-const RED: u32 = 0xf0405a;
-const GREEN: u32 = 0x46c56a;
+pub const TITLE: &str = "원소의 성";
+pub(crate) const COLORS: [u32; 2] = [0xffb52e, 0x4fc3ff];
+pub(crate) const INK: u32 = 0x2b2438;
+pub(crate) const CREAM: u32 = 0xfff8ea;
+pub(crate) const GOLD: u32 = 0xffc928;
+pub(crate) const RED: u32 = 0xf0405a;
+pub(crate) const GREEN: u32 = 0x46c56a;
 
-fn rgba(rgb: u32, alpha: f32) -> Vec4 {
+pub(crate) fn rgba(rgb: u32, alpha: f32) -> Vec4 {
     Vec3::from([16, 8, 0].map(|shift| (rgb >> shift & 255) as f32 / 255.0)).extend(alpha)
 }
 
 /// 1280×720을 기준으로 한 크기에 곱할 값.
-fn scale(ui: &Ui) -> f32 {
+pub(crate) fn scale(ui: &Ui) -> f32 {
     (ui.size.x / 1280.0).min(ui.size.y / 720.0).max(0.5)
 }
 
 /// 도트 `n`픽셀짜리 틀의 테두리 폭. `Ui`가 도트를 정수배로 그리므로 같은 규칙으로 맞춘다.
-fn dots(n: f32, scale: f32) -> f32 {
+pub(crate) fn dots(n: f32, scale: f32) -> f32 {
     n * whole(scale)
 }
 
-/// 나무 틀에 넣은 머그샷. `at`과 `size`는 그림의 자리이고 틀은 그 바깥에 두른다.
-fn portrait(ui: &mut Ui, picture: usize, at: Vec2, size: f32, art: f32) {
+/// 원소의 옷을 입은 얼굴과 그 원소의 색. `mood`는 0 보통, 1 웃음, 2 아픔이다.
+fn face(element: Option<Element>, i: usize, mood: usize) -> (usize, u32) {
+    (i * 15 + element.map_or(0, |e| e as usize + 1) * 3 + mood, forms::color(element))
+}
+
+/// 나무 틀에 넣은 머그샷과 뒤에 까는 색. `at`과 `size`는 그림의 자리이고 틀은 그 바깥에 두른다.
+fn portrait(ui: &mut Ui, (picture, back): (usize, u32), at: Vec2, size: f32, art: f32) {
     let edge = dots(6.0, art);
+    let shade = |light: f32| (rgba(back, 1.0) * light).with_w(1.0);
+    ui.rect(at, Vec2::splat(size), shade(0.5), 0.0);
+    ui.rect(at + size * 0.04, Vec2::splat(size * 0.92), shade(0.92), size);
     ui.picture(picture, at, Vec2::splat(size), 0.0, Vec4::ONE);
     ui.frame(Skin::Slot, at.round() - edge, Vec2::splat(size.round() + edge * 2.0), art, Vec4::ONE);
 }
@@ -74,6 +79,8 @@ pub struct Screen<'a> {
     pub settings: &'a Settings,
     /// 시작 화면에서도 흐르는 초.
     pub clock: f32,
+    /// 두 사람이 지금 입고 있는 원소의 옷.
+    pub worn: [Option<Element>; 2],
 }
 
 /// 화면마다 눈과 바라보는 곳은 `Frame::views`와 같다.
@@ -90,7 +97,14 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Vec3, Vec3)], t: f32, devices:
             && world.talk.is_none()
             && world.menu.is_none()
         {
-            offer(ui, world, i, devices[i], at, size, k);
+            if let Some(p) = world.players[i].as_ref().filter(|p| p.ring > 0)
+                && let Some(body) = spot(p.prev_pos.lerp(p.pos, t) + Vec3::Y * 0.5)
+            {
+                ring::draw(ui, world, i, body, (at, size), t, k);
+            } else {
+                // 고리의 이름표와 같은 자리에 뜬다.
+                offer(ui, world, i, devices[i], at, size, k);
+            }
         }
     }
     if views.len() == 2 {
@@ -98,7 +112,7 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Vec3, Vec3)], t: f32, devices:
         ui.rect(middle, Vec2::new(4.0 * k, ui.size.y), rgba(INK, 1.0), 0.0);
     }
     for &i in players.iter().filter(|_| !hidden) {
-        status(ui, world, i, beasts[i], devices[i], k);
+        status(ui, world, i, app.worn[i], beasts[i], devices[i], k);
     }
     match &world.level.floor {
         _ if players.is_empty() || hidden => {}
@@ -111,11 +125,11 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Vec3, Vec3)], t: f32, devices:
         None => progress(ui, world, k),
     }
     if world.talk.is_some() {
-        talk(ui, world, devices, k);
+        talk(ui, world, app.worn, devices, k);
     } else if world.menu.is_some() {
         menu(ui, world, devices, app.settings, k);
     } else if players.is_empty() {
-        opening(ui, app.saved, world.sure[0], app.clock, k);
+        title::opening(ui, app.saved, world.sure[0], app.clock, k);
     } else if let Some(time) = world.finished.filter(|_| world.place() == Place::Heart) {
         credits(ui, world, world.since(time), k);
     } else {
@@ -156,7 +170,7 @@ fn notices(ui: &mut Ui, world: &World, t: f32, k: f32, spot: impl Fn(Vec3) -> Op
 }
 
 /// 밝은 배경 위에서도 읽히게 어두운 테두리를 두른다.
-fn outlined(ui: &mut Ui, text: &str, at: Vec2, size: f32, color: Vec4, align: Align) -> f32 {
+pub(crate) fn outlined(ui: &mut Ui, text: &str, at: Vec2, size: f32, color: Vec4, align: Align) -> f32 {
     let far = size * 0.06;
     for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
         ui.text(text, at + Vec2::new(x, y) * far, size, rgba(INK, color.w), align);
@@ -165,7 +179,8 @@ fn outlined(ui: &mut Ui, text: &str, at: Vec2, size: f32, color: Vec4, align: Al
 }
 
 /// 1P는 왼쪽 위, 2P는 오른쪽 위.
-fn status(ui: &mut Ui, world: &World, i: usize, beast: bool, device: Option<Device>, k: f32) {
+#[allow(clippy::too_many_arguments)]
+fn status(ui: &mut Ui, world: &World, i: usize, worn: Option<Element>, beast: bool, device: Option<Device>, k: f32) {
     let hero: &Hero = &world.heroes[i];
     let art = 2.0 * k;
     let size = Vec2::new(356.0, 112.0) * k;
@@ -173,14 +188,9 @@ fn status(ui: &mut Ui, world: &World, i: usize, beast: bool, device: Option<Devi
     let at = Vec2::new(x, 12.0 * k);
     ui.frame(Skin::Wood, at, size, art, Vec4::ONE);
     let part = hero.hp / hero.max_hp();
-    let picture = if beast {
-        CAT + i
-    } else if part <= 0.25 {
-        HURT + i
-    } else {
-        i * 2
-    };
-    portrait(ui, picture, at + 18.0 * k, 76.0 * k, art);
+    let (picture, back) = face(worn, i, if part <= 0.25 { 2 } else { 0 });
+    // 동물 그림에는 원소의 옷이 없으므로 옷을 입었으면 얼굴을 그대로 둔다.
+    portrait(ui, (if beast && worn.is_none() { CAT + i } else { picture }, back), at + 18.0 * k, 76.0 * k, art);
 
     let left = at + Vec2::new(116.0, 0.0) * k;
     let cream = rgba(CREAM, 1.0);
@@ -209,20 +219,20 @@ fn status(ui: &mut Ui, world: &World, i: usize, beast: bool, device: Option<Devi
     ui.icon(wand(hero.weapon), left + Vec2::new(-2.0, 70.0) * k, dots(16.0, art), Vec4::ONE);
     ui.text(WEAPONS[hero.weapon].name, left + Vec2::new(36.0, 77.0) * k, 18.0 * k, cream, Align::Left);
     if world.party.weapons.len() > 1 {
-        ui.text(&format!("{} 교체", buttons(device).swap), left + Vec2::new(220.0, 77.0) * k, 16.0 * k, rgba(GOLD, 1.0), Align::Right);
+        ui.text(&format!("{} 바꾸기", buttons(device).swap), left + Vec2::new(220.0, 77.0) * k, 16.0 * k, rgba(GOLD, 1.0), Align::Right);
     }
 }
 
-fn wand(weapon: usize) -> Icon {
+pub(crate) fn wand(weapon: usize) -> Icon {
     [
         Icon::WandPlain,
         Icon::WandFan,
-        Icon::WandGiant,
+        Icon::WandEarth,
         Icon::WandHopper,
         Icon::WandStar,
-        Icon::WandGust,
-        Icon::WandMagnet,
-        Icon::WandRoot,
+        Icon::WandWind,
+        Icon::WandFire,
+        Icon::WandWater,
     ][weapon]
 }
 
@@ -290,6 +300,7 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, k: f32) {
         _ if floor.key.is_some() => "열쇠를 찾자",
         Some(b) if b.hp > 0.0 && !b.awake => "오른쪽 끝으로 가자",
         Some(b) if b.hp > 0.0 => "보스를 이기자",
+        Some(_) if floor.place == Place::Heart => "공주님에게 가자",
         Some(_) => "출구로 가자",
         None => floor.place.name(),
     };
@@ -304,16 +315,11 @@ fn rival(ui: &mut Ui, world: &World, boss: &Boss, k: f32) {
     ui.gauge(at, size, boss.hp / boss.max, rgba(if boss.shield > 0 { 0xb9a8e0 } else { RED }, 1.0), 2.0 * k);
     // 막대 위에 따로 두면 아래쪽에 선 사람을 가린다.
     outlined(ui, boss.name(), at + Vec2::new(size.x / 2.0, 4.0 * k), 18.0 * k, rgba(CREAM, 1.0), Align::Center);
-    // 아직 없는 바람을 알려 주면 찾아 헤맨다.
+    // 아직 없는 원소를 알려 주면 찾아 헤맨다.
     if !world.party.weapons.iter().any(|&w| WEAPONS[w].bubble.element == Some(boss.weakness())) {
         return;
     }
-    let weak = match boss.weakness() {
-        Element::Gust => "돌풍",
-        Element::Magnet => "자석",
-        Element::Root => "뿌리",
-    };
-    outlined(ui, &format!("약점 {weak}"), at + Vec2::new(size.x + 14.0 * k, 4.0 * k), 17.0 * k, rgba(CREAM, 1.0), Align::Left);
+    outlined(ui, &format!("약점 {}", forms::name(boss.weakness())), at + Vec2::new(size.x + 14.0 * k, 4.0 * k), 17.0 * k, rgba(forms::color(Some(boss.weakness())), 1.0), Align::Left);
 }
 
 /// 시험 코스는 길이 하나라 어디까지 왔는지만 보여 준다.
@@ -344,7 +350,7 @@ fn offer(ui: &mut Ui, world: &World, i: usize, device: Option<Device>, at: Vec2,
     if let Some(door) = floor.door(p.pos) {
         let open = door.to.open(&world.party);
         let about = if !open {
-            "세 층의 바람을 모두 되찾아야 열린다"
+            "바람, 불, 물의 원소를 모두 되찾아야 열린다"
         } else if world.solo() {
             "안으로 들어간다"
         } else {
@@ -378,15 +384,15 @@ fn card(ui: &mut Ui, name: &str, about: &str, call: &str, good: bool, at: Vec2, 
     ui.text(call, at + Vec2::new(432.0, 24.0) * k, 20.0 * k, rgba(if good { 0x2f9e44 } else { 0xd9303c }, 1.0), Align::Right);
 }
 
-struct Buttons {
-    jump: &'static str,
-    special: &'static str,
-    dash: &'static str,
-    swap: &'static str,
-    menu: &'static str,
+pub(crate) struct Buttons {
+    pub jump: &'static str,
+    pub special: &'static str,
+    pub dash: &'static str,
+    pub swap: &'static str,
+    pub menu: &'static str,
 }
 
-fn buttons(device: Option<Device>) -> Buttons {
+pub(crate) fn buttons(device: Option<Device>) -> Buttons {
     match device {
         Some(Device::Pad(_)) => Buttons { jump: "A", special: "B", dash: "RB", swap: "Y", menu: "Start" },
         Some(Device::Keyboard(1)) => Buttons { jump: "Enter", special: "/", dash: ",", swap: ";", menu: "Backspace" },
@@ -395,35 +401,37 @@ fn buttons(device: Option<Device>) -> Buttons {
 }
 
 /// 리본에 얹은 제목. `at`은 리본 위쪽 가운데다.
-fn title(ui: &mut Ui, text: &str, at: Vec2, size: f32, least: f32, k: f32) {
+pub(crate) fn title(ui: &mut Ui, text: &str, at: Vec2, size: f32, least: f32, k: f32) {
     let wide = (ui.width(text, size) + dots(64.0, 2.0 * k)).max(least);
     ui.ribbon(at - Vec2::X * wide / 2.0, wide, 2.0 * k);
     let middle = at + Vec2::Y * (dots(15.0, 2.0 * k) - size * 0.55);
     outlined(ui, text, middle, size, rgba(CREAM, 1.0), Align::Center);
 }
 
-fn talk(ui: &mut Ui, world: &World, devices: [Option<Device>; 2], k: f32) {
-    let Some(talk) = &world.talk else { return };
+fn talk(ui: &mut Ui, world: &World, worn: [Option<Element>; 2], devices: [Option<Device>; 2], k: f32) {
+    let Some(talk) = world.talk.as_ref().filter(|t| t.wait == 0) else { return };
     let line = talk.line();
+    let mood = usize::from(line.happy);
     let (name, picture) = match line.who {
-        Speaker::One => ("1P", 0),
-        Speaker::Two => ("2P", 2),
-        Speaker::Keeper => ("모리", 4),
-        Speaker::Shadow => ("???", 6),
-        Speaker::Boss(Place::Garden) => ("팔랑", 11),
-        Speaker::Boss(Place::Clock) => ("째깍", 13),
-        Speaker::Boss(Place::Crystal) => ("반짝", 15),
+        Speaker::One => ("1P", face(worn[0], 0, mood)),
+        Speaker::Two => ("2P", face(worn[1], 1, mood)),
+        Speaker::Keeper => ("모리", (KEEPER + mood, 0xf0a878)),
+        Speaker::Shadow => ("???", (SHADOW, 0x8f86c8)),
+        Speaker::Princess => ("아리 공주", (PRINCESS + mood, 0xa8dcff)),
+        Speaker::Boss(Place::Garden) => ("팔랑", (PALANG + mood, forms::color(Some(Element::Wind)))),
+        Speaker::Boss(Place::Clock) => ("째깍", (TOAD + mood, forms::color(Some(Element::Fire)))),
+        Speaker::Boss(Place::Crystal) => ("반짝", (QUEEN + mood, forms::color(Some(Element::Water)))),
         // 이기기 전에는 두건 속을 보여 주지 않는다.
-        Speaker::Boss(_) if world.level.floor.as_ref().and_then(|f| f.boss.as_ref()).is_some_and(|b| b.hp > 0.0) => ("바람 도둑", 6),
-        Speaker::Boss(_) => ("바람 도둑", 17),
+        Speaker::Boss(_) if world.level.floor.as_ref().and_then(|f| f.boss.as_ref()).is_some_and(|b| b.hp > 0.0) => ("원소 도둑", (SHADOW, 0x8f86c8)),
+        Speaker::Boss(_) => ("꼬마 구름", (CLOUD + mood, 0x8fb4f0)),
     };
     let size = Vec2::new(1040.0, 196.0) * k;
     let at = Vec2::new((ui.size.x - size.x) / 2.0, ui.size.y - size.y - 24.0 * k);
     ui.frame(Skin::Paper, at, size, 3.0 * k, Vec4::ONE);
     // 머그샷은 상자보다 조금 크게 두어 튀어나와 보인다.
-    portrait(ui, picture + usize::from(line.happy && picture != 6), at + Vec2::new(38.0, -38.0) * k, 192.0 * k, 3.0 * k);
+    portrait(ui, picture, at + Vec2::new(38.0, -38.0) * k, 192.0 * k, 3.0 * k);
     let text = at + Vec2::new(256.0, 0.0) * k;
-    title(ui, name, text + Vec2::new(90.0, -34.0) * k, 24.0 * k, 180.0 * k, k);
+    title(ui, name, text + Vec2::new(108.0, -34.0) * k, 24.0 * k, 180.0 * k, k);
     ui.wrapped(line.text, text + Vec2::new(8.0, 44.0) * k, 730.0 * k, 28.0 * k, rgba(INK, 1.0), talk.shown());
     if talk.typed() {
         let blink = if talk.ticks / 20 % 2 == 0 { 0.75 } else { 0.4 };
@@ -445,7 +453,7 @@ fn menu(ui: &mut Ui, world: &World, devices: [Option<Device>; 2], settings: &Set
         let hero = &world.heroes[i];
         let at = Vec2::new(left + (size.x + gap) * n as f32, (ui.size.y - size.y) / 2.0);
         ui.frame(Skin::Paper, at, size, 3.0 * k, Vec4::ONE);
-        portrait(ui, i * 2 + usize::from(hero.points > 0), at + Vec2::new(38.0, 38.0) * k, 80.0 * k, 2.0 * k);
+        portrait(ui, face(WEAPONS[hero.weapon].bubble.element, i, usize::from(hero.points > 0)), at + Vec2::new(38.0, 38.0) * k, 80.0 * k, 2.0 * k);
         ui.text(&format!("{}P  레벨 {}", i + 1, world.party.level), at + Vec2::new(142.0, 30.0) * k, 28.0 * k, rgba(INK, 1.0), Align::Left);
         ui.text(&format!("성장 점수 {}", hero.points), at + Vec2::new(142.0, 66.0) * k, 20.0 * k, rgba(0xb07600, 1.0), Align::Left);
         let weapon = &WEAPONS[hero.weapon];
@@ -505,36 +513,6 @@ fn row(world: &World, settings: &Settings, i: usize, choice: Choice) -> (Icon, &
     }
 }
 
-/// 게임 이름과 시작하는 방법.
-fn opening(ui: &mut Ui, saved: bool, sure: bool, time: f32, k: f32) {
-    let middle = ui.size.x / 2.0;
-    ui.rect(Vec2::ZERO, ui.size, rgba(INK, 0.22), 0.0);
-    // 글자마다 다르게 떠다니는 큰 제목
-    let letters: Vec<char> = TITLE.chars().collect();
-    let size = 112.0 * k;
-    let wide = ui.width(TITLE, size);
-    let mut x = middle - wide / 2.0;
-    for (n, c) in letters.iter().enumerate() {
-        let letter = c.to_string();
-        let lift = (time * 1.8 + n as f32 * 0.8).sin() * 7.0 * k;
-        let color = [GOLD, 0xff9f6a, 0x8fe3ff, 0xa6e86a][n % 4];
-        let at = Vec2::new(x, 118.0 * k + lift);
-        ui.text(&letter, at + Vec2::splat(6.0 * k), size, rgba(INK, 0.5), Align::Left);
-        x += outlined(ui, &letter, at, size, rgba(color, 1.0), Align::Left);
-    }
-    title(ui, "비눗방울과 두 아이의 모험", Vec2::new(middle, 262.0 * k), 24.0 * k, 420.0 * k, k);
-    let size = Vec2::new(620.0, 190.0) * k;
-    let at = Vec2::new(middle - size.x / 2.0, 430.0 * k);
-    ui.frame(Skin::Paper, at, size, 3.0 * k, Vec4::ONE);
-    let blink = 0.65 + (time * 4.0).sin() * 0.35;
-    let start = if saved { "점프를 눌러 이어하기" } else { "점프를 눌러 시작" };
-    ui.text(start, at + Vec2::new(310.0, 34.0) * k, 34.0 * k, rgba(INK, blink), Align::Center);
-    ui.text("1P Space   2P Enter   패드 A", at + Vec2::new(310.0, 84.0) * k, 20.0 * k, rgba(INK, 0.85), Align::Center);
-    ui.text("혼자서도 되고, 언제든 둘이 할 수 있다", at + Vec2::new(310.0, 112.0) * k, 17.0 * k, rgba(INK, 0.7), Align::Center);
-    let other = if sure { "한 번 더 누르면 지금까지의 기록을 치우고 처음부터 한다" } else if saved { "N / 패드 Y: 새로 시작   Esc: 끝내기" } else { "Esc: 끝내기" };
-    ui.text(other, at + Vec2::new(310.0, 142.0) * k, 17.0 * k, rgba(0x9a4b12, 1.0), Align::Center);
-}
-
 /// 마지막 층을 깬 뒤 올라가는 이름들.
 fn credits(ui: &mut Ui, world: &World, seconds: f32, k: f32) {
     ui.rect(Vec2::ZERO, ui.size, rgba(INK, (seconds * 0.4).min(0.72)), 0.0);
@@ -542,7 +520,7 @@ fn credits(ui: &mut Ui, world: &World, seconds: f32, k: f32) {
     let time = format!("걸린 시간 {}   레벨 {}   기절 {}번", clock(world.tick - (seconds / DT).round() as u32), world.party.level, world.faints);
     let lines: [(&str, f32, u32); 17] = [
         (TITLE, 72.0, GOLD),
-        ("바람이 성으로 돌아왔다", 28.0, CREAM),
+        ("성은 다시 떠올랐고, 창가에는 새 친구가 앉았다", 28.0, CREAM),
         (&time, 22.0, CREAM),
         ("", 40.0, CREAM),
         ("모형과 동작", 22.0, GOLD),
@@ -591,4 +569,23 @@ fn banner(ui: &mut Ui, world: &World, players: &[usize], devices: [Option<Device
     ui.frame(Skin::Paper, at, size, 3.0 * k, Vec4::ONE);
     title(ui, &text, at + Vec2::new(280.0, -22.0) * k, 32.0 * k, 440.0 * k, k);
     ui.text(&about, at + Vec2::new(280.0, 66.0) * k, 22.0 * k, rgba(INK, 0.8), Align::Center);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_worn_element_has_its_own_picture() {
+        let mut seen = std::collections::HashSet::new();
+        for i in 0..2 {
+            for weapon in [0, sim::rpg::BOULDER, sim::rpg::GUST, sim::rpg::FLAME, sim::rpg::TIDE] {
+                (0..3).for_each(|mood| assert!(seen.insert(face(WEAPONS[weapon].bubble.element, i, mood).0)));
+            }
+        }
+        assert_eq!((seen.len(), seen.iter().max()), (CAT, Some(&(CAT - 1))));
+        for png in PICTURES {
+            assert_eq!(image::load_from_memory(png).unwrap().into_rgba8().dimensions(), (512, 512));
+        }
+    }
 }

@@ -16,5 +16,4 @@
 ## 글꼴과 머그샷
 
 - `fonts/NanumSquareRoundEB.ttf`: 나눔스퀘어라운드, © 2017 NAVER Corporation. `fonts/LICENSE.txt`는 이 PC의 Debian 꾸러미에 든 SIL OFL 1.1이다. 글꼴 파일 자체에는 라이선스 표시가 없으므로 출시 전에 네이버 글꼴 페이지에서 확인한다.
-- `portraits/one*.png`, `two*.png`, `cat.png`, `bird.png`: 위의 캐릭터 모형을 `portraits.py`로 그린 밑그림에 `pixel_faces.py`로 표정과 도트를 새로 찍었다. 옷과 털은 모형에서 왔으므로 각 모형의 출처와 조건을 그대로 따른다.
-- `portraits/keeper*.png`, `shadow.png`, `palang*.png`, `toad*.png`, `queen*.png`, `cloud*.png`: `portraits.py`와 `pixel_faces.py`에서 직접 만들었다.
+- `portraits/*.png`: `faces.py`가 처음부터 직접 그린다. 외부 그림을 쓰지 않았다.

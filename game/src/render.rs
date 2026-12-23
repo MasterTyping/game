@@ -24,6 +24,20 @@ pub const WOOD: u32 = 6;
 pub const STONE: u32 = 7;
 pub const CLIFF: u32 = 8;
 pub const BUBBLE: u32 = 9;
+/// 원소의 옷을 입는 캐릭터. `Instance::form`에 옷과 연출의 진행을 담는다.
+pub const HERO: u32 = 10;
+pub const FLAME: u32 = 11;
+// 여기부터는 빛이다. 깊이를 적지 않고 앞뒤 면을 모두 그린다. 색의 w는 세기다.
+/// 몸을 부풀린 껍질.
+pub const AURA: u32 = 12;
+pub const RIBBON: u32 = 13;
+pub const PILLAR: u32 = 14;
+/// 윗면에 그리는 마법진.
+pub const RUNE: u32 = 15;
+/// 늘 카메라를 보는 작은 그림.
+pub const SPRITE: u32 = 16;
+/// 얇고 비치는 것. 물의 지느러미와 바람의 목도리다.
+pub const FIN: u32 = 17;
 
 /// 해가 있는 방향.
 const SUN: Vec3 = Vec3::new(0.42, 0.80, 0.43);
@@ -44,7 +58,7 @@ const MAX_BONES: usize = 256;
 // shortcut: 넘치는 화면 요소는 그리지 않는다, 글자가 잘리면 버퍼를 늘린다
 const MAX_QUADS: usize = 8192;
 /// 화면 요소로 쓰는 그림의 한 변(픽셀).
-const PICTURE_SIZE: u32 = 256;
+const PICTURE_SIZE: u32 = 512;
 /// 틀과 아이콘. 그림 묶음의 맨 앞에 넣는다.
 const SKIN: &[u8] = include_bytes!("../assets/skin.png");
 
@@ -56,9 +70,17 @@ pub struct Instance {
     pub material: u32,
     /// `Frame::bones`에서 이 도형의 첫 뼈가 있는 자리 + 1. 0이면 뼈가 없다.
     pub bones: u32,
+    /// `HERO`부터의 재질이 쓰는 값. `forms::pack`이 만든다.
+    pub form: u32,
     /// `Shape`를 숫자로 바꾼 값. 셰이더는 쓰지 않는다.
     pub shape: u32,
-    pub pad: u32,
+}
+
+impl Instance {
+    /// 그리는 순서. 불투명한 것은 도형끼리 모으고, 반투명한 것과 빛은 넣은 순서대로 뒤에 그린다.
+    pub fn order(&self) -> (u32, u32) {
+        if self.material >= AURA { (2, 0) } else if self.color.w < 1.0 { (1, 0) } else { (0, self.shape) }
+    }
 }
 
 #[repr(C)]
@@ -90,6 +112,8 @@ struct View {
     shadow: TextureView,
     shadow_group: BindGroup,
     main_group: BindGroup,
+    clear_group: BindGroup,
+    light_group: BindGroup,
 }
 
 pub struct Renderer {
@@ -99,6 +123,8 @@ pub struct Renderer {
     queue: Queue,
     config: SurfaceConfiguration,
     pipeline: RenderPipeline,
+    clear_pipeline: RenderPipeline,
+    light_pipeline: RenderPipeline,
     shadow_pipeline: RenderPipeline,
     views: [View; 2],
     vertices: Buffer,
@@ -169,7 +195,7 @@ impl Renderer {
                 step_mode: VertexStepMode::Instance,
                 attributes: &vertex_attr_array![
                     2 => Float32x4, 3 => Float32x4, 4 => Float32x4, 5 => Float32x4,
-                    6 => Float32x4, 7 => Uint32, 13 => Uint32
+                    6 => Float32x4, 7 => Uint32, 13 => Uint32, 14 => Uint32
                 ],
             }),
         ];
@@ -196,7 +222,7 @@ impl Renderer {
             multiview_mask: None,
             cache: None,
         });
-        let pipeline = device.create_render_pipeline(&RenderPipelineDescriptor {
+        let scene_pipeline = |fragment, primitive, depth_write, blend| device.create_render_pipeline(&RenderPipelineDescriptor {
             label: None,
             layout: None,
             vertex: VertexState {
@@ -205,10 +231,10 @@ impl Renderer {
                 compilation_options: Default::default(),
                 buffers: &vertex_buffers,
             },
-            primitive: PrimitiveState::default(),
+            primitive,
             depth_stencil: Some(DepthStencilState {
                 format: DEPTH,
-                depth_write_enabled: Some(true),
+                depth_write_enabled: Some(depth_write),
                 depth_compare: Some(CompareFunction::Less),
                 stencil: Default::default(),
                 bias: Default::default(),
@@ -216,17 +242,22 @@ impl Renderer {
             multisample: MultisampleState { count: SAMPLES, ..Default::default() },
             fragment: Some(FragmentState {
                 module: &shader,
-                entry_point: None,
+                entry_point: Some(fragment),
                 compilation_options: Default::default(),
                 targets: &[Some(ColorTargetState {
                     format: config.format,
-                    blend: Some(BlendState::ALPHA_BLENDING),
+                    blend: Some(blend),
                     write_mask: ColorWrites::ALL,
                 })],
             }),
             multiview_mask: None,
             cache: None,
         });
+        let pipeline = scene_pipeline("fs", PrimitiveState::default(), true, BlendState::ALPHA_BLENDING);
+        // 비눗방울 뒤의 옷과 빛이 지워지지 않게 깊이를 남기지 않는다.
+        let clear_pipeline = scene_pipeline("fs", PrimitiveState::default(), false, BlendState::ALPHA_BLENDING);
+        // 알파를 미리 곱한 색이라 빛나는 것과 가리는 것을 한 번에 그린다.
+        let light_pipeline = scene_pipeline("fs_light", PrimitiveState::default(), false, BlendState::PREMULTIPLIED_ALPHA_BLENDING);
         let buffer = |size: usize, usage| {
             device.create_buffer(&BufferDescriptor {
                 label: None,
@@ -269,7 +300,7 @@ impl Renderer {
                     BindGroupEntry { binding: 5, resource: bones.as_entire_binding() },
                 ],
             });
-            let main_group = device.create_bind_group(&BindGroupDescriptor {
+            let main_group = |pipeline: &RenderPipeline| device.create_bind_group(&BindGroupDescriptor {
                 label: None,
                 layout: &pipeline.get_bind_group_layout(0),
                 entries: &[
@@ -281,7 +312,17 @@ impl Renderer {
                     BindGroupEntry { binding: 5, resource: bones.as_entire_binding() },
                 ],
             });
-            View { scene, shadow, shadow_group, main_group }
+            let light_group = device.create_bind_group(&BindGroupDescriptor {
+                label: None,
+                layout: &light_pipeline.get_bind_group_layout(0),
+                entries: &[
+                    BindGroupEntry { binding: 0, resource: scene.as_entire_binding() },
+                    BindGroupEntry { binding: 5, resource: bones.as_entire_binding() },
+                ],
+            });
+            let clear_group = main_group(&clear_pipeline);
+            let main_group = main_group(&pipeline);
+            View { scene, shadow, shadow_group, main_group, clear_group, light_group }
         });
         let (color, depth) = targets(&device, &config);
 
@@ -335,7 +376,8 @@ impl Renderer {
             .chain(pictures)
             .map(|png| {
                 let picture = image::load_from_memory(png).expect("그림을 읽을 수 없습니다");
-                picture.resize_exact(PICTURE_SIZE, PICTURE_SIZE, image::imageops::FilterType::Triangle).into_rgba8()
+                // 머그샷은 이미 이 크기이고, 화면 틀의 도트는 번지지 않게 키워야 한다.
+                picture.resize_exact(PICTURE_SIZE, PICTURE_SIZE, image::imageops::FilterType::Nearest).into_rgba8()
             })
             .collect();
         let pictures = upload(&device, &queue, pictures, PICTURE_SIZE);
@@ -365,6 +407,8 @@ impl Renderer {
             queue,
             config,
             pipeline,
+            clear_pipeline,
+            light_pipeline,
             shadow_pipeline,
             views,
             vertices,
@@ -481,7 +525,8 @@ impl Renderer {
         self.queue.write_buffer(&self.instances, 0, bytemuck::cast_slice(instances));
 
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        let solid = instances.partition_point(|i| i.color.w >= 1.0);
+        let solid = instances.partition_point(|i| i.order().0 == 0);
+        let lights = instances.partition_point(|i| i.order().0 < 2);
         for (view, &(eye, target)) in self.views.iter().zip(views) {
             let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
                 depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
@@ -493,7 +538,7 @@ impl Renderer {
             });
             pass.set_pipeline(&self.shadow_pipeline);
             pass.set_bind_group(0, &view.shadow_group, &[]);
-            self.draw_shapes(&mut pass, &instances[..solid], sun_view(eye, target));
+            self.draw_shapes(&mut pass, instances, 0..solid, sun_view(eye, target));
         }
         {
             let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
@@ -513,11 +558,18 @@ impl Renderer {
                 }),
                 ..Default::default()
             });
-            pass.set_pipeline(&self.pipeline);
             for ((view, (at, size)), &(eye, target)) in self.views.iter().zip(rects).zip(views) {
                 pass.set_viewport(at.x, at.y, size.x, size.y, 0.0, 1.0);
+                let lens = view_proj(eye, target, size);
+                pass.set_pipeline(&self.pipeline);
                 pass.set_bind_group(0, &view.main_group, &[]);
-                self.draw_shapes(&mut pass, instances, view_proj(eye, target, size));
+                self.draw_shapes(&mut pass, instances, 0..solid, lens);
+                pass.set_pipeline(&self.clear_pipeline);
+                pass.set_bind_group(0, &view.clear_group, &[]);
+                self.draw_shapes(&mut pass, instances, solid..lights, lens);
+                pass.set_pipeline(&self.light_pipeline);
+                pass.set_bind_group(0, &view.light_group, &[]);
+                self.draw_shapes(&mut pass, instances, lights..instances.len(), lens);
             }
         }
         self.draw_ui(&mut encoder, screen, &ui[..ui.len().min(MAX_QUADS)]);
@@ -552,16 +604,16 @@ impl Renderer {
         pass.draw(0..4, 0..quads.len() as u32);
     }
 
-    /// `lens`에 비치는 것만 그린다.
-    fn draw_shapes(&self, pass: &mut RenderPass, instances: &[Instance], lens: Mat4) {
+    /// `range`에서 `lens`에 비치는 것만 그린다.
+    fn draw_shapes(&self, pass: &mut RenderPass, instances: &[Instance], range: Range<usize>, lens: Mat4) {
         let planes = planes(lens);
         let seen: Vec<bool> = instances.iter().map(|i| visible(&planes, i)).collect();
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.set_vertex_buffer(1, self.instances.slice(..));
-        let mut start = 0;
-        while start < instances.len() {
+        let mut start = range.start;
+        while start < range.end {
             let same = |i: &usize| instances[*i].shape == instances[start].shape && seen[*i] == seen[start];
-            let end = (start..instances.len()).take_while(same).last().map_or(start, |i| i + 1);
+            let end = (start..range.end).take_while(same).last().map_or(start, |i| i + 1);
             if seen[start] {
                 pass.draw(self.shapes[instances[start].shape as usize].clone(), start as u32..end as u32);
             }

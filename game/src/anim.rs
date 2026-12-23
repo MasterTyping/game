@@ -138,6 +138,11 @@ impl Skeleton {
         Self { joints, motions }
     }
 
+    /// `Look::bones`에서 그 뼈의 자리.
+    pub fn joint(&self, name: &str) -> usize {
+        self.joints.iter().position(|j| j.name == name).expect("없는 뼈")
+    }
+
     fn length(&self, clip: Clip) -> f32 {
         self.motions[clip as usize].length
     }

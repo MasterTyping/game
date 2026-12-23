@@ -7,7 +7,7 @@ use glam::Vec3;
 use crate::boss::{Arena, Boss};
 use crate::castle::{DEPTH, DOOR_HEIGHT, Floor, Good, Place, Wind, sees_enemy, walk};
 use crate::level::{EnemyKind, Lesson, Level, Look, Sign, SwitchKind};
-use crate::rpg::{Element, FAN, GIANT, HOPPER, STAR, Ware};
+use crate::rpg::{Element, FAN, BOULDER, HOPPER, STAR, Ware};
 use crate::{Input, World};
 
 /// 2단 점프로는 닿지 않는 높이.
@@ -36,8 +36,8 @@ pub(crate) fn level() -> Level {
     l.wall(v(13.5, 4.0, -DEPTH), v(19.5, 4.5, -3.5), Look::Prop);
     l.wall(v(34.0, LEDGE - 0.5, -DEPTH), v(40.5, LEDGE, -3.0), Look::Prop);
 
-    // 다른 바람을 얻고 돌아오면 열 수 있는 선반 밑. 위로 타고 오르지 못하게 선반까지 막는다.
-    for (west, east, front, top, element) in [(13.5, 20.0, -4.2, 4.0, Element::Gust), (34.0, 41.0, -3.6, LEDGE - 0.5, Element::Magnet)] {
+    // 다른 원소를 얻고 돌아오면 열 수 있는 선반 밑. 위로 타고 오르지 못하게 선반까지 막는다.
+    for (west, east, front, top, element) in [(13.5, 20.0, -4.2, 4.0, Element::Wind), (34.0, 41.0, -3.6, LEDGE - 0.5, Element::Fire)] {
         l.wall(v(west, 0.0, -DEPTH), v(west + 0.5, top, front), Look::Prop);
         l.wall(v(east - 0.5, 0.0, -DEPTH), v(east, top, front), Look::Prop);
         l.seal(v(west + 0.5, 0.0, front - 0.6), v(east - 0.5, top, front), element);
@@ -83,7 +83,7 @@ pub(crate) fn level() -> Level {
         key: Some(v(38.0, LEDGE + 1.0, -5.0)),
         goods: stall([(Ware::Lens, 5), (Ware::Boots, 10), (Ware::Weapon(FAN), 6), (Ware::Weapon(HOPPER), 8)]),
         rest: Some(0),
-        finds: vec![(v(18.6, 5.2, -5.0), GIANT), (v(53.0, 8.0, -4.0), STAR)],
+        finds: vec![(v(18.6, 5.2, -5.0), BOULDER), (v(53.0, 8.0, -4.0), STAR)],
         winds: vec![Wind { pos: v(29.0, 0.0, 2.0), radius: 2.0, height: 12.0, group: Some(WIND), on: false }],
         camps: vec![v(-1.8, 0.0, 3.2), v(2.5, 0.0, -3.0), v(22.2, 0.0, -3.0), v(43.2, 0.0, -3.0), v(58.5, 0.0, -4.0)],
         boss: Some(Boss::new(Place::Garden, v(76.0, 1.8, 0.0), 1.5, 550.0)),
@@ -228,7 +228,7 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
 mod tests {
     use super::*;
     use crate::castle::BOUNTY;
-    use crate::rpg::{GUST, MAGNET};
+    use crate::rpg::{GUST, FLAME};
     use crate::story::Scene;
 
     fn garden(players: usize) -> World {
@@ -364,13 +364,26 @@ mod tests {
         w.step([Input::default(), Input { special: true, ..Default::default() }]);
         assert_eq!((w.heroes[1].weapon, w.heroes[0].weapon), (FAN, 0));
         put(&mut w, 0, 18.6, 5.0, -5.0);
-        assert_eq!(w.heroes[0].weapon, GIANT);
+        assert_eq!(w.heroes[0].weapon, BOULDER);
         // 무기는 함께 쓰므로 상대가 구한 것으로도 바꿀 수 있다.
         w.step([Input { swap: true, ..Default::default() }, Input::default()]);
         assert_eq!(w.heroes[0].weapon, 0);
         wait(&mut w, 1);
         w.step([Input { swap: true, ..Default::default() }, Input::default()]);
         assert_eq!(w.heroes[0].weapon, FAN);
+    }
+
+    #[test]
+    fn first_earth_explains_the_clothes_once() {
+        let mut w = World::new(level());
+        w.story = true;
+        w.join(0);
+        put(&mut w, 0, 18.6, 5.0, -5.0);
+        assert_eq!((w.heroes[0].weapon, w.talk.take().map(|t| t.scene)), (BOULDER, Some(Scene::Earth)));
+        wait(&mut w, 1);
+        assert_eq!(w.talk.take().map(|t| t.scene), Some(Scene::Start));
+        wait(&mut w, 5);
+        assert!(w.talk.is_none());
     }
 
     #[test]
@@ -405,7 +418,7 @@ mod tests {
             w.talk = None;
             lines
         };
-        assert_eq!(skip(&mut w), 8);
+        assert_eq!(skip(&mut w), 16);
         w.level.floor_mut().key = None;
         put(&mut w, 0, -5.0, 0.5, 0.0);
         for scene in [Scene::Key, Scene::Shop] {
@@ -435,7 +448,7 @@ mod tests {
     /// 막힌 선반 밑은 맞는 대롱으로만 열리고, 열면 동전을 주울 수 있다.
     #[test]
     fn sealed_shelves_need_the_right_wind() {
-        for (x, z, right, wrong) in [(16.5, -2.6, GUST, MAGNET), (37.5, -2.0, MAGNET, GUST)] {
+        for (x, z, right, wrong) in [(16.5, -2.6, GUST, FLAME), (37.5, -2.0, FLAME, GUST)] {
             let mut w = World::new(level());
             w.join(0);
             w.level.enemies.clear();

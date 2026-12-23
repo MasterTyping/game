@@ -1,54 +1,59 @@
 //! 꼭대기 "성의 심장".
 //!
-//! 먹구름 문 | 유리구슬 회랑 | 태엽 다리 | 두 탑 | 세 바람의 자물쇠 | 폭풍 | 바람 도둑의 무대
+//! 먹구름 문 | 유리구슬 회랑 | 태엽 다리 | 두 탑 | 세 원소의 자물쇠 | 폭풍 | 원소 도둑의 무대
 
 use glam::{Quat, Vec2, Vec3};
 
 use crate::boss::{Arena, Boss};
 use crate::castle::{Blade, DEPTH, DOOR_HEIGHT, Floor, Place, WALL_HEIGHT, Wind, sees_enemy, walk};
 use crate::level::{Block, EnemyKind, Gate, Hook, Level, Look, Switch, SwitchKind};
-use crate::rpg::{Element, GUST, MAGNET, ROOT};
-use crate::story::Speaker::{self, Keeper, One, Shadow, Two};
+use crate::rpg::{BOULDER, Element, FLAME, GUST, TIDE};
+use crate::story::Speaker::{self, Keeper, One, Princess, Shadow, Two};
 use crate::story::{Line, say, smile};
 use crate::{Input, RADIUS, World};
 
 const THIEF: Speaker = Speaker::Boss(Place::Heart);
 
 pub(crate) const ENTER: &[Line] = &[
-    say(One, "하늘이 온통 보랏빛이야. 유리구슬 안에서 바람이 빙글빙글 돌고 있어!"),
-    say(Two, "정원에서 사라진 바람들이야. 꽁꽁 갇혀서 나오질 못하나 봐."),
-    say(Keeper, "얘들아, 아래층에서 외치는 모리다! 먹구름은 돌풍, 쇠문은 자석, 씨앗은 뿌리 대롱이야. 바꿔 가며 불어!"),
+    say(One, "유리구슬마다 원소 조각이 갇혀 있어! 되찾은 게 전부가 아니었구나."),
+    say(Princess, "나 여기 있어! 성이 많이 가라앉았어. 발밑을 조심해서 올라와!"),
+    say(Keeper, "아래층에서 외치는 모리다! 먹구름은 바람, 쇠문은 불, 씨앗은 물의 대롱이야. 바꿔 가며 불어!"),
     say(Shadow, "...정말 여기까지 왔네. 돌아가. 혼자 있고 싶단 말이야."),
+    say(Two, "밤마다 운다면서, 정말 혼자 있고 싶어?"),
     smile(One, "그런 것치고는 꽤 반가운 목소리인데?"),
 ];
 
 pub(crate) const BOSS: &[Line] = &[
-    say(THIEF, "가까이 오지 마! 바람은 다 내 거야. 바람 소리라도 있어야 덜 조용하단 말이야."),
-    say(Two, "조용한 게 싫은 거야? 도둑치고는 이상한 말을 하네."),
-    say(One, "바람을 가둬 두면 정원도 탑도 온실도 멈춰 버려. 이제 돌려줘!"),
-    say(THIEF, "싫어! 전부 날려 버릴 테야!"),
+    say(THIEF, "가까이 오지 마! 공주님을 데리고 가 버릴 거잖아!"),
+    say(Two, "혼자 남는 게 싫어서 가둔 거야?"),
+    say(One, "가둬 두면 공주님은 노래할 수 없어. 성도 떨어지고 있다고!"),
+    say(THIEF, "싫어! 아무도 못 가! 전부 날려 버릴 테야!"),
     smile(One, "좋아, 간다! 도둑이 모습을 바꾸면 대롱도 바꿔 보자."),
 ];
 
 pub(crate) const WON: &[Line] = &[
     say(THIEF, "으앙, 두건이 날아가 버렸어. 보지 마! 나 이렇게 조그맣단 말이야."),
     say(One, "어? 무서운 도둑이 아니라 꼬마 구름이잖아!"),
-    say(Two, "이 넓은 성에 내내 혼자 있었던 거야?"),
-    say(THIEF, "다들 바람만 찾고 나는 안 찾았어. 바람을 다 가지면 누가 와 줄 줄 알았어."),
-    smile(One, "그래서 이렇게 왔잖아. 저기 빛나는 문까지 같이 가자."),
+    say(THIEF, "밤마다 창밖에서 공주님 노래를 들었어. 노래가 끝나면 다시 나 혼자였어."),
+    say(THIEF, "원소도 공주님도 곁에 두면 안 외로울 줄 알았는데... 노래가 뚝 그쳤어."),
+    say(Two, "그래서 밤마다 울었구나."),
+    say(Princess, "창문을 두드리지 그랬니. 그랬으면 같이 불렀을 텐데."),
+    smile(One, "이제부터 그러면 되지! 빛나는 문까지 같이 가서 공주님을 꺼내 주자."),
 ];
 
 pub(crate) const ENDING: &[Line] = &[
-    smile(THIEF, "자, 유리구슬을 전부 열었어. 바람들아, 훨훨 날아가!"),
-    smile(One, "들려? 아래층에서 바람개비가 돌기 시작했어."),
-    smile(Two, "이 바람이면 구름 끝까지도 날 수 있겠다!"),
+    say(THIEF, "유리구슬을 열었어. 공주님, 가둬서 미안해. 다들 정말 미안해."),
+    smile(Princess, "아, 시원한 바깥 공기! 구해 줘서 고마워. 원소들아, 이제 집에 가자!"),
+    smile(One, "들려? 바람개비가 돌고, 화로가 타닥거리고, 온실에 물이 흘러!"),
+    smile(Two, "성이 떠오른다! 구름보다 높이 올라가고 있어!"),
     smile(Keeper, "아이고, 내 밀짚모자! 모자가 날아가는데 이렇게 기쁘기는 처음이네."),
-    say(THIEF, "저기... 바람을 훔쳐서 미안해. 나는 이제 가야 하지?"),
-    smile(One, "가긴 어딜 가? 숨바꼭질은 친구가 많아야 재미있는데."),
+    say(THIEF, "저기... 그럼 나는 이제 가야 하지?"),
+    smile(Princess, "가긴 어딜 가니? 오늘 노래는 창밖 말고 내 옆자리에서 들으렴."),
+    smile(One, "노래가 끝나면 숨바꼭질하자! 숨바꼭질은 친구가 많아야 재미있거든."),
     smile(Two, "그럼 내가 먼저 숨는다! 백까지 세야 해!"),
     smile(Keeper, "놀다가 배고프면 상점으로 오너라. 커다란 수박을 잘라 놓으마."),
     smile(THIEF, "응! 나, 친구랑 노는 거 처음이야!"),
-    smile(One, "그럼 센다. 하나, 둘, 셋!"),
+    smile(Princess, "첫 곡은 새 친구를 위한 노래야. 하나, 둘, 셋!"),
 ];
 
 const EDGES: [f32; 8] = [-6.0, 18.0, 47.0, 73.0, 100.0, 128.0, 157.0, 184.0];
@@ -74,7 +79,7 @@ pub(crate) fn level() -> Level {
     colonnade(&mut l);
 
     // 먹구름 문. 씨앗 둘을 키우면 숨은 다락에 오른다.
-    l.seal(v(17.3, 0.0, -2.0), v(18.7, DOOR_HEIGHT, 2.0), Element::Gust);
+    l.seal(v(17.3, 0.0, -2.0), v(18.7, DOOR_HEIGHT, 2.0), Element::Wind);
     l.wall(v(9.6, LOFT - 0.6, -DEPTH), v(15.4, LOFT, -3.8), Look::Prop);
     seed(&mut l, v(4.8, 1.35, -4.8));
     seed(&mut l, v(7.6, 3.55, -4.8));
@@ -93,9 +98,9 @@ pub(crate) fn level() -> Level {
     l.wall(v(57.0, 0.8, 3.0), v(61.0, 45.0, DEPTH), Look::Unseen);
     l.mover(v(54.8, 0.3, 0.6), v(54.8, 6.0, 0.6), Vec2::splat(3.2), 7.0, 0.0);
     l.mover(v(52.4, 0.3, -4.6), v(55.0, 6.0, -4.6), Vec2::splat(2.6), 7.0, 0.5);
-    l.seal(v(72.3, 0.0, -2.0), v(73.7, DOOR_HEIGHT, 2.0), Element::Magnet);
+    l.seal(v(72.3, 0.0, -2.0), v(73.7, DOOR_HEIGHT, 2.0), Element::Fire);
     // 쇠상자 속에 동전이 숨어 있다.
-    l.seal(v(69.4, 0.0, -6.6), v(71.6, 2.2, -4.4), Element::Magnet);
+    l.seal(v(69.4, 0.0, -6.6), v(71.6, 2.2, -4.4), Element::Fire);
 
     // 두 탑. 1P는 새싹으로, 2P는 상자가 켠 바람으로 올라 함께 밟는다.
     l.wall(v(78.0, 0.0, -DEPTH), v(82.0, LOW_TOWER, -3.0), Look::Prop);
@@ -108,16 +113,16 @@ pub(crate) fn level() -> Level {
     l.switches.push(Switch { kind: SwitchKind::Plate, group: TOWERS, pos: v(94.0, HIGH_TOWER, -5.0), solo_pos, on_until: 0, order: None });
     l.shut(100.0, TOWERS);
 
-    // 세 바람의 자물쇠. 막 너머의 문을 서로 열어 준다.
+    // 세 원소의 자물쇠. 막 너머의 문을 서로 열어 준다.
     l.wall(v(104.0, 0.0, -0.1), v(120.0, WALL_HEIGHT, 0.1), Look::Barrier);
     l.wall(v(104.0, WALL_HEIGHT, -0.1), v(120.0, 45.0, 0.1), Look::Unseen);
     for x in [108.0, 118.0] {
         lane_doors(&mut l, x);
     }
-    l.seal(v(107.4, 0.0, -5.0), v(108.6, DOOR_HEIGHT, -2.0), Element::Gust);
+    l.seal(v(107.4, 0.0, -5.0), v(108.6, DOOR_HEIGHT, -2.0), Element::Wind);
     lane_gate(&mut l, 108.0, 1.5, SOUTH);
     lane_gate(&mut l, 118.0, -5.0, NORTH);
-    l.seal(v(117.4, 0.0, 1.5), v(118.6, DOOR_HEIGHT, 4.5), Element::Magnet);
+    l.seal(v(117.4, 0.0, 1.5), v(118.6, DOOR_HEIGHT, 4.5), Element::Fire);
     l.wall(v(110.0, SHELF - 0.6, -DEPTH), v(116.6, SHELF, -4.4), Look::Prop);
     seed(&mut l, v(111.0, 1.35, -2.4));
     seed(&mut l, v(114.2, 3.55, -2.4));
@@ -228,7 +233,7 @@ fn colonnade(l: &mut Level) {
 
 /// 윗면 가운데가 `top`인 발판으로 자랄 씨앗.
 fn seed(l: &mut Level, top: Vec3) {
-    l.seal(top - Vec3::new(1.2, 0.7, 1.2), top + Vec3::new(1.2, 0.0, 1.2), Element::Root);
+    l.seal(top - Vec3::new(1.2, 0.7, 1.2), top + Vec3::new(1.2, 0.0, 1.2), Element::Water);
 }
 
 /// 막으로 나뉜 두 길을 가로막는 벽. 남쪽은 카메라를 가리지 않게 낮다.
@@ -256,7 +261,7 @@ fn lane_gate(l: &mut Level, x: f32, z: f32, group: usize) {
     l.gates.push(Gate { group, block, closed, open, t: 0.0, latch: true, from: x - 0.5, to: x + 0.5, lane: 0.0 });
 }
 
-/// 바람 도둑의 동작. 십의 자리가 단계이고 그림도 이 번호를 본다.
+/// 원소 도둑의 동작. 십의 자리가 단계이고 그림도 이 번호를 본다.
 pub mod act {
     /// 단계가 시작될 때 모습을 바꾼다. 이때는 다치지 않는다.
     pub const CHANGE: u32 = 0;
@@ -286,7 +291,7 @@ pub fn stage(b: &Boss) -> u32 {
 
 /// 단계마다 약점이 바뀐다.
 pub(crate) fn weakness(b: &Boss) -> Element {
-    [Element::Gust, Element::Magnet, Element::Root][stage(b) as usize]
+    [Element::Wind, Element::Fire, Element::Water][stage(b) as usize]
 }
 
 pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
@@ -457,13 +462,14 @@ fn unseal(w: &World, i: usize, element: Element, at: Vec3, from: Vec3) -> Option
     w.level.blocks.iter().find(|b| b.look == Look::Sealed(element) && b.half.y > 0.0 && b.center.distance(at) < 1.0)?;
     let (stick, aimed) = line_up(w, i, from, at);
     let weapon = match element {
-        Element::Gust => GUST,
-        Element::Magnet => MAGNET,
-        Element::Root => ROOT,
+        Element::Earth => BOULDER,
+        Element::Wind => GUST,
+        Element::Fire => FLAME,
+        Element::Water => TIDE,
     };
     let ready = w.heroes[i].weapon == weapon;
     // 씨앗은 작아서 같은 높이까지 뛰어올라 쏜다.
-    let level = element != Element::Root || (at.y - p.pos.y).abs() < 0.6;
+    let level = element != Element::Water || (at.y - p.pos.y).abs() < 0.6;
     Some(Input {
         stick,
         jump: aimed && ready && if p.ground.is_some() { !level } else { p.vel.y > 0.0 },
@@ -490,7 +496,7 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
     };
     let east = v(182.0, 0.0, side);
     match floor.room(at) {
-        0 => unseal(w, i, Element::Gust, v(18.0, 2.25, 0.0), v(13.0, 0.0, side)).unwrap_or(shooting(east)),
+        0 => unseal(w, i, Element::Wind, v(18.0, 2.25, 0.0), v(13.0, 0.0, side)).unwrap_or(shooting(east)),
         1 => {
             let lit = w.level.switches[0].on_until > 0;
             if at.x < 41.5 && (lit || i == 1) {
@@ -525,7 +531,7 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
             let waiting = feet > DAM - 0.1 && at.x < 58.2 && p.ground.is_some();
             if waiting && !clear(1, v(59.0, DAM + 0.5, at.z)) { shooting(v(57.6, 0.0, 0.6)) } else { leap(w, i, v(69.5, 0.0, side)) }
         }
-        2 => unseal(w, i, Element::Magnet, v(73.0, 2.25, 0.0), v(69.6, 0.0, side)).unwrap_or(shooting(east)),
+        2 => unseal(w, i, Element::Fire, v(73.0, 2.25, 0.0), v(69.6, 0.0, side)).unwrap_or(shooting(east)),
         3 if !open(TOWERS) => towers(w, i, floor),
         4 if at.x < 118.8 => lanes(w, i, open(SOUTH), open(NORTH)),
         5 if at.x < 140.6 => {
@@ -542,7 +548,7 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
             }
         }
         _ => {
-            let swap = w.heroes[i].weapon != MAGNET && w.party.weapons.contains(&MAGNET) && press;
+            let swap = w.heroes[i].weapon != FLAME && w.party.weapons.contains(&FLAME) && press;
             Input { swap, ..shooting(east) }
         }
     }
@@ -609,7 +615,7 @@ fn lanes(w: &World, i: usize, south: bool, north: bool) -> Input {
         if at.x < 104.0 && at.z > -1.0 {
             return go(v(102.6, 0.0, -3.5));
         }
-        if let Some(input) = unseal(w, i, Element::Gust, door, v(104.6, 0.0, -3.5)) {
+        if let Some(input) = unseal(w, i, Element::Wind, door, v(104.6, 0.0, -3.5)) {
             return input;
         }
         if at.x < 109.0 {
@@ -617,7 +623,7 @@ fn lanes(w: &World, i: usize, south: bool, north: bool) -> Input {
         }
         let (low, high) = (v(111.0, 1.35, -2.4), v(114.2, 3.55, -2.4));
         let middle = Vec3::Y * 0.35;
-        if let Some(input) = unseal(w, i, Element::Root, low - middle, v(109.2, 0.0, -2.4)) {
+        if let Some(input) = unseal(w, i, Element::Water, low - middle, v(109.2, 0.0, -2.4)) {
             return input;
         }
         // 바닥에 떨어졌으면 발판을 북쪽으로 돌아 나와 다시 오른다.
@@ -635,7 +641,7 @@ fn lanes(w: &World, i: usize, south: bool, north: bool) -> Input {
             return leap(w, i, v(114.6, SHELF, -5.4));
         }
         if on(low) {
-            return unseal(w, i, Element::Root, high - middle, low).unwrap_or(leap(w, i, high));
+            return unseal(w, i, Element::Water, high - middle, low).unwrap_or(leap(w, i, high));
         }
         return leap(w, i, if at.x > 112.6 { high } else { low });
     }
@@ -657,7 +663,7 @@ fn lanes(w: &World, i: usize, south: bool, north: bool) -> Input {
     }
     if at.z > 0.0 && at.x > 104.0 {
         let iron = v(118.0, 2.25, 3.0);
-        return unseal(w, i, Element::Magnet, iron, v(114.6, 0.0, 3.0)).unwrap_or(go(through(at, 118.0, 3.0, v(120.0, 0.0, 3.0))));
+        return unseal(w, i, Element::Fire, iron, v(114.6, 0.0, 3.0)).unwrap_or(go(through(at, 118.0, 3.0, v(120.0, 0.0, 3.0))));
     }
     if at.x < 104.0 && at.z > -2.0 {
         return go(v(102.6, 0.0, -3.5));
@@ -678,7 +684,7 @@ mod tests {
 
     fn heart(players: usize) -> World {
         let mut w = World::new(level());
-        [GUST, MAGNET, ROOT].into_iter().for_each(|weapon| w.party.own(weapon));
+        [GUST, FLAME, TIDE].into_iter().for_each(|weapon| w.party.own(weapon));
         w.party.cleared = vec![Place::Garden, Place::Clock, Place::Crystal];
         (0..players).for_each(|i| w.join(i));
         w
@@ -729,10 +735,10 @@ mod tests {
         assert!(stuck.is_empty(), "{stuck:#?}");
     }
 
-    /// 숨은 다락은 뿌리 대롱이 있어야만 오른다.
+    /// 숨은 다락은 물의 대롱이 있어야만 오른다.
     #[test]
-    fn loft_needs_the_root_wand() {
-        for (weapon, reached) in [(GUST, false), (ROOT, true)] {
+    fn loft_needs_the_tide_wand() {
+        for (weapon, reached) in [(GUST, false), (TIDE, true)] {
             let mut w = heart(1);
             w.level.enemies.clear();
             w.heroes[0].weapon = weapon;

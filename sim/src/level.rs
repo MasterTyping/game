@@ -40,7 +40,7 @@ pub enum Look {
     Mover,
     /// 방울을 맞히면 한동안 자라는 발판.
     Sprout,
-    /// 같은 속성의 방울로만 열린다. 뿌리는 씨앗이라 그 전에는 닿지 않는다.
+    /// 같은 원소의 방울로만 열린다. 씨앗은 그 전에는 닿지 않는다.
     Sealed(Element),
 }
 
@@ -69,7 +69,7 @@ impl Block {
 
     /// 아직 드러나지 않은 발판은 없는 것과 같다.
     fn solid(&self) -> bool {
-        !matches!(self.look, Look::Ghost | Look::Sealed(Element::Root))
+        !matches!(self.look, Look::Ghost | Look::Sealed(Element::Water))
     }
 
     /// 이 속성의 방울로 드러나거나 무너지는지.

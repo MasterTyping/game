@@ -155,15 +155,15 @@ impl Boss {
             Place::Garden => "바람개비 허수아비 팔랑",
             Place::Clock => "태엽 두꺼비 째깍",
             Place::Crystal => "수정꽃 여왕 반짝",
-            Place::Heart | Place::Hub => "바람 도둑",
+            Place::Heart | Place::Hub => "원소 도둑",
         }
     }
 
     pub fn weakness(&self) -> Element {
         match self.kind {
-            Place::Garden => Element::Root,
-            Place::Clock => Element::Gust,
-            Place::Crystal => Element::Magnet,
+            Place::Garden => Element::Water,
+            Place::Clock => Element::Wind,
+            Place::Crystal => Element::Fire,
             Place::Heart | Place::Hub => heart::weakness(self),
         }
     }
@@ -278,8 +278,10 @@ impl World {
             if !self.party.cleared.contains(&place) {
                 self.party.cleared.push(place);
             }
-            if let Some(weapon) = place.prize() {
+            if let Some(weapon) = place.prize().filter(|w| !self.party.weapons.contains(w)) {
+                // 새 원소는 얻자마자 입는다.
                 self.party.own(weapon);
+                self.heroes.iter_mut().for_each(|h| h.weapon = weapon);
             }
             self.tell(Scene::Won(place));
         }

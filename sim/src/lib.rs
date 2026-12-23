@@ -57,6 +57,12 @@ const FRUIT_TICKS: u32 = 1200;
 const FRUIT_REACH: f32 = 1.3;
 /// 알림을 화면에 남겨 두는 틱.
 pub const NOTICE_TICKS: u32 = 60;
+/// 무기를 바꾼 뒤 고리를 보여 주는 틱.
+pub const RING_TICKS: u32 = 50;
+/// 이보다 오래 누르고 있으면 스틱으로 고른다.
+pub const RING_HOLD: u32 = 12;
+/// 고리가 돌 때 틱마다 남는 각도의 비율.
+const RING_EASE: f32 = 0.8;
 const STUN_TICKS: u32 = 20;
 const INVULNERABLE_TICKS: u32 = 90;
 const ENEMY_RADIUS: f32 = 0.6;
@@ -112,7 +118,7 @@ pub struct Input {
     pub attack: bool,
     pub special: bool,
     pub dash: bool,
-    /// 다음 무기로 바꾼다.
+    /// 다음 무기로 바꾼다. 누르고 있으면 고리가 열려 스틱으로 고른다.
     pub swap: bool,
     /// 성장 메뉴를 여닫는다. 여는 동안 게임은 멈춘다.
     pub menu: bool,
@@ -199,6 +205,16 @@ pub struct Player {
     stun: u32,
     /// 다시 쏠 수 있을 때까지 남은 틱.
     pub cooldown: u32,
+    /// 무기 고리를 보여 줄 남은 틱.
+    pub ring: u32,
+    /// 고리가 열린 뒤 흐른 틱.
+    pub ring_age: u32,
+    /// 고리가 아직 덜 돈 칸 수. 0이면 고른 무기가 맨 앞에 와 있다.
+    spin: f32,
+    /// 무기 바꾸기를 누르고 있는 틱. `RING_HOLD`를 넘으면 스틱으로 고른다.
+    pub swapping: u32,
+    /// 고리를 돌리는 스틱이 기운 쪽.
+    tilt: i32,
     /// 떨어지면 돌아올 자리.
     safe: Vec3,
 }
@@ -233,8 +249,19 @@ impl Player {
             jump_rising: false,
             stun: 0,
             cooldown: 0,
+            ring: 0,
+            ring_age: 0,
+            spin: 0.0,
+            swapping: 0,
+            tilt: 0,
             safe: pos,
         }
+    }
+
+    /// 고리가 덜 돈 칸 수. `t`는 두 틱 사이의 위치다.
+    pub fn ring_spin(&self, t: f32) -> f32 {
+        let before = self.spin / RING_EASE;
+        before + (self.spin - before) * t
     }
 
     pub fn active(&self) -> bool {
@@ -694,6 +721,11 @@ impl World {
     /// 대화 중이면 `true`. 점프나 공격으로 넘기고 대시로 건너뛴다.
     fn step_talk(&mut self, inputs: [Input; 2]) -> bool {
         let Some(talk) = &mut self.talk else { return false };
+        if talk.wait > 0 {
+            talk.wait -= 1;
+            self.hold(inputs);
+            return true;
+        }
         talk.ticks += 1;
         let (mut next, mut skip) = (false, false);
         for (p, input) in self.players.iter().zip(inputs) {
@@ -761,6 +793,7 @@ impl World {
         for (p, input) in self.players.iter_mut().zip(inputs) {
             let Some(p) = p else { continue };
             p.held = input;
+            p.swapping = 0;
             p.jump_buffer = 0;
             p.cooldown = p.cooldown.max(10);
         }
@@ -888,6 +921,7 @@ impl World {
             let done = *ticks >= if solo { SOLO_BUBBLE_TICKS } else { BUBBLE_TICKS };
             p.pos = p.pos.lerp(p.safe + Vec3::Y * 2.0, 0.08);
             p.held = input;
+            (p.ring, p.swapping) = (0, 0);
             if done {
                 p.leave_bubble();
                 self.heroes[i].recover();
@@ -904,12 +938,35 @@ impl World {
         } else {
             input
         };
-        if control.swap && !p.held.swap {
-            self.heroes[i].weapon = self.party.after(self.heroes[i].weapon);
+        let mut control = control;
+        // 하나뿐이면 고를 것이 없으니 걸음을 멈추지 않는다.
+        control.swap &= self.party.weapons.len() > 1;
+        p.ring = p.ring.saturating_sub(1);
+        p.ring_age = if p.ring > 0 { p.ring_age + 1 } else { 0 };
+        // 멈추거나 비틀거리는 동안 누르고 있던 것은 새로 누른 것으로 치지 않는다.
+        let pressed = control.swap && !p.held.swap;
+        p.swapping = if pressed { 1 } else if control.swap && p.swapping > 0 { p.swapping + 1 } else { 0 };
+        let mut by = i32::from(pressed);
+        if p.swapping > RING_HOLD {
+            // 고르는 동안에는 스틱이 고리를 돌리고 몸은 선다.
+            let tilt = |v: f32| if v.abs() > 0.5 { v.signum() as i32 } else { 0 };
+            by = if tilt(control.stick.x) != p.tilt { tilt(control.stick.x) } else { 0 };
+            p.tilt = tilt(control.stick.x);
+            control.stick = Vec2::ZERO;
+        } else {
+            // 달리던 채로 열어도 저절로 돌지 않는다.
+            p.tilt = if control.stick.x.abs() > 0.5 { control.stick.x.signum() as i32 } else { 0 };
         }
+        if p.swapping > 0 {
+            p.ring = RING_TICKS;
+        }
+        if by != 0 {
+            self.heroes[i].weapon = self.party.turn(self.heroes[i].weapon, by);
+            p.spin += by as f32;
+        }
+        p.spin *= RING_EASE;
         let stick = control.stick.clamp_length_max(1.0);
         let wish = camera.right() * stick.x + camera.dir * stick.y;
-        let mut control = control;
         if control.special && !p.held.special {
             let (pos, facing, grounded) = (p.pos, p.facing, p.ground.is_some());
             let free = p.hook.is_none();
@@ -1069,7 +1126,7 @@ impl World {
             wind.on = wind.group.is_none_or(on);
         }
         let place = floor.place;
-        let (mut shop, mut lit, mut coins) = (false, None, None);
+        let (mut shop, mut earth, mut lit, mut coins) = (false, false, None, None);
         for (p, hero) in self.players.iter().zip(&mut self.heroes) {
             let Some(p) = p.as_ref().filter(|p| p.active()) else { continue };
             let room = floor.room(p.pos);
@@ -1078,6 +1135,7 @@ impl World {
             if let Some(weapon) = floor.collect(p.pos, &mut self.party) {
                 self.party.own(weapon);
                 hero.weapon = weapon;
+                earth |= weapon == rpg::BOULDER;
                 coins = Some(p.pos);
             }
             if before != (floor.coins.len(), floor.key) {
@@ -1097,6 +1155,11 @@ impl World {
         if let Some(at) = lit {
             self.notify(Event::Saved, at + Vec3::Y * 2.0);
         }
+        if earth {
+            // 보스에게서 얻는 원소처럼 둘이 함께 입는다.
+            self.heroes.iter_mut().for_each(|h| h.weapon = rpg::BOULDER);
+            self.tell(Scene::Earth);
+        }
         self.tell(match place {
             Place::Garden => Scene::Start,
             _ => Scene::Enter(place),
@@ -1104,7 +1167,8 @@ impl World {
         if place == Place::Garden && found {
             self.tell(Scene::Key);
         }
-        if shop {
+        // 안뜰에서 모리와 인사한 뒤에는 처음 만난 척하지 않는다.
+        if shop && !self.party.cleared.contains(&Place::Garden) {
             self.tell(Scene::Shop);
         }
     }
@@ -1595,6 +1659,72 @@ mod tests {
     }
 
     #[test]
+    fn a_held_swap_button_never_counts_twice() {
+        let swap = Input { swap: true, ..IDLE };
+        // 비틀거림, 버블, 메뉴, 대화 동안 계속 누르고 있어도 한 번만 바뀐다.
+        let stops: [fn(&mut World); 4] = [
+            |w| w.players[0].as_mut().unwrap().stun = STUN_TICKS,
+            |w| w.players[0].as_mut().unwrap().enter_bubble(),
+            |w| w.menu = Some([0; 2]),
+            |w| w.talk = Some(Talk::new(Scene::Key, true)),
+        ];
+        for (n, stop) in stops.into_iter().enumerate() {
+            let mut w = world(1);
+            [rpg::GUST, rpg::FLAME, rpg::TIDE].into_iter().for_each(|weapon| w.party.own(weapon));
+            (0..5).for_each(|_| w.step([swap, IDLE]));
+            stop(&mut w);
+            (0..90).for_each(|_| w.step([swap, IDLE]));
+            (w.menu, w.talk) = (None, None);
+            (0..30).for_each(|_| w.step([swap, IDLE]));
+            assert_eq!(w.heroes[0].weapon, rpg::GUST, "{n}");
+            w.step([IDLE; 2]);
+            w.step([swap, IDLE]);
+            assert_eq!(w.heroes[0].weapon, rpg::FLAME, "{n}");
+        }
+    }
+
+    #[test]
+    fn holding_swap_turns_the_ring_with_the_stick() {
+        let mut w = world(1);
+        [rpg::GUST, rpg::FLAME, rpg::TIDE].into_iter().for_each(|weapon| w.party.own(weapon));
+        let swap = |x| Input { swap: true, stick: Vec2::new(x, 0.0), ..IDLE };
+        // 누르면 바로 다음 것으로 바뀌고, 누르고 있는 것만으로는 더 돌지 않는다.
+        (0..40).for_each(|_| w.step([swap(0.0), IDLE]));
+        assert_eq!(w.heroes[0].weapon, rpg::GUST);
+        let at = player(&w, 0).pos;
+        (0..20).for_each(|_| w.step([swap(1.0), IDLE]));
+        assert_eq!(w.heroes[0].weapon, rpg::FLAME);
+        w.step([swap(0.0), IDLE]);
+        (0..20).for_each(|_| w.step([swap(-1.0), IDLE]));
+        assert_eq!(w.heroes[0].weapon, rpg::GUST);
+        assert!(player(&w, 0).pos.distance(at) < 0.1, "고르는 동안 걸었다");
+        assert!(player(&w, 0).ring > 0);
+        (0..RING_TICKS + 1).for_each(|_| w.step([IDLE; 2]));
+        assert_eq!((w.heroes[0].weapon, player(&w, 0).ring), (rpg::GUST, 0));
+    }
+
+    #[test]
+    fn ring_turns_smoothly_to_the_new_weapon() {
+        let mut w = world(1);
+        let swap = Input { swap: true, ..IDLE };
+        w.step([swap, IDLE]);
+        assert_eq!(player(&w, 0).ring, 0, "하나뿐이면 고리가 열리지 않는다");
+        w.step([IDLE; 2]);
+        [rpg::GUST, rpg::FLAME, rpg::TIDE].into_iter().for_each(|weapon| w.party.own(weapon));
+        // 돌던 중에 또 눌러도 화면에 보이는 자리(고른 칸 - 덜 돈 칸)는 튀지 않고 끝내 맞는다.
+        let mut seen = 0.0;
+        for tick in 0..60 {
+            w.step([if tick == 0 || tick == 4 { swap } else { IDLE }, IDLE]);
+            let turns = if tick < 4 { 1.0 } else { 2.0 };
+            let (before, now) = (turns - player(&w, 0).ring_spin(0.0), turns - player(&w, 0).ring_spin(1.0));
+            assert!((before - seen).abs() < 1e-4 && now > before - 1e-6, "{tick}: {seen} {before} {now}");
+            seen = now;
+        }
+        assert!((seen - 2.0).abs() < 1e-3);
+        assert_eq!(w.heroes[0].weapon, rpg::FLAME);
+    }
+
+    #[test]
     fn jump_height_depends_on_hold() {
         let tap = highest(&mut world(1), 0, 90, |t| if t < 3 { JUMP } else { IDLE });
         let full = highest(&mut world(1), 0, 90, |_| JUMP);
@@ -1629,10 +1759,10 @@ mod tests {
             assert!(w.shots.iter().all(|s| s.bubble.pierce || s.bubble.count > 1), "{}", weapon.name);
         }
         // 뚫고 지나가도 같은 적은 한 번만 다친다.
-        let mut w = duel(rpg::GIANT, 5.0);
+        let mut w = duel(rpg::BOULDER, 5.0);
         w.step([ATTACK, IDLE]);
         (0..90).for_each(|_| w.step([IDLE; 2]));
-        assert_eq!(w.level.enemies[0].hp, 1000.0 - WEAPONS[rpg::GIANT].damage);
+        assert_eq!(w.level.enemies[0].hp, 1000.0 - WEAPONS[rpg::BOULDER].damage);
         // 옆으로 불어도 따라가는 것은 꼬마별뿐이다.
         for (weapon, hits) in [(0, false), (rpg::STAR, true)] {
             let mut w = duel(weapon, 6.0);

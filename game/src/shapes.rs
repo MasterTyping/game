@@ -70,6 +70,44 @@ pub enum Shape {
     Guidepost,
     /// 안쪽 반지름이 1.45인 고리.
     Portal,
+    /// 팔랑의 몸. 보스의 부품은 게임에서 눈과 움직이는 곳을 더한다.
+    Palang,
+    Pinwheel,
+    /// 째깍의 몸과 다리. 다리는 오른쪽이다.
+    Toad,
+    ToadLeg,
+    ToadArm,
+    WindKey,
+    /// 높이 1인 흰 꽃잎. 뿌리가 아래다.
+    Petal,
+    Queen,
+    Crown,
+    HandMirror,
+    Thief,
+    ThiefGlove,
+    ThiefArmor,
+    ThiefWheel,
+    /// 꼬마 구름
+    Cloud,
+    /// 원점은 바닥이고 +z를 본다.
+    Mushroom,
+    Urchin,
+    /// 이를 뺀 반지름이 1인 흰 톱니바퀴. z축으로 돈다.
+    Gear,
+    /// 이의 끝이 반지름 1.06인 톱니. z축으로 돈다.
+    Saw,
+    /// 지름이 1쯤인 흰 잎 뭉치와 꽃. 꽃은 +z를 본다.
+    Bush,
+    Flower,
+    Strawberry,
+    Watermelon,
+    /// 반지름이 1쯤인 커다란 흰 꽃. +z를 본다.
+    Bloom,
+    /// 모리. 바닥이 -1.22다.
+    Mole,
+    /// 아리 공주. 원점은 바닥이고 키는 1.6이다. 팔은 오른쪽이고 어깨가 원점이다.
+    Princess,
+    PrincessArm,
 }
 
 const ALL: [Shape; 6] = [Shape::Box, Shape::Ball, Shape::Cylinder, Shape::Cone, Shape::Ring, Shape::Rock];
@@ -98,6 +136,35 @@ const PROPS: [(Shape, &str); 10] = [
     (Shape::Guidepost, "Guidepost"),
     (Shape::Portal, "Portal"),
 ];
+const BOSSES: [(Shape, &str); 27] = [
+    (Shape::Palang, "Palang"),
+    (Shape::Pinwheel, "Pinwheel"),
+    (Shape::Toad, "Toad"),
+    (Shape::ToadLeg, "ToadLeg"),
+    (Shape::ToadArm, "ToadArm"),
+    (Shape::WindKey, "WindKey"),
+    (Shape::Petal, "Petal"),
+    (Shape::Queen, "Queen"),
+    (Shape::Crown, "Crown"),
+    (Shape::HandMirror, "HandMirror"),
+    (Shape::Thief, "Thief"),
+    (Shape::ThiefGlove, "ThiefGlove"),
+    (Shape::ThiefArmor, "ThiefArmor"),
+    (Shape::ThiefWheel, "ThiefWheel"),
+    (Shape::Cloud, "Cloud"),
+    (Shape::Mushroom, "Mushroom"),
+    (Shape::Urchin, "Urchin"),
+    (Shape::Gear, "Gear"),
+    (Shape::Saw, "Saw"),
+    (Shape::Bush, "Bush"),
+    (Shape::Flower, "Flower"),
+    (Shape::Strawberry, "Strawberry"),
+    (Shape::Watermelon, "Watermelon"),
+    (Shape::Bloom, "Bloom"),
+    (Shape::Mole, "Mole"),
+    (Shape::Princess, "Princess"),
+    (Shape::PrincessArm, "PrincessArm"),
+];
 
 pub fn build() -> Meshes {
     let mut vertices = vec![];
@@ -121,7 +188,7 @@ pub fn build() -> Meshes {
         })
         .collect();
     // 실행 파일에 넣으므로 따로 배포할 파일이 없다.
-    // 앞의 다섯 장은 셰이더의 텍스처 번호와 순서가 같아야 한다.
+    // 앞의 여섯 장은 셰이더의 텍스처 번호와 순서가 같아야 한다.
     let mut textures = vec![RgbaImage::from_pixel(TEXTURE_SIZE, TEXTURE_SIZE, image::Rgba([255; 4]))];
     textures.extend(
         [
@@ -129,6 +196,7 @@ pub fn build() -> Meshes {
             include_bytes!("../assets/textures/cliff.jpg"),
             include_bytes!("../assets/textures/stone.jpg"),
             include_bytes!("../assets/textures/wood.jpg"),
+            include_bytes!("../assets/textures/paint.jpg"),
         ]
         .map(decode),
     );
@@ -137,6 +205,7 @@ pub fn build() -> Meshes {
     }
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/fab/camp.glb"), &CAMP));
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/props.glb"), &PROPS));
+    ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/bosses.glb"), &BOSSES));
     Meshes { vertices, ranges, textures }
 }
 
@@ -257,9 +326,9 @@ mod tests {
     #[test]
     fn shapes_fit_the_unit_box_and_face_outward() {
         let Meshes { vertices, ranges, textures } = build();
-        assert_eq!(ranges.len(), Shape::Portal as usize + 1);
+        assert_eq!(ranges.len(), Shape::PrincessArm as usize + 1);
         assert!(vertices.iter().all(|v| (v.layer as usize) < textures.len()));
-        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).enumerate() {
+        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(BOSSES).enumerate() {
             assert_eq!(shape as usize, ALL.len() + i);
             let part = &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize];
             assert!(!part.is_empty() && part.len() % 3 == 0);

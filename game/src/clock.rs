@@ -5,9 +5,9 @@ use sim::DT;
 use sim::boss::Boss;
 use sim::castle::Floor;
 use sim::clock::{EDGES, STAND, TOWER, act, wound};
-use std::f32::consts::{FRAC_PI_2, PI, TAU};
+use std::f32::consts::{FRAC_PI_2, TAU};
 
-use crate::models::{DARK, Rig, Theme, WHITE, hex};
+use crate::models::{glare, DARK, Rig, Theme, WHITE, hex};
 use crate::render::{GLOW, Instance, PLAIN, STONE, WOOD};
 use crate::shapes::Shape::*;
 
@@ -34,48 +34,37 @@ const FACES: [(Vec3, f32, f32); 4] = [
     (Vec3::new(169.0, 5.4, -6.8), 7.4, 1.0),
 ];
 
-/// 도는 톱니바퀴의 자리, 지름, 이의 수, 색. 벽에 붙은 것과 구덩이 밑에 누운 것이다.
-const WALL_GEARS: [(f32, f32, f32, u32, u32); 16] = [
-    (18.2, 4.2, 3.2, 12, COPPER),
-    (24.4, 4.6, 4.6, 14, BRASS),
-    (28.2, 3.4, 2.8, 9, COPPER),
-    (34.0, 5.2, 6.0, 16, COPPER),
-    (38.3, 3.0, 3.0, 9, BRASS),
-    (54.5, 8.0, 3.4, 12, COPPER),
-    (69.6, 4.6, 2.6, 10, BRASS),
-    (79.6, 4.0, 4.4, 14, BRASS),
-    (92.6, 5.4, 3.6, 12, COPPER),
-    (110.0, 5.0, 3.0, 10, BRASS),
-    (114.2, 6.9, 4.2, 14, COPPER),
-    (117.9, 5.2, 3.2, 10, BRASS),
-    (142.0, 4.6, 6.6, 18, BRASS),
-    (147.1, 5.6, 3.4, 11, COPPER),
-    (163.0, 4.6, 4.2, 14, COPPER),
-    (175.6, 5.0, 4.8, 15, BRASS),
+/// 도는 톱니바퀴의 자리, 지름, 색. 벽에 붙은 것과 구덩이 밑에 누운 것이다.
+const WALL_GEARS: [(f32, f32, f32, u32); 16] = [
+    (18.2, 4.2, 3.2, COPPER),
+    (24.4, 4.6, 4.6, BRASS),
+    (28.2, 3.4, 2.8, COPPER),
+    (34.0, 5.2, 6.0, COPPER),
+    (38.3, 3.0, 3.0, BRASS),
+    (54.5, 8.0, 3.4, COPPER),
+    (69.6, 4.6, 2.6, BRASS),
+    (79.6, 4.0, 4.4, BRASS),
+    (92.6, 5.4, 3.6, COPPER),
+    (110.0, 5.0, 3.0, BRASS),
+    (114.2, 6.9, 4.2, COPPER),
+    (117.9, 5.2, 3.2, BRASS),
+    (142.0, 4.6, 6.6, BRASS),
+    (147.1, 5.6, 3.4, COPPER),
+    (163.0, 4.6, 4.2, COPPER),
+    (175.6, 5.0, 4.8, BRASS),
 ];
-const DEEP_GEARS: [(f32, f32, f32, u32, u32); 6] = [
-    (30.0, -1.5, 8.5, 14, COPPER),
-    (38.6, 1.8, 8.5, 14, BRASS),
-    (103.5, -2.5, 5.0, 10, BRASS),
-    (135.2, 1.5, 8.5, 14, BRASS),
-    (143.6, -1.5, 8.5, 14, COPPER),
-    (149.6, 3.8, 4.4, 9, IRON),
+const DEEP_GEARS: [(f32, f32, f32, u32); 6] = [
+    (30.0, -1.5, 8.5, COPPER),
+    (38.6, 1.8, 8.5, BRASS),
+    (103.5, -2.5, 5.0, BRASS),
+    (135.2, 1.5, 8.5, BRASS),
+    (143.6, -1.5, 8.5, COPPER),
+    (149.6, 3.8, 4.4, IRON),
 ];
 
 /// 축이 +y인 톱니바퀴.
-fn gear(rig: &mut Rig, at: Vec3, turn: Quat, wide: f32, teeth: u32, color: u32) {
-    let thick = 0.35;
-    rig.turned(Ring, at, turn, Vec3::new(wide, thick * 6.0, wide), hex(color));
-    rig.turned(Cylinder, at, turn, Vec3::new(wide * 0.3, thick * 1.5, wide * 0.3), hex(color) * 0.55);
-    for i in 0..teeth {
-        let out = turn * Quat::from_rotation_y(i as f32 * TAU / teeth as f32);
-        let size = Vec3::new(wide * 0.13, thick, wide * PI / teeth as f32 * 0.5);
-        rig.turned(Box, at + out * Vec3::X * wide * 0.53, out, size, hex(color));
-    }
-    for i in 0..2 {
-        let spoke = turn * Quat::from_rotation_y(i as f32 * FRAC_PI_2);
-        rig.turned(Box, at, spoke, Vec3::new(wide * 0.86, thick * 0.8, wide * 0.09), hex(color) * 0.8);
-    }
+fn gear(rig: &mut Rig, at: Vec3, turn: Quat, wide: f32, color: u32) {
+    rig.turned(Gear, at, turn * Quat::from_rotation_x(FRAC_PI_2), Vec3::new(wide / 2.0, wide / 2.0, 1.1), hex(color));
 }
 
 /// 눈금이 열두 개인 시계판. `turn`은 +y를 판이 보는 쪽으로 돌린다.
@@ -93,14 +82,14 @@ fn dial(rig: &mut Rig, at: Vec3, turn: Quat, wide: f32) {
 pub fn alive(out: &mut Vec<Instance>, time: f32) {
     let front = Quat::from_rotation_x(FRAC_PI_2);
     let mut rig = Rig::new(out, Vec3::ZERO, Quat::IDENTITY);
-    for (i, (x, y, wide, teeth, color)) in WALL_GEARS.into_iter().enumerate() {
+    for (i, (x, y, wide, color)) in WALL_GEARS.into_iter().enumerate() {
         // 이웃한 톱니는 서로 반대로 돌고, 작을수록 빠르다.
         let way = if i % 2 == 0 { 1.4 } else { -1.4 };
-        gear(&mut rig, Vec3::new(x, y, -6.75), front * Quat::from_rotation_y(time * way / wide), wide, teeth, color);
+        gear(&mut rig, Vec3::new(x, y, -6.75), front * Quat::from_rotation_y(time * way / wide), wide, color);
     }
-    for (i, (x, z, wide, teeth, color)) in DEEP_GEARS.into_iter().enumerate() {
+    for (i, (x, z, wide, color)) in DEEP_GEARS.into_iter().enumerate() {
         let way = if i % 2 == 0 { 2.0 } else { -2.0 };
-        gear(&mut rig, Vec3::new(x, -5.0, z), Quat::from_rotation_y(time * way / wide), wide, teeth, color);
+        gear(&mut rig, Vec3::new(x, -5.0, z), Quat::from_rotation_y(time * way / wide), wide, color);
     }
     for (at, wide, speed) in FACES {
         for (long, thick, turn) in [(0.36, 0.05, time * speed), (0.24, 0.075, time * speed / 12.0 + 1.0)] {
@@ -203,7 +192,7 @@ pub fn decor(out: &mut Vec<Instance>, floor: &Floor) {
         dial(&mut rig, v(x, tall - 3.0, z + 3.1), front, 4.2);
         rig.part(Box, [x, tall - 2.4, z + 3.3], [0.25, 1.4, 0.1], DARK);
         rig.part(Box, [x + 0.5, tall - 3.0, z + 3.3], [1.1, 0.25, 0.1], DARK);
-        gear(&mut rig, v(x + 9.0, 11.5, z + 5.0), front, 6.5, 12, if i % 2 == 0 { BRASS } else { COPPER });
+        gear(&mut rig, v(x + 9.0, 11.5, z + 5.0), front, 6.5, if i % 2 == 0 { BRASS } else { COPPER });
     }
     // 방 가장자리의 부품 상자와 태엽 더미
     for (i, x) in [-4.6, 18.9, 45.9, 48.4, 69.9, 78.5, 93.6, 124.8, 127.6, 154.6, 157.6, 180.4].into_iter().enumerate() {
@@ -250,26 +239,18 @@ pub fn boss(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
     let lit = b.flash > 21;
     let c = |color: u32| if lit { 0xffffff } else { color };
     rig.material = if lit { GLOW } else { PLAIN };
-    let (skin, belly) = (c(if b.rage() { 0x9a9a3a } else { 0x4fa07c }), c(0xf3dfa8));
-    // 놋쇠 띠를 두른 몸
-    rig.part(Ball, [0.0, -0.15, 0.1], [3.1, 2.3, 2.9], skin);
-    rig.part(Ball, [0.0, -0.4, -0.35], [2.5, 1.8, 2.3], belly);
-    rig.turned(Ring, Vec3::new(0.0, -0.15, 0.25), Quat::from_rotation_x(FRAC_PI_2), Vec3::new(3.45, 3.4, 2.65), hex(c(BRASS)));
-    for (x, y, z, size) in [(-0.8, 0.75, 0.7, 0.5), (0.75, 0.65, 0.9, 0.6), (0.95, 0.35, 0.2, 0.4), (-1.15, 0.3, 0.6, 0.45)] {
-        rig.part(Ball, [x, y, z], [size, size * 0.7, size], c(0x3b7f66));
-    }
+    let skin = c(if b.rage() { 0x9a9a3a } else { 0x4fa07c });
+    let tint = if b.rage() && !lit { Vec3::new(2.4, 0.85, 0.45) } else { glare(lit) };
+    rig.turned(Toad, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, tint);
     // 뒷다리와 앞다리. 뛰어오르면 뒤로 뻗는다.
     for side in [-1.0, 1.0] {
         let (y, z) = if leaping { (-1.2, 1.2) } else { (-0.75, 0.55) };
-        rig.part(Ball, [side * 1.35, y, z], [1.0, 1.2, 1.6], skin);
-        rig.part(Ball, [side * 1.55, y - 0.5, z - 0.5], [0.9, 0.3, 1.3], c(COPPER));
+        rig.turned(ToadLeg, Vec3::new(side * 1.35, y, z), Quat::IDENTITY, Vec3::new(side, 1.0, 1.0), tint);
         let raise = if b.act == act::BOMBS { 1.3 + (time * 14.0).sin() * 0.2 } else { 0.0 };
-        rig.part(Ball, [side * 1.15, -0.85 + raise, -1.0], [0.5, 1.0, 0.5], skin);
-        rig.part(Ball, [side * 1.2, -1.25 + raise * 1.6, -1.15], [0.7, 0.3, 0.7], c(COPPER));
+        rig.turned(ToadArm, Vec3::new(side * 1.15, -0.85 + raise, -1.0), Quat::from_rotation_x(raise * 0.9), Vec3::new(side, 1.0, 1.0), tint);
     }
     // 튀어나온 눈. 어지러우면 소용돌이가 돈다.
     for side in [-1.0, 1.0] {
-        rig.part(Ball, [side * 0.75, 1.0, -0.55], [1.1; 3], skin);
         rig.part(Ball, [side * 0.78, 1.08, -0.78], [0.86, 0.86, 0.74], c(WHITE));
         let eye = Vec3::new(side * 0.78, 1.08, -1.16);
         if dizzy {
@@ -284,7 +265,6 @@ pub fn boss(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
             let brow = Quat::from_rotation_z(side * if b.rage() { 0.45 } else { 0.12 });
             rig.turned(Box, eye + Vec3::new(0.0, 0.46, 0.12), brow, Vec3::new(0.85, 0.17, 0.3), hex(c(BRASS)));
         }
-        rig.part(Ball, [side * 1.15, 0.2, -1.05], [0.45, 0.3, 0.2], c(0xff9f8a));
     }
     // 입. 뱉기 전에 볼을 부풀리고 크게 벌린다.
     if b.act == act::SPIT && b.ticks < act::GULP + 34 {
@@ -297,12 +277,6 @@ pub fn boss(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
         rig.material = GLOW;
         rig.part(Rock, [0.0, -0.05, -1.62], [open * 0.75; 3], THEME.cloths[1]);
         rig.material = if lit { GLOW } else { PLAIN };
-    } else {
-        rig.part(Box, [0.0, -0.02, -1.42], [1.5, 0.1, 0.25], DARK);
-        for side in [-1.0, 1.0] {
-            let smile = Quat::from_rotation_z(side * if dizzy { -0.7 } else { 0.7 });
-            rig.turned(Box, Vec3::new(side * 0.85, if dizzy { -0.1 } else { 0.08 }, -1.34), smile, Vec3::new(0.4, 0.1, 0.25), hex(DARK));
-        }
     }
     // 가슴의 작은 시계
     let dial = Vec3::new(0.0, -0.72, -1.4);
@@ -316,13 +290,7 @@ pub fn boss(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
     let lean = Quat::from_rotation_x(0.5);
     let spin = lean * Quat::from_rotation_y(if dizzy { (time * 9.0).sin() * 0.1 } else { time * speed });
     let root = Vec3::new(0.0, 0.7, 0.8);
-    rig.turned(Cylinder, root + lean * Vec3::Y * 0.6, lean, Vec3::new(0.3, 1.5, 0.3), hex(c(IRON)));
-    rig.turned(Cylinder, root + lean * Vec3::Y * 0.25, lean, Vec3::new(0.8, 0.25, 0.8), hex(c(BRASS)));
-    for side in [-1.0, 1.0] {
-        let wing = root + lean * Vec3::Y * 1.6 + spin * Vec3::X * side * 0.62;
-        rig.turned(Ring, wing, spin * Quat::from_rotation_x(FRAC_PI_2), Vec3::new(1.25, 2.4, 1.1), hex(c(BRASS)));
-    }
-    rig.turned(Ball, root + lean * Vec3::Y * 1.6, spin, Vec3::splat(0.55), hex(c(BRASS)));
+    rig.turned(WindKey, root + lean * Vec3::Y * 1.6, spin, Vec3::ONE, glare(lit));
     if dizzy {
         rig.material = GLOW;
         for i in 0..5 {

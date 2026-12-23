@@ -2,10 +2,12 @@
 
 python3 skin.py <Kenney files 폴더> <out.png>
 32픽셀 칸이 8x8개다. 첫 줄은 틀, 둘째 줄은 리본, 셋째 줄부터 칸마다 왼쪽 위에 16픽셀 아이콘이 있다.
+맨 아래 두 줄은 무기 고리의 받침과 커서(48픽셀)다. 자리는 `ui.rs`의 `Ui::medal`, `Ui::cursor`와 같아야 한다.
 순서는 `ui.rs`의 `Skin`, `Icon`과 같아야 한다.
 """
 
 import sys
+from math import hypot
 from pathlib import Path
 
 from PIL import Image
@@ -31,6 +33,9 @@ INKS = {
     "b": "#6ab7ee", "B": "#3f7fc0", "c": "#c4ecff",
     "o": "#c58747", "O": "#93602f",
     "v": "#a774d8", "V": "#7349a5", "u": "#dcbcf5",
+    "m": "#b3a69a", "n": "#85766b", "N": "#5c4e47",
+    # 원소의 색. `forms.rs`의 `color`와 같은 계열이다.
+    "t": "#7ff0c8", "T": "#2fa88c", "f": "#ff6a2a", "F": "#c4361c", "a": "#3fa9ff", "A": "#2468c8",
 }
 
 # 왼쪽 위 귀퉁이에 얹는 장식. 다른 귀퉁이에는 뒤집어 쓴다. CORNER를 넘으면 틀과 함께 늘어난다.
@@ -56,6 +61,13 @@ LEAVES = """
 .GhgG.......
 .GggG.......
 ..GG........
+"""
+STUD = """
+.kkk...
+kylyk..
+klwyk..
+kyyYk..
+.kkk...
 """
 
 HEART = """
@@ -292,21 +304,21 @@ gbbbg.oO.gbbbg
 ......oO......
 ......oO......
 """,
-    "WandGiant": """
-.....vvvvvv...
-...vvbbbbbbvv.
-...vbwwcbbbbv.
-..vbwwcbbbbbbv
-..vbwcbbbbbbbv
-..vbcbbbbbbbbv
-..vbbbbbbbbbbv
-..vbbbbbbbbcbv
-...vbbbbbccbv.
-...vvbbbbbbvv.
-..vVVvvvvvv...
-.vVV..........
-vVV...........
-VV............
+    "WandEarth": """
+.hhh....hhh...
+.hhGh..hGhh...
+..hGGGGGGh....
+.....GG.......
+...mmmGmmmm...
+..mmmmmmnnnn..
+.mmmnyynnnnNN.
+.mmnylyYnnnNN.
+mmnnylyYnnNnNN
+mnnnylyYnNnnNN
+nnnnyyyYnnnNNN
+nnNnnyYnnnnNNN
+.NNnnnnnnNNNN.
+..NNNNNNNNNN..
 """,
     "WandHopper": """
 ...rr....rr...
@@ -340,51 +352,51 @@ ybbbbbbbbbbbby
 ......yY......
 ......yY......
 """,
-    "WandGust": """
-....cccccccc..
-...ccbbbbbbcc.
-..ccb......bcc
-..cb..cccc..bc
-..cb.ccbbcc.bc
-..cb.cb..cb.bc
-..cb.cb.cbb.bc
-..cb.ccb....cb
-..ccb.bcc..ccb
-...ccb.bccccb.
-..oOccb.bbbb..
-.oOO.bbb......
+    "WandWind": """
+....tttttt....
+..ttwwwttttT..
+.ttw......ttT.
+.tw..tttt..tT.
+tt..ttwwtt..tT
+tt.tt....tT.tT
+tt.tt.tt.tT.tT
+tt.tT.ttttT.tT
+.tt.tTTTTT.tT.
+.ttT......tT..
+..ttTTTTTTT...
+.oO.TTTT......
 oOO...........
 OO............
 """,
-    "WandMagnet": """
-wwr........rww
-sss........sss
-rpr........rrR
-rpr.rrrrrr.rrR
-rprrrbbbbrrrrR
-rprrbwcbbbrrrR
-rrrrbcbbbbrrrR
-.rrrbbbbbbrrR.
-.rrrrbbbbrrRR.
-..rrrrrrrrRR..
-....RRRRRR....
-......oO......
+    "WandFire": """
+......f.......
+......ff......
+...f..fff.....
+...ff.ffff..f.
+...ffffyff.ff.
+..fffffyyffff.
+..fffyyyyyffF.
+.fffyylllyffF.
+.ffyylwwlyyfF.
+.ffyylwwlyyfF.
+..ffyylllyfF..
+...FFfyyfFF...
 ......oO......
 ......oO......
 """,
-    "WandRoot": """
-......gg......
-.....ghhg.....
-....ghbbgg....
-...ghbwcbgG...
-...gbwcbbgG...
-..ghbcbbbbgG..
-..ggbbbbbbgG..
-..ggbbbbbbgG..
-...ggbbbbgG...
-gg..ggbbgG..gg
-ghhg.gggG.ghhg
-.gGGG.gG.GGGG.
+    "WandWater": """
+......aa......
+......aa......
+.....acaa.....
+....accaaa....
+....acaaaa....
+...accaaaaA...
+..awwcaaaaaA..
+..awwaaaaaaA..
+..awaaaaaaaA..
+..aaaaaaaccA..
+...aaaaaccA...
+....AAAAAA....
 ......oO......
 ......oO......
 """,
@@ -507,6 +519,68 @@ def decorate(tile, top_left=None, top_right=None, bottom_left=None, bottom_right
     return tile
 
 
+def shaded(light):
+    """왼쪽 위에서 빛을 받는 금. `light`는 -1~1."""
+    return rgba("#fff0a0" if light > 0.75 else "#ffd257" if light > 0.2 else "#d1922a" if light > -0.45 else "#8a5a1c")
+
+
+def medal():
+    """무기 고리의 둥근 받침. 어두운 쇠에 금테를 두르고 네 곳에 징을 박는다."""
+    out = Image.new("RGBA", (CELL, CELL))
+    for y in range(CELL):
+        for x in range(CELL):
+            dx, dy = x - 15.5, y - 15.5
+            far = hypot(dx, dy)
+            light = -(dx + dy) / max(far, 1) / 2 ** 0.5
+            stud = min(hypot(abs(dx) - 13.5, dy), hypot(dx, abs(dy) - 13.5))
+            if stud < 1.6:
+                color = rgba("#fff0a0" if light > 0 else "#e0a63c")
+            elif stud < 2.6 or 14 < far <= 15:
+                color = rgba("#2a1a14")
+            elif far > 15:
+                continue
+            elif far > 11.6:
+                color = shaded(light)
+            elif far > 10.4:
+                color = rgba("#2a1a14")
+            elif far > 9.2:
+                # 파인 자리라 빛이 반대로 든다.
+                color = rgba("#23212e" if light > 0 else "#5d5a70")
+            else:
+                color = rgba("#3a3748" if hypot(dx + 3, dy + 3) < 6 else "#2f2c3b")
+            out.putpixel((x, y), color)
+    return out
+
+
+# 고른 것을 감싸는 커서의 왼쪽 위. 나머지는 뒤집어 쓴다.
+CURSOR = """
+kkkkkkkkkkk...
+kllllllllyYk..
+klwlyyyyyYYYk.
+klyrrkkkkkkkk.
+klyrpk........
+klykkk........
+klyk..........
+klyk..........
+klyk..........
+kyYk..........
+kYYk..........
+.kYk..........
+..kk..........
+"""
+
+
+def cursor():
+    out = Image.new("RGBA", (48, 48))
+    corner = drawing(CURSOR)
+    for right in (0, 1):
+        for bottom in (0, 1):
+            picture = corner.transpose(Image.Transpose.FLIP_LEFT_RIGHT) if right else corner
+            picture = picture.transpose(Image.Transpose.FLIP_TOP_BOTTOM) if bottom else picture
+            out.paste(picture, (right * (48 - picture.width), bottom * (48 - picture.height)), picture)
+    return out
+
+
 def main(folder, out):
     def sheet(size):
         picture = Image.open(Path(folder, "Tilesheets", f"{size} tiles", "Thick outline", "tilemap_packed.png"))
@@ -536,14 +610,21 @@ def main(folder, out):
             gauge.putpixel((x, y), (0, 0, 0, 0))
     gauge = stretch(recolor(gauge, {WOOD[0]: "#4a2f1d", WOOD[1]: "#e0a63c", WOOD[2]: "#c58747", PAPER: "#38231a"}), 5)
 
+    scroll = stretch(recolor(cut(large, 32, 18), GOLD | {PAPER: "#33241f"}))
+    # 안쪽 흠집을 지우고 귀퉁이에 금 징을 박는다.
+    scroll.paste(rgba("#33241f"), (5, 5, 27, 27))
+    decorate(scroll, *[STUD] * 4)
+
     skin = Image.new("RGBA", (CELL * 8, CELL * 8))
-    for i, tile in enumerate([paper, wood, slot, plate, chosen, gauge]):
+    for i, tile in enumerate([paper, wood, slot, plate, chosen, gauge, scroll]):
         skin.paste(tile, (i * CELL, 0))
     ribbon = {PAPER: "#ffe08a", "#8e3f38": "#7d2f33", "#e2665b": "#d9544f", "#c6594f": "#bb4345"}
     for i in range(3):
         skin.paste(recolor(cut(large, 32, 56 + i), ribbon), (i * CELL, CELL))
     for i, art in enumerate(ICONS.values()):
         skin.paste(icon(art), (i % 8 * CELL, (2 + i // 8) * CELL))
+    skin.paste(medal(), (0, CELL * 6))
+    skin.paste(cursor(), (CELL, CELL * 6))
     skin.save(out)
 
 

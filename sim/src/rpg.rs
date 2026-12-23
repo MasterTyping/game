@@ -16,15 +16,17 @@ pub const HIT: f32 = 15.0;
 /// 밟기, 대시, 상자처럼 몸으로 부딪치는 공격은 한 번에 쓰러뜨린다.
 pub const SMASH: f32 = 1000.0;
 
-/// 보스에게서 얻은 바람의 성질. 약점을 찌르고, 같은 성질로 막힌 것을 연다.
+/// 자연의 네 원소. 약점을 찌르고, 같은 원소로 막힌 것을 연다. 들고 있는 원소에 따라 겉모습이 바뀐다.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Element {
+    /// 무겁고 단단하다. 이것으로만 열리는 것은 없다.
+    Earth,
     /// 먹구름을 날려 버린다.
-    Gust,
-    /// 쇠로 된 것을 치운다.
-    Magnet,
+    Wind,
+    /// 쇠로 된 것을 녹인다.
+    Fire,
     /// 씨앗을 발판으로 키운다.
-    Root,
+    Water,
 }
 
 /// 상점에서 파는 것.
@@ -84,12 +86,12 @@ const PLAIN: Bubble = Bubble {
 };
 
 pub const FAN: usize = 1;
-pub const GIANT: usize = 2;
+pub const BOULDER: usize = 2;
 pub const HOPPER: usize = 3;
 pub const STAR: usize = 4;
 pub const GUST: usize = 5;
-pub const MAGNET: usize = 6;
-pub const ROOT: usize = 7;
+pub const FLAME: usize = 6;
+pub const TIDE: usize = 7;
 pub const WEAPONS: [Weapon; 8] = [
     Weapon { name: "비눗방울 대롱", about: "곧고 멀리 날아간다", damage: 10.0, cooldown: 15, bubble: PLAIN },
     Weapon {
@@ -100,11 +102,11 @@ pub const WEAPONS: [Weapon; 8] = [
         bubble: Bubble { count: 3, spread: 0.2, ticks: 45, ..PLAIN },
     },
     Weapon {
-        name: "왕방울 대롱",
-        about: "느리지만 크고, 적을 뚫고 지나간다",
+        name: "흙의 대롱",
+        about: "느리지만 크고, 적을 뚫고 굴러간다",
         damage: 26.0,
         cooldown: 38,
-        bubble: Bubble { speed: 16.0, drag: 0.4, ticks: 90, radius: 0.9, pierce: true, ..PLAIN },
+        bubble: Bubble { speed: 16.0, drag: 0.4, ticks: 90, radius: 0.9, pierce: true, element: Some(Element::Earth), ..PLAIN },
     },
     Weapon {
         name: "통통 대롱",
@@ -121,25 +123,25 @@ pub const WEAPONS: [Weapon; 8] = [
         bubble: Bubble { speed: 22.0, drag: 0.3, ticks: 90, radius: 0.3, homing: 9.0, ..PLAIN },
     },
     Weapon {
-        name: "돌풍 대롱",
-        about: "빠른 바람 방울. 먹구름을 날려 버린다",
+        name: "바람의 대롱",
+        about: "가장 빠르다. 먹구름을 날려 버린다",
         damage: 11.0,
         cooldown: 16,
-        bubble: Bubble { speed: 46.0, drag: 0.2, ticks: 60, radius: 0.5, element: Some(Element::Gust), ..PLAIN },
+        bubble: Bubble { speed: 46.0, drag: 0.2, ticks: 60, radius: 0.5, element: Some(Element::Wind), ..PLAIN },
     },
     Weapon {
-        name: "자석 대롱",
-        about: "적에게 끌려간다. 쇠로 된 것을 치운다",
+        name: "불의 대롱",
+        about: "도깨비불이 적을 따라간다. 쇠를 녹인다",
         damage: 10.0,
         cooldown: 18,
-        bubble: Bubble { speed: 24.0, drag: 0.2, ticks: 80, radius: 0.4, homing: 6.0, element: Some(Element::Magnet), ..PLAIN },
+        bubble: Bubble { speed: 24.0, drag: 0.2, ticks: 80, radius: 0.4, homing: 6.0, element: Some(Element::Fire), ..PLAIN },
     },
     Weapon {
-        name: "뿌리 대롱",
-        about: "두 방울이 튕긴다. 씨앗을 발판으로 키운다",
+        name: "물의 대롱",
+        about: "두 물방울이 튕긴다. 씨앗을 발판으로 키운다",
         damage: 7.0,
         cooldown: 18,
-        bubble: Bubble { speed: 26.0, count: 2, spread: 0.16, bounces: 1, element: Some(Element::Root), ..PLAIN },
+        bubble: Bubble { speed: 26.0, count: 2, spread: 0.16, bounces: 1, element: Some(Element::Water), ..PLAIN },
     },
 ];
 
@@ -286,8 +288,13 @@ impl Party {
 
     /// 가진 무기 가운데 다음 것.
     pub fn after(&self, weapon: usize) -> usize {
-        let at = self.weapons.iter().position(|&w| w == weapon).unwrap_or(0);
-        self.weapons[(at + 1) % self.weapons.len()]
+        self.turn(weapon, 1)
+    }
+
+    /// 얻은 차례로 둥글게 놓고 `by`만큼 돌린 자리의 무기.
+    pub fn turn(&self, weapon: usize, by: i32) -> usize {
+        let at = self.weapons.iter().position(|&w| w == weapon).unwrap_or(0) as i32;
+        self.weapons[(at + by).rem_euclid(self.weapons.len() as i32) as usize]
     }
 }
 
@@ -363,5 +370,6 @@ mod tests {
         party.own(FAN);
         party.own(FAN);
         assert_eq!([party.after(0), party.after(STAR), party.after(FAN)], [STAR, FAN, 0]);
+        assert_eq!([party.turn(0, -1), party.turn(FAN, -1)], [FAN, STAR]);
     }
 }

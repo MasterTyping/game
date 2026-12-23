@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::boss::{Boss, Hazard};
 use crate::level::{Block, Course, Gate, Level, Look, Switch, SwitchKind};
-use crate::rpg::{Element, GUST, MAGNET, Party, ROOT, Ware};
+use crate::rpg::{Element, GUST, FLAME, Party, TIDE, Ware};
 use crate::{Input, World, clock, crystal, garden, heart, hub};
 
 /// 방의 남북 절반 길이.
@@ -52,8 +52,8 @@ impl Place {
     pub fn prize(self) -> Option<usize> {
         match self {
             Place::Garden => Some(GUST),
-            Place::Clock => Some(MAGNET),
-            Place::Crystal => Some(ROOT),
+            Place::Clock => Some(FLAME),
+            Place::Crystal => Some(TIDE),
             Place::Hub | Place::Heart => None,
         }
     }
@@ -356,7 +356,7 @@ impl Level {
         self.floor_mut().sprouts.push(Sprout { block, low, high: low.with_y(high - 0.35), until: 0 });
     }
 
-    /// 같은 속성의 방울로만 열리는 것. 뿌리는 발판이 되고 나머지는 사라진다.
+    /// 같은 원소의 방울로만 열리는 것. 씨앗은 발판이 되고 나머지는 사라진다.
     pub(crate) fn seal(&mut self, from: Vec3, to: Vec3, element: Element) -> usize {
         self.wall(from, to, Look::Sealed(element))
     }
@@ -488,8 +488,8 @@ mod tests {
 
     #[test]
     fn seals_open_only_to_their_own_element() {
-        for (element, weapon) in [(Element::Gust, GUST), (Element::Magnet, MAGNET), (Element::Root, ROOT)] {
-            for used in [0, GUST, MAGNET, ROOT] {
+        for (element, weapon) in [(Element::Wind, GUST), (Element::Fire, FLAME), (Element::Water, TIDE)] {
+            for used in [0, GUST, FLAME, TIDE] {
                 let mut l = Level::shell(Place::Hub, &[-6.0, 40.0], &[], 36.0);
                 let block = l.seal(Vec3::new(10.0, 0.0, -2.0), Vec3::new(11.0, 2.0, 2.0), element);
                 let mut w = World::new(l);
