@@ -3,6 +3,7 @@
 use glam::{Vec2, Vec3, Vec4};
 use sim::boss::Boss;
 use sim::castle::{DEPTH, Floor, Place};
+use sim::sign::Prize;
 use sim::rpg::{Element, Event, Hero, STATS, Skill, WEAPONS, Ware};
 use sim::story::{Mood, Speaker};
 use sim::{Bar, Choice, DT, World};
@@ -228,7 +229,7 @@ fn over_folks(ui: &mut Ui, world: &World, k: f32, spot: impl Fn(Vec3) -> Option<
 fn notices(ui: &mut Ui, world: &World, t: f32, k: f32, spot: impl Fn(Vec3) -> Option<Vec2>) {
     for n in &world.notices {
         let (text, color, size) = match n.event {
-            Event::Pop(_) | Event::Crash(_) | Event::Pick | Event::Fanfare | Event::Slip | Event::Sleep | Event::Kick | Event::Learned(_) => continue,
+            Event::Pop(_) | Event::Crash(_) | Event::Pick | Event::Fanfare | Event::Slip | Event::Sleep | Event::Kick | Event::Learned(_) | Event::Whistle => continue,
             Event::Bought => ("고맙네!".into(), CREAM, 26.0),
             Event::Weak(d) => (format!("약점! {d:.0}"), GOLD, 32.0),
             Event::Damage(d) => (format!("{d:.0}"), CREAM, 24.0),
@@ -238,6 +239,16 @@ fn notices(ui: &mut Ui, world: &World, t: f32, k: f32, spot: impl Fn(Vec3) -> Op
             // 시험 방은 저장하지 않는다.
             Event::Saved if world.trial() => ("불을 밝혔다".into(), CREAM, 26.0),
             Event::Saved => ("여기에 저장했다".into(), CREAM, 26.0),
+            Event::Knock(hits) => (format!("{hits}번!"), CREAM, 26.0),
+            Event::Prize(prize, relay) => {
+                let extra = if relay > 0 { format!("  번갈아 치기 +{relay}냥") } else { String::new() };
+                let prize = match prize {
+                    Prize::Coins(coins) => format!("동전 {coins}냥"),
+                    Prize::Xp(xp) => format!("경험치 {xp}"),
+                    Prize::Point => "둘 다 성장 점수 1".into(),
+                };
+                (prize + &extra, GOLD, 34.0)
+            }
             Event::Locked(skill) => (format!("{}: {}에서 배운다", skill.name(), school(skill, world.place())), CREAM, 22.0),
         };
         let age = (world.tick - n.tick) as f32 + t;
@@ -431,6 +442,7 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, k: f32) {
         _ if floor.key.is_some() => "열쇠를 찾자",
         Some(b) if b.hp > 0.0 && !b.awake => "오른쪽 끝으로 가자",
         Some(b) if b.hp > 0.0 => "보스를 이기자",
+        Some(_) if !floor.signed => "팻말을 밑에서 뛰어 치자",
         Some(_) if floor.place == Place::Heart => "공주님에게 가자",
         Some(_) => "출구로 가자",
         None if floor.place == Place::Rooms => sim::rooms::goal(world),

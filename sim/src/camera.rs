@@ -115,7 +115,7 @@ impl Camera {
         Camera { focus: self.focus.lerp(to.focus, t), dir: self.dir.lerp(to.dir, t).normalize(), pose, ..*to }
     }
 
-    pub(crate) fn right(&self) -> Vec3 {
+    pub fn right(&self) -> Vec3 {
         self.heading.cross(Vec3::Y)
     }
 

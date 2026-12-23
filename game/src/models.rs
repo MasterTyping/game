@@ -5,6 +5,7 @@ use sim::ball::BALL_WARNING;
 use sim::boss::Boss;
 use sim::castle::{self, Blade, Floor, Place};
 use sim::story::{Scene, Speaker};
+use sim::sign::Prize;
 use sim::rpg::{Element, FAN, HOPPER, Skill, Ware};
 use sim::level::{Ball as Orb, Block, Bramble, Enemy, EnemyKind, Hook, Lesson, Level, Look, SwitchKind};
 use sim::{DT, FLIP_TICKS, Player, RADIUS, STOMP_HIT, STOMP_TICKS, World};
@@ -669,6 +670,33 @@ fn dangers(out: &mut Vec<Instance>, world: &World, floor: &Floor, t: f32, time: 
     }
 }
 
+/// 보스를 이기면 떨어지는 팻말. 치면 판이 돌고 다음 상이 보인다.
+fn prize_sign(out: &mut Vec<Instance>, world: &World, floor: &Floor, t: f32) {
+    let Some(sign) = &floor.sign else { return };
+    let at = sign.prev_pos.lerp(sign.pos, t);
+    if !floor.signed {
+        fx::landing(out, at.with_y(sign.foot), at.y - sign.foot);
+    }
+    // 보는 사람 쪽으로 세운다. 둘이면 앞뒤 모두 글자가 있다.
+    let across = world.players.iter().position(Option::is_some).map_or(Vec3::X, |i| world.cameras[i].right());
+    let since = (sign.ticks - sign.hit_at) as f32 + if floor.signed { 0.0 } else { t };
+    let spin = if sign.hits > 0 { TAU * (1.0 - since / 24.0).max(0.0).powi(2) } else { 0.0 };
+    let turn = Quat::from_rotation_y(spin) * Quat::from_rotation_y((-across.z).atan2(across.x));
+    let (word, icon) = match sign.prize {
+        Prize::Coins(coins) => (format!("{coins}냥"), Coin),
+        Prize::Xp(xp) => (format!("경험 {xp}"), Flower),
+        Prize::Point => ("성장 +1".to_owned(), Pinwheel),
+    };
+    prop(out, icon, at + Vec3::Y * 1.15, turn, 1.0);
+    let mut rig = Rig::new(out, at, turn);
+    rig.part(Box, [0.0, -0.85, 0.0], [0.16, 0.9, 0.16], 0x8a5a34);
+    rig.part(Box, [0.0, 0.0, 0.0], [2.5, 1.0, 0.16], 0xf4dfae);
+    rig.part(Box, [0.0, 0.0, 0.0], [2.7, 1.2, 0.1], 0x8a5a34);
+    for face in [turn, turn * Quat::from_rotation_y(PI)] {
+        text(out, &word, at + face * Vec3::Z * 0.1, face * Vec3::X, 0.75, DARK);
+    }
+}
+
 /// 안뜰에 놀러 온 친구들. 싸울 때보다 작게 그린다. 모리는 상점과 함께 그린다.
 fn friends(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
     for folk in &floor.folks {
@@ -927,6 +955,7 @@ pub fn actors(
         treasures(&mut out, world, floor, time);
         friends(&mut out, world, floor, time);
         gate_dust(&mut out, world);
+        prize_sign(&mut out, world, floor, t);
         dangers(&mut out, world, floor, t, time);
         passages(&mut out, world, floor, time);
         nets(&mut out, world, floor, time);

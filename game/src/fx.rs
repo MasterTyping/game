@@ -83,6 +83,13 @@ pub fn falling(out: &mut Vec<Instance>, spot: Vec3, wide: f32, height: f32, near
     light(out, Cylinder, spot + Vec3::Y * height / 2.0, Quat::IDENTITY, Vec3::new(wide * 0.8, height, wide * 0.8), (color, 0.22 + 0.30 * near), (PILLAR, tinted(2, 0, 0.0)));
 }
 
+/// 팻말이 박힐 자리와 거기까지의 길.
+pub fn landing(out: &mut Vec<Instance>, spot: Vec3, height: f32) {
+    let color = hex(GOLD);
+    floor(out, spot + Vec3::Y * 0.06, 2.6, (color, 1.0), (3, 0.0));
+    light(out, Cylinder, spot + Vec3::Y * height / 2.0, Quat::IDENTITY, Vec3::new(1.6, height, 1.6), (color, 0.35), (PILLAR, tinted(2, 0, 0.0)));
+}
+
 /// 보스의 공격. 모양과 크기는 규칙의 것 그대로다.
 pub fn hazard(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, color: Vec3, time: f32) {
     match h.kind {
@@ -177,7 +184,12 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: Option<(u32, u32)>,
                 }
                 rising(out, at - Vec3::Y, 0xffe9a0, run(60.0), (28, 2.6), seed);
             }
-            Event::Locked(_) => {}
+            Event::Knock(_) => {
+                impact(out, at, 2.6, GOLD, run(16.0), seed);
+                ring(out, at, 3.2, 0xffdf8a, run(24.0));
+            }
+            Event::Prize(..) => glory(out, at - Vec3::Y, GOLD, run(70.0), seed),
+            Event::Locked(_) | Event::Whistle => {}
         }
     }
 }
@@ -242,6 +254,7 @@ mod tests {
         let events = [
             Event::Pop(0.35), Event::Crash(1.2), Event::Damage(5.0), Event::Weak(9.0), Event::Hurt(9.0), Event::Heal(9.0), Event::Fanfare, Event::LevelUp,
             Event::Pick, Event::Bought, Event::Saved, Event::Slip, Event::Sleep, Event::Kick, Event::Learned(Skill::Dash),
+            Event::Knock(1), Event::Prize(sim::sign::Prize::Point, 0),
         ];
         for event in events {
             let drawn = |age: u32| {

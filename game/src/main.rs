@@ -35,6 +35,7 @@ use sound::{Effect, Sound, Track};
 use sim::ball::BALL_WARNING;
 use sim::castle::{PLACES, Place};
 use sim::level::Level;
+use sim::sign::Prize;
 use sim::rpg::Event;
 use sim::story::{Scene, Speaker};
 use sim::{Choice, DT, Input, Player, STOMP_HIT, STOMP_TICKS, State, World};
@@ -687,6 +688,10 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
         Event::Sleep => Effect::Lull,
         Event::Kick => Effect::Boot,
         Event::Learned(_) => Effect::Fanfare,
+        Event::Whistle => Effect::Whistle,
+        Event::Knock(hits) => Effect::Knock((hits as usize - 1).min(8)),
+        Event::Prize(Prize::Coins(_), _) => Effect::Buy,
+        Event::Prize(..) => Effect::Save,
     }));
     // 멀리서 구르는 공은 들리지 않는다.
     let near = |at: Vec3| world.players.iter().flatten().any(|p| p.pos.distance(at) < 25.0);

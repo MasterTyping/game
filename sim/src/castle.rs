@@ -7,6 +7,7 @@ use crate::boss::{Boss, Hazard};
 use crate::camera::{View, Zone};
 use crate::chat::Folk;
 use crate::level::{Block, Course, Gate, Level, Look, Switch, SwitchKind};
+use crate::sign::Sign;
 use crate::rpg::{Element, GUST, FLAME, Party, Skill, TIDE, Ware};
 use crate::{DT, GRAVITY, Input, World, clock, crystal, garden, heart, hub, rooms};
 
@@ -139,6 +140,9 @@ pub struct Floor {
     pub folks: Vec<Folk>,
     pub boss: Option<Boss>,
     pub hazards: Vec<Hazard>,
+    /// 보스를 이긴 뒤 떨어지는 팻말과, 박혀서 상을 줬는지.
+    pub sign: Option<Sign>,
+    pub signed: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -540,6 +544,8 @@ impl Level {
             folks: vec![],
             boss: None,
             hazards: vec![],
+            sign: None,
+            signed: false,
         });
         l
     }

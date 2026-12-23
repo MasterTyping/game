@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::NOTICE_TICKS;
 use crate::castle::Place;
 use crate::level::EnemyKind;
+use crate::sign::Prize;
 
 const BASE_HP: f32 = 100.0;
 const VIGOR_HP: f32 = 15.0;
@@ -264,11 +265,14 @@ pub struct Party {
     pub cleared: Vec<Place>,
     #[serde(default)]
     pub skills: Vec<Skill>,
+    /// 팻말에서 성장 점수를 받은 층.
+    #[serde(default)]
+    pub signs: Vec<Place>,
 }
 
 impl Default for Party {
     fn default() -> Self {
-        Self { level: 1, xp: 0, weapons: vec![0], purse: 0, wares: vec![], cleared: vec![], skills: vec![] }
+        Self { level: 1, xp: 0, weapons: vec![0], purse: 0, wares: vec![], cleared: vec![], skills: vec![], signs: vec![] }
     }
 }
 
@@ -379,12 +383,18 @@ pub enum Event {
     Kick,
     /// 구슬이 터지며 능력을 배웠다.
     Learned(Skill),
+    /// 팻말이 떨어지기 시작했다.
+    Whistle,
+    /// 팻말을 쳤다. 값은 친 횟수.
+    Knock(u32),
+    /// 팻말이 박혔다. 번갈아 쳐서 더 받은 동전이 따라온다.
+    Prize(Prize, u32),
 }
 
 impl Event {
     /// 화면에 남아 있는 틱. 배운 능력은 이름을 읽을 틈을 더 준다.
     pub fn ticks(self) -> u32 {
-        if matches!(self, Event::Learned(_)) { NOTICE_TICKS * 3 } else { NOTICE_TICKS }
+        if matches!(self, Event::Learned(_) | Event::Prize(..)) { NOTICE_TICKS * 3 } else { NOTICE_TICKS }
     }
 }
 

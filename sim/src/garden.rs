@@ -515,6 +515,7 @@ mod tests {
             floor.key = None;
             let boss = floor.boss.as_mut().unwrap();
             (boss.awake, boss.hp) = (true, 0.0);
+            w.level.floor_mut().signed = true;
             put(&mut w, 0, 83.0, 0.5, 0.0);
             assert!(w.finished.is_some());
             assert_eq!(w.talk.is_some_and(|t| t.scene == Scene::Exit), said);

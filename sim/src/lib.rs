@@ -14,6 +14,7 @@ pub mod level;
 pub mod rooms;
 pub mod rpg;
 pub mod save;
+pub mod sign;
 pub mod story;
 
 use glam::{Quat, Vec2, Vec3};
@@ -867,10 +868,13 @@ impl World {
         self.step_hazards();
         self.step_shots();
         self.step_health();
+        self.step_sign();
         self.pull_up_straggler();
 
         let end = self.level.length() - 2.0;
-        let ready = self.level.floor.as_ref().is_none_or(|f| f.place != Place::Hub && f.boss.as_ref().is_none_or(|b| b.hp <= 0.0));
+        let ready = self.level.floor.as_ref().is_none_or(|f| f.place != Place::Hub && f.boss.as_ref().is_none_or(|b| b.hp <= 0.0 && f.signed));
+        // 받은 상을 읽기 전에 완주 판이 가리지 않게 한다.
+        let ready = ready && !self.notices.iter().any(|n| matches!(n.event, Event::Prize(..)));
         let arrived = match self.level.floor.as_ref().and_then(|f| f.last) {
             Some(bell) => self.level.group_on(bell, self.tick),
             None => self.players.iter().flatten().all(|p| p.active() && self.level.progress(p.pos) >= end),

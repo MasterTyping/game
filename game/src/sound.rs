@@ -63,16 +63,21 @@ pub enum Effect {
     Fanfare,
     Faint,
     Portal,
+    /// 팻말이 떨어지는 휘파람.
+    Whistle,
+    /// 팻말을 친다. 칠수록 높아진다.
+    Knock(usize),
 }
 
 use Effect::*;
 use sim::rpg::Element::*;
 
-const EFFECTS: [Effect; 49] = [
+const EFFECTS: [Effect; 59] = [
     Jump, DoubleJump, Kick, Slip, Locked, Lull, Boot, Rumble, Wobble, Dash, Shoot(0), Shoot(1), Shoot(2), Shoot(3), Shoot(4), Shoot(5), Shoot(6), Shoot(7), Pop, Hit,
     Weak, Hurt, Heal, Coin, Key, Buy, Save, LevelUp, Switch, Gate, Hook, Transform, Land, Talk(0), Talk(1), Talk(2),
     Talk(3), Talk(4), Talk(5), Select, BossAppear, Fanfare, Faint, Portal, Element(None), Element(Some(Earth)),
-    Element(Some(Wind)), Element(Some(Fire)), Element(Some(Water)),
+    Element(Some(Wind)), Element(Some(Fire)), Element(Some(Water)), Whistle,
+    Knock(0), Knock(1), Knock(2), Knock(3), Knock(4), Knock(5), Knock(6), Knock(7), Knock(8),
 ];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -888,6 +893,11 @@ fn recipe(effect: Effect) -> (f32, Vec<Note>) {
             let mut notes = tune(&BELL, 0.08, 0.5, "g5 b5 d6 f#6 e6 g6 b6 d7 - -");
             notes.push(n(&WIND, 0.0, 0.8, 1200.0, 12000.0, 0.6));
             (0.45, notes)
+        }
+        Whistle => (0.35, vec![n(&FLUTE, 0.0, 1.4, 1760.0, 440.0, 0.8)]),
+        Knock(step) => {
+            let pitch = 523.0 * [1.0, 1.125, 1.25, 1.333, 1.5, 1.667, 1.875, 2.0, 2.25][step];
+            (0.4, vec![n(&WOOD, 0.0, 0.05, 700.0, 450.0, 1.0), n(&BELL, 0.0, 0.3, pitch, pitch, 0.8)])
         }
     }
 }

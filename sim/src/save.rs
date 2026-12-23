@@ -58,6 +58,9 @@ pub(crate) struct Floor {
     /// 열린 채로 남는 문.
     gates: Vec<bool>,
     boss: bool,
+    /// 팻말의 상을 받았다.
+    #[serde(default)]
+    signed: bool,
 }
 
 impl World {
@@ -80,8 +83,8 @@ impl World {
     pub fn restore(&mut self, save: &Save) -> bool {
         let Progress { party, heroes, drain, faints, told, place, floor: saved, away } = &save.progress;
         let owned = |w: &usize| *w < WEAPONS.len() && party.weapons.contains(w);
-        // 케이크를 먹은 만큼은 레벨보다 더 자랄 수 있다.
-        let most = party.level as usize + 1 + party.wares.iter().filter(|w| **w == Ware::Cake).count();
+        // 케이크와 팻말에서 얻은 만큼은 레벨보다 더 자랄 수 있다.
+        let most = party.level as usize + 1 + party.wares.iter().filter(|w| **w == Ware::Cake).count() + party.signs.len();
         // 레벨이 지나치게 크면 다음 경험치를 셈하다 넘친다.
         let fits = save.version == VERSION
             && party.weapons.iter().all(owned)
@@ -128,6 +131,7 @@ impl Floor {
             lit: level.switches.iter().map(|s| s.on_until == u32::MAX).collect(),
             gates: level.gates.iter().map(|g| g.latch && g.t >= 1.0).collect(),
             boss: f.boss.as_ref().is_some_and(|b| b.hp > 0.0),
+            signed: f.signed,
         })
     }
 }
@@ -152,6 +156,7 @@ pub(crate) fn build(place: Place, saved: Option<&Floor>, linked: bool, party: &P
         floor.finds.retain(|f| s.finds.contains(&f.1));
         floor.visited.clone_from(&s.visited);
         floor.camp = s.camp;
+        floor.signed = s.signed;
         if let Some(boss) = floor.boss.as_mut().filter(|_| !s.boss) {
             (boss.awake, boss.hp) = (true, 0.0);
         }
