@@ -5,6 +5,8 @@ use wgpu::*;
 
 /// 밝기 1을 넘는 빛을 담는 형식.
 pub const HDR: TextureFormat = TextureFormat::Rgba16Float;
+/// 그늘을 담는 형식.
+pub const SHADE: TextureFormat = TextureFormat::R8Unorm;
 /// 번짐이 퍼지는 단계 수. 하나마다 두 배 넓게 번진다.
 const LEVELS: u32 = 6;
 
@@ -20,6 +22,8 @@ pub struct Post {
 pub struct Glow {
     /// 여러 번 겹쳐 뽑은 장면을 모으는 곳.
     pub scene: TextureView,
+    /// 구석의 그늘. 화면의 절반 크기다.
+    pub shade: TextureView,
     /// 절반씩 작아지는 그림들.
     steps: Vec<TextureView>,
     first: BindGroup,
@@ -59,36 +63,38 @@ impl Post {
     }
 
     pub fn glow(&self, device: &Device, width: u32, height: u32) -> Glow {
-        let make = |step: u32| {
+        let make = |step: u32, format| {
             let texture = device.create_texture(&TextureDescriptor {
                 label: None,
                 size: Extent3d { width: (width >> step).max(1), height: (height >> step).max(1), depth_or_array_layers: 1 },
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: TextureDimension::D2,
-                format: HDR,
+                format,
                 usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
                 texture_binding_view_dimension: None,
             });
             texture.create_view(&Default::default())
         };
-        let group = |pipeline: &RenderPipeline, source: &TextureView, glow: Option<&TextureView>| {
+        let group = |pipeline: &RenderPipeline, source: &TextureView, extra: &[&TextureView]| {
             let mut entries = vec![
                 BindGroupEntry { binding: 0, resource: BindingResource::TextureView(source) },
                 BindGroupEntry { binding: 1, resource: BindingResource::Sampler(&self.sampler) },
             ];
-            entries.extend(glow.map(|view| BindGroupEntry { binding: 2, resource: BindingResource::TextureView(view) }));
+            entries.extend((2..).zip(extra).map(|(binding, view)| BindGroupEntry { binding, resource: BindingResource::TextureView(view) }));
             device.create_bind_group(&BindGroupDescriptor { label: None, layout: &pipeline.get_bind_group_layout(0), entries: &entries })
         };
-        let scene = make(0);
-        let steps: Vec<_> = (1..=LEVELS).map(make).collect();
+        let scene = make(0, HDR);
+        let shade = make(1, SHADE);
+        let steps: Vec<_> = (1..=LEVELS).map(|step| make(step, HDR)).collect();
         Glow {
-            first: group(&self.first, &scene, None),
-            down: steps[..steps.len() - 1].iter().map(|s| group(&self.down, s, None)).collect(),
-            up: steps[1..].iter().map(|s| group(&self.up, s, None)).collect(),
-            last: group(&self.last, &scene, Some(&steps[0])),
+            first: group(&self.first, &scene, &[]),
+            down: steps[..steps.len() - 1].iter().map(|s| group(&self.down, s, &[])).collect(),
+            up: steps[1..].iter().map(|s| group(&self.up, s, &[])).collect(),
+            last: group(&self.last, &scene, &[&steps[0], &shade]),
             scene,
+            shade,
             steps,
         }
     }
@@ -123,13 +129,13 @@ impl Post {
         for (group, view) in glow.up.iter().zip(&glow.steps).rev() {
             pass(view, LoadOp::Load, &self.up, group, &[]);
         }
-        // 합쳐지는 동안 밀려난 화면은 창 밖에 있다.
-        let inside: Vec<_> = rects
-            .iter()
-            .map(|&(at, wide)| (at.floor().clamp(Vec2::ZERO, size), (at + wide).ceil().clamp(Vec2::ZERO, size)))
-            .filter(|(low, high)| low.cmplt(*high).all())
-            .map(|(low, high)| [low.x as u32, low.y as u32, (high.x - low.x) as u32, (high.y - low.y) as u32])
-            .collect();
+        let inside: Vec<_> = rects.iter().filter_map(|&rect| inside(rect, size)).collect();
         pass(screen, clear, &self.last, &glow.last, &inside);
     }
+}
+
+/// 화면 안에 걸친 픽셀. 합쳐지는 동안 밀려난 화면은 창 밖에 있다.
+pub fn inside((at, wide): (Vec2, Vec2), size: Vec2) -> Option<[u32; 4]> {
+    let (low, high) = (at.floor().clamp(Vec2::ZERO, size), (at + wide).ceil().clamp(Vec2::ZERO, size));
+    low.cmplt(high).all().then_some([low.x as u32, low.y as u32, (high.x - low.x) as u32, (high.y - low.y) as u32])
 }
