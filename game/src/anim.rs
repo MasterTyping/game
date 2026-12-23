@@ -182,28 +182,52 @@ impl Skeleton {
 
     /// 대롱을 쥔 오른팔을 들어 고리를 입 앞에 댄 자세. 머리를 따라 움직인다.
     fn blowing(&self, pose: &Pose) -> Pose {
-        let mut pose = pose.clone();
-        let [head, arm, fore, hand] = ["Head", "ArmR", "ForeR", "HandR"].map(|name| self.joint(name));
-        let world = self.world(&pose);
-        let rest = |i: usize| self.joints[i].inverse_bind.inverse();
-        let face = world[head] * self.joints[head].inverse_bind;
-        let (upper, lower) = ((rest(fore).w_axis - rest(arm).w_axis).length(), (rest(hand).w_axis - rest(fore).w_axis).length());
-
-        let way = face.transform_point3(WRIST) - world[arm].w_axis.truncate();
-        let far = way.length().clamp(0.05, (upper + lower) * 0.99);
-        let way = way.normalize_or(Vec3::NEG_Z);
-        // 팔꿈치는 아래 바깥쪽으로 굽힌다.
-        let bend = Vec3::new(0.5, -1.0, 0.0).reject_from_normalized(way).normalize_or(Vec3::X);
-        let along = (upper * upper + far * far - lower * lower) / (2.0 * upper * far);
-        let elbow = way * along + bend * (1.0 - along * along).max(0.0).sqrt();
-        let wrist = (way * far - elbow * upper).normalize();
-
+        let head = self.joint("Head");
+        let face = self.world(pose)[head] * self.joints[head].inverse_bind;
         // 기본 자세의 팔은 +x로 뻗어 있다. 엄지 쪽(-z)이 대롱의 끝, 손끝(+x)이 부는 쪽이 된다.
         let tip = Vec3::new(-0.3, 0.9, -0.3).normalize();
         let ahead = Vec3::NEG_Z.reject_from_normalized(tip).normalize();
         let grip = Quat::from_mat4(&face) * Quat::from_mat3(&Mat3::from_cols(ahead, ahead.cross(tip), -tip));
+        self.reach(pose, "R", face.transform_point3(WRIST), grip)
+    }
+
+    /// 몸을 숙이고 두 손바닥을 공에 댄 자세. `ball`은 앞(-z)을 보고 선 몸에서 공의 가운데까지다.
+    fn pushing(&self, pose: &Pose, ball: Vec3) -> Pose {
+        let mut pose = pose.clone();
+        // 팔이 짧아 몸을 공 쪽으로 붙인다. 공의 귀퉁이를 밀 때는 더 멀다.
+        pose.hips.z -= (-ball.z - 1.2).clamp(0.0, 0.4);
+        for (name, lean) in [("Spine", -0.3), ("Chest", -0.22), ("Head", 0.45)] {
+            let i = self.joint(name);
+            pose.turns[i] = Quat::from_rotation_x(lean) * pose.turns[i];
+        }
+        for (side, s) in [("L", -1.0), ("R", 1.0)] {
+            // 손끝은 위로, 손바닥은 앞으로, 엄지는 안쪽으로 둔다.
+            let grip = Quat::from_mat3(&Mat3::from_cols(Vec3::Y * s, Vec3::Z * s, Vec3::X));
+            pose = self.reach(&pose, side, palm(ball, s) + Vec3::new(0.0, -0.06, 0.06), grip);
+        }
+        pose
+    }
+
+    /// 한 팔(`L`이나 `R`)을 굽혀 손목을 `to`에 두고 손을 `grip`으로 돌린 자세.
+    fn reach(&self, pose: &Pose, side: &str, to: Vec3, grip: Quat) -> Pose {
+        let mut pose = pose.clone();
+        let [arm, fore, hand] = ["Arm", "Fore", "Hand"].map(|part| self.joint(&format!("{part}{side}")));
+        let out = if side == "R" { Vec3::X } else { Vec3::NEG_X };
+        let world = self.world(&pose);
+        let rest = |i: usize| self.joints[i].inverse_bind.inverse();
+        let (upper, lower) = ((rest(fore).w_axis - rest(arm).w_axis).length(), (rest(hand).w_axis - rest(fore).w_axis).length());
+
+        let way = to - world[arm].w_axis.truncate();
+        let far = way.length().clamp(0.05, (upper + lower) * 0.99);
+        let way = way.normalize_or(Vec3::NEG_Z);
+        // 팔꿈치는 아래 바깥쪽으로 굽힌다.
+        let bend = (out * 0.5 - Vec3::Y).reject_from_normalized(way).normalize_or(out);
+        let along = (upper * upper + far * far - lower * lower) / (2.0 * upper * far);
+        let elbow = way * along + bend * (1.0 - along * along).max(0.0).sqrt();
+        let wrist = (way * far - elbow * upper).normalize();
+
         let mut parent = Quat::from_mat4(&world[self.joints[arm].parent.expect("어깨의 부모")]);
-        for (i, turn) in [(arm, Quat::from_rotation_arc(Vec3::X, elbow)), (fore, Quat::from_rotation_arc(Vec3::X, wrist)), (hand, grip)] {
+        for (i, turn) in [(arm, Quat::from_rotation_arc(out, elbow)), (fore, Quat::from_rotation_arc(out, wrist)), (hand, grip)] {
             let turned = turn * Quat::from_mat4(&rest(i));
             pose.turns[i] = parent.inverse() * turned;
             parent = turned;
@@ -220,6 +244,15 @@ impl Skeleton {
     }
 }
 
+/// 공을 짚는 손바닥의 자리. `s`는 왼쪽이 -1, 오른쪽이 1이다.
+fn palm(ball: Vec3, s: f32) -> Vec3 {
+    let at = Vec3::new(s * 0.2, 0.1, 0.0);
+    let side = (at - ball).with_z(0.0) / (FILM * 0.5);
+    at.with_z(ball.z + FILM.z * 0.5 * (1.0 - side.length_squared()).max(0.0).sqrt())
+}
+
+/// 공을 감싼 비누막의 크기.
+pub const FILM: Vec3 = Vec3::new(1.75, 1.45, 1.75);
 /// 불 때 손목의 자리. 기본 자세에서 잰 좌표다.
 const WRIST: Vec3 = Vec3::new(0.12, 0.24, -0.22);
 const WAND_SIZE: f32 = 0.6;
@@ -264,6 +297,7 @@ struct Frame {
     beast: Pose,
     change: f32,
     stretch: f32,
+    push: Vec3,
 }
 
 /// 한 캐릭터의 두 모습.
@@ -283,6 +317,10 @@ pub struct Look {
     pub size: f32,
     /// 변신이 진행된 정도. 0은 아이, 1은 동물이다.
     pub change: f32,
+    /// 밀고 있는 공 쪽. 길이는 그쪽으로 돌아선 정도다.
+    pub push: Vec3,
+    /// 두 손으로 공을 짚어 대롱을 쥘 수 없다.
+    pub palms: bool,
 }
 
 /// 캐릭터 하나의 동작 상태. 규칙(sim)에는 영향을 주지 않는다.
@@ -301,6 +339,9 @@ pub struct Animator {
     raise: f32,
     /// 상자를 들어 팔을 올린 정도.
     lift: f32,
+    /// 공을 짚고 버티는 정도와, 마지막으로 짚은 공의 가운데까지.
+    brace: f32,
+    ball: Vec3,
     /// 변신을 유지할 남은 틱.
     wild: u32,
     /// 고양이가 뛰어오른 정도.
@@ -326,7 +367,7 @@ const CHANGE_TICKS: f32 = 10.0;
 impl Animator {
     pub fn new(cast: &Cast) -> Self {
         let pose = cast.kid.sample(Clip::Idle, 0.0);
-        let frame = Frame { pose: pose.clone(), beast: cast.beast.sample(Clip::Idle, 0.0), change: 0.0, stretch: 0.0 };
+        let frame = Frame { pose: pose.clone(), beast: cast.beast.sample(Clip::Idle, 0.0), change: 0.0, stretch: 0.0, push: Vec3::ZERO };
         Self {
             state: State::Move,
             clock: 0.0,
@@ -336,6 +377,8 @@ impl Animator {
             blown: f32::MAX,
             raise: 0.0,
             lift: 0.0,
+            brace: 0.0,
+            ball: Vec3::NEG_Z,
             wild: 0,
             leap: 0.0,
             airborne: 0,
@@ -352,7 +395,8 @@ impl Animator {
     /// 규칙이 한 틱 나아간 뒤에 부른다.
     pub fn tick(&mut self, cast: &Cast, p: &Player, carrying: bool, won: bool) {
         let skeleton = &cast.kid;
-        let speed = p.speed();
+        // 공을 미는 사람은 공에 막혀 속도가 0이고, 공이 몸을 옮긴다.
+        let speed = if p.push.is_some() { (p.pos - p.prev_pos).with_y(0.0).length() / DT } else { p.speed() };
         if p.ground.is_some() {
             if self.airborne > GRACE {
                 // 세게 떨어질수록 납작해진다.
@@ -433,6 +477,14 @@ impl Animator {
         if self.lift > 0.01 {
             pose = pose.mix_by(&skeleton.sample(Clip::Hang, 0.0), |i| if is_arm(i) { self.lift } else { 0.0 });
         }
+        // 다리는 그대로 걷고 몸과 팔로 공을 민다.
+        let push = p.push.filter(|_| state == State::Move && !carrying);
+        self.brace += (f32::from(u8::from(push.is_some())) - self.brace) * 0.25;
+        self.ball = push.unwrap_or(self.ball);
+        if self.brace > 0.01 {
+            let ahead = Vec3::new(0.0, self.ball.y, -self.ball.with_y(0.0).length());
+            pose = pose.mix(&skeleton.pushing(&pose, ahead), self.brace);
+        }
         self.blown += DT;
         if p.cooldown > self.cooldown {
             self.blown = 0.0;
@@ -482,7 +534,7 @@ impl Animator {
             Special::Glide => cast.beast.looped(Clip::Glide, self.clock / cast.beast.length(Clip::Glide)),
         };
         trail(&cast.beast, &mut beast, self.tail.value * 0.6);
-        let frame = Frame { pose, beast, change, stretch: self.stretch.value.x.clamp(-0.35, 0.3) };
+        let frame = Frame { pose, beast, change, stretch: self.stretch.value.x.clamp(-0.35, 0.3), push: self.ball.with_y(0.0).normalize_or_zero() * self.brace };
         self.before = std::mem::replace(&mut self.now, frame);
     }
 
@@ -504,7 +556,15 @@ impl Animator {
         let change = a.change + (b.change - a.change) * t;
         let beast = change >= 0.5;
         let bones = if beast { cast.beast.matrices(&a.beast.mix(&b.beast, t)) } else { cast.kid.matrices(&a.pose.mix(&b.pose, t)) };
-        Look { beast, bones, stretch: a.stretch + (b.stretch - a.stretch) * t, size: 0.3 + 0.7 * (2.0 * change - 1.0).abs(), change }
+        Look {
+            beast,
+            bones,
+            stretch: a.stretch + (b.stretch - a.stretch) * t,
+            size: 0.3 + 0.7 * (2.0 * change - 1.0).abs(),
+            change,
+            push: a.push.lerp(b.push, t),
+            palms: self.brace > 0.5 && self.raise < 0.1,
+        }
     }
 }
 
@@ -537,6 +597,26 @@ mod tests {
                     // 머리가 움직인 만큼 되돌려 얼굴을 기준으로 잰다.
                     let ring = bones[skeleton.joint("Head")].inverse().transform_point3(ring);
                     assert!(ring.distance(Vec3::new(0.0, 0.55, -0.45)) < 0.2, "{clip:?} {i}: 고리가 {ring}에 있다");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn pushing_puts_both_palms_on_the_ball() {
+        // 똑바로 밀 때와, 옆으로 비켜서 밀 때
+        for (glb, far) in [ONE, TWO].into_iter().flat_map(|glb| [(glb, 1.3), (glb, 1.55)]) {
+            let skeleton = Skeleton::load(glb);
+            let ball = Vec3::new(0.0, 0.2, -far);
+            for clip in [Clip::Idle, Clip::Walk, Clip::Jog] {
+                for i in 0..=10 {
+                    let bones = skeleton.matrices(&skeleton.pushing(&skeleton.looped(clip, i as f32 / 10.0), ball));
+                    for (side, s) in [("L", -1.0), ("R", 1.0)] {
+                        let hand = skeleton.joint(&format!("Hand{side}"));
+                        let wrist = skeleton.joints[hand].inverse_bind.inverse().w_axis.truncate();
+                        let gap = bones[hand].transform_point3(wrist + Vec3::X * s * 0.06).distance(palm(ball, s));
+                        assert!(gap < 0.12, "{far} {clip:?} {i} {side}: 손이 공에서 {gap} 떨어졌다");
+                    }
                 }
             }
         }

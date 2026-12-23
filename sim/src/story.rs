@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::castle::Place;
-use crate::{chat, clock, crystal, heart};
+use crate::{chat, clock, crystal, heart, rooms};
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Debug)]
 pub enum Speaker {
@@ -86,8 +86,8 @@ impl Scene {
                     say(Princess, "'흙, 바람, 불, 물에게 노래를 불러 성을 띄우고 계절을 돌리는 것이 제 일이었습니다.'"),
                     cry(Princess, "'얼마 전 두건을 쓴 도둑이 원소들을 훔쳐 흩어 놓고, 저를 유리구슬에 가뒀습니다.'"),
                     cry(Princess, "'성이 가라앉고 있습니다. 염치없지만 부탁드립니다. 원소들을 찾아 주세요.'"),
-                    say(Two, "방금 바닥이 흔들렸어. 편지에 적힌 그대로야. 바람도 멎어서, 새가 돼도 높이는 못 날겠고."),
-                    say(One, "어떻게든 올라가야지. 위로 가는 문은 잠겼을 테니 열쇠부터 찾자."),
+                    say(Two, "방금 바닥이 흔들렸어. 편지에 적힌 그대로야. 바람이 멎어서 날개도 안 펴지고."),
+                    say(One, "몸도 무거워. 저 둥근 문 너머의 종을 울리면 바람이 조금은 돌아온대."),
                     say(One, "잠깐, 저 벽만 빛이 달라. 비눗방울을 한번 불어 볼까."),
                 ]
             },
@@ -115,7 +115,7 @@ impl Scene {
             },
             Scene::Key => const {
                 &[
-                    smile(One, "찾았다. 이제 위층으로 갈 수 있어."),
+                    smile(One, "찾았다. 위로 가는 문의 열쇠야."),
                     say(Shadow, "누구야. 정원에서 방울 부는 거."),
                     say(Two, "방금 그 목소리, 들었지?"),
                     shout(One, "네가 원소를 훔쳤구나. 공주님은 어디 있어?"),
@@ -159,6 +159,7 @@ impl Scene {
                 Place::Clock => clock::ENTER,
                 Place::Crystal => crystal::ENTER,
                 Place::Heart => heart::ENTER,
+                Place::Rooms => rooms::ENTER,
                 _ => &[],
             },
             Scene::Boss(place) => match place {

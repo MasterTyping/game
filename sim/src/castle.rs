@@ -38,11 +38,11 @@ pub enum Place {
     Clock,
     Crystal,
     Heart,
-    /// 만들고 있는 새 방. 안뜰에서 갈 수 없고 저장하지 않는다. 여기서만 능력이 잠긴다.
+    /// 정원 앞뜰의 문으로 이어진 새 방. 벽차기와 2단 점프를 배운다.
     Rooms,
 }
 
-/// 저장하고 오갈 수 있는 층.
+/// 안뜰에서 오갈 수 있는 층과 안뜰.
 pub const PLACES: [Place; 5] = [Place::Hub, Place::Garden, Place::Clock, Place::Crystal, Place::Heart];
 
 impl Place {
@@ -53,7 +53,7 @@ impl Place {
             Place::Clock => "태엽 탑",
             Place::Crystal => "수정 온실",
             Place::Heart => "성의 심장",
-            Place::Rooms => "시험 방",
+            Place::Rooms => "층층 화단과 마른 우물",
         }
     }
 
@@ -67,11 +67,35 @@ impl Place {
         }
     }
 
+    /// 이곳을 끝낸 사람이 반드시 갖고 있는 능력. 탑과 온실은 순서가 자유라 갈고리가 양쪽에 있다.
+    pub fn skills(self) -> &'static [Skill] {
+        match self {
+            Place::Rooms => &[Skill::WallKick, Skill::DoubleJump],
+            Place::Garden => &[Skill::WallKick, Skill::DoubleJump, Skill::Beast],
+            Place::Clock => &[Skill::Pound, Skill::Hook],
+            Place::Crystal => &[Skill::Hook, Skill::Dash],
+            Place::Hub | Place::Heart => &[],
+        }
+    }
+
+    /// 이곳에 처음 올 때까지 끝낸 층.
+    fn before(self) -> &'static [Place] {
+        match self {
+            Place::Garden | Place::Rooms => &[],
+            Place::Hub | Place::Clock | Place::Crystal => &[Place::Garden],
+            Place::Heart => &[Place::Garden, Place::Clock, Place::Crystal],
+        }
+    }
+
+    /// 이곳에 처음 올 때 가진 능력. 그 층에서 바로 시작할 때 쓴다.
+    pub(crate) fn known(self) -> Vec<Skill> {
+        self.before().iter().flat_map(|p| p.skills()).copied().collect()
+    }
+
     /// 성의 심장은 세 층을 모두 깨야 열린다.
     pub fn open(self, party: &Party) -> bool {
         match self {
             Place::Heart => [Place::Garden, Place::Clock, Place::Crystal].iter().all(|p| party.cleared.contains(p)),
-            Place::Rooms => false,
             _ => true,
         }
     }
@@ -192,7 +216,7 @@ pub struct Sprout {
     pub until: u32,
 }
 
-/// 안뜰에서 다른 층으로 가는 문.
+/// 안뜰에서 다른 층으로, 또는 정원과 새 방 사이를 오가는 문.
 #[derive(Clone, Debug)]
 pub struct Door {
     pub to: Place,
@@ -640,10 +664,46 @@ mod tests {
                 assert!(w.time() < 60 * 400, "{players}인 {:?} {at:?}", w.place());
             }
             use Place::*;
-            assert_eq!(order, [Garden, Hub, Clock, Hub, Crystal, Hub, Heart]);
-            assert_eq!(w.party.cleared.len(), 4);
+            assert_eq!(order, [Garden, Rooms, Garden, Hub, Clock, Hub, Crystal, Hub, Heart]);
+            assert_eq!(w.party.cleared, [Rooms, Garden, Clock, Crystal, Heart]);
             println!("{players}인 전체 {:.0}초, 레벨 {}, 기절 {}", w.tick as f32 / 60.0, w.party.level, w.faints);
         }
+    }
+
+    /// 새 게임은 능력 없이 시작하고, 층을 끝낼 때마다 정해진 능력이 는다. 탑과 온실은 어느 쪽부터 가도 된다.
+    #[test]
+    fn skills_come_one_floor_at_a_time_in_either_order() {
+        use Place::*;
+        assert!(World::new(Level::of(Garden)).party.skills.is_empty());
+        for order in [[Clock, Crystal], [Crystal, Clock]] {
+            for players in [1, 2] {
+                let mut w = World::new(Level::of(Hub));
+                w.party.clear(Garden);
+                (0..players).for_each(|i| w.join(i));
+                for place in order {
+                    let before = w.party.skills.len();
+                    w.enter(place);
+                    while w.finished.is_none() {
+                        w.step([w.bot(0), w.bot(1)]);
+                        let at: Vec<_> = w.players.iter().flatten().map(|p| (p.pos, p.state)).collect();
+                        assert!(w.time() < 60 * 400, "{players}인 {order:?} {place:?} {at:?}");
+                    }
+                    assert!(place.skills().iter().all(|&s| w.can(s)) && w.party.skills.len() > before, "{place:?} {:?}", w.party.skills);
+                }
+                assert_eq!(w.party.skills.len(), 6);
+            }
+        }
+    }
+
+    /// 능력을 배우지 않던 때의 기록도 깬 층의 능력을 갖고 이어 한다.
+    #[test]
+    fn old_saves_get_the_skills_of_cleared_floors() {
+        let mut old = World::new(Level::of(Place::Hub));
+        old.party.skills.clear();
+        old.party.cleared = vec![Place::Garden, Place::Crystal];
+        let mut w = World::new(Level::of(Place::Garden));
+        assert!(w.restore(&old.save()));
+        assert!([Place::Garden, Place::Crystal].iter().flat_map(|p| p.skills()).all(|&s| w.can(s)) && !w.can(Skill::Pound));
     }
 
     #[test]

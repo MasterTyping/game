@@ -1,17 +1,17 @@
 //! 기본 도형을 조립한 모형과 배경.
 
 use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
-use sim::ball::{BALL_RADIUS, BALL_SPEED, BALL_WARNING};
+use sim::ball::{BALL_WARNING, rolled};
 use sim::boss::{Boss, HazardKind};
 use sim::castle::{self, Floor, Place};
 use sim::story::{Scene, Speaker};
-use sim::rpg::{Element, Event, FAN, HOPPER, Ware};
+use sim::rpg::{Element, Event, FAN, HOPPER, Skill, Ware};
 use sim::level::{Ball as Orb, Bramble, Enemy, EnemyKind, Hook, Lesson, Level, Look, SwitchKind};
 use sim::{DT, FLIP_TICKS, Player, RADIUS, World};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::{Device, clock, crystal, forms, garden, heart, rooms};
-use crate::anim::{Animator, Cast, RING};
+use crate::anim::{Animator, Cast, FILM, RING};
 use crate::forms::{Body, Form};
 use crate::render::{BUBBLE, CLIFF, CRYSTAL, GLOW, GRASS, Instance, PILLAR, PLAIN, RUNE, SKY, SPRITE, STONE, TERRAIN, WOOD};
 use crate::shapes::Shape::{self, *};
@@ -874,7 +874,8 @@ pub fn actors(
     let mut bones = vec![];
     let time = (world.tick as f32 + t) * DT;
     blocks(&mut out, world);
-    for sign in &world.level.signs {
+    // 아직 못 하는 동작의 안내판은 배운 뒤에 나타난다.
+    for sign in world.level.signs.iter().filter(|s| s.lesson.skill().is_none_or(|skill| world.can(skill))) {
         // 혼자면 비어 있는 자리의 안내는 필요 없다.
         if world.players[sign.player].is_some() {
             let [action, button] = lesson_text(sign.lesson, devices[sign.player]);
@@ -1231,7 +1232,7 @@ fn puzzles(out: &mut Vec<Instance>, world: &World, t: f32) {
         }
         rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, Vec3::new(1.2, 0.4, 1.2), group_color(c.group));
     }
-    let aimed = world.players.each_ref().map(|p| p.as_ref().and_then(|p| world.pick_hook(p.pos, p.facing)));
+    let aimed = world.players.each_ref().map(|p| p.as_ref().filter(|_| world.can(Skill::Hook)).and_then(|p| world.pick_hook(p.pos, p.facing)));
     for &Hook { pos, group } in &world.level.hooks {
         // 꺼진 고리는 스위치와 같은 색으로 작게, 지금 걸 수 있는 고리는 크고 밝게 그린다.
         let (size, color) = match group {
@@ -1263,9 +1264,9 @@ fn shadow(out: &mut Vec<Instance>, world: &World, pos: Vec3, size: f32) {
     }
 }
 
-/// 굴러간 만큼 앞으로 돈 자세. 구르는 빠르기가 늘 같아 시각만으로 안다.
-fn tumble(ball: &Orb, time: f32) -> Quat {
-    ball.roll.map_or(Quat::IDENTITY, |dir| facing(dir) * Quat::from_rotation_x(-(time * BALL_SPEED / BALL_RADIUS) % TAU))
+/// 두 틱 사이의 `t`까지 굴러간 자세.
+fn tumble(e: &Enemy, ball: &Orb, t: f32) -> Quat {
+    rolled((e.prev_pos - e.pos) * (1.0 - t)) * ball.turn
 }
 
 /// 공 안에서 함께 구르며 자는 적. 막보다 먼저 그린다.
@@ -1278,7 +1279,7 @@ fn sleeper(out: &mut Vec<Instance>, world: &World, e: &Enemy, ball: &Orb, t: f32
         EnemyKind::Chaser => mushroom(out, Vec3::ZERO, Quat::IDENTITY, time * 0.25, true),
         EnemyKind::Spiky => urchin(out, Vec3::ZERO, 0.0),
     }
-    let place = Mat4::from_scale_rotation_translation(Vec3::splat(0.78), tumble(ball, time), pos);
+    let place = Mat4::from_scale_rotation_translation(Vec3::splat(0.78), tumble(e, ball, t), pos);
     out[first..].iter_mut().for_each(|i| i.model = place * i.model);
 }
 
@@ -1292,11 +1293,11 @@ fn film(out: &mut Vec<Instance>, e: &Enemy, ball: &Orb, t: f32, time: f32) {
     let tint = hex(0xa8e6ff);
     let mut skin = |at: Vec3, size: Vec3, alpha: f32| out.push(instance(Ball, pos + at * soft, Quat::IDENTITY, size * soft, tint.extend(alpha), BUBBLE));
     let thick = 0.22 - ending * 0.12;
-    skin(Vec3::ZERO, Vec3::new(1.75, 1.45, 1.75), thick);
+    skin(Vec3::ZERO, FILM, thick);
     skin(Vec3::Y * 0.63, Vec3::new(1.45, 0.14, 1.45), thick + 0.2);
     // 막에 붙어 도는 빛이 구르는 것을 보여 준다.
     if ball.roll.is_some() {
-        let turn = tumble(ball, time);
+        let turn = tumble(e, ball, t);
         for i in 0..5 {
             let at = turn * (Quat::from_rotation_x(i as f32 * TAU / 5.0) * Vec3::new((i as f32 * 1.7).sin() * 0.45, 0.68, 0.0));
             out.push(instance(Ball, pos + at, Quat::IDENTITY, Vec3::splat(0.16), hex(WHITE).extend(0.85), GLOW));
@@ -1336,7 +1337,9 @@ fn player(
     let mut pos = p.prev_pos.lerp(p.pos, t);
     let time = (world.tick as f32 + t) * DT;
     shadow(out, world, pos, 1.1);
-    let mut rot = facing(p.sliding.map_or(p.facing, |n| -n));
+    let look = animator.look(cast, t);
+    // 공을 밀 때는 스틱이 아니라 공을 본다.
+    let mut rot = facing(p.sliding.map_or(p.facing * (1.0 - look.push.length()) + look.push, |n| -n));
     if p.dash > 0 || p.launched > 0 {
         // 대시와 튀어 나가기의 잔상. 뒤로 갈수록 작아진다.
         let color = hex(if p.dash > 0 { 0xffe14d } else { 0x6ff2ff });
@@ -1350,7 +1353,6 @@ fn player(
             }
         }
     }
-    let look = animator.look(cast, t);
     let cat = look.beast && i == 0;
     if cat {
         // 네 발로 달리므로 구르거나 기울지 않는다.
@@ -1401,7 +1403,7 @@ fn player(
     let ground = world.level.ground_below(pos).filter(|g| g.dist < 3.0).map_or(RADIUS, |g| g.dist);
     body.change(out, pos - Vec3::Y * ground);
     // 동물이거나 두 손을 쓰는 동안에는 대롱을 넣어 둔다.
-    let busy = look.beast || p.hook.is_some() || (i == 0 && world.level.crates.iter().any(|c| c.held));
+    let busy = look.beast || look.palms || p.hook.is_some() || (i == 0 && world.level.crates.iter().any(|c| c.held));
     let held = (!busy).then(|| model * skeleton.wand(&look.bones));
     // 몸이 도는 동안에는 방울이 고리를 따라 돌지 않게 몸 가운데서 나온다.
     let spinning = p.rolling || p.flip > 0;

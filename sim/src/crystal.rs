@@ -9,7 +9,7 @@ use glam::{Quat, Vec2, Vec3};
 use crate::boss::{Arena, Boss};
 use crate::castle::{DEPTH, Floor, Place, Wind, sees_enemy, walk};
 use crate::level::{Block, EnemyKind, Hook, Lesson, Level, Look, Sign, SwitchKind};
-use crate::rpg::Element;
+use crate::rpg::{Element, Skill};
 use crate::story::Speaker::{Boss as Queen, Keeper, One, Princess, Shadow, Two};
 use crate::story::{Line, cry, say, shout, smile};
 use crate::{Input, RADIUS, World};
@@ -82,6 +82,10 @@ fn curtain(l: &mut Level, x: f32, from: f32, to: f32) {
     }
 }
 
+const DASH: usize = 20;
+const HOOK: usize = 21;
+const HOOK_ORB: Vec3 = Vec3::new(73.5, 1.4, 0.0);
+
 pub(crate) fn level() -> Level {
     let mut l = Level::shell(Place::Crystal, &[-6.0, 20.0, 44.0, 71.0, 96.0, 122.0, 150.0, 176.0], &PITS, 172.0);
     let v = Vec3::new;
@@ -134,6 +138,9 @@ pub(crate) fn level() -> Level {
     l.switch(SwitchKind::Plate, DOOR, v(119.2, 6.5, -5.4));
     l.switch(SwitchKind::Plate, DOOR, v(119.2, 0.0, -5.8));
     l.shut(122.0, DOOR);
+    // 저장이 순서로 가리키므로 스위치의 맨 뒤에 둔다. 갈고리는 탑보다 먼저 온 사람을 위한 것이다.
+    l.switch(SwitchKind::Orb(Skill::Dash), DASH, v(24.0, 1.4, 0.0));
+    l.switch(SwitchKind::Orb(Skill::Hook), HOOK, HOOK_ORB);
     // 깨지는 지붕: 고리, 커튼, 고리로 이어 날면 땅을 밟지 않고 지난다
     curtain(&mut l, 136.8, -1.0, 12.0);
     l.hooks.push(Hook { pos: v(132.5, 9.0, 0.0), group: None });
@@ -328,8 +335,9 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
         } else if on || !grounded && !hung && feet > BUDS[bud].1 - 0.5 {
             hop(to)
         } else {
-            // 혼자 자라 버렸으면 다시 움츠러들 때까지 밑에서 기다린다.
+            // 혼자 자라 버렸으면 다시 움츠러들 때까지 밑에서 기다린다. 덜 움츠러든 새싹 곁에서 불면 또 자란다.
             let wait = top.y > feet + 5.0;
+            *attack &= top.y < BUDS[bud].0.y + 1.0;
             if wait { (top - Vec3::X * 2.8, false) } else { hop(top) }
         }
     };
@@ -345,6 +353,8 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
     } else if (44.0..62.5).contains(&x) && feet < 7.4 {
         let first = BUDS[1].0;
         if x < 51.5 || (x < 55.4 && !grounded && p.vel.x < 1.0) { hop(first) } else { ride(2, v(64.0, 7.5, -1.0), &mut attack) }
+    } else if (71.0..78.5).contains(&x) && feet < 6.9 && !w.can(Skill::Hook) {
+        (HOOK_ORB, false)
     } else if (71.0..78.5).contains(&x) && feet < 6.9 {
         ride(3, v(80.0, 7.0, 1.5), &mut attack)
     } else if (77.5..84.5).contains(&x) && feet < 13.5 {

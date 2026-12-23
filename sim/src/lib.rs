@@ -110,6 +110,9 @@ const KICK_FAR: f32 = 9.0;
 /// 찬 뒤 조작이 멈추는 틱과, 그 뒤 방향을 빨리 바꿀 수 있는 틱.
 const KICK_LOCK: u32 = 8;
 const KICK_RETURN: u32 = 26;
+/// 거친 벽의 꼭대기가 이보다 가까우면 벽 쪽으로 미는 것만으로 짚고 올라선다.
+const LEDGE_REACH: f32 = 1.4;
+const LEDGE_RISE: f32 = 9.6; // 약 1.5m
 
 // 협동 조절값.
 const FALL_DEPTH: f32 = 12.0;
@@ -245,6 +248,8 @@ pub struct Player {
     camp: Option<usize>,
     /// 밟고 선 공이 구르는 속도.
     pub ride: Option<Vec3>,
+    /// 밀고 있는 공의 가운데까지. 공이 막혀 움직이지 않아도 버티고 있으면 있다.
+    pub push: Option<Vec3>,
     /// 스틱을 기울인 쪽. 공을 밀고 튼다.
     wish: Vec3,
     /// 점프 버튼을 떼면 상승을 끊을 수 있는 상태.
@@ -301,6 +306,7 @@ impl Player {
             refused: 0,
             camp: None,
             ride: None,
+            push: None,
             wish: Vec3::ZERO,
             jump_rising: false,
             stun: 0,
@@ -449,8 +455,10 @@ impl Player {
                     self.jump_buffer = 0;
                     self.jump_rising = true;
                 } else if toward && beside.is_some() && up < 0.0 {
-                    up = up.max(-SLIDE_SPEED);
-                    self.sliding = Some(n);
+                    let over = self.pos - n + Vec3::Y * (LEDGE_REACH - RADIUS);
+                    let ledge = level.ground_below(over).is_some_and(|g| (0.05..LEDGE_REACH).contains(&g.dist));
+                    up = if ledge { LEDGE_RISE } else { up.max(-SLIDE_SPEED) };
+                    self.sliding = (!ledge).then_some(n);
                 }
             }
             // 착지 직전이면 2단 점프를 쓰지 않고 땅 점프로 아껴 둔다.
@@ -592,6 +600,13 @@ pub struct Shot {
     hit: Vec<usize>,
 }
 
+/// 정원 앞뜰의 빗장을 풀려면 남은 일.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Bar {
+    Bell,
+    Beast,
+}
+
 pub struct World {
     pub level: Level,
     pub players: [Option<Player>; 2],
@@ -629,11 +644,16 @@ pub struct World {
     /// 켜면 정해진 곳에서 대화가 시작된다.
     pub story: bool,
     told: Vec<Scene>,
+    /// 정원과 새 방 가운데 지금 있지 않은 쪽의 상태. 새 방에 있는데 없으면 시험 방이다.
+    away: Option<save::Floor>,
+    /// 그쪽에서 보낸 틱. 층의 시간처럼 저장하지 않는다.
+    away_time: u32,
 }
 
 impl World {
     pub fn new(level: Level) -> Self {
         let camera = Camera::new(level.at(3.0), level.view(3.0));
+        let skills = level.floor.as_ref().map_or(vec![], |f| f.place.known());
         Self {
             level,
             players: [None, None],
@@ -651,7 +671,7 @@ impl World {
             faints: 0,
             kills: 0,
             heroes: Default::default(),
-            party: Party::default(),
+            party: Party { skills, ..Party::default() },
             notices: vec![],
             talk: None,
             menu: None,
@@ -660,12 +680,14 @@ impl World {
             drain: true,
             story: false,
             told: vec![],
+            away: None,
+            away_time: 0,
         }
     }
 
-    /// 이 능력을 쓸 수 있는지. 예전 층은 처음부터 모두 준다.
+    /// 이 능력을 쓸 수 있는지. 시험 코스는 처음부터 모두 준다.
     pub fn can(&self, skill: Skill) -> bool {
-        self.place() != Place::Rooms || self.party.skills.contains(&skill)
+        self.level.floor.is_none() || self.party.skills.contains(&skill)
     }
 
     pub fn solo(&self) -> bool {
@@ -720,8 +742,56 @@ impl World {
 
     /// 다른 층을 처음 모습으로 만들어 들어간다. 이미 가진 무기는 놓여 있지 않다.
     pub fn enter(&mut self, place: Place) {
-        self.level = Level::of(place);
-        save::floor_ready(&mut self.level, &self.party, &self.told);
+        (self.away, self.away_time) = (None, 0);
+        self.open(place, None, false);
+    }
+
+    /// `--rooms`로 연 시험 방인지. 정원과 이어져 있지 않고 저장하지 않는다.
+    pub fn trial(&self) -> bool {
+        self.place() == Place::Rooms && self.away.is_none()
+    }
+
+    /// 앞뜰을 나가기 전에 할 일. 새 방의 종을 울리고 선반에서 변신을 배워야 빗장이 풀린다.
+    pub fn bar(&self) -> Option<Bar> {
+        let party = &self.party;
+        if self.place() != Place::Garden || party.cleared.contains(&Place::Garden) {
+            None
+        } else if !party.cleared.contains(&Place::Rooms) {
+            Some(Bar::Bell)
+        } else {
+            (!self.can(Skill::Beast)).then_some(Bar::Beast)
+        }
+    }
+
+    /// 빗장 앞에 섰는지.
+    pub fn at_bar(&self, p: Vec3) -> bool {
+        self.level.switches.iter().any(|s| s.kind == SwitchKind::Lock && s.group == garden::BAR && s.pos.distance(p) < LOCK_RADIUS)
+    }
+
+    /// 정원과 새 방 사이를 오간다. 떠나는 쪽의 상태를 남겨 두고, 다 끝낸 방은 다음에 처음부터 한다.
+    fn cross(&mut self, to: Place) {
+        let here = save::Floor::of(&self.level).filter(|_| self.finished.is_none());
+        let time = if here.is_some() { self.time() } else { 0 };
+        let there = self.away.take();
+        self.open(to, there.as_ref(), true);
+        self.entered = self.tick - self.away_time;
+        (self.away, self.away_time) = (here, time);
+        let door = self.level.floor.as_ref().and_then(|f| f.doors.iter().find(|d| d.to == Place::Rooms)).map(|d| d.pos);
+        for (i, side) in [(0, -0.9), (1, 0.9)] {
+            let Some(p) = &mut self.players[i] else { continue };
+            // 누르고 있던 버튼으로 문을 다시 지나지 않게 한다.
+            p.held.special = true;
+            if let Some(door) = door {
+                p.pos = door + Vec3::new(side, RADIUS, 1.4);
+                (p.prev_pos, p.safe) = (p.pos, p.pos);
+                self.cameras[i] = Camera::new(p.pos, self.level.view(self.level.progress(p.pos)));
+                self.prev_cameras[i] = self.cameras[i];
+            }
+        }
+    }
+
+    fn open(&mut self, place: Place, saved: Option<&save::Floor>, linked: bool) {
+        self.level = save::build(place, saved, linked, &self.party, &self.told);
         self.shots.clear();
         self.notices.clear();
         self.finished = None;
@@ -786,11 +856,16 @@ impl World {
             Some(bell) => self.level.group_on(bell, self.tick),
             None => self.players.iter().flatten().all(|p| p.active() && self.level.progress(p.pos) >= end),
         };
-        if ready && self.finished.is_none() && arrived {
+        // 출구에 선 채로 보스를 이기면, 진 보스의 말이 끝난 뒤에 층을 마친다. 그러지 않으면 마지막 대화가 사라진다.
+        if ready && self.finished.is_none() && self.talk.is_none() && arrived {
             self.finished = Some(self.tick - self.entered);
+            if self.place() == Place::Rooms {
+                // 마지막 종이 바람을 돌려준다.
+                self.clear(Place::Rooms, Vec3::ZERO);
+            }
             if self.place() == Place::Heart {
                 self.tell(Scene::Ending);
-            } else if self.party.cleared == [Place::Garden] {
+            } else if self.place() == Place::Garden && ![Place::Clock, Place::Crystal].iter().any(|p| self.party.cleared.contains(p)) {
                 // 출구 대신 메뉴로 돌아갔다면, 불이나 물을 찾은 뒤에는 어울리지 않는 말이다.
                 self.tell(Scene::Exit);
             }
@@ -800,13 +875,16 @@ impl World {
         {
             let wait = if self.place() == Place::Heart { ENDING_TICKS } else { LEAVE_TICKS };
             if self.talk.is_none() && self.tick - self.entered > time + wait {
-                // 시험 방은 안뜰과 이어져 있지 않아, 배운 것과 센 것까지 지우고 처음부터 다시 한다.
-                let again = self.place() == Place::Rooms;
-                if again {
+                if self.trial() {
+                    // 시험 방은 배운 것과 센 것까지 지우고 처음부터 다시 한다.
                     (self.party, self.heroes) = Default::default();
                     (self.falls, self.faints, self.kills) = (0, 0, 0);
+                    self.enter(Place::Rooms);
+                } else if self.place() == Place::Rooms {
+                    self.cross(Place::Garden);
+                } else {
+                    self.enter(Place::Hub);
                 }
-                self.enter(if again { Place::Rooms } else { Place::Hub });
                 return;
             }
         }
@@ -847,9 +925,9 @@ impl World {
         true
     }
 
-    /// 안뜰을 찾기 전에는 돌아갈 수 없다.
+    /// 새 방에서는 정원으로 돌아간다. 안뜰을 찾기 전에는 안뜰로 돌아갈 수 없다.
     pub fn can_go_home(&self) -> bool {
-        self.level.floor.is_some() && self.place() != Place::Hub && self.party.cleared.contains(&Place::Garden)
+        self.place() == Place::Rooms && !self.trial() || self.place() != Place::Rooms && self.level.floor.is_some() && self.place() != Place::Hub && self.party.cleared.contains(&Place::Garden)
     }
 
     /// 메뉴가 열려 있으면 `true`.
@@ -890,7 +968,7 @@ impl World {
             }
         }
         if home && self.can_go_home() {
-            self.enter(Place::Hub);
+            if self.place() == Place::Rooms { self.cross(Place::Garden) } else { self.enter(Place::Hub) }
         }
         self.hold(inputs);
         true
@@ -965,6 +1043,15 @@ impl World {
             p.swapping = 0;
             p.jump_buffer = 0;
             p.cooldown = p.cooldown.max(10);
+        }
+    }
+
+    /// 층을 끝내고, 건너뛴 능력을 마저 배웠다고 알린다.
+    fn clear(&mut self, place: Place, at: Vec3) {
+        let known = self.party.skills.len();
+        self.party.clear(place);
+        for skill in self.party.skills[known..].to_vec() {
+            self.notify(Event::Learned(skill), at);
         }
     }
 
@@ -1105,7 +1192,8 @@ impl World {
             }
         }
         for (skill, at) in learned {
-            self.party.skills.push(skill);
+            // 다시 온 방에서는 이미 배운 것일 수 있다.
+            self.party.learn(skill);
             self.notify(Event::Learned(skill), at);
         }
     }
@@ -1346,7 +1434,7 @@ impl World {
     fn knock_door(&mut self, pos: Vec3) -> bool {
         let to = self.level.floor.as_ref().and_then(|f| f.door(pos)).map(|d| d.to);
         let Some(to) = to.filter(|to| to.open(&self.party)) else { return false };
-        self.enter(to);
+        if to == Place::Rooms || self.place() == Place::Rooms { self.cross(to) } else { self.enter(to) }
         true
     }
 
@@ -1410,6 +1498,7 @@ impl World {
 
     /// 바람, 줍기, 이정표, 자물쇠와 층의 대화.
     fn step_floor(&mut self) {
+        let barred = self.bar().is_some();
         let Some(floor) = &mut self.level.floor else { return };
         let switches = &mut self.level.switches;
         for wind in &mut floor.winds {
@@ -1437,10 +1526,9 @@ impl World {
             }
             lit = floor.light(p.pos, &mut p.camp).or(lit);
             shop |= floor.rest == Some(room);
-            if floor.key.is_none() {
-                let near = |s: &&mut Switch| s.kind == SwitchKind::Lock && s.pos.distance(p.pos) < LOCK_RADIUS;
-                switches.iter_mut().filter(near).for_each(|s| s.on_until = u32::MAX);
-            }
+            let opens = |s: &&mut Switch| if s.group == garden::BAR { !barred } else { floor.key.is_none() };
+            let near = |s: &&mut Switch| s.kind == SwitchKind::Lock && s.pos.distance(p.pos) < LOCK_RADIUS;
+            switches.iter_mut().filter(near).filter(opens).for_each(|s| s.on_until = u32::MAX);
         }
         let found = floor.key.is_none();
         if let Some(at) = coins {
@@ -1454,10 +1542,13 @@ impl World {
             self.heroes.iter_mut().for_each(|h| h.weapon = rpg::BOULDER);
             self.tell(Scene::Earth);
         }
-        self.tell(match place {
-            Place::Garden => Scene::Start,
-            _ => Scene::Enter(place),
-        });
+        // 이미 두 번 뛰는 사람은 새 방에서 몸이 무겁다고 하지 않는다.
+        if place != Place::Rooms || !self.can(Skill::DoubleJump) {
+            self.tell(match place {
+                Place::Garden => Scene::Start,
+                _ => Scene::Enter(place),
+            });
+        }
         if place == Place::Garden && found {
             self.tell(Scene::Key);
         }
@@ -1521,6 +1612,11 @@ impl World {
             .flat_map(|s| spots(s, solo));
         let friend = self.players[1 - i].iter().filter(|p| !p.active()).map(|p| p.pos);
         let boss = self.level.floor.iter().filter_map(|f| f.fighting()).map(|b| b.pos);
+        // 높은 방의 적은 머리 바로 위까지 따라온다. 그때는 앞뒤를 따지지 않는다.
+        let ahead = |to: &Vec3| {
+            let flat = to.with_y(0.0);
+            if self.level.tall() && flat.length() < RADIUS { 1.0 } else { flat.normalize_or_zero().dot(facing) }
+        };
         enemies
             .chain(targets)
             .chain(friend)
@@ -1528,13 +1624,10 @@ impl World {
             // 성에서는 벽 너머를 겨누지 않는다.
             .filter(|&at| self.level.same_room(at, from))
             .map(|at| at - from)
-            .filter(|to| {
-                let flat = to.with_y(0.0).normalize_or_zero();
-                to.length() < AIM_RANGE && flat.dot(facing) > AIM_COS
-            })
+            .filter(|to| to.length() < AIM_RANGE && ahead(to) > AIM_COS)
             .min_by(|a, b| {
                 // 나란한 표적은 바라보는 쪽을 고른다.
-                let cost = |to: &Vec3| to.length() * 0.3 - to.with_y(0.0).normalize().dot(facing) * 60.0;
+                let cost = |to: &Vec3| to.length() * 0.3 - ahead(to) * 60.0;
                 cost(a).total_cmp(&cost(b))
             })
             .map_or(facing, Vec3::normalize)

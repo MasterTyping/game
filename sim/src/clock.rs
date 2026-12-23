@@ -7,7 +7,7 @@ use glam::{Vec2, Vec3};
 use crate::boss::{Arena, Boss};
 use crate::castle::{Blade, DEPTH, Floor, Place, Wind, sees_enemy, walk};
 use crate::level::{Block, EnemyKind, Gate, Hook, Lesson, Level, Look, Sign, SwitchKind};
-use crate::rpg::Element;
+use crate::rpg::{Element, Skill};
 use crate::story::{Line, Speaker, cry, say, shout, smile};
 use crate::{Input, Player, RADIUS, World};
 
@@ -25,6 +25,10 @@ const EXIT: f32 = 178.0;
 const WIND: usize = 3;
 const COG: usize = 9;
 const PAIR: usize = 4;
+const POUND: usize = 10;
+const HOOK: usize = 11;
+/// 갈고리를 배우는 자리. 고리가 걸린 구덩이 바로 앞이다.
+const HOOK_ORB: Vec3 = Vec3::new(128.3, 1.4, 0.0);
 
 const CLOCK: Speaker = Speaker::Boss(Place::Clock);
 
@@ -111,6 +115,10 @@ pub(crate) fn level() -> Level {
     for x in [137.0, 146.0] {
         l.hooks.push(Hook { pos: v(x, 6.5, 0.0), group: None });
     }
+
+    // 저장이 순서로 가리키므로 스위치의 맨 뒤에 둔다.
+    l.switch(SwitchKind::Orb(Skill::Pound), POUND, v(50.0, 1.4, 0.0));
+    l.switch(SwitchKind::Orb(Skill::Hook), HOOK, HOOK_ORB);
 
     for (kind, x, z) in [
         (EnemyKind::Chaser, 17.8, 3.5),
@@ -388,6 +396,7 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
             };
         }
         4 => (goal, jump, special, attack) = together(w, i, p, f, attack),
+        5 if !w.can(Skill::Hook) && p.pos.x < 129.5 => goal = HOOK_ORB,
         5 if p.pos.x < 151.0 => {
             goal = v(152.5, 0.0, 0.0);
             jump = grounded && p.pos.x > 129.8 || !grounded && p.vel.y > 0.0;
@@ -453,6 +462,16 @@ fn together(w: &World, i: usize, p: &Player, f: &Floor, shoot: bool) -> (Vec3, b
 mod tests {
     use super::*;
     use crate::rpg::{GUST, TIDE};
+
+    /// 구슬을 지나쳐도 보스를 이기면 배우고, 배웠다고 알린다.
+    #[test]
+    fn beating_the_boss_teaches_what_was_skipped() {
+        let mut w = clock(1);
+        assert!(!w.can(Skill::Hook) && !w.can(Skill::Pound));
+        w.clear(Place::Clock, Vec3::ZERO);
+        let learned = w.notices.iter().filter(|n| matches!(n.event, crate::rpg::Event::Learned(_))).count();
+        assert!(w.can(Skill::Hook) && w.can(Skill::Pound) && learned == 2);
+    }
 
     fn clock(players: usize) -> World {
         let mut w = World::new(level());

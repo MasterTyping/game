@@ -419,7 +419,7 @@ impl App {
 
     /// 시험 방에서 이정표에 처음 닿거나 끝냈을 때 터미널에 한 줄을 남긴다. 시험 플레이의 기록이다.
     fn record(&mut self, before: &Before) {
-        let Some(floor) = self.world.level.floor.as_ref().filter(|f| f.place == Place::Rooms) else { return };
+        let Some(floor) = self.world.level.floor.as_ref().filter(|_| self.world.trial()) else { return };
         if before.finished && self.world.finished.is_none() {
             self.camps.clear();
         }
@@ -702,7 +702,7 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
     heard
 }
 
-/// 성 1층에서 시작한다. `--course`를 붙이면 앞서 만든 시험 코스를, `--place=Clock`처럼 붙이면 그 층을, `--rooms`를 붙이면 만들고 있는 새 방을 연다.
+/// 성 1층에서 시작한다. `--course`를 붙이면 앞서 만든 시험 코스를, `--place=Clock`처럼 붙이면 그 층을, `--rooms`를 붙이면 정원의 새 방만 따로 연다.
 fn level() -> Level {
     let rooms = std::env::args().any(|a| a == "--rooms");
     let place = if rooms { Place::Rooms } else { asked().unwrap_or(Place::Garden) };
@@ -724,7 +724,7 @@ fn main() {
     let demo = std::env::args().any(|a| a == "--demo");
     let pads = Gilrs::new().inspect_err(|e| eprintln!("패드를 사용할 수 없습니다: {e}")).ok();
     let mut world = World::new(level());
-    // 새 방에는 아직 이야기가 없다.
+    // 시험 방에는 이야기가 없다.
     world.story = world.place() != Place::Rooms;
     if world.place() == Place::Heart {
         // 이 층은 바람, 불, 물을 모두 얻은 뒤에만 들어올 수 있다.

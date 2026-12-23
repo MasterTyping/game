@@ -2,9 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{World, chat};
+use crate::{World, chat, rooms};
 use crate::castle::Place;
-use crate::level::{Level, Look};
+use crate::level::{Level, Look, Switch, SwitchKind};
 use crate::rpg::{Hero, Party, WEAPONS, Ware};
 use crate::story::Scene;
 
@@ -31,11 +31,14 @@ pub struct Progress {
     place: Place,
     /// 층을 깼으면 없다. 안뜰에서 이어 한다.
     floor: Option<Floor>,
+    /// 정원과 새 방 가운데 지금 있지 않은 쪽의 상태.
+    #[serde(default)]
+    away: Option<Floor>,
 }
 
 /// 목록은 모두 `Level::of(place)`에서의 순서나 자리로 가리킨다.
-#[derive(Clone, PartialEq, Serialize, Deserialize, Debug)]
-struct Floor {
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize, Debug)]
+pub(crate) struct Floor {
     /// 도장이 없던 때의 파일은 0이다.
     #[serde(default)]
     stamp: u64,
@@ -45,6 +48,9 @@ struct Floor {
     visited: Vec<bool>,
     camp: Option<usize>,
     alive: Vec<bool>,
+    /// 이미 보상을 준 적. 둥지의 적은 다시 나와도 또 주지 않는다.
+    #[serde(default)]
+    paid: Vec<bool>,
     /// 찾아낸 숨은 발판과 무너진 벽.
     opened: Vec<usize>,
     /// 계속 켜져 있는 스위치.
@@ -56,32 +62,23 @@ struct Floor {
 
 impl World {
     pub fn save(&self) -> Save {
-        let level = &self.level;
-        let floor = level.floor.as_ref().filter(|_| self.finished.is_none()).map(|f| Floor {
-            stamp: f.stamp,
-            coins: f.coins.iter().map(|c| c.to_array()).collect(),
-            key: f.key.is_some(),
-            finds: f.finds.iter().map(|f| f.1).collect(),
-            visited: f.visited.clone(),
-            camp: f.camp,
-            alive: level.enemies.iter().map(|e| e.alive).collect(),
-            opened: level.opened(),
-            lit: level.switches.iter().map(|s| s.on_until == u32::MAX).collect(),
-            gates: level.gates.iter().map(|g| g.latch && g.t >= 1.0).collect(),
-            boss: f.boss.as_ref().is_some_and(|b| b.hp > 0.0),
-        });
+        // 새 방을 끝냈으면 정원에서, 다른 층을 깼으면 안뜰에서 이어 한다.
+        let (place, floor, away) = match self.finished {
+            None => (self.place(), Floor::of(&self.level), self.away.clone()),
+            Some(_) if self.place() == Place::Rooms => (Place::Garden, self.away.clone(), None),
+            Some(_) => (Place::Hub, None, None),
+        };
         let mut heroes = self.heroes.clone();
         // 체력은 쉴 새 없이 바뀐다. 이어서 할 때는 가득 찬 채로 시작한다.
         heroes.iter_mut().for_each(|h| h.hp = h.max_hp());
-        let place = if floor.is_some() { self.place() } else { Place::Hub };
-        let progress = Progress { party: self.party.clone(), heroes, drain: self.drain, faints: self.faints, told: self.told.clone(), place, floor };
+        let progress = Progress { party: self.party.clone(), heroes, drain: self.drain, faints: self.faints, told: self.told.clone(), place, floor, away };
         Save { version: VERSION, tick: self.tick, progress }
     }
 
     /// 저장한 층을 만들어 되살린다. 맞지 않는 파일이면 손대지 않고 `false`.
     /// 층의 상태만 맞지 않으면 그 층을 처음부터 시작한다.
     pub fn restore(&mut self, save: &Save) -> bool {
-        let Progress { party, heroes, drain, faints, told, place, floor: saved } = &save.progress;
+        let Progress { party, heroes, drain, faints, told, place, floor: saved, away } = &save.progress;
         let owned = |w: &usize| *w < WEAPONS.len() && party.weapons.contains(w);
         // 케이크를 먹은 만큼은 레벨보다 더 자랄 수 있다.
         let most = party.level as usize + 1 + party.wares.iter().filter(|w| **w == Ware::Cake).count();
@@ -98,37 +95,15 @@ impl World {
         if !fits {
             return false;
         }
-        let mut level = Level::of(*place);
-        let floor = level.floor.as_mut().expect("성의 층이다");
-        let hidden = |i: &usize| level.blocks.get(*i).is_some_and(|b| matches!(b.look, Look::Ghost | Look::Cracked | Look::Sealed(_)));
-        let same = |s: &&Floor| {
-            [0, floor.stamp].contains(&s.stamp)
-                && s.visited.len() == floor.visited.len()
-                && s.alive.len() == level.enemies.len()
-                && s.lit.len() == level.switches.len()
-                && s.gates.len() == level.gates.len()
-                && s.camp.is_none_or(|c| c < floor.camps.len())
-                && s.opened.iter().all(hidden)
-        };
-        if let Some(s) = saved.as_ref().filter(same) {
-            floor.coins.retain(|c| s.coins.contains(&c.to_array()));
-            floor.key = floor.key.filter(|_| s.key);
-            floor.finds.retain(|f| s.finds.contains(&f.1));
-            floor.visited.clone_from(&s.visited);
-            floor.camp = s.camp;
-            if let Some(boss) = floor.boss.as_mut().filter(|_| !s.boss) {
-                (boss.awake, boss.hp) = (true, 0.0);
-            }
-            level.enemies.iter_mut().zip(&s.alive).for_each(|(e, &alive)| e.alive = alive);
-            level.switches.iter_mut().zip(&s.lit).filter(|(_, lit)| **lit).for_each(|(s, _)| s.on_until = u32::MAX);
-            level.gates.iter_mut().zip(&s.gates).filter(|(_, open)| **open).for_each(|(g, _)| g.t = 1.0);
-            s.opened.iter().for_each(|&i| level.blocks[i].reveal());
-        }
-        floor_ready(&mut level, party, told);
-        self.level = level;
-        (self.tick, self.entered, self.finished) = (save.tick, save.tick, None);
-        (self.drain, self.faints) = (*drain, *faints);
         self.party = party.clone();
+        // 능력을 배우지 않던 때의 기록도 깬 층의 능력은 갖는다.
+        party.cleared.iter().for_each(|&p| self.party.clear(p));
+        // 새 방에서 저장했으면 돌아갈 정원이 있다. 빈 상태는 어느 배치와도 맞지 않아 처음부터 시작한다.
+        self.away = away.clone().or_else(|| (*place == Place::Rooms).then(Floor::default));
+        self.level = build(*place, saved.as_ref(), self.away.is_some(), &self.party, told);
+        (self.tick, self.entered, self.finished) = (save.tick, save.tick, None);
+        self.away_time = 0;
+        (self.drain, self.faints) = (*drain, *faints);
         self.heroes = heroes.clone();
         self.heroes.iter_mut().for_each(|h| h.hp = h.max_hp());
         self.told = told.clone();
@@ -138,10 +113,71 @@ impl World {
     }
 }
 
+impl Floor {
+    pub(crate) fn of(level: &Level) -> Option<Self> {
+        level.floor.as_ref().map(|f| Self {
+            stamp: f.stamp,
+            coins: f.coins.iter().map(|c| c.to_array()).collect(),
+            key: f.key.is_some(),
+            finds: f.finds.iter().map(|f| f.1).collect(),
+            visited: f.visited.clone(),
+            camp: f.camp,
+            alive: level.enemies.iter().map(|e| e.alive).collect(),
+            paid: level.enemies.iter().map(|e| e.paid).collect(),
+            opened: level.opened(),
+            lit: level.switches.iter().map(|s| s.on_until == u32::MAX).collect(),
+            gates: level.gates.iter().map(|g| g.latch && g.t >= 1.0).collect(),
+            boss: f.boss.as_ref().is_some_and(|b| b.hp > 0.0),
+        })
+    }
+}
+
+/// 층을 만들고, 배치가 맞으면 `saved`의 상태로 되돌린다. `linked`면 새 방에 정원으로 돌아가는 문이 있다.
+pub(crate) fn build(place: Place, saved: Option<&Floor>, linked: bool, party: &Party, told: &[Scene]) -> Level {
+    let mut level = Level::of(place);
+    let floor = level.floor.as_mut().expect("성의 층이다");
+    let hidden = |i: &usize| level.blocks.get(*i).is_some_and(|b| matches!(b.look, Look::Ghost | Look::Cracked | Look::Sealed(_)));
+    let same = |s: &&Floor| {
+        [0, floor.stamp].contains(&s.stamp)
+            && s.visited.len() == floor.visited.len()
+            && s.alive.len() == level.enemies.len()
+            && s.lit.len() == level.switches.len()
+            && s.gates.len() == level.gates.len()
+            && s.camp.is_none_or(|c| c < floor.camps.len())
+            && s.opened.iter().all(hidden)
+    };
+    if let Some(s) = saved.filter(same) {
+        floor.coins.retain(|c| s.coins.contains(&c.to_array()));
+        floor.key = floor.key.filter(|_| s.key);
+        floor.finds.retain(|f| s.finds.contains(&f.1));
+        floor.visited.clone_from(&s.visited);
+        floor.camp = s.camp;
+        if let Some(boss) = floor.boss.as_mut().filter(|_| !s.boss) {
+            (boss.awake, boss.hp) = (true, 0.0);
+        }
+        level.enemies.iter_mut().zip(&s.alive).for_each(|(e, &alive)| e.alive = alive);
+        level.enemies.iter_mut().zip(&s.paid).for_each(|(e, &paid)| e.paid = paid);
+        level.switches.iter_mut().zip(&s.lit).filter(|(_, lit)| **lit).for_each(|(s, _)| s.on_until = u32::MAX);
+        level.gates.iter_mut().zip(&s.gates).filter(|(_, open)| **open).for_each(|(g, _)| g.t = 1.0);
+        s.opened.iter().for_each(|&i| level.blocks[i].reveal());
+    }
+    floor_ready(&mut level, party, told);
+    if linked && place == Place::Rooms {
+        level.floor_mut().doors.push(rooms::way_back());
+    }
+    level
+}
+
 /// 이미 가진 무기는 놓여 있지 않고, 사귄 친구는 안뜰에 와 있다.
-pub(crate) fn floor_ready(level: &mut Level, party: &Party, told: &[Scene]) {
+fn floor_ready(level: &mut Level, party: &Party, told: &[Scene]) {
     chat::gather(level, told);
-    level.floor_mut().finds.retain(|f| !party.weapons.contains(&f.1));
+    let floor = level.floor_mut();
+    floor.finds.retain(|f| !party.weapons.contains(&f.1));
+    // 이미 배운 능력의 구슬은 없다. 새 방의 구슬은 우물의 장치이기도 하다.
+    if floor.place != Place::Rooms {
+        let known = |s: &&mut Switch| matches!(s.kind, SwitchKind::Orb(skill) if party.skills.contains(&skill));
+        level.switches.iter_mut().filter(known).for_each(|s| s.on_until = u32::MAX);
+    }
 }
 
 #[cfg(test)]
@@ -153,6 +189,8 @@ mod tests {
     fn garden() -> World {
         let mut w = World::new(Level::of(Place::Garden));
         w.story = true;
+        // 새 방에서 끊는 것은 rooms.rs의 시험이 본다.
+        w.party.clear(Place::Rooms);
         w
     }
 
@@ -231,7 +269,6 @@ mod tests {
             ("/progress/heroes/0/weapon", 3.into()),
             ("/progress/party/purse", 4_000_000_000u32.into()),
             ("/progress/place", "Heart".into()),
-            ("/progress/place", "Rooms".into()),
         ] {
             let mut bad = good.clone();
             *bad.pointer_mut(path).unwrap() = value;
@@ -274,7 +311,8 @@ mod tests {
         let mut old = good.clone();
         old["progress"]["floor"].as_object_mut().unwrap().remove("stamp");
         old["progress"]["party"].as_object_mut().unwrap().remove("skills");
-        w.party.skills.clear();
+        // 깬 층의 능력은 돌려받는다.
+        w.party.skills = Place::Rooms.skills().into();
         assert_eq!(load(&old), w.save().progress);
     }
 

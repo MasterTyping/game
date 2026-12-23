@@ -228,6 +228,19 @@ pub enum Lesson {
     WallKick,
 }
 
+impl Lesson {
+    /// 배워야 할 수 있는 동작이면 그 능력.
+    pub fn skill(self) -> Option<Skill> {
+        match self {
+            Lesson::DoubleJump => Some(Skill::DoubleJump),
+            Lesson::Dash => Some(Skill::Dash),
+            Lesson::Hook | Lesson::Launch => Some(Skill::Hook),
+            Lesson::Glide => Some(Skill::Beast),
+            _ => None,
+        }
+    }
+}
+
 /// 길 위에 떠서 동작과 버튼을 알려 주는 안내판.
 #[derive(Clone, Debug)]
 pub struct Sign {
@@ -310,6 +323,8 @@ pub struct Ball {
     pub(crate) vel: Vec3,
     /// 구르는 방향. 없으면 쉬고 있다.
     pub roll: Option<Vec3>,
+    /// 밀리고 구른 만큼 돌아간 자세.
+    pub turn: Quat,
     pub(crate) bounces: u32,
     /// 터지기까지 남은 틱.
     pub left: u32,
@@ -538,7 +553,6 @@ impl Level {
     }
 
     /// 없어져도 다시 나오는 적. 공이 꼭 필요한 곳에 둔다.
-    // shortcut: 새 방에서만 부른다, 저장하는 층에 놓을 때 `paid`도 저장한다
     pub(crate) fn add_nest(&mut self, kind: EnemyKind, home: Vec3, across: Vec3) {
         self.add_enemy(kind, home, across);
         self.enemies.last_mut().expect("방금 넣었다").nest = true;

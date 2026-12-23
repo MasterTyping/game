@@ -1,13 +1,14 @@
-//! 만들고 있는 정원의 새 방. `--rooms`로만 들어간다. 지금은 층층 화단의 아래 두 단, 마른 우물, 층층 화단의 윗단이 차례로 이어진다.
+//! 정원의 새 방. 앞뜰의 문으로 들어가고, `--rooms`로 따로 열 수도 있다. 지금은 층층 화단의 아래 두 단, 마른 우물, 층층 화단의 윗단이 차례로 이어진다.
 //! 자리와 장면의 번호는 `docs/LEVEL_DESIGN.md` 5장의 것이다.
 
 use glam::{Vec2, Vec3};
 
 use crate::ball::BALL_RADIUS;
 use crate::camera::View;
-use crate::castle::{Blade, Drop, HEDGE, Lamp, walk};
+use crate::castle::{Blade, Door, Drop, HEDGE, Lamp, Place, walk};
 use crate::level::{EnemyKind, Gate, Lesson, Level, Look, Sign, Switch, SwitchKind};
 use crate::rpg::Skill;
+use crate::story::{Line, Speaker::{One, Two}, say};
 use crate::{DT, GRAVITY, Input, JUMP_SPEED, Player, RADIUS, RUN_SPEED, World};
 
 /// 층층 화단은 x 0에서 시작하고, 우물의 자리는 모두 이만큼 동쪽이다.
@@ -41,6 +42,11 @@ pub(crate) fn level() -> Level {
     l.passage([(v(96.0, 12.0, -6.6), Vec3::Z), (v(WELL + 24.0, 48.0, 0.0), Vec3::X)], None, Some(DOWN));
     l.floor_mut().last = Some(LOOK_BACK);
     l
+}
+
+/// 정원으로 돌아가는 문.
+pub(crate) fn way_back() -> Door {
+    Door { to: Place::Garden, pos: Vec3::new(12.0, 0.0, -4.6) }
 }
 
 /// 1번 방: 층층 화단. 북쪽을 보고 동쪽으로 달린 뒤, 위 단으로 되돌아온다.
@@ -259,6 +265,9 @@ fn well(l: &mut Level) {
         l.add_fruit(at, big);
     }
     sign(l, Lesson::WallKick, v(19.5, 5.4, -4.2));
+    // 둑 앞: 머리 위의 적을 재워 밟고 넘는다.
+    sign(l, Lesson::Wrap, v(11.6, 19.6, -4.2));
+    sign(l, Lesson::Stand, v(22.4, 19.6, -4.2));
     l.zone(v(-1.0, -20.0, north), v(89.0, 60.0, south), View::Side { dir: Vec3::NEG_Z, at: Vec3::ZERO });
 }
 
@@ -288,6 +297,13 @@ fn door(l: &mut Level, x: f32, y: f32, [high, seen]: [f32; 2], (group, latch): (
     let block = l.wall(v(a, y, -2.0), v(b, y + 4.0, 2.0), Look::Gate(group));
     slide(l, group, block, Vec3::NEG_Y * 4.2, latch);
 }
+
+/// 처음 들어섰을 때.
+pub(crate) const ENTER: &[Line] = &[
+    say(One, "여기는 바람이 더 없네. 한 번 뛰는 게 고작이야."),
+    say(Two, "종은 맨 위에 있나 봐. 한참 올라가야겠어."),
+    say(One, "그래도 방울은 불 수 있어. 두 발로 올라가 보자."),
+];
 
 /// 두 사람의 버튼을 나란히 보여 준다. 혼자면 하나만 보인다.
 fn sign(l: &mut Level, lesson: Lesson, at: Vec3) {
@@ -1484,6 +1500,189 @@ mod tests {
                     assert!(far > 5.0, "{x} {z} {far}");
                 }
             }
+        }
+    }
+
+    /// 정원 앞뜰의 문 앞에서 시작해 새 방으로 들어간다.
+    fn visit(players: &[usize]) -> World {
+        let mut w = World::new(Level::of(Place::Garden));
+        players.iter().for_each(|&i| w.join(i));
+        let floor = w.level.floor_mut();
+        (floor.key, floor.camp) = (None, Some(2));
+        floor.coins.truncate(3);
+        w.party.purse = 7;
+        go_in(&mut w);
+        w
+    }
+
+    fn go_in(w: &mut World) {
+        let door = w.level.floor.as_ref().unwrap().doors[0].pos;
+        let i = w.players.iter().position(Option::is_some).unwrap();
+        put(w, i, door + Vec3::Z);
+        w.step([IDLE; 2]);
+        // 누르고 있어도 한 번만 지난다.
+        let press = Input { special: true, ..IDLE };
+        let to = w.level.floor.as_ref().unwrap().doors[0].to;
+        for _ in 0..30 {
+            w.step([press; 2]);
+            assert_eq!(w.place(), to);
+        }
+        w.step([IDLE; 2]);
+    }
+
+    fn reload(w: &World, players: &[usize]) -> World {
+        let text = serde_json::to_string(&w.save()).unwrap();
+        let mut again = World::new(Level::of(Place::Garden));
+        assert!(again.restore(&serde_json::from_str(&text).unwrap()));
+        players.iter().for_each(|&i| again.join(i));
+        again
+    }
+
+    #[test]
+    fn garden_and_rooms_remember_each_other() {
+        for players in [&[0][..], &[1], &[0, 1]] {
+            let mut w = visit(players);
+            assert!(!w.trial() && w.can_go_home() && w.party.purse == 7 && !w.can(Skill::DoubleJump));
+            w.level.floor_mut().camp = Some(4);
+            w.level.switches[2].on_until = u32::MAX;
+            let nest = w.level.enemies.iter().position(|e| e.nest).unwrap();
+            w.level.enemies[nest].paid = true;
+            w.tick += 100;
+            for saved in [false, true] {
+                if saved {
+                    w = reload(&w, players);
+                    assert!(!w.trial());
+                }
+                let time = w.time();
+                go_in(&mut w);
+                let garden = w.level.floor.as_ref().unwrap();
+                assert!(garden.key.is_none() && garden.camp.is_some() && garden.coins.len() <= 3, "{players:?}");
+                let door = garden.doors[0].pos;
+                assert!(w.players.iter().flatten().all(|p| p.pos.distance(door) < 4.0));
+                if saved {
+                    w = reload(&w, players);
+                }
+                go_in(&mut w);
+                assert_eq!(w.level.floor.as_ref().unwrap().camp, Some(4));
+                assert!(w.level.switches[2].on_until == u32::MAX);
+                // 드나들어도 둥지의 적이 보상을 또 주지 않고, 시계는 이어서 간다.
+                assert!(w.level.enemies[nest].paid);
+                assert!(saved || w.time() > time, "{} {time}", w.time());
+            }
+            // 메뉴로도 돌아간다.
+            let row = crate::MENU.iter().position(|&c| c == Choice::Home).unwrap();
+            for _ in 0..2 {
+                w.menu = Some([row; 2]);
+                w.step([Input { jump: true, ..IDLE }; 2]);
+                w.step([IDLE; 2]);
+            }
+            assert_eq!((w.place(), w.party.purse), (Place::Garden, 7));
+        }
+    }
+
+    /// 새 방의 어느 순간에 끊어도 이어서 끝내고, 정원으로 돌아와 정원까지 끝낸다.
+    #[test]
+    fn rooms_can_be_saved_and_lead_back_to_the_garden() {
+        for players in [&[0][..], &[1], &[0, 1]] {
+            let mut w = visit(players);
+            let mut steps = 0;
+            while w.finished.is_none() {
+                steps += 1;
+                assert!(steps < 60 * 900, "{players:?} {:?}", w.players.iter().flatten().map(|p| p.pos).collect::<Vec<_>>());
+                w.step([w.bot(0), w.bot(1)]);
+                if steps % 1700 == 0 {
+                    w = reload(&w, players);
+                }
+            }
+            let late = reload(&w, players);
+            assert!(late.place() == Place::Garden && late.level.floor.as_ref().unwrap().key.is_none());
+            let party = w.party.clone();
+            (0..crate::LEAVE_TICKS + 5).for_each(|_| w.step([IDLE; 2]));
+            assert!(w.place() == Place::Garden && w.level.floor.as_ref().unwrap().key.is_none());
+            assert!(w.party == party && w.can(Skill::WallKick));
+            // 다시 가면 처음부터 하고, 이미 배운 것을 또 배우지 않는다.
+            go_in(&mut w);
+            assert!(w.place() == Place::Rooms && w.finished.is_none() && !w.level.group_on(ORB, w.tick));
+            finish(&mut w, None, 60 * 60);
+            assert_eq!(w.party.skills, [Skill::WallKick, Skill::DoubleJump]);
+            (0..crate::LEAVE_TICKS + 5).for_each(|_| w.step([IDLE; 2]));
+            let end = w.tick + 60 * 240;
+            while w.finished.is_none() {
+                assert!(w.tick < end, "{players:?} 정원을 못 끝냈다");
+                w.step([w.bot(0), w.bot(1)]);
+            }
+            assert!(w.party.cleared.contains(&Place::Garden));
+        }
+    }
+
+    /// 돌아갈 정원의 기록이 없거나 맞지 않아도 새 방이 시험 방으로 바뀌어 모은 것을 지우지 않는다.
+    #[test]
+    fn lost_garden_record_still_leads_home() {
+        let mut save = serde_json::to_value(visit(&[0]).save()).unwrap();
+        save["progress"].as_object_mut().unwrap().remove("away");
+        let mut w = World::new(Level::of(Place::Garden));
+        assert!(w.restore(&serde_json::from_value(save).unwrap()));
+        w.join(0);
+        assert!(!w.trial());
+        go_in(&mut w);
+        assert_eq!((w.place(), w.party.purse), (Place::Garden, 7));
+    }
+
+    /// 우물에서 벽차기를 배우고 수차를 멈춘 뒤, 한 사람을 이 자리에 세운다.
+    fn in_shafts(feet: Vec3) -> World {
+        let mut w = from_camp(&[0], Some(9));
+        w.party.skills = vec![Skill::WallKick];
+        w.level.switches.iter_mut().filter(|s| [WHEEL, ORB].contains(&s.group)).for_each(|s| s.on_until = u32::MAX);
+        let floor = w.level.floor_mut();
+        (floor.blades, floor.drops) = (vec![], vec![]);
+        for n in 0..w.level.gates.len() {
+            let Gate { group, block, open, .. } = w.level.gates[n];
+            if [WHEEL, ORB].contains(&group) {
+                (w.level.blocks[block].center, w.level.gates[n].t) = (open, 1.0);
+            }
+        }
+        put(&mut w, 0, feet);
+        w
+    }
+
+    /// 한쪽 벽만 차고 오르며 늦게 누르는 사람도 턱 위로 올라선다.
+    #[test]
+    fn slow_hands_still_climb_over_every_ledge() {
+        // 벽에 붙은 자리와 턱의 높이, 벽 쪽
+        for (x, top, side) in [(WELL + 8.1, 12.0, 1.0), (WELL + 79.9, 24.0, -1.0), (WELL + 8.1, 36.0, 1.0), (88.1, 24.0, 1.0)] {
+            for delay in [3, 6, 9, 12, 15, 20] {
+                let mut w = in_shafts(Vec3::new(x, top - 5.0, 0.0));
+                let (mut waited, mut hold) = (0, 0);
+                let up = (0..60 * 20).any(|_| {
+                    let p = player(&w, 0);
+                    waited = if p.wall.is_some() && !p.kicking() && p.vel.y < 6.0 { waited + 1 } else { 0 };
+                    if waited > delay && !p.held.jump {
+                        (waited, hold) = (0, 18);
+                    }
+                    hold -= i32::from(hold > 0);
+                    let stick = walk(&w, 0, p.pos + Vec3::X * side * 3.0);
+                    w.step([Input { stick, jump: hold > 0, ..IDLE }, IDLE]);
+                    let p = player(&w, 0);
+                    p.ground.is_some() && p.pos.y - RADIUS > top - 0.1
+                });
+                assert!(up, "x {x}, {top}m, {delay}틱: {}", player(&w, 0).pos);
+            }
+        }
+    }
+
+    /// 둑 앞 어디에 서도 머리 위로 따라온 적을 재울 수 있다.
+    #[test]
+    fn the_enemy_overhead_can_be_put_to_sleep_from_anywhere() {
+        for x in [9.5, 10.5, 11.5, 12.5, 13.5, 14.5, 15.3] {
+            let mut w = in_shafts(Vec3::new(WELL + x, 12.0, 0.0));
+            let stick = walk(&w, 0, player(&w, 0).pos + Vec3::X * 3.0);
+            (0..3).for_each(|_| w.step([Input { stick, ..IDLE }, IDLE]));
+            (0..120).for_each(|_| w.step([IDLE; 2]));
+            let slept = (0..180).any(|t| {
+                w.step([Input { attack: t % 20 < 10, ..IDLE }, IDLE]);
+                w.level.enemies.iter().any(|e| e.ball.is_some() && e.home.distance(Vec3::new(WELL + 14.5, 16.8, 0.0)) < 1.0)
+            });
+            assert!(slept, "x {x}");
         }
     }
 }

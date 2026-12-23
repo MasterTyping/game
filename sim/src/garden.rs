@@ -5,10 +5,10 @@
 use glam::Vec3;
 
 use crate::boss::{Arena, Boss};
-use crate::castle::{DEPTH, DOOR_HEIGHT, Floor, Good, Place, Wind, sees_enemy, walk};
+use crate::castle::{DEPTH, DOOR_HEIGHT, Door, Floor, Good, Place, Wind, sees_enemy, walk};
 use crate::level::{EnemyKind, Lesson, Level, Look, Sign, SwitchKind};
-use crate::rpg::{Element, FAN, BOULDER, HOPPER, STAR, Ware};
-use crate::{Input, World, chat};
+use crate::rpg::{Element, FAN, BOULDER, HOPPER, STAR, Skill, Ware};
+use crate::{Bar, Input, World, chat};
 
 /// 2단 점프로는 닿지 않는 높이.
 pub const LEDGE: f32 = 7.5;
@@ -16,6 +16,12 @@ pub const LEDGE: f32 = 7.5;
 const STEPS: [Vec3; 3] = [Vec3::new(31.0, 0.85, -5.0), Vec3::new(27.0, 2.65, -5.0), Vec3::new(51.0, 0.85, -4.0)];
 const WIND: usize = 3;
 const LOCK: usize = 4;
+/// 앞뜰 동쪽의 빗장.
+pub(crate) const BAR: usize = 5;
+const BEAST: usize = 6;
+/// 변신을 배우는 앞뜰 선반의 윗면. 한 번 뛰어서는 닿지 않는다.
+const SHELF: f32 = 4.5;
+const ORB: Vec3 = Vec3::new(16.4, SHELF + 1.4, -5.2);
 
 /// 상점의 물건. 안뜰의 상점도 같은 자리에 진열한다.
 pub(crate) fn stall(goods: [(Ware, u32); 4]) -> Vec<Good> {
@@ -33,7 +39,7 @@ pub(crate) fn level() -> Level {
         l.wall(step - half, step + half, Look::Ghost);
     }
     // 앞뜰의 동전 선반과 바람 뜰의 열쇠 선반
-    l.wall(v(13.5, 4.0, -DEPTH), v(19.5, 4.5, -3.5), Look::Prop);
+    l.wall(v(13.5, 4.0, -DEPTH), v(19.5, SHELF, -3.5), Look::Prop);
     l.wall(v(34.0, LEDGE - 0.5, -DEPTH), v(40.5, LEDGE, -3.0), Look::Prop);
 
     // 다른 원소를 얻고 돌아오면 열 수 있는 선반 밑. 위로 타고 오르지 못하게 선반까지 막는다.
@@ -49,6 +55,10 @@ pub(crate) fn level() -> Level {
     l.switch(SwitchKind::Lock, LOCK, v(60.0, 0.0, 0.0));
     l.switch(SwitchKind::Plate, WIND, v(24.0, 0.0, 4.0));
     l.add_crate(WIND, v(36.5, 0.6, 3.5));
+    // 새 방의 종을 울리고 변신을 배워야 나가는 앞뜰
+    l.shut(20.0, BAR);
+    l.switch(SwitchKind::Lock, BAR, v(19.0, 0.0, 0.0));
+    l.switch(SwitchKind::Orb(Skill::Beast), BEAST, ORB);
     for (kind, at) in [
         (EnemyKind::Chaser, v(13.0, 0.6, 2.0)),
         (EnemyKind::Chaser, v(47.0, 0.6, 1.0)),
@@ -62,6 +72,8 @@ pub(crate) fn level() -> Level {
     for (lesson, player, x, y, z) in [
         (Lesson::Shoot, 0, 6.4, 4.2, -6.6),
         (Lesson::Shoot, 1, 11.1, 4.2, -6.6),
+        (Lesson::DoubleJump, 0, 10.0, 8.0, -6.6),
+        (Lesson::DoubleJump, 1, 16.5, 8.0, -6.6),
         (Lesson::Throw, 0, 31.3, 4.4, -6.6),
         (Lesson::Glide, 1, 26.2, 4.4, -6.6),
     ] {
@@ -86,6 +98,8 @@ pub(crate) fn level() -> Level {
         finds: vec![(v(18.6, 5.2, -5.0), BOULDER), (v(53.0, 8.0, -4.0), STAR)],
         winds: vec![Wind { pos: v(29.0, 0.0, 2.0), radius: 2.0, height: 12.0, group: Some(WIND), on: false }],
         camps: vec![v(-1.8, 0.0, 3.2), v(2.5, 0.0, -3.0), v(22.2, 0.0, -3.0), v(43.2, 0.0, -3.0), v(58.5, 0.0, -4.0)],
+        // 새 방으로 가는 문. 1번 방의 자리에 맞춰 앞뜰에 둔다.
+        doors: vec![Door { to: Place::Rooms, pos: v(8.8, 0.0, -4.4) }],
         folks: chat::keeper(),
         boss: Some(Boss::new(Place::Garden, v(76.0, 1.8, 0.0), 1.5, 550.0)),
         ..floor.clone()
@@ -162,7 +176,18 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
     let mut jump = false;
     let mut special = false;
     let mut attack = sees_enemy(w, i);
-    if i == 1 && g.key.is_some() {
+    if let Some(bar) = w.bar() {
+        let lead = i == 0 || w.solo();
+        if bar == Bar::Bell {
+            goal = g.doors[0].pos + Vec3::Z;
+            special = press && lead && goal.distance(p.pos) < 1.2;
+        } else {
+            // 선반 앞에서 두 번 뛰어, 윗면보다 높아지면 올라선다.
+            let foot = v(ORB.x, 0.0, -2.4);
+            goal = if !lead { v(12.0, 0.0, 2.0) } else if p.pos.y > SHELF + 0.5 { ORB } else { foot };
+            jump = lead && (p.pos - foot).with_y(0.0).length() < 0.8 && (if grounded { press } else { p.vel.y > 0.0 || press });
+        }
+    } else if i == 1 && g.key.is_some() {
         // 바람이 불면 새가 되어 떠오른 뒤 선반으로 건너간다.
         let wind = &g.winds[0];
         goal = wind.pos;
@@ -232,8 +257,12 @@ mod tests {
     use crate::rpg::{GUST, FLAME};
     use crate::story::Scene;
 
+    /// 새 방의 종은 이미 울렸다.
     fn garden(players: usize) -> World {
         let mut w = World::new(level());
+        w.party.clear(Place::Garden);
+        w.party.cleared.clear();
+        w.party.cleared.push(Place::Rooms);
         (0..players).for_each(|i| w.join(i));
         wait(&mut w, 10);
         w
@@ -268,7 +297,7 @@ mod tests {
             assert!(w.finished.is_some(), "{players}인: {at:?} {:?}", state(&w));
             assert!(w.falls == 0 && w.faints < 3, "{}", w.faints);
             assert!(w.party.cleared.contains(&Place::Garden));
-            assert_eq!(w.told.len(), if story { 6 } else { 0 });
+            assert_eq!(w.told.len(), if story { 6 } else { 0 }, "{players}인 {:?}", w.told);
             println!("{players}인 {:.1}초", w.finished.unwrap() as f32 / 60.0);
         }
     }
@@ -301,6 +330,50 @@ mod tests {
         w.level.floor_mut().key = None;
         wait(&mut w, 60);
         assert_eq!(w.level.gates[0].t, 1.0);
+    }
+
+    /// 새 방의 종, 선반의 구슬 차례로 앞뜰의 빗장이 풀린다.
+    #[test]
+    fn yard_opens_after_the_bell_and_the_beast() {
+        for (cleared, beast, bar) in [
+            (None, false, Some(Bar::Bell)),
+            (None, true, Some(Bar::Bell)),
+            (Some(Place::Rooms), false, Some(Bar::Beast)),
+            (Some(Place::Rooms), true, None),
+            (Some(Place::Garden), true, None),
+        ] {
+            let mut w = World::new(level());
+            w.join(0);
+            cleared.into_iter().for_each(|p| w.party.clear(p));
+            if beast {
+                w.party.learn(Skill::Beast);
+            }
+            assert_eq!(w.bar(), bar);
+            put(&mut w, 0, 18.5, 0.5, 0.0);
+            assert!(w.at_bar(w.players[0].as_ref().unwrap().pos));
+            wait(&mut w, 60);
+            assert_eq!(w.level.gates[1].t == 1.0, bar.is_none(), "{cleared:?} {beast}");
+        }
+    }
+
+    /// 변신의 구슬은 2단 점프를 배운 뒤에만 닿는다.
+    #[test]
+    fn beast_orb_needs_the_double_jump() {
+        for player in [0, 1] {
+            for (doubles, reached) in [(false, false), (true, true)] {
+                let mut w = World::new(level());
+                w.level.enemies.clear();
+                w.party.cleared.push(Place::Rooms);
+                if doubles {
+                    w.party.learn(Skill::DoubleJump);
+                }
+                w.join(player);
+                for _ in 0..60 * 15 {
+                    w.step([w.bot(0), w.bot(1)]);
+                }
+                assert_eq!(w.can(Skill::Beast), reached, "{player} {doubles}");
+            }
+        }
     }
 
     #[test]

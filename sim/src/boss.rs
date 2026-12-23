@@ -275,9 +275,7 @@ impl World {
             self.notify(Event::Fanfare, at);
             self.party.purse += REWARD.1;
             self.gain(REWARD.0);
-            if !self.party.cleared.contains(&place) {
-                self.party.cleared.push(place);
-            }
+            self.clear(place, at);
             if let Some(weapon) = place.prize().filter(|w| !self.party.weapons.contains(w)) {
                 // 새 원소는 얻자마자 입는다.
                 self.party.own(weapon);

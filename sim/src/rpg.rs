@@ -30,7 +30,7 @@ pub enum Element {
     Water,
 }
 
-/// 배우는 능력. 예전 층에서는 모두 할 수 있고, 새 방에서는 `Party::skills`에 있는 것만 된다.
+/// 배우는 능력. `Party::skills`에 있는 것만 쓸 수 있다.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
 pub enum Skill {
     /// 거친 벽에서만 된다.
@@ -260,7 +260,7 @@ pub struct Party {
     pub purse: u32,
     /// 산 물건. 무기는 `weapons`에 있다.
     pub wares: Vec<Ware>,
-    /// 보스를 이긴 층.
+    /// 보스를 이긴 층과 끝까지 간 새 방.
     pub cleared: Vec<Place>,
     #[serde(default)]
     pub skills: Vec<Skill>,
@@ -273,6 +273,20 @@ impl Default for Party {
 }
 
 impl Party {
+    pub(crate) fn learn(&mut self, skill: Skill) {
+        if !self.skills.contains(&skill) {
+            self.skills.push(skill);
+        }
+    }
+
+    /// 층을 끝낸 것으로 적고, 거기서 얻는 능력을 건너뛰었으면 마저 준다.
+    pub(crate) fn clear(&mut self, place: Place) {
+        if !self.cleared.contains(&place) {
+            self.cleared.push(place);
+        }
+        place.skills().iter().for_each(|&s| self.learn(s));
+    }
+
     /// 다음 레벨까지 모아야 하는 경험치.
     pub fn goal(&self) -> u32 {
         30 + 20 * (self.level - 1)

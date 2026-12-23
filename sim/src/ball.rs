@@ -27,6 +27,11 @@ const BALL_DAMAGE: f32 = 30.0;
 const NEST_TICKS: u32 = 300;
 const NEST_ROOM: f32 = 2.0;
 
+/// 바닥에서 `by`만큼 굴러간 공이 돈 각도.
+pub fn rolled(by: Vec3) -> Quat {
+    Quat::from_scaled_axis(Vec3::Y.cross(by) / BALL_RADIUS)
+}
+
 impl World {
     /// 앞쪽의 가장 가까운 공과, 그 공을 밟고 서 있는지. 밟고 있는 공이 먼저다.
     pub fn ball_near(&self, pos: Vec3, facing: Vec3) -> Option<(usize, bool)> {
@@ -61,7 +66,7 @@ impl World {
         let block = empty.unwrap_or(blocks.len());
         if empty.is_some() { blocks[block] = shape } else { blocks.push(shape) }
         let room = floor.as_ref().map_or(0, |f| f.room(e.pos));
-        e.ball = Some(Ball { block, vel: Vec3::ZERO, roll: None, bounces: 0, left: BALL_TICKS, grounded: false, room });
+        e.ball = Some(Ball { block, vel: Vec3::ZERO, roll: None, turn: Quat::IDENTITY, bounces: 0, left: BALL_TICKS, grounded: false, room });
         let at = e.pos;
         self.notify(Event::Sleep, at);
     }
@@ -69,6 +74,7 @@ impl World {
     /// 공을 밀고 굴리고 터뜨린다.
     pub(crate) fn step_balls(&mut self) {
         let solo = self.solo();
+        self.players.iter_mut().flatten().for_each(|p| p.push = None);
         for n in 0..self.level.enemies.len() {
             let Some(mut ball) = self.level.enemies[n].ball.take() else { continue };
             let from = self.level.enemies[n].pos;
@@ -84,6 +90,7 @@ impl World {
 
             let mut flat = Vec3::ZERO;
             let mut pushers = [false; 2];
+            let mut braced = [false; 2];
             if let Some(dir) = &mut ball.roll {
                 let lean: Vec3 = self.players.iter().zip(riders).filter(|r| r.1).filter_map(|r| r.0.as_ref()).map(|p| p.wish).sum();
                 if lean.length() > 0.3 {
@@ -99,6 +106,7 @@ impl World {
                     (n.y.abs() < 0.3).then(|| (n.with_y(0.0).normalize(), p.wish))
                 });
                 pushers = sides.map(|s| s.is_some_and(|(n, wish)| wish.dot(-n) > 0.5));
+                braced = pushers;
                 if let Some(i) = pushers.iter().position(|&p| p) {
                     flat = sides[i].map_or(Vec3::ZERO, |(n, _)| -n * PUSH_SPEED);
                 }
@@ -133,6 +141,7 @@ impl World {
                 }
             }
             ball.vel = vel;
+            ball.turn = (rolled(pos - from) * ball.turn).normalize();
             self.level.enemies[n].prev_pos = from;
             self.level.enemies[n].pos = pos;
             self.carry(ball.block, pos);
@@ -147,6 +156,11 @@ impl World {
                     p.ride = Some(dir * BALL_SPEED);
                     p.pos += (pos + dir.cross(Vec3::Y) * side - p.pos).with_y(0.0) * 0.15;
                 }
+            }
+
+            for (p, _) in self.players.iter_mut().zip(braced).filter(|p| p.1) {
+                let Some(p) = p else { continue };
+                p.push = Some(pos - p.pos);
             }
 
             if ball.roll.is_some() {
@@ -523,6 +537,33 @@ put(&mut w, 1, at + Vec3::new(-0.4, BALL_RADIUS, 0.0));
             run(&mut w, 2000, [IDLE; 2]);
             assert!(!w.level.enemies[1].alive);
         }
+    }
+
+    /// 동작은 `push`를 보고 고른다. 벽에 막힌 공을 밀 때도 버티는 자세를 한다.
+    #[test]
+    fn a_pusher_faces_a_rolling_ball() {
+        let mut l = hall(&[]);
+        l.wall(Vec3::new(14.0, 0.0, -7.0), Vec3::new(15.0, 8.0, 7.0), Look::Prop);
+        let mut w = world(l, 1);
+        let n = asleep(&mut w, Vec3::new(10.0, 0.0, 0.0));
+        put(&mut w, 0, Vec3::new(8.0, 0.0, 0.0));
+        run(&mut w, 2, [IDLE; 2]);
+        assert!(player(&w, 0).push.is_none());
+        run(&mut w, 60, [EAST; 2]);
+        let gone = w.level.enemies[n].pos.x - 10.0;
+        let to = player(&w, 0).push.unwrap();
+        assert!(gone > 1.0 && (1.25..1.35).contains(&to.x) && to.z.abs() < 0.01, "{gone} {to}");
+        // 위에 있던 곳이 미는 쪽으로 넘어간다.
+        let top = ball(&w, n).unwrap().turn * Vec3::Y;
+        let angle = gone / BALL_RADIUS;
+        assert!(top.distance(Vec3::new(angle.sin(), angle.cos(), 0.0)) < 0.05, "{top}");
+        run(&mut w, 120, [EAST; 2]);
+        let (at, turn) = (w.level.enemies[n].pos, ball(&w, n).unwrap().turn);
+        run(&mut w, 30, [EAST; 2]);
+        assert!(player(&w, 0).push.is_some() && w.level.enemies[n].pos.distance(at) < 0.01);
+        assert!(ball(&w, n).unwrap().turn.angle_between(turn) < 0.05);
+        run(&mut w, 2, [IDLE; 2]);
+        assert!(player(&w, 0).push.is_none());
     }
 
     #[test]
