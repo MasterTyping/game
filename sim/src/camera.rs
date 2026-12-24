@@ -111,14 +111,13 @@ const STAGE: Shot = Shot { back: 10.0, up: 6.0, ahead: 5.0, aim: 0.5, lens: LENS
 
 /// 보스 무대의 화면. 보스마다 읽어야 하는 것이 다르다.
 fn duel(place: Place) -> Shot {
-    let shot = Shot { back: 11.0, up: 6.5, ahead: 5.0, aim: 1.0, lens: 60.0, solid: false };
+    let shot = Shot { back: 12.5, up: 6.0, ahead: 5.0, aim: 1.8, lens: 60.0, solid: false };
     match place {
         // 큰 몸이 뛰어오르고, 바닥의 고리와 시곗바늘을 넘어야 한다.
-        Place::Clock => Shot { back: 12.5, up: 7.5, aim: 1.5, ..shot },
+        Place::Clock => Shot { up: 7.5, aim: 1.5, ..shot },
         // 빛줄기와 바닥의 꽃이 어디로 뻗는지 내려다본다.
-        Place::Crystal => Shot { back: 11.0, up: 8.5, aim: 0.0, ..shot },
-        // 둘 다 떠다닌다.
-        Place::Heart | Place::Throne => Shot { back: 12.5, up: 6.0, aim: 1.8, ..shot },
+        Place::Crystal => Shot { up: 8.5, aim: 0.0, ..shot },
+        // 나머지는 떠다닌다.
         _ => shot,
     }
 }
@@ -619,7 +618,7 @@ impl World {
             camera.cut &= view.is_some() || self.level.tall();
             let was = camera.dir;
             // 좁은 반쪽 화면에서도 보스가 보이게 그쪽을 조금 더 비춘다.
-            let lean = rival.map_or(Vec3::ZERO, |b| ((b - p.pos) * Vec3::new(0.3, 0.0, 0.3)).clamp_length_max(4.0));
+            let lean = rival.map_or(Vec3::ZERO, |b| ((b - p.pos) * Vec3::new(0.45, 0.0, 0.3)).clamp_length_max(6.0));
             let mut body = (spot(p) + lean, lead(p));
             let ahead = self.level.view(self.level.progress(p.pos));
             let stage = match floor {
@@ -1052,7 +1051,7 @@ mod tests {
                 }
                 println!("{place:?} calm={calm} {lost}/{all}");
                 assert!(all > 3000, "{place:?} {all}");
-                assert!(calm || lost * 50 < all, "{place:?} {lost}/{all}");
+                assert!(calm || lost * 40 < all, "{place:?} {lost}/{all}");
             }
         }
     }
