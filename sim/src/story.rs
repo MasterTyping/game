@@ -127,9 +127,9 @@ impl Scene {
             Scene::Boss(Place::Garden) => const {
                 &[
                     smile(Boss(Place::Garden), "손님이네. 구경은 해도 되는데 말리지는 마. 도둑님이 이 바람, 나한테 맡겼거든."),
-                    say(Two, "허수아비가 말을 하네."),
+                    say(Two, "새인 줄 알았는데 정령이네."),
                     say(One, "돌려줘. 그 바람이 없어서 성이 가라앉고 있어."),
-                    shout(Boss(Place::Garden), "싫어. 평생 한자리에 서 있었다고. 이제 겨우 돌 수 있게 됐는데!"),
+                    shout(Boss(Place::Garden), "싫어. 평생 산들바람이었다고. 이제 겨우 회오리가 됐는데!"),
                     say(One, "온다. 바닥을 훑는 바람은 뛰어넘고, 그림자가 지면 비켜!"),
                 ]
             },
