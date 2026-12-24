@@ -142,7 +142,8 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
     let after = stage.phase >= FLOOD.end;
     // 매달린 샹들리에는 물이 빠지는 동안 떨어진다.
     let drop = if after { 1.0 - part } else { 0.0 };
-    let high = (HUNG - 0.7) * (1.0 - drop * drop) + 0.7;
+    // 물이 차면 화면의 눈도 올라가므로, 앞을 가리지 않게 함께 끌어 올린다.
+    let high = (HUNG + 6.0 * part - 0.7) * (1.0 - drop * drop) + 0.7;
     let mut rig = Rig { material: PLAIN, ..Rig::new(out, CENTER + Vec3::Y * high, Quat::from_rotation_z(drop * 0.22) * Quat::from_rotation_y(time * 0.1 * (1.0 - drop))) };
     for (y, wide, n) in [(0.0, 7.6, 12), (1.5, 4.6, 8)] {
         rig.turned(Ring, Vec3::Y * y, Quat::IDENTITY, Vec3::new(wide, 1.6, wide), hex(GOLD));
@@ -159,7 +160,8 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
     }
     rig.turned(Cylinder, Vec3::Y * 1.1, Quat::IDENTITY, Vec3::new(0.7, 3.4, 0.7), hex(GOLD));
     if !after {
-        rig.turned(Cylinder, Vec3::Y * 6.5, Quat::IDENTITY, Vec3::new(0.16, 9.0, 0.16), hex(GOLD));
+        let long = WALL + 5.0 - high;
+        rig.turned(Cylinder, Vec3::Y * (2.0 + long / 2.0), Quat::IDENTITY, Vec3::new(0.16, long, 0.16), hex(GOLD));
     }
 
     for (n, raft) in stage.rafts.iter().enumerate() {

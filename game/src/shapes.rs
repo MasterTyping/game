@@ -86,7 +86,12 @@ pub enum Shape {
     JekkakEmber,
     JekkakStaff,
     JekkakNib,
-    Queen,
+    Golem,
+    GolemHorn,
+    GolemCore,
+    /// 이펙트에 쓰는 푸른 결정과 금빛 결정. 한 변이 1인 상자를 채운다.
+    Splinter,
+    GoldSplinter,
     Thief,
     /// 도둑의 뼈대를 함께 쓴다.
     ThiefArmor,
@@ -452,7 +457,7 @@ const FITTINGS: [(Shape, &str); 9] = [
     (Shape::Cake, "Cake"),
     (Shape::Boots, "Boots"),
 ];
-const ACTORS: [(Shape, &str, &[u8]); 17] = [
+const ACTORS: [(Shape, &str, &[u8]); 21] = [
     (Shape::Palang, "Palang", PALANG),
     (Shape::PalangFace, "PalangFace", PALANG),
     (Shape::PalangEyes, "PalangEyes", PALANG),
@@ -463,7 +468,11 @@ const ACTORS: [(Shape, &str, &[u8]); 17] = [
     (Shape::JekkakEmber, "JekkakEmber", JEKKAK),
     (Shape::JekkakStaff, "JekkakStaff", JEKKAK),
     (Shape::JekkakNib, "JekkakNib", JEKKAK),
-    (Shape::Queen, "Queen", QUEEN),
+    (Shape::Golem, "Golem", GOLEM),
+    (Shape::GolemHorn, "GolemHorn", GOLEM),
+    (Shape::GolemCore, "GolemCore", GOLEM),
+    (Shape::Splinter, "Splinter", GOLEM),
+    (Shape::GoldSplinter, "GoldSplinter", GOLEM),
     (Shape::Thief, "Thief", THIEF),
     (Shape::ThiefArmor, "ThiefArmor", THIEF),
     (Shape::Cloud, "Cloud", CLOUD),
@@ -473,7 +482,7 @@ const ACTORS: [(Shape, &str, &[u8]); 17] = [
 ];
 pub const PALANG: &[u8] = include_bytes!("../assets/palang.glb");
 pub const JEKKAK: &[u8] = include_bytes!("../assets/jekkak.glb");
-pub const QUEEN: &[u8] = include_bytes!("../assets/queen.glb");
+pub const GOLEM: &[u8] = include_bytes!("../assets/golem.glb");
 pub const THIEF: &[u8] = include_bytes!("../assets/thief.glb");
 pub const CLOUD: &[u8] = include_bytes!("../assets/cloud.glb");
 pub const ARI: &[u8] = include_bytes!("../assets/ari.glb");
@@ -1027,7 +1036,7 @@ mod tests {
             let part = &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize];
             assert!(!part.is_empty() && part.len() % 3 == 0);
             // 단위나 축이 틀리면 크기를 벗어난다.
-            let reach = if shape == Shape::HighSeat { 10.0 } else if shape >= Shape::OakTree { 7.0 } else if matches!(shape, Shape::SignBoard | Shape::Banner | Shape::SavePost | Shape::Portal) { 3.6 } else if matches!(shape, Shape::Palang | Shape::Jekkak) { 3.0 } else { 2.5 };
+            let reach = if shape == Shape::HighSeat { 10.0 } else if shape >= Shape::OakTree { 7.0 } else if matches!(shape, Shape::SignBoard | Shape::Banner | Shape::SavePost | Shape::Portal) { 3.6 } else if matches!(shape, Shape::Palang | Shape::Jekkak | Shape::GolemHorn) { 3.0 } else { 2.5 };
             assert!(part.iter().all(|v| v.position.abs().max_element() < reach && (v.normal.length() - 1.0).abs() < 1e-2));
             // 보스와 적은 재질 색만 쓴다. 째깍의 옷에는 원단이 있고, 아리 공주의 얼굴은 텍스처에 눈꺼풀과 입속을 색으로 덧댄 것이다.
             assert!(matches!(shape, Shape::Jekkak | Shape::Ari | Shape::AriHead) || shape >= Shape::OakTree || part.iter().all(|v| (v.layer > 0) == (shape < Shape::Palang)), "{shape:?} 텍스처");

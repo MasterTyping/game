@@ -73,7 +73,7 @@ pub(super) fn build(l: &mut Level) {
     floor.reveals.push((super::floor::STAGE, View::fixed(c + Vec3::new(-50.0, 11.0, 7.0), c + Vec3::new(5.0, 3.0, 0.0))));
 }
 
-/// 여왕이 지금 싸우는 바닥의 높이.
+/// 골렘이 지금 싸우는 바닥의 높이.
 pub fn ground(b: &Boss) -> f32 {
     b.home.y - 1.7
 }

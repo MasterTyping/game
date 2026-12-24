@@ -253,7 +253,7 @@ impl Skeleton {
     /// 오른손에 쥔 대롱의 자리. `bones`는 `Look::bones`다.
     pub fn wand(&self, bones: &[Mat4]) -> Mat4 {
         let hand = self.joint("HandR");
-        let palm = self.joints[hand].inverse_bind.inverse().w_axis.truncate() + Vec3::X * 0.08;
+        let palm = self.joints[hand].inverse_bind.inverse().w_axis.truncate() + Vec3::X * 0.05;
         let turn = Quat::from_mat3(&Mat3::from_cols(Vec3::NEG_Y, Vec3::NEG_Z, Vec3::X));
         bones[hand] * Mat4::from_scale_rotation_translation(Vec3::splat(WAND_SIZE), turn, palm) * Mat4::from_translation(Vec3::Y * 0.3)
     }
@@ -261,7 +261,7 @@ impl Skeleton {
 
 /// 공을 짚는 손바닥의 자리. `s`는 왼쪽이 -1, 오른쪽이 1이다.
 fn palm(ball: Vec3, s: f32) -> Vec3 {
-    let at = Vec3::new(s * 0.2, 0.1, 0.0);
+    let at = Vec3::new(s * 0.13, 0.42, 0.0);
     let side = (at - ball - Vec3::Y * FILM_RISE).with_z(0.0);
     at.with_z(ball.z + (FILM * FILM - side.length_squared()).max(0.0).sqrt())
 }
@@ -271,8 +271,8 @@ pub const FILM: f32 = 0.78;
 /// 막이 바닥에 묻히지 않게 공의 가운데보다 올린 높이.
 pub const FILM_RISE: f32 = 0.06;
 /// 불 때 손목의 자리. 기본 자세에서 잰 좌표다.
-const WRIST: Vec3 = Vec3::new(0.12, 0.24, -0.22);
-const WAND_SIZE: f32 = 0.6;
+const WRIST: Vec3 = Vec3::new(0.11, 0.41, -0.11);
+const WAND_SIZE: f32 = 0.5;
 /// 대롱의 고리 한가운데. `Skeleton::wand`의 좌표다.
 pub const RING: Vec3 = Vec3::new(0.0, 0.45, 0.0);
 
@@ -461,8 +461,8 @@ impl Animator {
 
         let name = |i: usize| skeleton.joints[i].name.as_str();
         let is_arm = |i: usize| ["Arm", "Fore", "Hand"].iter().any(|part| name(i).starts_with(part));
-        // 빠를수록 자주 딛지만, 짧은 다리가 헛돌아 보이지 않게 한계를 둔다.
-        self.stride += (0.7 + speed * 0.16).min(3.1) * DT;
+        // 빠를수록 자주 딛지만, 다리가 헛돌아 보이지 않게 한계를 둔다.
+        self.stride += (0.6 + speed * 0.125).min(2.5) * DT;
         let mut pose = match state {
             State::Move => self.locomotion(skeleton, speed),
             // 올라갈 때는 한쪽 무릎을 들고, 떨어질 때는 두 무릎을 모은다.
@@ -626,7 +626,7 @@ mod tests {
                     let ring = skeleton.wand(&bones).transform_point3(RING);
                     // 머리가 움직인 만큼 되돌려 얼굴을 기준으로 잰다.
                     let ring = bones[skeleton.joint("Head")].inverse().transform_point3(ring);
-                    assert!(ring.distance(Vec3::new(0.0, 0.55, -0.45)) < 0.2, "{clip:?} {i}: 고리가 {ring}에 있다");
+                    assert!(ring.distance(Vec3::new(0.0, 0.72, -0.27)) < 0.12, "{clip:?} {i}: 고리가 {ring}에 있다");
                 }
             }
         }
@@ -665,7 +665,7 @@ mod tests {
             if clips.len() < CLIPS.len() {
                 continue;
             }
-            let sole = Vec3::new(0.18, -0.49, 0.0);
+            let sole = Vec3::new(0.066, -0.49, 0.0);
             let foot = |side| skeleton.joints.iter().position(|j| j.name == format!("Foot{side}")).unwrap();
             for clip in [Clip::Idle, Clip::Walk, Clip::Jog, Clip::Sprint, Clip::Land, Clip::Dance] {
                 for i in 0..=20 {

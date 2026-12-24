@@ -12,7 +12,7 @@ use sim::level::Level;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::dressing::gothic;
-use crate::fx;
+use crate::{fx, golem};
 use crate::models::{Rig, Theme, hex, random};
 use crate::rooms::dress;
 use crate::render::{BRICK, CRYSTAL, GLOW, Instance, LUCENT, PLAIN, STONE};
@@ -396,24 +396,25 @@ pub fn prop(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32, middle: f32)
             let mut rig = Rig { material: GLOW, ..Rig::new(out, at, Quat::IDENTITY) };
             for i in 0..8 {
                 let turn = Quat::from_rotation_y(i as f32 * TAU / 8.0 + time * 9.0) * Quat::from_rotation_z(i as f32 * 1.3);
-                rig.turned(Shard, turn * Vec3::X * 0.75, turn, Vec3::new(0.15, 0.375, 0.15), hex(GEMS[i % 4]) * 1.3);
+                rig.turned(if i % 2 == 0 { GoldSplinter } else { Splinter }, turn * Vec3::X * 0.75, turn, Vec3::new(0.4, 1.0, 0.4), Vec3::splat(1.3));
             }
+            fx::sprite(out, at, 4.0, (hex(golem::GOLD), 0.9), (0, 0.0, 0.0));
         }
         PropKind::Pillar => {
             // 방울에 맞을수록 낮아진다.
             let tall = 0.6 + p.hp * 0.08;
             let foot = at - Vec3::Y * p.size;
             let mut rig = Rig { material: CRYSTAL, ..Rig::new(out, foot, Quat::from_rotation_y(p.pos.x)) };
-            rig.turned(Shard, Vec3::Y * 1.25 * tall, Quat::IDENTITY, Vec3::new(0.6, 1.65 * tall, 0.6), hex(0x6ff0e6));
+            rig.turned(Splinter, Vec3::Y * 1.25 * tall, Quat::IDENTITY, Vec3::new(1.25, 3.3 * tall, 1.25), Vec3::ONE);
             for i in 0..6 {
                 let lean = Quat::from_rotation_y(i as f32 * TAU / 6.0) * Quat::from_rotation_x(0.42);
                 let long = (1.5 + random(i + 7) * 0.8) * tall;
-                rig.turned(Shard, lean * Vec3::Y * long * 0.45 + lean * Vec3::Z * 0.25, lean, Vec3::new(0.3, long * 0.5, 0.3), hex(GEMS[i as usize % 4]));
+                rig.turned(Splinter, lean * Vec3::Y * long * 0.45 + lean * Vec3::Z * 0.25, lean, Vec3::new(0.66, long * 1.1, 0.66), Vec3::splat(0.8 + random(i) * 0.4));
             }
             if p.down > 0 {
                 // 광선을 받아 빛이 차오른다. 다 차면 깨져 날아간다.
                 let mut rig = Rig { material: GLOW, ..Rig::new(out, foot, Quat::IDENTITY) };
-                rig.turned(Shard, Vec3::Y * 1.25 * tall, Quat::from_rotation_y(time * 6.0), Vec3::new(0.62, 1.7 * tall, 0.62), hex(0xfff2a0) * (0.6 + p.down as f32 * 0.04));
+                rig.turned(GoldSplinter, Vec3::Y * 1.25 * tall, Quat::from_rotation_y(time * 6.0), Vec3::new(1.3, 3.45 * tall, 1.3), Vec3::splat(0.8 + p.down as f32 * 0.05));
             }
             scale(&mut out[start..], foot, grown);
         }
@@ -450,15 +451,16 @@ pub fn prop(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32, middle: f32)
                 rig.turned(Ring, Vec3::Y * 0.06, Quat::IDENTITY, Vec3::new(wide / 0.92, 0.7, wide / 0.92), hex(0xff2f7a));
                 rig.turned(Cylinder, Vec3::Y * 0.03, Quat::IDENTITY, Vec3::new(wide * near, 0.04, wide * near), hex(0xd9303c));
             }
-            rig.material = PLAIN;
-            // 바닥에 펼쳐졌던 꽃잎이 때가 되면 몸을 감싼다.
+            // 바닥에 누워 있던 결정들이 때가 되면 일어서서 몸을 가둔다.
+            rig.material = CRYSTAL;
             let shut = if held { 1.0 } else { ((ticks - BITE as f32 + 6.0) / 8.0).clamp(0.0, 1.0) };
             for i in 0..7 {
                 let around = Quat::from_rotation_y(i as f32 * TAU / 7.0);
-                let petal = around * Quat::from_rotation_x(1.35 - shut * 1.45);
-                let long = 1.5 * (0.35 + near * 0.65);
-                let color = if i % 2 == 0 { 0xff6fb4 } else { 0xb58bff };
-                rig.turned(Petal, around * Vec3::Z * (0.35 + shut * 0.4) + Vec3::Y * 0.1 + petal * Vec3::Y * long * 0.45, petal, Vec3::new(1.0, long, 0.8), hex(color));
+                let spike = around * Quat::from_rotation_x(1.35 - shut * 1.62);
+                let long = (1.2 + random(i) * 0.35) * (0.35 + near * 0.65);
+                rig.turned(Splinter, around * Vec3::Z * (0.35 + shut * 0.45) + Vec3::Y * 0.1 + spike * Vec3::Y * long * 0.45, spike, Vec3::new(0.42, long, 0.42), Vec3::ONE);
+                let stub = around * Quat::from_rotation_y(0.45) * Quat::from_rotation_x(1.1 - shut * 0.7);
+                rig.turned(GoldSplinter, stub * Vec3::Y * 0.35 + Vec3::Y * 0.05, stub, Vec3::new(0.16, 0.6 * near, 0.16), Vec3::ONE);
             }
         }
         _ => {}
@@ -473,16 +475,34 @@ pub fn spear(out: &mut Vec<Instance>, h: &Hazard, at: Vec3) {
         // 솟았다가 사라지기 직전에 가라앉는다.
         let up = ((h.ticks - h.wait) as f32 / 4.0).min((h.life - h.ticks) as f32 / 5.0).clamp(0.05, 1.0);
         let mut rig = Rig { material: CRYSTAL, ..Rig::new(out, at, Quat::from_rotation_y(at.x * 3.0)) };
-        rig.turned(Shard, Vec3::Y * h.way.y * up * 0.5, Quat::IDENTITY, Vec3::new(h.size * 0.75, h.way.y * 0.575 * up, h.size * 0.75), hex(GEMS[1]));
+        rig.turned(Splinter, Vec3::Y * h.way.y * up * 0.45, Quat::IDENTITY, Vec3::new(h.size * 1.5, h.way.y * 1.3 * up, h.size * 1.5), Vec3::ONE);
         for i in 0..4 {
             let lean = Quat::from_rotation_y(i as f32 * FRAC_PI_2) * Quat::from_rotation_x(0.3);
             let long = h.way.y * 0.65 * up;
-            rig.turned(Shard, lean * Vec3::Y * long * 0.45 + lean * Vec3::Z * h.size * 0.3, lean, Vec3::new(h.size * 0.4, long * 0.5, h.size * 0.4), hex(GEMS[i % 4]));
+            rig.turned(if i == 3 { GoldSplinter } else { Splinter }, lean * Vec3::Y * long * 0.4 + lean * Vec3::Z * h.size * 0.3, lean, Vec3::new(h.size * 0.8, long, h.size * 0.8), Vec3::splat(0.75));
         }
+        golem::burst(out, at, (h.ticks - h.wait) as f32, 7, (at.x * 7.0 + at.z * 3.0) as i32 as u32);
+        fx::sprite(out, at + Vec3::Y * 0.3, 2.6, (hex(golem::GOLD), 0.5 * up), (0, 0.0, 0.0));
     }
 }
 
-/// 여왕의 동작을 미리 알리는 바닥의 표시.
+/// 켜진 광선을 감아 도는 조각. 빛은 `fx::hazard`가 그린다.
+pub fn ray(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, time: f32) {
+    if h.ticks < h.wait {
+        return;
+    }
+    let way = h.way.normalize_or(Vec3::X);
+    let mut rig = Rig { material: CRYSTAL, ..Rig::new(out, at, Quat::from_rotation_arc(Vec3::X, way)) };
+    let long = (h.way * h.reach).length();
+    for i in 0..(long / 1.6) as u32 {
+        let x = (i as f32 * 1.6 + time * 9.0) % long;
+        let turn = Quat::from_rotation_x(x * 1.7 - time * 8.0);
+        let size = h.size * (0.35 + random(i) * 0.35);
+        rig.turned(if i % 3 == 0 { GoldSplinter } else { Splinter }, Vec3::X * x + turn * Vec3::Y * h.size * 1.05, turn * Quat::from_rotation_z(-1.2), Vec3::new(size, size * 2.6, size), Vec3::ONE);
+    }
+}
+
+/// 골렘의 동작을 미리 알리는 바닥의 표시.
 pub fn omen(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
     if b.dazed > 0 {
         return;
@@ -494,16 +514,16 @@ pub fn omen(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
             // 나갈 쪽으로 미끄러지는 짧은 바람
             let side = half.normalize_or(Vec3::Z) * (i as f32 - 2.0) * half.length() * 0.4;
             let go = vel.normalize_or(Vec3::X) * (1.2 + (time * 1.6 + i as f32 * 0.3).fract() * 2.2);
-            fx::trail(out, from + side + go + Vec3::Y * 0.35, vel, (0.3, 1.8), (hex(0xff8fd0), 0.9), i * 40);
+            fx::trail(out, from + side + go + Vec3::Y * 0.35, vel, (0.3, 1.8), (hex(golem::GOLD), 0.9), i * 40);
         }
     }
-    // 휘는 꽃잎을 뿌리기 전에 발밑에서 반짝이가 모인다. 겹쳐서 할 때는 몸짓으로 알 수 없다.
+    // 휘는 파편을 뿌리기 전에 발밑에서 조각이 모인다. 겹쳐서 할 때는 몸짓으로 알 수 없다.
     let petals = b.over.iter().find(|l| l.act == act::PETALS && l.level == 1).map(|l| l.ticks).or((b.act == act::PETALS && b.level == 1).then_some(b.ticks));
     if let Some(near) = petals.filter(|t| *t < 50).map(|t| t as f32 / 50.0) {
         let mut rig = Rig { material: GLOW, ..Rig::new(out, at.with_y(ground(b) + 0.9), Quat::IDENTITY) };
         for i in 0..8 {
             let turn = Quat::from_rotation_y(i as f32 * TAU / 8.0 + time * 5.0);
-            rig.turned(Petal, turn * Vec3::X * (2.6 - near * 1.4), turn, Vec3::splat(0.3 + near * 0.3), hex(0xffa6d8));
+            rig.turned(if i % 2 == 0 { GoldSplinter } else { Splinter }, turn * Vec3::X * (2.6 - near * 1.4), turn * Quat::from_rotation_z(1.2), Vec3::new(0.3, 0.7, 0.3) * (0.5 + near * 0.5), Vec3::ONE);
         }
     }
 }

@@ -682,7 +682,7 @@ pub(crate) fn goal(w: &World) -> Option<&'static str> {
     let floor = w.level.floor.as_ref()?;
     let been = |room: usize| floor.visited[room];
     Some(match w.room()? {
-        YARD if on(CROWN) => "여왕의 문으로",
+        YARD if on(CROWN) => "골렘의 문으로",
         YARD if been(ROSE) => "테라스의 종을 치자",
         YARD => "새싹을 타고 담을 넘자",
         FALLS => "폭포를 따라 내려가자",
