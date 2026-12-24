@@ -90,8 +90,7 @@ pub fn landing(out: &mut Vec<Instance>, spot: Vec3, height: f32) {
     light(out, Cylinder, spot + Vec3::Y * height / 2.0, Quat::IDENTITY, Vec3::new(1.6, height, 1.6), (color, 0.35), (PILLAR, tinted(2, 0, 0.0)));
 }
 
-/// 보스가 만든 위험한 것의 빛과 꼬리, 떨어질 자리. 몸은 층마다 달라 `models.rs`가 그린다.
-/// `ground`는 싸우는 자리의 높이다.
+/// 보스가 만든 위험한 것의 빛과 꼬리, 떨어질 자리. `ground`는 싸우는 바닥의 높이다. 몸은 층마다 달라 `models.rs`가 그린다.
 pub fn hazard(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, color: Vec3, ground: f32) {
     match h.kind {
         HazardKind::Orb => {

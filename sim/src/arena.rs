@@ -165,11 +165,29 @@ impl Piece {
     }
 }
 
+/// 물에 뜨는 발판. 물이 `deep`이면 윗면이 `high`이고, 물이 없으면 `low`에 가라앉아 있다.
+#[derive(Clone, Copy, Debug)]
+pub struct Raft {
+    pub block: usize,
+    pub low: f32,
+    pub high: f32,
+    pub deep: f32,
+}
+
+impl Raft {
+    /// 물이 `water`일 때 윗면의 높이.
+    pub fn top(&self, water: f32) -> f32 {
+        (self.low + water / self.deep * (self.high - self.low)).max(self.low)
+    }
+}
+
 /// 보스 무대.
 #[derive(Clone, Debug, Default)]
 pub struct Stage {
     /// 둥근 무대의 가운데. 있으면 화면이 이 둘레를 돈다. 없으면 북쪽을 보는 옛 무대다.
     pub center: Option<Vec3>,
+    /// 동서로 긴 홀. 화면이 둘레를 도는 대신 홀을 따라 보스를 본다.
+    pub hall: bool,
     pub plots: Vec<Plot>,
     pub pieces: Vec<Piece>,
     /// 바람과 공을 막는 기둥의 자리와 반지름.
@@ -185,6 +203,7 @@ pub struct Stage {
     pub hover: f32,
     /// 나가는 문의 자리. 없으면 길의 끝이다.
     pub gate: Option<Vec3>,
+    pub rafts: Vec<Raft>,
     /// 지금 단계.
     pub phase: u32,
 }
@@ -209,6 +228,12 @@ impl Stage {
     /// `p`의 밑이 지금 있는 땅의 끝에서 `margin`만큼 안쪽인지.
     pub fn holds(&self, p: Vec3, margin: f32) -> bool {
         (self.land(p, margin) - p).with_y(0.0).length() < 1e-3
+    }
+
+    /// 물이 아직 차거나 빠지는 중인지.
+    pub fn flows(&self) -> bool {
+        let goal = self.tide.iter().find(|t| t.0.contains(&self.phase)).map(|t| t.1);
+        goal.zip(self.water).is_some_and(|(goal, now)| goal != now)
     }
 
     /// `dir`로 부는 바람이 기둥에 막혀 닿지 않는 자리인지.
@@ -358,11 +383,20 @@ impl World {
         }
         if let Some((_, goal)) = stage.tide.iter().find(|t| t.0.contains(&phase)) {
             let now = stage.water.filter(|_| !snap).unwrap_or(*goal);
-            stage.water = Some(now + (goal - now).clamp(-TIDE, TIDE));
+            let water = now + (goal - now).clamp(-TIDE, TIDE);
+            stage.water = Some(water);
+            for raft in &stage.rafts {
+                let block = &mut self.level.blocks[raft.block];
+                let by = raft.top(water) - block.half.y - block.center.y;
+                self.players.iter_mut().flatten().filter(|p| p.active() && p.ground.is_some() && block.holds(p.pos)).for_each(|p| p.pos.y += by);
+                block.center.y += by;
+            }
         }
         for (_, p) in self.players.iter_mut().enumerate().filter(|(i, _)| here[*i]).filter_map(|(i, p)| Some((i, p.as_mut()?))) {
             if stage.water.is_some_and(|w| p.active() && p.pos.y < w - RADIUS) {
                 // 물 위로 떠오르고, 물에서도 뛰어오를 수 있다.
+                // 바닥에 선 몸은 붙잡혀 있으므로 먼저 뗀다.
+                p.ground = None;
                 p.vel.y = (p.vel.y + 60.0 * DT).min(FLOAT);
                 let flat = p.vel.with_y(0.0).clamp_length_max(if p.dash > 0 { f32::MAX } else { SWIM });
                 p.vel = flat.with_y(p.vel.y);

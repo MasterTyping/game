@@ -1,8 +1,12 @@
 //! 수정 온실의 장식과 보스 반짝.
 
+pub mod ballroom;
+pub mod whale;
+
 use glam::{Mat4, Quat, Vec3};
 use sim::boss::{Boss, Hazard, Prop, PropKind, RING_WIDTH};
 use sim::crystal::floor::{CURTAIN, FALLS, GLASS, MOON, RAIN, ROSE, SPANS, UNDER, YARD, at};
+use sim::crystal::ballroom::ground;
 use sim::crystal::{BITE, MIRROR_STOP, act, sweep};
 use sim::level::Level;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -69,8 +73,8 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     dress(out, level, &THEME);
     let floor = level.floor.as_ref().expect("성의 층이다");
     let mut rig = Rig::new(out, Vec3::ZERO, Quat::IDENTITY);
-    // 앞마당과 무대: 북쪽 벽의 유리창과 벽 너머로 고개를 내민 꽃
-    for (n, [left, right], z, top) in [(0, [0.0, 68.0], -7.94, 14.0), (1, [68.0, 108.0], -7.94, 14.0), (2, [150.5, 175.5], -6.94, 10.0)] {
+    // 앞마당: 북쪽 벽의 유리창과 벽 너머의 유리 지붕
+    for (n, [left, right], z, top) in [(0, [0.0, 68.0], -7.94, 14.0), (1, [68.0, 108.0], -7.94, 14.0)] {
         let wide = (right - left) / 2.0;
         let count = (wide * 2.0 / 7.0) as u32;
         for i in 0..count {
@@ -137,14 +141,24 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
             if (130.0..140.0).contains(&x) || y > 10.0 && (58.0..72.0).contains(&x) || (x < 12.0 && y > 10.0) {
                 continue;
             }
-            window(&mut rig, at(CURTAIN, x, y, -4.94), [3.4, tall], PANES[i % 3]);
+            window(&mut rig, at(CURTAIN, x, y, -13.94), [3.4, tall], PANES[i % 3]);
             for side in [-1.0, 1.0] {
                 for n in 0..3 {
                     let cloth = Vec3::new(0.55, tall + 2.4 - n as f32 * 0.5, 0.3);
-                    rig.turned(Cylinder, at(CURTAIN, x + side * (2.1 + n as f32 * 0.42), y + 0.3 + n as f32 * 0.25, -4.75), Quat::IDENTITY, cloth, hex(THEME.cloths[(i + n) % 5]));
+                    rig.turned(Cylinder, at(CURTAIN, x + side * (2.1 + n as f32 * 0.42), y + 0.3 + n as f32 * 0.25, -13.75), Quat::IDENTITY, cloth, hex(THEME.cloths[(i + n) % 5]));
                 }
             }
-            rig.turned(Cylinder, at(CURTAIN, x, y + tall / 2.0 + 1.6, -4.7), Quat::from_rotation_z(FRAC_PI_2), Vec3::new(0.2, 7.4, 0.2), hex(0xe9c46a));
+            rig.turned(Cylinder, at(CURTAIN, x, y + tall / 2.0 + 1.6, -13.7), Quat::from_rotation_z(FRAC_PI_2), Vec3::new(0.2, 7.4, 0.2), hex(0xe9c46a));
+        }
+    }
+
+    // 매달린 위층의 난간
+    for z in [-4.9, 4.9] {
+        for [west, east] in [[0.0, 20.0], [30.0, 58.0], [91.0, 131.0]] {
+            rig.part(Box, at(CURTAIN, (west + east) / 2.0, 12.55, z).to_array(), [east - west, 0.12, 0.16], 0xe9c46a);
+            for i in 0..((east - west) / 2.0) as u32 {
+                rig.part(Box, at(CURTAIN, west + 1.0 + i as f32 * 2.0, 12.25, z).to_array(), [0.12, 0.5, 0.12], 0xe4ecf4);
+            }
         }
     }
 
@@ -193,16 +207,13 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
             }
         }
     }
-    rig.material = GLOW;
-    rig.part(Box, at(UNDER, 43.0, 0.03, -3.0).to_array(), [46.0, 0.05, 2.6], WATER);
-    rig.material = PLAIN;
 
     // 빗물 수로: 양옆의 물길과 벽을 타고 내리는 물, 스테인드글라스
     for i in 0..12 {
         let x = 7.0 + i as f32 * 14.0;
         for side in [-1.0f32, 1.0] {
             let turn = Quat::from_rotation_y(if side > 0.0 { PI } else { 0.0 });
-            let mut wall = Rig::new(rig.out, at(RAIN, x, 6.4, side * 6.94), turn);
+            let mut wall = Rig::new(rig.out, at(RAIN, x, 6.4, side * 12.94), turn);
             window(&mut wall, Vec3::ZERO, [3.6, 5.6], PANES[i % 3]);
             wall.material = GLOW;
             wall.turned(Box, Vec3::new(5.0, -0.9, 0.06), Quat::IDENTITY, Vec3::new(1.2, 11.0, 0.12), hex(WATER));
@@ -211,7 +222,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     }
     rig.material = GLOW;
     for [west, east] in [[0.0, 32.0], [35.0, 48.0], [51.0, 108.0], [111.0, 170.0]] {
-        for z in [-6.4, 6.4] {
+        for z in [-12.4, 12.4] {
             rig.part(Box, at(RAIN, (west + east) / 2.0, 0.04, z).to_array(), [east - west, 0.06, 1.0], WATER);
         }
     }
@@ -224,42 +235,20 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
         let near = x < 105.0;
         let high = if x < 56.0 { 15.0 + x * 0.32 } else { 26.0 };
         let size = if near { 2.6 } else { 4.6 } + random(i as u32) * 1.6;
-        bloom(&mut rig, at(ROSE, x, high + random(i as u32 + 30) * 4.0, -6.0), size, [0xff5f8f, 0xff9fc4, 0xd94f8a][i % 3]);
+        bloom(&mut rig, at(ROSE, x, high + random(i as u32 + 30) * 4.0, -11.8), size, [0xff5f8f, 0xff9fc4, 0xd94f8a][i % 3]);
         // 남쪽 것은 옆에서 볼 때 길을 가리지 않게 다리보다 낮다.
         if near {
-            bloom(&mut rig, at(ROSE, x + 5.0, high - 2.0 + random(i as u32 + 60) * 3.0, 10.5), size + 1.0, [0xff9fc4, 0xff5f8f][i % 2]);
+            bloom(&mut rig, at(ROSE, x + 5.0, high - 2.0 + random(i as u32 + 60) * 3.0, 16.5), size + 1.0, [0xff9fc4, 0xff5f8f][i % 2]);
         }
         if [[62.0, 98.0], [112.0, 146.0]].iter().any(|s| (s[0]..s[1]).contains(&(x + 4.0))) {
-            bloom(&mut rig, at(ROSE, x + 4.0, 16.5 + random(i as u32 + 60) * 1.5, 5.4), size * 0.8, [0xff9fc4, 0xff5f8f][i % 2]);
+            bloom(&mut rig, at(ROSE, x + 4.0, 16.5 + random(i as u32 + 60) * 1.5, 9.5), size * 0.8, [0xff9fc4, 0xff5f8f][i % 2]);
         }
     }
     for i in 0..11 {
-        window(&mut rig, at(ROSE, 9.0 + i as f32 * 14.8, 28.5, -6.94), [4.0, 6.0], PANES[i % 3]);
+        window(&mut rig, at(ROSE, 9.0 + i as f32 * 14.8, 28.5, -12.94), [4.0, 6.0], PANES[i % 3]);
     }
-
-    // 반짝의 무대: 꽃무늬 바닥과 줄지어 선 거울
-    if let Some(boss) = &floor.boss {
-        let home = boss.home.with_y(0.0);
-        rig.material = PLAIN;
-        for i in 0..8 {
-            let turn = Quat::from_rotation_y(i as f32 * TAU / 8.0);
-            let color = if i % 2 == 0 { 0xf6b6dc } else { 0xc9b5ff };
-            rig.turned(Ball, home + turn * Vec3::X * 2.9, turn, Vec3::new(3.6, 0.05, 1.7), hex(color));
-        }
-        rig.turned(Cylinder, home, Quat::IDENTITY, Vec3::new(2.2, 0.06, 2.2), hex(0xfff0b8));
-        for (x, size) in [(-5.4, 0.8), (0.0, 1.25), (5.4, 0.8)] {
-            let at = home + Vec3::new(x, 1.0 + 2.6 * size, -6.6);
-            rig.material = PLAIN;
-            // 여왕이 세우는 거울과 헷갈리지 않게 벽의 거울은 어둡고 빛나지 않는다.
-            rig.turned(Ball, at, Quat::IDENTITY, Vec3::new(3.3, 4.8, 0.4) * size, hex(0x8f7a4a));
-            for i in 0..5 {
-                let turn = Quat::from_rotation_z((i as f32 - 2.0) * 0.42);
-                rig.turned(Rock, at + turn * Vec3::Y * 2.5 * size, turn, Vec3::new(0.5, 1.1, 0.4) * size, hex(0x8a5a86));
-            }
-            rig.turned(Ball, at + Vec3::Z * 0.1, Quat::IDENTITY, Vec3::new(2.8, 4.2, 0.4) * size, hex(0x566a86));
-            rig.turned(Box, at + Vec3::new(-0.35, 0.5, 0.3) * size, Quat::from_rotation_z(-0.5), Vec3::new(0.16, 1.6, 0.06) * size, hex(0x8ea2bd));
-        }
-    }
+    whale::decor(rig.out);
+    ballroom::decor(rig.out);
 }
 
 /// 떠다니는 꽃가루와 나비.
@@ -367,7 +356,7 @@ pub fn prop(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32, middle: f32)
         PropKind::Bud => {
             let near = (ticks / BITE as f32).min(1.0);
             let held = p.holds.is_some();
-            let mut rig = Rig { material: GLOW, ..Rig::new(out, at.with_y(0.0), Quat::IDENTITY) };
+            let mut rig = Rig { material: GLOW, ..Rig::new(out, at - Vec3::Y * 0.5, Quat::IDENTITY) };
             if !held {
                 // 물리는 자리. 안쪽이 다 차면 다문다.
                 let wide = (p.size + 0.5) * 2.0;
@@ -426,7 +415,7 @@ pub fn omen(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
     // 휘는 꽃잎을 뿌리기 전에 발밑에서 반짝이가 모인다. 겹쳐서 할 때는 몸짓으로 알 수 없다.
     let petals = b.over.iter().find(|l| l.act == act::PETALS && l.level == 1).map(|l| l.ticks).or((b.act == act::PETALS && b.level == 1).then_some(b.ticks));
     if let Some(near) = petals.filter(|t| *t < 50).map(|t| t as f32 / 50.0) {
-        let mut rig = Rig { material: GLOW, ..Rig::new(out, at.with_y(0.9), Quat::IDENTITY) };
+        let mut rig = Rig { material: GLOW, ..Rig::new(out, at.with_y(ground(b) + 0.9), Quat::IDENTITY) };
         for i in 0..8 {
             let turn = Quat::from_rotation_y(i as f32 * TAU / 8.0 + time * 5.0);
             rig.turned(Petal, turn * Vec3::X * (2.6 - near * 1.4), turn, Vec3::splat(0.3 + near * 0.3), hex(0xffa6d8));

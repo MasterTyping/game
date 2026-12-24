@@ -49,7 +49,7 @@ const PLATE = 4u;
 // BRICK의 form. render.rs와 같아야 한다.
 const FAR = 1u;
 // PLAIN의 form. 어느 벽 앞에서나 읽히게 제 빛을 조금 내는 동전과 팻말.
-const LUCENT = 5u;
+const LUCENT = 7u;
 const SPRITE = 19u;
 const FIN = 20u;
 const VORTEX = 21u;
