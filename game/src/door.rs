@@ -3,14 +3,15 @@
 //! 성문은 `assets/door.py`로 조각해 미리 그린 그림이고, 여닫는 일과 빛은 `door.wgsl`이 화면 위에 한 번 덮어 그린다.
 
 use bytemuck::{Pod, Zeroable};
-use glam::{Vec2, Vec4};
+use glam::{Vec2, Vec3, Vec4};
 use sim::DT;
-use sim::camera::smooth;
+use sim::camera::{Pose, smooth};
 use sim::castle::Place;
 use sim::shop::Curtain;
 use wgpu::*;
 
 use crate::render::{Rect, upload};
+use crate::ui::project;
 
 /// 셰이더의 `Veil`과 같다. 무엇인지는 거기에 적혀 있다.
 #[repr(C)]
@@ -129,6 +130,15 @@ pub fn flight(now: f32, to: Place, under: Option<Veil>, calm: bool) -> Veil {
     let flash = (now - STRIKE as f32) * DT;
     veil.light.z = if flash > 0.0 { (flash / 0.07).min(1.0) * (-(flash - 0.07).max(0.0) * 5.0).exp() } else { 0.0 };
     veil
+}
+
+/// 화면마다 자리와, 그 화면의 사람이 보이는 곳. 함께 보는 화면에서는 둘의 사이고, 사람이 막 나간 화면에서는 가운데다.
+pub fn focus(views: &[(Pose, Rect)], people: &[Vec3]) -> Vec<(Rect, Vec2)> {
+    views.iter().enumerate().map(|(n, &(pose, rect))| {
+        let mine = if views.len() == 1 { people } else { people.get(n..=n).unwrap_or_default() };
+        let spots: Vec<Vec2> = mine.iter().filter_map(|&at| project(pose, rect, at)).collect();
+        (rect, if spots.is_empty() { rect.0 + rect.1 / 2.0 } else { spots.iter().sum::<Vec2>() / spots.len() as f32 })
+    }).collect()
 }
 
 /// 방 문. `views`는 화면마다 자리와, 그 안에서 모여들 곳이다.
@@ -260,6 +270,16 @@ mod tests {
             let last = old.unwrap();
             assert!(frames > 200 && w.place() == place && (last.door.x - THROUGH).abs() < 0.01 && (last.door.y - WIDE).abs() < 0.01 && last.light.w < 0.01, "{last:?}");
         }
+    }
+
+    /// 2P가 나가도 그 화면은 다 닫힐 때까지 남는다.
+    #[test]
+    fn a_view_whose_player_left_closes_on_its_middle() {
+        let pose = Pose::new(Vec3::new(0.0, 4.0, 10.0), Vec3::ZERO);
+        let views = [0.0, 640.0].map(|x| (pose, (Vec2::new(x, 0.0), Vec2::new(640.0, 720.0))));
+        let spots = focus(&views, &[Vec3::X]);
+        assert!(spots[0].1.x > 330.0, "{spots:?}");
+        assert_eq!(spots[1].1, Vec2::new(960.0, 360.0));
     }
 
     /// 날아가는 동안 번개는 한 번만 부드럽게 번쩍이고, 차분하게 두면 번쩍이지도 다가가지도 않는다.

@@ -265,6 +265,8 @@ impl App {
 
     fn pause(&mut self) {
         if !self.demo {
+            // 아직 아무도 없어 멈출 수 없는 동안에는 시작 화면으로 돌아온다.
+            self.flight = self.flight.filter(|f| f.1 >= door::FLIGHT);
             self.world.pause();
         }
     }
@@ -606,7 +608,7 @@ impl App {
             clear: 1.0 - veil.map_or(0.0, |v| v.cloudy()),
         };
         let under = hud::draw(&mut ui, &self.world, &views, split, t, self.devices, beasts, screen);
-        Frame { veil, under, views, inset, heroes, instances, bones, ui: ui.quads, time, sky: models::sky(&self.world.level) }
+        Frame { veil, under, views, inset, heroes, instances, bones, ui: ui.quads, time, sky: models::sky(&self.world.level, self.settings.calm) }
     }
 
     /// 장면을 바꾸는 동안 화면을 덮는 것.
@@ -626,12 +628,7 @@ impl App {
         }
         // 화면마다 제 사람에게로 모여든다. 함께 보는 화면에서는 둘의 사이다.
         let people: Vec<Vec3> = self.world.players.iter().flatten().map(|p| p.pos + Vec3::Y * 0.6).collect();
-        let focus: Vec<(Rect, Vec2)> = views.iter().enumerate().map(|(n, &(pose, rect))| {
-            let mine = if views.len() == 1 { &people[..] } else { &people[n..=n] };
-            let spots: Vec<Vec2> = mine.iter().filter_map(|&at| ui::project(pose, rect, at)).collect();
-            (rect, if spots.is_empty() { rect.0 + rect.1 / 2.0 } else { spots.iter().sum::<Vec2>() / spots.len() as f32 })
-        }).collect();
-        Some(door::sweep(dark, self.world.place(), &focus, calm))
+        Some(door::sweep(dark, self.world.place(), &door::focus(views, &people), calm))
     }
 
     /// 시작 화면. 아직 아무도 들어오지 않았다.

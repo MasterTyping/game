@@ -145,9 +145,9 @@ fn only(out: &mut Vec<Instance>, level: &Level, room: Option<usize>) {
 }
 
 /// 층마다 바뀌는 방 바깥의 날씨.
-pub fn sky(level: &Level) -> Sky {
+pub fn sky(level: &Level, calm: bool) -> Sky {
     match level.floor.as_ref().map(|f| f.place) {
-        Some(Place::Heart) => Sky::Violet,
+        Some(Place::Heart) => if calm { Sky::Hush } else { Sky::Violet },
         Some(Place::Throne) => Sky::Dawn,
         _ => Sky::Evening,
     }
