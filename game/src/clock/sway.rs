@@ -79,8 +79,8 @@ pub fn scene(out: &mut Vec<Instance>, floor: &Floor, level: &sim::level::Level, 
             rig.turned(Cylinder, head.midpoint(foot), turn, Vec3::new(0.16, head.distance(foot), 0.16), hex(IRON));
         }
         // 발판 밑의 큰 추
-        rig.turned(Cylinder, car - arm.pivot - Vec3::Y * 1.5, front, Vec3::new(5.4, 1.4, 5.4), hex(BRASS));
-        rig.turned(Cylinder, car - arm.pivot - Vec3::Y * 1.5, front, Vec3::new(4.0, 1.6, 4.0), hex(COPPER));
+        rig.turned(Cylinder, car - arm.pivot - Vec3::Y * 3.15, front, Vec3::new(5.4, 1.4, 5.4), hex(BRASS));
+        rig.turned(Cylinder, car - arm.pivot - Vec3::Y * 3.15, front, Vec3::new(4.0, 1.6, 4.0), hex(COPPER));
         // 시계판의 바늘
         let face = Vec3::new(0.0, FACE_AT, 0.0) + Vec3::Y * -arm.pivot.y + Vec3::Z * (VAST[0] + 0.7);
         for (long, thick, turn) in [(9.0, 0.8, time * TAU / 24.0), (6.0, 1.1, time * TAU / 288.0 + 2.0)] {

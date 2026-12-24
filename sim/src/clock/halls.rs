@@ -39,6 +39,7 @@ const NARROW: [f32; 2] = [-5.0, 5.0];
 /// 앞마당과 톱니 현관은 남쪽으로 더 넓고, 종탑의 비탈은 양쪽으로 넓다.
 pub const DEEP: [f32; 2] = [-8.0, 22.0];
 pub const BROAD: [f32; 2] = [-15.0, 15.0];
+const TOWER: [f32; 2] = [-8.0, 8.0];
 /// 추의 방은 예전 방의 깊이 그대로다.
 const OLD: [f32; 2] = [-7.0, 7.0];
 
@@ -693,10 +694,13 @@ fn belfry(l: &mut Level) {
     l.mover(v(26.8, 37.0, -2.0), v(26.8, 48.0, -2.0), Vec2::splat(4.4), 7.0, 0.0);
     deck(l, BELFRY, [30.0, 46.0], 48.0, BROAD);
     l.switches.push(bell(TOLL, v(38.0, 50.6, -5.0), None));
-    l.net([west, west + 30.0], BROAD, 15.0);
-    l.net([west, west + 30.0], BROAD, 24.0);
-    l.net([west, west + 30.0], BROAD, 33.0);
-    l.net([west + 22.0, west + 30.0], BROAD, 41.0);
+    l.net([west, west + 30.0], TOWER, 15.0);
+    l.net([west, west + 30.0], TOWER, 24.0);
+    l.net([west, west + 30.0], TOWER, 33.0);
+    l.net([west + 22.0, west + 30.0], TOWER, 41.0);
+    // 탑 안은 좁게 둔다. 그물이 화면 앞까지 나오지 않는다.
+    l.wall(v(0.0, 0.0, TOWER[1]), v(30.0, HEDGE, TOWER[1] + 1.0), Look::Hedge);
+    l.wall(v(0.0, HEDGE, TOWER[1]), v(30.0, 60.0, TOWER[1] + 1.0), Look::Unseen);
 
     // 강하: 비탈 넷과 그 사이의 틈 셋
     for [a, b, c] in SLOPES {

@@ -36,14 +36,14 @@ pub(crate) fn goal(w: &World) -> Option<&'static str> {
         DIAL => "시계 양쪽의 종을 치자",
         PENDULUM if open(PAIR) => "추의 방을 나가자",
         PENDULUM if open(COG) => "두 발판으로 끝의 문을 열자",
-        PENDULUM if on(ACROSS) => "크게 흔들리는 추를 타고 건너자",
-        PENDULUM => "추 사이를 지나 분동을 밟고, 큰 추를 타자",
+        PENDULUM if on(ACROSS) => "추 사이를 지나 톱니문을 열자",
+        PENDULUM => "분동을 밟아 큰 추를 타자",
         ORGEL if on(SONG) => "꼭대기의 문으로",
         ORGEL => "꼭대기의 음을 차례대로 치자",
         BELT => "벨트 맨 위의 문으로",
         BELFRY if on(TOLL) => "비탈을 달려 째깍의 문으로",
         BELFRY => "종탑 꼭대기의 종을 치자",
-        STAGE => "시계판 한가운데로 나가자",
+        STAGE if w.level.floor.as_ref()?.boss.as_ref().is_some_and(|b| b.hp > 0.0 && !b.awake) => "시계판 한가운데로 나가자",
         _ => return None,
     })
 }

@@ -30,12 +30,14 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     let mut rig = Rig::new(out, center, Quat::IDENTITY);
     let wide = HUB * 2.02;
     rig.part(Cylinder, [0.0, -0.3, 0.0], [wide, 0.6, wide], ENAMEL);
-    rig.part(Ring, [0.0, -0.06, 0.0], [wide * 0.98, 1.0, wide * 0.98], BRASS);
-    rig.part(Cylinder, [0.0, 0.01, 0.0], [3.4, 0.06, 3.4], BRASS);
+    // 겹친 원판으로 띠를 만든다. 둥근 고리는 판과 같은 높이에서 얼룩진다. 멀리서도 겹치지 않게 4 cm씩 띄운다.
+    rig.part(Cylinder, [0.0, -0.06, 0.0], [wide * 0.9, 0.2, wide * 0.9], BRASS);
+    rig.part(Cylinder, [0.0, -0.02, 0.0], [wide * 0.76, 0.2, wide * 0.76], ENAMEL);
+    rig.part(Cylinder, [0.0, 0.1, 0.0], [3.4, 0.1, 3.4], BRASS);
     for n in 0..12 {
         let turn = Quat::from_rotation_y(n as f32 * TAU / 12.0);
         let long = if n % 3 == 0 { 3.6 } else { 2.0 };
-        rig.turned(Box, turn * Vec3::X * (2.0 + long / 2.0) + Vec3::Y * 0.02, turn, Vec3::new(long, 0.05, if n % 3 == 0 { 0.5 } else { 0.22 }), hex(STAR));
+        rig.turned(Box, turn * Vec3::X * (2.0 + long / 2.0) + Vec3::Y * 0.1, turn, Vec3::new(long, 0.05, if n % 3 == 0 { 0.5 } else { 0.22 }), hex(STAR));
     }
     // 판을 받친 탑. 홈과 떨어진 자리로 내려다보인다.
     rig.material = BRICK;
