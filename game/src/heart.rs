@@ -18,7 +18,7 @@ use crate::render::{BRICK, BUBBLE, CLIFF, CRYSTAL, ENERGY, GLOW, Instance, PLAIN
 use crate::shapes::Shape::*;
 
 pub const THEME: Theme = Theme {
-    floor: (STONE, 0x857a9c),
+    floor: (STONE, 0x9c90b8),
     wall: (BRICK, 0x8a6068),
     hedge: (STONE, 0x4c4062),
     trim: 0xac98b2,

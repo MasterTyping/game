@@ -28,7 +28,7 @@ const PETALS: [u32; 3] = [0xff8fb0, 0xf7f4ff, 0xffd84a];
 
 pub const THEME: Theme = Theme {
     floor: (TERRAIN, 0x86a85c),
-    wall: (BRICK, 0xd08c58),
+    wall: (BRICK, 0xd6985e),
     hedge: (TERRAIN, 0x56803f),
     trim: 0xdab490,
     cloths: [0xb07cff, 0xf0596a, 0x2fb5d8, 0x3fbf6b, 0xf2b632],

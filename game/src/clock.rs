@@ -23,7 +23,7 @@ const WARN: u32 = 0xff5a3a;
 
 pub const THEME: Theme = Theme {
     floor: (WOOD, 0xc48e58),
-    wall: (BRICK, 0xb27548),
+    wall: (BRICK, 0xba7f48),
     hedge: (WOOD, 0x7a4a2c),
     trim: 0xc49c74,
     cloths: [0x2f8f8a, 0xff8a2b, 0x34699a, 0xb8433a, 0x4f8f4a],
@@ -269,7 +269,7 @@ fn towers(rig: &mut Rig) {
         let slope = |x: f32| (48.0 - (x - 1064.0) * 0.22).clamp(0.0, 48.0);
         let base = if x > 1010.0 && x < 1330.0 { slope(x) - 14.0 } else { 0.0 };
         rig.material = BRICK;
-        rig.part(Box, [x, base + tall / 2.0 - 30.0, z], [6.0, tall + 60.0, 6.0], if i % 2 == 0 { 0xb06f46 } else { 0xc0824f });
+        rig.part(Box, [x, base + tall / 2.0 - 30.0, z], [6.0, tall + 60.0, 6.0], if i % 2 == 0 { 0xb67a48 } else { 0xc48a54 });
         rig.material = PLAIN;
         rig.part(Box, [x, base + tall, z], [6.8, 0.7, 6.8], BRASS);
         gothic::roof(rig.out, Vec3::new(x, base + tall + 0.2, z), 8.4, 6.4, 0xffffff);

@@ -191,7 +191,10 @@ def masonry(name, columns, heights, meters, joint, worn, plain=(), halved=0.0):
     fired = rng.random(many)
     tone = np.where(fired < 0.10 * (1 - worn), tone * 0.70, np.where(fired > 0.92, tone * 1.12, tone))
     warm = rng.uniform(-1, 1, many) * (1 - worn * 0.6)
-    face = np.stack([tone * (1 + warm * 0.05), tone * (1 - warm * 0.03), tone * (1 - warm * 0.12)], -1)[owner]
+    face = np.stack([tone * (1 + warm * 0.05), tone * (1 - warm * 0.03), tone * (1 - warm * 0.12)], -1)
+    # 시작 화면의 성처럼 밝은 황토 벽돌이 드문드문 섞인다.
+    ochre = (fired > 0.76) & (fired < 0.92) & (worn == 0)
+    face = np.where(ochre[:, None], face * np.array([1.10, 1.24, 1.32]), face)[owner]
     # 사이사이 다듬은 돌을 한 줄 두른다.
     first = np.cumsum([0, *columns])
     dressed = np.isin(owner, [n for r in plain for n in range(first[r], first[r + 1])])[..., None]
