@@ -3,10 +3,10 @@
 use glam::{Vec2, Vec3};
 
 use super::TREE;
-use crate::camera::View;
+use crate::camera::{FOLLOW, Shot, View, Way};
 use crate::castle::{Door, HEDGE, Place, Wind};
 use crate::level::{EnemyKind, Hook, Lesson, Level, Look, Sign};
-use crate::rooms::{Bot, sign};
+use crate::rooms::{Bot, sign_to};
 use crate::rpg::{Element, FAN, HOPPER, Ware};
 use crate::{Input, RADIUS};
 
@@ -72,16 +72,28 @@ pub(super) fn build(l: &mut Level) {
     for at in [v(49.0, 0.6, 5.5), v(63.0, 0.6, 5.5)] {
         l.add_enemy(EnemyKind::Chaser, at, Vec3::Z);
     }
-    sign(l, Lesson::Shoot, v(7.0, 5.6, -1.7));
-    sign(l, Lesson::WallKick, v(56.0, 16.5, -6.8));
-    sign(l, Lesson::DoubleJump, v(75.0, 29.6, -7.0));
+    let ahead = v(1.0, 0.0, -1.0).normalize();
+    sign_to(l, Lesson::Shoot, v(9.0, 5.6, 1.5), ahead);
+    sign_to(l, Lesson::WallKick, v(60.8, 17.6, -5.0), Vec3::X);
+    sign_to(l, Lesson::DoubleJump, v(75.5, 29.5, -8.5), ahead);
     l.signs.push(Sign { lesson: Lesson::Glide, player: 1, pos: v(2.7, 5.6, -6.8), across: Vec3::X });
 
-    // 갱에서는 옆에서 보며 깊이를 맞춰 준다.
-    for [west, east] in [[21.4, 26.0], [62.0, 66.6]] {
-        l.zone(v(west, 12.8, north), v(east, 25.0, FRONT), View::Side { dir: Vec3::NEG_Z, at: Vec3::NEG_Z * 5.0 });
+    // 갱에서는 옆에서 보며 깊이를 맞춰 준다. 화면은 갱 앞의 바닥에서 먼저 돈다.
+    for [west, east] in [[21.4, 29.0], [56.0, 66.6]] {
+        l.zone(v(west, 11.5, north), v(east, 25.0, FRONT), View::side(Vec3::NEG_Z, Vec3::NEG_Z * 5.0));
     }
-    l.zone(v(-1.0, -20.0, north), v(WIDE + 1.0, 60.0, south), View::Follow(Vec3::NEG_Z));
+    // 성 위의 길은 등 뒤에서, 두 탑의 위는 문과 다음 단이 함께 보이게 비스듬히 본다.
+    l.zone(v(41.0, 11.5, north), v(56.0, 23.0, FRONT + 0.5), View::behind(Vec3::X));
+    l.zone(v(66.6, 23.5, north), v(WIDE + 1.0, 60.0, FRONT + 0.5), View::follow(ahead));
+    l.zone(v(-1.0, 23.5, north), v(21.4, 60.0, FRONT + 0.5), View::follow(v(-1.0, 0.0, -1.0).normalize()));
+    // 테라스에서 뜰로 뛰어내릴 때는 내려설 자리를 본다.
+    l.zone(v(83.0, 9.0, FRONT + 0.5), v(WIDE + 1.0, 29.0, south), View::fall(Vec3::NEG_Z));
+    // 땅에서는 성을 가운데 두고 돈다. 끝에서는 갈 길이 앞에 놓이고, 가운데에서는 문이 마주 보인다.
+    l.zone(v(-1.0, -20.0, north), v(WIDE + 1.0, 60.0, south), View::Chase { way: Way::Round { axis: v(48.0, 0.0, -24.0), turn: 0.0 }, shot: Shot { back: 11.5, up: 5.5, lens: 60.0, ..FOLLOW } });
+    for x in [-0.5, WIDE + 0.5] {
+        l.lower(v(x, 1.0, 0.0), HEDGE);
+    }
+    l.floor_mut().reveals.push((0, View::fixed(v(2.0, 24.0, 46.0), v(46.0, 13.0, -5.0))));
 
     l.floor_mut().doors.push(Door { to: Place::Rooms, pos: v(31.0, 0.0, -1.0), hidden: None });
     // 숨은 문 앞에서 동전 둘이 벽을 가리킨다.

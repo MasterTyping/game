@@ -7,6 +7,8 @@ struct Scene {
     sun: vec4f,
     // 이 화면의 왼쪽 위와 크기(픽셀).
     rect: vec4f,
+    // 가려지면 안 되는 사람. w가 0이면 없고, 1보다 크면 벽이 가린 만큼 넓게 비운다.
+    heroes: array<vec4f, 2>,
 }
 @group(0) @binding(0) var<uniform> scene: Scene;
 @group(0) @binding(1) var shadow_map: texture_depth_2d;
@@ -44,6 +46,7 @@ const CLEAR = 4u;
 const EYES = 5u;
 // PLAIN의 form. 어느 벽 앞에서나 읽히게 제 빛을 조금 내는 동전과 팻말.
 const LUCENT = 6u;
+const BOARD = 7u;
 const PLATE = 4u;
 const SPRITE = 19u;
 const FIN = 20u;
@@ -106,6 +109,8 @@ struct Varying {
     @location(7) local: vec3f,
     @location(8) side: vec3f,
     @location(9) @interpolate(flat) form: u32,
+    // 뼈가 없는 것. 사람을 가리면 뚫어 보인다.
+    @location(10) @interpolate(flat) still: u32,
 }
 
 // 정점을 뼈에 맞춰 옮긴다. w가 0이면 방향만 돌린다.
@@ -190,6 +195,7 @@ fn vs(vertex: Vertex, in: Instance) -> Varying {
     out.local = vertex.position * sqrt(scale);
     out.side = vertex.normal / sqrt(scale);
     out.form = in.form;
+    out.still = u32(in.bones == 0u);
     if (in.material == GRASS) {
         // 각진 덩어리를 둥근 잎 뭉치로 비춘다.
         out.normal = normalize(mix(out.normal, normalize((model * vec4f(vertex.position / scale, 0.0)).xyz + vec3f(0.0, 0.0001, 0.0)), 0.7));
@@ -1090,7 +1096,8 @@ fn fs_light(in: Varying) -> @location(0) vec4f {
     let kind = in.form >> 4u & 15u;
     let seed = f32(in.form >> 8u & 255u) / 256.0;
     let part = progress(in.form);
-    let strength = in.color.a;
+    // 눈이 경고의 빛기둥을 지날 때 화면이 온통 물들지 않게 한다.
+    let strength = in.color.a * smoothstep(0.5, 4.0, distance(in.world, scene.eye.xyz));
     let view = normalize(in.world - scene.eye.xyz);
     let p = in.local;
     if (in.material == SPRITE) {
@@ -1262,6 +1269,36 @@ fn spirit(in: Varying, base: vec3f, o: Surface, normal: vec3f, view: vec3f, sun:
     return color;
 }
 
+// 눈과 사람 사이를 막은 벽을 사람 둘레만 점점이 비운다. 사람이 딛거나 내려다보는 바닥은 비우지 않는다.
+// 눈앞을 스치는 벽과 안내판과 소품은 통째로 비운다.
+fn opened(in: Varying) -> bool {
+    var open = 0.0;
+    let board = in.material == PLAIN && in.form == BOARD;
+    if (board || in.normal.y < 0.5 || in.world.y > scene.eye.y - 0.7) {
+        var reach = select(2.0, 3.0, in.material == PLAIN || in.material == WOOD);
+        if (board) {
+            reach = 7.5;
+        }
+        open = smoothstep(reach + 2.0, reach, distance(in.world, scene.eye.xyz));
+    }
+    for (var i = 0; i < 2; i++) {
+        let hero = scene.heroes[i];
+        let to = hero.xyz - scene.eye.xyz;
+        let far = length(to);
+        let way = in.world - scene.eye.xyz;
+        let deep = dot(way, to) / far;
+        if (hero.w == 0.0 || deep < 0.0 || deep > far - 0.6 || (in.normal.y > 0.5 && in.world.y < hero.y)) {
+            continue;
+        }
+        let wide = 1.0 + (hero.w - 1.0) * 1.6;
+        open = max(open, smoothstep(2.4 * wide, 1.3 * wide, distance(way * (far / max(deep, 0.01)), to)));
+    }
+    let cell = vec2u(in.clip.xy) & vec2u(3u);
+    let odd = cell.x ^ cell.y;
+    let step = f32((odd & 1u) * 8u + (cell.y & 1u) * 4u + (odd >> 1u) * 2u + (cell.y >> 1u));
+    return open > (step + 0.5) / 16.0;
+}
+
 @fragment
 fn fs(in: Varying) -> @location(0) vec4f {
     // 미분은 갈라지기 전에 구해야 한다.
@@ -1279,6 +1316,9 @@ fn fs(in: Varying) -> @location(0) vec4f {
     o.weight = side / (side.x + side.y + side.z);
 
     let view = normalize(in.world - scene.eye.xyz);
+    if (in.still == 1u && in.material <= CLIFF && in.material != SKY && in.material != GLOW && opened(in)) {
+        discard;
+    }
     if (in.material == SKY) {
         if (scene.sun.w > 0.0) {
             return vec4f(night(view), 1.0);

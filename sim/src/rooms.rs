@@ -4,7 +4,7 @@
 use glam::{Vec2, Vec3};
 
 use crate::ball::BALL_RADIUS;
-use crate::camera::View;
+use crate::camera::{FOLLOW, Shot, View, Way};
 use crate::castle::{Blade, Door, Drop, HEDGE, Lamp, Place, walk};
 use crate::level::{EnemyKind, Gate, Lesson, Level, Look, Sign, Switch, SwitchKind};
 use crate::rpg::Skill;
@@ -49,7 +49,7 @@ pub(crate) fn way_back() -> Door {
     Door { to: Place::Garden, pos: Vec3::new(12.0, 0.0, -4.6), hidden: None }
 }
 
-/// 1번 방: 층층 화단. 북쪽을 보고 동쪽으로 달린 뒤, 위 단으로 되돌아온다.
+/// 1번 방: 층층 화단. 동쪽으로 달린 뒤 계단을 올라 가운데 단을 서쪽으로, 굴뚝을 올라 윗단을 다시 동쪽으로 간다. 화면은 단마다 등 뒤에 선다.
 fn terraces(l: &mut Level) {
     let v = Vec3::new;
     let [north, south] = DEEP;
@@ -152,15 +152,32 @@ fn terraces(l: &mut Level) {
     for (at, big) in [(v(114.0, 0.8, -6.0), false), (v(134.0, 0.8, -6.0), false), (v(172.0, 12.8, -6.0), false), (v(112.0, 24.8, 6.0), true), (v(18.5, 6.3, -6.5), true)] {
         l.add_fruit(at, big);
     }
-    for (lesson, x) in [(Lesson::Wrap, 107.0), (Lesson::Stand, 118.0), (Lesson::KickBall, 131.0), (Lesson::Ride, 148.0)] {
-        sign(l, lesson, v(x, 4.9, -7.0));
+    for (lesson, x) in [(Lesson::Wrap, 114.0), (Lesson::Stand, 128.0), (Lesson::KickBall, 142.0), (Lesson::Ride, 162.0)] {
+        sign_to(l, lesson, v(x, 5.9, 0.0), Vec3::X);
     }
 
-    // 갱에서는 깊이를 맞춰 준다.
-    l.zone(v(83.0, 12.8, north), v(88.8, 25.0, south), View::Side { dir: Vec3::NEG_Z, at: Vec3::ZERO });
-    // 돌아보기는 종 벽 너머로 정원을 내려다본다. 문틀이 눈을 가리기 전에 바꾼다.
-    l.zone(v(CHIME_WALL - 0.4, 23.0, north), v(240.0, 40.0, south), View::Fixed { eye: v(256.0, 48.0, 9.0), target: v(205.0, 23.0, -1.0) });
-    l.zone(v(-1.0, -20.0, north), v(241.0, 60.0, south), View::Follow(Vec3::NEG_Z));
+    // 카메라가 뒤로 물러서는 서쪽 끝과 굴뚝의 바깥벽은 울타리로만 보인다.
+    l.lower(v(-0.5, 1.0, 0.0), HEDGE);
+    l.lower(v(83.4, 20.0, 0.0), 24.8);
+    // 갱에서는 깊이를 맞춰 준다. 위로 나와 단에 내려설 때까지 옆에서 본다.
+    for (low, high) in [(v(83.0, 11.0, north), v(88.8, 23.0, south)), (v(83.0, 23.0, north), v(91.0, 32.0, south))] {
+        l.zone(low, high, View::side(Vec3::NEG_Z, Vec3::ZERO));
+    }
+    // 굴뚝 벽 밑을 지나기 전에 미리 돌아서야 화면이 벽 뒤에 갇히지 않는다.
+    l.zone(v(88.8, 11.0, north), v(95.0, 23.0, south), View::follow(Vec3::NEG_Z));
+    // 낮은 굴뚝과 선반도 옆에서 보아야 벽 사이가 보인다.
+    for (low, high) in [(v(-1.0, -1.0, north), v(5.6, 14.0, -4.9)), (v(5.6, 3.0, north), v(21.0, 14.0, -4.9))] {
+        l.zone(low, high, View::follow(Vec3::NEG_Z));
+    }
+    // 돌아보기는 종 벽 너머로 지나온 정원을 내려다본다.
+    l.zone(v(CHIME_WALL + 1.5, 23.0, north), v(240.0, 60.0, south), View::far(Vec3::NEG_X, 20.0, 22.0, -2.0));
+    // 갈지자로 오르는 화분 계단은 다 보이게 물러난다.
+    let stairs = Shot { back: 15.0, up: 7.0, ..FOLLOW };
+    l.zone(v(201.0, -20.0, north), v(241.0, 23.0, south), View::Chase { way: Way::Line(Vec3::NEG_Z), shot: stairs });
+    for (y, dir) in [(23.0, Vec3::X), (11.0, Vec3::NEG_X), (-20.0, Vec3::X)] {
+        l.zone(v(-1.0, y, north), v(241.0, 60.0, south), View::behind(dir));
+    }
+    l.floor_mut().reveals.push((0, View::fixed(v(-24.0, 26.0, 34.0), v(70.0, 4.0, -4.0))));
 }
 
 /// 2번 방: 마른 우물. 48m를 떨어져서 옆에서 보며 다시 오른다.
@@ -271,7 +288,11 @@ fn well(l: &mut Level) {
     // 둑 앞: 머리 위의 적을 재워 밟고 넘는다.
     sign(l, Lesson::Wrap, v(11.6, 19.6, -4.2));
     sign(l, Lesson::Stand, v(22.4, 19.6, -4.2));
-    l.zone(v(-1.0, -20.0, north), v(89.0, 60.0, south), View::Side { dir: Vec3::NEG_Z, at: Vec3::ZERO });
+    // 들어서면 굴을 내려다보고, 아무것도 없는 가운데 단은 등 뒤에서 달린다. 나머지는 우물의 단면이고, 장치도 모두 한 면에서 움직인다.
+    l.zone(v(-1.0, 46.0, north), v(27.5, 60.0, south), View::Chase { way: Way::Line(Vec3::NEG_Z), shot: Shot { up: 14.0, ..FOLLOW } });
+    l.zone(v(50.0, 11.5, north), v(67.0, 22.0, south), View::behind(Vec3::X));
+    l.zone(v(-1.0, -20.0, north), v(89.0, 60.0, south), View::side(Vec3::NEG_Z, Vec3::ZERO));
+    l.floor_mut().reveals.push((1, View::fixed(v(44.0, 58.0, 80.0), v(44.0, 23.0, 0.0))));
 }
 
 /// 쏘는 종.
@@ -310,8 +331,14 @@ pub(crate) const ENTER: &[Line] = &[
 
 /// 두 사람의 버튼을 나란히 보여 준다. 혼자면 하나만 보인다.
 pub(crate) fn sign(l: &mut Level, lesson: Lesson, at: Vec3) {
-    for (player, x) in [(0, -2.7), (1, 2.7)] {
-        l.signs.push(Sign { lesson, player, pos: at + Vec3::X * x, across: Vec3::X });
+    sign_to(l, lesson, at, Vec3::NEG_Z);
+}
+
+/// 화면이 `dir`을 향하는 사람에게 보이는 안내판.
+pub(crate) fn sign_to(l: &mut Level, lesson: Lesson, at: Vec3, dir: Vec3) {
+    let across = dir.cross(Vec3::Y);
+    for (player, side) in [(0, -2.7), (1, 2.7)] {
+        l.signs.push(Sign { lesson, player, pos: at + across * side, across });
     }
 }
 
@@ -802,12 +829,12 @@ mod tests {
         l.passage([(v(164.0, 0.0, 0.0), Vec3::NEG_X), (v(212.0, TOP, -5.5), Vec3::Z)], None, Some(0));
 
         let mut zone = |[west, east]: [f32; 2], view| l.zone(v(west, -20.0, DEEP[0]), v(east, 60.0, DEEP[1]), view);
-        zone([first[0], 12.0], View::Follow(Vec3::NEG_Z));
-        zone([12.0, 37.0], View::Side { dir: Vec3::NEG_Z, at: Vec3::ZERO });
-        zone([37.0, first[1]], View::Follow(Vec3::X));
-        zone(maze, View::Top(Vec3::NEG_Z));
-        zone([high[0], 242.0], View::Follow(Vec3::X));
-        zone([242.0, high[1]], View::Fixed { eye: v(251.0, 7.0, 15.0), target: v(251.0, 1.0, 0.0) });
+        zone([first[0], 12.0], View::follow(Vec3::NEG_Z));
+        zone([12.0, 37.0], View::side(Vec3::NEG_Z, Vec3::ZERO));
+        zone([37.0, first[1]], View::follow(Vec3::X));
+        zone(maze, View::top(Vec3::NEG_Z));
+        zone([high[0], 242.0], View::follow(Vec3::X));
+        zone([242.0, high[1]], View::fixed(v(251.0, 7.0, 15.0), v(251.0, 1.0, 0.0)));
         l
     }
 
@@ -1403,6 +1430,12 @@ mod tests {
         }
     }
 
+    /// 화면이 어디를 보든 `x`쪽(동쪽이 +)과 `z`쪽(북쪽이 +)으로 기울인 스틱.
+    fn toward(w: &World, i: usize, to: Vec2) -> Vec2 {
+        let (to, camera) = (Vec3::new(to.x, 0.0, -to.y), &w.cameras[i]);
+        Vec2::new(to.dot(camera.right()), to.dot(camera.heading))
+    }
+
     /// 두 이정표에 따로 선 둘이 불을 서로 빼앗지 않는다.
     #[test]
     fn two_posts_do_not_steal_the_light_from_each_other() {
@@ -1418,9 +1451,12 @@ mod tests {
         (0..60).for_each(|_| step(&mut w, [IDLE; 2]));
         assert_eq!(w.level.floor_mut().camp, Some(1));
         // 벗어났다가 돌아오면 다시 켜진다.
-        let walk = |x: f32| [Input { stick: Vec2::X * x, ..IDLE }, IDLE];
-        (0..40).for_each(|_| step(&mut w, walk(1.0)));
-        (0..40).for_each(|_| step(&mut w, walk(-1.0)));
+        for x in [1.0, -1.0] {
+            (0..40).for_each(|_| {
+                let stick = toward(&w, 0, Vec2::X * x);
+                step(&mut w, [Input { stick, ..IDLE }, IDLE]);
+            });
+        }
         assert_eq!((w.level.floor_mut().camp, lit), (Some(0), 1));
     }
 
@@ -1461,7 +1497,7 @@ mod tests {
             put(&mut w, 0, Vec3::new(87.0, 0.0, 0.0));
             while player(&w, 0).pos.x < 113.0 {
                 assert!(w.falls == 0 && w.tick < 300, "{edge}");
-                w.step([Input { stick: Vec2::X, jump: player(&w, 0).pos.x > edge, ..IDLE }, IDLE]);
+                w.step([Input { stick: toward(&w, 0, Vec2::X), jump: player(&w, 0).pos.x > edge, ..IDLE }, IDLE]);
             }
             assert_eq!(w.level.floor_mut().camp, Some(1), "{edge}");
         }
@@ -1474,7 +1510,10 @@ mod tests {
             let mut w = World::new(level());
             w.join(i);
             put(&mut w, i, Vec3::new(201.0, 12.0, z));
-            (0..300).for_each(|_| w.step([Input { stick: Vec2::NEG_X, ..IDLE }; 2]));
+            for _ in 0..300 {
+                let stick = toward(&w, i, Vec2::NEG_X);
+                w.step([Input { stick, ..IDLE }; 2]);
+            }
             assert!(player(&w, i).pos.x > 173.0, "{i} {z} {}", player(&w, i).pos);
         }
     }
@@ -1508,7 +1547,7 @@ mod tests {
             while player(&w, 0).pos.x < 142.0 {
                 assert!(w.tick < 200);
                 let to = Vec2::new(143.0, -aim) - Vec2::new(player(&w, 0).pos.x, -player(&w, 0).pos.z);
-                w.step([Input { stick: to.normalize(), ..IDLE }, IDLE]);
+                w.step([Input { stick: toward(&w, 0, to.normalize()), ..IDLE }, IDLE]);
             }
             let rise = (1.0 - w.level.gates[0].t) * 4.2;
             assert!(rise > 3.3, "{z} {rise}");

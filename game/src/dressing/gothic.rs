@@ -233,7 +233,7 @@ pub(super) fn build(out: &mut Vec<Instance>, level: &Level, floor: &Floor, room:
             let (from, to) = (face.low.max(Vec3::new(west, 0.0, north)).dot(side), face.high.min(Vec3::new(east, 0.0, south)).dot(side));
             let foot = (plane + side * if way == Vec3::X { to } else { from }).with_y(face.low.y);
             let inside = plane + way * 0.5 + side * from.midpoint(to);
-            let open = (west..east).contains(&inside.x) && (north..south).contains(&inside.z) && seen(&floor.zones, &column(inside, way, 0.9), way);
+            let open = (west..east).contains(&inside.x) && (north..south).contains(&inside.z) && seen(&floor.zones, &column(inside, way, 0.9), inside, way);
             // 북쪽 벽은 위에서 이미 담았다.
             if to - from > 4.0 && open && faces.iter().all(|f| f.1 != way || (f.0 - foot).dot(way).abs() > 0.1 || way != Vec3::Z || f.3 != face.high.y) {
                 faces.push((foot, way, to - from, face.high.y, false));

@@ -138,6 +138,10 @@ pub struct Floor {
     pub zones: Vec<Zone>,
     /// 둘이면 한 화면을 함께 보는 방의 번호와 그 화면. 나머지 방은 늘 나눠 본다.
     pub(crate) shared: Vec<(usize, View)>,
+    /// 나눈 화면을 위아래로 놓는 방. 나머지는 왼쪽과 오른쪽이다.
+    pub(crate) stacked: Vec<usize>,
+    /// 처음 들어설 때 잠깐 보여 주는 방의 번호와 그 화면.
+    pub(crate) reveals: Vec<(usize, View)>,
     /// 저장하는 이정표. 불이 들어온 곳에서 다시 시작한다.
     pub camps: Vec<Vec3>,
     /// 마지막으로 불을 켠 이정표의 번호.
@@ -487,6 +491,17 @@ impl Level {
         self.floor_mut().zones.push(Zone { low, high, view });
     }
 
+    /// `inside`를 품은 벽을 `top`까지만 보이는 울타리로 바꾼다. 카메라가 그 너머에 서는 벽에 쓴다. 자리는 그대로라 저장한 층도 이어진다.
+    pub(crate) fn lower(&mut self, inside: Vec3, top: f32) {
+        let wall = self.blocks.iter_mut().find(|b| b.look == Look::Prop && ((inside - b.center).abs() - b.half).max_element() < 0.0);
+        wall.unwrap_or_else(|| panic!("{inside}에 벽이 없다")).look = Look::Low(top);
+    }
+
+    /// 양 끝의 벽을 낮게 보인다. 사람의 등 뒤가 벽 너머일 때도 카메라가 물러설 수 있다.
+    pub(crate) fn sides_low(&mut self, [west, east]: [f32; 2]) {
+        [west - 0.5, east + 0.5].into_iter().for_each(|x| self.lower(Vec3::new(x, 1.0, 0.0), HEDGE));
+    }
+
     /// `foot`(북쪽 벽 바로 앞의 바닥)에 숨은 상점의 문을 둔다. 앞을 덮은 벽을 쏘면 드러난다.
     pub(crate) fn hidden_shop(&mut self, foot: Vec3, wares: &[(Ware, u32)]) {
         let block = self.wall(foot + Vec3::new(-1.7, 0.0, -0.9), foot + Vec3::new(1.7, 3.9, -0.2), Look::Secret);
@@ -574,6 +589,8 @@ impl Level {
             nets: vec![],
             zones: vec![],
             shared: vec![],
+            stacked: vec![],
+            reveals: vec![],
             camps: vec![],
             camp: None,
             last: None,
