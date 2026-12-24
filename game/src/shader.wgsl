@@ -7,7 +7,7 @@ struct Scene {
     sun: vec4f,
     // 이 화면의 왼쪽 위와 크기(픽셀).
     rect: vec4f,
-    // 가려지면 안 되는 사람. w가 0이면 없다.
+    // 가려지면 안 되는 사람. w가 0이면 없고, 1보다 크면 벽이 가린 만큼 넓게 비운다.
     heroes: array<vec4f, 2>,
 }
 @group(0) @binding(0) var<uniform> scene: Scene;
@@ -44,11 +44,12 @@ const GLAZED = 2u;
 const BLOSSOM = 3u;
 const CLEAR = 4u;
 const EYES = 5u;
-const PLATE = 4u;
 // BRICK의 form. render.rs와 같아야 한다.
 const FAR = 1u;
 // PLAIN의 form. 어느 벽 앞에서나 읽히게 제 빛을 조금 내는 동전과 팻말.
-const LUCENT = 5u;
+const LUCENT = 6u;
+const BOARD = 7u;
+const PLATE = 4u;
 const SPRITE = 19u;
 const FIN = 20u;
 const VORTEX = 21u;
@@ -1454,12 +1455,18 @@ fn spirit(in: Varying, base: vec3f, o: Surface, normal: vec3f, view: vec3f, sun:
 }
 
 // 눈과 사람 사이를 막은 벽을 사람 둘레만 점점이 비운다. 사람이 딛거나 내려다보는 바닥은 비우지 않는다.
-// 눈앞을 스치는 안내판과 소품은 통째로 비운다. 두 사람보다 높은 윗면도 비워야 창틀의 가로대만 허공에 남지 않는다.
+// 눈앞을 스치는 벽과 안내판과 소품은 통째로 비운다. 두 사람보다 높은 윗면도 비워야 창틀의 가로대만 허공에 남지 않는다.
 fn opened(in: Varying) -> bool {
     var open = 0.0;
+    let small = in.material == PLAIN || in.material == WOOD;
+    let board = in.material == PLAIN && in.form == BOARD;
     let above = in.world.y > max(scene.heroes[0].y, scene.heroes[1].y) + 1.0;
-    if ((in.material == PLAIN || in.material == WOOD) && (in.normal.y < 0.5 || in.form == LUCENT || above)) {
-        open = smoothstep(5.0, 3.0, distance(in.world, scene.eye.xyz));
+    if (board || in.normal.y < 0.5 || in.world.y > scene.eye.y - 0.7 || (small && (in.form == LUCENT || above))) {
+        var reach = select(2.0, 3.0, small);
+        if (board) {
+            reach = 7.5;
+        }
+        open = smoothstep(reach + 2.0, reach, distance(in.world, scene.eye.xyz));
     }
     // 구덩이에 빠지면 눈이 축대 속으로 들어간다.
     if (in.material == BRICK && in.form == FAR) {
@@ -1471,10 +1478,11 @@ fn opened(in: Varying) -> bool {
         let far = length(to);
         let way = in.world - scene.eye.xyz;
         let deep = dot(way, to) / far;
-        if (hero.w == 0.0 || deep < 0.0 || deep > far - 2.5 || (in.normal.y > 0.5 && in.world.y < hero.y)) {
+        if (hero.w == 0.0 || deep < 0.0 || deep > far - 0.6 || (in.normal.y > 0.5 && in.world.y < hero.y)) {
             continue;
         }
-        open = max(open, smoothstep(2.4, 1.3, distance(way * (far / max(deep, 0.01)), to)));
+        let wide = 1.0 + (hero.w - 1.0) * 1.6;
+        open = max(open, smoothstep(2.4 * wide, 1.3 * wide, distance(way * (far / max(deep, 0.01)), to)));
     }
     let cell = vec2u(in.clip.xy) & vec2u(3u);
     let odd = cell.x ^ cell.y;

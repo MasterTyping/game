@@ -576,8 +576,8 @@ impl App {
         let views: Vec<_> = poses.into_iter().zip(rects).map(|(pose, rect)| (if split.stacked { flatten(pose, rect.1) } else { pose }, rect)).collect();
         // 멀리서 열리는 문은 놀이를 멈추지 않고 작은 창으로 보여 준다.
         let inset = self.world.window(t).map(|(pose, part)| (pose, window_rect(size, part, split.stacked)));
-        let seen = |p: &sim::Player| (p.prev_pos.lerp(p.pos, t) + Vec3::Y * 0.2).extend(f32::from(self.stage == 0.0));
-        let mut heroes = self.world.players.each_ref().map(|p| p.as_ref().map_or(Vec4::ZERO, seen));
+        let seen = |i: usize, p: &sim::Player| (p.prev_pos.lerp(p.pos, t) + Vec3::Y * 0.2).extend(if self.stage == 0.0 { 1.0 + self.world.cameras[i].veil() } else { 0.0 });
+        let mut heroes = std::array::from_fn(|i| self.world.players[i].as_ref().map_or(Vec4::ZERO, |p| seen(i, p)));
         if first == 1 && views.len() == 1 {
             heroes.swap(0, 1);
         }

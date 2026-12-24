@@ -34,10 +34,12 @@ pub const CLEAR: u32 = 4;
 pub const EYES: u32 = 5;
 /// `BRICK`의 `Instance::form`: 방 바깥의 축대와 먼 성. 색으로 벽돌과 바위와 지붕과 불 켜진 창을 가린다.
 pub const FAR: u32 = 1;
+/// `PLAIN`의 `Instance::form`: 제 빛을 조금 내는 동전과 팻말.
+pub const LUCENT: u32 = 6;
+/// `PLAIN`의 `Instance::form`: 안내판. 지나온 것은 눈에 가까워지면 통째로 사라진다.
+pub const BOARD: u32 = 7;
 /// 시작 화면의 성을 그린 판. `GLOW`와 함께 쓴다.
 pub const PLATE: u32 = 4;
-/// `PLAIN`의 `Instance::form`: 제 빛을 조금 내는 동전과 팻말.
-pub const LUCENT: u32 = 5;
 pub const CRYSTAL: u32 = 5;
 pub const WOOD: u32 = 6;
 pub const STONE: u32 = 7;
@@ -164,7 +166,7 @@ pub struct Frame {
     pub views: Vec<(Pose, Rect)>,
     /// 그 위에 겹쳐 그리는 작은 화면.
     pub inset: Option<(Pose, Rect)>,
-    /// 두 사람의 자리. 앞을 가린 벽을 뚫어 보인다. w가 0이면 없다.
+    /// 두 사람의 자리. 앞을 가린 벽을 뚫어 보인다. w가 0이면 없고, 1보다 크면 그만큼 넓게 뚫는다.
     pub heroes: [Vec4; 2],
     /// 같은 도형이 이어져 있을수록 빠르고, 반투명한 것은 맨 뒤에 있어야 한다.
     pub instances: Vec<Instance>,

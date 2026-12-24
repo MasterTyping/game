@@ -142,7 +142,7 @@ pub fn shop(out: &mut Vec<Instance>) {
 /// 성 앞면의 창: 가운데, 너비와 높이, 어느 층을 깨면 불이 켜지는지.
 fn windows() -> impl Iterator<Item = (Vec3, [f32; 2], Place)> {
     // 1층은 정원, 양 끝은 두 탑, 2층은 가까운 탑, 꼭대기는 심장이 켠다.
-    let first = [33.5, 57.0, 63.0, 69.0, 75.0, 91.0, 104.0, 110.0, 116.0].map(|x| (Vec3::new(x, 8.6, -8.0), [2.0, 3.6], Place::Garden));
+    let first = [33.5, 57.0, 63.0, 69.0, 75.0, 91.0, 104.0, 110.0, 116.0].map(|x| (Vec3::new(x, 7.8, -8.0), [2.0, 3.6], Place::Garden));
     let second = [42.0, 49.0, 56.0, 78.0, 85.0, 92.0, 98.5].map(|x| (Vec3::new(x, 19.0, -14.0), [2.0, 4.4], if x < 70.0 { Place::Clock } else { Place::Crystal }));
     let west = [(13.0, 23.0), (17.0, 23.0), (24.5, 21.0), (31.0, 21.0)].map(|(x, y)| (Vec3::new(x, y, -14.0), [1.8, 3.8], Place::Clock));
     let east = [(109.0, 21.0), (115.5, 21.0), (124.0, 27.0), (128.0, 28.5), (132.0, 29.2), (136.0, 28.5)].map(|(x, y)| (Vec3::new(x, y, -14.0), [2.2, 6.0], Place::Crystal));
@@ -209,9 +209,9 @@ pub fn hub(out: &mut Vec<Instance>, level: &Level) {
     for (at, size, _) in windows() {
         gothic::window(rig.out, at, Quat::IDENTITY, size, WARM, None);
     }
-    // 벽에 늘어뜨린 층마다의 색
+    // 벽에 늘어뜨린 층마다의 색. 발판이 가로지르면 두 동강 나 보인다.
     rig.material = PLAIN;
-    for (x, y, z, place) in [(30.0, 9.0, -8.0, Place::Garden), (107.0, 9.0, -8.0, Place::Garden), (21.5, 22.0, -14.0, Place::Clock), (45.5, 19.5, -14.0, Place::Clock), (81.5, 19.5, -14.0, Place::Crystal), (112.25, 22.0, -14.0, Place::Crystal), (61.8, 28.0, -20.0, Place::Heart), (91.0, 27.5, -20.0, Place::Heart), (72.0, 32.0, -20.0, Place::Heart)] {
+    for (x, y, z, place) in [(30.0, 9.0, -8.0, Place::Garden), (107.0, 9.0, -8.0, Place::Garden), (21.5, 22.0, -14.0, Place::Clock), (45.5, 19.5, -14.0, Place::Clock), (81.5, 19.5, -14.0, Place::Crystal), (112.25, 22.0, -14.0, Place::Crystal), (61.8, 32.6, -20.0, Place::Heart), (91.0, 27.5, -20.0, Place::Heart), (72.0, 29.2, -20.0, Place::Heart)] {
         gothic::banner(rig.out, Vec3::new(x, y + 2.2, z), Quat::IDENTITY, 5.2, hex(theme(place).cloths[1]) * 0.6);
     }
     // 세 지붕: 슬레이트 고깔, 유리 돔, 본성의 첨탑

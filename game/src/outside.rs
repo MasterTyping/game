@@ -183,7 +183,7 @@ fn sink(out: &mut Vec<Instance>, blocks: &[&Block], b: &Block, color: Vec3) {
     }
 }
 
-/// 벽과 탑의 마감: 드러난 윗면의 갓돌, 세로 모서리의 귓돌, 허공에 걸린 밑면의 인방돌. 방을 두른 벽의 머리에는 성가퀴를 얹는다.
+/// 벽과 탑의 마감: 드러난 윗면의 갓돌, 허공에 걸린 밑면의 인방돌. 방을 두른 벽의 머리에는 성가퀴를 얹는다.
 fn trim(out: &mut Vec<Instance>, blocks: &[&Block], b: &Block, [west, east]: [f32; 2], color: Vec3) {
     let low = b.center - b.half;
     let high = if let Look::Low(top) = b.look { (b.center + b.half).with_y(top) } else { b.center + b.half };
@@ -224,26 +224,6 @@ fn trim(out: &mut Vec<Instance>, blocks: &[&Block], b: &Block, [west, east]: [f3
     }
     if thin && low.y > 1.0 && !fills(blocks, b.center.with_y(low.y - 0.3)) {
         rig.turned(Box, b.center.with_y(low.y + 0.12), Quat::IDENTITY, (b.half * 2.0 + 0.2).with_y(0.4), color);
-    }
-    if tall < 4.0 {
-        return;
-    }
-    for (i, (x, _)) in sides.iter().enumerate() {
-        let z = sides[(i + 1) % 4].0;
-        let corner = b.center.with_y(0.0) + *x * b.half.dot(x.abs()) + z * b.half.dot(z.abs());
-        for n in (low.y / 1.1).ceil() as i32..((high.y - 0.4) / 1.1).floor() as i32 + 1 {
-            let at = corner + Vec3::Y * (n as f32 * 1.1 + 0.1);
-            if [*x, z, *x + z].iter().any(|way| fills(blocks, at + *way * 0.3 - (Vec3::ONE - way.abs()) * (corner - b.center).signum().with_y(0.0) * 0.1)) {
-                continue;
-            }
-            // 긴 쪽이 층마다 번갈아 돌아간다. 얇은 벽에서는 벽을 통째로 감싼다.
-            let size = |way: Vec3, long: bool| {
-                let whole = b.half.dot(way.abs()) * 2.0;
-                if whole < 1.4 { whole + 0.16 } else if long { 0.95 } else { 0.55 }
-            };
-            let (wx, wz) = (size(*x, n % 2 == 0), size(z, n % 2 != 0));
-            rig.turned(Box, at + *x * (0.08 - wx / 2.0) + z * (0.08 - wz / 2.0), Quat::IDENTITY, x.abs() * wx + z.abs() * wz + Vec3::Y * 0.55, color);
-        }
     }
 }
 

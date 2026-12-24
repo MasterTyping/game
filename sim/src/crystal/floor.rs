@@ -367,9 +367,9 @@ fn curtains(l: &mut Level) {
     // 등 뒤의 문이 몸을 가리지 않게 옆에서 들어선다.
     l.zone(v(-1.0, -20.0, north), v(10.5, 11.0, south), View::follow(Vec3::NEG_Z));
     l.zone(v(-1.0, 11.0, north), v(128.5, 60.0, south), View::behind(Vec3::NEG_X));
-    // 위층에서 떨어진 사람을 받아 올리는 그물까지는 위층이다.
+    // 위층에서 떨어진 사람을 받아 올리는 그물까지는 위층이다. 아래층에서 두 번 뛰어서는 닿지 않는 높이다.
     for gap in [[19.0, 31.0], [71.0, 92.0]] {
-        l.zone(v(gap[0], 5.5, north), v(gap[1], 11.0, south), View::behind(Vec3::NEG_X));
+        l.zone(v(gap[0], 7.0, north), v(gap[1], 11.0, south), View::behind(Vec3::NEG_X));
     }
     l.zone(v(-1.0, -20.0, north), v(128.5, 11.0, south), View::behind(Vec3::X));
 }

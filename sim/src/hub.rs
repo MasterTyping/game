@@ -87,7 +87,7 @@ pub(crate) fn level() -> Level {
     // 분수 남쪽의 의자에서는 성 전체를 멀리서 올려다본다.
     l.zone(v(64.0, -1.0, 8.2), v(76.0, 5.0, 12.0), View::far(Vec3::NEG_Z, 80.0, 24.0, 27.0));
     // 가게 옆의 굴뚝은 두 벽 사이를 차고 오르므로 마주 본다.
-    l.zone(v(9.0, -1.0, first), v(20.5, 14.0, -4.6), View::follow(Vec3::NEG_Z));
+    l.zone(v(9.0, -1.0, first), v(20.5, 16.5, -4.6), View::follow(Vec3::NEG_Z));
     // 성을 가운데 두고 돈다. 마당 끝에서는 성과 갈 길이 앞에 놓이고, 가운데에서는 문이 마주 보인다.
     let around = Shot { back: 14.0, up: 5.5, ahead: 2.0, aim: 3.0, lens: 60.0, ..FOLLOW };
     l.zone(v(-1.0, -5.0, back - 1.0), v(141.0, 62.0, 13.0), View::Chase { way: Way::Round { axis: v(70.0, 0.0, -45.0), turn: 0.0 }, shot: around });

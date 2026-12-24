@@ -17,7 +17,7 @@ use crate::critters::Critters;
 use crate::forms::{Body, Form};
 use crate::puppet::{Puppet, Stage, Troupe};
 use crate::outside;
-use crate::render::{BUBBLE, CRYSTAL, ENERGY, GLOW, GRASS, Instance, LUCENT, PILLAR, PLAIN, RUNE, SKY, Sky, SPRITE, STONE, TERRAIN, WOOD};
+use crate::render::{BOARD, BUBBLE, CRYSTAL, ENERGY, GLOW, GRASS, Instance, LUCENT, PILLAR, PLAIN, RUNE, SKY, Sky, SPRITE, STONE, TERRAIN, WOOD};
 use crate::shapes::Shape::{self, *};
 
 pub(crate) const WHITE: u32 = 0xfff8ea;
@@ -1141,12 +1141,14 @@ pub fn actors(
         // 혼자면 비어 있는 자리의 안내는 필요 없다.
         if world.players[sign.player].is_some() {
             let [action, button] = lesson_text(sign.lesson, devices[sign.player]);
+            let first = out.len();
             let upper = text(&mut out, action, sign.pos + Vec3::Y * 0.6, sign.across, 1.15, DARK);
             let lower = text(&mut out, button, sign.pos - Vec3::Y * 0.65, sign.across, 1.05, 0xd9461a);
             // 이웃한 판과 겹치지 않게 글자가 들어갈 만큼만 넓힌다.
             let wide = (upper.max(lower) + 1.0) / 4.86;
             let mut rig = Rig::new(&mut out, sign.pos, Quat::from_rotation_arc(Vec3::X, sign.across));
             rig.turned(SignBoard, Vec3::Z * -0.1, Quat::IDENTITY, Vec3::new(wide, 1.25, 1.0), Vec3::ONE);
+            out[first..].iter_mut().for_each(|part| part.form = BOARD);
         }
     }
     switches(&mut out, world, time);
