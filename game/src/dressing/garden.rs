@@ -463,7 +463,7 @@ fn niche(out: &mut Vec<Instance>, s: &Spot, at: Vec3) {
 /// 벽에 남은 바랜 천. `at`은 깃대다. 지도의 새 깃발과 헷갈리지 않게 빛이 없고 잿빛이다.
 fn rag(out: &mut Vec<Instance>, s: &Spot, at: Vec3) {
     let cloth = hex([0x9a6460, 0x66788a, 0x8a8456][(s.roll(29) * 2.99) as usize]);
-    super::gothic::banner(out, at, s.turn(), 1.35 + s.roll(110) * 0.35, cloth * 0.45);
+    super::gothic::banner(out, at, s.turn(), 1.35 + s.roll(110) * 0.35, cloth * 0.8);
 }
 
 /// 틈에 뿌리내린 풀과 꽃.

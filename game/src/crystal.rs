@@ -231,7 +231,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
         let x = 14.0 + i as f32 * 9.6;
         // 뒤에서 따라가는 앞쪽 것은 화면을 가리지 않게 작고 높다.
         let near = x < 105.0;
-        let high = if x < 56.0 { 15.0 + x * 0.32 } else { 26.0 };
+        let high = if near { 15.0 + x.min(56.0) * 0.32 } else { 26.0 };
         let size = if near { 2.6 } else { 4.6 } + random(i as u32) * 1.6;
         bloom(&mut rig, at(ROSE, x, high + random(i as u32 + 30) * 4.0, -6.0), size, [0xff5f8f, 0xff9fc4, 0xd94f8a][i % 3]);
         // 남쪽 것은 옆에서 볼 때 길을 가리지 않게 다리보다 낮다.
