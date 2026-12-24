@@ -25,7 +25,7 @@ pub const GRASS: u32 = 4;
 /// `GLOW`의 `Instance::form`: 흐르는 물과 색유리.
 pub const RUNNING: u32 = 1;
 pub const GLAZED: u32 = 2;
-/// `PLAIN`의 `Instance::form`: 초록 잎이 분홍 꽃으로 핀 나무.
+/// `PLAIN`의 `Instance::form`: 초록 잎이 단풍으로 물든 나무.
 pub const BLOSSOM: u32 = 3;
 /// `PLAIN`의 `Instance::form`: 붓질 없이 맑게 칠한 정령의 몸.
 pub const CLEAR: u32 = 4;

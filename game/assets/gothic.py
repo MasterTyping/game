@@ -877,7 +877,8 @@ def preview(path):
     bpy.ops.render.render(write_still=True)
 
 
-def run(build):
+def export(build):
+    """실행 인자의 파일로 내보낸다. 같은 도구를 쓰는 devices.py와 층마다의 석물 파일도 부른다."""
     out, *rest = sys.argv[sys.argv.index("--") + 1:]
     view = rest.pop(0) if rest and rest[0].endswith(".png") else None
     assert not set(rest) - {b[0] for b in build}, "모르는 이름"
@@ -895,4 +896,4 @@ def run(build):
 
 
 if __name__ == "__main__":
-    run(BUILD)
+    export(BUILD)

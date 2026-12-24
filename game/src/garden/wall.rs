@@ -5,11 +5,11 @@ use std::f32::consts::FRAC_PI_2;
 use glam::{Quat, Vec3};
 use sim::level::Level;
 
-use super::{THEME, WARM};
+use super::{LEAVES, PETALS, THEME, WARM};
 use crate::dressing::gothic;
 use super::yard::{drape, flag};
 use crate::models::{Rig, hex, prop, random};
-use crate::render::{GRASS, Instance, PLAIN, STONE, WOOD};
+use crate::render::{GRASS, Instance, STONE};
 use crate::shapes::Shape::*;
 
 /// 성가퀴를 세우는 길의 서쪽 끝, 동쪽 끝, 높이. 옆에서 보는 곳은 북쪽에만 세운다.
@@ -48,17 +48,18 @@ pub fn decor(out: &mut Vec<Instance>, _: &Level, at: f32) {
     }
 
     // 풍향계: 두 팔이 이 기둥을 사이에 두고 오간다.
-    let mut rig = Rig { material: WOOD, ..Rig::new(out, v(287.0, 0.0, 0.0), Quat::IDENTITY) };
-    rig.part(Cylinder, [0.0, 9.0, 0.0], [0.7, 18.0, 0.7], 0x8a5a34);
-    for z in [-3.0, 3.0] {
-        rig.part(Box, [0.0, 11.0, z], [18.0, 0.16, 0.3], 0x5d6b78);
+    let mut rig = Rig::new(out, v(287.0, 0.0, 0.0), Quat::IDENTITY);
+    for n in 0..5 {
+        rig.part(Shaft, [0.0, n as f32 * 3.5, 0.0], [0.8, 0.875, 0.8], WARM);
     }
-    rig.part(Box, [0.0, 11.0, 0.0], [0.5, 0.4, 6.6], 0x5d6b78);
-    rig.material = PLAIN;
-    rig.part(Box, [0.0, 17.6, 0.0], [4.4, 0.24, 0.24], 0xf2b632);
-    rig.turned(Cone, Vec3::new(2.8, 17.6, 0.0), Quat::from_rotation_z(-FRAC_PI_2), Vec3::new(1.1, 1.3, 0.3), hex(0xf0596a));
-    rig.part(Box, [-2.2, 17.6, 0.0], [1.0, 1.1, 0.12], 0xf0596a);
-    rig.part(Ball, [0.0, 18.3, 0.0], [0.7; 3], 0xf2b632);
+    // 가로대는 쇠빛으로 물들인 각재다.
+    for z in [-3.0, 3.0] {
+        for n in 0..4 {
+            rig.turned(Shaft, Vec3::new(9.0 - n as f32 * 4.5, 11.0, z), Quat::from_rotation_z(FRAC_PI_2), Vec3::new(0.24, 1.125, 0.34), hex(0x9aa4b4));
+        }
+    }
+    rig.turned(Shaft, Vec3::new(0.0, 11.0, -3.3), Quat::from_rotation_x(FRAC_PI_2), Vec3::new(0.5, 1.65, 0.45), hex(0x9aa4b4));
+    rig.part(Vane, [0.0, 17.9, 0.0], [1.15; 3], WARM);
 
     // 무너지는 성벽에서 떨어져 나온 돌. 길 밖에 떠 있다.
     let mut rig = Rig { material: STONE, ..Rig::new(out, Vec3::X * at, Quat::IDENTITY) };
@@ -66,7 +67,7 @@ pub fn decor(out: &mut Vec<Instance>, _: &Level, at: f32) {
         for i in 0..7 {
             let seed = x as u32 * 10 + i;
             let spot = Vec3::new(x + (random(seed) - 0.5) * 1.6, 22.8 - i as f32 * 1.5, -5.4 + random(seed + 5) * 10.0);
-            rig.turned(Rock, spot, Quat::from_rotation_y(i as f32), Vec3::splat(0.5 + random(seed + 9) * 0.9), hex(0xb9a07e));
+            rig.turned(Crag, spot, Quat::from_rotation_y(i as f32), Vec3::splat(0.6 + random(seed + 9) * 1.1), Vec3::ONE);
         }
     }
     // 무대의 문 둘레
@@ -75,8 +76,8 @@ pub fn decor(out: &mut Vec<Instance>, _: &Level, at: f32) {
         let mut rig = Rig { material: GRASS, ..Rig::new(out, v(527.4, 24.0, z), Quat::IDENTITY) };
         for i in 0..6 {
             let far = z.signum() * (i as f32 * 0.5 - 1.0);
-            rig.part(Bush, [-0.2, 0.3, far], [0.9, 0.8, 0.9], [0x4f9e3c, 0x3f8f58][i % 2]);
-            rig.turned(Flower, Vec3::new(-0.7, 0.6, far), west, Vec3::splat(0.4), hex([0xff8fb0, 0xffd84a, 0xf7f4ff][i % 3]));
+            rig.part(Bower, [-0.2, 0.2, far], [0.5, 0.45, 0.5], LEAVES[i % 3]);
+            rig.turned(Flower, Vec3::new(-0.7, 0.6, far), west, Vec3::splat(0.4), hex(PETALS[i % 3]));
         }
     }
 }

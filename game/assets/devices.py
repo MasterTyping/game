@@ -18,7 +18,7 @@ import bmesh
 from mathutils import Matrix, Vector
 
 sys.path.insert(0, str(Path(__file__).parent))
-from gothic import DARK, IRON, TIMBER, TRIM, arc, arch, bar, bent, block, chain, cube, finial, foils, lathe, leaf, mould, run, stones, tube
+from gothic import DARK, IRON, TIMBER, TRIM, arc, arch, bar, bent, block, chain, cube, finial, foils, lathe, leaf, mould, export, stones, tube
 
 BRASS = (0xC0862C, 0xB47A28, 0xCC9636)
 BRONZE = (0xD09238, 0xC48630)
@@ -513,7 +513,7 @@ def crate_enamel(m):
 
 
 OPEN = {"wall": False, "deep": 0.3}
-run([
+export([
     ("PlateStone", plate_stone, OPEN), ("PlateTracery", plate_tracery, OPEN), ("PlateGem", plate_gem, OPEN),
     ("GateScreen", gate_screen, {"deep": 0.3}), ("GateEnamel", gate_enamel, {"deep": 0.3}), ("GateStrap", gate_strap, {"deep": 0.1}),
     ("LiftEdge", lift_edge, OPEN), ("LiftCorner", lift_corner, OPEN), ("LiftWorks", lift_works, OPEN),
