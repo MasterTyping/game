@@ -27,8 +27,10 @@ fn root(rig: &mut Rig, half: Vec3, tall: f32, colors: [u32; 2]) {
     rig.turned(Cone, Vec3::NEG_Y * (tall / 2.0 + 1.6), Quat::from_rotation_x(PI), Vec3::new(half.x * 1.9, tall, half.z * 1.9), hex(colors[0]));
     for n in 0..9 {
         let turn = Quat::from_rotation_y(n as f32 * TAU / 9.0);
-        let at = turn * Vec3::X * 0.68 * half - Vec3::Y * (3.6 + (n * 5 % 4) as f32);
-        rig.turned(Rock, at, turn, Vec3::new(half.x * 0.7, 6.0 + (n * 7 % 5) as f32, half.z * 0.7), hex(colors[n % 2]));
+        // 윗면을 뚫고 나오지 않게 제 키의 반보다 깊이 단다.
+        let tall = 6.0 + (n * 7 % 5) as f32;
+        let at = turn * Vec3::X * 0.68 * half - Vec3::Y * (tall / 2.0 + 1.6);
+        rig.turned(Rock, at, turn, Vec3::new(half.x * 0.7, tall, half.z * 0.7), hex(colors[n % 2]));
     }
 }
 

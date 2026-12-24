@@ -6,7 +6,7 @@ use sim::camera::{LENS, Pose};
 use sim::arena::Stage as Ground;
 use sim::castle::Place;
 use sim::heart::isles::CENTER;
-use sim::heart::layout::{ARENA, COURT, EYE, HALL, INVERT, MEMORY, OLD, RING, SHAFT, WAY};
+use sim::heart::layout::{ARENA, COURT, EYE, HALL, INVERT, MEMORY, OLD, RING, SHAFT, WAY, YARDS_END};
 use sim::heart::{MARBLE_BEAT, MARBLE_WARN, SLASH_HALF, act, wind_up};
 use sim::level::{Level, Look};
 use sim::rpg::Element;
@@ -20,6 +20,7 @@ use crate::puppet::{Stage, Troupe};
 use crate::render::{BRICK, BUBBLE, CLIFF, CRYSTAL, ENERGY, GLOW, Instance, PLAIN, STONE};
 use crate::shapes::Shape::*;
 
+pub mod drum;
 pub mod isles;
 
 pub const THEME: Theme = Theme {
@@ -111,7 +112,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     let floor = level.floor.as_ref().expect("성의 층이다");
     dress(out, level, &THEME);
     // 방마다 하늘을 두를 남북의 끝과, 하늘의 띠를 위아래로 늘리는 배율
-    let skies = [([-8.0, 8.0], 1.0), ([-64.0, 12.0], 1.0), ([-3.0, 5.0], 1.0), ([-6.0, 6.0], 1.0), ([-34.0, 34.0], 1.0), ([-7.0, 7.0], 1.0), ([-26.0, 26.0], 7.0), ([-8.0, 8.0], 1.0), ([-46.0, 46.0], 1.0)];
+    let skies = [([-8.0, YARDS_END], 1.0), ([-64.0, 12.0], 1.0), ([-3.0, 5.0], 1.0), ([-6.0, 6.0], 1.0), ([-34.0, 34.0], 1.0), ([-7.0, YARDS_END], 1.0), ([-26.0, 26.0], 7.0), ([-8.0, 8.0], 1.0), ([-46.0, 46.0], 1.0)];
     for (room, (deep, tall)) in skies.into_iter().enumerate() {
         storm(out, room as u32, floor.span(room), deep, tall);
     }
@@ -126,6 +127,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     way(out);
     nest(out);
     isles::decor(out);
+    drum::decor(out);
 }
 
 /// 떠 있는 바닥의 금테와 모퉁이의 등불, 허공 쪽 벼랑의 윗면.
@@ -293,7 +295,7 @@ fn invert(out: &mut Vec<Instance>) {
         gothic::banner(rig.out, Vec3::new(INVERT + x + 5.0, 26.1, -6.0), Quat::from_rotation_z(PI), 3.4, hex(THEME.cloths[i % 5]) * 0.8);
     }
     rail(out, [INVERT, INVERT + 74.0], 6.5, 5.0);
-    rail(out, [INVERT + 88.0, INVERT + 136.0], 6.5, 5.0);
+    rail(out, [INVERT + 88.0, INVERT + 135.0], 6.5, 5.0);
 }
 
 /// 정원, 태엽 탑, 온실의 기억. 저마다 그 층의 소품이 유리빛으로 남았다.

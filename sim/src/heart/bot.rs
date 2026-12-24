@@ -22,6 +22,7 @@ pub(crate) fn goal(w: &World) -> Option<&'static str> {
         1 if on(LAMPS) => "홀 북쪽의 문으로",
         1 => "세 팔 끝의 종을 모두 치자",
         2 => "대시로 커튼을 뚫고 꼭대기로",
+        3 if east(super::drum::WEST) => "두 닻을 함께 밟아 방을 굴리자",
         3 if high(EAVES - 6.0) => "발코니 밑을 지나 동쪽으로",
         3 => "첨탑 밑을 지나 서쪽 문으로",
         4 if on(MEET) => "북쪽의 문으로",
@@ -385,7 +386,10 @@ impl Heart<'_> {
         let v = |x: f32, y: f32, z: f32| Vec3::new(INVERT + x, y, z);
         let (x, y) = (feet.x - INVERT, feet.y);
         let go = |x: f32, y: f32| self.b.go(INVERT + x, y, side);
-        if y > 14.0 && x < 122.5 {
+        if x > 136.8 {
+            return self.drum();
+        }
+        if y > 14.0 {
             // 골에 빠졌으면 앞의 턱으로 뛰어오른다.
             let sunk = y < EAVES - 1.0 && self.b.p.ground.is_some();
             return match x {
@@ -399,11 +403,34 @@ impl Heart<'_> {
             };
         }
         match x {
+            // 문을 지날 때는 문설주에 걸리지 않게 가운데로 간다.
             90.5.. => go(if x > 95.0 { x - 4.0 } else { 89.0 }, 0.0),
             74.5.. => self.leap(v(72.4, 0.0, side)),
             10.0.. => go(x - 4.0, 0.0),
             _ => self.b.go(INVERT + 6.0, 0.0, -3.2),
         }
+    }
+
+    /// 구르는 방: 둘이면 하나씩, 혼자면 차례로 닻을 밟는다. 다 굴리면 아래쪽 문으로 나간다.
+    fn drum(&self) -> Input {
+        let drum = self.floor.drum.as_ref().expect("구르는 방이 있다");
+        if drum.turned == super::drum::TURNS && drum.ticks == 0 {
+            let at = through(self.b.p.pos, super::drum::WEST - 0.7, 0.0, Vec3::new(INVERT + 130.0, 0.0, self.lane()));
+            return self.b.go(at.x, 0.0, at.z);
+        }
+        let Some(spots) = drum.anchors() else { return Input::default() };
+        let held = |at: Vec3| self.b.w.level.switches.iter().any(|s| s.pos.distance(at) < 0.1 && s.on_until > self.b.w.tick + 60);
+        let mine = if self.b.w.solo() { usize::from(held(spots[0])) } else { self.b.i };
+        let (mut goal, feet) = (spots[mine], self.b.feet());
+        // 높은 옷장에는 안쪽에 붙은 디딤돌로 오른다. 옷장 뒤에 있으면 비어 있는 가운데로 돌아 나온다.
+        if goal.y > feet.y + 2.5 {
+            let middle = super::drum::WEST + super::drum::LONG / 2.0;
+            if self.b.p.ground.is_some() && feet.z.abs() > 3.0 {
+                return self.b.walk(Vec3::new(middle, 0.0, if (feet.x - middle).abs() > 1.5 { feet.z.signum() * 10.0 } else { 0.0 }));
+            }
+            goal += Vec3::new((middle - goal.x).signum() * 4.3, 1.9 - goal.y, 0.0);
+        }
+        if feet.distance(goal) < 0.8 { self.b.walk(goal) } else { self.leap(goal) }
     }
 
     /// 고리의 길을 따라 (`x`, `z`)로 간다. `x`는 서쪽 길이면 6, 동쪽 길이면 62쯤이다.

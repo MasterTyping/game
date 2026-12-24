@@ -130,7 +130,7 @@ fn duel(place: Place) -> Shot {
         // 빛줄기와 바닥의 꽃이 어디로 뻗는지 내려다본다.
         Place::Crystal => Shot { up: 8.5, aim: 0.0, ..shot },
         // 도는 섬의 바람기둥과 꽃무늬 뜰의 건너편까지 멀찍이 본다.
-        Place::Heart | Place::Throne => Shot { back: 15.0, up: 7.5, ahead: 6.0, lens: 66.0, ..shot },
+        Place::Heart | Place::Throne => Shot { back: 16.0, up: 8.0, ahead: 6.0, lens: 66.0, ..shot },
         _ => shot,
     }
 }
@@ -673,7 +673,9 @@ impl World {
             // 좁은 반쪽 화면에서도 보스가 보이게 그쪽을 조금 더 비춘다.
             let lean = rival.map_or(Vec3::ZERO, |b| ((b - p.pos) * Vec3::new(0.45, 0.0, 0.3)).clamp_length_max(6.0));
             // 돌지 않는 화면은 그만큼 더 옮기고 물러나야 둘이 다 담긴다. 보스가 순간 이동을 해도 천천히 옮긴다.
-            camera.lean = if self.calm && !camera.cut { camera.lean + (lean * Vec3::new(1.15, 1.0, 1.0) - camera.lean) * 0.1 } else { lean };
+            // 보스가 순간이동해도 화면은 미끄러져 간다.
+            let (goal, rate) = if self.calm { (lean * Vec3::new(1.15, 1.0, 1.0), 0.1) } else { (lean, 0.3) };
+            camera.lean = if camera.cut { lean } else { camera.lean + (goal - camera.lean) * rate };
             let lean = camera.lean;
             let moving = if p.active() { p.ride.unwrap_or(p.vel) } else { Vec3::ZERO };
             let mut body = (spot(p) + lean, lead(p), moving);

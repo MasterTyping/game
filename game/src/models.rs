@@ -1051,7 +1051,10 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
 
     match floor.place {
         Place::Garden => garden::hill::scene(out, world, time),
-        Place::Heart => heart::isles::scene(out, world, time),
+        Place::Heart => {
+            heart::isles::scene(out, world, time);
+            heart::drum::scene(out, world, time);
+        }
         Place::Throne => throne::spire::scene(out, world, time),
         _ => {}
     }

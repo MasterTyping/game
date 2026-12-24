@@ -13,6 +13,7 @@ use crate::story::{Line, cry, say, shout, smile};
 use crate::{DT, RADIUS, World, clock, crystal, garden};
 
 mod bot;
+pub mod drum;
 pub mod isles;
 pub mod layout;
 
@@ -954,6 +955,65 @@ mod tests {
     #[test]
     fn no_save_leaves_two_stuck() {
         no_save_leaves_you_stuck(2);
+    }
+
+    /// 구르는 방은 어디에 서 있든 사람을 다치게 하거나 밖으로 흘리지 않고 다음 바닥에 내려놓는다. 두 번 굴러야 나가는 문이 열린다.
+    #[test]
+    fn the_rolling_room_sets_everyone_on_the_next_floor() {
+        let spots: Vec<_> = (0..7).flat_map(|x| (0..7).map(move |z| (x as f32 * 4.6 + 1.2, z as f32 * 4.0 - 12.0))).collect();
+        each(&spots, |&(x, z)| {
+            let mut w = from_camp(&[0], CAMPS[3] + 2);
+            for turned in 1..=drum::TURNS {
+                let from = w.level.ground_below(Vec3::new(drum::WEST + x, 8.0, z)).unwrap();
+                let p = w.players[0].as_mut().unwrap();
+                (p.pos, p.vel) = (Vec3::new(drum::WEST + x, 8.6 - from.dist, z), Vec3::ZERO);
+                wait(&mut w, 30);
+                let tick = w.tick;
+                w.level.switches.iter_mut().filter(|s| s.group == SPIN).for_each(|s| s.on_until = tick + 5);
+                wait(&mut w, drum::TURN + 90);
+                let drum = w.level.floor_mut().drum.clone().unwrap();
+                assert_eq!((drum.turned, drum.ticks), (turned, 0), "{x} {z}");
+                let p = w.players[0].as_ref().unwrap();
+                let inside = (p.pos - drum::AXIS).with_x(0.0).abs().max_element() < drum::HALF;
+                assert!(inside && p.ground.is_some() && w.falls == 0, "{x} {z} {}", at(&w));
+                let bars = w.level.blocks[drum.bars.0].clone();
+                assert_eq!(bars.center.y + bars.half.y < 0.0, turned == drum::TURNS);
+            }
+        });
+    }
+
+    /// 남쪽으로 떨어져 나간 뜰의 길은 뛰기만으로 끝까지 이어진다.
+    #[test]
+    fn the_southern_yards_lead_back_to_the_main_way() {
+        let courts = [(30.0, 1.4, 14.0), (41.8, 3.4, 16.0), (52.0, 5.2, 16.0), (64.5, 5.2, 16.0), (91.0, 9.0, 9.0), (95.0, 8.4, -4.0)].map(|(x, y, z)| Vec3::new(COURT + x, y, z));
+        let gardens = [(8.0, 1.4, 14.0), (20.5, 3.6, 15.0), (31.0, 5.8, 14.0), (40.0, 2.6, 12.0), (40.0, 0.0, 3.0)].map(|(x, y, z)| Vec3::new(MEMORY + x, y, z));
+        for (from, path) in [(Vec3::new(COURT + 30.0, 0.5, 4.0), &courts[..]), (Vec3::new(MEMORY + 8.0, 0.5, 4.0), &gardens[..])] {
+            let mut w = heart(1);
+            w.level.enemies.clear();
+            w.players[0].as_mut().unwrap().pos = from;
+            for &goal in path {
+                let there = |w: &World| {
+                    let p = w.players[0].as_ref().unwrap();
+                    p.ground.is_some() && (p.pos.y - RADIUS - goal.y).abs() < 0.3 && (p.pos - goal).with_y(0.0).length() < 1.6
+                };
+                for _ in 0..60 * 30 {
+                    if there(&w) {
+                        break;
+                    }
+                    let feet = w.players[0].as_ref().unwrap().pos;
+                    // 떠도는 조각은 다가왔을 때 올라타고, 건너편에 닿을 때까지 실려 간다.
+                    let stone = w.level.floor_mut().movers.iter().find(|m| m.from.x == COURT + 69.5).map(|m| m.block).map(|n| w.level.blocks[n].center);
+                    let input = match stone.filter(|_| goal.y == 9.0) {
+                        Some(at) if feet.x < COURT + 66.5 && at.x > COURT + 71.0 => Input { stick: walk(&w, 0, Vec3::new(COURT + 64.5, 5.2, 16.0)), ..Default::default() },
+                        Some(at) if at.x < COURT + 81.0 => leap(&w, 0, at + Vec3::Y * 0.35),
+                        _ => leap(&w, 0, goal),
+                    };
+                    w.step([input, Input::default()]);
+                }
+                assert!(there(&w), "{goal} {}", at(&w));
+            }
+            assert_eq!(w.falls, 0);
+        }
     }
 
     /// 숨은 다락은 물의 대롱이 있어야만 오른다.

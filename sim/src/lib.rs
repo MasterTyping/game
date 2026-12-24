@@ -1174,6 +1174,7 @@ impl World {
         let moved: Vec<_> = movers.chain(sprouts).collect();
         moved.into_iter().for_each(|(block, to)| self.carry(block, to));
         self.step_stage();
+        self.step_drum();
         // 구르거나 떠 있거나 사람과 겹친 공은 위에서만 단단하다.
         for e in &self.level.enemies {
             let Some(ball) = &e.ball else { continue };

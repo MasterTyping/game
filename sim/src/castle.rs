@@ -156,6 +156,8 @@ pub struct Floor {
     pub boss: Option<Boss>,
     /// 보스가 있는 방의 땅.
     pub stage: Stage,
+    /// 심장의 구르는 방.
+    pub drum: Option<crate::heart::drum::Drum>,
     pub hazards: Vec<Hazard>,
     /// 보스가 만든, 건드릴 수 있는 물건.
     pub props: Vec<Prop>,
@@ -612,6 +614,7 @@ impl Level {
             folks: vec![],
             boss: None,
             stage: Stage::default(),
+            drum: None,
             hazards: vec![],
             props: vec![],
             sign: None,
