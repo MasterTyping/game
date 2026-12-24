@@ -55,8 +55,8 @@ const BEACONS: [(Vec3, Element); 4] = [
 ];
 
 /// 연기가 오르는 굴뚝과, 깃발이 나부끼는 탑 끝.
-const CHIMNEYS: [Vec3; 2] = [Vec3::new(8.60, 25.20, -6.60), Vec3::new(-15.20, 11.90, 2.60)];
-const FLAGS: [Vec3; 4] = [Vec3::new(-12.60, 12.10, 7.00), Vec3::new(-0.25, 14.90, 8.40), Vec3::new(5.85, 12.30, 8.40), Vec3::new(25.10, 17.60, -3.00)];
+const CHIMNEY: Vec3 = Vec3::new(8.60, 25.20, -6.60);
+const FLAGS: [Vec3; 2] = [Vec3::new(-12.60, 12.10, 7.00), Vec3::new(25.10, 17.60, -3.00)];
 
 /// 성 안의 자리가 그림의 판 위에서 보이는 곳.
 fn on_plate(at: Vec3) -> Vec3 {
@@ -86,23 +86,22 @@ pub fn alive(out: &mut Vec<Instance>, time: f32) {
         bird(&mut rig, at, Quat::from_rotation_y(-turn), (time * 6.0 + i as f32 * 1.3).sin() * 0.6, 0.7);
     }
     for (i, tip) in FLAGS.into_iter().enumerate() {
-        // 끝으로 갈수록 크게 너울거린다.
         let mut at = on_plate(tip) + Vec3::Z * 0.3;
-        for n in 0..7 {
-            let part = n as f32 / 7.0;
+        rig.turned(Box, at - Vec3::Y * 0.35, Quat::IDENTITY, Vec3::new(0.11, 1.9, 0.11), hex(CROW));
+        // 끝으로 갈수록 크게 너울거린다.
+        for n in 0..14 {
+            let part = n as f32 / 14.0;
             let wave = time * 5.0 - part * 5.5 + i as f32 * 1.7;
             let turn = Quat::from_rotation_z(wave.sin() * (0.15 + 0.35 * part) - 0.12);
-            let way = turn * Vec3::X * 0.32;
-            rig.turned(Box, at + way / 2.0, turn, Vec3::new(0.36, 0.95 * (1.0 - part * 0.8), 0.05), hex(FLAG) * (0.75 + 0.4 * wave.cos()));
+            let way = turn * Vec3::X * 0.16;
+            rig.turned(Box, at + way / 2.0, turn, Vec3::new(0.20, 0.95 * (1.0 - part * 0.8), 0.05), hex(FLAG) * (0.75 + 0.4 * wave.cos()));
             at += way;
         }
     }
-    for (i, top) in CHIMNEYS.into_iter().enumerate() {
-        for n in 0..9 {
-            let part = (time * 0.07 + n as f32 / 9.0 + i as f32 * 0.4).fract();
-            let at = on_plate(top) + Vec3::new(part * part * 7.0, part * 7.5, 0.4);
-            sprite(out, at, 1.3 + part * 4.2, (Vec3::new(0.130, 0.165, 0.215), 0.75 * (part * 12.0).min(1.0) * (1.0 - part)), (11, random(n * 5 + i as u32), 0.10));
-        }
+    for n in 0..9 {
+        let part = (time * 0.07 + n as f32 / 9.0).fract();
+        let at = on_plate(CHIMNEY) + Vec3::new(part * part * 7.0, part * 7.5, 0.4);
+        sprite(out, at, 1.3 + part * 4.2, (Vec3::new(0.130, 0.165, 0.215), 0.75 * (part * 12.0).min(1.0) * (1.0 - part)), (11, random(n * 5), 0.10));
     }
     // 횃불의 빛무리
     for (i, torch) in TORCHES.into_iter().enumerate() {
@@ -207,7 +206,7 @@ impl Channel {
 
 /// 지금 하늘에 있는 번개를 셰이더가 읽는 차례로 담는다. 한 번 번쩍이고 사그라들어 눈에 깜박이지 않는다.
 ///
-/// 처음 셋은 (비추는 밝기, 줄기의 밝기, 구름에 가려지는 정도, 묶음의 수), 줄기의 처음과 끝, (번개의 세기)다.
+/// 처음 열은 (비추는 밝기, 줄기의 밝기, 구름에 가려지는 정도, 묶음의 수)와, 구름 속의 빛이 따라갈 큰 줄기의 아홉 자리다.
 pub fn storm(time: f32) -> Vec<Mat4> {
     let (turn, t) = ((time / STORM) as i32, time % STORM);
     let alive = (t / 0.07).min(1.0) * (-(t - 0.07).max(0.0) * 6.5).exp() * ((0.5 - t) / 0.25).clamp(0.0, 1.0);
@@ -215,26 +214,29 @@ pub fn storm(time: f32) -> Vec<Mat4> {
     let mix = |low: f32, high: f32, part: f32| low + (high - low) * part;
     let side = if a.x > 0.5 { 1.0 } else { -1.0 };
     let big = (mix(0.0018, 0.0028, b.x), 1.0, 0.85);
-    // 크게 치는 것, 지평선의 먼 것, 첨탑 뒤로 떨어지는 것, 구름 속을 달리는 것이 번갈아 온다.
-    let (head, end, (wide, power, veil)) = match turn % 5 {
+    // 크게 치는 것, 지평선의 먼 것, 첨탑 뒤로 떨어지는 것, 구름 속을 달리는 것이 다섯 번마다 다른 차례로 온다.
+    let bag = toss(turn / 5, 9) * 3.99;
+    let (head, end, (wide, power, veil)) = match (turn % 5 * (1 + bag.x as i32) + bag.y as i32) % 5 {
         0 => {
             let x = mix(-0.66, -0.36, a.x);
             (Vec2::new(x, 1.0), Vec2::new(x + mix(-0.10, 0.26, a.y), 0.02), big)
         }
         1 => {
-            let x = if b.y > 0.5 { mix(0.36, 0.52, a.x) } else { mix(-0.62, -0.42, a.x) };
+            // 오른쪽 지평선은 달과 종탑에 가린다.
+            let x = mix(-0.66, -0.36, a.x);
             (Vec2::new(x, mix(0.36, 0.46, a.y)), Vec2::new(x + mix(-0.07, 0.07, b.x), 0.04), (0.0012, 0.35, 0.45))
         }
         2 => (Vec2::new(mix(-0.34, 0.12, a.x), 1.02), Vec2::new(mix(-0.16, -0.05, a.y), 0.10), big),
         3 => (Vec2::new(-0.22 - side * 0.42, mix(0.50, 0.66, a.y)), Vec2::new(-0.22 + side * 0.46, mix(0.44, 0.70, b.y)), (0.0015, 0.55, 0.96)),
         _ => (Vec2::new(mix(0.10, 0.44, a.x), 1.0), Vec2::new(mix(0.20, 0.50, a.y), 0.02), big),
     };
-    let mut out = vec![Vec4::new(alive * power, alive, veil, 0.0), head.extend(end.x).extend(end.y), Vec4::X * power];
+    let mut out = vec![Vec4::new(alive * power, alive, veil, 0.0)];
     if alive > 0.0 {
         let grown = (t / 0.06).min(1.0);
         let seed = turn * 131;
         let light = (alive * 1.3).min(1.0);
         let main = Channel { head, step: (end - head) / JOINTS as f32, count: JOINTS, seed, wide, keep: 0.75, light };
+        out.extend((0..9).map(|i| main.joint(i * JOINTS / 8).extend(power).extend(0.0)));
         main.pack(&mut out, grown);
         // 가지는 큰 줄기보다 먼저 꺼진다.
         let light = light * (-t * 6.0).exp();
@@ -257,8 +259,8 @@ pub fn storm(time: f32) -> Vec<Mat4> {
                 Channel { count: 4 + count / 2, seed: own + 7 + j, wide: wide * 0.22, keep: 0.05, ..twig }.pack(&mut out, grown);
             }
         }
+        out[0].w = (out.len() / 10 - 1) as f32;
     }
-    out[0].w = ((out.len() - 3) / 10) as f32;
     out.chunks(4).map(|c| Mat4::from_cols_slice(&std::array::from_fn::<_, 16, _>(|i| c.get(i / 4).map_or(0.0, |v| v[i % 4])))).collect()
 }
 
@@ -305,6 +307,16 @@ mod tests {
             let peak = (0..480).max_by(|&a, &b| glow[a].total_cmp(&glow[b])).unwrap();
             assert!(glow[peak] > 0.3 && glow[..peak].is_sorted() && glow[peak..].iter().rev().is_sorted(), "{turn}번째");
             assert!(glow[120..].iter().all(|&g| g == 0.0), "{turn}번째");
+        }
+    }
+
+    /// 차례가 섞여도 다섯 번 안에 큰 번개 셋과 먼 것, 구름 속의 것이 하나씩 온다.
+    #[test]
+    fn every_kind_comes_once_in_five_strikes() {
+        for group in 0..60 {
+            let mut powers: Vec<f32> = (0..5).map(|n| storm((group * 5 + n) as f32 * STORM + 0.05)[0].y_axis.z).collect();
+            powers.sort_by(f32::total_cmp);
+            assert_eq!(powers, [0.35, 0.55, 1.0, 1.0, 1.0], "{group}번째 묶음");
         }
     }
 

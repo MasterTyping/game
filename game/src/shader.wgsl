@@ -344,7 +344,7 @@ fn bolt(at: vec2f) -> vec2f {
     let many = u32(storm(0u).w);
     for (var n = 0u; n < many; n++) {
         // 여덟 마디씩 묶어, 빛이 닿지 않는 묶음은 건너뛴다. 반지름이 음수면 새 줄기다.
-        let first = 3u + n * 10u;
+        let first = 10u + n * 10u;
         let bound = storm(first);
         if (bound.z < 0.0) {
             light += channel(spot, spread);
@@ -376,35 +376,41 @@ fn dusk(dir: vec3f) -> vec3f {
     return mix(NIGHT_HORIZON, NIGHT_ZENITH, pow(smoothstep(0.0, 0.62, dir.y), 0.65)) + halo;
 }
 
-// 달빛에 드러난 구름 바다. 먼 봉우리부터 겹겹이 덮어 그린다.
+// 달빛에 드러난 구름 바다. 먼 켜부터 둥근 뭉치를 겹겹이 얹어 그린다.
 fn cloud_sea(dir: vec3f) -> vec3f {
     let around = atan2(dir.x, -dir.z);
     let glint = exp(-pow((around - atan2(MOON.x, -MOON.z)) * 3.2, 2.0));
     let silver = mix(vec3f(0.060, 0.115, 0.185), vec3f(0.230, 0.310, 0.400), glint);
     var color = MIST;
     var far = 1260.0;
-    for (var i = 0; i < 10; i++) {
+    for (var i = 0; i < 13; i++) {
         let n = f32(i);
         // 이 켜에서 본 가로와 높이(m)
-        let x = around * far + scene.eye.w * (0.5 + n * 0.12) + n * 137.0;
+        let x = around * far + scene.eye.w * (0.5 + n * 0.10) + n * 137.0;
         let y = dir.y * far + scene.eye.y - SEA;
-        // 가장 높은 봉우리도 12m를 넘지 않는다.
-        if (y > 14.0) {
-            far *= 0.70;
-            continue;
+        // 가장 높은 봉우리도 16m를 넘지 않는다.
+        if (y < 16.0) {
+            let wisp = cloudy(vec3f(x * 0.11, y * 0.13, n * 3.0 + scene.eye.w * 0.03)) - 0.5;
+            let heap = haze(vec3f(x * 0.026, n, scene.eye.w * 0.02)) * 13.0 - 7.0;
+            let fog = smoothstep(90.0, 1500.0, far);
+            var body = mix(vec3f(0.005, 0.013, 0.030), silver, 0.12);
+            color = mix(color, mix(body, MIST, fog), smoothstep(2.0, -3.0, y - heap));
+            // 큰 뭉치 앞에 작은 뭉치가 얹힌다. 위가 달빛을 받고 아래로 갈수록 어둡다.
+            for (var k = 0; k < 6; k++) {
+                let wide = select(5.0, 10.0, k < 3);
+                // 일그러뜨린 자리로 칸을 골라야 이웃 칸의 뭉치가 잘리지 않는다.
+                let at = vec2f(x + wisp * wide * 0.9, y + wisp * wide * 0.7);
+                let cell = i32(floor(at.x / wide)) + k % 3 - 1;
+                let luck = grid(vec3i(cell, i, k / 3));
+                let size = wide * (0.75 + 0.45 * fract(luck * 61.0));
+                let middle = vec2f((f32(cell) + 0.25 + 0.5 * luck) * wide, heap + (fract(luck * 251.0) - 0.5) * wide * 0.6);
+                let q = (at - middle) / size;
+                let lit = smoothstep(-0.75, 0.95, q.y) * (0.75 + 1.1 * wisp);
+                body = mix(vec3f(0.005, 0.013, 0.030), silver, clamp(lit, 0.0, 1.0));
+                color = mix(color, mix(body, MIST, fog), smoothstep(1.0, 0.80, length(q)) * smoothstep(-0.9, -0.1, q.y));
+            }
         }
-        let wide = 0.020 + n * 0.0035;
-        let heap = haze(vec3f(x * wide, n, scene.eye.w * 0.02));
-        // 둥근 봉우리들이 큰 봉우리 위에 얹힌다.
-        let knob = abs(haze(vec3f(x * wide * 3.1, n, 4.0)) * 2.0 - 1.0);
-        let curl = abs(haze(vec3f(x * wide * 8.3, y * 0.10, n + 9.0)) * 2.0 - 1.0);
-        let top = heap * 11.0 + knob * 5.5 + curl * 2.4 - 7.0;
-        let down = top - y;
-        let puff = cloudy(vec3f(x * wide * 2.6, y * wide * 4.0, n * 3.0));
-        let lit = exp(-max(down, 0.0) * 0.20) * (0.45 + 0.9 * puff);
-        let body = mix(vec3f(0.005, 0.013, 0.030), silver, clamp(lit, 0.0, 1.0));
-        color = mix(color, mix(body, MIST, smoothstep(90.0, 1500.0, far)), smoothstep(-0.6, 1.6, down));
-        far *= 0.70;
+        far *= 0.77;
     }
     return color * (1.0 + flash() * 0.8);
 }
@@ -443,15 +449,17 @@ fn night(dir: vec3f) -> vec3f {
         let light = bolt(at);
         let alive = storm(0u).y;
         let veil = storm(0u).z;
-        let path = storm(1u);
         // 구름이 두꺼운 곳과 위쪽에서는 줄기가 구름 속으로 숨는다.
         let hidden = 1.0 - veil * smoothstep(0.40, 0.56, thick + 0.10 * smoothstep(0.35, 0.95, at.y));
         color += (vec3f(2.3, 2.5, 3.0) * light.x + vec3f(0.30, 0.38, 1.05) * light.y) * hidden;
         // 줄기를 품은 구름은 안에서부터 밝아진다.
-        let whole = path.zw - path.xy;
-        let part = clamp(dot(at - path.xy, whole) / dot(whole, whole), 0.0, 1.0);
-        let gap = distance(at, path.xy + whole * part);
-        let inside = exp(-gap * mix(13.0, 6.0, storm(2u).x)) * (0.12 + 1.5 * smoothstep(0.38, 0.64, thick)) * smoothstep(0.02, 0.22, dir.y);
+        let fall = mix(13.0, 6.0, storm(1u).z) * 3.0;
+        var glow = 0.0;
+        for (var i = 1u; i < 9u; i++) {
+            glow += exp(-segment(at, storm(i).xy, storm(i + 1u).xy) * fall);
+        }
+        // 여덟 도막의 빛을 부드럽게 이어 꺾인 곳에 금이 가지 않는다.
+        let inside = pow(glow, 1.0 / 3.0) * (0.12 + 1.5 * smoothstep(0.38, 0.64, thick)) * smoothstep(0.02, 0.22, dir.y);
         color += vec3f(0.15, 0.21, 0.42) * inside * alive * (0.6 + veil * 0.7) + vec3f(0.014, 0.045, 0.095) * shock * smoothstep(0.7, 0.0, dir.y);
     }
     // 겹겹이 물러난 산등성이. 가까울수록 짙고 발치는 안개에 잠긴다.
