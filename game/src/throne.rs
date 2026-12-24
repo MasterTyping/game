@@ -65,10 +65,8 @@ fn sky(out: &mut Vec<Instance>, room: u32, [west, east]: [f32; 2]) {
             let at = |n: f32| low + (high - low) * n / 8.0;
             let color = hex(from).lerp(hex(to), (n as f32 + 0.5) / 8.0);
             let (a, b) = (at(n as f32), at(n as f32 + 1.0));
-            for (side, wide, deep) in [(Vec3::X, 0.4, 72.0), (Vec3::Z, long + 140.0, 0.4)] {
-                let far = side * Vec3::new(long / 2.0 + 70.0, 0.0, 36.0);
-                [far, -far].into_iter().for_each(|at| rig.turned(Box, at.with_y((a + b) / 2.0), Quat::IDENTITY, Vec3::new(wide, b - a, deep), color));
-            }
+            // 고리의 단면은 둥글어서, 크게 겹쳐 가운데만 보여야 줄무늬가 지지 않는다.
+            rig.turned(Ring, Vec3::Y * (a + b) / 2.0, Quat::IDENTITY, Vec3::new((long + 140.0) / 0.68, (b - a) * 6.0 / 0.09, 72.0 / 0.68), color);
         }
     }
     rig.part(Box, [0.0, -32.0, 0.0], [long + 140.0, 0.4, 90.0], SKY[0].1);
