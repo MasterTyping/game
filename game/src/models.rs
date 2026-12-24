@@ -566,13 +566,13 @@ fn nets(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
             if near <= 0.0 {
                 continue;
             }
-            let mut rig = Rig { material: GLOW, ..Rig::new(out, middle, Quat::IDENTITY) };
+            let mut rig = Rig::new(out, middle, Quat::IDENTITY);
             for i in 0..7 {
                 let (a, b) = (random(n * 7 + i + 3000), random(n * 7 + i + 5000));
                 let turn = Quat::from_rotation_y(a * TAU - time * (1.2 + b));
                 let at = turn * Vec3::X * STEP * (0.1 + 0.5 * (i as f32 + b) / 7.0) + Vec3::Y * (time * 1.7 + a * TAU).sin() * 0.12;
                 let lean = turn * Quat::from_rotation_x((time * 2.3 + b * TAU).sin() * 0.5);
-                rig.turned(Ball, at, lean, Vec3::new(0.16, 0.035, 0.42) * near, hex([0x8fd06a, 0xc9e27a, 0xf2c45a][i as usize % 3]));
+                rig.turned(Ball, at, lean, Vec3::new(0.13, 0.03, 0.34) * near, hex([0x7fae62, 0xb4c070, 0xd6a052][i as usize % 3]) * 1.5);
             }
         }
     }

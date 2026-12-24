@@ -69,6 +69,7 @@ pub fn surround(out: &mut Vec<Instance>, level: &Level, room: Option<usize>) {
             blocks.iter().filter(|b| matches!(b.look, Look::Prop | Look::Low(_))).for_each(|b| trim(out, &blocks, b, ends, hex(theme(floor.place).trim)));
         }
     }
+    quoins(out, &blocks, hex(level.floor.as_ref().map_or(0xb8a294, |f| theme(f.place).trim)));
     let lands = || blocks.iter().filter(|b| b.look == Look::Floor);
     let low = lands().map(|b| b.center - reach(b)).fold(Vec3::INFINITY, Vec3::min);
     let high = lands().map(|b| b.center + reach(b)).fold(Vec3::NEG_INFINITY, Vec3::max);
@@ -100,6 +101,34 @@ fn turrets(out: &mut Vec<Instance>, blocks: &[&Block], floor: &Floor, [west, eas
             rig.turned(Cylinder, Vec3::Y * y, Quat::IDENTITY, Vec3::new(wide * much, 0.6, wide * much), color * 0.8);
         }
         gothic::roof(out, foot + Vec3::Y * tall, wide * 1.3, wide * 1.9, 0xffffff);
+    }
+}
+
+/// 허공에 드러난 높은 벽의 모서리에 엇갈려 쌓은 귀돌. 벽이 칼로 자른 판자처럼 끝나지 않는다.
+fn quoins(out: &mut Vec<Instance>, blocks: &[&Block], color: Vec3) {
+    const COURSE: f32 = 0.62;
+    // `Low`는 이 높이 위로는 보이지 않는다.
+    let head = |b: &Block| if let Look::Low(top) = b.look { top } else { b.center.y + b.half.y };
+    for b in blocks.iter().filter(|b| matches!(b.look, Look::Prop | Look::Low(_)) && b.rot == Quat::IDENTITY && b.half.x.min(b.half.z) > 0.4) {
+        let (top, foot) = (head(b), b.center.y - b.half.y);
+        if top - foot < 4.8 {
+            continue;
+        }
+        for (x, z) in [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)] {
+            let corner = b.center + Vec3::new(x * b.half.x, 0.0, z * b.half.z);
+            let near = [Vec3::new(x, 0.0, z), Vec3::new(x, 0.0, -z), Vec3::new(-x, 0.0, z)].map(|d| corner + d * 0.3);
+            let around: Vec<&&Block> = blocks.iter().filter(|o| near.iter().any(|&p| holds(o, p.with_y(o.center.y)))).collect();
+            for n in 0..((top - foot.max(-4.0)) / COURSE) as u32 {
+                let y = top - (n as f32 + 0.5) * COURSE;
+                if around.iter().any(|o| (o.center.y - o.half.y - COURSE / 2.0..head(o) + COURSE / 2.0).contains(&y)) {
+                    continue;
+                }
+                let [long, short] = [0.95, 0.5].map(|s: f32| [s.min(b.half.x), s.min(b.half.z)]);
+                let (wide, deep) = if n % 2 == 0 { (long[0], short[1]) } else { (short[0], long[1]) };
+                let at = corner.with_y(y) - Vec3::new(x * (wide / 2.0 - 0.05), 0.0, z * (deep / 2.0 - 0.05));
+                out.push(instance(Box, at, Quat::IDENTITY, Vec3::new(wide, COURSE - 0.03, deep), color.extend(1.0), STONE));
+            }
+        }
     }
 }
 
@@ -340,5 +369,17 @@ mod tests {
             }
         }
         assert!(feet > 300 && seen > 300, "{feet} {seen}");
+    }
+
+    /// 귀돌은 드러난 모서리에만 쌓고, 벽과 벽이 맞닿은 자리에는 쌓지 않는다.
+    #[test]
+    fn quoins_stand_only_on_free_corners() {
+        let any = Level::of(Place::Heart).blocks[0].clone();
+        let walls = [3.0, 9.0].map(|z| Block { center: Vec3::new(0.0, 4.0, z), half: Vec3::new(0.5, 4.0, 3.0), rot: Quat::IDENTITY, look: Look::Prop, ..any.clone() });
+        let blocks: Vec<&Block> = walls.iter().collect();
+        let mut out = vec![];
+        quoins(&mut out, &blocks, Vec3::ONE);
+        assert!(!out.is_empty());
+        assert!(out.iter().all(|i| (i.model.w_axis.z - 6.0).abs() > 4.0));
     }
 }

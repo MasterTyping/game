@@ -529,8 +529,8 @@ fn air() -> Air {
             normalize(vec3f(-0.42, 0.07, -0.90)), vec3f(0.42, 0.24, 0.10));
     }
     if (scene.sun.w < -0.5) {
-        return Air(vec3f(0.205, 0.088, 0.335), vec3f(0.018, 0.008, 0.060), vec3f(0.020, 0.008, 0.058), vec3f(0.245, 0.120, 0.375),
-            normalize(vec3f(0.30, 0.16, -0.94)), vec3f(0.16, 0.05, 0.17));
+        return Air(vec3f(0.200, 0.128, 0.345), vec3f(0.014, 0.010, 0.056), vec3f(0.022, 0.014, 0.058), vec3f(0.320, 0.225, 0.450),
+            normalize(vec3f(0.30, 0.16, -0.94)), vec3f(0.24, 0.10, 0.15));
     }
     return Air(vec3f(0.18, 0.31, 0.47), vec3f(0.025, 0.065, 0.150), vec3f(0.016, 0.040, 0.082), vec3f(0.255, 0.365, 0.500),
         normalize(vec3f(0.42, 0.20, -0.89)), vec3f(0.13, 0.18, 0.24));
@@ -636,6 +636,39 @@ fn far_castle(in: Varying, s: Surface, flat: vec3f, view: vec3f) -> vec3f {
     return mix(lit, mist, haze);
 }
 
+// 번개 하나가 치고 사그라드는 시간의 간격(초)
+const STRIKE = 4.3;
+
+// 심장의 폭풍에 치는 번개. 하늘을 여섯으로 나눠 어느 쪽을 보아도 하나쯤 보인다. x는 심지, y는 둘레의 빛이다.
+fn strike(dir: vec3f) -> vec2f {
+    let turn = floor(scene.eye.w / STRIKE);
+    let age = scene.eye.w - turn * STRIKE;
+    if (age > 0.7) {
+        return vec2f(0.0);
+    }
+    let around = atan2(dir.x, -dir.z) / TAU * 6.0;
+    let part = floor(around);
+    let seed = part * 7.0 + (turn % 97.0) * 13.0;
+    let y = dir.y;
+    var x = (around - part - mix(0.3, 0.7, random(vec3f(seed, 1.0, 2.0)))) * TAU / 6.0;
+    // 굵은 굽이에 잔 꺾임을 얹는다.
+    x += (noise(vec3f(y * 9.0, seed, 0.5)) - 0.5) * 0.17 + (noise(vec3f(y * 38.0, seed, 3.5)) - 0.5) * 0.045 + (noise(vec3f(y * 130.0, seed, 7.5)) - 0.5) * 0.013;
+    var light = vec2f(0.0);
+    for (var i = 0; i < 3; i++) {
+        let n = f32(i);
+        // 첫째는 줄기고, 나머지는 줄기에서 갈라져 비스듬히 내려가다 사라지는 가지다.
+        let start = select(0.44 - n * 0.12, 0.60, i == 0);
+        let side = select(-1.0, 1.0, random(vec3f(seed, n, 5.0)) > 0.5);
+        let fall = max(start - y, 0.0);
+        let bend = select(fall * (0.55 + 0.3 * n) + (noise(vec3f(y * 60.0, seed + n, 9.5)) - 0.5) * 0.05 * smoothstep(0.0, 0.05, fall), 0.0, i == 0);
+        let long = select(smoothstep(0.17, 0.05, fall) * step(y, start), smoothstep(0.02, 0.05, y) * smoothstep(0.62, 0.40, y), i == 0);
+        let d = abs(x + side * bend);
+        let wide = select(0.0011, 0.0024, i == 0);
+        light += vec2f(smoothstep(wide, wide * 0.3, d), wide * 2.0 / (d + wide * 2.0) * smoothstep(0.30, 0.0, d)) * long;
+    }
+    return light * smoothstep(0.0, 0.05, age) * exp(-max(age - 0.05, 0.0) * 6.5);
+}
+
 // 방 바깥. 어느 쪽을 보아도 이어지는 하늘과 산줄기와 구름바다다.
 fn outside(dir: vec3f) -> vec3f {
     if (dir.y < 0.0) {
@@ -667,6 +700,11 @@ fn outside(dir: vec3f) -> vec3f {
         let bow = clamp(1.0 - abs(ring - vec3f(0.85, 0.50, 0.15)) * 2.2, vec3f(0.0), vec3f(1.0));
         color += bow * bow * 0.17 * smoothstep(0.02, 0.20, dir.y);
     }
+    var shock = vec2f(0.0);
+    if (storm) {
+        shock = strike(dir);
+        color += vec3f(0.80, 0.74, 1.0) * (shock.x + shock.y * 0.55);
+    }
     // 머리 위로 흐르는 구름. 빛에 가까운 가장자리가 빛난다.
     let slant = dir.y + 0.16;
     let flat = dir.xz / slant;
@@ -675,7 +713,7 @@ fn outside(dir: vec3f) -> vec3f {
     let thick = clouds(flat * vec2f(0.21, 0.28) + bend * 0.10 + vec2f(time * 0.0030, time * 0.0007), blur + 0.6).g * 0.72
         + clouds(flat * 0.74 + vec2f(time * 0.0052, 0.0), blur + 1.6).g * 0.28;
     let edge = smoothstep(0.86, 0.42, thick);
-    let cloud = mix(mix(a.valley, a.horizon, 0.18), a.horizon * 0.66, edge) + a.glow * (0.25 + 1.9 * pow(toward, 5.0)) * edge;
+    let cloud = mix(mix(a.valley, a.horizon, 0.18), a.horizon * 0.66, edge) + a.glow * (0.25 + 1.9 * pow(toward, 5.0)) * edge + vec3f(0.62, 0.50, 0.95) * shock.y * (0.3 + edge);
     color = mix(color, cloud, smoothstep(0.40, 0.62, thick) * smoothstep(0.0, 0.13, dir.y) * (0.92 - 0.62 * disc));
     if (dir.y < 0.30) {
         // 한 바퀴를 정수로 나눠 읽어야 남쪽에 이음매가 없다. 산은 멀수록 옅고 발치는 안개에 잠긴다.
@@ -1416,10 +1454,11 @@ fn spirit(in: Varying, base: vec3f, o: Surface, normal: vec3f, view: vec3f, sun:
 }
 
 // 눈과 사람 사이를 막은 벽을 사람 둘레만 점점이 비운다. 사람이 딛거나 내려다보는 바닥은 비우지 않는다.
-// 눈앞을 스치는 안내판과 소품은 통째로 비운다.
+// 눈앞을 스치는 안내판과 소품은 통째로 비운다. 두 사람보다 높은 윗면도 비워야 창틀의 가로대만 허공에 남지 않는다.
 fn opened(in: Varying) -> bool {
     var open = 0.0;
-    if ((in.material == PLAIN || in.material == WOOD) && (in.normal.y < 0.5 || in.form == LUCENT)) {
+    let above = in.world.y > max(scene.heroes[0].y, scene.heroes[1].y) + 1.0;
+    if ((in.material == PLAIN || in.material == WOOD) && (in.normal.y < 0.5 || in.form == LUCENT || above)) {
         open = smoothstep(5.0, 3.0, distance(in.world, scene.eye.xyz));
     }
     // 구덩이에 빠지면 눈이 축대 속으로 들어간다.
@@ -1600,6 +1639,10 @@ fn fs(in: Varying) -> @location(0) vec4f {
         color = glazed(in);
     } else if (in.material == GLOW) {
         color = base * (0.85 + 0.3 * direct) + rim;
+        // 유리막이 눈앞에 오면 화면을 뿌옇게 덮지 않게 걷힌다.
+        if (cover < 0.5 && abs(flat.y) < 0.5) {
+            cover *= smoothstep(1.0, 8.0, distance(in.world, scene.eye.xyz));
+        }
     } else if (in.material == CRYSTAL) {
         color = crystal(in, normal, view);
     }
