@@ -14,6 +14,7 @@ use sim::level::{Block, Level, Look};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::dressing::gothic;
+use crate::fx;
 use crate::models::{DARK, Rig, Theme, hex, random};
 use crate::render::{BRICK, GLOW, Instance, PLAIN, STONE, WOOD};
 use crate::rooms;
@@ -531,7 +532,7 @@ fn rolling(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32, middle: f32) 
 }
 
 /// 째깍이 곧 할 일을 바닥에 알린다. 그은 자리가 맞는 자리다.
-pub fn omen(out: &mut Vec<Instance>, b: &Boss, stage: &Stage, at: Vec3, time: f32) {
+pub fn omen(out: &mut Vec<Instance>, b: &Boss, stage: &Stage, at: Vec3) {
     if b.hp <= 0.0 {
         return;
     }
@@ -543,27 +544,12 @@ pub fn omen(out: &mut Vec<Instance>, b: &Boss, stage: &Stage, at: Vec3, time: f3
         if ready > 0.0 && left > 0.0 {
             let (end, crash) = lane(b, stage, at);
             let color = hex(if crash { 0xffd23a } else { WARN });
-            let long = (end - at).length() + b.radius;
-            (rig.at, rig.rot) = (ground, Quat::from_rotation_arc(Vec3::X, b.facing));
-            for side in [-1.0, 1.0] {
-                rig.turned(Box, Vec3::new(long / 2.0, 0.0, side * b.radius), Quat::IDENTITY, Vec3::new(long, 0.05, 0.14), color);
-            }
-            rig.turned(Box, Vec3::X * long, Quat::IDENTITY, Vec3::new(0.14, 0.05, b.radius * 2.0), color);
-            // 앞으로 흐르는 화살
-            for i in 0..(long / 1.4) as u32 {
-                let x = i as f32 * 1.4 + (time * 5.0).fract() * 1.4;
-                if x < long * ready {
-                    for side in [-1.0, 1.0] {
-                        rig.turned(Box, Vec3::new(x, 0.0, side * 0.36), Quat::from_rotation_y(side * 0.8), Vec3::new(1.0, 0.04, 0.16), color);
-                    }
-                }
-            }
-            (rig.at, rig.rot) = (Vec3::ZERO, Quat::IDENTITY);
+            fx::lane(rig.out, ground - Vec3::Y * 0.05, b.facing, ((end - at).length() + b.radius, b.radius), (color, 0.95), ready);
         }
     }
     if b.act == act::HOP && b.dazed == 0 && (act::LEAP..act::LAND).contains(&b.ticks) {
         // 뛰어오른 뒤 내릴 자리
-        crate::fx::mark(rig.out, b.mark, b.radius * 2.0, (b.ticks - act::LEAP) as f32 / (act::LAND - act::LEAP) as f32);
+        fx::mark(rig.out, b.mark, b.radius * 2.0, (b.ticks - act::LEAP) as f32 / (act::LAND - act::LEAP) as f32);
     }
     if let Some((way, ready)) = licking(b).filter(|_| b.dazed == 0) {
         // 긴 바늘이 훑을 넓이의 끝을 도는 쪽으로 점점이 긋는다.
@@ -628,7 +614,7 @@ mod tests {
             let mut b = Boss::new(Place::Clock, at, 1.5, 100.0);
             (b.act, b.ticks, b.facing) = (act::CHARGE, 60, way);
             let mut out = vec![];
-            omen(&mut out, &b, stage, at, 0.0);
+            omen(&mut out, &b, stage, at);
             let color = hex(if gold { 0xffd23a } else { WARN });
             assert!(!out.is_empty() && out.iter().all(|i| i.color.truncate() == color), "{back}");
         }

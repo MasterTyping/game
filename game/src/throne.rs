@@ -13,7 +13,7 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use crate::forms;
 use crate::fx;
 use crate::heart;
-use crate::models::{Rig, Theme, hex, instance, random};
+use crate::models::{Rig, Theme, hex, random};
 use crate::outside;
 use crate::render::{BRICK, CRYSTAL, GLOW, Instance, PLAIN, STONE};
 use crate::rooms::dress;
@@ -141,7 +141,7 @@ pub fn omen(out: &mut Vec<Instance>, b: &Boss, ground: &Stage, at: Vec3, time: f
         fx::floor(out, at.with_y(low + 0.06), 4.2 + (time * 3.0).sin() * 0.2, (color, 1.0), (3, 0.0));
         for i in 0..4 {
             let turn = Quat::from_rotation_y(time * 1.6 + i as f32 * FRAC_PI_2);
-            out.push(instance(Rock, at.with_y(low + 0.35) + turn * Vec3::X * 1.9, turn, Vec3::new(0.24, 0.5, 0.24), color.extend(1.0), GLOW));
+            fx::sprite(out, at.with_y(low + 0.35) + turn * Vec3::X * 1.9, 0.8, (color, 1.0), (1, 0.0, 0.0));
         }
     }
     let layers = b.over.iter().map(|l| (l.act, l.level, l.ticks)).chain((b.dazed == 0).then_some((b.act, b.level, b.ticks)));
@@ -163,7 +163,7 @@ pub fn omen(out: &mut Vec<Instance>, b: &Boss, ground: &Stage, at: Vec3, time: f
             let t = b.ticks % act::FLIT;
             if t < act::SWAP {
                 let near = t as f32 / act::SWAP as f32;
-                heart::whirl(out, b.mark, 1.8 - 0.6 * near, 9, time * 9.0, 0xc194ee);
+                heart::whirl(out, b.mark, 1.8 - 0.6 * near, 0xc194ee);
                 fx::floor(out, b.mark.with_y(low + 0.06), 2.0 + near, (hex(0xc194ee), 0.4 + 0.6 * near), (3, 0.0));
             } else if t < act::SLASH {
                 heart::lane(out, b, ground, at + b.facing * 1.5, 40.0, sim::heart::SLASH_HALF, (t - act::SWAP) as f32 / (act::SLASH - act::SWAP) as f32);

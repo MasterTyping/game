@@ -12,6 +12,7 @@ use sim::rpg::Element;
 use sim::throne::{GLINT, GLINT_AT, act};
 
 use crate::{forms, fx};
+use crate::fx::{Bulk, Style};
 use crate::heart::whirl;
 use crate::models::{Rig, glare, hex, instance};
 use crate::puppet::{Hands, Look, Moves, Stage, Sway, Track, Track::*, Troupe, hit, k, pop};
@@ -991,7 +992,7 @@ fn twinkle(s: &mut Stage, look: &Look, time: f32) {
 /// 발밑을 맴도는 지금 약점의 빛. 무지개 모습에서는 네 원소가 곁을 돌고 약한 것만 크게 타오른다.
 fn aura(s: &mut Stage, b: &Boss, at: Vec3, time: f32) {
     let weak = b.weakness();
-    whirl(s.out, at - Vec3::Y * 1.25, 1.35, 4, time * 5.0, forms::color(Some(weak)));
+    whirl(s.out, at - Vec3::Y * 1.25, 1.35, forms::color(Some(weak)));
     if b.form() < 3 {
         return;
     }
@@ -1000,26 +1001,10 @@ fn aura(s: &mut Stage, b: &Boss, at: Vec3, time: f32) {
         let spot = at + turn * Vec3::X * 2.0 + Vec3::Y * ((time * 2.0 + n as f32).sin() * 0.15 - 0.5);
         let color = hex(forms::color(Some(element)));
         let now = element == weak;
-        s.out.push(instance(Rock, spot, turn, Vec3::new(1.0, 1.5, 1.0) * if now { 0.42 } else { 0.17 }, (color * if now { 1.2 } else { 0.6 }).extend(1.0), GLOW));
+        fx::sprite(s.out, spot, if now { 1.5 } else { 0.7 }, (color, if now { 0.8 } else { 0.5 }), (0, 0.0, 0.0));
+        fx::missile(s.out, Style::Of(element), spot, turn * Vec3::NEG_Z, if now { 0.26 } else { 0.11 }, (n as u32 * 60, 0.0));
         if now {
-            whirl(s.out, spot, 0.55, 3, time * 8.0, forms::color(Some(element)));
-        }
-    }
-}
-
-/// 일곱 빛깔이 켜켜이 쌓인 활. `turn`이 활의 면을 정하고, `from`에서 `to`까지의 각도만 그린다. 0이 오른쪽, 반 바퀴가 왼쪽이다.
-fn bow(s: &mut Stage, at: Vec3, turn: Quat, reach: f32, [from, to]: [f32; 2], alpha: f32) {
-    const STEPS: u32 = 18;
-    let step = (to - from) / STEPS as f32;
-    if step.abs() < 1e-3 || alpha <= 0.01 {
-        return;
-    }
-    for (n, color) in RAINBOW.into_iter().enumerate() {
-        let r = reach - n as f32 * 0.09;
-        for i in 0..STEPS {
-            let a = from + (i as f32 + 0.5) * step;
-            let rot = turn * Quat::from_rotation_z(a);
-            s.out.push(instance(Box, at + rot * Vec3::X * r, rot, Vec3::new(0.095, r * step.abs() * 1.06, 0.05), hex(color).extend(alpha), GLOW));
+            whirl(s.out, spot, 0.55, forms::color(Some(element)));
         }
     }
 }
@@ -1035,13 +1020,15 @@ fn magic(s: &mut Stage, b: &Boss, look: &Look, at: Vec3, time: f32) {
                 s.out.push(instance(Ball, at, Quat::IDENTITY, Vec3::splat(4.6 * ramp(t, 0.0, 14.0) + 0.6 * ramp(t, 68.0, 76.0)), Vec4::new(1.0, 0.85, 1.0, 0.06), BUBBLE));
             }
             // 일곱 빛깔이 감아 오르다가 흩어진다.
+            let around = 3.4 + 4.0 * ramp(t, 72.0, 95.0);
+            fx::bulk(s.out, (Bulk::Swirl, Style::Rainbow), at, Quat::IDENTITY, Vec3::new(around, 4.2, around), ramp(t, 0.0, 10.0) * (1.0 - ramp(t, 80.0, 95.0)), (0, 0.0));
             for (n, color) in RAINBOW.into_iter().enumerate() {
                 for i in 0..4 {
                     let turn = time * 5.0 + n as f32 * TAU / 7.0 - i as f32 * 0.16;
                     let wide = 1.5 + 2.4 * ramp(t, 72.0, 95.0);
                     let up = ramp(t, 0.0, 74.0) * 3.4 - 1.7 + (turn * 0.5).sin() * 0.3;
                     let size = 0.26 * (1.0 - i as f32 * 0.2) * ramp(t, 0.0, 10.0) * (1.0 - ramp(t, 80.0, 95.0));
-                    s.out.push(instance(Ball, at + Vec3::new(turn.cos() * wide, up, turn.sin() * wide), Quat::IDENTITY, Vec3::splat(size), hex(color).extend(1.0), GLOW));
+                    fx::sprite(s.out, at + Vec3::new(turn.cos() * wide, up, turn.sin() * wide), size * 4.0, (hex(color), 1.0), (i.min(1) ^ 1, 0.0, 0.0));
                 }
             }
         }
@@ -1052,7 +1039,7 @@ fn magic(s: &mut Stage, b: &Boss, look: &Look, at: Vec3, time: f32) {
             if (-3.0..14.0).contains(&since) {
                 let turn = heading * Quat::from_rotation_x(-FRAC_PI_2) * Quat::from_rotation_y(0.16);
                 let head = ramp(since, -3.0, 3.0);
-                bow(s, at - Vec3::Y * 0.1, turn, 2.9, [0.2 + 2.7 * ramp(since, 1.0, 14.0), 0.2 + 2.7 * head], 0.9 * (1.0 - ramp(since, 6.0, 14.0)));
+                fx::arc(s.out, at - Vec3::Y * 0.1, turn, 2.9, [0.2 + 2.7 * ramp(since, 1.0, 14.0), 0.2 + 2.7 * head], 0.9 * (1.0 - ramp(since, 6.0, 14.0)));
             }
         }
         act::ARIA => {
@@ -1079,7 +1066,7 @@ fn magic(s: &mut Stage, b: &Boss, look: &Look, at: Vec3, time: f32) {
             for (n, color) in RAINBOW.into_iter().enumerate() {
                 // 방울 속을 도는 일곱 빛깔
                 let turn = Quat::from_rotation_y(time * 1.8 + n as f32 * TAU / 7.0) * Quat::from_rotation_z((time + n as f32).sin() * 0.5);
-                s.out.push(instance(Ball, ball + turn * Vec3::X * 0.75 * grown, turn, Vec3::new(0.16, 0.16, 0.5) * grown, hex(color).extend(1.0), GLOW));
+                fx::sprite(s.out, ball + turn * Vec3::X * 0.75 * grown, 0.8 * grown, (hex(color), 1.0), (0, 0.0, 0.0));
             }
         }
         act::RAINBOW => {
@@ -1088,7 +1075,7 @@ fn magic(s: &mut Stage, b: &Boss, look: &Look, at: Vec3, time: f32) {
             // 두 손을 따라 머리 위로 무지개가 선다. 화면에서 서쪽은 왼쪽이다.
             let drawn = ramp(since, 24.0, 50.0) * PI;
             let arc = if west { [PI, PI - drawn] } else { [0.0, drawn] };
-            bow(s, at - Vec3::Y * 0.4, Quat::IDENTITY, 3.0, arc, 0.95 * (1.0 - ramp(since, 62.0, 84.0)));
+            fx::arc(s.out, at - Vec3::Y * 0.4, Quat::IDENTITY, 3.0, arc, 0.95 * (1.0 - ramp(since, 62.0, 84.0)));
         }
         act::WIND => {
             // 발밑의 시계판

@@ -8,7 +8,7 @@ use std::f32::consts::{PI, TAU};
 
 use crate::forms::{self, pack, tinted};
 use crate::models::{hex, instance, random};
-use crate::render::{ENERGY, Instance, PILLAR, RIBBON, RUNE, SPRITE, TRAIL, VORTEX};
+use crate::render::{ENERGY, Instance, PILLAR, RIBBON, RUNE, SPRITE, TRAIL, VOLUME, VORTEX};
 use crate::shapes::Shape::{self, *};
 
 pub const DANGER: u32 = 0xff3a2c;
@@ -29,6 +29,69 @@ pub fn sprite(out: &mut Vec<Instance>, at: Vec3, size: f32, glow: (Vec3, f32), (
 /// 바닥에 눕힌 그림.
 pub fn floor(out: &mut Vec<Instance>, at: Vec3, wide: f32, glow: (Vec3, f32), (kind, part): (u32, f32)) {
     light(out, Box, at, Quat::IDENTITY, Vec3::new(wide, 0.01, wide), glow, (RUNE, tinted(kind, 0, part)));
+}
+
+/// 부피로 그리는 힘의 종류. 셰이더의 `volume`과 같아야 한다.
+#[derive(Clone, Copy)]
+pub enum Bulk {
+    Twister,
+    /// 바닥을 훑는 물결. 앞은 +x다.
+    Surge,
+    /// x를 따라 뻗은 빛줄기.
+    Beam,
+    /// 날아가는 것. 앞은 -z다.
+    Missile,
+    /// 몸을 감아 도는 바람.
+    Swirl,
+    Cloud,
+}
+
+/// 부피의 결과 빛깔.
+#[derive(Clone, Copy)]
+pub enum Style {
+    Of(Element),
+    Tint(Vec3),
+    Rainbow,
+}
+
+/// `size`는 상자의 크기다. `part`의 뜻은 종류마다 다르다.
+pub fn bulk(out: &mut Vec<Instance>, (kind, style): (Bulk, Style), at: Vec3, rot: Quat, size: Vec3, strength: f32, (seed, part): (u32, f32)) {
+    let kind = kind as u32;
+    let (color, form) = match style {
+        Style::Of(element) => (Vec3::ONE, pack(Some(element), kind, seed, part)),
+        Style::Tint(color) => (color, tinted(kind, seed, part)),
+        Style::Rainbow => (Vec3::ONE, 6 | pack(None, kind, seed, part)),
+    };
+    if size.min_element() > 0.01 {
+        light(out, Box, at, rot, size, (color, strength), (VOLUME, form));
+    }
+}
+
+/// 원소의 덩어리. `size`는 반지름이고 꼬리는 `way`의 반대쪽으로 끌린다. `hollow`가 1이면 가운데가 비어 속의 물건이 보인다.
+pub fn missile(out: &mut Vec<Instance>, style: Style, at: Vec3, way: Vec3, size: f32, (seed, hollow): (u32, f32)) {
+    let way = way.normalize_or(Vec3::NEG_Z);
+    let (wide, long) = (size / 0.3, size / 0.3 * 1.7);
+    bulk(out, (Bulk::Missile, style), at - way * (long - wide) / 2.0, Quat::from_rotation_arc(Vec3::NEG_Z, way), Vec3::new(wide, wide, long), 1.0, (seed, hollow));
+}
+
+/// 두 점을 잇는 빛줄기. 겉의 반지름이 `radius`다.
+pub fn beam(out: &mut Vec<Instance>, from: Vec3, to: Vec3, radius: f32, style: Style, strength: f32) {
+    let way = to - from;
+    let wide = radius * 3.4;
+    bulk(out, (Bulk::Beam, style), (from + to) / 2.0, Quat::from_rotation_arc(Vec3::X, way.normalize_or(Vec3::X)), Vec3::new(way.length(), wide, wide), strength, (0, 0.0));
+}
+
+/// 위험한 것이 지나갈 바닥의 띠. 바닥에 놓인 `from`에서 `way`로 `long`만큼이고 `half`가 맞는 반폭이다. `near`만큼 차오른다.
+pub fn lane(out: &mut Vec<Instance>, from: Vec3, way: Vec3, (long, half): (f32, f32), glow: (Vec3, f32), near: f32) {
+    let turn = Quat::from_rotation_y((-way.z).atan2(way.x));
+    light(out, Box, from + Vec3::Y * 0.055 + turn * Vec3::X * long / 2.0, turn, Vec3::new(long, 0.01, half * 2.0), glow, (RUNE, tinted(8, 0, near)));
+}
+
+/// 한 바퀴가 못 되는 일곱 빛깔의 활. `turn`의 xy면에 서고 `from`에서 `to`까지의 각도만 그린다.
+pub fn arc(out: &mut Vec<Instance>, at: Vec3, turn: Quat, reach: f32, [from, to]: [f32; 2], strength: f32) {
+    let flat = turn * Quat::from_rotation_x(-PI / 2.0);
+    let ends = Vec3::new(from.min(to) / TAU, from.max(to) / TAU, 0.76);
+    light(out, Box, at, flat, Vec3::new(reach * 2.0, 0.01, reach * 2.0), (ends, strength), (RUNE, tinted(9, 0, 0.0)));
 }
 
 pub fn puff(out: &mut Vec<Instance>, at: Vec3, size: f32, color: Vec3, (seed, part): (u32, f32)) {
@@ -112,13 +175,12 @@ pub fn hazard(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, color: Vec3, ground
         HazardKind::Beam if h.way.y > 0.0 => {}
         HazardKind::Beam => {
             let way = h.way * h.reach;
-            let (middle, turn) = (at + way / 2.0, Quat::from_rotation_arc(Vec3::X, way.normalize_or(Vec3::X)));
-            // 다치기 전에는 가는 선이 자리만 알린다. 켜지면 맞는 굵기 그대로다.
+            // 다치기 전에는 가는 선이 겨누고 바닥이 차오른다. 켜지면 맞는 굵기 그대로다.
+            let near = (h.ticks as f32 / h.wait.max(1) as f32).min(1.0);
             let live = h.ticks >= h.wait;
-            let wide = if live { h.size * 2.0 } else { 0.06 + 0.1 * h.ticks as f32 / h.wait.max(1) as f32 };
-            out.push(instance(Box, middle, turn, Vec3::new(way.length(), wide, wide), if live { Vec3::ONE.lerp(color, 0.35) } else { color }.extend(1.0), if live { ENERGY } else { crate::render::GLOW }));
-            // 밑의 바닥에도 줄을 그어 어디에 섰는지 가려낸다.
-            out.push(instance(Box, middle.with_y(ground + 0.04), turn, Vec3::new(way.length(), 0.03, if live { h.size * 2.0 } else { 0.12 }), hex(DANGER).extend(1.0), crate::render::GLOW));
+            lane(out, at.with_y(ground), way, (way.length(), h.size), (hex(DANGER), if live { 0.9 } else { 0.35 + 0.45 * near }), near);
+            let radius = if live { h.size * (1.25 - 0.25 * ((h.ticks - h.wait) as f32 / 6.0).min(1.0)) } else { 0.03 + 0.05 * near };
+            beam(out, at, at + way, radius, Style::Tint(color), if live { 1.0 } else { 0.55 + 0.4 * near });
         }
         HazardKind::Rock => {
             let near = (h.ticks as f32 / h.life as f32).min(1.0);
