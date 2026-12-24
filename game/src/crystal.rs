@@ -16,7 +16,7 @@ use crate::shapes::Shape::*;
 
 pub const THEME: Theme = Theme {
     floor: (STONE, 0x86cabf),
-    wall: (BRICK, 0xd89462),
+    wall: (BRICK, 0xd69c68),
     hedge: (STONE, 0x44908c),
     trim: 0xdab69a,
     cloths: [0x3fc7c0, 0xff4f9a, 0x8f6bff, 0xff8fc0, 0x4cc4e8],
