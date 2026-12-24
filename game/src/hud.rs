@@ -802,7 +802,7 @@ fn credits(ui: &mut Ui, world: &World, seconds: f32, k: f32) {
     let time = format!("걸린 시간 {}   레벨 {}   기절 {}번", clock(world.tick - (seconds / DT).round() as u32), world.party.level, world.faints);
     let lines: [(&str, f32, u32); 17] = [
         (TITLE, 72.0, GOLD),
-        ("성은 다시 떠올랐고, 밤노래는 이제 돌아가며 부른다", 28.0, CREAM),
+        ("성은 다시 하늘에 섰고, 모두가 돌아가며 밤노래를 이었다", 28.0, CREAM),
         (&time, 22.0, CREAM),
         ("", 40.0, CREAM),
         ("모형과 동작", 22.0, GOLD),

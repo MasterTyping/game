@@ -866,7 +866,7 @@ mod tests {
             lines += 1;
         }
         w.talk = None;
-        assert_eq!(lines, 16);
+        assert_eq!(lines, 18);
         wait(&mut w, 60);
         assert!(w.talk.is_none() && !holds_key(&w));
         let halves: Vec<_> = (0..w.level.switches.len()).filter(|&s| w.level.switches[s].group == HALVES).collect();
