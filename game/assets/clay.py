@@ -87,6 +87,21 @@ def smooth(a, b, x):
     return t * t * (3 - 2 * t)
 
 
+def turned(p, at, tilt, shape):
+    """at을 원점으로 삼고 (x, y, z)도 기울인 자리에서 잰다. 게임의 `critters::tilt`와 같은 차례다."""
+    x, y, z = (math.radians(t) for t in tilt)
+    turn = Matrix.Rotation(y, 3, "Y") @ Matrix.Rotation(x, 3, "X") @ Matrix.Rotation(z, 3, "Z")
+    return shape((p - v(*at)) @ np.array(turn, np.float32))
+
+
+def front(field, x, y):
+    """앞에서 (x, y)를 볼 때 처음 닿는 표면의 자리. 입이나 무늬를 얼굴에 붙일 때 쓴다."""
+    z = np.linspace(-1.2, 1.2, 2401, dtype=np.float32)
+    inside = field(np.stack([np.full_like(z, x), np.full_like(z, y), z], 1)) < 0
+    assert inside.any(), f"({x}, {y})에는 표면이 없다"
+    return x, y, float(z[inside.argmax()])
+
+
 class Clay:
     """덩어리를 차례로 붙인다. 색은 표면에 가장 가까운 덩어리를 따른다."""
 

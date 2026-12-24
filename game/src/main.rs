@@ -2,6 +2,7 @@
 
 mod anim;
 mod clock;
+mod critters;
 mod crystal;
 mod dressing;
 mod forms;
@@ -31,6 +32,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anim::{Animator, Cast, Skeleton};
+use critters::Critters;
 use forms::Form;
 use puppet::{Puppet, Stage, Troupe};
 use gilrs::{Axis, Button, EventType, GamepadId, Gilrs};
@@ -111,6 +113,7 @@ struct App {
     /// 보스의 뼈대와, 지금 싸우는 보스의 동작.
     troupe: Troupe,
     puppet: Puppet,
+    critters: Critters,
     /// 두 사람이 입은 원소의 옷.
     forms: [Form; 2],
     /// 시작 화면의 성.
@@ -346,6 +349,7 @@ impl App {
         if self.world.place() != self.place {
             (self.place, self.room) = (self.world.place(), self.world.room());
             self.scenery = models::scenery(&self.world.level, self.room);
+            self.critters.clear();
             self.animators = std::array::from_fn(|i| Animator::new(&self.casts[i]));
             self.forms = std::array::from_fn(|i| Form::wearing(self.world.heroes[i].weapon));
         }
@@ -366,6 +370,10 @@ impl App {
         if !self.world.paused() || talk {
             // 대화하는 동안에도 숨 쉬고 몸짓한다.
             self.puppet.tick(&self.troupe, self.world.level.floor.as_ref().and_then(|f| f.boss.as_ref()), talk);
+        }
+        if self.world.menu.is_none() {
+            // 문을 지나는 어두운 사이에 다음 방의 적을 세워 둔다.
+            self.critters.tick(&self.world);
         }
         // 문으로 걸어 들어가는 동안에는 규칙이 멈춰도 걷는다.
         let paused = self.world.paused() && !self.world.strolling();
@@ -426,7 +434,7 @@ impl App {
         let inset = self.world.window(t).map(|([eye, target], part)| ((eye, target), window_rect(size, part)));
         let time = (self.world.tick as f32 + t) * DT;
         let mut instances = self.scenery.clone();
-        let (actors, mut bones) = models::actors(&self.world, t, self.devices, &self.casts, &self.animators, &self.forms, (&self.troupe, &self.puppet), self.held);
+        let (actors, mut bones) = models::actors(&self.world, t, self.devices, &self.casts, &self.animators, &self.forms, (&self.troupe, &self.puppet), &self.critters, self.held);
         instances.extend(actors);
         if rescued {
             // 대화로 규칙이 멈춰도 공주는 손을 흔든다.
@@ -783,6 +791,11 @@ fn main() {
         before(info);
         report(info);
     }));
+    // 확인용. `--critters=Garden,Run --shot=0`: 기본 적을 가까이서 찍고 끝낸다. 적는 법은 `critters/sheet.rs`에 있다.
+    if let Some(what) = std::env::args().find_map(|a| a.strip_prefix("--critters=").map(str::to_owned)) {
+        let ticks = std::env::args().find_map(|a| a.strip_prefix("--shot=").map(str::to_owned));
+        return critters::sheet::shoot(&what, &ticks.unwrap_or("0".to_owned()));
+    }
     // `--demo`: 두 캐릭터가 자동으로 코스를 달린다.
     let demo = std::env::args().any(|a| a == "--demo");
     let pads = Gilrs::new().inspect_err(|e| eprintln!("패드를 사용할 수 없습니다: {e}")).ok();
@@ -810,6 +823,7 @@ fn main() {
         animators: std::array::from_fn(|i| Animator::new(&casts[i])),
         troupe: Troupe::load(),
         puppet: Puppet::default(),
+        critters: Critters::load(),
         casts,
         // `--wand`로 시작하면 갈아입는 모습부터 보여 준다.
         forms: if wand.is_some() { Default::default() } else { std::array::from_fn(|i| Form::wearing(world.heroes[i].weapon)) },

@@ -7,12 +7,13 @@ use sim::castle::{self, Blade, Floor, Place};
 use sim::story::{Scene, Speaker};
 use sim::sign::Prize;
 use sim::rpg::{Element, FAN, HOPPER, Skill, Ware};
-use sim::level::{Ball as Orb, Block, Bramble, Enemy, EnemyKind, Hook, Lesson, Level, Look, SwitchKind};
+use sim::level::{Ball as Orb, Block, Bramble, Enemy, Hook, Lesson, Level, Look, SwitchKind};
 use sim::{DT, FLIP_TICKS, Player, RADIUS, STOMP_HIT, STOMP_TICKS, World};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::{Device, clock, crystal, dressing, forms, fx, garden, heart, queen, rooms};
 use crate::anim::{Animator, Cast, FILM, FILM_RISE, RING};
+use crate::critters::Critters;
 use crate::forms::{Body, Form};
 use crate::puppet::{Puppet, Stage, Troupe};
 use crate::render::{BUBBLE, CLIFF, CRYSTAL, ENERGY, GLOW, GRASS, Instance, PILLAR, PLAIN, RUNE, SKY, SPRITE, STONE, TERRAIN, WOOD};
@@ -51,13 +52,6 @@ impl<'a> Rig<'a> {
 
     pub fn part(&mut self, shape: Shape, offset: [f32; 3], size: [f32; 3], color: u32) {
         self.turned(shape, offset.into(), Quat::IDENTITY, size.into(), hex(color));
-    }
-
-    /// 좌우 대칭인 부품 한 쌍.
-    pub fn pair(&mut self, shape: Shape, offset: [f32; 3], size: [f32; 3], color: u32) {
-        let [x, y, z] = offset;
-        self.part(shape, [x, y, z], size, color);
-        self.part(shape, [-x, y, z], size, color);
     }
 }
 
@@ -1138,6 +1132,7 @@ pub fn actors(
     animators: &[Animator; 2],
     forms: &[Form; 2],
     (troupe, puppet): (&Troupe, &Puppet),
+    critters: &Critters,
     held: Option<(u32, u32)>,
 ) -> (Vec<Instance>, Vec<Mat4>) {
     let mut out = vec![];
@@ -1177,14 +1172,7 @@ pub fn actors(
         hints(&mut out, world, world.party.has(Ware::Lens), time);
     }
     fruits(&mut out, world, time);
-    for e in world.level.enemies.iter().filter(|e| e.alive) {
-        let pos = e.prev_pos.lerp(e.pos, t);
-        shadow(&mut out, world, pos, 1.1);
-        match e.kind {
-            EnemyKind::Chaser => mushroom(&mut out, pos, heading(&world.level, pos), time, false),
-            EnemyKind::Spiky => urchin(&mut out, pos, time),
-        }
-    }
+    critters.draw(&mut Stage { out: &mut out, bones: &mut bones }, world, t);
     for e in world.level.enemies.iter().filter(|e| e.nest) {
         // 다시 나오는 적의 바구니
         let mut rig = Rig::new(&mut out, e.home - Vec3::Y * 0.6, Quat::IDENTITY);
@@ -1194,9 +1182,6 @@ pub fn actors(
         }
     }
     let balls = || world.level.enemies.iter().filter_map(|e| Some((e, e.ball.as_ref()?)));
-    for (e, ball) in balls() {
-        sleeper(&mut out, world, e, ball, t);
-    }
     let players = || world.players.iter().enumerate().filter_map(|(i, p)| Some((i, p.as_ref()?)));
     let mut rings = [None; 2];
     for (i, p) in players() {
@@ -1525,7 +1510,7 @@ fn puzzles(out: &mut Vec<Instance>, world: &World, t: f32) {
 }
 
 /// 3D 점프의 착지점을 읽을 수 있게 발밑에 그림자를 둔다.
-fn shadow(out: &mut Vec<Instance>, world: &World, pos: Vec3, size: f32) {
+pub(crate) fn shadow(out: &mut Vec<Instance>, world: &World, pos: Vec3, size: f32) {
     if let Some(ground) = world.level.ground_below(pos) {
         let size = size * (1.0 - ground.dist * 0.04).max(0.4);
         let at = pos - Vec3::Y * ground.dist + ground.normal * 0.03;
@@ -1533,20 +1518,6 @@ fn shadow(out: &mut Vec<Instance>, world: &World, pos: Vec3, size: f32) {
         // 풀과 돌의 무늬가 비치게 옅게 깐다.
         out.push(instance(Cylinder, at, rot, Vec3::new(size, 0.02, size), hex(0x1c1a30).extend(0.32), PLAIN));
     }
-}
-
-/// 공 안에서 함께 구르며 자는 적. 막보다 먼저 그린다.
-fn sleeper(out: &mut Vec<Instance>, world: &World, e: &Enemy, ball: &Orb, t: f32) {
-    let time = (world.tick as f32 + t) * DT;
-    let pos = e.prev_pos.lerp(e.pos, t);
-    shadow(out, world, pos, 1.5);
-    let first = out.len();
-    match e.kind {
-        EnemyKind::Chaser => mushroom(out, Vec3::ZERO, Quat::IDENTITY, time * 0.25, true),
-        EnemyKind::Spiky => urchin(out, Vec3::ZERO, 0.0),
-    }
-    let place = Mat4::from_scale_rotation_translation(Vec3::splat(0.78), ball.prev_turn.slerp(ball.turn, t), pos + Vec3::Y * FILM_RISE);
-    out[first..].iter_mut().for_each(|i| i.model = place * i.model);
 }
 
 /// 공을 감싼 비누막. 터지기 전에는 출렁인다.
@@ -1566,24 +1537,6 @@ fn film(out: &mut Vec<Instance>, e: &Enemy, ball: &Orb, t: f32, time: f32) {
         let at = turn * Quat::from_rotation_y(i as f32 * 2.4) * Vec3::new((1.0 - up * up).sqrt(), up, 0.0);
         out.push(instance(Ball, middle + at * soft * (FILM - 0.04), Quat::IDENTITY, Vec3::splat(0.1), hex(WHITE).extend(0.7), GLOW));
     }
-}
-
-/// 밟아도 되는 적: 넓고 폭신한 갓
-fn mushroom(out: &mut Vec<Instance>, pos: Vec3, rot: Quat, time: f32, asleep: bool) {
-    let tall = 1.0 + (time * 9.0).sin() * 0.05;
-    let mut rig = Rig::new(out, pos - Vec3::Y * 0.6, rot);
-    rig.turned(Mushroom, Vec3::ZERO, Quat::IDENTITY, Vec3::new(1.0 / tall.sqrt(), tall, 1.0 / tall.sqrt()), Vec3::ONE);
-    // 플레이어는 코스 뒤쪽에서 오므로 얼굴은 +Z를 본다.
-    if asleep {
-        return rig.pair(Ball, [0.14, 0.42 * tall, 0.34], [0.19, 0.045, 0.09], DARK);
-    }
-    rig.pair(Ball, [0.13, 0.42 * tall, 0.33], [0.13, 0.2, 0.09], DARK);
-    rig.pair(Ball, [0.11, 0.47 * tall, 0.375], [0.05, 0.06, 0.03], WHITE);
-}
-
-/// 밟으면 안 되는 적: 사방으로 뻗은 가시
-fn urchin(out: &mut Vec<Instance>, pos: Vec3, time: f32) {
-    out.push(instance(Urchin, pos, Quat::from_rotation_y(time * 1.5), Vec3::ONE, Vec4::ONE, PLAIN));
 }
 
 /// 1P와 2P. 구르거나 활공하면 고양이와 새로 변신한다. 모형과 뼈대는 `assets/heroes.py`가 만든다.

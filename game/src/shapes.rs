@@ -79,6 +79,23 @@ pub enum Shape {
     ThiefArmor,
     /// 꼬마 구름
     Cloud,
+    /// 기본 적. 발밑이 -0.6이고, 저마다의 뼈대를 따른다. 정원, 태엽 탑, 수정 온실, 심장의 차례로 넷씩이다.
+    Nature,
+    FreshWater,
+    Electricity,
+    Energy,
+    WarmFire,
+    Steam,
+    WildFire,
+    Magma,
+    SeaWater,
+    Sand,
+    Ice,
+    Mineral,
+    Air,
+    Earth,
+    Storm,
+    Fog,
     /// 원점에서 도는 바람개비. 앞은 -z다.
     Pinwheel,
     WindKey,
@@ -87,9 +104,6 @@ pub enum Shape {
     Crown,
     HandMirror,
     ThiefWheel,
-    /// 원점은 바닥이고 +z를 본다.
-    Mushroom,
-    Urchin,
     /// 이를 뺀 반지름이 1인 흰 톱니바퀴. z축으로 돈다.
     Gear,
     /// 이의 끝이 반지름 1.06인 톱니. z축으로 돈다.
@@ -216,15 +230,20 @@ pub const TOAD: &[u8] = include_bytes!("../assets/toad.glb");
 pub const QUEEN: &[u8] = include_bytes!("../assets/queen.glb");
 pub const THIEF: &[u8] = include_bytes!("../assets/thief.glb");
 pub const CLOUD: &[u8] = include_bytes!("../assets/cloud.glb");
-const BOSSES: [(Shape, &str); 18] = [
+/// 기본 적의 모형과 뼈대. 층마다 GLB 하나고, 차례는 `critters::Species`와 같다.
+pub const CRITTERS: [(&[u8], [(Shape, &str); 4]); 4] = [
+    (include_bytes!("../assets/critters/garden.glb"), [(Shape::Nature, "Nature"), (Shape::FreshWater, "FreshWater"), (Shape::Electricity, "Electricity"), (Shape::Energy, "Energy")]),
+    (include_bytes!("../assets/critters/clock.glb"), [(Shape::WarmFire, "WarmFire"), (Shape::Steam, "Steam"), (Shape::WildFire, "WildFire"), (Shape::Magma, "Magma")]),
+    (include_bytes!("../assets/critters/crystal.glb"), [(Shape::SeaWater, "SeaWater"), (Shape::Sand, "Sand"), (Shape::Ice, "Ice"), (Shape::Mineral, "Mineral")]),
+    (include_bytes!("../assets/critters/heart.glb"), [(Shape::Air, "Air"), (Shape::Earth, "Earth"), (Shape::Storm, "Storm"), (Shape::Fog, "Fog")]),
+];
+const BOSSES: [(Shape, &str); 16] = [
     (Shape::Pinwheel, "Pinwheel"),
     (Shape::WindKey, "WindKey"),
     (Shape::Petal, "Petal"),
     (Shape::Crown, "Crown"),
     (Shape::HandMirror, "HandMirror"),
     (Shape::ThiefWheel, "ThiefWheel"),
-    (Shape::Mushroom, "Mushroom"),
-    (Shape::Urchin, "Urchin"),
     (Shape::Gear, "Gear"),
     (Shape::Saw, "Saw"),
     (Shape::Bush, "Bush"),
@@ -358,6 +377,9 @@ pub fn build() -> Meshes {
     for (shape, name, glb) in ACTORS {
         ranges.extend(load(&mut vertices, &mut textures, glb, &[(shape, name)]));
     }
+    for (glb, parts) in &CRITTERS {
+        ranges.extend(load(&mut vertices, &mut textures, glb, parts));
+    }
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/bosses.glb"), &BOSSES));
     for (glb, parts) in &DRESSING {
         ranges.extend(load(&mut vertices, &mut textures, glb, parts));
@@ -484,7 +506,7 @@ mod tests {
         let Meshes { vertices, ranges, textures } = build();
         assert_eq!(ranges.len(), Shape::ToyPile as usize + 1);
         assert!(vertices.iter().all(|v| (v.layer as usize) < textures.len()));
-        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).enumerate() {
+        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).enumerate() {
             assert_eq!(shape as usize, ALL.len() + i);
             let part = &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize];
             assert!(!part.is_empty() && part.len() % 3 == 0);

@@ -1,4 +1,4 @@
-"""보스가 쓰는 물건과 아리 공주, 일반 적, 모리, 톱니바퀴와 식물 같은 소품의 모형을 만든다.
+"""보스가 쓰는 물건과 아리 공주, 모리, 톱니바퀴와 식물 같은 소품의 모형을 만든다.
 
 blender --background --factory-startup --python-exit-code 1 --python game/assets/bosses.py -- \
     game/assets/bosses.glb [미리보기.png]
@@ -94,35 +94,6 @@ def thief_wheel(k):
         k.add(tube(p, [(0, 0, 0), (1.25 * math.cos(t), 1.25 * math.sin(t), 0)], [0.13, 0.1]), brass, 0.12)
         k.add(ball(p, (1.36 * math.cos(t), 1.36 * math.sin(t), -0.14), 0.15), 0xF7D27A)
     k.add(ball(p, (0, 0, 0), (0.6, 0.6, 0.42)), 0x5E5866, 0.05)
-
-
-# ---- 일반 적
-
-def mushroom(k):
-    """원점은 바닥이고 얼굴은 +z를 본다."""
-    p = k.p
-    k.add(tube(p, [(0, 0.12, 0), (0, 0.35, 0), (0, 0.75, 0)], [0.33, 0.35, 0.3]), k.mix(0xC9A878, 0xF6E6C6, 0.2, 0.3))
-    for s in (-1, 1):
-        k.add(ball(p, (s * 0.2, 0.06, 0.08), (0.28, 0.2, 0.38)), k.mix(0x7E5A34, 0xB98A58, 0.15), 0.04)
-        k.paint(0.6 * smooth(0.1, 0.03, np.linalg.norm(p - v(s * 0.24, 0.33, 0.26), axis=1)), 0xE8806A)
-    r = np.hypot(p[:, 0], p[:, 2])
-    cap = np.maximum(ball(p, (0, 0.72, 0), (1.62, 1.15, 1.62)), 0.66 - p[:, 1] - 0.05 * np.sin(np.arctan2(p[:, 2], p[:, 0]) * 5) - 0.1 * r)
-    k.add(cap, k.mix(0x5E2F86, 0xA562CC, 0.25), 0.05)
-    k.paint(smooth(0.02, -0.02, p[:, 1] - 0.66) * (r > 0.33) * (0.6 + 0.4 * np.sin(np.arctan2(p[:, 2], p[:, 0]) * 36)), 0xE2C49A)
-    for x, z, size in ((0.45, 0.3, 0.32), (-0.4, 0.38, 0.28), (0.02, -0.5, 0.34), (0.05, 0.05, 0.3), (-0.55, -0.2, 0.22), (0.55, -0.25, 0.2), (0.05, 0.6, 0.2)):
-        y = 0.72 + 0.575 * math.sqrt(max(0, 1 - (x * x + z * z) / 0.656))
-        k.add(ball(p, (x, y - 0.02, z), (size, size * 0.6, size)), k.mix(0xD9C6A8, 0xFFF6E2, 0.1), 0.02)
-
-
-def urchin(k):
-    p = k.p
-    k.add(ball(p, (0, 0, 0), 0.86) + 0.012 * noise(p, 0.06), k.mix(0x2A2140, 0x5C4A7E, 0.15))
-    for i in range(22):
-        y = 1 - (i + 0.5) / 11
-        a, flat = i * 2.399963, math.sqrt(1 - y * y)
-        way = v(math.cos(a) * flat, y, math.sin(a) * flat)
-        far = p @ way
-        k.add(tube(p, [way * 0.32, way * 0.8], [0.13, 0.012]), rgb(0x54203A) + (rgb(0xF0604A) - rgb(0x54203A)) * smooth(0.42, 0.74, far)[:, None], 0.05)
 
 
 # ---- 소품. 회색인 것은 게임에서 색을 입힌다.
@@ -394,8 +365,6 @@ PARTS = [
     ("Crown", crown, (-0.9, -0.55, -0.9), (0.9, 0.85, 0.9), 0.013, 5000),
     ("HandMirror", hand_mirror, (-0.8, -0.6, -0.5), (0.8, 1.4, 0.5), 0.013, 3000),
     ("ThiefWheel", thief_wheel, (-2.15, -2.15, -0.6), (2.15, 2.15, 0.6), 0.024, 6000),
-    ("Mushroom", mushroom, (-1.2, -0.4, -1.2), (1.2, 1.7, 1.2), 0.02, 4500),
-    ("Urchin", urchin, (-1.2, -1.2, -1.2), (1.2, 1.2, 1.2), 0.018, 5000),
     ("Gear", gear, (-1.3, -1.3, -0.4), (1.3, 1.3, 0.4), 0.018, 4000),
     ("Saw", saw, (-1.2, -1.2, -0.4), (1.2, 1.2, 0.4), 0.014, 4000),
     ("Bush", bush, (-0.75, -0.75, -0.75), (0.75, 0.75, 0.75), 0.018, 360),
