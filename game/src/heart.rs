@@ -3,7 +3,9 @@
 use glam::{Mat4, Quat, Vec3};
 use sim::boss::{Boss, Prop};
 use sim::camera::{LENS, Pose};
-use sim::castle::{DEPTH, Floor, Place, WALL_HEIGHT};
+use sim::arena::Stage as Ground;
+use sim::castle::Place;
+use sim::heart::isles::CENTER;
 use sim::heart::layout::{ARENA, COURT, EYE, HALL, INVERT, MEMORY, OLD, RING, SHAFT, WAY};
 use sim::heart::{MARBLE_BEAT, MARBLE_WARN, SLASH_HALF, act, wind_up};
 use sim::level::{Level, Look};
@@ -17,6 +19,8 @@ use crate::{ari, forms, fx, models};
 use crate::puppet::{Stage, Troupe};
 use crate::render::{BRICK, BUBBLE, CLIFF, CRYSTAL, ENERGY, GLOW, Instance, PLAIN, STONE};
 use crate::shapes::Shape::*;
+
+pub mod isles;
 
 pub const THEME: Theme = Theme {
     floor: (STONE, 0x9c90b8),
@@ -87,26 +91,27 @@ const GLOBES: [(Vec3, f32); 42] = [
     globe(WAY + 306.0, 6.0, -15.0, 5.0),
     globe(WAY + 366.0, 5.0, -13.5, 4.6),
     globe(WAY + 412.0, 6.0, -14.0, 4.4),
-    globe(ARENA + 4.0, 5.4, -13.5, 4.2),
-    globe(ARENA + 23.0, 5.4, -13.5, 4.2),
+    globe(ARENA + 8.0, 7.0, 32.0, 5.0),
+    globe(ARENA + 90.0, 9.0, 22.0, 6.0),
 ];
 
 const fn globe(x: f32, y: f32, z: f32, size: f32) -> (Vec3, f32) {
     (Vec3::new(x, y, z), size)
 }
 
-/// 무대 뒤에 뜬 커다란 유리구슬. 아리 공주가 갇혀 있다.
-const CORE: Vec3 = Vec3::new(ARENA + 13.5, 5.2, -17.5);
+/// 섬들의 한가운데에 뜬 커다란 유리구슬. 아리 공주가 갇혀 있다.
+const CORE: Vec3 = Vec3::new(CENTER.x, 6.0, CENTER.z);
 const ELEMENTS: [Element; 4] = [Element::Earth, Element::Wind, Element::Fire, Element::Water];
-/// 엔딩에서 공주와 꼬마 구름이 서는 옥좌 무대의 자리. 창턱 위라 아무도 밟을 수 없어 길을 막지 않는다.
-const FREED: Vec3 = Vec3::new(sim::throne::ARENA + 20.2, 0.89, -7.5);
-const FRIEND: Vec3 = Vec3::new(sim::throne::ARENA + 18.0, 2.1, -7.7);
+/// 엔딩에서 공주와 꼬마 구름이 서는 자리와 보는 눈. 왕관 지붕의 북쪽 끝이다.
+const STEP: Vec3 = Vec3::new(sim::throne::spire::CENTER.x, sim::throne::spire::ROOF, sim::throne::spire::CENTER.z - 20.0);
+const FREED: Vec3 = Vec3::new(STEP.x + 1.2, STEP.y, STEP.z);
+const FRIEND: Vec3 = Vec3::new(STEP.x - 1.0, STEP.y + 1.2, STEP.z - 0.2);
 
 pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     let floor = level.floor.as_ref().expect("성의 층이다");
     dress(out, level, &THEME);
     // 방마다 하늘을 두를 남북의 끝과, 하늘의 띠를 위아래로 늘리는 배율
-    let skies = [([-8.0, 8.0], 1.0), ([-64.0, 12.0], 1.0), ([-3.0, 5.0], 1.0), ([-6.0, 6.0], 1.0), ([-34.0, 34.0], 1.0), ([-7.0, 7.0], 1.0), ([-26.0, 26.0], 7.0), ([-8.0, 8.0], 1.0), ([-7.0, 7.0], 1.0)];
+    let skies = [([-8.0, 8.0], 1.0), ([-64.0, 12.0], 1.0), ([-3.0, 5.0], 1.0), ([-6.0, 6.0], 1.0), ([-34.0, 34.0], 1.0), ([-7.0, 7.0], 1.0), ([-26.0, 26.0], 7.0), ([-8.0, 8.0], 1.0), ([-46.0, 46.0], 1.0)];
     for (room, (deep, tall)) in skies.into_iter().enumerate() {
         storm(out, room as u32, floor.span(room), deep, tall);
     }
@@ -119,7 +124,8 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     invert(out);
     memory(out);
     way(out);
-    arena(out, floor);
+    nest(out);
+    isles::decor(out);
 }
 
 /// 떠 있는 바닥의 금테와 모퉁이의 등불, 허공 쪽 벼랑의 윗면.
@@ -355,32 +361,6 @@ fn way(out: &mut Vec<Instance>) {
     }
 }
 
-/// 보스 무대의 창턱과 들보, 매달린 수정등.
-fn arena(out: &mut Vec<Instance>, floor: &Floor) {
-    let [west, east] = floor.span(8);
-    let (middle, length) = ((west + east) / 2.0, east - west);
-    rail(out, [west, east], 7.5, 4.0);
-    let mut rig = Rig::new(out, Vec3::ZERO, Quat::IDENTITY);
-    rig.part(Box, [middle, 0.84, -7.5], [length, 0.1, 1.2], GOLD);
-    rig.part(Box, [middle, WALL_HEIGHT - 0.95, -7.45], [length, 0.14, 1.2], GOLD);
-    for i in 0..(length / 6.5) as u32 {
-        let x = west + 4.0 + i as f32 * 6.5;
-        let drop = 0.9 + random(i + 40) * 1.4;
-        rig.material = PLAIN;
-        rig.part(Cylinder, [x, WALL_HEIGHT - 1.0 - drop / 2.0, -7.2], [0.07, drop, 0.07], GOLD);
-        rig.material = CRYSTAL;
-        rig.turned(Rock, Vec3::new(x, WALL_HEIGHT - 1.3 - drop, -7.2), Quat::IDENTITY, Vec3::new(0.45, 0.9, 0.45), hex(WIND));
-    }
-    nest(out);
-    posts(out, [west, east], &THEME);
-}
-
-/// 보스 무대의 들보를 받치는 두 기둥. 양옆의 벽은 낮게만 그린다.
-pub fn posts(out: &mut Vec<Instance>, sides: [f32; 2], theme: &Theme) {
-    let mut rig = Rig { material: STONE, ..Rig::new(out, Vec3::ZERO, Quat::IDENTITY) };
-    sides.into_iter().for_each(|x| rig.part(Box, [x, WALL_HEIGHT / 2.0 - 0.45, -7.5], [1.0, WALL_HEIGHT - 0.9, 1.0], theme.wall.1));
-}
-
 /// 유리구슬을 받치는 금빛 받침. 바위가 떠받친다.
 fn cradle(out: &mut Vec<Instance>, at: Vec3, size: f32) {
     let mut rig = Rig::new(out, at - Vec3::Y * size * 0.5, Quat::IDENTITY);
@@ -405,27 +385,27 @@ fn lanes(out: &mut Vec<Instance>) {
     }
 }
 
-/// 무대 뒤에 떠 있는 꼬마의 방. 의자는 여럿인데 앉을 사람이 없다.
+/// 구슬 밑에 떠 있는 꼬마의 방. 의자는 여럿인데 앉을 사람이 없다. 고리가 놓이면 그 구멍으로 내려다보인다.
 fn nest(out: &mut Vec<Instance>) {
-    let mut rig = Rig { material: CLIFF, ..Rig::new(out, CORE.with_y(-0.4), Quat::IDENTITY) };
-    rig.turned(Cone, Vec3::NEG_Y * 4.0, Quat::from_rotation_x(PI), Vec3::new(17.0, 8.0, 9.0), hex(0xb8a4c8));
+    let mut rig = Rig { material: CLIFF, ..Rig::new(out, CORE.with_y(-3.2), Quat::IDENTITY) };
+    rig.turned(Cone, Vec3::NEG_Y * 5.0, Quat::from_rotation_x(PI), Vec3::new(10.0, 10.0, 10.0), hex(0xb8a4c8));
     rig.material = STONE;
-    rig.part(Cylinder, [0.0, 0.0, 0.0], [17.4, 0.6, 9.4], 0x7d6c88);
+    rig.part(Cylinder, [0.0, 0.0, 0.0], [10.4, 0.6, 10.4], 0x7d6c88);
     rig.material = PLAIN;
-    rig.part(Cylinder, [-5.4, 0.9, 2.2], [2.2, 0.16, 2.2], 0xf6d9a8);
-    rig.part(Cylinder, [-5.4, 0.55, 2.2], [0.3, 0.7, 0.3], 0x8a5a34);
-    for (x, color) in [(-6.0, 0xf0596a), (-5.4, 0x2fb5d8), (-4.8, GOLD)] {
-        rig.part(Cylinder, [x, 1.1, 2.4], [0.34, 0.3, 0.34], color);
+    rig.part(Cylinder, [0.0, 0.9, 2.6], [2.2, 0.16, 2.2], 0xf6d9a8);
+    rig.part(Cylinder, [0.0, 0.55, 2.6], [0.3, 0.7, 0.3], 0x8a5a34);
+    for (x, color) in [(-0.6, 0xf0596a), (0.0, 0x2fb5d8), (0.6, GOLD)] {
+        rig.part(Cylinder, [x, 1.1, 2.8], [0.34, 0.3, 0.34], color);
     }
-    for (x, z, turn) in [(-7.2, 1.8, 1.9), (-3.6, 1.8, -1.9), (5.4, 2.2, -2.6)] {
+    for (x, z, turn) in [(-2.2, 2.6, 1.9), (2.2, 2.6, -1.9), (0.0, -3.0, 0.2)] {
         rig.turned(Armchair, Vec3::new(x, 0.3, z), Quat::from_rotation_y(turn), Vec3::splat(1.5), Vec3::ONE);
     }
     // 정원에서 주워 온 바람개비
-    for (x, tall, color) in [(3.4, 2.6, 0xff7f6a), (7.0, 2.0, 0x6fd08a), (-1.9, 1.7, 0xffd84a)] {
-        rig.part(Cylinder, [x, 0.3 + tall / 2.0, 3.2], [0.1, tall, 0.1], WHITE);
+    for (x, tall, color) in [(-3.4, 2.6, 0xff7f6a), (3.6, 2.0, 0x6fd08a), (-1.9, 1.7, 0xffd84a)] {
+        rig.part(Cylinder, [x, 0.3 + tall / 2.0, -1.6], [0.1, tall, 0.1], WHITE);
         for i in 0..4 {
             let turn = Quat::from_rotation_z(i as f32 * FRAC_PI_2 + x);
-            rig.turned(Cone, Vec3::new(x, 0.3 + tall, 3.35) + turn * Vec3::Y * 0.36, turn, Vec3::new(0.5, 0.7, 0.1), hex(if i % 2 == 0 { color } else { WHITE }));
+            rig.turned(Cone, Vec3::new(x, 0.3 + tall, -1.45) + turn * Vec3::Y * 0.36, turn, Vec3::new(0.5, 0.7, 0.1), hex(if i % 2 == 0 { color } else { WHITE }));
         }
     }
 }
@@ -451,13 +431,14 @@ pub fn alive(s: &mut Stage, troupe: &Troupe, time: f32, beaten: bool, free: bool
     let age = time % 3.7;
     if age < 0.22 {
         // 층이 길어 26m마다 하나씩 친다. 다른 방의 것은 그리지 않는다.
-        for k in 0..(ARENA / 26.0) as u32 + 2 {
+        for k in 0..(ARENA / 26.0) as u32 + 5 {
             let mut at = Vec3::new(random(turn * 9 + k) * 20.0 + k as f32 * 26.0, 19.0, 0.0);
             // 방의 북쪽 끝보다 뒤에 친다.
             at.z = match at.x {
                 HALL..SHAFT => -86.0,
                 RING..MEMORY => -58.0,
                 EYE..WAY => -50.0,
+                ARENA.. => -70.0,
                 _ => -32.0,
             };
             for i in 0..5 {
@@ -475,19 +456,19 @@ pub fn alive(s: &mut Stage, troupe: &Troupe, time: f32, beaten: bool, free: bool
 }
 
 /// 구한 뒤의 눈과 바라보는 곳. 대화 상자 위로 둘의 얼굴이 보이게 낮은 곳을 본다.
-pub const ENDING_VIEW: Pose = Pose { eye: Vec3::new(sim::throne::ARENA + 19.0, 3.0, 0.2), target: Vec3::new(sim::throne::ARENA + 19.0, 1.3, -7.5), lens: LENS };
+pub const ENDING_VIEW: Pose = Pose { eye: Vec3::new(STEP.x, STEP.y + 2.1, STEP.z + 7.7), target: Vec3::new(STEP.x, STEP.y + 0.4, STEP.z), lens: LENS };
 
 /// 맑게 갠 하늘 앞의 공주와 꼬마 구름. `glad`가 아니면 둘 다 웃음을 거두고 손을 모은다.
 pub fn ending(s: &mut Stage, troupe: &Troupe, time: f32, glad: bool) {
-    let mut rig = Rig { material: GLOW, ..Rig::new(s.out, Vec3::ZERO, Quat::IDENTITY) };
+    let mut rig = Rig { material: GLOW, ..Rig::new(s.out, FREED + Vec3::Z * 7.5, Quat::IDENTITY) };
     // 폭풍을 가리는 새벽하늘. 위로 갈수록 푸르다.
     let mut low = -30.0;
     for (high, color) in [(0.0, 0xffe3c2), (3.0, 0xffd6c4), (6.0, 0xf3d3e2), (9.0, 0xcfd8f6), (13.0, 0xa9d2f7), (40.0, 0x86c1f2)] {
-        rig.part(Box, [FREED.x, (low + high) / 2.0, -23.0], [120.0, high - low, 0.4], color);
+        rig.part(Box, [0.0, (low + high) / 2.0, -23.0], [120.0, high - low, 0.4], color);
         low = high;
     }
     for i in 0..14 {
-        let x = FREED.x - 26.0 + ((i as f32 * 3.9 + time * 0.25) % 52.0);
+        let x = -26.0 + ((i as f32 * 3.9 + time * 0.25) % 52.0);
         let y = -2.5 + random(i + 9000) * 3.0 + if i % 3 == 0 { 7.0 } else { 0.0 };
         let size = 3.5 + random(i + 9100) * 3.0;
         rig.part(Ball, [x, y, -21.5], [size, size * 0.36, 1.2], WHITE);
@@ -577,7 +558,7 @@ fn lights(out: &mut Vec<Instance>, at: Vec3, reach: f32, size: f32, time: f32) {
 }
 
 /// 도둑이 곧 할 일을 바닥과 공중에 미리 보여 준다. 띠의 너비가 맞는 너비다.
-pub fn omen(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
+pub fn omen(out: &mut Vec<Instance>, b: &Boss, ground: &Ground, at: Vec3, time: f32) {
     if b.hp <= 0.0 || b.dazed > 0 {
         return;
     }
@@ -594,15 +575,15 @@ pub fn omen(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
                 let left = 1.0 - (t - act::SWAP) as f32 / (act::SLASH - act::SWAP) as f32;
                 let turn = Quat::from_rotation_arc(Vec3::NEG_Z, (at - b.mark).with_y(0.0).normalize_or(Vec3::NEG_Z));
                 out.push(instance(Thief, b.mark, turn, Vec3::ONE, hex(0x8a5fe0).extend(0.5 * left), BUBBLE));
-                lane(out, b, at + b.facing * 1.5, 40.0, SLASH_HALF, 1.0 - left);
+                lane(out, b, ground, at + b.facing * 1.5, 40.0, SLASH_HALF, 1.0 - left);
             }
         }
         act::DIVE if b.ticks < act::LUNGE * b.level && b.ticks % act::LUNGE < act::CROUCH => {
-            lane(out, b, at, 12.0 + b.radius, b.radius, (b.ticks % act::LUNGE) as f32 / act::CROUCH as f32);
+            lane(out, b, ground, at, 12.0 + b.radius, b.radius, (b.ticks % act::LUNGE) as f32 / act::CROUCH as f32);
         }
         // 속임수에는 띠가 없다. 띠가 보이면 진짜다.
         act::RUSH if (wind_up(b) + 1..=wind_up(b) + act::WIND_UP).contains(&b.ticks) => {
-            lane(out, b, at, at.distance(b.mark) + b.radius, b.radius, (b.ticks - wind_up(b)) as f32 / act::WIND_UP as f32);
+            lane(out, b, ground, at, at.distance(b.mark) + b.radius, b.radius, (b.ticks - wind_up(b)) as f32 / act::WIND_UP as f32);
         }
         act::KITE => whirl(out, at - Vec3::Y * 1.2, 2.0, 10, time * 8.0, WIND),
         act::STORM => {
@@ -620,11 +601,10 @@ pub fn omen(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
 }
 
 /// `from`에서 보스가 보는 쪽으로 지나갈 바닥의 띠. 무대 밖은 그리지 않는다. `near`는 지나갈 때가 가까운 정도다.
-pub(crate) fn lane(out: &mut Vec<Instance>, b: &Boss, from: Vec3, long: f32, half: f32, near: f32) {
-    let edge = |at: f32, way: f32, wall: f32| if way.abs() < 0.01 { f32::INFINITY } else { (wall * way.signum() - at) / way };
-    let long = long.min(edge(from.z, b.facing.z, DEPTH)).min(edge(from.x - b.home.x, b.facing.x, if b.facing.x > 0.0 { 10.0 } else { 17.0 })).max(0.0);
+pub(crate) fn lane(out: &mut Vec<Instance>, b: &Boss, ground: &Ground, from: Vec3, long: f32, half: f32, near: f32) {
+    let long = (0..(long * 2.0) as u32).map(|n| n as f32 / 2.0).take_while(|&n| ground.holds(from + b.facing * n, 0.0)).last().unwrap_or(0.0);
     let turn = Quat::from_rotation_arc(Vec3::X, b.facing);
-    let middle = (from + b.facing * long / 2.0).with_y(0.05);
+    let middle = (from + b.facing * long / 2.0).with_y(ground.ground() + 0.05);
     out.push(instance(Box, middle, turn, Vec3::new(long, 0.02, half * 2.0), hex(0xff4d6d).extend(0.2 + 0.3 * near), GLOW));
     for side in [-1.0, 1.0] {
         out.push(instance(Box, middle + turn * Vec3::Z * side * (half - 0.05), turn, Vec3::new(long, 0.05, 0.1), hex(0xff4d6d).extend(1.0), GLOW));

@@ -6,7 +6,7 @@ mod clock;
 mod crystal;
 mod garden;
 pub mod gothic;
-mod heart;
+pub(crate) mod heart;
 mod throne;
 
 use glam::{Quat, Vec3};

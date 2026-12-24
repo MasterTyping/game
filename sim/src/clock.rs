@@ -130,9 +130,9 @@ pub const LASH: f32 = 9.5;
 const SWINGS: [(u32, u32, f32); 3] = [(3, 70, 8.0), (4, 60, 9.0), (6, 58, 10.0)];
 const TICK: u32 = 45;
 /// 긴 바늘과 짧은 바늘이 초당 도는 각도, 도는 틱. 바늘의 길이와 알리는 틱.
-const HANDS: [(f32, f32, u32); 3] = [(1.2, 0.8, 360), (1.3, -0.8, 400), (1.5, -1.0, 420)];
+pub(crate) const HANDS: [(f32, f32, u32); 3] = [(1.2, 0.8, 360), (1.3, -0.8, 400), (1.5, -1.0, 420)];
 const HAND: (f32, f32) = (10.0, 5.0);
-const HAND_WAIT: u32 = 48;
+pub(crate) const HAND_WAIT: u32 = 48;
 /// 떨어진 폭탄이 터지기까지의 틱과, 튕겨 보냈을 때의 피해.
 pub const FUSE: u32 = 240;
 pub(crate) const BOMB: f32 = 0.7;
@@ -388,11 +388,6 @@ pub(crate) fn perform(b: &Boss, a: &mut Arena, l: Layer) -> bool {
         }
         _ => true,
     }
-}
-
-/// 톱니 셋을 서 있는 길부터, 양쪽 벽에서 번갈아 내보낸다.
-pub(crate) fn gears(b: &Boss, a: &mut Arena, prey: Vec3) {
-    roll_out(a, prey, Layer { act: act::GEARS, level: 1, ticks: b.ticks }, b.round);
 }
 
 fn gear_count(level: u32) -> u32 {

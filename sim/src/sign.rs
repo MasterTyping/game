@@ -97,7 +97,7 @@ impl World {
         self.level.floor_mut().sign = Some(sign);
     }
 
-    /// 보스 방에 사람이 있으면 가까운 사람의 3 m(비좁으면 6 m) 옆 위에 나타난다. 그래도 자리가 없으면 보스가 있던 자리다.
+    /// 보스 방에 사람이 있으면 가까운 사람의 3 m(비좁으면 6 m) 옆 위에 나타난다. 그래도 자리가 없으면 보스가 있던 자리고, 거기도 비었으면 사람이 선 자리다.
     fn drop_sign(&mut self) -> Option<Sign> {
         let floor = self.level.floor.as_ref()?;
         let boss = floor.boss.as_ref()?;
@@ -119,7 +119,7 @@ impl World {
             let spots = (0..8).filter_map(|n| foot(from + glam::Quat::from_rotation_y(n as f32 * std::f32::consts::FRAC_PI_4) * Vec3::X * reach));
             spots.filter(flat).filter(clear).min_by(|a, b| near(a).total_cmp(&near(b)))
         };
-        let spot = around(3.0).or_else(|| around(6.0)).or_else(|| foot(home)).unwrap_or(home);
+        let spot = around(3.0).or_else(|| around(6.0)).or_else(|| foot(home)).or_else(|| foot(from))?;
         let pos = spot + Vec3::Y * HIGH;
         self.notify(Event::Whistle, pos);
         Some(Sign { pos, prev_pos: pos, foot: spot.y, rise: 0.0, ticks: 0, hits: 0, prize: self.prize(0), hit_at: 0, last: None, relay: 0 })
@@ -139,8 +139,16 @@ mod tests {
         (0..players).for_each(|i| w.join(i));
         let floor = w.level.floor_mut();
         let boss = floor.boss.as_mut().unwrap();
-        (boss.awake, boss.hp) = (true, 0.0);
-        let high = boss.home + Vec3::Y * 4.0;
+        (boss.awake, boss.hp) = (floor.stage.fields.is_empty(), 0.0);
+        // 옮겨 다니는 무대는 마지막 자리에서 이긴다. 섬들이 다 놓인 뒤다.
+        let last = floor.stage.field(floor.stage.rest.saturating_sub(1)).map(|f| (f.mid, f.start()));
+        if let Some((mid, _)) = last {
+            boss.home = mid + Vec3::Y * floor.stage.hover;
+            boss.pos = boss.home;
+            w.step([Input::default(); 2]);
+            w.level.floor_mut().sign = None;
+        }
+        let high = last.map_or(w.level.floor_mut().boss.as_ref().unwrap().home, |l| l.1) + Vec3::Y * 4.0;
         let ground = high - Vec3::Y * w.level.ground_below(high).unwrap().dist;
         for (i, p) in w.players.iter_mut().flatten().enumerate() {
             p.pos = ground + Vec3::new(0.0, RADIUS, i as f32 * 1.5);
@@ -200,7 +208,7 @@ mod tests {
             assert!((sign.pos - at).with_y(0.0).length() < 3.1, "{place:?} {} {at}", sign.pos);
 
             let mut w = won(place, 1);
-            let end = w.level.at(w.level.length() - 1.0);
+            let end = w.level.floor_mut().stage.gate.unwrap_or(w.level.at(w.level.length() - 1.0));
             let p = w.players[0].as_mut().unwrap();
             p.pos = end + Vec3::Y * RADIUS;
             (p.prev_pos, p.safe) = (p.pos, p.pos);

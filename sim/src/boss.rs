@@ -2,8 +2,8 @@
 
 use glam::{Quat, Vec2, Vec3};
 
-use crate::arena::Stage;
-use crate::castle::Place;
+use crate::arena::{Shape, Stage};
+use crate::castle::{Floor, Place};
 use crate::rpg::{Element, Event};
 use crate::story::Scene;
 use crate::{DT, Input, Player, RADIUS, Special, World, clock, crystal, garden, heart, throne};
@@ -222,6 +222,8 @@ pub enum HazardKind {
     Wave,
     /// 떠도는 회오리. `wait`틱 동안 제자리에서 자란 뒤 `way`로 간다. 뛰어서는 넘지 못한다.
     Twister,
+    /// `pos`를 가운데로 반쪽이 `size`인 네모난 바닥이 달아오르다가 `wait`틱 뒤에 탄다. 뛰어서 넘을 수 있다.
+    Flame,
 }
 
 /// 보스가 만든 위험한 것.
@@ -279,8 +281,15 @@ impl Hazard {
             HazardKind::Beam => self.ticks >= self.wait && self.gap(p).length() < self.size + RADIUS * 0.6,
             HazardKind::Wave => self.gap(p).with_y(0.0).length() < RING_WIDTH && p.y - self.pos.y < RING_HEIGHT,
             HazardKind::Rock => flat < self.size + RADIUS * 0.6 && (p.y - self.pos.y - self.height()).abs() < self.size + RADIUS,
+            HazardKind::Flame => self.ticks >= self.wait && self.tile(p) < RADIUS * 0.6 && p.y - self.pos.y < RING_HEIGHT,
             HazardKind::Twister => self.ticks >= self.wait && flat < self.size + RADIUS * 0.6 && p.y - self.pos.y < TWISTER_HEIGHT,
         }
+    }
+
+    /// 타는 바닥의 가장자리에서 `p`까지. 안에 있으면 0보다 작다.
+    pub(crate) fn tile(&self, p: Vec3) -> f32 {
+        let to = (p - self.pos).abs();
+        to.x.max(to.z) - self.size
     }
 
     /// 빛줄기나 물결의 가장 가까운 곳에서 `p`까지.
@@ -403,6 +412,19 @@ impl Arena<'_> {
         if let Some(h) = self.hazards.last_mut() {
             (h.way, h.wait) = (way, wait);
         }
+    }
+
+    /// `at`을 가운데로 반쪽이 `half`인 바닥이 `wait`틱 뒤에 타기 시작해 `life`틱에 꺼진다.
+    pub fn flame(&mut self, at: Vec3, half: f32, wait: u32, life: u32) {
+        self.add(HazardKind::Flame, at.with_y(0.0), Vec3::ZERO, half, 0.0, life);
+        if let Some(h) = self.hazards.last_mut() {
+            h.wait = wait;
+        }
+    }
+
+    /// 싸우는 사람이 모두 지금 자리에 올라섰는지.
+    pub fn gathered(&self) -> bool {
+        self.prey.iter().all(|&p| p.y.abs() < 4.0 && self.stage.holds(p, 0.5))
     }
 
     /// `wait`틱 뒤 `at`에 떨어진다.
@@ -568,6 +590,18 @@ impl Boss {
     }
 }
 
+/// 보스와 보스가 만든 것을 다른 좌표로 옮긴다. `at`은 자리를, `way`는 방향을 바꾼다.
+fn shift(b: &mut Boss, floor: &mut Floor, at: impl Fn(Vec3) -> Vec3, way: impl Fn(Vec3) -> Vec3) {
+    [&mut b.home, &mut b.pos, &mut b.prev_pos, &mut b.mark].into_iter().for_each(|p| *p = at(*p));
+    b.facing = way(b.facing);
+    for h in &mut floor.hazards {
+        (h.pos, h.prev_pos, h.vel, h.way) = (at(h.pos), at(h.prev_pos), way(h.vel), way(h.way));
+    }
+    for p in &mut floor.props {
+        (p.pos, p.prev_pos, p.vel) = (at(p.pos), at(p.prev_pos), way(p.vel));
+    }
+}
+
 impl World {
     /// 확인용. 이 층의 능력을 모두 배운 채 보스의 방에서 시작한다. `phase`단계(0부터) 직전까지 깎아 둔다.
     pub fn face_boss(&mut self, phase: usize) {
@@ -585,6 +619,10 @@ impl World {
         let west = floor.span(room)[0];
         if let Some(last) = floor.camps.last_mut().filter(|_| floor.stage.center.is_none()) {
             *last = Vec3::new(west + 1.5, 0.0, 2.0);
+        }
+        // 옮겨 다니는 무대에서는 그 단계의 자리에서 시작한다.
+        if let Some((last, at)) = floor.camps.last_mut().zip(floor.stage.field(phase.max(1) as u32 - 1).filter(|_| phase > 0)) {
+            *last = at.start();
         }
         floor.camp = floor.camps.len().checked_sub(1);
     }
@@ -620,7 +658,9 @@ impl World {
         let active = || self.players.iter().enumerate().filter_map(|(i, p)| Some((i, p.as_ref().filter(|p| p.active())?)));
         // 문에서 떨어진 다음에 시작한다. 시작한 뒤에는 문 앞도 안전하지 않다.
         let door = if boss.awake { 0.0 } else if floor.stage.center.is_some() { 6.0 } else { 2.0 };
-        let prey: Vec<Vec3> = active().map(|(_, p)| p.pos).filter(|p| p.x > west + door && p.x < east).collect();
+        let first = floor.stage.field(boss.phase).filter(|_| !boss.awake);
+        // 옮겨 다니는 무대에서는 첫 자리에 올라서야 시작한다.
+        let prey: Vec<Vec3> = active().map(|(_, p)| p.pos).filter(|&p| first.map_or(p.x > west + door && p.x < east, |f| f.holds(p))).collect();
         let mut woke = false;
         let mut touched = vec![];
         let mut smashed = false;
@@ -639,8 +679,10 @@ impl World {
             let below = boss.turns().iter().filter(|&&t| boss.hp <= boss.max * t).count() as u32;
             if below > boss.phase {
                 let form = boss.form();
+                // 자리를 옮길 때도 앞의 것을 치운다.
+                let moved = floor.stage.field(below).is_some_and(|f| !f.phases.contains(&boss.phase));
                 (boss.phase, boss.beat) = (below, 0);
-                if boss.form() > form {
+                if boss.form() > form || moved {
                     // 앞에서 만든 것을 치우고 새로 시작한다.
                     (boss.guard, boss.dazed, boss.shield) = (false, 0, TURN_TICKS);
                     boss.fly(0.0);
@@ -649,7 +691,7 @@ impl World {
                     floor.hazards.clear();
                     floor.props.clear();
                     floor.stage.phase = boss.phase;
-                    changed = true;
+                    changed = boss.form() > form;
                 }
             }
             if boss.beat == 0 {
@@ -661,7 +703,22 @@ impl World {
                 boss.ticks = 0;
             }
             boss.dazed = boss.dazed.saturating_sub(1);
-            let mut arena = Arena { prey, hazards: &mut floor.hazards, props: &mut floor.props, solo, push: Vec3::ZERO, west, east, stage: &floor.stage };
+            // 옮겨 다니는 무대에서는 지금 자리의 가운데에서 잰 좌표로 싸운다.
+            let field = floor.stage.field(boss.phase).map(|f| (f.mid, f.rot(), f.local(&floor.stage.posts)));
+            let mut prey = prey;
+            let (mut west, mut east) = (west, east);
+            if let Some((mid, rot, stage)) = &field {
+                boss.home = *mid + Vec3::Y * floor.stage.hover;
+                let back = rot.inverse();
+                prey.iter_mut().for_each(|p| *p = back * (*p - *mid));
+                shift(&mut boss, floor, |p| back * (p - *mid), |v| back * v);
+                (west, east) = match stage.plots[0].shape {
+                    Shape::Round { radius, .. } => (-radius, radius),
+                    Shape::Box(half) => (-half.x, half.x),
+                };
+            }
+            let stage = field.as_ref().map_or(&floor.stage, |f| &f.2);
+            let mut arena = Arena { prey, hazards: &mut floor.hazards, props: &mut floor.props, solo, push: Vec3::ZERO, west, east, stage };
             if boss.dazed == 0 {
                 boss.ticks += 1;
             }
@@ -681,6 +738,9 @@ impl World {
             }
             broke = boss.dazed > dazed;
             push = arena.push;
+            if let Some((mid, rot, _)) = &field {
+                shift(&mut boss, floor, |p| *mid + *rot * p, |v| *rot * v);
+            }
             for (i, p) in active().filter(|(_, p)| p.pos.distance(boss.pos) < boss.radius + RADIUS) {
                 if p.dash > 0 && p.special == Special::Glide {
                     continue;
@@ -1000,6 +1060,16 @@ impl World {
     }
 }
 
+/// 길을 따라 다음 자리로 가는 자동 입력. 앞이 비었거나 막혔으면 뛴다.
+pub(crate) fn travel(w: &World, i: usize, goal: Vec3) -> Input {
+    let Some(p) = &w.players[i] else { return Input::default() };
+    let wish = ((goal - p.pos).with_y(0.0) * 0.6).clamp_length_max(1.0);
+    let ahead = p.pos + wish * 1.2;
+    let jump = p.ground.is_none() && p.vel.y > 0.0 || w.level.ground_below(ahead + Vec3::Y * 2.0).is_none_or(|g| !(1.4..4.0).contains(&g.dist));
+    let camera = w.cameras[i];
+    Input { stick: Vec2::new(wish.dot(camera.right()), wish.dot(camera.heading)), jump, ..Default::default() }
+}
+
 /// 보스와 싸우는 자동 입력. 보스와 다른 방에 있으면 `None`.
 pub(crate) fn fight(w: &World, i: usize, boss: &Boss) -> Option<Input> {
     let (p, floor) = (w.players[i].as_ref()?, w.level.floor.as_ref()?);
@@ -1019,6 +1089,9 @@ pub(crate) fn fight(w: &World, i: usize, boss: &Boss) -> Option<Input> {
     } else {
         ahead * 0.12
     };
+    if let Some(goal) = floor.stage.guide(p.pos) {
+        return Some(travel(w, i, goal));
+    }
     let mut jump = false;
     let helped = match boss.kind {
         Place::Throne => throne::aid(w, i, boss),
@@ -1093,6 +1166,55 @@ pub(crate) mod tests {
         w
     }
 
+    /// `phase`단계의 자리에서 막 `act`를 시작한 세상. 사람들은 다치지 않고 서쪽에 서 있다. 옮겨 다니는 무대의 것이다.
+    pub(crate) fn staged(place: Place, phase: u32, (act, level): (u32, u32), who: &[usize]) -> World {
+        let mut w = arena(place, 0, who);
+        let b = w.level.floor_mut().boss.as_mut().unwrap();
+        (b.phase, b.hp) = (phase, b.max * (1.0 - phase as f32 / 10.0));
+        for i in 0..2 {
+            let at = spot(&w, Vec3::new(-8.0, 0.5, 4.0 - 2.0 * i as f32));
+            if let Some(p) = &mut w.players[i] {
+                (p.pos, p.safe, p.invulnerable) = (at, at, 10000);
+            }
+        }
+        w.step([Input::default(); 2]);
+        let at = spot(&w, Vec3::new(8.0, w.level.floor.as_ref().unwrap().stage.hover, 0.0));
+        let b = w.level.floor_mut().boss.as_mut().unwrap();
+        assert!(b.awake);
+        (b.pos, b.prev_pos, b.beat, b.shield) = (at, at, 1, 0);
+        b.act(act);
+        b.level = level;
+        w
+    }
+
+    fn field(w: &World) -> &crate::arena::Field {
+        let floor = w.level.floor.as_ref().unwrap();
+        floor.stage.field(floor.boss.as_ref().unwrap().phase).unwrap()
+    }
+
+    /// 싸우는 자리의 가운데에서 잰 좌표를 세상의 좌표로 옮긴다.
+    pub(crate) fn spot(w: &World, at: Vec3) -> Vec3 {
+        field(w).mid + field(w).rot() * at
+    }
+
+    pub(crate) fn inside(w: &World, at: Vec3) -> Vec3 {
+        field(w).rot().inverse() * (at - field(w).mid)
+    }
+
+    /// `x`가 여러 곳인 자리 가운데 땅이 있는 곳.
+    pub(crate) fn footing(w: &World) -> Vec<Vec3> {
+        (-3..=3).map(|n| spot(w, Vec3::new(n as f32 * 4.2, 0.5, 1.0))).filter(|&at| field(w).holds(at)).collect()
+    }
+
+    /// 다음 자리로 옮겨 갈 사람을 바로 데려다 놓는다.
+    pub(crate) fn carry(w: &mut World) {
+        let at = field(w).start() + Vec3::Y * 0.5;
+        if !field(w).holds(w.players[0].as_ref().unwrap().pos) {
+            let p = w.players[0].as_mut().unwrap();
+            (p.pos, p.prev_pos, p.vel) = (at, at, Vec3::ZERO);
+        }
+    }
+
     /// 자동 입력끼리 붙인 싸움. (걸린 초, 맞은 횟수, 쓰러진 횟수)
     fn duel(place: Place, who: &[usize]) -> (f32, u32, u32) {
         let mut w = arena(place, 0, who);
@@ -1162,9 +1284,9 @@ pub(crate) mod tests {
         // 무대를 덮는 칸의 수. 땅이 없는 칸은 늘 막혀 있다.
         let floor = Level::of(place).floor.unwrap();
         let [low, high] = floor.span(floor.room(floor.boss.as_ref().unwrap().home));
-        let (columns, rows, north) = if floor.stage.center.is_some() { (((high - low) / CELL) as usize, ((high - low) / CELL) as usize, (low - high) / 2.0) } else { (53, 25, -6.0) };
-        let cells = columns * rows;
+        let (mut columns, mut rows, north) = if floor.stage.center.is_some() { (((high - low) / CELL) as usize, ((high - low) / CELL) as usize, (low - high) / 2.0) } else { (53, 25, -6.0) };
         for phase in 0..10 {
+            let mut high = 0.0;
             let mut w = arena(place, 0, &[0]);
             let floor = w.level.floor_mut();
             // 옛 무대는 방 사이의 가운데부터 센다.
@@ -1173,13 +1295,25 @@ pub(crate) mod tests {
             (b.phase, b.hp) = (phase as u32, b.max * (0.999 - phase as f32 / 10.0));
             // 숨을 고르는 동작에서 시작한다.
             b.act(1);
-            if let Some(center) = floor.stage.center {
+            // 단계마다 자리가 다른 무대는 그 자리만 덮는다.
+            let (mut west, mut north) = (west, north);
+            if let Some(field) = floor.stage.field(phase as u32) {
+                let half = match field.shape {
+                    Shape::Round { radius, .. } => Vec2::splat(radius),
+                    Shape::Box(half) if field.turn == 0.0 => half,
+                    Shape::Box(half) => Vec2::new(half.y, half.x),
+                };
+                (columns, rows) = ((half.x * 2.0 / CELL) as usize, (half.y * 2.0 / CELL) as usize);
+                (west, north, high) = (field.mid.x - half.x - 0.25, field.mid.z - half.y + 0.25, field.mid.y);
+                w.players[0].as_mut().unwrap().pos = field.start() + Vec3::Y * RADIUS;
+            } else if let Some(center) = floor.stage.center {
                 // 땅이 무너지는 예고는 따로 재므로 늘 남는 안쪽에서 시작한다.
                 w.players[0].as_mut().unwrap().pos = center + Vec3::new(-9.0, RADIUS, 6.0);
             }
+            let cells = columns * rows;
             // 길마다 태어난 틱과 갈 수 있는 자리
             let mut runs: Vec<(u32, Vec<bool>)> = vec![];
-            let at = |n: usize| Vec3::new(west + 0.5 + (n % columns) as f32 * CELL, 0.5, (n / columns) as f32 * CELL + north);
+            let at = |n: usize| Vec3::new(west + 0.5 + (n % columns) as f32 * CELL, high + 0.5, (n / columns) as f32 * CELL + north);
             for tick in 0..60 * 40 {
                 let b = w.level.floor_mut().boss.as_mut().unwrap();
                 (b.phase, b.hp) = (phase as u32, b.max * (0.999 - phase as f32 / 10.0));

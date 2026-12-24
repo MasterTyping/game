@@ -476,7 +476,7 @@ fn tall(shape: Shape) -> f32 {
 }
 
 /// 빛나는 것에는 빛무리를, 단지에는 유리를 씌운다.
-pub(super) fn put(out: &mut Vec<Instance>, shape: Shape, at: Vec3, turn: Quat, size: f32) {
+pub(crate) fn put(out: &mut Vec<Instance>, shape: Shape, at: Vec3, turn: Quat, size: f32) {
     prop(out, shape, at, turn, size);
     match shape {
         Candelabra => {

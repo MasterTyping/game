@@ -163,7 +163,14 @@ pub(crate) fn build(place: Place, saved: Option<&Floor>, linked: bool, party: &P
         floor.camp = s.camp;
         floor.signed = s.signed;
         if let Some(boss) = floor.boss.as_mut().filter(|_| !s.boss) {
-            (boss.awake, boss.hp) = (true, 0.0);
+            boss.hp = 0.0;
+            // 옮겨 다니는 무대에서는 앞 자리로 가는 길이 사라졌으므로 이긴 자리에서 이어 한다. 잠든 채면 땅이 곧바로 놓인다.
+            let won = floor.stage.rest.checked_sub(1).and_then(|n| floor.stage.field(n)).map(|f| f.start());
+            boss.awake = won.is_none();
+            if let Some((last, at)) = floor.camps.last_mut().zip(won) {
+                *last = at;
+                floor.camp = Some(floor.camps.len() - 1);
+            }
         }
         level.enemies.iter_mut().zip(&s.alive).for_each(|(e, &alive)| e.alive = alive);
         level.enemies.iter_mut().zip(&s.paid).for_each(|(e, &paid)| e.paid = paid);

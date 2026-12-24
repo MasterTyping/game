@@ -565,13 +565,16 @@ fn passages(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
 /// 가까운 바람 그물에 떠도는 나뭇잎. 자리마다 작은 소용돌이가 돈다.
 fn nets(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
     const STEP: f32 = 3.5;
+    // 섬 사이가 다 허공인 무대에서 멀리까지 그리면 화면이 온통 나뭇잎이다.
+    let reach = if floor.stage.fields.is_empty() { 32.0 } else { 15.0 };
     for net in floor.nets.iter().filter(|n| n.group.is_none_or(|g| world.level.group_on(g, world.tick))) {
         let wide = net.high - net.low;
         let count = (wide / STEP).ceil().max(Vec2::ONE);
         for n in 0..(count.x * count.y) as u32 {
             let cell = (Vec2::new((n % count.x as u32) as f32, (n / count.x as u32) as f32) + 0.5) * wide / count;
             let middle = Vec3::new(net.low.x + cell.x, net.top, net.low.y + cell.y);
-            if !world.players.iter().flatten().any(|p| (p.pos - middle).with_y(0.0).length() < 32.0) {
+            // 여러 높이에 그물을 친 곳에서는 저를 받을 것만 보인다.
+            if !world.players.iter().flatten().any(|p| (p.pos - middle).with_y(0.0).length() < reach && (-3.0..15.0).contains(&(p.pos.y - net.top))) {
                 continue;
             }
             let mut rig = Rig { material: GLOW, ..Rig::new(out, middle, Quat::IDENTITY) };
@@ -677,11 +680,11 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
     for h in &floor.hazards {
         let at = h.prev_pos.lerp(h.pos, t);
         // 노래의 음표는 어느 모습에서나 음표이고, 오는 줄마다 빛깔이 다르다.
-        let song = floor.place == Place::Throne && h.kind == HazardKind::Orb && h.vel.z == 0.0;
+        let song = floor.place == Place::Throne && h.kind == HazardKind::Orb && h.wait > 0;
         let look = if song { Danger::Note } else { look };
-        let lane = (h.pos.z / sim::throne::NOTE_GAP + 3.0).round().clamp(0.0, 6.0) as usize;
+        let lane = h.wait.clamp(1, 7) as usize - 1;
         let color = if look == Danger::Note && h.kind == HazardKind::Orb { throne::RAINBOW[lane] } else { color };
-        fx::hazard(out, h, at, hex(color));
+        fx::hazard(out, h, at, hex(color), floor.stage.ground());
         match h.kind {
             HazardKind::Orb => orb(out, h, at, look, color, time),
             HazardKind::Ring => wave(out, h, at, look, color),
@@ -689,6 +692,7 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
             HazardKind::Beam if h.way.y > 0.0 => crystal::spear(out, h, at),
             HazardKind::Beam => {}
             HazardKind::Wave => swell(out, h, at, look, color),
+            HazardKind::Flame => heart::isles::flame(out, h, time),
             HazardKind::Twister => garden::twister(out, h, at, time),
             HazardKind::Rock => {
                 let high = Vec3::Y * h.height();
@@ -728,8 +732,8 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
             Place::Garden if boss.hp > 0.0 => garden::omen(out, boss, at, time),
             Place::Clock => clock::omen(out, boss, at, time),
             Place::Crystal => crystal::omen(out, boss, at, time),
-            Place::Heart => heart::omen(out, boss, at, time),
-            Place::Throne => throne::omen(out, boss, at, time),
+            Place::Heart => heart::omen(out, boss, &floor.stage, at, time),
+            Place::Throne => throne::omen(out, boss, &floor.stage, at, time),
             _ => {}
         }
         puppet.draw(troupe, &mut Stage { out, bones }, boss, t, time);
@@ -1045,8 +1049,11 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
         }
     }
 
-    if floor.place == Place::Garden {
-        garden::hill::scene(out, world, time);
+    match floor.place {
+        Place::Garden => garden::hill::scene(out, world, time),
+        Place::Heart => heart::isles::scene(out, world, time),
+        Place::Throne => throne::spire::scene(out, world, time),
+        _ => {}
     }
     for wind in &floor.winds {
         let mut rig = Rig::new(out, wind.pos, Quat::IDENTITY);
@@ -1066,7 +1073,9 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
     }
     // 보스를 이겨야 열리는 출구
     if !matches!(floor.place, Place::Hub | Place::Shop) && floor.last.is_none() && floor.boss.as_ref().is_none_or(|b| b.hp <= 0.0) {
-        portal(out, world.level.at(world.level.length() - 1.0), Quat::IDENTITY, hex(0xfff2a0), time);
+        // 옮겨 다니는 무대는 마지막 자리에 문이 선다. 가운데에서 바깥을 보고 들어간다.
+        let (foot, turn) = floor.stage.gate.map_or((world.level.at(world.level.length() - 1.0), Quat::IDENTITY), |at| (at, facing(Vec3::X)));
+        portal(out, foot, turn, hex(0xfff2a0), time);
     }
     for door in floor.doors.iter().filter(|d| world.level.shown(d)) {
         let open = door.to.open(&world.party);

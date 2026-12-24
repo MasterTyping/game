@@ -4,9 +4,9 @@
 
 use glam::{Quat, Vec2, Vec3};
 
-use crate::boss::Boss;
+use super::isles;
 use crate::camera::{BEHIND, FALL as DIVE, FOLLOW, FRONT, ORBIT, Pose, Shot, TILTED, View, Way};
-use crate::castle::{Blade, DEPTH, DOOR_HEIGHT, Drop, Floor, HEDGE, Place, WALL_HEIGHT, Wind};
+use crate::castle::{Blade, DEPTH, DOOR_HEIGHT, Drop, HEDGE, Place, WALL_HEIGHT, Wind};
 use crate::level::{Block, EnemyKind, Gate, Hook, Level, Look, Switch, SwitchKind};
 use crate::rooms::{bell, slide};
 use crate::rpg::{Element, Ware};
@@ -30,7 +30,7 @@ pub(super) const SPANS: [[f32; 2]; 9] = [
     [MEMORY, MEMORY + 125.0],
     [EYE, EYE + 52.0],
     [WAY, WAY + 430.0],
-    [ARENA, ARENA + 27.0],
+    [ARENA, ARENA + isles::WIDE],
 ];
 /// 태엽 다리, 두 탑, 두 갈래 길은 예전 층의 x에 이만큼을 더한 자리다.
 pub const OLD: f32 = MEMORY - 3.0;
@@ -83,7 +83,7 @@ pub(super) const MEET: usize = 12;
 pub(super) const LAMP: [Vec3; 3] = [Vec3::new(HALL + 6.6, 2.4, 0.0), Vec3::new(HALL + 117.4, 2.4, 0.0), Vec3::new(HALL + 62.0, CLIFF + 2.4, -59.4)];
 
 pub(crate) fn level() -> Level {
-    let mut l = Level::rooms(Place::Heart, &SPANS, ARENA + 23.0);
+    let mut l = Level::rooms(Place::Heart, &SPANS, isles::EXIT);
     let v = Vec3::new;
     court(&mut l);
     hall(&mut l);
@@ -93,7 +93,7 @@ pub(crate) fn level() -> Level {
     memory(&mut l);
     eye(&mut l);
     way(&mut l);
-    arena(&mut l);
+    isles::build(&mut l);
     for (from, to, group) in [
         ((v(COURT + 29.0, TERRACE, -6.9), Vec3::Z), (v(HALL + 70.5, 0.0, -9.0), Vec3::Z), Some(YARD)),
         ((v(HALL + 53.5, 0.0, -9.0), Vec3::Z), (v(SHAFT + 8.0, 0.0, -2.0), Vec3::Z), Some(LAMPS)),
@@ -102,7 +102,7 @@ pub(crate) fn level() -> Level {
         ((v(RING + 34.0, 0.0, -32.6), Vec3::Z), (v(MEMORY + 5.0, 0.0, -5.6), Vec3::Z), Some(MEET)),
         ((v(OLD + 125.0, 0.0, -5.6), Vec3::Z), (v(EYE + 5.0, TOP, 16.0), Vec3::Z), None),
         ((v(EYE + 6.0, 0.0, -7.0), Vec3::NEG_Z), (v(WAY + 5.0, 0.0, -6.6), Vec3::Z), None),
-        ((v(WAY + 427.6, 0.0, 0.0), Vec3::NEG_X), (v(ARENA + 1.0, 0.0, 0.0), Vec3::X), None),
+        ((v(WAY + 427.6, 0.0, 0.0), Vec3::NEG_X), (isles::DOOR, Vec3::X), None),
     ] {
         l.passage([from, to], None, group);
     }
@@ -828,19 +828,4 @@ fn way(l: &mut Level) {
     l.zone(v(253.5, -20.0, north), high(312.0), View::Chase { way: Way::Line(Vec3::X), shot: Shot { back: 10.0, up: 8.0, aim: 0.0, ..BEHIND } });
     l.zone(low(186.0), high(253.5), View::side(Vec3::NEG_Z, Vec3::ZERO));
     l.zone(low(-1.0), high(431.0), dash);
-}
-
-/// 원소 도둑의 무대. 북쪽 벽을 헐고 들보만 남겨 폭풍이 보인다.
-fn arena(l: &mut Level) {
-    let v = |x: f32, y: f32, z: f32| Vec3::new(ARENA + x, y, z);
-    let [west, east] = SPANS[8];
-    let depth = [-DEPTH, DEPTH];
-    l.ground(SPANS[8], depth);
-    l.fence(SPANS[8], depth, [WALL_HEIGHT, WALL_HEIGHT, HEDGE, HEDGE]);
-    l.sides_low(SPANS[8]);
-    l.wall(Vec3::new(west, WALL_HEIGHT - 0.9, -DEPTH - 1.0), Vec3::new(east, WALL_HEIGHT, -DEPTH), Look::Prop);
-    l.add_fruit(v(4.0, 0.8, 5.5), true);
-    l.add_fruit(v(24.0, 0.8, -5.5), true);
-    let floor = l.floor_mut();
-    *floor = Floor { boss: Some(Boss::new(Place::Heart, v(17.0, 1.9, 0.0), 1.5, 5100.0)), ..floor.clone() };
 }

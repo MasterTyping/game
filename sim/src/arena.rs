@@ -6,6 +6,7 @@ use std::ops::Range;
 
 use glam::{Quat, Vec2, Vec3};
 
+use crate::camera::View;
 use crate::castle::DEPTH;
 use crate::level::{Block, Level, Look};
 use crate::{DT, RADIUS, World};
@@ -64,6 +65,49 @@ impl Plot {
     }
 }
 
+/// 단계마다 싸우는 자리. 보스와 공격은 이 자리의 가운데에서 잰 좌표로 움직이므로 어디에 어떤 높이로 떠 있어도 된다.
+#[derive(Clone, Debug)]
+pub struct Field {
+    pub phases: Range<u32>,
+    /// 윗면의 가운데.
+    pub mid: Vec3,
+    /// 안에서 잰 x가 향하는 쪽(라디안). 네모는 90도씩만 돈다.
+    pub turn: f32,
+    pub shape: Shape,
+    /// 땅에 선 사람을 떠미는 속도. 기둥 뒤에는 닿지 않는다.
+    pub flow: Vec3,
+    /// 없으면 둘레를 도는 화면이다.
+    pub view: Option<View>,
+    /// 앞 자리에서 오는 길들. 가까운 길을 따라간다.
+    pub paths: Vec<Vec<Vec3>>,
+}
+
+impl Field {
+    pub(crate) fn rot(&self) -> Quat {
+        Quat::from_rotation_y(self.turn)
+    }
+
+    /// 가운데가 0인 좌표로 본 무대.
+    pub(crate) fn local(&self, posts: &[(Vec3, f32)]) -> Stage {
+        let back = self.rot().inverse();
+        let center = matches!(self.shape, Shape::Round { .. }).then_some(Vec3::ZERO);
+        let plots = vec![Plot { top: Vec3::ZERO, shape: self.shape, phases: ALWAYS }];
+        Stage { center, plots, posts: posts.iter().map(|&(at, radius)| (back * (at - self.mid), radius)).collect(), ..Stage::default() }
+    }
+
+    /// 길이 닿는 끝에서 안쪽으로 들어온 자리.
+    pub(crate) fn start(&self) -> Vec3 {
+        let from = self.paths.first().and_then(|p| p.last()).copied().unwrap_or(self.mid);
+        self.mid + self.rot() * self.local(&[]).land(self.rot().inverse() * (from - self.mid), 3.0)
+    }
+
+    /// 이 자리에 올라섰는지.
+    pub(crate) fn holds(&self, p: Vec3) -> bool {
+        let at = self.rot().inverse() * (p - self.mid);
+        at.y.abs() < 4.0 && self.local(&[]).holds(at, 0.5)
+    }
+}
+
 /// 함께 움직이는 상자들. 제 단계가 아니면 닿지 않고 `away`만큼 옮겨 간 모습만 보인다. 무대의 가운데를 초당 `turn`만큼 돈다.
 #[derive(Clone, Debug)]
 pub struct Piece {
@@ -72,6 +116,8 @@ pub struct Piece {
     pub phases: Range<u32>,
     away: Vec3,
     turn: f32,
+    /// 도는 가운데. 없으면 무대의 가운데다.
+    pub(crate) hub: Option<Vec3>,
     /// 단계가 바뀐 뒤 늦게 움직이기 시작하는 틱.
     late: u32,
     /// 바뀐 뒤의 틱.
@@ -131,6 +177,14 @@ pub struct Stage {
     /// 단계마다의 물 높이와 지금 높이. 물은 1m 넘게 잠긴 사람을 띄운다.
     pub tide: Vec<(Range<u32>, f32)>,
     pub water: Option<f32>,
+    /// 단계마다 옮겨 다니는 무대의 자리들.
+    pub fields: Vec<Field>,
+    /// 이긴 뒤의 단계.
+    pub rest: u32,
+    /// 자리의 바닥에서 보스가 떠 있는 높이.
+    pub hover: f32,
+    /// 나가는 문의 자리. 없으면 길의 끝이다.
+    pub gate: Option<Vec3>,
     /// 지금 단계.
     pub phase: u32,
 }
@@ -164,6 +218,52 @@ impl Stage {
             let along = to.dot(dir);
             (0.0..LEE).contains(&along) && (to - dir * along).length() < radius + 0.4
         })
+    }
+
+    /// 지금 싸우는 자리의 높이. 바닥의 표시를 그릴 때 본다.
+    pub fn ground(&self) -> f32 {
+        self.field(self.phase).map_or(0.0, |f| f.mid.y)
+    }
+
+    pub fn field(&self, phase: u32) -> Option<&Field> {
+        self.fields.iter().find(|f| f.phases.contains(&phase))
+    }
+
+    /// 지금 자리에서 벗어난 사람이 걸어갈 다음 점.
+    pub(crate) fn guide(&self, p: Vec3) -> Option<Vec3> {
+        let field = self.field(self.phase).filter(|f| !f.holds(p))?;
+        let legs = field.paths.iter().flat_map(|path| (1..path.len()).map(move |n| (path, n)));
+        let near = |(path, n): (&'_ Vec<Vec3>, usize)| {
+            let (from, leg) = (path[n - 1], path[n] - path[n - 1]);
+            let part = ((p - from).dot(leg) / leg.length_squared().max(1e-6)).clamp(0.0, 1.0);
+            (from + leg * part, p.distance(from + leg * part))
+        };
+        let (path, n) = legs.min_by(|a, b| near(*a).1.total_cmp(&near(*b).1))?;
+        let (at, off) = near((path, n));
+        // 길에서 벗어나 있으면 길부터 찾는다.
+        let (mut at, mut left) = (at, (4.0 - off).max(0.0));
+        for next in path[n..].iter().chain([&field.mid]) {
+            let leg = *next - at;
+            if leg.length() >= left {
+                return Some(at + leg.normalize_or_zero() * left);
+            }
+            left -= leg.length();
+            at = *next;
+        }
+        Some(at)
+    }
+
+    /// 가운데에 구멍이 있는지. 한 자리의 좌표에서만 쓴다.
+    pub(crate) fn hollow(&self) -> bool {
+        matches!(self.plots[0].shape, Shape::Round { hole, .. } if hole > 0.0)
+    }
+
+    /// 가운데에서 `x`만큼 간 곳의 땅이 양쪽으로 뻗은 z. 한 자리의 좌표에서만 쓴다.
+    pub(crate) fn deep(&self, x: f32) -> f32 {
+        match self.plots[0].shape {
+            Shape::Round { radius, .. } => (radius * radius - x * x).max(0.0).sqrt(),
+            Shape::Box(half) => half.y,
+        }
     }
 
     /// 가운데의 둘레를 돌아 `goal`로 한 틱 간다. 가운데에 선 것을 지나지 않는다.
@@ -207,8 +307,18 @@ impl Level {
     pub(crate) fn piece(&mut self, blocks: &[usize], phases: Range<u32>, away: Vec3, turn: f32, late: u32) {
         let blocks = blocks.iter().map(|&n| (n, self.blocks[n].center, self.blocks[n].rot)).collect();
         let here = phases.contains(&0);
-        let piece = Piece { blocks, phases, away, turn, late, ticks: 0, here, part: if here { 0.0 } else { 1.0 }, angle: 0.0 };
+        let piece = Piece { blocks, phases, away, turn, hub: None, late, ticks: 0, here, part: if here { 0.0 } else { 1.0 }, angle: 0.0 };
         self.stage_mut().pieces.push(piece);
+    }
+
+    /// 싸우는 자리와 그 땅을 함께 놓는다.
+    pub(crate) fn field(&mut self, field: Field) {
+        let shape = match field.shape {
+            Shape::Box(half) if field.turn != 0.0 => Shape::Box(Vec2::new(half.y, half.x)),
+            shape => shape,
+        };
+        self.plot(field.mid, shape, field.phases.clone());
+        self.stage_mut().fields.push(field);
     }
 
     pub(crate) fn plot(&mut self, top: Vec3, shape: Shape, phases: Range<u32>) {
@@ -223,12 +333,14 @@ impl World {
         let Some(room) = floor.boss.as_ref().map(|b| floor.room(b.home)) else { return };
         // 잠든 보스의 무대는 처음 모습이고, 이기면 땅이 돌아온다.
         let snap = floor.boss.as_ref().is_none_or(|b| !b.awake);
-        let phase = floor.fighting().map_or(0, |b| b.phase);
         let mut stage = std::mem::take(&mut floor.stage);
+        let phase = floor.boss.as_ref().filter(|b| b.hp > 0.0).map_or(stage.rest, |b| b.phase);
         stage.phase = phase;
+        stage.center = stage.field(phase).map(|f| f.mid).or(stage.center);
         let here: [bool; 2] = std::array::from_fn(|i| self.players[i].as_ref().is_some_and(|p| floor.room(p.pos) == room));
         let center = stage.center.unwrap_or_default();
         for piece in &mut stage.pieces {
+            let center = piece.hub.unwrap_or(center);
             let (was, off) = piece.place();
             piece.step(phase, snap);
             let (turn, to) = piece.place();
@@ -255,6 +367,12 @@ impl World {
                 let flat = p.vel.with_y(0.0).clamp_length_max(if p.dash > 0 { f32::MAX } else { SWIM });
                 p.vel = flat.with_y(p.vel.y);
                 p.coyote = 2;
+            }
+            if let Some(f) = stage.field(phase).filter(|f| f.flow != Vec3::ZERO && p.active() && p.ground.is_some() && f.holds(p.pos)) {
+                // 땅에서는 속도로 밀면 마찰에 지워진다. 움직이는 발판처럼 싣고 간다.
+                if !stage.sheltered(p.pos, f.flow.normalize()) {
+                    p.pos += f.flow * DT;
+                }
             }
             if !snap && !stage.holds(p.safe, 0.0) {
                 p.safe = stage.land(p.safe, INLAND) + Vec3::Y * RADIUS;

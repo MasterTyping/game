@@ -91,21 +91,24 @@ pub fn landing(out: &mut Vec<Instance>, spot: Vec3, height: f32) {
 }
 
 /// 보스가 만든 위험한 것의 빛과 꼬리, 떨어질 자리. 몸은 층마다 달라 `models.rs`가 그린다.
-pub fn hazard(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, color: Vec3) {
+/// `ground`는 싸우는 자리의 높이다.
+pub fn hazard(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, color: Vec3, ground: f32) {
     match h.kind {
         HazardKind::Orb => {
             sprite(out, at, h.size * 5.0, (color, 0.6), (0, 0.0, 0.0));
             trail(out, at, h.vel, (h.size * 2.0, h.size * 5.0), (color, 0.9), h.ticks);
-            if h.vel.y < -1.0 && at.y > 0.5 {
+            if h.vel.y < -1.0 && at.y > ground + 0.5 {
                 // 위에서 쏜 공은 떨어질 자리를 바닥에 알린다.
-                let left = (at.y - 0.5) / -h.vel.y;
-                mark(out, (at + h.vel * left).with_y(0.0), h.size * 2.4, 1.0 - left.min(1.0));
+                let left = (at.y - ground - 0.5) / -h.vel.y;
+                mark(out, (at + h.vel * left).with_y(ground), h.size * 2.4, 1.0 - left.min(1.0));
             }
         }
         // 고리의 빛이 맞는 폭보다 넓으면 어디를 뛰어야 할지 헷갈린다.
         HazardKind::Ring | HazardKind::Wave => {}
         // 회오리는 `garden.rs`가 자리까지 그린다.
         HazardKind::Twister => {}
+        // 타는 바닥은 `heart::isles`가 그린다.
+        HazardKind::Flame => {}
         // 솟는 수정 창은 `crystal::spear`가 그린다.
         HazardKind::Beam if h.way.y > 0.0 => {}
         HazardKind::Beam => {
@@ -116,7 +119,7 @@ pub fn hazard(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, color: Vec3) {
             let wide = if live { h.size * 2.0 } else { 0.06 + 0.1 * h.ticks as f32 / h.wait.max(1) as f32 };
             out.push(instance(Box, middle, turn, Vec3::new(way.length(), wide, wide), if live { Vec3::ONE.lerp(color, 0.35) } else { color }.extend(1.0), if live { ENERGY } else { crate::render::GLOW }));
             // 밑의 바닥에도 줄을 그어 어디에 섰는지 가려낸다.
-            out.push(instance(Box, middle.with_y(0.04), turn, Vec3::new(way.length(), 0.03, if live { h.size * 2.0 } else { 0.12 }), hex(DANGER).extend(1.0), crate::render::GLOW));
+            out.push(instance(Box, middle.with_y(ground + 0.04), turn, Vec3::new(way.length(), 0.03, if live { h.size * 2.0 } else { 0.12 }), hex(DANGER).extend(1.0), crate::render::GLOW));
         }
         HazardKind::Rock => {
             let near = (h.ticks as f32 / h.life as f32).min(1.0);

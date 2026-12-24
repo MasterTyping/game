@@ -129,7 +129,8 @@ fn duel(place: Place) -> Shot {
         Place::Clock => Shot { up: 7.5, aim: 1.5, ..shot },
         // 빛줄기와 바닥의 꽃이 어디로 뻗는지 내려다본다.
         Place::Crystal => Shot { up: 8.5, aim: 0.0, ..shot },
-        // 나머지는 떠다닌다.
+        // 도는 섬의 바람기둥과 꽃무늬 뜰의 건너편까지 멀찍이 본다.
+        Place::Heart | Place::Throne => Shot { back: 15.0, up: 7.5, ahead: 6.0, lens: 66.0, ..shot },
         _ => shot,
     }
 }
@@ -660,7 +661,9 @@ impl World {
         let pair = self.players.each_ref().map(|p| p.as_ref().map(spot));
         for i in 0..2 {
             let Some(p) = &self.players[i] else { continue };
-            let own = shared.or_else(|| zones[i].and_then(|n| self.view(n)));
+            // 옮겨 다니는 무대에서는 자리마다 화면이 다르다. 건너가는 동안에는 가야 할 자리를 보는 보통 화면이다.
+            let field = || floor.filter(|f| !self.calm && f.boss.as_ref().is_some_and(|b| f.room(b.home) == f.room(p.pos))).and_then(|f| f.stage.field(f.stage.phase).filter(|f| f.holds(p.pos))?.view);
+            let own = shared.or_else(|| zones[i].and_then(|n| self.view(n))).or_else(field);
             let view = own.map(|own| self.reveal.map_or(own, |r| r.0));
             let mut camera = self.cameras[i];
             let turned = !camera.cut && view != camera.view;
@@ -1163,8 +1166,9 @@ mod tests {
                 let mut w = World::new(Level::of(place));
                 w.calm = calm;
                 (0..2).for_each(|i| w.join(i));
-                let home = w.level.floor_mut().boss.as_ref().unwrap().home;
-                (0..2).for_each(|i| put(&mut w, i, home.x - 12.0, 0.0, i as f32 * 2.0 - 1.0));
+                let floor = w.level.floor_mut();
+                let start = floor.stage.field(0).map_or(floor.boss.as_ref().unwrap().home.with_y(0.0) * Vec3::X - Vec3::X * 12.0, |f| f.start());
+                (0..2).for_each(|i| put(&mut w, i, start.x, 0.0, start.z + i as f32 * 2.0 - 1.0));
                 w.cut_cameras();
                 let (mut all, mut lost) = (0, 0);
                 for _ in 0..3600 {
@@ -1173,7 +1177,8 @@ mod tests {
                     let Some(boss) = w.level.floor.as_ref().and_then(Floor::fighting).map(|b| b.pos).filter(|_| !w.paused()) else { continue };
                     for (now, old) in w.cameras.iter().zip(old).filter(|_| all > 0) {
                         let step = turn(old.dir, now.dir).abs();
-                        assert!(step <= FOE_TURN[1] + 1e-4 && (!calm || step < 1e-4), "{place:?} {} {step}", w.tick);
+                        // 자리를 옮기며 화면이 바뀌는 동안은 `no_room_jolts_the_camera`가 본다.
+                        assert!(now.swing.left > 0 || step <= FOE_TURN[1] + 1e-4 && (!calm || step < 1e-4), "{place:?} {} {step}", w.tick);
                     }
                     for i in (0..2).filter(|&i| w.players[i].as_ref().is_some_and(Player::active)) {
                         all += 1;

@@ -124,7 +124,10 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
         7 => b.way(),
         _ => {
             let swap = w.heroes[i].weapon != FLAME && w.party.weapons.contains(&FLAME) && w.tick % 4 < 2;
-            return Input { swap, ..b.shoot(Vec3::new(ARENA + 25.0, 0.0, b.lane())) };
+            return match floor.stage.guide(p.pos) {
+                Some(at) => crate::boss::travel(w, i, at),
+                _ => Input { swap, ..b.shoot(Vec3::new(super::isles::EXIT + 1.5, 0.0, b.lane())) },
+            };
         }
     };
     Input { dash: input.dash || b.veiled(), ..input }
