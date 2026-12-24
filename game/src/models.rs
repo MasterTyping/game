@@ -1125,7 +1125,7 @@ fn islet(out: &mut Vec<Instance>, at: Vec3, size: f32, turn: f32) {
     let flip = Quat::from_rotation_x(PI);
     rig.turned(Cone, Vec3::NEG_Y * size * 0.5, flip, Vec3::new(size, size, size * 0.9), Vec3::ONE);
     rig.material = PLAIN;
-    rig.part(Cylinder, [0.0, 0.05, 0.0], [size * 1.06, 0.7, size * 0.96], 0x7cc04f);
+    rig.part(Cylinder, [0.0, 0.05, 0.0], [size * 1.06, 0.7, size * 0.96], 0x5f8a48);
     for (x, z, tall) in [(-0.2, 0.1, 1.0), (0.22, -0.12, 0.75)] {
         let tall = tall * size * 0.55;
         let (x, z) = (x * size, z * size);
@@ -1139,7 +1139,7 @@ fn islet(out: &mut Vec<Instance>, at: Vec3, size: f32, turn: f32) {
 fn cloud(out: &mut Vec<Instance>, at: Vec3, size: f32) {
     let mut rig = Rig { material: GLOW, ..Rig::new(out, at, Quat::IDENTITY) };
     for (x, y, wide) in [(0.0, 0.08, 1.0), (-0.55, 0.0, 0.7), (0.6, 0.0, 0.75), (0.2, 0.2, 0.6)] {
-        rig.part(Ball, [x * size, y * size, x * size * 0.2], [wide * size, wide * size * 0.42, wide * size * 0.7], 0xf4f6f8);
+        rig.part(Ball, [x * size, y * size, x * size * 0.2], [wide * size, wide * size * 0.42, wide * size * 0.7], 0x5f7486);
     }
 }
 

@@ -13,15 +13,15 @@ use crate::forms::{self, tinted};
 use crate::fx;
 use crate::heart;
 use crate::models::{Rig, Theme, hex, instance, random};
-use crate::render::{CLIFF, CRYSTAL, GLOW, Instance, PLAIN, SPRITE, STONE};
+use crate::render::{BRICK, CLIFF, CRYSTAL, GLOW, Instance, PLAIN, SPRITE, STONE};
 use crate::rooms::dress;
 use crate::shapes::Shape::*;
 
 pub const THEME: Theme = Theme {
-    floor: (STONE, 0xf4e8f6),
-    wall: (STONE, 0xd9c6ee),
-    hedge: (STONE, 0xb8a2dc),
-    trim: 0xf0e4f4,
+    floor: (STONE, 0xe8d2c4),
+    wall: (BRICK, 0xecbc96),
+    hedge: (BRICK, 0xcf9c78),
+    trim: 0xd8c2b2,
     cloths: [0xf57f8c, 0xff8fc4, 0xf7db78, 0x8ed89a, 0x7cc6f4],
     green: false,
 };
@@ -30,7 +30,7 @@ pub const THEME: Theme = Theme {
 pub const RAINBOW: [u32; 7] = [0xf57f8c, 0xfbab6c, 0xf7db78, 0x8ed89a, 0x7cc6f4, 0x8291ea, 0xc194ee];
 const GOLD: u32 = 0xf2b632;
 /// 하늘의 높이와 그 자리의 색. 사이는 섞는다. 밑은 폭풍이고 위로 갈수록 별이 뜬 밤이다.
-const SKY: [(f32, u32); 8] = [(-40.0, 0x2a1a52), (-10.0, 0x43296f), (-3.0, 0x8a559c), (2.0, 0xd98fae), (6.0, 0xb381bd), (12.0, 0x7466ae), (24.0, 0x474589), (90.0, 0x262657)];
+const SKY: [(f32, u32); 8] = [(-40.0, 0x2a1a52), (-10.0, 0x43296f), (-3.0, 0x744a8c), (2.0, 0xa8709c), (6.0, 0x8a66a4), (12.0, 0x5a5292), (24.0, 0x383a74), (90.0, 0x262657)];
 
 pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     dress(out, level, &THEME);

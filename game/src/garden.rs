@@ -13,7 +13,7 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 
 use crate::models::{DARK, Rig, Theme, WHITE, hex, random, theme};
 use crate::fx::DANGER;
-use crate::render::{CRYSTAL, GLOW, GRASS, Instance, PLAIN, STONE, TERRAIN, WOOD};
+use crate::render::{BRICK, CRYSTAL, GLOW, GRASS, Instance, PLAIN, STONE, TERRAIN, WOOD};
 use crate::rooms;
 use crate::shapes::Shape::*;
 
@@ -26,10 +26,10 @@ const LEAVES: [u32; 3] = [0x4f9e3c, 0x5fae45, 0x3f8f58];
 const PETALS: [u32; 3] = [0xff8fb0, 0xf7f4ff, 0xffd84a];
 
 pub const THEME: Theme = Theme {
-    floor: (TERRAIN, 0x8fbe62),
-    wall: (STONE, 0xffe6c2),
-    hedge: (TERRAIN, 0x5f9a4c),
-    trim: 0xffe6c2,
+    floor: (TERRAIN, 0x86a85c),
+    wall: (BRICK, 0xd08c58),
+    hedge: (TERRAIN, 0x56803f),
+    trim: 0xdab490,
     cloths: [0xb07cff, 0xf0596a, 0x2fb5d8, 0x3fbf6b, 0xf2b632],
     green: true,
 };
@@ -149,9 +149,9 @@ fn arch(rig: &mut Rig, at: Vec3, [wide, tall]: [f32; 2], grow: f32, color: Vec3)
     rig.turned(Cylinder, at + Vec3::Y * tall / 2.0, Quat::from_rotation_x(FRAC_PI_2), Vec3::new(wide + grow, 0.3, wide + grow), color);
 }
 
-const TEAL: u32 = 0x2f8f8a;
+const TEAL: u32 = 0x47707c;
 const GLASS: u32 = 0x8fe0dc;
-const VIOLET: u32 = 0x8a6fd0;
+const VIOLET: u32 = 0x5d5a86;
 const GOLD: u32 = 0xe2a93b;
 /// 시계탑의 얼굴, 탑과 돔과 본성의 꼭대기
 const DIAL: Vec3 = Vec3::new(10.0, 33.0, -13.9);
@@ -173,7 +173,7 @@ pub fn hub(out: &mut Vec<Instance>, level: &Level) {
         let front = top + Vec3::Z * b.half.z;
         let (wide, edge) = (b.half.x * 2.0, b.half.x - 0.6);
         rig.material = STONE;
-        rig.turned(Box, front + Vec3::new(0.0, -0.3, 0.05), Quat::IDENTITY, Vec3::new(wide, 0.5, 0.4), hex(0xd9b98c));
+        rig.turned(Box, front + Vec3::new(0.0, -0.3, 0.05), Quat::IDENTITY, Vec3::new(wide, 0.5, 0.4), hex(0xb98e6c));
         // 오를 수 없는 벽에는 성가퀴를, 걷는 테라스에는 잔디를 얹는다.
         if [28.0, 30.0, 38.0, 44.0, 46.0].contains(&top.y) {
             for i in 0..(wide / 2.4) as i32 {
@@ -204,12 +204,12 @@ pub fn hub(out: &mut Vec<Instance>, level: &Level) {
     let columns = columns.chain([39.0, 52.5, 74.5, 88.5, 101.0].map(|x| (x, -14.0, 12.0, 24.0)));
     let columns = columns.chain([0.8, 19.2].map(|x| (x, -14.0, 16.5, 44.0))).chain([120.8, 139.2].map(|x| (x, -14.0, 16.5, 38.0)));
     for (x, z, low, high) in columns.chain([57.0, 83.0].map(|x| (x, -20.0, 24.0, 36.0))).chain([66.6, 83.4].map(|x| (x, -25.4, 36.0, 46.0))) {
-        rig.turned(Box, Vec3::new(x, (low + high) / 2.0 - 0.2, z + 0.1), Quat::IDENTITY, Vec3::new(1.3, high - low - 0.4, 0.6), hex(0xe6cda4));
-        rig.turned(Box, Vec3::new(x, low + 0.5, z + 0.15), Quat::IDENTITY, Vec3::new(1.8, 1.0, 0.8), hex(0xd9b98c));
-        rig.turned(Box, Vec3::new(x, high - 0.9, z + 0.15), Quat::IDENTITY, Vec3::new(1.8, 0.7, 0.8), hex(0xd9b98c));
+        rig.turned(Box, Vec3::new(x, (low + high) / 2.0 - 0.2, z + 0.1), Quat::IDENTITY, Vec3::new(1.3, high - low - 0.4, 0.6), hex(0xc89a78));
+        rig.turned(Box, Vec3::new(x, low + 0.5, z + 0.15), Quat::IDENTITY, Vec3::new(1.8, 1.0, 0.8), hex(0xb98e6c));
+        rig.turned(Box, Vec3::new(x, high - 0.9, z + 0.15), Quat::IDENTITY, Vec3::new(1.8, 0.7, 0.8), hex(0xb98e6c));
     }
     for (at, size, _) in windows() {
-        arch(&mut rig, at - Vec3::Z * 0.05, size, 0.6, hex(0xd9b98c));
+        arch(&mut rig, at - Vec3::Z * 0.05, size, 0.6, hex(0xb98e6c));
         arch(&mut rig, at + Vec3::Z * 0.02, size, 0.0, hex(0x3d4664));
         // 창살과 창턱
         let [wide, tall] = size;
@@ -217,7 +217,7 @@ pub fn hub(out: &mut Vec<Instance>, level: &Level) {
         for y in [-0.2, 0.2, 0.5] {
             rig.turned(Box, at + Vec3::new(0.0, y * tall, 0.16), Quat::IDENTITY, Vec3::new(wide, 0.16, 0.14), hex(0x8a5a34));
         }
-        rig.turned(Box, at + Vec3::new(0.0, -tall / 2.0 - 0.2, 0.25), Quat::IDENTITY, Vec3::new(wide + 1.0, 0.35, 0.7), hex(0xd9b98c));
+        rig.turned(Box, at + Vec3::new(0.0, -tall / 2.0 - 0.2, 0.25), Quat::IDENTITY, Vec3::new(wide + 1.0, 0.35, 0.7), hex(0xb98e6c));
     }
     // 벽에 늘어뜨린 층마다의 색
     rig.material = PLAIN;
@@ -230,9 +230,9 @@ pub fn hub(out: &mut Vec<Instance>, level: &Level) {
     }
     // 세 지붕: 청록 고깔, 유리 돔, 보랏빛 첨탑
     let spire = |rig: &mut Rig, foot: Vec3, wide: f32, tall: f32, cap: f32, color: u32| {
-        rig.material = STONE;
+        rig.material = BRICK;
         rig.turned(Cylinder, foot + Vec3::Y * tall / 2.0, Quat::IDENTITY, Vec3::new(wide, tall, wide), hex(THEME.wall.1));
-        rig.turned(Cylinder, foot + Vec3::Y * tall, Quat::IDENTITY, Vec3::new(wide * 1.2, 0.8, wide * 1.2), hex(0xd9b98c));
+        rig.turned(Cylinder, foot + Vec3::Y * tall, Quat::IDENTITY, Vec3::new(wide * 1.2, 0.8, wide * 1.2), hex(0xb98e6c));
         rig.turned(Cone, foot + Vec3::Y * (tall + cap / 2.0), Quat::IDENTITY, Vec3::new(wide * 1.3, cap, wide * 1.3), hex(color));
     };
     spire(&mut rig, Vec3::new(10.0, 43.0, -17.0), 7.0, 5.0, 9.0, TEAL);
@@ -266,8 +266,8 @@ pub fn hub(out: &mut Vec<Instance>, level: &Level) {
     let gate = Vec3::new(62.4, 36.0, -25.2);
     rig.material = STONE;
     for x in [-2.85, 2.85] {
-        rig.turned(Box, gate + Vec3::new(x, 1.3, 0.0), Quat::IDENTITY, Vec3::new(1.2, 2.6, 0.8), hex(0xe6cda4));
-        rig.turned(Box, gate + Vec3::new(x, 2.6, 0.0), Quat::IDENTITY, Vec3::new(1.5, 0.3, 1.0), hex(0xd9b98c));
+        rig.turned(Box, gate + Vec3::new(x, 1.3, 0.0), Quat::IDENTITY, Vec3::new(1.2, 2.6, 0.8), hex(0xc89a78));
+        rig.turned(Box, gate + Vec3::new(x, 2.6, 0.0), Quat::IDENTITY, Vec3::new(1.5, 0.3, 1.0), hex(0xb98e6c));
     }
     crate::throne::rainbow(rig.out, gate + Vec3::Y * 2.7, 2.3, 0.18);
     rig.material = PLAIN;
@@ -278,14 +278,14 @@ pub fn hub(out: &mut Vec<Instance>, level: &Level) {
     rig.material = STONE;
     for i in 0..70 {
         let at = Vec3::new(1.0 + i as f32 * 2.0, 0.03, (i as f32 * 0.35).sin() * 0.7 + 0.8);
-        rig.turned(Cylinder, at, Quat::from_rotation_y(i as f32), Vec3::new(1.7 + next() * 0.5, 0.08, 1.5 + next() * 0.8), hex(0xf3e3c2));
+        rig.turned(Cylinder, at, Quat::from_rotation_y(i as f32), Vec3::new(1.7 + next() * 0.5, 0.08, 1.5 + next() * 0.8), hex(0xb5a08a));
     }
     let floor = level.floor.as_ref().expect("성의 층이다");
     for door in &floor.doors {
         let foot = door.pos;
         rig.material = STONE;
         for z in [0.4_f32, 1.8, 3.2, 4.6].into_iter().take(if foot.y > 0.0 { 2 } else { 4 }) {
-            rig.turned(Cylinder, foot + Vec3::new((z * 3.0).sin() * 0.2, 0.1, z), Quat::IDENTITY, Vec3::new(2.0, 0.06, 1.1), hex(0xf3e3c2));
+            rig.turned(Cylinder, foot + Vec3::new((z * 3.0).sin() * 0.2, 0.1, z), Quat::IDENTITY, Vec3::new(2.0, 0.06, 1.1), hex(0xb5a08a));
         }
         rig.material = PLAIN;
         for side in [-2.3, 2.3] {

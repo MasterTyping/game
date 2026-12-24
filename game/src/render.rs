@@ -32,29 +32,31 @@ pub const CRYSTAL: u32 = 5;
 pub const WOOD: u32 = 6;
 pub const STONE: u32 = 7;
 pub const CLIFF: u32 = 8;
-pub const BUBBLE: u32 = 9;
+/// 층마다 다른 색의 성벽. 윗면은 판석이다.
+pub const BRICK: u32 = 9;
+pub const BUBBLE: u32 = 10;
 /// 원소의 옷을 입는 캐릭터. `Instance::form`에 옷과 연출의 진행을 담는다.
-pub const HERO: u32 = 10;
-pub const FLAME: u32 = 11;
+pub const HERO: u32 = 11;
+pub const FLAME: u32 = 12;
 /// 이글거리는 힘. 보스의 공격처럼 닿으면 위험한 것에 쓴다.
-pub const ENERGY: u32 = 12;
+pub const ENERGY: u32 = 13;
 /// 기본 적의 몸. `Instance::form`은 `critters::Coat`가 만든다.
-pub const SPIRIT: u32 = 13;
+pub const SPIRIT: u32 = 14;
 // 여기부터는 빛이다. 깊이를 적지 않고 앞뒤 면을 모두 그린다. 색의 w는 세기다.
 /// 몸을 부풀린 껍질.
-pub const AURA: u32 = 14;
-pub const RIBBON: u32 = 15;
-pub const PILLAR: u32 = 16;
+pub const AURA: u32 = 15;
+pub const RIBBON: u32 = 16;
+pub const PILLAR: u32 = 17;
 /// 윗면에 그리는 마법진.
-pub const RUNE: u32 = 17;
+pub const RUNE: u32 = 18;
 /// 늘 카메라를 보는 작은 그림.
-pub const SPRITE: u32 = 18;
+pub const SPRITE: u32 = 19;
 /// 얇고 비치는 것. 물의 지느러미와 바람의 목도리다.
-pub const FIN: u32 = 19;
+pub const FIN: u32 = 20;
 /// 문 안의 소용돌이. 상자의 앞면(+z)에 그린다.
-pub const VORTEX: u32 = 20;
+pub const VORTEX: u32 = 21;
 /// 날아가는 것의 꼬리. 원뿔의 뾰족한 끝이 뒤다.
-pub const TRAIL: u32 = 21;
+pub const TRAIL: u32 = 22;
 
 /// 해가 있는 방향과, 밤에 성을 비스듬히 비추는 빛의 방향.
 const SUN: Vec3 = Vec3::new(0.42, 0.80, 0.43);
@@ -81,12 +83,13 @@ pub const MAX_BONES: usize = 2048;
 const MAX_QUADS: usize = 8192;
 /// 화면 요소로 쓰는 그림의 한 변(픽셀).
 const PICTURE_SIZE: u32 = 384;
-/// 풀, 절벽, 돌, 나무의 굴곡. 셰이더의 텍스처 번호와 순서가 같아야 한다.
-const RELIEFS: [&[u8]; 4] = [
+/// 풀, 절벽, 돌, 나무, 벽돌의 굴곡. 셰이더의 텍스처 번호와 순서가 같아야 한다.
+const RELIEFS: [&[u8]; 5] = [
     include_bytes!("../assets/textures/grass_relief.jpg"),
     include_bytes!("../assets/textures/cliff_relief.jpg"),
     include_bytes!("../assets/textures/stone_relief.jpg"),
     include_bytes!("../assets/textures/wood_relief.jpg"),
+    include_bytes!("../assets/textures/brick_relief.jpg"),
 ];
 /// 틀과 아이콘. 그림 묶음의 맨 앞에 넣는다.
 const SKIN: &[u8] = include_bytes!("../assets/skin.png");

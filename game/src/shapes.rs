@@ -263,7 +263,7 @@ const BOSSES: [(Shape, &str); 14] = [
 
 /// 시작 화면의 성. 달빛, 횃불, 번개만 켜고 따로 그린 그림이며 `assets/castle.py`로 만든다.
 const PLATES: [&[u8]; 3] = [include_bytes!("../assets/title/moon.png"), include_bytes!("../assets/title/torch.jpg"), include_bytes!("../assets/title/bolt.jpg")];
-const PLATE_LAYER: u32 = 6;
+const PLATE_LAYER: u32 = 7;
 /// 판의 네 조각. 멀리서 줄여 읽어도 이음매가 없게 이웃과 16픽셀씩 겹친다.
 const TILES: [(u32, u32); 4] = [(0, 0), (1, 0), (0, 1), (1, 1)];
 const TILE_STEP: u32 = TEXTURE_SIZE - 16;
@@ -373,7 +373,7 @@ pub fn build() -> Meshes {
         })
         .collect();
     // 실행 파일에 넣으므로 따로 배포할 파일이 없다.
-    // 앞의 여섯 장은 셰이더의 텍스처 번호와, 그다음의 판은 `PLATE_LAYER`와 순서가 같아야 한다.
+    // 앞의 일곱 장은 셰이더의 텍스처 번호와, 그다음의 판은 `PLATE_LAYER`와 순서가 같아야 한다.
     let mut textures = vec![RgbaImage::from_pixel(TEXTURE_SIZE, TEXTURE_SIZE, image::Rgba([255; 4]))];
     textures.extend(
         [
@@ -381,6 +381,7 @@ pub fn build() -> Meshes {
             include_bytes!("../assets/textures/cliff.jpg"),
             include_bytes!("../assets/textures/stone.jpg"),
             include_bytes!("../assets/textures/wood.jpg"),
+            include_bytes!("../assets/textures/brick.jpg"),
             include_bytes!("../assets/textures/paint.jpg"),
         ]
         .map(decode),
