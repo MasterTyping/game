@@ -113,7 +113,7 @@ connect 주소
 
 | 옵션 | 하는 일 |
 |---|---|
-| `--place=Garden` | 그 층에서 시작합니다. `Garden`, `Clock`, `Crystal`, `Heart` |
+| `--place=Garden` | 그 층에서 시작합니다. `Garden`, `Clock`, `Crystal`, `Heart`, `Throne` |
 | `--boss=1` ~ `--boss=10` | 그 층의 보스를 해당 단계부터 싸웁니다 |
 | `--room=3` | 그 층의 해당 방에서 시작합니다. 방은 서쪽부터 0번입니다 |
 | `--demo` | 두 캐릭터가 자동으로 플레이합니다. Esc로 끝냅니다 |

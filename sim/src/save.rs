@@ -6,7 +6,7 @@ use crate::{World, chat, rooms};
 use crate::castle::Place;
 use crate::level::{Level, Look, Switch, SwitchKind};
 use crate::rpg::{Hero, Party, WEAPONS, Ware};
-use crate::story::Scene;
+use crate::story::{Scene, Speaker};
 
 /// 저장 형식이 바뀌면 올린다. 다른 판의 파일은 읽지 않는다. 층의 배치는 `Floor::stamp`가 가려낸다.
 const VERSION: u32 = 3;
@@ -29,7 +29,7 @@ pub struct Progress {
     told: Vec<Scene>,
     /// 이어서 할 층.
     place: Place,
-    /// 층을 깼으면 없다. 안뜰에서 이어 한다.
+    /// 층을 깼으면 없다. 다음 곳에서 이어 한다.
     floor: Option<Floor>,
     /// 정원과 새 방 가운데 지금 있지 않은 쪽의 상태.
     #[serde(default)]
@@ -65,11 +65,12 @@ pub(crate) struct Floor {
 
 impl World {
     pub fn save(&self) -> Save {
-        // 새 방을 끝냈으면 정원에서, 다른 층을 깼으면 안뜰에서 이어 한다.
+        // 새 방을 끝냈으면 정원에서, 심장을 깼으면 옥좌에서, 다른 층을 깼으면 안뜰에서 이어 한다.
         let (place, floor, away) = match self.finished {
             // 상점에서는 멈춰 있는 바깥 층을 저장한다.
             None => (self.main_level().floor.as_ref().map_or(Place::Hub, |f| f.place), Floor::of(self.main_level()), self.away.clone()),
             Some(_) if self.place() == Place::Rooms => (Place::Garden, self.away.clone(), None),
+            Some(_) if self.place() == Place::Heart => (Place::Throne, None, None),
             Some(_) => (Place::Hub, None, None),
         };
         let mut heroes = self.heroes.clone();
@@ -104,13 +105,15 @@ impl World {
         party.cleared.iter().for_each(|&p| self.party.clear(p));
         // 새 방에서 저장했으면 돌아갈 정원이 있다. 빈 상태는 어느 배치와도 맞지 않아 처음부터 시작한다.
         self.away = away.clone().or_else(|| (*place == Place::Rooms).then(Floor::default));
-        self.level = build(*place, saved.as_ref(), self.away.is_some(), &self.party, told);
+        // 옥좌가 없던 때의 기록은 심장에서 엔딩을 봤다. 옥좌를 깨면 새 엔딩이 나오고, 다시 쓴 아리의 이야기도 처음부터 듣는다.
+        let old = party.cleared.contains(&Place::Heart) && !party.cleared.contains(&Place::Throne);
+        self.told = told.iter().copied().filter(|s| !(old && matches!(s, Scene::Ending | Scene::Chat(Speaker::Princess, _)))).collect();
+        self.level = build(*place, saved.as_ref(), self.away.is_some(), &self.party, &self.told);
         (self.tick, self.entered, self.finished) = (save.tick, save.tick, None);
         (self.away_time, self.outside) = (0, None);
         (self.drain, self.faints) = (*drain, *faints);
         self.heroes = heroes.clone();
         self.heroes.iter_mut().for_each(|h| h.hp = h.max_hp());
-        self.told = told.clone();
         let camera = crate::Camera::new(self.level.at(3.0), self.level.view(3.0));
         (self.cameras, self.prev_cameras) = ([camera; 2], [camera; 2]);
         true
@@ -206,6 +209,21 @@ mod tests {
         let mut again = garden();
         assert!(again.restore(&serde_json::from_str(&text).unwrap()));
         again
+    }
+
+    /// 옥좌가 없던 때 엔딩을 본 기록도 옥좌에 갈 수 있고, 옥좌를 깨기 전에는 엔딩을 보지 않은 것이 된다.
+    #[test]
+    fn old_endings_lead_to_the_throne() {
+        let mut w = World::new(Level::of(Place::Hub));
+        w.party.cleared = vec![Place::Garden, Place::Clock, Place::Crystal, Place::Heart];
+        w.told = vec![Scene::Won(Place::Heart), Scene::Ending, Scene::Chat(Speaker::Princess, 0)];
+        let mut again = reload(&w);
+        assert!(again.told == [Scene::Won(Place::Heart)] && Place::Throne.open(&again.party));
+        assert_eq!(crate::hub::goal(&again), Some("심장 문 곁의 옥좌 문으로"));
+        // 새 엔딩은 지우지 않는다.
+        again.party.cleared.push(Place::Throne);
+        again.told.push(Scene::Ending);
+        assert!(reload(&again).told.contains(&Scene::Ending));
     }
 
     #[test]

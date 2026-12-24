@@ -4,9 +4,10 @@ use glam::{Quat, Vec2, Vec3, Vec4};
 use sim::rpg::Element;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::forms;
+use crate::{ari, forms};
 use crate::hud::{CREAM, INK, RUST, TITLE, outlined, rgba, title};
 use crate::models::{DARK, Rig, WHITE, hex, instance, random};
+use crate::puppet::{Stage, Troupe};
 use crate::render::{BUBBLE, CLIFF, CRYSTAL, GLOW, Instance, PLAIN, SKY, STONE, TERRAIN, WOOD};
 use crate::shapes::Shape::*;
 use crate::ui::{Align, Skin, Ui};
@@ -356,16 +357,6 @@ fn keep(rig: &mut Rig) {
         let around = Quat::from_rotation_y(i as f32 / 6.0 * TAU);
         roof(rig, up(23.6) + around * Vec3::X * 3.0, 0.7, 2.4, VIOLET);
     }
-    // 구슬 속의 공주. 구슬이 드리운 그늘에 얼굴이 묻히지 않게 빛내고, 앞이 -z라 돌려세운다.
-    let mut rig = Rig::new(rig.out, GLOBE - Vec3::Y * 2.9, Quat::from_rotation_y(PI));
-    rig.material = GLOW;
-    let tall = 3.5;
-    rig.turned(Princess, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(tall), Vec3::ONE);
-    for side in [-1.0, 1.0] {
-        let turn = Quat::from_rotation_y(side * 0.5) * Quat::from_rotation_z(side * 0.6);
-        rig.turned(PrincessArm, Vec3::new(side * 0.15, 0.7, 0.0) * tall, turn, Vec3::new(side, 1.0, 1.0) * tall, Vec3::ONE);
-        rig.part(Ball, [side * 0.118 * tall, 1.035 * tall, -0.26 * tall], [0.4, 0.58, 0.2], 0x3d1a78);
-    }
 }
 
 /// 움직이지 않는 성의 전경. 한 번만 만든다.
@@ -436,6 +427,11 @@ pub fn scenery() -> Vec<Instance> {
         stone.color *= Vec3::splat(1.7).extend(1.0);
     }
     out
+}
+
+/// 구슬 속의 공주. 구슬이 드리운 그늘에 얼굴이 묻히지 않게 빛낸다.
+pub fn princess(s: &mut Stage, troupe: &Troupe, time: f32) {
+    ari::princess(s, troupe, GLOBE - Vec3::Y * 2.9, Quat::from_rotation_y(PI), 1.75, time, ari::Guest::Asleep);
 }
 
 /// 깃발, 구름, 불빛처럼 움직이는 것. 프레임마다 그린다.

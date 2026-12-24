@@ -20,7 +20,7 @@ macro_rules! faces {
 
 /// 머그샷. 앞의 쉰 장은 사람마다 원소 다섯(없음, 흙, 바람, 불, 물)에 표정 다섯(`Mood` 넷과 아픔)이고,
 /// 동물 둘 뒤로는 사람마다 `Mood` 넷이다.
-pub const PICTURES: [&[u8]; 80] = faces!(
+pub const PICTURES: [&[u8]; 84] = faces!(
     "one" "one_happy" "one_sad" "one_angry" "one_hurt"
     "one_earth" "one_earth_happy" "one_earth_sad" "one_earth_angry" "one_earth_hurt"
     "one_wind" "one_wind_happy" "one_wind_sad" "one_wind_angry" "one_wind_hurt"
@@ -39,6 +39,7 @@ pub const PICTURES: [&[u8]; 80] = faces!(
     "toad" "toad_happy" "toad_sad" "toad_angry"
     "queen" "queen_happy" "queen_sad" "queen_angry"
     "cloud" "cloud_happy" "cloud_sad" "cloud_angry"
+    "ari" "ari_happy" "ari_sad" "ari_angry"
 );
 /// 크게 다친 얼굴. `Mood` 다음 번호다.
 const HURT: usize = 4;
@@ -50,6 +51,8 @@ const PALANG: usize = 64;
 const TOAD: usize = 68;
 const QUEEN: usize = 72;
 const CLOUD: usize = 76;
+/// 네 보스의 물건을 걸친 공주. 눈의 자리는 `PRINCESS`와 같다.
+const ARI: usize = 80;
 
 // shortcut: 제목이 정해지지 않아 임시로 붙였다, 정하면 저장 폴더 이름과 함께 바꾼다
 pub const TITLE: &str = "원소의 성";
@@ -88,7 +91,7 @@ fn eyes(picture: usize) -> ([f32; 4], f32) {
         ..25 => ([0.453, 0.505, 0.626, 0.543], 0.23),
         25..CAT => ([0.405, 0.5, 0.625, 0.552], 0.23),
         SHADOW..PRINCESS => ([0.361, 0.55, 0.589, 0.536], 0.31),
-        PRINCESS..KEEPER => ([0.405, 0.5, 0.637, 0.559], 0.23),
+        PRINCESS..KEEPER | ARI.. => ([0.405, 0.5, 0.637, 0.559], 0.23),
         KEEPER..PALANG => ([0.376, 0.311, 0.617, 0.298], 0.23),
         PALANG..TOAD => ([0.408, 0.575, 0.633, 0.583], 0.31),
         TOAD..QUEEN => ([0.317, 0.293, 0.693, 0.288], 0.31),
@@ -143,7 +146,7 @@ pub struct Screen<'a> {
 pub fn draw(ui: &mut Ui, world: &World, views: &[(Vec3, Vec3)], t: f32, devices: [Option<Device>; 2], beasts: [bool; 2], app: Screen) {
     let k = scale(ui);
     let players: Vec<usize> = (0..2).filter(|&i| world.players[i].is_some()).collect();
-    let hidden = world.finished.is_some() && world.place() == Place::Heart && world.talk.is_none();
+    let hidden = world.finished.is_some() && world.place() == Place::Throne && world.talk.is_none();
     let window = world.window(t);
     let rects = view_rects(ui.size, views.len());
     for (n, (&(eye, target), &(at, size))) in views.iter().zip(&rects).enumerate() {
@@ -204,7 +207,7 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Vec3, Vec3)], t: f32, devices:
         menu(ui, world, devices, app.settings, k);
     } else if players.is_empty() {
         title::opening(ui, app.saved, world.sure[0], app.clock, k);
-    } else if let Some(time) = world.finished.filter(|_| world.place() == Place::Heart) {
+    } else if let Some(time) = world.finished.filter(|_| world.place() == Place::Throne) {
         credits(ui, world, world.since(time), k);
     } else {
         banner(ui, world, &players, devices, k);
@@ -456,6 +459,7 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, k: f32) {
         Place::Clock => 0xc98f4e,
         Place::Crystal => 0x5fb5a8,
         Place::Heart => 0x7a6aa8,
+        Place::Throne => 0xb08fd0,
     };
     for n in (0..floor.visited.len()).filter(|&n| here.is_none_or(|h| h == n)) {
         let pair = floor.span(n);
@@ -503,7 +507,8 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, k: f32) {
         Some(b) if b.hp > 0.0 && !b.awake => "오른쪽 끝으로 가자",
         Some(b) if b.hp > 0.0 => "보스를 이기자",
         Some(_) if !floor.signed => "팻말을 밑에서 뛰어 치자",
-        Some(_) if floor.place == Place::Heart => "공주님에게 가자",
+        Some(_) if floor.place == Place::Heart => "옥좌로 올라가는 문으로",
+        Some(_) if floor.place == Place::Throne => "공주님과 문으로 가자",
         Some(_) => "출구로 가자",
         None => floor.place.name(),
     };
@@ -540,7 +545,16 @@ fn rival(ui: &mut Ui, world: &World, boss: &Boss, k: f32) {
     if !world.party.weapons.iter().any(|&w| WEAPONS[w].bubble.element == Some(boss.weakness())) {
         return;
     }
-    outlined(ui, &format!("약점 {}", forms::name(boss.weakness())), at + Vec2::new(size.x + 14.0 * k, 4.0 * k), 17.0 * k, rgba(forms::color(Some(boss.weakness())), 1.0), Align::Left);
+    let (weak, color) = (format!("약점 {}", forms::name(boss.weakness())), rgba(forms::color(Some(boss.weakness())), 1.0));
+    if boss.kind == Place::Throne && boss.form() == 3 {
+        // 동작마다 약점이 바뀌므로 들어야 할 대롱까지 크게 보인다.
+        let icon = WEAPONS.iter().position(|w| w.bubble.element == Some(boss.weakness())).expect("원소마다 대롱이 있다");
+        let side = dots(16.0, 2.0 * k);
+        ui.icon(wand(icon), at + Vec2::new(size.x + 14.0 * k, 26.0 * k - side), side, Vec4::ONE);
+        outlined(ui, &weak, at + Vec2::new(size.x + 20.0 * k + side, 0.0), 24.0 * k, color, Align::Left);
+        return;
+    }
+    outlined(ui, &weak, at + Vec2::new(size.x + 14.0 * k, 4.0 * k), 17.0 * k, color, Align::Left);
 }
 
 /// 시험 코스는 길이 하나라 어디까지 왔는지만 보여 준다.
@@ -570,7 +584,9 @@ fn offer(ui: &mut Ui, world: &World, i: usize, device: Option<Device>, at: Vec2,
     let (Some(floor), Some(p)) = (&world.level.floor, &world.players[i]) else { return };
     if let Some(door) = world.level.door(p.pos) {
         let open = door.to.open(&world.party);
-        let about = if !open {
+        let about = if !open && door.to == Place::Throne {
+            "성의 심장에서 원소 도둑을 이겨야 열린다"
+        } else if !open {
             "바람, 불, 물의 원소를 모두 되찾아야 열린다"
         } else if world.solo() {
             "안으로 들어간다"
@@ -684,8 +700,9 @@ fn person(world: &World, worn: [Option<Element>; 2], who: Speaker, mood: usize) 
         Speaker::Boss(Place::Garden) => ("팔랑", (PALANG + mood, forms::color(Some(Element::Wind)))),
         Speaker::Boss(Place::Clock) => ("째깍", (TOAD + mood, forms::color(Some(Element::Fire)))),
         Speaker::Boss(Place::Crystal) => ("반짝", (QUEEN + mood, forms::color(Some(Element::Water)))),
+        Speaker::Boss(Place::Throne) => ("무지개 공주 아리", (ARI + mood, 0xc9a4f0)),
         // 이기기 전에는 두건 속을 보여 주지 않는다.
-        Speaker::Boss(_) if world.level.floor.as_ref().and_then(|f| f.boss.as_ref()).is_some_and(|b| b.hp > 0.0) => ("원소 도둑", (SHADOW + mood, 0x8f86c8)),
+        Speaker::Boss(_) if world.level.floor.as_ref().and_then(|f| f.boss.as_ref()).is_some_and(|b| b.kind == Place::Heart && b.hp > 0.0) => ("원소 도둑", (SHADOW + mood, 0x8f86c8)),
         Speaker::Boss(_) => ("꼬마 구름", (CLOUD + mood, 0x8fb4f0)),
     }
 }
@@ -831,6 +848,7 @@ fn banner(ui: &mut Ui, world: &World, players: &[usize], devices: [Option<Device
         Some(tick) => (format!("완주! {:.1}초", tick as f32 * DT), match world.level.floor {
                 Some(_) if world.trial() => format!("떨어짐 {}  곧 처음부터 다시 한다", world.falls),
                 Some(_) if world.place() == Place::Rooms => "바람이 돌아왔다  곧 정원으로 돌아간다".to_owned(),
+                Some(_) if world.place() == Place::Heart => "곧 옥좌로 올라간다".to_owned(),
                 Some(_) => "곧 안뜰로 돌아간다".to_owned(),
                 None => "R 또는 Start로 다시".to_owned(),
             }),

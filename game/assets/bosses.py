@@ -1,4 +1,4 @@
-"""보스가 쓰는 물건과 아리 공주, 일반 적, 모리, 톱니바퀴와 식물 같은 소품의 모형을 만든다.
+"""보스가 쓰는 물건과 일반 적, 모리, 톱니바퀴와 식물 같은 소품의 모형을 만든다.
 
 blender --background --factory-startup --python-exit-code 1 --python game/assets/bosses.py -- \
     game/assets/bosses.glb [미리보기.png]
@@ -279,114 +279,6 @@ def mole(k):
     k.add(np.maximum(tube(p * v(1, 1, 1.7), [(0.2, -0.26, -0.92), (0.24, -0.48, -1.0), (0.29, -0.72, -1.05)], [0.1, 0.11, 0.13]) * 0.6, -0.72 - p[:, 1] - 0.02 * np.sin(p[:, 0] * 70)), knit, 0.02)
 
 
-# ---- 아리 공주. 바닥은 0이고 키는 1.6이다.
-
-def princess(k):
-    """팔은 따로 있다. 눈과 입은 게임이 그린다."""
-    p = k.p
-    a = np.arctan2(p[:, 0], -p[:, 2])
-    gold = k.mix(0xC98F2E, 0xFFDE82, 0.08)
-    # 흰 드레스 위에 앞이 열린 연보라 겉치마를 덧입는다.
-    white = k.mix(0xEDE6FA, 0xFFFDF8, 0.12, 0.3)
-    skirt = [(0.10, 0.60), (0.13, 0.54), (0.23, 0.44), (0.34, 0.27), (0.44, 0.07), (0.45, 0.03)]
-    k.add(lathe(p, skirt, 0.95, 14, 0.012, 0.5, 0.0), white)
-    for i in range(26):
-        t = math.tau * i / 26
-        k.add(ball(p, (0.445 * math.sin(t), 0.045, -0.425 * math.cos(t)), (0.105, 0.075, 0.105)), white, 0.03)
-    k.paint(0.75 * smooth(0.012, 0.004, np.abs(p[:, 1] - 0.105 - 0.012 * np.cos(a * 26))), 0xB79BEA)
-    lilac = np.clip((0.55 - p[:, 1]) / 0.5, 0, 1)[:, None]
-    lilac = (rgb(0xD9C6FA) * (1 - lilac) + rgb(0x9474D8) * lilac).astype(np.float32)
-    scallop = 0.13 + 0.022 * np.abs(np.sin(a * 7))
-    gap = 0.20 + 0.62 * np.clip((0.56 - p[:, 1]) / 0.45, 0, 1)
-    over = lathe(p, [(r + 0.028, y) for r, y in skirt], 0.95, 9, 0.018, 0.5, 0.0, 0.4)
-    side = np.maximum(gap - np.abs(a), scallop - p[:, 1])
-    edge = np.maximum(gap - np.abs(a), 0) * np.hypot(p[:, 0], p[:, 2])
-    k.add(np.maximum(np.maximum(over, scallop - p[:, 1]), np.where(np.abs(a) < gap, edge, -9)), lilac, 0.01)
-    # 칠하면 번지므로 금빛 단은 살짝 도드라지게 붙인다.
-    k.add(np.maximum(np.maximum(over - 0.007, np.abs(np.maximum(edge * (np.abs(a) < gap) - (np.abs(a) - gap) * np.hypot(p[:, 0], p[:, 2]) * (np.abs(a) >= gap), scallop - p[:, 1]) + 0.013) - 0.012), p[:, 1] - 0.555), gold, 0.003)
-    # 윗몸과 목, 네 원소의 노리개
-    k.add(lathe(p, [(0.07, 0.775), (0.125, 0.73), (0.135, 0.67), (0.105, 0.57), (0.12, 0.53)], 0.82), white, 0.02)
-    k.paint(smooth(0.03, 0.02, np.abs(p[:, 0]) - 0.02 - 0.28 * np.clip(p[:, 1] - 0.57, 0, 1)) * (p[:, 1] > 0.57) * (p[:, 1] < 0.745) * (p[:, 2] < 0), 0xC9B2F5)
-    k.add(ring(p, (0, 0.565, 0), (0, 1, 0), 0.105, 0.02, 1.4), 0x9474D8)
-    k.add(tube(p, [(0, 0.70, 0), (0, 0.84, 0)], [0.055, 0.055]), k.mix(0xF6CDBE, 0xFFE9DC, 0.3, 0.6))
-    k.add(ring(p, (0, 0.755, 0), (0, 1, -0.12), 0.075, 0.017), gold)
-    k.add(ball(p, (0, 0.725, -0.115), (0.06, 0.07, 0.04)), 0xF3C65B)
-    # 허리 뒤의 리본
-    for s in (-1, 1):
-        k.add(tube(p, [(0, 0.57, 0.13), (s * 0.12, 0.64, 0.19), (s * 0.19, 0.55, 0.20), (0, 0.55, 0.14)], [0.02, 0.04, 0.035, 0.02]), 0x9474D8, 0.03)
-    # 얼굴. 볼이 통통하고 턱이 갸름하다.
-    skin = k.mix(0xFAD3C6, 0xFFEBE0, 0.3, 0.6)
-    k.add(ball(p, (0, 1.09, 0.0), (0.60, 0.58, 0.56)), skin, 0.01)
-    k.add(ball(p, (0, 0.975, -0.075), (0.46, 0.34, 0.40)), skin, 0.12)
-    k.add(ball(p, (0, 1.005, -0.283), (0.035, 0.03, 0.035)), skin, 0.03)
-    for s in (-1, 1):
-        k.add(ball(p, (s * 0.292, 1.03, 0.0), (0.05, 0.11, 0.08)), skin, 0.02)
-        k.paint(0.55 * smooth(0.075, 0.015, np.linalg.norm((p - v(s * 0.175, 0.965, -0.23)) * v(1, 1.5, 1), axis=1)), 0xF58CA0)
-    # 머리카락은 분홍에서 연보라로 물든다.
-    low = smooth(1.15, 0.25, p[:, 1])[:, None]
-    strand = smooth(-0.6, 0.8, noise(p * v(1, 0.25, 1), 0.035))[:, None] * 0.35
-    hair = (rgb(0xFBB9D3) * (1 - low) + rgb(0xA888EA) * low).astype(np.float32)
-    hair = (hair * (1 - strand) + rgb(0xFFE6F2) * strand).astype(np.float32)
-    cap = np.maximum(ball(p, (0, 1.125, 0.035), (0.70, 0.66, 0.66)), -ball(p, (0, 0.98, -0.34), (0.52, 0.62, 0.56)))
-    k.add(cap + 0.004 * np.sin(a * 34), hair, 0.01)
-    # 뒷머리는 굽이치며 치마 끝까지 내려온다.
-    for i in range(9):
-        s = (i - 4) / 4
-        wave = lambda t, far: 0.035 * math.sin(t * 7 + i * 1.9) * far
-        path = []
-        for n in range(9):
-            t = n / 8
-            x = s * (0.27 + 0.20 * t ** 1.2) + wave(t, t)
-            z = 0.27 * math.sqrt(max(0, 1 - 0.75 * s * s)) + 0.20 * t * (1 - 0.35 * s * s) + 0.03 * math.cos(t * 6 + i)
-            path.append((x, 1.12 - (0.86 - 0.12 * abs(s) + 0.05 * math.sin(i * 2.3)) * t, z))
-        path.append((path[-1][0] + 0.05 * s, path[-1][1] - 0.07, path[-1][2] - 0.01))
-        k.add(tube(p, path, [0.11, 0.115, 0.11, 0.105, 0.10, 0.09, 0.082, 0.066, 0.045, 0.005]), hair, 0.025)
-    # 얼굴 옆으로 흘러내린 두 가닥
-    for s in (-1, 1):
-        k.add(tube(p, [(s * 0.24, 1.30, -0.16), (s * 0.325, 1.12, -0.16), (s * 0.30, 0.94, -0.17), (s * 0.255, 0.80, -0.15), (s * 0.285, 0.66, -0.16), (s * 0.25, 0.55, -0.19)], [0.05, 0.062, 0.058, 0.05, 0.035, 0.006]), hair, 0.012)
-        k.add(tube(p, [(s * 0.30, 1.22, -0.08), (s * 0.355, 1.02, -0.05), (s * 0.34, 0.84, -0.03), (s * 0.37, 0.70, -0.05)], [0.07, 0.065, 0.045, 0.006]), hair, 0.012)
-    # 앞머리
-    for x, y, lean, wide in ((-0.215, 1.07, -0.035, 0.05), (-0.14, 1.155, -0.055, 0.058), (-0.06, 1.12, -0.05, 0.05), (0.01, 1.185, -0.03, 0.045), (0.08, 1.14, 0.045, 0.055), (0.155, 1.165, 0.055, 0.055), (0.225, 1.06, 0.035, 0.048)):
-        z = -0.285 * math.sqrt(1 - (x / 0.36) ** 2)
-        k.add(tube(p, [(x * 0.35 + 0.02, 1.42, -0.10), (x * 0.8, 1.34, z * 0.82 - 0.015), (x, 1.24, z - 0.015), (x + lean, y, z - 0.012)], [0.05, wide * 1.05, wide, 0.006]), hair, 0.008)
-    # 양옆의 꽃
-    for s in (-1, 1):
-        for i in range(5):
-            t = math.tau * i / 5 + 0.3
-            k.add(ball(p, (s * 0.335 + s * 0.01, 1.235 + 0.042 * math.cos(t), -0.115 + 0.042 * math.sin(t)), (0.045, 0.06, 0.06)), 0xFFFDF8, 0.005)
-        k.add(ball(p, (s * 0.355, 1.235, -0.115), 0.04), 0xF3C65B, 0.005)
-    # 작은 왕관. 보석은 보는 쪽에서 왼쪽부터 흙, 바람, 불, 물의 색이다.
-    q = p - v(0, 1.485, -0.03)
-    tilt = math.radians(8)
-    q = np.stack([q[:, 0], q[:, 1] * math.cos(tilt) + q[:, 2] * math.sin(tilt), q[:, 2] * math.cos(tilt) - q[:, 1] * math.sin(tilt)], 1)
-    r, b = np.hypot(q[:, 0], q[:, 2]), np.arctan2(q[:, 0], -q[:, 2])
-    tall = 0.035 + 0.085 * np.abs(np.cos(b * 3.5)) ** 2.5
-    k.add(np.maximum(np.maximum(np.abs(r - 0.148 - 0.12 * q[:, 1]) - 0.014, q[:, 1] - tall), -0.05 - q[:, 1]) * 0.75, gold, 0.003)
-    k.add(ring(q, (0, -0.035, 0), (0, 1, 0), 0.146, 0.019), gold, 0.005)
-    for i in range(7):
-        t = math.tau * i / 7
-        k.add(ball(q, (0.165 * math.sin(t), 0.125, -0.165 * math.cos(t)), 0.036), 0xFFF3C8, 0.004)
-    for t, color in ((0.98, 0xB87430), (0.33, 0x4FE0B4), (-0.33, 0xFF6A2A), (-0.98, 0x2F96FF)):
-        k.add(ball(q, (0.158 * math.sin(t), 0.022, -0.158 * math.cos(t)), (0.064, 0.074, 0.064)), color, 0.003)
-
-
-def princess_arm(k):
-    """오른팔. 원점은 어깨이고 아래로 늘어뜨렸다."""
-    p = k.p
-    white = k.mix(0xEDE6FA, 0xFFFDF8, 0.12, 0.3)
-    k.add(tube(p, [(0, 0, 0), (0.01, -0.15, 0), (0, -0.30, -0.01)], [0.045, 0.04, 0.034]), k.mix(0xFAD3C6, 0xFFEBE0, 0.3, 0.6))
-    k.add(ball(p, (0, -0.325, -0.012), (0.075, 0.085, 0.06)), k.mix(0xFAD3C6, 0xFFEBE0, 0.3, 0.6), 0.02)
-    for x, y in ((-0.022, -0.385), (0.0, -0.395), (0.022, -0.385)):
-        k.add(tube(p, [(x * 0.8, -0.34, -0.012), (x * 1.15, y, -0.014)], [0.016, 0.012]), 0xFFE4D8, 0.008)
-    k.add(tube(p, [(-0.025, -0.315, -0.015), (-0.055, -0.35, -0.025)], [0.016, 0.012]), 0xFFE4D8, 0.01)
-    k.add(ball(p, (0.0, -0.01, 0), (0.17, 0.16, 0.17)) + 0.006 * np.sin(np.arctan2(p[:, 2], p[:, 0]) * 9), white, 0.02)
-    k.add(ring(p, (0.004, -0.085, 0), (0, 1, 0), 0.05, 0.015), 0x9474D8, 0.005)
-    # 손목에서 나팔처럼 벌어지는 소매
-    flare = np.hypot(p[:, 0], p[:, 2])
-    k.add(np.maximum(np.maximum(np.abs(flare - 0.042 - 0.28 * np.clip(-0.13 - p[:, 1], 0, 1) ** 1.3) - 0.008, p[:, 1] + 0.10), -0.275 - p[:, 1] - 0.012 * np.sin(np.arctan2(p[:, 2], p[:, 0]) * 6)) * 0.7, k.mix(0xC9B2F5, 0xE9DDFF, 0.1), 0.004)
-    k.paint(smooth(0.02, 0.01, np.abs(p[:, 1] + 0.268)) * (flare > 0.05), 0xF3C65B)
-
-
 PARTS = [
     ("Pinwheel", pinwheel, (-1.4, -1.4, -0.75), (1.4, 1.4, 0.5), 0.018, 5000),
     ("WindKey", wind_key, (-1.55, -1.9, -0.7), (1.55, 1.0, 0.7), 0.02, 4000),
@@ -404,14 +296,12 @@ PARTS = [
     ("Watermelon", watermelon, (-0.75, -0.65, -0.75), (0.75, 0.8, 0.75), 0.015, 3000),
     ("Bloom", bloom, (-1.3, -1.3, -0.4), (1.3, 1.3, 0.9), 0.018, 6000),
     ("Mole", mole, (-0.95, -1.4, -1.0), (0.95, 1.2, 1.0), 0.013, 16000),
-    ("Princess", princess, (-0.72, -0.12, -0.62), (0.72, 1.72, 0.80), 0.0085, 26000),
-    ("PrincessArm", princess_arm, (-0.18, -0.50, -0.18), (0.18, 0.16, 0.18), 0.006, 3000),
 ]
 
 
 out, *view = sys.argv[sys.argv.index("--") + 1:]
 for name, shape, *box in PARTS:
-    sculpt(name, shape, *box, face=((0, 1.04, -0.2), (0.56, 0.56, 0.4)) if shape is princess else None, fluffy=shape is bush)
+    sculpt(name, shape, *box, fluffy=shape is bush)
 export(out)
 if view:
     picture(view[0], {o.name: ((i % 7 - 3) * 3.2, 5 - i // 7 * 3.4) for i, o in enumerate(made)})

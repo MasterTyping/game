@@ -79,6 +79,9 @@ pub enum Shape {
     ThiefArmor,
     /// 꼬마 구름
     Cloud,
+    /// 아리 공주와, 보스들에게서 되찾아 걸친 것. 뼈대를 함께 쓴다.
+    Ari,
+    AriArms,
     /// 원점에서 도는 바람개비. 앞은 -z다.
     Pinwheel,
     WindKey,
@@ -103,9 +106,6 @@ pub enum Shape {
     Bloom,
     /// 모리. 바닥이 -1.22다.
     Mole,
-    /// 아리 공주. 원점은 바닥이고 키는 1.6이다. 팔은 오른쪽이고 어깨가 원점이다.
-    Princess,
-    PrincessArm,
     // 방을 채우는 소품. 원점은 바닥에 닿는 점이고 +z가 앞이다. 늘어뜨리는 것은 매달린 점이 원점이다.
     // 정원과 안뜰
     OakTree,
@@ -203,20 +203,23 @@ const PROPS: [(Shape, &str); 10] = [
     (Shape::Guidepost, "Guidepost"),
     (Shape::Portal, "Portal"),
 ];
-const ACTORS: [(Shape, &str, &[u8]); 6] = [
+const ACTORS: [(Shape, &str, &[u8]); 8] = [
     (Shape::Palang, "Palang", PALANG),
     (Shape::Toad, "Toad", TOAD),
     (Shape::Queen, "Queen", QUEEN),
     (Shape::Thief, "Thief", THIEF),
     (Shape::ThiefArmor, "ThiefArmor", THIEF),
     (Shape::Cloud, "Cloud", CLOUD),
+    (Shape::Ari, "Ari", ARI),
+    (Shape::AriArms, "AriArms", ARI),
 ];
 pub const PALANG: &[u8] = include_bytes!("../assets/palang.glb");
 pub const TOAD: &[u8] = include_bytes!("../assets/toad.glb");
 pub const QUEEN: &[u8] = include_bytes!("../assets/queen.glb");
 pub const THIEF: &[u8] = include_bytes!("../assets/thief.glb");
 pub const CLOUD: &[u8] = include_bytes!("../assets/cloud.glb");
-const BOSSES: [(Shape, &str); 18] = [
+pub const ARI: &[u8] = include_bytes!("../assets/ari.glb");
+const BOSSES: [(Shape, &str); 16] = [
     (Shape::Pinwheel, "Pinwheel"),
     (Shape::WindKey, "WindKey"),
     (Shape::Petal, "Petal"),
@@ -233,8 +236,6 @@ const BOSSES: [(Shape, &str); 18] = [
     (Shape::Watermelon, "Watermelon"),
     (Shape::Bloom, "Bloom"),
     (Shape::Mole, "Mole"),
-    (Shape::Princess, "Princess"),
-    (Shape::PrincessArm, "PrincessArm"),
 ];
 
 /// 층 하나의 소품 파일과, 그 안의 모형 열여섯.

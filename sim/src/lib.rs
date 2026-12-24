@@ -9,6 +9,7 @@ pub mod clock;
 pub mod crystal;
 pub mod garden;
 pub mod heart;
+pub mod throne;
 pub mod hub;
 pub mod level;
 pub mod rooms;
@@ -143,7 +144,7 @@ const ORB_REACH: f32 = 1.8;
 const WEDGE_REACH: f32 = 1.2;
 const GATE_TICKS: f32 = 40.0;
 const TOUCH_RADIUS: f32 = 3.0;
-/// 층을 깬 뒤 안뜰로 돌아가기까지. 마지막 층은 엔딩을 오래 보여 준다.
+/// 층을 깬 뒤 다음 곳으로 가기까지. 마지막 층은 엔딩을 오래 보여 준다.
 const LEAVE_TICKS: u32 = 240;
 const ENDING_TICKS: u32 = 1500;
 
@@ -868,7 +869,7 @@ impl World {
                 // 마지막 종이 바람을 돌려준다.
                 self.clear(Place::Rooms, Vec3::ZERO);
             }
-            if self.place() == Place::Heart {
+            if self.place() == Place::Throne {
                 self.tell(Scene::Ending);
             } else if self.place() == Place::Garden && ![Place::Clock, Place::Crystal].iter().any(|p| self.party.cleared.contains(p)) {
                 // 출구 대신 메뉴로 돌아갔다면, 불이나 물을 찾은 뒤에는 어울리지 않는 말이다.
@@ -878,7 +879,7 @@ impl World {
         if let Some(time) = self.finished
             && self.level.floor.is_some()
         {
-            let wait = if self.place() == Place::Heart { ENDING_TICKS } else { LEAVE_TICKS };
+            let wait = if self.place() == Place::Throne { ENDING_TICKS } else { LEAVE_TICKS };
             if self.talk.is_none() && self.tick - self.entered > time + wait {
                 if self.trial() {
                     // 시험 방은 배운 것과 센 것까지 지우고 처음부터 다시 한다.
@@ -886,8 +887,13 @@ impl World {
                     (self.falls, self.faints, self.kills) = (0, 0, 0);
                     self.enter(Place::Rooms);
                 } else {
-                    let home = if self.place() == Place::Rooms { Place::Garden } else { Place::Hub };
-                    self.go(Way::Floor(home), self.level.at(self.level.length() - 1.0));
+                    let next = match self.place() {
+                        Place::Rooms => Place::Garden,
+                        // 도둑을 이기면 안뜰에 들르지 않고 옥좌로 올라간다.
+                        Place::Heart => Place::Throne,
+                        _ => Place::Hub,
+                    };
+                    self.go(Way::Floor(next), self.level.at(self.level.length() - 1.0));
                 }
                 return;
             }
@@ -2289,7 +2295,7 @@ mod tests {
     /// 보스를 깨운 뒤 문밖으로 물러나 쏘아서는 이길 수 없다.
     #[test]
     fn bosses_cannot_be_shot_from_outside() {
-        for place in [Place::Garden, Place::Clock, Place::Crystal, Place::Heart] {
+        for place in [Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne] {
             let mut w = World::new(Level::of(place));
             w.join(0);
             let floor = w.level.floor_mut();
