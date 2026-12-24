@@ -7,17 +7,18 @@ use sim::crystal::{BITE, MIRROR_STOP, act, sweep};
 use sim::level::Level;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
+use crate::dressing::gothic;
 use crate::fx;
 use crate::models::{Rig, Theme, WHITE, hex, random};
 use crate::rooms::dress;
-use crate::render::{CRYSTAL, GLOW, Instance, PLAIN, STONE};
+use crate::render::{BRICK, CRYSTAL, GLOW, Instance, PLAIN, STONE};
 use crate::shapes::Shape::*;
 
 pub const THEME: Theme = Theme {
-    floor: (STONE, 0xb0fff0),
-    wall: (STONE, 0xd2c0ff),
-    hedge: (STONE, 0x4fb8ae),
-    trim: 0xf3d3ff,
+    floor: (STONE, 0x86cabf),
+    wall: (BRICK, 0xd69c68),
+    hedge: (STONE, 0x44908c),
+    trim: 0xdab69a,
     cloths: [0x3fc7c0, 0xff4f9a, 0x8f6bff, 0xff8fc0, 0x4cc4e8],
     green: false,
 };
@@ -47,16 +48,9 @@ fn bloom(rig: &mut Rig, at: Vec3, size: f32, color: u32) {
     rig.material = PLAIN;
 }
 
-/// 벽에 난 아치 유리창. `at`은 벽 겉면에서 유리의 가운데다.
-fn window(rig: &mut Rig, at: Vec3, [wide, tall]: [f32; 2], color: u32) {
-    rig.material = GLOW;
-    rig.turned(Box, at, Quat::IDENTITY, Vec3::new(wide, tall, 0.1), hex(color));
-    rig.turned(Cylinder, at + Vec3::Y * tall / 2.0, Quat::from_rotation_x(FRAC_PI_2), Vec3::new(wide, 0.1, wide), hex(color));
-    rig.material = PLAIN;
-    rig.turned(Box, at + Vec3::new(0.0, wide * 0.25, 0.06), Quat::IDENTITY, Vec3::new(0.14, tall + wide * 0.5, 0.1), hex(WHITE));
-    for y in [-0.5, 0.0, 0.5] {
-        rig.turned(Box, at + Vec3::new(0.0, y * tall, 0.06), Quat::IDENTITY, Vec3::new(wide + 0.2, 0.14, 0.12), hex(WHITE));
-    }
+/// 벽에 난 뾰족창. `at`은 벽 겉면에서 유리의 가운데다.
+fn window(rig: &mut Rig, at: Vec3, size: [f32; 2], color: u32) {
+    gothic::window(rig.out, rig.at + rig.rot * (at - Vec3::Z * 0.06), rig.rot, size, 0xe4ecf4, Some(hex(color)));
 }
 
 /// 벽을 타고 내려온 덩굴
@@ -69,7 +63,7 @@ fn vine(rig: &mut Rig, top: Vec3, long: u32, seed: u32) {
     }
 }
 
-const PANES: [u32; 3] = [0x9ff0f2, 0xf7b8e4, 0xc3b4ff];
+const PANES: [u32; 3] = [0x4cb4b8, 0x3c8c9c, 0x8a78c8];
 const BLOOMS: [u32; 4] = [0xff7fbe, 0x9a78ff, 0x45d6cc, 0xff9f8a];
 const WATER: u32 = 0x39bfc4;
 

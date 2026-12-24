@@ -144,6 +144,80 @@ def stones(name, columns, rows, jitter, dark, light, gap):
     relief(name, height, tone, 5)
 
 
+def laid(columns, heights, meters, wobble, round_off, halved):
+    """줄마다 이음새를 엇갈려 쌓은 네모난 돌. `halved`는 위아래로 나눈 돌의 비율. 가장자리까지의 거리(m), 번호, 돌 안에서의 자리(-1~1)."""
+    v, u = np.meshgrid(np.arange(SIZE) / SIZE, np.arange(SIZE) / SIZE, indexing="ij")
+    # 손으로 다듬은 모서리는 반듯하지 않다.
+    u = (u + (noise(26, 3) - 0.5) * wobble / meters) % 1
+    v = (v + (noise(20, 3) - 0.5) * wobble / meters) % 1
+    ends = np.cumsum(heights) / np.sum(heights)
+    row = np.minimum(np.searchsorted(ends, v, side="right"), len(heights) - 1)
+    tops = np.concatenate([[0], ends[:-1]])
+    edge, owner = np.zeros((SIZE, SIZE)), np.zeros((SIZE, SIZE), int)
+    inside = np.zeros((SIZE, SIZE, 2))
+    first = 0
+    for r, many in enumerate(columns):
+        here = row == r
+        cuts = np.sort((np.arange(many) + r % 2 * 0.5 + rng.uniform(-0.16, 0.16, many)) / many)
+        x = (u[here] - cuts[0]) % 1
+        cuts = np.append(cuts - cuts[0], 1)
+        n = np.clip(np.searchsorted(cuts, x, side="right") - 1, 0, many - 1)
+        left, right = (x - cuts[n]) * meters, (cuts[n + 1] - x) * meters
+        up, down = (v[here] - tops[r]) * meters, (ends[r] - v[here]) * meters
+        # 나눈 돌의 아래쪽 반은 번호가 따로다.
+        half = np.where(rng.random(many) < halved, rng.uniform(0.38, 0.62, many), 0)[n] * (up + down)
+        low = (half > 0) & (up > half)
+        up, down = np.where(low, up - half, up), np.where((half > 0) & ~low, half - up, down)
+        a, b = np.minimum(left, right), np.minimum(up, down)
+        corner = round_off - np.hypot(np.maximum(round_off - a, 0), np.maximum(round_off - b, 0))
+        edge[here] = np.where((a < round_off) & (b < round_off), corner, np.minimum(a, b))
+        owner[here] = first + n + low * sum(columns)
+        inside[here] = np.stack([(left - right) / (left + right), (up - down) / (up + down)], -1)
+        first += many
+    return edge, owner, inside
+
+
+def masonry(name, columns, heights, meters, joint, worn, plain=(), halved=0.0):
+    """벽돌과 판석. 셰이더가 색을 곱하므로 밝은 회색이다. `joint`는 줄눈의 반 너비(m), `worn`은 닳은 정도."""
+    edge, owner, inside = laid(columns, heights, meters, 0.034, joint + 0.03, halved)
+    many = sum(columns) * 2
+    mark = rng.random(many)
+    wear, fine, grit = noise(9), noise(40, 3), noise(150, 2)
+    # 이 빠진 모서리
+    chip = np.clip((noise(24, 3) - 0.56) / 0.10, 0, 1)
+    rise = np.clip((edge - joint - chip * (0.036 - 0.018 * worn) - (fine - 0.5) * 0.012) / 0.028, 0, 1)
+    # 가마 안의 자리에 따라 검게 타거나 덜 익은 것이 섞인다.
+    tone = 0.80 + (mark - 0.5) * 0.30 * (1 - worn)
+    fired = rng.random(many)
+    tone = np.where(fired < 0.10 * (1 - worn), tone * 0.70, np.where(fired > 0.92, tone * 1.12, tone))
+    warm = rng.uniform(-1, 1, many) * (1 - worn * 0.6)
+    face = np.stack([tone * (1 + warm * 0.05), tone * (1 - warm * 0.03), tone * (1 - warm * 0.12)], -1)
+    # 시작 화면의 성처럼 밝은 황토 벽돌이 드문드문 섞인다.
+    ochre = (fired > 0.76) & (fired < 0.92) & (worn == 0)
+    face = np.where(ochre[:, None], face * np.array([1.10, 1.24, 1.32]), face)[owner]
+    # 사이사이 다듬은 돌을 한 줄 두른다.
+    first = np.cumsum([0, *columns])
+    dressed = np.isin(owner, [n for r in plain for n in range(first[r], first[r + 1])])[..., None]
+    face = np.where(dressed, face * np.array([0.84, 0.90, 1.00]) + 0.05, face)
+    pit = np.clip((noise(70, 3) - 0.60) / 0.22, 0, 1) * rise
+    face = face * (1 + (wear - 0.5) * 0.42 + (fine - 0.5) * 0.30 + (grit - 0.5) * 0.22 - pit * 0.22)[..., None]
+    # 벽돌마다 조금씩 다르게 기울어 빛을 달리 받는다.
+    lean = rng.normal(0, 0.0075 * (1 - worn * 0.7), (many, 2))[owner]
+    height = np.sin(rise * np.pi / 2) * 0.026 + (lean * inside).sum(-1) + (wear - 0.5) * 0.022 + (fine - 0.5) * 0.013 - pit * 0.005
+    if worn:
+        vein = np.abs(noise(4, 4) - 0.5)
+        crack = np.clip(1 - vein / 0.006, 0, 1) * (rng.random(many) < 0.35)[owner] * rise
+        height -= crack * 0.012
+        face = face * (1 - 0.4 * crack[..., None])
+    # 윗모서리는 밝고 아랫모서리는 어둡다.
+    slope = np.roll(rise, 3, 0) - np.roll(rise, -3, 0)
+    face = face * (0.74 + 0.26 * rise[..., None]) * (1 - slope[..., None] * 0.17)
+    sand = np.array([0.33, 0.31, 0.33]) * (0.8 + 0.5 * fine[..., None])
+    seam = np.clip(rise * 2.2, 0, 1)[..., None]
+    save(name, (sand * (1 - seam) + face * seam) * 235)
+    relief(name, soften(height, 1.0), mark[owner], meters)
+
+
 def wood():
     planks = 6
     v = np.arange(SIZE) * planks / SIZE
@@ -197,6 +271,7 @@ def paint():
 Path(sys.argv[1]).mkdir(parents=True, exist_ok=True)
 grass()
 stones("cliff", 5, 7, 0.36, (112, 74, 54), (178, 126, 88), (66, 44, 38))
-stones("stone", 6, 8, 0.16, (142, 138, 146), (206, 200, 196), (88, 82, 94))
 wood()
 paint()
+masonry("stone", [4, 4, 5, 4], [1.40, 1.15, 0.95, 1.50], 5, 0.009, 1.0, halved=0.35)
+masonry("brick", [8, 8, 8, 8, 5, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8], [1.0] * 16, 5.6, 0.011, 0.0, plain=(4,))

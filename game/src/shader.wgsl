@@ -27,15 +27,16 @@ const CRYSTAL = 5u;
 const WOOD = 6u;
 const STONE = 7u;
 const CLIFF = 8u;
-const BUBBLE = 9u;
-const HERO = 10u;
-const FLAME = 11u;
-const ENERGY = 12u;
-const SPIRIT = 13u;
-const AURA = 14u;
-const RIBBON = 15u;
-const PILLAR = 16u;
-const RUNE = 17u;
+const BRICK = 9u;
+const BUBBLE = 10u;
+const HERO = 11u;
+const FLAME = 12u;
+const ENERGY = 13u;
+const SPIRIT = 14u;
+const AURA = 15u;
+const RIBBON = 16u;
+const PILLAR = 17u;
+const RUNE = 18u;
 // GLOW의 form. 지도가 단색 판으로 놓은 물과 유리창에 결을 준다.
 const RUNNING = 1u;
 const GLAZED = 2u;
@@ -44,10 +45,12 @@ const BLOSSOM = 3u;
 const CLEAR = 4u;
 const EYES = 5u;
 const PLATE = 4u;
-const SPRITE = 18u;
-const FIN = 19u;
-const VORTEX = 20u;
-const TRAIL = 21u;
+// PLAIN의 form. 어느 벽 앞에서나 읽히게 제 빛을 조금 내는 동전과 팻말.
+const LUCENT = 5u;
+const SPRITE = 19u;
+const FIN = 20u;
+const VORTEX = 21u;
+const TRAIL = 22u;
 
 // 원소 번호. forms.rs의 `code`와 같아야 한다. 0은 원소가 없다.
 const EARTH = 1u;
@@ -64,9 +67,10 @@ const GRASS_PICTURE = 1u;
 const CLIFF_PICTURE = 2u;
 const STONE_PICTURE = 3u;
 const WOOD_PICTURE = 4u;
-const PAINT_PICTURE = 5u;
-// 텍스처 묶음의 맨 뒤에 풀, 절벽, 돌, 나무의 굴곡이 차례로 붙는다. render.rs와 같아야 한다.
-const RELIEFS = 4u;
+const BRICK_PICTURE = 5u;
+const PAINT_PICTURE = 6u;
+// 텍스처 묶음의 맨 뒤에 풀, 절벽, 돌, 나무, 벽돌의 굴곡이 차례로 붙는다. render.rs와 같아야 한다.
+const RELIEFS = 5u;
 
 struct Vertex {
     @location(0) position: vec3f,
@@ -288,18 +292,18 @@ fn dressed(color: vec3f, element: u32, at: vec3f, normal: vec3f, face: f32, brig
     return mix(color, cloth, worn * 0.92);
 }
 
-const HORIZON = vec3f(0.80, 0.88, 0.86);
-const ZENITH = vec3f(0.10, 0.36, 0.68);
-const ABYSS = vec3f(0.16, 0.25, 0.36);
+// 뛰어오른 캐릭터와 톱날의 어두운 윤곽이 읽히게, 지평선 언저리는 폭풍 아래로 새는 빛으로 환하다.
+const HORIZON = vec3f(0.18, 0.31, 0.47);
+const ZENITH = vec3f(0.025, 0.065, 0.150);
+const ABYSS = vec3f(0.050, 0.095, 0.160);
 
 // 달의 방향. title.rs와 같아야 한다.
 const MOON = vec3f(0.385, 0.315, -0.867);
 const NIGHT_HORIZON = vec3f(0.014, 0.076, 0.150);
 const NIGHT_ZENITH = vec3f(0.002, 0.006, 0.020);
 const MIST = vec3f(0.022, 0.056, 0.096);
-// 구름 바다의 높이(m)와, 번개가 치는 간격(초).
+// 구름 바다의 높이(m).
 const SEA = -25.0;
-const STORM = 4.2;
 
 // `random`의 소수 계산은 넓은 하늘에서 칸의 경계가 어긋나 보여, 구름은 정수로 섞는다.
 fn grid(cell: vec3i) -> f32 {
@@ -323,44 +327,56 @@ fn cloudy(p: vec3f) -> f32 {
     return haze(p) * 0.50 + haze(p * 2.07 + 11.0) * 0.27 + haze(p * 4.31 + 23.0) * 0.15 + haze(p * 9.10 + 37.0) * 0.08;
 }
 
-// 번개의 밝기. 한 번 번쩍이고 천천히 사그라들어 눈에 깜박이지 않는다.
+// 이번 번개. title.rs의 `storm`이 `bones`에 담아 보낸 것이며, `Mat4` 하나에 넷씩 들어 있다.
+fn storm(i: u32) -> vec4f {
+    return bones[i / 4u][i % 4u];
+}
+
+// 번개가 하늘과 성을 비추는 밝기.
 fn flash() -> f32 {
-    let part = fract(scene.eye.w / STORM);
-    return smoothstep(0.0, 0.03, part) * exp(-part * 7.0) * smoothstep(0.65, 0.25, part);
+    return bones[0][0].x;
 }
 
-// 높이에 따라 좌우로 꺾이는 정도.
-fn jag(y: f32, seed: f32) -> f32 {
-    var sum = 0.0;
-    var many = 11.0;
-    var wide = 0.075;
-    for (var i = 0; i < 3; i++) {
-        let at = y * many + 40.0;
-        let low = random(vec3f(floor(at), seed, f32(i)));
-        let high = random(vec3f(floor(at) + 1.0, seed, f32(i)));
-        sum += (mix(low, high, fract(at)) - 0.5) * wide;
-        many *= 2.6;
-        wide *= 0.42;
-    }
-    return sum;
+// 줄기 하나의 빛. `spot`은 가장 가까운 자리까지의 거리와 그곳의 굵기, 밝기다.
+fn channel(spot: vec3f, spread: f32) -> vec2f {
+    // 한 픽셀보다 가는 줄기는 넓히는 대신 흐리게 그린다.
+    let pixel = 1.04 / scene.rect.w;
+    let drawn = max(spot.y, pixel * 0.7);
+    let core = clamp((drawn - spot.x) / pixel + 0.5, 0.0, 1.0) * spot.y / drawn;
+    return vec2f(core, spot.y / (spot.x + spot.y * 1.6) * smoothstep(spread, 0.0, spot.x)) * spot.z;
 }
 
-// 갈라지는 번개까지의 거리. 가지는 끝으로 갈수록 가늘다.
-fn bolt(at: vec2f, x: f32, seed: f32) -> f32 {
-    let lean = (random(vec3f(seed, 1.0, 5.0)) - 0.5) * 0.5;
-    let u = clamp(at.y, 0.03, 0.9);
-    var near = length(vec2f(at.x - x - jag(u, seed) - (u - 0.4) * lean, at.y - u));
-    for (var i = 0; i < 9; i++) {
-        let own = seed + f32(i) * 7.0 + 3.0;
-        let top = 0.16 + 0.46 * random(vec3f(own, 2.0, 5.0));
-        let long = 0.09 + 0.22 * random(vec3f(own, 3.0, 5.0));
-        let way = (0.45 + 1.1 * random(vec3f(own, 4.0, 5.0))) * select(-1.0, 1.0, (i & 1) == 0);
-        let v = clamp(at.y, top - long, top);
-        let down = top - v;
-        let foot = x + jag(top, seed) + (top - 0.4) * lean;
-        near = min(near, length(vec2f(at.x - foot - way * down - jag(v, own) + jag(top, own), at.y - v)) * (1.5 + 3.0 * down / long));
+// 번개가 `dir.xy / -dir.z`인 자리에 내는 빛. x는 흰 심지, y는 둘레의 푸른 빛이다.
+fn bolt(at: vec2f) -> vec2f {
+    var light = vec2f(0.0);
+    var spot = vec3f(1.0, 0.0, 0.0);
+    var spread = 0.0;
+    let many = u32(storm(0u).w);
+    for (var n = 0u; n < many; n++) {
+        // 여덟 마디씩 묶어, 빛이 닿지 않는 묶음은 건너뛴다. 반지름이 음수면 새 줄기다.
+        let first = 10u + n * 10u;
+        let bound = storm(first);
+        if (bound.z < 0.0) {
+            light += channel(spot, spread);
+            spot = vec3f(1.0, 0.0, 0.0);
+            spread = bound.w;
+        }
+        if (distance(at, bound.xy) > abs(bound.z)) {
+            continue;
+        }
+        var a = storm(first + 1u);
+        for (var i = 2u; i < 10u; i++) {
+            let b = storm(first + i);
+            let line = b.xy - a.xy;
+            let t = clamp(dot(at - a.xy, line) / max(dot(line, line), 1e-9), 0.0, 1.0);
+            let d = distance(at, a.xy + line * t);
+            if (d < spot.x) {
+                spot = vec3f(d, mix(a.zw, b.zw, t));
+            }
+            a = b;
+        }
     }
-    return near;
+    return light + channel(spot, spread);
 }
 
 // 별과 달과 구름이 없는 밤공기. 먼 것이 이 색에 잠긴다.
@@ -370,35 +386,41 @@ fn dusk(dir: vec3f) -> vec3f {
     return mix(NIGHT_HORIZON, NIGHT_ZENITH, pow(smoothstep(0.0, 0.62, dir.y), 0.65)) + halo;
 }
 
-// 달빛에 드러난 구름 바다. 먼 봉우리부터 겹겹이 덮어 그린다.
+// 달빛에 드러난 구름 바다. 먼 켜부터 둥근 뭉치를 겹겹이 얹어 그린다.
 fn cloud_sea(dir: vec3f) -> vec3f {
     let around = atan2(dir.x, -dir.z);
     let glint = exp(-pow((around - atan2(MOON.x, -MOON.z)) * 3.2, 2.0));
     let silver = mix(vec3f(0.060, 0.115, 0.185), vec3f(0.230, 0.310, 0.400), glint);
     var color = MIST;
     var far = 1260.0;
-    for (var i = 0; i < 10; i++) {
+    for (var i = 0; i < 13; i++) {
         let n = f32(i);
         // 이 켜에서 본 가로와 높이(m)
-        let x = around * far + scene.eye.w * (0.5 + n * 0.12) + n * 137.0;
+        let x = around * far + scene.eye.w * (0.5 + n * 0.10) + n * 137.0;
         let y = dir.y * far + scene.eye.y - SEA;
-        // 가장 높은 봉우리도 12m를 넘지 않는다.
-        if (y > 14.0) {
-            far *= 0.70;
-            continue;
+        // 가장 높은 봉우리도 16m를 넘지 않는다.
+        if (y < 16.0) {
+            let wisp = cloudy(vec3f(x * 0.11, y * 0.13, n * 3.0 + scene.eye.w * 0.03)) - 0.5;
+            let heap = haze(vec3f(x * 0.026, n, scene.eye.w * 0.02)) * 13.0 - 7.0;
+            let fog = smoothstep(90.0, 1500.0, far);
+            var body = mix(vec3f(0.005, 0.013, 0.030), silver, 0.12);
+            color = mix(color, mix(body, MIST, fog), smoothstep(2.0, -3.0, y - heap));
+            // 큰 뭉치 앞에 작은 뭉치가 얹힌다. 위가 달빛을 받고 아래로 갈수록 어둡다.
+            for (var k = 0; k < 6; k++) {
+                let wide = select(5.0, 10.0, k < 3);
+                // 일그러뜨린 자리로 칸을 골라야 이웃 칸의 뭉치가 잘리지 않는다.
+                let at = vec2f(x + wisp * wide * 0.9, y + wisp * wide * 0.7);
+                let cell = i32(floor(at.x / wide)) + k % 3 - 1;
+                let luck = grid(vec3i(cell, i, k / 3));
+                let size = wide * (0.75 + 0.45 * fract(luck * 61.0));
+                let middle = vec2f((f32(cell) + 0.25 + 0.5 * luck) * wide, heap + (fract(luck * 251.0) - 0.5) * wide * 0.6);
+                let q = (at - middle) / size;
+                let lit = smoothstep(-0.75, 0.95, q.y) * (0.75 + 1.1 * wisp);
+                body = mix(vec3f(0.005, 0.013, 0.030), silver, clamp(lit, 0.0, 1.0));
+                color = mix(color, mix(body, MIST, fog), smoothstep(1.0, 0.80, length(q)) * smoothstep(-0.9, -0.1, q.y));
+            }
         }
-        let wide = 0.020 + n * 0.0035;
-        let heap = haze(vec3f(x * wide, n, scene.eye.w * 0.02));
-        // 둥근 봉우리들이 큰 봉우리 위에 얹힌다.
-        let knob = abs(haze(vec3f(x * wide * 3.1, n, 4.0)) * 2.0 - 1.0);
-        let curl = abs(haze(vec3f(x * wide * 8.3, y * 0.10, n + 9.0)) * 2.0 - 1.0);
-        let top = heap * 11.0 + knob * 5.5 + curl * 2.4 - 7.0;
-        let down = top - y;
-        let puff = cloudy(vec3f(x * wide * 2.6, y * wide * 4.0, n * 3.0));
-        let lit = exp(-max(down, 0.0) * 0.20) * (0.45 + 0.9 * puff);
-        let body = mix(vec3f(0.005, 0.013, 0.030), silver, clamp(lit, 0.0, 1.0));
-        color = mix(color, mix(body, MIST, smoothstep(90.0, 1500.0, far)), smoothstep(-0.6, 1.6, down));
-        far *= 0.70;
+        far *= 0.77;
     }
     return color * (1.0 + flash() * 0.8);
 }
@@ -432,18 +454,23 @@ fn night(dir: vec3f) -> vec3f {
     let near = pow(max(toward, 0.0), 22.0);
     let silver = vec3f(0.42, 0.54, 0.68) * near * smoothstep(0.74, 0.46, thick) + vec3f(0.010, 0.030, 0.054) * smoothstep(0.80, 0.50, thick);
     color = mix(color, vec3f(0.004, 0.009, 0.020) + silver + vec3f(0.03, 0.07, 0.12) * shock, cover * 0.90);
-    // 번개는 성의 양옆에서 친다.
-    if (shock > 0.01) {
-        let turn = floor(time / STORM);
-        let at = vec2f(around, dir.y);
-        let left = bolt(at, mix(-0.42, -0.20, random(vec3f(turn, 6.0, 1.0))), turn * 3.0 + 1.0);
-        let other = bolt(at, mix(0.20, 0.46, random(vec3f(turn, 7.0, 1.0))), turn * 3.0 + 2.0);
-        for (var i = 0; i < 2; i++) {
-            let near = select(left, other, i == 1);
-            let strength = min(shock * 1.7, 1.0);
-            color += mix(1.0, 0.45, cover) * (vec3f(1.9, 2.3, 2.6) * smoothstep(0.0040, 0.0010, near) + vec3f(0.06, 0.34, 0.85) * pow(0.009 / (near + 0.009), 1.4)) * strength;
+    if (shock > 0.002) {
+        let at = dir.xy / max(-dir.z, 0.05);
+        let light = bolt(at);
+        let alive = storm(0u).y;
+        let veil = storm(0u).z;
+        // 구름이 두꺼운 곳과 위쪽에서는 줄기가 구름 속으로 숨는다.
+        let hidden = 1.0 - veil * smoothstep(0.40, 0.56, thick + 0.10 * smoothstep(0.35, 0.95, at.y));
+        color += (vec3f(2.3, 2.5, 3.0) * light.x + vec3f(0.30, 0.38, 1.05) * light.y) * hidden;
+        // 줄기를 품은 구름은 안에서부터 밝아진다.
+        let fall = mix(13.0, 6.0, storm(1u).z) * 3.0;
+        var glow = 0.0;
+        for (var i = 1u; i < 9u; i++) {
+            glow += exp(-segment(at, storm(i).xy, storm(i + 1u).xy) * fall);
         }
-        color += vec3f(0.020, 0.075, 0.150) * shock * smoothstep(0.7, 0.0, dir.y);
+        // 여덟 도막의 빛을 부드럽게 이어 꺾인 곳에 금이 가지 않는다.
+        let inside = pow(glow, 1.0 / 3.0) * (0.12 + 1.5 * smoothstep(0.38, 0.64, thick)) * smoothstep(0.02, 0.22, dir.y);
+        color += vec3f(0.15, 0.21, 0.42) * inside * alive * (0.6 + veil * 0.7) + vec3f(0.014, 0.045, 0.095) * shock * smoothstep(0.7, 0.0, dir.y);
     }
     // 겹겹이 물러난 산등성이. 가까울수록 짙고 발치는 안개에 잠긴다.
     for (var i = 0; i < 3; i++) {
@@ -463,18 +490,27 @@ fn night(dir: vec3f) -> vec3f {
 fn castle(in: Varying, dx: vec2f, dy: vec2f, view: vec3f) -> vec4f {
     let moonlit = textureSampleGrad(pictures, picture_sampler, in.uv, in.layer, dx, dy);
     let fire = textureSampleGrad(pictures, picture_sampler, in.uv, in.layer + 4u, dx, dy).rgb;
-    let bolt = textureSampleGrad(pictures, picture_sampler, in.uv, in.layer + 8u, dx, dy).rgb;
+    let storm = textureSampleGrad(pictures, picture_sampler, in.uv, in.layer + 8u, dx, dy).rgb;
     // 판의 맨 끝은 텍스처가 반대편으로 이어져 읽힌다.
     if (moonlit.a < 0.02 || max(abs(in.local.x), abs(in.local.y)) > 31.4) {
         discard;
     }
     // 자리마다 따로 일렁인다.
     let beat = 0.72 + 0.56 * noise(vec3f(in.world.xy * 0.30, scene.eye.w * 3.4));
-    let color = moonlit.rgb + fire * beat + bolt * flash() * 0.9;
+    // 안에서 켠 노란 창만 창마다 느리게 흔들린다.
+    let lamp = smoothstep(0.10, 0.45, moonlit.r - moonlit.b * 1.6);
+    let window = 1.0 + lamp * 0.9 * (noise(vec3f(floor(in.world.xy * 0.45), scene.eye.w * 1.3)) - 0.42);
+    let color = moonlit.rgb * window + fire * beat + storm * flash() * 0.9;
     // 구름 바다에 가까울수록 그 뒤의 구름에 녹아 경계가 남지 않는다.
     let wisp = (cloudy(vec3f(in.world.x * 0.10 + scene.eye.w * 0.16, in.world.y * 0.16, scene.eye.w * 0.05)) - 0.5) * 14.0;
-    let sunk = smoothstep(-10.0, -16.5, in.world.y + wisp);
-    return vec4f(mix(color, vec3f(0.0), sunk) + night(view) * mix(1.0 - moonlit.a, 1.0, sunk), 1.0);
+    // 그림의 왼쪽 끝에서 곧게 잘린 바위도 안개가 들쭉날쭉 가린다.
+    let sunk = max(smoothstep(-10.0, -16.5, in.world.y + wisp), smoothstep(-22.0, -27.0, in.world.x + wisp * 0.6) * smoothstep(-2.0, -9.0, in.world.y));
+    let open = mix(1.0 - moonlit.a, 1.0, sunk);
+    var behind = vec3f(0.0);
+    if (open > 0.002) {
+        behind = night(view) * open;
+    }
+    return vec4f(color * (1.0 - sunk) + behind, 1.0);
 }
 
 fn sky(dir: vec3f) -> vec3f {
@@ -487,7 +523,40 @@ fn sky(dir: vec3f) -> vec3f {
     let height = smoothstep(-0.05, 0.6, dir.y);
     // 내려다보는 구덩이의 밑이 화면에서 가장 밝지 않게, 아래로 갈수록 푸른 안개에 잠긴다.
     let deep = smoothstep(-0.10, -0.62, dir.y);
-    return mix(mix(HORIZON, ZENITH, height), ABYSS, deep) + vec3f(0.30, 0.22, 0.10) * glow + disc;
+    return mix(mix(HORIZON, ZENITH, height), ABYSS, deep) + vec3f(0.12, 0.17, 0.24) * glow + disc;
+}
+
+// 층마다 바깥에 보이는 폭풍 치는 저녁. 구름 뒤의 달이 북쪽을 밝히고, 먼 산은 안개에 잠긴다.
+fn evening(dir: vec3f) -> vec3f {
+    var below = sky(dir);
+    let near = pow(max(dot(dir, normalize(MOON)), 0.0), 7.0);
+    let time = scene.eye.w;
+    if (dir.y < 0.02) {
+        // 지평선 아래에 깔린 구름바다. 달빛은 봉우리에만 닿는다.
+        let heap = cloudy(vec3f(dir.xz / (abs(dir.y) + 0.16) * vec2f(1.7, 2.6) + vec2f(time * 0.012, 0.0), 7.0 + time * 0.010));
+        let bank = mix(vec3f(0.180, 0.285, 0.420), vec3f(0.25, 0.37, 0.52) + vec3f(0.10, 0.13, 0.16) * near, smoothstep(0.36, 0.68, heap))
+            * mix(0.40, 1.0, smoothstep(-0.62, -0.26, dir.y));
+        below = mix(below, bank, smoothstep(0.02, -0.12, dir.y) * 0.9);
+        if (dir.y < -0.10) {
+            return below;
+        }
+    }
+    var color = sky(dir) + vec3f(0.10, 0.15, 0.22) * near;
+    let p = vec3f(dir.xz / (abs(dir.y) + 0.24) * vec2f(1.2, 1.8) + vec2f(time * 0.010, 0.0), time * 0.012);
+    let thick = cloudy(p + vec3f(cloudy(p * 0.7 + 5.0) * 0.9));
+    let lit = smoothstep(0.72, 0.44, thick);
+    let cloud = mix(vec3f(0.020, 0.042, 0.080), vec3f(0.10, 0.17, 0.27) + vec3f(0.27, 0.35, 0.44) * near, lit);
+    color = mix(color, cloud, smoothstep(0.40, 0.60, thick) * smoothstep(0.0, 0.14, dir.y) * 0.9);
+    let around = atan2(dir.x, -dir.z);
+    for (var i = 0; i < 3; i++) {
+        let n = f32(i);
+        let x = around * (5.0 + n * 2.0) + n * 31.0;
+        let rise = haze(vec3f(x, n, 0.5)) * 0.60 + haze(vec3f(x * 2.7, n, 3.5)) * 0.27 + haze(vec3f(x * 7.0, n, 6.5)) * 0.13;
+        let top = (0.25 - n * 0.06) * rise;
+        let rock = mix(vec3f(0.070, 0.135, 0.205), vec3f(0.022, 0.048, 0.085), n / 2.0);
+        color = mix(color, mix(HORIZON * 0.8, rock, smoothstep(-0.02, 0.09, dir.y)), smoothstep(top + 0.002, top - 0.002, dir.y));
+    }
+    return mix(below, color, smoothstep(-0.10, 0.02, dir.y));
 }
 
 // 세 방향에서 비춘 텍스처를 면의 방향에 따라 섞는다. UV가 없는 도형에 쓴다.
@@ -564,29 +633,39 @@ fn vary(mark: f32, broad: f32) -> f32 {
     return 0.5 + 0.5 * sin(mark * 23.0 + broad * 7.0);
 }
 
-fn stone(in: Varying, s: Surface, normal: vec3f) -> Ground {
-    var g = relief(s, STONE_PICTURE, 5.0, 1.0, normal);
-    let picture = wrap(s, STONE_PICTURE, 5.0);
+// 성을 이루는 벽돌과 다듬은 돌.
+fn masonry(in: Varying, s: Surface, normal: vec3f, layer: u32, size: f32, color: vec3f) -> Ground {
+    var g = relief(s, layer, size, 1.0, normal);
+    // 멀어질수록 줄눈과 돌마다의 빛깔을 눌러, 캐릭터 뒤의 벽이 잔잔해진다.
+    let calm = 0.45 * smoothstep(10.0, 40.0, distance(s.world, scene.eye.xyz));
+    let picture = mix(wrap(s, layer, size), vec3f(0.38), calm);
+    g.normal = normalize(mix(g.normal, normal, calm));
     let broad = stain(s.world, 5.0);
     let wall = 1.0 - smoothstep(0.3, 0.7, abs(normal.y));
     // 바닥은 캐릭터보다 차분해야 하므로 벽보다 덜 얼룩지게 한다.
-    let own = mix(vec3f(0.83, 0.81, 0.89), vec3f(1.15, 1.08, 0.97), vary(g.mark, broad));
-    let weather = mix(vec3f(0.84, 0.85, 0.93), vec3f(1.07, 1.04, 0.98), broad);
-    var base = in.color.rgb * picture * 1.34 * mix(vec3f(1.0), own * weather, 0.45 + 0.55 * wall);
+    let own = mix(vec3f(0.84, 0.79, 0.84), vec3f(1.24, 1.17, 0.98), vary(g.mark, broad));
+    let weather = mix(vec3f(0.74, 0.76, 0.88), vec3f(1.10, 1.05, 0.98), broad);
+    var base = color * picture * 1.34 * mix(vec3f(1.0), own * weather, (0.30 + 0.70 * wall) * (1.0 - 0.5 * calm));
     // 물체의 가운데에서 잰 높이와 윗면에서 잰 깊이를 더하면 발치까지의 높이가 나온다.
     let foot = in.depth + 2.0 * in.local.y;
     let ragged = (g.mark - 0.5) * 0.5 + (broad - 0.5) * 0.9;
     // 높은 벽은 바닥 밑으로 2m쯤 묻혀 있다. 얇은 턱과 난간은 통째로 젖지 않는다.
     let tall = min(3.8, (foot + in.depth) * 0.4);
+    // 그을음은 크게 뭉치고, 빗물은 벽을 타고 길게 흘러내린다.
+    let along = s.world.x + s.world.z;
+    let soot = smoothstep(0.50, 0.78, noise(s.world * vec3f(0.13, 0.17, 0.13) + 31.0) + (g.mark - 0.5) * 0.10);
+    let rain = noise(vec3f(along * 2.6, s.world.y * 0.14, 3.0)) * 0.7 + noise(vec3f(along * 8.0, s.world.y * 0.40, 9.0)) * 0.3;
+    let streak = smoothstep(0.52, 0.74, rain) * mix(0.35, 1.0, smoothstep(4.5, 0.0, in.depth));
+    base *= mix(vec3f(1.0), vec3f(0.42, 0.44, 0.52), wall * clamp(soot * 0.65 + streak * 0.50, 0.0, 0.80) * smoothstep(0.2, 0.7, tall));
     let damp = wall * smoothstep(tall, 0.0, foot + ragged * min(tall, 2.0) * 0.6) * smoothstep(0.2, 0.7, tall);
-    base *= mix(vec3f(1.0), vec3f(0.60, 0.62, 0.70), damp);
+    base *= mix(vec3f(1.0), vec3f(0.58, 0.62, 0.70), damp);
     // 이끼는 물이 고이는 틈과 위를 보는 모서리에 먼저 낀다.
     let seam = smoothstep(0.42, 0.16, picture.g) + smoothstep(0.05, 0.35, g.normal.y - normal.y);
     let moss = damp * smoothstep(0.35, 0.95, damp * 0.75 + seam * 0.5);
-    base = mix(base, in.color.rgb * vec3f(0.17, 0.27, 0.08), moss * 0.75);
-    // 벽의 윗모서리는 햇볕에 바래고 닳았다.
+    base = mix(base, vec3f(0.085, 0.120, 0.030) * (0.4 + picture.g), moss * 0.75);
+    // 벽의 윗모서리는 비바람에 바래고 닳았다.
     let top = wall * smoothstep(0.45, 0.0, in.depth + ragged * 0.3) * smoothstep(0.2, 0.7, tall);
-    g.base = mix(base, base * vec3f(1.28, 1.24, 1.14), top);
+    g.base = mix(base, base * vec3f(1.28, 1.26, 1.20), top);
     g.gloss = 0.10 * (1.0 - damp);
     return g;
 }
@@ -604,7 +683,7 @@ fn wood(in: Varying, s: Surface, normal: vec3f) -> Ground {
 fn cliff(s: Surface, normal: vec3f) -> Ground {
     var g = relief(s, CLIFF_PICTURE, 5.0, 1.2, normal);
     let broad = stain(s.world, 4.5);
-    g.base = wrap(s, CLIFF_PICTURE, 5.0) * mix(vec3f(0.80, 0.80, 0.90), vec3f(1.20, 1.13, 1.02), vary(g.mark, broad));
+    g.base = wrap(s, CLIFF_PICTURE, 5.0) * mix(vec3f(0.44, 0.58, 0.88), vec3f(0.72, 0.84, 1.10), vary(g.mark, broad));
     g.gloss = 0.06;
     return g;
 }
@@ -627,15 +706,15 @@ fn terrain(in: Varying, s: Surface, normal: vec3f) -> Ground {
         g.gloss = 0.05;
         return g;
     }
-    // 풀이 절벽 위로 들쭉날쭉 늘어진다.
+    // 풀이 벽 위로 들쭉날쭉 늘어진다.
     let along = in.world.x + in.world.z;
     let drape = 0.32 + 0.12 * sin(along * 2.1) + 0.10 * abs(sin(along * 5.3));
     if (in.depth < drape) {
         // 늘어진 끝으로 갈수록 짙다.
         return Ground(grass * mix(0.95, 0.62, smoothstep(0.0, drape, in.depth)), normal, 0.0, 0.0);
     }
-    // 풀 바로 아래는 그늘져 있다.
-    var g = cliff(s, normal);
+    // 풀 바로 아래는 그늘져 있다. 뜰을 받치는 성의 벽돌이다.
+    var g = masonry(in, s, normal, BRICK_PICTURE, 5.6, srgb(214.0, 152.0, 94.0));
     g.base *= mix(0.45, 1.0, smoothstep(0.0, 0.5, in.depth - drape));
     return g;
 }
@@ -1237,11 +1316,11 @@ fn fs(in: Varying) -> @location(0) vec4f {
         if (scene.sun.w > 0.0) {
             return vec4f(night(view), 1.0);
         }
-        return vec4f(sky(view), 1.0);
+        return vec4f(evening(view), 1.0);
     }
     if (in.material == GLOW && in.form == PLATE) {
         // 벽돌이 뭉개지지 않게 조금 더 큰 그림에서 읽는다.
-        return castle(in, dpdx(in.uv) * 0.75, dpdy(in.uv) * 0.75, view);
+        return castle(in, dpdx(in.uv) * 0.6, dpdy(in.uv) * 0.6, view);
     }
     if (in.material == VORTEX) {
         tint = in.color.rgb;
@@ -1263,13 +1342,25 @@ fn fs(in: Varying) -> @location(0) vec4f {
     switch (in.material) {
         case TERRAIN: { ground = terrain(in, s, normal); }
         case WOOD: { ground = wood(in, s, normal); }
-        case STONE: { ground = stone(in, s, normal); }
+        case STONE: { ground = masonry(in, s, normal, STONE_PICTURE, 5.0, in.color.rgb); }
+        case BRICK: {
+            if (abs(normal.y) > 0.5) {
+                // 벽돌벽의 머리에는 빛바랜 판석을 얹는다.
+                let gray = dot(in.color.rgb, vec3f(0.30, 0.59, 0.11)) * vec3f(1.25, 1.12, 1.0);
+                ground = masonry(in, s, normal, STONE_PICTURE, 5.0, mix(gray, in.color.rgb, 0.35));
+            } else {
+                ground = masonry(in, s, normal, BRICK_PICTURE, 5.6, in.color.rgb);
+            }
+        }
         case CLIFF: {
             ground = cliff(s, normal);
             ground.base *= in.color.rgb;
         }
         case GRASS: { ground = leaves(base, s, normal); }
-        case HERO: { ground.base = hero_color(in, base, normal) * 1.3; }
+        case HERO: {
+            ground.base = hero_color(in, base, normal) * 1.3;
+            rim_light = 0.22;
+        }
         case PLAIN: {
             if (in.layer == 0u) {
                 shine = metal(base);
@@ -1289,13 +1380,14 @@ fn fs(in: Varying) -> @location(0) vec4f {
                 base *= 1.3 * mix(0.80, 1.06, smoothstep(-0.8, 0.5, normal.y));
             }
             // 하늘을 등진 윤곽은 캐릭터처럼 밝게 선다.
-            rim_light = 0.12 + 0.16 * smoothstep(-0.2, 0.7, normal.y);
+            rim_light = 0.10 + 0.30 * smoothstep(-0.2, 0.7, normal.y);
             ground.base = base;
             ground.gloss = 0.14 + 0.5 * shine;
         }
         default: {}
     }
-    if (in.material == TERRAIN || in.material == WOOD || in.material == STONE || in.material == CLIFF) {
+    let ground_like = in.material == TERRAIN || in.material == WOOD || in.material == STONE || in.material == BRICK || in.material == CLIFF;
+    if (ground_like) {
         // 비스듬히 본 넓은 바닥이 뿌옇게 뜨지 않게 한다.
         rim_light = 0.03;
     } else if (in.material == GRASS) {
@@ -1306,9 +1398,15 @@ fn fs(in: Varying) -> @location(0) vec4f {
     normal = ground.normal;
     let direct = max(dot(normal, scene.sun.xyz), 0.0);
     let sun = direct * sunlight(in.world, flat);
-    // 그림자 속은 하늘빛을 받아 푸르다.
-    var ambient = mix(vec3f(0.30, 0.28, 0.34), vec3f(0.44, 0.52, 0.64), normal.y * 0.5 + 0.5);
-    var beam_color = vec3f(0.84, 0.74, 0.56);
+    // 폭풍 치는 저녁의 푸른 빛과 달빛. 캐릭터와 소품은 어두운 성에서 도드라지게 더 밝게 비춘다.
+    let lift = select(1.35, 1.0, ground_like || in.material == GRASS);
+    var ambient = mix(vec3f(0.19, 0.20, 0.28), vec3f(0.29, 0.37, 0.50), normal.y * 0.5 + 0.5) * lift;
+    var beam_color = vec3f(0.62, 0.62, 0.62) * lift;
+    if (in.material == BRICK && abs(flat.y) < 0.5) {
+        // 벽에 고루 감도는 온기. 불빛이 고인 자리는 벽등마다 `gothic::lamp`가 놓는다.
+        let warmth = noise(in.world * vec3f(0.10, 0.12, 0.10) + 60.0);
+        ambient += vec3f(0.38, 0.23, 0.09) * (0.50 + 0.35 * warmth);
+    }
     var rim = pow(1.0 - max(dot(normal, -view), 0.0), 3.0) * rim_light;
     if (scene.sun.w > 0.0) {
         ambient = mix(vec3f(0.050, 0.060, 0.095), vec3f(0.090, 0.130, 0.205), normal.y * 0.5 + 0.5) * (1.0 + 2.2 * flash());
@@ -1322,6 +1420,9 @@ fn fs(in: Varying) -> @location(0) vec4f {
         let spark = pow(max(dot(mirror, scene.sun.xyz), 0.0), 18.0) * smoothstep(0.0, 0.2, sun);
         color += (base * 0.8 + 0.2) * spark * ground.gloss * 1.6;
         color *= 1.0 + shine * mix(-0.30, 0.35, smoothstep(-0.25, 0.45, mirror.y));
+    }
+    if (in.material == PLAIN && in.form == LUCENT) {
+        color += base * 0.7;
     }
     var cover = in.color.a;
     if (in.material == PLAIN && in.form == EYES) {

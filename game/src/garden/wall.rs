@@ -5,7 +5,8 @@ use std::f32::consts::FRAC_PI_2;
 use glam::{Quat, Vec3};
 use sim::level::Level;
 
-use super::THEME;
+use super::{THEME, WARM};
+use crate::dressing::gothic;
 use super::yard::{drape, flag};
 use crate::models::{Rig, hex, prop, random};
 use crate::render::{GRASS, Instance, PLAIN, STONE, WOOD};
@@ -27,13 +28,8 @@ const WALKS: [([f32; 2], f32, bool); 8] = [
 pub fn decor(out: &mut Vec<Instance>, _: &Level, at: f32) {
     let v = |x: f32, y: f32, z: f32| Vec3::new(at + x, y, z);
     for (n, ([west, east], y, side)) in WALKS.into_iter().enumerate() {
-        let mut rig = Rig { material: STONE, ..Rig::new(out, Vec3::X * at, Quat::IDENTITY) };
         for z in [-5.75, 5.75].into_iter().take(if side { 1 } else { 2 }) {
-            for i in 0..((east - west) / 2.2) as u32 {
-                let x = west + 0.8 + i as f32 * 2.2;
-                rig.turned(Box, Vec3::new(x, y + 0.35, z), Quat::IDENTITY, Vec3::new(1.2, 0.9, 0.5), hex(THEME.trim) * 0.9);
-                rig.turned(Box, Vec3::new(x, y + 0.85, z), Quat::IDENTITY, Vec3::new(1.4, 0.16, 0.65), hex(THEME.trim));
-            }
+            gothic::row(out, Crenel, v(west, y - 0.1, z), v(east, y - 0.1, z), Quat::IDENTITY, WARM);
         }
         for i in 0..=((east - west) / 16.0) as u32 {
             flag(out, v(west + 1.9 + i as f32 * 16.0, y, -6.3), 4.6, THEME.cloths[(n + i as usize) % 5]);

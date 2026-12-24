@@ -5,6 +5,7 @@ blender --background --factory-startup --python castle.py -- [--res 2048] [--spp
 Every stone, slate, needle and ivy leaf is real geometry; colour and micro relief are shader nodes."""
 import bpy, sys, os, json, math, time
 import numpy as np
+from functools import partial
 from math import pi, sin, cos, tan, sqrt
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
@@ -124,7 +125,7 @@ def mbox(pan, u0, u1, v0, v1, d0, d1, mat='trim', j=.012, slope=0., attr=None):
         V[4:6, 2] -= slope
         hexa(mat, V + rng.normal(0, j, (8, 3)), attr)
 
-def stone(pan, v0, v1, ops=(), clip=None, mat='stone', course=.29, L=.6, dep=.075, u0=None, u1=None, foot=None, top=None):
+def stone(pan, v0, v1, ops=(), clip=None, mat='stone', course=.36, L=.74, dep=.10, u0=None, u1=None, foot=None, top=None):
     """lay every course block by block, leaving the openings free"""
     u0 = pan.u0 if u0 is None else u0; u1 = pan.u1 if u1 is None else u1
     foot = v0 if foot is None else foot; top = v1 if top is None else top
@@ -180,7 +181,10 @@ def stone(pan, v0, v1, ops=(), clip=None, mat='stone', course=.29, L=.6, dep=.07
     V = np.concatenate(rings, 1).reshape(-1, 3)
     F = [[r*4+i, r*4+(i+1)%4, r*4+4+(i+1)%4, r*4+4+i] for r in (0, 1) for i in range(4)] + [[8, 9, 10, 11]]
     F = (A3(F)[None] + 12 * np.arange(n)[:, None, None]).reshape(-1, 4)
-    add(mat, V, F, np.stack([np.repeat(rnd, 12), top - V[:, 2], V[:, 2] - foot], 1))
+    at = np.stack([np.repeat(rnd, 12), top - V[:, 2], V[:, 2] - foot], 1)
+    q = ((eL + eR) > 0) & (pan.hw > .9) & (mat == 'stone')      # corners are laid in pale dressed stone
+    for name, k in ((mat, ~q), ('trim', q)):
+        if k.any(): add(name, V.reshape(n, 12, 3)[k].reshape(-1, 3), F[:9*k.sum()], at[np.repeat(k, 12)])
 
 def band(pans, v, prof, mat='trim'):
     """moulding (string course, plinth, cornice), jointed about every 0.9 m"""
@@ -261,27 +265,27 @@ def win(pan, u, v, w, h, lit=0., kind='lancet', k=1.15, hood=True, sill=True, li
     # tracery
     lights = lights if lights is not None else (1 if w < .75 else 2 if w < 1.9 else 4)
     if kind == 'lancet' and lights > 1:
-        d0, d1 = gd + .02, -.12; th = .085 if w < 1.6 else .12
+        d0, d1 = gd + .02, -.10; th = .11 if w < 1.6 else .15; mull = partial(bar, mat='tracery')
         sp = h - sqrt(R * R - c * c); sw = w / lights; sR = sw * 1.05
         srise = sqrt(sR**2 - (sR - sw/2)**2); hs = sp + srise * (.35 if lights == 2 else .1)
         for i in range(lights + 1):
-            if 0 < i < lights: bar(pan, [(u - w/2 + i*sw, v), (u - w/2 + i*sw, v + hs - srise*.6)], th * (1.35 if lights == 4 and i == 2 else 1), d0, d1)
+            if 0 < i < lights: mull(pan, [(u - w/2 + i*sw, v), (u - w/2 + i*sw, v + hs - srise*.6)], th * (1.35 if lights == 4 and i == 2 else 1), d0, d1)
         for i in range(lights):
-            q = arch(sw, hs, sR, 0, 6, 2)[1:-1]; bar(pan, q + [u - w/2 + (i+.5)*sw, v], th, d0, d1)
+            q = arch(sw, hs, sR, 0, 6, 2)[1:-1]; mull(pan, q + [u - w/2 + (i+.5)*sw, v], th, d0, d1)
         if lights == 4:
             q = arch(w/2, hs + w*.24, w/2*1.05, 0, 7, 2)[1:-1]
             for s in (-1, 1):
-                bar(pan, q + [u + s*w/4, v], th * 1.25, d0, d1 + .03)
-                bar(pan, circ(u + s*w/4, v + hs + w*.045, w*.085, 14, 4), th*.8, d0, d1, closed=True)
+                mull(pan, q + [u + s*w/4, v], th * 1.25, d0, d1 + .03)
+                mull(pan, circ(u + s*w/4, v + hs + w*.045, w*.085, 14, 4), th*.8, d0, d1, closed=True)
             rr = w * .2; cy = v + h - w * .36
-            bar(pan, circ(u, cy, rr, 24), th * 1.2, d0, d1 + .03, closed=True)
-            bar(pan, circ(u, cy, rr*.9, 20, 6), th*.8, d0, d1, closed=True)
+            mull(pan, circ(u, cy, rr, 24), th * 1.2, d0, d1 + .03, closed=True)
+            mull(pan, circ(u, cy, rr*.9, 20, 6), th*.8, d0, d1, closed=True)
         else:
             rr = w * .17; cy = v + h - w * .42
-            bar(pan, circ(u, cy, rr, 14), th, d0, d1, closed=True)
-            if w > 1.2: bar(pan, circ(u, cy, rr*.85, 12, 4), th*.7, d0, d1, closed=True)
-        if h > 3.5:
-            for f in (.36,) if h < 6 else (.27, .54): bar(pan, [(u - w/2, v + hs*f), (u + w/2, v + hs*f)], th, d0, d1)
+            mull(pan, circ(u, cy, rr, 14), th, d0, d1, closed=True)
+            if w > 1.2: mull(pan, circ(u, cy, rr*.85, 12, 4), th*.7, d0, d1, closed=True)
+        if h > 2.2:
+            for f in (.5,) if h < 3.5 else (.36,) if h < 6 else (.27, .54): mull(pan, [(u - w/2, v + hs*f), (u + w/2, v + hs*f)], th, d0, d1)
     return dict(u=u, half=half_fn(v, w, h, R))
 def lit(p=.55):
     """most windows dark or dim, a few bright"""
@@ -323,7 +327,7 @@ def crenel(pans, v, base=.55, mer=.85, w=.95, gap=.62, th=.42, ruin=.06, cop=Tru
         for (a, b), (c, d) in zip(iv[:-1], iv[1:]): mbox(p, b, c, v + base, v + base + .08, -th, .12, 'trim', .008)
 
 # ------------------------------------------------------------------ roofs
-def tiles(S, Ls, wfn=None, tw=.24, ex=.25, miss=.012, mat='slate', keep_back=False):
+def tiles(S, Ls, wfn=None, tw=.30, ex=.32, miss=.022, mat='slate', keep_back=False):
     """slates on surface S(a,s), a across 0..1, s from eave 0 to ridge 1, Ls = slope length"""
     n = max(3, int(Ls / ex)); rows = []
     for i in range(n):
@@ -343,15 +347,16 @@ def tiles(S, Ls, wfn=None, tw=.24, ex=.25, miss=.012, mat='slate', keep_back=Fal
     if not keep_back: k &= np.einsum('ij,ij->i', N, CAM - c) > -14
     a, b, s0, s1, N = a[k], b[k], s0[k], s1[k], N[k]; m = len(a)
     g = (b - a) * .035; drop = rng.normal(0, .035, m) / Ls * (U(n=m) < .6) - (U(n=m) < .02) * .1 / Ls
-    lift = U(.045, .085, m)[:, None]; tk = .035
+    lift = U(.05, .12, m)[:, None]; tk = .05
     j = lambda x: rng.normal(0, x, m)
     p0 = S(a + g, np.maximum(0, s0 + drop + np.abs(j(.02)) / Ls)); p1 = S(b - g, np.maximum(0, s0 + drop + np.abs(j(.02)) / Ls))
     p2, p3 = S(b - g, s1), S(a + g, s1)
     top = [p0 + N * (lift + j(.008)[:, None]), p1 + N * (lift + j(.008)[:, None]), p2 + N * .02, p3 + N * .02]
     V = np.stack(top + [q - N * tk for q in top], 1).reshape(-1, 3)
     F = A3([[0, 1, 2, 3], [4, 5, 1, 0], [5, 6, 2, 1], [7, 4, 0, 3]])
-    s = np.repeat(s0, 8)
-    add(mat, V, (F[None] + 8 * np.arange(m)[:, None, None]).reshape(-1, 4), np.stack([np.repeat(U(n=m), 8), (1 - s) * Ls, s * Ls], 1))
+    s = np.repeat(s0, 8); tone = U(n=m); row = np.round(s0 * n)
+    tone = np.where(row % 9 >= 7, tone * .22, tone)             # dark courses band the roofs
+    add(mat, V, (F[None] + 8 * np.arange(m)[:, None, None]).reshape(-1, 4), np.stack([np.repeat(tone, 8), (1 - s) * Ls, s * Ls], 1))
     ga, gs = np.meshgrid(np.linspace(0, 1, 7), np.linspace(0, 1, 15)); V = S(ga.ravel(), gs.ravel())
     add('under', V, [[r*7+i, r*7+i+1, r*7+i+8, r*7+i+7] for r in range(14) for i in range(6)])
 
@@ -363,7 +368,7 @@ def finial(x, y, z, h, vane=True, s=1.):
         V = [o + d*p + [0, 0, q] for p, q in P2]; add('iron', V, [[0, 1, 2, 3], [0, 3, 4, 5]])
         tube('iron', [o - d*.3*s + [0, 0, .12*s], o + [0, 0, .12*s]], .022*s, 4)
 SPIRES = {}
-def spire(x, y, v, ap, h, n=8, rot=0., over=.35, fl=.3, fin=1.2, lean=None, tw=.24, vane=True, name=None, crock=False):
+def spire(x, y, v, ap, h, n=8, rot=0., over=.35, fl=.3, fin=1.2, lean=None, tw=.30, vane=True, name=None, crock=False):
     """slender slate spire with a flared eave, lead hip rolls and a finial"""
     R = ap / cos(pi / n) if n < 12 else ap
     lean = rng.normal(0, .012 * h, 2) if lean is None else lean
@@ -508,6 +513,52 @@ def balcony(pan, u, v, w=1.9, d=.85):
         if a < u + w/2: mbox(pan, a - .045, a + .045, v, v + .8, d - .09, d, 'trim', .004)
     for s in (-1, 1):
         for q in np.arange(.15, d - .1, .2): mbox(pan, u + s*(w/2-.1) - .04, u + s*(w/2-.1) + .04, v, v + .8, q - .04, q + .04, 'trim', .004)
+
+def gargoyle(pan, u, v, L=1.15, s=1.):
+    """winged beast leaning out of a wall top"""
+    P = lambda d, z, w=0.: pan.P(u + w, v + z*s, d*L)
+    tube('trim', [P(-.15, 0), P(.2, .06), P(.5, .12), P(.78, .24), P(.95, .22), P(1.18, .1)], A3([.2, .22, .19, .13, .15, .05])*s, 7)
+    for w in (-1, 1):
+        tube('trim', [P(.3, .0, w*.17*s), P(.45, -.24, w*.2*s), P(.62, -.3, w*.17*s)], [.08*s, .06*s, .04*s], 5)
+        tube('trim', [P(.93, .32, w*.08*s), P(.86, .56, w*.15*s)], [.05*s, .008], 4)
+        a = [P(.25, .15, w*.12*s), P(.02, .85, w*.42*s), P(.32, .62, w*.5*s), P(.42, .3, w*.4*s)]
+        add('trim', a + [q - pan.n*.05 for q in a], [[0, 1, 2, 3], [7, 6, 5, 4]])
+def statue(pan, u, v, h=1.9, w=.8):
+    """robed figure on a corbel, under a spired canopy, against a dark niche"""
+    q = arch(w, h*1.12, w*1.05); n = len(q)
+    add('under', pan.P(u + np.r_[q[:, 0], 0], v + np.r_[q[:, 1], h*.4], .13), [[(i+1) % n, i, n] for i in range(n)])
+    sweep(pan, u, v, w, h*1.12, w*1.05, [(.13, .08), (.13, .3), (.03, .32), (0, .14)], n=6, jamb=3)
+    c = pan.P(u, 0, .34); k = h/1.9
+    lathe('trim', c[0], c[1], [(.04, v-.62), (.16, v-.45), (.2, v-.3), (.4, v-.12), (.42, v), (.0, v)], 8, pan.phi)
+    lathe('trim', c[0], c[1], [(r_*k, v + z_*k) for r_, z_ in ((.27, 0), (.22, .5), (.17, .95), (.25, 1.3), (.2, 1.42), (.07, 1.5), (.12, 1.6), (.12, 1.74), (.03, 1.86))], 9, attr=(.95, 5, 9))
+    tube('trim', [c + pan.t*.24*k + [0, 0, v + 1.3*k], c + pan.t*.2*k + pan.n*.2 + [0, 0, v + .95*k], c - pan.t*.02 + pan.n*.24 + [0, 0, v + 1.0*k]], .06*k, 5, (.95, 5, 9))
+    tube('iron', [c + pan.n*.27 + [0, 0, v + .02], c + pan.n*.25 + [0, 0, v + 1.2*k]], .03, 4)
+    z = v + h*1.12 + .1; lathe('trim', c[0], c[1], [(.0, z), (.44, z), (.46, z+.18), (.22, z+.45), (.08, z+1.0), (.12, z+1.08), (.0, z+1.3)], 6, pan.phi + pi/6)
+def banner(pan, u, v, w, h, d=.3):
+    """swallow-tailed cloth on a pole, with a gilt border and sun"""
+    tube('iron', [pan.P(u - w*.62, v, d), pan.P(u + w*.62, v, d)], .045, 5)
+    for s in (-1, 1): tube('iron', [pan.P(u + s*w*.55, v + .1, 0), pan.P(u + s*w*.55, v, d)], .035, 4)
+    a, b = np.meshgrid(np.linspace(-.5, .5, 13), np.linspace(0, 1, 19)); a, b = a.ravel(), b.ravel(); F = A3([[r*13+i, r*13+i+1, r*13+i+14, r*13+i+13] for r in range(18) for i in range(12)])
+    fold = lambda a, b: d + .07*np.sin(a*15 + b*2)*b**.5 + .05*np.sin(b*7 + u)
+    tail = lambda a, b: v - h*b - b**4*(np.abs(a)*2)*.5*w
+    add('cloth', pan.P(u + a*w, tail(a, b), fold(a, b)), F, (.5, 9, 9))
+    t = np.linspace(0, 1, 15)
+    for s in (-1, 1): tube('gilt', pan.P(u + s*.43*w, tail(.43*s, t), fold(.43*s, t) + .03), .035, 4)
+    x = np.linspace(-.5, .5, 11); tube('gilt', pan.P(u + x*w, tail(x, .97), fold(x, .97) + .03), .04, 4)
+    r_ = np.linspace(0, 2*pi, 13); c, q = .2*np.cos(r_)*w, .30 + .2*np.sin(r_)*w/h
+    tube('gilt', pan.P(u + c, v - h*q, fold(c/w, q) + .03), .035, 4)
+    for k in range(8):
+        y = A3([.0, .15] if k % 2 else [.05, .33])*w; e_ = k*pi/4; tube('gilt', pan.P(u + y*cos(e_), v - h*.30 - y*sin(e_), fold(y*cos(e_)/w, .3 + y*sin(e_)/h) + .03), [.05, .015], 4)
+def chain(p, q, sag=.5, r=.045):
+    p, q = A3(p, float), A3(q, float); n = int(np.linalg.norm(q - p)/.17); t = np.linspace(0, 1, n + 1)[:, None]
+    c = p + (q - p)*t - A3([0, 0, 1.])*4*sag*t*(1 - t); d = unit(np.gradient(c, axis=0)); side = unit(np.cross(d, [0, 0, 1.])); up = np.cross(side, d); a = np.arange(9)*pi/4
+    for i in range(n + 1):
+        w = side[i] if i % 2 else up[i]; tube('iron', [c[i] + d[i]*.12*cos(x) + w*.065*sin(x) for x in a], r*.6, 4)
+def frieze(pan, v, s=.62, d=.0):
+    """row of carved quatrefoils"""
+    n = max(1, int((pan.u1 - pan.u0 - .1)/s)); g = (pan.u1 - pan.u0)/n
+    for i in range(n):
+        u = pan.u0 + (i + .5)*g; bar(pan, circ(u, v, s*.38, 12), .07, d, d + .12, closed=True); bar(pan, circ(u, v, s*.3, 6, 4), .05, d, d + .1, closed=True)
 
 TORCH = []
 def torch(pan, u, v, e=1., d=.5, hang=False):
@@ -708,22 +759,22 @@ def masonry(name, stops, mort=False):
     up = s.m_('MULTIPLY', s.step(s.nz(), .35, .9), .75)
     w = s.step(s.m_('ADD', s.m_('MULTIPLY', s.m_('ADD', lo, up), .62), s.m_('SUBTRACT', mid, .5)), .32, .62)
     col = s.mix(s.m_('MULTIPLY', w, .68), col, s.ramp(fine, [(.3, (.018, .019, .010)), (.6, (.052, .054, .022)), (.8, (.095, .085, .040))]))
-    a = s.ao(.45); col = s.mix(1., col, s.ramp(a, [(.15, (.22, .2, .2)), (.75, (1, 1, 1))]), 'MULTIPLY')
+    a = s.ao(.9); col = s.mix(1., col, s.ramp(a, [(.2, (.20, .17, .16)), (.55, (.74, .70, .68)), (.9, (1.12, 1.12, 1.12))]), 'MULTIPLY')
     if mort: col = s.mix(.45, col, (.035, .026, .020))
     s.n('TexVoronoi', {'Vector': p, 'Scale': 5.5}); pit = s.last.outputs[0]
     b = s.m_('ADD', s.m_('MULTIPLY', fine, .7), s.m_('ADD', s.m_('MULTIPLY', s.noise(p, 32., 3), .3), s.m_('MULTIPLY', s.m_('MINIMUM', pit, .35), .6)))
     s.out(col, .88, b, .22, bd=.045)
-masonry('stone', [(0, (.20, .070, .025)), (.08, (.31, .108, .034)), (.45, (.42, .150, .045)), (.8, (.50, .195, .060)), (.95, (.53, .240, .088)), (1, (.42, .26, .15))])
-masonry('mortar', [(0, (.10, .055, .03)), (1, (.16, .085, .045))], True)
-masonry('trim', [(0, (.24, .125, .062)), (.5, (.39, .215, .11)), (1, (.50, .30, .165))])
+masonry('stone', [(0, (.10, .040, .020)), (.10, (.20, .066, .025)), (.30, (.33, .108, .032)), (.60, (.52, .180, .046)), (.85, (.66, .250, .064)), (.95, (.62, .32, .125)), (1, (.40, .27, .17))])
+masonry('mortar', [(0, (.040, .024, .015)), (1, (.075, .042, .025))], True)
+masonry('trim', [(0, (.33, .195, .110)), (.5, (.50, .315, .185)), (1, (.64, .43, .270))])
 
 def mk_slate():
     s = NT('slate'); r, dr, de = s.attr(); p = s.pos(); f = s.noise(p, 7., 6, .7); m = s.noise(p, .55, 5, .65)
-    c = s.ramp(r, [(0, (.012, .034, .045)), (.3, (.020, .075, .083)), (.65, (.033, .118, .120)), (.88, (.055, .165, .152)), (.95, (.085, .135, .14)), (1, (.075, .062, .055))])
+    c = s.ramp(r, [(0, (.006, .020, .030)), (.22, (.012, .050, .062)), (.55, (.030, .112, .118)), (.82, (.065, .195, .185)), (.93, (.120, .215, .215)), (.97, (.095, .070, .055)), (1, (.045, .032, .028))])
     c = s.mix(1., c, s.ramp(m, [(.3, (.55, .6, .65)), (.55, (1, 1, 1)), (.75, (1.2, 1.25, 1.1))]), 'MULTIPLY')
-    c = s.mix(s.m_('MULTIPLY', s.step(s.noise(p, 2.2, 6, .72), .60, .70), .55), c, (.10, .125, .055))
+    c = s.mix(s.m_('MULTIPLY', s.step(s.noise(p, 1.5, 6, .72), .56, .66), .75), c, (.085, .125, .035))
     st = s.step(s.noise(s.pos((3., 3., .22)), 1., 4), .52, .72); c = s.mix(s.m_('MULTIPLY', st, .5), c, (.012, .018, .02))
-    a = s.ao(.3); c = s.mix(1., c, s.ramp(a, [(.2, (.3, .3, .32)), (.8, (1, 1, 1))]), 'MULTIPLY')
+    a = s.ao(.4); c = s.mix(1., c, s.ramp(a, [(.25, (.16, .17, .2)), (.8, (1, 1, 1))]), 'MULTIPLY')
     s.out(c, s.n('MapRange', [f, .3, .7, .38, .75]), s.m_('ADD', f, s.m_('MULTIPLY', s.noise(p, 26., 3), .4)), .45, bd=.02)
 mk_slate()
 def simple(name, c0, c1, rough, metal=0., sc=5., bd=.015, sq=(1, 1, 1), spec=.3):
@@ -731,6 +782,8 @@ def simple(name, c0, c1, rough, metal=0., sc=5., bd=.015, sq=(1, 1, 1), spec=.3)
     c = s.mix(s.m_('MULTIPLY_ADD', r, .4, s.m_('SUBTRACT', f, .2), True), c0, c1); s.out(c, rough, f, spec, metal, bd=bd)
 simple('lead', (.018, .036, .042), (.075, .12, .125), .5, .3)
 simple('iron', (.010, .010, .012), (.04, .03, .026), .5, .7)
+simple('tracery', (.050, .028, .016), (.13, .075, .042), .85)
+simple('cloth', (.13, .006, .008), (.30, .018, .020), .8, sq=(4, 4, .3)); simple('gilt', (.42, .22, .05), (.75, .45, .12), .4, .5)
 simple('timber', (.016, .010, .007), (.062, .038, .023), .75, sq=(5, 5, .5))
 simple('under', (.006, .009, .011), (.014, .02, .022), .9)
 simple('bark', (.018, .015, .013), (.06, .05, .042), .9, sq=(3, 3, .7), sc=6, bd=.03)
@@ -751,12 +804,14 @@ def mk_glass():
     s = NT('glass'); r, q, h = s.attr(); s.n('Attribute', attribute_name='uvm'); s.n('SeparateXYZ', [s.last.outputs['Vector']]); u, v = s.last.outputs[0], s.last.outputs[1]
     L = None
     for op in ('ADD', 'SUBTRACT'):
-        x = s.m_('ABSOLUTE', s.m_('SUBTRACT', s.m_('FRACT', s.m_('MULTIPLY', s.m_(op, s.m_('MULTIPLY', u, 1.5), v), 3.4)), .5))
-        e = s.step(x, .5, .40); L = e if L is None else s.m_('MULTIPLY', L, e)
+        x = s.m_('ABSOLUTE', s.m_('SUBTRACT', s.m_('FRACT', s.m_('MULTIPLY', s.m_(op, s.m_('MULTIPLY', u, 1.5), v), 2.3)), .5))
+        e = s.step(x, .5, .42); L = e if L is None else s.m_('MULTIPLY', L, e)
     p = s.pos(); n = s.noise(p, 1.3, 3); pane = s.n('TexWhiteNoise', [s.n('VectorMath', [p, (.2, .2, .2)], operation='SNAP')])
     t = s.m_('DIVIDE', v, h); g = s.ramp(t, [(0, (.35, .35, .35)), (.22, (1, 1, 1)), (.55, (.62, .62, .62)), (1, (.2, .2, .2))])
     e = s.m_('MULTIPLY', s.m_('MULTIPLY', s.m_('MULTIPLY', L, g), s.n('MapRange', [n, .35, .65, .35, 1.25])), s.m_('MULTIPLY_ADD', pane, .5, .7))
     c = s.ramp(s.m_('MULTIPLY', e, r, clamp=True), [(0, (1, .20, .035)), (.5, (1, .36, .085)), (1, (1, .55, .20))])
+    hue = s.ramp(s.n('TexWhiteNoise', [s.n('VectorMath', [p, (.42, 9., .42)], operation='SNAP')]), [(0, (1, 1, 1)), (.70, (1, .22, .16)), (.80, (.25, .85, .75)), (.88, (1, 1, .35))], 'CONSTANT')
+    c = s.mix(s.m_('MULTIPLY', s.m_('GREATER_THAN', h, 4.), .45), c, s.mix(1., c, hue, 'MULTIPLY'))   # stained panes, big windows only
     k = s.n('Value'); GLOW.append(s.last)
     s.out((.012, .016, .02), .18, None, .6, emis=c, es=s.m_('MULTIPLY', s.m_('MULTIPLY', e, r), k))
 mk_glass()
@@ -842,7 +897,7 @@ FT = drum(*F_, 1.5, (2, .05)); stone(FT[0], -9, 1.0, [win(FT[0], -.3, -1.6, .24,
 # --- gatehouse
 gx, gy = 2.8, -8.6; G = rect(gx, gy + 1.8, 4.6, 4.4); f = G[0]; gz = -3.6
 gate = dict(u=0, half=half_fn(gz, 2.7, 4.3, 2.7*.85))
-ow = [win(f, -1.35, 2.7, .5, 1.7, .12, hood=False), win(f, 1.35, 2.7, .5, 1.7, 1., hood=False), win(f, 0, 2.5, .85, 2.3, 1.1)]
+ow = [win(f, -1.35, 2.7, .5, 1.7, .6, hood=False), win(f, 1.35, 2.7, .5, 1.7, 1., hood=False), win(f, 0, 2.5, .85, 2.3, 1.1)]
 stone(f, -8, 5.4, [gate] + ow, foot=-4.4)
 for p in G[1:]: stone(p, -8, 5.4, foot=-5)
 for e0, dd in ((.95, .22), (.62, .02), (.32, -.45), (0., -.95)):  # four receding orders
@@ -908,7 +963,7 @@ chimney(lx - 2.6, ly + .3, 6, 11.3, .95, .7, 2); chimney(lx + .1, ly + .7, 7, 10
 # --- the keep: battered octagon, machicolated gallery, lantern stage, needle spire
 kx, ky = -6.4, 3.4
 K = poly(kx, ky, 3.45, 8, 0, (12, .045)); by = {i: [] for i in range(8)}
-by[0] += [win(K[0], 0, 6.6, 1.25, 3.7, .3), win(K[0], 0, 13.2, 1.25, 4.4, 1.15), win(K[0], 0, 19.2, .7, 2.2, 0)]
+by[0] += [win(K[0], 0, 6.6, 1.25, 3.7, .75), win(K[0], 0, 13.2, 1.25, 4.4, 1.15), win(K[0], 0, 19.2, .7, 2.2, .55)]
 by[1] += [win(K[1], 0, 10.2, .7, 2.2, 0), win(K[1], 0, 16.4, .7, 2.4, .7), win(K[1], .2, 20.0, .24, 1.3, 0, 'slit')]
 by[7] += [win(K[7], 0, 8.8, .7, 2.2, .45), win(K[7], 0, 14.4, .7, 2.4, 0), win(K[7], 0, 19.4, .7, 2.2, 1.)]
 by[2] += [win(K[2], 0, 13, .7, 2.2, 0)]; by[6] += [win(K[6], 0, 17.6, .7, 2.2, .7)]
@@ -929,7 +984,7 @@ for i in (0, 1, 2, 7, 6):
     for u in (K3[i].u0, K3[i].u1):
         c = K3[i].P(u, 0, .12); pinnacle(c[0], c[1], 24, .42, 8.6 - .2*U(), K3[i].phi)
 band(K3, 25.0, STR); corbels(K3, 29.7, .3, .75, .5); K4 = poly(kx, ky, 2.65, 8); band(K4, 30.5, CORN)
-spire(kx, ky, 30.65, 2.6, 10.6, 8, over=.35, fl=.28, fin=1.5, lean=(.06, 0), crock=True, tw=.24)
+spire(kx, ky, 30.65, 2.6, 10.6, 8, over=.35, fl=.28, fin=1.5, lean=(.06, 0), crock=True)
 for i, ang in enumerate((0, pi/4, -pi/4)):  # lucarnes on the big spire
     f_ = Pan((kx + 2.15*sin(ang), ky - 2.15*cos(ang)), ang, .4, 1.)
     stone(f_, 32., 33.1, [win(f_, 0, 32.2, .36, 1.05, .8 if i == 0 else 0, hood=False, sill=False)], course=.22, L=.3, dep=.03); gable_wall(f_, 33.1, 34.3, .42, 0, crocks=False)
@@ -957,7 +1012,7 @@ for (px, py, zt, k) in ((-17.4, 3.2, 13.0, 0), (-16.4, 7.4, 15.2, 1)):
 # --- great hall with aisle, clerestory and pinnacled buttresses
 hx0, hx1, hyf, hyb = -1.6, 9.7, 1.0, 9.0; hc = (hx0 + hx1)/2
 HL = rect(hc, (hyf + hyb)/2, hx1 - hx0, hyb - hyf); bay = (hx1 - hx0)/4
-ops = [win(HL[0], (i - 1.5)*bay, 8.6, 1.62, 4.7, l) for i, l in enumerate((.22, 1.15, .6, .03))]
+ops = [win(HL[0], (i - 1.5)*bay, 8.6, 1.62, 4.7, l) for i, l in enumerate((.55, 1.15, .75, .3))]
 stone(HL[0], 0, 14.0, ops, foot=0)
 for p in HL[1:]: stone(p, 0, 14.0, foot=0)
 band(HL, 8.2, THIN); corbels([HL[0]], 13.2, .28, .8, .7); band(rect(hc, 5., hx1-hx0+.5, 8.5), 14.05, CORN)
@@ -978,7 +1033,7 @@ for i in range(8):
 band(FL, 24.8, [(0, -.15), (.1, 0), (.1, .1), (0, .15)], 'lead'); spire(fx, yr, 24.9, .78, 7.4, 8, over=.2, fin=1.2, name='fleche', lean=(.05, 0), crock=True, tw=.2)
 # aisle
 ay = -2.6; AI = Pan((hc, ay), 0, (hx1 - hx0)/2, 1.)
-ops = [win(AI, (i - 1.5)*bay, 1.8, 1.15, 2.7, l) for i, l in enumerate((0., .8, .25, .6))]
+ops = [win(AI, (i - 1.5)*bay, 1.8, 1.15, 2.7, l) for i, l in enumerate((.4, .8, .25, .9))]
 stone(AI, -5, 5.3, ops, foot=-1); band([AI], 1.1, STR); band([AI], 5.4, CORN)
 for i in range(0, 5): buttress(AI, (i - 2)*bay + (.35 if i == 0 else 0), .72, [(-4, 1.1, 1.4), (1.1, 4., .9), (4., 5.8, .6)], pin=2.5, foot=-1)
 slope((a0, ay - .35, 5.5), (a1, ay - .35, 5.5), (a0, hyf, 8.1), (a1, hyf, 8.1), sag=.05, fl=.08)
@@ -1002,7 +1057,7 @@ for s, vt, hh in ((-1, 17.4, 5.4), (1, 16.2, 4.2)):
 
 # --- clock tower
 cx, cy = 18.7, 3.4; cw = 3.7; CT = rect(cx, cy, cw, cw, (8, .035)); f = CT[0]
-ops = [win(f, 0, 8.8, .95, 3.0, .28), win(f, 0, 3.0, .7, 2.0, 0), win(f, .9, .2, .24, 1.3, 0, 'slit')]
+ops = [win(f, 0, 8.8, .95, 3.0, .7), win(f, 0, 3.0, .7, 2.0, 0), win(f, .9, .2, .24, 1.3, 0, 'slit')]
 stone(f, -6, 18.2, ops, foot=-1); stone(CT[1], -6, 18.2, [win(CT[1], 0, 9, .7, 2.4, .5)], foot=-1); stone(CT[3], -6, 18.2, [win(CT[3], 0, 14, .7, 2.4, 0)], foot=-1); stone(CT[2], -6, 18.2)
 for v in (2.0, 7.6, 12.8): band(CT, v, STR)
 for s in (-1, 1): buttress(f, s*(cw/2 - .32), .72, [(-6, 5.6, .85), (5.6, 11.6, .5), (11.6, 17.0, .26)], foot=-1)
@@ -1049,7 +1104,37 @@ for u in (S0.u1 - 4.0, S0.u0 + 4.6):
     p = Pan(S0.P(u, 0, -.1)[:2], 0, 1); z = stair_line(u) + 2.05; torch(p, 0, z, .8, .02)
 torch(w2, -4.9, .55, .8); torch(w2, 2.6, .8, .75, hang=True); torch(w3, -.9, .4, .9); torch(w4, .6, -.2, .6)
 torch(W[0], 0., 3.2, .8, .85); torch(K3[0], -.62, 25.9, .42, 1.1); torch(TR[0], -2.12, 5.6, .8, .55); torch(TR[0], 2.12, 5.6, .8, .55)
-torch(K[0], -1.15, 14.6, 1.); torch(f, -.0, 6.6, .75, hang=True); torch(BR, -.52, 3.7, .5, .3); torch(R0[0], .2, 2.2, .55)
+torch(K[0], -1.15, 14.6, 1.); torch(f, -.0, 7.15, .75, hang=True); torch(BR, -.52, 3.7, .5, .3); torch(R0[0], .2, 2.2, .55)
+
+# --- carving, cloth and chains
+for i in (0, 1, 7, 2, 6): gargoyle(K2[i], K2[i].u0, 23.75, 1.5, 1.25)
+for i in (0, 1, 7): frieze(K2[i], 24.25, .62, .1)
+for s in (-1, 1): gargoyle(CT[0], s*2.1, 18.3, 1.35, 1.1); gargoyle(TR[0], s*2.2, 14.9, 1.2)
+for i in range(1, 4): gargoyle(HL[0], (i - 2)*bay, 13.3, 1.9, .9)
+for u in (-2.6, .9, 4.0): gargoyle(AI, u, 5.5, 1.3, .85)
+for u in (-1.75, 1.75): gargoyle(GP[0], u, 5.3, 1.1, .9)
+frieze(GP[0], 5.95, .6, .1); frieze(G[0], 2.33, .5, .02)
+for s in (-1, 1): statue(TR[0], s*2.2, 8.0, 1.9, .72); statue(G[0], s*2.02, .15, 1.45, .55)
+statue(TR[0], 0, 19.5, 1.3, .55)
+for u in (-1.02, 1.02): statue(K[0], u, 9.6, 1.6, .5)
+for p in (K[1], K[7]): frieze(p, 12.75, .55, .02)
+for v in (6.1, 17.7): frieze(K[0], v, .55, .02)
+bn = [(w2, 3.35, .95, 1.15, 3.3), (w3, -2.75, 1.9, 1.15, 3.3), (K[0], 0, 23.55, 1.25, 2.1), (CT[0], 0, 6.75, 1.2, 2.6)]
+for p, u, v, w, h in bn: banner(p, u, v, w, h, .95 if p is K[0] else .34)
+for s in (-1, 1):   # chains of the drawbridge
+    lathe('iron', *G[0].P(s*1.75, 0, .12)[:2], [(0, 1.0), (.17, 1.05), (.17, 1.3), (0, 1.35)], 8); chain(G[0].P(s*1.75, 1.15, .2), G[0].P(s*1.8, gz + .1, 2.6), .45)
+balcony(K[1], 0, 16.2, 1.5, .75); balcony(TR[0], 0, 16.1, 1.7, .7); balcony(R0[0], -1.6, 1.4, 1.3, .6)
+# lanterns hung on chains
+for p, u, v in ((w2, 5.2, .3), (w3, 3.2, 1.2), (CT[0], 1.2, 2.2), (K[7], 0, 7.4), (T[0], 0, .4)): torch(p, u, v, .6, .55, hang=True)
+# roots running down the rock
+front = lambda x, z: BVH.ray_cast(Vector((x, -40., z)), Vector((0, 1, 0)))[0]
+for k in range(34):
+    x, z = U(-21, 21), U(-7.5, -4.2); pts = []
+    for i in range(int(U(9, 24))):
+        q = front(x, z)
+        if q is None or (pts and abs(q[1] - pts[-1][1]) > 1.1): break
+        pts.append(A3(q) - [0, .05, 0]); x += rng.normal(0, .16); z -= U(.12, .34)
+    if len(pts) > 4: tube('bark', pts, np.linspace(U(.09, .17), .015, len(pts)), 5)
 
 # --- ivy, trees, shrubs
 ivy(G[0], 2.0, -4.2, 7.5, .5, 2600, 6, .12); ivy(w2, -.6, -5, 6.5, 1.4, 5200, 10); ivy(w3, 1.4, -5, 7., 1.6, 4800, 9); ivy(w1, -1.8, -5, 6, 1.1, 2600, 7)
@@ -1063,8 +1148,8 @@ vars_ = []
 for i, h in ((1, 6.), (2, 6.), (3, 6.)):
     fir(str(i), h, 100 + i); vars_.append(i)
 FIRS = [(-19.4, -6.0, 7.4, 1), (-17.7, -6.9, 5.4, 2), (-21.6, -3.9, 5.2, 3), (-16.2, -8.4, 4.0, 3), (-10.4, -9.4, 5.6, 3), (-9.0, -9.9, 3.8, 1), (9.4, -10.0, 6.4, 2), (10.8, -9.7, 4.4, 1), (8.1, -11.0, 3.4, 3), (17.8, -5.6, 7.0, 3), (19.3, -4.4, 5.0, 2), (16.2, -6.6, 4.2, 1), (-17.2, -.4, 5.4, 2), (-13.2, .9, 6.5, 1), (26.2, .8, 2.6, 1), (-3.4, -10.6, 3.2, 2)]
-for k in range(110):
-    x, y = U(-23, 21), U(-12.5, -5); p = drop(x, y, 1.)
+for k in range(210):
+    x, y = U(-23, 24), U(-12.5, -5); p = drop(x, y, 1.)
     if p is not None and p[2] > -9: shrub(p, U(.18, .5), 170)
 
 COLL = bpy.data.collections.new('variants')
@@ -1076,7 +1161,7 @@ for x, y, h, v in FIRS:
     if p is None: continue
     for o_ in objs[v]:
         q = bpy.data.objects.new('fir', o_.data); q.location = p - [0, 0, .1]; q.scale = [h/6*U(.9, 1.1)]*2 + [h/6]; q.rotation_euler = (rng.normal(0, .03), rng.normal(0, .04), x); bpy.context.scene.collection.objects.link(q)
-for m in list(M): finish(m, m in ('rockx', 'bark', 'dial'))
+for m in list(M): finish(m, m in ('rockx', 'bark', 'dial', 'cloth'))
 for r in ROCKS: assert np.all(np.abs(r[0][:, 0])*72/(72 + np.minimum(0, r[0][:, 1])) < 28.01), 'crag touches the frame'
 
 # ------------------------------------------------------------------ camera, lights, render
@@ -1089,11 +1174,11 @@ def sun(name, d, e, col, ang):
     l = bpy.data.lights.new(name, 'SUN'); l.energy = e; l.color = col; l.angle = ang; ob = bpy.data.objects.new(name, l)
     ob.rotation_euler = Vector(d).to_track_quat('Z', 'Y').to_euler(); sc.collection.objects.link(ob); return ob
 # game (x,y,z) -> blender (x,-z,y)
-LB = [sun('rim', (.62, .25, .62), 11., (.66, .80, 1.), .02), sun('key', (.55, -.6, .6), 2.1, (.60, .76, 1.), .05)]
+LB = [sun('rim', (.62, .25, .62), 11., (.66, .80, 1.), .02), sun('key', (.72, -.42, .62), 3.0, (.60, .76, 1.), .012)]
 LF = [sun('bolt', (-.66, .28, .62), 9., (.74, .85, 1.), .006), sun('boltf', (-.52, -.62, .55), 3.2, (.74, .85, 1.), .006)]
 LT = []
 for p, e in TORCH:
-    l = bpy.data.lights.new('torch', 'POINT'); l.energy = 640*e; l.color = (1., .47, .15); l.shadow_soft_size = .09
+    l = bpy.data.lights.new('torch', 'POINT'); l.energy = 860*e; l.color = (1., .47, .15); l.shadow_soft_size = .09
     ob = bpy.data.objects.new('torch', l); ob.location = p - A3([0, .12, -.05]); sc.collection.objects.link(ob); LT.append(ob)
 wd = bpy.data.worlds.new('w'); sc.world = wd; wd.use_nodes = True; bg = next(n for n in wd.node_tree.nodes if n.type == 'BACKGROUND'); bg.inputs[0].default_value = (.20, .36, .72, 1)
 sc.render.engine = 'CYCLES'; cy_ = sc.cycles
@@ -1121,7 +1206,7 @@ for ps in PASSES:
     for o_ in LB: o_.hide_render = ps != 'base'
     for o_ in LF: o_.hide_render = ps != 'flash'
     for o_ in LT: o_.hide_render = ps != 'torch'
-    bg.inputs[1].default_value = {'base': .26, 'torch': 0., 'flash': .0}[ps]
+    bg.inputs[1].default_value = {'base': .42, 'torch': 0., 'flash': .0}[ps]
     for n_ in GLOW: n_.outputs[0].default_value = 2.2 if ps == 'base' else 0.
     for n_ in FLAME: n_.outputs[0].default_value = 9. if ps == 'torch' else 0.
     sc.render.film_transparent = ps == 'base'; sc.render.image_settings.color_mode = 'RGBA' if ps == 'base' else 'RGB'
