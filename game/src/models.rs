@@ -134,7 +134,9 @@ pub(crate) fn random(seed: u32) -> f32 {
 fn only(out: &mut Vec<Instance>, level: &Level, room: Option<usize>) {
     let Some((floor, n)) = level.floor.as_ref().zip(room) else { return };
     let [west, east] = floor.span(n);
-    out.retain(|i| i.material == SKY || (west - 1.5..east + 1.5).contains(&i.model.w_axis.x));
+    // 긴 홀은 막힌 끝 너머의 벽까지 보인다.
+    let far = if floor.stage.hall && floor.stage.center.is_some_and(|c| floor.room(c) == n) { 20.0 } else { 1.5 };
+    out.retain(|i| i.material == SKY || (west - far..east + far).contains(&i.model.w_axis.x));
 }
 
 /// 움직이지 않는 배경. 레벨이나 `room`이 바뀔 때만 만든다.
@@ -633,6 +635,7 @@ fn gate_dust(out: &mut Vec<Instance>, world: &World) {
 /// 움직이는 톱니와 보스가 만든 위험한 것.
 fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&Troupe, &Puppet), world: &World, floor: &Floor, t: f32, time: f32) {
     rooms::drops(out, &floor.drops, world.tick, t, time);
+    crystal::whale::scene(out, world, time, t);
     for m in floor.movers.iter().filter(|m| m.group.is_some_and(|g| world.level.group_on(g, world.tick))) {
         let b = &world.level.blocks[m.block];
         rooms::bucket(out, b.center, b.half);
@@ -674,6 +677,8 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
     };
     let [west, east] = floor.span(floor.visited.len() - 1);
     let middle = (west + east) / 2.0;
+    // 물에 잠긴 무도회장에서는 연잎 위가 바닥이다.
+    let ground = floor.boss.as_ref().filter(|b| b.kind == Place::Crystal).map_or(0.0, sim::crystal::ballroom::ground);
     for h in &floor.hazards {
         let at = h.prev_pos.lerp(h.pos, t);
         // 노래의 음표는 어느 모습에서나 음표이고, 오는 줄마다 빛깔이 다르다.
@@ -681,7 +686,7 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
         let look = if song { Danger::Note } else { look };
         let lane = (h.pos.z / sim::throne::NOTE_GAP + 3.0).round().clamp(0.0, 6.0) as usize;
         let color = if look == Danger::Note && h.kind == HazardKind::Orb { throne::RAINBOW[lane] } else { color };
-        fx::hazard(out, h, at, hex(color));
+        fx::hazard(out, h, at, hex(color), ground);
         match h.kind {
             HazardKind::Orb => orb(out, h, at, look, color, time),
             HazardKind::Ring => wave(out, h, at, look, color),
@@ -1047,6 +1052,9 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
 
     if floor.place == Place::Garden {
         garden::hill::scene(out, world, time);
+    }
+    if floor.place == Place::Crystal {
+        crystal::ballroom::scene(out, world, time);
     }
     for wind in &floor.winds {
         let mut rig = Rig::new(out, wind.pos, Quat::IDENTITY);

@@ -273,11 +273,13 @@ impl Hazard {
 
     pub(crate) fn touches(&self, p: Vec3) -> bool {
         let flat = (p - self.pos).with_y(0.0).length();
+        // 한 층 아래에 있는 사람 위로는 지나간다.
+        let low = |high: f32| (-2.0..high).contains(&(p.y - self.pos.y));
         match self.kind {
             HazardKind::Orb => p.distance(self.pos) < self.size + RADIUS,
-            HazardKind::Ring => (flat - self.size).abs() < RING_WIDTH && p.y - self.pos.y < RING_HEIGHT,
+            HazardKind::Ring => (flat - self.size).abs() < RING_WIDTH && low(RING_HEIGHT),
             HazardKind::Beam => self.ticks >= self.wait && self.gap(p).length() < self.size + RADIUS * 0.6,
-            HazardKind::Wave => self.gap(p).with_y(0.0).length() < RING_WIDTH && p.y - self.pos.y < RING_HEIGHT,
+            HazardKind::Wave => self.gap(p).with_y(0.0).length() < RING_WIDTH && low(RING_HEIGHT),
             HazardKind::Rock => flat < self.size + RADIUS * 0.6 && (p.y - self.pos.y - self.height()).abs() < self.size + RADIUS,
             HazardKind::Twister => self.ticks >= self.wait && flat < self.size + RADIUS * 0.6 && p.y - self.pos.y < TWISTER_HEIGHT,
         }
@@ -1155,15 +1157,15 @@ pub(crate) mod tests {
     }
 
     /// 겹친 공격에도 늘 빠져나갈 길이 있다. 1초마다 그때 서 있던 자리에서 뛰지 않고 달리기만 해서 3초를 버티는 길을 찾는다.
-    /// 물결과 고리는 뛰어넘는 것이라 보지 않는다. 처음 40틱 안에 막힌 길은 이미 알린 공격 앞에 서 있던 것이라 세지 않는다.
+    /// 물결과 고리, 여왕이 돌리는 빛은 뛰어넘는 것이라 보지 않는다. 처음 40틱 안에 막힌 길은 이미 알린 공격 앞에 서 있던 것이라 세지 않는다.
     pub(crate) fn leaves_a_way_out(place: Place, rams: fn(&Boss) -> bool) {
         const CELL: f32 = 0.5;
         let (mut trapped, mut done) = (vec![], 0);
         // 무대를 덮는 칸의 수. 땅이 없는 칸은 늘 막혀 있다.
         let floor = Level::of(place).floor.unwrap();
         let [low, high] = floor.span(floor.room(floor.boss.as_ref().unwrap().home));
-        let (columns, rows, north) = if floor.stage.center.is_some() { (((high - low) / CELL) as usize, ((high - low) / CELL) as usize, (low - high) / 2.0) } else { (53, 25, -6.0) };
-        let cells = columns * rows;
+        let (columns, rows, north) = if floor.stage.hall { (((high - low) / CELL) as usize, 52, -13.0) } else if floor.stage.center.is_some() { (((high - low) / CELL) as usize, ((high - low) / CELL) as usize, (low - high) / 2.0) } else { (53, 25, -6.0) };
+        let (cells, hall) = (columns * rows, floor.stage.hall);
         for phase in 0..10 {
             let mut w = arena(place, 0, &[0]);
             let floor = w.level.floor_mut();
@@ -1179,23 +1181,31 @@ pub(crate) mod tests {
             }
             // 길마다 태어난 틱과 갈 수 있는 자리
             let mut runs: Vec<(u32, Vec<bool>)> = vec![];
-            let at = |n: usize| Vec3::new(west + 0.5 + (n % columns) as f32 * CELL, 0.5, (n / columns) as f32 * CELL + north);
+            let mut base = 0.0;
+            let at = |n: usize, base: f32| Vec3::new(west + 0.5 + (n % columns) as f32 * CELL, base + 0.5, (n / columns) as f32 * CELL + north);
             for tick in 0..60 * 40 {
                 let b = w.level.floor_mut().boss.as_mut().unwrap();
                 (b.phase, b.hp) = (phase as u32, b.max * (0.999 - phase as f32 / 10.0));
+                // 물이 차고 빠지는 홀에서는 싸우는 바닥의 높이가 바뀌면 새로 잰다.
+                if hall && b.home.y - 1.7 != base {
+                    base = b.home.y - 1.7;
+                    runs.clear();
+                }
                 let p = w.players[0].as_mut().unwrap();
                 p.invulnerable = 100;
                 if tick % 60 == 0 {
-                    let near = (0..cells).min_by(|a, b| at(*a).distance(p.pos).total_cmp(&at(*b).distance(p.pos))).unwrap();
+                    let near = (0..cells).min_by(|a, b| at(*a, base).distance(p.pos).total_cmp(&at(*b, base).distance(p.pos))).unwrap();
                     runs.push((tick, (0..cells).map(|n| n == near).collect()));
                 }
                 w.step([w.bot(0), Input::default()]);
                 let floor = w.level.floor.as_ref().unwrap();
                 let b = floor.boss.as_ref().unwrap();
+                // 여왕이 돌리는 낮은 빛도 뛰어넘는 것이다.
+                let spun = place == Place::Crystal && b.act == crystal::act::CAROUSEL;
                 let hot: Vec<bool> = (0..cells).map(|n| {
-                    let body = rams(b) && (b.pos - at(n)).length() < b.radius + RADIUS;
-                    let void = floor.stage.center.is_some() && !floor.stage.holds(at(n), 0.3);
-                    body || void || floor.hazards.iter().any(|h| !matches!(h.kind, HazardKind::Wave | HazardKind::Ring) && h.touches(at(n)))
+                    let body = rams(b) && (b.pos - at(n, base)).length() < b.radius + RADIUS;
+                    let void = floor.stage.center.is_some() && (!floor.stage.holds(at(n, base), 0.3) || hall && (floor.stage.land(at(n, base), 0.0).y - base).abs() > 0.5);
+                    body || void || floor.hazards.iter().any(|h| !matches!(h.kind, HazardKind::Wave | HazardKind::Ring) && !(spun && h.pos.with_y(b.pos.y) == b.pos) && h.touches(at(n, base)))
                 }).collect();
                 runs.retain_mut(|(born, cells)| {
                     // 멈춰 있다가 초당 10으로 빨라져 6m/s로 달린다.

@@ -42,6 +42,8 @@ const FOE: [f32; 2] = [12.0, 8.0];
 const FOE_TURN: [f32; 2] = [0.04, 0.016];
 /// 둥근 무대에서 가운데보다 보스를 보는 정도.
 const HUB_LEAN: f32 = 0.6;
+/// 긴 홀에서 보스가 이만큼(m) 뒤로 가야 돌아보고, 옆으로는 앞의 거리(m)에 견주어 이만큼까지만 튼다. 눈이 옆벽을 넘지 않게 한다.
+const HALL: [f32; 3] = [4.0, 12.0, 4.0];
 /// 처음 들어선 방을 멀리서 보여 주는 틱. 움직이면 짧은 쪽에서 그친다.
 const REVEAL: [u32; 2] = [30, 110];
 /// 멀리서 열리는 것을 비추는 작은 창이 다 열리는 틱, 문이 움직이기 시작하는 틱, 그 뒤로 비추는 틱. 높이 이어진 것은 1m마다 더 비춘다.
@@ -147,6 +149,8 @@ pub enum Way {
     Foe(Vec3),
     /// 둥근 무대의 이 점. 언덕의 가운데와 보스 사이에 두면 무대의 둘레를 돌면서도 보스를 놓치지 않는다.
     Hub(Vec3),
+    /// 동서로 긴 홀을 따라 이 보스가 있는 쪽.
+    Hall(Vec3),
 }
 
 impl Way {
@@ -181,6 +185,11 @@ impl Way {
                 if way.length() < 1.0 { now } else { Quat::from_rotation_y(turn) * way.normalize() }
             }
             Way::Hub(at) => (at - p).with_y(0.0).try_normalize().unwrap_or(now),
+            Way::Hall(foe) => {
+                let to = foe - p;
+                let ahead = if to.x.abs() < HALL[0] { now.x } else { to.x };
+                Vec3::new(HALL[1].copysign(ahead), 0.0, to.z.clamp(-HALL[2], HALL[2])).normalize()
+            }
             Way::Foe(foe) => Vec3::new((foe.x - p.x).clamp(-FOE[0], FOE[0]), 0.0, -FOE[1]).normalize(),
         }
     }
@@ -414,7 +423,7 @@ impl Camera {
             _ if snap => want,
             // 시험 코스의 굽은 길
             View::Chase { way: Way::Line(_), .. } => self.dir.lerp(want, 0.06).normalize(),
-            View::Chase { way: Way::Foe(_) | Way::Hub(_), .. } => Quat::from_rotation_y((turn(self.dir, want) * FOE_TURN[0]).clamp(-FOE_TURN[1], FOE_TURN[1])) * self.dir,
+            View::Chase { way: Way::Foe(_) | Way::Hub(_) | Way::Hall(_), .. } => Quat::from_rotation_y((turn(self.dir, want) * FOE_TURN[0]).clamp(-FOE_TURN[1], FOE_TURN[1])) * self.dir,
             _ => Quat::from_rotation_y(turn(self.dir, want).clamp(-TURN, TURN)) * self.dir,
         };
         let (dir, head) = (self.dir, at + Vec3::Y * 0.5);
@@ -685,6 +694,8 @@ impl World {
                 }
                 Some(f) => {
                     let way = match f.stage.center.filter(|_| f.boss.as_ref().is_some_and(|b| f.room(b.home) == f.room(p.pos))) {
+                        // 싸우기 전과 뒤에는 들어온 쪽에서 홀의 끝을 본다.
+                        Some(hub) if f.stage.hall => Way::Hall(rival.unwrap_or(hub.with_x(hub.x + 100.0))),
                         Some(hub) => Way::Hub(rival.map_or(hub, |foe| hub.lerp(foe, HUB_LEAN))),
                         None => rival.map_or(Way::Line(ahead), Way::Foe),
                     };

@@ -132,6 +132,8 @@ pub struct Floor {
     pub blades: Vec<Blade>,
     pub drops: Vec<Drop>,
     pub sprouts: Vec<Sprout>,
+    /// 바닥 밑의 호수를 건네주는 고래.
+    pub whale: Option<crate::crystal::whale::Whale>,
     pub doors: Vec<Door>,
     /// 같은 층의 방과 방을 잇는 문.
     pub passages: Vec<Passage>,
@@ -596,6 +598,7 @@ impl Level {
             winds: vec![],
             movers: vec![],
             blades: vec![],
+            whale: None,
             drops: vec![],
             sprouts: vec![],
             doors: vec![],

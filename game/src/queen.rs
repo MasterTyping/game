@@ -6,7 +6,8 @@ use std::sync::LazyLock;
 use glam::{Mat4, Quat, Vec3};
 use sim::DT;
 use sim::boss::{Boss, Prop};
-use sim::crystal::{SWELL, act, blink, settled, spots, tell};
+use sim::crystal::ballroom::ground;
+use sim::crystal::{SWELL, act, blink, front, settled, spots, tell};
 
 use crate::models::{DARK, Rig, WHITE, glare, hex};
 use crate::puppet::{Hands, Key, Look, Moves, Stage, Sway, Track, Track::*, Troupe, hit, k, pop};
@@ -775,7 +776,7 @@ pub fn draw(s: &mut Stage, b: &Boss, look: &Look, time: f32) {
         // 나타날 자리에 빛기둥과 모여드는 반짝이
         let near = b.ticks as f32 / gone as f32;
         for spot in spots(b) {
-            let mut rig = Rig { material: GLOW, ..Rig::new(s.out, spot.with_y(0.0), Quat::IDENTITY) };
+            let mut rig = Rig { material: GLOW, ..Rig::new(s.out, spot.with_y(ground(b)), Quat::IDENTITY) };
             rig.turned(Ring, Vec3::Y * 0.08, Quat::IDENTITY, Vec3::new(3.6, 0.8, 3.6), hex(0xff4f9a));
             for i in 0..14 {
                 let turn = Quat::from_rotation_y(i as f32 * TAU / 14.0 + time * 4.0);
@@ -900,14 +901,14 @@ pub fn double(s: &mut Stage, troupe: &Troupe, boss: Option<&Boss>, p: &Prop, at:
         act::VANISH => ((blink(boss) + p.ticks).saturating_sub(1), 0),
         _ => (boss.ticks, p.ticks.saturating_sub(boss.ticks + 27)),
     };
-    let b = Boss { facing: Vec3::Z, ticks: now, dazed, flash: 0, max: 1.0, hp: if p.hp > 0.0 { boss.hp / boss.max } else { 0.0 }, ..boss.clone() };
+    let b = Boss { facing: front(boss), ticks: now, dazed, flash: 0, max: 1.0, hp: if p.hp > 0.0 { boss.hp / boss.max } else { 0.0 }, ..boss.clone() };
     troupe.still(s, &b, at, time);
     let left = if p.hp > 0.0 { SWELL as f32 } else { p.life as f32 - ticks };
     let swell = 1.0 - left / SWELL as f32;
     let grown = Mat4::from_translation(at) * Mat4::from_scale(Vec3::splat(1.0 + swell * 0.45)) * Mat4::from_translation(-at);
     s.out[first..].iter_mut().for_each(|part| part.model = grown * part.model);
     if swell > 0.0 {
-        let mut rig = Rig { material: GLOW, ..Rig::new(s.out, at.with_y(0.0), Quat::IDENTITY) };
+        let mut rig = Rig { material: GLOW, ..Rig::new(s.out, at.with_y(ground(&b)), Quat::IDENTITY) };
         rig.turned(Ring, Vec3::Y * 0.08, Quat::IDENTITY, Vec3::new(4.4, 1.2, 4.4), hex(0xff2f7a));
     }
 }

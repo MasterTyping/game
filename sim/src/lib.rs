@@ -1173,6 +1173,7 @@ impl World {
         let sprouts = floor.sprouts.iter().map(|s| (s.block, s.next(self.level.blocks[s.block].center, self.tick)));
         let moved: Vec<_> = movers.chain(sprouts).collect();
         moved.into_iter().for_each(|(block, to)| self.carry(block, to));
+        self.step_whale();
         self.step_stage();
         // 구르거나 떠 있거나 사람과 겹친 공은 위에서만 단단하다.
         for e in &self.level.enemies {
