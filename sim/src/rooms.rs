@@ -15,6 +15,14 @@ use crate::{DT, GRAVITY, Input, JUMP_SPEED, Player, RADIUS, RUN_SPEED, World};
 const WELL: f32 = 282.0;
 const SPANS: [[f32; 2]; 2] = [[0.0, 240.0], [WELL, WELL + 88.0]];
 const DEEP: [f32; 2] = [-8.0, 8.0];
+/// 1번 방의 북쪽 벽. 길과 벽 사이는 높은 회랑이다.
+pub const HALL: f32 = -26.0;
+/// 회랑에 놓인 단의 서쪽 끝, 동쪽 끝, 윗면과, 남북 끝. 첫 질주와 나란한 윗길이다.
+pub const STEPS: [[f32; 3]; 5] = [[12.0, 24.0, 1.6], [28.0, 42.0, 3.2], [46.0, 60.0, 4.6], [64.0, 78.0, 3.2], [82.0, 95.0, 1.6]];
+pub const STEPS_DEEP: [f32; 2] = [-21.0, -13.0];
+/// 회랑의 큰 기둥이 선 x와 z.
+pub const COLUMNS: [f32; 6] = [8.0, 26.0, 44.0, 62.0, 80.0, 97.0];
+pub const COLUMN_Z: f32 = -10.5;
 const NARROW: [f32; 2] = [-5.0, 5.0];
 /// 셋째 종이 튕겨 오는 벽의 겉면.
 const CHIME_WALL: f32 = 230.6;
@@ -53,11 +61,26 @@ pub(crate) fn way_back() -> Door {
 fn terraces(l: &mut Level) {
     let v = Vec3::new;
     let [north, south] = DEEP;
-    l.ground([0.0, 100.0], DEEP);
-    l.ground([105.0, 240.0], DEEP);
-    l.fence(SPANS[0], DEEP, [12.0, HEDGE, 34.0, HEDGE]);
+    l.ground([0.0, 100.0], [HALL, south]);
+    l.ground([105.0, 240.0], [HALL, south]);
+    l.fence(SPANS[0], [HALL, south], [12.0, HEDGE, 34.0, HEDGE]);
+    // 첫 질주에서는 회랑으로 드나든다. 퍼즐이 시작되면 격자 너머로 보이기만 한다.
+    for [west, east, top] in STEPS {
+        l.wall(v(west, 0.0, STEPS_DEEP[0]), v(east, top, STEPS_DEEP[1]), Look::Prop);
+    }
+    for x in COLUMNS {
+        l.wall(v(x - 0.7, 0.0, COLUMN_Z - 0.7), v(x + 0.7, 26.0, COLUMN_Z + 0.7), Look::Stage);
+    }
+    l.wall(v(100.0, 0.0, north - 0.3), v(240.0, 4.0, north), Look::Barrier);
+    l.wall(v(100.0, 4.0, north - 0.3), v(240.0, 60.0, north), Look::Unseen);
+    l.wall(v(99.7, 0.0, HALL), v(100.0, 4.0, north), Look::Barrier);
+    l.wall(v(99.7, 4.0, HALL), v(100.0, 60.0, north), Look::Unseen);
+    l.wall(v(83.0, 11.3, north - 0.3), v(100.0, 60.0, north), Look::Unseen);
+    // 우물의 문이 기대는 벽
+    l.wall(v(92.0, 11.3, north - 0.8), v(100.0, 19.0, north), Look::Prop);
     let deck = |l: &mut Level, [west, east]: [f32; 2], y: f32| {
         l.slab(v((west + east) / 2.0, y, 0.0), Vec2::new(east - west, 16.0), Look::Prop);
+        l.wall(v(west, y - 0.7, north), v(east, y + 0.6, north + 0.3), Look::Hedge);
     };
 
     // 1 첫 질주: 무릎 높이 울타리 넷. 낮은 굴뚝 C1과 선반 SH는 나중에 온다.
@@ -142,14 +165,14 @@ fn terraces(l: &mut Level) {
     l.net([60.0, 240.0], DEEP, 7.0);
     l.net([80.0, 240.0], DEEP, 20.0);
     let floor = l.floor_mut();
-    floor.coins = [(14.0, 1.5, 0.0, 2), (40.0, 1.5, 0.0, 2), (70.0, 3.0, 0.0, 2), (6.5, 10.0, -6.5, 1), (16.5, 6.5, -6.5, 1), (128.6, 25.0, -3.0, 1), (141.6, 25.0, 3.0, 1), (93.0, 13.0, -3.0, 2)]
+    floor.coins = [(14.0, 1.5, 0.0, 2), (40.0, 1.5, 0.0, 2), (70.0, 3.0, 0.0, 2), (6.5, 10.0, -6.5, 1), (16.5, 6.5, -6.5, 1), (128.6, 25.0, -3.0, 1), (141.6, 25.0, 3.0, 1), (93.0, 13.0, -3.0, 2), (18.0, 2.6, -17.0, 1), (34.0, 4.2, -17.0, 1), (52.0, 5.6, -17.0, 2), (71.0, 4.2, -17.0, 1), (88.0, 2.6, -17.0, 1)]
         .into_iter()
         .flat_map(|(x, y, z, count)| (0..count).map(move |n| v(x + n as f32 * 1.6, y, z)))
         .collect();
     floor.camps = [(4.0, 0.0, 3.0), (110.0, 0.0, 3.0), (128.0, 0.0, 5.0), (196.0, 0.0, -3.0), (200.0, 12.0, 5.0), (118.0, 12.0, -5.0), (92.0, 24.0, 5.0), (154.0, 24.0, -5.0), (226.0, 24.0, -3.0)]
         .map(Vec3::from)
         .into();
-    for (at, big) in [(v(114.0, 0.8, -6.0), false), (v(134.0, 0.8, -6.0), false), (v(172.0, 12.8, -6.0), false), (v(112.0, 24.8, 6.0), true), (v(18.5, 6.3, -6.5), true)] {
+    for (at, big) in [(v(53.0, 5.4, -15.0), false), (v(114.0, 0.8, -6.0), false), (v(134.0, 0.8, -6.0), false), (v(172.0, 12.8, -6.0), false), (v(112.0, 24.8, 6.0), true), (v(18.5, 6.3, -6.5), true)] {
         l.add_fruit(at, big);
     }
     for (lesson, x) in [(Lesson::Wrap, 114.0), (Lesson::Stand, 128.0), (Lesson::KickBall, 142.0), (Lesson::Ride, 162.0)] {
@@ -175,7 +198,7 @@ fn terraces(l: &mut Level) {
     let stairs = Shot { back: 15.0, up: 7.0, ..FOLLOW };
     l.zone(v(201.0, -20.0, north), v(241.0, 23.0, south), View::Chase { way: Way::Line(Vec3::NEG_Z), shot: stairs });
     for (y, dir) in [(23.0, Vec3::X), (11.0, Vec3::NEG_X), (-20.0, Vec3::X)] {
-        l.zone(v(-1.0, y, north), v(241.0, 60.0, south), View::behind(dir));
+        l.zone(v(-1.0, y, HALL), v(241.0, 60.0, south), View::behind(dir));
     }
     l.floor_mut().reveals.push((0, View::fixed(v(-24.0, 26.0, 34.0), v(70.0, 4.0, -4.0))));
 }
@@ -931,6 +954,26 @@ mod tests {
             top = w.players.iter().flatten().fold(top, |top, p| top.max(p.pos.y - RADIUS));
         }
         (top, w.finished)
+    }
+
+    /// 회랑의 윗길은 능력 없이 첫 질주와 나란히 가고, 끝에서 다시 만난다.
+    #[test]
+    fn hall_beside_the_first_sprint_leads_back() {
+        for i in 0..2 {
+            let mut w = World::new(super::level());
+            w.level.enemies.clear();
+            w.join(i);
+            let way: Vec<_> = STEPS.iter().flat_map(|s| [[s[0] + 1.0, s[2]], [s[1] - 1.0, s[2]]]).map(|[x, y]| Vec3::new(x, y, -17.0)).chain([Vec3::new(97.0, 0.0, 0.0)]).collect();
+            for goal in way {
+                let start = w.tick;
+                while (w.players[i].as_ref().unwrap().pos - goal).with_y(0.0).length() > 1.0 || (w.players[i].as_ref().unwrap().pos.y - goal.y - RADIUS).abs() > 0.2 {
+                    assert!(w.tick - start < 900 && w.falls == 0, "{i} {goal} {}", w.players[i].as_ref().unwrap().pos);
+                    let mut inputs = [Input::default(); 2];
+                    inputs[i] = Bot::new(&w, i, w.players[i].as_ref().unwrap()).go(goal.x, goal.y, goal.z);
+                    w.step(inputs);
+                }
+            }
+        }
     }
 
     #[test]

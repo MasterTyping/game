@@ -8,6 +8,7 @@ use sim::boss::{Boss, Hazard, Prop, PropKind, TWISTER_HEIGHT};
 use sim::garden::{BLOW, FAN_GAP, LANE_HALF, SPANS, aimed, fan, lane, rushed};
 use sim::arena::LEE;
 use sim::castle::Place;
+use sim::hub::MOUNDS;
 use sim::level::{Level, Look};
 use sim::{DT, World};
 use std::f32::consts::{FRAC_PI_2, TAU};
@@ -21,7 +22,7 @@ use crate::shapes::Shape::*;
 
 pub mod hill;
 mod maze;
-mod meadow;
+pub mod meadow;
 mod mill;
 mod tree;
 
@@ -49,7 +50,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
 }
 
 /// 공용 장식이 풀을 깔지 않는 깊은 자리의 풀과 둘레의 잎. `top`은 윗면의 가운데다.
-fn turf(rig: &mut Rig, top: Vec3, wide: f32, deep: f32) {
+pub(crate) fn turf(rig: &mut Rig, top: Vec3, wide: f32, deep: f32) {
     rig.material = TERRAIN;
     rig.turned(Box, top - Vec3::Y * 0.1, Quat::IDENTITY, Vec3::new(wide * 2.0 + 0.1, 0.24, deep * 2.0 + 0.1), hex(THEME.floor.1));
     rig.material = GRASS;
@@ -283,6 +284,9 @@ pub fn hub(out: &mut Vec<Instance>, level: &Level) {
     for (shape, at, turn) in [(Suitcase, Vec3::new(27.6, 0.0, -7.0), 0.5), (Backpack, Vec3::new(30.8, 0.0, -6.8), 2.8), (Armchair, Vec3::new(70.4, 36.0, -24.4), 3.1), (Woodlog, Vec3::new(70.0, 0.0, 9.6), 0.0), (Telescope, Vec3::new(56.9, 36.0, -20.9), 0.4)] {
         rig.turned(shape, at, Quat::from_rotation_y(turn), Vec3::splat(1.4), Vec3::ONE);
     }
+    for [west, east, north, south, top] in MOUNDS {
+        turf(&mut rig, Vec3::new((west + east) / 2.0, top, (north + south) / 2.0), (east - west) / 2.0, (south - north) / 2.0);
+    }
     // 분수
     let pool = Vec3::new(70.0, 0.0, 5.0);
     rig.material = STONE;
@@ -304,7 +308,7 @@ pub fn hub(out: &mut Vec<Instance>, level: &Level) {
     }
     rig.material = GRASS;
     for i in 0..125 {
-        let at = Vec3::new(0.8 + i as f32 * 1.12, 0.2, 11.2 + next() * 0.6);
+        let at = Vec3::new(0.8 + i as f32 * 1.12, 0.2, 25.2 + next() * 0.6);
         let size = 0.6 + next() * 0.5;
         rig.turned(Bush, at, Quat::from_rotation_y(i as f32), Vec3::new(size * 1.4, size, size), hex([0x4f9e3c, 0x5fae45, 0x3f8f58][i % 3]));
         rig.turned(Flower, at + Vec3::new(0.3, size * 0.6, 0.1), Quat::from_rotation_x(-0.8), Vec3::splat(0.45), hex([0xff8fb0, 0xf7f4ff, 0xffd84a][(next() * 3.0) as usize % 3]));

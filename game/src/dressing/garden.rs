@@ -318,7 +318,8 @@ fn ground(out: &mut Vec<Instance>, spots: &Spots, old: &Old) {
     };
     let brink = |p: Vec3, far: f32| spots.brinks.iter().any(|b| (b.at.y - p.y).abs() < 0.1 && b.at.distance_squared(p) < far * far);
     // 아주 넓은 방에서는 풀꽃을 드물게 심는다.
-    let open = (1150.0 / grass.len() as f32).min(1.0);
+    let grass_count = grass.len() as f32;
+    let open = (1150.0 / grass_count).min(1.0);
     let mut worn = HashSet::new();
     for s in grass {
         let near = trail(s.at);
@@ -355,7 +356,8 @@ fn ground(out: &mut Vec<Instance>, spots: &Spots, old: &Old) {
         if deep > 0.0 && s.roll(21) < 0.12 + 0.18 * open && fits(s.at, 1.5) {
             disc(out, s.at, s.spin(), [2.4 + s.roll(22) * 0.9, 1.9 + s.roll(23) * 0.7], 0.023, LUSH);
         }
-        let many = if deep > 0.0 { 0.55 + 0.25 * open } else { 0.16 * open };
+        // 앞뜰과 풀밭만큼 넓으면 우거진 곳도 성기게 한다.
+        let many = if deep > 0.0 { (0.55 + 0.25 * open) * (4000.0 / grass_count).min(1.0) } else { 0.16 * open };
         let shape = match s.roll(20) / many {
             r if r < 0.42 => Wildflowers,
             r if r < 1.0 => GrassTuft,

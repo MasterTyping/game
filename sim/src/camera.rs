@@ -608,7 +608,9 @@ impl World {
         if self.room().is_some_and(|n| floor.room(path[0]) != n) {
             return;
         }
-        let near = |p: &Player| spots.iter().any(|s| s.distance(p.pos) < SHOW_NEAR);
+        // 바퀴에 탄 사람은 빗장을 이미 마주 보고 있다.
+        let riding = floor.wheel.as_ref().is_some_and(|w| w.aboard.contains(&true));
+        let near = |p: &Player| riding || spots.iter().any(|s| s.distance(p.pos) < SHOW_NEAR);
         let Some(who) = self.players.iter().flatten().find(|p| p.active() && !near(p)) else { return };
         let dir = floor.zone(path[0], None).and_then(|z| self.view(z)).map_or_else(|| self.level.view(self.level.progress(path[0])), |view| view.dir(path[0]));
         let side = (who.pos - path[0]).dot(dir.cross(Vec3::Y));

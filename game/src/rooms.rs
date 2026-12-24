@@ -5,9 +5,11 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use glam::{Quat, Vec3};
 use sim::castle::{Blade, Drop};
 use sim::level::{Level, Look};
+use sim::rooms::{COLUMN_Z, COLUMNS, HALL, STEPS, STEPS_DEEP};
 
 use crate::fx;
-use crate::garden::THEME;
+use crate::dressing::gothic;
+use crate::garden::{THEME, turf};
 use crate::models::{Rig, Theme, guidepost, hex, instance, prop, random};
 use crate::render::{BUBBLE, ENERGY, GLOW, GRASS, Instance, PLAIN, STONE, WOOD};
 use crate::shapes::Shape::{Ball, Box, Bush, Cone, Cylinder, Flower, Gear, Pinwheel, Ring, Rock};
@@ -23,7 +25,16 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
         guidepost(out, Vec3::new(x, y, if x < 240.0 { -7.2 } else { -4.2 }), turn, 1.3);
     }
     for x in [36.0, 72.0] {
-        prop(out, Pinwheel, Vec3::new(x, 3.0, -7.4), Quat::IDENTITY, 1.2);
+        prop(out, Pinwheel, Vec3::new(x, 6.0, HALL + 0.6), Quat::IDENTITY, 1.2);
+    }
+    // 회랑의 단과 기둥. 격자 너머에도 기둥이 이어져 방이 끝까지 깊어 보인다.
+    let mut rig = Rig::new(out, Vec3::ZERO, Quat::IDENTITY);
+    let [north, south] = STEPS_DEEP;
+    for [west, east, top] in STEPS {
+        turf(&mut rig, Vec3::new((west + east) / 2.0, top, (north + south) / 2.0), (east - west) / 2.0, (south - north) / 2.0);
+    }
+    for x in COLUMNS.into_iter().chain((0..7).map(|n| 116.0 + n as f32 * 18.0)) {
+        gothic::pillar(out, Vec3::new(x, 0.0, COLUMN_Z), Quat::IDENTITY, 26.0, true, THEME.trim);
     }
 }
 

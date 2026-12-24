@@ -1047,6 +1047,7 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
 
     if floor.place == Place::Garden {
         garden::hill::scene(out, world, time);
+        garden::meadow::scene(out, world);
     }
     for wind in &floor.winds {
         let mut rig = Rig::new(out, wind.pos, Quat::IDENTITY);

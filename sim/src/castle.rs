@@ -7,6 +7,7 @@ use crate::arena::Stage;
 use crate::boss::{Boss, Hazard, Prop};
 use crate::camera::{View, Zone};
 use crate::chat::Folk;
+use crate::garden::wheel::Wheel;
 use crate::level::{Block, Course, Gate, Level, Look, Switch, SwitchKind};
 use crate::sign::Sign;
 use crate::rpg::{Element, GUST, FLAME, Party, Skill, TIDE, Ware};
@@ -156,6 +157,8 @@ pub struct Floor {
     pub boss: Option<Boss>,
     /// 보스가 있는 방의 땅.
     pub stage: Stage,
+    /// 타고 건너는 큰 물레바퀴.
+    pub wheel: Option<Wheel>,
     pub hazards: Vec<Hazard>,
     /// 보스가 만든, 건드릴 수 있는 물건.
     pub props: Vec<Prop>,
@@ -612,6 +615,7 @@ impl Level {
             folks: vec![],
             boss: None,
             stage: Stage::default(),
+            wheel: None,
             hazards: vec![],
             props: vec![],
             sign: None,
