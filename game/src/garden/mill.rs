@@ -4,7 +4,7 @@ use glam::{Quat, Vec3};
 use sim::level::{Level, Look};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::models::{Rig, hex, prop};
+use crate::models::{Rig, guidepost, hex};
 use crate::render::{GLOW, Instance, PLAIN, WOOD};
 use crate::shapes::Shape::*;
 
@@ -69,6 +69,6 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
     }
     // 가는 쪽: 1층은 서쪽 단으로, 나머지는 다음 단으로
     for (x, y, west) in [(17.0, 0.0, true), (10.8, 5.5, false), (24.0, 11.0, false), (32.0, 23.0, true), (18.5, 35.5, false), (30.0, 42.5, true), (30.0, 0.0, false)] {
-        prop(out, Guidepost, Vec3::new(at + x, y, -4.0), Quat::from_rotation_y(if west { PI } else { 0.0 }), 1.2);
+        guidepost(out, Vec3::new(at + x, y, -4.0), Quat::from_rotation_y(if west { PI } else { 0.0 }), 1.2);
     }
 }

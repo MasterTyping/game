@@ -152,6 +152,8 @@ struct Channel {
     wide: f32,
     /// 끝에 남는 굵기.
     keep: f32,
+    /// 가늘고 흐리게 돋아나는 첫 마디의 수.
+    rise: f32,
     light: f32,
 }
 
@@ -181,7 +183,7 @@ impl Channel {
 
     /// `i`번째 마디에서 나아가는 쪽으로 갈라진 가지.
     fn fork(&self, i: i32, turn: f32, long: f32) -> Channel {
-        Channel { head: self.joint(i), step: Vec2::from_angle(turn).rotate(self.step) * long, ..*self }
+        Channel { head: self.joint(i), step: Vec2::from_angle(turn).rotate(self.step) * long, rise: 0.0, ..*self }
     }
 
     /// 여덟 마디씩 묶어 감싸는 원과 함께 담는다. 반지름이 음수면 줄기의 첫 묶음이다.
@@ -193,8 +195,9 @@ impl Channel {
                 let i = i.min(last);
                 let part = i as f32 / self.count as f32;
                 let thick = self.wide * (1.0 + (self.keep - 1.0) * part) * (0.75 + 0.5 * toss(i / 3, self.seed + 90).x);
+                let risen = ((i as f32 + 0.5) / self.rise).min(1.0);
                 let fade = ((1.0 - part) / 0.55).min(1.0);
-                self.joint(i).extend(thick).extend(self.light * (fade + (1.0 - fade) * self.keep))
+                self.joint(i).extend(thick * risen).extend(self.light * risen * (fade + (1.0 - fade) * self.keep))
             }).collect();
             let middle = spots.iter().map(|s| s.truncate().truncate()).sum::<Vec2>() / 9.0;
             let reach = spots.iter().map(|s| s.truncate().truncate().distance(middle)).fold(0.0, f32::max) + spread;
@@ -235,7 +238,9 @@ pub fn storm(time: f32) -> Vec<Mat4> {
         let grown = (t / 0.06).min(1.0);
         let seed = turn * 131;
         let light = (alive * 1.3).min(1.0);
-        let main = Channel { head, step: (end - head) / JOINTS as f32, count: JOINTS, seed, wide, keep: 0.75, light };
+        // 먼 번개는 화면 안의 맨하늘에서 시작하므로 머리를 구름빛에 녹인다.
+        let rise = if power == 0.35 { 30.0 } else { 0.0 };
+        let main = Channel { head, step: (end - head) / JOINTS as f32, count: JOINTS, seed, wide, keep: 0.75, rise, light };
         out.extend((0..9).map(|i| main.joint(i * JOINTS / 8).extend(power).extend(0.0)));
         main.pack(&mut out, grown);
         // 가지는 큰 줄기보다 먼저 꺼진다.

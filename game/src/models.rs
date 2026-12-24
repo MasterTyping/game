@@ -16,7 +16,7 @@ use crate::anim::{Animator, Cast, FILM, FILM_RISE, RING};
 use crate::critters::Critters;
 use crate::forms::{Body, Form};
 use crate::puppet::{Puppet, Stage, Troupe};
-use crate::render::{BUBBLE, CLIFF, CRYSTAL, ENERGY, GLOW, GRASS, Instance, PILLAR, PLAIN, RUNE, SKY, SPRITE, STONE, TERRAIN, WOOD};
+use crate::render::{BUBBLE, CLIFF, CRYSTAL, ENERGY, GLOW, GRASS, Instance, LUCENT, PILLAR, PLAIN, RUNE, SKY, SPRITE, STONE, TERRAIN, WOOD};
 use crate::shapes::Shape::{self, *};
 
 pub(crate) const WHITE: u32 = 0xfff8ea;
@@ -329,7 +329,7 @@ fn castle(out: &mut Vec<Instance>, floor: &Floor) {
     // 다음 방으로 가는 문 옆의 길잡이
     rig.material = PLAIN;
     for wall in floor.walls() {
-        prop(rig.out, Guidepost, Vec3::new(wall - 2.2, 0.0, -3.6), Quat::IDENTITY, 1.3);
+        guidepost(rig.out, Vec3::new(wall - 2.2, 0.0, -3.6), Quat::IDENTITY, 1.3);
     }
 }
 
@@ -511,9 +511,13 @@ fn essence(out: &mut Vec<Instance>, element: Element, at: Vec3, way: Vec3, size:
 
 /// 제 색을 가진 GLB 소품을 그대로 놓는다.
 pub(crate) fn prop(out: &mut Vec<Instance>, shape: Shape, at: Vec3, rot: Quat, size: f32) {
-    // 길을 가리키는 팻말은 짙은 벽돌벽 앞에서도 읽히게 바랜 나무로 밝힌다.
-    let color = if shape == Guidepost { Vec4::new(6.0, 8.5, 9.5, 1.0) } else { Vec4::ONE };
-    out.push(instance(shape, at, rot, Vec3::splat(size), color, PLAIN));
+    out.push(instance(shape, at, rot, Vec3::splat(size), Vec4::ONE, PLAIN));
+}
+
+/// 길을 가리키는 팻말. 짙은 벽돌벽 앞에서도 읽히게 바랜 나무로 밝힌다.
+pub(crate) fn guidepost(out: &mut Vec<Instance>, at: Vec3, rot: Quat, size: f32) {
+    let faded = Vec4::new(1.5, 1.8, 1.8, 1.0);
+    out.push(Instance { form: LUCENT, ..instance(Guidepost, at, rot, Vec3::splat(size), faded, PLAIN) });
 }
 
 fn portal(out: &mut Vec<Instance>, foot: Vec3, turn: Quat, color: Vec3, time: f32) {
@@ -952,7 +956,10 @@ fn friends(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, troupe: &Troupe, worl
 /// 동전, 열쇠, 상점, 바람기둥처럼 상태에 따라 바뀌는 것.
 fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
     let spin = Quat::from_rotation_y(time * 2.5);
-    let coin = |out: &mut Vec<Instance>, at: Vec3, size: f32| prop(out, Coin, at, spin, size / 0.7);
+    // 벽돌과 빛깔이 비슷해 묻히지 않게 금빛을 밝힌다.
+    let coin = |out: &mut Vec<Instance>, at: Vec3, size: f32| {
+        out.push(Instance { form: LUCENT, ..instance(Coin, at, spin, Vec3::splat(size / 0.7), Vec4::new(2.2, 2.2, 1.4, 1.0), PLAIN) });
+    };
     for &at in &floor.coins {
         coin(out, at + Vec3::Y * (time * 3.0 + at.x).sin() * 0.08, 0.7);
     }

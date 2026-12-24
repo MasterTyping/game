@@ -7,7 +7,7 @@ use sim::level::Level;
 
 use super::{THEME, WARM};
 use crate::dressing::gothic;
-use crate::models::{Rig, hex, prop, random};
+use crate::models::{Rig, guidepost, hex, random};
 use crate::render::{GRASS, Instance, PLAIN, STONE, WOOD};
 use crate::shapes::Shape::*;
 
@@ -56,7 +56,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
         }
     }
     for (x, y, turn) in [(4.4, 0.0, 0.0), (55.5, 12.0, 0.0), (28.6, 12.0, PI)] {
-        prop(out, Guidepost, v(x, y, if y > 0.0 { -7.2 } else { -1.2 }), Quat::from_rotation_y(turn), 1.3);
+        guidepost(out, v(x, y, if y > 0.0 { -7.2 } else { -1.2 }), Quat::from_rotation_y(turn), 1.3);
     }
     let ways = &level.floor.as_ref().expect("정원이다").passages;
     for (n, way) in ways.iter().take(9).enumerate().filter(|(n, _)| n % 2 == 0) {

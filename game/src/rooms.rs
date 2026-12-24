@@ -8,9 +8,9 @@ use sim::level::{Level, Look};
 
 use crate::fx;
 use crate::garden::THEME;
-use crate::models::{Rig, Theme, hex, instance, prop, random};
+use crate::models::{Rig, Theme, guidepost, hex, instance, prop, random};
 use crate::render::{BUBBLE, ENERGY, GLOW, GRASS, Instance, PLAIN, STONE, WOOD};
-use crate::shapes::Shape::{Ball, Box, Bush, Cone, Cylinder, Flower, Gear, Guidepost, Pinwheel, Ring, Rock};
+use crate::shapes::Shape::{Ball, Box, Bush, Cone, Cylinder, Flower, Gear, Pinwheel, Ring, Rock};
 
 const LEAVES: [u32; 3] = [0x4f9e3c, 0x5fae45, 0x3f8f58];
 const PETALS: [u32; 3] = [0xff8fb0, 0xf7f4ff, 0xffd84a];
@@ -20,7 +20,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     // 갈림길마다 갈 쪽을 가리킨다. 1번 방의 가운데 단만 서쪽으로 간다. 마지막 것은 우물 바닥에서 둥지를 가리킨다.
     for (x, y, west) in [(9.0, 0.0, false), (126.5, 0.0, false), (196.0, 12.0, true), (121.0, 12.0, true), (116.0, 24.0, false), (323.0, 0.0, false)] {
         let turn = Quat::from_rotation_y(if west { PI } else { 0.0 });
-        prop(out, Guidepost, Vec3::new(x, y, if x < 240.0 { -7.2 } else { -4.2 }), turn, 1.3);
+        guidepost(out, Vec3::new(x, y, if x < 240.0 { -7.2 } else { -4.2 }), turn, 1.3);
     }
     for x in [36.0, 72.0] {
         prop(out, Pinwheel, Vec3::new(x, 3.0, -7.4), Quat::IDENTITY, 1.2);

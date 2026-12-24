@@ -28,6 +28,8 @@ pub const GLAZED: u32 = 2;
 pub const BLOSSOM: u32 = 3;
 /// 시작 화면의 성을 그린 판. `GLOW`와 함께 쓴다.
 pub const PLATE: u32 = 4;
+/// `PLAIN`의 `Instance::form`: 제 빛을 조금 내는 동전과 팻말.
+pub const LUCENT: u32 = 5;
 pub const CRYSTAL: u32 = 5;
 pub const WOOD: u32 = 6;
 pub const STONE: u32 = 7;

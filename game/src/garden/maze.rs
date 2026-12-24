@@ -4,7 +4,7 @@ use glam::{Quat, Vec3};
 use sim::level::{Level, Look};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::models::{Rig, hex, prop, random, symbol};
+use crate::models::{Rig, guidepost, hex, random, symbol};
 use crate::render::{GLOW, GRASS, Instance, PLAIN, STONE};
 use crate::shapes::Shape::*;
 
@@ -90,7 +90,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
 
     // 뜰로 들어가는 길목의 팻말. 길 가장자리에 둔다.
     for (x, z, turn) in [(28.9, 7.2, PI), (13.6, -3.2, FRAC_PI_2), (35.1, -25.4, 0.0), (45.4, 3.2, -FRAC_PI_2), (55.0, 3.2, -FRAC_PI_2), (62.6, -3.6, 0.0)] {
-        prop(out, Guidepost, Vec3::new(at + x, 0.0, z), Quat::from_rotation_y(turn), 1.2);
+        guidepost(out, Vec3::new(at + x, 0.0, z), Quat::from_rotation_y(turn), 1.2);
     }
     // 달아나는 길의 큰 꽃. 끝이 가까울수록 촘촘하다.
     let mut rig = Rig { material: PLAIN, ..Rig::new(out, Vec3::X * at, Quat::IDENTITY) };
