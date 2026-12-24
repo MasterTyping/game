@@ -20,7 +20,6 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
     let v = |x: f32, y: f32, z: f32| Vec3::new(at + x, y, z);
     for (n, [west, east, top]) in DECKS.into_iter().enumerate() {
         let wide = east - west;
-        gothic::band(out, v(west, top, FRONT), v(east, top, FRONT), Quat::IDENTITY, WARM);
         // 서쪽 끝에는 쏘기 안내판이 걸려 있다.
         for x in [west + 0.6, east - 0.6].into_iter().filter(|x| *x > 7.0) {
             gothic::pillar(out, v(x, 0.0, FRONT), Quat::IDENTITY, top - 1.0, false, WARM);
