@@ -174,7 +174,7 @@ fn court(out: &mut Vec<Instance>) {
     }
 }
 
-/// 갱의 벽에 붙은 톱니와 금빛 관. 구슬이 관을 따라 구른다.
+/// 갱의 벽에 붙은 톱니와 금빛 띠, 높은 창.
 fn shaft(out: &mut Vec<Instance>) {
     let mut rig = Rig::new(out, Vec3::new(SHAFT, 0.0, -2.8), Quat::IDENTITY);
     for (n, y) in [9.0, 21.0, 33.0, 45.0].into_iter().enumerate() {
@@ -182,14 +182,13 @@ fn shaft(out: &mut Vec<Instance>) {
         rig.part(Box, [38.0, y, 0.0], [60.0, 0.34, 0.3], GOLD);
         for i in 0..8 {
             let x = 11.0 + i as f32 * 7.6;
-            rig.material = PLAIN;
-            rig.part(Cylinder, [x, y - 2.0, 0.0], [0.2, 4.0, 0.2], 0xa8742c);
             rig.material = GLOW;
             // 벽의 높은 창
             gothic::window(rig.out, Vec3::new(SHAFT + x + 3.8, y - 4.4, -3.0), Quat::IDENTITY, [1.3, 2.6], VEIL, Some(hex([0x6a3c9c, 0x7b45a6, 0x2f7fa9][(i + n) % 3])));
         }
     }
-    for (x, y, size, color) in [(33.0, 5.0, 2.6, 0x8b7fc0), (13.0, 17.0, 2.2, 0xa8742c), (38.0, 19.0, 3.0, 0x8b7fc0), (26.0, 29.5, 2.4, 0xa8742c), (45.0, 30.0, 3.2, 0x8b7fc0), (55.0, 42.0, 2.6, 0xa8742c), (30.0, 43.0, 2.4, 0x8b7fc0)] {
+    // 창과 창의 가운데
+    for (x, y, size, color) in [(33.8, 5.0, 2.6, 0x8b7fc0), (11.0, 17.0, 2.2, 0xa8742c), (41.4, 17.5, 3.0, 0x8b7fc0), (26.2, 29.5, 2.4, 0xa8742c), (49.0, 29.5, 3.2, 0x8b7fc0), (56.6, 42.0, 2.6, 0xa8742c), (33.8, 42.0, 2.4, 0x8b7fc0)] {
         Rig::new(out, Vec3::new(SHAFT + x, y, -2.6), Quat::from_rotation_z(x)).turned(Gear, Vec3::ZERO, Quat::IDENTITY, Vec3::new(size, size, 0.5), hex(color));
     }
 }

@@ -61,7 +61,7 @@ def bent(points, faces):
 
 
 def block(w, h, d, b=0.025, back=0.0):
-    """벽에 박힌 돌. 밑면이 y=0이고 앞 모서리만 깎았다."""
+    """벽에 박힌 돌. 밑면이 y=0이고 앞 모서리만 깎았다. 많이 되풀이되는 돌은 b를 0으로 해 모서리를 깎지 않는다."""
     x = w / 2
     points = [(sx * (x - i), y0, z) for z, i in ((back, 0), (d - b, 0), (d, b)) for sx, y0 in ((-1, i), (1, i), (1, h - i), (-1, h - i))]
     ring = [(k, (k + 1) % 4) for k in range(4)]
@@ -75,7 +75,8 @@ def cube(w, h, d, b=0.03):
     bmesh.ops.create_cube(bm, size=1)
     bmesh.ops.scale(bm, vec=(w, h, d), verts=bm.verts)
     bmesh.ops.translate(bm, vec=(0, h / 2, 0), verts=bm.verts)
-    bmesh.ops.bevel(bm, geom=list(bm.edges), offset=b, segments=1, affect="EDGES")
+    if b:
+        bmesh.ops.bevel(bm, geom=list(bm.edges), offset=b, segments=1, affect="EDGES")
     return bm
 
 
@@ -269,7 +270,7 @@ def quoins(m, x, foot, top, d, tall=0.42, long=0.34, short=0.2, side=1):
     tall = (top - foot) / n
     for k in range(n):
         w = (long, short)[k % 2] * random.uniform(0.94, 1.06)
-        m.add(block(w, tall - 0.012, d * random.uniform(0.92, 1.06)), TRIM, (side * (x + w / 2), foot + k * tall, 0))
+        m.add(block(w, tall - 0.012, d * random.uniform(0.92, 1.06), 0), TRIM, (side * (x + w / 2), foot + k * tall, 0))
 
 
 def finial(m, at, size, colors=TRIM):
@@ -303,7 +304,7 @@ def lancet(m):
         # 안쪽 모서리의 가는 기둥과 기둥머리
         m.add(drum([(0.07, FOOT), (0.07, FOOT + 0.1), (0.045, FOOT + 0.16), (0.045, SPRING - 0.22), (0.075, SPRING - 0.18), (0.055, SPRING - 0.13), (0.10, SPRING), (0.10, SPRING + 0.05)], 5), TRIM, (side * (A + 0.105), 0, 0.12), shade=1.08)
     crown = arch(A, SPRING, SPRING, R, 6)
-    for piece in stones(crown, 0.26, 0.52, 0.14):
+    for piece in stones(crown, 0.26, 0.52, 0.14, 0):
         m.add(piece, random.choice((TRIM, BRICK)))
     m.add(mould(arch(A, SPRING - 0.12, SPRING, R, 7), [(0.50, 0.10), (0.50, 0.24), (0.55, 0.31), (0.62, 0.25), (0.64, 0.0)]), TRIM, shade=1.1)
     for side in (-1, 1):
@@ -348,7 +349,7 @@ def glaze(m, outline, z, step, warm, reach, colors=GLASS, skew=1.5):
 
 
 def lancet_glass(m):
-    glaze(m, arch(A, FOOT, SPRING, R, 7), 0.045, 0.50, (0, 1.7), 3.6)
+    glaze(m, arch(A, FOOT, SPRING, R, 7), 0.045, 0.62, (0, 1.7), 3.6)
 
 
 def loops(m):
@@ -422,7 +423,7 @@ def buttress(m):
         left, right = -0.55 + a, 0.55 - b
         cut = left + (right - left) * random.uniform(0.4, 0.6)
         for p, q in ((left, cut), (cut, right)):
-            m.add(block(q - p - 0.01, 0.28, 0.41 * random.uniform(0.96, 1.03), 0.02), BRICK, ((p + q) / 2, y, 0))
+            m.add(block(q - p - 0.01, 0.28, 0.41 * random.uniform(0.96, 1.03), 0), BRICK, ((p + q) / 2, y, 0))
 
 
 def slope(m, w, y0, y1, d0, d1, rows=3):
@@ -463,15 +464,15 @@ def buttress_head(m):
     finial(m, (0, 2.84, 0.18), 0.75)
 
 
-PLAN = [(-0.56, 0), (-0.56, 0.10), (-0.49, 0.10)] + arc(-0.36, 0.13, 0.13, 180, 22, 5) + arc(0, 0.27, 0.18, 202, -22, 8) + arc(0.36, 0.13, 0.13, 158, 0, 5) + [(0.49, 0.10), (0.56, 0.10), (0.56, 0)]
+PLAN = [(-0.56, 0), (-0.56, 0.10), (-0.49, 0.10)] + arc(-0.36, 0.13, 0.13, 180, 22, 3) + arc(0, 0.27, 0.18, 202, -22, 6) + arc(0.36, 0.13, 0.13, 158, 0, 3) + [(0.49, 0.10), (0.56, 0.10), (0.56, 0)]
 
 
 def pier(m):
     """3m마다 되풀이되는 다발기둥. 밑에 고리를 두른다."""
-    m.add(column(PLAN, [(0, 1.0), (0.02, 1.10), (0.08, 1.16), (0.14, 1.16), (0.18, 1.06), (0.24, 1.02)]), TRIM, shade=1.12)
+    m.add(column(PLAN, [(0, 1.05), (0.08, 1.16), (0.14, 1.16), (0.24, 1.02)]), TRIM, shade=1.12)
     for k in range(5):
         y = 0.24 + k * 0.552
-        m.add(column(PLAN, [(y, 0.98), (y + 0.018, 1.0), (y + 0.534, 1.0), (y + 0.552, 0.98)]), TRIM)
+        m.add(column(PLAN, [(y, 1.0), (y + 0.552, 0.98)]), TRIM)
 
 
 def capital(m):
@@ -498,7 +499,7 @@ def corbel(m):
     for i in range(3):
         x = -1 + step * (i + 0.5)
         for k in range(3):
-            m.add(block(0.2, 0.15, d * (k + 1) / 3, 0.02), TRIM, (x, k * 0.15, 0))
+            m.add(block(0.2, 0.15, d * (k + 1) / 3, 0), TRIM, (x, k * 0.15, 0))
     for i in range(4):
         x = -1 + step * i
         a = step / 2 - 0.09
@@ -508,7 +509,7 @@ def corbel(m):
         points = [(p, y, d) for p, y in curve_] + [(p, 0.74, d) for p, y in curve_] + [(p, y, 0.02) for p, y in curve_]
         m.add(bent(points, [(k, k + 1, n + k + 1, n + k) for k in range(n - 1)] + [(2 * n + k, 2 * n + k + 1, k + 1, k) for k in range(n - 1)]), BRICK)
     for i in range(3):
-        m.add(block(0.2, 0.30, d + 0.005, 0.01), BRICK, (-1 + step * (i + 0.5), 0.45, 0))
+        m.add(block(0.2, 0.30, d + 0.005, 0), BRICK, (-1 + step * (i + 0.5), 0.45, 0))
     m.add(mould([(-1, 0.74), (1, 0.74)], [(0, 0.28), (0.02, 0.36), (0.07, 0.40), (0.12, 0.38), (0.30, 0.02)]), TRIM, shade=1.1)
 
 
@@ -516,8 +517,8 @@ def crenel(m):
     """2m마다 되풀이되는 성가퀴. 앞뒤에서 다 보인다. 원점은 벽의 윗면 가운데다."""
     m.add(cube(2.0, 0.34, 0.72), BRICK, shade=0.95)
     for y, cut in ((0.34, 0.1), (0.60, -0.14), (0.86, 0.06)):
-        m.add(cube(0.56 + cut, 0.255, 0.70, 0.02), BRICK, (-0.60 + (0.56 + cut) / 2, y, 0))
-        m.add(cube(0.63 - cut, 0.255, 0.70, 0.02), BRICK, (0.60 - (0.63 - cut) / 2, y, 0))
+        m.add(cube(0.56 + cut, 0.255, 0.70, 0), BRICK, (-0.60 + (0.56 + cut) / 2, y, 0))
+        m.add(cube(0.63 - cut, 0.255, 0.70, 0), BRICK, (0.60 - (0.63 - cut) / 2, y, 0))
     section = [(-0.68, 1.12, 0.42), (-0.68, 1.20, 0.42), (-0.60, 1.42, 0.0), (-0.68, 1.20, -0.42), (-0.68, 1.12, -0.42)]
     n = len(section)
     m.add(bent(section + [(-x, y, z) for x, y, z in section], [(k, n + k, n + (k + 1) % n, (k + 1) % n) for k in range(n)] + [range(n), range(2 * n - 1, n - 1, -1)]), TRIM, shade=1.1)

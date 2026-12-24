@@ -44,12 +44,12 @@ const GLAZED = 2u;
 const BLOSSOM = 3u;
 const CLEAR = 4u;
 const EYES = 5u;
-const BOARD = 7u;
-const PLATE = 4u;
 // BRICK의 form. render.rs와 같아야 한다.
 const FAR = 1u;
 // PLAIN의 form. 어느 벽 앞에서나 읽히게 제 빛을 조금 내는 동전과 팻말.
 const LUCENT = 6u;
+const BOARD = 7u;
+const PLATE = 4u;
 const SPRITE = 19u;
 const FIN = 20u;
 const VORTEX = 21u;
@@ -1458,10 +1458,11 @@ fn spirit(in: Varying, base: vec3f, o: Surface, normal: vec3f, view: vec3f, sun:
 // 눈앞을 스치는 벽과 안내판과 소품은 통째로 비운다. 두 사람보다 높은 윗면도 비워야 창틀의 가로대만 허공에 남지 않는다.
 fn opened(in: Varying) -> bool {
     var open = 0.0;
-    let above = in.world.y > max(scene.heroes[0].y, scene.heroes[1].y) + 1.0 && (in.material == PLAIN || in.material == WOOD);
+    let small = in.material == PLAIN || in.material == WOOD;
     let board = in.material == PLAIN && in.form == BOARD;
-    if (board || above || in.normal.y < 0.5 || in.world.y > scene.eye.y - 0.7) {
-        var reach = select(2.0, 3.0, in.material == PLAIN || in.material == WOOD);
+    let above = in.world.y > max(scene.heroes[0].y, scene.heroes[1].y) + 1.0;
+    if (board || in.normal.y < 0.5 || in.world.y > scene.eye.y - 0.7 || (small && (in.form == LUCENT || above))) {
+        var reach = select(2.0, 3.0, small);
         if (board) {
             reach = 7.5;
         }

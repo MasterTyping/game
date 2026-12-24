@@ -225,12 +225,12 @@ fn hangings(out: &mut Vec<Instance>, mut face: Face, turn: &mut usize) {
     }
 }
 
-/// 비어 있는 만큼 옆으로 길게 두르는 관이나 전선 다발.
+/// 비어 있는 만큼 옆으로 길게 두르는 관이나 전선 다발. 걷는 단의 끝 바로 밑에서는 턱으로 보여, 위로도 비어 있는 곳에만 둔다.
 fn run(out: &mut Vec<Instance>, face: &mut Face, [west, east]: [f32; 2], y: f32, turn: usize) {
     let mut x = west;
     while x + 4.0 <= east {
         let mut to = x;
-        while to + 2.0 <= east + 0.05 && face.fits([x, to + 2.0, y, y + 0.9], 0.0) {
+        while to + 2.0 <= east + 0.05 && face.fits([x, to + 2.0, y, y + 2.0], 0.0) {
             to += 2.0;
         }
         if to - x < 3.9 {
