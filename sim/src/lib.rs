@@ -463,7 +463,8 @@ impl Player {
                     self.wall = None;
                     self.kick = KICK_LOCK + KICK_RETURN;
                     self.jump_buffer = 0;
-                    self.jump_rising = true;
+                    // 짧게 두드려도 같은 높이로 솟는다. 깎이면 벽 하나를 되풀이해 차서는 오르지 못한다.
+                    self.jump_rising = false;
                 } else if toward && beside.is_some() && up < 0.0 {
                     let over = self.pos - n + Vec3::Y * (LEDGE_REACH - RADIUS);
                     let ledge = level.ground_below(over).is_some_and(|g| (0.05..LEDGE_REACH).contains(&g.dist));
