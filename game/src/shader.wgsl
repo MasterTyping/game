@@ -1249,6 +1249,8 @@ fn fs_light(in: Varying) -> @location(0) vec4f {
     }
     let facing = abs(dot(normalize(in.normal), view));
     let edge = 1.0 - facing;
+    // 바람기둥 가까이에서는 가닥이 화면을 덮으므로 더 멀리서부터 옅어진다.
+    let away = smoothstep(3.0, 16.0, distance(in.world, scene.eye.xyz));
     switch (in.material) {
         case AURA: {
             let flow = noise(p * vec3f(6.0, 3.5, 6.0) - vec3f(0.0, part * 18.0, 0.0));
@@ -1256,7 +1258,7 @@ fn fs_light(in: Varying) -> @location(0) vec4f {
             let lick = smoothstep(0.42, 0.75, flow * 0.7 + fine * 0.3 + edge * 0.35);
             return beam(ramp(element, 0.30 + lick * 0.2 + fine * 0.2), (pow(edge, 1.5) * 0.9 + 0.05) * lick * strength, 0.55);
         }
-        case RIBBON: { return ribbon(p, element, f32(kind), part, strength); }
+        case RIBBON: { return ribbon(p, element, f32(kind), part, strength * select(1.0, away, part == 0.0)); }
         case PILLAR: {
             if (abs(in.side.y) > 0.5) {
                 return vec4f(0.0);
@@ -1268,7 +1270,7 @@ fn fs_light(in: Varying) -> @location(0) vec4f {
                 let climb = vec3f(cos(angle - y * 2.5) * 3.2, y * 1.8 - scene.eye.w * 1.5, sin(angle - y * 2.5) * 3.2);
                 let gust = noise(climb) * 0.6 + noise(climb * vec3f(3.0, 1.2, 3.0)) * 0.4;
                 let veil = smoothstep(0.48, 0.80, gust);
-                return beam(ramp(element, 0.35 + veil * 0.55), (veil * 0.75 + 0.05) * (0.25 + facing) * smoothstep(0.0, 0.05, y) * smoothstep(1.0, 0.70, y) * strength, 0.35);
+                return beam(ramp(element, 0.35 + veil * 0.55), (veil * 0.75 + 0.05) * (0.25 + facing) * smoothstep(0.0, 0.05, y) * smoothstep(1.0, 0.70, y) * strength * away, 0.35);
             }
             if (kind == 2u) {
                 // 무언가 떨어질 길. 줄기가 아래로 쏟아진다.
@@ -1417,8 +1419,12 @@ fn spirit(in: Varying, base: vec3f, o: Surface, normal: vec3f, view: vec3f, sun:
 // 눈앞을 스치는 안내판과 소품은 통째로 비운다.
 fn opened(in: Varying) -> bool {
     var open = 0.0;
-    if ((in.material == PLAIN || in.material == WOOD) && in.normal.y < 0.5) {
+    if ((in.material == PLAIN || in.material == WOOD) && (in.normal.y < 0.5 || in.form == LUCENT)) {
         open = smoothstep(5.0, 3.0, distance(in.world, scene.eye.xyz));
+    }
+    // 구덩이에 빠지면 눈이 축대 속으로 들어간다.
+    if (in.material == BRICK && in.form == FAR) {
+        open = smoothstep(9.0, 6.0, distance(in.world, scene.eye.xyz));
     }
     for (var i = 0; i < 2; i++) {
         let hero = scene.heroes[i];
@@ -1454,7 +1460,7 @@ fn fs(in: Varying) -> @location(0) vec4f {
     o.weight = side / (side.x + side.y + side.z);
 
     let view = normalize(in.world - scene.eye.xyz);
-    if (in.still == 1u && in.material <= CLIFF && in.material != SKY && in.material != GLOW && opened(in)) {
+    if (in.still == 1u && in.material <= BRICK && in.material != SKY && in.material != GLOW && opened(in)) {
         discard;
     }
     if (in.material == SKY) {

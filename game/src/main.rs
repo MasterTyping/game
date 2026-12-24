@@ -948,7 +948,7 @@ fn level() -> Level {
 
 fn asked() -> Option<Place> {
     let name = std::env::args().find_map(|a| a.strip_prefix("--place=").map(str::to_owned))?;
-    PLACES.into_iter().chain([Place::Rooms]).find(|p| format!("{p:?}") == name)
+    PLACES.into_iter().chain([Place::Rooms, Place::Shop]).find(|p| format!("{p:?}") == name)
 }
 
 fn main() {

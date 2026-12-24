@@ -9,7 +9,7 @@ use std::f32::consts::{FRAC_PI_2, PI};
 
 use crate::dressing::gothic;
 use crate::models::{Rig, hex, instance, random, theme};
-use crate::render::{BRICK, FAR, Instance};
+use crate::render::{BRICK, FAR, Instance, STONE};
 use crate::shapes::Shape::{self, *};
 
 /// 구름바다의 높이. 셰이더의 `SEA`와 같아야 한다.
@@ -21,6 +21,8 @@ const FOOT: f32 = 10.0;
 const DISTANT: f32 = 25.0;
 /// 이보다 얇은 바닥은 허공에 떠 있는 것이다.
 const THIN: f32 = 0.9;
+/// 두께의 절반이 이보다 얇으면 탑이 아니라 벽이다.
+const THICK: f32 = 1.3;
 
 /// 먼 성의 도형, 방의 가장자리에서 동쪽과 남쪽으로 떨어진 거리, 도는 각도, 크기. 북쪽에 본성이 서고 다리와 성벽이 좌우로 이어진다.
 const CASTLE: [(Shape, [f32; 2], f32, f32); 11] = [
@@ -55,8 +57,17 @@ pub fn surround(out: &mut Vec<Instance>, level: &Level, room: Option<usize>) {
     for b in blocks.iter().filter(|b| matches!(b.look, Look::Floor | Look::Slope)) {
         under(out, &blocks, b, hub);
     }
+    // 바닥 없이 허공에 선 탑과 단도 밑이 비어 보이지 않게 한다.
+    for b in blocks.iter().filter(|b| b.look == Look::Prop && b.half.x.min(b.half.z) > THICK && below(&blocks, b) == f32::MIN) {
+        under(out, &blocks, b, hub);
+    }
     if let Some((floor, ends)) = level.floor.as_ref().zip(ends).filter(|_| !hub) {
         turrets(out, &blocks, floor, ends);
+        let color = hex(theme(floor.place).wall.1);
+        blocks.iter().filter(|b| b.half.x.min(b.half.z) <= THICK).for_each(|b| sink(out, &blocks, b, color));
+        if floor.place != Place::Shop {
+            blocks.iter().filter(|b| matches!(b.look, Look::Prop | Look::Low(_))).for_each(|b| trim(out, &blocks, b, ends, hex(theme(floor.place).trim)));
+        }
     }
     let lands = || blocks.iter().filter(|b| b.look == Look::Floor);
     let low = lands().map(|b| b.center - reach(b)).fold(Vec3::INFINITY, Vec3::min);
@@ -102,16 +113,116 @@ fn holds(b: &Block, p: Vec3) -> bool {
     ((b.rot.inverse() * (p - b.center)).abs() - b.half).max_element() < 0.0
 }
 
+/// `holds`와 같지만, 낮게 보이는 벽은 보이는 높이까지만 친다.
+fn fills(blocks: &[&Block], p: Vec3) -> bool {
+    blocks.iter().any(|b| holds(b, p) && !matches!(b.look, Look::Low(top) if p.y > top))
+}
+
+/// 바로 밑에 있는 것의 가장 높은 윗면. 없으면 `f32::MIN`이다.
+fn below(blocks: &[&Block], b: &Block) -> f32 {
+    let foot = b.center.y - b.half.y;
+    let over = |o: &&&Block| {
+        let gap = (o.center - b.center).abs() - reach(o) - reach(b);
+        gap.x < 0.0 && gap.z < 0.0 && o.center.y + o.half.y < foot + 0.1
+    };
+    blocks.iter().filter(over).map(|o| o.center.y + o.half.y).fold(f32::MIN, f32::max)
+}
+
+/// `foot`에서 구름까지 내려갈 축대의 배율
+fn depth(foot: f32) -> f32 {
+    ((foot - SEA + 14.0) / TALL).max(0.75) * FOOT
+}
+
+/// 바닥이 끊긴 자리를 건너는 울타리와 허공에 선 얇은 벽을 구름 속까지 내린다. 울타리의 바깥에는 바닥의 것과 같은 축대를 잇는다.
+fn sink(out: &mut Vec<Instance>, blocks: &[&Block], b: &Block, color: Vec3) {
+    let foot = b.center.y - b.half.y;
+    let (along, side, long, thick) = if b.half.x > b.half.z { (Vec3::X, Vec3::Z, b.half.x, b.half.z) } else { (Vec3::Z, Vec3::X, b.half.z, b.half.x) };
+    if !matches!(b.look, Look::Prop | Look::Hedge | Look::Low(_)) || foot > 0.1 || b.half.y < 1.0 || below(blocks, b) > f32::MIN {
+        return;
+    }
+    let count = (long * 2.0 / STEP).round().max(1.0);
+    let bare = |at: Vec3| [-1.0, 1.0].iter().all(|s| !blocks.iter().any(|o| o.look == Look::Floor && holds(o, at + side * s * (thick + 0.5) - Vec3::Y * 0.5)));
+    let spots: Vec<Vec3> = (0..count as u32).map(|i| b.center.with_y(-0.5) + along * long * (2.0 * (i as f32 + 0.5) / count - 1.0)).filter(|&p| bare(p)).collect();
+    if spots.is_empty() {
+        return;
+    }
+    let deep = foot - SEA + 8.0;
+    Rig { material: BRICK, ..Rig::new(out, b.center.with_y(foot - deep / 2.0), Quat::IDENTITY) }.turned(Box, Vec3::ZERO, Quat::IDENTITY, (b.half * 2.0).with_y(deep), color);
+    for p in spots.into_iter().filter(|_| along == Vec3::X && foot < -1.0) {
+        let way = Vec3::Z * b.center.z.signum();
+        put(out, Footing, p.with_y(foot) + way * thick, Quat::from_rotation_y(way.x.atan2(way.z)), Vec3::new(long * 2.0 / count / STEP * FOOT, depth(foot), FOOT));
+    }
+}
+
+/// 벽과 탑의 마감: 드러난 윗면의 갓돌, 세로 모서리의 귓돌, 허공에 걸린 밑면의 인방돌. 방을 두른 벽의 머리에는 성가퀴를 얹는다.
+fn trim(out: &mut Vec<Instance>, blocks: &[&Block], b: &Block, [west, east]: [f32; 2], color: Vec3) {
+    let low = b.center - b.half;
+    let high = if let Look::Low(top) = b.look { (b.center + b.half).with_y(top) } else { b.center + b.half };
+    let (tall, thin) = (high.y - low.y, b.half.x.min(b.half.z) <= THICK);
+    let mut rig = Rig { material: STONE, ..Rig::new(out, Vec3::ZERO, Quat::IDENTITY) };
+    if tall < 2.5 {
+        return;
+    }
+    let sides = [(Vec3::Z, Vec3::X), (Vec3::X, Vec3::Z), (Vec3::NEG_Z, Vec3::X), (Vec3::NEG_X, Vec3::Z)];
+    let head = b.center.with_y(high.y);
+    if thin && low.y < -1.0 && tall > 6.0 {
+        // 북쪽 벽의 성가퀴는 `gothic::build`가 놓는다.
+        if b.half.z > b.half.x && !(west..east).contains(&b.center.x) {
+            gothic::row(rig.out, Crenel, head.with_z(low.z), head.with_z(high.z), Quat::from_rotation_y(FRAC_PI_2), 0xffffff);
+        }
+    } else if thin || tall > 6.0 {
+        for (way, along) in sides {
+            let (deep, long) = (b.half.dot(way.abs()), b.half.dot(along));
+            let count = (long * 2.0).round().max(1.0);
+            let at = |x: f32| head + way * deep + along * (x / count * 2.0 - 1.0) * long;
+            let open = |n: u32| {
+                let p = at(n as f32 + 0.5);
+                !fills(blocks, p + way * 0.3 - Vec3::Y * 0.3) && !fills(blocks, p - way * 0.2 + Vec3::Y * 0.2)
+            };
+            let mut from = 0;
+            for n in 0..=count as u32 {
+                if n < count as u32 && open(n) {
+                    continue;
+                }
+                if n > from {
+                    let (a, z) = (at(from as f32), at(n as f32));
+                    let wide = 0.5f32.min(deep + 0.12);
+                    rig.turned(Box, a.midpoint(z) + way * (0.12 - wide / 2.0) - Vec3::Y * 0.1, Quat::IDENTITY, along * (a.distance(z) + 0.24) + way.abs() * wide + Vec3::Y * 0.34, color);
+                }
+                from = n + 1;
+            }
+        }
+    }
+    if thin && low.y > 1.0 && !fills(blocks, b.center.with_y(low.y - 0.3)) {
+        rig.turned(Box, b.center.with_y(low.y + 0.12), Quat::IDENTITY, (b.half * 2.0 + 0.2).with_y(0.4), color);
+    }
+    if tall < 4.0 {
+        return;
+    }
+    for (i, (x, _)) in sides.iter().enumerate() {
+        let z = sides[(i + 1) % 4].0;
+        let corner = b.center.with_y(0.0) + *x * b.half.dot(x.abs()) + z * b.half.dot(z.abs());
+        for n in (low.y / 1.1).ceil() as i32..((high.y - 0.4) / 1.1).floor() as i32 + 1 {
+            let at = corner + Vec3::Y * (n as f32 * 1.1 + 0.1);
+            if [*x, z, *x + z].iter().any(|way| fills(blocks, at + *way * 0.3 - (Vec3::ONE - way.abs()) * (corner - b.center).signum().with_y(0.0) * 0.1)) {
+                continue;
+            }
+            // 긴 쪽이 층마다 번갈아 돌아간다. 얇은 벽에서는 벽을 통째로 감싼다.
+            let size = |way: Vec3, long: bool| {
+                let whole = b.half.dot(way.abs()) * 2.0;
+                if whole < 1.4 { whole + 0.16 } else if long { 0.95 } else { 0.55 }
+            };
+            let (wx, wz) = (size(*x, n % 2 == 0), size(z, n % 2 != 0));
+            rig.turned(Box, at + *x * (0.08 - wx / 2.0) + z * (0.08 - wz / 2.0), Quat::IDENTITY, x.abs() * wx + z.abs() * wz + Vec3::Y * 0.55, color);
+        }
+    }
+}
+
 /// 바닥 하나의 밑. 아래가 비어 있으면 구름까지 축대를 내리고, 떠 있거나 밑에 길이 있으면 부서진 밑면을 단다.
 fn under(out: &mut Vec<Instance>, blocks: &[&Block], b: &Block, hub: bool) {
     let foot = b.center.y - b.half.y;
     let (half, turn) = (b.half, Quat::from_rotation_y(b.rot.to_euler(glam::EulerRot::YXZ).0));
-    let mine = reach(b);
-    let over = |o: &&&Block| {
-        let gap = (o.center - b.center).abs() - reach(o) - mine;
-        gap.x < 0.0 && gap.z < 0.0 && o.center.y + o.half.y < foot + 0.1
-    };
-    let floor = blocks.iter().filter(over).map(|o| o.center.y + o.half.y).fold(f32::MIN, f32::max);
+    let floor = below(blocks, b);
     if half.y < THIN || floor > SEA || b.look == Look::Slope {
         let (long, wide) = (half.z * 2.0, half.x * 2.0);
         let count = (long / wide.min(12.0)).round().max(1.0);
@@ -135,7 +246,7 @@ fn under(out: &mut Vec<Instance>, blocks: &[&Block], b: &Block, hub: bool) {
         (turn, long, count, spots, if walled { 1.0 } else { 0.0 })
     });
     // 모자라면 늘리고, 구름 속에 잠기는 만큼은 남겨 둔다.
-    let tall = ((foot - SEA + 14.0) / TALL).max(0.75) * FOOT;
+    let tall = depth(foot);
     for (n, (turn, long, count, spots, thick)) in sides.iter().enumerate() {
         let (out_way, next, last) = (*turn * Vec3::Z, &sides[(n + 1) % 4], &sides[(n + 3) % 4]);
         // 옆면의 벽 두께만큼 양 끝을 늘려야 모서리에 틈이 없다.
@@ -145,7 +256,7 @@ fn under(out: &mut Vec<Instance>, blocks: &[&Block], b: &Block, hub: bool) {
         }
         for (i, &p) in spots.iter().enumerate() {
             // 이웃한 바닥에 붙은 쪽은 보이지 않는다.
-            if blocks.iter().any(|o| o.look == Look::Floor && holds(o, p + out_way * (thick + 0.6) + Vec3::Y * 0.3)) {
+            if blocks.iter().any(|o| matches!(o.look, Look::Floor | Look::Prop) && o.half.x.min(o.half.z) > THICK && holds(o, p + out_way * (thick + 0.6) + Vec3::Y * 0.3)) {
                 continue;
             }
             let flip = if i % 2 == 0 { 1.0 } else { -1.0 };
@@ -162,6 +273,19 @@ fn under(out: &mut Vec<Instance>, blocks: &[&Block], b: &Block, hub: bool) {
 mod tests {
     use super::*;
     use sim::camera::View;
+
+    /// 바닥이 끊긴 자리에 선 것도 밑이 허공으로 드러나지 않는다.
+    #[test]
+    fn towers_and_walls_over_a_gap_reach_the_clouds() {
+        let level = Level::of(Place::Garden);
+        let mut out = vec![];
+        surround(&mut out, &level, Some(5));
+        // 마지막 탑들 사이. 탑과 남쪽 울타리의 밑에 축대가 있어야 한다.
+        for (x, z) in [(1347.0, 6.0), (1331.0, 9.0)] {
+            let near = |i: &&Instance| i.shape == Footing as u32 && (i.model.w_axis.x - x).abs() < 9.0 && (i.model.w_axis.z - z).abs() < 0.2;
+            assert!(out.iter().any(|i| near(&i)), "{x} {z}의 밑이 비었다");
+        }
+    }
 
     /// 바깥의 것은 걷는 자리보다 낮거나 멀고, 눈과 사람 사이에 서지 않는다.
     #[test]

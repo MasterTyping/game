@@ -10,7 +10,7 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 
 use crate::dressing::gothic;
 use crate::models::{DARK, Rig, Theme, hex, random};
-use crate::render::{BRICK, GLOW, Instance, PLAIN, WOOD};
+use crate::render::{BRICK, GLOW, Instance, PLAIN, STONE, WOOD};
 use crate::rooms;
 use crate::shapes::Shape::*;
 
@@ -270,6 +270,13 @@ fn towers(rig: &mut Rig) {
         let base = if x > 1010.0 && x < 1330.0 { slope(x) - 14.0 } else { 0.0 };
         rig.material = BRICK;
         rig.part(Box, [x, base + tall / 2.0 - 30.0, z], [6.0, tall + 60.0, 6.0], if i % 2 == 0 { 0xb67a48 } else { 0xc48a54 });
+        // 종탑 옆에서는 밑동까지 드러난다. 돌띠와 창으로 층을 나눈다.
+        for n in 1..if x > 1010.0 { 6 } else { 2 } {
+            let y = base + tall - n as f32 * 7.5;
+            rig.material = STONE;
+            rig.part(Box, [x, y, z], [6.5, 0.6, 6.5], THEME.trim);
+            gothic::window(rig.out, Vec3::new(x, y - 3.4, z + 3.0), Quat::IDENTITY, [1.5, 2.8], 0xd2c4bc, (n % 3 != 0).then(|| hex(0xa8501e)));
+        }
         rig.material = PLAIN;
         rig.part(Box, [x, base + tall, z], [6.8, 0.7, 6.8], BRASS);
         gothic::roof(rig.out, Vec3::new(x, base + tall + 0.2, z), 8.4, 6.4, 0xffffff);

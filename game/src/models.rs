@@ -560,7 +560,10 @@ fn nets(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
         for n in 0..(count.x * count.y) as u32 {
             let cell = (Vec2::new((n % count.x as u32) as f32, (n / count.x as u32) as f32) + 0.5) * wide / count;
             let middle = Vec3::new(net.low.x + cell.x, net.top, net.low.y + cell.y);
-            if !world.players.iter().flatten().any(|p| (p.pos - middle).with_y(0.0).length() < 32.0) {
+            // 사람 곁에서만 보인다. 카메라 앞까지 채우면 잎이 화면을 가린다.
+            let far = world.players.iter().flatten().map(|p| (p.pos - middle).with_y(0.0).length()).fold(f32::INFINITY, f32::min);
+            let near = ((14.0 - far) / 6.0).min(1.0);
+            if near <= 0.0 {
                 continue;
             }
             let mut rig = Rig { material: GLOW, ..Rig::new(out, middle, Quat::IDENTITY) };
@@ -569,7 +572,7 @@ fn nets(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
                 let turn = Quat::from_rotation_y(a * TAU - time * (1.2 + b));
                 let at = turn * Vec3::X * STEP * (0.1 + 0.5 * (i as f32 + b) / 7.0) + Vec3::Y * (time * 1.7 + a * TAU).sin() * 0.12;
                 let lean = turn * Quat::from_rotation_x((time * 2.3 + b * TAU).sin() * 0.5);
-                rig.turned(Ball, at, lean, Vec3::new(0.16, 0.035, 0.42), hex([0x8fd06a, 0xc9e27a, 0xf2c45a][i as usize % 3]));
+                rig.turned(Ball, at, lean, Vec3::new(0.16, 0.035, 0.42) * near, hex([0x8fd06a, 0xc9e27a, 0xf2c45a][i as usize % 3]));
             }
         }
     }
