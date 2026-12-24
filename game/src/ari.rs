@@ -467,7 +467,7 @@ fn mimic(c: f32, h: &mut Hands) {
     // 이따금 깜박인다. 화나면 눈을 조금 좁힌다.
     let blink = 1.0 - ((c % 3.6 - 0.1).abs() / 0.1).min(1.0);
     let shut = shut.max(blink).max(angry * 0.2);
-    h.shift("Lid*", 0.0, -0.236 * shut, -0.08 * shut);
+    h.shift("Lid*", 0.0, -0.32 * shut, -0.08 * shut);
     // 슬프면 안쪽이 들리고, 화나면 안쪽이 처진다.
     h.turn("Brow*", 0.0, 0.0, angry * 17.0 - sad * 15.0);
     h.shift("Brow*", -0.008 * angry, 0.006 * sad - 0.022 * angry - 0.01 * shut, -0.008 * angry);
