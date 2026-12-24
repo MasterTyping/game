@@ -137,13 +137,13 @@ pub struct Screen<'a> {
     pub worn: [Option<Element>; 2],
 }
 
-/// 화면마다 눈과 바라보는 곳, 합쳐진 정도는 `Frame`과 같다.
-pub fn draw(ui: &mut Ui, world: &World, (views, joined): (&[(Vec3, Vec3)], f32), t: f32, devices: [Option<Device>; 2], beasts: [bool; 2], app: Screen) {
+/// `views`는 `Frame`과 같다.
+pub fn draw(ui: &mut Ui, world: &World, views: &[(Vec3, Vec3)], t: f32, devices: [Option<Device>; 2], beasts: [bool; 2], app: Screen) {
     let k = scale(ui);
     let players: Vec<usize> = (0..2).filter(|&i| world.players[i].is_some()).collect();
     let hidden = world.finished.is_some() && world.place() == Place::Heart && world.talk.is_none();
     let window = world.window(t);
-    let rects = view_rects(ui.size, views.len(), joined);
+    let rects = view_rects(ui.size, views.len());
     for (n, (&(eye, target), &(at, size))) in views.iter().zip(&rects).enumerate() {
         let spot = |point| project(eye, target, at, size, point);
         let inside = |p: &Vec2| (at.x..at.x + size.x).contains(&p.x) && (at.y..at.y + size.y).contains(&p.y);
@@ -153,7 +153,7 @@ pub fn draw(ui: &mut Ui, world: &World, (views, joined): (&[(Vec3, Vec3)], f32),
         }
         notices(ui, world, t, k, |p| spot(p).filter(inside));
         // 한 화면이면 두 사람의 안내를 모두 여기에 띄운다.
-        let mine = if joined >= 1.0 { &players[..] } else { players.get(n).map_or(&[][..], std::slice::from_ref) };
+        let mine = if views.len() == 1 { &players[..] } else { players.get(n).map_or(&[][..], std::slice::from_ref) };
         if !world.paused() {
             learned(ui, world, mine, devices, at, size, t, k);
         }
@@ -165,7 +165,7 @@ pub fn draw(ui: &mut Ui, world: &World, (views, joined): (&[(Vec3, Vec3)], f32),
             } else {
                 // 고리의 이름표와 같은 자리에 뜬다.
                 // 한 화면에서도 서로 겹치지 않게 1P는 왼쪽 절반, 2P는 오른쪽 절반에 띄운다.
-                let (at, size) = if mine.len() == 2 { view_rects(ui.size, 2, 0.0)[i] } else { (at, size) };
+                let (at, size) = if mine.len() == 2 { view_rects(ui.size, 2)[i] } else { (at, size) };
                 offer(ui, world, i, devices[i], at, size, k);
             }
         }

@@ -2,7 +2,7 @@
 //!
 //! 앞마당 | 톱니 현관 | 사슬 수직갱 | 시계판 | 추의 방 | 오르골 | 조립 벨트 | 종탑과 강하 | 째깍의 무대
 
-mod halls;
+pub(crate) mod halls;
 mod run;
 
 use glam::{Quat, Vec3};

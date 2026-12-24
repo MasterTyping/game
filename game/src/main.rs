@@ -393,8 +393,7 @@ impl App {
         if views.is_empty() {
             return self.front(size);
         }
-        let joined = self.world.joined(t);
-        if joined >= 1.0 {
+        if self.world.one_screen {
             views.truncate(1);
         }
         // 보스를 소개하는 동안에는 보스를 비춘다.
@@ -428,8 +427,8 @@ impl App {
             clock: self.started.elapsed().as_secs_f32(),
             worn: self.forms.each_ref().map(Form::shown),
         };
-        hud::draw(&mut ui, &self.world, (&views, joined), t, self.devices, beasts, screen);
-        Frame { views, joined, inset, instances, bones, ui: ui.quads, time }
+        hud::draw(&mut ui, &self.world, &views, t, self.devices, beasts, screen);
+        Frame { views, inset, instances, bones, ui: ui.quads, time }
     }
 
     /// 시작 화면. 아직 아무도 들어오지 않았다.
@@ -442,8 +441,8 @@ impl App {
         let mut ui = Ui::new(size);
         let saved = self.slot.as_ref().is_some_and(|s| !s.is_empty());
         let screen = hud::Screen { saved, settings: &self.settings, clock: time, worn: [None; 2] };
-        hud::draw(&mut ui, &self.world, (&views, 0.0), 1.0, self.devices, [false; 2], screen);
-        Frame { views, joined: 0.0, inset: None, instances, bones: vec![], ui: ui.quads, time }
+        hud::draw(&mut ui, &self.world, &views, 1.0, self.devices, [false; 2], screen);
+        Frame { views, inset: None, instances, bones: vec![], ui: ui.quads, time }
     }
 
     /// 시험 방에서 이정표에 처음 닿거나 끝냈을 때 터미널에 한 줄을 남긴다. 시험 플레이의 기록이다.

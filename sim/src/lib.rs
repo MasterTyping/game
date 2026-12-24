@@ -615,10 +615,8 @@ pub struct World {
     pub players: [Option<Player>; 2],
     pub cameras: [Camera; 2],
     pub prev_cameras: [Camera; 2],
-    /// 두 사람이 한 화면을 보고 있거나 합치는 중이다.
-    merged: bool,
-    /// 가운데 줄이 밀려난 틱. 앞은 지난 틱의 값이다.
-    slide: [u32; 2],
+    /// 두 사람이 한 화면을 보는 방인지. 거리가 아니라 방이 정한다.
+    pub one_screen: bool,
     /// 켜면 옆에서 보는 곳을 빼고 늘 뒤에서 따라간다.
     pub calm: bool,
     /// 문을 지나는 중.
@@ -668,8 +666,7 @@ impl World {
             players: [None, None],
             cameras: [camera; 2],
             prev_cameras: [camera; 2],
-            merged: false,
-            slide: [0; 2],
+            one_screen: false,
             calm: false,
             fade: None,
             outside: None,
@@ -805,7 +802,7 @@ impl World {
             self.join(i);
             self.heroes[i].hp = self.heroes[i].max_hp();
         }
-        // 들어서자마자 대화가 열려도 이미 한 화면이다.
+        // 들어서자마자 대화가 열려도 화면은 이미 제자리에 있다.
         if place == Place::Hub {
             self.cut_cameras();
         }
@@ -831,7 +828,6 @@ impl World {
 
     pub fn step(&mut self, inputs: [Input; 2]) {
         self.prev_cameras = self.cameras;
-        self.slide[0] = self.slide[1];
         if self.players.iter().all(Option::is_none) {
             return;
         }

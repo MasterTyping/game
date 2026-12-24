@@ -134,7 +134,7 @@ impl Post {
     }
 }
 
-/// 화면 안에 걸친 픽셀. 합쳐지는 동안 밀려난 화면은 창 밖에 있다.
+/// 화면 안에 걸친 픽셀.
 pub fn inside((at, wide): (Vec2, Vec2), size: Vec2) -> Option<[u32; 4]> {
     let (low, high) = (at.floor().clamp(Vec2::ZERO, size), (at + wide).ceil().clamp(Vec2::ZERO, size));
     low.cmplt(high).all().then_some([low.x as u32, low.y as u32, (high.x - low.x) as u32, (high.y - low.y) as u32])

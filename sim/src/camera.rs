@@ -1,4 +1,4 @@
-//! 카메라. 구역마다 화면을 정하고, 가까이 있는 두 사람은 한 화면으로 합친다. 구역이 없는 층은 늘 뒤에서 따라간다.
+//! 카메라. 구역마다 화면을 정한다. 두 사람이 한 화면을 보는지 나눠 보는지는 방마다 정해져 있다. 구역이 없는 층은 늘 뒤에서 따라간다.
 
 use glam::{Quat, Vec3};
 
@@ -8,16 +8,11 @@ use crate::{Player, World};
 
 /// 화면이 바뀔 때 섞는 틱.
 const BLEND_TICKS: u32 = 40;
-/// 두 화면이 같은 자리에 온 뒤 가운데 줄이 밀려나는 틱.
-const SLIDE_TICKS: u32 = 18;
 /// 달리는 쪽을 앞서 비추는 초와 거리.
 const LEAD_TIME: f32 = 0.5;
 const LEAD: f32 = 6.0;
 /// 평범한 점프에서 내려올 때보다 빨리 떨어질 때만 아래를 비춘다.
 const DROP_SPEED: f32 = 14.0;
-/// 이 안에 들어오면 한 화면으로 합치고, 더 멀어지면 나눈다. 가로와 세로다.
-const MERGE: [f32; 2] = [20.0, 10.0];
-const SPLIT: [f32; 2] = [26.0, 13.0];
 /// 가려진 카메라가 벽에서 띄우는 틈과, 그래도 몸에서 떨어지는 거리.
 const NEAREST: f32 = 1.0;
 const CLEARANCE: f32 = 0.6;
@@ -214,24 +209,14 @@ impl Floor {
 }
 
 impl World {
-    /// 두 사람이 한 화면을 보는 정도. 0이면 나뉘어 있고 1이면 하나다. `t`는 두 틱 사이의 위치다.
-    pub fn joined(&self, t: f32) -> f32 {
-        let [before, now] = self.slide.map(|s| s as f32 / SLIDE_TICKS as f32);
-        smooth(before + (now - before) * t)
-    }
-
-    /// 구역의 화면. 흔들림이 적은 설정이면 고정 화면만 뒤에서 따라가게 바꾼다. 위에서 보는 방은 뒤에서 보면 벽이 화면을 막는다.
+    /// 구역의 화면. 고정 화면은 흔들림이 적은 설정이거나 둘이 나눠 볼 때 뒤에서 따라가게 바꾼다.
+    /// 반쪽 화면에서는 끝에 선 사람이 잘리고, 둘이 똑같은 그림을 본다. 위에서 보는 방은 뒤에서 보면 벽이 화면을 막는다.
     pub(crate) fn view(&self, zone: usize) -> Option<View> {
         let view = self.level.floor.as_ref()?.zones.get(zone)?.view;
+        let split = !self.solo() && !self.one_screen;
         // 상점은 움직이지 않는 한 화면이라 흔들릴 일이 없다.
-        Some(if self.calm && self.place() != Place::Shop && matches!(view, View::Fixed { .. }) { View::Follow(view.dir()) } else { view })
-    }
-
-    /// 두 사람을 한 화면에 담을 만큼 가까운지. 고정 화면은 둘이 똑같은 그림을 보므로 거리를 따지지 않는다.
-    fn close(&self, view: View, a: Vec3, b: Vec3) -> bool {
-        let gap = a - b;
-        let [wide, tall] = if self.merged { SPLIT } else { MERGE };
-        matches!(view, View::Fixed { .. }) || gap.with_y(0.0).length() <= wide && gap.y.abs() <= tall
+        let follow = split || self.calm && self.place() != Place::Shop;
+        Some(if follow && matches!(view, View::Fixed { .. }) { View::Follow(view.dir()) } else { view })
     }
 
     /// `group`이 여는 것이 모두에게서 멀면 비추기 시작한다.
@@ -284,36 +269,24 @@ impl World {
 
     pub(crate) fn step_cameras(&mut self) {
         let rival = self.level.floor.as_ref().and_then(Floor::fighting).map(|b| b.pos);
-        // 버블에 싸인 사람은 돌아갈 자리에 있는 것으로 보아, 구해지는 동안 화면이 나뉘지 않는다.
+        // 버블에 싸인 사람은 돌아갈 자리에 있는 것으로 본다.
         let spot = |p: &Player| if p.active() { p.pos } else { p.safe };
         let floor = self.level.floor.as_ref();
         let zones: [Option<usize>; 2] =
             std::array::from_fn(|i| floor?.zone(spot(self.players[i].as_ref()?), self.cameras[i].zone));
-        let was = self.merged;
-        let both = match (&self.players, zones) {
-            ([Some(a), Some(b)], [Some(m), Some(n)]) if m == n => self.view(n).map(|v| (v, a, b)),
+        // 둘이 떨어진 거리는 보지 않는다. 방은 문으로 함께 드나드니 화면의 수는 방 안에서 바뀌지 않는다.
+        let shared = match (floor, &self.players) {
+            (Some(f), [Some(a), Some(_)]) => f.shared.iter().find(|s| s.0 == f.room(spot(a))).map(|s| s.1),
             _ => None,
         };
-        let both = both.filter(|(v, a, b)| self.close(*v, spot(a), spot(b)));
-        let shared = both.map(|(view, a, b)| {
-            let (from, to) = (spot(a), spot(b));
-            let mut middle = from.midpoint(to);
-            if let View::Follow(dir) = view {
-                // 뒤에 있는 사람이 카메라 밑으로 사라지지 않게 한다.
-                middle += dir * (from.dot(dir).min(to.dot(dir)) - middle.dot(dir));
-            }
-            // 벌어질수록 앞서 비출 자리가 없다.
-            let room = (1.0 - from.with_y(0.0).distance(to.with_y(0.0)) / SPLIT[0]).max(0.0);
-            (middle, (lead(a) + lead(b)) / 2.0 * room)
-        });
-        self.merged = shared.is_some();
+        let was = std::mem::replace(&mut self.one_screen, shared.is_some());
         for i in 0..2 {
             let Some(p) = &self.players[i] else { continue };
-            let view = zones[i].and_then(|n| self.view(n));
+            let view = shared.or_else(|| zones[i].and_then(|n| self.view(n)));
             let mut camera = self.cameras[i];
-            let turned = !camera.cut && (zones[i] != camera.zone || self.merged != was);
+            let turned = !camera.cut && (zones[i] != camera.zone || self.one_screen != was);
             if let Some(view) = view {
-                camera.follow(view, shared.unwrap_or((spot(p), lead(p))), turned, &self.level);
+                camera.follow(view, (spot(p), lead(p)), turned, &self.level);
             } else {
                 let shown = [camera.eye(), camera.target()];
                 // 좁은 반쪽 화면에서도 보스가 보이게 그쪽을 조금 더 비춘다.
@@ -341,21 +314,12 @@ impl World {
             }
             self.cameras[i] = camera;
         }
-        // 두 화면이 같은 자리에 온 뒤에 가운데 줄이 밀려난다.
-        let ready = self.cameras.iter().all(|c| c.left == 0);
-        self.slide[1] = match self.merged {
-            true if ready || self.slide[1] > 0 => (self.slide[1] + 1).min(SLIDE_TICKS),
-            true => self.slide[1],
-            false if self.solo() => 0,
-            false => self.slide[1].saturating_sub(1),
-        };
     }
 
     /// 둘 다 새 자리로 옮긴 뒤 화면을 섞지 않고 바로 비춘다.
     pub(crate) fn cut_cameras(&mut self) {
         self.cameras.iter_mut().for_each(|c| c.cut = true);
         self.step_cameras();
-        self.slide = [if self.merged { SLIDE_TICKS } else { 0 }; 2];
     }
 }
 
@@ -421,7 +385,7 @@ mod tests {
         [w.cameras[i].eye(), w.cameras[i].target()]
     }
 
-    /// `at`이 가로 1280, 세로 720의 전체 화면에 넉넉히 담기는지.
+    /// `at`이 가로 1280, 세로 720의 전체 화면에 담기는지.
     fn seen([eye, target]: [Vec3; 2], at: Vec3) -> bool {
         let ahead = (target - eye).normalize();
         let right = ahead.cross(Vec3::Y).normalize();
@@ -454,7 +418,7 @@ mod tests {
                     assert_eq!(pose(&w, i), [*focus - *dir * 10.0 + Vec3::Y * 6.0, *focus + *dir * 5.0 + Vec3::Y * 0.5], "{place:?} {}", w.tick);
                     assert_eq!(w.cameras[i].heading, *dir);
                 }
-                assert_eq!(w.joined(1.0), 0.0);
+                assert!(!w.one_screen);
             }
         }
     }
@@ -494,58 +458,44 @@ mod tests {
         assert!(at(&w, 0).z < -3.0, "{}", at(&w, 0));
     }
 
+    /// 화면의 수는 방이 정한다. 같은 방에서는 붙어 있든 끝에서 끝까지 벌어지든 바뀌지 않는다.
     #[test]
-    fn screens_merge_near_and_split_far() {
-        let side = View::Side { dir: Vec3::NEG_Z, at: Vec3::ZERO };
-        let mut w = world(2, &[(-40.0, 80.0, side)]);
-        // 떨어진 거리(가로, 세로)와 그때 한 화면인지.
-        for ((wide, tall), one) in [((25.0, 0.0), false), ((21.0, 0.0), false), ((19.0, 0.0), true), ((25.0, 0.0), true), ((27.0, 0.0), false), ((5.0, 12.0), false), ((5.0, 9.0), true), ((5.0, 12.0), true), ((5.0, 14.0), false)] {
-            let before = w.merged;
-            for t in 0..90 {
-                put(&mut w, 0, 0.0, 0.0, 0.0);
-                put(&mut w, 1, wide, tall, 0.0);
-                w.step([IDLE; 2]);
-                let same = pose(&w, 0)[0].distance(pose(&w, 1)[0]) < 0.01;
-                // 합칠 때는 두 화면이 같아진 뒤에야 줄이 움직이고, 나눌 때는 바로 줄이 돌아온다.
-                assert!(w.joined(1.0) == 0.0 || !one || same, "{wide} {tall} {t}");
-                if t == BLEND_TICKS / 2 {
-                    assert_eq!(w.joined(1.0) > 0.0, one && before);
+    fn distance_never_changes_the_number_of_screens() {
+        let together = [(Place::Shop, 0), (Place::Clock, crate::clock::halls::DIAL)];
+        for place in PLACES {
+            for room in 0..Level::of(place).floor_mut().edges.len() - 1 {
+                let mut w = World::new(Level::of(place));
+                (0..2).for_each(|i| w.join(i));
+                let [west, east] = w.level.floor_mut().span(room);
+                let one = together.contains(&(place, room));
+                for apart in [0.0, 0.1, 0.5, 1.0, 0.0] {
+                    put(&mut w, 0, west + 1.0, 1.0, 0.0);
+                    put(&mut w, 1, west + 1.0 + (east - west - 2.0) * apart, 1.0 + 30.0 * apart, 0.0);
+                    w.step_cameras();
+                    assert_eq!(w.one_screen, one, "{place:?} {room} {apart}");
+                    assert!(!one || pose(&w, 0) == pose(&w, 1) || w.cameras.iter().any(|c| c.left > 0));
                 }
+                w.leave(1);
+                w.step_cameras();
+                assert!(!w.one_screen, "혼자면 나눌 것도 합칠 것도 없다");
             }
-            assert_eq!((w.merged, w.joined(1.0)), (one, if one { 1.0 } else { 0.0 }), "{wide} {tall}");
         }
-        // 다른 구역에서는 가까워도 나뉘고, 혼자면 합칠 것이 없다.
-        let mut w = world(2, &[(-40.0, 20.0, side), (20.0, 80.0, View::Top(Vec3::NEG_Z))]);
-        put(&mut w, 0, 17.0, 0.0, 0.0);
-        put(&mut w, 1, 23.0, 0.0, 0.0);
-        run(&mut w, 90, [IDLE; 2]);
-        assert_eq!(w.joined(1.0), 0.0);
-        w.leave(1);
-        run(&mut w, 90, [IDLE; 2]);
-        assert_eq!(w.joined(1.0), 0.0);
     }
 
-    /// 합쳐진 화면에서는 26m와 13m까지 벌어져도 둘 다 보인다.
+    /// 한 화면인 방은 설 수 있는 곳이 모두 그 화면에 들어온다.
     #[test]
-    fn one_screen_always_shows_both() {
-        let views = [View::Follow(Vec3::NEG_Z), View::Follow(Vec3::X), View::Side { dir: Vec3::NEG_Z, at: Vec3::ZERO }, View::Top(Vec3::NEG_Z)];
-        for view in views {
-            for (x, y, z) in [(20.0, 0.0, 0.0), (0.0, 0.0, 18.0), (-14.0, 9.0, 14.0), (25.5, 0.0, 0.0), (18.0, 12.5, 18.0), (-18.0, 12.5, 18.0), (2.0, 12.5, 0.0)] {
-                let mut w = world(2, &[(-40.0, 80.0, view)]);
-                let z = if matches!(view, View::Side { .. }) { 0.0 } else { z };
-                let mut put_at = |part: f32, speed: f32| {
-                    put(&mut w, 0, 20.0, 0.0, -z / 2.0 * part);
-                    put(&mut w, 1, 20.0 + x * part, y * part, z / 2.0 * part);
-                    // 둘 다 같은 쪽으로 달리는 중이다.
-                    w.players.iter_mut().flatten().for_each(|p| p.vel = Vec3::X * speed);
-                    w.step([IDLE; 2]);
-                };
-                // 가까이서 합친 다음 천천히 벌린다.
-                (0..80).for_each(|_| put_at(0.3, 0.0));
-                (0..200).for_each(|t| put_at((0.3 + t as f32 / 200.0).min(1.0), 12.0));
-                assert!(w.merged, "{view:?} {x} {y} {z}");
-                for i in 0..2 {
-                    assert!(seen(pose(&w, 0), at(&w, i)), "{view:?} {x} {y} {z}: {i} {:?}", pose(&w, 0));
+    fn shared_rooms_fit_on_one_screen() {
+        for place in PLACES {
+            let mut level = Level::of(place);
+            let floor = level.floor_mut().clone();
+            for &(room, view) in &floor.shared {
+                let [west, east] = floor.span(room);
+                let tops = level.blocks.iter().filter(|b| b.solid() && !matches!(b.look, Look::Unseen | Look::Hedge) && (west..east).contains(&b.center.x));
+                // 갱을 두른 벽의 꼭대기에는 설 수 없다.
+                let tops = tops.filter(|b| b.half.x > 1.5 && b.center.y + b.half.y < 45.0);
+                let spots = tops.flat_map(|b| [-1.0, 1.0].map(|side| b.center + Vec3::new(side * (b.half.x - 0.5), b.half.y + 1.0, 0.0)));
+                for at in spots.chain(floor.camps.iter().copied().filter(|c| floor.room(*c) == room)) {
+                    assert!(seen(view.pose(Vec3::ZERO), at.with_x(at.x.clamp(west + 0.5, east - 0.5))), "{place:?} {room} {at}");
                 }
             }
         }
@@ -667,7 +617,7 @@ mod tests {
     }
 
     #[test]
-    fn calm_setting_replaces_only_fixed_views() {
+    fn calm_and_split_screens_replace_only_fixed_views() {
         let far = View::Far { dir: Vec3::NEG_Z, back: 27.0, up: 8.0, aim: 5.0 };
         let fixed = View::Fixed { eye: Vec3::new(0.0, 9.0, 15.0), target: Vec3::ZERO };
         let side = View::Side { dir: Vec3::NEG_Z, at: Vec3::ZERO };
@@ -675,6 +625,10 @@ mod tests {
             let mut w = world(1, &[(-40.0, 80.0, view)]);
             assert_eq!(w.view(0), Some(view));
             w.calm = true;
+            assert_eq!(w.view(0), Some(calm));
+            // 나눠 보는 두 사람도 고정 화면 대신 저마다 따라가는 화면을 본다.
+            w.calm = false;
+            w.join(1);
             assert_eq!(w.view(0), Some(calm));
         }
     }
