@@ -8,7 +8,8 @@ use sim::DT;
 use sim::boss::{Boss, Prop};
 use sim::crystal::{SWELL, act, blink, settled, spots, tell};
 
-use crate::models::{DARK, Rig, WHITE, glare, hex};
+use crate::fx::{self, Bulk, Style};
+use crate::models::{DARK, WHITE, glare, hex};
 use crate::puppet::{Hands, Key, Look, Moves, Stage, Sway, Track, Track::*, Troupe, hit, k, pop};
 use crate::render::{GLOW, PLAIN};
 use crate::shapes::Shape::*;
@@ -775,13 +776,14 @@ pub fn draw(s: &mut Stage, b: &Boss, look: &Look, time: f32) {
         // 나타날 자리에 빛기둥과 모여드는 반짝이
         let near = b.ticks as f32 / gone as f32;
         for spot in spots(b) {
-            let mut rig = Rig { material: GLOW, ..Rig::new(s.out, spot.with_y(0.0), Quat::IDENTITY) };
-            rig.turned(Ring, Vec3::Y * 0.08, Quat::IDENTITY, Vec3::new(3.6, 0.8, 3.6), hex(0xff4f9a));
+            let foot = spot.with_y(0.0);
+            fx::floor(s.out, foot + Vec3::Y * 0.06, 3.8, (hex(0xff4f9a), 1.0), (2, near));
+            fx::bulk(s.out, (Bulk::Swirl, Style::Tint(hex(0xff8fd0))), foot + Vec3::Y * 1.6, Quat::IDENTITY, Vec3::new(3.4 - near, 3.2, 3.4 - near), 0.4 + 0.6 * near, (0, 0.0));
             for i in 0..14 {
                 let turn = Quat::from_rotation_y(i as f32 * TAU / 14.0 + time * 4.0);
                 let lift = (i as f32 * 0.37 + time * 1.5).fract() * 3.2;
                 let size = 0.14 + near * 0.26;
-                rig.turned(Rock, turn * Vec3::X * (2.2 - near * 1.5) + Vec3::Y * lift, turn, Vec3::new(size, size * 1.7, size), hex(0xfff2a0));
+                fx::sprite(s.out, foot + turn * Vec3::X * (2.2 - near * 1.5) + Vec3::Y * lift, size * 3.0, (hex(0xfff2a0), 1.0), (1, 0.0, 0.0));
             }
         }
     }
@@ -907,8 +909,7 @@ pub fn double(s: &mut Stage, troupe: &Troupe, boss: Option<&Boss>, p: &Prop, at:
     let grown = Mat4::from_translation(at) * Mat4::from_scale(Vec3::splat(1.0 + swell * 0.45)) * Mat4::from_translation(-at);
     s.out[first..].iter_mut().for_each(|part| part.model = grown * part.model);
     if swell > 0.0 {
-        let mut rig = Rig { material: GLOW, ..Rig::new(s.out, at.with_y(0.0), Quat::IDENTITY) };
-        rig.turned(Ring, Vec3::Y * 0.08, Quat::IDENTITY, Vec3::new(4.4, 1.2, 4.4), hex(0xff2f7a));
+        fx::floor(s.out, at.with_y(0.06), 4.4, (hex(0xff2f7a), 1.0), (2, swell));
     }
 }
 

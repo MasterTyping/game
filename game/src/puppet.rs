@@ -10,7 +10,7 @@ use sim::castle::Place;
 use crate::models::{Rig, glare};
 use crate::render::{GLOW, Instance, PLAIN};
 use crate::shapes::{self, Shape};
-use crate::{ari, palang, queen, thief, toad};
+use crate::{ari, jekkak, palang, queen, thief};
 
 /// 모형의 원점에서 잰 관절. 모든 관절의 축은 모형의 축과 같아서, 회전을 모형의 x, y, z로 적으면 된다.
 pub struct Bones {
@@ -150,7 +150,7 @@ pub struct Moves {
     pub turn: f32,
     /// 몸이 지금 보는 쪽(라디안). `Boss::facing`을 늦게 따라간다. 0이 북쪽, 왼쪽으로 돌면 커진다.
     pub yaw: f32,
-    /// 규칙이 새로 겨눈 뒤 몸이 지금까지 돈 각도(라디안). 다 돌면 0이다. 긴 혀가 몸에 딸려 가지 않게 되돌리는 데 쓴다.
+    /// 규칙이 새로 겨눈 뒤 몸이 지금까지 돈 각도(라디안). 다 돌면 0이다. 긴 바늘이 몸에 딸려 가지 않게 되돌리는 데 쓴다.
     pub swung: f32,
     /// 대화 중.
     pub talk: bool,
@@ -196,6 +196,13 @@ impl Hands<'_> {
         self.pose.bones[self.bones.find(name)].turn.to_euler(EulerRot::XYZ).0.to_degrees()
     }
 
+    /// `name`이 부모의 회전을 `weight`만큼 따르지 않게 한다. 고개를 숙여도 긴 머리카락은 등을 따라 늘어진다.
+    pub fn loosen(&mut self, name: &str, weight: f32) {
+        let i = self.bones.find(name);
+        let turn = self.bones.parents[i].map_or(Quat::IDENTITY, |p| self.pose.bones[p].turn);
+        self.pose.bones[i].turn = Quat::IDENTITY.slerp(turn.inverse(), weight) * self.pose.bones[i].turn;
+    }
+
     pub fn shift(&mut self, name: &str, x: f32, y: f32, z: f32) {
         for (i, mirror) in self.each(name) {
             self.pose.bones[i].shift += Vec3::new(if mirror { -x } else { x }, y, z);
@@ -206,6 +213,21 @@ impl Hands<'_> {
         for (i, _) in self.each(name) {
             self.pose.bones[i].size *= Vec3::new(x, y, z);
         }
+    }
+
+    /// 뼈가 지금 있는 자리의 행렬. 모형의 좌표다.
+    pub fn place(&self, name: &str) -> Mat4 {
+        self.bones.place(&self.pose)[self.bones.find(name)]
+    }
+
+    /// 지금까지 돈 정도.
+    pub fn turned(&self, name: &str) -> Quat {
+        self.pose.bones[self.bones.find(name)].turn
+    }
+
+    /// 지금까지 옮긴 거리.
+    pub fn moved(&self, name: &str) -> Vec3 {
+        self.pose.bones[self.bones.find(name)].shift
     }
 
     /// 기본 자세에서 `sole`이던 발바닥이 `to`만큼 옮긴 자리에 오게 뼈를 민다. 몸이 기울고 틀어도 디딘 발은 바닥에 남는다.
@@ -261,20 +283,20 @@ pub struct Sway {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Role {
     Palang,
-    Toad,
+    Jekkak,
     Queen,
     Thief,
     Cloud,
     Ari,
 }
 
-const ROLES: [Role; 6] = [Role::Palang, Role::Toad, Role::Queen, Role::Thief, Role::Cloud, Role::Ari];
+const ROLES: [Role; 6] = [Role::Palang, Role::Jekkak, Role::Queen, Role::Thief, Role::Cloud, Role::Ari];
 
 impl Role {
     pub fn of(b: &Boss) -> Self {
         match b.kind {
             Place::Garden => Role::Palang,
-            Place::Clock => Role::Toad,
+            Place::Clock => Role::Jekkak,
             Place::Crystal => Role::Queen,
             Place::Throne => Role::Ari,
             // 두건이 벗겨지면 꼬마 구름이다.
@@ -286,7 +308,7 @@ impl Role {
     fn glb(self) -> &'static [u8] {
         match self {
             Role::Palang => shapes::PALANG,
-            Role::Toad => shapes::TOAD,
+            Role::Jekkak => shapes::JEKKAK,
             Role::Queen => shapes::QUEEN,
             Role::Thief => shapes::THIEF,
             Role::Cloud => shapes::CLOUD,
@@ -297,7 +319,7 @@ impl Role {
     fn sways(self) -> &'static [Sway] {
         match self {
             Role::Palang => palang::SWAYS,
-            Role::Toad => toad::SWAYS,
+            Role::Jekkak => jekkak::SWAYS,
             Role::Queen => queen::SWAYS,
             Role::Thief => thief::SWAYS,
             Role::Cloud => thief::CLOUD_SWAYS,
@@ -308,7 +330,7 @@ impl Role {
     fn pose(self, b: &Boss, m: &Moves, h: &mut Hands) {
         match self {
             Role::Palang => palang::pose(b, m, h),
-            Role::Toad => toad::pose(b, m, h),
+            Role::Jekkak => jekkak::pose(b, m, h),
             Role::Queen => queen::pose(b, m, h),
             Role::Thief => thief::pose(b, m, h),
             Role::Cloud => thief::cloud(b, m, h),
@@ -319,7 +341,7 @@ impl Role {
     fn draw(self, s: &mut Stage, b: &Boss, look: &Look, time: f32) {
         match self {
             Role::Palang => palang::draw(s, b, look, time),
-            Role::Toad => toad::draw(s, b, look, time),
+            Role::Jekkak => jekkak::draw(s, b, look, time),
             Role::Queen => queen::draw(s, b, look, time),
             Role::Thief => thief::draw(s, b, look, time),
             Role::Cloud => thief::draw_cloud(s, b, look, time),
@@ -572,8 +594,8 @@ mod tests {
     use sim::World;
     use sim::level::Level;
 
-    /// 어느 세기의 어느 동작에서도 자세가 깨지지 않고, 한 틱 사이에 튀지 않는다.
-    fn smooth(place: Place, acts: std::ops::Range<u32>) {
+    /// 어느 세기의 어느 동작에서도 자세가 깨지지 않고, 한 틱 사이에 `most`보다 멀리 튀지 않는다.
+    fn smooth(place: Place, acts: std::ops::Range<u32>, most: f32) {
         let troupe = Troupe::load();
         let world = World::new(Level::of(place));
         let start = world.level.floor.as_ref().and_then(|f| f.boss.clone()).expect("보스");
@@ -593,7 +615,7 @@ mod tests {
                     assert!(now.iter().all(|p| p.is_finite() && p.length() < 9.0), "{place:?} {act} {tick}: 뼈가 날아갔다");
                     if let Some((_, last)) = last.as_ref().filter(|l| l.0 == a.role) {
                         let far = now.iter().zip(last).map(|(p, q)| p.distance(*q)).enumerate().max_by(|a, b| a.1.total_cmp(&b.1)).expect("뼈");
-                        if far.1 > 0.7 {
+                        if far.1 > most {
                             jumps.push(format!("동작 {act} 세기 {level} 틱 {tick}: {} {:.2}", bones.names[far.0], far.1));
                         }
                     }
@@ -606,27 +628,28 @@ mod tests {
 
     #[test]
     fn palang_moves_smoothly() {
-        smooth(Place::Garden, 0..11);
+        smooth(Place::Garden, 0..11, 0.7);
     }
 
     #[test]
-    fn toad_moves_smoothly() {
-        smooth(Place::Clock, 0..12);
+    fn jekkak_moves_smoothly() {
+        smooth(Place::Clock, 0..12, 0.7);
     }
 
     #[test]
     fn queen_moves_smoothly() {
-        smooth(Place::Crystal, 0..12);
+        smooth(Place::Crystal, 0..12, 0.7);
     }
 
     #[test]
     fn thief_moves_smoothly() {
-        smooth(Place::Heart, 0..29);
+        smooth(Place::Heart, 0..29, 0.7);
     }
 
     #[test]
     fn ari_moves_smoothly() {
-        smooth(Place::Throne, 0..13);
+        // 팔이 다른 보스보다 길어 같은 각도를 휘둘러도 손끝이 멀리 간다.
+        smooth(Place::Throne, 0..13, 1.1);
     }
 
     /// 정점의 뼈 번호가 뼈대 안에 있고 비율의 합이 1이다.
@@ -634,7 +657,7 @@ mod tests {
     fn skins_follow_the_bones() {
         let Meshes { vertices, ranges, .. } = build();
         let troupe = Troupe::load();
-        for (role, shape) in [(Role::Palang, Shape::Palang), (Role::Palang, Shape::PalangFace), (Role::Palang, Shape::PalangEyes), (Role::Palang, Shape::PalangLids), (Role::Toad, Shape::Toad), (Role::Queen, Shape::Queen), (Role::Thief, Shape::Thief), (Role::Thief, Shape::ThiefArmor), (Role::Cloud, Shape::Cloud), (Role::Ari, Shape::Ari), (Role::Ari, Shape::AriHead), (Role::Ari, Shape::AriArms)] {
+        for (role, shape) in [(Role::Palang, Shape::Palang), (Role::Palang, Shape::PalangFace), (Role::Palang, Shape::PalangEyes), (Role::Palang, Shape::PalangLids), (Role::Jekkak, Shape::Jekkak), (Role::Jekkak, Shape::JekkakFace), (Role::Jekkak, Shape::JekkakEyes), (Role::Jekkak, Shape::JekkakEmber), (Role::Queen, Shape::Queen), (Role::Thief, Shape::Thief), (Role::Thief, Shape::ThiefArmor), (Role::Cloud, Shape::Cloud), (Role::Ari, Shape::Ari), (Role::Ari, Shape::AriHead), (Role::Ari, Shape::AriArms)] {
             let count = troupe.of(role).names.len();
             for vertex in &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize] {
                 assert!(vertex.joints.iter().all(|&j| usize::from(j) < count), "{shape:?}");

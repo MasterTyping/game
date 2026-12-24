@@ -33,6 +33,8 @@ const RAISED: f32 = 1.3;
 /// 이보다 얇고 좁은 발판은 카메라를 밀지 않는다. 머리 위의 화분이 화면을 코앞까지 당기면 내려설 곳이 안 보인다.
 const THIN: f32 = 0.8;
 const NARROW: f32 = 3.2;
+/// 옆에서 보는 방의 끝에서는 화면의 이만큼까지 방 안쪽으로 고개를 돌린다. 눈은 그대로라 갱의 벽이 사람을 가리지 않는다.
+const INWARD: f32 = 0.4;
 /// 굽은 길의 모퉁이를 앞뒤로 이만큼에 걸쳐 돈다.
 const CORNER: f32 = 6.0;
 /// 길을 벗어나 방향이 갑자기 바뀌어도 한 틱에 이만큼(라디안)만 돈다.
@@ -362,6 +364,8 @@ pub struct Camera {
     going: Vec3,
     /// 옆벽에서 비켜선 만큼.
     aside: Vec3,
+    /// 방의 끝에서 안쪽으로 돌린 만큼(m).
+    inward: f32,
     /// 그래도 몸이 가려진 정도. 그리는 쪽에서 둘레의 벽을 그만큼 넓게 비운다.
     veil: f32,
     /// 섞는 길이 벽을 지나지 않게 다가간 비율.
@@ -374,7 +378,7 @@ pub struct Camera {
 impl Camera {
     pub(crate) fn new(focus: Vec3, dir: Vec3) -> Self {
         let pose = View::line(dir, STAGE).pose(focus, dir);
-        Self { focus, dir, heading: dir, held: false, grip: Vec2::ZERO, zone: None, view: None, pose, lead: Vec3::ZERO, lean: Vec3::ZERO, anchor: focus, near: 1.0, lift: 0.0, going: Vec3::ZERO, aside: Vec3::ZERO, veil: 0.0, clear: 1.0, swing: Swing::default(), cut: true }
+        Self { focus, dir, heading: dir, held: false, grip: Vec2::ZERO, zone: None, view: None, pose, lead: Vec3::ZERO, lean: Vec3::ZERO, anchor: focus, near: 1.0, lift: 0.0, going: Vec3::ZERO, aside: Vec3::ZERO, inward: 0.0, veil: 0.0, clear: 1.0, swing: Swing::default(), cut: true }
     }
 
     pub fn pose(&self) -> Pose {
@@ -397,8 +401,8 @@ impl Camera {
         self.heading.cross(Vec3::Y)
     }
 
-    /// `view`로 사람을 비춘다. `at`은 비출 자리, `lead`는 앞서 비출 만큼, `vel`은 몸의 속도이고, `slow`는 섞는 시간에 곱한다. `turned`면 화면이 막 바뀌었다.
-    fn follow(&mut self, view: View, (at, lead, vel): (Vec3, Vec3, Vec3), turned: bool, level: &Level, slow: f32) {
+    /// `view`로 사람을 비춘다. `at`은 비출 자리, `lead`는 앞서 비출 만큼, `vel`은 몸의 속도이고, `slow`는 섞는 시간에 곱한다. `turned`면 화면이 막 바뀌었다. `wide`는 화면의 가로세로 비율이다.
+    fn follow(&mut self, view: View, (at, lead, vel): (Vec3, Vec3, Vec3), turned: bool, level: &Level, slow: f32, wide: f32) {
         let snap = turned || self.cut;
         let ease = |rate: f32| if snap { 1.0 } else { rate };
         let shown = self.pose;
@@ -438,6 +442,17 @@ impl Camera {
         self.focus += (goal - self.focus) * if snap { Vec3::ONE } else { slide };
         self.anchor += (head - self.anchor) * if self.cut { Vec3::ONE } else { slide };
         let mut pose = view.pose(self.focus, dir);
+        let inward = match (view, &level.floor) {
+            (View::Side { shot, .. }, Some(f)) => {
+                let ([west, east], x) = (f.span(f.room(at)), self.focus.x);
+                let half = shot.back * (shot.lens / 2.0).to_radians().tan() * wide;
+                // 방은 동서로 늘어서 있어, 남북을 보는 화면에서만 끝이 옆에 온다.
+                ((west + half - x).max(0.0) - (x + half - east).max(0.0)).clamp(-half * INWARD, half * INWARD) * dir.z.abs()
+            }
+            _ => 0.0,
+        };
+        self.inward += (inward - self.inward) * ease(0.1);
+        pose.target.x += self.inward;
         if solid {
             // 뛰어오른 속도는 곧 사라진다. 제자리에서 오락가락하는 몸에 화면이 흔들리지 않게 천천히 따른다.
             self.going += (vel.with_y(vel.y.min(0.0)) - self.going) * ease(0.08);
@@ -650,6 +665,8 @@ impl World {
         let moving = self.players.iter().flatten().any(|p| p.held.stick.length() > TILT);
         self.reveal = self.reveal.map(|(view, ticks)| (view, ticks + 1)).filter(|&(_, ticks)| !self.calm && ticks < REVEAL[usize::from(!moving)]);
         let slow = if self.calm { CALM } else { 1.0 };
+        // `render.rs`에서 그리는 화면의 비율. 좁거나 납작하면 시야를 맞춰 넓히고 좁힌다.
+        let wide = if self.solo() || self.one_screen { 16.0 / 9.0 } else if self.stacked() { 2.2 } else { 1.1 };
         let pair = self.players.each_ref().map(|p| p.as_ref().map(spot));
         for i in 0..2 {
             let Some(p) = &self.players[i] else { continue };
@@ -685,7 +702,7 @@ impl World {
                 body = (a.midpoint(b), Vec3::ZERO, Vec3::ZERO);
                 shown = shown.wide(b - a);
             }
-            camera.follow(shown, body, turned, &self.level, slow);
+            camera.follow(shown, body, turned, &self.level, slow, wide);
             // 처음 보여 주는 화면이 떠 있어도 스틱은 제 화면을 따른다.
             let dir = own.filter(|_| self.reveal.is_some()).map_or(camera.dir, |own| own.turn(spot(p), was));
             if zones[i] != camera.zone && !camera.held {
@@ -911,6 +928,20 @@ mod tests {
                 w.step_cameras();
                 assert!(!w.one_screen, "혼자면 나눌 것도 합칠 것도 없다");
             }
+        }
+    }
+
+    /// 옆에서 보는 방의 끝에 서면 안쪽을 더 비추되, 눈은 제자리에 있어 사람이 화면에 남는다. 가운데에서는 똑바로 본다.
+    #[test]
+    fn side_views_turn_inward_at_the_ends_of_a_room() {
+        for (x, sign) in [(-39.0, 1.0), (20.0, 0.0), (79.0, -1.0)] {
+            let mut w = world(1, &[(-40.0, 80.0, View::side(Vec3::NEG_Z, Vec3::ZERO))]);
+            put(&mut w, 0, x, 0.0, 0.0);
+            run(&mut w, 120, [IDLE; 2]);
+            let [eye, target] = pose(&w, 0);
+            assert!((eye.x - at(&w, 0).x).abs() < 0.1 && (target.x - eye.x) * sign >= 0.0, "{x} {eye} {target}");
+            assert_eq!((target.x - eye.x).abs() > 3.0, sign != 0.0, "{x} {eye} {target}");
+            assert!(seen(w.cameras[0].pose(), at(&w, 0)));
         }
     }
 

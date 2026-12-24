@@ -13,7 +13,7 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 
 use crate::dressing::gothic;
 use crate::models::{DARK, Rig, Theme, hex, random, theme};
-use crate::fx::DANGER;
+use crate::fx::{self, Bulk, DANGER, Style};
 use crate::render::{BRICK, CRYSTAL, GLAZED, GLOW, GRASS, Instance, PLAIN, STONE, TERRAIN, WOOD};
 use crate::rooms;
 use crate::shapes::Shape::*;
@@ -378,42 +378,28 @@ pub(crate) fn gale(out: &mut Vec<Instance>, b: &Boss, time: f32) {
         let x = if b.facing.x > 0.0 { along } else { 1.0 - along } * LONG;
         let at = Vec3::new(x, 0.3 + (seed * 7.3).fract() * 3.0, (seed * 3.7).fract() * 13.0 - 6.5);
         if n % 2 == 0 {
-            rig.material = GLOW;
-            // 머리가 굵은 줄기라 멈춘 화면에서도 부는 쪽이 보인다.
-            let head = Quat::from_rotation_z(-b.facing.x.signum() * FRAC_PI_2);
-            let long = if strong { 2.4 } else { 1.2 };
-            rig.turned(Box, at - b.facing * long / 2.0, Quat::IDENTITY, Vec3::new(long, 0.05, 0.05), hex(0xe8fbff));
-            rig.turned(Cone, at, head, Vec3::new(0.26, 0.5, 0.26), hex(0xe8fbff));
+            // 머리가 밝은 줄기라 멈춘 화면에서도 부는 쪽이 보인다.
+            let (wide, long) = if strong { (0.34, 4.6) } else { (0.2, 2.4) };
+            fx::trail(rig.out, b.home.with_y(0.0) + Vec3::X * -15.0 + at, b.facing, (wide, long), (hex(0xdff6ff), 0.9), n * 29);
         } else {
             rig.material = PLAIN;
             let spin = Quat::from_rotation_y(time * 5.0 + seed) * Quat::from_rotation_x(time * 7.0 + seed);
-            rig.turned(Petal, at, spin, Vec3::splat(0.75), hex([0x7fc94a, 0xf2b632][n / 2 % 2]));
+            rig.turned(Petal, at, spin, Vec3::splat(0.75), hex([0x7fc94a, 0xf2b632][n as usize / 2 % 2]));
         }
     }
 }
 
 /// 바닥에 미리 그리는 자리. 낮게 달려올 길과 부채가 날아갈 줄이다.
-pub fn omen(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
-    let mut rig = Rig { material: GLOW, ..Rig::new(out, at.with_y(0.05), Quat::IDENTITY) };
+pub fn omen(out: &mut Vec<Instance>, b: &Boss, at: Vec3) {
     if let Some(left) = lane(b) {
         // 땅에 선 사람의 가운데가 이 띠에 들면 맞는다. 화살표가 달릴 쪽으로 흐른다.
-        let (ahead, long) = (b.facing, left + LANE_HALF * 2.0);
-        rig.turned(Box, ahead * left / 2.0, Quat::IDENTITY, Vec3::new(long, 0.02, LANE_HALF * 2.0), hex(DANGER) * 0.35);
-        for side in [-1.0, 1.0] {
-            rig.turned(Box, ahead * left / 2.0 + Vec3::Z * side * (LANE_HALF - 0.06), Quat::IDENTITY, Vec3::new(long, 0.05, 0.12), hex(DANGER));
-        }
-        for n in 0..(left / 2.5) as u32 {
-            let x = (n as f32 + (time * 1.5).fract()) * 2.5;
-            for side in [-1.0, 1.0] {
-                rig.turned(Box, ahead * x + Vec3::new(0.0, 0.02, side * 0.35), Quat::from_rotation_y(side * b.facing.x * 0.8), Vec3::new(1.0, 0.03, 0.2), hex(DANGER));
-            }
-        }
+        fx::lane(out, at - b.facing * LANE_HALF, b.facing, (left + LANE_HALF * 2.0, LANE_HALF), (hex(DANGER), 0.9), 1.0);
     }
     if aimed(b) {
         let shots = fan(b.level);
         for n in 0..shots {
             let way = Quat::from_rotation_y((n as f32 - (shots - 1) as f32 / 2.0) * FAN_GAP) * b.facing;
-            rig.turned(Box, way * 5.5, Quat::from_rotation_arc(Vec3::X, way), Vec3::new(8.0, 0.02, 0.14), hex(DANGER));
+            fx::lane(out, at + way * 1.5, way, (8.0, 0.14), (hex(DANGER), 0.9), 1.0);
         }
     }
 }
@@ -421,22 +407,19 @@ pub fn omen(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
 /// 떠도는 회오리. 자라는 동안은 가늘고, 바닥의 테가 맞는 자리다. 앞의 화살표가 갈 쪽이다.
 pub fn twister(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, time: f32) {
     let grown = (h.ticks as f32 / h.wait as f32).min(1.0).min((h.life - h.ticks) as f32 / 20.0);
+    let (wide, tall) = (h.size * 2.74 * grown, TWISTER_HEIGHT * (0.35 + 0.65 * grown));
+    fx::floor(out, at + Vec3::Y * 0.05, h.size * 2.4, (hex(DANGER), 1.0), (2, 0.0));
+    fx::lane(out, at + h.way.normalize_or(Vec3::X) * h.size * 1.3, h.way, (1.8, 0.65), (hex(DANGER), 0.9), 1.0);
+    // 씨앗은 자리에서 나와야 하지만 움직이면 무늬가 튀므로 갈 쪽에서 얻는다.
+    let seed = (h.way.x * 40.0 + h.way.z * 90.0) as i32 as u32;
+    fx::bulk(out, (Bulk::Twister, Style::Tint(hex(0xbfeee4))), at + Vec3::Y * (tall / 2.0 + 0.03), Quat::IDENTITY, Vec3::new(wide, tall, wide), 1.0, (seed, 0.0));
     let mut rig = Rig::new(out, at, Quat::IDENTITY);
     for n in 0..9 {
-        let up = n as f32 / 8.0;
-        let wide = h.size * (0.5 + 1.7 * up) * grown;
-        let sway = Quat::from_rotation_y(time * 5.0 + up * 4.0) * Vec3::X * 0.2 * (1.0 - up);
-        rig.material = GLOW;
-        rig.turned(Ring, sway + Vec3::Y * (0.15 + up * (TWISTER_HEIGHT - 0.4) * grown), Quat::from_rotation_y(time * 6.0 + up * 2.0) * Quat::from_rotation_z(0.2), Vec3::new(wide, 0.7, wide), hex([0xe8fbff, 0xbfe9d8][n % 2]));
-        rig.material = PLAIN;
-        let turn = Quat::from_rotation_y(-time * 9.0 + n as f32 * TAU / 3.5);
-        rig.turned(Petal, sway + turn * Vec3::X * wide / 2.0 + Vec3::Y * (0.3 + up * 2.8 * grown), turn * Quat::from_rotation_x(time * 7.0), Vec3::splat(0.6 * grown), hex([0x7fc94a, 0xf2b632][n % 2]));
-    }
-    rig.material = GLOW;
-    rig.turned(Ring, Vec3::Y * 0.05, Quat::IDENTITY, Vec3::new(h.size * 2.4, 0.5, h.size * 2.4), hex(DANGER));
-    let way = h.way.normalize_or(Vec3::X);
-    for (step, wide) in [(1.7, 0.5), (2.3, 0.36), (2.8, 0.24)] {
-        rig.turned(Box, way * step + Vec3::Y * 0.05, Quat::from_rotation_arc(Vec3::X, way), Vec3::new(0.22, 0.03, wide), hex(DANGER));
+        // 빨려 올라가는 잎
+        let up = (time * 0.45 + n as f32 / 9.0).fract();
+        let turn = Quat::from_rotation_y(-time * 8.0 + n as f32 * TAU / 3.5);
+        let far = wide / 2.0 * (0.35 + 0.65 * up);
+        rig.turned(Petal, turn * Vec3::X * far + Vec3::Y * (0.2 + up * tall * 0.95), turn * Quat::from_rotation_x(time * 7.0 + n as f32), Vec3::splat(0.42 * grown * (up * 6.0).min(1.0).min((1.0 - up) * 6.0)), hex([0x7fc94a, 0xf2b632][n % 2]));
     }
 }
 

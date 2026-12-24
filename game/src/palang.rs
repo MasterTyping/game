@@ -6,6 +6,7 @@ use glam::{Quat, Vec3};
 use sim::boss::Boss;
 use sim::garden::{BLOW, act};
 
+use crate::fx::{self, Bulk, Style};
 use crate::garden;
 use crate::models::hex;
 use crate::puppet::{Hands, Look, Moves, Stage, Sway, Track, Track::*, hit, k, pop, sample};
@@ -341,9 +342,9 @@ pub fn draw(s: &mut Stage, b: &Boss, look: &Look, time: f32) {
     // 회오리를 감고 도는 바람 고리와 잎, 꽃잎
     for (bone, y, wide, turn) in [("Tail1", -0.98, 1.25, 1.0), ("Tail1", -1.16, 1.0, -1.4), ("Tail2", -1.36, 0.78, 1.8), ("Tail3", -1.58, 0.52, -2.2)] {
         look.on(s, bone, |rig| {
-            rig.material = GLOW;
-            let tilt = Quat::from_rotation_y(look.spin[0] * 0.35 * turn) * Quat::from_rotation_z(0.2);
-            rig.turned(Ring, Vec3::Y * y, tilt, Vec3::new(wide, 0.22, wide), hex(c(0xa9f3e6)));
+            let whole = rig.rot * Quat::from_rotation_z(0.12 * turn);
+            let size = Vec3::new(wide * 1.25, 0.55, wide * 1.25);
+            fx::bulk(rig.out, (Bulk::Swirl, Style::Tint(hex(c(0xa9f3e6)))), rig.at + rig.rot * Vec3::Y * y, whole, size, 1.0, ((y * -90.0) as u32, 0.0));
             rig.material = solid;
             let around = Quat::from_rotation_y(look.spin[0] * 0.3 + turn * 2.0);
             let color = if turn > 0.0 { 0x8fdc6a } else { 0xffffff };
@@ -370,6 +371,15 @@ pub fn draw(s: &mut Stage, b: &Boss, look: &Look, time: f32) {
             rig.turned(Ball, Vec3::from(at) + face * Vec3::NEG_Z * size * 0.16, face, Vec3::splat(size * 0.5), hex(c(0xffd257)));
         });
     }
+    look.on(s, "Spine", |rig| {
+        // 허리띠에 꽂은 바람개비. 선물 받은 것이고, 마지막 층에서는 아리가 든다.
+        rig.material = solid;
+        let (tuck, at) = (Vec3::new(0.18, -0.36, -0.26), Vec3::new(0.33, -0.12, -0.46));
+        let face = Quat::from_rotation_arc(Vec3::NEG_Z, Vec3::new(0.35, 0.25, -1.0).normalize());
+        let stick = at - tuck;
+        rig.turned(Cylinder, (at + tuck) / 2.0, Quat::from_rotation_arc(Vec3::Y, stick.normalize()), Vec3::new(0.035, stick.length(), 0.035), hex(c(0xfff4da)));
+        rig.turned(Pinwheel, at, face * Quat::from_rotation_z(look.spin[0] * 0.35), Vec3::splat(0.22), hex(c(0xffffff)));
+    });
     look.on(s, "Head", |rig| {
         // 머리 위의 빛 고리
         rig.material = GLOW;

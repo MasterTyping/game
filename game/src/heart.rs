@@ -11,6 +11,7 @@ use sim::rpg::Element;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::dressing::{gothic, heart as relics};
+use crate::fx::{Bulk, Style};
 use crate::models::{Rig, Theme, WHITE, hex, instance, random};
 use crate::rooms::dress;
 use crate::{ari, forms, fx, models};
@@ -421,7 +422,7 @@ pub fn alive(s: &mut Stage, troupe: &Troupe, time: f32, beaten: bool, free: bool
         // 유리가 돋보기처럼 안을 크게 비춘다. 멀리서도 공주가 보여야 한다.
         let drift = Vec3::new((time * 0.7).sin() * 0.12, (time * 1.1).sin() * 0.2 - 2.2, 0.0);
         let lean = if beaten { 0.0 } else { (time * 0.5).sin() * 0.09 };
-        ari::princess(s, troupe, CORE + drift, Quat::from_rotation_z(lean) * Quat::from_rotation_y(PI), 1.35, time, if beaten { ari::Guest::Glad } else { ari::Guest::Asleep });
+        ari::princess(s, troupe, CORE + drift, Quat::from_rotation_z(lean) * Quat::from_rotation_y(PI), 1.09, time, if beaten { ari::Guest::Glad } else { ari::Guest::Asleep });
         lights(s.out, CORE, 4.7, 0.6, time);
         models::prop(s.out, Claw, CORE, Quat::IDENTITY, 7.5);
     }
@@ -480,7 +481,7 @@ pub fn ending(s: &mut Stage, troupe: &Troupe, time: f32, glad: bool) {
 
 /// 풀려난 공주. `at`은 발밑이다.
 pub fn freed(s: &mut Stage, troupe: &Troupe, at: Vec3, time: f32, glad: bool) {
-    ari::princess(s, troupe, at, Quat::from_rotation_y(PI + 0.2), 0.675, time, if glad { ari::Guest::Glad } else { ari::Guest::Sorry });
+    ari::princess(s, troupe, at, Quat::from_rotation_y(PI + 0.2), 0.545, time, if glad { ari::Guest::Glad } else { ari::Guest::Sorry });
 }
 
 /// 놀러 온 꼬마 구름. `at`은 몸 가운데다.
@@ -494,65 +495,44 @@ pub fn friend(s: &mut Stage, troupe: &Troupe, at: Vec3, size: f32, time: f32, gl
 }
 
 /// 소용돌이치는 바람 줄기.
-pub(crate) fn whirl(out: &mut Vec<Instance>, at: Vec3, reach: f32, count: u32, turn: f32, color: u32) {
-    let mut rig = Rig { material: GLOW, ..Rig::new(out, at, Quat::IDENTITY) };
-    for i in 0..count {
-        let t = (i as f32 + 0.5) / count as f32;
-        let y = t * 2.0 - 1.0;
-        // 구슬 안쪽 면을 따라 감아 오르고 두 가닥이 엇갈린다.
-        let spin = Quat::from_rotation_y(turn * (1.0 + (i % 2) as f32 * 0.35) + t * 7.0 + (i % 2) as f32 * PI);
-        let wide = (1.0 - y * y).sqrt() * 0.85;
-        let size = Vec3::new(reach * 0.75 * wide.max(0.3), reach * 0.09, reach * 0.09);
-        rig.turned(Ball, spin * Vec3::new(0.0, y * reach * 0.85, wide * reach), spin, size, hex(if i % 3 == 0 { WHITE } else { color }));
+pub(crate) fn whirl(out: &mut Vec<Instance>, at: Vec3, reach: f32, color: u32) {
+    for (n, tilt) in [0.16f32, -0.22].into_iter().enumerate() {
+        let size = reach * (2.1 - 0.35 * n as f32);
+        fx::bulk(out, (Bulk::Swirl, Style::Tint(hex(color))), at, Quat::from_rotation_z(tilt), Vec3::new(size, size * 0.95, size), 1.0, (color % 251 + n as u32 * 110, 0.0));
     }
 }
 
-/// 구슬에 갇힌 원소. 바람은 띠로 감아 돌고, 흙은 덩어리로 구르고, 불은 혀를 날름대며 솟고, 물은 물결치며 돈다.
+/// 구슬에 갇힌 원소. 바람은 띠로 감아 돌고, 흙은 덩어리로 구르고, 불은 솟고, 물은 휘돈다.
 fn spirit(out: &mut Vec<Instance>, element: Element, at: Vec3, reach: f32, count: u32, turn: f32) {
     let color = forms::color(Some(element));
     if element == Element::Wind {
-        return whirl(out, at, reach, count, turn, color);
+        return whirl(out, at, reach, color);
     }
-    let mut rig = Rig { material: GLOW, ..Rig::new(out, at, Quat::IDENTITY) };
+    if element != Element::Earth {
+        let spin = Quat::from_rotation_y(turn);
+        // 불은 솟고 물은 휘돈다.
+        let way = if element == Element::Fire { Vec3::NEG_Y } else { spin * Vec3::new(1.0, -0.35, 0.0) };
+        return fx::missile(out, Style::Of(element), at + way * reach * 0.25, way, reach * 0.5, (0, 0.0));
+    }
+    let mut rig = Rig { material: PLAIN, ..Rig::new(out, at, Quat::IDENTITY) };
     for i in 0..count {
         let t = (i as f32 + 0.5) / count as f32;
         let grain = random(i + 8000);
-        match element {
-            Element::Fire => {
-                let rise = (turn * 0.35 + t * 5.0).fract();
-                let spin = Quat::from_rotation_y(t * TAU + turn * 0.4);
-                let wide = (1.0 - rise) * (0.35 + grain * 0.3);
-                let size = Vec3::new(0.42, 0.85, 0.42) * reach * (1.15 - rise) * (rise * 8.0).min(1.0);
-                let color = [0xffe27a, 0xffa02e, color][(rise * 2.99) as usize];
-                rig.turned(Cone, spin * Vec3::X * wide * reach + Vec3::Y * (rise * 1.5 - 0.7) * reach, spin * Quat::from_rotation_z(0.25), size, hex(color));
-            }
-            Element::Water => {
-                let spin = Quat::from_rotation_y(t * TAU + turn * 0.8);
-                let wave = (t * TAU * 3.0 + turn * 2.0).sin() * 0.3 + if i % 2 == 0 { 0.22 } else { -0.22 };
-                let size = Vec3::new(0.2, 0.2 + grain * 0.12, 0.52) * reach;
-                rig.turned(Ball, spin * Vec3::X * reach * 0.72 + Vec3::Y * wave * reach, spin, size, hex([color, 0xbfe8ff, 0x2a6fe0][i as usize % 3]));
-            }
-            _ => {
-                let spin = Quat::from_rotation_y(t * TAU + turn * 0.5);
-                let far = 0.35 + grain * 0.45;
-                let size = Vec3::splat(reach * (0.24 + random(i + 8100) * 0.26));
-                rig.turned(Rock, spin * Vec3::new(far, (random(i + 8200) - 0.5) * 0.9, 0.0) * reach, spin * Quat::from_rotation_x(turn + grain * 6.0), size, hex([color, 0x8a5a2c, 0xe8bd7a][i as usize % 3]));
-            }
-        }
+        let spin = Quat::from_rotation_y(t * TAU + turn * 0.5);
+        let far = 0.35 + grain * 0.45;
+        let size = Vec3::splat(reach * (0.24 + random(i + 8100) * 0.26));
+        rig.turned(Rock, spin * Vec3::new(far, (random(i + 8200) - 0.5) * 0.9, 0.0) * reach, spin * Quat::from_rotation_x(turn + grain * 6.0), size, hex([color, 0x8a5a2c, 0xe8bd7a][i as usize % 3]));
     }
 }
 
-/// 공주를 맴도는 네 원소의 빛. 꼬리를 끈다.
+/// 공주를 맴도는 네 원소의 빛. 저마다 제 원소로 타며 꼬리를 끈다.
 fn lights(out: &mut Vec<Instance>, at: Vec3, reach: f32, size: f32, time: f32) {
     for (n, element) in ELEMENTS.into_iter().enumerate() {
-        let color = hex(forms::color(Some(element)));
-        for i in 0..9 {
-            let back = i as f32;
-            let turn = time * 0.7 + n as f32 * FRAC_PI_2 - back * 0.075;
-            let spot = at + Vec3::new(turn.cos() * reach, (turn * 2.0 + n as f32).sin() * reach * 0.22, turn.sin() * reach * 0.8);
-            let shade = color.lerp(Vec3::ONE, if i == 0 { 0.35 } else { 0.0 }) * (1.4 - back * 0.08);
-            out.push(instance(Ball, spot, Quat::IDENTITY, Vec3::splat(size * (1.0 - back * 0.1)), shade.extend(1.0), ENERGY));
-        }
+        let turn = time * 0.7 + n as f32 * FRAC_PI_2;
+        let spot = |turn: f32| at + Vec3::new(turn.cos() * reach, (turn * 2.0 + n as f32).sin() * reach * 0.22, turn.sin() * reach * 0.8);
+        let (now, way) = (spot(turn), spot(turn + 0.02) - spot(turn));
+        fx::sprite(out, now, size * 4.0, (hex(forms::color(Some(element))), 0.6), (0, 0.0, 0.0));
+        fx::missile(out, Style::Of(element), now, way, size * 0.75, (n as u32 * 50, 0.0));
     }
 }
 
@@ -567,7 +547,7 @@ pub fn omen(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
             if t < act::SWAP {
                 // 나타날 자리에 바람이 모인다.
                 let near = t as f32 / act::SWAP as f32;
-                whirl(out, b.mark, 1.8 - 0.6 * near, 9, time * 9.0, WIND);
+                whirl(out, b.mark, 1.8 - 0.6 * near, WIND);
                 fx::floor(out, b.mark.with_y(0.06), 2.0 + near, (hex(WIND), 0.4 + 0.6 * near), (3, 0.0));
             } else if t < act::SLASH {
                 // 떠난 자리에 흐려지는 허깨비가 남는다.
@@ -584,16 +564,11 @@ pub fn omen(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
         act::RUSH if (wind_up(b) + 1..=wind_up(b) + act::WIND_UP).contains(&b.ticks) => {
             lane(out, b, at, at.distance(b.mark) + b.radius, b.radius, (b.ticks - wind_up(b)) as f32 / act::WIND_UP as f32);
         }
-        act::KITE => whirl(out, at - Vec3::Y * 1.2, 2.0, 10, time * 8.0, WIND),
+        act::KITE => whirl(out, at - Vec3::Y * 1.2, 2.0, WIND),
         act::STORM => {
             // 타고 다니는 먹구름. 비는 그 밑에만 떨어진다.
-            let mut rig = Rig { material: PLAIN, ..Rig::new(out, at - Vec3::Y * 1.1, Quat::IDENTITY) };
-            for i in 0..9 {
-                let turn = Quat::from_rotation_y(i as f32 * TAU / 9.0 + time * 0.4);
-                let size = 1.2 + random(i + 640) * 0.8;
-                rig.turned(Ball, turn * Vec3::X * 1.4, turn, Vec3::new(size, size * 0.6, size), hex([0x5d4a9a, 0x7a68b8, 0x4a3a82][i as usize % 3]));
-            }
-            rig.part(Ball, [0.0, 0.0, 0.0], [2.8, 0.9, 2.8], 0x5d4a9a);
+            let flash = (1.0 - (time * 0.9).fract() * 5.0).max(0.0);
+            fx::bulk(out, (Bulk::Cloud, Style::Tint(hex(0x6b58b0))), at - Vec3::Y * 1.55, Quat::IDENTITY, Vec3::new(4.8, 2.0, 4.8), 1.0, (0, flash));
         }
         _ => {}
     }
@@ -603,12 +578,7 @@ pub fn omen(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
 pub(crate) fn lane(out: &mut Vec<Instance>, b: &Boss, from: Vec3, long: f32, half: f32, near: f32) {
     let edge = |at: f32, way: f32, wall: f32| if way.abs() < 0.01 { f32::INFINITY } else { (wall * way.signum() - at) / way };
     let long = long.min(edge(from.z, b.facing.z, DEPTH)).min(edge(from.x - b.home.x, b.facing.x, if b.facing.x > 0.0 { 10.0 } else { 17.0 })).max(0.0);
-    let turn = Quat::from_rotation_arc(Vec3::X, b.facing);
-    let middle = (from + b.facing * long / 2.0).with_y(0.05);
-    out.push(instance(Box, middle, turn, Vec3::new(long, 0.02, half * 2.0), hex(0xff4d6d).extend(0.2 + 0.3 * near), GLOW));
-    for side in [-1.0, 1.0] {
-        out.push(instance(Box, middle + turn * Vec3::Z * side * (half - 0.05), turn, Vec3::new(long, 0.05, 0.1), hex(0xff4d6d).extend(1.0), GLOW));
-    }
+    fx::lane(out, from, b.facing, (long, half), (hex(0xff4d6d), 0.6 + 0.35 * near), near);
 }
 
 /// 훔친 유리구슬. 갇힌 원소가 빨리 돌고 밝아지면 곧 뿜는다.

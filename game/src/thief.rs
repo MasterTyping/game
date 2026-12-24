@@ -7,12 +7,12 @@ use sim::boss::Boss;
 use sim::heart::{act, wind_up};
 use sim::rpg::Element;
 
-use crate::heart::whirl;
 use crate::models::{DARK, Rig, WHITE, glare, hex, instance};
 use crate::puppet::{Hands, Look, Moves, Stage, Sway, Track, Track::*, hit, k, pop};
-use crate::render::{BUBBLE, GLOW, Instance, PLAIN};
+use crate::render::{BUBBLE, GLOW, Instance, PLAIN, SPRITE, VOLUME};
 use crate::shapes::Shape::*;
-use crate::{clock, forms};
+use crate::fx::{Bulk, Style};
+use crate::{clock, forms, fx};
 
 /// 되풀이하는 동작의 틱.
 const FLIT: f32 = act::FLIT as f32;
@@ -277,7 +277,9 @@ pub(crate) fn glaze(s: &mut Stage, b: &Boss, blink: u32, first: usize, at: Vec3)
     let (solid, film) = fading(b, blink);
     if film > 0.0 {
         let swell = Mat4::from_translation(at) * Mat4::from_scale(Vec3::splat(0.99 + 0.04 * film)) * Mat4::from_translation(-at);
-        let glass: Vec<_> = s.out[first..].iter().map(|part| Instance { model: swell * part.model, color: part.color.truncate().extend(part.color.w * film * solid), material: BUBBLE, ..*part }).collect();
+        // 빛을 담은 판과 상자는 막을 입히면 네모난 유리가 된다.
+        let solids = s.out[first..].iter().filter(|part| part.material != SPRITE && part.material != VOLUME);
+        let glass: Vec<_> = solids.map(|part| Instance { model: swell * part.model, color: part.color.truncate().extend(part.color.w * film * solid), material: BUBBLE, ..*part }).collect();
         if solid < 1.0 {
             s.out.truncate(first);
         }
@@ -657,10 +659,12 @@ pub fn pose(b: &Boss, m: &Moves, h: &mut Hands) {
 const ELEMENTS: [Element; 4] = [Element::Earth, Element::Wind, Element::Fire, Element::Water];
 
 /// 발밑을 맴도는 훔친 원소의 기운. `swirl`이 1이면 온몸을 감싼다.
-fn aura(s: &mut Stage, b: &Boss, at: Vec3, swirl: f32, time: f32) {
-    let reach = 1.5 + 1.1 * swirl;
+fn aura(s: &mut Stage, b: &Boss, at: Vec3, swirl: f32) {
+    // 평소에는 발치만 맴돌고, 휘말릴 때 온몸을 감싼다.
+    let size = Vec3::new(2.7 + 2.2 * swirl, 1.3 + 3.2 * swirl, 2.7 + 2.2 * swirl);
     for (n, element) in ELEMENTS.into_iter().enumerate() {
-        whirl(s.out, at - Vec3::Y * 1.1 * (1.0 - swirl), reach, 3 + (5.0 * swirl) as u32, time * 6.0 + n as f32 * FRAC_PI_2, forms::color(Some(element)));
+        let tilt = Quat::from_rotation_z((n as f32 - 1.5) * 0.12);
+        fx::bulk(s.out, (Bulk::Swirl, Style::Of(element)), at - Vec3::Y * 1.35 * (1.0 - swirl), tilt, size, 0.75 + 0.25 * swirl, (n as u32 * 64, 0.0));
     }
     clock::chain(s.out, b, at);
 }
@@ -723,17 +727,18 @@ pub fn draw(s: &mut Stage, b: &Boss, look: &Look, time: f32) {
         rig.turned(Rock, Vec3::new(0.68, -0.36 + peek * 0.14, -0.58), Quat::from_rotation_y(time * 3.0), Vec3::splat(0.12 + peek * 0.16), stolen(beat as usize));
     });
     let palms = [look.spot("HandR", Vec3::new(1.98, 0.02, 0.0)), look.spot("HandL", Vec3::new(-1.98, 0.02, 0.0))];
-    let mut rig = Rig { material: GLOW, ..Rig::new(s.out, Vec3::ZERO, Quat::IDENTITY) };
+    let rig = Rig { material: GLOW, ..Rig::new(s.out, Vec3::ZERO, Quat::IDENTITY) };
     for (hand, side, grow) in [("HandR", 1.0, orb_r), ("HandL", -1.0, orb_l)] {
         if grow > 0.04 {
             // 손에 모은 기운은 겉껍질과 도는 부스러기로 이글거린다.
             let size = 0.75 * grow * (1.0 + (time * 23.0).sin() * 0.06);
             // 손가락을 삼키지 않게 손끝 너머에 띄운다.
             let palm = look.spot(hand, Vec3::new(side * (2.2 + size * 0.55), 0.0, 0.0));
-            rig.turned(Rock, palm, Quat::from_rotation_y(time * 8.0) * Quat::from_rotation_x(0.5), Vec3::splat(size), hex(0xff6fb5));
+            fx::sprite(rig.out, palm, size * 3.0, (hex(0xff6fb5), 0.7), (0, 0.0, 0.0));
+            fx::missile(rig.out, Style::Tint(hex(0xff6fb5)), palm, Vec3::NEG_Y, size * 0.5, (0, 0.0));
             for i in 0..4 {
                 let spin = Quat::from_rotation_y(time * 9.0 + i as f32 * FRAC_PI_2) * Quat::from_rotation_z(0.6);
-                rig.turned(Ball, palm + spin * Vec3::X * size * 0.85, spin, Vec3::splat(0.17 * grow), stolen(i));
+                fx::sprite(rig.out, palm + spin * Vec3::X * size * 0.85, 0.6 * grow, (stolen(i), 1.0), (1, 0.0, 0.0));
             }
         }
     }
@@ -744,13 +749,13 @@ pub fn draw(s: &mut Stage, b: &Boss, look: &Look, time: f32) {
             let turn = time * 1.1 + i as f32 / 3.0;
             let (way, back) = (turn.fract(), (turn as usize + i) % 2);
             let spot = palms[back].lerp(palms[1 - back], way) + Vec3::Y * (0.25 + (way * PI).sin() * 0.4);
-            rig.turned(Rock, spot, Quat::from_rotation_y(time * 6.0 + i as f32), Vec3::splat(0.36 * grow), stolen(i + 1));
+            fx::missile(rig.out, Style::Of(ELEMENTS[(i + 1) % 4]), spot, Vec3::NEG_Y, 0.2 * grow, (i as u32 * 70, 0.0));
         }
     }
     let solid = glaze(s, b, act::BLINK, first, at);
     let bare = s.out.len();
     let changing = b.act % 10 == act::CHANGE && alive;
-    aura(s, b, at, if changing { 1.0 } else { swirl.clamp(0.0, 1.0) }, time);
+    aura(s, b, at, if changing { 1.0 } else { swirl.clamp(0.0, 1.0) });
     s.out[bare..].iter_mut().for_each(|part| part.color.w *= solid);
     if changing {
         shell(s, at);
@@ -1174,9 +1179,8 @@ pub fn draw_cloud(s: &mut Stage, b: &Boss, look: &Look, time: f32) {
     if b.act == 20 + act::DRIFT && !happy && b.dazed == 0 && b.ticks <= act::SNIFF {
         // 곧 뿌릴 눈물이 머리 위에 맺힌다.
         let grow = b.ticks as f32 / act::SNIFF as f32 * 0.6;
-        let mut rig = Rig { material: GLOW, ..Rig::new(s.out, look.model.transform_point3(Vec3::ZERO), look.model.to_scale_rotation_translation().1) };
         for side in [-0.6f32, 0.0, 0.6] {
-            rig.part(Rock, [side, 2.6 - side.abs() * 0.4, -0.2], [grow; 3], 0x6fd0f0);
+            fx::missile(s.out, Style::Of(Element::Water), look.model.transform_point3(Vec3::new(side, 2.6 - side.abs() * 0.4, -0.2)), Vec3::NEG_Y, grow * 0.5, (0, 0.0));
         }
     }
     // 놀러 온 친구에게는 싸울 때의 기운이 없다.
@@ -1188,13 +1192,15 @@ pub fn draw_cloud(s: &mut Stage, b: &Boss, look: &Look, time: f32) {
         let since = pointing(b);
         let grow = ramp(since, -20.0, -2.0) * (1.0 - ramp(since, 0.0, 8.0));
         let tip = look.spot("HandR", Vec3::new(2.05, -0.9, -0.05));
-        Rig { material: GLOW, ..Rig::new(s.out, tip, Quat::IDENTITY) }.turned(Rock, Vec3::ZERO, Quat::from_rotation_y(time * 8.0), Vec3::splat(0.55 * grow), hex(0xff6fb5));
+        fx::missile(s.out, Style::Tint(hex(0xff6fb5)), tip, Vec3::NEG_Y, 0.3 * grow, (0, 0.0));
     }
     let changing = b.act % 10 == act::CHANGE;
     if changing {
         hood(s, look, b.ticks as f32, c);
     }
-    aura(s, b, at, if changing { 1.0 } else { 0.0 }, time);
+    if b.act != act::STORM {
+        aura(s, b, at, if changing { 1.0 } else { 0.0 });
+    }
     if changing {
         shell(s, at);
     }

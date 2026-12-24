@@ -10,6 +10,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::dressing::gothic;
 use crate::models::{DARK, Rig, Theme, hex, prop as model, random};
+use crate::fx;
 use crate::render::{BRICK, GLOW, Instance, PLAIN, WOOD};
 use crate::rooms;
 use crate::shapes::Shape::*;
@@ -517,7 +518,7 @@ fn rolling(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32, middle: f32) 
 }
 
 /// 째깍이 곧 할 일을 바닥에 알린다. 그은 자리가 맞는 자리다.
-pub fn omen(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
+pub fn omen(out: &mut Vec<Instance>, b: &Boss, at: Vec3) {
     if b.hp <= 0.0 {
         return;
     }
@@ -531,25 +532,11 @@ pub fn omen(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
         let color = hex(if crash { 0xffd23a } else { WARN });
         let (tip, middle) = (end + b.facing.x * b.radius, at.with_y(0.05));
         if ready > 0.0 && left > 0.0 {
-            let long = (tip - at.x).abs();
-            for side in [-1.0, 1.0] {
-                rig.turned(Box, middle + Vec3::new(b.facing.x * long / 2.0, 0.0, side * b.radius), Quat::IDENTITY, Vec3::new(long, 0.05, 0.14), color);
-            }
-            rig.turned(Box, middle + Vec3::X * b.facing.x * long, Quat::IDENTITY, Vec3::new(0.14, 0.05, b.radius * 2.0), color);
-            // 앞으로 흐르는 화살
-            for i in 0..(long / 1.4) as u32 {
-                let x = i as f32 * 1.4 + (time * 5.0).fract() * 1.4;
-                if x < long * ready {
-                    for side in [-1.0, 1.0] {
-                        let turn = Quat::from_rotation_y(side * b.facing.x * 0.8);
-                        rig.turned(Box, middle + Vec3::new(b.facing.x * x, 0.0, side * 0.36), turn, Vec3::new(1.0, 0.04, 0.16), color);
-                    }
-                }
-            }
+            fx::lane(rig.out, middle, b.facing, ((tip - at.x).abs(), b.radius), (color, 0.95), ready);
         }
     }
     if let Some((way, ready)) = licking(b).filter(|_| b.dazed == 0) {
-        // 혀가 훑을 넓이의 끝을 도는 쪽으로 점점이 긋는다.
+        // 긴 바늘이 훑을 넓이의 끝을 도는 쪽으로 점점이 긋는다.
         let count = 24;
         for i in 0..=(count as f32 * ready.min(1.0)) as u32 {
             let turn = Quat::from_rotation_y(way * LASH_ARC * (i as f32 / count as f32 * 2.0 - 1.0));
@@ -583,7 +570,7 @@ pub fn chain(out: &mut Vec<Instance>, b: &Boss, at: Vec3) {
         }
         rig.at = at;
         rig.rot = Quat::IDENTITY;
-        rig.part(Ring, [0.0, -0.5, 0.0], [3.6, 4.0, 3.6], IRON);
+        rig.part(Ring, [0.0, -0.5, 0.0], [1.5, 2.6, 1.5], IRON);
     }
 }
 
@@ -600,7 +587,7 @@ mod tests {
             let mut b = Boss::new(Place::Clock, at, 1.5, 100.0);
             (b.act, b.ticks) = (act::CHARGE, 60);
             let mut out = vec![];
-            omen(&mut out, &b, at, 0.0);
+            omen(&mut out, &b, at);
             let color = hex(if gold { 0xffd23a } else { WARN });
             assert!(!out.is_empty() && out.iter().all(|i| i.color.truncate() == color), "{x}");
             assert!(out.iter().all(|i| i.model.w_axis.x >= SPANS[STAGE][0]), "{x}");

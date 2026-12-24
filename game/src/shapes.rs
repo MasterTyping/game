@@ -80,7 +80,12 @@ pub enum Shape {
     PalangFace,
     PalangEyes,
     PalangLids,
-    Toad,
+    Jekkak,
+    JekkakFace,
+    JekkakEyes,
+    JekkakEmber,
+    JekkakStaff,
+    JekkakNib,
     Queen,
     Thief,
     /// 도둑의 뼈대를 함께 쓴다.
@@ -439,12 +444,17 @@ const FITTINGS: [(Shape, &str); 9] = [
     (Shape::Cake, "Cake"),
     (Shape::Boots, "Boots"),
 ];
-const ACTORS: [(Shape, &str, &[u8]); 12] = [
+const ACTORS: [(Shape, &str, &[u8]); 17] = [
     (Shape::Palang, "Palang", PALANG),
     (Shape::PalangFace, "PalangFace", PALANG),
     (Shape::PalangEyes, "PalangEyes", PALANG),
     (Shape::PalangLids, "PalangLids", PALANG),
-    (Shape::Toad, "Toad", TOAD),
+    (Shape::Jekkak, "Jekkak", JEKKAK),
+    (Shape::JekkakFace, "JekkakFace", JEKKAK),
+    (Shape::JekkakEyes, "JekkakEyes", JEKKAK),
+    (Shape::JekkakEmber, "JekkakEmber", JEKKAK),
+    (Shape::JekkakStaff, "JekkakStaff", JEKKAK),
+    (Shape::JekkakNib, "JekkakNib", JEKKAK),
     (Shape::Queen, "Queen", QUEEN),
     (Shape::Thief, "Thief", THIEF),
     (Shape::ThiefArmor, "ThiefArmor", THIEF),
@@ -454,7 +464,7 @@ const ACTORS: [(Shape, &str, &[u8]); 12] = [
     (Shape::AriArms, "AriArms", ARI),
 ];
 pub const PALANG: &[u8] = include_bytes!("../assets/palang.glb");
-pub const TOAD: &[u8] = include_bytes!("../assets/toad.glb");
+pub const JEKKAK: &[u8] = include_bytes!("../assets/jekkak.glb");
 pub const QUEEN: &[u8] = include_bytes!("../assets/queen.glb");
 pub const THIEF: &[u8] = include_bytes!("../assets/thief.glb");
 pub const CLOUD: &[u8] = include_bytes!("../assets/cloud.glb");
@@ -837,7 +847,26 @@ pub fn build() -> Meshes {
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/devices.glb"), &LATER));
     // 텍스처가 없는 파일이라 다시 읽어도 늘어나는 것이 없다.
     ranges.extend(load(&mut vertices, &mut textures, CONSERVATORY_GLB, &TURF));
+    textures.extend(film(include_bytes!("../assets/fire.jpg")));
     Meshes { vertices, ranges, textures }
+}
+
+/// 태워서 찍은 불의 장면을 한 장에 열여섯씩 담는다. 셰이더의 `film`이 푼다. 무엇을 태웠는지는 `assets/fire.py`에 있다.
+fn film(bytes: &[u8]) -> Vec<RgbaImage> {
+    let sheet = image::load_from_memory(bytes).expect("불을 읽을 수 없습니다").into_luma8();
+    let side = TEXTURE_SIZE / 2;
+    let across = sheet.width() / side;
+    (0..across * sheet.height() / side / 16)
+        .map(|layer| {
+            RgbaImage::from_fn(TEXTURE_SIZE, TEXTURE_SIZE, |x, y| {
+                let tile = layer * 16 + (y / side * 2 + x / side) * 4;
+                image::Rgba(std::array::from_fn(|channel| {
+                    let n = tile + channel as u32;
+                    sheet.get_pixel(n % across * side + x % side, n / across * side + y % side)[0]
+                }))
+            })
+        })
+        .collect()
 }
 
 fn decode(bytes: &[u8]) -> RgbaImage {
@@ -978,10 +1007,10 @@ mod tests {
             let part = &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize];
             assert!(!part.is_empty() && part.len() % 3 == 0);
             // 단위나 축이 틀리면 크기를 벗어난다.
-            let reach = if shape == Shape::HighSeat { 10.0 } else if shape >= Shape::OakTree { 7.0 } else if matches!(shape, Shape::SignBoard | Shape::Banner | Shape::SavePost | Shape::Portal) { 3.6 } else if shape == Shape::Palang { 3.0 } else { 2.5 };
+            let reach = if shape == Shape::HighSeat { 10.0 } else if shape >= Shape::OakTree { 7.0 } else if matches!(shape, Shape::SignBoard | Shape::Banner | Shape::SavePost | Shape::Portal) { 3.6 } else if matches!(shape, Shape::Palang | Shape::Jekkak) { 3.0 } else { 2.5 };
             assert!(part.iter().all(|v| v.position.abs().max_element() < reach && (v.normal.length() - 1.0).abs() < 1e-2));
-            // 보스와 적은 재질 색만 쓴다.
-            assert!(shape >= Shape::OakTree || part.iter().all(|v| (v.layer > 0) == (shape < Shape::Palang)), "{shape:?} 텍스처");
+            // 보스와 적은 재질 색만 쓴다. 째깍의 옷에는 원단이 있고, 아리 공주의 얼굴은 텍스처에 눈꺼풀과 입속을 색으로 덧댄 것이다.
+            assert!(matches!(shape, Shape::Jekkak | Shape::Ari | Shape::AriHead) || shape >= Shape::OakTree || part.iter().all(|v| (v.layer > 0) == (shape < Shape::Palang)), "{shape:?} 텍스처");
         }
         for (shape, range) in ALL.iter().zip(ranges) {
             assert!(!range.is_empty() && range.len() % 3 == 0);
