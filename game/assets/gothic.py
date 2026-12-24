@@ -877,17 +877,19 @@ def preview(path):
     bpy.ops.render.render(write_still=True)
 
 
-out, *rest = sys.argv[sys.argv.index("--") + 1:]
-view = rest.pop(0) if rest and rest[0].endswith(".png") else None
-assert not set(rest) - {b[0] for b in BUILD}, "모르는 이름"
-bpy.ops.wm.read_factory_settings(use_empty=True)
-for name, make, how in BUILD:
-    if not rest or name in rest:
-        part = Part(name)
-        make(part)
-        part.finish(**how)
-bpy.ops.export_scene.gltf(filepath=out, export_format="GLB", export_yup=True, export_texcoords=False, export_animations=False,
-                          export_vertex_color="ACTIVE", export_active_vertex_color_when_no_material=True)
-print("GLB", out, round(Path(out).stat().st_size / 1e6, 2), "MB")
-if view:
-    preview(view)
+# 층마다의 새 소품 파일이 도구를 빌려 간다.
+if __name__ == "__main__":
+    out, *rest = sys.argv[sys.argv.index("--") + 1:]
+    view = rest.pop(0) if rest and rest[0].endswith(".png") else None
+    assert not set(rest) - {b[0] for b in BUILD}, "모르는 이름"
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    for name, make, how in BUILD:
+        if not rest or name in rest:
+            part = Part(name)
+            make(part)
+            part.finish(**how)
+    bpy.ops.export_scene.gltf(filepath=out, export_format="GLB", export_yup=True, export_texcoords=False, export_animations=False,
+                              export_vertex_color="ACTIVE", export_active_vertex_color_when_no_material=True)
+    print("GLB", out, round(Path(out).stat().st_size / 1e6, 2), "MB")
+    if view:
+        preview(view)
