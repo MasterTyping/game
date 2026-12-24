@@ -1132,9 +1132,9 @@ mod tests {
                 let room = w.room().unwrap();
                 assert!(room == 0 || dark == 1.0, "밝을 때 옮겨졌다");
                 w.step([IDLE; 2]);
-                dark = dark.max(w.dark());
+                dark = dark.max(w.dark(1.0));
             }
-            assert!(!w.paused() && w.dark() == 0.0 && w.tick == tick);
+            assert!(!w.paused() && w.dark(1.0) == 0.0 && w.tick == tick);
             assert_eq!(w.room(), Some(1));
             run(&mut w, 200);
             for n in 0..2 {
@@ -1595,9 +1595,9 @@ mod tests {
         let press = Input { special: true, ..IDLE };
         let to = w.level.floor.as_ref().unwrap().doors[0].to;
         run(w, 1);
-        for t in 0..90 {
+        for t in 0..crate::shop::GRAND.done + 30 {
             w.step([press; 2]);
-            assert!(t < 40 || w.place() == to);
+            assert!(t < crate::shop::GRAND.swap || w.place() == to);
         }
         w.step([IDLE; 2]);
     }
@@ -1648,7 +1648,7 @@ mod tests {
                 w.step([Input { jump: true, ..IDLE }; 2]);
                 w.step([IDLE; 2]);
             }
-            run(&mut w, 60);
+            run(&mut w, crate::shop::GRAND.done);
             assert_eq!((w.place(), w.party.purse), (Place::Garden, 7));
         }
     }
@@ -1670,7 +1670,7 @@ mod tests {
             let late = reload(&w, players);
             assert!(late.place() == Place::Garden && late.level.group_on(TREE, late.tick));
             let party = w.party.clone();
-            (0..crate::LEAVE_TICKS + 65).for_each(|_| w.step([IDLE; 2]));
+            (0..crate::LEAVE_TICKS + crate::shop::GRAND.done + 5).for_each(|_| w.step([IDLE; 2]));
             assert!(w.place() == Place::Garden && w.level.group_on(TREE, w.tick));
             assert!(w.party == party && w.can(Skill::WallKick));
             // 다시 가면 처음부터 하고, 이미 배운 것을 또 배우지 않는다.
@@ -1678,7 +1678,7 @@ mod tests {
             assert!(w.place() == Place::Rooms && w.finished.is_none() && !w.level.group_on(ORB, w.tick));
             finish(&mut w, None, 60 * 60);
             assert_eq!(w.party.skills, [Skill::WallKick, Skill::DoubleJump]);
-            (0..crate::LEAVE_TICKS + 65).for_each(|_| w.step([IDLE; 2]));
+            (0..crate::LEAVE_TICKS + crate::shop::GRAND.done + 5).for_each(|_| w.step([IDLE; 2]));
             let end = w.tick + 60 * 900;
             while w.finished.is_none() {
                 assert!(w.tick < end, "{players:?} 정원을 못 끝냈다");
