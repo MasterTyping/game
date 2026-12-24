@@ -1141,14 +1141,16 @@ pub(crate) fn fight(w: &World, i: usize, boss: &Boss) -> Option<Input> {
     if floor.stage.center.is_some() {
         // 땅의 끝이나 탑에 막히면 가던 쪽에 가까운 땅으로 돌아 나온다.
         let way = wish.normalize_or(ahead);
+        // 물 위의 홀에서는 뜬 발판마다 뛰면 싸울 틈이 없으므로 턱을 보지 않는다.
+        let step = if floor.stage.hall { 0.0 } else { 1.4 };
         let clear = |at: Vec3| {
             // 뛰어오를 만한 턱도 땅으로 본다.
-            let next = p.pos + at * 2.5 + Vec3::Y * 1.4;
-            floor.stage.holds(next, 1.2) || floor.stage.inside(next, 1.2)
+            let next = p.pos + at * 2.5 + Vec3::Y * step;
+            floor.stage.holds(next, 1.2) || step > 0.0 && floor.stage.inside(next, 1.2)
         };
         let turns = [0.0, 0.7, -0.7, 1.4, -1.4, 2.1, -2.1, 2.8].map(|turn| Quat::from_rotation_y(turn) * way);
         wish = turns.into_iter().find(|&at| clear(at)).unwrap_or_else(|| flat(floor.stage.land(p.pos, 4.0) - p.pos).normalize_or(way)) * wish.length();
-        jump |= floor.stage.land(p.pos + wish.normalize_or_zero() * 1.6 + Vec3::Y * 1.4, 0.0).y > p.pos.y - RADIUS + 0.4;
+        jump |= step > 0.0 && floor.stage.land(p.pos + wish.normalize_or_zero() * 1.6 + Vec3::Y * step, 0.0).y > p.pos.y - RADIUS + 0.4;
     } else if p.pos.x < west + 2.5 && wish.x < 0.0 || p.pos.x > east - 2.5 && wish.x > 0.0 {
         wish = Vec3::new(-wish.x * 0.3, 0.0, if p.pos.z > 0.0 { -1.0 } else { 1.0 });
     }

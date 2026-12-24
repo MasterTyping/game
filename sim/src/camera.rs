@@ -1195,7 +1195,9 @@ mod tests {
                         // 자리를 옮기며 화면이 바뀌는 동안은 `no_room_jolts_the_camera`가 본다.
                         assert!(now.swing.left > 0 || step <= FOE_TURN[1] + 1e-4 && (!calm || step < 1e-4), "{place:?} {} {step}", w.tick);
                     }
-                    for i in (0..2).filter(|&i| w.players[i].as_ref().is_some_and(Player::active)) {
+                    // 보스가 먼저 다음 섬으로 달아나고 사람이 뒤따라 건너는 동안은 싸움이 아니다.
+                    let crossing = |p: &Player| w.level.floor.as_ref().is_some_and(|f| f.stage.guide(p.pos).is_some());
+                    for i in (0..2).filter(|&i| w.players[i].as_ref().is_some_and(|p| p.active() && !crossing(p))) {
                         all += 1;
                         let pose = w.cameras[i].pose();
                         // `seen`은 가로로 긴 화면을 보므로 옆은 반쪽 화면의 너비로 따로 잰다.

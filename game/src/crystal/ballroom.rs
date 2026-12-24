@@ -83,7 +83,7 @@ pub fn decor(out: &mut Vec<Instance>) {
             let wall = CENTER + Vec3::new(x, 0.0, side * (wide - 0.02));
             let low = if x.abs() < LONG { HIGH } else { 0.0 };
             gothic::window(rig.out, wall + Vec3::Y * (low + (WALL - low) * 0.5), turn, [3.4, (WALL - low) * 0.66], MARBLE, Some(hex(PANES[i % 3])));
-            gothic::pillar(rig.out, wall + Vec3::new(4.2, low, 0.0), turn, WALL, true, MARBLE);
+            gothic::pillar(rig.out, wall + Vec3::new(4.2, low, 0.0), turn, WALL - 0.5, true, MARBLE);
         }
         rig.part(Box, [0.0, WALL + 0.3, side * (wide + 0.3)], [far * 2.0, 0.7, 1.8], MARBLE);
     }
