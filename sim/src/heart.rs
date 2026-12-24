@@ -330,7 +330,7 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
             }
             if t > b.pause() && b.over.is_empty() {
                 b.begin(PHASES[b.phase as usize]);
-                if matches!(b.form(), 1 | 3) {
+                if b.form() == 1 {
                     stoke(b, a);
                 }
             }
@@ -372,8 +372,7 @@ pub(crate) fn taunt(b: &Boss, a: &mut Arena) {
 
 /// 바닥의 칸들이 달아오른다. 셋에 하나씩 빗금으로 타고, 다음에는 옆 칸이 탄다.
 fn stoke(b: &Boss, a: &mut Arena) {
-    // 고리에서는 칸이 작아야 빈 곳이 남는다.
-    let half = if a.stage.hollow() { 2.4 } else { isles::TILE };
+    let half = isles::TILE;
     let count = (a.east / half) as i32;
     let slant = if b.beat.is_multiple_of(2) { 1 } else { -1 };
     for (x, z) in (0..count).flat_map(|x| (0..count).map(move |z| (x, z))) {
@@ -1366,15 +1365,15 @@ mod tests {
     /// 바닥은 달아오르며 충분히 알린 뒤에만 타고, 그때도 뛰어넘을 수 있다. 어디서든 가까이에 식은 칸이 있다.
     #[test]
     fn stoked_tiles_warn_and_leave_cool_ones() {
-        for (form, beat) in [1, 3].into_iter().flat_map(|f| [0, 1, 2].map(|b| (f, b))) {
-            let mut w = stage(form, (act::DRIFT, 1), &[0]);
+        for beat in 0..3 {
+            let mut w = stage(1, (act::DRIFT, 1), &[0]);
             let b = thief(&mut w).clone();
             let floor = w.level.floor_mut();
             let local = floor.stage.field(b.phase).unwrap().local(&[]);
             let mut a = Arena { prey: vec![], hazards: &mut floor.hazards, props: &mut floor.props, solo: true, push: Vec3::ZERO, west: -local.deep(0.0), east: local.deep(0.0), stage: &local };
             stoke(&Boss { beat, ..b }, &mut a);
             let tiles = floor.hazards.clone();
-            assert!(tiles.len() > 4, "{form} {beat}");
+            assert!(tiles.len() > 4, "{beat}");
             let hot = |p: Vec3, ticks: u32| tiles.iter().any(|h| Hazard { ticks, ..h.clone() }.touches(p));
             for (x, z) in (-16..=16).flat_map(|x| (-16..=16).map(move |z| (x as f32, z as f32))).filter(|&(x, z)| local.holds(Vec3::new(x, 0.0, z), 0.5)) {
                 let p = Vec3::new(x, 0.5, z);
@@ -1382,7 +1381,7 @@ mod tests {
                 assert!((0..16).any(|n| {
                     let near = p + turned(n as f32 * FRAC_PI_4 / 2.0) * 7.5;
                     !hot(p, STOKE) || local.holds(near, 0.3) && !hot(near, STOKE)
-                }), "{form} {beat} {p}");
+                }), "{beat} {p}");
             }
         }
     }

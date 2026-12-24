@@ -139,7 +139,7 @@ pub(super) fn build(l: &mut Level) {
     }
     let floor = l.floor_mut();
     floor.camps.push(c + SHORE[0] + v(-2.5, 0.0, 2.0));
-    floor.boss = Some(Boss::new(Place::Heart, c + WIND + Vec3::Y * 1.9, 1.5, 4300.0));
+    floor.boss = Some(Boss::new(Place::Heart, c + WIND + Vec3::Y * 1.9, 1.5, 3700.0));
     (floor.stage.hover, floor.stage.rest, floor.stage.center) = (1.9, PEACE, Some(c + WIND));
     floor.stage.gate = Some(c + GATE[0] + v(1.5, 0.0, 0.0));
     // 들어서면 구슬을 둘러싼 섬들이 모두 보인다.
