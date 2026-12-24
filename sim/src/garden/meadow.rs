@@ -307,7 +307,7 @@ pub(super) fn goal(w: &World) -> &'static str {
     let on = |group| w.level.group_on(group, w.tick);
     let wheel = w.level.floor.as_ref().and_then(|f| f.wheel.as_ref());
     if !on(ORB) && wheel.is_some_and(|w| w.aboard.contains(&true) && w.gone < wheel::ROLL) {
-        "바퀴를 몰고 종을 쏴 빗장을 내리자"
+        "종을 쏴 빗장을 내리자"
     } else if !on(ORB) && wheel.is_some_and(|w| w.gone == 0.0) {
         "큰 물레바퀴에 올라타자"
     } else if !on(ORB) {
