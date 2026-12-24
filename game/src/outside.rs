@@ -1,0 +1,220 @@
+//! 방 바깥의 성. 바닥에서 구름바다까지 내려가는 축대와 벼랑, 떠 있는 바닥의 부서진 밑면, 안개 속의 먼 성을 놓는다.
+//!
+//! 모두 방의 자리에서 규칙으로 정하고 부딪치지 않는다. 하늘과 구름바다는 셰이더의 `outside`가 그린다.
+
+use glam::{Quat, Vec3};
+use sim::castle::{Floor, Place};
+use sim::level::{Block, Level, Look};
+use std::f32::consts::{FRAC_PI_2, PI};
+
+use crate::dressing::gothic;
+use crate::models::{Rig, hex, instance, random, theme};
+use crate::render::{BRICK, FAR, Instance};
+use crate::shapes::Shape::{self, *};
+
+/// 구름바다의 높이. 셰이더의 `SEA`와 같아야 한다.
+const SEA: f32 = -25.0;
+/// `outside.py`가 만든 축대의 너비와 키, 그리고 모형을 줄인 배율
+const STEP: f32 = 8.0;
+const TALL: f32 = 42.0;
+const FOOT: f32 = 10.0;
+const DISTANT: f32 = 25.0;
+/// 이보다 얇은 바닥은 허공에 떠 있는 것이다.
+const THIN: f32 = 0.9;
+
+/// 먼 성의 도형, 방의 가장자리에서 동쪽과 남쪽으로 떨어진 거리, 도는 각도, 크기. 북쪽에 본성이 서고 다리와 성벽이 좌우로 이어진다.
+const CASTLE: [(Shape, [f32; 2], f32, f32); 11] = [
+    (FarKeep, [70.0, -300.0], -0.12, 1.0),
+    (FarBridge, [-48.0, -286.0], 0.06, 1.0),
+    (FarWall, [-140.0, -262.0], 0.22, 1.0),
+    (FarBridge, [190.0, -272.0], -0.30, 1.0),
+    (FarTower, [236.0, -240.0], 0.4, 1.15),
+    (FarTower, [-215.0, -190.0], 1.0, 1.2),
+    (FarWall, [210.0, -60.0], -1.35, 1.0),
+    (FarWall, [-190.0, 40.0], 1.75, 1.0),
+    (FarTower, [150.0, 130.0], 2.6, 1.0),
+    (FarBridge, [40.0, 210.0], 3.05, 1.1),
+    (FarTower, [-70.0, 190.0], 3.6, 1.2),
+];
+
+fn put(out: &mut Vec<Instance>, shape: Shape, at: Vec3, turn: Quat, size: Vec3) {
+    out.push(Instance { form: FAR, ..instance(shape, at, turn, size, glam::Vec4::ONE, BRICK) });
+}
+
+/// 허공에 뜬 것의 부서진 밑면. `at`은 윗면의 가운데다.
+pub fn belly(out: &mut Vec<Instance>, at: Vec3, size: Vec3) {
+    put(out, Broken, at, Quat::IDENTITY, size);
+}
+
+pub fn surround(out: &mut Vec<Instance>, level: &Level, room: Option<usize>) {
+    let ends = level.floor.as_ref().zip(room).map(|(f, n)| f.span(n));
+    let inside = |b: &&Block| ends.is_none_or(|[west, east]| (west - 1.5..east + 1.5).contains(&b.center.x));
+    let blocks: Vec<&Block> = level.blocks.iter().filter(|b| b.half.y > 0.0 && b.look != Look::Unseen).filter(inside).collect();
+    // 안뜰의 북쪽은 층층이 선 성이 막아, 그 너머에는 아무것도 놓지 않는다.
+    let hub = level.floor.as_ref().is_some_and(|f| f.place == Place::Hub);
+    for b in blocks.iter().filter(|b| matches!(b.look, Look::Floor | Look::Slope)) {
+        under(out, &blocks, b, hub);
+    }
+    if let Some((floor, ends)) = level.floor.as_ref().zip(ends).filter(|_| !hub) {
+        turrets(out, &blocks, floor, ends);
+    }
+    let lands = || blocks.iter().filter(|b| b.look == Look::Floor);
+    let low = lands().map(|b| b.center - reach(b)).fold(Vec3::INFINITY, Vec3::min);
+    let high = lands().map(|b| b.center + reach(b)).fold(Vec3::NEG_INFINITY, Vec3::max);
+    let [west_end, east_end] = ends.map_or([low.x, high.x], |[west, east]| [low.x.min(west), high.x.max(east)]);
+    for (shape, [east, south], turn, size) in CASTLE.into_iter().filter(|c| !hub || c.1[1] > -200.0) {
+        // 방이 길어도 가운데에서 보이는 북쪽의 본성은 가운데를 지키고, 옆의 것은 방의 끝에서 떨어뜨린다.
+        let x = west_end.midpoint(east_end) + east + if east.abs() > 100.0 { (east_end - west_end) / 2.0 * east.signum() } else { 0.0 };
+        let z = if south < 0.0 { low.z } else { high.z } + south;
+        put(out, shape, Vec3::new(x, SEA, z), Quat::from_rotation_y(turn), Vec3::splat(DISTANT * size));
+    }
+}
+
+/// 북쪽 벽의 두 끝을 감싼 탑. 벽이 무대 그림처럼 잘려 보이지 않는다. 벽 뒤로 물러서 있어 옆에서 보는 화면을 가리지 않는다.
+fn turrets(out: &mut Vec<Instance>, blocks: &[&Block], floor: &Floor, [west, east]: [f32; 2]) {
+    let north = |b: &&&Block| b.look == Look::Prop && b.center.x == (west + east) / 2.0 && b.half.x > (east - west) / 2.0 && b.center.z < 0.0 && b.center.y + b.half.y >= 6.0;
+    let Some(wall) = blocks.iter().find(north) else { return };
+    let (face, top) = (wall.center.z + wall.half.z, wall.center.y + wall.half.y);
+    let color = hex(theme(floor.place).wall.1);
+    for (n, side) in [-1.0, 1.0].into_iter().enumerate() {
+        let wide = 4.6 + random(n as u32 + west as u32) * 0.8;
+        let x = wall.center.x + side * (wall.half.x + wide / 2.0 - 0.8);
+        // 성가퀴보다 높이 솟아야 벽의 끝으로 보인다.
+        let head = top + 2.6 + random(n as u32 * 3 + east as u32) * 2.0;
+        let foot = Vec3::new(x, SEA - 8.0, face - wide / 2.0 - 0.2);
+        let mut rig = Rig { material: BRICK, ..Rig::new(out, foot, Quat::IDENTITY) };
+        let tall = head - foot.y;
+        rig.turned(Cylinder, Vec3::Y * tall / 2.0, Quat::IDENTITY, Vec3::new(wide, tall, wide), color);
+        for (y, much) in [(tall - 0.35, 1.16), (tall - 0.95, 1.08), (tall - 5.0, 1.05), (-2.0 - foot.y, 1.08)] {
+            rig.turned(Cylinder, Vec3::Y * y, Quat::IDENTITY, Vec3::new(wide * much, 0.6, wide * much), color * 0.8);
+        }
+        gothic::roof(out, foot + Vec3::Y * tall, wide * 1.3, wide * 1.9, 0xffffff);
+    }
+}
+
+/// 돌아간 덩어리를 감싼 상자의 절반
+fn reach(b: &Block) -> Vec3 {
+    let turn = glam::Mat3::from_quat(b.rot);
+    turn.x_axis.abs() * b.half.x + turn.y_axis.abs() * b.half.y + turn.z_axis.abs() * b.half.z
+}
+
+fn holds(b: &Block, p: Vec3) -> bool {
+    ((b.rot.inverse() * (p - b.center)).abs() - b.half).max_element() < 0.0
+}
+
+/// 바닥 하나의 밑. 아래가 비어 있으면 구름까지 축대를 내리고, 떠 있거나 밑에 길이 있으면 부서진 밑면을 단다.
+fn under(out: &mut Vec<Instance>, blocks: &[&Block], b: &Block, hub: bool) {
+    let foot = b.center.y - b.half.y;
+    let (half, turn) = (b.half, Quat::from_rotation_y(b.rot.to_euler(glam::EulerRot::YXZ).0));
+    let mine = reach(b);
+    let over = |o: &&&Block| {
+        let gap = (o.center - b.center).abs() - reach(o) - mine;
+        gap.x < 0.0 && gap.z < 0.0 && o.center.y + o.half.y < foot + 0.1
+    };
+    let floor = blocks.iter().filter(over).map(|o| o.center.y + o.half.y).fold(f32::MIN, f32::max);
+    if half.y < THIN || floor > SEA || b.look == Look::Slope {
+        let (long, wide) = (half.z * 2.0, half.x * 2.0);
+        let count = (long / wide.min(12.0)).round().max(1.0);
+        let drop = (wide.min(long) * 0.42).min(3.6).min((foot - floor) * 0.3);
+        for i in 0..count as u32 {
+            let z = -half.z + long * (i as f32 + 0.5) / count;
+            // 이웃한 것이 똑같아 보이지 않게 반 바퀴씩 돌린다.
+            let flip = Quat::from_rotation_y(if random(i + foot as u32) < 0.5 { 0.0 } else { PI });
+            put(out, Broken, b.center + b.rot * Vec3::new(0.0, -half.y, z), b.rot * flip, Vec3::new(wide, drop, long / count));
+        }
+        return;
+    }
+    // 바닥을 두른 벽은 바닥 바깥에 1m 두께로 서 있어, 축대도 그만큼 나온다.
+    let sides = [0.0, 1.0, 2.0, 3.0].map(|n: f32| {
+        let turn = turn * Quat::from_rotation_y(n * FRAC_PI_2);
+        let (deep, long) = if n % 2.0 == 0.0 { (half.z, half.x * 2.0) } else { (half.x, half.z * 2.0) };
+        let count = (long / STEP).round().max(1.0);
+        let spots: Vec<Vec3> = (0..count as u32).map(|i| b.center.with_y(foot) + turn * Vec3::new(-long / 2.0 + long * (i as f32 + 0.5) / count, 0.0, deep)).collect();
+        let out = turn * Vec3::Z;
+        let walled = spots.iter().any(|&p| blocks.iter().any(|o| o.look != Look::Floor && holds(o, p + out * 0.5 + Vec3::Y * 0.3)));
+        (turn, long, count, spots, if walled { 1.0 } else { 0.0 })
+    });
+    // 모자라면 늘리고, 구름 속에 잠기는 만큼은 남겨 둔다.
+    let tall = ((foot - SEA + 14.0) / TALL).max(0.75) * FOOT;
+    for (n, (turn, long, count, spots, thick)) in sides.iter().enumerate() {
+        let (out_way, next, last) = (*turn * Vec3::Z, &sides[(n + 1) % 4], &sides[(n + 3) % 4]);
+        // 옆면의 벽 두께만큼 양 끝을 늘려야 모서리에 틈이 없다.
+        let (wide, shift) = ((long + next.4 + last.4) / long, *turn * Vec3::X * (next.4 - last.4) / 2.0);
+        if hub && out_way.z < -0.5 {
+            continue;
+        }
+        for (i, &p) in spots.iter().enumerate() {
+            // 이웃한 바닥에 붙은 쪽은 보이지 않는다.
+            if blocks.iter().any(|o| o.look == Look::Floor && holds(o, p + out_way * (thick + 0.6) + Vec3::Y * 0.3)) {
+                continue;
+            }
+            let flip = if i % 2 == 0 { 1.0 } else { -1.0 };
+            let along = *turn * Vec3::X * (i as f32 - (count - 1.0) / 2.0) * long / count * (wide - 1.0);
+            put(out, Footing, p + out_way * *thick + shift + along, *turn, Vec3::new(flip * wide * long / count / STEP * FOOT, tall, FOOT));
+        }
+        // 이 면의 +x 끝이 다음 면(90도 더 돈 면)과 만나는 모서리다.
+        let corner = b.center.with_y(foot) + *turn * Vec3::new(long / 2.0 + next.4, 0.0, 0.0) + out_way * ((spots[0] - b.center).dot(out_way) + thick);
+        put(out, FootCorner, corner, *turn, Vec3::new(FOOT, tall, FOOT));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sim::camera::View;
+
+    /// 바깥의 것은 걷는 자리보다 낮거나 멀고, 눈과 사람 사이에 서지 않는다.
+    #[test]
+    fn the_outside_stays_out_of_the_way() {
+        let (mut feet, mut seen) = (0, 0);
+        for place in [Place::Hub, Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne, Place::Rooms] {
+            let level = Level::of(place);
+            let floor = level.floor.as_ref().unwrap();
+            let count = floor.visited.len();
+            for room in 0..count {
+                let mut out = vec![];
+                surround(&mut out, &level, floor.tall.then_some(room));
+                let [west, east] = if floor.tall { floor.span(room) } else { [floor.edges[0], floor.edges[floor.edges.len() - 1]] };
+                let [north, south] = level.deep(room);
+                let far: Vec<Vec3> = out.iter().filter(|i| i.shape >= FarKeep as u32).map(|i| i.model.w_axis.truncate()).collect();
+                assert!(far.len() > 5);
+                for at in far {
+                    let gap = (west - at.x).max(at.x - east).max(north - at.z).max(at.z - south);
+                    assert!(gap > 100.0, "{place:?} {room} 먼 성이 가깝다: {at} {gap}");
+                }
+                let near: Vec<(u32, glam::Mat4)> = out.iter().filter(|i| [Footing, FootCorner, Cylinder].map(|s| s as u32).contains(&i.shape)).map(|i| (i.shape, i.model.inverse())).collect();
+                feet += near.len();
+                let hit = |p: Vec3| {
+                    near.iter().any(|(shape, m)| {
+                        let q = m.transform_point3(p);
+                        if *shape == Cylinder as u32 {
+                            return q.y.abs() < 0.5 && q.x.hypot(q.z) < 0.5;
+                        }
+                        // 위에서 아래로 벌어지는 옆모습
+                        let deep = 0.25 + (-q.y - 0.8).max(0.0) * 0.45;
+                        let side = if *shape == FootCorner as u32 { (-0.2..deep).contains(&q.x) } else { q.x.abs() < 0.4 };
+                        side && (-4.2..0.0).contains(&q.y) && (0.05..deep).contains(&q.z)
+                    })
+                };
+                let lands = level.blocks.iter().filter(|b| matches!(b.look, Look::Floor | Look::Prop) && b.half.x.min(b.half.z) > 1.3 && (west..east).contains(&b.center.x));
+                for b in lands {
+                    let half = reach(b);
+                    for (x, z) in [(-0.9, -0.9), (0.9, -0.9), (0.0, 0.0), (-0.9, 0.9), (0.9, 0.9)] {
+                        let at = b.center + Vec3::new(x * half.x, b.half.y + 0.9, z * half.z);
+                        let inside = |z: &&sim::camera::Zone| at.cmpge(z.low).all() && at.cmple(z.high).all();
+                        let Some(view) = floor.zones.iter().find(inside).map(|z| z.view) else { continue };
+                        let eye = match (view, view.shot()) {
+                            (View::Fixed(pose), _) => pose.eye,
+                            (_, Some(shot)) => at - view.dir(at) * shot.back + Vec3::Y * shot.up,
+                            _ => unreachable!("고정 화면만 거리가 없다"),
+                        };
+                        seen += 1;
+                        let bad = (0..100).map(|k| at.lerp(eye, k as f32 / 100.0)).find(|&p| hit(p));
+                        assert!(bad.is_none(), "{place:?} {room} {at}에 선 사람을 가린다: {bad:?}");
+                    }
+                }
+            }
+        }
+        assert!(feet > 300 && seen > 300, "{feet} {seen}");
+    }
+}
