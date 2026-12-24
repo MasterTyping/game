@@ -1,11 +1,11 @@
-"""수정 온실의 지도에 놓는 것: 비단 커튼, 해와 달의 부조, 물길과 이무깃돌, 큰 장미, 유리 지붕의 살, 거울 틀.
+"""수정 온실의 지도에 놓는 것: 비단 커튼, 해와 달의 부조, 물길과 이무깃돌, 큰 장미, 유리 지붕의 살, 거울 틀. 잔디밭 옆면의 풀과 갓돌도 여기서 만든다.
 
 blender -t 4 --background --factory-startup --python-exit-code 1 --python game/assets/dressing/conservatory.py -- \\
     game/assets/dressing/conservatory.glb [미리보기.png] [만들 모형 이름 ...]
 
 - 칠과 그늘은 gothic.py와 같다. 텍스처 없이 정점 색만 쓴다.
 - 축마다 원점에서 가장 먼 거리가 1이 되게 줄여 내보낸다. 그래야 dressing.rs가 GLB 부품의 크기를 바로 안다.
-  본래 크기는 `REACH`로 찍어 주며, src/crystal.rs의 `reach`에 옮겨 적는다.
+  본래 크기는 노드의 배율로 남기고 `REACH`로도 찍어 주니, src/crystal.rs의 `reach`에 옮겨 적는다. 다르면 시험이 알려 준다.
 - flat인 것은 벽에 붙인 듯 만든 다음 앞이 위를 보게 눕힌다.
 """
 
@@ -57,6 +57,7 @@ class Piece(Part):
         far = [max(abs(v.co[k]) for v in mesh.vertices) for k in range(3)]
         mesh.transform(Matrix.Diagonal([1 / max(f, 1e-3) for f in far] + [1]))
         made[-1]["back"] = [*far, float(flat)]
+        made[-1].scale = far
         print(f"REACH {self.name} => ({far[0]:.3f}, {far[2]:.3f}, {far[1]:.3f}),", flush=True)
 
 
@@ -410,6 +411,47 @@ def foam(m):
         m.add(lathe([(0, -0.03), (0.018, 0), (0, 0.05)], 5, wear=0), (0xF4FBFC,), (x, y, random.uniform(0.05, 0.45)), (random.uniform(-30, 30), 0, random.uniform(-30, 30)), random.uniform(0.6, 1.5))
 
 
+def ribbon(m):
+    """사자의 입에서 나와 휘어 떨어지는 가는 물줄기. 내려갈수록 끊기고 방울이 된다. 원점은 입이고 높이가 5다."""
+    colors = (0xBFE3E8, 0x9CCBD4, 0xDDF2F4)
+    for k in range(6):
+        lean, side = random.uniform(-0.05, 0.05), (k - 2.5) * 0.022
+        # 물이 떨어지는 길. t는 떨어지기 시작한 뒤의 시간이다.
+        on = lambda t: Vector((side + lean * t * 1.8, -5 * t * t, 0.30 * t + 0.02 * math.sin(k * 2 + t * 9)))
+        t = 0.0
+        while t < 0.96:
+            long = (0.62 if t == 0 else 0.13 * random.uniform(0.6, 1.3)) - 0.04 * (k % 3)
+            to = min(t + long, 1.0)
+            thick = random.uniform(0.014, 0.026) * (1.25 - 0.6 * t)
+            m.add(tube([on(t + (to - t) * n / 4) for n in range(5)], [thick * 0.6, thick, thick, thick * 0.7, 0.003], 4, 1), colors, fade=lambda p: 0.72 + 0.09 * abs(p.y))
+            t = to + random.uniform(0.02, 0.07)
+    for k in range(22):
+        t = random.uniform(0.55, 1.0)
+        m.add(lathe([(0, -0.05), (0.014, -0.01), (0, 0.04)], 4, wear=0), colors, (random.uniform(-0.16, 0.16) * t, -5 * t * t, 0.30 * t + random.uniform(-0.08, 0.10)), size=random.uniform(0.7, 1.5))
+
+
+# ---- 잔디밭의 옆면
+
+def turf_fringe(m):
+    """단의 끝에서 옆으로 늘어진 풀. x로 2m이고 원점은 윗모서리다. 윗면을 덮지 않아 디딜 끝이 그대로 보인다."""
+    for k in range(46):
+        x = random.uniform(-0.94, 0.94)
+        # 포기마다 길이가 달라 끝이 들쭉날쭉하다.
+        clump = 0.5 + 0.5 * math.sin(x * 5.1 + 0.7) * math.cos(x * 2.3)
+        long, wide = (0.14 + 0.42 * clump) * random.uniform(0.65, 1.2), random.uniform(0.035, 0.06)
+        sway, out = random.uniform(-0.12, 0.12), random.uniform(0.05, 0.13)
+        points = [(x - wide, -0.01, 0.0), (x + wide, -0.01, 0.0), (x - wide + sway * 0.4, -long * 0.35, out), (x + wide + sway * 0.4, -long * 0.35, out), (x + sway, -long, out * 0.75)]
+        m.add(bent(points, [(0, 2, 3, 1), (2, 4, 3)]), (0x2E4A26, 0x38592C, 0x456632, 0x565F2E), fade=lambda p: 0.80 + min(-p.y, 0.5) * 0.9)
+
+
+def coping(m):
+    """풀이 벗겨져 드러난 갓돌 몇 장. x로 2m이고 원점은 단의 윗모서리다. 디딜 턱으로 보이지 않게 거의 나오지 않는다."""
+    x = -0.98
+    for wide, tall, drop in ((0.56, 0.27, 0.13), (0.38, 0.22, 0.17), (0.60, 0.30, 0.12), (0.34, 0.20, 0.20)):
+        m.add(block(wide - 0.03, tall, random.uniform(0.05, 0.09), 0.025), (0x8A8C86, 0x747A78, 0x9A9788), (x + wide / 2, -drop - tall, 0), (0, 0, random.uniform(-3, 3)), shade=random.uniform(0.75, 1.05))
+        x += wide
+
+
 # ---- 수정
 
 def geode(m):
@@ -616,6 +658,7 @@ BUILD = [
     ("Climber", climber, {"deep": 0.35}), ("GreatRose", great_rose, {"soft": True, **FREE, "deep": 0.5}), ("Briar", briar, {**FREE, "deep": 0.3}), ("WallTuft", wall_tuft, {**FREE, "deep": 0.3}),
     ("Fanlight", fanlight, FREE), ("FanlightGlass", fanlight_glass, {"glow": True}), ("Cresting", cresting, {**FREE, "deep": 0.15}), ("Bracket", bracket, {}),
     ("LookingFrame", looking_frame, {**FREE, "deep": 0.35}), ("LookingFoot", looking_foot, {**FREE, "deep": 0.3}), ("Wing", wing, {"glow": True}),
+    ("WaterRibbon", ribbon, {"glow": True}), ("TurfFringe", turf_fringe, {"deep": 0.25}), ("Coping", coping, {"deep": 0.25}),
 ]
 
 out, *rest = sys.argv[sys.argv.index("--") + 1:]
@@ -633,6 +676,7 @@ print("GLB", out, round(Path(out).stat().st_size / 1e6, 2), "MB")
 if view:
     # 살펴볼 때만 본래의 크기로 되돌리고, 눕힌 것은 세운다.
     for o in made:
+        o.scale = (1, 1, 1)
         *far, flat = o["back"]
         o.data.transform(Matrix.Rotation(math.pi / 2 * flat, 4, "X") @ Matrix.Diagonal([*far, 1]))
     preview(view)

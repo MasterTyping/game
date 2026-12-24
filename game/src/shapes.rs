@@ -394,6 +394,12 @@ pub enum Shape {
     RailLane,
     SeedBowl,
     WindLeaf,
+    // `Drape`부터의 것과 한 파일에 담긴다. 크기도 `crystal.rs`에 있다.
+    /// 이무깃돌의 물줄기. 원점은 입이다.
+    WaterRibbon,
+    /// 잔디밭의 옆면에 늘어진 풀과 드러난 갓돌. 원점은 윗모서리고 +z가 바깥이다.
+    TurfFringe,
+    Coping,
 }
 
 const ALL: [Shape; 8] = [Shape::Box, Shape::Ball, Shape::Cylinder, Shape::Cone, Shape::Ring, Shape::Rock, Shape::Dab, Shape::Plate];
@@ -703,7 +709,7 @@ const CLOCKWORK: [(Shape, &str); 34] = [
     (Shape::SwingAxle, "SwingAxle"),
 ];
 
-const CONSERVATORY: [(Shape, &str); 24] = [
+pub const CONSERVATORY: [(Shape, &str); 24] = [
     (Shape::Drape, "Drape"),
     (Shape::CurtainRod, "CurtainRod"),
     (Shape::Tassel, "Tassel"),
@@ -757,6 +763,9 @@ const LATER: [(Shape, &str); 5] = [
     (Shape::SeedBowl, "SeedBowl"),
     (Shape::WindLeaf, "WindLeaf"),
 ];
+
+pub const TURF: [(Shape, &str); 3] = [(Shape::WaterRibbon, "WaterRibbon"), (Shape::TurfFringe, "TurfFringe"), (Shape::Coping, "Coping")];
+pub const CONSERVATORY_GLB: &[u8] = include_bytes!("../assets/dressing/conservatory.glb");
 
 pub fn build() -> Meshes {
     let mut vertices = vec![];
@@ -823,9 +832,11 @@ pub fn build() -> Meshes {
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/devices.glb"), &DEVICES));
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/courtyard.glb"), &COURTYARD));
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/dressing/clockwork.glb"), &CLOCKWORK));
-    ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/dressing/conservatory.glb"), &CONSERVATORY));
+    ranges.extend(load(&mut vertices, &mut textures, CONSERVATORY_GLB, &CONSERVATORY));
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/dressing/ruins.glb"), &RUINS));
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/devices.glb"), &LATER));
+    // 텍스처가 없는 파일이라 다시 읽어도 늘어나는 것이 없다.
+    ranges.extend(load(&mut vertices, &mut textures, CONSERVATORY_GLB, &TURF));
     Meshes { vertices, ranges, textures }
 }
 
@@ -960,9 +971,9 @@ mod tests {
     #[test]
     fn shapes_fit_the_unit_box_and_face_outward() {
         let Meshes { vertices, ranges, textures } = build();
-        assert_eq!(ranges.len(), Shape::WindLeaf as usize + 1);
+        assert_eq!(ranges.len(), Shape::Coping as usize + 1);
         assert!(vertices.iter().all(|v| (v.layer as usize) < textures.len()));
-        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).chain(GOTHIC).chain(FITTINGS).chain(DEVICES).chain(COURTYARD).chain(CLOCKWORK).chain(CONSERVATORY).chain(RUINS).chain(LATER).enumerate() {
+        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).chain(GOTHIC).chain(FITTINGS).chain(DEVICES).chain(COURTYARD).chain(CLOCKWORK).chain(CONSERVATORY).chain(RUINS).chain(LATER).chain(TURF).enumerate() {
             assert_eq!(shape as usize, ALL.len() + i);
             let part = &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize];
             assert!(!part.is_empty() && part.len() % 3 == 0);

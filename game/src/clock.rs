@@ -31,6 +31,9 @@ pub const THEME: Theme = Theme {
     green: false,
 };
 
+/// 보스 무대의 가운데. 무대의 장식은 여기서 재어 넓이가 바뀌어도 따라간다.
+const MID: f32 = (SPANS[STAGE][1] - SPANS[STAGE][0]) / 2.0;
+
 /// 벽시계: 방, 서쪽 끝에서 잰 자리, 지름, 초침이 도는 빠르기. 시계판 방에서는 벽 전체가 시계다.
 const FACES: [(usize, [f32; 3], f32, f32); 11] = [
     (YARD, [24.0, 15.2, -7.5], 9.0, 0.5),
@@ -43,7 +46,7 @@ const FACES: [(usize, [f32; 3], f32, f32); 11] = [
     (PENDULUM, [6.0, 10.0, -6.5], 5.0, 0.8),
     (PENDULUM, [101.0, 12.0, -6.5], 7.0, 0.5),
     (BELFRY, [15.0, 43.0, -7.5], 9.0, 0.6),
-    (STAGE, [13.0, 5.4, -6.5], 7.4, 1.0),
+    (STAGE, [MID, 5.4, -6.5], 7.4, 1.0),
 ];
 
 /// 벽에 붙어 도는 톱니의 줄: 방, 처음과 끝의 x, 낮은 쪽과 높은 쪽의 y, 벽의 z, 사이.
@@ -70,8 +73,8 @@ const DEEP_GEARS: [(usize, f32, f32, f32, usize); 8] = [
     (PENDULUM, 80.6, -1.5, 8.5, 1),
     (PENDULUM, 86.6, 3.8, 4.4, 2),
     (PENDULUM, 123.5, -2.5, 5.0, 0),
-    (STAGE, 6.0, -9.0, 5.0, 1),
-    (STAGE, 20.0, -9.0, 5.0, 0),
+    (STAGE, MID - 7.0, -9.0, 5.0, 1),
+    (STAGE, MID + 7.0, -9.0, 5.0, 0),
 ];
 
 /// 북쪽 벽에 기대선 괘종시계: 방, 바닥의 자리.
@@ -172,7 +175,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
         (BELT, [0.0, 34.0], 0.0, 11.6, -5.0),
         (BELT, [42.0, 70.0], 0.0, 11.6, -5.0),
         (BELT, [90.0, 118.0], 0.0, 11.6, -5.0),
-        (STAGE, [0.0, 26.0], 0.0, 9.3, -7.0),
+        (STAGE, [0.0, MID * 2.0], 0.0, 9.3, -7.0),
     ] {
         let (west, long) = (SPANS[room][0] + from + 0.5, to - from - 1.0);
         let row = |out: &mut Rig, shape, y, z, step: f32, half: Vec3, color| {
@@ -238,7 +241,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     belfry(&mut rig);
     // 째깍의 무대 바닥에 새긴 커다란 시계판
     // 하얀 탄과 위험 표시가 묻히지 않게 벽의 것보다 어둡다.
-    rig.turned(ClockDial, at(STAGE, [13.0, 0.0, 0.0]), Quat::from_rotation_x(-FRAC_PI_2), v(6.4, 6.4, 0.055), Vec3::splat(0.68));
+    rig.turned(ClockDial, at(STAGE, [MID, 0.0, 0.0]), Quat::from_rotation_x(-FRAC_PI_2), v(6.4, 6.4, 0.055), Vec3::splat(0.68));
 }
 
 /// 벽 너머로 솟은 시계탑들. 높이 오른 곳에서 보인다.
@@ -297,7 +300,7 @@ fn clutter(rig: &mut Rig) {
         (BELFRY, [44.0, 48.0, -6.6]),
         (BELFRY, [276.0, 0.0, 6.8]),
         (STAGE, [1.6, 0.0, 6.2]),
-        (STAGE, [24.4, 0.0, 6.2]),
+        (STAGE, [MID * 2.0 - 1.6, 0.0, 6.2]),
     ]
     .into_iter()
     .enumerate()
@@ -324,7 +327,7 @@ fn clutter(rig: &mut Rig) {
         (BELT, [12.0, 116.0], 28.6, -5.0, 14.0),
         (BELFRY, [4.0, 28.0], 3.0, -8.0, 11.0),
         (BELFRY, [4.0, 28.0], 25.0, -8.0, 11.0),
-        (STAGE, [3.0, 24.0], 2.6, -7.0, 20.0),
+        (STAGE, [3.0, MID * 2.0 - 2.0], 2.6, -7.0, MID * 2.0 - 6.0),
     ] {
         for i in 0..=((to - from) / step) as u32 {
             let [x, y, z] = at(room, [from + i as f32 * step, base, wall]).to_array();
@@ -390,7 +393,7 @@ fn belt(rig: &mut Rig, level: &Level) {
         let step = b.half.x * 2.0 / count;
         for i in 0..count as u32 {
             let x = b.center.x - b.half.x + (i as f32 + 0.5) * step;
-            rig.turned(BeltFrame, face.with_x(x) - Vec3::Z * 0.06, Quat::IDENTITY, Vec3::new(step / 2.0, 0.42, 0.24), Vec3::ONE);
+            rig.turned(BeltFrame, face.with_x(x) - Vec3::Z * 0.06, Quat::IDENTITY, Vec3::new(step / 2.0, 0.42, 0.15), Vec3::ONE);
         }
         // 벨트 위의 이음매. 발밑이 흐르는 쪽을 보여 준다.
         for i in 0..(b.half.x * 2.0 / 2.5) as u32 {

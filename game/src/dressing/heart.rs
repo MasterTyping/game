@@ -2,7 +2,7 @@ use glam::{Quat, Vec3, Vec3Swizzles, Vec4};
 use std::collections::HashSet;
 use std::f32::consts::FRAC_PI_2;
 
-use super::{Spot, Spots, gothic};
+use super::{Spot, Spots, alike, gothic};
 use crate::fx;
 use crate::forms::tinted;
 use crate::models::{hex, instance, prop, random};
@@ -96,7 +96,7 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots) {
     for s in &spots.roofs {
         if s.luck < 0.04 && s.high > 1.3 {
             lamp(out, s.at, s.spin(), (s.high / 2.05).min(0.9 + s.roll(2) * 0.3));
-        } else if s.luck < 0.065 && s.high > 1.1 {
+        } else if s.luck < 0.065 && s.high > 1.1 && !alike(out, Orrery, s.at) {
             prop(out, Orrery, s.at, s.spin(), (s.high / 1.75).min(0.8 + s.roll(2) * 0.4));
         }
     }
@@ -158,7 +158,7 @@ fn spread(out: &mut Vec<Instance>, ground: &[Spot]) {
         for &(aside, along, s) in &order {
             let swap = |[long, wide]: [i32; 2]| if along { [long, wide] } else { [wide, long] };
             let star = size == 0.0;
-            if aside > 5 || (star && stars.iter().any(|p| p.distance(s.at) < 24.0)) || !area(s.at, swap(half)).all(|c| free.contains(&c) && !row.contains(&c)) {
+            if aside > 5 || (star && stars.iter().any(|p| p.distance(s.at) < 24.0)) || !area(s.at, swap(half)).all(|c| free.contains(&c) && !row.contains(&c)) || (!star && alike(out, RugRolls, s.at)) {
                 continue;
             }
             area(s.at, swap(half)).for_each(|c| _ = free.remove(&c));
@@ -309,6 +309,9 @@ fn furnish(out: &mut Vec<Instance>, wall: &[Spot]) {
         // 넓은 자리를 잘게 쪼개지 않는다.
         let wide = fits.iter().map(|&k| table[k].0).max().unwrap_or(1);
         let fits: Vec<usize> = fits.into_iter().filter(|&k| low || table[k].0 + 2 >= wide).collect();
+        // 곁에 없는 큰 것으로 시작하는 무리가 먼저다.
+        let fresh: Vec<usize> = fits.iter().copied().filter(|&k| !alike(out, table[k].1[0].0, s.at)).collect();
+        let fits = if fresh.is_empty() { fits } else { fresh };
         let Some(&k) = fits.get((s.roll(6) * fits.len() as f32) as usize) else { break };
         let (width, items) = table[k];
         last = k;
@@ -322,6 +325,9 @@ fn furnish(out: &mut Vec<Instance>, wall: &[Spot]) {
                 continue;
             }
             let at = middle + s.turn() * Vec3::new(x * flip + (own(21) - 0.5) * 0.16, y, z);
+            if alike(out, shape, at) {
+                continue;
+            }
             put(out, shape, at, s.turn() * Quat::from_rotation_y((turn * flip + (own(22) - 0.5) * 16.0).to_radians()), size);
         }
         let rest = 1 + (s.roll(8) * 1.9) as usize + low as usize * 2;

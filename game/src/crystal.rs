@@ -2,7 +2,7 @@
 
 use glam::{Mat4, Quat, Vec3};
 use sim::boss::{Boss, Hazard, Prop, PropKind, RING_WIDTH};
-use sim::crystal::floor::{CURTAIN, FALLS, GLASS, MOON, RAIN, ROSE, SPANS, UNDER, YARD, at};
+use sim::crystal::floor::{CURTAIN, FALLS, GLASS, MOON, RAIN, ROSE, SPANS, STAGE, UNDER, YARD, at};
 use sim::crystal::{BITE, MIRROR_STOP, act, sweep};
 use sim::level::Level;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -11,7 +11,7 @@ use crate::dressing::gothic;
 use crate::fx;
 use crate::models::{Rig, Theme, hex, random};
 use crate::rooms::dress;
-use crate::render::{BRICK, CRYSTAL, GLOW, Instance, LUCENT, RUNNING, PLAIN, STONE};
+use crate::render::{BRICK, CRYSTAL, GLOW, Instance, LUCENT, PLAIN, STONE};
 use crate::shapes::Shape::{self, *};
 
 pub const THEME: Theme = Theme {
@@ -56,6 +56,9 @@ fn reach(shape: Shape) -> Vec3 {
         LookingFrame => [1.347, 2.285, 0.256],
         LookingFoot => [0.681, 0.361, 0.374],
         Wing => [0.460, 0.036, 0.460],
+        WaterRibbon => [0.150, 5.000, 0.335],
+        TurfFringe => [0.935, 0.559, 0.130],
+        Coping => [0.968, 0.429, 0.084],
         _ => unreachable!("온실의 부품이 아니다"),
     };
     Vec3::new(x, y, z)
@@ -68,7 +71,10 @@ pub fn piece(rig: &mut Rig, shape: Shape, at: Vec3, turn: Quat, size: Vec3, tint
 
 /// 바위를 쪼개고 자란 수정 무리.
 fn gems(rig: &mut Rig, at: Vec3, size: f32, seed: u32) {
-    piece(rig, Geode, at, Quat::from_rotation_y((random(seed) - 0.5) * 1.6), Vec3::splat(size * 1.1), hex(GEODES[seed as usize % 4]));
+    // 같은 무리라도 뒤집고 키를 달리해 되풀이로 보이지 않게 한다.
+    let own = random(at.x.abs() as u32 * 31 + at.y.abs() as u32 * 7 + seed);
+    let (flip, tall) = (if own < 0.5 { -1.0 } else { 1.0 }, 0.75 + (own * 7.0).fract() * 0.6);
+    piece(rig, Geode, at, Quat::from_rotation_y((random(seed) - 0.5) * 1.6), Vec3::new(flip, tall, 1.0) * size * 1.1, hex(GEODES[seed as usize % 4]));
     rig.out.last_mut().expect("방금 넣었다").form = LUCENT;
 }
 
@@ -110,14 +116,20 @@ fn kerbs(rig: &mut Rig, from: Vec3, to: Vec3) {
 
 const PANES: [u32; 3] = [0x3c9aa0, 0x4c78a0, 0xc08a48];
 const BLOOMS: [u32; 4] = [0x9c3048, 0x6e4c94, 0xb06a80, 0x7c2440];
-const WATER: u32 = 0x2f8c96;
+/// 물은 어두워야 과일과 수정 스위치보다 먼저 눈에 띄지 않는다.
+const WATER: u32 = 0x24646e;
 
 pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     dress(out, level, &THEME);
     let floor = level.floor.as_ref().expect("성의 층이다");
     let mut rig = Rig::new(out, Vec3::ZERO, Quat::IDENTITY);
+    // 북쪽 벽의 겉면에서 유리를 띄운 자리
+    let back = |room: usize| level.deep(room)[0] + 0.06;
     // 앞마당과 무대: 북쪽 벽의 유리창과 벽 너머의 유리 지붕
-    for (n, [left, right], z, top) in [(0, [0.0, 68.0], -7.94, 14.0), (1, [68.0, 108.0], -7.94, 14.0), (2, [150.5, 175.5], -6.94, 10.0)] {
+    for (n, room) in [YARD, STAGE].into_iter().enumerate() {
+        let [left, right] = SPANS[room];
+        let Some(wall) = gothic::north_wall(level, SPANS[room]) else { continue };
+        let (z, top) = (back(room), wall.center.y + wall.half.y);
         let wide = (right - left) / 2.0;
         let count = (wide * 2.0 / 7.0) as u32;
         for i in 0..count {
@@ -141,12 +153,15 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
             rig.material = PLAIN;
         }
     }
-    for i in 0..30 {
-        piece(&mut rig, Cresting, Vec3::new(1.8 + i as f32 * 3.6, 0.8, 8.4), Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
+    let [west, east] = SPANS[YARD];
+    let count = ((east - west) / 3.6).round();
+    let step = (east - west) / count;
+    for i in 0..count as u32 {
+        piece(&mut rig, Cresting, Vec3::new(west + (i as f32 + 0.5) * step, 0.8, level.deep(YARD)[1] + 0.4), Quat::IDENTITY, Vec3::new(step / 3.6, 1.0, 1.0), Vec3::ONE);
     }
     for (n, x) in [11.0, 27.5, 64.0, 78.0, 106.0].into_iter().enumerate() {
-        gems(&mut rig, at(YARD, x, 0.0, -7.2), 1.1, n as u32);
-        vine(&mut rig, at(YARD, x + 1.6, 13.0, -7.95), 6.0);
+        gems(&mut rig, at(YARD, x, 0.0, back(YARD) + 0.74), 1.1, n as u32);
+        vine(&mut rig, at(YARD, x + 1.6, 13.0, back(YARD) - 0.01), 6.0);
     }
 
     // 계단 폭포: 단마다 떨어지는 물과 양옆의 꽃
@@ -209,20 +224,21 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     }
 
     // 커튼 회랑: 두 층의 긴 창과 창마다 드리운 비단
-    for i in 0..15 {
+    let long = |room: usize| SPANS[room][1] - SPANS[room][0];
+    for i in 0..(long(CURTAIN) / 10.0) as usize {
         let x = 5.0 + i as f32 * 10.0;
         for (y, tall) in [(5.4, 4.4), (20.0, 7.0)] {
             // 문과 거친 벽과 높은 화단은 비켜 간다.
             if (130.0..140.0).contains(&x) || y > 10.0 && (58.0..72.0).contains(&x) || (x < 12.0 && y > 10.0) {
                 continue;
             }
-            window(&mut rig, at(CURTAIN, x, y, -4.94), [3.4, tall], PANES[i % 3]);
+            window(&mut rig, at(CURTAIN, x, y, back(CURTAIN)), [3.4, tall], PANES[i % 3]);
             let (top, long) = (y + tall / 2.0 + 1.6, tall + 2.3);
-            piece(&mut rig, CurtainRod, at(CURTAIN, x, top, -5.0), Quat::IDENTITY, Vec3::new(1.0, 1.0, 2.0), Vec3::ONE);
+            piece(&mut rig, CurtainRod, at(CURTAIN, x, top, back(CURTAIN) - 0.06), Quat::IDENTITY, Vec3::new(1.0, 1.0, 2.0), Vec3::ONE);
             for side in [1.0, -1.0] {
                 // 오른쪽 폭은 왼쪽을 뒤집은 것이다.
-                piece(&mut rig, Drape, at(CURTAIN, x - side * 2.45, top - long / 2.0, -4.72), Quat::IDENTITY, Vec3::new(side, long / 7.0, 1.0), hex(VELVET[i % 3]) * 3.4);
-                piece(&mut rig, Tassel, at(CURTAIN, x - side * 2.9, top - long * 0.72, -4.74), Quat::IDENTITY, Vec3::new(side, 1.0, 1.0), Vec3::ONE);
+                piece(&mut rig, Drape, at(CURTAIN, x - side * 2.45, top - long / 2.0, back(CURTAIN) + 0.22), Quat::IDENTITY, Vec3::new(side, long / 7.0, 1.0), hex(VELVET[i % 3]) * 3.4);
+                piece(&mut rig, Tassel, at(CURTAIN, x - side * 2.9, top - long * 0.72, back(CURTAIN) + 0.2), Quat::IDENTITY, Vec3::new(side, 1.0, 1.0), Vec3::ONE);
             }
         }
     }
@@ -230,11 +246,11 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     // 네 유리 갱: 높은 창과 벽을 오르는 꽃덩굴
     for (n, y) in [6.0, 17.5, 30.0, 42.5].into_iter().enumerate() {
         for (i, x) in [5.0, 12.5, 20.0, 36.0, 43.5, 51.0].into_iter().enumerate() {
-            window(&mut rig, at(GLASS, x, y, -4.94), [2.6, 5.6], PANES[(n + i) % 3]);
+            window(&mut rig, at(GLASS, x, y, back(GLASS)), [2.6, 5.6], PANES[(n + i) % 3]);
         }
         for x in [1.4, 54.6] {
             gems(&mut rig, at(GLASS, x, 0.0, -3.6 + n as f32 * 2.0), 1.0 + random(n as u32) * 0.8, n as u32);
-            vine(&mut rig, at(GLASS, x, y + 5.0, -4.95), 8.0);
+            vine(&mut rig, at(GLASS, x, y + 5.0, back(GLASS) - 0.01), 8.0);
         }
     }
     // 달과 해의 집: 바닥에 놓인 해와 달
@@ -253,12 +269,12 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
 
     // 바닥 밑의 바닥: 내려갈수록 창이 줄고 수정이 자란다.
     for (n, y) in [39.0, 33.0, 27.0, 21.0, 15.0, 9.0, 3.0].into_iter().enumerate() {
-        for i in 0..8 {
+        for i in 0..(long(UNDER) / 10.0) as usize {
             let x = 5.0 + i as f32 * 10.0;
             if n < 3 && (n > 0 || i > 0) {
-                window(&mut rig, at(UNDER, x, y - 0.4, -4.94), [3.0, 2.2], PANES[(n + i) % 3]);
+                window(&mut rig, at(UNDER, x, y - 0.4, back(UNDER)), [3.0, 2.2], PANES[(n + i) % 3]);
             } else if n >= 3 && (n < 6 || i != 7) && (n + i) % 2 == 0 {
-                gems(&mut rig, at(UNDER, x + 3.0, y - 2.9, -4.3), 0.5 + n as f32 * 0.14, (i + n) as u32);
+                gems(&mut rig, at(UNDER, x + 3.0, y - 2.9, back(UNDER) + 0.64), 0.5 + n as f32 * 0.14, (i + n) as u32);
             }
         }
     }
@@ -270,26 +286,29 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     }
 
     // 빗물 수로: 양옆의 물길과 벽을 타고 내리는 물, 스테인드글라스
-    for i in 0..12 {
+    let [_, edge] = level.deep(RAIN);
+    for i in 0..(long(RAIN) / 14.0) as usize {
         let x = 7.0 + i as f32 * 14.0;
         for side in [-1.0f32, 1.0] {
             let turn = Quat::from_rotation_y(if side > 0.0 { PI } else { 0.0 });
-            let mut wall = Rig::new(rig.out, at(RAIN, x, 6.4, side * 6.94), turn);
+            let mut wall = Rig::new(rig.out, at(RAIN, x, 6.4, side * (edge - 0.06)), turn);
             window(&mut wall, Vec3::NEG_Y * 0.4, [3.6, 4.6], PANES[i % 3]);
             piece(&mut wall, LionSpout, Vec3::new(5.0, -1.3, 0.0), Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
             wall.material = GLOW;
-            wall.turned(Cylinder, Vec3::new(5.0, -3.9, 0.6), Quat::IDENTITY, Vec3::new(0.24, 5.0, 0.16), hex(WATER));
-            // 가는 물줄기는 repaint가 물로 알아보지 못한다.
-            wall.out.last_mut().expect("방금 넣었다").form = RUNNING;
-            piece(&mut wall, Foam, Vec3::new(5.0, -6.4, 0.45), Quat::IDENTITY, Vec3::new(0.55, 0.7, 0.5), hex(0xe8f6f8));
+            // 입에서 바닥의 물길까지. 옆의 것과 갈래가 다르게 뒤집는다.
+            let flip = if (i as f32 + side) as i32 % 2 == 0 { 1.0 } else { -1.0 };
+            piece(&mut wall, WaterRibbon, Vec3::new(5.0, -1.36, 0.56), Quat::IDENTITY, Vec3::new(flip, 1.0, 1.0), hex(0x9cc4cc));
+            piece(&mut wall, Foam, Vec3::new(5.0, -6.4, 0.84), Quat::IDENTITY, Vec3::new(flip * 0.42, 0.45, 0.42), hex(0xc4dce0));
         }
     }
-    for [west, east] in [[0.0, 32.0], [35.0, 48.0], [51.0, 108.0], [111.0, 170.0]] {
+    // 구덩이에서 끊긴 바닥마다
+    for b in level.blocks.iter().filter(|b| b.look == sim::level::Look::Floor && (SPANS[RAIN][0]..SPANS[RAIN][1]).contains(&b.center.x)) {
+        let [west, east] = [-1.0, 1.0].map(|side| b.center.x + side * b.half.z - SPANS[RAIN][0]);
         for side in [-1.0, 1.0] {
             rig.material = GLOW;
-            rig.part(Box, at(RAIN, (west + east) / 2.0, 0.04, side * 6.4).to_array(), [east - west, 0.06, 1.0], WATER);
+            rig.part(Box, at(RAIN, (west + east) / 2.0, 0.04, side * (edge - 0.6)).to_array(), [east - west, 0.06, 1.0], WATER);
             rig.material = PLAIN;
-            kerbs(&mut rig, at(RAIN, west, 0.0, side * 5.8), at(RAIN, east, 0.0, side * 5.8));
+            kerbs(&mut rig, at(RAIN, west, 0.0, side * (edge - 1.2)), at(RAIN, east, 0.0, side * (edge - 1.2)));
         }
     }
 
@@ -309,8 +328,8 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
             bloom(&mut rig, at(ROSE, x + 4.0, 16.5 + random(i as u32 + 60) * 1.5, 5.4), -1.9, size * 0.8, 22.0, [0xb06a80, 0x9c3048][i % 2]);
         }
     }
-    for i in 0..11 {
-        window(&mut rig, at(ROSE, 9.0 + i as f32 * 14.8, 28.5, -6.94), [4.0, 6.0], PANES[i % 3]);
+    for i in 0..(long(ROSE) / 14.8) as usize {
+        window(&mut rig, at(ROSE, 9.0 + i as f32 * 14.8, 28.5, back(ROSE)), [4.0, 6.0], PANES[i % 3]);
     }
 
     // 반짝의 무대: 꽃무늬 바닥과 줄지어 선 거울
@@ -319,7 +338,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
         piece(&mut rig, RoseInlay, home, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
         for (x, size) in [(-5.4, 0.8), (0.0, 1.25), (5.4, 0.8)] {
             // 여왕이 세우는 거울과 헷갈리지 않게 벽의 거울은 어둡고 빛나지 않는다.
-            let at = home + Vec3::new(x, 1.0 + 2.6 * size, -6.65);
+            let at = home + Vec3::new(x, 1.0 + 2.6 * size, back(STAGE) + 0.29 - home.z);
             piece(&mut rig, LookingFrame, at, Quat::IDENTITY, Vec3::splat(1.2 * size), Vec3::ONE);
             rig.turned(Ball, at, Quat::IDENTITY, Vec3::new(2.4, 3.3, 0.3) * size, hex(0x4a5a74));
         }
@@ -489,6 +508,26 @@ pub fn omen(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
         for i in 0..8 {
             let turn = Quat::from_rotation_y(i as f32 * TAU / 8.0 + time * 5.0);
             rig.turned(Petal, turn * Vec3::X * (2.6 - near * 1.4), turn, Vec3::splat(0.3 + near * 0.3), hex(0xffa6d8));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 표가 모형의 본래 크기와 다르면 창에서 커튼이, 사자의 입에서 물이 어긋난다.
+    #[test]
+    fn the_table_holds_the_real_size_of_every_piece() {
+        let file = gltf::Gltf::from_slice(crate::shapes::CONSERVATORY_GLB).unwrap();
+        let parts = crate::shapes::CONSERVATORY.iter().chain(&crate::shapes::TURF);
+        assert_eq!(parts.clone().count(), file.nodes().count());
+        for (shape, name) in parts {
+            let node = file.nodes().find(|n| n.name() == Some(name)).unwrap();
+            let size = Vec3::from(node.transform().decomposed().2);
+            assert!((reach(*shape) - size).abs().max_element() < 0.0015, "{name} {size}");
+            let far = node.mesh().unwrap().primitives().map(|p| Vec3::from(p.bounding_box().max).max(-Vec3::from(p.bounding_box().min))).fold(Vec3::ZERO, Vec3::max);
+            assert!(far.cmplt(Vec3::splat(1.001)).all() && far.x > 0.999, "{name} {far}");
         }
     }
 }
