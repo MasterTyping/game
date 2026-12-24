@@ -1,4 +1,4 @@
-//! 뼈대와 동작. 동작은 `assets/animals.py`가 GLB에 담고, 여기서 캐릭터의 상태에 맞게 고르고 섞는다.
+//! 뼈대와 동작. 동작은 `assets/heroes.py`가 GLB에 담고, 여기서 캐릭터의 상태에 맞게 고르고 섞는다.
 
 use glam::{Mat3, Mat4, Quat, Vec2, Vec3};
 use gltf::animation::util::ReadOutputs;

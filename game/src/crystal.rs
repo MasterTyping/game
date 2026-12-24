@@ -414,14 +414,12 @@ pub fn omen(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
     }
     if let Some((from, vel, half, near)) = sweep(b) {
         // 물결이 나갈 줄과 가는 쪽. 줄의 폭은 물결이 맞는 폭과 같다.
-        let mut rig = Rig { material: GLOW, ..Rig::new(out, from, Quat::from_rotation_arc(Vec3::X, vel.normalize_or(Vec3::X))) };
-        rig.part(Box, [0.0, 0.04, 0.0], [RING_WIDTH * 2.0 * near, 0.03, half.length() * 2.0], 0xff3a2c);
+        fx::lane(out, from - vel.normalize_or(Vec3::X) * RING_WIDTH, vel, (RING_WIDTH * 2.0, half.length()), (hex(0xff3a2c), 0.9), near);
         for i in 0..5 {
-            let go = (time * 1.6).fract();
-            for side in [-1.0, 1.0] {
-                let turn = Quat::from_rotation_y(side * 0.7);
-                rig.turned(Box, Vec3::new(1.0 + go * 1.6, 0.05, (i as f32 - 2.0) * 2.6 + side * 0.26), turn, Vec3::new(0.75, 0.04, 0.16), hex(0xff8fd0));
-            }
+            // 나갈 쪽으로 미끄러지는 짧은 바람
+            let side = half.normalize_or(Vec3::Z) * (i as f32 - 2.0) * half.length() * 0.4;
+            let go = vel.normalize_or(Vec3::X) * (1.2 + (time * 1.6 + i as f32 * 0.3).fract() * 2.2);
+            fx::trail(out, (from + side + go).with_y(0.35), vel, (0.3, 1.8), (hex(0xff8fd0), 0.9), i * 40);
         }
     }
     // 휘는 꽃잎을 뿌리기 전에 발밑에서 반짝이가 모인다. 겹쳐서 할 때는 몸짓으로 알 수 없다.
