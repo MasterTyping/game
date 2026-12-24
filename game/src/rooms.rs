@@ -6,11 +6,11 @@ use glam::{Quat, Vec3};
 use sim::castle::{Blade, Drop};
 use sim::level::{Level, Look};
 
-use crate::fx;
+use crate::{devices, fx};
 use crate::garden::THEME;
 use crate::models::{Rig, Theme, guidepost, hex, instance, prop, random};
-use crate::render::{BUBBLE, ENERGY, GLOW, GRASS, Instance, PLAIN, STONE, WOOD};
-use crate::shapes::Shape::{Ball, Box, Bush, Cone, Cylinder, Flower, Gear, Pinwheel, Ring, Rock};
+use crate::render::{BUBBLE, ENERGY, GLOW, GRASS, Instance, PLAIN};
+use crate::shapes::Shape::{Armillary, Ball, BellEnamel, Box, Bush, CageLamp, CordChain, CordRope, Flower, LampGlass, LeadedPane, MillDrum, Pinwheel, Debris, Rock, Shaft, SongBell, WellBucket};
 
 const LEAVES: [u32; 3] = [0x4f9e3c, 0x5fae45, 0x3f8f58];
 const PETALS: [u32; 3] = [0xff8fb0, 0xf7f4ff, 0xffd84a];
@@ -66,61 +66,56 @@ pub fn dress(out: &mut Vec<Instance>, level: &Level, theme: &Theme) {
         let gap = |b: &sim::level::Block| b.center.y - b.half.y - e.home.y;
         let hangs = !level.blocks.iter().any(|b| ((e.home - b.center).abs() - b.half).max_element() < 1.0 && b.center.y < e.home.y);
         if let Some(ceiling) = level.blocks.iter().filter(under).map(gap).filter(|&g| g > 0.0).min_by(f32::total_cmp).filter(|_| hangs) {
-            let mut rig = Rig::new(out, e.home - Vec3::Y * 0.4, Quat::IDENTITY);
-            [-1.1, 1.1].into_iter().for_each(|x| rope(&mut rig, Vec3::X * x, ceiling + 0.4));
+            let foot = e.home - Vec3::Y * 0.4;
+            // 뒤에 안내판이 있으면 밧줄이 글자를 가르지 않게, 판 밑의 벽에서 뻗은 쇠막대에 건다.
+            let board = level.signs.iter().find(|s| s.across == Vec3::X && s.pos.z < foot.z && (s.pos.x - foot.x).abs() < 3.8 && (0.0..ceiling).contains(&(s.pos.y - foot.y)));
+            let hang = board.map_or(Vec3::Y * (ceiling + 0.4), |s| Vec3::Y * (s.pos.y - 1.9 - foot.y));
+            [-1.1, 1.1].into_iter().for_each(|x| devices::cord(out, CordRope, foot + Vec3::X * x, foot + hang + if board.is_some() { Vec3::ZERO } else { Vec3::X * x }, 1.2));
+            if let Some(s) = board {
+                let long = foot.z + 0.3 - s.pos.z + 1.0;
+                Rig::new(out, foot + hang + Vec3::Z * 0.3, Quat::from_rotation_x(-FRAC_PI_2)).part(Shaft, [0.0; 3], [0.22, long / 4.0, 0.22], 0xffffff);
+            }
         }
     }
 }
 
-/// 방울만 지나는 나무 격자.
+/// 방울만 지나는 유리벽의 쇠 창살. 유리는 `actors`가 나중에 끼운다.
 fn lattice(out: &mut Vec<Instance>, center: Vec3, half: Vec3) {
-    let mut rig = Rig { material: WOOD, ..Rig::new(out, center, Quat::IDENTITY) };
-    let side = half.x < half.z;
-    let long = if side { half.z } else { half.x };
-    if side {
-        rig.rot = Quat::from_rotation_y(FRAC_PI_2);
-    }
-    let posts = (long / 0.9) as u32;
-    for i in 0..=posts {
-        let x = -long + i as f32 * long * 2.0 / posts as f32;
-        rig.turned(Box, Vec3::X * x, Quat::IDENTITY, Vec3::new(0.12, half.y * 2.0, 0.12), hex(0xb98a5a));
-    }
-    for y in [-1.0, 0.0, 1.0] {
-        rig.turned(Box, Vec3::Y * y * (half.y - 0.08), Quat::IDENTITY, Vec3::new(long * 2.0, 0.14, 0.18), hex(0x8a5a34));
+    let mut rig = Rig::new(out, center, Quat::IDENTITY);
+    let (turn, [wide, tall, thick]) = devices::flat(half);
+    // 너머의 것을 살이 가리지 않게 창을 크게 낸다.
+    let cell = 4.5;
+    for (at, size) in devices::cells([wide, tall], [cell, cell]) {
+        rig.turned(LeadedPane, turn * at, turn, (size * cell / 2.0).with_z((thick / 0.2).clamp(1.0, 2.2)), Vec3::ONE);
     }
 }
 
 /// 방의 깊이만큼 긴 수차. `turn`은 돈 각도다.
 pub fn wheel(rig: &mut Rig, half: Vec3, turn: f32) {
-    rig.material = WOOD;
     let spin = Quat::from_rotation_z(turn);
-    for z in [-0.92, 0.0, 0.92] {
-        rig.turned(Gear, Vec3::Z * z * half.z, spin, Vec3::new(1.05, 1.05, 0.5), hex(0x8a5a34));
+    let count = half.z.round().max(1.0);
+    for i in 0..count as u32 {
+        let size = Vec3::new(half.x / 1.45, half.y / 1.45, half.z / count);
+        rig.turned(MillDrum, Vec3::Z * half.z * ((i as f32 * 2.0 + 1.0) / count - 1.0), spin, size, Vec3::ONE);
     }
-    for i in 0..8 {
-        let out = spin * Quat::from_rotation_z(i as f32 * TAU / 8.0);
-        rig.turned(Box, out * Vec3::Y * 1.0, out, Vec3::new(0.16, 0.95, half.z * 1.9), hex(if i % 2 == 0 { 0xc98f4e } else { 0xe0a868 }));
-    }
-    rig.turned(Cylinder, Vec3::ZERO, Quat::from_rotation_x(FRAC_PI_2), Vec3::new(0.5, half.z * 2.0, 0.5), hex(0x5d6b78));
 }
 
 /// 쏘는 종. 울리면 흔들리고 환해진다.
 pub fn bell(out: &mut Vec<Instance>, at: Vec3, on: bool, color: Vec3, time: f32) {
     let sway = if on { (time * 5.0).sin() * 0.25 } else { 0.0 };
-    let mut rig = Rig { material: GLOW, ..Rig::new(out, at + Vec3::Y * 0.7, Quat::from_rotation_z(sway)) };
-    let body = hex(if on { 0xfff6c8 } else { 0xf2b632 });
-    rig.turned(Ring, Vec3::Y * 0.12, Quat::from_rotation_x(FRAC_PI_2), Vec3::splat(0.4), body * 0.7);
-    rig.turned(Ball, Vec3::NEG_Y * 0.42, Quat::IDENTITY, Vec3::new(0.95, 0.95, 0.95), body);
-    rig.turned(Cylinder, Vec3::NEG_Y * 0.72, Quat::IDENTITY, Vec3::new(1.1, 0.6, 1.1), body);
-    rig.turned(Cylinder, Vec3::NEG_Y * 1.02, Quat::IDENTITY, Vec3::new(1.5, 0.2, 1.5), if on { Vec3::ONE } else { color });
-    rig.turned(Ball, Vec3::NEG_Y * 1.2, Quat::IDENTITY, Vec3::splat(0.36), hex(0x5a4030));
-    // 같은 색의 리본이 어느 문의 종인지 알려 준다.
-    for side in [-1.0, 1.0] {
-        rig.turned(Cone, Vec3::new(side * 0.32, 0.1, 0.1), Quat::from_rotation_z(side * FRAC_PI_2), Vec3::new(0.4, 0.5, 0.2), color);
+    let mut rig = Rig::new(out, at + Vec3::Y * 0.7, Quat::from_rotation_z(sway));
+    if on {
+        rig.material = GLOW;
+        rig.turned(SongBell, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::new(1.9, 1.8, 1.6));
+    } else {
+        rig.lucent(SongBell, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
     }
+    // 같은 색의 칠보가 어느 문의 종인지 알려 준다.
+    rig.material = GLOW;
+    rig.turned(BellEnamel, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, if on { Vec3::ONE } else { color });
 }
 
-/// 능력이 든 유리구슬. 막은 나중에 그리는 `orb_film`이 덮는다.
+/// 능력이 든 유리구슬. 놋쇠 천구의가 두르고, 막은 나중에 그리는 `orb_film`이 덮는다.
 pub fn orb(out: &mut Vec<Instance>, at: Vec3, time: f32) {
     let mut rig = Rig { material: GLOW, ..Rig::new(out, at, Quat::from_rotation_y(time * 1.6)) };
     for i in 0..18 {
@@ -128,6 +123,8 @@ pub fn orb(out: &mut Vec<Instance>, at: Vec3, time: f32) {
         let turn = Quat::from_rotation_y(far * TAU * 2.0);
         rig.turned(Ball, turn * Vec3::X * (0.15 + 0.4 * (far * PI).sin()) + Vec3::Y * (far - 0.5) * 1.1, turn, Vec3::new(0.12, 0.08, 0.26), hex([0xe8fbff, 0x9fe08a, 0xffe27a][i % 3]));
     }
+    rig.rot = Quat::from_rotation_y(time * 0.4);
+    rig.lucent(Armillary, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
 }
 
 pub fn orb_film(out: &mut Vec<Instance>, at: Vec3, time: f32) {
@@ -138,24 +135,18 @@ pub fn orb_film(out: &mut Vec<Instance>, at: Vec3, time: f32) {
 /// 가운데의 높은 못에 매달려 오가는 등불.
 pub fn lantern(out: &mut Vec<Instance>, blade: &Blade, at: Vec3) {
     let nail = blade.from.midpoint(blade.to) + Vec3::Y * 8.0;
-    let rope = nail - at;
-    Rig::new(out, at + rope / 2.0, Quat::from_rotation_arc(Vec3::Y, rope.normalize())).part(Cylinder, [0.0; 3], [0.09, rope.length(), 0.09], 0x4a3524);
-    lamp(out, at, Quat::from_rotation_arc(Vec3::Y, rope.normalize()), blade.radius);
+    let turn = Quat::from_rotation_arc(Vec3::Y, (nail - at).normalize());
+    let top = at + turn * Vec3::Y * blade.radius * 1.9;
+    devices::cord(out, CordChain, top, nail, 1.0);
+    lamp(out, at, turn, blade.radius);
 }
 
 fn lamp(out: &mut Vec<Instance>, at: Vec3, turn: Quat, radius: f32) {
+    let size = Vec3::splat(radius * 1.15);
     let mut rig = Rig { material: ENERGY, ..Rig::new(out, at, turn) };
-    rig.turned(Ball, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(radius * 1.6), hex(0xffc04a) * 1.5);
+    rig.turned(LampGlass, Vec3::ZERO, Quat::IDENTITY, size, hex(0xffc04a) * 1.5);
     rig.material = PLAIN;
-    let iron = hex(0x3a3548);
-    for y in [-0.72, 0.72] {
-        rig.turned(Cylinder, Vec3::Y * y * radius, Quat::IDENTITY, Vec3::new(1.3, 0.25, 1.3) * radius, iron);
-    }
-    rig.turned(Cone, Vec3::Y * radius * 1.05, Quat::IDENTITY, Vec3::new(1.4, 0.5, 1.4) * radius, iron);
-    for i in 0..4 {
-        let out = Quat::from_rotation_y(i as f32 * FRAC_PI_2 + 0.8);
-        rig.turned(Box, out * Vec3::X * radius * 0.78, out, Vec3::new(0.12, 1.5 * radius, 0.12), iron);
-    }
+    rig.turned(CageLamp, Vec3::ZERO, Quat::IDENTITY, size, Vec3::ONE);
 }
 
 /// 떨어지는 돌과 등불. 흔들릴 때부터 바닥에 떨어질 자리를 보여 준다.
@@ -178,24 +169,17 @@ pub fn drops(out: &mut Vec<Instance>, drops: &[Drop], tick: u32, t: f32, time: f
         if d.lamp {
             lamp(out, at, Quat::from_rotation_z(shake * 2.0), Drop::RADIUS);
         } else {
-            out.push(instance(Rock, at, Quat::from_rotation_y(time * 3.0), Vec3::splat(Drop::RADIUS * 2.2), hex(0xa58f7a).extend(1.0), STONE));
+            prop(out, Debris, at, Quat::from_rotation_y(time * 3.0), Drop::RADIUS * 2.2);
         }
     }
 }
 
 /// 두레박: 판자 밑의 통과 위로 뻗은 밧줄. 옆은 뛰어내릴 수 있게 비워 둔다.
 pub fn bucket(out: &mut Vec<Instance>, at: Vec3, half: Vec3) {
-    let mut rig = Rig { material: WOOD, ..Rig::new(out, at, Quat::IDENTITY) };
-    rig.turned(Cylinder, Vec3::NEG_Y * 1.0, Quat::IDENTITY, Vec3::new(half.x * 1.7, 1.5, half.z * 1.7), hex(0xa06a34));
-    for y in [-0.5, -1.4] {
-        rig.turned(Cylinder, Vec3::Y * y, Quat::IDENTITY, Vec3::new(half.x * 1.8, 0.2, half.z * 1.8), hex(0x5d6b78));
-    }
+    Rig::new(out, at, Quat::IDENTITY).turned(WellBucket, Vec3::ZERO, Quat::IDENTITY, Vec3::new(half.x * 1.8, 1.0, half.z * 1.8), Vec3::ONE);
     // 밧줄은 남쪽을 가리지 않게 북쪽 두 귀퉁이에만 맨다.
     for x in [-1.0, 1.0] {
-        rope(&mut rig, Vec3::new(x * half.x * 0.9, 0.0, -half.z * 0.9), 9.0);
+        let foot = at + Vec3::new(x * half.x * 0.9, 0.0, -half.z * 0.9);
+        devices::cord(out, CordRope, foot, foot + Vec3::Y * 9.0, 1.2);
     }
-}
-
-fn rope(rig: &mut Rig, foot: Vec3, long: f32) {
-    rig.turned(Cylinder, foot + Vec3::Y * long / 2.0, Quat::IDENTITY, Vec3::new(0.12, long, 0.12), hex(0xc9a468));
 }

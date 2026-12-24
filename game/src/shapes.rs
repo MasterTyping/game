@@ -60,19 +60,20 @@ pub enum Shape {
     Woodlog,
     /// 앞면이 +z를 보고, 원점은 양피지 한가운데다.
     SignBoard,
+    /// 앞뒤가 같은 판. 말뚝이 1.55 아래까지 내려간다.
     PriceTag,
     /// 물건을 놓는 면이 0.35, 바닥이 -0.5다.
     Stand,
     Banner,
     Coin,
     Key,
-    /// 원점은 바닥이고, 빈 고리의 중심은 높이 1.88, 안쪽 반지름은 0.37이다.
+    /// 원점은 바닥이고, 유리구슬이 놓이는 자리는 높이 1.88, 반지름은 0.36이다.
     SavePost,
     /// 원점은 기둥에 매인 자리다. 흰 천이라 게임에서 색을 입힌다.
     SaveFlag,
     /// 원점은 바닥이고 +x를 가리킨다.
     Guidepost,
-    /// 안쪽 반지름이 1.45인 고리.
+    /// 안쪽 반지름이 1.45인 돌 문틀. 원점은 고리의 한가운데고 바닥은 1.95 아래다.
     Portal,
     /// 보스의 몸. 저마다의 뼈대를 따르고, 눈과 손에 든 것은 게임이 뼈에 붙인다.
     Palang,
@@ -85,7 +86,12 @@ pub enum Shape {
     JekkakEmber,
     JekkakStaff,
     JekkakNib,
-    Queen,
+    Golem,
+    GolemHorn,
+    GolemCore,
+    /// 이펙트에 쓰는 푸른 결정과 금빛 결정. 한 변이 1인 상자를 채운다.
+    Splinter,
+    GoldSplinter,
     Thief,
     /// 도둑의 뼈대를 함께 쓴다.
     ThiefArmor,
@@ -150,7 +156,7 @@ pub enum Shape {
     BrokenColumn,
     VineCurtain,
     ToadstoolRing,
-    PicketFence,
+    IronFence,
     BeeHive,
     // 태엽 탑
     GearHeap,
@@ -194,15 +200,15 @@ pub enum Shape {
     KnightBust,
     GildedUrn,
     CrackedPillar,
-    CloudTuft,
-    StarMobile,
+    Rubble,
+    Orrery,
     ChainLamp,
     TreasureHeap,
     MirrorFrame,
     RugRolls,
-    MusicBox,
+    Reliquary,
     FloatingRocks,
-    ToyPile,
+    Relics,
     // 성의 고딕 건축. 원점은 벽의 겉면이고 +z가 앞이다. 자세한 것은 `assets/gothic.py`에 있다.
     Lancet,
     LancetGlass,
@@ -229,6 +235,181 @@ pub enum Shape {
     Ruin,
     Spire,
     Arcade,
+    // 함께 쓰는 가구의 나머지. `assets/props.py`가 `SignBoard`부터의 것과 한 파일에 담는다.
+    /// `Portal`과 같은 자리에 놓는 닫힌 문짝과, 문의 색을 입는 글자.
+    DoorLeaves,
+    Runes,
+    /// 뒷면이 z=0이고 앞으로 볼록하다.
+    Gem,
+    Star,
+    /// 반지름 2인 바람구멍.
+    Vent,
+    // 상점의 물건. 원점은 `Stand`와 같다.
+    Spyglass,
+    Basket,
+    Cake,
+    Boots,
+    // 층마다 함께 쓰는 장치와 발판. 원점과 크기는 `assets/devices.py`에 있다.
+    PlateStone,
+    PlateTracery,
+    PlateGem,
+    GateScreen,
+    GateEnamel,
+    GateStrap,
+    LiftEdge,
+    LiftCorner,
+    LiftWorks,
+    Foothold,
+    Footmark,
+    LeadedPane,
+    IceCrest,
+    MillDrum,
+    BlindDoor,
+    PadLeaf,
+    VineStem,
+    GemRound,
+    GemSpire,
+    GemBar,
+    GemBezel,
+    SongBoard,
+    SongBell,
+    BellEnamel,
+    Armillary,
+    Debris,
+    CageLamp,
+    LampGlass,
+    WellBucket,
+    CordRope,
+    CordChain,
+    HookRing,
+    RailTrack,
+    RailStop,
+    RailRod,
+    ThornClump,
+    IronCrate,
+    CrateEnamel,
+    /// 가운데가 원점인 먹구름 한 덩이. 1.8 x 1.4쯤이다.
+    Thunderhead,
+    // 정원과 안뜰의 기물. 크기와 원점은 `assets/courtyard.py`에 있다.
+    HedgeRow,
+    Bower,
+    Trail,
+    Bark,
+    Root,
+    Bough,
+    Crag,
+    Paver,
+    Setts,
+    GatePost,
+    Fountain,
+    Roundel,
+    TowerDial,
+    Pole,
+    Streamer,
+    Spears,
+    YardLamp,
+    Shaft,
+    Sail,
+    MillTower,
+    Vane,
+    Ribs,
+    Sacks,
+    Bale,
+    Awning,
+    Shelf,
+    Rug,
+    Litter,
+    Alcove,
+    // 태엽 탑의 건축과 기계. 제 크기로 나누어 담았으므로 쓸 때 곱한다. 크기는 `assets/dressing/clockwork.py`에 있다.
+    ClockDial,
+    DialMinute,
+    DialHour,
+    CogArched,
+    CogFine,
+    LongCase,
+    CaseBob,
+    RackBar,
+    RackHead,
+    Wainscot,
+    CopperDuct,
+    DuctEnd,
+    CopperTank,
+    CableSag,
+    ApronPost,
+    ApronArcade,
+    ApronWheels,
+    JoistEnd,
+    BrassNosing,
+    InlaidNote,
+    InlaidClef,
+    Parquet,
+    WovenRug,
+    DrumShaft,
+    DrumBand,
+    DrumPin,
+    DrumBracket,
+    BeltFrame,
+    GreatBell,
+    BellFrame,
+    SlopeRail,
+    RailPost,
+    SwingRod,
+    SwingAxle,
+    // 수정 온실의 지도에 놓는 것. 축마다 원점에서 가장 먼 거리가 1이다. 본래 크기는 `crystal.rs`에 있다.
+    Drape,
+    CurtainRod,
+    Tassel,
+    SunRelief,
+    MoonRelief,
+    RoseInlay,
+    LilyPads,
+    Kerb,
+    Jamb,
+    LionSpout,
+    Foam,
+    Geode,
+    Shard,
+    Climber,
+    GreatRose,
+    Briar,
+    WallTuft,
+    Fanlight,
+    FanlightGlass,
+    Cresting,
+    Bracket,
+    LookingFrame,
+    LookingFoot,
+    Wing,
+    // 심장과 옥좌의 석물과 쇠붙이. 원점과 크기는 `assets/dressing/ruins.py`에 있다.
+    Balustrade,
+    GemMount,
+    Cornice,
+    Isle,
+    Claw,
+    Turret,
+    Medallion,
+    Runner,
+    Pages,
+    Tapestry,
+    Candles,
+    Brazier,
+    FallenChandelier,
+    HighChair,
+    HighSeat,
+    Conduit,
+    Cog,
+    // `assets/devices.py`에 뒤늦게 더한 것
+    FootholdPlain,
+    FootholdMoss,
+    RailLane,
+    SeedBowl,
+    WindLeaf,
+    // `Drape`부터의 것과 한 파일에 담긴다. 크기도 `crystal.rs`에 있다.
+    /// 이무깃돌의 물줄기. 원점은 입이다.
+    WaterRibbon,
+    /// 잔디밭의 옆면에 늘어진 풀과 드러난 갓돌. 원점은 윗모서리고 +z가 바깥이다.
+    TurfFringe,
+    Coping,
 }
 
 const ALL: [Shape; 8] = [Shape::Box, Shape::Ball, Shape::Cylinder, Shape::Cone, Shape::Ring, Shape::Rock, Shape::Dab, Shape::Plate];
@@ -257,7 +438,18 @@ const PROPS: [(Shape, &str); 10] = [
     (Shape::Guidepost, "Guidepost"),
     (Shape::Portal, "Portal"),
 ];
-const ACTORS: [(Shape, &str, &[u8]); 17] = [
+const FITTINGS: [(Shape, &str); 9] = [
+    (Shape::DoorLeaves, "DoorLeaves"),
+    (Shape::Runes, "Runes"),
+    (Shape::Gem, "Gem"),
+    (Shape::Star, "Star"),
+    (Shape::Vent, "Vent"),
+    (Shape::Spyglass, "Spyglass"),
+    (Shape::Basket, "Basket"),
+    (Shape::Cake, "Cake"),
+    (Shape::Boots, "Boots"),
+];
+const ACTORS: [(Shape, &str, &[u8]); 21] = [
     (Shape::Palang, "Palang", PALANG),
     (Shape::PalangFace, "PalangFace", PALANG),
     (Shape::PalangEyes, "PalangEyes", PALANG),
@@ -268,7 +460,11 @@ const ACTORS: [(Shape, &str, &[u8]); 17] = [
     (Shape::JekkakEmber, "JekkakEmber", JEKKAK),
     (Shape::JekkakStaff, "JekkakStaff", JEKKAK),
     (Shape::JekkakNib, "JekkakNib", JEKKAK),
-    (Shape::Queen, "Queen", QUEEN),
+    (Shape::Golem, "Golem", GOLEM),
+    (Shape::GolemHorn, "GolemHorn", GOLEM),
+    (Shape::GolemCore, "GolemCore", GOLEM),
+    (Shape::Splinter, "Splinter", GOLEM),
+    (Shape::GoldSplinter, "GoldSplinter", GOLEM),
     (Shape::Thief, "Thief", THIEF),
     (Shape::ThiefArmor, "ThiefArmor", THIEF),
     (Shape::Cloud, "Cloud", CLOUD),
@@ -278,7 +474,7 @@ const ACTORS: [(Shape, &str, &[u8]); 17] = [
 ];
 pub const PALANG: &[u8] = include_bytes!("../assets/palang.glb");
 pub const JEKKAK: &[u8] = include_bytes!("../assets/jekkak.glb");
-pub const QUEEN: &[u8] = include_bytes!("../assets/queen.glb");
+pub const GOLEM: &[u8] = include_bytes!("../assets/golem.glb");
 pub const THIEF: &[u8] = include_bytes!("../assets/thief.glb");
 pub const CLOUD: &[u8] = include_bytes!("../assets/cloud.glb");
 pub const ARI: &[u8] = include_bytes!("../assets/ari.glb");
@@ -335,7 +531,7 @@ pub const DRESSING: [Kit; 4] = [
         (Shape::BrokenColumn, "BrokenColumn"),
         (Shape::VineCurtain, "VineCurtain"),
         (Shape::ToadstoolRing, "ToadstoolRing"),
-        (Shape::PicketFence, "PicketFence"),
+        (Shape::IronFence, "IronFence"),
         (Shape::BeeHive, "BeeHive"),
     ]),
     (include_bytes!("../assets/dressing/clock.glb"), [
@@ -382,15 +578,15 @@ pub const DRESSING: [Kit; 4] = [
         (Shape::KnightBust, "KnightBust"),
         (Shape::GildedUrn, "GildedUrn"),
         (Shape::CrackedPillar, "CrackedPillar"),
-        (Shape::CloudTuft, "CloudTuft"),
-        (Shape::StarMobile, "StarMobile"),
+        (Shape::Rubble, "Rubble"),
+        (Shape::Orrery, "Orrery"),
         (Shape::ChainLamp, "ChainLamp"),
         (Shape::TreasureHeap, "TreasureHeap"),
         (Shape::MirrorFrame, "MirrorFrame"),
         (Shape::RugRolls, "RugRolls"),
-        (Shape::MusicBox, "MusicBox"),
+        (Shape::Reliquary, "Reliquary"),
         (Shape::FloatingRocks, "FloatingRocks"),
-        (Shape::ToyPile, "ToyPile"),
+        (Shape::Relics, "Relics"),
     ]),
 ];
 
@@ -421,6 +617,174 @@ const GOTHIC: [(Shape, &str); 25] = [
     (Shape::Spire, "Spire"),
     (Shape::Arcade, "Arcade"),
 ];
+const COURTYARD: [(Shape, &str); 29] = [
+    (Shape::HedgeRow, "HedgeRow"),
+    (Shape::Bower, "Bower"),
+    (Shape::Trail, "Trail"),
+    (Shape::Bark, "Bark"),
+    (Shape::Root, "Root"),
+    (Shape::Bough, "Bough"),
+    (Shape::Crag, "Crag"),
+    (Shape::Paver, "Paver"),
+    (Shape::Setts, "Setts"),
+    (Shape::GatePost, "GatePost"),
+    (Shape::Fountain, "Fountain"),
+    (Shape::Roundel, "Roundel"),
+    (Shape::TowerDial, "TowerDial"),
+    (Shape::Pole, "Pole"),
+    (Shape::Streamer, "Streamer"),
+    (Shape::Spears, "Spears"),
+    (Shape::YardLamp, "YardLamp"),
+    (Shape::Shaft, "Shaft"),
+    (Shape::Sail, "Sail"),
+    (Shape::MillTower, "MillTower"),
+    (Shape::Vane, "Vane"),
+    (Shape::Ribs, "Ribs"),
+    (Shape::Sacks, "Sacks"),
+    (Shape::Bale, "Bale"),
+    (Shape::Awning, "Awning"),
+    (Shape::Shelf, "Shelf"),
+    (Shape::Rug, "Rug"),
+    (Shape::Litter, "Litter"),
+    (Shape::Alcove, "Alcove"),
+];
+
+const DEVICES: [(Shape, &str); 39] = [
+    (Shape::PlateStone, "PlateStone"),
+    (Shape::PlateTracery, "PlateTracery"),
+    (Shape::PlateGem, "PlateGem"),
+    (Shape::GateScreen, "GateScreen"),
+    (Shape::GateEnamel, "GateEnamel"),
+    (Shape::GateStrap, "GateStrap"),
+    (Shape::LiftEdge, "LiftEdge"),
+    (Shape::LiftCorner, "LiftCorner"),
+    (Shape::LiftWorks, "LiftWorks"),
+    (Shape::Foothold, "Foothold"),
+    (Shape::Footmark, "Footmark"),
+    (Shape::LeadedPane, "LeadedPane"),
+    (Shape::IceCrest, "IceCrest"),
+    (Shape::MillDrum, "MillDrum"),
+    (Shape::BlindDoor, "BlindDoor"),
+    (Shape::PadLeaf, "PadLeaf"),
+    (Shape::VineStem, "VineStem"),
+    (Shape::GemRound, "GemRound"),
+    (Shape::GemSpire, "GemSpire"),
+    (Shape::GemBar, "GemBar"),
+    (Shape::GemBezel, "GemBezel"),
+    (Shape::SongBoard, "SongBoard"),
+    (Shape::SongBell, "SongBell"),
+    (Shape::BellEnamel, "BellEnamel"),
+    (Shape::Armillary, "Armillary"),
+    (Shape::Debris, "Debris"),
+    (Shape::CageLamp, "CageLamp"),
+    (Shape::LampGlass, "LampGlass"),
+    (Shape::WellBucket, "WellBucket"),
+    (Shape::CordRope, "CordRope"),
+    (Shape::CordChain, "CordChain"),
+    (Shape::HookRing, "HookRing"),
+    (Shape::RailTrack, "RailTrack"),
+    (Shape::RailStop, "RailStop"),
+    (Shape::RailRod, "RailRod"),
+    (Shape::ThornClump, "ThornClump"),
+    (Shape::IronCrate, "IronCrate"),
+    (Shape::CrateEnamel, "CrateEnamel"),
+    (Shape::Thunderhead, "Thunderhead"),
+];
+
+const CLOCKWORK: [(Shape, &str); 34] = [
+    (Shape::ClockDial, "ClockDial"),
+    (Shape::DialMinute, "DialMinute"),
+    (Shape::DialHour, "DialHour"),
+    (Shape::CogArched, "CogArched"),
+    (Shape::CogFine, "CogFine"),
+    (Shape::LongCase, "LongCase"),
+    (Shape::CaseBob, "CaseBob"),
+    (Shape::RackBar, "RackBar"),
+    (Shape::RackHead, "RackHead"),
+    (Shape::Wainscot, "Wainscot"),
+    (Shape::CopperDuct, "CopperDuct"),
+    (Shape::DuctEnd, "DuctEnd"),
+    (Shape::CopperTank, "CopperTank"),
+    (Shape::CableSag, "CableSag"),
+    (Shape::ApronPost, "ApronPost"),
+    (Shape::ApronArcade, "ApronArcade"),
+    (Shape::ApronWheels, "ApronWheels"),
+    (Shape::JoistEnd, "JoistEnd"),
+    (Shape::BrassNosing, "BrassNosing"),
+    (Shape::InlaidNote, "InlaidNote"),
+    (Shape::InlaidClef, "InlaidClef"),
+    (Shape::Parquet, "Parquet"),
+    (Shape::WovenRug, "WovenRug"),
+    (Shape::DrumShaft, "DrumShaft"),
+    (Shape::DrumBand, "DrumBand"),
+    (Shape::DrumPin, "DrumPin"),
+    (Shape::DrumBracket, "DrumBracket"),
+    (Shape::BeltFrame, "BeltFrame"),
+    (Shape::GreatBell, "GreatBell"),
+    (Shape::BellFrame, "BellFrame"),
+    (Shape::SlopeRail, "SlopeRail"),
+    (Shape::RailPost, "RailPost"),
+    (Shape::SwingRod, "SwingRod"),
+    (Shape::SwingAxle, "SwingAxle"),
+];
+
+pub const CONSERVATORY: [(Shape, &str); 24] = [
+    (Shape::Drape, "Drape"),
+    (Shape::CurtainRod, "CurtainRod"),
+    (Shape::Tassel, "Tassel"),
+    (Shape::SunRelief, "SunRelief"),
+    (Shape::MoonRelief, "MoonRelief"),
+    (Shape::RoseInlay, "RoseInlay"),
+    (Shape::LilyPads, "LilyPads"),
+    (Shape::Kerb, "Kerb"),
+    (Shape::Jamb, "Jamb"),
+    (Shape::LionSpout, "LionSpout"),
+    (Shape::Foam, "Foam"),
+    (Shape::Geode, "Geode"),
+    (Shape::Shard, "Shard"),
+    (Shape::Climber, "Climber"),
+    (Shape::GreatRose, "GreatRose"),
+    (Shape::Briar, "Briar"),
+    (Shape::WallTuft, "WallTuft"),
+    (Shape::Fanlight, "Fanlight"),
+    (Shape::FanlightGlass, "FanlightGlass"),
+    (Shape::Cresting, "Cresting"),
+    (Shape::Bracket, "Bracket"),
+    (Shape::LookingFrame, "LookingFrame"),
+    (Shape::LookingFoot, "LookingFoot"),
+    (Shape::Wing, "Wing"),
+];
+
+const RUINS: [(Shape, &str); 17] = [
+    (Shape::Balustrade, "Balustrade"),
+    (Shape::GemMount, "GemMount"),
+    (Shape::Cornice, "Cornice"),
+    (Shape::Isle, "Isle"),
+    (Shape::Claw, "Claw"),
+    (Shape::Turret, "Turret"),
+    (Shape::Medallion, "Medallion"),
+    (Shape::Runner, "Runner"),
+    (Shape::Pages, "Pages"),
+    (Shape::Tapestry, "Tapestry"),
+    (Shape::Candles, "Candles"),
+    (Shape::Brazier, "Brazier"),
+    (Shape::FallenChandelier, "FallenChandelier"),
+    (Shape::HighChair, "HighChair"),
+    (Shape::HighSeat, "HighSeat"),
+    (Shape::Conduit, "Conduit"),
+    (Shape::Cog, "Cog"),
+];
+
+const LATER: [(Shape, &str); 5] = [
+    (Shape::FootholdPlain, "FootholdPlain"),
+    (Shape::FootholdMoss, "FootholdMoss"),
+    (Shape::RailLane, "RailLane"),
+    (Shape::SeedBowl, "SeedBowl"),
+    (Shape::WindLeaf, "WindLeaf"),
+];
+
+pub const TURF: [(Shape, &str); 3] = [(Shape::WaterRibbon, "WaterRibbon"), (Shape::TurfFringe, "TurfFringe"), (Shape::Coping, "Coping")];
+pub const CONSERVATORY_GLB: &[u8] = include_bytes!("../assets/dressing/conservatory.glb");
 
 pub fn build() -> Meshes {
     let mut vertices = vec![];
@@ -468,7 +832,10 @@ pub fn build() -> Meshes {
         ranges.extend(load(&mut vertices, &mut textures, glb, &[(shape, name)]));
     }
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/fab/camp.glb"), &CAMP));
-    ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/props.glb"), &PROPS));
+    // 한 번에 읽어야 텍스처를 한 장만 담는다. 뒤의 것은 `Shape`의 끝에 온다.
+    let mut props = load(&mut vertices, &mut textures, include_bytes!("../assets/props.glb"), &[&PROPS[..], &FITTINGS].concat());
+    let fittings = props.split_off(PROPS.len());
+    ranges.extend(props);
     for (shape, name, glb) in ACTORS {
         ranges.extend(load(&mut vertices, &mut textures, glb, &[(shape, name)]));
     }
@@ -480,6 +847,15 @@ pub fn build() -> Meshes {
         ranges.extend(load(&mut vertices, &mut textures, glb, parts));
     }
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/gothic.glb"), &GOTHIC));
+    ranges.extend(fittings);
+    ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/devices.glb"), &DEVICES));
+    ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/courtyard.glb"), &COURTYARD));
+    ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/dressing/clockwork.glb"), &CLOCKWORK));
+    ranges.extend(load(&mut vertices, &mut textures, CONSERVATORY_GLB, &CONSERVATORY));
+    ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/dressing/ruins.glb"), &RUINS));
+    ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/devices.glb"), &LATER));
+    // 텍스처가 없는 파일이라 다시 읽어도 늘어나는 것이 없다.
+    ranges.extend(load(&mut vertices, &mut textures, CONSERVATORY_GLB, &TURF));
     textures.extend(film(include_bytes!("../assets/fire.jpg")));
     Meshes { vertices, ranges, textures }
 }
@@ -633,17 +1009,17 @@ mod tests {
     #[test]
     fn shapes_fit_the_unit_box_and_face_outward() {
         let Meshes { vertices, ranges, textures } = build();
-        assert_eq!(ranges.len(), Shape::Arcade as usize + 1);
+        assert_eq!(ranges.len(), Shape::Coping as usize + 1);
         assert!(vertices.iter().all(|v| (v.layer as usize) < textures.len()));
-        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).chain(GOTHIC).enumerate() {
+        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).chain(GOTHIC).chain(FITTINGS).chain(DEVICES).chain(COURTYARD).chain(CLOCKWORK).chain(CONSERVATORY).chain(RUINS).chain(LATER).chain(TURF).enumerate() {
             assert_eq!(shape as usize, ALL.len() + i);
             let part = &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize];
             assert!(!part.is_empty() && part.len() % 3 == 0);
             // 단위나 축이 틀리면 크기를 벗어난다.
-            let reach = if shape >= Shape::OakTree { 7.0 } else if matches!(shape, Shape::SignBoard | Shape::Banner) { 3.6 } else if matches!(shape, Shape::Palang | Shape::Jekkak) { 3.0 } else { 2.5 };
+            let reach = if shape == Shape::HighSeat { 10.0 } else if shape >= Shape::OakTree { 7.0 } else if matches!(shape, Shape::SignBoard | Shape::Banner | Shape::SavePost | Shape::Portal) { 3.6 } else if matches!(shape, Shape::Palang | Shape::Jekkak | Shape::GolemHorn) { 3.0 } else { 2.5 };
             assert!(part.iter().all(|v| v.position.abs().max_element() < reach && (v.normal.length() - 1.0).abs() < 1e-2));
-            // 소품은 재질 색만 쓴다. 째깍의 옷에는 원단이 있고, 아리 공주의 얼굴은 텍스처에 눈꺼풀과 입속을 색으로 덧댄 것이다.
-            assert!(matches!(shape, Shape::Jekkak | Shape::Ari | Shape::AriHead) || shape >= Shape::OakTree || part.iter().all(|v| (v.layer > 0) == (shape < Shape::SignBoard)), "{shape:?} 텍스처");
+            // 보스와 적은 재질 색만 쓴다. 째깍의 옷에는 원단이 있고, 아리 공주의 얼굴은 텍스처에 눈꺼풀과 입속을 색으로 덧댄 것이다.
+            assert!(matches!(shape, Shape::Jekkak | Shape::Ari | Shape::AriHead) || shape >= Shape::OakTree || part.iter().all(|v| (v.layer > 0) == (shape < Shape::Palang)), "{shape:?} 텍스처");
         }
         for (shape, range) in ALL.iter().zip(ranges) {
             assert!(!range.is_empty() && range.len() % 3 == 0);

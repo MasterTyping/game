@@ -10,7 +10,7 @@ use sim::castle::Place;
 use crate::models::{Rig, glare};
 use crate::render::{GLOW, Instance, PLAIN};
 use crate::shapes::{self, Shape};
-use crate::{ari, jekkak, palang, queen, thief};
+use crate::{ari, golem, jekkak, palang, thief};
 
 /// 모형의 원점에서 잰 관절. 모든 관절의 축은 모형의 축과 같아서, 회전을 모형의 x, y, z로 적으면 된다.
 pub struct Bones {
@@ -284,20 +284,20 @@ pub struct Sway {
 pub enum Role {
     Palang,
     Jekkak,
-    Queen,
+    Golem,
     Thief,
     Cloud,
     Ari,
 }
 
-const ROLES: [Role; 6] = [Role::Palang, Role::Jekkak, Role::Queen, Role::Thief, Role::Cloud, Role::Ari];
+const ROLES: [Role; 6] = [Role::Palang, Role::Jekkak, Role::Golem, Role::Thief, Role::Cloud, Role::Ari];
 
 impl Role {
     pub fn of(b: &Boss) -> Self {
         match b.kind {
             Place::Garden => Role::Palang,
             Place::Clock => Role::Jekkak,
-            Place::Crystal => Role::Queen,
+            Place::Crystal => Role::Golem,
             Place::Throne => Role::Ari,
             // 두건이 벗겨지면 꼬마 구름이다.
             _ if b.act >= 20 => Role::Cloud,
@@ -309,7 +309,7 @@ impl Role {
         match self {
             Role::Palang => shapes::PALANG,
             Role::Jekkak => shapes::JEKKAK,
-            Role::Queen => shapes::QUEEN,
+            Role::Golem => shapes::GOLEM,
             Role::Thief => shapes::THIEF,
             Role::Cloud => shapes::CLOUD,
             Role::Ari => shapes::ARI,
@@ -320,7 +320,7 @@ impl Role {
         match self {
             Role::Palang => palang::SWAYS,
             Role::Jekkak => jekkak::SWAYS,
-            Role::Queen => queen::SWAYS,
+            Role::Golem => golem::SWAYS,
             Role::Thief => thief::SWAYS,
             Role::Cloud => thief::CLOUD_SWAYS,
             Role::Ari => ari::SWAYS,
@@ -331,7 +331,7 @@ impl Role {
         match self {
             Role::Palang => palang::pose(b, m, h),
             Role::Jekkak => jekkak::pose(b, m, h),
-            Role::Queen => queen::pose(b, m, h),
+            Role::Golem => golem::pose(b, m, h),
             Role::Thief => thief::pose(b, m, h),
             Role::Cloud => thief::cloud(b, m, h),
             Role::Ari => ari::pose(b, m, h),
@@ -342,7 +342,7 @@ impl Role {
         match self {
             Role::Palang => palang::draw(s, b, look, time),
             Role::Jekkak => jekkak::draw(s, b, look, time),
-            Role::Queen => queen::draw(s, b, look, time),
+            Role::Golem => golem::draw(s, b, look, time),
             Role::Thief => thief::draw(s, b, look, time),
             Role::Cloud => thief::draw_cloud(s, b, look, time),
             Role::Ari => ari::draw(s, b, look, time),
@@ -369,7 +369,7 @@ impl Troupe {
         (hands.pose, hands.rates)
     }
 
-    /// 규칙이 움직이지 않는 보스. 가짜 여왕과 안뜰에 놀러 온 친구들이다. 친구의 `awake`는 웃지 않고 털어놓는 중이라는 뜻이다.
+    /// 규칙이 움직이지 않는 보스. 가짜 골렘과 안뜰에 놀러 온 친구들이다. 친구의 `awake`는 웃지 않고 털어놓는 중이라는 뜻이다.
     pub fn still(&self, s: &mut Stage, b: &Boss, at: Vec3, clock: f32) {
         let role = Role::of(b);
         let mut m = Moves { clock, since: clock, guest: b.max <= 0.0, talk: b.max <= 0.0 && b.awake, yaw: yaw(b.facing), ..Default::default() };
@@ -637,8 +637,9 @@ mod tests {
     }
 
     #[test]
-    fn queen_moves_smoothly() {
-        smooth(Place::Crystal, 0..12, 0.7);
+    fn golem_moves_smoothly() {
+        // 팔꿈치가 몸에서 멀어, 돌기 시작할 때 멀리 간다.
+        smooth(Place::Crystal, 0..12, 0.9);
     }
 
     #[test]
@@ -657,7 +658,7 @@ mod tests {
     fn skins_follow_the_bones() {
         let Meshes { vertices, ranges, .. } = build();
         let troupe = Troupe::load();
-        for (role, shape) in [(Role::Palang, Shape::Palang), (Role::Palang, Shape::PalangFace), (Role::Palang, Shape::PalangEyes), (Role::Palang, Shape::PalangLids), (Role::Jekkak, Shape::Jekkak), (Role::Jekkak, Shape::JekkakFace), (Role::Jekkak, Shape::JekkakEyes), (Role::Jekkak, Shape::JekkakEmber), (Role::Queen, Shape::Queen), (Role::Thief, Shape::Thief), (Role::Thief, Shape::ThiefArmor), (Role::Cloud, Shape::Cloud), (Role::Ari, Shape::Ari), (Role::Ari, Shape::AriHead), (Role::Ari, Shape::AriArms)] {
+        for (role, shape) in [(Role::Palang, Shape::Palang), (Role::Palang, Shape::PalangFace), (Role::Palang, Shape::PalangEyes), (Role::Palang, Shape::PalangLids), (Role::Jekkak, Shape::Jekkak), (Role::Jekkak, Shape::JekkakFace), (Role::Jekkak, Shape::JekkakEyes), (Role::Jekkak, Shape::JekkakEmber), (Role::Golem, Shape::Golem), (Role::Golem, Shape::GolemHorn), (Role::Golem, Shape::GolemCore), (Role::Thief, Shape::Thief), (Role::Thief, Shape::ThiefArmor), (Role::Cloud, Shape::Cloud), (Role::Ari, Shape::Ari), (Role::Ari, Shape::AriHead), (Role::Ari, Shape::AriArms)] {
             let count = troupe.of(role).names.len();
             for vertex in &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize] {
                 assert!(vertex.joints.iter().all(|&j| usize::from(j) < count), "{shape:?}");

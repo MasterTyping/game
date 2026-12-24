@@ -40,13 +40,19 @@ const RUNE = 18u;
 // GLOW의 form. 지도가 단색 판으로 놓은 물과 유리창에 결을 준다.
 const RUNNING = 1u;
 const GLAZED = 2u;
-// PLAIN의 form. 꽃이 핀 나무.
+// PLAIN의 form. 단풍이 든 나무.
 const BLOSSOM = 3u;
 const CLEAR = 4u;
 const EYES = 5u;
 // PLAIN의 form. 어느 벽 앞에서나 읽히게 제 빛을 조금 내는 동전과 팻말.
 const LUCENT = 6u;
+// CRYSTAL의 form. 대시로 깨는 얼음.
+const FROZEN = 1u;
+// 골렘의 수정. 빛 띠가 조각에 붙어 다닌다.
+const FACET = 2u;
 const BOARD = 7u;
+// 눈에 가까워지면 빛나는 속까지 통째로 비우는 저장 등불.
+const WHOLE = 8u;
 const PLATE = 4u;
 const SPRITE = 19u;
 const FIN = 20u;
@@ -751,9 +757,11 @@ fn terrain(in: Varying, s: Surface, normal: vec3f) -> Ground {
         let odd = abs((cell.x + cell.y) % 2.0);
         // 넓은 얼룩으로 마른 풀과 짙은 풀이 섞인다.
         let tone = mix(vec3f(0.68, 0.77, 0.80), vec3f(1.12, 1.03, 0.88), stain(s.world, 6.5));
+        // 넓은 잔디밭은 십여 미터마다 이끼 낀 곳과 밟혀 바랜 곳으로 갈린다.
+        let field = mix(vec3f(0.74, 0.86, 0.84), vec3f(1.20, 1.04, 0.80), stain(s.world + 90.0, 19.0));
         // 짙은 포기는 풀잎 모양을 따라 가장자리가 갈라진다.
         let clump = smoothstep(0.40, 0.62, stain(s.world + 40.0, 2.1) + (blades.g - 0.62) * 1.3);
-        g.base = grass * tone * mix(vec3f(0.82, 0.90, 0.88), vec3f(1.05, 1.02, 0.99), clump) * (0.96 + 0.07 * odd);
+        g.base = grass * tone * field * mix(vec3f(0.82, 0.90, 0.88), vec3f(1.05, 1.02, 0.99), clump) * (0.96 + 0.07 * odd);
         g.gloss = 0.05;
         return g;
     }
@@ -837,7 +845,7 @@ fn water(in: Varying, normal: vec3f, view: vec3f) -> vec3f {
     let web = abs(noise(drift * vec3f(1.6, 1.0, 1.6)) - noise(drift * vec3f(1.6, -1.0, 1.6) + 9.0));
     let glint = pow(1.0 - abs(dot(normal, view)), 3.0);
     var color = mix(dark * 1.25, in.color.rgb, noise(drift * 0.6));
-    color += foam * smoothstep(0.07, 0.0, web) * 0.32;
+    color += foam * smoothstep(0.035, 0.0, web) * 0.13;
     return mix(color, sky(reflect(view, vec3f(0.0, 1.0, 0.0))), glint * 0.5);
 }
 
@@ -885,7 +893,93 @@ fn crystal(in: Varying, normal: vec3f, view: vec3f) -> vec3f {
     // 안에서 빛의 띠가 올라간다.
     let band = pow(0.5 + 0.5 * sin(in.world.y * 1.6 - scene.eye.w * 2.4 + in.world.x * 0.8), 6.0);
     let glint = pow(max(dot(reflect(view, normal), scene.sun.xyz), 0.0), 40.0);
+    if (in.form == FACET) {
+        let flow = pow(0.5 + 0.5 * sin(in.local.y * 2.4 - scene.eye.w * 1.7 + in.local.x), 8.0);
+        return in.color.rgb * (0.86 + 0.34 * flow + 0.5 * glint) + vec3f(0.25, 0.65, 1.0) * edge * edge * 0.35 + glint * 0.25;
+    }
     return in.color.rgb * (0.62 + 0.45 * band) + vec3f(0.55, 0.85, 1.0) * edge * 0.7 + glint;
+}
+
+// 점에서 가장 가까운 금까지의 거리와, 그 조각의 번호. 금은 곧은 토막으로 이어진다.
+fn shards(p: vec2f) -> vec2f {
+    let cell = floor(p);
+    var near = vec2f(9.0);
+    var luck = 0.0;
+    for (var i = 0; i < 9; i++) {
+        let c = cell + vec2f(f32(i % 3) - 1.0, f32(i / 3) - 1.0);
+        let r = random(vec3f(c + 200.0, 7.0));
+        let far = distance(p, c + vec2f(0.15 + 0.7 * r, 0.15 + 0.7 * fract(r * 57.0)));
+        if (far < near.x) {
+            near = vec2f(far, near.x);
+            luck = r;
+        } else {
+            near.y = min(near.y, far);
+        }
+    }
+    return vec2f(near.y - near.x, luck);
+}
+
+// 대시로 깨는 얼음. 색 자리에는 크기의 절반이 들어 있다.
+fn frozen(in: Varying, normal: vec3f, view: vec3f) -> vec3f {
+    let half = in.color.rgb;
+    let p = in.local.xy;
+    let lying = abs(normal.y) > 0.5;
+    // 속의 무늬는 보는 쪽에 따라 밀려 두께가 느껴진다.
+    let into = in.world + (view - normal * dot(view, normal)) * 0.9;
+    let cloud = noise(in.world * 0.45) * 0.6 + noise(into * 1.3) * 0.4;
+    // 가로세로로 고른 칸이 보이지 않게 자리를 휘고 눕힌다.
+    let seed = in.world.x * 0.73 + in.world.z * 0.68;
+    let bent = vec2f(seed, select(in.world.y, in.world.z * 0.73 - in.world.x * 0.68, lying));
+    let warp = vec2f(noise(in.world * 0.6), noise(in.world * 0.6 + 40.0)) * 0.7;
+    let big = shards(bent * vec2f(0.42, 0.27) + warp);
+    let inner = shards(bent * vec2f(0.9, 0.6) + warp * 1.7 + into.xy * 0.2 + 31.0);
+    var color = mix(vec3f(0.018, 0.052, 0.088), vec3f(0.095, 0.195, 0.270), smoothstep(0.25, 0.8, cloud));
+    color *= 0.86 + 0.28 * big.y;
+    let some = smoothstep(0.42, 0.62, noise(in.world * 0.8 + 11.0));
+    color += vec3f(0.24, 0.34, 0.38) * smoothstep(0.035, 0.0, big.x) * some;
+    color += vec3f(0.06, 0.10, 0.12) * smoothstep(0.05, 0.0, inner.x) * (1.0 - some * 0.6);
+    // 바닥과 벽에 닿는 가장자리에는 서리가 엉겨 있다.
+    let edge = half.xy - abs(p);
+    let rough = noise(in.world * 2.2) * 0.7 + noise(in.world * 7.0) * 0.3;
+    let reach = min(0.9, min(half.x, half.y) * 0.45);
+    // 나란한 얼음은 따로 깨지므로 옆 가장자리에도 서리를 남기되 좁게 둔다.
+    var frost = smoothstep(reach, 0.0, min(edge.x * select(3.0, 1.0, lying), edge.y) + (rough - 0.5) * reach);
+    if (abs(in.side.z) * half.z < 0.25) {
+        frost = 0.6 + 0.3 * rough;
+    }
+    color = mix(color, vec3f(0.42, 0.54, 0.60) * (0.7 + 0.5 * rough), frost * 0.85);
+    // 여기를 대시로 깨라는 표시. 부딪힌 자리에서 밝은 금이 뻗는다. 넓은 얼음에는 되풀이한다.
+    let count = max(round(half.xy / 4.5), vec2f(1.0));
+    let pitch = half.xy * 2.0 / count;
+    var hit = (fract(in.local.xy / pitch + 0.5 * count) - 0.5) * pitch;
+    if (!lying && half.y > 2.6) {
+        // 중간 단에서 만나는 높은 벽도 있어 위로 되풀이한다.
+        hit.y = (fract((p.y + half.y - 2.3) / 6.0 + 0.5) - 0.5) * 6.0;
+    }
+    let size = min(min(pitch.x, half.y * 2.0) * 0.42, 1.9);
+    let far = length(hit) / size;
+    var crack = 0.0;
+    for (var i = 0; i < 11; i++) {
+        let luck = random(vec3f(f32(i) + 3.0, 5.0, 9.0));
+        let turn = (f32(i) + luck * 0.8) * TAU / 11.0;
+        let way = vec2f(cos(turn), sin(turn));
+        let long = 0.40 + 0.60 * fract(luck * 17.0);
+        // 뻗다가 두 번 꺾인다.
+        let kink = (abs(fract(far * 1.6 + luck) - 0.5) - 0.25) * 0.34 * far;
+        let off = abs(dot(hit / size, vec2f(-way.y, way.x)) + kink);
+        let wide = 0.020 * max(1.0 - far / long, 0.0);
+        crack = max(crack, smoothstep(wide + 0.010, wide, off) * step(0.0, dot(hit, way)) * step(far, long));
+    }
+    // 뻗은 금 사이를 거미줄처럼 잇는 짧은 금
+    let slice = (atan2(hit.y, hit.x) / TAU + 0.5) * 11.0;
+    for (var i = 1; i < 4; i++) {
+        let web = f32(i) * 0.19 + 0.05 * (random(vec3f(floor(slice), f32(i), 3.0)) - 0.5) + 0.03 * abs(fract(slice) - 0.5);
+        crack = max(crack, smoothstep(0.016, 0.006, abs(far - web)) * step(0.35, random(vec3f(floor(slice), f32(i), 8.0))) * 0.8);
+    }
+    color += vec3f(0.12, 0.28, 0.36) * smoothstep(1.0, 0.0, far) * (0.8 + 0.2 * sin(scene.eye.w * 2.4));
+    color = mix(color, vec3f(0.78, 0.96, 1.0), max(crack, smoothstep(0.08, 0.04, far)) * select(0.0, 1.0, abs(in.side.z) * half.z > 0.25));
+    let glint = pow(max(dot(reflect(view, normalize(normal + (vec3f(big.y, inner.y, some) - 0.5) * 0.5)), scene.sun.xyz), 0.0), 24.0);
+    return color * (0.9 + 0.35 * max(dot(normal, scene.sun.xyz), 0.0)) + vec3f(0.25, 0.32, 0.36) * glint + vec3f(0.10, 0.16, 0.19) * pow(1.0 - abs(dot(normal, view)), 3.0);
 }
 
 fn progress(form: u32) -> f32 {
@@ -1798,10 +1892,13 @@ fn spirit(in: Varying, base: vec3f, o: Surface, normal: vec3f, view: vec3f, sun:
 fn opened(in: Varying) -> bool {
     var open = 0.0;
     let board = in.material == PLAIN && in.form == BOARD;
-    if (board || in.normal.y < 0.5 || in.world.y > scene.eye.y - 0.7) {
+    let whole = in.form == WHOLE;
+    if (board || whole || in.normal.y < 0.5 || in.world.y > scene.eye.y - 0.7) {
         var reach = select(2.0, 3.0, in.material == PLAIN || in.material == WOOD);
         if (board) {
             reach = 7.5;
+        } else if (whole) {
+            reach = 4.5;
         }
         open = smoothstep(reach + 2.0, reach, distance(in.world, scene.eye.xyz));
     }
@@ -1840,7 +1937,7 @@ fn fs(in: Varying) -> @location(0) vec4f {
     o.weight = side / (side.x + side.y + side.z);
 
     let view = normalize(in.world - scene.eye.xyz);
-    if (in.still == 1u && in.material <= CLIFF && in.material != SKY && in.material != GLOW && opened(in)) {
+    if (in.still == 1u && (in.material <= CLIFF && in.material != SKY && in.material != GLOW || in.material <= BUBBLE && in.form == WHOLE) && opened(in)) {
         discard;
     }
     if (in.material == SKY) {
@@ -1870,6 +1967,7 @@ fn fs(in: Varying) -> @location(0) vec4f {
     var ground = Ground(base, normal, 0.0, 0.0);
     var shine = 0.0;
     var rim_light = 0.12;
+    var leaf = 0.0;
     switch (in.material) {
         case TERRAIN: { ground = terrain(in, s, normal); }
         case WOOD: { ground = wood(in, s, normal); }
@@ -1893,6 +1991,8 @@ fn fs(in: Varying) -> @location(0) vec4f {
             rim_light = 0.22;
         }
         case PLAIN: {
+            // 짙은 잎의 초록. 밝은 초록 캐릭터는 윤곽 빛을 그대로 둔다.
+            leaf = smoothstep(1.02, 1.25, base.g / max(max(base.r, base.b), 0.001)) * smoothstep(0.35, 0.22, base.g);
             if (in.layer == 0u) {
                 shine = metal(base);
                 if (in.form == CLEAR) {
@@ -1903,17 +2003,19 @@ fn fs(in: Varying) -> @location(0) vec4f {
                 }
             } else {
                 if (in.form == BLOSSOM) {
-                    // 잎의 초록만 분홍 꽃으로 바꾸고 줄기는 그대로 둔다.
+                    // 잎의 초록만 단풍으로 바꾸고 줄기는 그대로 둔다.
                     let green = smoothstep(0.0, 0.04, base.g - max(base.r, base.b) * 0.96);
-                    base = mix(base, vec3f(1.75, 0.80, 1.12) * base.g, green);
+                    base = mix(base, vec3f(1.55, 0.72, 0.32) * base.g, green);
                 }
                 // 어두운 캐릭터가 배경에 묻히지 않게 조금 밝힌다.
                 base *= 1.3 * mix(0.80, 1.06, smoothstep(-0.8, 0.5, normal.y));
             }
             // 하늘을 등진 윤곽은 캐릭터처럼 밝게 선다.
             rim_light = 0.10 + 0.30 * smoothstep(-0.2, 0.7, normal.y);
+            // 잎은 장마다 가장자리로 잡혀 서리가 내린 듯 허옇게 뜬다.
+            rim_light *= 1.0 - 0.9 * leaf;
             ground.base = base;
-            ground.gloss = 0.14 + 0.5 * shine;
+            ground.gloss = (0.14 + 0.5 * shine) * (1.0 - leaf);
         }
         default: {}
     }
@@ -1952,7 +2054,7 @@ fn fs(in: Varying) -> @location(0) vec4f {
         color += (base * 0.8 + 0.2) * spark * ground.gloss * 1.6;
         color *= 1.0 + shine * mix(-0.30, 0.35, smoothstep(-0.25, 0.45, mirror.y));
     }
-    if (in.material == PLAIN && in.form == LUCENT) {
+    if (in.material == PLAIN && (in.form == LUCENT || in.form == BOARD)) {
         color += base * 0.7;
     }
     var cover = in.color.a;
@@ -1978,7 +2080,11 @@ fn fs(in: Varying) -> @location(0) vec4f {
     } else if (in.material == GLOW) {
         color = base * (0.85 + 0.3 * direct) + rim;
     } else if (in.material == CRYSTAL) {
-        color = crystal(in, normal, view);
+        if (in.form == FROZEN) {
+            color = frozen(in, normal, view);
+        } else {
+            color = crystal(in, normal, view);
+        }
     }
     if (in.material < HERO) {
         // 연출이 아닌 것은 번지지 않는다. 맞아서 하얗게 된 보스가 화면을 번쩍이게 하지 않는다.

@@ -26,7 +26,7 @@ pub const GRASS: u32 = 4;
 /// `GLOW`의 `Instance::form`: 흐르는 물과 색유리.
 pub const RUNNING: u32 = 1;
 pub const GLAZED: u32 = 2;
-/// `PLAIN`의 `Instance::form`: 초록 잎이 분홍 꽃으로 핀 나무.
+/// `PLAIN`의 `Instance::form`: 초록 잎이 단풍으로 물든 나무.
 pub const BLOSSOM: u32 = 3;
 /// `PLAIN`의 `Instance::form`: 붓질 없이 맑게 칠한 정령의 몸.
 pub const CLEAR: u32 = 4;
@@ -34,11 +34,17 @@ pub const CLEAR: u32 = 4;
 pub const EYES: u32 = 5;
 /// `PLAIN`의 `Instance::form`: 제 빛을 조금 내는 동전과 팻말.
 pub const LUCENT: u32 = 6;
+/// CRYSTAL의 `form`. 면의 빛깔을 살리고, 빛의 띠가 움직이는 몸에 붙어 다닌다.
+pub const FACET: u32 = 2;
 /// `PLAIN`의 `Instance::form`: 안내판. 지나온 것은 눈에 가까워지면 통째로 사라진다.
 pub const BOARD: u32 = 7;
+/// 눈에 가까워지면 윗면과 빛나는 속까지 통째로 사라지는 저장 등불.
+pub const WHOLE: u32 = 8;
 /// 시작 화면의 성을 그린 판. `GLOW`와 함께 쓴다.
 pub const PLATE: u32 = 4;
 pub const CRYSTAL: u32 = 5;
+/// `CRYSTAL`의 `Instance::form`: 대시로 깨는 얼음. 색 자리에 크기의 절반을 담는다.
+pub const FROZEN: u32 = 1;
 pub const WOOD: u32 = 6;
 pub const STONE: u32 = 7;
 pub const CLIFF: u32 = 8;
@@ -702,16 +708,17 @@ fn pick(seen: &mut Vec<Instance>, (instances, around): (&[Instance], &[Vec4]), r
     draws
 }
 
-/// 도형 안에서 똑같은 정점을 하나로 모은다. 모으지 않으면 세모마다 꼭짓점 셋을 모두 새로 셈한다. 순서는 `ranges`가 그대로 맞는다.
+/// 도형 안에서 똑같은 정점을 하나로 모은다. 모으지 않으면 세모마다 꼭짓점 셋을 모두 새로 셈한다. `ranges`는 그대로 쓰며, 도형이 놓인 차례와 달라도 된다.
 fn weld(mesh: &[Vertex], ranges: &[Range<u32>]) -> (Vec<Vertex>, Vec<u32>) {
-    let (mut kept, mut order) = (vec![], Vec::with_capacity(mesh.len()));
+    let (mut kept, mut order) = (vec![], vec![0; mesh.len()]);
     for range in ranges {
         let mut seen = HashMap::new();
-        for v in &mesh[range.start as usize..range.end as usize] {
-            order.push(*seen.entry(bytemuck::cast::<_, [u8; size_of::<Vertex>()]>(*v)).or_insert_with(|| {
+        let range = range.start as usize..range.end as usize;
+        for (v, slot) in mesh[range.clone()].iter().zip(&mut order[range]) {
+            *slot = *seen.entry(bytemuck::cast::<_, [u8; size_of::<Vertex>()]>(*v)).or_insert_with(|| {
                 kept.push(*v);
                 kept.len() as u32 - 1
-            }));
+            });
         }
     }
     (kept, order)
@@ -1097,7 +1104,6 @@ mod tests {
     fn welding_keeps_every_shape() {
         let Meshes { vertices, ranges, .. } = shapes::build();
         let (kept, order) = weld(&vertices, &ranges);
-        assert!(ranges.windows(2).all(|r| r[0].end == r[1].start) && ranges[0].start == 0, "순서와 범위가 어긋난다");
         assert!(vertices.iter().zip(&order).all(|(v, &n)| bytemuck::bytes_of(v) == bytemuck::bytes_of(&kept[n as usize])));
         assert!(order.len() == vertices.len() && kept.len() * 2 < vertices.len(), "{} {}", kept.len(), vertices.len());
     }

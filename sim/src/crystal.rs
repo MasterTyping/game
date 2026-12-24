@@ -10,7 +10,7 @@ use glam::{Quat, Vec3};
 use crate::boss::{Arena, Beat, Boss, HazardKind, Prop, PropKind, Touch};
 use crate::castle::Place;
 use crate::rpg::Element;
-use crate::story::Speaker::{Boss as Queen, Keeper, One, Princess, Shadow, Two};
+use crate::story::Speaker::{Boss as Golem, Keeper, One, Princess, Shadow, Two};
 use crate::story::{Line, cry, say, shout, smile};
 use crate::{DT, RADIUS, World};
 pub(crate) use floor::{bot, goal, level};
@@ -24,20 +24,20 @@ pub(crate) const ENTER: &[Line] = &[
     say(Keeper, "힘껏 돌진하면 깨지네. 유리값은 안 받을 테니 걱정 말고."),
 ];
 pub(crate) const BOSS: &[Line] = &[
-    say(Queen(Place::Crystal), "노크도 없이 들어오네. 뭐, 나를 보러 온 거라면 이해할게."),
-    say(Two, "거울만 보면서 말하고 있어..."),
+    say(Golem(Place::Crystal), "노크도 없이 들어오네. 뭐, 나를 보러 온 거라면... 조금만 봐."),
+    say(Two, "저 덩치가 손거울 뒤에 숨어서 말하고 있어..."),
     say(One, "물을 돌려받으러 왔어. 꽃들이 말라서 다 굳어 버렸잖아."),
-    say(Queen(Place::Crystal), "굳은 게 아니라 완성된 거야. 이제 시들지 않잖아."),
+    say(Golem(Place::Crystal), "굳은 게 아니라 완성된 거야. 나처럼. 이제 시들지 않잖아."),
     say(One, "자라지도 않지."),
-    shout(Queen(Place::Crystal), "건방지네. 이 쇠 왕관에 손자국이라도 내면 수정 비를 맞을 줄 알아."),
-    smile(One, "쇠라면 불에는 약하겠네."),
+    shout(Golem(Place::Crystal), "건방지네. 이마의 금빛 왕관에 손자국이라도 내면 수정 비를 맞을 줄 알아."),
+    smile(One, "금이라면 불에는 약하겠네."),
 ];
 pub(crate) const WON: &[Line] = &[
-    cry(Queen(Place::Crystal), "내 왕관이... 어, 이상하다. 목이 안 아파."),
+    cry(Golem(Place::Crystal), "내 왕관이... 어, 이상하다. 목이 안 아파."),
     say(One, "그 무거운 걸 매일 쓰고 있었어?"),
-    cry(Queen(Place::Crystal), "선물 받은 거라서. ...벗으면 아무도 안 볼 줄 알았고."),
+    cry(Golem(Place::Crystal), "선물 받은 거라서. ...벗으면 그냥 돌덩이라 아무도 안 볼 줄 알았고."),
     say(One, "지금도 보고 있는데."),
-    smile(Queen(Place::Crystal), "...물은 가져가. 물의 대롱을 씨앗에 불면 어디서든 발판이 자랄 거야."),
+    smile(Golem(Place::Crystal), "...물은 가져가. 물의 대롱을 씨앗에 불면 어디서든 발판이 자랄 거야."),
     smile(One, "물의 옷이다. 움직일 때마다 찰랑거려."),
     cry(Princess, "그 도둑 말인데요. 밤마다 혼자 울어요. 유리 너머로 다 들려요."),
     say(Two, "울어요? 원소를 다 훔쳐 간 쪽이요?"),
@@ -56,9 +56,9 @@ pub mod act {
     pub const TRICK: u32 = 4;
     /// 거울 둘을 세워 스스로를 지킨다.
     pub const MIRROR: u32 = 5;
-    /// 꽃봉오리로 사람을 문다.
+    /// 수정 덫으로 사람을 문다.
     pub const BUDS: u32 = 6;
-    /// 사람을 따라오다 멎는 광선. 수정 기둥이 받으면 깨지며 여왕에게 날아간다.
+    /// 사람을 따라오다 멎는 광선. 수정 기둥이 받으면 깨지며 골렘에게 날아간다.
     pub const BEAM: u32 = 7;
     /// 한 칸을 비운 빛의 격자가 가로와 세로로 번갈아 켜진다.
     pub const PRISM: u32 = 8;
@@ -80,7 +80,7 @@ pub(crate) const PHASES: [&[Beat]; 10] = [
     &[&[(act::TRICK, 1)], &[(act::PRISM, 2), (act::RAIN, 1)], &[(act::DANCE, 2)], &[(act::TRICK, 1), (act::PETALS, 1)], &[(act::BEAM, 2), (act::SPEAR, 1)], &[(act::SPEAR, 2)]],
     // 도는 빛
     &[&[(act::CAROUSEL, 1)], &[(act::SPEAR, 2), (act::RAIN, 1)], &[(act::TRICK, 1), (act::PETALS, 2)], &[(act::DANCE, 2), (act::PETALS, 1)], &[(act::CAROUSEL, 1), (act::RAIN, 1)], &[(act::BEAM, 2)]],
-    // 봉오리와 자리를 바꾸는 가짜
+    // 덫과 자리를 바꾸는 가짜
     &[&[(act::BUDS, 1)], &[(act::TRICK, 2)], &[(act::DANCE, 2), (act::RAIN, 1)], &[(act::CAROUSEL, 1), (act::BUDS, 1)], &[(act::BEAM, 2), (act::BUDS, 1)], &[(act::PRISM, 2), (act::PETALS, 1)]],
     // 떠 있다가 내리꽂는 꽃잎, 거꾸로 도는 빛
     &[&[(act::PETALS, 3)], &[(act::CAROUSEL, 2), (act::RAIN, 1)], &[(act::DANCE, 2), (act::PETALS, 1)], &[(act::SPEAR, 3)], &[(act::TRICK, 2), (act::BUDS, 1)]],
@@ -142,7 +142,7 @@ const MIRROR_HP: f32 = 5.0;
 pub const MIRROR_STOP: u32 = 180;
 const MIRROR_STOP_SOLO: u32 = 720;
 const MIRROR_DAZE: u32 = 240;
-/// 봉오리가 다물리기 시작하는 틱과 헛물고 시드는 틱.
+/// 덫이 다물리기 시작하는 틱과 헛물고 시드는 틱.
 pub const BITE: u32 = 60;
 pub const WILT: u32 = 74;
 const HOLD: u32 = 150;
@@ -174,7 +174,7 @@ pub fn spots(b: &Boss) -> Vec<Vec3> {
     all.iter().map(|&(x, z)| b.home + Vec3::new(x, 0.0, z)).collect()
 }
 
-/// 진짜의 왕관이 반짝이는 때. 자리를 바꾸기 시작하면 꺼지고, 그다음은 눈으로 쫓아야 한다.
+/// 진짜의 뿔이 빛나는 때. 자리를 바꾸기 시작하면 꺼지고, 그다음은 눈으로 쫓아야 한다.
 pub fn tell(b: &Boss) -> bool {
     b.act == act::TRICK && (b.level < 2 || b.ticks < SHOW)
 }
@@ -233,7 +233,7 @@ fn hover(a: &mut Arena, at: Vec3, wait: u32) {
     }
 }
 
-/// 사람마다 돌아가며 발밑에 봉오리를 심는다. 이미 봉오리 위에 있거나 물린 사람은 건너뛴다.
+/// 사람마다 돌아가며 발밑에 덫을 심는다. 이미 덫 위에 있거나 물린 사람은 건너뛴다.
 pub(crate) fn bud(a: &mut Arena, n: u32) {
     let near = |at: Vec3| a.props.iter().any(|p| p.kind == PropKind::Bud && (p.pos - at).with_y(0.0).length() < p.size + RADIUS + 0.3);
     let free: Vec<Vec3> = a.prey.iter().copied().filter(|&at| !near(at)).collect();
@@ -287,7 +287,7 @@ fn glow(b: &mut Boss, a: &mut Arena) {
         let (at, turn) = if n == 0 { (nearest, 0.0) } else { (friend.unwrap_or(nearest), if friend.is_some() { 0.0 } else { 0.45 }) };
         h.way = Quat::from_rotation_y(turn) * (at - h.pos).with_y(0.0).normalize_or(Vec3::Z) * h.way.length();
     }
-    // 켜진 광선을 받은 기둥은 빛이 차오르다 깨져 여왕에게 날아간다.
+    // 켜진 광선을 받은 기둥은 빛이 차오르다 깨져 골렘에게 날아간다.
     let live: Vec<Vec3> = a.hazards.iter().filter(|h| h.size == AIMED && h.ticks >= h.wait && h.reach < 1.0).map(|h| h.pos + h.way * h.reach).collect();
     let mut broke = false;
     for p in a.props.iter_mut().filter(|p| p.kind == PropKind::Pillar && p.flung.is_none()) {
@@ -366,7 +366,7 @@ pub(crate) fn cast(b: &Boss, a: &mut Arena, act: u32, level: u32, t: u32) -> boo
         act::BEAM => {
             let shots = [2, 3, 2][n];
             if t == 1 {
-                // 사람과 여왕 사이에서 조금 비켜난 곳. 그 뒤로 돌아가면 광선을 꾈 수 있다.
+                // 사람과 골렘 사이에서 조금 비켜난 곳. 그 뒤로 돌아가면 광선을 꾈 수 있다.
                 let to = (prey - b.pos).with_y(0.0);
                 let far = to.length().max(5.5) * 0.55;
                 let way = to.normalize_or(Vec3::NEG_X);
@@ -654,7 +654,7 @@ pub(crate) fn aid(w: &World, i: usize, boss: &Boss) -> Option<(Vec3, bool)> {
         if let Some(pillar) = of(PropKind::Pillar).find(|q| aimed.is_some() && q.flung.is_none() && (q.pos - boss.pos).with_y(0.0).length() > 2.5) {
             return Some((pillar.pos + (pillar.pos - boss.pos).with_y(0.0).normalize_or(Vec3::Z) * 2.2, false));
         }
-        // 여왕이 피어날 자리에서도 물러난다.
+        // 골렘이 피어날 자리에서도 물러난다.
         let bloom = if boss.act == act::VANISH && boss.ticks < blink(boss) { spots(boss) } else { vec![] };
         if let Some(at) = bloom.into_iter().find(|&at| (p.pos - at).with_y(0.0).length() < 3.5) {
             return Some((p.pos + (p.pos - at).with_y(0.0).normalize_or(Vec3::Z) * 3.0, false));
@@ -678,19 +678,19 @@ pub(crate) fn hint(b: &Boss, props: &[Prop]) -> Option<&'static str> {
     let any = |kind, is: fn(&Prop) -> bool| props.iter().any(|p| p.kind == kind && is(p));
     let held = |p: &&Prop| p.kind == PropKind::Bud && p.holds.is_some();
     if props.iter().filter(held).count() == 1 && props.iter().any(|p| held(&p) && p.hp > 0.0) {
-        Some("봉오리를 쏴 동료를 구하라")
+        Some("수정 덫을 쏴 동료를 구하라")
     } else if any(PropKind::Bud, |p| p.holds.is_some()) {
         Some("물렸다! 곧 저절로 열린다")
     } else if any(PropKind::Bud, |p| p.holds.is_none()) {
-        Some("봉오리가 다물기 전에 비켜라")
+        Some("덫이 다물기 전에 비켜라")
     } else if any(PropKind::Mirror, |p| p.down > 0) {
         Some("남은 거울도 어서 멈춰라")
     } else if any(PropKind::Mirror, |_| true) {
         Some("양쪽 끝의 빛나는 거울을 멈춰라")
     } else if b.act == act::TRICK {
-        Some(if b.level < 2 { "왕관이 반짝이는 여왕이 진짜다" } else { "바뀌는 자리를 쫓아 진짜를 쳐라" })
+        Some(if b.level < 2 { "금빛 뿔이 빛나면 진짜다" } else { "바뀌는 자리를 쫓아 진짜를 쳐라" })
     } else if b.kind == Place::Crystal && b.grip > 0.0 {
-        Some("춤추는 여왕을 쏴 떨어뜨려라")
+        Some("떠오른 골렘을 쏴 떨어뜨려라")
     } else if b.kind == Place::Crystal && b.act == act::BEAM && any(PropKind::Pillar, |p| p.flung.is_none()) {
         Some("기둥 뒤로 가 광선을 꾀어라")
     } else if b.kind == Place::Crystal && b.act == act::CAROUSEL {
@@ -721,7 +721,7 @@ mod tests {
         w.step(STILL);
         (0..2).for_each(|i| put(&mut w, i, Vec3::new(156.0, 0.5, 5.0 - i as f32), Vec3::X));
         w.step(STILL);
-        let b = queen(&mut w);
+        let b = golem(&mut w);
         b.phase = phase as u32;
         b.hp = b.max * if phase == 0 { 1.0 } else { b.turns()[phase - 1] };
         b.shield = 0;
@@ -730,18 +730,18 @@ mod tests {
         w
     }
 
-    /// 여왕이 아무것도 하지 않는 한 틱.
+    /// 골렘이 아무것도 하지 않는 한 틱.
     fn idle(w: &mut World, inputs: [Input; 2]) {
-        let b = queen(w);
+        let b = golem(w);
         (b.act, b.ticks) = (act::VANISH, 1);
         w.step(inputs);
     }
 
-    /// 원소 도둑이 세우는 것과 같은 거울 한 쌍으로 지키는 여왕.
+    /// 원소 도둑이 세우는 것과 같은 거울 한 쌍으로 지키는 골렘.
     fn mirrored(who: &[usize]) -> World {
         let mut w = stage(3, who, act::VANISH);
         yard(&mut w, |a| [a.west + 3.0, a.east - 3.0].into_iter().for_each(|x| mirror(a, x)));
-        queen(&mut w).guard = true;
+        golem(&mut w).guard = true;
         w
     }
 
@@ -751,7 +751,7 @@ mod tests {
         put(&mut Arena { prey: vec![Vec3::new(156.0, 0.5, 0.0)], hazards: &mut floor.hazards, props: &mut floor.props, solo: true, push: Vec3::ZERO, west: 150.0, east: 176.0 });
     }
 
-    fn queen(w: &mut World) -> &mut Boss {
+    fn golem(w: &mut World) -> &mut Boss {
         w.level.floor_mut().boss.as_mut().unwrap()
     }
 
@@ -790,18 +790,18 @@ mod tests {
         }
     }
 
-    /// 누구의 대시든 기둥을 깨서 여왕에게 날린다. 불은 한 번에, 다른 방울은 다섯 번에 없앤다.
+    /// 누구의 대시든 기둥을 깨서 골렘에게 날린다. 불은 한 번에, 다른 방울은 다섯 번에 없앤다.
     #[test]
-    fn pillars_shatter_into_the_queen() {
+    fn pillars_shatter_into_the_golem() {
         let at = Vec3::new(156.0, 1.0, 0.0);
         for i in 0..2 {
             let mut w = stage(0, &[i], act::DANCE);
-            let hp = queen(&mut w).hp;
+            let hp = golem(&mut w).hp;
             give(&mut w, PropKind::Pillar, at, 1.0, PILLAR_HP, 600);
             put(&mut w, i, at + Vec3::new(-3.0, -0.5, 0.0), Vec3::X);
             w.step(press(i, Input { dash: true, ..Default::default() }));
             (0..70).for_each(|_| w.step(STILL));
-            assert!(queen(&mut w).hp <= hp - SHARDS && count(&w, PropKind::Pillar) == 0, "{i}");
+            assert!(golem(&mut w).hp <= hp - SHARDS && count(&w, PropKind::Pillar) == 0, "{i}");
         }
         for (element, hits) in [(Some(Element::Fire), 1), (None, 5)] {
             let mut w = stage(0, &[0], act::DANCE);
@@ -811,7 +811,7 @@ mod tests {
                 assert!(w.shoot_prop(at, 0.3, 10.0, element, 0));
                 w.step(STILL);
             }
-            assert_eq!((count(&w, PropKind::Pillar), queen(&mut w).dazed), (0, 0));
+            assert_eq!((count(&w, PropKind::Pillar), golem(&mut w).dazed), (0, 0));
         }
     }
 
@@ -836,19 +836,19 @@ mod tests {
                 let mut w = stage(3, who, act::VANISH);
                 w.party.own(weapon);
                 w.heroes[i].weapon = weapon;
-                while queen(&mut w).act != act::TRICK {
+                while golem(&mut w).act != act::TRICK {
                     w.step(STILL);
                 }
                 assert_eq!(count(&w, PropKind::Double), 2);
                 let fake = w.level.floor_mut().props[0].pos;
-                assert!(fake.distance(queen(&mut w).pos) > 4.0);
-                let hp = queen(&mut w).hp;
+                assert!(fake.distance(golem(&mut w).pos) > 4.0);
+                let hp = golem(&mut w).hp;
                 put(&mut w, i, (fake + Vec3::Z * 4.0).with_y(0.5), Vec3::NEG_Z);
                 w.step(press(i, Input { attack: true, ..Default::default() }));
                 let swells = |w: &World| w.level.floor.as_ref().unwrap().props.iter().any(|p| p.hp <= 0.0);
                 (0..30).take_while(|_| !swells(&w)).count();
                 (0..30).for_each(|_| if !swells(&w) { w.step(STILL) });
-                assert!(swells(&w) && queen(&mut w).hp == hp, "{who:?} {weapon}");
+                assert!(swells(&w) && golem(&mut w).hp == hp, "{who:?} {weapon}");
                 let orbs = |w: &World| w.level.floor.as_ref().unwrap().hazards.iter().filter(|h| h.pos.distance(fake.with_y(0.9)) < 0.5).count();
                 let warned = (0..90).take_while(|_| { w.step(STILL); orbs(&w) == 0 }).count();
                 assert!((30..90).contains(&warned), "{warned}");
@@ -871,7 +871,7 @@ mod tests {
             }
             let n = w.level.floor_mut().props.iter().position(|p| p.kind == PropKind::Mirror && p.pos.x > 163.0).unwrap();
             w.touch(n, Touch::Hook, who[who.len() - 1]);
-            assert_eq!((queen(&mut w).guard, queen(&mut w).dazed > 200), (!broken, broken), "{who:?} {late}");
+            assert_eq!((golem(&mut w).guard, golem(&mut w).dazed > 200), (!broken, broken), "{who:?} {late}");
         }
     }
 
@@ -983,41 +983,41 @@ mod tests {
         }
     }
 
-    /// 비틀거린 여왕은 하던 동작을 되풀이하지 않는다. 되풀이하면 끝없이 비틀거리게 할 수 있다.
+    /// 비틀거린 골렘은 하던 동작을 되풀이하지 않는다. 되풀이하면 끝없이 비틀거리게 할 수 있다.
     #[test]
-    fn a_dazed_queen_never_repeats_the_same_act() {
+    fn a_dazed_golem_never_repeats_the_same_act() {
         for (act, by) in [(act::DANCE, 100.0), (act::RAIN, 0.0)] {
             let mut w = stage(3, &[0, 1], act);
-            while queen(&mut w).dazed == 0 {
+            while golem(&mut w).dazed == 0 {
                 w.step(STILL);
-                assert_eq!(queen(&mut w).act, act);
+                assert_eq!(golem(&mut w).act, act);
                 (0..w.level.floor_mut().props.len()).for_each(|n| w.touch(n, Touch::Dash, n % 2));
-                let at = queen(&mut w).pos;
-                if queen(&mut w).grip > 0.0 {
+                let at = golem(&mut w).pos;
+                if golem(&mut w).grip > 0.0 {
                     w.strike_boss(by, None, at);
                 }
             }
-            while queen(&mut w).dazed > 0 {
+            while golem(&mut w).dazed > 0 {
                 w.step(STILL);
-                assert!(w.level.floor_mut().hazards.is_empty() && queen(&mut w).over.is_empty());
+                assert!(w.level.floor_mut().hazards.is_empty() && golem(&mut w).over.is_empty());
             }
             w.step(STILL);
-            assert_eq!(queen(&mut w).act, act::VANISH, "{act}");
-            assert!((queen(&mut w).pos.y - 1.7).abs() < 0.4);
+            assert_eq!(golem(&mut w).act, act::VANISH, "{act}");
+            assert!((golem(&mut w).pos.y - 1.7).abs() < 0.4);
         }
     }
 
-    /// 겨누는 광선은 켜지기 0.5초 전에 멎고, 기둥 뒤의 사람은 다치지 않으며, 그 기둥이 여왕에게 날아간다.
+    /// 겨누는 광선은 켜지기 0.5초 전에 멎고, 기둥 뒤의 사람은 다치지 않으며, 그 기둥이 골렘에게 날아간다.
     #[test]
-    fn a_lured_beam_breaks_the_pillar_onto_the_queen() {
+    fn a_lured_beam_breaks_the_pillar_onto_the_golem() {
         for behind in [true, false] {
             let mut w = stage(0, &[0], act::BEAM);
-            queen(&mut w).pos = Vec3::new(163.0, 1.7, 0.0);
+            golem(&mut w).pos = Vec3::new(163.0, 1.7, 0.0);
             let at = Vec3::new(159.0, 1.0, 0.0);
             give(&mut w, PropKind::Pillar, at, 1.0, PILLAR_HP, 900);
             let me = Vec3::new(156.0, 0.5, if behind { 0.0 } else { 5.0 });
             put(&mut w, 0, me, Vec3::X);
-            let (hp, max) = (w.heroes[0].hp, queen(&mut w).hp);
+            let (hp, max) = (w.heroes[0].hp, golem(&mut w).hp);
             let mut locked = None;
             for _ in 0..165 {
                 w.step(STILL);
@@ -1028,36 +1028,36 @@ mod tests {
             }
             assert!(locked.is_some());
             // 저절로 줄어드는 체력은 3을 넘지 않는다.
-            assert_eq!((hp - w.heroes[0].hp < 5.0, queen(&mut w).hp <= max - SHARDS), (behind, behind));
+            assert_eq!((hp - w.heroes[0].hp < 5.0, golem(&mut w).hp <= max - SHARDS), (behind, behind));
         }
     }
 
-    /// 날아오른 여왕은 기본 방울을 절반만 맞혀도 다 추기 전에 떨어진다. 스스로 내려오면 격추할 수 없다.
+    /// 날아오른 골렘은 기본 방울을 절반만 맞혀도 다 추기 전에 떨어진다. 스스로 내려오면 격추할 수 없다.
     #[test]
-    fn a_dancing_queen_can_be_shot_down_or_lands_by_herself() {
+    fn a_dancing_golem_can_be_shot_down_or_lands_by_itself() {
         for level in 1..=3 {
             let mut w = stage(1, &[0], act::DANCE);
-            queen(&mut w).level = level;
+            golem(&mut w).level = level;
             for t in 0.. {
                 w.step(STILL);
                 w.heroes[0].hp = 100.0;
-                let b = queen(&mut w);
+                let b = golem(&mut w);
                 let (at, act) = (b.pos, b.act);
                 if t > 25 && t % 30 == 0 && act == act::DANCE {
                     w.strike_boss(10.0, None, at);
                 }
-                if queen(&mut w).dazed > 0 {
+                if golem(&mut w).dazed > 0 {
                     break;
                 }
                 assert_eq!(act, act::DANCE, "{level}");
             }
             let mut w = stage(1, &[0], act::DANCE);
-            queen(&mut w).level = level;
-            while queen(&mut w).act == act::DANCE {
+            golem(&mut w).level = level;
+            while golem(&mut w).act == act::DANCE {
                 w.step(STILL);
                 w.heroes[0].hp = 100.0;
             }
-            assert_eq!((queen(&mut w).grip, queen(&mut w).dazed), (0.0, 0));
+            assert_eq!((golem(&mut w).grip, golem(&mut w).dazed), (0.0, 0));
         }
     }
 
@@ -1066,15 +1066,15 @@ mod tests {
     fn a_dance_keeps_its_word_through_a_phase_change() {
         for beat in 1..3 {
             let mut w = stage(1, &[0], act::DANCE);
-            queen(&mut w).beat = beat;
+            golem(&mut w).beat = beat;
             let (mut told, mut waves) = (0.0, 0);
-            while queen(&mut w).act == act::DANCE {
-                if queen(&mut w).ticks == 120 {
-                    queen(&mut w).hp = queen(&mut w).max * 0.8;
+            while golem(&mut w).act == act::DANCE {
+                if golem(&mut w).ticks == 120 {
+                    golem(&mut w).hp = golem(&mut w).max * 0.8;
                 }
                 w.step(STILL);
                 w.heroes[0].hp = 100.0;
-                let b = queen(&mut w).clone();
+                let b = golem(&mut w).clone();
                 if let Some((from, .., near)) = sweep(&b) {
                     // 표시는 처음 알린 자리에서 물결이 나갈 때까지 움직이지 않는다.
                     if near < 0.03 {
@@ -1083,10 +1083,10 @@ mod tests {
                     assert_eq!(told, from.x);
                 }
             }
-            assert_eq!((waves, queen(&mut w).phase), (3, 2));
-            let under = queen(&mut w).pos.with_y(0.5);
+            assert_eq!((waves, golem(&mut w).phase), (3, 2));
+            let under = golem(&mut w).pos.with_y(0.5);
             w.players[0].as_mut().unwrap().invulnerable = 0;
-            while queen(&mut w).ticks < blink(queen(&mut w)) - 1 {
+            while golem(&mut w).ticks < blink(golem(&mut w)) - 1 {
                 put(&mut w, 0, under, Vec3::X);
                 w.step(STILL);
                 assert!(w.players[0].as_ref().unwrap().invulnerable == 0);
@@ -1094,28 +1094,28 @@ mod tests {
         }
     }
 
-    /// 나는 중에 수정 기둥에 맞아 떨어진 여왕은 땅에서 다시 격추되지 않는다.
+    /// 나는 중에 수정 기둥에 맞아 떨어진 골렘은 땅에서 다시 격추되지 않는다.
     #[test]
-    fn a_grounded_queen_has_nothing_left_to_shoot_down() {
+    fn a_grounded_golem_has_nothing_left_to_shoot_down() {
         let mut w = stage(1, &[0], act::DANCE);
         (0..60).for_each(|_| w.step(STILL));
-        let at = queen(&mut w).pos;
+        let at = golem(&mut w).pos;
         give(&mut w, PropKind::Pillar, at, 1.0, PILLAR_HP, 900);
         w.level.floor_mut().props[0].flung = Some(SHARDS);
         (0..3).for_each(|_| w.step(STILL));
-        assert!(queen(&mut w).dazed > 0 && queen(&mut w).grip == 0.0);
+        assert!(golem(&mut w).dazed > 0 && golem(&mut w).grip == 0.0);
     }
 
-    /// 어느 동작이든, 어디 서 있든 위험이 닿기 0.5초 전에는 알 수 있다. 꽃잎은 여왕 곁에서 나므로 따로 본다.
+    /// 어느 동작이든, 어디 서 있든 위험이 닿기 0.5초 전에는 알 수 있다. 꽃잎은 골렘 곁에서 나므로 따로 본다.
     #[test]
     fn every_light_and_spear_warns_first_and_leaves_room() {
         for level in 1..=3 {
             for act in [act::BEAM, act::PRISM, act::SPEAR, act::CAROUSEL] {
                 let mut w = stage(8, &[0], act);
-                queen(&mut w).level = level;
-                queen(&mut w).pos = Vec3::new(163.0, 1.7, -0.5);
+                golem(&mut w).level = level;
+                golem(&mut w).pos = Vec3::new(163.0, 1.7, -0.5);
                 let mut drawn = 0;
-                while queen(&mut w).act == act {
+                while golem(&mut w).act == act {
                     w.step(STILL);
                     w.heroes[0].hp = 100.0;
                     let me = w.players[0].as_ref().unwrap().pos;
@@ -1142,28 +1142,28 @@ mod tests {
     fn the_shell_game_swaps_places_overhead() {
         for level in 2..=3 {
             let mut w = stage(5, &[0], act::VANISH);
-            while queen(&mut w).act != act::TRICK {
+            while golem(&mut w).act != act::TRICK {
                 w.step(STILL);
-                queen(&mut w).beat = 1;
+                golem(&mut w).beat = 1;
             }
-            queen(&mut w).level = level;
+            golem(&mut w).level = level;
             let places = |w: &mut World| {
                 let mut all: Vec<Vec3> = w.level.floor_mut().props.iter().filter(|p| p.kind == PropKind::Double).map(|p| p.pos).collect();
-                all.push(queen(w).pos);
+                all.push(golem(w).pos);
                 all.sort_by(|a, b| a.x.total_cmp(&b.x));
                 all
             };
-            let (first, from) = (places(&mut w), queen(&mut w).pos);
+            let (first, from) = (places(&mut w), golem(&mut w).pos);
             assert_eq!(first.len(), 3);
             let (count, long) = SHUFFLES[level as usize - 1];
             let (mut high, mut far) = (0.0_f32, 0.0_f32);
-            while queen(&mut w).ticks < SHOW + count * (long + 10) {
+            while golem(&mut w).ticks < SHOW + count * (long + 10) {
                 w.step(STILL);
                 w.heroes[0].hp = 100.0;
                 w.level.floor_mut().hazards.clear();
-                assert_eq!(tell(queen(&mut w)), queen(&mut w).ticks < SHOW);
-                assert_eq!(queen(&mut w).facing, Vec3::Z);
-                let (at, ticks) = (queen(&mut w).pos, queen(&mut w).ticks);
+                assert_eq!(tell(golem(&mut w)), golem(&mut w).ticks < SHOW);
+                assert_eq!(golem(&mut w).facing, Vec3::Z);
+                let (at, ticks) = (golem(&mut w).pos, golem(&mut w).ticks);
                 if ticks.is_multiple_of(13) {
                     w.strike_boss(3.0, None, at);
                 }
@@ -1173,8 +1173,8 @@ mod tests {
                     (0..60).for_each(|_| w.step(STILL));
                     w.players[0] = me;
                 }
-                high = high.max(queen(&mut w).pos.y);
-                far = far.max(queen(&mut w).pos.with_y(0.0).distance(from.with_y(0.0)));
+                high = high.max(golem(&mut w).pos.y);
+                far = far.max(golem(&mut w).pos.with_y(0.0).distance(from.with_y(0.0)));
             }
             let last = places(&mut w);
             assert!(high > 4.0 && far > 4.0, "{high} {far}");
@@ -1190,19 +1190,19 @@ mod tests {
             while count(&w, PropKind::Double) == 0 {
                 w.step(STILL);
             }
-            queen(&mut w).hp -= shift as f32;
-            queen(&mut w).daze(70);
+            golem(&mut w).hp -= shift as f32;
+            golem(&mut w).daze(70);
             for _ in 0..240 {
                 w.step(STILL);
-                let at = queen(&mut w).pos;
-                let trick = queen(&mut w).act == act::TRICK;
+                let at = golem(&mut w).pos;
+                let trick = golem(&mut w).act == act::TRICK;
                 assert!(count(&w, PropKind::Double) <= 2);
                 assert!(!trick || w.level.floor_mut().props.iter().all(|p| p.pos.distance(at) > 3.0), "{shift}");
             }
         }
     }
 
-    /// 물린 사람 밑에는 새 봉오리가 돋지 않아, 풀려나 달아나면 다시 물리지 않는다.
+    /// 물린 사람 밑에는 새 덫이 돋지 않아, 풀려나 달아나면 다시 물리지 않는다.
     #[test]
     fn one_bite_never_becomes_a_chain() {
         for who in SOLO_AND_DUO {
@@ -1211,7 +1211,7 @@ mod tests {
                 put(&mut w, 1, Vec3::new(160.0, 0.5, 4.0), Vec3::X);
                 put(&mut w, who[0], Vec3::new(157.0, 0.5, 0.0), Vec3::X);
                 let (mut bites, mut was) = (0, false);
-                // 다음 봉오리가 새로 물 수 있는 때(239틱) 앞까지만 본다.
+                // 다음 덫이 새로 물 수 있는 때(239틱) 앞까지만 본다.
                 for _ in 0..230 {
                     let held = w.level.floor_mut().props.iter().any(|p| p.holds == Some(who[0]));
                     bites += u32::from(held && !was);
@@ -1229,7 +1229,7 @@ mod tests {
         }
     }
 
-    /// 봉오리는 곁의 동료가 아니라 물린 사람을 감싸고, 나갔다 들어온 사람은 놓아준다.
+    /// 덫은 곁의 동료가 아니라 물린 사람을 감싸고, 나갔다 들어온 사람은 놓아준다.
     #[test]
     fn a_bud_wraps_the_one_it_holds() {
         let at = Vec3::new(165.0, 0.5, 4.0);

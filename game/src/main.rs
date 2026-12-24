@@ -5,11 +5,13 @@ mod ari;
 mod clock;
 mod critters;
 mod crystal;
+mod devices;
 mod dressing;
 mod forms;
 mod front;
 mod fx;
 mod garden;
+mod golem;
 mod heart;
 mod hud;
 mod models;
@@ -17,7 +19,6 @@ mod jekkak;
 mod palang;
 mod post;
 mod puppet;
-mod queen;
 mod render;
 mod ring;
 mod rooms;
@@ -940,7 +941,7 @@ fn level() -> Level {
 
 fn asked() -> Option<Place> {
     let name = std::env::args().find_map(|a| a.strip_prefix("--place=").map(str::to_owned))?;
-    PLACES.into_iter().chain([Place::Rooms]).find(|p| format!("{p:?}") == name)
+    PLACES.into_iter().chain([Place::Rooms, Place::Shop]).find(|p| format!("{p:?}") == name)
 }
 
 fn main() {
