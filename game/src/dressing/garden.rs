@@ -137,7 +137,7 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots, place: Place) {
         _ => &[GROVE, SHED, RUIN, APIARY, STATUE, HARVEST, FALLEN, ARCH, LANTERN, PLANTER, PILLAR],
     };
     // 아주 넓은 방에서는 같은 양을 더 넓게 편다. 그대로 두면 방 하나가 삼각형 예산을 넘는다.
-    let vast = (spots.feet.len() as f32 / 195.0).max(1.0);
+    let vast = (spots.feet.len() as f32 / 180.0).max(1.0);
     let mut centers: Vec<Vec3> = vec![];
     // 이미 놓은 것과, 겹쳐도 되는 거리
     let mut taken: Vec<(Vec3, f32)> = vec![];

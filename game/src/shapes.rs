@@ -230,14 +230,6 @@ pub enum Shape {
     Ruin,
     Spire,
     Arcade,
-    // 방 바깥
-    Footing,
-    FootCorner,
-    Broken,
-    FarKeep,
-    FarTower,
-    FarBridge,
-    FarWall,
     // 함께 쓰는 가구의 나머지. `assets/props.py`가 `SignBoard`부터의 것과 한 파일에 담는다.
     /// `Portal`과 같은 자리에 놓는 닫힌 문짝과, 문의 색을 입는 글자.
     DoorLeaves,
@@ -413,6 +405,14 @@ pub enum Shape {
     /// 잔디밭의 옆면에 늘어진 풀과 드러난 갓돌. 원점은 윗모서리고 +z가 바깥이다.
     TurfFringe,
     Coping,
+    // 방 바깥
+    Footing,
+    FootCorner,
+    Broken,
+    FarKeep,
+    FarTower,
+    FarBridge,
+    FarWall,
 }
 
 const ALL: [Shape; 8] = [Shape::Box, Shape::Ball, Shape::Cylinder, Shape::Cone, Shape::Ring, Shape::Rock, Shape::Dab, Shape::Plate];
@@ -857,7 +857,6 @@ pub fn build() -> Meshes {
         ranges.extend(load(&mut vertices, &mut textures, glb, parts));
     }
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/gothic.glb"), &GOTHIC));
-    ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/outside.glb"), &OUTSIDE));
     ranges.extend(fittings);
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/devices.glb"), &DEVICES));
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/courtyard.glb"), &COURTYARD));
@@ -867,6 +866,7 @@ pub fn build() -> Meshes {
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/devices.glb"), &LATER));
     // 텍스처가 없는 파일이라 다시 읽어도 늘어나는 것이 없다.
     ranges.extend(load(&mut vertices, &mut textures, CONSERVATORY_GLB, &TURF));
+    ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/outside.glb"), &OUTSIDE));
     textures.extend(film(include_bytes!("../assets/fire.jpg")));
     Meshes { vertices, ranges, textures }
 }
@@ -1020,9 +1020,9 @@ mod tests {
     #[test]
     fn shapes_fit_the_unit_box_and_face_outward() {
         let Meshes { vertices, ranges, textures } = build();
-        assert_eq!(ranges.len(), Shape::Coping as usize + 1);
+        assert_eq!(ranges.len(), Shape::FarWall as usize + 1);
         assert!(vertices.iter().all(|v| (v.layer as usize) < textures.len()));
-        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).chain(GOTHIC).chain(OUTSIDE).chain(FITTINGS).chain(DEVICES).chain(COURTYARD).chain(CLOCKWORK).chain(CONSERVATORY).chain(RUINS).chain(LATER).chain(TURF).enumerate() {
+        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).chain(GOTHIC).chain(FITTINGS).chain(DEVICES).chain(COURTYARD).chain(CLOCKWORK).chain(CONSERVATORY).chain(RUINS).chain(LATER).chain(TURF).chain(OUTSIDE).enumerate() {
             assert_eq!(shape as usize, ALL.len() + i);
             let part = &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize];
             assert!(!part.is_empty() && part.len() % 3 == 0);

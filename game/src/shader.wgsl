@@ -2071,8 +2071,8 @@ fn opened(in: Varying) -> bool {
     var open = 0.0;
     let small = in.material == PLAIN || in.material == WOOD;
     let board = in.material == PLAIN && in.form == BOARD;
-    let above = in.world.y > max(scene.heroes[0].y, scene.heroes[1].y) + 1.0;
     let whole = in.form == WHOLE;
+    let above = in.world.y > max(scene.heroes[0].y, scene.heroes[1].y) + 1.0;
     if (board || whole || in.normal.y < 0.5 || in.world.y > scene.eye.y - 0.7 || (small && (in.form == LUCENT || above))) {
         var reach = select(2.0, 3.0, small);
         if (board) {

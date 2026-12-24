@@ -299,7 +299,6 @@ fn way(out: &mut Vec<Instance>) {
         for side in [-1.0, 1.0] {
             let turn = Quat::from_rotation_y(side * FRAC_PI_2);
             Rig::new(out, Vec3::new(WAY + x, 6.2, 0.0), turn).turned(Arcade, Vec3::ZERO, Quat::IDENTITY, Vec3::new(15.0 / 8.0, 0.9, 1.6), hex(VEIL));
-            gothic::banner(out, Vec3::new(WAY + x + side * 0.9, 9.0, 0.0), turn, 1.7, hex(THEME.cloths[n % 5]) * 0.8);
         }
     }
 }
