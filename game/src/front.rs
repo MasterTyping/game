@@ -23,6 +23,8 @@ enum Row {
     Open(Page),
     Set(Choice),
     Turn(Knob),
+    /// 컨트롤러 화면을 연다.
+    Pads,
     Back,
     Quit,
 }
@@ -44,6 +46,7 @@ pub enum Wish {
     Over,
     Set(Choice, i32),
     Turn(Knob, i32),
+    Pads,
     Quit,
 }
 
@@ -59,7 +62,7 @@ impl Menu {
 
     fn rows(&self, saved: bool) -> Vec<Row> {
         match self.page {
-            Page::Main => [Row::Start, Row::Over, Row::Open(Page::Common), Row::Open(Page::Graphics), Row::Quit].into_iter().filter(|r| saved || *r != Row::Over).collect(),
+            Page::Main => [Row::Start, Row::Over, Row::Open(Page::Common), Row::Open(Page::Graphics), Row::Pads, Row::Quit].into_iter().filter(|r| saved || *r != Row::Over).collect(),
             Page::Common => vec![Row::Set(Choice::Music), Row::Set(Choice::Effects), Row::Set(Choice::Calm), Row::Back],
             Page::Graphics => {
                 let knobs = [Knob::Detail, Knob::Shadow, Knob::Smooth, Knob::Glow, Knob::Shade, Knob::Sync].map(Row::Turn);
@@ -90,6 +93,7 @@ impl Menu {
             _ if key != Key::Yes => {}
             Row::Start => return Some(Wish::Start),
             Row::Over => return Some(Wish::Over),
+            Row::Pads => return Some(Wish::Pads),
             Row::Quit => return Some(Wish::Quit),
             Row::Open(page) => *self = Self::new(page),
             Row::Back => self.close(saved),
@@ -115,6 +119,7 @@ fn about(row: Row, settings: &Settings, saved: bool, sure: bool) -> (&'static st
         Row::Over => ("새로 시작", none(), if sure { "한 번 더 누르면 지금까지의 기록을 치운다" } else { "처음부터 다시 한다" }),
         Row::Open(Page::Graphics) => ("그래픽", none(), "화면의 품질과 빠르기를 고른다"),
         Row::Open(_) => ("설정", none(), "소리 크기와 화면의 흔들림을 고른다"),
+        Row::Pads => ("컨트롤러", none(), "연결을 확인하고 버튼을 바꾼다"),
         Row::Quit => ("끝내기", none(), "게임을 닫는다"),
         Row::Back => ("뒤로", none(), "바꾼 것은 바로 저장된다"),
         Row::Set(choice) => {
@@ -224,6 +229,8 @@ mod tests {
                 menu.press(Key::Yes, saved);
                 assert_eq!((menu.page, menu.rows(saved)[menu.row]), (Page::Main, Row::Open(page)));
             }
+            menu.press(Key::Down, saved);
+            assert_eq!(menu.press(Key::Yes, saved), Some(Wish::Pads));
             menu.press(Key::Down, saved);
             assert_eq!(menu.press(Key::Yes, saved), Some(Wish::Quit));
             menu.press(Key::Down, saved);

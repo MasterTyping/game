@@ -1,0 +1,452 @@
+//! 컨트롤러 화면. 연결된 컨트롤러와 지금 누른 버튼을 보여 주고, 버튼이 하는 일을 바꾼다.
+
+use gilrs::ev::Code;
+use gilrs::{Axis, Button, Gamepad, MappingSource, PowerInfo};
+use glam::{Vec2, Vec4};
+use serde_json::Value;
+
+use crate::front::Key;
+use crate::hud::{CREAM, INK, RUST, rgba, scale, title};
+use crate::ui::{Align, Skin, Ui};
+
+/// 버튼이 하는 일. `Binds`의 순서이고 저장 파일의 순서이기도 하다.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Deed {
+    Jump,
+    Attack,
+    Special,
+    Dash,
+    Roll,
+    Swap,
+    Menu,
+}
+
+const DEEDS: [(Deed, &str); 7] = [
+    (Deed::Jump, "점프"),
+    (Deed::Attack, "공격"),
+    (Deed::Special, "특수 동작"),
+    (Deed::Dash, "대시"),
+    (Deed::Roll, "구르기"),
+    (Deed::Swap, "무기 바꾸기"),
+    (Deed::Menu, "메뉴"),
+];
+
+/// 저장할 때의 이름과 화면에 보이는 이름. 나가기에 쓰는 Select와 운영체제가 쓰는 가운데 버튼은 고를 수 없다.
+const NAMES: [(Button, &str, &str); 17] = [
+    (Button::South, "South", "A"),
+    (Button::East, "East", "B"),
+    (Button::West, "West", "X"),
+    (Button::North, "North", "Y"),
+    (Button::C, "C", "C"),
+    (Button::Z, "Z", "Z"),
+    (Button::LeftTrigger, "LeftTrigger", "LB"),
+    (Button::LeftTrigger2, "LeftTrigger2", "LT"),
+    (Button::RightTrigger, "RightTrigger", "RB"),
+    (Button::RightTrigger2, "RightTrigger2", "RT"),
+    (Button::Start, "Start", "Start"),
+    (Button::LeftThumb, "LeftThumb", "L3"),
+    (Button::RightThumb, "RightThumb", "R3"),
+    (Button::DPadUp, "DPadUp", "십자 위"),
+    (Button::DPadDown, "DPadDown", "십자 아래"),
+    (Button::DPadLeft, "DPadLeft", "십자 왼쪽"),
+    (Button::DPadRight, "DPadRight", "십자 오른쪽"),
+];
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Bind {
+    Known(Button),
+    /// 라이브러리가 모르는 컨트롤러의 버튼. 운영체제가 준 번호다.
+    Raw(u32),
+}
+
+impl Bind {
+    /// 고를 수 없는 버튼이면 `None`.
+    pub fn of(button: Button, code: Code) -> Option<Self> {
+        match button {
+            Button::Unknown => Some(Self::Raw(code.into_u32())),
+            _ => NAMES.iter().any(|n| n.0 == button).then_some(Self::Known(button)),
+        }
+    }
+
+    /// PlayStation의 L2처럼 이름을 아는 컨트롤러가 이름 없는 신호를 함께 보내면 한 버튼이 둘로 보이므로 버린다.
+    pub fn echo(button: Button, pad: &Gamepad) -> bool {
+        button == Button::Unknown && pad.mapping_source() == MappingSource::SdlMappings
+    }
+
+    fn down(self, pad: &Gamepad) -> bool {
+        match self {
+            Self::Known(button) => pad.is_pressed(button),
+            Self::Raw(raw) => pad.state().buttons().any(|(code, data)| code.into_u32() == raw && data.is_pressed()),
+        }
+    }
+
+    pub fn label(self) -> String {
+        match self {
+            Self::Known(button) => NAMES.iter().find(|n| n.0 == button).map_or("?", |n| n.2).to_owned(),
+            // 리눅스의 번호는 위쪽 자리에 종류가 들어 있다.
+            Self::Raw(raw) => format!("버튼 {}", raw & 0xffff),
+        }
+    }
+
+    fn save(self) -> Value {
+        match self {
+            Self::Known(button) => NAMES.iter().find(|n| n.0 == button).map(|n| n.1).into(),
+            Self::Raw(raw) => raw.into(),
+        }
+    }
+
+    fn load(value: &Value) -> Option<Self> {
+        match value {
+            Value::String(name) => NAMES.iter().find(|n| n.1 == name).map(|n| Self::Known(n.0)),
+            _ => value.as_u64().and_then(|raw| raw.try_into().ok()).map(Self::Raw),
+        }
+    }
+}
+
+/// 동작마다 버튼 하나. 두 동작이 같은 버튼을 쓰지 않는다.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Binds([Bind; DEEDS.len()]);
+
+impl Default for Binds {
+    fn default() -> Self {
+        Self([Button::South, Button::West, Button::East, Button::RightTrigger, Button::RightTrigger2, Button::North, Button::Start].map(Bind::Known))
+    }
+}
+
+impl Binds {
+    pub fn get(&self, deed: Deed) -> Bind {
+        self.0[deed as usize]
+    }
+
+    pub fn label(&self, deed: Deed) -> String {
+        self.get(deed).label()
+    }
+
+    pub fn down(&self, deed: Deed, pad: &Gamepad) -> bool {
+        self.get(deed).down(pad)
+    }
+
+    fn deed(&self, bind: Bind) -> Option<usize> {
+        self.0.iter().position(|b| *b == bind)
+    }
+
+    /// 다른 동작이 쓰던 버튼이면 서로 맞바꾸고 그 동작을 돌려준다.
+    fn set(&mut self, deed: usize, bind: Bind) -> Option<usize> {
+        let other = self.deed(bind).filter(|o| *o != deed);
+        if let Some(other) = other {
+            self.0[other] = self.0[deed];
+        }
+        self.0[deed] = bind;
+        other
+    }
+
+    pub fn save(&self) -> Value {
+        self.0.map(Bind::save).to_vec().into()
+    }
+
+    /// 하나라도 이상하면 누를 수 없는 동작이 생기므로 모두 처음 값으로 둔다.
+    pub fn load(value: &Value) -> Self {
+        let read = || {
+            let binds: Vec<Bind> = value.as_array()?.iter().map(Bind::load).collect::<Option<_>>()?;
+            let twice = binds.iter().enumerate().any(|(n, b)| binds[..n].contains(b));
+            binds.try_into().ok().filter(|_| !twice).map(Self)
+        };
+        read().unwrap_or_default()
+    }
+}
+
+/// 조이스틱이라고 알리는 키보드가 있어, 막대도 A도 없으면 컨트롤러로 보지 않는다.
+pub fn real(pad: &Gamepad) -> bool {
+    pad.axis_code(Axis::LeftStickX).is_some() || pad.button_code(Button::South).is_some()
+}
+
+/// 연결된 컨트롤러 하나의 지금 모습.
+pub struct Pad {
+    pub name: String,
+    /// 이 컨트롤러를 쥔 사람.
+    pub seat: Option<usize>,
+    pub power: PowerInfo,
+    pub stick: Vec2,
+    /// 눌려 있는 동작.
+    pub down: [bool; DEEDS.len()],
+}
+
+impl Pad {
+    pub fn of(pad: &Gamepad, seat: Option<usize>, binds: &Binds) -> Self {
+        Self {
+            name: pad.name().to_owned(),
+            seat,
+            power: pad.power_info(),
+            stick: Vec2::new(pad.value(Axis::LeftStickX), pad.value(Axis::LeftStickY)),
+            down: binds.0.map(|b| b.down(pad)),
+        }
+    }
+}
+
+/// 맨 위는 아무것도 바꾸지 않고 모든 버튼을 눌러 보는 줄이다. 동작은 그 아래로 차례대로다.
+const TEST: usize = 0;
+const FIRST: usize = TEST + 1;
+const RESET: usize = FIRST + DEEDS.len();
+const CLOSE: usize = RESET + 1;
+
+#[derive(Default)]
+pub struct Console {
+    row: usize,
+    /// 고른 동작에 쓸 버튼을 누르기를 기다린다.
+    waiting: bool,
+    /// 방금 일어난 일.
+    note: String,
+}
+
+impl Console {
+    pub fn waiting(&self) -> bool {
+        self.waiting
+    }
+
+    /// A와 B도 눌러 보기만 하는 줄에 있다.
+    pub fn testing(&self) -> bool {
+        self.row == TEST
+    }
+
+    /// 줄을 옮기거나 고른다. 화면을 닫아야 하면 `false`.
+    pub fn press(&mut self, key: Key, binds: &mut Binds, connected: bool) -> bool {
+        if self.waiting {
+            // 바꾸는 중에 키보드로는 그만두기만 한다.
+            if key == Key::Back {
+                self.cancel();
+            }
+            return true;
+        }
+        match key {
+            Key::Up => self.row = (self.row + CLOSE) % (CLOSE + 1),
+            Key::Down => self.row = (self.row + 1) % (CLOSE + 1),
+            Key::Back => return false,
+            Key::Yes if self.row == CLOSE => return false,
+            Key::Yes if self.row == RESET => {
+                *binds = Binds::default();
+                self.note = "모든 버튼을 처음 값으로 돌렸다".into();
+            }
+            Key::Yes if self.row == TEST => {}
+            Key::Yes if connected => {
+                self.waiting = true;
+                self.note.clear();
+            }
+            Key::Yes => self.note = "컨트롤러를 연결해야 버튼을 바꿀 수 있다".into(),
+            Key::Left | Key::Right => {}
+        }
+        true
+    }
+
+    fn cancel(&mut self) {
+        self.waiting = false;
+        self.note = "바꾸지 않았다".into();
+    }
+
+    /// 컨트롤러의 버튼이 눌렸다. 바꾸는 중이면 그 버튼을 쓰고, 아니면 무슨 버튼인지 알려 준다.
+    pub fn take(&mut self, bind: Option<Bind>, binds: &mut Binds) {
+        let Some(bind) = bind else {
+            if self.waiting {
+                self.cancel();
+            } else {
+                self.note = "이 버튼에는 동작을 넣을 수 없다".into();
+            }
+            return;
+        };
+        let label = bind.label();
+        if !std::mem::take(&mut self.waiting) {
+            self.note = format!("누른 버튼: {label}   동작: {}", binds.deed(bind).map_or("없음", |d| DEEDS[d].1));
+            return;
+        }
+        let deed = self.row - FIRST;
+        let name = DEEDS[deed].1;
+        self.note = match binds.set(deed, bind) {
+            Some(other) => format!("{name}: {label}   {}: {}   (서로 맞바꿨다)", DEEDS[other].1, binds.0[other].label()),
+            None => format!("{name}: {label}"),
+        };
+    }
+}
+
+fn power(power: PowerInfo) -> String {
+    match power {
+        // 배터리를 알려 주지 않는 블루투스 컨트롤러도 `Wired`로 온다.
+        PowerInfo::Unknown | PowerInfo::Wired => String::new(),
+        PowerInfo::Discharging(left) => format!("배터리 {left}%"),
+        PowerInfo::Charging(left) => format!("충전 중 {left}%"),
+        PowerInfo::Charged => "충전 끝".into(),
+    }
+}
+
+/// 넘치는 이름은 끝을 줄인다.
+fn short(ui: &Ui, text: &str, size: f32, wide: f32) -> String {
+    if ui.width(text, size) <= wide {
+        return text.to_owned();
+    }
+    let mut kept: String = text.to_owned();
+    while !kept.is_empty() && ui.width(&kept, size) + ui.width("...", size) > wide {
+        kept.pop();
+    }
+    kept + "..."
+}
+
+/// 한 번에 보이는 컨트롤러의 수. 자리는 둘뿐이다.
+const SEEN: usize = 3;
+const GREEN: u32 = 0x1c7030;
+
+/// `playing`이면 놀이를 멈추고 연 것이다.
+pub fn draw(ui: &mut Ui, console: &Console, binds: &Binds, pads: &[Pad], playing: bool, time: f32) {
+    let k = scale(ui);
+    ui.rect(Vec2::ZERO, ui.size, rgba(INK, 0.8), 0.0);
+    let size = Vec2::new(720.0, 640.0) * k;
+    let at = (ui.size - size) / 2.0;
+    ui.frame(Skin::Paper, at, size, 3.0 * k, Vec4::ONE);
+    title(ui, "컨트롤러", at + Vec2::new(360.0, -18.0) * k, 28.0 * k, 300.0 * k, k);
+
+    let line = |n: f32| at + Vec2::new(40.0, 56.0 + n * 40.0) * k;
+    if pads.is_empty() {
+        ui.text("연결된 컨트롤러가 없다", at + Vec2::new(360.0, 72.0) * k, 24.0 * k, rgba(RUST, 1.0), Align::Center);
+        ui.text("USB나 블루투스로 이 컴퓨터에 연결하면 여기에 바로 나타난다", at + Vec2::new(360.0, 112.0) * k, 18.0 * k, rgba(INK, 0.92), Align::Center);
+    }
+    for (n, pad) in pads.iter().take(SEEN).enumerate() {
+        let at = line(n as f32);
+        ui.frame(Skin::Plate, at, Vec2::new(640.0, 36.0) * k, 2.0 * k, Vec4::ONE);
+        let (seat, color) = match pad.seat {
+            Some(0) => ("1P", GREEN),
+            Some(_) => ("2P", GREEN),
+            None => ("대기", RUST),
+        };
+        ui.text(seat, at + Vec2::new(16.0, 8.0) * k, 19.0 * k, rgba(color, 1.0), Align::Left);
+        let name = short(ui, &pad.name, 19.0 * k, 370.0 * k);
+        ui.text(&name, at + Vec2::new(70.0, 8.0) * k, 19.0 * k, rgba(INK, 1.0), Align::Left);
+        ui.text(&power(pad.power), at + Vec2::new(584.0, 9.0) * k, 17.0 * k, rgba(INK, 0.92), Align::Right);
+        // 왼쪽 막대가 기운 쪽
+        let middle = at + Vec2::new(612.0, 18.0) * k;
+        ui.rect(middle - 13.0 * k, Vec2::splat(26.0 * k), rgba(INK, 0.35), 13.0 * k);
+        let lean = pad.stick.clamp_length_max(1.0) * Vec2::new(1.0, -1.0) * 8.0 * k;
+        ui.rect(middle + lean - 5.0 * k, Vec2::splat(10.0 * k), rgba(RUST, 1.0), 5.0 * k);
+    }
+
+    let rows = ["버튼 눌러 보기"].into_iter().chain(DEEDS.iter().map(|d| d.1)).chain(["처음 값으로 되돌리기", "닫기"]);
+    for (n, name) in rows.enumerate() {
+        let at = at + Vec2::new(40.0, 182.0 + n as f32 * 35.0) * k;
+        let chosen = console.row == n;
+        ui.frame(if chosen { Skin::Chosen } else { Skin::Plate }, at, Vec2::new(640.0, 32.0) * k, 2.0 * k, Vec4::ONE);
+        let deed = (FIRST..RESET).contains(&n).then(|| n - FIRST);
+        let down = deed.is_some_and(|d| pads.iter().any(|p| p.down[d]));
+        if down {
+            ui.rect(at + Vec2::new(6.0, 5.0) * k, Vec2::new(628.0, 22.0) * k, rgba(GREEN, 0.85), 4.0 * k);
+        }
+        let ink = rgba(if down { CREAM } else { INK }, 1.0);
+        ui.text(name, at + Vec2::new(20.0, 6.0) * k, 19.0 * k, ink, Align::Left);
+        let value = match deed {
+            _ if chosen && console.waiting => "새 버튼을 누르세요".to_owned(),
+            Some(deed) => binds.0[deed].label(),
+            None => String::new(),
+        };
+        let ink = if chosen && console.waiting { rgba(RUST, 0.75 + 0.25 * (time * 5.0).sin()) } else { ink };
+        ui.text(&value, at + Vec2::new(620.0, 6.0) * k, 19.0 * k, ink, Align::Right);
+    }
+
+    let note = match () {
+        _ if !console.note.is_empty() => console.note.as_str(),
+        _ if console.waiting => "이미 쓰는 버튼을 누르면 두 동작을 맞바꾼다",
+        _ if pads.len() > SEEN => "먼저 연결된 셋만 보인다",
+        _ if playing && pads.iter().any(|p| p.seat.is_none()) => "대기 중인 컨트롤러는 놀이로 돌아가 A를 누르면 들어온다",
+        _ if console.testing() => "아무 버튼이나 누르면 그 버튼이 하는 일이 켜진다",
+        _ => "바꿀 동작을 고르고 누른 뒤 새 버튼을 누른다",
+    };
+    ui.text(note, at + Vec2::new(360.0, 540.0) * k, 18.0 * k, rgba(RUST, 1.0), Align::Center);
+    let help = match () {
+        _ if console.waiting => "그만두기: Esc, 패드 Select",
+        _ if console.testing() => "위아래: 바꿀 동작 고르기    Esc: 닫기",
+        _ => "위아래: 고르기    Space, Enter, 패드 A: 누르기    Esc, 패드 B: 닫기",
+    };
+    ui.text(help, at + Vec2::new(360.0, 580.0) * k, 16.0 * k, rgba(INK, 0.92), Align::Center);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LB: Bind = Bind::Known(Button::LeftTrigger);
+    const B: Bind = Bind::Known(Button::East);
+
+    fn distinct(binds: &Binds) -> bool {
+        (0..DEEDS.len()).all(|n| binds.deed(binds.0[n]) == Some(n))
+    }
+
+    #[test]
+    fn a_used_button_trades_places() {
+        for (n, (deed, _)) in DEEDS.iter().enumerate() {
+            assert_eq!(*deed as usize, n);
+        }
+        let (mut console, mut binds) = (Console::default(), Binds::default());
+        // 맨 윗줄에서는 무엇을 눌러도 바뀌지 않는다.
+        assert!(console.press(Key::Yes, &mut binds, true) && console.testing() && !console.waiting());
+        console.take(Some(LB), &mut binds);
+        assert_eq!(binds, Binds::default());
+        console.press(Key::Down, &mut binds, true);
+        for (bind, jump, special) in [(LB, LB, B), (B, B, LB), (B, B, LB)] {
+            assert!(console.press(Key::Yes, &mut binds, true) && console.waiting());
+            console.take(Some(bind), &mut binds);
+            assert!(!console.waiting() && distinct(&binds));
+            assert_eq!((binds.get(Deed::Jump), binds.get(Deed::Special)), (jump, special));
+        }
+    }
+
+    #[test]
+    fn waiting_can_always_be_given_up() {
+        let (mut console, mut binds) = (Console::default(), Binds::default());
+        console.press(Key::Down, &mut binds, true);
+        assert!(console.press(Key::Yes, &mut binds, false) && !console.waiting());
+        console.press(Key::Yes, &mut binds, true);
+        assert!(console.press(Key::Back, &mut binds, true) && !console.waiting());
+        console.press(Key::Yes, &mut binds, true);
+        console.take(None, &mut binds);
+        assert!(!console.waiting() && binds == Binds::default());
+        assert!(!console.press(Key::Back, &mut binds, true));
+        // 맨 위에서 위로 가면 닫기, 그 위는 되돌리기다.
+        console.press(Key::Up, &mut binds, true);
+        console.press(Key::Up, &mut binds, true);
+        assert!(!console.press(Key::Yes, &mut binds, true));
+        binds.set(0, LB);
+        console.press(Key::Up, &mut binds, true);
+        assert!(console.press(Key::Yes, &mut binds, true));
+        assert_eq!(binds, Binds::default());
+    }
+
+    #[test]
+    fn binds_survive_saving_and_odd_files() {
+        let mut binds = Binds::default();
+        binds.set(Deed::Dash as usize, Bind::Raw(65824));
+        binds.set(Deed::Menu as usize, B);
+        assert_eq!(Binds::load(&binds.save()), binds);
+        let good = Binds::default().save();
+        let mut twice = good.clone();
+        twice[1] = twice[0].clone();
+        let mut select = good.clone();
+        select[0] = "Select".into();
+        let mut few = good.clone();
+        few.as_array_mut().unwrap().pop();
+        for odd in [Value::Null, twice, select, few, "South".into()] {
+            assert_eq!(Binds::load(&odd), Binds::default(), "{odd}");
+        }
+    }
+
+    /// 가장 긴 말도 판 안에 들고, 긴 이름은 줄인다.
+    #[test]
+    fn words_fit_the_panel() {
+        let ui = Ui::new(Vec2::new(1280.0, 720.0));
+        for a in NAMES {
+            for b in NAMES {
+                for (n, x) in DEEDS.iter().enumerate() {
+                    for y in &DEEDS[n + 1..] {
+                        let note = format!("{}: {}   {}: {}   (서로 맞바꿨다)", x.1, a.2, y.1, b.2);
+                        assert!(ui.width(&note, 18.0) < 660.0, "{note}");
+                    }
+                }
+            }
+        }
+        let name = short(&ui, &"Wireless ".repeat(20), 19.0, 370.0);
+        assert!(name.ends_with("...") && ui.width(&name, 19.0) <= 370.0);
+    }
+}

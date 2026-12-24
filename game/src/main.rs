@@ -17,6 +17,7 @@ mod heart;
 mod hud;
 mod models;
 mod outside;
+mod pads;
 mod jekkak;
 mod palang;
 mod post;
@@ -42,6 +43,7 @@ use door::Veil;
 use critters::Critters;
 use forms::Form;
 use front::{Key, Menu, Page, Wish};
+use pads::{Bind, Console, Deed, Pad};
 use puppet::{Puppet, Stage, Troupe};
 use gilrs::{Axis, Button, EventType, GamepadId, Gilrs};
 use glam::{Vec2, Vec3, Vec4};
@@ -149,6 +151,8 @@ struct App {
     /// 시작 화면의 성과 메뉴.
     front: Vec<Instance>,
     menu: Menu,
+    /// 컨트롤러 화면. 떠 있는 동안에는 모든 버튼을 이 화면이 받는다.
+    console: Option<Console>,
     /// 시작을 누른 장치와 그 뒤로 흐른 틱, 누른 시각. 성문 앞에 닿으면 그 장치가 1P가 된다.
     flight: Option<(Device, u32, f32)>,
     /// 시작 화면에서 패드의 막대가 기운 쪽.
@@ -241,9 +245,66 @@ impl App {
                     renderer.follow(self.settings.graphics);
                 }
             }
+            Some(Wish::Pads) => self.console = Some(Console::default()),
             Some(Wish::Quit) => self.quit = true,
             None => {}
         }
+    }
+
+    /// 컨트롤러 화면을 움직인다.
+    fn turn(&mut self, key: Key) {
+        let connected = self.pads.as_ref().is_some_and(|g| g.gamepads().any(|(_, pad)| pads::real(&pad)));
+        let Some(console) = &mut self.console else { return };
+        if let Some(sound) = &self.sound {
+            sound.play(Effect::Select);
+        }
+        let old = self.settings.pad;
+        if !console.press(key, &mut self.settings.pad, connected) {
+            self.console = None;
+            // 닫느라 누른 버튼이 밑에 있던 메뉴를 누르지 않게 한다.
+            (0..2).for_each(|i| self.world.regrip(i));
+        }
+        self.rebound(old);
+    }
+
+    /// 컨트롤러 화면이 떠 있을 때 눌린 버튼.
+    fn feel(&mut self, button: Button, code: gilrs::ev::Code) {
+        let enters = self.enters(button, code);
+        let Some(console) = &mut self.console else { return };
+        let (bind, old) = (Bind::of(button, code), self.settings.pad);
+        let (waiting, testing) = (console.waiting(), console.testing());
+        console.take(bind, &mut self.settings.pad);
+        self.rebound(old);
+        let key = match button {
+            _ if waiting => None,
+            Button::DPadUp => Some(Key::Up),
+            Button::DPadDown => Some(Key::Down),
+            _ if testing => None,
+            Button::East => Some(Key::Back),
+            _ if enters => Some(Key::Yes),
+            _ => None,
+        };
+        if let Some(key) = key {
+            self.turn(key);
+        }
+    }
+
+    /// 시작 화면과 빈자리에서 누르면 들어오는 버튼. 이름을 모르는 버튼뿐인 컨트롤러는 점프나 메뉴로 정한 버튼을 쓴다.
+    fn enters(&self, button: Button, code: gilrs::ev::Code) -> bool {
+        let raw = || Bind::of(button, code).is_some_and(|b| [Deed::Jump, Deed::Menu].iter().any(|&d| self.settings.pad.get(d) == b));
+        matches!(button, Button::South | Button::Start) || button == Button::Unknown && raw()
+    }
+
+    fn rebound(&self, old: pads::Binds) {
+        if self.settings.pad != old {
+            self.settings.store();
+        }
+    }
+
+    /// 컨트롤러 화면에 보일 것.
+    fn connected(&self) -> Vec<Pad> {
+        let all = self.pads.iter().flat_map(Gilrs::gamepads).filter(|(_, pad)| pads::real(pad));
+        all.map(|(id, pad)| Pad::of(&pad, self.devices.iter().position(|d| *d == Some(Device::Pad(id))), &self.settings.pad)).collect()
     }
 
     fn set(&mut self, choice: Choice, by: i32) {
@@ -293,13 +354,36 @@ impl App {
     fn poll_pads(&mut self) {
         while let Some(event) = self.pads.as_mut().and_then(Gilrs::next_event) {
             let device = Device::Pad(event.id);
+            if let EventType::ButtonPressed(button, _) = event.event
+                && self.pads.as_ref().is_some_and(|g| { let pad = g.gamepad(event.id); !pads::real(&pad) || Bind::echo(button, &pad) })
+            {
+                continue;
+            }
+            if self.console.is_some() {
+                match event.event {
+                    EventType::ButtonPressed(button, code) => {
+                        self.feel(button, code);
+                        continue;
+                    }
+                    EventType::AxisChanged(axis @ (Axis::LeftStickX | Axis::LeftStickY), v, _) => {
+                        if let Some(key) = self.lean(usize::from(axis == Axis::LeftStickY), v)
+                            && !self.console.as_ref().is_some_and(Console::waiting)
+                        {
+                            self.turn(key);
+                        }
+                        continue;
+                    }
+                    // 빠진 컨트롤러는 아래에서 늘 하던 대로 자리를 비운다.
+                    _ => {}
+                }
+            }
             if self.waiting() && !self.demo {
                 let key = match event.event {
                     EventType::ButtonPressed(Button::DPadUp, _) => Some(Key::Up),
                     EventType::ButtonPressed(Button::DPadDown, _) => Some(Key::Down),
                     EventType::ButtonPressed(Button::DPadLeft, _) => Some(Key::Left),
                     EventType::ButtonPressed(Button::DPadRight, _) => Some(Key::Right),
-                    EventType::ButtonPressed(Button::South | Button::Start, _) => Some(Key::Yes),
+                    EventType::ButtonPressed(button, code) if self.enters(button, code) => Some(Key::Yes),
                     EventType::ButtonPressed(Button::East, _) => Some(Key::Back),
                     EventType::Disconnected if self.flight.is_some_and(|f| f.0 == device) => {
                         // 1P가 될 패드가 빠지면 시작 화면으로 돌아온다.
@@ -316,7 +400,7 @@ impl App {
             }
             match event.event {
                 EventType::ButtonPressed(Button::Start, _) if self.world.finished.is_some() => self.restart(),
-                EventType::ButtonPressed(Button::South | Button::Start, _) => self.join(device),
+                EventType::ButtonPressed(button, code) if self.enters(button, code) => self.join(device),
                 EventType::ButtonPressed(Button::Select, _) if self.devices[1] == Some(device) => {
                     self.devices[1] = None;
                     self.world.leave(1);
@@ -352,6 +436,9 @@ impl App {
         if self.demo {
             return self.world.bot(i);
         }
+        if self.console.is_some() {
+            return Input::default();
+        }
         match self.devices[i] {
             Some(Device::Keyboard(set)) => {
                 let [up, down, left, right, jump, roll, attack, special, dash, swap, menu] =
@@ -364,15 +451,17 @@ impl App {
                 let Some(pad) = self.pads.as_ref().and_then(|g| g.connected_gamepad(id)) else {
                     return Input::default();
                 };
+                let down = |deed| self.settings.pad.down(deed, &pad);
                 Input {
                     stick: Vec2::new(pad.value(Axis::LeftStickX), pad.value(Axis::LeftStickY)),
-                    jump: pad.is_pressed(Button::South),
-                    roll: pad.is_pressed(Button::RightTrigger2),
-                    attack: pad.is_pressed(Button::West),
-                    special: pad.is_pressed(Button::East),
-                    dash: pad.is_pressed(Button::RightTrigger),
-                    swap: pad.is_pressed(Button::North),
-                    menu: pad.is_pressed(Button::Start),
+                    // 이 컨트롤러에 없는 버튼을 점프로 정했어도 메뉴에서 다시 바꿀 수 있어야 한다.
+                    jump: down(Deed::Jump) || self.world.menu.is_some() && pad.is_pressed(Button::South),
+                    roll: down(Deed::Roll),
+                    attack: down(Deed::Attack),
+                    special: down(Deed::Special),
+                    dash: down(Deed::Dash),
+                    swap: down(Deed::Swap),
+                    menu: down(Deed::Menu),
                 }
             }
             None => Input::default(),
@@ -488,11 +577,11 @@ impl App {
         self.hear(&before);
         self.record(&before);
         for (choice, by) in std::mem::take(&mut self.world.wishes) {
-            if choice == Choice::Quit {
-                self.quit = true;
-                continue;
+            match choice {
+                Choice::Quit => self.quit = true,
+                Choice::Pads => self.console = Some(Console::default()),
+                _ => self.set(choice, by),
             }
-            self.set(choice, by);
         }
         let cut = self.world.place() != self.place || self.world.room() != self.room;
         if self.world.place() != self.place {
@@ -605,7 +694,7 @@ impl App {
         }
         let time = (self.world.tick as f32 + t) * DT;
         let mut instances = self.scenery.clone();
-        let (actors, mut bones) = models::actors(&self.world, t, self.devices, &self.casts, &self.animators, &self.forms, (&self.troupe, &self.puppet), &self.critters, self.held);
+        let (actors, mut bones) = models::actors(&self.world, t, self.devices, &self.settings.pad, &self.casts, &self.animators, &self.forms, (&self.troupe, &self.puppet), &self.critters, self.held);
         instances.extend(actors);
         if self.rescued() {
             // 대화로 규칙이 멈춰도 둘은 움직인다. 웃는 말이 오갈 때와 대화가 끝난 뒤에만 웃으며 손을 흔든다.
@@ -627,6 +716,9 @@ impl App {
             clear: 1.0 - veil.map_or(0.0, |v| v.cloudy()),
         };
         let under = hud::draw(&mut ui, &self.world, &views, split, t, self.devices, beasts, screen);
+        if let Some(console) = &self.console {
+            pads::draw(&mut ui, console, &self.settings.pad, &self.connected(), true, self.started.elapsed().as_secs_f32());
+        }
         Frame { veil, under, views, inset, heroes, instances, bones, ui: ui.quads, time, sky: models::sky(&self.world.level, self.settings.calm) }
     }
 
@@ -656,6 +748,9 @@ impl App {
         instances.sort_by_key(Instance::order);
         let mut ui = Ui::new(size);
         front::draw(&mut ui, &self.menu, &self.settings, self.kept(), self.world.sure[0], time);
+        if let Some(console) = &self.console {
+            pads::draw(&mut ui, console, &self.settings.pad, &self.connected(), false, time);
+        }
         ui.fade(1.0 - flown.map_or(0.0, |now| (now / 14.0).min(1.0)));
         let bones = title::storm(flown.zip(self.flight).map_or(time, |(now, f)| title::struck(f.2, now, calm)));
         Frame { veil: self.veil(t), under: ui.quads.len(), views, inset: None, heroes: [Vec4::ZERO; 2], instances, bones, ui: ui.quads, time, sky: Sky::Night }
@@ -819,11 +914,11 @@ impl ApplicationHandler for App {
                     return;
                 }
                 self.keys.insert(key);
-                if self.waiting() && !self.demo {
+                if self.waiting() && !self.demo || self.console.is_some() {
                     let pressed = |i: usize| KEYS.iter().position(|keys| keys[i] == key);
                     let found = [Key::Up, Key::Down, Key::Left, Key::Right, Key::Yes].into_iter().enumerate().find_map(|(i, key)| Some((key, pressed(i)?)));
                     if let Some((key, set)) = found.or((key == KeyCode::Escape).then_some((Key::Back, 0))) {
-                        self.choose(key, Device::Keyboard(set));
+                        if self.console.is_some() { self.turn(key) } else { self.choose(key, Device::Keyboard(set)) }
                     }
                     return;
                 }
@@ -1082,7 +1177,7 @@ fn main() {
         eprintln!("{room}번 방에는 이정표가 없어 층의 처음부터 시작합니다");
     }
     let slot = if wand.is_some() || boss.is_some() || room.is_some() || demo || asked().is_some() || world.place() == Place::Rooms || world.level.floor.is_none() { None } else { save::Slot::open(&mut world) };
-    // 확인용. `--menu=1`: 시작 화면의 설정, `--menu=2`: 그래픽을 연 채로 시작한다.
+    // 확인용. `--menu=1`: 시작 화면의 설정, `--menu=2`: 그래픽을, `--menu=3`: 컨트롤러 화면을 연 채로 시작한다.
     let page = match std::env::args().find_map(|a| a.strip_prefix("--menu=").map(str::to_owned)).as_deref() {
         Some("1") => Page::Common,
         Some("2") => Page::Graphics,
@@ -1099,6 +1194,7 @@ fn main() {
         forms: if wand.is_some() { Default::default() } else { std::array::from_fn(|i| Form::wearing(world.heroes[i].weapon)) },
         front: title::scenery(),
         menu: Menu::new(page),
+        console: None,
         flight: None,
         leaning: [0; 2],
         window: None,
@@ -1131,6 +1227,9 @@ fn main() {
         posed: Pose::new(Vec3::ZERO, Vec3::NEG_Z),
         stage: 0.0,
     };
+    if std::env::args().any(|a| a == "--menu=3") {
+        app.console = Some(Console::default());
+    }
     if demo {
         app.world.join(0);
         app.world.join(1);

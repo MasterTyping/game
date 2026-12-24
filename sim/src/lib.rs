@@ -166,6 +166,11 @@ pub struct Input {
     pub menu: bool,
 }
 
+impl Input {
+    /// 모든 버튼을 누르고 있는 모습. 들어올 때 누른 버튼에 무슨 동작이 들어 있든 새로 눌린 것으로 보지 않게 한다.
+    const GRIP: Self = Self { stick: Vec2::ZERO, jump: true, roll: true, attack: true, special: true, dash: true, swap: true, menu: true };
+}
+
 /// 메뉴의 줄. 소리와 화면은 규칙이 모르므로 `World::wishes`로 넘긴다.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Choice {
@@ -174,6 +179,8 @@ pub enum Choice {
     Music,
     Effects,
     Screen,
+    /// 컨트롤러의 연결을 보고 버튼을 바꾸는 화면을 연다.
+    Pads,
     /// 구역마다 바뀌는 화면을 쓰지 않고 뒤에서만 따라간다.
     Calm,
     /// 안뜰로 돌아간다. 층에서 한 일은 사라진다.
@@ -182,7 +189,7 @@ pub enum Choice {
 }
 
 /// 화면이 바뀌는 새 방에서만 마지막 줄까지 보인다. `World::rows`를 쓴다.
-pub const MENU: [Choice; 10] = [
+pub const MENU: [Choice; 11] = [
     Choice::Stat(rpg::Stat::Power),
     Choice::Stat(rpg::Stat::Vigor),
     Choice::Stat(rpg::Stat::Breath),
@@ -190,6 +197,7 @@ pub const MENU: [Choice; 10] = [
     Choice::Music,
     Choice::Effects,
     Choice::Screen,
+    Choice::Pads,
     Choice::Home,
     Choice::Quit,
     Choice::Calm,
@@ -742,7 +750,7 @@ impl World {
             (p.pos, p.prev_pos, p.safe) = (at, at, at);
         }
         // 들어올 때 누른 버튼이 메뉴를 열거나 대사를 넘기지 않게 한다.
-        (p.held.menu, p.held.jump) = (true, true);
+        p.held = Input::GRIP;
         self.cameras[i] = Camera::new(p.pos, self.level.view(s));
         self.prev_cameras[i] = self.cameras[i];
         self.players[i] = Some(p);
@@ -839,7 +847,7 @@ impl World {
     /// 다시 이은 패드의 첫 버튼이 메뉴를 누르지 않게 한다.
     pub fn regrip(&mut self, i: usize) {
         if let Some(p) = &mut self.players[i] {
-            (p.held.menu, p.held.jump) = (true, true);
+            p.held = Input::GRIP;
         }
     }
 
@@ -2447,6 +2455,26 @@ mod tests {
         let hp = w.heroes[0].hp;
         (0..60).for_each(|_| w.step([IDLE; 2]));
         assert_eq!(w.heroes[0].hp, hp);
+    }
+
+    /// 버튼을 바꾸면 들어올 때 누르는 A가 대시나 공격일 수 있다.
+    #[test]
+    fn joining_with_any_button_keeps_the_story() {
+        for press in [Input { dash: true, ..IDLE }, Input { attack: true, ..IDLE }] {
+            let mut w = World::new(Level::of(Place::Garden));
+            w.story = true;
+            w.join(0);
+            (0..5).for_each(|_| w.step([IDLE; 2]));
+            let line = |w: &World| w.talk.as_ref().map(|t| t.line().text);
+            let first = line(&w);
+            assert!(first.is_some());
+            w.join(1);
+            w.step([IDLE, press]);
+            assert_eq!(line(&w), first);
+            w.step([IDLE; 2]);
+            w.step([IDLE, Input { dash: true, ..IDLE }]);
+            assert_eq!(line(&w), None);
+        }
     }
 
     #[test]

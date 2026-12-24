@@ -16,6 +16,8 @@ use crate::fx::{Bulk, Style};
 use crate::anim::{Animator, Cast, FILM, FILM_RISE, RING};
 use crate::critters::Critters;
 use crate::forms::{Body, Form};
+use crate::hud::{Buttons, buttons};
+use crate::pads::Binds;
 use crate::puppet::{Puppet, Stage, Troupe};
 use crate::outside;
 use crate::render::{BLAZE, BOARD, BUBBLE, CRYSTAL, ENERGY, FACET, GLOW, GRASS, Instance, LUCENT, PILLAR, PLAIN, RUNE, SKY, Sky, SPRITE, STONE, TERRAIN, WHOLE};
@@ -94,27 +96,25 @@ pub(crate) fn symbol(order: usize) -> (Shape, Vec3, Vec3) {
 }
 
 /// 안내판에 적을 동작과 버튼.
-fn lesson_text(lesson: Lesson, device: Option<Device>) -> [&'static str; 2] {
-    // 점프, 특수 동작, 대시, 공격 버튼
-    let [jump, special, dash, attack] = match device {
-        Some(Device::Keyboard(0)) => ["Space", "G", "E", "F"],
-        Some(Device::Keyboard(_)) => ["Enter", "/ 키", "쉼표", "마침표"],
-        Some(Device::Pad(_)) => ["A", "B", "RB", "X"],
-        None => ["", "", "", ""],
+fn lesson_text(lesson: Lesson, device: Option<Device>, pad: &Binds) -> (&'static str, String) {
+    let Buttons { jump, special, dash, attack, .. } = match device {
+        // 도트로 찍으면 알아보기 어려운 기호는 말로 적는다.
+        Some(Device::Keyboard(1)) => Buttons { special: "/ 키".into(), dash: "쉼표".into(), attack: "마침표".into(), ..buttons(device, pad) },
+        _ => buttons(device, pad),
     };
     match lesson {
-        Lesson::DoubleJump => ["두 번 점프", jump],
-        Lesson::Dash => ["대시", dash],
-        Lesson::Hook => ["걸기", special],
-        Lesson::Launch => ["점프", jump],
-        Lesson::Throw => ["던지기", special],
-        Lesson::Glide => ["날기", special],
-        Lesson::Shoot => ["쏘기", attack],
-        Lesson::Wrap => ["재우기", attack],
-        Lesson::Stand => ["밟고 점프", jump],
-        Lesson::KickBall => ["공 차기", special],
-        Lesson::Ride => ["공 타기", special],
-        Lesson::WallKick => ["벽 차기", jump],
+        Lesson::DoubleJump => ("두 번 점프", jump),
+        Lesson::Dash => ("대시", dash),
+        Lesson::Hook => ("걸기", special),
+        Lesson::Launch => ("점프", jump),
+        Lesson::Throw => ("던지기", special),
+        Lesson::Glide => ("날기", special),
+        Lesson::Shoot => ("쏘기", attack),
+        Lesson::Wrap => ("재우기", attack),
+        Lesson::Stand => ("밟고 점프", jump),
+        Lesson::KickBall => ("공 차기", special),
+        Lesson::Ride => ("공 타기", special),
+        Lesson::WallKick => ("벽 차기", jump),
     }
 }
 
@@ -988,7 +988,7 @@ fn swell(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, look: Danger, color: u32
 const SIGN_WIDE: f32 = 5.15;
 
 /// 두 사람의 버튼을 보여 주는 안내판.
-fn signs(out: &mut Vec<Instance>, world: &World, devices: [Option<Device>; 2], t: f32) {
+fn signs(out: &mut Vec<Instance>, world: &World, devices: [Option<Device>; 2], pad: &Binds, t: f32) {
     // 아직 못 하는 동작의 안내판은 배운 뒤에 나타난다.
     let known = || world.level.signs.iter().filter(|s| s.lesson.skill().is_none_or(|skill| world.can(skill)));
     for sign in known() {
@@ -998,10 +998,10 @@ fn signs(out: &mut Vec<Instance>, world: &World, devices: [Option<Device>; 2], t
         if open == 0.0 {
             continue;
         }
-        let [action, button] = lesson_text(sign.lesson, devices[sign.player]);
+        let (action, button) = lesson_text(sign.lesson, devices[sign.player], pad);
         let first = out.len();
         let upper = text(out, action, sign.pos + Vec3::Y * 0.6, sign.across, 1.15, DARK);
-        let lower = text(out, button, sign.pos - Vec3::Y * 0.65, sign.across, 1.05, 0xd9461a);
+        let lower = text(out, &button, sign.pos - Vec3::Y * 0.65, sign.across, 1.05, 0xd9461a);
         let letters = upper.max(lower);
         // 긴 말은 틀 안에 들게 줄인다.
         let (wide, fit) = (((letters + 1.0) / 4.86 * 5.5).min(SIGN_WIDE), ((SIGN_WIDE - 0.75) / letters).min(1.0));
@@ -1275,6 +1275,7 @@ pub fn actors(
     world: &World,
     t: f32,
     devices: [Option<Device>; 2],
+    pad: &Binds,
     casts: &[Cast; 2],
     animators: &[Animator; 2],
     forms: &[Form; 2],
@@ -1286,7 +1287,7 @@ pub fn actors(
     let mut bones = vec![];
     let time = (world.tick as f32 + t) * DT;
     blocks(&mut out, world);
-    signs(&mut out, world, devices, t);
+    signs(&mut out, world, devices, pad, t);
     switches(&mut out, world, time);
     puzzles(&mut out, world, t);
     if let Some(floor) = &world.level.floor {

@@ -2,6 +2,7 @@
 
 use sim::Choice;
 
+use crate::pads::Binds;
 use crate::save;
 
 /// 소리 크기의 단계 수.
@@ -16,6 +17,8 @@ pub struct Settings {
     /// 흔들림이 적은 화면.
     pub calm: bool,
     pub graphics: Graphics,
+    /// 컨트롤러의 버튼. 모든 컨트롤러가 함께 쓴다.
+    pub pad: Binds,
 }
 
 /// 렌더러가 따르는 설정.
@@ -69,7 +72,7 @@ impl Graphics {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { music: 6, effects: 8, full: false, calm: false, graphics: Graphics::default() }
+        Self { music: 6, effects: 8, full: false, calm: false, graphics: Graphics::default(), pad: Binds::default() }
     }
 }
 
@@ -94,7 +97,7 @@ impl Settings {
             shade: on("shade", g.shade),
             sync: on("sync", g.sync),
         };
-        Self { music: level("music", first.music, STEPS), effects: level("effects", first.effects, STEPS), full: on("full", first.full), calm: on("calm", first.calm), graphics }
+        Self { music: level("music", first.music, STEPS), effects: level("effects", first.effects, STEPS), full: on("full", first.full), calm: on("calm", first.calm), graphics, pad: Binds::load(&saved["pad"]) }
     }
 
     pub fn store(&self) {
@@ -110,6 +113,7 @@ impl Settings {
         serde_json::json!({
             "music": self.music, "effects": self.effects, "full": self.full, "calm": self.calm,
             "shadow": g.shadow, "detail": g.detail, "smooth": g.smooth, "glow": g.glow, "shade": g.shade, "sync": g.sync,
+            "pad": self.pad.save(),
         })
         .to_string()
     }
