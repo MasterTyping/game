@@ -6,6 +6,7 @@ mod clock;
 mod crystal;
 mod garden;
 mod heart;
+mod throne;
 
 use glam::{Quat, Vec3};
 use sim::camera::{View, Zone};
@@ -85,6 +86,7 @@ pub fn dress(out: &mut Vec<Instance>, level: &Level, room: Option<usize>) {
             Place::Clock => clock::dress(out, &spots),
             Place::Crystal => crystal::dress(out, &spots),
             Place::Heart => heart::dress(out, &spots),
+            Place::Throne => throne::dress(out, &spots),
         }
     }
 }

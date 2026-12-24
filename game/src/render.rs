@@ -30,6 +30,8 @@ pub const BLOSSOM: u32 = 3;
 pub const CLEAR: u32 = 4;
 /// `PLAIN`의 `Instance::form`: 그늘에 묻히지 않는 정령의 눈.
 pub const EYES: u32 = 5;
+/// 시작 화면의 성을 그린 판. `GLOW`와 함께 쓴다.
+pub const PLATE: u32 = 4;
 pub const CRYSTAL: u32 = 5;
 pub const WOOD: u32 = 6;
 pub const STONE: u32 = 7;
@@ -40,27 +42,27 @@ pub const HERO: u32 = 10;
 pub const FLAME: u32 = 11;
 /// 이글거리는 힘. 보스의 공격처럼 닿으면 위험한 것에 쓴다.
 pub const ENERGY: u32 = 12;
+/// 기본 적의 몸. `Instance::form`은 `critters::Coat`가 만든다.
+pub const SPIRIT: u32 = 13;
 // 여기부터는 빛이다. 깊이를 적지 않고 앞뒤 면을 모두 그린다. 색의 w는 세기다.
 /// 몸을 부풀린 껍질.
-pub const AURA: u32 = 13;
-pub const RIBBON: u32 = 14;
-pub const PILLAR: u32 = 15;
+pub const AURA: u32 = 14;
+pub const RIBBON: u32 = 15;
+pub const PILLAR: u32 = 16;
 /// 윗면에 그리는 마법진.
-pub const RUNE: u32 = 16;
+pub const RUNE: u32 = 17;
 /// 늘 카메라를 보는 작은 그림.
-pub const SPRITE: u32 = 17;
+pub const SPRITE: u32 = 18;
 /// 얇고 비치는 것. 물의 지느러미와 바람의 목도리다.
-pub const FIN: u32 = 18;
+pub const FIN: u32 = 19;
 /// 문 안의 소용돌이. 상자의 앞면(+z)에 그린다.
-pub const VORTEX: u32 = 19;
+pub const VORTEX: u32 = 20;
 /// 날아가는 것의 꼬리. 원뿔의 뾰족한 끝이 뒤다.
-pub const TRAIL: u32 = 20;
+pub const TRAIL: u32 = 21;
 
 /// 해가 있는 방향과, 밤에 성을 비스듬히 비추는 빛의 방향.
 const SUN: Vec3 = Vec3::new(0.42, 0.80, 0.43);
-const NIGHT: Vec3 = Vec3::new(-0.72, 0.52, 0.34);
-/// 한 화면을 비추는 횃불의 수. 셰이더와 같아야 한다.
-pub const LAMPS: usize = 12;
+const NIGHT: Vec3 = Vec3::new(0.66, 0.58, 0.48);
 /// 그림자를 그리는 범위의 절반(m). 넓을수록 흐려진다.
 const SHADOW_REACH: f32 = 50.0;
 
@@ -78,7 +80,7 @@ const SHADOW_SMALL: f32 = 0.6;
 const SHADOW_NEAR: f32 = 30.0;
 /// 반지름이 거리의 이 비율보다 작은 소품과 풀꽃은 그리지 않는다. 세로 1080픽셀에서 지름 8픽셀쯤이다.
 const SPECK: f32 = 0.004;
-const MAX_BONES: usize = 512;
+pub const MAX_BONES: usize = 2048;
 // shortcut: 넘치는 화면 요소는 그리지 않는다, 글자가 잘리면 버퍼를 늘린다
 const MAX_QUADS: usize = 8192;
 /// 화면 요소로 쓰는 그림의 한 변(픽셀).
@@ -125,7 +127,6 @@ struct Scene {
     sun: Vec4,
     /// 이 화면의 왼쪽 위와 크기(픽셀).
     rect: Vec4,
-    lamps: [Vec4; LAMPS],
 }
 
 /// 한 번에 그릴 것.
@@ -141,8 +142,8 @@ pub struct Frame {
     pub ui: Vec<Quad>,
     /// 시각(초).
     pub time: f32,
-    /// 횃불의 자리와 빛이 닿는 거리. 있으면 밤으로 그린다.
-    pub lamps: &'static [Vec4],
+    /// 시작 화면의 폭풍 치는 밤인지.
+    pub night: bool,
 }
 
 /// 분할 화면 하나가 쓰는 것.
@@ -485,8 +486,8 @@ impl Renderer {
     }
 
     fn render(&self, screen: &TextureView, frame: &Frame) -> CommandEncoder {
-        let Frame { views, inset, instances, bones, ui, time, lamps } = frame;
-        self.queue.write_buffer(&self.bones, 0, bytemuck::cast_slice(bones));
+        let Frame { views, inset, instances, bones, ui, time, night } = frame;
+        self.queue.write_buffer(&self.bones, 0, bytemuck::cast_slice(&bones[..bones.len().min(MAX_BONES)]));
         let rects = view_rects(self.size(), views.len());
         // 3D 장면은 설정에 따라 창보다 작게 그린 뒤 `post`에서 늘린다.
         let inner = inner(&self.config, self.graphics);
@@ -495,16 +496,15 @@ impl Renderer {
         let mut shots: Vec<_> = self.views.iter().zip(views.iter().copied().zip(rects.iter().copied().map(shrunk))).collect();
         let main = shots.len();
         shots.extend(inset.map(|(view, rect)| (&self.views[2], (view, shrunk(rect)))));
-        let sun = if lamps.is_empty() { SUN } else { NIGHT }.normalize();
+        let sun = if *night { NIGHT } else { SUN }.normalize();
         let shadow_size = SHADOWS[self.graphics.shadow as usize];
         for &(View { scene: buffer, .. }, ((eye, target), (at, size))) in &shots {
             let scene = Scene {
                 view_proj: view_proj(eye, target, size),
                 sun_view_proj: sun_view(sun, shadow_size, eye, target),
                 eye: eye.extend(*time),
-                sun: sun.extend(lamps.len().min(LAMPS) as f32),
+                sun: sun.extend(f32::from(u8::from(*night))),
                 rect: Vec4::new(at.x, at.y, size.x, size.y),
-                lamps: std::array::from_fn(|i| lamps.get(i).copied().unwrap_or_default()),
             };
             self.queue.write_buffer(buffer, 0, bytemuck::bytes_of(&scene));
         }

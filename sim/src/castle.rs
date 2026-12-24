@@ -9,7 +9,7 @@ use crate::chat::Folk;
 use crate::level::{Block, Course, Gate, Level, Look, Switch, SwitchKind};
 use crate::sign::Sign;
 use crate::rpg::{Element, GUST, FLAME, Party, Skill, TIDE, Ware};
-use crate::{DT, GRAVITY, Input, World, clock, crystal, garden, heart, hub, rooms, shop};
+use crate::{DT, GRAVITY, Input, World, clock, crystal, garden, heart, throne, hub, rooms, shop};
 
 /// 방의 남북 절반 길이.
 pub const DEPTH: f32 = 7.0;
@@ -41,10 +41,12 @@ pub enum Place {
     Rooms,
     /// 숨은 상점. 어느 층에서 들어왔든 나가면 그 층이다.
     Shop,
+    /// 성의 심장 위. 아리 공주가 기다리는 마지막 무대다.
+    Throne,
 }
 
 /// 안뜰에서 오갈 수 있는 층과 안뜰.
-pub const PLACES: [Place; 5] = [Place::Hub, Place::Garden, Place::Clock, Place::Crystal, Place::Heart];
+pub const PLACES: [Place; 6] = [Place::Hub, Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne];
 
 impl Place {
     pub fn name(self) -> &'static str {
@@ -56,6 +58,7 @@ impl Place {
             Place::Heart => "성의 심장",
             Place::Rooms => "층층 화단과 마른 우물",
             Place::Shop => "모리의 상점",
+            Place::Throne => "무지개 옥좌",
         }
     }
 
@@ -65,7 +68,7 @@ impl Place {
             Place::Garden => Some(GUST),
             Place::Clock => Some(FLAME),
             Place::Crystal => Some(TIDE),
-            Place::Hub | Place::Heart | Place::Rooms | Place::Shop => None,
+            Place::Hub | Place::Heart | Place::Rooms | Place::Shop | Place::Throne => None,
         }
     }
 
@@ -76,7 +79,7 @@ impl Place {
             Place::Garden => &[Skill::WallKick, Skill::DoubleJump, Skill::Beast],
             Place::Clock => &[Skill::Pound, Skill::Hook],
             Place::Crystal => &[Skill::Hook, Skill::Dash],
-            Place::Hub | Place::Heart | Place::Shop => &[],
+            Place::Hub | Place::Heart | Place::Shop | Place::Throne => &[],
         }
     }
 
@@ -86,6 +89,7 @@ impl Place {
             Place::Garden | Place::Rooms | Place::Shop => &[],
             Place::Hub | Place::Clock | Place::Crystal => &[Place::Garden],
             Place::Heart => &[Place::Garden, Place::Clock, Place::Crystal],
+            Place::Throne => &[Place::Garden, Place::Clock, Place::Crystal, Place::Heart],
         }
     }
 
@@ -94,10 +98,11 @@ impl Place {
         self.before().iter().flat_map(|p| p.skills()).copied().collect()
     }
 
-    /// 성의 심장은 세 층을 모두 깨야 열린다.
+    /// 성의 심장은 세 층을 모두 깨야 열리고, 옥좌는 심장까지 깨야 열린다.
     pub fn open(self, party: &Party) -> bool {
         match self {
             Place::Heart => [Place::Garden, Place::Clock, Place::Crystal].iter().all(|p| party.cleared.contains(p)),
+            Place::Throne => party.cleared.contains(&Place::Heart),
             _ => true,
         }
     }
@@ -407,6 +412,7 @@ impl Level {
             Place::Clock => clock::level(),
             Place::Crystal => crystal::level(),
             Place::Heart => heart::level(),
+            Place::Throne => throne::level(),
             Place::Rooms => rooms::level(),
             Place::Shop => shop::level(&[]),
         };
@@ -642,6 +648,7 @@ pub fn goal(w: &World) -> Option<&'static str> {
         Place::Clock => clock::goal(w),
         Place::Crystal => crystal::goal(w),
         Place::Heart => heart::goal(w),
+        Place::Throne => throne::goal(w),
         _ => None,
     }
 }
@@ -665,6 +672,7 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
         Place::Clock => clock::bot(w, i),
         Place::Crystal => crystal::bot(w, i),
         Place::Heart => heart::bot(w, i),
+        Place::Throne => throne::bot(w, i),
         Place::Rooms => rooms::bot(w, i),
         // 살 것을 정해 두지 않으므로 바로 나간다.
         Place::Shop => {
@@ -711,7 +719,7 @@ mod tests {
             w.story = true;
             (0..players).for_each(|i| w.join(i));
             let mut order = vec![Place::Garden];
-            while w.finished.is_none() || w.place() != Place::Heart {
+            while w.finished.is_none() || w.place() != Place::Throne {
                 w.step([w.bot(0), w.bot(1)]);
                 if order.last() != Some(&w.place()) {
                     order.push(w.place());
@@ -720,8 +728,8 @@ mod tests {
                 assert!(w.time() < 60 * 900, "{players}인 {:?} {at:?}", w.place());
             }
             use Place::*;
-            assert_eq!(order, [Garden, Rooms, Garden, Hub, Clock, Hub, Crystal, Hub, Heart]);
-            assert_eq!(w.party.cleared, [Rooms, Garden, Clock, Crystal, Heart]);
+            assert_eq!(order, [Garden, Rooms, Garden, Hub, Clock, Hub, Crystal, Hub, Heart, Throne]);
+            assert_eq!(w.party.cleared, [Rooms, Garden, Clock, Crystal, Heart, Throne]);
             println!("{players}인 전체 {:.0}초, 레벨 {}, 기절 {}", w.tick as f32 / 60.0, w.party.level, w.faints);
         }
     }
@@ -730,7 +738,7 @@ mod tests {
     #[test]
     fn doors_never_hide_who_just_came_in() {
         let mut hidden = vec![];
-        for place in [Place::Garden, Place::Rooms, Place::Clock, Place::Crystal, Place::Heart] {
+        for place in [Place::Garden, Place::Rooms, Place::Clock, Place::Crystal, Place::Heart, Place::Throne] {
             for n in 0..Level::of(place).floor_mut().passages.len() {
                 for side in 0..2 {
                     let mut w = World::new(Level::of(place));

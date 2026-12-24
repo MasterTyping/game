@@ -8,6 +8,7 @@ use crate::castle::{Door, Floor, HEDGE, Place, Wind};
 use crate::level::{Hook, Level, Look};
 use crate::rooms::Bot;
 use crate::rpg::{Element, Ware};
+use crate::story::Scene;
 use crate::{Input, World, chat};
 
 /// 마당의 서쪽과 동쪽 끝.
@@ -96,10 +97,12 @@ pub(crate) fn level() -> Level {
             door(Place::Crystal, 132.0, TOWER, second),
             door(Place::Heart, 74.0, PEAK, back + 0.6),
             door(Place::Shop, 24.0, 0.0, first),
+            // 심장 문의 서쪽, 전망대와의 사이다.
+            door(Place::Throne, 62.4, PEAK, back + 0.6),
         ],
         wares: vec![(Ware::Lens, 5), (Ware::Boots, 10), (Ware::Basket, 15), (Ware::Cake, 30)],
         winds: vec![Wind { pos: well, radius: 2.4, height: 16.0, group: None, on: true }],
-        camps: vec![v(5.0, 0.0, 3.0), v(58.5, 0.0, -1.5), v(14.0, TOWER, -10.5), v(126.0, TOWER, -10.5), v(76.0, THIRD, -16.5), v(79.5, PEAK, -22.0)],
+        camps: vec![v(5.0, 0.0, 3.0), v(58.5, 0.0, -1.5), v(14.0, TOWER, -10.5), v(126.0, TOWER, -10.5), v(76.0, THIRD, -16.5), v(79.5, PEAK, -22.0), v(65.2, PEAK, -21.0)],
         folks: chat::keeper(v(29.0, 0.0, -5.0)),
         coins,
         ..floor.clone()
@@ -116,13 +119,15 @@ pub(crate) fn arrive(level: &mut Level, from: Place) {
 
 /// 할 일 줄에 적을 다음 목표.
 pub(crate) fn goal(w: &World) -> Option<&'static str> {
-    let done = |p| w.party.cleared.contains(&p);
-    match [Place::Garden, Place::Clock, Place::Crystal, Place::Heart].map(done) {
+    // 아리를 이기고도 엔딩을 보지 않고 돌아왔으면 옥좌가 아직 남았다.
+    let done = |p| w.party.cleared.contains(&p) && (p != Place::Throne || !w.story || w.told.contains(&Scene::Ending));
+    match [Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne].map(done) {
         [false, ..] => Some("마당의 정원 문으로"),
-        [_, false, false, _] => Some("서쪽 탑이나 동쪽 온실로"),
+        [_, false, false, ..] => Some("서쪽 탑이나 동쪽 온실로"),
         [_, false, ..] => Some("서쪽 위 태엽 탑으로"),
-        [_, _, false, _] => Some("동쪽 위 수정 온실로"),
-        [.., false] => Some("꼭대기의 심장 문으로"),
+        [_, _, false, ..] => Some("동쪽 위 수정 온실로"),
+        [.., false, _] => Some("꼭대기의 심장 문으로"),
+        [.., false] => Some("심장 문 곁의 옥좌 문으로"),
         _ => None,
     }
 }
@@ -130,7 +135,7 @@ pub(crate) fn goal(w: &World) -> Option<&'static str> {
 /// 아직 깨지 않은 층의 문으로 간다.
 pub(crate) fn bot(w: &World, i: usize) -> Input {
     let Some(floor) = &w.level.floor else { return Input::default() };
-    let next = floor.doors.iter().find(|d| !w.party.cleared.contains(&d.to)).unwrap_or(&floor.doors[3]);
+    let next = floor.doors.iter().find(|d| d.to != Place::Shop && !w.party.cleared.contains(&d.to)).unwrap_or(&floor.doors[3]);
     toward(w, i, next.pos)
 }
 
@@ -199,7 +204,7 @@ mod tests {
     use crate::rpg::Skill::*;
 
     const IDLE: Input = Input { stick: Vec2::ZERO, jump: false, roll: false, attack: false, special: false, dash: false, swap: false, menu: false };
-    const FLOORS: [Place; 4] = [Place::Garden, Place::Clock, Place::Crystal, Place::Heart];
+    const FLOORS: [Place; 5] = [Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne];
 
     /// 안뜰에 처음 오는 사람. `cleared`는 깬 층이다.
     fn world(players: &[usize], cleared: &[Place]) -> World {
@@ -249,7 +254,7 @@ mod tests {
                 let mut w = World::new(Level::of(Place::Hub));
                 assert_eq!(w.party.skills, [WallKick, DoubleJump, Beast]);
                 w.level.floor_mut().camp = camp;
-                w.party.cleared = FLOORS[..3].to_vec();
+                w.party.cleared = FLOORS[..4].to_vec();
                 players.iter().for_each(|&i| w.join(i));
                 let (time, far) = visit(&mut w, to, None);
                 print!(" {to:?} {time:.0}초 {far:.0}m");
@@ -300,7 +305,7 @@ mod tests {
     fn you_come_back_beside_the_door_you_took() {
         for from in FLOORS {
             let mut w = World::new(Level::of(from));
-            w.party.cleared = FLOORS[..3].to_vec();
+            w.party.cleared = FLOORS[..4].to_vec();
             (0..2).for_each(|i| w.join(i));
             w.enter(Place::Hub);
             (0..30).for_each(|_| w.step([IDLE; 2]));
@@ -318,7 +323,6 @@ mod tests {
     /// 이웃과 이정표가 문이나 서로를 가리지 않는다.
     #[test]
     fn everyone_stands_clear_of_the_doors() {
-        use crate::story::Scene;
         let mut l = Level::of(Place::Hub);
         chat::gather(&mut l, &[Scene::Won(Place::Garden), Scene::Won(Place::Clock), Scene::Won(Place::Crystal), Scene::Ending]);
         let f = l.floor.as_ref().unwrap();
@@ -338,8 +342,13 @@ mod tests {
             w.party.clear(place);
         }
         assert!(seen.iter().all(Option::is_some) && goal(&w).is_none());
+        // 엔딩을 보지 않고 돌아왔으면 아직 옥좌가 남았다.
+        w.story = true;
+        assert_eq!(goal(&w), seen.last().copied().flatten());
+        w.told.push(Scene::Ending);
+        assert!(goal(&w).is_none());
         seen.dedup();
-        assert_eq!(seen.len(), 4);
+        assert_eq!(seen.len(), 5);
     }
 
     /// 능력마다 하나씩의 비밀. 모두 합쳐 동전 15개다.

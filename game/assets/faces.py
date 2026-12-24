@@ -4,9 +4,14 @@ python3 game/assets/faces.py game/assets/portraits [이름 ...]
 
 선은 굵기가 변하는 가는 먹선, 색은 차분하고 그늘은 옅은 한 단이다. 머리카락은 광택 대신 가는 펜 선으로 결을 낸다. 빛은 왼쪽 위에서 온다.
 좌표는 512 기준이고 네 배로 그려 줄인다.
+
+지금 게임의 그림은 다른 도구로 그린 384x384다. 여기서는 공주와 옥좌의 아리만 그 크기로 뽑으므로 늘 이름을 골라 부른다:
+princess princess_happy princess_sad princess_angry ari ari_happy ari_sad ari_angry
 """
 
+import subprocess
 import sys
+from io import BytesIO
 from math import cos, radians, sin, pi
 from multiprocessing import Pool
 from pathlib import Path
@@ -710,55 +715,203 @@ def two(a, mood, el):
 
 # ---- 아리 공주 ----
 
-def princess(a, mood):
-    hair = (0xffb3d6, 0xcdb4ff)
-    rim = 0xfff2d8
-    line = 0x7a3f86
-    gold = 0xffcf5a
-    tilt = zoom(a, mood, 1.03, 8)
-    tilt()
-    for s in (-1, 1):
-        a.push(256, 0, sx=s)
-        for p, w in (([(70, 130), (142, 230), (138, 340), (176, 430), (160, 520), (196, 590)], 104), ([(80, 150), (124, 290), (108, 400), (136, 480), (120, 590)], 104), ([(110, 170), (176, 280), (186, 350), (236, 402)], 62)):
-            lock(a, p, w, (dark(hair[0], 0.55), dark(hair[1], 0.35)), shine=False, strands=2)
+# ---- 공주 ----
+
+# 빨강, 주황, 노랑, 초록, 파랑, 남색, 보라
+RAINBOW = [0xf57f8c, 0xfbab6c, 0xf7db78, 0x8ed89a, 0x7cc6f4, 0x8291ea, 0xc194ee]
+# 분홍 머리로 그려 둔 공주. 칠한 그림에 다시 칠하지 않게 늘 이 판에서 꺼낸다.
+PINK = "63cff87:game/assets/portraits/princess{}.png"
+WIDE = 384  # 여기부터의 좌표는 게임에 들어가는 그림 크기다.
+# 높이마다 머리의 얼굴 쪽 끝과 바깥 끝. 이 사이를 나누면 색이 머릿결을 따라 흐른다.
+ROWS = [20, 60, 90, 130, 170, 200, 240, 300, 340, 384]
+LEFT = ([205, 200, 190, 160, 125, 118, 120, 138, 136, 130], [150, 125, 112, 100, 88, 78, 60, 20, -30, -70])
+RIGHT = ([205, 215, 245, 250, 262, 282, 288, 268, 250, 240], [270, 305, 325, 332, 334, 336, 340, 352, 390, 440])
+CROWN = [(107, 101), (128, 90), (150, 84), (176, 79), (200, 78), (226, 81), (250, 88), (276, 100), (300, 116), (318, 133), (330, 151)]
+SKIN_AREA = [(182, 101), (252, 113), (249, 150), (254, 186), (272, 200), (290, 224), (293, 252), (272, 264), (272, 300), (261, 300), (258, 272), (232, 299), (233, 316), (245, 356), (384, 370), (384, 384), (100, 384), (136, 350), (138, 306), (124, 268), (118, 264), (109, 264), (107, 255), (109, 228), (97, 206), (96, 180), (105, 166), (124, 172), (150, 142)]
+
+
+def layer(draw):
+    """`draw(a)`가 게임 그림의 좌표로 그린 것."""
+    a = Art()
+    a.push(sx=512 / WIDE, sy=512 / WIDE)
+    draw(a)
+    side = M * S
+    return a.img.crop((side, side, N - side, N - side)).resize((WIDE, WIDE), Image.Resampling.BOX)
+
+
+def area(*polys, soft=0.0):
+    """그 안이 1인 자리."""
+    m = layer(lambda a: a.paint(a.mask(*[np.array(p, float) for p in polys]), 0xffffff)).getchannel("A")
+    return np.asarray(m.filter(ImageFilter.GaussianBlur(soft)), float) / 255
+
+
+def rainbow(img, where):
+    """`where`의 머리를 밝기는 두고 무지개로 물들인다."""
+    p = np.asarray(img, float)
+    y, x = np.mgrid[:WIDE, :WIDE]
+    left = x < np.interp(y, [0, 90, 384], [205, 215, 200])
+    inner, outer = (np.where(left, np.interp(y, ROWS, l), np.interp(y, ROWS, r)) for l, r in zip(LEFT, RIGHT))
+    t = np.clip((x - inner) / (outer - inner), 0, 1)
+    hue = np.clip(t * 0.9 + (y - 90) / 300 * 0.24, 0, 1) * 6
+    # 가닥 안에서는 한 색에 머물다가 가닥 사이에서 빨리 바뀐다.
+    n = np.minimum(hue.astype(int), 5)
+    f = hue - n
+    f = f * f * (3 - 2 * f)
+    tones = [0, 0.32, 0.62, 0.98, 1.4]
+    table = np.array([[ink(c), dark(dark(c)), dark(c), rgb(c), lite(c, 0.6)] for c in RAINBOW])
+    k = np.clip((p[..., :3] @ (0.3, 0.59, 0.11)) / 156, 0, 1.28)
+    i = np.searchsorted(tones, k, "right") - 1
+    g = ((k - np.take(tones, i)) / (np.take(tones, i + 1) - np.take(tones, i)))[..., None]
+    tint = lambda c: table[c, i] * (1 - g) + table[c, i + 1] * g
+    new = tint(n) * (1 - f[..., None]) + tint(n + 1) * f[..., None]
+    p[..., :3] += (new - p[..., :3]) * where[..., None]
+    return Image.fromarray(p.clip(0, 255).astype(np.uint8), "RGBA")
+
+
+def tresses(a):
+    """잘려 나간 머리 바깥을 메우는 가닥."""
+    hair = (0xe88ca2, 0xf4a8b8)
+    for p, w in (([(122, 92), (102, 150), (84, 214), (52, 284), (-14, 336)], 34), ([(128, 100), (112, 160), (96, 230), (70, 300), (20, 352)], 40),
+                 ([(316, 112), (326, 180), (330, 250), (346, 312), (404, 350)], 26), ([(306, 120), (316, 190), (318, 260), (330, 330), (372, 380)], 40)):
+        lock(a, p, w, hair, shine=False, width=2.6)
+    # 옛 그림의 구멍으로 가닥의 먹선이 비치지 않게 안쪽을 덮는다.
+    for p in ([(112, 84), (106, 130), (100, 165), (92, 215), (76, 262), (52, 300), (20, 340), (140, 340), (160, 84)], [(300, 90), (322, 140), (325, 200), (330, 290), (344, 330), (260, 330), (250, 90)]):
+        a.paint(a.mask(curve(p)), hair[1])
+
+
+def tress_area():
+    """옛 그림에서 성한 머리. 바깥의 너덜너덜한 끝은 버린다."""
+    return area([(120, 80), (111, 130), (100, 165), (89, 215), (73, 262), (50, 300), (-10, 334), (-10, 394), (394, 394), (394, 340), (348, 316), (331, 250), (328, 180), (326, 80)], soft=0.8)
+
+
+def redye(mood, crowned=True):
+    """머리만 무지개로 바꾼 공주. 왕관을 벗기면 정수리까지 머리로 덮는다."""
+    show = lambda name: subprocess.run(["git", "show", name], cwd=Path(__file__).parent, check=True, capture_output=True).stdout
+    img = Image.open(BytesIO(show(PINK.format(mood and "_" + mood)))).convert("RGBA")
+    p = np.asarray(img, float).copy()
+    r, g, b = p[..., 0], p[..., 1], p[..., 2]
+    above = area([*CROWN, (384, 150), (384, 0), (0, 0), (0, 101)])
+    gaps = area([(168, 20), (232, 20), (222, 46), (202, 56), (186, 52)], [(246, 20), (312, 50), (300, 60), (276, 73), (264, 68), (250, 44)], [(132, 62), (156, 44), (146, 62), (138, 66)], soft=0.8)
+    skin = area(SKIN_AREA)
+    # 얼굴 위로 흘러내린 가닥은 살갗과 달리 초록이 파랑보다 적다.
+    pink = np.clip((b - g - 2) / 14, 0, 1) * np.clip((r - b + 4) / 12, 0, 1)
+    dress = np.clip((40 - r + g) / 14, 0, 1) * area([(0, 372), (90, 352), (250, 346), (318, 364), (384, 369), (384, 384), (0, 384)])
+    over = area([(100, 90), (182, 90), (150, 150), (122, 168), (98, 164)], [(240, 100), (384, 100), (384, 384), (240, 384), (262, 300), (284, 220), (246, 170)], [(0, 330), (136, 330), (136, 384), (0, 384)], [(180, 90), (256, 90), (256, 116), (180, 108)], soft=1.5)
+    hair = np.maximum(1 - skin, over * pink) * (1 - above) * (1 - dress)
+    if crowned:
+        hair = np.maximum(hair, gaps * np.clip((b - g + 14) / 10, 0, 1))
+    p[..., 3] *= np.maximum(tress_area(), above) if crowned else tress_area() * (1 - above)
+    img = Image.fromarray(p.astype(np.uint8), "RGBA")
+    back = layer(tresses)
+    dyed = rainbow(back, np.ones((WIDE, WIDE)))
+    dyed.alpha_composite(rainbow(img, hair))
+    return dyed
+
+
+def princess(_, mood):
+    """무지개 머리의 아리."""
+    return redye(mood)
+
+
+def dome(a):
+    """왕관을 벗긴 정수리."""
+    p = curve([(108, 112), (112, 78), (138, 42), (204, 22), (268, 34), (312, 74), (334, 150, 1), (250, 104), (180, 98)])
+    m = a.form(p, 0xf4a8b8, (6, 4), width=2.8, raw=True)
+    for n in range(17):
+        k = n / 8 - 1
+        end = (206 + k * (112 if k > 0 else 94), 94 + 34 * k * k + 14 * k)
+        a.line([(206 + k * 8, 25), (206 + k * 70, 40 + 14 * abs(k)), end], 2 + n % 3, ink(0xf4a8b8), (0.1, 0.8), 0.7, m)
+
+
+def behind(a):
+    """어깨 뒤의 바람개비, 태엽 열쇠, 도둑의 망토 깃."""
+    gold = 0xe8b23e
+    a.line([(54, 132), (78, 250), (96, 340)], 9, ink(0x9a6a3a), (0, 0))
+    a.line([(54, 132), (78, 250), (96, 340)], 5.5, 0xb9854a, (0, 0))
+    for n, c in enumerate((0xf2836a, 0xf8dc74, 0x8ad28e, 0xfff4da)):
+        a.push(54, 132, 12 + 90 * n)
+        m = a.form([(0, 0, 1), (-3, -47, 1), (22, -44), (35, -30, 1), (22, -14)], c, (5, 0), width=2.8)
+        a.form([(0, 0, 1), (35, -30, 1), (20, -30), (6, -16)], lite(c, 0.45), None, width=2)
         a.pop()
-    a.pop()
-    # 드레스와 목
-    a.form([(66, 560, 1), (112, 484), (182, 456), (256, 470), (330, 456), (400, 484), (446, 560, 1)], 0xfdf3ff, (12, 4), rim, line=line)
-    a.form([(222, 380), (290, 380), (298, 460), (256, 494), (214, 460)], SKIN, (4, 0), line=SKIN_INK)
-    a.paint(a.mask(curve([(222, 384), (290, 384), (290, 424), (256, 436), (222, 418)])), SKIN_LOW)
-    for s in (-1, 1):
-        a.push(256, 0, sx=s)
-        a.form([(0, 494, 1), (40, 452), (98, 440), (128, 470, 1), (104, 478), (92, 502, 1), (64, 496), (48, 520, 1), (24, 508)], 0xcfb2ff, (6 * s, 7), line=line)
+    a.form(oval(54, 132, 7, 7), gold, (2, 2), width=2.6, raw=True)
+    # 등에 꽂힌 열쇠의 손잡이
+    a.line([(290, 190), (344, 170)], 13, ink(gold), (0, 0))
+    a.line([(290, 190), (344, 170)], 8, gold, (0, 0))
+    for y, t in ((144, -14), (196, 14)):
+        a.form(oval(352, y, 23, 27, t), gold, (5, 5), 0xfff2d8, width=3, raw=True)
+        a.form(oval(353, y, 10, 13, t), 0x4a3466, None, width=2.4, raw=True)
+    a.form(oval(346, 170, 9, 9), 0xc98f34, (2, 2), width=2.6, raw=True)
+    robe = 0x6a48b8
+    for p in ([(110, 384), (60, 330), (30, 280), (12, 226, 1), (60, 236), (110, 290)], [(270, 384), (330, 330), (356, 280), (374, 226, 1), (326, 236), (280, 290)]):
+        a.form(p, dark(robe), (5, 0), 0xb9f6ff, width=3)
+
+
+def before(a):
+    """수정 왕관과 브로치로 여민 망토."""
+    gold, ice = 0xe8b23e, 0xcfeaf8
+    band = curve([*CROWN[:-1], (324, 141)], closed=False)
+    for at, high, wide, lean in ((0.04, 34, 11, -20), (0.2, 50, 14, -9), (0.44, 70, 17, 5), (0.68, 54, 14, 19), (0.88, 38, 11, 32)):
+        x, y = band[int(at * (len(band) - 1))]
+        a.push(x, y, lean)
+        p = np.array([(-wide * 0.8, 2), (-wide, -high * 0.55), (0, -high), (wide, -high * 0.5), (wide * 0.8, 2)], float)
+        m = a.mask(p)
+        a.paint(m, (ice, 0xe6c9ff, (0, 0), (0, -high)))
+        a.paint(a.mask([(wide * 0.2, 2), (wide * 0.25, -high * 0.45), (0, -high), (wide, -high * 0.5), (wide * 0.8, 2)]), 0x8fb0e2, 0.85)
+        a.paint(a.mask([(-wide * 0.8, 0), (-wide, -high * 0.55), (-wide * 0.45, -high * 0.5), (-wide * 0.35, 0)]), 0xffffff, 0.85)
+        a.edge(p, 3, 0x33406e)
         a.pop()
-    a.form(spark(256, 496, 24), gold, (4, 4), raw=True)
-    a.form(oval(256, 496, 8, 8), 0xff8fc4, None, width=2.6, raw=True)
-    tilt()
-    a.form([(256, 82), (176, 96), (124, 160), (116, 250), (150, 330), (362, 330), (396, 250), (388, 160), (336, 96)], hair[0], (12, 6), rim)
-    bangs = [([(236, 104), (166, 140), (136, 210), (142, 318)], 66), ([(262, 104), (346, 136), (378, 210), (370, 318)], 62),
-             ([(240, 100), (190, 146), (166, 206), (168, 276)], 66), ([(256, 100), (322, 140), (350, 204), (346, 274)], 64),
-             ([(244, 98), (214, 150), (200, 206), (212, 268)], 60), ([(252, 98), (290, 148), (306, 200), (300, 262)], 56)]
-    bangs = [([(x, y + (y - 98) * 0.14) for x, y in p], w) for p, w in bangs]
-    eyes = (0x6a3fc4, 0xf0a8ff)
-    finish = face(a, mood, eyes, 0xb0609c, [np.r_[l, r[::-1]] for l, _, r in (spine(p, w) for p, w in bangs)], lashes=2, star=True, lash=1.0)
-    for s in (-1, 1):
-        a.push(256, 0, sx=s)
-        lock(a, [(104, 160), (134, 260), (114, 350), (150, 430), (136, 510)], 58, hair, rim if s > 0 else None, strands=2)
-        lock(a, [(112, 210), (126, 290), (104, 350), (118, 428)], 34, hair, None)
-        a.pop()
-    for p, w in bangs:
-        lock(a, p, w, hair)
-    finish()
-    # 작은 왕관. 보석 넷은 흙, 바람, 불, 물이다.
-    band = [(176, 104), (256, 84), (336, 104), (330, 126, 1), (256, 106), (182, 126, 1)]
-    a.form([(180, 112, 1), (166, 62, 1), (204, 84), (222, 40, 1), (256, 70), (290, 40, 1), (308, 84), (346, 62, 1), (332, 112, 1), (256, 92)], gold, (6, 6), rim)
-    a.form(band, gold, (3, 6), rim)
-    for x, y, c in ((166, 58, 0xc98a3c), (222, 36, 0x6fe8c0), (290, 36, 0xff6a2a), (346, 58, 0x3fa9ff)):
-        m = a.form(oval(x, y, 12, 13), c, (4, 4), width=3.6, raw=True)
-        a.paint(a.mask(oval(x - 4, y - 4, 3.4, 4)), 0xffffff, clip=m)
-    a.form([(256, 66, 1), (268, 86), (256, 106, 1), (244, 86)], 0xffd9f2, (4, 4), width=3.4, line=line)
-    a.pop()
-    a.pop()
+    a.line(band, 17, ink(gold), (0, 0), raw=True)
+    a.line(band, 12, gold, (0, 0), raw=True)
+    a.line(band - (0, 3), 3, 0xfff0b8, (0.1, 0.1), 0.9, raw=True)
+    for n, at in enumerate((0.12, 0.32, 0.56, 0.79)):
+        x, y = band[int(at * (len(band) - 1))]
+        m = a.form(oval(x, y, 6, 6.5), (0xf0508e, 0x4fd8cc)[n % 2], (2, 2), width=2.4, raw=True)
+        a.paint(a.mask(oval(x - 2, y - 2, 1.8, 2)), 0xffffff, clip=m)
+    robe = 0x6a48b8
+    a.form([(-20, 420, 1), (-20, 356, 1), (50, 344), (120, 336), (178, 350, 1), (184, 420, 1)], robe, (8, 4), 0xb9f6ff, width=3)
+    a.form([(184, 420, 1), (180, 350, 1), (244, 340), (320, 350), (404, 362, 1), (404, 420, 1)], robe, (8, 4), 0xb9f6ff, width=3)
+    for p in ([(70, 350), (84, 368), (82, 390)], [(128, 346), (138, 366), (134, 390)], [(244, 350), (232, 368), (236, 390)], [(312, 356), (296, 372), (298, 390)]):
+        a.line(p, 2.8, ink(robe), (0.2, 0.5), 0.75)
+    a.form([(150, 344), (181, 338), (212, 344), (209, 366), (181, 372), (153, 366)], gold, (4, 4), 0xfff2d8, width=3)
+    m = a.form(oval(181, 355, 11, 11), 0x52e8ff, (3, 3), width=2.8, raw=True)
+    a.paint(a.mask(oval(177, 351, 3.4, 3.4)), 0xffffff, clip=m)
+    # 빈 유리구슬
+    a.glow(64, 306, 44, 44, 0xbfefff, 0.5, soft=0.8)
+    m = a.mask(oval(64, 306, 31, 31))
+    a.paint(m, (0xe4f8ff, 0x86a8ea, (48, 280), (82, 336)), 0.9)
+    a.line(oval(64, 306, 23, 23, 0, 185, 265, 16), 6, 0xffffff, raw=True)
+    a.paint(a.mask(oval(78, 320, 4, 4)), 0xffffff)
+    a.edge(oval(64, 306, 31, 31), 3, 0x33406e)
+
+
+def chill(mood):
+    """반쯤 내려온 눈꺼풀과 이마의 그늘."""
+    def draw(a):
+        for old, new in (([(124, 181), (142, 177), (164, 182), (178, 193)], [(124, 184), (142, 184), (162, 189), (179, 197)]),
+                         ([(225, 210), (238, 203), (256, 204), (278, 220)], [(224, 213), (238, 210), (256, 212), (279, 223)])):
+            a.paint(a.mask(np.r_[curve(old, closed=False), curve(new, closed=False)[::-1]]), 0xdcb4be)
+            a.line(new, 4.6, 0x2a1220, (0.35, 0.25))
+        if mood == "angry":
+            a.paint(a.mask(oval(185, 272, 23, 14)), 0xfbe6d7)
+            a.line([(168, 276), (178, 271), (190, 270), (203, 277)], 3.4, SKIN_INK, (0.3, 0.3))
+            a.line([(180, 283), (187, 282), (194, 284)], 2, 0xc98f84, (0.5, 0.5))
+    return draw
+
+
+def ari(_, mood):
+    """옥좌의 아리. 보스들에게 준 선물을 모두 걸쳤다."""
+    out = layer(behind)
+    out.alpha_composite(rainbow(layer(dome), np.ones((WIDE, WIDE))))
+    out.alpha_composite(redye(mood, False))
+    p = np.asarray(out, float).copy()
+    # 왕관 아래 이마는 보랏빛 그늘로.
+    y = np.mgrid[:WIDE, :WIDE][0]
+    fall = np.clip((225 - y) / 110, 0, 1) * area(SKIN_AREA, soft=1)
+    p[..., :3] *= 1 - fall[..., None] * (0.24, 0.27, 0.12)
+    out = Image.fromarray(p.clip(0, 255).astype(np.uint8), "RGBA")
+    out.alpha_composite(layer(chill(mood)))
+    out.alpha_composite(layer(before))
+    return out
 
 
 # ---- 사람이 아닌 이들 ----
@@ -1123,7 +1276,8 @@ def bird(a, _):
 
 MOODS = ["", "_happy", "_hurt"]
 PAIR = MOODS[:2]
-OTHERS = [("princess", princess, PAIR), ("keeper", keeper, PAIR), ("shadow", shadow, MOODS[:1]), ("palang", palang, PAIR), ("toad", toad, PAIR),
+FEELINGS = ["", "_happy", "_sad", "_angry"]
+OTHERS = [("princess", princess, FEELINGS), ("ari", ari, FEELINGS), ("keeper", keeper, PAIR), ("shadow", shadow, MOODS[:1]), ("palang", palang, PAIR), ("toad", toad, PAIR),
           ("queen", queen, PAIR), ("cloud", cloud, PAIR), ("cat", cat, MOODS[:1]), ("bird", bird, MOODS[:1])]
 
 
@@ -1140,8 +1294,9 @@ def cast():
 def make(job):
     path, (draw, *how) = job
     art = Art()
-    draw(art, *how)
-    art.save(path)
+    # 공주와 아리는 다 된 384 그림을 돌려준다.
+    done = draw(art, *how)
+    done.save(path, optimize=True) if done else art.save(path)
 
 
 if __name__ == "__main__":

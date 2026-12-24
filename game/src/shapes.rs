@@ -43,6 +43,10 @@ pub enum Shape {
     Ring,
     /// 각진 바위나 보석.
     Rock,
+    /// 가는 선을 잇는 성긴 공. 많이 겹쳐 쓴다.
+    Dab,
+    /// 시작 화면의 성을 그린 판. 앞은 +z다.
+    Plate,
     /// 1P와, 변신한 고양이.
     One,
     Cat,
@@ -82,6 +86,26 @@ pub enum Shape {
     ThiefArmor,
     /// 꼬마 구름
     Cloud,
+    /// 아리 공주와, 보스들에게서 되찾아 걸친 것. 뼈대를 함께 쓴다.
+    Ari,
+    AriArms,
+    /// 기본 적. 발밑이 -0.6이고, 저마다의 뼈대를 따른다. 정원, 태엽 탑, 수정 온실, 심장의 차례로 넷씩이다.
+    Nature,
+    FreshWater,
+    Electricity,
+    Energy,
+    WarmFire,
+    Steam,
+    WildFire,
+    Magma,
+    SeaWater,
+    Sand,
+    Ice,
+    Mineral,
+    Air,
+    Earth,
+    Storm,
+    Fog,
     /// 원점에서 도는 바람개비. 앞은 -z다.
     Pinwheel,
     WindKey,
@@ -90,9 +114,6 @@ pub enum Shape {
     Crown,
     HandMirror,
     ThiefWheel,
-    /// 원점은 바닥이고 +z를 본다.
-    Mushroom,
-    Urchin,
     /// 이를 뺀 반지름이 1인 흰 톱니바퀴. z축으로 돈다.
     Gear,
     /// 이의 끝이 반지름 1.06인 톱니. z축으로 돈다.
@@ -106,9 +127,6 @@ pub enum Shape {
     Bloom,
     /// 모리. 바닥이 -1.22다.
     Mole,
-    /// 아리 공주. 원점은 바닥이고 키는 1.6이다. 팔은 오른쪽이고 어깨가 원점이다.
-    Princess,
-    PrincessArm,
     // 방을 채우는 소품. 원점은 바닥에 닿는 점이고 +z가 앞이다. 늘어뜨리는 것은 매달린 점이 원점이다.
     // 정원과 안뜰
     OakTree,
@@ -180,7 +198,7 @@ pub enum Shape {
     ToyPile,
 }
 
-const ALL: [Shape; 6] = [Shape::Box, Shape::Ball, Shape::Cylinder, Shape::Cone, Shape::Ring, Shape::Rock];
+const ALL: [Shape; 8] = [Shape::Box, Shape::Ball, Shape::Cylinder, Shape::Cone, Shape::Ring, Shape::Rock, Shape::Dab, Shape::Plate];
 /// `ALL`에 차례로 이어지는 `Shape`와, GLB 안에서 그 부품의 이름.
 const HEROES: [(Shape, &str, &[u8]); 4] = [(Shape::One, "One", ONE), (Shape::Cat, "Cat", CAT), (Shape::Two, "Two", TWO), (Shape::Bird, "Bird", BIRD)];
 pub const ONE: &[u8] = include_bytes!("../assets/fab/one.glb");
@@ -206,7 +224,7 @@ const PROPS: [(Shape, &str); 10] = [
     (Shape::Guidepost, "Guidepost"),
     (Shape::Portal, "Portal"),
 ];
-const ACTORS: [(Shape, &str, &[u8]); 9] = [
+const ACTORS: [(Shape, &str, &[u8]); 11] = [
     (Shape::Palang, "Palang", PALANG),
     (Shape::PalangFace, "PalangFace", PALANG),
     (Shape::PalangEyes, "PalangEyes", PALANG),
@@ -216,21 +234,29 @@ const ACTORS: [(Shape, &str, &[u8]); 9] = [
     (Shape::Thief, "Thief", THIEF),
     (Shape::ThiefArmor, "ThiefArmor", THIEF),
     (Shape::Cloud, "Cloud", CLOUD),
+    (Shape::Ari, "Ari", ARI),
+    (Shape::AriArms, "AriArms", ARI),
 ];
 pub const PALANG: &[u8] = include_bytes!("../assets/palang.glb");
 pub const TOAD: &[u8] = include_bytes!("../assets/toad.glb");
 pub const QUEEN: &[u8] = include_bytes!("../assets/queen.glb");
 pub const THIEF: &[u8] = include_bytes!("../assets/thief.glb");
 pub const CLOUD: &[u8] = include_bytes!("../assets/cloud.glb");
-const BOSSES: [(Shape, &str); 18] = [
+pub const ARI: &[u8] = include_bytes!("../assets/ari.glb");
+/// 기본 적의 모형과 뼈대. 층마다 GLB 하나고, 차례는 `critters::Species`와 같다.
+pub const CRITTERS: [(&[u8], [(Shape, &str); 4]); 4] = [
+    (include_bytes!("../assets/critters/garden.glb"), [(Shape::Nature, "Nature"), (Shape::FreshWater, "FreshWater"), (Shape::Electricity, "Electricity"), (Shape::Energy, "Energy")]),
+    (include_bytes!("../assets/critters/clock.glb"), [(Shape::WarmFire, "WarmFire"), (Shape::Steam, "Steam"), (Shape::WildFire, "WildFire"), (Shape::Magma, "Magma")]),
+    (include_bytes!("../assets/critters/crystal.glb"), [(Shape::SeaWater, "SeaWater"), (Shape::Sand, "Sand"), (Shape::Ice, "Ice"), (Shape::Mineral, "Mineral")]),
+    (include_bytes!("../assets/critters/heart.glb"), [(Shape::Air, "Air"), (Shape::Earth, "Earth"), (Shape::Storm, "Storm"), (Shape::Fog, "Fog")]),
+];
+const BOSSES: [(Shape, &str); 14] = [
     (Shape::Pinwheel, "Pinwheel"),
     (Shape::WindKey, "WindKey"),
     (Shape::Petal, "Petal"),
     (Shape::Crown, "Crown"),
     (Shape::HandMirror, "HandMirror"),
     (Shape::ThiefWheel, "ThiefWheel"),
-    (Shape::Mushroom, "Mushroom"),
-    (Shape::Urchin, "Urchin"),
     (Shape::Gear, "Gear"),
     (Shape::Saw, "Saw"),
     (Shape::Bush, "Bush"),
@@ -239,9 +265,16 @@ const BOSSES: [(Shape, &str); 18] = [
     (Shape::Watermelon, "Watermelon"),
     (Shape::Bloom, "Bloom"),
     (Shape::Mole, "Mole"),
-    (Shape::Princess, "Princess"),
-    (Shape::PrincessArm, "PrincessArm"),
 ];
+
+/// 시작 화면의 성. 달빛, 횃불, 번개만 켜고 따로 그린 그림이며 `assets/castle.py`로 만든다.
+const PLATES: [&[u8]; 3] = [include_bytes!("../assets/title/moon.png"), include_bytes!("../assets/title/torch.jpg"), include_bytes!("../assets/title/bolt.jpg")];
+const PLATE_LAYER: u32 = 6;
+/// 판의 네 조각. 멀리서 줄여 읽어도 이음매가 없게 이웃과 16픽셀씩 겹친다.
+const TILES: [(u32, u32); 4] = [(0, 0), (1, 0), (0, 1), (1, 1)];
+const TILE_STEP: u32 = TEXTURE_SIZE - 16;
+/// 겹쳐서 쓰지 않는 가장자리를 뺀, 판이 그림에서 차지하는 비율.
+pub const PLATE_PART: f32 = (TEXTURE_SIZE + TILE_STEP) as f32 / (2 * TEXTURE_SIZE) as f32;
 
 /// 층 하나의 소품 파일과, 그 안의 모형 열여섯.
 type Kit = (&'static [u8], [(Shape, &'static str); 16]);
@@ -331,6 +364,7 @@ pub fn build() -> Meshes {
             match shape {
                 Shape::Box => cuboid(&mut vertices),
                 Shape::Ball => lathe(&mut vertices, &arc(Vec2::ZERO, 0.5, 10, true), 18, false),
+                Shape::Dab => lathe(&mut vertices, &arc(Vec2::ZERO, 0.5, 6, true), 8, false),
                 Shape::Cylinder => lathe(&mut vertices, &straight(&[(0.0, 0.5), (0.5, 0.5), (0.5, -0.5), (0.0, -0.5)]), 18, false),
                 Shape::Cone => lathe(&mut vertices, &straight(&[(0.0, 0.5), (0.5, -0.5), (0.0, -0.5)]), 14, false),
                 Shape::Ring => lathe(&mut vertices, &arc(Vec2::new(0.42, 0.0), 0.08, 8, false), 24, false),
@@ -338,13 +372,14 @@ pub fn build() -> Meshes {
                     let outline = [(0.0, 0.5), (0.32, 0.38), (0.5, 0.02), (0.36, -0.34), (0.0, -0.5)];
                     lathe(&mut vertices, &straight(&outline), 7, true);
                 }
+                Shape::Plate => plate(&mut vertices),
                 _ => unreachable!("GLB 부품"),
             }
             start..vertices.len() as u32
         })
         .collect();
     // 실행 파일에 넣으므로 따로 배포할 파일이 없다.
-    // 앞의 여섯 장은 셰이더의 텍스처 번호와 순서가 같아야 한다.
+    // 앞의 여섯 장은 셰이더의 텍스처 번호와, 그다음의 판은 `PLATE_LAYER`와 순서가 같아야 한다.
     let mut textures = vec![RgbaImage::from_pixel(TEXTURE_SIZE, TEXTURE_SIZE, image::Rgba([255; 4]))];
     textures.extend(
         [
@@ -356,6 +391,11 @@ pub fn build() -> Meshes {
         ]
         .map(decode),
     );
+    for bytes in PLATES {
+        let picture = image::load_from_memory(bytes).expect("텍스처를 읽을 수 없습니다").into_rgba8();
+        assert_eq!(picture.dimensions(), (2 * TEXTURE_SIZE, 2 * TEXTURE_SIZE), "텍스처 크기가 다릅니다");
+        textures.extend(TILES.map(|(x, y)| image::imageops::crop_imm(&picture, x * TILE_STEP, y * TILE_STEP, TEXTURE_SIZE, TEXTURE_SIZE).to_image()));
+    }
     for (shape, name, glb) in HEROES {
         ranges.extend(load(&mut vertices, &mut textures, glb, &[(shape, name)]));
     }
@@ -363,6 +403,9 @@ pub fn build() -> Meshes {
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/props.glb"), &PROPS));
     for (shape, name, glb) in ACTORS {
         ranges.extend(load(&mut vertices, &mut textures, glb, &[(shape, name)]));
+    }
+    for (glb, parts) in &CRITTERS {
+        ranges.extend(load(&mut vertices, &mut textures, glb, parts));
     }
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/bosses.glb"), &BOSSES));
     for (glb, parts) in &DRESSING {
@@ -470,6 +513,20 @@ fn lathe(out: &mut Vec<Vertex>, edges: &[Edge], segments: u32, flat: bool) {
     }
 }
 
+/// 그림 한 장을 네 조각으로 이어 붙인 판.
+fn plate(out: &mut Vec<Vertex>) {
+    let whole = (TEXTURE_SIZE + TILE_STEP) as f32;
+    for (i, (x, y)) in TILES.into_iter().enumerate() {
+        for (u, v) in [(0, 1), (1, 1), (1, 0), (0, 1), (1, 0), (0, 0)] {
+            // 이웃과 만나는 곳은 겹친 띠의 가운데다.
+            let pixel = Vec2::new((x + u) as f32, (y + v) as f32) * whole / 2.0;
+            let uv = (pixel - Vec2::new(x as f32, y as f32) * TILE_STEP as f32) / TEXTURE_SIZE as f32;
+            let at = pixel / whole;
+            out.push(Vertex { position: Vec3::new(at.x - 0.5, 0.5 - at.y, 0.0), normal: Vec3::Z, color: Vec3::ONE, uv, layer: PLATE_LAYER + i as u32, joints: [0; 4], weights: [0; 4] });
+        }
+    }
+}
+
 fn cuboid(out: &mut Vec<Vertex>) {
     for (normal, u) in [(Vec3::X, Vec3::Y), (Vec3::Y, Vec3::Z), (Vec3::Z, Vec3::X)] {
         for normal in [normal, -normal] {
@@ -490,7 +547,7 @@ mod tests {
         let Meshes { vertices, ranges, textures } = build();
         assert_eq!(ranges.len(), Shape::ToyPile as usize + 1);
         assert!(vertices.iter().all(|v| (v.layer as usize) < textures.len()));
-        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).enumerate() {
+        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).enumerate() {
             assert_eq!(shape as usize, ALL.len() + i);
             let part = &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize];
             assert!(!part.is_empty() && part.len() % 3 == 0);

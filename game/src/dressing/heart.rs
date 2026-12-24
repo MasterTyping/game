@@ -254,7 +254,7 @@ fn pool(out: &mut Vec<Instance>, at: Vec3, wide: f32) {
 }
 
 /// 흩어진 악보와 편지.
-fn sheets(out: &mut Vec<Instance>, s: &Spot) {
+pub(super) fn sheets(out: &mut Vec<Instance>, s: &Spot) {
     for k in 0..3 + (s.roll(5) * 3.0) as u32 {
         let own = |n: u32| s.roll(n + k * 7);
         let mut rig = Rig::new(out, s.at + Vec3::new((own(40) - 0.5) * 1.3, 0.035 + k as f32 * 0.006, (own(41) - 0.5) * 1.3), Quat::from_rotation_y(own(42) * TAU));
@@ -476,7 +476,7 @@ fn tall(shape: Shape) -> f32 {
 }
 
 /// 빛나는 것에는 빛무리를, 단지에는 유리를 씌운다.
-fn put(out: &mut Vec<Instance>, shape: Shape, at: Vec3, turn: Quat, size: f32) {
+pub(super) fn put(out: &mut Vec<Instance>, shape: Shape, at: Vec3, turn: Quat, size: f32) {
     prop(out, shape, at, turn, size);
     match shape {
         Candelabra => {

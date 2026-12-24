@@ -7,12 +7,13 @@ use sim::castle::{self, Blade, Floor, Place};
 use sim::story::{Scene, Speaker};
 use sim::sign::Prize;
 use sim::rpg::{Element, FAN, HOPPER, Skill, Ware};
-use sim::level::{Ball as Orb, Block, Bramble, Enemy, EnemyKind, Hook, Lesson, Level, Look, SwitchKind};
+use sim::level::{Ball as Orb, Block, Bramble, Enemy, Hook, Lesson, Level, Look, SwitchKind};
 use sim::{DT, FLIP_TICKS, Player, RADIUS, STOMP_HIT, STOMP_TICKS, World};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::{Device, clock, crystal, dressing, forms, fx, garden, heart, queen, rooms};
+use crate::{Device, clock, crystal, dressing, forms, fx, garden, heart, queen, rooms, throne};
 use crate::anim::{Animator, Cast, FILM, FILM_RISE, RING};
+use crate::critters::Critters;
 use crate::forms::{Body, Form};
 use crate::puppet::{Puppet, Stage, Troupe};
 use crate::render::{BUBBLE, CLIFF, CRYSTAL, ENERGY, GLOW, GRASS, Instance, PILLAR, PLAIN, RUNE, SKY, SPRITE, STONE, TERRAIN, WOOD};
@@ -51,13 +52,6 @@ impl<'a> Rig<'a> {
 
     pub fn part(&mut self, shape: Shape, offset: [f32; 3], size: [f32; 3], color: u32) {
         self.turned(shape, offset.into(), Quat::IDENTITY, size.into(), hex(color));
-    }
-
-    /// 좌우 대칭인 부품 한 쌍.
-    pub fn pair(&mut self, shape: Shape, offset: [f32; 3], size: [f32; 3], color: u32) {
-        let [x, y, z] = offset;
-        self.part(shape, [x, y, z], size, color);
-        self.part(shape, [-x, y, z], size, color);
     }
 }
 
@@ -207,6 +201,7 @@ pub fn scenery(level: &Level, room: Option<usize>) -> Vec<Instance> {
             Place::Clock => clock::decor(&mut out, level),
             Place::Crystal => crystal::decor(&mut out, level),
             Place::Heart => heart::decor(&mut out, level),
+            Place::Throne => throne::decor(&mut out, level),
             Place::Rooms => rooms::decor(&mut out, level),
             Place::Shop => garden::shop(&mut out),
         }
@@ -275,6 +270,7 @@ pub(crate) fn theme(place: Place) -> &'static Theme {
         Place::Clock => &clock::THEME,
         Place::Crystal => &crystal::THEME,
         Place::Heart => &heart::THEME,
+        Place::Throne => &throne::THEME,
     }
 }
 
@@ -655,18 +651,31 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
         rail(out, world, blade, way);
     }
     let look = match (floor.place, floor.boss.as_ref().map_or(0, |b| b.form())) {
-        (Place::Garden, _) => Danger::Leaf,
-        (Place::Clock, _) | (Place::Heart, 1) => Danger::Cog,
-        (Place::Crystal, _) => Danger::Petal,
+        // 아리는 지금 든 물건의 주인이 쓰던 것을 던진다.
+        (Place::Garden, _) | (Place::Throne, 0) => Danger::Leaf,
+        (Place::Clock, _) | (Place::Heart | Place::Throne, 1) => Danger::Cog,
+        (Place::Crystal, _) | (Place::Throne, 2) => Danger::Petal,
+        (Place::Throne, _) => Danger::Note,
         (Place::Heart, 2..) => Danger::Tear,
         _ => Danger::Wind,
     };
     // 두건이 벗겨진 꼬마 구름이 뿌리는 것은 눈물이다.
-    let color = if look == Danger::Tear { 0x6fd0f0 } else { theme(floor.place).cloths[1] };
+    let color = match look {
+        Danger::Tear => 0x6fd0f0,
+        Danger::Leaf => theme(Place::Garden).cloths[1],
+        Danger::Cog if floor.place == Place::Throne => theme(Place::Clock).cloths[1],
+        Danger::Petal => theme(Place::Crystal).cloths[1],
+        _ => theme(floor.place).cloths[1],
+    };
     let [west, east] = floor.span(floor.visited.len() - 1);
     let middle = (west + east) / 2.0;
     for h in &floor.hazards {
         let at = h.prev_pos.lerp(h.pos, t);
+        // 노래의 음표는 어느 모습에서나 음표이고, 오는 줄마다 빛깔이 다르다.
+        let song = floor.place == Place::Throne && h.kind == HazardKind::Orb && h.vel.z == 0.0;
+        let look = if song { Danger::Note } else { look };
+        let lane = (h.pos.z / sim::throne::NOTE_GAP + 3.0).round().clamp(0.0, 6.0) as usize;
+        let color = if look == Danger::Note && h.kind == HazardKind::Orb { throne::RAINBOW[lane] } else { color };
         fx::hazard(out, h, at, hex(color));
         match h.kind {
             HazardKind::Orb => orb(out, h, at, look, color, time),
@@ -695,14 +704,15 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
             made(out, prop, at, time, middle);
         }
     }
-    // 진 뒤에도 할 말이 남아 있으면 서 있다. 원소 도둑은 출구까지 함께하고, 거기서는 공주 곁에 그린다.
-    let staying = floor.place == Place::Heart && world.finished.is_none() || world.talk.as_ref().is_some_and(|t| matches!(t.scene, Scene::Won(_)));
+    // 진 뒤에도 할 말이 남아 있으면 서 있다. 원소 도둑은 그 자리에 남고, 아리는 출구까지 함께 있다가 엔딩의 자리로 간다.
+    let staying = floor.place == Place::Heart || floor.place == Place::Throne && world.finished.is_none() || world.talk.as_ref().is_some_and(|t| matches!(t.scene, Scene::Won(_)));
     if let Some(boss) = floor.boss.as_ref().filter(|b| b.hp > 0.0 || staying) {
         let at = boss.prev_pos.lerp(boss.pos, t);
         // 속임수에서는 그림자의 크기로 진짜가 드러나지 않게 가짜(크기 1.2)와 같게 그리고, 사라진 도둑은 그림자도 없다.
         let wide = match (boss.kind, boss.act) {
             (Place::Crystal, sim::crystal::act::TRICK) => 1.2,
             (Place::Heart, sim::heart::act::BLINK) if (16..sim::heart::act::SWAP).contains(&(boss.ticks % sim::heart::act::FLIT)) && boss.dazed == 0 => 0.0,
+            (Place::Throne, sim::throne::act::CLOAK) if (16..sim::throne::act::SWAP).contains(&(boss.ticks % sim::throne::act::FLIT)) && boss.dazed == 0 => 0.0,
             _ => boss.radius,
         };
         if wide > 0.0 {
@@ -714,6 +724,7 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
             Place::Clock => clock::omen(out, boss, at, time),
             Place::Crystal => crystal::omen(out, boss, at, time),
             Place::Heart => heart::omen(out, boss, at, time),
+            Place::Throne => throne::omen(out, boss, at, time),
             _ => {}
         }
         puppet.draw(troupe, &mut Stage { out, bones }, boss, t, time);
@@ -754,6 +765,7 @@ enum Danger {
     Petal,
     Wind,
     Tear,
+    Note,
 }
 
 /// 보스가 만든 물건 하나. `middle`은 무대 가운데의 x다.
@@ -761,7 +773,7 @@ fn made(out: &mut Vec<Instance>, prop: &Prop, at: Vec3, time: f32, middle: f32) 
     match prop.kind {
         PropKind::Bale | PropKind::Pinwheel => garden::prop(out, prop, at, time),
         PropKind::Bomb | PropKind::Plate | PropKind::Gear => clock::prop(out, prop, at, time, middle),
-        PropKind::Pillar | PropKind::Mirror | PropKind::Double | PropKind::Bud => crystal::prop(out, prop, at, time),
+        PropKind::Pillar | PropKind::Mirror | PropKind::Double | PropKind::Bud => crystal::prop(out, prop, at, time, middle),
         PropKind::Orbit(element) => heart::prop(out, prop, element, at, time),
     }
 }
@@ -771,7 +783,7 @@ fn orb(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, look: Danger, color: u32, 
     let mut rig = Rig { material: ENERGY, ..Rig::new(out, at, facing(h.vel)) };
     let wide = h.size * 2.0;
     let spin = Quat::from_rotation_z(time * 9.0);
-    if look != Danger::Tear {
+    if !matches!(look, Danger::Tear | Danger::Note) {
         rig.part(Ball, [0.0; 3], [wide * 0.6; 3], color);
     }
     match look {
@@ -799,6 +811,7 @@ fn orb(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, look: Danger, color: u32, 
             }
         }
         Danger::Tear => drop(&mut rig, Vec3::ZERO, Quat::from_rotation_x(FRAC_PI_2), Vec3::splat(wide), hex(color)),
+        Danger::Note => throne::note(rig.out, at, wide, hex(color)),
     }
 }
 
@@ -828,7 +841,7 @@ fn debris(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, look: Danger, color: u3
                 rig.turned(Rock, turn * Vec3::Y * 0.3, turn, Vec3::new(wide * 0.5, wide * 1.2, wide * 0.5), hex([color, 0xffa6d8][i % 2]));
             }
         }
-        Danger::Wind => rig.turned(Rock, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(wide), hex(color)),
+        Danger::Wind | Danger::Note => rig.turned(Rock, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(wide), hex(color)),
         Danger::Tear => drop(&mut rig, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(wide * 0.85), hex(color)),
     }
 }
@@ -873,6 +886,8 @@ fn swell(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, look: Danger, color: u32
             Danger::Petal => Rock,
             _ => Ball,
         };
+        // 무대를 가로지르는 무지개는 일곱 빛깔이 나란히 굴러온다.
+        let color = if look == Danger::Note { throne::RAINBOW[(i as usize * 7 / count as usize).min(6)] } else { color };
         rig.turned(shape, Vec3::new(x, tall / 2.0, 0.0), Quat::IDENTITY, Vec3::new(0.75, tall, 0.6), hex(color).lerp(Vec3::ONE, if i % 2 == 0 { 0.3 } else { 0.1 }));
     }
 }
@@ -923,8 +938,8 @@ fn friends(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, troupe: &Troupe, worl
                 let b = calm(Place::Crystal, 1.7);
                 troupe.still(&mut Stage { out, bones }, &b, b.pos, time);
             }
-            Speaker::Boss(_) => heart::friend(&mut Stage { out, bones }, troupe, folk.pos + Vec3::Y * 2.2, 0.85, time),
-            Speaker::Princess => heart::freed(out, folk.pos, time),
+            Speaker::Boss(_) => heart::friend(&mut Stage { out, bones }, troupe, folk.pos + Vec3::Y * 2.2, 0.85, time, true),
+            Speaker::Princess => heart::freed(&mut Stage { out, bones }, troupe, folk.pos, time, true),
             _ => continue,
         }
         let small = Mat4::from_translation(folk.pos) * Mat4::from_scale(Vec3::splat(if folk.who == Speaker::Princess { 1.0 } else { 0.7 })) * Mat4::from_translation(-folk.pos);
@@ -1138,6 +1153,7 @@ pub fn actors(
     animators: &[Animator; 2],
     forms: &[Form; 2],
     (troupe, puppet): (&Troupe, &Puppet),
+    critters: &Critters,
     held: Option<(u32, u32)>,
 ) -> (Vec<Instance>, Vec<Mat4>) {
     let mut out = vec![];
@@ -1171,20 +1187,18 @@ pub fn actors(
             Place::Hub => garden::awake(&mut out, world, time),
             Place::Clock => clock::alive(&mut out, floor, time),
             Place::Crystal => crystal::alive(&mut out, time),
-            Place::Heart => heart::alive(&mut out, time, floor.boss.as_ref().is_some_and(|b| b.hp <= 0.0), world.finished.is_some()),
+            Place::Heart => {
+                let beaten = floor.boss.as_ref().is_some_and(|b| b.hp <= 0.0);
+                // 이긴 뒤의 말이 끝나면 공주는 옥좌로 올라가고 구슬이 빈다.
+                heart::alive(&mut Stage { out: &mut out, bones: &mut bones }, troupe, time, beaten, beaten && world.talk.is_none());
+            }
+            Place::Throne => throne::alive(&mut out, time, floor.boss.as_ref().is_some_and(|b| b.hp <= 0.0)),
             _ => {}
         }
         hints(&mut out, world, world.party.has(Ware::Lens), time);
     }
     fruits(&mut out, world, time);
-    for e in world.level.enemies.iter().filter(|e| e.alive) {
-        let pos = e.prev_pos.lerp(e.pos, t);
-        shadow(&mut out, world, pos, 1.1);
-        match e.kind {
-            EnemyKind::Chaser => mushroom(&mut out, pos, heading(&world.level, pos), time, false),
-            EnemyKind::Spiky => urchin(&mut out, pos, time),
-        }
-    }
+    critters.draw(&mut Stage { out: &mut out, bones: &mut bones }, world, t);
     for e in world.level.enemies.iter().filter(|e| e.nest) {
         // 다시 나오는 적의 바구니
         let mut rig = Rig::new(&mut out, e.home - Vec3::Y * 0.6, Quat::IDENTITY);
@@ -1193,10 +1207,7 @@ pub fn actors(
             rig.turned(Ring, Vec3::Y * y, Quat::IDENTITY, Vec3::new(wide, 1.6, wide), hex(if y > 0.3 { 0xa06a34 } else { 0xc98f4e }));
         }
     }
-    let balls = || world.level.enemies.iter().filter_map(|e| Some((e, e.ball.as_ref()?)));
-    for (e, ball) in balls() {
-        sleeper(&mut out, world, e, ball, t);
-    }
+    let balls = || world.level.enemies.iter().enumerate().filter_map(|(n, e)| Some((n, e, e.ball.as_ref()?)));
     let players = || world.players.iter().enumerate().filter_map(|(i, p)| Some((i, p.as_ref()?)));
     let mut rings = [None; 2];
     for (i, p) in players() {
@@ -1205,8 +1216,8 @@ pub fn actors(
     // 반투명한 것은 불투명한 것을 모두 그린 뒤에 그린다. 막은 버블보다 나중이다.
     bubbles(&mut out, world, rings, t);
     fx::notices(&mut out, world, held, t);
-    for (e, ball) in balls() {
-        film(&mut out, e, ball, t, time);
+    for (n, e, ball) in balls() {
+        film(&mut out, e, ball, critters.curl(n), t, time);
     }
     for (_, p) in players().filter(|(_, p)| !p.active()) {
         let color = Vec4::new(0.6, 0.9, 1.0, 0.2);
@@ -1525,7 +1536,7 @@ fn puzzles(out: &mut Vec<Instance>, world: &World, t: f32) {
 }
 
 /// 3D 점프의 착지점을 읽을 수 있게 발밑에 그림자를 둔다.
-fn shadow(out: &mut Vec<Instance>, world: &World, pos: Vec3, size: f32) {
+pub(crate) fn shadow(out: &mut Vec<Instance>, world: &World, pos: Vec3, size: f32) {
     if let Some(ground) = world.level.ground_below(pos) {
         let size = size * (1.0 - ground.dist * 0.04).max(0.4);
         let at = pos - Vec3::Y * ground.dist + ground.normal * 0.03;
@@ -1535,27 +1546,14 @@ fn shadow(out: &mut Vec<Instance>, world: &World, pos: Vec3, size: f32) {
     }
 }
 
-/// 공 안에서 함께 구르며 자는 적. 막보다 먼저 그린다.
-fn sleeper(out: &mut Vec<Instance>, world: &World, e: &Enemy, ball: &Orb, t: f32) {
-    let time = (world.tick as f32 + t) * DT;
-    let pos = e.prev_pos.lerp(e.pos, t);
-    shadow(out, world, pos, 1.5);
-    let first = out.len();
-    match e.kind {
-        EnemyKind::Chaser => mushroom(out, Vec3::ZERO, Quat::IDENTITY, time * 0.25, true),
-        EnemyKind::Spiky => urchin(out, Vec3::ZERO, 0.0),
-    }
-    let place = Mat4::from_scale_rotation_translation(Vec3::splat(0.78), ball.prev_turn.slerp(ball.turn, t), pos + Vec3::Y * FILM_RISE);
-    out[first..].iter_mut().for_each(|i| i.model = place * i.model);
-}
-
 /// 공을 감싼 비누막. 터지기 전에는 출렁인다.
-fn film(out: &mut Vec<Instance>, e: &Enemy, ball: &Orb, t: f32, time: f32) {
+fn film(out: &mut Vec<Instance>, e: &Enemy, ball: &Orb, curl: f32, t: f32, time: f32) {
     let pos = e.prev_pos.lerp(e.pos, t);
     let ending = 1.0 - (ball.left as f32 / BALL_WARNING as f32).min(1.0);
     // 1초에 두 번 출렁이고, 막은 차츰 얇아진다. 번쩍이지는 않는다.
     let wave = (time * 2.0 * TAU).sin() * if ending > 0.0 { 0.05 + ending * 0.09 } else { 0.012 };
-    let soft = Vec3::new(1.0 + wave, 1.0 - wave, 1.0 + wave);
+    // 막 잠든 몸의 뻗은 팔다리를 크게 감쌌다가 함께 조여든다.
+    let soft = Vec3::new(1.0 + wave, 1.0 - wave, 1.0 + wave) * (1.0 + 0.7 * (1.0 - curl));
     let tint = hex(0xa8e6ff);
     let middle = pos + Vec3::Y * FILM_RISE;
     out.push(instance(Ball, middle, Quat::IDENTITY, soft * FILM * 2.0, tint.extend(0.26 - ending * 0.12), BUBBLE));
@@ -1566,24 +1564,6 @@ fn film(out: &mut Vec<Instance>, e: &Enemy, ball: &Orb, t: f32, time: f32) {
         let at = turn * Quat::from_rotation_y(i as f32 * 2.4) * Vec3::new((1.0 - up * up).sqrt(), up, 0.0);
         out.push(instance(Ball, middle + at * soft * (FILM - 0.04), Quat::IDENTITY, Vec3::splat(0.1), hex(WHITE).extend(0.7), GLOW));
     }
-}
-
-/// 밟아도 되는 적: 넓고 폭신한 갓
-fn mushroom(out: &mut Vec<Instance>, pos: Vec3, rot: Quat, time: f32, asleep: bool) {
-    let tall = 1.0 + (time * 9.0).sin() * 0.05;
-    let mut rig = Rig::new(out, pos - Vec3::Y * 0.6, rot);
-    rig.turned(Mushroom, Vec3::ZERO, Quat::IDENTITY, Vec3::new(1.0 / tall.sqrt(), tall, 1.0 / tall.sqrt()), Vec3::ONE);
-    // 플레이어는 코스 뒤쪽에서 오므로 얼굴은 +Z를 본다.
-    if asleep {
-        return rig.pair(Ball, [0.14, 0.42 * tall, 0.34], [0.19, 0.045, 0.09], DARK);
-    }
-    rig.pair(Ball, [0.13, 0.42 * tall, 0.33], [0.13, 0.2, 0.09], DARK);
-    rig.pair(Ball, [0.11, 0.47 * tall, 0.375], [0.05, 0.06, 0.03], WHITE);
-}
-
-/// 밟으면 안 되는 적: 사방으로 뻗은 가시
-fn urchin(out: &mut Vec<Instance>, pos: Vec3, time: f32) {
-    out.push(instance(Urchin, pos, Quat::from_rotation_y(time * 1.5), Vec3::ONE, Vec4::ONE, PLAIN));
 }
 
 /// 1P와 2P. 구르거나 활공하면 고양이와 새로 변신한다. 모형과 뼈대는 `assets/heroes.py`가 만든다.

@@ -5,7 +5,7 @@ use glam::{Quat, Vec2, Vec3};
 use crate::castle::Place;
 use crate::rpg::{Element, Event};
 use crate::story::Scene;
-use crate::{DT, Input, Player, RADIUS, Special, World, clock, crystal, garden, heart};
+use crate::{DT, Input, Player, RADIUS, Special, World, clock, crystal, garden, heart, throne};
 
 /// 몸으로 부딪친 피해. 방울보다 세지만 한 번에 쓰러지지는 않는다.
 const SMASH: f32 = 30.0;
@@ -83,7 +83,7 @@ pub struct Boss {
     pub mark: Vec3,
 }
 
-/// 보스마다 거치는 단계의 수. 성 전체로는 네 보스가 1부터 40까지 이어진다.
+/// 보스마다 거치는 단계의 수. 성 전체로는 다섯 보스가 1부터 50까지 이어진다.
 pub const STEPS: u32 = 10;
 
 /// 한 번에 벌이는 동작과 세기(1~3). 첫째는 몸으로 하고 나머지는 무대에 겹친다.
@@ -448,7 +448,7 @@ impl Boss {
         match self.kind {
             Place::Garden => &[5],
             // 마지막 토막은 층의 장치를 모두 섞는 마무리다.
-            Place::Heart => &[3, 6, 8],
+            Place::Heart | Place::Throne => &[3, 6, 8],
             _ => &[3, 6],
         }
     }
@@ -458,12 +458,13 @@ impl Boss {
         self.changes().iter().filter(|&&n| self.phase >= n).count() as u32
     }
 
-    /// 성 전체에서 몇 번째 단계인지. 1부터 40까지다.
+    /// 성 전체에서 몇 번째 단계인지. 1부터 50까지다.
     pub fn rank(&self) -> u32 {
         let before = match self.kind {
             Place::Garden => 0,
             Place::Clock => 1,
             Place::Crystal => 2,
+            Place::Throne => 4,
             _ => 3,
         };
         before * STEPS + self.phase.min(STEPS - 1) + 1
@@ -480,6 +481,7 @@ impl Boss {
             Place::Garden => 15.0,
             Place::Clock => 18.0,
             Place::Crystal => 20.0,
+            Place::Throne => 24.0,
             _ => 22.0,
         }
     }
@@ -514,6 +516,7 @@ impl Boss {
     pub fn name(&self) -> &'static str {
         match self.kind {
             Place::Garden => "바람의 정령 팔랑",
+            Place::Throne => "무지개 공주 아리",
             Place::Clock => "태엽 두꺼비 째깍",
             Place::Crystal => "수정꽃 여왕 반짝",
             Place::Heart | Place::Hub | Place::Rooms | Place::Shop => "원소 도둑",
@@ -522,6 +525,7 @@ impl Boss {
 
     pub fn weakness(&self) -> Element {
         match self.kind {
+            Place::Throne => throne::weakness(self),
             Place::Garden => Element::Water,
             Place::Clock => Element::Wind,
             Place::Crystal => Element::Fire,
@@ -542,6 +546,7 @@ impl Boss {
     /// 화면에 띄울 도움말.
     pub fn hint(&self, props: &[Prop]) -> Option<&'static str> {
         match self.kind {
+            Place::Throne => throne::hint(self, props),
             Place::Garden => garden::hint(self, props),
             Place::Clock => clock::hint(self, props),
             Place::Crystal => crystal::hint(self, props),
@@ -659,10 +664,12 @@ impl World {
             let dazed = boss.dazed;
             match boss.kind {
                 // 비틀거리고 나면 하던 공격은 끝난다. 다시 하면 그 공격이 세운 장치를 되풀이해 부술 수 있다.
+                Place::Throne if dazed > 0 => throne::slump(&mut boss, &mut arena),
                 Place::Garden if dazed > 0 => garden::slump(&mut boss, &mut arena),
                 Place::Clock if dazed > 0 => clock::slump(&mut boss, &mut arena),
                 Place::Crystal if dazed > 0 => crystal::slump(&mut boss, &mut arena),
                 Place::Heart | Place::Hub | Place::Rooms | Place::Shop if dazed > 0 => heart::slump(&mut boss),
+                Place::Throne => throne::attack(&mut boss, &mut arena),
                 Place::Garden => garden::attack(&mut boss, &mut arena),
                 Place::Clock => clock::attack(&mut boss, &mut arena),
                 Place::Crystal => crystal::attack(&mut boss, &mut arena),
@@ -675,8 +682,8 @@ impl World {
                     continue;
                 }
                 let ram = p.pounding || p.hook.is_some() || p.dash > 0;
-                // 비틀거리는 보스나 떠다니는 도둑은 스쳐도 다치지 않는다. 도둑은 빨라서 덮치거나 찍을 때만 위험하다.
-                if !ram && (boss.dazed > 0 || boss.kind == Place::Heart && !heart::rams(&boss)) {
+                // 비틀거리는 보스나 떠다니는 도둑과 공주는 스쳐도 다치지 않는다. 둘은 빨라서 덮치거나 찍을 때만 위험하다.
+                if !ram && (boss.dazed > 0 || boss.kind == Place::Heart && !heart::rams(&boss) || boss.kind == Place::Throne && !throne::rams(&boss)) {
                     continue;
                 }
                 smashed |= ram;
@@ -832,6 +839,7 @@ impl World {
         let prey = self.players.iter().flatten().filter(|p| p.active()).map(|p| p.pos).collect();
         let mut arena = Arena { prey, hazards: &mut floor.hazards, props: &mut floor.props, solo, push: Vec3::ZERO, west, east };
         let hurts = match boss.kind {
+            Place::Throne => throne::touch(&mut boss, &mut arena, n, how, who),
             Place::Garden => garden::touch(&mut boss, &mut arena, n, how, who),
             Place::Clock => clock::touch(&mut boss, &mut arena, n, how, who),
             Place::Crystal => crystal::touch(&mut boss, &mut arena, n, how, who),
@@ -1007,6 +1015,7 @@ pub(crate) fn fight(w: &World, i: usize, boss: &Boss) -> Option<Input> {
     };
     let mut jump = false;
     let helped = match boss.kind {
+        Place::Throne => throne::aid(w, i, boss),
         Place::Garden => garden::aid(w, i, boss),
         Place::Clock => clock::aid(w, i, boss),
         Place::Crystal => crystal::aid(w, i, boss),
@@ -1020,8 +1029,8 @@ pub(crate) fn fight(w: &World, i: usize, boss: &Boss) -> Option<Input> {
         wish = if shoot { aim * if to.length() > 9.0 { 1.0 } else { 0.12 } } else { (to * 0.8).clamp_length_max(1.0) };
     }
     for h in &floor.hazards {
-        // 도둑의 공격은 겹쳐 오므로 옆으로 비킬 것은 `heart::aid`가 한꺼번에 본다. 남은 것은 뛰어넘는다.
-        if boss.kind == Place::Heart && !matches!(h.kind, HazardKind::Ring | HazardKind::Wave) {
+        // 도둑과 공주의 공격은 겹쳐 오므로 옆으로 비킬 것은 `heart::aid`가 한꺼번에 본다. 남은 것과 도는 빛줄기는 뛰어넘는다.
+        if matches!(boss.kind, Place::Heart | Place::Throne) && !matches!(h.kind, HazardKind::Ring | HazardKind::Wave) && h.turn == 0.0 {
             jump |= h.kind == HazardKind::Orb && [0.12, 0.2, 0.28].iter().any(|s| flat(h.pos + h.vel * *s - p.pos - p.vel * *s).length() < h.size + RADIUS);
             continue;
         }
@@ -1119,6 +1128,11 @@ pub(crate) mod tests {
         beaten_by_anyone(Place::Heart);
     }
 
+    #[test]
+    fn throne_can_be_beaten_by_anyone() {
+        beaten_by_anyone(Place::Throne);
+    }
+
     /// 단계마다 복잡도가 N·log N 곡선에서 15% 안에 있고 늘 자란다. `before`는 앞 보스들의 단계 수다.
     pub(crate) fn follows_the_curve(phases: &[&[Beat]; STEPS as usize], weight: fn(u32) -> f32, before: u32) {
         let mut last = 0.0;
@@ -1127,6 +1141,62 @@ pub(crate) mod tests {
             assert!((is / want - 1.0).abs() <= 0.15 && is > last, "{}단계: {is:.1}, 곡선은 {want:.1}", n + 1);
             last = is;
         }
+    }
+
+    /// 겹친 공격에도 늘 빠져나갈 길이 있다. 1초마다 그때 서 있던 자리에서 뛰지 않고 달리기만 해서 3초를 버티는 길을 찾는다.
+    /// 물결과 고리는 뛰어넘는 것이라 보지 않는다. 처음 40틱 안에 막힌 길은 이미 알린 공격 앞에 서 있던 것이라 세지 않는다.
+    pub(crate) fn leaves_a_way_out(place: Place, rams: fn(&Boss) -> bool) {
+        const CELL: f32 = 0.5;
+        let (mut trapped, mut done) = (vec![], 0);
+        for phase in 0..10 {
+            let mut w = arena(place, 0, &[0]);
+            let floor = w.level.floor_mut();
+            let (b, west) = (floor.boss.as_mut().unwrap(), floor.edges[floor.edges.len() - 2]);
+            (b.phase, b.hp) = (phase as u32, b.max * (0.999 - phase as f32 / 10.0));
+            // 숨을 고르는 동작에서 시작한다.
+            b.act(1);
+            // 길마다 태어난 틱과 갈 수 있는 자리
+            let mut runs: Vec<(u32, Vec<bool>)> = vec![];
+            let at = |n: usize| Vec3::new(west + 0.5 + (n % 53) as f32 * CELL, 0.5, (n / 53) as f32 * CELL - 6.0);
+            for tick in 0..60 * 40 {
+                let b = w.level.floor_mut().boss.as_mut().unwrap();
+                (b.phase, b.hp) = (phase as u32, b.max * (0.999 - phase as f32 / 10.0));
+                let p = w.players[0].as_mut().unwrap();
+                p.invulnerable = 100;
+                if tick % 60 == 0 {
+                    let near = (0..53 * 25).min_by(|a, b| at(*a).distance(p.pos).total_cmp(&at(*b).distance(p.pos))).unwrap();
+                    runs.push((tick, (0..53 * 25).map(|n| n == near).collect()));
+                }
+                w.step([w.bot(0), Input::default()]);
+                let floor = w.level.floor.as_ref().unwrap();
+                let b = floor.boss.as_ref().unwrap();
+                let hot: Vec<bool> = (0..53 * 25).map(|n| {
+                    let body = rams(b) && (b.pos - at(n)).length() < b.radius + RADIUS;
+                    body || floor.hazards.iter().any(|h| !matches!(h.kind, HazardKind::Wave | HazardKind::Ring) && h.touches(at(n)))
+                }).collect();
+                runs.retain_mut(|(born, cells)| {
+                    // 멈춰 있다가 초당 10으로 빨라져 6m/s로 달린다.
+                    let age = tick - *born;
+                    if [19, 27, 33, 38].contains(&age) || age > 38 && age % 5 == 3 {
+                        let old = cells.clone();
+                        for (n, _) in old.iter().enumerate().filter(|c| *c.1) {
+                            let (x, z) = (n % 53, n / 53);
+                            for (x, z) in (z.max(1) - 1..=(z + 1).min(24)).flat_map(|z| (x.max(1) - 1..=(x + 1).min(52)).map(move |x| (x, z))) {
+                                cells[z * 53 + x] = true;
+                            }
+                        }
+                    }
+                    cells.iter_mut().zip(&hot).for_each(|(c, h)| *c &= !h);
+                    let alive = cells.contains(&true);
+                    if !alive && age >= 40 {
+                        trapped.push(format!("{}단계 {}틱 act{} {:?}", phase + 1, age, b.act, b.over.iter().map(|l| l.act).collect::<Vec<_>>()));
+                    }
+                    done += u32::from(alive && age == 180);
+                    alive && age < 180
+                });
+            }
+        }
+        assert!(trapped.is_empty() && done > 300, "{done} {trapped:#?}");
     }
 
     /// 장치를 하나도 풀지 않아도 막히지 않고, 한 방에 단계를 건너뛰지 않는다.
