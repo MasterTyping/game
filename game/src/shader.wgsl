@@ -46,6 +46,7 @@ const SPRITE = 18u;
 const FIN = 19u;
 const VORTEX = 20u;
 const TRAIL = 21u;
+const BLAZE = 22u;
 
 // 원소 번호. forms.rs의 `code`와 같아야 한다. 0은 원소가 없다.
 const EARTH = 1u;
@@ -65,6 +66,8 @@ const WOOD_PICTURE = 4u;
 const PAINT_PICTURE = 5u;
 // 텍스처 묶음의 맨 뒤에 풀, 절벽, 돌, 나무의 굴곡이 차례로 붙는다. render.rs와 같아야 한다.
 const RELIEFS = 4u;
+// 그 앞의 불 장면을 담은 장의 수. shapes.rs와 같아야 한다.
+const FILMS = 6u;
 
 struct Vertex {
     @location(0) position: vec3f,
@@ -172,6 +175,33 @@ fn vs(vertex: Vertex, in: Instance) -> Varying {
         world = in.m3.xyz + normalize(lens[0].xyz) * (p.x * cos(roll) - p.y * sin(roll))
             + normalize(lens[1].xyz) * (p.x * sin(roll) + p.y * cos(roll));
     }
+    var flat = vec3f(0.0);
+    if (in.material == BLAZE) {
+        // 카메라를 보는 판. m0은 불이 오르는 쪽, m1.y는 판의 크기, m2는 시계가 보는 쪽이거나 바늘의 반 길이다.
+        let view = normalize(scene.eye.xyz - in.m3.xyz);
+        let q = vertex.position.xy + vec2f(0.0, 0.2);
+        if ((in.form >> 4u & 15u) == 1u) {
+            let long = length(in.m2.xyz);
+            let way = in.m2.xyz / long;
+            // 바늘이 눈앞을 지나며 판이 뒤집히지 않게, 그때는 하늘 쪽으로 세운다.
+            let side = cross(way, view);
+            let up = normalize(side * side.y + (in.m0.xyz - way * dot(in.m0.xyz, way)) * 0.15);
+            flat = vec3f(q.x * 2.0 * (long + 0.3), q.y * 2.2, long);
+            world = in.m3.xyz + way * flat.x + up * flat.y;
+        } else {
+            let lens = transpose(scene.view_proj);
+            let right = normalize(lens[0].xyz);
+            let up = normalize(lens[1].xyz);
+            let rise = normalize(vec2f(dot(in.m0.xyz, right), dot(in.m0.xyz, up)));
+            // 시계는 납작해서 옆에서 보면 불도 좁아진다.
+            let s = length(in.m0.xyz);
+            let c = dot(in.m2.xyz, view) / s;
+            flat = vec3f(q * vec2f(1.0, 1.1) * in.m1.y / s, sqrt(mix(0.2, 0.85, c * c)));
+            world = in.m3.xyz + (right * (flat.x * rise.y + flat.y * rise.x) + up * (flat.y * rise.y - flat.x * rise.x)) * s;
+            // 뒤의 불은 모자를 가리지 않게 물리고, 앞의 불은 테두리 앞으로 넘긴다.
+            world += view * s * select(-0.4, 0.62, (in.form >> 4u & 15u) == 2u);
+        }
+    }
     // 축마다 크기가 달라도 법선이 면에 수직이 되게 한다.
     let scale = vec3f(dot(in.m0, in.m0), dot(in.m1, in.m1), dot(in.m2, in.m2));
     var out: Varying;
@@ -195,8 +225,11 @@ fn vs(vertex: Vertex, in: Instance) -> Varying {
         out.local = vertex.position;
         out.side = vertex.normal;
         // 상자의 한 면만 쓴다.
-        if (((in.material == SPRITE || in.material == VORTEX) && vertex.normal.z < 0.5) || (in.material == RUNE && vertex.normal.y < 0.5)) {
+        if (((in.material == SPRITE || in.material == VORTEX || in.material == BLAZE) && vertex.normal.z < 0.5) || (in.material == RUNE && vertex.normal.y < 0.5)) {
             out.clip = vec4f(0.0, 0.0, -1.0, 1.0);
+        }
+        if (in.material == BLAZE) {
+            out.local = flat;
         }
     }
     return out;
@@ -1004,6 +1037,27 @@ fn vortex(q: vec2f, strength: f32) -> vec4f {
     return vec4f(color, 0.95) * smoothstep(1.0, 0.97, far) * strength;
 }
 
+// 태워서 찍은 불(assets/fire.jpg)의 한 장면. 한 장에 네 칸, 한 칸에 색 채널마다 하나씩 열여섯 장면이 들어 있다.
+fn film(scene_at: u32, uv: vec2f, dx: vec2f, dy: vec2f) -> f32 {
+    let layer = textureNumLayers(pictures) - RELIEFS - FILMS + scene_at / 16u;
+    let tile = vec2f(f32(scene_at / 4u % 2u), f32(scene_at / 8u % 2u));
+    let c = textureSampleGrad(pictures, picture_sampler, (clamp(uv, vec2f(0.004), vec2f(0.996)) + tile) * 0.5, layer, dx * 0.5, dy * 0.5);
+    // 알파는 색과 달리 풀리지 않은 채로 온다.
+    return pow(select(vec4f(c.rgb, 0.0)[scene_at % 4u], pow(c.a, 2.2), scene_at % 4u == 3u), 1.25);
+}
+
+// 1초에 30장으로 되풀이해 트는 불. 밝기가 셀수록 필름처럼 붉은색, 주황, 노랑, 흰색의 차례로 탄다.
+fn blaze(uv: vec2f, first: u32, count: u32, seed: f32, dx: vec2f, dy: vec2f, bright: f32) -> vec4f {
+    if (any(uv < vec2f(0.0)) || any(uv > vec2f(1.0))) {
+        return vec4f(0.0);
+    }
+    let t = scene.eye.w * 30.0 + seed * f32(count);
+    let now = u32(t) % count;
+    let light = mix(film(first + now, uv, dx, dy), film(first + (now + 1u) % count, uv, dx, dy), fract(t)) * bright;
+    let color = 1.0 - exp(-light * vec3f(9.0, 2.2, 0.22));
+    return vec4f(color * (1.0 + light), 1.0 - exp(-light * 9.0));
+}
+
 @fragment
 fn fs_light(in: Varying) -> @location(0) vec4f {
     tint = in.color.rgb;
@@ -1014,8 +1068,29 @@ fn fs_light(in: Varying) -> @location(0) vec4f {
     let strength = in.color.a;
     let view = normalize(in.world - scene.eye.xyz);
     let p = in.local;
+    let dx = dpdx(p.xy);
+    let dy = dpdy(p.xy);
     if (in.material == SPRITE) {
         return sprite(p.xy * 2.0, kind, element, seed, part, strength);
+    }
+    if (in.material == BLAZE) {
+        if (kind == 1u) {
+            // 제 크기의 불을 반 칸씩 겹쳐 이어 붙인다. 칸마다 다른 때의 장면이다.
+            let size = vec2f(5.0, 2.1 * max(strength, 0.1));
+            var fire = vec4f(0.0);
+            for (var i = 0; i < 2; i++) {
+                let x = p.x / size.x + 0.5 * f32(i);
+                let uv = vec2f(fract(x), 0.905 - p.y / size.y);
+                fire += (1.0 - fire.a) * blaze(uv, 64u, 32u, fract(seed + floor(x) * 0.37 + f32(i) * 0.21), vec2f(dx.x, -dx.y) / size, vec2f(dy.x, -dy.y) / size, strength);
+            }
+            return fire * smoothstep(p.z + 0.3, p.z - 0.4, abs(p.x));
+        }
+        // 테두리 위로 솟는 길이만 세기를 따른다. 옆에서 본 시계는 납작하다.
+        let size = vec2f(4.2 * p.z / 0.92, 4.2 * select(1.0, strength, p.y > 0.3));
+        let y = select(p.y, 0.3 + (p.y - 0.3) / strength, p.y > 0.3);
+        let fire = blaze(vec2f(p.x / size.x + 0.5, (3.0 - y) / 4.2), 0u, 64u, seed, vec2f(dx.x, -dx.y) / size, vec2f(dy.x, -dy.y) / size, 1.0);
+        let e = length(p.xy / vec2f(p.z, 0.92));
+        return fire * select(1.0, smoothstep(0.86, 1.04, e) * smoothstep(1.35, 1.1, e) * smoothstep(0.95, 0.5, p.y), kind == 2u);
     }
     let facing = abs(dot(normalize(in.normal), view));
     let edge = 1.0 - facing;
@@ -1058,6 +1133,17 @@ fn fs_light(in: Varying) -> @location(0) vec4f {
             return beam(ramp(element, 0.30 + streak * 0.35), body * pow(1.0 - y, 1.3) * smoothstep(0.0, 0.04, y) * strength, 0.45);
         }
         case RUNE: {
+            if (kind == 6u) {
+                // 불의 고리에 달아오른 바닥. 색에는 (판의 반폭, 고리의 반지름, 맞는 반폭)이 미터로 온다. 무대의 벽 너머는 그리지 않는다.
+                let q = p.xz * 2.0 * tint.x;
+                let off = (length(q) - tint.y) / tint.z;
+                let coal = noise(vec3f(in.world.xz * 2.6, scene.eye.w * 1.3)) * 0.6 + noise(vec3f(in.world.xz * 7.0, scene.eye.w * 2.6)) * 0.4;
+                // 바깥은 맞는 폭에서 또렷이 끊기고, 지나온 안쪽은 식으며 길게 스러진다.
+                let hot = smoothstep(1.0, 0.75, off) * smoothstep(-2.6, 0.2, off);
+                let heat = hot * hot * (0.35 + 1.1 * coal);
+                let color = 1.0 - exp(-heat * vec3f(3.6, 0.42, 0.03));
+                return vec4f(color * (1.0 + heat * 0.6), 1.0 - exp(-hot * 2.6)) * step(abs(in.world.z), 7.0);
+            }
             let q = p.xz * 2.0;
             if (kind == 1u) {
                 // 퍼져 나가는 고리.

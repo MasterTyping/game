@@ -4,6 +4,7 @@
 |---|---|---|---|
 | `fab/camp.glb` | [Stylized Library — 48 Cozy Interior Props](https://www.fab.com/listings/6150cf8e-8105-4da0-9209-3edbc2afb673) 중 5개 | Daria Borovleva | Fab 스탠다드 |
 | `fab/one.glb`, `fab/two.glb` | [Free Chibi Dragons](https://www.fab.com/listings/7bdfe683-38e6-4e7d-8af3-4307d5b8c9f7) | LapaModels | CC BY, AI 생성 |
+| `jekkak.glb`의 관절 비율 | [Long-Haired Princess - Image to 3D - SupaVoxel](https://sketchfab.com/3d-models/long-haired-princess-image-to-3d-supavoxel-120bc5b0a87a4fb285c1d42cefd24a69) | inessato93 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), AI 생성. 관절의 자리만 재어 옮겼고 면과 텍스처는 쓰지 않았다 |
 | `fab/cat.glb`, `fab/one.glb`의 꼬리 | [Free cat](https://www.fab.com/listings/cd7afb1b-ae96-4c99-bd4f-9f9af1528471) | LapaModels | CC BY, AI 생성 |
 | `fab/bird.glb` | [Yellow Canary](https://www.fab.com/listings/6f93aa0a-f450-440f-897a-9389d05c34d5) | Kilutica 3d | Fab 스탠다드 (Personal) |
 | `fab/one.glb`, `fab/two.glb`의 동작 9개 | [Universal Animation Library](https://opengameart.org/content/universal-animation-library), [2](https://opengameart.org/content/universal-animation-library-2) | Quaternius | CC0 |

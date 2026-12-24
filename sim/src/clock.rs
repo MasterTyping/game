@@ -61,7 +61,7 @@ pub mod act {
     pub const CLAD: u32 = 6;
     /// 사람이 선 줄로 곧게 들이받는다. 벽에 부딪치면 비틀거린다.
     pub const CHARGE: u32 = 7;
-    /// 혀로 바닥을 낮게 훑는다.
+    /// 긴 시곗바늘로 바닥을 낮게 훑는다.
     pub const TONGUE: u32 = 8;
     /// 서쪽 벽과 동쪽 벽에서 번갈아 물결이 온다.
     pub const PENDULUM: u32 = 9;
@@ -120,7 +120,7 @@ const CRASH: u32 = 160;
 const RINGS: [&[f32]; 3] = [&[7.5], &[9.0, 6.5], &[9.5, 7.5, 6.0]];
 const BOUNCE: u32 = act::STOMP - act::LAND;
 const FANS: [&[f32]; 3] = [&[0.0], &[-0.45, 0.0, 0.45], &[-0.8, -0.4, 0.0, 0.4, 0.8]];
-/// 혀를 내밀기까지의 틱, 훑기 전에 알리는 틱, 훑는 각도의 반, 초당 도는 각도, 길이.
+/// 바늘을 뻗기까지의 틱, 훑기 전에 알리는 틱, 훑는 각도의 반, 초당 도는 각도, 길이.
 const LICK: u32 = 24;
 const LASH_WAIT: u32 = 36;
 pub const LASH_ARC: f32 = 1.1;
@@ -178,14 +178,14 @@ pub fn charge(b: &Boss) -> (f32, f32) {
     (ready, (RUN - t.saturating_sub(LINE_UP + lock) as f32 * tier(RUSH, b.level) * DT).max(0.0))
 }
 
-/// 지금 훑으려는 혀. (도는 쪽, 알리는 정도. 1이 넘으면 훑는 중이다)
+/// 지금 훑으려는 바늘. (도는 쪽, 알리는 정도. 1이 넘으면 훑는 중이다)
 pub fn licking(b: &Boss) -> Option<(f32, f32)> {
     let since = b.ticks.checked_sub(LICK).filter(|_| b.act == act::TONGUE)?;
     let (one, n) = (LASH_WAIT + lash(b.level), since / (LASH_WAIT + lash(b.level)));
     (n < b.level).then(|| (if n.is_multiple_of(2) { 1.0 } else { -1.0 }, (since % one) as f32 / LASH_WAIT as f32))
 }
 
-/// 혀가 훑는 틱.
+/// 바늘이 훑는 틱.
 fn lash(level: u32) -> u32 {
     (LASH_ARC * 2.0 / tier(LASH_TURN, level) / DT) as u32
 }
@@ -198,7 +198,7 @@ pub fn swing(level: u32, ticks: u32) -> Option<(f32, f32)> {
     (n < count && left <= TICK).then(|| (if n.is_multiple_of(2) { -1.0 } else { 1.0 }, 1.0 - left as f32 / TICK as f32))
 }
 
-/// 비틀거리는 동안 바닥으로 내려앉는다. 하던 공격은 예고부터 다시 하게 그만두고, 혀와 시곗바늘도 멎는다.
+/// 비틀거리는 동안 바닥으로 내려앉는다. 하던 공격은 예고부터 다시 하게 그만두고, 훑던 바늘과 도는 바늘도 멎는다.
 pub(crate) fn slump(b: &mut Boss, a: &mut Arena) {
     // 이미 떨어지던 폭탄은 그대로 내려앉고, 알린 대로 터진다.
     machines(a);
@@ -277,7 +277,7 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
                 b.face(prey);
             }
             let since = b.ticks.saturating_sub(act::GULP);
-            // 혀처럼 곧게 이어지는 공을 뱉고, 세면 양옆으로도 뱉는다.
+            // 한 줄로 곧게 이어지는 불덩이를 쏘고, 세면 양옆으로도 쏜다.
             if b.ticks >= act::GULP && since <= 24 && since.is_multiple_of(8) {
                 for &turn in tier(FANS, b.level) {
                     let dir = Quat::from_rotation_y(turn) * b.facing;
@@ -287,14 +287,14 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
             if since > 50 && b.over.is_empty() {
                 b.act(act::SIT);
             } else if since > 50 + b.pause() {
-                // 겹친 것이 끝날 때까지 쉬엄쉬엄 거듭 뱉는다.
+                // 겹친 것이 끝날 때까지 쉬엄쉬엄 거듭 쏜다.
                 b.act(act::SPIT);
             }
         }
         act::TONGUE => {
             let one = LASH_WAIT + lash(b.level);
             let since = b.ticks.saturating_sub(LICK);
-            // 다 훑고 혀를 감는 동안에는 돌아보지 않는다.
+            // 다 훑고 바늘을 거두는 동안에는 돌아보지 않는다.
             if since.is_multiple_of(one) && since / one < b.level {
                 b.face(prey);
             }
@@ -482,7 +482,7 @@ pub(crate) fn touch(_b: &mut Boss, a: &mut Arena, n: usize, how: Touch, _who: us
 pub(crate) fn aid(w: &World, i: usize, boss: &Boss) -> Option<(Vec3, bool)> {
     let (p, props) = (w.players[i].as_ref()?, &w.level.floor.as_ref()?.props);
     let flat = |v: Vec3| v.with_y(0.0);
-    // 두꺼비가 들이받을 줄에서 옆으로 비킨다.
+    // 째깍이 들이받을 줄에서 옆으로 비킨다.
     if boss.kind == Place::Clock && boss.act == act::CHARGE && boss.dazed == 0 && charge(boss).0 > 0.0 && charge(boss).1 > 0.0 {
         let to = p.pos - boss.pos;
         if to.z.abs() < 2.8 && (-1.5..RUN + 2.5).contains(&(to.x * boss.facing.x)) {
@@ -501,7 +501,7 @@ pub(crate) fn aid(w: &World, i: usize, boss: &Boss) -> Option<(Vec3, bool)> {
     if let Some(plate) = near(PropKind::Plate).filter(|_| w.solo() || i == 0) {
         let on = flat(plate.pos - p.pos).length() < 1.0;
         if !on && (!w.solo() || boss.chain.is_none()) {
-            // 두꺼비가 길을 막으면 돌아간다.
+            // 째깍이 길을 막으면 돌아간다.
             let (to, by) = (flat(plate.pos - p.pos).normalize_or_zero(), flat(boss.pos - p.pos));
             let blocked = by.length() < 4.0 && by.normalize_or_zero().dot(to) > 0.3;
             return Some((if blocked { p.pos + (to - by.normalize_or_zero() * 1.2).normalize_or(Vec3::Z) * 3.0 } else { plate.pos }, false));
@@ -527,7 +527,7 @@ pub(crate) fn hint(b: &Boss, props: &[Prop]) -> Option<&'static str> {
         _ if b.act == act::DIZZY => Some("태엽이 풀렸다! 몰아쳐라"),
         _ if b.chain.is_some() => Some("묶였다! 지금 때려라"),
         _ if doing(act::CHARGE) => Some("벽으로 꾀어 들이받게 해라"),
-        _ if doing(act::TONGUE) => Some("훑는 혀를 뛰어넘어라"),
+        _ if doing(act::TONGUE) => Some("훑는 바늘을 뛰어넘어라"),
         _ if b.guard && doing(act::CHIME) => Some("발판을 밟아 사슬로 묶어라"),
         _ if doing(act::CHIME) => Some("도는 시곗바늘을 뛰어넘어라"),
         _ if doing(act::PENDULUM) => Some("똑딱! 양쪽 물결을 뛰어넘어라"),
@@ -685,7 +685,7 @@ mod tests {
         }
     }
 
-    /// 혀와 물결과 시곗바늘은 어느 세기든, 어디에 서 있든 제자리에서 한 번씩만 뛰어도 피한다.
+    /// 훑는 바늘과 물결과 도는 바늘은 어느 세기든, 어디에 서 있든 제자리에서 한 번씩만 뛰어도 피한다.
     #[test]
     fn sweeps_can_be_jumped_on_the_spot() {
         for (act, level) in [act::TONGUE, act::PENDULUM, act::CHIME].into_iter().flat_map(|a| (1..=3).map(move |l| (a, l))) {
@@ -756,9 +756,9 @@ mod tests {
         assert!(boss(&mut w).dazed > 200 && !boss(&mut w).guard && all(&w, PropKind::Plate).is_empty());
     }
 
-    /// 비틀거리면 혀는 멎고, 떨어지던 폭탄은 내려앉아 알린 대로 터진다.
+    /// 비틀거리면 훑던 바늘은 멎고, 떨어지던 폭탄은 내려앉아 알린 대로 터진다.
     #[test]
-    fn a_dazed_toad_stops_its_tongue_but_not_its_bombs() {
+    fn a_dazed_clock_stops_its_sweep_but_not_its_bombs() {
         let mut w = stage(9, act::TONGUE, &[0]);
         (0..LICK + 5).for_each(|_| w.step(IDLE));
         assert!(w.level.floor_mut().hazards.iter().any(|h| h.kind == HazardKind::Beam));
@@ -777,9 +777,9 @@ mod tests {
         assert!(burst && boss(&mut w).dazed > 0);
     }
 
-    /// 시곗바늘이 도는 동안 두꺼비는 가만히 앉아 있지 않고 거듭 뱉는다.
+    /// 시곗바늘이 도는 동안 째깍은 가만히 있지 않고 거듭 쏜다.
     #[test]
-    fn the_toad_keeps_spitting_under_the_hands() {
+    fn the_boss_keeps_shooting_under_the_hands() {
         let mut w = stage(7, act::SIT, &[0]);
         let b = boss(&mut w);
         (b.beat, b.ticks) = (2, 100);
@@ -795,7 +795,7 @@ mod tests {
 
     /// 1P의 내려찍기, 누구나 쓰는 갈고리와 방울이 폭탄을 되돌려 보낸다.
     #[test]
-    fn bombs_fly_back_at_the_toad() {
+    fn bombs_fly_back_at_the_boss() {
         for (who, how) in [(0, "내려찍기"), (0, "갈고리"), (1, "갈고리"), (0, "방울"), (1, "방울")] {
             let mut w = stage(6, act::DIZZY, &[who]);
             let bomb = Vec3::new(1368.0, 0.7, 0.0);
@@ -820,7 +820,7 @@ mod tests {
 
     /// 혼자면 발판에서 내려와도 한참 묶여 있고, 둘이면 밟은 사람이 떠나자마자 풀린다.
     #[test]
-    fn a_plate_holds_the_toad_longer_for_one_person() {
+    fn a_plate_holds_the_boss_longer_for_one_person() {
         for (who, least, most) in [(&[0][..], 400, 425), (&[1], 400, 425), (&[0, 1], 30, 50)] {
             let mut w = stage(3, act::CLAD, who);
             (0..40).for_each(|_| w.step(IDLE));
@@ -909,7 +909,7 @@ mod tests {
         w
     }
 
-    /// 거듭 뛰는 두꺼비의 고리들은 어디에 서 있어도 한 번씩 뛰어 피한다.
+    /// 거듭 뛰는 째깍의 고리들은 어디에 서 있어도 한 번씩 뛰어 피한다.
     #[test]
     fn rings_leave_time_for_every_jump() {
         for (far, level) in [3.0, 6.0, 9.0, 13.0].into_iter().flat_map(|far| [(far, 2), (far, 3)]) {

@@ -13,6 +13,7 @@ mod garden;
 mod heart;
 mod hud;
 mod models;
+mod jekkak;
 mod palang;
 mod post;
 mod puppet;
@@ -27,7 +28,6 @@ mod sound;
 mod thief;
 mod throne;
 mod title;
-mod toad;
 mod ui;
 
 use std::collections::HashSet;

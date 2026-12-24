@@ -59,6 +59,8 @@ pub const FIN: u32 = 19;
 pub const VORTEX: u32 = 20;
 /// 날아가는 것의 꼬리. 원뿔의 뾰족한 끝이 뒤다.
 pub const TRAIL: u32 = 21;
+/// 타오르는 불. 카메라를 보는 판이고, 행렬에 담는 것은 셰이더의 `vs`에 적혀 있다. 색의 w는 불의 높이다.
+pub const BLAZE: u32 = 22;
 
 /// 해가 있는 방향과, 밤에 성을 비스듬히 비추는 빛의 방향.
 const SUN: Vec3 = Vec3::new(0.42, 0.80, 0.43);
@@ -683,15 +685,15 @@ fn reach(sphere: Vec4, i: &Instance) -> Vec4 {
     let size = (0..3).map(|n| i.model.col(n).truncate().length_squared()).fold(0.0, f32::max).sqrt();
     // 팔다리를 뻗으면 서 있는 모형보다 커진다.
     let bound = if i.bones > 0 { 2.0 } else { 1.0 };
-    // 째깍은 몸이 화면 밖에 있어도 뻗은 혀가 보일 수 있다.
-    let tongue = if i.shape == Shape::Toad as u32 { sim::clock::LASH + 1.0 } else { 0.0 };
+    // 째깍은 몸이 화면 밖에 있어도 뻗은 바늘이 보일 수 있다.
+    let needle = if matches!(i.shape, s if s == Shape::JekkakNib as u32) { sim::clock::LASH + 1.0 } else { 0.0 };
     // 셰이더가 흔들거나 부풀리는 만큼
     let sway = match i.material {
-        AURA => 1.3,
+        AURA | BLAZE => 1.3,
         GRASS | FLAME | FIN | SPRITE => 0.3,
         _ => 0.0,
     };
-    i.model.transform_point3(sphere.truncate()).extend(sphere.w * size * bound + sway + tongue)
+    i.model.transform_point3(sphere.truncate()).extend(sphere.w * size * bound + sway + needle)
 }
 
 /// 화면에 담기는 공간을 두른 여섯 면. 안쪽이 양수다.
@@ -911,6 +913,8 @@ fn views(device: &Device, passes: &Passes, art: &Art, bones: &Buffer, depth: &Te
             layout: &passes.light.get_bind_group_layout(0),
             entries: &[
                 BindGroupEntry { binding: 0, resource: scene.as_entire_binding() },
+                BindGroupEntry { binding: 3, resource: BindingResource::TextureView(&art.textures) },
+                BindGroupEntry { binding: 4, resource: BindingResource::Sampler(&art.picture_sampler) },
                 BindGroupEntry { binding: 5, resource: bones.as_entire_binding() },
             ],
         });

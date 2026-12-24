@@ -1057,53 +1057,6 @@ def cog(a, x, y, r, color, teeth=8, turn=0):
     a.edge(oval(x, y, r * 0.56, r * 0.56), 3.6, ink(color))
 
 
-def toad(a, mood):
-    """태엽 두꺼비 째깍."""
-    green, brass, line, rim = 0x6cbc4c, 0xeeb240, 0x23482c, 0xffe9b0
-    for s in (-1, 1):
-        cog(a, 256 + s * 190, 446, 68, 0xc98a3a, 9, 10)
-    a.form([(74, 560, 1), (96, 450), (170, 400), (342, 400), (416, 450), (438, 560, 1)], green, (14, 0), rim, line=line)
-    belly = a.form([(126, 560, 1), (142, 460), (200, 410), (312, 410), (370, 460), (386, 560, 1)], 0xffefc6, (10, 0), line=line)
-    for y in (446, 474, 502):
-        a.line([(130, y + 2), (256, y + 12), (382, y + 2)], 3.6, 0xc9a070, clip=belly)
-    a.push(turn=-3 if mood else 2, about=(256, 420))
-    m = a.form([(256, 156), (196, 160), (160, 118), (100, 122), (70, 176), (72, 236), (46, 300), (62, 370), (130, 420), (256, 436), (382, 420), (450, 370), (466, 300), (440, 236), (442, 176), (412, 122), (352, 118), (316, 160)], green, (15, 13), rim, line=line, deep=1.8)
-    a.paint(a.mask(curve([(84, 196), (96, 146), (136, 130), (118, 160), (104, 204)])), lite(green, 0.45), 0.85, m)
-    a.paint(a.mask(curve([(70, 330), (160, 352), (256, 358), (352, 352), (444, 330), (440, 380), (370, 424), (256, 440), (140, 424), (72, 380)])), 0xc6e88a, clip=m)
-    a.paint(a.mask(curve([(200, 442), (256, 424), (330, 416), (400, 390), (452, 336), (470, 380), (400, 440)])), dark(0xc6e88a), 0.9, m)
-    for x, y, r in ((224, 206, 9), (262, 194, 7), (292, 210, 8), (76, 292, 7), (438, 286, 8), (424, 306, 5)):
-        a.paint(a.mask(oval(x, y, r, r * 0.8)), dark(green), clip=m)
-    for s in (-1, 1):
-        x = 256 + s * 98
-        a.push(x, 238, sx=1.42, sy=1.42)
-        a.form(oval(0, 0, 41, 42), lite(green, 0.18), None, width=3, line=line, raw=True)
-        eye(a, -s * 2, 2, s, (0x8a4a12, 0xffc83f), mood, size=1.22, white=0xfffdf2, fold=None)
-        a.pop()
-        a.line([(x - 7 * s, 178), (x + 20 * s, 172), (x + 46 * s, 190)] if not mood else [(x - 22 * s, 170), (x + 10 * s, 160), (x + 40 * s, 172)], 11, 0x3f7a34, (0.3, 0.8))
-        blush(a, 256 + s * 164, 334, m, size=1.25)
-        a.paint(a.mask(oval(256 + s * 14, 292, 5, 7, s * 20)), line, 0.85)
-    if mood:
-        shape = curve([(128, 332, 1), (200, 350), (256, 352), (312, 350), (384, 332, 1), (358, 386), (300, 414), (256, 418), (212, 414), (154, 386)])
-        g = a.mask(shape)
-        a.paint(g, 0x9c2f48)
-        a.paint(a.mask(oval(256, 420, 70, 36)), 0xff8f94, clip=g)
-        a.line([(256, 392), (257, 416)], 3.4, 0xd85f74, clip=g)
-        a.edge(shape, 4.6, 0x5a2030)
-    else:
-        a.line([(92, 322), (150, 350), (214, 352), (256, 344), (298, 352), (362, 350), (420, 322)], 5.2, line, (0.2, 0.2))
-        a.line([(84, 316), (92, 324), (92, 334)], 4, line, (0.4, 0.4))
-        a.line([(428, 316), (420, 324), (420, 334)], 4, line, (0.4, 0.4))
-    # 이마 위로 올린 톱니 안경과 태엽
-    a.form([(238, 70), (274, 70), (282, 150), (230, 150)], 0x9aa2ba, (6, 0), rim)
-    a.form([(256, 66), (228, 82), (196, 60), (196, 28), (226, 14), (256, 40), (286, 14), (316, 28), (316, 60), (284, 82)], brass, (7, 7), rim)
-    for s in (-1, 1):
-        a.form(oval(256 + s * 33, 46, 13, 12), 0x8a5a34, None, width=3.4, raw=True)
-    cog(a, 256, 136, 40, brass, 8, 22)
-    g = a.form(oval(256, 136, 19, 19), 0xff5a4a, (5, 5), width=3.6, raw=True)
-    a.paint(a.mask(oval(249, 129, 5.5, 5.5)), 0xffffff, clip=g)
-    a.pop()
-
-
 def queen(a, mood):
     """수정 꽃의 여왕 반짝."""
     hair, line, rim = (0xd63a92, 0xff9ad0), 0x6a1f5c, 0xd8fff8
@@ -1277,7 +1230,7 @@ def bird(a, _):
 MOODS = ["", "_happy", "_hurt"]
 PAIR = MOODS[:2]
 FEELINGS = ["", "_happy", "_sad", "_angry"]
-OTHERS = [("princess", princess, FEELINGS), ("ari", ari, FEELINGS), ("keeper", keeper, PAIR), ("shadow", shadow, MOODS[:1]), ("palang", palang, PAIR), ("toad", toad, PAIR),
+OTHERS = [("princess", princess, FEELINGS), ("ari", ari, FEELINGS), ("keeper", keeper, PAIR), ("shadow", shadow, MOODS[:1]), ("palang", palang, PAIR),
           ("queen", queen, PAIR), ("cloud", cloud, PAIR), ("cat", cat, MOODS[:1]), ("bird", bird, MOODS[:1])]
 
 
