@@ -31,6 +31,8 @@ pub const BLOSSOM: u32 = 3;
 pub const CLEAR: u32 = 4;
 /// `PLAIN`의 `Instance::form`: 그늘에 묻히지 않는 정령의 눈.
 pub const EYES: u32 = 5;
+/// `PLAIN`의 `Instance::form`: 안내판. 지나온 것은 눈에 가까워지면 통째로 사라진다.
+pub const BOARD: u32 = 6;
 /// 시작 화면의 성을 그린 판. `GLOW`와 함께 쓴다.
 pub const PLATE: u32 = 4;
 pub const CRYSTAL: u32 = 5;
@@ -142,7 +144,7 @@ pub struct Frame {
     pub views: Vec<(Pose, Rect)>,
     /// 그 위에 겹쳐 그리는 작은 화면.
     pub inset: Option<(Pose, Rect)>,
-    /// 두 사람의 자리. 앞을 가린 벽을 뚫어 보인다. w가 0이면 없다.
+    /// 두 사람의 자리. 앞을 가린 벽을 뚫어 보인다. w가 0이면 없고, 1보다 크면 그만큼 넓게 뚫는다.
     pub heroes: [Vec4; 2],
     /// 같은 도형이 이어져 있을수록 빠르고, 반투명한 것은 맨 뒤에 있어야 한다.
     pub instances: Vec<Instance>,

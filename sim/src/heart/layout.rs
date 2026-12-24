@@ -243,7 +243,7 @@ fn court(l: &mut Level) {
     // 탑 조각 앞에서 북쪽으로 돌아 뛰어오르고, 조각을 밟으면 서쪽으로 돌아 테라스 끝의 문까지 간다.
     let terrace = View::along(&[v(108.0, 0.0, -4.5), v(29.5, 0.0, -4.5), v(29.5, 0.0, -8.0)]);
     l.zone(v(90.0, 4.0, north), v(109.0, SKY, -1.4), terrace);
-    l.zone(v(23.0, 7.0, north), v(90.0, SKY, south), terrace);
+    l.zone(v(23.0, 8.5, north), v(90.0, SKY, south), terrace);
     l.zone(v(98.0, -20.0, north), v(113.0, SKY, south), View::follow(Vec3::NEG_Z));
     l.zone(v(-1.0, -20.0, north), v(98.0, SKY, south), View::behind(Vec3::X));
     l.floor_mut().reveals.push((0, View::fixed(v(-6.0, 20.0, 21.0), v(56.0, 3.0, -4.0))));
@@ -441,7 +441,7 @@ fn invert(l: &mut Level) {
     let under = Shot { back: 14.0, up: 0.8, ahead: 3.0, aim: 1.4, lens: 58.0, solid: true };
     l.zone(v(-1.0, 14.0, north), v(62.5, SKY, south), View::Chase { way: Way::Line(Vec3::new(0.6, 0.0, -0.8)), shot: under });
     l.zone(v(62.5, 14.0, north), v(114.0, SKY, south), View::behind(Vec3::X));
-    l.zone(v(114.0, 5.0, north), v(137.0, SKY, south), View::fall(Vec3::new(-0.35, 0.0, -0.94).normalize()));
+    l.zone(v(114.0, 7.5, north), v(137.0, SKY, south), View::fall(Vec3::new(-0.35, 0.0, -0.94).normalize()));
     // 돌아오는 길은 낮은 데서, 매달린 성이 머리 위로 지나가게.
     let beneath = Shot { back: 11.0, up: 3.0, aim: 2.4, lens: 62.0, ..BEHIND };
     let home = std::array::from_fn(|n| [v(137.0, 0.0, 0.0), v(6.0, 0.0, 0.0), v(6.0, 0.0, -5.0)][n.min(2)]);
