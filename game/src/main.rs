@@ -88,6 +88,8 @@ struct App {
     window: Option<Arc<Window>>,
     renderer: Option<Renderer>,
     pads: Option<Gilrs>,
+    #[cfg(feature = "steam")]
+    steam: Option<steamworks::Client>,
     keys: HashSet<KeyCode>,
     devices: [Option<Device>; 2],
     world: World,
@@ -262,7 +264,23 @@ impl App {
         }
     }
 
+    /// Steam 창을 열면 게임을 멈춘다.
+    #[cfg(feature = "steam")]
+    fn poll_steam(&mut self) {
+        let mut opened = false;
+        if let Some(steam) = &self.steam {
+            steam.process_callbacks(|c| {
+                opened |= matches!(c, steamworks::CallbackResult::GameOverlayActivated(o) if o.active);
+            });
+        }
+        if opened {
+            self.pause();
+        }
+    }
+
     fn frame(&mut self) {
+        #[cfg(feature = "steam")]
+        self.poll_steam();
         self.poll_pads();
         let now = Instant::now();
         // 창을 옮기는 등 오래 멈춘 뒤에 한꺼번에 따라잡지 않는다.
@@ -772,6 +790,9 @@ fn main() {
     // `--demo`: 두 캐릭터가 자동으로 코스를 달린다.
     let demo = std::env::args().any(|a| a == "--demo");
     let pads = Gilrs::new().inspect_err(|e| eprintln!("패드를 사용할 수 없습니다: {e}")).ok();
+    // 앱 번호는 Steam이 알려 준다. 개발할 때는 실행하는 폴더의 `steam_appid.txt`에서 읽는다.
+    #[cfg(feature = "steam")]
+    let steam = steamworks::Client::init().inspect_err(|e| eprintln!("Steam 없이 시작합니다: {e}")).ok();
     let mut world = World::new(level());
     // 시험 방에는 이야기가 없다.
     world.story = world.place() != Place::Rooms;
@@ -801,6 +822,8 @@ fn main() {
         window: None,
         renderer: None,
         pads,
+        #[cfg(feature = "steam")]
+        steam,
         keys: HashSet::new(),
         devices: [None, None],
         place: world.place(),

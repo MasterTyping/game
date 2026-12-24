@@ -351,7 +351,7 @@
 | 음향 | 직접 합성. 리눅스는 실행할 때 여는 `libasound`, 윈도우는 `waveOut` |
 | 모델 | `gltf` |
 | 저장 데이터 | `serde` + `serde_json` |
-| Steam | `steamworks` (아직 넣지 않았다) |
+| Steam | `steamworks`. `--features steam`일 때만 넣는다 |
 
 버전과 상호 호환성은 프로젝트를 만들 때 확인하고 `Cargo.lock`으로 고정한다.
 
