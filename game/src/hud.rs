@@ -52,7 +52,7 @@ const PALANG: usize = 64;
 const TOAD: usize = 68;
 const QUEEN: usize = 72;
 const CLOUD: usize = 76;
-/// 네 보스의 물건을 걸친 공주. 눈의 자리는 `PRINCESS`와 같다.
+/// 수정 왕관과 톱니바퀴 달린 보라 망토를 걸친 공주. 눈의 자리는 `PRINCESS`와 같다.
 const ARI: usize = 80;
 
 // shortcut: 저장 폴더는 예전 이름 `wind-castle` 그대로다, 바꾸면 예전 기록을 옮겨야 한다
@@ -94,7 +94,7 @@ fn eyes(picture: usize) -> ([f32; 4], f32) {
         ..25 => ([0.453, 0.505, 0.626, 0.543], 0.23),
         25..CAT => ([0.405, 0.5, 0.625, 0.552], 0.23),
         SHADOW..PRINCESS => ([0.361, 0.55, 0.589, 0.536], 0.31),
-        PRINCESS..KEEPER | ARI.. => ([0.432, 0.546, 0.644, 0.569], 0.38),
+        PRINCESS..KEEPER | ARI.. => ([0.416, 0.533, 0.646, 0.578], 0.208),
         KEEPER..PALANG => ([0.376, 0.311, 0.617, 0.298], 0.23),
         PALANG..TOAD => ([0.433, 0.6, 0.642, 0.603], 0.45),
         TOAD..QUEEN => ([0.317, 0.293, 0.693, 0.288], 0.31),
