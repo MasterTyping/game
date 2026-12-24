@@ -888,12 +888,13 @@ pub fn build() -> Meshes {
     ranges.extend(load(&mut vertices, &mut textures, CONSERVATORY_GLB, &TURF));
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/outside.glb"), &OUTSIDE));
     textures.extend(film(include_bytes!("../assets/fire.jpg")));
+    textures.extend(film(include_bytes!("../assets/dust.jpg")));
     Meshes { vertices, ranges, textures }
 }
 
-/// 태워서 찍은 불의 장면을 한 장에 열여섯씩 담는다. 셰이더의 `film`이 푼다. 무엇을 태웠는지는 `assets/fire.py`에 있다.
+/// 시뮬레이션해 찍은 불과 먼지의 장면을 한 장에 열여섯씩 담는다. 셰이더의 `film`이 푼다. 무엇을 태웠는지는 `assets/fire.py`와 `assets/dust.py`에 있다.
 fn film(bytes: &[u8]) -> Vec<RgbaImage> {
-    let sheet = image::load_from_memory(bytes).expect("불을 읽을 수 없습니다").into_luma8();
+    let sheet = image::load_from_memory(bytes).expect("필름을 읽을 수 없습니다").into_luma8();
     let side = TEXTURE_SIZE / 2;
     let across = sheet.width() / side;
     (0..across * sheet.height() / side / 16)

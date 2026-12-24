@@ -8,7 +8,8 @@ use sim::garden::hill::spot;
 use sim::level::Level;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use super::{BRASS, COPPER, IRON, OAK, WARN};
+use super::{BRASS, COPPER, IRON, OAK};
+use crate::fx;
 use crate::dressing::gothic;
 use crate::models::{DARK, Rig, hex};
 use crate::render::{BRICK, GLOW, Instance, PLAIN, STONE, WOOD};
@@ -120,7 +121,11 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
                 _ if piece.post.is_some() => pillar(&mut rig, time),
                 _ if n == 0 => inner(&mut rig, b.half, k, lift),
                 _ if piece.phases.start > 0 => hand(&mut rig, b.half),
-                _ => outer(&mut rig, b.half, k, lift, piece.shakes()),
+                _ => outer(&mut rig, b.half, k, lift),
+            }
+            if piece.shakes() {
+                // 떨어질 시각은 붉은 금으로 미리 알린다.
+                fx::doom(rig.out, rig.at, rig.rot, b.half, (b.center - center).with_y(0.0).length());
             }
         }
     }
@@ -145,7 +150,7 @@ fn inner(rig: &mut Rig, half: Vec3, k: usize, lift: f32) {
 }
 
 /// 바깥 고리의 한 칸. 크림빛 자판에 시각의 막대와 분의 눈금이 있다.
-fn outer(rig: &mut Rig, half: Vec3, k: usize, lift: f32, falls: bool) {
+fn outer(rig: &mut Rig, half: Vec3, k: usize, lift: f32) {
     rig.part(Box, [0.0, lift - 0.25, 0.0], [half.x * 2.0, 0.5, half.z * 2.0], FACE);
     rig.part(Box, [0.0, -1.0, 0.0], [half.x * 1.94, 1.1, half.z * 1.7], OAK);
     let near = (INNER + GROOVE) * (PI / 16.0).tan() * 2.0;
@@ -156,13 +161,6 @@ fn outer(rig: &mut Rig, half: Vec3, k: usize, lift: f32, falls: bool) {
         rig.part(Box, [half.x - 1.3, lift + 0.02, z], [1.0, 0.05, 0.14], OAK);
     }
     rig.part(Box, [0.4, lift + 0.02, 0.0], [half.x * 0.9, 0.06, if k == 0 { 0.8 } else { 0.35 }], DARK);
-    if falls {
-        // 떨어질 시각은 붉은 금으로 미리 알린다.
-        rig.material = GLOW;
-        for i in 0..4 {
-            rig.turned(Box, Vec3::new(i as f32 * 2.6 - 4.0, 0.05, ((i * 5 + k) % 4) as f32 - 1.5), Quat::from_rotation_y(i as f32 * 1.3 + k as f32), Vec3::new(2.8, 0.03, 0.16), hex(WARN));
-        }
-    }
 }
 
 /// 들이받으면 울리며 박히는 종 기둥. 원점은 윗면이다.

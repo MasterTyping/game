@@ -592,7 +592,7 @@ fn struck(b: &Boss) -> Option<(f32, bool)> {
     (0.0..BURST).contains(&since).then_some((since, ground))
 }
 
-const BURST: f32 = 22.0;
+pub const BURST: f32 = 22.0;
 
 /// 부딪친 자리에서 튀는 수정 조각. 빛나지 않아서 다치는 것과 헷갈리지 않는다.
 pub fn burst(out: &mut Vec<Instance>, at: Vec3, age: f32, count: u32, seed: u32) {

@@ -408,29 +408,10 @@ pub(crate) fn gale(out: &mut Vec<Instance>, b: &Boss, time: f32) {
 }
 
 /// 바닥에 미리 그리는 자리. 낮게 달려올 길과 부채가 날아갈 줄이다.
-pub fn omen(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
+pub fn omen(out: &mut Vec<Instance>, b: &Boss, at: Vec3) {
     if let Some(path) = lane(b) {
-        // 땅에 선 사람의 가운데가 이 띠에 들면 맞는다. 화살표가 달릴 쪽으로 흐른다.
-        let mut rig = Rig { material: GLOW, ..Rig::new(out, path.center + Vec3::Y * 0.05, Quat::IDENTITY) };
-        let (turn, left) = (path.to - path.from, 1.0 - rushed(b));
-        let count = (turn.abs() * path.radius / 1.4).ceil();
-        for n in 0..(count * left).ceil() as u32 {
-            let part = 1.0 - (n as f32 + 0.5) / count;
-            let way = Quat::from_rotation_y(path.from + turn * part);
-            let out = way * Vec3::X;
-            let long = turn.abs() / count * (path.radius + LANE_HALF) + 0.05;
-            rig.turned(Box, out * path.radius, way, Vec3::new(LANE_HALF * 2.0, 0.02, long), hex(DANGER) * 0.35);
-            for side in [-1.0, 1.0] {
-                rig.turned(Box, out * (path.radius + side * (LANE_HALF - 0.06)), way, Vec3::new(0.12, 0.05, long), hex(DANGER));
-            }
-        }
-        for n in 0..(count * left / 2.0) as u32 {
-            let part = 1.0 - (n as f32 + 1.0 - (time * 1.5).fract()) * 2.0 / count;
-            let way = Quat::from_rotation_y(path.from + turn * part);
-            for side in [-1.0, 1.0] {
-                rig.turned(Box, way * Vec3::new(path.radius + side * 0.35, 0.02, 0.0), way * Quat::from_rotation_y(side * turn.signum() * 0.8), Vec3::new(0.2, 0.03, 1.0), hex(DANGER));
-            }
-        }
+        // 땅에 선 사람의 가운데가 이 띠에 들면 맞는다. 갈매기가 달릴 쪽으로 흐르고, 지나간 자리는 지워진다.
+        fx::bend(out, path.center, (path.radius, LANE_HALF), [path.from + (path.to - path.from) * rushed(b), path.to], true);
     }
     if aimed(b) {
         let shots = fan(b.level);
@@ -451,6 +432,14 @@ pub fn twister(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, time: f32) {
     let seed = (h.way.x * 40.0 + h.way.z * 90.0) as i32 as u32;
     fx::bulk(out, (Bulk::Twister, Style::Tint(hex(0xbfeee4))), at + Vec3::Y * (tall / 2.0 + 0.03), Quat::IDENTITY, Vec3::new(wide, tall, wide), 1.0, (seed, 0.0));
     let mut rig = Rig::new(out, at, Quat::IDENTITY);
+    for n in 0..14 {
+        // 밑동을 도는 돌과 흙덩이
+        let luck = random(n + 6300);
+        let up = (time * (0.5 + 0.4 * luck) + luck * 7.0).fract();
+        let turn = Quat::from_rotation_y(-time * (6.0 + 3.0 * luck) + n as f32 * 2.4);
+        let size = (0.07 + 0.12 * random(n + 6340)) * grown * ((1.0 - up) * 5.0).min(1.0);
+        rig.turned(Rock, turn * Vec3::X * wide / 2.0 * (0.85 - 0.35 * up) + Vec3::Y * (0.08 + up * up * 1.7), turn * Quat::from_rotation_x(time * 6.0 + luck * 9.0), Vec3::splat(size), hex([0x6f5a42, 0x857a6c][n as usize % 2]));
+    }
     for n in 0..9 {
         // 빨려 올라가는 잎
         let up = (time * 0.45 + n as f32 / 9.0).fract();

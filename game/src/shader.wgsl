@@ -84,8 +84,12 @@ const BRICK_PICTURE = 5u;
 const PAINT_PICTURE = 6u;
 // 텍스처 묶음의 맨 뒤에 풀, 절벽, 돌, 나무, 벽돌의 굴곡이 차례로 붙는다. render.rs와 같아야 한다.
 const RELIEFS = 6u;
-// 그 앞의 불 장면을 담은 장의 수. shapes.rs와 같아야 한다.
-const FILMS = 6u;
+// 그 앞의 불과 먼지 장면을 담은 장의 수. shapes.rs와 같아야 한다.
+const FILMS = 9u;
+// 필름에서 먼지의 짙기, 먼지가 받는 빛, 튀는 물이 시작하는 장면. 열여섯 장씩이다. assets/dust.py와 같아야 한다.
+const DUST = 96u;
+const DUST_LIT = 112u;
+const SPLASH = 128u;
 
 struct Vertex {
     @location(0) position: vec3f,
@@ -190,7 +194,8 @@ fn vs(vertex: Vertex, in: Instance) -> Varying {
     var world = place(vertex, in);
     if (in.material == SPRITE) {
         let lens = transpose(scene.view_proj);
-        let roll = f32(in.form >> 8u & 255u) / 256.0 * TAU;
+        // 땅에서 피는 먼지와 튀는 물, 불(12~14)은 바닥에 서 있어야 해서 돌리지 않는다.
+        let roll = select(f32(in.form >> 8u & 255u) / 256.0 * TAU, 0.0, (in.form >> 4u & 15u) >= 12u);
         let p = vertex.position.xy * vec2f(length(in.m0.xyz), length(in.m1.xyz));
         world = in.m3.xyz + normalize(lens[0].xyz) * (p.x * cos(roll) - p.y * sin(roll))
             + normalize(lens[1].xyz) * (p.x * sin(roll) + p.y * cos(roll));
@@ -1100,7 +1105,15 @@ fn crystal(in: Varying, normal: vec3f, view: vec3f) -> vec3f {
         let flow = pow(0.5 + 0.5 * sin(in.local.y * 2.4 - scene.eye.w * 1.7 + in.local.x), 8.0);
         return in.color.rgb * (0.86 + 0.34 * flow + 0.5 * glint) + vec3f(0.25, 0.65, 1.0) * edge * edge * 0.35 + glint * 0.25;
     }
-    return in.color.rgb * (0.62 + 0.45 * band) + vec3f(0.55, 0.85, 1.0) * edge * 0.7 + glint;
+    // 맑은 결정은 꺾여 들어온 둘레의 빛을 제 빛깔로 비추고, 속에 간 금이 보는 쪽에 따라 번득인다.
+    let into = refract(view, normal, 0.65);
+    let deep = in.local + into * 0.16;
+    let flaw = shards(vec2f(deep.x + deep.z * 0.6, deep.y - deep.z * 0.4) * vec2f(5.0, 3.0));
+    let tone = in.color.rgb / max(max(in.color.r, max(in.color.g, in.color.b)), 0.1);
+    let through = surrounds(into + vec3f(0.0, (flaw.y - 0.5) * 0.9, 0.0)) * (0.35 + 0.9 * tone);
+    let vein = smoothstep(0.05, 0.0, flaw.x) * (0.3 + 0.7 * pow(0.5 + 0.5 * sin(flaw.y * 40.0 + dot(view, vec3f(9.0, 5.0, 7.0))), 3.0));
+    return in.color.rgb * (0.30 + 0.22 * band + 0.30 * flaw.y) + through * 0.42 + mix(tone, vec3f(1.0), 0.6) * vein * 0.45
+        + surrounds(reflect(view, normal)) * edge * 0.9 + glint * 1.6;
 }
 
 // 점에서 가장 가까운 금까지의 거리와, 그 조각의 번호. 금은 곧은 토막으로 이어진다.
@@ -1298,8 +1311,8 @@ fn rune(q: vec2f, element: u32, part: f32) -> f32 {
 }
 
 // 작은 그림. 0은 빛무리, 1은 반짝임, 2는 잎, 3은 깃털, 4는 불꽃, 5는 물방울, 7은 회오리다.
-// 9는 터지는 방울, 10은 부딪친 섬광, 11은 먼지다. 이 셋은 `part`를 따라 퍼진다.
-fn sprite(q: vec2f, kind: u32, element: u32, seed: f32, part: f32, strength: f32) -> vec4f {
+// 9는 터지는 방울, 10은 부딪친 섬광, 11은 먼지, 12는 땅에서 터지는 흙먼지, 13은 튀는 물이다. 이 다섯은 `part`를 따라 퍼진다. 14는 타는 불이다.
+fn sprite(q: vec2f, kind: u32, element: u32, seed: f32, part: f32, strength: f32, dx: vec2f, dy: vec2f) -> vec4f {
     let far = length(q);
     let angle = atan2(q.y, q.x) / TAU + 0.5;
     switch (kind) {
@@ -1352,23 +1365,49 @@ fn sprite(q: vec2f, kind: u32, element: u32, seed: f32, part: f32, strength: f32
             return beam(mix(vec3f(0.80, 0.96, 1.0), hue, 0.40), (film * 0.9 + bead + flash) * strength, 0.35);
         }
         case 10u: {
-            let slot = floor(angle * 8.0);
-            let luck = random(vec3f(slot, seed * 77.0, 5.0));
-            let reach = (0.40 + 0.60 * luck) * (0.45 + 0.55 * sqrt(part));
-            let along = far / reach;
-            let across = abs(fract(angle * 8.0) - 0.35 - 0.3 * luck) * 2.0;
-            // 가운데가 비며 바늘이 바깥으로 빠져나간다.
-            let spike = smoothstep((1.0 - along) * 0.62, 0.0, across) * smoothstep(part * 1.1 - 0.25, part * 1.1 + 0.15, along) * step(along, 1.0);
-            let core = pow(max(1.0 - far * 2.2, 0.0), 2.0) * smoothstep(0.5, 0.0, part) * 1.6;
-            return beam(ramp(element, 0.36 + 0.35 * (1.0 - part) + core * 0.4), (spike + core) * strength, 0.35);
+            // 희게 타는 섬광에서 가는 불티가 저마다의 거리까지 튀며 식는다.
+            var streaks = 0.0;
+            for (var i = 0; i < 2; i++) {
+                let many = select(17.0, 29.0, i == 1);
+                let slot = angle * many + seed * 7.0;
+                let luck = random(vec3f(floor(slot) + 60.0, seed * 77.0, f32(i)));
+                let out = (0.25 + 0.75 * luck) * (1.0 - pow(1.0 - part, 2.5));
+                let along = (far - out * 0.45) / max(out * 0.55, 0.01);
+                let across = abs(fract(slot) - 0.3 - 0.4 * luck) / many * TAU * far;
+                streaks += smoothstep(0.016 * (1.2 - part), 0.0, across) * smoothstep(0.0, 0.9, along) * step(along, 1.0) * (1.0 - part);
+            }
+            let core = pow(max(1.0 - far * 1.7, 0.0), 3.0) * smoothstep(0.45, 0.0, part) * 1.8;
+            let light = (mix(tint, vec3f(1.0, 0.9, 0.7), 0.6) * streaks * 3.0 + mix(tint, vec3f(1.0), 0.65) * core) * strength;
+            return vec4f(light, clamp(streaks + core * 0.6, 0.0, 1.0) * strength);
         }
         case 11u: {
-            let rolling = turned(q, seed * TAU + part * 0.8);
-            let puff = noise(vec3f(rolling * 2.2, seed * 40.0)) * 0.65 + noise(vec3f(rolling * 5.0, seed * 40.0 + part)) * 0.35;
-            // 가장자리부터 뜯기며 사라진다.
-            let body = smoothstep(0.0, 0.22, 1.0 - far - (1.0 - puff) * 0.55 - part * 0.40);
-            let lit = 0.62 + 0.45 * smoothstep(-0.7, 0.8, q.y + (puff - 0.5) * 1.4);
-            return vec4f(tint * lit, 1.0) * body * strength * 0.85;
+            // 찍은 먼지의 가운데를 오려 저마다 다른 쪽으로 굴린다.
+            let p = turned(q, seed * TAU + part * 0.5) * vec2f(select(-1.0, 1.0, seed > 0.5), 1.0);
+            let uv = vec2f(0.52, 0.66) + p * 0.30;
+            let at = 0.42 + part * 0.45;
+            let thick = once(DUST, uv, at, dx * 0.6, dy * 0.6);
+            let lit = clamp(once(DUST_LIT, uv, at, dx * 0.6, dy * 0.6) * 0.75 + 0.30 * q.y, 0.0, 1.0);
+            let body = smoothstep(1.0, 0.35, far + (1.0 - thick) * 0.35) * thick;
+            return vec4f(tint * dusty(lit), 1.0) * body * strength * 0.8;
+        }
+        case 12u: {
+            let uv = vec2f(select(-q.x, q.x, seed > 0.5) * 0.5 + 0.5, 0.5 - q.y * 0.5);
+            let thick = once(DUST, uv, part, dx, dy);
+            let lit = once(DUST_LIT, uv, part, dx, dy);
+            return vec4f(tint * dusty(lit * lit), 1.0) * thick * strength;
+        }
+        case 13u: {
+            let uv = vec2f(select(-q.x, q.x, seed > 0.5) * 0.5 + 0.5, 0.5 - q.y * 0.5);
+            let body = once(SPLASH, uv, part, dx, dy);
+            return vec4f(mix(vec3f(0.30, 0.52, 0.62), vec3f(1.0, 1.06, 1.10), body), 0.9) * body * strength;
+        }
+        case 14u: {
+            // 태워서 찍은 불의 한 무더기. 어디서 보아도 눈을 향해 서고, 밑동은 둥글게 스러져 잘린 데가 없다.
+            let uv = vec2f(0.5 + select(-q.x, q.x, seed > 0.5) * 0.36, 0.27 - q.y * 0.27);
+            // 밑동은 뜨거워 밝고 끝은 식어 붉다.
+            let strength = strength * mix(1.7, 0.8, q.y * 0.5 + 0.5);
+            let body = smoothstep(1.0, 0.45, length(vec2f(q.x, max(-q.y, 0.0) * 1.35))) * smoothstep(1.0, 0.55, q.y);
+            return blaze(uv, 0u, 64u, seed, vec2f(dx.x, -dx.y) * vec2f(0.72, 0.54), vec2f(dy.x, -dy.y) * vec2f(0.72, 0.54), body * strength);
         }
         default: {
             let arm = fract(atan2(q.y, q.x) / TAU + far * 1.1 - seed) - 0.5;
@@ -1422,30 +1461,29 @@ fn ribbon(p: vec3f, element: u32, strands: f32, part: f32, strength: f32) -> vec
     return solid + beam(ramp(element, 0.5), halo * (1.0 - inside) * strength * ends, 0.0);
 }
 
-// ---- 부피가 있는 힘. 상자 안을 눈에서부터 걸어 들어가며 그린다. 색은 몇 단계로 끊어 칠한다.
+// ---- 부피가 있는 힘. 상자 안을 눈에서부터 걸어 들어가며, 빛을 흩고 제 그늘을 지는 알갱이로 그린다.
 
-// 0~1을 `steps`단계로 끊는다. 경계만 살짝 번진다.
-fn cel(x: f32, steps: f32) -> f32 {
-    let s = clamp(x, 0.0, 1.0) * steps;
-    return (floor(s) + smoothstep(0.32, 0.68, fract(s))) / steps;
+// 0(빨강)에서 1(보라)까지 유리에 갈라진 빛. 이웃한 빛깔이 겹쳐 번지고 양 끝은 스러진다.
+fn spectrum(at: f32) -> vec3f {
+    let d = (vec3f(at) - vec3f(0.20, 0.47, 0.74)) / vec3f(0.24, 0.21, 0.20);
+    return exp(-d * d) + vec3f(0.30, 0.0, 0.12) * exp(-pow((at - 0.96) / 0.10, 2.0));
 }
 
-fn rainbow(at: f32) -> vec3f {
-    let c = clamp(abs(fract(at + vec3f(0.0, 0.667, 0.333)) * 6.0 - 3.0) - 1.0, vec3f(0.0), vec3f(1.0));
-    return pow(mix(vec3f(1.0), c, 0.78), vec3f(1.6));
+// 달아오른 것이 내는 빛. 셀수록 붉은색, 주황, 노랑, 흰색의 차례로 탄다. 찍은 불도 같은 색으로 푼다.
+fn burn(light: f32) -> vec3f {
+    return (1.0 - exp(-light * vec3f(9.0, 2.2, 0.22))) * (1.0 + light);
 }
 
-// `at`은 어두운 곳에서 밝은 곳까지다. 무지개는 `hue`를 따라 빛깔이 바뀐다.
-fn paint(style: u32, at: f32, hue: f32) -> vec3f {
-    if (style == RAINBOW) {
-        return mix(rainbow(hue) * (0.35 + 0.8 * at), vec3f(1.0), smoothstep(0.72, 1.0, at));
+fn grainy(p: vec3f) -> f32 {
+    return noise(p) * 0.62 + noise(p * 2.6 + 7.3) * 0.38;
+}
+
+// 햇빛과 하늘빛을 받는 먼지의 밝기. `lit`은 해가 닿는 정도다.
+fn dusty(lit: f32) -> vec3f {
+    if (scene.sun.w > 0.0) {
+        return mix(vec3f(0.10, 0.13, 0.20), vec3f(0.42, 0.48, 0.60), lit);
     }
-    if (style == TINT) {
-        // 옅은 빛깔도 씻겨 나가지 않게 짙게 물들이고, 가장 뜨거운 속만 희게 둔다.
-        let deep = pow(tint, vec3f(1.7));
-        return mix(mix(deep * 0.30, deep * 1.05, smoothstep(0.10, 0.60, at)), mix(tint, vec3f(1.0), 0.55), smoothstep(0.72, 1.0, at));
-    }
-    return ramp(style, at);
+    return mix(vec3f(0.27, 0.30, 0.38), vec3f(1.22, 1.13, 1.00), lit);
 }
 
 struct Ray {
@@ -1454,6 +1492,8 @@ struct Ray {
     far: f32,
     // 걸음마다 층이 지지 않게 처음 자리를 흩는다.
     start: f32,
+    // 상자에 들어서기까지의 거리(m)
+    lead: f32,
 }
 
 // 앞에서 뒤로 쌓은 색.
@@ -1477,43 +1517,47 @@ fn piled(pile: Pile) -> vec4f {
     return vec4f(pile.color, 1.0 - pile.open);
 }
 
-// 바닥에서 치솟는 회오리. 밑에서는 흙먼지를 끌어올린다.
+// 바닥에서 치솟는 회오리. 비어 있는 깔때기의 벽에 먼지와 물기가 감기고, 밑에서는 흙이 끌려 올라간다.
 fn twister(ray: Ray, size: vec3f, style: u32, seed: f32) -> vec4f {
     let time = scene.eye.w + seed * 20.0;
     let wide = size.x * 0.5;
     let stride = ray.far / 30.0;
+    let sun = normalize(scene.sun.xz);
     var pile = Pile(vec3f(0.0), 1.0, 0.0);
     for (var i = 0; i < 30; i++) {
         let t = (f32(i) + ray.start) * stride;
         let p = ray.base + ray.way * t;
         let y = p.y / size.y + 0.5;
-        let sway = vec2f(sin(time * 2.3 + y * 3.6), cos(time * 1.9 + y * 3.0)) * 0.13 * wide * smoothstep(0.0, 0.3, y);
+        let sway = vec2f(sin(time * 1.7 + y * 3.6), cos(time * 1.4 + y * 3.0)) * 0.16 * wide * smoothstep(0.0, 0.4, y);
         let q = p.xz - sway;
         let r = length(q);
-        let shell = wide * (0.20 + 0.60 * pow(y, 1.2) + 0.46 * exp(-y * 16.0));
+        let shell = wide * (0.17 + 0.62 * pow(y, 1.5) + 0.62 * exp(-y * 11.0));
         if (pile.open < 0.03) {
             break;
         }
-        if (r > shell * 1.25) {
+        if (r > shell * 1.35) {
             continue;
         }
-        let around = atan2(q.y, q.x) - time * 8.0 + y * 6.5;
+        // 가운데로 갈수록 빨리 돈다. 결은 도는 쪽으로 길게 눕는다.
+        let around = atan2(q.y, q.x) - time * 6.0 + y * 5.0 - r / shell * 1.2;
         let ring = vec2f(cos(around), sin(around));
-        // 넓은 띠가 감아 오르고, 그 위로 가는 결이 빠르게 지난다.
-        let band = noise(vec3f(ring * 1.25, y * 6.5 - time * 1.1));
-        let fine = noise(vec3f(ring * 3.0, y * 26.0 - time * 2.4));
-        let gust = band * 0.68 + fine * 0.32;
-        let wall = smoothstep(0.34, 0.0, abs(r / shell - 0.86));
-        let body = wall * (0.07 + smoothstep(0.44, 0.58, gust) + 0.7 * exp(-y * 9.0) * band);
-        let ends = smoothstep(1.0, 0.72, y + (band - 0.5) * 0.45);
-        if (body * ends <= 0.0) {
+        let broad = noise(vec3f(ring * 1.5, y * 7.0 - time * 1.3));
+        let fine = noise(vec3f(ring * 3.4, y * 21.0 - time * 2.6));
+        let wisp = noise(vec3f(ring * 7.5, y * 52.0 - time * 4.1 + r * 4.0));
+        let gust = broad * 0.50 + fine * 0.32 + wisp * 0.18;
+        let wall = smoothstep(0.42, 0.0, abs(r / shell - 0.80)) + 0.10;
+        let skirt = exp(-y * 13.0);
+        let body = wall * (smoothstep(0.36, 0.72, gust) * 1.15 + skirt * smoothstep(0.25, 0.70, gust) * 2.2);
+        let ends = smoothstep(1.0, 0.55, y + (broad - 0.5) * 0.7);
+        if (body * ends <= 0.004) {
             continue;
         }
-        // 해를 받는 쪽과 등진 쪽, 띠의 마루와 골을 세 단계로 나눈다.
-        let lit = cel(0.36 + 0.34 * dot(q / max(r, 0.01), normalize(scene.sun.xz)) + (gust - 0.52) * 2.4, 3.0);
-        var color = paint(style, 0.16 + 0.80 * lit, y);
-        color = mix(srgb(126.0, 98.0, 64.0) * (0.45 + 0.85 * lit), color, smoothstep(0.04, 0.34, y + (gust - 0.5) * 0.3));
-        pile = heap(pile, color, 1.0 - exp(-body * ends * stride / wide * 9.0), t);
+        // 해를 등진 쪽은 앞의 먼지에 가려 어둡다. 결의 골에도 그늘이 진다.
+        let lit = clamp(0.42 + 0.46 * dot(q / max(r, 0.01), sun) + (gust - 0.5) * 1.5 + 0.12 * y, 0.0, 1.0);
+        let soil = smoothstep(0.42, 0.02, y + (gust - 0.5) * 0.35);
+        var color = mix(vec3f(0.62, 0.66, 0.66), vec3f(0.36, 0.265, 0.17), soil);
+        color = mix(color, tint * 0.8, 0.22 * (1.0 - soil));
+        pile = heap(pile, color * dusty(lit), 1.0 - exp(-body * ends * stride / wide * 9.0), t);
     }
     return piled(pile);
 }
@@ -1530,19 +1574,20 @@ fn across(p: vec3f, bend: f32, half_wide: f32, slice: f32) -> vec2f {
 // 넘실대는 물마루의 높이(미터). 앞은 가파르고 뒤는 완만하다.
 fn crest(u: f32, at: vec3f, tall: f32) -> f32 {
     let time = scene.eye.w;
-    let swell = noise(vec3f(at.xz * 0.95, time * 1.5)) * 0.7 + noise(vec3f(at.xz * 2.9, time * 2.6)) * 0.3;
-    return tall * smoothstep(-1.10, 0.30, u) * smoothstep(1.02, 0.42, u) * (0.45 + 0.52 * swell);
+    let swell = noise(vec3f(at.xz * 0.95, time * 1.5)) * 0.66 + noise(vec3f(at.xz * 2.9, time * 2.6)) * 0.34;
+    return tall * smoothstep(-1.10, 0.30, u) * smoothstep(1.02, 0.42, u) * (0.38 + 0.62 * swell);
 }
 
-// 바닥을 훑는 물결. 앞은 x다. 굽은 고리는 조각을 이어 붙인다.
+// 바닥을 훑는 물결. 앞은 x다. 굽은 고리는 조각을 이어 붙인다. 물이 아니면 땅을 긁으며 구르는 먼지다.
 fn surge(ray: Ray, size: vec3f, style: u32, bend: f32, world: vec3f, view: vec3f) -> vec4f {
     let time = scene.eye.w;
     let half_wide = size.x * 0.5 / 1.3;
     let slice = atan(size.z * 0.5 / (bend + size.x * 0.5)) * 1.004;
     let floor_at = -size.y * 0.5;
-    let stride = ray.far / 32.0;
+    let steps = select(20, 30, style == WATER);
+    let stride = ray.far / f32(steps);
     var pile = Pile(vec3f(0.0), 1.0, 0.0);
-    for (var i = 0; i < 32; i++) {
+    for (var i = 0; i < steps; i++) {
         let t = (f32(i) + ray.start) * stride;
         let p = ray.base + ray.way * t;
         let at = world + view * t;
@@ -1558,45 +1603,111 @@ fn surge(ray: Ray, size: vec3f, style: u32, bend: f32, world: vec3f, view: vec3f
         if (style == WATER) {
             let high = crest(u.x, at, size.y) * ends;
             if (y > high) {
-                // 물마루에서 튀는 물보라
-                let spray = smoothstep(0.80, 0.90, noise(at * 8.0 - vec3f(0.0, time * 6.0, 0.0))) * smoothstep(0.45, 0.0, y - high) * step(0.35 * size.y, high);
-                pile = heap(pile, vec3f(1.1), spray * 0.5, t);
+                // 물마루에서 뜯겨 날리는 물방울과 물안개
+                let near = smoothstep(0.55, 0.0, y - high) * smoothstep(0.30, 0.55, high / size.y);
+                if (near > 0.0) {
+                    let bead = smoothstep(0.76, 0.90, noise(at * 13.0 - vec3f(0.0, time * 7.0, 0.0)));
+                    pile = heap(pile, vec3f(0.92, 0.97, 1.0), (bead * 0.65 + 0.05) * near, t);
+                }
                 continue;
             }
-            // 물 겉에 닿았다. 마루는 거품이고, 앞 비탈로 줄무늬가 흘러내린다.
-            let slope = (crest(u.x + 0.12, at, size.y) - high) / (0.12 * half_wide);
-            let veins = noise(vec3f(at.x * 3.0, y * 5.0 + time * 3.0, at.z * 3.0));
-            let foam = smoothstep(0.60, 0.68, high / size.y * 0.60 + veins * 0.58 - (high - y) * 1.2);
-            let foot = smoothstep(0.90, 0.98, u.x + (veins - 0.5) * 0.30);
-            let lit = cel(0.30 + 0.45 * y / size.y + 0.20 * veins + 0.14 * clamp(-slope, -1.0, 1.0), 4.0);
-            pile = heap(pile, mix(ramp(WATER, 0.18 + 0.72 * lit), vec3f(1.05), max(foam, foot)), 0.93, t);
+            // 물 겉에 닿았다. 얇은 마루는 빛이 비쳐 푸르고, 두꺼운 밑은 깊다. 부서진 마루와 앞 발치는 거품이다.
+            let step_ = 0.10;
+            let dx = (crest(u.x + step_, at, size.y) - high) / (step_ * half_wide);
+            let rough = vec2f(noise(at * 4.3 + vec3f(time * 1.7, 0.0, 0.0)), noise(at * 4.3 + vec3f(9.0, time * 1.9, 0.0))) - 0.5;
+            let n = normalize(vec3f(-dx * 0.7 + rough.x * 1.3, 1.0, rough.y * 1.3));
+            let face = clamp(-dot(n, ray.way), 0.0, 1.0);
+            let fresnel = 0.03 + 0.97 * pow(1.0 - face, 5.0);
+            let thin = smoothstep(0.75, 0.0, high - y + (0.6 - high / size.y));
+            let lace = grainy(vec3f(at.x * 3.4 - time * 0.6, y * 4.0 + time * 2.2, at.z * 3.4));
+            let web = abs(noise(at * 5.0 + time * 0.5) - noise(at * 5.0 + 11.0 - time * 0.6));
+            let churn = high / size.y * 0.95 - (high - y) * 0.9 + (lace - 0.5) * 1.5;
+            let foot = smoothstep(0.62, 1.0, u.x + (lace - 0.5) * 0.9);
+            let foam = clamp(smoothstep(0.42, 0.78, churn) + foot + smoothstep(0.07, 0.0, web) * 0.45 * thin, 0.0, 1.0);
+            var color = mix(vec3f(0.010, 0.070, 0.125), vec3f(0.050, 0.330, 0.390), thin * 0.75 + 0.25 * face);
+            color = mix(color, sky(vec3f(0.0, 0.55, 0.0) + reflect(view, vec3f(0.0, 1.0, 0.0)) * 0.6) * 1.1 + 0.10, fresnel);
+            color += vec3f(1.6) * pow(max(dot(n, normalize(vec3f(0.35, 0.85, 0.2) - ray.way)), 0.0), 90.0);
+            color = mix(color, vec3f(0.80, 0.87, 0.90) * (0.62 + 0.55 * lace), foam);
+            pile = heap(pile, color, mix(0.86, 0.97, foam), t);
             break;
         }
-        // 앞으로 쏠려 핥아 오르는 혀. 겉은 어둡고 성기며, 속으로 갈수록 희게 탄다.
-        let rush = vec3f(0.0, time * 3.8 + u.x * 0.6, 0.0);
-        let tongue = noise(at * vec3f(2.1, 1.3, 2.1) - rush) * 0.60 + noise(at * vec3f(5.2, 2.8, 5.2) - rush * 1.7) * 0.40;
+        // 앞이 부풀어 구르며 말려 드는 먼지. 뒤로는 낮게 깔려 흩어진다.
         let up = y / size.y;
-        let lean = u.x - 0.45 * up;
-        // 위로 갈수록 결이 크게 갈라져 혀가 따로따로 선다.
-        let heat = 1.28 - up * 0.95 - lean * lean * 0.95 + (tongue - 0.5) * (1.5 + 2.4 * up);
-        let cover = smoothstep(0.40, 1.05, heat) * ends * smoothstep(1.0, 0.80, up);
-        if (cover <= 0.0) {
+        let roll = vec3f(at.x, y, at.z) * 1.55 - vec3f(0.0, time * 1.5 + u.x * 1.1, 0.0);
+        let broad = noise(roll);
+        let fine = noise(roll * 2.7 + 5.0 - vec3f(0.0, time * 0.9, 0.0));
+        let puff = broad * 0.50 + fine * 0.32 + noise(roll * 6.3 - vec3f(0.0, time * 2.0, 0.0)) * 0.18;
+        let front = u.x - 0.15 + up * 0.25;
+        let shape = 1.12 - up * 0.98 - select(front * front * 0.75, front * front * 1.9, front > 0.0);
+        let thick = smoothstep(0.32, 0.80, shape + (puff - 0.5) * 3.2) * ends * smoothstep(1.0, 0.75, up);
+        // 맨 앞에는 눌린 공기의 결이 비스듬히 서서 민다. 폭 어디에서나 뛰어넘을 높이가 보인다.
+        let gust = noise(vec3f(at.x * 1.3, y * 7.0 + time * 2.2, at.z * 1.3)) * 0.6 + noise(vec3f(at.x * 4.0, y * 17.0 + time * 4.0, at.z * 4.0)) * 0.4;
+        let lean = (u.x - 0.62 + up * 0.55) / 0.17;
+        let blade = exp(-lean * lean) * smoothstep(0.50, 0.68, gust) * smoothstep(0.95, 0.55, up + (gust - 0.5) * 0.4) * ends * select(1.0, 0.0, style == RAINBOW);
+        if (thick + blade <= 0.01) {
             continue;
         }
-        let color = paint(style, 0.20 + 0.84 * cel((heat - 0.42) * 1.15, 4.0), dot(at.xz, vec2f(0.10, 0.10)) - y * 0.45 - time * 0.25) * 1.2;
-        pile = heap(pile, color, 1.0 - exp(-cover * stride / half_wide * 5.0), t);
+        let lit = clamp(0.08 + up * 0.45 + (puff - 0.5) * 3.4, 0.0, 1.0);
+        var color = mix(vec3f(0.31, 0.235, 0.175), tint, 0.08) * dusty(lit);
+        // 먼지를 미는 압축된 공기는 속에서 옅게 빛난다.
+        let core = pow(clamp(1.0 - abs(u.x - 0.25) - up * 1.1, 0.0, 1.0), 2.0);
+        color += mix(tint, vec3f(1.0), 0.10) * core * core * smoothstep(0.35, 0.65, puff) * 0.6;
+        // 바람에 층층이 찢기며 앞으로 쏠리는 결
+        let shear = smoothstep(0.56, 0.74, noise(vec3f(at.x * 0.8, y * 10.0 - u.x * 1.6, at.z * 0.8) + vec3f(0.0, time * 1.8, 0.0)));
+        color += mix(tint, vec3f(1.0), 0.25) * shear * smoothstep(-0.7, 0.3, u.x) * (1.0 - up * 0.6) * 0.20;
+        if (style == RAINBOW) {
+            // 물안개에 갈라진 빛. 앞에서 뒤로 빛깔이 이어져 번진다.
+            let hue = clamp(0.5 - u.x * 0.42 + (up - 0.3) * 0.35 + (puff - 0.5) * 0.5, 0.0, 1.0);
+            let glint = pow(noise(at * 9.0 - vec3f(0.0, time * 3.0, 0.0)), 6.0) * 7.0;
+            color = dusty(lit) * vec3f(0.34, 0.35, 0.40) + spectrum(hue) * (0.75 + 0.9 * puff) + glint * spectrum(fract(hue + 0.2));
+        }
+        let whole = thick + blade * 1.6;
+        color = mix(color, mix(tint * tint, vec3f(1.0), 0.12) * 1.9, blade * 1.6 / whole);
+        pile = heap(pile, color, 1.0 - exp(-whole * stride / half_wide * 5.5), t);
     }
-    // 바닥에 닿는 폭 그대로 빛나는 테두리. 어디를 뛰어넘을지는 이 띠가 알린다.
+    // 바닥에 닿는 폭 그대로 패고 달아오른 자리. 어디를 뛰어넘을지는 이 띠가 알린다.
     let down = (floor_at + 0.01 - ray.base.y) / min(ray.way.y, -0.001);
     if (ray.way.y < 0.0 && down <= ray.far + 0.02) {
         let u = across(ray.base + ray.way * down, bend, half_wide, slice);
-        let line = smoothstep(1.0, 0.95, abs(u.x)) * (0.40 + 0.60 * smoothstep(0.72, 0.94, abs(u.x))) * u.y;
-        pile = heap(pile, paint(style, 0.55, dot(world.xz, vec2f(0.10))) * 1.15, line * 0.85, down);
+        if (u.y > 0.0 && abs(u.x) < 1.0) {
+            if (style == WATER) {
+                let line = smoothstep(1.0, 0.95, abs(u.x)) * (0.30 + 0.70 * smoothstep(0.74, 0.92, abs(u.x)));
+                pile = heap(pile, vec3f(0.80, 0.95, 1.05), line * 0.80, down);
+            } else {
+                var hot = mix(tint, vec3f(1.0, 0.12, 0.04), 0.80);
+                if (style == RAINBOW) {
+                    hot = mix(spectrum(0.5 - u.x * 0.5), vec3f(1.0), 0.25);
+                }
+                let mark = scorched((world + view * down).xz, (1.0 - abs(u.x)) * half_wide, select(0.1, 1.0, style == RAINBOW), 1.0, hot);
+                pile = heap(pile, mark.rgb / max(mark.a, 0.01), mark.a, down);
+            }
+        }
     }
     return piled(pile);
 }
 
-// x를 따라 뻗은 빛줄기. 흰 심지와 빛깔 있는 겉, 바깥의 번짐이다. 겉까지가 맞는 굵기다.
+// 위험한 것이 올 바닥. 테두리까지가 맞는 자리다. 돌이 검게 그을고, 갈라진 금 사이로 달아오른 속이 비친다.
+// `inside`는 테두리에서 안으로 들어온 거리(m), `full`은 달아오른 정도, `strength`는 세기다.
+fn scorched(at: vec2f, inside: f32, full: f32, strength: f32, hot: vec3f) -> vec4f {
+    if (inside <= 0.0) {
+        return vec4f(0.0);
+    }
+    let near = 1.0 - smoothstep(30.0, 90.0, distance(at, scene.eye.xz));
+    let warp = vec2f(noise(vec3f(at * 1.7, 3.0)), noise(vec3f(at * 1.7, 9.0))) * 0.6;
+    let crack = shards(at * 1.35 + warp);
+    let coal = noise(vec3f(at * 3.1, scene.eye.w * 0.9));
+    let line = smoothstep(0.075, 0.015, crack.x) * near;
+    let halo = exp(-crack.x * 7.0) * 0.40;
+    // 테두리는 어느 바닥에서나 또렷하게 희도록 달아오른다.
+    let rim = smoothstep(0.0, 0.03, inside) * smoothstep(0.17, 0.08, inside + (coal - 0.5) * 0.05);
+    let spill = exp(-inside * 5.0) * 0.55;
+    let heat = rim * 1.25 + spill + (line * (0.55 + 0.9 * coal) + halo) * full + full * 0.10;
+    let color = hot * heat * 1.15 + mix(hot, vec3f(1.0, 0.86, 0.60), 0.65) * pow(clamp(heat - 0.55, 0.0, 1.6), 1.6) * 0.95;
+    let cover = clamp(max(rim, 0.50 + full * (0.26 + 0.12 * crack.y) + spill * 0.6), 0.0, 1.0);
+    return vec4f(color, cover * 0.94) * strength;
+}
+
+// x를 따라 뻗은 빛줄기. 공기 속의 먼지에 흩어져 보이고, 심지는 희게 타며 가장자리로 갈수록 옅다. 불의 빛줄기는 뿜어 나온 불길이다.
 fn ray_of_light(ray: Ray, size: vec3f, style: u32) -> vec4f {
     let time = scene.eye.w;
     let radius = size.y * 0.5 / 1.7;
@@ -1607,31 +1718,109 @@ fn ray_of_light(ray: Ray, size: vec3f, style: u32) -> vec4f {
     let s = length(p.yz) / radius;
     let side = sign(ray.base.y * w.y - ray.base.z * w.x);
     let x = p.x;
-    let flow = noise(vec3f(x * 0.8 - time * 13.0, side * s * 2.0, time * 2.0)) * 0.6 + noise(vec3f(x * 2.6 - time * 24.0, side * s * 4.0, 7.0)) * 0.4;
-    let edge = s + (flow - 0.5) * 0.30;
-    let core = smoothstep(0.60, 0.46, edge);
-    let body = smoothstep(1.02, 0.92, edge);
-    // 겉을 감고 달리는 두 가닥
-    let coil = smoothstep(0.80, 0.95, sin(x * 2.4 - time * 22.0 + side * s * 1.9)) * body * (1.0 - core);
-    let halo = pow(clamp(1.0 - (s - 0.85) / 0.85, 0.0, 1.0), 2.4) * (1.0 - body) * 0.55;
     let ends = smoothstep(0.0, 0.3, size.x * 0.5 - abs(x));
-    let color = mix(paint(style, 0.42 + 0.22 * cel(flow, 3.0), x * 0.05), vec3f(1.0), max(core, coil * 0.7)) * (1.0 + 0.7 * core);
-    let glow = paint(style, 0.45, x * 0.05) * halo;
-    return vec4f(color * body + glow, body * 0.92 + halo * 0.25) * ends;
+    // 가는 빛은 멀리서도 이어지게 한 픽셀은 덮는다.
+    let pixel = 1.04 / scene.rect.w * (ray.lead + t) / radius;
+    if (style == FIRE) {
+        let run = vec3f(x * 1.1 - time * 9.0, side * s * 1.5, time * 1.2);
+        let lick = noise(run) * 0.55 + noise(run * 2.7 + 3.0) * 0.30 + noise(run * 6.1 + 8.0) * 0.15;
+        let heat = clamp(1.18 - s * 0.88 + (lick - 0.5) * 1.5, 0.0, 1.0) * smoothstep(1.7, 1.0, s);
+        let light = heat * heat * 0.85;
+        // 불길 밖으로 밀려난 그을음
+        let soot = smoothstep(0.35, 0.75, lick) * smoothstep(1.65, 0.9, s) * 0.22;
+        let ember = smoothstep(0.86, 0.95, noise(vec3f(x * 7.0 - time * 20.0, side * s * 6.0, time * 3.0))) * smoothstep(1.7, 0.7, s);
+        return vec4f(burn(light) * 1.05 + burn(0.9) * ember, max(1.0 - exp(-light * 6.0), soot)) * ends;
+    }
+    let drift = noise(vec3f(x * 0.9 - time * 0.7, p.y * 2.2 - time * 0.25, p.z * 2.2)) * 0.6 + noise(vec3f(x * 3.1 - time * 1.1, p.y * 5.0, p.z * 5.0 + time * 0.4)) * 0.4;
+    let core = exp(-s * s * 14.0 / (1.0 + pixel * pixel * 14.0));
+    let body = exp(-s * s * 1.9);
+    let halo = pow(clamp(1.0 - s / 1.7, 0.0, 1.0), 2.0);
+    // 빛 속을 떠도는 티끌
+    let mote = smoothstep(0.83, 0.93, noise(vec3f(x * 11.0 - time * 1.6, p.y * 11.0 - time * 0.8, p.z * 11.0))) * body;
+    var color = mix(tint, vec3f(1.0, 0.72, 0.36), 0.25);
+    if (style == RAINBOW) {
+        // 심지는 희고, 가장자리로 갈수록 빛깔이 갈라진다.
+        color = spectrum(clamp(0.5 + side * s * 0.36, 0.0, 1.0)) * 1.15;
+    }
+    let light = color * (body * (0.15 + 1.35 * drift * drift) + halo * 0.35) + mix(color, vec3f(1.0), 0.75) * (core * (1.5 + 1.3 * drift) + mote * 1.8);
+    return vec4f(light, clamp(core * 0.95 + body * (0.10 + 0.45 * drift) + halo * 0.06, 0.0, 1.0)) * ends;
+}
+
+// 곧게 이은 꺾은선. 정수마다 새 자리로 꺾인다.
+fn jag(x: f32, seed: f32) -> f32 {
+    let at = floor(x);
+    return mix(random(vec3f(at + 300.0, seed, 5.0)), random(vec3f(at + 301.0, seed, 5.0)), fract(x)) - 0.5;
+}
+
+// x를 따라 내리꽂힌 번개. 머리카락처럼 가는 줄기가 꺾이며 갈라지고, 둘레의 공기가 푸르게 빛난다. 겉의 반지름까지가 맞는 굵기다.
+// 줄기의 길만 바뀌고 밝기는 고르다. 화면이 번쩍이면 멀미가 난다.
+// `part`가 0이면 내리친 번개, 0.5면 치기 전에 여기저기 맺히는 잔불꽃, 1이면 몸에서 새어 나와 끝이 스러지는 번개다.
+fn lightning(ray: Ray, size: vec3f, part: f32) -> vec4f {
+    let radius = size.y * 0.5 / 1.7;
+    let w = ray.way.yz;
+    let t = clamp(-dot(ray.base.yz, w) / max(dot(w, w), 1e-5), 0.0, ray.far);
+    reach = t;
+    let p = ray.base + ray.way * t;
+    let across = length(p.yz) * sign(ray.base.y * w.y - ray.base.z * w.x);
+    let s = abs(across) / radius;
+    let x = p.x;
+    let left = size.x * 0.5 - abs(x);
+    let pinned = smoothstep(0.0, 0.8, left);
+    let pixel = 1.04 / scene.rect.w * (ray.lead + t);
+    // 흔들림이 적은 화면(-2)에서는 길도 가만히 둔다.
+    let beat = select(floor(scene.eye.w * 11.0) % 64.0, 7.0, abs(scene.sun.w + 2.0) < 0.5);
+    let live = part < 0.25;
+    let leader = !live && part < 0.75;
+    let fade = select(1.0, smoothstep(0.0, 0.7, 0.5 - x / size.x) * smoothstep(0.0, 0.15, 0.5 + x / size.x), !live && !leader);
+    var core = 0.0;
+    var glow = 0.0;
+    // 굵은 줄기 하나와 가는 줄기 둘, 가지 둘. 맺히는 때에는 가지만 있다.
+    for (var i = select(0, 3, leader); i < 5; i++) {
+        let k = f32(i);
+        let luck = beat * 7.0 + k * 13.0;
+        var path = (jag(x * 1.3, luck) * 1.25 + jag(x * 4.1, luck + 3.0) * 0.55 + jag(x * 11.0, luck + 5.0) * 0.20) * radius * pinned * select(1.0, 1.7, i > 0);
+        var thin = select(0.010, 0.022, i == 0);
+        if (i > 2) {
+            // 줄기에서 갈라져 나와 스러지는 가지
+            let gone = fract(x * 0.31 + random(vec3f(luck, 2.0, 7.0)));
+            path += (k * 2.0 - 7.0) * gone * radius * 1.9;
+            thin *= (1.0 - gone) * smoothstep(0.0, 0.05, gone);
+            // 잔불꽃은 자리를 옮겨 가며 셋에 하나만 튄다.
+            thin *= select(1.0, step(0.62, random(vec3f(floor(x * 0.31 + random(vec3f(luck, 2.0, 7.0))), luck, 3.0))), leader);
+        }
+        let d = abs(across - path);
+        thin *= fade;
+        let drawn = max(thin, pixel * 0.75);
+        core += clamp((drawn - d) / pixel + 0.5, 0.0, 1.0) * min(thin / drawn, 1.0) * select(0.75, 1.0, i == 0);
+        glow += thin / (d + thin * 2.0 + 1e-4) * smoothstep(1.7 * radius, 0.0, d);
+    }
+    // 맞는 굵기를 알리는 껍질은 내리친 번개에만 있다.
+    let sheath = select(0.0, exp(-s * s * 2.4) * (0.22 + 0.20 * noise(vec3f(x * 2.0, across * 5.0, scene.eye.w * 5.0))), live);
+    let edge = select(0.0, smoothstep(0.80, 0.95, s) * smoothstep(1.10, 0.98, s) * 0.16, live);
+    let air = vec3f(0.36, 0.46, 1.0);
+    let light = vec3f(0.92, 0.95, 1.0) * core * 3.4 + air * (glow * 1.15 + sheath + edge) + mix(air, tint, 0.5) * sheath * 0.7;
+    return vec4f(light, clamp(core * 0.9 + glow * 0.22 + sheath * 0.35 + edge * 0.5, 0.0, 1.0)) * smoothstep(0.0, 0.10, left);
 }
 
 // 물방울의 겉까지의 거리. 앞(-z)이 둥글고 뒤로 꼬리가 가늘어진다.
 fn droplet(q: vec3f, radius: f32, tail: f32) -> f32 {
     let time = scene.eye.w;
-    let wobble = (noise(q * vec3f(1.5, 1.5, 0.9) / radius + vec3f(0.0, 0.0, -time * 5.0)) - 0.5) * 0.22 * radius;
+    let wobble = (noise(q * vec3f(1.5, 1.5, 0.9) / radius + vec3f(0.0, 0.0, -time * 5.0)) - 0.5) * 0.26 * radius
+        + (noise(q * vec3f(4.0, 4.0, 2.0) / radius + vec3f(0.0, 0.0, -time * 9.0)) - 0.5) * 0.07 * radius;
     if (q.z <= 0.0) {
         return length(q) - radius + wobble;
     }
     return length(q.xy) - radius * pow(max(1.0 - q.z / tail, 0.0), 0.8) + wobble;
 }
 
-// 날아가는 것. 앞은 -z다.
-fn missile(ray: Ray, size: vec3f, style: u32, seed: f32, part: f32) -> vec4f {
+// 맑은 물이나 유리가 뒤집어 비추는 둘레의 빛. `dir`는 세상의 방향이다.
+fn surrounds(dir: vec3f) -> vec3f {
+    let ground = vec3f(0.10, 0.12, 0.15);
+    return mix(ground, sky(vec3f(dir.x, max(dir.y, 0.0), dir.z)) * 1.25 + 0.05, smoothstep(-0.25, 0.15, dir.y));
+}
+
+// 날아가는 것. 앞은 -z다. `world`는 상자의 방향을 세상의 방향으로 돌린다.
+fn missile(ray: Ray, size: vec3f, style: u32, seed: f32, part: f32, view: vec3f) -> vec4f {
     let time = scene.eye.w + seed * 9.0;
     let radius = size.x * 0.30;
     let head = vec3f(0.0, 0.0, size.x * 0.5 - size.z * 0.5);
@@ -1645,12 +1834,17 @@ fn missile(ray: Ray, size: vec3f, style: u32, seed: f32, part: f32) -> vec4f {
                 reach = t;
                 let e = vec2f(0.05 * radius, 0.0);
                 let n = normalize(vec3f(droplet(q + e.xyy, radius, tail), droplet(q + e.yxy, radius, tail), droplet(q + e.yyx, radius, tail)) - d);
-                let face = max(dot(n, -ray.way), 0.0);
-                // 물은 가장자리가 밝고 속이 깊다. 위에서 받은 빛이 두 점으로 맺힌다.
-                let lit = cel(0.18 + 0.75 * pow(1.0 - face, 1.4) + 0.30 * max(-n.y, 0.0), 4.0);
-                let shine = smoothstep(0.90, 0.93, dot(n, normalize(vec3f(-0.25, 0.75, 0.0) - ray.way * 0.75)));
-                let back = smoothstep(0.93, 0.96, dot(n, normalize(vec3f(0.35, -0.55, 0.0) - ray.way * 0.8)));
-                return vec4f(ramp(WATER, 0.30 + 0.62 * lit) + shine * 1.3 + back * 0.6, 0.94);
+                let face = clamp(-dot(n, ray.way), 0.0, 1.0);
+                let fresnel = 0.03 + 0.97 * pow(1.0 - face, 4.0);
+                // 볼록한 물은 뒤의 풍경을 거꾸로 모아 비춘다.
+                // 두꺼운 속은 붉은빛을 먹어 짙푸르고, 얇은 가장자리는 밝다. 어느 하늘 밑에서나 물로 읽혀야 한다.
+                let through = surrounds(view - vec3f(0.0, n.y * 1.1, 0.0)) * vec3f(0.10, 0.42, 0.70) + mix(vec3f(0.05, 0.62, 1.05), vec3f(0.01, 0.20, 0.62), face * face);
+                let mirror = surrounds(view + vec3f(0.0, 0.9 * n.y + 0.35, 0.0));
+                var color = mix(through * mix(0.55, 1.25, face), mirror * 1.15, fresnel);
+                color += vec3f(2.4) * smoothstep(0.955, 0.985, dot(n, normalize(vec3f(-0.25, 0.75, 0.0) - ray.way * 0.75)));
+                color += vec3f(0.35, 0.60, 0.70) * smoothstep(0.55, 0.98, dot(n, normalize(vec3f(0.30, -0.60, 0.0) - ray.way * 0.6))) * 0.7;
+                color += vec3f(0.22, 0.85, 1.25) * pow(1.0 - face, 2.0) * 0.8;
+                return vec4f(color, mix(0.88, 0.97, fresnel));
             }
             t += max(d * 0.75, 0.01 * radius);
             if (t > ray.far) {
@@ -1659,6 +1853,10 @@ fn missile(ray: Ray, size: vec3f, style: u32, seed: f32, part: f32) -> vec4f {
         }
         return vec4f(0.0);
     }
+    var body = tint;
+    if (style != TINT) {
+        body = ramp(style, 0.62) * 1.15;
+    }
     let stride = ray.far / 22.0;
     var pile = Pile(vec3f(0.0), 1.0, 0.0);
     for (var i = 0; i < 22; i++) {
@@ -1666,31 +1864,51 @@ fn missile(ray: Ray, size: vec3f, style: u32, seed: f32, part: f32) -> vec4f {
         let q = (ray.base + ray.way * t - head) / radius;
         // 뒤로 갈수록 가늘게 끌린다.
         let back = max(q.z, 0.0) * radius / tail;
-        let r = length(vec3f(q.xy / max(1.0 - back * 0.75, 0.1), min(q.z, 0.0)));
+        let r = length(vec3f(q.xy / max(1.0 - back * 0.6, 0.1), min(q.z, 0.0)));
         if (pile.open < 0.03) {
             break;
         }
         if (r > 1.6 || back > 1.0) {
             continue;
         }
-        let rush = vec3f(0.0, 0.0, -time * 7.0);
-        let spin = atan2(q.y, q.x) - time * 9.0 + q.z * 1.4;
-        let turn = vec3f(vec2f(cos(spin), sin(spin)) * length(q.xy), q.z);
-        let tongue = noise(turn * vec3f(1.5, 1.5, 0.7) + rush) * 0.6 + noise(turn * vec3f(3.4, 3.4, 1.5) + rush * 1.6) * 0.4;
+        let rush = vec3f(0.0, 0.0, -time * 6.0);
         // 속에 물건이 든 것은 가운데를 비워 그 모습이 보이게 한다.
         let hollow = part * smoothstep(0.75, 0.10, q.z);
-        let heat = 1.30 - r * 0.80 - back * 0.85 + (tongue - 0.5) * 2.0;
-        let cover = smoothstep(0.36, 0.95, heat) * (1.0 - hollow);
-        if (cover <= 0.0) {
+        if (style == FIRE) {
+            // 앞은 희게 타고, 뒤로 끌린 끝은 식어 그을음이 된다.
+            let tongue = noise(q * vec3f(1.7, 1.7, 1.0) + rush) * 0.52 + noise(q * vec3f(3.9, 3.9, 2.2) + rush * 1.8) * 0.31 + noise(q * vec3f(8.5, 8.5, 5.0) + rush * 2.9) * 0.17;
+            let heat = 1.22 - r * 0.86 - back * 0.95 + (tongue - 0.5) * 2.3;
+            let thick = smoothstep(0.22, 0.85, heat) * (1.0 - hollow);
+            let soot = smoothstep(0.45, 0.75, tongue) * smoothstep(1.5, 0.7, r) * smoothstep(0.25, 0.6, back) * smoothstep(1.0, 0.7, back);
+            if (thick + soot <= 0.0) {
+                continue;
+            }
+            let light = pow(clamp(heat - 0.18, 0.0, 1.3), 2.0) * 1.15;
+            let whole = thick * 4.2 + soot * 0.9;
+            pile = heap(pile, mix(vec3f(0.030, 0.024, 0.022), burn(light) * 1.1, thick * 4.2 / whole), 1.0 - exp(-whole * stride / radius), t);
             continue;
         }
-        let color = paint(style, 0.16 + 0.84 * cel((heat - 0.42) * 0.95, 4.0), q.z * 0.12 + 0.1 * q.y) * 1.25;
-        pile = heap(pile, color, 1.0 - exp(-cover * stride / radius * 3.6), t);
+        // 눌린 공기가 나사처럼 비틀리며 날아간다. 이랑은 빛깔을 띠고 골에는 말려든 흙먼지가 어둡다.
+        let spin = atan2(q.y, q.x) - time * 9.0 + q.z * 2.6;
+        let turn = vec3f(vec2f(cos(spin), sin(spin)) * length(q.xy), q.z * 0.40);
+        let tongue = noise(turn * 2.2 + rush * 0.4) * 0.55 + noise(turn * vec3f(6.5, 6.5, 2.5) + rush) * 0.45;
+        let ridge = pow(0.5 + 0.5 * cos(spin * 2.0 + (tongue - 0.5) * 9.0), 3.0) * smoothstep(0.25, 0.65, tongue);
+        let shape = 1.18 - r * 0.84 - back * 0.70 + (tongue - 0.5) * 1.7;
+        let thick = smoothstep(0.34, 0.80, shape) * (1.0 - hollow);
+        if (thick <= 0.0) {
+            continue;
+        }
+        let lit = clamp(0.30 + 0.5 * (tongue - 0.3) + 0.25 * q.y, 0.0, 1.0);
+        let core = exp(-r * r * 2.2) * smoothstep(0.9, 0.0, back);
+        // 앞은 공기가 부딪쳐 눌리는 자리라 더 밝다.
+        let bow = smoothstep(0.55, 1.0, r) * smoothstep(0.1, -0.7, q.z);
+        let glow = body * mix(body, vec3f(1.0), ridge * 0.8) * (ridge * 1.15 + bow * 0.9) + mix(body, vec3f(1.0), 0.45) * core * ridge * 1.6;
+        pile = heap(pile, mix(vec3f(0.30, 0.25, 0.22), body, 0.35) * dusty(lit) * 0.6 + glow, 1.0 - exp(-thick * stride / radius * (2.0 + 3.0 * ridge)), t);
     }
     return piled(pile);
 }
 
-// 몸을 감아 도는 바람 줄기. 앞면은 앞의 줄기만, 뒷면은 뒤의 줄기만 그려 몸이 그 사이에 낀다.
+// 몸을 감아 도는 바람 줄기. 앞면은 앞의 줄기만, 뒷면은 뒤의 줄기만 그려 몸이 그 사이에 낀다. 티끌과 물기가 실처럼 끌려 돈다.
 fn swirl(ray: Ray, size: vec3f, style: u32, seed: f32, front: bool) -> vec4f {
     let a = ray.base / (size * 0.48);
     let d = ray.way / (size * 0.48);
@@ -1709,11 +1927,26 @@ fn swirl(ray: Ray, size: vec3f, style: u32, seed: f32, front: bool) -> vec4f {
     let strand = floor(helix);
     // 줄기 번호와 각도를 함께 써야 한 바퀴의 이음매에서 끊기지 않는다.
     let along = fract((strand - around) * 1.37 + time * 1.3 + seed);
-    let off = abs(fract(helix) - 0.5 + 0.05 * sin(q.y * 9.0 + time * 6.0));
-    let wide = 0.17 * pow(along, 1.6) * smoothstep(1.0, 0.94, along) * sqrt(max(1.0 - q.y * q.y, 0.0));
-    let body = smoothstep(wide, wide * 0.72, off) * smoothstep(0.012, 0.04, wide);
-    let core = smoothstep(wide * 0.50, wide * 0.34, off) * smoothstep(0.03, 0.07, wide);
-    return vec4f(paint(style, 0.36 + 0.50 * core, around + q.y * 0.3), 0.70) * body * along;
+    let off = fract(helix) - 0.5 + 0.05 * sin(q.y * 9.0 + time * 6.0);
+    let wide = 0.36 * pow(along, 1.3) * smoothstep(1.0, 0.85, along) * sqrt(max(1.0 - q.y * q.y, 0.0));
+    if (abs(off) >= wide) {
+        return vec4f(0.0);
+    }
+    // 줄기는 가는 실 여럿으로 풀린다. 결은 도는 쪽으로 길게 늘어난다.
+    let streak = noise(vec3f(off * 34.0, along * 5.0 - time * 1.5, strand * 3.0 + seed * 40.0)) * 0.6 + noise(vec3f(off * 85.0, along * 9.0 - time * 2.0, 4.0 + strand)) * 0.4;
+    let soft = pow(1.0 - abs(off) / max(wide, 1e-3), 1.5);
+    let veil = soft * smoothstep(0.32, 0.78, streak + soft * 0.18) * along;
+    var color = tint;
+    if (style == RAINBOW) {
+        color = spectrum(fract(around + q.y * 0.3 + off)) * 1.2;
+    } else if (style != TINT) {
+        color = ramp(style, 0.62);
+    }
+    if (style == FIRE) {
+        return vec4f(burn(veil * veil * 1.5), veil * 0.5);
+    }
+    let light = mix(color, vec3f(0.86, 0.90, 0.92), 0.10) * (0.65 + 0.95 * streak);
+    return vec4f(light, 0.62) * min(veil * 1.5, 1.0);
 }
 
 // 둥근 뭉치들을 부드럽게 이은 구름의 겉까지의 거리.
@@ -1723,37 +1956,46 @@ fn puffy(p: vec3f, size: vec3f, seed: f32) -> f32 {
     var near = length(p * vec3f(1.0, 1.7, 1.0)) - wide * 0.62;
     for (var i = 0.0; i < 9.0; i += 1.0) {
         let a = i / 9.0 * TAU + time * 0.25;
-        let luck = random(vec3f(i, seed, 4.0));
+        let luck = fract(i * 0.618 + seed);
         let ball = vec3f(cos(a) * wide * 0.62, (luck - 0.55) * size.y * 0.28 + sin(time * 1.3 + i * 2.0) * 0.04, sin(a) * wide * 0.62);
         let d = length(p - ball) - wide * (0.21 + 0.12 * luck);
         let h = clamp(0.5 + 0.5 * (d - near) / 0.16, 0.0, 1.0);
         near = mix(d, near, h) - 0.16 * h * (1.0 - h);
     }
-    return near + (noise(p * 3.2 + time * 0.4) - 0.5) * 0.10;
+    return near;
 }
 
-// 뭉게뭉게한 먹구름. 속에서 번개가 `flash`만큼 비친다.
+// 비를 머금은 먹구름. 위는 하늘빛을 받고 밑은 검게 그늘진다. 속에서 번개가 `flash`만큼 비쳐 번진다.
 fn cumulus(ray: Ray, size: vec3f, seed: f32, flash: f32) -> vec4f {
-    var t = 0.0;
-    for (var i = 0; i < 34; i++) {
+    let time = scene.eye.w;
+    var pile = Pile(vec3f(0.0), 1.0, 0.0);
+    var t = ray.start * 0.10;
+    for (var i = 0; i < 40; i++) {
         let p = ray.base + ray.way * t;
         let d = puffy(p, size, seed);
-        if (d < 0.02) {
-            reach = t;
-            let e = vec2f(0.09, 0.0);
-            let n = normalize(vec3f(puffy(p + e.xyy, size, seed), puffy(p + e.yxy, size, seed), puffy(p + e.yyx, size, seed)) - d);
-            let edge = 1.0 - max(dot(n, -ray.way), 0.0);
-            let lit = cel(0.45 + 0.55 * n.y + 0.16 * n.x, 4.0);
-            let inside = smoothstep(0.45, 0.75, noise(p * 1.3 + scene.eye.w)) * flash;
-            let color = mix(tint * 0.30, mix(tint, vec3f(1.0), 0.18), lit) + vec3f(0.42, 0.36, 0.62) * pow(edge, 4.0) * 0.25 + vec3f(1.0, 0.92, 0.65) * inside * 1.6;
-            return vec4f(color, 1.0);
-        }
-        t += max(d * 0.85, 0.02);
-        if (t > ray.far) {
+        if (t > ray.far || pile.open < 0.03) {
             break;
         }
+        if (d > 0.22) {
+            t += max((d - 0.18) * 0.9, 0.05);
+            continue;
+        }
+        let q = p * 2.1 + vec3f(time * 0.12, 0.0, seed * 9.0);
+        let bulge = noise(q) * 0.55 + noise(q * 2.5 - time * 0.15) * 0.29 + noise(q * 6.0) * 0.16;
+        let thick = smoothstep(0.02, -0.26, d + (0.5 - bulge) * 0.62);
+        if (thick > 0.0) {
+            // 해 쪽으로 한 걸음 나가 본 겉까지의 깊이로 그늘을 잰다.
+            let shade = exp(min(puffy(p + vec3f(0.12, 0.34, 0.12), size, seed) + (0.5 - bulge) * 0.5, 0.0) * 4.2);
+            let lit = clamp(shade * (0.55 + 0.6 * bulge), 0.0, 1.0);
+            var color = mix(tint * 0.10 + 0.012, mix(tint, vec3f(0.70, 0.72, 0.80), 0.55), lit);
+            // 밝은 자리는 천천히 흘러간다. 건너뛰면 번쩍여 보인다.
+            let spot = p - vec3f(0.18 * size.x * sin(time * 0.43), -0.10, 0.2);
+            color += vec3f(0.62, 0.70, 1.0) * flash * exp(-dot(spot, spot) * 1.6) * (0.5 + bulge) * 1.9;
+            pile = heap(pile, color, 1.0 - exp(-thick * 0.10 * 13.0), t);
+        }
+        t += 0.10;
     }
-    return vec4f(0.0);
+    return piled(pile);
 }
 
 fn volume(in: Varying, style: u32, kind: u32, seed: f32, part: f32, strength: f32, view: vec3f) -> vec4f {
@@ -1766,47 +2008,47 @@ fn volume(in: Varying, style: u32, kind: u32, seed: f32, part: f32, strength: f3
     let safe = select(way, vec3f(1e-5), abs(way) < vec3f(1e-5));
     let gaps = (sign(safe) * size * 0.5 - hit) / safe;
     let grain = fract(52.9829 * fract(dot(floor(in.clip.xy), vec2f(0.06711, 0.00584))));
-    let ray = Ray(hit, way, max(min(gaps.x, min(gaps.y, gaps.z)), 0.0), grain);
+    let ray = Ray(hit, way, max(min(gaps.x, min(gaps.y, gaps.z)), 0.0), grain, length(hit - eye));
     var out = vec4f(0.0);
     switch (kind) {
         case 0u: { out = twister(ray, size, style, seed); }
         case 1u: { out = surge(ray, size, style, part * 32.0, in.world, view); }
         case 2u: { out = ray_of_light(ray, size, style); }
-        case 3u: { out = missile(ray, size, style, seed, part); }
+        case 3u: { out = missile(ray, size, style, seed, part, view); }
         case 4u: { out = swirl(ray, size, style, seed, front); }
+        case 6u: { out = lightning(ray, size, part); }
         default: { out = cumulus(ray, size, seed, part); }
     }
     return out * min(strength, 1.0);
 }
 
-// 위험한 것이 지나갈 바닥의 띠. 테두리까지가 맞는 자리이고, `part`만큼 차오르며 갈매기가 가는 쪽(x)으로 흐른다.
-fn runway(p: vec2f, size: vec2f, part: f32, strength: f32) -> vec4f {
+// 위험한 것이 지나갈 바닥의 띠. 테두리까지가 맞는 자리이고, `part`만큼 갈라지며 달아오른다. 갈매기가 가는 쪽(x)으로 흐른다.
+fn runway(p: vec2f, size: vec2f, part: f32, strength: f32, world: vec2f) -> vec4f {
     let inside = min(size.y * 0.5 - abs(p.y), size.x * 0.5 - abs(p.x));
-    let thin = min(0.10, size.y * 0.12);
-    let line = smoothstep(thin, thin * 0.6, inside);
     let along = p.x + size.x * 0.5;
-    let full = smoothstep(0.25, 0.0, along - part * (size.x + 0.3));
+    let full = smoothstep(0.35, -0.10, along - part * (size.x + 0.3));
     let front = smoothstep(0.45, 0.0, abs(along - part * (size.x + 0.3))) * step(part, 0.99);
     let arrow = fract((along + abs(p.y) * 0.55) / 1.9 - scene.eye.w * 1.7);
-    let chevron = smoothstep(0.62, 0.68, arrow) * smoothstep(0.96, 0.90, arrow) * smoothstep(0.0, size.y * 0.22, inside) * step(1.2, size.y);
-    let heat = noise(vec3f(p * 1.6, scene.eye.w * 1.4));
-    let glow = exp(-inside * 4.0) * 0.45;
-    let ink = line * 0.95 + glow + (0.16 + 0.14 * heat) * (0.45 + 0.75 * full) + chevron * (0.20 + 0.35 * full) + front * 0.35;
-    return beam(ramp(TINT, 0.33 + 0.14 * max(line, max(front, chevron * full))), ink * strength, 0.62);
+    let chevron = smoothstep(0.56, 0.66, arrow) * smoothstep(0.98, 0.88, arrow) * smoothstep(0.0, size.y * 0.22, inside) * step(1.2, size.y);
+    let ground = scorched(world, inside * max(1.0, 0.9 / size.y), 0.15 + 0.85 * full, 1.0, tint);
+    let coal = noise(vec3f(world * 5.0, scene.eye.w));
+    let ink = chevron * (0.30 + 0.45 * full) * (0.45 + 0.9 * coal) + front * 0.55;
+    return vec4f(ground.rgb + mix(tint, vec3f(1.0, 0.8, 0.5), 0.3) * ink * 1.2, max(ground.a, ink * 0.75)) * min(strength * 1.15, 1.0);
 }
 
-// 일곱 빛깔의 활. `tint`는 (시작, 끝, 안쪽 반지름)이고 각도는 한 바퀴를 1로 센다.
+// 물안개에 걸린 일곱 빛깔의 활. `tint`는 (시작, 끝, 안쪽 반지름)이고 각도는 한 바퀴를 1로 센다.
 fn arc(q: vec2f, strength: f32) -> vec4f {
     let far = length(q);
     var at = atan2(q.y, q.x) / TAU;
     // 활은 반 바퀴를 조금 넘을 수 있으므로 -1/4 바퀴에서 끊는다.
     at = select(at, at + 1.0, at < -0.25);
     let across = (far - tint.z) / (1.0 - tint.z);
-    let ends = smoothstep(0.0, 0.03, at - tint.x) * smoothstep(0.0, 0.03, tint.y - at);
-    let flow = noise(vec3f(q * 7.0, scene.eye.w * 3.0)) * 0.6 + noise(vec3f(at * 60.0 - scene.eye.w * 9.0, across * 6.0, 2.0)) * 0.4;
-    let body = smoothstep(0.0, 0.14, across + (flow - 0.5) * 0.12) * smoothstep(1.0, 0.86, across + (flow - 0.5) * 0.12);
-    let glint = smoothstep(0.66, 0.80, flow);
-    return beam(mix(rainbow(0.80 * (1.0 - across)), vec3f(1.0), glint * 0.65), body * ends * (0.62 + 0.38 * flow + glint * 0.3) * strength, 0.60);
+    let ends = smoothstep(0.0, 0.06, at - tint.x) * smoothstep(0.0, 0.06, tint.y - at);
+    let mist = noise(vec3f(q * 5.0, scene.eye.w * 1.2)) * 0.55 + noise(vec3f(at * 90.0 - scene.eye.w * 7.0, across * 9.0, 2.0)) * 0.45;
+    let light = spectrum(1.0 - across + (mist - 0.5) * 0.10) * (0.45 + 0.95 * mist);
+    let body = smoothstep(-0.12, 0.25, across) * smoothstep(1.12, 0.75, across);
+    let glint = pow(noise(vec3f(q * 26.0, scene.eye.w * 2.0)), 7.0) * 9.0;
+    return vec4f(light * 1.25 + spectrum(across) * glint, 0.42 * (0.5 + 0.6 * mist)) * body * ends * min(strength, 1.0);
 }
 
 // 문 너머의 돌 복도. `p`는 문의 면 위의 자리, `eye`는 문에서 본 눈의 자리(m)다. 끝에서 문의 색으로 빛이 든다.
@@ -1850,7 +2092,7 @@ fn hall(p: vec2f, eye: vec3f) -> vec3f {
     return color + mix(tint, vec3f(1.0), 0.15) * (0.10 + near * (0.30 + 0.45 * mist));
 }
 
-// 태워서 찍은 불(assets/fire.jpg)의 한 장면. 한 장에 네 칸, 한 칸에 색 채널마다 하나씩 열여섯 장면이 들어 있다.
+// 시뮬레이션해 찍은 불과 먼지(assets/fire.jpg, dust.jpg)의 한 장면. 한 장에 네 칸, 한 칸에 색 채널마다 하나씩 열여섯 장면이 들어 있다.
 fn film(scene_at: u32, uv: vec2f, dx: vec2f, dy: vec2f) -> f32 {
     let layer = textureNumLayers(pictures) - RELIEFS - FILMS + scene_at / 16u;
     let tile = vec2f(f32(scene_at / 4u % 2u), f32(scene_at / 8u % 2u));
@@ -1867,8 +2109,14 @@ fn blaze(uv: vec2f, first: u32, count: u32, seed: f32, dx: vec2f, dy: vec2f, bri
     let t = scene.eye.w * 30.0 + seed * f32(count);
     let now = u32(t) % count;
     let light = mix(film(first + now, uv, dx, dy), film(first + (now + 1u) % count, uv, dx, dy), fract(t)) * bright;
-    let color = 1.0 - exp(-light * vec3f(9.0, 2.2, 0.22));
-    return vec4f(color * (1.0 + light), 1.0 - exp(-light * 9.0));
+    return vec4f(burn(light), 1.0 - exp(-light * 9.0));
+}
+
+// 땅을 친 자리에서 한 번 피었다 지는 장면. `part`를 따라 넘긴다.
+fn once(first: u32, uv: vec2f, part: f32, dx: vec2f, dy: vec2f) -> f32 {
+    let t = clamp(part, 0.0, 0.999) * 15.0;
+    let now = first + u32(t);
+    return mix(film(now, uv, dx, dy), film(now + 1u, uv, dx, dy), fract(t));
 }
 
 struct Glow {
@@ -1902,7 +2150,7 @@ fn shine(in: Varying) -> vec4f {
     let dx = dpdx(p.xy);
     let dy = dpdy(p.xy);
     if (in.material == SPRITE) {
-        return sprite(p.xy * 2.0, kind, element, seed, part, strength);
+        return sprite(p.xy * 2.0, kind, element, seed, part, strength, dx, dy);
     }
     if (in.material == BLAZE) {
         // 여기서 색의 w는 불의 높이다.
@@ -1993,12 +2241,10 @@ fn shine(in: Varying) -> vec4f {
             if (kind == 2u) {
                 // 떨어질 자리. `part`만큼 차오르고, 다 차면 떨어진다.
                 let far = length(q);
-                let rim = smoothstep(0.80, 0.86, far) * smoothstep(1.0, 0.95, far);
-                let full = smoothstep(part * 0.82 + 0.02, part * 0.82 - 0.02, far);
-                let front = smoothstep(0.07, 0.0, abs(far - part * 0.82));
-                let turn = (atan2(q.y, q.x) / TAU + 0.5) * 12.0 + scene.eye.w * 0.8;
-                let dash = smoothstep(0.30, 0.22, abs(fract(turn) - 0.5)) * smoothstep(0.66, 0.70, far) * smoothstep(0.78, 0.74, far);
-                return beam(ramp(element, 0.36 + front * 0.4), (rim * 0.95 + full * 0.42 + front * 0.6 + dash * 0.7) * strength, 0.75);
+                let full = smoothstep(part * 0.92 + 0.10, part * 0.92 - 0.10, far + (noise(vec3f(in.world.xz * 2.2, 5.0)) - 0.5) * 0.12);
+                let front = smoothstep(0.09, 0.0, abs(far - part * 0.92)) * step(0.01, part);
+                let ground = scorched(in.world.xz, (1.0 - far) * in.side.x * 0.5, 0.15 + 0.85 * full, 1.0, tint);
+                return vec4f(ground.rgb + mix(tint, vec3f(1.0, 0.8, 0.5), 0.4) * front * step(far, 1.0) * 0.8, ground.a) * min(strength, 1.0);
             }
             if (kind == 3u) {
                 // 바닥에 번지는 빛무리.
@@ -2006,10 +2252,58 @@ fn shine(in: Varying) -> vec4f {
                 return beam(ramp(element, 0.40), pow(max(1.0 - far, 0.0), 1.6) * strength, 0.2);
             }
             if (kind == 8u) {
-                return runway(p.xz * in.side.xz, in.side.xz, part, strength);
+                return runway(p.xz * in.side.xz, in.side.xz, part, strength, in.world.xz);
             }
             if (kind == 9u) {
                 return arc(q, strength);
+            }
+            if (kind == 12u) {
+                // 무너질 땅. 판 전체가 굵게 갈라지고 틈으로 붉게 단 속이 비친다. 맞는 자리와 달리 테두리가 없고 조각이 크다.
+                // 색에는 (고리의 반지름, 토막의 반각)이 온다. 반지름이 0이면 네모 그대로다.
+                let c = p.xz * in.side.xz + vec2f(tint.x, 0.0);
+                if (tint.x > 0.0 && abs(c.y) > c.x * tan(tint.y)) {
+                    return vec4f(0.0);
+                }
+                let at = in.world.xz * 0.55;
+                let crack = shards(at + (vec2f(noise(vec3f(at * 3.0, 3.0)), noise(vec3f(at * 3.0, 9.0))) - 0.5) * 0.45).x;
+                // 먼 섬에서도 금이 보이게 멀수록 굵어진다.
+                let wide = 0.055 + 0.0011 * distance(in.world, scene.eye.xyz);
+                let coal = noise(vec3f(in.world.xz * 2.4, scene.eye.w * 0.9));
+                let gap = smoothstep(wide * 1.5, wide * 0.8, crack);
+                let halo = exp(-crack / wide * 0.9);
+                let hot = srgb(255.0, 58.0, 44.0);
+                let light = hot * (halo * 0.55 + gap * (0.8 + 0.6 * coal)) + vec3f(1.0, 0.62, 0.30) * gap * coal * 0.75;
+                return vec4f(light, clamp(0.34 + halo * 0.4 + gap, 0.0, 0.97)) * near;
+            }
+            if (kind == 13u) {
+                // 불 밑에서 이글대는 숯. 씨앗이 있으면 둥글게 깔린다.
+                let size = in.side.xz * 0.5;
+                let e = select(min(size.x - abs(p.x) * in.side.x, size.y - abs(p.z) * in.side.z), size.x * (1.0 - length(q)), seed > 0.0);
+                let breath = noise(vec3f(in.world.xz * 1.3, scene.eye.w * 0.9)) * 0.55 + noise(vec3f(in.world.xz * 4.3, scene.eye.w * 1.7)) * 0.45;
+                // 재를 뒤집어쓴 숯덩이의 틈마다 속불이 붉게 비친다.
+                let lump = noise(vec3f(in.world.xz * 7.0, 4.0)) * 0.6 + noise(vec3f(in.world.xz * 15.0, 8.0)) * 0.4;
+                let heat = smoothstep(0.32, 0.72, breath) * (0.03 + 0.34 * pow(smoothstep(0.25, 0.75, lump), 2.0));
+                return vec4f(vec3f(0.012, 0.009, 0.008) + burn(heat) * 0.95, 0.92) * smoothstep(0.02, 0.45, e + (breath - 0.5) * 0.3) * strength;
+            }
+            if (kind == 10u) {
+                // 달아오르는 네모난 바닥
+                let e = in.side.xz * 0.5 - abs(p.xz * in.side.xz);
+                return scorched(in.world.xz, min(e.x, e.y), 0.1 + 0.9 * part, 1.0, tint) * min(strength, 1.0);
+            }
+            if (kind == 11u) {
+                // 둥글게 휜 띠의 한 토막. 색에는 (반지름, 토막의 반각, 맞는 반폭)이 온다. `part`는 지나온 갈매기고 씨앗은 가는 쪽이다.
+                let c = p.xz * in.side.xz + vec2f(tint.x, 0.0);
+                if (abs(c.y) > c.x * tan(tint.y)) {
+                    return vec4f(0.0);
+                }
+                let side = length(c) - tint.x;
+                let inside = tint.z - abs(side);
+                let hot = srgb(255.0, 58.0, 44.0);
+                let ground = scorched(in.world.xz, inside, 0.7, 1.0, hot);
+                let along = atan2(c.y, c.x) * tint.x / 1.9 * select(1.0, -1.0, (in.form >> 8u & 1u) == 1u);
+                let arrow = fract(part + along + abs(side) * 0.29 - scene.eye.w * 1.7);
+                let chevron = smoothstep(0.56, 0.66, arrow) * smoothstep(0.98, 0.88, arrow) * smoothstep(0.0, tint.z * 0.4, inside) * step(0.001, seed);
+                return vec4f(ground.rgb + hot * chevron * 0.9, max(ground.a, chevron * 0.6)) * near;
             }
             let ink = rune(q, element, part);
             return beam(ramp(element, 0.36 + min(ink, 1.0) * 0.36), ink * strength, 0.6);

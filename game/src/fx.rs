@@ -1,14 +1,16 @@
 //! 순간의 연출. 규칙이 남긴 알림(`Notice`)을 빛과 먼지로 그린다.
 
-use glam::{Quat, Vec3};
+use glam::{Mat4, Quat, Vec3, Vec4};
 use sim::boss::{Hazard, HazardKind};
+use sim::castle::Place;
 use sim::rpg::{Element, Event};
-use sim::World;
+use sim::{DT, World};
 use std::f32::consts::{PI, TAU};
 
 use crate::forms::{self, pack, tinted};
+use crate::golem;
 use crate::models::{hex, instance, random};
-use crate::render::{ENERGY, Instance, PILLAR, RIBBON, RUNE, SPRITE, TRAIL, VOLUME, HALL};
+use crate::render::{BLAZE, ENERGY, GLOW, Instance, PILLAR, PLAIN, RIBBON, RUNE, SPRITE, TRAIL, VOLUME, HALL};
 use crate::shapes::Shape::{self, *};
 
 pub const DANGER: u32 = 0xff3a2c;
@@ -44,6 +46,8 @@ pub enum Bulk {
     /// 몸을 감아 도는 바람.
     Swirl,
     Cloud,
+    /// x를 따라 내리꽂힌 번개.
+    Bolt,
 }
 
 /// 부피의 결과 빛깔.
@@ -76,16 +80,113 @@ pub fn missile(out: &mut Vec<Instance>, style: Style, at: Vec3, way: Vec3, size:
 
 /// 두 점을 잇는 빛줄기. 겉의 반지름이 `radius`다.
 pub fn beam(out: &mut Vec<Instance>, from: Vec3, to: Vec3, radius: f32, style: Style, strength: f32) {
+    streak(out, (Bulk::Beam, style), from, to, radius, (strength, 0.0));
+}
+
+/// 두 점을 잇는 빛줄기나 번개. `part`는 번개의 모습이다. 0은 내리친 것, 0.5는 치기 전의 잔불꽃, 1은 끝이 스러지는 것이다.
+pub fn streak(out: &mut Vec<Instance>, kind: (Bulk, Style), from: Vec3, to: Vec3, radius: f32, (strength, part): (f32, f32)) {
     let way = to - from;
     let wide = radius * 3.4;
-    bulk(out, (Bulk::Beam, style), (from + to) / 2.0, Quat::from_rotation_arc(Vec3::X, way.normalize_or(Vec3::X)), Vec3::new(way.length(), wide, wide), strength, (0, 0.0));
+    bulk(out, kind, (from + to) / 2.0, Quat::from_rotation_arc(Vec3::X, way.normalize_or(Vec3::X)), Vec3::new(way.length(), wide, wide), strength, (0, part));
 }
 
 /// 위험한 것이 지나갈 바닥의 띠. 바닥에 놓인 `from`에서 `way`로 `long`만큼이고 `half`가 맞는 반폭이다. `near`만큼 차오른다.
 pub fn lane(out: &mut Vec<Instance>, from: Vec3, way: Vec3, (long, half): (f32, f32), glow: (Vec3, f32), near: f32) {
     let turn = Quat::from_rotation_y((-way.z).atan2(way.x));
-    light(out, Box, from + Vec3::Y * 0.055 + turn * Vec3::X * long / 2.0, turn, Vec3::new(long, 0.01, half * 2.0), glow, (RUNE, tinted(8, 0, near)));
+    light(out, Box, from + Vec3::Y * 0.085 + turn * Vec3::X * long / 2.0, turn, Vec3::new(long, 0.01, half * 2.0), glow, (RUNE, tinted(8, 0, near)));
 }
+
+/// 둥글게 휜 바닥의 띠. `middle`을 가운데로 반지름 `radius`를 따라 `from`에서 `to`까지고 `half`가 맞는 반폭이다. `arrow`면 가는 쪽을 알린다.
+pub fn bend(out: &mut Vec<Instance>, middle: Vec3, (radius, half): (f32, f32), [from, to]: [f32; 2], arrow: bool) {
+    let count = ((to - from).abs() * radius / 1.6).ceil();
+    let slice = (to - from) / count;
+    // 토막의 네모가 휜 띠의 안쪽 모서리까지 덮게 한다.
+    let size = Vec3::new(half * 2.0 + radius * (1.0 - (slice / 2.0).cos()) * 4.0, 0.01, 2.0 * (radius + half) * (slice / 2.0).tan().abs());
+    for n in 0..count as u32 {
+        let turn = Quat::from_rotation_y(from + slice * (n as f32 + 0.5));
+        // 갈매기가 토막의 이음매에서 끊기지 않게 지나온 길이를 넘긴다. 1.9는 셰이더의 갈매기 간격이다.
+        let gone = (n as f32 + 0.5) * slice.abs() * radius / 1.9;
+        let seed = if !arrow { 0 } else if slice > 0.0 { 1 } else { 2 };
+        let shape = Vec3::new(radius, slice.abs() / 2.0, half);
+        light(out, Box, middle + turn * Vec3::X * radius + Vec3::Y * 0.085, turn, size, (shape, 1.0), (RUNE, tinted(11, seed, gone.fract())));
+    }
+}
+
+/// 달아오르는 네모난 바닥. 테두리까지가 맞는 자리고 `near`만큼 달아오른다.
+pub fn slab(out: &mut Vec<Instance>, at: Vec3, size: Vec3, near: f32) {
+    light(out, Box, at + Vec3::Y * 0.085, Quat::IDENTITY, size.with_y(0.01), (hex(DANGER), 1.0), (RUNE, tinted(10, 0, near)));
+}
+
+/// 줄지어 타는 불. `half`는 줄의 반쪽이고 `strength`가 1이면 2m쯤 솟는다.
+pub fn fire(out: &mut Vec<Instance>, foot: Vec3, half: Vec3, strength: f32, seed: u32) {
+    if strength > 0.02 {
+        let model = Mat4::from_cols(Vec4::Y, Vec4::Y * 2.0, half.extend(0.0), foot.extend(1.0));
+        out.push(Instance { model, color: Vec4::splat(strength), material: BLAZE, shape: Box as u32, bones: 0, form: pack(None, 1, seed, 0.0) });
+    }
+}
+
+/// 한 무더기의 불. `at`은 불의 밑동이고 `size`의 8할쯤 솟는다. 위에서 내려다보아도 눈을 향한다.
+pub fn flame(out: &mut Vec<Instance>, at: Vec3, size: f32, strength: f32, seed: u32) {
+    sprite(out, at + Vec3::Y * size * 0.36, size, (Vec3::ONE, strength), (14, random(seed), 0.0));
+}
+
+/// 불 밑의 숯. `round`면 둥글다.
+pub fn embers(out: &mut Vec<Instance>, at: Vec3, wide: f32, strength: f32, round: bool) {
+    light(out, Box, at, Quat::IDENTITY, Vec3::new(wide, 0.01, wide), (Vec3::ONE, strength), (RUNE, tinted(13, round as u32, 0.0)));
+}
+
+/// 곧 무너질 땅. `at`은 윗면의 가운데다. 고리의 한 토막이면 `far`가 고리의 가운데까지의 거리라 이웃의 땅은 물들이지 않고, 네모난 판이면 0이다.
+pub fn doom(out: &mut Vec<Instance>, at: Vec3, turn: Quat, half: Vec3, far: f32) {
+    let slice = (half.z / (far + half.x)).atan();
+    light(out, Box, at + Vec3::Y * 0.06, turn, (half * 2.0).with_y(0.01), (Vec3::new(far, slice, 0.0), 1.0), (RUNE, tinted(12, 0, 0.0)));
+}
+
+/// 땅에서 터지는 흙먼지. 바닥의 `at`에서 `p`(0~1)를 따라 피었다 스러진다.
+pub fn burst(out: &mut Vec<Instance>, at: Vec3, size: f32, color: u32, (seed, p): (u32, f32)) {
+    if p < 1.0 {
+        // 찍은 장면의 바닥은 그림의 밑에서 6%에 있다.
+        sprite(out, at + Vec3::Y * size * 0.42, size, (hex(color), (1.0 - p).sqrt().min(0.9)), (12, random(seed), p));
+    }
+}
+
+/// 튀어 오르는 물.
+pub fn splash(out: &mut Vec<Instance>, at: Vec3, size: f32, (seed, p): (u32, f32)) {
+    if p < 1.0 {
+        sprite(out, at + Vec3::Y * size * 0.42, size, (Vec3::ONE, 0.9), (13, random(seed), p));
+    }
+}
+
+/// 부딪친 자리에서 튀어 식으며 떨어지는 불티. `age`는 튄 뒤의 틱이다.
+pub fn sparks(out: &mut Vec<Instance>, at: Vec3, age: f32, (count, speed): (u32, f32), seed: u32) {
+    let s = age * DT;
+    for i in 0..count {
+        let pick = |n: u32| random(seed.wrapping_mul(61).wrapping_add(i * 11 + n));
+        let left = 1.0 - s / (0.3 + 0.5 * pick(0));
+        let way = Quat::from_rotation_y((i as f32 + pick(1)) * TAU / count as f32) * Vec3::new(1.0, 0.4 + 1.8 * pick(2), 0.0).normalize();
+        let vel = way * speed * (0.35 + 0.65 * pick(3)) - Vec3::Y * 9.0 * s;
+        let spot = at + (vel + Vec3::Y * 4.5 * s) * s;
+        if left > 0.0 && spot.y > at.y - 0.1 {
+            let size = Vec3::new(0.035, (vel.length() * 0.045).max(0.05), 0.035) * left.sqrt();
+            let color = Vec3::new(2.2, 0.5, 0.06).lerp(Vec3::new(4.5, 3.0, 1.4), left);
+            out.push(instance(Box, spot, Quat::from_rotation_arc(Vec3::Y, vel.normalize_or(Vec3::Y)), size, color.extend(1.0), GLOW));
+        }
+    }
+}
+
+/// 부딪친 자리에서 튀는 흙덩이와 돌. 빛나지 않아서 다치는 것과 헷갈리지 않는다.
+pub fn rubble(out: &mut Vec<Instance>, at: Vec3, age: f32, (count, size): (u32, f32), color: u32, seed: u32) {
+    let (s, left) = (age * DT, 1.0 - age / RUBBLE);
+    for i in 0..if left > 0.0 { count } else { 0 } {
+        let pick = |n: u32| random(seed.wrapping_mul(89).wrapping_add(i * 17 + n));
+        let around = Quat::from_rotation_y((i as f32 + pick(0)) * TAU / count as f32);
+        let high = ((2.5 + pick(1) * 4.0) * s - 9.0 * s * s).max(0.0);
+        let spot = at + around * Vec3::X * (1.0 + pick(2) * 3.2) * s + Vec3::Y * high;
+        let turn = around * Quat::from_rotation_z(pick(3) * 6.0 + age.min(30.0) * 0.25);
+        out.push(instance(Rock, spot, turn, Vec3::splat(size * (0.4 + pick(4) * 0.8) * left.min(0.3) / 0.3), (hex(color) * (0.7 + 0.5 * pick(5))).extend(1.0), PLAIN));
+    }
+}
+
+const RUBBLE: f32 = 44.0;
 
 /// 한 바퀴가 못 되는 일곱 빛깔의 활. `turn`의 xy면에 서고 `from`에서 `to`까지의 각도만 그린다.
 pub fn arc(out: &mut Vec<Instance>, at: Vec3, turn: Quat, reach: f32, [from, to]: [f32; 2], strength: f32) {
@@ -136,7 +237,8 @@ pub fn gale(out: &mut Vec<Instance>, foot: Vec3, radius: f32, height: f32) {
 
 /// 무언가 떨어질 자리. `near`는 떨어질 때가 가까운 정도다.
 pub fn mark(out: &mut Vec<Instance>, spot: Vec3, wide: f32, near: f32) {
-    floor(out, spot + Vec3::Y * 0.06, wide, (hex(DANGER), 1.0), (2, near));
+    // 강물의 겉(0.07)보다 높아야 잠기지 않는다.
+    floor(out, spot + Vec3::Y * 0.09, wide, (hex(DANGER), 1.0), (2, near));
 }
 
 /// 떨어질 자리와 거기까지의 길.
@@ -153,12 +255,11 @@ pub fn landing(out: &mut Vec<Instance>, spot: Vec3, height: f32) {
     light(out, Cylinder, spot + Vec3::Y * height / 2.0, Quat::IDENTITY, Vec3::new(1.6, height, 1.6), (color, 0.35), (PILLAR, tinted(2, 0, 0.0)));
 }
 
-/// 보스가 만든 위험한 것의 빛과 꼬리, 떨어질 자리. `ground`는 싸우는 바닥의 높이다. 몸은 층마다 달라 `models.rs`가 그린다.
-pub fn hazard(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, color: Vec3, ground: f32) {
+/// 보스가 만든 위험한 것의 빛과 꼬리, 떨어질 자리. `ground`는 싸우는 바닥의 높이고 `ray`는 빛줄기의 결이다. 몸은 층마다 달라 `models.rs`가 그린다.
+pub fn hazard(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, color: Vec3, ray: (Bulk, Style), ground: f32) {
     match h.kind {
         HazardKind::Orb => {
-            sprite(out, at, h.size * 5.0, (color, 0.6), (0, 0.0, 0.0));
-            trail(out, at, h.vel, (h.size * 2.0, h.size * 5.0), (color, 0.9), h.ticks);
+            sprite(out, at, h.size * 4.5, (color, 0.35), (0, 0.0, 0.0));
             if h.vel.y < -1.0 && at.y > ground + 0.5 {
                 // 위에서 쏜 공은 떨어질 자리를 바닥에 알린다.
                 let left = (at.y - ground - 0.5) / -h.vel.y;
@@ -179,14 +280,27 @@ pub fn hazard(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, color: Vec3, ground
             let near = (h.ticks as f32 / h.wait.max(1) as f32).min(1.0);
             let live = h.ticks >= h.wait;
             lane(out, at.with_y(ground), way, (way.length(), h.size), (hex(DANGER), if live { 0.9 } else { 0.35 + 0.45 * near }), near);
-            let radius = if live { h.size * (1.25 - 0.25 * ((h.ticks - h.wait) as f32 / 6.0).min(1.0)) } else { 0.03 + 0.05 * near };
-            beam(out, at, at + way, radius, Style::Tint(color), if live { 1.0 } else { 0.55 + 0.4 * near });
+            let (radius, glow) = match ray.0 {
+                _ if live => (h.size * (1.25 - 0.25 * ((h.ticks - h.wait) as f32 / 6.0).min(1.0)), (1.0, 0.0)),
+                // 치기 전의 번개는 희미한 잔불꽃으로만 튄다.
+                Bulk::Bolt => (h.size, (0.25 + 0.30 * near, 0.5)),
+                _ => (0.03 + 0.05 * near, (0.55 + 0.4 * near, 0.0)),
+            };
+            streak(out, ray, at, at + way, radius, glow);
+            if live && matches!(ray.1, Style::Of(Element::Fire)) {
+                fire(out, at + way / 2.0 - Vec3::Y * 0.2, way / 2.0, 0.65, (h.way.y * 9.0) as u32 + h.life);
+            }
+            if live {
+                // 막힌 자리나 끝에서 불티가 튄다.
+                let beat = h.ticks % 24;
+                sparks(out, at + way, beat as f32, (10, 4.5), h.ticks - beat);
+            }
         }
         HazardKind::Rock => {
             let near = (h.ticks as f32 / h.life as f32).min(1.0);
             // 여럿이 한꺼번에 떨어지므로 길까지 비추면 사람이 가려진다. 자리만 알린다.
             mark(out, at, h.size * 2.4, near);
-            trail(out, at + Vec3::Y * h.height(), Vec3::NEG_Y, (h.size * 1.7, h.size * 4.0), (color, 0.8), 0);
+            trail(out, at + Vec3::Y * h.height(), Vec3::NEG_Y, (h.size * 1.5, h.size * 4.0), (color, 0.4), 0);
         }
     }
 }
@@ -207,14 +321,9 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: Option<(u32, u32)>,
                 }
             }
             Event::Crash(size) => {
-                ring(out, at + Vec3::Y * 0.08, size * 5.0, 0xff8a5a, run(26.0));
-                if let Some(p) = run(32.0) {
-                    for i in 0..10 {
-                        let turn = Quat::from_rotation_y(i as f32 * TAU / 10.0 + random(seed));
-                        let way = turn * Vec3::X * size * (0.5 + 1.1 * p.sqrt()) + Vec3::Y * (0.45 + 0.7 * p * random(seed + i));
-                        puff(out, at + way, 0.9, hex(0xd8c8b0), (seed + i, p));
-                    }
-                }
+                let floor = world.level.floor.as_ref();
+                let form = floor.and_then(|f| f.boss.as_ref()).map_or(0, |b| b.form());
+                crash(out, at, size, (floor.map_or(Place::Hub, |f| f.place), form), age, seed);
             }
             Event::Damage(_) => impact(out, at, 2.5, 0xffb84a, run(14.0), seed),
             Event::Guarded => ring(out, at, 1.8, 0xcdb8ff, run(16.0)),
@@ -286,6 +395,24 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: Option<(u32, u32)>,
     }
 }
 
+/// 무거운 것이 떨어진 자리. 무엇이 떨어졌는지에 따라 튀는 것이 다르다.
+pub fn crash(out: &mut Vec<Instance>, at: Vec3, size: f32, (place, form): (Place, u32), age: f32, seed: u32) {
+    let ground = at + Vec3::Y * 0.05;
+    match (place, form) {
+        (Place::Heart, 2..) => return splash(out, ground, 1.4 + size * 2.6, (seed, age / 40.0)),
+        (Place::Clock, _) | (Place::Heart | Place::Throne, 1) => sparks(out, ground, age, (26, 8.0), seed),
+        (Place::Crystal, _) | (Place::Throne, 2) if age < golem::BURST => golem::burst(out, ground, age, 10, seed),
+        _ => {}
+    }
+    let soil = if place == Place::Garden { SOIL } else { GRIT };
+    rubble(out, ground, age, (9, 0.16 + size * 0.10), soil, seed);
+    burst(out, ground, 1.6 + size * 2.8, soil, (seed, age / 46.0));
+}
+
+/// 뜰의 흙과 성의 돌가루.
+const SOIL: u32 = 0x9a7a58;
+const GRIT: u32 = 0xb8aca0;
+
 /// 부딪친 자리의 섬광.
 fn impact(out: &mut Vec<Instance>, at: Vec3, size: f32, color: u32, run: Option<f32>, seed: u32) {
     let Some(p) = run else { return };
@@ -337,6 +464,48 @@ mod tests {
     use super::*;
     use sim::level::Level;
     use sim::rpg::{Notice, Skill};
+
+    /// 충돌의 자취는 어느 층에서나 피었다가 1초 안에 말끔히 사라진다.
+    #[test]
+    fn every_crash_settles() {
+        for place in [Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne] {
+            for form in 0..4 {
+                let drawn = |age: f32| {
+                    let mut out = vec![];
+                    crash(&mut out, Vec3::ONE, 0.9, (place, form), age, 7);
+                    assert!(out.iter().all(|i| i.model.is_finite() && i.color.is_finite() && i.color.w > 0.0), "{place:?} {form} {age}");
+                    out.len()
+                };
+                (0..60).for_each(|age| assert!(age > 30 || drawn(age as f32) > 0, "{place:?} {form} {age}"));
+                assert_eq!(drawn(60.0), 0, "{place:?} {form}");
+            }
+        }
+    }
+
+    /// 휜 띠의 토막은 어느 쪽으로 돌아도 띠의 가운데에 놓이고, 처음부터 끝까지 빈틈없이 잇는다.
+    #[test]
+    fn a_bend_is_whole() {
+        for turn in [-4.0, -0.3, 0.3, 4.0] {
+            let mut out = vec![];
+            bend(&mut out, Vec3::ZERO, (9.0, 1.2), [0.5, 0.5 + turn], true);
+            assert!((out.iter().map(|i| i.color.y * 2.0).sum::<f32>() - turn.abs()).abs() < 1e-3);
+            assert!(out.iter().all(|i| (i.model.w_axis.truncate().with_y(0.0).length() - 9.0).abs() < 1e-3));
+        }
+    }
+
+    /// 치기 전의 번개는 희미한 잔불꽃이고, 치는 순간부터 온전한 줄기다. 둘은 같은 굵기를 차지한다.
+    #[test]
+    fn lightning_waits_dimly() {
+        let bolt = |ticks| {
+            let h = Hazard { kind: HazardKind::Beam, pos: Vec3::Y, prev_pos: Vec3::Y, vel: Vec3::ZERO, size: 0.4, grow: 0.0, ticks, life: 90, way: Vec3::X, turn: 0.0, wait: 40, reach: 9.0 };
+            let mut out = vec![];
+            hazard(&mut out, &h, Vec3::Y, Vec3::ONE, (Bulk::Bolt, Style::Tint(Vec3::ONE)), 0.0);
+            *out.iter().find(|i| i.material == VOLUME).unwrap()
+        };
+        let (soon, live) = (bolt(39), bolt(60));
+        assert!(soon.color.w < 0.6 && live.color.w == 1.0 && soon.form != live.form);
+        assert!((soon.model.y_axis.length() - live.model.y_axis.length()).abs() < 1e-3);
+    }
 
     /// 알림의 빛은 저절로 사라지고, 크기나 세기가 깨진 값이 되지 않는다.
     #[test]

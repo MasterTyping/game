@@ -12,7 +12,7 @@ use super::{GOLD, THEME};
 use crate::dressing::heart::put;
 use crate::fx;
 use crate::models::{Rig, WHITE, hex, random};
-use crate::render::{BRICK, CLIFF, CRYSTAL, ENERGY, GLOW, Instance, PLAIN, RUNNING, STONE};
+use crate::render::{BRICK, CLIFF, CRYSTAL, GLOW, Instance, PLAIN, RUNNING, STONE};
 use crate::shapes::Shape::*;
 
 const GALE: u32 = 0x8ff0ff;
@@ -85,7 +85,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
         }
     }
     if let Some(piece) = shown(8) {
-        fire(out, CENTER + FIRE + moved(piece, 8, time), time, piece.shakes());
+        fire(out, CENTER + FIRE + moved(piece, 8, time), piece.shakes());
     }
     if let Some(piece) = shown(9) {
         water(out, CENTER + WATER + moved(piece, 9, time), time);
@@ -135,21 +135,12 @@ fn wind(out: &mut Vec<Instance>, top: Vec3, rot: Quat, half: Vec3, n: usize, war
         rig.turned(Cylinder, Vec3::new(half.x + 2.2, -2.7, 2.0), sail * Quat::from_rotation_z(FRAC_PI_2), Vec3::new(0.22, 7.4, 0.22), hex(0x8a5a34));
     }
     if warn {
-        cracks(&mut rig, half, n);
-    }
-}
-
-/// 무너질 땅의 붉은 금.
-fn cracks(rig: &mut Rig, half: Vec3, n: usize) {
-    rig.material = GLOW;
-    for i in 0..5 {
-        let at = Vec3::new((i as f32 - 2.0) * half.x * 0.4, 0.06, ((i * 5 + n) % 4) as f32 * half.z * 0.3 - half.z * 0.45);
-        rig.turned(Box, at, Quat::from_rotation_y(i as f32 * 1.3 + n as f32), Vec3::new(2.6, 0.04, 0.18), hex(fx::DANGER));
+        fx::doom(rig.out, top, rot, half, (top - CENTER - WIND).with_y(0.0).length());
     }
 }
 
 /// 용암이 비치는 현무암 바닥과 낮은 담, 네 모퉁이의 화로.
-fn fire(out: &mut Vec<Instance>, at: Vec3, time: f32, warn: bool) {
+fn fire(out: &mut Vec<Instance>, at: Vec3, warn: bool) {
     let far = FIRE_HALF;
     let mut rig = Rig { material: STONE, ..Rig::new(out, at, Quat::IDENTITY) };
     // 칸과 칸 사이로 밑의 불이 비친다.
@@ -186,50 +177,39 @@ fn fire(out: &mut Vec<Instance>, at: Vec3, time: f32, warn: bool) {
         rig.turned(Cylinder, foot + Vec3::Y * 0.4, Quat::IDENTITY, Vec3::new(2.4, 5.0, 2.4), hex(0x5a3a40));
         rig.material = PLAIN;
         rig.turned(Cylinder, foot + Vec3::Y * 3.0, Quat::IDENTITY, Vec3::new(3.0, 0.5, 3.0), hex(0xc08c34));
-        blaze(&mut rig, foot + Vec3::Y * 3.2, 1.0, 2.6, n as u32, time);
-    }
-    if warn {
-        for n in 0..4 {
-            let mut rig = Rig::new(rig.out, at + Quat::from_rotation_y(n as f32 * FRAC_PI_2) * Vec3::new(7.0, 0.0, 7.0), Quat::IDENTITY);
-            cracks(&mut rig, Vec3::splat(6.0), n);
+        // 숯이 가득한 그릇 위로 여러 무더기가 함께 탄다.
+        fx::embers(rig.out, at + foot + Vec3::Y * 3.27, 2.8, 1.0, true);
+        for k in 0..4 {
+            let spot = Quat::from_rotation_y(k as f32 * TAU / 3.0 + n as f32) * Vec3::X * if k == 3 { 0.0 } else { 0.6 };
+            fx::flame(rig.out, at + foot + spot + Vec3::Y * 3.2, if k == 3 { 3.0 } else { 1.9 }, 1.0, (n * 4 + k) as u32 * 31);
         }
     }
-}
-
-/// 일렁이는 불꽃 한 무더기.
-fn blaze(rig: &mut Rig, at: Vec3, wide: f32, tall: f32, seed: u32, time: f32) {
-    rig.material = ENERGY;
-    for i in 0..4 {
-        let r = random(seed * 13 + i + 700);
-        let lick = 0.7 + 0.3 * (time * (7.0 + r * 4.0) + r * TAU).sin();
-        let foot = Quat::from_rotation_y(i as f32 * 1.7 + r) * Vec3::X * wide * 0.35 * (i.min(1)) as f32;
-        let size = Vec3::new(wide * 0.8, tall * lick * (1.0 - i as f32 * 0.14), wide * 0.8);
-        rig.turned(Cone, at + foot + Vec3::Y * size.y / 2.0, Quat::from_rotation_z((time * 5.0 + r * 9.0).sin() * 0.12), size, hex([0xffd66b, EMBER, 0xff4d2e, EMBER][i as usize]));
+    if warn {
+        fx::doom(rig.out, at, Quat::IDENTITY, Vec3::splat(far), 0.0);
     }
 }
 
 /// 달아오르다가 타는 바닥 한 칸. 테두리까지가 다치는 자리다.
-pub fn flame(out: &mut Vec<Instance>, h: &Hazard, time: f32) {
-    let wide = h.size * 2.0;
-    let mut rig = Rig { material: GLOW, ..Rig::new(out, h.pos, Quat::IDENTITY) };
+pub fn flame(out: &mut Vec<Instance>, h: &Hazard) {
+    fx::slab(out, h.pos, Vec3::splat(h.size * 2.0), h.ticks as f32 / STOKE as f32);
     if h.ticks < h.wait {
-        let near = h.ticks as f32 / STOKE as f32;
-        let beat = 0.75 + 0.25 * (h.ticks as f32 * (0.1 + near * 0.25)).sin();
-        rig.turned(Box, Vec3::Y * 0.04, Quat::IDENTITY, Vec3::new(wide * near, 0.04, wide * near), hex(EMBER) * beat * 0.75);
-        for side in [-1.0, 1.0] {
-            rig.part(Box, [side * (h.size - 0.08), 0.07, 0.0], [0.16, 0.06, wide], fx::DANGER);
-            rig.part(Box, [0.0, 0.07, side * (h.size - 0.08)], [wide, 0.06, 0.16], fx::DANGER);
-        }
         return;
     }
     let left = (h.life.saturating_sub(h.ticks) as f32 / 18.0).min(1.0) * ((h.ticks - h.wait) as f32 / 8.0).min(1.0);
-    rig.turned(Box, Vec3::Y * 0.05, Quat::IDENTITY, Vec3::new(wide, 0.05, wide), hex(0xff5a24));
     let seed = (h.pos.x * 3.0 + h.pos.z * 17.0).abs() as u32;
-    let count = (h.size / 1.1) as i32;
-    for (x, z) in (0..count).flat_map(|x| (0..count).map(move |z| (x, z))) {
-        let spot = Vec3::new((x * 2 + 1 - count) as f32, 0.0, (z * 2 + 1 - count) as f32) * h.size / count as f32;
+    fx::embers(out, h.pos + Vec3::Y * 0.09, h.size * 2.0, left, false);
+    let count = (h.size / 0.6).ceil() as u32;
+    for i in 0..count * count {
+        let luck = |n: u32| random(seed + i * 7 + n + 700);
+        let cell = Vec3::new((i % count) as f32 + 0.15 + 0.7 * luck(0), 0.0, (i / count) as f32 + 0.15 + 0.7 * luck(1)) / count as f32;
+        let spot = h.pos + (cell * 2.0 - Vec3::new(1.0, 0.0, 1.0)) * (h.size - 0.4);
         // 넘을 수 있는 높이만큼만 솟는다.
-        blaze(&mut rig, spot, 1.3, 1.5 * left, seed + (x * 5 + z) as u32, time);
+        fx::flame(out, spot, 1.6 + 0.8 * luck(2), left * (0.7 + 0.5 * luck(3)), seed + i * 53);
+        if i % 5 == 0 {
+            // 불길 끝에서 식어 떠오르는 그을음
+            let p = (h.ticks as f32 / 70.0 + luck(4)).fract();
+            fx::sprite(out, spot + Vec3::Y * (0.9 + 1.6 * p), 1.0 + 1.2 * p, (hex(0x2c2624), (p * PI).sin() * 0.45 * left), (11, luck(5), p));
+        }
     }
 }
 

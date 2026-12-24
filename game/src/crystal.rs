@@ -448,8 +448,7 @@ pub fn prop(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32, middle: f32)
             if !held {
                 // 물리는 자리. 안쪽이 다 차면 다문다.
                 let wide = (p.size + 0.5) * 2.0;
-                rig.turned(Ring, Vec3::Y * 0.06, Quat::IDENTITY, Vec3::new(wide / 0.92, 0.7, wide / 0.92), hex(0xff2f7a));
-                rig.turned(Cylinder, Vec3::Y * 0.03, Quat::IDENTITY, Vec3::new(wide * near, 0.04, wide * near), hex(0xd9303c));
+                fx::mark(rig.out, at - Vec3::Y * 0.5, wide, near);
             }
             // 바닥에 누워 있던 결정들이 때가 되면 일어서서 몸을 가둔다.
             rig.material = CRYSTAL;
@@ -470,7 +469,8 @@ pub fn prop(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32, middle: f32)
 /// 바닥에서 솟는 수정 창. 솟기 전에는 맞을 자리가 차오른다.
 pub fn spear(out: &mut Vec<Instance>, h: &Hazard, at: Vec3) {
     let near = (h.ticks as f32 / h.wait as f32).min(1.0);
-    fx::floor(out, at + Vec3::Y * 0.06, h.size * 2.4, (hex(0xff3a2c), 1.0), (2, near));
+    // 바닥에 깔린 연잎과 꽃무늬에 잠기지 않게 조금 띄운다.
+    fx::mark(out, at + Vec3::Y * 0.05, h.size * 2.4, near);
     if h.ticks >= h.wait {
         // 솟았다가 사라지기 직전에 가라앉는다.
         let up = ((h.ticks - h.wait) as f32 / 4.0).min((h.life - h.ticks) as f32 / 5.0).clamp(0.05, 1.0);
@@ -481,7 +481,9 @@ pub fn spear(out: &mut Vec<Instance>, h: &Hazard, at: Vec3) {
             let long = h.way.y * 0.65 * up;
             rig.turned(if i == 3 { GoldSplinter } else { Splinter }, lean * Vec3::Y * long * 0.4 + lean * Vec3::Z * h.size * 0.3, lean, Vec3::new(h.size * 0.8, long, h.size * 0.8), Vec3::splat(0.75));
         }
-        golem::burst(out, at, (h.ticks - h.wait) as f32, 7, (at.x * 7.0 + at.z * 3.0) as i32 as u32);
+        let (age, seed) = ((h.ticks - h.wait) as f32, (at.x * 7.0 + at.z * 3.0) as i32 as u32);
+        golem::burst(out, at, age, 7, seed);
+        fx::burst(out, at + Vec3::Y * 0.05, 2.2, 0xb8c4d0, (seed, age / 40.0));
         fx::sprite(out, at + Vec3::Y * 0.3, 2.6, (hex(golem::GOLD), 0.5 * up), (0, 0.0, 0.0));
     }
 }
