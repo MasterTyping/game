@@ -515,8 +515,8 @@ impl Boss {
 
     pub fn name(&self) -> &'static str {
         match self.kind {
+            Place::Garden => "바람의 정령 팔랑",
             Place::Throne => "무지개 공주 아리",
-            Place::Garden => "바람개비 허수아비 팔랑",
             Place::Clock => "태엽 두꺼비 째깍",
             Place::Crystal => "수정꽃 여왕 반짝",
             Place::Heart | Place::Hub | Place::Rooms | Place::Shop => "원소 도둑",

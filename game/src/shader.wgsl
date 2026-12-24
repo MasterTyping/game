@@ -40,6 +40,8 @@ const RUNNING = 1u;
 const GLAZED = 2u;
 // PLAIN의 form. 꽃이 핀 나무.
 const BLOSSOM = 3u;
+const CLEAR = 4u;
+const EYES = 5u;
 const PLATE = 4u;
 const SPRITE = 19u;
 const FIN = 20u;
@@ -1321,7 +1323,12 @@ fn fs(in: Varying) -> @location(0) vec4f {
         case PLAIN: {
             if (in.layer == 0u) {
                 shine = metal(base);
-                base = painted(base, o, normal, view);
+                if (in.form == CLEAR) {
+                    // 흰 깃과 얼굴이 붓질의 보랏빛에 물들지 않게 맑게 칠한다.
+                    base *= 1.25 * mix(vec3f(0.74, 0.86, 1.0), vec3f(1.06, 1.05, 1.02), smoothstep(-0.8, 0.5, normal.y));
+                } else {
+                    base = painted(base, o, normal, view);
+                }
             } else {
                 if (in.form == BLOSSOM) {
                     // 잎의 초록만 분홍 꽃으로 바꾸고 줄기는 그대로 둔다.
@@ -1374,7 +1381,10 @@ fn fs(in: Varying) -> @location(0) vec4f {
         color *= 1.0 + shine * mix(-0.30, 0.35, smoothstep(-0.25, 0.45, mirror.y));
     }
     var cover = in.color.a;
-    if (in.material == ENERGY) {
+    if (in.material == PLAIN && in.form == EYES) {
+        // 색을 그대로 내보내야 흰자와 반짝임이 얼굴 그늘에 회색으로 죽지 않는다. 어두운 방에서는 조금만 낮춘다.
+        color = max(in.color.rgb, vec3f(0.0)) * select(1.0, 0.75, scene.sun.w > 0.0);
+    } else if (in.material == ENERGY) {
         color = energy(in, normal, view);
     } else if (in.material == SPIRIT) {
         color = spirit(in, base, o, normal, view, sun);
