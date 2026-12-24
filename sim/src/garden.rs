@@ -85,7 +85,7 @@ pub fn door(w: &World, n: usize, side: usize) -> (&'static str, &'static str) {
         3 => ("긴 풀밭의 뒷문", "안에서 종을 울리면 열린다"),
         5 => ("산울타리 미로의 뒷문", "안에서 종을 울리면 열린다"),
         7 => ("바람 풍차의 뒷문", "안에서 종을 울리면 열린다"),
-        0 => ("쌍둥이 나선 나무", "둥근 문 너머에서 바람을 되찾아야 열린다"),
+        0 => ("쌍둥이 나선 나무", "돌문 너머에서 바람을 되찾아야 열린다"),
         2 => ("긴 풀밭", "나선 나무의 종을 울려야 열린다"),
         4 => ("산울타리 미로", "긴 풀밭에서 변신을 배워야 열린다"),
         6 => ("바람 풍차", "긴 풀밭에서 변신을 배워야 열린다"),
@@ -100,7 +100,7 @@ pub fn door(w: &World, n: usize, side: usize) -> (&'static str, &'static str) {
 pub(crate) fn goal(w: &World) -> Option<&'static str> {
     let on = |group| w.level.group_on(group, w.tick);
     Some(match w.room()? {
-        0 if !w.can(Skill::DoubleJump) => "둥근 문으로 들어가자",
+        0 if !w.can(Skill::DoubleJump) => "돌문으로 들어가자",
         0 if !on(TREE) => "나선 나무로 가자",
         0 if !on(MEADOW) => "긴 풀밭으로 가자",
         0 if !on(HALVES) => "반쪽 열쇠 둘을 찾자",

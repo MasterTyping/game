@@ -17,7 +17,8 @@ use crate::anim::{Animator, Cast, FILM, FILM_RISE, RING};
 use crate::critters::Critters;
 use crate::forms::{Body, Form};
 use crate::puppet::{Puppet, Stage, Troupe};
-use crate::render::{BLAZE, BOARD, BUBBLE, CLIFF, CRYSTAL, FACET, ENERGY, GLOW, GRASS, Instance, LUCENT, PILLAR, PLAIN, RUNE, SKY, SPRITE, STONE, TERRAIN, WHOLE};
+use crate::outside;
+use crate::render::{BLAZE, BOARD, BUBBLE, CRYSTAL, ENERGY, FACET, GLOW, GRASS, Instance, LUCENT, PILLAR, PLAIN, RUNE, SKY, Sky, SPRITE, STONE, TERRAIN, WHOLE};
 use crate::shapes::Shape::{self, *};
 
 pub(crate) const WHITE: u32 = 0xfff8ea;
@@ -144,6 +145,15 @@ fn only(out: &mut Vec<Instance>, level: &Level, room: Option<usize>) {
     out.retain(|i| i.material == SKY || (west - 1.5..east + 1.5).contains(&i.model.w_axis.x));
 }
 
+/// 층마다 바뀌는 방 바깥의 날씨.
+pub fn sky(level: &Level, calm: bool) -> Sky {
+    match level.floor.as_ref().map(|f| f.place) {
+        Some(Place::Heart) => if calm { Sky::Hush } else { Sky::Violet },
+        Some(Place::Throne) => Sky::Dawn,
+        _ => Sky::Evening,
+    }
+}
+
 /// 움직이지 않는 배경. 레벨이나 `room`이 바뀔 때만 만든다.
 pub fn scenery(level: &Level, room: Option<usize>) -> Vec<Instance> {
     let mut out = vec![];
@@ -154,19 +164,8 @@ pub fn scenery(level: &Level, room: Option<usize>) -> Vec<Instance> {
         random(seed)
     };
     for b in level.blocks.iter().filter(|b| matches!(b.look, Look::Floor | Look::Slope)) {
-        let mut rig = Rig { material: CLIFF, ..Rig::new(&mut out, b.center, b.rot) };
+        let mut rig = Rig::new(&mut out, b.center, b.rot);
         let length = b.half.z * 2.0;
-        // 섬처럼 보이도록 바닥 밑에 거꾸로 선 바위를 단다.
-        let roots = (length / 9.0).ceil();
-        for i in 0..roots as u32 {
-            let z = -b.half.z + length * (i as f32 + 0.5) / roots;
-            let width = b.half.x * (1.3 + next() * 0.4);
-            let drop = 3.0 + b.half.x * (0.5 + next() * 0.7);
-            let rock = Vec3::splat(0.75 + next() * 0.25);
-            let flip = Quat::from_rotation_x(PI) * Quat::from_rotation_y(next() * TAU);
-            let size = Vec3::new(width, drop, (length / roots).max(width * 0.6));
-            rig.turned(Cone, Vec3::new(0.0, -b.half.y - drop / 2.0 + 0.1, z), flip, size, rock);
-        }
         // 달리는 길을 가리지 않게 가장자리에만 심는다.
         rig.material = GRASS;
         let green = level.floor.as_ref().is_none_or(|f| theme(f.place).green);
@@ -217,17 +216,7 @@ pub fn scenery(level: &Level, room: Option<usize>) -> Vec<Instance> {
     }
     dressing::dress(&mut out, level, room);
     only(&mut out, level, room);
-    // 멀리 떠 있는 섬. 발판으로 착각하지 않게 길에서 떨어뜨리고 낮춘다.
-    for i in 0..(level.length() / 16.0) as u32 {
-        let s = i as f32 * 16.0;
-        let side = if i % 2 == 0 { -1.0 } else { 1.0 };
-        let out_way = level.dir(s).cross(Vec3::Y) * side * (30.0 + next() * 45.0);
-        islet(&mut out, level.at(s) + out_way - Vec3::Y * (4.0 + next() * 16.0), 5.0 + next() * 7.0, next() * TAU);
-        // 구름은 하늘이 그린다. 섬의 자리가 바뀌지 않게 구름이 쓰던 난수 여섯 개는 건너뛴다.
-        for _ in 0..6 {
-            next();
-        }
-    }
+    outside::surround(&mut out, level, room);
     out
 }
 
@@ -523,43 +512,54 @@ pub(crate) fn guidepost(out: &mut Vec<Instance>, at: Vec3, rot: Quat, size: f32)
     lucent(out, Guidepost, at, rot, Vec3::splat(size));
 }
 
-/// 닫힌 문. 칠한 문짝과 봉인의 보석이 문의 색이고, 문틀의 글자는 식어 있다.
-fn sealed(out: &mut Vec<Instance>, foot: Vec3, turn: Quat, color: Vec3) {
+/// 돌문틀과 두 문짝. `angle`만큼 앞으로 열린다. 문틀의 원점은 바닥에서 1.95 위다.
+fn gateway(out: &mut Vec<Instance>, foot: Vec3, turn: Quat, angle: f32) -> Vec3 {
     let at = foot + Vec3::Y * 1.95;
     prop(out, Portal, at, turn, 1.0);
     let mut rig = Rig::new(out, at, turn);
-    // 어두운 참나무를 문의 색으로 칠한다. 소용돌이가 없어 열린 문과 헷갈리지 않는다.
-    rig.turned(DoorLeaves, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::splat(0.5) + color * 2.6);
-    rig.material = GLOW;
-    rig.turned(Runes, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, color * 0.55);
-    rig.material = CRYSTAL;
-    rig.turned(Gem, Vec3::Z * 0.1, Quat::IDENTITY, Vec3::splat(1.35), color);
+    for side in [-1.0, 1.0] {
+        rig.turned(DoorLeaf, Vec3::new(side * 1.2, 0.0, 0.10), Quat::from_rotation_y(side * angle), Vec3::new(-side, 1.0, 1.0), Vec3::ONE);
+    }
+    at
 }
 
-fn portal(out: &mut Vec<Instance>, foot: Vec3, turn: Quat, color: Vec3, time: f32) {
-    let at = foot + Vec3::Y * 1.95;
-    prop(out, Portal, at, turn, 1.0);
-    out.push(instance(Runes, at, turn, Vec3::ONE, color.extend(1.0), GLOW));
-    fx::vortex(out, at, turn, 2.95, color);
+/// 잠긴 문. 빗장과 사슬을 걸고 문의 색으로 봉인한다. 문틀의 글자는 식어 있고 빛이 새지 않아 멀리서도 열린 문과 다르다.
+fn sealed(out: &mut Vec<Instance>, foot: Vec3, turn: Quat, color: Vec3) {
+    let at = gateway(out, foot, turn, 0.0);
+    prop(out, DoorSeal, at, turn, 1.0);
+    let mut rig = Rig::new(out, at, turn);
+    rig.material = GLOW;
+    rig.turned(Runes, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, color * 0.30);
+    rig.material = CRYSTAL;
+    rig.turned(Gem, Vec3::Z * 0.18, Quat::IDENTITY, Vec3::ONE, color);
+}
+
+/// 지날 수 있는 문. 조금 열려 빛이 새고, 사람이 다가오면 활짝 열린다.
+fn doorway(out: &mut Vec<Instance>, world: &World, foot: Vec3, turn: Quat, color: Vec3, time: f32, t: f32) {
+    let far = world.players.iter().flatten().map(|p| p.prev_pos.lerp(p.pos, t).distance(foot + Vec3::Y * RADIUS)).fold(f32::INFINITY, f32::min);
+    let open = 1.0 - sim::camera::smooth(((far - 2.6) / 3.4).clamp(0.0, 1.0));
+    let at = gateway(out, foot, turn, 0.72 + 0.94 * open);
+    out.push(instance(Runes, at, turn, Vec3::ONE, (color * 1.9).extend(1.0), GLOW));
+    fx::hall(out, at + turn * Vec3::Z * -0.10, turn, color);
+    // 문턱을 넘어 바닥에 번지는 빛과, 그 빛에 떠도는 먼지.
     let front = turn * Vec3::Z;
-    fx::floor(out, foot + front * 1.3 + Vec3::Y * 0.09, 3.6, (color, 0.55), (3, 0.0));
-    // 문 앞을 떠돌다 빨려 드는 빛.
-    for i in 0..8 {
-        let life = (time * 0.35 + i as f32 / 8.0).fract();
-        let around = Quat::from_axis_angle(front, i as f32 * 2.4 + life * 2.6) * (turn * Vec3::X);
-        let spot = at + around * (1.7 - 1.3 * life) + front * (0.9 - 0.85 * life);
-        fx::sprite(out, spot, 0.30 - 0.12 * life, (color, (life * PI).sin()), (1, 0.0, 0.0));
+    fx::sprite(out, foot + front * 0.5 + Vec3::Y * 1.5, 4.6 + 1.0 * open, (color, 0.62 + 0.10 * open), (0, 0.0, 0.0));
+    for i in 0..5 {
+        let life = (time * 0.16 + i as f32 / 5.0).fract();
+        let side = (i as f32 * 2.4 + time * 0.4).sin() * (0.25 + 0.6 * open);
+        let spot = foot + turn * Vec3::new(side, 0.5 + (i * 7 % 5) as f32 * 0.42 + life * 0.3, 0.2 + life * 1.5);
+        fx::sprite(out, spot, 0.13, (color, (life * PI).sin() * 0.8), (1, 0.0, 0.0));
     }
 }
 
 /// 방과 방을 잇는 문. 스위치로 여는 문은 스위치와 같은 색이다.
-fn passages(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
+fn passages(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t: f32) {
     for door in &floor.passages {
         let color = door.group.map_or(hex(0x7fe9f5), group_color);
         for (at, way) in door.ends {
             let (foot, turn) = (at - way * 0.8, facing(-way));
             if world.passable(door) {
-                portal(out, foot, turn, color, time);
+                doorway(out, world, foot, turn, color, time, t);
             } else {
                 sealed(out, foot, turn, color);
             }
@@ -576,7 +576,10 @@ fn nets(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
         for n in 0..(count.x * count.y) as u32 {
             let cell = (Vec2::new((n % count.x as u32) as f32, (n / count.x as u32) as f32) + 0.5) * wide / count;
             let middle = Vec3::new(net.low.x + cell.x, net.top, net.low.y + cell.y);
-            if !world.players.iter().flatten().any(|p| (p.pos - middle).with_y(0.0).length() < 32.0) {
+            // 사람 곁에서만 보인다. 카메라 앞까지 채우면 잎이 화면을 가린다.
+            let far = world.players.iter().flatten().map(|p| (p.pos - middle).with_y(0.0).length()).fold(f32::INFINITY, f32::min);
+            let near = ((14.0 - far) / 6.0).min(1.0);
+            if near <= 0.0 {
                 continue;
             }
             let mut rig = Rig::new(out, middle, Quat::IDENTITY);
@@ -1075,7 +1078,7 @@ fn friends(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, troupe: &Troupe, worl
 }
 
 /// 동전, 열쇠, 상점, 바람기둥처럼 상태에 따라 바뀌는 것.
-fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
+fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t: f32) {
     let spin = Quat::from_rotation_y(time * 2.5);
     let coin = |out: &mut Vec<Instance>, at: Vec3, size: f32| lucent(out, Coin, at, spin, Vec3::splat(size / 0.7));
     for &at in &floor.coins {
@@ -1178,14 +1181,14 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
     }
     // 보스를 이겨야 열리는 출구
     if !matches!(floor.place, Place::Hub | Place::Shop) && floor.last.is_none() && floor.boss.as_ref().is_none_or(|b| b.hp <= 0.0) {
-        portal(out, world.level.at(world.level.length() - 1.0), Quat::IDENTITY, hex(0xfff2a0), time);
+        doorway(out, world, world.level.at(world.level.length() - 1.0), Quat::IDENTITY, hex(0xfff2a0), time, t);
     }
     for door in floor.doors.iter().filter(|d| world.level.shown(d)) {
         let open = door.to.open(&world.party);
         let color = if door.to == Place::Shop { 0xf2b632 } else if open { theme(door.to).cloths[1] } else { 0x3a3548 };
         let foot = door.pos - Vec3::Z * 0.8;
         if open {
-            portal(out, foot, Quat::IDENTITY, hex(color), time);
+            doorway(out, world, foot, Quat::IDENTITY, hex(color), time, t);
         } else {
             // 아직 갈 수 없는 문의 보석은 빛깔이 없다.
             sealed(out, foot, Quat::IDENTITY, hex(color));
@@ -1223,10 +1226,9 @@ fn hints(out: &mut Vec<Instance>, world: &World, lens: bool, time: f32) {
 fn camp(out: &mut Vec<Instance>, level: &Level) {
     let s = 25.0;
     let right = level.dir(s).cross(Vec3::Y);
-    let mut rig = Rig { material: CLIFF, ..Rig::new(out, level.at(s) + right * 16.0, facing(level.dir(s))) };
-    let size = Vec3::new(7.5, 6.0, 7.5);
-    rig.turned(Cone, Vec3::NEG_Y * 3.3, Quat::from_rotation_x(PI), size, Vec3::ONE);
-    rig.material = TERRAIN;
+    let at = level.at(s) + right * 16.0;
+    outside::belly(out, at - Vec3::Y * 0.6, Vec3::new(6.2, 5.0, 6.2));
+    let mut rig = Rig { material: TERRAIN, ..Rig::new(out, at, facing(level.dir(s))) };
     rig.turned(Cylinder, Vec3::NEG_Y * 0.4, Quat::IDENTITY, Vec3::new(8.0, 0.8, 8.0), hex(0x8ccf55));
     rig.material = PLAIN;
     let props = [
@@ -1239,22 +1241,6 @@ fn camp(out: &mut Vec<Instance>, level: &Level) {
     ];
     for (shape, [x, z], turn) in props {
         rig.turned(shape, Vec3::new(x, 0.0, z), Quat::from_rotation_y(turn), Vec3::splat(1.4), Vec3::ONE);
-    }
-}
-
-fn islet(out: &mut Vec<Instance>, at: Vec3, size: f32, turn: f32) {
-    let mut rig = Rig { material: CLIFF, ..Rig::new(out, at, Quat::from_rotation_y(turn)) };
-    let flip = Quat::from_rotation_x(PI);
-    rig.turned(Cone, Vec3::NEG_Y * size * 0.5, flip, Vec3::new(size, size, size * 0.9), Vec3::ONE);
-    rig.material = PLAIN;
-    rig.part(Cylinder, [0.0, 0.05, 0.0], [size * 1.06, 0.7, size * 0.96], 0x5f8a48);
-    for (x, z, tall) in [(-0.2, 0.1, 1.0), (0.22, -0.12, 0.75)] {
-        let tall = tall * size * 0.55;
-        let (x, z) = (x * size, z * size);
-        rig.part(Cylinder, [x, tall * 0.2, z], [tall * 0.12, tall * 0.5, tall * 0.12], 0x7a4f36);
-        for (lift, wide) in [(0.5, 0.62), (0.75, 0.5), (0.98, 0.34)] {
-            rig.part(Cone, [x, tall * lift + 0.3, z], [tall * wide, tall * 0.42, tall * wide], 0x3f8f58);
-        }
     }
 }
 
@@ -1279,12 +1265,12 @@ pub fn actors(
     switches(&mut out, world, time);
     puzzles(&mut out, world, t);
     if let Some(floor) = &world.level.floor {
-        treasures(&mut out, world, floor, time);
+        treasures(&mut out, world, floor, time, t);
         friends(&mut out, &mut bones, troupe, world, floor, time);
         gate_dust(&mut out, world);
         prize_sign(&mut out, world, floor, t);
         dangers(&mut out, &mut bones, (troupe, puppet), world, floor, t, time);
-        passages(&mut out, world, floor, time);
+        passages(&mut out, world, floor, time, t);
         nets(&mut out, world, floor, time);
         match floor.place {
             Place::Hub => garden::awake(&mut out, world, time),

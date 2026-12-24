@@ -11,7 +11,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use crate::dressing::gothic;
 use crate::models::{DARK, Rig, Theme, hex, prop as model, random};
 use crate::fx;
-use crate::render::{BRICK, GLOW, Instance, PLAIN, WOOD};
+use crate::render::{BRICK, GLOW, Instance, PLAIN, STONE, WOOD};
 use crate::rooms;
 use crate::shapes::Shape::*;
 
@@ -105,7 +105,9 @@ fn gear(rig: &mut Rig, at: Vec3, turn: Quat, wide: f32, metal: usize) {
 
 /// 로마 숫자를 새긴 시계판. +z를 보고, 지름은 테까지 `wide`의 1.12배다. `at`은 벽에서 0.5m 앞이다.
 fn dial(rig: &mut Rig, at: Vec3, wide: f32) {
-    rig.turned(ClockDial, at - Vec3::Z * 0.5, Quat::IDENTITY, Vec3::new(wide * 0.56, wide * 0.56, 0.55), Vec3::ONE);
+    // 멀리서 보는 큰 시계판 앞에서는 은빛 윤곽의 사람이 묻히므로 판을 어둡게 둔다.
+    let tint = if wide > 20.0 { 0.42 } else { 1.0 };
+    rig.turned(ClockDial, at - Vec3::Z * 0.5, Quat::IDENTITY, Vec3::new(wide * 0.56, wide * 0.56, 0.55), Vec3::splat(tint));
 }
 
 /// 길이가 `long`인 바늘.
@@ -256,6 +258,13 @@ fn towers(rig: &mut Rig) {
         let base = if x > 1010.0 && x < 1330.0 { slope(x) - 14.0 } else { 0.0 };
         rig.material = BRICK;
         rig.part(Box, [x, base + tall / 2.0 - 30.0, z], [6.0, tall + 60.0, 6.0], if i % 2 == 0 { 0xb67a48 } else { 0xc48a54 });
+        // 종탑 옆에서는 밑동까지 드러난다. 돌띠와 창으로 층을 나눈다.
+        for n in 1..if x > 1010.0 { 6 } else { 2 } {
+            let y = base + tall - n as f32 * 7.5;
+            rig.material = STONE;
+            rig.part(Box, [x, y, z], [6.5, 0.6, 6.5], THEME.trim);
+            gothic::window(rig.out, Vec3::new(x, y - 3.4, z + 3.0), Quat::IDENTITY, [1.5, 2.8], 0xd2c4bc, (n % 3 != 0).then(|| hex(0xa8501e)));
+        }
         rig.material = PLAIN;
         gothic::band(rig.out, Vec3::new(x - 3.2, base + tall + 0.2, z + 3.0), Vec3::new(x + 3.2, base + tall + 0.2, z + 3.0), Quat::IDENTITY, 0xd2c4bc);
         gothic::roof(rig.out, Vec3::new(x, base + tall + 0.2, z), 8.4, 6.4, 0xffffff);
@@ -263,7 +272,6 @@ fn towers(rig: &mut Rig) {
         dial(rig, face, 4.0);
         hand(rig, DialHour, face, 1.0 + i as f32, 1.2);
         hand(rig, DialMinute, face + Vec3::Z * 0.1, i as f32 * 2.3, 1.76);
-        gothic::window(rig.out, face - Vec3::new(0.0, 5.2, 0.5), Quat::IDENTITY, [1.5, 2.6], 0xd2c4bc, Some(hex(0xd8762a) * 0.8));
     }
 }
 

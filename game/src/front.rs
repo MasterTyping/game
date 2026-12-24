@@ -142,17 +142,17 @@ const PALE: u32 = 0xe6edf6;
 const NAVY: u32 = 0x030812;
 
 /// 낱말의 첫 글자만 주황으로 쓴다.
-fn heading(ui: &mut Ui, text: &str, middle: Vec2, size: f32) {
+pub(crate) fn heading(ui: &mut Ui, text: &str, middle: Vec2, size: f32, shown: f32) {
     let start = middle - Vec2::X * ui.width(text, size) / 2.0;
     for (far, alpha) in [(0.09, 0.45), (0.05, 0.9)] {
         for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0), (0.0, 1.8)] {
-            ui.text(text, start + Vec2::new(x, y) * size * far, size, rgba(NAVY, alpha), Align::Left);
+            ui.text(text, start + Vec2::new(x, y) * size * far, size, rgba(NAVY, alpha * shown), Align::Left);
         }
     }
     let mut x = 0.0;
     let mut first = true;
     for c in text.chars() {
-        x += ui.text(&c.to_string(), start + Vec2::X * x, size, rgba(if first { ORANGE } else { YELLOW }, 1.0), Align::Left);
+        x += ui.text(&c.to_string(), start + Vec2::X * x, size, rgba(if first { ORANGE } else { YELLOW }, shown), Align::Left);
         first = c == ' ';
     }
 }
@@ -162,13 +162,13 @@ pub fn draw(ui: &mut Ui, menu: &Menu, settings: &Settings, saved: bool, sure: bo
     let k = fit(ui.size);
     let wide = beside(ui.size);
     let middle = if wide { COLUMN / 2.0 * k + 22.0 * k } else { ui.size.x / 2.0 };
-    heading(ui, TITLE, Vec2::new(middle, 38.0 * k), 72.0 * k);
+    heading(ui, TITLE, Vec2::new(middle, 38.0 * k), 72.0 * k, 1.0);
     let head = match menu.page {
         Page::Main => SUBTITLE,
         Page::Common => "설정",
         Page::Graphics => "그래픽",
     };
-    heading(ui, head, Vec2::new(middle, 142.0 * k), 30.0 * k);
+    heading(ui, head, Vec2::new(middle, 142.0 * k), 30.0 * k, 1.0);
 
     let rows = menu.rows(saved);
     let step = 44.0;
