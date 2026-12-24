@@ -34,7 +34,7 @@ const WINDOW: usize = 8;
 const UP: usize = 9;
 
 pub(crate) fn level() -> Level {
-    let mut l = Level::rooms(&SPANS, SPANS[1][1]);
+    let mut l = Level::rooms(Place::Rooms, &SPANS, SPANS[1][1]);
     terraces(&mut l);
     well(&mut l);
     let v = Vec3::new;
@@ -46,7 +46,7 @@ pub(crate) fn level() -> Level {
 
 /// 정원으로 돌아가는 문.
 pub(crate) fn way_back() -> Door {
-    Door { to: Place::Garden, pos: Vec3::new(12.0, 0.0, -4.6) }
+    Door { to: Place::Garden, pos: Vec3::new(12.0, 0.0, -4.6), hidden: None }
 }
 
 /// 1번 방: 층층 화단. 북쪽을 보고 동쪽으로 달린 뒤, 위 단으로 되돌아온다.
@@ -275,16 +275,16 @@ fn well(l: &mut Level) {
 }
 
 /// 쏘는 종.
-fn bell(group: usize, pos: Vec3, hold: Option<u32>) -> Switch {
+pub(crate) fn bell(group: usize, pos: Vec3, hold: Option<u32>) -> Switch {
     Switch { kind: SwitchKind::Target, group, pos, solo_pos: pos, on_until: 0, hold, order: None }
 }
 
-fn plate(l: &mut Level, group: usize, pos: Vec3, hold: Option<u32>) {
+pub(crate) fn plate(l: &mut Level, group: usize, pos: Vec3, hold: Option<u32>) {
     l.switches.push(Switch { kind: SwitchKind::Plate, ..bell(group, pos, hold) });
 }
 
 /// 같은 번호의 스위치가 켜지면 상자를 `by`만큼 옮긴다.
-fn slide(l: &mut Level, group: usize, block: usize, by: Vec3, latch: bool) {
+pub(crate) fn slide(l: &mut Level, group: usize, block: usize, by: Vec3, latch: bool) {
     let closed = l.blocks[block].center;
     l.gates.push(Gate { group, block, closed, open: closed + by, t: 0.0, latch, from: 0.0, to: 0.0, lane: 0.0 });
 }
@@ -309,7 +309,7 @@ pub(crate) const ENTER: &[Line] = &[
 ];
 
 /// 두 사람의 버튼을 나란히 보여 준다. 혼자면 하나만 보인다.
-fn sign(l: &mut Level, lesson: Lesson, at: Vec3) {
+pub(crate) fn sign(l: &mut Level, lesson: Lesson, at: Vec3) {
     for (player, x) in [(0, -2.7), (1, 2.7)] {
         l.signs.push(Sign { lesson, player, pos: at + Vec3::X * x, across: Vec3::X });
     }
@@ -338,39 +338,43 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
     if way_on && p.ground.is_some() && (i == 0 || w.solo()) {
         return Input { special: !p.held.special, ..Default::default() };
     }
-    let bot = Bot { w, i, p, lane: if w.solo() { 0.0 } else { i as f32 * 2.0 - 1.0 } };
+    let bot = Bot::new(w, i, p);
     if floor.room(p.pos) == 0 { bot.terraces(up) } else { bot.well(up) }
 }
 
-struct Bot<'a> {
-    w: &'a World,
-    i: usize,
-    p: &'a Player,
+pub(crate) struct Bot<'a> {
+    pub(crate) w: &'a World,
+    pub(crate) i: usize,
+    pub(crate) p: &'a Player,
     /// 둘이면 서로 비켜서 다닌다. 혼자면 0이다.
-    lane: f32,
+    pub(crate) lane: f32,
 }
 
-impl Bot<'_> {
-    fn on(&self, group: usize) -> bool {
+impl<'a> Bot<'a> {
+    pub(crate) fn new(w: &'a World, i: usize, p: &'a Player) -> Self {
+        Self { w, i, p, lane: if w.solo() { 0.0 } else { i as f32 * 2.0 - 1.0 } }
+    }
+
+    pub(crate) fn on(&self, group: usize) -> bool {
         self.w.level.group_on(group, self.w.tick)
     }
 
-    fn feet(&self) -> Vec3 {
+    pub(crate) fn feet(&self) -> Vec3 {
         self.p.pos - Vec3::Y * RADIUS
     }
 
     /// `goal`로 걷는다.
-    fn walk(&self, goal: Vec3) -> Input {
+    pub(crate) fn walk(&self, goal: Vec3) -> Input {
         Input { stick: walk(self.w, self.i, goal), ..Default::default() }
     }
 
     /// 뛰어오르는 동안 버튼을 놓지 않는다.
-    fn hop(&self, now: bool) -> bool {
+    pub(crate) fn hop(&self, now: bool) -> bool {
         if self.p.ground.is_some() { now && !self.p.held.jump } else { self.p.vel.y > 0.0 }
     }
 
     /// `from`에서 `vel`로 `ticks` 동안 가면 위험한 것에 닿는지. `arc`면 뛰어서 간다.
-    fn struck(&self, from: Vec3, vel: Vec3, ticks: [u32; 2], arc: bool) -> bool {
+    pub(crate) fn struck(&self, from: Vec3, vel: Vec3, ticks: [u32; 2], arc: bool) -> bool {
         let floor = self.w.level.floor.as_ref().expect("방 안이다");
         (0..=ticks[1] - ticks[0]).step_by(3).any(|t| {
             let s = t as f32 * DT;
@@ -381,7 +385,7 @@ impl Bot<'_> {
     }
 
     /// 낮은 것과 틈을 뛰어넘고 위험한 것을 기다리며 `goal`로 간다.
-    fn go(&self, x: f32, y: f32, z: f32) -> Input {
+    pub(crate) fn go(&self, x: f32, y: f32, z: f32) -> Input {
         let (level, p) = (&self.w.level, self.p);
         let goal = Vec3::new(x, y, z);
         let way = (goal - p.pos).with_y(0.0);
@@ -413,7 +417,7 @@ impl Bot<'_> {
     }
 
     /// `edge`의 `z`에서 `goal` 쪽으로 힘껏 달려 뛴다. 앞의 `room`보다 달릴 자리가 모자라면 물러선다.
-    fn leap(&self, [edge, z, room]: [f32; 3], goal: Vec3) -> Input {
+    pub(crate) fn leap(&self, [edge, z, room]: [f32; 3], goal: Vec3) -> Input {
         let p = self.p;
         let dir = Vec3::X * (goal.x - edge).signum();
         let left = (Vec3::X * edge - p.pos).dot(dir);
@@ -434,28 +438,30 @@ impl Bot<'_> {
     }
 
     /// 두 거친 면 사이를 오른다. 처음에는 `first` 쪽으로 뛴다.
-    fn climb(&self, first: f32) -> Input {
+    pub(crate) fn climb(&self, first: f32) -> Input {
         let p = self.p;
         let way = if p.vel.x.abs() > 0.5 { p.vel.x.signum() } else { p.wall.map_or(first, |(n, _)| n.x) };
         // 바로 위를 지나는 것이 있으면 벽에 붙어 미끄러지며 기다린다.
         let wait = self.struck(p.pos, Vec3::new(way * 6.0, 6.0, 0.0), [0, 24], false) && !self.struck(p.pos, Vec3::NEG_Y * 3.0, [0, 24], false);
         let jump = if p.wall.is_some() || p.ground.is_some() { !p.held.jump && !wait } else { p.vel.y > 0.0 };
         let stick = p.wall.filter(|_| wait).map_or(way, |(n, _)| -n.x);
-        Input { stick: Vec2::X * stick, jump, ..Default::default() }
+        // 스틱을 기울인 채 구역을 넘으면 위쪽이 아직 예전 방향이다.
+        let camera = self.w.cameras[self.i];
+        Input { stick: Vec2::new(camera.right().x, camera.heading.x) * stick, jump, ..Default::default() }
     }
 
     /// x의 두 값 사이에 잠든 공.
-    fn ball(&self, [west, east]: [f32; 2]) -> Option<Vec3> {
+    pub(crate) fn ball(&self, [west, east]: [f32; 2]) -> Option<Vec3> {
         let here = |at: &Vec3| (west..east).contains(&at.x) && (at.y - self.p.pos.y).abs() < 8.0;
         self.w.level.enemies.iter().filter(|e| e.ball.is_some()).map(|e| e.pos).find(here)
     }
 
-    fn on_ball(&self, p: &Player) -> bool {
+    pub(crate) fn on_ball(&self, p: &Player) -> bool {
         p.ground.is_some() && self.w.level.enemies.iter().any(|e| e.ball.as_ref().is_some_and(|b| self.w.level.blocks[b.block].holds(p.pos)))
     }
 
     /// `stand`에 서서 x의 두 값 사이에 있는 적을 재운다.
-    fn wrap(&self, stand: Vec3, [west, east]: [f32; 2]) -> Input {
+    pub(crate) fn wrap(&self, stand: Vec3, [west, east]: [f32; 2]) -> Input {
         let p = self.p;
         let Some(e) = self.w.level.enemies.iter().find(|e| e.alive && (west..east).contains(&e.pos.x) && (e.pos.y - p.pos.y).abs() < 6.0) else {
             return self.go(stand.x, stand.y, stand.z);
@@ -469,7 +475,7 @@ impl Bot<'_> {
     }
 
     /// 공 위로 뛰어오른다.
-    fn mount(&self, ball: Vec3) -> Input {
+    pub(crate) fn mount(&self, ball: Vec3) -> Input {
         let p = self.p;
         let way = (ball - p.pos).with_y(0.0);
         let above = p.pos.y > ball.y + BALL_RADIUS + RADIUS || way.length() > 1.6;
@@ -482,7 +488,7 @@ impl Bot<'_> {
     }
 
     /// 공의 뒤로 돌아가 `dir`로 민다.
-    fn push(&self, ball: Vec3, dir: Vec3) -> Input {
+    pub(crate) fn push(&self, ball: Vec3, dir: Vec3) -> Input {
         let to = (self.p.pos - ball).with_y(0.0);
         let aside = to - dir * to.dot(dir);
         // 공과 겹쳐 있으면 공이 밀리지 않으므로 먼저 물러선다.
@@ -497,7 +503,7 @@ impl Bot<'_> {
     }
 
     /// 공에 함께 올라타 `end`까지 굴러가서 뛰어내린다. 공은 `shore`를 넘기 전에 탄다. `lane`은 달릴 z.
-    fn ride(&self, nest: [f32; 2], stand: Vec3, [shore, end]: [f32; 2], lane: f32) -> Input {
+    pub(crate) fn ride(&self, nest: [f32; 2], stand: Vec3, [shore, end]: [f32; 2], lane: f32) -> Input {
         let p = self.p;
         let dir = Vec3::X * (end - shore).signum();
         let past = |x: f32| (p.pos - Vec3::X * x).dot(dir) > 0.0;
@@ -520,7 +526,7 @@ impl Bot<'_> {
     }
 
     /// 이 일을 맡은 사람인지. 둘이 같은 곳에 있으면 1P가 한다.
-    fn lead(&self, [west, east]: [f32; 2]) -> bool {
+    pub(crate) fn lead(&self, [west, east]: [f32; 2]) -> bool {
         self.i == 0 || !self.w.players[0].as_ref().is_some_and(|m| (west..east).contains(&m.pos.x) && (m.pos.y - self.p.pos.y).abs() < 6.0)
     }
 
@@ -746,9 +752,10 @@ fn z_near(p: Vec3, x: f32, z: f32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::garden::TREE;
     use crate::rpg::{Event, Skill};
     use crate::castle::{Place, WALL_HEIGHT};
-    use crate::{Choice, DASH_COOLDOWN, FADE_TICKS, KICK_LOCK, NOTICE_TICKS, Player};
+    use crate::{Choice, DASH_COOLDOWN, KICK_LOCK, NOTICE_TICKS, Player};
 
     /// 능력마다 규칙을 시험하는 옛 방 셋.
     /// 방마다 서쪽과 동쪽 끝, 그리고 남북 끝.
@@ -765,7 +772,7 @@ mod tests {
     const DEEP: [f32; 2] = [-7.0, 7.0];
 
     fn yard() -> Level {
-        let mut l = Level::rooms(&YARD, LAST);
+        let mut l = Level::rooms(Place::Rooms, &YARD, LAST);
         let v = Vec3::new;
         let [first, maze, high] = YARD;
         // 카메라가 서는 쪽은 낮은 울타리만 둔다.
@@ -1067,7 +1074,7 @@ mod tests {
 
     /// 문 하나로 이어진 두 방. 발판은 0번 스위치다.
     fn doors(skill: Option<Skill>, group: Option<usize>) -> Level {
-        let mut l = Level::rooms(&[[0.0, 40.0], [82.0, 120.0]], 118.0);
+        let mut l = Level::rooms(Place::Rooms, &[[0.0, 40.0], [82.0, 120.0]], 118.0);
         l.chamber([0.0, 40.0], DEEP, [3.0; 4]);
         l.chamber([82.0, 120.0], DEEP, [3.0; 4]);
         l.switch(SwitchKind::Plate, 0, Vec3::new(20.0, 0.0, 0.0));
@@ -1093,7 +1100,7 @@ mod tests {
             knock(&mut w, i);
             let tick = w.tick;
             let mut dark = 0.0f32;
-            for t in 1..=FADE_TICKS {
+            for t in 1..=crate::shop::FADE_TICKS {
                 assert!(w.paused(), "{t}");
                 let room = w.room().unwrap();
                 assert!(room == 0 || dark == 1.0, "밝을 때 옮겨졌다");
@@ -1110,7 +1117,7 @@ mod tests {
             assert_eq!((w.falls, w.faints), (0, 0));
             // 같은 문으로 돌아온다.
             knock(&mut w, 1 - i);
-            run(&mut w, FADE_TICKS);
+            run(&mut w, crate::shop::FADE_TICKS);
             assert_eq!(w.room(), Some(0));
         }
     }
@@ -1136,7 +1143,7 @@ mod tests {
         run(&mut w, 200);
         assert!(w.room() == Some(1) && !w.level.group_on(0, w.tick));
         knock(&mut w, 0);
-        run(&mut w, FADE_TICKS);
+        run(&mut w, crate::shop::FADE_TICKS);
         assert_eq!(w.room(), Some(0));
     }
 
@@ -1157,7 +1164,7 @@ mod tests {
             // 그물보다 낮은 땅에서 뛰어올라 지났다가 떨어진다.
             (6.0, 0.0, false, false),
         ] {
-            let mut l = Level::rooms(&[[0.0, 40.0]], 38.0);
+            let mut l = Level::rooms(Place::Rooms, &[[0.0, 40.0]], 38.0);
             l.chamber([0.0, 40.0], DEEP, [3.0; 4]);
             l.wall(Vec3::new(0.0, 0.0, -7.0), Vec3::new(10.0, from, 7.0), Look::Prop);
             if below > 0.0 {
@@ -1214,7 +1221,10 @@ mod tests {
     fn calm_row_shows_only_where_views_change() {
         assert!(world(level(), 1, &[]).rows().contains(&Choice::Calm));
         for place in crate::castle::PLACES {
-            assert!(!World::new(Level::of(place)).rows().contains(&Choice::Calm));
+            // 넓은 층은 방마다 시점이 바뀐다.
+            let level = Level::of(place);
+            let moves = !level.floor.as_ref().unwrap().zones.is_empty();
+            assert_eq!(World::new(level).rows().contains(&Choice::Calm), moves, "{place:?}");
         }
         let mut w = world(yard(), 1, &[]);
         w.menu = Some([w.rows().len() - 1; 2]);
@@ -1417,9 +1427,9 @@ mod tests {
     #[test]
     fn a_door_knocked_on_the_last_tick_does_not_open_in_the_next_run() {
         let mut w = world(level(), 2, &[]);
-        w.fade = Some((0, 0, 1));
+        w.go(crate::shop::Way::Passage(0, 1), Vec3::ZERO);
         w.enter(Place::Rooms);
-        run(&mut w, FADE_TICKS + 5);
+        run(&mut w, crate::shop::FADE_TICKS + 5);
         assert_eq!(w.room(), Some(0));
     }
 
@@ -1527,8 +1537,10 @@ mod tests {
     fn visit(players: &[usize]) -> World {
         let mut w = World::new(Level::of(Place::Garden));
         players.iter().for_each(|&i| w.join(i));
+        // 나무의 종은 이미 울렸다.
+        w.level.switches.iter_mut().filter(|s| s.group == TREE).for_each(|s| s.on_until = u32::MAX);
         let floor = w.level.floor_mut();
-        (floor.key, floor.camp) = (None, Some(2));
+        floor.camp = Some(2);
         floor.coins.truncate(3);
         w.party.purse = 7;
         go_in(&mut w);
@@ -1540,14 +1552,13 @@ mod tests {
         let i = w.players.iter().position(Option::is_some).unwrap();
         put(w, i, door + Vec3::Z);
         w.step([IDLE; 2]);
-        // 켜 둔 스위치의 문을 비추는 장면을 지나 보낸다.
-        run(w, if w.paused() { 200 } else { 0 });
         // 누르고 있어도 한 번만 지난다.
         let press = Input { special: true, ..IDLE };
         let to = w.level.floor.as_ref().unwrap().doors[0].to;
-        for _ in 0..30 {
+        run(w, 1);
+        for t in 0..90 {
             w.step([press; 2]);
-            assert_eq!(w.place(), to);
+            assert!(t < 40 || w.place() == to);
         }
         w.step([IDLE; 2]);
     }
@@ -1578,7 +1589,7 @@ mod tests {
                 let time = w.time();
                 go_in(&mut w);
                 let garden = w.level.floor.as_ref().unwrap();
-                assert!(garden.key.is_none() && garden.camp.is_some() && garden.coins.len() <= 3, "{players:?}");
+                assert!(w.level.group_on(TREE, w.tick) && garden.camp.is_some() && garden.coins.len() <= 3, "{players:?}");
                 let door = garden.doors[0].pos;
                 assert!(w.players.iter().flatten().all(|p| p.pos.distance(door) < 4.0));
                 if saved {
@@ -1598,6 +1609,7 @@ mod tests {
                 w.step([Input { jump: true, ..IDLE }; 2]);
                 w.step([IDLE; 2]);
             }
+            run(&mut w, 60);
             assert_eq!((w.place(), w.party.purse), (Place::Garden, 7));
         }
     }
@@ -1617,18 +1629,18 @@ mod tests {
                 }
             }
             let late = reload(&w, players);
-            assert!(late.place() == Place::Garden && late.level.floor.as_ref().unwrap().key.is_none());
+            assert!(late.place() == Place::Garden && late.level.group_on(TREE, late.tick));
             let party = w.party.clone();
-            (0..crate::LEAVE_TICKS + 5).for_each(|_| w.step([IDLE; 2]));
-            assert!(w.place() == Place::Garden && w.level.floor.as_ref().unwrap().key.is_none());
+            (0..crate::LEAVE_TICKS + 65).for_each(|_| w.step([IDLE; 2]));
+            assert!(w.place() == Place::Garden && w.level.group_on(TREE, w.tick));
             assert!(w.party == party && w.can(Skill::WallKick));
             // 다시 가면 처음부터 하고, 이미 배운 것을 또 배우지 않는다.
             go_in(&mut w);
             assert!(w.place() == Place::Rooms && w.finished.is_none() && !w.level.group_on(ORB, w.tick));
             finish(&mut w, None, 60 * 60);
             assert_eq!(w.party.skills, [Skill::WallKick, Skill::DoubleJump]);
-            (0..crate::LEAVE_TICKS + 5).for_each(|_| w.step([IDLE; 2]));
-            let end = w.tick + 60 * 240;
+            (0..crate::LEAVE_TICKS + 65).for_each(|_| w.step([IDLE; 2]));
+            let end = w.tick + 60 * 900;
             while w.finished.is_none() {
                 assert!(w.tick < end, "{players:?} 정원을 못 끝냈다");
                 w.step([w.bot(0), w.bot(1)]);

@@ -191,6 +191,16 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: Option<(u32, u32)>,
                 rising(out, at - Vec3::Y, 0xbff6ff, run(50.0), (10, 0.9), seed);
             }
             Event::LevelUp => glory(out, at - Vec3::Y * 0.5, GOLD, run(60.0), seed),
+            Event::Secret => {
+                // 벽이 연기가 되어 걷히고 문이 드러난다.
+                for i in 0..14 {
+                    let side = Vec3::new(random(seed + i) - 0.5, random(seed + i + 40) - 0.5, 0.4) * Vec3::new(3.6, 4.0, 1.0);
+                    if let Some(p) = run(40.0) {
+                        puff(out, at + side * (1.0 + p * 0.5), 1.5, hex(0xfff0d8), (seed + i, p));
+                    }
+                }
+                glory(out, at - Vec3::Y * 1.9, 0xffdf8a, run(70.0), seed);
+            }
             Event::Learned(_) => {
                 glory(out, at - Vec3::Y * 0.8, 0xfff0a8, run(80.0), seed);
                 ring(out, at, 7.0, 0xfff0a8, run(36.0));
