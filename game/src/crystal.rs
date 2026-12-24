@@ -10,14 +10,14 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use crate::fx;
 use crate::models::{Rig, Theme, WHITE, hex, random};
 use crate::rooms::dress;
-use crate::render::{CRYSTAL, GLOW, Instance, PLAIN, STONE};
+use crate::render::{BRICK, CRYSTAL, GLOW, Instance, PLAIN, STONE};
 use crate::shapes::Shape::*;
 
 pub const THEME: Theme = Theme {
-    floor: (STONE, 0xb0fff0),
-    wall: (STONE, 0xd2c0ff),
-    hedge: (STONE, 0x4fb8ae),
-    trim: 0xf3d3ff,
+    floor: (STONE, 0x86cabf),
+    wall: (BRICK, 0xd89462),
+    hedge: (STONE, 0x44908c),
+    trim: 0xdab69a,
     cloths: [0x3fc7c0, 0xff4f9a, 0x8f6bff, 0xff8fc0, 0x4cc4e8],
     green: false,
 };

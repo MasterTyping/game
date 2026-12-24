@@ -9,7 +9,7 @@ use sim::level::{Block, Level, Look};
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 use crate::models::{DARK, Rig, Theme, hex, random};
-use crate::render::{GLOW, Instance, PLAIN, STONE, WOOD};
+use crate::render::{BRICK, GLOW, Instance, PLAIN, WOOD};
 use crate::rooms;
 use crate::shapes::Shape::*;
 
@@ -21,10 +21,10 @@ const FACE: u32 = 0xfff1d0;
 const WARN: u32 = 0xff5a3a;
 
 pub const THEME: Theme = Theme {
-    floor: (WOOD, 0xe0ad72),
-    wall: (STONE, 0xd08e62),
-    hedge: (WOOD, 0x9a5f38),
-    trim: 0xd9a441,
+    floor: (WOOD, 0xc48e58),
+    wall: (BRICK, 0xb27548),
+    hedge: (WOOD, 0x7a4a2c),
+    trim: 0xc49c74,
     cloths: [0x2f8f8a, 0xff8a2b, 0x34699a, 0xb8433a, 0x4f8f4a],
     green: false,
 };
@@ -267,11 +267,11 @@ fn towers(rig: &mut Rig) {
         // 종탑의 비탈에서는 내려가는 길을 따라 낮아진다.
         let slope = |x: f32| (48.0 - (x - 1064.0) * 0.22).clamp(0.0, 48.0);
         let base = if x > 1010.0 && x < 1330.0 { slope(x) - 14.0 } else { 0.0 };
-        rig.material = STONE;
-        rig.part(Box, [x, base + tall / 2.0 - 30.0, z], [6.0, tall + 60.0, 6.0], if i % 2 == 0 { 0xb9714c } else { 0xc98d5c });
+        rig.material = BRICK;
+        rig.part(Box, [x, base + tall / 2.0 - 30.0, z], [6.0, tall + 60.0, 6.0], if i % 2 == 0 { 0xb06f46 } else { 0xc0824f });
         rig.material = PLAIN;
         rig.part(Box, [x, base + tall, z], [6.8, 0.7, 6.8], BRASS);
-        rig.part(Cone, [x, base + tall + 3.0, z], [7.6, 5.6, 7.6], if i % 2 == 0 { 0x2f8f8a } else { 0x34699a });
+        rig.part(Cone, [x, base + tall + 3.0, z], [7.6, 5.6, 7.6], if i % 2 == 0 { 0x47707c } else { 0x3c5a6e });
         rig.part(Ball, [x, base + tall + 5.9, z], [0.8; 3], BRASS);
         dial(rig, Vec3::new(x, base + tall - 3.0, z + 3.1), front, 4.2);
         rig.part(Box, [x, base + tall - 2.4, z + 3.3], [0.25, 1.4, 0.1], DARK);
