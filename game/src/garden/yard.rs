@@ -59,7 +59,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
     }
     let ways = &level.floor.as_ref().expect("정원이다").passages;
     for (n, way) in ways.iter().take(9).enumerate().filter(|(n, _)| n % 2 == 0) {
-        crest(out, way.ends[0].0 + Vec3::new(0.0, 4.5, -0.8), n / 2);
+        crest(out, way.ends[0].0 + Vec3::new(0.0, 5.7, -0.8), n / 2);
     }
 }
 

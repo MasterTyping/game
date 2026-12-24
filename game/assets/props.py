@@ -1,474 +1,500 @@
-"""간판, 가격표, 가판대, 리본, 동전, 열쇠, 저장 기둥과 깃발, 이정표, 출구 고리를 만든다.
+"""층마다 함께 쓰는 가구를 만든다. 문틀과 문짝, 안내판, 값패, 가판대, 휘장, 동전, 열쇠, 저장 등불과 깃발, 이정표, 바람구멍, 상점의 물건.
 
-blender --background --factory-startup --python-exit-code 1 --python game/assets/props.py -- \
-    game/assets/props.glb [미리보기.png]
+blender -t 4 --background --factory-startup --python-exit-code 1 --python game/assets/props.py -- \\
+    game/assets/props.glb [미리보기.png] [만들 모형 이름 ...]
 
-Kenney의 UI Pack - Pixel Adventure(CC0) 그림의 윤곽을 입체로 옮겼다. 차가운 쇠 장식은 정원에 맞게 금과 잎으로 바꿨다.
-좌표는 게임과 같다. y가 위이고 앞면이 +z를 본다. 내보내기 직전에만 Blender 좌표로 돌린다.
+모양과 물감은 dressing/kit.py의 것이고, 시작 화면의 성처럼 황토빛 돌, 검은 쇠, 묵은 놋쇠, 기름 먹인 참나무로 짓는다.
+모두 텍스처 한 장을 나눠 쓴다. Runes, Gem, Star는 게임이 문의 색을 입히는 흰 모양이다.
+좌표는 게임과 같다. y가 위이고 앞면이 +z를 본다.
 """
 
-import math
 import sys
+from pathlib import Path
 
-import bmesh
-import bpy
-from mathutils import Matrix, Vector
+sys.path.insert(0, str(Path(__file__).parent / "dressing"))
+from kit import *
 
-bpy.ops.wm.read_factory_settings(use_empty=True)
+STONE = paint("stone", 0x5C3420, 0xB27843, 0xE8B676)
+PALE_STONE = paint("stone", 0x68402A, 0xC48E56, 0xF2CB90)
+SOOT = paint("stone", 0x24161A, 0x583A2A, 0x8E6440)
+SLATE = paint("stone", 0x1C3440, 0x42707C, 0x93BEC2)
+IRON = paint("metal", 0x0E0F14, 0x2B2F36, 0x767D86)
+BRASS = paint("metal", 0x4E2C10, 0xB07E30, 0xF4D68C)
+GOLD = paint("metal", 0x8E5412, 0xE2A630, 0xFFF0AC)
+OAK = paint("wood", 0x24140F, 0x64412A, 0xB08254)
+WEATHERED = paint("wood", 0x5A3E2C, 0xBE9662, 0xF0D8AA)
+PARCHMENT = paint("paper", 0xB08C56, 0xEBD6A6, 0xFFF4D6)
+VELVET = paint("cloth", 0x2C0714, 0x8E1C2C, 0xD4545C)
+LINEN = paint("cloth", 0xA89C90, 0xE0D8CC, 0xFFFFFF)
+WICKER = paint("rope", 0x4A2A14, 0xA87038, 0xE6BC7C)
+LEATHER = paint("cloth", 0x3A0E10, 0x9A2E2A, 0xDE7058)
+CRUST = paint("ceramic", 0x6E3C1C, 0xC08648, 0xF0CC90)
+CREAM = paint("ceramic", 0xC0A890, 0xF0E2CC, 0xFFFFFF)
+VIOLET = paint("glass", 0x3C2468, 0x8C60D0, 0xE8D4FF)
 
-COLORS = {
-    "Bark": 0x7A4A26, "Wood": 0xC98A4B, "Plank": 0xA9703A, "Parchment": 0xFFF0D0, 
-    "Gold": 0xF7BE3B, "Shine": 0xFFE07A, "Bronze": 0xC98A1E, "Red": 0xE2574C, "Fold": 0xCB4842, "Crimson": 0xA83636, "Cream": 0xFFF1CF,
-    "Leaf": 0x6FB23F, "Moss": 0x4C8C37, "Rope": 0xDDB777, "Stone": 0xB9AF9C, "Cloth": 0xFAF8F2, "Emblem": 0x9A978F,
-}
-NAMES = list(COLORS)
-LIMIT = 3000
-made = []
+
+# ---- 모양
+
+def arc(radius, start, end, steps, x=0.0, y=0.0):
+    """도로 적은 각도를 따라가는 점들."""
+    return [(x + radius * math.cos(a), y + radius * math.sin(a)) for a in (math.radians(start + (end - start) * k / steps) for k in range(steps + 1))]
 
 
-def linear(color):
-    return [((color >> s & 0xFF) / 255) ** 2.2 for s in (16, 8, 0)]
+def prism(outline, back, front, bevel=0.015, wear=0.004, axis=0):
+    """xy 윤곽을 z로 두껍게 한 판. 모서리는 한 번만 깎고, axis는 결의 방향이다."""
+    n = len(outline)
+    points = [(x, y, z) for z in (front, back) for x, y in outline]
+    faces = [range(n), range(n, 2 * n)] + [(i, (i + 1) % n, (i + 1) % n + n, i + n) for i in range(n)]
+    return worn(grained(solid(points, faces, bevel, 1), axis), wear)
 
 
-# ---- 도형. 모두 원점에서 만들고, Part.add가 색을 입혀 제자리에 놓는다.
+def voussoir(r0, r1, start, end, back, front, bevel):
+    """활꼴로 자른 홍예돌."""
+    return prism(arc(r1, start, end, 2) + arc(r0, end, start, 2), back, front, bevel)
 
-def solid(points, faces, bevel=0.0):
-    bm = bmesh.new()
-    verts = [bm.verts.new(p) for p in points]
-    for f in faces:
-        bm.faces.new([verts[i] for i in f])
-    # 한 점으로 모인 끝을 합쳐야 법선이 깨지지 않는다.
-    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    if bevel:
-        edges = [e for e in bm.edges if e.calc_face_angle() > math.radians(35)]
-        bmesh.ops.bevel(bm, geom=edges, offset=bevel, segments=1, affect="EDGES", clamp_overlap=True)
+
+def loop(points, radius, sides=6):
+    """xy 평면에서 닫힌 관. 창살의 꽃무늬에 쓴다."""
+    points = [Vector((*p, 0)) for p in points]
+    rings = []
+    for k, p in enumerate(points):
+        way = (points[(k + 1) % len(points)] - points[k - 1]).normalized()
+        side = way.cross(Vector((0, 0, 1)))
+        rings.append([p + (side * math.cos(t) + Vector((0, 0, 1)) * math.sin(t)) * radius for t in (math.tau * n / sides for n in range(sides))])
+    return grained(loft(rings + rings[:1], 0, False))
+
+
+def foil(leaves, far, radius, steps=5, turn=90):
+    """세 잎, 네 잎 무늬의 윤곽. 이웃한 잎과 만나는 자리까지만 돈다."""
+    half = math.pi / leaves
+    out = far * math.cos(half) + math.sqrt(max(0, radius ** 2 - (far * math.sin(half)) ** 2))
+    spread = math.degrees(math.atan2(out * math.sin(half), out * math.cos(half) - far))
+    centers = [(turn + 360 * k / leaves, far * math.cos(math.radians(turn + 360 * k / leaves)), far * math.sin(math.radians(turn + 360 * k / leaves))) for k in range(leaves)]
+    return [p for a, x, y in centers for p in arc(radius, a - spread, a + spread, steps, x, y)[:-1]]
+
+
+def strap(length, wide):
+    """끝이 창 모양 꽃으로 벌어진 쇠띠의 윤곽. +x로 뻗는다."""
+    upper = [(0, wide), (length * 0.66, wide * 0.6), (length * 0.70, wide * 1.7), (length * 0.80, wide * 1.9), (length * 0.82, wide * 0.8), (length * 0.90, wide * 0.9)]
+    return [(x, -y) for x, y in upper] + [(length, 0)] + upper[::-1]
+
+
+def turned(profile, sides=14, bevel=0.0):
+    """z축으로 돌린 (반지름, z) 단면."""
+    bm = lathe(profile, sides, bevel, 0.0)
+    bm.transform(Matrix.Rotation(math.pi / 2, 4, "X"))
     return bm
 
 
-def prism(outline, depth, bevel=0.03):
-    """앞면이 z=0이고 뒤로 depth만큼 두껍다."""
-    n = len(outline)
-    points = [(x, y, z) for z in (0, -depth) for x, y in outline]
-    sides = [(i, (i + 1) % n, (i + 1) % n + n, i + n) for i in range(n)]
-    return solid(points, [range(n), range(n, 2 * n)] + sides, bevel)
+def band(radius, wide, thick, sides=36):
+    """앞을 보는 고리 띠. 안쪽 반지름이 radius, z로 wide만큼이다."""
+    bm = hoop(radius, wide, thick, sides, 0)
+    bm.transform(Matrix.Rotation(math.pi / 2, 4, "X"))
+    return bm
 
 
-def box(w, h, depth, bevel=0.03, cut=0.0):
-    """cut은 모서리를 비스듬히 잘라낸 길이다."""
-    x, y = w / 2, h / 2
-    if not cut:
-        return prism([(-x, -y), (x, -y), (x, y), (-x, y)], depth, bevel)
-    a, b = x - cut, y - cut
-    return prism([(-a, -y), (a, -y), (x, -b), (x, b), (a, y), (-a, y), (-x, b), (-x, -b)], depth, bevel)
+def cut(radius, deep, sides=8):
+    """앞으로 볼록하게 깎은 보석. 뒷면은 z=0이고, 면마다 꺾여 보이게 모서리를 뗀다."""
+    bm = turned([(radius * 0.94, 0), (radius, deep * 0.2), (radius * 0.68, deep * 0.8), (radius * 0.40, deep)], sides)
+    bmesh.ops.split_edges(bm, edges=bm.edges)
+    return bm
 
 
-def loft(rings, closed=False):
-    """점 개수가 같은 고리들을 차례로 잇는다."""
-    n, m = len(rings[0]), len(rings)
-    faces = [(i * n + k, i * n + (k + 1) % n, (i + 1) % m * n + (k + 1) % n, (i + 1) % m * n + k)
-             for i in range(m if closed else m - 1) for k in range(n)]
-    if not closed:
-        faces += [range(n), range((m - 1) * n, m * n)]
-    return solid([p for ring in rings for p in ring], faces)
+def crocket(m, coat, at, tilt, size):
+    """물매를 따라 돋은 말린 잎. +x로 말린다."""
+    m.add(tube([(0, -0.02, 0), (0, 0.07, 0), (0.05, 0.13, 0), (0.12, 0.12, 0), (0.12, 0.06, 0)], [0.045, 0.045, 0.05, 0.045, 0.02], 6, 2), coat, at, tilt, size)
 
 
-def lathe(profile, sides=24):
-    """(반지름, z) 단면을 z축으로 돌린다. 단면은 닫힌 고리다."""
-    turns = [(math.cos(math.tau * i / sides), math.sin(math.tau * i / sides)) for i in range(sides)]
-    return loft([[(r * c, r * s, z) for r, z in profile] for c, s in turns], closed=True)
+def finial(m, coat, at, size):
+    """꼭대기의 꽃봉오리."""
+    m.add(lathe([(0.05, -0.02), (0.05, 0.05), (0.10, 0.08), (0.05, 0.12), (0.05, 0.17), (0.11, 0.24), (0.07, 0.33), (0, 0.44)], 8, 0, 0), coat, at, size=size)
+    for a in range(0, 360, 90):
+        m.add(tube([(0.04, 0.16, 0), (0.12, 0.19, 0), (0.15, 0.26, 0), (0.11, 0.28, 0)], [0.03, 0.035, 0.03, 0.012], 5, 2), coat, at, (0, a, 0), size)
 
 
-def disc(outline, sides=24):
-    """축에 닿는 (반지름, z) 단면. 양 끝은 뚜껑으로 막는다."""
-    turns = [(math.cos(math.tau * i / sides), math.sin(math.tau * i / sides)) for i in range(sides)]
-    return loft([[(r * c, r * s, z) for c, s in turns] for r, z in outline])
+# ---- 문
+
+OPEN = 1.45
+STONES = 20
+HOOD, LEAN = 2.32, 0.32
 
 
-def dome(radius, height, sides=12):
-    return disc([(radius, 0), (radius * 0.9, height * 0.5), (radius * 0.6, height * 0.85), (radius * 0.12, height)], sides)
-
-
-def hoop(inner, outer, front, back, cut):
-    """모서리를 깎은 네모 단면의 고리."""
-    return [(inner, back + cut), (inner, front - cut), (inner + cut, front), (outer - cut, front),
-            (outer, front - cut), (outer, back + cut), (outer - cut, back), (inner + cut, back)]
-
-
-def sweep(path, section, up=(0, 1, 0)):
-    """section(i)의 (up 쪽, 옆쪽) 점들을 path를 따라 늘인다."""
-    path = [Vector(p) for p in path]
-    rings = []
-    for i, p in enumerate(path):
-        along = (path[min(i + 1, len(path) - 1)] - path[max(i - 1, 0)]).normalized()
-        u = Vector(up)
-        u = (u - along * u.dot(along)).normalized()
-        v = along.cross(u)
-        rings.append([p + u * a + v * b for a, b in section(i)])
-    return loft(rings)
-
-
-def leaf(length, width, path=None):
-    """+x로 뻗은 통통한 잎. 가운데 잎맥이 오목하다."""
-    path = path or [(length * t, 0, 0.12 * length * math.sin(math.pi * t)) for t in (0, 0.18, 0.45, 0.76, 1)]
-    wide = [0.1, 0.7, 1, 0.62, 0.02]
-    # 두께를 폭과 함께 줄여야 끝이 뾰족하다.
-    return sweep(path, lambda i: [(a * width / 2 * wide[i], b * width * wide[i]) for a, b in
-                                  ((-1, 0), (-0.5, 0.17), (0, 0.06), (0.5, 0.17), (1, 0), (0, -0.08))])
-
-
-class Part:
-    def __init__(self, name):
-        self.name, self.bm = name, bmesh.new()
-
-    def add(self, bm, color, at=(0, 0, 0), tilt=(0, 0, 0)):
-        """tilt는 x, y, z축 순서로 도는 각도(도)."""
-        turn = Matrix.Identity(4)
-        for angle, axis in zip(tilt, "XYZ"):
-            turn = Matrix.Rotation(math.radians(angle), 4, axis) @ turn
-        bm.transform(Matrix.Translation(at) @ turn)
-        for f in bm.faces:
-            f.material_index = NAMES.index(color)
-        mesh = bpy.data.meshes.new("piece")
-        bm.to_mesh(mesh)
-        self.bm.from_mesh(mesh)
-
-    def sprig(self, at, angle, size, count=3, tilt=(0, 0)):
-        """한 점에서 벌어진 잎 묶음."""
-        for i in range(count):
-            spread = (i - (count - 1) / 2) * 52
-            big = size * (1 if abs(spread) < 30 else 0.8)
-            self.add(leaf(big, big * 0.55), ("Leaf", "Moss")[i % 2], (at[0], at[1], at[2] + 0.012 * (i % 2)), (*tilt, angle + spread))
-
-    def finish(self, turn=None):
-        if turn:
-            self.bm.transform(turn)
-        points = [v.co for v in self.bm.verts]
-        low, high = ([round(f(p[k] for p in points), 3) for k in range(3)] for f in (min, max))
-        self.bm.transform(Matrix.Rotation(math.pi / 2, 4, "X"))
-        mesh = bpy.data.meshes.new(self.name)
-        self.bm.to_mesh(mesh)
-        o = bpy.data.objects.new(self.name, mesh)
-        bpy.context.collection.objects.link(o)
-        for m in MATERIALS:
-            mesh.materials.append(m)
-        bpy.context.view_layer.objects.active = o
-        o.select_set(True)
-        # 깎은 모서리는 둥글게, 넓은 면은 평평하게 보이게 한다.
-        bpy.ops.object.shade_smooth_by_angle(angle=math.radians(50))
-        weighted = o.modifiers.new("Normals", "WEIGHTED_NORMAL")
-        weighted.keep_sharp = True
-        bpy.ops.object.modifier_apply(modifier=weighted.name)
-        bpy.ops.object.material_slot_remove_unused()
-        o.select_set(False)
-        mesh.calc_loop_triangles()
-        count = len(mesh.loop_triangles)
-        print("PART", self.name, count, low, high)
-        assert count < LIMIT, f"{self.name} 삼각형 {count}개"
-        made.append(o)
-
-
-# ---- 부품
-
-def clasp(part, x, y, sx, sy, size, front):
-    """모서리를 감싸는 ㄱ자 금 장식. sx, sy는 바깥쪽 방향이다."""
-    def corner(s, w):
-        points = [(0, 0), (-s, 0), (-s, -w), (-w, -w), (-w, -s), (0, -s)]
-        return [(a * sx, b * sy) for a, b in points]
-    part.add(prism(corner(size, size * 0.42), 0.2 if size > 0.3 else 0.12, size * 0.07), "Gold", (x, y, front))
-    inset = size * 0.12
-    part.add(prism(corner(size * 0.72, size * 0.16), 0.03, 0), "Shine", (x - inset * sx, y - inset * sy, front + 0.012))
-
-
-def board(part, w, h, rim, front, back, size, face=0.0):
-    """양피지를 끼운 나무판. 양피지 앞면은 z=face, 나무틀 앞면은 front."""
-    m = size * 0.12
-    w, h = w - 2 * m, h - 2 * m
-    # 밑판이 양피지를 가리지 않도록 항상 그 뒤에 둔다.
-    base = min(front - 0.05, face - 0.03)
-    part.add(box(w, h, base - back, rim * 0.14, size * 0.45), "Bark", (0, 0, base))
-    # 틀은 나무 네 토막이라 양피지 둘레에 그늘진 홈이 생긴다.
-    e = rim * 0.12
+def portal(m):
+    """원점은 고리의 한가운데고 바닥은 -1.95다. 안쪽 반지름 1.45는 소용돌이의 자리다."""
+    m.add(band(OPEN, 0.34, 0.09, 40), IRON)
+    m.add(rivets([(1.495 * math.cos(a), 1.495 * math.sin(a), 0.168) for a in (math.tau * k / 24 for k in range(24))], 0.028), BRASS)
+    for k in range(STONES):
+        a = 360 * k / STONES
+        # 하나 걸러 한 돌이 앞으로 나와 무늬를 품는다.
+        proud = 0.26 if k % 2 else 0.31
+        m.add(voussoir(1.53, 1.90, a - 8.7, a + 8.7, -0.22, proud, 0.025), (STONE, PALE_STONE)[k % 2 == 0])
     for s in (-1, 1):
-        part.add(box(w - 2 * e - size * 0.7, rim * 0.72, 0.09, rim * 0.12), "Wood", (0, s * (h / 2 - e - rim * 0.36), front))
-        part.add(box(rim * 0.72, h - 2 * e - size * 0.7, 0.09, rim * 0.12), "Wood", (s * (w / 2 - e - rim * 0.36), 0, front))
-    part.add(box(w - 2 * rim * 0.9, h - 2 * rim * 0.9, 0.06, 0.012), "Plank", (0, 0, face - 0.012))
-    part.add(box(w - 2 * rim * 1.12, h - 2 * rim * 1.12, 0.06, 0.012, rim * 0.25), "Parchment", (0, 0, face))
+        # 고리 밑을 네모로 받치는 돌. 바깥 끝은 한 단씩 엇갈린다.
+        for k, (low, high) in enumerate(((-1.74, -1.32), (-1.31, -0.88), (-0.87, -0.44), (-0.43, 0.0))):
+            edge = [(math.sqrt(max(0, 1.90 ** 2 - y * y)), y) for y in (high, (low + high) / 2, low)]
+            out = 1.98 + 0.05 * (k % 2)
+            m.add(prism([(s * x, y) for x, y in [(out, low), (out, high)] + edge][::s], -0.22, 0.20, 0.02), (STONE, PALE_STONE)[k % 2])
+        m.add(box(1.86, 0.13, 0.72, 0.02, 0.006), STONE, (s * 1.30, -1.95, 0.05))
+        m.add(box(1.72, 0.10, 0.60, 0.03, 0.005), PALE_STONE, (s * 1.27, -1.83, 0.05))
+        m.add(lathe([(0.15, -1.74), (0.15, -1.68), (0.105, -1.62), (0.13, -1.58), (0.085, -1.54), (0.085, -0.98), (0.11, -0.95), (0.11, -0.90), (0.085, -0.87), (0.085, -0.22), (0.12, -0.19), (0.10, -0.15), (0.17, -0.03), (0.17, 0.04)], 10), PALE_STONE, (s * 2.02, 0, 0.23))
+        end = math.degrees(math.acos(LEAN / HOOD))
+        for k in range(7):
+            a, b = end * k / 7 + 0.3, end * (k + 1) / 7 - 0.3
+            outline = arc(HOOD + 0.17, a, b, 2, -LEAN) + arc(HOOD, b, a, 2, -LEAN)
+            m.add(prism([(s * x, y + 0.03) for x, y in outline][::s], -0.18, 0.36 - 0.05 * (k % 2), 0.025), (PALE_STONE, STONE)[k % 2])
+            if k:
+                t = math.radians(end * k / 7)
+                crocket(m, STONE, (s * (HOOD + 0.15) * math.cos(t) - s * LEAN, (HOOD + 0.15) * math.sin(t) + 0.03, 0.10), (0, 90 + s * 90, s * (math.degrees(t) - 90)), (1.15, 1.15, 1.5))
+    # 고리와 뾰족한 홍예 사이의 판과 그 가운데의 네 잎 무늬.
+    end = math.degrees(math.acos(LEAN / HOOD))
+    right = arc(HOOD + 0.05, 14, end, 8, -LEAN)
+    m.add(prism(right + [(-x, y) for x, y in right[::-1]][1:] + arc(1.86, 164, 16, 16), -0.14, 0.12, 0, 0), SOOT)
+    m.add(loop(foil(4, 0.085, 0.085, 4, 45), 0.028), PALE_STONE, (0, 2.06, 0.15))
+    for s in (-1, 1):
+        m.add(loop(foil(3, 0.05, 0.052, 4, 90 - s * 32), 0.018), PALE_STONE, (s * 0.72, 1.88, 0.13))
+    finial(m, PALE_STONE, (0, 2.42, 0.08), 0.8)
+    # 문 앞의 둥근 디딤돌.
+    m.add(lathe([(1.2, 0), (1.2, 0.04), (1.17, 0.06), (0, 0.06)], 28, 0, 0), STONE, (0, -1.95, 0.8))
+    m.add(hoop(1.0, 0.012, 0.05, 28, 0), IRON, (0, -1.886, 0.8))
+    m.add(hoop(0.62, 0.012, 0.04, 24, 0), IRON, (0, -1.886, 0.8))
+
+
+GLYPHS = [
+    [((-1, -1), (0, 1)), ((0, 1), (1, -1)), ((-0.5, 0), (0.5, 0))], [((0, -1), (0, 1)), ((0, 0.2), (1, 1)), ((0, 0.2), (-1, 1))],
+    [((-1, 0), (0, 1)), ((0, 1), (1, 0)), ((1, 0), (0, -1)), ((0, -1), (-1, 0))], [((-1, 1), (1, 1)), ((1, 1), (-1, -1)), ((-1, -1), (1, -1))],
+    [((-0.7, -1), (-0.7, 1)), ((-0.7, 1), (0.8, 0.2)), ((0.8, 0.2), (-0.7, -0.2))],
+]
+
+
+def runes(m):
+    """문틀에 새긴 글자, 꼭대기의 보석, 디딤돌의 상감. 문과 같은 자리에 놓는다."""
+    white = PARCHMENT
+    for k in range(0, STONES, 2):
+        turn = 360 * k / STONES
+        if turn == 270:
+            continue
+        t = math.radians(turn)
+        spin = Matrix.Rotation(t - math.pi / 2, 4, "Z")
+        for (ax, ay), (bx, by) in GLYPHS[k // 2 % len(GLYPHS)]:
+            a, b = Vector((ax * 0.10, ay * 0.115, 0)), Vector((bx * 0.10, by * 0.115, 0))
+            long = (b - a).length / 2 + 0.015
+            bar = prism([(-long, -0.018), (long, -0.018), (long, 0.018), (-long, 0.018)], 0, 0.05, 0, 0)
+            bar.transform(Matrix.Translation((1.715 * math.cos(t), 1.715 * math.sin(t), 0.28)) @ spin @ Matrix.Translation((a + b) / 2) @ Matrix.Rotation(math.atan2(b.y - a.y, b.x - a.x), 4, "Z"))
+            m.add(bar, white)
+    m.add(cut(0.085, 0.09), white, (0, 2.06, 0.13))
+    m.add(hoop(0.76, 0.012, 0.09, 32, 0), white, (0, -1.886, 0.8))
+    for k in range(8):
+        a = math.tau * k / 8
+        m.add(lathe([(0.12, 0), (0.09, 0.012)], 4, 0, 0, squash=0.45), white, (0.4 * math.cos(a), -1.89, 0.8 + 0.4 * math.sin(a)), (0, -360 * k / 8, 0))
+
+
+def door_leaves(m):
+    """닫힌 문짝. 쇠띠를 두른 참나무에 사슬을 걸고, 가운데의 봉인에는 게임이 Gem을 박는다."""
+    edges = [0.012, 0.39, 0.76, 1.12, 1.47]
+    for s in (-1, 1):
+        for a, b in zip(edges, edges[1:]):
+            xs = [a, (a + b) / 2, b - 0.012]
+            rim = [(x, math.sqrt(1.475 ** 2 - x * x)) for x in xs]
+            m.add(prism([(s * x, y) for x, y in rim + [(x, -y) for x, y in rim[::-1]]][::-s], -0.07, 0.05 + random.uniform(-0.012, 0.012), 0.014, 0.006, 1), OAK)
+        for y in (-0.78, 0.78):
+            wide = math.sqrt(1.47 ** 2 - y * y) - 0.03
+            m.add(prism([(s * (wide - x), v + y) for x, v in strap(wide - 0.12, 0.085)][::-s], 0.03, 0.095, 0.012, 0.002), IRON)
+            m.add(rivets([(s * (wide - x), y, 0.094) for x in (0.10, 0.30, 0.50)], 0.034), BRASS)
+        for y in (-1, 1):
+            m.add(chain([(s * 1.05, y * 1.02, 0.16), (s * 0.34, y * 0.33, 0.17)], 0.19, 0.026, 5), IRON)
+    m.add(prism(foil(4, 0.33, 0.24, 6, 0), 0.04, 0.12, 0.02, 0.002), IRON)
+    m.add(rivets([(0.42 * x, 0.42 * y, 0.12) for x, y in ((1, 0), (-1, 0), (0, 1), (0, -1))], 0.04), BRASS)
+    m.add(band(0.335, 0.12, 0.075, 28), BRASS, (0, 0, 0.13))
+
+
+def gem(m):
+    m.add(cut(0.345, 0.24), PARCHMENT)
+
+
+def star(m):
+    rim = [(r * math.cos(math.radians(90 + 36 * k)), r * math.sin(math.radians(90 + 36 * k)), 0) for k in range(10) for r in [0.5 if k % 2 == 0 else 0.22]]
+    m.add(solid(rim + [(0, 0, 0.16), (0, 0, -0.16)], [(k, (k + 1) % 10, c) for k in range(10) for c in (10, 11)]), PARCHMENT)
+
+
+# ---- 판
+
+def torn(w, h, bite=0.03, steps=(16, 8)):
+    """가장자리가 해진 양피지의 윤곽."""
+    x, y = w / 2, h / 2
+    sides = [((-x, -y), (x, -y), steps[0]), ((x, -y), (x, y), steps[1]), ((x, y), (-x, y), steps[0]), ((-x, y), (-x, -y), steps[1])]
+    return [(a[0] + (b[0] - a[0]) * k / n + random.uniform(-bite, bite), a[1] + (b[1] - a[1]) * k / n + random.uniform(-bite, bite)) for a, b, n in sides for k in range(n)]
+
+
+def panel(m, w, h, rim, face, front, back, sheet=PARCHMENT):
+    """참나무 틀에 끼운 양피지. 양피지 앞면은 z=face, 틀의 앞면은 front다."""
+    m.add(prism([(-w / 2 + 0.03, 0.03 - h / 2), (w / 2 - 0.03, 0.03 - h / 2), (w / 2 - 0.03, h / 2 - 0.03), (0.03 - w / 2, h / 2 - 0.03)], back, face - 0.03, 0, 0), OAK)
+    m.add(prism(torn(w - 2.1 * rim, h - 2.1 * rim, rim * 0.10), face - 0.03, face, 0, 0), sheet)
+    for s in (-1, 1):
+        m.add(plank(w - rim * 1.2, rim, front - back, rim * 0.16, rim * 0.03, 8), OAK, (-w / 2 + rim * 0.6, s * (h - rim) / 2 - rim / 2, (front + back) / 2), (0, 0, 0), (1, rim / (front - back), (front - back) / rim))
+        side = box(rim, h, front - back, rim * 0.16, rim * 0.03, 4, 1)
+        m.add(side, OAK, (s * (w - rim) / 2, -h / 2, (front + back) / 2))
+
+
+def corner(m, x, y, sx, sy, size, front):
+    """귀퉁이를 감싼 쇠. 두 갈래의 끝이 꽃으로 벌어진다."""
+    w = size * 0.15
+    for turn in (0, 1):
+        outline = strap(size, w)
+        outline = [(-sx * a, -sy * (b + w)) if turn == 0 else (-sx * (b + w), -sy * a) for a, b in outline]
+        if sx * sy * (1 if turn == 0 else -1) < 0:
+            outline.reverse()
+        m.add(prism([(x + a, y + b) for a, b in outline], front - 0.03, front + 0.03, 0.01, 0.001), IRON)
+    m.add(rivets([(x - sx * a, y - sy * b, front + 0.03) for a, b in ((w, w), (size * 0.5, w), (w, size * 0.5))], size * 0.055), BRASS)
+
+
+def sign_board(m):
+    """앞면이 +z를 보고, 원점은 양피지 한가운데다. 쇠막대에 사슬로 매달렸다."""
+    panel(m, 5.5, 2.6, 0.24, 0, 0.09, -0.13)
     for sx in (-1, 1):
         for sy in (-1, 1):
-            clasp(part, sx * (w / 2 + m), sy * (h / 2 + m), sx, sy, size, front + 0.03)
-    # 그림의 나뭇결 흠집.
-    for x, y, s in ((-0.22, 1, 0.5), (-0.13, 1, 0.25), (0.27, 1, 0.35), (0.12, -1, 0.5), (-0.3, -1, 0.3)):
-        part.add(box(rim * s * 1.6, rim * 0.09, 0.02, 0), "Plank", (x * w, y * (h / 2 - e - rim * (0.3 + 0.2 * s)), front + 0.004))
+            corner(m, sx * 2.79, sy * 1.34, sx, sy, 0.62, 0.10)
+        m.add(chain([(sx * 1.9, 1.40, -0.02), (sx * 1.9, 1.95, -0.02)], 0.19, 0.03, 6), IRON)
+        m.add(prism([(sx * 1.9 + x, y) for x, y in ((-0.12, 1.02), (0.12, 1.02), (0.12, 1.34), (0.05, 1.42), (-0.05, 1.42), (-0.12, 1.34))], -0.15, 0.115, 0.015, 0.002), IRON)
+        m.add(rivets([(sx * 1.9, 1.12, 0.115), (sx * 1.9, 1.27, 0.115)], 0.032), BRASS)
+        # 막대 끝의 소용돌이
+        m.add(tube([(sx * 2.15, 1.98, -0.02), (sx * 2.5, 1.98, -0.02), (sx * 2.72, 1.88, -0.02), (sx * 2.70, 1.70, -0.02), (sx * 2.54, 1.68, -0.02), (sx * 2.52, 1.80, -0.02)], [0.045, 0.045, 0.04, 0.035, 0.03, 0.022], 7, 4), IRON)
+        m.add(lathe([(0.05, 0), (0.09, 0.04), (0.05, 0.08)], 10, 0, 0), BRASS, (sx * 2.15, 1.98, -0.02), (0, 0, 90))
+    m.add(tube([(-2.2, 1.98, -0.02), (2.2, 1.98, -0.02)], 0.045, 8, 1), IRON)
+    # 틀 위에 새긴 뾰족한 머리 장식
+    m.add(prism([(-0.55, 1.28), (0.55, 1.28), (0.42, 1.40), (0.20, 1.50), (0, 1.74), (-0.20, 1.50), (-0.42, 1.40)], -0.10, 0.07, 0.02, 0.003), OAK)
+    m.add(loop(foil(3, 0.055, 0.058, 4), 0.02), BRASS, (0, 1.46, 0.08))
 
 
-def rope(part, x, bottom, length, radius):
-    """꼬인 밧줄. 세 가닥 단면을 돌리며 올린다."""
-    steps = 14
-    def twist(i):
-        return [(radius * (1 if k % 2 else 0.68) * math.cos(a), radius * (1 if k % 2 else 0.68) * math.sin(a))
-                for k in range(6) for a in [math.tau * k / 6 + i * 0.42]]
-    part.add(sweep([(x, bottom + length * i / steps, 0) for i in range(steps + 1)], twist, (1, 0, 0)), "Rope", (0, 0, -0.03))
+def price_tag(m):
+    """앞뒤가 같은 판과 그것을 꿰뚫은 말뚝. 가판대 뒤나 바닥에 박는다."""
+    m.add(prism([(-0.90, -0.42), (0.90, -0.42), (0.90, 0.42), (-0.90, 0.42)], -0.025, 0.025, 0, 0), OAK)
+    for turn in (0, 180):
+        m.add(prism(torn(1.68, 0.76, 0.012, (12, 6)), 0.02, 0.035, 0, 0), PARCHMENT, tilt=(0, turn, 0))
+        m.add(rivets([(x, y, 0.05) for x in (-0.86, 0.86) for y in (-0.39, 0.39)], 0.03), BRASS, tilt=(0, turn, 0))
+    for s in (-1, 1):
+        m.add(plank(1.86, 0.10, 0.10, 0.015, 0.003, 6), IRON, (-0.93, s * 0.425 - 0.05, 0))
+        m.add(box(0.10, 0.94, 0.10, 0.015, 0.003, 3, 1), IRON, (s * 0.90, -0.47, 0))
+    m.add(lathe([(0.02, -1.55), (0.06, -1.38), (0.055, -0.5), (0.075, -0.49), (0.075, -0.42)], 8, 0.0, 0.003), OAK)
+    m.add(prism([(-0.26, 0.45), (0.26, 0.45), (0.12, 0.54), (0, 0.72), (-0.12, 0.54)], -0.045, 0.045, 0.012, 0.001), IRON)
 
 
-def sign_board():
-    p = Part("SignBoard")
-    board(p, 5.6, 2.7, 0.27, 0.07, -0.15, 0.55)
-    for x in (-1.9, 1.9):
-        rope(p, x, 1.2, 0.85, 0.09)
-        p.add(lathe(hoop(0.07, 0.15, 0.05, -0.05, 0.025), 10), "Gold", (x, 1.4, -0.03), (90, 0, 0))
-        # 밧줄이 판을 감싸 쥔 자리.
-        p.add(box(0.24, 0.36, 0.27, 0.05), "Gold", (x, 1.17, 0.11))
-        p.add(dome(0.06, 0.04, 10), "Shine", (x, 1.17, 0.105))
-    p.sprig((-2.42, 1.1, 0.1), 35, 0.42)
-    p.sprig((2.42, -1.1, 0.1), 215, 0.42)
-    p.finish()
+def banner(m):
+    """상점의 휘장. 앞면의 한가운데가 원점이고 천은 그 뒤로 접힌다."""
+    sheet = cloth(5.0, 1.36, 7, 0.035, (42, 4), 0.02)
+    m.add(sheet, VELVET, (0, 0.66, -0.06))
+    for y in (-0.55, 0.50):
+        m.add(tube([(x, y, -0.015) for x in (-2.46, 0, 2.46)], 0.022, 6, 6), BRASS)
+    for k in range(24):
+        x = -2.41 + k * 4.82 / 23
+        m.add(lathe([(0.012, 0), (0.035, 0.02), (0.022, 0.10), (0.035, 0.12), (0.0, 0.15)], 6, 0, 0), BRASS, (x, -0.83, -0.05))
+    m.add(tube([(-2.75, 0.74, -0.06), (2.75, 0.74, -0.06)], 0.05, 9, 1), IRON)
+    for s in (-1, 1):
+        m.add(lathe([(0.05, 0), (0.10, 0.03), (0.05, 0.08), (0.12, 0.18), (0.07, 0.30), (0, 0.42)], 8, 0, 0), BRASS, (s * 2.72, 0.74, -0.06), (0, 0, -90 * s))
+        m.add(prism(foil(4, 0.11, 0.11, 5, 0), -0.03, 0.0, 0.008, 0), BRASS, (s * 2.05, -0.02, 0))
+    for k in range(9):
+        m.add(hoop(0.052, 0.10, 0.02, 10, 0), BRASS, (-2.4 + 0.6 * k, 0.74, -0.06), (0, 0, 90))
 
 
-def price_tag():
-    p = Part("PriceTag")
-    board(p, 1.9, 0.95, 0.13, 0.045, -0.08, 0.25)
-    p.sprig((0.78, 0.36, 0.08), 150, 0.2, 2)
-    p.finish()
-
-
-def stand():
-    p = Part("Stand")
-    # 상판은 눕힌 간판이다. 물건이 놓이는 천이 가장 높다.
-    top = Part("top")
-    board(top, 1.7, 1.7, 0.2, -0.045, -0.17, 0.36, 0.0)
-    top.bm.transform(Matrix.Translation((0, 0.35, 0)) @ Matrix.Rotation(-math.pi / 2, 4, "X"))
-    mesh = bpy.data.meshes.new("piece")
-    top.bm.to_mesh(mesh)
-    p.bm.from_mesh(mesh)
+def stand(m):
+    """물건을 놓는 면이 0.35, 바닥이 -0.5다."""
+    m.add(box(1.7, 0.12, 1.7, 0.03, 0.005), OAK, (0, 0.21, 0))
+    m.add(box(1.56, 0.10, 1.56, 0.03, 0.004), OAK, (0, 0.12, 0))
+    m.add(box(1.24, 0.03, 1.24, 0.012, 0.003, 6), VELVET, (0, 0.325, 0))
     for sx in (-1, 1):
         for sz in (-1, 1):
-            p.add(box(0.2, 0.62, 0.2, 0.035), "Wood", (sx * 0.62, -0.13, sz * 0.62 + 0.1))
-            p.add(box(0.27, 0.14, 0.27, 0.035), "Bark", (sx * 0.62, -0.43, sz * 0.62 + 0.135))
-    p.add(box(1.2, 0.12, 1.2, 0.03), "Plank", (0, -0.25, 0.6))
-    scallop = [(-0.18, 0.12), (-0.18, -0.06), (-0.13, -0.15), (-0.05, -0.19), (0.05, -0.19), (0.13, -0.15), (0.18, -0.06), (0.18, 0.12)]
-    for side in range(4):
-        a = math.radians(side * 90)
-        for i in range(4):
-            x = (i - 1.5) * 0.37
-            at = (x * math.cos(a) + 0.79 * math.sin(a), 0.1, -x * math.sin(a) + 0.79 * math.cos(a))
-            p.add(prism(scallop, 0.05, 0), ("Red", "Cream")[(i + side) % 2], at, (0, side * 90, 0))
-    p.finish()
+            m.add(box(0.24, 0.14, 0.24, 0.03, 0.004), OAK, (sx * 0.64, -0.5, sz * 0.64))
+            m.add(lathe([(0.09, -0.36), (0.11, -0.32), (0.07, -0.28), (0.07, -0.02), (0.10, 0.02), (0.10, 0.13)], 10), OAK, (sx * 0.64, 0, sz * 0.64))
+            m.add(hoop(0.072, 0.05, 0.018, 10, 0), BRASS, (sx * 0.64, -0.15, sz * 0.64))
+    m.add(box(1.3, 0.07, 1.3, 0.02, 0.004), OAK, (0, -0.42, 0))
+    for turn in range(0, 360, 90):
+        a = math.radians(turn)
+        front = lambda x, y, z=0.70: (x * math.cos(a) + z * math.sin(a), y, -x * math.sin(a) + z * math.cos(a))
+        # 다리 사이의 뾰족한 홍예 둘
+        for s in (-1, 1):
+            curve_ = [(-0.25, -0.36), (-0.25, -0.12), (-0.17, 0.0), (0, 0.10), (0.17, 0.0), (0.25, -0.12), (0.25, -0.36)]
+            m.add(tube([(x, y, 0) for x, y in curve_], 0.032, 6, 2), OAK, front(s * 0.27, 0), (0, turn, 0))
+        # 앞섶에 드리운 벨벳과 술
+        m.add(prism([(-0.62, 0.36), (-0.62, 0.10), (-0.31, -0.02), (0, 0.10), (0.31, -0.02), (0.62, 0.10), (0.62, 0.36)][::-1], 0, 0.025, 0, 0), VELVET, front(0, 0, 0.855), (0, turn, 0))
+        m.add(tube([(-0.62, 0.10, 0), (-0.31, -0.02, 0), (0, 0.10, 0), (0.31, -0.02, 0), (0.62, 0.10, 0)], 0.018, 5, 1), BRASS, front(0, 0, 0.88), (0, turn, 0))
+        m.add(box(1.26, 0.022, 0.26, 0.004, 0), VELVET, front(0, 0.331, 0.74), (0, turn, 0))
+        for x in (-0.31, 0.31):
+            m.add(lathe([(0.03, -0.13), (0.018, -0.04), (0.032, -0.02), (0.0, 0.02)], 7, 0, 0), BRASS, front(x, -0.02, 0.875))
 
 
-def banner():
-    p = Part("Banner")
-    bend = lambda x: 0.022 * x * x
+# ---- 줍는 것
 
-    def ribbon(x0, x1, z, half, thick, color, lift=0.0, cut=0.03):
-        steps = 12 if x0 == -x1 else 4
-        path = [(x, bend(x) + lift - 0.1, z - thick / 2) for i in range(steps + 1) for x in [x0 + (x1 - x0) * i / steps]]
-        t = thick / 2
-        shape = [(-half, -t + cut), (-half, t - cut), (-half + cut, t), (half - cut, t), (half, t - cut), (half, -t + cut), (half - cut, -t), (cut - half, -t)] if cut else [(-half, -t), (-half, t), (half, t), (half, -t)]
-        p.add(sweep(path, lambda i: shape), color)
-
-    ribbon(-2.05, 2.05, 0, 0.62, 0.14, "Red")
-    for y in (-0.47, 0.47):
-        ribbon(-2.05, 2.05, 0.012, 0.028, 0.03, "Cream", y, 0)
-    for s in (-1, 1):
-        # 바깥으로 갈수록 한 겹씩 뒤로 접히고 조금씩 올라간다.
-        ribbon(s * 1.75, s * 2.75, -0.13, 0.62, 0.12, "Fold", 0.1)
-        ribbon(s * 2.55, s * 3.41, -0.24, 0.62, 0.12, "Red", 0.2)
-        for y in (-0.47, 0.47):
-            ribbon(s * 2.05, s * 2.75, -0.118, 0.028, 0.03, "Cream", y + 0.1, 0)
-            ribbon(s * 2.75, s * 3.25, -0.228, 0.028, 0.03, "Cream", y + 0.2, 0)
-        p.add(box(0.056, 0.98, 0.03, 0.008), "Cream", (s * 3.24, bend(3.24) + 0.1, -0.228), (0, 0, s * 8))
-        # 접힌 안쪽은 그늘진 색이다.
-        for x, z, lift, size in ((2.05, -0.1, 0.1, 0.3), (2.75, -0.2, 0.2, 0.3)):
-            low = bend(x) + lift - 0.72
-            p.add(prism([(0, 0), (-s * size, 0), (0, -0.13)][::s], 0.1, 0.015), "Crimson", (s * x, low + 0.03, z))
-        p.add(prism([(-0.42, 0.05), (0.42, 0.13), (0.2, -0.1), (0.05, -0.24), (-0.12, -0.14)] if s > 0 else
-                    [(-0.42, 0.13), (0.42, 0.05), (0.12, -0.14), (-0.05, -0.24), (-0.2, -0.1)], 0.1, 0.02),
-              "Crimson", (s * 3.02, bend(3.02) - 0.56, -0.3))
-        p.sprig((s * 2.08, bend(2) + 0.5, 0.02), 90 - s * 60, 0.34)
-        p.add(dome(0.1, 0.08), "Gold", (s * 2.08, bend(2) + 0.5, 0.03))
-    # 가운데 천의 앞면 한가운데가 원점이다.
-    p.finish(Matrix.Translation((0, 0.1, 0)))
+def coin(m):
+    m.add(band(0.285, 0.13, 0.065, 28), GOLD)
+    m.add(turned([(0.29, -0.038), (0.29, 0.038)], 28), GOLD)
+    # 돌면서 뒷면도 보이므로 성탑을 양쪽에 새긴다.
+    tower = [(-0.10, -0.19), (0.10, -0.19), (0.10, -0.15), (0.075, -0.13), (0.075, 0.06), (0.115, 0.09), (0.115, 0.20), (0.055, 0.20), (0.055, 0.15), (0.03, 0.15), (0.03, 0.20),
+             (-0.03, 0.20), (-0.03, 0.15), (-0.055, 0.15), (-0.055, 0.20), (-0.115, 0.20), (-0.115, 0.09), (-0.075, 0.06), (-0.075, -0.13), (-0.10, -0.15)]
+    m.add(prism(tower, -0.068, 0.068, 0.008, 0), GOLD)
 
 
-def coin():
-    p = Part("Coin")
-    p.add(lathe(hoop(0.255, 0.35, 0.07, -0.07, 0.025), 24), "Gold")
-    p.add(disc([(0.27, -0.04), (0.27, 0.04)], 24), "Bronze")
-    # 겹친 동그라미는 과녁 같아서 HUD 동전처럼 세로 막대를 새긴다. 돌면서 뒷면도 보이므로 양쪽으로 뚫고 나온다.
-    p.add(box(0.13, 0.32, 0.14, 0.018), "Shine", (0, 0, 0.07))
-    p.finish()
+def key(m):
+    """전체 높이가 1.6이고 가운데가 원점이다."""
+    m.add(loop(foil(4, 0.17, 0.17, 6, 0), 0.055, 8), GOLD, (0, 0.45, 0))
+    m.add(band(0.085, 0.09, 0.05, 14), GOLD, (0, 0.45, 0))
+    for turn in (0, 180):
+        m.add(cut(0.09, 0.075), VELVET, (0, 0.45, 0), (0, turn, 0))
+    for x, y in ((-0.36, 0.45), (0.36, 0.45), (0, 0.79)):
+        m.add(lathe([(0.02, -0.05), (0.055, 0), (0.02, 0.05)], 8, 0, 0), GOLD, (x * 0.94, y * 0.98, 0))
+    m.add(lathe([(0.03, -0.80), (0.075, -0.77), (0.075, -0.72), (0.05, -0.69), (0.05, -0.02), (0.085, 0.0), (0.085, 0.03), (0.055, 0.05), (0.11, 0.09), (0.06, 0.14)], 12, 0, 0), GOLD)
+    m.add(hoop(0.05, 0.05, 0.035, 12, 0), GOLD, (0, -0.24, 0))
+    bit = [(0.03, -0.70), (0.33, -0.70), (0.33, -0.58), (0.23, -0.58), (0.23, -0.51), (0.35, -0.51), (0.35, -0.38), (0.20, -0.38), (0.20, -0.32), (0.03, -0.32)]
+    m.add(prism(bit, -0.045, 0.045, 0.012, 0), GOLD)
 
 
-def key():
-    p = Part("Key")
-    bow = 0.43
-    p.add(lathe(hoop(0.2, 0.31, 0.075, -0.075, 0.03), 22), "Gold", (0, bow, 0))
-    for x, y in ((-0.33, bow), (0.33, bow), (0, bow + 0.3)):
-        p.add(lathe(hoop(0.035, 0.1, 0.055, -0.055, 0.025), 10), "Gold", (x * 0.92, y - (0.03 if x == 0 else 0), 0))
-    # 고리 안의 네 잎이 정원 열쇠임을 알린다.
-    for a in (45, 135, 225, 315):
-        for turn in (0, 180):
-            p.add(leaf(0.19, 0.12), "Leaf", (0, bow, 0.01 if turn == 0 else -0.01), (0, turn, a))
-    p.add(disc([(0.02, -0.06), (0.06, -0.035), (0.075, 0), (0.06, 0.035), (0.02, 0.06)], 14), "Shine", (0, bow, 0))
-    for a in range(4):
-        t = math.radians(a * 90)
-        p.add(box(0.17, 0.035, 0.04, 0.008), "Bronze", (0.13 * math.cos(t), bow + 0.13 * math.sin(t), 0.02), (0, 0, a * 90))
-    stem = [(0.05, -0.8), (0.075, -0.77), (0.075, -0.72), (0.055, -0.69), (0.055, -0.02), (0.1, 0.0), (0.1, 0.05), (0.07, 0.07), (0.12, 0.1), (0.1, 0.15)]
-    p.add(disc(stem, 14), "Gold", tilt=(-90, 0, 0))
-    p.add(disc([(0.085, -0.14), (0.1, -0.12), (0.1, -0.09), (0.085, -0.07)], 14), "Shine", tilt=(-90, 0, 0))
-    bit = [(0, -0.7), (0.3, -0.7), (0.3, -0.6), (0.2, -0.6), (0.2, -0.53), (0.33, -0.53), (0.33, -0.42), (0.18, -0.42), (0.18, -0.34), (0, -0.34)]
-    p.add(prism(bit, 0.09, 0.018), "Gold", (0, 0, 0.045))
-    # 전체 높이를 1.6으로 맞추고 가운데를 원점에 둔다.
-    ys = [v.co.y for v in p.bm.verts]
-    scale = 1.6 / (max(ys) - min(ys))
-    p.finish(Matrix.Scale(scale, 4) @ Matrix.Translation((0, -(max(ys) + min(ys)) / 2, 0)))
+# ---- 길가의 것
+
+def save_post(m):
+    """원점은 바닥이고, 유리구슬이 놓이는 자리는 높이 1.88, 반지름은 0.36이다."""
+    m.add(hexed([(0.50, 0), (0.50, 0.10), (0.46, 0.13), (0.40, 0.14), (0.40, 0.24), (0.30, 0.31), (0.22, 0.34)], 8, 0.012), STONE)
+    m.add(hexed([(0.15, 0.32), (0.15, 0.46), (0.11, 0.52), (0.11, 1.10), (0.16, 1.18), (0.18, 1.24)], 8, 0.01), PALE_STONE)
+    for y in (0.56, 1.04):
+        m.add(hoop(0.112, 0.06, 0.028, 12, 0), IRON, (0, y, 0))
+    # 구슬을 받친 쇠 접시와 네 살, 앞뒤와 옆이 뾰족하게 트인 등집
+    m.add(lathe([(0.10, 1.22), (0.20, 1.26), (0.40, 1.36), (0.47, 1.40), (0.47, 1.45), (0.41, 1.47), (0.22, 1.42), (0, 1.40)], 16, 0, 0), IRON)
+    m.add(hoop(0.455, 0.035, 0.03, 16, 0), BRASS, (0, 1.43, 0))
+    m.add(lathe([(0.16, 1.42), (0.22, 1.49), (0.24, 1.58), (0.20, 1.56), (0, 1.54)], 14, 0, 0), BRASS)
+    for k in range(4):
+        a = math.radians(45 + 90 * k)
+        x, z = 0.43 * math.cos(a), 0.43 * math.sin(a)
+        m.add(tube([(x, 1.44, z), (x * 1.02, 1.9, z * 1.02), (x, 2.36, z)], 0.026, 6, 2), IRON)
+        m.add(lathe([(0.02, 0), (0.045, 0.03), (0.02, 0.06)], 7, 0, 0), BRASS, (x * 1.02, 1.87, z * 1.02))
+        b = math.radians(135 + 90 * k)
+        x2, z2 = 0.43 * math.cos(b), 0.43 * math.sin(b)
+        mid = ((x + x2) * 0.66, (z + z2) * 0.66)
+        m.add(tube([(x, 2.10, z), (x * 0.8 + x2 * 0.24, 2.25, z * 0.8 + z2 * 0.24), (mid[0] * 0.9, 2.37, mid[1] * 0.9), (x2 * 0.8 + x * 0.24, 2.25, z2 * 0.8 + z * 0.24), (x2, 2.10, z2)], 0.02, 5, 2), IRON)
+    m.add(hexed([(0.50, 2.34), (0.50, 2.39), (0.44, 2.42)], 8, 0.0, 0), IRON)
+    m.add(hexed([(0.47, 2.41), (0.30, 2.53), (0.16, 2.70), (0.05, 2.92)], 8, 0.0, 0.004), SLATE)
+    for k in range(8):
+        a = math.radians(22.5 + 45 * k)
+        k8 = 1 / math.cos(math.pi / 8)
+        m.add(tube([(r * k8 * math.cos(a), y, r * k8 * math.sin(a)) for r, y in ((0.47, 2.42), (0.30, 2.54), (0.16, 2.71), (0.05, 2.93))], 0.016, 5, 1), IRON)
+    finial(m, BRASS, (0, 2.90, 0), 0.62)
+    # 깃발을 매는 쇠고리
+    for y in (0.50, 1.10):
+        m.add(tube([(0.08, y, 0), (0.17, y, 0)], 0.022, 6, 1), IRON)
+    m.add(tube([(0.165, 0.42, 0), (0.165, 1.20, 0)], 0.018, 6, 1), IRON)
 
 
-def ring_frame(p, center, inner, outer, depth, grip, sides):
-    """나무 고리와 네 방향의 금 집게. 안쪽은 비워 둔다."""
-    x, y, z = center
-    band = outer - inner
-    p.add(lathe(hoop(inner + band * 0.35, outer, depth * 0.4, -depth * 0.5, band * 0.16), sides), "Bark", center)
-    p.add(lathe(hoop(inner, inner + band * 0.72, depth * 0.5, -depth * 0.4, band * 0.14), sides), "Wood", center)
-    for a in range(4):
-        t = math.radians(a * 90)
-        r = (inner + outer) / 2 + band * 0.03
-        at = lambda r, dz: (x + r * math.cos(t), y + r * math.sin(t), z + dz)
-        p.add(box(band * 1.02, grip, depth * 1.24, band * 0.12), "Gold", at(r, depth * 0.62), (0, 0, a * 90))
-        p.add(box(band * 0.4, grip * 1.45, depth * 1.12, band * 0.1), "Gold", at(outer - band * 0.18, depth * 0.56), (0, 0, a * 90))
-        p.add(dome(band * 0.17, depth * 0.14, 10), "Shine", at(r - band * 0.12, depth * 0.61))
-
-
-def stones(p, spots):
-    """받침 둘레의 둥근 돌. (각도, 거리, 크기)"""
-    for a, r, s in spots:
-        t = math.radians(a)
-        p.add(disc([(s * 0.8, 0), (s, s * 0.35), (s * 0.8, s * 0.8), (s * 0.35, s)], 8), "Stone", (r * math.cos(t), 0, r * math.sin(t)), (-90, a * 3, 0))
-
-
-SAVE_RING = (0, 1.88, 0)
-SAVE_INNER = 0.37
-
-
-def save_post():
-    p = Part("SavePost")
-    p.add(disc([(0.5, 0), (0.52, 0.05), (0.52, 0.12), (0.46, 0.17)], 16), "Stone", tilt=(-90, 0, 0))
-    p.add(disc([(0.36, 0.15), (0.37, 0.19), (0.37, 0.25), (0.32, 0.29)], 16), "Bark", tilt=(-90, 0, 0))
-    p.add(disc([(0.15, 0.27), (0.135, 0.5), (0.12, 1.0), (0.13, 1.36)], 12), "Wood", tilt=(-90, 0, 0))
-    # 위쪽 테는 고리 밑 집게를 물어야 틈이 없다.
-    for y, r in ((0.29, 0.19), (1.28, 0.175)):
-        p.add(disc([(r - 0.025, y), (r, y + 0.025), (r, y + 0.085), (r - 0.025, y + 0.11)], 16), "Gold", tilt=(-90, 0, 0))
-    ring_frame(p, SAVE_RING, SAVE_INNER, 0.51, 0.2, 0.17, 24)
-    # 고리를 받치는 두 팔. 끝을 나무 고리 속에 묻어야 잘린 면이 안 보인다.
-    for s in (-1, 1):
-        arm = [(s * 0.06, 1.22, 0), (s * 0.2, 1.27, 0), (s * 0.29, 1.35, 0), (s * 0.31, 1.44, 0), (s * 0.27, 1.52, 0)]
-        p.add(sweep(arm, lambda i: [(0.055 * a, 0.05 * b) for a, b in ((-1, -0.5), (-1, 0.5), (-0.5, 1), (0.5, 1), (1, 0.5), (1, -0.5), (0.5, -1), (-0.5, -1))], (0, 0, 1)), "Bark")
-    p.sprig((-0.1, 1.35, 0.13), 150, 0.24, 2)
-    p.sprig((0.1, 1.35, 0.13), 30, 0.24, 2)
-    for a, tall in ((60, 0.3), (118, 0.36), (200, 0.3), (-15, 0.3)):
-        t = math.radians(a)
-        p.add(leaf(tall, 0.15), "Leaf", (0.4 * math.cos(t), 0.14, 0.4 * math.sin(t)), (0, 0, 62 if math.cos(t) > 0 else 118))
-    p.finish()
-
-
-def save_flag():
-    p = Part("SaveFlag")
-    wave = lambda x: 0.055 * math.sin(x * 6.2)
-    xs = [0.04 + 1.0 * i / 14 for i in range(15)]
-    half = lambda x: 0.36 * (1 - 0.82 * ((x - 0.04) / 1.0) ** 1.25)
-    p.add(sweep([(x, 0, wave(x)) for x in xs], lambda i: [(a * half(xs[i]), b * 0.018) for a, b in
-          ((-1, -0.6), (-1, 0.6), (-0.94, 1), (0.94, 1), (1, 0.6), (1, -0.6), (0.94, -1), (-0.94, -1))]), "Cloth")
-    # 기둥에 매인 자리.
-    p.add(disc([(0.03, -0.37), (0.045, -0.35), (0.045, 0.35), (0.03, 0.37)], 10), "Cloth", tilt=(-90, 0, 0))
+def save_flag(m):
+    """원점은 기둥에 매인 자리다. 흰 천이라 게임에서 색을 입힌다."""
+    wave = lambda x: 0.06 * math.sin(x * 6.2) * min(1, x * 3)
+    across, down = 14, 6
+    points, faces = [], []
+    for side in (1, -1):
+        for i in range(across + 1):
+            for j in range(down + 1):
+                v = j / down * 2 - 1
+                # 끝이 제비꼬리로 갈라진다.
+                x = 0.02 + 1.04 * i / across * (0.70 + 0.30 * abs(v))
+                points.append((x, v * (0.36 - 0.10 * x), wave(x) + side * 0.010))
+    row = down + 1
+    for side in (0, 1):
+        o = side * (across + 1) * row
+        faces += [(o + i * row + j, o + (i + 1) * row + j, o + (i + 1) * row + j + 1, o + i * row + j + 1) for i in range(across) for j in range(down)]
+    # 두 장의 둘레를 이어야 안팎이 정해지고, 그늘이 뒤집혀 구워지지 않는다.
+    rim = [i * row for i in range(across)] + [across * row + j for j in range(down)] + [i * row + down for i in range(across, 0, -1)] + list(range(down, 0, -1))
+    o = (across + 1) * row
+    faces += [(a, b, b + o, a + o) for a, b in zip(rim, rim[1:] + rim[:1])]
+    m.add(worn(grained(solid(points, faces)), 0), LINEN)
     for s in (1, -1):
-        line = [(x, 0, wave(x) + s * 0.022) for x in (0.13, 0.2, 0.32, 0.45, 0.56)]
-        p.add(leaf(0, 0.28 * s, line), "Emblem")
-        stalk = [(x, 0, wave(x) + s * 0.024) for x in (0.08, 0.11, 0.14)]
-        p.add(sweep(stalk, lambda i: [(-0.014, -0.01), (-0.014, 0.01), (0.014, 0.01), (0.014, -0.01)]), "Emblem")
-    p.finish()
+        m.add(prism(foil(4, 0.075, 0.075, 5, 0), -0.006, 0.006, 0, 0), BRASS, (0.34, 0, wave(0.34) + s * 0.020))
+        m.add(tube([(x, 0.84 * s * (0.36 - 0.10 * x), wave(x)) for x in (0.02, 0.2, 0.4, 0.6, 0.8, 0.98)], 0.016, 5, 2), BRASS)
 
 
-def guidepost():
-    p = Part("Guidepost")
-    stones(p, ((20, 0.19, 0.12), (110, 0.2, 0.15), (200, 0.19, 0.13), (290, 0.2, 0.14)))
-    p.add(disc([(0.12, 0), (0.105, 0.5), (0.095, 1.68), (0.075, 1.73)], 12), "Bark", tilt=(-90, 0, 0))
-    p.add(disc([(0.12, 1.66), (0.135, 1.69), (0.12, 1.75), (0.03, 1.8)], 12), "Gold", tilt=(-90, 0, 0))
-    arrow = lambda s: [(-0.5 + s, -0.25 + s), (0.4 - s * 0.2, -0.25 + s), (0.4 - s * 0.2, -0.38 + s * 2), (0.86 - s * 1.5, 0),
-                       (0.4 - s * 0.2, 0.38 - s * 2), (0.4 - s * 0.2, 0.25 - s), (-0.5 + s, 0.25 - s), (-0.41 + s, 0)]
-    p.add(prism(arrow(0), 0.1, 0.025), "Bark", (0, 1.25, 0.18))
-    p.add(prism(arrow(0.05), 0.06, 0.02), "Wood", (0, 1.25, 0.215))
-    for x, y, w in ((-0.18, 0.09, 0.3), (0.2, -0.08, 0.34), (-0.12, -0.12, 0.16), (0.42, 0.06, 0.16)):
-        p.add(box(w, 0.022, 0.02, 0), "Plank", (x, 1.25 + y, 0.219))
-    for y in (0.13, -0.13):
-        p.add(dome(0.04, 0.035, 10), "Gold", (0, 1.25 + y, 0.21))
-    p.sprig((-0.4, 1.47, 0.2), 70, 0.24)
-    p.sprig((0.1, 0.12, 0.17), 60, 0.24, 2)
-    p.finish()
-
-
-def portal():
-    p = Part("Portal")
-    ring_frame(p, (0, 0, 0), 1.45, 1.9, 0.34, 0.42, 36)
-    # 그림에서 네 귀퉁이를 메운 나무판 자리에 잎을 넣었다.
-    for a in (45, 135, 225, 315):
+def guidepost(m):
+    """원점은 바닥이고 +x를 가리킨다."""
+    for a, r, s in ((20, 0.17, 0.26), (110, 0.18, 0.32), (200, 0.17, 0.28), (290, 0.18, 0.30)):
         t = math.radians(a)
-        p.sprig((1.74 * math.cos(t), 1.74 * math.sin(t), 0.17), a + 90 if math.sin(t) > 0 else a - 90, 0.42, 2)
-        p.sprig((1.72 * math.cos(t), 1.72 * math.sin(t), 0.18), a - 90 if math.sin(t) > 0 else a + 90, 0.36, 2)
-        p.add(dome(0.09, 0.08, 8), "Red", (1.73 * math.cos(t), 1.73 * math.sin(t), 0.2))
-    p.finish()
+        m.add(rock(s, s * 0.8, s * 0.9, 2, 9), PALE_STONE, (r * math.cos(t), 0, r * math.sin(t)))
+    m.add(hexed([(0.10, 0), (0.095, 0.5), (0.09, 1.62), (0.12, 1.66), (0.12, 1.71), (0.0, 1.90)], 4, 0.015, 0.008), OAK)
+    for y in (0.42, 1.60):
+        m.add(hexed([(0.108, y), (0.112, y + 0.07)], 4, 0.008, 0), IRON)
+    arrow = [(-0.56, -0.24), (0.38, -0.24), (0.36, -0.38), (0.88, 0), (0.36, 0.38), (0.38, 0.24), (-0.56, 0.24), (-0.44, 0)]
+    m.add(prism([(x, 1.24 + y) for x, y in arrow], 0.08, 0.17, 0.02, 0.008), WEATHERED)
+    # 어두운 돌벽 앞에서 윤곽이 서게 쇠테를 두른다.
+    m.add(prism([(x * 1.06 + 0.005, 1.24 + y * 1.13) for x, y in arrow], 0.06, 0.12, 0.012, 0.002), IRON)
+    for x in (-0.20, 0.16):
+        m.add(prism([(x - 0.04, 0.98), (x + 0.04, 0.98), (x + 0.04, 1.50), (x - 0.04, 1.50)], 0.14, 0.188, 0.008, 0.001), IRON)
+        m.add(rivets([(x, 1.24 + y, 0.188) for y in (-0.17, 0.17)], 0.028), BRASS)
+    for y in (-1, 1):
+        m.add(prism([(0.47, 1.24 + y * 0.16), (0.51, 1.24 + y * 0.20), (0.74, 1.24), (0.66, 1.24)][::y], 0.15, 0.18, 0, 0), OAK)
 
 
-def preview(path):
-    """게임 카메라처럼 앞쪽 조금 위에서 모든 부품을 본다."""
-    scene = bpy.context.scene
-    spots = {
-        "SignBoard": (-5.6, 5.0, 0), "Banner": (1.6, 5.6, 0), "Portal": (7.2, 4.6, 0), "PriceTag": (-0.9, 3.7, 0), "Coin": (1.2, 3.6, 0), "Key": (3.2, 3.5, 0),
-        "Stand": (-6.6, 0.5, 1.5), "SavePost": (-3.2, 0, 1.5), "SaveFlag": (-0.9, 1.4, 1.5), "Guidepost": (2.0, 0, 1.5),
-    }
-    for o in made:
-        x, y, z = spots[o.name]
-        o.location = (x, -z, y)
-    for name, spot, turn in (("Coin", (4.2, 0.8, 1.5), 40), ("Key", (5.4, 1, 1.5), -35), ("PriceTag", (7.6, 0.8, 1.5), -30)):
-        copy = bpy.data.objects.new("copy", bpy.data.objects[name].data)
-        copy.location = (spot[0], -spot[2], spot[1])
-        copy.rotation_euler = (0, 0, math.radians(turn))
-        bpy.context.collection.objects.link(copy)
-    bpy.ops.mesh.primitive_plane_add(size=60)
-    grass = bpy.data.materials.new("Grass")
-    next(n for n in grass.node_tree.nodes if n.type == "BSDF_PRINCIPLED").inputs["Base Color"].default_value = (*linear(0x8CC860), 1)
-    bpy.context.object.data.materials.append(grass)
-    scene.world = bpy.data.worlds.new("sky")
-    background = next(n for n in scene.world.node_tree.nodes if n.type == "BACKGROUND")
-    background.inputs[0].default_value = (0.55, 0.72, 0.85, 1)
-    background.inputs[1].default_value = 0.8
-    sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN"))
-    sun.data.energy = 2.8
-    sun.rotation_euler = (math.radians(42), math.radians(-24), 0)
-    camera = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
-    camera.data.lens = 46
-    camera.location = (0.3, -24, 7.5)
-    camera.rotation_euler = (Vector((0.3, 0, 3.1)) - camera.location).to_track_quat("-Z", "Y").to_euler()
-    for o in (sun, camera):
-        bpy.context.collection.objects.link(o)
-    scene.camera = camera
-    scene.view_settings.view_transform = "Standard"
-    scene.render.resolution_x, scene.render.resolution_y = 3000, 1580
-    scene.render.filepath = path
-    bpy.ops.render.render(write_still=True)
+def vent(m):
+    """바람이 솟는 쇠살 덮개. 반지름 2m이고 가운데의 고리는 게임이 색을 입힌다."""
+    m.add(lathe([(1.76, 0.0), (0, 0.012)], 24, 0, 0), SOOT)
+    for k in range(16):
+        bm = prism(arc(2.0, 22.5 * k + 0.5, 22.5 * k + 22, 3) + arc(1.72, 22.5 * k + 22, 22.5 * k + 0.5, 3), 0, 0.07, 0.015, 0.003)
+        bm.transform(Matrix.Rotation(-math.pi / 2, 4, "X"))
+        m.add(bm, (STONE, PALE_STONE)[k % 2])
+    for r in (0.42, 0.86, 1.68):
+        m.add(hoop(r, 0.05, 0.05, 28, 0), IRON, (0, 0.045, 0))
+    for k in range(16):
+        a = math.tau * k / 16
+        low = 0.44 if k % 2 == 0 else 0.88
+        m.add(tube([(r * math.cos(a), 0.045, r * math.sin(a)) for r in (low, 1.72)], 0.024, 5, 1), IRON)
+    for k in range(8):
+        bm = loop(foil(4, 0.085, 0.085, 3, 0), 0.02, 5)
+        bm.transform(Matrix.Rotation(-math.pi / 2, 4, "X"))
+        a = math.tau * (k + 0.5) / 8
+        m.add(bm, BRASS, (0.66 * math.cos(a), 0.05, 0.66 * math.sin(a)))
 
 
-out, *picture = sys.argv[sys.argv.index("--") + 1:]
-MATERIALS = []
-for name, color in COLORS.items():
-    material = bpy.data.materials.new(name)
-    shader = next(n for n in material.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
-    shader.inputs["Base Color"].default_value = (*linear(color), 1)
-    shader.inputs["Roughness"].default_value = 0.7
-    MATERIALS.append(material)
-for build in (sign_board, price_tag, stand, banner, coin, key, save_post, save_flag, guidepost, portal):
-    build()
-print("SAVE_RING", SAVE_RING, SAVE_INNER)
-bpy.ops.export_scene.gltf(filepath=out, export_format="GLB", export_yup=True, export_texcoords=False, export_animations=False)
-if picture:
-    preview(picture[0])
+# ---- 상점의 물건. 원점은 가판대와 같고 0.35 위에 놓인다.
+
+def spyglass(m):
+    m.add(band(0.36, 0.09, 0.08, 26), BRASS, (0, 1.32, 0))
+    m.add(turned([(0.10, -0.045), (0.36, -0.015), (0.36, 0.015), (0.10, 0.045)], 22), VIOLET, (0, 1.32, 0))
+    m.add(lathe([(0.10, 0.36), (0.12, 0.42), (0.07, 0.47), (0.055, 0.52), (0.08, 0.66), (0.05, 0.80), (0.075, 0.84), (0.045, 0.90)], 12, 0, 0), OAK)
+    m.add(hoop(0.05, 0.05, 0.03, 12, 0), BRASS, (0, 0.82, 0))
+    for a in range(0, 360, 45):
+        t = math.radians(a)
+        m.add(lathe([(0.03, -0.02), (0.02, 0.03)], 6, 0, 0), BRASS, (0.445 * math.cos(t), 1.32 + 0.445 * math.sin(t), 0), (0, 0, a - 90))
+
+
+def basket(m):
+    m.add(lathe([(0.34, 0.36), (0.44, 0.9), (0.36, 0.86), (0, 0.84)], 16, 0, 0), OAK)
+    for k in range(7):
+        r = 0.36 + 0.014 * k
+        m.add(rope([(r * math.cos(t), 0.40 + 0.076 * k, r * math.sin(t)) for t in (math.tau * n / 8 for n in range(9))], 0.046, 6, 2), WICKER)
+    m.add(rope([(0.44, 0.84, 0), (0.42, 1.25, 0), (0.22, 1.52, 0), (-0.22, 1.52, 0), (-0.42, 1.25, 0), (-0.44, 0.84, 0)], 0.034, 7, 6), WICKER)
+
+
+def cake(m):
+    m.add(lathe([(0.22, 0.35), (0.20, 0.38), (0.06, 0.42), (0.06, 0.48), (0.54, 0.52), (0.56, 0.55), (0, 0.55)], 20, 0, 0), BRASS)
+    for low, r, h in ((0.55, 0.45, 0.26), (0.83, 0.29, 0.22)):
+        m.add(lathe([(r, low), (r, low + h - 0.03), (r - 0.04, low + h), (0, low + h)], 20, 0, 0.004), CRUST)
+        m.add(lathe([(r + 0.025, low + h * 0.62), (r + 0.03, low + h - 0.02), (r - 0.03, low + h + 0.03), (0, low + h + 0.035)], 20, 0, 0.008), CREAM)
+        for k in range(10):
+            t = math.tau * k / 10
+            m.add(lathe([(0, -0.10), (0.035, -0.06), (0.03, 0.04)], 6, 0, 0), CREAM, ((r + 0.012) * math.cos(t), low + h * 0.62 + 0.02 * (k % 3), (r + 0.012) * math.sin(t)))
+            m.add(lathe([(0.045, 0), (0.04, 0.04), (0, 0.065)], 6, 0, 0), LEATHER, ((r - 0.07) * math.cos(t), low + h + 0.025, (r - 0.07) * math.sin(t)))
+
+
+def boots(m):
+    for s in (-1, 1):
+        x = s * 0.24
+        m.add(lathe([(0.115, 0.52), (0.13, 0.62), (0.15, 0.86), (0.165, 1.14)], 14, 0, 0.008), LEATHER, (x, 0, -0.10))
+        m.add(tube([(x, 0.56, -0.13), (x, 0.50, -0.02), (x, 0.46, 0.14), (x, 0.44, 0.30)], [0.14, 0.135, 0.115, 0.07], 12, 4, 0.004), LEATHER)
+        m.add(box(0.24, 0.05, 0.58, 0.02, 0.003, 4), OAK, (x, 0.35, 0.07))
+        m.add(box(0.20, 0.06, 0.17, 0.015, 0.003), OAK, (x, 0.38, -0.16))
+        m.add(hoop(0.155, 0.10, 0.035, 14, 0.003), LINEN, (x, 1.13, -0.10))
+        for y in (0.66, 0.92):
+            m.add(hoop(0.138 if y < 0.8 else 0.156, 0.04, 0.015, 14, 0), OAK, (x, y, -0.10))
+            m.add(box(0.07, 0.07, 0.03, 0.008, 0), BRASS, (x, y - 0.035, 0.055 if y < 0.8 else 0.072))
+
+
+ATLAS = [
+    "Portal", "SignBoard",
+    ["DoorLeaves", "SavePost", "Guidepost", "Stand"],
+    ["Banner", "Vent", ["Coin", "Key", "SaveFlag", "PriceTag"], ["Spyglass", "Basket", "Cake", "Boots"]],
+]
+build({
+    "Portal": portal, "Runes": runes, "DoorLeaves": door_leaves, "Gem": gem, "Star": star, "SignBoard": sign_board, "PriceTag": price_tag, "Banner": banner, "Stand": stand,
+    "Coin": coin, "Key": key, "SavePost": save_post, "SaveFlag": save_flag, "Guidepost": guidepost, "Vent": vent, "Spyglass": spyglass, "Basket": basket, "Cake": cake, "Boots": boots,
+}, [ATLAS], {"Portal", "SignBoard", "DoorLeaves", "PriceTag", "Banner", "Stand", "Coin", "Key", "SaveFlag", "Spyglass", "Basket", "Cake", "Boots"}, ("Runes", "Gem", "Star"), 0.0015)

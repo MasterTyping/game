@@ -60,19 +60,20 @@ pub enum Shape {
     Woodlog,
     /// 앞면이 +z를 보고, 원점은 양피지 한가운데다.
     SignBoard,
+    /// 앞뒤가 같은 판. 말뚝이 1.55 아래까지 내려간다.
     PriceTag,
     /// 물건을 놓는 면이 0.35, 바닥이 -0.5다.
     Stand,
     Banner,
     Coin,
     Key,
-    /// 원점은 바닥이고, 빈 고리의 중심은 높이 1.88, 안쪽 반지름은 0.37이다.
+    /// 원점은 바닥이고, 유리구슬이 놓이는 자리는 높이 1.88, 반지름은 0.36이다.
     SavePost,
     /// 원점은 기둥에 매인 자리다. 흰 천이라 게임에서 색을 입힌다.
     SaveFlag,
     /// 원점은 바닥이고 +x를 가리킨다.
     Guidepost,
-    /// 안쪽 반지름이 1.45인 고리.
+    /// 안쪽 반지름이 1.45인 돌 문틀. 원점은 고리의 한가운데고 바닥은 1.95 아래다.
     Portal,
     /// 보스의 몸. 저마다의 뼈대를 따르고, 눈과 손에 든 것은 게임이 뼈에 붙인다.
     Palang,
@@ -222,6 +223,20 @@ pub enum Shape {
     Ruin,
     Spire,
     Arcade,
+    // 함께 쓰는 가구의 나머지. `assets/props.py`가 `SignBoard`부터의 것과 한 파일에 담는다.
+    /// `Portal`과 같은 자리에 놓는 닫힌 문짝과, 문의 색을 입는 글자.
+    DoorLeaves,
+    Runes,
+    /// 뒷면이 z=0이고 앞으로 볼록하다.
+    Gem,
+    Star,
+    /// 반지름 2인 바람구멍.
+    Vent,
+    // 상점의 물건. 원점은 `Stand`와 같다.
+    Spyglass,
+    Basket,
+    Cake,
+    Boots,
 }
 
 const ALL: [Shape; 8] = [Shape::Box, Shape::Ball, Shape::Cylinder, Shape::Cone, Shape::Ring, Shape::Rock, Shape::Dab, Shape::Plate];
@@ -249,6 +264,17 @@ const PROPS: [(Shape, &str); 10] = [
     (Shape::SaveFlag, "SaveFlag"),
     (Shape::Guidepost, "Guidepost"),
     (Shape::Portal, "Portal"),
+];
+const FITTINGS: [(Shape, &str); 9] = [
+    (Shape::DoorLeaves, "DoorLeaves"),
+    (Shape::Runes, "Runes"),
+    (Shape::Gem, "Gem"),
+    (Shape::Star, "Star"),
+    (Shape::Vent, "Vent"),
+    (Shape::Spyglass, "Spyglass"),
+    (Shape::Basket, "Basket"),
+    (Shape::Cake, "Cake"),
+    (Shape::Boots, "Boots"),
 ];
 const ACTORS: [(Shape, &str, &[u8]); 11] = [
     (Shape::Palang, "Palang", PALANG),
@@ -455,7 +481,10 @@ pub fn build() -> Meshes {
         ranges.extend(load(&mut vertices, &mut textures, glb, &[(shape, name)]));
     }
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/fab/camp.glb"), &CAMP));
-    ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/props.glb"), &PROPS));
+    // 한 번에 읽어야 텍스처를 한 장만 담는다. 뒤의 것은 `Shape`의 끝에 온다.
+    let mut props = load(&mut vertices, &mut textures, include_bytes!("../assets/props.glb"), &[&PROPS[..], &FITTINGS].concat());
+    let fittings = props.split_off(PROPS.len());
+    ranges.extend(props);
     for (shape, name, glb) in ACTORS {
         ranges.extend(load(&mut vertices, &mut textures, glb, &[(shape, name)]));
     }
@@ -467,6 +496,7 @@ pub fn build() -> Meshes {
         ranges.extend(load(&mut vertices, &mut textures, glb, parts));
     }
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/gothic.glb"), &GOTHIC));
+    ranges.extend(fittings);
     Meshes { vertices, ranges, textures }
 }
 
@@ -601,17 +631,17 @@ mod tests {
     #[test]
     fn shapes_fit_the_unit_box_and_face_outward() {
         let Meshes { vertices, ranges, textures } = build();
-        assert_eq!(ranges.len(), Shape::Arcade as usize + 1);
+        assert_eq!(ranges.len(), Shape::Boots as usize + 1);
         assert!(vertices.iter().all(|v| (v.layer as usize) < textures.len()));
-        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).chain(GOTHIC).enumerate() {
+        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).chain(GOTHIC).chain(FITTINGS).enumerate() {
             assert_eq!(shape as usize, ALL.len() + i);
             let part = &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize];
             assert!(!part.is_empty() && part.len() % 3 == 0);
             // 단위나 축이 틀리면 크기를 벗어난다.
-            let reach = if shape >= Shape::OakTree { 7.0 } else if matches!(shape, Shape::SignBoard | Shape::Banner) { 3.6 } else if shape == Shape::Palang { 3.0 } else { 2.5 };
+            let reach = if shape >= Shape::OakTree { 7.0 } else if matches!(shape, Shape::SignBoard | Shape::Banner | Shape::SavePost | Shape::Portal) { 3.6 } else if shape == Shape::Palang { 3.0 } else { 2.5 };
             assert!(part.iter().all(|v| v.position.abs().max_element() < reach && (v.normal.length() - 1.0).abs() < 1e-2));
-            // 소품은 재질 색만 쓴다.
-            assert!(shape >= Shape::OakTree || part.iter().all(|v| (v.layer > 0) == (shape < Shape::SignBoard)), "{shape:?} 텍스처");
+            // 보스와 적은 재질 색만 쓴다.
+            assert!(shape >= Shape::OakTree || part.iter().all(|v| (v.layer > 0) == (shape < Shape::Palang)), "{shape:?} 텍스처");
         }
         for (shape, range) in ALL.iter().zip(ranges) {
             assert!(!range.is_empty() && range.len() % 3 == 0);
