@@ -634,7 +634,7 @@ mod tests {
     fn skins_follow_the_bones() {
         let Meshes { vertices, ranges, .. } = build();
         let troupe = Troupe::load();
-        for (role, shape) in [(Role::Palang, Shape::Palang), (Role::Palang, Shape::PalangFace), (Role::Palang, Shape::PalangEyes), (Role::Palang, Shape::PalangLids), (Role::Toad, Shape::Toad), (Role::Queen, Shape::Queen), (Role::Thief, Shape::Thief), (Role::Thief, Shape::ThiefArmor), (Role::Cloud, Shape::Cloud), (Role::Ari, Shape::Ari), (Role::Ari, Shape::AriArms)] {
+        for (role, shape) in [(Role::Palang, Shape::Palang), (Role::Palang, Shape::PalangFace), (Role::Palang, Shape::PalangEyes), (Role::Palang, Shape::PalangLids), (Role::Toad, Shape::Toad), (Role::Queen, Shape::Queen), (Role::Thief, Shape::Thief), (Role::Thief, Shape::ThiefArmor), (Role::Cloud, Shape::Cloud), (Role::Ari, Shape::Ari), (Role::Ari, Shape::AriHead), (Role::Ari, Shape::AriArms)] {
             let count = troupe.of(role).names.len();
             for vertex in &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize] {
                 assert!(vertex.joints.iter().all(|&j| usize::from(j) < count), "{shape:?}");
