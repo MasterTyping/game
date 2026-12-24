@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::castle::Place;
-use crate::{chat, clock, crystal, heart, rooms};
+use crate::{chat, clock, crystal, heart, rooms, throne};
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Debug)]
 pub enum Speaker {
@@ -13,7 +13,7 @@ pub enum Speaker {
     Keeper,
     /// 원소 도둑.
     Shadow,
-    /// 성 꼭대기에 갇힌 아리 공주.
+    /// 아리 공주. 옥좌에서 싸우는 동안에는 `Boss(Place::Throne)`이다.
     Princess,
     /// 그 층의 보스.
     Boss(Place),
@@ -95,7 +95,7 @@ impl Scene {
                 &[
                     say(One, "흙의 원소야. 손만 댔는데 옷까지 바뀌었어. 편지 뒷장에 뭐가 더 있었는데."),
                     say(Princess, "'추신. 원소는 마음에 든 사람에게 옷을 지어 줍니다. 놀라지 않으셨으면 좋겠네요.'"),
-                    say(Two, "벌써 놀랐는데. 그보다 대롱도 달라졌어."),
+                    say(Two, "벌써 놀랐는데. 갇힌 사람치고는 준비성이 좋네. 그보다 대롱도 달라졌어."),
                     say(One, "흙 방울이 나와. 느리지만 묵직해서, 늘어선 적을 한 번에 뚫겠어."),
                     say(One, "대롱 바꾸기를 누르고 있으면 고리가 열려. 그대로 좌우로 움직여서 고르면 돼."),
                 ]
@@ -119,7 +119,7 @@ impl Scene {
                     say(Shadow, "누구야. 정원에서 방울 부는 거."),
                     say(Two, "방금 그 목소리, 들었지?"),
                     shout(One, "네가 원소를 훔쳤구나. 공주님은 어디 있어?"),
-                    say(Shadow, "알아서 뭐 하게. 원소도 노래도 이제 내 거야. 돌아가."),
+                    say(Shadow, "말 못 해. 원소도 노래도 이제 내 거야. 돌아가."),
                     say(One, "안 돌아가면?"),
                     shout(Shadow, "...그럼 올라와 보든가."),
                 ]
@@ -137,7 +137,7 @@ impl Scene {
                 &[
                     cry(Boss(Place::Garden), "...졌네. 나는 멈췄는데 세상은 아직도 돌아."),
                     say(One, "괜찮아?"),
-                    smile(Boss(Place::Garden), "응. 바람은 가져가. 혼자 도는 거, 생각보다 금방 심심해지더라."),
+                    smile(Boss(Place::Garden), "응. 바람은 가져가. 바람개비는 선물이라 안 되고. ...혼자 도는 거, 금방 심심해지더라."),
                     smile(One, "바람의 옷이야. 이 대롱이면 먹구름도 날려 버리겠어."),
                     cry(Princess, "...들려요...? 저... 아리... 고마..."),
                     smile(Two, "공주님 목소리야. 바람에 실려 왔나 봐."),
@@ -159,6 +159,7 @@ impl Scene {
                 Place::Clock => clock::ENTER,
                 Place::Crystal => crystal::ENTER,
                 Place::Heart => heart::ENTER,
+                Place::Throne => throne::ENTER,
                 Place::Rooms => rooms::ENTER,
                 _ => &[],
             },
@@ -166,15 +167,17 @@ impl Scene {
                 Place::Clock => clock::BOSS,
                 Place::Crystal => crystal::BOSS,
                 Place::Heart => heart::BOSS,
+                Place::Throne => throne::BOSS,
                 _ => &[],
             },
             Scene::Won(place) => match place {
                 Place::Clock => clock::WON,
                 Place::Crystal => crystal::WON,
                 Place::Heart => heart::WON,
+                Place::Throne => throne::WON,
                 _ => &[],
             },
-            Scene::Ending => heart::ENDING,
+            Scene::Ending => throne::ENDING,
             Scene::Chat(who, n) => chat::chats(who)[n].lines,
             Scene::Favor(place) => chat::favor(place),
             Scene::Exit => const {

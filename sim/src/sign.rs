@@ -171,7 +171,7 @@ mod tests {
 
     #[test]
     fn sign_falls_within_reach_after_every_boss() {
-        for place in [Place::Garden, Place::Clock, Place::Crystal, Place::Heart] {
+        for place in [Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne] {
             // 아무것도 안 해도 박히고 가장 작은 상을 준다.
             let mut w = won(place, 1);
             w.step([Input::default(); 2]);
@@ -190,7 +190,7 @@ mod tests {
     /// 뛰면서 이겨도 사람 옆에 떨어지고, 출구에 서 있어도 상을 읽은 뒤에 층이 끝난다.
     #[test]
     fn sign_lands_beside_a_jumper_and_the_prize_is_read_first() {
-        for place in [Place::Garden, Place::Clock, Place::Crystal, Place::Heart] {
+        for place in [Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne] {
             let mut w = won(place, 1);
             let p = w.players[0].as_mut().unwrap();
             p.pos += Vec3::new(-6.0, 1.5, 0.0);

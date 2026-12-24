@@ -87,6 +87,21 @@ def smooth(a, b, x):
     return t * t * (3 - 2 * t)
 
 
+def turned(p, at, tilt, shape):
+    """at을 원점으로 삼고 (x, y, z)도 기울인 자리에서 잰다. 게임의 `critters::tilt`와 같은 차례다."""
+    x, y, z = (math.radians(t) for t in tilt)
+    turn = Matrix.Rotation(y, 3, "Y") @ Matrix.Rotation(x, 3, "X") @ Matrix.Rotation(z, 3, "Z")
+    return shape((p - v(*at)) @ np.array(turn, np.float32))
+
+
+def front(field, x, y):
+    """앞에서 (x, y)를 볼 때 처음 닿는 표면의 자리. 입이나 무늬를 얼굴에 붙일 때 쓴다."""
+    z = np.linspace(-1.2, 1.2, 2401, dtype=np.float32)
+    inside = field(np.stack([np.full_like(z, x), np.full_like(z, y), z], 1)) < 0
+    assert inside.any(), f"({x}, {y})에는 표면이 없다"
+    return x, y, float(z[inside.argmax()])
+
+
 class Clay:
     """덩어리를 차례로 붙인다. 색은 표면에 가장 가까운 덩어리를 따른다."""
 
@@ -130,6 +145,12 @@ class Clay:
                 past = smooth(-soft, soft, (self.p - at[i + 1]) @ (turn / np.linalg.norm(turn)))
             self.hold[:, order.index(name)] = left * (1 - past)
             left = left * past
+
+    def follow(self, bone, how):
+        """이미 붙인 덩어리가 how(0~1)만큼 이 뼈를 따르게 한다."""
+        if self.w is not None:
+            self.on(bone)
+            self.w = self.w * (1 - how[:, None]) + self.hold * how[:, None]
 
     def skirt(self, base, *names, top=0.0, low=-1.0):
         """이제부터 붙이는 덩어리는 top에서 low로 갈수록 base 대신 둘레의 뼈를 따른다. 뼈는 도는 차례로 적는다."""
@@ -198,6 +219,8 @@ def sculpt(name, shape, low, high, step, triangles, bones=None, face=None, fluff
     modifier.ratio = min(1, triangles / (len(quads) * 2))
     bpy.ops.object.modifier_apply(modifier="fewer")
     mesh = thing.data
+    # 삼각형을 줄이다 겹친 면을 버린다.
+    mesh.validate()
 
     p = np.empty(len(mesh.vertices) * 3, np.float32)
     mesh.vertices.foreach_get("co", p)

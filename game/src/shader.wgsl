@@ -29,20 +29,21 @@ const BUBBLE = 9u;
 const HERO = 10u;
 const FLAME = 11u;
 const ENERGY = 12u;
-const AURA = 13u;
-const RIBBON = 14u;
-const PILLAR = 15u;
-const RUNE = 16u;
+const SPIRIT = 13u;
+const AURA = 14u;
+const RIBBON = 15u;
+const PILLAR = 16u;
+const RUNE = 17u;
 // GLOW의 form. 지도가 단색 판으로 놓은 물과 유리창에 결을 준다.
 const RUNNING = 1u;
 const GLAZED = 2u;
 // PLAIN의 form. 꽃이 핀 나무.
 const BLOSSOM = 3u;
 const PLATE = 4u;
-const SPRITE = 17u;
-const FIN = 18u;
-const VORTEX = 19u;
-const TRAIL = 20u;
+const SPRITE = 18u;
+const FIN = 19u;
+const VORTEX = 20u;
+const TRAIL = 21u;
 
 // 원소 번호. forms.rs의 `code`와 같아야 한다. 0은 원소가 없다.
 const EARTH = 1u;
@@ -1113,6 +1114,73 @@ fn energy(in: Varying, normal: vec3f, view: vec3f) -> vec3f {
     return in.color.rgb * (0.50 + 0.80 * broad) + hot * vein * vein * 1.5 + in.color.rgb * edge * edge * 1.3;
 }
 
+// 정령의 몸. `form`에는 속빛, 가장자리 빛, 맑기, 윤기, 흐름의 세기(4비트씩)와 흐름의 종류(2비트), 저마다 다른 때(8비트)가 차례로 담긴다.
+// 정점 색은 이미 두 빛깔로 칠해져 있으므로, 여기서는 수채화처럼 빛을 넓게 번지게 한다.
+fn spirit(in: Varying, base: vec3f, o: Surface, normal: vec3f, view: vec3f, sun: f32) -> vec3f {
+    let dial = vec4f(vec4u(in.form, in.form >> 4u, in.form >> 8u, in.form >> 12u) & vec4u(15u)) / 15.0;
+    let glow = dial.x;
+    let clear = dial.z;
+    let flow = f32(in.form >> 16u & 15u) / 15.0;
+    let seed = f32(in.form >> 22u & 255u) * 0.37;
+    let time = scene.eye.w + seed;
+    let p = in.local;
+    let facing = max(dot(normal, -view), 0.0);
+    let edge = 1.0 - facing;
+    let high = max(max(base.r, max(base.g, base.b)), 0.02);
+    // 제 빛깔을 띤 채 환해진 색. 그냥 흰색을 더하면 뿌옇게 뜬다.
+    let bright = mix(base / high, vec3f(1.0), 0.35);
+
+    let stroke = mix(0.86, 1.10, wrap(o, PAINT_PICTURE, 1.3).r);
+    let up = smoothstep(-0.9, 0.8, normal.y * 0.8 + p.y * 0.7);
+    var paint = base * stroke * mix(vec3f(0.66, 0.68, 0.90), vec3f(1.12, 1.07, 0.96), up);
+    // 맑은 몸은 가운데가 깊고 가장자리로 빛이 샌다.
+    paint *= mix(1.0, mix(1.30, 0.80, facing * facing), clear);
+
+    let wide = smoothstep(-0.75, 1.0, dot(normal, scene.sun.xyz)) * 0.6 + sun * 0.4;
+    let lit = mix(vec3f(0.50, 0.52, 0.66), vec3f(1.14, 1.10, 1.00), wide);
+    var color = paint * mix(lit, vec3f(1.05), glow * 0.75) + base * glow * 0.30 * facing;
+    // 해를 등진 쪽으로 스며 나오는 빛
+    let through = pow(max(dot(view, scene.sun.xyz), 0.0), 2.0) * 0.5 + 0.35 * edge;
+    color += bright * high * clear * through * (1.0 - 0.6 * sun) * 0.7;
+
+    if (flow > 0.0) {
+        switch (in.form >> 20u & 3u) {
+            // 위로 핥아 오르는 불길
+            case 0u: {
+                let q = p * vec3f(4.5, 2.4, 4.5) - vec3f(0.0, time * 1.7, 0.0);
+                let tongue = noise(q + noise(q * 1.7) * 1.4);
+                color = mix(color, bright * 1.15, smoothstep(0.50, 0.80, tongue) * flow * 0.75);
+                color *= 1.0 - 0.35 * flow * smoothstep(0.45, 0.20, tongue);
+            }
+            // 물속의 빛그물
+            case 1u: {
+                let web = abs(noise(p * 4.2 + vec3f(0.0, time * 0.45, 0.0)) - noise(p * 4.2 + vec3f(5.0, -time * 0.35, time * 0.25)));
+                color += bright * high * pow(smoothstep(0.16, 0.0, web), 2.0) * flow * 0.45;
+            }
+            // 얼음과 보석 속에서 반짝이는 점과 훑고 가는 빛
+            case 2u: {
+                let cell = floor(p * 13.0);
+                let luck = random(cell + 60.0);
+                let dot_ = smoothstep(0.42, 0.05, length(fract(p * 13.0) - 0.5));
+                color += bright * step(0.90, luck) * dot_ * pow(0.5 + 0.5 * sin(time * 2.2 + luck * 90.0), 6.0) * flow * 1.4;
+                color += bright * pow(0.5 + 0.5 * sin((p.x + p.y * 1.4 + p.z * 0.6) * 5.0 - time * 1.3), 14.0) * flow * 0.30;
+            }
+            // 천천히 도는 연기
+            default: {
+                let q = p * 2.8 + vec3f(sin(time * 0.35), -time * 0.30, cos(time * 0.30));
+                let cloud = noise(q + noise(q * 2.1 + 4.0) * 1.8);
+                color = mix(color * (1.0 - 0.45 * flow), color + bright * high * 0.30, smoothstep(0.28, 0.72, cloud) * flow + 1.0 - flow);
+            }
+        }
+    }
+    // 젖은 몸에 맺힌 붓 자국 같은 빛
+    let spark = max(dot(reflect(view, normal), scene.sun.xyz), 0.0);
+    color += (vec3f(0.75) + bright * 0.25) * (smoothstep(0.955, 0.975, spark) * 0.65 + pow(spark, 9.0) * 0.16) * dial.w * smoothstep(0.02, 0.15, high);
+    // 윤곽을 두르는 빛. 아래쪽은 바닥에 묻히게 옅다.
+    color += mix(bright, vec3f(1.0), 0.25) * pow(edge, 2.6) * dial.y * mix(0.35, 0.95, normal.y * 0.5 + 0.5);
+    return color;
+}
+
 @fragment
 fn fs(in: Varying) -> @location(0) vec4f {
     // 미분은 갈라지기 전에 구해야 한다.
@@ -1218,6 +1286,8 @@ fn fs(in: Varying) -> @location(0) vec4f {
     var cover = in.color.a;
     if (in.material == ENERGY) {
         color = energy(in, normal, view);
+    } else if (in.material == SPIRIT) {
+        color = spirit(in, base, o, normal, view, sun);
     } else if (in.material == HERO) {
         color = hero_light(in, clamp(color, vec3f(0.0), vec3f(1.0)), normal, view);
     } else if (in.material == FLAME) {

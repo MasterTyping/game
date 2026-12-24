@@ -24,19 +24,21 @@ pub(crate) const ENTER: &[Line] = &[
     say(One, "유리구슬마다 원소 조각이 갇혀 있어. 되찾은 게 전부가 아니었구나."),
     shout(Princess, "저 여기 있어요! 성이 많이 내려앉았어요. 발밑을 조심해서 올라와요!"),
     shout(Keeper, "아래층의 모리일세! 먹구름은 바람, 쇠문은 불, 씨앗은 물의 대롱이네. 바꿔 가며 불게!"),
-    cry(Shadow, "...정말 왔네. 돌아가. 혼자 있고 싶어."),
+    cry(Shadow, "...정말 왔네. 돌아가. 지금이면 안 늦었어. ...혼자 있고 싶단 말이야."),
     say(Two, "밤마다 운다면서. 정말 혼자 있고 싶은 거 맞아?"),
     say(One, "어디까지 왔는지 다 알고 있었잖아."),
     say(Shadow, "...시끄러워서 들린 거야."),
 ];
 
 pub(crate) const BOSS: &[Line] = &[
-    shout(THIEF, "거기 서! 공주님을 데려가려는 거잖아."),
-    say(One, "맞아. 데리러 왔어."),
-    cry(THIEF, "그럼 나는?"),
-    say(Two, "...그래서 가둔 거야?"),
-    say(One, "가둬 두면 노래도 못 들어. 성까지 떨어지고 있다고."),
-    shout(THIEF, "알아! 아는데, 보내 주면 다시는 안 올 거잖아!"),
+    shout(THIEF, "거기 서! 더 올라가면 안 돼."),
+    say(One, "공주님을 데리러 왔어. 구슬을 열어 줘."),
+    cry(THIEF, "못 열어. 열쇠, 나한테 없어."),
+    say(Two, "가둔 건 너라며."),
+    say(One, "그럼 누구한테 있는데?"),
+    cry(THIEF, "...말 안 하기로 했어. 약속이야."),
+    say(One, "성이 떨어지고 있어. 그래도 지켜야 하는 약속이야?"),
+    shout(THIEF, "알아! 아는데, 약속을 깨면 나는 또 혼자잖아!"),
     shout(One, "온다. 도둑이 모습을 바꾸면 대롱도 바꾸자."),
 ];
 
@@ -44,30 +46,13 @@ pub(crate) const WON: &[Line] = &[
     cry(THIEF, "보지 마. 두건... 두건 돌려줘."),
     say(One, "구름이었구나. 이렇게 조그만."),
     cry(THIEF, "밤마다 창밖에서 노래를 들었어. 노래가 끝나면 불이 꺼지고, 또 나 혼자였어."),
-    cry(THIEF, "원소도 공주님도 곁에 두면 괜찮을 줄 알았는데. 그날부터 노래를 안 하더라."),
-    say(Two, "그런데도 돌려준다는 말은 못 했고."),
-    cry(Princess, "창문을 두드리지 그랬어."),
-    cry(THIEF, "...열어 줄 줄 몰랐어."),
-    smile(One, "그럼 이번에는 네가 열어 드려. 저 빛나는 문까지 같이 가자."),
-];
-
-pub(crate) const ENDING: &[Line] = &[
-    cry(THIEF, "열었어. ...미안해, 공주님. 전부 다."),
-    say(Princess, "무서웠어. 화도 났고."),
-    cry(THIEF, "응..."),
-    smile(Princess, "그래도 사과는 받을게. 창밖에 누가 있는 건 알았는데, 나도 말을 안 걸었거든."),
-    smile(One, "온실에서 물소리가 나요. ...잠깐, 바닥이 올라가고 있어요."),
-    smile(Two, "진짜네. 구름이 벌써 발밑이야!"),
-    smile(Keeper, "내 모자! ...됐네, 가라지. 이렇게 높은 데서 잃어버리는 건 나쁘지 않군."),
-    cry(THIEF, "그럼... 나는 이제 갈게."),
-    say(Princess, "어디로?"),
-    cry(THIEF, "...창밖?"),
-    smile(Princess, "오늘은 안에서 들어. 내 옆자리를 비워 뒀어."),
-    smile(One, "노래 끝나면 성 구경시켜 줘. 여기는 네가 제일 잘 알잖아."),
-    smile(Two, "길 잃어버리면 네 탓이다."),
-    smile(Keeper, "놀다가 배고프면 가게로 오게. 수박을 잘라 두지. 오늘은 외상도 받겠네."),
-    smile(THIEF, "...응. 갈게. 꼭 갈게."),
-    smile(Princess, "그럼 시작할게요. 첫 곡은 오늘 처음 자리에 앉은 손님을 위해서."),
+    say(One, "그래서 공주님을 가둔 거야?"),
+    cry(THIEF, "...부탁받았어. 들어주면 매일 들려준댔는데. 그날부터 노래를 안 하더라."),
+    say(One, "부탁이라니, 누가?"),
+    cry(THIEF, "말 못 해. 그것까지가 부탁이야."),
+    say(One, "잠깐. 구슬이 열렸어. ...걸쇠가 안쪽에 달려 있네."),
+    smile(Princess, "고마워요. 꼭 와 주실 줄 알았어요. 저는 옥좌에 있을게요. 천천히 올라오세요."),
+    cry(THIEF, "...갈 거면, 대롱은 꼭 쥐고 가."),
 ];
 
 /// 원소 도둑의 동작. 십의 자리가 모습이고 그림도 이 번호를 본다.
@@ -177,7 +162,7 @@ const TRIP: u32 = 170;
 /// 지키거나 나는 동안 더 떠오르는 높이. 그 밑으로 지나다닐 수 있다.
 const HIGH: f32 = 2.4;
 /// 물결과 눈물이 들이칠 자리를 줄로 알리는 틱.
-const NOTICE: u32 = 40;
+pub(crate) const NOTICE: u32 = 40;
 /// 눈물이 들이치는 줄.
 const LANES: [f32; 5] = [-5.0, -2.5, 0.0, 2.5, 5.0];
 
@@ -268,24 +253,7 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
             }
             t > act::LUNGE * b.level
         }
-        act::BLINK => {
-            match t % act::FLIT {
-                1 => {
-                    // 사람을 사이에 두고 지금 자리에서 먼 쪽으로 간다.
-                    let sides = [-8.0, 8.0].map(|x| Vec3::new(prey.x + x, b.home.y, -prey.z * 0.5));
-                    let inside = sides.into_iter().filter(|s| s.x > a.west + 2.0 && s.x < a.east - 2.0);
-                    b.mark = inside.max_by(|p, q| p.distance(b.pos).total_cmp(&q.distance(b.pos))).unwrap_or(b.home);
-                }
-                act::SWAP => {
-                    std::mem::swap(&mut b.pos, &mut b.mark);
-                    b.prev_pos = b.pos;
-                    b.face(prey);
-                }
-                act::SLASH => a.wave(b.pos + b.facing * 1.5, b.facing * 11.0, b.facing.cross(Vec3::Y) * SLASH_HALF),
-                _ => {}
-            }
-            t >= act::FLIT * b.level
-        }
+        act::BLINK => blink(b, a, prey),
         act::RUSH => rush(b, a, prey),
         act::KITE => {
             if t == 1 {
@@ -366,8 +334,28 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
 /// 벤 바람의 반쪽 너비.
 pub const SLASH_HALF: f32 = 2.5;
 
-fn turned(turn: f32) -> Vec3 {
+pub(crate) fn turned(turn: f32) -> Vec3 {
     Quat::from_rotation_y(turn) * Vec3::X
+}
+
+/// 사라졌다가 사람의 반대쪽에서 나타나 바람을 벤다. 끝났으면 `true`.
+pub(crate) fn blink(b: &mut Boss, a: &mut Arena, prey: Vec3) -> bool {
+    match b.ticks % act::FLIT {
+        1 => {
+            // 사람을 사이에 두고 지금 자리에서 먼 쪽으로 간다.
+            let sides = [-8.0, 8.0].map(|x| Vec3::new(prey.x + x, b.home.y, -prey.z * 0.5));
+            let inside = sides.into_iter().filter(|s| s.x > a.west + 2.0 && s.x < a.east - 2.0);
+            b.mark = inside.max_by(|p, q| p.distance(b.pos).total_cmp(&q.distance(b.pos))).unwrap_or(b.home);
+        }
+        act::SWAP => {
+            std::mem::swap(&mut b.pos, &mut b.mark);
+            b.prev_pos = b.pos;
+            b.face(prey);
+        }
+        act::SLASH => a.wave(b.pos + b.facing * 1.5, b.facing * 11.0, b.facing.cross(Vec3::Y) * SLASH_HALF),
+        _ => {}
+    }
+    b.ticks >= act::FLIT * b.level
 }
 
 /// 끝으로 물러나 움찔거리며 속인 뒤, 길을 보이고 돌진한다. 가장 세면 벽을 차고 한 번 더 온다. 끝났으면 `true`.
@@ -422,7 +410,7 @@ fn toss(a: &mut Arena, from: Vec3, vel: Vec3) {
     }
 }
 
-fn fan(a: &mut Arena, from: Vec3, at: Vec3, count: u32, speed: f32) {
+pub(crate) fn fan(a: &mut Arena, from: Vec3, at: Vec3, count: u32, speed: f32) {
     let way = (at - from).with_y(0.0).normalize_or(Vec3::Z);
     for n in 0..count {
         toss(a, from, Quat::from_rotation_y((n as f32 - (count - 1) as f32 / 2.0) * 0.36) * way * speed);
@@ -430,7 +418,7 @@ fn fan(a: &mut Arena, from: Vec3, at: Vec3, count: u32, speed: f32) {
 }
 
 /// 다치지 않는 줄. 곧 무언가 들이칠 자리를 알린다.
-fn line(a: &mut Arena, at: Vec3, way: Vec3) {
+pub(crate) fn line(a: &mut Arena, at: Vec3, way: Vec3) {
     a.beam(at.with_y(0.3), way, 0.0, NOTICE + 1, NOTICE);
 }
 
@@ -452,7 +440,7 @@ fn marbles(a: &mut Arena) {
 }
 
 /// 무대에서 벌어지는 동작을 한 틱 보낸다. 몸의 동작으로도 쓰고 다른 동작에 겹치기도 한다. 끝났으면 `true`.
-fn perform(b: &Boss, a: &mut Arena, act: u32, level: u32, t: u32) -> bool {
+pub(crate) fn perform(b: &Boss, a: &mut Arena, act: u32, level: u32, t: u32) -> bool {
     let prey = a.nearest(b.pos);
     let width = a.east - a.west;
     // 되풀이할 때마다 왼쪽과 오른쪽을 바꾼다.
@@ -612,12 +600,16 @@ fn dodge(w: &World, i: usize, boss: &Boss) -> Option<Vec3> {
         match h.kind {
             HazardKind::Orb => (h.pos + h.vel * soon - at).length() < h.size + RADIUS + 0.2,
             HazardKind::Rock => (-0.65..-0.35).contains(&left(h.life)) && (h.pos - at).with_y(0.0).length() < h.size + 0.6,
-            HazardKind::Beam => h.wait < h.life && left(h.wait) < 0.05 && left(h.life) > -0.05 && h.gap(at).with_y(0.0).length() < 0.9,
+            // 도는 빛줄기는 뛰어넘는다.
+            HazardKind::Beam => h.turn == 0.0 && h.wait < h.life && left(h.wait) < 0.05 && left(h.life) > -0.05 && h.gap(at).with_y(0.0).length() < h.size + 0.6,
+            HazardKind::Twister => left(h.wait) < 0.0 && (h.pos + h.vel * soon - at).with_y(0.0).length() < h.size + RADIUS + 0.3,
             _ => false,
         }
     };
     // 덮치거나 돌진하는 몸이 `at`을 지나는 때와 겹치는지. 방향을 굳힌 다음부터 본다.
     let charge = match boss.act {
+        // 아리 공주도 이 함수를 쓰는데 동작의 번호가 다르다.
+        _ if boss.kind != Place::Heart => None,
         act::DIVE => (boss.ticks % act::LUNGE >= act::AIMED).then(|| (act::CROUCH as f32 - (boss.ticks % act::LUNGE) as f32, 0.36)),
         act::RUSH => Some((wind_up(boss) + act::WIND_UP) as f32 - boss.ticks as f32).filter(|&left| left <= act::LOCK as f32).map(|left| (left, 0.55)),
         _ => None,
@@ -1219,57 +1211,9 @@ mod tests {
         assert!(!thief(&mut w).guard && thief(&mut w).dazed > 0);
     }
 
-    /// 겹친 공격에도 늘 빠져나갈 길이 있다. 1초마다 그때 서 있던 자리에서 뛰지 않고 달리기만 해서 3초를 버티는 길을 찾는다.
-    /// 물결과 고리는 뛰어넘는 것이라 보지 않는다. 처음 40틱 안에 막힌 길은 이미 알린 공격 앞에 서 있던 것이라 세지 않는다.
     #[test]
     fn overlaps_always_leave_a_way_out() {
-        const CELL: f32 = 0.5;
-        let (mut trapped, mut done) = (vec![], 0);
-        for phase in 0..10 {
-            let mut w = stage([0, 0, 0, 1, 1, 1, 2, 2, 3, 3][phase], (act::DRIFT, 1), &[0]);
-            thief(&mut w).beat = 0;
-            // 길마다 태어난 틱과 갈 수 있는 자리
-            let mut runs: Vec<(u32, Vec<bool>)> = vec![];
-            let at = |n: usize| Vec3::new(1459.5 + (n % 53) as f32 * CELL, 0.5, (n / 53) as f32 * CELL - 6.0);
-            for tick in 0..60 * 40 {
-                let b = thief(&mut w);
-                (b.phase, b.hp) = (phase as u32, b.max * (0.999 - phase as f32 / 10.0));
-                let p = w.players[0].as_mut().unwrap();
-                p.invulnerable = 100;
-                if tick % 60 == 0 {
-                    let near = (0..53 * 25).min_by(|a, b| at(*a).distance(p.pos).total_cmp(&at(*b).distance(p.pos))).unwrap();
-                    runs.push((tick, (0..53 * 25).map(|n| n == near).collect()));
-                }
-                w.step([w.bot(0), Input::default()]);
-                let floor = w.level.floor.as_ref().unwrap();
-                let b = floor.boss.as_ref().unwrap();
-                let hot: Vec<bool> = (0..53 * 25).map(|n| {
-                    let body = rams(b) && (b.pos - at(n)).length() < b.radius + RADIUS;
-                    body || floor.hazards.iter().any(|h| !matches!(h.kind, HazardKind::Wave | HazardKind::Ring) && h.touches(at(n)))
-                }).collect();
-                runs.retain_mut(|(born, cells)| {
-                    // 멈춰 있다가 초당 10으로 빨라져 6m/s로 달린다.
-                    let age = tick - *born;
-                    if [19, 27, 33, 38].contains(&age) || age > 38 && age % 5 == 3 {
-                        let old = cells.clone();
-                        for (n, _) in old.iter().enumerate().filter(|c| *c.1) {
-                            let (x, z) = (n % 53, n / 53);
-                            for (x, z) in (z.max(1) - 1..=(z + 1).min(24)).flat_map(|z| (x.max(1) - 1..=(x + 1).min(52)).map(move |x| (x, z))) {
-                                cells[z * 53 + x] = true;
-                            }
-                        }
-                    }
-                    cells.iter_mut().zip(&hot).for_each(|(c, h)| *c &= !h);
-                    let alive = cells.contains(&true);
-                    if !alive && age >= 40 {
-                        trapped.push(format!("{}단계 {}틱 act{} {:?}", phase + 1, age, b.act, b.over.iter().map(|l| l.act).collect::<Vec<_>>()));
-                    }
-                    done += u32::from(alive && age == 180);
-                    alive && age < 180
-                });
-            }
-        }
-        assert!(trapped.is_empty() && done > 300, "{done} {trapped:#?}");
+        crate::boss::tests::leaves_a_way_out(Place::Heart, rams);
     }
 
     /// 찍고 다시 솟을 때와 끝나고 떠다닐 때 몸이 순간이동하지 않는다.

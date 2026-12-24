@@ -10,20 +10,22 @@ use sim::castle::Place;
 use crate::models::{Rig, glare};
 use crate::render::{GLOW, Instance, PLAIN};
 use crate::shapes::{self, Shape};
-use crate::{palang, queen, thief, toad};
+use crate::{ari, palang, queen, thief, toad};
 
 /// 모형의 원점에서 잰 관절. 모든 관절의 축은 모형의 축과 같아서, 회전을 모형의 x, y, z로 적으면 된다.
 pub struct Bones {
-    names: Vec<String>,
+    pub names: Vec<String>,
     /// 부모는 항상 자신보다 앞에 있다.
     parents: Vec<Option<usize>>,
     at: Vec<Vec3>,
 }
 
 impl Bones {
-    pub fn load(glb: &[u8]) -> Self {
+    /// `mesh`가 따르는 뼈대를 읽는다.
+    pub fn load(glb: &[u8], mesh: &str) -> Self {
         let file = gltf::Gltf::from_slice(glb).expect("GLB를 읽을 수 없습니다");
-        let skin = file.skins().next().expect("GLB에 뼈대가 없습니다");
+        let thing = file.nodes().find(|n| n.mesh().is_some_and(|m| m.name() == Some(mesh)));
+        let skin = thing.and_then(|n| n.skin()).unwrap_or_else(|| panic!("GLB에 {mesh}의 뼈대가 없습니다"));
         let nodes: Vec<_> = skin.joints().collect();
         let binds = skin.reader(|_| file.blob.as_deref()).read_inverse_bind_matrices().expect("뼈대의 기본 자세가 없습니다");
         let bones = Self {
@@ -39,12 +41,12 @@ impl Bones {
         self.names.iter().position(|n| n == name).unwrap_or_else(|| panic!("{name} 뼈가 없습니다"))
     }
 
-    fn rest(&self) -> Pose {
+    pub fn rest(&self) -> Pose {
         Pose { bones: vec![Bone { turn: Quat::IDENTITY, shift: Vec3::ZERO, size: Vec3::ONE }; self.names.len()], dials: [0.0; DIALS] }
     }
 
     /// 관절마다 자세를 잡은 뒤의 자리.
-    fn place(&self, pose: &Pose) -> Vec<Mat4> {
+    pub fn place(&self, pose: &Pose) -> Vec<Mat4> {
         let mut world: Vec<Mat4> = Vec::with_capacity(self.at.len());
         for (i, bone) in pose.bones.iter().enumerate() {
             let from = self.parents[i].map_or(Vec3::ZERO, |p| self.at[p]);
@@ -72,7 +74,7 @@ pub struct Pose {
 }
 
 impl Pose {
-    fn mix(&self, to: &Pose, t: f32) -> Pose {
+    pub fn mix(&self, to: &Pose, t: f32) -> Pose {
         let bones = self.bones.iter().zip(&to.bones).map(|(a, b)| Bone { turn: a.turn.slerp(b.turn, t), shift: a.shift.lerp(b.shift, t), size: a.size.lerp(b.size, t) });
         Pose { bones: bones.collect(), dials: std::array::from_fn(|i| self.dials[i] + (to.dials[i] - self.dials[i]) * t) }
     }
@@ -162,7 +164,7 @@ pub struct Moves {
 
 /// 자세를 쌓는 손. 부르는 차례대로 덧돌린다.
 pub struct Hands<'a> {
-    bones: &'a Bones,
+    pub bones: &'a Bones,
     pub pose: Pose,
     /// `Moves::spin`이 도는 빠르기(초당 라디안).
     pub rates: [f32; 2],
@@ -189,6 +191,11 @@ impl Hands<'_> {
         }
     }
 
+    /// 지금까지 앞뒤로 돈 각도(도). +면 늘어진 뼈의 끝이 앞에 있다.
+    pub fn pitch(&self, name: &str) -> f32 {
+        self.pose.bones[self.bones.find(name)].turn.to_euler(EulerRot::XYZ).0.to_degrees()
+    }
+
     pub fn shift(&mut self, name: &str, x: f32, y: f32, z: f32) {
         for (i, mirror) in self.each(name) {
             self.pose.bones[i].shift += Vec3::new(if mirror { -x } else { x }, y, z);
@@ -198,6 +205,18 @@ impl Hands<'_> {
     pub fn size(&mut self, name: &str, x: f32, y: f32, z: f32) {
         for (i, _) in self.each(name) {
             self.pose.bones[i].size *= Vec3::new(x, y, z);
+        }
+    }
+
+    /// 기본 자세에서 `sole`이던 발바닥이 `to`만큼 옮긴 자리에 오게 뼈를 민다. 몸이 기울고 틀어도 디딘 발은 바닥에 남는다.
+    pub fn plant(&mut self, name: &str, sole: Vec3, to: Vec3, weight: f32) {
+        for (i, mirror) in self.each(name) {
+            let sole = if mirror { sole * Vec3::new(-1.0, 1.0, 1.0) } else { sole };
+            let body = self.bones.parents[i].map_or(Mat4::IDENTITY, |p| self.bones.place(&self.pose)[p]);
+            let bone = &mut self.pose.bones[i];
+            bone.turn = bone.turn.slerp(body.to_scale_rotation_translation().1.inverse() * bone.turn, weight);
+            let now = self.bones.place(&self.pose)[i].transform_point3(sole - self.bones.at[i]);
+            self.pose.bones[i].shift += body.inverse().transform_vector3(sole + to - now) * weight;
         }
     }
 
@@ -246,9 +265,10 @@ pub enum Role {
     Queen,
     Thief,
     Cloud,
+    Ari,
 }
 
-const ROLES: [Role; 5] = [Role::Palang, Role::Toad, Role::Queen, Role::Thief, Role::Cloud];
+const ROLES: [Role; 6] = [Role::Palang, Role::Toad, Role::Queen, Role::Thief, Role::Cloud, Role::Ari];
 
 impl Role {
     pub fn of(b: &Boss) -> Self {
@@ -256,6 +276,7 @@ impl Role {
             Place::Garden => Role::Palang,
             Place::Clock => Role::Toad,
             Place::Crystal => Role::Queen,
+            Place::Throne => Role::Ari,
             // 두건이 벗겨지면 꼬마 구름이다.
             _ if b.act >= 20 => Role::Cloud,
             _ => Role::Thief,
@@ -269,6 +290,7 @@ impl Role {
             Role::Queen => shapes::QUEEN,
             Role::Thief => shapes::THIEF,
             Role::Cloud => shapes::CLOUD,
+            Role::Ari => shapes::ARI,
         }
     }
 
@@ -279,6 +301,7 @@ impl Role {
             Role::Queen => queen::SWAYS,
             Role::Thief => thief::SWAYS,
             Role::Cloud => thief::CLOUD_SWAYS,
+            Role::Ari => ari::SWAYS,
         }
     }
 
@@ -289,6 +312,7 @@ impl Role {
             Role::Queen => queen::pose(b, m, h),
             Role::Thief => thief::pose(b, m, h),
             Role::Cloud => thief::cloud(b, m, h),
+            Role::Ari => ari::pose(b, m, h),
         }
     }
 
@@ -299,6 +323,7 @@ impl Role {
             Role::Queen => queen::draw(s, b, look, time),
             Role::Thief => thief::draw(s, b, look, time),
             Role::Cloud => thief::draw_cloud(s, b, look, time),
+            Role::Ari => ari::draw(s, b, look, time),
         }
     }
 }
@@ -308,7 +333,7 @@ pub struct Troupe([Bones; ROLES.len()]);
 
 impl Troupe {
     pub fn load() -> Self {
-        Self(ROLES.map(|role| Bones::load(role.glb())))
+        Self(ROLES.map(|role| Bones::load(role.glb(), &format!("{role:?}"))))
     }
 
     fn of(&self, role: Role) -> &Bones {
@@ -322,10 +347,10 @@ impl Troupe {
         (hands.pose, hands.rates)
     }
 
-    /// 규칙이 움직이지 않는 보스. 가짜 여왕과 안뜰에 놀러 온 친구들이다.
+    /// 규칙이 움직이지 않는 보스. 가짜 여왕과 안뜰에 놀러 온 친구들이다. 친구의 `awake`는 웃지 않고 털어놓는 중이라는 뜻이다.
     pub fn still(&self, s: &mut Stage, b: &Boss, at: Vec3, clock: f32) {
         let role = Role::of(b);
-        let mut m = Moves { clock, since: clock, guest: b.max <= 0.0, yaw: yaw(b.facing), ..Default::default() };
+        let mut m = Moves { clock, since: clock, guest: b.max <= 0.0, talk: b.max <= 0.0 && b.awake, yaw: yaw(b.facing), ..Default::default() };
         let (pose, rates) = self.strike(role, b, &m);
         m.spin = rates.map(|rate| rate * clock);
         let look = Look::new(self.of(role), &pose, m.spin, Mat4::from_rotation_translation(Quat::from_rotation_y(yaw(b.facing)), at));
@@ -343,7 +368,7 @@ pub struct Stage<'a> {
 pub struct Look<'a> {
     bones: &'a Bones,
     /// 기본 자세의 점을 자세에 맞는 곳으로 옮기는 행렬. 뼈 번호 순서다.
-    skin: Vec<Mat4>,
+    pub skin: Vec<Mat4>,
     pub dials: [f32; DIALS],
     pub spin: [f32; 2],
     /// 모형을 무대에 놓는 행렬.
@@ -351,24 +376,28 @@ pub struct Look<'a> {
 }
 
 impl<'a> Look<'a> {
-    fn new(bones: &'a Bones, pose: &Pose, spin: [f32; 2], model: Mat4) -> Self {
+    pub fn new(bones: &'a Bones, pose: &Pose, spin: [f32; 2], model: Mat4) -> Self {
         let skin = bones.place(pose).iter().zip(&bones.at).map(|(m, at)| *m * Mat4::from_translation(-*at)).collect();
         Self { bones, skin, dials: pose.dials, spin, model }
     }
 
     /// 뼈를 따르는 몸을 그린다. 같은 뼈대의 모형을 여럿 그려도 된다.
     pub fn body(&self, s: &mut Stage, shapes: &[Shape], lit: bool, tint: Vec3) {
+        self.coat(s, shapes, if lit { glare(true) } else { tint }, (if lit { GLOW } else { PLAIN }, 0));
+    }
+
+    /// `body`와 같되 재질과 `Instance::form`을 정한다.
+    pub fn coat(&self, s: &mut Stage, shapes: &[Shape], tint: Vec3, (material, form): (u32, u32)) {
         let first = s.bones.len() as u32 + 1;
         s.bones.extend(&self.skin);
         for &shape in shapes {
-            let color = if lit { glare(true) } else { tint }.extend(1.0);
-            s.out.push(Instance { model: self.model, color, material: if lit { GLOW } else { PLAIN }, shape: shape as u32, bones: first, form: 0 });
+            s.out.push(Instance { model: self.model, color: tint.extend(1.0), material, shape: shape as u32, bones: first, form });
         }
     }
 
     /// 뼈에 붙은 부품을 그린다. 자리는 기본 자세의 모형 좌표로 적는다.
     pub fn on(&self, s: &mut Stage, bone: &str, build: impl FnOnce(&mut Rig)) {
-        let pose = self.model * self.skin[self.bones.find(bone)];
+        let pose = self.frame(bone);
         let first = s.out.len();
         build(&mut Rig::new(s.out, Vec3::ZERO, Quat::IDENTITY));
         s.out[first..].iter_mut().for_each(|part| part.model = pose * part.model);
@@ -376,17 +405,22 @@ impl<'a> Look<'a> {
 
     /// 기본 자세에서 `at`이던 점이 지금 있는 무대의 자리.
     pub fn spot(&self, bone: &str, at: Vec3) -> Vec3 {
-        (self.model * self.skin[self.bones.find(bone)]).transform_point3(at)
+        self.frame(bone).transform_point3(at)
+    }
+
+    /// 기본 자세의 점을 뼈를 따라 무대로 옮기는 행렬.
+    pub fn frame(&self, bone: &str) -> Mat4 {
+        self.model * self.skin[self.bones.find(bone)]
     }
 }
 
 /// 앞(-z)에서 왼쪽으로 돈 각도.
-fn yaw(facing: Vec3) -> f32 {
+pub fn yaw(facing: Vec3) -> f32 {
     (-facing.x).atan2(-facing.z)
 }
 
 /// `a`에서 `b`까지 가까운 쪽으로 도는 각도.
-fn around(a: f32, b: f32) -> f32 {
+pub fn around(a: f32, b: f32) -> f32 {
     let tau = std::f32::consts::TAU;
     (b - a + tau / 2.0).rem_euclid(tau) - tau / 2.0
 }
@@ -425,9 +459,9 @@ struct Acting {
 
 const FADE: u32 = 10;
 /// 몸이 한 틱에 도는 가장 큰 각도. 뒤를 돌아볼 때도 팔이 홱 지나가지 않는다.
-const SPIN: f32 = 0.2;
+pub const SPIN: f32 = 0.2;
 /// 한 틱에 이보다 멀리 가면 옮겨 간 것이다.
-const JUMP: f32 = 1.2;
+pub const JUMP: f32 = 1.2;
 
 impl Puppet {
     /// 규칙이 한 틱 나아간 뒤와, 대화로 멈춘 동안 틱마다 부른다.
@@ -507,7 +541,7 @@ impl Puppet {
 }
 
 /// 늘어진 뼈의 끝을 용수철로 매달아 몸을 뒤따르게 한다.
-fn trail(bones: &Bones, sways: &[Sway], pose: &mut Pose, root: Mat4, tips: &mut Vec<(Vec3, Vec3)>, reset: bool) {
+pub fn trail(bones: &Bones, sways: &[Sway], pose: &mut Pose, root: Mat4, tips: &mut Vec<(Vec3, Vec3)>, reset: bool) {
     for (n, sway) in sways.iter().enumerate() {
         let i = bones.find(sway.bone);
         let world = root * bones.place(pose)[i];
@@ -590,12 +624,17 @@ mod tests {
         smooth(Place::Heart, 0..29);
     }
 
+    #[test]
+    fn ari_moves_smoothly() {
+        smooth(Place::Throne, 0..13);
+    }
+
     /// 정점의 뼈 번호가 뼈대 안에 있고 비율의 합이 1이다.
     #[test]
     fn skins_follow_the_bones() {
         let Meshes { vertices, ranges, .. } = build();
         let troupe = Troupe::load();
-        for (role, shape) in [(Role::Palang, Shape::Palang), (Role::Toad, Shape::Toad), (Role::Queen, Shape::Queen), (Role::Thief, Shape::Thief), (Role::Thief, Shape::ThiefArmor), (Role::Cloud, Shape::Cloud)] {
+        for (role, shape) in [(Role::Palang, Shape::Palang), (Role::Toad, Shape::Toad), (Role::Queen, Shape::Queen), (Role::Thief, Shape::Thief), (Role::Thief, Shape::ThiefArmor), (Role::Cloud, Shape::Cloud), (Role::Ari, Shape::Ari), (Role::Ari, Shape::AriArms)] {
             let count = troupe.of(role).names.len();
             for vertex in &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize] {
                 assert!(vertex.joints.iter().all(|&j| usize::from(j) < count), "{shape:?}");

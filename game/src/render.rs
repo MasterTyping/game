@@ -38,21 +38,23 @@ pub const HERO: u32 = 10;
 pub const FLAME: u32 = 11;
 /// 이글거리는 힘. 보스의 공격처럼 닿으면 위험한 것에 쓴다.
 pub const ENERGY: u32 = 12;
+/// 기본 적의 몸. `Instance::form`은 `critters::Coat`가 만든다.
+pub const SPIRIT: u32 = 13;
 // 여기부터는 빛이다. 깊이를 적지 않고 앞뒤 면을 모두 그린다. 색의 w는 세기다.
 /// 몸을 부풀린 껍질.
-pub const AURA: u32 = 13;
-pub const RIBBON: u32 = 14;
-pub const PILLAR: u32 = 15;
+pub const AURA: u32 = 14;
+pub const RIBBON: u32 = 15;
+pub const PILLAR: u32 = 16;
 /// 윗면에 그리는 마법진.
-pub const RUNE: u32 = 16;
+pub const RUNE: u32 = 17;
 /// 늘 카메라를 보는 작은 그림.
-pub const SPRITE: u32 = 17;
+pub const SPRITE: u32 = 18;
 /// 얇고 비치는 것. 물의 지느러미와 바람의 목도리다.
-pub const FIN: u32 = 18;
+pub const FIN: u32 = 19;
 /// 문 안의 소용돌이. 상자의 앞면(+z)에 그린다.
-pub const VORTEX: u32 = 19;
+pub const VORTEX: u32 = 20;
 /// 날아가는 것의 꼬리. 원뿔의 뾰족한 끝이 뒤다.
-pub const TRAIL: u32 = 20;
+pub const TRAIL: u32 = 21;
 
 /// 해가 있는 방향과, 밤에 성을 비스듬히 비추는 빛의 방향.
 const SUN: Vec3 = Vec3::new(0.42, 0.80, 0.43);
@@ -74,7 +76,7 @@ const SHADOW_SMALL: f32 = 0.6;
 const SHADOW_NEAR: f32 = 30.0;
 /// 반지름이 거리의 이 비율보다 작은 소품과 풀꽃은 그리지 않는다. 세로 1080픽셀에서 지름 8픽셀쯤이다.
 const SPECK: f32 = 0.004;
-const MAX_BONES: usize = 512;
+pub const MAX_BONES: usize = 2048;
 // shortcut: 넘치는 화면 요소는 그리지 않는다, 글자가 잘리면 버퍼를 늘린다
 const MAX_QUADS: usize = 8192;
 /// 화면 요소로 쓰는 그림의 한 변(픽셀).
@@ -481,7 +483,7 @@ impl Renderer {
 
     fn render(&self, screen: &TextureView, frame: &Frame) -> CommandEncoder {
         let Frame { views, inset, instances, bones, ui, time, night } = frame;
-        self.queue.write_buffer(&self.bones, 0, bytemuck::cast_slice(bones));
+        self.queue.write_buffer(&self.bones, 0, bytemuck::cast_slice(&bones[..bones.len().min(MAX_BONES)]));
         let rects = view_rects(self.size(), views.len());
         // 3D 장면은 설정에 따라 창보다 작게 그린 뒤 `post`에서 늘린다.
         let inner = inner(&self.config, self.graphics);

@@ -43,6 +43,8 @@ pub enum Shape {
     Ring,
     /// 각진 바위나 보석.
     Rock,
+    /// 가는 선을 잇는 성긴 공. 많이 겹쳐 쓴다.
+    Dab,
     /// 시작 화면의 성을 그린 판. 앞은 +z다.
     Plate,
     /// 1P와, 변신한 고양이.
@@ -81,6 +83,26 @@ pub enum Shape {
     ThiefArmor,
     /// 꼬마 구름
     Cloud,
+    /// 아리 공주와, 보스들에게서 되찾아 걸친 것. 뼈대를 함께 쓴다.
+    Ari,
+    AriArms,
+    /// 기본 적. 발밑이 -0.6이고, 저마다의 뼈대를 따른다. 정원, 태엽 탑, 수정 온실, 심장의 차례로 넷씩이다.
+    Nature,
+    FreshWater,
+    Electricity,
+    Energy,
+    WarmFire,
+    Steam,
+    WildFire,
+    Magma,
+    SeaWater,
+    Sand,
+    Ice,
+    Mineral,
+    Air,
+    Earth,
+    Storm,
+    Fog,
     /// 원점에서 도는 바람개비. 앞은 -z다.
     Pinwheel,
     WindKey,
@@ -89,9 +111,6 @@ pub enum Shape {
     Crown,
     HandMirror,
     ThiefWheel,
-    /// 원점은 바닥이고 +z를 본다.
-    Mushroom,
-    Urchin,
     /// 이를 뺀 반지름이 1인 흰 톱니바퀴. z축으로 돈다.
     Gear,
     /// 이의 끝이 반지름 1.06인 톱니. z축으로 돈다.
@@ -105,9 +124,6 @@ pub enum Shape {
     Bloom,
     /// 모리. 바닥이 -1.22다.
     Mole,
-    /// 아리 공주. 원점은 바닥이고 키는 1.6이다. 팔은 오른쪽이고 어깨가 원점이다.
-    Princess,
-    PrincessArm,
     // 방을 채우는 소품. 원점은 바닥에 닿는 점이고 +z가 앞이다. 늘어뜨리는 것은 매달린 점이 원점이다.
     // 정원과 안뜰
     OakTree,
@@ -179,7 +195,7 @@ pub enum Shape {
     ToyPile,
 }
 
-const ALL: [Shape; 7] = [Shape::Box, Shape::Ball, Shape::Cylinder, Shape::Cone, Shape::Ring, Shape::Rock, Shape::Plate];
+const ALL: [Shape; 8] = [Shape::Box, Shape::Ball, Shape::Cylinder, Shape::Cone, Shape::Ring, Shape::Rock, Shape::Dab, Shape::Plate];
 /// `ALL`에 차례로 이어지는 `Shape`와, GLB 안에서 그 부품의 이름.
 const HEROES: [(Shape, &str, &[u8]); 4] = [(Shape::One, "One", ONE), (Shape::Cat, "Cat", CAT), (Shape::Two, "Two", TWO), (Shape::Bird, "Bird", BIRD)];
 pub const ONE: &[u8] = include_bytes!("../assets/fab/one.glb");
@@ -205,28 +221,36 @@ const PROPS: [(Shape, &str); 10] = [
     (Shape::Guidepost, "Guidepost"),
     (Shape::Portal, "Portal"),
 ];
-const ACTORS: [(Shape, &str, &[u8]); 6] = [
+const ACTORS: [(Shape, &str, &[u8]); 8] = [
     (Shape::Palang, "Palang", PALANG),
     (Shape::Toad, "Toad", TOAD),
     (Shape::Queen, "Queen", QUEEN),
     (Shape::Thief, "Thief", THIEF),
     (Shape::ThiefArmor, "ThiefArmor", THIEF),
     (Shape::Cloud, "Cloud", CLOUD),
+    (Shape::Ari, "Ari", ARI),
+    (Shape::AriArms, "AriArms", ARI),
 ];
 pub const PALANG: &[u8] = include_bytes!("../assets/palang.glb");
 pub const TOAD: &[u8] = include_bytes!("../assets/toad.glb");
 pub const QUEEN: &[u8] = include_bytes!("../assets/queen.glb");
 pub const THIEF: &[u8] = include_bytes!("../assets/thief.glb");
 pub const CLOUD: &[u8] = include_bytes!("../assets/cloud.glb");
-const BOSSES: [(Shape, &str); 18] = [
+pub const ARI: &[u8] = include_bytes!("../assets/ari.glb");
+/// 기본 적의 모형과 뼈대. 층마다 GLB 하나고, 차례는 `critters::Species`와 같다.
+pub const CRITTERS: [(&[u8], [(Shape, &str); 4]); 4] = [
+    (include_bytes!("../assets/critters/garden.glb"), [(Shape::Nature, "Nature"), (Shape::FreshWater, "FreshWater"), (Shape::Electricity, "Electricity"), (Shape::Energy, "Energy")]),
+    (include_bytes!("../assets/critters/clock.glb"), [(Shape::WarmFire, "WarmFire"), (Shape::Steam, "Steam"), (Shape::WildFire, "WildFire"), (Shape::Magma, "Magma")]),
+    (include_bytes!("../assets/critters/crystal.glb"), [(Shape::SeaWater, "SeaWater"), (Shape::Sand, "Sand"), (Shape::Ice, "Ice"), (Shape::Mineral, "Mineral")]),
+    (include_bytes!("../assets/critters/heart.glb"), [(Shape::Air, "Air"), (Shape::Earth, "Earth"), (Shape::Storm, "Storm"), (Shape::Fog, "Fog")]),
+];
+const BOSSES: [(Shape, &str); 14] = [
     (Shape::Pinwheel, "Pinwheel"),
     (Shape::WindKey, "WindKey"),
     (Shape::Petal, "Petal"),
     (Shape::Crown, "Crown"),
     (Shape::HandMirror, "HandMirror"),
     (Shape::ThiefWheel, "ThiefWheel"),
-    (Shape::Mushroom, "Mushroom"),
-    (Shape::Urchin, "Urchin"),
     (Shape::Gear, "Gear"),
     (Shape::Saw, "Saw"),
     (Shape::Bush, "Bush"),
@@ -235,8 +259,6 @@ const BOSSES: [(Shape, &str); 18] = [
     (Shape::Watermelon, "Watermelon"),
     (Shape::Bloom, "Bloom"),
     (Shape::Mole, "Mole"),
-    (Shape::Princess, "Princess"),
-    (Shape::PrincessArm, "PrincessArm"),
 ];
 
 /// 시작 화면의 성. 달빛, 횃불, 번개만 켜고 따로 그린 그림이며 `assets/castle.py`로 만든다.
@@ -336,6 +358,7 @@ pub fn build() -> Meshes {
             match shape {
                 Shape::Box => cuboid(&mut vertices),
                 Shape::Ball => lathe(&mut vertices, &arc(Vec2::ZERO, 0.5, 10, true), 18, false),
+                Shape::Dab => lathe(&mut vertices, &arc(Vec2::ZERO, 0.5, 6, true), 8, false),
                 Shape::Cylinder => lathe(&mut vertices, &straight(&[(0.0, 0.5), (0.5, 0.5), (0.5, -0.5), (0.0, -0.5)]), 18, false),
                 Shape::Cone => lathe(&mut vertices, &straight(&[(0.0, 0.5), (0.5, -0.5), (0.0, -0.5)]), 14, false),
                 Shape::Ring => lathe(&mut vertices, &arc(Vec2::new(0.42, 0.0), 0.08, 8, false), 24, false),
@@ -374,6 +397,9 @@ pub fn build() -> Meshes {
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/props.glb"), &PROPS));
     for (shape, name, glb) in ACTORS {
         ranges.extend(load(&mut vertices, &mut textures, glb, &[(shape, name)]));
+    }
+    for (glb, parts) in &CRITTERS {
+        ranges.extend(load(&mut vertices, &mut textures, glb, parts));
     }
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/bosses.glb"), &BOSSES));
     for (glb, parts) in &DRESSING {
@@ -515,7 +541,7 @@ mod tests {
         let Meshes { vertices, ranges, textures } = build();
         assert_eq!(ranges.len(), Shape::ToyPile as usize + 1);
         assert!(vertices.iter().all(|v| (v.layer as usize) < textures.len()));
-        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).enumerate() {
+        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).enumerate() {
             assert_eq!(shape as usize, ALL.len() + i);
             let part = &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize];
             assert!(!part.is_empty() && part.len() % 3 == 0);

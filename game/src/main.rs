@@ -1,7 +1,9 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod anim;
+mod ari;
 mod clock;
+mod critters;
 mod crystal;
 mod dressing;
 mod forms;
@@ -23,6 +25,7 @@ mod settings;
 mod shapes;
 mod sound;
 mod thief;
+mod throne;
 mod title;
 mod toad;
 mod ui;
@@ -32,6 +35,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anim::{Animator, Cast, Skeleton};
+use critters::Critters;
 use forms::Form;
 use front::{Key, Menu, Page, Wish};
 use puppet::{Puppet, Stage, Troupe};
@@ -46,7 +50,7 @@ use sim::castle::{PLACES, Place};
 use sim::level::Level;
 use sim::sign::Prize;
 use sim::rpg::Event;
-use sim::story::{Scene, Speaker};
+use sim::story::{Mood, Scene, Speaker};
 use sim::{Choice, DT, Input, Player, STOMP_HIT, STOMP_TICKS, State, World};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
@@ -115,6 +119,7 @@ struct App {
     /// 보스의 뼈대와, 지금 싸우는 보스의 동작.
     troupe: Troupe,
     puppet: Puppet,
+    critters: Critters,
     /// 두 사람이 입은 원소의 옷.
     forms: [Form; 2],
     /// 시작 화면의 성과 메뉴.
@@ -401,6 +406,7 @@ impl App {
     fn arrive(&mut self) {
         (self.place, self.room) = (self.world.place(), self.world.room());
         self.scenery = models::scenery(&self.world.level, self.room);
+        self.critters.clear();
         self.animators = std::array::from_fn(|i| Animator::new(&self.casts[i]));
         self.forms = std::array::from_fn(|i| Form::wearing(self.world.heroes[i].weapon));
     }
@@ -449,6 +455,10 @@ impl App {
             // 대화하는 동안에도 숨 쉬고 몸짓한다.
             self.puppet.tick(&self.troupe, self.world.level.floor.as_ref().and_then(|f| f.boss.as_ref()), talk);
         }
+        if self.world.menu.is_none() {
+            // 문을 지나는 어두운 사이에 다음 방의 적을 세워 둔다.
+            self.critters.tick(&self.world);
+        }
         // 문으로 걸어 들어가는 동안에는 규칙이 멈춰도 걷는다.
         let paused = self.world.paused() && !self.world.strolling();
         for (i, animator) in self.animators.iter_mut().enumerate() {
@@ -492,14 +502,20 @@ impl App {
         if self.world.one_screen {
             views.truncate(1);
         }
-        // 보스를 소개하는 동안에는 보스를 비춘다.
-        if self.world.talk.as_ref().is_some_and(|talk| matches!(talk.scene, Scene::Boss(_)))
+        // 보스를 소개하는 동안과 아리가 져서 털어놓는 동안에는 보스를 비춘다.
+        if self.world.talk.as_ref().is_some_and(|talk| matches!(talk.scene, Scene::Boss(_) | Scene::Won(Place::Throne)))
             && let Some(boss) = self.world.level.floor.as_ref().and_then(|f| f.boss.as_ref())
         {
-            views = vec![(boss.pos + Vec3::new(0.0, 5.0, 11.0), boss.pos - Vec3::Y)];
+            // 무릎 꿇은 아리는 숙인 얼굴이 보이게 더 낮고 가까이서 본다.
+            views = vec![if boss.hp > 0.0 {
+                (boss.pos + Vec3::new(0.0, 5.0, 11.0), boss.pos - Vec3::Y)
+            } else {
+                let at = boss.pos.with_y(boss.home.y);
+                (at + Vec3::new(0.0, 1.2, 7.0), at - Vec3::Y * 1.2)
+            }];
         }
-        // 공주를 구한 뒤에는 이름이 다 올라갈 때까지 공주와 꼬마 구름을 비춘다.
-        let rescued = self.world.finished.is_some() && self.world.place() == Place::Heart;
+        // 마지막 싸움이 끝난 뒤에는 이름이 다 올라갈 때까지 공주와 꼬마 구름을 비춘다.
+        let rescued = self.world.finished.is_some() && self.world.place() == Place::Throne;
         if rescued {
             views = vec![heart::ENDING_VIEW];
         }
@@ -507,11 +523,12 @@ impl App {
         let inset = self.world.window(t).map(|([eye, target], part)| ((eye, target), window_rect(size, part)));
         let time = (self.world.tick as f32 + t) * DT;
         let mut instances = self.scenery.clone();
-        let (actors, mut bones) = models::actors(&self.world, t, self.devices, &self.casts, &self.animators, &self.forms, (&self.troupe, &self.puppet), self.held);
+        let (actors, mut bones) = models::actors(&self.world, t, self.devices, &self.casts, &self.animators, &self.forms, (&self.troupe, &self.puppet), &self.critters, self.held);
         instances.extend(actors);
         if rescued {
-            // 대화로 규칙이 멈춰도 공주는 손을 흔든다.
-            heart::ending(&mut Stage { out: &mut instances, bones: &mut bones }, &self.troupe, self.started.elapsed().as_secs_f32());
+            // 대화로 규칙이 멈춰도 둘은 움직인다. 웃는 말이 오갈 때와 대화가 끝난 뒤에만 웃으며 손을 흔든다.
+            let glad = self.world.talk.as_ref().is_none_or(|t| t.line().mood == Mood::Happy);
+            heart::ending(&mut Stage { out: &mut instances, bones: &mut bones }, &self.troupe, self.started.elapsed().as_secs_f32(), glad);
         }
         // 반투명한 것은 순서를 지켜 맨 뒤에, 나머지는 도형끼리 모아서 그린다.
         instances.sort_by_key(Instance::order);
@@ -747,14 +764,14 @@ fn track(world: &World) -> Track {
     let fighting = world.level.floor.as_ref().is_some_and(|f| f.fighting().is_some());
     match world.place() {
         _ if world.players.iter().all(Option::is_none) => Track::Title,
-        Place::Heart if world.finished.is_some() => Track::Ending,
-        Place::Heart if fighting => Track::Finale,
+        Place::Throne if world.finished.is_some() => Track::Ending,
+        Place::Heart | Place::Throne if fighting => Track::Finale,
         _ if fighting => Track::Boss,
         Place::Hub | Place::Shop => Track::Hub,
         Place::Garden | Place::Rooms => Track::Garden,
         Place::Clock => Track::Clock,
         Place::Crystal => Track::Crystal,
-        Place::Heart => Track::Heart,
+        Place::Heart | Place::Throne => Track::Heart,
     }
 }
 
@@ -769,9 +786,10 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
             Speaker::One => 0,
             Speaker::Two => 1,
             Speaker::Keeper => 2,
-            Speaker::Shadow => 3,
+            // 두건을 써도 벗어도, 싸울 때도 같은 목소리다.
+            Speaker::Shadow | Speaker::Boss(Place::Heart) => 3,
+            Speaker::Princess | Speaker::Boss(Place::Throne) => 5,
             Speaker::Boss(_) => 4,
-            Speaker::Princess => 5,
         }));
     }
     if now.menu != before.menu {
@@ -869,6 +887,11 @@ fn main() {
         before(info);
         report(info);
     }));
+    // 확인용. `--critters=Garden,Run --shot=0`: 기본 적을 가까이서 찍고 끝낸다. 적는 법은 `critters/sheet.rs`에 있다.
+    if let Some(what) = std::env::args().find_map(|a| a.strip_prefix("--critters=").map(str::to_owned)) {
+        let ticks = std::env::args().find_map(|a| a.strip_prefix("--shot=").map(str::to_owned));
+        return critters::sheet::shoot(&what, &ticks.unwrap_or("0".to_owned()));
+    }
     // `--demo`: 두 캐릭터가 자동으로 코스를 달린다.
     let demo = std::env::args().any(|a| a == "--demo");
     let pads = Gilrs::new().inspect_err(|e| eprintln!("패드를 사용할 수 없습니다: {e}")).ok();
@@ -878,8 +901,8 @@ fn main() {
     let mut world = World::new(level());
     // 시험 방에는 이야기가 없다.
     world.story = world.place() != Place::Rooms;
-    if world.place() == Place::Heart {
-        // 이 층은 바람, 불, 물을 모두 얻은 뒤에만 들어올 수 있다.
+    if matches!(world.place(), Place::Heart | Place::Throne) {
+        // 이 두 층은 바람, 불, 물을 모두 얻은 뒤에만 들어올 수 있다.
         [sim::rpg::GUST, sim::rpg::FLAME, sim::rpg::TIDE].into_iter().for_each(|w| world.party.own(w));
     }
     // 확인용. `--wand=6`: 모든 대롱을 가지고 그 번호를 든 채로 시작한다.
@@ -912,6 +935,7 @@ fn main() {
         animators: std::array::from_fn(|i| Animator::new(&casts[i])),
         troupe: Troupe::load(),
         puppet: Puppet::default(),
+        critters: Critters::load(),
         casts,
         // `--wand`로 시작하면 갈아입는 모습부터 보여 준다.
         forms: if wand.is_some() { Default::default() } else { std::array::from_fn(|i| Form::wearing(world.heroes[i].weapon)) },
