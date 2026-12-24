@@ -39,6 +39,11 @@ pub const THEME: Theme = Theme {
     green: true,
 };
 
+/// 잎과 꽃을 따로 심는 미로의 자리인지.
+pub(crate) fn maze(x: f32) -> bool {
+    (SPANS[3][0] - 2.0..SPANS[3][0] + 172.0).contains(&x)
+}
+
 pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     rooms::dress(out, level, &THEME);
     tree::decor(out, level, SPANS[1][0]);

@@ -118,6 +118,11 @@ impl Binds {
         self.0[deed as usize]
     }
 
+    /// 아무 동작에도 쓰지 않는 버튼인지.
+    pub fn free(&self, button: Button) -> bool {
+        !self.0.contains(&Bind::Known(button))
+    }
+
     pub fn label(&self, deed: Deed) -> String {
         self.get(deed).label()
     }

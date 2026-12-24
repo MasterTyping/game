@@ -20,7 +20,7 @@ use crate::hud::{Buttons, buttons};
 use crate::pads::Binds;
 use crate::puppet::{Puppet, Stage, Troupe};
 use crate::outside;
-use crate::render::{BOARD, BUBBLE, CRYSTAL, ENERGY, FACET, GLOW, GRASS, Instance, LUCENT, PILLAR, PLAIN, RUNE, SKY, Sky, SPRITE, STONE, TERRAIN, WHOLE};
+use crate::render::{BOARD, BUBBLE, CRYSTAL, ENERGY, FACET, GLOW, GRASS, Instance, LUCENT, PILLAR, PLAIN, RUNE, SKY, Sky, SOFT, SPRITE, STONE, TERRAIN, WHOLE};
 use crate::shapes::Shape::{self, *};
 
 pub(crate) const WHITE: u32 = 0xfff8ea;
@@ -118,14 +118,19 @@ fn lesson_text(lesson: Lesson, device: Option<Device>, pad: &Binds) -> (&'static
     }
 }
 
-/// 글자를 도트로 바꿔 상자로 세운다. `tall`은 글자의 높이다. 그린 너비를 돌려준다.
+/// 글자를 가는 상자로 쌓아 세운다. `tall`은 글자의 높이다. 그린 너비를 돌려준다.
 fn text(out: &mut Vec<Instance>, text: &str, center: Vec3, across: Vec3, tall: f32, color: u32) -> f32 {
-    let (runs, wide) = crate::ui::dotted(text);
+    // 매 틱 다시 그리므로 한 번 나눈 글자는 기억해 둔다. 팻말의 글은 몇십 가지뿐이다.
+    thread_local!(static CUT: std::cell::RefCell<std::collections::HashMap<String, (Vec<[f32; 4]>, f32)>> = Default::default());
+    let (runs, wide) = CUT.with_borrow_mut(|cut| match cut.get(text) {
+        Some(known) => known.clone(),
+        None => cut.entry(text.into()).or_insert_with(|| crate::ui::dotted(text)).clone(),
+    });
     let dot = tall / crate::ui::DOTS;
     let mut rig = Rig::new(out, center, Quat::from_rotation_arc(Vec3::X, across));
-    for [x, y, length] in runs {
-        let at = [(x + length / 2.0 - wide / 2.0) * dot, (crate::ui::DOTS / 2.0 - y - 0.5) * dot, 0.0];
-        rig.part(Box, at, [length * dot, dot, 0.12], color);
+    for [x, y, length, rows] in runs {
+        let at = [(x + length / 2.0 - wide / 2.0) * dot, (crate::ui::DOTS / 2.0 - y - rows / 2.0) * dot, 0.0];
+        rig.part(Box, at, [length * dot, rows * dot, 0.12], color);
     }
     wide * dot
 }
@@ -153,6 +158,47 @@ pub fn sky(level: &Level, calm: bool) -> Sky {
         Some(Place::Heart) => if calm { Sky::Hush } else { Sky::Violet },
         Some(Place::Throne) => Sky::Dawn,
         _ => Sky::Evening,
+    }
+}
+
+/// 이보다 높으면 산울타리가 아니라 풀을 얹은 벽돌벽으로 그린다. 잎으로 덮은 커다란 상자는 허공에 뜬 블록으로 보인다.
+const FENCE: f32 = 5.0;
+
+/// 산울타리를 덮는 잎. 상자가 드러나지 않게 겉을 조금 넘치게 싼다. 미로는 `maze`가 꽃과 함께 심는다.
+fn hedge(out: &mut Vec<Instance>, level: &Level, b: &Block) {
+    let top = match b.look {
+        Look::Hedge => b.center.y + b.half.y,
+        Look::Low(top) => top,
+        _ => return,
+    };
+    let floor = level.floor.as_ref();
+    if floor.is_some_and(|f| theme(f.place).hedge.0 != TERRAIN || f.place == Place::Garden && garden::maze(b.center.x)) {
+        return;
+    }
+    let side = b.half.x < b.half.z;
+    let (long, thick) = if side { (b.half.z, b.half.x) } else { (b.half.x, b.half.z) };
+    let tall = top - (b.center.y - b.half.y);
+    if tall > FENCE {
+        return;
+    }
+    let turn = b.rot * Quat::from_rotation_y(if side { FRAC_PI_2 } else { 0.0 });
+    let mut rig = Rig::new(out, b.center.with_y(top - tall), turn);
+    let count = (long / 3.2).round().max(1.0);
+    for n in 0..count as u32 {
+        let seed = (b.center.x * 7.0 + b.center.z * 13.0) as i32 as u32 ^ n;
+        let at = Vec3::new((n as f32 * 2.0 + 1.0 - count) * long / count, 0.0, 0.0);
+        let flip = Quat::from_rotation_y(if random(seed) < 0.5 { PI } else { 0.0 });
+        let grown = 1.03 + random(seed.wrapping_add(900)) * 0.10;
+        rig.turned(HedgeThin, at, flip, Vec3::new((long + 0.06) / count, tall / 2.2 * grown, thick * 2.0 + 0.10), hex([0xffffff, 0xe4e8da, 0xf4f0d8][n as usize % 3]));
+    }
+    // 끝면도 잎으로 덮는다. 다른 것에 맞닿아 보이지 않는 끝은 뺀다.
+    let shut = |end: f32| {
+        let p = b.center + turn * Vec3::X * end * (long + 0.2);
+        level.blocks.iter().any(|o| matches!(o.look, Look::Floor | Look::Prop | Look::Hedge | Look::Low(_)) && ((o.rot.inverse() * (p - o.center)).abs() - o.half).max_element() < 0.0)
+    };
+    for end in [-1.0, 1.0].into_iter().filter(|&end| !shut(end)) {
+        let at = Vec3::new(end * (long - 0.12), 0.0, 0.0);
+        rig.turned(HedgeThin, at, Quat::from_rotation_y(FRAC_PI_2), Vec3::new(thick + 0.04, tall / 2.2 * 1.04, 0.34), Vec3::ONE);
     }
 }
 
@@ -197,6 +243,7 @@ pub fn scenery(level: &Level, room: Option<usize>) -> Vec<Instance> {
             }
         }
     }
+    level.blocks.iter().for_each(|b| hedge(&mut out, level, b));
     level.brambles.iter().for_each(|b| bramble(&mut out, level, b));
     if let Some(floor) = &level.floor {
         // 새 방은 크기가 제각각이라 예전 층의 벽 장식이 맞지 않는다.
@@ -1443,14 +1490,16 @@ pub(crate) fn blocks(out: &mut Vec<Instance>, world: &World) {
             }
             Look::Hedge => {
                 let (material, color) = theme.map_or((TERRAIN, 0x5fae45), |t| t.hedge);
-                rig.material = material;
-                rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, size, hex(color));
+                let leafy = material == TERRAIN && size.y <= FENCE;
+                rig.material = if leafy { GRASS } else { material };
+                rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, size - if leafy { Vec3::splat(0.08) } else { Vec3::ZERO }, hex(color));
             }
             Look::Low(top) => {
                 let (material, color) = theme.map_or((TERRAIN, 0x5fae45), |t| t.hedge);
                 let low = b.center.y - b.half.y;
-                rig.material = material;
-                rig.turned(Box, Vec3::Y * ((low + top) / 2.0 - b.center.y), Quat::IDENTITY, size.with_y(top - low), hex(color));
+                let leafy = material == TERRAIN && top - low <= FENCE;
+                rig.material = if leafy { GRASS } else { material };
+                rig.turned(Box, Vec3::Y * ((low + top) / 2.0 - b.center.y), Quat::IDENTITY, size.with_y(top - low) - if leafy { Vec3::splat(0.08) } else { Vec3::ZERO }, hex(color));
             }
             Look::Found => devices::lift(&mut rig, b.half, None),
             Look::Secret => {
@@ -1627,7 +1676,8 @@ pub(crate) fn shadow(out: &mut Vec<Instance>, world: &World, pos: Vec3, size: f3
         let at = pos - Vec3::Y * ground.dist + ground.normal * 0.03;
         let rot = Quat::from_rotation_arc(Vec3::Y, ground.normal);
         // 풀과 돌의 무늬가 비치게 옅게 깐다.
-        out.push(instance(Cylinder, at, rot, Vec3::new(size, 0.02, size), hex(0x1c1a30).extend(0.32), PLAIN));
+        out.push(instance(Cylinder, at, rot, Vec3::new(size, 0.02, size), hex(0x1c1a30).extend(0.5), PLAIN));
+        out.last_mut().expect("방금 넣었다").form = SOFT;
     }
 }
 

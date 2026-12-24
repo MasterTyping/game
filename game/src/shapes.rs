@@ -425,6 +425,7 @@ pub enum Shape {
     FarTower,
     FarBridge,
     FarWall,
+    HedgeThin,
 }
 
 const ALL: [Shape; 8] = [Shape::Box, Shape::Ball, Shape::Cylinder, Shape::Cone, Shape::Ring, Shape::Rock, Shape::Dab, Shape::Plate];
@@ -887,6 +888,7 @@ pub fn build() -> Meshes {
     // 텍스처가 없는 파일이라 다시 읽어도 늘어나는 것이 없다.
     ranges.extend(load(&mut vertices, &mut textures, CONSERVATORY_GLB, &TURF));
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/outside.glb"), &OUTSIDE));
+    ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/hedge.glb"), &[(Shape::HedgeThin, "HedgeThin")]));
     textures.extend(film(include_bytes!("../assets/fire.jpg")));
     textures.extend(film(include_bytes!("../assets/dust.jpg")));
     Meshes { vertices, ranges, textures }
@@ -1041,7 +1043,7 @@ mod tests {
     #[test]
     fn shapes_fit_the_unit_box_and_face_outward() {
         let Meshes { vertices, ranges, textures } = build();
-        assert_eq!(ranges.len(), Shape::FarWall as usize + 1);
+        assert_eq!(ranges.len(), Shape::HedgeThin as usize + 1);
         assert!(vertices.iter().all(|v| (v.layer as usize) < textures.len()));
         for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).chain(GOTHIC).chain(FITTINGS).chain(DEVICES).chain(COURTYARD).chain(CLOCKWORK).chain(CONSERVATORY).chain(RUINS).chain(LATER).chain(TURF).chain(OUTSIDE).enumerate() {
             assert_eq!(shape as usize, ALL.len() + i);

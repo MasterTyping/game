@@ -690,7 +690,7 @@ mod tests {
     use crate::garden::hill::spot;
     use crate::rpg::Skill;
 
-    const IDLE: [Input; 2] = [Input { stick: Vec2::ZERO, jump: false, roll: false, attack: false, special: false, dash: false, swap: false, menu: false }; 2];
+    const IDLE: [Input; 2] = [Input { stick: Vec2::ZERO, look: Vec2::ZERO, center: false, jump: false, roll: false, attack: false, special: false, dash: false, swap: false, menu: false }; 2];
 
     /// 멈춰 있는 가운데 판의 한복판.
     const HUB: Vec3 = Vec3::new(1436.0, 0.0, 0.0);

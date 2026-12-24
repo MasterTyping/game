@@ -43,6 +43,8 @@ pub const FACET: u32 = 2;
 pub const BOARD: u32 = 7;
 /// 눈에 가까워지면 윗면과 빛나는 속까지 통째로 사라지는 저장 등불.
 pub const WHOLE: u32 = 8;
+/// 발밑의 둥근 그늘.
+pub const SOFT: u32 = 9;
 /// 시작 화면의 성을 그린 판. `GLOW`와 함께 쓴다.
 pub const PLATE: u32 = 4;
 pub const CRYSTAL: u32 = 5;
@@ -116,7 +118,7 @@ const RELIEFS: [&[u8]; 6] = [
     include_bytes!("../assets/textures/brick_relief.jpg"),
     include_bytes!("../assets/textures/clouds.png"),
 ];
-/// 틀과 아이콘. 그림 묶음의 맨 앞에 넣는다.
+/// 틀과 아이콘. 제 텍스처에서 읽고, 그림 묶음의 맨 앞에도 번호를 맞추려고 넣는다.
 const SKIN: &[u8] = include_bytes!("../assets/skin.png");
 
 #[repr(C)]
@@ -387,7 +389,7 @@ impl Renderer {
             .chain(pictures)
             .map(|png| {
                 let picture = image::load_from_memory(png).expect("그림을 읽을 수 없습니다");
-                // 머그샷은 이미 이 크기이고, 화면 틀의 도트는 번지지 않게 키워야 한다.
+                // 머그샷은 이미 이 크기다. 맨 앞의 틀은 번호를 맞추는 자리일 뿐, `skin`에서 읽는다.
                 picture.resize_exact(PICTURE_SIZE, PICTURE_SIZE, image::imageops::FilterType::Nearest).into_rgba8()
             })
             .collect();
@@ -398,6 +400,8 @@ impl Renderer {
             mipmap_filter: MipmapFilterMode::Linear,
             ..Default::default()
         });
+        let skin = image::load_from_memory(SKIN).expect("틀 그림을 읽을 수 없습니다").into_rgba8();
+        let skin = upload(&device, &queue, vec![skin], TextureFormat::Rgba8UnormSrgb);
         let ui_group = device.create_bind_group(&BindGroupDescriptor {
             label: None,
             layout: &ui_pipeline.get_bind_group_layout(0),
@@ -409,6 +413,7 @@ impl Renderer {
                 },
                 BindGroupEntry { binding: 2, resource: BindingResource::TextureView(&pictures) },
                 BindGroupEntry { binding: 3, resource: BindingResource::Sampler(&ui_sampler) },
+                BindGroupEntry { binding: 4, resource: BindingResource::TextureView(&skin) },
             ],
         });
         let doors = Doors::new(&device, &queue, config.format);

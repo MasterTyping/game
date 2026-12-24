@@ -13,6 +13,7 @@
 | `fab/cat.glb`, `fab/one.glb`의 꼬리 | [Free cat](https://www.fab.com/listings/cd7afb1b-ae96-4c99-bd4f-9f9af1528471) | LapaModels | CC BY, AI 생성 |
 | `fab/bird.glb` | [Yellow Canary](https://www.fab.com/listings/6f93aa0a-f450-440f-897a-9389d05c34d5) | Kilutica 3d | Fab 스탠다드 (Personal) |
 | `fab/one.glb`, `fab/two.glb`의 동작 9개 | [Universal Animation Library](https://opengameart.org/content/universal-animation-library), [2](https://opengameart.org/content/universal-animation-library-2) | Quaternius | CC0 |
+| `textures/{brick,cliff,grass,stone,wood}{,_relief}.jpg` | Poly Haven의 [castle_brick_02_red](https://polyhaven.com/a/castle_brick_02_red), [rock_face_03](https://polyhaven.com/a/rock_face_03), [leafy_grass](https://polyhaven.com/a/leafy_grass), [medieval_blocks_03](https://polyhaven.com/a/medieval_blocks_03), [weathered_planks](https://polyhaven.com/a/weathered_planks)를 `photo.py`로 바꿈 | Poly Haven | CC0 |
 | `skin.png` | [UI Pack - Pixel Adventure](https://kenney.nl/assets/ui-pack-pixel-adventure)의 그림을 바탕으로 다시 만듦 | Kenney | CC0 |
 
 네 캐릭터는 `heroes.py`로 고쳤다. 두 아이의 몸과 옷은 새로 만들었고, 고양이와 새는 삼각형을 줄이고 뼈대를 새로 붙이고 비율과 색을 바꿨다.

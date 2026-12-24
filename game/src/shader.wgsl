@@ -55,6 +55,8 @@ const FACET = 2u;
 const BOARD = 7u;
 // 눈에 가까워지면 빛나는 속까지 통째로 비우는 저장 등불.
 const WHOLE = 8u;
+// 발밑의 둥근 그늘. 가장자리로 갈수록 옅다.
+const SOFT = 9u;
 const PLATE = 4u;
 const SPRITE = 19u;
 const FIN = 20u;
@@ -129,6 +131,11 @@ struct Varying {
     @location(9) @interpolate(flat) form: u32,
     // 뼈가 없는 것. 사람을 가리면 뚫어 보인다.
     @location(10) @interpolate(flat) still: u32,
+    // 상자의 절반 크기(미터). 상자가 아니면 0이다.
+    @location(11) @interpolate(flat) half: vec3f,
+    // 상자의 가로축과 세로축이 세계에서 향하는 쪽.
+    @location(12) @interpolate(flat) across: vec3f,
+    @location(13) @interpolate(flat) rise: vec3f,
 }
 
 // 정점을 뼈에 맞춰 옮긴다. w가 0이면 방향만 돌린다.
@@ -143,6 +150,11 @@ fn bend(vertex: Vertex, in: Instance, v: vec4f) -> vec4f {
     return sum;
 }
 
+// 정점이 모두 귀퉁이에 있는 상자인지.
+fn cubic(p: vec3f) -> bool {
+    return all(abs(abs(p) - 0.5) < vec3f(0.0001));
+}
+
 fn place(vertex: Vertex, in: Instance) -> vec3f {
     var bent = bend(vertex, in, vec4f(vertex.position, 1.0)).xyz;
     if (in.material == FLAME) {
@@ -153,8 +165,8 @@ fn place(vertex: Vertex, in: Instance) -> vec3f {
         bent.z += 0.22 * up * up;
     }
     var world = (mat4x4f(in.m0, in.m1, in.m2, in.m3) * vec4f(bent, 1.0)).xyz;
-    if (in.material == GRASS) {
-        // 뿌리는 그대로 두고 끝만 흔든다. 바람이 길을 따라 물결친다.
+    if (in.material == GRASS && !cubic(vertex.position)) {
+        // 울타리 속의 상자는 흔들리지 않는다. 뿌리는 그대로 두고 끝만 흔든다. 바람이 길을 따라 물결친다.
         let gust = sin(scene.eye.w * 2.2 + world.x * 0.35 + world.z * 0.45) + 0.4 * sin(scene.eye.w * 5.1 + world.x * 2.0);
         world += vec3f(0.10, 0.0, 0.06) * gust * (vertex.position.y + 0.5);
     }
@@ -240,6 +252,9 @@ fn vs(vertex: Vertex, in: Instance) -> Varying {
     out.layer = vertex.layer;
     out.local = vertex.position * sqrt(scale);
     out.side = vertex.normal / sqrt(scale);
+    out.half = sqrt(scale) * select(0.0, 0.5, cubic(vertex.position) || in.material == PLAIN && in.form == SOFT);
+    out.across = in.m0.xyz / sqrt(scale.x);
+    out.rise = in.m1.xyz / sqrt(scale.y);
     out.form = in.form;
     out.still = u32(in.bones == 0u);
     if (in.material == GRASS) {
@@ -852,7 +867,7 @@ fn wrap(s: Surface, layer: u32, size: f32) -> vec3f {
     return sum;
 }
 
-// 재질의 색과, 굴곡을 따라 기운 법선. `mark`는 돌이나 널빤지마다 다른 0~1이다.
+// 재질의 색과, 굴곡을 따라 기운 법선. `mark`는 0(깊은 줄눈)~1(겉면)의 높이다.
 struct Ground {
     base: vec3f,
     normal: vec3f,
@@ -893,22 +908,35 @@ fn stain(at: vec3f, size: f32) -> f32 {
     return smoothstep(0.22, 0.78, noise(p) * 0.68 + noise(p * 3.7 + 5.0) * 0.32);
 }
 
-// 같은 돌이라도 자리에 따라 빛깔이 달라진다. 서로 이웃한 칸은 이어지므로 돌이 끊기지 않는다.
-fn vary(mark: f32, broad: f32) -> f32 {
-    return 0.5 + 0.5 * sin(mark * 23.0 + broad * 7.0);
+// 닳아서 둥글어진 모서리. 상자의 날카로운 모서리에서 법선을 바깥으로 눕히고, 깨진 정도를 돌려준다.
+fn worn(in: Varying, normal: vec3f, height: f32) -> vec4f {
+    let face = abs(in.side) * in.half;
+    // 상자가 아닌 것은 모서리의 자리를 알 수 없다.
+    if (max(face.x, max(face.y, face.z)) < 0.499) {
+        return vec4f(normal, 0.0);
+    }
+    let gap = in.half - abs(in.local);
+    // 돌마다 다르게 닳는다.
+    let reach = 0.05 + 0.16 * noise(in.world * 1.7) + 0.07 * (1.0 - height);
+    let bend = select(clamp(1.0 - gap / reach, vec3f(0.0), vec3f(1.0)), vec3f(0.0), face > vec3f(0.499));
+    // 얇은 판자와 턱은 살짝만 깎는다.
+    let thin = smoothstep(0.05, 0.3, min(in.half.x, min(in.half.y, in.half.z)));
+    let out = sign(in.local) * bend * bend * 0.9 * thin;
+    let round = normalize(normal + in.across * out.x + in.rise * out.y + cross(in.across, in.rise) * out.z);
+    return vec4f(round, max(bend.x, max(bend.y, bend.z)) * thin);
 }
 
 // 성을 이루는 벽돌과 다듬은 돌.
 fn masonry(in: Varying, s: Surface, normal: vec3f, layer: u32, size: f32, color: vec3f) -> Ground {
     var g = relief(s, layer, size, 1.0, normal);
     // 멀어질수록 줄눈과 돌마다의 빛깔을 눌러, 캐릭터 뒤의 벽이 잔잔해진다.
-    let calm = 0.45 * smoothstep(10.0, 40.0, distance(s.world, scene.eye.xyz));
-    let picture = mix(wrap(s, layer, size), vec3f(0.38), calm);
+    let calm = 0.35 * smoothstep(14.0, 60.0, distance(s.world, scene.eye.xyz));
+    let picture = mix(wrap(s, layer, size), vec3f(0.36), calm);
     g.normal = normalize(mix(g.normal, normal, calm));
     let broad = stain(s.world, 5.0);
     let wall = 1.0 - smoothstep(0.3, 0.7, abs(normal.y));
     // 바닥은 캐릭터보다 차분해야 하므로 벽보다 덜 얼룩지게 한다.
-    let own = mix(vec3f(0.84, 0.79, 0.84), vec3f(1.24, 1.17, 0.98), vary(g.mark, broad));
+    let own = mix(vec3f(0.80, 0.80, 0.84), vec3f(1.16, 1.12, 1.02), stain(s.world + 17.0, 1.6));
     let weather = mix(vec3f(0.74, 0.76, 0.88), vec3f(1.10, 1.05, 0.98), broad);
     var base = color * picture * 1.34 * mix(vec3f(1.0), own * weather, (0.30 + 0.70 * wall) * (1.0 - 0.5 * calm));
     // 물체의 가운데에서 잰 높이와 윗면에서 잰 깊이를 더하면 발치까지의 높이가 나온다.
@@ -931,16 +959,23 @@ fn masonry(in: Varying, s: Surface, normal: vec3f, layer: u32, size: f32, color:
     // 벽의 윗모서리는 비바람에 바래고 닳았다.
     let top = wall * smoothstep(0.45, 0.0, in.depth + ragged * 0.3) * smoothstep(0.2, 0.7, tall);
     g.base = mix(base, base * vec3f(1.28, 1.26, 1.20), top);
-    g.gloss = 0.10 * (1.0 - damp);
+    // 줄눈은 깊어 어둡고, 닳은 모서리는 속살이 드러나 밝다.
+    g.base *= mix(0.72, 1.06, smoothstep(0.05, 0.45, g.mark));
+    let edge = worn(in, normal, g.mark);
+    g.normal = normalize(g.normal + edge.xyz - normal);
+    g.base *= 1.0 + 0.30 * smoothstep(0.35, 1.0, edge.w) * g.mark;
+    // 젖은 발치와 닳은 돌은 조금 번들거린다.
+    g.gloss = 0.10 + 0.22 * damp;
     return g;
 }
 
 fn wood(in: Varying, s: Surface, normal: vec3f) -> Ground {
     var g = relief(s, WOOD_PICTURE, 3.0, 1.3, normal);
     let broad = stain(s.world, 3.2);
-    let own = mix(vec3f(0.80, 0.74, 0.74), vec3f(1.12, 1.10, 1.04), vary(g.mark, broad));
-    let worn = mix(vec3f(0.88, 0.85, 0.86), vec3f(1.05, 1.05, 1.03), broad);
-    g.base = in.color.rgb * wrap(s, WOOD_PICTURE, 3.0) * 1.5 * own * worn;
+    let own = mix(vec3f(0.80, 0.76, 0.74), vec3f(1.12, 1.10, 1.04), stain(s.world * vec3f(0.4, 1.0, 2.0) + 11.0, 1.1));
+    let faded = mix(vec3f(0.88, 0.85, 0.86), vec3f(1.05, 1.05, 1.03), broad);
+    g.base = in.color.rgb * wrap(s, WOOD_PICTURE, 3.0) * 1.5 * own * faded * mix(0.65, 1.05, smoothstep(0.0, 0.4, g.mark));
+    g.normal = normalize(g.normal + worn(in, normal, 0.8).xyz - normal);
     g.gloss = 0.10 + 0.16 * broad;
     return g;
 }
@@ -948,40 +983,51 @@ fn wood(in: Varying, s: Surface, normal: vec3f) -> Ground {
 fn cliff(s: Surface, normal: vec3f) -> Ground {
     var g = relief(s, CLIFF_PICTURE, 5.0, 1.2, normal);
     let broad = stain(s.world, 4.5);
-    g.base = wrap(s, CLIFF_PICTURE, 5.0) * mix(vec3f(0.44, 0.58, 0.88), vec3f(0.72, 0.84, 1.10), vary(g.mark, broad));
+    g.base = wrap(s, CLIFF_PICTURE, 5.0) * mix(vec3f(0.52, 0.66, 0.92), vec3f(0.80, 0.92, 1.14), broad) * mix(0.55, 1.1, g.mark);
     g.gloss = 0.06;
     return g;
 }
 
 fn terrain(in: Varying, s: Surface, normal: vec3f) -> Ground {
-    let blades = wrap(s, GRASS_PICTURE, 5.0);
+    let blades = wrap(s, GRASS_PICTURE, 3.4);
     let fresh = in.color.rgb * blades * 1.12;
     // 넓은 바닥이 캐릭터보다 눈에 띄지 않게 채도를 낮춘다.
     let grass = mix(fresh, vec3f(dot(fresh, vec3f(0.30, 0.59, 0.11))), 0.12);
     if (normal.y > 0.7) {
-        var g = relief(s, GRASS_PICTURE, 5.0, 0.55, normal);
-        // 달리는 속도와 거리를 읽을 수 있는 옅은 바둑판무늬.
-        let cell = floor(in.world.xz / 2.0);
-        let odd = abs((cell.x + cell.y) % 2.0);
+        var g = relief(s, GRASS_PICTURE, 3.4, 0.9, normal);
         // 넓은 얼룩으로 마른 풀과 짙은 풀이 섞인다.
         let tone = mix(vec3f(0.68, 0.77, 0.80), vec3f(1.12, 1.03, 0.88), stain(s.world, 6.5));
         // 넓은 잔디밭은 십여 미터마다 이끼 낀 곳과 밟혀 바랜 곳으로 갈린다.
         let field = mix(vec3f(0.74, 0.86, 0.84), vec3f(1.20, 1.04, 0.80), stain(s.world + 90.0, 19.0));
         // 짙은 포기는 풀잎 모양을 따라 가장자리가 갈라진다.
         let clump = smoothstep(0.40, 0.62, stain(s.world + 40.0, 2.1) + (blades.g - 0.62) * 1.3);
-        g.base = grass * tone * field * mix(vec3f(0.82, 0.90, 0.88), vec3f(1.05, 1.02, 0.99), clump) * (0.96 + 0.07 * odd);
+        g.base = grass * tone * field * mix(vec3f(0.82, 0.90, 0.88), vec3f(1.05, 1.02, 0.99), clump);
+        // 풀이 닳아 흙이 드러난 자리.
+        let bare = smoothstep(0.60, 0.80, stain(s.world + 140.0, 5.5) + (0.5 - g.mark) * 0.35);
+        let soil = wrap(s, CLIFF_PICTURE, 4.0) * vec3f(0.62, 0.66, 0.70) * (0.6 + 0.6 * g.mark);
+        g.base = mix(g.base, soil, bare * 0.75);
+        let edge = worn(in, normal, g.mark);
+        g.normal = normalize(g.normal + edge.xyz - normal);
         g.gloss = 0.05;
         return g;
     }
     // 풀이 벽 위로 들쭉날쭉 늘어진다.
-    let along = in.world.x + in.world.z;
-    let drape = 0.32 + 0.12 * sin(along * 2.1) + 0.10 * abs(sin(along * 5.3));
+    let lump = stain(s.world * vec3f(1.0, 0.25, 1.0) + 25.0, 0.55);
+    let drape = 0.10 + 0.34 * lump + (blades.g - 0.6) * 0.5;
     if (in.depth < drape) {
         // 늘어진 끝으로 갈수록 짙다.
         return Ground(grass * mix(0.95, 0.62, smoothstep(0.0, drape, in.depth)), normal, 0.0, 0.0);
     }
     // 풀 바로 아래는 그늘져 있다. 뜰을 받치는 성의 벽돌이다.
     var g = masonry(in, s, normal, BRICK_PICTURE, 5.6, srgb(214.0, 152.0, 94.0));
+    // 뿌리가 얽힌 흙과 바위가 벽돌 위로 드러난다. 얇은 단은 통째로 흙이다.
+    let crust = min(0.75 + 0.9 * stain(s.world + 70.0, 1.4) + (g.mark - 0.5) * 0.35, in.half.y * 2.0 + 1.0);
+    let bank = 1.0 - smoothstep(crust - 0.12, crust + 0.12, in.depth);
+    if (bank > 0.0) {
+        var soil = relief(s, CLIFF_PICTURE, 3.2, 1.1, normal);
+        soil.base = wrap(s, CLIFF_PICTURE, 3.2) * vec3f(0.80, 0.82, 0.82) * (0.5 + 0.7 * soil.mark);
+        g = Ground(mix(g.base, soil.base, bank), normalize(mix(g.normal, soil.normal, bank)), g.mark, g.gloss * (1.0 - bank));
+    }
     g.base *= mix(0.45, 1.0, smoothstep(0.0, 0.5, in.depth - drape));
     return g;
 }
@@ -2589,7 +2635,11 @@ fn fs(in: Varying) -> @location(0) vec4f {
         color += base * 0.7;
     }
     var cover = in.color.a;
-    if (in.material == PLAIN && in.form == EYES) {
+    if (in.material == PLAIN && in.form == SOFT) {
+        let out = length(in.local.xz) / max(in.half.x, 0.001);
+        cover *= (1.0 - smoothstep(0.1, 1.0, out)) * step(0.5, flat.y);
+        color = in.color.rgb;
+    } else if (in.material == PLAIN && in.form == EYES) {
         // 색을 그대로 내보내야 흰자와 반짝임이 얼굴 그늘에 회색으로 죽지 않는다. 어두운 방에서는 조금만 낮춘다.
         color = max(in.color.rgb, vec3f(0.0)) * select(1.0, 0.75, scene.sun.w > 0.0);
     } else if (in.material == ENERGY) {

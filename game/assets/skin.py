@@ -10,7 +10,7 @@ import sys
 from math import hypot
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageFilter
 
 CELL = 32
 # 이 안쪽만 늘어난다. `ui.rs`의 CORNER와 같아야 한다.
@@ -549,6 +549,39 @@ def cursor():
     return out
 
 
+def double(art):
+    """Scale2x. 계단진 테두리를 빗금으로 이으며 두 배로 키운다."""
+    w, h = art.size
+    src, out = art.load(), Image.new("RGBA", (w * 2, h * 2))
+    dst = out.load()
+    at = lambda x, y: src[min(max(x, 0), w - 1), min(max(y, 0), h - 1)]
+    for y in range(h):
+        for x in range(w):
+            c, up, down, left, right = at(x, y), at(x, y - 1), at(x, y + 1), at(x - 1, y), at(x + 1, y)
+            quad = [c] * 4
+            if up != down and left != right:
+                quad = [left if left == up else c, right if right == up else c, left if left == down else c, right if right == down else c]
+            for n, color in enumerate(quad):
+                dst[x * 2 + n % 2, y * 2 + n // 2] = color
+    return out
+
+
+def smooth(art):
+    """도트를 네 배로 키우며 매끈하게 다듬는다. 칸마다 따로 해야 옆 칸이 번지지 않는다."""
+    out = Image.new("RGBA", (art.width * 4, art.height * 4))
+    for y in range(0, art.height, CELL):
+        for x in range(0, art.width, CELL):
+            big = double(double(art.crop((x, y, x + CELL, y + CELL)).convert("RGBA")))
+            # 투명한 곳의 색이 테두리에 번지지 않게 알파를 곱해 흐린다.
+            soft = big.convert("RGBa").filter(ImageFilter.GaussianBlur(1.3)).convert("RGBA")
+            # 투명한 자리에도 곁의 색을 채워야 줄여 그릴 때 테두리가 검게 물들지 않는다.
+            wide = big.convert("RGBa").filter(ImageFilter.GaussianBlur(5)).convert("RGBA")
+            rgb = Image.composite(soft.convert("RGB"), wide.convert("RGB"), soft.getchannel("A").point(lambda a: 255 * (a > 24)))
+            rgb.putalpha(soft.getchannel("A"))
+            out.paste(rgb, (x * 4, y * 4))
+    return out
+
+
 def main(folder, out):
     def sheet(size):
         picture = Image.open(Path(folder, "Tilesheets", f"{size} tiles", "Thick outline", "tilemap_packed.png"))
@@ -586,7 +619,7 @@ def main(folder, out):
         skin.paste(icon(art), (i % 8 * CELL, (2 + i // 8) * CELL))
     skin.paste(medal(), (0, CELL * 6))
     skin.paste(cursor(), (CELL, CELL * 6))
-    skin.save(out)
+    smooth(skin).save(out)
 
 
 if __name__ == "__main__":
