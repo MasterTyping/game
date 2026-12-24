@@ -13,6 +13,7 @@ mod garden;
 mod heart;
 mod hud;
 mod models;
+mod outside;
 mod palang;
 mod post;
 mod puppet;
@@ -41,7 +42,7 @@ use front::{Key, Menu, Page, Wish};
 use puppet::{Puppet, Stage, Troupe};
 use gilrs::{Axis, Button, EventType, GamepadId, Gilrs};
 use glam::{Vec2, Vec3, Vec4};
-use render::{Frame, Instance, Renderer, Split, flatten, view_rects, window_rect};
+use render::{Frame, Instance, Renderer, Sky, Split, flatten, view_rects, window_rect};
 use ui::Ui;
 use settings::{Graphics, Settings};
 use sound::{Effect, Sound, Track};
@@ -565,7 +566,7 @@ impl App {
             worn: self.forms.each_ref().map(Form::shown),
         };
         hud::draw(&mut ui, &self.world, &views, split, t, self.devices, beasts, screen);
-        Frame { views, inset, heroes, instances, bones, ui: ui.quads, time, night: false }
+        Frame { views, inset, heroes, instances, bones, ui: ui.quads, time, sky: models::sky(&self.world.level) }
     }
 
     /// 시작 화면. 아직 아무도 들어오지 않았다.
@@ -577,7 +578,7 @@ impl App {
         instances.sort_by_key(Instance::order);
         let mut ui = Ui::new(size);
         front::draw(&mut ui, &self.menu, &self.settings, self.kept(), self.world.sure[0], time);
-        Frame { views, inset: None, heroes: [Vec4::ZERO; 2], instances, bones: title::storm(time), ui: ui.quads, time, night: true }
+        Frame { views, inset: None, heroes: [Vec4::ZERO; 2], instances, bones: title::storm(time), ui: ui.quads, time, sky: Sky::Night }
     }
 
     /// 시험 방에서 이정표에 처음 닿거나 끝냈을 때 터미널에 한 줄을 남긴다. 시험 플레이의 기록이다.
@@ -598,7 +599,10 @@ impl App {
     }
 
     fn shoot(&mut self, ticks: &str) {
-        let renderer = Renderer::new(None, 1280, 720, &hud::PICTURES, self.settings.graphics);
+        // 확인용. `--bench=60`: 2560×1440으로 그 틱을 60번씩 그려 걸린 시간만 적는다.
+        let bench: Option<usize> = std::env::args().find_map(|a| a.strip_prefix("--bench=")?.parse().ok());
+        let (width, height) = if bench.is_some() { (2560, 1440) } else { (1280, 720) };
+        let renderer = Renderer::new(None, width, height, &hud::PICTURES, self.settings.graphics);
         let mut passed = 0u32;
         for tick in ticks.split(',').map(|t| t.parse().expect("--shot에는 틱 번호를 적어 주세요")) {
             // 대화 중에는 `world.tick`이 멈추므로 여기서 따로 센다.
@@ -610,6 +614,10 @@ impl App {
             // 배경의 시각도 틱을 따라야 같은 틱이 같은 그림이 된다.
             self.started = Instant::now() - Duration::from_secs_f32(tick as f32 * DT);
             let frame = self.scene(1.0, renderer.size());
+            if let Some(times) = bench {
+                println!("{tick}: 도형 {}개, 한 장에 {:.2}ms", frame.instances.len(), renderer.bench(&frame, times));
+                continue;
+            }
             let path = format!("shot-{tick}.png");
             let start = Instant::now();
             let picture = renderer.capture(&frame);

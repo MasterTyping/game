@@ -8,7 +8,7 @@ use std::f32::consts::{FRAC_PI_2, PI};
 
 use super::{Bounds, Near, Spot, Spots, bulk, column, seen};
 use crate::models::{Rig, hex, instance};
-use crate::render::{GLOW, Instance, PLAIN, RUNE, SPRITE};
+use crate::render::{BRICK, GLOW, Instance, PLAIN, RUNE, SPRITE};
 use crate::shapes::Shape::{self, *};
 use crate::{forms, fx};
 
@@ -344,6 +344,16 @@ fn arcade(out: &mut Vec<Instance>, style: &Style, [west, east]: [f32; 2]) {
         if (n as f32) < count {
             put(out, Arcade, (foot + Vec3::X * step / 2.0).with_y(SPRING), Quat::IDENTITY, Vec3::new(step / 8.0, 1.0, 1.0), hex(style.stone), PLAIN);
         }
+    }
+    // 들어서는 쪽의 첫 칸은 벽으로 막고 색유리 창을 낸다. 허공에 뜬 회랑이 아니라 성당의 끝으로 보인다.
+    let bay = Vec3::new(west + step / 2.0, 0.0, -9.0);
+    let half = Vec3::X * (step / 2.0 - 0.5);
+    let mut wall = Rig { material: BRICK, ..Rig::new(out, bay, Quat::IDENTITY) };
+    wall.turned(Box, Vec3::Y * (SPRING - 2.0) / 2.0, Quat::IDENTITY, Vec3::new(half.x * 2.0, SPRING + 2.0, 0.5), hex(crate::throne::THEME.wall.1));
+    let face = bay + Vec3::Z * 0.25;
+    band(out, face - half + Vec3::Y * SPRING, face + half + Vec3::Y * SPRING, Quat::IDENTITY, style.stone);
+    for (side, color) in [(-1.0, 0xff9a6a), (1.0, 0x8fb4ff)] {
+        window(out, face + Vec3::new(side * 1.9, 1.4, 0.0), Quat::IDENTITY, [1.5, 3.0], style.stone, Some(hex(color)));
     }
 }
 
