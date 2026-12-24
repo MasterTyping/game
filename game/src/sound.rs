@@ -56,6 +56,10 @@ pub enum Effect {
     /// 원소의 옷으로 갈아입는다. 원소를 벗으면 `None`이다.
     Element(Option<sim::rpg::Element>),
     Land,
+    /// 성문이 닫혀 부딪친다.
+    Slam,
+    /// 시작 화면에서 성으로 날아갈 때의 번개.
+    Thunder,
     /// 말소리 한 음절. 1P, 2P, 상점 두더지, 원소 도둑, 보스, 공주 순서다.
     Talk(usize),
     Select,
@@ -72,9 +76,9 @@ pub enum Effect {
 use Effect::*;
 use sim::rpg::Element::*;
 
-const EFFECTS: [Effect; 59] = [
+const EFFECTS: [Effect; 61] = [
     Jump, DoubleJump, Kick, Slip, Locked, Lull, Boot, Rumble, Wobble, Dash, Shoot(0), Shoot(1), Shoot(2), Shoot(3), Shoot(4), Shoot(5), Shoot(6), Shoot(7), Pop, Hit,
-    Weak, Hurt, Heal, Coin, Key, Buy, Save, LevelUp, Switch, Gate, Hook, Transform, Land, Talk(0), Talk(1), Talk(2),
+    Weak, Hurt, Heal, Coin, Key, Buy, Save, LevelUp, Switch, Gate, Hook, Transform, Land, Slam, Thunder, Talk(0), Talk(1), Talk(2),
     Talk(3), Talk(4), Talk(5), Select, BossAppear, Fanfare, Faint, Portal, Element(None), Element(Some(Earth)),
     Element(Some(Wind)), Element(Some(Fire)), Element(Some(Water)), Whistle,
     Knock(0), Knock(1), Knock(2), Knock(3), Knock(4), Knock(5), Knock(6), Knock(7), Knock(8),
@@ -858,6 +862,14 @@ fn recipe(effect: Effect) -> (f32, Vec<Note>) {
             (0.5, notes)
         }
         Land => (0.3, vec![n(&DRUM, 0.0, 0.07, 170.0, 70.0, 1.0), n(&HISS, 0.0, 0.03, 4000.0, 2000.0, 0.4)]),
+        Slam => (0.7, vec![
+            n(&TIMPANI, 0.0, 0.5, 78.0, 34.0, 1.6), n(&TIMPANI, 0.02, 0.3, 120.0, 52.0, 0.9), n(&DRUM, 0.0, 0.12, 210.0, 70.0, 1.0),
+            n(&HISS, 0.0, 0.10, 3200.0, 900.0, 0.5), n(&WIND, 0.03, 0.9, 420.0, 120.0, 0.6), n(&WOOD, 0.05, 0.05, 420.0, 300.0, 0.5), n(&BELL, 0.03, 0.12, 311.0, 305.0, 0.15),
+        ]),
+        Thunder => (0.6, vec![
+            n(&HISS, 0.0, 0.14, 7000.0, 900.0, 0.6), n(&WIND, 0.04, 1.9, 700.0, 90.0, 1.4),
+            n(&TIMPANI, 0.06, 0.9, 64.0, 33.0, 1.3), n(&TIMPANI, 0.42, 0.8, 52.0, 30.0, 0.9), n(&TIMPANI, 0.95, 0.9, 46.0, 28.0, 0.6),
+        ]),
         Talk(who) => {
             let notes = match who {
                 0 => vec![n(&REED, 0.0, 0.045, 480.0, 540.0, 1.0)],

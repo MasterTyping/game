@@ -10,9 +10,10 @@ use sim::camera::{LENS, Pose};
 use wgpu::*;
 use winit::window::Window;
 
+use crate::door::{Doors, Veil};
 use crate::post::{self, Glow, HDR, Post, SHADE};
 use crate::settings::{DETAILS, Graphics, SHADOWS};
-use crate::shapes::{self, Meshes, Shape, TEXTURE_SIZE, Vertex};
+use crate::shapes::{self, Meshes, Shape, Vertex};
 use crate::ui::{self, ATLAS_SIZE, Quad};
 
 // `Instance::material` 값. 셰이더와 같아야 한다.
@@ -170,6 +171,9 @@ pub struct Frame {
     pub bones: Vec<Mat4>,
     /// 3D 위에 차례대로 겹쳐 그린다.
     pub ui: Vec<Quad>,
+    /// 장면을 바꾸는 동안 화면을 덮는 것과, 그 밑에 깔리는 `ui`의 수.
+    pub veil: Option<Veil>,
+    pub under: usize,
     /// 시각(초).
     pub time: f32,
     /// 방 바깥의 날씨.
@@ -231,6 +235,7 @@ pub struct Renderer {
     ui_group: BindGroup,
     ui_screen: Buffer,
     quads: Buffer,
+    doors: Doors,
     glyphs: Texture,
     /// GPU에 올린 글자 수.
     glyphs_sent: Cell<usize>,
@@ -291,7 +296,7 @@ impl Renderer {
         let instances = buffer(size_of::<Instance>() * MAX_INSTANCES, BufferUsages::VERTEX);
         let bones = buffer(size_of::<Mat4>() * MAX_BONES, BufferUsages::STORAGE);
         textures.extend(RELIEFS.map(|bytes| image::load_from_memory(bytes).expect("텍스처를 읽을 수 없습니다").into_rgba8()));
-        let textures = upload(&device, &queue, textures, TEXTURE_SIZE);
+        let textures = upload(&device, &queue, textures, TextureFormat::Rgba8UnormSrgb);
         let picture_sampler = device.create_sampler(&SamplerDescriptor {
             address_mode_u: AddressMode::Repeat,
             address_mode_v: AddressMode::Repeat,
@@ -367,7 +372,7 @@ impl Renderer {
                 picture.resize_exact(PICTURE_SIZE, PICTURE_SIZE, image::imageops::FilterType::Nearest).into_rgba8()
             })
             .collect();
-        let pictures = upload(&device, &queue, pictures, PICTURE_SIZE);
+        let pictures = upload(&device, &queue, pictures, TextureFormat::Rgba8UnormSrgb);
         let ui_sampler = device.create_sampler(&SamplerDescriptor {
             mag_filter: FilterMode::Linear,
             min_filter: FilterMode::Linear,
@@ -387,6 +392,7 @@ impl Renderer {
                 BindGroupEntry { binding: 3, resource: BindingResource::Sampler(&ui_sampler) },
             ],
         });
+        let doors = Doors::new(&device, &queue, config.format);
         Self {
             lost: false,
             surface,
@@ -411,6 +417,7 @@ impl Renderer {
             ui_group,
             ui_screen,
             quads,
+            doors,
             glyphs,
             glyphs_sent: Cell::new(0),
         }
@@ -529,7 +536,7 @@ impl Renderer {
     }
 
     fn render(&self, screen: &TextureView, frame: &Frame) -> CommandEncoder {
-        let Frame { views, inset, heroes, instances, bones, ui, time, sky } = frame;
+        let Frame { views, inset, heroes, instances, bones, ui, veil, under, time, sky } = frame;
         self.queue.write_buffer(&self.bones, 0, bytemuck::cast_slice(&bones[..bones.len().min(MAX_BONES)]));
         // 3D 장면은 설정에 따라 창보다 작게 그린 뒤 `post`에서 늘린다.
         let inner = inner(&self.config, self.graphics);
@@ -655,11 +662,11 @@ impl Renderer {
         }
         let rects: Vec<Rect> = views.iter().map(|v| v.1).collect();
         self.post.draw(&mut encoder, &self.glow, screen, &rects, self.size(), self.graphics.glow);
-        self.draw_ui(&mut encoder, screen, &ui[..ui.len().min(MAX_QUADS)]);
+        self.draw_ui(&mut encoder, screen, &ui[..ui.len().min(MAX_QUADS)], (veil.as_ref(), *under));
         encoder
     }
 
-    fn draw_ui(&self, encoder: &mut CommandEncoder, screen: &TextureView, quads: &[Quad]) {
+    fn draw_ui(&self, encoder: &mut CommandEncoder, screen: &TextureView, quads: &[Quad], (veil, under): (Option<&Veil>, usize)) {
         self.glyphs_sent.set(ui::new_glyphs(self.glyphs_sent.get(), |[x, y, width, height], pixels| {
             self.queue.write_texture(
                 TexelCopyTextureInfo { origin: Origin3d { x, y, z: 0 }, ..self.glyphs.as_image_copy() },
@@ -681,10 +688,18 @@ impl Renderer {
             })],
             ..Default::default()
         });
-        pass.set_pipeline(&self.ui_pipeline);
-        pass.set_bind_group(0, &self.ui_group, &[]);
-        pass.set_vertex_buffer(0, self.quads.slice(..));
-        pass.draw(0..4, 0..quads.len() as u32);
+        let lay = |pass: &mut RenderPass, range: Range<usize>| {
+            pass.set_pipeline(&self.ui_pipeline);
+            pass.set_bind_group(0, &self.ui_group, &[]);
+            pass.set_vertex_buffer(0, self.quads.slice(..));
+            pass.draw(0..4, range.start as u32..range.end as u32);
+        };
+        let under = if veil.is_some() { under.min(quads.len()) } else { quads.len() };
+        lay(&mut pass, 0..under);
+        if let Some(veil) = veil {
+            self.doors.draw(&self.queue, &mut pass, veil, self.size(), encode);
+            lay(&mut pass, under..quads.len());
+        }
     }
 
     fn draw_shapes(&self, pass: &mut RenderPass, draws: &[Draw]) {
@@ -812,8 +827,9 @@ fn sun_view(sun: Vec3, shadow_size: u32, Pose { eye, target, .. }: Pose) -> Mat4
         * view
 }
 
-/// 텍스처를 작은 크기까지 줄여 가며 한 묶음으로 올린다.
-fn upload(device: &Device, queue: &Queue, textures: Vec<image::RgbaImage>, side: u32) -> TextureView {
+/// 크기가 같은 네모난 텍스처를 작은 크기까지 줄여 가며 한 묶음으로 올린다.
+pub fn upload(device: &Device, queue: &Queue, textures: Vec<image::RgbaImage>, format: TextureFormat) -> TextureView {
+    let side = textures[0].width();
     let levels = side.ilog2() + 1;
     let texture = device.create_texture(&TextureDescriptor {
         label: None,
@@ -821,7 +837,7 @@ fn upload(device: &Device, queue: &Queue, textures: Vec<image::RgbaImage>, side:
         mip_level_count: levels,
         sample_count: 1,
         dimension: TextureDimension::D2,
-        format: TextureFormat::Rgba8UnormSrgb,
+        format,
         usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
         view_formats: &[],
         texture_binding_view_dimension: None,

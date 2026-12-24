@@ -7,8 +7,10 @@ use sim::rpg::Element;
 use std::f32::consts::PI;
 
 use crate::forms;
+use crate::door::{FLIGHT, STRIKE};
 use crate::fx::sprite;
 use crate::models::{Rig, hex, instance, random};
+use sim::DT;
 use sim::camera::Pose;
 
 use crate::render::{GLOW, Instance, PLAIN, PLATE, SKY};
@@ -56,6 +58,8 @@ const BEACONS: [(Vec3, Element); 4] = [
     (Vec3::new(3.65, 33.50, -5.00), Element::Earth),
 ];
 
+/// 성문의 가운데. `castle.py`의 gatehouse다.
+const GATE: Vec3 = Vec3::new(2.80, -1.9, 8.9);
 /// 연기가 오르는 굴뚝과, 깃발이 나부끼는 탑 끝.
 const CHIMNEY: Vec3 = Vec3::new(8.60, 25.20, -6.60);
 const FLAGS: [Vec3; 2] = [Vec3::new(-12.60, 12.10, 7.00), Vec3::new(25.10, 17.60, -3.00)];
@@ -297,6 +301,22 @@ pub fn view(time: f32, size: Vec2) -> Pose {
     Pose::new(eye, eye + Quat::from_rotation_y(turn) * (castle - eye))
 }
 
+/// 시작을 누르고 `now`틱이 지났을 때의 화면. 성문을 향해 점점 빠르게 날아든다.
+pub fn dive(from: Pose, now: f32) -> Pose {
+    let part = (now / FLIGHT as f32).min(1.0);
+    let gate = on_plate(GATE);
+    let near = gate + Vec3::new(-1.0, 1.5, 13.0);
+    // 옆으로 치우쳤던 눈길을 먼저 문에 맞추고 나아간다.
+    let look = from.target.lerp(gate, sim::camera::smooth((part * 1.5).min(1.0)));
+    Pose { target: look, ..Pose::new(from.eye.lerp(near, part.powf(1.8)), look) }
+}
+
+/// `press`에 시작을 누르고 날아드는 동안 `storm`에 줄 시각. 치던 번개는 마저 사그라들고, 새 번개는 `STRIKE`에 한 번만 친다.
+pub fn struck(press: f32, now: f32, calm: bool) -> f32 {
+    let turn = ((press / STORM).floor() + 1.0) * STORM;
+    if now < STRIKE as f32 || calm { (press + now * DT).min(turn - 0.01) } else { turn + (now - STRIKE as f32) * DT }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -314,6 +334,22 @@ mod tests {
             let peak = (0..480).max_by(|&a, &b| glow[a].total_cmp(&glow[b])).unwrap();
             assert!(glow[peak] > 0.3 && glow[..peak].is_sorted() && glow[peak..].iter().rev().is_sorted(), "{turn}번째");
             assert!(glow[120..].iter().all(|&g| g == 0.0), "{turn}번째");
+        }
+    }
+
+    /// 언제 누르든 새 번개는 한 번뿐이고, 누를 때 치던 번개와도 1초는 떨어진다.
+    #[test]
+    fn taking_off_strikes_once_and_never_twice_a_second() {
+        for press in (0..80).map(|n| 10.0 + n as f32 * 0.05) {
+            for calm in [false, true] {
+                let glow: Vec<bool> = (0..crate::door::LANDED).map(|n| storm(struck(press, n as f32, calm))[0].x_axis.y > 0.02).collect();
+                let starts: Vec<usize> = (1..glow.len()).filter(|&n| glow[n] && !glow[n - 1]).collect();
+                // 누른 바로 그때 시작한 번개는 시작 화면의 것이다.
+                let new = starts.iter().filter(|&&n| n > 2).count();
+                assert_eq!(new, usize::from(!calm), "{press}초 {starts:?}");
+                assert!(starts.windows(2).all(|w| w[1] - w[0] >= 60), "{press}초 {starts:?}");
+                assert!(glow[..STRIKE as usize].iter().skip(32).all(|g| !g));
+            }
         }
     }
 
