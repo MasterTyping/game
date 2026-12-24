@@ -16,34 +16,34 @@ use crate::{DT, RADIUS, World};
 pub(crate) use floor::{bot, goal, level};
 
 pub(crate) const ENTER: &[Line] = &[
-    say(One, "꽃까지 전부 수정이야. 건드리면 소리가 날 것 같아."),
-    shout(Keeper, "만지지 말게! 온실 밖의 모리일세. 물이 붙들려서 다 굳어 버린 거라네."),
-    say(Two, "저 새싹은 안 굳었는데요?"),
-    say(Keeper, "새싹은 방울을 맞히면 쑥 자라네. 타고 올라가되, 금방 움츠러드니 머뭇거리지 말고."),
+    say(One, "꽃이 전부 수정이야. 바람이 불어도 안 흔들려."),
+    shout(Keeper, "만지지 말게. 온실 밖의 모리일세. 물이 붙들려서, 내가 심은 꽃까지 다 굳었네."),
+    say(Two, "저 새싹은 아직 안 굳었는데요."),
+    say(Keeper, "새싹은 방울을 맞히면 자라네. 타고 올라가되, 금방 움츠러드니 머뭇거리지 말게."),
     say(One, "길을 막은 수정은요?"),
-    say(Keeper, "힘껏 돌진하면 깨지네. 유리값은 안 받을 테니 걱정 말고."),
+    say(Keeper, "힘껏 돌진하면 깨지네. 유리값은 물을 붙든 쪽에 달아 두지."),
 ];
 pub(crate) const BOSS: &[Line] = &[
-    say(Golem(Place::Crystal), "노크도 없이 들어오네. 뭐, 나를 보러 온 거라면... 조금만 봐."),
-    say(Two, "저 덩치가 손거울 뒤에 숨어서 말하고 있어..."),
-    say(One, "물을 돌려받으러 왔어. 꽃들이 말라서 다 굳어 버렸잖아."),
-    say(Golem(Place::Crystal), "굳은 게 아니라 완성된 거야. 나처럼. 이제 시들지 않잖아."),
+    say(Golem(Place::Crystal), "노크도 없이 들어오네. 볼 거면 조금만 봐."),
+    say(Two, "저 덩치가 손거울 뒤에 숨어 있어."),
+    say(One, "물을 돌려줘. 꽃이 다 굳어 버렸어."),
+    say(Golem(Place::Crystal), "굳은 게 아니라 완성된 거야. 이제 시들지 않잖아."),
     say(One, "자라지도 않지."),
-    shout(Golem(Place::Crystal), "건방지네. 이마의 금빛 왕관에 손자국이라도 내면 수정 비를 맞을 줄 알아."),
-    smile(One, "금이라면 불에는 약하겠네."),
+    shout(Golem(Place::Crystal), "이 손거울이 온 뒤로 물이 얼마나 얌전해졌는데. 이마의 왕관에 손대면 수정 비를 맞을 줄 알아."),
+    say(One, "금빛 왕관이네. 금이라면 불에는 약하겠어."),
 ];
 pub(crate) const WON: &[Line] = &[
-    cry(Golem(Place::Crystal), "내 왕관이... 어, 이상하다. 목이 안 아파."),
-    say(One, "그 무거운 걸 매일 쓰고 있었어?"),
-    cry(Golem(Place::Crystal), "선물 받은 거라서. ...벗으면 그냥 돌덩이라 아무도 안 볼 줄 알았고."),
+    cry(Golem(Place::Crystal), "왕관이 벗겨졌는데... 이상하네. 목이 안 아파."),
+    say(One, "그 무거운 걸 매일 썼어?"),
+    say(Golem(Place::Crystal), "선물이니까. 안쪽은 벌써 닳아 있던데. 누가 나보다 먼저 썼다는 거잖아. 기분 나쁘게."),
+    cry(Golem(Place::Crystal), "벗으면 그냥 돌덩이라, 아무도 안 볼 줄 알았고."),
     say(One, "지금도 보고 있는데."),
-    smile(Golem(Place::Crystal), "...물은 가져가. 물의 대롱을 씨앗에 불면 어디서든 발판이 자랄 거야."),
-    smile(One, "물의 옷이다. 움직일 때마다 찰랑거려."),
-    cry(Princess, "그 도둑 말인데요. 밤마다 혼자 울어요. 유리 너머로 다 들려요."),
-    say(Two, "울어요? 원소를 다 훔쳐 간 쪽이요?"),
-    say(Princess, "만나면 너무 다그치지는 말아 주세요."),
-    say(One, "우선 만나서 직접 물어볼게요."),
-    shout(Shadow, "누가 운다고 그래! 꼭대기에는 오지 마."),
+    smile(Golem(Place::Crystal), "...물은 가져가. 물의 대롱을 씨앗에 불면 발판이 자랄 거야."),
+    say(Golem(Place::Crystal), "물은 거짓을 비추지 않아. 옛 언약이 그렇대. 그래서 나는 물은 피하고 거울만 봤어."),
+    say(Princess, "그 도둑, 밤마다 혼자 울어요. 유리 너머로 다 들려요."),
+    say(One, "그 도둑이 공주님을 가뒀잖아요."),
+    say(Princess, "...만나면 너무 다그치지는 말아 주세요."),
+    shout(Shadow, "누가 운다고 그래. 꼭대기에는 오지 마!"),
 ];
 
 /// 반짝의 동작. 그림도 이 번호를 본다.

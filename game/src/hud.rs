@@ -291,7 +291,7 @@ fn notices(ui: &mut Ui, world: &World, t: f32, k: f32, spot: impl Fn(Vec3) -> Op
     for n in &world.notices {
         let (text, color, size) = match n.event {
             Event::Pop(_) | Event::Crash(_) | Event::Pick | Event::Fanfare | Event::Slip | Event::Sleep | Event::Kick | Event::Learned(_) | Event::Whistle | Event::Secret => continue,
-            Event::Bought => ("고맙네!".into(), CREAM, 26.0),
+            Event::Bought => ("잘 쓰게.".into(), CREAM, 26.0),
             Event::Weak(d) => (format!("약점! {d:.0}"), GOLD, 32.0),
             Event::Guarded => ("막혔다".into(), 0xcdb8ff, 22.0),
             Event::Downed => ("격추!".into(), GOLD, 40.0),
@@ -830,7 +830,7 @@ fn credits(ui: &mut Ui, world: &World, seconds: f32, k: f32) {
     let time = format!("걸린 시간 {}   레벨 {}   기절 {}번", clock(world.tick - (seconds / DT).round() as u32), world.party.level, world.faints);
     let lines: [(&str, f32, u32); 17] = [
         (TITLE, 72.0, GOLD),
-        ("성은 다시 떠올랐고, 창가에는 새 친구가 앉았다", 28.0, CREAM),
+        ("성은 다시 떠올랐고, 밤노래는 이제 돌아가며 부른다", 28.0, CREAM),
         (&time, 22.0, CREAM),
         ("", 40.0, CREAM),
         ("모형과 동작", 22.0, GOLD),
@@ -843,9 +843,9 @@ fn credits(ui: &mut Ui, world: &World, seconds: f32, k: f32) {
         ("Hahmlet", 24.0, CREAM),
         ("", 24.0, CREAM),
         ("그리고", 22.0, GOLD),
-        ("이 게임을 끝까지 놀아 준 두 사람을 위해", 24.0, CREAM),
+        ("끝까지 올라와 준 그대에게", 24.0, CREAM),
         ("", 60.0, CREAM),
-        ("고마워요!", 56.0, GOLD),
+        ("이제 그대는 쉬어라. 남은 밤은 우리가 지키마.", 40.0, GOLD),
     ];
     let mut y = ui.size.y - seconds * 58.0 * k;
     for (text, size, color) in lines {

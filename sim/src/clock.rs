@@ -18,32 +18,37 @@ pub(crate) use run::{bot, goal};
 const CLOCK: Speaker = Speaker::Boss(Place::Clock);
 
 pub(crate) const ENTER: &[Line] = &[
-    say(Speaker::Two, "바닥이 전부 톱니야. 가만히 있는 게 하나도 없어."),
-    say(Speaker::One, "발판은 가까이 올 때까지 기다렸다가 타. 톱니에는 닿지 말고."),
-    shout(Speaker::Shadow, "왜 이렇게 늦었어!"),
+    shout(Speaker::Shadow, "왜 이렇게 늦었어."),
     say(Speaker::One, "기다렸어?"),
-    shout(Speaker::Shadow, "아니거든. 불은 째깍이 쥐고 있으니까 헛걸음하지 말라는 얘기야."),
-    smile(Speaker::One, "늦었다고 해 놓고는."),
+    shout(Speaker::Shadow, "종소리 세던 중이야. 불은 째깍이 쥐고 있으니까, 헛걸음 말고 돌아가."),
+    say(Speaker::One, "몇 번 울렸는데?"),
+    cry(Speaker::Shadow, "...올 때까지 서른여섯 번."),
+    say(Speaker::Two, "종만 센 게 아니네."),
+    say(Speaker::One, "발판은 가까이 올 때까지 기다렸다가 타자. 톱니에는 닿지 말고."),
 ];
 pub(crate) const BOSS: &[Line] = &[
     shout(CLOCK, "약속보다 삼 초 늦었군."),
     say(Speaker::One, "약속한 적 없는데."),
-    say(CLOCK, "당직표에는 적혀 있다. 화로의 불을 삼켜서 힘은 남아돌지. 바람만 불지 마라."),
-    say(Speaker::Two, "방금 자기 약점을 말한 거지?"),
-    cry(CLOCK, "...못 들은 걸로 해라."),
-    say(Speaker::One, "등에 태엽도 달렸어. 다 풀려서 어지러워할 때를 노리자."),
+    say(CLOCK, "당직표에 적혀 있다. 이 시각에 손님. 적은 이는 불명. 글씨는 곱다."),
+    say(Speaker::One, "불을 돌려받으러 왔어."),
+    say(CLOCK, "이 태엽 열쇠를 꽂은 뒤로 불은 내 말을 듣는다. 창문이나 닫아라. 바람은 질색이다."),
+    say(Speaker::Two, "방금 자기 약점을 보고했어."),
+    cry(CLOCK, "...지금 그 말은 일지에서 빼라."),
+    shout(Speaker::One, "바람의 대롱을 쓰자. 등의 태엽이 다 풀려서 어지러워할 때를 노려!"),
 ];
 pub(crate) const WON: &[Line] = &[
-    cry(CLOCK, "태엽이... 다 풀렸군. 앉아 보는 게 며칠 만인지."),
-    say(Speaker::One, "며칠을 계속 서 있었다고?"),
-    say(CLOCK, "밤새 종을 쳐야 하니까. 도둑님이 조용한 건 싫다더군. 까닭은 안 물었다. ...불은 가져가라."),
-    smile(Speaker::One, "따뜻해. 불의 대롱이면 막힌 쇠문도 녹이겠어."),
-    say(Speaker::Princess, "들려요? 저는 성 꼭대기에 있어요. 가장 큰 유리구슬 안이에요."),
-    say(Speaker::Two, "들려요! 다친 데는 없어요?"),
-    smile(Speaker::Princess, "저는 괜찮아요. 새 옷, 잘 어울리네요."),
+    cry(CLOCK, "태엽이 다 풀렸군. 앉는 게 며칠 만이다. 도둑님이 조용한 밤은 싫다기에 밤새 종을 쳤다."),
+    say(Speaker::One, "노래가 없으니 조용했겠네."),
+    say(CLOCK, "있을 때도 잠깐은 조용했다. 밤마다 '누가 이 밤을 지키나' 묻고는, 꼭 열두 박 동안 멎었다."),
+    say(Speaker::One, "누가 대답했는데?"),
+    cry(CLOCK, "아무도. 당직은 나인데, 손이라도 들 걸 그랬군. ...불은 가져가라."),
+    smile(Speaker::One, "따뜻하네. 불의 대롱이면 길을 막은 쇠문도 녹이겠어."),
+    say(Speaker::Princess, "아리예요. 저는 성 꼭대기에 있어요. 가장 큰 유리구슬 안이에요."),
+    say(Speaker::One, "다친 데는 없어요?"),
+    smile(Speaker::Princess, "다친 데는 없어요. 새 옷, 잘 어울리네요."),
     say(Speaker::One, "거기서 보여요?"),
-    say(Speaker::Princess, "...발소리가 달라졌거든요. 여기까지 들려요. 요즘은 그 소리를 세고 있어요."),
-    say(Speaker::One, "금방 갈게요. 조금만 더 세고 있어요."),
+    say(Speaker::Princess, "...발소리가 달라졌거든요. 요즘은 그 소리만 세고 있어요."),
+    say(Speaker::Two, "어울리는지도 발소리로 아시나 봐."),
 ];
 
 /// 째깍의 동작. 그림도 이 번호를 본다.
