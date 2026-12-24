@@ -1181,7 +1181,7 @@ pub fn actors(
             rig.turned(Ring, Vec3::Y * y, Quat::IDENTITY, Vec3::new(wide, 1.6, wide), hex(if y > 0.3 { 0xa06a34 } else { 0xc98f4e }));
         }
     }
-    let balls = || world.level.enemies.iter().filter_map(|e| Some((e, e.ball.as_ref()?)));
+    let balls = || world.level.enemies.iter().enumerate().filter_map(|(n, e)| Some((n, e, e.ball.as_ref()?)));
     let players = || world.players.iter().enumerate().filter_map(|(i, p)| Some((i, p.as_ref()?)));
     let mut rings = [None; 2];
     for (i, p) in players() {
@@ -1190,8 +1190,8 @@ pub fn actors(
     // 반투명한 것은 불투명한 것을 모두 그린 뒤에 그린다. 막은 버블보다 나중이다.
     bubbles(&mut out, world, rings, t);
     fx::notices(&mut out, world, held, t);
-    for (e, ball) in balls() {
-        film(&mut out, e, ball, t, time);
+    for (n, e, ball) in balls() {
+        film(&mut out, e, ball, critters.curl(n), t, time);
     }
     for (_, p) in players().filter(|(_, p)| !p.active()) {
         let color = Vec4::new(0.6, 0.9, 1.0, 0.2);
@@ -1521,12 +1521,13 @@ pub(crate) fn shadow(out: &mut Vec<Instance>, world: &World, pos: Vec3, size: f3
 }
 
 /// 공을 감싼 비누막. 터지기 전에는 출렁인다.
-fn film(out: &mut Vec<Instance>, e: &Enemy, ball: &Orb, t: f32, time: f32) {
+fn film(out: &mut Vec<Instance>, e: &Enemy, ball: &Orb, curl: f32, t: f32, time: f32) {
     let pos = e.prev_pos.lerp(e.pos, t);
     let ending = 1.0 - (ball.left as f32 / BALL_WARNING as f32).min(1.0);
     // 1초에 두 번 출렁이고, 막은 차츰 얇아진다. 번쩍이지는 않는다.
     let wave = (time * 2.0 * TAU).sin() * if ending > 0.0 { 0.05 + ending * 0.09 } else { 0.012 };
-    let soft = Vec3::new(1.0 + wave, 1.0 - wave, 1.0 + wave);
+    // 막 잠든 몸의 뻗은 팔다리를 크게 감쌌다가 함께 조여든다.
+    let soft = Vec3::new(1.0 + wave, 1.0 - wave, 1.0 + wave) * (1.0 + 0.7 * (1.0 - curl));
     let tint = hex(0xa8e6ff);
     let middle = pos + Vec3::Y * FILM_RISE;
     out.push(instance(Ball, middle, Quat::IDENTITY, soft * FILM * 2.0, tint.extend(0.26 - ending * 0.12), BUBBLE));

@@ -51,11 +51,8 @@ struct Face {
 
 impl Face {
     fn stroke(&self, rig: &mut Rig, line: &[Vec2], wide: impl Fn(f32) -> f32, lift: f32) {
-        let last = (line.len() - 2).max(1) as f32;
-        for (i, pair) in line.windows(2).enumerate() {
-            let ((at, turn, long), wide) = (self.skull.seam(pair[0], pair[1], lift), wide(i as f32 / last));
-            rig.turned(Ball, at, turn, Vec3::new(long * 1.45 + wide * 0.3, wide, wide * 0.7), hex(self.line));
-        }
+        let points: Vec<(Vec2, f32)> = line.iter().enumerate().map(|(i, &p)| (p, wide(i as f32 / (line.len() - 1) as f32))).collect();
+        self.skull.stroke(rig, &points, lift, self.line);
     }
 
     fn draw(&self, s: &mut Stage, look: &Look, gaze: Vec2) {
@@ -169,7 +166,7 @@ const AIR_SWAYS: &[Sway] = &[
 
 /// 아래에서 바람이 불어 올라 막이 활짝 부푼다.
 const AIR_NOTICE: &[Track] = &[
-    Shift("Root", &[k(0.0, 0.0, 0.0, 0.0), k(0.07, 0.0, -0.07, 0.0), pop(0.26, 0.0, 0.34, 0.06), k(0.5, 0.0, 0.0, 0.0)]),
+    Shift("Root", &[k(0.0, 0.0, 0.0, 0.0), k(0.07, 0.0, -0.02, 0.0), pop(0.26, 0.0, 0.34, 0.06), k(0.5, 0.0, 0.0, 0.0)]),
     Turn("Body", &[k(0.0, 0.0, 0.0, 0.0), k(0.07, -10.0, 0.0, 0.0), pop(0.26, 18.0, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
     Turn("Arm*", &[k(0.0, 0.0, 0.0, 0.0), k(0.07, 0.0, 20.0, -26.0), pop(0.26, 0.0, -14.0, 32.0), k(0.5, 0.0, 0.0, 0.0)]),
     Turn("Leg*", &[k(0.07, 0.0, 0.0, 0.0), pop(0.26, 0.0, 0.0, 22.0), k(0.5, 0.0, 0.0, 0.0)]),
@@ -297,13 +294,13 @@ const EARTH_FACE: Face = Face {
 };
 
 const EARTH_SWAYS: &[Sway] = &[
-    Sway { bone: "Sprout1", tip: [0.0, 0.2, 0.0], stiff: 130.0, damp: 4.5, most: 34.0 },
-    Sway { bone: "Sprout2", tip: [0.0, 0.2, 0.0], stiff: 90.0, damp: 4.0, most: 44.0 },
+    Sway { bone: "Stone1", tip: [0.0, 0.2, 0.0], stiff: 170.0, damp: 6.0, most: 12.0 },
+    Sway { bone: "Stone2", tip: [0.0, 0.2, 0.0], stiff: 130.0, damp: 5.0, most: 16.0 },
     Sway { bone: "Tail", tip: [0.0, -0.05, 0.2], stiff: 140.0, damp: 7.0, most: 26.0 },
 ];
 
 /// 한 바퀴 도는 걸음에 나아가는 거리.
-const TROT: f32 = 1.05;
+const TROT: f32 = 0.72;
 
 /// 쏙 들어갔다가 목을 길게 뽑고, 앞발을 구른다.
 const EARTH_NOTICE: &[Track] = &[
@@ -312,7 +309,9 @@ const EARTH_NOTICE: &[Track] = &[
     Shift("Body", &[k(0.0, 0.0, 0.0, 0.0), k(0.12, 0.0, -0.09, 0.0), pop(0.32, 0.0, 0.07, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
     Shift("Arm*", &[k(0.0, 0.0, 0.0, 0.0), k(0.12, 0.0, 0.08, 0.0), k(0.18, 0.0, 0.08, 0.0), hit(0.34, 0.0, -0.06, -0.05), k(0.5, 0.0, 0.0, 0.0)]),
     Shift("Leg*", &[k(0.0, 0.0, 0.0, 0.0), k(0.12, 0.0, 0.08, 0.0), pop(0.32, 0.0, -0.06, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
-    Size("Sprout1", &[k(0.0, 1.0, 1.0, 1.0), k(0.16, 1.1, 0.6, 1.1), pop(0.34, 0.9, 1.3, 0.9), k(0.5, 1.0, 1.0, 1.0)]),
+    // 쌓아 둔 돌이 들썩 떴다가 도로 앉는다.
+    Shift("Stone1", &[k(0.18, 0.0, 0.0, 0.0), pop(0.32, 0.0, 0.07, 0.0), hit(0.44, 0.0, 0.0, 0.0)]),
+    Shift("Stone2", &[k(0.20, 0.0, 0.0, 0.0), pop(0.34, 0.0, 0.09, 0.0), hit(0.48, 0.0, 0.0, 0.0)]),
     Dial(WIDE, &[k(0.14, 0.0, 0.0, 0.0), pop(0.28, 1.0, 0.0, 0.0), k(0.42, 1.0, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
     Dial(BROW, &[k(0.14, 0.0, 0.0, 0.0), pop(0.28, 1.0, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
     Dial(GAPE, &[k(0.14, 0.0, 0.0, 0.0), pop(0.28, 0.6, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
@@ -344,15 +343,16 @@ fn earth(m: &Mood, h: &mut Hands) {
     if m.state == State::Sleep {
         // 고개와 발을 등딱지에 넣고, 숨 쉴 때마다 언덕이 부푼다.
         let breath = 0.03 * m.wave(0.2, 0.0);
-        h.shift("Root", 0.0, -0.02, -0.04);
-        h.size("Body", 0.98 + breath, 0.98 + breath, 0.98 + breath);
+        h.shift("Root", 0.0, 0.05, -0.06);
+        h.size("Body", 0.88 + breath, 0.88 + breath, 0.88 + breath);
         h.turn("Body", 3.0 * m.wave(0.1, 0.0), 0.0, 4.0 * m.wave(0.1, 0.2));
         h.shift("Head", 0.0, -0.07 + breath * 0.4, 0.19);
         h.turn("Head", -8.0, 0.0, 9.0);
         h.shift("Arm*", -0.08, 0.14, 0.08);
         h.shift("Leg*", -0.08, 0.14, -0.10);
-        h.turn("Sprout1", 0.0, 0.0, -28.0);
-        h.turn("Sprout2", 0.0, 0.0, -34.0);
+        h.size("Stone1", 0.9, 0.7, 0.9);
+        h.shift("Stone1", 0.0, -0.07, 0.0);
+        h.shift("Stone2", 0.0, -0.05, 0.0);
         h.shift("Tail", 0.0, 0.05, -0.12);
         return lids(h, m, [0.9; 2]);
     }
@@ -369,16 +369,17 @@ fn earth(m: &Mood, h: &mut Hands) {
 
     // 엇갈린 두 발씩 디디는 묵직한 종종걸음
     let p = m.cycle(TROT);
-    for (bone, late) in [("ArmR", 0.0), ("LegL", 0.0), ("ArmL", 0.5), ("LegR", 0.5)] {
-        let (z, up) = step(p + late, 0.55, TROT);
-        h.shift(bone, 0.0, 0.13 * up * w, z * w);
-        h.turn(bone, 24.0 * up * w, 0.0, 0.0);
-    }
     let thump = (p * 2.0 * TAU).sin();
     h.shift("Body", 0.025 * (p * TAU).sin() * w, 0.035 * thump * w, 0.0);
     h.turn("Body", -4.0 * w, 5.0 * (p * TAU).cos() * w, 7.0 * (p * TAU).sin() * w - 2.0 * m.turn.clamp(-3.0, 3.0));
     h.turn("Head", (4.0 - 5.0 * thump) * w, -4.0 * (p * TAU).cos() * w, -6.0 * (p * TAU).sin() * w);
     h.shift("Head", 0.0, 0.03 * w, -0.04 * w);
+    for (bone, side, back, late) in [("ArmR", 1.0, -0.26, 0.0), ("LegL", -1.0, 0.38, 0.0), ("ArmL", -1.0, -0.26, 0.5), ("LegR", 1.0, 0.38, 0.5)] {
+        let (z, up) = step(p + late, 0.55, TROT);
+        // 등딱지 밑에서 휘두르고, 모자란 만큼만 발을 민다.
+        h.turn(bone, (-z / 0.34).atan().to_degrees() * 0.6 * w + 14.0 * up * w, 0.0, 0.0);
+        h.plant(bone, Vec3::new(side * 0.50, -0.6, back), Vec3::new(0.0, 0.12 * up, z), w);
+    }
 
     match m.state {
         State::Notice => h.play(EARTH_NOTICE, m.since, 1.0),
@@ -476,7 +477,7 @@ fn storm(m: &Mood, h: &mut Hands) {
         // 다리와 회오리를 배 밑에 말아 넣은 구름 덩이. 먼 천둥처럼 이따금 부르르 떤다.
         let breath = 0.03 * m.wave(0.3, 0.0);
         let shiver = (1.0 - ((m.clock % 3.1) - 0.3).abs() / 0.25).max(0.0) * (m.clock * 60.0).sin();
-        h.size("Root", 0.92 + breath, 0.90 + breath, 0.92 + breath);
+        h.size("Root", 0.86 + breath, 0.84 + breath, 0.86 + breath);
         h.shift("Root", 0.006 * shiver, 0.05, 0.02);
         h.turn("Head", -20.0, 10.0, 10.0);
         h.size("Horn*", 0.86, 0.72, 0.86);
@@ -500,9 +501,9 @@ fn storm(m: &Mood, h: &mut Hands) {
     h.turn("Head", -7.0 * paw + 12.0 * toss, m.look.to_degrees() * 0.35, 14.0 * toss * (m.clock * 11.0).sin());
     h.size("Crest", 1.0, 1.0 + 0.04 * m.wave(2.3, 0.0), 1.0);
 
-    // 앞뒤로 크게 흔들리는 내달림. 솟을 때 앞발을 모으고 내려올 때 뻗는다.
+    // 앞뒤로 크게 흔들리는 내달림. 솟을 때 앞발을 모으고 내려올 때 뻗는다. 발이 바닥에 끌리지 않게 더 떠오른다.
     let p = m.cycle(GALLOP) * TAU;
-    h.shift("Root", 0.0, 0.09 * p.sin() * w, 0.0);
+    h.shift("Root", 0.0, (0.12 + 0.09 * p.sin()) * w, 0.0);
     h.turn("Body", (-6.0 + 13.0 * p.cos()) * w, 0.0, -6.0 * m.turn.clamp(-3.0, 3.0));
     h.turn("Head", (-6.0 - 9.0 * p.cos()) * w, 0.0, 0.0);
     h.turn("ArmR", (16.0 - 44.0 * (p + 0.3).sin()) * w, 0.0, 0.0);
@@ -592,7 +593,7 @@ const FOG_SWAYS: &[Sway] = &[
 ];
 
 /// 몸을 한 번 구불거리는 거리.
-const SLINK: f32 = 1.9;
+const SLINK: f32 = 1.5;
 
 /// 납작 엎드리며 가시를 앞줄부터 차르르 세운다.
 const FOG_NOTICE: &[Track] = &[
@@ -638,8 +639,8 @@ fn fog(m: &Mood, h: &mut Hands) {
     if m.state == State::Sleep {
         // 가시를 눕히고 제 꼬리를 베고 잔다.
         let breath = 0.03 * m.wave(0.22, 0.0);
-        h.size("Root", 0.98 + breath, 0.98 + breath, 0.98 + breath);
-        h.shift("Root", 0.0, 0.08, 0.0);
+        h.size("Root", 0.89 + breath, 0.89 + breath, 0.89 + breath);
+        h.shift("Root", 0.0, 0.09, 0.0);
         h.turn("Body", 0.0, -14.0, 6.0);
         h.turn("Head", -10.0, 26.0, 12.0);
         for (bone, back) in [("QuillA", 30.0), ("QuillB", 24.0), ("QuillC", 12.0)] {
@@ -672,12 +673,12 @@ fn fog(m: &Mood, h: &mut Hands) {
     h.turn("Body", -5.0 * w, 15.0 * turn * w, -6.0 * wind * w);
     h.turn("Head", 5.0 * w, -13.0 * turn * w, 4.0 * wind * w);
     let pull = (p * 2.0 * TAU).sin();
-    h.size("Body", 1.0 - 0.03 * pull * w, 1.0 - 0.06 * w, 1.0 + 0.06 * pull * w);
-    for (bone, late) in [("PawR", 0.0), ("PawL", 0.5)] {
+    h.size("Body", 1.0 - 0.02 * pull * w, 1.0 - 0.06 * w, 1.0 + 0.03 * pull * w);
+    for (bone, side, late) in [("PawR", 1.0, 0.0), ("PawL", -1.0, 0.5)] {
         // 한 번 구불거리는 동안 두 번씩 디딘다.
         let (z, up) = step(p * 2.0 + late, 0.5, SLINK / 2.0);
-        h.shift(bone, 0.0, 0.10 * up * w, (z * 0.75 - 0.04) * w);
         h.turn(bone, 26.0 * up * w, 0.0, 0.0);
+        h.plant(bone, Vec3::new(side * 0.28, -0.6, -0.50), Vec3::new(0.0, 0.10 * up, z - 0.04), w);
     }
     h.turn("Tail1", 0.0, -30.0 * turn * w, 0.0);
     h.turn("QuillA", 6.0 * w, 0.0, 0.0);

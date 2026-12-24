@@ -14,13 +14,6 @@ from clay import *
 # ---- 얼굴. 눈은 살을 아몬드 꼴로 파낸 자리이고, 눈알과 선은 게임이 그 속과 위에 놓는다. 숫자는 `heart.rs`의 `Face`와 같아야 한다.
 
 
-def follow(k, bone, how):
-    """이미 붙인 덩어리가 how(0~1)만큼 이 뼈를 따르게 한다."""
-    if k.w is not None:
-        k.on(bone)
-        k.w = k.w * (1 - how[:, None]) + k.hold * how[:, None]
-
-
 def sheet(k, upper, lower, t):
     """팔다리 사이에 친 막처럼 두 줄기의 뼈를 t(0이면 lower)로 섞어 따른다."""
     if k.bones:
@@ -44,7 +37,7 @@ def eyes(k, face, dark):
     edge = [(float(ex + u * wide), float(ey + v_ + tilt * u * wide)) for u, v_ in edge]
     for s, end in ((1, "R"), (-1, "L")):
         x, y = s * p[:, 0], p[:, 1]
-        follow(k, "Eye" + end, smooth(1.0, 0.62, np.hypot((x - ex) / (wide * 1.7), (y - ey) / (up * 2.4))) * ahead)
+        k.follow("Eye" + end, smooth(1.0, 0.62, np.hypot((x - ex) / (wide * 1.7), (y - ey) / (up * 2.4))) * ahead)
         k.cut(np.maximum(np.maximum(polygon(x, y, edge), -ball(p, at, size) - 0.085), p[:, 2] - at[2]), dark)
 
 
@@ -120,11 +113,11 @@ def air(k):
 
 EARTH_FACE = ((0, 0.02, -0.46), (0.84, 0.70, 0.70)), (0.195, 0.045), 0.140, (0.088, 0.072), -0.10
 EARTH = {"Root": (None, (0, -0.6, 0)), "Body": ("Root", (0, -0.24, 0.14)), "Head": ("Body", (0, -0.08, -0.24)),
-         "Sprout1": ("Body", (0.06, 0.56, 0.16)), "Sprout2": ("Sprout1", (0.09, 0.74, 0.14)), "Tail": ("Body", (0, -0.32, 0.66))} | lids(EARTH_FACE)
+         "Stone1": ("Body", (0.06, 0.60, 0.16)), "Stone2": ("Stone1", (0.07, 0.715, 0.15)), "Tail": ("Body", (0, -0.32, 0.66))} | lids(EARTH_FACE)
 for s, end in ((1, "R"), (-1, "L")):
     EARTH |= {"Arm" + end: ("Body", (s * 0.42, -0.30, -0.16)), "Leg" + end: ("Body", (s * 0.40, -0.30, 0.46))}
 
-LAYERS = [(-0.20, 0x5E4238), (-0.05, 0xA9603A), (0.07, 0xD49A52), (0.15, 0xEBD09A), (0.30, 0x7A4C34), (9, 0x7FA63C)]
+LAYERS = [(-0.20, 0x5E4238), (-0.05, 0xA9603A), (0.07, 0xD49A52), (0.15, 0xEBD09A), (0.30, 0x7A4C34), (9, 0xB0913F)]
 
 
 def earth(k):
@@ -144,12 +137,12 @@ def earth(k):
     for at, size, color in (((-0.52, -0.02, -0.08), 0.13, 0xF4E6C4), ((0.55, 0.10, 0.06), 0.11, 0xB9A690), ((0.58, -0.13, 0.36), 0.14, 0xCDBBA2), ((-0.50, 0.12, 0.42), 0.15, 0xB9A690), ((0.1, 0.02, 0.72), 0.14, 0xCDBBA2)):
         k.add(ball(p, at, size), color, 0.02)
     k.paint(0.8 * smooth(0.012, 0.004, np.abs(ring(p, (-0.585, -0.02, -0.10), (-1, 0.1, -0.35), 0.035, 0.0))), 0xA06A44)
-    # 푹신한 이끼 지붕과 흘러내린 자락
+    # 마른 이끼가 덮인 지붕과 흘러내린 자락
     for i in range(19):
         a, r = i * 2.4, 0.105 * math.sqrt(i)
         px, pz = r * math.cos(a), 0.17 + r * 0.9 * math.sin(a)
         py = -0.04 + 0.58 * math.sqrt(max(0, 1 - (px / 0.63) ** 2 - ((pz - 0.17) / 0.56) ** 2)) - 0.03
-        k.add(ball(p, (px, py, pz), (0.24, 0.17 if i % 4 else 0.24, 0.24)), k.mix(0x6E9C38, 0xA9C850, 0.12), 0.04)
+        k.add(ball(p, (px, py, pz), (0.24, 0.17 if i % 4 else 0.24, 0.24)), k.mix(0xA8863A, 0xD0B257, 0.12), 0.04)
     # 고개를 넣는 구멍의 두툼한 테
     k.add(ring(p, (0, -0.06, -0.30), (0, 0.12, 1), 0.36, 0.075), 0x5E4238, 0.05)
     k.on("Head")
@@ -171,12 +164,10 @@ def earth(k):
                 k.add(np.maximum(ball(p, (s * 0.51 + way, -0.55, pz - 0.19 + abs(way) * 0.4), (0.095, 0.11, 0.09)), -0.6 - y), 0xF0E2C6, 0.015)
     k.on("Tail")
     k.add(tube(p, [(0, -0.30, 0.60), (0, -0.38, 0.78), (0.03, -0.34, 0.86)], [0.10, 0.06, 0.025]), 0xB98656, 0.04)
-    # 꼭대기의 새싹
-    k.limb("Sprout1", "Sprout2", soft=0.04)
-    k.add(tube(p, [(0.05, 0.50, 0.16), (0.06, 0.66, 0.16), (0.09, 0.76, 0.14)], [0.035, 0.026, 0.024]), 0x8FBF3E, 0.03)
-    k.on("Sprout2")
-    for s, lean in ((1, 24), (-1, 34)):
-        k.add(turned(p, (0.09 + s * 0.125, 0.80, 0.12), (24, 0, s * lean), lambda q: ball(q, (0, 0, 0), (0.29, 0.055, 0.17))), 0xB6DC52, 0.02)
+    # 꼭대기에 쌓아 올린 조약돌
+    for bone, at, size, color in (("Body", (0.05, 0.53, 0.16), (0.36, 0.17, 0.32), 0x9A8470), ("Stone1", (0.08, 0.655, 0.15), (0.26, 0.14, 0.23), 0xD8C4A4), ("Stone2", (0.05, 0.765, 0.15), (0.17, 0.12, 0.16), 0x8C6A58)):
+        k.on(bone)
+        k.add(ball(p, at, size), k.mix(color, color, 0.1) * (1 + 0.14 * noise(p, 0.05))[:, None], 0.008)
     eyes(k, EARTH_FACE, 0x4A2A20)
 
 
@@ -200,7 +191,7 @@ def storm(k):
     x, y, z = p.T
     k.on("Body")
     dark = smooth(-0.45, 0.45, y + 0.10 * noise(p, 0.2))[:, None]
-    wool = rgb(0x1C1E46) * (1 - dark) + rgb(0x44569C) * dark
+    wool = rgb(0x0C0E22) * (1 - dark) + rgb(0x262E5C) * dark
     k.add(ball(p, (0, 0.03, 0.14), (1.02, 0.74, 0.92)), wool)
     for at, size in (((0.42, 0.10, 0.02), 0.44), ((-0.42, 0.06, 0.04), 0.46), ((0.42, -0.10, 0.18), 0.38), ((-0.42, -0.10, 0.16), 0.38), ((0.26, 0.30, 0.16), 0.42), ((-0.26, 0.30, 0.14), 0.44),
                      ((0.38, 0.12, 0.40), 0.42), ((-0.38, 0.10, 0.42), 0.40), ((0.0, 0.32, 0.36), 0.42), ((0.0, 0.05, 0.52), 0.46), ((0.22, -0.13, 0.44), 0.36), ((-0.22, -0.13, 0.42), 0.36), ((0, -0.18, -0.14), 0.40)):
@@ -214,7 +205,7 @@ def storm(k):
         k.add(ball(p, at, size), wool, 0.03)
     k.add(tube(p, [(0, -0.26, -0.54), (0.01, -0.38, -0.56), (0.05, -0.47, -0.50)], [0.085, 0.055, 0.018]), 0x3A3F78, 0.04)
     k.add(ball(p, (0, -0.035, -0.665), (0.075, 0.05, 0.05)), 0x4A4C88, 0.03)
-    gold = rgb(0xFFB52E) * (1 - smooth(0.42, 0.80, y))[:, None] + rgb(0xFFF6B8) * smooth(0.42, 0.80, y)[:, None]
+    gold = rgb(0xFFC21E) * (1 - smooth(0.42, 0.80, y))[:, None] + rgb(0xFFF59A) * smooth(0.42, 0.80, y)[:, None]
     for s, end in ((1, "R"), (-1, "L")):
         k.on("Ear" + end)
         k.add(turned(p, (s * 0.50, 0.20, -0.30), (0, -s * 12, -s * 14), lambda q: ball(q, (0, 0, 0), (0.32, 0.12, 0.09))), 0x4A5698, 0.03)
@@ -227,9 +218,12 @@ def storm(k):
         k.on("Hoof" + end)
         k.add(np.maximum(ball(p, (s * 0.29, -0.54, -0.345), (0.17, 0.17, 0.18)), -0.60 - y), 0xFFCB4A, 0.02)
     k.on("Crest")
-    for at, lean, tall in (((0.0, 0.42, 0.08), 0.02, 0.46), ((-0.14, 0.38, 0.28), -0.05, 0.43), ((0.15, 0.38, 0.32), 0.05, 0.40), ((0.0, 0.34, 0.50), 0.0, 0.36)):
-        bx, by, bz = at
-        k.add(bolt(p, [(bx, by, bz), (bx + lean + 0.06, by + tall * 0.42, bz + 0.02), (bx + lean - 0.05, by + tall * 0.52, bz + 0.03), (bx + lean + 0.02, by + tall, bz + 0.06)], 0.075), gold, 0.02)
+    # 위에서도 둥근 털 밖으로 삐져나오게 바깥으로 벌린다. 앞머리와 떨어뜨려야 고개를 숙일 때 끌려가지 않는다.
+    for (bx, by, bz), (tx, ty, tz) in (((0.0, 0.40, 0.27), (0.0, 0.97, 0.20)), ((0.27, 0.32, 0.22), (0.62, 0.78, 0.16)), ((-0.27, 0.32, 0.22), (-0.62, 0.78, 0.16)), ((0.24, 0.26, 0.48), (0.48, 0.62, 0.64)), ((-0.24, 0.26, 0.48), (-0.48, 0.62, 0.64)), ((0.0, 0.32, 0.52), (0.0, 0.76, 0.64))):
+        base, way = v(bx, by, bz), v(tx - bx, ty - by, tz - bz)
+        side = np.cross(way, v(0, 0, 1))
+        side = side / np.linalg.norm(side) * 0.08
+        k.add(bolt(p, [tuple(base), tuple(base + way * 0.46 + side), tuple(base + way * 0.50 - side), tuple(base + way)], 0.125), gold, 0.015)
     k.limb("Body", "Funnel1", "Funnel2", soft=0.07)
     deep = np.hypot(x, z - 0.17)
     twist = 0.030 * np.sin(2 * np.arctan2(z - 0.17, x) + y * 24) * smooth(0.0, 0.22, deep)

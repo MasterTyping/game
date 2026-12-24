@@ -54,8 +54,8 @@ LAMB = pairs({
 def lamb(k):
     p = k.p
     x, y, z = p.T
-    # 풀밭에 묻히지 않게 위로 갈수록 노르스름하게 밝다.
-    moss = k.mix(0x7FB43C, 0xA9CF52, 0.13, 0.05)
+    # 높은 카메라에서 풀밭에 묻히지 않게 털은 크림색이고, 이끼는 군데군데만 끼었다.
+    moss = k.mix(0xF3E6BE, 0xFFF8E2, 0.13, 0.05)
     k.on("Body")
     k.add(ball(p, (0, -0.10, 0.12), (1.02, 0.86, 0.94)), moss)
     # 뭉게뭉게한 털. 크고 작은 뭉치가 섞이고, 아래로 갈수록 그늘진 이끼색이다.
@@ -65,10 +65,10 @@ def lamb(k):
         way = (flat * math.cos(a), high, flat * math.sin(a))
         if way[2] > -0.62:
             k.add(ball(p, (0.47 * way[0], -0.08 + 0.41 * way[1], 0.13 + 0.45 * way[2]), 0.21 + 0.10 * (i * 7 % 5) / 4), moss * (0.90 + 0.22 * (i * 3 % 4) / 3), 0.045)
-    k.paint(0.55 * smooth(0.10, 0.45, y), 0xDDEB86)
-    k.paint(0.60 * smooth(-0.08, -0.44, y), 0x2F6A3C)
+    k.paint(0.65 * smooth(0.35, 0.65, noise(p + 1.7, 0.19)), 0xA9CF52)
+    k.paint(0.55 * smooth(-0.10, -0.44, y), 0x5E8A44)
     k.on("Tail")
-    k.add(ball(p, (0, -0.04, 0.60), (0.25, 0.27, 0.24)), 0x9CCB5A, 0.04)
+    k.add(ball(p, (0, -0.04, 0.60), (0.25, 0.27, 0.24)), 0xFFF8E2, 0.04)
     for s, end in ((1, "R"), (-1, "L")):
         for bone, at in (("Leg", -0.17), ("Hind", 0.31)):
             k.on(bone + end)
@@ -84,8 +84,8 @@ def lamb(k):
     for s, end in ((1, "R"), (-1, "L")):
         # 고사리 순이 말린 뿔
         k.on("Head")
-        curl = [(s * (0.45 + r * math.cos(a)), 0.36 + r * math.sin(a), -0.17 - 0.012 * i) for i in range(16) for a, r in [(math.radians(215 - i * 36), 0.165 - 0.0088 * i)]]
-        horn = tube(p, [(s * 0.24, 0.20, -0.14)] + curl, [0.06] + [0.056 - 0.0016 * i for i in range(16)])
+        curl = [(s * (0.49 + r * math.cos(a)), 0.38 + r * math.sin(a), -0.17 - 0.012 * i) for i in range(16) for a, r in [(math.radians(215 - i * 36), 0.205 - 0.0110 * i)]]
+        horn = tube(p, [(s * 0.24, 0.20, -0.14)] + curl, [0.075] + [0.070 - 0.0020 * i for i in range(16)])
         k.add(horn, k.mix(0xA97C45, 0x8A6238, 0.09), 0.02)
         k.limb("Ear" + end, "EarTip" + end, soft=0.07)
         ear = turned(p, (s * 0.33, 0.06, -0.24), (0, s * 14, -s * 102), lambda q: leaf(q, 0.58, 0.27, 0.030, 0.07))
@@ -100,7 +100,7 @@ def lamb(k):
     k.on("Sprout")
     k.add(tube(p, [(0, 0.42, -0.16), (0.012, 0.50, -0.17), (0, 0.57, -0.16)], [0.03, 0.024, 0.026]), 0x7DB23E, 0.02)
     # 털에 핀 들꽃
-    for bone, at, way, size, petal in (("Body", (0.555, 0.06, 0.06), (8, -80, 0), 0.115, 0xFFE07A), ("Body", (-0.44, 0.22, 0.24), (32, 78, 0), 0.115, 0xFFFFFF), ("Body", (0.16, 0.41, 0.26), (74, -20, 0), 0.115, 0xFFFFFF), ("Body", (0.30, 0.13, 0.54), (22, -150, 0), 0.105, 0xFFFFFF), ("Body", (-0.18, 0.02, 0.66), (4, 164, 0), 0.105, 0xFFE07A), ("Body", (-0.57, -0.12, 0.14), (-4, 86, 0), 0.105, 0xFFFFFF)):
+    for bone, at, way, size, petal in (("Body", (0.555, 0.06, 0.06), (8, -80, 0), 0.115, 0xFFE07A), ("Body", (-0.42, 0.24, 0.24), (32, 78, 0), 0.140, 0xF58FB4), ("Body", (0.16, 0.41, 0.26), (74, -20, 0), 0.150, 0xF58FB4), ("Body", (0.30, 0.13, 0.54), (22, -150, 0), 0.105, 0xFFFFFF), ("Body", (-0.18, 0.02, 0.66), (4, 164, 0), 0.105, 0xFFE07A), ("Body", (-0.57, -0.12, 0.14), (-4, 86, 0), 0.105, 0xFFFFFF)):
         k.on(bone)
         for i in range(5):
             a = i * math.tau / 5

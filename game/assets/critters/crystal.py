@@ -14,28 +14,18 @@ from clay import *
 SIDES = ((1, "R"), (-1, "L"))
 
 
-# ---- 얼굴. 눈알, 눈꺼풀, 눈썹, 입은 게임이 그리고, 여기서는 그것이 얹힐 자리만 빚는다.
-
-def seat(field, x, y):
-    """표면의 자리와, 그곳에서 바깥을 보는 기울기. `crystal.rs`의 `Face`에 옮겨 적는다."""
-    at = front(field, x, y)
-    n = np.array([float((field(v(*at)[None] + v(*d) * 0.01) - field(v(*at)[None] - v(*d) * 0.01))[0]) for d in np.eye(3)])
-    n /= np.linalg.norm(n)
-    return at, (math.degrees(math.asin(n[1])), math.degrees(math.atan2(-n[0], -n[2])), 0)
+# 눈, 눈썹, 코, 입은 게임이 얼굴의 타원체 위에 눕혀 그린다. (자리, 지름)은 crystal.rs의 Face::skull과 같아야 한다.
+JELLY_FACE = (0, 0.14, 0), (1.14, 1.00, 1.08)
+DILLO_FACE = (0, -0.08, -0.42), (0.86, 0.72, 0.62)
+SNAIL_FACE = (0, 0, -0.50), (0.84, 0.70, 0.62)
+BEETLE_FACE = (0, -0.06, -0.46), (0.86, 0.66, 0.58)
 
 
-def features(k, seats, size, skin, shade, blush, cheek):
-    """눈두덩과 볼의 홍조. cheek은 (가로, 높이, 크기)다."""
-    x, y, z = k.p.T
-    for s, (at, tilt) in zip((1, -1), seats):
-        mound = turned(k.p, at, tilt, lambda q: ball(q, (0, 0, 0.012), (size[0] * 1.16, size[1] * 1.08, size[0] * 0.30)))
-        k.add(mound, skin, 0.05)
-        k.paint(0.40 * smooth(0.035, -0.01, mound), shade)
-        k.paint(0.62 * smooth(1.0, 0.25, np.hypot((s * x - cheek[0]) / cheek[2], (y - cheek[1]) / cheek[2] * 1.5)) * (z < -0.1), blush)
-
-
-def pair(field, x, y):
-    return seat(field, x, y), seat(field, -x, y)
+def features(k, eye, shade, blush, cheek):
+    """눈가의 그늘과 볼의 홍조. eye는 (가로, 높이), cheek은 (가로, 높이, 크기)다."""
+    x, y, z = np.abs(k.p[:, 0]), k.p[:, 1], k.p[:, 2]
+    k.paint(0.45 * smooth(1.25, 0.6, np.hypot((x - eye[0]) / 0.19, (y - eye[1] - 0.03) / 0.13)) * (z < -0.1), shade)
+    k.paint(0.62 * smooth(1.0, 0.25, np.hypot((x - cheek[0]) / cheek[2], (y - cheek[1]) / cheek[2] * 1.5)) * (z < -0.1), blush)
 
 
 # ---- 깎은 돌과 얼음
@@ -92,28 +82,19 @@ for s, end in SIDES:
               "Tail" + end: ("Body", (s * 0.20, -0.18, 0.20)), "Tip" + end: ("Tail" + end, (s * 0.27, -0.40, 0.32))}
 
 
-def bell(q):
-    return ball(q, (0, 0.14, 0), (1.14, 1.00, 1.08))
-
-
-JELLY_EYES = pair(bell, 0.225, 0.20)
-
-
 def jelly(k):
     p = k.p
     x, y, z = p.T
     water = ramp((y + 0.35) / 1.0 + 0.10 * noise(p, 0.22), 0xA6F0EE, 0x54B8EC, 0x2E7ADC, 0x2A5CC8)
     k.on("Body")
     k.add(ball(p, (0, -0.14, 0), (0.66, 0.46, 0.62)), 0xD8C8F4)
-    k.add(bell(p), water, 0.05)
+    k.add(ball(p, *JELLY_FACE), water, 0.05)
     # 보름달물해파리의 고리 무늬
     for s in (1, -1):
         for back in (-0.10, 0.22):
             loop = np.hypot(s * x - 0.24, z - back)
             k.paint(0.85 * smooth(0.032, 0.014, np.abs(loop - 0.10)) * (y > 0.35), 0xC8F4FF)
-    features(k, JELLY_EYES, JELLY_LIDS, water, 0x3A5CC0, 0xF08CC8, (0.37, 0.045, 0.13))
-    k.add(ball(p, front(bell, 0, 0.10), (0.055, 0.04, 0.05)), water, 0.03)
-    k.paint(0.6 * smooth(0.034, 0.010, np.hypot(x, (y - 0.072) * 1.6)) * (z < -0.3), 0x2448A8)
+    features(k, (0.225, 0.20), 0x3A5CC0, 0xF08CC8, (0.37, 0.045, 0.13))
     # 물결치는 치맛단과 거품
     k.skirt("Body", "SkirtR", "SkirtB", "SkirtL", "SkirtF", top=0.0, low=-0.22)
     hem = lathe(p, [(0.42, 0.0), (0.535, -0.09), (0.60, -0.18), (0.63, -0.25), (0.59, -0.28), (0.40, -0.18), (0.2, -0.12)], 0.95, 8, 0.045, -0.06, -0.26)
@@ -161,10 +142,8 @@ def dome(q):
 
 
 def dillo_head(q):
-    return np.minimum(ball(q, (0, -0.08, -0.42), (0.86, 0.72, 0.62)), tube(q, [(0, -0.15, -0.56), (0, -0.20, -0.72), (0, -0.215, -0.82)], [0.20, 0.13, 0.085]))
-
-
-DILLO_EYES = pair(dillo_head, 0.215, 0.015)
+    # 둘째 공은 코와 입이 붙는 주둥이다. crystal.rs의 Face::muzzle과 같아야 한다.
+    return np.minimum(ball(q, *DILLO_FACE), ball(q, (0, -0.19, -0.70), (0.40, 0.30, 0.38)))
 
 
 def dillo(k):
@@ -203,12 +182,11 @@ def dillo(k):
     face = k.mix(0xF8E4B4, 0xF0D49A, 0.3)
     k.add(dillo_head(p), face, 0.04)
     k.paint(0.45 * smooth(0.18, 0.05, ball(p, (0, -0.21, -0.84), (0.2, 0.18, 0.24))), 0xD89A60)
-    features(k, DILLO_EYES, DILLO_LIDS, face, 0xC47A48, 0xF07A58, (0.34, -0.13, 0.13))
+    features(k, (0.22, 0.015), 0xC47A48, 0xF07A58, (0.34, -0.13, 0.13))
     # 이마를 덮은 방패꼴 비늘
     plate = turned(p, (0, 0.215, -0.52), (48, 0, 0), lambda q: np.maximum(polygon(q[:, 0], q[:, 1], [(-0.24, 0.16), (0.24, 0.16), (0.20, -0.02), (0.0, -0.17), (-0.20, -0.02)]) - 0.02, np.abs(q[:, 2]) - 0.05))
     k.add(np.maximum(plate, dillo_head(p) - 0.035), 0xDCAC58, 0.02)
     k.paint(0.5 * smooth(0.014, 0.004, np.abs(np.abs(x) - 0.10 + 0.4 * (0.25 - y))) * (plate < 0.02), 0xA8662C)
-    k.add(ball(p, (0, -0.165, -0.885), (0.10, 0.065, 0.07)), 0x6A3A28, 0.012)
     for s, end in SIDES:
         k.on("Ear" + end)
         shape = lambda q: ball(q, (0, 0.15, 0), (0.18, 0.38, 0.09))
@@ -226,13 +204,6 @@ SNAIL = {
 }
 for s, end in SIDES:
     SNAIL |= {"Horn" + end: ("Head", (s * 0.17, 0.26, -0.46)), "Spike" + end: ("Shell", (s * 0.34, 0.24, 0.20))}
-
-
-def snail_head(q):
-    return ball(q, (0, 0.00, -0.50), (0.84, 0.70, 0.62))
-
-
-SNAIL_EYES = pair(snail_head, 0.205, 0.045)
 
 
 def snail(k):
@@ -270,16 +241,16 @@ def snail(k):
         t = (p - v(*base)) @ up / (up @ up)
         k.add(shard(p, base, tip, wide, 6, spin), ramp(t + 0.05 * noise(p, 0.08), 0x3C98DC, 0x7CD0F4, 0xD8F6FF, 0xFFFFFF), 0.012)
     # 껍데기와 목 사이에서 턱 밑까지 두른 눈 목도리
-    k.on("Neck")
+    k.on("Shell")
     for i in range(17):
         a = i * math.tau / 17
         size = 0.20 + 0.04 * (i * 5 % 4) / 3
         k.add(np.maximum(ball(p, (math.cos(a) * 0.42, -0.09 + math.sin(a) * 0.33, -0.36 + 0.13 * math.sin(a) - 0.03 * (i % 2)), (size, size, size * 0.95)), -0.6 - y), 0xE8F2FC, 0.015)
     k.on("Head")
-    k.add(snail_head(p), snow, 0.04)
-    features(k, SNAIL_EYES, SNAIL_LIDS, snow, 0x88A8E0, 0xB49CF0, (0.35, -0.08, 0.12))
-    k.add(ball(p, front(snail_head, 0, -0.075), (0.05, 0.035, 0.045)), snow, 0.03)
-    k.paint(0.55 * smooth(0.032, 0.010, np.hypot(x, (y + 0.10) * 1.6)) * (z < -0.6), 0x6C90CC)
+    k.add(ball(p, *SNAIL_FACE), snow, 0.04)
+    # 목도리까지는 껍데기를 따르고, 늘어나는 것은 맨머리의 뒤쪽이 맡는다.
+    k.follow("Shell", smooth(-0.60, -0.36, z) * smooth(-0.40, -0.25, y))
+    features(k, (0.205, 0.045), 0x88A8E0, 0xB49CF0, (0.35, -0.08, 0.12))
     # 이마의 서리
     k.on("Head")
     for fx, fy, fz, r in ((0.0, 0.33, -0.52, 0.17), (0.13, 0.32, -0.50, 0.13), (-0.14, 0.32, -0.48, 0.14)):
@@ -301,13 +272,6 @@ for s, end in SIDES:
     BEETLE |= {"Jaw" + end: ("Head", (s * 0.22, 0.22, -0.46)), "Wing" + end: ("Body", (s * 0.10, 0.34, -0.12))}
     for name, z in LEGS:
         BEETLE |= {"Leg" + name + end: ("Body", (s * 0.40, -0.24, z))}
-
-
-def beetle_head(q):
-    return ball(q, (0, -0.06, -0.46), (0.86, 0.66, 0.58))
-
-
-BEETLE_EYES = pair(beetle_head, 0.205, -0.02)
 
 
 def beetle(k):
@@ -336,10 +300,8 @@ def beetle(k):
             k.add(shard(p, base, tip, wide, 6, spin, 1.9), ramp(t + 0.05 * noise(p, 0.07), 0x9C0C30, 0xE4203C, 0xFF5A58, 0xFFC8B4), 0.012)
     k.on("Head")
     stone = k.mix(0xB48494, 0x966880, 0.2)
-    k.add(beetle_head(p), stone, 0.03)
-    features(k, BEETLE_EYES, BEETLE_LIDS, stone, 0x6A2848, 0xE04860, (0.35, -0.15, 0.11))
-    k.add(ball(p, front(beetle_head, 0, -0.14), (0.06, 0.035, 0.045)), stone, 0.02)
-    k.paint(0.65 * smooth(0.034, 0.010, np.hypot(x, (y + 0.165) * 1.6)) * (z < -0.6), 0x6A3048)
+    k.add(ball(p, *BEETLE_FACE), stone, 0.03)
+    features(k, (0.205, -0.02), 0x6A2848, 0xE04860, (0.35, -0.15, 0.11))
     # 이마의 마름모 홍옥
     k.add(shard(p, (0, 0.18, -0.52), (0, 0.44, -0.66), 0.085, 4, cap=2.0), ramp((y - 0.15) / 0.28, 0xC41838, 0xFF7068), 0.012)
     for s, end in SIDES:
@@ -350,14 +312,7 @@ def beetle(k):
         k.add(jaw, ramp((y - 0.2) / 0.5, 0x4A2C40, 0x7A2440, 0xE83C50), 0.02)
 
 
-# 눈의 너비와 높이. `crystal.rs`의 `Face::size`와 같다.
-JELLY_LIDS, DILLO_LIDS, SNAIL_LIDS, BEETLE_LIDS = (0.37, 0.28), (0.35, 0.27), (0.35, 0.26), (0.35, 0.25)
-
 out, *view = sys.argv[sys.argv.index("--") + 1:]
-# `crystal.rs`의 `Face`에 옮겨 적을 눈, 눈썹, 입의 자리와 기울기
-for name, field, spots in (("SeaWater", bell, ((0.225, 0.20), (0.215, 0.395), (0, 0.0))), ("Sand", dillo_head, ((0.215, 0.015), (0.21, 0.19), (0, -0.245))),
-                           ("Ice", snail_head, ((0.205, 0.045), (0.20, 0.225), (0, -0.165))), ("Mineral", beetle_head, ((0.205, -0.02), (0.20, 0.15), (0, -0.235)))):
-    print(name, *(" ".join(f"{n:.3f}" for n in at) + " | " + " ".join(f"{n:.0f}" for n in tilt[:2]) for at, tilt in (seat(field, *spot) for spot in spots)), sep="  /  ")
 sculpt("SeaWater", jelly, (-0.80, -0.72, -0.80), (0.80, 1.02, 0.80), 0.0115, 9000, JELLY)
 sculpt("Sand", dillo, (-0.78, -0.72, -0.95), (0.78, 0.86, 1.05), 0.0115, 9000, DILLO)
 sculpt("Ice", snail, (-0.85, -0.72, -0.95), (0.85, 1.10, 1.02), 0.0115, 9000, SNAIL)

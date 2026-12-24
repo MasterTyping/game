@@ -43,6 +43,8 @@ pub enum Shape {
     Ring,
     /// 각진 바위나 보석.
     Rock,
+    /// 가는 선을 잇는 성긴 공. 많이 겹쳐 쓴다.
+    Dab,
     /// 1P와, 변신한 고양이.
     One,
     Cat,
@@ -191,7 +193,7 @@ pub enum Shape {
     ToyPile,
 }
 
-const ALL: [Shape; 6] = [Shape::Box, Shape::Ball, Shape::Cylinder, Shape::Cone, Shape::Ring, Shape::Rock];
+const ALL: [Shape; 7] = [Shape::Box, Shape::Ball, Shape::Cylinder, Shape::Cone, Shape::Ring, Shape::Rock, Shape::Dab];
 /// `ALL`에 차례로 이어지는 `Shape`와, GLB 안에서 그 부품의 이름.
 const HEROES: [(Shape, &str, &[u8]); 4] = [(Shape::One, "One", ONE), (Shape::Cat, "Cat", CAT), (Shape::Two, "Two", TWO), (Shape::Bird, "Bird", BIRD)];
 pub const ONE: &[u8] = include_bytes!("../assets/fab/one.glb");
@@ -344,6 +346,7 @@ pub fn build() -> Meshes {
             match shape {
                 Shape::Box => cuboid(&mut vertices),
                 Shape::Ball => lathe(&mut vertices, &arc(Vec2::ZERO, 0.5, 10, true), 18, false),
+                Shape::Dab => lathe(&mut vertices, &arc(Vec2::ZERO, 0.5, 6, true), 8, false),
                 Shape::Cylinder => lathe(&mut vertices, &straight(&[(0.0, 0.5), (0.5, 0.5), (0.5, -0.5), (0.0, -0.5)]), 18, false),
                 Shape::Cone => lathe(&mut vertices, &straight(&[(0.0, 0.5), (0.5, -0.5), (0.0, -0.5)]), 14, false),
                 Shape::Ring => lathe(&mut vertices, &arc(Vec2::new(0.42, 0.0), 0.08, 8, false), 24, false),

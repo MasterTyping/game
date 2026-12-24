@@ -208,7 +208,8 @@ fn step(phase: f32, contact: f32, length: f32) -> (f32, f32) {
         return (half * (2.0 * p / contact - 1.0), 0.0);
     }
     let q = (p - contact) / (1.0 - contact);
-    (half * (1.0 - 2.0 * smooth(q)), (q * PI).sin())
+    // 반올림한 PI의 사인은 0보다 조금 작을 수 있다.
+    (half * (1.0 - 2.0 * smooth(q)), (q * PI).sin().max(0.0))
 }
 
 /// 규칙에서 읽은 적의 한 순간.
@@ -489,6 +490,11 @@ impl Critters {
         }
     }
 
+    /// 잠든 `n`번째 적이 몸을 만 정도(0~1). 막이 그만큼 조여든다.
+    pub fn curl(&self, n: usize) -> f32 {
+        self.actors.get(n).and_then(Option::as_ref).map_or(1.0, |a| (a.mood.since * 5.0).min(1.0))
+    }
+
     pub fn draw(&self, s: &mut Stage, world: &World, t: f32) {
         for (e, actor) in world.level.enemies.iter().zip(&self.actors) {
             let Some(a) = actor else { continue };
@@ -552,6 +558,8 @@ mod tests {
                         assert!(far < 0.35, "{species:?} {state:?}: {}가 한 틱에 {far:.2} 튀었다", bones.names[n]);
                     }
                     last = Some(now);
+                    let low = shape(a).iter().map(|p| p.y).fold(0.0, f32::min);
+                    assert!(low > -0.80, "{species:?} {state:?}: 바닥을 뚫는다 {low:.2}");
                 }
                 assert_eq!(a.mood.state, state, "{species:?}");
             };
@@ -578,7 +586,8 @@ mod tests {
             for _ in 0..4 {
                 go(&mut a, &mut fact, State::Sleep, 60);
                 let far = shape(&a).iter().map(|p| p.length()).fold(0.0, f32::max);
-                assert!(far * CURLED < crate::anim::FILM, "{species:?}: 자는 몸이 막을 뚫는다 {far:.2}");
+                // 막은 출렁일 때 14%까지 눌린다.
+                assert!(far * CURLED < crate::anim::FILM * 0.86, "{species:?}: 자는 몸이 막을 뚫는다 {far:.2}");
             }
             // 공이 터지면 몸 없이 조각만 흩어지고, 둥지에서 다시 나온다.
             fact.asleep = false;
@@ -611,5 +620,38 @@ mod tests {
         let spot = |gone: f32| step(gone / 1.5, 0.4, 1.5).0 - gone;
         (1..58).for_each(|i| assert!((spot(i as f32 * 0.01) - spot(0.0)).abs() < 1e-4));
         assert!((step(0.999, 0.4, 1.5).0 - step(0.0, 0.4, 1.5).0).abs() < 0.01);
+        assert!(step(1.0 - f32::EPSILON / 2.0, 0.34, 1.0).1 >= 0.0);
+
+        // 몸이 기울고 틀어지는 것까지 더해, 달리는 동안 바닥에 닿은 발바닥이 제자리에 있는지 본다.
+        let Meshes { vertices, ranges, .. } = build();
+        for species in ALL {
+            let bones = species.bones();
+            let range = &ranges[species.shape() as usize];
+            let mesh = &vertices[range.start as usize..range.end as usize];
+            let mut fact = Fact { alive: true, hp: 20.0, ..Fact::default() };
+            let mut a = Actor::new(species, &bones, 7, 0.0, &fact);
+            let mut run = || {
+                fact.at += Vec3::NEG_Z * 4.0 * DT;
+                a.step(&bones, &fact);
+                let model = Mat4::from_rotation_translation(Quat::from_rotation_y(a.now.yaw), fact.at);
+                posed(mesh, &Look::new(&bones, &a.now.pose, [0.0; 2], Mat4::IDENTITY)).into_iter().map(|p| model.transform_point3(p)).collect()
+            };
+            let ran: Vec<Vec<Vec3>> = (0..210).map(|_| run()).skip(90).collect();
+            for (n, name) in bones.names.iter().enumerate() {
+                let own = |i: &usize| mesh[*i].position.y < -0.5 && mesh[*i].joints.iter().zip(mesh[*i].weights).any(|(&j, w)| usize::from(j) == n && w > 200);
+                let foot: Vec<usize> = (0..mesh.len()).filter(own).collect();
+                if !["Leg", "Hind", "Arm", "Fore", "Hand", "Foot", "Paw", "Hoof"].iter().any(|k| name.starts_with(k)) || foot.is_empty() {
+                    continue;
+                }
+                let mut slid: Vec<f32> = vec![];
+                for pair in ran.windows(2) {
+                    let touch = foot.iter().filter(|&&i| pair[0][i].y.max(pair[1][i].y) < -0.585);
+                    slid.extend(touch.map(|&i| (pair[1][i] - pair[0][i]).with_y(0.0).length() / DT / 4.0));
+                }
+                slid.sort_by(f32::total_cmp);
+                let middle = slid.get(slid.len() / 2).copied().unwrap_or(0.0);
+                assert!(middle < 0.15, "{species:?} {name}: 디딘 발이 달리는 빠르기의 {:.0}%로 미끄러진다", middle * 100.0);
+            }
+        }
     }
 }

@@ -146,6 +146,12 @@ class Clay:
             self.hold[:, order.index(name)] = left * (1 - past)
             left = left * past
 
+    def follow(self, bone, how):
+        """이미 붙인 덩어리가 how(0~1)만큼 이 뼈를 따르게 한다."""
+        if self.w is not None:
+            self.on(bone)
+            self.w = self.w * (1 - how[:, None]) + self.hold * how[:, None]
+
     def skirt(self, base, *names, top=0.0, low=-1.0):
         """이제부터 붙이는 덩어리는 top에서 low로 갈수록 base 대신 둘레의 뼈를 따른다. 뼈는 도는 차례로 적는다."""
         if not self.bones:

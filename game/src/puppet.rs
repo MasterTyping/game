@@ -203,6 +203,18 @@ impl Hands<'_> {
         }
     }
 
+    /// 기본 자세에서 `sole`이던 발바닥이 `to`만큼 옮긴 자리에 오게 뼈를 민다. 몸이 기울고 틀어도 디딘 발은 바닥에 남는다.
+    pub fn plant(&mut self, name: &str, sole: Vec3, to: Vec3, weight: f32) {
+        for (i, mirror) in self.each(name) {
+            let sole = if mirror { sole * Vec3::new(-1.0, 1.0, 1.0) } else { sole };
+            let body = self.bones.parents[i].map_or(Mat4::IDENTITY, |p| self.bones.place(&self.pose)[p]);
+            let bone = &mut self.pose.bones[i];
+            bone.turn = bone.turn.slerp(body.to_scale_rotation_translation().1.inverse() * bone.turn, weight);
+            let now = self.bones.place(&self.pose)[i].transform_point3(sole - self.bones.at[i]);
+            self.pose.bones[i].shift += body.inverse().transform_vector3(sole + to - now) * weight;
+        }
+    }
+
     /// 동작 토막을 `t`에서 `weight`만큼 덧댄다. `t`의 단위는 토막을 적은 단위이고, 끝난 뒤에는 마지막 순간에 머문다.
     pub fn play(&mut self, clip: &[Track], t: f32, weight: f32) {
         for track in clip {

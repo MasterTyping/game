@@ -1,15 +1,14 @@
 //! 수정 온실의 정령. 바닷물과 모래는 쫓아오고, 얼음과 광석은 순찰한다. 뼈의 이름과 자리는 `assets/critters/crystal.py`에 있다.
 
-use glam::{Mat4, Quat, Vec2, Vec3};
+use glam::{Quat, Vec3};
 use std::f32::consts::{PI, TAU};
 
-use super::face::{GAPE, MAD, WIDE};
+use super::face::{Bite, Face, GAPE, MAD, Skull, WIDE};
 use super::{Act, Coat, Flow, Mood, State, bit, smooth, step, tilt};
 use crate::fx;
-use crate::models::{hex, instance, random};
+use crate::models::{hex, random};
 use crate::puppet::{Hands, Look, Stage, Sway, Track, Track::*, hit, k, pop};
-use crate::render::{GLOW, Instance, SPIRIT};
-use crate::shapes::Shape::{self, Ball, Cone, Ring};
+use crate::shapes::Shape::{self, Ball, Cone};
 
 const WATER: Coat = Coat { glow: 0.25, rim: 0.4, clear: 0.6, gloss: 0.8, flow: 0.6, kind: Flow::Water };
 const SAND: Coat = Coat { glow: 0.2, rim: 0.15, clear: 0.0, gloss: 0.0, flow: 0.2, kind: Flow::Glint };
@@ -23,161 +22,27 @@ pub static ACTS: [Act; 4] = [
     Act { sways: BEETLE_SWAYS, pose: beetle, draw: beetle_look, coat: ORE, burst: (1, 0xff4a5a) },
 ];
 
-// ---- 얼굴. 반쯤 감긴 아몬드 눈, 짙은 속눈썹, 가는 눈썹, 비뚜름한 입을 넷이 함께 쓴다.
-
-/// 자리와 기울기(도)는 `crystal.py`가 찍어 주는 x > 0 쪽의 값이다.
-struct Spot([f32; 3], [f32; 2]);
-
-struct Face {
-    bone: &'static str,
-    eye: Spot,
-    /// 눈의 너비와 높이.
-    size: [f32; 2],
-    /// 눈꼬리가 올라간 각도(도).
-    slant: f32,
-    /// 위와 아래 눈꺼풀이 가운데에서 벌어진 각도(도).
-    open: [f32; 2],
-    /// 한쪽 눈만 더 감긴 각도(도).
-    lazy: f32,
-    /// 위와 아래의 홍채, 흰자, 눈꺼풀, 속눈썹.
-    colors: [u32; 5],
-    brow: Spot,
-    /// 눈썹의 길이, 굵기, 바깥이 올라간 각도(도).
-    arch: [f32; 3],
-    mouth: Spot,
-    /// 입의 너비, 양 끝이 올라간 정도, 한쪽만 더 올라간 정도, 늘 벌어진 정도.
-    lips: [f32; 4],
-    /// 볼이 둥근 정도. 입의 양 끝이 이만큼 뒤로 물러난다.
-    round: f32,
-    fang: bool,
-    tongue: bool,
-}
-
-/// 지름이 1인 공을 눈알로 보고 그 좌표로 부품을 붙인다.
-fn stick(s: &mut Vec<Instance>, base: Mat4, shape: Shape, at: Vec3, turn: Quat, size: Vec3, color: u32) {
-    s.push(Instance { model: base * Mat4::from_scale_rotation_translation(size, turn, at), ..instance(shape, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, hex(color).extend(1.0), GLOW) });
-}
-
-impl Face {
-    fn draw(&self, s: &mut Stage, look: &Look, m: &Mood, coat: Coat) {
-        look.on(s, self.bone, |rig| {
-            for side in [1.0, -1.0] {
-                self.eye(rig.out, side, look, m, coat);
-            }
-            self.mouth(rig.out, look, m);
-        });
-    }
-
-    fn eye(&self, out: &mut Vec<Instance>, side: f32, look: &Look, m: &Mood, coat: Coat) {
-        let (wide, mad) = (look.dials[WIDE].clamp(0.0, 1.2), look.dials[MAD].clamp(0.0, 1.2));
-        let spot = |Spot(at, [x, y]): &Spot, roll: f32| Mat4::from_rotation_translation(tilt(*x, y * side, roll * side), Vec3::new(at[0] * side, at[1], at[2]));
-        let [upper, lower, white, skin, lash] = self.colors;
-
-        let shut = m.shut();
-        // 아프면 질끈 올려 감고, 졸리면 아래로 휘게 감는다.
-        let meet = if m.state == State::Flinch { 12.0 } else { -30.0 };
-        let top = self.open[0] - self.lazy * side + 24.0 * wide - 9.0 * mad;
-        let low = -self.open[1] - 8.0 * wide + 5.0 * mad;
-        let (top, low) = (top + (meet - top) * shut, low + (meet - low) * shut);
-
-        let size = Vec3::new(self.size[0], self.size[1], self.size[0] * 0.38);
-        let frame = spot(&self.eye, self.slant + 8.0 * mad);
-        let eye = frame * Mat4::from_scale(size);
-        stick(out, eye, Ball, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, white);
-        if shut < 0.95 {
-            // 눈동자는 눈알의 겉을 따라 구른다.
-            let gaze = Vec2::new(-m.look * 24.0, 3.0 * m.wave(0.13, 0.0) - 3.0) + Vec2::new(-7.0 * side * mad, 0.0);
-            let mut disc = |lift: f32, across: f32, half: [f32; 3], proud: f32, color: u32| {
-                let turn = tilt(gaze.y + lift, -gaze.x + across, 0.0);
-                stick(out, eye, Ball, turn * Vec3::NEG_Z * (proud - half[2]), turn, Vec3::from(half) * 2.0, color);
-            };
-            let grow = 1.0 - 0.14 * wide;
-            let tall = grow * size.x / size.y;
-            disc(0.0, 0.0, [0.275 * grow, 0.275 * tall, 0.20], 0.508, lash);
-            disc(0.0, 0.0, [0.240 * grow, 0.240 * tall, 0.20], 0.514, upper);
-            disc(-15.0, 0.0, [0.195 * grow, 0.150 * tall, 0.14], 0.519, lower);
-            disc(0.0, 0.0, [0.070 * grow, 0.170 * tall, 0.13], 0.528, lash);
-            disc(11.0, 11.0, [0.064, 0.064 * tall, 0.06], 0.536, 0xffffff);
-        }
-        // 눈꺼풀은 눈알보다 조금 비껴 놓은 같은 크기의 공이다. 두 공이 만나는 선이 눈매가 된다.
-        for (angle, flip) in [(top, 1.0), (low, -1.0)] {
-            let away = Quat::from_rotation_x(angle.to_radians()) * Vec3::Y * flip * 0.11;
-            let model = eye * Mat4::from_scale_rotation_translation(Vec3::splat(1.012), Quat::IDENTITY, away);
-            out.push(Instance { model, form: Coat { flow: 0.0, gloss: 0.1, ..coat }.form(0), ..instance(Ball, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, hex(skin).extend(1.0), SPIRIT) });
-        }
-        let edge = |angle: f32| Quat::from_rotation_x(angle.to_radians());
-        stick(out, eye, Ring, Vec3::new(0.0, 0.012, -0.012), edge(top), Vec3::new(1.12, 0.80, 1.10), lash);
-        stick(out, eye, Ring, Vec3::new(0.0, 0.0, 0.012), edge(low), Vec3::new(1.03, 0.26, 1.07), lash);
-        // 쌍꺼풀의 가는 금
-        stick(out, eye, Ring, Vec3::new(0.0, 0.02, 0.015), edge(top * 0.7 + 26.0), Vec3::new(1.10, 0.20, 1.16), lash);
-        // 눈꼬리에서 삐친 속눈썹
-        for (x, lean, long) in [(0.48f32, -62.0, 0.42), (0.40, -44.0, 0.28)] {
-            let (sin, cos) = top.to_radians().sin_cos();
-            let deep = (0.25 - x * x).sqrt();
-            let at = Vec3::new(x * side, deep * sin, -deep * cos - 0.02) * size;
-            let turn = Quat::from_rotation_z(f32::to_radians(lean + top * 0.4 - 6.0) * side);
-            stick(out, frame, Cone, at + turn * Vec3::Y * long * 0.4 * size.x, turn, Vec3::new(0.12, long, 0.09) * size.x, lash);
-        }
-
-        // 눈썹은 두 토막으로 완만하게 꺾인다.
-        let [long, thick, rise] = self.arch;
-        let squeeze = if m.state == State::Flinch { shut } else { 0.0 };
-        let brow = spot(&self.brow, rise + 26.0 * mad - 10.0 * wide - 14.0 * squeeze) * Mat4::from_translation(Vec3::new(0.0, 0.055 * wide - 0.045 * mad - 0.02 * squeeze, -0.012));
-        for (x, lean, wide, tall) in [(-0.20, 9.0, 0.62, 1.0), (0.22, -13.0, 0.66, 0.66)] {
-            stick(out, brow, Ball, Vec3::new(x * side * long, 0.0, 0.0), Quat::from_rotation_z(f32::to_radians(lean) * side), Vec3::new(wide * long, tall * thick, 0.035), lash);
-        }
-    }
-
-    fn mouth(&self, out: &mut Vec<Instance>, look: &Look, m: &Mood) {
-        let Spot(at, [x, _]) = &self.mouth;
-        let base = Mat4::from_rotation_translation(tilt(*x, 0.0, 0.0), Vec3::from(*at));
-        let [wide, curl, smirk, parted] = self.lips;
-        let gape = if m.state == State::Sleep { 0.0 } else { (parted + look.dials[GAPE]).clamp(0.0, 1.3) };
-        let line = self.colors[4];
-        let lip = |u: f32| {
-            let x = u * wide / 2.0;
-            Vec3::new(x, (curl * u * u + smirk * u.max(0.0).powi(2)) * wide, x * x * self.round - 0.004)
-        };
-        if gape > 0.02 {
-            // 한쪽으로 치우쳐 벌어진 입
-            let (mid, deep) = (lip(0.18), gape * wide * 0.42);
-            let turn = Quat::from_rotation_z((lip(0.6) - lip(-0.3)).truncate().to_angle());
-            stick(out, base, Ball, mid - Vec3::Y * deep * 0.42, turn, Vec3::new(wide * 0.66, deep, 0.035), 0x5a1c34);
-            if self.tongue {
-                stick(out, base, Ball, mid - Vec3::new(0.01, deep * 0.62, 0.008), turn, Vec3::new(wide * 0.40, deep * 0.66, 0.045), 0xf0808c);
-            }
-            if self.fang {
-                let long = wide * 0.17 + deep * 0.18;
-                for (u, long) in [(0.46, long), (-0.12, long * 0.6)] {
-                    stick(out, base, Cone, lip(u) - Vec3::new(0.0, long * 0.42, 0.016), Quat::from_rotation_z(PI), Vec3::new(wide * 0.13, long, 0.03), 0xfff6e8);
-                }
-            }
-        }
-        for i in 0..7 {
-            let (a, b) = (lip(i as f32 / 3.5 - 1.0), lip((i + 1) as f32 / 3.5 - 1.0));
-            let u = (i as f32 + 0.5) / 3.5 - 1.0;
-            stick(out, base, Ball, (a + b) / 2.0, Quat::from_rotation_arc(Vec3::X, (b - a).normalize()), Vec3::new(a.distance(b) * 2.0, 0.030 - 0.012 * u * u, 0.026), line);
-        }
-    }
-}
-
 // ---- 바닷물. 물결을 인 해파리다. 치맛단을 오므려 물을 뿜으며 쫓아오고, 정수리의 물결로 덮친다.
 
 const JELLY_FACE: Face = Face {
     bone: "Body",
-    eye: Spot([0.225, 0.200, -0.501], [8.0, -22.0]),
-    size: [0.37, 0.28],
-    slant: -4.0,
-    open: [28.0, 40.0],
-    lazy: 0.0,
-    colors: [0x4a3fc4, 0xa78cf4, 0xf4f8ff, 0x3f8fe0, 0x141a4c],
-    brow: Spot([0.215, 0.395, -0.422], [33.0, -25.0]),
-    arch: [0.17, 0.030, -8.0],
-    mouth: Spot([0.0, 0.000, -0.522], [-17.0, 0.0]),
-    lips: [0.17, 0.10, 0.08, 0.0],
-    round: 1.0,
-    fang: false,
-    tongue: false,
+    skull: Skull([0.0, 0.14, 0.0], [1.14, 1.00, 1.08]),
+    eye: [0.225, 0.200],
+    size: [0.155, 0.104],
+    tilt: -4.0,
+    lid: 0.72,
+    white: 0xf4f8ff,
+    iris: [0x2a2070, 0x5a4fd4, 0xb49cf8],
+    glow: false,
+    line: 0x141a4c,
+    soft: 0x2448a8,
+    brow: [0.150, 0.084, -10.0],
+    nose: [0.0, 0.080],
+    mouth: [0.0, -0.005],
+    grin: [0.084, -0.036],
+    bite: Bite::Nothing,
+    parted: 0.0,
+    muzzle: None,
 };
 
 const JELLY_SWAYS: &[Sway] = &[
@@ -213,7 +78,7 @@ const JELLY_NOTICE: &[Track] = &[
     Turn("SkirtB", &[k(0.0, 0.0, 0.0, 0.0), k(0.10, 20.0, 0.0, 0.0), pop(0.26, -48.0, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
     Turn("Crest1", &[k(0.0, 0.0, 0.0, 0.0), pop(0.22, 24.0, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
     Turn("Arm*", &[k(0.0, 0.0, 0.0, 0.0), pop(0.26, 0.0, 0.0, 44.0), k(0.5, 0.0, 0.0, 0.0)]),
-    Dial(WIDE, &[k(0.0, 0.0, 0.0, 0.0), pop(0.14, 1.0, 0.0, 0.0), k(0.38, 1.0, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
+    Dial(WIDE, &[k(0.0, 0.0, 0.0, 0.0), pop(0.14, 0.55, 0.0, 0.0), k(0.38, 0.55, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
     Dial(GAPE, &[k(0.0, 0.0, 0.0, 0.0), k(0.14, 0.8, 0.0, 0.0), k(0.36, 0.7, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
 ];
 
@@ -226,6 +91,7 @@ const JELLY_ATTACK: &[Track] = &[
     Turn("Arm*", &[k(0.0, 0.0, 0.0, 0.0), k(0.12, -20.0, 0.0, 26.0), hit(0.26, 70.0, 0.0, 8.0), k(0.38, 50.0, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
     Turn("Skirt*", &[k(0.0, 0.0, 0.0, 0.0), k(0.12, 0.0, 0.0, -16.0), hit(0.26, 0.0, 0.0, 34.0), k(0.6, 0.0, 0.0, 0.0)]),
     Turn("SkirtB", &[k(0.0, 0.0, 0.0, 0.0), k(0.12, 14.0, 0.0, 0.0), hit(0.26, -44.0, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
+    Dial(WIDE, &[k(0.0, 0.0, 0.0, 0.0), k(0.1, -0.2, 0.0, 0.0), k(0.42, -0.16, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
     Dial(MAD, &[k(0.0, 0.0, 0.0, 0.0), k(0.10, 1.0, 0.0, 0.0), k(0.42, 1.0, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
     Dial(GAPE, &[k(0.12, 0.0, 0.0, 0.0), k(0.24, 1.0, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
 ];
@@ -243,9 +109,11 @@ const JELLY_FLINCH: &[Track] = &[
 /// 물기둥처럼 감겨 올라온다.
 const JELLY_WAKE: &[Track] = &[
     Turn("Root", &[k(0.0, 0.0, -200.0, 0.0), k(0.40, 0.0, 0.0, 0.0)]),
+    // 길쭉해진 만큼 팔 끝이 바닥에 박히지 않게 띄운다.
+    Shift("Root", &[k(0.0, 0.0, 0.24, 0.0), k(0.26, 0.0, 0.16, 0.0), pop(0.5, 0.0, 0.0, 0.0)]),
     Size("Body", &[k(0.0, 0.76, 1.26, 0.76), k(0.26, 0.84, 1.18, 0.84), pop(0.5, 1.0, 1.0, 1.0)]),
     Turn("Skirt*", &[k(0.0, 0.0, 0.0, -24.0), k(0.26, 0.0, 0.0, -18.0), pop(0.5, 0.0, 0.0, 0.0)]),
-    Dial(WIDE, &[k(0.26, 0.0, 0.0, 0.0), k(0.36, 0.6, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
+    Dial(WIDE, &[k(0.26, 0.0, 0.0, 0.0), k(0.36, 0.33, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
 ];
 
 fn jelly(m: &Mood, h: &mut Hands) {
@@ -307,7 +175,7 @@ fn jelly(m: &Mood, h: &mut Hands) {
 }
 
 fn jelly_look(s: &mut Stage, look: &Look, m: &Mood) {
-    JELLY_FACE.draw(s, look, m, WATER);
+    JELLY_FACE.draw(s, look, m);
     if matches!(m.state, State::Sleep | State::Death) {
         return;
     }
@@ -335,19 +203,23 @@ fn jelly_look(s: &mut Stage, look: &Look, m: &Mood) {
 
 const DILLO_FACE: Face = Face {
     bone: "Head",
-    eye: Spot([0.215, 0.015, -0.685], [14.0, -24.0]),
-    size: [0.35, 0.27],
-    slant: 7.0,
-    open: [20.0, 34.0],
-    lazy: 7.0,
-    colors: [0xa85410, 0xffc04a, 0xfff8e6, 0xe8b070, 0x3c1c18],
-    brow: Spot([0.210, 0.190, -0.566], [49.0, -38.0]),
-    arch: [0.16, 0.034, 6.0],
-    mouth: Spot([0.0, -0.245, -0.903], [-21.0, 0.0]),
-    lips: [0.13, 0.12, 0.20, 0.42],
-    round: 7.0,
-    fang: false,
-    tongue: true,
+    skull: Skull([0.0, -0.08, -0.42], [0.86, 0.72, 0.62]),
+    eye: [0.220, 0.015],
+    size: [0.138, 0.094],
+    tilt: 7.0,
+    lid: 0.58,
+    white: 0xfff8e6,
+    iris: [0x5a2c08, 0xb86418, 0xffc862],
+    glow: false,
+    line: 0x3c1c18,
+    soft: 0x9a6238,
+    brow: [0.132, 0.078, 6.0],
+    nose: [0.0, -0.140],
+    mouth: [0.0, -0.236],
+    grin: [0.070, 0.034],
+    bite: Bite::Tongue,
+    parted: 0.42,
+    muzzle: Some(Skull([0.0, -0.19, -0.70], [0.40, 0.30, 0.38])),
 };
 
 const DILLO_SWAYS: &[Sway] = &[
@@ -367,7 +239,7 @@ const DILLO_NOTICE: &[Track] = &[
     Turn("Hand*", &[k(0.06, 0.0, 0.0, 0.0), pop(0.22, 46.0, 0.0, -8.0), k(0.38, 40.0, 0.0, -8.0), hit(0.48, 0.0, 0.0, 0.0)]),
     Turn("Foot*", &[k(0.0, 0.0, 0.0, 0.0), pop(0.22, -34.0, 0.0, 0.0), k(0.38, -32.0, 0.0, 0.0), hit(0.48, 0.0, 0.0, 0.0)]),
     Size("Ear*", &[k(0.0, 1.0, 1.0, 1.0), pop(0.18, 1.1, 1.35, 1.1), k(0.38, 1.1, 1.3, 1.1), k(0.5, 1.0, 1.0, 1.0)]),
-    Dial(WIDE, &[k(0.0, 0.0, 0.0, 0.0), pop(0.16, 0.8, 0.0, 0.0), k(0.38, 0.8, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
+    Dial(WIDE, &[k(0.0, 0.0, 0.0, 0.0), pop(0.16, 0.44, 0.0, 0.0), k(0.38, 0.44, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
 ];
 
 const DILLO_ATTACK: &[Track] = &[
@@ -381,6 +253,7 @@ const DILLO_ATTACK: &[Track] = &[
     Shift("Tail1", &[k(0.04, 0.0, 0.0, 0.0), k(0.14, 0.0, 0.06, -0.20), k(0.33, 0.0, 0.06, -0.20), pop(0.50, 0.0, 0.0, 0.0)]),
     Shift("Hand*", &[k(0.10, 0.0, 0.0, 0.0), k(0.18, -0.08, 0.14, 0.10), k(0.36, -0.08, 0.14, 0.10), k(0.44, 0.0, 0.0, 0.0)]),
     Shift("Foot*", &[k(0.10, 0.0, 0.0, 0.0), k(0.18, -0.08, 0.14, -0.08), k(0.36, -0.08, 0.14, -0.08), k(0.44, 0.0, 0.0, 0.0)]),
+    Dial(WIDE, &[k(0.0, 0.0, 0.0, 0.0), k(0.1, -0.2, 0.0, 0.0), k(0.42, -0.16, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
     Dial(MAD, &[k(0.0, 0.0, 0.0, 0.0), k(0.08, 1.0, 0.0, 0.0), k(0.48, 0.9, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
 ];
 
@@ -404,7 +277,8 @@ fn dillo(m: &Mood, h: &mut Hands) {
     if m.state == State::Sleep {
         // 꼬리로 코를 덮고 동그랗게 만다.
         let breath = m.wave(0.25, 0.0);
-        h.shift("Root", 0.0, 0.03, -0.06);
+        h.size("Root", 0.93, 0.93, 0.93);
+        h.shift("Root", 0.0, 0.05, -0.06);
         h.size("Body", 1.0 + 0.02 * breath, 0.98 + 0.03 * breath, 1.0);
         h.turn("Body", -12.0, 0.0, 9.0);
         h.shift("Head", 0.0, -0.05, 0.12);
@@ -433,17 +307,17 @@ fn dillo(m: &Mood, h: &mut Hands) {
     // 앞발과 뒷발이 짝을 지어 구르고, 등의 띠가 아코디언처럼 접혔다 펴진다.
     let p = m.cycle(TROT);
     let w = m.run;
-    for (foot, late) in [("HandR", 0.0), ("HandL", 0.14), ("FootR", 0.52), ("FootL", 0.66)] {
-        let (reach, up) = step(p - late, 0.4, TROT);
-        h.shift(foot, 0.0, 0.13 * up * w, reach * w);
-        h.turn(foot, 26.0 * up * w, 0.0, 0.0);
-    }
     let beat = (p * TAU).sin();
     h.turn("Body", 7.0 * beat * w, 0.0, -5.0 * m.turn.clamp(-3.0, 3.0));
     h.shift("Root", 0.0, 0.05 * (p * TAU * 2.0).sin().abs() * w, 0.0);
     h.shift("Fore", 0.0, 0.025 * beat * w, -0.045 * beat * w);
     h.shift("Mid", 0.0, 0.025 * (p * TAU - 1.0).sin() * w, 0.0);
     h.shift("Rump", 0.0, 0.025 * (p * TAU - 2.0).sin() * w, 0.045 * beat * w);
+    for (foot, side, back, late) in [("HandR", 1.0, -0.36, 0.0), ("HandL", -1.0, -0.36, 0.14), ("FootR", 1.0, 0.28, 0.52), ("FootL", -1.0, 0.28, 0.66)] {
+        let (reach, up) = step(p - late, 0.4, TROT);
+        h.turn(foot, 26.0 * up * w, 0.0, 0.0);
+        h.plant(foot, Vec3::new(side * 0.39, -0.6, back), Vec3::new(0.0, 0.13 * up, reach), w);
+    }
     h.turn("Head", (9.0 - 8.0 * beat) * w, 0.0, 0.0);
     h.turn("Ear*", -22.0 * w, 0.0, -8.0 * w);
     h.turn("Tail1", -16.0 * w, 26.0 * beat * w, 0.0);
@@ -467,7 +341,7 @@ fn shaking(m: &Mood) -> f32 {
 }
 
 fn dillo_look(s: &mut Stage, look: &Look, m: &Mood) {
-    DILLO_FACE.draw(s, look, m, SAND);
+    DILLO_FACE.draw(s, look, m);
     if matches!(m.state, State::Sleep | State::Death) {
         return;
     }
@@ -503,19 +377,23 @@ fn dillo_look(s: &mut Stage, look: &Look, m: &Mood) {
 
 const SNAIL_FACE: Face = Face {
     bone: "Head",
-    eye: Spot([0.205, 0.045, -0.777], [7.0, -23.0]),
-    size: [0.35, 0.26],
-    slant: 11.0,
-    open: [14.0, 36.0],
-    lazy: 0.0,
-    colors: [0x2f8fd8, 0xb8f0ff, 0xf6fbff, 0xc0d4f0, 0x1c2c58],
-    brow: Spot([0.200, 0.225, -0.692], [39.0, -30.0]),
-    arch: [0.17, 0.026, 13.0],
-    mouth: Spot([0.0, -0.165, -0.779], [-25.0, 0.0]),
-    lips: [0.15, -0.05, 0.16, 0.0],
-    round: 1.4,
-    fang: false,
-    tongue: false,
+    skull: Skull([0.0, 0.0, -0.50], [0.84, 0.70, 0.62]),
+    eye: [0.205, 0.045],
+    size: [0.138, 0.088],
+    tilt: 12.0,
+    lid: 0.50,
+    white: 0xf6fbff,
+    iris: [0x1c4c90, 0x3a9ae0, 0xc4f4ff],
+    glow: false,
+    line: 0x1c2c58,
+    soft: 0x7c9cd0,
+    brow: [0.120, 0.084, 14.0],
+    nose: [0.0, -0.075],
+    mouth: [0.0, -0.162],
+    grin: [0.078, 0.036],
+    bite: Bite::Fang,
+    parted: 0.0,
+    muzzle: None,
 };
 
 const SNAIL_SWAYS: &[Sway] = &[
@@ -534,17 +412,20 @@ const SNAIL_NOTICE: &[Track] = &[
     Shift("Neck", &[k(0.0, 0.0, 0.0, 0.0), k(0.14, 0.0, 0.05, 0.0), k(0.40, 0.0, 0.05, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
     Turn("Horn*", &[k(0.0, 0.0, 0.0, 0.0), pop(0.12, -30.0, 0.0, 0.0), k(0.40, -28.0, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
     Size("Horn*", &[k(0.0, 1.0, 1.0, 1.0), pop(0.12, 1.0, 1.25, 1.0), k(0.40, 1.0, 1.2, 1.0), k(0.5, 1.0, 1.0, 1.0)]),
-    Dial(WIDE, &[k(0.0, 0.0, 0.0, 0.0), k(0.10, 0.75, 0.0, 0.0), k(0.34, 0.7, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
+    Dial(WIDE, &[k(0.0, 0.0, 0.0, 0.0), k(0.10, 0.41, 0.0, 0.0), k(0.34, 0.39, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
 ];
 
 const SNAIL_ATTACK: &[Track] = &[
     // 앞몸을 높이 들었다가 바닥을 찍는다.
-    Turn("Body", &[k(0.0, 0.0, 0.0, 0.0), k(0.16, 24.0, 0.0, 0.0), hit(0.28, -17.0, 0.0, 0.0), k(0.40, -14.0, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
+    Turn("Body", &[k(0.0, 0.0, 0.0, 0.0), k(0.16, 17.0, 0.0, 0.0), hit(0.28, -10.0, 0.0, 0.0), k(0.40, -8.0, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
+    // 발의 뒤쪽은 바닥에 붙어 있다.
+    Turn("Tail", &[k(0.0, 0.0, 0.0, 0.0), k(0.16, -17.0, 0.0, 0.0), hit(0.28, 10.0, 0.0, 0.0), k(0.40, 8.0, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
     Turn("Neck", &[k(0.0, 0.0, 0.0, 0.0), k(0.16, 24.0, 0.0, 0.0), hit(0.28, -7.0, 0.0, 0.0), k(0.40, -6.0, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
     Turn("Head", &[k(0.0, 0.0, 0.0, 0.0), k(0.16, -10.0, 0.0, 0.0), hit(0.28, 8.0, 0.0, 0.0), k(0.40, 8.0, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
     Shift("Neck", &[k(0.0, 0.0, 0.0, 0.0), k(0.16, 0.0, 0.04, 0.05), hit(0.28, 0.0, 0.0, -0.05), k(0.6, 0.0, 0.0, 0.0)]),
-    Shift("Root", &[k(0.0, 0.0, 0.0, 0.0), k(0.16, 0.0, 0.0, 0.08), hit(0.28, 0.0, 0.0, -0.26), k(0.6, 0.0, 0.0, 0.0)]),
+    Shift("Root", &[k(0.0, 0.0, 0.0, 0.0), k(0.16, 0.0, 0.10, 0.08), hit(0.28, 0.0, 0.03, -0.26), k(0.6, 0.0, 0.0, 0.0)]),
     Turn("Horn*", &[k(0.0, 0.0, 0.0, 0.0), k(0.16, 24.0, 0.0, 0.0), hit(0.28, -40.0, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
+    Dial(WIDE, &[k(0.0, 0.0, 0.0, 0.0), k(0.1, -0.2, 0.0, 0.0), k(0.42, -0.16, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
     Dial(MAD, &[k(0.0, 0.0, 0.0, 0.0), k(0.12, 0.9, 0.0, 0.0), k(0.44, 0.9, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
     Dial(GAPE, &[k(0.14, 0.0, 0.0, 0.0), k(0.26, 0.8, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
 ];
@@ -561,7 +442,8 @@ fn snail(m: &Mood, h: &mut Hands) {
     if m.state == State::Sleep {
         // 목과 꼬리를 당겨 넣고 고드름을 눕힌다.
         let breath = m.wave(0.18, 0.0);
-        h.shift("Root", 0.0, 0.04, 0.0);
+        h.size("Root", 0.93, 0.93, 0.93);
+        h.shift("Root", 0.0, 0.05, 0.0);
         h.size("Body", 0.96, 0.92 + 0.015 * breath, 0.84);
         h.shift("Neck", 0.0, -0.02, 0.12);
         h.turn("Head", -8.0, 0.0, 7.0 + 1.5 * breath);
@@ -586,7 +468,7 @@ fn snail(m: &Mood, h: &mut Hands) {
     let (pull, drag) = (p.sin(), (p - 1.3).sin());
     let w = m.run;
     h.size("Body", 1.0 - 0.035 * pull * w, 1.0 - 0.04 * pull * w, 1.0 + 0.09 * pull * w);
-    h.shift("Neck", 0.0, 0.02 * drag * w, -0.05 * pull * w);
+    h.shift("Neck", 0.0, 0.015 * drag * w, -0.04 * pull * w);
     h.turn("Neck", (-2.0 - 3.0 * pull) * w, 0.0, 0.0);
     h.turn("Head", (3.0 + 4.0 * drag) * w, 0.0, 0.0);
     h.shift("Shell", 0.0, 0.0, 0.03 * drag * w);
@@ -621,7 +503,7 @@ fn snail(m: &Mood, h: &mut Hands) {
 }
 
 fn snail_look(s: &mut Stage, look: &Look, m: &Mood) {
-    SNAIL_FACE.draw(s, look, m, Coat { clear: 0.0, ..ICE });
+    SNAIL_FACE.draw(s, look, m);
     if matches!(m.state, State::Sleep | State::Death) {
         return;
     }
@@ -657,19 +539,23 @@ fn snail_look(s: &mut Stage, look: &Look, m: &Mood) {
 
 const BEETLE_FACE: Face = Face {
     bone: "Head",
-    eye: Spot([0.205, -0.020, -0.722], [7.0, -20.0]),
-    size: [0.35, 0.25],
-    slant: 16.0,
-    open: [15.0, 32.0],
-    lazy: -4.0,
-    colors: [0xe07a10, 0xffe066, 0xfff0e4, 0xa8687c, 0x2c0c20],
-    brow: Spot([0.200, 0.150, -0.645], [39.0, -27.0]),
-    arch: [0.18, 0.046, 20.0],
-    mouth: Spot([0.0, -0.235, -0.711], [-29.0, 0.0]),
-    lips: [0.22, -0.04, 0.17, 0.28],
-    round: 1.3,
-    fang: true,
-    tongue: false,
+    skull: Skull([0.0, -0.06, -0.46], [0.86, 0.66, 0.58]),
+    eye: [0.205, -0.020],
+    size: [0.138, 0.086],
+    tilt: 16.0,
+    lid: 0.52,
+    white: 0xfff0e4,
+    iris: [0x7a3208, 0xe8860e, 0xffe670],
+    glow: false,
+    line: 0x2c0c20,
+    soft: 0x7a3c56,
+    brow: [0.108, 0.098, 20.0],
+    nose: [0.0, -0.135],
+    mouth: [0.0, -0.226],
+    grin: [0.108, 0.042],
+    bite: Bite::Fang,
+    parted: 0.28,
+    muzzle: None,
 };
 
 const BEETLE_SWAYS: &[Sway] = &[Sway { bone: "Head", tip: [0.0, 0.1, -0.45], stiff: 260.0, damp: 15.0, most: 6.0 }];
@@ -684,7 +570,7 @@ const BEETLE_NOTICE: &[Track] = &[
     Turn("Jaw*", &[k(0.0, 0.0, 0.0, 0.0), pop(0.14, 0.0, 0.0, -26.0), k(0.34, 0.0, 0.0, -22.0), hit(0.44, 0.0, 0.0, 8.0), k(0.5, 0.0, 0.0, 0.0)]),
     Turn("Body", &[k(0.0, 0.0, 0.0, 0.0), k(0.14, 12.0, 0.0, 0.0), k(0.34, 11.0, 0.0, 0.0), hit(0.46, 0.0, 0.0, 0.0)]),
     Shift("Body", &[k(0.0, 0.0, 0.0, 0.0), k(0.14, 0.0, 0.07, 0.0), k(0.34, 0.0, 0.07, 0.0), hit(0.46, 0.0, 0.0, 0.0)]),
-    Dial(WIDE, &[k(0.0, 0.0, 0.0, 0.0), pop(0.12, 0.7, 0.0, 0.0), k(0.30, 0.4, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
+    Dial(WIDE, &[k(0.0, 0.0, 0.0, 0.0), pop(0.12, 0.39, 0.0, 0.0), k(0.30, 0.22, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
     Dial(GAPE, &[k(0.0, 0.0, 0.0, 0.0), k(0.12, 0.6, 0.0, 0.0), k(0.36, 0.5, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
 ];
 
@@ -695,6 +581,7 @@ const BEETLE_ATTACK: &[Track] = &[
     Turn("Body", &[k(0.0, 0.0, 0.0, 0.0), k(0.24, -9.0, 0.0, 0.0), pop(0.36, 12.0, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
     Turn("Jaw*", &[k(0.0, 0.0, 0.0, 0.0), k(0.12, -10.0, 0.0, -34.0), k(0.20, -10.0, 0.0, -34.0), hit(0.27, -6.0, 0.0, 22.0), k(0.42, 0.0, 0.0, 18.0), k(0.6, 0.0, 0.0, 0.0)]),
     Turn("Wing*", &[k(0.0, 0.0, 0.0, 0.0), k(0.26, 0.0, 0.0, 0.0), pop(0.38, -12.0, 14.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
+    Dial(WIDE, &[k(0.0, 0.0, 0.0, 0.0), k(0.1, -0.2, 0.0, 0.0), k(0.42, -0.16, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
     Dial(MAD, &[k(0.0, 0.0, 0.0, 0.0), k(0.08, 0.9, 0.0, 0.0), k(0.44, 0.9, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
     Dial(GAPE, &[k(0.0, 0.0, 0.0, 0.0), k(0.12, 0.8, 0.0, 0.0), k(0.40, 0.8, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
 ];
@@ -711,6 +598,7 @@ const BEETLE_FLINCH: &[Track] = &[
 /// 다리를 털고 등딱지를 여며 선다.
 const BEETLE_WAKE: &[Track] = &[
     Turn("Body", &[k(0.0, 0.0, 0.0, 28.0), k(0.18, 0.0, 0.0, 22.0), pop(0.34, 0.0, 0.0, 0.0)]),
+    Shift("Root", &[k(0.0, 0.0, 0.18, 0.0), k(0.18, 0.0, 0.14, 0.0), pop(0.34, 0.0, 0.0, 0.0)]),
     Turn("Wing*", &[k(0.0, -20.0, 24.0, 0.0), k(0.30, -26.0, 30.0, 0.0), hit(0.42, 0.0, 0.0, 0.0)]),
     Turn("Jaw*", &[k(0.0, 0.0, 0.0, 20.0), k(0.24, 0.0, 0.0, 20.0), pop(0.44, 0.0, 0.0, 0.0)]),
 ];
@@ -722,8 +610,8 @@ fn beetle(m: &Mood, h: &mut Hands) {
     if m.state == State::Sleep {
         // 다리를 배 밑에 접고 턱을 모은다.
         let breath = m.wave(0.2, 0.0);
-        h.shift("Root", 0.0, 0.01, -0.04);
-        h.size("Body", 0.91, 0.91 + 0.012 * breath, 0.91);
+        h.shift("Root", 0.0, 0.05, -0.04);
+        h.size("Body", 0.77 + 0.02 * breath, 0.77 + 0.025 * breath, 0.77 + 0.015 * breath);
         for (leg, side, _) in LEGS {
             h.turn(leg, 0.0, 0.0, -58.0 * side);
             h.size(leg, 0.85, 0.72, 0.85);
@@ -732,7 +620,7 @@ fn beetle(m: &Mood, h: &mut Hands) {
         h.turn("Head", -10.0, 0.0, 0.0);
         h.size("Jaw*", 0.8, 0.72, 0.8);
         h.turn("Jaw*", 16.0, 0.0, 10.0);
-        h.turn("Wing*", -1.5 - 1.5 * breath, 1.5 + 1.5 * breath, 0.0);
+        h.turn("Wing*", -2.0 - 2.0 * breath, 2.0 + 2.0 * breath, 0.0);
         return;
     }
     let still = 1.0 - m.run;
@@ -748,15 +636,21 @@ fn beetle(m: &Mood, h: &mut Hands) {
 
     let p = m.cycle(MARCH);
     let w = m.run;
-    for (leg, side, late) in LEGS {
-        let (reach, up) = step(p + late, 0.55, MARCH);
-        let swing = (reach / SPAN).clamp(-0.9, 0.9).asin().to_degrees();
-        h.turn(leg, 0.0, -swing * side * w, 24.0 * up * side * w);
-    }
     // 디딜 때마다 바위처럼 쿵 내려앉는다.
     let thud = (p * TAU * 2.0).cos();
     h.shift("Body", 0.0, 0.022 * thud * w, 0.0);
     h.turn("Body", -3.0 * w, 0.0, 3.5 * (p * TAU).sin() * w - 3.0 * m.turn.clamp(-3.0, 3.0));
+    for (leg, side, late) in LEGS {
+        let (reach, up) = step(p + late, 0.55, MARCH);
+        let swing = (reach / SPAN).clamp(-0.9, 0.9).asin().to_degrees();
+        h.turn(leg, 0.0, -swing * side * w, 24.0 * up * side * w);
+        let back = match leg.as_bytes()[3] {
+            b'F' => -0.21,
+            b'M' => 0.17,
+            _ => 0.52,
+        };
+        h.plant(leg, Vec3::new(side * 0.71, -0.6, back), Vec3::new(0.0, 0.12 * up, reach), w);
+    }
     h.turn("Head", (5.0 + 3.0 * thud) * w, 7.0 * (p * TAU).sin() * w, 0.0);
 
     match m.state {
@@ -776,7 +670,7 @@ fn beetle(m: &Mood, h: &mut Hands) {
 }
 
 fn beetle_look(s: &mut Stage, look: &Look, m: &Mood) {
-    BEETLE_FACE.draw(s, look, m, Coat { clear: 0.0, ..ORE });
+    BEETLE_FACE.draw(s, look, m);
     if matches!(m.state, State::Sleep | State::Death) {
         return;
     }
@@ -800,4 +694,10 @@ fn beetle_look(s: &mut Stage, look: &Look, m: &Mood) {
             bit(s.out, Shape::Rock, at, tilt(500.0 * p * a, 300.0 * p, 0.0), Vec3::splat((0.07 + 0.07 * b) * (1.0 - p * 0.7)), if i % 2 == 0 { 0xe4304a } else { 0x5c4054 }, ORE);
         }
     }
+}
+
+/// 모형 스크립트와 견줄 수.
+#[cfg(test)]
+pub fn faces() -> [(&'static str, Vec<f32>); 4] {
+    [("JELLY", JELLY_FACE), ("DILLO", DILLO_FACE), ("SNAIL", SNAIL_FACE), ("BEETLE", BEETLE_FACE)].map(|(name, f)| (name, f.skull.numbers()))
 }

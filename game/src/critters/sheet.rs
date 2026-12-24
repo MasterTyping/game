@@ -103,7 +103,7 @@ fn frame(shot: &Shot, late: u32) -> Frame {
     actor.draw(&bones, &mut Stage { out: &mut instances, bones: &mut matrices }, fact.at, Quat::IDENTITY, 1.0);
     if state == State::Sleep {
         // 막의 크기만 견줘 본다.
-        let film = crate::anim::FILM * 2.0;
+        let film = crate::anim::FILM * 2.0 * (1.0 + 0.7 * (1.0 - actor.mood.since * 5.0).max(0.0));
         instances.push(instance(Shape::Ball, fact.at + Vec3::Y * crate::anim::FILM_RISE, Quat::IDENTITY, Vec3::splat(film), hex(0xa8e6ff).extend(0.26), crate::render::BUBBLE));
     }
     instances.sort_by_key(crate::render::Instance::order);
