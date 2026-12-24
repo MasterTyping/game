@@ -108,7 +108,7 @@ def lamb(k):
         k.add(turned(p, at, way, lambda q: ball(q, (0, 0, -0.015), (size * 0.8, size * 0.8, 0.07))), 0xF6B72E, 0.008)
 
 
-# ---- 민물. 연잎을 쓴 도롱뇽이다. 굵은 꼬리를 옆으로 감았다.
+# ---- 민물. 연잎을 쓴 흰 비단잉어 빛깔의 도롱뇽이다. 굵은 꼬리를 옆으로 감았다.
 
 NEWT = pairs({
     "Root": (None, (0, -0.6, 0)), "Body": ("Root", (0, -0.30, 0.16)), "Head": ("Body", (0, -0.12, 0.02)),
@@ -122,7 +122,7 @@ NEWT = pairs({
 def newt(k):
     p = k.p
     x, y, z = p.T
-    skin = k.mix(0x6CCBD2, 0x9BE3DE, 0.3)
+    skin = k.mix(0xF1E6D2, 0xFFFBF2, 0.3)
     spot = smooth(0.22, 0.40, noise(p + 3.1, 0.17))
     k.on("Body")
     k.add(ball(p, (0, -0.27, 0.18), (0.88, 0.66, 0.84)), skin)
@@ -135,14 +135,14 @@ def newt(k):
     k.add(tube(p, tail, curve[:, 3]), skin, 0.06)
     # 꼬리 위의 지느러미
     fin = np.maximum(tube(p, [(a, b + 0.10, c) for a, b, c in tail[4::4]], [0.13, 0.15, 0.16, 0.16, 0.10]), np.abs(np.hypot(x - 0.36, z - 0.33) - 0.36) - 0.026)
-    k.add(fin, 0xA9E4C4, 0.03)
+    k.add(fin, 0xF9BE94, 0.03)
     k.on("Body")
     k.paint(0.75 * spot * smooth(-0.30, -0.10, y) * (z > 0.05), 0xF07A3C)
     k.on("Head")
     k.add(ball(p, *NEWT_FACE), skin, 0.05)
     k.paint(0.85 * spot * smooth(0.10, 0.22, y + np.abs(x) * 0.35), 0xF07A3C)
     # 턱에서 배까지 희다.
-    k.paint(smooth(-0.06, -0.20, y - 0.25 * x * x) * smooth(0.10, -0.12, z), 0xEAF6DC)
+    k.paint(smooth(-0.06, -0.20, y - 0.25 * x * x) * smooth(0.10, -0.12, z), 0xCFEFEA)
     blush(k, NEWT_FACE, 0.32, -0.09, 0.15, 0xF5907F, 0.55)
     for s, end in ((1, "R"), (-1, "L")):
         for bone, at, big in (("Arm", (0.33, -0.36, -0.18), 1.0), ("Leg", (0.36, -0.38, 0.32), 1.1)):
@@ -150,7 +150,7 @@ def newt(k):
             a, b, c = at
             k.add(tube(p, [(s * a, b + 0.06, c), (s * (a + 0.10), b - 0.08, c - 0.04), (s * (a + 0.09), -0.53, c - 0.08)], [0.10 * big, 0.095 * big, 0.075]), skin * 1.05, 0.05)
             for way in (-0.085, 0.0, 0.085):
-                k.add(np.maximum(tube(p, [(s * (a + 0.09), -0.54, c - 0.08), (s * (a + 0.10) + way, -0.56, c - 0.19 + abs(way) * 0.5)], [0.06, 0.042]), -0.6 - y), 0x8FDCC0, 0.025)
+                k.add(np.maximum(tube(p, [(s * (a + 0.09), -0.54, c - 0.08), (s * (a + 0.10) + way, -0.56, c - 0.19 + abs(way) * 0.5)], [0.06, 0.042]), -0.6 - y), 0xF7B99A, 0.025)
 
     # 뒤로 젖혀 쓴 연잎. 가장자리가 너울거리고 뒤가 한 군데 갈라졌다.
     def rim(q):

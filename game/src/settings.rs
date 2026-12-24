@@ -15,11 +15,61 @@ pub struct Settings {
     pub full: bool,
     /// 흔들림이 적은 화면.
     pub calm: bool,
+    pub graphics: Graphics,
+}
+
+/// 렌더러가 따르는 설정.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Graphics {
+    /// `SHADOWS`의 번호. 0은 그림자가 없다.
+    pub shadow: i32,
+    /// 3D 장면을 그리는 크기. `DETAILS`의 번호다.
+    pub detail: i32,
+    /// 계단 현상 줄이기.
+    pub smooth: bool,
+    pub glow: bool,
+    /// 구석의 그늘.
+    pub shade: bool,
+    pub sync: bool,
+}
+
+/// 그림자 지도의 한 변(픽셀).
+pub const SHADOWS: [u32; 4] = [1, 1024, 2048, 4096];
+/// 창의 크기에 대한 백분율.
+pub const DETAILS: [u32; 3] = [50, 75, 100];
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Knob {
+    Shadow,
+    Detail,
+    Smooth,
+    Glow,
+    Shade,
+    Sync,
+}
+
+impl Default for Graphics {
+    fn default() -> Self {
+        Self { shadow: 2, detail: 2, smooth: true, glow: true, shade: true, sync: true }
+    }
+}
+
+impl Graphics {
+    pub fn change(&mut self, knob: Knob, by: i32) {
+        match knob {
+            Knob::Shadow => self.shadow = (self.shadow + by).rem_euclid(SHADOWS.len() as i32),
+            Knob::Detail => self.detail = (self.detail + by).rem_euclid(DETAILS.len() as i32),
+            Knob::Smooth => self.smooth = !self.smooth,
+            Knob::Glow => self.glow = !self.glow,
+            Knob::Shade => self.shade = !self.shade,
+            Knob::Sync => self.sync = !self.sync,
+        }
+    }
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { music: 6, effects: 8, full: false, calm: false }
+        Self { music: 6, effects: 8, full: false, calm: false, graphics: Graphics::default() }
     }
 }
 
@@ -33,18 +83,35 @@ impl Settings {
     fn parse(text: &str) -> Self {
         let saved: serde_json::Value = serde_json::from_str(text).unwrap_or_default();
         let first = Self::default();
-        let level = |name: &str, or: i32| saved[name].as_i64().map_or(or, |v| v.clamp(0, STEPS as i64) as i32);
-        let on = |name: &str| saved[name].as_bool().unwrap_or(false);
-        Self { music: level("music", first.music), effects: level("effects", first.effects), full: on("full"), calm: on("calm") }
+        let level = |name: &str, or: i32, top: i32| saved[name].as_i64().map_or(or, |v| v.clamp(0, top as i64) as i32);
+        let on = |name: &str, or: bool| saved[name].as_bool().unwrap_or(or);
+        let g = first.graphics;
+        let graphics = Graphics {
+            shadow: level("shadow", g.shadow, SHADOWS.len() as i32 - 1),
+            detail: level("detail", g.detail, DETAILS.len() as i32 - 1),
+            smooth: on("smooth", g.smooth),
+            glow: on("glow", g.glow),
+            shade: on("shade", g.shade),
+            sync: on("sync", g.sync),
+        };
+        Self { music: level("music", first.music, STEPS), effects: level("effects", first.effects, STEPS), full: on("full", first.full), calm: on("calm", first.calm), graphics }
     }
 
     pub fn store(&self) {
-        let text = serde_json::json!({ "music": self.music, "effects": self.effects, "full": self.full, "calm": self.calm }).to_string();
         if let Some(folder) = save::folder()
-            && let Err(e) = save::replace(&folder.join("settings.json"), &text)
+            && let Err(e) = save::replace(&folder.join("settings.json"), &self.text())
         {
             eprintln!("설정을 저장하지 못했습니다: {e}");
         }
+    }
+
+    fn text(&self) -> String {
+        let g = &self.graphics;
+        serde_json::json!({
+            "music": self.music, "effects": self.effects, "full": self.full, "calm": self.calm,
+            "shadow": g.shadow, "detail": g.detail, "smooth": g.smooth, "glow": g.glow, "shade": g.shade, "sync": g.sync,
+        })
+        .to_string()
     }
 
     pub fn change(&mut self, choice: Choice, by: i32) {
@@ -66,7 +133,7 @@ mod tests {
 
     #[test]
     fn turning_down_never_gets_loud() {
-        let mut s = Settings { music: 0, effects: STEPS, full: false, calm: false };
+        let mut s = Settings { music: 0, effects: STEPS, ..Settings::default() };
         s.change(Choice::Music, -1);
         s.change(Choice::Effects, 1);
         assert_eq!((s.music, s.effects), (0, 0));
@@ -77,6 +144,17 @@ mod tests {
         assert_eq!(Settings::parse(""), Settings::default());
         assert_eq!(Settings::parse("[1, 2"), Settings::default());
         let odd = Settings::parse(r#"{"music": 999, "effects": "loud", "full": true, "calm": true}"#);
-        assert_eq!(odd, Settings { music: STEPS, effects: 8, full: true, calm: true });
+        assert_eq!(odd, Settings { music: STEPS, effects: 8, full: true, calm: true, ..Settings::default() });
+        assert_eq!(Settings::parse(r#"{"shadow": 9, "detail": -4}"#).graphics, Graphics { shadow: 3, detail: 0, ..Graphics::default() });
+    }
+
+    #[test]
+    fn graphics_survive_restart() {
+        let mut s = Settings::default();
+        for knob in [Knob::Shadow, Knob::Detail, Knob::Smooth, Knob::Glow, Knob::Shade, Knob::Sync] {
+            s.graphics.change(knob, 1);
+        }
+        assert_eq!(s.graphics, Graphics { shadow: 3, detail: 0, smooth: false, glow: false, shade: false, sync: false });
+        assert_eq!(Settings::parse(&s.text()), s);
     }
 }

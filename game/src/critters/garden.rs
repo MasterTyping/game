@@ -195,7 +195,7 @@ const NEWT_FACE: Face = Face {
     iris: [0x7a4a16, 0xd98a2c, 0xffd874],
     glow: false,
     line: 0x1b2f3a,
-    soft: 0x3f98a4,
+    soft: 0xc08468,
     brow: [0.130, 0.080, 2.0],
     nose: [0.0, -0.040],
     mouth: [0.0, -0.125],

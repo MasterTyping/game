@@ -1679,19 +1679,19 @@ mod tests {
         w
     }
 
-    /// 한쪽 벽만 차고 오르며 늦게 누르는 사람도 턱 위로 올라선다.
+    /// 한쪽 벽만 차고 오르며 늦게 누르거나 짧게 두드리는 사람도 턱 위로 올라선다.
     #[test]
     fn slow_hands_still_climb_over_every_ledge() {
         // 벽에 붙은 자리와 턱의 높이, 벽 쪽
-        for (x, top, side) in [(WELL + 8.1, 12.0, 1.0), (WELL + 79.9, 24.0, -1.0), (WELL + 8.1, 36.0, 1.0), (88.1, 24.0, 1.0)] {
-            for delay in [3, 6, 9, 12, 15, 20] {
+        for (x, top, side) in [(WELL + 8.1, 12.0, 1.0), (WELL + 79.9, 24.0, -1.0), (WELL + 8.1, 36.0, 1.0), (88.1, 24.0, 1.0), (WELL + 43.4, 18.0, 1.0)] {
+            for (delay, tap) in [3, 6, 9, 12, 15, 20].into_iter().flat_map(|delay| [(delay, 18), (delay, 2)]) {
                 let mut w = in_shafts(Vec3::new(x, top - 5.0, 0.0));
                 let (mut waited, mut hold) = (0, 0);
                 let up = (0..60 * 20).any(|_| {
                     let p = player(&w, 0);
                     waited = if p.wall.is_some() && !p.kicking() && p.vel.y < 6.0 { waited + 1 } else { 0 };
-                    if waited > delay && !p.held.jump {
-                        (waited, hold) = (0, 18);
+                    if (waited > delay || p.ground.is_some()) && !p.held.jump {
+                        (waited, hold) = (0, tap);
                     }
                     hold -= i32::from(hold > 0);
                     let stick = walk(&w, 0, p.pos + Vec3::X * side * 3.0);
@@ -1699,7 +1699,7 @@ mod tests {
                     let p = player(&w, 0);
                     p.ground.is_some() && p.pos.y - RADIUS > top - 0.1
                 });
-                assert!(up, "x {x}, {top}m, {delay}틱: {}", player(&w, 0).pos);
+                assert!(up, "x {x}, {top}m, {delay}틱 늦게 {tap}틱 동안: {}", player(&w, 0).pos);
             }
         }
     }

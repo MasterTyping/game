@@ -6,6 +6,7 @@ mod critters;
 mod crystal;
 mod dressing;
 mod forms;
+mod front;
 mod fx;
 mod garden;
 mod heart;
@@ -34,12 +35,13 @@ use std::time::{Duration, Instant};
 use anim::{Animator, Cast, Skeleton};
 use critters::Critters;
 use forms::Form;
+use front::{Key, Menu, Page, Wish};
 use puppet::{Puppet, Stage, Troupe};
 use gilrs::{Axis, Button, EventType, GamepadId, Gilrs};
 use glam::{Vec2, Vec3};
 use render::{Frame, Instance, Renderer, window_rect};
 use ui::Ui;
-use settings::Settings;
+use settings::{Graphics, Settings};
 use sound::{Effect, Sound, Track};
 use sim::ball::BALL_WARNING;
 use sim::castle::{PLACES, Place};
@@ -96,6 +98,8 @@ struct App {
     window: Option<Arc<Window>>,
     renderer: Option<Renderer>,
     pads: Option<Gilrs>,
+    #[cfg(feature = "steam")]
+    steam: Option<steamworks::Client>,
     keys: HashSet<KeyCode>,
     devices: [Option<Device>; 2],
     world: World,
@@ -116,8 +120,11 @@ struct App {
     critters: Critters,
     /// 두 사람이 입은 원소의 옷.
     forms: [Form; 2],
-    /// 시작 화면의 성.
+    /// 시작 화면의 성과 메뉴.
     front: Vec<Instance>,
+    menu: Menu,
+    /// 시작 화면에서 패드의 막대가 기운 쪽.
+    leaning: [i32; 2],
     demo: bool,
     /// 규칙이 마지막으로 멈춘 틱과 멈춰 있던 길이. 대화하는 동안에도 폭죽은 끝까지 터진다.
     held: Option<(u32, u32)>,
@@ -164,19 +171,53 @@ impl App {
         }
     }
 
-    /// 시작 화면에서 저장한 것을 치우고 처음부터 한다.
-    fn start_over(&mut self) {
-        let waiting = self.world.players.iter().all(Option::is_none);
-        if !waiting || self.slot.as_ref().is_none_or(save::Slot::is_empty) {
-            return;
+    /// 시작 화면이 떠 있는지. 아직 아무도 들어오지 않았다.
+    fn waiting(&self) -> bool {
+        self.world.players.iter().all(Option::is_none)
+    }
+
+    /// 이어 할 기록이 있는지.
+    fn kept(&self) -> bool {
+        self.slot.as_ref().is_some_and(|s| !s.is_empty())
+    }
+
+    /// 시작 화면의 메뉴를 움직인다. 시작을 누른 장치가 1P가 된다.
+    fn choose(&mut self, key: Key, device: Device) {
+        if let Some(sound) = &self.sound {
+            sound.play(Effect::Select);
         }
-        if !self.world.sure[0] {
-            self.world.sure[0] = true;
-            return;
+        let sure = std::mem::take(&mut self.world.sure[0]);
+        match self.menu.press(key, self.kept()) {
+            Some(Wish::Start) => self.join(device),
+            Some(Wish::Over) if !sure => self.world.sure[0] = true,
+            Some(Wish::Over) => {
+                if self.slot.as_mut().is_some_and(save::Slot::clear) {
+                    self.world = World::new(level());
+                    self.world.story = true;
+                    self.menu = Menu::new(Page::Main);
+                    self.join(device);
+                    // 예전 기록의 배경과 옷이 첫 화면에 남지 않게 한다. 들어온 뒤라야 어느 방인지 안다.
+                    self.arrive();
+                }
+            }
+            Some(Wish::Set(choice, by)) => self.set(choice, by),
+            Some(Wish::Turn(knob, by)) => {
+                self.settings.graphics.change(knob, by);
+                self.settings.store();
+                if let Some(renderer) = &mut self.renderer {
+                    renderer.follow(self.settings.graphics);
+                }
+            }
+            Some(Wish::Quit) => self.quit = true,
+            None => {}
         }
-        if self.slot.as_mut().is_some_and(save::Slot::clear) {
-            self.world = World::new(level());
-            self.world.story = true;
+    }
+
+    fn set(&mut self, choice: Choice, by: i32) {
+        self.settings.change(choice, by);
+        self.settings.store();
+        if choice == Choice::Screen {
+            self.fit();
         }
     }
 
@@ -217,10 +258,25 @@ impl App {
     fn poll_pads(&mut self) {
         while let Some(event) = self.pads.as_mut().and_then(Gilrs::next_event) {
             let device = Device::Pad(event.id);
+            if self.waiting() && !self.demo {
+                let key = match event.event {
+                    EventType::ButtonPressed(Button::DPadUp, _) => Some(Key::Up),
+                    EventType::ButtonPressed(Button::DPadDown, _) => Some(Key::Down),
+                    EventType::ButtonPressed(Button::DPadLeft, _) => Some(Key::Left),
+                    EventType::ButtonPressed(Button::DPadRight, _) => Some(Key::Right),
+                    EventType::ButtonPressed(Button::South | Button::Start, _) => Some(Key::Yes),
+                    EventType::ButtonPressed(Button::East, _) => Some(Key::Back),
+                    EventType::AxisChanged(axis @ (Axis::LeftStickX | Axis::LeftStickY), v, _) => self.lean(usize::from(axis == Axis::LeftStickY), v),
+                    _ => None,
+                };
+                if let Some(key) = key {
+                    self.choose(key, device);
+                }
+                continue;
+            }
             match event.event {
                 EventType::ButtonPressed(Button::Start, _) if self.world.finished.is_some() => self.restart(),
                 EventType::ButtonPressed(Button::South | Button::Start, _) => self.join(device),
-                EventType::ButtonPressed(Button::North, _) => self.start_over(),
                 EventType::ButtonPressed(Button::Select, _) if self.devices[1] == Some(device) => {
                     self.devices[1] = None;
                     self.world.leave(1);
@@ -237,6 +293,15 @@ impl App {
                 _ => {}
             }
         }
+    }
+
+    /// 막대가 새로 기울 때만 한 칸 움직인다. 놓을 때 떨려도 다시 세지 않게 더 돌아와야 놓은 것으로 본다.
+    fn lean(&mut self, axis: usize, v: f32) -> Option<Key> {
+        let old = self.leaning[axis];
+        let now = if v.abs() > 0.6 { v.signum() as i32 } else if v.abs() < 0.3 { 0 } else { old };
+        self.leaning[axis] = now;
+        let keys = [[Key::Left, Key::Right], [Key::Down, Key::Up]][axis];
+        (now != old && now != 0).then(|| keys[usize::from(now > 0)])
     }
 
     fn input(&self, i: usize) -> Input {
@@ -274,7 +339,23 @@ impl App {
         }
     }
 
+    /// Steam 창을 열면 게임을 멈춘다.
+    #[cfg(feature = "steam")]
+    fn poll_steam(&mut self) {
+        let mut opened = false;
+        if let Some(steam) = &self.steam {
+            steam.process_callbacks(|c| {
+                opened |= matches!(c, steamworks::CallbackResult::GameOverlayActivated(o) if o.active);
+            });
+        }
+        if opened {
+            self.pause();
+        }
+    }
+
     fn frame(&mut self) {
+        #[cfg(feature = "steam")]
+        self.poll_steam();
         self.poll_pads();
         let now = Instant::now();
         // 창을 옮기는 등 오래 멈춘 뒤에 한꺼번에 따라잡지 않는다.
@@ -301,7 +382,7 @@ impl App {
             self.rebuilt = Instant::now();
             // 한 창에 표면을 둘 만들 수 없으므로 먼저 버린다.
             self.renderer = None;
-            self.renderer = self.window.clone().map(renderer);
+            self.renderer = self.window.clone().map(|w| renderer(w, self.settings.graphics));
         }
         if cfg!(debug_assertions) {
             self.update_title();
@@ -317,6 +398,15 @@ impl App {
         if let Some(window) = &self.window {
             window.set_fullscreen(self.settings.full.then_some(Fullscreen::Borderless(None)));
         }
+    }
+
+    /// 층이 바뀐 뒤 배경과 동작과 옷을 새로 맞춘다.
+    fn arrive(&mut self) {
+        (self.place, self.room) = (self.world.place(), self.world.room());
+        self.scenery = models::scenery(&self.world.level, self.room);
+        self.critters.clear();
+        self.animators = std::array::from_fn(|i| Animator::new(&self.casts[i]));
+        self.forms = std::array::from_fn(|i| Form::wearing(self.world.heroes[i].weapon));
     }
 
     /// 규칙을 한 틱 진행하고 동작을 맞춘다.
@@ -340,18 +430,10 @@ impl App {
                 self.quit = true;
                 continue;
             }
-            self.settings.change(choice, by);
-            self.settings.store();
-            if choice == Choice::Screen {
-                self.fit();
-            }
+            self.set(choice, by);
         }
         if self.world.place() != self.place {
-            (self.place, self.room) = (self.world.place(), self.world.room());
-            self.scenery = models::scenery(&self.world.level, self.room);
-            self.critters.clear();
-            self.animators = std::array::from_fn(|i| Animator::new(&self.casts[i]));
-            self.forms = std::array::from_fn(|i| Form::wearing(self.world.heroes[i].weapon));
+            self.arrive();
         }
         if self.world.room() != self.room {
             self.room = self.world.room();
@@ -415,8 +497,7 @@ impl App {
         if views.is_empty() {
             return self.front(size);
         }
-        let joined = self.world.joined(t);
-        if joined >= 1.0 {
+        if self.world.one_screen {
             views.truncate(1);
         }
         // 보스를 소개하는 동안에는 보스를 비춘다.
@@ -445,27 +526,23 @@ impl App {
         let mut ui = Ui::new(size);
         let beasts = std::array::from_fn(|i| self.animators[i].look(&self.casts[i], t).beast);
         let screen = hud::Screen {
-            saved: self.slot.as_ref().is_some_and(|s| !s.is_empty()),
             settings: &self.settings,
-            clock: self.started.elapsed().as_secs_f32(),
             worn: self.forms.each_ref().map(Form::shown),
         };
-        hud::draw(&mut ui, &self.world, (&views, joined), t, self.devices, beasts, screen);
-        Frame { views, joined, inset, instances, bones, ui: ui.quads, time }
+        hud::draw(&mut ui, &self.world, &views, t, self.devices, beasts, screen);
+        Frame { views, inset, instances, bones, ui: ui.quads, time, lamps: &[] }
     }
 
     /// 시작 화면. 아직 아무도 들어오지 않았다.
     fn front(&self, size: Vec2) -> Frame {
         let time = self.started.elapsed().as_secs_f32();
-        let views = vec![title::view(time)];
+        let views = vec![title::view(time, size)];
         let mut instances = self.front.clone();
         title::alive(&mut instances, time);
         instances.sort_by_key(Instance::order);
         let mut ui = Ui::new(size);
-        let saved = self.slot.as_ref().is_some_and(|s| !s.is_empty());
-        let screen = hud::Screen { saved, settings: &self.settings, clock: time, worn: [None; 2] };
-        hud::draw(&mut ui, &self.world, (&views, 0.0), 1.0, self.devices, [false; 2], screen);
-        Frame { views, joined: 0.0, inset: None, instances, bones: vec![], ui: ui.quads, time }
+        front::draw(&mut ui, &self.menu, &self.settings, self.kept(), self.world.sure[0], time);
+        Frame { views, inset: None, instances, bones: vec![], ui: ui.quads, time, lamps: &title::TORCHES }
     }
 
     /// 시험 방에서 이정표에 처음 닿거나 끝냈을 때 터미널에 한 줄을 남긴다. 시험 플레이의 기록이다.
@@ -486,7 +563,7 @@ impl App {
     }
 
     fn shoot(&mut self, ticks: &str) {
-        let renderer = Renderer::new(None, 1280, 720, &hud::PICTURES);
+        let renderer = Renderer::new(None, 1280, 720, &hud::PICTURES, self.settings.graphics);
         let mut passed = 0u32;
         for tick in ticks.split(',').map(|t| t.parse().expect("--shot에는 틱 번호를 적어 주세요")) {
             // 대화 중에는 `world.tick`이 멈추므로 여기서 따로 센다.
@@ -536,7 +613,7 @@ impl ApplicationHandler for App {
         }
         let attributes = Window::default_attributes().with_title(hud::TITLE).with_window_icon(icon()).with_inner_size(LogicalSize::new(1280, 720));
         let window = Arc::new(event_loop.create_window(attributes).expect("창을 만들 수 없습니다"));
-        self.renderer = Some(renderer(window.clone()));
+        self.renderer = Some(renderer(window.clone(), self.settings.graphics));
         self.window = Some(window);
         self.fit();
         self.last = Instant::now();
@@ -565,13 +642,20 @@ impl ApplicationHandler for App {
                     return;
                 }
                 self.keys.insert(key);
+                if self.waiting() && !self.demo {
+                    let pressed = |i: usize| KEYS.iter().position(|keys| keys[i] == key);
+                    let found = [Key::Up, Key::Down, Key::Left, Key::Right, Key::Yes].into_iter().enumerate().find_map(|(i, key)| Some((key, pressed(i)?)));
+                    if let Some((key, set)) = found.or((key == KeyCode::Escape).then_some((Key::Back, 0))) {
+                        self.choose(key, Device::Keyboard(set));
+                    }
+                    return;
+                }
                 match key {
                     // 놀고 있을 때는 메뉴를 연다. 패드만 쓰고 있으면 키보드에는 메뉴가 없다.
                     KeyCode::Escape if self.demo || !self.devices.iter().any(|d| matches!(d, Some(Device::Keyboard(_)))) => {
                         event_loop.exit();
                     }
                     KeyCode::KeyR if self.world.finished.is_some() => self.restart(),
-                    KeyCode::KeyN => self.start_over(),
                     KeyCode::Delete if matches!(self.devices[1], Some(Device::Keyboard(_))) => {
                         self.devices[1] = None;
                         self.world.leave(1);
@@ -600,9 +684,9 @@ impl ApplicationHandler for App {
     }
 }
 
-fn renderer(window: Arc<Window>) -> Renderer {
+fn renderer(window: Arc<Window>, graphics: Graphics) -> Renderer {
     let size = window.inner_size();
-    Renderer::new(Some(window), size.width, size.height, &hud::PICTURES)
+    Renderer::new(Some(window), size.width, size.height, &hud::PICTURES, graphics)
 }
 
 fn icon() -> Option<Icon> {
@@ -799,6 +883,9 @@ fn main() {
     // `--demo`: 두 캐릭터가 자동으로 코스를 달린다.
     let demo = std::env::args().any(|a| a == "--demo");
     let pads = Gilrs::new().inspect_err(|e| eprintln!("패드를 사용할 수 없습니다: {e}")).ok();
+    // 앱 번호는 Steam이 알려 준다. 개발할 때는 실행하는 폴더의 `steam_appid.txt`에서 읽는다.
+    #[cfg(feature = "steam")]
+    let steam = steamworks::Client::init().inspect_err(|e| eprintln!("Steam 없이 시작합니다: {e}")).ok();
     let mut world = World::new(level());
     // 시험 방에는 이야기가 없다.
     world.story = world.place() != Place::Rooms;
@@ -817,7 +904,20 @@ fn main() {
     if let Some(phase) = boss {
         world.face_boss(phase.saturating_sub(1));
     }
-    let slot = if wand.is_some() || boss.is_some() || demo || asked().is_some() || world.place() == Place::Rooms || world.level.floor.is_none() { None } else { save::Slot::open(&mut world) };
+    // 확인용. `--room=3`: `--place`의 그 방에서 시작한다. 방은 서쪽부터 0번이다.
+    let room = std::env::args().find_map(|a| a.strip_prefix("--room=").map(|n| n.parse().expect("--room에는 방 번호를 적어 주세요")));
+    if let Some(room) = room
+        && !world.start_in(room)
+    {
+        eprintln!("{room}번 방에는 이정표가 없어 층의 처음부터 시작합니다");
+    }
+    let slot = if wand.is_some() || boss.is_some() || room.is_some() || demo || asked().is_some() || world.place() == Place::Rooms || world.level.floor.is_none() { None } else { save::Slot::open(&mut world) };
+    // 확인용. `--menu=1`: 시작 화면의 설정, `--menu=2`: 그래픽을 연 채로 시작한다.
+    let page = match std::env::args().find_map(|a| a.strip_prefix("--menu=").map(str::to_owned)).as_deref() {
+        Some("1") => Page::Common,
+        Some("2") => Page::Graphics,
+        _ => Page::Main,
+    };
     let casts = [(shapes::ONE, shapes::CAT), (shapes::TWO, shapes::BIRD)].map(|(kid, beast)| Cast { kid: Skeleton::load(kid), beast: Skeleton::load(beast) });
     let mut app = App {
         animators: std::array::from_fn(|i| Animator::new(&casts[i])),
@@ -828,9 +928,13 @@ fn main() {
         // `--wand`로 시작하면 갈아입는 모습부터 보여 준다.
         forms: if wand.is_some() { Default::default() } else { std::array::from_fn(|i| Form::wearing(world.heroes[i].weapon)) },
         front: title::scenery(),
+        menu: Menu::new(page),
+        leaning: [0; 2],
         window: None,
         renderer: None,
         pads,
+        #[cfg(feature = "steam")]
+        steam,
         keys: HashSet::new(),
         devices: [None, None],
         place: world.place(),

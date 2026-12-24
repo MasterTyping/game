@@ -131,6 +131,8 @@ pub struct Floor {
     pub passages: Vec<Passage>,
     pub nets: Vec<Net>,
     pub zones: Vec<Zone>,
+    /// 둘이면 한 화면을 함께 보는 방의 번호와 그 화면. 나머지 방은 늘 나눠 본다.
+    pub(crate) shared: Vec<(usize, View)>,
     /// 저장하는 이정표. 불이 들어온 곳에서 다시 시작한다.
     pub camps: Vec<Vec3>,
     /// 마지막으로 불을 켠 이정표의 번호.
@@ -565,6 +567,7 @@ impl Level {
             passages: vec![],
             nets: vec![],
             zones: vec![],
+            shared: vec![],
             camps: vec![],
             camp: None,
             last: None,

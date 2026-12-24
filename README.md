@@ -46,6 +46,19 @@ xcode-select --install
 
 소리 출력은 윈도우와 리눅스용만 있어서, macOS에서는 소리 없이 켜집니다.
 
+## Steam
+
+Steam 연동은 켜야 들어갑니다. SDK의 라이브러리는 `steamworks` 크레이트에 들어 있어 따로 받지 않습니다.
+
+```sh
+cargo run --release --features steam
+```
+
+- Steam을 켜고 로그인해 두어야 연결됩니다. 연결하지 못해도 게임은 그대로 켜집니다.
+- 지금 하는 일은 Steam에 연결하고, Steam 창을 열면 게임을 멈추는 것뿐입니다.
+- 개발할 때는 명령을 실행하는 폴더에 앱 번호만 적은 `steam_appid.txt`를 둡니다. 앱을 등록하기 전에는 Valve의 예제 번호 `480`을 씁니다. 이 파일은 배포하지 않습니다.
+- 실행 파일만 따로 옮길 때는 `target/release/build/steamworks-sys` 아래의 `steam_api64.dll`(윈도우)이나 `libsteam_api.so`(리눅스)가 필요합니다. 윈도우는 실행 파일 옆에 두고, 리눅스는 그 폴더를 `LD_LIBRARY_PATH`에 넣습니다.
+
 ## 실행 파일
 
 `cargo build --release`로 만들면 `target/release/game`(윈도우는 `target\release\game.exe`)에 생깁니다.
@@ -63,7 +76,45 @@ xcode-select --install
 | 무기 바꾸기 | Q | ; |
 | 메뉴 | Tab | Backspace |
 
-게임패드도 쓸 수 있습니다.
+### 시작 화면
+
+위아래로 고르고 Space, Enter, 패드 A로 누릅니다. Esc나 패드 B는 뒤로 가기이고, 첫 메뉴에서는 게임을 끝냅니다. 시작을 누른 장치가 1P가 됩니다.
+
+- **설정:** 음악, 효과음, 흔들림이 적은 화면
+- **그래픽:** 전체 화면, 3D 해상도, 그림자, 계단 현상 줄이기, 빛 번짐, 구석 그늘, 수직 동기화. 느리면 3D 해상도부터 낮춥니다.
+
+값은 왼쪽과 오른쪽으로 바꾸며 바로 적용되고 저장됩니다.
+
+### 컨트롤러
+
+USB나 블루투스로 운영체제에 연결하면 됩니다. 게임을 켠 뒤에 연결해도 되고, A나 Start를 누르면 빈자리에 들어옵니다.
+
+| 동작 | Xbox | PlayStation |
+|---|---|---|
+| 이동 | 왼쪽 스틱 | 왼쪽 스틱 |
+| 점프 | A | ✕ |
+| 공격 | X | □ |
+| 특수 동작 | B | ○ |
+| 무기 바꾸기 | Y | △ |
+| 대시 | RB | R1 |
+| 구르기 | RT | R2 |
+| 메뉴 | Start | Options |
+| 2P 나가기 | Back | Create/Share |
+
+블루투스는 먼저 컨트롤러를 짝짓기 상태로 둡니다.
+
+- **Xbox:** 위쪽의 짝짓기 버튼을 불빛이 빠르게 깜빡일 때까지 누릅니다.
+- **PlayStation:** Create(Share)와 PS 버튼을 불빛이 깜빡일 때까지 함께 누릅니다.
+
+그다음 윈도우는 **설정 > Bluetooth 및 장치 > 장치 추가**에서, 리눅스는 블루투스 설정이나 아래 명령으로 짝짓습니다.
+
+```sh
+bluetoothctl
+scan on            # 컨트롤러의 주소가 나올 때까지 기다린다
+pair 주소
+trust 주소         # 다음부터 저절로 연결된다
+connect 주소
+```
 
 ## 확인용 실행
 
@@ -73,10 +124,19 @@ xcode-select --install
 |---|---|
 | `--place=Garden` | 그 층에서 시작합니다. `Garden`, `Clock`, `Crystal`, `Heart` |
 | `--boss=1` ~ `--boss=10` | 그 층의 보스를 해당 단계부터 싸웁니다 |
-| `--demo` | 자동으로 플레이합니다 |
+| `--room=3` | 그 층의 해당 방에서 시작합니다. 방은 서쪽부터 0번입니다 |
+| `--demo` | 두 캐릭터가 자동으로 플레이합니다. Esc로 끝냅니다 |
 
 ```sh
 cargo run --release -- --place=Crystal --boss=10
+```
+
+2인 플레이는 `cargo demo`로 바로 볼 수 있습니다. 위의 옵션을 그대로 덧붙입니다.
+
+```sh
+cargo demo                          # 바람의 정원, 두 화면
+cargo demo --place=Clock --room=3   # 태엽 탑의 시계판, 한 화면을 함께 보는 방
+cargo demo --place=Crystal --room=4 # 온실의 유리 갱, 두 화면
 ```
 
 테스트는 `cargo test --workspace`로 돌립니다.

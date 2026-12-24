@@ -13,6 +13,7 @@ use crate::hud::PICTURES;
 use crate::models::{hex, instance, theme};
 use crate::puppet::Stage;
 use crate::render::{Frame, Renderer, SKY};
+use crate::settings::Graphics;
 use crate::shapes::Shape;
 
 const CELL: u32 = 320;
@@ -60,7 +61,7 @@ pub fn shoot(what: &str, ticks: &str) {
     } else {
         STATES.map(|state| steps(four[0], state)).into()
     };
-    let renderer = Renderer::new(None, CELL, CELL, &PICTURES);
+    let renderer = Renderer::new(None, CELL, CELL, &PICTURES, Graphics::default());
     for late in ticks.split(',').map(|t| t.parse::<u32>().expect("--shot에는 틱 번호를 적어 주세요")) {
         let mut sheet = RgbaImage::new(CELL * rows[0].len() as u32, CELL * rows.len() as u32);
         for (y, row) in rows.iter().enumerate() {
@@ -108,5 +109,5 @@ fn frame(shot: &Shot, late: u32) -> Frame {
     }
     instances.sort_by_key(crate::render::Instance::order);
     let eye = fact.at + Quat::from_rotation_y(shot.turn.to_radians()) * Vec3::new(0.0, 0.75, 2.5);
-    Frame { views: vec![(eye, fact.at + Vec3::Y * 0.12)], joined: 0.0, inset: None, instances, bones: matrices, ui: vec![], time: actor.mood.clock }
+    Frame { views: vec![(eye, fact.at + Vec3::Y * 0.12)], inset: None, instances, bones: matrices, ui: vec![], time: actor.mood.clock, lamps: &[] }
 }

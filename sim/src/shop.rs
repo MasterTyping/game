@@ -27,7 +27,9 @@ pub(crate) fn level(wares: &[(Ware, u32)]) -> Level {
     let mut l = Level::rooms(Place::Shop, &[[0.0, 20.0]], 18.0);
     let v = Vec3::new;
     l.chamber([0.0, 20.0], [-7.0, 4.5], [11.0, 11.0, 11.0, HEDGE]);
-    l.zone(v(-1.0, -5.0, -8.0), v(21.0, 60.0, 8.0), View::Fixed { eye: v(10.0, 6.4, 12.6), target: v(10.0, 2.9, -4.0) });
+    let view = View::Fixed { eye: v(10.0, 6.4, 12.6), target: v(10.0, 2.9, -4.0) };
+    l.zone(v(-1.0, -5.0, -8.0), v(21.0, 60.0, 8.0), view);
+    l.floor_mut().shared.push((0, view));
     let spots = [16.2, 13.4, 10.6, 7.8].map(|x| v(x, 0.5, -3.5));
     let goods = wares.iter().zip(spots).map(|(&(ware, price), pos)| Good { ware, pos, price }).collect();
     let floor = l.floor_mut();

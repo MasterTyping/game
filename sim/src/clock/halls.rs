@@ -330,7 +330,9 @@ fn dial(l: &mut Level) {
     camps(l, DIAL, &[(4.0, 0.0, 3.0), (24.0, 27.0, 3.0)]);
     coins(l, DIAL, &[(23.2, 5.0, 0.0, 2), (11.0, 11.0, 0.0, 1), (36.5, 11.0, 0.0, 1), (12.0, 24.4, 0.0, 1), (36.0, 24.4, 0.0, 1), (23.2, 16.0, 0.0, 2)]);
     fruits(l, DIAL, &[(5.0, 15.0, 3.0, false), (43.0, 15.0, 3.0, false), (43.0, 0.0, 2.0, true)]);
-    zone(l, DIAL, [-1.0, 49.0], View::Fixed { eye: at(DIAL, 24.0, 19.0, 42.0), target: at(DIAL, 24.0, 17.2, 0.0) });
+    let view = View::Fixed { eye: at(DIAL, 24.0, 19.0, 42.0), target: at(DIAL, 24.0, 17.2, 0.0) };
+    zone(l, DIAL, [-1.0, 49.0], view);
+    l.floor_mut().shared.push((DIAL, view));
 }
 
 /// 4번 방: 추의 방. 추 사이로 높은 길을 걷고, 고리를 이어 구덩이를 넘고, 상자와 바람으로 톱니문을 연다.

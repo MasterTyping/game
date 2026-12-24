@@ -3,9 +3,12 @@ struct Scene {
     sun_view_proj: mat4x4f,
     // w는 시각(초).
     eye: vec4f,
+    // w는 횃불의 수. 0이면 낮이다.
     sun: vec4f,
     // 이 화면의 왼쪽 위와 크기(픽셀).
     rect: vec4f,
+    // 자리와 빛이 닿는 거리(미터).
+    lamps: array<vec4f, 12>,
 }
 @group(0) @binding(0) var<uniform> scene: Scene;
 @group(0) @binding(1) var shadow_map: texture_depth_2d;
@@ -283,7 +286,60 @@ const HORIZON = vec3f(0.80, 0.88, 0.86);
 const ZENITH = vec3f(0.10, 0.36, 0.68);
 const ABYSS = vec3f(0.16, 0.25, 0.36);
 
+// 성 뒤에 뜬 커다란 달의 방향.
+const MOON = vec3f(-0.105, 0.205, -0.973);
+const NIGHT_HORIZON = vec3f(0.066, 0.026, 0.026);
+const NIGHT_ZENITH = vec3f(0.005, 0.007, 0.017);
+
+// 별과 달이 없는 밤공기. 먼 것이 이 색에 잠긴다.
+fn dusk(dir: vec3f) -> vec3f {
+    let toward = max(dot(dir, normalize(MOON)), 0.0);
+    let height = pow(smoothstep(-0.10, 0.50, dir.y), 0.7);
+    let deep = smoothstep(-0.04, -0.40, dir.y);
+    let halo = vec3f(0.30, 0.13, 0.06) * pow(toward, 24.0) * 0.42;
+    return mix(mix(NIGHT_HORIZON, NIGHT_ZENITH, height), vec3f(0.012, 0.011, 0.020), deep) + halo * (1.0 - deep);
+}
+
+fn night(dir: vec3f) -> vec3f {
+    let moon = normalize(MOON);
+    let toward = dot(dir, moon);
+    // 달의 얼룩은 달에 붙은 좌표로 그린다.
+    let right = normalize(cross(vec3f(0.0, 1.0, 0.0), moon));
+    let q = vec2f(dot(dir, right), dot(dir, cross(moon, right))) * 9.0;
+    let spots = noise(vec3f(q * 2.6, 3.0)) * 0.50 + noise(vec3f(q * 7.0, 8.0)) * 0.30 + noise(vec3f(q * 19.0, 5.0)) * 0.20;
+    let disc = smoothstep(0.98780, 0.98810, toward);
+    let face = mix(vec3f(0.38, 0.17, 0.09), vec3f(0.98, 0.62, 0.36), smoothstep(0.25, 0.72, spots));
+    let cell = floor(dir * 150.0);
+    let luck = random(cell);
+    let star = step(0.9965, luck) * smoothstep(0.42, 0.0, length(fract(dir * 150.0) - 0.5)) * (0.5 + 0.5 * sin(scene.eye.w * 1.7 + luck * 9000.0));
+    var color = dusk(dir) + vec3f(0.75, 0.72, 0.85) * star * smoothstep(0.02, 0.25, dir.y);
+    color = mix(color, face, disc);
+    // 길게 찢긴 구름이 달 앞을 지난다.
+    let p = vec3f(dir.x * 3.2 + scene.eye.w * 0.012, dir.y * 13.0, scene.eye.w * 0.010);
+    let torn = noise(p) * 0.55 + noise(p * vec3f(2.3, 2.1, 1.0) + 7.0) * 0.30 + noise(p * vec3f(5.1, 4.3, 1.0) + 19.0) * 0.15;
+    let cover = smoothstep(0.50, 0.72, torn) * smoothstep(-0.08, 0.06, dir.y);
+    let edge = vec3f(0.42, 0.20, 0.10) * pow(max(toward, 0.0), 30.0) * smoothstep(0.80, 0.52, torn);
+    return mix(color, vec3f(0.024, 0.020, 0.032) + edge, cover * 0.88);
+}
+
+// 벽에 일렁이는 횃불 빛.
+fn torches(at: vec3f, normal: vec3f) -> vec3f {
+    var sum = 0.0;
+    for (var i = 0; i < i32(scene.sun.w); i++) {
+        let lamp = scene.lamps[i];
+        let way = lamp.xyz - at;
+        let far = length(way);
+        let near = max(1.0 - far / lamp.w, 0.0);
+        let beat = 0.86 + 0.14 * sin(scene.eye.w * 9.0 + f32(i) * 2.4) * sin(scene.eye.w * 5.3 + f32(i));
+        sum += near * near * (0.30 + 0.70 * max(dot(normal, way / max(far, 0.01)), 0.0)) * beat;
+    }
+    return vec3f(1.75, 1.02, 0.50) * sum;
+}
+
 fn sky(dir: vec3f) -> vec3f {
+    if (scene.sun.w > 0.0) {
+        return dusk(dir);
+    }
     let toward = max(dot(dir, scene.sun.xyz), 0.0);
     let glow = pow(toward, 24.0);
     let disc = smoothstep(0.9985, 0.9992, toward);
@@ -1009,6 +1065,9 @@ fn fs(in: Varying) -> @location(0) vec4f {
 
     let view = normalize(in.world - scene.eye.xyz);
     if (in.material == SKY) {
+        if (scene.sun.w > 0.0) {
+            return vec4f(night(view), 1.0);
+        }
         return vec4f(sky(view), 1.0);
     }
     if (in.material == VORTEX) {
@@ -1070,9 +1129,15 @@ fn fs(in: Varying) -> @location(0) vec4f {
     let direct = max(dot(normal, scene.sun.xyz), 0.0);
     let sun = direct * sunlight(in.world, flat);
     // 그림자 속은 하늘빛을 받아 푸르다.
-    let ambient = mix(vec3f(0.30, 0.28, 0.34), vec3f(0.44, 0.52, 0.64), normal.y * 0.5 + 0.5);
-    let rim = pow(1.0 - max(dot(normal, -view), 0.0), 3.0) * rim_light;
-    var color = base * (ambient + vec3f(0.84, 0.74, 0.56) * sun) + rim;
+    var ambient = mix(vec3f(0.30, 0.28, 0.34), vec3f(0.44, 0.52, 0.64), normal.y * 0.5 + 0.5);
+    var beam_color = vec3f(0.84, 0.74, 0.56);
+    var rim = pow(1.0 - max(dot(normal, -view), 0.0), 3.0) * rim_light;
+    if (scene.sun.w > 0.0) {
+        ambient = mix(vec3f(0.075, 0.060, 0.085), vec3f(0.130, 0.135, 0.205), normal.y * 0.5 + 0.5) + torches(in.world, normal);
+        beam_color = vec3f(0.36, 0.38, 0.52);
+        rim *= 0.25;
+    }
+    var color = base * (ambient + beam_color * sun) + rim;
     if (ground.gloss > 0.0) {
         let mirror = reflect(view, normal);
         // 해의 넓은 윤기와, 금속에 비치는 하늘과 땅.

@@ -100,7 +100,7 @@ impl Post {
     }
 
     /// `rects`는 분할 화면마다 왼쪽 위와 크기다. 그 사이의 틈은 검게 둔다.
-    pub fn draw(&self, encoder: &mut CommandEncoder, glow: &Glow, screen: &TextureView, rects: &[(Vec2, Vec2)], size: Vec2) {
+    pub fn draw(&self, encoder: &mut CommandEncoder, glow: &Glow, screen: &TextureView, rects: &[(Vec2, Vec2)], size: Vec2, spread: bool) {
         let mut pass = |view: &TextureView, load, pipeline: &RenderPipeline, group: &BindGroup, rects: &[[u32; 4]]| {
             let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
                 color_attachments: &[Some(RenderPassColorAttachment {
@@ -122,19 +122,21 @@ impl Post {
             }
         };
         let clear = LoadOp::Clear(Color::BLACK);
-        pass(&glow.steps[0], clear, &self.first, &glow.first, &[]);
-        for (group, view) in glow.down.iter().zip(&glow.steps[1..]) {
-            pass(view, clear, &self.down, group, &[]);
-        }
-        for (group, view) in glow.up.iter().zip(&glow.steps).rev() {
-            pass(view, LoadOp::Load, &self.up, group, &[]);
+        if spread {
+            pass(&glow.steps[0], clear, &self.first, &glow.first, &[]);
+            for (group, view) in glow.down.iter().zip(&glow.steps[1..]) {
+                pass(view, clear, &self.down, group, &[]);
+            }
+            for (group, view) in glow.up.iter().zip(&glow.steps).rev() {
+                pass(view, LoadOp::Load, &self.up, group, &[]);
+            }
         }
         let inside: Vec<_> = rects.iter().filter_map(|&rect| inside(rect, size)).collect();
         pass(screen, clear, &self.last, &glow.last, &inside);
     }
 }
 
-/// 화면 안에 걸친 픽셀. 합쳐지는 동안 밀려난 화면은 창 밖에 있다.
+/// 화면 안에 걸친 픽셀.
 pub fn inside((at, wide): (Vec2, Vec2), size: Vec2) -> Option<[u32; 4]> {
     let (low, high) = (at.floor().clamp(Vec2::ZERO, size), (at + wide).ceil().clamp(Vec2::ZERO, size));
     low.cmplt(high).all().then_some([low.x as u32, low.y as u32, (high.x - low.x) as u32, (high.y - low.y) as u32])

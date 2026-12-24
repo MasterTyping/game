@@ -27,6 +27,8 @@ const SKIN: u32 = 2;
 const PICTURE: u32 = 3;
 /// `kind`에 더하면 표정이 바뀌는 얼굴이다. `Quad`의 다른 값을 `Ui::face`대로 쓴다.
 const FACE: u32 = 1 << 16;
+/// 셰이더가 그리는 양피지. `width`는 도트의 크기이고 `border`는 안쪽에 그은 줄의 색이다.
+const PARCHMENT: u32 = 1 << 17;
 
 // `assets/skin.py`와 같아야 한다.
 /// 틀 텍스처의 한 변과 한 칸(픽셀).
@@ -38,9 +40,9 @@ const CORNER: f32 = 12.0;
 const GAUGE: f32 = 5.0;
 const GAUGE_EDGE: f32 = 2.0;
 
-// shortcut: 이 글꼴은 한글 11,172자 중 2,479자만 그려져 있고 나머지(펲, 갂 등)는 빈칸이다, 필요하면 글꼴을 바꾼다
+// shortcut: 이 글꼴은 한글 11,172자 중 2,788자만 그려져 있고 나머지(펲, 갂 등)는 빈칸이다, 필요하면 글꼴을 바꾼다
 static FONT: LazyLock<FontRef> = LazyLock::new(|| {
-    FontRef::try_from_slice(include_bytes!("../assets/fonts/NanumSquareRoundEB.ttf")).expect("글꼴을 읽을 수 없습니다")
+    FontRef::try_from_slice(include_bytes!("../assets/fonts/Hahmlet-Bold.ttf")).expect("글꼴을 읽을 수 없습니다")
 });
 static ATLAS: LazyLock<Mutex<Atlas>> = LazyLock::new(|| Mutex::new(Atlas::new()));
 
@@ -83,16 +85,14 @@ pub enum Align {
 /// `skin.png`의 첫 줄에 있는 순서.
 #[derive(Clone, Copy)]
 pub enum Skin {
-    /// 대화와 메뉴에 쓰는 종이.
+    /// 어두운 글자를 쓰는 양피지. `Scroll`과 함께 그림이 아니라 셰이더로 그린다.
     Paper,
-    /// 밝은 글자를 얹는 어두운 나무판.
-    Wood,
+    /// 밝은 글자를 얹는 그을린 양피지.
+    Scroll,
     /// 가운데가 뚫려 있어 초상화 위에 얹는다.
     Slot,
     Plate,
     Chosen,
-    /// 무기 고리 밑의 어두운 양피지. 다섯째 칸은 막대다.
-    Scroll = 6,
 }
 
 /// `skin.png`의 셋째 줄부터 있는 순서.
@@ -169,8 +169,15 @@ impl Ui {
 
     /// 귀퉁이는 그대로 두고 가운데만 늘린 틀. `scale`은 도트 하나의 화면 픽셀 수이고 정수로 반올림한다.
     pub fn frame(&mut self, skin: Skin, at: Vec2, size: Vec2, scale: f32, tint: Vec4) {
-        let art = Vec2::new(skin as u32 as f32 * CELL, 0.0);
-        self.sliced(art, Vec2::splat(CELL), Vec2::splat(CORNER), at, size, scale, tint);
+        let (paper, line) = match skin {
+            Skin::Paper => (Vec4::ONE, Vec4::new(0.42, 0.22, 0.1, 0.55)),
+            Skin::Scroll => (Vec4::new(0.36, 0.25, 0.2, 1.0), Vec4::new(1.0, 0.79, 0.16, 0.6)),
+            _ => {
+                let art = Vec2::new(skin as u32 as f32 * CELL, 0.0);
+                return self.sliced(art, Vec2::splat(CELL), Vec2::splat(CORNER), at, size, scale, tint);
+            }
+        };
+        self.push(at.round(), (at + size).round() - at.round(), paper * tint, line, whole(scale), 0.0, PARCHMENT);
     }
 
     /// `size`가 16의 배수일 때 가장 또렷하다.
