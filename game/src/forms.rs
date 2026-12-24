@@ -156,10 +156,10 @@ fn spots(shape: Shape) -> Spots {
             arms: [spot("ArmL", [-0.30, 0.16, 0.0], none, 0.8), spot("ArmR", [0.30, 0.16, 0.0], none, 0.8)],
         },
         _ => Spots {
-            head: spot("Head", [0.0, 0.76, 0.02], none, 1.0),
-            back: spot("Chest", [0.0, 0.18, 0.16], none, 1.0),
-            waist: spot("Hips", [0.0, 0.0, 0.0], none, 1.0),
-            arms: [spot("Chest", [-0.22, 0.26, 0.0], none, 1.0), spot("Chest", [0.22, 0.26, 0.0], none, 1.0)],
+            head: spot("Head", [0.0, 0.86, 0.02], none, 0.52),
+            back: spot("Chest", [0.0, 0.50, 0.09], none, 0.7),
+            waist: spot("Hips", [0.0, 0.24, 0.0], none, 0.72),
+            arms: [spot("Chest", [-0.12, 0.60, 0.0], none, 0.55), spot("Chest", [0.12, 0.60, 0.0], none, 0.55)],
         },
     }
 }
