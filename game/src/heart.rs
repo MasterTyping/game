@@ -471,7 +471,8 @@ pub fn omen(out: &mut Vec<Instance>, b: &Boss, ground: &Ground, at: Vec3, time: 
         act::KITE => whirl(out, at - Vec3::Y * 1.2, 2.0, WIND),
         act::STORM => {
             // 타고 다니는 먹구름. 비는 그 밑에만 떨어진다.
-            let flash = (1.0 - (time * 0.9).fract() * 5.0).max(0.0);
+            // 속에서 번개가 천천히 비쳤다 스러진다. 번쩍이면 멀미가 난다.
+            let flash = (time * 2.1).sin().max(0.0).powi(3) * 0.8;
             fx::bulk(out, (Bulk::Cloud, Style::Tint(hex(0x6b58b0))), at - Vec3::Y * 1.55, Quat::IDENTITY, Vec3::new(4.8, 2.0, 4.8), 1.0, (0, flash));
         }
         _ => {}

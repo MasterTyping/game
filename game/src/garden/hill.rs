@@ -9,6 +9,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use super::{LEAVES, PETALS, THEME};
 use crate::dressing::gothic;
+use crate::fx;
 use crate::models::{Rig, hex};
 use crate::render::{BRICK, GLOW, GRASS, Instance, PLAIN, STONE, TERRAIN, WOOD};
 use crate::shapes::Shape::*;
@@ -125,10 +126,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
             }
             // 무너질 땅은 붉은 금으로 미리 알린다.
             if piece.shakes() {
-                rig.material = GLOW;
-                for i in 0..4 {
-                    rig.turned(Box, Vec3::new(i as f32 * 2.4 - 3.6, 0.05, ((i * 5 + n) % 4) as f32 - 1.5), Quat::from_rotation_y(i as f32 * 1.3 + n as f32), Vec3::new(2.6, 0.03, 0.16), hex(crate::fx::DANGER));
-                }
+                fx::doom(rig.out, rig.at, rig.rot, b.half, (b.center - center).with_y(0.0).length());
             }
         }
     }

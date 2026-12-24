@@ -796,10 +796,11 @@ fn slash(out: &mut Vec<Instance>, frame: Mat4, [from, to]: [f32; 2], reach: f32,
                 continue;
             }
             let angle = from + (to - from) * u;
-            let wide = 0.085 * (u * PI).sin() * (1.0 - age * 0.6);
+            // 가늘고 희게 타는 자국이라야 공기를 가른 듯하다.
+            let wide = 0.05 * (u * PI).sin() * (1.0 - age * 0.6);
             let long = far * (to - from).abs() / PIECES as f32 * 1.12;
             let part = frame * Mat4::from_rotation_z(angle) * Mat4::from_translation(Vec3::X * far) * Mat4::from_scale(Vec3::new(wide, long, 0.03));
-            out.push(Instance { model: part, ..instance(Box, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, color.lerp(Vec3::ONE, 0.45 * u).extend(1.0), GLOW) });
+            out.push(Instance { model: part, ..instance(Box, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, (color.lerp(Vec3::ONE, 0.35 + 0.5 * u) * (1.0 + 1.6 * u * (1.0 - age))).extend(1.0), GLOW) });
         }
     }
 }
@@ -1323,12 +1324,13 @@ pub fn draw_cloud(s: &mut Stage, b: &Boss, look: &Look, time: f32) {
         }
     });
     if gloom > 0.05 {
-        // 먹구름 속에서 이따금 번개가 비친다.
+        // 배와 옆구리에서 번개가 새어 나와 밑의 구름으로 스민다. 얼굴은 가리지 않는다. 밝기가 뛰면 멀미가 나서 굵기만 바뀐다.
         let flash = (1.0 - (b.ticks % (26 - 4 * b.level)) as f32 / 8.0).max(0.0) * gloom;
-        let mut rig = Rig { material: GLOW, ..Rig::new(s.out, at, Quat::IDENTITY) };
-        for i in 0..5 {
-            let turn = Quat::from_rotation_y(time * 5.0 + i as f32 * TAU / 5.0);
-            rig.turned(Ball, turn * Vec3::new(1.95, (time * 7.0 + i as f32 * 2.0).sin() * 0.6, 0.0), turn * Quat::from_rotation_z(0.7), Vec3::new(0.09, 0.5 + flash, 0.09), hex(0xffe27a));
+        for (turn, y, long) in [(-0.35f32, 0.2, 1.5), (0.6, -0.5, 1.2), (PI - 0.6, -0.4, 1.3), (PI + 0.35, 0.3, 1.4), (FRAC_PI_2, 0.4, 1.5)] {
+            let way = Vec3::new(turn.cos(), 0.0, turn.sin());
+            let from = way * 1.1 + Vec3::Y * y;
+            let to = from + (way - Vec3::Y * 1.1).normalize() * long;
+            fx::streak(s.out, (Bulk::Bolt, Style::Tint(hex(0xb98cff))), look.model.transform_point3(from), look.model.transform_point3(to), 0.24 + 0.10 * flash, (0.9, 1.0));
         }
     }
     if b.act == 20 + act::DRIFT && !happy && b.dazed == 0 && b.ticks <= act::SNIFF {

@@ -97,7 +97,8 @@ pub fn alive(out: &mut Vec<Instance>, time: f32, silent: bool) {
 
 /// 화면을 보는 음표 하나. `size`는 머리의 폭이다.
 pub fn note(out: &mut Vec<Instance>, at: Vec3, size: f32, color: Vec3) {
-    let mut rig = Rig { material: GLOW, ..Rig::new(out, at, Quat::from_rotation_z(-0.15)) };
+    // 빛을 머금은 유리라서 어느 바닥 위에서도 빛깔이 또렷하다.
+    let mut rig = Rig { material: CRYSTAL, ..Rig::new(out, at, Quat::from_rotation_z(-0.15)) };
     rig.turned(Ball, Vec3::ZERO, Quat::from_rotation_z(0.35), Vec3::new(1.0, 0.78, 0.7) * size, color);
     rig.turned(Box, Vec3::new(0.43, 0.85, 0.0) * size, Quat::IDENTITY, Vec3::new(0.13, 1.7, 0.13) * size, color);
     rig.turned(Box, Vec3::new(0.7, 1.45, 0.0) * size, Quat::from_rotation_z(-0.7), Vec3::new(0.7, 0.24, 0.12) * size, color);

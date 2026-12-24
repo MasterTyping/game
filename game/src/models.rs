@@ -20,7 +20,7 @@ use crate::hud::{Buttons, buttons};
 use crate::pads::Binds;
 use crate::puppet::{Puppet, Stage, Troupe};
 use crate::outside;
-use crate::render::{BLAZE, BOARD, BUBBLE, CRYSTAL, ENERGY, FACET, GLOW, GRASS, Instance, LUCENT, PILLAR, PLAIN, RUNE, SKY, Sky, SOFT, SPRITE, STONE, TERRAIN, WHOLE};
+use crate::render::{BOARD, BUBBLE, CRYSTAL, ENERGY, FACET, GLOW, GRASS, Instance, LUCENT, PILLAR, PLAIN, RUNE, SKY, Sky, SOFT, SPRITE, STONE, TERRAIN, WHOLE};
 use crate::shapes::Shape::{self, *};
 
 pub(crate) const WHITE: u32 = 0xfff8ea;
@@ -772,7 +772,7 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
     if let Some(boss) = standing {
         let at = boss.prev_pos.lerp(boss.pos, t);
         match boss.kind {
-            Place::Garden if boss.hp > 0.0 => garden::omen(out, boss, at, time),
+            Place::Garden if boss.hp > 0.0 => garden::omen(out, boss, at),
             Place::Clock => clock::omen(out, boss, &floor.stage, at),
             Place::Crystal => crystal::omen(out, boss, at, time),
             Place::Heart => heart::omen(out, boss, &floor.stage, at, time),
@@ -788,7 +788,19 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
         let look = if song { Danger::Note } else { look };
         let lane = h.wait.clamp(1, 7) as usize - 1;
         let color = if look == Danger::Note && h.kind == HazardKind::Orb { throne::RAINBOW[lane] } else { color };
-        fx::hazard(out, h, at, hex(color), ground);
+        let ray = match (floor.place, look) {
+            // 도둑의 줄에는 번개가 친다.
+            (Place::Heart, _) => (Bulk::Bolt, Style::Tint(hex(0xb98cff))),
+            // 도는 시곗바늘만 불이고, 거울이 되쏘는 것은 갈라진 빛이다.
+            (Place::Throne, _) if h.turn == 0.0 => (Bulk::Beam, Style::Rainbow),
+            _ => (Bulk::Beam, look.style(color)),
+        };
+        fx::hazard(out, h, at, hex(color), ray, ground);
+        if h.kind == HazardKind::Ring {
+            // 고리가 처음 퍼진 자리. 보스가 땅을 구른 곳이다.
+            let form = floor.boss.as_ref().map_or(0, |b| b.form());
+            fx::crash(out, at, 0.9, (floor.place, form), h.ticks as f32 + t, (at.x * 7.0 + at.z * 13.0) as i32 as u32);
+        }
         match h.kind {
             HazardKind::Orb => orb(out, h, at, look, color, time),
             HazardKind::Ring => wave(out, h, at, look, color, &floor.stage),
@@ -797,7 +809,7 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
             HazardKind::Beam if look == Danger::Shard => crystal::ray(out, h, at, time),
             HazardKind::Beam => {}
             HazardKind::Wave => swell(out, h, at, look, color),
-            HazardKind::Flame => heart::isles::flame(out, h, time),
+            HazardKind::Flame => heart::isles::flame(out, h),
             HazardKind::Twister => garden::twister(out, h, at, time),
             HazardKind::Rock => {
                 let high = Vec3::Y * h.height();
@@ -924,7 +936,19 @@ fn orb(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, look: Danger, color: u32, 
                 rig.turned(Splinter, turn * Vec3::Y * wide * 0.36, turn, Vec3::new(0.34, 0.8, 0.34) * wide * (0.8 + random(i) * 0.35), Vec3::ONE);
             }
         }
-        Danger::Wind => fx::missile(rig.out, Style::Tint(hex(color)), at, h.vel, h.size * 1.05, (seed, 0.0)),
+        Danger::Wind => {
+            fx::missile(rig.out, Style::Tint(hex(color)), at, h.vel, h.size * 1.05, (seed, 0.0));
+            // 공기에 말려들어 함께 도는 부스러기. 뒤로 갈수록 넓게 흩어진다.
+            rig.material = PLAIN;
+            for i in 0..7 {
+                let luck = |n: u32| random(seed.wrapping_mul(13).wrapping_add(i * 5 + n));
+                let back = (time * 1.6 + luck(0)).fract();
+                let turn = Quat::from_rotation_z(-time * 11.0 + luck(1) * TAU + back * 3.0);
+                let spot = turn * Vec3::X * h.size * (0.75 + 0.45 * back) + Vec3::Z * h.size * (back * 3.4 - 0.6);
+                let size = Vec3::new(1.0, 0.45, 0.8) * (0.12 + 0.12 * luck(2)) * (1.0 - back);
+                rig.turned(Rock, spot, turn * Quat::from_rotation_x(time * 9.0 + luck(3) * 6.0), size, hex([0x5a4a3c, 0x86796a][i as usize % 2]));
+            }
+        }
         Danger::Tear => fx::missile(rig.out, Style::Of(Element::Water), at, h.vel, h.size, (seed, 0.0)),
         Danger::Note => throne::note(rig.out, at, wide, hex(color)),
     }
@@ -978,7 +1002,10 @@ fn wave(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, look: Danger, color: u32,
             let slice = PI / count as f32;
             let size = Vec3::new(RING_WIDTH * 5.2, 0.01, 2.0 * (h.size + RING_WIDTH * 2.6) * slice.tan());
             fx::light(out, Box, spot + Vec3::Y * 0.05, turn, size, (Vec3::new(h.size, slice, RING_WIDTH), 1.0), (RUNE, forms::tinted(6, 0, 0.0)));
-            blaze(out, spot, turn, long, i);
+            // 태워서 찍은 불이 솟는다.
+            for (behind, strength) in [(0.0, 0.8), (0.4, 0.5)] {
+                fx::fire(out, spot + turn * Vec3::NEG_X * behind + Vec3::Y * 0.05, turn * Vec3::Z * long / 2.0, strength, i * 37 + (behind * 100.0) as u32);
+            }
             continue;
         }
         let odd = i % 2 == 1;
@@ -1001,15 +1028,31 @@ fn wave(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, look: Danger, color: u32,
             _ => {}
         }
     }
+    if matches!(look, Danger::Leaf | Danger::Wind) {
+        // 토막의 수가 바뀌어도 돌이 자리를 옮기지 않게 따로 센다.
+        for i in 0..40 {
+            let turn = Quat::from_rotation_y(i as f32 * TAU / 40.0);
+            let spot = at + turn * Vec3::X * h.size;
+            if ground.holds(spot, 0.0) {
+                grit(&mut Rig::new(out, spot, turn), Vec3::ZERO, i, h.size);
+            }
+        }
+    }
 }
 
-/// 불의 고리 한 토막. 태워서 찍은 불이 솟는다.
-fn blaze(out: &mut Vec<Instance>, spot: Vec3, turn: Quat, long: f32, i: u32) {
-    for (behind, strength) in [(0.0, 0.8), (0.4, 0.5)] {
-        let at = spot + turn * Vec3::NEG_X * behind + Vec3::Y * 0.05;
-        let model = Mat4::from_cols(Vec4::Y, Vec4::Y * 2.0, (turn * Vec3::Z * long / 2.0).extend(0.0), at.extend(1.0));
-        out.push(Instance { model, color: Vec4::splat(strength), material: BLAZE, shape: Box as u32, bones: 0, form: forms::pack(None, 1, i * 37 + (behind * 100.0) as u32, 0.0) });
+/// 물결에 채여 튀며 구르는 돌과, 지나간 땅에 남아 피어오르는 흙먼지. `gone`은 물결이 온 거리다.
+fn grit(rig: &mut Rig, at: Vec3, seed: u32, gone: f32) {
+    for n in 0..2 {
+        let luck = |k: u32| random(seed * 11 + n * 5 + k + 6100);
+        let hop = (gone * (0.8 + luck(0) * 0.5) + luck(1)).fract();
+        let size = 0.10 + 0.13 * luck(2);
+        let spot = at + Vec3::new(luck(3) * 0.6 - 0.2, size * 0.4 + 2.6 * hop * (1.0 - hop) * (0.4 + luck(4)), luck(1) - 0.5);
+        rig.turned(Rock, spot, Quat::from_rotation_z(-gone * 3.0 - luck(0) * 6.0) * Quat::from_rotation_x(luck(2) * 6.0), Vec3::splat(size), hex([0x7a6650, 0x8f8478][n as usize]));
     }
+    // 먼지는 제자리에 피고 물결만 앞서간다.
+    let p = (gone * 0.5 + random(seed * 7 + 6200)).fract();
+    let foot = rig.at + rig.rot * (at - Vec3::X * p * 2.0);
+    fx::puff(rig.out, foot + Vec3::Y * (0.45 + 0.5 * p), 1.9, hex(0xb89f84), (seed, p));
 }
 
 /// 물결을 따라 솟는 수정 한 무더기. 앞(+x)으로 쏠리고, 앞줄은 이제 막 돋는다.
@@ -1029,8 +1072,21 @@ fn swell(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, look: Danger, color: u32
     let long = h.way.length() * 2.0;
     // 앞(+x)이 나아가는 쪽이다.
     let ahead = Quat::from_rotation_y((-h.vel.z).atan2(h.vel.x));
-    if look != Danger::Shard {
+    if look == Danger::Cog {
+        // 곧은 불의 줄은 아주 큰 고리의 한 토막이다.
+        const FAR: f32 = 400.0;
+        let size = Vec3::new(RING_WIDTH * 5.2, 0.01, long);
+        fx::light(out, Box, at + Vec3::Y * 0.05, ahead, size, (Vec3::new(FAR, (long / 2.0 / FAR).atan(), RING_WIDTH), 1.0), (RUNE, forms::tinted(6, 0, 0.0)));
+        for (behind, strength) in [(0.0, 0.8), (0.4, 0.5)] {
+            fx::fire(out, at - ahead * Vec3::X * behind + Vec3::Y * 0.05, ahead * Vec3::Z * long / 2.0, strength, (behind * 100.0) as u32);
+        }
+    } else if look != Danger::Shard {
         fx::bulk(out, (Bulk::Surge, look.style(color)), at + Vec3::Y * (SURGE / 2.0 + 0.03), ahead, Vec3::new(RING_WIDTH * 2.6, SURGE, long), 1.0, (0, 0.0));
+        if matches!(look, Danger::Leaf | Danger::Wind) {
+            let mut rig = Rig::new(out, at, ahead);
+            let gone = at.dot(ahead * Vec3::X);
+            (0..long as u32).for_each(|i| grit(&mut rig, Vec3::Z * (i as f32 + 0.5 - long / 2.0), i, gone));
+        }
     } else {
         // 골렘의 물결은 바닥을 뚫고 줄지어 솟는 결정이다. 바닥의 금빛 띠가 맞는 폭이다.
         fx::lane(out, at - ahead * Vec3::X * RING_WIDTH, ahead * Vec3::X, (RING_WIDTH * 2.0, long / 2.0), (hex(color), 0.9), 1.0);

@@ -9,7 +9,6 @@ use sim::boss::{Boss, Prop, PropKind, RING_WIDTH};
 use sim::arena::Stage;
 use sim::castle::{Blade, Floor};
 use sim::clock::{BELFRY, BELT, BURST, DIAL, DRUM, FUSE, GREAT, HALL, LASH, LASH_ARC, ORGEL, PENDULUM, REV, SHAFT, SLOPES, SPANS, STAGE, TRACK, YARD, act, charge, lane, licking, swing, tooth, waits};
-use sim::garden::hill::spot;
 use sim::level::{Block, Level, Look};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
@@ -466,18 +465,9 @@ fn bomb(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32) {
     }
     if !flying && left < 0.3 {
         // 터지면 네 쪽으로 가는 물결이 닿을 자리. 대각선은 비어 있다.
-        rig.rot = Quat::IDENTITY;
-        rig.material = GLOW;
-        let (long, wide) = (BURST.0 * BURST.1 as f32 * DT + RING_WIDTH, (BURST.2 + RING_WIDTH) * 2.0);
-        for (x, z) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
-            let turn = Quat::from_rotation_arc(Vec3::X, Vec3::new(x, 0.0, z));
-            for side in [-0.5, 0.5] {
-                rig.turned(Box, turn * Vec3::new(long / 2.0, 0.05 - p.size, side * wide), turn, Vec3::new(long, 0.04, 0.12), hex(WARN));
-            }
-            rig.turned(Box, turn * Vec3::new(long, 0.05 - p.size, 0.0), turn, Vec3::new(0.12, 0.04, wide), hex(WARN));
+        for way in [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z] {
+            fx::lane(rig.out, at - Vec3::Y * p.size, way, (BURST.0 * BURST.1 as f32 * DT + RING_WIDTH, BURST.2 + RING_WIDTH), (hex(WARN), 0.95), 1.0 - left / 0.3);
         }
-        rig.rot = turn;
-        rig.material = PLAIN;
     }
     // 남은 시간만큼 느려지는 태엽. 시간의 제곱을 따라 돌아 부드럽게 멈춘다.
     rig.turned(WindKey, Vec3::Y * 1.15, Quat::from_rotation_y(left * left * 40.0), Vec3::splat(0.42), Vec3::ONE);
@@ -507,11 +497,7 @@ fn rolling(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32, middle: f32) 
     let mut rig = Rig::new(out, at, Quat::from_rotation_arc(Vec3::X, way));
     if waiting {
         let long = if p.vel == Vec3::ZERO { 24.0 } else { TRACK } * (p.ticks as f32 / REV as f32).min(1.0);
-        rig.material = GLOW;
-        for side in [-0.75, 0.75] {
-            rig.part(Box, [long / 2.0, 0.05 - p.size, side], [long, 0.05, 0.14], 0xff7a4a);
-        }
-        rig.material = PLAIN;
+        fx::lane(rig.out, at - Vec3::Y * p.size, way, (long, 0.82), (hex(WARN), 0.95), (p.ticks as f32 / REV as f32).min(1.0));
     }
     let spin = Quat::from_rotation_z(if waiting { -time * 14.0 } else { -at.dot(way) / p.size });
     let grown = (p.ticks as f32 / 12.0).min(1.0);
@@ -526,7 +512,6 @@ pub fn omen(out: &mut Vec<Instance>, b: &Boss, stage: &Stage, at: Vec3) {
     if b.hp <= 0.0 {
         return;
     }
-    let mut rig = Rig { material: GLOW, ..Rig::new(out, Vec3::ZERO, Quat::IDENTITY) };
     let ground = at - Vec3::Y * 1.35;
     if b.act == act::CHARGE && b.dazed == 0 {
         let (ready, left) = charge(b);
@@ -534,21 +519,21 @@ pub fn omen(out: &mut Vec<Instance>, b: &Boss, stage: &Stage, at: Vec3) {
         if ready > 0.0 && left > 0.0 {
             let (end, crash) = lane(b, stage, at);
             let color = hex(if crash { 0xffd23a } else { WARN });
-            fx::lane(rig.out, ground - Vec3::Y * 0.05, b.facing, ((end - at).length() + b.radius, b.radius), (color, 0.95), ready);
+            fx::lane(out, ground - Vec3::Y * 0.05, b.facing, ((end - at).length() + b.radius, b.radius), (color, 0.95), ready);
         }
     }
     if b.act == act::HOP && b.dazed == 0 && (act::LEAP..act::LAND).contains(&b.ticks) {
         // 뛰어오른 뒤 내릴 자리
-        fx::mark(rig.out, b.mark, b.radius * 2.0, (b.ticks - act::LEAP) as f32 / (act::LAND - act::LEAP) as f32);
+        fx::mark(out, b.mark, b.radius * 2.0, (b.ticks - act::LEAP) as f32 / (act::LAND - act::LEAP) as f32);
     }
     if let Some((way, ready)) = licking(b).filter(|_| b.dazed == 0) {
-        // 긴 바늘이 훑을 넓이의 끝을 도는 쪽으로 점점이 긋는다.
+        // 긴 바늘이 훑을 넓이의 끝이 도는 쪽으로 갈라지며 달아오른다.
+        let toward = (-b.facing.z).atan2(b.facing.x);
         let count = 24;
         for i in 0..=(count as f32 * ready.min(1.0)) as u32 {
-            let turn = Quat::from_rotation_y(way * LASH_ARC * (i as f32 / count as f32 * 2.0 - 1.0));
-            let spot = ground + turn * b.facing * LASH;
-            if stage.holds(spot, 0.0) {
-                rig.turned(Cylinder, spot, Quat::IDENTITY, Vec3::new(0.32, 0.05, 0.32), hex(WARN));
+            let turn = |n: f32| toward + way * LASH_ARC * (n / count as f32 * 2.0 - 1.0);
+            if stage.holds(ground + Quat::from_rotation_y(turn(i as f32)) * Vec3::X * LASH, 0.0) {
+                fx::bend(out, ground - Vec3::Y * 0.05, (LASH, 0.16), [turn(i as f32 - 0.5), turn(i as f32 + 0.5)], false);
             }
         }
     }
@@ -556,14 +541,7 @@ pub fn omen(out: &mut Vec<Instance>, b: &Boss, stage: &Stage, at: Vec3) {
         // 다음 물결이 나올 쪽의 테를 가운데부터 채운다.
         if let Some((side, ready)) = swing(level, ticks) {
             let west = if side < 0.0 { PI } else { 0.0 };
-            for i in -12..=12 {
-                let turn = i as f32 / 12.0;
-                if turn.abs() <= ready {
-                    let turn = west + turn * 1.2;
-                    let at = stage.center.unwrap_or_default() + spot(turn, face::EDGE);
-                    rig.turned(Box, at + Vec3::Y * 0.1, Quat::from_rotation_y(turn), Vec3::new(RING_WIDTH * 2.0, 0.12, 2.6), hex(WARN));
-                }
-            }
+            fx::bend(out, stage.center.unwrap_or_default() + Vec3::Y * 0.1, (face::EDGE, RING_WIDTH), [west - ready * 1.2, west + ready * 1.2], false);
         }
     }
 }
