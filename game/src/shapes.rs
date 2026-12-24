@@ -143,7 +143,7 @@ pub enum Shape {
     BrokenColumn,
     VineCurtain,
     ToadstoolRing,
-    PicketFence,
+    IronFence,
     BeeHive,
     // 태엽 탑
     GearHeap,
@@ -222,6 +222,36 @@ pub enum Shape {
     Ruin,
     Spire,
     Arcade,
+    // 정원과 안뜰의 기물. 크기와 원점은 `assets/courtyard.py`에 있다.
+    HedgeRow,
+    Bower,
+    Trail,
+    Bark,
+    Root,
+    Bough,
+    Crag,
+    Paver,
+    Setts,
+    GatePost,
+    Fountain,
+    Roundel,
+    TowerDial,
+    Pole,
+    Streamer,
+    Spears,
+    YardLamp,
+    Shaft,
+    Sail,
+    MillTower,
+    Vane,
+    Ribs,
+    Sacks,
+    Bale,
+    Awning,
+    Shelf,
+    Rug,
+    Litter,
+    Alcove,
 }
 
 const ALL: [Shape; 8] = [Shape::Box, Shape::Ball, Shape::Cylinder, Shape::Cone, Shape::Ring, Shape::Rock, Shape::Dab, Shape::Plate];
@@ -322,7 +352,7 @@ pub const DRESSING: [Kit; 4] = [
         (Shape::BrokenColumn, "BrokenColumn"),
         (Shape::VineCurtain, "VineCurtain"),
         (Shape::ToadstoolRing, "ToadstoolRing"),
-        (Shape::PicketFence, "PicketFence"),
+        (Shape::IronFence, "IronFence"),
         (Shape::BeeHive, "BeeHive"),
     ]),
     (include_bytes!("../assets/dressing/clock.glb"), [
@@ -408,6 +438,37 @@ const GOTHIC: [(Shape, &str); 25] = [
     (Shape::Spire, "Spire"),
     (Shape::Arcade, "Arcade"),
 ];
+const COURTYARD: [(Shape, &str); 29] = [
+    (Shape::HedgeRow, "HedgeRow"),
+    (Shape::Bower, "Bower"),
+    (Shape::Trail, "Trail"),
+    (Shape::Bark, "Bark"),
+    (Shape::Root, "Root"),
+    (Shape::Bough, "Bough"),
+    (Shape::Crag, "Crag"),
+    (Shape::Paver, "Paver"),
+    (Shape::Setts, "Setts"),
+    (Shape::GatePost, "GatePost"),
+    (Shape::Fountain, "Fountain"),
+    (Shape::Roundel, "Roundel"),
+    (Shape::TowerDial, "TowerDial"),
+    (Shape::Pole, "Pole"),
+    (Shape::Streamer, "Streamer"),
+    (Shape::Spears, "Spears"),
+    (Shape::YardLamp, "YardLamp"),
+    (Shape::Shaft, "Shaft"),
+    (Shape::Sail, "Sail"),
+    (Shape::MillTower, "MillTower"),
+    (Shape::Vane, "Vane"),
+    (Shape::Ribs, "Ribs"),
+    (Shape::Sacks, "Sacks"),
+    (Shape::Bale, "Bale"),
+    (Shape::Awning, "Awning"),
+    (Shape::Shelf, "Shelf"),
+    (Shape::Rug, "Rug"),
+    (Shape::Litter, "Litter"),
+    (Shape::Alcove, "Alcove"),
+];
 
 pub fn build() -> Meshes {
     let mut vertices = vec![];
@@ -467,6 +528,7 @@ pub fn build() -> Meshes {
         ranges.extend(load(&mut vertices, &mut textures, glb, parts));
     }
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/gothic.glb"), &GOTHIC));
+    ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/courtyard.glb"), &COURTYARD));
     Meshes { vertices, ranges, textures }
 }
 
@@ -601,9 +663,9 @@ mod tests {
     #[test]
     fn shapes_fit_the_unit_box_and_face_outward() {
         let Meshes { vertices, ranges, textures } = build();
-        assert_eq!(ranges.len(), Shape::Arcade as usize + 1);
+        assert_eq!(ranges.len(), Shape::Alcove as usize + 1);
         assert!(vertices.iter().all(|v| (v.layer as usize) < textures.len()));
-        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).chain(GOTHIC).enumerate() {
+        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).chain(GOTHIC).chain(COURTYARD).enumerate() {
             assert_eq!(shape as usize, ALL.len() + i);
             let part = &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize];
             assert!(!part.is_empty() && part.len() % 3 == 0);

@@ -38,7 +38,7 @@ const RUNE = 18u;
 // GLOW의 form. 지도가 단색 판으로 놓은 물과 유리창에 결을 준다.
 const RUNNING = 1u;
 const GLAZED = 2u;
-// PLAIN의 form. 꽃이 핀 나무.
+// PLAIN의 form. 단풍이 든 나무.
 const BLOSSOM = 3u;
 const CLEAR = 4u;
 const EYES = 5u;
@@ -1339,15 +1339,17 @@ fn fs(in: Varying) -> @location(0) vec4f {
                 }
             } else {
                 if (in.form == BLOSSOM) {
-                    // 잎의 초록만 분홍 꽃으로 바꾸고 줄기는 그대로 둔다.
+                    // 잎의 초록만 단풍으로 바꾸고 줄기는 그대로 둔다.
                     let green = smoothstep(0.0, 0.04, base.g - max(base.r, base.b) * 0.96);
-                    base = mix(base, vec3f(1.75, 0.80, 1.12) * base.g, green);
+                    base = mix(base, vec3f(1.45, 0.74, 0.40) * base.g, green);
                 }
                 // 어두운 캐릭터가 배경에 묻히지 않게 조금 밝힌다.
                 base *= 1.3 * mix(0.80, 1.06, smoothstep(-0.8, 0.5, normal.y));
             }
             // 하늘을 등진 윤곽은 캐릭터처럼 밝게 선다.
             rim_light = 0.10 + 0.30 * smoothstep(-0.2, 0.7, normal.y);
+            // 잎은 장마다 가장자리로 잡혀 서리가 내린 듯 허옇게 뜬다.
+            rim_light *= 1.0 - 0.9 * smoothstep(1.02, 1.25, base.g / max(max(base.r, base.b), 0.001));
             ground.base = base;
             ground.gloss = 0.14 + 0.5 * shine;
         }
