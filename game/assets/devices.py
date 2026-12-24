@@ -18,7 +18,7 @@ import bmesh
 from mathutils import Matrix, Vector
 
 sys.path.insert(0, str(Path(__file__).parent))
-from gothic import DARK, IRON, TIMBER, TRIM, arc, arch, bar, bent, block, chain, cube, finial, foils, lathe, leaf, mould, export, stones, tube
+from gothic import DARK, IRON, TIMBER, TRIM, arc, arch, bar, bent, block, chain, cube, finial, foils, lathe, export, leaf, mould, stones, tube
 
 BRASS = (0xC0862C, 0xB47A28, 0xCC9636)
 BRONZE = (0xD09238, 0xC48630)
@@ -378,7 +378,7 @@ def armillary(m):
 
 # ---- 떨어지는 돌, 등, 두레박, 줄
 
-def rubble(m):
+def debris(m):
     """궁륭에서 떨어져 나온 돌. 지름은 1이다."""
     bm = bmesh.new()
     bmesh.ops.create_icosphere(bm, subdivisions=3, radius=0.5)
@@ -512,6 +512,15 @@ def crate_enamel(m):
     gem(m, (0, 0.57, 0), 0.34, 0.05, sides=4, tilt=(0, 0, 0))
 
 
+def thunderhead(m):
+    """바람으로 걷는 먹구름 한 덩이. 밑은 비를 머금어 어둡고 위는 희끗하다."""
+    for x, y, z, r in [(0, 0, 0, 0.46), (0.46, -0.10, 0.04, 0.36), (-0.48, -0.06, 0.02, 0.38), (0.22, 0.34, 0.02, 0.34), (-0.24, 0.30, 0.06, 0.32),
+                       (0.16, -0.32, 0.12, 0.30), (-0.26, -0.34, 0.08, 0.30), (0.74, 0.10, 0.0, 0.22), (-0.78, 0.12, 0.0, 0.22), (0.04, 0.10, 0.30, 0.28)]:
+        bm = bmesh.new()
+        bmesh.ops.create_icosphere(bm, subdivisions=2, radius=r)
+        m.add(bm, (0xC2C8D0,), (x, y, z), size=(1.12, 0.92, 0.9), shade=0.62 + 0.5 * (y + 0.4))
+
+
 OPEN = {"wall": False, "deep": 0.3}
 export([
     ("PlateStone", plate_stone, OPEN), ("PlateTracery", plate_tracery, OPEN), ("PlateGem", plate_gem, OPEN),
@@ -520,8 +529,8 @@ export([
     ("Foothold", foothold, {"deep": 0.2}), ("Footmark", footmark, {"deep": 0.1}), ("LeadedPane", leaded_pane, OPEN), ("IceTile", ice_tile, OPEN), ("IceSlab", lambda m: ice_tile(m, True), OPEN), ("IceCrest", lambda m: ice_tile(m, crest=True), OPEN),
     ("MillDrum", mill_drum, OPEN), ("BlindDoor", blind_door, {"deep": 0.3}), ("PadLeaf", pad_leaf, OPEN), ("VineStem", vine_stem, OPEN),
     ("GemRound", gem_round, OPEN), ("GemSpire", gem_spire, OPEN), ("GemBar", gem_bar, OPEN), ("GemBezel", gem_bezel, OPEN), ("SongBoard", song_board, OPEN),
-    ("SongBell", song_bell, OPEN), ("BellEnamel", bell_enamel, OPEN), ("Armillary", armillary, OPEN), ("Rubble", rubble, OPEN),
+    ("SongBell", song_bell, OPEN), ("BellEnamel", bell_enamel, OPEN), ("Armillary", armillary, OPEN), ("Debris", debris, OPEN),
     ("CageLamp", cage_lamp, OPEN), ("LampGlass", lamp_glass, {"glow": True}), ("WellBucket", well_bucket, OPEN), ("CordRope", cord_rope, OPEN), ("CordChain", cord_chain, OPEN),
     ("HookRing", hook_ring, OPEN), ("RailTrack", rail_track, OPEN), ("RailStop", rail_stop, OPEN), ("RailRod", rail_rod, OPEN),
-    ("ThornClump", thorn_clump, OPEN), ("IronCrate", iron_crate, OPEN), ("CrateEnamel", crate_enamel, OPEN),
+    ("ThornClump", thorn_clump, OPEN), ("IronCrate", iron_crate, OPEN), ("CrateEnamel", crate_enamel, OPEN), ("Thunderhead", thunderhead, OPEN),
 ])

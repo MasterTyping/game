@@ -10,7 +10,7 @@ use crate::{devices, fx};
 use crate::garden::THEME;
 use crate::models::{Rig, Theme, guidepost, hex, instance, prop, random};
 use crate::render::{BUBBLE, ENERGY, GLOW, GRASS, Instance, PLAIN};
-use crate::shapes::Shape::{Armillary, Ball, BellEnamel, Box, Bush, CageLamp, CordChain, CordRope, Flower, LampGlass, LeadedPane, MillDrum, Pinwheel, Rock, Rubble, SongBell, WellBucket};
+use crate::shapes::Shape::{Armillary, Ball, BellEnamel, Box, Bush, CageLamp, CordChain, CordRope, Flower, LampGlass, LeadedPane, MillDrum, Pinwheel, Debris, Rock, SongBell, WellBucket};
 
 const LEAVES: [u32; 3] = [0x4f9e3c, 0x5fae45, 0x3f8f58];
 const PETALS: [u32; 3] = [0xff8fb0, 0xf7f4ff, 0xffd84a];
@@ -162,7 +162,7 @@ pub fn drops(out: &mut Vec<Instance>, drops: &[Drop], tick: u32, t: f32, time: f
         if d.lamp {
             lamp(out, at, Quat::from_rotation_z(shake * 2.0), Drop::RADIUS);
         } else {
-            prop(out, Rubble, at, Quat::from_rotation_y(time * 3.0), Drop::RADIUS * 2.2);
+            prop(out, Debris, at, Quat::from_rotation_y(time * 3.0), Drop::RADIUS * 2.2);
         }
     }
 }

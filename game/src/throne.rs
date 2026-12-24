@@ -4,16 +4,16 @@
 
 use glam::{Quat, Vec3};
 use sim::boss::Boss;
-use sim::castle::WALL_HEIGHT;
 use sim::level::Level;
 use sim::throne::{ARENA, GLINT, SPANS, act, mirrors};
 use std::f32::consts::{FRAC_PI_2, PI};
 
+use crate::dressing::gothic;
 use crate::forms::{self, tinted};
 use crate::fx;
 use crate::heart;
 use crate::models::{Rig, Theme, hex, instance, random};
-use crate::render::{BRICK, CLIFF, CRYSTAL, GLOW, Instance, PLAIN, SPRITE, STONE};
+use crate::render::{BRICK, CRYSTAL, GLAZED, GLOW, Instance, SPRITE, STONE};
 use crate::rooms::dress;
 use crate::shapes::Shape::*;
 
@@ -38,20 +38,22 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
         sky(out, room as u32, [west, east]);
         edges(out, [west, east]);
     }
+    let first = out.len();
     let [west, east] = SPANS[0];
     rainbow(out, Vec3::new((west + east) / 2.0 + 6.0, -5.0, -20.0), 11.5, 0.55);
-    // 무대로 가는 문까지 무지개 한 줄기를 깔아 길을 보인다.
-    let mut rig = Rig { material: STONE, ..Rig::new(out, Vec3::new((west + east) / 2.0, 0.02, 0.0), Quat::IDENTITY) };
-    for (n, color) in RAINBOW.into_iter().enumerate() {
-        rig.part(Box, [0.0, 0.0, (n as f32 - 3.0) * 0.34], [east - west - 5.0, 0.03, 0.34], color);
-    }
+    // 무대로 가는 문까지 일곱 빛깔로 짠 벨벳을 깔아 길을 보인다.
+    let at = |x: f32| Vec3::new(x, 0.045, 0.0);
+    gothic::row(out, Runner, at(west + 2.5), at(east - 2.5), Quat::IDENTITY, 0xdcd4d4);
     let [west, east] = SPANS[1];
     rainbow(out, Vec3::new((west + east) / 2.0, -4.0, -21.0), 11.0, 0.55);
-    // 무대의 들보
-    let mut rig = Rig::new(out, Vec3::new((west + east) / 2.0, WALL_HEIGHT - 0.95, -7.45), Quat::IDENTITY);
-    rig.part(Box, [0.0; 3], [east - west, 0.14, 1.2], GOLD);
+    // 하늘의 무지개는 납줄로 이은 색유리다.
+    for i in out[first..].iter_mut().filter(|i| i.material == GLOW) {
+        i.form = GLAZED;
+        i.color *= Vec3::splat(0.75).extend(1.0);
+    }
+    heart::sill(out, [west, east], THEME.trim);
     heart::posts(out, [west, east], &THEME);
-    seat(out, Vec3::new(ARENA + 13.5, -0.6, -16.5));
+    seat(out, Vec3::new(ARENA + 13.5, -0.3, -16.5));
 }
 
 /// 둘러친 하늘과 북쪽의 별, 발밑의 구름바다.
@@ -98,54 +100,30 @@ pub fn rainbow(out: &mut Vec<Instance>, at: Vec3, inside: f32, wide: f32) {
     }
 }
 
-/// 낮은 난간의 금테와, 일곱 빛깔로 늘어선 수정등.
+/// 양쪽 담의 난간과, 일곱 빛깔로 늘어선 보석.
 fn edges(out: &mut Vec<Instance>, [west, east]: [f32; 2]) {
-    let mut rig = Rig::new(out, Vec3::ZERO, Quat::IDENTITY);
     for z in [-7.5, 7.5] {
-        rig.material = PLAIN;
-        rig.part(Box, [(west + east) / 2.0, 0.84, z], [east - west, 0.1, 1.1], 0xc08c34);
+        gothic::row(out, Balustrade, Vec3::new(west, 0.8, z + 0.5), Vec3::new(east, 0.8, z + 0.5), Quat::IDENTITY, THEME.trim);
         for i in 0..((east - west) / 3.0) as u32 {
-            let x = west + 1.5 + i as f32 * 3.0;
-            rig.material = STONE;
-            rig.part(Cylinder, [x, 0.98, z], [0.5, 0.22, 0.5], THEME.trim);
-            rig.material = GLOW;
-            rig.part(Rock, [x, 1.28, z], [0.3, 0.48, 0.3], RAINBOW[i as usize % 7]);
+            heart::gem(out, Vec3::new(west + 1.5 + i as f32 * 3.0, 0.85, z), 1.0, THEME.trim, RAINBOW[i as usize % 7]);
         }
     }
 }
 
 /// 무대 뒤에 떠 있는 옥좌. 등받이는 일곱 음을 내는 관이고, 곁에는 아무도 앉지 않은 의자가 놓여 있다.
 fn seat(out: &mut Vec<Instance>, at: Vec3) {
-    let mut rig = Rig { material: CLIFF, ..Rig::new(out, at, Quat::IDENTITY) };
-    rig.turned(Cone, Vec3::NEG_Y * 4.2, Quat::from_rotation_x(PI), Vec3::new(18.0, 8.0, 9.0), hex(0xc9b4e6));
-    rig.material = STONE;
-    rig.part(Cylinder, [0.0, 0.0, 0.0], [18.4, 0.6, 9.4], 0xe4d6ee);
-    for (n, wide) in [8.0, 6.6, 5.2].into_iter().enumerate() {
-        let y = 0.5 + n as f32 * 0.42;
-        rig.part(Box, [0.0, y, -0.6], [wide, 0.42, 5.2 - n as f32 * 0.8], THEME.trim);
-        rig.material = PLAIN;
-        rig.part(Box, [0.0, y + 0.18, 2.02 - n as f32 * 0.4], [wide + 0.04, 0.1, 0.06], GOLD);
-        rig.material = STONE;
+    let mut rig = Rig::new(out, at, Quat::IDENTITY);
+    rig.turned(Isle, Vec3::ZERO, Quat::IDENTITY, Vec3::new(9.2, 4.6, 4.7), hex(THEME.trim));
+    rig.turned(HighSeat, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, hex(0xe8d8d0));
+    for (x, z, turn) in [(-7.0, 0.8, 0.5), (-5.0, 2.4, 0.25), (5.0, 2.4, -0.25), (7.0, 0.8, -0.5)] {
+        rig.turned(HighChair, Vec3::new(x, 0.0, z), Quat::from_rotation_y(turn), Vec3::splat(1.15), Vec3::ONE);
     }
-    rig.material = PLAIN;
-    rig.part(Box, [0.0, 2.1, -1.0], [3.4, 0.9, 2.2], GOLD);
-    rig.part(Box, [0.0, 2.62, -0.9], [2.7, 0.3, 2.0], 0x8a4fae);
-    for side in [-1.0, 1.0] {
-        rig.part(Box, [side * 1.75, 2.9, -0.9], [0.42, 1.5, 2.0], GOLD);
-        rig.part(Ball, [side * 1.75, 3.75, 0.0], [0.62; 3], GOLD);
-    }
+    // 관의 자리와 높이는 assets/dressing/ruins.py의 high_seat와 같다.
+    rig.material = CRYSTAL;
     for (n, color) in RAINBOW.into_iter().enumerate() {
-        let x = (n as f32 - 3.0) * 0.62;
-        let tall = 5.6 - (x * x) * 0.5;
-        rig.material = CRYSTAL;
-        rig.part(Cylinder, [x, 1.6 + tall / 2.0, -1.9], [0.58, tall, 0.58], color);
-        rig.material = PLAIN;
-        rig.part(Ball, [x, 1.6 + tall, -1.9], [0.6, 0.5, 0.6], GOLD);
-        rig.part(Box, [x, 3.3, -1.62], [0.62, 0.2, 0.2], GOLD);
-    }
-    rig.turned(Crown, Vec3::new(0.0, 7.75, -1.9), Quat::IDENTITY, Vec3::splat(1.6), Vec3::splat(2.5));
-    for (x, z, turn) in [(-7.0, 0.8, 0.5), (-5.0, 1.9, 0.25), (5.0, 1.9, -0.25), (7.0, 0.8, -0.5)] {
-        rig.turned(Armchair, Vec3::new(x, 0.3, z), Quat::from_rotation_y(turn), Vec3::splat(1.5), Vec3::ONE);
+        let x = (n as f32 - 3.0) * 0.56;
+        let top = 6.95 - x * x * 0.42;
+        rig.part(Cylinder, [x, (2.3 + top) / 2.0, -1.9], [0.40, top - 2.3, 0.40], color);
     }
 }
 

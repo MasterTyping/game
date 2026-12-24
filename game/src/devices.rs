@@ -171,10 +171,11 @@ pub fn sprout(rig: &mut Rig, half: Vec3, high: f32) {
 /// 바람으로 걷어 내는 먹구름. 칸마다 하나씩 놓아 빈틈이 없다.
 pub fn storm(rig: &mut Rig, [wide, tall, thick]: [f32; 3]) {
     rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, Vec3::new(wide, tall, thick * 0.6), hex(0x3a4048));
-    for (n, (at, _)) in cells([wide, tall], [1.3, 0.75]).enumerate() {
-        let n = n as u32;
-        let turn = Quat::from_rotation_y((random(n) - 0.5) * 1.2);
-        let color = hex([0x8a94a0, 0xa2abb4, 0xbcc4ca][n as usize % 3]);
-        rig.turned(CloudTuft, at + Vec3::new(0.0, -0.55, (random(n + 50) - 0.5) * thick * 0.6), turn, Vec3::new(1.0, 2.8, 0.9) * (1.0 + random(n + 90) * 0.25), color);
+    for (n, (at, size)) in cells([wide, tall], [1.3, 1.0]).enumerate() {
+        // 줄이 맞으면 벽돌처럼 보이므로 자리와 기울기와 크기를 흩뜨린다.
+        let luck = |salt| random(n as u32 + salt) - 0.5;
+        let turn = Quat::from_rotation_y(luck(0) * 0.8) * Quat::from_rotation_z(luck(20) * 0.9);
+        let at = at + Vec3::new(luck(50) * 0.5, luck(70) * 0.45, luck(90) * thick * 0.6);
+        rig.turned(Thunderhead, at, turn, size * (0.95 + luck(130) * 0.4), hex([0x8a94a0, 0xa2abb4, 0xbcc4ca][n % 3]));
     }
 }

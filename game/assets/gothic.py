@@ -837,18 +837,19 @@ def preview(path):
     node = tree.nodes.new("ShaderNodeVertexColor")
     node.layer_name = "Color"
     tree.links.new(node.outputs[0], shader.inputs["Base Color"])
-    x = tall = 0.0
+    x = tall = deep = 0.0
     for o in made:
         o.data.materials.append(material)
         p = [v.co for v in o.data.vertices]
         low, high = [Vector([f(v[k] for v in p) for k in range(3)]) for f in (min, max)]
         o.location = (x - low.x, 0, -low.z)
         x += high.x - low.x + 0.3
-        tall = max(tall, high.z - low.z)
+        # 뒤가 있는 것은 벽 앞으로 다 나오게 한다.
+        tall, deep = max(tall, high.z - low.z), max(deep, high.y)
     wall = bpy.data.materials.new("Wall")
     wall.use_nodes = True
     next(n for n in wall.node_tree.nodes if n.type == "BSDF_PRINCIPLED").inputs["Base Color"].default_value = (0.20, 0.10, 0.06, 1)
-    bpy.ops.mesh.primitive_plane_add(size=200, rotation=(math.pi / 2, 0, 0))
+    bpy.ops.mesh.primitive_plane_add(size=200, location=(0, deep, 0), rotation=(math.pi / 2, 0, 0))
     bpy.context.object.data.materials.append(wall)
     camera = bpy.data.objects.new("Camera", bpy.data.cameras.new("Camera"))
     scene.collection.objects.link(camera)

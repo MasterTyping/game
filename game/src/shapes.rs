@@ -190,15 +190,15 @@ pub enum Shape {
     KnightBust,
     GildedUrn,
     CrackedPillar,
-    CloudTuft,
-    StarMobile,
+    Rubble,
+    Orrery,
     ChainLamp,
     TreasureHeap,
     MirrorFrame,
     RugRolls,
-    MusicBox,
+    Reliquary,
     FloatingRocks,
-    ToyPile,
+    Relics,
     // 성의 고딕 건축. 원점은 벽의 겉면이고 +z가 앞이다. 자세한 것은 `assets/gothic.py`에 있다.
     Lancet,
     LancetGlass,
@@ -267,7 +267,7 @@ pub enum Shape {
     SongBell,
     BellEnamel,
     Armillary,
-    Rubble,
+    Debris,
     CageLamp,
     LampGlass,
     WellBucket,
@@ -280,6 +280,8 @@ pub enum Shape {
     ThornClump,
     IronCrate,
     CrateEnamel,
+    /// 가운데가 원점인 먹구름 한 덩이. 1.8 x 1.4쯤이다.
+    Thunderhead,
     // 정원과 안뜰의 기물. 크기와 원점은 `assets/courtyard.py`에 있다.
     HedgeRow,
     Bower,
@@ -370,6 +372,24 @@ pub enum Shape {
     LookingFrame,
     LookingFoot,
     Wing,
+    // 심장과 옥좌의 석물과 쇠붙이. 원점과 크기는 `assets/dressing/ruins.py`에 있다.
+    Balustrade,
+    GemMount,
+    Cornice,
+    Isle,
+    Claw,
+    Turret,
+    Medallion,
+    Runner,
+    Pages,
+    Tapestry,
+    Candles,
+    Brazier,
+    FallenChandelier,
+    HighChair,
+    HighSeat,
+    Conduit,
+    Cog,
 }
 
 const ALL: [Shape; 8] = [Shape::Box, Shape::Ball, Shape::Cylinder, Shape::Cone, Shape::Ring, Shape::Rock, Shape::Dab, Shape::Plate];
@@ -529,15 +549,15 @@ pub const DRESSING: [Kit; 4] = [
         (Shape::KnightBust, "KnightBust"),
         (Shape::GildedUrn, "GildedUrn"),
         (Shape::CrackedPillar, "CrackedPillar"),
-        (Shape::CloudTuft, "CloudTuft"),
-        (Shape::StarMobile, "StarMobile"),
+        (Shape::Rubble, "Rubble"),
+        (Shape::Orrery, "Orrery"),
         (Shape::ChainLamp, "ChainLamp"),
         (Shape::TreasureHeap, "TreasureHeap"),
         (Shape::MirrorFrame, "MirrorFrame"),
         (Shape::RugRolls, "RugRolls"),
-        (Shape::MusicBox, "MusicBox"),
+        (Shape::Reliquary, "Reliquary"),
         (Shape::FloatingRocks, "FloatingRocks"),
-        (Shape::ToyPile, "ToyPile"),
+        (Shape::Relics, "Relics"),
     ]),
 ];
 
@@ -600,7 +620,7 @@ const COURTYARD: [(Shape, &str); 29] = [
     (Shape::Alcove, "Alcove"),
 ];
 
-const DEVICES: [(Shape, &str); 40] = [
+const DEVICES: [(Shape, &str); 41] = [
     (Shape::PlateStone, "PlateStone"),
     (Shape::PlateTracery, "PlateTracery"),
     (Shape::PlateGem, "PlateGem"),
@@ -628,7 +648,7 @@ const DEVICES: [(Shape, &str); 40] = [
     (Shape::SongBell, "SongBell"),
     (Shape::BellEnamel, "BellEnamel"),
     (Shape::Armillary, "Armillary"),
-    (Shape::Rubble, "Rubble"),
+    (Shape::Debris, "Debris"),
     (Shape::CageLamp, "CageLamp"),
     (Shape::LampGlass, "LampGlass"),
     (Shape::WellBucket, "WellBucket"),
@@ -641,6 +661,7 @@ const DEVICES: [(Shape, &str); 40] = [
     (Shape::ThornClump, "ThornClump"),
     (Shape::IronCrate, "IronCrate"),
     (Shape::CrateEnamel, "CrateEnamel"),
+    (Shape::Thunderhead, "Thunderhead"),
 ];
 
 const CLOCKWORK: [(Shape, &str); 34] = [
@@ -705,6 +726,26 @@ const CONSERVATORY: [(Shape, &str); 24] = [
     (Shape::LookingFrame, "LookingFrame"),
     (Shape::LookingFoot, "LookingFoot"),
     (Shape::Wing, "Wing"),
+];
+
+const RUINS: [(Shape, &str); 17] = [
+    (Shape::Balustrade, "Balustrade"),
+    (Shape::GemMount, "GemMount"),
+    (Shape::Cornice, "Cornice"),
+    (Shape::Isle, "Isle"),
+    (Shape::Claw, "Claw"),
+    (Shape::Turret, "Turret"),
+    (Shape::Medallion, "Medallion"),
+    (Shape::Runner, "Runner"),
+    (Shape::Pages, "Pages"),
+    (Shape::Tapestry, "Tapestry"),
+    (Shape::Candles, "Candles"),
+    (Shape::Brazier, "Brazier"),
+    (Shape::FallenChandelier, "FallenChandelier"),
+    (Shape::HighChair, "HighChair"),
+    (Shape::HighSeat, "HighSeat"),
+    (Shape::Conduit, "Conduit"),
+    (Shape::Cog, "Cog"),
 ];
 
 pub fn build() -> Meshes {
@@ -773,6 +814,7 @@ pub fn build() -> Meshes {
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/courtyard.glb"), &COURTYARD));
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/dressing/clockwork.glb"), &CLOCKWORK));
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/dressing/conservatory.glb"), &CONSERVATORY));
+    ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/dressing/ruins.glb"), &RUINS));
     Meshes { vertices, ranges, textures }
 }
 
@@ -907,7 +949,7 @@ mod tests {
     #[test]
     fn shapes_fit_the_unit_box_and_face_outward() {
         let Meshes { vertices, ranges, textures } = build();
-        assert_eq!(ranges.len(), Shape::Wing as usize + 1);
+        assert_eq!(ranges.len(), Shape::Cog as usize + 1);
         assert!(vertices.iter().all(|v| (v.layer as usize) < textures.len()));
         for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).chain(GOTHIC).chain(FITTINGS).chain(DEVICES).chain(COURTYARD).chain(CLOCKWORK).chain(CONSERVATORY).enumerate() {
             assert_eq!(shape as usize, ALL.len() + i);

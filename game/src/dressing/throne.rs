@@ -7,7 +7,7 @@ use crate::models::prop;
 use crate::render::Instance;
 use crate::shapes::Shape::*;
 
-/// 이보다 낮은 담 밑에는 구름만 깐다.
+/// 이보다 낮은 담 밑에는 초만 세운다.
 const SILL: f32 = 1.3;
 
 pub fn dress(out: &mut Vec<Instance>, spots: &Spots) {
@@ -22,13 +22,13 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots) {
         last = Some(s.at);
         let at = s.at + s.out * 0.45;
         if low {
-            prop(out, CloudTuft, at, s.spin(), 0.6 + s.roll(2) * 0.4);
+            heart::candles(out, at, s);
             continue;
         }
-        heart::put(out, [Candelabra, GildedUrn, MusicBox, GildedUrn][n % 4], at, s.turn(), [1.0, 0.95, 1.1, 0.95][n % 4]);
+        heart::put(out, [Candelabra, GildedUrn, Reliquary, GildedUrn][n % 4], at, s.turn(), [1.0, 0.95, 1.1, 0.95][n % 4]);
         n += 1;
     }
     // 무대로 가는 길에 흩어진 악보
     let scattered = |s: &&Spot| s.luck < 0.06 && s.at.z.abs() > 2.0;
-    spots.ground.iter().filter(scattered).for_each(|s| heart::sheets(out, s));
+    spots.ground.iter().filter(scattered).for_each(|s| prop(out, Pages, s.at, s.spin(), 1.0));
 }

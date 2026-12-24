@@ -464,6 +464,7 @@
 - 화면 틀: Kenney의 UI 팩(CC0)을 `game/assets/skin.py`가 양피지에 어울리는 색으로 고쳐 `skin.png`를 만든다(양피지 자체는 `game/src/ui.wgsl`의 `parchment`가 그린다). 층마다 함께 쓰는 문틀, 안내판, 저장 등불, 동전 같은 3D 가구는 `props.py`가 성의 돌과 쇠와 참나무로 만들어 `props.glb`에 담는다. 머그샷은 이미지 생성 모델로 그린 한국 웹툰 풍의 그림이다(`CREDITS.md`).
 - 태엽 탑의 기계와 붙박이: `game/assets/dressing/clockwork.py`가 시계판, 톱니, 괘종시계, 난간, 관, 종을 조각해 `clockwork.glb`에 담고, `game/src/clock.rs`와 `game/src/dressing/clock.rs`가 놓는다. 텍스처는 없다.
 - 온실의 물건: `game/assets/dressing/conservatory.py`가 커튼, 해와 달 부조, 사자 물받이, 정동석, 장미, 거울 틀을 텍스처 없이 빚어 `conservatory.glb`에 담고, `game/src/crystal.rs`가 놓는다. 다시 구우면 `REACH`로 찍히는 크기를 `reach()`에 옮겨 적는다.
+- 심장과 옥좌의 석물: `game/assets/dressing/ruins.py`가 `gothic.py`의 도구로 난간, 보석 받침, 떠 있는 성의 조각, 구슬 받침, 옥좌, 화로, 찢긴 걸개를 조각해 `ruins.glb`에 담는다. 난간의 갓돌은 담의 윗면과 5cm 안에서 맞고, 부딪힘은 없다.
 - 화면 확인: `cargo run -- --demo --shot=300,900`은 창 없이 그 틱의 화면을 그림 파일로 저장한다. `--place=Clock`처럼 붙이면 그 층에서 시작한다(`Hub`, `Garden`, `Clock`, `Crystal`, `Heart`, `Throne`). `--boss=2`를 함께 붙이면 그 층 보스의 2단계 직전에서 시작하고 저장하지 않는다(`--boss`는 1단계, 원소 도둑의 마무리는 `--boss=4`). `--rooms`는 정원의 새 방만 따로 열고 저장하지 않는다. `--wand=6`을 붙이면 모든 대롱을 가지고 그 번호의 대롱을 든 채 시작해 옷이 바뀌는 연출을 볼 수 있다.
 - `game/assets/fab/`에는 Fab에서 받은 에셋이 들어 있다. 원본을 재배포할 수 없으므로 저장소를 공개하지 않는다.
 
