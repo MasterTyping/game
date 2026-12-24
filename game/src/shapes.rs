@@ -632,8 +632,8 @@ mod tests {
             // 단위나 축이 틀리면 크기를 벗어난다.
             let reach = if shape >= Shape::OakTree { 7.0 } else if matches!(shape, Shape::SignBoard | Shape::Banner) { 3.6 } else if shape == Shape::Palang { 3.0 } else { 2.5 };
             assert!(part.iter().all(|v| v.position.abs().max_element() < reach && (v.normal.length() - 1.0).abs() < 1e-2));
-            // 소품은 재질 색만 쓴다.
-            assert!(shape >= Shape::OakTree || part.iter().all(|v| (v.layer > 0) == (shape < Shape::SignBoard)), "{shape:?} 텍스처");
+            // 소품은 재질 색만 쓴다. 아리 공주의 얼굴은 텍스처에 눈꺼풀과 입속을 색으로 덧댄 것이다.
+            assert!(shape >= Shape::OakTree || matches!(shape, Shape::Ari | Shape::AriHead) || part.iter().all(|v| (v.layer > 0) == (shape < Shape::SignBoard)), "{shape:?} 텍스처");
         }
         for (shape, range) in ALL.iter().zip(ranges) {
             assert!(!range.is_empty() && range.len() % 3 == 0);

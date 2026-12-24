@@ -367,7 +367,7 @@ pub fn alive(s: &mut Stage, troupe: &Troupe, time: f32, beaten: bool, free: bool
         // 유리가 돋보기처럼 안을 크게 비춘다. 멀리서도 공주가 보여야 한다.
         let drift = Vec3::new((time * 0.7).sin() * 0.12, (time * 1.1).sin() * 0.2 - 2.2, 0.0);
         let lean = if beaten { 0.0 } else { (time * 0.5).sin() * 0.09 };
-        ari::princess(s, troupe, CORE + drift, Quat::from_rotation_z(lean) * Quat::from_rotation_y(PI), 1.35, time, if beaten { ari::Guest::Glad } else { ari::Guest::Asleep });
+        ari::princess(s, troupe, CORE + drift, Quat::from_rotation_z(lean) * Quat::from_rotation_y(PI), 1.09, time, if beaten { ari::Guest::Glad } else { ari::Guest::Asleep });
         lights(s.out, CORE, 4.7, 0.6, time);
         let mut rig = Rig::new(s.out, CORE, Quat::from_rotation_z((time * 0.4).sin() * 0.05));
         rig.turned(Ring, Vec3::NEG_Y * 2.7, Quat::IDENTITY, Vec3::new(6.6, 2.6, 6.6), hex(GOLD));
@@ -404,7 +404,7 @@ pub fn ending(s: &mut Stage, troupe: &Troupe, time: f32, glad: bool) {
 
 /// 풀려난 공주. `at`은 발밑이다.
 pub fn freed(s: &mut Stage, troupe: &Troupe, at: Vec3, time: f32, glad: bool) {
-    ari::princess(s, troupe, at, Quat::from_rotation_y(PI + 0.2), 0.675, time, if glad { ari::Guest::Glad } else { ari::Guest::Sorry });
+    ari::princess(s, troupe, at, Quat::from_rotation_y(PI + 0.2), 0.545, time, if glad { ari::Guest::Glad } else { ari::Guest::Sorry });
 }
 
 /// 놀러 온 꼬마 구름. `at`은 몸 가운데다.
