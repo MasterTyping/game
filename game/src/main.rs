@@ -522,7 +522,7 @@ impl App {
             worn: self.forms.each_ref().map(Form::shown),
         };
         hud::draw(&mut ui, &self.world, &views, t, self.devices, beasts, screen);
-        Frame { views, inset, instances, bones, ui: ui.quads, time, lamps: &[] }
+        Frame { views, inset, instances, bones, ui: ui.quads, time, night: false }
     }
 
     /// 시작 화면. 아직 아무도 들어오지 않았다.
@@ -534,7 +534,7 @@ impl App {
         instances.sort_by_key(Instance::order);
         let mut ui = Ui::new(size);
         front::draw(&mut ui, &self.menu, &self.settings, self.kept(), self.world.sure[0], time);
-        Frame { views, inset: None, instances, bones: vec![], ui: ui.quads, time, lamps: &title::TORCHES }
+        Frame { views, inset: None, instances, bones: vec![], ui: ui.quads, time, night: true }
     }
 
     /// 시험 방에서 이정표에 처음 닿거나 끝냈을 때 터미널에 한 줄을 남긴다. 시험 플레이의 기록이다.
@@ -564,6 +564,8 @@ impl App {
                 self.tick();
                 passed += 1;
             }
+            // 배경의 시각도 틱을 따라야 같은 틱이 같은 그림이 된다.
+            self.started = Instant::now() - Duration::from_secs_f32(tick as f32 * DT);
             let frame = self.scene(1.0, renderer.size());
             let path = format!("shot-{tick}.png");
             let start = Instant::now();

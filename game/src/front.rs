@@ -1,12 +1,12 @@
 //! 시작 화면의 메뉴. 시작하기 전에 소리와 그래픽을 바꾼다.
 
-use glam::{Vec2, Vec4};
+use glam::Vec2;
 use sim::Choice;
 
-use crate::hud::{CREAM, GOLD, INK, RED, TITLE, dots, outlined, rgba, setting, title};
+use crate::hud::{RED, SUBTITLE, TITLE, rgba, setting};
 use crate::settings::{DETAILS, Knob, Settings};
 use crate::title::{COLUMN, beside, fit};
-use crate::ui::{Align, Icon, Skin, Ui};
+use crate::ui::{Align, Ui};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Page {
@@ -105,82 +105,98 @@ impl Menu {
     }
 }
 
-/// 아이콘과 이름, 지금 값, 골랐을 때 보이는 설명.
-fn about(row: Row, settings: &Settings, saved: bool, sure: bool) -> (Icon, &'static str, String, &'static str) {
+/// 이름, 지금 값, 골랐을 때 보이는 설명.
+fn about(row: Row, settings: &Settings, saved: bool, sure: bool) -> (&'static str, String, &'static str) {
     let none = String::new;
     let on = |on: bool| if on { "켬" } else { "끔" }.to_owned();
     let g = &settings.graphics;
     match row {
-        Row::Start => (Icon::Door, if saved { "이어하기" } else { "시작" }, none(), "혼자서도 되고, 언제든 둘이 할 수 있다"),
-        Row::Over => (Icon::Flag, "새로 시작", none(), if sure { "한 번 더 누르면 지금까지의 기록을 치운다" } else { "처음부터 다시 한다" }),
-        Row::Open(Page::Graphics) => (Icon::Screen, "그래픽", none(), "화면의 품질과 빠르기를 고른다"),
-        Row::Open(_) => (Icon::Gear, "설정", none(), "소리 크기와 화면의 흔들림을 고른다"),
-        Row::Quit => (Icon::Exit, "끝내기", none(), "게임을 닫는다"),
-        Row::Back => (Icon::Home, "뒤로", none(), "바꾼 것은 바로 저장된다"),
+        Row::Start => (if saved { "이어하기" } else { "시작" }, none(), "혼자서도 되고, 언제든 둘이 할 수 있다"),
+        Row::Over => ("새로 시작", none(), if sure { "한 번 더 누르면 지금까지의 기록을 치운다" } else { "처음부터 다시 한다" }),
+        Row::Open(Page::Graphics) => ("그래픽", none(), "화면의 품질과 빠르기를 고른다"),
+        Row::Open(_) => ("설정", none(), "소리 크기와 화면의 흔들림을 고른다"),
+        Row::Quit => ("끝내기", none(), "게임을 닫는다"),
+        Row::Back => ("뒤로", none(), "바꾼 것은 바로 저장된다"),
         Row::Set(choice) => {
-            let (icon, name, value) = setting(settings, choice);
+            let (_, name, value) = setting(settings, choice);
             let text = match choice {
                 Choice::Screen => "창과 전체 화면을 바꾼다",
                 Choice::Calm => "시점을 바꾸지 않고 되도록 뒤에서 따라간다",
                 _ => "왼쪽과 오른쪽으로 조절한다",
             };
-            (icon, name, value, text)
+            (name, value, text)
         }
-        Row::Turn(Knob::Detail) => (Icon::Gear, "3D 해상도", format!("{}%", DETAILS[g.detail as usize]), "낮추면 가장 크게 빨라진다"),
-        Row::Turn(Knob::Shadow) => (Icon::Gear, "그림자", ["끔", "낮음", "보통", "높음"][g.shadow as usize].to_owned(), "높일수록 그림자의 가장자리가 또렷하다"),
-        Row::Turn(Knob::Smooth) => (Icon::Gear, "계단 현상 줄이기", on(g.smooth), "물체의 가장자리를 매끄럽게 한다"),
-        Row::Turn(Knob::Glow) => (Icon::Gear, "빛 번짐", on(g.glow), "밝은 빛이 둘레로 번진다"),
-        Row::Turn(Knob::Shade) => (Icon::Gear, "구석 그늘", on(g.shade), "틈과 물체의 발치를 어둡게 한다"),
-        Row::Turn(Knob::Sync) => (Icon::Gear, "수직 동기화", on(g.sync), "끄면 빨라지지만 화면이 찢어져 보일 수 있다"),
+        Row::Turn(Knob::Detail) => ("3D 해상도", format!("{}%", DETAILS[g.detail as usize]), "낮추면 가장 크게 빨라진다"),
+        Row::Turn(Knob::Shadow) => ("그림자", ["끔", "낮음", "보통", "높음"][g.shadow as usize].to_owned(), "높일수록 그림자의 가장자리가 또렷하다"),
+        Row::Turn(Knob::Smooth) => ("계단 현상 줄이기", on(g.smooth), "물체의 가장자리를 매끄럽게 한다"),
+        Row::Turn(Knob::Glow) => ("빛 번짐", on(g.glow), "밝은 빛이 둘레로 번진다"),
+        Row::Turn(Knob::Shade) => ("구석 그늘", on(g.shade), "틈과 물체의 발치를 어둡게 한다"),
+        Row::Turn(Knob::Sync) => ("수직 동기화", on(g.sync), "끄면 빨라지지만 화면이 찢어져 보일 수 있다"),
+    }
+}
+
+/// 제목의 노랑과, 머리글자의 주황.
+const YELLOW: u32 = 0xffd42e;
+const ORANGE: u32 = 0xff8a2a;
+const PALE: u32 = 0xe6edf6;
+const NAVY: u32 = 0x030812;
+
+/// 낱말의 첫 글자만 주황으로 쓴다.
+fn heading(ui: &mut Ui, text: &str, middle: Vec2, size: f32) {
+    let start = middle - Vec2::X * ui.width(text, size) / 2.0;
+    for (far, alpha) in [(0.09, 0.45), (0.05, 0.9)] {
+        for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0), (0.0, 1.8)] {
+            ui.text(text, start + Vec2::new(x, y) * size * far, size, rgba(NAVY, alpha), Align::Left);
+        }
+    }
+    let mut x = 0.0;
+    let mut first = true;
+    for c in text.chars() {
+        x += ui.text(&c.to_string(), start + Vec2::X * x, size, rgba(if first { ORANGE } else { YELLOW }, 1.0), Align::Left);
+        first = c == ' ';
     }
 }
 
 /// 제목과 메뉴. `sure`는 새로 시작을 한 번 눌렀는지다.
 pub fn draw(ui: &mut Ui, menu: &Menu, settings: &Settings, saved: bool, sure: bool, time: f32) {
     let k = fit(ui.size);
-    let middle = if beside(ui.size) { COLUMN / 2.0 * k + 22.0 * k } else { ui.size.x / 2.0 };
-    // 글자가 달과 구름에 묻히지 않게 메뉴 쪽을 어둡게 가라앉힌다.
-    if beside(ui.size) {
-        for i in 0..12 {
-            ui.rect(Vec2::ZERO, Vec2::new((COLUMN + 130.0 - i as f32 * 22.0) * k, ui.size.y), rgba(0x000000, 0.045), 0.0);
-        }
-    }
-    let size = 94.0 * k;
-    let at = Vec2::new(middle, 22.0 * k);
-    let ember = 0.5 + 0.5 * (time * 1.3).sin();
-    ui.text(TITLE, at + Vec2::splat(8.0 * k), size, rgba(0x000000, 0.6), Align::Center);
-    ui.text(TITLE, at + Vec2::Y * 3.0 * k, size * 1.0, rgba(0xc2401a, 0.5 + 0.4 * ember), Align::Center);
-    outlined(ui, TITLE, at, size, rgba(0xe8c79a, 1.0), Align::Center);
+    let wide = beside(ui.size);
+    let middle = if wide { COLUMN / 2.0 * k + 22.0 * k } else { ui.size.x / 2.0 };
+    heading(ui, TITLE, Vec2::new(middle, 38.0 * k), 72.0 * k);
     let head = match menu.page {
-        Page::Main => "네 원소와 구름 위의 공주",
+        Page::Main => SUBTITLE,
         Page::Common => "설정",
         Page::Graphics => "그래픽",
     };
-    title(ui, head, Vec2::new(middle, 140.0 * k), 20.0 * k, 340.0 * k, k);
+    heading(ui, head, Vec2::new(middle, 142.0 * k), 30.0 * k);
 
     let rows = menu.rows(saved);
-    let step = 42.0;
-    let size = Vec2::new(392.0, rows.len() as f32 * step + 66.0) * k;
-    let top = if beside(ui.size) { 224.0 * k } else { ui.size.y - size.y - 40.0 * k };
+    let step = 44.0;
+    let size = Vec2::new(384.0, rows.len() as f32 * step + 58.0) * k;
+    let top = if wide { ui.size.y - size.y - 74.0 * k } else { ui.size.y - size.y - 44.0 * k };
     let at = Vec2::new(middle - size.x / 2.0, top);
-    ui.frame(Skin::Scroll, at, size, 2.0 * k, Vec4::ONE);
+    ui.rect(at, size, rgba(NAVY, 0.62), 4.0 * k);
+    ui.rect(at, Vec2::new(3.0 * k, size.y), rgba(YELLOW, 0.75), 0.0);
     for (n, &row) in rows.iter().enumerate() {
-        let at = at + Vec2::new(18.0, 16.0 + n as f32 * step) * k;
-        let (icon, name, value, text) = about(row, settings, saved, sure);
+        let at = at + Vec2::new(16.0, 10.0 + n as f32 * step) * k;
+        let (name, value, text) = about(row, settings, saved, sure);
         let chosen = n == menu.row;
-        let ink = rgba(if chosen { INK } else { CREAM }, 1.0);
+        let ink = rgba(if chosen { YELLOW } else { PALE }, if chosen { 1.0 } else { 0.86 });
         if chosen {
-            ui.frame(Skin::Chosen, at, Vec2::new(356.0, step - 3.0) * k, 2.0 * k, Vec4::ONE);
-            let color = if row == Row::Over && sure { RED } else { GOLD };
-            ui.text(text, at.with_y(top + size.y - 42.0 * k) + Vec2::X * 178.0 * k, 16.0 * k, rgba(color, 1.0), Align::Center);
+            let glow = 0.17 + 0.05 * (time * 3.0).sin();
+            ui.rect(at, Vec2::new(354.0, step - 4.0) * k, rgba(0x4fa8ff, glow), 3.0 * k);
+            ui.rect(at, Vec2::new(4.0, step - 4.0) * k, rgba(ORANGE, 1.0), 0.0);
+            let color = if row == Row::Over && sure { RED } else { 0xa9c4e2 };
+            ui.text(text, Vec2::new(middle, top + size.y - 36.0 * k), 16.0 * k, rgba(color, 1.0), Align::Center);
         }
-        ui.icon(icon, at + Vec2::new(12.0, 4.0) * k, dots(16.0, 2.0 * k), Vec4::ONE);
-        ui.text(name, at + Vec2::new(54.0, 7.0) * k, 20.0 * k, ink, Align::Left);
+        ui.text(name, at + Vec2::new(20.0, 6.0) * k, 22.0 * k, ink, Align::Left);
         let shown = if chosen && !value.is_empty() { format!("< {value} >") } else { value };
         ui.text(&shown, at + Vec2::new(340.0, 7.0) * k, 20.0 * k, ink, Align::Right);
     }
     let help = "Space, Enter, 패드 A: 누르기    Esc, 패드 B: 뒤로";
-    outlined(ui, help, Vec2::new(middle, ui.size.y - 32.0 * k), 15.0 * k, rgba(CREAM, 0.9), Align::Center);
+    let at = Vec2::new(middle, ui.size.y - 34.0 * k);
+    ui.text(help, at + Vec2::splat(1.5 * k), 15.0 * k, rgba(NAVY, 0.9), Align::Center);
+    ui.text(help, at, 15.0 * k, rgba(PALE, 0.8), Align::Center);
 }
 
 #[cfg(test)]
@@ -225,7 +241,7 @@ mod tests {
         for page in [Page::Main, Page::Common, Page::Graphics] {
             for row in Menu::new(page).rows(true) {
                 for sure in [false, true] {
-                    let (_, name, value, text) = about(row, &settings, true, sure);
+                    let (name, value, text) = about(row, &settings, true, sure);
                     assert!(ui.width(text, 16.0) < 376.0, "{text}");
                     assert!(ui.width(name, 20.0) + ui.width(&format!("< {value} >"), 20.0) < 280.0, "{name}");
                 }

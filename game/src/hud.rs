@@ -51,8 +51,10 @@ const TOAD: usize = 68;
 const QUEEN: usize = 72;
 const CLOUD: usize = 76;
 
-// shortcut: 제목이 정해지지 않아 임시로 붙였다, 정하면 저장 폴더 이름과 함께 바꾼다
-pub const TITLE: &str = "원소의 성";
+// shortcut: 저장 폴더는 예전 이름 `wind-castle` 그대로다, 바꾸면 예전 기록을 옮겨야 한다
+pub const TITLE: &str = "구름 위의 성";
+/// 제목 밑에 함께 쓰는 영어 이름.
+pub(crate) const SUBTITLE: &str = "Elemental Secret Castle";
 pub(crate) const COLORS: [u32; 2] = [0xffb52e, 0x4fc3ff];
 pub(crate) const INK: u32 = 0x2e1a10;
 pub(crate) const CREAM: u32 = 0xfff8ea;

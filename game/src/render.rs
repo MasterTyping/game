@@ -26,6 +26,8 @@ pub const RUNNING: u32 = 1;
 pub const GLAZED: u32 = 2;
 /// `PLAIN`의 `Instance::form`: 초록 잎이 분홍 꽃으로 핀 나무.
 pub const BLOSSOM: u32 = 3;
+/// 시작 화면의 성을 그린 판. `GLOW`와 함께 쓴다.
+pub const PLATE: u32 = 4;
 pub const CRYSTAL: u32 = 5;
 pub const WOOD: u32 = 6;
 pub const STONE: u32 = 7;
@@ -54,9 +56,7 @@ pub const TRAIL: u32 = 20;
 
 /// 해가 있는 방향과, 밤에 성을 비스듬히 비추는 빛의 방향.
 const SUN: Vec3 = Vec3::new(0.42, 0.80, 0.43);
-const NIGHT: Vec3 = Vec3::new(-0.72, 0.52, 0.34);
-/// 한 화면을 비추는 횃불의 수. 셰이더와 같아야 한다.
-pub const LAMPS: usize = 12;
+const NIGHT: Vec3 = Vec3::new(0.66, 0.58, 0.48);
 /// 그림자를 그리는 범위의 절반(m). 넓을수록 흐려진다.
 const SHADOW_REACH: f32 = 50.0;
 
@@ -121,7 +121,6 @@ struct Scene {
     sun: Vec4,
     /// 이 화면의 왼쪽 위와 크기(픽셀).
     rect: Vec4,
-    lamps: [Vec4; LAMPS],
 }
 
 /// 한 번에 그릴 것.
@@ -137,8 +136,8 @@ pub struct Frame {
     pub ui: Vec<Quad>,
     /// 시각(초).
     pub time: f32,
-    /// 횃불의 자리와 빛이 닿는 거리. 있으면 밤으로 그린다.
-    pub lamps: &'static [Vec4],
+    /// 시작 화면의 폭풍 치는 밤인지.
+    pub night: bool,
 }
 
 /// 분할 화면 하나가 쓰는 것.
@@ -481,7 +480,7 @@ impl Renderer {
     }
 
     fn render(&self, screen: &TextureView, frame: &Frame) -> CommandEncoder {
-        let Frame { views, inset, instances, bones, ui, time, lamps } = frame;
+        let Frame { views, inset, instances, bones, ui, time, night } = frame;
         self.queue.write_buffer(&self.bones, 0, bytemuck::cast_slice(bones));
         let rects = view_rects(self.size(), views.len());
         // 3D 장면은 설정에 따라 창보다 작게 그린 뒤 `post`에서 늘린다.
@@ -491,16 +490,15 @@ impl Renderer {
         let mut shots: Vec<_> = self.views.iter().zip(views.iter().copied().zip(rects.iter().copied().map(shrunk))).collect();
         let main = shots.len();
         shots.extend(inset.map(|(view, rect)| (&self.views[2], (view, shrunk(rect)))));
-        let sun = if lamps.is_empty() { SUN } else { NIGHT }.normalize();
+        let sun = if *night { NIGHT } else { SUN }.normalize();
         let shadow_size = SHADOWS[self.graphics.shadow as usize];
         for &(View { scene: buffer, .. }, ((eye, target), (at, size))) in &shots {
             let scene = Scene {
                 view_proj: view_proj(eye, target, size),
                 sun_view_proj: sun_view(sun, shadow_size, eye, target),
                 eye: eye.extend(*time),
-                sun: sun.extend(lamps.len().min(LAMPS) as f32),
+                sun: sun.extend(f32::from(u8::from(*night))),
                 rect: Vec4::new(at.x, at.y, size.x, size.y),
-                lamps: std::array::from_fn(|i| lamps.get(i).copied().unwrap_or_default()),
             };
             self.queue.write_buffer(buffer, 0, bytemuck::bytes_of(&scene));
         }
