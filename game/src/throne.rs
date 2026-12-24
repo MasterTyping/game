@@ -209,7 +209,7 @@ mod tests {
             let field = ground.field(phase).unwrap().clone();
             ground.center = Some(field.mid);
             let far = match field.shape {
-                Shape::Round { radius, .. } => radius,
+                Shape::Round { radius, .. } | Shape::Arc { radius, .. } => radius,
                 Shape::Box(half) => half.length(),
             };
             for act in act::CHANGE..=act::RAINBOW {

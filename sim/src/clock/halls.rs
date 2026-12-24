@@ -4,10 +4,9 @@ use std::f32::consts::FRAC_PI_2;
 
 use glam::{Quat, Vec2, Vec3};
 
-use super::SIT;
-use crate::boss::Boss;
+use super::face;
 use crate::camera::{BEHIND, CLIMB, FOLLOW, ORBIT, SECTION, Shot, TILTED, View, Way};
-use crate::castle::{Blade, Drop, HEDGE, Place, Wind};
+use crate::castle::{Arm, Blade, Drop, HEDGE, Place, Wind};
 use crate::level::{Block, Board, EnemyKind, Gate, Hook, Lesson, Level, Look, Sign, Switch, SwitchKind};
 use crate::rooms::{bell, plate, sign, sign_to, slide};
 use crate::rpg::{Element, FAN, HOPPER, Skill, Ware};
@@ -18,11 +17,11 @@ pub const SPANS: [[f32; 2]; 9] = [
     [112.0, 342.0],
     [384.0, 444.0],
     [486.0, 534.0],
-    [576.0, 732.0],
-    [774.0, 814.0],
-    [856.0, 976.0],
-    [1018.0, 1314.0],
-    [1356.0, 1382.0],
+    [576.0, 774.0],
+    [816.0, 856.0],
+    [898.0, 1018.0],
+    [1060.0, 1356.0],
+    [1398.0, 1398.0 + face::WIDE],
 ];
 pub const YARD: usize = 0;
 pub const HALL: usize = 1;
@@ -34,11 +33,14 @@ pub const BELT: usize = 6;
 pub const BELFRY: usize = 7;
 pub const STAGE: usize = 8;
 /// 닿으면 층이 끝나는 자리.
-pub(super) const EXIT: f32 = SPANS[STAGE][0] + 22.0;
+pub(super) const EXIT: f32 = SPANS[STAGE][1] - 4.0;
 
 const NARROW: [f32; 2] = [-5.0, 5.0];
-const WIDE: [f32; 2] = [-8.0, 8.0];
-/// 추의 방과 무대는 예전 방의 깊이 그대로다.
+/// 앞마당과 톱니 현관은 남쪽으로 더 넓고, 종탑의 비탈은 양쪽으로 넓다.
+pub const DEEP: [f32; 2] = [-8.0, 22.0];
+pub const BROAD: [f32; 2] = [-15.0, 15.0];
+const TOWER: [f32; 2] = [-8.0, 8.0];
+/// 추의 방은 예전 방의 깊이 그대로다.
 const OLD: [f32; 2] = [-7.0, 7.0];
 
 // 스위치의 번호. 같은 색으로 그린다.
@@ -53,13 +55,16 @@ pub(super) const COG: usize = 9;
 const POUND: usize = 10;
 /// 조립 벨트 3층의 고리 둘을 켜는 자리.
 const RINGS: usize = 12;
+/// 큰 추를 크게 흔드는 분동과, 건너편에서 그대로 붙드는 종.
+pub(super) const SWAY: usize = 13;
+pub(super) const ACROSS: usize = 14;
 pub(super) const HOOK: usize = 11;
 
 /// 새가 바람을 타야 닿는 난간과, 그 너머의 높은 단.
 pub(super) const BALCONY: f32 = 9.0;
 pub(super) const PERCH: f32 = 8.0;
 /// 추의 방의 톱니문이 놓인 자리.
-pub(super) const COG_AT: f32 = 132.0;
+pub(super) const COG_AT: f32 = 174.0;
 /// 오르골의 통. 가운데에서 벽까지와 높이.
 pub const DRUM: (f32, f32) = (7.0, 40.0);
 /// 통을 감고 오르는 빗살. 계단마다 이만큼 높아진다.
@@ -95,17 +100,19 @@ pub(crate) fn level() -> Level {
     orgel(&mut l);
     belt(&mut l);
     belfry(&mut l);
-    stage(&mut l);
+    wide(&mut l);
+    car(&mut l);
+    face::build(&mut l, SPANS[STAGE][0]);
     // 방마다 나가는 문과 다음 방의 들어서는 자리. 뒤는 열리는 데 필요한 것이다.
     let ways = [
         (at(YARD, 67.5, 7.5, 0.0), Vec3::NEG_X, at(HALL, 2.5, 0.0, 0.0), Vec3::X, None, Some(FRONT)),
         (at(HALL, 227.0, 0.0, 0.0), Vec3::NEG_X, at(SHAFT, 2.5, 0.0, 0.0), Vec3::X, None, Some(WHEEL)),
         (at(SHAFT, 21.5, 50.0, 0.0), Vec3::NEG_X, at(DIAL, 2.5, 0.0, 0.0), Vec3::X, Some(Skill::Hook), None),
         (at(DIAL, 24.0, 27.0, -3.4), Vec3::Z, at(PENDULUM, 2.5, 0.0, 0.0), Vec3::X, None, Some(FACE)),
-        (at(PENDULUM, 153.5, 0.0, 0.0), Vec3::NEG_X, at(ORGEL, 2.5, 0.0, 16.0), Vec3::X, None, None),
+        (at(PENDULUM, 195.5, 0.0, 0.0), Vec3::NEG_X, at(ORGEL, 2.5, 0.0, 16.0), Vec3::X, None, None),
         (at(ORGEL, 25.0, DRUM.1, -5.2), Vec3::Z, at(BELT, 2.5, 0.0, 0.0), Vec3::X, None, Some(SONG)),
         (at(BELT, 115.0, 26.0, 0.0), Vec3::NEG_X, at(BELFRY, 2.5, 0.0, 0.0), Vec3::X, None, None),
-        (at(BELFRY, 292.5, 0.0, 0.0), Vec3::NEG_X, at(STAGE, 2.0, 0.0, 0.0), Vec3::X, None, Some(TOLL)),
+        (at(BELFRY, 292.5, 0.0, 0.0), Vec3::NEG_X, at(STAGE, 4.0, 0.0, 4.5), Vec3::NEG_Z, None, Some(TOLL)),
     ];
     for (from, back, to, out, skill, group) in ways {
         l.passage([(from, back), (to, out)], skill, group);
@@ -177,9 +184,9 @@ fn wall(l: &mut Level, room: usize, [west, east]: [f32; 2], [low, high]: [f32; 2
 /// 앞마당: 승강기를 배우고, 테라스에서 문의 종을 친다.
 fn yard(l: &mut Level) {
     let v = |x, y, z| at(YARD, x, y, z);
-    l.chamber(SPANS[YARD], WIDE, [HEDGE, 24.0, 12.0, HEDGE]);
-    wall(l, YARD, [16.0, 28.0], [0.0, 2.4], WIDE);
-    wall(l, YARD, [46.0, 70.0], [0.0, 7.5], WIDE);
+    l.chamber(SPANS[YARD], DEEP, [HEDGE, 24.0, 12.0, HEDGE]);
+    wall(l, YARD, [16.0, 28.0], [0.0, 2.4], DEEP);
+    wall(l, YARD, [46.0, 70.0], [0.0, 7.5], DEEP);
     l.mover(v(43.8, 0.3, 0.0), v(43.8, 7.6, 0.0), Vec2::splat(3.8), 7.0, 0.0);
     // 받침대에서 돌아보면 보이는 동전 선반
     l.wall(v(26.0, 7.5, -8.0), v(35.0, 8.0, -4.8), Look::Prop);
@@ -199,9 +206,9 @@ fn yard(l: &mut Level) {
 fn hall(l: &mut Level) {
     let v = |x, y, z| at(HALL, x, y, z);
     let west = SPANS[HALL][0];
-    l.ground([west, west + 160.0], WIDE);
-    l.ground([west + 176.5, west + 230.0], WIDE);
-    l.fence(SPANS[HALL], WIDE, [12.0, 12.0, 12.0, HEDGE]);
+    l.ground([west, west + 160.0], DEEP);
+    l.ground([west + 176.5, west + 230.0], DEEP);
+    l.fence(SPANS[HALL], DEEP, [12.0, 12.0, 12.0, HEDGE]);
     l.switch(SwitchKind::Orb(Skill::Pound), POUND, v(9.0, 1.4, 0.0));
 
     // 아래는 쓸고 지나가는 톱니, 위는 난간 길. 난간 밑은 바람의 대롱으로 연다.
@@ -228,7 +235,7 @@ fn hall(l: &mut Level) {
         great(134.0, -2.8),
     ]);
     l.add_nest(EnemyKind::Chaser, v(70.0, 0.6, 3.0), Vec3::Z);
-    l.bramble([west + 78.0, west + 150.0], WIDE, 0.0);
+    l.bramble([west + 78.0, west + 150.0], DEEP, 0.0);
 
     // 태엽 건널목: 옆으로, 엇갈려 옆으로, 위아래로 움직이는 발판
     l.mover(v(163.3, 0.2, -3.6), v(163.3, 0.2, 3.6), Vec2::splat(3.8), 6.0, 0.0);
@@ -240,7 +247,8 @@ fn hall(l: &mut Level) {
 
     // 공을 끼우면 들려서 멈추는 톱니바퀴
     l.add_nest(EnemyKind::Chaser, v(196.0, 0.6, 3.0), Vec3::Z);
-    wall(l, HALL, [214.0, 217.0], [3.0, 12.0], WIDE);
+    wall(l, HALL, [214.0, 217.0], [3.0, 12.0], DEEP);
+    l.wall(v(214.0, 0.0, 8.0), v(217.0, 3.0, 22.0), Look::Prop);
     let wheel = l.wall(v(214.0, 0.0, -8.0), v(217.0, 3.0, 8.0), Look::Wheel(WHEEL));
     slide(l, WHEEL, wheel, Vec3::Y * 2.6, true);
     l.switch(SwitchKind::Wedge, WHEEL, v(213.2, 0.0, 0.0));
@@ -273,6 +281,37 @@ fn hall(l: &mut Level) {
     zone(l, HALL, [152.5, 180.0], View::follow(Vec3::X));
     zone(l, HALL, [-1.0, 231.0], View::behind(Vec3::X));
     l.lower(v(-0.5, 1.0, 0.0), HEDGE);
+}
+
+/// 앞마당과 톱니 현관의 넓은 남쪽. 능력 없이 지나고 큰길과 이어진다. 발판의 순서를 지키려고 다른 방을 다 놓은 뒤에 부른다.
+fn wide(l: &mut Level) {
+    // 앞마당: 승강기를 타지 않고 태엽 더미를 밟아 테라스로 오른다.
+    for (n, (x, z)) in [(31.5, 13.0), (35.5, 16.5), (39.5, 13.5), (43.2, 16.5)].into_iter().enumerate() {
+        let top = 1.6 * (n + 1) as f32;
+        l.wall(at(YARD, x - 1.9, 0.0, z - 1.9), at(YARD, x + 1.9, top, z + 1.9), Look::Prop);
+    }
+    coins(l, YARD, &[(31.5, 2.5, 13.0, 1), (35.5, 4.1, 16.5, 1), (39.5, 5.7, 13.5, 1), (52.0, 8.4, 17.0, 5)]);
+    let v = |x, y, z| at(HALL, x, y, z);
+    // 톱니 현관: 남쪽에도 같은 박자의 톱니와 발판이 있고, 마루 끝을 따라 높은 길이 난다.
+    let sweep = |x, seconds, phase| blade(v(x, 0.9, 9.4), v(x, 0.9, 15.4), seconds, phase, 1.1);
+    let along = |z, phase| blade(v(42.0, 0.9, z), v(60.0, 0.9, z), 5.0, phase, 1.1);
+    let great = |x, z: f32| blade(v(x, 0.6, z - 0.7), v(x, 0.6, z + 0.7), 3.0, 0.0, 3.0);
+    l.floor_mut().blades.extend([
+        sweep(18.0, 3.2, 0.5),
+        sweep(31.0, 3.2, 0.2),
+        along(10.6, 0.5),
+        along(15.4, 0.0),
+        great(94.0, 12.0),
+        great(114.0, 17.0),
+        great(134.0, 12.0),
+    ]);
+    for (x, top) in [(14.0, 1.7), (18.5, 3.4), (24.0, 3.4), (29.5, 3.4), (35.0, 1.7)] {
+        l.wall(v(x - 2.0, 0.0, 17.6), v(x + 2.0, top, 22.0), Look::Prop);
+    }
+    l.mover(v(163.3, 0.2, 10.4), v(163.3, 0.2, 17.6), Vec2::splat(3.8), 6.0, 0.5);
+    l.mover(v(168.3, 0.2, 17.6), v(168.3, 0.2, 10.4), Vec2::splat(3.6), 6.0, 0.5);
+    l.mover(v(173.3, -0.6, 14.0), v(173.3, 1.4, 14.0), Vec2::splat(3.6), 4.0, 0.0);
+    coins(l, HALL, &[(17.5, 4.3, 19.8, 2), (23.2, 4.3, 19.8, 2), (28.7, 4.3, 19.8, 2), (48.0, 0.7, 13.0, 3), (163.3, 2.4, 14.0, 1), (168.3, 2.4, 14.0, 1), (186.0, 0.7, 16.0, 5)]);
 }
 
 /// 2번 방: 사슬 수직갱. 옆에서 보며 50m를 오른다. 벽차기, 갈고리, 고리에서 벽으로, 고리에서 승강기로.
@@ -358,14 +397,59 @@ fn dial(l: &mut Level) {
 }
 
 /// 4번 방: 추의 방. 추 사이로 높은 길을 걷고, 고리를 이어 구덩이를 넘고, 상자와 바람으로 톱니문을 연다.
+/// 큰 시계추가 건너는 틈의 서쪽과 동쪽 끝, 그 방의 끝, 방의 깊이.
+pub const GAP: [f32; 2] = [97.0, 131.0];
+pub const GREAT: [f32; 2] = [89.0, 139.0];
+pub const VAST: [f32; 2] = [-17.0, 17.0];
+/// 추에 매단 발판의 반지름과 팔의 길이.
+pub const CAR_HALF: f32 = 3.4;
+pub const ARM: f32 = 30.0;
+
+/// 추의 방의 벽과, 좁은 길 끝에 열리는 큰 시계추의 방. 하나가 분동을 밟는 동안 다른 하나가 추를 타고 건너 종을 친다.
+fn sway(l: &mut Level) {
+    let v = |x, y, z| at(PENDULUM, x, y, z);
+    let side = |l: &mut Level, [from, to]: [f32; 2], [north, south]: [f32; 2], high: f32| {
+        l.wall(v(from, -2.0, north - 1.0), v(to, high, north), Look::Prop);
+        l.wall(v(from, high, north - 1.0), v(to, 60.0, north), Look::Unseen);
+        l.wall(v(from, -2.0, south), v(to, HEDGE, south + 1.0), Look::Hedge);
+        l.wall(v(from, HEDGE, south), v(to, 60.0, south + 1.0), Look::Unseen);
+    };
+    let [from, to] = GREAT;
+    for x in [-1.0, 198.0] {
+        l.wall(v(x, -2.0, OLD[0]), v(x + 1.0, 22.0, OLD[1]), Look::Prop);
+        l.wall(v(x, 22.0, OLD[0]), v(x + 1.0, 60.0, OLD[1]), Look::Unseen);
+    }
+    side(l, [-1.0, from], OLD, 22.0);
+    side(l, GREAT, VAST, 34.0);
+    side(l, [to, 199.0], OLD, 22.0);
+    // 큰 방의 어깨. 남쪽은 화면을 가리지 않게 낮다.
+    for x in [from - 1.0, to] {
+        l.wall(v(x, -2.0, VAST[0]), v(x + 1.0, 34.0, OLD[0]), Look::Prop);
+        l.wall(v(x, 34.0, VAST[0]), v(x + 1.0, 60.0, OLD[0]), Look::Unseen);
+        l.wall(v(x, -2.0, OLD[1]), v(x + 1.0, HEDGE, VAST[1]), Look::Hedge);
+        l.wall(v(x, HEDGE, OLD[1]), v(x + 1.0, 60.0, VAST[1]), Look::Unseen);
+    }
+    let west = SPANS[PENDULUM][0];
+    l.ground([west + from, west + GAP[0]], VAST);
+    l.ground([west + GAP[1], west + to], VAST);
+    l.net([west + GAP[0], west + GAP[1]], VAST, -7.0);
+    plate(l, SWAY, v(93.0, 0.0, -9.0), None);
+    l.switches.push(bell(ACROSS, v(135.0, 3.0, -10.0), None));
+    // 남쪽과 북쪽에 매달린 분동들. 끝에 동전이 있고, 건너편까지는 닿지 않는다.
+    for (x, y, z) in [(100.5, 1.0, 10.0), (105.5, 2.4, 13.0), (111.0, 3.8, 11.0), (127.5, 1.0, 10.0), (122.5, 2.4, 13.0)] {
+        l.slab(v(x, y, z), Vec2::splat(3.4), Look::Prop);
+    }
+    coins(l, PENDULUM, &[(105.5, 3.3, 13.0, 1), (110.2, 4.7, 11.0, 2), (122.5, 3.3, 13.0, 1), (127.5, 1.9, 10.0, 1)]);
+}
+
 fn pendulum(l: &mut Level) {
     let v = |x, y, z| at(PENDULUM, x, y, z);
     let west = SPANS[PENDULUM][0];
     let wide = Vec2::splat;
-    for [from, to] in [[0.0, 69.0], [89.0, 121.0], [126.0, 156.0]] {
+    for [from, to] in [[0.0, 69.0], [GREAT[1], 163.0], [168.0, 198.0]] {
         l.ground([west + from, west + to], OLD);
     }
-    l.fence(SPANS[PENDULUM], OLD, [22.0, 22.0, 22.0, HEDGE]);
+    sway(l);
 
     // 시계추 탑: 승강기, 쉼터, 톱니가 지키는 비스듬한 승강기, 추가 흔들리는 높은 길
     l.mover(v(10.0, 0.3, 1.0), v(10.0, 7.1, 1.0), wide(3.6), 7.0, 0.0);
@@ -390,42 +474,42 @@ fn pendulum(l: &mut Level) {
     ]);
 
     // 조용한 벽: 동전이 벽을 가리킨다.
-    l.hidden_shop(v(101.0, 0.0, -5.8), &[(Ware::Basket, 15), (Ware::Cake, 30), (Ware::Weapon(FAN), 6), (Ware::Weapon(HOPPER), 8)]);
+    l.hidden_shop(v(143.0, 0.0, -5.8), &[(Ware::Basket, 15), (Ware::Cake, 30), (Ware::Weapon(FAN), 6), (Ware::Weapon(HOPPER), 8)]);
 
     // 두 사람의 톱니문: 상자가 바람을 일으키고, 새가 난간의 발판으로 문을 내린다.
-    l.wall(v(121.9, -2.0, 2.0), v(125.1, 0.0, 5.2), Look::Prop);
-    plate(l, WIND, v(123.5, 0.0, 3.6), None);
-    l.add_crate(WIND, v(117.5, 0.6, 4.5));
-    l.wall(v(121.5, BALCONY - 0.7, -7.0), v(128.0, BALCONY, -3.6), Look::Prop);
+    l.wall(v(163.9, -2.0, 2.0), v(167.1, 0.0, 5.2), Look::Prop);
+    plate(l, WIND, v(165.5, 0.0, 3.6), None);
+    l.add_crate(WIND, v(159.5, 0.6, 4.5));
+    l.wall(v(163.5, BALCONY - 0.7, -7.0), v(170.0, BALCONY, -3.6), Look::Prop);
     let twin = |group, pos, solo_pos| Switch { kind: SwitchKind::Plate, solo_pos, ..bell(group, pos, None) };
-    l.switches.push(twin(COG, v(126.0, BALCONY, -5.3), v(128.5, 0.0, 3.5)));
+    l.switches.push(twin(COG, v(168.0, BALCONY, -5.3), v(170.5, 0.0, 3.5)));
     // 한 번 다 내려가면 그대로 있으므로 저장해도 갇히지 않는다.
     let block = l.wall(v(cog - 0.5, 0.0, -7.0), v(cog + 0.5, BALCONY, 7.0), Look::Gate(COG));
     let closed = l.blocks[block].center;
     let (from, to) = (west + cog - 0.5, west + cog + 0.5);
     l.gates.push(Gate { group: COG, block, closed, open: closed - Vec3::Y * (BALCONY + 0.2), t: 0.0, latch: true, from, to, lane: 0.0 });
     // 어느 쪽에 혼자 남아도 돌아올 수 있게, 문 동쪽에만 디딤돌을 둔다.
-    l.wall(v(132.6, 0.0, -7.0), v(135.2, 4.5, -4.0), Look::Prop);
-    l.wall(v(140.0, 0.0, -7.0), v(143.4, PERCH, -3.8), Look::Prop);
-    l.switches.push(twin(PAIR, v(141.7, PERCH, -5.4), v(137.0, 0.0, 1.5)));
-    plate(l, PAIR, v(142.5, 0.0, 3.6), None);
+    l.wall(v(174.6, 0.0, -7.0), v(177.2, 4.5, -4.0), Look::Prop);
+    l.wall(v(182.0, 0.0, -7.0), v(185.4, PERCH, -3.8), Look::Prop);
+    l.switches.push(twin(PAIR, v(183.7, PERCH, -5.4), v(179.0, 0.0, 1.5)));
+    plate(l, PAIR, v(184.5, 0.0, 3.6), None);
     // 방 끝의 벽과 문짝
-    l.wall(v(146.0, 0.0, -7.0), v(147.0, 22.0, -2.0), Look::Prop);
-    l.wall(v(146.0, 4.5, -2.0), v(147.0, 22.0, 2.0), Look::Prop);
-    l.wall(v(146.0, 0.0, 2.0), v(147.0, HEDGE, 7.0), Look::Hedge);
-    l.wall(v(146.0, 22.0, -7.0), v(147.0, 60.0, 2.0), Look::Unseen);
-    l.wall(v(146.0, HEDGE, 2.0), v(147.0, 60.0, 7.0), Look::Unseen);
-    l.shut(west + 146.5, PAIR);
+    l.wall(v(188.0, 0.0, -7.0), v(189.0, 22.0, -2.0), Look::Prop);
+    l.wall(v(188.0, 4.5, -2.0), v(189.0, 22.0, 2.0), Look::Prop);
+    l.wall(v(188.0, 0.0, 2.0), v(189.0, HEDGE, 7.0), Look::Hedge);
+    l.wall(v(188.0, 22.0, -7.0), v(189.0, 60.0, 2.0), Look::Unseen);
+    l.wall(v(188.0, HEDGE, 2.0), v(189.0, 60.0, 7.0), Look::Unseen);
+    l.shut(west + 188.5, PAIR);
     l.floor_mut().winds.extend([
-        Wind { pos: v(118.6, 0.0, -3.4), radius: 2.0, height: 13.0, group: Some(WIND), on: false, anyone: false },
-        Wind { pos: v(137.0, 0.0, -4.0), radius: 2.0, height: 12.0, group: None, on: true, anyone: false },
+        Wind { pos: v(160.6, 0.0, -3.4), radius: 2.0, height: 13.0, group: Some(WIND), on: false, anyone: false },
+        Wind { pos: v(179.0, 0.0, -4.0), radius: 2.0, height: 12.0, group: None, on: true, anyone: false },
     ]);
 
     chaser(l, v(64.0, 0.0, 2.0));
-    chaser(l, v(110.0, 0.0, -2.0));
-    chaser(l, v(129.0, 0.0, -2.0));
-    spiky(l, v(138.5, 0.0, 0.0));
-    camps(l, PENDULUM, &[(5.0, 0.0, -3.0), (22.5, 12.0, -4.0), (67.0, 0.0, -4.0), (113.0, 0.0, -4.0)]);
+    chaser(l, v(152.0, 0.0, -2.0));
+    chaser(l, v(171.0, 0.0, -2.0));
+    spiky(l, v(180.5, 0.0, 0.0));
+    camps(l, PENDULUM, &[(5.0, 0.0, -3.0), (22.5, 12.0, -4.0), (67.0, 0.0, -4.0), (91.5, 0.0, 6.0), (136.5, 0.0, 6.0), (155.0, 0.0, -4.0)]);
     coins(l, PENDULUM, &[
         (13.0, 7.7, -3.0, 1),
         (30.5, 12.7, 0.0, 1),
@@ -435,24 +519,40 @@ fn pendulum(l: &mut Level) {
         (74.0, 8.0, 0.0, 2),
         (83.0, 8.0, 0.0, 2),
         // 줄에서 하나만 벽 쪽으로 어긋나 있다.
-        (96.2, 0.7, -2.0, 3),
-        (101.0, 0.7, -3.4, 1),
-        (102.6, 0.7, -2.0, 3),
-        (122.6, BALCONY + 0.7, -5.3, 2),
-        (141.0, PERCH + 0.7, -5.4, 1),
+        (138.2, 0.7, -2.0, 3),
+        (143.0, 0.7, -3.4, 1),
+        (144.6, 0.7, -2.0, 3),
+        (164.6, BALCONY + 0.7, -5.3, 2),
+        (183.0, PERCH + 0.7, -5.4, 1),
     ]);
-    fruits(l, PENDULUM, &[(13.6, 7.0, -3.5, false), (46.0, 12.0, 5.0, false), (92.0, 0.0, 4.5, true), (130.0, 0.0, 5.0, false), (144.5, 0.0, -5.0, false)]);
-    for (lesson, player, x) in [(Lesson::Hook, 0, 75.0), (Lesson::Launch, 1, 75.0), (Lesson::Throw, 0, 120.8), (Lesson::Glide, 1, 120.8)] {
+    fruits(l, PENDULUM, &[(13.6, 7.0, -3.5, false), (46.0, 12.0, 5.0, false), (134.0, 0.0, 4.5, true), (172.0, 0.0, 5.0, false), (186.5, 0.0, -5.0, false)]);
+    for (lesson, player, x) in [(Lesson::Hook, 0, 75.0), (Lesson::Launch, 1, 75.0), (Lesson::Throw, 0, 162.8), (Lesson::Glide, 1, 162.8)] {
         l.signs.push(Sign { lesson, player, pos: v(x, 7.0, player as f32 * 5.4 - 2.7), across: Vec3::Z });
     }
     entry(l, PENDULUM, 7.0);
     // 승강기 탑은 올려다보고, 구덩이는 물러나 발판이 다 보이게 한다. 나머지는 바로 뒤에서 간다.
     l.zone(v(-1.0, -20.0, -30.0), v(19.0, 11.0, 30.0), east(Shot { back: 7.5, up: 3.0, aim: 3.0, ..CLIMB }));
     // 상자를 옮기는 사람은 뒤에서, 바람을 탄 새는 내릴 난간이 보이게 위에서 본다.
-    l.zone(v(113.0, 6.0, -30.0), v(145.0, 60.0, 30.0), east(TILTED));
-    l.zone(v(65.0, -20.0, -30.0), v(92.0, 60.0, 30.0), east(Shot { up: 7.0, ..FOLLOW }));
-    zone(l, PENDULUM, [-1.0, 157.0], View::behind(Vec3::X));
+    l.zone(v(155.0, 6.0, -30.0), v(187.0, 60.0, 30.0), east(TILTED));
+    l.zone(v(65.0, -20.0, -30.0), v(90.0, 60.0, 30.0), east(Shot { up: 7.0, ..FOLLOW }));
+    // 큰 추의 방은 높고 멀리서 건너편과 팔이 다 보이게 한다.
+    // 구덩이의 마지막 고리가 화면을 가리지 않게, 틈의 끝에 설 때까지는 바짝 붙는다.
+    zone(l, PENDULUM, [90.0, 95.0], east(Shot { back: 5.0, up: 4.5, ahead: 5.0, aim: 2.5, lens: 66.0, ..FOLLOW }));
+    zone(l, PENDULUM, [95.0, 138.0], east(Shot { back: 10.0, up: 7.5, ahead: 5.0, aim: 3.0, lens: 66.0, ..FOLLOW }));
+    zone(l, PENDULUM, [-1.0, 199.0], View::behind(Vec3::X));
     l.lower(v(-0.5, 1.0, 0.0), HEDGE);
+}
+
+/// 큰 추에 매단 발판. 자동 입력이 순서로 찾으므로 다른 발판 뒤에 놓는다.
+fn car(l: &mut Level) {
+    let middle = (GAP[0] + GAP[1]) / 2.0;
+    // 크게 흔들리면 끝이 양쪽 바닥에 닿을 듯하고 윗면이 바닥과 나란하다.
+    let lean = (((GAP[1] - GAP[0]) / 2.0 - CAR_HALF - 0.4) / ARM).asin();
+    let rise = ARM * lean.cos();
+    let foot = at(PENDULUM, middle, rise - ARM, 0.0);
+    l.mover(foot, foot, Vec2::splat(CAR_HALF * 2.0), 8.0, 0.0);
+    let m = l.floor_mut().movers.last_mut().expect("방금 넣었다");
+    m.arm = Some(Arm { pivot: m.from + Vec3::Y * ARM, long: ARM, groups: [SWAY, ACROSS], lean: lean * 0.3, leans: [lean * 0.3, lean] });
 }
 
 /// 5번 방: 거대한 오르골. 통을 감고 오르는 동안 화면도 통을 돈다. 꼭대기에서 곡의 차례대로 음을 친다.
@@ -576,11 +676,11 @@ fn belt(l: &mut Level) {
 fn belfry(l: &mut Level) {
     let v = |x, y, z| at(BELFRY, x, y, z);
     let west = SPANS[BELFRY][0];
-    l.ground([west, west + 30.0], WIDE);
-    l.ground([west + 264.0, west + 296.0], WIDE);
-    l.fence(SPANS[BELFRY], WIDE, [HEDGE; 4]);
+    l.ground([west, west + 30.0], BROAD);
+    l.ground([west + 264.0, west + 296.0], BROAD);
+    l.fence(SPANS[BELFRY], BROAD, [HEDGE; 4]);
     // 종탑의 뒷벽과 옆벽
-    l.wall(v(0.0, 0.0, -8.6), v(30.0, 54.0, -8.0), Look::Prop);
+    l.wall(v(0.0, 0.0, -15.0), v(30.0, 54.0, -8.0), Look::Prop);
     l.wall(v(-0.6, 0.0, -8.0), v(0.0, 54.0, 3.0), Look::Prop);
     let step = |l: &mut Level, x, y, z, wide| _ = l.slab(v(x, y, z), wide, Look::Prop);
     step(l, 9.0, 4.5, -3.0, Vec2::splat(6.0));
@@ -592,12 +692,15 @@ fn belfry(l: &mut Level) {
     step(l, 11.5, 32.5, -3.0, Vec2::splat(6.0));
     step(l, 19.5, 37.0, -2.0, Vec2::splat(6.0));
     l.mover(v(26.8, 37.0, -2.0), v(26.8, 48.0, -2.0), Vec2::splat(4.4), 7.0, 0.0);
-    deck(l, BELFRY, [30.0, 46.0], 48.0, WIDE);
+    deck(l, BELFRY, [30.0, 46.0], 48.0, BROAD);
     l.switches.push(bell(TOLL, v(38.0, 50.6, -5.0), None));
-    l.net([west, west + 30.0], WIDE, 15.0);
-    l.net([west, west + 30.0], WIDE, 24.0);
-    l.net([west, west + 30.0], WIDE, 33.0);
-    l.net([west + 22.0, west + 30.0], WIDE, 41.0);
+    l.net([west, west + 30.0], TOWER, 15.0);
+    l.net([west, west + 30.0], TOWER, 24.0);
+    l.net([west, west + 30.0], TOWER, 33.0);
+    l.net([west + 22.0, west + 30.0], TOWER, 41.0);
+    // 탑 안은 좁게 둔다. 그물이 화면 앞까지 나오지 않는다.
+    l.wall(v(0.0, 0.0, TOWER[1]), v(30.0, HEDGE, TOWER[1] + 1.0), Look::Hedge);
+    l.wall(v(0.0, HEDGE, TOWER[1]), v(30.0, 60.0, TOWER[1] + 1.0), Look::Unseen);
 
     // 강하: 비탈 넷과 그 사이의 틈 셋
     for [a, b, c] in SLOPES {
@@ -609,10 +712,10 @@ fn belfry(l: &mut Level) {
     }
     for pair in SLOPES.windows(2) {
         let ((from, y), (to, _)) = (pair[0][2], pair[1][0]);
-        l.net([west + from, west + to], WIDE, y - 6.0);
+        l.net([west + from, west + to], BROAD, y - 6.0);
     }
     let down = |x: f32| SLOPES.iter().find(|s| x < s[1].0).map_or(0.0, |s| s[0].1 - (x - s[0].0) * 12.0 / 44.0);
-    let swing = |x: f32, seconds, phase| blade(v(x, down(x) + 1.3, -6.0), v(x, down(x) + 1.3, 6.0), seconds, phase, 1.4);
+    let swing = |x: f32, seconds: f32, phase| blade(v(x, down(x) + 1.3, -11.0), v(x, down(x) + 1.3, 11.0), seconds * 1.5, phase, 1.4);
     l.floor_mut().blades.extend([
         blade(v(15.6, 35.6, -6.5), v(15.6, 35.6, 3.0), 3.2, 0.0, 1.0),
         swing(126.0, 4.5, 0.0),
@@ -633,12 +736,12 @@ fn belfry(l: &mut Level) {
         let spots = (0..4).map(|n| from + n as f32 * 3.0).map(|x| v(x, down(x) + 0.9, z));
         l.floor_mut().coins.extend(spots);
     };
-    for (x, z) in [(56.0, -4.0), (72.0, 4.0), (110.0, -4.0), (132.0, 4.0), (180.0, 0.0), (233.0, 0.0)] {
+    for (x, z) in [(56.0, -4.0), (72.0, 4.0), (110.0, -4.0), (132.0, 4.0), (180.0, 0.0), (233.0, 0.0), (64.0, 12.0), (118.0, -12.0), (184.0, 12.0), (246.0, -12.0)] {
         line(l, x, z);
     }
     fruits(l, BELFRY, &[(23.0, 0.0, 5.0, false), (18.0, 20.0, -4.0, false), (43.0, 48.0, 5.5, true), (153.0, 24.0, -5.5, false), (272.0, 0.0, -5.5, true), (280.0, 0.0, 5.5, false)]);
     // 종탑은 낮은 데서 올려다보고, 종 옆에서는 물러나 내려갈 비탈을 다 보여 준다. 달릴 때는 넓은 렌즈로 바짝 따라간다.
-    l.zone(v(-1.0, -20.0, -9.0), v(33.5, 60.0, 9.0), View::Chase { way: Way::Line(Vec3::NEG_Z), shot: Shot { back: 17.0, up: 4.0, ahead: 0.0, aim: 4.5, lens: 60.0, solid: false } });
+    l.zone(v(-1.0, -20.0, -16.0), v(33.5, 60.0, 16.0), View::Chase { way: Way::Line(Vec3::NEG_Z), shot: Shot { back: 17.0, up: 4.0, ahead: 0.0, aim: 4.5, lens: 60.0, solid: false } });
     zone(l, BELFRY, [33.5, 42.0], View::far(Vec3::X, 15.0, 9.0, -1.0));
     zone(l, BELFRY, [42.0, 264.0], east(Shot { back: 8.5, lens: 72.0, ..BEHIND }));
     zone(l, BELFRY, [264.0, 297.0], View::behind(Vec3::X));
@@ -651,16 +754,8 @@ fn ramp(l: &mut Level, from: Vec3, to: Vec3) {
     let tilt = Quat::from_rotation_z(way.y.atan2(way.x));
     l.blocks.push(Block {
         center: from.midpoint(to) - tilt * Vec3::Y,
-        half: Vec3::new(WIDE[1], 1.0, way.length() / 2.0),
+        half: Vec3::new(BROAD[1], 1.0, way.length() / 2.0),
         rot: tilt * Quat::from_rotation_y(-FRAC_PI_2),
         look: Look::Slope,
     });
-}
-
-/// 째깍의 무대. 구역을 두지 않아 예전 카메라로 본다.
-fn stage(l: &mut Level) {
-    l.chamber(SPANS[STAGE], OLD, [10.0, 10.0, 10.0, HEDGE]);
-    l.sides_low(SPANS[STAGE]);
-    fruits(l, STAGE, &[(3.5, 0.0, -5.5, false), (23.5, 0.0, 5.5, false)]);
-    l.floor_mut().boss = Some(Boss::new(Place::Clock, at(STAGE, 16.0, SIT, 0.0), 1.5, 4800.0));
 }

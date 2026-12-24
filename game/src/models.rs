@@ -725,7 +725,7 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
         // 여왕의 표시는 몸 밑에, 나머지는 위에 그린다.
         match boss.kind {
             Place::Garden if boss.hp > 0.0 => garden::omen(out, boss, at, time),
-            Place::Clock => clock::omen(out, boss, at, time),
+            Place::Clock => clock::omen(out, boss, &floor.stage, at, time),
             Place::Crystal => crystal::omen(out, boss, at, time),
             Place::Heart => heart::omen(out, boss, &floor.stage, at, time),
             Place::Throne => throne::omen(out, boss, &floor.stage, at, time),
@@ -1046,12 +1046,16 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
 
     match floor.place {
         Place::Garden => garden::hill::scene(out, world, time),
+        Place::Clock => {
+            clock::face::scene(out, world, time);
+            clock::sway::scene(out, floor, &world.level, time);
+        }
+        Place::Crystal => crystal::ballroom::scene(out, world, time),
         Place::Heart => {
             heart::isles::scene(out, world, time);
             heart::drum::scene(out, world, time);
         }
         Place::Throne => throne::spire::scene(out, world, time),
-        Place::Crystal => crystal::ballroom::scene(out, world, time),
         _ => {}
     }
     for wind in &floor.winds {

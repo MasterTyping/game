@@ -72,7 +72,7 @@ pub fn gale(out: &mut Vec<Instance>, foot: Vec3, radius: f32, height: f32) {
 }
 
 /// 무언가 떨어질 자리. `near`는 떨어질 때가 가까운 정도다.
-fn mark(out: &mut Vec<Instance>, spot: Vec3, wide: f32, near: f32) {
+pub fn mark(out: &mut Vec<Instance>, spot: Vec3, wide: f32, near: f32) {
     floor(out, spot + Vec3::Y * 0.06, wide, (hex(DANGER), 1.0), (2, near));
 }
 

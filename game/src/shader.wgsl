@@ -44,12 +44,12 @@ const GLAZED = 2u;
 const BLOSSOM = 3u;
 const CLEAR = 4u;
 const EYES = 5u;
-const BOARD = 6u;
+const BOARD = 7u;
 const PLATE = 4u;
 // BRICK의 form. render.rs와 같아야 한다.
 const FAR = 1u;
 // PLAIN의 form. 어느 벽 앞에서나 읽히게 제 빛을 조금 내는 동전과 팻말.
-const LUCENT = 7u;
+const LUCENT = 6u;
 const SPRITE = 19u;
 const FIN = 20u;
 const VORTEX = 21u;

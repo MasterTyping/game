@@ -6,6 +6,7 @@ use std::ops::Range;
 
 use glam::{Quat, Vec2, Vec3};
 
+use crate::boss::HazardKind;
 use crate::camera::View;
 use crate::castle::DEPTH;
 use crate::level::{Block, Level, Look};
@@ -16,6 +17,11 @@ pub const SHAKE: u32 = 150;
 const SINK: u32 = 90;
 /// 새 조각이 다 자리를 잡는 틱.
 const COME: u32 = 120;
+/// 조각이 솟는 빠르기(한 틱).
+const LIFT: f32 = 0.018;
+/// 들이받힌 기둥이 박히는 깊이와, 다시 솟을 때까지의 틱.
+const SUNK: f32 = 5.4;
+const FELLED: u32 = 900;
 /// 물 높이가 한 틱에 바뀌는 만큼.
 const TIDE: f32 = 0.03;
 /// 물에 뜬 사람이 떠오르는 빠르기와 헤엄치는 빠르기.
@@ -33,6 +39,8 @@ pub const ALWAYS: Range<u32> = 0..u32::MAX;
 pub enum Shape {
     /// 가운데에서 `hole`부터 `radius`까지.
     Round { radius: f32, hole: f32 },
+    /// 고리의 한 토막. `way` 쪽(라디안)에서 양쪽으로 `half`만큼이다.
+    Arc { radius: f32, hole: f32, way: f32, half: f32 },
     /// x와 z로 뻗은 반쪽.
     Box(Vec2),
 }
@@ -45,6 +53,8 @@ pub struct Plot {
     pub shape: Shape,
     /// 있는 단계.
     pub phases: Range<u32>,
+    /// 이 땅을 싣고 도는 조각. 위에 놓인 것도 함께 간다.
+    pub piece: Option<usize>,
 }
 
 impl Plot {
@@ -56,6 +66,12 @@ impl Plot {
                 let low = if hole > 0.0 { hole + margin } else { 0.0 };
                 // 한가운데에서 구멍 밖으로 나갈 때는 아무 쪽이나 고른다.
                 to.normalize_or(if low > 0.0 { Vec3::X } else { Vec3::ZERO }) * to.length().clamp(low, (radius - margin).max(low))
+            }
+            Shape::Arc { radius, hole, way, half } => {
+                let far = to.length().clamp(hole + margin, radius - margin);
+                let most = (half - margin / far).max(0.0);
+                let turn = ((-to.z).atan2(to.x) - way + PI).rem_euclid(TAU) - PI;
+                Quat::from_rotation_y(way + turn.clamp(-most, most)) * Vec3::X * far
             }
             Shape::Box(half) => {
                 let half = Vec3::new((half.x - margin).max(0.0), 0.0, (half.y - margin).max(0.0));
@@ -91,7 +107,7 @@ impl Field {
     pub(crate) fn local(&self, posts: &[(Vec3, f32)]) -> Stage {
         let back = self.rot().inverse();
         let center = matches!(self.shape, Shape::Round { .. }).then_some(Vec3::ZERO);
-        let plots = vec![Plot { top: Vec3::ZERO, shape: self.shape, phases: ALWAYS }];
+        let plots = vec![Plot { top: Vec3::ZERO, shape: self.shape, phases: ALWAYS, piece: None }];
         Stage { center, plots, posts: posts.iter().map(|&(at, radius)| (back * (at - self.mid), radius)).collect(), ..Stage::default() }
     }
 
@@ -120,9 +136,17 @@ pub struct Piece {
     pub(crate) hub: Option<Vec3>,
     /// 단계가 바뀐 뒤 늦게 움직이기 시작하는 틱.
     late: u32,
+    /// 이 단계들에는 밟을 수 있는 채로 이만큼 솟아 있다.
+    pub rise: Option<(Range<u32>, f32)>,
+    /// 기둥이면 `Stage::posts`의 번호와, 들이받혀 바닥에 박혀 있을 남은 틱.
+    pub post: Option<(usize, u32)>,
     /// 바뀐 뒤의 틱.
     ticks: u32,
     here: bool,
+    /// 지금 솟은 높이.
+    pub up: f32,
+    /// 이번 틱에 돌고 솟은 만큼.
+    moved: (f32, f32),
     /// 옮겨 간 정도(0이면 제자리)와 돈 각도. 그림도 이것을 본다.
     pub part: f32,
     pub angle: f32,
@@ -131,7 +155,7 @@ pub struct Piece {
 impl Piece {
     /// 지금 자리로 옮기는 회전과 이동. 무대의 가운데가 기준이다.
     pub fn place(&self) -> (Quat, Vec3) {
-        (Quat::from_rotation_y(self.angle), self.away * self.part)
+        (Quat::from_rotation_y(self.angle), self.away * self.part + Vec3::Y * self.up)
     }
 
     /// 떨어지는 조각은 밟을 수 없으므로 상자를 멀리 치운다.
@@ -162,6 +186,17 @@ impl Piece {
         };
         self.part = if here { self.part.min(goal) } else { self.part.max(goal) };
         self.angle = (self.angle + self.turn * DT) % TAU;
+        let mut goal = self.rise.as_ref().filter(|r| r.0.contains(&phase)).map_or(0.0, |r| r.1);
+        let mut step = LIFT;
+        if let Some((_, down)) = &mut self.post {
+            *down = if snap { 0 } else { down.saturating_sub(1) };
+            if *down > 0 {
+                (goal, step) = (-SUNK, LIFT * 8.0);
+            }
+        }
+        let up = if snap { goal } else { self.up + (goal - self.up).clamp(-step, step) };
+        self.moved = (self.turn * DT, up - self.up);
+        self.up = up;
     }
 }
 
@@ -212,17 +247,63 @@ impl Stage {
     /// 서쪽 끝에서 동쪽 끝까지 평평한 옛 무대.
     pub(crate) fn strip(west: f32, east: f32) -> Self {
         let half = Vec2::new((east - west) / 2.0, DEPTH);
-        let plots = vec![Plot { top: Vec3::X * (west + half.x), shape: Shape::Box(half), phases: ALWAYS }];
+        let plots = vec![Plot { top: Vec3::X * (west + half.x), shape: Shape::Box(half), phases: ALWAYS, piece: None }];
         Self { plots, ..Self::default() }
     }
 
     /// 지금 있는 땅에서 `p`에 가장 가까운 자리. 끝에서 `margin`만큼 안쪽이고, 겹친 땅에서는 발밑의 가장 높은 것이다.
     pub fn land(&self, p: Vec3, margin: f32) -> Vec3 {
         let flat = |at: Vec3| (at - p).with_y(0.0).length();
-        let spots = || self.plots.iter().filter(|l| l.phases.contains(&self.phase)).map(|l| l.near(p, margin));
-        let under = spots().filter(|at| at.y < p.y + RADIUS);
-        let near = |a: &Vec3, b: &Vec3| (flat(*a) - a.y * 1e-3).total_cmp(&(flat(*b) - b.y * 1e-3));
-        under.min_by(near).or_else(|| spots().min_by(near)).unwrap_or(p)
+        self.nearest(p, margin, flat).map_or(p, |s| s.0)
+    }
+
+    /// `land`의 답과 그 땅.
+    fn nearest(&self, p: Vec3, margin: f32, flat: impl Fn(Vec3) -> f32) -> Option<(Vec3, &Plot)> {
+        let center = self.center.unwrap_or_default();
+        let spot = |l: &Plot| {
+            let Some(piece) = l.piece.map(|n| &self.pieces[n]) else { return l.near(p, margin) };
+            let turn = Quat::from_rotation_y(piece.angle);
+            center + turn * (l.near(center + turn.inverse() * (p - center), margin) - center) + Vec3::Y * piece.up
+        };
+        let spots = || self.plots.iter().filter(|l| l.phases.contains(&self.phase)).map(|l| (spot(l), l));
+        let near = |a: &(Vec3, &Plot), b: &(Vec3, &Plot)| (flat(a.0) - a.0.y * 1e-3).total_cmp(&(flat(b.0) - b.0.y * 1e-3));
+        spots().filter(|s| s.0.y < p.y + RADIUS).min_by(near).or_else(|| spots().min_by(near))
+    }
+
+    /// 도는 땅에 놓인 `p`가 이번 틱에 실려 가는 회전과 높이.
+    fn drift(&self, p: Vec3) -> Option<(Quat, f32)> {
+        let flat = |at: Vec3| (at - p).with_y(0.0).length();
+        let (_, plot) = self.nearest(p, 0.0, flat).filter(|s| flat(s.0) < 1e-3)?;
+        let (turn, up) = self.pieces[plot.piece?].moved;
+        Some((Quat::from_rotation_y(turn), up))
+    }
+
+    /// 둘레 `margin`까지 땅이다. 이웃한 땅은 이어진 것으로 본다.
+    pub(crate) fn inside(&self, p: Vec3, margin: f32) -> bool {
+        [Vec3::ZERO, Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z].iter().all(|&side| self.holds(p + side * margin, 0.0))
+    }
+
+    /// 가운데에서 가장 먼 땅까지.
+    pub(crate) fn rim(&self) -> f32 {
+        self.plots.iter().fold(0.0, |far, l| match l.shape {
+            Shape::Round { radius, .. } | Shape::Arc { radius, .. } => far.max(radius),
+            Shape::Box(_) => far,
+        })
+    }
+
+    /// `p`에서 몸의 반지름이 `radius`인 것이 닿는 기둥.
+    pub fn post(&self, p: Vec3, radius: f32) -> Option<usize> {
+        self.posts.iter().position(|(at, wide)| (at - p).with_y(0.0).length() < radius + wide)
+    }
+
+    /// 들이받힌 기둥은 바닥에 박혔다가 한참 뒤에 다시 솟는다.
+    pub(crate) fn fell(&mut self, p: Vec3, radius: f32) {
+        let hit = self.post(p, radius);
+        for (n, down) in self.pieces.iter_mut().filter_map(|p| p.post.as_mut()) {
+            if Some(*n) == hit {
+                *down = FELLED;
+            }
+        }
     }
 
     /// `p`의 밑이 지금 있는 땅의 끝에서 `margin`만큼 안쪽인지.
@@ -286,7 +367,7 @@ impl Stage {
     /// 가운데에서 `x`만큼 간 곳의 땅이 양쪽으로 뻗은 z. 한 자리의 좌표에서만 쓴다.
     pub(crate) fn deep(&self, x: f32) -> f32 {
         match self.plots[0].shape {
-            Shape::Round { radius, .. } => (radius * radius - x * x).max(0.0).sqrt(),
+            Shape::Round { radius, .. } | Shape::Arc { radius, .. } => (radius * radius - x * x).max(0.0).sqrt(),
             Shape::Box(half) => half.y,
         }
     }
@@ -332,7 +413,7 @@ impl Level {
     pub(crate) fn piece(&mut self, blocks: &[usize], phases: Range<u32>, away: Vec3, turn: f32, late: u32) {
         let blocks = blocks.iter().map(|&n| (n, self.blocks[n].center, self.blocks[n].rot)).collect();
         let here = phases.contains(&0);
-        let piece = Piece { blocks, phases, away, turn, hub: None, late, ticks: 0, here, part: if here { 0.0 } else { 1.0 }, angle: 0.0 };
+        let piece = Piece { blocks, phases, away, turn, hub: None, late, rise: None, post: None, ticks: 0, here, up: 0.0, moved: (0.0, 0.0), part: if here { 0.0 } else { 1.0 }, angle: 0.0 };
         self.stage_mut().pieces.push(piece);
     }
 
@@ -347,7 +428,14 @@ impl Level {
     }
 
     pub(crate) fn plot(&mut self, top: Vec3, shape: Shape, phases: Range<u32>) {
-        self.stage_mut().plots.push(Plot { top, shape, phases });
+        self.stage_mut().plots.push(Plot { top, shape, phases, piece: None });
+    }
+
+    /// 마지막에 만든 조각이 싣고 도는 땅.
+    pub(crate) fn turning_plot(&mut self, top: Vec3, shape: Shape, phases: Range<u32>) {
+        self.plot(top, shape, phases);
+        let stage = self.stage_mut();
+        stage.plots.last_mut().unwrap().piece = Some(stage.pieces.len() - 1);
     }
 }
 
@@ -379,6 +467,11 @@ impl World {
             for &(n, at, rot) in &piece.blocks {
                 let block = &mut self.level.blocks[n];
                 (block.center, block.rot) = (center + turn * (at - center) + to + gone, turn * rot);
+            }
+            if let Some((n, down)) = piece.post {
+                let at = piece.blocks[0].1;
+                // 박힌 기둥은 아무것도 막지 않는다.
+                stage.posts[n].0 = if down > 0 { Vec3::splat(1e5) } else { center + turn * (at - center) + to };
             }
         }
         if let Some((_, goal)) = stage.tide.iter().find(|t| t.0.contains(&phase)) {
@@ -414,6 +507,28 @@ impl World {
         }
         self.level.floor_mut().stage = stage;
     }
+
+    /// 도는 땅에 놓인 보스와 물건과 예고를 함께 옮긴다. 그림이 매끄럽게 이어지게 저마다 움직인 다음에 부른다.
+    pub(crate) fn carry_things(&mut self) {
+        let Some(floor) = self.level.floor.as_mut() else { return };
+        let stage = &floor.stage;
+        let Some(center) = stage.center else { return };
+        let ride = |p: Vec3| stage.drift(p).map(|(turn, up)| (center + turn * (p - center) + Vec3::Y * up, turn));
+        if let Some(b) = &mut floor.boss {
+            if let Some((to, turn)) = ride(b.pos).filter(|_| b.pos.y - stage.land(b.pos, 0.0).y < b.radius + 0.5) {
+                (b.pos, b.facing) = (to, turn * b.facing);
+            }
+            b.mark = ride(b.mark).map_or(b.mark, |r| r.0);
+        }
+        for p in floor.props.iter_mut().filter(|p| p.flung.is_none() && p.vel == Vec3::ZERO) {
+            p.pos = ride(p.pos).map_or(p.pos, |r| r.0);
+        }
+        for h in floor.hazards.iter_mut().filter(|h| matches!(h.kind, HazardKind::Rock | HazardKind::Beam)) {
+            if let Some((to, turn)) = ride(h.pos) {
+                (h.pos, h.way) = (to, turn * h.way);
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -424,8 +539,8 @@ mod tests {
     use crate::Input;
 
     fn stage(phase: u32) -> Stage {
-        let round = |radius, hole, phases| Plot { top: Vec3::ZERO, shape: Shape::Round { radius, hole }, phases };
-        let high = Plot { top: Vec3::new(18.0, 5.0, 0.0), shape: Shape::Box(Vec2::splat(2.0)), phases: ALWAYS };
+        let round = |radius, hole, phases| Plot { top: Vec3::ZERO, shape: Shape::Round { radius, hole }, phases, piece: None };
+        let high = Plot { top: Vec3::new(18.0, 5.0, 0.0), shape: Shape::Box(Vec2::splat(2.0)), phases: ALWAYS, piece: None };
         Stage { center: Some(Vec3::ZERO), plots: vec![round(15.0, 3.0, ALWAYS), round(25.0, 14.0, 0..5), high], phase, ..Stage::default() }
     }
 

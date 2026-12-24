@@ -1165,6 +1165,17 @@ impl World {
         let show = self.show.take();
         self.step_gates(|g| show.as_ref().is_none_or(|s| s.lets(g)));
         self.show = show;
+        let Some(floor) = &mut self.level.floor else { return };
+        for m in &mut floor.movers {
+            let Some(arm) = &mut m.arm else { continue };
+            // 타고 건너는 동안에는 멎지 않아 한가운데에 갇히지 않는다.
+            let deck = &self.level.blocks[m.block];
+            let rides = |p: &Player| p.ground.is_some() && (p.pos.y - deck.center.y - deck.half.y - RADIUS).abs() < 0.4 && deck.overlap(p.pos, RADIUS + 0.2).is_some();
+            let ridden = arm.lean > arm.leans[1] * 0.6 && self.players.iter().flatten().any(rides);
+            let on = ridden || arm.groups.iter().any(|g| self.level.switches.iter().any(|s| s.group == *g && s.on_until >= self.tick));
+            let goal = arm.leans[usize::from(on)];
+            arm.lean += (goal - arm.lean).clamp(-0.005, 0.005);
+        }
         let Some(floor) = &self.level.floor else { return };
         // 아직 나타나지 않은 발판은 닿지 않는 곳에 둔다.
         let away = |m: &castle::Mover| if m.group.is_none_or(|g| self.level.group_on(g, self.tick)) { 0.0 } else { 1000.0 };

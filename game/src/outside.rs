@@ -71,8 +71,9 @@ pub fn surround(out: &mut Vec<Instance>, level: &Level, room: Option<usize>) {
     }
     quoins(out, &blocks, hex(level.floor.as_ref().map_or(0xb8a294, |f| theme(f.place).trim)));
     // 흙바닥 없이 단만으로 된 방은 모든 상자에서 끝을 잰다.
-    let soil = blocks.iter().any(|b| b.look == Look::Floor);
-    let lands = || blocks.iter().filter(|b| !soil || b.look == Look::Floor);
+    let soil = |b: &Block| matches!(b.look, Look::Floor | Look::Stage);
+    let bare = !blocks.iter().any(|b| soil(b));
+    let lands = || blocks.iter().filter(|b| bare || soil(b));
     let low = lands().map(|b| b.center - reach(b)).fold(Vec3::INFINITY, Vec3::min);
     let high = lands().map(|b| b.center + reach(b)).fold(Vec3::NEG_INFINITY, Vec3::max);
     let [west_end, east_end] = ends.map_or([low.x, high.x], |[west, east]| [low.x.min(west), high.x.max(east)]);

@@ -199,6 +199,19 @@ pub struct Mover {
     pub phase: f32,
     /// 이 번호의 스위치가 켜져야 나타난다.
     pub group: Option<usize>,
+    /// 있으면 `from`과 `to` 대신 축에 매달려 흔들린다.
+    pub arm: Option<Arm>,
+}
+
+/// 발판을 매단 긴 팔. 스위치 하나라도 켜져 있으면 크게, 아니면 작게 흔들린다.
+#[derive(Clone, Debug)]
+pub struct Arm {
+    pub pivot: Vec3,
+    pub long: f32,
+    pub groups: [usize; 2],
+    /// 지금 기우는 각과 작고 큰 끝.
+    pub lean: f32,
+    pub leans: [f32; 2],
 }
 
 /// 두 자리를 오가는 톱니. 닿으면 다친다. 쓰러뜨릴 수 없다.
@@ -293,6 +306,10 @@ fn swing(tick: u32, period: u32, phase: f32) -> f32 {
 
 impl Mover {
     pub(crate) fn at(&self, tick: u32) -> Vec3 {
+        if let Some(a) = &self.arm {
+            let turn = -a.lean * ((tick as f32 / self.period as f32 + self.phase) * std::f32::consts::TAU).cos();
+            return a.pivot + Vec3::new(turn.sin(), -turn.cos(), 0.0) * a.long;
+        }
         self.from.lerp(self.to, swing(tick, self.period, self.phase))
     }
 }
@@ -655,7 +672,7 @@ impl Level {
     pub(crate) fn mover(&mut self, from: Vec3, to: Vec3, wide: Vec2, seconds: f32, phase: f32) {
         let block = self.slab(from, wide, Look::Mover);
         let (from, to) = (from - Vec3::Y * 0.35, to - Vec3::Y * 0.35);
-        self.floor_mut().movers.push(Mover { block, from, to, period: (seconds * 60.0) as u32, phase, group: None });
+        self.floor_mut().movers.push(Mover { block, from, to, period: (seconds * 60.0) as u32, phase, group: None, arm: None });
     }
 
     /// 맞히면 윗면이 `low`에서 `high`로 자라는 발판.

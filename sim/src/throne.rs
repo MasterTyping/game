@@ -163,7 +163,7 @@ pub fn mirrors(stage: &Stage, level: u32) -> impl Iterator<Item = Vec3> {
 
 fn glints(shape: Option<Shape>, level: u32) -> impl Iterator<Item = Vec3> {
     let far = match shape {
-        Some(Shape::Round { radius, .. }) => Vec3::new(radius * 0.7, 0.7, radius * 0.6),
+        Some(Shape::Round { radius, .. } | Shape::Arc { radius, .. }) => Vec3::new(radius * 0.7, 0.7, radius * 0.6),
         Some(Shape::Box(half)) => Vec3::new(half.x - 1.5, 0.7, half.y - 1.2),
         None => Vec3::new(12.0, 0.7, 5.8),
     };
