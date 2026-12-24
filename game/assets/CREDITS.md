@@ -3,7 +3,8 @@
 | 파일 | 이름 | 제작 | 라이선스 |
 |---|---|---|---|
 | `fab/camp.glb` | [Stylized Library — 48 Cozy Interior Props](https://www.fab.com/listings/6150cf8e-8105-4da0-9209-3edbc2afb673) 중 5개 | Daria Borovleva | Fab 스탠다드 |
-| `fab/one.glb`, `fab/two.glb` | [Free Chibi Dragons](https://www.fab.com/listings/7bdfe683-38e6-4e7d-8af3-4307d5b8c9f7) | LapaModels | CC BY, AI 생성. |
+| `fab/one.glb`, `fab/two.glb`의 얼굴과 손과 관절 비율, `fab/one.glb`의 머리카락 | [Long-Haired Princess - Image to 3D - SupaVoxel](https://sketchfab.com/3d-models/long-haired-princess-image-to-3d-supavoxel-120bc5b0a87a4fb285c1d42cefd24a69) | inessato93 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), AI 생성. 얼굴을 어리게 고치고 눈과 머리의 색을 바꿨다 |
+| `fab/one.glb`, `fab/two.glb`의 신발, `fab/two.glb`의 꼬리 | [Free Chibi Dragons](https://www.fab.com/listings/7bdfe683-38e6-4e7d-8af3-4307d5b8c9f7) | LapaModels | CC BY, AI 생성. |
 | `ari_base.blend`, `ari.glb` | [Long-Haired Princess - Image to 3D - SupaVoxel](https://sketchfab.com/3d-models/long-haired-princess-image-to-3d-supavoxel-120bc5b0a87a4fb285c1d42cefd24a69) | inessato93 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), AI 생성. 삼각형을 줄이고 머리를 무지개로 물들였으며, 뼈대와 눈꺼풀과 입속과 장신구를 더했다(`ari_base.py`, `ari.py`) |
 | `jekkak.glb`의 관절 비율 | [Long-Haired Princess - Image to 3D - SupaVoxel](https://sketchfab.com/3d-models/long-haired-princess-image-to-3d-supavoxel-120bc5b0a87a4fb285c1d42cefd24a69) | inessato93 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), AI 생성. 관절의 자리만 재어 옮겼고 면과 텍스처는 쓰지 않았다 |
 | `fab/cat.glb`, `fab/one.glb`의 꼬리 | [Free cat](https://www.fab.com/listings/cd7afb1b-ae96-4c99-bd4f-9f9af1528471) | LapaModels | CC BY, AI 생성 |
@@ -11,7 +12,7 @@
 | `fab/one.glb`, `fab/two.glb`의 동작 9개 | [Universal Animation Library](https://opengameart.org/content/universal-animation-library), [2](https://opengameart.org/content/universal-animation-library-2) | Quaternius | CC0 |
 | `props.glb`, `skin.png` | [UI Pack - Pixel Adventure](https://kenney.nl/assets/ui-pack-pixel-adventure)의 그림을 바탕으로 다시 만듦 | Kenney | CC0 |
 
-네 캐릭터는 `heroes.py`로 고쳤다. 삼각형을 줄이고, 뼈대와 팔을 새로 붙이고, 비율과 색을 바꾸고, 귀, 발톱, 깃 등을 더했다.
+네 캐릭터는 `heroes.py`로 고쳤다. 두 아이의 몸과 옷은 새로 만들었고, 고양이와 새는 삼각형을 줄이고 뼈대를 새로 붙이고 비율과 색을 바꿨다.
 
 나머지는 이 폴더의 스크립트로 직접 만들었다.
 
