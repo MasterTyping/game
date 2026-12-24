@@ -70,25 +70,23 @@ pub enum Shape {
     Guidepost,
     /// 안쪽 반지름이 1.45인 고리.
     Portal,
-    /// 팔랑의 몸. 보스의 부품은 게임에서 눈과 움직이는 곳을 더한다.
+    /// 보스의 몸. 저마다의 뼈대를 따르고, 눈과 손에 든 것은 게임이 뼈에 붙인다.
     Palang,
-    Pinwheel,
-    /// 째깍의 몸과 다리. 다리는 오른쪽이다.
     Toad,
-    ToadLeg,
-    ToadArm,
+    Queen,
+    Thief,
+    /// 도둑의 뼈대를 함께 쓴다.
+    ThiefArmor,
+    /// 꼬마 구름
+    Cloud,
+    /// 원점에서 도는 바람개비. 앞은 -z다.
+    Pinwheel,
     WindKey,
     /// 높이 1인 흰 꽃잎. 뿌리가 아래다.
     Petal,
-    Queen,
     Crown,
     HandMirror,
-    Thief,
-    ThiefGlove,
-    ThiefArmor,
     ThiefWheel,
-    /// 꼬마 구름
-    Cloud,
     /// 원점은 바닥이고 +z를 본다.
     Mushroom,
     Urchin,
@@ -136,22 +134,26 @@ const PROPS: [(Shape, &str); 10] = [
     (Shape::Guidepost, "Guidepost"),
     (Shape::Portal, "Portal"),
 ];
-const BOSSES: [(Shape, &str); 27] = [
-    (Shape::Palang, "Palang"),
+const ACTORS: [(Shape, &str, &[u8]); 6] = [
+    (Shape::Palang, "Palang", PALANG),
+    (Shape::Toad, "Toad", TOAD),
+    (Shape::Queen, "Queen", QUEEN),
+    (Shape::Thief, "Thief", THIEF),
+    (Shape::ThiefArmor, "ThiefArmor", THIEF),
+    (Shape::Cloud, "Cloud", CLOUD),
+];
+pub const PALANG: &[u8] = include_bytes!("../assets/palang.glb");
+pub const TOAD: &[u8] = include_bytes!("../assets/toad.glb");
+pub const QUEEN: &[u8] = include_bytes!("../assets/queen.glb");
+pub const THIEF: &[u8] = include_bytes!("../assets/thief.glb");
+pub const CLOUD: &[u8] = include_bytes!("../assets/cloud.glb");
+const BOSSES: [(Shape, &str); 18] = [
     (Shape::Pinwheel, "Pinwheel"),
-    (Shape::Toad, "Toad"),
-    (Shape::ToadLeg, "ToadLeg"),
-    (Shape::ToadArm, "ToadArm"),
     (Shape::WindKey, "WindKey"),
     (Shape::Petal, "Petal"),
-    (Shape::Queen, "Queen"),
     (Shape::Crown, "Crown"),
     (Shape::HandMirror, "HandMirror"),
-    (Shape::Thief, "Thief"),
-    (Shape::ThiefGlove, "ThiefGlove"),
-    (Shape::ThiefArmor, "ThiefArmor"),
     (Shape::ThiefWheel, "ThiefWheel"),
-    (Shape::Cloud, "Cloud"),
     (Shape::Mushroom, "Mushroom"),
     (Shape::Urchin, "Urchin"),
     (Shape::Gear, "Gear"),
@@ -205,6 +207,9 @@ pub fn build() -> Meshes {
     }
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/fab/camp.glb"), &CAMP));
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/props.glb"), &PROPS));
+    for (shape, name, glb) in ACTORS {
+        ranges.extend(load(&mut vertices, &mut textures, glb, &[(shape, name)]));
+    }
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/bosses.glb"), &BOSSES));
     Meshes { vertices, ranges, textures }
 }
@@ -328,7 +333,7 @@ mod tests {
         let Meshes { vertices, ranges, textures } = build();
         assert_eq!(ranges.len(), Shape::PrincessArm as usize + 1);
         assert!(vertices.iter().all(|v| (v.layer as usize) < textures.len()));
-        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(BOSSES).enumerate() {
+        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(BOSSES).enumerate() {
             assert_eq!(shape as usize, ALL.len() + i);
             let part = &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize];
             assert!(!part.is_empty() && part.len() % 3 == 0);

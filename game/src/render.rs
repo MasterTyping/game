@@ -61,7 +61,7 @@ const FOV_Y: f32 = 55.0;
 /// 분할 화면 사이의 간격(픽셀).
 const DIVIDER: f32 = 6.0;
 const MAX_INSTANCES: usize = 16384;
-const MAX_BONES: usize = 256;
+const MAX_BONES: usize = 512;
 // shortcut: 넘치는 화면 요소는 그리지 않는다, 글자가 잘리면 버퍼를 늘린다
 const MAX_QUADS: usize = 8192;
 /// 화면 요소로 쓰는 그림의 한 변(픽셀).

@@ -1,14 +1,15 @@
 //! 성의 심장의 장식과 원소 도둑, 아리 공주. 북쪽 벽이 없어 폭풍이 그대로 보인다.
 
-use glam::{Mat4, Quat, Vec3, Vec4};
+use glam::{Mat4, Quat, Vec3};
 use sim::boss::{Boss, Prop};
-use sim::castle::{DEPTH, Floor, WALL_HEIGHT};
+use sim::castle::{DEPTH, Floor, Place, WALL_HEIGHT};
 use sim::heart::{MARBLE_BEAT, MARBLE_WARN, SLASH_HALF, act, wind_up};
 use sim::rpg::Element;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::{clock, forms, fx};
-use crate::models::{glare, DARK, Rig, Theme, WHITE, hex, instance, random};
+use crate::{forms, fx};
+use crate::models::{Rig, Theme, WHITE, hex, instance, random};
+use crate::puppet::{Stage, Troupe};
 use crate::render::{BUBBLE, CLIFF, CRYSTAL, ENERGY, GLOW, Instance, PLAIN, STONE};
 use crate::shapes::Shape::*;
 
@@ -243,8 +244,8 @@ pub fn alive(out: &mut Vec<Instance>, time: f32, beaten: bool, free: bool) {
 pub const ENDING_VIEW: (Vec3, Vec3) = (Vec3::new(176.0, 3.0, 0.2), Vec3::new(176.0, 1.3, -7.5));
 
 /// 맑게 갠 하늘 앞의 공주와 꼬마 구름.
-pub fn ending(out: &mut Vec<Instance>, time: f32) {
-    let mut rig = Rig { material: GLOW, ..Rig::new(out, Vec3::ZERO, Quat::IDENTITY) };
+pub fn ending(s: &mut Stage, troupe: &Troupe, time: f32) {
+    let mut rig = Rig { material: GLOW, ..Rig::new(s.out, Vec3::ZERO, Quat::IDENTITY) };
     // 폭풍을 가리는 새벽하늘. 위로 갈수록 푸르다.
     let mut low = -30.0;
     for (high, color) in [(0.0, 0xffe3c2), (3.0, 0xffd6c4), (6.0, 0xf3d3e2), (9.0, 0xcfd8f6), (13.0, 0xa9d2f7), (40.0, 0x86c1f2)] {
@@ -258,9 +259,9 @@ pub fn ending(out: &mut Vec<Instance>, time: f32) {
         rig.part(Ball, [x, y, -21.5], [size, size * 0.36, 1.2], WHITE);
         rig.part(Ball, [x + size * 0.22, y + size * 0.12, -21.2], [size * 0.5, size * 0.4, 1.2], WHITE);
     }
-    freed(out, FREED, time);
-    friend(out, FRIEND, 0.85, time);
-    lights(out, FREED + Vec3::Y * 2.7, 1.5, 0.22, time);
+    freed(s.out, FREED, time);
+    friend(s, troupe, FRIEND, 0.85, time);
+    lights(s.out, FREED + Vec3::Y * 2.7, 1.5, 0.22, time);
 }
 
 /// 풀려난 공주. `at`은 발밑이다.
@@ -269,15 +270,17 @@ pub fn freed(out: &mut Vec<Instance>, at: Vec3, time: f32) {
 }
 
 /// 웃는 꼬마 구름. `at`은 몸 가운데다.
-pub fn friend(out: &mut Vec<Instance>, at: Vec3, size: f32, time: f32) {
-    let pose = Mat4::from_scale_rotation_translation(Vec3::splat(size), Quat::from_rotation_y(PI + 0.4), at + Vec3::Y * (time * 1.8).sin() * 0.1);
-    let first = out.len();
-    child(&mut Rig::new(out, Vec3::ZERO, Quat::IDENTITY), act::DRIFT, 0, time, true, false, |c| c);
-    out[first..].iter_mut().for_each(|part| part.model = pose * part.model);
+pub fn friend(s: &mut Stage, troupe: &Troupe, at: Vec3, size: f32, time: f32) {
+    // 체력이 없는 보스는 눈물을 그치고 웃는다.
+    let b = Boss { act: 20 + act::DRIFT, facing: Quat::from_rotation_y(PI + 0.4) * Vec3::NEG_Z, ..Boss::new(Place::Heart, at, 1.0, 0.0) };
+    let first = s.out.len();
+    troupe.still(s, &b, at + Vec3::Y * (time * 1.8).sin() * 0.1, time);
+    let small = Mat4::from_translation(at) * Mat4::from_scale(Vec3::splat(size)) * Mat4::from_translation(-at);
+    s.out[first..].iter_mut().for_each(|part| part.model = small * part.model);
 }
 
 /// 소용돌이치는 바람 줄기.
-fn whirl(out: &mut Vec<Instance>, at: Vec3, reach: f32, count: u32, turn: f32, color: u32) {
+pub(crate) fn whirl(out: &mut Vec<Instance>, at: Vec3, reach: f32, count: u32, turn: f32, color: u32) {
     let mut rig = Rig { material: GLOW, ..Rig::new(out, at, Quat::IDENTITY) };
     for i in 0..count {
         let t = (i as f32 + 0.5) / count as f32;
@@ -392,58 +395,6 @@ fn ari(out: &mut Vec<Instance>, at: Vec3, rot: Quat, size: f32, time: f32, awake
     out[first..].iter_mut().for_each(|part| part.model = pose * part.model);
 }
 
-/// 원소 도둑. 두건 쓴 그림자, 쇠로 무장한 도둑, 꼬마 구름의 차례로 바뀐다.
-pub fn boss(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
-    let stage = b.act / 10;
-    let t = if b.act == act::DIVE { b.ticks % act::LUNGE } else { b.ticks } as f32;
-    let crouch = act::CROUCH as f32;
-    let turn = Quat::from_rotation_arc(Vec3::NEG_Z, b.facing);
-    let changing = b.act % 10 == act::CHANGE;
-    if b.act == act::DIVE && b.ticks < act::LUNGE * 2 && t < crouch {
-        // 덮칠 길을 바닥에 미리 보여 준다.
-        let mut rig = Rig { material: GLOW, ..Rig::new(out, at.with_y(0.05), turn) };
-        for i in 0..6 {
-            let z = -2.0 - i as f32 * 2.0;
-            let on = t / crouch * 6.0 > i as f32;
-            for side in [-0.6f32, 0.6] {
-                let lean = Quat::from_rotation_y(-side.signum() * 0.7);
-                rig.turned(Box, Vec3::new(side, 0.0, z), lean, Vec3::new(1.7, 0.05, 0.4), hex(if on { 0xff4d6d } else { 0x9a4a8a }));
-            }
-        }
-    }
-    // 떨면서 부풀거나, 덮치기 전에 뒤로 젖히거나, 찍을 때 납작해진다.
-    let (mut lean, mut tall) = (0.0, 1.0 + (time * 3.0).sin() * 0.03);
-    match b.act {
-        act::DIVE if t < crouch => lean = -0.35,
-        act::DIVE if t < 72.0 => lean = 0.8,
-        act::STOMP => tall = if b.ticks % 45 < 28 { 1.15 } else { 0.8 },
-        act::SOB => tall = 1.0 + (time * 30.0).sin() * 0.05,
-        _ => {}
-    }
-    let spin = if changing { t * 0.25 } else if b.act == act::SPIRAL && t > 40.0 { t * 0.3 } else { 0.0 };
-    let rot = turn * Quat::from_rotation_y(spin) * Quat::from_rotation_x(-lean);
-    let first = out.len();
-    let lit = b.flash > 21;
-    let mut rig = Rig { material: if lit { GLOW } else { PLAIN }, ..Rig::new(out, Vec3::ZERO, Quat::IDENTITY) };
-    let c = |color: u32| if lit { 0xffffff } else { color };
-    match stage {
-        0 | 1 => thief(&mut rig, b, time, stage == 1, lit, c),
-        _ => child(&mut rig, b.act, b.ticks, time, false, lit, c),
-    }
-    // 조립한 뒤 한꺼번에 기울이고 늘인다.
-    let pose = Mat4::from_scale_rotation_translation(Vec3::new(1.0 / tall.sqrt(), tall, 1.0 / tall.sqrt()), rot, at);
-    out[first..].iter_mut().for_each(|part| part.model = pose * part.model);
-    // 발밑을 맴도는 훔친 원소의 기운. 모습을 바꿀 때는 온몸을 감싼다.
-    let reach = if changing { 2.6 } else { 1.5 };
-    for (n, element) in ELEMENTS.into_iter().enumerate() {
-        whirl(out, at - Vec3::Y * if changing { 0.0 } else { 1.1 }, reach, if changing { 8 } else { 3 }, time * 6.0 + n as f32 * FRAC_PI_2, forms::color(Some(element)));
-    }
-    clock::chain(out, b, at);
-    if changing {
-        out.push(instance(Ball, at, Quat::IDENTITY, Vec3::splat(5.2), Vec4::new(0.8, 0.7, 1.0, 0.3), BUBBLE));
-    }
-}
-
 /// 도둑이 곧 할 일을 바닥과 공중에 미리 보여 준다. 띠의 너비가 맞는 너비다.
 pub fn omen(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
     if b.hp <= 0.0 || b.dazed > 0 {
@@ -512,76 +463,5 @@ pub fn prop(out: &mut Vec<Instance>, p: &Prop, element: Element, at: Vec3, time:
     out.push(instance(Ball, at, Quat::IDENTITY, Vec3::splat(size * 2.0), color.lerp(Vec3::ONE, 0.5).extend(0.3), BUBBLE));
     if p.flung.is_none() {
         out.push(instance(Ring, at.with_y(0.12), Quat::IDENTITY, Vec3::new(size * 1.6, 0.8, size * 1.6), hex(GOLD).extend(1.0), PLAIN));
-    }
-}
-
-fn thief(rig: &mut Rig, b: &Boss, time: f32, armed: bool, lit: bool, c: impl Fn(u32) -> u32) {
-    rig.turned(Thief, Vec3::Y * (time * 4.0).sin() * 0.04, Quat::IDENTITY, Vec3::ONE, glare(lit));
-    let angry = b.act % 10 != act::DRIFT;
-    let old = rig.material;
-    rig.material = GLOW;
-    for side in [-0.32, 0.32] {
-        rig.part(Ball, [side, 0.98, -0.95], [0.32, if angry { 0.26 } else { 0.42 }, 0.16], c(if angry { 0xffc928 } else { WIND }));
-    }
-    rig.material = old;
-    // 떠 있는 장갑. 공격할 때 치켜들고 기운을 모은다.
-    let raised = matches!(b.act, act::SWEEP | act::SPIRAL | act::DIVE | act::GEARS) || matches!(b.act % 10, act::THROW | act::GUARD);
-    for side in [-1.0, 1.0] {
-        let hand = Vec3::new(side * 1.75, if raised { 1.1 } else { 0.1 } + (time * 3.0 + side).sin() * 0.1, -0.5);
-        rig.turned(ThiefGlove, hand, Quat::IDENTITY, Vec3::new(side, 1.0, 1.0), glare(lit));
-        if raised {
-            let old = std::mem::replace(&mut rig.material, GLOW);
-            let grow = 0.3 + (b.ticks as f32 / 40.0).min(1.0) * 0.6;
-            rig.turned(Rock, hand + Vec3::Y * 0.85, Quat::from_rotation_y(time * 8.0), Vec3::splat(grow), hex(0xff6fb5));
-            rig.material = old;
-        }
-    }
-    if !armed {
-        return;
-    }
-    // 훔친 쇠붙이로 만든 갑옷과 등 뒤의 톱니
-    rig.turned(ThiefArmor, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, glare(lit));
-    rig.turned(ThiefWheel, Vec3::new(0.0, 0.7, 1.15), Quat::from_rotation_z(time * 1.5), Vec3::ONE, glare(lit));
-}
-
-/// 두건이 벗겨진 꼬마 구름. `glad`면 눈물을 그치고 웃는다.
-fn child(rig: &mut Rig, doing: u32, ticks: u32, time: f32, glad: bool, lit: bool, c: impl Fn(u32) -> u32) {
-    let sobbing = doing == act::SOB;
-    let breathe = 1.0 + (time * 2.5).sin() * 0.02;
-    rig.turned(Cloud, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(breathe), glare(lit));
-    // 커다란 눈과 발그레한 볼
-    for side in [-0.42, 0.42] {
-        let open = if sobbing { 0.12 } else { 0.55 };
-        rig.part(Ball, [side, 0.12, -1.0], [0.4, open, 0.2], DARK);
-        if !sobbing {
-            rig.part(Ball, [side - 0.07, 0.25, -1.1], [0.15, 0.18, 0.08], WHITE);
-            rig.part(Ball, [side + 0.08, 0.0, -1.1], [0.08; 3], WHITE);
-        }
-        let brow = Quat::from_rotation_z(-side.signum() * if glad { 0.15 } else { 0.4 });
-        rig.turned(Box, Vec3::new(side, 0.58, -0.98), brow, Vec3::new(0.38, 0.08, 0.08), hex(c(0x8a7fc0)));
-        rig.part(Ball, [side * 1.75, -0.18, -0.86], [0.34, 0.2, 0.14], c(0xff9fc0));
-        // 눈물은 볼을 타고 떨어진다.
-        for i in 0..if sobbing { 4 } else { i32::from(!glad) } {
-            let fall = (time * 1.6 + i as f32 * 0.25 + side).fract();
-            rig.part(Ball, [side * (1.1 + fall * if sobbing { 1.6 } else { 0.2 }), -0.15 - fall * 1.1, -1.12], [0.17, 0.26, 0.17], 0x6fd0f0);
-        }
-        // 작은 손
-        let up = if doing == act::HAIL || matches!(doing % 10, act::THROW | act::GUARD) { 1.3 } else if sobbing { 0.35 } else { -0.45 };
-        rig.part(Ball, [side.signum() * 1.4, up + (time * 6.0 + side).sin() * 0.08, -0.55], [0.55; 3], c(0xffffff));
-    }
-    rig.part(Ball, [0.0, -0.38, -1.06], [if sobbing || glad { 0.5 } else { 0.26 }, if sobbing { 0.42 } else if glad { 0.24 } else { 0.12 }, 0.14], c(0xb0457a));
-    if !glad && doing == 20 + act::DRIFT {
-        // 곧 뿌릴 눈물이 머리 위에 맺힌다.
-        let grow = (ticks as f32 / act::SNIFF as f32).min(1.0) * if ticks <= act::SNIFF { 0.6 } else { 0.0 };
-        let old = std::mem::replace(&mut rig.material, GLOW);
-        for side in [-0.6, 0.0, 0.6] {
-            rig.part(Rock, [side, 2.6 - side.abs() * 0.4, -0.2], [grow; 3], 0x6fd0f0);
-        }
-        rig.material = old;
-    }
-    // 머리에 돋은 새싹
-    for side in [-1.0, 1.0] {
-        let leaf = Quat::from_rotation_z(-side * (1.0 + (time * 4.0).sin() * 0.12));
-        rig.turned(Ball, Vec3::new(side * 0.26, 1.92, 0.1), leaf, Vec3::new(0.22, 0.6, 0.12), hex(c(0x7ccf4e)));
     }
 }
