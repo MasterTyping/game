@@ -3,6 +3,7 @@
 
 use glam::{Quat, Vec2, Vec3};
 
+use crate::arena::Shape;
 use crate::castle::{Floor, Place};
 use crate::level::{Block, Gate, Level, Look};
 use crate::{Player, World};
@@ -46,6 +47,8 @@ const FOE_TURN: [f32; 2] = [0.04, 0.016];
 const HUB_LEAN: f32 = 0.6;
 /// 긴 홀에서 보스가 이만큼(m) 뒤로 가야 돌아보고, 옆으로는 앞의 거리(m)에 견주어 이만큼까지만 튼다. 눈이 옆벽을 넘지 않게 한다.
 const HALL: [f32; 3] = [4.0, 12.0, 4.0];
+/// 긴 홀에서 눈을 옆벽에서 이만큼(m) 띄운다. 벽을 따라 싸워도 화면의 한쪽이 벽으로 차지 않는다.
+const OFF_WALL: f32 = 4.0;
 /// 처음 들어선 방을 멀리서 보여 주는 틱. 움직이면 짧은 쪽에서 그친다.
 const REVEAL: [u32; 2] = [30, 110];
 /// 멀리서 열리는 것을 비추는 작은 창이 다 열리는 틱, 문이 움직이기 시작하는 틱, 그 뒤로 비추는 틱. 높이 이어진 것은 1m마다 더 비춘다.
@@ -504,6 +507,12 @@ impl Camera {
             self.aside += (aside - self.aside) * ease(0.1);
             pose.eye += self.aside;
         } else {
+            if let (View::Chase { way: Way::Hall(_), .. }, Some(f)) = (view, &level.floor) {
+                let hall = &f.stage.plots[0];
+                if let Shape::Box(half) = hall.shape {
+                    pose.eye.z = pose.eye.z.clamp(hall.top.z - half.y + OFF_WALL, hall.top.z + half.y - OFF_WALL);
+                }
+            }
             (self.near, self.lift, self.going, self.aside) = (1.0, 0.0, vel, Vec3::ZERO);
         }
         if turned {
@@ -1201,6 +1210,23 @@ mod tests {
                 assert_eq!(pose(&w, 0), pose(&w, 1));
                 assert!((0..2).all(|i| seen(w.cameras[0].pose(), at(&w, i))), "{view:?} {a:?} {b:?}");
             }
+        }
+    }
+
+    /// 무도회장의 옆벽에 붙어 싸워도 눈은 홀 안쪽에 떨어져 있어 벽이 화면의 한쪽을 덮지 않는다.
+    #[test]
+    fn the_hall_camera_keeps_off_the_side_walls() {
+        use crate::crystal::ballroom::{CENTER, HALF};
+        for (side, x) in [-1.0f32, 1.0].into_iter().flat_map(|side| [-31.0, 31.0].map(|x| (side, x))) {
+            let mut w = crate::boss::tests::arena(Place::Crystal, 9, &[0]);
+            for _ in 0..240 {
+                let boss = w.level.floor_mut().boss.as_mut().unwrap();
+                (boss.pos, boss.dazed) = (CENTER + Vec3::new(0.0, 1.7, -side * 6.0), 100);
+                w.players[0].as_mut().unwrap().seat(CENTER + Vec3::new(x, RADIUS, side * (HALF[1] - 0.8)), Vec3::X);
+                w.step([IDLE; 2]);
+            }
+            let c = &w.cameras[0];
+            assert!(c.eye().z.abs() <= HALF[1] - OFF_WALL + 0.01 && seen(c.pose(), at(&w, 0)), "{side} {x} {}", c.eye());
         }
     }
 

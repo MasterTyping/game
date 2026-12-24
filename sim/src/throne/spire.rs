@@ -32,13 +32,13 @@ pub const CROWN: f32 = 17.0;
 pub const POINT: [f32; 2] = [15.0, 1.0];
 pub const BOW: f32 = 25.0;
 
-/// 비탈: 밑과 위의 가운데, 있는 단계. 폭은 모두 같다.
+/// 비탈: 밑과 위의 가운데, 있는 단계. 폭은 모두 같다. 위 끝은 닿는 자리의 모서리와 나란히 맞물려야 걸어서 오른다.
 pub const RAMPS: [(Vec3, Vec3, Range<u32>); 5] = [
-    (Vec3::new(-10.5, 0.0, 32.0), Vec3::new(-20.0, 6.0, 10.8), 3..4),
-    (Vec3::new(-20.0, 6.0, -10.8), Vec3::new(-20.0, 12.0, -26.0), 4..5),
-    (Vec3::new(20.0, 12.0, -26.0), Vec3::new(20.0, 18.0, -10.8), 5..6),
-    (Vec3::new(20.0, 18.0, 10.8), Vec3::new(20.0, 22.0, 22.0), 6..8),
-    (Vec3::new(17.4, 22.0, 24.5), Vec3::new(5.4, ROOF, 24.5), 6..8),
+    (Vec3::new(-16.0, 0.0, 36.0), Vec3::new(-16.0, 6.0, 11.0), 3..4),
+    (Vec3::new(-20.0, 6.0, -10.8), Vec3::new(-20.0, 12.0, -25.5), 4..5),
+    (Vec3::new(20.0, 12.0, -26.0), Vec3::new(20.0, 18.0, -11.0), 5..6),
+    (Vec3::new(20.0, 18.0, 10.8), Vec3::new(20.0, 22.0, 21.6), 6..8),
+    (Vec3::new(17.4, 22.0, 24.5), Vec3::new(5.6, ROOF, 24.5), 6..8),
 ];
 pub const RAMP: f32 = 5.6;
 /// 비탈과 비탈을 잇는 평평한 자리: 윗면의 가운데, 반쪽, 있는 단계.
@@ -58,7 +58,7 @@ pub fn points() -> impl Iterator<Item = Vec3> {
 pub fn ramp(from: Vec3, to: Vec3) -> Block {
     let line = to - from;
     let rot = Quat::from_rotation_y((-line.x).atan2(-line.z)) * Quat::from_rotation_x((line.y / line.with_y(0.0).length()).atan());
-    Block { center: from.midpoint(to) - rot * Vec3::Y * 0.5, half: Vec3::new(RAMP / 2.0, 0.5, line.length() / 2.0), rot, look: Look::Slope }
+    Block { center: from.midpoint(to) - rot * Vec3::Y * 0.5, half: Vec3::new(RAMP / 2.0, 0.5, line.length() / 2.0), rot, look: Look::Stage }
 }
 
 pub(super) const EXIT: f32 = CENTER.x + 20.0;

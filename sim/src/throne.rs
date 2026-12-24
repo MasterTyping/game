@@ -515,6 +515,61 @@ mod tests {
         leaves_a_way_out(Place::Throne, rams);
     }
 
+    /// 비탈은 뛰지 않고 스틱만 기울여도 어느 줄에서든 끝까지 오른다. 모서리에 턱이 남으면 왜 막혔는지 알 수 없다.
+    #[test]
+    fn every_ramp_can_be_walked_up() {
+        for (from, to, phases) in spire::RAMPS {
+            let way = (to - from).with_y(0.0).normalize();
+            let hold = |w: &mut World| {
+                ari(w).dazed = 100;
+                w.level.floor_mut().hazards.clear();
+            };
+            for (side, speed) in [-2.6f32, -1.3, 0.0, 1.3, 2.6].into_iter().flat_map(|side| [0.3, 0.6, 1.0].map(|speed| (side, speed))) {
+                let mut w = staged(Place::Throne, phases.start, (act::DRIFT, 1), &[0]);
+                for _ in 0..200 {
+                    hold(&mut w);
+                    w.step([Input::default(); 2]);
+                }
+                let at = spire::CENTER + from.lerp(to, 0.5) + way.cross(Vec3::Y) * side + Vec3::Y * 0.8;
+                w.players[0].as_mut().unwrap().seat(at, way);
+                let past = |w: &World| (w.players[0].as_ref().unwrap().pos - spire::CENTER - to).dot(way) > 1.5;
+                for _ in 0..600 {
+                    hold(&mut w);
+                    let c = &w.cameras[0];
+                    let stick = glam::Vec2::new(way.dot(c.right()), way.dot(Vec3::Y.cross(c.right()))) * speed;
+                    w.step([Input { stick, ..Input::default() }, Input::default()]);
+                    if past(&w) {
+                        break;
+                    }
+                }
+                let p = w.players[0].as_ref().unwrap();
+                assert!(past(&w) && p.active() && p.pos.y > spire::CENTER.y + to.y, "{from} 옆 {side} 빠르기 {speed}: {}", p.pos - spire::CENTER);
+            }
+        }
+    }
+
+    /// 앞 자리에 그대로 선 사람은 동료가 건너간 뒤 방울이 데려온다. 도둑의 섬도 같은 규칙이다.
+    #[test]
+    fn whoever_stays_behind_is_carried_over() {
+        for (place, old) in [(Place::Throne, spire::CENTER + spire::COURT), (Place::Heart, heart::isles::CENTER + heart::isles::SHORE[0])] {
+            for who in [&[0, 1][..], &[1]] {
+                let mut w = staged(place, 3, (act::DRIFT, 1), who);
+                w.players[1].as_mut().unwrap().seat(old + Vec3::Y * 0.5, Vec3::X);
+                let there = |w: &World| crate::boss::tests::field(w).holds(w.players[1].as_ref().unwrap().pos);
+                let carried = (0..60 * 40).find(|_| {
+                    let b = ari(&mut w);
+                    (b.dazed, b.shield) = (100, 100);
+                    w.level.floor_mut().hazards.clear();
+                    w.step([Input::default(); 2]);
+                    there(&w) && w.players[1].as_ref().unwrap().ground.is_some()
+                });
+                let limit = if who.len() == 2 { 560..720 } else { 1160..1320 };
+                assert!(carried.is_some_and(|t| limit.contains(&t)), "{place:?} {who:?} {carried:?}");
+                assert_eq!(w.falls, 0);
+            }
+        }
+    }
+
     /// 어느 공격이든 생긴 자리나 바닥 줄을 보고 0.5초는 지나야 맞는다.
     #[test]
     fn nothing_hits_within_half_a_second_of_showing() {

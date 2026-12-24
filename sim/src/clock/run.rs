@@ -869,4 +869,31 @@ mod tests {
         assert!((13.0..15.5).contains(&(orb.y - 1.4 + 0.5)) && above[0] - 14.0 > 7.0, "{orb} {above:?}");
         assert_eq!(l.floor.as_ref().unwrap().passages[SHAFT].skill, Some(Skill::Hook));
     }
+
+    /// 멎은 추 옆의 분동을 디디고 아무 때나 두 번 뛰어도 건너편에 닿지 않는다. 활공하는 새와 다른 층에서 배운 대시만 그냥 건넌다.
+    #[test]
+    fn the_weights_are_no_way_across() {
+        for (i, second) in (0..2).flat_map(|i| (4..90).step_by(4).map(move |t| (i, t))) {
+            let mut w = World::new(level());
+            w.party.skills = vec![Skill::WallKick, Skill::DoubleJump, Skill::Beast, Skill::Pound, Skill::Hook];
+            w.join(i);
+            w.level.enemies.clear();
+            let (x, y, z) = WEIGHTS[1];
+            w.players[i].as_mut().unwrap().seat(at(PENDULUM, x - 1.2, y + 0.5, z), Vec3::X);
+            let mut left = None;
+            for t in 0..400 {
+                let p = w.players[i].as_ref().unwrap();
+                if p.pos.x > at(PENDULUM, x + 1.6, 0.0, 0.0).x {
+                    left.get_or_insert(t);
+                }
+                let since = left.map(|from| t - from);
+                let mut inputs = IDLE;
+                inputs[i] = Input { stick: walk(&w, i, at(PENDULUM, 135.0, 0.0, z)), jump: since.is_some_and(|s| s + 2 < second || s >= second), ..Default::default() };
+                w.step(inputs);
+                let p = w.players[i].as_ref().unwrap();
+                assert!(p.ground.is_none() || p.pos.x < at(PENDULUM, 110.0, 0.0, 0.0).x, "{i} {second} {}", p.pos);
+            }
+            assert!(w.falls > 0 || left.is_some(), "뛰지도 못했다");
+        }
+    }
 }

@@ -477,8 +477,8 @@ fn invert(l: &mut Level) {
     let under = Shot { back: 14.0, up: 0.8, ahead: 3.0, aim: 1.4, lens: 58.0, solid: true };
     l.zone(v(-1.0, 14.0, north), v(62.5, SKY, south), View::Chase { way: Way::Line(Vec3::new(0.6, 0.0, -0.8)), shot: under });
     l.zone(v(62.5, 14.0, north), v(136.0, SKY, south), View::behind(Vec3::X));
-    // 구르는 방은 네 면이 다 보이게 끝에서 들여다본다.
-    let inside = Shot { back: 15.0, up: 5.5, ahead: 5.0, aim: 2.5, lens: 72.0, solid: false };
+    // 구르는 방은 방 안에서 동쪽 창을 보고 따라간다. 벽 앞에서는 다가가고 올라가 창살 밖으로 나가지 않는다.
+    let inside = Shot { back: 12.0, up: 5.5, ahead: 5.0, aim: 1.5, lens: 72.0, solid: true };
     l.zone(v(136.0, -8.0, -20.0), v(168.0, 34.0, 20.0), View::Chase { way: Way::Line(Vec3::X), shot: inside });
     // 돌아오는 길은 낮은 데서, 매달린 성이 머리 위로 지나가게.
     let beneath = Shot { back: 11.0, up: 3.0, aim: 2.4, lens: 62.0, ..BEHIND };

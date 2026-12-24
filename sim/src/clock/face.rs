@@ -15,11 +15,13 @@ use crate::castle::Place;
 use crate::garden::hill::spot;
 use crate::level::{Level, Look};
 
-/// 가운데 판, 안쪽 고리, 바깥 고리의 반지름. 사이의 홈은 발이 빠지지 않을 만큼 좁다.
+/// 가운데 판, 안쪽 고리, 바깥 고리의 반지름과, 사이에 보이는 홈의 폭. 밟는 자리는 홈 없이 이어져 있다.
 pub const HUB: f32 = 8.0;
 pub const INNER: f32 = 18.0;
 pub const RIM: f32 = 30.0;
 pub const GROOVE: f32 = 0.7;
+/// 고리는 열여섯 모라 서로 도는 동안 홈이 벌어진다. 바깥 것을 이만큼 안으로 뻗어 두면 어느 각도에서도 발이 빠지지 않는다.
+pub const LAP: f32 = 0.98;
 /// 고리가 도는 빠르기(초당 라디안).
 const TURN: [f32; 2] = [0.1, -0.06];
 /// 문이 있는 양쪽 난간이 판 밖으로 뻗은 길이와 폭의 반.
@@ -51,11 +53,11 @@ pub(super) fn build(l: &mut Level, at: f32) {
     let half = GROOVE / 2.0;
     l.disc(c, HUB, 0.0, 2.0);
     l.plot(c, Shape::Round { radius: HUB + half, hole: 0.0 }, ALWAYS);
-    let ring = l.disc(c, INNER, HUB + GROOVE, 2.0);
+    let ring = l.disc(c, INNER, HUB * LAP, 2.0);
     l.piece(&ring, ALWAYS, Vec3::ZERO, TURN[0], 0);
     l.stage_mut().pieces[0].rise = Some((RAISED, STEP));
     l.turning_plot(c, Shape::Round { radius: INNER + half, hole: HUB + half }, ALWAYS);
-    let ring = l.disc(c, RIM, INNER + GROOVE, 2.0);
+    let ring = l.disc(c, RIM, INNER * LAP, 2.0);
     for (n, part) in ring.chunks(2).enumerate() {
         let stays = n % 2 == 0;
         l.piece(part, if stays { ALWAYS } else { 0..LOST }, Vec3::NEG_Y * 45.0, TURN[1], n as u32 * 10);

@@ -3,7 +3,7 @@
 use glam::{Quat, Vec3};
 use sim::World;
 use sim::arena::Piece;
-use sim::clock::face::{BRIDGE, GROOVE, HUB, INNER, PILLAR, PORCH, RIM};
+use sim::clock::face::{BRIDGE, GROOVE, HUB, INNER, LAP, PILLAR, PORCH, RIM};
 use sim::garden::hill::spot;
 use sim::level::Level;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -106,7 +106,13 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
     }
     let shake = |p: &Piece, n: usize| if p.shakes() { Vec3::new((time * 71.0 + n as f32).sin(), (time * 93.0).sin(), (time * 83.0).cos()) * 0.07 } else { Vec3::ZERO };
     for (n, piece) in floor.stage.pieces.iter().enumerate().filter(|(_, p)| p.part < 1.0) {
-        for (k, b) in piece.boxes(&world.level).enumerate() {
+        for (k, mut b) in piece.boxes(&world.level).enumerate() {
+            if piece.post.is_none() && piece.phases.start == 0 {
+                // 안으로 뻗어 둔 몫은 밟히기만 하고, 보이기로는 홈을 남긴다.
+                let cut = (if n == 0 { HUB } else { INNER }) * (1.0 - LAP) + GROOVE;
+                b.half.x -= cut / 2.0;
+                b.center += b.rot * Vec3::X * cut / 2.0;
+            }
             let mut rig = Rig::new(out, b.center + Vec3::Y * b.half.y + shake(piece, n), b.rot * Quat::from_rotation_z(piece.part * 0.4));
             // 이웃한 상자의 윗면이 겹쳐도 번쩍이지 않게 조금 엇갈린다.
             let lift = (k % 2) as f32 * 0.012;

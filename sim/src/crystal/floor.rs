@@ -570,7 +570,8 @@ fn under(l: &mut Level) {
     let sail = |back, up, lens| chase(Vec3::X, Shot { back, up, ahead: 8.0, aim: 0.0, lens, solid: false });
     let wide = whale::WIDE;
     l.zone(v(74.0, -20.0, -wide), v(141.0, 60.0, wide), sail(17.0, 8.0, 66.0));
-    l.zone(v(-1.0, -20.0, -wide), v(74.0, 2.0, wide), sail(14.0, 6.5, 64.0));
+    // 얇은 바닥이 깨지자마자 몸을 따라 굴 안으로 들어온다. 옆에 남으면 위층의 바닥이 화면을 지나간다.
+    l.zone(v(-1.0, -20.0, -wide), v(74.0, 6.2, wide), chase(Vec3::X, Shot { back: 14.0, up: 6.5, ahead: 8.0, aim: 0.0, lens: 64.0, solid: true }));
     l.zone(v(-1.0, -20.0, north), v(81.0, 60.0, south), View::side(Vec3::NEG_Z, Vec3::ZERO));
 }
 

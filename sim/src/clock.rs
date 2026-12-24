@@ -1165,4 +1165,40 @@ mod tests {
         (0..players).for_each(|i| w.join(i));
         w
     }
+
+    /// 고리가 서로 도는 동안 사이에 가만히 서 있거나 천천히 건너도 빠지지 않는다. 안쪽 고리가 솟아 있어도 같다.
+    #[test]
+    fn nobody_falls_between_the_rings() {
+        for (phase, edge) in [0, 3].into_iter().flat_map(|phase| [face::HUB, face::INNER].map(|edge| (phase, edge))) {
+            for (n, far) in (0..16).flat_map(|n| [-0.3, 0.1, 0.4, 0.7, 1.0].map(|far| (n, far))) {
+                // 가만히, 안에서 밖으로, 밖에서 안으로
+                for push in [0.0f32, 0.3, -0.3] {
+                    let mut w = arena(Place::Clock, phase, &[0]);
+                    let hold = |w: &mut World| {
+                        let b = w.level.floor_mut().boss.as_mut().unwrap();
+                        (b.dazed, b.shield) = (100, 100);
+                        w.level.floor_mut().hazards.clear();
+                        w.players[0].as_mut().unwrap().invulnerable = 100;
+                    };
+                    let c = face::center(w.level.floor.as_ref().unwrap().boss.as_ref().unwrap());
+                    let out = Quat::from_rotation_y(n as f32 * 0.41) * Vec3::X;
+                    let at = |far: f32| c + out * far + Vec3::Y * (face::STEP + 0.6);
+                    w.players[0].as_mut().unwrap().seat(at(12.0), Vec3::X);
+                    for _ in 0..120 {
+                        hold(&mut w);
+                        w.step(IDLE);
+                    }
+                    w.players[0].as_mut().unwrap().seat(at(edge + far - push * 5.0), Vec3::X);
+                    for _ in 0..400 {
+                        hold(&mut w);
+                        let right = w.cameras[0].right();
+                        let stick = Vec2::new(out.dot(right), out.dot(Vec3::Y.cross(right))) * push;
+                        w.step([Input { stick, ..IDLE[0] }, IDLE[1]]);
+                        let p = w.players[0].as_ref().unwrap();
+                        assert!(p.active(), "{phase} {edge} {n} {far} {push} {}", p.pos - c);
+                    }
+                }
+            }
+        }
+    }
 }

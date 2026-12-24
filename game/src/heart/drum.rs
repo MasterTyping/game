@@ -103,7 +103,18 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
         let turn = Quat::from_rotation_x(time * spin + n as f32 * TAU / 16.0);
         rig.turned(Rock, Vec3::X * (3.0 + n as f32 * 1.6) + turn * Vec3::Y * 3.0, turn, Vec3::splat(0.35), hex([0x7fe9f5, 0xffd66b][n % 2]));
     }
-    // 나가는 문의 창살. 구를 때마다 반씩 내려간다.
+    // 나가는 문 위의 등. 구를 때마다 하나씩 켜지고, 다 켜지면 창살이 내려간다.
+    let [door, high] = DOOR;
+    let mut rig = Rig { material: PLAIN, ..Rig::new(out, AXIS.with_y(high + 0.7), Quat::IDENTITY) };
+    rig.part(Box, [-0.5, 0.0, 0.0], [1.0, 1.4, door * 2.0 + 1.0], 0xc08c34);
+    for n in 0..TURNS {
+        let lit = drum.turned > n;
+        rig.material = if lit { GLOW } else { PLAIN };
+        for side in [-1.0, 1.0] {
+            rig.part(Ball, [side * 0.55 - 0.5, 0.0, (n as f32 - (TURNS - 1) as f32 / 2.0) * 2.4], [0.5, 0.95, 0.95], if lit { 0x7fe9f5 } else { 0x4a3550 });
+        }
+    }
+    // 창살은 마지막에 구를 때 내려간다.
     let bars = &world.level.blocks[drum.bars.0];
     let mut rig = Rig { material: PLAIN, ..Rig::new(out, bars.center, Quat::IDENTITY) };
     for n in 0..9 {

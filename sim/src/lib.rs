@@ -369,6 +369,12 @@ impl Player {
         self.gliding = false;
     }
 
+    /// 그물처럼 잠깐만 싸는 방울.
+    fn catch(&mut self, solo: bool) {
+        self.enter_bubble();
+        self.state = State::Bubble { ticks: if solo { SOLO_BUBBLE_TICKS } else { BUBBLE_TICKS } - NET_TICKS };
+    }
+
     fn leave_bubble(&mut self) {
         self.state = State::Active;
         self.invulnerable = INVULNERABLE_TICKS;
@@ -1418,8 +1424,7 @@ impl World {
             n.group.is_none_or(|g| self.level.group_on(g, self.tick)) && n.crossed(pos, feet) && (0.0..NET_REACH).contains(&(p.stood - n.top)) && self.level.ground_below(pos.with_y(n.top)).is_none_or(|g| g.dist > NET_DROP)
         };
         if !p.gliding && p.hook.is_none() && self.level.floor.iter().flat_map(|f| &f.nets).any(caught) {
-            p.enter_bubble();
-            p.state = State::Bubble { ticks: if solo { SOLO_BUBBLE_TICKS } else { BUBBLE_TICKS } - NET_TICKS };
+            p.catch(solo);
             return;
         }
         let fire = control.attack && p.cooldown == 0 && !carrying;

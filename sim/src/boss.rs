@@ -1201,7 +1201,7 @@ pub(crate) mod tests {
         w
     }
 
-    fn field(w: &World) -> &crate::arena::Field {
+    pub(crate) fn field(w: &World) -> &crate::arena::Field {
         let floor = w.level.floor.as_ref().unwrap();
         floor.stage.field(floor.boss.as_ref().unwrap().phase).unwrap()
     }

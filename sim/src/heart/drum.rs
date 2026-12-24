@@ -1,6 +1,6 @@
 //! 거꾸로 선 성의 동쪽 끝에 놓인 구르는 방. 두 닻을 함께 밟으면 방이 옆으로 반의반 바퀴 굴러, 벽이던 면이 바닥이 된다.
 //!
-//! 위쪽 문으로 떨어져 들어가 두 번 굴리면 아래쪽 문의 창살이 다 내려간다. 문은 돌지 않는 양 끝 벽에 있어
+//! 위쪽 문으로 떨어져 들어가 두 번 굴리면 아래쪽 문의 창살이 내려간다. 문은 돌지 않는 양 끝 벽에 있어
 //! 언제 들어와도 지금의 바닥에 내려선다.
 
 use std::f32::consts::FRAC_PI_2;
@@ -8,7 +8,7 @@ use std::f32::consts::FRAC_PI_2;
 use glam::{Quat, Vec3};
 
 use super::layout::{EAVES, INVERT, SPIN};
-use crate::World;
+use crate::{RADIUS, World};
 use crate::level::{Level, Look, SwitchKind};
 
 /// 방의 서쪽 끝과 길이, 축에서 면까지. 축의 높이도 이만큼이라 바닥은 0이다.
@@ -20,8 +20,6 @@ pub const AXIS: Vec3 = Vec3::new(WEST, HALF, 0.0);
 pub const TURN: u32 = 160;
 /// 굴려야 하는 횟수.
 pub const TURNS: u32 = 2;
-/// 창살이 한 번 구를 때마다 내려가는 높이.
-const SINK: f32 = 2.2;
 /// 문의 반쪽 너비와 아래쪽 문의 높이.
 pub const DOOR: [f32; 2] = [3.2, 4.2];
 /// 면마다 놓인 가구: 바닥이 되었을 때 밑면 가운데의 x와 z, 크기. 모서리에 고이는 사람을 찧지 않게 가운데 쪽에 둔다.
@@ -136,6 +134,12 @@ impl World {
             let block = &mut self.level.blocks[n];
             (block.center, block.rot) = (AXIS + turn * (at - AXIS), turn * rot);
         }
-        self.level.blocks[drum.bars.0].center = drum.bars.1 - Vec3::Y * SINK * now / FRAC_PI_2;
+        // 창살은 마지막에 구를 때만 내려간다. 반만 내리면 뛰어넘는다.
+        let open = (now / FRAC_PI_2 - (TURNS - 1) as f32).max(0.0);
+        self.level.blocks[drum.bars.0].center = drum.bars.1 - Vec3::Y * (DOOR[1] + 0.2) * open;
+        // 방울에 든 사람이 돌아갈 자리는 어느 면에도 가구가 없는 문 앞이다.
+        for p in self.players.iter_mut().flatten().filter(|p| !p.active() && (WEST..WEST + LONG).contains(&p.safe.x)) {
+            p.safe = Vec3::new(WEST + 2.2, RADIUS, 0.0);
+        }
     }
 }

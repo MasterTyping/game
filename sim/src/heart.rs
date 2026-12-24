@@ -977,9 +977,36 @@ mod tests {
                 let inside = (p.pos - drum::AXIS).with_x(0.0).abs().max_element() < drum::HALF;
                 assert!(inside && p.ground.is_some() && w.falls == 0, "{x} {z} {}", at(&w));
                 let bars = w.level.blocks[drum.bars.0].clone();
-                assert_eq!(bars.center.y + bars.half.y < 0.0, turned == drum::TURNS);
+                let top = bars.center.y + bars.half.y;
+                assert_eq!(top < 0.0, turned == drum::TURNS);
+                // 다 굴리기 전에는 문이 꽉 막혀 있어 뛰어넘을 틈이 없다.
+                assert!(turned == drum::TURNS || top >= drum::DOOR[1] - 0.01, "{top}");
             }
         });
+    }
+
+    /// 방울에 든 채로 방이 굴러도 가구 속이 아니라 빈 바닥에 내려선다.
+    #[test]
+    fn a_bubble_in_the_rolling_room_lands_on_open_floor() {
+        for (x, z) in [(11.5, 5.3), (19.5, -5.2), (19.5, 5.3), (21.5, 5.3)] {
+            for turned in 0..drum::TURNS {
+                let mut w = from_camp(&[0, 1], CAMPS[3] + 2);
+                for turn in 0..=turned {
+                    let door = Vec3::new(drum::WEST + 1.5, 0.5, 0.0);
+                    (0..2).for_each(|i| w.players[i].as_mut().unwrap().seat(door, Vec3::X));
+                    if turn == turned {
+                        let p = w.players[0].as_mut().unwrap();
+                        p.enter_bubble();
+                        p.safe = Vec3::new(drum::WEST + x, 0.5, z);
+                    }
+                    let tick = w.tick;
+                    w.level.switches.iter_mut().filter(|s| s.group == SPIN).for_each(|s| s.on_until = tick + 5);
+                    wait(&mut w, drum::TURN + 240);
+                }
+                let p = w.players[0].as_ref().unwrap();
+                assert!(p.active() && p.ground.is_some() && w.falls == 0 && (drum::WEST..drum::WEST + drum::LONG).contains(&p.pos.x), "{x} {z} {turned} {}", at(&w));
+            }
+        }
     }
 
     /// 남쪽으로 떨어져 나간 뜰의 길은 뛰기만으로 끝까지 이어진다.

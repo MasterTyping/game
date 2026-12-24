@@ -2,7 +2,7 @@
 
 use glam::{Quat, Vec3};
 use sim::castle::Floor;
-use sim::clock::{ARM, CAR_HALF, GAP, GREAT, PENDULUM, SPANS, VAST};
+use sim::clock::{ARM, CAR_HALF, GAP, GREAT, PENDULUM, SPANS, VAST, WEIGHTS};
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 use super::{BRASS, COPPER, IRON, dial, gear};
@@ -43,7 +43,7 @@ pub fn decor(out: &mut Vec<Instance>) {
         gothic::lamp(rig.out, Vec3::new(SPANS[PENDULUM][0] + x, 3.4, north + 0.1), Quat::IDENTITY, 0.0, 0xff9a3c);
     }
     // 틈 옆에 매달린 분동의 사슬
-    for (x, y, z) in [(100.5, 1.0, 10.0), (105.5, 2.4, 13.0), (111.0, 3.8, 11.0), (127.5, 1.0, 10.0), (122.5, 2.4, 13.0)] {
+    for (x, y, z) in WEIGHTS {
         for (dx, dz) in [(-1.5, -1.5), (1.5, 1.5)] {
             rig.part(Cylinder, [x + dx, y + 15.0, z + dz], [0.14, 30.0, 0.14], IRON);
         }

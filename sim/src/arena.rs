@@ -10,7 +10,7 @@ use crate::boss::HazardKind;
 use crate::camera::View;
 use crate::castle::DEPTH;
 use crate::level::{Block, Level, Look};
-use crate::{DT, RADIUS, World};
+use crate::{DT, Player, RADIUS, World};
 
 /// 꺼지기 전에 흔들려 알리는 틱과, 그 뒤 다 떨어질 때까지의 틱.
 pub const SHAKE: u32 = 150;
@@ -29,6 +29,9 @@ const FLOAT: f32 = 4.0;
 const SWIM: f32 = 8.0;
 /// 떨어진 사람을 땅의 끝에서 이만큼 안쪽으로 돌려보낸다.
 const INLAND: f32 = 1.5;
+
+/// 앞 자리에 남은 사람을 방울이 데려올 때까지, 땅을 딛고 있던 틱. 동료가 먼저 가 있을 때와 아무도 못 갔을 때다.
+const LATE: [u32; 2] = [600, crate::heart::AWAIT];
 
 /// 기둥 뒤로 바람이 닿지 않는 거리.
 pub const LEE: f32 = 12.0;
@@ -239,6 +242,8 @@ pub struct Stage {
     /// 나가는 문의 자리. 없으면 길의 끝이다.
     pub gate: Option<Vec3>,
     pub rafts: Vec<Raft>,
+    /// 사람마다 다음 자리로 가지 않고 앞 자리를 딛고 있던 틱.
+    late: [u32; 2],
     /// 지금 단계.
     pub phase: u32,
 }
@@ -442,6 +447,7 @@ impl Level {
 impl World {
     /// 무대의 조각과 물을 한 틱 움직인다. 위에 선 사람은 함께 옮기고, 꺼진 땅으로 돌아갈 사람은 남은 땅으로 보낸다.
     pub(crate) fn step_stage(&mut self) {
+        let solo = self.solo();
         let Some(floor) = self.level.floor.as_mut() else { return };
         let Some(room) = floor.boss.as_ref().map(|b| floor.room(b.home)) else { return };
         // 잠든 보스의 무대는 처음 모습이고, 이기면 땅이 돌아온다.
@@ -504,6 +510,24 @@ impl World {
             if !snap && !stage.holds(p.safe, 0.0) {
                 p.safe = stage.land(p.safe, INLAND) + Vec3::Y * RADIUS;
             }
+        }
+        // 앞 자리는 무너지지 않으므로, 끝내 건너오지 않은 사람은 방울이 데려온다.
+        if let Some(field) = stage.field(phase).filter(|f| !snap && f.phases.start > 0 && phase != stage.rest) {
+            let come = |p: &Player| p.pos.y > stage.land(p.pos, 0.0).y - 2.0 && stage.holds(p.pos, -1.0);
+            let ahead = self.players.iter().flatten().any(|p| p.active() && come(p));
+            let mut late = stage.late;
+            for (p, late) in self.players.iter_mut().zip(&mut late) {
+                let Some(p) = p.as_mut().filter(|p| p.active() && p.ground.is_some()) else { continue };
+                *late = if come(p) { 0 } else { *late + 1 };
+                if *late > LATE[usize::from(!ahead)] {
+                    *late = 0;
+                    p.catch(solo);
+                    p.safe = field.start() + Vec3::Y * RADIUS;
+                }
+            }
+            stage.late = late;
+        } else {
+            stage.late = [0; 2];
         }
         self.level.floor_mut().stage = stage;
     }
