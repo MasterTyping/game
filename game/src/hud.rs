@@ -54,9 +54,11 @@ const CLOUD: usize = 76;
 // shortcut: 제목이 정해지지 않아 임시로 붙였다, 정하면 저장 폴더 이름과 함께 바꾼다
 pub const TITLE: &str = "원소의 성";
 pub(crate) const COLORS: [u32; 2] = [0xffb52e, 0x4fc3ff];
-pub(crate) const INK: u32 = 0x2b2438;
+pub(crate) const INK: u32 = 0x2e1a10;
 pub(crate) const CREAM: u32 = 0xfff8ea;
 pub(crate) const GOLD: u32 = 0xffc928;
+/// 양피지 위에서 눈에 띄는 글자.
+pub(crate) const RUST: u32 = 0x8f3a10;
 pub(crate) const RED: u32 = 0xf0405a;
 pub(crate) const GREEN: u32 = 0x46c56a;
 
@@ -246,7 +248,7 @@ fn curtain(ui: &mut Ui, c: &Curtain, k: f32) {
     if c.shown > 0.0 {
         let size = Vec2::new(ui.width(c.name, 40.0 * k) + 110.0 * k, 92.0 * k);
         let at = (ui.size - size) / 2.0 + shake;
-        ui.panel(at, size, rgba(0xf4dfae, c.shown), rgba(0x5a3822, c.shown), 7.0 * k, 14.0 * k);
+        ui.frame(Skin::Paper, at, size, 3.0 * k, Vec4::ONE.with_w(c.shown));
         ui.text(c.name, Vec2::new(ui.size.x / 2.0, at.y + 24.0 * k), 40.0 * k, rgba(INK, c.shown), Align::Center);
     }
 }
@@ -378,19 +380,19 @@ fn status(ui: &mut Ui, world: &World, i: usize, worn: Option<Element>, beast: bo
     let size = Vec2::new(356.0, 112.0) * k;
     let x = if i == 0 { 12.0 * k } else { ui.size.x - size.x - 12.0 * k };
     let at = Vec2::new(x, 12.0 * k);
-    ui.frame(Skin::Wood, at, size, art, Vec4::ONE);
+    ui.frame(Skin::Paper, at, size, art, Vec4::ONE);
     let part = hero.hp / hero.max_hp();
     let (picture, back) = face(worn, i, if part <= 0.25 { HURT } else { Mood::Calm as usize });
     // 동물 그림에는 원소의 옷이 없으므로 옷을 입었으면 얼굴을 그대로 둔다.
     portrait(ui, (if beast && worn.is_none() { CAT + i } else { picture }, back), None, at + 18.0 * k, 76.0 * k, art);
 
     let left = at + Vec2::new(116.0, 0.0) * k;
-    let cream = rgba(CREAM, 1.0);
-    ui.text(&format!("{}P", i + 1), left + Vec2::new(0.0, 15.0) * k, 21.0 * k, rgba(COLORS[i], 1.0), Align::Left);
-    ui.text(&format!("Lv {}", world.party.level), left + Vec2::new(36.0, 17.0) * k, 18.0 * k, cream, Align::Left);
+    let ink = rgba(INK, 1.0);
+    ui.text(&format!("{}P", i + 1), left + Vec2::new(0.0, 15.0) * k, 21.0 * k, rgba([0xb35a00, 0x1a63a0][i], 1.0), Align::Left);
+    ui.text(&format!("Lv {}", world.party.level), left + Vec2::new(36.0, 17.0) * k, 18.0 * k, ink, Align::Left);
     if hero.points > 0 {
         ui.icon(Icon::Star, left + Vec2::new(96.0, 10.0) * k, dots(16.0, art), Vec4::ONE);
-        ui.text(&format!("성장 {}", hero.points), left + Vec2::new(130.0, 17.0) * k, 18.0 * k, rgba(GOLD, 1.0), Align::Left);
+        ui.text(&format!("성장 {}", hero.points), left + Vec2::new(130.0, 17.0) * k, 18.0 * k, rgba(RUST, 1.0), Align::Left);
     }
     // 위험할 때는 깜박인다.
     let color = if part > 0.5 {
@@ -409,9 +411,9 @@ fn status(ui: &mut Ui, world: &World, i: usize, worn: Option<Element>, beast: bo
     let xp = world.party.xp as f32 / world.party.goal() as f32;
     ui.gauge(left + Vec2::new(32.0, 65.0) * k, Vec2::new(188.0, 8.0) * k, xp, rgba(0xa98bff, 1.0), k);
     ui.icon(wand(hero.weapon), left + Vec2::new(-2.0, 70.0) * k, dots(16.0, art), Vec4::ONE);
-    ui.text(WEAPONS[hero.weapon].name, left + Vec2::new(36.0, 77.0) * k, 18.0 * k, cream, Align::Left);
+    ui.text(WEAPONS[hero.weapon].name, left + Vec2::new(36.0, 77.0) * k, 18.0 * k, ink, Align::Left);
     if world.party.weapons.len() > 1 {
-        ui.text(&format!("{} 바꾸기", buttons(device).swap), left + Vec2::new(220.0, 77.0) * k, 16.0 * k, rgba(GOLD, 1.0), Align::Right);
+        ui.text(&format!("{} 바꾸기", buttons(device).swap), left + Vec2::new(220.0, 77.0) * k, 16.0 * k, rgba(RUST, 1.0), Align::Right);
     }
 }
 
@@ -433,7 +435,7 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, k: f32) {
     let size = Vec2::new(360.0, 62.0) * k;
     let art = 2.0 * k;
     let at = Vec2::new((ui.size.x - size.x) / 2.0, 28.0 * k);
-    ui.frame(Skin::Wood, at - 16.0 * k, size + Vec2::new(32.0, 68.0) * k, art, Vec4::ONE);
+    ui.frame(Skin::Paper, at - 16.0 * k, size + Vec2::new(32.0, 68.0) * k, art, Vec4::ONE);
     // 떨어진 방들로 된 층에서는 지금 있는 방만 크게 그린다.
     let here = world.room().filter(|_| floor.tall);
     let ([west, east], [north, south]) = match here {
@@ -460,10 +462,10 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, k: f32) {
         let (a, b) = (spot(Vec3::new(pair[0], 0.0, north)), spot(Vec3::new(pair[1], 0.0, south)));
         let (a, wide) = (a + 1.5 * k, b - a - 3.0 * k);
         if floor.visited[n] {
-            ui.rect(a, wide, rgba(ground, 1.0), 6.0 * k);
+            ui.rect(a, wide, rgba(ground, 0.6), 6.0 * k);
         } else {
-            ui.rect(a, wide, rgba(0x6d6680, 0.6), 6.0 * k);
-            ui.text("?", a + Vec2::new(wide.x / 2.0, 18.0 * k), 24.0 * k, rgba(CREAM, 0.6), Align::Center);
+            ui.rect(a, wide, rgba(0x7a5230, 0.35), 6.0 * k);
+            ui.text("?", a + Vec2::new(wide.x / 2.0, 18.0 * k), 24.0 * k, rgba(INK, 0.6), Align::Center);
         }
     }
     let seen = |p: &Vec3| floor.visited[floor.room(*p)] && here.is_none_or(|h| floor.room(*p) == h);
@@ -494,7 +496,7 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, k: f32) {
 
     let line = at + Vec2::new(0.0, 74.0) * k;
     ui.icon(Icon::Coin, line - Vec2::new(0.0, 7.0) * k, dots(16.0, art), Vec4::ONE);
-    ui.text(&world.party.purse.to_string(), line + Vec2::new(36.0, 0.0) * k, 18.0 * k, rgba(CREAM, 1.0), Align::Left);
+    ui.text(&world.party.purse.to_string(), line + Vec2::new(36.0, 0.0) * k, 18.0 * k, rgba(INK, 1.0), Align::Left);
     let quest = match &floor.boss {
         _ if let Some(goal) = sim::castle::goal(world) => goal,
         _ if floor.key.is_some() => "열쇠를 찾자",
@@ -505,8 +507,8 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, k: f32) {
         Some(_) => "출구로 가자",
         None => floor.place.name(),
     };
-    ui.text(quest, line + Vec2::new(180.0, 0.0) * k, 18.0 * k, rgba(CREAM, 1.0), Align::Center);
-    ui.text(&clock(world.time()), at + Vec2::new(358.0, 74.0) * k, 18.0 * k, rgba(CREAM, 0.8), Align::Right);
+    ui.text(quest, line + Vec2::new(194.0, 0.0) * k, 18.0 * k, rgba(INK, 1.0), Align::Center);
+    ui.text(&clock(world.time()), at + Vec2::new(358.0, 74.0) * k, 18.0 * k, rgba(INK, 0.92), Align::Right);
 }
 
 /// 보스의 이름, 체력, 약점.
@@ -642,8 +644,8 @@ fn card(ui: &mut Ui, name: &str, about: &str, call: &str, good: bool, at: Vec2, 
     let at = at + Vec2::new((size.x - wide.x) / 2.0, size.y - wide.y - 20.0 * k);
     ui.frame(Skin::Paper, at, wide, 2.0 * k, Vec4::ONE);
     ui.text(name, at + Vec2::new(28.0, 22.0) * k, 24.0 * k, rgba(INK, 1.0), Align::Left);
-    ui.text(about, at + Vec2::new(28.0, 58.0) * k, 18.0 * k, rgba(INK, 0.8), Align::Left);
-    ui.text(call, at + Vec2::new(432.0, 24.0) * k, 20.0 * k, rgba(if good { 0x2f9e44 } else { 0xd9303c }, 1.0), Align::Right);
+    ui.text(about, at + Vec2::new(28.0, 58.0) * k, 18.0 * k, rgba(INK, 0.92), Align::Left);
+    ui.text(call, at + Vec2::new(432.0, 24.0) * k, 20.0 * k, rgba(if good { 0x1c7030 } else { 0xb3202c }, 1.0), Align::Right);
 }
 
 pub(crate) struct Buttons {
@@ -726,10 +728,10 @@ fn menu(ui: &mut Ui, world: &World, devices: [Option<Device>; 2], settings: &Set
         ui.frame(Skin::Paper, at, size, 3.0 * k, Vec4::ONE);
         portrait(ui, face(WEAPONS[hero.weapon].bubble.element, i, if hero.points > 0 { Mood::Happy } else { Mood::Calm } as usize), None, at + Vec2::new(38.0, 38.0) * k, 80.0 * k, 2.0 * k);
         ui.text(&format!("{}P  레벨 {}", i + 1, world.party.level), at + Vec2::new(142.0, 30.0) * k, 28.0 * k, rgba(INK, 1.0), Align::Left);
-        ui.text(&format!("성장 점수 {}", hero.points), at + Vec2::new(142.0, 66.0) * k, 20.0 * k, rgba(0xb07600, 1.0), Align::Left);
+        ui.text(&format!("성장 점수 {}", hero.points), at + Vec2::new(142.0, 66.0) * k, 20.0 * k, rgba(RUST, 1.0), Align::Left);
         let weapon = &WEAPONS[hero.weapon];
         let about = format!("{}: {}", weapon.name, weapon.about);
-        ui.text(&about, at + Vec2::new(142.0, 97.0) * k, 16.0 * k, rgba(INK, 0.8), Align::Left);
+        ui.text(&about, at + Vec2::new(142.0, 97.0) * k, 16.0 * k, rgba(INK, 0.92), Align::Left);
         for (n, &choice) in world.rows().iter().enumerate() {
             let at = at + Vec2::new(36.0, 142.0 + n as f32 * step) * k;
             let (icon, name, value) = row(world, settings, i, choice);
@@ -756,7 +758,7 @@ fn menu(ui: &mut Ui, world: &World, devices: [Option<Device>; 2], settings: &Set
             Choice::Home => "층을 그만두고 다른 층을 고른다",
             Choice::Quit => "지금까지 한 일을 저장하고 끝낸다",
         };
-        ui.text(about, at + Vec2::new(270.0, 562.0) * k, 17.0 * k, rgba(0x9a4b12, 1.0), Align::Center);
+        ui.text(about, at + Vec2::new(270.0, 562.0) * k, 17.0 * k, rgba(RUST, 1.0), Align::Center);
         let b = buttons(devices[i]);
         let leave = match devices[i] {
             _ if i == 0 => "",
@@ -767,7 +769,7 @@ fn menu(ui: &mut Ui, world: &World, devices: [Option<Device>; 2], settings: &Set
             None => "연결이 끊겼다. 패드 A나 키보드 점프를 누르면 이어서 한다".to_owned(),
             _ => format!("위아래: 고르기   {}: 누르기   {}: 닫기{leave}", b.jump, b.menu),
         };
-        ui.text(&help, at + Vec2::new(270.0, 590.0) * k, 16.0 * k, rgba(INK, 0.75), Align::Center);
+        ui.text(&help, at + Vec2::new(270.0, 590.0) * k, 16.0 * k, rgba(INK, 0.92), Align::Center);
     }
 }
 
@@ -806,7 +808,7 @@ fn credits(ui: &mut Ui, world: &World, seconds: f32, k: f32) {
         ("Kenney", 24.0, CREAM),
         ("", 24.0, CREAM),
         ("글꼴", 22.0, GOLD),
-        ("나눔스퀘어라운드", 24.0, CREAM),
+        ("Hahmlet", 24.0, CREAM),
         ("", 24.0, CREAM),
         ("그리고", 22.0, GOLD),
         ("이 게임을 끝까지 놀아 준 두 사람을 위해", 24.0, CREAM),
@@ -848,7 +850,7 @@ fn banner(ui: &mut Ui, world: &World, players: &[usize], devices: [Option<Device
     let at = middle - Vec2::new(size.x / 2.0, size.y);
     ui.frame(Skin::Paper, at, size, 3.0 * k, Vec4::ONE);
     title(ui, &text, at + Vec2::new(280.0, -22.0) * k, 32.0 * k, 440.0 * k, k);
-    ui.text(&about, at + Vec2::new(280.0, 66.0) * k, 22.0 * k, rgba(INK, 0.8), Align::Center);
+    ui.text(&about, at + Vec2::new(280.0, 66.0) * k, 22.0 * k, rgba(INK, 0.92), Align::Center);
 }
 
 #[cfg(test)]

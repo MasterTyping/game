@@ -11,9 +11,10 @@ use sim::level::{Ball as Orb, Block, Bramble, Enemy, EnemyKind, Hook, Lesson, Le
 use sim::{DT, FLIP_TICKS, Player, RADIUS, STOMP_HIT, STOMP_TICKS, World};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::{Device, clock, crystal, dressing, forms, fx, garden, heart, rooms};
+use crate::{Device, clock, crystal, dressing, forms, fx, garden, heart, queen, rooms};
 use crate::anim::{Animator, Cast, FILM, FILM_RISE, RING};
 use crate::forms::{Body, Form};
+use crate::puppet::{Puppet, Stage, Troupe};
 use crate::render::{BUBBLE, CLIFF, CRYSTAL, ENERGY, GLOW, GRASS, Instance, PILLAR, PLAIN, RUNE, SKY, SPRITE, STONE, TERRAIN, WOOD};
 use crate::shapes::Shape::{self, *};
 
@@ -629,7 +630,7 @@ fn gate_dust(out: &mut Vec<Instance>, world: &World) {
 }
 
 /// 움직이는 톱니와 보스가 만든 위험한 것.
-fn dangers(out: &mut Vec<Instance>, world: &World, floor: &Floor, t: f32, time: f32) {
+fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&Troupe, &Puppet), world: &World, floor: &Floor, t: f32, time: f32) {
     rooms::drops(out, &floor.drops, world.tick, t, time);
     for m in floor.movers.iter().filter(|m| m.group.is_some_and(|g| world.level.group_on(g, world.tick))) {
         let b = &world.level.blocks[m.block];
@@ -688,31 +689,34 @@ fn dangers(out: &mut Vec<Instance>, world: &World, floor: &Floor, t: f32, time: 
     for prop in &floor.props {
         let at = prop.prev_pos.lerp(prop.pos, t);
         shadow(out, world, at, prop.size * 1.6);
-        made(out, prop, at, time, middle);
+        if prop.kind == PropKind::Double {
+            queen::double(&mut Stage { out, bones }, troupe, floor.boss.as_ref(), prop, at, time);
+        } else {
+            made(out, prop, at, time, middle);
+        }
     }
     // 진 뒤에도 할 말이 남아 있으면 서 있다. 원소 도둑은 출구까지 함께하고, 거기서는 공주 곁에 그린다.
     let staying = floor.place == Place::Heart && world.finished.is_none() || world.talk.as_ref().is_some_and(|t| matches!(t.scene, Scene::Won(_)));
     if let Some(boss) = floor.boss.as_ref().filter(|b| b.hp > 0.0 || staying) {
-        shadow(out, world, boss.pos, boss.radius * 1.6);
         let at = boss.prev_pos.lerp(boss.pos, t);
-        if boss.kind == Place::Garden && boss.hp > 0.0 {
-            garden::omen(out, boss, at, time);
+        // 속임수에서는 그림자의 크기로 진짜가 드러나지 않게 가짜(크기 1.2)와 같게 그리고, 사라진 도둑은 그림자도 없다.
+        let wide = match (boss.kind, boss.act) {
+            (Place::Crystal, sim::crystal::act::TRICK) => 1.2,
+            (Place::Heart, sim::heart::act::BLINK) if (16..sim::heart::act::SWAP).contains(&(boss.ticks % sim::heart::act::FLIT)) && boss.dazed == 0 => 0.0,
+            _ => boss.radius,
+        };
+        if wide > 0.0 {
+            shadow(out, world, at, wide * 1.6);
         }
+        // 여왕의 표시는 몸 밑에, 나머지는 위에 그린다.
         match boss.kind {
-            Place::Garden | Place::Hub | Place::Rooms | Place::Shop => garden::boss(out, boss, at, time),
-            Place::Clock => {
-                clock::boss(out, boss, at, time);
-                clock::omen(out, boss, at, time);
-            }
-            Place::Crystal => {
-                crystal::omen(out, boss, at, time);
-                crystal::boss(out, boss, at, time);
-            }
-            Place::Heart => {
-                heart::boss(out, boss, at, time);
-                heart::omen(out, boss, at, time);
-            }
+            Place::Garden if boss.hp > 0.0 => garden::omen(out, boss, at, time),
+            Place::Clock => clock::omen(out, boss, at, time),
+            Place::Crystal => crystal::omen(out, boss, at, time),
+            Place::Heart => heart::omen(out, boss, at, time),
+            _ => {}
         }
+        puppet.draw(troupe, &mut Stage { out, bones }, boss, t, time);
         if boss.guard && boss.hp > 0.0 {
             // 지키는 동안 도는 두 겹의 고리
             for (n, tilt) in [0.35_f32, -0.35].into_iter().enumerate() {
@@ -901,7 +905,7 @@ fn prize_sign(out: &mut Vec<Instance>, world: &World, floor: &Floor, t: f32) {
 }
 
 /// 안뜰에 놀러 온 친구들. 싸울 때보다 작게 그린다. 모리는 상점과 함께 그린다.
-fn friends(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
+fn friends(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, troupe: &Troupe, world: &World, floor: &Floor, time: f32) {
     for folk in &floor.folks {
         let first = out.len();
         // 체력이 없는 보스는 화내지 않고 쇠 왕관도 쓰지 않는다.
@@ -909,17 +913,17 @@ fn friends(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
         match folk.who {
             Speaker::Boss(Place::Garden) => {
                 let b = calm(Place::Garden, 1.8);
-                garden::boss(out, &b, b.pos, time);
+                troupe.still(&mut Stage { out, bones }, &b, b.pos, time);
             }
             Speaker::Boss(Place::Clock) => {
                 let b = calm(Place::Clock, 1.4);
-                clock::boss(out, &b, b.pos, time);
+                troupe.still(&mut Stage { out, bones }, &b, b.pos, time);
             }
             Speaker::Boss(Place::Crystal) => {
                 let b = calm(Place::Crystal, 1.7);
-                crystal::boss(out, &b, b.pos, time);
+                troupe.still(&mut Stage { out, bones }, &b, b.pos, time);
             }
-            Speaker::Boss(_) => heart::friend(out, folk.pos + Vec3::Y * 2.2, 0.85, time),
+            Speaker::Boss(_) => heart::friend(&mut Stage { out, bones }, troupe, folk.pos + Vec3::Y * 2.2, 0.85, time),
             Speaker::Princess => heart::freed(out, folk.pos, time),
             _ => continue,
         }
@@ -1133,6 +1137,7 @@ pub fn actors(
     casts: &[Cast; 2],
     animators: &[Animator; 2],
     forms: &[Form; 2],
+    (troupe, puppet): (&Troupe, &Puppet),
     held: Option<(u32, u32)>,
 ) -> (Vec<Instance>, Vec<Mat4>) {
     let mut out = vec![];
@@ -1156,10 +1161,10 @@ pub fn actors(
     puzzles(&mut out, world, t);
     if let Some(floor) = &world.level.floor {
         treasures(&mut out, world, floor, time);
-        friends(&mut out, world, floor, time);
+        friends(&mut out, &mut bones, troupe, world, floor, time);
         gate_dust(&mut out, world);
         prize_sign(&mut out, world, floor, t);
-        dangers(&mut out, world, floor, t, time);
+        dangers(&mut out, &mut bones, (troupe, puppet), world, floor, t, time);
         passages(&mut out, world, floor, time);
         nets(&mut out, world, floor, time);
         match floor.place {
