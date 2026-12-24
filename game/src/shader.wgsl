@@ -781,6 +781,9 @@ fn hero_light(in: Varying, lit: vec3f, normal: vec3f, view: vec3f) -> vec3f {
     if (element != 0u) {
         let rim = select(ramp(element, 0.62) * 0.75, srgb(255.0, 184.0, 72.0) * 1.1, element == EARTH);
         color += rim * pow(edge, 2.6);
+    } else {
+        // 검은 옷이 어두운 돌벽과 소품에 묻히지 않게 윤곽을 달빛처럼 두른다.
+        color += vec3f(0.55, 0.68, 0.80) * 0.6 * pow(edge, 2.2);
     }
     if (element == FIRE) {
         // 옷 솔기를 따라 달아오른 금이 간다.
@@ -1018,7 +1021,9 @@ fn fs_light(in: Varying) -> @location(0) vec4f {
     let seed = f32(in.form >> 8u & 255u) / 256.0;
     let part = progress(in.form);
     // 눈이 경고의 빛기둥을 지날 때 화면이 온통 물들지 않게 한다.
-    let strength = in.color.a * smoothstep(0.5, 4.0, distance(in.world, scene.eye.xyz));
+    // 바람기둥은 굵고 하얘서 더 멀리서부터 비운다.
+    let gale = in.material == PILLAR && kind == 1u;
+    let strength = in.color.a * smoothstep(0.5, select(4.0, 9.0, gale), distance(in.world, scene.eye.xyz));
     let view = normalize(in.world - scene.eye.xyz);
     let p = in.local;
     if (in.material == SPRITE) {
