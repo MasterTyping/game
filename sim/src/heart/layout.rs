@@ -5,7 +5,7 @@
 use glam::{Quat, Vec2, Vec3};
 
 use super::{drum, isles};
-use crate::camera::{BEHIND, FALL as DIVE, FOLLOW, FRONT, ORBIT, Pose, Shot, TILTED, View, Way};
+use crate::camera::{BEHIND, FALL as DIVE, FOLLOW, ORBIT, Pose, Shot, TILTED, View, Way};
 use crate::castle::{Blade, DEPTH, DOOR_HEIGHT, Drop, HEDGE, Place, WALL_HEIGHT, Wind};
 use crate::level::{Block, EnemyKind, Gate, Hook, Level, Look, Switch, SwitchKind};
 use crate::rooms::{bell, slide};
@@ -227,7 +227,7 @@ fn court(l: &mut Level) {
     l.wall(v(56.0, 5.2, 17.5), v(61.0, 8.0, 22.5), Look::Prop);
     l.mover(v(69.5, 5.2, 16.0), v(82.5, 9.0, 11.0), Vec2::splat(4.0), 9.0, 0.0);
     // 먹구름 문. 씨앗 둘을 키우면 숨은 다락에 오른다.
-    doorway(l, COURT + 22.0, DEEP, 0.0, 10.0, Look::Prop);
+    doorway(l, COURT + 22.0, DEEP, 0.0, 10.0, Look::Unseen);
     sealed(l, COURT + 22.0, 0.0, 0.0, Element::Wind);
     l.wall(v(9.6, LOFT - 0.6, north), v(15.4, LOFT, -3.8), Look::Prop);
     seed(l, v(4.8, 1.35, -4.8));
@@ -270,6 +270,8 @@ fn court(l: &mut Level) {
     l.floor_mut().camps.extend([v(4.0, 0.0, -3.0), v(51.0, 0.0, 3.0), v(84.0, TERRACE, -5.5)]);
     // 카메라가 등 뒤로 물러설 서쪽 끝은 울타리로만 보인다.
     l.lower(v(-0.5, 1.0, 0.0), HEDGE);
+    // 첫 문을 지날 때 북쪽 벽이 화면의 절반을 메우지 않게 한다.
+    l.lower(v(22.0, 2.0, -5.0), 2.4);
     // 탑 조각 앞에서 북쪽으로 돌아 뛰어오르고, 조각을 밟으면 서쪽으로 돌아 테라스 끝의 문까지 간다.
     let terrace = View::along(&[v(108.0, 0.0, -4.5), v(29.5, 0.0, -4.5), v(29.5, 0.0, -8.0)]);
     l.zone(v(90.0, 4.0, north), v(109.0, SKY, -1.4), terrace);
@@ -864,8 +866,8 @@ fn way(l: &mut Level) {
     let (low, high) = (|x: f32| v(x, -20.0, north), |x: f32| v(x, SKY, south));
     l.lower(v(-0.5, 1.0, 0.0), HEDGE);
     let dash = View::Chase { way: Way::Line(Vec3::X), shot: Shot { lens: 68.0, ..BEHIND } };
-    // 공은 멈춰 서서 고르므로 여기서 돌아선다. 폭풍을 등지고 화면 쪽으로 굴러 온다.
-    l.zone(low(107.0), high(186.0), View::Chase { way: Way::Line(Vec3::NEG_X), shot: Shot { back: 11.0, up: 6.0, ..FRONT } });
+    // 공을 타는 동안은 조금 높은 데서 공 너머를 본다. 뒤의 들보를 지난 다음에 올라간다. 뒤쫓는 것은 없고, 뛰어넘을 틈이 앞에 있다.
+    l.zone(low(125.0), high(186.0), View::Chase { way: Way::Line(Vec3::X), shot: Shot { back: 11.0, up: 6.5, aim: 0.0, lens: 68.0, ..BEHIND } });
     // 폭풍을 건너고 무너진 탑을 차고 오르는 동안만 옆에서 본다.
     // 지붕에서 지붕으로 뛰어내리는 동안은 높이 떠서, 등 뒤의 지붕이 사람을 가리지 않고 내려설 곳이 보인다.
     l.zone(low(264.0), v(298.0, 3.5, south), View::Chase { way: Way::Line(Vec3::X), shot: Shot { up: 2.4, ..BEHIND } });

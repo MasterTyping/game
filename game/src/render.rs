@@ -1,6 +1,7 @@
 //! 기본 도형을 여러 개씩 한꺼번에 그리는 렌더러.
 
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -88,11 +89,11 @@ const MAX_ASPECT: f32 = 2.2;
 const DIVIDER: f32 = 6.0;
 /// 화면과 그림자마다 보이는 것을 따로 담으므로, 방에 놓인 것보다 여러 배로 잡는다.
 const MAX_INSTANCES: usize = 131072;
-/// 이보다 작은 것(반지름 m)은 해에서 볼 때 이 거리(m) 너머에서 그림자를 만들지 않는다.
-const SHADOW_SMALL: f32 = 0.6;
-const SHADOW_NEAR: f32 = 30.0;
-/// 반지름이 거리의 이 비율보다 작은 소품과 풀꽃은 그리지 않는다. 세로 1080픽셀에서 지름 8픽셀쯤이다.
+/// 반지름이 바라보는 곳까지 거리의 이 비율보다 작은 것은 그림자를 만들지 않는다. 0.6m면 30m까지다.
+const SHADOW_SPECK: f32 = 0.02;
+/// 반지름이 거리의 이 비율보다 작거나 지름이 이 픽셀보다 작은 소품과 풀꽃은 그리지 않는다.
 const SPECK: f32 = 0.004;
+const SPECK_PIXELS: f32 = 8.0;
 pub const MAX_BONES: usize = 2048;
 // shortcut: 넘치는 화면 요소는 그리지 않는다, 글자가 잘리면 버퍼를 늘린다
 const MAX_QUADS: usize = 8192;
@@ -225,7 +226,8 @@ pub struct Renderer {
     /// 마지막은 작은 화면의 것이다.
     views: [View; 3],
     vertices: Buffer,
-    /// 도형마다 `vertices`에서 차지하는 범위.
+    indices: Buffer,
+    /// 도형마다 `indices`에서 차지하는 범위.
     shapes: Vec<Range<u32>>,
     /// 도형마다 감싼 공의 가운데와 반지름.
     spheres: Vec<Vec4>,
@@ -295,8 +297,11 @@ impl Renderer {
         };
         let Meshes { vertices: mesh, ranges: shapes, mut textures } = shapes::build();
         let spheres = shapes.iter().map(|r| sphere(&mesh[r.start as usize..r.end as usize])).collect();
+        let (mesh, order) = weld(&mesh, &shapes);
         let vertices = buffer(size_of_val(&mesh[..]), BufferUsages::VERTEX);
         queue.write_buffer(&vertices, 0, bytemuck::cast_slice(&mesh));
+        let indices = buffer(size_of_val(&order[..]), BufferUsages::INDEX);
+        queue.write_buffer(&indices, 0, bytemuck::cast_slice(&order));
         let instances = buffer(size_of::<Instance>() * MAX_INSTANCES, BufferUsages::VERTEX);
         let bones = buffer(size_of::<Mat4>() * MAX_BONES, BufferUsages::STORAGE);
         textures.extend(RELIEFS.map(|bytes| image::load_from_memory(bytes).expect("텍스처를 읽을 수 없습니다").into_rgba8()));
@@ -409,6 +414,7 @@ impl Renderer {
             art,
             views,
             vertices,
+            indices,
             shapes,
             spheres,
             instances,
@@ -574,7 +580,7 @@ impl Renderer {
             .map(|&(_, (pose, (_, size)))| {
                 let lens = view_proj(pose, size);
                 // 좁은 렌즈에서는 먼 것도 크게 보인다.
-                let speck = SPECK * half(pose.lens) / half(LENS);
+                let speck = (SPECK / half(LENS)).max(SPECK_PIXELS / size.y) * half(pose.lens);
                 // 안내판의 글자는 작은 도형을 모은 것이라 획이 빠지면 안 된다.
                 let small = |i: &Instance| i.shape >= Shape::OakTree as u32 || i.shape == Shape::Bush as u32 || i.shape == Shape::Flower as u32;
                 let large = |i: &Instance, at: Vec3, reach: f32| !small(i) || reach > at.distance(pose.eye) * speck;
@@ -588,7 +594,7 @@ impl Renderer {
                     // 빈 그림자 지도는 모두 햇빛이다.
                     return vec![];
                 }
-                let casts = |i: &Instance, at: Vec3, reach: f32| !matches!(i.material, SKY | GLOW | FLAME | ENERGY) && (reach > SHADOW_SMALL || at.distance(pose.target) < SHADOW_NEAR);
+                let casts = |i: &Instance, at: Vec3, reach: f32| !matches!(i.material, SKY | GLOW | FLAME | ENERGY) && reach > at.distance(pose.target) * SHADOW_SPECK;
                 pick(&mut seen, (instances, &around), 0..solid, sun_view(sun, shadow_size, pose), casts)
             })
             .collect();
@@ -709,8 +715,9 @@ impl Renderer {
     fn draw_shapes(&self, pass: &mut RenderPass, draws: &[Draw]) {
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.set_vertex_buffer(1, self.instances.slice(..));
+        pass.set_index_buffer(self.indices.slice(..), IndexFormat::Uint32);
         for (shape, range) in draws {
-            pass.draw(self.shapes[*shape as usize].clone(), range.clone());
+            pass.draw_indexed(self.shapes[*shape as usize].clone(), 0, range.clone());
         }
     }
 }
@@ -735,6 +742,21 @@ fn pick(seen: &mut Vec<Instance>, (instances, around): (&[Instance], &[Vec4]), r
         seen.push(*i);
     }
     draws
+}
+
+/// 도형 안에서 똑같은 정점을 하나로 모은다. 모으지 않으면 세모마다 꼭짓점 셋을 모두 새로 셈한다. 순서는 `ranges`가 그대로 맞는다.
+fn weld(mesh: &[Vertex], ranges: &[Range<u32>]) -> (Vec<Vertex>, Vec<u32>) {
+    let (mut kept, mut order) = (vec![], Vec::with_capacity(mesh.len()));
+    for range in ranges {
+        let mut seen = HashMap::new();
+        for v in &mesh[range.start as usize..range.end as usize] {
+            order.push(*seen.entry(bytemuck::cast::<_, [u8; size_of::<Vertex>()]>(*v)).or_insert_with(|| {
+                kept.push(*v);
+                kept.len() as u32 - 1
+            }));
+        }
+    }
+    (kept, order)
 }
 
 /// 점들을 감싼 공.
@@ -1111,6 +1133,16 @@ mod tests {
                 (old, lens) = (part, now);
             }
         }
+    }
+
+    /// 모은 정점을 다시 펼치면 처음의 모형이고, 꼭짓점을 셈하는 횟수는 크게 준다.
+    #[test]
+    fn welding_keeps_every_shape() {
+        let Meshes { vertices, ranges, .. } = shapes::build();
+        let (kept, order) = weld(&vertices, &ranges);
+        assert!(ranges.windows(2).all(|r| r[0].end == r[1].start) && ranges[0].start == 0, "순서와 범위가 어긋난다");
+        assert!(vertices.iter().zip(&order).all(|(v, &n)| bytemuck::bytes_of(v) == bytemuck::bytes_of(&kept[n as usize])));
+        assert!(order.len() == vertices.len() && kept.len() * 2 < vertices.len(), "{} {}", kept.len(), vertices.len());
     }
 
     /// 화면 밖의 것만 빠지고, 남은 것은 차례를 지키며 같은 도형끼리 이어진다.

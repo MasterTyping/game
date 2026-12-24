@@ -529,11 +529,15 @@ fn pendulum(l: &mut Level) {
     for (lesson, player, x) in [(Lesson::Hook, 0, 75.0), (Lesson::Launch, 1, 75.0), (Lesson::Throw, 0, 162.8), (Lesson::Glide, 1, 162.8)] {
         l.signs.push(Sign { lesson, player, pos: v(x, 7.0, player as f32 * 5.4 - 2.7), across: Vec3::Z });
     }
+    // 끝의 문을 지날 때 벽과 문틀이 화면을 메우지 않게 한다.
+    l.lower(v(188.5, 2.0, -4.0), 5.2);
+    l.lower(v(188.5, 12.0, 0.0), 5.2);
     entry(l, PENDULUM, 7.0);
     // 승강기 탑은 올려다보고, 구덩이는 물러나 발판이 다 보이게 한다. 나머지는 바로 뒤에서 간다.
     l.zone(v(-1.0, -20.0, -30.0), v(19.0, 11.0, 30.0), east(Shot { back: 7.5, up: 3.0, aim: 3.0, ..CLIMB }));
-    // 상자를 옮기는 사람은 뒤에서, 바람을 탄 새는 내릴 난간이 보이게 위에서 본다.
-    l.zone(v(155.0, 6.0, -30.0), v(187.0, 60.0, 30.0), east(TILTED));
+    // 상자를 옮기는 사람은 뒤에서, 바람을 탄 새는 내릴 난간이 보이게 위에서 본다. 북쪽 벽이 화면의 왼쪽을 가리지 않게 남쪽으로 비켜선다.
+    let aside = Way::Line(Vec3::new(1.0, 0.0, -0.4).normalize());
+    l.zone(v(155.0, 6.0, -30.0), v(187.0, 60.0, 30.0), View::Chase { way: aside, shot: TILTED });
     l.zone(v(65.0, -20.0, -30.0), v(90.0, 60.0, 30.0), east(Shot { up: 7.0, ..FOLLOW }));
     // 큰 추의 방은 높고 멀리서 건너편과 팔이 다 보이게 한다.
     // 구덩이의 마지막 고리가 화면을 가리지 않게, 틈의 끝에 설 때까지는 바짝 붙는다.
