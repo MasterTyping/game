@@ -521,7 +521,10 @@ pub(crate) fn machines(a: &mut Arena) {
         }
         for p in a.props.iter_mut().filter(|p| p.kind == PropKind::Gear && p.flung.is_none()) {
             if p.ticks == REV {
-                (p.vel, p.life) = (p.vel.normalize_or(Vec3::X) * FACE_ROLL, REV + (TRACK / FACE_ROLL / DT) as u32);
+                // 겨누지 않고 놓은 것은 옛 무대에서처럼 맞은편으로 구른다.
+                let aimed = p.vel != Vec3::ZERO;
+                let (dir, speed, far) = if aimed { (p.vel.normalize(), FACE_ROLL, TRACK) } else { (Vec3::X * (center.x - p.pos.x).signum(), ROLL, (center.x - p.pos.x).abs() * 2.0) };
+                (p.vel, p.life) = (dir * speed, REV + (far / speed / DT) as u32);
             }
             let ground = stage.land(p.pos, 0.0).y + p.size;
             if !waits(p) && (!stage.holds(p.pos, 0.0) || ground > p.pos.y + 0.5) {

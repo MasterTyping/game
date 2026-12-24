@@ -274,7 +274,8 @@ pub(crate) fn bud(a: &mut Arena, n: u32) {
 
 /// 큰 비는 떨어진 자리에 기둥으로 남는다.
 pub(crate) fn land(a: &mut Arena) {
-    a.land(PropKind::Pillar, 4, PILLAR_LIFE);
+    // 넓은 무도회장에는 하나 더 선다.
+    a.land(PropKind::Pillar, if a.stage.hall { 4 } else { 3 }, PILLAR_LIFE);
 }
 
 /// 비틀거리면 부린 재주가 모두 꺼지고 바닥으로 내려온다. 정신이 들면 하던 공격을 그만두고 사라진다.
