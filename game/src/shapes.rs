@@ -222,6 +222,41 @@ pub enum Shape {
     Ruin,
     Spire,
     Arcade,
+    // 태엽 탑의 건축과 기계. 제 크기로 나누어 담았으므로 쓸 때 곱한다. 크기는 `assets/dressing/clockwork.py`에 있다.
+    ClockDial,
+    DialMinute,
+    DialHour,
+    CogArched,
+    CogFine,
+    LongCase,
+    CaseBob,
+    RackBar,
+    RackHead,
+    Wainscot,
+    CopperDuct,
+    DuctEnd,
+    CopperTank,
+    CableSag,
+    ApronPost,
+    ApronArcade,
+    ApronWheels,
+    JoistEnd,
+    BrassNosing,
+    InlaidNote,
+    InlaidClef,
+    Parquet,
+    WovenRug,
+    DrumShaft,
+    DrumBand,
+    DrumPin,
+    DrumBracket,
+    BeltFrame,
+    GreatBell,
+    BellFrame,
+    SlopeRail,
+    RailPost,
+    SwingRod,
+    SwingAxle,
 }
 
 const ALL: [Shape; 8] = [Shape::Box, Shape::Ball, Shape::Cylinder, Shape::Cone, Shape::Ring, Shape::Rock, Shape::Dab, Shape::Plate];
@@ -409,6 +444,43 @@ const GOTHIC: [(Shape, &str); 25] = [
     (Shape::Arcade, "Arcade"),
 ];
 
+const CLOCKWORK: [(Shape, &str); 34] = [
+    (Shape::ClockDial, "ClockDial"),
+    (Shape::DialMinute, "DialMinute"),
+    (Shape::DialHour, "DialHour"),
+    (Shape::CogArched, "CogArched"),
+    (Shape::CogFine, "CogFine"),
+    (Shape::LongCase, "LongCase"),
+    (Shape::CaseBob, "CaseBob"),
+    (Shape::RackBar, "RackBar"),
+    (Shape::RackHead, "RackHead"),
+    (Shape::Wainscot, "Wainscot"),
+    (Shape::CopperDuct, "CopperDuct"),
+    (Shape::DuctEnd, "DuctEnd"),
+    (Shape::CopperTank, "CopperTank"),
+    (Shape::CableSag, "CableSag"),
+    (Shape::ApronPost, "ApronPost"),
+    (Shape::ApronArcade, "ApronArcade"),
+    (Shape::ApronWheels, "ApronWheels"),
+    (Shape::JoistEnd, "JoistEnd"),
+    (Shape::BrassNosing, "BrassNosing"),
+    (Shape::InlaidNote, "InlaidNote"),
+    (Shape::InlaidClef, "InlaidClef"),
+    (Shape::Parquet, "Parquet"),
+    (Shape::WovenRug, "WovenRug"),
+    (Shape::DrumShaft, "DrumShaft"),
+    (Shape::DrumBand, "DrumBand"),
+    (Shape::DrumPin, "DrumPin"),
+    (Shape::DrumBracket, "DrumBracket"),
+    (Shape::BeltFrame, "BeltFrame"),
+    (Shape::GreatBell, "GreatBell"),
+    (Shape::BellFrame, "BellFrame"),
+    (Shape::SlopeRail, "SlopeRail"),
+    (Shape::RailPost, "RailPost"),
+    (Shape::SwingRod, "SwingRod"),
+    (Shape::SwingAxle, "SwingAxle"),
+];
+
 pub fn build() -> Meshes {
     let mut vertices = vec![];
     let mut ranges: Vec<_> = ALL
@@ -467,6 +539,7 @@ pub fn build() -> Meshes {
         ranges.extend(load(&mut vertices, &mut textures, glb, parts));
     }
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/gothic.glb"), &GOTHIC));
+    ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/dressing/clockwork.glb"), &CLOCKWORK));
     Meshes { vertices, ranges, textures }
 }
 
@@ -601,9 +674,9 @@ mod tests {
     #[test]
     fn shapes_fit_the_unit_box_and_face_outward() {
         let Meshes { vertices, ranges, textures } = build();
-        assert_eq!(ranges.len(), Shape::Arcade as usize + 1);
+        assert_eq!(ranges.len(), Shape::SwingAxle as usize + 1);
         assert!(vertices.iter().all(|v| (v.layer as usize) < textures.len()));
-        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).chain(GOTHIC).enumerate() {
+        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).chain(GOTHIC).chain(CLOCKWORK).enumerate() {
             assert_eq!(shape as usize, ALL.len() + i);
             let part = &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize];
             assert!(!part.is_empty() && part.len() % 3 == 0);
