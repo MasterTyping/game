@@ -6,6 +6,7 @@
 | `fab/one.glb`, `fab/two.glb` | [Free Chibi Dragons](https://www.fab.com/listings/7bdfe683-38e6-4e7d-8af3-4307d5b8c9f7) | LapaModels | CC BY, AI 생성. |
 | `ari_base.blend`, `ari.glb` | [Long-Haired Princess - Image to 3D - SupaVoxel](https://sketchfab.com/3d-models/long-haired-princess-image-to-3d-supavoxel-120bc5b0a87a4fb285c1d42cefd24a69) | inessato93 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), AI 생성. 삼각형을 줄이고 머리를 무지개로 물들였으며, 뼈대와 눈꺼풀과 입속과 장신구를 더했다(`ari_base.py`, `ari.py`) |
 | `jekkak.glb`의 관절 비율 | [Long-Haired Princess - Image to 3D - SupaVoxel](https://sketchfab.com/3d-models/long-haired-princess-image-to-3d-supavoxel-120bc5b0a87a4fb285c1d42cefd24a69) | inessato93 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), AI 생성. 관절의 자리만 재어 옮겼고 면과 텍스처는 쓰지 않았다 |
+| `golem_base.npz`, `golem.glb` | [Crystal-Infused Stone Golem](https://sketchfab.com/3d-models/crystal-infused-stone-golem-ca795bdcfa91463ebc8948b6a7acba6a) | Pigcraft | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). 가시와 손가락을 걷어 내 줄이고(`golem_base.py`), 수정 덩어리로 갈라 머리와 팔을 바꾸고 뿔, 핵, 결정, 색, 뼈대를 더했다(`golem.py`) |
 | `fab/cat.glb`, `fab/one.glb`의 꼬리 | [Free cat](https://www.fab.com/listings/cd7afb1b-ae96-4c99-bd4f-9f9af1528471) | LapaModels | CC BY, AI 생성 |
 | `fab/bird.glb` | [Yellow Canary](https://www.fab.com/listings/6f93aa0a-f450-440f-897a-9389d05c34d5) | Kilutica 3d | Fab 스탠다드 (Personal) |
 | `fab/one.glb`, `fab/two.glb`의 동작 9개 | [Universal Animation Library](https://opengameart.org/content/universal-animation-library), [2](https://opengameart.org/content/universal-animation-library-2) | Quaternius | CC0 |
@@ -18,4 +19,4 @@
 ## 글꼴과 머그샷
 
 - `fonts/Hahmlet-Bold.ttf`: [Hahmlet](https://github.com/hyper-type/hahmlet), © 2020 The Hahmlet Project Authors, SIL OFL 1.1(`fonts/LICENSE.txt`). Google Fonts의 가변 글꼴에서 굵기 700만 뽑고, 글자 높이가 예전 글꼴과 같도록 줄의 위아래 높이를 0.85와 -0.255로 고쳤다.
-- `portraits/*.png`: 이 PC의 이미지 생성 모델로 그리고 표정과 원소 장식을 스크립트로 더했다. 모델은 WAI-NSFW-illustrious-SDXL v14, 화풍 견본은 h94의 IP-Adapter Plus(SDXL)로 넣었다. 견본은 사용자가 준 웹툰 그림 세 장이며 게임에는 들어 있지 않다. 모델의 이용 조건과 견본 그림의 권리는 확인하지 않았으므로 출시 전에 확인한다. 공주 네 장과 아리 네 장도 같은 모델로 그린 한 밑그림에 무지개 머리, 눈, 관, 꽃, 망토 깃과 톱니바퀴 브로치를 덧칠하고 모델로 다시 다듬은 것이며, 이때는 1P와 2P 초상화도 화풍 견본으로 썼다.
+- `portraits/*.png`: 이 PC의 이미지 생성 모델로 그리고 표정과 원소 장식을 스크립트로 더했다. 모델은 WAI-NSFW-illustrious-SDXL v14, 화풍 견본은 h94의 IP-Adapter Plus(SDXL)로 넣었다. 견본은 사용자가 준 웹툰 그림 세 장이며 게임에는 들어 있지 않다. 모델의 이용 조건과 견본 그림의 권리는 확인하지 않았으므로 출시 전에 확인한다. 공주 네 장과 아리 네 장도 같은 모델로 그린 한 밑그림에 무지개 머리, 눈, 관, 꽃, 망토 깃과 톱니바퀴 브로치를 덧칠하고 모델로 다시 다듬은 것이며, 이때는 1P와 2P 초상화도 화풍 견본으로 썼다. 반짝 네 장은 생성 모델을 쓰지 않고 `golem.glb`를 찍어 먹선과 눈꺼풀을 그렸다.

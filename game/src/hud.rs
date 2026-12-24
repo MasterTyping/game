@@ -37,7 +37,7 @@ pub const PICTURES: [&[u8]; 84] = faces!(
     "keeper" "keeper_happy" "keeper_sad" "keeper_angry"
     "palang" "palang_happy" "palang_sad" "palang_angry"
     "jekkak" "jekkak_happy" "jekkak_sad" "jekkak_angry"
-    "queen" "queen_happy" "queen_sad" "queen_angry"
+    "golem" "golem_happy" "golem_sad" "golem_angry"
     "cloud" "cloud_happy" "cloud_sad" "cloud_angry"
     "ari" "ari_happy" "ari_sad" "ari_angry"
 );
@@ -49,7 +49,7 @@ const PRINCESS: usize = 56;
 const KEEPER: usize = 60;
 const PALANG: usize = 64;
 const JEKKAK: usize = 68;
-const QUEEN: usize = 72;
+const GOLEM: usize = 72;
 const CLOUD: usize = 76;
 /// 수정 왕관과 톱니바퀴 달린 보라 망토를 걸친 공주. 눈의 자리는 `PRINCESS`와 같다.
 const ARI: usize = 80;
@@ -96,8 +96,9 @@ fn eyes(picture: usize) -> ([f32; 4], f32) {
         PRINCESS..KEEPER | ARI.. => ([0.416, 0.533, 0.646, 0.578], 0.208),
         KEEPER..PALANG => ([0.376, 0.311, 0.617, 0.298], 0.23),
         PALANG..JEKKAK => ([0.433, 0.6, 0.642, 0.603], 0.45),
-        JEKKAK..QUEEN => ([0.388, 0.505, 0.56, 0.505], 0.2),
-        QUEEN..CLOUD => ([0.371, 0.598, 0.607, 0.586], 0.18),
+        JEKKAK..GOLEM => ([0.388, 0.505, 0.56, 0.505], 0.2),
+        // 외눈이라 두 번째 눈은 빈 눈구멍의 끝에 둔다.
+        GOLEM..CLOUD => ([0.49, 0.645, 0.385, 0.645], 0.6),
         _ => ([0.361, 0.542, 0.674, 0.545], 0.31),
     }
 }
@@ -671,7 +672,7 @@ fn person(world: &World, worn: [Option<Element>; 2], who: Speaker, mood: usize) 
         Speaker::Princess => ("아리 공주", (PRINCESS + mood, 0xa8dcff)),
         Speaker::Boss(Place::Garden) => ("팔랑", (PALANG + mood, forms::color(Some(Element::Wind)))),
         Speaker::Boss(Place::Clock) => ("째깍", (JEKKAK + mood, forms::color(Some(Element::Fire)))),
-        Speaker::Boss(Place::Crystal) => ("반짝", (QUEEN + mood, forms::color(Some(Element::Water)))),
+        Speaker::Boss(Place::Crystal) => ("반짝", (GOLEM + mood, forms::color(Some(Element::Water)))),
         Speaker::Boss(Place::Throne) => ("무지개 공주 아리", (ARI + mood, 0xc9a4f0)),
         // 이기기 전에는 두건 속을 보여 주지 않는다.
         Speaker::Boss(_) if world.level.floor.as_ref().and_then(|f| f.boss.as_ref()).is_some_and(|b| b.kind == Place::Heart && b.hp > 0.0) => ("원소 도둑", (SHADOW + mood, 0x8f86c8)),

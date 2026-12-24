@@ -37,6 +37,8 @@ pub const EYES: u32 = 5;
 pub const FAR: u32 = 1;
 /// `PLAIN`의 `Instance::form`: 제 빛을 조금 내는 동전과 팻말.
 pub const LUCENT: u32 = 6;
+/// CRYSTAL의 `form`. 면의 빛깔을 살리고, 빛의 띠가 움직이는 몸에 붙어 다닌다.
+pub const FACET: u32 = 2;
 /// `PLAIN`의 `Instance::form`: 안내판. 지나온 것은 눈에 가까워지면 통째로 사라진다.
 pub const BOARD: u32 = 7;
 /// 눈에 가까워지면 윗면과 빛나는 속까지 통째로 사라지는 저장 등불.

@@ -11,14 +11,14 @@ use sim::level::{Ball as Orb, Block, Bramble, Enemy, Hook, Lesson, Level, Look, 
 use sim::{DT, FLIP_TICKS, Player, RADIUS, STOMP_HIT, STOMP_TICKS, World};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::{Device, clock, crystal, devices, dressing, forms, fx, garden, heart, queen, rooms, throne};
+use crate::{Device, clock, crystal, devices, dressing, forms, fx, garden, golem, heart, rooms, throne};
 use crate::fx::{Bulk, Style};
 use crate::anim::{Animator, Cast, FILM, FILM_RISE, RING};
 use crate::critters::Critters;
 use crate::forms::{Body, Form};
 use crate::puppet::{Puppet, Stage, Troupe};
 use crate::outside;
-use crate::render::{BLAZE, BOARD, BUBBLE, CRYSTAL, ENERGY, GLOW, GRASS, Instance, LUCENT, PILLAR, PLAIN, RUNE, SKY, Sky, SPRITE, STONE, TERRAIN, WHOLE};
+use crate::render::{BLAZE, BOARD, BUBBLE, CRYSTAL, ENERGY, FACET, GLOW, GRASS, Instance, LUCENT, PILLAR, PLAIN, RUNE, SKY, Sky, SPRITE, STONE, TERRAIN, WHOLE};
 use crate::shapes::Shape::{self, *};
 
 pub(crate) const WHITE: u32 = 0xfff8ea;
@@ -63,7 +63,8 @@ impl<'a> Rig<'a> {
 }
 
 pub(crate) fn instance(shape: Shape, at: Vec3, rot: Quat, size: Vec3, color: Vec4, material: u32) -> Instance {
-    Instance { model: Mat4::from_scale_rotation_translation(size, rot, at), color, material, shape: shape as u32, bones: 0, form: 0 }
+    let form = if material == CRYSTAL && matches!(shape, Splinter | GoldSplinter) { FACET } else { 0 };
+    Instance { model: Mat4::from_scale_rotation_translation(size, rot, at), color, material, shape: shape as u32, bones: 0, form }
 }
 
 fn facing(dir: Vec3) -> Quat {
@@ -673,7 +674,7 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
         // 아리는 지금 든 물건의 주인이 쓰던 것을 던진다.
         (Place::Garden, _) | (Place::Throne, 0) => Danger::Leaf,
         (Place::Clock, _) | (Place::Heart | Place::Throne, 1) => Danger::Cog,
-        (Place::Crystal, _) | (Place::Throne, 2) => Danger::Petal,
+        (Place::Crystal, _) | (Place::Throne, 2) => Danger::Shard,
         (Place::Throne, _) => Danger::Note,
         (Place::Heart, 2..) => Danger::Tear,
         _ => Danger::Wind,
@@ -683,7 +684,8 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
         Danger::Tear => 0x6fd0f0,
         Danger::Leaf => theme(Place::Garden).cloths[1],
         Danger::Cog if floor.place == Place::Throne => theme(Place::Clock).cloths[1],
-        Danger::Petal => theme(Place::Crystal).cloths[1],
+        // 골렘의 핵과 같은 금빛이다.
+        Danger::Shard => golem::GOLD,
         _ => theme(floor.place).cloths[1],
     };
     let [west, east] = floor.span(floor.visited.len() - 1);
@@ -717,6 +719,7 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
             HazardKind::Ring => wave(out, h, at, look, color),
             // 빛줄기는 `fx::hazard`가 그린다.
             HazardKind::Beam if h.way.y > 0.0 => crystal::spear(out, h, at),
+            HazardKind::Beam if look == Danger::Shard => crystal::ray(out, h, at, time),
             HazardKind::Beam => {}
             HazardKind::Wave => swell(out, h, at, look, color),
             HazardKind::Twister => garden::twister(out, h, at, time),
@@ -734,7 +737,7 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
         let at = prop.prev_pos.lerp(prop.pos, t);
         shadow(out, world, at, prop.size * 1.6);
         if prop.kind == PropKind::Double {
-            queen::double(&mut Stage { out, bones }, troupe, floor.boss.as_ref(), prop, at, time);
+            golem::double(&mut Stage { out, bones }, troupe, floor.boss.as_ref(), prop, at, time);
         } else {
             made(out, prop, at, time, middle);
         }
@@ -784,7 +787,7 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
 enum Danger {
     Leaf,
     Cog,
-    Petal,
+    Shard,
     Wind,
     Tear,
     Note,
@@ -835,13 +838,15 @@ fn orb(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, look: Danger, color: u32, 
             rig.turned(Gear, Vec3::ZERO, spin, Vec3::new(h.size, h.size, 0.9), hex(color));
             fx::missile(rig.out, Style::Of(Element::Fire), at, h.vel, h.size * 0.95, (seed, 0.8));
         }
-        Danger::Petal => {
-            rig.material = PLAIN;
-            for i in 0..5 {
-                let turn = spin * Quat::from_rotation_z(i as f32 * TAU / 5.0) * Quat::from_rotation_x(0.5);
-                rig.turned(Petal, turn * Vec3::Y * wide * 0.35, turn, Vec3::splat(wide * 0.75), hex(if i % 2 == 0 { color } else { 0xffa6d8 }));
+        Danger::Shard => {
+            // 금빛을 머금은 핵 둘레로 푸른 조각이 사방으로 돋아 구른다.
+            rig.material = CRYSTAL;
+            let roll = spin * Quat::from_rotation_x(time * 5.0);
+            rig.turned(GoldSplinter, Vec3::ZERO, roll, Vec3::new(wide * 0.5, wide * 0.9, wide * 0.5), Vec3::ONE);
+            for i in 0..6 {
+                let turn = roll * Quat::from_rotation_y(i as f32 * 2.4) * Quat::from_rotation_z(0.5 + i as f32 * 0.42);
+                rig.turned(Splinter, turn * Vec3::Y * wide * 0.36, turn, Vec3::new(0.34, 0.8, 0.34) * wide * (0.8 + random(i) * 0.35), Vec3::ONE);
             }
-            fx::missile(rig.out, Style::Tint(hex(color)), at, h.vel, h.size, (seed, 1.0));
         }
         Danger::Wind => fx::missile(rig.out, Style::Tint(hex(color)), at, h.vel, h.size * 1.05, (seed, 0.0)),
         Danger::Tear => fx::missile(rig.out, Style::Of(Element::Water), at, h.vel, h.size, (seed, 0.0)),
@@ -868,11 +873,13 @@ fn debris(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, look: Danger, color: u3
             rig.turned(Gear, Vec3::ZERO, turn, Vec3::new(h.size, h.size, 3.0), hex(color));
             rig.turned(Cylinder, Vec3::ZERO, turn * Quat::from_rotation_x(FRAC_PI_2), Vec3::new(wide * 0.4, wide * 0.5, wide * 0.4), hex(0x5b5561));
         }
-        Danger::Petal => {
+        Danger::Shard => {
             rig.material = CRYSTAL;
-            for i in 0..3 {
-                let turn = Quat::from_rotation_y(i as f32 * TAU / 3.0) * Quat::from_rotation_x(if i == 0 { 0.0 } else { 0.35 });
-                rig.turned(Rock, turn * Vec3::Y * 0.3, turn, Vec3::new(wide * 0.5, wide * 1.2, wide * 0.5), hex([color, 0xffa6d8][i % 2]));
+            for i in 0..5 {
+                // 뾰족한 쪽을 아래로 두고 떨어지는 수정 무더기
+                let turn = Quat::from_rotation_y(i as f32 * TAU / 4.0) * Quat::from_rotation_x(if i == 4 { 0.0 } else { 0.32 });
+                let long = wide * if i == 4 { 1.7 } else { 1.0 + random(i) * 0.4 };
+                rig.turned(Splinter, turn * Vec3::Y * long * 0.3, turn, Vec3::new(wide * 0.48, long, wide * 0.48), Vec3::ONE);
             }
         }
         Danger::Wind | Danger::Note => fx::missile(rig.out, Style::Tint(hex(color)), at, Vec3::NEG_Y, h.size, (0, 0.0)),
@@ -903,7 +910,11 @@ fn wave(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, look: Danger, color: u32)
         // 이웃한 조각이 빈틈없이 맞물리는 상자. 휜 정도는 `part`로 알린다.
         let wide = RING_WIDTH * 2.6;
         let slice = 2.0 * (h.size + wide / 2.0) * (PI / count as f32).tan();
-        fx::bulk(out, (Bulk::Surge, look.style(color)), spot + Vec3::Y * (SURGE / 2.0 + 0.03), turn, Vec3::new(wide, SURGE, slice), 1.0, (0, h.size / 32.0));
+        if look == Danger::Shard {
+            fx::lane(out, spot - turn * Vec3::X * RING_WIDTH, turn * Vec3::X, (RING_WIDTH * 2.0, slice / 2.0), (hex(color), 0.8), 1.0);
+        } else {
+            fx::bulk(out, (Bulk::Surge, look.style(color)), spot + Vec3::Y * (SURGE / 2.0 + 0.03), turn, Vec3::new(wide, SURGE, slice), 1.0, (0, h.size / 32.0));
+        }
         let mut rig = Rig::new(out, spot, turn);
         match look {
             Danger::Leaf => {
@@ -911,7 +922,7 @@ fn wave(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, look: Danger, color: u32)
                 let lean = Quat::from_rotation_z(-h.size * 2.4 - i as f32) * Quat::from_rotation_x(if odd { 0.5 } else { -0.5 });
                 rig.turned(Petal, Vec3::Y * (0.4 + 0.25 * (h.size * 2.0 + i as f32 * 1.7).sin()), lean, Vec3::splat(0.6), hex(if odd { 0xf2b632 } else { 0x7fc94a }));
             }
-            Danger::Petal => shards(&mut rig, Vec3::ZERO, i, color),
+            Danger::Shard => shards(&mut rig, Vec3::ZERO, i),
             _ => {}
         }
     }
@@ -926,15 +937,15 @@ fn blaze(out: &mut Vec<Instance>, spot: Vec3, turn: Quat, long: f32, i: u32) {
     }
 }
 
-/// 물결을 따라 솟는 수정 한 무더기. 앞(+x)으로 쏠린다.
-fn shards(rig: &mut Rig, at: Vec3, seed: u32, color: u32) {
+/// 물결을 따라 솟는 수정 한 무더기. 앞(+x)으로 쏠리고, 앞줄은 이제 막 돋는다.
+fn shards(rig: &mut Rig, at: Vec3, seed: u32) {
     rig.material = CRYSTAL;
-    for n in 0..2 {
+    for n in 0..3 {
         let luck = |k: u32| random(seed * 7 + n * 3 + k + 5200);
         let lean = Quat::from_rotation_x((luck(0) - 0.5) * 0.9) * Quat::from_rotation_z(-0.25 - 0.4 * luck(1));
-        let tall = 0.55 + 0.55 * luck(2);
-        let foot = at + Vec3::new((luck(3) - 0.5) * 0.5, 0.0, (n as f32 - 0.5) * 0.36);
-        rig.turned(Rock, foot + lean * Vec3::Y * tall * 0.4, lean, Vec3::new(0.32, tall, 0.32), hex(if (seed + n) % 3 == 0 { 0xffa6d8 } else { color }));
+        let tall = [1.25, 0.95, 0.5][n as usize] * (0.75 + 0.4 * luck(2));
+        let foot = at + Vec3::new(n as f32 * 0.28 - 0.32 + (luck(3) - 0.5) * 0.12, 0.0, (luck(4) - 0.5) * 0.5);
+        rig.turned(if (seed + n) % 5 == 0 { GoldSplinter } else { Splinter }, foot + lean * Vec3::Y * tall * 0.4, lean, Vec3::new(0.4, tall * 1.15, 0.4), Vec3::ONE);
     }
 }
 
@@ -943,12 +954,15 @@ fn swell(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, look: Danger, color: u32
     let long = h.way.length() * 2.0;
     // 앞(+x)이 나아가는 쪽이다.
     let ahead = Quat::from_rotation_y((-h.vel.z).atan2(h.vel.x));
-    fx::bulk(out, (Bulk::Surge, look.style(color)), at + Vec3::Y * (SURGE / 2.0 + 0.03), ahead, Vec3::new(RING_WIDTH * 2.6, SURGE, long), 1.0, (0, 0.0));
-    if look == Danger::Petal {
+    if look != Danger::Shard {
+        fx::bulk(out, (Bulk::Surge, look.style(color)), at + Vec3::Y * (SURGE / 2.0 + 0.03), ahead, Vec3::new(RING_WIDTH * 2.6, SURGE, long), 1.0, (0, 0.0));
+    } else {
+        // 골렘의 물결은 바닥을 뚫고 줄지어 솟는 결정이다. 바닥의 금빛 띠가 맞는 폭이다.
+        fx::lane(out, at - ahead * Vec3::X * RING_WIDTH, ahead * Vec3::X, (RING_WIDTH * 2.0, long / 2.0), (hex(color), 0.9), 1.0);
         let mut rig = Rig::new(out, at, ahead);
-        let count = (long / 0.8).ceil().max(1.0);
+        let count = (long / 0.5).ceil().max(1.0);
         for i in 0..count as u32 {
-            shards(&mut rig, Vec3::Z * ((i as f32 + 0.5) / count - 0.5) * long, i, color);
+            shards(&mut rig, Vec3::Z * ((i as f32 + 0.5) / count - 0.5) * long, i);
         }
     }
 }
@@ -1027,7 +1041,7 @@ fn prize_sign(out: &mut Vec<Instance>, world: &World, floor: &Floor, t: f32) {
 fn friends(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, troupe: &Troupe, world: &World, floor: &Floor, time: f32) {
     for folk in &floor.folks {
         let first = out.len();
-        // 체력이 없는 보스는 화내지 않고 쇠 왕관도 쓰지 않는다.
+        // 체력이 없는 보스는 화내지 않고, 반짝은 금빛 뿔도 없다.
         let calm = |place, height: f32| Boss { facing: Vec3::Z, ..Boss::new(place, folk.pos + Vec3::Y * height, 1.0, 0.0) };
         match folk.who {
             Speaker::Boss(Place::Garden) => {
