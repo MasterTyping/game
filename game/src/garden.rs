@@ -268,10 +268,8 @@ pub fn hub(out: &mut Vec<Instance>, level: &Level) {
         rig.material = PLAIN;
         rig.turned(Cylinder, foot + Vec3::Y * size * 0.4, Quat::IDENTITY, Vec3::new(size * 0.14, size * 0.8, size * 0.14), hex(0x7a4f36));
         rig.material = GRASS;
-        for (dx, y, wide) in [(0.0, 1.05, 0.8), (-0.3, 0.85, 0.6), (0.32, 0.88, 0.62)] {
-            let color = [0x5fae45, 0x9a6a3a, 0x4f9e3c][x as usize % 3];
-            rig.turned(Bush, foot + Vec3::new(dx, y, 0.0) * size, Quat::from_rotation_y(x + dx), Vec3::splat(wide * size) * Vec3::new(1.0, 1.0, 0.7), hex(color));
-        }
+        let color = [0x5fae45, 0x9a6a3a, 0x4f9e3c][x as usize % 3];
+        rig.turned(Bush, foot + Vec3::Y * 1.05 * size, Quat::from_rotation_y(x), Vec3::splat(0.8 * size) * Vec3::new(1.0, 1.0, 0.7), hex(color));
     }
     rig.material = GRASS;
     for i in 0..64 {

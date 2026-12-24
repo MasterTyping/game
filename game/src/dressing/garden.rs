@@ -221,7 +221,6 @@ fn forest(out: &mut Vec<Instance>, place: Place) {
     let mut trees: Vec<(Vec3, f32, Instance)> = vec![];
     for i in crowns {
         let (at, wide) = (i.model.w_axis.truncate(), size(&i)[0]);
-        // 안뜰의 나무는 뭉치 셋이 한 그루다.
         if trees.iter().all(|t| t.0.distance(at) > t.1 * 0.45) {
             trees.push((at, wide, i));
         }

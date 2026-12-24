@@ -27,6 +27,7 @@ IVY = (0x35552C, 0x42632F, 0x2B4829, 0x4F6E33)
 BARK = (0x5C4632, 0x67503A, 0x51402F, 0x6F583E)
 CRAG = (0x5E646E, 0x6A6F76, 0x535A66, 0x767A7C)
 LINEN = (0xB9AC90, 0xAEA186)
+CANVAS = (0xA98755,)
 WINE = (0x7A2F2C, 0x702A2A)
 STRAW = (0xA98A48, 0xB89A55, 0x957A40)
 BRASS = (0xA9823A, 0x9A7533)
@@ -353,16 +354,18 @@ def sail(m):
         m.add(cube(1.62, 0.06, 0.06, 0), TIMBER, (0.62, y, 0.03), shade=1.5)
     for x in (-0.16, 0.62, 1.40):
         m.add(cube(0.055, 4.25, 0.05, 0), TIMBER, (x, 1.35, 0.0), shade=1.35)
-    points, columns, rows = [], 6, 16
-    for j in range(rows + 1):
-        for i in range(columns + 1):
-            u, y = i / columns, 1.5 + 3.95 * j / rows
-            tear = 0.24 * max(0, noise.noise((y * 2.1, 3.0, 0))) + 0.12 * max(0, noise.noise((y * 6, 9, 0)))
-            points.append((0.0 + u * (1.36 - tear), y, 0.09 + 0.10 * math.sin(u * math.pi) * abs(math.sin((y - 1.4) / 0.52 * math.pi / 2)) + 0.02))
-    n = columns + 1
-    # 삭아서 뚫린 자리
-    faces = [(j * n + i, j * n + i + 1, (j + 1) * n + i + 1, (j + 1) * n + i) for j in range(rows) for i in range(columns) if (j, i) not in {(4, 3), (4, 4), (5, 4), (11, 1), (12, 1), (12, 2)}]
-    m.add(bent(points, faces), LINEN, shade=1.05)
+    # 띠마다 따로 삭아 끝이 너덜너덜하다. 칸마다 바람을 안고 살에서 눌린다. 회색이면 쇠로 보인다.
+    for left, right, low, high in ((-0.14, 0.60, 1.45, 5.5), (0.64, 1.38, 1.45, 3.75), (0.64, 1.38, 4.75, 5.5)):
+        columns, rows = 7, max(5, round((high - low) / 0.13))
+        rags = [random.uniform(-0.05, 0.32) for _ in range(columns + 1)]
+        points = []
+        for j in range(rows + 1):
+            for i in range(columns + 1):
+                u, v = i / columns, j / rows
+                y = low + (high - low) * v + (rags[i] * (1 - v) ** 6 if low > 4 else -rags[i] * v ** 8)
+                points.append((left + (right - left) * u, y, 0.055 + 0.09 * math.sin(u * math.pi) * abs(math.sin((y - 1.43) / 0.52 * math.pi))))
+        n = columns + 1
+        m.add(bent(points, [(j * n + i, j * n + i + 1, (j + 1) * n + i + 1, (j + 1) * n + i) for j in range(rows) for i in range(columns)]), CANVAS, shade=random.uniform(0.92, 1.05))
 
 
 def mill_tower(m):
