@@ -462,6 +462,7 @@
 - 층의 벽: 시작 화면의 성과 같은 황토빛 벽돌(`BRICK`)이고, 심장만 보랏빛이 돈다. 돌바닥은 판석(`STONE`)이다. 하늘은 안뜰, 정원, 태엽 탑, 수정 온실에서 폭풍 치는 저녁과 먼 산과 구름바다이고, 심장과 옥좌는 보랏빛이다.
 - 고딕 건축: `game/assets/gothic.py`가 창, 장미창, 버팀벽, 다발기둥, 벽감, 까치발, 벽등을 조각해 `gothic.glb`에 담고, `game/src/dressing/gothic.rs`가 화면에 보이는 높은 벽을 칸칸이 나누어 세운다. 문, 안내판, 발판은 비켜 가고 부딪힘은 없다. 벽등은 뒤의 벽에 불빛을 드리운다. 창과 불빛의 빛깔은 층마다 다르다.
 - 화면 틀: Kenney의 UI 팩(CC0)을 `game/assets/skin.py`가 양피지에 어울리는 색으로 고쳐 `skin.png`를 만든다(양피지 자체는 `game/src/ui.wgsl`의 `parchment`가 그린다). 층마다 함께 쓰는 문틀, 안내판, 저장 등불, 동전 같은 3D 가구는 `props.py`가 성의 돌과 쇠와 참나무로 만들어 `props.glb`에 담는다. 머그샷은 이미지 생성 모델로 그린 한국 웹툰 풍의 그림이다(`CREDITS.md`).
+- 태엽 탑의 기계와 붙박이: `game/assets/dressing/clockwork.py`가 시계판, 톱니, 괘종시계, 난간, 관, 종을 조각해 `clockwork.glb`에 담고, `game/src/clock.rs`와 `game/src/dressing/clock.rs`가 놓는다. 텍스처는 없다.
 - 화면 확인: `cargo run -- --demo --shot=300,900`은 창 없이 그 틱의 화면을 그림 파일로 저장한다. `--place=Clock`처럼 붙이면 그 층에서 시작한다(`Hub`, `Garden`, `Clock`, `Crystal`, `Heart`, `Throne`). `--boss=2`를 함께 붙이면 그 층 보스의 2단계 직전에서 시작하고 저장하지 않는다(`--boss`는 1단계, 원소 도둑의 마무리는 `--boss=4`). `--rooms`는 정원의 새 방만 따로 열고 저장하지 않는다. `--wand=6`을 붙이면 모든 대롱을 가지고 그 번호의 대롱을 든 채 시작해 옷이 바뀌는 연출을 볼 수 있다.
 - `game/assets/fab/`에는 Fab에서 받은 에셋이 들어 있다. 원본을 재배포할 수 없으므로 저장소를 공개하지 않는다.
 
