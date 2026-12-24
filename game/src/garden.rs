@@ -112,6 +112,13 @@ pub fn shop(out: &mut Vec<Instance>) {
     for i in 0..10 {
         rig.part(Box, [1.0 + i as f32 * 2.0, 0.02, -1.25], [2.0, 0.06, 11.4], [0xc98f4e, 0xbd8245][i % 2]);
     }
+    // 들보가 가로지른 천장과, 남쪽 울타리를 덮은 문지방
+    rig.part(Box, [10.0, 10.9, -4.0], [22.0, 0.3, 8.0], 0x5a3c26);
+    for x in [0.6, 5.3, 10.0, 14.7, 19.4] {
+        rig.part(Box, [x, 10.4, -4.0], [0.6, 0.8, 8.0], 0x7a5232);
+    }
+    rig.part(Box, [10.0, 9.9, -6.7], [20.0, 0.7, 0.6], 0x7a5232);
+    rig.part(Box, [10.0, 0.0, 5.0], [22.1, 1.7, 1.1], 0x7a5232);
     rig.material = PLAIN;
     for (n, wide) in [6.4, 5.4, 4.2, 2.6].into_iter().enumerate() {
         rig.part(Cylinder, [11.0, 0.06 + n as f32 * 0.015, 1.0], [wide * 1.6, 0.02, wide], [0x8a3f5c, 0xf2b632, 0xb0506e, 0xffe6c2][n]);

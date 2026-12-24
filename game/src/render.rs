@@ -33,10 +33,12 @@ pub const CLEAR: u32 = 4;
 pub const EYES: u32 = 5;
 /// `PLAIN`의 `Instance::form`: 안내판. 지나온 것은 눈에 가까워지면 통째로 사라진다.
 pub const BOARD: u32 = 6;
+/// `BRICK`의 `Instance::form`: 방 바깥의 축대와 먼 성. 색으로 벽돌과 바위와 지붕과 불 켜진 창을 가린다.
+pub const FAR: u32 = 1;
 /// 시작 화면의 성을 그린 판. `GLOW`와 함께 쓴다.
 pub const PLATE: u32 = 4;
 /// `PLAIN`의 `Instance::form`: 제 빛을 조금 내는 동전과 팻말.
-pub const LUCENT: u32 = 5;
+pub const LUCENT: u32 = 7;
 pub const CRYSTAL: u32 = 5;
 pub const WOOD: u32 = 6;
 pub const STONE: u32 = 7;
@@ -93,13 +95,14 @@ pub const MAX_BONES: usize = 2048;
 const MAX_QUADS: usize = 8192;
 /// 화면 요소로 쓰는 그림의 한 변(픽셀).
 const PICTURE_SIZE: u32 = 384;
-/// 풀, 절벽, 돌, 나무, 벽돌의 굴곡. 셰이더의 텍스처 번호와 순서가 같아야 한다.
-const RELIEFS: [&[u8]; 5] = [
+/// 풀, 절벽, 돌, 나무, 벽돌의 굴곡과 하늘의 구름. 셰이더의 텍스처 번호와 순서가 같아야 하고, 구름은 맨 끝이다.
+const RELIEFS: [&[u8]; 6] = [
     include_bytes!("../assets/textures/grass_relief.jpg"),
     include_bytes!("../assets/textures/cliff_relief.jpg"),
     include_bytes!("../assets/textures/stone_relief.jpg"),
     include_bytes!("../assets/textures/wood_relief.jpg"),
     include_bytes!("../assets/textures/brick_relief.jpg"),
+    include_bytes!("../assets/textures/clouds.png"),
 ];
 /// 틀과 아이콘. 그림 묶음의 맨 앞에 넣는다.
 const SKIN: &[u8] = include_bytes!("../assets/skin.png");
@@ -132,7 +135,7 @@ struct Scene {
     sun_view_proj: Mat4,
     /// w는 시각(초).
     eye: Vec4,
-    /// w는 횃불의 수. 0이면 낮이다.
+    /// w는 `Sky`의 번호.
     sun: Vec4,
     /// 이 화면의 왼쪽 위와 크기(픽셀).
     rect: Vec4,
@@ -142,6 +145,19 @@ struct Scene {
 
 /// 왼쪽 위와 크기(픽셀).
 pub type Rect = (Vec2, Vec2);
+
+/// 방 바깥의 날씨. 값은 셰이더의 `scene.sun.w`이고, 하늘과 안개와 구름바다가 함께 바뀐다.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Sky {
+    /// 시작 화면의 폭풍 치는 밤
+    Night = 1,
+    /// 달이 뜬 푸른 저녁
+    Evening = 0,
+    /// 심장의 보랏빛 폭풍
+    Violet = -1,
+    /// 옥좌의 새벽
+    Dawn = -2,
+}
 
 /// 한 번에 그릴 것.
 pub struct Frame {
@@ -158,8 +174,8 @@ pub struct Frame {
     pub ui: Vec<Quad>,
     /// 시각(초).
     pub time: f32,
-    /// 시작 화면의 폭풍 치는 밤인지.
-    pub night: bool,
+    /// 방 바깥의 날씨.
+    pub sky: Sky,
 }
 
 /// 분할 화면 하나가 쓰는 것.
@@ -501,8 +517,21 @@ impl Renderer {
         image::RgbaImage::from_raw(width, height, pixels).expect("그림 크기가 맞지 않습니다")
     }
 
+    /// 확인용. 창 없이 `times`번 그리고, 명령을 보내서 GPU가 다 그릴 때까지 걸린 시간(ms)의 가운데 값을 돌려준다.
+    pub fn bench(&self, frame: &Frame, times: usize) -> f32 {
+        let screen = target(&self.device, self.config.width, self.config.height, 1, self.config.format, TextureUsages::RENDER_ATTACHMENT);
+        let mut took: Vec<f32> = (0..times).map(|_| {
+            let start = std::time::Instant::now();
+            self.queue.submit([self.render(&screen, frame).finish()]);
+            self.device.poll(PollType::wait_indefinitely()).expect("GPU가 응답하지 않습니다");
+            start.elapsed().as_secs_f32() * 1000.0
+        }).collect();
+        took.sort_by(f32::total_cmp);
+        took[times / 2]
+    }
+
     fn render(&self, screen: &TextureView, frame: &Frame) -> CommandEncoder {
-        let Frame { views, inset, heroes, instances, bones, ui, time, night } = frame;
+        let Frame { views, inset, heroes, instances, bones, ui, time, sky } = frame;
         self.queue.write_buffer(&self.bones, 0, bytemuck::cast_slice(&bones[..bones.len().min(MAX_BONES)]));
         // 3D 장면은 설정에 따라 창보다 작게 그린 뒤 `post`에서 늘린다.
         let inner = inner(&self.config, self.graphics);
@@ -511,7 +540,7 @@ impl Renderer {
         let mut shots: Vec<_> = self.views.iter().zip(views.iter().map(|&(view, rect)| (view, shrunk(rect)))).collect();
         let main = shots.len();
         shots.extend(inset.map(|(view, rect)| (&self.views[2], (view, shrunk(rect)))));
-        let sun = if *night { NIGHT } else { SUN }.normalize();
+        let sun = if *sky == Sky::Night { NIGHT } else { SUN }.normalize();
         let shadow_size = SHADOWS[self.graphics.shadow as usize];
         for (n, &(View { scene: buffer, .. }, (pose, (at, size)))) in shots.iter().enumerate() {
             // 나눠 볼 때는 제 사람만, 함께 보면 둘 다다.
@@ -520,7 +549,7 @@ impl Renderer {
                 view_proj: view_proj(pose, size),
                 sun_view_proj: sun_view(sun, shadow_size, pose),
                 eye: pose.eye.extend(*time),
-                sun: sun.extend(f32::from(u8::from(*night))),
+                sun: sun.extend(*sky as i32 as f32),
                 rect: Vec4::new(at.x, at.y, size.x, size.y),
                 heroes: std::array::from_fn(own),
             };

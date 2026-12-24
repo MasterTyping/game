@@ -16,7 +16,8 @@ use crate::anim::{Animator, Cast, FILM, FILM_RISE, RING};
 use crate::critters::Critters;
 use crate::forms::{Body, Form};
 use crate::puppet::{Puppet, Stage, Troupe};
-use crate::render::{BOARD, BUBBLE, CLIFF, CRYSTAL, ENERGY, GLOW, GRASS, Instance, LUCENT, PILLAR, PLAIN, RUNE, SKY, SPRITE, STONE, TERRAIN, WOOD};
+use crate::outside;
+use crate::render::{BOARD, BUBBLE, CRYSTAL, ENERGY, GLOW, GRASS, Instance, LUCENT, PILLAR, PLAIN, RUNE, SKY, Sky, SPRITE, STONE, TERRAIN, WOOD};
 use crate::shapes::Shape::{self, *};
 
 pub(crate) const WHITE: u32 = 0xfff8ea;
@@ -139,6 +140,15 @@ fn only(out: &mut Vec<Instance>, level: &Level, room: Option<usize>) {
     out.retain(|i| i.material == SKY || (west - far..east + far).contains(&i.model.w_axis.x));
 }
 
+/// 층마다 바뀌는 방 바깥의 날씨.
+pub fn sky(level: &Level) -> Sky {
+    match level.floor.as_ref().map(|f| f.place) {
+        Some(Place::Heart) => Sky::Violet,
+        Some(Place::Throne) => Sky::Dawn,
+        _ => Sky::Evening,
+    }
+}
+
 /// 움직이지 않는 배경. 레벨이나 `room`이 바뀔 때만 만든다.
 pub fn scenery(level: &Level, room: Option<usize>) -> Vec<Instance> {
     let mut out = vec![];
@@ -149,19 +159,8 @@ pub fn scenery(level: &Level, room: Option<usize>) -> Vec<Instance> {
         random(seed)
     };
     for b in level.blocks.iter().filter(|b| matches!(b.look, Look::Floor | Look::Slope)) {
-        let mut rig = Rig { material: CLIFF, ..Rig::new(&mut out, b.center, b.rot) };
+        let mut rig = Rig::new(&mut out, b.center, b.rot);
         let length = b.half.z * 2.0;
-        // 섬처럼 보이도록 바닥 밑에 거꾸로 선 바위를 단다.
-        let roots = (length / 9.0).ceil();
-        for i in 0..roots as u32 {
-            let z = -b.half.z + length * (i as f32 + 0.5) / roots;
-            let width = b.half.x * (1.3 + next() * 0.4);
-            let drop = 3.0 + b.half.x * (0.5 + next() * 0.7);
-            let rock = Vec3::splat(0.75 + next() * 0.25);
-            let flip = Quat::from_rotation_x(PI) * Quat::from_rotation_y(next() * TAU);
-            let size = Vec3::new(width, drop, (length / roots).max(width * 0.6));
-            rig.turned(Cone, Vec3::new(0.0, -b.half.y - drop / 2.0 + 0.1, z), flip, size, rock);
-        }
         // 달리는 길을 가리지 않게 가장자리에만 심는다.
         rig.material = GRASS;
         let green = level.floor.as_ref().is_none_or(|f| theme(f.place).green);
@@ -212,17 +211,7 @@ pub fn scenery(level: &Level, room: Option<usize>) -> Vec<Instance> {
     }
     dressing::dress(&mut out, level, room);
     only(&mut out, level, room);
-    // 멀리 떠 있는 섬. 발판으로 착각하지 않게 길에서 떨어뜨리고 낮춘다.
-    for i in 0..(level.length() / 16.0) as u32 {
-        let s = i as f32 * 16.0;
-        let side = if i % 2 == 0 { -1.0 } else { 1.0 };
-        let out_way = level.dir(s).cross(Vec3::Y) * side * (30.0 + next() * 45.0);
-        islet(&mut out, level.at(s) + out_way - Vec3::Y * (4.0 + next() * 16.0), 5.0 + next() * 7.0, next() * TAU);
-        // 구름은 하늘이 그린다. 섬의 자리가 바뀌지 않게 구름이 쓰던 난수 여섯 개는 건너뛴다.
-        for _ in 0..6 {
-            next();
-        }
-    }
+    outside::surround(&mut out, level, room);
     out
 }
 
@@ -573,16 +562,19 @@ fn nets(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
         for n in 0..(count.x * count.y) as u32 {
             let cell = (Vec2::new((n % count.x as u32) as f32, (n / count.x as u32) as f32) + 0.5) * wide / count;
             let middle = Vec3::new(net.low.x + cell.x, net.top, net.low.y + cell.y);
-            if !world.players.iter().flatten().any(|p| (p.pos - middle).with_y(0.0).length() < 32.0) {
+            // 사람 곁에서만 보인다. 카메라 앞까지 채우면 잎이 화면을 가린다.
+            let far = world.players.iter().flatten().map(|p| (p.pos - middle).with_y(0.0).length()).fold(f32::INFINITY, f32::min);
+            let near = ((14.0 - far) / 6.0).min(1.0);
+            if near <= 0.0 {
                 continue;
             }
-            let mut rig = Rig { material: GLOW, ..Rig::new(out, middle, Quat::IDENTITY) };
+            let mut rig = Rig::new(out, middle, Quat::IDENTITY);
             for i in 0..7 {
                 let (a, b) = (random(n * 7 + i + 3000), random(n * 7 + i + 5000));
                 let turn = Quat::from_rotation_y(a * TAU - time * (1.2 + b));
                 let at = turn * Vec3::X * STEP * (0.1 + 0.5 * (i as f32 + b) / 7.0) + Vec3::Y * (time * 1.7 + a * TAU).sin() * 0.12;
                 let lean = turn * Quat::from_rotation_x((time * 2.3 + b * TAU).sin() * 0.5);
-                rig.turned(Ball, at, lean, Vec3::new(0.16, 0.035, 0.42), hex([0x8fd06a, 0xc9e27a, 0xf2c45a][i as usize % 3]));
+                rig.turned(Ball, at, lean, Vec3::new(0.13, 0.03, 0.34) * near, hex([0x7fae62, 0xb4c070, 0xd6a052][i as usize % 3]) * 1.5);
             }
         }
     }
@@ -1120,10 +1112,9 @@ fn hints(out: &mut Vec<Instance>, world: &World, lens: bool, time: f32) {
 fn camp(out: &mut Vec<Instance>, level: &Level) {
     let s = 25.0;
     let right = level.dir(s).cross(Vec3::Y);
-    let mut rig = Rig { material: CLIFF, ..Rig::new(out, level.at(s) + right * 16.0, facing(level.dir(s))) };
-    let size = Vec3::new(7.5, 6.0, 7.5);
-    rig.turned(Cone, Vec3::NEG_Y * 3.3, Quat::from_rotation_x(PI), size, Vec3::ONE);
-    rig.material = TERRAIN;
+    let at = level.at(s) + right * 16.0;
+    outside::belly(out, at - Vec3::Y * 0.6, Vec3::new(6.2, 5.0, 6.2));
+    let mut rig = Rig { material: TERRAIN, ..Rig::new(out, at, facing(level.dir(s))) };
     rig.turned(Cylinder, Vec3::NEG_Y * 0.4, Quat::IDENTITY, Vec3::new(8.0, 0.8, 8.0), hex(0x8ccf55));
     rig.material = PLAIN;
     let props = [
@@ -1136,22 +1127,6 @@ fn camp(out: &mut Vec<Instance>, level: &Level) {
     ];
     for (shape, [x, z], turn) in props {
         rig.turned(shape, Vec3::new(x, 0.0, z), Quat::from_rotation_y(turn), Vec3::splat(1.4), Vec3::ONE);
-    }
-}
-
-fn islet(out: &mut Vec<Instance>, at: Vec3, size: f32, turn: f32) {
-    let mut rig = Rig { material: CLIFF, ..Rig::new(out, at, Quat::from_rotation_y(turn)) };
-    let flip = Quat::from_rotation_x(PI);
-    rig.turned(Cone, Vec3::NEG_Y * size * 0.5, flip, Vec3::new(size, size, size * 0.9), Vec3::ONE);
-    rig.material = PLAIN;
-    rig.part(Cylinder, [0.0, 0.05, 0.0], [size * 1.06, 0.7, size * 0.96], 0x5f8a48);
-    for (x, z, tall) in [(-0.2, 0.1, 1.0), (0.22, -0.12, 0.75)] {
-        let tall = tall * size * 0.55;
-        let (x, z) = (x * size, z * size);
-        rig.part(Cylinder, [x, tall * 0.2, z], [tall * 0.12, tall * 0.5, tall * 0.12], 0x7a4f36);
-        for (lift, wide) in [(0.5, 0.62), (0.75, 0.5), (0.98, 0.34)] {
-            rig.part(Cone, [x, tall * lift + 0.3, z], [tall * wide, tall * 0.42, tall * wide], 0x3f8f58);
-        }
     }
 }
 
