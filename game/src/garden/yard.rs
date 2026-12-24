@@ -5,9 +5,10 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use glam::{Quat, Vec3};
 use sim::level::Level;
 
-use super::THEME;
-use crate::models::{Rig, hex, prop, random};
-use crate::render::{GLOW, GRASS, Instance, PLAIN, STONE, WOOD};
+use super::{THEME, WARM};
+use crate::dressing::gothic;
+use crate::models::{Rig, guidepost, hex, random};
+use crate::render::{GRASS, Instance, PLAIN, STONE, WOOD};
 use crate::shapes::Shape::*;
 
 /// 성의 앞면과, 단마다의 서쪽 끝, 동쪽 끝, 높이.
@@ -18,16 +19,11 @@ const DECKS: [[f32; 3]; 3] = [[5.4, 21.4, 24.0], [21.4, 66.6, 12.0], [66.6, 82.0
 pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
     let v = |x: f32, y: f32, z: f32| Vec3::new(at + x, y, z);
     for (n, [west, east, top]) in DECKS.into_iter().enumerate() {
-        let mut rig = Rig { material: STONE, ..Rig::new(out, Vec3::X * at, Quat::IDENTITY) };
-        let (middle, wide) = ((west + east) / 2.0, east - west);
-        // 단의 턱을 따라 두른 돌띠와 받침돌
-        rig.turned(Box, Vec3::new(middle, top - 0.85, FRONT + 0.08), Quat::IDENTITY, Vec3::new(wide, 0.5, 0.5), hex(THEME.trim));
-        for i in 0..(wide / 2.0) as u32 {
-            rig.turned(Box, Vec3::new(west + 1.0 + i as f32 * 2.0, top - 1.35, FRONT + 0.05), Quat::IDENTITY, Vec3::new(0.6, 0.6, 0.4), hex(THEME.trim) * 0.85);
-        }
-        for x in [west + 0.5, east - 0.5] {
-            rig.turned(Box, Vec3::new(x, top / 2.0 - 0.6, FRONT + 0.05), Quat::IDENTITY, Vec3::new(1.0, top - 1.2, 0.4), hex(THEME.trim) * 0.8);
-            vine(rig.out, Vec3::new(at + x, 0.0, FRONT + 0.3), top - 1.5, n as u32 * 97 + x as u32);
+        let wide = east - west;
+        // 서쪽 끝에는 쏘기 안내판이 걸려 있다.
+        for x in [west + 0.6, east - 0.6].into_iter().filter(|x| *x > 7.0) {
+            gothic::pillar(out, v(x, 0.0, FRONT), Quat::IDENTITY, top - 1.0, false, WARM);
+            vine(out, v(x, 0.0, FRONT + 0.3), top * 0.4, n as u32 * 97 + x as u32);
         }
         // 북쪽 끝의 뾰족한 산울타리
         for i in 0..(wide / 3.2) as u32 {
@@ -35,7 +31,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
         }
     }
     for (x, y) in [(13.4, 9.0), (13.4, 16.0), (31.0, 7.5), (50.0, 7.5), (74.3, 8.5), (74.3, 15.5), (69.5, 19.5), (79.1, 19.5)] {
-        window(out, v(x, y, FRONT));
+        gothic::window(out, v(x, y, FRONT), Quat::IDENTITY, [1.7, 3.0], WARM, Some(hex(0xe88a34)));
     }
     for (x, y, cloth) in [(9.0, 17.0, 0), (17.8, 17.0, 1), (46.0, 8.6, 3), (54.0, 8.6, 4), (69.5, 13.0, 2), (79.1, 13.0, 0)] {
         drape(out, v(x, y, FRONT + 0.1), Quat::IDENTITY, THEME.cloths[cloth]);
@@ -46,8 +42,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
     // 떠 있는 테라스와 종루를 받치는 기둥
     let mut rig = Rig { material: STONE, ..Rig::new(out, Vec3::X * at, Quat::IDENTITY) };
     for (x, foot, head) in [(83.8, 0.0, 29.0), (92.3, 3.8, 29.0), (44.6, 12.0, 30.6), (51.4, 12.0, 30.6)] {
-        rig.turned(Cylinder, Vec3::new(x, (foot + head) / 2.0, -7.6), Quat::IDENTITY, Vec3::new(0.7, head - foot, 0.7), hex(THEME.trim) * 0.85);
-        rig.turned(Box, Vec3::new(x, head - 0.3, -7.4), Quat::IDENTITY, Vec3::new(1.3, 0.6, 1.0), hex(THEME.trim));
+        gothic::pillar(rig.out, Vec3::new(at + x, foot, -8.0), Quat::IDENTITY, head, true, WARM);
     }
     // 승강기가 오르는 레일
     rig.material = WOOD;
@@ -60,7 +55,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
         }
     }
     for (x, y, turn) in [(4.4, 0.0, 0.0), (55.5, 12.0, 0.0), (28.6, 12.0, PI)] {
-        prop(out, Guidepost, v(x, y, if y > 0.0 { -7.2 } else { -1.2 }), Quat::from_rotation_y(turn), 1.3);
+        guidepost(out, v(x, y, if y > 0.0 { -7.2 } else { -1.2 }), Quat::from_rotation_y(turn), 1.3);
     }
     let ways = &level.floor.as_ref().expect("정원이다").passages;
     for (n, way) in ways.iter().take(9).enumerate().filter(|(n, _)| n % 2 == 0) {
@@ -96,33 +91,9 @@ fn crest(out: &mut Vec<Instance>, at: Vec3, room: usize) {
     }
 }
 
-fn window(out: &mut Vec<Instance>, at: Vec3) {
-    let mut rig = Rig { material: STONE, ..Rig::new(out, at, Quat::IDENTITY) };
-    rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, Vec3::new(2.0, 2.8, 0.3), hex(THEME.trim));
-    rig.turned(Cylinder, Vec3::Y * 1.4, Quat::from_rotation_x(FRAC_PI_2), Vec3::new(2.0, 0.3, 2.0), hex(THEME.trim));
-    rig.material = GLOW;
-    rig.part(Box, [0.0, 0.0, 0.1], [1.4, 2.4, 0.2], 0xffd98a);
-    rig.turned(Cylinder, Vec3::new(0.0, 1.2, 0.1), Quat::from_rotation_x(FRAC_PI_2), Vec3::new(1.4, 0.2, 1.4), hex(0xffd98a));
-    rig.material = WOOD;
-    rig.part(Box, [0.0, 0.3, 0.22], [0.12, 3.0, 0.1], 0x8a5a34);
-    rig.part(Box, [0.0, 0.2, 0.22], [1.4, 0.12, 0.1], 0x8a5a34);
-    // 창 밑의 화분
-    rig.part(Box, [0.0, -1.5, 0.35], [2.2, 0.4, 0.6], 0x8a5a34);
-    rig.material = GRASS;
-    for i in 0..4 {
-        let x = -0.75 + i as f32 * 0.5;
-        rig.part(Bush, [x, -1.2, 0.4], [0.6, 0.5, 0.5], 0x4f9e3c);
-        rig.part(Flower, [x, -1.0, 0.65], [0.34; 3], [0xff8fb0, 0xffd84a][i % 2]);
-    }
-}
-
 /// 벽에 드리운 천.
 pub(super) fn drape(out: &mut Vec<Instance>, at: Vec3, turn: Quat, cloth: u32) {
-    let mut rig = Rig::new(out, at, turn);
-    rig.part(Cylinder, [0.0, 1.5, 0.1], [0.14; 3], 0x8a5a34);
-    rig.part(Box, [0.0, 0.0, 0.05], [1.4, 3.0, 0.08], cloth);
-    rig.part(Box, [0.0, 0.2, 0.09], [0.5, 0.5, 0.08], 0xffffff);
-    rig.turned(Cone, Vec3::new(0.0, -1.9, 0.05), Quat::from_rotation_x(PI), Vec3::new(1.4, 0.8, 0.08), hex(cloth));
+    gothic::banner(out, at + Vec3::Y * 1.5 - turn * Vec3::Z * 0.1, turn, 3.8, hex(cloth) * 0.6);
 }
 
 /// 장대 끝의 세모난 깃발. 바람은 늘 동쪽으로 분다.

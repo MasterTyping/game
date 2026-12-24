@@ -32,37 +32,43 @@ pub const BLOSSOM: u32 = 3;
 pub const CLEAR: u32 = 4;
 /// `PLAIN`의 `Instance::form`: 그늘에 묻히지 않는 정령의 눈.
 pub const EYES: u32 = 5;
+/// `PLAIN`의 `Instance::form`: 제 빛을 조금 내는 동전과 팻말.
+pub const LUCENT: u32 = 6;
 /// `PLAIN`의 `Instance::form`: 안내판. 지나온 것은 눈에 가까워지면 통째로 사라진다.
-pub const BOARD: u32 = 6;
+pub const BOARD: u32 = 7;
 /// 시작 화면의 성을 그린 판. `GLOW`와 함께 쓴다.
 pub const PLATE: u32 = 4;
 pub const CRYSTAL: u32 = 5;
 pub const WOOD: u32 = 6;
 pub const STONE: u32 = 7;
 pub const CLIFF: u32 = 8;
-pub const BUBBLE: u32 = 9;
+/// 층마다 다른 색의 성벽. 윗면은 판석이다.
+pub const BRICK: u32 = 9;
+pub const BUBBLE: u32 = 10;
 /// 원소의 옷을 입는 캐릭터. `Instance::form`에 옷과 연출의 진행을 담는다.
-pub const HERO: u32 = 10;
-pub const FLAME: u32 = 11;
+pub const HERO: u32 = 11;
+pub const FLAME: u32 = 12;
 /// 이글거리는 힘. 보스의 공격처럼 닿으면 위험한 것에 쓴다.
-pub const ENERGY: u32 = 12;
+pub const ENERGY: u32 = 13;
 /// 기본 적의 몸. `Instance::form`은 `critters::Coat`가 만든다.
-pub const SPIRIT: u32 = 13;
+pub const SPIRIT: u32 = 14;
 // 여기부터는 빛이다. 깊이를 적지 않고 앞뒤 면을 모두 그린다. 색의 w는 세기다.
 /// 몸을 부풀린 껍질.
-pub const AURA: u32 = 14;
-pub const RIBBON: u32 = 15;
-pub const PILLAR: u32 = 16;
+pub const AURA: u32 = 15;
+pub const RIBBON: u32 = 16;
+pub const PILLAR: u32 = 17;
 /// 윗면에 그리는 마법진.
-pub const RUNE: u32 = 17;
+pub const RUNE: u32 = 18;
 /// 늘 카메라를 보는 작은 그림.
-pub const SPRITE: u32 = 18;
+pub const SPRITE: u32 = 19;
 /// 얇고 비치는 것. 물의 지느러미와 바람의 목도리다.
-pub const FIN: u32 = 19;
+pub const FIN: u32 = 20;
 /// 문 안의 소용돌이. 상자의 앞면(+z)에 그린다.
-pub const VORTEX: u32 = 20;
+pub const VORTEX: u32 = 21;
 /// 날아가는 것의 꼬리. 원뿔의 뾰족한 끝이 뒤다.
-pub const TRAIL: u32 = 21;
+pub const TRAIL: u32 = 22;
+/// 타오르는 불. 카메라를 보는 판이고, 행렬에 담는 것은 셰이더의 `vs`에 적혀 있다. 색의 w는 불의 높이다.
+pub const BLAZE: u32 = 23;
 
 /// 해가 있는 방향과, 밤에 성을 비스듬히 비추는 빛의 방향.
 const SUN: Vec3 = Vec3::new(0.42, 0.80, 0.43);
@@ -90,12 +96,13 @@ pub const MAX_BONES: usize = 2048;
 const MAX_QUADS: usize = 8192;
 /// 화면 요소로 쓰는 그림의 한 변(픽셀).
 const PICTURE_SIZE: u32 = 384;
-/// 풀, 절벽, 돌, 나무의 굴곡. 셰이더의 텍스처 번호와 순서가 같아야 한다.
-const RELIEFS: [&[u8]; 4] = [
+/// 풀, 절벽, 돌, 나무, 벽돌의 굴곡. 셰이더의 텍스처 번호와 순서가 같아야 한다.
+const RELIEFS: [&[u8]; 5] = [
     include_bytes!("../assets/textures/grass_relief.jpg"),
     include_bytes!("../assets/textures/cliff_relief.jpg"),
     include_bytes!("../assets/textures/stone_relief.jpg"),
     include_bytes!("../assets/textures/wood_relief.jpg"),
+    include_bytes!("../assets/textures/brick_relief.jpg"),
 ];
 /// 틀과 아이콘. 그림 묶음의 맨 앞에 넣는다.
 const SKIN: &[u8] = include_bytes!("../assets/skin.png");
@@ -721,15 +728,15 @@ fn reach(sphere: Vec4, i: &Instance) -> Vec4 {
     let size = (0..3).map(|n| i.model.col(n).truncate().length_squared()).fold(0.0, f32::max).sqrt();
     // 팔다리를 뻗으면 서 있는 모형보다 커진다.
     let bound = if i.bones > 0 { 2.0 } else { 1.0 };
-    // 째깍은 몸이 화면 밖에 있어도 뻗은 혀가 보일 수 있다.
-    let tongue = if i.shape == Shape::Toad as u32 { sim::clock::LASH + 1.0 } else { 0.0 };
+    // 째깍은 몸이 화면 밖에 있어도 뻗은 바늘이 보일 수 있다.
+    let needle = if matches!(i.shape, s if s == Shape::JekkakNib as u32) { sim::clock::LASH + 1.0 } else { 0.0 };
     // 셰이더가 흔들거나 부풀리는 만큼
     let sway = match i.material {
-        AURA => 1.3,
+        AURA | BLAZE => 1.3,
         GRASS | FLAME | FIN | SPRITE => 0.3,
         _ => 0.0,
     };
-    i.model.transform_point3(sphere.truncate()).extend(sphere.w * size * bound + sway + tongue)
+    i.model.transform_point3(sphere.truncate()).extend(sphere.w * size * bound + sway + needle)
 }
 
 /// 화면에 담기는 공간을 두른 여섯 면. 안쪽이 양수다.
@@ -974,6 +981,8 @@ fn views(device: &Device, passes: &Passes, art: &Art, bones: &Buffer, depth: &Te
             layout: &passes.light.get_bind_group_layout(0),
             entries: &[
                 BindGroupEntry { binding: 0, resource: scene.as_entire_binding() },
+                BindGroupEntry { binding: 3, resource: BindingResource::TextureView(&art.textures) },
+                BindGroupEntry { binding: 4, resource: BindingResource::Sampler(&art.picture_sampler) },
                 BindGroupEntry { binding: 5, resource: bones.as_entire_binding() },
             ],
         });

@@ -517,7 +517,7 @@ impl Boss {
         match self.kind {
             Place::Garden => "바람의 정령 팔랑",
             Place::Throne => "무지개 공주 아리",
-            Place::Clock => "태엽 두꺼비 째깍",
+            Place::Clock => "불꽃 시계 째깍",
             Place::Crystal => "수정꽃 여왕 반짝",
             Place::Heart | Place::Hub | Place::Rooms | Place::Shop => "원소 도둑",
         }

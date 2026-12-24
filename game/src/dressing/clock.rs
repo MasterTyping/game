@@ -2,6 +2,7 @@ use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, TAU};
 
 use glam::{Quat, Vec3};
 
+use super::gothic;
 use super::{Spot, Spots};
 use crate::models::{Rig, hex, prop};
 use crate::render::{GLOW, Instance, PLAIN, WOOD};
@@ -169,7 +170,7 @@ fn faces(spots: &Spots) -> Vec<Face> {
 
 type Maker = fn(&mut Rig, &Spot);
 /// 한 칸의 가운데에 거는 큰 것: 폭과 높이, 만드는 함수.
-const GREAT: [([f32; 2], Maker); 6] = [([3.4, 3.4], gauge), ([2.8, 4.4], window), ([3.8, 3.4], timber), ([1.7, 3.9], tank), ([2.8, 4.4], window), ([2.6, 1.9], vent)];
+const GREAT: [([f32; 2], Maker); 5] = [([3.4, 3.4], gauge), ([2.8, 4.4], window), ([3.8, 3.4], timber), ([1.7, 3.9], tank), ([2.8, 4.4], window)];
 /// 그 양옆에 거는 좁은 것.
 const SLIM: [([f32; 2], Maker); 6] = [([1.7, 3.6], banner), ([1.6, 1.4], valve), ([1.7, 3.9], tank), ([1.6, 3.4], weights), ([1.7, 3.6], banner), ([1.7, 3.6], pipes)];
 
@@ -191,11 +192,11 @@ fn hangings(out: &mut Vec<Instance>, mut face: Face, turn: &mut usize) {
         let mut great = true;
         while far < (east - west) / 2.0 {
             for side in if far == 0.0 { &[1.0][..] } else { &[-1.0, 1.0] } {
-                let deck = if great { &GREAT } else { &SLIM };
+                let deck: &[_] = if great { &GREAT } else { &SLIM };
                 *turn += 1;
                 let lift = s.roll(salt + 2 + far as u32) * 0.7;
                 let x = middle + side * far;
-                let mut choice = (0..6).map(|n| deck[(*turn + n) % 6]).chain((s.roll(salt + 60 + far as u32) < 0.4).then_some(([1.6, 1.4], valve as Maker)));
+                let mut choice = (0..deck.len()).map(|n| deck[(*turn + n) % deck.len()]).chain((s.roll(salt + 60 + far as u32) < 0.4).then_some(([1.6, 1.4], valve as Maker)));
                 if let Some((size, make)) = choice.find(|(size, _)| face.take(x, base + lift, *size, 0.0) || face.take(x, base - 0.8, *size, 0.0)) {
                     let foot = face.taken[face.taken.len() - 1][2] + 0.3;
                     make(&mut Rig::new(out, face.at(x, foot + size[1] / 2.0), face.turn), &Spot { luck: s.roll(salt + 40 + *turn as u32 % 97), ..s });
@@ -214,7 +215,7 @@ fn hangings(out: &mut Vec<Instance>, mut face: Face, turn: &mut usize) {
             let mut y = low + 0.6;
             while y < high - 1.5 {
                 *turn += 1;
-                let mut choice = (0..6).map(|n| GREAT[(*turn + n) % 6]).chain((0..6).map(|n| SLIM[(*turn + n) % 6]));
+                let mut choice = (0..5).map(|n| GREAT[(*turn + n) % 5]).chain((0..6).map(|n| SLIM[(*turn + n) % 6]));
                 if let Some((size, make)) = choice.find(|(size, _)| face.take(x, y, *size, 1.1)) {
                     make(&mut Rig::new(out, face.at(x, y + size[1] / 2.0), face.turn), &Spot { luck: s.roll(700 + *turn as u32 % 97), ..s });
                 }
@@ -224,12 +225,12 @@ fn hangings(out: &mut Vec<Instance>, mut face: Face, turn: &mut usize) {
     }
 }
 
-/// 비어 있는 만큼 옆으로 길게 두르는 관이나 전선 다발.
+/// 비어 있는 만큼 옆으로 길게 두르는 관이나 전선 다발. 걷는 단의 끝 바로 밑에서는 턱으로 보여, 위로도 비어 있는 곳에만 둔다.
 fn run(out: &mut Vec<Instance>, face: &mut Face, [west, east]: [f32; 2], y: f32, turn: usize) {
     let mut x = west;
     while x + 4.0 <= east {
         let mut to = x;
-        while to + 2.0 <= east + 0.05 && face.fits([x, to + 2.0, y, y + 0.9], 0.0) {
+        while to + 2.0 <= east + 0.05 && face.fits([x, to + 2.0, y, y + 2.0], 0.0) {
             to += 2.0;
         }
         if to - x < 3.9 {
@@ -329,34 +330,8 @@ fn gauge(rig: &mut Rig, s: &Spot) {
 
 /// 불 켜진 아치 창. 유리는 등불보다 어두워 종이나 구슬로 보이지 않는다.
 fn window(rig: &mut Rig, s: &Spot) {
-    let v = Vec3::new;
-    rig.part(Box, [0.0, -0.45, 0.04], [2.2, 3.1, 0.08], SHADE);
-    rig.turned(Cylinder, v(0.0, 1.1, 0.04), FRONT, v(2.2, 0.08, 2.2), hex(SHADE));
-    rig.material = GLOW;
-    for i in 0..6 {
-        let [x, y] = [-0.62 + (i % 3) as f32 * 0.62, -1.18 + (i / 3) as f32 * 1.46];
-        let warm = 0.52 + s.roll(20 + i) * 0.3;
-        rig.turned(Box, v(x, y, 0.1), Quat::IDENTITY, v(0.54, 1.4, 0.04), hex(if i % 5 == 1 { 0xd8884a } else { 0xe0a856 }) * warm);
-    }
-    for i in 0..3 {
-        let turn = Quat::from_rotation_z((i as f32 - 1.0) * 0.95);
-        rig.turned(Box, v(0.0, 1.12, 0.1) + turn * Vec3::Y * 0.55, turn, v(0.7, 0.75, 0.04), hex(0xe0a856) * (0.5 + s.roll(40 + i) * 0.25));
-    }
-    rig.material = WOOD;
-    for x in [-1.12, 1.12] {
-        rig.part(Box, [x, -0.45, 0.14], [0.26, 3.1, 0.28], OAK);
-    }
-    for i in 0..7 {
-        let turn = Quat::from_rotation_z((i as f32 - 3.0) * 0.5);
-        rig.turned(Box, v(0.0, 1.1, 0.14) + turn * Vec3::Y * 1.12, turn, v(0.62, 0.26, 0.28), hex(if i == 3 { BRASS } else { OAK }));
-    }
-    rig.part(Box, [0.0, -2.0, 0.2], [2.7, 0.24, 0.4], SHADE);
-    rig.material = PLAIN;
-    for x in [-0.31, 0.31] {
-        rig.part(Box, [x, -0.45, 0.16], [0.07, 3.0, 0.08], IRON);
-    }
-    [-1.18, -0.45, 0.28, 1.08].into_iter().for_each(|y| rig.part(Box, [0.0, y, 0.16], [2.0, 0.08, 0.08], IRON));
-    rig.turned(Cylinder, v(0.0, 1.12, 0.17), FRONT, v(0.5, 0.1, 0.5), hex(BRASS));
+    let at = rig.at - rig.rot * Vec3::Y * 0.6;
+    gothic::window(rig.out, at, rig.rot, [1.6, 2.6], 0xd2c4bc, Some(hex(0xe08a3c) * (0.6 + s.roll(20) * 0.25)));
 }
 
 /// 벽을 버티는 나무틀과 빗장.
@@ -397,21 +372,6 @@ fn tank(rig: &mut Rig, s: &Spot) {
     // 물 높이를 보는 대롱
     rig.part(Box, [0.3, 0.0, 0.72], [0.2, 0.6, 0.06], IRON);
     rig.part(Box, [0.3, -0.06, 0.76], [0.08, 0.44, 0.04], 0x9ac0b4);
-}
-
-/// 김이 빠지는 쇠살문.
-fn vent(rig: &mut Rig, _: &Spot) {
-    rig.part(Box, [0.0, 0.0, 0.03], [2.3, 1.6, 0.06], 0x1e1a24);
-    for side in [-1.0, 1.0] {
-        rig.part(Box, [side * 1.18, 0.0, 0.13], [0.2, 1.8, 0.24], IRON);
-        rig.part(Box, [0.0, side * 0.82, 0.13], [2.5, 0.2, 0.24], IRON);
-        for y in [-0.82, 0.82] {
-            rig.part(Ball, [side * 1.18, y, 0.27], [0.13; 3], BRASS);
-        }
-    }
-    for i in 0..5 {
-        rig.turned(Box, Vec3::new(0.0, -0.56 + i as f32 * 0.28, 0.14), Quat::from_rotation_x(0.7), Vec3::new(2.2, 0.24, 0.04), hex(if i % 2 == 0 { COPPER } else { 0x9a5a3a }));
-    }
 }
 
 /// 주름진 깃발. 톱니 무늬를 달았다.
