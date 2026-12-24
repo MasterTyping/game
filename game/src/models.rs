@@ -16,7 +16,7 @@ use crate::anim::{Animator, Cast, FILM, FILM_RISE, RING};
 use crate::critters::Critters;
 use crate::forms::{Body, Form};
 use crate::puppet::{Puppet, Stage, Troupe};
-use crate::render::{BUBBLE, CLIFF, CRYSTAL, ENERGY, GLOW, GRASS, Instance, LUCENT, PILLAR, PLAIN, RUNE, SKY, SPRITE, STONE, TERRAIN, WOOD};
+use crate::render::{BOARD, BUBBLE, CLIFF, CRYSTAL, ENERGY, GLOW, GRASS, Instance, LUCENT, PILLAR, PLAIN, RUNE, SKY, SPRITE, STONE, TERRAIN, WOOD};
 use crate::shapes::Shape::{self, *};
 
 pub(crate) const WHITE: u32 = 0xfff8ea;
@@ -1157,12 +1157,14 @@ pub fn actors(
         // 혼자면 비어 있는 자리의 안내는 필요 없다.
         if world.players[sign.player].is_some() {
             let [action, button] = lesson_text(sign.lesson, devices[sign.player]);
+            let first = out.len();
             let upper = text(&mut out, action, sign.pos + Vec3::Y * 0.6, sign.across, 1.15, DARK);
             let lower = text(&mut out, button, sign.pos - Vec3::Y * 0.65, sign.across, 1.05, 0xd9461a);
             // 이웃한 판과 겹치지 않게 글자가 들어갈 만큼만 넓힌다.
             let wide = (upper.max(lower) + 1.0) / 4.86;
             let turn = Quat::from_rotation_arc(Vec3::X, sign.across);
             lucent(&mut out, SignBoard, sign.pos - turn * Vec3::Z * 0.1, turn, Vec3::new(wide, 1.25, 1.0));
+            out[first..].iter_mut().for_each(|part| part.form = BOARD);
         }
     }
     switches(&mut out, world, time);
@@ -1294,6 +1296,12 @@ fn blocks(out: &mut Vec<Instance>, world: &World) {
                 let (material, color) = theme.map_or((TERRAIN, 0x5fae45), |t| t.hedge);
                 rig.material = material;
                 rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, size, hex(color));
+            }
+            Look::Low(top) => {
+                let (material, color) = theme.map_or((TERRAIN, 0x5fae45), |t| t.hedge);
+                let low = b.center.y - b.half.y;
+                rig.material = material;
+                rig.turned(Box, Vec3::Y * ((low + top) / 2.0 - b.center.y), Quat::IDENTITY, size.with_y(top - low), hex(color));
             }
             Look::Found => {
                 rig.material = WOOD;

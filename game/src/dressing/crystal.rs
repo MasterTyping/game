@@ -20,7 +20,8 @@ const SMALL: [Kind; 3] = [(CrystalCluster, 0.65, 0.5), (GlowCaps, 0.9, 0.45), (G
 /// 무리의 가운데끼리 떨어진 거리
 const GROUP: f32 = 7.0;
 /// 벽 밑의 자리가 이보다 많은 방은 층이 겹친 방이다. 한 화면에 여러 층이 보이므로 그만큼 드문드문 놓는다.
-const CROWD: f32 = 130.0;
+/// 뒤에서도 보는 방은 보이는 벽이 늘어, 이보다 크면 삼각형이 한도를 넘는다.
+const CROWD: f32 = 112.0;
 
 pub fn dress(out: &mut Vec<Instance>, spots: &Spots) {
     repaint(out);

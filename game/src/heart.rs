@@ -2,6 +2,7 @@
 
 use glam::{Mat4, Quat, Vec3};
 use sim::boss::{Boss, Prop};
+use sim::camera::{LENS, Pose};
 use sim::castle::{DEPTH, Floor, Place, WALL_HEIGHT};
 use sim::heart::layout::{ARENA, COURT, EYE, HALL, INVERT, MEMORY, OLD, RING, SHAFT, WAY};
 use sim::heart::{MARBLE_BEAT, MARBLE_WARN, SLASH_HALF, act, wind_up};
@@ -41,7 +42,7 @@ const SKY: [(f32, u32); 10] = [
     (20.0, 0x36246c),
     (30.0, 0x261a55),
     (60.0, 0x1a1242),
-    (130.0, 0x140e35),
+    (400.0, 0x140e35),
 ];
 
 /// 원소를 가둔 유리구슬. 자리와 지름이다. 길에서 떨어진 허공이나 벽 앞에 떠 있다.
@@ -57,10 +58,10 @@ const GLOBES: [(Vec3, f32); 42] = [
     globe(HALL + 108.0, 6.0, -18.0, 5.2),
     globe(HALL + 44.0, 9.0, -48.0, 5.0),
     globe(HALL + 78.0, 8.0, -60.0, 5.4),
-    globe(SHAFT + 16.0, 6.0, -2.1, 1.7),
-    globe(SHAFT + 46.0, 7.0, -2.1, 1.7),
-    globe(SHAFT + 24.0, 18.0, -2.1, 1.7),
-    globe(SHAFT + 50.0, 18.0, -2.1, 1.7),
+    globe(SHAFT + 16.0, 8.6, -2.1, 1.7),
+    globe(SHAFT + 46.0, 8.6, -2.1, 1.7),
+    globe(SHAFT + 24.0, 20.6, -2.1, 1.7),
+    globe(SHAFT + 50.0, 20.6, -2.1, 1.7),
     globe(SHAFT + 32.0, 30.0, -2.1, 1.7),
     globe(SHAFT + 60.0, 30.0, -2.1, 1.7),
     globe(SHAFT + 18.0, 42.0, -2.1, 1.7),
@@ -219,7 +220,7 @@ fn court(out: &mut Vec<Instance>) {
     }
 }
 
-/// 갱의 벽에 붙은 톱니와 금빛 관. 구슬이 관을 따라 구른다.
+/// 갱의 벽에 붙은 톱니와 금빛 띠, 높은 창.
 fn shaft(out: &mut Vec<Instance>) {
     let mut rig = Rig::new(out, Vec3::new(SHAFT, 0.0, -2.8), Quat::IDENTITY);
     for (n, y) in [9.0, 21.0, 33.0, 45.0].into_iter().enumerate() {
@@ -227,14 +228,13 @@ fn shaft(out: &mut Vec<Instance>) {
         rig.part(Box, [38.0, y, 0.0], [60.0, 0.34, 0.3], GOLD);
         for i in 0..8 {
             let x = 11.0 + i as f32 * 7.6;
-            rig.material = PLAIN;
-            rig.part(Cylinder, [x, y - 2.0, 0.0], [0.2, 4.0, 0.2], 0xa8742c);
             rig.material = GLOW;
             // 벽의 높은 창
             gothic::window(rig.out, Vec3::new(SHAFT + x + 3.8, y - 4.4, -3.0), Quat::IDENTITY, [1.3, 2.6], VEIL, Some(hex([0x6a3c9c, 0x7b45a6, 0x2f7fa9][(i + n) % 3])));
         }
     }
-    for (x, y, size, color) in [(33.0, 5.0, 2.6, 0x8b7fc0), (13.0, 17.0, 2.2, 0xa8742c), (38.0, 19.0, 3.0, 0x8b7fc0), (26.0, 29.5, 2.4, 0xa8742c), (45.0, 30.0, 3.2, 0x8b7fc0), (55.0, 42.0, 2.6, 0xa8742c), (30.0, 43.0, 2.4, 0x8b7fc0)] {
+    // 창과 창의 가운데
+    for (x, y, size, color) in [(33.8, 5.0, 2.6, 0x8b7fc0), (11.0, 17.0, 2.2, 0xa8742c), (41.4, 17.5, 3.0, 0x8b7fc0), (26.2, 29.5, 2.4, 0xa8742c), (49.0, 29.5, 3.2, 0x8b7fc0), (56.6, 42.0, 2.6, 0xa8742c), (33.8, 42.0, 2.4, 0x8b7fc0)] {
         Rig::new(out, Vec3::new(SHAFT + x, y, -2.6), Quat::from_rotation_z(x)).turned(Gear, Vec3::ZERO, Quat::IDENTITY, Vec3::new(size, size, 0.5), hex(color));
     }
 }
@@ -371,6 +371,13 @@ fn arena(out: &mut Vec<Instance>, floor: &Floor) {
         rig.turned(Rock, Vec3::new(x, WALL_HEIGHT - 1.3 - drop, -7.2), Quat::IDENTITY, Vec3::new(0.45, 0.9, 0.45), hex(WIND));
     }
     nest(out);
+    posts(out, [west, east], &THEME);
+}
+
+/// 보스 무대의 들보를 받치는 두 기둥. 양옆의 벽은 낮게만 그린다.
+pub fn posts(out: &mut Vec<Instance>, sides: [f32; 2], theme: &Theme) {
+    let mut rig = Rig { material: STONE, ..Rig::new(out, Vec3::ZERO, Quat::IDENTITY) };
+    sides.into_iter().for_each(|x| rig.part(Box, [x, WALL_HEIGHT / 2.0 - 0.45, -7.5], [1.0, WALL_HEIGHT - 0.9, 1.0], theme.wall.1));
 }
 
 /// 유리구슬을 받치는 금빛 받침. 바위가 떠받친다.
@@ -467,7 +474,7 @@ pub fn alive(s: &mut Stage, troupe: &Troupe, time: f32, beaten: bool, free: bool
 }
 
 /// 구한 뒤의 눈과 바라보는 곳. 대화 상자 위로 둘의 얼굴이 보이게 낮은 곳을 본다.
-pub const ENDING_VIEW: (Vec3, Vec3) = (Vec3::new(sim::throne::ARENA + 19.0, 3.0, 0.2), Vec3::new(sim::throne::ARENA + 19.0, 1.3, -7.5));
+pub const ENDING_VIEW: Pose = Pose { eye: Vec3::new(sim::throne::ARENA + 19.0, 3.0, 0.2), target: Vec3::new(sim::throne::ARENA + 19.0, 1.3, -7.5), lens: LENS };
 
 /// 맑게 갠 하늘 앞의 공주와 꼬마 구름. `glad`가 아니면 둘 다 웃음을 거두고 손을 모은다.
 pub fn ending(s: &mut Stage, troupe: &Troupe, time: f32, glad: bool) {

@@ -4,7 +4,7 @@
 use glam::{Quat, Vec2, Vec3};
 
 use super::{HALVES, MAZE};
-use crate::camera::View;
+use crate::camera::{BEHIND, FRONT, Shot, View, Way};
 use crate::castle::{Blade, Drop, HEDGE, Wind, sees_enemy};
 use crate::level::{Block, Board, EnemyKind, Lesson, Level, Look, Switch, SwitchKind};
 use crate::rooms::{Bot, bell, plate, sign, slide};
@@ -234,8 +234,13 @@ pub(super) fn build(l: &mut Level, at: f32) {
         sign(l, lesson, v(x, 3.9, z));
     }
 
-    l.zone(v(-1.0, -20.0, north - 1.0), v(YARDS + 1.0, SKY, south + 1.0), View::Top(Vec3::NEG_Z));
-    l.zone(v(YARDS, -20.0, RUN[0] - 1.0), v(WIDE + 1.0, SKY, RUN[1] + 1.0), View::Follow(Vec3::X));
+    l.zone(v(-1.0, -20.0, north - 1.0), v(YARDS + 1.0, SKY, south + 1.0), View::top(Vec3::NEG_Z));
+    // 달아날 때는 뒤쫓는 폭풍을 앞에서 보다가, 멈칫하는 지그재그에서 돌아서 출구를 내다본다.
+    // 막 지나온 울타리에 화면이 밀려 들어가지 않게 뒤는 벽을 뚫어 본다.
+    let chase = Shot { back: 11.0, up: 7.0, ahead: 0.0, ..FRONT };
+    l.zone(v(YARDS, -20.0, RUN[0] - 1.0), v(118.0, SKY, RUN[1] + 1.0), View::Chase { way: Way::Line(Vec3::NEG_X), shot: chase });
+    l.zone(v(118.0, -20.0, RUN[0] - 1.0), v(WIDE + 1.0, SKY, RUN[1] + 1.0), View::Chase { way: Way::Line(Vec3::X), shot: Shot { up: 6.0, solid: false, ..BEHIND } });
+    l.floor_mut().reveals.push((3, View::fixed(v(32.0, 76.0, 26.0), v(32.0, 0.0, 0.0))));
 }
 
 pub(super) fn goal(w: &World) -> &'static str {

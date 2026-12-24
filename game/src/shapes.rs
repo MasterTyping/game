@@ -89,6 +89,8 @@ pub enum Shape {
     Cloud,
     /// 아리 공주와, 보스들에게서 되찾아 걸친 것. 뼈대를 함께 쓴다.
     Ari,
+    /// 얼굴과 긴 머리. 눈꺼풀, 눈썹, 입술까지 뼈를 따른다.
+    AriHead,
     AriArms,
     /// 기본 적. 발밑이 -0.6이고, 저마다의 뼈대를 따른다. 정원, 태엽 탑, 수정 온실, 심장의 차례로 넷씩이다.
     Nature,
@@ -276,7 +278,7 @@ const FITTINGS: [(Shape, &str); 9] = [
     (Shape::Cake, "Cake"),
     (Shape::Boots, "Boots"),
 ];
-const ACTORS: [(Shape, &str, &[u8]); 11] = [
+const ACTORS: [(Shape, &str, &[u8]); 12] = [
     (Shape::Palang, "Palang", PALANG),
     (Shape::PalangFace, "PalangFace", PALANG),
     (Shape::PalangEyes, "PalangEyes", PALANG),
@@ -287,6 +289,7 @@ const ACTORS: [(Shape, &str, &[u8]); 11] = [
     (Shape::ThiefArmor, "ThiefArmor", THIEF),
     (Shape::Cloud, "Cloud", CLOUD),
     (Shape::Ari, "Ari", ARI),
+    (Shape::AriHead, "AriHead", ARI),
     (Shape::AriArms, "AriArms", ARI),
 ];
 pub const PALANG: &[u8] = include_bytes!("../assets/palang.glb");

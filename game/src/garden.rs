@@ -202,9 +202,9 @@ pub fn hub(out: &mut Vec<Instance>, level: &Level) {
     for (at, size, _) in windows() {
         gothic::window(rig.out, at, Quat::IDENTITY, size, WARM, None);
     }
-    // 벽에 늘어뜨린 층마다의 색
+    // 벽에 늘어뜨린 층마다의 색. 발판이 가로지르면 두 동강 나 보인다.
     rig.material = PLAIN;
-    for (x, y, z, place) in [(30.0, 9.0, -8.0, Place::Garden), (107.0, 9.0, -8.0, Place::Garden), (21.5, 22.0, -14.0, Place::Clock), (45.5, 19.5, -14.0, Place::Clock), (81.5, 19.5, -14.0, Place::Crystal), (112.25, 22.0, -14.0, Place::Crystal), (61.8, 28.0, -20.0, Place::Heart), (91.0, 27.5, -20.0, Place::Heart), (72.0, 32.0, -20.0, Place::Heart)] {
+    for (x, y, z, place) in [(30.0, 9.0, -8.0, Place::Garden), (107.0, 9.0, -8.0, Place::Garden), (21.5, 22.0, -14.0, Place::Clock), (45.5, 19.5, -14.0, Place::Clock), (81.5, 19.5, -14.0, Place::Crystal), (112.25, 22.0, -14.0, Place::Crystal), (61.8, 32.6, -20.0, Place::Heart), (91.0, 27.5, -20.0, Place::Heart), (72.0, 29.2, -20.0, Place::Heart)] {
         gothic::banner(rig.out, Vec3::new(x, y + 2.2, z), Quat::IDENTITY, 5.2, hex(theme(place).cloths[1]) * 0.6);
     }
     // 세 지붕: 슬레이트 고깔, 유리 돔, 본성의 첨탑
