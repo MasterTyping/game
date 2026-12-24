@@ -461,7 +461,12 @@
 - 셰이더: 햇빛 그림자, 바람에 흔들리는 풀, 빛나는 수정, 거리 안개. 지형 텍스처는 색과 요철(`*_relief.jpg`)을 함께 쓴다.
 - 층의 벽: 시작 화면의 성과 같은 황토빛 벽돌(`BRICK`)이고, 심장만 보랏빛이 돈다. 돌바닥은 판석(`STONE`)이다. 방 바깥은 어느 쪽을 보아도 구름바다 위의 한 성이다. 안뜰, 정원, 태엽 탑, 수정 온실은 달이 뜬 푸른 저녁, 심장은 보랏빛 폭풍, 옥좌는 무지개가 걸린 새벽이다. 바닥 밑은 축대와 벼랑이 구름까지 내려가고, 떠 있는 바닥은 밑면이 부서져 있다. 드러난 벽은 갓돌과 귀돌로 마감하고, 심장의 하늘에는 4.3초마다 멀리서 번개가 친다. 눈앞을 막는 벽과 소품은 점점이 비운다. 규칙은 `game/src/outside.rs`, 모형은 `game/assets/outside.py`에 있다.
 - 고딕 건축: `game/assets/gothic.py`가 창, 장미창, 버팀벽, 다발기둥, 벽감, 까치발, 벽등을 조각해 `gothic.glb`에 담고, `game/src/dressing/gothic.rs`가 화면에 보이는 높은 벽을 칸칸이 나누어 세운다. 문, 안내판, 발판은 비켜 가고 부딪힘은 없다. 벽등은 뒤의 벽에 불빛을 드리운다. 창과 불빛의 빛깔은 층마다 다르다.
-- 화면 틀과 3D 소품: Kenney의 UI 팩(CC0)을 `game/assets/skin.py`가 양피지에 어울리는 색으로 고쳐 `skin.png`를 만들고(양피지 자체는 `game/src/ui.wgsl`의 `parchment`가 그린다), 같은 물건을 `props.py`가 3D로 만들어 `props.glb`에 담는다. 머그샷은 이미지 생성 모델로 그린 한국 웹툰 풍의 그림이다(`CREDITS.md`).
+- 화면 틀: Kenney의 UI 팩(CC0)을 `game/assets/skin.py`가 양피지에 어울리는 색으로 고쳐 `skin.png`를 만든다(양피지 자체는 `game/src/ui.wgsl`의 `parchment`가 그린다). 층마다 함께 쓰는 문틀, 안내판, 저장 등불, 동전 같은 3D 가구는 `props.py`가 성의 돌과 쇠와 참나무로 만들어 `props.glb`에 담는다. 머그샷은 이미지 생성 모델로 그린 한국 웹툰 풍의 그림이다(`CREDITS.md`).
+- 장치와 발판: `game/assets/devices.py`가 발판 단추, 문의 창살, 승강기, 벽차기 판, 유리벽, 얼음, 종, 등불, 가시덤불, 먹구름을 조각해 `devices.glb`에 담고, `game/src/devices.rs`가 규칙의 상자 겉면에 칸칸이 이어 붙인다. 얼음의 무늬와 깨라는 금은 `shader.wgsl`의 `frozen`이 그린다. 딛는 윗면은 평평하게 두고, 스위치의 색을 입는 조각은 희게 칠한다.
+- 정원과 안뜰의 기물: `game/assets/courtyard.py`가 산울타리, 분수, 쇠창살, 시계판, 풍차, 큰 나무의 껍질과 가지, 상점의 차양을 조각해 `courtyard.glb`에 담고, `game/src/garden.rs`와 `game/src/garden/`이 놓는다.
+- 태엽 탑의 기계와 붙박이: `game/assets/dressing/clockwork.py`가 시계판, 톱니, 괘종시계, 난간, 관, 종을 조각해 `clockwork.glb`에 담고, `game/src/clock.rs`와 `game/src/dressing/clock.rs`가 놓는다. 텍스처는 없다.
+- 온실의 물건: `game/assets/dressing/conservatory.py`가 커튼, 해와 달 부조, 사자 물받이, 정동석, 장미, 거울 틀을 텍스처 없이 빚어 `conservatory.glb`에 담고, `game/src/crystal.rs`가 놓는다. 다시 구우면 `REACH`로 찍히는 크기를 `reach()`에 옮겨 적는다.
+- 심장과 옥좌의 석물: `game/assets/dressing/ruins.py`가 `gothic.py`의 도구로 난간, 보석 받침, 떠 있는 성의 조각, 구슬 받침, 옥좌, 화로, 찢긴 걸개를 조각해 `ruins.glb`에 담는다. 난간의 갓돌은 담의 윗면과 5cm 안에서 맞고, 부딪힘은 없다.
 - 화면 확인: `cargo run -- --demo --shot=300,900`은 창 없이 그 틱의 화면을 그림 파일로 저장한다. `--place=Clock`처럼 붙이면 그 층에서 시작한다(`Hub`, `Garden`, `Clock`, `Crystal`, `Heart`, `Throne`). `--boss=2`를 함께 붙이면 그 층 보스의 2단계 직전에서 시작하고 저장하지 않는다(`--boss`는 1단계, 원소 도둑의 마무리는 `--boss=4`). `--go=Clock`은 그 층이나 상점(`Shop`)으로 떠나는 전환을, `--go=Clock:5`는 그 층의 5번 방 문을, `--go=Start`는 시작 화면에서 떠나는 장면을 찍는다. `--rooms`는 정원의 새 방만 따로 열고 저장하지 않는다. `--wand=6`을 붙이면 모든 대롱을 가지고 그 번호의 대롱을 든 채 시작해 옷이 바뀌는 연출을 볼 수 있다.
 - `game/assets/fab/`에는 Fab에서 받은 에셋이 들어 있다. 원본을 재배포할 수 없으므로 저장소를 공개하지 않는다.
 

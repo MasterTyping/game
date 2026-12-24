@@ -1,10 +1,10 @@
 //! 버려진 온실. 벽 밑에 큰 것 하나와 중간 것, 작은 것이 모여 서고 무리 사이는 비운다.
 //! 넓은 바닥과 높은 벽은 이끼, 뿌리, 장미처럼 큰 덩어리 몇 개로 채운다. 타일이 이미 잘아서 작은 것을 흩으면 어수선하다.
 
-use glam::{Quat, Vec3, Vec4};
+use glam::{Quat, Vec3};
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use super::{Spot, Spots};
+use super::{Spot, Spots, alike};
 use crate::models::{Rig, hex, instance};
 use crate::render::{GLAZED, GLOW, Instance, PLAIN, RUNNING};
 use crate::shapes::Shape::{self, *};
@@ -14,8 +14,8 @@ type Kind = (Shape, f32, f32);
 
 /// 벽에 등을 붙이는 큰 것. 양옆으로 1m 넘게 뻗으므로 벽이 이어진 자리에만 선다.
 const WIDE: [Kind; 5] = [(BrokenArch, 2.65, 0.05), (RoseTrellis, 2.75, 0.05), (GiantFern, 1.9, 0.45), (RootTangle, 1.25, 0.05), (GiantFern, 1.9, 0.45)];
-const MIDDLE: [Kind; 7] = [(PlanterBox, 1.05, 0.38), (CrystalSpire, 1.7, 0.5), (GlassLantern, 2.1, 0.45), (LilyBasin, 1.25, 0.62), (CactusPots, 1.3, 0.5), (GlassCloche, 1.25, 0.5), (WateringCans, 0.7, 0.55)];
-const SMALL: [Kind; 3] = [(CrystalCluster, 0.65, 0.5), (GlowCaps, 0.9, 0.45), (GiantFern, 1.9, 0.4)];
+const MIDDLE: [Kind; 14] = [(PlanterBox, 1.05, 0.38), (CrystalSpire, 1.7, 0.5), (GlassLantern, 2.1, 0.45), (LilyBasin, 1.25, 0.62), (CactusPots, 1.3, 0.5), (GlassCloche, 1.25, 0.5), (WateringCans, 0.7, 0.55), (BrokenColumn, 1.85, 0.5), (ClayPots, 0.95, 0.55), (GildedUrn, 2.2, 0.45), (Boulder, 0.85, 0.5), (KnightBust, 2.2, 0.45), (StoneLantern, 2.05, 0.5), (MossyLog, 0.9, 0.5)];
+const SMALL: [Kind; 6] = [(CrystalCluster, 0.65, 0.5), (GlowCaps, 0.9, 0.45), (GiantFern, 1.9, 0.4), (ToadstoolRing, 0.55, 0.5), (Shrub, 0.9, 0.4), (FernClump, 0.65, 0.4)];
 
 /// 무리의 가운데끼리 떨어진 거리
 const GROUP: f32 = 7.0;
@@ -27,7 +27,11 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots) {
     repaint(out);
     let thin = (spots.feet.len() as f32 / CROWD).max(1.0);
     // 바닥에 그린 물과 무늬. 그 위에는 놓지 않는다.
-    let drawn: Vec<(Vec3, Vec3)> = out.iter().filter(|i| i.model.y_axis.length() < 0.12 && i.model.x_axis.length() > 0.9 && i.model.z_axis.length() > 0.9).map(|i| (i.model.w_axis.truncate(), (i.model.x_axis.abs() + i.model.z_axis.abs()).truncate() / 2.0)).collect();
+    let drawn: Vec<(Vec3, Vec3)> = out.iter().filter(|i| i.model.y_axis.length() < 0.12 && i.model.x_axis.length() > 0.9 && i.model.z_axis.length() > 0.9).map(|i| {
+        // 기본 도형은 너비가, 부품은 반폭이 1이다.
+        let half = if i.shape <= Rock as u32 { 0.5 } else { 1.0 };
+        (i.model.w_axis.truncate(), (i.model.x_axis.abs() + i.model.z_axis.abs()).truncate() * half)
+    }).collect();
     let bare = |s: &Spot, wide: f32| !drawn.iter().any(|(at, half)| ((s.at - at).abs() - *half).cmplt(Vec3::new(wide, 0.4, wide)).all());
     floor(out, &spots.ground.iter().copied().filter(|s| bare(s, 0.4)).collect::<Vec<_>>(), thin);
 
@@ -37,32 +41,33 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots) {
             groups.push(*s);
         }
     }
-    // 놓은 차례로 돌려 쓰면 옆의 것과 겹치지 않는다.
+    // 차례로 돌려 쓰되 곁에 같은 것이 있으면 건너뛴다. 다 있으면 자리를 비운다.
     let mut turn = 0;
-    let mut next = || {
-        turn += 1;
-        MIDDLE[turn % MIDDLE.len()]
+    let mut next = |out: &[Instance], s: &Spot| {
+        let n = (1..=MIDDLE.len()).map(|n| (turn + n) % MIDDLE.len()).find(|n| !alike(out, MIDDLE[*n].0, s.at))?;
+        turn = n;
+        Some(MIDDLE[n])
     };
     for (n, s) in spots.feet.iter().enumerate() {
         let near = groups.iter().enumerate().filter(|(_, g)| same_wall(g, s)).map(|(k, g)| (k, g.at.distance(s.at))).min_by(|a, b| a.1.total_cmp(&b.1));
-        let small = SMALL[(n + (s.roll(5) * 2.0) as usize) % SMALL.len()];
+        let small = (0..SMALL.len()).map(|k| SMALL[(n + (s.roll(5) * 2.0) as usize + k) % SMALL.len()]).find(|k| !alike(out, k.0, s.at)).expect("고사리는 되풀이해도 된다");
         match near {
             Some((k, far)) if far < 0.1 => {
-                let wide = WIDE[(k + (groups[0].luck * 5.0) as usize) % WIDE.len()];
+                let wide = (0..WIDE.len()).map(|n| WIDE[(k + (groups[0].luck * 5.0) as usize + n) % WIDE.len()]).find(|w| !alike(out, w.0, s.at)).expect("고사리는 되풀이해도 된다");
                 if wide.1 < s.high && beside(&spots.feet, s, 1.0, 1.5) {
                     stand(out, s, wide, 0.0, 1.45 + s.roll(6) * 0.35);
                     // 아치 밑에는 볼거리를 하나 둔다.
-                    if wide.0 as u32 == BrokenArch as u32 {
-                        stand(out, s, MIDDLE[[1, 5][k % 2]], 0.0, 1.2);
+                    if wide.0 as u32 == BrokenArch as u32 && let Some(kind) = next(out, s) {
+                        stand(out, s, kind, 0.0, 1.2);
                     }
-                } else {
-                    stand(out, s, next(), 0.0, 1.35);
+                } else if let Some(kind) = next(out, s) {
+                    stand(out, s, kind, 0.0, 1.35);
                 }
             }
             Some((k, far)) if far < 2.7 => {
                 let side = (groups[k].at - s.at).dot(s.turn() * Vec3::X).signum();
-                if far > 1.6 || s.high < 2.0 {
-                    stand(out, s, next(), side * 0.12, 1.05 + s.roll(6) * 0.3);
+                if (far > 1.6 || s.high < 2.0) && let Some(kind) = next(out, s) {
+                    stand(out, s, kind, side * 0.12, 1.05 + s.roll(6) * 0.3);
                 }
                 if s.roll(7) * thin < 0.6 {
                     stand(out, s, small, side * (0.45 - s.roll(8) * 0.9), 0.75 + s.roll(9) * 0.45);
@@ -87,7 +92,7 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots) {
         if hung.iter().any(|p| p.distance(s.at) < 4.0 * thin) {
             continue;
         }
-        if s.high > 1.3 {
+        if s.high > 1.3 && !alike(out, HangingBasket, s.at) {
             put(out, HangingBasket, s.at, s.spin(), Vec3::splat((s.high / 1.7).min(0.95 + s.roll(6) * 0.45)), s);
         } else {
             put(out, VineSwag, s.at, Quat::from_rotation_y(s.roll(3) - 0.5), Vec3::splat((s.high / 1.3).min(0.8)), s);
@@ -126,15 +131,24 @@ fn floor(out: &mut Vec<Instance>, ground: &[Spot], thin: f32) {
         if laid.iter().any(|p| p.distance(s.at) < 5.0 * thin.powf(0.35)) {
             continue;
         }
-        let kind = laid.len() % 5;
+        let first = laid.len();
         laid.push(s.at);
+        let Some(kind) = (0..3).map(|n| (first + n) % 3).find(|n| !alike(out, [PetalDrift, RootTangle, LilyBasin][*n], s.at)) else {
+            // 큰 것 사이의 빈 바닥에는 돌 틈의 풀이나 돌조각만 조금 둔다.
+            match s.roll(18) {
+                r if r < 0.25 => put(out, Rubble, s.at, s.spin(), Vec3::splat(0.9), s),
+                r if r < 0.55 => put(out, FernClump, s.at, s.spin(), Vec3::splat(0.6), s),
+                _ => {}
+            }
+            continue;
+        };
         if kind == 1 {
             // 타일을 들추고 사방으로 뻗은 뿌리. 벽에서 나오는 모형 둘을 등지게 눕힌다.
             for turn in [0.0, PI] {
                 let turn = s.spin() * Quat::from_rotation_y(turn);
                 put(out, RootTangle, s.at + turn * Vec3::Z * 0.12, turn, Vec3::new(1.15, 0.26, 1.15), s);
             }
-        } else if kind == 3 {
+        } else if kind == 2 {
             // 물그릇을 묻어 테두리와 수면만 남긴다. 수면은 모형에서 0.45 높이다.
             // 둥글면 발판처럼 보이므로 길쭉하게 늘이고 이끼로 두른다.
             let size = Vec3::new(2.2, 0.55, 1.4);
@@ -174,7 +188,7 @@ fn walls(out: &mut Vec<Instance>, walls: &[Spot], thin: f32) {
             let (half, tall) = (half * size, tall * size);
             let middle = s.at + Vec3::Y * tall / 2.0;
             let body = (s.turn() * Vec3::X * half).abs() + Vec3::new(0.5, tall / 2.0, 0.5);
-            if size < least || taken.iter().any(|(at, o)| ((middle - at).abs() - *o - body).cmplt(Vec3::splat(gap)).all()) || !fits(walls, s, half, tall) {
+            if size < least || taken.iter().any(|(at, o)| ((middle - at).abs() - *o - body).cmplt(Vec3::splat(gap)).all()) || !fits(walls, s, half, tall) || alike(out, shape, s.at) {
                 continue;
             }
             taken.push((middle, body));
@@ -185,8 +199,7 @@ fn walls(out: &mut Vec<Instance>, walls: &[Spot], thin: f32) {
                 // 화분을 받치는 까치발
                 let mut rig = Rig::new(out, s.at, s.turn());
                 for x in [-0.22, 0.22] {
-                    rig.turned(Box, Vec3::new(x * half, -0.04, 0.2), Quat::IDENTITY, Vec3::new(0.09, 0.08, 0.42), hex(0x5a4452));
-                    rig.turned(Box, Vec3::new(x * half, -0.22, 0.15), Quat::from_rotation_x(-0.85), Vec3::new(0.07, 0.07, 0.42), hex(0x5a4452));
+                    crate::crystal::piece(&mut rig, Bracket, Vec3::X * x * half, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
                 }
             }
             match shape {
@@ -221,7 +234,14 @@ fn beside(list: &[Spot], s: &Spot, far: f32, high: f32) -> bool {
 fn put(out: &mut Vec<Instance>, shape: Shape, at: Vec3, rot: Quat, size: Vec3, s: &Spot) {
     let warm = (s.roll(20) - 0.5) * 0.12;
     let light = 0.94 + s.roll(21) * 0.14;
-    out.push(instance(shape, at, rot, size, Vec4::new(light + warm, light, light - warm, 1.0), PLAIN));
+    let color = Vec3::new(light + warm, light, light - warm);
+    // 바닥의 이끼밭과 연못은 밟고 지나가는 것이라 과일보다 어둡게 가라앉힌다.
+    let calm = match shape {
+        PetalDrift => Vec3::new(0.62, 0.55, 0.58),
+        LilyBasin => Vec3::splat(0.75),
+        _ => Vec3::ONE,
+    };
+    out.push(instance(shape, at, rot, size, (color * calm).extend(1.0), PLAIN));
 }
 
 /// 벽 밑에 세운다. `side`는 벽을 따라 옮기는 거리다.

@@ -92,7 +92,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
         // 가장자리에 놓인 살림. 부딪치지 않게 모서리에만 둔다.
         let turn = rolled * lay(face);
         for (n, (x, side)) in [(2.0, -1.0), (15.0, 1.0), (28.0, -1.0), (28.0, 1.0)].into_iter().enumerate() {
-            let shape = [Armchair, GildedUrn, Candelabra, MusicBox][(n + face) % 4];
+            let shape = [Armchair, GildedUrn, Candelabra, Reliquary][(n + face) % 4];
             prop(out, shape, AXIS + turn * Vec3::new(x, -HALF, side * (HALF - 1.4)), turn * Quat::from_rotation_y(if side > 0.0 { PI } else { 0.0 }), 1.3);
         }
     }

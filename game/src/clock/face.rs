@@ -8,11 +8,13 @@ use sim::garden::hill::spot;
 use sim::level::Level;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use super::{BRASS, COPPER, FACE, IRON, OAK, WARN};
+use super::{BRASS, COPPER, IRON, OAK, WARN};
 use crate::dressing::gothic;
 use crate::models::{DARK, Rig, hex};
 use crate::render::{BRICK, GLOW, Instance, PLAIN, STONE, WOOD};
 use crate::shapes::Shape::*;
+
+const FACE: u32 = 0xfff1d0;
 
 /// 물결이 나올 쪽을 알리는 테의 반지름.
 pub const EDGE: f32 = RIM - 0.6;
@@ -98,9 +100,9 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
         return;
     }
     let mut rig = Rig::new(out, center, Quat::IDENTITY);
-    for (n, (far, wide, y, color)) in [(13.0, 13.0, -6.0, COPPER), (24.5, 12.0, -8.0, BRASS), (13.0, 11.0, -11.0, IRON), (24.5, 14.0, -6.5, COPPER), (12.0, 14.0, -8.5, BRASS), (24.5, 12.0, -10.0, IRON)].into_iter().enumerate() {
+    for (n, (far, wide, y, metal)) in [(13.0, 13.0, -6.0, 1), (24.5, 12.0, -8.0, 0), (13.0, 11.0, -11.0, 2), (24.5, 14.0, -6.5, 1), (12.0, 14.0, -8.5, 0), (24.5, 12.0, -10.0, 2)].into_iter().enumerate() {
         let spin = Quat::from_rotation_y(time * if n % 2 == 0 { 3.0 } else { -3.0 } / wide);
-        super::gear(&mut rig, spot(n as f32 * TAU / 6.0 + 0.4, far) + Vec3::Y * y, spin, wide, color);
+        super::gear(&mut rig, spot(n as f32 * TAU / 6.0 + 0.4, far) + Vec3::Y * y, spin * Quat::from_rotation_x(-FRAC_PI_2), wide, metal);
     }
     let shake = |p: &Piece, n: usize| if p.shakes() { Vec3::new((time * 71.0 + n as f32).sin(), (time * 93.0).sin(), (time * 83.0).cos()) * 0.07 } else { Vec3::ZERO };
     for (n, piece) in floor.stage.pieces.iter().enumerate().filter(|(_, p)| p.part < 1.0) {

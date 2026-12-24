@@ -6,7 +6,7 @@ mod clock;
 mod crystal;
 mod garden;
 pub mod gothic;
-pub(crate) mod heart;
+pub mod heart;
 mod throne;
 
 use glam::{Quat, Vec3};
@@ -57,8 +57,8 @@ pub struct Spots {
     pub ground: Vec<Spot>,
     /// 보스 무대의 빈 바닥. 공격의 표시가 잘 보여야 하므로 바닥에 옅게 그린 것만 깐다.
     pub stage: Vec<Spot>,
-    /// 방을 두른 낮은 난간의 바깥 면: 높이 0에서 잰 가운데, 바깥쪽, 길이.
-    pub rails: Vec<(Vec3, Vec3, f32)>,
+    /// 방을 두른 낮은 난간의 바깥 면: 높이 0에서 잰 가운데, 바깥쪽, 길이, 윗면의 높이.
+    pub rails: Vec<(Vec3, Vec3, f32, f32)>,
     pub doors: Vec<Vec3>,
     /// 동전과 과일.
     pub prizes: Vec<Vec3>,
@@ -146,9 +146,9 @@ fn bulk(i: &Instance) -> Option<Bounds> {
     let size = (0..3).map(|n| i.model.col(n).truncate().abs() * half).sum::<Vec3>();
     let mut sides = (size * 2.0).to_array();
     sides.sort_by(f32::total_cmp);
-    // 긴 상자는 벽에 두른 판이라 그 앞에 놓는다.
+    // 긴 상자와 널판, 놋쇠 띠는 벽에 두른 것이라 그 앞에 놓는다.
     let skin = i.shape == Shape::Box as u32 && size.x.max(size.z) > 4.0;
-    let leaf = [Shape::Bush as u32, Shape::Flower as u32].contains(&i.shape);
+    let leaf = [Shape::Bush, Shape::Flower, Shape::HedgeRow, Shape::Wainscot, Shape::DrumBand, Shape::Balustrade, Shape::GemMount, Shape::Cornice, Shape::Medallion, Shape::Runner].iter().any(|&s| s as u32 == i.shape);
     // 방을 통째로 두르는 하늘의 띠, 바닥 밑의 바위, 벽과 바닥에 고인 빛은 자리를 막지 않는다.
     let around = size.x.min(size.z) > 15.0;
     (!skin && !leaf && !around && i.shape < Shape::Footing as u32 && !matches!(i.material, SKY | GRASS | CLIFF | RUNE) && sides[2] > 1.2 && sides[1] > 0.3).then(|| Bounds::of(i.model.w_axis.truncate(), size.max(Vec3::splat(0.1))))
@@ -313,9 +313,9 @@ impl Near {
         self.free(foot, out, wide, span, head, |_| true)
     }
 
-    /// 기둥이 설 수 있는 높이들. 벽을 따라 길게 이어진 관은 기둥에 걸쳐도 된다.
+    /// 기둥이 설 수 있는 높이들. 벽을 따라 이어진 관은 기둥에 걸쳐도 되고, 관의 한 토막은 3m다.
     fn runs(&self, foot: Vec3, out: Vec3, span: [f32; 2]) -> Vec<[f32; 2]> {
-        let mut runs = self.free(foot, out, 0.7, span, 0.0, |b| b.high.y - b.low.y > 1.0 || (b.high - b.low).max_element() < 6.0);
+        let mut runs = self.free(foot, out, 0.7, span, 0.0, |b| b.high.y - b.low.y > 1.0 || (b.high - b.low).max_element() < 2.9);
         // 짧은 것은 기둥이 아니라 벽 앞에 놓은 석등으로, 바닥에도 벽머리에도 닿지 않는 것은 새집으로 보인다.
         runs.retain(|g| g[1] - g[0] > if g[1] == span[1] { 5.9 } else if self.stands(foot.with_y(g[0]), out) { 8.0 } else { f32::INFINITY });
         runs
@@ -493,7 +493,7 @@ impl Spots {
             for (out, edge) in [(Vec3::Z, south), (Vec3::NEG_X, -west), (Vec3::NEG_Z, -north)] {
                 let long = half.dot(out.cross(Vec3::Y).abs()) * 2.0;
                 if long > 8.0 && center.dot(out) > edge && half.dot(out.abs()) < 0.6 {
-                    spots.rails.push(((center + half * out).with_y(0.0), out, long));
+                    spots.rails.push(((center + half * out).with_y(0.0), out, long, b.high.y));
                 }
             }
         }
@@ -502,6 +502,16 @@ impl Spots {
         }
         spots
     }
+}
+
+/// 같은 모형을 이만큼 띄워야 한 화면에서 되풀이로 보이지 않는다.
+const ALIKE: f32 = 15.0;
+
+/// 같은 모형이 곁에 이미 있는지. 위아래의 단은 화면에서 더 떨어져 보인다. 풀과 덩굴, 돌조각은 되풀이되어도 티가 나지 않는다.
+fn alike(out: &[Instance], shape: Shape, at: Vec3) -> bool {
+    use Shape::*;
+    !matches!(shape, GrassTuft | Wildflowers | FernClump | Shrub | VineCurtain | GiantFern | VineSwag | Rubble | Pages | Candles)
+        && out.iter().any(|i| i.shape == shape as u32 && ((i.model.w_axis.truncate() - at) * Vec3::new(1.0, 2.5, 1.0)).length() < ALIKE)
 }
 
 /// 보스 무대의 가운데와, 그 둘레에 그릴 수 있는 원의 반지름.
@@ -648,6 +658,9 @@ mod tests {
     /// 노트북에서 잰 값이 아니다. 150만이 목표지만, 수정 층의 지하 온실은 층의 소품만으로 그쯤 되어 건축을 얹으면 162만이다. 나머지 방은 153만을 넘지 않는다.
     const DENSE: usize = 1_640_000;
 
+    /// 문과 벽차기 판과 얼음처럼 매 프레임 놓는 장치가 100m 안에서 쓰는 양. 방과 따로 세는 까닭은 장식과 달리 규칙이 자리와 크기를 정해 덜어 낼 수 없기 때문이다.
+    const DEVICES: usize = 240_000;
+
     /// 빈 방이 아니라 지도의 장식까지 놓인, 실제로 그리는 방을 잰다. 장식이 자리를 모두 막아 소품이 하나도 없던 적이 있다.
     #[test]
     fn every_room_is_dressed_within_budget() {
@@ -658,17 +671,23 @@ mod tests {
             let start = std::time::Instant::now();
             let out = crate::models::scenery(&level, Some(n));
             let took = start.elapsed().as_secs_f32() * 1000.0;
-            // 서쪽에서 동쪽으로 늘어놓은 것의 자리와 삼각형 수
-            let mut parts: Vec<(f32, usize)> = out.iter().map(|i| (i.model.w_axis.x, meshes.ranges[i.shape as usize].len() / 3)).collect();
-            parts.sort_by(|a, b| a.0.total_cmp(&b.0));
-            let dense = (0..parts.len()).map(|n| parts[n..].iter().take_while(|p| p.0 < parts[n].0 + 100.0).map(|p| p.1).sum::<usize>()).max().unwrap_or(0);
+            let dense = |out: &[Instance]| {
+                // 서쪽에서 동쪽으로 늘어놓은 것의 자리와 삼각형 수
+                let mut parts: Vec<(f32, usize)> = out.iter().map(|i| (i.model.w_axis.x, meshes.ranges[i.shape as usize].len() / 3)).collect();
+                parts.sort_by(|a, b| a.0.total_cmp(&b.0));
+                (0..parts.len()).map(|n| parts[n..].iter().take_while(|p| p.0 < parts[n].0 + 100.0).map(|p| p.1).sum::<usize>()).max().unwrap_or(0)
+            };
+            let mut moving = vec![];
+            crate::models::blocks(&mut moving, &sim::World::new(Level::of(place)));
+            let [west, east] = floor.span(n);
+            moving.retain(|i| (west - 1.5..east + 1.5).contains(&i.model.w_axis.x));
+            let (dense, devices) = (dense(&out), dense(&moving));
             let props: Vec<&Instance> = out.iter().filter(|i| i.shape >= Shape::OakTree as u32).collect();
             let triangles: usize = props.iter().map(|i| meshes.ranges[i.shape as usize].len() / 3).sum();
-            println!("{place:?} {n}: 모두 {}개, 소품 {}개, 삼각형 {triangles}개, 100m 안에 {dense}개, {took:.1}ms", out.len(), props.len());
+            println!("{place:?} {n}: 모두 {}개, 소품 {}개, 삼각형 {triangles}개, 100m 안에 {dense}개, 장치 {devices}개, {took:.1}ms", out.len(), props.len());
             assert!(props.len() > 4, "{place:?} {n}번 방이 비었다");
             // 북쪽에 높은 벽이 선 방은 고딕 성의 안이고, 옥좌는 회랑이다.
-            let [west, east] = floor.span(n);
-            let walled = level.blocks.iter().any(|b| b.look == sim::level::Look::Prop && b.center.x == (west + east) / 2.0 && b.half.x > (east - west) / 2.0 && b.center.z < 0.0 && b.center.y + b.half.y > 6.0);
+            let walled = gothic::north_wall(&level, [west, east]).is_some_and(|b| b.center.y + b.half.y > 6.0);
             // 벽머리의 띠와 성가퀴만으로는 눈높이의 벽이 비어 보인다. 겹쳐 쌓는 기둥은 한 자리로 센다.
             let kit = [Shape::Lancet, Shape::Loops, Shape::Rose, Shape::Niche, Shape::Oriel, Shape::Buttress, Shape::Pier].map(|s| s as u32);
             let mut bays: Vec<Vec3> = vec![];
@@ -691,6 +710,7 @@ mod tests {
                 let hit = frames[..k].iter().find(|b| a.low.cmplt(b.high).all() && a.high.cmpgt(b.low).all());
                 assert!(hit.is_none(), "{place:?} {n} 창과 기둥이 겹친다: {a:?} {hit:?}");
             }
+            assert!(devices < DEVICES, "{place:?} {n}: 장치 {devices}");
             assert!(props.len() < MOST && triangles < TRIANGLES && dense < DENSE, "{place:?} {n}: {} {triangles} {dense}", props.len());
             assert!(out.iter().all(|i| i.model.is_finite() && i.color.is_finite()), "{place:?} {n}");
             for &coin in &floor.coins {
@@ -704,25 +724,56 @@ mod tests {
     /// 걷는 단의 끝에서 튀어나온 돌은 딛고 설 턱으로 보인다. 성가퀴를 얹은 벽은 걸을 수 없다.
     #[test]
     fn no_masonry_looks_like_a_ledge() {
+        use Shape::*;
+        // 벽이나 단의 옆에서 튀어나오는 것들. 바닥에 놓는 소품은 없다.
+        const JUTTING: [u32; 30] = [
+            Alcove as u32, Shelf as u32, Awning as u32, GatePost as u32, Roundel as u32, Streamer as u32, Bough as u32, Wainscot as u32, CopperDuct as u32, DuctEnd as u32, CopperTank as u32, CableSag as u32, ApronPost as u32, ApronArcade as u32, ApronWheels as u32,
+            JoistEnd as u32, BrassNosing as u32, DrumBracket as u32, BeltFrame as u32, CurtainRod as u32, Kerb as u32, Jamb as u32, LionSpout as u32, Cresting as u32, Bracket as u32, Balustrade as u32, Cornice as u32, Conduit as u32, TurfFringe as u32, Coping as u32,
+        ];
+        let meshes = crate::shapes::build();
         for (place, level, n) in rooms() {
             let floor = level.floor.as_ref().unwrap();
             let out = crate::models::scenery(&level, Some(n));
             let crenels: Vec<Bounds> = out.iter().filter(|i| i.shape == Shape::Crenel as u32).filter_map(bulk).collect();
             let near = Near::of(&level, floor, n, &[], true);
-            // 얇은 칸막이의 위에는 설 수 없다.
-            let tops: Vec<Bounds> = near.solid.iter().map(|s| s.0).filter(|b| (b.high.x - b.low.x).min(b.high.z - b.low.z) > 0.7 && !crenels.iter().any(|c| c.over(b) && (c.low.y - b.high.y).abs() < 0.3)).collect();
-            for i in out.iter().filter(|i| (Shape::Lancet as u32..=Shape::Arcade as u32).contains(&i.shape)) {
-                let (piece, way) = (bulk(i).unwrap(), i.model.z_axis.truncate().normalize());
+            // 방을 두른 난간의 바깥은 허공이라 디딜 곳을 찾지 않는다. 얇은 칸막이의 위에는 설 수 없다.
+            let rail = |b: &Bounds| level.blocks.iter().any(|r| matches!(r.look, Look::Hedge | Look::Low(_)) && r.center.y - r.half.y < -1.0 && bounds(r).high == b.high && bounds(r).low == b.low);
+            let tops: Vec<Bounds> = near.solid.iter().map(|s| s.0).filter(|b| !rail(b) && (b.high.x - b.low.x).min(b.high.z - b.low.z) > 0.7 && !crenels.iter().any(|c| c.over(b) && (c.low.y - b.high.y).abs() < 0.3)).collect();
+            for i in out.iter().filter(|i| (Shape::Lancet as u32..=Shape::Arcade as u32).contains(&i.shape) || JUTTING.contains(&i.shape)) {
+                // 표에 없는 모형은 정점으로 잰다.
+                let corners = meshes.ranges[i.shape as usize].clone().map(|v| i.model.transform_point3(meshes.vertices[v as usize].position));
+                let exact = || corners.fold(Bounds { low: Vec3::INFINITY, high: Vec3::NEG_INFINITY }, |b, p| Bounds { low: b.low.min(p), high: b.high.max(p) });
+                let (piece, way) = (if gothic::reach(i.shape).is_some() { bulk(i).unwrap() } else { exact() }, i.model.z_axis.truncate().normalize());
                 for top in tops.iter().filter(|b| (b.high.y - 0.45..b.high.y + 0.45).contains(&piece.high.y)) {
                     let face = if way.x + way.z > 0.0 { top.high.dot(way) } else { top.low.dot(way) };
                     let strip = piece.low.dot(way).min(piece.high.dot(way))..piece.low.dot(way).max(piece.high.dot(way));
                     let edge = i.model.w_axis.truncate();
                     let edge = (edge + way * (face - 0.15 - edge.dot(way))).with_y(top.high.y + 0.3);
-                    // 위에 벽이 이어지면 끝이 아니다.
-                    let covered = near.solid.iter().any(|(b, _)| b.holds(edge, 0.0));
+                    // 위에 벽이 이어지거나 바깥에 같은 높이의 담이 이어지면 끝이 아니다.
+                    let covered = near.solid.iter().any(|(b, _)| b.holds(edge, 0.0) || b.holds(edge + way * 0.3 - Vec3::Y * 0.4, 0.0));
                     let hit = !covered && piece.wide(way.abs() * 0.1).over(top) && strip.contains(&(face + 0.15));
                     assert!(!hit, "{place:?} {n} 건축 {} {piece:?}이 {top:?}의 끝에서 튀어나온다", i.shape - Shape::Lancet as u32);
                 }
+            }
+        }
+    }
+
+    /// 놓은 소품은 곁에 같은 것을 두지 않는다. 가게는 한 칸짜리 방이라 짐을 겹쳐 쌓는다.
+    #[test]
+    fn the_same_prop_never_stands_twice_on_one_screen() {
+        use Shape::*;
+        for (place, level, n) in rooms().filter(|r| r.0 != Place::Shop) {
+            let mut out = vec![];
+            dress(&mut out, &level, Some(n));
+            // 풀과 돌조각, 줄지어 매단 것과 벽과 천장의 등은 되풀이를 견딘다.
+            const PLAIN: [Shape; 16] = [
+                Shrub, FernClump, GrassTuft, Wildflowers, VineCurtain, GiantFern, VineSwag, Rubble, HangingChains, ValveWheel, ChainLamp, FloatingRocks, Orrery, PetalDrift, RootTangle, HangingBasket,
+            ];
+            let loud: Vec<_> = out.iter().filter(|i| (OakTree as u32..=Relics as u32).contains(&i.shape) && !PLAIN.iter().any(|p| *p as u32 == i.shape)).map(|i| (i.shape, i.model.w_axis.truncate())).collect();
+            for (k, (shape, at)) in loud.iter().enumerate() {
+                // 자리에서 조금씩 비켜 놓으므로 3m까지는 봐준다.
+                let near = loud[..k].iter().find(|(s, o)| s == shape && ((o - at) * Vec3::new(1.0, 2.5, 1.0)).length() < ALIKE - 3.0);
+                assert!(near.is_none(), "{place:?} {n} 소품 {} {at}: {near:?}", shape - OakTree as u32);
             }
         }
     }
@@ -733,7 +784,7 @@ mod tests {
         let mut seen = 0;
         for (place, level, n) in rooms() {
             let spots = Spots::of(&level, level.floor.as_ref().unwrap(), n, &[]);
-            for &(at, out, long) in &spots.rails {
+            for &(at, out, long, _) in &spots.rails {
                 seen += 1;
                 let side = out.cross(Vec3::Y);
                 for s in spots.ground.iter().chain(&spots.stage).chain(&spots.feet) {

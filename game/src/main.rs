@@ -6,6 +6,7 @@ mod clock;
 mod critters;
 mod crystal;
 mod door;
+mod devices;
 mod dressing;
 mod forms;
 mod front;

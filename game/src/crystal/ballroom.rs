@@ -5,7 +5,7 @@ use sim::World;
 use sim::crystal::ballroom::{CENTER, DEEP, FLOOD, HALF, HIGH, JETS, LEDGE, LONG, PAD, WALL, full};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use super::{BLOOMS, GEMS, LEAF, PANES, THEME, WATER, gems};
+use super::{BLOOMS, GEMS, PANES, THEME, WATER, gems};
 use crate::dressing::gothic;
 use crate::models::{Rig, hex, instance, random};
 use crate::render::{BRICK, CRYSTAL, GLAZED, GLOW, Instance, PLAIN, RUNNING, STONE};
@@ -225,7 +225,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
         for i in 0..26 {
             let at = Vec3::new((random(i + 300) - 0.5) * 66.0, 0.0, (random(i + 330) - 0.5) * 17.0);
             let sway = Quat::from_rotation_x((time * 1.3 + i as f32).sin() * 0.16);
-            rig.turned(Bush, at + Vec3::Y * 1.3, sway, Vec3::new(0.5, 2.8, 0.5), hex(LEAF));
+            rig.turned(Bush, at + Vec3::Y * 1.3, sway, Vec3::new(0.5, 2.8, 0.5), hex(0x2f9e86));
         }
     }
 }

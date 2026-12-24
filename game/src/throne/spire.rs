@@ -8,7 +8,7 @@ use std::f32::consts::{FRAC_PI_4, PI, TAU};
 use super::{GOLD, RAINBOW, SEAT, seat};
 use crate::dressing::gothic;
 use crate::models::{Rig, hex, random};
-use crate::render::{BRICK, CLIFF, CRYSTAL, GLOW, Instance, PLAIN, STONE};
+use crate::render::{BRICK, CLIFF, CRYSTAL, GLAZED, GLOW, Instance, PLAIN, STONE};
 use crate::shapes::Shape::*;
 
 const MARBLE: [u32; 2] = [0xf3e6ee, 0xe2cfe0];
@@ -16,8 +16,13 @@ const WALL: u32 = 0xecbc96;
 const TRIM: u32 = 0xf6e3d0;
 
 pub fn decor(out: &mut Vec<Instance>) {
-    // 멀리서 첨탑을 감싸는 큰 무지개
+    // 멀리서 첨탑을 감싸는 큰 무지개. 납줄로 이은 색유리다.
+    let first = out.len();
     super::rainbow(out, CENTER + Vec3::new(0.0, -8.0, -62.0), 48.0, 1.5);
+    for i in &mut out[first..] {
+        i.form = GLAZED;
+        i.color *= Vec3::splat(0.75).extend(1.0);
+    }
     seat(out, SEAT);
     let mut rig = Rig { material: STONE, ..Rig::new(out, CENTER, Quat::IDENTITY) };
 

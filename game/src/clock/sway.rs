@@ -15,11 +15,10 @@ const MIDDLE: f32 = (GAP[0] + GAP[1]) / 2.0;
 const FACE_AT: f32 = 17.0;
 
 pub fn decor(out: &mut Vec<Instance>) {
-    let front = Quat::from_rotation_x(FRAC_PI_2);
     let mut rig = Rig::new(out, Vec3::X * SPANS[PENDULUM][0], Quat::IDENTITY);
     let [north, south] = VAST;
     // 북쪽 벽을 거의 채우는 시계판. 방에 들어서면 추 너머로 보인다.
-    dial(&mut rig, Vec3::new(MIDDLE, FACE_AT, north + 0.3), front, 24.0);
+    dial(&mut rig, Vec3::new(MIDDLE, FACE_AT, north + 0.5), 24.0);
     for x in [GREAT[0] + 3.0, GAP[0] + 1.6, GAP[1] - 1.6, GREAT[1] - 3.0] {
         rig.material = BRICK;
         rig.part(Box, [x, 15.0, north + 0.7], [2.0, 38.0, 1.4], 0xba7f48);
@@ -63,8 +62,8 @@ pub fn scene(out: &mut Vec<Instance>, floor: &Floor, level: &sim::level::Level, 
         let mut rig = Rig::new(out, arm.pivot, Quat::IDENTITY);
         // 축과 그 양쪽의 톱니. 추가 흔들리는 만큼 되감긴다.
         rig.turned(Cylinder, Vec3::ZERO, front, Vec3::new(1.6, 8.0, 1.6), hex(BRASS));
-        for (z, wide, color) in [(-2.0, 9.0, BRASS), (2.0, 7.0, COPPER)] {
-            gear(&mut rig, Vec3::Z * z, front * Quat::from_rotation_y(lean.to_scaled_axis().z * 2.0), wide, color);
+        for (z, wide, metal) in [(-2.0, 9.0, 0), (2.0, 7.0, 1)] {
+            gear(&mut rig, Vec3::Z * z, Quat::from_rotation_z(lean.to_scaled_axis().z * 2.0), wide, metal);
         }
         for z in [-1.5, 1.5] {
             // 사람이 지나는 가운데는 비우고 양쪽 두 가닥으로 매단다.
