@@ -43,6 +43,8 @@ const BLOSSOM = 3u;
 const CLEAR = 4u;
 const EYES = 5u;
 const PLATE = 4u;
+// PLAIN의 form. 어느 벽 앞에서나 읽히게 제 빛을 조금 내는 동전과 팻말.
+const LUCENT = 5u;
 const SPRITE = 19u;
 const FIN = 20u;
 const VORTEX = 21u;
@@ -285,7 +287,8 @@ fn dressed(color: vec3f, element: u32, at: vec3f, normal: vec3f, face: f32, brig
     return mix(color, cloth, worn * 0.92);
 }
 
-const HORIZON = vec3f(0.09, 0.20, 0.33);
+// 뛰어오른 캐릭터와 톱날의 어두운 윤곽이 읽히게, 지평선 언저리는 폭풍 아래로 새는 빛으로 환하다.
+const HORIZON = vec3f(0.18, 0.31, 0.47);
 const ZENITH = vec3f(0.025, 0.065, 0.150);
 const ABYSS = vec3f(0.050, 0.095, 0.160);
 
@@ -495,7 +498,8 @@ fn castle(in: Varying, dx: vec2f, dy: vec2f, view: vec3f) -> vec4f {
     let color = moonlit.rgb * window + fire * beat + storm * flash() * 0.9;
     // 구름 바다에 가까울수록 그 뒤의 구름에 녹아 경계가 남지 않는다.
     let wisp = (cloudy(vec3f(in.world.x * 0.10 + scene.eye.w * 0.16, in.world.y * 0.16, scene.eye.w * 0.05)) - 0.5) * 14.0;
-    let sunk = smoothstep(-10.0, -16.5, in.world.y + wisp);
+    // 그림의 왼쪽 끝에서 곧게 잘린 바위도 안개가 들쭉날쭉 가린다.
+    let sunk = max(smoothstep(-10.0, -16.5, in.world.y + wisp), smoothstep(-22.0, -27.0, in.world.x + wisp * 0.6) * smoothstep(-2.0, -9.0, in.world.y));
     let open = mix(1.0 - moonlit.a, 1.0, sunk);
     var behind = vec3f(0.0);
     if (open > 0.002) {
@@ -525,7 +529,8 @@ fn evening(dir: vec3f) -> vec3f {
     if (dir.y < 0.02) {
         // 지평선 아래에 깔린 구름바다. 달빛은 봉우리에만 닿는다.
         let heap = cloudy(vec3f(dir.xz / (abs(dir.y) + 0.16) * vec2f(1.7, 2.6) + vec2f(time * 0.012, 0.0), 7.0 + time * 0.010));
-        let bank = mix(ABYSS * 0.45, vec3f(0.10, 0.17, 0.27) + vec3f(0.10, 0.13, 0.16) * near, smoothstep(0.36, 0.68, heap));
+        let bank = mix(vec3f(0.180, 0.285, 0.420), vec3f(0.25, 0.37, 0.52) + vec3f(0.10, 0.13, 0.16) * near, smoothstep(0.36, 0.68, heap))
+            * mix(0.40, 1.0, smoothstep(-0.62, -0.26, dir.y));
         below = mix(below, bank, smoothstep(0.02, -0.12, dir.y) * 0.9);
         if (dir.y < -0.10) {
             return below;
@@ -1319,7 +1324,10 @@ fn fs(in: Varying) -> @location(0) vec4f {
             ground.base *= in.color.rgb;
         }
         case GRASS: { ground = leaves(base, s, normal); }
-        case HERO: { ground.base = hero_color(in, base, normal) * 1.3; }
+        case HERO: {
+            ground.base = hero_color(in, base, normal) * 1.3;
+            rim_light = 0.22;
+        }
         case PLAIN: {
             if (in.layer == 0u) {
                 shine = metal(base);
@@ -1339,7 +1347,7 @@ fn fs(in: Varying) -> @location(0) vec4f {
                 base *= 1.3 * mix(0.80, 1.06, smoothstep(-0.8, 0.5, normal.y));
             }
             // 하늘을 등진 윤곽은 캐릭터처럼 밝게 선다.
-            rim_light = 0.05 + 0.20 * smoothstep(-0.2, 0.7, normal.y);
+            rim_light = 0.10 + 0.30 * smoothstep(-0.2, 0.7, normal.y);
             ground.base = base;
             ground.gloss = 0.14 + 0.5 * shine;
         }
@@ -1379,6 +1387,9 @@ fn fs(in: Varying) -> @location(0) vec4f {
         let spark = pow(max(dot(mirror, scene.sun.xyz), 0.0), 18.0) * smoothstep(0.0, 0.2, sun);
         color += (base * 0.8 + 0.2) * spark * ground.gloss * 1.6;
         color *= 1.0 + shine * mix(-0.30, 0.35, smoothstep(-0.25, 0.45, mirror.y));
+    }
+    if (in.material == PLAIN && in.form == LUCENT) {
+        color += base * 0.7;
     }
     var cover = in.color.a;
     if (in.material == PLAIN && in.form == EYES) {
