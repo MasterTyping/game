@@ -550,10 +550,9 @@ pub fn omen(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
                 whirl(out, b.mark, 1.8 - 0.6 * near, WIND);
                 fx::floor(out, b.mark.with_y(0.06), 2.0 + near, (hex(WIND), 0.4 + 0.6 * near), (3, 0.0));
             } else if t < act::SLASH {
-                // 떠난 자리에 흐려지는 허깨비가 남는다.
+                // 떠난 자리에는 흩어지는 나비 떼가 남는다.
                 let left = 1.0 - (t - act::SWAP) as f32 / (act::SLASH - act::SWAP) as f32;
-                let turn = Quat::from_rotation_arc(Vec3::NEG_Z, (at - b.mark).with_y(0.0).normalize_or(Vec3::NEG_Z));
-                out.push(instance(Thief, b.mark, turn, Vec3::ONE, hex(0x8a5fe0).extend(0.5 * left), BUBBLE));
+                crate::thief::scatter(out, b.mark, 1.0 - left * 0.6, time);
                 lane(out, b, at + b.facing * 1.5, 40.0, SLASH_HALF, 1.0 - left);
             }
         }

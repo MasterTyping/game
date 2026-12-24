@@ -519,7 +519,7 @@ impl Boss {
             Place::Throne => "무지개 공주 아리",
             Place::Clock => "불꽃 시계 째깍",
             Place::Crystal => "수정 골렘 반짝",
-            Place::Heart | Place::Hub | Place::Rooms | Place::Shop => "원소 도둑",
+            Place::Heart | Place::Hub | Place::Rooms | Place::Shop => "원소 방랑자 사락",
         }
     }
 
