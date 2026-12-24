@@ -284,7 +284,8 @@ fn under(out: &mut Vec<Instance>, blocks: &[&Block], b: &Block, hub: bool) {
             let flip = if i % 2 == 0 { 1.0 } else { -1.0 };
             let along = *turn * Vec3::X * (i as f32 - (count - 1.0) / 2.0) * long / count * (wide - 1.0);
             // 위에서 보면 축대가 바닥에 가려, 산울타리만 구름에 얹힌 쟁반으로 보인다. 바깥에 돌턱을 두른다.
-            if blocks.iter().any(|o| o.look == Look::Hedge && holds(o, p + out_way * 0.5 + Vec3::Y * 0.3)) {
+            // 좁고 긴 길에서는 턱이 또 하나의 길로 보이므로 넓은 뜰에만 둔다.
+            if half.x.min(half.z) > 12.0 && blocks.iter().any(|o| o.look == Look::Hedge && holds(o, p + out_way * 0.5 + Vec3::Y * 0.3)) {
                 let at = (p + out_way * (thick + 1.2) + shift + along).with_y(b.center.y + half.y - 0.9);
                 out.push(instance(Box, at, *turn, Vec3::new(wide * long / count, 0.7, 2.6), Vec3::splat(0.6).extend(1.0), STONE));
             }
