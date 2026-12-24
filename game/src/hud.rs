@@ -54,8 +54,10 @@ const CLOUD: usize = 76;
 /// 네 보스의 물건을 걸친 공주. 눈의 자리는 `PRINCESS`와 같다.
 const ARI: usize = 80;
 
-// shortcut: 제목이 정해지지 않아 임시로 붙였다, 정하면 저장 폴더 이름과 함께 바꾼다
-pub const TITLE: &str = "원소의 성";
+// shortcut: 저장 폴더는 예전 이름 `wind-castle` 그대로다, 바꾸면 예전 기록을 옮겨야 한다
+pub const TITLE: &str = "구름 위의 성";
+/// 제목 밑에 함께 쓰는 영어 이름.
+pub(crate) const SUBTITLE: &str = "Elemental Secret Castle";
 pub(crate) const COLORS: [u32; 2] = [0xffb52e, 0x4fc3ff];
 pub(crate) const INK: u32 = 0x2e1a10;
 pub(crate) const CREAM: u32 = 0xfff8ea;
@@ -93,7 +95,7 @@ fn eyes(picture: usize) -> ([f32; 4], f32) {
         SHADOW..PRINCESS => ([0.361, 0.55, 0.589, 0.536], 0.31),
         PRINCESS..KEEPER | ARI.. => ([0.432, 0.546, 0.644, 0.569], 0.38),
         KEEPER..PALANG => ([0.376, 0.311, 0.617, 0.298], 0.23),
-        PALANG..TOAD => ([0.408, 0.575, 0.633, 0.583], 0.31),
+        PALANG..TOAD => ([0.433, 0.6, 0.642, 0.603], 0.45),
         TOAD..QUEEN => ([0.317, 0.293, 0.693, 0.288], 0.31),
         QUEEN..CLOUD => ([0.371, 0.598, 0.607, 0.586], 0.18),
         _ => ([0.361, 0.542, 0.674, 0.545], 0.31),

@@ -1,4 +1,4 @@
-# 바람의 성
+# 구름 위의 성 (Elemental Secret Castle)
 
 둘이서 함께, 또는 혼자서 하는 3D 액션 게임입니다. Rust와 wgpu로 만들었습니다.
 
