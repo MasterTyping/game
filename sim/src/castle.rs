@@ -3,6 +3,7 @@
 use glam::{Quat, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
+use crate::arena::Stage;
 use crate::boss::{Boss, Hazard, Prop};
 use crate::camera::{View, Zone};
 use crate::chat::Folk;
@@ -153,6 +154,8 @@ pub struct Floor {
     /// 말을 걸 수 있는 이웃.
     pub folks: Vec<Folk>,
     pub boss: Option<Boss>,
+    /// 보스가 있는 방의 땅.
+    pub stage: Stage,
     pub hazards: Vec<Hazard>,
     /// 보스가 만든, 건드릴 수 있는 물건.
     pub props: Vec<Prop>,
@@ -177,6 +180,8 @@ pub struct Wind {
     /// 없으면 늘 분다.
     pub group: Option<usize>,
     pub on: bool,
+    /// 날개가 없어도, 아무것도 누르지 않아도 띄운다.
+    pub anyone: bool,
 }
 
 /// 두 자리를 오가는 발판. 위에 선 사람을 태우고 간다.
@@ -364,6 +369,10 @@ impl Floor {
         self.winds.iter().any(|w| w.lifts(p))
     }
 
+    pub(crate) fn hoists(&self, p: Vec3) -> bool {
+        self.winds.iter().any(|w| w.anyone && w.lifts(p))
+    }
+
     /// 다른 이정표에 막 닿아 불이 옮겨 붙었으면 그 자리. `touched`는 그 사람이 지난 틱에 닿아 있던 이정표다.
     pub(crate) fn light(&mut self, p: Vec3, touched: &mut Option<usize>) -> Option<Vec3> {
         // 새 방은 길이 넓어 이정표 옆을 그냥 지나치기 쉬우므로, 방의 깊이는 따지지 않는다.
@@ -420,6 +429,11 @@ impl Level {
             Place::Rooms => rooms::level(),
             Place::Shop => shop::level(&[]),
         };
+        let floor = level.floor_mut();
+        if let Some(room) = floor.boss.as_ref().filter(|_| floor.stage.plots.is_empty()).map(|b| floor.room(b.home)) {
+            let [west, east] = floor.span(room);
+            floor.stage = Stage::strip(west, east);
+        }
         level.floor_mut().stamp = level.stamp();
         level
     }
@@ -597,6 +611,7 @@ impl Level {
             visited: vec![false; edges.len() - 1],
             folks: vec![],
             boss: None,
+            stage: Stage::default(),
             hazards: vec![],
             props: vec![],
             sign: None,
@@ -888,7 +903,7 @@ mod tests {
             let mut w = World::new(Level::of(Place::Garden));
             w.join(0);
             let floor = w.level.floor_mut();
-            let mut arena = crate::boss::Arena { prey: vec![], hazards: &mut floor.hazards, props: &mut floor.props, solo: true, push: Vec3::ZERO, west: 0.0, east: 20.0 };
+            let mut arena = crate::boss::Arena { prey: vec![], hazards: &mut floor.hazards, props: &mut floor.props, solo: true, push: Vec3::ZERO, west: 0.0, east: 20.0, stage: &crate::arena::Stage::strip(0.0, 20.0) };
             arena.ring(Vec3::new(10.0, 0.0, 0.0), 8.0);
             w.level.enemies.clear();
             w.players[0].as_mut().unwrap().pos = Vec3::new(5.0, 0.5, 0.0);

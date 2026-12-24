@@ -1,5 +1,6 @@
 //! 게임 규칙. 창, GPU, 음향에 의존하지 않는다.
 
+pub mod arena;
 pub mod ball;
 pub mod boss;
 pub mod camera;
@@ -101,6 +102,8 @@ const GLIDE_FALL: f32 = 3.0;
 /// 중력을 이기고 활공을 밀어 올리는 바람.
 const WIND_LIFT: f32 = 75.0;
 const WIND_SPEED: f32 = 9.0;
+/// 누구나 띄우는 바람기둥이 올리는 빠르기.
+const HOIST_SPEED: f32 = 11.0;
 /// 고리에 닿은 뒤에도 이만큼은 점프로 튀어 나갈 수 있다.
 const LAUNCH_TICKS: u32 = 15;
 const LAUNCH_RISE: f32 = 12.0;
@@ -492,10 +495,14 @@ impl Player {
             up = -POUND_SPEED;
         }
         let wind = level.floor.as_ref().is_some_and(|f| f.lifts(self.pos));
+        let hoisted = !pounding && self.hook.is_none() && level.floor.as_ref().is_some_and(|f| f.hoists(self.pos));
         self.gliding = self.special == Special::Glide && was_grounded.is_none() && input.special && (up < 0.0 || wind);
         if self.gliding {
             up = if wind { (up + WIND_LIFT * DT).min(WIND_SPEED) } else { up.max(-GLIDE_FALL) };
             flat = flat.clamp_length_max(RUN_SPEED);
+        } else if hoisted {
+            up = (up + WIND_LIFT * DT).min(HOIST_SPEED.max(up));
+            (self.jump_rising, self.air_jump) = (false, true);
         }
         self.vel = flat.with_y(up);
         self.launch_window = self.launch_window.saturating_sub(1);
@@ -573,6 +580,7 @@ impl Player {
         // 내리막과 언덕마루에서 발이 뜨지 않게 바닥에 붙인다.
         let snap = if was_grounded.is_some() { SNAP } else { 0.03 };
         if !jumped
+            && !hoisted
             && self.hook.is_none()
             && (was_grounded.is_some() || self.vel.y <= 0.0)
             && let Some(g) = level.ground_below(self.pos)
@@ -1165,6 +1173,7 @@ impl World {
         let sprouts = floor.sprouts.iter().map(|s| (s.block, s.next(self.level.blocks[s.block].center, self.tick)));
         let moved: Vec<_> = movers.chain(sprouts).collect();
         moved.into_iter().for_each(|(block, to)| self.carry(block, to));
+        self.step_stage();
         // 구르거나 떠 있거나 사람과 겹친 공은 위에서만 단단하다.
         for e in &self.level.enemies {
             let Some(ball) = &e.ball else { continue };

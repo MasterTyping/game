@@ -417,8 +417,8 @@ fn pendulum(l: &mut Level) {
     l.wall(v(146.0, HEDGE, 2.0), v(147.0, 60.0, 7.0), Look::Unseen);
     l.shut(west + 146.5, PAIR);
     l.floor_mut().winds.extend([
-        Wind { pos: v(118.6, 0.0, -3.4), radius: 2.0, height: 13.0, group: Some(WIND), on: false },
-        Wind { pos: v(137.0, 0.0, -4.0), radius: 2.0, height: 12.0, group: None, on: true },
+        Wind { pos: v(118.6, 0.0, -3.4), radius: 2.0, height: 13.0, group: Some(WIND), on: false, anyone: false },
+        Wind { pos: v(137.0, 0.0, -4.0), radius: 2.0, height: 12.0, group: None, on: true, anyone: false },
     ]);
 
     chaser(l, v(64.0, 0.0, 2.0));

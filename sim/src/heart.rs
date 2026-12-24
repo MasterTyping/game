@@ -1049,7 +1049,7 @@ mod tests {
             let element = weakness(thief(&mut w));
             let size = MARBLES.iter().find(|m| m.1 == element).unwrap().0;
             let floor = w.level.floor_mut();
-            let mut a = Arena { prey: vec![], hazards: &mut floor.hazards, props: &mut floor.props, solo: true, push: Vec3::ZERO, west: 1459.0, east: 1486.0 };
+            let mut a = Arena { prey: vec![], hazards: &mut floor.hazards, props: &mut floor.props, solo: true, push: Vec3::ZERO, west: 1459.0, east: 1486.0, stage: &crate::arena::Stage::strip(1459.0, 1486.0) };
             a.rock(Vec3::new(1467.0, 0.0, 0.0), size, 0);
             wait(&mut w, 40);
             let n = w.level.floor_mut().props.iter().position(|p| p.kind == PropKind::Orbit(element)).unwrap();
@@ -1074,7 +1074,7 @@ mod tests {
                 let at = b.pos.lerp(b.mark, 0.5).with_y(MARBLE);
                 w.level.floor_mut().props.clear();
                 let floor = w.level.floor_mut();
-                let mut a = Arena { prey: vec![], hazards: &mut floor.hazards, props: &mut floor.props, solo: true, push: Vec3::ZERO, west: 1459.0, east: 1486.0 };
+                let mut a = Arena { prey: vec![], hazards: &mut floor.hazards, props: &mut floor.props, solo: true, push: Vec3::ZERO, west: 1459.0, east: 1486.0, stage: &crate::arena::Stage::strip(1459.0, 1486.0) };
                 a.prop(PropKind::Orbit(Element::Fire), at, MARBLE, MARBLE_HP, 900);
             }
             wait(&mut w, 2);

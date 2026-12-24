@@ -111,7 +111,7 @@ pub(super) fn build(l: &mut Level, at: f32) {
 
     // 구슬을 얻으면 바람 둘이 울타리를 넘겨 주고, 내리막의 빈틈에서는 새를 하늘길로 올린다.
     for (pos, radius, height, group) in [(HOP, 2.2, 16.0, Some(ORB)), (SOAR, 2.2, 17.0, Some(ORB)), (RISE, 2.4, 15.0, Some(GUST)), (Vec3::new(287.0, 9.0, LANE), 3.2, 25.0, None), (Vec3::new(176.5, -1.0, LANE), 3.2, 23.0, None)] {
-        l.floor_mut().winds.push(Wind { pos: pos + Vec3::X * at, radius, height, group, on: false });
+        l.floor_mut().winds.push(Wind { pos: pos + Vec3::X * at, radius, height, group, on: false, anyone: false });
     }
     for (x, y, phase) in [(244.0, 12.8, 0.0), (125.0, 1.4, 0.0), (104.0, 1.4, 0.5)] {
         blade(l, x, y, [6.4, 10.6], 0.9, phase);

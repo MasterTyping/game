@@ -647,7 +647,7 @@ mod tests {
             let mut w = stage(2, act::DIZZY, &[0]);
             let at = Vec3::new(1366.0, BOMB, 0.0);
             let floor = w.level.floor_mut();
-            let mut a = Arena { prey: vec![], hazards: &mut floor.hazards, props: &mut floor.props, solo: true, push: Vec3::ZERO, west: 1356.0, east: 1382.0 };
+            let mut a = Arena { prey: vec![], hazards: &mut floor.hazards, props: &mut floor.props, solo: true, push: Vec3::ZERO, west: 1356.0, east: 1382.0, stage: &crate::arena::Stage::strip(1356.0, 1382.0) };
             a.prop(PropKind::Bomb, at, BOMB, BOMB_HP, 30);
             put(&mut w, 0, at + aside, Vec3::X);
             let (hp, mut waves) = (w.heroes[0].hp, 0);
@@ -763,7 +763,7 @@ mod tests {
         (0..LICK + 5).for_each(|_| w.step(IDLE));
         assert!(w.level.floor_mut().hazards.iter().any(|h| h.kind == HazardKind::Beam));
         let floor = w.level.floor_mut();
-        let mut a = Arena { prey: vec![], hazards: &mut floor.hazards, props: &mut floor.props, solo: true, push: Vec3::ZERO, west: 1356.0, east: 1382.0 };
+        let mut a = Arena { prey: vec![], hazards: &mut floor.hazards, props: &mut floor.props, solo: true, push: Vec3::ZERO, west: 1356.0, east: 1382.0, stage: &crate::arena::Stage::strip(1356.0, 1382.0) };
         a.rock(Vec3::X * 1370.0, BOMB_SEED, 0);
         boss(&mut w).daze(400);
         w.step(IDLE);
@@ -800,7 +800,7 @@ mod tests {
             let mut w = stage(6, act::DIZZY, &[who]);
             let bomb = Vec3::new(1368.0, 0.7, 0.0);
             let floor = w.level.floor_mut();
-            let mut a = Arena { prey: vec![], hazards: &mut floor.hazards, props: &mut floor.props, solo: true, push: Vec3::ZERO, west: 1356.0, east: 1382.0 };
+            let mut a = Arena { prey: vec![], hazards: &mut floor.hazards, props: &mut floor.props, solo: true, push: Vec3::ZERO, west: 1356.0, east: 1382.0, stage: &crate::arena::Stage::strip(1356.0, 1382.0) };
             a.prop(PropKind::Bomb, bomb, 0.7, 40.0, FUSE);
             let near = if how == "내려찍기" { Vec3::new(1366.0, 3.0, 0.0) } else { Vec3::new(1362.0, 0.5, 0.0) };
             put(&mut w, who, near, Vec3::X);
@@ -903,7 +903,7 @@ mod tests {
     fn gear(who: usize, at: Vec3) -> World {
         let mut w = stage(6, act::DIZZY, &[who]);
         let floor = w.level.floor_mut();
-        let mut a = Arena { prey: vec![], hazards: &mut floor.hazards, props: &mut floor.props, solo: true, push: Vec3::ZERO, west: 1356.0, east: 1382.0 };
+        let mut a = Arena { prey: vec![], hazards: &mut floor.hazards, props: &mut floor.props, solo: true, push: Vec3::ZERO, west: 1356.0, east: 1382.0, stage: &crate::arena::Stage::strip(1356.0, 1382.0) };
         a.prop(PropKind::Gear, Vec3::new(1357.3, 0.8, 0.0), 0.8, 50.0, 900);
         put(&mut w, who, at, Vec3::X);
         w

@@ -188,7 +188,7 @@ pub(super) fn build(l: &mut Level, at: f32) {
     // 고양이는 격자 너머로 상자를 던지고, 새는 바람을 타고 창턱을 넘는다.
     plate(l, WEIGHT, v(2.6, 0.0, 0.0), Some(60));
     l.add_crate(WEIGHT, at * Vec3::X + LOAD);
-    l.floor_mut().winds.push(Wind { pos: v(BREEZE[0], 0.0, BREEZE[1]), radius: 2.0, height: 13.0, group: None, on: true });
+    l.floor_mut().winds.push(Wind { pos: v(BREEZE[0], 0.0, BREEZE[1]), radius: 2.0, height: 13.0, group: None, on: true, anyone: false });
     l.boards.push(Board { group: FLOWERS, pos: v(8.0, 1.8, -31.0), across: Vec3::X });
     for (order, [x, z]) in BLOOMS.into_iter().enumerate() {
         l.switches.push(Switch { order: Some(order), ..bell(FLOWERS, v(x, 1.5, z), None) });

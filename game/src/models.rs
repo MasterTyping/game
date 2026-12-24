@@ -1045,6 +1045,9 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
         }
     }
 
+    if floor.place == Place::Garden {
+        garden::hill::scene(out, world, time);
+    }
     for wind in &floor.winds {
         let mut rig = Rig::new(out, wind.pos, Quat::IDENTITY);
         rig.part(Cylinder, [0.0, 0.03, 0.0], [wind.radius * 2.0, 0.08, wind.radius * 2.0], 0x5d6b78);
@@ -1403,7 +1406,7 @@ fn blocks(out: &mut Vec<Instance>, world: &World) {
                 rig.turned(Ball, Vec3::new(-0.09, 1.2 + bob, 0.14), Quat::IDENTITY, Vec3::new(0.12, 0.16, 0.06), hex(WHITE));
                 rig.turned(Ring, Vec3::NEG_Y * 0.4, Quat::IDENTITY, Vec3::new(0.9, 0.4, 0.9), blue);
             }
-            Look::Sealed(Element::Earth) | Look::Barrier | Look::Unseen | Look::Ghost | Look::Ball(_) => {}
+            Look::Sealed(Element::Earth) | Look::Barrier | Look::Unseen | Look::Stage | Look::Ghost | Look::Ball(_) => {}
         }
     }
 }

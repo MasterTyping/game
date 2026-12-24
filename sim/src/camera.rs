@@ -34,6 +34,8 @@ const TURN: f32 = 0.08;
 /// 보스 쪽으로 도는 정도. 옆으로 이만큼(m) 떨어질 때까지, 앞으로 이만큼 있는 셈으로 친다. 순간 이동을 해도 천천히 돈다.
 const FOE: [f32; 2] = [12.0, 8.0];
 const FOE_TURN: [f32; 2] = [0.04, 0.016];
+/// 둥근 무대에서 가운데보다 보스를 보는 정도.
+const HUB_LEAN: f32 = 0.6;
 /// 처음 들어선 방을 멀리서 보여 주는 틱. 움직이면 짧은 쪽에서 그친다.
 const REVEAL: [u32; 2] = [30, 110];
 /// 멀리서 열리는 것을 비추는 작은 창이 다 열리는 틱, 문이 움직이기 시작하는 틱, 그 뒤로 비추는 틱. 높이 이어진 것은 1m마다 더 비춘다.
@@ -113,6 +115,8 @@ const STAGE: Shot = Shot { back: 10.0, up: 6.0, ahead: 5.0, aim: 0.5, lens: LENS
 fn duel(place: Place) -> Shot {
     let shot = Shot { back: 12.5, up: 6.0, ahead: 5.0, aim: 1.8, lens: 60.0, solid: false };
     match place {
+        // 넓은 언덕의 건너편과 굽은 길, 높이 나는 몸이 함께 보이게 물러선다.
+        Place::Garden => Shot { back: 14.5, up: 8.0, ahead: 6.0, aim: 1.6, lens: 64.0, ..shot },
         // 큰 몸이 뛰어오르고, 바닥의 고리와 시곗바늘을 넘어야 한다.
         Place::Clock => Shot { up: 7.5, aim: 1.5, ..shot },
         // 빛줄기와 바닥의 꽃이 어디로 뻗는지 내려다본다.
@@ -133,6 +137,8 @@ pub enum Way {
     Round { axis: Vec3, turn: f32 },
     /// 보스가 있는 쪽. 무대의 뒤를 등지고 서서 옆으로만 돌므로, 보스가 몸을 넘어가도 뒤집히지 않는다.
     Foe(Vec3),
+    /// 둥근 무대의 이 점. 언덕의 가운데와 보스 사이에 두면 무대의 둘레를 돌면서도 보스를 놓치지 않는다.
+    Hub(Vec3),
 }
 
 impl Way {
@@ -166,6 +172,7 @@ impl Way {
                 let way = (axis - p).with_y(0.0);
                 if way.length() < 1.0 { now } else { Quat::from_rotation_y(turn) * way.normalize() }
             }
+            Way::Hub(at) => (at - p).with_y(0.0).try_normalize().unwrap_or(now),
             Way::Foe(foe) => Vec3::new((foe.x - p.x).clamp(-FOE[0], FOE[0]), 0.0, -FOE[1]).normalize(),
         }
     }
@@ -385,7 +392,7 @@ impl Camera {
             _ if snap => want,
             // 시험 코스의 굽은 길
             View::Chase { way: Way::Line(_), .. } => self.dir.lerp(want, 0.06).normalize(),
-            View::Chase { way: Way::Foe(_), .. } => Quat::from_rotation_y((turn(self.dir, want) * FOE_TURN[0]).clamp(-FOE_TURN[1], FOE_TURN[1])) * self.dir,
+            View::Chase { way: Way::Foe(_) | Way::Hub(_), .. } => Quat::from_rotation_y((turn(self.dir, want) * FOE_TURN[0]).clamp(-FOE_TURN[1], FOE_TURN[1])) * self.dir,
             _ => Quat::from_rotation_y(turn(self.dir, want).clamp(-TURN, TURN)) * self.dir,
         };
         let (dir, head) = (self.dir, at + Vec3::Y * 0.5);
@@ -622,9 +629,17 @@ impl World {
             let mut body = (spot(p) + lean, lead(p));
             let ahead = self.level.view(self.level.progress(p.pos));
             let stage = match floor {
+                // 둥근 무대는 돌지 않으면 등 뒤의 보스가 안 보이므로 높이 올라간다.
+                Some(f) if self.calm && f.stage.center.is_some() => View::tilted(ahead),
                 // 흔들림이 적은 설정에서는 돌지 않는다.
                 Some(f) if self.calm => View::line(ahead, Shot { lens: LENS, ..duel(f.place) }),
-                Some(f) => View::Chase { way: rival.map_or(Way::Line(ahead), Way::Foe), shot: duel(f.place) },
+                Some(f) => {
+                    let way = match f.stage.center.filter(|_| f.boss.as_ref().is_some_and(|b| f.room(b.home) == f.room(p.pos))) {
+                        Some(hub) => Way::Hub(rival.map_or(hub, |foe| hub.lerp(foe, HUB_LEAN))),
+                        None => rival.map_or(Way::Line(ahead), Way::Foe),
+                    };
+                    View::Chase { way, shot: duel(f.place) }
+                }
                 None => View::line(ahead, STAGE),
             };
             let mut shown = view.unwrap_or(stage);

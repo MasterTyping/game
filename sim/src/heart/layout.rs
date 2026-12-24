@@ -179,7 +179,7 @@ fn stone(l: &mut Level, top: Vec3, floor: f32, late: u32) {
 }
 
 fn wind(l: &mut Level, pos: Vec3, radius: f32, height: f32, group: Option<usize>) {
-    l.floor_mut().winds.push(Wind { pos, radius, height, group, on: false });
+    l.floor_mut().winds.push(Wind { pos, radius, height, group, on: false, anyone: false });
 }
 
 fn hook(l: &mut Level, pos: Vec3, group: Option<usize>) {

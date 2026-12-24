@@ -443,7 +443,12 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, aside: bool, k: f32) {
     // 떨어진 방들로 된 층에서는 지금 있는 방만 크게 그린다.
     let here = world.room().filter(|_| floor.tall);
     let ([west, east], [north, south]) = match here {
-        Some(room) => (floor.span(room), world.level.deep(room)),
+        // 둥근 무대는 깊이도 폭만큼이다.
+        Some(room) => {
+            let [west, east] = floor.span(room);
+            let round = floor.stage.center.filter(|&c| floor.room(c) == room);
+            ([west, east], round.map_or(world.level.deep(room), |c| [c.z - (east - west) / 2.0, c.z + (east - west) / 2.0]))
+        }
         None => ([floor.west(), floor.east()], [-DEPTH, DEPTH]),
     };
     // 작은 그림은 도트 하나를 화면 픽셀 하나로 그려 자리를 덜 차지하게 한다.

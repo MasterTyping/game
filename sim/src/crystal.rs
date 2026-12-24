@@ -748,7 +748,7 @@ mod tests {
     /// 무대에 바로 무언가를 놓는다. 사람은 서쪽에 하나 있는 것으로 친다.
     fn yard(w: &mut World, put: impl FnOnce(&mut Arena)) {
         let floor = w.level.floor_mut();
-        put(&mut Arena { prey: vec![Vec3::new(156.0, 0.5, 0.0)], hazards: &mut floor.hazards, props: &mut floor.props, solo: true, push: Vec3::ZERO, west: 150.0, east: 176.0 });
+        put(&mut Arena { prey: vec![Vec3::new(156.0, 0.5, 0.0)], hazards: &mut floor.hazards, props: &mut floor.props, solo: true, push: Vec3::ZERO, west: 150.0, east: 176.0, stage: &crate::arena::Stage::strip(150.0, 176.0) });
     }
 
     fn queen(w: &mut World) -> &mut Boss {

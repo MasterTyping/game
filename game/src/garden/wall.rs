@@ -3,9 +3,10 @@
 use std::f32::consts::FRAC_PI_2;
 
 use glam::{Quat, Vec3};
+use sim::garden::wall::{KEEP, OLD, OLD_DEEP, YARD};
 use sim::level::Level;
 
-use super::{THEME, WARM};
+use super::{THEME, WARM, turf};
 use crate::dressing::gothic;
 use super::yard::{drape, flag};
 use crate::models::{Rig, hex, prop, random};
@@ -29,10 +30,34 @@ pub fn decor(out: &mut Vec<Instance>, _: &Level, at: f32) {
     let v = |x: f32, y: f32, z: f32| Vec3::new(at + x, y, z);
     for (n, ([west, east], y, side)) in WALKS.into_iter().enumerate() {
         for z in [-5.75, 5.75].into_iter().take(if side { 1 } else { 2 }) {
+            // 낮은 뜰로 내려가는 곳은 트여 있다.
+            if n == 0 && z > 0.0 {
+                for [from, to] in [[0.0, 24.0], [34.0, 78.0], [84.0, 94.0]] {
+                    gothic::row(out, Crenel, v(from, y - 0.1, z), v(to, y - 0.1, z), Quat::IDENTITY, WARM);
+                }
+                continue;
+            }
             gothic::row(out, Crenel, v(west, y - 0.1, z), v(east, y - 0.1, z), Quat::IDENTITY, WARM);
         }
         for i in 0..=((east - west) / 16.0) as u32 {
             flag(out, v(west + 1.9 + i as f32 * 16.0, y, -6.3), 4.6, THEME.cloths[(n + i as usize) % 5]);
+        }
+    }
+    // 옛 성벽의 부러진 성가퀴와, 멀리서도 보이는 큰 탑
+    for (n, [west, east, top]) in OLD.into_iter().enumerate() {
+        gothic::row(out, Crenel, v(west + (n % 2) as f32 * 3.0, top - 0.1, OLD_DEEP[0] + 0.3), v(east - (n % 3) as f32 * 2.0, top - 0.1, OLD_DEEP[0] + 0.3), Quat::IDENTITY, WARM);
+        if n % 3 == 1 {
+            flag(out, v((west + east) / 2.0, top, OLD_DEEP[0] + 0.8), 3.6, THEME.cloths[n % 5]);
+        }
+    }
+    let [west, east, top] = YARD;
+    turf(&mut Rig::new(out, Vec3::X * at, Quat::IDENTITY), Vec3::new((west + east - 5.0) / 2.0, top, 10.5), (east - 5.0 - west) / 2.0, 4.5);
+    let [low, high] = KEEP;
+    let middle = (low + high) / 2.0;
+    gothic::roof(out, v(middle.x, high.y, middle.z), high.x - low.x + 3.0, 15.0, 0x54708f);
+    for (x, z, turn) in [(low.x - 0.05, middle.z, -FRAC_PI_2), (middle.x, high.z + 0.05, 0.0)] {
+        for y in [30.0, 38.0] {
+            gothic::window(out, v(x, y, z), Quat::from_rotation_y(turn), [2.2, 5.0], WARM, Some(hex(0xffd98a)));
         }
     }
     // 서쪽에서 보이는 벽에 드리운 천. 달리는 사람을 마주 본다.

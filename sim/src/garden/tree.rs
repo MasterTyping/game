@@ -133,7 +133,7 @@ pub(super) fn build(l: &mut Level, at: f32) {
 
     let floor = l.floor_mut();
     // 마른 그루터기: 변신을 배운 뒤 다시 오면 날아올라 구멍에 든다.
-    floor.winds.push(Wind { pos: v(-16.5, 0.0, 12.0), radius: 2.2, height: 26.0, group: None, on: true });
+    floor.winds.push(Wind { pos: v(-16.5, 0.0, 12.0), radius: 2.2, height: 26.0, group: None, on: true, anyone: false });
     let hollow = v(-21.5, 24.0, 17.0);
     floor.coins.extend([(-10.0, 1.5, 0.0), (0.0, 1.5, -11.0), (10.0, 1.5, 0.0), (0.0, 6.2, 15.0), (10.0, 10.0, 11.0), (-1.5, 24.0, -17.0), (1.5, 24.0, -17.0), (-15.0, 36.0, 11.0), (17.0, 44.0, 2.0), (0.0, 44.0, -17.0), (15.8, 37.0, 14.5), (17.6, 34.0, 14.2), (19.0, 31.3, 14.0)].map(|(x, y, z)| v(x, y, z)));
     floor.coins.extend([-1.6, -0.8, 0.0, 0.8, 1.6].map(|x| hollow + Vec3::new(x, 1.0, 0.0)));

@@ -5,7 +5,8 @@ mod yard;
 
 use glam::{Quat, Vec3};
 use sim::boss::{Boss, Hazard, Prop, PropKind, TWISTER_HEIGHT};
-use sim::garden::{BLOW, FAN_GAP, LANE_HALF, SPANS, aimed, fan, lane};
+use sim::garden::{BLOW, FAN_GAP, LANE_HALF, SPANS, aimed, fan, lane, rushed};
+use sim::arena::LEE;
 use sim::castle::Place;
 use sim::level::{Level, Look};
 use sim::{DT, World};
@@ -18,6 +19,7 @@ use crate::render::{BRICK, CRYSTAL, GLOW, GRASS, Instance, PLAIN, STONE, TERRAIN
 use crate::rooms;
 use crate::shapes::Shape::*;
 
+pub mod hill;
 mod maze;
 mod meadow;
 mod mill;
@@ -43,6 +45,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     mill::decor(out, level, SPANS[4][0]);
     yard::decor(out, level, SPANS[0][0]);
     wall::decor(out, level, SPANS[5][0]);
+    hill::decor(out, level);
 }
 
 /// 공용 장식이 풀을 깔지 않는 깊은 자리의 풀과 둘레의 잎. `top`은 윗면의 가운데다.
@@ -401,24 +404,27 @@ pub fn prop(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32) {
     }
 }
 
-/// 무대를 가로지르는 바람 줄기와 나뭇잎. 바람이 세지기 전에는 느리고 성기게 보인다.
+/// 언덕을 가로지르는 바람 줄기와 나뭇잎. 바람이 세지기 전에는 느리고 성기게 보이고, 풍차의 뒤는 비어 있다.
 pub(crate) fn gale(out: &mut Vec<Instance>, b: &Boss, time: f32) {
-    const LONG: f32 = 25.0;
+    const LONG: f32 = 48.0;
     let strong = BLOW.contains(&b.ticks);
-    let count = if strong { 48 } else { 24 };
-    let mut rig = Rig::new(out, b.home.with_y(0.0) + Vec3::X * -15.0, Quat::IDENTITY);
-    for n in 0..count {
+    let center = sim::garden::hill::center(b);
+    let turn = Quat::from_rotation_arc(Vec3::X, b.facing);
+    hill::lee(out, center, b.facing);
+    let mut rig = Rig::new(out, center, turn);
+    for n in 0..if strong { 110 } else { 50 } {
         let seed = n as f32 * 0.618;
-        let along = (time * if strong { 0.75 } else { 0.35 } + seed).fract();
-        let x = if b.facing.x > 0.0 { along } else { 1.0 - along } * LONG;
-        let at = Vec3::new(x, 0.3 + (seed * 7.3).fract() * 3.0, (seed * 3.7).fract() * 13.0 - 6.5);
+        let along = (time * if strong { 0.42 } else { 0.2 } + seed).fract() - 0.5;
+        let at = Vec3::new(along * LONG, 0.3 + (seed * 7.3).fract() * 3.0, (seed * 3.7).fract() * 40.0 - 20.0);
+        if at.x > 0.0 && at.x < LEE && at.z.abs() < sim::garden::hill::TOWER[0] || at.length() > sim::garden::hill::RIM {
+            continue;
+        }
         if n % 2 == 0 {
             rig.material = GLOW;
             // 머리가 굵은 줄기라 멈춘 화면에서도 부는 쪽이 보인다.
-            let head = Quat::from_rotation_z(-b.facing.x.signum() * FRAC_PI_2);
             let long = if strong { 2.4 } else { 1.2 };
-            rig.turned(Box, at - b.facing * long / 2.0, Quat::IDENTITY, Vec3::new(long, 0.05, 0.05), hex(0xe8fbff));
-            rig.turned(Cone, at, head, Vec3::new(0.26, 0.5, 0.26), hex(0xe8fbff));
+            rig.turned(Box, at - Vec3::X * long / 2.0, Quat::IDENTITY, Vec3::new(long, 0.05, 0.05), hex(0xe8fbff));
+            rig.turned(Cone, at, Quat::from_rotation_z(-FRAC_PI_2), Vec3::new(0.26, 0.5, 0.26), hex(0xe8fbff));
         } else {
             rig.material = PLAIN;
             let spin = Quat::from_rotation_y(time * 5.0 + seed) * Quat::from_rotation_x(time * 7.0 + seed);
@@ -429,21 +435,30 @@ pub(crate) fn gale(out: &mut Vec<Instance>, b: &Boss, time: f32) {
 
 /// 바닥에 미리 그리는 자리. 낮게 달려올 길과 부채가 날아갈 줄이다.
 pub fn omen(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
-    let mut rig = Rig { material: GLOW, ..Rig::new(out, at.with_y(0.05), Quat::IDENTITY) };
-    if let Some(left) = lane(b) {
+    if let Some(path) = lane(b) {
         // 땅에 선 사람의 가운데가 이 띠에 들면 맞는다. 화살표가 달릴 쪽으로 흐른다.
-        let (ahead, long) = (b.facing, left + LANE_HALF * 2.0);
-        rig.turned(Box, ahead * left / 2.0, Quat::IDENTITY, Vec3::new(long, 0.02, LANE_HALF * 2.0), hex(DANGER) * 0.35);
-        for side in [-1.0, 1.0] {
-            rig.turned(Box, ahead * left / 2.0 + Vec3::Z * side * (LANE_HALF - 0.06), Quat::IDENTITY, Vec3::new(long, 0.05, 0.12), hex(DANGER));
-        }
-        for n in 0..(left / 2.5) as u32 {
-            let x = (n as f32 + (time * 1.5).fract()) * 2.5;
+        let mut rig = Rig { material: GLOW, ..Rig::new(out, path.center + Vec3::Y * 0.05, Quat::IDENTITY) };
+        let (turn, left) = (path.to - path.from, 1.0 - rushed(b));
+        let count = (turn.abs() * path.radius / 1.4).ceil();
+        for n in 0..(count * left).ceil() as u32 {
+            let part = 1.0 - (n as f32 + 0.5) / count;
+            let way = Quat::from_rotation_y(path.from + turn * part);
+            let out = way * Vec3::X;
+            let long = turn.abs() / count * (path.radius + LANE_HALF) + 0.05;
+            rig.turned(Box, out * path.radius, way, Vec3::new(LANE_HALF * 2.0, 0.02, long), hex(DANGER) * 0.35);
             for side in [-1.0, 1.0] {
-                rig.turned(Box, ahead * x + Vec3::new(0.0, 0.02, side * 0.35), Quat::from_rotation_y(side * b.facing.x * 0.8), Vec3::new(1.0, 0.03, 0.2), hex(DANGER));
+                rig.turned(Box, out * (path.radius + side * (LANE_HALF - 0.06)), way, Vec3::new(0.12, 0.05, long), hex(DANGER));
+            }
+        }
+        for n in 0..(count * left / 2.0) as u32 {
+            let part = 1.0 - (n as f32 + 1.0 - (time * 1.5).fract()) * 2.0 / count;
+            let way = Quat::from_rotation_y(path.from + turn * part);
+            for side in [-1.0, 1.0] {
+                rig.turned(Box, way * Vec3::new(path.radius + side * 0.35, 0.02, 0.0), way * Quat::from_rotation_y(side * turn.signum() * 0.8), Vec3::new(0.2, 0.03, 1.0), hex(DANGER));
             }
         }
     }
+    let mut rig = Rig { material: GLOW, ..Rig::new(out, at.with_y(0.05), Quat::IDENTITY) };
     if aimed(b) {
         let shots = fan(b.level);
         for n in 0..shots {

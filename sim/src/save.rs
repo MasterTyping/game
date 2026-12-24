@@ -133,7 +133,8 @@ impl Floor {
             paid: level.enemies.iter().map(|e| e.paid).collect(),
             opened: level.opened(),
             lit: level.switches.iter().map(|s| s.on_until == u32::MAX).collect(),
-            gates: level.gates.iter().map(|g| g.latch && g.t >= 1.0).collect(),
+            // 한 스위치의 문은 늦게 열리는 것도 함께 열린 것으로 적는다. 하나만 열린 채 이어 하면 길이 막혀 보인다.
+            gates: level.gates.iter().map(|g| g.latch && level.gates.iter().any(|o| o.group == g.group && o.latch && o.t >= 1.0)).collect(),
             boss: f.boss.as_ref().is_some_and(|b| b.hp > 0.0),
             signed: f.signed,
         })

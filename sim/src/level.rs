@@ -33,6 +33,8 @@ pub enum Look {
     Hedge,
     /// 보이지 않는 벽.
     Unseen,
+    /// 보스 무대의 땅과 벽. 층의 그림이 모습을 따로 그린다.
+    Stage,
     /// 이 높이(층의 y)까지만 울타리로 보이고 그 위는 보이지 않는 벽.
     Low(f32),
     /// 숨은 문을 덮은 벽. 쏘면 사라지고 문이 드러난다.
@@ -513,7 +515,7 @@ impl Level {
             let from = p + side * 0.8 + Vec3::Y * 0.5;
             // 공의 모서리에 걸친 발은 그물보다 높아도 그 밑은 그물일 수 있다.
             self.ground_below(from)
-                .is_some_and(|g| g.dist < 2.0 && !self.snagged(from - Vec3::Y * g.dist, 0.0) && (matches!(g.look, Look::Floor | Look::Slope) || self.tall() && g.look == Look::Prop))
+                .is_some_and(|g| g.dist < 2.0 && !self.snagged(from - Vec3::Y * g.dist, 0.0) && (matches!(g.look, Look::Floor | Look::Slope) || self.tall() && matches!(g.look, Look::Prop | Look::Stage)))
         })
     }
 

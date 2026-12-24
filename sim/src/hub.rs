@@ -106,7 +106,7 @@ pub(crate) fn level() -> Level {
             door(Place::Throne, 62.4, PEAK, back + 0.6),
         ],
         wares: vec![(Ware::Lens, 5), (Ware::Boots, 10), (Ware::Basket, 15), (Ware::Cake, 30)],
-        winds: vec![Wind { pos: well, radius: 2.4, height: 16.0, group: None, on: true }],
+        winds: vec![Wind { pos: well, radius: 2.4, height: 16.0, group: None, on: true, anyone: false }],
         camps: vec![v(5.0, 0.0, 3.0), v(58.5, 0.0, -1.5), v(14.0, TOWER, -10.5), v(126.0, TOWER, -10.5), v(76.0, THIRD, -16.5), v(79.5, PEAK, -22.0), v(65.2, PEAK, -21.0)],
         folks: chat::keeper(v(29.0, 0.0, -5.0)),
         coins,

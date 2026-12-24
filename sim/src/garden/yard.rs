@@ -100,7 +100,7 @@ pub(super) fn build(l: &mut Level) {
     l.hidden_shop(v(10.0, 0.0, -0.9), &[(Ware::Lens, 5), (Ware::Boots, 10), (Ware::Weapon(FAN), 6), (Ware::Weapon(HOPPER), 8)]);
     let floor = l.floor_mut();
     // 활공하는 새는 이 바람으로 서쪽 탑에 바로 오른다.
-    floor.winds.push(Wind { pos: v(2.7, 0.0, -5.0), radius: 2.0, height: 27.0, group: None, on: false });
+    floor.winds.push(Wind { pos: v(2.7, 0.0, -5.0), radius: 2.0, height: 27.0, group: None, on: false, anyone: false });
     let coins = [(10.0, 0.7, 1.2, 1), (10.0, 0.7, 2.6, 1), (13.0, 25.0, -4.0, 2), (23.7, 18.0, -5.0, 1), (22.9, 1.0, -5.0, 2), (36.0, 8.0, 0.0, 1), (44.0, 13.0, -5.0, 3), (64.3, 19.0, -5.0, 1), (45.5, 32.0, -5.0, 3), (84.0, 25.5, -5.0, 1), (88.4, 1.0, -5.0, 2), (89.0, 4.6, -5.6, 2)];
     floor.coins.extend(coins.into_iter().flat_map(|(x, y, z, count)| (0..count).map(move |n| v(x + n as f32 * 1.6, y, z))));
     floor.camps.extend([v(3.0, 0.0, 4.0), v(39.5, 0.0, 3.0), v(50.0, 12.0, -5.0), v(80.0, 24.0, -5.0), v(87.6, 29.5, -5.0), v(67.0, 0.0, 3.0), v(16.0, 24.0, -6.0)]);
