@@ -9,8 +9,9 @@ use std::sync::{LazyLock, Mutex};
 use ab_glyph::{Font, FontRef, ScaleFont};
 use bytemuck::{Pod, Zeroable};
 use glam::{Vec2, Vec3, Vec4};
+use sim::camera::Pose;
 
-use crate::render::view_proj;
+use crate::render::{Rect, view_proj};
 
 /// 글자 텍스처의 한 변(픽셀).
 pub const ATLAS_SIZE: u32 = 2048;
@@ -474,8 +475,8 @@ pub fn new_glyphs(sent: usize, mut send: impl FnMut([u32; 4], &[u8])) -> usize {
 }
 
 /// 월드의 점이 분할 화면 하나에서 보이는 픽셀. 카메라 뒤에 있으면 `None`.
-pub fn project(eye: Vec3, target: Vec3, view_at: Vec2, view_size: Vec2, point: Vec3) -> Option<Vec2> {
-    let clip = view_proj(eye, target, view_size) * point.extend(1.0);
+pub fn project(pose: Pose, (view_at, view_size): Rect, point: Vec3) -> Option<Vec2> {
+    let clip = view_proj(pose, view_size) * point.extend(1.0);
     // 가까운 면보다 앞에 있거나 카메라 뒤에 있으면 z가 음수다.
     (clip.z >= 0.0).then(|| view_at + (Vec2::new(clip.x, -clip.y) / clip.w + 1.0) / 2.0 * view_size)
 }
@@ -559,10 +560,10 @@ mod tests {
     fn projects_to_view() {
         let (eye, target) = (Vec3::new(3.0, 4.0, 10.0), Vec3::new(1.0, 2.0, 0.0));
         let (at, size) = (Vec2::new(643.0, 0.0), Vec2::new(637.0, 720.0));
-        let center = project(eye, target, at, size, target).unwrap();
+        let center = project(Pose::new(eye, target), (at, size), target).unwrap();
         assert!((center - (at + size / 2.0)).length() < 0.01, "{center}");
-        assert!(project(eye, target, at, size, target + Vec3::Y).unwrap().y < center.y);
-        assert_eq!(project(eye, target, at, size, eye + (eye - target)), None);
+        assert!(project(Pose::new(eye, target), (at, size), target + Vec3::Y).unwrap().y < center.y);
+        assert_eq!(project(Pose::new(eye, target), (at, size), eye + (eye - target)), None);
     }
 
     #[test]

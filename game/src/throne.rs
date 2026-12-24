@@ -13,15 +13,15 @@ use crate::forms::{self, tinted};
 use crate::fx;
 use crate::heart;
 use crate::models::{Rig, Theme, hex, instance, random};
-use crate::render::{CLIFF, CRYSTAL, GLOW, Instance, PLAIN, SPRITE, STONE};
+use crate::render::{BRICK, CLIFF, CRYSTAL, GLOW, Instance, PLAIN, SPRITE, STONE};
 use crate::rooms::dress;
 use crate::shapes::Shape::*;
 
 pub const THEME: Theme = Theme {
-    floor: (STONE, 0xf4e8f6),
-    wall: (STONE, 0xd9c6ee),
-    hedge: (STONE, 0xb8a2dc),
-    trim: 0xf0e4f4,
+    floor: (STONE, 0xb8a59a),
+    wall: (BRICK, 0xecbc96),
+    hedge: (BRICK, 0xcf9c78),
+    trim: 0xb8a294,
     cloths: [0xf57f8c, 0xff8fc4, 0xf7db78, 0x8ed89a, 0x7cc6f4],
     green: false,
 };
@@ -30,7 +30,7 @@ pub const THEME: Theme = Theme {
 pub const RAINBOW: [u32; 7] = [0xf57f8c, 0xfbab6c, 0xf7db78, 0x8ed89a, 0x7cc6f4, 0x8291ea, 0xc194ee];
 const GOLD: u32 = 0xf2b632;
 /// 하늘의 높이와 그 자리의 색. 사이는 섞는다. 밑은 폭풍이고 위로 갈수록 별이 뜬 밤이다.
-const SKY: [(f32, u32); 8] = [(-40.0, 0x2a1a52), (-10.0, 0x43296f), (-3.0, 0x8a559c), (2.0, 0xd98fae), (6.0, 0xb381bd), (12.0, 0x7466ae), (24.0, 0x474589), (90.0, 0x262657)];
+const SKY: [(f32, u32); 8] = [(-40.0, 0x2a1a52), (-10.0, 0x43296f), (-3.0, 0x744a8c), (2.0, 0x8a5c80), (6.0, 0x715486), (12.0, 0x5a5292), (24.0, 0x383a74), (90.0, 0x262657)];
 
 pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     dress(out, level, &THEME);
@@ -50,10 +50,11 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     // 무대의 들보
     let mut rig = Rig::new(out, Vec3::new((west + east) / 2.0, WALL_HEIGHT - 0.95, -7.45), Quat::IDENTITY);
     rig.part(Box, [0.0; 3], [east - west, 0.14, 1.2], GOLD);
+    heart::posts(out, [west, east], &THEME);
     seat(out, Vec3::new(ARENA + 13.5, -0.6, -16.5));
 }
 
-/// 북쪽의 하늘과 별, 발밑의 구름바다. 화면은 늘 북쪽을 보고 옆은 높은 벽이 막는다.
+/// 둘러친 하늘과 북쪽의 별, 발밑의 구름바다.
 fn sky(out: &mut Vec<Instance>, room: u32, [west, east]: [f32; 2]) {
     let long = east - west;
     let middle = Vec3::new((west + east) / 2.0, 0.0, 0.0);
@@ -64,7 +65,8 @@ fn sky(out: &mut Vec<Instance>, room: u32, [west, east]: [f32; 2]) {
             let at = |n: f32| low + (high - low) * n / 8.0;
             let color = hex(from).lerp(hex(to), (n as f32 + 0.5) / 8.0);
             let (a, b) = (at(n as f32), at(n as f32 + 1.0));
-            rig.turned(Box, Vec3::new(0.0, (a + b) / 2.0, -36.0), Quat::IDENTITY, Vec3::new(long + 140.0, b - a, 0.4), color);
+            // 고리의 단면은 둥글어서, 크게 겹쳐 가운데만 보여야 줄무늬가 지지 않는다.
+            rig.turned(Ring, Vec3::Y * (a + b) / 2.0, Quat::IDENTITY, Vec3::new((long + 140.0) / 0.68, (b - a) * 6.0 / 0.09, 72.0 / 0.68), color);
         }
     }
     rig.part(Box, [0.0, -32.0, 0.0], [long + 140.0, 0.4, 90.0], SKY[0].1);
@@ -101,7 +103,7 @@ fn edges(out: &mut Vec<Instance>, [west, east]: [f32; 2]) {
     let mut rig = Rig::new(out, Vec3::ZERO, Quat::IDENTITY);
     for z in [-7.5, 7.5] {
         rig.material = PLAIN;
-        rig.part(Box, [(west + east) / 2.0, 0.84, z], [east - west, 0.1, 1.1], GOLD);
+        rig.part(Box, [(west + east) / 2.0, 0.84, z], [east - west, 0.1, 1.1], 0xc08c34);
         for i in 0..((east - west) / 3.0) as u32 {
             let x = west + 1.5 + i as f32 * 3.0;
             rig.material = STONE;

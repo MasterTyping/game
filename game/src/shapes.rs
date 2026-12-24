@@ -93,6 +93,8 @@ pub enum Shape {
     Cloud,
     /// 아리 공주와, 보스들에게서 되찾아 걸친 것. 뼈대를 함께 쓴다.
     Ari,
+    /// 얼굴과 긴 머리. 눈꺼풀, 눈썹, 입술까지 뼈를 따른다.
+    AriHead,
     AriArms,
     /// 기본 적. 발밑이 -0.6이고, 저마다의 뼈대를 따른다. 정원, 태엽 탑, 수정 온실, 심장의 차례로 넷씩이다.
     Nature,
@@ -201,6 +203,32 @@ pub enum Shape {
     MusicBox,
     FloatingRocks,
     ToyPile,
+    // 성의 고딕 건축. 원점은 벽의 겉면이고 +z가 앞이다. 자세한 것은 `assets/gothic.py`에 있다.
+    Lancet,
+    LancetGlass,
+    Loops,
+    LoopsGlass,
+    Rose,
+    RoseGlass,
+    Buttress,
+    ButtressHead,
+    Pier,
+    Capital,
+    Plinth,
+    Corbel,
+    Crenel,
+    Niche,
+    Sconce,
+    Gargoyle,
+    Oriel,
+    OrielGlass,
+    Pennon,
+    Gate,
+    Chandelier,
+    Flames,
+    Ruin,
+    Spire,
+    Arcade,
 }
 
 const ALL: [Shape; 8] = [Shape::Box, Shape::Ball, Shape::Cylinder, Shape::Cone, Shape::Ring, Shape::Rock, Shape::Dab, Shape::Plate];
@@ -229,7 +257,7 @@ const PROPS: [(Shape, &str); 10] = [
     (Shape::Guidepost, "Guidepost"),
     (Shape::Portal, "Portal"),
 ];
-const ACTORS: [(Shape, &str, &[u8]); 16] = [
+const ACTORS: [(Shape, &str, &[u8]); 17] = [
     (Shape::Palang, "Palang", PALANG),
     (Shape::PalangFace, "PalangFace", PALANG),
     (Shape::PalangEyes, "PalangEyes", PALANG),
@@ -245,6 +273,7 @@ const ACTORS: [(Shape, &str, &[u8]); 16] = [
     (Shape::ThiefArmor, "ThiefArmor", THIEF),
     (Shape::Cloud, "Cloud", CLOUD),
     (Shape::Ari, "Ari", ARI),
+    (Shape::AriHead, "AriHead", ARI),
     (Shape::AriArms, "AriArms", ARI),
 ];
 pub const PALANG: &[u8] = include_bytes!("../assets/palang.glb");
@@ -279,7 +308,7 @@ const BOSSES: [(Shape, &str); 14] = [
 
 /// 시작 화면의 성. 달빛, 횃불, 번개만 켜고 따로 그린 그림이며 `assets/castle.py`로 만든다.
 const PLATES: [&[u8]; 3] = [include_bytes!("../assets/title/moon.png"), include_bytes!("../assets/title/torch.jpg"), include_bytes!("../assets/title/bolt.jpg")];
-const PLATE_LAYER: u32 = 6;
+const PLATE_LAYER: u32 = 7;
 /// 판의 네 조각. 멀리서 줄여 읽어도 이음매가 없게 이웃과 16픽셀씩 겹친다.
 const TILES: [(u32, u32); 4] = [(0, 0), (1, 0), (0, 1), (1, 1)];
 const TILE_STEP: u32 = TEXTURE_SIZE - 16;
@@ -365,6 +394,34 @@ pub const DRESSING: [Kit; 4] = [
     ]),
 ];
 
+const GOTHIC: [(Shape, &str); 25] = [
+    (Shape::Lancet, "Lancet"),
+    (Shape::LancetGlass, "LancetGlass"),
+    (Shape::Loops, "Loops"),
+    (Shape::LoopsGlass, "LoopsGlass"),
+    (Shape::Rose, "Rose"),
+    (Shape::RoseGlass, "RoseGlass"),
+    (Shape::Buttress, "Buttress"),
+    (Shape::ButtressHead, "ButtressHead"),
+    (Shape::Pier, "Pier"),
+    (Shape::Capital, "Capital"),
+    (Shape::Plinth, "Plinth"),
+    (Shape::Corbel, "Corbel"),
+    (Shape::Crenel, "Crenel"),
+    (Shape::Niche, "Niche"),
+    (Shape::Sconce, "Sconce"),
+    (Shape::Gargoyle, "Gargoyle"),
+    (Shape::Oriel, "Oriel"),
+    (Shape::OrielGlass, "OrielGlass"),
+    (Shape::Pennon, "Pennon"),
+    (Shape::Gate, "Gate"),
+    (Shape::Chandelier, "Chandelier"),
+    (Shape::Flames, "Flames"),
+    (Shape::Ruin, "Ruin"),
+    (Shape::Spire, "Spire"),
+    (Shape::Arcade, "Arcade"),
+];
+
 pub fn build() -> Meshes {
     let mut vertices = vec![];
     let mut ranges: Vec<_> = ALL
@@ -389,7 +446,7 @@ pub fn build() -> Meshes {
         })
         .collect();
     // 실행 파일에 넣으므로 따로 배포할 파일이 없다.
-    // 앞의 여섯 장은 셰이더의 텍스처 번호와, 그다음의 판은 `PLATE_LAYER`와 순서가 같아야 한다.
+    // 앞의 일곱 장은 셰이더의 텍스처 번호와, 그다음의 판은 `PLATE_LAYER`와 순서가 같아야 한다.
     let mut textures = vec![RgbaImage::from_pixel(TEXTURE_SIZE, TEXTURE_SIZE, image::Rgba([255; 4]))];
     textures.extend(
         [
@@ -397,6 +454,7 @@ pub fn build() -> Meshes {
             include_bytes!("../assets/textures/cliff.jpg"),
             include_bytes!("../assets/textures/stone.jpg"),
             include_bytes!("../assets/textures/wood.jpg"),
+            include_bytes!("../assets/textures/brick.jpg"),
             include_bytes!("../assets/textures/paint.jpg"),
         ]
         .map(decode),
@@ -421,6 +479,7 @@ pub fn build() -> Meshes {
     for (glb, parts) in &DRESSING {
         ranges.extend(load(&mut vertices, &mut textures, glb, parts));
     }
+    ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/gothic.glb"), &GOTHIC));
     textures.extend(film(include_bytes!("../assets/fire.jpg")));
     Meshes { vertices, ranges, textures }
 }
@@ -574,17 +633,17 @@ mod tests {
     #[test]
     fn shapes_fit_the_unit_box_and_face_outward() {
         let Meshes { vertices, ranges, textures } = build();
-        assert_eq!(ranges.len(), Shape::ToyPile as usize + 1);
+        assert_eq!(ranges.len(), Shape::Arcade as usize + 1);
         assert!(vertices.iter().all(|v| (v.layer as usize) < textures.len()));
-        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).enumerate() {
+        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).chain(GOTHIC).enumerate() {
             assert_eq!(shape as usize, ALL.len() + i);
             let part = &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize];
             assert!(!part.is_empty() && part.len() % 3 == 0);
             // 단위나 축이 틀리면 크기를 벗어난다.
             let reach = if shape >= Shape::OakTree { 7.0 } else if matches!(shape, Shape::SignBoard | Shape::Banner) { 3.6 } else if matches!(shape, Shape::Palang | Shape::Jekkak) { 3.0 } else { 2.5 };
             assert!(part.iter().all(|v| v.position.abs().max_element() < reach && (v.normal.length() - 1.0).abs() < 1e-2));
-            // 소품은 재질 색만 쓴다. 째깍의 옷에는 원단이 있다.
-            assert!(matches!(shape, Shape::Jekkak) || shape >= Shape::OakTree || part.iter().all(|v| (v.layer > 0) == (shape < Shape::SignBoard)), "{shape:?} 텍스처");
+            // 소품은 재질 색만 쓴다. 째깍의 옷에는 원단이 있고, 아리 공주의 얼굴은 텍스처에 눈꺼풀과 입속을 색으로 덧댄 것이다.
+            assert!(matches!(shape, Shape::Jekkak | Shape::Ari | Shape::AriHead) || shape >= Shape::OakTree || part.iter().all(|v| (v.layer > 0) == (shape < Shape::SignBoard)), "{shape:?} 텍스처");
         }
         for (shape, range) in ALL.iter().zip(ranges) {
             assert!(!range.is_empty() && range.len() % 3 == 0);

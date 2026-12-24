@@ -7,17 +7,18 @@ use sim::crystal::{BITE, MIRROR_STOP, act, sweep};
 use sim::level::Level;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
+use crate::dressing::gothic;
 use crate::fx;
 use crate::models::{Rig, Theme, WHITE, hex, random};
 use crate::rooms::dress;
-use crate::render::{CRYSTAL, GLOW, Instance, PLAIN, STONE};
+use crate::render::{BRICK, CRYSTAL, GLOW, Instance, PLAIN, STONE};
 use crate::shapes::Shape::*;
 
 pub const THEME: Theme = Theme {
-    floor: (STONE, 0xb0fff0),
-    wall: (STONE, 0xd2c0ff),
-    hedge: (STONE, 0x4fb8ae),
-    trim: 0xf3d3ff,
+    floor: (STONE, 0x86cabf),
+    wall: (BRICK, 0xd69c68),
+    hedge: (STONE, 0x44908c),
+    trim: 0xdab69a,
     cloths: [0x3fc7c0, 0xff4f9a, 0x8f6bff, 0xff8fc0, 0x4cc4e8],
     green: false,
 };
@@ -47,16 +48,9 @@ fn bloom(rig: &mut Rig, at: Vec3, size: f32, color: u32) {
     rig.material = PLAIN;
 }
 
-/// 벽에 난 아치 유리창. `at`은 벽 겉면에서 유리의 가운데다.
-fn window(rig: &mut Rig, at: Vec3, [wide, tall]: [f32; 2], color: u32) {
-    rig.material = GLOW;
-    rig.turned(Box, at, Quat::IDENTITY, Vec3::new(wide, tall, 0.1), hex(color));
-    rig.turned(Cylinder, at + Vec3::Y * tall / 2.0, Quat::from_rotation_x(FRAC_PI_2), Vec3::new(wide, 0.1, wide), hex(color));
-    rig.material = PLAIN;
-    rig.turned(Box, at + Vec3::new(0.0, wide * 0.25, 0.06), Quat::IDENTITY, Vec3::new(0.14, tall + wide * 0.5, 0.1), hex(WHITE));
-    for y in [-0.5, 0.0, 0.5] {
-        rig.turned(Box, at + Vec3::new(0.0, y * tall, 0.06), Quat::IDENTITY, Vec3::new(wide + 0.2, 0.14, 0.12), hex(WHITE));
-    }
+/// 벽에 난 뾰족창. `at`은 벽 겉면에서 유리의 가운데다.
+fn window(rig: &mut Rig, at: Vec3, size: [f32; 2], color: u32) {
+    gothic::window(rig.out, rig.at + rig.rot * (at - Vec3::Z * 0.06), rig.rot, size, 0xe4ecf4, Some(hex(color)));
 }
 
 /// 벽을 타고 내려온 덩굴
@@ -69,7 +63,7 @@ fn vine(rig: &mut Rig, top: Vec3, long: u32, seed: u32) {
     }
 }
 
-const PANES: [u32; 3] = [0x9ff0f2, 0xf7b8e4, 0xc3b4ff];
+const PANES: [u32; 3] = [0x4cb4b8, 0x3c8c9c, 0x8a78c8];
 const BLOOMS: [u32; 4] = [0xff7fbe, 0x9a78ff, 0x45d6cc, 0xff9f8a];
 const WATER: u32 = 0x39bfc4;
 
@@ -84,7 +78,9 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
         for i in 0..count {
             let x = left + wide * 2.0 * (i as f32 + 0.5) / count as f32;
             let hidden = floor.passages.iter().flat_map(|p| p.ends).any(|(e, _)| (e.x - x).abs() < 3.4 && e.y < 13.0) || floor.doors.iter().any(|d| (d.pos.x - x).abs() < 3.0);
-            if !hidden {
+            // 벽에 붙은 단이 가로지르면 창이 두 동강 나 보인다.
+            let crossed = level.blocks.iter().any(|b| b.look == sim::level::Look::Prop && b.center.y > 1.0 && (b.center.x - x).abs() < b.half.x + 1.6 && (b.center.z - z - 0.5).abs() < b.half.z);
+            if !hidden && !crossed {
                 window(&mut rig, Vec3::new(x, top * 0.54, z), [2.4, top * 0.46], PANES[(n + i as usize) % 3]);
             }
             bloom(&mut rig, Vec3::new(x + 3.0, top + 1.6 + random(i + 90) * 2.6, z - 2.6), 3.6 + random(i + 50) * 1.6, BLOOMS[(n + i as usize) % 4]);
@@ -195,14 +191,13 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
         }
     }
 
-    // 바닥 밑의 바닥: 내려갈수록 창이 줄고 뿌리와 수정이 자란다.
+    // 바닥 밑의 바닥: 내려갈수록 창이 줄고 수정이 자란다.
     for (n, y) in [39.0, 33.0, 27.0, 21.0, 15.0, 9.0, 3.0].into_iter().enumerate() {
         for i in 0..8 {
             let x = 5.0 + i as f32 * 10.0;
             if n < 3 && (n > 0 || i > 0) {
                 window(&mut rig, at(UNDER, x, y - 0.4, -4.94), [3.0, 2.2], PANES[(n + i) % 3]);
             } else if n >= 3 && (n < 6 || i != 7) {
-                rig.turned(Cylinder, at(UNDER, x + random(i as u32 + 8) * 3.0, y, -4.7), Quat::from_rotation_z(random((i + n) as u32) - 0.5), Vec3::new(0.5, 6.4, 0.4), hex(0x6a4f78));
                 gems(&mut rig, at(UNDER, x + 3.0, y - 2.9, -4.3), 0.5 + n as f32 * 0.14, (i + n) as u32);
             }
         }
@@ -217,7 +212,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
         for side in [-1.0f32, 1.0] {
             let turn = Quat::from_rotation_y(if side > 0.0 { PI } else { 0.0 });
             let mut wall = Rig::new(rig.out, at(RAIN, x, 6.4, side * 6.94), turn);
-            window(&mut wall, Vec3::ZERO, [3.6, 5.6], PANES[i % 3]);
+            window(&mut wall, Vec3::NEG_Y * 0.4, [3.6, 4.6], PANES[i % 3]);
             wall.material = GLOW;
             wall.turned(Box, Vec3::new(5.0, -0.9, 0.06), Quat::IDENTITY, Vec3::new(1.2, 11.0, 0.12), hex(WATER));
             wall.turned(Ball, Vec3::new(5.0, -6.2, 0.3), Quat::IDENTITY, Vec3::new(1.8, 0.7, 0.8), hex(0xe8fbff));
@@ -236,7 +231,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
         let x = 14.0 + i as f32 * 9.6;
         // 뒤에서 따라가는 앞쪽 것은 화면을 가리지 않게 작고 높다.
         let near = x < 105.0;
-        let high = if x < 56.0 { 15.0 + x * 0.32 } else { 26.0 };
+        let high = if near { 15.0 + x.min(56.0) * 0.32 } else { 26.0 };
         let size = if near { 2.6 } else { 4.6 } + random(i as u32) * 1.6;
         bloom(&mut rig, at(ROSE, x, high + random(i as u32 + 30) * 4.0, -6.0), size, [0xff5f8f, 0xff9fc4, 0xd94f8a][i % 3]);
         // 남쪽 것은 옆에서 볼 때 길을 가리지 않게 다리보다 낮다.

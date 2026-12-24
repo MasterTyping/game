@@ -3,9 +3,10 @@
 //! `--critters=Garden`: 넷을 줄마다, 여덟 상태를 칸마다. `--critters=Garden,Run`: 넷이 그 상태에서 움직이는 여섯 순간. `--critters=Garden,Turn`: 돌려 본 모습.
 //! `--critters=FreshWater`: 하나의 모든 상태와 여섯 순간. `--shot=0,30`처럼 적으면 그 틱만큼 늦게 시작한 그림을 틱마다 한 장씩 남긴다.
 
-use glam::{Quat, Vec3, Vec4};
+use glam::{Quat, Vec2, Vec3, Vec4};
 use image::{RgbaImage, imageops};
 use sim::DT;
+use sim::camera::Pose;
 use sim::castle::{PLACES, Place};
 
 use super::{ALL, Actor, Fact, Species, State};
@@ -109,5 +110,5 @@ fn frame(shot: &Shot, late: u32) -> Frame {
     }
     instances.sort_by_key(crate::render::Instance::order);
     let eye = fact.at + Quat::from_rotation_y(shot.turn.to_radians()) * Vec3::new(0.0, 0.75, 2.5);
-    Frame { views: vec![(eye, fact.at + Vec3::Y * 0.12)], inset: None, instances, bones: matrices, ui: vec![], time: actor.mood.clock, night: false }
+    Frame { views: vec![(Pose::new(eye, fact.at + Vec3::Y * 0.12), (Vec2::ZERO, Vec2::splat(CELL as f32)))], inset: None, heroes: [Vec4::ZERO; 2], instances, bones: matrices, ui: vec![], time: actor.mood.clock, night: false }
 }

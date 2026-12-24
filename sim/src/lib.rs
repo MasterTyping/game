@@ -627,6 +627,8 @@ pub struct World {
     outside: Option<shop::Outside>,
     /// 멀리서 열리는 문을 비추는 중.
     show: Option<camera::Show>,
+    /// 처음 들어선 방을 보여 주는 화면과 지난 틱.
+    reveal: Option<(View, u32)>,
     /// 지난 틱에 열려 있던 방 문. 막 불러온 층의 문을 새로 열린 것으로 보지 않게 한다.
     ways: Vec<bool>,
     pub shots: Vec<Shot>,
@@ -673,6 +675,7 @@ impl World {
             fade: None,
             outside: None,
             show: None,
+            reveal: None,
             ways: vec![],
             shots: vec![],
             tick: 0,
@@ -729,6 +732,9 @@ impl World {
         self.cameras[i] = Camera::new(p.pos, self.level.view(s));
         self.prev_cameras[i] = self.cameras[i];
         self.players[i] = Some(p);
+        if let Some(room) = self.room() {
+            self.reveal(room);
+        }
         self.heroes[i].recover();
         // 1P가 먼저 들어와 대화가 열렸으면 2P의 대사를 넣어 다시 시작한다.
         if !self.solo() && self.talk.as_ref().is_some_and(|t| t.scene == Scene::Start) {
@@ -796,7 +802,7 @@ impl World {
         self.notices.clear();
         self.finished = None;
         self.entered = self.tick;
-        (self.menu, self.fade, self.show, self.outside) = (None, None, None, None);
+        (self.menu, self.fade, self.show, self.reveal, self.outside) = (None, None, None, None, None);
         self.ways.clear();
         let joined = self.players.each_ref().map(Option::is_some);
         self.players = [None, None];
@@ -1297,7 +1303,7 @@ impl World {
         p.spin *= RING_EASE;
         let stick = control.stick.clamp_length_max(1.0);
         let mut wish = camera.right() * stick.x + camera.heading * stick.y;
-        if let Some(View::Side { dir, at }) = side {
+        if let Some(View::Side { dir, at, .. }) = side {
             // 갱에서는 스틱이 조금만 어긋나도 옆으로 크게 밀리므로 깊이는 규칙이 맞춘다.
             let depth = ((at - p.pos).dot(dir) * 0.5).clamp(-0.5, 0.5);
             wish = (wish + dir * (depth - wish.dot(dir))).clamp_length_max(1.0);

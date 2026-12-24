@@ -148,10 +148,15 @@ impl Heart<'_> {
     /// 거친 면 사이를 차고 오르다가, 턱에 가까우면 `out` 쪽으로 한 번 더 뛰어 올라선다.
     fn scale(&self, first: f32, top: f32, out: f32) -> Input {
         let p = self.b.p;
+        // 턱에 못 미치는 박자에 갇히면 끝없이 같은 자리를 차므로, 이따금 내려서서 다시 시작한다.
+        if p.ground.is_none() && self.b.w.tick % 600 < 60 {
+            return Input::default();
+        }
         if p.ground.is_some() || p.wall.is_some() || self.b.feet().y < top - 4.5 {
             return self.b.climb(first);
         }
-        Input { stick: Vec2::X * out, jump: p.vel.y > 0.0 || p.air_jump && !p.held.jump, ..Default::default() }
+        let camera = self.b.w.cameras[self.b.i];
+        Input { stick: Vec2::new(camera.right().x, camera.heading.x) * out, jump: p.vel.y > 0.0 || p.air_jump && !p.held.jump, ..Default::default() }
     }
 
     fn unseal(&self, element: Element, at: Vec3, from: Vec3) -> Option<Input> {
@@ -349,7 +354,8 @@ impl Heart<'_> {
             35.7.. => match x {
                 ..8.6 => if gone || x < 6.8 { self.scale(1.0, 48.0, 1.0) } else { go(6.3, 36.0) },
                 ..32.6 => go(6.3, 36.0),
-                ..50.0 => bare(v(30.0, 36.0)),
+                // 가운데 섬을 날아 넘으면 다음 섬에 못 미치므로 먼저 내려선다.
+                ..50.0 if !gone || x < 43.0 => bare(v(30.0, 36.0)),
                 67.6.. if gone => self.scale(-1.0, 36.0, -1.0),
                 _ => bare(v(45.0, 36.0)),
             },
@@ -673,7 +679,8 @@ fn lanes(w: &World, i: usize, south: bool, north: bool) -> Input {
     }
     if at.z > 0.0 && at.x > OLD + 104.0 {
         let iron = v(118.0, 2.25, 3.0);
-        return unseal(w, i, Element::Fire, iron, v(114.6, 0.0, 3.0)).unwrap_or(go(through(at, OLD + 118.0, 3.0, v(120.0, 0.0, 3.0))));
+        // 문 앞에 싸 둔 적이 있으면 가운데에서는 막히므로 비켜 선다.
+        return unseal(w, i, Element::Fire, iron, v(114.6, 0.0, 2.1)).unwrap_or(go(through(at, OLD + 118.0, 3.0, v(120.0, 0.0, 3.0))));
     }
     if at.x < OLD + 104.0 && at.z > -2.0 {
         return go(v(102.6, 0.0, -3.5));

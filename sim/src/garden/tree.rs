@@ -3,7 +3,7 @@
 use glam::{Vec2, Vec3};
 
 use super::TREE;
-use crate::camera::View;
+use crate::camera::{Shot, View, Way};
 use crate::castle::{HEDGE, Wind, sees_enemy};
 use crate::level::{EnemyKind, Lesson, Level, Look, Sign, SwitchKind};
 use crate::rooms::{Bot, bell, plate, slide};
@@ -145,20 +145,12 @@ pub(super) fn build(l: &mut Level, at: f32) {
     post(l, Lesson::DoubleJump, v(0.0, 8.5, 5.8), Vec3::X);
     post(l, Lesson::Stand, v(-5.8, 30.9, 3.0), Vec3::Z);
 
-    // 갱은 바깥에서 옆으로 보고, 꼭대기는 멀리서 내려다본다. 나머지는 둘레를 여덟 쪽으로 나눠 늘 줄기를 본다.
-    l.zone(v(13.0, 10.0, 3.8), v(20.0, 18.6, 8.8), View::Side { dir: Vec3::NEG_X, at: v(16.5, 0.0, 0.0) });
-    l.zone(v(-6.5, 49.5, -6.5), v(6.5, 60.0, 6.5), View::Fixed { eye: v(0.0, 62.0, 27.0), target: v(0.0, 50.0, 0.0) });
-    for x in [-1.0, 1.0, 0.0] {
-        for z in [-1.0, 1.0, 0.0] {
-            let side = Vec3::new(x, 0.0, z);
-            // 0이면 가운데 띠, 아니면 그 바깥이다.
-            let span = |way: f32| if way == 0.0 { [-7.0, 7.0] } else if way < 0.0 { [-25.0, -7.0] } else { [7.0, 25.0] };
-            let ([west, east], [north, south]) = (span(x), span(z));
-            if side != Vec3::ZERO {
-                l.zone(v(west, -20.0, north), v(east, 60.0, south), View::Follow(-side.normalize()));
-            }
-        }
-    }
+    // 갱은 바깥에서 옆으로 본다. 나머지는 줄기를 가운데 두고 오르는 사람을 따라 돌고, 꼭대기에서는 물러나 하늘까지 담는다.
+    l.zone(v(13.0, 8.5, 3.8), v(20.0, 18.6, 8.8), View::side(Vec3::NEG_X, v(16.5, 0.0, 0.0)));
+    l.zone(v(-6.5, 49.5, -6.5), v(6.5, 60.0, 6.5), View::far(Vec3::NEG_Z, 19.0, 9.0, 1.0));
+    let around = Shot { back: 14.0, up: 5.0, ahead: 3.0, aim: 2.0, lens: 60.0, solid: true };
+    l.zone(v(-25.0, -20.0, -25.0), v(25.0, 60.0, 25.0), View::Chase { way: Way::Round { axis: shift, turn: 0.0 }, shot: around });
+    l.floor_mut().reveals.push((1, View::fixed(v(26.0, 4.0, 56.0), v(0.0, 25.0, 0.0))));
 }
 
 /// 두 사람의 버튼을 나란히 보여 준다. `across`는 읽는 쪽의 오른쪽이다.

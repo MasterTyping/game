@@ -52,6 +52,7 @@ pub(crate) fn level() -> Level {
         build(&mut l, *west);
     }
     l.chamber(SPANS[6], [-DEPTH, DEPTH], [10.0, 10.0, 10.0, HEDGE]);
+    l.sides_low(SPANS[6]);
     l.floor_mut().camps.push(v(arena + 2.5, 0.0, 4.0));
 
     // 방마다 들어가는 문과, 끝낸 뒤 나오는 문이 다르다. 순서는 `yard::DOORS`와 같다.
@@ -552,9 +553,11 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
             through(to).unwrap_or_else(|| yard::bot(&bot, to))
         }
         1 if !on(TREE) => tree::bot(&bot, at),
-        2 if !on(MEADOW) => meadow::bot(&bot, at),
+        // 벼랑으로 건너뛰다 떠 있는 채로 바람개비를 건드렸으면 마저 올라선다.
+        2 if !on(MEADOW) || p.pos.y < 12.8 => meadow::bot(&bot, at),
         3 if !on(MAZE) => maze::bot(&bot, at),
-        4 if !on(MILL) => mill::bot(&bot, at),
+        // 다 끝냈어도 다시 들어와 문 안쪽에 서면 무게로 여는 문이 닫혀 있다.
+        4 if !on(MILL) || p.pos.x < at + 40.0 => mill::bot(&bot, at),
         1..5 => through(gate(room * 2 - 1)).unwrap_or_else(|| bot.walk(gate(room * 2 - 1))),
         5 => through(gate(9)).filter(|_| on(WALL)).unwrap_or_else(|| wall::bot(&bot, at)),
         _ => bot.walk(Vec3::new(at + 22.0, 0.0, bot.lane)),
@@ -718,24 +721,28 @@ mod tests {
         }
     }
 
+    /// 1P의 화면에서 `way`로 가게 기울인 스틱.
+    fn toward(w: &World, way: Vec3) -> glam::Vec2 {
+        glam::Vec2::new(way.dot(w.cameras[0].right()), way.dot(w.cameras[0].heading))
+    }
+
     /// 높은 자리는 그만큼 뛸 수 있어야 닿는다: 봉인 위의 선반, 풀밭의 문이 있는 테라스, 성벽의 창턱.
     #[test]
     fn high_shelves_need_something_that_helps() {
         let wall = SPANS[5][0];
         for (from, to, boots) in [(Vec3::new(89.8, 0.5, -2.7), 3.8, true), (Vec3::new(81.2, 24.5, -5.0), 29.5, false), (Vec3::new(wall + 239.0, 12.5, -5.8), 17.6, false)] {
             for (skill, ware) in [(false, false), (false, true), (true, false)] {
-                let mut w = yard(0, &[], if skill { &[Skill::DoubleJump] } else { &[] });
-                if ware {
-                    w.party.wares.push(Ware::Boots);
-                }
                 let mut found = false;
                 for again in 14..60 {
+                    // 앞의 시도에서 남은 빠르기가 섞이지 않게 매번 새로 시작한다.
+                    let mut w = yard(0, &[], if skill { &[Skill::DoubleJump] } else { &[] });
+                    if ware {
+                        w.party.wares.push(Ware::Boots);
+                    }
                     put(&mut w, 0, from.x, from.y, from.z);
                     for t in 0..100 {
                         let east = from.y > 20.0;
-                        let stick = if t > 14 { glam::Vec2::new(f32::from(east), f32::from(!east)) } else { glam::Vec2::ZERO };
-                        // 성벽에서는 동쪽을 보므로 북쪽이 왼쪽이다.
-                        let stick = if from.x > wall { glam::Vec2::new(-stick.y, 0.0) } else { stick };
+                        let stick = if t > 14 { toward(&w, if east { Vec3::X } else { Vec3::NEG_Z }) } else { glam::Vec2::ZERO };
                         w.step([Input { stick, jump: t != again, ..Default::default() }, Input::default()]);
                         let p = w.players[0].as_ref().unwrap();
                         found |= p.ground.is_some() && p.pos.y > to;
@@ -880,7 +887,7 @@ mod tests {
             for (weapon, opens) in [(wrong, false), (right, true)] {
                 w.heroes[0].weapon = weapon;
                 for t in 0..240 {
-                    let stick = glam::Vec2::new(if t % 80 < 40 { 0.4 } else { -0.4 }, 1.0);
+                    let stick = toward(&w, Vec3::new(if t % 80 < 40 { 0.4 } else { -0.4 }, 0.0, -1.0));
                     w.step([Input { stick, attack: t % 20 == 0, ..Default::default() }, Input::default()]);
                 }
                 assert_eq!(state(&w).coins.len() < coins, opens, "대롱 {weapon}, x {x}");

@@ -16,7 +16,7 @@ use crate::anim::{Animator, Cast, FILM, FILM_RISE, RING};
 use crate::critters::Critters;
 use crate::forms::{Body, Form};
 use crate::puppet::{Puppet, Stage, Troupe};
-use crate::render::{BLAZE, BUBBLE, CLIFF, CRYSTAL, ENERGY, GLOW, GRASS, Instance, PILLAR, PLAIN, RUNE, SKY, SPRITE, STONE, TERRAIN, WOOD};
+use crate::render::{BLAZE, BOARD, BUBBLE, CLIFF, CRYSTAL, ENERGY, GLOW, GRASS, Instance, LUCENT, PILLAR, PLAIN, RUNE, SKY, SPRITE, STONE, TERRAIN, WOOD};
 use crate::shapes::Shape::{self, *};
 
 pub(crate) const WHITE: u32 = 0xfff8ea;
@@ -216,11 +216,10 @@ pub fn scenery(level: &Level, room: Option<usize>) -> Vec<Instance> {
         let side = if i % 2 == 0 { -1.0 } else { 1.0 };
         let out_way = level.dir(s).cross(Vec3::Y) * side * (30.0 + next() * 45.0);
         islet(&mut out, level.at(s) + out_way - Vec3::Y * (4.0 + next() * 16.0), 5.0 + next() * 7.0, next() * TAU);
-        let far = level.dir(s).cross(Vec3::Y) * -side * (70.0 + next() * 120.0);
-        cloud(&mut out, level.at(s) + far + Vec3::Y * (next() * 50.0 - 12.0), 8.0 + next() * 14.0);
-        // 아래쪽 구름 바다
-        let drift = level.dir(s).cross(Vec3::Y) * (next() - 0.5) * 160.0;
-        cloud(&mut out, level.at(s) + drift - Vec3::Y * (45.0 + next() * 15.0), 18.0 + next() * 16.0);
+        // 구름은 하늘이 그린다. 섬의 자리가 바뀌지 않게 구름이 쓰던 난수 여섯 개는 건너뛴다.
+        for _ in 0..6 {
+            next();
+        }
     }
     out
 }
@@ -330,7 +329,7 @@ fn castle(out: &mut Vec<Instance>, floor: &Floor) {
     // 다음 방으로 가는 문 옆의 길잡이
     rig.material = PLAIN;
     for wall in floor.walls() {
-        rig.turned(Guidepost, Vec3::new(wall - 2.2, 0.0, -3.6), Quat::IDENTITY, Vec3::splat(1.3), Vec3::ONE);
+        guidepost(rig.out, Vec3::new(wall - 2.2, 0.0, -3.6), Quat::IDENTITY, 1.3);
     }
 }
 
@@ -513,6 +512,12 @@ fn essence(out: &mut Vec<Instance>, element: Element, at: Vec3, way: Vec3, size:
 /// 제 색을 가진 GLB 소품을 그대로 놓는다.
 pub(crate) fn prop(out: &mut Vec<Instance>, shape: Shape, at: Vec3, rot: Quat, size: f32) {
     out.push(instance(shape, at, rot, Vec3::splat(size), Vec4::ONE, PLAIN));
+}
+
+/// 길을 가리키는 팻말. 짙은 벽돌벽 앞에서도 읽히게 바랜 나무로 밝힌다.
+pub(crate) fn guidepost(out: &mut Vec<Instance>, at: Vec3, rot: Quat, size: f32) {
+    let faded = Vec4::new(1.5, 1.8, 1.8, 1.0);
+    out.push(Instance { form: LUCENT, ..instance(Guidepost, at, rot, Vec3::splat(size), faded, PLAIN) });
 }
 
 fn portal(out: &mut Vec<Instance>, foot: Vec3, turn: Quat, color: Vec3, time: f32) {
@@ -968,7 +973,10 @@ fn friends(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, troupe: &Troupe, worl
 /// 동전, 열쇠, 상점, 바람기둥처럼 상태에 따라 바뀌는 것.
 fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
     let spin = Quat::from_rotation_y(time * 2.5);
-    let coin = |out: &mut Vec<Instance>, at: Vec3, size: f32| prop(out, Coin, at, spin, size / 0.7);
+    // 벽돌과 빛깔이 비슷해 묻히지 않게 금빛을 밝힌다.
+    let coin = |out: &mut Vec<Instance>, at: Vec3, size: f32| {
+        out.push(Instance { form: LUCENT, ..instance(Coin, at, spin, Vec3::splat(size / 0.7), Vec4::new(2.2, 2.2, 1.4, 1.0), PLAIN) });
+    };
     for &at in &floor.coins {
         coin(out, at + Vec3::Y * (time * 3.0 + at.x).sin() * 0.08, 0.7);
     }
@@ -1142,7 +1150,7 @@ fn islet(out: &mut Vec<Instance>, at: Vec3, size: f32, turn: f32) {
     let flip = Quat::from_rotation_x(PI);
     rig.turned(Cone, Vec3::NEG_Y * size * 0.5, flip, Vec3::new(size, size, size * 0.9), Vec3::ONE);
     rig.material = PLAIN;
-    rig.part(Cylinder, [0.0, 0.05, 0.0], [size * 1.06, 0.7, size * 0.96], 0x7cc04f);
+    rig.part(Cylinder, [0.0, 0.05, 0.0], [size * 1.06, 0.7, size * 0.96], 0x5f8a48);
     for (x, z, tall) in [(-0.2, 0.1, 1.0), (0.22, -0.12, 0.75)] {
         let tall = tall * size * 0.55;
         let (x, z) = (x * size, z * size);
@@ -1150,13 +1158,6 @@ fn islet(out: &mut Vec<Instance>, at: Vec3, size: f32, turn: f32) {
         for (lift, wide) in [(0.5, 0.62), (0.75, 0.5), (0.98, 0.34)] {
             rig.part(Cone, [x, tall * lift + 0.3, z], [tall * wide, tall * 0.42, tall * wide], 0x3f8f58);
         }
-    }
-}
-
-fn cloud(out: &mut Vec<Instance>, at: Vec3, size: f32) {
-    let mut rig = Rig { material: GLOW, ..Rig::new(out, at, Quat::IDENTITY) };
-    for (x, y, wide) in [(0.0, 0.08, 1.0), (-0.55, 0.0, 0.7), (0.6, 0.0, 0.75), (0.2, 0.2, 0.6)] {
-        rig.part(Ball, [x * size, y * size, x * size * 0.2], [wide * size, wide * size * 0.42, wide * size * 0.7], 0xf4f6f8);
     }
 }
 
@@ -1182,12 +1183,14 @@ pub fn actors(
         // 혼자면 비어 있는 자리의 안내는 필요 없다.
         if world.players[sign.player].is_some() {
             let [action, button] = lesson_text(sign.lesson, devices[sign.player]);
+            let first = out.len();
             let upper = text(&mut out, action, sign.pos + Vec3::Y * 0.6, sign.across, 1.15, DARK);
             let lower = text(&mut out, button, sign.pos - Vec3::Y * 0.65, sign.across, 1.05, 0xd9461a);
             // 이웃한 판과 겹치지 않게 글자가 들어갈 만큼만 넓힌다.
             let wide = (upper.max(lower) + 1.0) / 4.86;
             let mut rig = Rig::new(&mut out, sign.pos, Quat::from_rotation_arc(Vec3::X, sign.across));
             rig.turned(SignBoard, Vec3::Z * -0.1, Quat::IDENTITY, Vec3::new(wide, 1.25, 1.0), Vec3::ONE);
+            out[first..].iter_mut().for_each(|part| part.form = BOARD);
         }
     }
     switches(&mut out, world, time);
@@ -1319,6 +1322,12 @@ fn blocks(out: &mut Vec<Instance>, world: &World) {
                 let (material, color) = theme.map_or((TERRAIN, 0x5fae45), |t| t.hedge);
                 rig.material = material;
                 rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, size, hex(color));
+            }
+            Look::Low(top) => {
+                let (material, color) = theme.map_or((TERRAIN, 0x5fae45), |t| t.hedge);
+                let low = b.center.y - b.half.y;
+                rig.material = material;
+                rig.turned(Box, Vec3::Y * ((low + top) / 2.0 - b.center.y), Quat::IDENTITY, size.with_y(top - low), hex(color));
             }
             Look::Found => {
                 rig.material = WOOD;

@@ -8,7 +8,7 @@ use glam::{Quat, Vec2, Vec3};
 
 use super::WALL;
 use super::yard::twice;
-use crate::camera::View;
+use crate::camera::{BEHIND, FRONT, Shot, View, Way};
 use crate::castle::{Blade, Drop, HEDGE, sees_enemy};
 use crate::level::{Block, Board, EnemyKind, Level, Look};
 use crate::rooms::{Bot, bell, plate, slide};
@@ -177,18 +177,26 @@ pub(super) fn build(l: &mut Level, at: f32) {
         l.add_fruit(v(x, y, z), big);
     }
 
-    // 뒤와 옆과 위를 오간다. 앞에 적은 구역이 먼저다.
-    let side = View::Side { dir: Vec3::NEG_Z, at: Vec3::ZERO };
+    // 달리는 길은 등 뒤에서, 갱은 옆에서, 씨앗 비는 위에서 본다. 무너지는 성벽에서는 앞질러 돌아보아 뒤쫓는 돌과 다음 조각이 함께 보인다. 앞에 적은 구역이 먼저다.
+    let side = View::side(Vec3::NEG_Z, Vec3::ZERO);
+    let line = |dir: Vec3, shot: Shot| View::Chase { way: Way::Line(dir), shot };
+    let sprint = Shot { lens: 68.0, ..BEHIND };
     for (from, to, view) in [
-        ((95.0, -20.0), (149.0, 60.0), side),
-        ((177.0, -20.0), (185.0, 13.4), side),
-        ((299.0, 8.0), (340.0, 60.0), View::Top(Vec3::X)),
-        ((340.0, -20.0), (375.0, 60.0), side),
-        ((391.5, 8.0), (506.0, 60.0), side),
-        ((-1.0, -20.0), (WIDE + 1.0, 60.0), View::Follow(Vec3::X)),
+        ((0.0, -20.0), (96.0, 60.0), line(Vec3::X, sprint)),
+        // 틈 너머의 내려설 자리가 보이게 높인다.
+        ((96.0, -20.0), (149.0, 60.0), line(Vec3::X, Shot { back: 12.0, up: 7.0, ..BEHIND })),
+        ((174.5, -20.0), (184.0, 13.4), side),
+        // 문틀의 밑으로 따라 들어가게 낮춘다.
+        ((212.0, 8.0), (268.0, 60.0), line(Vec3::X, Shot { back: 11.0, up: 3.2, ..BEHIND })),
+        ((299.0, 8.0), (340.0, 60.0), View::top(Vec3::X)),
+        ((340.0, -20.0), (364.0, 60.0), View::behind(Vec3::X)),
+        ((364.0, -20.0), (375.0, 60.0), side),
+        ((391.5, 8.0), (506.0, 60.0), line(Vec3::new(-1.0, 0.0, -1.0).normalize(), Shot { back: 17.0, up: 8.0, ..FRONT })),
+        ((-1.0, -20.0), (WIDE + 1.0, 60.0), View::follow(Vec3::X)),
     ] {
         l.zone(v(from.0, from.1, north), v(to.0, to.1, south), view);
     }
+    l.floor_mut().reveals.push((5, View::fixed(v(-26.0, 34.0, 34.0), v(110.0, 0.0, -4.0))));
 }
 
 pub(super) fn goal(w: &World) -> &'static str {
