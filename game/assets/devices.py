@@ -4,7 +4,7 @@ blender -t 4 --background --factory-startup --python-exit-code 1 --python game/a
     game/assets/devices.glb [미리보기.png] [만들 모형 이름 ...]
 
 - 좌표와 칠하는 법은 gothic.py와 같다. y가 위, +z가 앞, 단위는 m, 텍스처는 없다.
-- 이어 붙이는 것은 한 칸이 2 x 2다(GateStrap은 2 x 1, IceTile은 3 x 4.5, 밧줄과 사슬은 높이 1). 판의 겉면이 z=0이고 앞으로만 나온다.
+- 이어 붙이는 것은 한 칸이 2 x 2다(GateStrap은 2 x 1, IceCrest는 너비 2, 밧줄과 사슬은 높이 1). 판의 겉면이 z=0이고 앞으로만 나온다.
 - 스위치의 색을 입히는 것(…Gem, …Enamel)은 희게 칠해 따로 둔다. 게임이 색을 곱한다.
 - 딛는 면은 평평해야 하므로 윗면으로 나오는 장식은 3cm를 넘지 않는다.
 """
@@ -24,9 +24,10 @@ BRASS = (0xC0862C, 0xB47A28, 0xCC9636)
 BRONZE = (0xD09238, 0xC48630)
 STEEL = (0x59626E, 0x4E5763)
 OAK = (0x6E4A2C, 0x7B5432, 0x624026)
-PALE = (0x9FB581, 0x95AB78, 0xA8BD8B)
+PALE = (0xBBA682, 0xAD9874, 0xC6B28E)
+MOSS = (0x3E4A2C, 0x485434)
 WHITE = (0xD6D6D6, 0xC6C6C6, 0xE2E2E2)
-ICE = (0x5CA6BE, 0x4C97B6, 0x92CBD8, 0x357BA0)
+ICE = (0x9DB6C0, 0x86A3B0, 0xB4C8CE)
 RED = (0xD9303C,)
 FLAT = (-90, 0, 0)
 
@@ -98,23 +99,22 @@ def plate_gem(m):
 # ---- 문
 
 def gate_screen(m):
-    """뾰족아치 둘과 네 잎 구멍이 뚫린 쇠 창살. 뒤에 GateEnamel을 댄다."""
-    m.add(mould(frame(1, 1), [(-0.15, 0.0), (-0.14, 0.08), (-0.10, 0.12), (-0.04, 0.12), (0, 0.09), (0, 0.0)], True), IRON)
+    """뾰족아치 둘과 둥근 구멍을 낸 쇠 창살. 뒤에 GateEnamel을 댄다. 비스듬히 봐도 색이 가리지 않게 얕고 성기다."""
+    m.add(bar([(x * 0.94, y * 0.94) for x, y in frame(1, 1)], 0.12, 0.0, 0.08, True), IRON)
     for side in (-1, 1):
-        m.add(bar([(x + side * 0.43, y) for x, y in arch(0.41, -0.88, 0.02, 0.72, 5)], 0.09, 0.0, 0.11), IRON)
-        m.add(bar([(x + side * 0.43, y) for x, y in arch(0.27, -0.88, -0.02, 0.46, 4)], 0.035, 0.0, 0.07), BRASS)
-    m.add(bar(ring(0.31, 16), 0.08, 0.0, 0.12, True), IRON, (0, 0.55, 0))
-    m.add(bar(foils(0, 0.55, 0.27, 4, 0.44, 3, 45), 0.04, 0.0, 0.09, True), BRASS)
-    m.add(block(1.76, 0.13, 0.12, 0.02), STEEL, (0, -0.52, 0))
-    studs(m, [(x, -0.455) for x in (-0.78, -0.43, 0, 0.43, 0.78)], 0.115, 0.04)
-    studs(m, [(x, y) for x in (-0.93, 0.93) for y in (-0.93, 0, 0.93)] + [(0, 0.93), (0, -0.93)], 0.115, 0.035)
+        m.add(bar([(x + side * 0.44, y) for x, y in arch(0.42, -0.9, 0.05, 0.74, 3)], 0.07, 0.0, 0.07), IRON)
+    m.add(bar(ring(0.24, 8), 0.06, 0.0, 0.07, True), BRASS, (0, 0.60, 0))
+    m.add(block(1.78, 0.12, 0.075, 0), STEEL, (0, -0.54, 0))
+    for x in (-0.94, 0.94):
+        for y in (-0.94, 0.94):
+            m.add(lathe([(0.05, 0), (0, 0.035)], 6, wear=0), BRASS, (x, y, 0.078), (90, 0, 0))
 
 
 def gate_enamel(m):
-    """색을 입힌 널빤지와, 네 잎 구멍에 박은 보석"""
-    for k in range(6):
-        m.add(block(0.325, 2.0, 0.04 + 0.008 * (k % 2), 0.018), WHITE, (-0.833 + k * 0.3333, -1.0, 0), shade=0.92 + 0.08 * (k % 2))
-    gem(m, (0, 0.55, 0.05), 0.19, 0.10)
+    """색을 입힌 널빤지와, 둥근 구멍에 박은 보석"""
+    for k in range(4):
+        m.add(block(0.49, 2.0, 0.04 + 0.008 * (k % 2), 0), WHITE, (-0.75 + k * 0.5, -1.0, 0), shade=0.92 + 0.08 * (k % 2))
+    gem(m, (0, 0.60, 0.05), 0.17, 0.06, sides=6)
 
 
 def gate_strap(m):
@@ -122,7 +122,8 @@ def gate_strap(m):
     m.add(mould(frame(1, 0.5), [(-0.09, 0.0), (-0.08, 0.02), (0, 0.025), (0, 0.0)], True), IRON)
     for x in (-0.5, 0.0, 0.5):
         m.add(bar([(x - 0.25, 0), (x, 0.42), (x + 0.25, 0), (x, -0.42)], 0.05, 0.0, 0.022, True), IRON)
-    studs(m, [(x, y) for x in (-0.94, -0.25, 0.25, 0.94) for y in (-0.44, 0.44)], 0.01, 0.03)
+    for x in (-0.5, 0.0, 0.5):
+        m.add(lathe([(0.05, 0), (0, 0.02)], 5, wear=0), BRASS, (x, 0, 0.01), (90, 0, 0))
 
 
 # ---- 승강기. 윗면은 y=0.35다.
@@ -164,82 +165,61 @@ def lift_works(m):
 
 # ---- 벽차기 판
 
-def foothold(m):
-    """뾰족아치 홈마다 딛는 턱을 낸 옅은 풀빛 다듬돌. 어느 층에서나 이 빛깔이면 차고 오를 수 있다."""
+def foothold(m, niches=(0, 3), moss=False):
+    """딛는 턱을 낸 볕에 바랜 석회석. 어느 층에서나 이 빛깔이면 차고 오를 수 있다. niches는 홈을 팔 큰 돌의 번호다."""
+    n = 0
     for row in range(2):
-        for k, (x, w) in enumerate(((-0.5, 1.0), (0.5, 1.0)) if row == 0 else ((-0.75, 0.5), (0.0, 1.0), (0.75, 0.5))):
-            m.add(block(w - 0.035, 0.965, 0.05 * random.uniform(0.85, 1.1), 0.025), PALE, (x, -1 + row + 0.018, 0))
-            if w == 1.0:
-                y = -0.62 + row
-                path = arch(0.23, 0, 0.18, 0.36, 4)
-                m.add(bent([(*p, 0.056) for p in path], [range(len(path))[::-1]]), (0x34462C,), (x, y, 0))
-                m.add(mould(path, [(0, 0.05), (0.01, 0.075), (0.05, 0.075), (0.07, 0.05)]), PALE, (x, y, 0), shade=1.15)
-                m.add(block(0.60, 0.10, 0.10, 0.02), (0xC6D2A6,), (x, y - 0.09, 0), shade=1.1)
+        for x, w in ((-0.5, 1.0), (0.5, 1.0)) if row == 0 else ((-0.75, 0.5), (0.0, 1.0), (0.75, 0.5)):
+            y = -1 + row
+            m.add(block(w - 0.03, 0.97, 0.05 * random.uniform(0.7, 1.15), 0.03), PALE, (x, y + 0.015, 0), shade=random.uniform(0.86, 1.06))
+            if n in niches:
+                path = [(px + x, py + y + 0.36) for px, py in arch(0.21, 0, 0.16, 0.34, 3)]
+                m.add(bent([(*p, 0.06) for p in path], [range(len(path))[::-1]]), (0x5E5444,))
+                m.add(mould(path, [(0, 0.055), (0.015, 0.075), (0.06, 0.05)]), PALE)
+                m.add(block(0.54, 0.09, 0.085, 0.02), PALE, (x, y + 0.27, 0), shade=1.15)
+            elif w == 1.0:
+                # 홈이 없는 돌에는 금이 갔다.
+                crack = [(x + random.uniform(-0.4, 0.4) * (1 - k / 5), y + 0.93 - 0.2 * k) for k in range(random.randint(3, 5))]
+                for path in (crack, [crack[1], (crack[1][0] + 0.14, crack[1][1] - 0.05), (crack[1][0] + 0.2, crack[1][1] - 0.2)]):
+                    m.add(mould(path, [(-0.012, 0.061), (0.012, 0.061)]), (0x4E4638,))
+            n += 1
+    if moss:
+        for k in range(12):
+            r = random.uniform(0.05, 0.14)
+            m.add(lathe([(r, 0), (0, 0.03)], 6, wear=0.02), MOSS, (random.uniform(-0.74, 0.74), -1 + r * 1.1 + random.uniform(0, 0.12) * (k % 4), 0.045), (90, 0, 0), (random.uniform(0.9, 1.9), 1, 1))
 
 
 def footmark(m):
-    """돌에 새긴 발자국. 볼과 뒤꿈치, 높이 0.7."""
-    ball = [(0.17 * math.cos(t), 0.12 + 0.22 * math.sin(t)) for t in (math.tau * -k / 10 for k in range(10))]
-    heel = [(0.115 * math.cos(t), -0.23 + 0.11 * math.sin(t)) for t in (math.tau * -k / 8 for k in range(8))]
+    """돌에 박은 놋쇠 신발 바닥. 높이 0.75."""
+    ball = [(-0.13, -0.10), (-0.18, 0.10), (-0.16, 0.27), (-0.07, 0.37), (0.05, 0.37), (0.14, 0.26), (0.16, 0.08), (0.10, -0.10)]
+    heel = [(-0.11, -0.35), (-0.13, -0.17), (0.10, -0.17), (0.09, -0.35), (0.0, -0.39)]
     for path in (ball, heel):
-        m.add(bent([(*p, 0.02) for p in path], [range(len(path))[::-1]]), (0x2C4024,))
-        m.add(mould(path, [(0, 0.02), (0.0, 0.045), (0.03, 0.03), (0.05, 0.0)], True), (0xE6EBD2,))
+        middle = sum((Vector(p) for p in path), Vector((0, 0))) / len(path)
+        low, n = [(*p, 0) for p in path], len(path)
+        m.add(bent(low + [(*middle.lerp(Vector(p), 0.86), 0.03) for p in path], [(i, i + n, (i + 1) % n + n, (i + 1) % n)[::-1] for i in range(n)] + [tuple(range(n, 2 * n))[::-1]]), BRASS, shade=1.15)
+    for y, w in ((0.0, 0.20), (0.24, 0.24)):
+        m.add(block(w, 0.035, 0.004, 0), DARK, (-0.01, y, 0.03))
 
 
 # ---- 유리벽과 얼음벽
 
 def leaded_pane(m):
-    """앞뒤가 같은 쇠 창살. 유리는 게임이 비치는 판으로 끼운다."""
-    m.add(mould(frame(0.96, 0.96), [(-0.05, 0.05), (-0.02, 0.09), (0.04, 0.09), (0.04, -0.09), (-0.02, -0.09), (-0.05, -0.05), (-0.05, 0.05)], True), IRON)
-    m.add(lead([(0, -0.92), (0, 0.42)], 0.032, 0.06), IRON)
+    """앞뒤가 같은 큰 유리창의 살. 너머를 봐야 하므로 눈높이에는 살이 없고 납빛은 옅다. 유리는 게임이 비치는 판으로 끼운다."""
+    lines = (0x8E98A2, 0x7F8994)
+    m.add(lead(frame(0.985, 0.985), 0.016, 0.05, True), lines)
+    m.add(lead(arch(0.96, -0.97, -0.30, 1.30, 5), 0.009, 0.025), lines)
     for side in (-1, 1):
-        m.add(lead([(x + side * 0.46, y) for x, y in arch(0.45, -0.92, 0.12, 0.78, 4)], 0.03, 0.055), IRON)
-    m.add(lead(arc(0, 0.62, 0.24, 360, 0, 12)[:-1], 0.028, 0.045, True), BRASS)
-    m.add(lead([(-0.92, -0.42), (0.92, -0.42)], 0.024, 0.045), IRON)
+        m.add(lead(ring(0.10, 8), 0.008, 0.02, True), BRASS, (side * 0.80, 0.82, 0))
 
 
-def clipped(outline, at, way):
-    out = []
-    for p, q in zip(outline, outline[1:] + outline[:1]):
-        a, b = (p - at).dot(way), (q - at).dot(way)
-        if a <= 0:
-            out.append(p)
-        if a * b < 0:
-            out.append(p.lerp(q, a / (a - b)))
-    return out
-
-
-def ice_tile(m, whole=False, crest=False):
-    """곧게 자란 얼음 결정들. 너비 3, 높이 4.5이고, 겉면은 z=0.5와 -0.5다. 틈으로 짙은 속이 보인다.
-
-    가장자리의 결정은 이웃 칸으로 넘어가 맞물리므로 이음매가 없다. whole이면 딛는 바닥이라 반듯하게 자르고 윗면을 고른다.
-    crest는 맨 윗줄이다. 같은 결정을 실제 높이에서 자른다."""
-    w, h = 1.5, 2.25
-    random.seed(31)  # 세 조각의 결정이 같아야 서로 맞물린다
-    seeds = [Vector((-1.12 + 0.75 * (k % 4) + random.uniform(-0.22, 0.22), (-1.5, 0.0, 1.5)[k // 4] + (0.5 if k % 2 else -0.4) + random.uniform(-0.3, 0.3))) for k in range(12)]
-    m.add(cube(2 * w, 2 * h, 0.5, 0), (0x0E3A66,), (0, -h, 0))
-    # 위아래로 긴 칸을 얻으려고 높이를 줄인 채로 나눈다.
-    tall = Vector((1, 0.42))
-    for k, s in enumerate(seeds):
-        cell = [Vector(p) * tall for p in ((-9, -9), (9, -9), (9, h if crest else 9), (-9, h if crest else 9))]
-        if whole:
-            cell = [Vector(p) * tall for p in ((-w, -h), (w, -h), (w, h), (-w, h))]
-        s = s * tall
-        for t in (t + Vector((2 * w * i, 2 * h * j)) for t in seeds for i in (-1, 0, 1) for j in (-1, 0, 1)):
-            t = t * tall
-            if (t - s).length > 1e-6:
-                cell = clipped(cell, (s + t) / 2 + (s - t).normalized() * 0.012, (t - s).normalized())
-        cell = [Vector((p.x, p.y / 0.42)) for p in cell]
-        middle = sum(cell, Vector((0, 0))) / len(cell)
-        lean = Vector((random.uniform(-0.16, 0.16), random.uniform(-0.3, 0.3)))
-        n = len(cell)
-        for face in (-1, 1):
-            top = random.uniform(0.47, 0.5) if whole else random.uniform(0.42, 0.5)
-            levels = [(1.0, 0.10), (0.94, top - (0.06 if whole else 0.17)), (0.7 if whole else 0.34, top)]
-            points = [(*(middle + (p - middle) * k + lean * (k < 0.9)), z * face) for k, z in levels for p in cell]
-            faces = [(o + i, o + (i + 1) % n, o + n + (i + 1) % n, o + n + i) for o in (0, n) for i in range(n)] + [tuple(range(2 * n, 3 * n))]
-            tone = ICE[random.randrange(4)]
-            m.add(bent(points, faces if face > 0 else [f[::-1] for f in faces]), (tone, tone, ICE[3], ICE[2]), shade=random.uniform(0.74, 1.0), loose=True)
+def ice_crest(m):
+    """얼음벽 머리에 엉긴 서리와 앞뒤로 드리운 고드름. 원점은 벽의 윗변이고 너비는 2, 두께는 1이다."""
+    rows = [[(-1 + k / 4, y * (1 + 0.35 * math.sin(k * math.pi / 2)), z) for k in range(9)] for y, z in ((-0.16, 0.5), (-0.13, 0.56), (0.0, 0.55), (0.035, 0.44), (0.035, -0.44), (0.0, -0.55), (-0.13, -0.56), (-0.16, -0.5))]
+    m.add(bent([p for row in rows for p in row], [(j * 9 + k, j * 9 + k + 1, j * 9 + k + 10, j * 9 + k + 9) for j in range(len(rows) - 1) for k in range(8)]), ICE, loose=True)
+    for z in (-0.51, 0.51):
+        for k in range(9):
+            long = random.uniform(0.12, 0.34) * (2.0 if k % 4 == 1 else 1.0)
+            m.add(lathe([(0, -long), (0.02, -long * 0.55), (0.05, 0)], 5, wear=0), ICE, (-0.9 + k * 0.225 + random.uniform(-0.06, 0.06), -0.12, z))
 
 
 # ---- 수차, 숨은 문, 잎 발판
@@ -468,6 +448,43 @@ def rail_rod(m):
     m.add(lathe([(0.045, -0.09), (0.08, -0.06), (0.08, 0.06), (0.045, 0.09)], 8, wear=0), BRASS, tilt=(0, 0, 90))
 
 
+def rail_lane(m):
+    """맞는 자리의 한쪽 반. 길이 2, 바깥 끝이 z=1이다. 붉은 띠를 박고, 안으로 갈수록 가늘어지는 갈매기표를 칠한다."""
+    m.add(cube(2.0, 0.022, 0.10, 0), RED, (0, 0, 0.95), shade=1.2)
+    for k in range(4):
+        x = -0.75 + 0.5 * k
+        m.add(bent([(x - 0.12, 0.012, 0.90), (x + 0.12, 0.012, 0.90), (x + 0.24, 0.012, 0.42), (x + 0.20, 0.012, 0.42)], [(0, 1, 2, 3)]), RED, shade=0.9)
+        m.add(lathe([(0.05, 0), (0.035, 0.02), (0, 0.028)], 6, wear=0), STEEL, (x + 0.25, 0.018, 0.95))
+
+
+# ---- 물을 기다리는 씨앗과 바람에 뜬 잎
+
+def seed_bowl(m):
+    """마른 돌그릇에 담긴 연꽃 봉오리. 떠 있으므로 밑은 추처럼 맺는다. 그릇의 칠보 방울이 물이 필요하다고 알린다."""
+    m.add(lathe([(0, -0.62), (0.06, -0.55), (0.03, -0.48), (0.16, -0.42), (0.36, -0.32), (0.50, -0.16), (0.54, -0.06), (0.50, -0.04), (0.44, -0.12), (0.20, -0.20), (0, -0.20)], 16, wear=0), (0x8E8A84, 0x7F7C78))
+    m.add(mould(ring(0.44, 20), [(0.0, -0.09), (0.02, -0.03), (0.08, -0.03)], True), (0x2E86D8,), tilt=FLAT)
+    m.add(mould(ring(0.52, 20), [(0.0, -0.05), (0.0, -0.01), (0.04, -0.01), (0.05, -0.07)], True), BRASS, tilt=FLAT)
+    for k in range(4):
+        a = 90 * k + 45
+        c, s = math.sin(math.radians(a)), math.cos(math.radians(a))
+        drop = [(0.0, 0.15), (-0.05, 0.05), (-0.075, -0.03), (-0.05, -0.09), (0.0, -0.11), (0.05, -0.09), (0.075, -0.03), (0.05, 0.05)]
+        m.add(bent([(*p, 0) for p in drop] + [(0, -0.01, 0.045)], [(8, (i + 1) % 8, i)[::-1] for i in range(8)]), (0x2E86D8,), (0.47 * c, -0.22, 0.47 * s), (28, a, 0), 1.15, shade=1.1)
+    m.add(lathe([(0, -0.24), (0.20, -0.16), (0.27, 0.04), (0.20, 0.27), (0.06, 0.45), (0, 0.48)], 10, wear=0), (0x7E9C6A, 0x89A673))
+    for k in range(5):
+        m.add(leaf(0.52, 0.38, -0.35, -0.3, 3), (0x55794E, 0x608656), tuple(Matrix.Rotation(math.radians(72 * k), 3, "Y") @ Vector((0, -0.2, 0.18))), (-68, 72 * k, 0))
+    m.add(lathe([(0.075, 0.41), (0.04, 0.52), (0, 0.60)], 6, wear=0), (0xF2F0B8,), shade=1.3)
+
+
+def wind_leaf(m):
+    """가운데가 원점인 말린 잎. 길이 1. 게임이 빛깔을 곱한다."""
+    # 뒷면도 제 쪽을 보게 두 장을 겹친다. 한 장이면 뒤에서 볼 때 가장자리 빛이 온통 허옇게 덮는다.
+    m.add(leaf(1.0, 0.46, 0.75, 0.55, 4), WHITE, (0, 0.23, -0.45), shade=0.9)
+    under = leaf(1.0, 0.46, 0.75, 0.55, 4)
+    bmesh.ops.reverse_faces(under, faces=under.faces)
+    m.add(under, WHITE, (0, 0.21, -0.45), shade=0.75)
+    m.add(tube([(0, 0.225, -0.58), (0, 0.17, -0.1), (0, -0.10, 0.30)], [0.022, 0.018, 0.008], 3, 1), (0x8A8A8A,))
+
+
 # ---- 가시덩굴과 상자
 
 def thorn_clump(m):
@@ -526,11 +543,11 @@ export([
     ("PlateStone", plate_stone, OPEN), ("PlateTracery", plate_tracery, OPEN), ("PlateGem", plate_gem, OPEN),
     ("GateScreen", gate_screen, {"deep": 0.3}), ("GateEnamel", gate_enamel, {"deep": 0.3}), ("GateStrap", gate_strap, {"deep": 0.1}),
     ("LiftEdge", lift_edge, OPEN), ("LiftCorner", lift_corner, OPEN), ("LiftWorks", lift_works, OPEN),
-    ("Foothold", foothold, {"deep": 0.2}), ("Footmark", footmark, {"deep": 0.1}), ("LeadedPane", leaded_pane, OPEN), ("IceTile", ice_tile, OPEN), ("IceSlab", lambda m: ice_tile(m, True), OPEN), ("IceCrest", lambda m: ice_tile(m, crest=True), OPEN),
+    ("Foothold", foothold, {"deep": 0.2}), ("FootholdPlain", lambda m: foothold(m, (3,)), {"deep": 0.2}), ("FootholdMoss", lambda m: foothold(m, (1,), True), {"deep": 0.2}), ("Footmark", footmark, {"deep": 0.1}), ("LeadedPane", leaded_pane, OPEN), ("IceCrest", ice_crest, OPEN), ("SeedBowl", seed_bowl, OPEN), ("WindLeaf", wind_leaf, {"glow": True}),
     ("MillDrum", mill_drum, OPEN), ("BlindDoor", blind_door, {"deep": 0.3}), ("PadLeaf", pad_leaf, OPEN), ("VineStem", vine_stem, OPEN),
     ("GemRound", gem_round, OPEN), ("GemSpire", gem_spire, OPEN), ("GemBar", gem_bar, OPEN), ("GemBezel", gem_bezel, OPEN), ("SongBoard", song_board, OPEN),
     ("SongBell", song_bell, OPEN), ("BellEnamel", bell_enamel, OPEN), ("Armillary", armillary, OPEN), ("Debris", debris, OPEN),
     ("CageLamp", cage_lamp, OPEN), ("LampGlass", lamp_glass, {"glow": True}), ("WellBucket", well_bucket, OPEN), ("CordRope", cord_rope, OPEN), ("CordChain", cord_chain, OPEN),
-    ("HookRing", hook_ring, OPEN), ("RailTrack", rail_track, OPEN), ("RailStop", rail_stop, OPEN), ("RailRod", rail_rod, OPEN),
+    ("HookRing", hook_ring, OPEN), ("RailTrack", rail_track, OPEN), ("RailStop", rail_stop, OPEN), ("RailRod", rail_rod, OPEN), ("RailLane", rail_lane, OPEN),
     ("ThornClump", thorn_clump, OPEN), ("IronCrate", iron_crate, OPEN), ("CrateEnamel", crate_enamel, OPEN), ("Thunderhead", thunderhead, {"glow": True}),
 ])

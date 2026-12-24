@@ -46,6 +46,8 @@ const CLEAR = 4u;
 const EYES = 5u;
 // PLAIN의 form. 어느 벽 앞에서나 읽히게 제 빛을 조금 내는 동전과 팻말.
 const LUCENT = 6u;
+// CRYSTAL의 form. 대시로 깨는 얼음.
+const FROZEN = 1u;
 const BOARD = 7u;
 const PLATE = 4u;
 const SPRITE = 19u;
@@ -838,6 +840,87 @@ fn crystal(in: Varying, normal: vec3f, view: vec3f) -> vec3f {
     return in.color.rgb * (0.62 + 0.45 * band) + vec3f(0.55, 0.85, 1.0) * edge * 0.7 + glint;
 }
 
+// 점에서 가장 가까운 금까지의 거리와, 그 조각의 번호. 금은 곧은 토막으로 이어진다.
+fn shards(p: vec2f) -> vec2f {
+    let cell = floor(p);
+    var near = vec2f(9.0);
+    var luck = 0.0;
+    for (var i = 0; i < 9; i++) {
+        let c = cell + vec2f(f32(i % 3) - 1.0, f32(i / 3) - 1.0);
+        let r = random(vec3f(c + 200.0, 7.0));
+        let far = distance(p, c + vec2f(0.15 + 0.7 * r, 0.15 + 0.7 * fract(r * 57.0)));
+        if (far < near.x) {
+            near = vec2f(far, near.x);
+            luck = r;
+        } else {
+            near.y = min(near.y, far);
+        }
+    }
+    return vec2f(near.y - near.x, luck);
+}
+
+// 대시로 깨는 얼음. 색 자리에는 크기의 절반이 들어 있다.
+fn frozen(in: Varying, normal: vec3f, view: vec3f) -> vec3f {
+    let half = in.color.rgb;
+    let p = in.local.xy;
+    let lying = abs(normal.y) > 0.5;
+    // 속의 무늬는 보는 쪽에 따라 밀려 두께가 느껴진다.
+    let into = in.world + (view - normal * dot(view, normal)) * 0.9;
+    let cloud = noise(in.world * 0.45) * 0.6 + noise(into * 1.3) * 0.4;
+    // 가로세로로 고른 칸이 보이지 않게 자리를 휘고 눕힌다.
+    let seed = in.world.x * 0.73 + in.world.z * 0.68;
+    let bent = vec2f(seed, select(in.world.y, in.world.z * 0.73 - in.world.x * 0.68, lying));
+    let warp = vec2f(noise(in.world * 0.6), noise(in.world * 0.6 + 40.0)) * 0.7;
+    let big = shards(bent * vec2f(0.42, 0.27) + warp);
+    let inner = shards(bent * vec2f(0.9, 0.6) + warp * 1.7 + into.xy * 0.2 + 31.0);
+    var color = mix(vec3f(0.018, 0.052, 0.088), vec3f(0.095, 0.195, 0.270), smoothstep(0.25, 0.8, cloud));
+    color *= 0.86 + 0.28 * big.y;
+    let some = smoothstep(0.42, 0.62, noise(in.world * 0.8 + 11.0));
+    color += vec3f(0.24, 0.34, 0.38) * smoothstep(0.035, 0.0, big.x) * some;
+    color += vec3f(0.06, 0.10, 0.12) * smoothstep(0.05, 0.0, inner.x) * (1.0 - some * 0.6);
+    // 바닥과 벽에 닿는 가장자리에는 서리가 엉겨 있다.
+    let edge = half.xy - abs(p);
+    let rough = noise(in.world * 2.2) * 0.7 + noise(in.world * 7.0) * 0.3;
+    let reach = min(0.9, min(half.x, half.y) * 0.45);
+    // 나란한 얼음은 따로 깨지므로 옆 가장자리에도 서리를 남기되 좁게 둔다.
+    var frost = smoothstep(reach, 0.0, min(edge.x * select(3.0, 1.0, lying), edge.y) + (rough - 0.5) * reach);
+    if (abs(in.side.z) * half.z < 0.25) {
+        frost = 0.6 + 0.3 * rough;
+    }
+    color = mix(color, vec3f(0.42, 0.54, 0.60) * (0.7 + 0.5 * rough), frost * 0.85);
+    // 여기를 대시로 깨라는 표시. 부딪힌 자리에서 밝은 금이 뻗는다. 넓은 얼음에는 되풀이한다.
+    let count = max(round(half.xy / 4.5), vec2f(1.0));
+    let pitch = half.xy * 2.0 / count;
+    var hit = (fract(in.local.xy / pitch + 0.5 * count) - 0.5) * pitch;
+    if (!lying && half.y > 2.6) {
+        hit.y = p.y + half.y - 2.3;
+    }
+    let size = min(min(pitch.x, half.y * 2.0) * 0.42, 1.9);
+    let far = length(hit) / size;
+    var crack = 0.0;
+    for (var i = 0; i < 11; i++) {
+        let luck = random(vec3f(f32(i) + 3.0, 5.0, 9.0));
+        let turn = (f32(i) + luck * 0.8) * TAU / 11.0;
+        let way = vec2f(cos(turn), sin(turn));
+        let long = 0.40 + 0.60 * fract(luck * 17.0);
+        // 뻗다가 두 번 꺾인다.
+        let kink = (abs(fract(far * 1.6 + luck) - 0.5) - 0.25) * 0.34 * far;
+        let off = abs(dot(hit / size, vec2f(-way.y, way.x)) + kink);
+        let wide = 0.020 * max(1.0 - far / long, 0.0);
+        crack = max(crack, smoothstep(wide + 0.010, wide, off) * step(0.0, dot(hit, way)) * step(far, long));
+    }
+    // 뻗은 금 사이를 거미줄처럼 잇는 짧은 금
+    let slice = (atan2(hit.y, hit.x) / TAU + 0.5) * 11.0;
+    for (var i = 1; i < 4; i++) {
+        let web = f32(i) * 0.19 + 0.05 * (random(vec3f(floor(slice), f32(i), 3.0)) - 0.5) + 0.03 * abs(fract(slice) - 0.5);
+        crack = max(crack, smoothstep(0.016, 0.006, abs(far - web)) * step(0.35, random(vec3f(floor(slice), f32(i), 8.0))) * 0.8);
+    }
+    color += vec3f(0.12, 0.28, 0.36) * smoothstep(1.0, 0.0, far) * (0.8 + 0.2 * sin(scene.eye.w * 2.4));
+    color = mix(color, vec3f(0.78, 0.96, 1.0), max(crack, smoothstep(0.08, 0.04, far)) * select(0.0, 1.0, abs(in.side.z) * half.z > 0.25));
+    let glint = pow(max(dot(reflect(view, normalize(normal + (vec3f(big.y, inner.y, some) - 0.5) * 0.5)), scene.sun.xyz), 0.0), 24.0);
+    return color * (0.9 + 0.35 * max(dot(normal, scene.sun.xyz), 0.0)) + vec3f(0.25, 0.32, 0.36) * glint + vec3f(0.10, 0.16, 0.19) * pow(1.0 - abs(dot(normal, view)), 3.0);
+}
+
 fn progress(form: u32) -> f32 {
     return f32(form >> 16u) / 65535.0;
 }
@@ -1459,7 +1542,11 @@ fn fs(in: Varying) -> @location(0) vec4f {
     } else if (in.material == GLOW) {
         color = base * (0.85 + 0.3 * direct) + rim;
     } else if (in.material == CRYSTAL) {
-        color = crystal(in, normal, view);
+        if (in.form == FROZEN) {
+            color = frozen(in, normal, view);
+        } else {
+            color = crystal(in, normal, view);
+        }
     }
     if (in.material < HERO) {
         // 연출이 아닌 것은 번지지 않는다. 맞아서 하얗게 된 보스가 화면을 번쩍이게 하지 않는다.
