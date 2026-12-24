@@ -551,7 +551,7 @@ impl App {
         instances.sort_by_key(Instance::order);
         let mut ui = Ui::new(size);
         front::draw(&mut ui, &self.menu, &self.settings, self.kept(), self.world.sure[0], time);
-        Frame { views, inset: None, instances, bones: vec![], ui: ui.quads, time, night: true }
+        Frame { views, inset: None, instances, bones: title::storm(time), ui: ui.quads, time, night: true }
     }
 
     /// 시험 방에서 이정표에 처음 닿거나 끝냈을 때 터미널에 한 줄을 남긴다. 시험 플레이의 기록이다.
