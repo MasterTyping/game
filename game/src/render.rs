@@ -68,6 +68,8 @@ pub const VORTEX: u32 = 21;
 pub const TRAIL: u32 = 22;
 /// 타오르는 불. 카메라를 보는 판이고, 행렬에 담는 것은 셰이더의 `vs`에 적혀 있다. 색의 w는 불의 높이다.
 pub const BLAZE: u32 = 23;
+/// 상자 안에 부피로 그리는 힘. `fx::Bulk`가 종류다.
+pub const VOLUME: u32 = 24;
 
 /// 해가 있는 방향과, 밤에 성을 비스듬히 비추는 빛의 방향.
 const SUN: Vec3 = Vec3::new(0.42, 0.80, 0.43);

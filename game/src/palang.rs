@@ -6,6 +6,7 @@ use glam::{Quat, Vec3};
 use sim::boss::Boss;
 use sim::garden::{BLOW, act};
 
+use crate::fx::{self, Bulk, Style};
 use crate::garden;
 use crate::models::hex;
 use crate::puppet::{Hands, Look, Moves, Stage, Sway, Track, Track::*, hit, k, pop, sample};
@@ -341,9 +342,9 @@ pub fn draw(s: &mut Stage, b: &Boss, look: &Look, time: f32) {
     // 회오리를 감고 도는 바람 고리와 잎, 꽃잎
     for (bone, y, wide, turn) in [("Tail1", -0.98, 1.25, 1.0), ("Tail1", -1.16, 1.0, -1.4), ("Tail2", -1.36, 0.78, 1.8), ("Tail3", -1.58, 0.52, -2.2)] {
         look.on(s, bone, |rig| {
-            rig.material = GLOW;
-            let tilt = Quat::from_rotation_y(look.spin[0] * 0.35 * turn) * Quat::from_rotation_z(0.2);
-            rig.turned(Ring, Vec3::Y * y, tilt, Vec3::new(wide, 0.22, wide), hex(c(0xa9f3e6)));
+            let whole = rig.rot * Quat::from_rotation_z(0.12 * turn);
+            let size = Vec3::new(wide * 1.25, 0.55, wide * 1.25);
+            fx::bulk(rig.out, (Bulk::Swirl, Style::Tint(hex(c(0xa9f3e6)))), rig.at + rig.rot * Vec3::Y * y, whole, size, 1.0, ((y * -90.0) as u32, 0.0));
             rig.material = solid;
             let around = Quat::from_rotation_y(look.spin[0] * 0.3 + turn * 2.0);
             let color = if turn > 0.0 { 0x8fdc6a } else { 0xffffff };
