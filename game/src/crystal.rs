@@ -9,7 +9,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::dressing::gothic;
 use crate::fx;
-use crate::models::{Rig, Theme, WHITE, hex, random};
+use crate::models::{Rig, Theme, hex, random};
 use crate::rooms::dress;
 use crate::render::{BRICK, CRYSTAL, GLOW, Instance, PLAIN, STONE};
 use crate::shapes::Shape::*;
@@ -38,14 +38,12 @@ fn gems(rig: &mut Rig, at: Vec3, size: f32, seed: u32) {
     rig.material = PLAIN;
 }
 
-/// 벽 너머로 고개를 내민 커다란 꽃. 가운데가 빛난다.
+/// 벽 너머로 고개를 내민 커다란 꽃.
 fn bloom(rig: &mut Rig, at: Vec3, size: f32, color: u32) {
     let stem = at.y + 6.0;
     rig.turned(Cylinder, at - Vec3::Y * stem / 2.0 - Vec3::Z * 0.2 * size, Quat::IDENTITY, Vec3::new(0.18 * size, stem, 0.18 * size), hex(LEAF));
     rig.turned(Bloom, at, Quat::from_rotation_x(0.25) * Quat::from_rotation_z(at.x), Vec3::splat(size), hex(color) * 1.8);
-    rig.material = GLOW;
-    rig.turned(Ball, at + Vec3::Z * 0.22 * size, Quat::IDENTITY, Vec3::splat(0.42 * size), hex(0xfff2a0));
-    rig.material = PLAIN;
+    rig.turned(Ball, at + Vec3::Z * 0.16 * size, Quat::IDENTITY, Vec3::splat(0.36 * size), hex(0xf0b45a));
 }
 
 /// 벽에 난 뾰족창. `at`은 벽 겉면에서 유리의 가운데다.
@@ -71,7 +69,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     dress(out, level, &THEME);
     let floor = level.floor.as_ref().expect("성의 층이다");
     let mut rig = Rig::new(out, Vec3::ZERO, Quat::IDENTITY);
-    // 앞마당과 무대: 북쪽 벽의 유리창과 벽 너머의 유리 지붕
+    // 앞마당과 무대: 북쪽 벽의 유리창과 벽 너머로 고개를 내민 꽃
     for (n, [left, right], z, top) in [(0, [0.0, 68.0], -7.94, 14.0), (1, [68.0, 108.0], -7.94, 14.0), (2, [150.5, 175.5], -6.94, 10.0)] {
         let wide = (right - left) / 2.0;
         let count = (wide * 2.0 / 7.0) as u32;
@@ -81,13 +79,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
             if !hidden {
                 window(&mut rig, Vec3::new(x, top * 0.54, z), [2.4, top * 0.46], PANES[(n + i as usize) % 3]);
             }
-            bloom(&mut rig, Vec3::new(x + 3.0, top + 1.6 + random(i + 90) * 2.6, z - 2.6), 3.6 + random(i + 50) * 1.6, BLOOMS[(n + i as usize) % 4]);
-        }
-        for i in 0..12 {
-            let turn = (i as f32 + 0.5) * PI / 12.0;
-            let at = Vec3::new(left + wide + turn.cos() * wide, top + turn.sin() * wide.min(16.0) * 0.8, z - 6.0);
-            let lean = Quat::from_rotation_z((turn.cos() * 0.8 * (wide.min(16.0) / wide)).atan2(-turn.sin()));
-            rig.turned(Box, at, lean, Vec3::new(wide * 0.27, 0.45, 0.45), hex(WHITE));
+            bloom(&mut rig, Vec3::new(x + 3.0, top + 0.9 + random(i + 90) * 1.3, z - 2.0), 1.9 + random(i + 50) * 0.8, BLOOMS[(n + i as usize) % 4]);
         }
     }
     for i in 0..30 {

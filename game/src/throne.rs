@@ -36,14 +36,12 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
         edges(out, ends);
     }
     let [west, east] = SPANS[0];
-    rainbow(out, Vec3::new((west + east) / 2.0 + 6.0, -5.0, -20.0), 11.5, 0.55);
     // 무대로 가는 문까지 무지개 한 줄기를 깔아 길을 보인다.
     let mut rig = Rig { material: STONE, ..Rig::new(out, Vec3::new((west + east) / 2.0, 0.02, 0.0), Quat::IDENTITY) };
     for (n, color) in RAINBOW.into_iter().enumerate() {
         rig.part(Box, [0.0, 0.0, (n as f32 - 3.0) * 0.34], [east - west - 5.0, 0.03, 0.34], color);
     }
     let [west, east] = SPANS[1];
-    rainbow(out, Vec3::new((west + east) / 2.0, -4.0, -21.0), 11.0, 0.55);
     // 무대의 들보
     let mut rig = Rig::new(out, Vec3::new((west + east) / 2.0, WALL_HEIGHT - 0.95, -7.45), Quat::IDENTITY);
     rig.part(Box, [0.0; 3], [east - west, 0.14, 1.2], GOLD);
@@ -110,7 +108,7 @@ fn seat(out: &mut Vec<Instance>, at: Vec3) {
     }
     rig.turned(Crown, Vec3::new(0.0, 7.75, -1.9), Quat::IDENTITY, Vec3::splat(1.6), Vec3::splat(2.5));
     for (x, z, turn) in [(-7.0, 0.8, 0.5), (-5.0, 1.9, 0.25), (5.0, 1.9, -0.25), (7.0, 0.8, -0.5)] {
-        rig.turned(Armchair, Vec3::new(x, 0.3, z), Quat::from_rotation_y(turn), Vec3::splat(1.5), Vec3::ONE);
+        rig.turned(Armchair, Vec3::new(x, 0.3, z), Quat::from_rotation_y(turn), Vec3::splat(1.5), Vec3::new(1.0, 0.55, 0.42));
     }
 }
 
