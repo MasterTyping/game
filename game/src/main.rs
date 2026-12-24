@@ -95,6 +95,25 @@ const KEYS: [Keys; 2] = [
     ],
 ];
 
+/// 숫자 키패드는 2P 키의 다른 이름이다. 방향키와 함께 써도, 키패드만 써도 된다.
+fn numpad(key: KeyCode) -> KeyCode {
+    let action = match key {
+        KeyCode::Numpad8 => 0,
+        KeyCode::Numpad5 => 1,
+        KeyCode::Numpad4 => 2,
+        KeyCode::Numpad6 => 3,
+        KeyCode::Numpad0 | KeyCode::NumpadEnter => 4,
+        KeyCode::NumpadAdd => 5,
+        KeyCode::Numpad1 => 6,
+        KeyCode::Numpad2 => 7,
+        KeyCode::Numpad3 => 8,
+        KeyCode::Numpad7 => 9,
+        KeyCode::NumpadSubtract => 10,
+        _ => return key,
+    };
+    KEYS[1][action]
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Device {
     Keyboard(usize),
@@ -791,6 +810,7 @@ impl ApplicationHandler for App {
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 let PhysicalKey::Code(key) = event.physical_key else { return };
+                let key = numpad(key);
                 if event.state == ElementState::Released {
                     self.keys.remove(&key);
                     return;
@@ -1142,4 +1162,20 @@ fn main() {
     event_loop.set_control_flow(ControlFlow::Poll);
     event_loop.run_app(&mut app).expect("이벤트 루프 오류");
     app.save();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numpad_alone_plays_every_second_player_action() {
+        use KeyCode::*;
+        let pad = [Numpad8, Numpad5, Numpad4, Numpad6, Numpad0, NumpadAdd, Numpad1, Numpad2, Numpad3, Numpad7, NumpadSubtract];
+        assert_eq!(pad.map(numpad), KEYS[1]);
+        assert_eq!(numpad(NumpadEnter), Enter);
+        for key in KEYS.concat() {
+            assert_eq!(numpad(key), key);
+        }
+    }
 }
