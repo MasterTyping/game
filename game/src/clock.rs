@@ -105,7 +105,9 @@ fn gear(rig: &mut Rig, at: Vec3, turn: Quat, wide: f32, metal: usize) {
 
 /// 로마 숫자를 새긴 시계판. +z를 보고, 지름은 테까지 `wide`의 1.12배다. `at`은 벽에서 0.5m 앞이다.
 fn dial(rig: &mut Rig, at: Vec3, wide: f32) {
-    rig.turned(ClockDial, at - Vec3::Z * 0.5, Quat::IDENTITY, Vec3::new(wide * 0.56, wide * 0.56, 0.55), Vec3::ONE);
+    // 멀리서 보는 큰 시계판 앞에서는 은빛 윤곽의 사람이 묻히므로 판을 어둡게 둔다.
+    let tint = if wide > 20.0 { 0.42 } else { 1.0 };
+    rig.turned(ClockDial, at - Vec3::Z * 0.5, Quat::IDENTITY, Vec3::new(wide * 0.56, wide * 0.56, 0.55), Vec3::splat(tint));
 }
 
 /// 길이가 `long`인 바늘.

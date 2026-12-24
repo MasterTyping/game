@@ -69,6 +69,9 @@ pub fn surround(out: &mut Vec<Instance>, level: &Level, room: Option<usize>) {
             blocks.iter().filter(|b| matches!(b.look, Look::Prop | Look::Low(_))).for_each(|b| trim(out, &blocks, b, ends, hex(theme(floor.place).trim)));
         }
     }
+    if level.floor.as_ref().is_some_and(|f| f.place == Place::Shop) {
+        wings(out, &blocks);
+    }
     quoins(out, &blocks, hex(level.floor.as_ref().map_or(0xb8a294, |f| theme(f.place).trim)));
     // 흙바닥 없이 단만으로 된 방은 모든 상자에서 끝을 잰다.
     let soil = |b: &Block| matches!(b.look, Look::Floor | Look::Stage);
@@ -104,6 +107,16 @@ fn turrets(out: &mut Vec<Instance>, blocks: &[&Block], floor: &Floor, [west, eas
             rig.turned(Cylinder, Vec3::Y * y, Quat::IDENTITY, Vec3::new(wide * much, 0.6, wide * much), color * 0.8);
         }
         gothic::roof(out, foot + Vec3::Y * tall, wide * 1.3, wide * 1.9, 0xffffff);
+    }
+}
+
+/// 상점의 열린 앞면 양옆을 잇는 어두운 벽. 아주 넓은 창에서도 방이 하늘에 뜬 상자로 보이지 않는다.
+fn wings(out: &mut Vec<Instance>, blocks: &[&Block]) {
+    const WIDE: f32 = 40.0;
+    for side in [-1.0f32, 1.0] {
+        let Some(wall) = blocks.iter().filter(|b| b.half.z > b.half.x && b.half.y > 4.0).max_by(|a, b| (a.center.x * side).total_cmp(&(b.center.x * side))) else { return };
+        let edge = wall.center + Vec3::new(side * (wall.half.x + WIDE / 2.0 - 0.1), 0.0, wall.half.z - 1.0);
+        out.push(instance(Box, edge.with_y(0.0), Quat::IDENTITY, Vec3::new(WIDE, 60.0, 1.0), Vec3::new(0.16, 0.12, 0.10).extend(1.0), BRICK));
     }
 }
 
@@ -273,6 +286,12 @@ fn under(out: &mut Vec<Instance>, blocks: &[&Block], b: &Block, hub: bool) {
             }
             let flip = if i % 2 == 0 { 1.0 } else { -1.0 };
             let along = *turn * Vec3::X * (i as f32 - (count - 1.0) / 2.0) * long / count * (wide - 1.0);
+            // 위에서 보면 축대가 바닥에 가려, 산울타리만 구름에 얹힌 쟁반으로 보인다. 바깥에 돌턱을 두른다.
+            // 좁고 긴 길에서는 턱이 또 하나의 길로 보이므로 넓은 뜰에만 둔다.
+            if half.x.min(half.z) > 12.0 && blocks.iter().any(|o| o.look == Look::Hedge && holds(o, p + out_way * 0.5 + Vec3::Y * 0.3)) {
+                let at = (p + out_way * (thick + 1.2) + shift + along).with_y(b.center.y + half.y - 0.9);
+                out.push(instance(Box, at, *turn, Vec3::new(wide * long / count, 0.7, 2.6), Vec3::splat(0.6).extend(1.0), STONE));
+            }
             put(out, Footing, p + out_way * *thick + shift + along, *turn, Vec3::new(flip * wide * long / count / STEP * FOOT, tall, FOOT));
         }
         // 이 면의 +x 끝이 다음 면(90도 더 돈 면)과 만나는 모서리다.

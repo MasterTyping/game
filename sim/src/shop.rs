@@ -144,6 +144,7 @@ impl World {
             self.stroll(door);
         }
         if ticks == swap {
+            let paused = self.menu;
             match way {
                 Way::Passage(door, side) => self.pass(door, side),
                 Way::Floor(place) if place == Place::Rooms || self.place() == Place::Rooms && place == Place::Garden => self.cross(place),
@@ -151,7 +152,8 @@ impl World {
                 Way::Shop => self.go_in(),
                 Way::Back => self.go_out(),
             }
-            // 새 층을 열면 하던 전환이 지워진다. 새로 선 사람에게도 누르고 있던 버튼을 알린다.
+            // 새 층을 열면 하던 전환과 그사이 창을 떠나 멈춘 것이 지워진다. 새로 선 사람에게도 누르고 있던 버튼을 알린다.
+            self.menu = paused;
             self.fade = Some(Fade { ticks, way, door, hurry });
             self.hold(inputs);
         } else if ticks >= end {
@@ -307,6 +309,20 @@ mod tests {
             let seen = w.cameras[0].eye();
             run(&mut w, 4, [IDLE; 2]);
             assert!(w.cameras[0].eye().distance(seen) < 1.5, "{place:?} {seen} {}", w.cameras[0].eye());
+        }
+    }
+
+    /// 문이 닫히는 동안 창을 떠나도 새 층은 멈춘 채로 열린다.
+    #[test]
+    fn a_pause_during_the_doors_holds_on_the_other_side() {
+        for ticks in [1, GRAND.swap - 1, GRAND.swap + 1] {
+            let mut w = World::new(Level::of(Place::Hub));
+            w.join(0);
+            w.depart(Place::Garden, 0);
+            run(&mut w, ticks, [IDLE; 2]);
+            w.pause();
+            run(&mut w, GRAND.done + 5, [IDLE; 2]);
+            assert!(w.place() == Place::Garden && w.menu.is_some() && w.curtain().is_none(), "{ticks}");
         }
     }
 
