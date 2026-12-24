@@ -5,6 +5,7 @@ mod ari;
 mod clock;
 mod critters;
 mod crystal;
+mod door;
 mod dressing;
 mod forms;
 mod front;
@@ -13,6 +14,7 @@ mod garden;
 mod heart;
 mod hud;
 mod models;
+mod outside;
 mod palang;
 mod post;
 mod puppet;
@@ -35,13 +37,14 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anim::{Animator, Cast, Skeleton};
+use door::Veil;
 use critters::Critters;
 use forms::Form;
 use front::{Key, Menu, Page, Wish};
 use puppet::{Puppet, Stage, Troupe};
 use gilrs::{Axis, Button, EventType, GamepadId, Gilrs};
 use glam::{Vec2, Vec3, Vec4};
-use render::{Frame, Instance, Renderer, Split, flatten, view_rects, window_rect};
+use render::{Frame, Instance, Rect, Renderer, Sky, Split, flatten, view_rects, window_rect};
 use ui::Ui;
 use settings::{Graphics, Settings};
 use sound::{Effect, Sound, Track};
@@ -126,6 +129,8 @@ struct App {
     /// 시작 화면의 성과 메뉴.
     front: Vec<Instance>,
     menu: Menu,
+    /// 시작을 누른 장치와 그 뒤로 흐른 틱, 누른 시각. 성문 앞에 닿으면 그 장치가 1P가 된다.
+    flight: Option<(Device, u32, f32)>,
     /// 시작 화면에서 패드의 막대가 기운 쪽.
     leaning: [i32; 2],
     demo: bool,
@@ -190,21 +195,22 @@ impl App {
 
     /// 시작 화면의 메뉴를 움직인다. 시작을 누른 장치가 1P가 된다.
     fn choose(&mut self, key: Key, device: Device) {
+        if self.flight.is_some() {
+            return;
+        }
         if let Some(sound) = &self.sound {
             sound.play(Effect::Select);
         }
         let sure = std::mem::take(&mut self.world.sure[0]);
         match self.menu.press(key, self.kept()) {
-            Some(Wish::Start) => self.join(device),
+            Some(Wish::Start) => self.flight = Some((device, 0, self.started.elapsed().as_secs_f32())),
             Some(Wish::Over) if !sure => self.world.sure[0] = true,
             Some(Wish::Over) => {
                 if self.slot.as_mut().is_some_and(save::Slot::clear) {
                     self.world = World::new(level());
                     self.world.story = true;
                     self.menu = Menu::new(Page::Main);
-                    self.join(device);
-                    // 예전 기록의 배경과 옷이 첫 화면에 남지 않게 한다. 들어온 뒤라야 어느 방인지 안다.
-                    self.arrive();
+                    self.flight = Some((device, 0, self.started.elapsed().as_secs_f32()));
                 }
             }
             Some(Wish::Set(choice, by)) => self.set(choice, by),
@@ -273,6 +279,11 @@ impl App {
                     EventType::ButtonPressed(Button::DPadRight, _) => Some(Key::Right),
                     EventType::ButtonPressed(Button::South | Button::Start, _) => Some(Key::Yes),
                     EventType::ButtonPressed(Button::East, _) => Some(Key::Back),
+                    EventType::Disconnected if self.flight.is_some_and(|f| f.0 == device) => {
+                        // 1P가 될 패드가 빠지면 시작 화면으로 돌아온다.
+                        self.flight = None;
+                        None
+                    }
                     EventType::AxisChanged(axis @ (Axis::LeftStickX | Axis::LeftStickY), v, _) => self.lean(usize::from(axis == Axis::LeftStickY), v),
                     _ => None,
                 };
@@ -414,10 +425,32 @@ impl App {
         self.critters.clear();
         self.animators = std::array::from_fn(|i| Animator::new(&self.casts[i]));
         self.forms = std::array::from_fn(|i| Form::wearing(self.world.heroes[i].weapon));
+        // 새 층을 만드느라 멈칫한 만큼 문이 건너뛰지 않게 한다.
+        self.last = Instant::now();
+    }
+
+    /// 시작 화면에서 성문 앞에 닿으면 닫힌 문 뒤에서 놀이를 시작한다.
+    fn fly(&mut self) {
+        let Some((device, ticks, _)) = &mut self.flight else { return };
+        *ticks += 1;
+        let (device, ticks) = (*device, *ticks);
+        if ticks == door::STRIKE && !self.settings.calm && let Some(sound) = &self.sound {
+            sound.play(Effect::Thunder);
+        }
+        if ticks == door::FLIGHT {
+            self.join(device);
+            // 예전 기록의 배경과 옷이 첫 화면에 남지 않게 한다. 들어온 뒤라야 어느 방인지 안다.
+            self.arrive();
+            self.world.unveil();
+        }
+        if ticks >= door::LANDED {
+            self.flight = None;
+        }
     }
 
     /// 규칙을 한 틱 진행하고 동작을 맞춘다.
     fn tick(&mut self) {
+        self.fly();
         let before = Before::of(&self.world);
         self.world.calm = self.settings.calm;
         let tick = self.world.tick;
@@ -446,7 +479,8 @@ impl App {
         if self.world.room() != self.room {
             self.room = self.world.room();
             self.scenery = models::scenery(&self.world.level, self.room);
-            // 화면이 어두운 사이에 바꿔, 밀던 공이 없는 방에서 미는 자세로 나오지 않게 한다.
+            self.last = Instant::now();
+            // 화면이 덮인 사이에 바꿔, 밀던 공이 없는 방에서 미는 자세로 나오지 않게 한다.
             self.animators = std::array::from_fn(|i| Animator::new(&self.casts[i]));
         }
         self.arrange(cut);
@@ -534,7 +568,7 @@ impl App {
         let t = if self.world.paused() { 1.0 } else { t };
         // 카메라는 멈춘 동안에도 움직일 수 있다.
         let look = |i: usize| self.world.prev_cameras[i].pose().lerp(self.world.cameras[i].pose(), between);
-        let Some(first) = (0..2).find(|&i| self.world.players[i].is_some()) else { return self.front(size) };
+        let Some(first) = (0..2).find(|&i| self.world.players[i].is_some()) else { return self.front(between, size) };
         // 혼자면 전체 화면, 둘이면 1P가 왼쪽이나 위쪽 화면을 쓴다. 나간 2P의 화면은 다 닫힐 때까지 비춘다.
         let split = Split { open: if first == 0 { smooth(self.split.open) } else { 0.0 }, ..self.split };
         let rects = view_rects(size, split);
@@ -556,6 +590,11 @@ impl App {
             let glad = self.world.talk.as_ref().is_none_or(|t| t.line().mood == Mood::Happy);
             heart::ending(&mut Stage { out: &mut instances, bones: &mut bones }, &self.troupe, self.started.elapsed().as_secs_f32(), glad);
         }
+        let veil = self.veil(between, &views);
+        if veil.is_some_and(|v| v.opaque()) {
+            // 막에 다 덮인 장면은 그리지 않는다.
+            instances.clear();
+        }
         // 반투명한 것은 순서를 지켜 맨 뒤에, 나머지는 도형끼리 모아서 그린다.
         instances.sort_by_key(Instance::order);
         let mut ui = Ui::new(size);
@@ -563,21 +602,52 @@ impl App {
         let screen = hud::Screen {
             settings: &self.settings,
             worn: self.forms.each_ref().map(Form::shown),
+            clear: 1.0 - veil.map_or(0.0, |v| v.cloudy()),
         };
-        hud::draw(&mut ui, &self.world, &views, split, t, self.devices, beasts, screen);
-        Frame { views, inset, heroes, instances, bones, ui: ui.quads, time, night: false }
+        let under = hud::draw(&mut ui, &self.world, &views, split, t, self.devices, beasts, screen);
+        Frame { veil, under, views, inset, heroes, instances, bones, ui: ui.quads, time, sky: models::sky(&self.world.level) }
+    }
+
+    /// 장면을 바꾸는 동안 화면을 덮는 것.
+    fn veil(&self, t: f32, views: &[(Pose, Rect)]) -> Option<Veil> {
+        self.cover(t, views).map(|v| v.at(self.started.elapsed().as_secs_f32()))
+    }
+
+    fn cover(&self, t: f32, views: &[(Pose, Rect)]) -> Option<Veil> {
+        let calm = self.settings.calm;
+        let gate = self.world.curtain().map(|c| door::gate(&c, t, calm));
+        if let Some((_, ticks, _)) = self.flight {
+            return Some(door::flight(ticks as f32 - 1.0 + t, self.world.place(), gate, calm));
+        }
+        let dark = self.world.dark(t);
+        if gate.is_some() || dark == 0.0 {
+            return gate;
+        }
+        // 화면마다 제 사람에게로 모여든다. 함께 보는 화면에서는 둘의 사이다.
+        let people: Vec<Vec3> = self.world.players.iter().flatten().map(|p| p.pos + Vec3::Y * 0.6).collect();
+        let focus: Vec<(Rect, Vec2)> = views.iter().enumerate().map(|(n, &(pose, rect))| {
+            let mine = if views.len() == 1 { &people[..] } else { &people[n..=n] };
+            let spots: Vec<Vec2> = mine.iter().filter_map(|&at| ui::project(pose, rect, at)).collect();
+            (rect, if spots.is_empty() { rect.0 + rect.1 / 2.0 } else { spots.iter().sum::<Vec2>() / spots.len() as f32 })
+        }).collect();
+        Some(door::sweep(dark, self.world.place(), &focus, calm))
     }
 
     /// 시작 화면. 아직 아무도 들어오지 않았다.
-    fn front(&self, size: Vec2) -> Frame {
+    fn front(&self, t: f32, size: Vec2) -> Frame {
         let time = self.started.elapsed().as_secs_f32();
-        let views = vec![(title::view(time, size), (Vec2::ZERO, size))];
+        let calm = self.settings.calm;
+        let flown = self.flight.map(|f| (f.1 as f32 - 1.0 + t).max(0.0));
+        let pose = title::view(time, size);
+        let views = vec![(flown.filter(|_| !calm).map_or(pose, |now| title::dive(pose, now)), (Vec2::ZERO, size))];
         let mut instances = self.front.clone();
         title::alive(&mut instances, time);
         instances.sort_by_key(Instance::order);
         let mut ui = Ui::new(size);
         front::draw(&mut ui, &self.menu, &self.settings, self.kept(), self.world.sure[0], time);
-        Frame { views, inset: None, heroes: [Vec4::ZERO; 2], instances, bones: title::storm(time), ui: ui.quads, time, night: true }
+        ui.fade(1.0 - flown.map_or(0.0, |now| (now / 14.0).min(1.0)));
+        let bones = title::storm(flown.zip(self.flight).map_or(time, |(now, f)| title::struck(f.2, now, calm)));
+        Frame { veil: self.veil(t, &views), under: ui.quads.len(), views, inset: None, heroes: [Vec4::ZERO; 2], instances, bones, ui: ui.quads, time, sky: Sky::Night }
     }
 
     /// 시험 방에서 이정표에 처음 닿거나 끝냈을 때 터미널에 한 줄을 남긴다. 시험 플레이의 기록이다.
@@ -598,18 +668,40 @@ impl App {
     }
 
     fn shoot(&mut self, ticks: &str) {
-        let renderer = Renderer::new(None, 1280, 720, &hud::PICTURES, self.settings.graphics);
+        // 확인용. `--bench=60`: 2560×1440으로 그 틱을 60번씩 그려 걸린 시간만 적는다.
+        let bench: Option<usize> = std::env::args().find_map(|a| a.strip_prefix("--bench=")?.parse().ok());
+        let option = |name: &str| std::env::args().find_map(|a| a.strip_prefix(name).map(str::to_owned));
+        let number = |t: &str| t.parse::<u32>().expect("--shot에는 틱 번호를 적어 주세요");
+        // 확인용. `--size=2100x900`: 그 크기로 찍는다. `--go=Clock`: 20틱에 그 층이나 상점으로 떠난다. 지금 있는 층에 `:3`을 붙이면 3번 방 문으로 들어간다. `--go=Start`: 시작을 누른다.
+        let size = option("--size=").map_or(if bench.is_some() { [2560, 1440] } else { [1280, 720] }, |s| { let (x, y) = s.split_once('x').expect("--size에는 가로x세로를 적어 주세요"); [x, y].map(number) });
+        let go = option("--go=");
+        let renderer = Renderer::new(None, size[0], size[1], &hud::PICTURES, self.settings.graphics);
         let mut passed = 0u32;
-        for tick in ticks.split(',').map(|t| t.parse().expect("--shot에는 틱 번호를 적어 주세요")) {
+        let all = ticks.split(',').flat_map(|t| { let (from, to) = t.split_once('-').unwrap_or((t, t)); number(from)..=number(to) });
+        for tick in all {
             // 대화 중에는 `world.tick`이 멈추므로 여기서 따로 센다.
             while passed < tick {
                 self.passed = passed;
+                if let Some(go) = go.as_ref().filter(|_| passed == 20) {
+                    let (go, door) = go.split_once(':').unwrap_or((go, "0"));
+                    match PLACES.into_iter().chain([Place::Rooms, Place::Shop]).find(|p| format!("{p:?}") == go) {
+                        Some(place) => {
+                            (self.world.story, self.world.talk) = (false, None);
+                            self.world.depart(place, number(door) as usize);
+                        }
+                        None => self.flight = Some((Device::Keyboard(0), 0, self.started.elapsed().as_secs_f32())),
+                    }
+                }
                 self.tick();
                 passed += 1;
             }
             // 배경의 시각도 틱을 따라야 같은 틱이 같은 그림이 된다.
             self.started = Instant::now() - Duration::from_secs_f32(tick as f32 * DT);
             let frame = self.scene(1.0, renderer.size());
+            if let Some(times) = bench {
+                println!("{tick}: 도형 {}개, 한 장에 {:.2}ms", frame.instances.len(), renderer.bench(&frame, times));
+                continue;
+            }
             let path = format!("shot-{tick}.png");
             let start = Instant::now();
             let picture = renderer.capture(&frame);
@@ -633,7 +725,7 @@ impl App {
             if (self.world.place(), self.world.room()) != start || self.world.finished.is_some() {
                 break;
             }
-            if tick % every != 0 || self.world.dark() > 0.0 {
+            if tick % every != 0 || self.world.dark(1.0) > 0.0 {
                 continue;
             }
             self.started = Instant::now() - Duration::from_secs_f32(tick as f32 * DT);
@@ -793,8 +885,6 @@ struct Before {
     menu: Option<[usize; 2]>,
     /// 방 문을 지나는 중.
     passing: bool,
-    /// 장면을 바꾸는 문짝이 움직인 틱.
-    curtain: Option<u32>,
     finished: bool,
     fighting: bool,
     key: bool,
@@ -811,8 +901,7 @@ impl Before {
             tick: world.tick,
             players: world.players.clone(),
             menu: world.menu,
-            passing: world.dark() > 0.0,
-            curtain: world.curtain().map(|c| c.ticks),
+            passing: world.dark(1.0) > 0.0,
             finished: world.finished.is_some(),
             fighting: floor.is_some_and(|f| f.fighting().is_some()),
             key: floor.is_some_and(|f| f.key.is_some()),
@@ -839,10 +928,18 @@ fn track(world: &World) -> Track {
 
 fn effects(before: &Before, world: &World) -> Vec<Effect> {
     let now = Before::of(world);
-    if now.place != before.place {
-        return vec![Effect::Portal];
-    }
     let mut heard = vec![];
+    if let Some(c) = world.curtain() {
+        // 경첩, 부딪치는 문, 빗장, 켜지는 문장, 다시 경첩의 차례다.
+        let b = c.beats;
+        let beats = [(1, Effect::Gate), (b.shut, Effect::Slam), (b.shut + 8, Effect::Switch), (b.swap + 2, Effect::Portal), (b.open - 8, Effect::Switch), (b.open + 2, Effect::Gate)];
+        heard.extend(beats.into_iter().filter(|(at, _)| c.before < *at && *at <= c.ticks).map(|b| b.1));
+    } else if now.place != before.place {
+        heard.push(Effect::Portal);
+    }
+    if now.place != before.place {
+        return heard;
+    }
     if let Some(talk) = world.talk.as_ref().filter(|t| t.ticks % 6 == 1 && !t.typed()) {
         heard.push(Effect::Talk(match talk.line().who {
             Speaker::One => 0,
@@ -856,13 +953,6 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
     }
     if now.menu != before.menu {
         heard.push(Effect::Select);
-    }
-    if now.curtain != before.curtain {
-        heard.extend(match now.curtain {
-            Some(1) => Some(Effect::Gate),
-            Some(sim::shop::SHUT) => Some(Effect::Land),
-            _ => None,
-        });
     }
     if now.passing && !before.passing {
         heard.push(Effect::Portal);
@@ -940,7 +1030,7 @@ fn level() -> Level {
 
 fn asked() -> Option<Place> {
     let name = std::env::args().find_map(|a| a.strip_prefix("--place=").map(str::to_owned))?;
-    PLACES.into_iter().chain([Place::Rooms]).find(|p| format!("{p:?}") == name)
+    PLACES.into_iter().chain([Place::Rooms, Place::Shop]).find(|p| format!("{p:?}") == name)
 }
 
 fn main() {
@@ -1003,6 +1093,7 @@ fn main() {
         forms: if wand.is_some() { Default::default() } else { std::array::from_fn(|i| Form::wearing(world.heroes[i].weapon)) },
         front: title::scenery(),
         menu: Menu::new(page),
+        flight: None,
         leaning: [0; 2],
         window: None,
         renderer: None,
@@ -1050,7 +1141,7 @@ fn main() {
         let key = |p: &str| Some((p.chars().next()?, p.get(1..)?.parse().ok()?));
         app.script = Some(press.split(',').filter_map(key).collect());
     }
-    // `--demo --shot=300,900`: 창 없이 그 틱의 화면을 shot-300.png처럼 저장하고 끝낸다.
+    // `--demo --shot=300,900`: 창 없이 그 틱의 화면을 shot-300.png처럼 저장하고 끝낸다. `300-340`은 그 사이의 모든 틱이다.
     if let Some(ticks) = std::env::args().find_map(|a| a.strip_prefix("--shot=").map(str::to_owned)) {
         app.shoot(&ticks);
         return;

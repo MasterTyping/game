@@ -10,11 +10,12 @@ use sim::throne::{GLINT, SPANS, act, mirrors};
 use sim::arena::Stage;
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use crate::forms::{self, tinted};
+use crate::forms;
 use crate::fx;
 use crate::heart;
 use crate::models::{Rig, Theme, hex, instance, random};
-use crate::render::{BRICK, CLIFF, CRYSTAL, GLOW, Instance, PLAIN, SPRITE, STONE};
+use crate::outside;
+use crate::render::{BRICK, CRYSTAL, GLOW, Instance, PLAIN, STONE};
 use crate::rooms::dress;
 use crate::shapes::Shape::*;
 
@@ -34,52 +35,17 @@ pub const RAINBOW: [u32; 7] = [0xf57f8c, 0xfbab6c, 0xf7db78, 0x8ed89a, 0x7cc6f4,
 const GOLD: u32 = 0xf2b632;
 /// 왕관 지붕의 북쪽 하늘에 뜬 옥좌.
 const SEAT: Vec3 = Vec3::new(CENTER.x, ROOF + 2.0, CENTER.z - BOW - 24.0);
-/// 하늘의 높이와 그 자리의 색. 사이는 섞는다. 밑은 폭풍이고 위로 갈수록 별이 뜬 밤이다.
-const SKY: [(f32, u32); 8] = [(-40.0, 0x2a1a52), (-10.0, 0x43296f), (-3.0, 0x744a8c), (2.0, 0x8a5c80), (6.0, 0x715486), (12.0, 0x5a5292), (24.0, 0x383a74), (90.0, 0x262657)];
 
 pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     dress(out, level, &THEME);
     let [west, east] = SPANS[0];
-    sky(out, 0, [west, east]);
     edges(out, [west, east]);
-    rainbow(out, Vec3::new((west + east) / 2.0 + 6.0, -5.0, -20.0), 11.5, 0.55);
     // 무대로 가는 문까지 무지개 한 줄기를 깔아 길을 보인다.
     let mut rig = Rig { material: STONE, ..Rig::new(out, Vec3::new((west + east) / 2.0, 0.02, 0.0), Quat::IDENTITY) };
     for (n, color) in RAINBOW.into_iter().enumerate() {
         rig.part(Box, [0.0, 0.0, (n as f32 - 3.0) * 0.34], [east - west - 5.0, 0.03, 0.34], color);
     }
     spire::decor(out);
-}
-
-/// 둘러친 하늘과 북쪽의 별, 발밑의 구름바다.
-fn sky(out: &mut Vec<Instance>, room: u32, [west, east]: [f32; 2]) {
-    let long = east - west;
-    let middle = Vec3::new((west + east) / 2.0, 0.0, 0.0);
-    let mut rig = Rig { material: GLOW, ..Rig::new(out, middle, Quat::IDENTITY) };
-    for pair in SKY.windows(2) {
-        let ((low, from), (high, to)) = (pair[0], pair[1]);
-        for n in 0..8 {
-            let at = |n: f32| low + (high - low) * n / 8.0;
-            let color = hex(from).lerp(hex(to), (n as f32 + 0.5) / 8.0);
-            let (a, b) = (at(n as f32), at(n as f32 + 1.0));
-            // 고리의 단면은 둥글어서, 크게 겹쳐 가운데만 보여야 줄무늬가 지지 않는다.
-            rig.turned(Ring, Vec3::Y * (a + b) / 2.0, Quat::IDENTITY, Vec3::new((long + 140.0) / 0.68, (b - a) * 6.0 / 0.09, 72.0 / 0.68), color);
-        }
-    }
-    rig.part(Box, [0.0, -32.0, 0.0], [long + 140.0, 0.4, 90.0], SKY[0].1);
-    let r = |i: u32, n: u32| random(room * 1000 + i * 7 + n + 11_000);
-    for i in 0..(long * 1.4) as u32 {
-        let at = middle + Vec3::new((r(i, 0) - 0.5) * long, 11.0 + r(i, 1) * 16.0, -33.0);
-        fx::sprite(out, at, 0.3 + r(i, 2) * 0.5, (hex(0xfff4d8), 0.9), (1, 0.0, 0.0));
-    }
-    // 가까울수록 낮게 깔아 폭풍을 내려다보는 높이로 보인다.
-    for i in 0..(long * 1.5) as u32 {
-        let near = r(i, 3);
-        let at = middle + Vec3::new((r(i, 4) - 0.5) * long, 0.5 - near * 10.0 - r(i, 5) * 1.5, -30.0 + near * 34.0);
-        let size = 8.0 + r(i, 6) * 7.0;
-        let color = hex([0xf3c3d4, 0xc79bd0, 0x8f6fb8][(near * 2.99) as usize]);
-        fx::light(out, Box, at, Quat::IDENTITY, Vec3::new(size, size * 0.42, 1.0), (color, 0.8), (SPRITE, tinted(11, i % 24, 0.0)));
-    }
 }
 
 /// 구름에서 솟아 구름으로 지는 무지개. `wide`는 한 빛깔의 폭이다.
@@ -113,9 +79,8 @@ fn edges(out: &mut Vec<Instance>, [west, east]: [f32; 2]) {
 
 /// 무대 뒤에 떠 있는 옥좌. 등받이는 일곱 음을 내는 관이고, 곁에는 아무도 앉지 않은 의자가 놓여 있다.
 fn seat(out: &mut Vec<Instance>, at: Vec3) {
-    let mut rig = Rig { material: CLIFF, ..Rig::new(out, at, Quat::IDENTITY) };
-    rig.turned(Cone, Vec3::NEG_Y * 4.2, Quat::from_rotation_x(PI), Vec3::new(18.0, 8.0, 9.0), hex(0xc9b4e6));
-    rig.material = STONE;
+    outside::belly(out, at, Vec3::new(14.6, 7.0, 7.4));
+    let mut rig = Rig { material: STONE, ..Rig::new(out, at, Quat::IDENTITY) };
     rig.part(Cylinder, [0.0, 0.0, 0.0], [18.4, 0.6, 9.4], 0xe4d6ee);
     for (n, wide) in [8.0, 6.6, 5.2].into_iter().enumerate() {
         let y = 0.5 + n as f32 * 0.42;
@@ -142,7 +107,7 @@ fn seat(out: &mut Vec<Instance>, at: Vec3) {
     }
     rig.turned(Crown, Vec3::new(0.0, 7.75, -1.9), Quat::IDENTITY, Vec3::splat(1.6), Vec3::splat(2.5));
     for (x, z, turn) in [(-7.0, 0.8, 0.5), (-5.0, 1.9, 0.25), (5.0, 1.9, -0.25), (7.0, 0.8, -0.5)] {
-        rig.turned(Armchair, Vec3::new(x, 0.3, z), Quat::from_rotation_y(turn), Vec3::splat(1.5), Vec3::ONE);
+        rig.turned(Armchair, Vec3::new(x, 0.3, z), Quat::from_rotation_y(turn), Vec3::splat(1.5), Vec3::new(1.0, 0.55, 0.42));
     }
 }
 

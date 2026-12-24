@@ -843,7 +843,7 @@ mod tests {
             w.players[0].as_mut().unwrap().pos = heart + Vec3::Y * 0.5;
             (0..5).for_each(|_| w.step([Input::default(); 2]));
             w.step([press, Input::default()]);
-            (0..60).for_each(|_| w.step([Input::default(); 2]));
+            (0..crate::shop::GRAND.done).for_each(|_| w.step([Input::default(); 2]));
             assert_eq!(w.place() == Place::Heart, open);
         }
     }

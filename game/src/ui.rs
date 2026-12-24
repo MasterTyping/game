@@ -276,6 +276,14 @@ impl Ui {
         lines.len()
     }
 
+    /// 지금까지 그린 것을 모두 `shown`만큼만 비치게 한다. 표정이 바뀌는 얼굴은 다룰 수 없다.
+    pub fn fade(&mut self, shown: f32) {
+        for quad in &mut self.quads {
+            quad.color.w *= shown;
+            quad.border.w *= shown;
+        }
+    }
+
     pub fn width(&self, text: &str, size: f32) -> f32 {
         text.chars().map(advance).sum::<f32>() * size
     }

@@ -5,12 +5,10 @@ use sim::World;
 use sim::throne::spire::*;
 use std::f32::consts::{FRAC_PI_4, PI, TAU};
 
-use super::{GOLD, RAINBOW, SEAT, SKY, seat};
+use super::{GOLD, RAINBOW, SEAT, seat};
 use crate::dressing::gothic;
-use crate::forms::tinted;
-use crate::fx;
 use crate::models::{Rig, hex, random};
-use crate::render::{BRICK, CLIFF, CRYSTAL, GLOW, Instance, PLAIN, SPRITE, STONE};
+use crate::render::{BRICK, CLIFF, CRYSTAL, GLOW, Instance, PLAIN, STONE};
 use crate::shapes::Shape::*;
 
 const MARBLE: [u32; 2] = [0xf3e6ee, 0xe2cfe0];
@@ -18,7 +16,8 @@ const WALL: u32 = 0xecbc96;
 const TRIM: u32 = 0xf6e3d0;
 
 pub fn decor(out: &mut Vec<Instance>) {
-    sky(out);
+    // 멀리서 첨탑을 감싸는 큰 무지개
+    super::rainbow(out, CENTER + Vec3::new(0.0, -8.0, -62.0), 48.0, 1.5);
     seat(out, SEAT);
     let mut rig = Rig { material: STONE, ..Rig::new(out, CENTER, Quat::IDENTITY) };
 
@@ -136,39 +135,6 @@ fn slab(rig: &mut Rig, mid: Vec3, half: Vec3) {
         rig.turned(Box, mid + Vec3::new(side * half.x, -0.1, 0.0), Quat::IDENTITY, Vec3::new(0.3, 0.34, half.z * 2.0 + 0.3), hex(GOLD));
         rig.turned(Box, mid + Vec3::new(0.0, -0.1, side * half.z), Quat::IDENTITY, Vec3::new(half.x * 2.0 + 0.3, 0.34, 0.3), hex(GOLD));
     }
-}
-
-/// 첨탑을 둘러싼 하늘. 뜰에서는 노을 속이고 지붕에서는 별 밑이다.
-fn sky(out: &mut Vec<Instance>) {
-    let middle = CENTER + Vec3::Z * 14.0;
-    let mut rig = Rig { material: GLOW, ..Rig::new(out, middle, Quat::IDENTITY) };
-    let wide = 250.0 / 0.68;
-    for pair in SKY.windows(2) {
-        let ((low, from), (high, to)) = (pair[0], pair[1]);
-        for n in 0..8 {
-            // 높이 오르는 무대라 노을의 띠를 위로 늘인다.
-            let at = |n: f32| (low + (high - low) * n / 8.0) * 1.9;
-            let (a, b) = (at(n as f32), at(n as f32 + 1.0));
-            rig.turned(Ring, Vec3::Y * (a + b) / 2.0, Quat::IDENTITY, Vec3::new(wide, (b - a) * 6.0 / 0.09, wide), hex(from).lerp(hex(to), (n as f32 + 0.5) / 8.0));
-        }
-    }
-    rig.part(Box, [0.0, -60.0, 0.0], [250.0, 0.4, 250.0], SKY[0].1);
-    let r = |i: u32, n: u32| random(i * 7 + n + 31_000);
-    let around = |i: u32, far: f32| Quat::from_rotation_y(r(i, 0) * TAU) * Vec3::X * far;
-    for i in 0..170 {
-        fx::sprite(out, middle + around(i, 112.0) + Vec3::Y * (34.0 + r(i, 1) * 70.0), 0.7 + r(i, 2) * 1.4, (hex(0xfff4d8), 0.9), (1, 0.0, 0.0));
-    }
-    // 발밑의 구름바다와, 오르며 지나치는 구름
-    for i in 200..430 {
-        let near = r(i, 3);
-        let low = i < 370;
-        let at = middle + around(i, if low { 24.0 + near * 80.0 } else { 52.0 + near * 40.0 }) + Vec3::Y * if low { -7.0 - r(i, 5) * 6.0 } else { 6.0 + r(i, 5) * 20.0 };
-        let size = if low { 14.0 + r(i, 6) * 14.0 } else { 9.0 + r(i, 6) * 8.0 };
-        let color = hex([0xf3c3d4, 0xc79bd0, 0x9f7fc8][(r(i, 4) * 2.99) as usize]);
-        fx::light(out, Box, at, Quat::IDENTITY, Vec3::new(size, size * 0.42, 1.0), (color, 0.8), (SPRITE, tinted(11, i % 24, 0.0)));
-    }
-    // 멀리서 첨탑을 감싸는 큰 무지개
-    super::rainbow(out, CENTER + Vec3::new(0.0, -8.0, -62.0), 48.0, 1.5);
 }
 
 /// 틱마다 움직이는 것: 무지개 비탈과 그 사이의 자리, 지붕 둘레로 펼쳐지는 무지개.

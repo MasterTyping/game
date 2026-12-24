@@ -796,6 +796,7 @@ impl World {
                 self.prev_cameras[i] = self.cameras[i];
             }
         }
+        self.cut_cameras();
     }
 
     fn open(&mut self, place: Place, saved: Option<&save::Floor>, linked: bool) {
@@ -818,10 +819,8 @@ impl World {
             self.join(i);
             self.heroes[i].hp = self.heroes[i].max_hp();
         }
-        // 들어서자마자 대화가 열려도 화면은 이미 제자리에 있다.
-        if place == Place::Hub {
-            self.cut_cameras();
-        }
+        // 문이 열릴 때나 들어서자마자 대화가 열릴 때 화면은 이미 제자리에 있다.
+        self.cut_cameras();
     }
 
     /// 패드가 빠지거나 창을 떠나면 멈춘다.
@@ -2400,7 +2399,7 @@ mod tests {
         assert_eq!(w.place(), Place::Garden);
         w.party.cleared.push(Place::Garden);
         press(&mut w, Choice::Home);
-        (0..60).for_each(|_| w.step([IDLE; 2]));
+        (0..shop::GRAND.done).for_each(|_| w.step([IDLE; 2]));
         assert_eq!((w.place(), w.menu), (Place::Hub, None));
     }
 

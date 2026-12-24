@@ -149,9 +149,9 @@ fn bulk(i: &Instance) -> Option<Bounds> {
     // 긴 상자는 벽에 두른 판이라 그 앞에 놓는다.
     let skin = i.shape == Shape::Box as u32 && size.x.max(size.z) > 4.0;
     let leaf = [Shape::Bush as u32, Shape::Flower as u32].contains(&i.shape);
-    // 방을 통째로 두르는 하늘의 띠, 섬 밑에 달린 바위, 벽과 바닥에 고인 빛은 자리를 막지 않는다.
+    // 방을 통째로 두르는 하늘의 띠, 바닥 밑의 바위, 벽과 바닥에 고인 빛은 자리를 막지 않는다.
     let around = size.x.min(size.z) > 15.0;
-    (!skin && !leaf && !around && !matches!(i.material, SKY | GRASS | CLIFF | RUNE) && sides[2] > 1.2 && sides[1] > 0.3).then(|| Bounds::of(i.model.w_axis.truncate(), size.max(Vec3::splat(0.1))))
+    (!skin && !leaf && !around && i.shape < Shape::Footing as u32 && !matches!(i.material, SKY | GRASS | CLIFF | RUNE) && sides[2] > 1.2 && sides[1] > 0.3).then(|| Bounds::of(i.model.w_axis.truncate(), size.max(Vec3::splat(0.1))))
 }
 
 /// `at`에 선 사람의 화면이 향하는 쪽과, 눈이 뒤로 물러난 거리, 발에서 올라간 높이.
@@ -671,7 +671,9 @@ mod tests {
             if place != Place::Shop && (walled || place == Place::Throne) {
                 assert!(bays.len() as f32 >= (east - west) / 14.0, "{place:?} {n}번 방에 창과 기둥이 {}개뿐이다", bays.len());
                 if let Some(&start) = floor.camps.iter().find(|c| floor.room(**c) == n) {
-                    let seen = |kinds: &[u32]| out.iter().any(|i| kinds.contains(&i.shape) && (i.model.w_axis.x - start.x).abs() < 12.0);
+                    // 첨탑을 오르는 무대는 트여 있어, 뜰 건너의 첨탑까지 첫 화면에 든다.
+                    let wide = if n == 1 && place == Place::Throne { 40.0 } else { 12.0 };
+                    let seen = |kinds: &[u32]| out.iter().any(|i| kinds.contains(&i.shape) && (i.model.w_axis.x - start.x).abs() < wide);
                     assert!(seen(&kit[..5]) && seen(&kit[5..]), "{place:?} {n}번 방의 첫 화면에 창이나 기둥이 없다");
                 }
             }

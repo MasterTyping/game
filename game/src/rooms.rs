@@ -6,6 +6,7 @@ use glam::{Quat, Vec3};
 use sim::castle::{Blade, Drop};
 use sim::level::{Level, Look};
 
+use crate::dressing::gothic;
 use crate::fx;
 use crate::garden::THEME;
 use crate::models::{Rig, Theme, guidepost, hex, instance, prop, random};
@@ -21,6 +22,10 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     for (x, y, west) in [(9.0, 0.0, false), (126.5, 0.0, false), (196.0, 12.0, true), (121.0, 12.0, true), (116.0, 24.0, false), (323.0, 0.0, false)] {
         let turn = Quat::from_rotation_y(if west { PI } else { 0.0 });
         guidepost(out, Vec3::new(x, y, if x < 240.0 { -7.2 } else { -4.2 }), turn, 1.3);
+    }
+    // 첫 화면에서 허공에 걸려 보이는 가운데 단의 서쪽 끝벽에 불 켜진 창을 낸다.
+    for z in [-3.5, 3.5] {
+        gothic::window(out, Vec3::new(83.0, 18.5, z), Quat::from_rotation_y(-FRAC_PI_2), [1.8, 1.9], 0xffffff, Some(hex(0xe88a34)));
     }
     for x in [36.0, 72.0] {
         prop(out, Pinwheel, Vec3::new(x, 3.0, -7.4), Quat::IDENTITY, 1.2);
