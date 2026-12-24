@@ -566,7 +566,7 @@ pub fn omen(out: &mut Vec<Instance>, b: &Boss, stage: &Stage, at: Vec3, time: f3
         crate::fx::mark(rig.out, b.mark, b.radius * 2.0, (b.ticks - act::LEAP) as f32 / (act::LAND - act::LEAP) as f32);
     }
     if let Some((way, ready)) = licking(b).filter(|_| b.dazed == 0) {
-        // 혀가 훑을 넓이의 끝을 도는 쪽으로 점점이 긋는다.
+        // 긴 바늘이 훑을 넓이의 끝을 도는 쪽으로 점점이 긋는다.
         let count = 24;
         for i in 0..=(count as f32 * ready.min(1.0)) as u32 {
             let turn = Quat::from_rotation_y(way * LASH_ARC * (i as f32 / count as f32 * 2.0 - 1.0));
@@ -607,7 +607,7 @@ pub fn chain(out: &mut Vec<Instance>, b: &Boss, at: Vec3) {
         }
         rig.at = at;
         rig.rot = Quat::IDENTITY;
-        rig.part(Ring, [0.0, -0.5, 0.0], [3.6, 4.0, 3.6], IRON);
+        rig.part(Ring, [0.0, -0.5, 0.0], [1.5, 2.6, 1.5], IRON);
     }
 }
 
