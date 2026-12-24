@@ -277,26 +277,31 @@ mod tests {
         }
         let gap = whole.time() / MOMENTS;
         println!("{players}인 걸린 틱 {steps}, 대화를 뺀 틱 {}", whole.time());
-        let (mut w, mut stuck) = (start(), vec![]);
+        let (mut w, mut saves) = (start(), vec![]);
         for step in 0.. {
             if w.finished.is_some() {
                 break;
             }
             if step % gap == 0 {
-                let mut again = reload(&w);
-                (0..players).for_each(|i| again.join(i));
-                let mut left = steps + 60 * 60;
-                while again.finished.is_none() && left > 0 {
-                    again.step([again.bot(0), again.bot(1)]);
-                    left -= 1;
-                }
-                if left == 0 {
-                    let at = again.players.iter().flatten().map(|p| p.pos).collect::<Vec<_>>();
-                    stuck.push(format!("{step}틱 {:?} {at:?}", again.level.floor.as_ref().unwrap().camp));
-                }
+                saves.push((step, reload(&w)));
             }
             w.step([w.bot(0), w.bot(1)]);
         }
+        // 끊은 자리마다 따로 이어 간다.
+        let finish = |(step, mut again): (u32, World)| {
+            (0..players).for_each(|i| again.join(i));
+            for _ in 0..steps + 60 * 60 {
+                if again.finished.is_some() {
+                    return None;
+                }
+                again.step([again.bot(0), again.bot(1)]);
+            }
+            let at = again.players.iter().flatten().map(|p| p.pos).collect::<Vec<_>>();
+            Some(format!("{step}틱 {:?} {at:?}", again.level.floor.as_ref().unwrap().camp))
+        };
+        let next = std::sync::Mutex::new(saves);
+        let work = || std::iter::from_fn(|| { let save = next.lock().unwrap().pop(); save }).filter_map(finish).collect::<Vec<_>>();
+        let stuck: Vec<String> = std::thread::scope(|s| [(); 4].map(|_| s.spawn(work)).into_iter().flat_map(|t| t.join().unwrap()).collect());
         assert!(stuck.is_empty(), "{players}인 {stuck:#?}");
     }
 

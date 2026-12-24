@@ -61,10 +61,10 @@ use sim::story::{Mood, Scene, Speaker};
 use sim::{Choice, DT, Input, Player, STOMP_HIT, STOMP_TICKS, State, World};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
-use winit::event::{ElementState, WindowEvent};
+use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
-use winit::window::{Fullscreen, Icon, Window, WindowId};
+use winit::window::{CursorGrabMode, Fullscreen, Icon, Window, WindowId};
 
 /// 앞, 뒤, 왼쪽, 오른쪽, 점프, 구르기, 공격, 특수 동작, 대시, 무기 바꾸기, 메뉴
 type Keys = [KeyCode; 11];
@@ -116,6 +116,12 @@ fn numpad(key: KeyCode) -> KeyCode {
     KEYS[1][action]
 }
 
+/// 마우스가 1픽셀 움직일 때와 오른쪽 스틱을 끝까지 기울여 1초 동안 도는 각도(라디안).
+const MOUSE: f32 = 0.0024;
+const STICK: f32 = 2.9;
+/// 돌려 둔 화면을 앞으로 되돌리는 키. 가운데 버튼도 같다.
+const CENTER: KeyCode = KeyCode::KeyC;
+
 #[derive(Clone, Copy, PartialEq)]
 enum Device {
     Keyboard(usize),
@@ -129,6 +135,11 @@ struct App {
     #[cfg(feature = "steam")]
     steam: Option<steamworks::Client>,
     keys: HashSet<KeyCode>,
+    /// 다음 틱에 돌릴 만큼 쌓인 마우스의 움직임(픽셀)과 눌린 버튼. 키보드를 쓰는 앞사람의 것이다.
+    mouse: Vec2,
+    clicks: HashSet<MouseButton>,
+    /// 마우스를 창에 붙들어 두었다.
+    grabbed: bool,
     devices: [Option<Device>; 2],
     world: World,
     /// 움직이지 않는 배경과, 그 배경을 만든 층과 방.
@@ -445,15 +456,34 @@ impl App {
                     KEYS[set].map(|k| self.keys.contains(&k));
                 let axis = |plus, minus| f32::from(u8::from(plus)) - f32::from(u8::from(minus));
                 let menu = menu || self.keys.contains(&KeyCode::Escape);
-                Input { stick: Vec2::new(axis(right, left), axis(up, down)), jump, roll, attack, special, dash, swap, menu }
+                // 둘 다 키보드를 쓰면 마우스는 1P의 것이다.
+                let mine = self.grabbed && self.devices.iter().position(|d| matches!(d, Some(Device::Keyboard(_)))) == Some(i);
+                let click = |button| mine && self.clicks.contains(&button);
+                Input {
+                    stick: Vec2::new(axis(right, left), axis(up, down)),
+                    look: if mine { Vec2::new(self.mouse.x, -self.mouse.y) * MOUSE } else { Vec2::ZERO },
+                    center: mine && self.keys.contains(&CENTER) || click(MouseButton::Middle),
+                    jump,
+                    roll,
+                    attack: attack || click(MouseButton::Left),
+                    special: special || click(MouseButton::Right),
+                    dash,
+                    swap,
+                    menu,
+                }
             }
             Some(Device::Pad(id)) => {
                 let Some(pad) = self.pads.as_ref().and_then(|g| g.connected_gamepad(id)) else {
                     return Input::default();
                 };
                 let down = |deed| self.settings.pad.down(deed, &pad);
+                let look = Vec2::new(pad.value(Axis::RightStickX), pad.value(Axis::RightStickY));
+                // 살짝 기울이면 천천히 돈다. 놓은 막대가 조금 치우쳐 있어도 돌지 않는다.
+                let part = ((look.length() - 0.15) / 0.85).clamp(0.0, 1.0);
                 Input {
                     stick: Vec2::new(pad.value(Axis::LeftStickX), pad.value(Axis::LeftStickY)),
+                    look: look.normalize_or_zero() * part * part * Vec2::new(1.0, 0.7) * STICK * DT,
+                    center: self.settings.pad.free(Button::RightThumb) && pad.is_pressed(Button::RightThumb),
                     // 이 컨트롤러에 없는 버튼을 점프로 정했어도 메뉴에서 다시 바꿀 수 있어야 한다.
                     jump: down(Deed::Jump) || self.world.menu.is_some() && pad.is_pressed(Button::South),
                     roll: down(Deed::Roll),
@@ -486,6 +516,7 @@ impl App {
         #[cfg(feature = "steam")]
         self.poll_steam();
         self.poll_pads();
+        self.hold_mouse();
         let now = Instant::now();
         // 창을 옮기는 등 오래 멈춘 뒤에 한꺼번에 따라잡지 않는다.
         self.pending += (now - self.last).as_secs_f32().min(0.1);
@@ -519,6 +550,24 @@ impl App {
         if self.saved.elapsed() > Duration::from_secs(1) {
             self.saved = Instant::now();
             self.save();
+        }
+    }
+
+    /// 키보드로 노는 동안에만 마우스를 창에 붙들고 감춘다. 메뉴와 대화에서는 놓아준다.
+    fn hold_mouse(&mut self) {
+        let Some(window) = &self.window else { return };
+        let playing = !self.demo && self.console.is_none() && self.devices.iter().any(|d| matches!(d, Some(Device::Keyboard(_))));
+        let want = playing && window.has_focus() && self.world.menu.is_none() && self.world.talk.is_none() && self.world.finished.is_none();
+        if want != self.grabbed {
+            // X11에는 제자리에 붙드는 방식이 없어 창 안에 가둔다.
+            let mode = |mode| window.set_cursor_grab(mode).is_ok();
+            self.grabbed = want && (mode(CursorGrabMode::Locked) || mode(CursorGrabMode::Confined));
+            if !want {
+                mode(CursorGrabMode::None);
+            }
+            window.set_cursor_visible(!self.grabbed);
+            self.mouse = Vec2::ZERO;
+            self.clicks.clear();
         }
     }
 
@@ -566,6 +615,7 @@ impl App {
         self.world.calm = self.settings.calm;
         let tick = self.world.tick;
         self.world.step([self.input(0), self.input(1)]);
+        self.mouse = Vec2::ZERO;
         if self.world.tick != tick {
             // 층을 옮기면 시각이 처음으로 돌아갈 수 있다.
             self.held = self.held.filter(|h| h.0 <= self.world.tick);
@@ -901,7 +951,15 @@ impl ApplicationHandler for App {
             // 창을 벗어난 사이에 뗀 키는 알 수 없으므로 모두 뗀 것으로 본다.
             WindowEvent::Focused(false) => {
                 self.keys.clear();
+                self.clicks.clear();
                 self.pause();
+            }
+            WindowEvent::MouseInput { state, button, .. } => {
+                if state == ElementState::Pressed && self.grabbed {
+                    self.clicks.insert(button);
+                } else {
+                    self.clicks.remove(&button);
+                }
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 let PhysicalKey::Code(key) = event.physical_key else { return };
@@ -946,6 +1004,14 @@ impl ApplicationHandler for App {
                 }
             }
             _ => {}
+        }
+    }
+
+    fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
+        if let DeviceEvent::MouseMotion { delta: (x, y) } = event
+            && self.grabbed
+        {
+            self.mouse += Vec2::new(x as f32, y as f32);
         }
     }
 
@@ -1203,6 +1269,9 @@ fn main() {
         #[cfg(feature = "steam")]
         steam,
         keys: HashSet::new(),
+        mouse: Vec2::ZERO,
+        clicks: HashSet::new(),
+        grabbed: false,
         devices: [None, None],
         place: world.place(),
         room: world.room(),

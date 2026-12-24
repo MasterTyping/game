@@ -30,6 +30,8 @@ const PICTURE: u32 = 3;
 const FACE: u32 = 1 << 16;
 /// 셰이더가 그리는 양피지. `width`는 도트의 크기이고 `border`는 안쪽에 그은 줄의 색이다.
 const PARCHMENT: u32 = 1 << 17;
+/// 한쪽이 뾰족한 동그란 표. `width`가 가리키는 각이다.
+const PIN: u32 = 1 << 18;
 
 // `assets/skin.py`와 같아야 한다.
 /// 틀 텍스처의 한 변과 한 칸(픽셀).
@@ -166,6 +168,12 @@ impl Ui {
             kind: FACE + PICTURE + to as u32,
             from: PICTURE + from as u32,
         });
+    }
+
+    /// `angle`(라디안, 화면의 오른쪽이 0이고 아래로 돈다) 쪽이 뾰족한 동그란 표. `radius`는 동그라미의 반지름이다.
+    pub fn pin(&mut self, middle: Vec2, radius: f32, angle: f32, fill: Vec4, border: Vec4) {
+        let half = Vec2::splat(radius * 1.5);
+        self.push(middle - half, half * 2.0, fill, border, angle, radius, PIN);
     }
 
     /// 귀퉁이는 그대로 두고 가운데만 늘린 틀. `scale`은 도트 하나의 화면 픽셀 수이고 정수로 반올림한다.

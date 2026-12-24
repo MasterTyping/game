@@ -17,6 +17,7 @@ const GLYPH: u32 = 1;
 const SKIN: u32 = 2;
 const FACE: u32 = 65536;
 const PARCHMENT: u32 = 131072;
+const PIN: u32 = 262144;
 
 struct Quad {
     @location(0) at: vec2f,
@@ -184,6 +185,19 @@ fn parchment(in: Varying) -> vec4f {
     return vec4f(to_linear(vec4f(color, 1.0)).rgb * in.color.rgb * in.color.a, in.color.a);
 }
 
+// 한쪽이 뾰족한 동그란 표. `width`(라디안) 쪽을 가리킨다.
+fn pin(in: Varying) -> vec4f {
+    let to = vec2f(cos(in.width), sin(in.width));
+    let p = vec2f(dot(in.local, to), abs(dot(in.local, vec2f(-to.y, to.x))));
+    let tip = 1.45;
+    let r = in.radius;
+    let lean = vec2f(1.0 / tip, sqrt(1.0 - 1.0 / (tip * tip)));
+    let far = min(length(p) - r, max(dot(p - vec2f(r * tip, 0.0), lean), r / tip - p.x));
+    let fill = mix(in.border, in.color, saturate(0.5 - far - r * 0.13));
+    let alpha = fill.a * saturate(0.5 - far);
+    return vec4f(fill.rgb * alpha, alpha);
+}
+
 @fragment
 fn fs(in: Varying) -> @location(0) vec4f {
     // 텍스처는 분기 밖에서 읽어야 한다.
@@ -193,6 +207,8 @@ fn fs(in: Varying) -> @location(0) vec4f {
     if in.kind >= FACE {
         if in.kind == PARCHMENT {
             fill = parchment(in);
+        } else if in.kind == PIN {
+            fill = pin(in);
         } else {
             fill = face(in);
         }

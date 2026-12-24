@@ -155,6 +155,10 @@ const ENDING_TICKS: u32 = 1500;
 pub struct Input {
     /// 화면 기준. x는 오른쪽, y는 앞쪽.
     pub stick: Vec2,
+    /// 이번 틱에 화면을 돌린 만큼(라디안). x는 오른쪽, y는 위쪽.
+    pub look: Vec2,
+    /// 돌려 둔 화면을 구역의 방향으로 되돌린다.
+    pub center: bool,
     pub jump: bool,
     pub roll: bool,
     pub attack: bool,
@@ -168,7 +172,7 @@ pub struct Input {
 
 impl Input {
     /// 모든 버튼을 누르고 있는 모습. 들어올 때 누른 버튼에 무슨 동작이 들어 있든 새로 눌린 것으로 보지 않게 한다.
-    const GRIP: Self = Self { stick: Vec2::ZERO, jump: true, roll: true, attack: true, special: true, dash: true, swap: true, menu: true };
+    const GRIP: Self = Self { stick: Vec2::ZERO, look: Vec2::ZERO, center: false, jump: true, roll: true, attack: true, special: true, dash: true, swap: true, menu: true };
 }
 
 /// 메뉴의 줄. 소리와 화면은 규칙이 모르므로 `World::wishes`로 넘긴다.
@@ -2099,7 +2103,7 @@ pub fn spots(switch: &Switch, solo: bool) -> impl Iterator<Item = Vec3> + use<> 
 mod tests {
     use super::*;
 
-    const IDLE: Input = Input { stick: Vec2::ZERO, jump: false, roll: false, attack: false, special: false, dash: false, swap: false, menu: false };
+    const IDLE: Input = Input { stick: Vec2::ZERO, look: Vec2::ZERO, center: false, jump: false, roll: false, attack: false, special: false, dash: false, swap: false, menu: false };
     const JUMP: Input = Input { jump: true, ..IDLE };
     const SPECIAL: Input = Input { special: true, ..IDLE };
     const DASH: Input = Input { dash: true, ..IDLE };
