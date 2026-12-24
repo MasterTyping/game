@@ -73,7 +73,7 @@ pub enum Shape {
     SaveFlag,
     /// 원점은 바닥이고 +x를 가리킨다.
     Guidepost,
-    /// 안쪽 반지름이 1.45인 돌 문틀. 원점은 고리의 한가운데고 바닥은 1.95 아래다.
+    /// 뾰족한 홍예의 돌문틀. 안쪽 반너비가 1.2이고 뒤는 막혀 있다. 원점은 바닥에서 1.95 위다.
     Portal,
     /// 보스의 몸. 저마다의 뼈대를 따르고, 눈과 손에 든 것은 게임이 뼈에 붙인다.
     Palang,
@@ -236,8 +236,10 @@ pub enum Shape {
     Spire,
     Arcade,
     // 함께 쓰는 가구의 나머지. `assets/props.py`가 `SignBoard`부터의 것과 한 파일에 담는다.
-    /// `Portal`과 같은 자리에 놓는 닫힌 문짝과, 문의 색을 입는 글자.
-    DoorLeaves,
+    /// 왼쪽 문짝. 원점이 경첩이고 +x로 뻗는다. 오른쪽은 뒤집어 쓴다.
+    DoorLeaf,
+    /// `Portal`과 같은 자리에 놓는 잠긴 문의 빗장과 사슬, 문의 색을 입는 글자.
+    DoorSeal,
     Runes,
     /// 뒷면이 z=0이고 앞으로 볼록하다.
     Gem,
@@ -446,8 +448,9 @@ const PROPS: [(Shape, &str); 10] = [
     (Shape::Guidepost, "Guidepost"),
     (Shape::Portal, "Portal"),
 ];
-const FITTINGS: [(Shape, &str); 9] = [
-    (Shape::DoorLeaves, "DoorLeaves"),
+const FITTINGS: [(Shape, &str); 10] = [
+    (Shape::DoorLeaf, "DoorLeaf"),
+    (Shape::DoorSeal, "DoorSeal"),
     (Shape::Runes, "Runes"),
     (Shape::Gem, "Gem"),
     (Shape::Star, "Star"),

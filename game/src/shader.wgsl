@@ -58,7 +58,7 @@ const WHOLE = 8u;
 const PLATE = 4u;
 const SPRITE = 19u;
 const FIN = 20u;
-const VORTEX = 21u;
+const HALL = 21u;
 const TRAIL = 22u;
 const BLAZE = 23u;
 const VOLUME = 24u;
@@ -260,8 +260,14 @@ fn vs(vertex: Vertex, in: Instance) -> Varying {
             }
         }
         // 상자의 한 면만 쓴다.
-        if (((in.material == SPRITE || in.material == VORTEX || in.material == BLAZE) && vertex.normal.z < 0.5) || (in.material == RUNE && vertex.normal.y < 0.5)) {
+        if (((in.material == SPRITE || in.material == HALL || in.material == BLAZE) && vertex.normal.z < 0.5) || (in.material == RUNE && vertex.normal.y < 0.5)) {
             out.clip = vec4f(0.0, 0.0, -1.0, 1.0);
+        }
+        if (in.material == HALL) {
+            // 문의 면에서 잰 눈의 자리(m)
+            let gap = scene.eye.xyz - in.m3.xyz;
+            out.local = vertex.position * sqrt(scale);
+            out.normal = vec3f(dot(gap, in.m0.xyz), dot(gap, in.m1.xyz), dot(gap, in.m2.xyz)) / sqrt(scale);
         }
         if (in.material == BLAZE) {
             out.local = flat;
@@ -1803,24 +1809,45 @@ fn arc(q: vec2f, strength: f32) -> vec4f {
     return beam(mix(rainbow(0.80 * (1.0 - across)), vec3f(1.0), glint * 0.65), body * ends * (0.62 + 0.38 * flow + glint * 0.3) * strength, 0.60);
 }
 
-// 문 안의 소용돌이. 안쪽으로 빨려 드는 구름과 별, 타오르는 테두리로 깊이를 낸다.
-fn vortex(q: vec2f, strength: f32) -> vec4f {
-    let far = length(q);
+// 문 너머의 돌 복도. `p`는 문의 면 위의 자리, `eye`는 문에서 본 눈의 자리(m)다. 끝에서 문의 색으로 빛이 든다.
+fn hall(p: vec2f, eye: vec3f) -> vec3f {
+    const DEEP = 7.0;
+    const WIDE = 1.25;
+    const LOW = -1.86;
+    const HIGH = 1.95;
+    let ray = vec3f(p, 0.0) - eye;
+    let way = ray / max(-ray.z, 0.02);
+    // 벽, 바닥이나 천장, 끝 가운데 가장 먼저 닿는 곳까지의 깊이
+    let side = select(WIDE + p.x, WIDE - p.x, way.x > 0.0) / max(abs(way.x), 0.0001);
+    let flat = select(p.y - LOW, HIGH - p.y, way.y > 0.0) / max(abs(way.y), 0.0001);
+    let deep = min(min(side, flat), DEEP);
+    let at = p + way.xy * deep;
     let time = scene.eye.w;
-    let p = turned(q, 2.4 / (far + 0.35) + time * 0.55);
-    let cloud = noise(vec3f(p * 2.4, time * 0.25)) * 0.65 + noise(vec3f(p * 6.0, 9.0 - time * 0.4)) * 0.35;
-    let arms = smoothstep(0.35, 0.75, cloud);
-    var color = ramp(TINT, 0.10 + arms * 0.42 + 0.30 * smoothstep(0.45, 0.0, far));
-    // 멀리 있는 한 점의 빛.
-    color += mix(tint, vec3f(1.0), 0.6) * pow(max(1.0 - far * 1.25, 0.0), 4.0) * 1.1;
-    // 별은 가운데로 갈수록 작아지며 빨려 든다.
-    let deep = vec2f((atan2(p.y, p.x) / TAU + 0.5) * 14.0, log(max(far, 0.02)) * 2.6 + time * 0.5);
-    let luck = random(vec3f(floor(deep), 4.0));
-    let star = smoothstep(0.16, 0.0, length(fract(deep) - 0.5)) * step(0.72, luck);
-    color += star * (0.6 + 0.4 * sin(time * 2.0 + luck * 40.0)) * 1.6 * smoothstep(0.08, 0.3, far);
-    let lick = noise(vec3f(normalize(q + 0.0001) * 4.0, time * 0.9)) * 0.16;
-    color += mix(tint, vec3f(1.0), 0.35) * smoothstep(0.70 + lick, 1.0, far) * 1.5;
-    return vec4f(color, 0.95) * smoothstep(1.0, 0.97, far) * strength;
+    let glow = mix(tint, vec3f(1.0), 0.35);
+    if (deep >= DEEP) {
+        // 끝에 난 뾰족한 문으로 쏟아지는 빛
+        let q = vec2f(abs(at.x) + 0.45, max(at.y + 0.1, 0.0));
+        let arch = length(q) - 1.35;
+        return glow * (2.6 * smoothstep(0.10, -0.10, arch) + 0.9 * exp(-max(arch, 0.0) * 3.0));
+    }
+    let wall = side < flat;
+    // 벽은 엇갈린 벽돌, 바닥은 판석이다.
+    let uv = select(vec2f(deep / 0.62, at.x / 0.42 + 0.5), vec2f(deep / 0.55, at.y / 0.27), wall);
+    let shift = vec2f(uv.x + 0.5 * floor(uv.y), uv.y);
+    let edge = abs(fract(shift) - 0.5);
+    let soft = 0.03 + deep * 0.02;
+    let joint = smoothstep(0.5, 0.5 - soft * 2.0, edge.x) * smoothstep(0.5, 0.5 - soft * 2.0, edge.y);
+    let luck = random(vec3f(floor(shift), select(5.0, 2.0, wall)));
+    var stone = mix(vec3f(0.10, 0.060, 0.042), vec3f(0.42, 0.27, 0.17), luck * 0.6 + 0.4 * noise(vec3f(at * 4.0, deep * 4.0))) * mix(0.35, 1.0, joint);
+    // 1.75m마다 홍예의 갈비가 지난다.
+    let rib = smoothstep(0.20, 0.12, abs(fract(deep / 1.75) - 0.5) * 1.75);
+    stone *= 1.0 + 0.5 * rib;
+    // 끝에서 드는 빛은 바닥을 길게 훑는다.
+    let near = deep / DEEP;
+    let sweep = select(0.7, 1.7 * exp(-at.x * at.x * 0.9), !wall && way.y < 0.0);
+    var color = stone * (glow * (0.55 + 2.6 * near * near) * sweep + vec3f(1.0, 0.55, 0.24) * 0.22 * exp(-deep * 0.9));
+    let mist = noise(vec3f(at * 0.9, deep * 0.7 - time * 0.35));
+    return color + mix(tint, vec3f(1.0), 0.15) * (0.10 + near * (0.30 + 0.45 * mist));
 }
 
 // 태워서 찍은 불(assets/fire.jpg)의 한 장면. 한 장에 네 칸, 한 칸에 색 채널마다 하나씩 열여섯 장면이 들어 있다.
@@ -2155,11 +2182,13 @@ fn fs(in: Varying) -> @location(0) vec4f {
         // 벽돌이 뭉개지지 않게 조금 더 큰 그림에서 읽는다.
         return castle(in, dpdx(in.uv) * 0.6, dpdy(in.uv) * 0.6, view);
     }
-    if (in.material == VORTEX) {
+    if (in.material == HALL) {
         tint = in.color.rgb;
-        let deep = vortex(in.local.xy * 2.0, in.color.a);
-        // 이 단계는 알파를 곱하지 않은 색을 받는다.
-        return vec4f(deep.rgb / max(deep.a, 0.001), deep.a);
+        // `props.py`의 문틀 안쪽(RADIUS, LEAN, SPRING)만 그린다.
+        if (length(vec2f(abs(in.local.x) + 0.55, max(in.local.y - 0.15, 0.0))) > 1.76) {
+            discard;
+        }
+        return vec4f(hall(in.local.xy, in.normal), 1.0);
     }
     var normal = normalize(in.normal);
     let facing = pow(abs(normal), vec3f(6.0));

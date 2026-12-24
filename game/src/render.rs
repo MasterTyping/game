@@ -72,8 +72,8 @@ pub const RUNE: u32 = 18;
 pub const SPRITE: u32 = 19;
 /// 얇고 비치는 것. 물의 지느러미와 바람의 목도리다.
 pub const FIN: u32 = 20;
-/// 문 안의 소용돌이. 상자의 앞면(+z)에 그린다.
-pub const VORTEX: u32 = 21;
+/// 문 너머의 복도. 상자의 앞면(+z)에 그린다.
+pub const HALL: u32 = 21;
 /// 날아가는 것의 꼬리. 원뿔의 뾰족한 끝이 뒤다.
 pub const TRAIL: u32 = 22;
 /// 타오르는 불. 카메라를 보는 판이고, 행렬에 담는 것은 셰이더의 `vs`에 적혀 있다. 색의 w는 불의 높이다.
@@ -134,9 +134,9 @@ pub struct Instance {
 }
 
 impl Instance {
-    /// 그리는 순서. 불투명한 것은 도형끼리 모으고, 반투명한 것과 빛은 넣은 순서대로 뒤에 그린다. 문의 소용돌이는 앞의 방울을 덮지 않게 반투명한 것과 함께 그린다.
+    /// 그리는 순서. 불투명한 것은 도형끼리 모으고, 반투명한 것과 빛은 넣은 순서대로 뒤에 그린다. 문의 복도는 앞의 방울을 덮지 않게 반투명한 것과 함께 그린다.
     pub fn order(&self) -> (u32, u32) {
-        if self.material >= AURA && self.material != VORTEX { (2, 0) } else if self.color.w < 1.0 || self.material == VORTEX { (1, 0) } else { (0, self.shape) }
+        if self.material >= AURA && self.material != HALL { (2, 0) } else if self.color.w < 1.0 || self.material == HALL { (1, 0) } else { (0, self.shape) }
     }
 }
 

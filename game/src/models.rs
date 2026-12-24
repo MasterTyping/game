@@ -512,43 +512,54 @@ pub(crate) fn guidepost(out: &mut Vec<Instance>, at: Vec3, rot: Quat, size: f32)
     lucent(out, Guidepost, at, rot, Vec3::splat(size));
 }
 
-/// 닫힌 문. 칠한 문짝과 봉인의 보석이 문의 색이고, 문틀의 글자는 식어 있다.
-fn sealed(out: &mut Vec<Instance>, foot: Vec3, turn: Quat, color: Vec3) {
+/// 돌문틀과 두 문짝. `angle`만큼 앞으로 열린다. 문틀의 원점은 바닥에서 1.95 위다.
+fn gateway(out: &mut Vec<Instance>, foot: Vec3, turn: Quat, angle: f32) -> Vec3 {
     let at = foot + Vec3::Y * 1.95;
     prop(out, Portal, at, turn, 1.0);
     let mut rig = Rig::new(out, at, turn);
-    // 어두운 참나무를 문의 색으로 칠한다. 소용돌이가 없어 열린 문과 헷갈리지 않는다.
-    rig.turned(DoorLeaves, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::splat(0.5) + color * 2.6);
-    rig.material = GLOW;
-    rig.turned(Runes, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, color * 0.55);
-    rig.material = CRYSTAL;
-    rig.turned(Gem, Vec3::Z * 0.1, Quat::IDENTITY, Vec3::splat(1.35), color);
+    for side in [-1.0, 1.0] {
+        rig.turned(DoorLeaf, Vec3::new(side * 1.2, 0.0, 0.10), Quat::from_rotation_y(side * angle), Vec3::new(-side, 1.0, 1.0), Vec3::ONE);
+    }
+    at
 }
 
-fn portal(out: &mut Vec<Instance>, foot: Vec3, turn: Quat, color: Vec3, time: f32) {
-    let at = foot + Vec3::Y * 1.95;
-    prop(out, Portal, at, turn, 1.0);
-    out.push(instance(Runes, at, turn, Vec3::ONE, color.extend(1.0), GLOW));
-    fx::vortex(out, at, turn, 2.95, color);
+/// 잠긴 문. 빗장과 사슬을 걸고 문의 색으로 봉인한다. 문틀의 글자는 식어 있고 빛이 새지 않아 멀리서도 열린 문과 다르다.
+fn sealed(out: &mut Vec<Instance>, foot: Vec3, turn: Quat, color: Vec3) {
+    let at = gateway(out, foot, turn, 0.0);
+    prop(out, DoorSeal, at, turn, 1.0);
+    let mut rig = Rig::new(out, at, turn);
+    rig.material = GLOW;
+    rig.turned(Runes, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, color * 0.30);
+    rig.material = CRYSTAL;
+    rig.turned(Gem, Vec3::Z * 0.18, Quat::IDENTITY, Vec3::ONE, color);
+}
+
+/// 지날 수 있는 문. 조금 열려 빛이 새고, 사람이 다가오면 활짝 열린다.
+fn doorway(out: &mut Vec<Instance>, world: &World, foot: Vec3, turn: Quat, color: Vec3, time: f32, t: f32) {
+    let far = world.players.iter().flatten().map(|p| p.prev_pos.lerp(p.pos, t).distance(foot + Vec3::Y * RADIUS)).fold(f32::INFINITY, f32::min);
+    let open = 1.0 - sim::camera::smooth(((far - 2.6) / 3.4).clamp(0.0, 1.0));
+    let at = gateway(out, foot, turn, 0.72 + 0.94 * open);
+    out.push(instance(Runes, at, turn, Vec3::ONE, (color * 1.9).extend(1.0), GLOW));
+    fx::hall(out, at + turn * Vec3::Z * -0.10, turn, color);
+    // 문턱을 넘어 바닥에 번지는 빛과, 그 빛에 떠도는 먼지.
     let front = turn * Vec3::Z;
-    fx::floor(out, foot + front * 1.3 + Vec3::Y * 0.09, 3.6, (color, 0.55), (3, 0.0));
-    // 문 앞을 떠돌다 빨려 드는 빛.
-    for i in 0..8 {
-        let life = (time * 0.35 + i as f32 / 8.0).fract();
-        let around = Quat::from_axis_angle(front, i as f32 * 2.4 + life * 2.6) * (turn * Vec3::X);
-        let spot = at + around * (1.7 - 1.3 * life) + front * (0.9 - 0.85 * life);
-        fx::sprite(out, spot, 0.30 - 0.12 * life, (color, (life * PI).sin()), (1, 0.0, 0.0));
+    fx::sprite(out, foot + front * 0.5 + Vec3::Y * 1.5, 4.6 + 1.0 * open, (color, 0.62 + 0.10 * open), (0, 0.0, 0.0));
+    for i in 0..5 {
+        let life = (time * 0.16 + i as f32 / 5.0).fract();
+        let side = (i as f32 * 2.4 + time * 0.4).sin() * (0.25 + 0.6 * open);
+        let spot = foot + turn * Vec3::new(side, 0.5 + (i * 7 % 5) as f32 * 0.42 + life * 0.3, 0.2 + life * 1.5);
+        fx::sprite(out, spot, 0.13, (color, (life * PI).sin() * 0.8), (1, 0.0, 0.0));
     }
 }
 
 /// 방과 방을 잇는 문. 스위치로 여는 문은 스위치와 같은 색이다.
-fn passages(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
+fn passages(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t: f32) {
     for door in &floor.passages {
         let color = door.group.map_or(hex(0x7fe9f5), group_color);
         for (at, way) in door.ends {
             let (foot, turn) = (at - way * 0.8, facing(-way));
             if world.passable(door) {
-                portal(out, foot, turn, color, time);
+                doorway(out, world, foot, turn, color, time, t);
             } else {
                 sealed(out, foot, turn, color);
             }
@@ -1067,7 +1078,7 @@ fn friends(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, troupe: &Troupe, worl
 }
 
 /// 동전, 열쇠, 상점, 바람기둥처럼 상태에 따라 바뀌는 것.
-fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
+fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t: f32) {
     let spin = Quat::from_rotation_y(time * 2.5);
     let coin = |out: &mut Vec<Instance>, at: Vec3, size: f32| lucent(out, Coin, at, spin, Vec3::splat(size / 0.7));
     for &at in &floor.coins {
@@ -1170,14 +1181,14 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
     }
     // 보스를 이겨야 열리는 출구
     if !matches!(floor.place, Place::Hub | Place::Shop) && floor.last.is_none() && floor.boss.as_ref().is_none_or(|b| b.hp <= 0.0) {
-        portal(out, world.level.at(world.level.length() - 1.0), Quat::IDENTITY, hex(0xfff2a0), time);
+        doorway(out, world, world.level.at(world.level.length() - 1.0), Quat::IDENTITY, hex(0xfff2a0), time, t);
     }
     for door in floor.doors.iter().filter(|d| world.level.shown(d)) {
         let open = door.to.open(&world.party);
         let color = if door.to == Place::Shop { 0xf2b632 } else if open { theme(door.to).cloths[1] } else { 0x3a3548 };
         let foot = door.pos - Vec3::Z * 0.8;
         if open {
-            portal(out, foot, Quat::IDENTITY, hex(color), time);
+            doorway(out, world, foot, Quat::IDENTITY, hex(color), time, t);
         } else {
             // 아직 갈 수 없는 문의 보석은 빛깔이 없다.
             sealed(out, foot, Quat::IDENTITY, hex(color));
@@ -1254,12 +1265,12 @@ pub fn actors(
     switches(&mut out, world, time);
     puzzles(&mut out, world, t);
     if let Some(floor) = &world.level.floor {
-        treasures(&mut out, world, floor, time);
+        treasures(&mut out, world, floor, time, t);
         friends(&mut out, &mut bones, troupe, world, floor, time);
         gate_dust(&mut out, world);
         prize_sign(&mut out, world, floor, t);
         dangers(&mut out, &mut bones, (troupe, puppet), world, floor, t, time);
-        passages(&mut out, world, floor, time);
+        passages(&mut out, world, floor, time, t);
         nets(&mut out, world, floor, time);
         match floor.place {
             Place::Hub => garden::awake(&mut out, world, time),

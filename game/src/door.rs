@@ -1,17 +1,16 @@
-//! 장면을 바꾸는 연출. 층과 상점은 성문이 닫혔다 열리고, 방 문에서는 층의 원소가 화면을 휩쓴다.
+//! 장면을 바꾸는 연출. 화면이 어둠에 잠기고, 그 속에 홀로 선 성문이 열리면 그 안으로 걸어 들어가 새 장면에 닿는다.
 //!
 //! 성문은 `assets/door.py`로 조각해 미리 그린 그림이고, 여닫는 일과 빛은 `door.wgsl`이 화면 위에 한 번 덮어 그린다.
 
 use bytemuck::{Pod, Zeroable};
-use glam::{Vec2, Vec3, Vec4};
+use glam::{Vec2, Vec4};
 use sim::DT;
-use sim::camera::{Pose, smooth};
+use sim::camera::smooth;
 use sim::castle::Place;
 use sim::shop::Curtain;
 use wgpu::*;
 
-use crate::render::{Rect, upload};
-use crate::ui::project;
+use crate::render::upload;
 
 /// 셰이더의 `Veil`과 같다. 무엇인지는 거기에 적혀 있다.
 #[repr(C)]
@@ -22,14 +21,12 @@ pub struct Veil {
     light: Vec4,
     show: Vec4,
     beat: Vec4,
-    rects: [Vec4; 2],
-    focus: [Vec4; 2],
 }
 
 impl Veil {
     /// 뒤의 장면이 하나도 비치지 않는지.
     pub fn opaque(&self) -> bool {
-        self.show.x == 1.0 && self.door.y == 0.0 || self.show.y == 1.0 || self.beat.y == 1.0
+        self.show.x == 1.0 && self.door.y == 0.0 || self.show.y == 1.0
     }
 
     /// 문이나 놀이를 가린 구름의 짙기.
@@ -45,8 +42,8 @@ impl Veil {
     }
 }
 
-/// 다 닫힌 문을 보는 눈의 거리와, 문턱을 넘은 자리. 셰이더의 렌즈와 맞아야 한다.
-const FAR: f32 = 2.4142;
+/// 어둠 속의 문을 보는 눈의 거리와, 문턱을 넘은 자리. 둘레의 어둠이 화면의 반쯤 되는 거리다.
+const FAR: f32 = 4.7;
 const THROUGH: f32 = -0.2;
 /// 문짝이 활짝 열린 각. 이만큼 열고 문턱에 서면 문이 화면에 남지 않는다.
 const WIDE: f32 = 1.83;
@@ -70,25 +67,24 @@ pub fn gate(c: &Curtain, t: f32, calm: bool) -> Veil {
     let crest = ramp(now, b.swap + 2, b.swap + (b.open - b.swap) / 2 + 2) * (1.0 - ramp(now, b.open + 8, b.done));
     if calm {
         let shown = ramp(now, 0, b.shut) * (1.0 - ramp(now, b.open, b.done));
-        return Veil { door: Vec4::new(FAR, 0.0, 0.0, 0.0), light: Vec4::new(crest, 1.0, 0.0, 0.0), show: Vec4::new(shown, 0.0, 0.0, place(c.to)), beat: Vec4::new(-1.0, 0.0, 1.0, 0.0), ..Veil::default() };
+        return Veil { door: Vec4::new(FAR, 0.0, 0.0, 0.0), light: Vec4::new(crest, 1.0, 0.0, 0.0), show: Vec4::new(shown, 0.0, 0.0, place(c.to)), beat: Vec4::new(1.0, 0.0, 0.0, 0.0), ..Veil::default() };
     }
-    let closing = (now / b.shut as f32).min(1.0);
-    // 묵직한 문은 천천히 움직이기 시작해 점점 빨라지다가 부딪친다. 열릴 때는 부드럽게 서고, 문이 비켜난 다음 앞으로 나아간다.
-    let angle = WIDE * if opening > 0.0 { smooth(opening.powf(0.85).min(1.0)) } else { 1.0 - closing.powf(2.4) };
-    let pushed = smooth(((opening - 0.22) / 0.78).max(0.0));
-    let eye = if opening > 0.0 { FAR + (THROUGH - FAR) * pushed } else { THROUGH + (FAR - THROUGH) * smooth((closing * 1.12).min(1.0)) };
+    // 묵직한 문은 조금 열리다 걸리고, 이어서 천천히 활짝 열린다. 틈이 벌어진 다음 앞으로 나아간다.
+    let part = |from: f32, to: f32| smooth(((opening - from) / (to - from)).clamp(0.0, 1.0));
+    let angle = WIDE * (0.09 * part(0.0, 0.14) + 0.91 * part(0.16, 0.86));
+    let eye = FAR + (THROUGH - FAR) * part(0.20, 1.0);
     let since = |tick: u32| (now - tick as f32) * DT;
     let jolt = |s: f32, much: f32| if s > 0.0 { much * (-s * 11.0).exp() * (s * 62.0).sin() } else { 0.0 };
-    let bolted = ramp(now, b.shut + 3, b.shut + 11) * (1.0 - ramp(now, b.open - 10, b.open - 1));
-    let shake = Vec2::new(jolt(since(b.shut), 0.006), jolt(since(b.shut), 0.020) + jolt(since(b.shut + 10), 0.004));
+    let bolted = 1.0 - ramp(now, b.open - 9, b.open - 1);
+    let shake = Vec2::new(0.0, jolt(since(b.open - 1), 0.012));
     // 열리기 바로 전에 문틈으로 먼저 샌다.
     let spill = ramp(now, b.open - 14, b.open + 6) * (1.0 - smooth(((opening - 0.12) / 0.88).max(0.0)));
-    let bits = smooth((opening / 0.18).min(1.0)) * (1.0 - smooth(((opening - 0.55) / 0.45).max(0.0)));
+    let bits = part(0.20, 0.50) * (1.0 - part(0.60, 1.0));
     Veil {
         door: Vec4::new(eye, angle, shake.x, shake.y),
         light: Vec4::new(crest, bolted, 0.0, spill),
-        show: Vec4::new(1.0, 0.0, 0.0, place(c.to)),
-        beat: Vec4::new(since(b.shut), 0.0, 0.0, bits),
+        show: Vec4::new(ramp(now, 0, b.shut), 0.0, 0.0, place(c.to)),
+        beat: Vec4::new(ramp(now, b.shut - 2, b.swap), 0.0, 0.0, bits),
         ..Veil::default()
     }
 }
@@ -101,10 +97,10 @@ pub fn named(c: &Curtain, t: f32) -> f32 {
 
 /// 시작 화면에서 성으로 날아간다. `under`는 이미 이어받은 문이고, 구름은 문 앞에서 걷힌다.
 pub fn flight(now: f32, to: Place, under: Option<Veil>, calm: bool) -> Veil {
-    let still = Veil { door: Vec4::new(FAR, 0.0, 0.0, 0.0), light: Vec4::new(0.0, 1.0, 0.0, 0.0), show: Vec4::new(0.0, 0.0, 0.0, place(to)), beat: Vec4::new(-1.0, 0.0, f32::from(calm), 0.0), ..Veil::default() };
+    let still = Veil { door: Vec4::new(FAR, 0.0, 0.0, 0.0), light: Vec4::new(0.0, 1.0, 0.0, 0.0), show: Vec4::new(0.0, 0.0, 0.0, place(to)), beat: Vec4::new(1.0, 0.0, 0.0, 0.0), ..Veil::default() };
     let mut veil = under.unwrap_or(still);
-    // 이어받은 문은 닫히는 소리 없이 이미 닫혀 있었다.
-    veil.beat.x = -1.0;
+    // 구름이 걷힐 때 문은 이미 드러나 있다.
+    veil.beat.x = 1.0;
     if calm {
         veil.show.x = if under.is_some() { veil.show.x } else { ramp(now, 0, FLIGHT - 8) };
         return veil;
@@ -129,25 +125,6 @@ pub fn flight(now: f32, to: Place, under: Option<Veil>, calm: bool) -> Veil {
     veil.show.z = gone;
     let flash = (now - STRIKE as f32) * DT;
     veil.light.z = if flash > 0.0 { (flash / 0.07).min(1.0) * (-(flash - 0.07).max(0.0) * 5.0).exp() } else { 0.0 };
-    veil
-}
-
-/// 화면마다 자리와, 그 화면의 사람이 보이는 곳. 함께 보는 화면에서는 둘의 사이고, 사람이 막 나간 화면에서는 가운데다.
-pub fn focus(views: &[(Pose, Rect)], people: &[Vec3]) -> Vec<(Rect, Vec2)> {
-    views.iter().enumerate().map(|(n, &(pose, rect))| {
-        let mine = if views.len() == 1 { people } else { people.get(n..=n).unwrap_or_default() };
-        let spots: Vec<Vec2> = mine.iter().filter_map(|&at| project(pose, rect, at)).collect();
-        (rect, if spots.is_empty() { rect.0 + rect.1 / 2.0 } else { spots.iter().sum::<Vec2>() / spots.len() as f32 })
-    }).collect()
-}
-
-/// 방 문. `views`는 화면마다 자리와, 그 안에서 모여들 곳이다.
-pub fn sweep(cover: f32, at: Place, views: &[(Rect, Vec2)], calm: bool) -> Veil {
-    let mut veil = Veil { show: Vec4::new(0.0, 0.0, 0.0, place(at)), beat: Vec4::new(-1.0, smooth(cover), f32::from(calm), 0.0), ..Veil::default() };
-    for (n, &((low, size), focus)) in views.iter().enumerate() {
-        veil.rects[n] = Vec4::new(low.x, low.y, size.x, size.y);
-        veil.focus[n] = focus.clamp(low, low + size).extend(0.0).extend(0.0);
-    }
     veil
 }
 
@@ -244,11 +221,11 @@ mod tests {
     use sim::World;
     use sim::level::Level;
 
-    /// 문이 화면 밖에서 들어와 화면 밖으로 나가고, 다 덮인 동안에만 장면이 바뀌며, 튀지 않는다.
+    /// 어둠이 다 덮은 다음에만 장면이 바뀌고, 문은 화면 밖으로 나가며, 튀지 않는다.
     #[test]
     fn doors_come_and_go_without_a_jump() {
-        for place in [Place::Garden, Place::Shop] {
-            let mut w = World::new(Level::of(Place::Hub));
+        for (from, place) in [(Place::Hub, Place::Garden), (Place::Hub, Place::Shop), (Place::Garden, Place::Garden)] {
+            let mut w = World::new(Level::of(from));
             w.join(0);
             w.depart(place, 0);
             let mut old: Option<Veil> = None;
@@ -257,10 +234,12 @@ mod tests {
                 for t in [0.0, 0.5, 1.0] {
                     let v = gate(&c, t, false);
                     let (eye, angle) = (v.door.x, v.door.y);
-                    assert!(old.is_some_and(|o| (o.door.x - eye).abs() < 0.12 && (o.door.y - angle).abs() < 0.10) || old.is_none() && eye == THROUGH && angle == WIDE, "{} {v:?}", c.ticks);
+                    assert!(old.is_some_and(|o| (o.door.x - eye).abs() < 0.16 && (o.door.y - angle).abs() < 0.10 && (o.show.x - v.show.x).abs() < 0.10) || old.is_none() && v.show.x == 0.0 && angle == 0.0, "{} {v:?}", c.ticks);
                     if c.ticks > c.beats.shut && c.ticks <= c.beats.open {
-                        assert_eq!((eye, angle), (FAR, 0.0), "{}", c.ticks);
+                        assert_eq!((eye, angle, v.show.x), (FAR, 0.0, 1.0), "{}", c.ticks);
                     }
+                    // 장면은 멎은 그림 뒤에서 바뀌고, 시작 화면에서 이어받는 문도 다 드러나 있다.
+                    assert!(c.before < c.beats.swap || v.beat.x == 1.0, "{}", c.ticks);
                     assert_eq!(gate(&c, t, true).door, Vec4::new(FAR, 0.0, 0.0, 0.0));
                     old = Some(v);
                     frames += 1;
@@ -270,16 +249,6 @@ mod tests {
             let last = old.unwrap();
             assert!(frames > 200 && w.place() == place && (last.door.x - THROUGH).abs() < 0.01 && (last.door.y - WIDE).abs() < 0.01 && last.light.w < 0.01, "{last:?}");
         }
-    }
-
-    /// 2P가 나가도 그 화면은 다 닫힐 때까지 남는다.
-    #[test]
-    fn a_view_whose_player_left_closes_on_its_middle() {
-        let pose = Pose::new(Vec3::new(0.0, 4.0, 10.0), Vec3::ZERO);
-        let views = [0.0, 640.0].map(|x| (pose, (Vec2::new(x, 0.0), Vec2::new(640.0, 720.0))));
-        let spots = focus(&views, &[Vec3::X]);
-        assert!(spots[0].1.x > 330.0, "{spots:?}");
-        assert_eq!(spots[1].1, Vec2::new(960.0, 360.0));
     }
 
     /// 날아가는 동안 번개는 한 번만 부드럽게 번쩍이고, 차분하게 두면 번쩍이지도 다가가지도 않는다.

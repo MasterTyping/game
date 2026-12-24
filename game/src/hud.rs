@@ -216,11 +216,14 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t:
         banner(ui, world, &players, devices, k);
     }
     let Some(c) = world.curtain() else { return world_only };
-    // 상태판은 문이 닫히기 전에 사라지고, 다 열릴 때 돌아온다.
+    // 상태판은 화면이 어두워지기 전에 사라지고, 다 열릴 때 돌아온다.
     let shown = (1.0 - c.ticks as f32 / 12.0).max(1.0 - (c.beats.done - c.ticks.min(c.beats.done)) as f32 / 16.0).max(0.0);
     ui.fade(shown);
     let under = ui.quads.len();
-    // 문장의 밑에 시작 화면의 제목과 같은 글자로 가는 곳을 쓴다.
+    if c.room {
+        return under;
+    }
+    // 문의 밑에 시작 화면의 제목과 같은 글자로 가는 곳을 쓴다.
     let name = c.to.name();
     let size = (84.0 * k).min(ui.size.x * 0.9 / ui.width(name, 1.0));
     front::heading(ui, name, Vec2::new(ui.size.x / 2.0, ui.size.y * 0.84 - size * 0.6), size, door::named(&c, 1.0) * app.clear);
@@ -296,7 +299,7 @@ fn school(skill: Skill, here: Place) -> &'static str {
     match (skill, here) {
         (Skill::WallKick | Skill::DoubleJump, Place::Rooms) | (Skill::Beast, Place::Garden) => "이곳",
         (Skill::Hook, Place::Clock | Place::Crystal) | (Skill::Pound, Place::Clock) | (Skill::Dash, Place::Crystal) => "이곳",
-        (Skill::WallKick | Skill::DoubleJump, _) => "정원의 둥근 문 너머",
+        (Skill::WallKick | Skill::DoubleJump, _) => "정원의 돌문 너머",
         (Skill::Beast, _) => "바람의 정원",
         (Skill::Hook, _) => "태엽 탑이나 수정 온실",
         (Skill::Pound, _) => "태엽 탑",
