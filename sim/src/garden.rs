@@ -52,6 +52,7 @@ pub(crate) fn level() -> Level {
         build(&mut l, *west);
     }
     l.chamber(SPANS[6], [-DEPTH, DEPTH], [10.0, 10.0, 10.0, HEDGE]);
+    l.sides_low(SPANS[6]);
     l.floor_mut().camps.push(v(arena + 2.5, 0.0, 4.0));
 
     // 방마다 들어가는 문과, 끝낸 뒤 나오는 문이 다르다. 순서는 `yard::DOORS`와 같다.

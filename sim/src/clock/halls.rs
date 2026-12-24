@@ -660,6 +660,7 @@ fn ramp(l: &mut Level, from: Vec3, to: Vec3) {
 /// 째깍의 무대. 구역을 두지 않아 예전 카메라로 본다.
 fn stage(l: &mut Level) {
     l.chamber(SPANS[STAGE], OLD, [10.0, 10.0, 10.0, HEDGE]);
+    l.sides_low(SPANS[STAGE]);
     fruits(l, STAGE, &[(3.5, 0.0, -5.5, false), (23.5, 0.0, 5.5, false)]);
     l.floor_mut().boss = Some(Boss::new(Place::Clock, at(STAGE, 16.0, SIT, 0.0), 1.5, 4800.0));
 }

@@ -172,9 +172,9 @@ impl Shown {
     /// `p`에 놓은 것이 이것을 가리는 높이의 범위.
     fn hidden(&self, p: Vec3) -> Option<[f32; 2]> {
         let (middle, half) = (self.body.low.midpoint(self.body.high), (self.body.high - self.body.low) / 2.0);
-        let across = self.toward.cross(Vec3::Y).abs();
+        let across = self.toward.cross(Vec3::Y);
         let front = (p - middle).dot(self.toward) - half.dot(self.toward.abs());
-        if !(-self.clear[0] - half.dot(self.toward.abs()) * 2.0..self.clear[1]).contains(&front) || (p - middle).abs().dot(across) > half.dot(across) + 1.2 {
+        if !(-self.clear[0] - half.dot(self.toward.abs()) * 2.0..self.clear[1]).contains(&front) || (p - middle).dot(across).abs() > half.dot(across.abs()) + 1.2 {
             return None;
         }
         let rise = |y: f32| (self.eye - y) * front.max(0.0) / self.back;
@@ -214,7 +214,7 @@ fn shown(level: &Level, floor: &Floor) -> Vec<Shown> {
 /// 늘 제자리에 있고 소품을 받칠 수 있는 것.
 fn still(level: &Level, n: usize, b: &Block) -> bool {
     let moves = level.gates.iter().any(|g| g.block == n) || level.floor.as_ref().is_some_and(|f| f.movers.iter().any(|m| m.block == n) || f.sprouts.iter().any(|s| s.block == n));
-    matches!(b.look, Look::Floor | Look::Prop) && !moves && (b.rot * Vec3::Y).y > 0.999
+    matches!(b.look, Look::Floor | Look::Prop | Look::Low(_)) && !moves && (b.rot * Vec3::Y).y > 0.999
 }
 
 /// 소품이 가리거나 헷갈리게 하면 안 되는 자리들.
@@ -253,7 +253,7 @@ fn busy(level: &Level, floor: &Floor) -> Vec<Bounds> {
     }
     level.brambles.iter().for_each(|b| out.push(Bounds { low: b.low, high: b.high }.wide(Vec3::splat(0.5))));
     // 쏘거나 부딪혀야 하는 벽과 숨은 것은 눈에 띄어야 한다.
-    let shown = |b: &&Block| !matches!(b.look, Look::Floor | Look::Prop | Look::Hedge | Look::Unseen | Look::Slope);
+    let shown = |b: &&Block| !matches!(b.look, Look::Floor | Look::Prop | Look::Hedge | Look::Low(_) | Look::Unseen | Look::Slope);
     level.blocks.iter().filter(shown).for_each(|b| out.push(bounds(b).wide(Vec3::splat(0.9))));
     out
 }

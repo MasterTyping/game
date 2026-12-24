@@ -50,10 +50,11 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     // 무대의 들보
     let mut rig = Rig::new(out, Vec3::new((west + east) / 2.0, WALL_HEIGHT - 0.95, -7.45), Quat::IDENTITY);
     rig.part(Box, [0.0; 3], [east - west, 0.14, 1.2], GOLD);
+    heart::posts(out, [west, east], &THEME);
     seat(out, Vec3::new(ARENA + 13.5, -0.6, -16.5));
 }
 
-/// 북쪽의 하늘과 별, 발밑의 구름바다. 화면은 늘 북쪽을 보고 옆은 높은 벽이 막는다.
+/// 둘러친 하늘과 북쪽의 별, 발밑의 구름바다.
 fn sky(out: &mut Vec<Instance>, room: u32, [west, east]: [f32; 2]) {
     let long = east - west;
     let middle = Vec3::new((west + east) / 2.0, 0.0, 0.0);
@@ -64,7 +65,10 @@ fn sky(out: &mut Vec<Instance>, room: u32, [west, east]: [f32; 2]) {
             let at = |n: f32| low + (high - low) * n / 8.0;
             let color = hex(from).lerp(hex(to), (n as f32 + 0.5) / 8.0);
             let (a, b) = (at(n as f32), at(n as f32 + 1.0));
-            rig.turned(Box, Vec3::new(0.0, (a + b) / 2.0, -36.0), Quat::IDENTITY, Vec3::new(long + 140.0, b - a, 0.4), color);
+            for (side, wide, deep) in [(Vec3::X, 0.4, 72.0), (Vec3::Z, long + 140.0, 0.4)] {
+                let far = side * Vec3::new(long / 2.0 + 70.0, 0.0, 36.0);
+                [far, -far].into_iter().for_each(|at| rig.turned(Box, at.with_y((a + b) / 2.0), Quat::IDENTITY, Vec3::new(wide, b - a, deep), color));
+            }
         }
     }
     rig.part(Box, [0.0, -32.0, 0.0], [long + 140.0, 0.4, 90.0], SKY[0].1);

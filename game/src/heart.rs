@@ -381,6 +381,13 @@ fn arena(out: &mut Vec<Instance>, floor: &Floor) {
         rig.turned(Rock, Vec3::new(x, WALL_HEIGHT - 1.3 - drop, -7.2), Quat::IDENTITY, Vec3::new(0.45, 0.9, 0.45), hex(WIND));
     }
     nest(out);
+    posts(out, [west, east], &THEME);
+}
+
+/// 보스 무대의 들보를 받치는 두 기둥. 양옆의 벽은 낮게만 그린다.
+pub fn posts(out: &mut Vec<Instance>, sides: [f32; 2], theme: &Theme) {
+    let mut rig = Rig { material: STONE, ..Rig::new(out, Vec3::ZERO, Quat::IDENTITY) };
+    sides.into_iter().for_each(|x| rig.part(Box, [x, WALL_HEIGHT / 2.0 - 0.45, -7.5], [1.0, WALL_HEIGHT - 0.9, 1.0], theme.wall.1));
 }
 
 /// 유리구슬을 받치는 금빛 받침. 바위가 떠받친다.

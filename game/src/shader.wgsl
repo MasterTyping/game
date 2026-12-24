@@ -1014,7 +1014,8 @@ fn fs_light(in: Varying) -> @location(0) vec4f {
     let kind = in.form >> 4u & 15u;
     let seed = f32(in.form >> 8u & 255u) / 256.0;
     let part = progress(in.form);
-    let strength = in.color.a;
+    // 눈이 경고의 빛기둥을 지날 때 화면이 온통 물들지 않게 한다.
+    let strength = in.color.a * smoothstep(0.5, 4.0, distance(in.world, scene.eye.xyz));
     let view = normalize(in.world - scene.eye.xyz);
     let p = in.local;
     if (in.material == SPRITE) {

@@ -837,6 +837,7 @@ fn arena(l: &mut Level) {
     let depth = [-DEPTH, DEPTH];
     l.ground(SPANS[8], depth);
     l.fence(SPANS[8], depth, [WALL_HEIGHT, WALL_HEIGHT, HEDGE, HEDGE]);
+    l.sides_low(SPANS[8]);
     l.wall(Vec3::new(west, WALL_HEIGHT - 0.9, -DEPTH - 1.0), Vec3::new(east, WALL_HEIGHT, -DEPTH), Look::Prop);
     l.add_fruit(v(4.0, 0.8, 5.5), true);
     l.add_fruit(v(24.0, 0.8, -5.5), true);

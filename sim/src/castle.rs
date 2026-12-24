@@ -497,6 +497,11 @@ impl Level {
         wall.unwrap_or_else(|| panic!("{inside}에 벽이 없다")).look = Look::Low(top);
     }
 
+    /// 양 끝의 벽을 낮게 보인다. 사람의 등 뒤가 벽 너머일 때도 카메라가 물러설 수 있다.
+    pub(crate) fn sides_low(&mut self, [west, east]: [f32; 2]) {
+        [west - 0.5, east + 0.5].into_iter().for_each(|x| self.lower(Vec3::new(x, 1.0, 0.0), HEDGE));
+    }
+
     /// `foot`(북쪽 벽 바로 앞의 바닥)에 숨은 상점의 문을 둔다. 앞을 덮은 벽을 쏘면 드러난다.
     pub(crate) fn hidden_shop(&mut self, foot: Vec3, wares: &[(Ware, u32)]) {
         let block = self.wall(foot + Vec3::new(-1.7, 0.0, -0.9), foot + Vec3::new(1.7, 3.9, -0.2), Look::Secret);

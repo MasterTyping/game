@@ -142,8 +142,8 @@ pub(super) fn build(l: &mut Level, at: f32) {
         l.add_fruit(spot, big);
     }
     l.slab(hollow, Vec2::splat(5.0), Look::Prop);
-    post(l, Lesson::DoubleJump, v(-1.2, 8.5, 5.8), Vec3::X);
-    post(l, Lesson::Stand, v(-5.8, 30.9, 1.0), Vec3::Z);
+    post(l, Lesson::DoubleJump, v(0.0, 8.5, 5.8), Vec3::X);
+    post(l, Lesson::Stand, v(-5.8, 30.9, 3.0), Vec3::Z);
 
     // 갱은 바깥에서 옆으로 본다. 나머지는 줄기를 가운데 두고 오르는 사람을 따라 돌고, 꼭대기에서는 물러나 하늘까지 담는다.
     l.zone(v(13.0, 8.5, 3.8), v(20.0, 18.6, 8.8), View::side(Vec3::NEG_X, v(16.5, 0.0, 0.0)));

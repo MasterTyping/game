@@ -110,6 +110,7 @@ pub(crate) fn level() -> Level {
     rose(&mut l);
     // 무대는 넓어지기 전과 같다. 구역이 없어 보스를 비추는 화면을 쓴다.
     l.chamber([150.5, 175.5], HALL, [10.0, 10.0, 10.0, HEDGE]);
+    l.sides_low([150.5, 175.5]);
     l.floor_mut().camps.push(Vec3::new(153.0, 0.0, -4.0));
     l.floor_mut().boss = Some(Boss::new(Place::Crystal, Vec3::new(163.0, 1.7, 0.0), 1.4, 2700.0));
     for (room, low, high) in BUDS {

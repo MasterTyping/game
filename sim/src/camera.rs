@@ -31,6 +31,9 @@ const NARROW: f32 = 3.2;
 const CORNER: f32 = 6.0;
 /// 길을 벗어나 방향이 갑자기 바뀌어도 한 틱에 이만큼(라디안)만 돈다.
 const TURN: f32 = 0.08;
+/// 보스 쪽으로 도는 정도. 옆으로 이만큼(m) 떨어질 때까지, 앞으로 이만큼 있는 셈으로 친다. 순간 이동을 해도 천천히 돈다.
+const FOE: [f32; 2] = [12.0, 8.0];
+const FOE_TURN: [f32; 2] = [0.04, 0.016];
 /// 처음 들어선 방을 멀리서 보여 주는 틱. 움직이면 짧은 쪽에서 그친다.
 const REVEAL: [u32; 2] = [30, 110];
 /// 멀리서 열리는 것을 비추는 작은 창이 다 열리는 틱, 문이 움직이기 시작하는 틱, 그 뒤로 비추는 틱. 높이 이어진 것은 1m마다 더 비춘다.
@@ -103,8 +106,22 @@ pub const FALL: Shot = Shot { back: 5.0, up: 13.0, ahead: 1.0, aim: -6.0, lens: 
 pub const ORBIT: Shot = Shot { back: 12.0, up: 6.0, ahead: 2.0, aim: 0.5, lens: LENS, solid: true };
 /// 단면.
 pub const SECTION: Shot = Shot { back: 18.0, up: 2.5, ahead: 0.0, aim: 1.5, lens: LENS, solid: false };
-/// 구역이 없는 층과 보스 무대.
+/// 시험 코스.
 const STAGE: Shot = Shot { back: 10.0, up: 6.0, ahead: 5.0, aim: 0.5, lens: LENS, solid: false };
+
+/// 보스 무대의 화면. 보스마다 읽어야 하는 것이 다르다.
+fn duel(place: Place) -> Shot {
+    let shot = Shot { back: 11.0, up: 6.5, ahead: 5.0, aim: 1.0, lens: 60.0, solid: false };
+    match place {
+        // 큰 몸이 뛰어오르고, 바닥의 고리와 시곗바늘을 넘어야 한다.
+        Place::Clock => Shot { back: 12.5, up: 7.5, aim: 1.5, ..shot },
+        // 빛줄기와 바닥의 꽃이 어디로 뻗는지 내려다본다.
+        Place::Crystal => Shot { back: 11.0, up: 8.5, aim: 0.0, ..shot },
+        // 둘 다 떠다닌다.
+        Place::Heart | Place::Throne => Shot { back: 12.5, up: 6.0, aim: 1.8, ..shot },
+        _ => shot,
+    }
+}
 
 /// 화면이 향하는 쪽. 스틱을 위로 기울이면 가는 쪽이다.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -115,6 +132,8 @@ pub enum Way {
     Path([Vec3; 8]),
     /// `axis`를 지나는 세로축을 향한다. `turn`(라디안)만큼 돌려, π/2면 위에서 보아 시계 방향으로, -π/2면 그 반대로 도는 사람의 뒤에 선다.
     Round { axis: Vec3, turn: f32 },
+    /// 보스가 있는 쪽. 무대의 뒤를 등지고 서서 옆으로만 돌므로, 보스가 몸을 넘어가도 뒤집히지 않는다.
+    Foe(Vec3),
 }
 
 impl Way {
@@ -148,6 +167,7 @@ impl Way {
                 let way = (axis - p).with_y(0.0);
                 if way.length() < 1.0 { now } else { Quat::from_rotation_y(turn) * way.normalize() }
             }
+            Way::Foe(foe) => Vec3::new((foe.x - p.x).clamp(-FOE[0], FOE[0]), 0.0, -FOE[1]).normalize(),
         }
     }
 }
@@ -366,6 +386,7 @@ impl Camera {
             _ if snap => want,
             // 시험 코스의 굽은 길
             View::Chase { way: Way::Line(_), .. } => self.dir.lerp(want, 0.06).normalize(),
+            View::Chase { way: Way::Foe(_), .. } => Quat::from_rotation_y((turn(self.dir, want) * FOE_TURN[0]).clamp(-FOE_TURN[1], FOE_TURN[1])) * self.dir,
             _ => Quat::from_rotation_y(turn(self.dir, want).clamp(-TURN, TURN)) * self.dir,
         };
         let (dir, head) = (self.dir, at + Vec3::Y * 0.5);
@@ -598,9 +619,15 @@ impl World {
             camera.cut &= view.is_some() || self.level.tall();
             let was = camera.dir;
             // 좁은 반쪽 화면에서도 보스가 보이게 그쪽을 조금 더 비춘다.
-            let lean = rival.map_or(Vec3::ZERO, |b| ((b - p.pos) * Vec3::new(0.5, 0.0, 0.3)).clamp_length_max(5.0));
+            let lean = rival.map_or(Vec3::ZERO, |b| ((b - p.pos) * Vec3::new(0.3, 0.0, 0.3)).clamp_length_max(4.0));
             let mut body = (spot(p) + lean, lead(p));
-            let stage = View::line(self.level.view(self.level.progress(p.pos)), STAGE);
+            let ahead = self.level.view(self.level.progress(p.pos));
+            let stage = match floor {
+                // 흔들림이 적은 설정에서는 돌지 않는다.
+                Some(f) if self.calm => View::line(ahead, Shot { lens: LENS, ..duel(f.place) }),
+                Some(f) => View::Chase { way: rival.map_or(Way::Line(ahead), Way::Foe), shot: duel(f.place) },
+                None => View::line(ahead, STAGE),
+            };
             let mut shown = view.unwrap_or(stage);
             if view.is_none() {
                 body = (p.pos + lean, Vec3::ZERO);
@@ -987,6 +1014,45 @@ mod tests {
                 run(&mut w, 120, [IDLE; 2]);
                 assert_eq!(pose(&w, 0), pose(&w, 1));
                 assert!((0..2).all(|i| seen(w.cameras[0].pose(), at(&w, i))), "{view:?} {a:?} {b:?}");
+            }
+        }
+    }
+
+    /// 보스와 싸우는 동안 좁은 반쪽 화면에도 제 몸과 보스가 담기고, 보스가 순간 이동을 해도 화면은 천천히 돈다.
+    #[test]
+    fn duels_keep_the_boss_in_the_picture() {
+        for place in PLACES.into_iter().filter(|p| *p != Place::Hub) {
+            for calm in [false, true] {
+                let mut w = World::new(Level::of(place));
+                w.calm = calm;
+                (0..2).for_each(|i| w.join(i));
+                let home = w.level.floor_mut().boss.as_ref().unwrap().home;
+                (0..2).for_each(|i| put(&mut w, i, home.x - 12.0, 0.0, i as f32 * 2.0 - 1.0));
+                w.cut_cameras();
+                let (mut all, mut lost) = (0, 0);
+                for _ in 0..3600 {
+                    let old = w.cameras;
+                    w.step([w.bot(0), w.bot(1)]);
+                    let Some(boss) = w.level.floor.as_ref().and_then(Floor::fighting).map(|b| b.pos).filter(|_| !w.paused()) else { continue };
+                    for (now, old) in w.cameras.iter().zip(old).filter(|_| all > 0) {
+                        let step = turn(old.dir, now.dir).abs();
+                        assert!(step <= FOE_TURN[1] + 1e-4 && (!calm || step < 1e-4), "{place:?} {} {step}", w.tick);
+                    }
+                    for i in (0..2).filter(|&i| w.players[i].as_ref().is_some_and(Player::active)) {
+                        all += 1;
+                        let pose = w.cameras[i].pose();
+                        // `seen`은 가로로 긴 화면을 보므로 옆은 반쪽 화면의 너비로 따로 잰다.
+                        let narrow = |at: Vec3| {
+                            let (look, to) = (pose.target - pose.eye, at - pose.eye);
+                            let ahead = look.normalize();
+                            (to.dot(ahead.cross(Vec3::Y).normalize()) / to.dot(ahead)).abs() < (pose.lens / 2.0).to_radians().tan() * 0.97
+                        };
+                        lost += u32::from(![boss, at(&w, i)].into_iter().all(|at| seen(pose, at) && narrow(at)));
+                    }
+                }
+                println!("{place:?} calm={calm} {lost}/{all}");
+                assert!(all > 3000, "{place:?} {all}");
+                assert!(calm || lost * 50 < all, "{place:?} {lost}/{all}");
             }
         }
     }

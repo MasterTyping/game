@@ -3,7 +3,7 @@
 
 use glam::{Vec2, Vec3};
 
-use crate::camera::View;
+use crate::camera::{FOLLOW, Shot, View, Way};
 use crate::castle::{Door, Floor, HEDGE, Place, Wind};
 use crate::level::{Hook, Level, Look};
 use crate::rooms::Bot;
@@ -86,7 +86,12 @@ pub(crate) fn level() -> Level {
     l.zone(v(56.0, PEAK - 0.5, back), v(61.0, 48.0, third + 0.5), View::fixed(v(60.0, 52.0, -29.0), v(57.0, 23.0, -5.0)));
     // 분수 남쪽의 의자에서는 성 전체를 멀리서 올려다본다.
     l.zone(v(64.0, -1.0, 8.2), v(76.0, 5.0, 12.0), View::far(Vec3::NEG_Z, 80.0, 24.0, 27.0));
-    l.zone(v(-1.0, -5.0, back - 1.0), v(141.0, 62.0, 13.0), View::far(Vec3::NEG_Z, 27.0, 8.0, 5.0));
+    // 가게 옆의 굴뚝은 두 벽 사이를 차고 오르므로 마주 본다.
+    l.zone(v(9.0, -1.0, first), v(20.5, 14.0, -4.6), View::follow(Vec3::NEG_Z));
+    // 성을 가운데 두고 돈다. 마당 끝에서는 성과 갈 길이 앞에 놓이고, 가운데에서는 문이 마주 보인다.
+    let around = Shot { back: 14.0, up: 5.5, ahead: 2.0, aim: 3.0, lens: 60.0, ..FOLLOW };
+    l.zone(v(-1.0, -5.0, back - 1.0), v(141.0, 62.0, 13.0), View::Chase { way: Way::Round { axis: v(70.0, 0.0, -45.0), turn: 0.0 }, shot: around });
+    l.floor_mut().reveals.push((0, View::fixed(v(44.0, 20.0, 84.0), v(66.0, 20.0, -10.0))));
 
     let door = |to, x, y, wall: f32| Door { to, pos: v(x, y, wall + 1.4), hidden: None };
     let floor = l.floor_mut();
@@ -418,12 +423,17 @@ mod tests {
         coins(w)
     }
 
+    /// 성을 도는 화면에서 1P가 북쪽으로 가는 스틱.
+    fn north(w: &World) -> Vec2 {
+        -Vec2::new(w.cameras[0].right().z, w.cameras[0].heading.z)
+    }
+
     /// 수정에 대시로 부딪힌 뒤에 남은 동전.
     fn dash(w: &mut World) -> usize {
         for x in [45.2, 46.8] {
             put(w, 0, Vec3::new(x, THIRD, -17.0), Vec3::NEG_Z);
             for t in 0..60 {
-                w.step([Input { dash: t == 0, stick: Vec2::Y, ..IDLE }, IDLE]);
+                w.step([Input { dash: t == 0, stick: north(w), ..IDLE }, IDLE]);
             }
         }
         coins(w)
@@ -435,7 +445,7 @@ mod tests {
         for x in [97.2, 98.8] {
             put(w, 0, Vec3::new(x, 0.0, -4.0), Vec3::NEG_Z);
             for t in 0..120 {
-                w.step([Input { attack: t == 0, stick: if t > 60 { Vec2::Y } else { Vec2::ZERO }, ..IDLE }, IDLE]);
+                w.step([Input { attack: t == 0, stick: if t > 60 { north(w) } else { Vec2::ZERO }, ..IDLE }, IDLE]);
             }
         }
         coins(w)
