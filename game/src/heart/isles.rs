@@ -127,7 +127,7 @@ fn wind(out: &mut Vec<Instance>, top: Vec3, rot: Quat, half: Vec3, n: usize, war
     }
     rig.material = PLAIN;
     rig.part(Box, [half.x - 0.1, -0.05, 0.0], [0.4, 0.3, size.z], GOLD);
-    if n % 2 == 0 {
+    if n.is_multiple_of(2) {
         // 밑으로 기운 돛이라 디딜 곳으로 보이지 않는다.
         let sail = Quat::from_rotation_z(-0.95) * Quat::from_rotation_x(0.35);
         rig.turned(Box, Vec3::new(half.x + 2.2, -2.8, 0.0), sail, Vec3::new(7.0, 0.12, 4.2), hex([0xf4fbff, 0xff8fae][n / 2 % 2]));

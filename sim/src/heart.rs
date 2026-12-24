@@ -375,7 +375,7 @@ fn stoke(b: &Boss, a: &mut Arena) {
     // 고리에서는 칸이 작아야 빈 곳이 남는다.
     let half = if a.stage.hollow() { 2.4 } else { isles::TILE };
     let count = (a.east / half) as i32;
-    let slant = if b.beat % 2 == 0 { 1 } else { -1 };
+    let slant = if b.beat.is_multiple_of(2) { 1 } else { -1 };
     for (x, z) in (0..count).flat_map(|x| (0..count).map(move |z| (x, z))) {
         let at = Vec3::new((x * 2 + 1 - count) as f32, 0.0, (z * 2 + 1 - count) as f32) * half;
         if (x + slant * z + b.beat as i32).rem_euclid(3) == 0 && a.stage.holds(at, half * 0.7) {

@@ -419,7 +419,7 @@ pub(crate) fn cast(b: &Boss, a: &mut Arena, act: u32, level: u32, t: u32) -> boo
                 chased.into_iter().for_each(|at| a.rock(at, 0.9, 52));
                 // 달아날 길 하나는 늘 남도록 쫓는 비 말고는 한 줄로만 내린다.
                 let size = if k % 3 == 2 { SEED } else { 0.9 };
-                let z = if flip != (level > 1 && k % 2 == 0) { 4.5 } else { -4.5 };
+                let z = if flip != (level > 1 && k.is_multiple_of(2)) { 4.5 } else { -4.5 };
                 a.rock(Vec3::new(west + 2.5 + k as f32 * (wide - 5.6) / 6.0 % (wide - 5.0), b.home.y, z), size, 52);
             }
             t > 60 + every * count
