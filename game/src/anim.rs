@@ -271,8 +271,9 @@ pub const FILM: f32 = 0.78;
 /// 막이 바닥에 묻히지 않게 공의 가운데보다 올린 높이.
 pub const FILM_RISE: f32 = 0.06;
 /// 불 때 손목의 자리. 기본 자세에서 잰 좌표다.
-const WRIST: Vec3 = Vec3::new(0.11, 0.41, -0.11);
-const WAND_SIZE: f32 = 0.5;
+const WRIST: Vec3 = Vec3::new(0.076, 0.512, -0.144);
+/// 바꾸면 고리가 입에 닿게 `WRIST`도 옮긴다.
+const WAND_SIZE: f32 = 0.35;
 /// 대롱의 고리 한가운데. `Skeleton::wand`의 좌표다.
 pub const RING: Vec3 = Vec3::new(0.0, 0.45, 0.0);
 
