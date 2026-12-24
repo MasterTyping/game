@@ -18,6 +18,8 @@ const TEETH: [(usize, usize); 5] = [(4, 10), (5, 11), (10, 12), (13, 13), (14, 1
 const FERRIES: [usize; 2] = [15, 17];
 const BELT_LIFT: usize = 16;
 const BELFRY_LIFTS: [usize; 2] = [18, 19];
+const CAR: usize = 23;
+const GREAT_END: f32 = GREAT[1];
 
 /// 할 일 줄에 적을 다음 목표.
 pub(crate) fn goal(w: &World) -> Option<&'static str> {
@@ -34,12 +36,14 @@ pub(crate) fn goal(w: &World) -> Option<&'static str> {
         DIAL => "시계 양쪽의 종을 치자",
         PENDULUM if open(PAIR) => "추의 방을 나가자",
         PENDULUM if open(COG) => "두 발판으로 끝의 문을 열자",
-        PENDULUM => "추 사이를 지나 톱니문을 열자",
+        PENDULUM if on(ACROSS) => "크게 흔들리는 추를 타고 건너자",
+        PENDULUM => "추 사이를 지나 분동을 밟고, 큰 추를 타자",
         ORGEL if on(SONG) => "꼭대기의 문으로",
         ORGEL => "꼭대기의 음을 차례대로 치자",
         BELT => "벨트 맨 위의 문으로",
         BELFRY if on(TOLL) => "비탈을 달려 째깍의 문으로",
         BELFRY => "종탑 꼭대기의 종을 치자",
+        STAGE => "시계판 한가운데로 나가자",
         _ => return None,
     })
 }
@@ -344,9 +348,39 @@ impl Run<'_> {
                 let hook = self.b.w.pick_hook(p.pos, p.facing).is_some_and(|h| h.x > p.pos.x + 2.0);
                 Input { jump, special: !grounded && p.hook.is_none() && hook && self.b.w.tick.is_multiple_of(2), ..self.b.walk(self.at(90.5, 0.0, 0.0)) }
             }
-            ..146.0 => self.together(),
-            _ => self.go(153.0, 0.0, lane * 0.4),
+            ..GREAT_END => self.great(),
+            ..188.0 => self.together(),
+            _ => self.go(195.0, 0.0, lane * 0.4),
         }
+    }
+
+    /// 1P가 분동을 밟으면 2P가 추를 타고 건너 종을 친다. 그 뒤로는 추가 크게 흔들려 1P도 건넌다. 혼자면 분동이 버티는 동안 탄다.
+    fn great(&self) -> Input {
+        let (w, p) = (self.b.w, self.p());
+        let switch = |group: usize| w.level.switches.iter().find(|s| s.group == group).expect("추의 방의 스위치다");
+        let done = self.b.on(ACROSS);
+        let [west, east] = GAP;
+        if self.x > east + 0.3 && !self.air {
+            return if done { self.go(143.0, 0.0, self.b.lane * 0.5) } else { self.shoot(self.at(135.0, 0.0, -4.0), switch(ACROSS).pos) };
+        }
+        let (car, soon) = (self.top(CAR, 0), self.top(CAR, 26));
+        let bank = |x: f32| self.at(x, 0.0, 0.0).x;
+        let hop = |goal: Vec3, now: bool| Input { jump: if self.air { p.vel.y > 0.0 || self.again(self.y < goal.y + 0.4) } else { now }, ..self.b.walk(goal) };
+        if self.x > west - 0.3 {
+            // 추가 건너편에 다가갈 때 뛰어내린다.
+            let leave = car.x > bank(east) - CAR_HALF - 3.4 && soon.x > car.x - 1.0;
+            if leave || p.pos.x > car.x + CAR_HALF {
+                return hop(self.at(east + 3.0, 0.0, 0.0), p.pos.x > car.x + CAR_HALF - 1.0);
+            }
+            return hop(car, false);
+        }
+        let left = switch(SWAY).on_until.saturating_sub(w.tick);
+        let hold = !done && if w.solo() { left < 120 || left < 480 && self.z < -8.0 } else { self.b.i == 0 };
+        if hold {
+            return self.b.walk(switch(SWAY).pos);
+        }
+        let near = soon.x - CAR_HALF < bank(west) + 1.6;
+        hop(if near && (self.z.abs() < 2.0 || self.air) { soon } else { self.at(west - 1.4, 0.0, 0.0) }, near && self.x > west - 1.0)
     }
 
     /// 1P가 상자를 던져 바람을 일으키면 2P가 난간의 발판을 밟고, 문을 지난 뒤 둘이 함께 밟는다.
@@ -366,35 +400,35 @@ impl Run<'_> {
             Input { jump: wind.on && !there && (near || !grounded), special: !grounded, ..self.b.walk(goal) }
         };
         // 구덩이 앞과 상자의 섬에서 뛴다.
-        let edge = (119.8..121.0).contains(&self.x) || (124.8..126.0).contains(&self.x);
+        let edge = (161.8..163.0).contains(&self.x) || (166.8..168.0).contains(&self.x);
         let cross = |goal: Vec3| Input { jump: if grounded { edge } else { p.vel.y > 0.0 }, ..self.b.walk(goal) };
         if door {
-            return cross(v(149.0, 0.0, 0.0));
+            return cross(v(191.0, 0.0, 0.0));
         }
         if w.solo() {
             return cross(match (cog, switch(PAIR, 0).on_until > w.tick + 240) {
-                (false, _) => v(128.5, 0.0, 3.5),
-                (true, false) => v(137.0, 0.0, 1.5),
-                (true, true) => v(142.5, 0.0, 3.6),
+                (false, _) => v(170.5, 0.0, 3.5),
+                (true, false) => v(179.0, 0.0, 1.5),
+                (true, true) => v(184.5, 0.0, 3.6),
             });
         }
         match (self.b.i, cog) {
-            (0, true) => cross(v(142.5, 0.0, 3.6)),
+            (0, true) => cross(v(184.5, 0.0, 3.6)),
             (0, false) => {
                 let c = &w.level.crates[0];
                 if c.held {
                     let ahead = (switch(WIND, 0).pos - p.pos).with_y(0.0).normalize_or_zero();
-                    let ready = p.facing.dot(ahead) > 0.95 && self.x < 120.0;
+                    let ready = p.facing.dot(ahead) > 0.95 && self.x < 162.0;
                     Input { special: press && ready, ..self.b.walk(p.pos + ahead * 1.5) }
                 } else if c.pos.distance(c.home) < 0.5 {
                     Input { special: press && c.pos.distance(p.pos) < 1.8, ..self.b.walk(c.pos) }
                 } else {
-                    cross(v(129.0, 0.0, 3.0))
+                    cross(v(171.0, 0.0, 3.0))
                 }
             }
             (_, false) => fly(0, switch(COG, 0).pos),
-            (_, true) if self.x > 133.0 => fly(1, switch(PAIR, 0).pos),
-            (_, true) => cross(v(134.0, 0.0, 0.0)),
+            (_, true) if self.x > 175.0 => fly(1, switch(PAIR, 0).pos),
+            (_, true) => cross(v(176.0, 0.0, 0.0)),
         }
     }
 
@@ -575,7 +609,8 @@ mod tests {
             for (n, at) in camps().into_iter().enumerate() {
                 let mut w = from_camp(who, n);
                 let room = level().floor_mut().room(at);
-                match run(&mut w, room + 1, 70, &format!("{who:?} 이정표 {n}")) {
+                // 보스를 이기는 데는 더 걸린다.
+                match run(&mut w, room + 1, if room == STAGE { 300 } else { 70 }, &format!("{who:?} 이정표 {n}")) {
                     Ok(spent) => println!("{who:?} 이정표 {n} ({room}번 방) {:.0}초 {:.0}m 추락 {} 기절 {}", spent[room].0, spent[room].1, w.falls, w.faints),
                     Err(why) => stuck.push(why),
                 }
@@ -750,19 +785,78 @@ mod tests {
         let put = |w: &mut World, i: usize, x: f32, y: f32, z: f32| w.players[i].as_mut().unwrap().pos = at(PENDULUM, x, y, z);
         let gate = |w: &World| w.level.gates.iter().find(|g| g.group == COG).unwrap().t;
         // 2P가 내려온 문을 다 열기 전에 떠나면 다시 막히지만, 동쪽에서는 디딤돌로 넘어올 수 있다.
-        put(&mut w, 0, 134.0, 5.1, -5.2);
-        put(&mut w, 1, 119.0, 0.5, 0.0);
+        put(&mut w, 0, 176.0, 5.1, -5.2);
+        put(&mut w, 1, 161.0, 0.5, 0.0);
         w.step(IDLE);
         for t in 1..90 {
-            let to = at(PENDULUM, 126.0, 0.0, -5.2);
+            let to = at(PENDULUM, 168.0, 0.0, -5.2);
             let stick = if t > 25 { walk(&w, 0, to) } else { Vec2::ZERO };
             w.step([Input { stick, jump: t > 2 && t != 32, ..Default::default() }, Input::default()]);
         }
-        assert!(w.players[0].as_ref().unwrap().pos.x < at(PENDULUM, 131.5, 0.0, 0.0).x, "{:?}", spots(&w));
+        assert!(w.players[0].as_ref().unwrap().pos.x < at(PENDULUM, 173.5, 0.0, 0.0).x, "{:?}", spots(&w));
         assert_eq!(gate(&w), 0.0);
-        put(&mut w, 1, 126.0, BALCONY + 0.5, -5.3);
+        put(&mut w, 1, 168.0, BALCONY + 0.5, -5.3);
         (0..240).for_each(|_| w.step(IDLE));
         assert_eq!(gate(&w), 1.0);
+    }
+
+    /// 분동을 밟지 않으면 큰 추는 건너편에 닿지 않고, 밟으면 양쪽 바닥에 닿을 듯 흔들린다. 타고 있는 동안에는 분동에서 내려와도 멎지 않는다.
+    #[test]
+    fn the_great_pendulum_crosses_only_when_it_is_pushed() {
+        let reach = |w: &mut World| {
+            let mut far = [f32::MAX, f32::MIN];
+            for _ in 0..600 {
+                w.step(IDLE);
+                let x = w.level.floor.as_ref().unwrap().movers[CAR].at(w.tick).x - SPANS[PENDULUM][0];
+                far = [far[0].min(x - CAR_HALF), far[1].max(x + CAR_HALF)];
+            }
+            far
+        };
+        let mut w = World::new(level());
+        (0..2).for_each(|i| w.join(i));
+        let put = |w: &mut World, i: usize, x: f32, z: f32| w.players[i].as_mut().unwrap().seat(at(PENDULUM, x, 0.5, z), Vec3::X);
+        put(&mut w, 0, 95.0, 0.0);
+        put(&mut w, 1, 95.0, 3.0);
+        let still = reach(&mut w);
+        assert!(still[0] > GAP[0] + 7.0 && still[1] < GAP[1] - 7.0, "{still:?}");
+        put(&mut w, 0, 93.0, -9.0);
+        let wide = reach(&mut w);
+        assert!((GAP[0]..GAP[0] + 1.0).contains(&wide[0]) && (GAP[1] - 1.0..GAP[1]).contains(&wide[1]), "{wide:?}");
+        let deck = w.level.floor.as_ref().unwrap().movers[CAR].at(w.tick) + Vec3::Y * 0.9;
+        put(&mut w, 0, 95.0, 0.0);
+        w.players[1].as_mut().unwrap().seat(deck, Vec3::X);
+        assert_eq!(reach(&mut w), wide);
+        assert_eq!(w.falls, 0);
+    }
+
+    /// 앞마당과 톱니 현관의 남쪽 길은 능력 없이도 끝까지 가고 큰길로 다시 만난다.
+    #[test]
+    fn southern_ways_meet_the_main_way_again() {
+        let yard = [[31.5, 1.6, 13.0], [35.5, 3.2, 16.5], [39.5, 4.8, 13.5], [43.2, 6.4, 16.5], [49.0, 7.5, 16.0], [60.0, 7.5, 0.0]];
+        let hall = [[14.0, 1.7, 19.8], [18.5, 3.4, 19.8], [24.0, 3.4, 19.8], [29.5, 3.4, 19.8], [35.0, 1.7, 19.8], [39.0, 0.0, 0.0]];
+        for (room, start, way) in [(YARD, [29.5, 0.0], &yard), (HALL, [11.0, 14.0], &hall)] {
+            for i in 0..2 {
+                let mut w = World::new(level());
+                w.join(i);
+                w.level.enemies.clear();
+                w.players[i].as_mut().unwrap().seat(at(room, start[0], 0.5, start[1]), Vec3::X);
+                for goal in way {
+                    let goal = at(room, goal[0], goal[1], goal[2]);
+                    let end = w.tick + 60 * 12;
+                    loop {
+                        let p = w.players[i].as_ref().unwrap();
+                        if (p.pos - goal).with_y(0.0).length() < 1.2 && p.ground.is_some() && p.stood > goal.y - 0.3 {
+                            break;
+                        }
+                        assert!(w.tick < end, "{i} {goal} {}", p.pos);
+                        let mut inputs = IDLE;
+                        inputs[i] = Bot::new(&w, i, p).go(goal.x, goal.y, goal.z);
+                        w.step(inputs);
+                    }
+                }
+                assert_eq!(w.falls, 0);
+            }
+        }
     }
 
     /// 고리를 걸지 못하면 갱의 첫 단보다 위로 오르지 못하고, 구슬은 그 단에 있다.

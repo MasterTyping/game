@@ -58,7 +58,7 @@ pub fn surround(out: &mut Vec<Instance>, level: &Level, room: Option<usize>) {
     if let Some((floor, ends)) = level.floor.as_ref().zip(ends).filter(|_| !hub) {
         turrets(out, &blocks, floor, ends);
     }
-    let lands = || blocks.iter().filter(|b| b.look == Look::Floor);
+    let lands = || blocks.iter().filter(|b| matches!(b.look, Look::Floor | Look::Stage));
     let low = lands().map(|b| b.center - reach(b)).fold(Vec3::INFINITY, Vec3::min);
     let high = lands().map(|b| b.center + reach(b)).fold(Vec3::NEG_INFINITY, Vec3::max);
     let [west_end, east_end] = ends.map_or([low.x, high.x], |[west, east]| [low.x.min(west), high.x.max(east)]);

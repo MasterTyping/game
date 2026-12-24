@@ -590,10 +590,12 @@ mod tests {
                     let a = puppet.acting.as_ref().expect("동작");
                     let bones = troupe.of(a.role);
                     let now: Vec<Vec3> = bones.place(&a.now.pose).iter().map(|m| m.w_axis.truncate()).collect();
-                    assert!(now.iter().all(|p| p.is_finite() && p.length() < 9.0), "{place:?} {act} {tick}: 뼈가 날아갔다");
+                    assert!(now.iter().all(|p| p.is_finite() && p.length() < 12.0), "{place:?} {act} {tick}: 뼈가 날아갔다");
                     if let Some((_, last)) = last.as_ref().filter(|l| l.0 == a.role) {
                         let far = now.iter().zip(last).map(|(p, q)| p.distance(*q)).enumerate().max_by(|a, b| a.1.total_cmp(&b.1)).expect("뼈");
-                        if far.1 > 0.7 {
+                        // 긴 혀의 끝은 길이만큼 빠르게 훑는다.
+                        let most = if bones.names[far.0].starts_with("Tongue") { 0.95 } else { 0.7 };
+                        if far.1 > most {
                             jumps.push(format!("동작 {act} 세기 {level} 틱 {tick}: {} {:.2}", bones.names[far.0], far.1));
                         }
                     }

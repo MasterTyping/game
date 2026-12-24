@@ -1,12 +1,17 @@
 //! 태엽 탑의 장식과 보스 째깍.
 
+pub mod face;
+pub mod sway;
+
 use glam::{Quat, Vec3};
 use sim::DT;
 use sim::boss::{Boss, Prop, PropKind, RING_WIDTH};
-use sim::castle::{Blade, DEPTH, Floor};
-use sim::clock::{BELFRY, BELT, BURST, DIAL, DRUM, FUSE, HALL, LASH, LASH_ARC, ORGEL, PENDULUM, REV, SHAFT, SLOPES, SPANS, STAGE, YARD, act, charge, licking, swing, tooth};
+use sim::arena::Stage;
+use sim::castle::{Blade, Floor};
+use sim::clock::{BELFRY, BELT, BURST, DIAL, DRUM, FUSE, GREAT, HALL, LASH, LASH_ARC, ORGEL, PENDULUM, REV, SHAFT, SLOPES, SPANS, STAGE, TRACK, YARD, act, charge, lane, licking, swing, tooth, waits};
+use sim::garden::hill::spot;
 use sim::level::{Block, Level, Look};
-use std::f32::consts::{FRAC_PI_2, TAU};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::dressing::gothic;
 use crate::models::{DARK, Rig, Theme, hex, random};
@@ -31,7 +36,7 @@ pub const THEME: Theme = Theme {
 };
 
 /// 벽시계: 방, 서쪽 끝에서 잰 자리, 지름, 초침이 도는 빠르기. 시계판 방에서는 벽 전체가 시계다.
-const FACES: [(usize, [f32; 3], f32, f32); 11] = [
+const FACES: [(usize, [f32; 3], f32, f32); 10] = [
     (YARD, [24.0, 15.2, -7.5], 9.0, 0.5),
     (YARD, [60.0, 17.5, -7.5], 4.0, 1.3),
     (HALL, [9.0, 7.0, -7.5], 4.6, 0.8),
@@ -40,9 +45,8 @@ const FACES: [(usize, [f32; 3], f32, f32); 11] = [
     (SHAFT, [40.0, 33.0, -4.5], 9.0, 0.4),
     (DIAL, [24.0, 15.0, -4.5], 29.0, 0.12),
     (PENDULUM, [6.0, 10.0, -6.5], 5.0, 0.8),
-    (PENDULUM, [101.0, 12.0, -6.5], 7.0, 0.5),
+    (PENDULUM, [143.0, 12.0, -6.5], 7.0, 0.5),
     (BELFRY, [15.0, 43.0, -7.5], 9.0, 0.6),
-    (STAGE, [13.0, 5.4, -6.5], 7.4, 1.0),
 ];
 
 /// 벽에 붙어 도는 톱니의 줄: 방, 처음과 끝의 x, 낮은 쪽과 높은 쪽의 y, 벽의 z, 사이.
@@ -55,22 +59,20 @@ const TRAINS: [(usize, [f32; 2], [f32; 2], f32, f32); 12] = [
     (SHAFT, [6.0, 50.0], [27.0, 37.0], -4.75, 6.6),
     (SHAFT, [12.0, 52.0], [52.5, 54.5], -4.75, 6.0),
     (PENDULUM, [14.0, 96.0], [15.0, 19.6], -6.75, 5.4),
-    (PENDULUM, [108.0, 154.0], [12.0, 18.0], -6.75, 5.6),
+    (PENDULUM, [150.0, 196.0], [12.0, 18.0], -6.75, 5.6),
     (BELT, [6.0, 116.0], [8.0, 11.0], -4.75, 7.4),
     (BELT, [12.0, 116.0], [19.5, 22.6], -4.75, 7.0),
     (BELT, [12.0, 116.0], [34.0, 41.0], -4.75, 6.6),
 ];
 
 /// 구덩이 밑에 누워 도는 톱니: 방, x와 z, 지름, 색.
-const DEEP_GEARS: [(usize, f32, f32, f32, u32); 8] = [
+const DEEP_GEARS: [(usize, f32, f32, f32, u32); 6] = [
     (HALL, 164.0, -1.5, 8.5, COPPER),
     (HALL, 172.4, 1.8, 8.5, BRASS),
     (PENDULUM, 72.6, 1.5, 8.5, BRASS),
     (PENDULUM, 80.6, -1.5, 8.5, COPPER),
     (PENDULUM, 86.6, 3.8, 4.4, IRON),
-    (PENDULUM, 123.5, -2.5, 5.0, BRASS),
-    (STAGE, 6.0, -9.0, 5.0, COPPER),
-    (STAGE, 20.0, -9.0, 5.0, BRASS),
+    (PENDULUM, 165.5, -2.5, 5.0, BRASS),
 ];
 
 /// 북쪽 벽에 기대선 괘종시계: 방, 바닥의 자리.
@@ -83,7 +85,7 @@ const CASES: [(usize, [f32; 3]); 11] = [
     (SHAFT, [9.0, 0.0, -4.2]),
     (PENDULUM, [4.0, 0.0, -6.2]),
     (PENDULUM, [64.0, 0.0, -6.2]),
-    (PENDULUM, [110.0, 0.0, -6.2]),
+    (PENDULUM, [152.0, 0.0, -6.2]),
     (BELT, [6.0, 0.0, -4.2]),
     (BELFRY, [270.0, 0.0, -7.2]),
 ];
@@ -175,12 +177,11 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
         (SHAFT, [0.0, 58.0], 0.0, 12.4, -5.0),
         (PENDULUM, [0.0, 20.0], 0.0, 20.8, -7.0),
         (PENDULUM, [48.0, 69.0], 0.0, 20.8, -7.0),
-        (PENDULUM, [89.0, 121.0], 0.0, 20.8, -7.0),
-        (PENDULUM, [126.0, 156.0], 0.0, 20.8, -7.0),
+        (PENDULUM, [139.0, 163.0], 0.0, 20.8, -7.0),
+        (PENDULUM, [168.0, 198.0], 0.0, 20.8, -7.0),
         (BELT, [0.0, 34.0], 0.0, 11.6, -5.0),
         (BELT, [42.0, 70.0], 0.0, 11.6, -5.0),
         (BELT, [90.0, 118.0], 0.0, 11.6, -5.0),
-        (STAGE, [0.0, 26.0], 0.0, 9.3, -7.0),
     ] {
         let (middle, long) = (SPANS[room][0] + (from + to) / 2.0, to - from - 1.0);
         rig.material = WOOD;
@@ -208,7 +209,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
         rig.part(Box, [x + 0.12, y + 2.7, z + 0.5], [0.26, 0.07, 0.04], DARK);
     }
     // 움직이는 발판이 다니는 길. 위에 선 사람을 꿰지 않게, 오르내리는 발판의 기둥은 옆에 세운다.
-    for m in &floor.movers {
+    for m in floor.movers.iter().filter(|m| m.arm.is_none()) {
         let aside = match m.to - m.from {
             d if d.y.abs() < 0.1 => Vec3::NEG_Y * 0.7,
             d if d.z.abs() < 0.1 => Vec3::NEG_Z * (level.blocks[m.block].half.z + 0.25),
@@ -234,10 +235,11 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     // 흔들리는 톱니를 매단 틀. 길 양쪽 끝에 다리를 세운다.
     for b in floor.blades.iter().filter(hung) {
         let pivot = b.from.midpoint(b.to) + Vec3::Y * PIVOT;
-        rig.turned(Cylinder, pivot, front, v(0.5, 15.6, 0.5), hex(IRON));
+        let broad = b.from.x > SPANS[BELFRY][0] + 40.0;
+        rig.turned(Cylinder, pivot, front, v(0.5, if broad { 29.6 } else { 15.6 }, 0.5), hex(IRON));
         rig.turned(Ball, pivot, Quat::IDENTITY, Vec3::splat(0.9), hex(BRASS));
-        if b.from.x > SPANS[BELFRY][0] + 40.0 {
-            for z in [-7.7, 7.7] {
+        if broad {
+            for z in [-14.7, 14.7] {
                 rig.turned(Cylinder, pivot.with_z(z) - Vec3::Y * PIVOT / 2.0, Quat::IDENTITY, v(0.6, PIVOT + 3.0, 0.6), hex(BRASS));
             }
         }
@@ -247,27 +249,22 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     orgel(&mut rig, level);
     belt(&mut rig, level);
     belfry(&mut rig);
-    // 째깍의 무대 바닥에 새긴 커다란 시계판
-    let middle = at(STAGE, [13.0, 0.0, 0.0]);
-    rig.turned(Cylinder, middle, Quat::IDENTITY, v(11.6, 0.05, 11.6), hex(0xf0cf95));
-    rig.turned(Ring, middle, Quat::IDENTITY, v(12.8, 0.6, 12.8), hex(BRASS));
-    for i in 0..12 {
-        let turn = Quat::from_rotation_y(i as f32 * TAU / 12.0);
-        let long = if i % 3 == 0 { 1.6 } else { 0.8 };
-        rig.turned(Box, middle + turn * v(4.3, 0.03, 0.0), turn, v(long, 0.05, 0.35), hex(COPPER));
-    }
+    face::decor(out, level);
+    sway::decor(out);
 }
 
 /// 벽 너머로 솟은 시계탑들. 높이 오른 곳에서 보인다.
 fn towers(rig: &mut Rig) {
     let front = Quat::from_rotation_x(FRAC_PI_2);
-    // 오르골 방에서는 화면이 북쪽으로도 돌아가므로 세우지 않는다.
-    let clear = |x: f32| !(SPANS[ORGEL][0] - 10.0..SPANS[ORGEL][1] + 10.0).contains(&x);
-    for (i, x) in (0..62).map(|i| (i, -2.0 + i as f32 * 23.0)).filter(|t| clear(t.1)) {
-        let (tall, z) = (17.0 + (i * 7 % 5) as f32 * 1.6, -17.0 - (i % 2) as f32 * 6.0);
+    // 오르골 방과 째깍의 무대에서는 화면이 북쪽으로도 돌아가므로 세우지 않는다.
+    let clear = |x: f32| x < SPANS[STAGE][0] - 10.0 && !(SPANS[ORGEL][0] - 10.0..SPANS[ORGEL][1] + 10.0).contains(&x);
+    // 넓은 방에서는 벽 뒤로 물러선다.
+    let far = |x: f32| x > SPANS[BELFRY][0] - 8.0 || (GREAT[0] - 8.0..GREAT[1] + 8.0).contains(&(x - SPANS[PENDULUM][0]));
+    for (i, x) in (0..64).map(|i| (i, -2.0 + i as f32 * 23.0)).filter(|t| clear(t.1)) {
+        let (tall, z) = (17.0 + (i * 7 % 5) as f32 * 1.6, -17.0 - (i % 2) as f32 * 6.0 - if far(x) { 10.0 } else { 0.0 });
         // 종탑의 비탈에서는 내려가는 길을 따라 낮아진다.
-        let slope = |x: f32| (48.0 - (x - 1064.0) * 0.22).clamp(0.0, 48.0);
-        let base = if x > 1010.0 && x < 1330.0 { slope(x) - 14.0 } else { 0.0 };
+        let slope = |x: f32| (48.0 - (x - SPANS[BELFRY][0] - 46.0) * 0.22).clamp(0.0, 48.0);
+        let base = if x > SPANS[BELFRY][0] - 8.0 && x < SPANS[BELFRY][1] + 16.0 { slope(x) - 14.0 } else { 0.0 };
         rig.material = BRICK;
         rig.part(Box, [x, base + tall / 2.0 - 30.0, z], [6.0, tall + 60.0, 6.0], if i % 2 == 0 { 0xb67a48 } else { 0xc48a54 });
         rig.material = PLAIN;
@@ -300,9 +297,9 @@ fn clutter(rig: &mut Rig) {
         (PENDULUM, [2.0, 0.0, 5.8]),
         (PENDULUM, [24.0, 12.0, -6.0]),
         (PENDULUM, [62.0, 0.0, 5.8]),
-        (PENDULUM, [94.0, 0.0, -6.0]),
-        (PENDULUM, [107.0, 0.0, 5.8]),
-        (PENDULUM, [151.0, 0.0, -5.8]),
+        (PENDULUM, [136.0, 0.0, -6.0]),
+        (PENDULUM, [149.0, 0.0, 5.8]),
+        (PENDULUM, [193.0, 0.0, -5.8]),
         (ORGEL, [3.0, 0.0, -3.0]),
         (ORGEL, [36.5, 0.0, 17.0]),
         (ORGEL, [30.0, 0.0, -17.5]),
@@ -313,8 +310,6 @@ fn clutter(rig: &mut Rig) {
         (BELFRY, [27.0, 0.0, 6.8]),
         (BELFRY, [44.0, 48.0, -6.6]),
         (BELFRY, [276.0, 0.0, 6.8]),
-        (STAGE, [1.6, 0.0, 6.2]),
-        (STAGE, [24.4, 0.0, 6.2]),
     ]
     .into_iter()
     .enumerate()
@@ -339,14 +334,13 @@ fn clutter(rig: &mut Rig) {
         (PENDULUM, [8.0, 18.0], 2.6, -7.0, 9.0),
         (PENDULUM, [22.0, 48.0], 14.6, -7.0, 8.0),
         (PENDULUM, [50.0, 68.0], 2.6, -7.0, 8.0),
-        (PENDULUM, [91.0, 120.0], 2.6, -7.0, 9.0),
-        (PENDULUM, [128.0, 154.0], 2.6, -7.0, 8.0),
+        (PENDULUM, [142.0, 162.0], 2.6, -7.0, 9.0),
+        (PENDULUM, [170.0, 196.0], 2.6, -7.0, 8.0),
         (BELT, [4.0, 116.0], 2.6, -5.0, 14.0),
         (BELT, [6.0, 112.0], 15.6, -5.0, 14.0),
         (BELT, [12.0, 116.0], 28.6, -5.0, 14.0),
         (BELFRY, [4.0, 28.0], 3.0, -8.0, 11.0),
         (BELFRY, [4.0, 28.0], 25.0, -8.0, 11.0),
-        (STAGE, [3.0, 24.0], 2.6, -7.0, 20.0),
     ] {
         for i in 0..=((to - from) / step) as u32 {
             let [x, y, z] = at(room, [from + i as f32 * step, base, wall]).to_array();
@@ -431,7 +425,7 @@ fn belfry(rig: &mut Rig) {
     for (from, to) in SLOPES.into_iter().map(|[a, b, _]| (a, b)) {
         let (from, to) = (at(BELFRY, [from.0, from.1, 0.0]), at(BELFRY, [to.0, to.1, 0.0]));
         let turn = Quat::from_rotation_arc(Vec3::X, (to - from).normalize());
-        for z in [-7.8, 7.8] {
+        for z in [-14.8, 14.8] {
             rig.turned(Cylinder, from.midpoint(to) + Vec3::new(0.0, 1.1, z), turn * Quat::from_rotation_z(FRAC_PI_2), Vec3::new(0.2, (to - from).length(), 0.2), hex(BRASS));
             for i in 0..=11 {
                 rig.turned(Cylinder, from.lerp(to, i as f32 / 11.0) + Vec3::new(0.0, 0.55, z), Quat::IDENTITY, Vec3::new(0.26, 1.1, 0.26), hex(IRON));
@@ -439,7 +433,7 @@ fn belfry(rig: &mut Rig) {
         }
         // 비탈에 가로지른 판자
         for i in 1..15 {
-            rig.turned(Box, from.lerp(to, i as f32 / 15.0) + Vec3::Y * 0.02, turn, Vec3::new(0.3, 0.06, 15.0), hex(OAK));
+            rig.turned(Box, from.lerp(to, i as f32 / 15.0) + Vec3::Y * 0.02, turn, Vec3::new(0.3, 0.06, 29.0), hex(OAK));
         }
     }
 }
@@ -481,12 +475,10 @@ fn bomb(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32) {
         let (long, wide) = (BURST.0 * BURST.1 as f32 * DT + RING_WIDTH, (BURST.2 + RING_WIDTH) * 2.0);
         for (x, z) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
             let turn = Quat::from_rotation_arc(Vec3::X, Vec3::new(x, 0.0, z));
-            // 무대 밖에는 긋지 않는다.
-            let long = if z == 0.0 { long } else { long.min(DEPTH - at.z * z) };
             for side in [-0.5, 0.5] {
-                rig.turned(Box, turn * Vec3::new(long / 2.0, 0.05 - at.y, side * wide), turn, Vec3::new(long, 0.04, 0.12), hex(WARN));
+                rig.turned(Box, turn * Vec3::new(long / 2.0, 0.05 - p.size, side * wide), turn, Vec3::new(long, 0.04, 0.12), hex(WARN));
             }
-            rig.turned(Box, turn * Vec3::new(long, 0.05 - at.y, 0.0), turn, Vec3::new(0.12, 0.04, wide), hex(WARN));
+            rig.turned(Box, turn * Vec3::new(long, 0.05 - p.size, 0.0), turn, Vec3::new(0.12, 0.04, wide), hex(WARN));
         }
         rig.rot = turn;
         rig.material = PLAIN;
@@ -499,7 +491,7 @@ fn bomb(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32) {
 fn plate(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32) {
     let rise = (p.ticks as f32 / 30.0).min(1.0);
     let held = p.down > 0;
-    let mut rig = Rig::new(out, at.with_y(if held { -0.06 } else { 0.06 } - (1.0 - rise) * 0.4), Quat::IDENTITY);
+    let mut rig = Rig::new(out, at + Vec3::Y * (if held { -0.16 } else { -0.04 } - (1.0 - rise) * 0.4), Quat::IDENTITY);
     rig.part(Cylinder, [0.0; 3], [3.6, 0.16, 3.6], IRON);
     rig.turned(Gear, Vec3::Y * 0.08, Quat::from_rotation_y(time * if held { 3.0 } else { 0.5 }) * Quat::from_rotation_x(FRAC_PI_2), Vec3::new(1.4, 1.4, 0.3), hex(BRASS));
     rig.part(Cylinder, [0.0, 0.12, 0.0], [1.9, 0.12, 1.9], if held { 0xffe9a8 } else { COPPER });
@@ -511,19 +503,19 @@ fn plate(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32) {
 
 /// 길을 따라 구르는 톱니. 구르기 전에는 제자리에서 돌며 지나갈 길을 비춘다.
 fn rolling(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32, middle: f32) {
-    let waiting = p.vel.x == 0.0;
-    let way = if waiting { (middle - at.x).signum() } else { p.vel.x.signum() };
-    let mut rig = Rig::new(out, at, Quat::IDENTITY);
+    let waiting = waits(p);
+    // 좁은 무대의 톱니는 구르기 전까지 쪽을 갖지 않는다.
+    let way = p.vel.normalize_or(Vec3::X * (middle - at.x).signum());
+    let mut rig = Rig::new(out, at, Quat::from_rotation_arc(Vec3::X, way));
     if waiting {
-        // 째깍과 도둑의 무대 모두 벽에서 벽까지 닿는 길이다.
-        let long = 24.0 * (p.ticks as f32 / REV as f32).min(1.0);
+        let long = if p.vel == Vec3::ZERO { 24.0 } else { TRACK } * (p.ticks as f32 / REV as f32).min(1.0);
         rig.material = GLOW;
         for side in [-0.75, 0.75] {
-            rig.part(Box, [way * long / 2.0, 0.05 - at.y, side], [long, 0.05, 0.14], 0xff7a4a);
+            rig.part(Box, [long / 2.0, 0.05 - p.size, side], [long, 0.05, 0.14], 0xff7a4a);
         }
         rig.material = PLAIN;
     }
-    let spin = Quat::from_rotation_z(if waiting { -way * time * 14.0 } else { -at.x / p.size });
+    let spin = Quat::from_rotation_z(if waiting { -time * 14.0 } else { -at.dot(way) / p.size });
     let grown = (p.ticks as f32 / 12.0).min(1.0);
     rig.turned(Gear, Vec3::ZERO, spin, Vec3::new(0.86, 0.86, 1.6) * grown, hex(COPPER));
     let front = spin * Quat::from_rotation_x(FRAC_PI_2);
@@ -532,53 +524,63 @@ fn rolling(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32, middle: f32) 
 }
 
 /// 째깍이 곧 할 일을 바닥에 알린다. 그은 자리가 맞는 자리다.
-pub fn omen(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
+pub fn omen(out: &mut Vec<Instance>, b: &Boss, stage: &Stage, at: Vec3, time: f32) {
     if b.hp <= 0.0 {
         return;
     }
     let mut rig = Rig { material: GLOW, ..Rig::new(out, Vec3::ZERO, Quat::IDENTITY) };
-    let (west, east) = (SPANS[STAGE][0], SPANS[STAGE][1]);
+    let ground = at - Vec3::Y * 1.35;
     if b.act == act::CHARGE && b.dazed == 0 {
         let (ready, left) = charge(b);
-        // 달릴 길. 알리는 동안 차오르고, 벽에 닿으면 금빛으로 알려 꾀어낸 것을 안다.
-        let end = (at.x + b.facing.x * left).clamp(west + 1.6, east - 1.6);
-        let crash = left > 0.0 && (end - at.x).abs() < left - 0.01;
-        let color = hex(if crash { 0xffd23a } else { WARN });
-        let (tip, middle) = (end + b.facing.x * b.radius, at.with_y(0.05));
+        // 달릴 길. 알리는 동안 차오르고, 기둥이나 턱에 닿으면 금빛으로 알려 꾀어낸 것을 안다.
         if ready > 0.0 && left > 0.0 {
-            let long = (tip - at.x).abs();
+            let (end, crash) = lane(b, stage, at);
+            let color = hex(if crash { 0xffd23a } else { WARN });
+            let long = (end - at).length() + b.radius;
+            (rig.at, rig.rot) = (ground, Quat::from_rotation_arc(Vec3::X, b.facing));
             for side in [-1.0, 1.0] {
-                rig.turned(Box, middle + Vec3::new(b.facing.x * long / 2.0, 0.0, side * b.radius), Quat::IDENTITY, Vec3::new(long, 0.05, 0.14), color);
+                rig.turned(Box, Vec3::new(long / 2.0, 0.0, side * b.radius), Quat::IDENTITY, Vec3::new(long, 0.05, 0.14), color);
             }
-            rig.turned(Box, middle + Vec3::X * b.facing.x * long, Quat::IDENTITY, Vec3::new(0.14, 0.05, b.radius * 2.0), color);
+            rig.turned(Box, Vec3::X * long, Quat::IDENTITY, Vec3::new(0.14, 0.05, b.radius * 2.0), color);
             // 앞으로 흐르는 화살
             for i in 0..(long / 1.4) as u32 {
                 let x = i as f32 * 1.4 + (time * 5.0).fract() * 1.4;
                 if x < long * ready {
                     for side in [-1.0, 1.0] {
-                        let turn = Quat::from_rotation_y(side * b.facing.x * 0.8);
-                        rig.turned(Box, middle + Vec3::new(b.facing.x * x, 0.0, side * 0.36), turn, Vec3::new(1.0, 0.04, 0.16), color);
+                        rig.turned(Box, Vec3::new(x, 0.0, side * 0.36), Quat::from_rotation_y(side * 0.8), Vec3::new(1.0, 0.04, 0.16), color);
                     }
                 }
             }
+            (rig.at, rig.rot) = (Vec3::ZERO, Quat::IDENTITY);
         }
+    }
+    if b.act == act::HOP && b.dazed == 0 && (act::LEAP..act::LAND).contains(&b.ticks) {
+        // 뛰어오른 뒤 내릴 자리
+        crate::fx::mark(rig.out, b.mark, b.radius * 2.0, (b.ticks - act::LEAP) as f32 / (act::LAND - act::LEAP) as f32);
     }
     if let Some((way, ready)) = licking(b).filter(|_| b.dazed == 0) {
         // 혀가 훑을 넓이의 끝을 도는 쪽으로 점점이 긋는다.
         let count = 24;
         for i in 0..=(count as f32 * ready.min(1.0)) as u32 {
             let turn = Quat::from_rotation_y(way * LASH_ARC * (i as f32 / count as f32 * 2.0 - 1.0));
-            let spot = at.with_y(0.05) + turn * b.facing * LASH;
-            if spot.z.abs() < DEPTH && spot.x > west && spot.x < east {
+            let spot = ground + turn * b.facing * LASH;
+            if stage.holds(spot, 0.0) {
                 rig.turned(Cylinder, spot, Quat::IDENTITY, Vec3::new(0.32, 0.05, 0.32), hex(WARN));
             }
         }
     }
     for (level, ticks) in b.over.iter().map(|l| (l.act, l.level, l.ticks)).chain([(b.act, b.level, b.ticks)]).filter(|l| l.0 == act::PENDULUM).map(|l| (l.1, l.2)) {
-        // 다음 물결이 나올 벽 밑을 가운데부터 채운다.
+        // 다음 물결이 나올 쪽의 테를 가운데부터 채운다.
         if let Some((side, ready)) = swing(level, ticks) {
-            let x = if side < 0.0 { west } else { east };
-            rig.turned(Box, Vec3::new(x, 0.06, 0.0), Quat::IDENTITY, Vec3::new(RING_WIDTH * 2.0, 0.05, DEPTH * 2.0 * ready), hex(WARN));
+            let west = if side < 0.0 { PI } else { 0.0 };
+            for i in -12..=12 {
+                let turn = i as f32 / 12.0;
+                if turn.abs() <= ready {
+                    let turn = west + turn * 1.2;
+                    let at = stage.center.unwrap_or_default() + spot(turn, face::EDGE);
+                    rig.turned(Box, at + Vec3::Y * 0.1, Quat::from_rotation_y(turn), Vec3::new(RING_WIDTH * 2.0, 0.12, 2.6), hex(WARN));
+                }
+            }
         }
     }
 }
@@ -607,18 +609,21 @@ mod tests {
     use super::*;
     use sim::castle::Place;
 
-    /// 벽에 부딪칠 줄만 금빛이고, 줄의 끝은 몸이 멈추는 벽 앞이다.
+    /// 기둥에 부딪칠 줄만 금빛이다.
     #[test]
-    fn a_lane_into_the_wall_turns_gold() {
-        for (x, gold) in [(13.0, false), (9.0, true)].map(|(x, gold)| (SPANS[STAGE][0] + x, gold)) {
-            let at = Vec3::new(x, 1.4, 0.0);
+    fn a_lane_into_a_pillar_turns_gold() {
+        let level = Level::of(Place::Clock);
+        let stage = &level.floor.as_ref().unwrap().stage;
+        let post = stage.posts[0].0;
+        for (back, gold) in [(8.0, true), (20.0, false)] {
+            let way = (post - stage.center.unwrap()).normalize();
+            let at = post - way * back + Vec3::Y * 1.4;
             let mut b = Boss::new(Place::Clock, at, 1.5, 100.0);
-            (b.act, b.ticks) = (act::CHARGE, 60);
+            (b.act, b.ticks, b.facing) = (act::CHARGE, 60, way);
             let mut out = vec![];
-            omen(&mut out, &b, at, 0.0);
+            omen(&mut out, &b, stage, at, 0.0);
             let color = hex(if gold { 0xffd23a } else { WARN });
-            assert!(!out.is_empty() && out.iter().all(|i| i.color.truncate() == color), "{x}");
-            assert!(out.iter().all(|i| i.model.w_axis.x >= SPANS[STAGE][0]), "{x}");
+            assert!(!out.is_empty() && out.iter().all(|i| i.color.truncate() == color), "{back}");
         }
     }
 }

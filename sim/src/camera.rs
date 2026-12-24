@@ -125,8 +125,8 @@ fn duel(place: Place) -> Shot {
     match place {
         // 넓은 언덕의 건너편과 굽은 길, 높이 나는 몸이 함께 보이게 물러선다.
         Place::Garden => Shot { back: 14.5, up: 8.0, ahead: 6.0, aim: 1.6, lens: 64.0, ..shot },
-        // 큰 몸이 뛰어오르고, 바닥의 고리와 시곗바늘을 넘어야 한다.
-        Place::Clock => Shot { up: 7.5, aim: 1.5, ..shot },
+        // 도는 고리와 길게 뻗는 바늘을 지도처럼 높은 데서 내려다본다.
+        Place::Clock => Shot { back: 14.0, up: 14.5, ahead: 4.5, aim: 0.0, lens: 58.0, ..shot },
         // 빛줄기와 바닥의 꽃이 어디로 뻗는지 내려다본다.
         Place::Crystal => Shot { up: 8.5, aim: 0.0, ..shot },
         // 나머지는 떠다닌다.

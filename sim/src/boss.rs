@@ -681,6 +681,9 @@ impl World {
             }
             broke = boss.dazed > dazed;
             push = arena.push;
+            if broke {
+                floor.stage.fell(boss.pos, boss.radius + 0.4);
+            }
             for (i, p) in active().filter(|(_, p)| p.pos.distance(boss.pos) < boss.radius + RADIUS) {
                 if p.dash > 0 && p.special == Special::Glide {
                     continue;
@@ -741,6 +744,7 @@ impl World {
             self.strike_boss(SMASH, None, at);
         }
         self.step_props();
+        self.carry_things();
         self.lure_shots();
     }
 
@@ -958,7 +962,8 @@ impl World {
         let mut struck = vec![];
         let blades: Vec<(Vec3, f32)> = floor.sharp(tick).collect();
         let mut crashed = vec![];
-        let pillars: Vec<(Vec3, f32)> = floor.props.iter().filter(|p| p.kind == PropKind::Pillar && p.flung.is_none()).map(|p| (p.pos, p.size)).collect();
+        let pillars = floor.props.iter().filter(|p| p.kind == PropKind::Pillar && p.flung.is_none()).map(|p| (p.pos, p.size));
+        let pillars: Vec<(Vec3, f32)> = pillars.chain(floor.stage.posts.iter().copied()).collect();
         for h in &mut floor.hazards {
             h.prev_pos = h.pos;
             h.pos += h.vel * DT;
@@ -1061,9 +1066,14 @@ pub(crate) fn fight(w: &World, i: usize, boss: &Boss) -> Option<Input> {
     if floor.stage.center.is_some() {
         // 땅의 끝이나 탑에 막히면 가던 쪽에 가까운 땅으로 돌아 나온다.
         let way = wish.normalize_or(ahead);
-        let clear = |at: Vec3| floor.stage.holds(p.pos + at * 2.5, 1.2);
+        let clear = |at: Vec3| {
+            // 뛰어오를 만한 턱도 땅으로 본다.
+            let next = p.pos + at * 2.5 + Vec3::Y * 1.4;
+            floor.stage.holds(next, 1.2) || floor.stage.inside(next, 1.2)
+        };
         let turns = [0.0, 0.7, -0.7, 1.4, -1.4, 2.1, -2.1, 2.8].map(|turn| Quat::from_rotation_y(turn) * way);
         wish = turns.into_iter().find(|&at| clear(at)).unwrap_or_else(|| flat(floor.stage.land(p.pos, 4.0) - p.pos).normalize_or(way)) * wish.length();
+        jump |= floor.stage.land(p.pos + wish.normalize_or_zero() * 1.6 + Vec3::Y * 1.4, 0.0).y > p.pos.y - RADIUS + 0.4;
     } else if p.pos.x < west + 2.5 && wish.x < 0.0 || p.pos.x > east - 2.5 && wish.x > 0.0 {
         wish = Vec3::new(-wish.x * 0.3, 0.0, if p.pos.z > 0.0 { -1.0 } else { 1.0 });
     }
