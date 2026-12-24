@@ -24,40 +24,41 @@ def unwrap(o, corner, side):
 
 kit.unwrap = unwrap
 
+# 해가 들지 않는 뜰이라 kit의 이끼보다 짙다.
+MOSS = (0x1C3026, 0x40602E, 0x7A8C46)
 STONE = paint("stone", 0x4C4660, 0x948A84, 0xE2D2B0, over=MOSS, amount=0.26)
 MARBLE = paint("stone", 0x5C5468, 0xB4A896, 0xECDDBE, over=MOSS, amount=0.18)
 ROCK = paint("stone", 0x464862, 0x878A90, 0xDAD5C2, over=MOSS, amount=0.46)
-IRON = paint("metal", 0x1E1C2C, 0x4A4654, 0xB79F7C)
+IRON = paint("metal", 0x15161E, 0x343843, 0x74767A)
 PANE = paint("glow", 0xE8862C, 0xFFC85A, 0xFFEFB0)
-IVY = paint("leaf", 0x1F4A30, 0x4C8C34, 0xB4CC50)
+IVY = paint("leaf", 0x16342A, 0x35632E, 0x86994A)
 STEM = paint("bark", 0x33261E, 0x6A4C30, 0xA88A58)
-BLADE = paint("leaf", 0x33662E, 0x78AC3A, 0xC6D45C)
-BARK = paint("bark", 0x33283A, 0x745640, 0xC49E6C, over=MOSS, amount=0.12)
-LOG = paint("bark", 0x33283A, 0x745640, 0xC49E6C, over=MOSS, amount=0.48)
-CORE = paint("wood", 0x5C3A2C, 0xB9824C, 0xEBC98A)
-WOOD = paint("wood", 0x432C38, 0x8E6040, 0xD6A565)
-GREY = paint("wood", 0x4A4254, 0x94806E, 0xD8C4A0, over=MOSS, amount=0.12)
-CREAM = paint("wood", 0x7C6C70, 0xD8C8A4, 0xE8E0C8, over=MOSS, amount=0.10)
-RUST = paint("metal", 0x33222C, 0x7A4C38, 0xD09058)
-TIN = paint("metal", 0x35454E, 0x6E8C8A, 0xD2DCC4)
-CLAY = paint("ceramic", 0x6A2E30, 0xBE6840, 0xEBA872)
-DUST = paint("ceramic", 0x6C4444, 0xBC8866, 0xE4C49C, over=MOSS, amount=0.18)
-GLAZE = paint("ceramic", 0x24465A, 0x3F8084, 0xB4D8B8)
+BLADE = paint("leaf", 0x24482A, 0x54802F, 0x9CAA52)
+BARK = paint("bark", 0x241E2A, 0x574538, 0x9A8260, over=MOSS, amount=0.20)
+LOG = paint("bark", 0x241E2A, 0x574538, 0x9A8260, over=MOSS, amount=0.48)
+CORE = paint("wood", 0x3E2A24, 0x7E5C40, 0xB89A70)
+WOOD = paint("wood", 0x2A1E24, 0x5C4032, 0x9A7650)
+GREY = paint("wood", 0x302C36, 0x625650, 0x9A8A74, over=MOSS, amount=0.16)
+RUST = paint("metal", 0x1E1A20, 0x46383A, 0x8A6A50)
+TIN = paint("metal", 0x263036, 0x4C5C60, 0x98A49C)
+CLAY = paint("ceramic", 0x34262A, 0x74503E, 0xAA8464, over=MOSS, amount=0.14)
+DUST = paint("ceramic", 0x3C343A, 0x7A6A5C, 0xAE9C80, over=MOSS, amount=0.18)
+GLAZE = paint("ceramic", 0x182C3A, 0x2C5458, 0x7A9C8C)
 SOIL = paint("bark", 0x2A1C22, 0x54382C, 0x8A6244)
 HEMP = paint("rope", 0x5A4030, 0xA8845A, 0xDCC494)
-SKEP = paint("rope", 0x6C4428, 0xC48C44, 0xE8CC84)
-OAK = paint("leaf", 0x1E4436, 0x4A7E34, 0xBCC050)
-SHRUB = paint("leaf", 0x1C4640, 0x3C7C48, 0xA4C45C)
-FERN = paint("leaf", 0x245030, 0x62A03C, 0xD0DC68)
-VINE = paint("leaf", 0x204A34, 0x4E9038, 0xBCD456)
-STRAW = paint("leaf", 0x947C42, 0xC8B460, 0xE8DEA0)
-WHITE = paint("petal", 0xA89CB8, 0xDCD4CC, 0xE8E4D8)
-YELLOW = paint("petal", 0xC87A24, 0xE4B43C, 0xE8D870)
-BLUE = paint("petal", 0x44489C, 0x6C84D0, 0xB4C8E4)
-ROSE = paint("petal", 0x9C3454, 0xD8707C, 0xE8B8B0)
-CAP = paint("ceramic", 0x6E2E28, 0xA85A34, 0xE0A860)
-TAN = paint("ceramic", 0x84543A, 0xC89458, 0xE8D0A0)
-SHELF = paint("ceramic", 0x6E4A3C, 0xC49060, 0xE6D0A0)
+SKEP = paint("rope", 0x3E2A1E, 0x86643A, 0xB89C64)
+OAK = paint("leaf", 0x12302C, 0x2E5630, 0x7F8C48)
+SHRUB = paint("leaf", 0x12302E, 0x2C5A38, 0x7A964C)
+FERN = paint("leaf", 0x1A3C2A, 0x44702F, 0x9CA654)
+VINE = paint("leaf", 0x16362C, 0x376A30, 0x8C9E4C)
+STRAW = paint("leaf", 0x5C4A2C, 0x947C46, 0xC0AC74)
+WHITE = paint("petal", 0x7E7690, 0xB8B0B0, 0xD6D0C4)
+YELLOW = paint("petal", 0x8A5424, 0xB8873A, 0xD0B468)
+BLUE = paint("petal", 0x30345E, 0x54628E, 0x92A2BA)
+ROSE = paint("petal", 0x501C34, 0x8E3C4E, 0xBC7E7C)
+CAP = paint("ceramic", 0x3C1E1E, 0x744030, 0xAA7A50)
+TAN = paint("ceramic", 0x5C3E2E, 0x8E6C4C, 0xBCA280)
+SHELF = paint("ceramic", 0x4A3630, 0x8C6A4C, 0xB89C78)
 STALK = paint("paper", 0x86706C, 0xCCB898, 0xE4DAC0)
 DARK = paint("cloth", 0x181420, 0x241C28, 0x3A2C34)
 
@@ -112,30 +113,30 @@ def ivy(m, path, every=0.07, size=0.085):
 
 
 def stone_lantern(m):
-    m.add(hexed([(0.36, -0.03), (0.36, 0.10), (0.33, 0.14), (0, 0.14)], bevel=0.022, wear=0.014), STONE, tilt=(0, 8, 0))
+    """묘지의 등. 여섯 면에 뾰족창을 내고 박공과 첨탑을 얹었다."""
+    m.add(hexed([(0.36, -0.03), (0.36, 0.10), (0.33, 0.14), (0, 0.14)], bevel=0.022, wear=0.014), STONE)
     m.add(hexed([(0.27, 0.10), (0.27, 0.19), (0.20, 0.25), (0, 0.25)], bevel=0.018, wear=0.010), STONE)
-    # 배가 살짝 들어간 기둥
-    m.add(hexed([(0.155, 0.22), (0.135, 0.38), (0.125, 0.56), (0.14, 0.72)], bevel=0.016, wear=0.010), STONE)
-    m.add(hoop(0.150, 0.06, 0.035, 18, 0.006), STONE, at=(0, 0.50, 0))
-    m.add(hexed([(0.14, 0.68), (0.27, 0.80), (0.29, 0.83), (0.29, 0.90), (0, 0.90)], bevel=0.016, wear=0.010), STONE, tilt=(0, -4, 0))
-    m.add(hexed([(0.155, 0.89), (0.155, 1.19)], bevel=0.0, wear=0.0), PANE)
+    m.add(hexed([(0.115, 0.22), (0.105, 0.72)], bevel=0.012, wear=0.008), STONE)
     for k in range(6):
         a = math.radians(30 + 60 * k)
-        m.add(box(0.062, 0.31, 0.062, 0.012, 0.006, 3, axis=1), STONE, at=(0.196 * math.sin(a), 0.885, 0.196 * math.cos(a)), tilt=(0, 30 + 60 * k, 0))
-        # 창살
-        b = math.radians(60 * k)
-        for shift in (-0.045, 0.045):
-            x, z = 0.172 * math.sin(b) + shift * math.cos(b), 0.172 * math.cos(b) - shift * math.sin(b)
-            m.add(box(0.014, 0.29, 0.014, 0.003, 0.0, 1, axis=1), IRON, at=(x, 0.895, z), tilt=(0, 60 * k, 0))
-        m.add(box(0.17, 0.014, 0.014, 0.003, 0.0), IRON, at=(0.174 * math.sin(b), 1.03, 0.174 * math.cos(b)), tilt=(0, 60 * k, 0))
-    m.add(hexed([(0.23, 1.17), (0.23, 1.22), (0.18, 1.24)], bevel=0.010, wear=0.006), STONE)
-    # 처마가 들린 지붕
-    roof = hexed([(0.20, 1.225), (0.40, 1.20), (0.415, 1.25), (0.30, 1.32), (0.20, 1.41), (0.12, 1.51), (0, 1.51)], bevel=0.016, wear=0.010)
-    for v in roof.verts:
-        far = math.hypot(v.co.x, v.co.z)
-        v.co.y += 0.55 * max(0, far - 0.36) * (0.6 + 0.4 * math.cos(6 * math.atan2(v.co.x, v.co.z) + math.pi))
-    m.add(roof, STONE, tilt=(0, 3, 0))
-    m.add(lathe([(0.10, 1.48), (0.105, 1.52), (0.06, 1.54), (0.075, 1.58), (0.085, 1.62), (0.06, 1.68), (0.012, 1.74), (0, 1.74)], 14, 0, 0.004), STONE)
+        m.add(lathe([(0.045, 0.23), (0.045, 0.29), (0.030, 0.33), (0.030, 0.64), (0.050, 0.72)], 8, 0, 0.003), STONE, at=(0.135 * math.sin(a), 0, 0.135 * math.cos(a)))
+    m.add(hexed([(0.14, 0.68), (0.27, 0.80), (0.29, 0.83), (0.29, 0.90), (0, 0.90)], bevel=0.016, wear=0.010), STONE)
+    m.add(hexed([(0.155, 0.89), (0.155, 1.24)], bevel=0.0, wear=0.0), PANE)
+    for k in range(6):
+        a, b = math.radians(30 + 60 * k), math.radians(60 * k)
+        x, z = math.sin(a), math.cos(a)
+        m.add(box(0.062, 0.36, 0.062, 0.012, 0.006, 3, axis=1), STONE, at=(0.205 * x, 0.885, 0.205 * z), tilt=(0, 30 + 60 * k, 0))
+        m.add(lathe([(0.030, 1.22), (0.036, 1.27), (0.014, 1.42), (0.026, 1.45), (0, 1.50)], 6, 0, 0.002), STONE, at=(0.235 * x, 0, 0.235 * z))
+        # 뾰족창의 쇠살과 그 위의 박공
+        place = Matrix.Rotation(b, 3, "Y")
+        put = lambda u, y, far: place @ Vector((u, y, far))
+        m.add(tube([put(-0.085, 1.02, 0.175), put(-0.07, 1.10, 0.175), put(0, 1.19, 0.175), put(0.07, 1.10, 0.175), put(0.085, 1.02, 0.175)], 0.010, 4, 2), IRON)
+        m.add(tube([put(0, 0.90, 0.172), put(0, 1.19, 0.172)], 0.007, 4, 1), IRON)
+        gable = [(-0.125, 1.19), (-0.125, 1.23), (0, 1.43), (0.125, 1.23), (0.125, 1.19), (0, 1.36)]
+        face = [put(u, y, far) for far in (0.16, 0.235) for u, y in gable]
+        m.add(worn(solid(face, [(0, 1, 2, 5), (5, 2, 3, 4), (6, 11, 8, 7), (11, 10, 9, 8)] + [(i, (i + 1) % 6, (i + 1) % 6 + 6, i + 6) for i in range(6)], 0.008, 1), 0.004), STONE)
+    m.add(hexed([(0.21, 1.22), (0.20, 1.27), (0.055, 1.80), (0, 1.80)], bevel=0.012, wear=0.008), STONE)
+    m.add(lathe([(0.05, 1.77), (0.085, 1.80), (0.04, 1.84), (0.085, 1.90), (0.055, 1.96), (0, 2.03)], 8, 0, 0.003), STONE)
     ivy(m, [(0.30, 0.02, 0.28), (0.20, 0.22, 0.24), (0.02, 0.33, 0.21), (-0.16, 0.46, 0.12), (-0.18, 0.60, -0.02), (-0.08, 0.72, -0.17), (0.14, 0.82, -0.27)])
     ivy(m, [(-0.36, 0.06, 0.20), (-0.27, 0.21, 0.13), (-0.16, 0.30, 0.13), (-0.04, 0.48, 0.19), (0.10, 0.64, 0.17), (0.17, 0.74, 0.19)], 0.06)
     for at, count in (((0.40, 0, 0.12), 7), ((-0.33, 0, 0.27), 8), ((-0.30, 0, -0.30), 6)):
@@ -207,34 +208,30 @@ def shelf(m, at, turn, size):
 
 
 def oak_tree(m):
-    trunk = tube([(0.0, -0.06, 0), (0.05, 0.55, 0.02), (-0.07, 1.15, 0.04), (0.06, 1.75, 0), (0.0, 2.45, -0.05)], [0.40, 0.24, 0.21, 0.21, 0.12], 16, 5)
+    # 비틀린 늙은 참나무. 줄기와 굵은 가지가 드러나고 잎은 층층이 납작하다.
+    trunk = tube([(0.0, -0.06, 0), (0.10, 0.45, 0.04), (-0.10, 0.95, 0.06), (0.07, 1.45, -0.02), (-0.05, 1.95, 0.0)], [0.44, 0.29, 0.25, 0.25, 0.20], 18, 6)
     for v in trunk.verts:
-        # 뿌리목으로 갈수록 골이 깊어진다.
+        # 줄기를 감아 오르는 골. 뿌리목으로 갈수록 깊다.
         a = math.atan2(v.co.z, v.co.x)
-        v.co += Vector((math.cos(a), 0, math.sin(a))) * math.sin(5 * a + v.co.y * 1.6) * (0.018 + 0.05 * max(0, 0.7 - v.co.y))
-    m.add(worn(trunk, 0.03, 4), BARK)
-    for turn, far in ((20, 0.62), (75, 0.58), (128, 0.6), (180, 0.75), (235, 0.45), (305, 0.45)):
+        v.co += Vector((math.cos(a), 0, math.sin(a))) * math.sin(5 * a + v.co.y * 3.4) * (0.035 + 0.06 * max(0, 0.7 - v.co.y))
+    m.add(worn(trunk, 0.035, 4), BARK)
+    for turn, far in ((20, 0.72), (75, 0.62), (128, 0.70), (180, 0.85), (235, 0.50), (305, 0.55)):
         x, z = math.cos(math.radians(turn)), math.sin(math.radians(turn))
-        m.add(tube([(x * 0.12, 0.42, z * 0.12), (x * 0.30, 0.15, z * 0.28), (x * far * 0.75, 0.05, z * far * 0.7), (x * far + 0.05, -0.05, z * far)], [0.12, 0.10, 0.03], 7, 4, 0.02), BARK)
-    ends = [(-1.12, 2.62, 0.08, 0.62), (-0.55, 3.18, -0.05, 0.70), (0.30, 3.42, 0.02, 0.74), (1.05, 2.88, -0.02, 0.66), (0.72, 2.32, 0.34, 0.44), (-0.62, 2.22, 0.36, 0.42), (0.10, 2.78, 0.30, 0.60)]
+        m.add(tube([(x * 0.12, 0.46, z * 0.12), (x * 0.34, 0.16, z * 0.32), (x * far * 0.75, 0.07, z * far * 0.7), (x * far + 0.05, -0.05, z * far)], [0.15, 0.12, 0.03], 7, 4, 0.03), BARK)
+    ends = [(-1.25, 2.38, 0.10, 0.56), (-0.72, 3.02, -0.05, 0.62), (0.18, 3.46, 0.02, 0.62), (1.02, 2.98, -0.02, 0.60), (1.34, 2.30, 0.16, 0.44), (-0.28, 2.62, 0.34, 0.44)]
     for x, y, z, r in ends:
-        m.add(tube([(0.0, 1.65 + random.uniform(0, 0.3), 0), (x * 0.35, 2.05 + (y - 2.2) * 0.3, z * 0.5), (x * 0.75, y - 0.25, z), (x, y, z)], [0.12, 0.08, 0.03], 7, 3, 0.012), BARK)
-        crown(m, (x, y, z), OAK, int(560 * r * r), (r, r * 0.72, r * 0.78), 0.23, 0.17, up=0.1)
-    # 마른 가지에 매단 새집
-    m.add(tube([(0.02, 1.52, 0.10), (0.30, 1.70, 0.22), (0.62, 1.68, 0.32), (0.80, 1.76, 0.30)], [0.06, 0.02], 6, 4, 0.008), BARK)
-    m.add(rope([(0.58, 1.70, 0.31), (0.58, 1.42, 0.31)], 0.012, 5, 2), HEMP)
-    m.add(box(0.20, 0.23, 0.18, 0.012, 0.005, 2, axis=1), CREAM, at=(0.58, 1.10, 0.31), tilt=(0, 12, 0))
-    for s in (-1, 1):
-        m.add(plank(0.20, 0.27, 0.025), WOOD, at=(0.58, 1.43, 0.31), tilt=(0, 0, -42 if s > 0 else 222))
-    m.add(lathe([(0.042, 0), (0.042, 0.012)], 12, 0, 0), DARK, at=(0.60, 1.24, 0.395), tilt=(90, 12, 0))
-    m.add(hoop(0.042, 0.02, 0.012, 12, 0), WOOD, at=(0.60, 1.24, 0.404), tilt=(90, 12, 0))
-    m.add(tube([(0.60, 1.165, 0.39), (0.615, 1.165, 0.47)], 0.010, 5, 1), WOOD)
+        low = 1.35 + random.uniform(0, 0.4)
+        m.add(tube([(0.0, low, 0), (x * 0.38, low + 0.42, z * 0.6 + 0.05), (x * 0.62, y - 0.52, z - 0.04), (x * 0.82, y - 0.30, z + 0.05), (x, y, z)], [0.17, 0.12, 0.09, 0.03], 8, 4, 0.02), BARK)
+        crown(m, (x, y, z), OAK, int(370 * r * r), (r * 1.12, r * 0.52, r * 0.80), 0.25, 0.18, up=0.1)
+    # 말라 죽은 가지
+    for path in ([(0.02, 1.42, 0.10), (0.34, 1.62, 0.24), (0.62, 1.58, 0.32), (0.90, 1.80, 0.30), (1.02, 1.74, 0.34)], [(-0.05, 1.18, 0.12), (-0.38, 1.40, 0.26), (-0.58, 1.68, 0.24), (-0.86, 1.70, 0.30)], [(0.62, 1.58, 0.32), (0.74, 1.44, 0.40), (0.92, 1.42, 0.42)]):
+        m.add(tube(path, [0.065, 0.012], 6, 4, 0.010), BARK)
     # 옹이구멍
-    m.add(lathe([(0.10, 0), (0.09, 0.02), (0, 0.02)], 12, 0, 0.004, squash=1.5), DARK, at=(-0.06, 1.02, 0.205), tilt=(88, -6, 0))
-    m.add(hoop(0.085, 0.06, 0.05, 14, 0.012), BARK, at=(-0.06, 1.02, 0.21), tilt=(88, -6, 0), size=(1, 1.5, 1))
-    for at, turn, size in (((0.18, 0.62, 0.14), 40, 0.12), ((0.21, 0.74, 0.12), 55, 0.09), ((0.15, 0.50, 0.20), 30, 0.08)):
+    m.add(lathe([(0.11, 0), (0.10, 0.02), (0, 0.02)], 12, 0, 0.004, squash=1.5), DARK, at=(-0.07, 0.95, 0.30), tilt=(88, -6, 0))
+    m.add(hoop(0.095, 0.07, 0.06, 14, 0.014), BARK, at=(-0.07, 0.95, 0.30), tilt=(88, -6, 0), size=(1, 1.5, 1))
+    for at, turn, size in (((0.24, 0.62, 0.16), 40, 0.12), ((0.26, 0.74, 0.14), 55, 0.09), ((0.21, 0.50, 0.22), 30, 0.08)):
         shelf(m, at, turn, size)
-    ivy(m, [(-0.34, 0.06, 0.22), (-0.25, 0.35, 0.18), (-0.06, 0.62, 0.27), (0.12, 0.86, 0.21), (0.16, 1.10, 0.12), (0.02, 1.36, 0.23), (-0.15, 1.6, 0.16)], 0.075, 0.12)
+    ivy(m, [(-0.38, 0.06, 0.26), (-0.28, 0.35, 0.24), (-0.10, 0.62, 0.34), (0.12, 0.86, 0.30), (0.18, 1.10, 0.22), (0.02, 1.36, 0.28), (-0.17, 1.6, 0.20)], 0.075, 0.12)
     for at, count in (((0.52, 0, 0.42), 8), ((-0.50, 0, 0.42), 9), ((0.1, 0, 0.62), 7)):
         grass(m, at, count, 0.26)
 
@@ -469,30 +466,36 @@ def hay_cart(m):
         grass(m, at, count, 0.28)
 
 
-def fluted(r0, r1, h, chip=0.10, flutes=11):
-    """골을 판 원기둥 토막. 위가 비스듬히 부서졌다."""
+def cluster(r0, r1, h, chip=0.10):
+    """가는 기둥 여덟을 묶은 고딕 기둥 토막. 위가 비스듬히 부서졌다."""
     rows = 9
     profile = [(r0 + (r1 - r0) * i / rows, h * i / rows) for i in range(rows + 1)]
-    bm = lathe(profile + [(r1 * 0.78, h * 1.0), (r1 * 0.5, h * 0.96), (0, h * 0.93)], flutes * 4, 0, 0.0)
+    bm = lathe(profile + [(r1 * 0.78, h * 1.0), (r1 * 0.5, h * 0.96), (0, h * 0.93)], 48, 0, 0.0)
     seed = random.uniform(0, 50)
     for v in bm.verts:
         a, r = math.atan2(v.co.z, v.co.x), math.hypot(v.co.x, v.co.z)
         if r > r1 * 0.85:
-            cut = 1 - 0.15 * (0.5 + 0.5 * math.cos(flutes * a))
+            cut = 0.72 + (0.36 if round(4 * a / math.pi) % 2 == 0 else 0.26) * abs(math.cos(4 * a)) ** 0.5
             v.co.x, v.co.z = v.co.x * cut, v.co.z * cut
         if v.co.y > h * 0.85:
             v.co.y += chip * (1.3 * math.cos(a - 0.8) * r / r1 + 1.1 * noise.noise((v.co.x * 5 + seed, v.co.z * 5, 0)))
-    return worn(bm, 0.012, 7)
+    return worn(bm, 0.010, 7)
 
 
 def broken_column(m):
     m.add(box(0.82, 0.16, 0.76, 0.03, 0.014, 4), MARBLE, tilt=(0, 4, 0))
-    m.add(lathe(rounded([(0.33, 0.15), (0.38, 0.19), (0.37, 0.25), (0.31, 0.28), (0.30, 0.31), (0.33, 0.34), (0.32, 0.38), (0.27, 0.41)], 3), 28, 0, 0.008), MARBLE)
-    m.add(fluted(0.27, 0.245, 1.18, 0.13), MARBLE, at=(0, 0.38, 0), tilt=(0, 15, 1.5))
-    # 굴러떨어진 토막과 기둥머리
-    m.add(fluted(0.245, 0.235, 0.52, 0.06), MARBLE, at=(0.50, 0.23, 0.22), tilt=(0, 0, -90))
-    m.add(hexed([(0.17, 0), (0.19, 0.06), (0.25, 0.12), (0.27, 0.20), (0.27, 0.27), (0, 0.27)], 4, 0.02, 0.012), MARBLE, at=(-0.56, 0.10, 0.20), tilt=(24, 35, 12))
-    m.add(hoop(0.18, 0.05, 0.05, 20, 0.006), MARBLE, at=(-0.55, 0.16, 0.22), tilt=(24, 35, 12))
+    m.add(hexed([(0.37, 0.15), (0.37, 0.24), (0.33, 0.30), (0.33, 0.36), (0.27, 0.42), (0, 0.42)], 8, 0.014, 0.008), MARBLE)
+    m.add(cluster(0.28, 0.26, 1.18, 0.13), MARBLE, at=(0, 0.38, 0), tilt=(0, 15, 1.5))
+    m.add(cluster(0.26, 0.25, 0.52, 0.06), MARBLE, at=(0.50, 0.23, 0.22), tilt=(0, 0, -90))
+    # 잎을 새긴 기둥머리와, 부러진 뾰족아치의 돌살
+    m.add(hexed([(0.17, 0), (0.19, 0.06), (0.22, 0.14), (0.29, 0.22), (0.30, 0.29), (0, 0.29)], 8, 0.014, 0.010), MARBLE, at=(-0.56, 0.10, 0.20), tilt=(24, 35, 12))
+    for k in range(8):
+        turn = Matrix.Rotation(math.radians(12), 3, "Z") @ Matrix.Rotation(math.radians(35), 3, "Y") @ Matrix.Rotation(math.radians(24), 3, "X")
+        a = math.tau * k / 8
+        way = turn @ Vector((math.cos(a), 0, math.sin(a)))
+        m.add(tube([Vector((-0.56, 0.10, 0.20)) + turn @ Vector((0.19 * math.cos(a), 0.06, 0.19 * math.sin(a))), Vector((-0.56, 0.10, 0.20)) + turn @ Vector((0.27 * math.cos(a), 0.17, 0.27 * math.sin(a))), Vector((-0.56, 0.10, 0.20)) + turn @ Vector((0.33 * math.cos(a), 0.23, 0.33 * math.sin(a)))], [0.03, 0.045, 0.03], 5, 2, 0.004), MARBLE)
+    m.add(tube([(-0.98, 0.04, 0.10), (-0.94, 0.42, 0.02), (-0.80, 0.74, -0.08), (-0.58, 0.98, -0.16)], [0.075, 0.07], 4, 4, 0.010), MARBLE)
+    m.add(tube([(-0.90, 0.50, 0.0), (-0.72, 0.46, -0.02), (-0.66, 0.60, -0.06), (-0.74, 0.72, -0.08)], [0.04, 0.035], 4, 3, 0.006), MARBLE)
     for at, size in (((0.38, 0, 0.52), 0.18), ((-0.18, 0, 0.50), 0.13), ((-0.80, 0, 0.35), 0.15), ((0.12, 0, 0.56), 0.09)):
         m.add(rock(size * 1.2, size * 0.8, size, 3, 9), MARBLE, at=at, tilt=(0, random.uniform(0, 360), 0))
     ivy(m, [(0.46, 0.05, 0.30), (0.34, 0.30, 0.28), (0.18, 0.55, 0.25), (-0.06, 0.74, 0.29), (-0.24, 0.96, 0.17), (-0.28, 1.18, -0.02), (-0.14, 1.42, -0.23)], 0.055, 0.12)
@@ -548,30 +551,32 @@ def toadstool_ring(m):
     m.add(rock(0.17, 0.11, 0.14, 3), ROCK, at=(0.02, 0, 0.05))
 
 
-def picket_fence(m):
+def iron_fence(m):
+    # 양 끝은 갓을 쓴 돌기둥, 사이는 창끝 달린 쇠살이다. 하나는 휘고 하나는 부러졌다.
     for x in (-0.80, 0.78):
-        m.add(box(0.11, 1.05, 0.11, 0.016, 0.010, 4, axis=1), CREAM, at=(x, -0.03, -0.04), tilt=(0, 6, 1.5 if x < 0 else -2))
-        m.add(hexed([(0.075, 1.0), (0.085, 1.04), (0.0, 1.13)], 4, 0.008, 0.003), WOOD, at=(x - 0.024 * (1 if x < 0 else -1.4), 0, -0.04), tilt=(0, 6, 0))
-    for y, lean in ((0.26, 0.8), (0.70, -1.2)):
-        m.add(plank(1.58, 0.045, 0.09, cuts=7), CREAM, at=(-0.79, y, -0.02), tilt=(0, 0, lean))
-    for k in range(8):
-        x, tall, wide = -0.62 + 0.175 * k, 0.90 + 0.05 * math.sin(k * 1.9), 0.115
-        if k == 5:
-            # 부러진 널
-            top = [(-wide / 2, 0.50), (-0.02, 0.62), (0.01, 0.54), (wide / 2, 0.60)]
-        else:
-            top = [(-wide / 2, tall - 0.10), (0, tall), (wide / 2, tall - 0.10)]
-        edge = [(-wide / 2, 0.02), (wide / 2, 0.02), *top[::-1]]
-        n = len(edge)
-        bm = solid([(a, b, z) for z in (0, 0.028) for a, b in edge], [tuple(range(n)), tuple(range(n, 2 * n)), *[(i, (i + 1) % n, (i + 1) % n + n, i + n) for i in range(n)]], 0.007)
-        m.add(worn(grained(bm, 1), 0.006), CREAM, at=(x, 0, 0.028), tilt=(random.uniform(-2, 2), 0, random.uniform(-3.5, 3.5)))
-        m.add(rivets([(x, y, 0.058) for y in (0.31, 0.72 if k != 5 else 0.45)], 0.013), RUST)
-    # 떨어져 기댄 널 조각
-    m.add(plank(0.42, 0.11, 0.026), CREAM, at=(0.12, 0.01, 0.22), tilt=(0, 24, 3))
-    ivy(m, [(-0.70, 0.02, 0.12), (-0.62, 0.32, 0.10), (-0.42, 0.58, 0.10), (-0.20, 0.70, 0.11), (0.02, 0.86, 0.09), (0.26, 0.78, 0.11), (0.44, 0.60, 0.12)], 0.05, 0.13)
-    ivy(m, [(-0.74, 0.02, 0.10), (-0.80, 0.42, 0.06), (-0.70, 0.74, 0.08), (-0.52, 0.95, 0.07), (-0.34, 0.98, 0.10)], 0.055, 0.13)
-    crown(m, (-0.58, 0.82, 0.05), IVY, 34, (0.26, 0.18, 0.13), 0.16, 0.13)
-    for x, y, z in ((-0.62, 0.92, 0.20), (-0.44, 0.76, 0.19), (-0.76, 0.72, 0.18), (-0.16, 0.74, 0.17), (0.14, 0.86, 0.16), (-0.52, 0.52, 0.17), (0.38, 0.68, 0.17)):
+        m.add(box(0.24, 0.12, 0.24, 0.016, 0.008, 2), STONE, at=(x, -0.02, -0.02))
+        m.add(box(0.18, 0.82, 0.18, 0.018, 0.010, 4, axis=1), STONE, at=(x, 0.08, -0.02), tilt=(0, 0, 1.5 if x < 0 else -2))
+        m.add(hexed([(0.13, 0.88), (0.13, 0.93), (0.03, 1.05), (0, 1.05)], 4, 0.010, 0.004), STONE, at=(x, 0, -0.02))
+        m.add(lathe([(0.03, 1.03), (0.065, 1.08), (0.055, 1.13), (0, 1.18)], 8, 0, 0.002), STONE, at=(x, 0, -0.02))
+    for y in (0.20, 0.72):
+        m.add(box(1.42, 0.035, 0.03, 0.006, 0.002, 4), IRON, at=(-0.01, y, 0))
+    for k in range(9):
+        x, tall = -0.62 + 0.152 * k, 0.88 + 0.05 * (k % 2)
+        if k == 6:
+            tall = 0.50
+        lean = (0, 0, -9) if k == 3 else (0, 0, 0)
+        m.add(lathe([(0.013, 0.04), (0.013, tall - 0.13)], 6, 0, 0.001), IRON, at=(x, 0, 0), tilt=lean)
+        if k != 6:
+            top = Matrix.Rotation(math.radians(lean[2]), 3, "Z") @ Vector((0, tall - 0.14, 0))
+            m.add(lathe([(0.013, 0), (0.034, 0.035), (0.026, 0.06), (0, 0.15)], 4, 0, 0), IRON, at=Vector((x, 0, 0)) + top, tilt=lean)
+    for k in range(4):
+        x = -0.47 + 0.304 * k
+        m.add(tube([(x - 0.07, 0.74, 0.01), (x - 0.045, 0.60, 0.01), (x, 0.53, 0.01), (x + 0.045, 0.60, 0.01), (x + 0.07, 0.74, 0.01)], 0.010, 4, 2), IRON)
+        m.add(hoop(0.035, 0.016, 0.012, 10, 0), IRON, at=(x, 0.63, 0.01), tilt=(90, 0, 0))
+    ivy(m, [(-0.70, 0.02, 0.14), (-0.62, 0.32, 0.10), (-0.42, 0.58, 0.07), (-0.20, 0.70, 0.07), (0.02, 0.78, 0.06), (0.26, 0.74, 0.07), (0.44, 0.60, 0.07)], 0.05, 0.13)
+    ivy(m, [(-0.74, 0.02, 0.15), (-0.80, 0.42, 0.12), (-0.70, 0.74, 0.12), (-0.52, 0.80, 0.07), (-0.34, 0.76, 0.08)], 0.055, 0.13)
+    crown(m, (-0.60, 0.74, 0.03), IVY, 30, (0.22, 0.16, 0.12), 0.15, 0.13)
+    for x, y, z in ((-0.62, 0.86, 0.16), (-0.44, 0.72, 0.15), (-0.76, 0.62, 0.18), (0.14, 0.78, 0.12)):
         bloom(m, (x, y, z), ROSE, 0.15, 6, (66, random.uniform(-30, 30), 0))
         bloom(m, (x, y, z + 0.012), ROSE, 0.09, 5, (70, random.uniform(-30, 30), 0))
     for k in range(8):
@@ -633,10 +638,10 @@ ATLASES = [
     ["OakTree", "HayCart", "VineCurtain", "BeeHive"],
     ["Shrub", "FernClump", "GrassTuft", "Wildflowers"],
     ["StoneLantern", "Boulder", "BrokenColumn", "MossyLog"],
-    ["ClayPots", "Barrels", "ToadstoolRing", "PicketFence"],
+    ["ClayPots", "Barrels", "ToadstoolRing", "IronFence"],
 ]
 
 build({
     "OakTree": oak_tree, "Shrub": shrub, "FernClump": fern_clump, "GrassTuft": grass_tuft, "Wildflowers": wildflowers, "Boulder": thrifty(boulder, 0.6), "MossyLog": mossy_log, "StoneLantern": thrifty(stone_lantern, 0.6),
-    "ClayPots": thrifty(clay_pots, 0.6), "Barrels": thrifty(barrels, 0.6), "HayCart": thrifty(hay_cart, 0.55), "BrokenColumn": thrifty(broken_column, 0.6), "VineCurtain": vine_curtain, "ToadstoolRing": thrifty(toadstool_ring, 0.5), "PicketFence": thrifty(picket_fence, 0.6), "BeeHive": thrifty(bee_hive, 0.5),
+    "ClayPots": thrifty(clay_pots, 0.6), "Barrels": thrifty(barrels, 0.6), "HayCart": thrifty(hay_cart, 0.55), "BrokenColumn": thrifty(broken_column, 0.6), "VineCurtain": vine_curtain, "ToadstoolRing": thrifty(toadstool_ring, 0.5), "IronFence": thrifty(iron_fence, 0.6), "BeeHive": thrifty(bee_hive, 0.5),
 }, ATLASES, hanging={"VineCurtain"})

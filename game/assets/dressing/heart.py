@@ -1,47 +1,45 @@
-"""성의 심장 층의 소품 16종. 구름 도둑이 훔쳐 모은 것들이다. 만드는 법과 실행하는 법은 kit.py의 머리말에 있다."""
+"""성의 심장 층의 소품 16종. 무너진 옥좌의 성에 남은 것과, 구름 도둑이 훔쳐 모은 것들이다. 만드는 법과 실행하는 법은 kit.py의 머리말에 있다."""
 
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
+sys.path.insert(0, str(Path(__file__).parents[1]))
 from kit import *
+from gothic import arc, arch, foils, peak
 
-DUST = (0x4A4278, 0x8E88BE, 0xD8D4EC)
+DUST = (0x3C3848, 0x7A7484, 0xAEA8AC)
 
-GOLD = paint("metal", 0x4A2038, 0xB87A28, 0xF4D680)
-BRASS = paint("metal", 0x33203C, 0x86602E, 0xD8B468)
-STEEL = paint("metal", 0x262648, 0x6C7498, 0xD0D6E0)
-STONE = paint("stone", 0x4A4076, 0x8379AC, 0xC8BCD6, over=DUST, amount=0.10)
-MARBLE = paint("stone", 0x786EA0, 0xB4A9C4, 0xECE0D4)
-WOOD = paint("wood", 0x2A1530, 0x74402E, 0xC48A4C)
-LUTE = paint("wood", 0x5A2A24, 0xB8713A, 0xF0C078)
-PLUM = paint("cloth", 0x2C0C3C, 0x86204E, 0xDC6A78)
-NIGHT = paint("cloth", 0x18164A, 0x35419C, 0x86A6E4)
-VIOLET = paint("cloth", 0x26124E, 0x6A3AA0, 0xBE8CDC)
+GOLD = paint("metal", 0x24161C, 0x7C5C2E, 0xC6A262)
+BRASS = paint("metal", 0x1E1620, 0x5E4A2E, 0xA88C58)
+STEEL = paint("metal", 0x14161E, 0x3E4654, 0x8E98A6)
+STONE = paint("stone", 0x383248, 0x7C7486, 0xBAB0AC, over=DUST, amount=0.07)
+MARBLE = paint("stone", 0x4C465C, 0x9A92A0, 0xD2C8BE, over=DUST, amount=0.05)
+WOOD = paint("wood", 0x1A1016, 0x4E3222, 0x94704A)
+PLUM = paint("cloth", 0x1C0A20, 0x5A2038, 0x9C5058)
+NIGHT = paint("cloth", 0x0E1026, 0x263052, 0x5C6C90)
+VIOLET = paint("cloth", 0x181028, 0x44305E, 0x82689A)
 # 붉은 위험 표시와 헷갈리지 않게 바닥에 까는 것은 남보라다.
-INDIGO = paint("cloth", 0x1C0E48, 0x4A2C8C, 0x9470C8)
-TEAL = paint("cloth", 0x0E2A48, 0x227884, 0x7ED0BC)
-LINEN = paint("cloth", 0x6A5280, 0xC8AE98, 0xF2E4C4)
-FRINGE = paint("rope", 0x5C2C38, 0xC08830, 0xF4DC90)
-LACE = paint("cloth", 0x6A3038, 0xCC9438, 0xF6DE94)
-WAX = paint("ceramic", 0x86607C, 0xE0C8A8, 0xF6EACC)
-PAGE = paint("paper", 0x7A5C74, 0xD2B88E, 0xF0E2BE)
+INDIGO = paint("cloth", 0x100A1E, 0x2A1E3C, 0x54426A)
+TEAL = paint("cloth", 0x0E1C26, 0x2C5058, 0x74968C)
+LINEN = paint("cloth", 0x4A4048, 0x988872, 0xCEBE9C)
+FRINGE = paint("rope", 0x3A2424, 0x86663A, 0xC0A468)
+LACE = paint("cloth", 0x3C2824, 0x866838, 0xC0A464)
+WAX = paint("ceramic", 0x6A5458, 0xC4AE8A, 0xE4D8B8)
+PAGE = paint("paper", 0x54443E, 0xAE986E, 0xD8C8A0)
 FLAME = paint("glow", 0xF08A30, 0xFFD060, 0xFFF2BC)
-MOON = paint("glow", 0x6C84D8, 0xA8C4F2, 0xE6F0F8)
-SHEEN = paint("glow", 0x9CB8EE, 0xBCD2F6, 0xDCE8F8)
-MINT = paint("glow", 0x2E9C98, 0x74DCC0, 0xDCF8E0)
+MOON = paint("glow", 0x5A7090, 0x90A8BC, 0xCCD8DC)
+SHEEN = paint("glow", 0x7C94AA, 0x9CB2C0, 0xC0CED2)
+MINT = paint("glow", 0x2A7C78, 0x5CB4A0, 0xB8E0C8)
 EMBER = paint("glow", 0xC83420, 0xF88030, 0xFFDC78)
 WATER = paint("glow", 0x2450C0, 0x4C98EC, 0xC0E8F8)
 SPROUT = paint("leaf", 0x246040, 0x68B040, 0xD0E070)
-CHINA = paint("ceramic", 0x141848, 0x2C489C, 0x86B4E8)
-PORCELAIN = paint("ceramic", 0x6A5C90, 0xCCBCC8, 0xF4EADC)
-RUBY = paint("glass", 0x4C0C30, 0xB02048, 0xF48C90)
-JADE = paint("glass", 0x103C48, 0x2A9080, 0xA0ECC8)
-CLOUD = paint("petal", 0x4C4490, 0x7E74BC, 0xB6AEDC)
-ROCK = paint("stone", 0x2C2450, 0x6E609C, 0xBEB0DC, over=DUST, amount=0.34)
-FUR = paint("cloth", 0x40243C, 0x9C6444, 0xDCAA74)
-FEATHER = paint("leaf", 0x143C50, 0x1E8C80, 0xA8D060)
-PLUME = paint("petal", 0x4A0C34, 0xB42446, 0xF08A74)
+CHINA = paint("metal", 0x10181E, 0x2E4648, 0x7C9A8C)
+RUBY = paint("glass", 0x3A0A1E, 0x8C1E38, 0xD87078)
+CLAY = paint("stone", 0x2E1C20, 0x7A4630, 0xBC8058, over=DUST, amount=0.22)
+ROCK = paint("stone", 0x1E2432, 0x4C586A, 0x98A4B2, over=DUST, amount=0.20)
+WITHERED = paint("leaf", 0x2A2420, 0x66583A, 0xA2946A)
+MIRROR = paint("glow", 0x1C2638, 0x46607A, 0x8CA4B4)
 INK = paint("cloth", 0x0C0818, 0x1A1430, 0x3A3058)
 
 
@@ -72,14 +70,14 @@ def prism(outline, thick, bevel=0.01):
     return grained(solid(points, [tuple(range(n)), tuple(range(n, 2 * n)), *((k, (k + 1) % n, n + (k + 1) % n, n + k) for k in range(n))], bevel, 1))
 
 
-def star(r, thick=0.03, inner=0.46):
-    return prism([((r if k % 2 == 0 else r * inner) * math.sin(math.pi * k / 5), (r if k % 2 == 0 else r * inner) * math.cos(math.pi * k / 5)) for k in range(10)], thick, thick * 0.3)
+def foil(r, thick=0.02, count=4):
+    """네 잎이나 세 잎 모양의 판."""
+    return prism(foils(0, 0, r, count, 0.46 if count == 4 else 0.52, 3, 45 if count == 4 else 90), thick, 0)
 
 
-def crescent(r, thick=0.04):
-    big = [(r * math.cos(a), r * math.sin(a)) for a in (math.radians(50 + 260 * k / 14) for k in range(15))]
-    dent = [(r * 0.34 + r * 0.80 * math.cos(a), r * 0.80 * math.sin(a)) for a in (math.radians(292 - 224 * k / 12) for k in range(1, 12))]
-    return prism(big + dent, thick, thick * 0.25)
+def lancet(half, foot, spring, thick, steps=5):
+    """뾰족아치 모양의 판."""
+    return prism(arch(half, foot, spring, half * 1.5, steps), thick, 0.004)
 
 
 def ball(rx, ry, rz, detail=2, wear=0.0):
@@ -315,72 +313,56 @@ def velvet_drape(m):
         for n in range(1, 12):
             p = rings[-1][n]
             m.add(lathe([(0.017, -0.075), (0.010, 0)], 5, 0, 0), LACE, at=(p[0], p[1], p[2] + 0.004))
-        m.add(star(0.075, 0.02), GOLD, at=(x, -0.27, 0.262), tilt=(-8, 0, random.uniform(-10, 10)))
+        m.add(foil(0.080, 0.02), GOLD, at=(x, -0.27, 0.262), tilt=(-8, 0, 0))
 
 
 # ---- 기사의 흉상
 
 def knight_bust(m):
-    m.add(box(0.62, 0.10, 0.62, 0.02, 0.006, 3), STONE)
-    m.add(lathe([(0.27, 0.10), (0.28, 0.14), (0.23, 0.18), (0.21, 0.21)], 24, 0, 0.004), STONE)
-    m.add(fluted([(0.205, 0.20), (0.195, 0.45), (0.185, 0.78)], 11, 0.12), STONE)
-    m.add(lathe([(0.19, 0.76), (0.24, 0.80), (0.25, 0.84), (0.21, 0.86)], 24, 0, 0.004), GOLD)
-    m.add(box(0.54, 0.09, 0.50, 0.018, 0.006, 3), STONE, at=(0, 0.86, 0))
-    m.add(prism([(-0.13, 0.40), (0.13, 0.40), (0.13, 0.56), (0, 0.63), (-0.13, 0.56)], 0.03, 0.008), GOLD, at=(0, 0, 0.205), tilt=(-1, 0, 0))
-    m.add(crescent(0.055, 0.02), MOON, at=(0.01, 0.50, 0.228), tilt=(0, 0, 20))
-    # 받침, 가슴, 목가리개
-    m.add(lathe([(0.15, 0.95), (0.13, 0.98), (0.07, 1.02), (0.09, 1.06)], 16, 0, 0.003), GOLD)
-    chest = ball(0.27, 0.24, 0.175, 4)
+    # 여덟 모 받침. 면마다 뾰족한 벽감을 팠다.
+    m.add(box(0.66, 0.12, 0.66, 0.025, 0.010, 3), STONE)
+    m.add(hexed([(0.29, 0.12), (0.29, 0.16), (0.24, 0.22), (0.225, 0.28), (0.225, 0.70), (0.25, 0.76), (0.30, 0.82), (0.30, 0.88)], 8, 0.012, 0.004), STONE)
+    for k in range(8):
+        a = k * 45
+        m.add(lancet(0.062, 0.33, 0.55, 0.012), INK, at=(0.226 * math.sin(math.radians(a)), 0, 0.226 * math.cos(math.radians(a))), tilt=(0, a, 0))
+        frame = [(x, y, 0) for x, y in arch(0.068, 0.32, 0.55, 0.102, 4)]
+        m.add(tube(frame, 0.012, 5, 1), STONE, at=(0.232 * math.sin(math.radians(a)), 0, 0.232 * math.cos(math.radians(a))), tilt=(0, a, 0))
+    m.add(lathe([(0.17, 0.88), (0.15, 0.95), (0.08, 1.00), (0.10, 1.06)], 16, 0, 0.004), STONE)
+    # 돌로 새긴 가슴. 비바람에 닳았다.
+    chest = ball(0.27, 0.24, 0.175, 4, 0.006)
     for v in chest.verts:
-        # 가운데가 선 가슴판, 아래는 V자로 자른 듯 좁아진다.
         v.co.z += max(0, v.co.z) * 0.35 * max(0, 1 - abs(v.co.x) * 6)
         if v.co.y < 0:
             v.co.x *= 1 + v.co.y * 1.7
-    m.add(chest, STEEL, at=(0, 1.22, 0))
-    m.add(tube([(-0.20, 1.31, 0.13), (-0.11, 1.17, 0.185), (0, 1.08, 0.20), (0.11, 1.17, 0.185), (0.20, 1.31, 0.13)], 0.014, 6, 5), GOLD)
+    m.add(chest, MARBLE, at=(0, 1.22, 0))
     for k, r in enumerate((0.155, 0.135, 0.118)):
-        m.add(hoop(r, 0.055, 0.018, 24, 0.002), STEEL if k % 2 == 0 else GOLD, at=(0, 1.385 + k * 0.042, 0))
-    for side in (-1, 1):
-        for k in range(3):
-            plate = ball(0.150 - k * 0.012, 0.115, 0.150 - k * 0.008, 3)
-            bmesh.ops.delete(plate, geom=[f for f in plate.faces if f.calc_center_median().y < -0.02], context="FACES")
-            m.add(plate, STEEL, at=(side * (0.285 + k * 0.035), 1.29 - k * 0.055, 0), tilt=(0, 0, -side * (24 + k * 16)))
-        m.add(hoop(0.128, 0.018, 0.012, 20, 0), GOLD, at=(side * 0.37, 1.175, 0), tilt=(0, 0, -side * 56))
-        m.add(rivets([(side * 0.30, 1.40, 0.055), (side * 0.36, 1.36, 0.06)], 0.014, (side * 0.4, 0.8, 0.4)), GOLD)
-    # 투구. 앞으로 뾰족한 면갑
-    m.add(lathe(rounded([(0.115, 1.49), (0.135, 1.54), (0.150, 1.64), (0.150, 1.75), (0.105, 1.85), (0.001, 1.885)], 3), 26, 0, 0.001), STEEL)
+        m.add(hoop(r, 0.055, 0.018, 24, 0.003), MARBLE, at=(0, 1.385 + k * 0.042, 0))
+    for k in range(3):
+        plate = ball(0.150 - k * 0.012, 0.115, 0.150 - k * 0.008, 3)
+        bmesh.ops.delete(plate, geom=[f for f in plate.faces if f.calc_center_median().y < -0.02], context="FACES")
+        m.add(plate, MARBLE, at=(-0.285 - k * 0.035, 1.29 - k * 0.055, 0), tilt=(0, 0, 24 + k * 16))
+    # 떨어져 나간 오른쪽 어깨
+    m.add(rock(0.17, 0.20, 0.22, 3, 9, 0.16, 0), MARBLE, at=(0.22, 1.18, 0), tilt=(0, 20, -20))
+    m.add(lathe(rounded([(0.115, 1.49), (0.135, 1.54), (0.150, 1.64), (0.150, 1.75), (0.105, 1.85), (0.001, 1.885)], 3), 26, 0, 0.003), MARBLE)
     visor = lathe(rounded([(0.110, 1.475), (0.142, 1.53), (0.168, 1.60), (0.166, 1.655)], 3), 48, 0, 0)
     bmesh.ops.delete(visor, geom=[f for f in visor.faces if f.calc_center_median().z < -0.01 or len(f.verts) > 4], context="FACES")
     for v in visor.verts:
         # 콧날이 선다.
         v.co.z *= 1 + 0.42 * max(0, 1 - abs(v.co.x) * 6.5) * max(0, 1 - abs(v.co.y - 1.60) * 5.5)
-    m.add(visor, STEEL)
-    # 눈 틈 위의 이마띠와 콧날, 뺨의 숨구멍
-    m.add(put(hoop(0.150, 0.060, 0.016, 30, 0.001)), GOLD, at=(0, 1.745, 0))
-    m.add(put(hoop(0.152, 0.042, 0.008, 30, 0)), INK, at=(0, 1.688, 0))
-    m.add(brick(0.024, 0.075, 0.03, 0.006, 1), GOLD, at=(0, 1.655, 0.158))
-    m.add(tube([(0, 1.655, 0.232), (0, 1.60, 0.243), (0, 1.53, 0.212), (0, 1.485, 0.150)], [0.008, 0.010, 0.007], 6, 4), GOLD)
-    m.add(rivets([(0.166 * math.sin(k * 0.42), 1.745, 0.166 * math.cos(k * 0.42)) for k in range(-3, 4)], 0.011, [(math.sin(k * 0.42), 0, math.cos(k * 0.42)) for k in range(-3, 4)]), RUBY)
+    m.add(visor, MARBLE)
+    m.add(hoop(0.150, 0.060, 0.016, 30, 0.002), MARBLE, at=(0, 1.745, 0))
+    m.add(hoop(0.152, 0.042, 0.008, 30, 0), INK, at=(0, 1.688, 0))
+    m.add(brick(0.024, 0.075, 0.03, 0.006, 1), MARBLE, at=(0, 1.655, 0.158))
     for side in (-1, 1):
         for k in range(8):
             a = side * (0.40 + 0.17 * (k % 4))
             m.add(brick(0.008, 0.030, 0.012, 0, 1), INK, at=(0.166 * math.sin(a), 1.590 - 0.046 * (k // 4), 0.166 * math.cos(a) * (1.04 if k % 4 == 0 else 1)), tilt=(0, math.degrees(a), 0))
-        m.add(put(lathe([(0.045, 0), (0.040, 0.018), (0.015, 0.032)], 12, 0, 0), (side * 0.150, 1.665, 0.0), (0, 0, -side * 90)), GOLD)
-    comb = lambda t: (0, 1.72 + 0.20 * math.sin(math.pi * (0.22 + 0.72 * t)), 0.13 - 0.30 * t)
-    m.add(tube([comb(t / 6) for t in range(7)], [0.012, 0.024, 0.026, 0.014], 6, 3), GOLD)
-    for k in range(38):
-        t = k / 37
-        x, y, z = comb(t)
-        m.add(leaf(0.24 + 0.16 * t, 0.075, bend=1.3, fold=0.3, round=0.5), PLUME, at=(random.uniform(-0.016, 0.016), y, z), tilt=(-78 - 62 * t + random.uniform(-7, 7), 180 + random.uniform(-20, 20), 0))
-    # 어깨에서 엉덩이로 두른 띠
-    rings = []
-    for x, y, z, w in ((-0.30, 1.43, -0.06, 0.05), (-0.26, 1.44, 0.10, 0.06), (-0.12, 1.36, 0.215, 0.07), (0.06, 1.24, 0.245, 0.075), (0.19, 1.12, 0.185, 0.07), (0.23, 0.98, 0.20, 0.06), (0.24, 0.93, 0.275, 0.06), (0.25, 0.76, 0.285, 0.075), (0.26, 0.56, 0.275, 0.09)):
-        lean = min(1, max(0, (1.45 - y) * 2.2)) if y > 1 else 1
-        rings.append([Vector((x + w * f * lean * 0.9, y + w * f * (1 - lean * 0.45) * (y > 1), z + 0.022 * math.sin(f * 7))) for f in (-1, -0.5, 0, 0.5, 1)] + [Vector((x + w * f * lean * 0.9, y + w * f * (1 - lean * 0.45) * (y > 1), z - 0.02)) for f in (1, -1)])
-    m.add(loft(rings), VIOLET)
-    m.add(brick(0.20, 0.035, 0.05, 0.006), LACE, at=(0.26, 0.535, 0.268))
-    for k in range(6):
-        m.add(lathe([(0.015, -0.07), (0.010, 0)], 5, 0, 0), LACE, at=(0.18 + 0.032 * k, 0.54, 0.268))
+    # 부러진 볏과, 발치에 떨어진 조각
+    for k in range(5):
+        t = k / 6
+        m.add(rock(0.05, 0.07 + 0.03 * math.sin(k * 2.1), 0.08, 2, 8, 0.1, 0), MARBLE, at=(0, 1.83 + 0.04 * math.sin(math.pi * (0.2 + t)), 0.10 - 0.26 * t))
+    for at, w in (((0.36, 0, 0.30), 0.20), ((0.20, 0, 0.42), 0.12), ((-0.38, 0, 0.32), 0.14)):
+        m.add(rock(w, w * 0.7, w * 0.85, 2, 9, 0.14), MARBLE, at=at, tilt=(0, w * 900, 0))
 
 
 # ---- 금띠 두른 항아리와 공작 깃
@@ -396,31 +378,26 @@ def gilded_urn(m):
     for r, y, w in ((0.300, 0.655, 0.05), (0.139, 0.925, 0.035), (0.196, 1.065, 0.03)):
         m.add(hoop(r, w, 0.018, 32, 0.002), GOLD, at=(0, y, 0))
     bead([(0.322 * math.sin(k * math.tau / 16), 0.655, 0.322 * math.cos(k * math.tau / 16)) for k in range(16)], 0.017, m, RUBY)
-    # 배에 그린 달과 별
-    m.add(crescent(0.085, 0.02), GOLD, at=(0, 0.54, 0.300), tilt=(6, 0, 25))
-    for x, y in ((0.15, 0.58), (-0.15, 0.50), (0.12, 0.44), (-0.13, 0.60)):
-        m.add(star(0.032, 0.014), GOLD, at=(x, y, math.sqrt(0.298 ** 2 - x * x)), tilt=(0, math.degrees(math.asin(x / 0.30)), x * 90))
+    # 배를 두른 네 잎 무늬
+    for k in range(10):
+        a = k * 36
+        m.add(foil(0.055, 0.018), GOLD, at=(0.298 * math.sin(math.radians(a)), 0.53, 0.298 * math.cos(math.radians(a))), tilt=(8, a, 0))
     for side in (-1, 1):
         m.add(tube([(side * 0.27, 0.70, 0), (side * 0.40, 0.76, 0), (side * 0.41, 0.93, 0), (side * 0.27, 1.02, 0), (side * 0.18, 0.96, 0)], [0.024, 0.028, 0.024, 0.020, 0.016], 8, 5), GOLD)
         m.add(put(spiral(0.010, 0.055, 1.4, [0.008, 0.014]), (side * 0.425, 1.00, 0), (0, 90 - side * 90, 0)), GOLD)
         m.add(put(leaf(0.13, 0.08, bend=0.8, fold=0.4), (side * 0.38, 0.77, 0), (30, side * 90, 0)), GOLD)
-    # 금으로 메운 금
-    for path in ([(0.10, 0.79), (0.16, 0.71), (0.13, 0.60), (0.19, 0.50), (0.15, 0.40)], [(0.13, 0.60), (0.06, 0.52)]):
-        def skin(x, y):
-            r = np.interp(y, [p[1] for p in body], [p[0] for p in body]) + 0.004
-            return x, y, math.sqrt(max(0, r * r - x * x))
-        m.add(tube([skin(-x, y) for x, y in path], 0.006, 4, 1), GOLD)
-    for k, (x, z, tall, turn) in enumerate(((-0.10, 0.02, 0.92, -26), (0.09, 0.03, 0.80, 24), (0.0, -0.04, 1.08, -3), (-0.05, 0.06, 0.62, -44), (0.08, -0.02, 0.98, 13), (0.04, 0.07, 0.55, 48))):
-        a = math.radians(turn)
-        way = lambda t: (x + math.sin(a) * tall * t * (0.55 + 0.45 * t), 0.98 + math.cos(a) * tall * t, z + 0.10 * t * t)
-        m.add(tube([way(t) for t in (0, 0.33, 0.66, 1)], [0.010, 0.005], 5, 3), WAX)
-        for n in range(16):
-            t = 0.30 + 0.70 * n / 15
-            for side in (-1, 1):
-                m.add(leaf(0.15 + 0.07 * math.sin(math.pi * t), 0.035, bend=0.4, fold=0.2, steps=2), FEATHER, at=way(t), tilt=(-90, 0, -turn + side * (66 - 52 * t)))
-        x1, y1, z1 = way(0.93)
-        for r, coat, front in ((0.085, GOLD, 0.010), (0.060, CHINA, 0.018), (0.032, MINT, 0.026)):
-            m.add(put(lathe([(r, 0), (r * 0.9, 0.006), (0, 0.006)], 14, 0, 0), tilt=(90, 0, 0), size=(1, 1.25, 1)), coat, at=(x1, y1 - r * 0.2, z1 + front), tilt=(0, 0, -turn))
+    # 말라 죽은 가시나무
+    for k in range(7):
+        a, lean, tall = k * 0.9 + 0.3, 0.16 + 0.10 * (k % 3), 0.60 + 0.16 * (k * 5 % 4)
+        way = [(0.05 * math.sin(a), 0.96, 0.05 * math.cos(a)), (lean * 0.4 * math.sin(a), 0.98 + tall * 0.4, lean * 0.4 * math.cos(a)), (lean * math.sin(a + 0.5), 0.98 + tall * 0.75, lean * math.cos(a + 0.5)), (lean * 1.9 * math.sin(a + 0.2), 0.98 + tall, lean * 1.9 * math.cos(a + 0.2))]
+        m.add(tube(way, [0.014, 0.010, 0.003], 5, 4), WOOD)
+        path = curve(way, 4)
+        for n in range(3, len(path), 2):
+            p, b = path[n], n * 2.1 + k
+            tip = p + Vector((0.13 * math.sin(b), 0.10, 0.13 * math.cos(b)))
+            m.add(tube([p, p.lerp(tip, 0.5) + Vector((0, 0.02, 0)), tip], [0.006, 0.002], 4, 2), WOOD)
+            if n % 4 == 1:
+                m.add(leaf(0.11, 0.055, bend=1.2, fold=0.5, steps=2), WITHERED, at=tuple(tip), tilt=(30, math.degrees(b), 0))
 
 
 # ---- 떠서 갈라진 기둥
@@ -440,7 +417,7 @@ def jagged(bm, low, high, deep=0.09):
 def cracked_pillar(m):
     m.add(box(0.92, 0.14, 0.92, 0.03, 0.012, 4), STONE)
     m.add(lathe([(0.41, 0.14), (0.43, 0.20), (0.38, 0.26), (0.35, 0.28), (0.37, 0.33), (0.33, 0.37)], 32, 0, 0.005), STONE)
-    m.add(hoop(0.345, 0.05, 0.03, 32, 0.003), GOLD, at=(0, 0.40, 0))
+    m.add(hoop(0.345, 0.05, 0.03, 32, 0.003), STONE, at=(0, 0.40, 0))
     top = [(0.27, 1.60), (0.22, 1.57), (0.12, 1.60), (0.001, 1.58)]
     m.add(jagged(fluted([(0.335, 0.36), (0.325, 0.70), (0.315, 1.05), (0.310, 1.30), (0.306, 1.48), (0.304, 1.60), *top], 12, 0.11), None, 1.45), MARBLE)
     # 떠 있는 도막 둘
@@ -450,116 +427,89 @@ def cracked_pillar(m):
     m.add(put(crown, (0.88, 0.09, 0), (-5, 30, 21)), MARBLE)
     def cap(bm, coat):
         m.add(put(bm, (0.88, 0.09, 0), (-5, 30, 21)), coat)
-    cap(lathe([(0.29, 2.70), (0.33, 2.74), (0.31, 2.78), (0.38, 2.90), (0.40, 2.93), (0.30, 2.96), (0, 3.02)], 28, 0, 0.005), GOLD)
+    cap(lathe([(0.29, 2.70), (0.33, 2.74), (0.31, 2.78), (0.38, 2.90), (0.40, 2.93), (0.30, 2.96), (0, 3.02)], 28, 0, 0.005), STONE)
     for at, w, turn in (((-0.10, 2.90, 0.06), 0.62, 20), ((0.20, 2.93, -0.14), 0.40, 60), ((0.17, 2.90, 0.17), 0.30, 110)):
         cap(put(rock(w, w * 0.62, w * 0.8, 3, 9, 0.16, 0), at, (0, turn, 0)), STONE)
     for k in range(8):
-        cap(put(put(leaf(0.24, 0.15, bend=-0.9, fold=0.2, round=0.5, steps=4), (0, 2.72, 0.285), (-62, 0, 0)), tilt=(0, k * 45, 0)), GOLD)
+        cap(put(put(leaf(0.24, 0.15, bend=-0.9, fold=0.2, round=0.5, steps=4), (0, 2.72, 0.285), (-62, 0, 0)), tilt=(0, k * 45, 0)), STONE)
     # 사이에 뜬 조각
     for k in range(9):
         a, y = k * 2.4, 1.70 + (k % 5) * 0.17
         r = random.uniform(0.18, 0.44)
         m.add(rock(*(random.uniform(0.06, 0.15) for _ in range(3)), 2, 9, 0.1, 0), MARBLE, at=(r * math.sin(a), y, r * math.cos(a)), tilt=(k * 40, k * 70, 0))
-    # 감긴 리본과 발치의 부스러기
-    wrap = [(0.345 * math.sin(t * 0.62), 0.62 + t * 0.052, 0.345 * math.cos(t * 0.62)) for t in range(-2, 16)]
-    band = tube(wrap, 0.05, 8, 2)
-    for v in band.verts:
-        # 관을 기둥에 눌러 납작한 띠로 만든다.
-        far = math.hypot(v.co.x, v.co.z)
-        k = (0.345 + (far - 0.345) * 0.22) / far
-        v.co.x, v.co.z = v.co.x * k, v.co.z * k
-    m.add(band, PLUM)
-    x, y, z = wrap[-1]
-    m.add(tube([wrap[-1], (x * 1.15, y - 0.05, z * 1.2), (x * 1.3, y - 0.30, z * 1.25), (x * 1.2, y - 0.52, z * 1.4)], [0.03, 0.04, 0.05], 6, 4), PLUM)
+    # 발치의 부스러기
     for at, w, h in (((0.52, 0.0, 0.34), 0.34, 0.24), ((-0.50, 0, 0.38), 0.24, 0.17), ((0.28, 0, 0.54), 0.16, 0.10), ((-0.26, 0, 0.55), 0.13, 0.09)):
         m.add(rock(w, h, w * 0.85, 3), MARBLE, at=at, tilt=(0, w * 700, 0))
 
 
-# ---- 바닥에 깔린 구름. 디딜 것으로 보이지 않게 납작하다.
+# ---- 무너져 쌓인 벽돌과 돌조각. 디딜 것으로 보이지 않게 낮고 어수선하다.
 
-def puff(at, r):
-    """둥근 구름 한 덩이. 위는 달빛을 받아 밝고 밑은 짙은 보라다."""
-    bm = ball(r, r * 0.86, r * 0.92, 3)
-    grain, luck, soft = layers(bm)
-    seed = Vector((at[0] * 9, at[2] * 7, r * 30))
-    for v in bm.verts:
-        n = v.co.normalized()
-        v.co *= 1 + noise.noise(v.co * (2.2 / r) + seed) * 0.10
-        # 덩이마다 따로 음영이 지면 구긴 종이처럼 보인다. 구름 전체의 둥근 면을 섞는다.
-        whole = Vector((at[0] + v.co.x, (at[1] + v.co.y) * 2.2 + 0.1, at[2] + v.co.z)).normalized()
-        v[soft] = (n * 0.45 + whole).normalized()
-        v[grain], v[luck] = (0.30 + 0.45 * n.y + 1.5 * (at[1] + v.co.y), 0.2, 1), 0.5
-    bmesh.ops.delete(bm, geom=[f for f in bm.faces if all(v.co.y + at[1] < -0.03 for v in f.verts)], context="FACES")
-    return bm
+def rubble(m):
+    for k in range(13):
+        a, far = k * 2.4, 0.62 * math.sqrt((k + 0.4) / 13)
+        x, z = far * 1.25 * math.sin(a), far * 0.72 * math.cos(a)
+        w = random.uniform(0.15, 0.25)
+        piece = brick(w, w * 0.42, w * 0.52, 0.012) if k % 3 else rock(w, w * 0.6, w * 0.8, 2, 9, 0.14)
+        lift = 0.055 * max(0, 1 - far * 2.6)
+        m.add(piece, (CLAY, STONE, CLAY)[k % 3], at=(x, lift - 0.012, z), tilt=(random.uniform(-16, 16), random.uniform(0, 360), random.uniform(-14, 14)))
+    for k in range(20):
+        a, far = k * 2.4 + 1, 0.80 * math.sqrt((k + 0.5) / 20)
+        w = random.uniform(0.03, 0.07)
+        m.add(rock(w, w * 0.6, w, 1, 7, 0.1), (STONE, CLAY)[k % 2], at=(far * 1.2 * math.sin(a), 0, far * 0.75 * math.cos(a)))
 
 
-def cloud_tuft(m):
-    spots = [((0.05, 0.06, -0.05), 0.36), ((0.38, 0.02, 0.06), 0.27), ((-0.32, 0.03, -0.02), 0.30), ((0.20, 0.0, 0.26), 0.25), ((-0.16, 0.0, 0.26), 0.27), ((0.10, 0.0, -0.30), 0.24), ((-0.30, -0.02, -0.26), 0.18),
-             ((0.60, -0.02, 0.16), 0.14), ((-0.58, -0.02, 0.12), 0.16), ((0.38, -0.03, -0.22), 0.16), ((0.02, -0.03, 0.50), 0.13), ((-0.74, -0.03, 0.20), 0.09), ((0.74, -0.03, 0.22), 0.08), ((0.52, -0.03, -0.30), 0.10)]
-    for (x, y, z), r in spots:
-        m.add(puff((x, y, z), r), CLOUD, at=(x * 1.25, y * 0.4, z), size=(1.3, 0.42, 1.0))
+# ---- 천장에 매단 천구의. 쇠와 놋쇠로 만들었다.
 
-
-# ---- 별 모빌
-
-def star_mobile(m):
+def orrery(m):
     m.add(hoop(0.035, 0.016, 0.012, 12, 0), GOLD, at=(0, -0.04, 0), tilt=(90, 0, 0))
-    m.add(tube([(0, -0.07, 0), (0, -0.52, 0)], 0.009, 6, 1), LACE)
+    m.add(tube([(0, -0.07, 0), (0, -0.52, 0)], 0.009, 6, 1), STEEL)
     m.add(lathe(rounded([(0.004, -0.56), (0.05, -0.52), (0.065, -0.47), (0.03, -0.42), (0.01, -0.36)], 3), 12, 0, 0), GOLD)
     m.add(hoop(0.60, 0.05, 0.016, 48, 0.002), GOLD, at=(0, -0.62, 0), tilt=(5, 0, 7))
     m.add(hoop(0.43, 0.04, 0.014, 40, 0.002), BRASS, at=(0, -0.62, 0), tilt=(62, 20, 0))
     m.add(hoop(0.34, 0.03, 0.012, 36, 0.002), GOLD, at=(0, -0.62, 0), tilt=(80, 90, 0))
     for k in range(4):
         a = math.radians(45 + 90 * k)
-        m.add(tube([(0, -0.44, 0), (0.60 * math.sin(a), -0.60, 0.60 * math.cos(a))], 0.006, 4, 1), LACE)
+        m.add(tube([(0, -0.44, 0), (0.60 * math.sin(a), -0.60, 0.60 * math.cos(a))], 0.006, 4, 1), STEEL)
     for k in range(24):
         a = k * math.tau / 24
-        m.add(ball(0.012, 0.012, 0.012, 1), MOON, at=(0.622 * math.sin(a), -0.62 + 0.622 * math.sin(a) * 0.12 - 0.622 * math.cos(a) * 0.087, 0.622 * math.cos(a)))
-    # 가운데의 달
-    m.add(crescent(0.25, 0.07), MOON, at=(0.0, -0.64, 0), tilt=(0, 14, 22))
-    m.add(tube([(0, -0.90, 0), (0.02, -1.06, 0)], 0.005, 4, 1), LACE)
-    m.add(star(0.15, 0.05), GOLD, at=(0.02, -1.20, 0), tilt=(0, 20, 6))
-    hung = [(0.40, "star", 0.12), (0.62, "world", 0.10), (0.30, "star", 0.095), (0.78, "cloud", 0.12), (0.46, "moon", 0.12), (0.88, "star", 0.11), (0.34, "world", 0.075), (0.66, "star", 0.085)]
-    for k, (long, kind, r) in enumerate(hung):
-        a = k * math.tau / 8 + 0.2
+        m.add(ball(0.012, 0.012, 0.012, 1), BRASS, at=(0.622 * math.sin(a), -0.62 + 0.622 * math.sin(a) * 0.12 - 0.622 * math.cos(a) * 0.087, 0.622 * math.cos(a)))
+    # 가운데의 해와, 고리를 도는 행성들
+    m.add(ball(0.13, 0.13, 0.13, 3), GOLD, at=(0, -0.62, 0))
+    for k in range(12):
+        m.add(lathe([(0.018, 0), (0.0, 0.10)], 4, 0, 0), GOLD, at=(0.12 * math.sin(k * math.tau / 12), -0.62 + 0.12 * math.cos(k * math.tau / 12), 0), tilt=(0, 0, -k * 30))
+    m.add(tube([(0, -0.75, 0), (0, -0.98, 0)], 0.012, 6, 1), STEEL)
+    m.add(lathe(rounded([(0.004, -1.16), (0.05, -1.08), (0.03, -1.02), (0.06, -0.98), (0.01, -0.94)], 3), 10, 0, 0), GOLD)
+    for k, (long, r, coat) in enumerate(((0.26, 0.075, CHINA), (0.44, 0.055, MARBLE), (0.18, 0.050, CLAY), (0.36, 0.090, NIGHT), (0.24, 0.045, MARBLE), (0.40, 0.065, CLAY))):
+        a = k * math.tau / 6 + 0.2
         x, z = 0.60 * math.sin(a), 0.60 * math.cos(a)
         y = -0.62 + x * 0.12 - z * 0.087
-        m.add(tube([(x, y, z), (x, y - long, z)], 0.005, 4, 1), LACE)
-        bead([(x, y - long * t, z) for t in (0.35, 0.60)], 0.017, m, RUBY if k % 2 else JADE)
-        at = (x, y - long - r * 0.9, z)
-        if kind == "star":
-            m.add(star(r, r * 0.35), GOLD, at=at, tilt=(0, k * 37, 5))
-        elif kind == "moon":
-            m.add(crescent(r, r * 0.35), MOON, at=at, tilt=(0, -20, 15))
-        elif kind == "world":
-            m.add(ball(r, r, r, 3), CHINA, at=at)
-            m.add(hoop(r * 1.32, r * 0.10, r * 0.34, 24, 0), GOLD, at=at, tilt=(24, 0, 16))
-        else:
-            for dx, dy, s in ((0, 0.01, 1), (0.11, -0.02, 0.72), (-0.11, -0.02, 0.76)):
-                m.add(ball(r * s * 0.85, r * s * 0.75, r * s * 0.6, 2), CLOUD, at=(at[0] + dx, at[1] + dy, at[2]))
+        m.add(tube([(x, y, z), (x, y - long, z)], 0.006, 4, 1), STEEL)
+        m.add(ball(r, r, r, 3, 0.002), coat, at=(x, y - long - r, z))
+        m.add(hoop(r * 1.12, r * 0.12, r * 0.10, 18, 0), GOLD, at=(x, y - long - r, z), tilt=(24, 0, 16))
 
 
 # ---- 사슬 등. 유리창의 가운데는 dressing/heart.rs의 GLASS와 같다.
 
 def chain_lamp(m):
-    m.add(put(lathe([(0.09, 0), (0.08, 0.025), (0.03, 0.04)], 14, 0, 0), tilt=(180, 0, 0)), GOLD)
-    m.add(chain([(0, -0.03, 0), (0, -0.92, 0)], 0.105, 0.012), GOLD)
-    m.add(hoop(0.045, 0.02, 0.014, 14, 0), GOLD, at=(0, -0.95, 0), tilt=(90, 0, 0))
-    m.add(hexed([(0.03, -1.02), (0.05, -1.05), (0.045, -1.08), (0.09, -1.12), (0.20, -1.20), (0.225, -1.215), (0.225, -1.24), (0.17, -1.25)], bevel=0.006, wear=0.002), GOLD)
+    m.add(put(lathe([(0.09, 0), (0.08, 0.025), (0.03, 0.04)], 14, 0, 0), tilt=(180, 0, 0)), STEEL)
+    m.add(chain([(0, -0.03, 0), (0, -0.92, 0)], 0.105, 0.012), STEEL)
+    m.add(hoop(0.045, 0.02, 0.014, 14, 0), STEEL, at=(0, -0.95, 0), tilt=(90, 0, 0))
+    # 뾰족한 지붕과 처마
+    m.add(hexed([(0.02, -0.98), (0.045, -1.04), (0.04, -1.07), (0.10, -1.14), (0.215, -1.225), (0.235, -1.235), (0.235, -1.262), (0.17, -1.27)][::-1], bevel=0.006, wear=0.002), STEEL)
     m.add(hexed([(0.150, -1.60), (0.172, -1.45), (0.150, -1.24)], bevel=0, wear=0), FLAME)
     for k in range(6):
         a, b = math.radians(30 + 60 * k), math.radians(60 * k)
         s, c = math.sin(a), math.cos(a)
-        m.add(tube([(0.187 * s, -1.24, 0.187 * c), (0.212 * s, -1.42, 0.212 * c), (0.187 * s, -1.60, 0.187 * c)], 0.015, 6, 4), GOLD)
-        m.add(put(spiral(0.008, 0.045, 1.3, [0.005, 0.010]), (0.262 * s, -1.200, 0.262 * c), (0, 30 + 60 * k - 90, 0)), GOLD)
-        # 창마다 별 하나
-        m.add(star(0.058, 0.010), GOLD, at=(0.172 * math.sin(b), -1.43, 0.172 * math.cos(b)), tilt=(0, 60 * k, 0))
-        for y in (-1.335, -1.525):
-            m.add(brick(0.175, 0.010, 0.010, 0.002), GOLD, at=(0.170 * math.sin(b), y, 0.170 * math.cos(b)), tilt=(0, 60 * k, 0))
-        m.add(gem(0.018, 0.085), MOON, at=(0.175 * s, -1.755, 0.175 * c))
-    m.add(hexed([(0.17, -1.595), (0.205, -1.615), (0.205, -1.64), (0.14, -1.68), (0.05, -1.73), (0.03, -1.76)], bevel=0.006, wear=0.002), GOLD)
-    m.add(ball(0.04, 0.04, 0.04, 2), RUBY, at=(0, -1.78, 0))
-    tassel(m, (0, -1.83, 0), 0.20, 0.034, PLUM)
+        m.add(tube([(0.187 * s, -1.24, 0.187 * c), (0.212 * s, -1.42, 0.212 * c), (0.187 * s, -1.60, 0.187 * c)], 0.016, 6, 4), STEEL)
+        m.add(tube([(0.225 * s, -1.24, 0.225 * c), (0.27 * s, -1.20, 0.27 * c), (0.265 * s, -1.13, 0.265 * c), (0.235 * s, -1.15, 0.235 * c)], [0.014, 0.006], 5, 3), STEEL)
+        # 창마다 뾰족한 살과 가로대
+        side = Vector((math.cos(b), 0, -math.sin(b)))
+        out = Vector((math.sin(b), 0, math.cos(b)))
+        for x in (-1, 1):
+            m.add(tube([out * 0.168 + side * x * 0.075 + UP * -1.60, out * 0.186 + side * x * 0.075 + UP * -1.42, out * 0.176 + UP * -1.285], [0.007, 0.007], 4, 3), STEEL)
+        m.add(brick(0.19, 0.012, 0.012, 0.002), STEEL, at=(0.178 * math.sin(b), -1.50, 0.178 * math.cos(b)), tilt=(0, 60 * k, 0))
+    m.add(hexed([(0.03, -1.80), (0.05, -1.73), (0.14, -1.68), (0.205, -1.64), (0.205, -1.615), (0.17, -1.595)], bevel=0.006, wear=0.002), STEEL)
+    m.add(lathe([(0.001, -1.92), (0.035, -1.86), (0.018, -1.80), (0.03, -1.77)], 8, 0, 0), GOLD)
 
 
 # ---- 보물 더미. 동전은 게임의 동전으로 보이지 않게 작고 어둡다.
@@ -583,83 +533,66 @@ def treasure_heap(m):
     at, tilt = (0.60, 0, 0.12), (0, -14, 0)
     for k, coat in enumerate((TEAL, LINEN, VIOLET)):
         part(brick(0.46 - k * 0.03, 0.085, 0.36 - k * 0.02, 0.022), coat, (0.01 * k, 0.085 * k, 0), (0, 7 * k - 7, 0))
-    # 비스듬히 꽂힌 류트
-    at, tilt = (0.42, 0.06, -0.18), (-10, -18, -16)
-    body = ball(0.17, 0.23, 0.11, 3)
-    for v in body.verts:
-        v.co.z = min(v.co.z, 0.012)
-        v.co.x *= 1 - max(0, v.co.y) * 1.5
-    part(body, LUTE, (0, 0.20, 0))
-    part(put(lathe([(0.052, 0), (0.050, 0.004), (0, 0.004)], 18, 0, 0), tilt=(90, 0, 0)), INK, (0, 0.25, 0.012))
-    part(put(hoop(0.050, 0.010, 0.010, 18, 0), tilt=(90, 0, 0)), GOLD, (0, 0.25, 0.014))
-    part(brick(0.05, 0.42, 0.03, 0.006, 1), LUTE, (0, 0.38, 0))
-    part(brick(0.07, 0.15, 0.03, 0.006, 1), LUTE, (0, 0.78, -0.012), (-28, 0, 0))
-    part(brick(0.12, 0.016, 0.02, 0.003), GOLD, (0, 0.10, 0.018))
-    for x in (-0.015, -0.005, 0.005, 0.015):
-        part(tube([(x, 0.11, 0.030), (x, 0.80, 0.022)], 0.0018, 3, 1), WAX)
-    for k in range(3):
-        for side in (-1, 1):
-            part(ball(0.013, 0.009, 0.009, 1), GOLD, (side * 0.045, 0.83 + k * 0.035, -0.03 - k * 0.018))
+    # 궤에 기대 선 칼과 방패
+    at, tilt = (0.50, 0.30, -0.02), (-14, -16, 14)
+    face = [(-0.21, 0.26), (0.21, 0.26), (0.21, 0.02), (0.15, -0.16), (0, -0.29), (-0.15, -0.16), (-0.21, 0.02)]
+    part(prism(face, 0.035, 0.010), STEEL)
+    part(prism([(x * 0.86, y * 0.86) for x, y in face], 0.035, 0.004), NIGHT, (0, 0, 0.008))
+    part(foil(0.085, 0.014), GOLD, (0, 0.03, 0.030))
+    part(rivets([(x * 0.93, y * 0.93, 0.018) for x, y in face], 0.012), GOLD)
+    at, tilt = (0.70, 0.02, -0.22), (-12, -10, -9)
+    part(prism([(-0.030, 0.0), (0, -0.04), (0.030, 0.0), (0.034, 0.70), (-0.034, 0.70)], 0.016, 0.005), STEEL, (0, 0.04, 0))
+    part(tube([(-0.13, 0.735, 0), (0, 0.745, 0), (0.13, 0.735, 0)], [0.014, 0.018, 0.012], 6, 2), GOLD)
+    part(tube([(0, 0.74, 0), (0, 0.90, 0)], 0.017, 7, 1), PLUM)
+    part(ball(0.032, 0.032, 0.022, 2), GOLD, (0, 0.925, 0))
 
 
 # ---- 금테 거울
 
 def mirror_frame(m):
-    wide, tall = 0.44, 0.70
-    y = 0.98
-    m.add(put(lathe([(wide, 0), (wide, 0.012), (0, 0.012)], 48, 0, 0), size=(1, 1, tall / wide), tilt=(0, 0, 0)), MOON, at=(0, y, 0.05), tilt=(90, 0, 0))
-    m.add(put(hoop(wide - 0.015, 0.10, 0.11, 56, 0.003), size=(1, 1, (tall + 0.02) / (wide + 0.02))), GOLD, at=(0, y, 0.055), tilt=(90, 0, 0))
-    m.add(put(hoop(wide - 0.025, 0.02, 0.03, 56, 0), size=(1, 1, (tall + 0.02) / (wide + 0.02))), BRASS, at=(0, y, 0.115), tilt=(90, 0, 0))
-    around = lambda a, k=1.0: ((wide + 0.045) * k * math.sin(a), y + (tall + 0.06) * k * math.cos(a))
-    for k in range(40):
-        px, py = around(k * math.tau / 40)
-        m.add(ball(0.017, 0.017, 0.012, 1), GOLD, at=(px, py, 0.112))
-    # 아래에서 위로 빗겨 오르는 잎 장식
+    half, foot, spring = 0.42, 0.30, 1.12
+    path = arch(half, foot, spring, 0.72, 8, 3)
+    top = peak(half, spring, 0.72)
+    m.add(prism(path, 0.012, 0), MIRROR, at=(0, 0, 0.055))
+    rim = [(x, y, 0.06) for x, y in path]
+    m.add(tube(rim + rim[:1], 0.050, 8, 1), GOLD)
+    m.add(tube([(x * 1.13, y + 0.055 * (y > spring) - 0.055 * (y <= foot), 0.045) for x, y, _ in rim] + [(-half * 1.13, foot - 0.055, 0.045)], 0.026, 6, 1), BRASS)
+    m.add(tube([(x * 0.90, y - 0.045 * (y > spring) + 0.045 * (y <= foot), 0.085) for x, y, _ in rim] + [(-half * 0.90, foot + 0.045, 0.085)], 0.012, 5, 1), BRASS)
+    # 박공을 타고 오르는 잎과 꼭대기의 꽃
+    outline = curve([(x * 1.16, y + 0.06, 0.06) for x, y in path if y >= spring], 2)
+    for k, p in enumerate(outline):
+        side = -1 if p.x < 0 else 1
+        if abs(p.x) > 0.05 and k % 2 == 0:
+            m.add(put(leaf(0.13, 0.10, bend=-1.1, fold=0.3, round=0.55), tilt=(-90, 0, 0)), GOLD, at=tuple(p), tilt=(0, 0, -side * (62 - 40 * (p.y - spring) / (top - spring))))
+    m.add(lathe([(0.03, 0), (0.05, 0.05), (0.025, 0.09), (0.06, 0.15), (0.001, 0.27)], 8, 0, 0), GOLD, at=(0, top + 0.05, 0.06))
+    for turn in (-1, 1):
+        m.add(put(leaf(0.14, 0.09, bend=0.9, fold=0.3), tilt=(-60, 0, 0)), GOLD, at=(turn * 0.02, top + 0.14, 0.06), tilt=(0, turn * 90, 0))
     for side in (-1, 1):
-        for k in range(15):
-            a = side * math.radians(168 - 11 * k)
-            px, py = around(a, 1.05)
-            m.add(put(leaf(0.19, 0.115, bend=-0.5, fold=0.28, round=0.42), tilt=(90, 0, 180)), GOLD, at=(px, py, 0.045 + 0.010 * (k % 2)), tilt=(0, 0, -math.degrees(math.atan2(math.sin(a) * tall, math.cos(a) * wide)) + side * 34))
-    for side in (-1, 1):
-        for sx, sy, r in ((0.56, 1.42, 0.085), (0.50, 0.46, 0.09)):
-            m.add(put(spiral(0.014, r, 1.7, [0.010, 0.024, 0.016], 6), size=(side, 1, 1)), GOLD, at=(side * sx, sy, 0.08))
-        # 사자 발
-        m.add(tube([(side * 0.24, 0.33, 0.05), (side * 0.33, 0.20, 0.07), (side * 0.34, 0.07, 0.08)], [0.05, 0.04, 0.05], 8, 4), GOLD)
-        m.add(ball(0.075, 0.05, 0.085, 2), GOLD, at=(side * 0.345, 0.045, 0.09))
-        for toe in (-0.035, 0, 0.035):
-            m.add(ball(0.020, 0.024, 0.026, 1), GOLD, at=(side * 0.345 + toe, 0.03, 0.165))
-    # 꼭대기의 조개와 루비
-    for k in range(9):
-        a = (k - 4) * 21
-        m.add(put(leaf(0.30 - 0.022 * abs(k - 4), 0.115, bend=-0.35, fold=-0.22, round=0.66, steps=4, tip=0.05), tilt=(90, 0, 180)), GOLD, at=(0, 1.735, 0.085 + 0.006 * (4 - abs(k - 4))), tilt=(0, 0, -a))
-    m.add(ball(0.06, 0.07, 0.035, 2), RUBY, at=(0, 1.775, 0.13))
-    m.add(put(hoop(0.058, 0.02, 0.014, 18, 0), size=(1, 1, 1.15)), GOLD, at=(0, 1.775, 0.125), tilt=(90, 0, 0))
+        # 옆 기둥과 작은 첨탑, 쇠발
+        x = side * half * 1.24
+        m.add(lathe([(0.045, 0.16), (0.045, 0.24), (0.026, 0.30), (0.026, spring - 0.05), (0.05, spring), (0.05, spring + 0.05), (0.034, spring + 0.08), (0.001, spring + 0.42)], 8, 0, 0.002), GOLD, at=(x, 0, 0.05))
+        m.add(tube([(x, 0.20, 0.05), (x + side * 0.05, 0.10, 0.10), (x + side * 0.02, 0.03, 0.20), (x + side * 0.05, 0.05, 0.25)], [0.035, 0.028, 0.030, 0.012], 7, 4), STEEL)
+    m.add(foil(0.075, 0.030), GOLD, at=(0, foot - 0.06, 0.07))
     # 비친 빛줄기와, 왼쪽 아래에서 번진 금
-    for x, low, high, w in ((-0.17, -0.34, 0.40, 0.045), (-0.075, -0.44, 0.50, 0.016), (0.10, -0.50, 0.10, 0.030)):
-        m.add(prism([(x - w, y + low), (x + w, y + low), (x + w + (high - low) * 0.22, y + high), (x - w + (high - low) * 0.22, y + high)], 0.003, 0), SHEEN, at=(0, 0, 0.063))
-    hub = (-0.20, y - 0.36)
+    for x, low, high, w in ((-0.10, 0.50, 1.20, 0.035), (0.0, 0.42, 1.30, 0.012)):
+        m.add(prism([(x - w, low), (x + w, low), (x + w + (high - low) * 0.22, high), (x - w + (high - low) * 0.22, high)], 0.003, 0), SHEEN, at=(0, 0, 0.063))
     for k in range(7):
         a = 0.25 + k * 0.82
-        p, line = Vector((*hub, 0.066)), []
+        p, line = Vector((-0.18, 0.62, 0.066)), []
         for _ in range(4):
             line.append(tuple(p))
             a += random.uniform(-0.35, 0.35)
-            if (p.x / wide) ** 2 + ((p.y - y) / tall) ** 2 > 0.8:
-                break
             p = p + Vector((math.cos(a), math.sin(a), 0)) * random.uniform(0.05, 0.11)
+            if abs(p.x) > 0.36 or p.y < 0.36:
+                break
         if len(line) > 1:
-            m.add(tube(line, [0.0045, 0.0015], 3, 1), NIGHT)
+            m.add(tube(line, [0.0045, 0.0015], 3, 1), INK)
     # 한쪽에 걸쳐 흘러내린 천
     scarf = cloth(0.34, 1.12, 3, 0.045, (20, 16), 0.05)
     for v in scarf.verts:
         v.co.z += 0.16 - 0.05 * min(1, -v.co.y)
         v.co.x += 0.12 * math.sin(-v.co.y * 1.6)
-    m.add(scarf, VIOLET, at=(0.36, 1.60, 0.0), tilt=(0, 0, 9))
-    back = cloth(0.34, 0.30, 3, 0.02, (20, 3), 0.0)
-    for v in back.verts:
-        v.co.z += 0.16 * math.cos(min(1, -v.co.y / 0.12) * math.pi / 2) - 0.02
-        v.co.y = 0.05 * math.sin(min(1, -v.co.y / 0.12) * math.pi) + 0.0 - max(0, -v.co.y - 0.12)
-    m.add(back, VIOLET, at=(0.36, 1.60, 0.0), tilt=(0, 0, 9))
+    m.add(scarf, VIOLET, at=(0.34, 1.52, 0.0), tilt=(0, 0, 9))
 
 
 # ---- 펼친 양탄자. 바닥에 깔고, 말린 쪽(-z)을 위로 세워 벽에도 건다. 원점은 가운데의 밑면이다.
@@ -679,27 +612,27 @@ def rug_rolls(m):
     panel(wide - 0.10, long - 0.12, 0.009, NIGHT)
     panel(wide - 0.27, long - 0.29, 0.013, LACE)
     panel(wide - 0.295, long - 0.315, 0.017, INDIGO)
-    # 테두리를 도는 마름모와 별
+    # 테두리를 도는 마름모와 네 잎
     for k in range(11):
         z = (k - 5) * 0.30
         for x in (-wide + 0.185, wide - 0.185):
-            flat(star(0.062, 0.010) if k % 2 else prism([(-0.040, 0), (0, -0.085), (0.040, 0), (0, 0.085)], 0.010, 0), x, z, 0.024, LACE if k % 2 else TEAL)
+            flat(foil(0.066, 0.010) if k % 2 else prism([(-0.040, 0), (0, -0.085), (0.040, 0), (0, 0.085)], 0.010, 0), x, z, 0.024, LACE if k % 2 else PLUM)
     for k in range(4):
         for z in (-long + 0.205, long - 0.205):
-            flat(prism([(-0.085, 0), (0, -0.040), (0.085, 0), (0, 0.040)], 0.010, 0), (k - 1.5) * 0.27, z, 0.024, TEAL if k % 2 else LACE)
-    # 가운데의 폭풍의 눈: 겹친 마름모, 여덟 갈래 별, 달
-    for r, y, coat in ((0.50, 0.029, LACE), (0.465, 0.033, NIGHT), (0.36, 0.037, TEAL)):
+            flat(prism([(-0.085, 0), (0, -0.040), (0.085, 0), (0, 0.040)], 0.010, 0), (k - 1.5) * 0.27, z, 0.024, PLUM if k % 2 else LACE)
+    # 가운데의 폭풍의 눈: 겹친 마름모, 여덟 갈래 별
+    for r, y, coat in ((0.50, 0.029, LACE), (0.465, 0.033, NIGHT), (0.36, 0.037, PLUM)):
         flat(prism([(-r * 0.92, 0), (0, -r * 1.5), (r * 0.92, 0), (0, r * 1.5)], 0.010, 0), 0, 0, y, coat)
     points = [((0.30 if k % 4 == 0 else 0.20 if k % 2 == 0 else 0.085) * math.sin(math.tau * k / 16), (0.42 if k % 8 == 0 else 0.30 if k % 4 == 0 else 0.20 if k % 2 == 0 else 0.085) * math.cos(math.tau * k / 16)) for k in range(16)]
     flat(prism(points, 0.010, 0), 0, 0, 0.041, LACE)
-    flat(crescent(0.082, 0.010), 0.012, 0, 0.046, NIGHT, 20)
-    # 위아래의 소용돌이와 작은 별
+    flat(foil(0.070, 0.010), 0, 0, 0.046, PLUM)
+    # 위아래의 소용돌이와 네 잎
     for end in (-1, 1):
         for side in (-1, 1):
             curl = spiral(0.020, 0.150, 1.6, [0.008, 0.016], 4)
             m.add(put(curl, tilt=(-90, 0, 0), size=(side, end, 0.5)), LACE, at=(side * 0.225, 0.030, end * 1.10))
             flat(leaf_flat(0.26, 0.09), side * 0.30, end * 0.80, 0.027, TEAL, side * end * 52 + (0 if end < 0 else 180))
-        flat(star(0.095, 0.010), 0, end * 1.30, 0.027, LINEN)
+        flat(foil(0.10, 0.010), 0, end * 1.30, 0.027, LACE)
         flat(prism([(-0.050, 0), (0, -0.10), (0.050, 0), (0, 0.10)], 0.010, 0), 0, end * 0.98, 0.027, LACE)
     # 한쪽 끝은 덜 풀린 채로 말려 있고 봉이 꽂혀 있다
     m.add(put(lathe([(0.052, -wide), (0.055, -wide * 0.3), (0.055, wide * 0.3), (0.052, wide)], 12, 0, 0.003), tilt=(0, 0, 90)), INDIGO, at=(0, 0.045, -long))
@@ -716,68 +649,43 @@ def leaf_flat(long, wide):
     return prism([(0, 0), (wide * 0.5, long * 0.35), (wide * 0.35, long * 0.7), (0, long), (-wide * 0.35, long * 0.7), (-wide * 0.5, long * 0.35)], 0.010, 0)
 
 
-# ---- 오르골
+# ---- 성물함. 박공지붕을 얹은 작은 성당 모양이다.
 
-def music_box(m):
-    m.add(brick(0.86, 0.05, 0.56, 0.014), WOOD, at=(0, 0.06, 0))
-    for x, z in ((-0.38, -0.23), (0.38, -0.23), (-0.38, 0.23), (0.38, 0.23)):
-        m.add(ball(0.05, 0.045, 0.05, 2), GOLD, at=(x, 0.04, z))
-        m.add(brick(0.05, 0.27, 0.05, 0.010, 1), GOLD, at=(x * 1.035, 0.105, z * 1.05))
-        m.add(ball(0.030, 0.030, 0.030, 2), GOLD, at=(x * 1.035, 0.385, z * 1.05))
-    for z in (-0.235, 0.235):
-        m.add(brick(0.76, 0.24, 0.035, 0.008), WOOD, at=(0, 0.11, z))
-    for x in (-0.385, 0.385):
-        m.add(brick(0.035, 0.24, 0.45, 0.008, 2), WOOD, at=(x, 0.11, 0))
-    for y in (0.115, 0.335):
-        m.add(brick(0.74, 0.018, 0.05, 0.005), GOLD, at=(0, y, 0.24))
-    # 앞판의 음표 장식
-    m.add(put(lathe([(0.075, 0), (0.07, 0.012), (0, 0.012)], 24, 0, 0), size=(1.5, 1, 1)), NIGHT, at=(0, 0.235, 0.252), tilt=(90, 0, 0))
-    m.add(put(hoop(0.073, 0.02, 0.014, 28, 0), size=(1.5, 1, 1)), GOLD, at=(0, 0.235, 0.258), tilt=(90, 0, 0))
-    m.add(crescent(0.045, 0.014), GOLD, at=(0.01, 0.235, 0.270), tilt=(0, 0, 20))
+def reliquary(m):
+    for x in (-0.36, 0.36):
+        for z in (-0.17, 0.17):
+            m.add(lathe([(0.055, 0), (0.06, 0.03), (0.035, 0.06), (0.045, 0.10)], 8, 0, 0), GOLD, at=(x, 0, z))
+    m.add(brick(0.90, 0.05, 0.50, 0.014), GOLD, at=(0, 0.09, 0))
+    m.add(brick(0.80, 0.36, 0.40, 0.010), WOOD, at=(0, 0.14, 0))
+    m.add(brick(0.88, 0.045, 0.48, 0.012), GOLD, at=(0, 0.49, 0))
+    # 앞의 뾰족한 벽감 다섯과 그 사이의 가는 기둥
+    for k in range(5):
+        x = (k - 2) * 0.155
+        m.add(lancet(0.055, 0.17, 0.34, 0.012), (NIGHT, PLUM)[k % 2], at=(x, 0, 0.203))
+        m.add(tube([(px + x, y, 0.21) for px, y in arch(0.060, 0.16, 0.34, 0.09, 4)], 0.009, 5, 1), GOLD)
+        # 벽감 속에 선 성인
+        m.add(lathe([(0.026, 0.17), (0.022, 0.26), (0.028, 0.30), (0.010, 0.325), (0.017, 0.345), (0.001, 0.37)], 8, 0, 0), GOLD, at=(x, 0, 0.212))
+    for k in range(6):
+        m.add(lathe([(0.017, 0.14), (0.010, 0.18), (0.010, 0.43), (0.018, 0.47)], 6, 0, 0), GOLD, at=((k - 2.5) * 0.155, 0, 0.218))
+    for x in (-0.44, 0.44):
+        for z in (-0.23, 0.23):
+            m.add(lathe([(0.030, 0.12), (0.026, 0.50), (0.036, 0.55), (0.001, 0.76)], 6, 0, 0), GOLD, at=(x, 0, z))
+    # 비늘 지붕
+    slope = math.degrees(math.atan2(0.28, 0.22))
+    m.add(prism([(-0.215, 0.53), (0.215, 0.53), (0, 0.81)], 0.78, 0.004), BRASS, tilt=(0, 90, 0))
     for side in (-1, 1):
-        m.add(put(spiral(0.010, 0.07, 1.6, [0.006, 0.012]), size=(side, 1, 1)), GOLD, at=(side * 0.24, 0.235, 0.258))
-        m.add(star(0.024, 0.01), GOLD, at=(side * 0.335, 0.27, 0.258))
-    # 속: 벨벳, 돌림통과 빗
-    m.add(brick(0.73, 0.02, 0.43, 0.004), PLUM, at=(0, 0.25, 0))
-    drum = lathe([(0.075, -0.17), (0.075, 0.17)], 20, 0, 0)
-    m.add(put(drum, tilt=(0, 0, 90)), BRASS, at=(-0.17, 0.30, 0.06))
-    pins = [(-0.17 + random.uniform(-0.15, 0.15), a) for a in (random.uniform(0.1, 3.0) for _ in range(30))]
-    m.add(rivets([(x, 0.30 + 0.074 * math.sin(a), 0.06 + 0.074 * math.cos(a)) for x, a in pins], 0.008, [(0, math.sin(a), math.cos(a)) for _, a in pins]), GOLD)
-    for k in range(12):
-        m.add(brick(0.018, 0.008, 0.13 - k * 0.005, 0.002, 2), STEEL, at=(-0.305 + k * 0.025, 0.345, 0.165 - k * 0.002))
-    # 뒤로 젖힌 뚜껑과 안쪽 거울
-    at, tilt = (0, 0.36, -0.245), (-14, 0, 0)
-    def part(bm, coat, *place):
-        m.add(put(bm, *place), coat, at=at, tilt=tilt)
-    arch = [(-0.42, 0), (0.42, 0), (0.42, 0.30), (0.30, 0.40), (0.12, 0.45), (0, 0.50), (-0.12, 0.45), (-0.30, 0.40), (-0.42, 0.30)]
-    part(prism(arch, 0.045, 0.010), WOOD)
-    part(prism([(x * 0.88, 0.03 + y * 0.87) for x, y in arch], 0.012, 0.003), NIGHT, (0, 0, 0.026))
-    part(put(hoop(0.128, 0.03, 0.022, 28, 0), tilt=(90, 0, 0)), GOLD, (0, 0.23, 0.036))
-    part(put(lathe([(0.130, 0), (0.130, 0.008), (0, 0.008)], 28, 0, 0), tilt=(90, 0, 0)), MOON, (0, 0.23, 0.030))
-    for x, y in ((-0.27, 0.30), (0.27, 0.30), (-0.30, 0.12), (0.30, 0.12), (0.20, 0.38), (-0.20, 0.38)):
-        part(star(0.030, 0.010), GOLD, (x, y, 0.036))
-    part(tube([(x, y, 0.028) for x, y in arch + arch[:1]], 0.012, 6, 1), GOLD)
-    part(star(0.075, 0.03), GOLD, (0, 0.535, 0))
-    # 춤추는 도자기 인형
-    x, z = 0.20, 0.03
-    m.add(lathe([(0.10, 0.268), (0.10, 0.285), (0.085, 0.295), (0, 0.295)], 20, 0, 0), GOLD, at=(x, 0, z))
-    m.add(tube([(x, 0.29, z), (x, 0.40, z)], [0.010, 0.012], 6, 1), PORCELAIN)
-    m.add(tube([(x, 0.47, z), (x + 0.05, 0.42, z + 0.03), (x + 0.008, 0.375, z + 0.01)], [0.018, 0.010], 6, 3), PORCELAIN)
-    for layer, (r, y, count) in enumerate(((0.15, 0.50, 13), (0.125, 0.515, 11), (0.09, 0.53, 9))):
-        for k in range(count):
-            m.add(leaf(r, 0.085, bend=0.5 - layer * 0.1, fold=0.25, round=0.65, tip=0.035), PLUME if layer != 1 else paint("petal", 0x8A5088, 0xE0A8B8, 0xF8E4DC), at=(x, y, z), tilt=(6 - layer * 14, k * 360 / count + layer * 11, 0))
-    m.add(lathe(rounded([(0.028, 0.50), (0.024, 0.55), (0.036, 0.60), (0.028, 0.635), (0.012, 0.65), (0.012, 0.675)], 3), 12, 0, 0), PLUM, at=(x, 0, z))
-    m.add(ball(0.040, 0.046, 0.042, 3), PORCELAIN, at=(x, 0.708, z), tilt=(0, 0, 12))
-    m.add(ball(0.044, 0.044, 0.042, 2), INK, at=(x - 0.003, 0.720, z - 0.010))
-    m.add(ball(0.022, 0.022, 0.022, 2), INK, at=(x - 0.012, 0.770, z - 0.012))
-    for side in (-1, 1):
-        m.add(tube([(x + side * 0.032, 0.622, z), (x + side * 0.088, 0.690, z + 0.02), (x + side * 0.050, 0.785, z + 0.02), (x + side * 0.012, 0.835, z + 0.02)], [0.013, 0.010, 0.007], 6, 4), PORCELAIN)
-    # 손잡이와 늘어진 열쇠
-    m.add(tube([(0.40, 0.22, 0), (0.50, 0.22, 0), (0.52, 0.22, 0), (0.525, 0.32, 0), (0.53, 0.335, 0)], 0.013, 6, 1), GOLD)
-    m.add(put(lathe(rounded([(0.012, 0), (0.026, 0.03), (0.020, 0.07), (0.001, 0.085)], 3), 10, 0, 0), tilt=(0, 0, -90)), WOOD, at=(0.525, 0.33, 0))
-    m.add(tube([(-0.40, 0.33, 0.24), (-0.46, 0.22, 0.29), (-0.44, 0.13, 0.31)], 0.006, 4, 4), LACE)
-    m.add(hoop(0.026, 0.010, 0.010, 14, 0), GOLD, at=(-0.44, 0.10, 0.31), tilt=(90, 0, 0))
-    m.add(brick(0.012, 0.062, 0.012, 0.003, 1), GOLD, at=(-0.44, 0.010, 0.31))
+        for row in range(4):
+            for k in range(9 - row % 2):
+                t = (row + 0.5) / 4.4
+                m.add(put(prism([(-0.044, 0.05), (-0.044, -0.02), (0, -0.05), (0.044, -0.02), (0.044, 0.05)], 0.010, 0), tilt=(-(90 - slope), 0, 0)), GOLD if (k + row) % 2 else CHINA, at=((k - (8 - row % 2) / 2) * 0.090, 0.54 + 0.26 * t, 0.222 * (1 - t) + 0.006), tilt=(0, 0 if side > 0 else 180, 0))
+    m.add(tube([(-0.41, 0.815, 0), (0.41, 0.815, 0)], 0.014, 6, 1), GOLD)
+    for k in range(9):
+        m.add(foil(0.026, 0.012, 3), GOLD, at=((k - 4) * 0.088, 0.848, 0))
+    for x in (-0.41, 0.41):
+        m.add(prism([(-0.23, 0.53), (0.23, 0.53), (0, 0.84)], 0.022, 0.004), GOLD, at=(x, 0, 0), tilt=(0, 90, 0))
+        m.add(foil(0.055, 0.014), PLUM, at=(x * 1.03, 0.64, 0), tilt=(0, 90, 0))
+        m.add(lathe([(0.018, 0.82), (0.028, 0.86), (0.012, 0.89), (0.024, 0.92), (0.001, 0.97)], 7, 0, 0), GOLD, at=(x, 0, 0))
+    bead([((k - 2) * 0.155, 0.512, 0.246) for k in range(5)], 0.016, m, RUBY)
 
 
 # ---- 떠 있는 성의 조각. 디딜 곳으로 보이지 않게 작고 뾰족하다.
@@ -795,107 +703,73 @@ def floating_rocks(m):
     shard((-0.60, 0.86, 0.08), 0.34, 0.46, 6, (-12, 60, 15))
     shard((0.60, 0.52, 0.10), 0.28, 0.42, 5, (10, 130, 12))
     shard((0.50, 1.24, -0.05), 0.18, 0.26, 5, (20, 10, -20))
-    # 윗면에 남은 난간과 금테
-    m.add(brick(0.40, 0.11, 0.30, 0.015), MARBLE, at=(-0.08, 1.33, 0), tilt=(2, 14, -7))
-    m.add(brick(0.24, 0.10, 0.20, 0.015), MARBLE, at=(-0.02, 1.43, -0.03), tilt=(6, 36, 6))
-    m.add(brick(0.43, 0.03, 0.33, 0.006), GOLD, at=(-0.08, 1.31, 0), tilt=(2, 14, -7))
-    # 앞면에 박힌 수정 무리
-    for at, r, tall, tilt in (((0.10, 0.98, 0.26), 0.080, 0.50, (36, 22, 0)), ((0.24, 0.92, 0.22), 0.055, 0.32, (52, 62, 0)), ((-0.04, 0.94, 0.27), 0.050, 0.30, (46, -34, 0)), ((-0.60, 1.10, 0.14), 0.040, 0.22, (30, -30, 0))):
-        m.add(hexed([(r * 0.8, 0), (r, tall * 0.7), (0.002, tall)], bevel=0, wear=0), MINT, at=at, tilt=tilt)
+    # 윗면에 남은 성벽의 벽돌
+    for k in range(7):
+        x, z = (k % 4 - 1.4) * 0.20 + 0.10 * (k // 4), -0.02 + 0.05 * (k % 2)
+        m.add(brick(0.19, 0.10, 0.20, 0.012), CLAY if k % 3 else STONE, at=(x, 1.32 + 0.105 * (k // 4), z), tilt=(random.uniform(-4, 4), random.uniform(-9, 9), random.uniform(-5, 5)))
 
 
-# ---- 장난감 더미
+# ---- 학자의 유물: 지구의, 모래시계, 두루마리, 투구
 
-def toy_pile(m):
-    # 기대앉은 곰
-    at, tilt = (-0.14, 0.04, -0.06), (-10, 8, 7)
+def relics(m):
+    # 쇠 자오환에 걸린 지구의
+    at, tilt = (-0.38, 0, -0.04), (0, 18, 0)
     def part(bm, coat, *place):
         m.add(put(bm, *place), coat, at=at, tilt=tilt)
-    part(ball(0.21, 0.25, 0.18, 3, 0.012), FUR, (0, 0.24, 0))
-    part(ball(0.135, 0.17, 0.05, 3, 0.004), LINEN, (0, 0.23, 0.145))
-    part(ball(0.20, 0.175, 0.175, 3, 0.010), FUR, (0.01, 0.60, 0.03), (10, 0, -10))
-    part(ball(0.095, 0.072, 0.075, 3), LINEN, (0.0, 0.555, 0.175))
-    part(ball(0.030, 0.022, 0.018, 2), INK, (0.0, 0.590, 0.243))
-    part(tube([(-0.032, 0.520, 0.236), (0, 0.535, 0.250), (0.032, 0.520, 0.236)], 0.0045, 4, 3), INK)
-    part(brick(0.007, 0.05, 0.006, 0.001, 1), INK, (0, 0.532, 0.246))
+    for k in range(3):
+        part(tube([(0, 0.16, 0.03), (0, 0.13, 0.12), (0, 0.03, 0.20), (0, 0.02, 0.25)], [0.026, 0.024, 0.018], 6, 3), WOOD, (0, 0, 0), (0, 120 * k, 0))
+    part(lathe(rounded([(0.045, 0.12), (0.028, 0.18), (0.050, 0.22), (0.022, 0.27)], 3), 12, 0, 0), WOOD)
+    globe = ball(0.215, 0.215, 0.215, 4, 0.002)
+    part(globe, paint("paper", 0x2A2C38, 0x7A7258, 0xC4B48A), (0, 0.52, 0), (0, 0, 22))
+    for k in range(5):
+        # 양피지 바다에 뜬 어두운 뭍
+        bm = ball(0.219, 0.219, 0.219, 3)
+        way = Vector((math.sin(k * 1.4), 0.35 * math.sin(k * 2.3), math.cos(k * 1.4))).normalized()
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().normalized().dot(way) < 0.90 + 0.05 * noise.noise(f.calc_center_median() * 14)], context="FACES")
+        part(bm, paint("paper", 0x20242A, 0x4A5040, 0x86845C), (0, 0.52, 0), (0, 0, 22))
+    part(hoop(0.232, 0.022, 0.014, 32, 0), GOLD, (0, 0.52, 0), (90, 0, 0))
+    part(hoop(0.236, 0.030, 0.022, 32, 0), BRASS, (0, 0.52, 0))
     for side in (-1, 1):
-        part(ball(0.072, 0.072, 0.034, 2, 0.006), FUR, (side * 0.150 + 0.022, 0.755 - side * 0.02, 0.01))
-        part(ball(0.045, 0.045, 0.016, 2), PLUM, (side * 0.150 + 0.022, 0.752 - side * 0.02, 0.036))
-        part(ball(0.072, 0.165, 0.075, 2, 0.008), FUR, (side * 0.225, 0.30, 0.075), (-38, 0, side * 24))
-        part(ball(0.092, 0.092, 0.19, 3, 0.008), FUR, (side * 0.16, 0.075, 0.20), (0, side * 20, 0))
-        part(ball(0.066, 0.068, 0.014, 2), LINEN, (side * 0.225, 0.078, 0.378), (0, side * 20, 0))
-        # 단추 눈. 한쪽은 짝이 다르다.
-        part(put(lathe([(0.027, 0), (0.025, 0.010), (0.016, 0.007), (0, 0.007)], 12, 0, 0), tilt=(90, 0, 0)), INK if side < 0 else GOLD, (side * 0.074 + 0.008, 0.635, 0.186), (0, side * 22, 0))
-    for k in range(8):
-        part(brick(0.030, 0.008, 0.010, 0.002), INK, (0.115 - 0.004 * k, 0.32 - k * 0.022, 0.158), (0, 25, 24))
-    part(prism([(-0.05, -0.045), (0.05, -0.05), (0.045, 0.05), (-0.05, 0.04)], 0.014, 0), VIOLET, (-0.115, 0.70, 0.115), (-35, -25, 12))
-    # 나비매듭
+        part(lathe([(0.022, 0), (0.028, 0.02), (0.001, 0.05)], 7, 0, 0), GOLD, (-math.sin(math.radians(22)) * 0.235 * side, 0.52 + math.cos(math.radians(22)) * 0.235 * side, 0), (0, 0, 22 + 90 * (1 - side)))
+    # 모래시계
+    at, tilt = (0.16, 0, 0.18), (0, 25, 0)
+    for y in (0, 0.40):
+        part(lathe([(0.125, y), (0.13, y + 0.015), (0.115, y + 0.04), (0, y + 0.04)], 12, 0, 0.002), WOOD)
+    part(lathe(rounded([(0.090, 0.04), (0.085, 0.12), (0.018, 0.22), (0.085, 0.32), (0.090, 0.40)], 4), 14, 0, 0), paint("glass", 0x243040, 0x6C8896, 0xC8D8D8))
+    part(lathe([(0.094, 0.045), (0.090, 0.10), (0.02, 0.14), (0, 0.145)], 14, 0, 0), paint("stone", 0x6A5030, 0xA8884E, 0xD4BC80))
+    for k in range(4):
+        part(lathe([(0.012, 0.03), (0.018, 0.12), (0.010, 0.22), (0.018, 0.32), (0.012, 0.41)], 6, 0, 0), GOLD, (0.108 * math.sin(k * 1.571 + 0.78), 0, 0.108 * math.cos(k * 1.571 + 0.78)))
+    # 짐짝에 얹은 큰 투구
+    at, tilt = (0.46, 0, -0.10), (0, -20, 0)
+    part(brick(0.44, 0.30, 0.38, 0.018), WOOD)
+    for x in (-0.15, 0.15):
+        part(brick(0.045, 0.31, 0.395, 0.006), STEEL, (x, -0.003, 0))
+    part(lathe([(0.155, 0.31), (0.150, 0.42), (0.160, 0.54), (0.150, 0.60), (0.09, 0.645), (0.001, 0.655)], 20, 0, 0.004), STEEL)
+    part(brick(0.030, 0.26, 0.016, 0.004, 1), GOLD, (0, 0.35, 0.156))
+    part(brick(0.24, 0.026, 0.020, 0.004), GOLD, (0, 0.515, 0.150))
     for side in (-1, 1):
-        part(ball(0.080, 0.045, 0.024, 2), PLUM, (side * 0.075, 0.425, 0.168), (0, 0, side * 16))
-        part(tube([(side * 0.01, 0.42, 0.175), (side * 0.045, 0.36, 0.190), (side * 0.06, 0.28, 0.200)], [0.012, 0.024], 5, 3), PLUM)
-    part(ball(0.030, 0.030, 0.026, 2), PLUM, (0, 0.425, 0.182))
-    # 북
-    at, tilt = (0.45, 0, -0.12), (0, 30, 0)
-    part(lathe([(0.205, 0.02), (0.205, 0.30)], 24, 0, 0.002), NIGHT)
-    part(lathe([(0.20, 0.30), (0.19, 0.325), (0, 0.325)], 24, 0, 0.002), PAGE)
-    for y in (0.035, 0.29):
-        part(hoop(0.204, 0.045, 0.018, 24, 0.002), GOLD, (0, y, 0))
-    for k in range(10):
-        a, b = k * math.tau / 10, (k + 0.5) * math.tau / 10
-        part(tube([(0.215 * math.sin(a), 0.27, 0.215 * math.cos(a)), (0.215 * math.sin(b), 0.055, 0.215 * math.cos(b)), (0.215 * math.sin(a + math.tau / 10), 0.27, 0.215 * math.cos(a + math.tau / 10))], 0.006, 4, 1), LACE)
-    for a, z in ((24, 0.03), (-31, -0.02)):
-        part(tube([(-0.17, 0.340, z), (0.17, 0.340, z)], [0.008, 0.010], 6, 1), WOOD, (0, 0, 0), (0, a, 0))
-        part(ball(0.021, 0.021, 0.021, 1), LINEN, (0.17 * math.cos(math.radians(a)) + z * math.sin(math.radians(a)), 0.342, z - 0.17 * math.sin(math.radians(a))))
-    # 나무 블록
-    glyphs = [star(0.052, 0.012), crescent(0.052, 0.012), put(spiral(0.008, 0.052, 1.6, 0.008))]
-    for k, (at, tilt, coat) in enumerate((((-0.56, 0, 0.14), (0, 24, 0), WOOD), ((-0.60, 0, -0.10), (0, -12, 0), CHINA), ((-0.565, 0.17, 0.03), (0, 40, 0), RUBY))):
-        part(box(0.17, 0.17, 0.17, 0.018, 0.004), WOOD)
-        part(glyphs[k], GOLD, (0, 0.085, 0.088))
-        for turn in (0, 90, 180, 270):
-            for y in (0.012, 0.142):
-                part(put(brick(0.135, 0.016, 0.006, 0.001), (0, y, 0.086)), coat, (0, 0, 0), (0, turn, 0))
-    # 팽이
-    at, tilt = (0.34, 0.01, 0.31), (0, 0, -38)
-    part(lathe([(0.004, 0), (0.022, 0.035), (0.080, 0.085), (0.105, 0.125)], 20, 0, 0), PLUM)
-    part(lathe([(0.106, 0.124), (0.108, 0.150), (0.075, 0.178)], 20, 0, 0), GOLD)
-    part(lathe([(0.076, 0.177), (0.030, 0.195), (0.014, 0.205), (0.014, 0.262), (0.020, 0.270), (0, 0.275)], 20, 0, 0), TEAL)
-    # 줄무늬 공과 나무칼
-    at, tilt = (0.67, 0.105, 0.20), (20, 0, 30)
-    for k in range(8):
-        part(put(prismatic(0.105, k), tilt=(0, 45 * k, 0)), LINEN if k % 2 else VIOLET)
-    part(ball(0.022, 0.012, 0.022, 1), GOLD, (0, 0.103, 0))
-    at, tilt = (-0.42, 0.02, 0.34), (0, 0, -64)
-    part(prism([(-0.030, 0.11), (0.030, 0.11), (0.028, 0.46), (0, 0.53), (-0.028, 0.46)], 0.022, 0.006), STEEL)
-    part(brick(0.15, 0.03, 0.035, 0.008), GOLD, (0, 0.085, 0))
-    part(brick(0.032, 0.10, 0.028, 0.007, 1), WOOD, (0, -0.01, 0))
-
-
-def prismatic(r, k):
-    """공을 세로로 여덟 쪽 낸 하나."""
-    rings = []
-    for i in range(9):
-        t = math.pi * i / 8
-        rings.append([(r * math.sin(t) * math.sin(a), r * math.cos(t), r * math.sin(t) * math.cos(a)) for a in (math.radians(45 * n / 3) for n in range(4))])
-    bm = bmesh.new()
-    rows = [[bm.verts.new(p) for p in ring] for ring in rings]
-    for a, b in zip(rows, rows[1:]):
-        for n in range(3):
-            bm.faces.new((a[n], b[n], b[n + 1], a[n + 1]))
-    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
-    return grained(bm)
+        part(brick(0.090, 0.018, 0.016, 0), INK, (side * 0.070, 0.495, 0.150), (0, side * 24, 0))
+        for k in range(6):
+            part(ball(0.008, 0.008, 0.008, 1), INK, (side * (0.050 + 0.030 * (k % 3)), 0.40 + 0.035 * (k // 3), 0.152 - 0.018 * (k % 3)))
+    # 두루마리와 촛농 묻은 책
+    for k, (x, z, turn) in enumerate(((-0.02, 0.44, 12), (0.03, 0.36, -14), (0.0, 0.40, 40))):
+        at, tilt = (x, 0.045 + 0.075 * (k == 2), z), (0, turn, 90)
+        part(lathe([(0.030, -0.20), (0.042, -0.20), (0.042, 0.20), (0.030, 0.20)], 10, 0, 0.003), PAGE)
+        part(hoop(0.043, 0.024, 0.004, 10, 0), PLUM)
+    book(m, 0.40, 0.09, 0.30, PLUM, (0.62, 0, 0.30), (0, 28, 0))
 
 
 ATLASES = [
     ["Candelabra", "BookStacks", "ElementJars", "VelvetDrape"],
-    ["KnightBust", "GildedUrn", "CrackedPillar", "CloudTuft"],
-    ["StarMobile", "ChainLamp", "TreasureHeap", "MirrorFrame"],
-    ["RugRolls", "MusicBox", "FloatingRocks", "ToyPile"],
+    ["KnightBust", "GildedUrn", "CrackedPillar", "Rubble"],
+    ["Orrery", "ChainLamp", "TreasureHeap", "MirrorFrame"],
+    ["RugRolls", "Reliquary", "FloatingRocks", "Relics"],
 ]
 
 # 화면에서는 2m짜리도 백 칸 남짓이라, 자리마다 수백 개를 놓을 수 있게 줄인다.
 LIGHT = {
-    "Candelabra": 3900, "BookStacks": 3600, "ElementJars": 4100, "VelvetDrape": 3300, "KnightBust": 3700, "GildedUrn": 3100, "CrackedPillar": 3200, "CloudTuft": 1100,
-    "StarMobile": 2700, "ChainLamp": 2000, "TreasureHeap": 4600, "MirrorFrame": 2200, "RugRolls": 2000, "MusicBox": 3800, "ToyPile": 4000,
+    "Candelabra": 3900, "BookStacks": 3600, "ElementJars": 4100, "VelvetDrape": 3300, "KnightBust": 3700, "GildedUrn": 3100, "CrackedPillar": 3200, "Rubble": 900,
+    "Orrery": 2700, "ChainLamp": 2000, "TreasureHeap": 4600, "MirrorFrame": 2200, "RugRolls": 2000, "Reliquary": 3800, "Relics": 4000,
 }
 
 
@@ -909,9 +783,9 @@ def lighter(make, count):
 
 MAKERS = {
     "Candelabra": candelabra, "BookStacks": book_stacks, "ElementJars": element_jars, "VelvetDrape": velvet_drape,
-    "KnightBust": knight_bust, "GildedUrn": gilded_urn, "CrackedPillar": cracked_pillar, "CloudTuft": cloud_tuft,
-    "StarMobile": star_mobile, "ChainLamp": chain_lamp, "TreasureHeap": treasure_heap, "MirrorFrame": mirror_frame,
-    "RugRolls": rug_rolls, "MusicBox": music_box, "FloatingRocks": floating_rocks, "ToyPile": toy_pile,
+    "KnightBust": knight_bust, "GildedUrn": gilded_urn, "CrackedPillar": cracked_pillar, "Rubble": rubble,
+    "Orrery": orrery, "ChainLamp": chain_lamp, "TreasureHeap": treasure_heap, "MirrorFrame": mirror_frame,
+    "RugRolls": rug_rolls, "Reliquary": reliquary, "FloatingRocks": floating_rocks, "Relics": relics,
 }
 
-build({name: lighter(make, LIGHT[name]) if name in LIGHT else make for name, make in MAKERS.items()}, ATLASES, hanging={"VelvetDrape", "StarMobile", "ChainLamp", "FloatingRocks", "RugRolls"})
+build({name: lighter(make, LIGHT[name]) if name in LIGHT else make for name, make in MAKERS.items()}, ATLASES, hanging={"VelvetDrape", "Orrery", "ChainLamp", "FloatingRocks", "RugRolls"})

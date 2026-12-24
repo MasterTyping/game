@@ -27,6 +27,7 @@ blender -t 4 --background --factory-startup --python-exit-code 1 --python game/a
   매다는 것은 원점이 천장에 닿는 점이고 아래(-y)로 만든다. 이름을 hanging에 넣으면 바닥 그늘을 굽지 않는다.
 - 자의 눈금: 주인공은 발끝에서 귀 끝까지 1.74m, 머리 위까지 1.35m쯤이다.
 - 아틀라스: 1024 텍스처 하나를 나눠 쓴다. 한 장에 1개면 1024칸, 2~4개면 512칸, 5~9개면 341칸씩 받는다. 층마다 4장까지.
+  이름 자리에 목록을 넣으면 그 칸을 다시 나눠, 작은 것 여럿이 큰 것 하나와 한 장을 쓴다(props.py).
 - 모양 함수는 bmesh를 돌려준다. add가 옮기고(at), 돌리고(tilt: x, y, z축 차례의 도), 키운다(size: 수 또는 셋).
   같은 모양을 여러 번 쓸 때도 부를 때마다 새로 만들어야 조금씩 다르다.
       box, plank, hexed  닳은 모서리의 상자, 판자(+x로 길다), 각기둥 껍질
@@ -622,14 +623,14 @@ def only(o):
 
 # ---- 굽기
 
-def unwrap(o, corner, side):
-    """UV를 펴서 아틀라스의 제 칸(corner에서 side만큼)에 넣는다."""
+def unwrap(o, corner, side, gap):
+    """UV를 펴서 아틀라스의 제 칸(corner에서 side만큼)에 넣는다. gap은 조각 사이의 틈이다."""
     only(o)
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.mesh.select_all(action="SELECT")
     bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=0.0)
     bpy.ops.uv.select_all(action="SELECT")
-    bpy.ops.uv.pack_islands(rotate=True, margin_method="FRACTION", margin=0.003 / side, shape_method="AABB")
+    bpy.ops.uv.pack_islands(rotate=True, margin_method="FRACTION", margin=gap / side, shape_method="AABB")
     bpy.ops.object.mode_set(mode="OBJECT")
     layer = o.data.uv_layers.active
     uv = read(layer.data, "uv", 2)
@@ -772,29 +773,38 @@ def coated(name, picture):
     return material
 
 
-def build(makers, atlases, hanging=()):
+def slots(names, corner=(0, 0), side=1.0):
+    """아틀라스의 칸. 이름 대신 목록을 넣으면 그 칸을 다시 나눈다."""
+    columns = math.ceil(math.sqrt(len(names)))
+    side /= columns
+    for k, name in enumerate(names):
+        at = (corner[0] + k % columns * side, corner[1] + k // columns * side)
+        yield from [(name, at, side)] if isinstance(name, str) else slots(name, at, side)
+
+
+def build(makers, atlases, hanging=(), bare=(), gap=0.003):
+    """bare는 텍스처 없이 흰 모양만 내보내 게임이 색을 입히는 것이다."""
     out, *rest = sys.argv[sys.argv.index("--") + 1:]
     view = rest.pop(0) if rest and rest[0].endswith(".png") else None
-    unknown = set(rest) - {n for atlas in atlases for n in atlas}
+    unknown = set(rest) - {n for atlas in atlases for n, *_ in slots(atlas)} - set(bare)
     assert not unknown, f"모르는 이름 {unknown}"
     fresh()
     made = []
     for number, names in enumerate(atlases):
-        columns = math.ceil(math.sqrt(len(names)))
         picture, done = np.full((SIZE, SIZE, 3), 0.5, np.float32), np.zeros((SIZE, SIZE), bool)
         here = []
-        for k, name in enumerate(names):
+        for name, corner, side in slots(names):
             start = time.time()
             m = Model(name)
             if name in makers and (not rest or name in rest):
                 makers[name](m)
                 o = m.finish()
-                unwrap(o, (k % columns / columns, k // columns / columns), 1 / columns)
+                unwrap(o, corner, side, gap)
                 mask = dye(o, m.coats, picture, name not in hanging)
                 done |= mask
                 here.append(o)
                 low, high = ([round(f(v.co[i] for v in o.data.vertices), 2) for i in range(3)] for f in (min, max))
-                print("PART", name, "삼각형", len(o.data.polygons), low, high, "채움", round(float(mask.sum()) * columns ** 2 / SIZE ** 2, 2), f"{time.time() - start:.1f}초", flush=True)
+                print("PART", name, "삼각형", len(o.data.polygons), low, high, "채움", round(float(mask.sum()) / (SIZE * side) ** 2, 2), f"{time.time() - start:.1f}초", flush=True)
             else:
                 m.add(box(0.6, 0.6, 0.6), paint("stone", 0x606060, 0x909090, 0xC0C0C0))
                 o = m.finish()
@@ -808,6 +818,13 @@ def build(makers, atlases, hanging=()):
                 o.data.materials.clear()
                 o.data.materials.append(material)
                 o.data.polygons.foreach_set("material_index", [0] * len(o.data.polygons))
+    for name in bare:
+        m = Model(name)
+        makers[name](m)
+        o = m.finish()
+        o.data.materials.clear()
+        print("PART", name, "삼각형", len(o.data.polygons), "흰 모양", flush=True)
+        made.append((o, False))
     for o, _ in made:
         # 여기까지는 게임 좌표다. Blender는 z가 위라서 돌려야 내보낼 때 제자리로 온다.
         stand(o)

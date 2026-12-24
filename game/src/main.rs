@@ -5,6 +5,7 @@ mod ari;
 mod clock;
 mod critters;
 mod crystal;
+mod devices;
 mod door;
 mod dressing;
 mod forms;

@@ -3,7 +3,7 @@
 
 use glam::{Quat, Vec3};
 use sim::castle::{Floor, Place};
-use sim::level::{Level, Look};
+use sim::level::{Block, Level, Look};
 use std::f32::consts::{FRAC_PI_2, PI};
 
 use super::{Bounds, Near, Spot, Spots, bulk, column, seen};
@@ -207,12 +207,17 @@ fn piece(out: &mut Vec<Instance>, style: &Style, shape: Shape, foot: Vec3, turn:
     Some(low + tall * size)
 }
 
+/// 방의 북쪽을 막은 벽. 하늘로 트인 방에는 없다.
+pub fn north_wall(level: &Level, [west, east]: [f32; 2]) -> Option<&Block> {
+    level.blocks.iter().find(|b| b.look == Look::Prop && b.center.x == (west + east) / 2.0 && b.half.x > (east - west) / 2.0 && b.center.z < 0.0)
+}
+
 /// 한 방의 벽들. 북쪽 벽을 먼저 짓고, 화면에 보이는 나머지 높은 벽을 잇는다.
 pub(super) fn build(out: &mut Vec<Instance>, level: &Level, floor: &Floor, room: usize, near: &mut Near) {
     let style = style(floor.place);
     let [west, east] = floor.span(room);
     let [north, south] = level.deep(room);
-    let wall = level.blocks.iter().find(|b| b.look == Look::Prop && b.center.x == (west + east) / 2.0 && b.half.x > (east - west) / 2.0 && b.center.z < 0.0);
+    let wall = north_wall(level, [west, east]);
     let arena = floor.boss.as_ref().is_some_and(|b| floor.room(b.home) == room);
     // 문 뒤에 기둥이 서면 문의 윤곽이 묻힌다. 문 위의 창은 괜찮다.
     near.busy.extend(Spots::doors(floor).into_iter().flat_map(|d| [Vec3::new(1.0, 3.6, 4.0), Vec3::new(4.0, 3.6, 1.0)].map(|half| Bounds::of(d, half))));
@@ -322,7 +327,9 @@ fn stack(out: &mut Vec<Instance>, style: &Style, near: &mut Near, shape: Shape, 
     for [mut low, high] in near.gaps(foot, turn * Vec3::Z, wide, [low, high], super::HEADROOM - 0.1) {
         // 색유리는 앞에 놓인 동전과 톱니를 묻어 버린다.
         let lost = |low: f32, high: f32| shape == Rose && near.small.iter().any(|b| b.wide(Vec3::new(4.5, 0.0, 4.5) + (turn * Vec3::Z).abs() * 8.0).over(&Bounds::of(foot, Vec3::ZERO)) && b.high.y > low - 1.5 && b.low.y < high + 1.5);
-        while (!bare || low < most) && !lost(low, high.min(low + 5.3)) && let Some(end) = piece(out, style, shape, foot, turn, [low + 0.1, high], n) {
+        // 석상과 내민창은 위로 되풀이하지 않고 창으로 잇는다.
+        let shape = |bare: bool| if !bare && matches!(shape, Niche | Oriel) { Loops } else { shape };
+        while (!bare || low < most) && !lost(low, high.min(low + 5.3)) && let Some(end) = piece(out, style, shape(bare), foot, turn, [low + 0.1, high], n) {
             bare = false;
             low = (end + 1.2).max(low + 6.5);
         }
@@ -375,8 +382,11 @@ pub(super) fn dress(out: &mut Vec<Instance>, spots: &Spots, place: Place) {
         // 놓인 것이 벽의 폭을 넘지 않는지. 벽의 자리는 양옆 0.9m까지 비어 있다.
         let wall = |half: f32, tall: f32| half <= 0.9 || [-1.0, 1.0].iter().all(|side| spots.walls.iter().any(|o| o.out == s.out && (o.at - s.at - s.turn() * Vec3::X * side * 2.0).with_y(0.0).length() < 0.3 && o.at.y < s.at.y + 0.1 && o.at.y + o.high > s.at.y + tall));
         for &shape in order {
+            if shape == Niche && super::alike(out, shape, s.at) {
+                continue;
+            }
             let [from, to] = reach(shape as u32).expect("건축 모형이다");
-            let end = if wall(to.x, (to.y - from.y) * 0.8) { piece(out, style, shape, s.at, s.turn(), [s.at.y + 0.1, s.at.y + (s.high - 0.7).min(if shape == Sconce { 1.6 } else { 9.0 })], n) } else { None };
+            let end = if wall(to.x, to.y - from.y) { piece(out, style, shape, s.at, s.turn(), [s.at.y + 0.1, s.at.y + (s.high - 0.7).min(if shape == Sconce { 1.6 } else { 9.0 })], n) } else { None };
             if let Some(end) = end {
                 // 높은 창의 바로 위 칸도 비운다.
                 marks.extend([s.at, s.at.with_y(end)]);
@@ -453,6 +463,6 @@ mod tests {
             assert!(far[0].cmpge(low - 0.001).all() && far[1].cmple(high).all(), "{} 모형이 표보다 크다: {far:?}", shape - Lancet as u32);
             assert!((high - far[1]).max_element() < 0.15, "{} 표가 너무 크다: {far:?}", shape - Lancet as u32);
         }
-        assert!(reach(ToyPile as u32).is_none());
+        assert!(reach(Relics as u32).is_none());
     }
 }
