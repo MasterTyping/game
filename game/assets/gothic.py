@@ -23,8 +23,9 @@ from mathutils.bvhtree import BVHTree
 sys.path.insert(0, str(Path(__file__).parent / "dressing"))
 from kit import chain, curve, lathe, leaf, loft, tube
 
-BRICK = (0xA2603C, 0xB0683F, 0xBE7A4C, 0x8F5236, 0xB87044)
-TRIM = (0xB08A68, 0xA67E5E, 0xBA9674, 0x9A7456)
+# 벽의 벽돌은 횃불 빛을 받아 게임에서 더 붉고 어둡다. 돌틀도 같은 불빛에 데운 황토빛이다.
+BRICK = (0x97552D, 0xA45C2F, 0xB16B39, 0x854829, 0xAB6233)
+TRIM = (0xA77749, 0x9E6C42, 0xB18151, 0x92643C)
 SLATE = (0x47707C, 0x3C626F, 0x557F8A, 0x35555F)
 IRON = (0x2C323B, 0x343B45)
 TIMBER = (0x3E2A1C, 0x4A3322)
@@ -449,8 +450,10 @@ def buttress_head(m):
         for side in (-1, 1):
             w = (0.3, 0.2)[k % 2]
             m.add(block(w, 0.29, 0.27), TRIM, (side * (0.42 - w / 2), 0.5 + k * 0.3, 0))
-    m.add(block(0.5, 1.5, 0.17, 0.01), BRICK, (0, 0.5, 0), shade=0.75)
-    m.add(mould(arch(0.17, 0.72, 1.45, 0.3, 4), [(0, 0.17), (0, 0.24), (0.05, 0.27), (0.08, 0.17)]), TRIM)
+    # 깊이 파면 멀리서 검은 사람처럼 보인다. 바탕의 꼭짓점은 돌틀에 묻혀 그늘이 지므로 밝은 판을 덧댄다.
+    m.add(block(0.5, 1.5, 0.25, 0.01), BRICK, (0, 0.5, 0))
+    m.add(block(0.26, 1.04, 0.275, 0.01), BRICK, (0, 0.69, 0), shade=1.15)
+    m.add(mould(arch(0.17, 0.72, 1.45, 0.3, 4), [(0, 0.24), (0, 0.28), (0.05, 0.31), (0.08, 0.24)]), TRIM)
     # 박공
     m.add(bent([(-0.42, 2.0, 0.28), (0.42, 2.0, 0.28), (0, 2.75, 0.28), (-0.42, 2.0, 0), (0.42, 2.0, 0), (0, 2.75, 0)], [(0, 1, 2), (3, 4, 1, 0)]), BRICK)
     m.add(mould([(-0.50, 1.92), (0, 2.80), (0.50, 1.92)], [(0, 0.27), (0, 0.33), (0.05, 0.36), (0.11, 0.31), (0.12, 0.0)]), TRIM, shade=1.1)
