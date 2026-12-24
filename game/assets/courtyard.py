@@ -86,17 +86,18 @@ def hedge_row(m):
 
 
 def hedge_thin(m):
-    """HedgeRow와 크기가 같고 잎이 크고 성긴 것. 방마다 수십 개를 이어 놓는 낮은 울타리에 쓴다."""
-    m.add(cube(2.0, 2.2, 0.98, 0), YEW[:1], shade=0.7)
+    """HedgeRow와 크기가 같은 울타리의 잔가지만. 속은 게임이 잎 무늬의 상자로 채우고, 이것은 곧은 윤곽과 모서리를 흩트린다."""
     spots = []
-    for k in range(130):
-        x = random.uniform(-0.97, 0.97)
-        if k < 54:
-            spots.append(((x, 2.22 + random.uniform(-0.03, 0.05), random.uniform(-0.5, 0.5)), (random.uniform(-0.3, 0.3), 1, random.uniform(-0.3, 0.3))))
+    for k in range(62):
+        x, side = random.uniform(-0.98, 0.98), 1 if k % 2 else -1
+        if k < 36:
+            # 윗모서리
+            spots.append(((x, 2.2 + random.uniform(-0.06, 0.04), side * random.uniform(0.40, 0.51)), (random.uniform(-0.4, 0.4), 1, side * random.uniform(0.2, 1.2))))
+        elif k < 46:
+            spots.append(((x, 2.22, random.uniform(-0.4, 0.4)), (random.uniform(-0.5, 0.5), 1, random.uniform(-0.5, 0.5))))
         else:
-            side = 1 if k % 2 else -1
-            spots.append(((x, 2.2 * random.random() ** 0.85, side * (0.52 + random.uniform(-0.02, 0.04))), (0, 0.3, side)))
-    leaves(m, spots, YEW + (0x567638,), 0.44, 1.15)
+            spots.append(((x, 2.1 * random.random(), side * 0.51), (random.uniform(-0.4, 0.4), 0.4, side)))
+    leaves(m, spots, YEW + (0x567638,), 0.24, 1.15)
 
 
 def bower(m):

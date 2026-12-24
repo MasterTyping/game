@@ -183,7 +183,7 @@ fn hedge(out: &mut Vec<Instance>, level: &Level, b: &Block) {
     }
     let turn = b.rot * Quat::from_rotation_y(if side { FRAC_PI_2 } else { 0.0 });
     let mut rig = Rig::new(out, b.center.with_y(top - tall), turn);
-    let count = (long / 3.2).round().max(1.0);
+    let count = (long / 1.2).round().max(1.0);
     for n in 0..count as u32 {
         let seed = (b.center.x * 7.0 + b.center.z * 13.0) as i32 as u32 ^ n;
         let at = Vec3::new((n as f32 * 2.0 + 1.0 - count) * long / count, 0.0, 0.0);
