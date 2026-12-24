@@ -701,9 +701,11 @@ fn terrain(in: Varying, s: Surface, normal: vec3f) -> Ground {
         let odd = abs((cell.x + cell.y) % 2.0);
         // 넓은 얼룩으로 마른 풀과 짙은 풀이 섞인다.
         let tone = mix(vec3f(0.68, 0.77, 0.80), vec3f(1.12, 1.03, 0.88), stain(s.world, 6.5));
+        // 넓은 잔디밭은 십여 미터마다 이끼 낀 곳과 밟혀 바랜 곳으로 갈린다.
+        let field = mix(vec3f(0.74, 0.86, 0.84), vec3f(1.20, 1.04, 0.80), stain(s.world + 90.0, 19.0));
         // 짙은 포기는 풀잎 모양을 따라 가장자리가 갈라진다.
         let clump = smoothstep(0.40, 0.62, stain(s.world + 40.0, 2.1) + (blades.g - 0.62) * 1.3);
-        g.base = grass * tone * mix(vec3f(0.82, 0.90, 0.88), vec3f(1.05, 1.02, 0.99), clump) * (0.96 + 0.07 * odd);
+        g.base = grass * tone * field * mix(vec3f(0.82, 0.90, 0.88), vec3f(1.05, 1.02, 0.99), clump) * (0.96 + 0.07 * odd);
         g.gloss = 0.05;
         return g;
     }
@@ -787,7 +789,7 @@ fn water(in: Varying, normal: vec3f, view: vec3f) -> vec3f {
     let web = abs(noise(drift * vec3f(1.6, 1.0, 1.6)) - noise(drift * vec3f(1.6, -1.0, 1.6) + 9.0));
     let glint = pow(1.0 - abs(dot(normal, view)), 3.0);
     var color = mix(dark * 1.25, in.color.rgb, noise(drift * 0.6));
-    color += foam * smoothstep(0.07, 0.0, web) * 0.32;
+    color += foam * smoothstep(0.035, 0.0, web) * 0.13;
     return mix(color, sky(reflect(view, vec3f(0.0, 1.0, 0.0))), glint * 0.5);
 }
 

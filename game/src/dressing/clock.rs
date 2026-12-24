@@ -3,7 +3,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use glam::{Quat, Vec3};
 
 use super::gothic;
-use super::{Spot, Spots};
+use super::{Spot, Spots, alike};
 use crate::models::{Rig, hex, prop};
 use crate::render::{GLOW, Instance, PLAIN, WOOD};
 use crate::shapes::Shape::{self, *};
@@ -72,7 +72,9 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots) {
         // 벽에서 굴러 나온 듯 가까이에만 두고 길 한가운데는 비운다.
         if s.luck < 0.16 && spots.feet.iter().any(|f| f.at.distance(s.at) < 2.3) && s.at.distance(last) > 3.0 {
             last = s.at;
-            let (shape, size) = [(GearHeap, 0.34), (OilCans, 0.7), (SpringCoils, 0.42), (CableSpool, 0.40)][(s.roll(5) * 4.0) as usize % 4];
+            let kinds = [(GearHeap, 0.34), (OilCans, 0.7), (SpringCoils, 0.42), (CableSpool, 0.40)];
+            let first = (s.roll(5) * 4.0) as usize;
+            let Some((shape, size)) = (0..4).map(|n| kinds[(first + n) % 4]).find(|k| !alike(out, k.0, s.at)) else { continue };
             prop(out, shape, s.at - s.out * 0.3, s.spin(), size);
         }
     }
@@ -87,7 +89,7 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots) {
             rig.turned(BrassNosing, Vec3::X * ((i as f32 + 0.5) * long / count - 0.5), Quat::IDENTITY, Vec3::new(long / count / 2.0, 1.0, 1.0), Vec3::ONE);
         }
         for i in (0..if belted { 0 } else { edge.len() }).step_by(2) {
-            rig.turned(JoistEnd, Vec3::new(i as f32, -0.22, 0.0), Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
+            rig.turned(JoistEnd, Vec3::new(i as f32, -0.22, -0.08), Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
         }
         // 밑의 바닥은 1.2m보다 깊다는 것만 안다.
         for s in edge.iter().filter(|s| s.luck < 0.05) {
@@ -152,7 +154,8 @@ fn faces(spots: &Spots) -> Vec<Face> {
         .map(|wall| {
             let mut columns: Vec<(f32, Vec<[f32; 2]>)> = vec![];
             for s in wall {
-                let (x, free) = (s.at.dot(along(s)), [s.at.y, s.at.y + s.high]);
+                // 벽머리 바로 밑의 통은 디딜 턱으로 보인다.
+                let (x, free) = (s.at.dot(along(s)), [s.at.y, s.at.y + s.high - 0.5]);
                 if columns.last().is_none_or(|c| (c.0 - x).abs() > 0.1) {
                     columns.push((x, vec![]));
                 }
@@ -457,8 +460,8 @@ fn patches(rig: &mut Rig, s: &Spot) {
 }
 
 /// 방을 두른 낮은 난간의 바깥 면. 남쪽을 등진 화면에서는 맨 앞에 크게 보인다. 난간은 -2m에서 0.8m까지 선다.
-fn skirts(out: &mut Vec<Instance>, rails: &[(Vec3, Vec3, f32)]) {
-    for &(middle, way, long) in rails {
+fn skirts(out: &mut Vec<Instance>, rails: &[(Vec3, Vec3, f32, f32)]) {
+    for &(middle, way, long, _) in rails {
         let turn = Quat::from_rotation_y(way.x.atan2(way.z));
         let bays = (long / 4.0).round();
         let mut rig = Rig::new(out, middle - turn * Vec3::X * long / 2.0, turn);
@@ -548,7 +551,7 @@ fn line(out: &mut Vec<Instance>, wall: &[Spot], turns: &mut [usize; 4]) {
         };
         let found = deck.iter().find_map(|pieces| {
             let kind = [&BIG[..], &MIDDLE, &SMALL].iter().position(|d| std::ptr::eq(d.as_ptr(), pieces.as_ptr()))?;
-            let n = (0..pieces.len()).map(|n| (turns[kind] + n) % pieces.len()).find(|n| fits(&&pieces[*n]))?;
+            let n = (0..pieces.len()).map(|n| (turns[kind] + n) % pieces.len()).find(|n| fits(&&pieces[*n]) && !alike(out, pieces[*n].shape, s.at))?;
             turns[kind] = n + 1;
             Some(&pieces[n])
         });
@@ -564,15 +567,16 @@ fn line(out: &mut Vec<Instance>, wall: &[Spot], turns: &mut [usize; 4]) {
         place(out, p, at, s.turn() * Quat::from_rotation_y(sway), size);
         // 얕은 가구 앞에는 작은 것을 겹친다.
         if matches!(p.shape, PartsShelf | ClockCase | PipeCluster) && s.roll(11) < 0.7 {
-            let small = if s.roll(12) < 0.5 { OilCans } else { BrassVases };
-            prop(out, small, at + s.out * 0.84 + side * (s.roll(13) - 0.5) * p.wide * 0.7, s.turn() * Quat::from_rotation_y(s.roll(14) - 0.5), 0.72);
+            if let Some(small) = [OilCans, BrassVases].into_iter().find(|k| !alike(out, *k, at)) {
+                prop(out, small, at + s.out * 0.84 + side * (s.roll(13) - 0.5) * p.wide * 0.7, s.turn() * Quat::from_rotation_y(s.roll(14) - 0.5), 0.72);
+            }
         }
         // 낮은 무더기 뒤의 빈 벽에는 관이나 도르래를 건다.
         if p.high < 1.4 && room > 3.4 && s.roll(16) < 0.75 {
             turns[3] += 1;
             match turns[3] % 3 {
-                0 => prop(out, PipeCluster, at, s.turn(), 1.1),
-                1 => prop(out, ValveWheel, at + Vec3::Y * 1.75, s.turn(), 1.2),
+                0 if !alike(out, PipeCluster, at) => prop(out, PipeCluster, at, s.turn(), 1.1),
+                1 if !alike(out, ValveWheel, at) => prop(out, ValveWheel, at + Vec3::Y * 1.75, s.turn(), 1.2),
                 _ => hang(out, at + Vec3::Y * 3.5 + s.out * 0.4, s.turn(), 1.0),
             }
         }

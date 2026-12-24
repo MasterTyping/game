@@ -53,7 +53,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     }
     heart::sill(out, [west, east], THEME.trim);
     heart::posts(out, [west, east], &THEME);
-    seat(out, Vec3::new(ARENA + 13.5, -0.3, -16.5));
+    seat(out, Vec3::new((west + east) / 2.0, -0.3, -16.5));
 }
 
 /// 둘러친 하늘과 북쪽의 별, 발밑의 구름바다.
@@ -132,7 +132,7 @@ pub fn alive(out: &mut Vec<Instance>, time: f32, silent: bool) {
     for i in 0..if silent { 0 } else { 14 } {
         let rise = (time * 0.12 + random(i + 12_000)).fract();
         let lane = i as usize % 7;
-        let at = Vec3::new(ARENA + 13.5 + (lane as f32 - 3.0) * (0.62 + rise * 1.6), 6.0 + rise * 7.0, -17.8);
+        let at = Vec3::new((SPANS[1][0] + SPANS[1][1]) / 2.0 + (lane as f32 - 3.0) * (0.62 + rise * 1.6), 6.0 + rise * 7.0, -17.8);
         note(out, at + Vec3::X * (time + i as f32).sin() * 0.3, 0.55 * (rise * PI).sin().max(0.05), hex(RAINBOW[lane]));
     }
 }

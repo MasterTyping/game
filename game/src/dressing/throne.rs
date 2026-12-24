@@ -2,7 +2,7 @@
 
 use glam::Vec3;
 
-use super::{Spot, Spots, heart};
+use super::{Spot, Spots, alike, heart};
 use crate::models::prop;
 use crate::render::Instance;
 use crate::shapes::Shape::*;
@@ -25,8 +25,14 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots) {
             heart::candles(out, at, s);
             continue;
         }
-        heart::put(out, [Candelabra, GildedUrn, Reliquary, GildedUrn][n % 4], at, s.turn(), [1.0, 0.95, 1.1, 0.95][n % 4]);
-        n += 1;
+        let kinds = [(Candelabra, 1.0), (GildedUrn, 0.95), (Reliquary, 1.1), (KnightBust, 0.95), (Brazier, 1.1)];
+        match (0..5).map(|k| (n + k) % 5).find(|k| !alike(out, kinds[*k].0, at)) {
+            Some(k) => {
+                heart::put(out, kinds[k].0, at, s.turn(), kinds[k].1);
+                n = k + 1;
+            }
+            None => heart::candles(out, at, s),
+        }
     }
     // 무대로 가는 길에 흩어진 악보
     let scattered = |s: &&Spot| s.luck < 0.06 && s.at.z.abs() > 2.0;
