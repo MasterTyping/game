@@ -226,7 +226,7 @@ fn yard(l: &mut Level) {
     }
     sign(l, Lesson::Shoot, v(14.0, 4.2, -7.4));
     l.floor_mut().camps.extend([v(5.0, 0.0, 3.0), v(56.0, 0.0, -3.0), v(97.0, 12.0, -4.5), v(101.0, 0.0, 2.0)]);
-    l.zone(v(-1.0, -20.0, north), v(109.0, 60.0, south), View::Follow(Vec3::NEG_Z));
+    l.zone(v(-1.0, -20.0, north), v(109.0, 60.0, south), View::follow(Vec3::NEG_Z));
 }
 
 /// 계단 폭포. 북쪽 꼭대기에서 화면 쪽으로 30m를 내려온다.
@@ -274,8 +274,8 @@ fn falls(l: &mut Level) {
     l.floor_mut().camps.extend([(30.0, -72.0), (24.0, -44.0), (20.0, -25.0), (16.0, 8.5)].map(|(y, z)| v(12.0, y, z)));
     l.floor_mut().camps.push(v(14.0, 0.0, 65.0));
     // 다 내려오면 폭포를 돌아본다.
-    l.zone(v(-1.0, -20.0, 60.5), v(29.0, 12.0, 79.0), View::Fixed { eye: v(5.0, 9.0, 88.0), target: v(16.0, 4.5, 60.0) });
-    l.zone(v(-1.0, -20.0, LONG[0]), v(29.0, 60.0, LONG[1]), View::Follow(Vec3::NEG_Z));
+    l.zone(v(-1.0, -20.0, 60.5), v(29.0, 12.0, 79.0), View::fixed(v(5.0, 9.0, 88.0), v(16.0, 4.5, 60.0)));
+    l.zone(v(-1.0, -20.0, LONG[0]), v(29.0, 60.0, LONG[1]), View::follow(Vec3::NEG_Z));
 }
 
 /// 커튼 회랑. 아래층을 동쪽으로 뚫고 가서 위층을 서쪽으로 되돌아온다.
@@ -339,7 +339,7 @@ fn curtains(l: &mut Level) {
     sign(l, Lesson::Dash, v(16.0, 5.4, -4.2));
     sign(l, Lesson::Hook, v(48.0, 17.4, -4.2));
     l.floor_mut().camps.extend([(6.5, 0.0), (54.5, 0.0), (105.5, 0.0), (127.5, 12.0), (55.0, 12.0), (14.0, 12.0)].map(|(x, y)| v(x, y, 2.0)));
-    l.zone(v(-1.0, -20.0, north), v(151.0, 60.0, south), View::Side { dir: Vec3::NEG_Z, at: Vec3::ZERO });
+    l.zone(v(-1.0, -20.0, north), v(151.0, 60.0, south), View::side(Vec3::NEG_Z, Vec3::ZERO));
 }
 
 /// 네 유리 갱. 유리 한 장을 사이에 두고 나란히 36m를 오른다. 저마다 옆 사람의 뚜껑을 열고 새싹을 키운다.
@@ -383,7 +383,7 @@ fn glass(l: &mut Level) {
     deck(l, along(GLASS, [15.0, 41.0]), NARROW, 36.0);
     l.floor_mut().camps.push(v(6.0, 0.0, 2.0));
     sign(l, Lesson::WallKick, v(5.0, 4.6, -4.2));
-    l.zone(v(-1.0, -20.0, north), v(57.0, 60.0, south), View::Side { dir: Vec3::NEG_Z, at: Vec3::ZERO });
+    l.zone(v(-1.0, -20.0, north), v(57.0, 60.0, south), View::side(Vec3::NEG_Z, Vec3::ZERO));
 }
 
 /// 달과 해의 집. 발판을 밟고 있는 동안 달이 떠서, 달문은 열리고 해문은 닫힌다.
@@ -430,7 +430,7 @@ fn moon(l: &mut Level) {
         l.add_fruit(v(x, 0.8, z), big);
     }
     l.floor_mut().camps.extend([v(6.0, 0.0, -3.0), v(17.5, 0.0, -14.0), v(35.5, 0.0, 14.0)]);
-    l.zone(v(-1.0, -20.0, HOUSE[0]), v(57.0, 60.0, HOUSE[1]), View::Top(Vec3::NEG_Z));
+    l.zone(v(-1.0, -20.0, HOUSE[0]), v(57.0, 60.0, HOUSE[1]), View::top(Vec3::NEG_Z));
 }
 
 /// 바닥 밑의 바닥. 얇은 수정 바닥을 대시로 깨며 여섯 층을 내려간다.
@@ -489,7 +489,7 @@ fn under(l: &mut Level) {
     }
     sign(l, Lesson::Dash, v(58.0, 40.4, -4.2));
     l.floor_mut().camps.extend([(9.0, 36.0), (69.0, 30.0), (12.5, 24.0), (74.5, 18.0), (12.5, 12.0), (68.0, 6.0), (13.0, 0.0)].map(|(x, y)| v(x, y, 2.0)));
-    l.zone(v(-1.0, -20.0, north), v(81.0, 60.0, south), View::Side { dir: Vec3::NEG_Z, at: Vec3::ZERO });
+    l.zone(v(-1.0, -20.0, north), v(81.0, 60.0, south), View::side(Vec3::NEG_Z, Vec3::ZERO));
 }
 
 /// 빗물 수로. 뒤에서 따라가며 공을 타고 두 번 달린다.
@@ -522,7 +522,7 @@ fn rain(l: &mut Level) {
         }
     }
     l.floor_mut().camps.extend([(5.5, 3.5), (66.0, -3.5), (77.5, -3.5), (150.0, -3.5)].map(|(x, z)| v(x, 0.0, z)));
-    l.zone(v(-1.0, -20.0, HALL[0]), v(171.0, 60.0, HALL[1]), View::Follow(Vec3::X));
+    l.zone(v(-1.0, -20.0, HALL[0]), v(171.0, 60.0, HALL[1]), View::follow(Vec3::X));
 }
 
 /// 장미 다리. 새싹 셋으로 오른 뒤, 앞에서 피고 뒤에서 지는 꽃잎 위를 달린다.
@@ -568,8 +568,8 @@ fn rose(l: &mut Level) {
         l.add_fruit(v(x, y, z), big);
     }
     l.floor_mut().camps.extend([(6.5, 0.0, 4.5), (22.0, 7.2, -4.5), (39.0, 14.4, -4.5), (57.0, BRIDGE, -4.5), (105.0, BRIDGE, -4.5), (156.0, BRIDGE, -4.5)].map(|(x, y, z)| v(x, y, z)));
-    l.zone(v(110.5, 0.0, HALL[0]), v(167.0, 60.0, HALL[1]), View::Side { dir: Vec3::NEG_Z, at: Vec3::ZERO });
-    l.zone(v(-1.0, -20.0, HALL[0]), v(111.0, 60.0, HALL[1]), View::Follow(Vec3::X));
+    l.zone(v(110.5, 0.0, HALL[0]), v(167.0, 60.0, HALL[1]), View::side(Vec3::NEG_Z, Vec3::ZERO));
+    l.zone(v(-1.0, -20.0, HALL[0]), v(111.0, 60.0, HALL[1]), View::follow(Vec3::X));
 }
 
 /// 할 일 줄에 적을 다음 목표. 무대에서는 없다.

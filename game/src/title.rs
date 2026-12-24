@@ -9,7 +9,9 @@ use std::f32::consts::PI;
 use crate::forms;
 use crate::fx::sprite;
 use crate::models::{Rig, hex, instance, random};
-use crate::render::{FOV_Y, GLOW, Instance, PLAIN, PLATE, SKY};
+use sim::camera::Pose;
+
+use crate::render::{GLOW, Instance, PLAIN, PLATE, SKY};
 use crate::shapes::{PLATE_PART, Shape::*};
 
 const CROW: u32 = 0x05070b;
@@ -126,15 +128,15 @@ pub fn fit(size: Vec2) -> f32 {
 }
 
 /// 눈과 바라보는 곳. 성은 그림 한 장이라 옆으로 조금만 움직인다. 낮은 데서 올려다보아 성이 번개 치는 하늘로 솟는다.
-pub fn view(time: f32, size: Vec2) -> (Vec3, Vec3) {
+pub fn view(time: f32, size: Vec2) -> Pose {
     let sway = Quat::from_rotation_y((time * 0.09).sin() * 0.03);
     let far = if beside(size) { 62.0 * (1.5 * size.y / size.x).max(1.0) } else { 80.0 };
     let eye = sway * Vec3::new(0.0, 4.0 + (time * 0.15).sin(), far);
     let castle = Vec3::Y * if beside(size) { 14.5 } else { 12.0 };
     // 메뉴가 없는 쪽의 한가운데에 성이 오도록 고개를 왼쪽으로 돌린다.
     let aside = if beside(size) { COLUMN * fit(size) / size.x * 0.86 } else { 0.0 };
-    let turn = (aside * (FOV_Y / 2.0).to_radians().tan() * size.x / size.y).atan();
-    (eye, eye + Quat::from_rotation_y(turn) * (castle - eye))
+    let turn = (aside * crate::render::half(sim::camera::LENS) * size.x / size.y).atan();
+    Pose::new(eye, eye + Quat::from_rotation_y(turn) * (castle - eye))
 }
 
 #[cfg(test)]
@@ -156,15 +158,15 @@ mod tests {
                 (i.model.w_axis.truncate(), size, i.shape)
             }).collect();
             for size in [Vec2::new(700.0, 900.0), Vec2::new(1024.0, 768.0), Vec2::new(1280.0, 720.0), Vec2::new(2100.0, 700.0)] {
-                let (eye, target) = view(time, size);
+                let pose = view(time, size);
                 for (at, size, shape) in &around {
-                    assert!(eye.distance(*at) > size + 1.0, "{time}초에 {shape}번 도형");
+                    assert!(pose.eye.distance(*at) > size + 1.0, "{time}초에 {shape}번 도형");
                 }
                 // 넓은 창에서는 메뉴의 오른쪽, 좁은 창에서는 제목과 메뉴의 사이다.
                 let menu = COLUMN * fit(size) / size.x * 2.0 - 1.0;
                 let (left, low, high) = if beside(size) { (menu, -0.98, 0.98) } else { (-0.98, -0.42, 0.62) };
                 for edge in edges {
-                    let at = view_proj(eye, target, size).project_point3(edge);
+                    let at = view_proj(pose, size).project_point3(edge);
                     assert!((left..0.98).contains(&at.x) && (low..high).contains(&at.y), "{time}초 {size} {edge} -> {at}");
                 }
             }

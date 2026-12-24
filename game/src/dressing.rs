@@ -118,6 +118,9 @@ impl Bounds {
 }
 
 fn bounds(b: &Block) -> Bounds {
+    if let Look::Low(top) = b.look {
+        return Bounds { low: b.center - b.half, high: (b.center + b.half).with_y(top) };
+    }
     let turn = glam::Mat3::from_quat(b.rot);
     Bounds::of(b.center, turn.x_axis.abs() * b.half.x + turn.y_axis.abs() * b.half.y + turn.z_axis.abs() * b.half.z)
 }
@@ -137,18 +140,15 @@ fn bulk(i: &Instance) -> Option<Bounds> {
     (!skin && !leaf && !around && !matches!(i.material, SKY | GRASS | CLIFF) && sides[2] > 1.2 && sides[1] > 0.3).then(|| Bounds::of(i.model.w_axis.truncate(), size.max(Vec3::splat(0.1))))
 }
 
-/// 그 자리에 선 사람의 화면이 향하는 쪽과, 눈이 뒤로 물러난 거리, 발에서 올라간 높이. sim/src/camera.rs와 같다.
-fn lens(view: Option<View>) -> (Vec3, f32, f32) {
-    if let Some(View::Follow(dir) | View::Top(dir)) = view {
-        (dir, 14.0, 5.9)
-    } else if let Some(View::Side { dir, .. }) = view {
-        (dir, 18.0, 3.4)
-    } else if let Some(View::Fixed { eye, target }) = view {
-        let way = (target - eye).with_y(0.0);
-        (way.normalize(), way.length(), 5.9)
-    } else {
-        (Vec3::NEG_Z, 10.0, 6.9)
-    }
+/// `at`에 선 사람의 화면이 향하는 쪽과, 눈이 뒤로 물러난 거리, 발에서 올라간 높이.
+fn lens(view: Option<View>, at: Vec3) -> (Vec3, f32, f32) {
+    let Some(view) = view else { return (Vec3::NEG_Z, 10.0, 6.9) };
+    let (back, up) = match (view, view.shot()) {
+        (View::Fixed(pose), _) => ((pose.target - pose.eye).with_y(0.0).length(), 5.0),
+        (_, Some(shot)) => (shot.back, shot.up),
+        _ => unreachable!("고정 화면만 거리가 없다"),
+    };
+    (view.dir(at), back, up + 0.9)
 }
 
 /// 가려지면 안 되는 것. 화면에서 보면 그 앞의 공간도 비어 있어야 한다.
@@ -201,11 +201,11 @@ fn shown(level: &Level, floor: &Floor) -> Vec<Shown> {
     all.map(|(body, clear)| {
         let at = body.low.midpoint(body.high);
         let view = floor.zones.iter().find(|z| Bounds { low: z.low, high: z.high }.holds(at, 1.0)).map(|z| z.view);
-        let (dir, back, up) = lens(view);
+        let (dir, back, up) = lens(view, at);
         // 바로 앞의 바닥에 선 사람이 본다.
         let foot = at.with_y(body.low.y + 0.1) - dir * 2.0;
         let ground = stands.iter().filter(|b| b.over(&Bounds { low: foot, high: foot }) && b.high.y <= foot.y).map(|b| b.high.y).fold(foot.y - 8.0, f32::max);
-        let eye = if let Some(View::Fixed { eye, .. }) = view { eye.y } else { ground + up };
+        let eye = if let Some(View::Fixed(pose)) = view { pose.eye.y } else { ground + up };
         Shown { body, toward: -dir, back, eye, clear: clear.unwrap_or([2.5, back]) }
     })
     .collect()
@@ -306,6 +306,7 @@ impl Spots {
                 let above = floor.zones.iter().find(|z| Bounds { low: z.low, high: z.high }.holds(at + Vec3::Y, 0.0)).map(|z| z.view);
                 let roof = solid.iter().filter(|(b, _)| b.holds(at.with_y(b.low.y + 0.01), 0.0) && b.low.y > at.y + 0.5).min_by(|a, b| a.0.low.y.total_cmp(&b.0.low.y));
                 let free = roof.map_or(12.0, |(b, _)| b.low.y - at.y);
+                let toward = lens(above, at).0;
                 let mut walled = false;
                 for out in [Vec3::Z, Vec3::X, Vec3::NEG_X, Vec3::NEG_Z] {
                     let foot = at + Vec3::Y * 0.3;
@@ -317,10 +318,10 @@ impl Spots {
                     };
                     let Some((gap, wall)) = solid.iter().filter_map(hit).min_by(|a, b| a.0.total_cmp(&b.0)) else { continue };
                     walled = true;
-                    // 남쪽 벽에 기댄 것은 카메라와 사람 사이에 선다. 위에서 보는 방에서는 무엇이든 낮아야 한다.
+                    // 카메라 쪽 벽에 기댄 것은 카메라와 사람 사이에 선다. 위에서 보는 방에서는 무엇이든 낮아야 한다.
                     let limit = match above {
-                        Some(View::Top(_)) => 1.2,
-                        _ if out == Vec3::NEG_Z => 0.5,
+                        Some(view) if view.shot().is_some_and(|s| s.up > s.back) => 1.2,
+                        _ if out.dot(toward) > 0.5 => 0.5,
                         _ => 12.0,
                     };
                     let foot = at - out * gap;
@@ -372,7 +373,7 @@ impl Spots {
                     let foot = plane + side * (from.midpoint(to) + (n as f32 + 0.5 - columns as f32 / 2.0) * GRID[0]);
                     let front = column(foot, out, 0.9);
                     // 등지고 달리는 벽은 보이지 않는다.
-                    let mut views = zones.iter().filter(|z| Bounds { low: z.low, high: z.high }.wide(Vec3::ONE).over(&front)).map(|z| lens(Some(z.view)).0).peekable();
+                    let mut views = zones.iter().filter(|z| Bounds { low: z.low, high: z.high }.wide(Vec3::ONE).over(&front)).map(|z| z.view.dir(foot)).peekable();
                     let seen = if views.peek().is_none() { out != Vec3::NEG_Z } else { views.any(|dir| dir.dot(out) < 0.5) };
                     if !seen {
                         continue;
@@ -399,7 +400,7 @@ impl Spots {
             }
         }
         // 길을 가로막는 울타리와 달리, 방을 두른 난간은 바닥 밑에서부터 선다.
-        for b in level.blocks.iter().filter(|b| b.look == Look::Hedge && b.center.y - b.half.y < -1.0).map(bounds).filter(near) {
+        for b in level.blocks.iter().filter(|b| matches!(b.look, Look::Hedge | Look::Low(_)) && b.center.y - b.half.y < -1.0).map(bounds).filter(near) {
             let b = Bounds { low: b.low.with_x(b.low.x.max(west - 1.0)), high: b.high.with_x(b.high.x.min(east + 1.0)) };
             let (center, half) = (b.low.midpoint(b.high), (b.high - b.low) / 2.0);
             for (out, edge) in [(Vec3::Z, south), (Vec3::NEG_X, -west), (Vec3::NEG_Z, -north)] {

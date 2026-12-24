@@ -178,14 +178,14 @@ pub(super) fn build(l: &mut Level, at: f32) {
     }
 
     // 뒤와 옆과 위를 오간다. 앞에 적은 구역이 먼저다.
-    let side = View::Side { dir: Vec3::NEG_Z, at: Vec3::ZERO };
+    let side = View::side(Vec3::NEG_Z, Vec3::ZERO);
     for (from, to, view) in [
         ((95.0, -20.0), (149.0, 60.0), side),
         ((177.0, -20.0), (185.0, 13.4), side),
-        ((299.0, 8.0), (340.0, 60.0), View::Top(Vec3::X)),
+        ((299.0, 8.0), (340.0, 60.0), View::top(Vec3::X)),
         ((340.0, -20.0), (375.0, 60.0), side),
         ((391.5, 8.0), (506.0, 60.0), side),
-        ((-1.0, -20.0), (WIDE + 1.0, 60.0), View::Follow(Vec3::X)),
+        ((-1.0, -20.0), (WIDE + 1.0, 60.0), View::follow(Vec3::X)),
     ] {
         l.zone(v(from.0, from.1, north), v(to.0, to.1, south), view);
     }

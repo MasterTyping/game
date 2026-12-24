@@ -146,8 +146,8 @@ pub(super) fn build(l: &mut Level, at: f32) {
     post(l, Lesson::Stand, v(-5.8, 30.9, 3.0), Vec3::Z);
 
     // 갱은 바깥에서 옆으로 보고, 꼭대기는 멀리서 내려다본다. 나머지는 둘레를 여덟 쪽으로 나눠 늘 줄기를 본다.
-    l.zone(v(13.0, 10.0, 3.8), v(20.0, 18.6, 8.8), View::Side { dir: Vec3::NEG_X, at: v(16.5, 0.0, 0.0) });
-    l.zone(v(-6.5, 49.5, -6.5), v(6.5, 60.0, 6.5), View::Fixed { eye: v(0.0, 62.0, 27.0), target: v(0.0, 50.0, 0.0) });
+    l.zone(v(13.0, 10.0, 3.8), v(20.0, 18.6, 8.8), View::side(Vec3::NEG_X, v(16.5, 0.0, 0.0)));
+    l.zone(v(-6.5, 49.5, -6.5), v(6.5, 60.0, 6.5), View::fixed(v(0.0, 62.0, 27.0), v(0.0, 50.0, 0.0)));
     for x in [-1.0, 1.0, 0.0] {
         for z in [-1.0, 1.0, 0.0] {
             let side = Vec3::new(x, 0.0, z);
@@ -155,7 +155,7 @@ pub(super) fn build(l: &mut Level, at: f32) {
             let span = |way: f32| if way == 0.0 { [-7.0, 7.0] } else if way < 0.0 { [-25.0, -7.0] } else { [7.0, 25.0] };
             let ([west, east], [north, south]) = (span(x), span(z));
             if side != Vec3::ZERO {
-                l.zone(v(west, -20.0, north), v(east, 60.0, south), View::Follow(-side.normalize()));
+                l.zone(v(west, -20.0, north), v(east, 60.0, south), View::follow(-side.normalize()));
             }
         }
     }

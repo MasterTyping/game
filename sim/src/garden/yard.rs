@@ -79,9 +79,9 @@ pub(super) fn build(l: &mut Level) {
 
     // 갱에서는 옆에서 보며 깊이를 맞춰 준다.
     for [west, east] in [[21.4, 26.0], [62.0, 66.6]] {
-        l.zone(v(west, 12.8, north), v(east, 25.0, FRONT), View::Side { dir: Vec3::NEG_Z, at: Vec3::NEG_Z * 5.0 });
+        l.zone(v(west, 12.8, north), v(east, 25.0, FRONT), View::side(Vec3::NEG_Z, Vec3::NEG_Z * 5.0));
     }
-    l.zone(v(-1.0, -20.0, north), v(WIDE + 1.0, 60.0, south), View::Follow(Vec3::NEG_Z));
+    l.zone(v(-1.0, -20.0, north), v(WIDE + 1.0, 60.0, south), View::follow(Vec3::NEG_Z));
 
     l.floor_mut().doors.push(Door { to: Place::Rooms, pos: v(31.0, 0.0, -1.0), hidden: None });
     // 숨은 문 앞에서 동전 둘이 벽을 가리킨다.

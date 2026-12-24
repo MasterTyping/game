@@ -1303,6 +1303,12 @@ fn blocks(out: &mut Vec<Instance>, world: &World) {
                 rig.material = material;
                 rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, size, hex(color));
             }
+            Look::Low(top) => {
+                let (material, color) = theme.map_or((TERRAIN, 0x5fae45), |t| t.hedge);
+                let low = b.center.y - b.half.y;
+                rig.material = material;
+                rig.turned(Box, Vec3::Y * ((low + top) / 2.0 - b.center.y), Quat::IDENTITY, size.with_y(top - low), hex(color));
+            }
             Look::Found => {
                 rig.material = WOOD;
                 rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, size, hex(0xffd27a));

@@ -179,7 +179,7 @@ fn yard(l: &mut Level) {
     camps(l, YARD, &[(4.0, 0.0, 3.0), (49.0, 7.5, -4.0)]);
     coins(l, YARD, &[(12.0, 0.9, 0.0, 1), (19.0, 3.3, 0.0, 3), (28.0, 9.0, -6.4, 4), (43.8, 4.5, 0.0, 1), (54.0, 8.4, 4.0, 3)]);
     fruits(l, YARD, &[(34.0, 0.0, -5.0, false), (64.0, 7.5, 5.5, false)]);
-    zone(l, YARD, [-1.0, 71.0], View::Follow(Vec3::X));
+    zone(l, YARD, [-1.0, 71.0], View::follow(Vec3::X));
 }
 
 /// 1번 방: 톱니 현관. 쓸고 지나는 톱니, 큰 톱니 사이를 공으로, 움직이는 발판, 톱니바퀴에 공 끼우기.
@@ -253,9 +253,9 @@ fn hall(l: &mut Level) {
     for (lesson, x) in [(Lesson::Wrap, 62.0), (Lesson::Ride, 73.0), (Lesson::KickBall, 204.0)] {
         sign(l, lesson, v(x, 5.4, -7.6));
     }
-    zone(l, HALL, [-1.0, 62.0], View::Follow(Vec3::NEG_Z));
-    zone(l, HALL, [62.0, 152.0], View::Top(Vec3::NEG_Z));
-    zone(l, HALL, [152.0, 231.0], View::Follow(Vec3::X));
+    zone(l, HALL, [-1.0, 62.0], View::follow(Vec3::NEG_Z));
+    zone(l, HALL, [62.0, 152.0], View::top(Vec3::NEG_Z));
+    zone(l, HALL, [152.0, 231.0], View::follow(Vec3::X));
 }
 
 /// 2번 방: 사슬 수직갱. 옆에서 보며 50m를 오른다. 벽차기, 갈고리, 고리에서 벽으로, 고리에서 승강기로.
@@ -305,7 +305,7 @@ fn shaft(l: &mut Level) {
     sign(l, Lesson::WallKick, at(SHAFT, 48.0, 5.4, -4.2));
     sign(l, Lesson::Hook, at(SHAFT, 11.5, 19.4, -4.2));
     sign(l, Lesson::Launch, at(SHAFT, 29.0, 46.4, -4.2));
-    zone(l, SHAFT, [-1.0, 61.0], View::Side { dir: Vec3::NEG_Z, at: Vec3::ZERO });
+    zone(l, SHAFT, [-1.0, 61.0], View::side(Vec3::NEG_Z, Vec3::ZERO));
 }
 
 /// 3번 방: 시계판. 한 화면에 선 시계의 숫자를 밟고 양쪽 종을 친 뒤 열두 시에서 만난다.
@@ -330,7 +330,7 @@ fn dial(l: &mut Level) {
     camps(l, DIAL, &[(4.0, 0.0, 3.0), (24.0, 27.0, 3.0)]);
     coins(l, DIAL, &[(23.2, 5.0, 0.0, 2), (11.0, 11.0, 0.0, 1), (36.5, 11.0, 0.0, 1), (12.0, 24.4, 0.0, 1), (36.0, 24.4, 0.0, 1), (23.2, 16.0, 0.0, 2)]);
     fruits(l, DIAL, &[(5.0, 15.0, 3.0, false), (43.0, 15.0, 3.0, false), (43.0, 0.0, 2.0, true)]);
-    let view = View::Fixed { eye: at(DIAL, 24.0, 19.0, 42.0), target: at(DIAL, 24.0, 17.2, 0.0) };
+    let view = View::fixed(at(DIAL, 24.0, 19.0, 42.0), at(DIAL, 24.0, 17.2, 0.0));
     zone(l, DIAL, [-1.0, 49.0], view);
     l.floor_mut().shared.push((DIAL, view));
 }
@@ -424,8 +424,8 @@ fn pendulum(l: &mut Level) {
         l.signs.push(Sign { lesson, player, pos: v(x, 5.4, -6.6), across: Vec3::X });
     }
     // 추 사이는 뒤에서, 나머지는 북쪽을 보며 간다.
-    l.zone(v(20.0, 11.0, -7.0), v(66.0, 60.0, 7.0), View::Follow(Vec3::X));
-    zone(l, PENDULUM, [-1.0, 157.0], View::Follow(Vec3::NEG_Z));
+    l.zone(v(20.0, 11.0, -7.0), v(66.0, 60.0, 7.0), View::follow(Vec3::X));
+    zone(l, PENDULUM, [-1.0, 157.0], View::follow(Vec3::NEG_Z));
 }
 
 /// 5번 방: 거대한 오르골. 통을 감고 오르는 동안 화면이 네 번씩 돈다. 꼭대기에서 곡의 차례대로 음을 친다.
@@ -475,7 +475,7 @@ fn orgel(l: &mut Level) {
     l.add_fruit(tooth(6) + Vec3::new(1.5, 0.8, 0.0), false);
     l.add_fruit(tooth(12) + Vec3::new(-1.5, 0.8, 0.0), false);
     // 서 있는 쪽에서 통을 바라본다. 꼭대기에 오르면 북쪽을 본다.
-    let mut face = |[a, b]: [f32; 2], [c, d]: [f32; 2], low: f32, dir| l.zone(v(a, low, c), v(b, 60.0, d), View::Follow(dir));
+    let mut face = |[a, b]: [f32; 2], [c, d]: [f32; 2], low: f32, dir| l.zone(v(a, low, c), v(b, 60.0, d), View::follow(dir));
     face([12.9, 27.1], [-7.1, 7.1], high, Vec3::NEG_Z);
     face([-1.0, 27.0], [7.0, 21.0], -20.0, Vec3::NEG_Z);
     face([27.0, 41.0], [-7.0, 21.0], -20.0, Vec3::NEG_X);
@@ -538,7 +538,7 @@ fn belt(l: &mut Level) {
     camps(l, BELT, &[(5.0, 0.0, 2.0), (66.0, 0.0, 2.0), (110.0, 13.0, 2.0), (33.0, 13.0, 2.0), (12.0, 26.0, 2.0), (69.0, 26.0, 2.0)]);
     coins(l, BELT, &[(18.0, 0.9, 0.0, 1), (24.0, 0.9, 0.0, 1), (37.2, 3.0, 0.0, 2), (52.0, 0.9, 0.0, 1), (58.0, 0.9, 0.0, 1), (79.2, 2.6, 0.0, 2), (98.4, 16.0, 0.0, 2), (79.2, 15.5, 0.0, 2), (50.0, 16.0, 0.0, 2), (6.3, 20.0, 0.0, 1), (6.3, 23.0, 0.0, 1), (46.8, 33.0, 0.0, 2), (74.2, 26.9, 0.0, 2), (100.2, 26.9, 0.0, 2)]);
     fruits(l, BELT, &[(68.0, 0.0, 0.0, false), (108.0, 13.0, 0.0, false), (11.0, 13.0, 0.0, false), (24.0, 26.0, 0.0, false), (109.0, 26.0, 0.0, true)]);
-    zone(l, BELT, [-1.0, 121.0], View::Side { dir: Vec3::NEG_Z, at: Vec3::ZERO });
+    zone(l, BELT, [-1.0, 121.0], View::side(Vec3::NEG_Z, Vec3::ZERO));
 }
 
 /// 7번 방: 종탑과 강하. 낮은 고정 화면으로 48m를 오르고, 큰 종을 친 뒤 추 사이로 200m를 달려 내려온다.
@@ -607,9 +607,9 @@ fn belfry(l: &mut Level) {
     }
     fruits(l, BELFRY, &[(23.0, 0.0, 5.0, false), (18.0, 20.0, -4.0, false), (43.0, 48.0, 5.5, true), (153.0, 24.0, -5.5, false), (272.0, 0.0, -5.5, true), (280.0, 0.0, 5.5, false)]);
     // 낮은 데서 올려다보다가, 발판이 사람을 가리는 높이부터는 조금 위에서 본다. 꼭대기부터는 뒤에서 따라간다.
-    zone(l, BELFRY, [30.0, 297.0], View::Follow(Vec3::X));
-    l.zone(v(-1.0, 19.0, -9.0), v(30.0, 60.0, 9.0), View::Far { dir: Vec3::NEG_Z, back: 22.0, up: 7.0, aim: 3.0 });
-    l.zone(v(-1.0, -20.0, -9.0), v(30.0, 19.0, 9.0), View::Fixed { eye: v(15.0, 5.0, 27.0), target: v(15.0, 11.5, -2.0) });
+    zone(l, BELFRY, [30.0, 297.0], View::follow(Vec3::X));
+    l.zone(v(-1.0, 19.0, -9.0), v(30.0, 60.0, 9.0), View::far(Vec3::NEG_Z, 22.0, 7.0, 3.0));
+    l.zone(v(-1.0, -20.0, -9.0), v(30.0, 19.0, 9.0), View::fixed(v(15.0, 5.0, 27.0), v(15.0, 11.5, -2.0)));
 }
 
 /// 윗면이 `from`에서 `to`로 이어지는, 방의 남북을 채우는 비탈.

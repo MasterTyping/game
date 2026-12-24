@@ -234,8 +234,8 @@ pub(super) fn build(l: &mut Level, at: f32) {
         sign(l, lesson, v(x, 3.9, z));
     }
 
-    l.zone(v(-1.0, -20.0, north - 1.0), v(YARDS + 1.0, SKY, south + 1.0), View::Top(Vec3::NEG_Z));
-    l.zone(v(YARDS, -20.0, RUN[0] - 1.0), v(WIDE + 1.0, SKY, RUN[1] + 1.0), View::Follow(Vec3::X));
+    l.zone(v(-1.0, -20.0, north - 1.0), v(YARDS + 1.0, SKY, south + 1.0), View::top(Vec3::NEG_Z));
+    l.zone(v(YARDS, -20.0, RUN[0] - 1.0), v(WIDE + 1.0, SKY, RUN[1] + 1.0), View::follow(Vec3::X));
 }
 
 pub(super) fn goal(w: &World) -> &'static str {

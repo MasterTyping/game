@@ -119,9 +119,9 @@ pub(super) fn build(l: &mut Level, at: f32) {
     sign(l, Lesson::WallKick, v(18.5, 16.0, -5.2));
 
     // 날개에 타면 바깥에서, 뛰어내릴 때는 위에서 본다.
-    l.zone(v(CHUTE, 22.6, north), v(12.9, 34.5, south), View::Fixed { eye: v(7.0, 30.0, 21.0), target: v(8.8, 28.5, 0.0) });
-    l.zone(v(-1.0, 7.0, north), v(CHUTE - 0.4, 46.6, south), View::Top(Vec3::NEG_Z));
-    l.zone(v(-1.0, -20.0, north), v(WIDE + 1.0, 60.0, south), View::Side { dir: Vec3::NEG_Z, at: Vec3::ZERO });
+    l.zone(v(CHUTE, 22.6, north), v(12.9, 34.5, south), View::fixed(v(7.0, 30.0, 21.0), v(8.8, 28.5, 0.0)));
+    l.zone(v(-1.0, 7.0, north), v(CHUTE - 0.4, 46.6, south), View::top(Vec3::NEG_Z));
+    l.zone(v(-1.0, -20.0, north), v(WIDE + 1.0, 60.0, south), View::side(Vec3::NEG_Z, Vec3::ZERO));
 }
 
 pub(super) fn goal(w: &World) -> &'static str {

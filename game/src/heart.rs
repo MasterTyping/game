@@ -2,6 +2,7 @@
 
 use glam::{Mat4, Quat, Vec3};
 use sim::boss::{Boss, Prop};
+use sim::camera::{LENS, Pose};
 use sim::castle::{DEPTH, Floor, Place, WALL_HEIGHT};
 use sim::heart::layout::{ARENA, COURT, EYE, HALL, INVERT, MEMORY, OLD, RING, SHAFT, WAY};
 use sim::heart::{MARBLE_BEAT, MARBLE_WARN, SLASH_HALF, act, wind_up};
@@ -476,7 +477,7 @@ pub fn alive(s: &mut Stage, troupe: &Troupe, time: f32, beaten: bool, free: bool
 }
 
 /// 구한 뒤의 눈과 바라보는 곳. 대화 상자 위로 둘의 얼굴이 보이게 낮은 곳을 본다.
-pub const ENDING_VIEW: (Vec3, Vec3) = (Vec3::new(sim::throne::ARENA + 19.0, 3.0, 0.2), Vec3::new(sim::throne::ARENA + 19.0, 1.3, -7.5));
+pub const ENDING_VIEW: Pose = Pose { eye: Vec3::new(sim::throne::ARENA + 19.0, 3.0, 0.2), target: Vec3::new(sim::throne::ARENA + 19.0, 1.3, -7.5), lens: LENS };
 
 /// 맑게 갠 하늘 앞의 공주와 꼬마 구름. `glad`가 아니면 둘 다 웃음을 거두고 손을 모은다.
 pub fn ending(s: &mut Stage, troupe: &Troupe, time: f32, glad: bool) {

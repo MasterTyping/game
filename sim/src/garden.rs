@@ -554,7 +554,8 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
         1 if !on(TREE) => tree::bot(&bot, at),
         2 if !on(MEADOW) => meadow::bot(&bot, at),
         3 if !on(MAZE) => maze::bot(&bot, at),
-        4 if !on(MILL) => mill::bot(&bot, at),
+        // 다 끝냈어도 다시 들어와 문 안쪽에 서면 무게로 여는 문이 닫혀 있다.
+        4 if !on(MILL) || p.pos.x < at + 40.0 => mill::bot(&bot, at),
         1..5 => through(gate(room * 2 - 1)).unwrap_or_else(|| bot.walk(gate(room * 2 - 1))),
         5 => through(gate(9)).filter(|_| on(WALL)).unwrap_or_else(|| wall::bot(&bot, at)),
         _ => bot.walk(Vec3::new(at + 22.0, 0.0, bot.lane)),

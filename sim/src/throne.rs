@@ -77,7 +77,7 @@ pub(crate) fn level() -> Level {
         l.add_fruit(at, big);
     }
     l.passage([(v(PORCH + 37.6, 0.0, 0.0), Vec3::NEG_X), (v(ARENA + 1.0, 0.0, 0.0), Vec3::X)], None, None);
-    l.zone(v(PORCH - 1.0, -20.0, -DEPTH), v(PORCH + 41.0, 60.0, DEPTH), View::Follow(Vec3::NEG_Z));
+    l.zone(v(PORCH - 1.0, -20.0, -DEPTH), v(PORCH + 41.0, 60.0, DEPTH), View::follow(Vec3::NEG_Z));
     let floor = l.floor_mut();
     *floor = Floor {
         camps: vec![v(5.0, 0.0, -3.0), v(31.0, 0.0, 3.0)],
