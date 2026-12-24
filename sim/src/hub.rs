@@ -13,6 +13,9 @@ use crate::{Input, World, chat};
 
 /// 마당의 서쪽과 동쪽 끝.
 const YARD: [f32; 2] = [0.0, 140.0];
+/// 마당의 남쪽 끝과, 성을 올려다보는 꽃 언덕의 서쪽 끝, 동쪽 끝, 북쪽 끝, 남쪽 끝, 윗면.
+const SOUTH: f32 = 26.0;
+pub const MOUNDS: [[f32; 5]; 4] = [[32.0, 42.0, 15.0, 22.0, 1.9], [46.0, 58.0, 15.0, 23.0, 3.8], [82.0, 94.0, 15.0, 23.0, 3.8], [98.0, 108.0, 15.0, 22.0, 1.9]];
 /// 두 탑의 테라스, 2층, 3층, 꼭대기의 높이.
 const TOWER: f32 = 16.5;
 const SECOND: f32 = 12.0;
@@ -25,8 +28,11 @@ pub(crate) fn level() -> Level {
     let mut l = Level::rooms(Place::Hub, &[YARD], YARD[1]);
     let v = Vec3::new;
     let [first, second, third, back] = FRONT;
-    l.ground(YARD, [back, 12.0]);
-    l.fence(YARD, [back, 12.0], [HEDGE; 4]);
+    l.ground(YARD, [back, SOUTH]);
+    l.fence(YARD, [back, SOUTH], [HEDGE; 4]);
+    for [west, east, north, south, top] in MOUNDS {
+        l.wall(v(west, 0.0, north), v(east, top, south), Look::Prop);
+    }
     let mass = |l: &mut Level, [west, east]: [f32; 2], [high, low]: [f32; 2], [north, south]: [f32; 2]| l.wall(v(west, low, north), v(east, high, south), Look::Prop);
 
     // 2층 테라스와 양 끝에 솟은 탑의 테라스. x 96~100은 쇠문 뒤의 벽장이다.
@@ -90,7 +96,7 @@ pub(crate) fn level() -> Level {
     l.zone(v(9.0, -1.0, first), v(20.5, 16.5, -4.6), View::follow(Vec3::NEG_Z));
     // 성을 가운데 두고 돈다. 마당 끝에서는 성과 갈 길이 앞에 놓이고, 가운데에서는 문이 마주 보인다.
     let around = Shot { back: 14.0, up: 5.5, ahead: 2.0, aim: 3.0, lens: 60.0, ..FOLLOW };
-    l.zone(v(-1.0, -5.0, back - 1.0), v(141.0, 62.0, 13.0), View::Chase { way: Way::Round { axis: v(70.0, 0.0, -45.0), turn: 0.0 }, shot: around });
+    l.zone(v(-1.0, -5.0, back - 1.0), v(141.0, 62.0, SOUTH + 1.0), View::Chase { way: Way::Round { axis: v(70.0, 0.0, -45.0), turn: 0.0 }, shot: around });
     l.floor_mut().reveals.push((0, View::fixed(v(44.0, 20.0, 84.0), v(66.0, 20.0, -10.0))));
 
     let door = |to, x, y, wall: f32| Door { to, pos: v(x, y, wall + 1.4), hidden: None };
@@ -106,7 +112,7 @@ pub(crate) fn level() -> Level {
             door(Place::Throne, 62.4, PEAK, back + 0.6),
         ],
         wares: vec![(Ware::Lens, 5), (Ware::Boots, 10), (Ware::Basket, 15), (Ware::Cake, 30)],
-        winds: vec![Wind { pos: well, radius: 2.4, height: 16.0, group: None, on: true }],
+        winds: vec![Wind { pos: well, radius: 2.4, height: 16.0, group: None, on: true, anyone: false }],
         camps: vec![v(5.0, 0.0, 3.0), v(58.5, 0.0, -1.5), v(14.0, TOWER, -10.5), v(126.0, TOWER, -10.5), v(76.0, THIRD, -16.5), v(79.5, PEAK, -22.0), v(65.2, PEAK, -21.0)],
         folks: chat::keeper(v(29.0, 0.0, -5.0)),
         coins,
@@ -210,6 +216,27 @@ mod tests {
 
     const IDLE: Input = Input { stick: Vec2::ZERO, jump: false, roll: false, attack: false, special: false, dash: false, swap: false, menu: false };
     const FLOORS: [Place; 5] = [Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne];
+
+    /// 마당의 꽃 언덕은 낮은 단부터 걸어서 오른다.
+    #[test]
+    fn mounds_of_the_court_are_climbed_on_foot() {
+        for i in 0..2 {
+            for [low, high] in [[0, 1], [3, 2]] {
+                let mut w = World::new(level());
+                w.join(i);
+                for [west, east, north, south, top] in [low, high].map(|n| MOUNDS[n]) {
+                    let goal = Vec3::new((west + east) / 2.0, top, (north + south) / 2.0);
+                    let start = w.tick;
+                    while w.players[i].as_ref().unwrap().pos.distance(goal + Vec3::Y * crate::RADIUS) > 1.2 {
+                        assert!(w.tick - start < 1800, "{i} {goal} {}", w.players[i].as_ref().unwrap().pos);
+                        let mut inputs = [Input::default(); 2];
+                        inputs[i] = Bot::new(&w, i, w.players[i].as_ref().unwrap()).go(goal.x, goal.y, goal.z);
+                        w.step(inputs);
+                    }
+                }
+            }
+        }
+    }
 
     /// 안뜰에 처음 오는 사람. `cleared`는 깬 층이다.
     fn world(players: &[usize], cleared: &[Place]) -> World {

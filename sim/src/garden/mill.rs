@@ -55,7 +55,7 @@ pub(super) fn build(l: &mut Level, at: f32) {
     // 4 날개 사이로: 오르내리는 날개가 비킬 때 쏘아 들보 끝의 문을 연다.
     let sail = l.wall(v(43.2, 22.0, north), v(43.6, 25.4, south), Look::Mover);
     let from = l.blocks[sail].center;
-    l.floor_mut().movers.push(Mover { block: sail, from, to: from + Vec3::Y * 5.0, period: 210, phase: 0.0, group: None });
+    l.floor_mut().movers.push(Mover { block: sail, from, to: from + Vec3::Y * 5.0, period: 210, phase: 0.0, group: None, arm: None });
     l.switches.push(bell(SAILS, v(46.6, 24.6, 0.0), None));
     // 밑에서 쏘아 맞히지 못하게 받친다.
     l.slab(v(46.2, 23.4, 0.0), Vec2::new(3.6, 12.0), Look::Prop);

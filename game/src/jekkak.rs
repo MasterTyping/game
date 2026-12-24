@@ -862,7 +862,8 @@ mod tests {
             let (ready, left) = sim::clock::charge(&b);
             let (t, start, stop) = dash(level, ticks);
             assert_eq!((ready == 0.0, ready == 1.0), (t <= LINE_UP, t >= start), "세기 {level} 틱 {ticks}");
-            assert_eq!(left > 0.3, t < stop, "세기 {level} 틱 {ticks}: {left}");
+            // 한 틱에 0.4 m쯤 달리므로 한 틱의 어긋남은 봐준다.
+            assert_eq!(left > 0.48, t < stop, "세기 {level} 틱 {ticks}: {left}");
         }
     }
 

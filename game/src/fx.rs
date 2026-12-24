@@ -81,10 +81,10 @@ pub fn beam(out: &mut Vec<Instance>, from: Vec3, to: Vec3, radius: f32, style: S
     bulk(out, (Bulk::Beam, style), (from + to) / 2.0, Quat::from_rotation_arc(Vec3::X, way.normalize_or(Vec3::X)), Vec3::new(way.length(), wide, wide), strength, (0, 0.0));
 }
 
-/// 위험한 것이 지나갈 바닥의 띠. `from`에서 `way`로 `long`만큼이고 `half`가 맞는 반폭이다. `near`만큼 차오른다.
+/// 위험한 것이 지나갈 바닥의 띠. 바닥에 놓인 `from`에서 `way`로 `long`만큼이고 `half`가 맞는 반폭이다. `near`만큼 차오른다.
 pub fn lane(out: &mut Vec<Instance>, from: Vec3, way: Vec3, (long, half): (f32, f32), glow: (Vec3, f32), near: f32) {
     let turn = Quat::from_rotation_y((-way.z).atan2(way.x));
-    light(out, Box, from.with_y(0.055) + turn * Vec3::X * long / 2.0, turn, Vec3::new(long, 0.01, half * 2.0), glow, (RUNE, tinted(8, 0, near)));
+    light(out, Box, from + Vec3::Y * 0.055 + turn * Vec3::X * long / 2.0, turn, Vec3::new(long, 0.01, half * 2.0), glow, (RUNE, tinted(8, 0, near)));
 }
 
 /// 한 바퀴가 못 되는 일곱 빛깔의 활. `turn`의 xy면에 서고 `from`에서 `to`까지의 각도만 그린다.
@@ -135,7 +135,7 @@ pub fn gale(out: &mut Vec<Instance>, foot: Vec3, radius: f32, height: f32) {
 }
 
 /// 무언가 떨어질 자리. `near`는 떨어질 때가 가까운 정도다.
-fn mark(out: &mut Vec<Instance>, spot: Vec3, wide: f32, near: f32) {
+pub fn mark(out: &mut Vec<Instance>, spot: Vec3, wide: f32, near: f32) {
     floor(out, spot + Vec3::Y * 0.06, wide, (hex(DANGER), 1.0), (2, near));
 }
 
@@ -153,22 +153,24 @@ pub fn landing(out: &mut Vec<Instance>, spot: Vec3, height: f32) {
     light(out, Cylinder, spot + Vec3::Y * height / 2.0, Quat::IDENTITY, Vec3::new(1.6, height, 1.6), (color, 0.35), (PILLAR, tinted(2, 0, 0.0)));
 }
 
-/// 보스가 만든 위험한 것의 빛과 꼬리, 떨어질 자리. 몸은 층마다 달라 `models.rs`가 그린다.
-pub fn hazard(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, color: Vec3) {
+/// 보스가 만든 위험한 것의 빛과 꼬리, 떨어질 자리. `ground`는 싸우는 바닥의 높이다. 몸은 층마다 달라 `models.rs`가 그린다.
+pub fn hazard(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, color: Vec3, ground: f32) {
     match h.kind {
         HazardKind::Orb => {
             sprite(out, at, h.size * 5.0, (color, 0.6), (0, 0.0, 0.0));
             trail(out, at, h.vel, (h.size * 2.0, h.size * 5.0), (color, 0.9), h.ticks);
-            if h.vel.y < -1.0 && at.y > 0.5 {
+            if h.vel.y < -1.0 && at.y > ground + 0.5 {
                 // 위에서 쏜 공은 떨어질 자리를 바닥에 알린다.
-                let left = (at.y - 0.5) / -h.vel.y;
-                mark(out, (at + h.vel * left).with_y(0.0), h.size * 2.4, 1.0 - left.min(1.0));
+                let left = (at.y - ground - 0.5) / -h.vel.y;
+                mark(out, (at + h.vel * left).with_y(ground), h.size * 2.4, 1.0 - left.min(1.0));
             }
         }
         // 고리의 빛이 맞는 폭보다 넓으면 어디를 뛰어야 할지 헷갈린다.
         HazardKind::Ring | HazardKind::Wave => {}
         // 회오리는 `garden.rs`가 자리까지 그린다.
         HazardKind::Twister => {}
+        // 타는 바닥은 `heart::isles`가 그린다.
+        HazardKind::Flame => {}
         // 솟는 수정 창은 `crystal::spear`가 그린다.
         HazardKind::Beam if h.way.y > 0.0 => {}
         HazardKind::Beam => {
@@ -176,7 +178,7 @@ pub fn hazard(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, color: Vec3) {
             // 다치기 전에는 가는 선이 겨누고 바닥이 차오른다. 켜지면 맞는 굵기 그대로다.
             let near = (h.ticks as f32 / h.wait.max(1) as f32).min(1.0);
             let live = h.ticks >= h.wait;
-            lane(out, at, way, (way.length(), h.size), (hex(DANGER), if live { 0.9 } else { 0.35 + 0.45 * near }), near);
+            lane(out, at.with_y(ground), way, (way.length(), h.size), (hex(DANGER), if live { 0.9 } else { 0.35 + 0.45 * near }), near);
             let radius = if live { h.size * (1.25 - 0.25 * ((h.ticks - h.wait) as f32 / 6.0).min(1.0)) } else { 0.03 + 0.05 * near };
             beam(out, at, at + way, radius, Style::Tint(color), if live { 1.0 } else { 0.55 + 0.4 * near });
         }

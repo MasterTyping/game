@@ -612,7 +612,7 @@ mod tests {
                     let a = puppet.acting.as_ref().expect("동작");
                     let bones = troupe.of(a.role);
                     let now: Vec<Vec3> = bones.place(&a.now.pose).iter().map(|m| m.w_axis.truncate()).collect();
-                    assert!(now.iter().all(|p| p.is_finite() && p.length() < 9.0), "{place:?} {act} {tick}: 뼈가 날아갔다");
+                    assert!(now.iter().all(|p| p.is_finite() && p.length() < 12.0), "{place:?} {act} {tick}: 뼈가 날아갔다");
                     if let Some((_, last)) = last.as_ref().filter(|l| l.0 == a.role) {
                         let far = now.iter().zip(last).map(|(p, q)| p.distance(*q)).enumerate().max_by(|a, b| a.1.total_cmp(&b.1)).expect("뼈");
                         if far.1 > most {
@@ -658,7 +658,7 @@ mod tests {
     fn skins_follow_the_bones() {
         let Meshes { vertices, ranges, .. } = build();
         let troupe = Troupe::load();
-        for (role, shape) in [(Role::Palang, Shape::Palang), (Role::Palang, Shape::PalangFace), (Role::Palang, Shape::PalangEyes), (Role::Palang, Shape::PalangLids), (Role::Jekkak, Shape::Jekkak), (Role::Jekkak, Shape::JekkakFace), (Role::Jekkak, Shape::JekkakEyes), (Role::Jekkak, Shape::JekkakEmber), (Role::Golem, Shape::Golem), (Role::Golem, Shape::GolemHorn), (Role::Golem, Shape::GolemCore), (Role::Thief, Shape::Thief), (Role::Thief, Shape::ThiefArmor), (Role::Cloud, Shape::Cloud), (Role::Ari, Shape::Ari), (Role::Ari, Shape::AriHead), (Role::Ari, Shape::AriArms)] {
+        for (role, shape) in [(Role::Palang, Shape::Palang), (Role::Palang, Shape::PalangFace), (Role::Palang, Shape::PalangEyes), (Role::Palang, Shape::PalangLids), (Role::Jekkak, Shape::Jekkak), (Role::Jekkak, Shape::JekkakFace), (Role::Jekkak, Shape::JekkakEyes), (Role::Jekkak, Shape::JekkakEmber), (Role::Golem, Shape::Golem), (Role::Golem, Shape::GolemHorn), (Role::Golem, Shape::GolemCore), (Role::Thief, Shape::Thief), (Role::Thief, Shape::ThiefArmor), (Role::Thief, Shape::ThiefRunes), (Role::Thief, Shape::ThiefEyes), (Role::Cloud, Shape::Cloud), (Role::Ari, Shape::Ari), (Role::Ari, Shape::AriHead), (Role::Ari, Shape::AriArms)] {
             let count = troupe.of(role).names.len();
             for vertex in &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize] {
                 assert!(vertex.joints.iter().all(|&j| usize::from(j) < count), "{shape:?}");

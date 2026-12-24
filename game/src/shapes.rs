@@ -95,6 +95,11 @@ pub enum Shape {
     Thief,
     /// 도둑의 뼈대를 함께 쓴다.
     ThiefArmor,
+    /// 목도리의 글자와 두 눈. 스스로 빛난다.
+    ThiefRunes,
+    ThiefEyes,
+    /// 꼬마 구름에게서 벗겨지는 두건과 고양이 탈. 뼈 없이 쓴다.
+    ThiefHood,
     /// 꼬마 구름
     Cloud,
     /// 아리 공주와, 보스들에게서 되찾아 걸친 것. 뼈대를 함께 쓴다.
@@ -460,7 +465,7 @@ const FITTINGS: [(Shape, &str); 10] = [
     (Shape::Cake, "Cake"),
     (Shape::Boots, "Boots"),
 ];
-const ACTORS: [(Shape, &str, &[u8]); 21] = [
+const ACTORS: [(Shape, &str, &[u8]); 24] = [
     (Shape::Palang, "Palang", PALANG),
     (Shape::PalangFace, "PalangFace", PALANG),
     (Shape::PalangEyes, "PalangEyes", PALANG),
@@ -478,6 +483,9 @@ const ACTORS: [(Shape, &str, &[u8]); 21] = [
     (Shape::GoldSplinter, "GoldSplinter", GOLEM),
     (Shape::Thief, "Thief", THIEF),
     (Shape::ThiefArmor, "ThiefArmor", THIEF),
+    (Shape::ThiefRunes, "ThiefRunes", THIEF),
+    (Shape::ThiefEyes, "ThiefEyes", THIEF),
+    (Shape::ThiefHood, "ThiefHood", THIEF),
     (Shape::Cloud, "Cloud", CLOUD),
     (Shape::Ari, "Ari", ARI),
     (Shape::AriHead, "AriHead", ARI),
@@ -1039,10 +1047,10 @@ mod tests {
             let part = &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize];
             assert!(!part.is_empty() && part.len() % 3 == 0);
             // 단위나 축이 틀리면 크기를 벗어난다.
-            let reach = if shape == Shape::HighSeat { 10.0 } else if shape >= Shape::OakTree { 7.0 } else if matches!(shape, Shape::SignBoard | Shape::Banner | Shape::SavePost | Shape::Portal) { 3.6 } else if matches!(shape, Shape::Palang | Shape::Jekkak | Shape::GolemHorn) { 3.0 } else { 2.5 };
+            let reach = if shape == Shape::HighSeat { 10.0 } else if shape >= Shape::OakTree { 7.0 } else if matches!(shape, Shape::SignBoard | Shape::Banner | Shape::SavePost | Shape::Portal | Shape::Thief | Shape::ThiefRunes) { 3.6 } else if matches!(shape, Shape::Palang | Shape::Jekkak | Shape::GolemHorn) { 3.0 } else { 2.5 };
             assert!(part.iter().all(|v| v.position.abs().max_element() < reach && (v.normal.length() - 1.0).abs() < 1e-2));
-            // 보스와 적은 재질 색만 쓴다. 째깍의 옷에는 원단이 있고, 아리 공주의 얼굴은 텍스처에 눈꺼풀과 입속을 색으로 덧댄 것이다.
-            assert!(matches!(shape, Shape::Jekkak | Shape::Ari | Shape::AriHead) || shape >= Shape::OakTree || part.iter().all(|v| (v.layer > 0) == (shape < Shape::Palang)), "{shape:?} 텍스처");
+            // 보스와 적은 재질 색만 쓴다. 째깍과 도둑의 옷에는 원단이 있고, 아리 공주의 얼굴은 텍스처에 눈꺼풀과 입속을 색으로 덧댄 것이다.
+            assert!(matches!(shape, Shape::Jekkak | Shape::Thief | Shape::ThiefHood | Shape::Ari | Shape::AriHead) || shape >= Shape::OakTree || part.iter().all(|v| (v.layer > 0) == (shape < Shape::Palang)), "{shape:?} 텍스처");
         }
         for (shape, range) in ALL.iter().zip(ranges) {
             assert!(!range.is_empty() && range.len() % 3 == 0);

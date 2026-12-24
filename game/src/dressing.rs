@@ -80,7 +80,9 @@ pub fn dress(out: &mut Vec<Instance>, level: &Level, room: Option<usize>) {
         crate::clock::alive(&mut moving, floor, 0.0);
     }
     let bulks = |out: &Vec<Instance>| -> Vec<Bounds> { out.iter().chain(&moving).filter_map(bulk).collect() };
-    for n in (0..floor.visited.len()).filter(|n| room.is_none_or(|r| r == *n)) {
+    // 둥근 무대는 땅이 움직이므로 층의 그림이 제 것을 다 그린다.
+    let round = floor.stage.center.map(|c| floor.room(c));
+    for n in (0..floor.visited.len()).filter(|n| room.is_none_or(|r| r == *n) && round != Some(*n)) {
         // 성의 뼈대를 먼저 세우고, 놓은 것이 생길 때마다 남은 자리를 다시 찾는다.
         if floor.place != Place::Shop {
             let near = Near::of(level, floor, n, &bulks(out), true);
@@ -270,7 +272,7 @@ fn busy(level: &Level, floor: &Floor, snug: bool) -> Vec<Bounds> {
     }
     level.brambles.iter().for_each(|b| out.push(Bounds { low: b.low, high: b.high }.wide(Vec3::splat(0.5))));
     // 쏘거나 부딪혀야 하는 벽과 숨은 것은 눈에 띄어야 한다.
-    let shown = |b: &&Block| !matches!(b.look, Look::Floor | Look::Prop | Look::Hedge | Look::Low(_) | Look::Unseen | Look::Slope);
+    let shown = |b: &&Block| !matches!(b.look, Look::Floor | Look::Prop | Look::Hedge | Look::Low(_) | Look::Unseen | Look::Stage | Look::Slope);
     level.blocks.iter().filter(shown).for_each(|b| out.push(bounds(b).wide(Vec3::splat(0.9))));
     out
 }

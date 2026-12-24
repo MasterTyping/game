@@ -1972,15 +1972,15 @@ fn shine(in: Varying) -> vec4f {
         }
         case RUNE: {
             if (kind == 6u) {
-                // 불의 고리에 달아오른 바닥. 색에는 (판의 반폭, 고리의 반지름, 맞는 반폭)이 미터로 온다. 무대의 벽 너머는 그리지 않는다.
-                let q = p.xz * 2.0 * tint.x;
-                let off = (length(q) - tint.y) / tint.z;
+                // 불의 고리에 달아오른 바닥. 한 토막씩 그린다. 색에는 (고리의 반지름, 토막의 반각, 맞는 반폭)이 온다.
+                let q = p.xz * in.side.xz + vec2f(tint.x, 0.0);
+                let off = (length(q) - tint.x) / tint.z;
                 let coal = noise(vec3f(in.world.xz * 2.6, scene.eye.w * 1.3)) * 0.6 + noise(vec3f(in.world.xz * 7.0, scene.eye.w * 2.6)) * 0.4;
                 // 바깥은 맞는 폭에서 또렷이 끊기고, 지나온 안쪽은 식으며 길게 스러진다.
                 let hot = smoothstep(1.0, 0.75, off) * smoothstep(-2.6, 0.2, off);
                 let heat = hot * hot * (0.35 + 1.1 * coal);
                 let color = 1.0 - exp(-heat * vec3f(3.6, 0.42, 0.03));
-                return vec4f(color * (1.0 + heat * 0.6), 1.0 - exp(-hot * 2.6)) * step(abs(in.world.z), 7.0) * near;
+                return vec4f(color * (1.0 + heat * 0.6), 1.0 - exp(-hot * 2.6)) * step(abs(q.y), q.x * tan(tint.y)) * near;
             }
             let q = p.xz * 2.0;
             if (kind == 1u) {

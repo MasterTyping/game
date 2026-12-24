@@ -142,7 +142,9 @@ pub(crate) fn random(seed: u32) -> f32 {
 fn only(out: &mut Vec<Instance>, level: &Level, room: Option<usize>) {
     let Some((floor, n)) = level.floor.as_ref().zip(room) else { return };
     let [west, east] = floor.span(n);
-    out.retain(|i| i.material == SKY || (west - 1.5..east + 1.5).contains(&i.model.w_axis.x));
+    // 긴 홀은 막힌 끝 너머의 벽까지 보인다.
+    let far = if floor.stage.hall && floor.stage.center.is_some_and(|c| floor.room(c) == n) { 20.0 } else { 1.5 };
+    out.retain(|i| i.material == SKY || (west - far..east + far).contains(&i.model.w_axis.x));
 }
 
 /// 층마다 바뀌는 방 바깥의 날씨.
@@ -576,8 +578,9 @@ fn nets(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
         for n in 0..(count.x * count.y) as u32 {
             let cell = (Vec2::new((n % count.x as u32) as f32, (n / count.x as u32) as f32) + 0.5) * wide / count;
             let middle = Vec3::new(net.low.x + cell.x, net.top, net.low.y + cell.y);
-            // 사람 곁에서만 보인다. 카메라 앞까지 채우면 잎이 화면을 가린다.
-            let far = world.players.iter().flatten().map(|p| (p.pos - middle).with_y(0.0).length()).fold(f32::INFINITY, f32::min);
+            // 사람 곁에서만 보인다. 카메라 앞까지 채우면 잎이 화면을 가리고, 여러 높이에 그물을 친 곳에서는 저를 받을 것만 보인다.
+            let under = |p: &&sim::Player| (-3.0..15.0).contains(&(p.pos.y - net.top));
+            let far = world.players.iter().flatten().filter(under).map(|p| (p.pos - middle).with_y(0.0).length()).fold(f32::INFINITY, f32::min);
             let near = ((14.0 - far) / 6.0).min(1.0);
             if near <= 0.0 {
                 continue;
@@ -588,10 +591,10 @@ fn nets(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
                 let turn = Quat::from_rotation_y(a * TAU - time * (1.2 + b));
                 let at = turn * Vec3::X * STEP * (0.1 + 0.5 * (i as f32 + b) / 4.0) + Vec3::Y * (time * 1.7 + a * TAU).sin() * 0.12;
                 let lean = turn * Quat::from_rotation_x((time * 2.3 + b * TAU).sin() * 0.5) * Quat::from_rotation_z(a * 5.0 + time * 0.9);
-                rig.turned(WindLeaf, at, lean, Vec3::splat(0.55 + b * 0.2), hex([0x9aae3c, 0xd0702c, 0xdca636][(n + i) as usize % 3]));
+                rig.turned(WindLeaf, at, lean, Vec3::splat((0.55 + b * 0.2) * near), hex([0x9aae3c, 0xd0702c, 0xdca636][(n + i) as usize % 3]));
                 if i < 2 {
                     // 잎이 도는 쪽으로 옅은 바람결을 끌어 어디에 바람이 있는지 보인다.
-                    fx::trail(rig.out, rig.at + at, turn * Vec3::Z, (0.09, 2.6), (hex(0xcfe6ea), 0.22), n + i);
+                    fx::trail(rig.out, rig.at + at, turn * Vec3::Z, (0.09, 2.6), (hex(0xcfe6ea), 0.22 * near), n + i);
                 }
             }
         }
@@ -659,6 +662,7 @@ fn gate_dust(out: &mut Vec<Instance>, world: &World) {
 /// 움직이는 톱니와 보스가 만든 위험한 것.
 fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&Troupe, &Puppet), world: &World, floor: &Floor, t: f32, time: f32) {
     rooms::drops(out, &floor.drops, world.tick, t, time);
+    crystal::whale::scene(out, world, time, t);
     for m in floor.movers.iter().filter(|m| m.group.is_some_and(|g| world.level.group_on(g, world.tick))) {
         let b = &world.level.blocks[m.block];
         rooms::bucket(out, b.center, b.half);
@@ -701,6 +705,8 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
     };
     let [west, east] = floor.span(floor.visited.len() - 1);
     let middle = (west + east) / 2.0;
+    // 물에 잠긴 무도회장에서는 연잎 위가 바닥이다.
+    let ground = floor.boss.as_ref().filter(|b| b.kind == Place::Crystal).map_or(floor.stage.ground(), sim::crystal::ballroom::ground);
     // 진 뒤에도 할 말이 남아 있으면 서 있다. 원소 도둑은 그 자리에 남고, 아리는 출구까지 함께 있다가 엔딩의 자리로 간다.
     let staying = floor.place == Place::Heart || floor.place == Place::Throne && world.finished.is_none() || world.talk.as_ref().is_some_and(|t| matches!(t.scene, Scene::Won(_)));
     let standing = floor.boss.as_ref().filter(|b| b.hp > 0.0 || staying);
@@ -708,11 +714,11 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
     if let Some(boss) = standing {
         let at = boss.prev_pos.lerp(boss.pos, t);
         match boss.kind {
-            Place::Garden if boss.hp > 0.0 => garden::omen(out, boss, at),
-            Place::Clock => clock::omen(out, boss, at),
+            Place::Garden if boss.hp > 0.0 => garden::omen(out, boss, at, time),
+            Place::Clock => clock::omen(out, boss, &floor.stage, at),
             Place::Crystal => crystal::omen(out, boss, at, time),
-            Place::Heart => heart::omen(out, boss, at, time),
-            Place::Throne => throne::omen(out, boss, at, time),
+            Place::Heart => heart::omen(out, boss, &floor.stage, at, time),
+            Place::Throne => throne::omen(out, boss, &floor.stage, at, time),
             _ => {}
         }
     }
@@ -720,19 +726,20 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
     for h in floor.hazards.iter().filter(low).chain(floor.hazards.iter().filter(|h| !low(h))) {
         let at = h.prev_pos.lerp(h.pos, t);
         // 노래의 음표는 어느 모습에서나 음표이고, 오는 줄마다 빛깔이 다르다.
-        let song = floor.place == Place::Throne && h.kind == HazardKind::Orb && h.vel.z == 0.0;
+        let song = floor.place == Place::Throne && h.kind == HazardKind::Orb && h.wait > 0;
         let look = if song { Danger::Note } else { look };
-        let lane = (h.pos.z / sim::throne::NOTE_GAP + 3.0).round().clamp(0.0, 6.0) as usize;
+        let lane = h.wait.clamp(1, 7) as usize - 1;
         let color = if look == Danger::Note && h.kind == HazardKind::Orb { throne::RAINBOW[lane] } else { color };
-        fx::hazard(out, h, at, hex(color));
+        fx::hazard(out, h, at, hex(color), ground);
         match h.kind {
             HazardKind::Orb => orb(out, h, at, look, color, time),
-            HazardKind::Ring => wave(out, h, at, look, color),
+            HazardKind::Ring => wave(out, h, at, look, color, &floor.stage),
             // 빛줄기는 `fx::hazard`가 그린다.
             HazardKind::Beam if h.way.y > 0.0 => crystal::spear(out, h, at),
             HazardKind::Beam if look == Danger::Shard => crystal::ray(out, h, at, time),
             HazardKind::Beam => {}
             HazardKind::Wave => swell(out, h, at, look, color),
+            HazardKind::Flame => heart::isles::flame(out, h, time),
             HazardKind::Twister => garden::twister(out, h, at, time),
             HazardKind::Rock => {
                 let high = Vec3::Y * h.height();
@@ -898,22 +905,21 @@ fn debris(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, look: Danger, color: u3
     }
 }
 
-/// 바닥을 훑는 고리. 바닥의 띠가 맞는 폭이라 아무리 커져도 넓어지지 않는다. 벽 너머는 그리지 않는다.
-fn wave(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, look: Danger, color: u32) {
-    if look == Danger::Cog {
-        // 달아오른 바닥의 바깥 테두리가 맞는 폭이다.
-        let half = h.size + RING_WIDTH;
-        fx::light(out, Box, at.with_y(at.y + 0.05), Quat::IDENTITY, Vec3::new(half * 2.0, 0.01, half * 2.0), (Vec3::new(half, h.size, RING_WIDTH), 1.0), (RUNE, forms::tinted(6, 0, 0.0)));
-    }
+/// 바닥을 훑는 고리. 바닥의 띠가 맞는 폭이라 아무리 커져도 넓어지지 않는다. 땅이 없는 곳은 그리지 않는다.
+fn wave(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, look: Danger, color: u32, ground: &sim::arena::Stage) {
     let count = (h.size * 2.6).clamp(14.0, 56.0) as u32;
     let long = h.size * TAU / count as f32;
     for i in 0..count {
         let turn = Quat::from_rotation_y(i as f32 * TAU / count as f32);
         let spot = at + turn * Vec3::X * h.size;
-        if spot.z.abs() > castle::DEPTH {
+        if !ground.holds(spot, 0.0) {
             continue;
         }
         if look == Danger::Cog {
+            // 달아오른 바닥. 고리의 가운데에서 잰 토막의 각도만 그려 이웃과 이어진다.
+            let slice = PI / count as f32;
+            let size = Vec3::new(RING_WIDTH * 5.2, 0.01, 2.0 * (h.size + RING_WIDTH * 2.6) * slice.tan());
+            fx::light(out, Box, spot + Vec3::Y * 0.05, turn, size, (Vec3::new(h.size, slice, RING_WIDTH), 1.0), (RUNE, forms::tinted(6, 0, 0.0)));
             blaze(out, spot, turn, long, i);
             continue;
         }
@@ -1163,6 +1169,23 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
         out[first..].iter_mut().filter(|part| part.form == 0 && part.material != SPRITE).for_each(|part| part.form = WHOLE);
     }
 
+    match floor.place {
+        Place::Garden => {
+            garden::hill::scene(out, world, time);
+            garden::meadow::scene(out, world);
+        }
+        Place::Clock => {
+            clock::face::scene(out, world, time);
+            clock::sway::scene(out, floor, &world.level, time);
+        }
+        Place::Crystal => crystal::ballroom::scene(out, world, time),
+        Place::Heart => {
+            heart::isles::scene(out, world, time);
+            heart::drum::scene(out, world, time);
+        }
+        Place::Throne => throne::spire::scene(out, world, time),
+        _ => {}
+    }
     for wind in &floor.winds {
         prop(out, Vent, wind.pos, Quat::IDENTITY, wind.radius / 2.0);
         let mut rig = Rig::new(out, wind.pos, Quat::IDENTITY);
@@ -1181,7 +1204,9 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
     }
     // 보스를 이겨야 열리는 출구
     if !matches!(floor.place, Place::Hub | Place::Shop) && floor.last.is_none() && floor.boss.as_ref().is_none_or(|b| b.hp <= 0.0) {
-        doorway(out, world, world.level.at(world.level.length() - 1.0), Quat::IDENTITY, hex(0xfff2a0), time, t);
+        // 옮겨 다니는 무대는 마지막 자리에 문이 선다. 가운데에서 바깥을 보고 들어간다.
+        let (foot, turn) = floor.stage.gate.map_or((world.level.at(world.level.length() - 1.0), Quat::IDENTITY), |at| (at, facing(Vec3::X)));
+        doorway(out, world, foot, turn, hex(0xfff2a0), time, t);
     }
     for door in floor.doors.iter().filter(|d| world.level.shown(d)) {
         let open = door.to.open(&world.party);
@@ -1430,7 +1455,7 @@ pub(crate) fn blocks(out: &mut Vec<Instance>, world: &World) {
                 rig.material = CRYSTAL;
                 drop(&mut rig, Vec3::Y * (1.0 + bob), Quat::IDENTITY, Vec3::new(0.4, 0.44, 0.4), hex(forms::color(Some(Element::Water))) * 0.85);
             }
-            Look::Sealed(Element::Earth) | Look::Barrier | Look::Unseen | Look::Ghost | Look::Ball(_) => {}
+            Look::Sealed(Element::Earth) | Look::Barrier | Look::Unseen | Look::Stage | Look::Ghost | Look::Ball(_) => {}
         }
     }
 }
@@ -1696,6 +1721,24 @@ fn player(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 바닥을 훑는 고리는 맞는 곳이면 어디서나 보이고, 땅이 없는 곳에는 그리지 않는다.
+    #[test]
+    fn rings_show_wherever_there_is_ground() {
+        for (place, look) in [(Place::Garden, Danger::Leaf), (Place::Clock, Danger::Cog), (Place::Heart, Danger::Wind)] {
+            let level = Level::of(place);
+            let stage = &level.floor.as_ref().unwrap().stage;
+            let at = stage.center.unwrap_or(level.floor.as_ref().unwrap().boss.as_ref().unwrap().home);
+            let ring = |size| {
+                let h = Hazard { kind: HazardKind::Ring, pos: at, prev_pos: at, vel: Vec3::ZERO, size, grow: 8.0, ticks: 60, life: 200, way: Vec3::ZERO, turn: 0.0, wait: 0, reach: 1.0 };
+                let mut out = vec![];
+                wave(&mut out, &h, at, look, 0xffffff, stage);
+                out.iter().map(|i| (i.model.w_axis.z - at.z).abs()).fold(0.0, f32::max)
+            };
+            assert!(ring(12.0) > 11.0, "{place:?} {}", ring(12.0));
+            assert_eq!(ring(60.0), 0.0, "{place:?}");
+        }
+    }
 
     /// 겹쳐 보이는 안내판은 앞의 것을 지난 뒤에 펴지고, 나란한 판은 늘 서로 닿지 않는다.
     #[test]

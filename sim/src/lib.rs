@@ -1,5 +1,6 @@
 //! 게임 규칙. 창, GPU, 음향에 의존하지 않는다.
 
+pub mod arena;
 pub mod ball;
 pub mod boss;
 pub mod camera;
@@ -101,6 +102,8 @@ const GLIDE_FALL: f32 = 3.0;
 /// 중력을 이기고 활공을 밀어 올리는 바람.
 const WIND_LIFT: f32 = 75.0;
 const WIND_SPEED: f32 = 9.0;
+/// 누구나 띄우는 바람기둥이 올리는 빠르기.
+const HOIST_SPEED: f32 = 11.0;
 /// 고리에 닿은 뒤에도 이만큼은 점프로 튀어 나갈 수 있다.
 const LAUNCH_TICKS: u32 = 15;
 const LAUNCH_RISE: f32 = 12.0;
@@ -366,6 +369,12 @@ impl Player {
         self.gliding = false;
     }
 
+    /// 그물처럼 잠깐만 싸는 방울.
+    fn catch(&mut self, solo: bool) {
+        self.enter_bubble();
+        self.state = State::Bubble { ticks: if solo { SOLO_BUBBLE_TICKS } else { BUBBLE_TICKS } - NET_TICKS };
+    }
+
     fn leave_bubble(&mut self) {
         self.state = State::Active;
         self.invulnerable = INVULNERABLE_TICKS;
@@ -492,10 +501,14 @@ impl Player {
             up = -POUND_SPEED;
         }
         let wind = level.floor.as_ref().is_some_and(|f| f.lifts(self.pos));
+        let hoisted = !pounding && self.hook.is_none() && level.floor.as_ref().is_some_and(|f| f.hoists(self.pos));
         self.gliding = self.special == Special::Glide && was_grounded.is_none() && input.special && (up < 0.0 || wind);
         if self.gliding {
             up = if wind { (up + WIND_LIFT * DT).min(WIND_SPEED) } else { up.max(-GLIDE_FALL) };
             flat = flat.clamp_length_max(RUN_SPEED);
+        } else if hoisted {
+            up = (up + WIND_LIFT * DT).min(HOIST_SPEED.max(up));
+            (self.jump_rising, self.air_jump) = (false, true);
         }
         self.vel = flat.with_y(up);
         self.launch_window = self.launch_window.saturating_sub(1);
@@ -573,6 +586,7 @@ impl Player {
         // 내리막과 언덕마루에서 발이 뜨지 않게 바닥에 붙인다.
         let snap = if was_grounded.is_some() { SNAP } else { 0.03 };
         if !jumped
+            && !hoisted
             && self.hook.is_none()
             && (was_grounded.is_some() || self.vel.y <= 0.0)
             && let Some(g) = level.ground_below(self.pos)
@@ -1157,6 +1171,17 @@ impl World {
         let show = self.show.take();
         self.step_gates(|g| show.as_ref().is_none_or(|s| s.lets(g)));
         self.show = show;
+        let Some(floor) = &mut self.level.floor else { return };
+        for m in &mut floor.movers {
+            let Some(arm) = &mut m.arm else { continue };
+            // 타고 건너는 동안에는 멎지 않아 한가운데에 갇히지 않는다.
+            let deck = &self.level.blocks[m.block];
+            let rides = |p: &Player| p.ground.is_some() && (p.pos.y - deck.center.y - deck.half.y - RADIUS).abs() < 0.4 && deck.overlap(p.pos, RADIUS + 0.2).is_some();
+            let ridden = arm.lean > arm.leans[1] * 0.6 && self.players.iter().flatten().any(rides);
+            let on = ridden || arm.groups.iter().any(|g| self.level.switches.iter().any(|s| s.group == *g && s.on_until >= self.tick));
+            let goal = arm.leans[usize::from(on)];
+            arm.lean += (goal - arm.lean).clamp(-0.005, 0.005);
+        }
         let Some(floor) = &self.level.floor else { return };
         // 아직 나타나지 않은 발판은 닿지 않는 곳에 둔다.
         let away = |m: &castle::Mover| if m.group.is_none_or(|g| self.level.group_on(g, self.tick)) { 0.0 } else { 1000.0 };
@@ -1164,6 +1189,10 @@ impl World {
         let sprouts = floor.sprouts.iter().map(|s| (s.block, s.next(self.level.blocks[s.block].center, self.tick)));
         let moved: Vec<_> = movers.chain(sprouts).collect();
         moved.into_iter().for_each(|(block, to)| self.carry(block, to));
+        self.step_whale();
+        self.step_stage();
+        self.step_drum();
+        self.step_wheel();
         // 구르거나 떠 있거나 사람과 겹친 공은 위에서만 단단하다.
         for e in &self.level.enemies {
             let Some(ball) = &e.ball else { continue };
@@ -1395,8 +1424,7 @@ impl World {
             n.group.is_none_or(|g| self.level.group_on(g, self.tick)) && n.crossed(pos, feet) && (0.0..NET_REACH).contains(&(p.stood - n.top)) && self.level.ground_below(pos.with_y(n.top)).is_none_or(|g| g.dist > NET_DROP)
         };
         if !p.gliding && p.hook.is_none() && self.level.floor.iter().flat_map(|f| &f.nets).any(caught) {
-            p.enter_bubble();
-            p.state = State::Bubble { ticks: if solo { SOLO_BUBBLE_TICKS } else { BUBBLE_TICKS } - NET_TICKS };
+            p.catch(solo);
             return;
         }
         let fire = control.attack && p.cooldown == 0 && !carrying;

@@ -435,7 +435,7 @@ fn favorite(b: &Boss) -> Option<usize> {
 
 /// 망치를 다 찍고 열쇠가 박혀 비틀거리는 중. 찍은 자리에 그대로 서 있는 것으로 안다.
 fn stuck(b: &Boss) -> bool {
-    b.dazed > 0 && b.mark.y == 0.0 && (b.pos - b.mark).with_y(0.0).length() < 0.4
+    b.dazed > 0 && (b.home.y - b.mark.y - 1.7).abs() < 0.01 && (b.pos - b.mark).with_y(0.0).length() < 0.4
 }
 
 /// 되풀이하는 동작에서 `every`마다 새로 세는 틱. `rounds`번을 마치면 처음 자세에 머문다.

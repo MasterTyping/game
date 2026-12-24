@@ -73,7 +73,10 @@ pub fn surround(out: &mut Vec<Instance>, level: &Level, room: Option<usize>) {
         wings(out, &blocks);
     }
     quoins(out, &blocks, hex(level.floor.as_ref().map_or(0xb8a294, |f| theme(f.place).trim)));
-    let lands = || blocks.iter().filter(|b| b.look == Look::Floor);
+    // 흙바닥 없이 단만으로 된 방은 모든 상자에서 끝을 잰다.
+    let soil = |b: &Block| matches!(b.look, Look::Floor | Look::Stage);
+    let bare = !blocks.iter().any(|b| soil(b));
+    let lands = || blocks.iter().filter(|b| bare || soil(b));
     let low = lands().map(|b| b.center - reach(b)).fold(Vec3::INFINITY, Vec3::min);
     let high = lands().map(|b| b.center + reach(b)).fold(Vec3::NEG_INFINITY, Vec3::max);
     let [west_end, east_end] = ends.map_or([low.x, high.x], |[west, east]| [low.x.min(west), high.x.max(east)]);
@@ -309,7 +312,7 @@ mod tests {
         let mut out = vec![];
         surround(&mut out, &level, Some(5));
         // 마지막 탑들 사이. 탑과 남쪽 울타리의 밑에 축대가 있어야 한다.
-        for (x, z) in [(1347.0, 6.0), (1331.0, 9.0)] {
+        for (x, z) in [(1347.0, 6.0), (1331.0, 17.0)] {
             let near = |i: &&Instance| i.shape == Footing as u32 && (i.model.w_axis.x - x).abs() < 9.0 && (i.model.w_axis.z - z).abs() < 0.2;
             assert!(out.iter().any(|i| near(&i)), "{x} {z}의 밑이 비었다");
         }

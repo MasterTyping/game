@@ -92,7 +92,7 @@ fn eyes(picture: usize) -> ([f32; 4], f32) {
     match picture {
         ..25 => ([0.453, 0.505, 0.626, 0.543], 0.23),
         25..CAT => ([0.405, 0.5, 0.625, 0.552], 0.23),
-        SHADOW..PRINCESS => ([0.361, 0.55, 0.589, 0.536], 0.31),
+        SHADOW..PRINCESS => ([0.388, 0.545, 0.556, 0.547], 0.31),
         PRINCESS..KEEPER | ARI.. => ([0.416, 0.533, 0.646, 0.578], 0.208),
         KEEPER..PALANG => ([0.376, 0.311, 0.617, 0.298], 0.23),
         PALANG..JEKKAK => ([0.433, 0.6, 0.642, 0.603], 0.45),
@@ -418,7 +418,12 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, aside: bool, k: f32) {
     // 떨어진 방들로 된 층에서는 지금 있는 방만 크게 그린다.
     let here = world.room().filter(|_| floor.tall);
     let ([west, east], [north, south]) = match here {
-        Some(room) => (floor.span(room), world.level.deep(room)),
+        // 둥근 무대는 깊이도 폭만큼이다.
+        Some(room) => {
+            let [west, east] = floor.span(room);
+            let round = floor.stage.center.filter(|&c| floor.room(c) == room);
+            ([west, east], round.map_or(world.level.deep(room), |c| [c.z - (east - west) / 2.0, c.z + (east - west) / 2.0]))
+        }
         None => ([floor.west(), floor.east()], [-DEPTH, DEPTH]),
     };
     // 작은 그림은 도트 하나를 화면 픽셀 하나로 그려 자리를 덜 차지하게 한다.
@@ -561,7 +566,7 @@ fn offer(ui: &mut Ui, world: &World, i: usize, device: Option<Device>, at: Vec2,
     if let Some(door) = world.level.door(p.pos) {
         let open = door.to.open(&world.party);
         let about = if !open && door.to == Place::Throne {
-            "성의 심장에서 원소 도둑을 이겨야 열린다"
+            "성의 심장에서 사락을 이겨야 열린다"
         } else if !open {
             "바람, 불, 물의 원소를 모두 되찾아야 열린다"
         } else if world.solo() {
@@ -678,7 +683,7 @@ fn person(world: &World, worn: [Option<Element>; 2], who: Speaker, mood: usize) 
         Speaker::Boss(Place::Crystal) => ("반짝", (GOLEM + mood, forms::color(Some(Element::Water)))),
         Speaker::Boss(Place::Throne) => ("무지개 공주 아리", (ARI + mood, 0xc9a4f0)),
         // 이기기 전에는 두건 속을 보여 주지 않는다.
-        Speaker::Boss(_) if world.level.floor.as_ref().and_then(|f| f.boss.as_ref()).is_some_and(|b| b.kind == Place::Heart && b.hp > 0.0) => ("원소 도둑", (SHADOW + mood, 0x8f86c8)),
+        Speaker::Boss(_) if world.level.floor.as_ref().and_then(|f| f.boss.as_ref()).is_some_and(|b| b.kind == Place::Heart && b.hp > 0.0) => ("사락", (SHADOW + mood, 0x8f86c8)),
         Speaker::Boss(_) => ("꼬마 구름", (CLOUD + mood, 0x8fb4f0)),
     }
 }

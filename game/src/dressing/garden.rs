@@ -222,9 +222,11 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots, place: Place) {
     }
     walls(out, spots, vast);
 
+    // 단의 끝이 아주 길면 풀 띠에 맡기고 덩굴을 줄인다.
+    let long = (350.0 / spots.brinks.len() as f32).min(1.0).powi(2);
     for s in &spots.brinks {
         let size = 0.42 + s.roll(2) * 0.14;
-        if s.luck < 0.34 / (vast * vast) {
+        if s.luck < 0.34 * long / (vast * vast) {
             vine(out, s, s.at + s.out * 0.02, size);
         }
         if s.roll(3) < 0.55 / vast {
@@ -344,7 +346,8 @@ fn ground(out: &mut Vec<Instance>, spots: &Spots, old: &Old) {
     };
     let brink = |p: Vec3, far: f32| spots.brinks.iter().any(|b| (b.at.y - p.y).abs() < 0.1 && b.at.distance_squared(p) < far * far);
     // 아주 넓은 방에서는 풀꽃을 드물게 심는다.
-    let open = (1000.0 / grass.len() as f32).min(1.0);
+    let grass_count = grass.len() as f32;
+    let open = (1150.0 / grass_count).min(1.0);
     let mut worn = HashSet::new();
     for s in grass {
         let near = trail(s.at);
@@ -381,7 +384,8 @@ fn ground(out: &mut Vec<Instance>, spots: &Spots, old: &Old) {
         if deep > 0.0 && s.roll(21) < 0.12 + 0.18 * open && fits(s.at, 1.5) {
             disc(out, s.at, s.spin(), [2.4 + s.roll(22) * 0.9, 1.9 + s.roll(23) * 0.7], 0.023, LUSH);
         }
-        let many = if deep > 0.0 { 0.55 + 0.25 * open } else { 0.16 * open };
+        // 앞뜰과 풀밭만큼 넓으면 우거진 곳도 성기게 한다.
+        let many = if deep > 0.0 { (0.55 + 0.25 * open) * (1550.0 / grass_count).min(1.0) } else { 0.16 * open };
         let shape = match s.roll(20) / many {
             r if r < 0.42 => Wildflowers,
             r if r < 1.0 => GrassTuft,
@@ -462,7 +466,7 @@ fn walls(out: &mut Vec<Instance>, spots: &Spots, vast: f32) {
         // 비스듬히 번져 올라간다.
         let run = (along * 0.42 / vast.sqrt() + s.at.y * 0.23 + s.out.x * 2.0).sin() + 0.5 * (along * 0.9 - s.at.y * 0.5).sin();
         let top = (1.9 + s.roll(6) * 1.4).min(s.high);
-        if run > 0.55 + 0.18 * vast.sqrt() && marks.iter().all(|m| m.distance(s.at + Vec3::Y * top * 0.5) > 2.2) {
+        if run > 0.73 + 0.8 * (vast.sqrt() - 1.0) && marks.iter().all(|m| m.distance(s.at + Vec3::Y * top * 0.5) > 2.2) {
             let size = (0.85 + s.roll(7) * 0.55).min(top / 1.6);
             vine(out, s, s.at + Vec3::Y * top + s.out * 0.03, size);
         }
@@ -481,7 +485,10 @@ fn niche(out: &mut Vec<Instance>, s: &Spot, at: Vec3) {
     let turn = s.turn();
     Rig { material: STONE, ..Rig::new(out, at, turn) }.turned(Alcove, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
     let shelf = at + Vec3::Y * 0.22 + s.out * 0.16;
-    put(out, if s.roll(27) < 0.5 { ClayPots } else { StoneLantern }, s, shelf, turn, 0.6);
+    let pair = if s.roll(27) < 0.5 { [ClayPots, StoneLantern] } else { [StoneLantern, ClayPots] };
+    if let Some(shape) = pair.into_iter().find(|&p| !alike(out, p, shelf)) {
+        put(out, shape, s, shelf, turn, 0.6);
+    }
 }
 
 /// 벽에 남은 바랜 천. `at`은 깃대다. 지도의 새 깃발과 헷갈리지 않게 빛이 없고 잿빛이다.

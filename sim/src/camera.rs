@@ -3,6 +3,7 @@
 
 use glam::{Quat, Vec2, Vec3};
 
+use crate::arena::Shape;
 use crate::castle::{Floor, Place};
 use crate::level::{Block, Gate, Level, Look};
 use crate::{Player, World};
@@ -42,6 +43,12 @@ const TURN: f32 = 0.08;
 /// 보스 쪽으로 도는 정도. 옆으로 이만큼(m) 떨어질 때까지, 앞으로 이만큼 있는 셈으로 친다. 순간 이동을 해도 천천히 돈다.
 const FOE: [f32; 2] = [12.0, 8.0];
 const FOE_TURN: [f32; 2] = [0.04, 0.016];
+/// 둥근 무대에서 가운데보다 보스를 보는 정도.
+const HUB_LEAN: f32 = 0.6;
+/// 긴 홀에서 보스가 이만큼(m) 뒤로 가야 돌아보고, 옆으로는 앞의 거리(m)에 견주어 이만큼까지만 튼다. 눈이 옆벽을 넘지 않게 한다.
+const HALL: [f32; 3] = [4.0, 12.0, 4.0];
+/// 긴 홀에서 눈을 옆벽에서 이만큼(m) 띄운다. 벽을 따라 싸워도 화면의 한쪽이 벽으로 차지 않는다.
+const OFF_WALL: f32 = 4.0;
 /// 처음 들어선 방을 멀리서 보여 주는 틱. 움직이면 짧은 쪽에서 그친다.
 const REVEAL: [u32; 2] = [30, 110];
 /// 멀리서 열리는 것을 비추는 작은 창이 다 열리는 틱, 문이 움직이기 시작하는 틱, 그 뒤로 비추는 틱. 높이 이어진 것은 1m마다 더 비춘다.
@@ -123,11 +130,14 @@ const STAGE: Shot = Shot { back: 10.0, up: 6.0, ahead: 5.0, aim: 0.5, lens: LENS
 fn duel(place: Place) -> Shot {
     let shot = Shot { back: 12.5, up: 6.0, ahead: 5.0, aim: 1.8, lens: 60.0, solid: false };
     match place {
-        // 큰 몸이 뛰어오르고, 바닥의 고리와 시곗바늘을 넘어야 한다.
-        Place::Clock => Shot { up: 7.5, aim: 1.5, ..shot },
+        // 넓은 언덕의 건너편과 굽은 길, 높이 나는 몸이 함께 보이게 물러선다.
+        Place::Garden => Shot { back: 14.5, up: 8.0, ahead: 6.0, aim: 1.6, lens: 64.0, ..shot },
+        // 도는 고리와 길게 뻗는 바늘을 지도처럼 높은 데서 내려다본다.
+        Place::Clock => Shot { back: 14.0, up: 14.5, ahead: 4.5, aim: 0.0, lens: 58.0, ..shot },
         // 빛줄기와 바닥의 꽃이 어디로 뻗는지 내려다본다.
         Place::Crystal => Shot { up: 8.5, aim: 0.0, ..shot },
-        // 나머지는 떠다닌다.
+        // 도는 섬의 바람기둥과 꽃무늬 뜰의 건너편까지 멀찍이 본다.
+        Place::Heart | Place::Throne => Shot { back: 16.0, up: 8.0, ahead: 6.0, lens: 66.0, ..shot },
         _ => shot,
     }
 }
@@ -143,6 +153,10 @@ pub enum Way {
     Round { axis: Vec3, turn: f32 },
     /// 보스가 있는 쪽. 무대의 뒤를 등지고 서서 옆으로만 돌므로, 보스가 몸을 넘어가도 뒤집히지 않는다.
     Foe(Vec3),
+    /// 둥근 무대의 이 점. 언덕의 가운데와 보스 사이에 두면 무대의 둘레를 돌면서도 보스를 놓치지 않는다.
+    Hub(Vec3),
+    /// 동서로 긴 홀을 따라 이 보스가 있는 쪽.
+    Hall(Vec3),
 }
 
 impl Way {
@@ -175,6 +189,12 @@ impl Way {
             Way::Round { axis, turn } => {
                 let way = (axis - p).with_y(0.0);
                 if way.length() < 1.0 { now } else { Quat::from_rotation_y(turn) * way.normalize() }
+            }
+            Way::Hub(at) => (at - p).with_y(0.0).try_normalize().unwrap_or(now),
+            Way::Hall(foe) => {
+                let to = foe - p;
+                let ahead = if to.x.abs() < HALL[0] { now.x } else { to.x };
+                Vec3::new(HALL[1].copysign(ahead), 0.0, to.z.clamp(-HALL[2], HALL[2])).normalize()
             }
             Way::Foe(foe) => Vec3::new((foe.x - p.x).clamp(-FOE[0], FOE[0]), 0.0, -FOE[1]).normalize(),
         }
@@ -411,7 +431,7 @@ impl Camera {
             _ if snap => want,
             // 시험 코스의 굽은 길
             View::Chase { way: Way::Line(_), .. } => self.dir.lerp(want, 0.06).normalize(),
-            View::Chase { way: Way::Foe(_), .. } => Quat::from_rotation_y((turn(self.dir, want) * FOE_TURN[0]).clamp(-FOE_TURN[1], FOE_TURN[1])) * self.dir,
+            View::Chase { way: Way::Foe(_) | Way::Hub(_) | Way::Hall(_), .. } => Quat::from_rotation_y((turn(self.dir, want) * FOE_TURN[0]).clamp(-FOE_TURN[1], FOE_TURN[1])) * self.dir,
             _ => Quat::from_rotation_y(turn(self.dir, want).clamp(-TURN, TURN)) * self.dir,
         };
         let (dir, head) = (self.dir, at + Vec3::Y * 0.5);
@@ -487,6 +507,12 @@ impl Camera {
             self.aside += (aside - self.aside) * ease(0.1);
             pose.eye += self.aside;
         } else {
+            if let (View::Chase { way: Way::Hall(_), .. }, Some(f)) = (view, &level.floor) {
+                let hall = &f.stage.plots[0];
+                if let Shape::Box(half) = hall.shape {
+                    pose.eye.z = pose.eye.z.clamp(hall.top.z - half.y + OFF_WALL, hall.top.z + half.y - OFF_WALL);
+                }
+            }
             (self.near, self.lift, self.going, self.aside) = (1.0, 0.0, vel, Vec3::ZERO);
         }
         if turned {
@@ -616,7 +642,9 @@ impl World {
         if self.room().is_some_and(|n| floor.room(path[0]) != n) {
             return;
         }
-        let near = |p: &Player| spots.iter().any(|s| s.distance(p.pos) < SHOW_NEAR);
+        // 바퀴에 탄 사람은 빗장을 이미 마주 보고 있다.
+        let riding = floor.wheel.as_ref().is_some_and(|w| w.aboard.contains(&true));
+        let near = |p: &Player| riding || spots.iter().any(|s| s.distance(p.pos) < SHOW_NEAR);
         let Some(who) = self.players.iter().flatten().find(|p| p.active() && !near(p)) else { return };
         let dir = floor.zone(path[0], None).and_then(|z| self.view(z)).map_or_else(|| self.level.view(self.level.progress(path[0])), |view| view.dir(path[0]));
         let side = (who.pos - path[0]).dot(dir.cross(Vec3::Y));
@@ -670,7 +698,9 @@ impl World {
         let pair = self.players.each_ref().map(|p| p.as_ref().map(spot));
         for i in 0..2 {
             let Some(p) = &self.players[i] else { continue };
-            let own = shared.or_else(|| zones[i].and_then(|n| self.view(n)));
+            // 옮겨 다니는 무대에서는 자리마다 화면이 다르다. 건너가는 동안에는 가야 할 자리를 보는 보통 화면이다.
+            let field = || floor.filter(|f| !self.calm && f.boss.as_ref().is_some_and(|b| f.room(b.home) == f.room(p.pos))).and_then(|f| f.stage.field(f.stage.phase).filter(|f| f.holds(p.pos))?.view);
+            let own = shared.or_else(|| zones[i].and_then(|n| self.view(n))).or_else(field);
             let view = own.map(|own| self.reveal.map_or(own, |r| r.0));
             let mut camera = self.cameras[i];
             let turned = !camera.cut && view != camera.view;
@@ -680,18 +710,30 @@ impl World {
             // 좁은 반쪽 화면에서도 보스가 보이게 그쪽을 조금 더 비춘다.
             let lean = rival.map_or(Vec3::ZERO, |b| ((b - p.pos) * Vec3::new(0.45, 0.0, 0.3)).clamp_length_max(6.0));
             // 돌지 않는 화면은 그만큼 더 옮기고 물러나야 둘이 다 담긴다. 보스가 순간 이동을 해도 천천히 옮긴다.
-            camera.lean = if self.calm && !camera.cut { camera.lean + (lean * Vec3::new(1.15, 1.0, 1.0) - camera.lean) * 0.1 } else { lean };
+            // 보스가 순간이동해도 화면은 미끄러져 간다.
+            let (goal, rate) = if self.calm { (lean * Vec3::new(1.15, 1.0, 1.0), 0.1) } else { (lean, 0.3) };
+            camera.lean = if camera.cut { lean } else { camera.lean + (goal - camera.lean) * rate };
             let lean = camera.lean;
             let moving = if p.active() { p.ride.unwrap_or(p.vel) } else { Vec3::ZERO };
             let mut body = (spot(p) + lean, lead(p), moving);
             let ahead = self.level.view(self.level.progress(p.pos));
             let stage = match floor {
+                // 둥근 무대는 돌지 않으면 등 뒤의 보스가 안 보이므로 높이 올라간다.
+                Some(f) if self.calm && f.stage.center.is_some() => View::tilted(ahead),
                 // 흔들림이 적은 설정에서는 돌지 않는다.
                 Some(f) if self.calm => {
                     let shot = duel(f.place);
                     View::line(ahead, Shot { back: shot.back * 1.25, up: shot.up * 1.25, lens: LENS, ..shot })
                 }
-                Some(f) => View::Chase { way: rival.map_or(Way::Line(ahead), Way::Foe), shot: duel(f.place) },
+                Some(f) => {
+                    let way = match f.stage.center.filter(|_| f.boss.as_ref().is_some_and(|b| f.room(b.home) == f.room(p.pos))) {
+                        // 싸우기 전과 뒤에는 들어온 쪽에서 홀의 끝을 본다.
+                        Some(hub) if f.stage.hall => Way::Hall(rival.unwrap_or(hub.with_x(hub.x + 100.0))),
+                        Some(hub) => Way::Hub(rival.map_or(hub, |foe| hub.lerp(foe, HUB_LEAN))),
+                        None => rival.map_or(Way::Line(ahead), Way::Foe),
+                    };
+                    View::Chase { way, shot: duel(f.place) }
+                }
                 None => View::line(ahead, STAGE),
             };
             let mut shown = view.unwrap_or(stage);
@@ -1171,6 +1213,23 @@ mod tests {
         }
     }
 
+    /// 무도회장의 옆벽에 붙어 싸워도 눈은 홀 안쪽에 떨어져 있어 벽이 화면의 한쪽을 덮지 않는다.
+    #[test]
+    fn the_hall_camera_keeps_off_the_side_walls() {
+        use crate::crystal::ballroom::{CENTER, HALF};
+        for (side, x) in [-1.0f32, 1.0].into_iter().flat_map(|side| [-31.0, 31.0].map(|x| (side, x))) {
+            let mut w = crate::boss::tests::arena(Place::Crystal, 9, &[0]);
+            for _ in 0..240 {
+                let boss = w.level.floor_mut().boss.as_mut().unwrap();
+                (boss.pos, boss.dazed) = (CENTER + Vec3::new(0.0, 1.7, -side * 6.0), 100);
+                w.players[0].as_mut().unwrap().seat(CENTER + Vec3::new(x, RADIUS, side * (HALF[1] - 0.8)), Vec3::X);
+                w.step([IDLE; 2]);
+            }
+            let c = &w.cameras[0];
+            assert!(c.eye().z.abs() <= HALF[1] - OFF_WALL + 0.01 && seen(c.pose(), at(&w, 0)), "{side} {x} {}", c.eye());
+        }
+    }
+
     /// 보스와 싸우는 동안 좁은 반쪽 화면에도 제 몸과 보스가 담기고, 보스가 순간 이동을 해도 화면은 천천히 돈다.
     #[test]
     fn duels_keep_the_boss_in_the_picture() {
@@ -1179,8 +1238,9 @@ mod tests {
                 let mut w = World::new(Level::of(place));
                 w.calm = calm;
                 (0..2).for_each(|i| w.join(i));
-                let home = w.level.floor_mut().boss.as_ref().unwrap().home;
-                (0..2).for_each(|i| put(&mut w, i, home.x - 12.0, 0.0, i as f32 * 2.0 - 1.0));
+                let floor = w.level.floor_mut();
+                let start = floor.stage.field(0).map_or(floor.boss.as_ref().unwrap().home.with_y(0.0) * Vec3::X - Vec3::X * 12.0, |f| f.start());
+                (0..2).for_each(|i| put(&mut w, i, start.x, 0.0, start.z + i as f32 * 2.0 - 1.0));
                 w.cut_cameras();
                 let (mut all, mut lost) = (0, 0);
                 for _ in 0..3600 {
@@ -1189,9 +1249,12 @@ mod tests {
                     let Some(boss) = w.level.floor.as_ref().and_then(Floor::fighting).map(|b| b.pos).filter(|_| !w.paused()) else { continue };
                     for (now, old) in w.cameras.iter().zip(old).filter(|_| all > 0) {
                         let step = turn(old.dir, now.dir).abs();
-                        assert!(step <= FOE_TURN[1] + 1e-4 && (!calm || step < 1e-4), "{place:?} {} {step}", w.tick);
+                        // 자리를 옮기며 화면이 바뀌는 동안은 `no_room_jolts_the_camera`가 본다.
+                        assert!(now.swing.left > 0 || step <= FOE_TURN[1] + 1e-4 && (!calm || step < 1e-4), "{place:?} {} {step}", w.tick);
                     }
-                    for i in (0..2).filter(|&i| w.players[i].as_ref().is_some_and(Player::active)) {
+                    // 보스가 먼저 다음 섬으로 달아나고 사람이 뒤따라 건너는 동안은 싸움이 아니다.
+                    let crossing = |p: &Player| w.level.floor.as_ref().is_some_and(|f| f.stage.guide(p.pos).is_some());
+                    for i in (0..2).filter(|&i| w.players[i].as_ref().is_some_and(|p| p.active() && !crossing(p))) {
                         all += 1;
                         let pose = w.cameras[i].pose();
                         // `seen`은 가로로 긴 화면을 보므로 옆은 반쪽 화면의 너비로 따로 잰다.

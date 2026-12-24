@@ -2,7 +2,9 @@
 //!
 //! 방의 배치와 자동 입력은 `floor`에, 여기에는 이야기와 보스 반짝이 있다.
 
+pub mod ballroom;
 pub mod floor;
+pub mod whale;
 use std::f32::consts::{PI, TAU};
 
 use glam::{Quat, Vec3};
@@ -13,6 +15,7 @@ use crate::rpg::Element;
 use crate::story::Speaker::{Boss as Golem, Keeper, One, Princess, Shadow, Two};
 use crate::story::{Line, cry, say, shout, smile};
 use crate::{DT, RADIUS, World};
+use ballroom::{CENTER, HALF, LEDGE, ground, reach};
 pub(crate) use floor::{bot, goal, level};
 
 pub(crate) const ENTER: &[Line] = &[
@@ -126,8 +129,16 @@ const LOW_LIGHT: f32 = 0.7;
 const AIMED: f32 = 0.42;
 const LOCK: u32 = 36;
 const CHARGE: u32 = 20;
+/// 벽에서 꺾인 광선의 굵기와, 한 광선이 꺾이는 횟수.
+const ECHO: f32 = 0.4;
+const BOUNCES: usize = 2;
+/// 사람에게서 이만큼 앞에 피어난다. 홀의 끝까지 이만큼이 안 남으면 돌아서서 반대쪽에 핀다.
+const AHEAD: f32 = 8.0;
+const TURN_BACK: f32 = 13.0;
+/// 한 번에 공격이 덮는 홀의 반쪽 길이.
+const WINDOW: f32 = 13.0;
 /// 춤추며 오가는 폭과 높이, 떨어뜨릴 때까지 맞혀야 하는 피해.
-const WALTZ: (f32, f32) = (8.0, 3.8);
+const WALTZ: (f32, f32) = (7.0, 3.8);
 const GRIP: [f32; 3] = [100.0, 120.0, 140.0];
 /// 비틀거리는 가장 긴 틱.
 const DAZE: u32 = 100;
@@ -163,15 +174,32 @@ fn next(b: &Boss) -> u32 {
     beats[b.beat as usize % beats.len()][0].0
 }
 
-/// 이번에 사라지면 나타날 자리. 미리 반짝여서 알린다. 여럿이면 하나만 진짜다. 화면을 가리지 않게 남쪽 끝은 비운다.
+/// 다음에 싸울 자리. 가까운 사람의 앞, 그 사람이 선 높이다. 홀의 끝에 이르면 돌아선다. `mark`의 x는 사람에게서 본 쪽이다.
+fn lead(b: &mut Boss, a: &Arena, prey: Vec3) {
+    let base = if a.stage.land(prey, 0.0).y > 1.0 { ballroom::HIGH } else { 0.0 };
+    let side = b.mark.x.signum();
+    let left = HALF[0] - side * (prey.x - CENTER.x);
+    let side = if left < TURN_BACK { -side } else { side };
+    let x = (prey.x - CENTER.x + side * AHEAD).clamp(-HALF[0] + 8.0, HALF[0] - 8.0);
+    b.home = CENTER + Vec3::new(x, base + 1.7, 0.0);
+    b.mark = Vec3::X * side;
+}
+
+/// 화면이 있는 쪽. 가짜와 가려지지 않게 속임수에서는 모두 여기를 본다.
+pub fn front(b: &Boss) -> Vec3 {
+    Vec3::X * -b.mark.x.signum()
+}
+
+/// 이번에 사라지면 나타날 자리. 미리 반짝여서 알린다. 여럿이면 하나만 진짜다.
 pub fn spots(b: &Boss) -> Vec<Vec3> {
-    let spots = [(-4.5, -2.5), (4.5, 0.5), (0.0, -4.0), (-5.0, 1.0), (5.0, -2.5)];
+    let spots = [(-1.0, -4.5), (1.5, 3.5), (3.0, -1.0), (-1.5, 5.5), (2.0, -6.0)];
     let all: &[(f32, f32)] = match next(b) {
-        act::TRICK => &[(-4.6, -0.5), (0.0, -2.6), (4.6, -0.5)],
-        act::CAROUSEL => &[(0.0, -0.5)],
+        // 홀을 따라 보는 화면에서 나란히 서게 폭으로 늘어놓는다.
+        act::TRICK => &[(0.0, -5.2), (1.5, 0.0), (0.0, 5.2)],
+        act::CAROUSEL => &[(0.0, 0.0)],
         _ => &spots[(b.round / 2) as usize % spots.len()..][..1],
     };
-    all.iter().map(|&(x, z)| b.home + Vec3::new(x, 0.0, z)).collect()
+    all.iter().map(|&(x, z)| b.home + Vec3::new(x * b.mark.x.signum(), 0.0, z)).collect()
 }
 
 /// 진짜의 뿔이 빛나는 때. 자리를 바꾸기 시작하면 꺼지고, 그다음은 눈으로 쫓아야 한다.
@@ -195,7 +223,8 @@ pub fn sweep(b: &Boss) -> Option<(Vec3, Vec3, Vec3, f32)> {
     // 센 물결은 비스듬히 온다. 더 기울이면 무대 끝에서 두 물결 사이에 내려설 틈이 없다.
     let lean = Quat::from_rotation_y(if b.level == 3 { 0.15 - 0.3 * n as f32 } else { 0.0 });
     let near = (t + SWEEP - 100 - n * AGAIN) as f32 / SWEEP as f32;
-    Some((b.home.with_y(0.0) + Vec3::X * side * WALTZ.0, lean * Vec3::X * -side * speed, lean * Vec3::Z * 7.5, near))
+    let from = b.home.with_y(ground(b)) + Vec3::Z * side * (reach(b) - 1.0);
+    Some((from, lean * Vec3::Z * -side * speed, lean * Vec3::X * (WINDOW + 1.0), near))
 }
 
 /// 춤추며 `pass`번째로 서는 쪽.
@@ -209,7 +238,7 @@ pub(crate) fn fan(a: &mut Arena, from: Vec3, at: Vec3, count: u32, speed: f32) {
     let way = (at - from).with_y(0.0).normalize_or(Vec3::Z);
     for n in 0..count {
         let turn = (n as f32 - (count - 1) as f32 / 2.0) * 0.36;
-        a.orb(from.with_y(0.9), Quat::from_rotation_y(turn) * way * speed, 0.45);
+        a.orb(from, Quat::from_rotation_y(turn) * way * speed, 0.45);
     }
 }
 
@@ -219,7 +248,7 @@ fn curl(a: &mut Arena, from: Vec3, at: Vec3, side: f32) {
     let to = (at - from).with_y(0.0);
     // 닿을 때까지 휘는 만큼 미리 틀어 겨눈다.
     let lead = side * bend * to.length() / speed / 2.0;
-    a.orb(from.with_y(SKIM), Quat::from_rotation_y(-lead) * to.normalize_or(Vec3::Z) * speed, 0.45);
+    a.orb(from.with_y(at.y + SKIM - RADIUS), Quat::from_rotation_y(-lead) * to.normalize_or(Vec3::Z) * speed, 0.45);
     if let Some(h) = a.hazards.last_mut() {
         h.turn = side * bend;
     }
@@ -238,13 +267,15 @@ pub(crate) fn bud(a: &mut Arena, n: u32) {
     let near = |at: Vec3| a.props.iter().any(|p| p.kind == PropKind::Bud && (p.pos - at).with_y(0.0).length() < p.size + RADIUS + 0.3);
     let free: Vec<Vec3> = a.prey.iter().copied().filter(|&at| !near(at)).collect();
     if !free.is_empty() {
-        a.prop(PropKind::Bud, free[n as usize % free.len()].with_y(0.5), 0.9, 1.0, WILT);
+        let at = free[n as usize % free.len()];
+        a.prop(PropKind::Bud, at.with_y(a.stage.land(at, 0.0).y + 0.5), 0.9, 1.0, WILT);
     }
 }
 
 /// 큰 비는 떨어진 자리에 기둥으로 남는다.
 pub(crate) fn land(a: &mut Arena) {
-    a.land(PropKind::Pillar, 3, PILLAR_LIFE);
+    // 넓은 무도회장에는 하나 더 선다.
+    a.land(PropKind::Pillar, if a.stage.hall { 4 } else { 3 }, PILLAR_LIFE);
 }
 
 /// 비틀거리면 부린 재주가 모두 꺼지고 바닥으로 내려온다. 정신이 들면 하던 공격을 그만두고 사라진다.
@@ -271,12 +302,13 @@ pub(crate) fn mirror(a: &mut Arena, x: f32) {
 /// 이미 나온 꽃잎과 광선을 한 틱 보낸다. 휘고, 떠 있다가 내리꽂고, 사람을 따라간다.
 fn glow(b: &mut Boss, a: &mut Arena) {
     let prey = a.prey.clone();
+    let low = ground(b) + SKIM;
     for (n, h) in a.hazards.iter_mut().filter(|h| h.kind == HazardKind::Orb).enumerate() {
         h.vel = Quat::from_rotation_y(h.turn * DT) * h.vel;
         if h.wait > 0 && h.ticks == h.wait {
-            h.vel = (prey[n % prey.len()].with_y(SKIM) - h.pos).normalize_or(Vec3::NEG_Y) * 10.0;
+            h.vel = (prey[n % prey.len()].with_y(low) - h.pos).normalize_or(Vec3::NEG_Y) * 10.0;
         }
-        if h.pos.y <= SKIM {
+        if h.pos.y <= low {
             h.vel.y = 0.0;
         }
     }
@@ -286,6 +318,23 @@ fn glow(b: &mut Boss, a: &mut Arena) {
         let friend = prey.iter().copied().find(|&p| p != nearest);
         let (at, turn) = if n == 0 { (nearest, 0.0) } else { (friend.unwrap_or(nearest), if friend.is_some() { 0.0 } else { 0.45 }) };
         h.way = Quat::from_rotation_y(turn) * (at - h.pos).with_y(0.0).normalize_or(Vec3::Z) * h.way.length();
+    }
+    // 광선은 홀의 벽에서 꺾인다. 기둥이 막은 광선은 거기서 끝난다.
+    let mut path = [(Vec3::ZERO, Vec3::ZERO); BOUNCES + 1];
+    let mut leg = 0;
+    for h in a.hazards.iter_mut().filter(|h| h.size == AIMED || h.size == ECHO) {
+        if h.size == AIMED {
+            leg = 0;
+            path = mirrored(h.pos, h.way.normalize_or(Vec3::X), reach(b) - 0.1);
+            h.way = path[0].1;
+            if h.reach < 1.0 {
+                path = [(Vec3::NEG_Y * 100.0, Vec3::ZERO); BOUNCES + 1];
+            }
+        } else {
+            leg += 1;
+            (h.pos, h.way) = path[leg.min(BOUNCES)];
+        }
+        h.prev_pos = h.pos;
     }
     // 켜진 광선을 받은 기둥은 빛이 차오르다 깨져 골렘에게 날아간다.
     let live: Vec<Vec3> = a.hazards.iter().filter(|h| h.size == AIMED && h.ticks >= h.wait && h.reach < 1.0).map(|h| h.pos + h.way * h.reach).collect();
@@ -301,14 +350,28 @@ fn glow(b: &mut Boss, a: &mut Arena) {
     }
     if broke {
         // 깨진 기둥이 빛을 가져가 뒤에 숨은 사람이 다치지 않는다.
-        a.hazards.retain(|h| h.size != AIMED);
+        a.hazards.retain(|h| h.size != AIMED && h.size != ECHO);
     }
+}
+
+/// `from`에서 `way`로 간 빛이 홀의 벽에서 꺾이는 길. 토막마다 처음 자리와 뻗은 만큼이다.
+fn mirrored(from: Vec3, way: Vec3, half: f32) -> [(Vec3, Vec3); BOUNCES + 1] {
+    let (mut at, mut way) = (from, way);
+    std::array::from_fn(|_| {
+        let far = |way: f32, at: f32, half: f32| if way.abs() < 1e-4 { f32::MAX } else { (half.copysign(way) - at) / way };
+        let (x, z) = (far(way.x, at.x - CENTER.x, HALF[0]), far(way.z, at.z - CENTER.z, half));
+        let leg = (at, way * x.min(z).max(0.0));
+        at += leg.1;
+        way *= if x < z { Vec3::new(-1.0, 1.0, 1.0) } else { Vec3::new(1.0, 1.0, -1.0) };
+        leg
+    })
 }
 
 /// 선 기둥이 모자라면 `spots`에 채워 심는다. 광선을 쓰는 동작에는 늘 가릴 곳이 있다.
 fn plant(a: &mut Arena, spots: &[Vec3]) {
     for &at in &spots[a.count(PropKind::Pillar).min(spots.len())..] {
-        a.rock(at.clamp(Vec3::new(a.west + 2.5, 0.0, -4.5), Vec3::new(a.east - 2.5, 0.0, 4.5)), SEED, 30);
+        let at = a.stage.land(at.clamp(CENTER - Vec3::new(HALF[0], 0.0, LEDGE), CENTER + Vec3::new(HALF[0], 99.0, LEDGE)), 1.5);
+        a.rock(at, SEED, 30);
     }
 }
 
@@ -316,7 +379,12 @@ fn plant(a: &mut Arena, spots: &[Vec3]) {
 pub(crate) fn cast(b: &Boss, a: &mut Arena, act: u32, level: u32, t: u32) -> bool {
     let prey = a.nearest(b.pos);
     let n = level as usize - 1;
-    let (wide, flip) = (a.east - a.west, b.beat.is_multiple_of(2));
+    let flip = b.beat.is_multiple_of(2);
+    // 공격이 덮는 곳. 다른 보스가 빌려 쓰는 평평한 무대에서는 무대 전체다.
+    let hall = a.stage.hall;
+    let (west, wide, base) = if hall { (b.home.x - WINDOW, WINDOW * 2.0, ground(b)) } else { (a.west, a.east - a.west, 0.0) };
+    let half = if hall { reach(b) - 0.4 } else { 6.6 };
+    let high = base + LOW_LIGHT;
     match act {
         act::PETALS if level == 1 => {
             // 양쪽으로 번갈아 휘는 줄기
@@ -326,10 +394,10 @@ pub(crate) fn cast(b: &Boss, a: &mut Arena, act: u32, level: u32, t: u32) -> boo
             t > 180
         }
         act::PETALS if level == 2 => {
-            // 한쪽 끝에서 내려와 물결치며 건너가는 띠
+            // 골렘의 뒤에서 내려와 물결치며 사람 쪽으로 건너가는 띠
             if t >= 30 && t < 30 + 14 * 14 && (t - 30).is_multiple_of(14) {
-                let (from, way) = if flip { (a.west + 0.8, 1.0) } else { (a.east - 0.8, -1.0) };
-                a.orb(Vec3::new(from, 4.8, ((t - 30) as f32 / 26.0).sin() * 5.0), Vec3::new(way * 6.2, -7.0, 0.0), 0.45);
+                let way = front(b).x;
+                a.orb(Vec3::new(b.home.x - way * 5.0, base + 4.8, ((t - 30) as f32 / 26.0).sin() * (half - 1.2)), Vec3::new(way * 6.8, -7.0, 0.0), 0.45);
             }
             t > 300
         }
@@ -338,7 +406,7 @@ pub(crate) fn cast(b: &Boss, a: &mut Arena, act: u32, level: u32, t: u32) -> boo
             if t > 10 && t <= 60 && t.is_multiple_of(5) {
                 let k = t / 5 - 3;
                 let turn = PI * (k as f32 + 0.5) / 10.0;
-                hover(a, b.pos.with_y(4.2) + Vec3::new(turn.cos() * 3.4, turn.sin() * 1.8, 0.0), 60 + k * 9);
+                hover(a, b.pos.with_y(base + 4.2) + Vec3::new(0.0, turn.sin() * 1.8, turn.cos() * 3.4), 60 + k * 9);
             }
             t > 240
         }
@@ -351,8 +419,8 @@ pub(crate) fn cast(b: &Boss, a: &mut Arena, act: u32, level: u32, t: u32) -> boo
                 chased.into_iter().for_each(|at| a.rock(at, 0.9, 52));
                 // 달아날 길 하나는 늘 남도록 쫓는 비 말고는 한 줄로만 내린다.
                 let size = if k % 3 == 2 { SEED } else { 0.9 };
-                let z = if flip != (level > 1 && k % 2 == 0) { 3.5 } else { -3.5 };
-                a.rock(Vec3::new(a.west + 2.5 + k as f32 * (wide - 5.6) / 6.0 % (wide - 5.0), 0.0, z), size, 52);
+                let z = if flip != (level > 1 && k.is_multiple_of(2)) { 4.5 } else { -4.5 };
+                a.rock(Vec3::new(west + 2.5 + k as f32 * (wide - 5.6) / 6.0 % (wide - 5.0), b.home.y, z), size, 52);
             }
             t > 60 + every * count
         }
@@ -375,9 +443,12 @@ pub(crate) fn cast(b: &Boss, a: &mut Arena, act: u32, level: u32, t: u32) -> boo
             }
             if t % 145 == 50 && t < 145 * shots {
                 for _ in 0..if level == 3 { 2 } else { 1 } {
-                    a.beam(b.pos.with_y(LOW_LIGHT), (prey - b.pos).with_y(0.0).normalize_or(Vec3::Z) * wide, 0.0, 78, 118);
-                    if let Some(h) = a.hazards.last_mut() {
-                        h.size = AIMED;
+                    // 꺾인 토막은 본 토막 바로 뒤에 둔다. `glow`가 그 차례로 잇는다.
+                    for size in [AIMED].into_iter().chain([ECHO; BOUNCES]) {
+                        a.beam(b.pos.with_y(high), (prey - b.pos).with_y(0.0).normalize_or(Vec3::Z), 0.0, 78, 118);
+                        if let Some(h) = a.hazards.last_mut() {
+                            h.size = size;
+                        }
                     }
                 }
             }
@@ -389,14 +460,17 @@ pub(crate) fn cast(b: &Boss, a: &mut Arena, act: u32, level: u32, t: u32) -> boo
             if t % every == 10 && t < every * waves {
                 let k = t / every;
                 if k.is_multiple_of(2) == flip {
-                    for lane in (0..6).filter(|&lane| lane != (k * 2 + b.beat) % 6) {
-                        a.beam(Vec3::new(a.west + 0.2, LOW_LIGHT, lane as f32 * 2.2 - 5.5), Vec3::X * (wide - 0.4), 0.0, wait, wait + 20);
+                    // 홀의 끝에서 끝까지
+                    let lanes = (half * 2.0 / 2.2) as u32 + 1;
+                    for lane in (0..lanes).filter(|&lane| lane != (k * 2 + b.beat) % lanes) {
+                        let z = (lane as f32 - (lanes - 1) as f32 / 2.0) * 2.2;
+                        a.beam(CENTER + Vec3::new(0.2 - HALF[0], high, z), Vec3::X * (HALF[0] * 2.0 - 0.4), 0.0, wait, wait + 20);
                     }
                 } else {
-                    // 빈칸은 사람에게서 한 칸 옆이다.
-                    let gap = ((prey.x - a.west - 1.7) / 2.6).round() as i32 + if flip { 1 } else { -1 };
-                    for lane in (0..((wide - 1.7) / 2.6) as i32 + 1).filter(|&lane| lane != gap) {
-                        a.beam(Vec3::new(a.west + 1.7 + lane as f32 * 2.6, LOW_LIGHT, -6.6), Vec3::Z * 13.2, 0.0, wait, wait + 20);
+                    // 홀을 가로지르는 줄은 사람의 둘레에 켜지고, 빈칸은 사람에게서 한 칸 옆이다.
+                    let gap = if flip { 5 } else { 3 };
+                    for lane in (0..9).filter(|&lane| lane != gap) {
+                        a.beam(Vec3::new(prey.x + (lane as f32 - 4.0) * 2.6, high, -half), Vec3::Z * half * 2.0, 0.0, wait, wait + 20);
                     }
                 }
             }
@@ -409,11 +483,17 @@ pub(crate) fn cast(b: &Boss, a: &mut Arena, act: u32, level: u32, t: u32) -> boo
                 let row = (t - 10) / every - 1;
                 // 비는 줄은 한 칸씩 오간다. 센 창은 양쪽 끝에서 함께 온다.
                 let safe = [0, 1, 2, 3, 2, 1][((row / 2 + b.beat) % 6) as usize];
+                let lanes = if !hall { 4 } else if base > 1.0 { 8 } else { 6 };
                 for east in [false, true].into_iter().filter(|&east| level == 3 || east != flip) {
                     let along = 1.8 + row as f32 * 2.6;
-                    let x = if east { a.east - along } else { a.west + along };
-                    for lane in (0..4).filter(|&lane| lane != safe && (level > 1 || lane != (safe + 1) % 4)) {
-                        a.beam(Vec3::new(x, 0.0, lane as f32 * 3.3 - 4.95), Vec3::Y * 2.2, 0.0, 50, 68);
+                    let x = if east { west + wide - along } else { west + along };
+                    for lane in (0..lanes).filter(|&lane| lane % 4 != safe && (level > 1 || lane % 4 != (safe + 1) % 4)) {
+                        let at = Vec3::new(x, base, (lane as f32 - (lanes - 1) as f32 / 2.0) * 3.3);
+                        // 마른 홀에서 발코니의 사람을 노릴 때는 빈 곳에서 솟지 않는다.
+                        if hall && (a.stage.land(at, 0.0).y - base).abs() > 0.5 {
+                            continue;
+                        }
+                        a.beam(at, Vec3::Y * 2.2, 0.0, 50, 68);
                         if let Some(h) = a.hazards.last_mut() {
                             h.size = 0.7;
                         }
@@ -431,14 +511,14 @@ fn carousel(b: &mut Boss, a: &mut Arena, prey: Vec3) -> bool {
     let (count, speed, long) = [(2, 0.5, 210), (3, 0.5, 300), (4, 0.5, 340)][b.level as usize - 1];
     let t = b.ticks;
     if t == 1 {
-        plant(a, &[b.home + Vec3::new(-5.5, 0.0, 2.6), b.home + Vec3::new(5.5, 0.0, 2.6)]);
+        plant(a, &[b.home + Vec3::new(-5.5, 0.0, 3.0), b.home + Vec3::new(5.5, 0.0, 3.0)]);
     }
     if t == 20 {
-        let to = (prey - b.pos).with_y(0.0).normalize_or(Vec3::Z) * 15.0;
+        let to = (prey - b.pos).with_y(0.0).normalize_or(Vec3::Z) * 17.0;
         for n in 0..count {
             // 사람은 두 갈래의 한가운데에서 시작한다.
             let turn = Quat::from_rotation_y((n as f32 + 0.5) * TAU / count as f32);
-            a.beam(b.pos.with_y(LOW_LIGHT), turn * to, speed, 66, 66 + long);
+            a.beam(b.pos.with_y(ground(b) + LOW_LIGHT), turn * to, speed, 66, 66 + long);
         }
     }
     let half = 86 + long / 2;
@@ -462,7 +542,7 @@ fn trick(b: &mut Boss, a: &mut Arena, prey: Vec3) -> bool {
         b.face(prey);
     } else {
         // 가짜처럼 화면 쪽만 봐서 몸을 돌린 쪽으로 들키지 않는다.
-        b.facing = Vec3::Z;
+        b.facing = front(b);
     }
     let (count, long) = SHUFFLES[b.level as usize - 1];
     let every = long + 10;
@@ -499,7 +579,7 @@ fn trick(b: &mut Boss, a: &mut Arena, prey: Vec3) -> bool {
     if b.level == 3 && calm.is_some_and(|t| t % 90 == 30) {
         // 센 속임수에서는 가짜도 머리 위에 한 장을 띄웠다가 진짜와 함께 내리꽂는다.
         let fakes: Vec<Vec3> = a.props.iter().filter(|p| p.kind == PropKind::Double && p.hp > 0.0).map(|p| p.pos).collect();
-        fakes.into_iter().for_each(|at| hover(a, at.with_y(4.2), 40));
+        fakes.into_iter().for_each(|at| hover(a, at.with_y(ground(b) + 4.2), 40));
     }
     let done = calm.is_some_and(|t| t > 280) || b.ticks > SHOW && doubles == 0;
     if done {
@@ -517,13 +597,16 @@ fn waltz(b: &mut Boss, a: &mut Arena) -> bool {
     let spin = b.ticks as f32 * 0.2;
     b.facing = Vec3::new(spin.cos(), 0.0, spin.sin());
     let pass = (b.ticks.saturating_sub(30) / long).min(passes - 1);
-    let goal = b.home + Vec3::new(side(b, pass) * WALTZ.0, WALTZ.1 + (b.ticks as f32 * 0.07).sin() * 0.2, -1.0);
+    let goal = b.home + Vec3::new(0.0, WALTZ.1 + (b.ticks as f32 * 0.07).sin() * 0.2, side(b, pass) * WALTZ.0);
     b.pos.y += (goal.y - b.pos.y) * 0.08;
     b.pos = b.pos.move_towards(goal.with_y(b.pos.y), 0.24);
     if let Some((at, vel, half, near)) = sweep(b)
         && near >= 1.0
     {
         a.wave(at, vel, half);
+        if let Some(h) = a.hazards.last_mut() {
+            (h.pos.y, h.prev_pos.y) = (at.y, at.y);
+        }
     }
     let done = b.ticks > 30 + long * passes;
     if done {
@@ -540,17 +623,31 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
     let burst: Vec<Vec3> = a.props.iter().filter(|p| p.kind == PropKind::Double && p.hp <= 0.0 && p.ticks + 1 == p.life).map(|p| p.pos).collect();
     for at in burst {
         let to = a.nearest(at);
-        fan(a, at, to, 4, 7.0);
+        fan(a, at.with_y(ground(b) + 0.9), to, 4, 7.0);
     }
     for l in b.layers() {
         if cast(b, a, l.act, l.level, l.ticks) {
             b.over.retain(|o| o.act != l.act);
         }
     }
+    // 마른 홀에서 모두 발코니를 내려갔으면 하던 것을 그만두고 따라 내려간다.
+    let below = b.phase < ballroom::FLOOD.start || b.phase >= ballroom::FLOOD.end;
+    if below && ground(b) > 1.0 && b.act != act::VANISH && b.dazed == 0 && a.prey.iter().all(|p| p.y < 2.0) {
+        b.over.clear();
+        b.fly(0.0);
+        b.act(act::VANISH);
+    }
     let done = match b.act {
         act::VANISH => {
             b.face(prey);
             let gone = blink(b);
+            if a.stage.flows() {
+                // 물이 다 차거나 빠질 때까지 숨어 기다린다.
+                b.ticks = b.ticks.min(20);
+            }
+            if b.ticks == 1 || a.stage.flows() {
+                lead(b, a, prey);
+            }
             if b.ticks == 1 {
                 // 비틀거려 속임수가 끊겨도 가짜가 남아 다음 자리와 겹치지 않게 한다.
                 a.props.iter_mut().filter(|p| p.kind == PropKind::Double).for_each(|p| p.life = 0);
@@ -558,6 +655,10 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
             if b.ticks < gone {
                 // 사라지는 동안 단계가 바뀌면 알린 자리와 나타날 자리가 달라진다.
                 b.shield = b.shield.max(2);
+            }
+            if b.phase == ballroom::FLOOD.end && b.beat == 0 && b.ticks == 21 {
+                // 떨어진 샹들리에의 수정이 바닥에 박혀 기둥이 된다.
+                (0..4).for_each(|n| a.rock(CENTER + Quat::from_rotation_y(n as f32 * PI / 2.0 + 0.5) * Vec3::X * 5.0, SEED, 40));
             }
             if b.ticks == gone {
                 let mut spots = spots(b);
@@ -694,7 +795,7 @@ pub(crate) fn hint(b: &Boss, props: &[Prop]) -> Option<&'static str> {
     } else if b.kind == Place::Crystal && b.act == act::BEAM && any(PropKind::Pillar, |p| p.flung.is_none()) {
         Some("기둥 뒤로 가 광선을 꾀어라")
     } else if b.kind == Place::Crystal && b.act == act::CAROUSEL {
-        Some("도는 빛을 넘거나 기둥 뒤로")
+        Some(if ground(b) > 1.0 { "물에 들어가 도는 빛을 피해라" } else { "도는 빛을 넘거나 기둥 뒤로" })
     } else if b.kind == Place::Crystal && b.act == act::PRISM {
         Some("빛줄기 사이의 빈칸에 서라")
     } else if b.kind == Place::Crystal && b.act == act::SPEAR {
@@ -713,13 +814,15 @@ mod tests {
     use glam::Vec2;
 
     const STILL: [Input; 2] = [Input { stick: Vec2::ZERO, jump: false, roll: false, attack: false, special: false, dash: false, swap: false, menu: false }; 2];
+    /// 싸움을 시작하는 사람이 서는 곳.
+    const WEST: Vec3 = Vec3::new(CENTER.x - 21.0, 0.0, 0.0);
     const SOLO_AND_DUO: [&[usize]; 3] = [&[0], &[1], &[0, 1]];
 
     /// 반짝이 깨어 `act`를 막 시작한 무대. 사람은 문 쪽에 선다.
     fn stage(phase: usize, who: &[usize], act: u32) -> World {
         let mut w = crate::boss::tests::arena(Place::Crystal, phase, who);
         w.step(STILL);
-        (0..2).for_each(|i| put(&mut w, i, Vec3::new(156.0, 0.5, 5.0 - i as f32), Vec3::X));
+        (0..2).for_each(|i| put(&mut w, i, CENTER + Vec3::new(-21.0, 0.5, 5.0 - i as f32), Vec3::X));
         w.step(STILL);
         let b = golem(&mut w);
         b.phase = phase as u32;
@@ -727,6 +830,10 @@ mod tests {
         b.shield = 0;
         b.act(act);
         b.beat = u32::from(act != act::VANISH);
+        if !ballroom::FLOOD.contains(&b.phase) {
+            // 앞 단계에서 넘어오며 물 위로 올라가 있던 집을 바닥으로 되돌린다.
+            b.home.y = 1.7;
+        }
         w
     }
 
@@ -739,7 +846,8 @@ mod tests {
 
     /// 원소 도둑이 세우는 것과 같은 거울 한 쌍으로 지키는 골렘.
     fn mirrored(who: &[usize]) -> World {
-        let mut w = stage(3, who, act::VANISH);
+        // 거울은 다른 층의 마른 무대에서 쓰이므로 물이 없는 단계에서 본다.
+        let mut w = stage(0, who, act::VANISH);
         yard(&mut w, |a| [a.west + 3.0, a.east - 3.0].into_iter().for_each(|x| mirror(a, x)));
         golem(&mut w).guard = true;
         w
@@ -748,7 +856,7 @@ mod tests {
     /// 무대에 바로 무언가를 놓는다. 사람은 서쪽에 하나 있는 것으로 친다.
     fn yard(w: &mut World, put: impl FnOnce(&mut Arena)) {
         let floor = w.level.floor_mut();
-        put(&mut Arena { prey: vec![Vec3::new(156.0, 0.5, 0.0)], hazards: &mut floor.hazards, props: &mut floor.props, solo: true, push: Vec3::ZERO, west: 150.0, east: 176.0 });
+        put(&mut Arena { prey: vec![WEST + Vec3::Y * 0.5], hazards: &mut floor.hazards, props: &mut floor.props, solo: true, push: Vec3::ZERO, west: ballroom::SPAN[0], east: ballroom::SPAN[1], stage: &floor.stage });
     }
 
     fn golem(w: &mut World) -> &mut Boss {
@@ -793,7 +901,7 @@ mod tests {
     /// 누구의 대시든 기둥을 깨서 골렘에게 날린다. 불은 한 번에, 다른 방울은 다섯 번에 없앤다.
     #[test]
     fn pillars_shatter_into_the_golem() {
-        let at = Vec3::new(156.0, 1.0, 0.0);
+        let at = WEST + Vec3::Y;
         for i in 0..2 {
             let mut w = stage(0, &[i], act::DANCE);
             let hp = golem(&mut w).hp;
@@ -818,7 +926,7 @@ mod tests {
     #[test]
     fn pillars_and_mirrors_cannot_be_walked_through() {
         let mut w = stage(0, &[0], act::DANCE);
-        let at = Vec3::new(156.0, 1.0, 0.0);
+        let at = WEST + Vec3::Y;
         give(&mut w, PropKind::Pillar, at, 1.0, PILLAR_HP, 600);
         put(&mut w, 0, at + Vec3::new(-3.0, -0.5, 0.0), Vec3::X);
         for _ in 0..60 {
@@ -843,13 +951,14 @@ mod tests {
                 let fake = w.level.floor_mut().props[0].pos;
                 assert!(fake.distance(golem(&mut w).pos) > 4.0);
                 let hp = golem(&mut w).hp;
-                put(&mut w, i, (fake + Vec3::Z * 4.0).with_y(0.5), Vec3::NEG_Z);
+                let (way, low) = (front(golem(&mut w)), ground(golem(&mut w)));
+                put(&mut w, i, (fake + way * 4.0).with_y(low + 0.5), -way);
                 w.step(press(i, Input { attack: true, ..Default::default() }));
                 let swells = |w: &World| w.level.floor.as_ref().unwrap().props.iter().any(|p| p.hp <= 0.0);
                 (0..30).take_while(|_| !swells(&w)).count();
                 (0..30).for_each(|_| if !swells(&w) { w.step(STILL) });
                 assert!(swells(&w) && golem(&mut w).hp == hp, "{who:?} {weapon}");
-                let orbs = |w: &World| w.level.floor.as_ref().unwrap().hazards.iter().filter(|h| h.pos.distance(fake.with_y(0.9)) < 0.5).count();
+                let orbs = |w: &World| w.level.floor.as_ref().unwrap().hazards.iter().filter(|h| h.pos.distance(fake.with_y(low + 0.9)) < 0.5).count();
                 let warned = (0..90).take_while(|_| { w.step(STILL); orbs(&w) == 0 }).count();
                 assert!((30..90).contains(&warned), "{warned}");
                 assert_eq!((orbs(&w), count(&w, PropKind::Double)), (4, 1));
@@ -869,7 +978,7 @@ mod tests {
                 w.heroes.iter_mut().for_each(|h| h.hp = 100.0);
                 idle(&mut w, STILL);
             }
-            let n = w.level.floor_mut().props.iter().position(|p| p.kind == PropKind::Mirror && p.pos.x > 163.0).unwrap();
+            let n = w.level.floor_mut().props.iter().position(|p| p.kind == PropKind::Mirror && p.pos.x > 173.0).unwrap();
             w.touch(n, Touch::Hook, who[who.len() - 1]);
             assert_eq!((golem(&mut w).guard, golem(&mut w).dazed > 200), (!broken, broken), "{who:?} {late}");
         }
@@ -898,13 +1007,13 @@ mod tests {
     /// 물 때까지 1초가 있어 걸어서 피하고, 물리면 동료가 바로 구하거나 저절로 열린다. 물린 동안에는 다치지 않는다.
     #[test]
     fn buds_can_be_dodged_and_always_let_go() {
-        let here = Vec3::new(156.0, 0.5, 4.0);
+        let here = Vec3::new(166.0, 0.5, 4.0);
         let held = |w: &World| w.level.floor.as_ref().unwrap().props.iter().any(|p| p.holds.is_some());
         for (who, longest) in [(&[0][..], HOLD_SOLO), (&[1], HOLD_SOLO), (&[0, 1], HOLD)] {
             let i = who[0];
             for flee in [true, false] {
                 let mut w = stage(6, who, act::VANISH);
-                put(&mut w, 1, Vec3::new(170.0, 0.5, 5.0), Vec3::X);
+                put(&mut w, 1, Vec3::new(180.0, 0.5, 5.0), Vec3::X);
                 put(&mut w, i, here, Vec3::X);
                 give(&mut w, PropKind::Bud, here, 0.9, 1.0, WILT);
                 let mut time = 0;
@@ -951,7 +1060,7 @@ mod tests {
             let mut w = stage(phase, &[0], act::VANISH);
             let mut seen = vec![];
             for _ in 0..1500 {
-                put(&mut w, 0, Vec3::new(156.0, 0.5, 5.0), Vec3::X);
+                put(&mut w, 0, Vec3::new(166.0, 0.5, 5.0), Vec3::X);
                 w.heroes[0].hp = 100.0;
                 w.step(STILL);
                 let floor = w.level.floor_mut();
@@ -983,11 +1092,34 @@ mod tests {
         }
     }
 
+    /// 물은 바닥에 가만히 선 사람도 발코니 높이까지 띄우고, 연잎과 함께 오르내린다. 마른 홀에서 발코니를 내려가면 골렘도 따라 내려온다.
+    #[test]
+    fn the_flood_lifts_everyone_and_the_golem_follows_down() {
+        let mut w = stage(3, &[0], act::VANISH);
+        put(&mut w, 0, WEST + Vec3::Y * RADIUS, Vec3::X);
+        for _ in 0..300 {
+            w.heroes[0].hp = 100.0;
+            w.level.floor_mut().hazards.clear();
+            w.step(STILL);
+        }
+        let stage = &w.level.floor_mut().stage;
+        assert_eq!((stage.water, stage.flows()), (Some(ballroom::DEEP), false));
+        let raft = stage.rafts[0].block;
+        let top = w.level.blocks[raft].center.y + w.level.blocks[raft].half.y;
+        assert!((top - ballroom::HIGH).abs() < 1e-3 && w.players[0].as_ref().unwrap().pos.y > ballroom::DEEP - 1.0);
+        let mut w = self::stage(0, &[0], act::PETALS);
+        golem(&mut w).home.y = ballroom::HIGH + 1.7;
+        (0..2).for_each(|_| w.step(STILL));
+        assert_eq!((golem(&mut w).act, ground(golem(&mut w))), (act::VANISH, 0.0));
+    }
+
     /// 비틀거린 골렘은 하던 동작을 되풀이하지 않는다. 되풀이하면 끝없이 비틀거리게 할 수 있다.
     #[test]
     fn a_dazed_golem_never_repeats_the_same_act() {
         for (act, by) in [(act::DANCE, 100.0), (act::RAIN, 0.0)] {
             let mut w = stage(3, &[0, 1], act);
+            // 사라지면 다음에 싸울 자리로 집이 옮겨 가므로 그 전의 집에 견준다.
+            let home = golem(&mut w).home.y;
             while golem(&mut w).dazed == 0 {
                 w.step(STILL);
                 assert_eq!(golem(&mut w).act, act);
@@ -997,13 +1129,15 @@ mod tests {
                     w.strike_boss(by, None, at);
                 }
             }
+            let mut low = 0.0;
             while golem(&mut w).dazed > 0 {
+                low = golem(&mut w).pos.y;
                 w.step(STILL);
                 assert!(w.level.floor_mut().hazards.is_empty() && golem(&mut w).over.is_empty());
             }
+            assert!((low - home).abs() < 0.4);
             w.step(STILL);
             assert_eq!(golem(&mut w).act, act::VANISH, "{act}");
-            assert!((golem(&mut w).pos.y - 1.7).abs() < 0.4);
         }
     }
 
@@ -1012,10 +1146,10 @@ mod tests {
     fn a_lured_beam_breaks_the_pillar_onto_the_golem() {
         for behind in [true, false] {
             let mut w = stage(0, &[0], act::BEAM);
-            golem(&mut w).pos = Vec3::new(163.0, 1.7, 0.0);
-            let at = Vec3::new(159.0, 1.0, 0.0);
+            golem(&mut w).pos = Vec3::new(173.0, 1.7, 0.0);
+            let at = Vec3::new(169.0, 1.0, 0.0);
             give(&mut w, PropKind::Pillar, at, 1.0, PILLAR_HP, 900);
-            let me = Vec3::new(156.0, 0.5, if behind { 0.0 } else { 5.0 });
+            let me = Vec3::new(166.0, 0.5, if behind { 0.0 } else { 5.0 });
             put(&mut w, 0, me, Vec3::X);
             let (hp, max) = (w.heroes[0].hp, golem(&mut w).hp);
             let mut locked = None;
@@ -1106,6 +1240,12 @@ mod tests {
         assert!(golem(&mut w).dazed > 0 && golem(&mut w).grip == 0.0);
     }
 
+    /// 겹친 공격에도 걸어서 빠져나갈 길이 있다. 물에 잠긴 단계에서는 자맥질하지 않고 물 위에서만 피한다.
+    #[test]
+    fn overlaps_always_leave_a_way_out() {
+        crate::boss::tests::leaves_a_way_out(Place::Crystal, |_| false);
+    }
+
     /// 어느 동작이든, 어디 서 있든 위험이 닿기 0.5초 전에는 알 수 있다. 꽃잎은 골렘 곁에서 나므로 따로 본다.
     #[test]
     fn every_light_and_spear_warns_first_and_leaves_room() {
@@ -1113,7 +1253,7 @@ mod tests {
             for act in [act::BEAM, act::PRISM, act::SPEAR, act::CAROUSEL] {
                 let mut w = stage(8, &[0], act);
                 golem(&mut w).level = level;
-                golem(&mut w).pos = Vec3::new(163.0, 1.7, -0.5);
+                golem(&mut w).pos = Vec3::new(173.0, 1.7, -0.5);
                 let mut drawn = 0;
                 while golem(&mut w).act == act {
                     w.step(STILL);
@@ -1150,7 +1290,7 @@ mod tests {
             let places = |w: &mut World| {
                 let mut all: Vec<Vec3> = w.level.floor_mut().props.iter().filter(|p| p.kind == PropKind::Double).map(|p| p.pos).collect();
                 all.push(golem(w).pos);
-                all.sort_by(|a, b| a.x.total_cmp(&b.x));
+                all.sort_by(|a, b| a.z.total_cmp(&b.z));
                 all
             };
             let (first, from) = (places(&mut w), golem(&mut w).pos);
@@ -1162,7 +1302,8 @@ mod tests {
                 w.heroes[0].hp = 100.0;
                 w.level.floor_mut().hazards.clear();
                 assert_eq!(tell(golem(&mut w)), golem(&mut w).ticks < SHOW);
-                assert_eq!(golem(&mut w).facing, Vec3::Z);
+                let b = golem(&mut w);
+                assert_eq!(b.facing, front(b));
                 let (at, ticks) = (golem(&mut w).pos, golem(&mut w).ticks);
                 if ticks.is_multiple_of(13) {
                     w.strike_boss(3.0, None, at);
@@ -1208,8 +1349,8 @@ mod tests {
         for who in SOLO_AND_DUO {
             for dir in 0..8 {
                 let mut w = stage(6, who, act::BUDS);
-                put(&mut w, 1, Vec3::new(160.0, 0.5, 4.0), Vec3::X);
-                put(&mut w, who[0], Vec3::new(157.0, 0.5, 0.0), Vec3::X);
+                put(&mut w, 1, Vec3::new(170.0, 0.5, 4.0), Vec3::X);
+                put(&mut w, who[0], Vec3::new(167.0, 0.5, 0.0), Vec3::X);
                 let (mut bites, mut was) = (0, false);
                 // 다음 덫이 새로 물 수 있는 때(239틱) 앞까지만 본다.
                 for _ in 0..230 {
@@ -1232,7 +1373,7 @@ mod tests {
     /// 덫은 곁의 동료가 아니라 물린 사람을 감싸고, 나갔다 들어온 사람은 놓아준다.
     #[test]
     fn a_bud_wraps_the_one_it_holds() {
-        let at = Vec3::new(165.0, 0.5, 4.0);
+        let at = Vec3::new(175.0, 0.5, 4.0);
         let mut w = stage(6, &[0, 1], act::VANISH);
         put(&mut w, 1, at + Vec3::X * 1.2, Vec3::X);
         put(&mut w, 0, at, Vec3::X);
@@ -1255,8 +1396,8 @@ mod tests {
     fn curling_petals_bend_towards_whoever_stands_still() {
         for (far, side) in [4.0, 6.0, 8.0].into_iter().flat_map(|far| [(far, 1.0), (far, -1.0)]) {
             let mut w = stage(0, &[0], act::VANISH);
-            let from = Vec3::new(163.0, 1.7, 0.0);
-            let at = Vec3::new(163.0 - far, 0.5, 0.0);
+            let from = Vec3::new(173.0, 1.7, 0.0);
+            let at = Vec3::new(173.0 - far, 0.5, 0.0);
             yard(&mut w, |a| curl(a, from, at, side));
             let mut h = w.level.floor_mut().hazards.remove(0);
             let hit = (0..120).any(|_| {

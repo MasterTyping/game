@@ -4,9 +4,9 @@
 
 use glam::{Quat, Vec2, Vec3};
 
-use crate::boss::Boss;
+use super::{drum, isles};
 use crate::camera::{BEHIND, FALL as DIVE, FOLLOW, ORBIT, Pose, Shot, TILTED, View, Way};
-use crate::castle::{Blade, DEPTH, DOOR_HEIGHT, Drop, Floor, HEDGE, Place, WALL_HEIGHT, Wind};
+use crate::castle::{Blade, DEPTH, DOOR_HEIGHT, Drop, HEDGE, Place, WALL_HEIGHT, Wind};
 use crate::level::{Block, EnemyKind, Gate, Hook, Level, Look, Switch, SwitchKind};
 use crate::rooms::{bell, slide};
 use crate::rpg::{Element, Ware};
@@ -16,27 +16,29 @@ pub const COURT: f32 = 0.0;
 pub const HALL: f32 = 154.0;
 pub const SHAFT: f32 = 320.0;
 pub const INVERT: f32 = 438.0;
-pub const RING: f32 = 616.0;
-pub const MEMORY: f32 = 726.0;
-pub const EYE: f32 = 893.0;
-pub const WAY: f32 = 987.0;
-pub const ARENA: f32 = 1459.0;
+pub const RING: f32 = 648.0;
+pub const MEMORY: f32 = 758.0;
+pub const EYE: f32 = 925.0;
+pub const WAY: f32 = 1019.0;
+pub const ARENA: f32 = 1491.0;
 pub(super) const SPANS: [[f32; 2]; 9] = [
     [COURT, COURT + 112.0],
     [HALL, HALL + 124.0],
     [SHAFT, SHAFT + 76.0],
-    [INVERT, INVERT + 136.0],
+    [INVERT, INVERT + 168.0],
     [RING, RING + 68.0],
     [MEMORY, MEMORY + 125.0],
     [EYE, EYE + 52.0],
     [WAY, WAY + 430.0],
-    [ARENA, ARENA + 27.0],
+    [ARENA, ARENA + isles::WIDE],
 ];
 /// 태엽 다리, 두 탑, 두 갈래 길은 예전 층의 x에 이만큼을 더한 자리다.
 pub const OLD: f32 = MEMORY - 3.0;
 const SKY: f32 = 60.0;
 /// 허공의 벽이 시작되는 높이.
 const PIT: f32 = -14.0;
+/// 앞마당과 기억의 정원에서 남쪽으로 떨어져 나간 뜰의 끝.
+pub const YARDS_END: f32 = 30.0;
 const DEEP: [f32; 2] = [-8.0, 8.0];
 const NARROW: [f32; 2] = [-5.0, 5.0];
 /// 옆에서 보는 갱. 북쪽 벽이 가까워야 문에 손이 닿는다.
@@ -78,12 +80,14 @@ pub(super) const WINDOW: usize = 7;
 pub(super) const WEST: [usize; 2] = [8, 9];
 pub(super) const EAST: [usize; 2] = [10, 11];
 pub(super) const MEET: usize = 12;
+/// 구르는 방의 두 닻.
+pub(super) const SPIN: usize = 13;
 
 /// 홀의 세 등불: 바람, 불, 물의 팔.
 pub(super) const LAMP: [Vec3; 3] = [Vec3::new(HALL + 6.6, 2.4, 0.0), Vec3::new(HALL + 117.4, 2.4, 0.0), Vec3::new(HALL + 62.0, CLIFF + 2.4, -59.4)];
 
 pub(crate) fn level() -> Level {
-    let mut l = Level::rooms(Place::Heart, &SPANS, ARENA + 23.0);
+    let mut l = Level::rooms(Place::Heart, &SPANS, isles::EXIT);
     let v = Vec3::new;
     court(&mut l);
     hall(&mut l);
@@ -93,7 +97,7 @@ pub(crate) fn level() -> Level {
     memory(&mut l);
     eye(&mut l);
     way(&mut l);
-    arena(&mut l);
+    isles::build(&mut l);
     for (from, to, group) in [
         ((v(COURT + 29.0, TERRACE, -6.9), Vec3::Z), (v(HALL + 70.5, 0.0, -9.0), Vec3::Z), Some(YARD)),
         ((v(HALL + 53.5, 0.0, -9.0), Vec3::Z), (v(SHAFT + 8.0, 0.0, -2.0), Vec3::Z), Some(LAMPS)),
@@ -102,7 +106,7 @@ pub(crate) fn level() -> Level {
         ((v(RING + 34.0, 0.0, -32.6), Vec3::Z), (v(MEMORY + 5.0, 0.0, -5.6), Vec3::Z), Some(MEET)),
         ((v(OLD + 125.0, 0.0, -5.6), Vec3::Z), (v(EYE + 5.0, TOP, 16.0), Vec3::Z), None),
         ((v(EYE + 6.0, 0.0, -7.0), Vec3::NEG_Z), (v(WAY + 5.0, 0.0, -6.6), Vec3::Z), None),
-        ((v(WAY + 427.6, 0.0, 0.0), Vec3::NEG_X), (v(ARENA + 1.0, 0.0, 0.0), Vec3::X), None),
+        ((v(WAY + 427.6, 0.0, 0.0), Vec3::NEG_X), (isles::DOOR, Vec3::X), None),
     ] {
         l.passage([from, to], None, group);
     }
@@ -122,6 +126,22 @@ fn rim(l: &mut Level, [west, east]: [f32; 2], [north, south]: [f32; 2]) {
         (v(east, PIT, north), v(east + 1.0, SKY, south)),
         (v(west - 1.0, PIT, north - 1.0), v(east + 1.0, SKY, north)),
         (v(west - 1.0, PIT, south), v(east + 1.0, SKY, south + 1.0)),
+    ] {
+        unseen(l, from, to);
+    }
+}
+
+/// 방금 둘러친 울타리의 남쪽을 `open` 구간에서 `far`까지 튼다. 울타리만 남아 넘어가면 뜰의 조각들로 갈 수 있다.
+fn yard(l: &mut Level, [west, east]: [f32; 2], [near, far]: [f32; 2], open: [f32; 2]) {
+    let v = Vec3::new;
+    let wall = l.blocks.pop().expect("울타리의 남쪽 벽");
+    assert!(wall.look == Look::Unseen && wall.center.z > near);
+    for (from, to) in [
+        (v(west - 1.0, HEDGE, near), v(open[0], SKY, near + 1.0)),
+        (v(open[1], HEDGE, near), v(east + 1.0, SKY, near + 1.0)),
+        (v(open[0] - 1.0, PIT, near + 1.0), v(open[0], SKY, far)),
+        (v(open[1], PIT, near + 1.0), v(open[1] + 1.0, SKY, far)),
+        (v(open[0] - 1.0, PIT, far), v(open[1] + 1.0, SKY, far + 1.0)),
     ] {
         unseen(l, from, to);
     }
@@ -179,7 +199,7 @@ fn stone(l: &mut Level, top: Vec3, floor: f32, late: u32) {
 }
 
 fn wind(l: &mut Level, pos: Vec3, radius: f32, height: f32, group: Option<usize>) {
-    l.floor_mut().winds.push(Wind { pos, radius, height, group, on: false });
+    l.floor_mut().winds.push(Wind { pos, radius, height, group, on: false, anyone: false });
 }
 
 fn hook(l: &mut Level, pos: Vec3, group: Option<usize>) {
@@ -199,6 +219,13 @@ fn court(l: &mut Level) {
     l.ground([COURT, COURT + 34.0], DEEP);
     l.ground([COURT + 47.0, COURT + 112.0], DEEP);
     l.fence(SPANS[0], DEEP, [10.0, 10.0, 2.0, HEDGE]);
+    // 남쪽으로 떨어져 나간 뜰. 울타리를 넘어 조각을 밟고 오르면 탑 조각의 꼭대기로 이어진다.
+    yard(l, SPANS[0], [south, YARDS_END], [COURT + 23.5, COURT + 110.0]);
+    for ([west, east], z, y) in [([26.0, 34.0], [10.5, 19.0], 1.4), ([38.5, 45.0], [13.0, 21.0], 3.4), ([49.0, 66.0], [12.0, 27.0], 5.2), ([86.0, 97.0], [3.6, 15.0], 9.0)] {
+        isle(l, [COURT + west, COURT + east], z, y);
+    }
+    l.wall(v(56.0, 5.2, 17.5), v(61.0, 8.0, 22.5), Look::Prop);
+    l.mover(v(69.5, 5.2, 16.0), v(82.5, 9.0, 11.0), Vec2::splat(4.0), 9.0, 0.0);
     // 먹구름 문. 씨앗 둘을 키우면 숨은 다락에 오른다.
     doorway(l, COURT + 22.0, DEEP, 0.0, 10.0, Look::Unseen);
     sealed(l, COURT + 22.0, 0.0, 0.0, Element::Wind);
@@ -236,6 +263,9 @@ fn court(l: &mut Level) {
     coins(l, v(10.6, LOFT + 0.7, -5.4), Vec3::X, 3);
     coins(l, v(37.7, 1.9, 2.0), v(5.5, 0.7, -4.0) - v(0.0, 0.0, 0.0), 2);
     coins(l, v(104.0, 5.0, -3.0), Vec3::X * 1.4, 2);
+    coins(l, v(57.3, 8.7, 20.0), Vec3::X * 1.2, 3);
+    coins(l, v(41.8, 4.1, 15.0), Vec3::Z * 2.0, 3);
+    coins(l, v(91.5, 9.7, 6.0), Vec3::Z * 2.5, 3);
     coins(l, v(60.5, TERRACE + 2.5, -4.2), v(-2.2, 0.0, 0.0) - v(0.0, 0.0, 0.0), 3);
     l.floor_mut().camps.extend([v(4.0, 0.0, -3.0), v(51.0, 0.0, 3.0), v(84.0, TERRACE, -5.5)]);
     // 카메라가 등 뒤로 물러설 서쪽 끝은 울타리로만 보인다.
@@ -246,9 +276,9 @@ fn court(l: &mut Level) {
     let terrace = View::along(&[v(108.0, 0.0, -4.5), v(29.5, 0.0, -4.5), v(29.5, 0.0, -8.0)]);
     l.zone(v(90.0, 4.0, north), v(109.0, SKY, -1.4), terrace);
     l.zone(v(23.0, 8.5, north), v(90.0, SKY, south), terrace);
-    l.zone(v(98.0, -20.0, north), v(113.0, SKY, south), View::follow(Vec3::NEG_Z));
-    l.zone(v(-1.0, -20.0, north), v(98.0, SKY, south), View::behind(Vec3::X));
-    l.floor_mut().reveals.push((0, View::fixed(v(-6.0, 20.0, 21.0), v(56.0, 3.0, -4.0))));
+    l.zone(v(98.0, -20.0, north), v(113.0, SKY, south + 1.0), View::follow(Vec3::NEG_Z));
+    l.zone(v(-1.0, -20.0, north), v(112.0, SKY, YARDS_END), View::behind(Vec3::X));
+    l.floor_mut().reveals.push((0, View::fixed(v(-10.0, 24.0, 30.0), v(56.0, 3.0, 3.0))));
 }
 
 /// 세 원소의 홀: 폭풍 위로 뻗은 세 팔. 팔마다 등불이 하나이고 순서는 자유다.
@@ -384,7 +414,7 @@ fn shaft(l: &mut Level) {
     l.zone(v(-1.0, -20.0, north), v(77.0, SKY, south), View::side(Vec3::NEG_Z, Vec3::ZERO));
 }
 
-/// 거꾸로 선 성: 뒤집힌 앞마당의 발코니 밑을 걷고, 동쪽 끝에서 떨어져 매달린 첨탑 밑으로 돌아온다.
+/// 거꾸로 선 성: 뒤집힌 앞마당의 발코니 밑을 걷고, 동쪽 끝의 구르는 방에 떨어져 방을 뒤집은 다음 매달린 첨탑 밑으로 돌아온다.
 fn invert(l: &mut Level) {
     let v = |x: f32, y: f32, z: f32| Vec3::new(INVERT + x, y, z);
     let depth = [-6.0, 6.0];
@@ -392,9 +422,13 @@ fn invert(l: &mut Level) {
     let y = EAVES;
     l.ground([INVERT, INVERT + 74.0], depth);
     l.ground([INVERT + 88.0, INVERT + 136.0], depth);
-    l.fence(SPANS[3], depth, [34.0, 34.0, 34.0, HEDGE]);
+    let first = l.blocks.len();
+    l.fence([INVERT, INVERT + 136.0], depth, [34.0, 34.0, 34.0, HEDGE]);
+    // 동쪽 벽은 구르는 방의 문이 난 벽이 대신한다.
+    l.blocks.drain(first + 2..first + 4);
+    drum::build(l);
     // 윗길은 속이 꽉 찬 덩어리이고, 사이의 골에는 가시가 깔려 있다.
-    for [from, to] in [[0.0, 14.0], [17.5, 30.0], [33.5, 40.0], [60.0, 74.0], [86.0, 122.0]] {
+    for [from, to] in [[0.0, 14.0], [17.5, 30.0], [33.5, 40.0], [60.0, 74.0], [86.0, 136.0]] {
         l.wall(v(from, y - 5.4, north), v(to, y, south), Look::Prop);
     }
     for [from, to] in [[14.0, 17.5], [30.0, 33.5], [40.0, 60.0], [74.0, 86.0]] {
@@ -434,20 +468,22 @@ fn invert(l: &mut Level) {
     }
     coins(l, v(15.8, y + 1.0, 0.0), Vec3::X * 16.0, 2);
     coins(l, v(47.5, y + 4.4, 0.0), Vec3::X * 4.2, 3);
-    coins(l, v(129.0, 16.0, 0.0), Vec3::NEG_Y * 3.4, 5);
+    coins(l, v(139.0, 18.0, 0.0), Vec3::NEG_Y * 3.0, 3);
+    coins(l, v(142.0, 0.7, 0.0), Vec3::X * 2.0, 4);
     l.floor_mut().camps.extend([v(11.0, y, 3.0), v(63.0, y, 3.0), v(117.0, y, 3.0), v(122.0, 0.0, 3.0), v(62.0, 0.0, 3.0)]);
     // 카메라가 물러서는 두 끝은 울타리로만 보인다.
     l.lower(v(-0.5, 5.0, 0.0), y + HEDGE);
-    l.lower(v(136.5, 5.0, 0.0), HEDGE);
     // 발코니 밑은 카메라가 들어갈 틈이 없어 낮게 비스듬히 들여다본다. 고리를 지나면 여느 때처럼 뒤에서, 동쪽 끝에서는 뛰어내릴 바닥을 내려다본다.
     let under = Shot { back: 14.0, up: 0.8, ahead: 3.0, aim: 1.4, lens: 58.0, solid: true };
     l.zone(v(-1.0, 14.0, north), v(62.5, SKY, south), View::Chase { way: Way::Line(Vec3::new(0.6, 0.0, -0.8)), shot: under });
-    l.zone(v(62.5, 14.0, north), v(114.0, SKY, south), View::behind(Vec3::X));
-    l.zone(v(114.0, 7.5, north), v(137.0, SKY, south), View::fall(Vec3::new(-0.35, 0.0, -0.94).normalize()));
+    l.zone(v(62.5, 14.0, north), v(136.0, SKY, south), View::behind(Vec3::X));
+    // 구르는 방은 방 안에서 동쪽 창을 보고 따라간다. 벽 앞에서는 다가가고 올라가 창살 밖으로 나가지 않는다.
+    let inside = Shot { back: 12.0, up: 5.5, ahead: 5.0, aim: 1.5, lens: 72.0, solid: true };
+    l.zone(v(136.0, -8.0, -20.0), v(168.0, 34.0, 20.0), View::Chase { way: Way::Line(Vec3::X), shot: inside });
     // 돌아오는 길은 낮은 데서, 매달린 성이 머리 위로 지나가게.
     let beneath = Shot { back: 11.0, up: 3.0, aim: 2.4, lens: 62.0, ..BEHIND };
     let home = std::array::from_fn(|n| [v(137.0, 0.0, 0.0), v(6.0, 0.0, 0.0), v(6.0, 0.0, -5.0)][n.min(2)]);
-    l.zone(v(-1.0, -20.0, north), v(137.0, 14.0, south), View::Chase { way: Way::Path(home), shot: beneath });
+    l.zone(v(-1.0, -20.0, north), v(136.0, 14.0, south), View::Chase { way: Way::Path(home), shot: beneath });
     l.floor_mut().reveals.push((3, View::fixed(v(20.0, 6.0, 26.0), v(74.0, 18.0, -2.0))));
 }
 
@@ -529,6 +565,11 @@ fn memory(l: &mut Level) {
         from = end;
     }
     l.fence(SPANS[5], depth, [WALL_HEIGHT, WALL_HEIGHT, WALL_HEIGHT, HEDGE]);
+    // 정원의 남쪽 비탈: 화단을 계단처럼 밟아, 고리를 쓰지 않고도 담을 돌아 넘는다.
+    yard(l, SPANS[5], [DEPTH, YARDS_END], [MEMORY + 1.0, MEMORY + 43.0]);
+    for ([west, east], z, y) in [([4.0, 13.0], [10.0, 24.0], 1.4), ([17.0, 24.0], [12.0, 21.0], 3.6), ([27.5, 34.5], [10.0, 22.0], 5.8), ([37.5, 42.5], [9.6, 18.0], 2.6)] {
+        isle(l, [MEMORY + west, MEMORY + east], z, y);
+    }
     // 정원: 공을 밟고 오르던 화단을 이제는 고리로 넘는다.
     l.wall(v(28.0, 0.0, -DEPTH), v(33.0, 7.6, DEPTH), Look::Prop);
     hook(l, v(30.0, 11.4, 0.0), None);
@@ -536,6 +577,9 @@ fn memory(l: &mut Level) {
     l.add_enemy(EnemyKind::Chaser, v(25.0, 0.6, 3.5), Vec3::Z);
     l.add_fruit(v(37.0, 0.8, 4.0), true);
     coins(l, v(29.5, 8.4, -3.0), Vec3::X * 1.4, 3);
+    coins(l, v(20.5, 4.3, 14.5), Vec3::Z * 2.0, 3);
+    coins(l, v(31.0, 6.5, 13.0), Vec3::Z * 2.0, 4);
+    l.add_fruit(v(8.0, 2.2, 20.0), true);
     doorway(l, MEMORY + 44.0, depth, 0.0, WALL_HEIGHT, Look::Prop);
     bridge(l);
     towers(l);
@@ -549,7 +593,7 @@ fn memory(l: &mut Level) {
     l.lower(v(-0.5, 1.0, 0.0), HEDGE);
     // 정원은 등 뒤에서, 고리로 넘는 화단은 올려다보며. 태엽 다리는 비스듬히, 두 탑은 무대처럼 앞에서, 온실의 두 갈래 길은 지도처럼.
     l.zone(low(23.0), high(28.6), View::climb(Vec3::X));
-    l.zone(low(-1.0), high(46.0), View::behind(Vec3::X));
+    l.zone(low(-1.0), high(46.0).with_z(YARDS_END), View::behind(Vec3::X));
     l.zone(low(46.0), high(71.0), View::Chase { way: Way::Line(Vec3::new(0.75, 0.0, -0.66).normalize()), shot: Shot { back: 14.0, up: 7.0, ahead: 3.0, ..FOLLOW } });
     l.zone(low(71.0), high(97.0), View::far(Vec3::NEG_Z, 17.0, 6.0, 3.0));
     l.zone(low(97.0), high(126.0), View::Chase { way: Way::Line(Vec3::NEG_Z), shot: Shot { ahead: 2.5, ..TILTED } });
@@ -830,19 +874,4 @@ fn way(l: &mut Level) {
     l.zone(v(253.5, -20.0, north), high(312.0), View::Chase { way: Way::Line(Vec3::X), shot: Shot { back: 10.0, up: 8.0, aim: 0.0, ..BEHIND } });
     l.zone(low(186.0), high(253.5), View::side(Vec3::NEG_Z, Vec3::ZERO));
     l.zone(low(-1.0), high(431.0), dash);
-}
-
-/// 원소 도둑의 무대. 북쪽 벽을 헐고 들보만 남겨 폭풍이 보인다.
-fn arena(l: &mut Level) {
-    let v = |x: f32, y: f32, z: f32| Vec3::new(ARENA + x, y, z);
-    let [west, east] = SPANS[8];
-    let depth = [-DEPTH, DEPTH];
-    l.ground(SPANS[8], depth);
-    l.fence(SPANS[8], depth, [WALL_HEIGHT, WALL_HEIGHT, HEDGE, HEDGE]);
-    l.sides_low(SPANS[8]);
-    l.wall(Vec3::new(west, WALL_HEIGHT - 0.9, -DEPTH - 1.0), Vec3::new(east, WALL_HEIGHT, -DEPTH), Look::Prop);
-    l.add_fruit(v(4.0, 0.8, 5.5), true);
-    l.add_fruit(v(24.0, 0.8, -5.5), true);
-    let floor = l.floor_mut();
-    *floor = Floor { boss: Some(Boss::new(Place::Heart, v(17.0, 1.9, 0.0), 1.5, 5100.0)), ..floor.clone() };
 }

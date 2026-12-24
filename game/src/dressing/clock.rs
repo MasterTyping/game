@@ -304,7 +304,8 @@ fn valve(rig: &mut Rig, s: &Spot) {
 }
 
 fn pipes(rig: &mut Rig, s: &Spot) {
-    flipped(rig, PipeCluster, -1.8, 1.18, s);
+    // 곁에 이미 있으면 추를 매단다.
+    if alike(rig.out, PipeCluster, rig.at - Vec3::Y * 1.8) { weights(rig, s) } else { flipped(rig, PipeCluster, -1.8, 1.18, s) }
 }
 
 /// 좌우와 빛깔을 바꾸어 같은 모형이 되풀이되어 보이지 않게 한다.

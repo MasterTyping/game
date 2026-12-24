@@ -1,9 +1,10 @@
 //! 정원의 긴 풀밭. 자리는 `docs/LEVEL_DESIGN.md` 5장의 것이고, x는 방의 서쪽 끝부터 잰다.
-//! 북쪽의 단(z -12~5)으로 나갔다가, 남쪽의 내리막(z 5~12)으로 돌아온다.
+//! 북쪽의 단(z -12~5)으로 나갔다가, 남쪽의 내리막(z 5~12)으로 돌아온다. x가 0보다 작은 곳은 `wheel`의 골짜기다.
+//! 처음 풀밭의 북쪽(z -34~-12)은 언덕과 나무 위 길이다. 큰길의 것을 하나씩 비켜 가고 굴뚝 앞에서 다시 만난다.
 
 use glam::{Quat, Vec2, Vec3};
 
-use super::MEADOW;
+use super::{MEADOW, wheel};
 use super::tree::{post, spring};
 use crate::camera::{BEHIND, Shot, View, Way};
 use crate::castle::{Blade, HEDGE, Wind};
@@ -12,17 +13,27 @@ use crate::rooms::{Bot, bell, plate, slide};
 use crate::rpg::Skill;
 use crate::{Input, RADIUS, World};
 
-pub(super) const WIDE: f32 = 345.0;
+/// 풀밭의 길이와, 골짜기를 더한 방의 길이.
+const LONG: f32 = 345.0;
+pub(super) const WIDE: f32 = wheel::WIDE + LONG;
 const DEEP: [f32; 2] = [-12.0, 12.0];
 /// 나가는 단과 돌아오는 내리막을 가르는 울타리의 남쪽 면.
 const HALF: f32 = 5.0;
 const NORTH: [f32; 2] = [DEEP[0], HALF];
+/// 넓은 북쪽의 끝과, 거기서 큰길로 다시 모이는 벽의 x.
+const FAR: f32 = -34.0;
+const MEET: f32 = 206.0;
+/// 북쪽 언덕의 서쪽 끝, 동쪽 끝, 북쪽 끝, 남쪽 끝, 윗면. 한 단씩 올라 T1과 같은 높이가 된다.
+pub const HILLS: [[f32; 5]; 4] = [[52.0, 66.0, -30.0, -18.0, 2.4], [70.0, 84.0, -33.0, -21.0, 4.8], [86.0, 100.0, -27.0, -15.0, 6.8], [100.0, 120.0, FAR, -12.0, 5.2]];
+/// 가시 이랑 위로 놓인 나무 꼭대기의 가운데와 윗면(x, y, z), 그리고 폭.
+pub const CROWNS: [[f32; 3]; 7] = [[137.5, 6.0, -17.0], [148.0, 7.6, -22.0], [159.0, 9.4, -26.0], [170.0, 10.6, -21.0], [181.0, 10.6, -26.0], [191.5, 9.0, -21.0], [202.0, 7.0, -16.5]];
+pub const CROWN: f32 = 6.4;
 /// 내리막의 가운데.
 const LANE: f32 = 8.5;
 /// 들어서는 자리와 나오는 쪽.
-pub(super) const ENTER: (Vec3, Vec3) = (Vec3::new(5.0, 0.0, -9.0), Vec3::Z);
+pub(super) const ENTER: (Vec3, Vec3) = (Vec3::new(5.0, 0.0, -6.6), Vec3::Z);
 /// 끝난 뒤 앞마당으로 나가는 문의 자리와 나오는 쪽. 벼랑 위에 있다.
-pub(super) const LEAVE: (Vec3, Vec3) = (Vec3::new(33.0, 12.4, -11.0), Vec3::Z);
+pub(super) const LEAVE: (Vec3, Vec3) = (Vec3::new(wheel::WIDE + 33.0, 12.4, -11.0), Vec3::Z);
 
 const ORB: usize = MEADOW + 1;
 /// 밟고 나서 5초 동안 덧문이 열린다.
@@ -50,14 +61,18 @@ const RISE: Vec3 = Vec3::new(19.0, 0.0, -9.0);
 /// 이 높이를 넘어야 울타리를 지난다.
 const OVER: f32 = 32.8;
 
-/// `at`은 방의 서쪽 끝 x다.
+/// `at`은 방의 서쪽 끝 x다. 풀밭의 자리는 골짜기의 동쪽 끝부터 잰다.
 pub(super) fn build(l: &mut Level, at: f32) {
+    let at = at + wheel::WIDE;
+    wheel::build(l, at);
     let v = |x: f32, y: f32, z: f32| Vec3::new(at + x, y, z);
     // 넓은 도랑과 골짜기에는 바닥이 없다.
-    l.ground([at, at + 120.0], DEEP);
+    l.ground([at - wheel::WIDE, at - wheel::VALLEY], NORTH);
+    l.ground([at, at + 120.0], [FAR, DEEP[1]]);
     l.ground([at + 134.0, at + 220.0], NORTH);
-    l.ground([at + 244.0, at + WIDE], NORTH);
-    l.fence([at, at + WIDE], DEEP, [HEDGE; 4]);
+    l.ground([at + 244.0, at + LONG], NORTH);
+    edges(l, at);
+    north(l, at);
     for (west, east, top) in [(100.0, 120.0, 5.2), (134.0, 206.0, 5.2), (206.0, 220.0, 10.4), (244.0, 262.0, 10.4), (264.0, 298.0, 15.6), (298.0, 345.0, 20.8)] {
         l.wall(v(west, -2.0, NORTH[0]), v(east, top, NORTH[1] - 0.4), Look::Prop);
     }
@@ -111,7 +126,7 @@ pub(super) fn build(l: &mut Level, at: f32) {
 
     // 구슬을 얻으면 바람 둘이 울타리를 넘겨 주고, 내리막의 빈틈에서는 새를 하늘길로 올린다.
     for (pos, radius, height, group) in [(HOP, 2.2, 16.0, Some(ORB)), (SOAR, 2.2, 17.0, Some(ORB)), (RISE, 2.4, 15.0, Some(GUST)), (Vec3::new(287.0, 9.0, LANE), 3.2, 25.0, None), (Vec3::new(176.5, -1.0, LANE), 3.2, 23.0, None)] {
-        l.floor_mut().winds.push(Wind { pos: pos + Vec3::X * at, radius, height, group, on: false });
+        l.floor_mut().winds.push(Wind { pos: pos + Vec3::X * at, radius, height, group, on: false, anyone: false });
     }
     for (x, y, phase) in [(244.0, 12.8, 0.0), (125.0, 1.4, 0.0), (104.0, 1.4, 0.5)] {
         blade(l, x, y, [6.4, 10.6], 0.9, phase);
@@ -129,7 +144,7 @@ pub(super) fn build(l: &mut Level, at: f32) {
     let coins = [(52.0, 1.5, -3.0), (90.0, 2.5, -3.0), (127.0, 9.5, -3.5), (148.0, 7.8, 2.0), (174.0, 7.8, -8.0), (232.0, 12.5, -3.5), (226.0, 13.0, -3.5), (238.0, 13.0, -3.5), (259.6, 15.0, -3.5), (289.0, 30.0, 1.0), (314.0, 19.6, LANE), (308.0, 18.0, LANE), (230.0, 11.4, LANE), (200.0, 7.5, LANE), (140.0, 2.9, LANE), (40.0, 9.4, -9.0)];
     floor.coins.extend(coins.map(|(x, y, z)| Vec3::new(x, y, z)).into_iter().chain(sky([276.0, 244.0], 31.0)).chain(sky([168.0, 140.0], 19.0)).map(|c| c + Vec3::X * at));
     // 문서의 자리에서 조금씩 옮겼다. 넓은 방의 이정표는 깊이를 보지 않으므로 나란한 두 길의 것이 서로 닿지 않아야 한다.
-    floor.camps.extend([(5.0, 0.0, 0.0), (18.0, 0.0, -1.0), (106.0, 5.2, 0.0), (136.5, 5.2, 1.0), (208.0, 10.4, 0.0), (249.0, 10.4, -3.0), (281.0, 15.6, -8.0), (301.5, 20.8, 0.0), (214.0, 8.2, LANE), (110.0, 1.4, LANE), (29.2, 12.4, -10.6)].map(|(x, y, z)| v(x, y, z)));
+    floor.camps.extend([(8.0 - wheel::WIDE, 0.0, -1.0), (8.0, 0.0, 0.0), (18.0, 0.0, -1.0), (106.0, 5.2, 0.0), (136.5, 5.2, 1.0), (208.0, 10.4, 0.0), (249.0, 10.4, -3.0), (281.0, 15.6, -8.0), (301.5, 20.8, 0.0), (214.0, 8.2, LANE), (110.0, 1.4, LANE), (29.2, 12.4, -10.6)].map(|(x, y, z)| v(x, y, z)));
     for (spot, big) in [(v(22.0, 0.8, 3.0), false), (v(112.0, 6.0, 2.0), false), (v(250.0, 11.2, 2.0), false), (v(343.0, 21.6, -10.0), true), (v(294.0, 16.4, -9.0), false), (v(218.0, 9.0, 11.0), false), (v(144.0, 3.2, 11.0), false)] {
         l.add_fruit(spot, big);
     }
@@ -158,11 +173,56 @@ pub(super) fn build(l: &mut Level, at: f32) {
         // 땅에서 두 번 뛰어서는 닿지 않는 높이다.
         (v(225.0, 23.5, 4.8), v(300.0, 60.0, 13.0), line(Vec3::NEG_X, sky)),
         (v(125.0, 11.8, 4.8), v(187.0, 60.0, 13.0), line(Vec3::NEG_X, sky)),
-        (v(-1.0, -20.0, 4.8), v(WIDE + 1.0, 60.0, 13.0), line(Vec3::NEG_X, roll)),
-        (v(-1.0, -20.0, -12.0), v(WIDE + 1.0, 60.0, 4.8), View::behind(Vec3::X)),
+        (v(-1.0, -20.0, 4.8), v(LONG + 1.0, 60.0, 13.0), line(Vec3::NEG_X, roll)),
+        (v(-1.0, -20.0, FAR), v(LONG + 1.0, 60.0, 4.8), View::behind(Vec3::X)),
     ];
     zones.into_iter().for_each(|(low, high, view)| l.zone(low, high, view));
-    l.floor_mut().reveals.push((2, View::fixed(v(-24.0, 34.0, 30.0), v(70.0, 0.0, -4.0))));
+    l.floor_mut().reveals.push((2, View::fixed(v(-wheel::WIDE - 22.0, 24.0, 34.0), v(-20.0, 0.0, -10.0))));
+}
+
+/// 방의 둘레. 골짜기와 나무 위 길의 남쪽은 트여 있다.
+fn edges(l: &mut Level, at: f32) {
+    let mut side = |[west, north]: [f32; 2], [east, south]: [f32; 2], low: f32, high: f32| {
+        if high > low {
+            l.wall(Vec3::new(at + west, low - 2.0, north), Vec3::new(at + east, high, south), Look::Hedge);
+        }
+        l.wall(Vec3::new(at + west, high, north), Vec3::new(at + east, 60.0, south), Look::Unseen);
+    };
+    let (far, bank) = (-wheel::WIDE, -wheel::VALLEY);
+    side([far - 1.0, NORTH[0] - 1.0], [far, NORTH[1] + 1.0], 0.0, HEDGE);
+    for [north, south] in [[NORTH[0] - 1.0, NORTH[0]], [NORTH[1], NORTH[1] + 1.0]] {
+        side([far, north], [bank, south], 0.0, HEDGE);
+        side([bank, north], [0.0, south], -20.0, -20.0);
+    }
+    // 바퀴에서 내리는 자리만 열린 서쪽 끝
+    side([-1.0, FAR - 1.0], [0.0, wheel::MIDDLE - 4.0], 0.0, HEDGE);
+    side([-1.0, wheel::MIDDLE + 4.0], [0.0, DEEP[1]], 0.0, HEDGE);
+    side([-1.0, FAR - 1.0], [MEET, FAR], 0.0, HEDGE);
+    side([-1.0, DEEP[1]], [LONG + 1.0, DEEP[1] + 1.0], 0.0, HEDGE);
+    side([LONG, DEEP[0]], [LONG + 1.0, DEEP[1]], 0.0, HEDGE);
+    // 두 길이 모인 다음부터는 큰길 하나다.
+    side([MEET, FAR - 1.0], [MEET + 1.0, DEEP[0]], 0.0, HEDGE);
+    side([MEET, DEEP[0] - 1.0], [LONG + 1.0, DEEP[0]], 0.0, HEDGE);
+    // 공이 이랑의 북쪽으로 굴러 나가지 않는다.
+    l.wall(Vec3::new(at + 142.0, 3.0, DEEP[0] - 0.6), Vec3::new(at + 198.0, 6.0, DEEP[0]), Look::Hedge);
+}
+
+/// 처음 풀밭의 북쪽. 언덕을 밟아 T1로 오르고, 나무 꼭대기를 건너 이랑의 끝에 내린다.
+fn north(l: &mut Level, at: f32) {
+    for [west, east, north, south, top] in HILLS {
+        l.wall(Vec3::new(at + west, -2.0, north), Vec3::new(at + east, top, south), Look::Prop);
+    }
+    for [x, y, z] in CROWNS {
+        l.slab(Vec3::new(at + x, y, z), Vec2::splat(CROWN), Look::Prop);
+    }
+    l.net([at + 120.0, at + MEET], [FAR, DEEP[0]], 1.0);
+    l.add_nest(EnemyKind::Chaser, Vec3::new(at + 34.0, 0.6, -24.0), Vec3::X);
+    l.add_enemy(EnemyKind::Spiky, Vec3::new(at + 108.0, 5.8, -22.0), Vec3::Z);
+    for (x, y, z, big) in [(77.0, 5.6, -27.0, false), (170.0, 11.4, -21.0, true)] {
+        l.add_fruit(Vec3::new(at + x, y, z), big);
+    }
+    let coins = [[59.0, 3.4, -24.0], [77.0, 5.8, -24.0], [93.0, 7.8, -21.0], [142.7, 9.4, -19.5], [153.5, 11.2, -24.0], [164.5, 13.0, -23.5], [175.5, 13.6, -23.5], [186.2, 12.6, -23.5], [196.7, 10.8, -18.8]];
+    l.floor_mut().coins.extend(coins.map(|[x, y, z]| Vec3::new(at + x, y, z)));
 }
 
 /// 나가는 길과 돌아오는 길을 가르는, 비치는 울타리. 동쪽 끝만 바람으로 넘을 수 있다.
@@ -245,7 +305,12 @@ fn cliff(l: &mut Level, at: f32) {
 
 pub(super) fn goal(w: &World) -> &'static str {
     let on = |group| w.level.group_on(group, w.tick);
-    if !on(ORB) {
+    let wheel = w.level.floor.as_ref().and_then(|f| f.wheel.as_ref());
+    if !on(ORB) && wheel.is_some_and(|w| w.aboard.contains(&true) && w.gone < wheel::ROLL) {
+        "종을 쏴 빗장을 내리자"
+    } else if !on(ORB) && wheel.is_some_and(|w| w.gone == 0.0) {
+        "큰 물레바퀴에 올라타자"
+    } else if !on(ORB) {
         "동쪽 끝의 구슬을 찾자"
     } else if !on(LATCH) {
         "변신해 울타리를 지나자"
@@ -260,6 +325,10 @@ pub(super) fn goal(w: &World) -> &'static str {
 
 /// 방 안에 있고 아직 끝내지 않았을 때의 자동 입력. 끝낸 뒤 나가는 것은 `garden::bot`이 한다.
 pub(super) fn bot(bot: &Bot, at: f32) -> Input {
+    let at = at + wheel::WIDE;
+    if bot.p.pos.x < at {
+        return wheel::bot(bot, at);
+    }
     let v = |x: f32, y: f32, z: f32| Vec3::new(at + x, y, z);
     let go = |x: f32, y: f32, z: f32| bot.go(at + x, y, z);
     let p = bot.p;
@@ -413,7 +482,7 @@ mod tests {
         let mut w = World::new(alone(WIDE, MEADOW, build));
         w.party.clear(Place::Rooms);
         w.level.floor_mut().camp = Some(camp);
-        let on = &[ORB, LATCH, ROOT, STEPS][..[0, 3, 0, 0, 0, 0, 0, 1, 2, 2, 4][camp]];
+        let on = &[ORB, LATCH, ROOT, STEPS][..[0, 0, 3, 0, 0, 0, 0, 0, 1, 2, 2, 4][camp]];
         w.level.switches.iter_mut().filter(|s| on.contains(&s.group)).for_each(|s| s.on_until = u32::MAX);
         if on.contains(&ORB) {
             w.party.learn(Skill::Beast);
@@ -425,7 +494,7 @@ mod tests {
     #[test]
     fn everyone_crosses_the_meadow_from_every_camp() {
         for players in [&[0][..], &[1], &[0, 1]] {
-            for camp in 0..11 {
+            for camp in 0..12 {
                 print!("{players:?} {camp}: ");
                 finish(&mut from_camp(players, camp), bot, MEADOW, None, 180);
             }

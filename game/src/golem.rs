@@ -8,7 +8,8 @@ use std::sync::LazyLock;
 use glam::{EulerRot, Mat4, Quat, Vec3};
 use sim::DT;
 use sim::boss::{Boss, Prop};
-use sim::crystal::{SWELL, act, blink, settled, spots, tell};
+use sim::crystal::ballroom::ground;
+use sim::crystal::{SWELL, act, blink, front, settled, spots, tell};
 
 use crate::fx::{self, Bulk, Style};
 use crate::models::{Rig, glare, hex, random};
@@ -461,13 +462,15 @@ fn strike(b: &Boss, m: &Moves, h: &mut Hands, stand: &mut Stand, c: f32) {
             let (long, passes) = PASS[n];
             let pass = ((t - 30.0) / long).floor().clamp(0.0, passes - 1.0);
             let s = t - 30.0 - pass * long;
-            // 이번에 서는 쪽. 동쪽이면 1이다. `side()`와 같다.
+            // 이번에 서는 쪽. 남쪽이면 1이다. `side()`와 같다.
             let side = if (b.round / 2 + pass as u32).is_multiple_of(2) { 1.0 } else { -1.0 };
             // 건너가며 팽이처럼 한 바퀴 반을 돌고, 물결을 보낼 때는 멎어서 무대 안쪽을 본다.
             let from = if pass == 0.0 { -30.0 } else { 0.0 };
             let go = ramp(from, from + 14.0, s) * (1.0 - ramp(48.0, 66.0, s));
-            stand.base = side * (112.0 - 584.0 * (1.0 - ramp(from, 56.0, s))) - m.yaw.to_degrees();
-            h.turn("Hips", 0.0, 0.0, side * -8.0 * go);
+            // 무대 안쪽을 보되 화면 쪽으로 22도 튼다.
+            let eye = front(b).x;
+            stand.base = 90.0 - side * 90.0 - eye * side * 22.0 - side * eye * 496.0 * (1.0 - ramp(from, 56.0, s)) - m.yaw.to_degrees();
+            h.turn("Hips", side * 8.0 * go, 0.0, 0.0);
             let swing = ramp(50.0, 64.0, s) * (1.0 - ramp(long - 10.0, long, s));
             h.play(WHIRL, 0.0, 1.0 - swing);
             h.play(CHOP, s - if b.level > 1 && s >= (WAVE.0 + WAVE.1) / 2.0 { WAVE.1 } else { WAVE.0 }, swing);
@@ -619,7 +622,7 @@ pub fn draw(s: &mut Stage, b: &Boss, look: &Look, time: f32) {
         // 나타날 자리의 바닥에 금빛 고리가 뜨고 조각이 모여든다.
         let near = b.ticks as f32 / gone as f32;
         for spot in spots(b) {
-            let floor = spot.with_y(0.0);
+            let floor = spot.with_y(ground(b));
             fx::floor(s.out, floor + Vec3::Y * 0.06, 4.6, (hex(GOLD), 0.8), (2, near));
             fx::bulk(s.out, (Bulk::Swirl, Style::Tint(hex(GOLD))), floor + Vec3::Y * 1.6, Quat::IDENTITY, Vec3::new(3.6 - near, 3.2, 3.6 - near), 0.3 + 0.5 * near, (0, 0.0));
             let mut rig = Rig { material: CRYSTAL, ..Rig::new(s.out, floor, Quat::IDENTITY) };
@@ -662,17 +665,17 @@ pub fn draw(s: &mut Stage, b: &Boss, look: &Look, time: f32) {
     }
     if heat > 0.9 && small > 0.5 && matches!(b.act, act::BEAM | act::CAROUSEL) {
         // 핵의 빛이 광선이 나가는 높이까지 흘러내린다.
-        let foot = at.with_y(LOW);
+        let foot = at.with_y(ground(b) + LOW);
         let (wide, strong) = ((heat - 0.9) * 0.22, (heat - 0.9) * 0.6);
         fx::beam(s.out, core, foot, wide * 0.6, Style::Tint(hex(GOLD)), strong.min(1.0));
         fx::sprite(s.out, foot, 1.0 + strong * 1.4, (hex(GOLD), strong), (0, 0.0, 0.0));
     }
-    if let Some((age, ground)) = struck(b) {
+    if let Some((age, down)) = struck(b) {
         let tips = [("ForeR", TIP), ("ForeL", TIP * Vec3::new(-1.0, 1.0, 1.0))].map(|(bone, tip)| look.spot(bone, tip));
         let seed = b.ticks - age as u32;
-        if ground {
+        if down {
             let tips: &[Vec3] = if b.act == act::BUDS { &tips[..1] } else { &tips };
-            tips.iter().for_each(|tip| burst(s.out, tip.with_y(0.05), age, 14, seed));
+            tips.iter().for_each(|tip| burst(s.out, tip.with_y(ground(b) + 0.05), age, 14, seed));
         } else {
             burst(s.out, (tips[0] + tips[1]) / 2.0, age, 12, seed);
         }
@@ -699,14 +702,14 @@ pub fn double(s: &mut Stage, troupe: &Troupe, boss: Option<&Boss>, p: &Prop, at:
         act::VANISH => ((blink(boss) + p.ticks).saturating_sub(1), 0),
         _ => (boss.ticks, p.ticks.saturating_sub(boss.ticks + 27)),
     };
-    let b = Boss { pos: at, facing: Vec3::Z, ticks: now, dazed, flash: 0, max: 1.0, hp: if p.hp > 0.0 { boss.hp / boss.max } else { 0.0 }, ..boss.clone() };
+    let b = Boss { pos: at, facing: front(boss), ticks: now, dazed, flash: 0, max: 1.0, hp: if p.hp > 0.0 { boss.hp / boss.max } else { 0.0 }, ..boss.clone() };
     troupe.still(s, &b, at, time);
     let left = if p.hp > 0.0 { SWELL as f32 } else { p.life as f32 - ticks };
     let swell = 1.0 - left / SWELL as f32;
     let grown = Mat4::from_translation(at) * Mat4::from_scale(Vec3::splat(1.0 + swell * 0.45)) * Mat4::from_translation(-at);
     s.out[first..].iter_mut().for_each(|part| part.model = grown * part.model);
     if swell > 0.0 {
-        fx::floor(s.out, at.with_y(0.06), 4.4, (hex(fx::DANGER), 1.0), (2, swell));
+        fx::floor(s.out, at.with_y(ground(&b) + 0.06), 4.4, (hex(fx::DANGER), 1.0), (2, swell));
     }
 }
 

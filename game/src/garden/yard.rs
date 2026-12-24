@@ -3,9 +3,10 @@
 use std::f32::consts::{FRAC_PI_2, PI};
 
 use glam::{Quat, Vec3};
+use sim::garden::yard::MOUNDS;
 use sim::level::Level;
 
-use super::{LEAVES, THEME, WARM};
+use super::{LEAVES, THEME, WARM, turf};
 use crate::dressing::gothic;
 use crate::models::{Rig, guidepost, hex, random};
 use crate::render::{GRASS, Instance, PLAIN, STONE};
@@ -39,8 +40,12 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
     for (x, y, cloth) in [(6.0, 24.0, 0), (20.6, 24.0, 2), (67.2, 24.0, 3), (81.4, 24.0, 1), (44.6, 31.0, 4), (51.4, 31.0, 0), (92.4, 29.5, 2)] {
         flag(out, v(x, y, -7.6), 4.5, THEME.cloths[cloth]);
     }
-    // 떠 있는 테라스와 종루를 받치는 기둥
     let mut rig = Rig::new(out, Vec3::X * at, Quat::IDENTITY);
+    for [west, east, north, south, top] in MOUNDS {
+        turf(&mut rig, Vec3::new((west + east) / 2.0, top, (north + south) / 2.0), (east - west) / 2.0, (south - north) / 2.0);
+    }
+    // 떠 있는 테라스와 종루를 받치는 기둥
+    rig.material = PLAIN;
     for (x, foot, head) in [(83.8, 0.0, 29.0), (92.3, 3.8, 29.0), (44.6, 12.0, 30.6), (51.4, 12.0, 30.6)] {
         gothic::pillar(rig.out, Vec3::new(at + x, foot, -8.0), Quat::IDENTITY, head, true, WARM);
     }

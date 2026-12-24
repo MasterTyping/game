@@ -133,7 +133,8 @@ impl Floor {
             paid: level.enemies.iter().map(|e| e.paid).collect(),
             opened: level.opened(),
             lit: level.switches.iter().map(|s| s.on_until == u32::MAX).collect(),
-            gates: level.gates.iter().map(|g| g.latch && g.t >= 1.0).collect(),
+            // 한 스위치의 문은 늦게 열리는 것도 함께 열린 것으로 적는다. 하나만 열린 채 이어 하면 길이 막혀 보인다.
+            gates: level.gates.iter().map(|g| g.latch && level.gates.iter().any(|o| o.group == g.group && o.latch && o.t >= 1.0)).collect(),
             boss: f.boss.as_ref().is_some_and(|b| b.hp > 0.0),
             signed: f.signed,
         })
@@ -162,7 +163,14 @@ pub(crate) fn build(place: Place, saved: Option<&Floor>, linked: bool, party: &P
         floor.camp = s.camp;
         floor.signed = s.signed;
         if let Some(boss) = floor.boss.as_mut().filter(|_| !s.boss) {
-            (boss.awake, boss.hp) = (true, 0.0);
+            boss.hp = 0.0;
+            // 옮겨 다니는 무대에서는 앞 자리로 가는 길이 사라졌으므로 이긴 자리에서 이어 한다. 잠든 채면 땅이 곧바로 놓인다.
+            let won = floor.stage.rest.checked_sub(1).and_then(|n| floor.stage.field(n)).map(|f| f.start());
+            boss.awake = won.is_none();
+            if let Some((last, at)) = floor.camps.last_mut().zip(won) {
+                *last = at;
+                floor.camp = Some(floor.camps.len() - 1);
+            }
         }
         level.enemies.iter_mut().zip(&s.alive).for_each(|(e, &alive)| e.alive = alive);
         level.enemies.iter_mut().zip(&s.paid).for_each(|(e, &paid)| e.paid = paid);
@@ -260,12 +268,15 @@ mod tests {
             (0..players).for_each(|i| w.join(i));
             w
         };
-        let mut whole = start();
+        // 대화하는 동안에는 `time`이 멈추므로 걸린 틱은 따로 센다.
+        let (mut whole, mut steps) = (start(), 0);
         while whole.finished.is_none() {
             assert!(whole.time() < 60 * 1200, "{players}인 완주 실패");
             whole.step([whole.bot(0), whole.bot(1)]);
+            steps += 1;
         }
-        let (whole, gap) = (whole.time(), whole.time() / MOMENTS);
+        let gap = whole.time() / MOMENTS;
+        println!("{players}인 걸린 틱 {steps}, 대화를 뺀 틱 {}", whole.time());
         let (mut w, mut stuck) = (start(), vec![]);
         for step in 0.. {
             if w.finished.is_some() {
@@ -274,7 +285,7 @@ mod tests {
             if step % gap == 0 {
                 let mut again = reload(&w);
                 (0..players).for_each(|i| again.join(i));
-                let mut left = whole + 60 * 60;
+                let mut left = steps + 60 * 60;
                 while again.finished.is_none() && left > 0 {
                     again.step([again.bot(0), again.bot(1)]);
                     left -= 1;
@@ -339,7 +350,7 @@ mod tests {
         };
         for (path, value) in [
             ("/stamp", 1.into()),
-            ("/camp", 50.into()),
+            ("/camp", 500.into()),
             ("/lit", vec![true].into()),
             ("/opened", vec![0].into()),
             ("/opened", vec![9999].into()),

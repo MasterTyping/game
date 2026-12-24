@@ -3,9 +3,11 @@
 use glam::{Quat, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
+use crate::arena::Stage;
 use crate::boss::{Boss, Hazard, Prop};
 use crate::camera::{View, Zone};
 use crate::chat::Folk;
+use crate::garden::wheel::Wheel;
 use crate::level::{Block, Course, Gate, Level, Look, Switch, SwitchKind};
 use crate::sign::Sign;
 use crate::rpg::{Element, GUST, FLAME, Party, Skill, TIDE, Ware};
@@ -131,6 +133,8 @@ pub struct Floor {
     pub blades: Vec<Blade>,
     pub drops: Vec<Drop>,
     pub sprouts: Vec<Sprout>,
+    /// 바닥 밑의 호수를 건네주는 고래.
+    pub whale: Option<crate::crystal::whale::Whale>,
     pub doors: Vec<Door>,
     /// 같은 층의 방과 방을 잇는 문.
     pub passages: Vec<Passage>,
@@ -153,6 +157,12 @@ pub struct Floor {
     /// 말을 걸 수 있는 이웃.
     pub folks: Vec<Folk>,
     pub boss: Option<Boss>,
+    /// 보스가 있는 방의 땅.
+    pub stage: Stage,
+    /// 심장의 구르는 방.
+    pub drum: Option<crate::heart::drum::Drum>,
+    /// 타고 건너는 큰 물레바퀴.
+    pub wheel: Option<Wheel>,
     pub hazards: Vec<Hazard>,
     /// 보스가 만든, 건드릴 수 있는 물건.
     pub props: Vec<Prop>,
@@ -177,6 +187,8 @@ pub struct Wind {
     /// 없으면 늘 분다.
     pub group: Option<usize>,
     pub on: bool,
+    /// 날개가 없어도, 아무것도 누르지 않아도 띄운다.
+    pub anyone: bool,
 }
 
 /// 두 자리를 오가는 발판. 위에 선 사람을 태우고 간다.
@@ -190,6 +202,19 @@ pub struct Mover {
     pub phase: f32,
     /// 이 번호의 스위치가 켜져야 나타난다.
     pub group: Option<usize>,
+    /// 있으면 `from`과 `to` 대신 축에 매달려 흔들린다.
+    pub arm: Option<Arm>,
+}
+
+/// 발판을 매단 긴 팔. 스위치 하나라도 켜져 있으면 크게, 아니면 작게 흔들린다.
+#[derive(Clone, Debug)]
+pub struct Arm {
+    pub pivot: Vec3,
+    pub long: f32,
+    pub groups: [usize; 2],
+    /// 지금 기우는 각과 작고 큰 끝.
+    pub lean: f32,
+    pub leans: [f32; 2],
 }
 
 /// 두 자리를 오가는 톱니. 닿으면 다친다. 쓰러뜨릴 수 없다.
@@ -284,6 +309,10 @@ fn swing(tick: u32, period: u32, phase: f32) -> f32 {
 
 impl Mover {
     pub(crate) fn at(&self, tick: u32) -> Vec3 {
+        if let Some(a) = &self.arm {
+            let turn = -a.lean * ((tick as f32 / self.period as f32 + self.phase) * std::f32::consts::TAU).cos();
+            return a.pivot + Vec3::new(turn.sin(), -turn.cos(), 0.0) * a.long;
+        }
         self.from.lerp(self.to, swing(tick, self.period, self.phase))
     }
 }
@@ -364,6 +393,10 @@ impl Floor {
         self.winds.iter().any(|w| w.lifts(p))
     }
 
+    pub(crate) fn hoists(&self, p: Vec3) -> bool {
+        self.winds.iter().any(|w| w.anyone && w.lifts(p))
+    }
+
     /// 다른 이정표에 막 닿아 불이 옮겨 붙었으면 그 자리. `touched`는 그 사람이 지난 틱에 닿아 있던 이정표다.
     pub(crate) fn light(&mut self, p: Vec3, touched: &mut Option<usize>) -> Option<Vec3> {
         // 새 방은 길이 넓어 이정표 옆을 그냥 지나치기 쉬우므로, 방의 깊이는 따지지 않는다.
@@ -420,6 +453,11 @@ impl Level {
             Place::Rooms => rooms::level(),
             Place::Shop => shop::level(&[]),
         };
+        let floor = level.floor_mut();
+        if let Some(room) = floor.boss.as_ref().filter(|_| floor.stage.plots.is_empty()).map(|b| floor.room(b.home)) {
+            let [west, east] = floor.span(room);
+            floor.stage = Stage::strip(west, east);
+        }
         level.floor_mut().stamp = level.stamp();
         level
     }
@@ -582,6 +620,7 @@ impl Level {
             winds: vec![],
             movers: vec![],
             blades: vec![],
+            whale: None,
             drops: vec![],
             sprouts: vec![],
             doors: vec![],
@@ -597,6 +636,9 @@ impl Level {
             visited: vec![false; edges.len() - 1],
             folks: vec![],
             boss: None,
+            stage: Stage::default(),
+            drum: None,
+            wheel: None,
             hazards: vec![],
             props: vec![],
             sign: None,
@@ -634,7 +676,7 @@ impl Level {
     pub(crate) fn mover(&mut self, from: Vec3, to: Vec3, wide: Vec2, seconds: f32, phase: f32) {
         let block = self.slab(from, wide, Look::Mover);
         let (from, to) = (from - Vec3::Y * 0.35, to - Vec3::Y * 0.35);
-        self.floor_mut().movers.push(Mover { block, from, to, period: (seconds * 60.0) as u32, phase, group: None });
+        self.floor_mut().movers.push(Mover { block, from, to, period: (seconds * 60.0) as u32, phase, group: None, arm: None });
     }
 
     /// 맞히면 윗면이 `low`에서 `high`로 자라는 발판.
@@ -888,7 +930,7 @@ mod tests {
             let mut w = World::new(Level::of(Place::Garden));
             w.join(0);
             let floor = w.level.floor_mut();
-            let mut arena = crate::boss::Arena { prey: vec![], hazards: &mut floor.hazards, props: &mut floor.props, solo: true, push: Vec3::ZERO, west: 0.0, east: 20.0 };
+            let mut arena = crate::boss::Arena { prey: vec![], hazards: &mut floor.hazards, props: &mut floor.props, solo: true, push: Vec3::ZERO, west: 0.0, east: 20.0, stage: &crate::arena::Stage::strip(0.0, 20.0) };
             arena.ring(Vec3::new(10.0, 0.0, 0.0), 8.0);
             w.level.enemies.clear();
             w.players[0].as_mut().unwrap().pos = Vec3::new(5.0, 0.5, 0.0);
