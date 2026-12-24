@@ -565,7 +565,7 @@ fn belt(l: &mut Level) {
     // 망치와 톱니가 한 면에서 움직이는 단면이라 옆에서 본다. 고리 사슬만 뒤에서 따라 날아간다.
     l.zone(at(BELT, 20.5, 24.5, -30.0), at(BELT, 69.0, 60.0, 30.0), View::behind(Vec3::X));
     // 위아래로 나눈 화면은 낮아서, 서쪽 끝의 갱에서는 물러나야 오를 벽이 보인다.
-    l.zone(at(BELT, -1.0, 12.5, -30.0), at(BELT, 9.4, 25.5, 30.0), View::Side { dir: Vec3::NEG_Z, at: Vec3::ZERO, shot: Shot { back: 26.0, aim: 4.0, ..SECTION } });
+    l.zone(at(BELT, -1.0, 12.5, -30.0), at(BELT, 9.4, 25.5, 30.0), View::Side { dir: Vec3::NEG_Z, at: Vec3::ZERO, shot: Shot { back: 21.0, aim: 4.0, ..SECTION } });
     zone(l, BELT, [-1.0, 121.0], View::side(Vec3::NEG_Z, Vec3::ZERO));
     let floor = l.floor_mut();
     floor.stacked.push(BELT);
