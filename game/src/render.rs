@@ -177,8 +177,6 @@ pub enum Sky {
 pub struct Frame {
     /// 화면마다 눈과 바라보는 곳, 왼쪽 위와 크기(픽셀).
     pub views: Vec<(Pose, Rect)>,
-    /// 그 위에 겹쳐 그리는 작은 화면.
-    pub inset: Option<(Pose, Rect)>,
     /// 두 사람의 자리. 앞을 가린 벽을 뚫어 보인다. w가 0이면 없고, 1보다 크면 그만큼 넓게 뚫는다.
     pub heroes: [Vec4; 2],
     /// 같은 도형이 이어져 있을수록 빠르고, 반투명한 것은 맨 뒤에 있어야 한다.
@@ -233,8 +231,7 @@ pub struct Renderer {
     shader: ShaderModule,
     passes: Passes,
     art: Art,
-    /// 마지막은 작은 화면의 것이다.
-    views: [View; 3],
+    views: [View; 2],
     vertices: Buffer,
     indices: Buffer,
     /// 도형마다 `indices`에서 차지하는 범위.
@@ -556,20 +553,18 @@ impl Renderer {
     }
 
     fn render(&self, screen: &TextureView, frame: &Frame) -> CommandEncoder {
-        let Frame { views, inset, heroes, instances, bones, ui, veil, under, time, sky } = frame;
+        let Frame { views, heroes, instances, bones, ui, veil, under, time, sky } = frame;
         self.queue.write_buffer(&self.bones, 0, bytemuck::cast_slice(&bones[..bones.len().min(MAX_BONES)]));
         // 3D 장면은 설정에 따라 창보다 작게 그린 뒤 `post`에서 늘린다.
         let inner = inner(&self.config, self.graphics);
         let shrink = inner / self.size();
         let shrunk = |(at, size): Rect| (at * shrink, size * shrink);
-        let mut shots: Vec<_> = self.views.iter().zip(views.iter().map(|&(view, rect)| (view, shrunk(rect)))).collect();
-        let main = shots.len();
-        shots.extend(inset.map(|(view, rect)| (&self.views[2], (view, shrunk(rect)))));
+        let shots: Vec<_> = self.views.iter().zip(views.iter().map(|&(view, rect)| (view, shrunk(rect)))).collect();
         let sun = if *sky == Sky::Night { NIGHT } else { SUN }.normalize();
         let shadow_size = SHADOWS[self.graphics.shadow as usize];
         for (n, &(View { scene: buffer, .. }, (pose, (at, size)))) in shots.iter().enumerate() {
             // 나눠 볼 때는 제 사람만, 함께 보면 둘 다다.
-            let own = |i: usize| if n < main && (main == 1 || i == n) { heroes[i] } else { Vec4::ZERO };
+            let own = |i: usize| if shots.len() == 1 || i == n { heroes[i] } else { Vec4::ZERO };
             let scene = Scene {
                 view_proj: view_proj(pose, size),
                 sun_view_proj: sun_view(sun, shadow_size, pose),
@@ -624,62 +619,55 @@ impl Renderer {
             pass.set_bind_group(0, &view.shadow_group, &[]);
             self.draw_shapes(&mut pass, draws);
         }
-        // 작은 화면은 깊이를 지우고 그 위에 다시 그린다.
-        for (first, shots, lists) in [(true, &shots[..main], &lists[..main]), (false, &shots[main..], &lists[main..])] {
-            if shots.is_empty() {
-                continue;
-            }
-            let last = !first || inset.is_none();
-            let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
-                color_attachments: &[Some(RenderPassColorAttachment {
-                    view: &self.color,
-                    depth_slice: None,
-                    resolve_target: (last && self.graphics.smooth).then_some(&self.glow.scene),
-                    ops: Operations {
-                        load: if first { LoadOp::Clear(Color::BLACK) } else { LoadOp::Load },
-                        store: if last && self.graphics.smooth { StoreOp::Discard } else { StoreOp::Store },
-                    },
-                })],
-                depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
-                    view: &self.depth,
-                    depth_ops: Some(Operations { load: LoadOp::Clear(1.0), store: StoreOp::Store }),
-                    stencil_ops: None,
-                }),
-                ..Default::default()
-            });
-            for (&(view, (_, (at, size))), [solid, clear, light]) in shots.iter().zip(lists) {
-                pass.set_viewport(at.x, at.y, size.x, size.y, 0.0, 1.0);
-                pass.set_pipeline(&self.passes.main);
-                pass.set_bind_group(0, &view.main_group, &[]);
-                self.draw_shapes(&mut pass, solid);
-                pass.set_pipeline(&self.passes.clear);
-                pass.set_bind_group(0, &view.clear_group, &[]);
-                self.draw_shapes(&mut pass, clear);
-                pass.set_pipeline(&self.passes.light);
-                pass.set_bind_group(0, &view.light_group, &[]);
-                self.draw_shapes(&mut pass, light);
-            }
-            drop(pass);
-            // 작은 화면이 깊이를 지우기 전에 큰 화면의 그늘을 먼저 그린다.
-            let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
-                color_attachments: &[Some(RenderPassColorAttachment {
-                    view: &self.glow.shade,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: Operations { load: if first { LoadOp::Clear(Color::WHITE) } else { LoadOp::Load }, store: StoreOp::Store },
-                })],
-                ..Default::default()
-            });
-            pass.set_pipeline(&self.passes.shade);
-            let half = (inner / 2.0).floor().max(Vec2::ONE);
-            for &(view, (_, (at, size))) in shots.iter().filter(|_| self.graphics.shade) {
-                if let Some([x, y, width, height]) = post::inside((at / 2.0, size / 2.0), half) {
-                    pass.set_bind_group(0, &view.shade_group, &[]);
-                    pass.set_scissor_rect(x, y, width, height);
-                    pass.draw(0..3, 0..1);
-                }
+        let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
+            color_attachments: &[Some(RenderPassColorAttachment {
+                view: &self.color,
+                depth_slice: None,
+                resolve_target: self.graphics.smooth.then_some(&self.glow.scene),
+                ops: Operations {
+                    load: LoadOp::Clear(Color::BLACK),
+                    store: if self.graphics.smooth { StoreOp::Discard } else { StoreOp::Store },
+                },
+            })],
+            depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
+                view: &self.depth,
+                depth_ops: Some(Operations { load: LoadOp::Clear(1.0), store: StoreOp::Store }),
+                stencil_ops: None,
+            }),
+            ..Default::default()
+        });
+        for (&(view, (_, (at, size))), [solid, clear, light]) in shots.iter().zip(&lists) {
+            pass.set_viewport(at.x, at.y, size.x, size.y, 0.0, 1.0);
+            pass.set_pipeline(&self.passes.main);
+            pass.set_bind_group(0, &view.main_group, &[]);
+            self.draw_shapes(&mut pass, solid);
+            pass.set_pipeline(&self.passes.clear);
+            pass.set_bind_group(0, &view.clear_group, &[]);
+            self.draw_shapes(&mut pass, clear);
+            pass.set_pipeline(&self.passes.light);
+            pass.set_bind_group(0, &view.light_group, &[]);
+            self.draw_shapes(&mut pass, light);
+        }
+        drop(pass);
+        let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
+            color_attachments: &[Some(RenderPassColorAttachment {
+                view: &self.glow.shade,
+                depth_slice: None,
+                resolve_target: None,
+                ops: Operations { load: LoadOp::Clear(Color::WHITE), store: StoreOp::Store },
+            })],
+            ..Default::default()
+        });
+        pass.set_pipeline(&self.passes.shade);
+        let half = (inner / 2.0).floor().max(Vec2::ONE);
+        for &(view, (_, (at, size))) in shots.iter().filter(|_| self.graphics.shade) {
+            if let Some([x, y, width, height]) = post::inside((at / 2.0, size / 2.0), half) {
+                pass.set_bind_group(0, &view.shade_group, &[]);
+                pass.set_scissor_rect(x, y, width, height);
+                pass.draw(0..3, 0..1);
             }
         }
+        drop(pass);
         let rects: Vec<Rect> = views.iter().map(|v| v.1).collect();
         self.post.draw(&mut encoder, &self.glow, screen, &rects, self.size(), self.graphics.glow);
         self.draw_ui(&mut encoder, screen, &ui[..ui.len().min(MAX_QUADS)], (veil.as_ref(), *under));
@@ -830,16 +818,6 @@ pub fn flatten(pose: Pose, size: Vec2) -> Pose {
 /// 세로 시야 절반의 기울기.
 pub fn half(lens: f32) -> f32 {
     (lens / 2.0).to_radians().tan()
-}
-
-/// 멀리서 열리는 문을 비추는 작은 창의 왼쪽 위와 크기(픽셀). `part`만큼 가운데에서 벌어진다.
-pub fn window_rect(screen: Vec2, part: f32, stacked: bool) -> Rect {
-    let k = (screen.x / 1280.0).min(screen.y / 720.0);
-    let full = Vec2::new(400.0, 225.0) * k;
-    // 위쪽 가운데의 지도 바로 밑이다. 위아래로 나눈 화면에서는 사람을 가리지 않게 1P의 상태판 밑에 둔다.
-    let middle = if stacked { Vec2::new(12.0 * k, 130.0 * k) + full / 2.0 } else { Vec2::new(screen.x / 2.0, 142.0 * k + full.y / 2.0) };
-    let size = (full * Vec2::new(1.0, part)).max(Vec2::ONE);
-    (middle - size / 2.0, size)
 }
 
 /// `size` 크기의 화면에 월드를 비추는 행렬.
@@ -1006,7 +984,7 @@ fn passes(device: &Device, shader: &ShaderModule, graphics: Graphics) -> Passes 
     Passes { main, clear, light, shadow, shade }
 }
 
-fn views(device: &Device, passes: &Passes, art: &Art, bones: &Buffer, depth: &TextureView, graphics: Graphics) -> [View; 3] {
+fn views(device: &Device, passes: &Passes, art: &Art, bones: &Buffer, depth: &TextureView, graphics: Graphics) -> [View; 2] {
     let shadow_size = SHADOWS[graphics.shadow as usize];
     std::array::from_fn(|_| {
         let scene = device.create_buffer(&BufferDescriptor { label: None, size: size_of::<Scene>() as u64, usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST, mapped_at_creation: false });

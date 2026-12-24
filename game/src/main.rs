@@ -47,7 +47,7 @@ use pads::{Bind, Console, Deed, Pad};
 use puppet::{Puppet, Stage, Troupe};
 use gilrs::{Axis, Button, EventType, GamepadId, Gilrs};
 use glam::{Vec2, Vec3, Vec4};
-use render::{Frame, Instance, Renderer, Sky, Split, flatten, view_rects, window_rect};
+use render::{Frame, Instance, Renderer, Sky, Split, flatten, view_rects};
 use ui::Ui;
 use settings::{Graphics, Settings};
 use sound::{Effect, Sound, Track};
@@ -178,6 +178,10 @@ struct App {
     /// 이야기에서 인물을 비추는 화면과, 그 화면으로 넘어간 정도.
     posed: Pose,
     stage: f32,
+    /// 연출의 검은 띠가 들어온 정도.
+    bars: f32,
+    /// 연출로 규칙이 멈춘 채 흐른 틱. 물결과 불꽃은 그동안에도 이어진다.
+    idle: u32,
 }
 
 struct Stats {
@@ -533,6 +537,7 @@ impl App {
     fn arrive(&mut self) {
         (self.place, self.room) = (self.world.place(), self.world.room());
         self.scenery = models::scenery(&self.world.level, self.room);
+        self.world.clutter = models::clutter(&self.scenery);
         self.critters.clear();
         self.animators = std::array::from_fn(|i| Animator::new(&self.casts[i]));
         self.forms = std::array::from_fn(|i| Form::wearing(self.world.heroes[i].weapon));
@@ -565,6 +570,7 @@ impl App {
         let before = Before::of(&self.world);
         self.world.calm = self.settings.calm;
         let tick = self.world.tick;
+        let staged = self.staged(1.0).is_some();
         self.world.step([self.input(0), self.input(1)]);
         if self.world.tick != tick {
             // 층을 옮기면 시각이 처음으로 돌아갈 수 있다.
@@ -574,6 +580,7 @@ impl App {
         } else {
             self.held = Some((tick, 1));
         }
+        self.idle += u32::from(self.world.tick == tick && self.world.paused() && self.world.menu.is_none());
         self.hear(&before);
         self.record(&before);
         for (choice, by) in std::mem::take(&mut self.world.wishes) {
@@ -583,13 +590,14 @@ impl App {
                 _ => self.set(choice, by),
             }
         }
-        let cut = self.world.place() != self.place || self.world.room() != self.room;
+        let cut = self.world.place() != self.place || self.world.room() != self.room || self.staged(1.0).is_some() != staged && self.world.cuts();
         if self.world.place() != self.place {
             self.arrive();
         }
         if self.world.room() != self.room {
             self.room = self.world.room();
             self.scenery = models::scenery(&self.world.level, self.room);
+            self.world.clutter = models::clutter(&self.scenery);
             self.last = Instant::now();
             // 화면이 덮인 사이에 바꿔, 밀던 공이 없는 방에서 미는 자세로 나오지 않게 한다.
             self.animators = std::array::from_fn(|i| Animator::new(&self.casts[i]));
@@ -611,10 +619,17 @@ impl App {
             // 문을 지나는 어두운 사이에 다음 방의 적을 세워 둔다.
             self.critters.tick(&self.world);
         }
-        // 문으로 걸어 들어가는 동안에는 규칙이 멈춰도 걷는다.
+        // 문을 지나는 동안에는 규칙이 멈춰도 걷고, 이야기하거나 능력을 배우는 동안에는 땅에 선 채 숨 쉬고 기뻐한다.
         let paused = self.world.paused() && !self.world.strolling();
+        let glad = self.world.cheering();
         for (i, animator) in self.animators.iter_mut().enumerate() {
             if let Some(p) = &self.world.players[i] {
+                if paused && (talk || glad) && self.world.menu.is_none() && p.active() && p.ground.is_some() && p.ride.is_none() {
+                    let mut still = p.clone();
+                    still.vel = Vec3::ZERO;
+                    animator.tick(&self.casts[i], &still, false, glad);
+                    continue;
+                }
                 if paused {
                     // 멈추는 동안 바뀐 값을 공격으로 잘못 보지 않게 한다.
                     animator.cooldown = p.cooldown;
@@ -627,22 +642,13 @@ impl App {
         }
     }
 
-    /// 이야기가 인물을 비출 때의 화면.
-    fn staged(&self) -> Option<Pose> {
+    /// 연출이 비추는 화면. `t`는 두 틱 사이의 위치다.
+    fn staged(&self, t: f32) -> Option<Pose> {
         // 마지막 싸움이 끝난 뒤에는 이름이 다 올라갈 때까지 공주와 꼬마 구름을 비춘다.
         if self.rescued() {
             return Some(heart::ENDING_VIEW);
         }
-        // 보스를 소개하는 동안과 아리가 져서 털어놓는 동안에는 보스를 비춘다.
-        self.world.talk.as_ref().filter(|talk| matches!(talk.scene, Scene::Boss(_) | Scene::Won(Place::Throne)))?;
-        let boss = self.world.level.floor.as_ref()?.boss.as_ref()?;
-        Some(if boss.hp > 0.0 {
-            Pose::new(boss.pos + Vec3::new(0.0, 5.0, 11.0), boss.pos - Vec3::Y)
-        } else {
-            // 무릎 꿇은 아리는 숙인 얼굴이 보이게 더 낮고 가까이서 본다.
-            let at = boss.pos.with_y(boss.home.y);
-            Pose::new(at + Vec3::new(0.0, 1.2, 7.0), at - Vec3::Y * 1.2)
-        })
+        self.world.cinema(t)
     }
 
     fn rescued(&self) -> bool {
@@ -651,7 +657,7 @@ impl App {
 
     /// 화면을 나누는 선과 이야기의 화면을 한 틱 옮긴다. `cut`이면 어두운 사이라 곧바로 바꾼다.
     fn arrange(&mut self, cut: bool) {
-        let staged = self.staged();
+        let staged = self.staged(1.0);
         let two = self.world.players.iter().all(Option::is_some) && !self.world.one_screen && staged.is_none();
         if cut || self.split.open == 0.0 {
             self.split.stacked = self.world.stacked();
@@ -659,8 +665,10 @@ impl App {
         let rate = if cut { 1.0 } else { DT / 0.5 };
         let go = |now: f32, on: bool| now + (f32::from(on) - now).clamp(-rate, rate);
         self.split.open = go(self.split.open, two);
-        self.stage = go(self.stage, staged.is_some());
+        let step = |now: f32, on: bool, ticks: u32| if cut { f32::from(on) } else { now + (f32::from(on) - now).clamp(-1.0 / ticks as f32, 1.0 / ticks as f32) };
+        self.stage = step(self.stage, staged.is_some(), sim::cinema::BACK);
         self.posed = staged.unwrap_or(self.posed);
+        self.bars = step(self.bars, staged.is_some() && !self.rescued(), 12);
     }
 
     fn hear(&self, before: &Before) {
@@ -683,18 +691,19 @@ impl App {
         // 혼자면 전체 화면, 둘이면 1P가 왼쪽이나 위쪽 화면을 쓴다. 나간 2P의 화면은 다 닫힐 때까지 비춘다.
         let split = Split { open: if first == 0 { smooth(self.split.open) } else { 0.0 }, ..self.split };
         let rects = view_rects(size, split);
-        let poses = [look(first).lerp(self.posed, smooth(self.stage)), look(1)];
+        let poses = [look(first).lerp(self.staged(between).unwrap_or(self.posed), smooth(self.stage)), look(1)];
         let views: Vec<_> = poses.into_iter().zip(rects).map(|(pose, rect)| (if split.stacked { flatten(pose, rect.1) } else { pose }, rect)).collect();
-        // 멀리서 열리는 문은 놀이를 멈추지 않고 작은 창으로 보여 준다.
-        let inset = self.world.window(t).map(|(pose, part)| (pose, window_rect(size, part, split.stacked)));
-        let seen = |i: usize, p: &sim::Player| (p.prev_pos.lerp(p.pos, t) + Vec3::Y * 0.2).extend(if self.stage == 0.0 { 1.0 + self.world.cameras[i].veil() } else { 0.0 });
+        // 연출의 눈은 가리는 것을 비켜 서므로 벽을 비우지 않는다. 음수면 그 정도다.
+        let seen = |i: usize, p: &sim::Player| (p.prev_pos.lerp(p.pos, t) + Vec3::Y * 0.2).extend(if self.stage == 0.0 { 1.0 + self.world.cameras[i].veil() } else { -self.bars });
         let mut heroes = std::array::from_fn(|i| self.world.players[i].as_ref().map_or(Vec4::ZERO, |p| seen(i, p)));
         if first == 1 && views.len() == 1 {
             heroes.swap(0, 1);
         }
-        let time = (self.world.tick as f32 + t) * DT;
+        // 연출이 이어지는 동안에는 두 틱 사이도 흐른다.
+        let idle = (self.idle as f32 + if self.world.menu.is_none() { between - t } else { 0.0 }) * DT;
+        let time = (self.world.tick as f32 + t) * DT + idle;
         let mut instances = self.scenery.clone();
-        let (actors, mut bones) = models::actors(&self.world, t, self.devices, &self.settings.pad, &self.casts, &self.animators, &self.forms, (&self.troupe, &self.puppet), &self.critters, self.held);
+        let (actors, mut bones) = models::actors(&self.world, t, self.devices, &self.settings.pad, &self.casts, &self.animators, &self.forms, (&self.troupe, &self.puppet), &self.critters, (self.held, idle));
         instances.extend(actors);
         if self.rescued() {
             // 대화로 규칙이 멈춰도 둘은 움직인다. 웃는 말이 오갈 때와 대화가 끝난 뒤에만 웃으며 손을 흔든다.
@@ -713,13 +722,14 @@ impl App {
         let screen = hud::Screen {
             settings: &self.settings,
             worn: self.forms.each_ref().map(Form::shown),
+            bars: smooth(self.bars),
             clear: 1.0 - veil.map_or(0.0, |v| v.cloudy()),
         };
         let under = hud::draw(&mut ui, &self.world, &views, split, t, self.devices, beasts, screen);
         if let Some(console) = &self.console {
             pads::draw(&mut ui, console, &self.settings.pad, &self.connected(), true, self.started.elapsed().as_secs_f32());
         }
-        Frame { veil, under, views, inset, heroes, instances, bones, ui: ui.quads, time, sky: models::sky(&self.world.level, self.settings.calm) }
+        Frame { veil, under, views, heroes, instances, bones, ui: ui.quads, time, sky: models::sky(&self.world.level, self.settings.calm) }
     }
 
     /// 장면을 바꾸는 동안 화면을 덮는 것.
@@ -753,7 +763,7 @@ impl App {
         }
         ui.fade(1.0 - flown.map_or(0.0, |now| (now / 14.0).min(1.0)));
         let bones = title::storm(flown.zip(self.flight).map_or(time, |(now, f)| title::struck(f.2, now, calm)));
-        Frame { veil: self.veil(t), under: ui.quads.len(), views, inset: None, heroes: [Vec4::ZERO; 2], instances, bones, ui: ui.quads, time, sky: Sky::Night }
+        Frame { veil: self.veil(t), under: ui.quads.len(), views, heroes: [Vec4::ZERO; 2], instances, bones, ui: ui.quads, time, sky: Sky::Night }
     }
 
     /// 시험 방에서 이정표에 처음 닿거나 끝냈을 때 터미널에 한 줄을 남긴다. 시험 플레이의 기록이다.
@@ -1058,6 +1068,10 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
     if now.menu != before.menu {
         heard.push(Effect::Select);
     }
+    // 문은 규칙을 멈춘 연출에서도 열린다.
+    if now.gates > before.gates {
+        heard.push(Effect::Gate);
+    }
     // 멈춘 동안에는 지난 틱의 일이 그대로 남아 있으므로 다시 듣지 않는다.
     if now.tick == before.tick {
         return heard;
@@ -1095,7 +1109,6 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
         (balls().any(|b| b.left < BALL_WARNING && b.left % 30 == 29), Effect::Wobble),
         (now.fighting && !before.fighting, Effect::BossAppear),
         (now.switches > before.switches, Effect::Switch),
-        (now.gates > before.gates, Effect::Gate),
     ];
     heard.extend(changes.into_iter().filter(|c| c.0).map(|c| c.1));
     for (i, (old, new)) in before.players.iter().zip(&now.players).enumerate() {
@@ -1226,7 +1239,10 @@ fn main() {
         split: Split { open: 0.0, stacked: false },
         posed: Pose::new(Vec3::ZERO, Vec3::NEG_Z),
         stage: 0.0,
+        bars: 0.0,
+        idle: 0,
     };
+    app.world.clutter = models::clutter(&app.scenery);
     if std::env::args().any(|a| a == "--menu=3") {
         app.console = Some(Console::default());
     }

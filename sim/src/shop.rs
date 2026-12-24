@@ -4,27 +4,35 @@ use glam::Vec3;
 
 use crate::camera::View;
 use crate::castle::{Door, Floor, Good, HEDGE, Place};
+use crate::cinema::{GRACE, pressed};
 use crate::level::Level;
 use crate::rpg::Ware;
 use crate::{Camera, DT, Input, Player, RADIUS, Special, State, World, chat};
 
-/// 화면이 다 어두워지고, 장면이 바뀌고, 어둠 속의 문이 열리기 시작하고, 그 문을 지나 끝나는 틱.
+/// 어두워지기 시작하고, 다 어두워지고, 장면이 바뀌고, 어둠 속의 문이 열리기 시작하고, 그 문을 다 지나고, 화면이 자리를 잡아 놓아주는 틱.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Beats {
+    pub dim: u32,
     pub shut: u32,
     pub swap: u32,
     pub open: u32,
+    pub clear: u32,
     pub done: u32,
 }
 
 /// 층을 옮길 때와, 상점을 드나들 때. 문이 다 드러나 멎은 뒤에 장면을 바꿔 새 층을 만드느라 멈칫해도 보이지 않는다.
-pub(crate) const GRAND: Beats = Beats { shut: 26, swap: 56, open: 100, done: 172 };
-const LIGHT: Beats = Beats { shut: 20, swap: 28, open: 46, done: 104 };
+pub(crate) const GRAND: Beats = Beats { dim: 34, shut: 60, swap: 90, open: 134, clear: 206, done: 236 };
+const LIGHT: Beats = Beats { dim: 28, shut: 48, swap: 56, open: 74, clear: 132, done: 156 };
 /// 자주 드나드는 방 문은 짧다.
-pub(crate) const ROOM: Beats = Beats { shut: 14, swap: 18, open: 28, done: 78 };
-/// 문으로 걸어 들어가는 빠르기와, 함께 걷는 거리.
+pub(crate) const ROOM: Beats = Beats { dim: 24, shut: 38, swap: 42, open: 52, clear: 102, done: 126 };
+/// 문으로 걸어 들어가는 가장 빠른 빠르기와, 함께 걷는 거리.
 const STROLL: f32 = 4.5;
-const NEAR: f32 = 7.0;
+pub(crate) const NEAR: f32 = 7.0;
+/// 문턱에서 멎는 자리와, 나란히 지나는 폭의 반. 문짝 사이는 2.4m다.
+const SILL: f32 = 0.7;
+const ASIDE: f32 = 0.55;
+/// 새 방의 문턱에서 걸어 나오는 거리.
+const EMERGE: f32 = 1.3;
 /// 바깥으로 돌아온 뒤 다치지 않는 틱.
 const SAFE: u32 = 90;
 const EXIT: Vec3 = Vec3::new(2.6, 0.0, -5.4);
@@ -58,9 +66,10 @@ pub(crate) enum Way {
 pub(crate) struct Fade {
     ticks: u32,
     pub(crate) way: Way,
-    /// 두드린 문의 자리.
+    /// 두드린 문의 자리와 나오는 쪽.
     door: Vec3,
-    /// 새 장면이 준비된 뒤 버튼을 눌러 서두른다.
+    out: Vec3,
+    /// 버튼을 새로 눌러 서두른다.
     hurry: bool,
 }
 
@@ -105,16 +114,20 @@ impl Way {
 }
 
 impl World {
-    pub(crate) fn go(&mut self, way: Way, door: Vec3) {
+    pub(crate) fn go(&mut self, way: Way, door: Vec3, out: Vec3) {
         if self.fade.is_none() {
-            self.fade = Some(Fade { ticks: 0, way, door, hurry: false });
+            self.fade = Some(Fade { ticks: 0, way, door, out, hurry: false });
+            let take = self.walk_in(door, out, way.beats().shut);
+            self.film(take);
         }
     }
 
     /// 어둠 속의 문이 열리며 지금 층이 나오게 한다. 시작 화면이 다 어두워진 다음에 쓴다.
     pub fn unveil(&mut self) {
-        self.fade = Some(Fade { ticks: GRAND.swap, way: Way::Floor(self.place()), door: Vec3::INFINITY, hurry: false });
+        self.fade = Some(Fade { ticks: GRAND.swap, way: Way::Floor(self.place()), door: Vec3::INFINITY, out: Vec3::Z, hurry: false });
         self.cut_cameras();
+        self.settle();
+        self.arrive(GRAND);
     }
 
     /// 확인용. 문 앞에 서지 않고 다른 장면으로 떠난다. 지금 있는 곳을 적으면 `door`번 방 문으로 들어간다.
@@ -125,20 +138,22 @@ impl World {
             _ if to == self.place() => Way::Passage(door, 1),
             _ => Way::Floor(to),
         };
-        self.go(way, Vec3::INFINITY);
+        self.go(way, Vec3::INFINITY, Vec3::Z);
     }
 
     /// 문을 지나는 중이면 `true`. 화면이 다 가려졌을 때 옮긴다.
     pub(crate) fn step_fade(&mut self, inputs: [Input; 2]) -> bool {
-        let Some(Fade { ticks, way, door, hurry }) = self.fade else { return false };
-        let pressed = |(p, now): (&Option<Player>, Input)| p.as_ref().is_some_and(|p| now.jump && !p.held.jump || now.attack && !p.held.attack || now.special && !p.held.special || now.dash && !p.held.dash);
+        let Some(Fade { ticks: before, way, door, out, hurry }) = self.fade else { return false };
         let beats = way.beats();
-        let hurry = hurry || ticks > beats.swap && self.players.iter().zip(inputs).any(pressed);
-        let ticks = ticks + if hurry { 2 } else { 1 };
-        self.fade = Some(Fade { ticks, way, door, hurry });
+        let hurry = hurry || before > GRACE && pressed(&self.players, inputs);
+        let ticks = before + if hurry { 2 } else { 1 };
+        // 서둘러도 장면을 바꾸는 틱은 건너뛰지 않는다.
+        let ticks = if before < beats.swap { ticks.min(beats.swap) } else { ticks };
+        self.fade = Some(Fade { ticks, way, door, out, hurry });
         self.hold(inputs);
-        if ticks < beats.shut {
-            self.stroll(door);
+        self.roll(ticks - before);
+        if ticks <= beats.shut {
+            self.stroll(door, out, beats.shut + 1 - ticks);
         }
         if ticks == beats.swap {
             let paused = self.menu;
@@ -146,30 +161,69 @@ impl World {
                 Way::Passage(door, side) => self.pass(door, side),
                 Way::Floor(place) if place == Place::Rooms || self.place() == Place::Rooms && place == Place::Garden => self.cross(place),
                 Way::Floor(place) => self.enter(place),
-                Way::Shop => self.go_in(),
+                Way::Shop => self.go_in(door),
                 Way::Back => self.go_out(),
             }
             // 새 층을 열면 하던 전환과 그사이 창을 떠나 멈춘 것이 지워진다. 새로 선 사람에게도 누르고 있던 버튼을 알린다.
             self.menu = paused;
-            self.fade = Some(Fade { ticks, way, door, hurry });
+            self.fade = Some(Fade { ticks, way, door, out, hurry });
             self.hold(inputs);
-        } else if ticks >= beats.done {
+            self.settle();
+        }
+        // 그림이 새 자리의 소품을 세운 다음 틱에 눈의 자리를 고른다. 아직 어둡다.
+        if before == beats.swap {
+            self.arrive(beats);
+        }
+        if ticks > beats.swap && !matches!(way, Way::Floor(_)) {
+            self.emerge(1.0 - ((ticks as f32 - beats.open as f32) / (beats.clear - beats.open) as f32).clamp(0.0, 1.0));
+        }
+        if ticks >= beats.done {
             self.fade = None;
         }
         true
     }
 
-    /// 문 가까이 있는 사람은 문으로 걸어 들어간다.
-    fn stroll(&mut self, door: Vec3) {
-        for p in self.players.iter_mut().flatten().filter(|p| p.active() && p.ground.is_some()) {
-            let way = (door - p.pos).with_y(0.0);
+    /// 새 자리의 문에서 나와 놀던 화면으로 물러나는 컷을 건다.
+    fn arrive(&mut self, beats: Beats) {
+        let late = beats.open - beats.swap + 8;
+        let take = self.walk_out(late, beats.done - beats.swap - late);
+        self.film(take);
+    }
+
+    /// 새 자리에 조금 떠서 선 사람을 땅에 내려놓는다. 멈춘 동안 비추므로 떨어지는 모습으로 굳으면 안 된다.
+    fn settle(&mut self) {
+        for p in self.players.iter_mut().flatten().filter(|p| p.active()) {
+            let Some(ground) = self.level.ground_below(p.pos).filter(|g| g.dist < 2.0) else { continue };
+            p.pos.y += RADIUS - ground.dist;
+            (p.prev_pos, p.vel, p.ground) = (p.pos, Vec3::ZERO, Some(ground.normal));
+        }
+    }
+
+    /// 문턱에서 제자리까지 걸어 나온다. `left`는 남은 길의 비율이다. 상점 문에서 멀리 있던 사람은 그대로 선다.
+    fn emerge(&mut self, left: f32) {
+        let floor = self.level.floor.as_ref();
+        let ends: Vec<Vec3> = floor.iter().flat_map(|f| f.passages.iter().flat_map(|d| d.ends.map(|e| e.0)).chain(f.doors.iter().map(|d| d.pos))).collect();
+        for p in self.players.iter_mut().flatten().filter(|p| p.active() && ends.iter().any(|e| e.distance(p.safe) < 2.5)) {
             p.prev_pos = p.pos;
-            if way.length() < 0.2 || way.length() > NEAR || (door.y - p.pos.y).abs() > 1.5 {
+            p.pos = p.safe - p.facing * EMERGE * left;
+            p.ground = Some(Vec3::Y);
+            p.vel = if left > 0.0 { p.facing * 2.0 } else { Vec3::ZERO };
+        }
+    }
+
+    /// 문 가까이 있는 사람은 `left`틱 동안 문으로 걸어 들어간다.
+    fn stroll(&mut self, door: Vec3, out: Vec3, left: u32) {
+        for p in self.players.iter_mut().flatten().filter(|p| p.active() && p.ground.is_some()) {
+            let across = out.cross(Vec3::Y);
+            let sill = door - out * SILL + across * (p.pos - door).dot(across).clamp(-ASIDE, ASIDE);
+            let way = (sill - p.pos).with_y(0.0);
+            p.prev_pos = p.pos;
+            if way.length() < 0.05 || way.length() > NEAR || (door.y - p.pos.y).abs() > 1.5 {
                 p.vel = Vec3::ZERO;
                 continue;
             }
             p.facing = way.normalize();
-            p.vel = p.facing * STROLL;
+            p.vel = p.facing * (way.length() / (left as f32 * DT)).min(STROLL);
             p.pos += (p.vel * DT).clamp_length_max(way.length());
         }
         // 들고 있던 상자도 함께 간다.
@@ -180,9 +234,9 @@ impl World {
         }
     }
 
-    /// 문으로 걸어 들어가는 중인지. 규칙은 멈췄지만 몸은 움직인다.
+    /// 문으로 걸어 들어가거나 나오는 중인지. 규칙은 멈췄지만 몸은 움직인다.
     pub fn strolling(&self) -> bool {
-        self.fade.is_some_and(|f| f.ticks < f.way.beats().shut)
+        self.fade.is_some_and(|f| f.ticks <= f.way.beats().shut || f.ticks > f.way.beats().swap)
     }
 
     /// 문을 지나는 중이면 화면을 덮은 것. 같은 층의 방 문도 들어간다.
@@ -198,10 +252,15 @@ impl World {
         Some(Curtain { ticks, before: ticks.saturating_sub(if hurry { 2 } else { 1 }), beats, to, room: matches!(way, Way::Passage(..)) })
     }
 
-    fn go_in(&mut self) {
+    fn go_in(&mut self, door: Vec3) {
         let wares = self.level.floor.as_ref().map_or(vec![], |f| f.wares.clone());
         self.level.crates.iter_mut().for_each(|c| c.held = false);
-        let spots = self.players.each_ref().map(|p| p.as_ref().map(|p| (if p.active() { p.pos } else { p.safe }, p.facing)));
+        // 문으로 걸어 들어온 사람은 나올 때 그 문 앞에 선다.
+        let spots = std::array::from_fn(|i| {
+            let p = self.players[i].as_ref()?;
+            let front = door + Vec3::new([-0.9, 0.9][i], RADIUS, 1.2);
+            Some(if !p.active() { (p.safe, p.facing) } else if p.pos.distance(door) < 1.5 { (front, Vec3::Z) } else { (p.pos, p.facing) })
+        });
         let level = std::mem::replace(&mut self.level, level(&wares));
         self.outside = Some(Outside { level, spots, tick: self.tick, entered: self.entered, ways: std::mem::take(&mut self.ways) });
         self.clean();
@@ -238,7 +297,7 @@ impl World {
     fn clean(&mut self) {
         self.shots.clear();
         self.notices.clear();
-        self.show = None;
+        self.cinema.drop_cues();
     }
 
     fn reset_cameras(&mut self) {

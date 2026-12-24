@@ -1374,6 +1374,7 @@ mod tests {
         let mut w = from_camp(&[0, 1], Some(8));
         (w.falls, w.party.purse, w.heroes[0].points) = (3, 9, 2);
         finish(&mut w, None, 60);
+        settle(&mut w);
         (0..crate::LEAVE_TICKS + 5).for_each(|_| w.step([IDLE; 2]));
         let floor = w.level.floor.as_ref().unwrap();
         assert!(w.finished.is_none() && w.party.skills.is_empty() && floor.camp == Some(0) && !w.level.group_on(ORB, w.tick));
@@ -1510,7 +1511,7 @@ mod tests {
     #[test]
     fn a_door_knocked_on_the_last_tick_does_not_open_in_the_next_run() {
         let mut w = world(level(), 2, &[]);
-        w.go(crate::shop::Way::Passage(0, 1), Vec3::ZERO);
+        w.go(crate::shop::Way::Passage(0, 1), Vec3::ZERO, Vec3::Z);
         w.enter(Place::Rooms);
         run(&mut w, crate::shop::ROOM.done + 5);
         assert_eq!(w.room(), Some(0));
@@ -1633,6 +1634,14 @@ mod tests {
         w
     }
 
+    /// 비추는 연출이 끝나기를 기다린다. 그동안에는 문도 떠나기까지의 시간도 멈춰 있다.
+    fn settle(w: &mut World) {
+        run(w, 2);
+        while w.paused() {
+            run(w, 1);
+        }
+    }
+
     fn go_in(w: &mut World) {
         let door = w.level.floor.as_ref().unwrap().doors[0].pos;
         let i = w.players.iter().position(Option::is_some).unwrap();
@@ -1641,7 +1650,7 @@ mod tests {
         // 누르고 있어도 한 번만 지난다.
         let press = Input { special: true, ..IDLE };
         let to = w.level.floor.as_ref().unwrap().doors[0].to;
-        run(w, 1);
+        settle(w);
         for t in 0..crate::shop::GRAND.done + 30 {
             w.step([press; 2]);
             assert!(t < crate::shop::GRAND.swap || w.place() == to);
@@ -1717,6 +1726,7 @@ mod tests {
             let late = reload(&w, players);
             assert!(late.place() == Place::Garden && late.level.group_on(TREE, late.tick));
             let party = w.party.clone();
+            settle(&mut w);
             (0..crate::LEAVE_TICKS + crate::shop::GRAND.done + 5).for_each(|_| w.step([IDLE; 2]));
             assert!(w.place() == Place::Garden && w.level.group_on(TREE, w.tick));
             assert!(w.party == party && w.can(Skill::WallKick));
@@ -1725,6 +1735,7 @@ mod tests {
             assert!(w.place() == Place::Rooms && w.finished.is_none() && !w.level.group_on(ORB, w.tick));
             finish(&mut w, None, 60 * 60);
             assert_eq!(w.party.skills, [Skill::WallKick, Skill::DoubleJump]);
+            settle(&mut w);
             (0..crate::LEAVE_TICKS + crate::shop::GRAND.done + 5).for_each(|_| w.step([IDLE; 2]));
             let end = w.tick + 60 * 900;
             while w.finished.is_none() {

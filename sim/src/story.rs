@@ -76,6 +76,11 @@ pub(crate) const fn shout(who: Speaker, text: &'static str) -> Line {
 }
 
 impl Scene {
+    /// 이 장면에서 말하는, 플레이어가 아닌 이들.
+    pub(crate) fn guests(self) -> impl Iterator<Item = Speaker> {
+        self.lines().iter().map(|l| l.who).filter(|who| !matches!(who, Speaker::One | Speaker::Two))
+    }
+
     fn lines(self) -> &'static [Line] {
         use Speaker::*;
         match self {

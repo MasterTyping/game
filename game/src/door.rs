@@ -63,10 +63,10 @@ fn ramp(t: f32, from: u32, to: u32) -> f32 {
 pub fn gate(c: &Curtain, t: f32, calm: bool) -> Veil {
     let now = c.before as f32 + (c.ticks - c.before) as f32 * t;
     let b = c.beats;
-    let opening = ((now - b.open as f32) / (b.done - b.open) as f32).clamp(0.0, 1.0);
-    let crest = ramp(now, b.swap + 2, b.swap + (b.open - b.swap) / 2 + 2) * (1.0 - ramp(now, b.open + 8, b.done));
+    let opening = ((now - b.open as f32) / (b.clear - b.open) as f32).clamp(0.0, 1.0);
+    let crest = ramp(now, b.swap + 2, b.swap + (b.open - b.swap) / 2 + 2) * (1.0 - ramp(now, b.open + 8, b.clear));
     if calm {
-        let shown = ramp(now, 0, b.shut) * (1.0 - ramp(now, b.open, b.done));
+        let shown = ramp(now, b.dim, b.shut) * (1.0 - ramp(now, b.open, b.clear));
         return Veil { door: Vec4::new(FAR, 0.0, 0.0, 0.0), light: Vec4::new(crest, 1.0, 0.0, 0.0), show: Vec4::new(shown, 0.0, 0.0, place(c.to)), beat: Vec4::new(1.0, 0.0, 0.0, 0.0), ..Veil::default() };
     }
     // 묵직한 문은 조금 열리다 걸리고, 이어서 천천히 활짝 열린다. 틈이 벌어진 다음 앞으로 나아간다.
@@ -83,7 +83,7 @@ pub fn gate(c: &Curtain, t: f32, calm: bool) -> Veil {
     Veil {
         door: Vec4::new(eye, angle, shake.x, shake.y),
         light: Vec4::new(crest, bolted, 0.0, spill),
-        show: Vec4::new(ramp(now, 0, b.shut), 0.0, 0.0, place(c.to)),
+        show: Vec4::new(ramp(now, b.dim, b.shut), 0.0, 0.0, place(c.to)),
         beat: Vec4::new(ramp(now, b.shut - 2, b.swap), 0.0, 0.0, bits),
         ..Veil::default()
     }

@@ -11,7 +11,7 @@ use sim::{Choice, DT, World};
 
 use crate::{Device, door, forms, front, ring};
 use crate::pads::{Binds, Deed};
-use crate::render::{Rect, Split, view_rects, window_rect};
+use crate::render::{Rect, Split, view_rects};
 use crate::settings::{STEPS, Settings};
 use crate::ui::{Align, Change, Icon, Skin, Ui, project, whole};
 
@@ -135,11 +135,16 @@ fn portrait(ui: &mut Ui, (picture, back): (usize, u32), turn: Option<(usize, Cha
     ui.frame(Skin::Slot, at.round() - edge, Vec2::splat(size.round() + edge * 2.0), art, Vec4::ONE);
 }
 
+/// 연출의 검은 띠 하나가 화면에서 차지하는 높이. 16:9에서 가운데가 2.2:1이 된다.
+const BAR: f32 = 0.095;
+
 /// 규칙이 모르는 것 가운데 화면에 필요한 것.
 pub struct Screen<'a> {
     pub settings: &'a Settings,
     /// 두 사람이 지금 입고 있는 원소의 옷.
     pub worn: [Option<Element>; 2],
+    /// 연출의 검은 띠가 들어온 정도.
+    pub bars: f32,
     /// 시작 화면에서 날아온 뒤 문 앞의 구름이 걷힌 정도.
     pub clear: f32,
 }
@@ -151,7 +156,6 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t:
     let pad = &app.settings.pad;
     let players: Vec<usize> = (0..2).filter(|&i| world.players[i].is_some()).collect();
     let hidden = world.finished.is_some() && world.place() == Place::Throne && world.talk.is_none();
-    let window = world.window(t);
     // 위아래로 나눈 화면에서는 저마다 제 화면 위에 띄운다.
     let second = views.get(1).filter(|_| split.stacked).map(|&(_, (at, _))| at);
     for (n, &(pose, (at, size))) in views.iter().enumerate() {
@@ -164,7 +168,7 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t:
         notices(ui, world, t, k, |p| spot(p).filter(inside));
         // 한 화면이면 두 사람의 안내를 모두 여기에 띄운다.
         let mine = if views.len() == 1 { &players[..] } else { players.get(n).map_or(&[][..], std::slice::from_ref) };
-        if !world.paused() {
+        if !world.paused() && app.bars == 0.0 {
             learned(ui, world, mine, devices, pad, at, size, t, k);
         }
         for &i in mine.iter().filter(|_| !world.paused()) {
@@ -185,13 +189,6 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t:
         let middle = (*first + *at).dot(axis) / 2.0;
         ui.rect(axis * (middle - 2.0 * k), axis * 4.0 * k + axis.yx() * ui.size, rgba(INK, 1.0), 0.0);
     }
-    if let Some((_, part)) = window {
-        // 문을 비추는 작은 창의 테두리
-        let (at, size) = window_rect(ui.size, part, split.stacked);
-        let edge = 5.0 * k;
-        ui.panel(at - edge, size + edge * 2.0, rgba(INK, 0.0), rgba(CREAM, 1.0), edge, 10.0 * k);
-    }
-    let world_only = ui.quads.len();
     for &i in players.iter().filter(|_| !hidden) {
         let top = second.filter(|_| i == 1).map_or(0.0, |at| at.y);
         status(ui, world, i, app.worn[i], beasts[i], devices[i], pad, top, k);
@@ -208,23 +205,28 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t:
         }
         None => progress(ui, world, k),
     }
+    if app.bars > 0.0 {
+        // 연출하는 동안에는 상태판이 사라지고 위아래에 검은 띠가 들어온다.
+        ui.fade(1.0 - app.bars);
+        let bar = Vec2::new(ui.size.x, ui.size.y * BAR * app.bars);
+        ui.rect(Vec2::ZERO, bar, rgba(0, 1.0), 0.0);
+        ui.rect(ui.size.with_x(0.0) - bar.with_x(0.0), bar, rgba(0, 1.0), 0.0);
+    }
+    if world.cheering() {
+        // 얼굴을 가리지 않게 위쪽 띠 바로 밑에 띄우고, 띠가 걷히면 놀던 화면의 자리로 내린다.
+        learned(ui, world, &players, devices, pad, Vec2::new(0.0, -ui.size.y * 0.18 * app.bars), ui.size, t, k);
+    }
     if world.talk.is_some() {
         talk(ui, world, app.worn, devices, pad, k);
     } else if world.menu.is_some() {
         menu(ui, world, devices, app.settings, k);
     } else if let Some(time) = world.finished.filter(|_| world.place() == Place::Throne) {
         credits(ui, world, world.since(time), k);
-    } else {
+    } else if app.bars == 0.0 {
         banner(ui, world, &players, devices, k);
     }
-    let Some(c) = world.curtain() else { return world_only };
-    // 상태판은 화면이 어두워지기 전에 사라지고, 다 열릴 때 돌아온다.
-    let shown = (1.0 - c.ticks as f32 / 12.0).max(1.0 - (c.beats.done - c.ticks.min(c.beats.done)) as f32 / 16.0).max(0.0);
-    ui.fade(shown);
     let under = ui.quads.len();
-    if c.room {
-        return under;
-    }
+    let Some(c) = world.curtain().filter(|c| !c.room) else { return under };
     // 문의 밑에 시작 화면의 제목과 같은 글자로 가는 곳을 쓴다.
     let name = c.to.name();
     let size = (84.0 * k).min(ui.size.x * 0.9 / ui.width(name, 1.0));
@@ -325,9 +327,7 @@ fn lesson(skill: Skill, i: usize, b: &Buttons) -> String {
 
 /// 배운 능력은 둘이 함께 얻으므로, 구슬에서 멀리 있는 사람의 화면에도 띄운다.
 fn learned(ui: &mut Ui, world: &World, mine: &[usize], devices: [Option<Device>; 2], pad: &Binds, at: Vec2, size: Vec2, t: f32, k: f32) {
-    // 문을 비추는 작은 창이 떠 있으면 그 밑에 띄운다.
-    let low = if world.window(t).is_some() { 384.0 * k } else { 0.0 };
-    let mut p = at + Vec2::new(size.x / 2.0, (size.y * 0.3).max(low).min(size.y * 0.55));
+    let mut p = at + Vec2::new(size.x / 2.0, size.y * 0.3);
     for n in &world.notices {
         let Event::Learned(skill) = n.event else { continue };
         let part = ((world.tick - n.tick) as f32 + t) / n.event.ticks() as f32;

@@ -6,6 +6,7 @@ pub mod boss;
 pub mod camera;
 pub mod castle;
 pub mod chat;
+pub mod cinema;
 pub mod clock;
 pub mod crystal;
 pub mod garden;
@@ -647,8 +648,10 @@ pub struct World {
     fade: Option<shop::Fade>,
     /// 상점에 있는 동안 멈춰 있는 바깥.
     outside: Option<shop::Outside>,
-    /// 멀리서 열리는 문을 비추는 중.
-    show: Option<camera::Show>,
+    /// 규칙을 멈추고 보여 주는 연출.
+    cinema: cinema::Cinema,
+    /// 그림이 세운, 눈앞을 가리는 것. 규칙에는 닿지 않고 연출의 눈만 비켜 간다.
+    pub clutter: Vec<level::Block>,
     /// 처음 들어선 방을 보여 주는 화면과 지난 틱.
     reveal: Option<(View, u32)>,
     /// 지난 틱에 열려 있던 방 문. 막 불러온 층의 문을 새로 열린 것으로 보지 않게 한다.
@@ -696,7 +699,8 @@ impl World {
             calm: false,
             fade: None,
             outside: None,
-            show: None,
+            cinema: Default::default(),
+            clutter: vec![],
             reveal: None,
             ways: vec![],
             shots: vec![],
@@ -825,7 +829,8 @@ impl World {
         self.notices.clear();
         self.finished = None;
         self.entered = self.tick;
-        (self.menu, self.fade, self.show, self.reveal, self.outside) = (None, None, None, None, None);
+        (self.menu, self.fade, self.reveal, self.outside) = (None, None, None, None);
+        self.cinema = Default::default();
         self.ways.clear();
         let joined = self.players.each_ref().map(Option::is_some);
         self.players = [None, None];
@@ -860,9 +865,10 @@ impl World {
         if self.players.iter().all(Option::is_none) {
             return;
         }
-        if self.step_fade(inputs) || self.step_talk(inputs) || self.step_menu(inputs) {
+        if self.step_fade(inputs) || self.step_talk(inputs) || self.step_reel(inputs) || self.step_menu(inputs) {
             return;
         }
+        self.unfilm();
         self.tick += 1;
         self.notices.retain(|n| self.tick - n.tick < n.event.ticks());
         self.level.spring = if self.party.has(Ware::Boots) { 1.2 } else { 1.0 };
@@ -921,7 +927,8 @@ impl World {
                         Place::Heart => Place::Throne,
                         _ => Place::Hub,
                     };
-                    self.go(Way::Floor(next), self.level.at(self.level.length() - 1.0));
+                    let end = self.level.length() - 1.0;
+                    self.go(Way::Floor(next), self.level.at(end), -self.level.dir(end));
                 }
                 return;
             }
@@ -946,6 +953,8 @@ impl World {
         if talk.wait > 0 {
             talk.wait -= 1;
             self.hold(inputs);
+            self.roll(1);
+            self.frame_talk();
             return true;
         }
         talk.ticks += 1;
@@ -960,6 +969,8 @@ impl World {
             self.talk = None;
         }
         self.hold(inputs);
+        self.roll(1);
+        self.frame_talk();
         true
     }
 
@@ -1008,7 +1019,7 @@ impl World {
         if home && self.can_go_home() {
             let home = if self.place() == Place::Rooms { Place::Garden } else { Place::Hub };
             // 문 없이 떠나므로 걸어갈 자리도 없다.
-            self.go(Way::Floor(home), Vec3::INFINITY);
+            self.go(Way::Floor(home), Vec3::INFINITY, Vec3::Z);
             self.menu = None;
         }
         self.hold(inputs);
@@ -1026,14 +1037,14 @@ impl World {
             let Some(p) = p else { continue };
             p.seat(at + out * 1.2 + out.cross(Vec3::Y) * way * 0.9 + Vec3::Y * RADIUS, out);
         }
-        // 앞 방의 문을 비추던 작은 창은 두고 간다.
-        self.show = None;
+        // 앞 방에서 비출 것은 두고 간다.
+        self.cinema.drop_cues();
         self.cut_cameras();
     }
 
     /// 규칙이 멈춰 있는지. 두 틱 사이를 그리면 떨린다.
     pub fn paused(&self) -> bool {
-        self.talk.is_some() || self.menu.is_some() || self.fade.is_some()
+        self.talk.is_some() || self.menu.is_some() || self.fade.is_some() || self.cinema.filming()
     }
 
     /// 메뉴에 보이는 줄.
@@ -1073,6 +1084,11 @@ impl World {
     }
 
     fn notify(&mut self, event: Event, pos: Vec3) {
+        match event {
+            Event::Learned(_) => self.cue(cinema::Cue::Learned),
+            Event::Secret => self.cue(cinema::Cue::Secret(pos)),
+            _ => {}
+        }
         self.notices.push(Notice { event, pos, tick: self.tick });
     }
 
@@ -1167,18 +1183,16 @@ impl World {
         let timed = |s: &&mut Switch| s.kind == SwitchKind::Target && s.hold.is_some() && s.on_until < self.tick;
         self.level.switches.iter_mut().filter(timed).for_each(|s| s.on_until = 0);
         self.step_orbs();
-        let fresh = self.level.gates.iter().find(|g| g.latch && g.t == 0.0 && self.level.group_on(g.group, self.tick)).map(|g| g.group);
+        let mut fresh: Vec<usize> = self.level.gates.iter().filter(|g| g.latch && g.t == 0.0 && self.level.group_on(g.group, self.tick)).map(|g| g.group).collect();
         // 발판을 밟는 동안만 열리는 방 문은 밟을 때마다 비추지 않는다.
         let ways: Vec<bool> = self.level.floor.iter().flat_map(|f| &f.passages).map(|d| d.group.is_some_and(|g| self.level.group_on(g, u32::MAX))).collect();
-        let way = ways.iter().zip(&self.ways).position(|(now, before)| *now && !before);
-        let way = way.and_then(|n| self.level.floor.as_ref()?.passages[n].group);
+        let doors = self.level.floor.iter().flat_map(|f| &f.passages);
+        fresh.extend(ways.iter().zip(&self.ways).zip(doors).filter(|((now, before), _)| **now && !**before).filter_map(|(_, d)| d.group));
         self.ways = ways;
-        fresh.or(way).into_iter().for_each(|group| self.show_off(group));
-        // 비출 문은 창이 열린 다음에 움직인다.
-        self.step_show();
-        let show = self.show.take();
-        self.step_gates(|g| show.as_ref().is_none_or(|s| s.lets(g)));
-        self.show = show;
+        fresh.into_iter().for_each(|group| self.show_off(group));
+        // 비출 문은 화면이 간 다음에 움직인다.
+        let held: Vec<bool> = self.level.gates.iter().map(|g| self.cinema.holds(g)).collect();
+        self.step_gates(|n, _| !held[n]);
         let Some(floor) = &mut self.level.floor else { return };
         for m in &mut floor.movers {
             let Some(arm) = &mut m.arm else { continue };
@@ -1210,11 +1224,11 @@ impl World {
         }
     }
 
-    fn step_gates(&mut self, moves: impl Fn(&Gate) -> bool) {
+    fn step_gates(&mut self, moves: impl Fn(usize, &Gate) -> bool) {
         for i in 0..self.level.gates.len() {
             let on = self.level.group_on(self.level.gates[i].group, self.tick);
             let gate = &mut self.level.gates[i];
-            if !moves(gate) {
+            if !moves(i, gate) {
                 continue;
             }
             let open = on || (gate.latch && gate.t >= 1.0);
@@ -1503,7 +1517,7 @@ impl World {
             Place::Shop => Way::Shop,
             _ => Way::Floor(to),
         };
-        self.go(way, at);
+        self.go(way, at, Vec3::Z);
         true
     }
 
@@ -1512,8 +1526,8 @@ impl World {
         let Some(floor) = &self.level.floor else { return false };
         let Some((door, side)) = floor.passage(pos) else { return false };
         if self.passable(&floor.passages[door]) {
-            let at = floor.passages[door].ends[side].0;
-            self.go(Way::Passage(door, 1 - side), at);
+            let (at, out) = floor.passages[door].ends[side];
+            self.go(Way::Passage(door, 1 - side), at, out);
         }
         true
     }

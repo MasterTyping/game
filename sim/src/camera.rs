@@ -5,7 +5,7 @@ use glam::{Quat, Vec2, Vec3};
 
 use crate::arena::Shape;
 use crate::castle::{Floor, Place};
-use crate::level::{Block, Gate, Level, Look};
+use crate::level::{Block, Level, Look};
 use crate::{Player, World};
 
 /// 화면이 바뀔 때 섞는 틱. 방향이 도는 만큼(라디안)과 눈이 옮기는 만큼(m) 길어진다.
@@ -51,13 +51,6 @@ const HALL: [f32; 3] = [4.0, 12.0, 4.0];
 const OFF_WALL: f32 = 4.0;
 /// 처음 들어선 방을 멀리서 보여 주는 틱. 움직이면 짧은 쪽에서 그친다.
 const REVEAL: [u32; 2] = [30, 110];
-/// 멀리서 열리는 것을 비추는 작은 창이 다 열리는 틱, 문이 움직이기 시작하는 틱, 그 뒤로 비추는 틱. 높이 이어진 것은 1m마다 더 비춘다.
-const SHOW_OPEN: u32 = 14;
-const SHOW_GO: u32 = 24;
-const SHOW_HOLD: u32 = 84;
-const SHOW_CLIMB: f32 = 1.5;
-/// 이 안에서 열리면 보던 화면에 이미 들어 있다.
-const SHOW_NEAR: f32 = 8.0;
 /// 이보다 기울이면 스틱을 잡고 있는 것으로 본다.
 const TILT: f32 = 0.3;
 /// 화면이 바뀐 뒤 스틱을 이만큼(라디안) 돌리면 새 화면을 따른다.
@@ -560,25 +553,6 @@ pub fn smooth(t: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// 멀리서 열리는 문을 작은 창으로 비추는 장면. 놀이는 멈추지 않고, 그 문만 창이 열린 다음에 움직인다.
-pub(crate) struct Show {
-    ticks: u32,
-    hold: u32,
-    group: usize,
-    /// 비추는 길의 처음과 끝. 아래에서 위로 훑는다.
-    path: [Vec3; 2],
-    /// 바라보는 쪽. 문이 비스듬히 보이게 조금 돌린다.
-    dir: Vec3,
-}
-
-impl Show {
-    /// 이제 움직여도 되는 문인지. 창이 훑는 순서대로 아래부터 열린다.
-    pub(crate) fn lets(&self, gate: &Gate) -> bool {
-        let late = ((gate.closed.y - self.path[0].y) * SHOW_CLIMB).max(0.0) as u32;
-        gate.group != self.group || !gate.latch || self.ticks >= SHOW_GO + late
-    }
-}
-
 impl Floor {
     /// 옆에서 보는 구역이면 깊이의 방향과 그 면의 한 점.
     pub(crate) fn plane(&self, p: Vec3) -> Option<(Vec3, Vec3)> {
@@ -624,56 +598,6 @@ impl World {
     pub(crate) fn reveal(&mut self, room: usize) {
         let new = self.level.floor.as_ref().filter(|f| !f.visited[room]);
         self.reveal = new.and_then(|f| f.reveals.iter().find(|r| r.0 == room)).map(|r| (r.1, 0));
-    }
-
-    /// `group`이 여는 것이 모두에게서 멀면 비추기 시작한다. 한 화면인 방은 이미 다 보인다.
-    pub(crate) fn show_off(&mut self, group: usize) {
-        let Some(floor) = self.level.floor.as_ref().filter(|f| f.fighting().is_none() && self.show.is_none() && !self.one_screen) else { return };
-        let gates = self.level.gates.iter().filter(|g| g.group == group);
-        let gates = gates.map(Gate::spot);
-        let doors = floor.passages.iter().filter(|d| d.group == Some(group)).map(|d| d.ends[0].0 + Vec3::Y * 1.5);
-        let spots: Vec<Vec3> = gates.chain(doors).collect();
-        if spots.is_empty() {
-            return;
-        }
-        let (low, high) = spots.iter().fold((Vec3::MAX, Vec3::MIN), |(a, b), s| (a.min(*s), b.max(*s)));
-        let path = [low.midpoint(high).with_y(low.y), low.midpoint(high).with_y(high.y)];
-        // 다른 방은 그리지 않으므로 비추어도 빈 곳이다.
-        if self.room().is_some_and(|n| floor.room(path[0]) != n) {
-            return;
-        }
-        // 바퀴에 탄 사람은 빗장을 이미 마주 보고 있다.
-        let riding = floor.wheel.as_ref().is_some_and(|w| w.aboard.contains(&true));
-        let near = |p: &Player| riding || spots.iter().any(|s| s.distance(p.pos) < SHOW_NEAR);
-        let Some(who) = self.players.iter().flatten().find(|p| p.active() && !near(p)) else { return };
-        let dir = floor.zone(path[0], None).and_then(|z| self.view(z)).map_or_else(|| self.level.view(self.level.progress(path[0])), |view| view.dir(path[0]));
-        let side = (who.pos - path[0]).dot(dir.cross(Vec3::Y));
-        let dir = Quat::from_rotation_y(0.4f32.copysign(side)) * dir;
-        let hold = SHOW_HOLD + ((high.y - low.y) * SHOW_CLIMB) as u32;
-        self.show = Some(Show { ticks: 0, hold, group, path, dir });
-    }
-
-    pub(crate) fn step_show(&mut self) {
-        let Some(show) = &mut self.show else { return };
-        show.ticks += 1;
-        if show.ticks >= SHOW_GO + show.hold {
-            self.show = None;
-        }
-    }
-
-    /// 열리는 문을 비추는 작은 창의 눈과 바라보는 곳, 창이 열린 정도.
-    pub fn window(&self, t: f32) -> Option<(Pose, f32)> {
-        let show = self.show.as_ref().filter(|_| !self.paused())?;
-        let [low, high] = show.path;
-        let now = show.ticks as f32 + t;
-        let end = (SHOW_GO + show.hold) as f32;
-        let along = ((now - SHOW_GO as f32) / (show.hold - SHOW_HOLD / 2) as f32).clamp(0.0, 1.0);
-        let target = low.lerp(high, smooth(along));
-        let moving = self.level.gates.iter().any(|g| g.group == show.group && g.t > 0.0 && g.t < 1.0);
-        let shake = if moving && !self.calm { Vec3::Y * (now * 1.9).sin() * 0.05 } else { Vec3::ZERO };
-        let eye = target - show.dir * 13.0 + Vec3::Y * 4.0;
-        let part = (now / SHOW_OPEN as f32).min((end - now) / SHOW_OPEN as f32).clamp(0.0, 1.0);
-        Some((Pose::new(target.lerp(eye, self.level.sight(target, eye)) + shake, target + shake), smooth(part)))
     }
 
     pub(crate) fn step_cameras(&mut self) {
@@ -1299,35 +1223,6 @@ mod tests {
         run(&mut w, 200, [Input { stick, ..IDLE }, IDLE]);
         assert!(at(&w, 0).x > 15.0 && (at(&w, 0).z - 2.0).abs() < 0.3, "{}", at(&w, 0));
         assert!((pose(&w, 0)[0].z - 20.0).abs() < 0.01);
-    }
-
-    /// 멀리서 열리는 문은 작은 창으로 비추고, 그동안에도 놀이는 멈추지 않는다.
-    #[test]
-    fn far_gate_is_shown_in_a_window_while_the_game_goes_on() {
-        for far in [40.0, 3.0] {
-            let mut w = world(1, &[(-40.0, 80.0, View::side(Vec3::NEG_Z, Vec3::ZERO))]);
-            put(&mut w, 0, 0.0, 0.0, 0.0);
-            w.level.shut(far, 5);
-            w.level.switch(crate::level::SwitchKind::Plate, 5, Vec3::new(0.0, 0.0, 30.0));
-            run(&mut w, 60, [IDLE; 2]);
-            w.level.switches.last_mut().unwrap().on_until = u32::MAX;
-            let (mut windows, mut seen_gate, from) = (0, false, at(&w, 0).x);
-            for t in 0..200 {
-                let tick = w.tick;
-                w.step([Input { stick: Vec2::NEG_X, ..IDLE }, IDLE]);
-                assert!(!w.paused() && w.tick == tick + 1);
-                // 큰 화면은 늘 사람을 따라간다.
-                assert!(seen(w.cameras[0].pose(), at(&w, 0)), "{t}");
-                if let Some((pose, part)) = w.window(1.0) {
-                    windows += 1;
-                    let gate = w.level.gates.last().unwrap();
-                    assert!(gate.t == 0.0 || part == 1.0 || gate.t == 1.0);
-                    seen_gate |= part == 1.0 && seen(pose, Vec3::new(far, 1.5, 0.0));
-                }
-            }
-            assert_eq!((seen_gate, windows > 0), (far > SHOW_NEAR, far > SHOW_NEAR));
-            assert!(w.window(1.0).is_none() && w.level.gates.last().unwrap().t == 1.0 && at(&w, 0).x < from - 20.0);
-        }
     }
 
     /// 옆에서 보는 곳에서는 사람이 비킬 수 없으므로 적도 공도 깊이로 움직이지 않는다.

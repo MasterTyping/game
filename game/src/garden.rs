@@ -92,6 +92,8 @@ pub fn lock(out: &mut Vec<Instance>, group: usize, at: Vec3, on: bool, time: f32
             }
             rig.part(Ball, [0.0, 2.8, 0.0], [1.3; 3], if on { 0xffd98a } else { 0x6f7a88 });
         }
+        // 두 반쪽을 모으는 자리는 미로와 풍차의 끝이라, 거기에 이미 바람개비가 있다.
+        9 => {}
         // 나머지는 다다르면 도는 바람개비. 미로와 풍차의 끝에서는 문을 가리지 않게 옆에 선다.
         _ => {
             let foot = if matches!(group, 60 | 80) { Vec3::new(at.x, 0.0, -3.5) } else { at - Vec3::Y };

@@ -462,7 +462,7 @@ impl Critters {
         let fresh = world.tick != self.tick;
         self.tick = world.tick;
         let people = || world.players.iter().flatten().filter(|p| p.active()).map(|p| p.pos);
-        let focus: Vec<Vec3> = world.players.iter().flatten().map(|p| p.pos).chain(world.window(1.0).map(|w| w.0.target)).collect();
+        let focus: Vec<Vec3> = world.players.iter().flatten().map(|p| p.pos).chain(world.cinema(1.0).map(|pose| pose.target)).collect();
         let room = world.level.floor.as_ref().zip(world.room());
         let mut count = [0; 2];
         for (n, (e, slot)) in enemies.iter().zip(&mut self.actors).enumerate() {

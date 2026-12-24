@@ -514,6 +514,17 @@ pub(crate) fn guidepost(out: &mut Vec<Instance>, at: Vec3, rot: Quat, size: f32)
     lucent(out, Guidepost, at, rot, Vec3::splat(size));
 }
 
+/// 연출의 눈이 비켜 갈 배경. 홀로 서서 뒤의 것을 가리는 팻말과 바람개비다.
+pub fn clutter(scenery: &[Instance]) -> Vec<Block> {
+    let kinds = [(Guidepost, Vec3::Y, Vec3::new(0.9, 1.1, 0.2)), (Pinwheel, Vec3::ZERO, Vec3::new(1.0, 1.0, 0.2))];
+    let block = |i: &Instance| {
+        let (_, at, half) = kinds.into_iter().find(|k| k.0 as u32 == i.shape)?;
+        let (size, rot, _) = i.model.to_scale_rotation_translation();
+        Some(Block { center: i.model.transform_point3(at), half: half * size, rot, look: Look::Prop })
+    };
+    scenery.iter().filter_map(block).collect()
+}
+
 /// 돌문틀과 두 문짝. `angle`만큼 앞으로 열린다. 문틀의 원점은 바닥에서 1.95 위다.
 fn gateway(out: &mut Vec<Instance>, foot: Vec3, turn: Quat, angle: f32) -> Vec3 {
     let at = foot + Vec3::Y * 1.95;
@@ -1281,25 +1292,27 @@ pub fn actors(
     forms: &[Form; 2],
     (troupe, puppet): (&Troupe, &Puppet),
     critters: &Critters,
-    held: Option<(u32, u32)>,
+    (held, idle): (Option<(u32, u32)>, f32),
 ) -> (Vec<Instance>, Vec<Mat4>) {
     let mut out = vec![];
     let mut bones = vec![];
     let time = (world.tick as f32 + t) * DT;
+    // 규칙이 멈춘 연출에서도 숨 쉬고 일렁이는 것의 시각
+    let alive = time + idle;
     blocks(&mut out, world);
     signs(&mut out, world, devices, pad, t);
     switches(&mut out, world, time);
     puzzles(&mut out, world, t);
     if let Some(floor) = &world.level.floor {
-        treasures(&mut out, world, floor, time, t);
-        friends(&mut out, &mut bones, troupe, world, floor, time);
+        treasures(&mut out, world, floor, alive, t);
+        friends(&mut out, &mut bones, troupe, world, floor, alive);
         gate_dust(&mut out, world);
         prize_sign(&mut out, world, floor, t);
         dangers(&mut out, &mut bones, (troupe, puppet), world, floor, t, time);
-        passages(&mut out, world, floor, time, t);
-        nets(&mut out, world, floor, time);
+        passages(&mut out, world, floor, alive, t);
+        nets(&mut out, world, floor, alive);
         match floor.place {
-            Place::Hub => garden::awake(&mut out, world, time),
+            Place::Hub => garden::awake(&mut out, world, alive),
             Place::Clock => clock::alive(&mut out, floor, time),
             Place::Crystal => crystal::alive(&mut out, time),
             Place::Heart => {

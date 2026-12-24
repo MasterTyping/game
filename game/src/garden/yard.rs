@@ -60,7 +60,8 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
             rig.turned(Shaft, Vec3::new(x + 1.7, i as f32 * 2.5, FRONT + 0.06), Quat::from_rotation_z(FRAC_PI_2), Vec3::new(0.18, 0.85, 0.18), Vec3::ONE);
         }
     }
-    for (x, y, turn) in [(4.4, 0.0, 0.0), (55.5, 12.0, 0.0), (28.6, 12.0, PI)] {
+    // 첫 팻말은 처음 선 두 사람과 겹치지 않게 앞에 둔다.
+    for (x, y, turn) in [(6.6, 0.0, 0.0), (55.5, 12.0, 0.0), (28.6, 12.0, PI)] {
         guidepost(out, v(x, y, if y > 0.0 { -7.2 } else { -1.2 }), Quat::from_rotation_y(turn), 1.3);
     }
     let ways = &level.floor.as_ref().expect("정원이다").passages;

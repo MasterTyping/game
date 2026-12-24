@@ -2128,7 +2128,9 @@ fn opened(in: Varying) -> bool {
         } else if (whole) {
             reach = 4.5;
         }
-        open = smoothstep(reach + 2.0, reach, distance(in.world, scene.eye.xyz));
+        // 연출의 화면에서는 눈에 닿을 만큼 가까운 것만 비운다.
+        let film = 1.0 + 0.75 * min(scene.heroes[0].w, min(scene.heroes[1].w, 0.0));
+        open = smoothstep((reach + 2.0) * film, reach * film, distance(in.world, scene.eye.xyz));
     }
     // 구덩이에 빠지면 눈이 축대 속으로 들어간다.
     if (in.material == BRICK && in.form == FAR) {
@@ -2140,7 +2142,7 @@ fn opened(in: Varying) -> bool {
         let far = length(to);
         let way = in.world - scene.eye.xyz;
         let deep = dot(way, to) / far;
-        if (hero.w == 0.0 || deep < 0.0 || deep > far - 0.6 || (in.normal.y > 0.5 && in.world.y < hero.y)) {
+        if (hero.w <= 0.0 || deep < 0.0 || deep > far - 0.6 || (in.normal.y > 0.5 && in.world.y < hero.y)) {
             continue;
         }
         let wide = 1.0 + (hero.w - 1.0) * 1.6;
