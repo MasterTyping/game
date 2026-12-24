@@ -824,7 +824,14 @@ fn main() {
     if let Some(phase) = boss {
         world.face_boss(phase.saturating_sub(1));
     }
-    let slot = if wand.is_some() || boss.is_some() || demo || asked().is_some() || world.place() == Place::Rooms || world.level.floor.is_none() { None } else { save::Slot::open(&mut world) };
+    // 확인용. `--room=3`: `--place`의 그 방에서 시작한다. 방은 서쪽부터 0번이다.
+    let room = std::env::args().find_map(|a| a.strip_prefix("--room=").map(|n| n.parse().expect("--room에는 방 번호를 적어 주세요")));
+    if let Some(room) = room
+        && !world.start_in(room)
+    {
+        eprintln!("{room}번 방에는 이정표가 없어 층의 처음부터 시작합니다");
+    }
+    let slot = if wand.is_some() || boss.is_some() || room.is_some() || demo || asked().is_some() || world.place() == Place::Rooms || world.level.floor.is_none() { None } else { save::Slot::open(&mut world) };
     let casts = [(shapes::ONE, shapes::CAT), (shapes::TWO, shapes::BIRD)].map(|(kid, beast)| Cast { kid: Skeleton::load(kid), beast: Skeleton::load(beast) });
     let mut app = App {
         animators: std::array::from_fn(|i| Animator::new(&casts[i])),

@@ -115,10 +115,19 @@ connect 주소
 |---|---|
 | `--place=Garden` | 그 층에서 시작합니다. `Garden`, `Clock`, `Crystal`, `Heart` |
 | `--boss=1` ~ `--boss=10` | 그 층의 보스를 해당 단계부터 싸웁니다 |
-| `--demo` | 자동으로 플레이합니다 |
+| `--room=3` | 그 층의 해당 방에서 시작합니다. 방은 서쪽부터 0번입니다 |
+| `--demo` | 두 캐릭터가 자동으로 플레이합니다. Esc로 끝냅니다 |
 
 ```sh
 cargo run --release -- --place=Crystal --boss=10
+```
+
+2인 플레이는 `cargo demo`로 바로 볼 수 있습니다. 위의 옵션을 그대로 덧붙입니다.
+
+```sh
+cargo demo                          # 바람의 정원, 두 화면
+cargo demo --place=Clock --room=3   # 태엽 탑의 시계판, 한 화면을 함께 보는 방
+cargo demo --place=Crystal --room=4 # 온실의 유리 갱, 두 화면
 ```
 
 테스트는 `cargo test --workspace`로 돌립니다.

@@ -538,6 +538,20 @@ pub(crate) fn hint(b: &Boss, props: &[Prop]) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
+    /// 확인용 명령이 적어 둔 방: 시계판에서 시작한 두 사람이 스스로 끝까지 푼다.
+    #[test]
+    fn demo_can_start_at_the_dial() {
+        let mut w = World::new(crate::level::Level::of(crate::castle::Place::Clock));
+        assert!(w.start_in(super::halls::DIAL) && !w.start_in(99));
+        (0..2).for_each(|i| w.join(i));
+        assert_eq!(w.room(), Some(super::halls::DIAL));
+        while w.room() == Some(super::halls::DIAL) {
+            assert!(w.tick < 120 * 60);
+            w.step([w.bot(0), w.bot(1)]);
+        }
+        assert_eq!(w.room(), Some(super::halls::DIAL + 1));
+    }
+
     use glam::Vec2;
 
     use super::*;

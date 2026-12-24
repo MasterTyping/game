@@ -219,9 +219,9 @@ impl World {
         Some(if follow && matches!(view, View::Fixed { .. }) { View::Follow(view.dir()) } else { view })
     }
 
-    /// `group`이 여는 것이 모두에게서 멀면 비추기 시작한다.
+    /// `group`이 여는 것이 모두에게서 멀면 비추기 시작한다. 한 화면인 방은 이미 다 보인다.
     pub(crate) fn show_off(&mut self, group: usize) {
-        let Some(floor) = self.level.floor.as_ref().filter(|f| f.fighting().is_none() && self.show.is_none()) else { return };
+        let Some(floor) = self.level.floor.as_ref().filter(|f| f.fighting().is_none() && self.show.is_none() && !self.one_screen) else { return };
         let gates = self.level.gates.iter().filter(|g| g.group == group);
         let gates = gates.map(Gate::spot);
         let doors = floor.passages.iter().filter(|d| d.group == Some(group)).map(|d| d.ends[0].0 + Vec3::Y * 1.5);

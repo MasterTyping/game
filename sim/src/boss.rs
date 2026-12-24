@@ -563,16 +563,7 @@ impl Boss {
 impl World {
     /// 확인용. 이 층의 능력을 모두 배운 채 보스의 방에서 시작한다. `phase`단계(0부터) 직전까지 깎아 둔다.
     pub fn face_boss(&mut self, phase: usize) {
-        let place = self.place();
-        if place == Place::Garden {
-            // 빗장 안내가 나오지 않게 새 방을 끝낸 것으로 친다.
-            self.party.clear(Place::Rooms);
-        }
-        for &skill in place.skills() {
-            if !self.can(skill) {
-                self.party.skills.push(skill);
-            }
-        }
+        self.learn_floor();
         let Some(floor) = &mut self.level.floor else { return };
         let Some(boss) = &mut floor.boss else { return };
         if let Some(turn) = phase.checked_sub(1).and_then(|n| boss.turns().get(n)) {
@@ -588,6 +579,28 @@ impl World {
             *last = Vec3::new(west + 1.5, 0.0, 2.0);
         }
         floor.camp = floor.camps.len().checked_sub(1);
+    }
+
+    /// 확인용. 이 층의 능력을 모두 배운 채 `room`번 방의 첫 이정표에서 시작한다. 이정표가 없는 방이면 `false`다.
+    pub fn start_in(&mut self, room: usize) -> bool {
+        self.learn_floor();
+        let Some(floor) = &mut self.level.floor else { return false };
+        let camp = floor.camps.iter().position(|c| floor.room(*c) == room);
+        floor.camp = camp.or(floor.camp);
+        camp.is_some()
+    }
+
+    fn learn_floor(&mut self) {
+        let place = self.place();
+        if place == Place::Garden {
+            // 빗장 안내가 나오지 않게 새 방을 끝낸 것으로 친다.
+            self.party.clear(Place::Rooms);
+        }
+        for &skill in place.skills() {
+            if !self.can(skill) {
+                self.party.skills.push(skill);
+            }
+        }
     }
 
     pub(crate) fn step_boss(&mut self) {
