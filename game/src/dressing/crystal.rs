@@ -27,7 +27,11 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots) {
     repaint(out);
     let thin = (spots.feet.len() as f32 / CROWD).max(1.0);
     // 바닥에 그린 물과 무늬. 그 위에는 놓지 않는다.
-    let drawn: Vec<(Vec3, Vec3)> = out.iter().filter(|i| i.model.y_axis.length() < 0.12 && i.model.x_axis.length() > 0.9 && i.model.z_axis.length() > 0.9).map(|i| (i.model.w_axis.truncate(), (i.model.x_axis.abs() + i.model.z_axis.abs()).truncate() / 2.0)).collect();
+    let drawn: Vec<(Vec3, Vec3)> = out.iter().filter(|i| i.model.y_axis.length() < 0.12 && i.model.x_axis.length() > 0.9 && i.model.z_axis.length() > 0.9).map(|i| {
+        // 기본 도형은 너비가, 부품은 반폭이 1이다.
+        let half = if i.shape <= Rock as u32 { 0.5 } else { 1.0 };
+        (i.model.w_axis.truncate(), (i.model.x_axis.abs() + i.model.z_axis.abs()).truncate() * half)
+    }).collect();
     let bare = |s: &Spot, wide: f32| !drawn.iter().any(|(at, half)| ((s.at - at).abs() - *half).cmplt(Vec3::new(wide, 0.4, wide)).all());
     floor(out, &spots.ground.iter().copied().filter(|s| bare(s, 0.4)).collect::<Vec<_>>(), thin);
 
@@ -185,8 +189,7 @@ fn walls(out: &mut Vec<Instance>, walls: &[Spot], thin: f32) {
                 // 화분을 받치는 까치발
                 let mut rig = Rig::new(out, s.at, s.turn());
                 for x in [-0.22, 0.22] {
-                    rig.turned(Box, Vec3::new(x * half, -0.04, 0.2), Quat::IDENTITY, Vec3::new(0.09, 0.08, 0.42), hex(0x5a4452));
-                    rig.turned(Box, Vec3::new(x * half, -0.22, 0.15), Quat::from_rotation_x(-0.85), Vec3::new(0.07, 0.07, 0.42), hex(0x5a4452));
+                    crate::crystal::piece(&mut rig, Bracket, Vec3::X * x * half, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
                 }
             }
             match shape {

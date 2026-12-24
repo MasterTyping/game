@@ -345,6 +345,31 @@ pub enum Shape {
     RailPost,
     SwingRod,
     SwingAxle,
+    // 수정 온실의 지도에 놓는 것. 축마다 원점에서 가장 먼 거리가 1이다. 본래 크기는 `crystal.rs`에 있다.
+    Drape,
+    CurtainRod,
+    Tassel,
+    SunRelief,
+    MoonRelief,
+    RoseInlay,
+    LilyPads,
+    Kerb,
+    Jamb,
+    LionSpout,
+    Foam,
+    Geode,
+    Shard,
+    Climber,
+    GreatRose,
+    Briar,
+    WallTuft,
+    Fanlight,
+    FanlightGlass,
+    Cresting,
+    Bracket,
+    LookingFrame,
+    LookingFoot,
+    Wing,
 }
 
 const ALL: [Shape; 8] = [Shape::Box, Shape::Ball, Shape::Cylinder, Shape::Cone, Shape::Ring, Shape::Rock, Shape::Dab, Shape::Plate];
@@ -655,6 +680,33 @@ const CLOCKWORK: [(Shape, &str); 34] = [
     (Shape::SwingAxle, "SwingAxle"),
 ];
 
+const CONSERVATORY: [(Shape, &str); 24] = [
+    (Shape::Drape, "Drape"),
+    (Shape::CurtainRod, "CurtainRod"),
+    (Shape::Tassel, "Tassel"),
+    (Shape::SunRelief, "SunRelief"),
+    (Shape::MoonRelief, "MoonRelief"),
+    (Shape::RoseInlay, "RoseInlay"),
+    (Shape::LilyPads, "LilyPads"),
+    (Shape::Kerb, "Kerb"),
+    (Shape::Jamb, "Jamb"),
+    (Shape::LionSpout, "LionSpout"),
+    (Shape::Foam, "Foam"),
+    (Shape::Geode, "Geode"),
+    (Shape::Shard, "Shard"),
+    (Shape::Climber, "Climber"),
+    (Shape::GreatRose, "GreatRose"),
+    (Shape::Briar, "Briar"),
+    (Shape::WallTuft, "WallTuft"),
+    (Shape::Fanlight, "Fanlight"),
+    (Shape::FanlightGlass, "FanlightGlass"),
+    (Shape::Cresting, "Cresting"),
+    (Shape::Bracket, "Bracket"),
+    (Shape::LookingFrame, "LookingFrame"),
+    (Shape::LookingFoot, "LookingFoot"),
+    (Shape::Wing, "Wing"),
+];
+
 pub fn build() -> Meshes {
     let mut vertices = vec![];
     let mut ranges: Vec<_> = ALL
@@ -720,6 +772,7 @@ pub fn build() -> Meshes {
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/devices.glb"), &DEVICES));
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/courtyard.glb"), &COURTYARD));
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/dressing/clockwork.glb"), &CLOCKWORK));
+    ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/dressing/conservatory.glb"), &CONSERVATORY));
     Meshes { vertices, ranges, textures }
 }
 
@@ -854,9 +907,9 @@ mod tests {
     #[test]
     fn shapes_fit_the_unit_box_and_face_outward() {
         let Meshes { vertices, ranges, textures } = build();
-        assert_eq!(ranges.len(), Shape::SwingAxle as usize + 1);
+        assert_eq!(ranges.len(), Shape::Wing as usize + 1);
         assert!(vertices.iter().all(|v| (v.layer as usize) < textures.len()));
-        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).chain(GOTHIC).chain(FITTINGS).chain(DEVICES).chain(COURTYARD).chain(CLOCKWORK).enumerate() {
+        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).chain(GOTHIC).chain(FITTINGS).chain(DEVICES).chain(COURTYARD).chain(CLOCKWORK).chain(CONSERVATORY).enumerate() {
             assert_eq!(shape as usize, ALL.len() + i);
             let part = &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize];
             assert!(!part.is_empty() && part.len() % 3 == 0);
