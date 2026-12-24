@@ -5,7 +5,7 @@ use sim::rpg::Element;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::forms;
-use crate::hud::{CREAM, INK, TITLE, outlined, rgba, title};
+use crate::hud::{CREAM, INK, RUST, TITLE, outlined, rgba, title};
 use crate::models::{DARK, Rig, WHITE, hex, instance, random};
 use crate::render::{BUBBLE, CLIFF, CRYSTAL, GLOW, Instance, PLAIN, SKY, STONE, TERRAIN, WOOD};
 use crate::shapes::Shape::*;
@@ -597,13 +597,13 @@ pub fn opening(ui: &mut Ui, saved: bool, sure: bool, time: f32, k: f32) {
     let at = Vec2::new(middle - size.x / 2.0, ui.size.y - size.y - 8.0 * k);
     ui.frame(Skin::Paper, at, size, 2.0 * k, Vec4::ONE);
     let start = if saved { "점프를 눌러 이어하기" } else { "점프를 눌러 시작" };
-    let blink = 0.7 + (time * 4.0).sin() * 0.3;
+    let blink = 0.8 + (time * 4.0).sin() * 0.2;
     let other = if sure { "한 번 더 누르면 지금까지의 기록을 치우고 처음부터 한다" } else if saved { "N / 패드 Y: 새로 시작   Esc: 끝내기" } else { "Esc: 끝내기" };
     for (text, x, y, size, color) in [
         (start, 245.0, 11.0, 27.0, rgba(INK, blink)),
-        ("1P Space   2P Enter   패드 A", 245.0, 45.0, 17.0, rgba(INK, 0.9)),
-        ("혼자서도 되고, 언제든 둘이 할 수 있다", 715.0, 16.0, 17.0, rgba(INK, 0.8)),
-        (other, 715.0, 43.0, 17.0, rgba(0x9a4b12, 1.0)),
+        ("1P Space   2P Enter   패드 A", 245.0, 45.0, 17.0, rgba(INK, 0.92)),
+        ("혼자서도 되고, 언제든 둘이 할 수 있다", 715.0, 16.0, 17.0, rgba(INK, 0.92)),
+        (other, 715.0, 43.0, 17.0, rgba(RUST, 1.0)),
     ] {
         ui.text(text, at + Vec2::new(x, y) * k, size * k, color, Align::Center);
     }

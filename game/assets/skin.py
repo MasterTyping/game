@@ -1,7 +1,7 @@
-"""Kenney UI Pack - Pixel Adventure(CC0)를 바람의 정원에 맞게 고쳐 skin.png를 만든다.
+"""Kenney UI Pack - Pixel Adventure(CC0)를 양피지에 어울리게 고쳐 skin.png를 만든다.
 
 python3 skin.py <Kenney files 폴더> <out.png>
-32픽셀 칸이 8x8개다. 첫 줄은 틀, 둘째 줄은 리본, 셋째 줄부터 칸마다 왼쪽 위에 16픽셀 아이콘이 있다.
+32픽셀 칸이 8x8개다. 첫 줄은 틀(양피지 둘은 `ui.wgsl`이 그리므로 비어 있다), 둘째 줄은 리본, 셋째 줄부터 칸마다 왼쪽 위에 16픽셀 아이콘이 있다.
 맨 아래 두 줄은 무기 고리의 받침과 커서(48픽셀)다. 자리는 `ui.rs`의 `Ui::medal`, `Ui::cursor`와 같아야 한다.
 순서는 `ui.rs`의 `Skin`, `Icon`과 같아야 한다.
 """
@@ -22,8 +22,6 @@ WOOD = ["#6d4b27", "#a3703a", "#c58747"]
 PAPER = "#fff1d2"
 
 GOLD = dict(zip(STEEL, ["#8a5a1c", "#e0a63c", "#ffe08a"]))
-# 밝은 글자가 읽히도록 속을 어둡게 한다.
-DARK_WOOD = dict(zip(WOOD, ["#4a2f1d", "#6b4527", "#a87040"]))
 
 INKS = {
     "k": "#4a2f1d", "w": "#fff8e4", "s": "#e8d0ac",
@@ -38,30 +36,7 @@ INKS = {
     "t": "#7ff0c8", "T": "#2fa88c", "f": "#ff6a2a", "F": "#c4361c", "a": "#3fa9ff", "A": "#2468c8",
 }
 
-# 왼쪽 위 귀퉁이에 얹는 장식. 다른 귀퉁이에는 뒤집어 쓴다. CORNER를 넘으면 틀과 함께 늘어난다.
-FLOWER = """
-.kkkk.......
-kpwwpkGGG...
-kwyywkhhgG..
-kwyywkgggG..
-kpwwpkGGG...
-.kkkkG......
-.GhgG.......
-.GhgG.......
-.GggG.......
-..GG........
-"""
-LEAVES = """
-............
-.GGG.GGG....
-.GhgGhhgG...
-.GggGgggG...
-..GGGGGG....
-.GhgG.......
-.GhgG.......
-.GggG.......
-..GG........
-"""
+# 네 귀퉁이에 박는 금 징.
 STUD = """
 .kkk...
 kylyk..
@@ -504,19 +479,12 @@ def stretch(tile, corner=CORNER):
     return out
 
 
-def decorate(tile, top_left=None, top_right=None, bottom_left=None, bottom_right=None):
-    for art, right, bottom in [
-        (top_left, False, False), (top_right, True, False), (bottom_left, False, True), (bottom_right, True, True),
-    ]:
-        if art:
-            picture = drawing(art)
-            assert max(picture.size) <= CORNER, "장식이 귀퉁이를 넘습니다"
-            if right:
-                picture = picture.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
-            if bottom:
-                picture = picture.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
-            tile.paste(picture, (right * (CELL - picture.width), bottom * (CELL - picture.height)), picture)
-    return tile
+def decorate(tile):
+    stud = drawing(STUD)
+    far = CELL - stud.width
+    for x in (0, far):
+        for y in (0, far):
+            tile.paste(stud, (x, y), stud)
 
 
 def shaded(light):
@@ -592,17 +560,15 @@ def main(folder, out):
 
     large, small = sheet("Large"), sheet("Small")
 
-    paper = decorate(stretch(recolor(cut(large, 32, 18), GOLD)), FLOWER, LEAVES, LEAVES, FLOWER)
-    wood = decorate(stretch(recolor(cut(large, 32, 17), GOLD | DARK_WOOD)), LEAVES, None, None, LEAVES)
     slot = stretch(recolor(cut(large, 32, 19), GOLD))
     # 안쪽 테두리를 한 겹 깎아 다른 틀과 두께를 맞추고, 흠집도 함께 지운다.
     slot.paste((0, 0, 0, 0), (6, 6, 26, 26))
-    decorate(slot, None, None, None, LEAVES)
+    decorate(slot)
 
     # 작은 판의 위아래 빈 줄을 뺀다.
     button = cut(small, 16, 49).crop((0, 2, 16, 14))
-    plate = stretch(recolor(button, dict(zip(WOOD, ["#c79a5e", "#f3d9a4", "#fffaf0"])) | {PAPER: "#fbe6bd"}), 6)
-    chosen = stretch(recolor(button, dict(zip(WOOD, ["#47802f", "#aee070", "#fff0a0"])) | {PAPER: "#fff6b8"}), 6)
+    plate = stretch(recolor(button, dict(zip(WOOD, ["#9a6b3a", "#d9b377", "#f3dcaa"])) | {PAPER: "#ecd19a"}), 6)
+    chosen = stretch(recolor(button, dict(zip(WOOD, ["#7a2418", "#e0a63c", "#fff0a0"])) | {PAPER: "#ffe59a"}), 6)
     # 막대는 낮아서 테두리를 한 겹 벗긴다.
     gauge = button.crop((1, 1, 15, 11))
     for x in (0, 13):
@@ -610,15 +576,10 @@ def main(folder, out):
             gauge.putpixel((x, y), (0, 0, 0, 0))
     gauge = stretch(recolor(gauge, {WOOD[0]: "#4a2f1d", WOOD[1]: "#e0a63c", WOOD[2]: "#c58747", PAPER: "#38231a"}), 5)
 
-    scroll = stretch(recolor(cut(large, 32, 18), GOLD | {PAPER: "#33241f"}))
-    # 안쪽 흠집을 지우고 귀퉁이에 금 징을 박는다.
-    scroll.paste(rgba("#33241f"), (5, 5, 27, 27))
-    decorate(scroll, *[STUD] * 4)
-
     skin = Image.new("RGBA", (CELL * 8, CELL * 8))
-    for i, tile in enumerate([paper, wood, slot, plate, chosen, gauge, scroll]):
+    for i, tile in enumerate([slot, plate, chosen, gauge], 2):
         skin.paste(tile, (i * CELL, 0))
-    ribbon = {PAPER: "#ffe08a", "#8e3f38": "#7d2f33", "#e2665b": "#d9544f", "#c6594f": "#bb4345"}
+    ribbon = {PAPER: "#ffe08a", "#8e3f38": "#5e1a1c", "#e2665b": "#a83232", "#c6594f": "#8c2628"}
     for i in range(3):
         skin.paste(recolor(cut(large, 32, 56 + i), ribbon), (i * CELL, CELL))
     for i, art in enumerate(ICONS.values()):
