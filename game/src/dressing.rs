@@ -85,7 +85,7 @@ pub fn dress(out: &mut Vec<Instance>, level: &Level, room: Option<usize>) {
         if floor.place != Place::Shop {
             let near = Near::of(level, floor, n, &bulks(out));
             gothic::gates(out, &near, &Spots::doors(floor), floor.place);
-            gothic::build(out, level, floor, n, &Near::of(level, floor, n, &bulks(out)));
+            gothic::build(out, level, floor, n, &mut Near::of(level, floor, n, &bulks(out)));
             gothic::dress(out, &Spots::of(level, floor, n, &bulks(out)), floor.place);
         }
         let spots = Spots::of(level, floor, n, &bulks(out));
@@ -299,22 +299,36 @@ impl Near {
 
     /// 벽 앞 `foot`의 양옆 `wide`까지에서 비어 있는 높이들. `head`는 밟을 수 있는 것 위에 비우는 높이다.
     fn gaps(&self, foot: Vec3, out: Vec3, wide: f32, span: [f32; 2], head: f32) -> Vec<[f32; 2]> {
+        self.free(foot, out, wide, span, head, |_| true)
+    }
+
+    /// 기둥이 설 수 있는 높이들. 벽을 따라 길게 이어진 관은 기둥에 걸쳐도 된다.
+    fn runs(&self, foot: Vec3, out: Vec3, span: [f32; 2]) -> Vec<[f32; 2]> {
+        let mut runs = self.free(foot, out, 0.7, span, 0.0, |b| b.high.y - b.low.y > 1.0 || (b.high - b.low).max_element() < 6.0);
+        // 짧은 것은 기둥이 아니라 벽 앞에 놓은 석등으로 보인다.
+        runs.retain(|g| g[1] - g[0] > 6.0 || g[1] == span[1] && g[1] - g[0] > 3.0);
+        runs
+    }
+
+    fn free(&self, foot: Vec3, out: Vec3, wide: f32, span: [f32; 2], head: f32, blocks: impl Fn(&Bounds) -> bool) -> Vec<[f32; 2]> {
         let front = column(foot, out, wide);
         let over = |b: &&Bounds| b.over(&front);
         let solid: Vec<&Bounds> = self.solid.iter().map(|s| &s.0).filter(over).collect();
         let [busy, decor] = [&self.busy, &self.decor].map(|list| list.iter().filter(over).collect::<Vec<_>>());
+        // 벽 너머로 솟은 지붕의 살과 꽃은 벽 앞을 막지 않는다.
+        let decor: Vec<&Bounds> = decor.into_iter().filter(|b| blocks(b) && (b.low.midpoint(b.high) - foot).dot(out) > -1.0).collect();
         let side = out.cross(Vec3::Y);
         // 가림은 한 점씩 재므로 폭이 넓으면 여러 점을 본다.
         let points: Vec<Vec3> = (-2..=2).map(|k| foot + out * 0.4 + side * wide * k as f32 / 2.0).collect();
-        let shown = self.shown.iter().flat_map(|s| points.iter().filter_map(|p| s.hidden(*p)));
+        // 옆벽에 붙은 것은 그 벽에 닿지 않은 안내판을 가리지 않는다.
+        let beside = |s: &&Shown| out.dot(s.toward).abs() > 0.5 || s.body.wide(Vec3::ONE).over(&front);
+        let shown = self.shown.iter().filter(beside).flat_map(|s| points.iter().filter_map(|p| s.hidden(*p)));
         gaps(&solid, &busy, &decor, shown, span, head)
     }
 
-    /// `foot`에서 선 것이 안내판이나 장식과 겹치는지. 발판에 가리는 것과, 벽을 따라 길게 이어진 관은 괜찮다.
-    fn hides(&self, foot: Vec3, out: Vec3, wide: f32, [low, high]: [f32; 2]) -> bool {
-        let front = column(foot, out, wide);
-        let over = |b: &&Bounds| b.over(&front) && b.low.y < high && b.high.y > low;
-        self.busy.iter().chain(self.decor.iter().filter(|b| b.high.y - b.low.y > 1.0 || b.high.x - b.low.x < 6.0)).any(|b| over(&b)) || self.shown.iter().filter_map(|s| s.hidden(foot + out * 0.4)).any(|[l, h]| l < high && h > low)
+    /// 벽 앞의 `foot`에 바로 밑을 받치는 바닥이 있는지.
+    fn stands(&self, foot: Vec3, out: Vec3) -> bool {
+        self.solid.iter().any(|(b, _)| b.holds((foot + out * 0.3).with_y(b.high.y - 0.01), 0.0) && (b.high.y - foot.y).abs() < 0.02)
     }
 }
 
@@ -445,9 +459,7 @@ impl Spots {
                     let foot = plane + side * (from.midpoint(to) + (n as f32 + 0.5 - columns as f32 / 2.0) * GRID[0]);
                     let front = column(foot, out, 0.9);
                     // 등지고 달리는 벽은 보이지 않는다.
-                    let mut views = zones.iter().filter(|z| Bounds { low: z.low, high: z.high }.wide(Vec3::ONE).over(&front)).map(|z| lens(Some(z.view)).0).peekable();
-                    let seen = if views.peek().is_none() { out != Vec3::NEG_Z } else { views.any(|dir| dir.dot(out) < 0.5) };
-                    if !seen {
+                    if !seen(zones.iter().copied(), &front, out) {
                         continue;
                     }
                     let [solid, busy, decor] = [&solid, &busy, &decor].map(|list| list.iter().copied().filter(|b| b.over(&front)).collect::<Vec<_>>());
@@ -490,6 +502,13 @@ fn center(stage: &[Spot]) -> Option<(Vec3, f32)> {
 
 fn luck(at: Vec3) -> f32 {
     random((at.x * 97.0) as i32 as u32 ^ ((at.z * 89.0) as i32 as u32) << 11 ^ ((at.y * 83.0) as i32 as u32) << 21)
+}
+
+/// `out`을 보는 벽의 앞 `front`가 화면에 들어오는지.
+fn seen<'a>(zones: impl IntoIterator<Item = &'a Zone>, front: &Bounds, out: Vec3) -> bool {
+    let over = zones.into_iter().filter(|z| Bounds { low: z.low, high: z.high }.wide(Vec3::ONE).over(front));
+    let mut views = over.map(|z| lens(Some(z.view)).0).peekable();
+    if views.peek().is_none() { out != Vec3::NEG_Z } else { views.any(|dir| dir.dot(out) < 0.5) }
 }
 
 /// 벽 앞 0.9m까지를 위에서 내려다본 넓이. `wide`는 옆으로 뻗는 거리다.
@@ -638,8 +657,21 @@ mod tests {
             // 북쪽에 높은 벽이 선 방은 고딕 성의 안이고, 옥좌는 회랑이다.
             let [west, east] = floor.span(n);
             let walled = level.blocks.iter().any(|b| b.look == sim::level::Look::Prop && b.center.x == (west + east) / 2.0 && b.half.x > (east - west) / 2.0 && b.center.z < 0.0 && b.center.y + b.half.y > 6.0);
-            let kit = out.iter().filter(|i| gothic::reach(i.shape).is_some()).count();
-            assert!(place == Place::Shop || !(walled || place == Place::Throne) || kit > 12, "{place:?} {n}번 방에 고딕 부재가 {kit}개뿐이다");
+            // 벽머리의 띠와 성가퀴만으로는 눈높이의 벽이 비어 보인다. 겹쳐 쌓는 기둥은 한 자리로 센다.
+            let kit = [Shape::Lancet, Shape::Loops, Shape::Rose, Shape::Niche, Shape::Oriel, Shape::Buttress, Shape::Pier].map(|s| s as u32);
+            let mut bays: Vec<Vec3> = vec![];
+            for at in out.iter().filter(|i| kit.contains(&i.shape)).map(|i| i.model.w_axis.truncate()) {
+                if bays.iter().all(|b| (*b - at).with_y(0.0).length() > 0.5) {
+                    bays.push(at);
+                }
+            }
+            if place != Place::Shop && (walled || place == Place::Throne) {
+                assert!(bays.len() as f32 >= (east - west) / 14.0, "{place:?} {n}번 방에 창과 기둥이 {}개뿐이다", bays.len());
+                if let Some(&start) = floor.camps.iter().find(|c| floor.room(**c) == n) {
+                    let seen = |kinds: &[u32]| out.iter().any(|i| kinds.contains(&i.shape) && (i.model.w_axis.x - start.x).abs() < 12.0);
+                    assert!(seen(&kit[..5]) && seen(&kit[5..]), "{place:?} {n}번 방의 첫 화면에 창이나 기둥이 없다");
+                }
+            }
             let frames = [Shape::Lancet, Shape::Loops, Shape::Rose, Shape::Niche, Shape::Oriel, Shape::Pennon, Shape::Gate, Shape::Buttress, Shape::Pier].map(|s| s as u32);
             let frames: Vec<Bounds> = out.iter().filter(|i| frames.contains(&i.shape)).filter_map(|i| Some(bulk(i)?.wide(Vec3::new(-0.1, -0.1, 0.0)))).collect();
             for (k, a) in frames.iter().enumerate() {
