@@ -40,12 +40,13 @@ use forms::Form;
 use front::{Key, Menu, Page, Wish};
 use puppet::{Puppet, Stage, Troupe};
 use gilrs::{Axis, Button, EventType, GamepadId, Gilrs};
-use glam::{Vec2, Vec3};
-use render::{Frame, Instance, Renderer, window_rect};
+use glam::{Vec2, Vec3, Vec4};
+use render::{Frame, Instance, Renderer, Split, flatten, view_rects, window_rect};
 use ui::Ui;
 use settings::{Graphics, Settings};
 use sound::{Effect, Sound, Track};
 use sim::ball::BALL_WARNING;
+use sim::camera::{Pose, smooth};
 use sim::castle::{PLACES, Place};
 use sim::level::Level;
 use sim::sign::Prize;
@@ -144,6 +145,10 @@ struct App {
     last: Instant,
     pending: f32,
     stats: Stats,
+    split: Split,
+    /// 이야기에서 인물을 비추는 화면과, 그 화면으로 넘어간 정도.
+    posed: Pose,
+    stage: f32,
 }
 
 struct Stats {
@@ -434,6 +439,7 @@ impl App {
             }
             self.set(choice, by);
         }
+        let cut = self.world.place() != self.place || self.world.room() != self.room;
         if self.world.place() != self.place {
             self.arrive();
         }
@@ -443,6 +449,7 @@ impl App {
             // 화면이 어두운 사이에 바꿔, 밀던 공이 없는 방에서 미는 자세로 나오지 않게 한다.
             self.animators = std::array::from_fn(|i| Animator::new(&self.casts[i]));
         }
+        self.arrange(cut);
         for (i, form) in self.forms.iter_mut().enumerate() {
             let started = form.tick(self.world.heroes[i].weapon, self.world.players[i].as_ref().is_some_and(|p| p.swapping > 0));
             if started && self.world.players[i].is_some() && let Some(sound) = &self.sound {
@@ -475,6 +482,42 @@ impl App {
         }
     }
 
+    /// 이야기가 인물을 비출 때의 화면.
+    fn staged(&self) -> Option<Pose> {
+        // 마지막 싸움이 끝난 뒤에는 이름이 다 올라갈 때까지 공주와 꼬마 구름을 비춘다.
+        if self.rescued() {
+            return Some(heart::ENDING_VIEW);
+        }
+        // 보스를 소개하는 동안과 아리가 져서 털어놓는 동안에는 보스를 비춘다.
+        self.world.talk.as_ref().filter(|talk| matches!(talk.scene, Scene::Boss(_) | Scene::Won(Place::Throne)))?;
+        let boss = self.world.level.floor.as_ref()?.boss.as_ref()?;
+        Some(if boss.hp > 0.0 {
+            Pose::new(boss.pos + Vec3::new(0.0, 5.0, 11.0), boss.pos - Vec3::Y)
+        } else {
+            // 무릎 꿇은 아리는 숙인 얼굴이 보이게 더 낮고 가까이서 본다.
+            let at = boss.pos.with_y(boss.home.y);
+            Pose::new(at + Vec3::new(0.0, 1.2, 7.0), at - Vec3::Y * 1.2)
+        })
+    }
+
+    fn rescued(&self) -> bool {
+        self.world.finished.is_some() && self.world.place() == Place::Throne
+    }
+
+    /// 화면을 나누는 선과 이야기의 화면을 한 틱 옮긴다. `cut`이면 어두운 사이라 곧바로 바꾼다.
+    fn arrange(&mut self, cut: bool) {
+        let staged = self.staged();
+        let two = self.world.players.iter().all(Option::is_some) && !self.world.one_screen && staged.is_none();
+        if cut || self.split.open == 0.0 {
+            self.split.stacked = self.world.stacked();
+        }
+        let rate = if cut { 1.0 } else { DT / 0.5 };
+        let go = |now: f32, on: bool| now + (f32::from(on) - now).clamp(-rate, rate);
+        self.split.open = go(self.split.open, two);
+        self.stage = go(self.stage, staged.is_some());
+        self.posed = staged.unwrap_or(self.posed);
+    }
+
     fn hear(&self, before: &Before) {
         let Some(sound) = &self.sound else { return };
         // 귀는 크기를 곱으로 느끼므로 제곱해야 단계가 고르게 들린다.
@@ -490,42 +533,25 @@ impl App {
         let between = t;
         let t = if self.world.paused() { 1.0 } else { t };
         // 카메라는 멈춘 동안에도 움직일 수 있다.
-        // 혼자면 전체 화면, 둘이면 1P가 왼쪽 화면을 쓴다.
-        let mut views: Vec<_> = (0..2)
-            .filter(|&i| self.world.players[i].is_some())
-            .map(|i| self.world.prev_cameras[i].lerp(&self.world.cameras[i], between))
-            .map(|camera| (camera.eye(), camera.target()))
-            .collect();
-        if views.is_empty() {
-            return self.front(size);
-        }
-        if self.world.one_screen {
-            views.truncate(1);
-        }
-        // 보스를 소개하는 동안과 아리가 져서 털어놓는 동안에는 보스를 비춘다.
-        if self.world.talk.as_ref().is_some_and(|talk| matches!(talk.scene, Scene::Boss(_) | Scene::Won(Place::Throne)))
-            && let Some(boss) = self.world.level.floor.as_ref().and_then(|f| f.boss.as_ref())
-        {
-            // 무릎 꿇은 아리는 숙인 얼굴이 보이게 더 낮고 가까이서 본다.
-            views = vec![if boss.hp > 0.0 {
-                (boss.pos + Vec3::new(0.0, 5.0, 11.0), boss.pos - Vec3::Y)
-            } else {
-                let at = boss.pos.with_y(boss.home.y);
-                (at + Vec3::new(0.0, 1.2, 7.0), at - Vec3::Y * 1.2)
-            }];
-        }
-        // 마지막 싸움이 끝난 뒤에는 이름이 다 올라갈 때까지 공주와 꼬마 구름을 비춘다.
-        let rescued = self.world.finished.is_some() && self.world.place() == Place::Throne;
-        if rescued {
-            views = vec![heart::ENDING_VIEW];
-        }
+        let look = |i: usize| self.world.prev_cameras[i].pose().lerp(self.world.cameras[i].pose(), between);
+        let Some(first) = (0..2).find(|&i| self.world.players[i].is_some()) else { return self.front(size) };
+        // 혼자면 전체 화면, 둘이면 1P가 왼쪽이나 위쪽 화면을 쓴다. 나간 2P의 화면은 다 닫힐 때까지 비춘다.
+        let split = Split { open: if first == 0 { smooth(self.split.open) } else { 0.0 }, ..self.split };
+        let rects = view_rects(size, split);
+        let poses = [look(first).lerp(self.posed, smooth(self.stage)), look(1)];
+        let views: Vec<_> = poses.into_iter().zip(rects).map(|(pose, rect)| (if split.stacked { flatten(pose, rect.1) } else { pose }, rect)).collect();
         // 멀리서 열리는 문은 놀이를 멈추지 않고 작은 창으로 보여 준다.
-        let inset = self.world.window(t).map(|([eye, target], part)| ((eye, target), window_rect(size, part)));
+        let inset = self.world.window(t).map(|(pose, part)| (pose, window_rect(size, part, split.stacked)));
+        let seen = |i: usize, p: &sim::Player| (p.prev_pos.lerp(p.pos, t) + Vec3::Y * 0.2).extend(if self.stage == 0.0 { 1.0 + self.world.cameras[i].veil() } else { 0.0 });
+        let mut heroes = std::array::from_fn(|i| self.world.players[i].as_ref().map_or(Vec4::ZERO, |p| seen(i, p)));
+        if first == 1 && views.len() == 1 {
+            heroes.swap(0, 1);
+        }
         let time = (self.world.tick as f32 + t) * DT;
         let mut instances = self.scenery.clone();
         let (actors, mut bones) = models::actors(&self.world, t, self.devices, &self.casts, &self.animators, &self.forms, (&self.troupe, &self.puppet), &self.critters, self.held);
         instances.extend(actors);
-        if rescued {
+        if self.rescued() {
             // 대화로 규칙이 멈춰도 둘은 움직인다. 웃는 말이 오갈 때와 대화가 끝난 뒤에만 웃으며 손을 흔든다.
             let glad = self.world.talk.as_ref().is_none_or(|t| t.line().mood == Mood::Happy);
             heart::ending(&mut Stage { out: &mut instances, bones: &mut bones }, &self.troupe, self.started.elapsed().as_secs_f32(), glad);
@@ -538,20 +564,20 @@ impl App {
             settings: &self.settings,
             worn: self.forms.each_ref().map(Form::shown),
         };
-        hud::draw(&mut ui, &self.world, &views, t, self.devices, beasts, screen);
-        Frame { views, inset, instances, bones, ui: ui.quads, time, night: false }
+        hud::draw(&mut ui, &self.world, &views, split, t, self.devices, beasts, screen);
+        Frame { views, inset, heroes, instances, bones, ui: ui.quads, time, night: false }
     }
 
     /// 시작 화면. 아직 아무도 들어오지 않았다.
     fn front(&self, size: Vec2) -> Frame {
         let time = self.started.elapsed().as_secs_f32();
-        let views = vec![title::view(time, size)];
+        let views = vec![(title::view(time, size), (Vec2::ZERO, size))];
         let mut instances = self.front.clone();
         title::alive(&mut instances, time);
         instances.sort_by_key(Instance::order);
         let mut ui = Ui::new(size);
         front::draw(&mut ui, &self.menu, &self.settings, self.kept(), self.world.sure[0], time);
-        Frame { views, inset: None, instances, bones: vec![], ui: ui.quads, time, night: true }
+        Frame { views, inset: None, heroes: [Vec4::ZERO; 2], instances, bones: vec![], ui: ui.quads, time, night: true }
     }
 
     /// 시험 방에서 이정표에 처음 닿거나 끝냈을 때 터미널에 한 줄을 남긴다. 시험 플레이의 기록이다.
@@ -591,6 +617,42 @@ impl App {
             picture.save(&path).expect("그림을 저장할 수 없습니다");
             println!("{path}: 도형 {}개, 읽어 오기까지 {took:.1}ms", frame.instances.len());
         }
+    }
+
+    /// 지금 있는 방을 떠날 때까지 고르게 `count`장을 뽑아 film.png 한 장에 붙인다. 왼쪽 위부터 읽는다.
+    fn film(&mut self, count: usize) {
+        const CELL: [u32; 2] = [640, 360];
+        const COLUMNS: u32 = 4;
+        let renderer = Renderer::new(None, 1280, 720, &hud::PICTURES, self.settings.graphics);
+        let start = (self.world.place(), self.world.room());
+        let (mut shots, mut every): (Vec<(u32, image::RgbaImage)>, u32) = (vec![], 16);
+        // 길을 잃은 봇은 5분에서 그친다.
+        for tick in 0..18000 {
+            self.passed = tick;
+            self.tick();
+            if (self.world.place(), self.world.room()) != start || self.world.finished.is_some() {
+                break;
+            }
+            if tick % every != 0 || self.world.dark() > 0.0 {
+                continue;
+            }
+            self.started = Instant::now() - Duration::from_secs_f32(tick as f32 * DT);
+            let picture = renderer.capture(&self.scene(1.0, renderer.size()));
+            shots.push((tick + 1, image::imageops::thumbnail(&picture, CELL[0], CELL[1])));
+            if shots.len() > count * 4 {
+                every *= 2;
+                shots.retain(|s| (s.0 - 1) % every == 0);
+            }
+        }
+        let count = count.min(shots.len());
+        let mut sheet = image::RgbaImage::new(CELL[0] * COLUMNS, CELL[1] * (count as u32).div_ceil(COLUMNS));
+        for n in 0..count {
+            let (tick, picture) = &shots[n * (shots.len() - 1) / (count - 1).max(1)];
+            let (column, row) = (n as u32 % COLUMNS, n as u32 / COLUMNS);
+            image::imageops::replace(&mut sheet, picture, (column * CELL[0]) as i64, (row * CELL[1]) as i64);
+            print!("{tick}{}", if column == COLUMNS - 1 || n == count - 1 { "\n" } else { " " });
+        }
+        sheet.save("film.png").expect("그림을 저장할 수 없습니다");
     }
 
     fn update_title(&mut self) {
@@ -878,7 +940,7 @@ fn level() -> Level {
 
 fn asked() -> Option<Place> {
     let name = std::env::args().find_map(|a| a.strip_prefix("--place=").map(str::to_owned))?;
-    PLACES.into_iter().find(|p| format!("{p:?}") == name)
+    PLACES.into_iter().chain([Place::Rooms]).find(|p| format!("{p:?}") == name)
 }
 
 fn main() {
@@ -968,6 +1030,9 @@ fn main() {
         last: Instant::now(),
         pending: 0.0,
         stats: Stats::new(),
+        split: Split { open: 0.0, stacked: false },
+        posed: Pose::new(Vec3::ZERO, Vec3::NEG_Z),
+        stage: 0.0,
     };
     if demo {
         app.world.join(0);
@@ -988,6 +1053,11 @@ fn main() {
     // `--demo --shot=300,900`: 창 없이 그 틱의 화면을 shot-300.png처럼 저장하고 끝낸다.
     if let Some(ticks) = std::env::args().find_map(|a| a.strip_prefix("--shot=").map(str::to_owned)) {
         app.shoot(&ticks);
+        return;
+    }
+    // `--demo --place=Garden --room=1 --film=20`: 그 방을 지나는 동안의 화면을 film.png 한 장에 모으고 끝낸다.
+    if let Some(count) = std::env::args().find_map(|a| a.strip_prefix("--film=").map(str::to_owned)) {
+        app.film(count.parse().expect("--film에는 장 수를 적어 주세요"));
         return;
     }
     app.sound = Sound::new();

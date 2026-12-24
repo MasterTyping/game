@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec2, Vec3, Vec4};
+use sim::camera::{LENS, Pose};
 use wgpu::*;
 use winit::window::Window;
 
@@ -30,6 +31,8 @@ pub const BLOSSOM: u32 = 3;
 pub const CLEAR: u32 = 4;
 /// `PLAIN`의 `Instance::form`: 그늘에 묻히지 않는 정령의 눈.
 pub const EYES: u32 = 5;
+/// `PLAIN`의 `Instance::form`: 안내판. 지나온 것은 눈에 가까워지면 통째로 사라진다.
+pub const BOARD: u32 = 6;
 /// 시작 화면의 성을 그린 판. `GLOW`와 함께 쓴다.
 pub const PLATE: u32 = 4;
 pub const CRYSTAL: u32 = 5;
@@ -70,7 +73,8 @@ const DEPTH: TextureFormat = TextureFormat::Depth32Float;
 // shortcut: 도형 수를 고정한다, 레벨이 이보다 커지면 버퍼를 늘린다
 /// 이보다 좁은 화면에서는 가로 시야가 줄지 않게 세로 시야를 넓힌다.
 const MIN_ASPECT: f32 = 1.1;
-pub const FOV_Y: f32 = 55.0;
+/// 위아래로 나눈 납작한 화면에서는 몸이 작아지지 않게 세로 시야를 이 비율에 맞춰 좁힌다.
+const MAX_ASPECT: f32 = 2.2;
 /// 분할 화면 사이의 간격(픽셀).
 const DIVIDER: f32 = 6.0;
 /// 화면과 그림자마다 보이는 것을 따로 담으므로, 방에 놓인 것보다 여러 배로 잡는다.
@@ -127,14 +131,21 @@ struct Scene {
     sun: Vec4,
     /// 이 화면의 왼쪽 위와 크기(픽셀).
     rect: Vec4,
+    /// 이 화면에서 가려지면 안 되는 사람. w가 0이면 없다.
+    heroes: [Vec4; 2],
 }
+
+/// 왼쪽 위와 크기(픽셀).
+pub type Rect = (Vec2, Vec2);
 
 /// 한 번에 그릴 것.
 pub struct Frame {
-    /// 화면마다 눈과 바라보는 곳. 화면을 세로로 나눠 그린다.
-    pub views: Vec<(Vec3, Vec3)>,
-    /// 그 위에 겹쳐 그리는 작은 화면의 눈과 바라보는 곳, 왼쪽 위와 크기(픽셀).
-    pub inset: Option<((Vec3, Vec3), (Vec2, Vec2))>,
+    /// 화면마다 눈과 바라보는 곳, 왼쪽 위와 크기(픽셀).
+    pub views: Vec<(Pose, Rect)>,
+    /// 그 위에 겹쳐 그리는 작은 화면.
+    pub inset: Option<(Pose, Rect)>,
+    /// 두 사람의 자리. 앞을 가린 벽을 뚫어 보인다. w가 0이면 없고, 1보다 크면 그만큼 넓게 뚫는다.
+    pub heroes: [Vec4; 2],
     /// 같은 도형이 이어져 있을수록 빠르고, 반투명한 것은 맨 뒤에 있어야 한다.
     pub instances: Vec<Instance>,
     pub bones: Vec<Mat4>,
@@ -486,25 +497,27 @@ impl Renderer {
     }
 
     fn render(&self, screen: &TextureView, frame: &Frame) -> CommandEncoder {
-        let Frame { views, inset, instances, bones, ui, time, night } = frame;
+        let Frame { views, inset, heroes, instances, bones, ui, time, night } = frame;
         self.queue.write_buffer(&self.bones, 0, bytemuck::cast_slice(&bones[..bones.len().min(MAX_BONES)]));
-        let rects = view_rects(self.size(), views.len());
         // 3D 장면은 설정에 따라 창보다 작게 그린 뒤 `post`에서 늘린다.
         let inner = inner(&self.config, self.graphics);
         let shrink = inner / self.size();
-        let shrunk = |(at, size): (Vec2, Vec2)| (at * shrink, size * shrink);
-        let mut shots: Vec<_> = self.views.iter().zip(views.iter().copied().zip(rects.iter().copied().map(shrunk))).collect();
+        let shrunk = |(at, size): Rect| (at * shrink, size * shrink);
+        let mut shots: Vec<_> = self.views.iter().zip(views.iter().map(|&(view, rect)| (view, shrunk(rect)))).collect();
         let main = shots.len();
         shots.extend(inset.map(|(view, rect)| (&self.views[2], (view, shrunk(rect)))));
         let sun = if *night { NIGHT } else { SUN }.normalize();
         let shadow_size = SHADOWS[self.graphics.shadow as usize];
-        for &(View { scene: buffer, .. }, ((eye, target), (at, size))) in &shots {
+        for (n, &(View { scene: buffer, .. }, (pose, (at, size)))) in shots.iter().enumerate() {
+            // 나눠 볼 때는 제 사람만, 함께 보면 둘 다다.
+            let own = |i: usize| if n < main && (main == 1 || i == n) { heroes[i] } else { Vec4::ZERO };
             let scene = Scene {
-                view_proj: view_proj(eye, target, size),
-                sun_view_proj: sun_view(sun, shadow_size, eye, target),
-                eye: eye.extend(*time),
+                view_proj: view_proj(pose, size),
+                sun_view_proj: sun_view(sun, shadow_size, pose),
+                eye: pose.eye.extend(*time),
                 sun: sun.extend(f32::from(u8::from(*night))),
                 rect: Vec4::new(at.x, at.y, size.x, size.y),
+                heroes: std::array::from_fn(own),
             };
             self.queue.write_buffer(buffer, 0, bytemuck::bytes_of(&scene));
         }
@@ -515,23 +528,25 @@ impl Renderer {
         // 화면마다 불투명한 것, 반투명한 것, 빛의 차례다. 넘치면 뒤에 담는 그림자부터 빠진다.
         let lists: Vec<_> = shots
             .iter()
-            .map(|&(_, ((eye, target), (_, size)))| {
-                let lens = view_proj(eye, target, size);
+            .map(|&(_, (pose, (_, size)))| {
+                let lens = view_proj(pose, size);
+                // 좁은 렌즈에서는 먼 것도 크게 보인다.
+                let speck = SPECK * half(pose.lens) / half(LENS);
                 // 안내판의 글자는 작은 도형을 모은 것이라 획이 빠지면 안 된다.
                 let small = |i: &Instance| i.shape >= Shape::OakTree as u32 || i.shape == Shape::Bush as u32 || i.shape == Shape::Flower as u32;
-                let large = |i: &Instance, at: Vec3, reach: f32| !small(i) || reach > at.distance(eye) * SPECK;
+                let large = |i: &Instance, at: Vec3, reach: f32| !small(i) || reach > at.distance(pose.eye) * speck;
                 [0..solid, solid..lights, lights..instances.len()].map(|range| pick(&mut seen, (instances, &around), range, lens, large))
             })
             .collect();
         let shadows: Vec<_> = shots
             .iter()
-            .map(|&(_, ((eye, target), _))| {
+            .map(|&(_, (pose, _))| {
                 if self.graphics.shadow == 0 {
                     // 빈 그림자 지도는 모두 햇빛이다.
                     return vec![];
                 }
-                let casts = |i: &Instance, at: Vec3, reach: f32| !matches!(i.material, SKY | GLOW | FLAME | ENERGY) && (reach > SHADOW_SMALL || at.distance(target) < SHADOW_NEAR);
-                pick(&mut seen, (instances, &around), 0..solid, sun_view(sun, shadow_size, eye, target), casts)
+                let casts = |i: &Instance, at: Vec3, reach: f32| !matches!(i.material, SKY | GLOW | FLAME | ENERGY) && (reach > SHADOW_SMALL || at.distance(pose.target) < SHADOW_NEAR);
+                pick(&mut seen, (instances, &around), 0..solid, sun_view(sun, shadow_size, pose), casts)
             })
             .collect();
         self.queue.write_buffer(&self.instances, 0, bytemuck::cast_slice(&seen));
@@ -606,6 +621,7 @@ impl Renderer {
                 }
             }
         }
+        let rects: Vec<Rect> = views.iter().map(|v| v.1).collect();
         self.post.draw(&mut encoder, &self.glow, screen, &rects, self.size(), self.graphics.glow);
         self.draw_ui(&mut encoder, screen, &ui[..ui.len().min(MAX_QUADS)]);
         encoder
@@ -700,33 +716,58 @@ fn planes(lens: Mat4) -> [Vec4; 6] {
     [w + x, w - x, w + y, w - y, z, w - z].map(|p| p / p.truncate().length())
 }
 
-/// 분할 화면마다 왼쪽 위와 크기(픽셀).
-pub fn view_rects(screen: Vec2, count: usize) -> Vec<(Vec2, Vec2)> {
-    let gaps = DIVIDER * count.saturating_sub(1) as f32;
-    let width = ((screen.x - gaps) / count as f32).max(1.0);
-    (0..count).map(|i| (Vec2::new(i as f32 * (width + DIVIDER), 0.0), Vec2::new(width, screen.y))).collect()
+/// 두 화면을 가르는 모양. `open`은 0이면 앞 화면만, 1이면 반반이다.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Split {
+    pub open: f32,
+    /// 위아래로 나눈다.
+    pub stacked: bool,
+}
+
+/// 화면마다 왼쪽 위와 크기(픽셀). 거의 닫힌 둘째 화면은 없는 것으로 친다.
+pub fn view_rects(screen: Vec2, split: Split) -> Vec<Rect> {
+    let axis = if split.stacked { Vec2::Y } else { Vec2::X };
+    let long = screen.dot(axis);
+    let second = (long - DIVIDER) / 2.0 * split.open;
+    if second < long * 0.03 {
+        return vec![(Vec2::ZERO, screen)];
+    }
+    let first = long - DIVIDER - second;
+    let wide = |part: f32| screen + axis * (part - long);
+    vec![(Vec2::ZERO, wide(first)), (axis * (first + DIVIDER), wide(second))]
+}
+
+/// 위아래로 나눈 화면의 렌즈.
+pub fn flatten(pose: Pose, size: Vec2) -> Pose {
+    let narrow = (MAX_ASPECT * size.y / size.x).min(1.0);
+    Pose { lens: (half(pose.lens) * narrow).atan().to_degrees() * 2.0, ..pose }
+}
+
+/// 세로 시야 절반의 기울기.
+pub fn half(lens: f32) -> f32 {
+    (lens / 2.0).to_radians().tan()
 }
 
 /// 멀리서 열리는 문을 비추는 작은 창의 왼쪽 위와 크기(픽셀). `part`만큼 가운데에서 벌어진다.
-pub fn window_rect(screen: Vec2, part: f32) -> (Vec2, Vec2) {
+pub fn window_rect(screen: Vec2, part: f32, stacked: bool) -> Rect {
     let k = (screen.x / 1280.0).min(screen.y / 720.0);
     let full = Vec2::new(400.0, 225.0) * k;
-    // 위쪽 가운데의 지도 바로 밑이다.
-    let middle = Vec2::new(screen.x / 2.0, 142.0 * k + full.y / 2.0);
+    // 위쪽 가운데의 지도 바로 밑이다. 위아래로 나눈 화면에서는 사람을 가리지 않게 1P의 상태판 밑에 둔다.
+    let middle = if stacked { Vec2::new(12.0 * k, 130.0 * k) + full / 2.0 } else { Vec2::new(screen.x / 2.0, 142.0 * k + full.y / 2.0) };
     let size = (full * Vec2::new(1.0, part)).max(Vec2::ONE);
     (middle - size / 2.0, size)
 }
 
 /// `size` 크기의 화면에 월드를 비추는 행렬.
-pub fn view_proj(eye: Vec3, target: Vec3, size: Vec2) -> Mat4 {
+pub fn view_proj(Pose { eye, target, lens }: Pose, size: Vec2) -> Mat4 {
     let aspect = size.x / size.y;
-    let half = (FOV_Y / 2.0).to_radians().tan() * (MIN_ASPECT / aspect).max(1.0);
+    let half = half(lens) * (MIN_ASPECT / aspect).max(1.0);
     let projection = glam::camera::rh::proj::directx::perspective(half.atan() * 2.0, aspect, 0.1, 8000.0);
     projection * glam::camera::rh::view::look_at_mat4(eye, target, Vec3::Y)
 }
 
 /// 해에서 내려다본 시점. 카메라 앞쪽을 담는다.
-fn sun_view(sun: Vec3, shadow_size: u32, eye: Vec3, target: Vec3) -> Mat4 {
+fn sun_view(sun: Vec3, shadow_size: u32, Pose { eye, target, .. }: Pose) -> Mat4 {
     let ahead = ((target - eye) * Vec3::new(1.0, 0.0, 1.0)).normalize_or_zero();
     let view = glam::camera::rh::view::look_at_mat4(sun, Vec3::ZERO, Vec3::Y);
     // 그림자 픽셀 단위로만 움직여 가장자리가 떨리지 않게 한다.
@@ -992,8 +1033,30 @@ mod tests {
     #[test]
     fn screens_share_the_window_evenly() {
         let screen = Vec2::new(1280.0, 720.0);
-        assert_eq!(view_rects(screen, 1), [(Vec2::ZERO, screen)]);
-        assert_eq!(view_rects(screen, 2), [(Vec2::ZERO, Vec2::new(637.0, 720.0)), (Vec2::new(643.0, 0.0), Vec2::new(637.0, 720.0))]);
+        let rects = |open, stacked| view_rects(screen, Split { open, stacked });
+        assert_eq!(rects(0.0, false), [(Vec2::ZERO, screen)]);
+        assert_eq!(rects(1.0, false), [(Vec2::ZERO, Vec2::new(637.0, 720.0)), (Vec2::new(643.0, 0.0), Vec2::new(637.0, 720.0))]);
+        assert_eq!(rects(1.0, true), [(Vec2::ZERO, Vec2::new(1280.0, 357.0)), (Vec2::new(0.0, 363.0), Vec2::new(1280.0, 357.0))]);
+    }
+
+    /// 가르는 선이 움직이는 동안에도 두 화면이 창을 꼭 채우고, 렌즈는 튀지 않는다.
+    #[test]
+    fn the_divider_slides_without_a_jump() {
+        let screen = Vec2::new(1280.0, 720.0);
+        let pose = Pose::new(Vec3::ZERO, Vec3::NEG_Z);
+        for stacked in [false, true] {
+            let (mut old, mut lens) = (0.0, LENS);
+            for n in 0..=100 {
+                let rects = view_rects(screen, Split { open: n as f32 / 100.0, stacked });
+                let (at, size) = rects.last().copied().unwrap();
+                assert!((at + size).distance(screen) < 0.01);
+                let part = if rects.len() == 1 { 0.0 } else { size.dot(if stacked { Vec2::Y } else { Vec2::X }) / screen.dot(if stacked { Vec2::Y } else { Vec2::X }) };
+                assert!((part - old).abs() < 0.05, "{n}");
+                let now = flatten(pose, rects[0].1).lens;
+                assert!((now - lens).abs() < 1.0, "{n} {now} {lens}");
+                (old, lens) = (part, now);
+            }
+        }
     }
 
     /// 화면 밖의 것만 빠지고, 남은 것은 차례를 지키며 같은 도형끼리 이어진다.
@@ -1002,7 +1065,7 @@ mod tests {
         let ball = |shape: Shape, x: f32, z: f32| Instance { model: Mat4::from_translation(Vec3::new(x, 0.0, z)), color: Vec4::ONE, material: PLAIN, bones: 0, form: 0, shape: shape as u32 };
         let all = [ball(Shape::Box, 0.0, -5.0), ball(Shape::Box, 90.0, -5.0), ball(Shape::Box, 1.0, -5.0), ball(Shape::Ball, 0.0, 9.0), ball(Shape::Ball, -1.0, -5.0), ball(Shape::Box, 0.0, -8.0)];
         let around: Vec<Vec4> = all.iter().map(|i| reach(Vec4::new(0.0, 0.0, 0.0, 0.9), i)).collect();
-        let lens = view_proj(Vec3::ZERO, Vec3::NEG_Z, Vec2::splat(100.0));
+        let lens = view_proj(Pose::new(Vec3::ZERO, Vec3::NEG_Z), Vec2::splat(100.0));
         let mut seen = vec![];
         let draws = pick(&mut seen, (&all, &around), 0..all.len(), lens, |_, _, _| true);
         assert_eq!(draws, [(Shape::Box as u32, 0..2), (Shape::Ball as u32, 2..3), (Shape::Box as u32, 3..4)]);

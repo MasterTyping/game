@@ -1,7 +1,8 @@
 //! 화면 위에 겹쳐 그리는 것: 체력, 지도, 대화, 메뉴.
 
-use glam::{Vec2, Vec3, Vec4};
+use glam::{Vec2, Vec2Swizzles, Vec3, Vec4};
 use sim::boss::Boss;
+use sim::camera::Pose;
 use sim::castle::{DEPTH, Floor, Place};
 use sim::sign::Prize;
 use sim::rpg::{Element, Event, Hero, STATS, Skill, WEAPONS, Ware};
@@ -10,7 +11,7 @@ use sim::shop::Curtain;
 use sim::{Choice, DT, World};
 
 use crate::{Device, forms, ring};
-use crate::render::{view_rects, window_rect};
+use crate::render::{Rect, Split, view_rects, window_rect};
 use crate::settings::{STEPS, Settings};
 use crate::ui::{Align, Change, Icon, Skin, Ui, project, whole};
 
@@ -141,14 +142,16 @@ pub struct Screen<'a> {
 }
 
 /// `views`는 `Frame`과 같다.
-pub fn draw(ui: &mut Ui, world: &World, views: &[(Vec3, Vec3)], t: f32, devices: [Option<Device>; 2], beasts: [bool; 2], app: Screen) {
+#[allow(clippy::too_many_arguments)]
+pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t: f32, devices: [Option<Device>; 2], beasts: [bool; 2], app: Screen) {
     let k = scale(ui);
     let players: Vec<usize> = (0..2).filter(|&i| world.players[i].is_some()).collect();
     let hidden = world.finished.is_some() && world.place() == Place::Throne && world.talk.is_none();
     let window = world.window(t);
-    let rects = view_rects(ui.size, views.len());
-    for (n, (&(eye, target), &(at, size))) in views.iter().zip(&rects).enumerate() {
-        let spot = |point| project(eye, target, at, size, point);
+    // 위아래로 나눈 화면에서는 저마다 제 화면 위에 띄운다.
+    let second = views.get(1).filter(|_| split.stacked).map(|&(_, (at, _))| at);
+    for (n, &(pose, (at, size))) in views.iter().enumerate() {
+        let spot = |point| project(pose, (at, size), point);
         let inside = |p: &Vec2| (at.x..at.x + size.x).contains(&p.x) && (at.y..at.y + size.y).contains(&p.y);
         over_enemies(ui, world, t, k, |p| spot(p).filter(inside));
         if world.talk.is_none() && world.menu.is_none() {
@@ -168,31 +171,33 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Vec3, Vec3)], t: f32, devices:
             } else {
                 // 고리의 이름표와 같은 자리에 뜬다.
                 // 한 화면에서도 서로 겹치지 않게 1P는 왼쪽 절반, 2P는 오른쪽 절반에 띄운다.
-                let (at, size) = if mine.len() == 2 { view_rects(ui.size, 2)[i] } else { (at, size) };
+                let (at, size) = if mine.len() == 2 { view_rects(ui.size, Split { open: 1.0, stacked: false })[i] } else { (at, size) };
                 offer(ui, world, i, devices[i], at, size, k);
             }
         }
     }
-    if let [_, (right, _)] = rects[..] {
-        let middle = Vec2::new((rects[0].1.x + right.x) / 2.0 - 2.0 * k, 0.0);
-        ui.rect(middle, Vec2::new(4.0 * k, ui.size.y), rgba(INK, 1.0), 0.0);
+    if let [(_, (_, first)), (_, (at, _))] = views {
+        let axis = if split.stacked { Vec2::Y } else { Vec2::X };
+        let middle = (*first + *at).dot(axis) / 2.0;
+        ui.rect(axis * (middle - 2.0 * k), axis * 4.0 * k + axis.yx() * ui.size, rgba(INK, 1.0), 0.0);
     }
     if let Some((_, part)) = window {
         // 문을 비추는 작은 창의 테두리
-        let (at, size) = window_rect(ui.size, part);
+        let (at, size) = window_rect(ui.size, part, split.stacked);
         let edge = 5.0 * k;
         ui.panel(at - edge, size + edge * 2.0, rgba(INK, 0.0), rgba(CREAM, 1.0), edge, 10.0 * k);
     }
     ui.rect(Vec2::ZERO, ui.size, rgba(0x000000, world.dark()), 0.0);
     for &i in players.iter().filter(|_| !hidden) {
-        status(ui, world, i, app.worn[i], beasts[i], devices[i], k);
+        let top = second.filter(|_| i == 1).map_or(0.0, |at| at.y);
+        status(ui, world, i, app.worn[i], beasts[i], devices[i], top, k);
     }
     match &world.level.floor {
         _ if players.is_empty() || hidden => {}
         // 상점은 방 하나라 지도가 없고, 바깥의 시계도 멈춰 있다.
         Some(floor) if floor.place == Place::Shop => {}
         Some(floor) => {
-            map(ui, world, floor, k);
+            map(ui, world, floor, second.is_some(), k);
             if let Some(boss) = floor.fighting().filter(|_| world.menu.is_none() && world.talk.is_none()) {
                 rival(ui, world, boss, k);
             }
@@ -345,7 +350,7 @@ fn lesson(skill: Skill, i: usize, b: &Buttons) -> String {
 fn learned(ui: &mut Ui, world: &World, mine: &[usize], devices: [Option<Device>; 2], at: Vec2, size: Vec2, t: f32, k: f32) {
     // 문을 비추는 작은 창이 떠 있으면 그 밑에 띄운다.
     let low = if world.window(t).is_some() { 384.0 * k } else { 0.0 };
-    let mut p = at + Vec2::new(size.x / 2.0, (size.y * 0.3).max(low));
+    let mut p = at + Vec2::new(size.x / 2.0, (size.y * 0.3).max(low).min(size.y * 0.55));
     for n in &world.notices {
         let Event::Learned(skill) = n.event else { continue };
         let part = ((world.tick - n.tick) as f32 + t) / n.event.ticks() as f32;
@@ -371,14 +376,14 @@ pub(crate) fn outlined(ui: &mut Ui, text: &str, at: Vec2, size: f32, color: Vec4
     ui.text(text, at, size, color, align)
 }
 
-/// 1P는 왼쪽 위, 2P는 오른쪽 위.
+/// 1P는 왼쪽 위, 2P는 오른쪽 위. `top`은 그 사람의 화면이 시작하는 높이다.
 #[allow(clippy::too_many_arguments)]
-fn status(ui: &mut Ui, world: &World, i: usize, worn: Option<Element>, beast: bool, device: Option<Device>, k: f32) {
+fn status(ui: &mut Ui, world: &World, i: usize, worn: Option<Element>, beast: bool, device: Option<Device>, top: f32, k: f32) {
     let hero: &Hero = &world.heroes[i];
     let art = 2.0 * k;
     let size = Vec2::new(356.0, 112.0) * k;
     let x = if i == 0 { 12.0 * k } else { ui.size.x - size.x - 12.0 * k };
-    let at = Vec2::new(x, 12.0 * k);
+    let at = Vec2::new(x, top + 12.0 * k);
     ui.frame(Skin::Paper, at, size, art, Vec4::ONE);
     let part = hero.hp / hero.max_hp();
     let (picture, back) = face(worn, i, if part <= 0.25 { HURT } else { Mood::Calm as usize });
@@ -429,11 +434,11 @@ pub(crate) fn wand(weapon: usize) -> Icon {
     ][weapon]
 }
 
-/// 가 본 방만 밝힌다. 숨은 상점은 찾기 전에는 그리지 않는다.
-fn map(ui: &mut Ui, world: &World, floor: &Floor, k: f32) {
+/// 가 본 방만 밝힌다. 숨은 상점은 찾기 전에는 그리지 않는다. 낮은 화면에서는 `aside`로 구석에 둔다.
+fn map(ui: &mut Ui, world: &World, floor: &Floor, aside: bool, k: f32) {
     let size = Vec2::new(360.0, 62.0) * k;
     let art = 2.0 * k;
-    let at = Vec2::new((ui.size.x - size.x) / 2.0, 28.0 * k);
+    let at = Vec2::new((ui.size.x - size.x) * if aside { 1.0 } else { 0.5 } - if aside { 28.0 * k } else { 0.0 }, 28.0 * k);
     ui.frame(Skin::Paper, at - 16.0 * k, size + Vec2::new(32.0, 68.0) * k, art, Vec4::ONE);
     // 떨어진 방들로 된 층에서는 지금 있는 방만 크게 그린다.
     let here = world.room().filter(|_| floor.tall);
