@@ -36,7 +36,7 @@ pub const PICTURES: [&[u8]; 84] = faces!(
     "princess" "princess_happy" "princess_sad" "princess_angry"
     "keeper" "keeper_happy" "keeper_sad" "keeper_angry"
     "palang" "palang_happy" "palang_sad" "palang_angry"
-    "toad" "toad_happy" "toad_sad" "toad_angry"
+    "jekkak" "jekkak_happy" "jekkak_sad" "jekkak_angry"
     "queen" "queen_happy" "queen_sad" "queen_angry"
     "cloud" "cloud_happy" "cloud_sad" "cloud_angry"
     "ari" "ari_happy" "ari_sad" "ari_angry"
@@ -48,7 +48,7 @@ const SHADOW: usize = 52;
 const PRINCESS: usize = 56;
 const KEEPER: usize = 60;
 const PALANG: usize = 64;
-const TOAD: usize = 68;
+const JEKKAK: usize = 68;
 const QUEEN: usize = 72;
 const CLOUD: usize = 76;
 /// 수정 왕관과 톱니바퀴 달린 보라 망토를 걸친 공주. 눈의 자리는 `PRINCESS`와 같다.
@@ -95,8 +95,8 @@ fn eyes(picture: usize) -> ([f32; 4], f32) {
         SHADOW..PRINCESS => ([0.361, 0.55, 0.589, 0.536], 0.31),
         PRINCESS..KEEPER | ARI.. => ([0.416, 0.533, 0.646, 0.578], 0.208),
         KEEPER..PALANG => ([0.376, 0.311, 0.617, 0.298], 0.23),
-        PALANG..TOAD => ([0.433, 0.6, 0.642, 0.603], 0.45),
-        TOAD..QUEEN => ([0.317, 0.293, 0.693, 0.288], 0.31),
+        PALANG..JEKKAK => ([0.433, 0.6, 0.642, 0.603], 0.45),
+        JEKKAK..QUEEN => ([0.388, 0.505, 0.56, 0.505], 0.2),
         QUEEN..CLOUD => ([0.371, 0.598, 0.607, 0.586], 0.18),
         _ => ([0.361, 0.542, 0.674, 0.545], 0.31),
     }
@@ -246,7 +246,9 @@ fn over_enemies(ui: &mut Ui, world: &World, t: f32, k: f32, spot: impl Fn(Vec3) 
 /// 아직 안 들은 이야기가 있는 이웃의 머리 위에 느낌표를 띄운다.
 fn over_folks(ui: &mut Ui, world: &World, k: f32, spot: impl Fn(Vec3) -> Option<Vec2>) {
     for folk in world.level.floor.iter().flat_map(|f| &f.folks).filter(|f| world.has_news(f.who)) {
-        if let Some(p) = spot(folk.pos + Vec3::Y * 3.6) {
+        // 째깍은 키가 크고 머리 위로 불이 솟는다.
+        let high = if folk.who == Speaker::Boss(Place::Clock) { 4.6 } else { 3.6 };
+        if let Some(p) = spot(folk.pos + Vec3::Y * high) {
             outlined(ui, "!", p, 40.0 * k, rgba(GOLD, 1.0), Align::Center);
         }
     }
@@ -668,7 +670,7 @@ fn person(world: &World, worn: [Option<Element>; 2], who: Speaker, mood: usize) 
         Speaker::Shadow => ("???", (SHADOW + mood, 0x8f86c8)),
         Speaker::Princess => ("아리 공주", (PRINCESS + mood, 0xa8dcff)),
         Speaker::Boss(Place::Garden) => ("팔랑", (PALANG + mood, forms::color(Some(Element::Wind)))),
-        Speaker::Boss(Place::Clock) => ("째깍", (TOAD + mood, forms::color(Some(Element::Fire)))),
+        Speaker::Boss(Place::Clock) => ("째깍", (JEKKAK + mood, forms::color(Some(Element::Fire)))),
         Speaker::Boss(Place::Crystal) => ("반짝", (QUEEN + mood, forms::color(Some(Element::Water)))),
         Speaker::Boss(Place::Throne) => ("무지개 공주 아리", (ARI + mood, 0xc9a4f0)),
         // 이기기 전에는 두건 속을 보여 주지 않는다.

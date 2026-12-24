@@ -17,7 +17,7 @@ use crate::critters::Critters;
 use crate::forms::{Body, Form};
 use crate::puppet::{Puppet, Stage, Troupe};
 use crate::outside;
-use crate::render::{BOARD, BUBBLE, CRYSTAL, ENERGY, GLOW, GRASS, Instance, LUCENT, PILLAR, PLAIN, RUNE, SKY, Sky, SPRITE, STONE, TERRAIN, WOOD};
+use crate::render::{BLAZE, BOARD, BUBBLE, CRYSTAL, ENERGY, GLOW, GRASS, Instance, LUCENT, PILLAR, PLAIN, RUNE, SKY, Sky, SPRITE, STONE, TERRAIN, WOOD};
 use crate::shapes::Shape::{self, *};
 
 pub(crate) const WHITE: u32 = 0xfff8ea;
@@ -845,12 +845,21 @@ fn debris(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, look: Danger, color: u3
 
 /// 바닥을 훑는 고리. 바닥의 띠가 맞는 폭이라 아무리 커져도 넓어지지 않는다. 벽 너머는 그리지 않는다.
 fn wave(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, look: Danger, color: u32) {
+    if look == Danger::Cog {
+        // 달아오른 바닥의 바깥 테두리가 맞는 폭이다.
+        let half = h.size + RING_WIDTH;
+        fx::light(out, Box, at.with_y(at.y + 0.05), Quat::IDENTITY, Vec3::new(half * 2.0, 0.01, half * 2.0), (Vec3::new(half, h.size, RING_WIDTH), 1.0), (RUNE, forms::tinted(6, 0, 0.0)));
+    }
     let count = (h.size * 2.6).clamp(14.0, 56.0) as u32;
     let long = h.size * TAU / count as f32;
     for i in 0..count {
         let turn = Quat::from_rotation_y(i as f32 * TAU / count as f32);
         let spot = at + turn * Vec3::X * h.size;
         if spot.z.abs() > castle::DEPTH {
+            continue;
+        }
+        if look == Danger::Cog {
+            blaze(out, spot, turn, long, i);
             continue;
         }
         let mut rig = Rig { material: ENERGY, ..Rig::new(out, spot, turn) };
@@ -861,10 +870,18 @@ fn wave(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, look: Danger, color: u32)
                 let lean = Quat::from_rotation_z(-0.5) * Quat::from_rotation_x(if odd { 0.5 } else { -0.5 });
                 rig.turned(Petal, Vec3::Y * 0.4, lean, Vec3::splat(0.85), hex(if odd { 0xf2b632 } else { color }));
             }
-            Danger::Cog => rig.turned(Box, Vec3::Y * 0.2, Quat::IDENTITY, Vec3::new(0.45, if odd { 0.65 } else { 0.35 }, long * 0.75), hex(if odd { 0xffb35a } else { color })),
             Danger::Petal => rig.turned(Rock, Vec3::Y * 0.3, Quat::from_rotation_z(-0.35), Vec3::new(0.4, if odd { 1.0 } else { 0.7 }, 0.4), hex(if odd { 0xffa6d8 } else { color })),
             _ => rig.turned(Ball, Vec3::Y * 0.2, Quat::IDENTITY, Vec3::new(0.55, if odd { 0.65 } else { 0.5 }, long * 1.35), hex(color).lerp(Vec3::ONE, if odd { 0.35 } else { 0.15 })),
         }
+    }
+}
+
+/// 불의 고리 한 토막. 태워서 찍은 불이 솟는다.
+fn blaze(out: &mut Vec<Instance>, spot: Vec3, turn: Quat, long: f32, i: u32) {
+    for (behind, strength) in [(0.0, 0.8), (0.4, 0.5)] {
+        let at = spot + turn * Vec3::NEG_X * behind + Vec3::Y * 0.05;
+        let model = Mat4::from_cols(Vec4::Y, Vec4::Y * 2.0, (turn * Vec3::Z * long / 2.0).extend(0.0), at.extend(1.0));
+        out.push(Instance { model, color: Vec4::splat(strength), material: BLAZE, shape: Box as u32, bones: 0, form: forms::pack(None, 1, i * 37 + (behind * 100.0) as u32, 0.0) });
     }
 }
 

@@ -14,7 +14,7 @@ const CHAT_REACH: f32 = 2.4;
 const GIFT: u32 = 10;
 
 const PALANG: Speaker = Boss(Place::Garden);
-const TOAD: Speaker = Boss(Place::Clock);
+const JEKKAK: Speaker = Boss(Place::Clock);
 const QUEEN: Speaker = Boss(Place::Crystal);
 const CLOUD: Speaker = Boss(Place::Heart);
 
@@ -42,7 +42,7 @@ pub(crate) fn gather(level: &mut Level, told: &[Scene]) {
     // 저마다 제 층의 문 곁에 있고, 엔딩 뒤에 오는 둘은 꼭대기에 있다.
     let friends = [
         (PALANG, Scene::Won(Place::Garden), v(57.0, 0.0, -5.4)),
-        (TOAD, Scene::Won(Place::Clock), v(17.6, 16.5, -12.6)),
+        (JEKKAK, Scene::Won(Place::Clock), v(17.6, 16.5, -12.6)),
         (QUEEN, Scene::Won(Place::Crystal), v(137.0, 16.5, -12.4)),
         (Princess, Scene::Ending, v(68.4, 36.0, -23.8)),
         (CLOUD, Scene::Ending, v(82.3, 36.0, -23.8)),
@@ -73,7 +73,7 @@ pub(crate) fn chats(who: Speaker) -> &'static [Chat] {
     match who {
         Keeper => MORI,
         PALANG => WIND,
-        TOAD => FIRE,
+        JEKKAK => FIRE,
         QUEEN => WATER,
         CLOUD => FRIEND,
         Princess => ARI,
@@ -227,37 +227,37 @@ const FIRE: &[Chat] = &[
     Chat {
         when: |_| true,
         lines: &[
-            shout(TOAD, "안 잤다. 눈꺼풀을 점검하던 중이다."),
+            shout(JEKKAK, "안 잤다. 눈꺼풀을 점검하던 중이다."),
             say(One, "졸리면 자도 돼."),
-            cry(TOAD, "자고 싶지. 불을 돌려주고 나니 발이 시려서 잠이 안 온다."),
+            cry(JEKKAK, "자고 싶지. 불을 돌려주고 나니 발이 시려서 잠이 안 온다."),
             say(One, "불 방울이라도 불어 줄까?"),
-            say(TOAD, "부탁한 적 없다. ...분다면 말리지는 않겠지만."),
+            say(JEKKAK, "부탁한 적 없다. ...분다면 말리지는 않겠지만."),
         ],
     },
     Chat {
         when: |t| !won(t, Place::Heart),
         lines: &[
-            say(TOAD, "도둑님은 아침마다 물었다. 간밤에 종이 몇 번 울렸느냐고."),
+            say(JEKKAK, "도둑님은 아침마다 물었다. 간밤에 종이 몇 번 울렸느냐고."),
             say(One, "그건 왜?"),
-            say(TOAD, "세다가 잠드는 모양이더군. 하루 빼먹었더니 탑 앞에 와서 앉아 있었다."),
+            say(JEKKAK, "세다가 잠드는 모양이더군. 하루 빼먹었더니 탑 앞에 와서 앉아 있었다."),
             say(One, "그래서 그 뒤로는 매일 친 거야?"),
-            say(TOAD, "당직이니까 친 거다."),
+            say(JEKKAK, "당직이니까 친 거다."),
         ],
     },
     Chat {
         when: ended,
         lines: &[
-            smile(TOAD, "야간 당직은 없앴다. 대신 노래 당번표를 짰지. 공주님 쉬는 날부터 적었다."),
+            smile(JEKKAK, "야간 당직은 없앴다. 대신 노래 당번표를 짰지. 공주님 쉬는 날부터 적었다."),
             smile(One, "드디어 푹 자겠네."),
-            shout(TOAD, "무슨 소리냐. 맨 앞자리를 맡아야지. 삼 초 먼저 가 있을 테니 늦지 마라."),
+            shout(JEKKAK, "무슨 소리냐. 맨 앞자리를 맡아야지. 삼 초 먼저 가 있을 테니 늦지 마라."),
         ],
     },
     Chat {
         when: |t| !t.contains(&Scene::Enter(Place::Throne)) && !ended(t),
         lines: &[
-            say(TOAD, "등의 태엽 열쇠는 선물이다. 누가 보냈는지는 모른다."),
+            say(JEKKAK, "등의 태엽 열쇠는 선물이다. 누가 보냈는지는 모른다."),
             say(One, "모르는데 등에 꽂았어?"),
-            say(TOAD, "쪽지가 있었다. '늘 수고 많으십니다.' ...그런 말은 처음 들었다."),
+            say(JEKKAK, "쪽지가 있었다. '늘 수고 많으십니다.' ...그런 말은 처음 들었다."),
         ],
     },
 ];
@@ -375,9 +375,9 @@ pub(crate) fn favor(place: Place) -> &'static [Line] {
             smile(PALANG, "...들켰네. 돌다가 떨어진 동전인데, 너희 써."),
         ] },
         Place::Clock => const { &[
-            smile(TOAD, "...따뜻하군. 삼 초만 눈을 감겠다."),
+            smile(JEKKAK, "...따뜻하군. 삼 초만 눈을 감겠다."),
             say(One, "벌써 자는데."),
-            say(TOAD, "안 잔다. 지각했다고 뭐라 한 건... 이걸로 갚지..."),
+            say(JEKKAK, "안 잔다. 지각했다고 뭐라 한 건... 이걸로 갚지..."),
         ] },
         Place::Crystal => const { &[
             smile(QUEEN, "아... 시원하다. 꽃잎 펴지는 거 보여?"),
@@ -483,7 +483,7 @@ mod tests {
             (&all[..1], Keeper, vec![3, 4, 5, 5]),
             (&all[..3], Keeper, vec![5, 6, 6]),
             (&all[..1], PALANG, vec![0, 1, 2, 2]),
-            (&all[..3], TOAD, vec![0, 1, 3, 3]),
+            (&all[..3], JEKKAK, vec![0, 1, 3, 3]),
             (&all[..], QUEEN, vec![0, 2, 2]),
             (&all[..], CLOUD, vec![0, 2, 3, 3]),
             (&all[..], Princess, vec![0, 1, 2, 2]),
