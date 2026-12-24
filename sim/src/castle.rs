@@ -751,7 +751,7 @@ mod tests {
         }
     }
 
-    /// 방에 막 들어선 사람과 카메라 사이에 둥근 문이 서지 않는다.
+    /// 방에 막 들어선 사람과 카메라 사이에 문이 서지 않는다.
     #[test]
     fn doors_never_hide_who_just_came_in() {
         let mut hidden = vec![];
@@ -825,7 +825,7 @@ mod tests {
             w.players[0].as_mut().unwrap().pos = heart + Vec3::Y * 0.5;
             (0..5).for_each(|_| w.step([Input::default(); 2]));
             w.step([press, Input::default()]);
-            (0..60).for_each(|_| w.step([Input::default(); 2]));
+            (0..crate::shop::GRAND.done).for_each(|_| w.step([Input::default(); 2]));
             assert_eq!(w.place() == Place::Heart, open);
         }
     }

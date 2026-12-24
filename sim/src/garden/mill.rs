@@ -247,7 +247,11 @@ fn grist(bot: &Bot, at: f32) -> Input {
     }
     match bot.ball(nest) {
         Some(ball) if (ball.x - at - 26.0).abs() < 1.3 => bot.go(at + if bot.on(GRIST) { 46.0 } else { 39.0 }, 0.0, 0.0),
-        _ if !bot.lead([at + 20.0, at + WIDE]) => bot.go(at + 38.4, 0.0, 0.0),
+        // 짝이 반대쪽에서 미는 공을 마주 밀면 둘 다 멈추므로 뛰어넘는다.
+        ball if !bot.lead([at + 20.0, at + WIDE]) => {
+            let ahead = ball.is_some_and(|b| (0.0..2.0).contains(&(b.x - bot.p.pos.x)));
+            Input { jump: bot.hop(ahead), ..bot.go(at + 38.4, 0.0, 0.0) }
+        }
         // 공의 동쪽으로 뛰어넘어 서쪽으로 민다.
         Some(ball) if bot.p.pos.x < ball.x + 1.2 => Input { jump: bot.hop(bot.p.pos.x < ball.x), ..bot.walk(ball + Vec3::X * 3.0) },
         Some(ball) => bot.push(ball, if ball.x > at + 26.0 { Vec3::NEG_X } else { Vec3::X }),

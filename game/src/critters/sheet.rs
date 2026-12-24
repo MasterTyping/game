@@ -110,5 +110,5 @@ fn frame(shot: &Shot, late: u32) -> Frame {
     }
     instances.sort_by_key(crate::render::Instance::order);
     let eye = fact.at + Quat::from_rotation_y(shot.turn.to_radians()) * Vec3::new(0.0, 0.75, 2.5);
-    Frame { views: vec![(Pose::new(eye, fact.at + Vec3::Y * 0.12), (Vec2::ZERO, Vec2::splat(CELL as f32)))], inset: None, heroes: [Vec4::ZERO; 2], instances, bones: matrices, ui: vec![], time: actor.mood.clock, night: false }
+    Frame { views: vec![(Pose::new(eye, fact.at + Vec3::Y * 0.12), (Vec2::ZERO, Vec2::splat(CELL as f32)))], inset: None, heroes: [Vec4::ZERO; 2], instances, bones: matrices, ui: vec![], veil: None, under: 0, time: actor.mood.clock, sky: crate::render::Sky::Evening }
 }

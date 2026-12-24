@@ -9,11 +9,11 @@ use sim::throne::{ARENA, GLINT, SPANS, act, mirrors};
 use std::f32::consts::{FRAC_PI_2, PI};
 
 use crate::dressing::gothic;
-use crate::forms::{self, tinted};
+use crate::forms;
 use crate::fx;
 use crate::heart;
 use crate::models::{Rig, Theme, hex, random};
-use crate::render::{BRICK, CRYSTAL, GLAZED, GLOW, Instance, SPRITE, STONE};
+use crate::render::{BRICK, CRYSTAL, GLOW, Instance, STONE};
 use crate::rooms::dress;
 use crate::shapes::Shape::*;
 
@@ -29,62 +29,19 @@ pub const THEME: Theme = Theme {
 /// 아리의 머리색과 같은 일곱 빛깔. 빨강부터 보라까지다.
 pub const RAINBOW: [u32; 7] = [0xf57f8c, 0xfbab6c, 0xf7db78, 0x8ed89a, 0x7cc6f4, 0x8291ea, 0xc194ee];
 const GOLD: u32 = 0xf2b632;
-/// 하늘의 높이와 그 자리의 색. 사이는 섞는다. 밑은 폭풍이고 위로 갈수록 별이 뜬 밤이다.
-const SKY: [(f32, u32); 8] = [(-40.0, 0x2a1a52), (-10.0, 0x43296f), (-3.0, 0x744a8c), (2.0, 0x8a5c80), (6.0, 0x715486), (12.0, 0x5a5292), (24.0, 0x383a74), (90.0, 0x262657)];
-
 pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     dress(out, level, &THEME);
-    for (room, [west, east]) in SPANS.into_iter().enumerate() {
-        sky(out, room as u32, [west, east]);
-        edges(out, [west, east]);
+    for ends in SPANS {
+        edges(out, ends);
     }
-    let first = out.len();
     let [west, east] = SPANS[0];
-    rainbow(out, Vec3::new((west + east) / 2.0 + 6.0, -5.0, -20.0), 11.5, 0.55);
     // 무대로 가는 문까지 일곱 빛깔로 짠 벨벳을 깔아 길을 보인다.
     let at = |x: f32| Vec3::new(x, 0.045, 0.0);
     gothic::row(out, Runner, at(west + 2.5), at(east - 2.5), Quat::IDENTITY, 0xdcd4d4);
     let [west, east] = SPANS[1];
-    rainbow(out, Vec3::new((west + east) / 2.0, -4.0, -21.0), 11.0, 0.55);
-    // 하늘의 무지개는 납줄로 이은 색유리다.
-    for i in out[first..].iter_mut().filter(|i| i.material == GLOW) {
-        i.form = GLAZED;
-        i.color *= Vec3::splat(0.75).extend(1.0);
-    }
     heart::sill(out, [west, east], THEME.trim);
     heart::posts(out, [west, east], &THEME);
     seat(out, Vec3::new((west + east) / 2.0, -0.3, -16.5));
-}
-
-/// 둘러친 하늘과 북쪽의 별, 발밑의 구름바다.
-fn sky(out: &mut Vec<Instance>, room: u32, [west, east]: [f32; 2]) {
-    let long = east - west;
-    let middle = Vec3::new((west + east) / 2.0, 0.0, 0.0);
-    let mut rig = Rig { material: GLOW, ..Rig::new(out, middle, Quat::IDENTITY) };
-    for pair in SKY.windows(2) {
-        let ((low, from), (high, to)) = (pair[0], pair[1]);
-        for n in 0..8 {
-            let at = |n: f32| low + (high - low) * n / 8.0;
-            let color = hex(from).lerp(hex(to), (n as f32 + 0.5) / 8.0);
-            let (a, b) = (at(n as f32), at(n as f32 + 1.0));
-            // 고리의 단면은 둥글어서, 크게 겹쳐 가운데만 보여야 줄무늬가 지지 않는다.
-            rig.turned(Ring, Vec3::Y * (a + b) / 2.0, Quat::IDENTITY, Vec3::new((long + 140.0) / 0.68, (b - a) * 6.0 / 0.09, 72.0 / 0.68), color);
-        }
-    }
-    rig.part(Box, [0.0, -32.0, 0.0], [long + 140.0, 0.4, 90.0], SKY[0].1);
-    let r = |i: u32, n: u32| random(room * 1000 + i * 7 + n + 11_000);
-    for i in 0..(long * 1.4) as u32 {
-        let at = middle + Vec3::new((r(i, 0) - 0.5) * long, 11.0 + r(i, 1) * 16.0, -33.0);
-        fx::sprite(out, at, 0.3 + r(i, 2) * 0.5, (hex(0xfff4d8), 0.9), (1, 0.0, 0.0));
-    }
-    // 가까울수록 낮게 깔아 폭풍을 내려다보는 높이로 보인다.
-    for i in 0..(long * 1.5) as u32 {
-        let near = r(i, 3);
-        let at = middle + Vec3::new((r(i, 4) - 0.5) * long, 0.5 - near * 10.0 - r(i, 5) * 1.5, -30.0 + near * 34.0);
-        let size = 8.0 + r(i, 6) * 7.0;
-        let color = hex([0xf3c3d4, 0xc79bd0, 0x8f6fb8][(near * 2.99) as usize]);
-        fx::light(out, Box, at, Quat::IDENTITY, Vec3::new(size, size * 0.42, 1.0), (color, 0.8), (SPRITE, tinted(11, i % 24, 0.0)));
-    }
 }
 
 /// 구름에서 솟아 구름으로 지는 무지개. `wide`는 한 빛깔의 폭이다.

@@ -11,9 +11,10 @@ use sim::camera::{LENS, Pose};
 use wgpu::*;
 use winit::window::Window;
 
+use crate::door::{Doors, Veil};
 use crate::post::{self, Glow, HDR, Post, SHADE};
 use crate::settings::{DETAILS, Graphics, SHADOWS};
-use crate::shapes::{self, Meshes, Shape, TEXTURE_SIZE, Vertex};
+use crate::shapes::{self, Meshes, Shape, Vertex};
 use crate::ui::{self, ATLAS_SIZE, Quad};
 
 // `Instance::material` 값. 셰이더와 같아야 한다.
@@ -32,6 +33,8 @@ pub const BLOSSOM: u32 = 3;
 pub const CLEAR: u32 = 4;
 /// `PLAIN`의 `Instance::form`: 그늘에 묻히지 않는 정령의 눈.
 pub const EYES: u32 = 5;
+/// `BRICK`의 `Instance::form`: 방 바깥의 축대와 먼 성. 색으로 벽돌과 바위와 지붕과 불 켜진 창을 가린다.
+pub const FAR: u32 = 1;
 /// `PLAIN`의 `Instance::form`: 제 빛을 조금 내는 동전과 팻말.
 pub const LUCENT: u32 = 6;
 /// CRYSTAL의 `form`. 면의 빛깔을 살리고, 빛의 띠가 움직이는 몸에 붙어 다닌다.
@@ -69,8 +72,8 @@ pub const RUNE: u32 = 18;
 pub const SPRITE: u32 = 19;
 /// 얇고 비치는 것. 물의 지느러미와 바람의 목도리다.
 pub const FIN: u32 = 20;
-/// 문 안의 소용돌이. 상자의 앞면(+z)에 그린다.
-pub const VORTEX: u32 = 21;
+/// 문 너머의 복도. 상자의 앞면(+z)에 그린다.
+pub const HALL: u32 = 21;
 /// 날아가는 것의 꼬리. 원뿔의 뾰족한 끝이 뒤다.
 pub const TRAIL: u32 = 22;
 /// 타오르는 불. 카메라를 보는 판이고, 행렬에 담는 것은 셰이더의 `vs`에 적혀 있다. 색의 w는 불의 높이다.
@@ -104,13 +107,14 @@ pub const MAX_BONES: usize = 2048;
 const MAX_QUADS: usize = 8192;
 /// 화면 요소로 쓰는 그림의 한 변(픽셀).
 const PICTURE_SIZE: u32 = 384;
-/// 풀, 절벽, 돌, 나무, 벽돌의 굴곡. 셰이더의 텍스처 번호와 순서가 같아야 한다.
-const RELIEFS: [&[u8]; 5] = [
+/// 풀, 절벽, 돌, 나무, 벽돌의 굴곡과 하늘의 구름. 셰이더의 텍스처 번호와 순서가 같아야 하고, 구름은 맨 끝이다.
+const RELIEFS: [&[u8]; 6] = [
     include_bytes!("../assets/textures/grass_relief.jpg"),
     include_bytes!("../assets/textures/cliff_relief.jpg"),
     include_bytes!("../assets/textures/stone_relief.jpg"),
     include_bytes!("../assets/textures/wood_relief.jpg"),
     include_bytes!("../assets/textures/brick_relief.jpg"),
+    include_bytes!("../assets/textures/clouds.png"),
 ];
 /// 틀과 아이콘. 그림 묶음의 맨 앞에 넣는다.
 const SKIN: &[u8] = include_bytes!("../assets/skin.png");
@@ -130,9 +134,9 @@ pub struct Instance {
 }
 
 impl Instance {
-    /// 그리는 순서. 불투명한 것은 도형끼리 모으고, 반투명한 것과 빛은 넣은 순서대로 뒤에 그린다. 문의 소용돌이는 앞의 방울을 덮지 않게 반투명한 것과 함께 그린다.
+    /// 그리는 순서. 불투명한 것은 도형끼리 모으고, 반투명한 것과 빛은 넣은 순서대로 뒤에 그린다. 문의 복도는 앞의 방울을 덮지 않게 반투명한 것과 함께 그린다.
     pub fn order(&self) -> (u32, u32) {
-        if self.material >= AURA && self.material != VORTEX { (2, 0) } else if self.color.w < 1.0 || self.material == VORTEX { (1, 0) } else { (0, self.shape) }
+        if self.material >= AURA && self.material != HALL { (2, 0) } else if self.color.w < 1.0 || self.material == HALL { (1, 0) } else { (0, self.shape) }
     }
 }
 
@@ -143,7 +147,7 @@ struct Scene {
     sun_view_proj: Mat4,
     /// w는 시각(초).
     eye: Vec4,
-    /// w는 횃불의 수. 0이면 낮이다.
+    /// w는 `Sky`의 번호.
     sun: Vec4,
     /// 이 화면의 왼쪽 위와 크기(픽셀).
     rect: Vec4,
@@ -153,6 +157,21 @@ struct Scene {
 
 /// 왼쪽 위와 크기(픽셀).
 pub type Rect = (Vec2, Vec2);
+
+/// 방 바깥의 날씨. 값은 셰이더의 `scene.sun.w`이고, 하늘과 안개와 구름바다가 함께 바뀐다.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Sky {
+    /// 시작 화면의 폭풍 치는 밤
+    Night = 1,
+    /// 달이 뜬 푸른 저녁
+    Evening = 0,
+    /// 심장의 보랏빛 폭풍
+    Violet = -1,
+    /// 화면을 차분하게 둔 심장. 번개가 치지 않는다.
+    Hush = -2,
+    /// 옥좌의 새벽
+    Dawn = -3,
+}
 
 /// 한 번에 그릴 것.
 pub struct Frame {
@@ -167,10 +186,13 @@ pub struct Frame {
     pub bones: Vec<Mat4>,
     /// 3D 위에 차례대로 겹쳐 그린다.
     pub ui: Vec<Quad>,
+    /// 장면을 바꾸는 동안 화면을 덮는 것과, 그 밑에 깔리는 `ui`의 수.
+    pub veil: Option<Veil>,
+    pub under: usize,
     /// 시각(초).
     pub time: f32,
-    /// 시작 화면의 폭풍 치는 밤인지.
-    pub night: bool,
+    /// 방 바깥의 날씨.
+    pub sky: Sky,
 }
 
 /// 분할 화면 하나가 쓰는 것.
@@ -229,6 +251,7 @@ pub struct Renderer {
     ui_group: BindGroup,
     ui_screen: Buffer,
     quads: Buffer,
+    doors: Doors,
     glyphs: Texture,
     /// GPU에 올린 글자 수.
     glyphs_sent: Cell<usize>,
@@ -292,7 +315,7 @@ impl Renderer {
         let instances = buffer(size_of::<Instance>() * MAX_INSTANCES, BufferUsages::VERTEX);
         let bones = buffer(size_of::<Mat4>() * MAX_BONES, BufferUsages::STORAGE);
         textures.extend(RELIEFS.map(|bytes| image::load_from_memory(bytes).expect("텍스처를 읽을 수 없습니다").into_rgba8()));
-        let textures = upload(&device, &queue, textures, TEXTURE_SIZE);
+        let textures = upload(&device, &queue, textures, TextureFormat::Rgba8UnormSrgb);
         let picture_sampler = device.create_sampler(&SamplerDescriptor {
             address_mode_u: AddressMode::Repeat,
             address_mode_v: AddressMode::Repeat,
@@ -368,7 +391,7 @@ impl Renderer {
                 picture.resize_exact(PICTURE_SIZE, PICTURE_SIZE, image::imageops::FilterType::Nearest).into_rgba8()
             })
             .collect();
-        let pictures = upload(&device, &queue, pictures, PICTURE_SIZE);
+        let pictures = upload(&device, &queue, pictures, TextureFormat::Rgba8UnormSrgb);
         let ui_sampler = device.create_sampler(&SamplerDescriptor {
             mag_filter: FilterMode::Linear,
             min_filter: FilterMode::Linear,
@@ -388,6 +411,7 @@ impl Renderer {
                 BindGroupEntry { binding: 3, resource: BindingResource::Sampler(&ui_sampler) },
             ],
         });
+        let doors = Doors::new(&device, &queue, config.format);
         Self {
             lost: false,
             surface,
@@ -413,6 +437,7 @@ impl Renderer {
             ui_group,
             ui_screen,
             quads,
+            doors,
             glyphs,
             glyphs_sent: Cell::new(0),
         }
@@ -517,8 +542,21 @@ impl Renderer {
         image::RgbaImage::from_raw(width, height, pixels).expect("그림 크기가 맞지 않습니다")
     }
 
+    /// 확인용. 창 없이 `times`번 그리고, 명령을 보내서 GPU가 다 그릴 때까지 걸린 시간(ms)의 가운데 값을 돌려준다.
+    pub fn bench(&self, frame: &Frame, times: usize) -> f32 {
+        let screen = target(&self.device, self.config.width, self.config.height, 1, self.config.format, TextureUsages::RENDER_ATTACHMENT);
+        let mut took: Vec<f32> = (0..times).map(|_| {
+            let start = std::time::Instant::now();
+            self.queue.submit([self.render(&screen, frame).finish()]);
+            self.device.poll(PollType::wait_indefinitely()).expect("GPU가 응답하지 않습니다");
+            start.elapsed().as_secs_f32() * 1000.0
+        }).collect();
+        took.sort_by(f32::total_cmp);
+        took[times / 2]
+    }
+
     fn render(&self, screen: &TextureView, frame: &Frame) -> CommandEncoder {
-        let Frame { views, inset, heroes, instances, bones, ui, time, night } = frame;
+        let Frame { views, inset, heroes, instances, bones, ui, veil, under, time, sky } = frame;
         self.queue.write_buffer(&self.bones, 0, bytemuck::cast_slice(&bones[..bones.len().min(MAX_BONES)]));
         // 3D 장면은 설정에 따라 창보다 작게 그린 뒤 `post`에서 늘린다.
         let inner = inner(&self.config, self.graphics);
@@ -527,7 +565,7 @@ impl Renderer {
         let mut shots: Vec<_> = self.views.iter().zip(views.iter().map(|&(view, rect)| (view, shrunk(rect)))).collect();
         let main = shots.len();
         shots.extend(inset.map(|(view, rect)| (&self.views[2], (view, shrunk(rect)))));
-        let sun = if *night { NIGHT } else { SUN }.normalize();
+        let sun = if *sky == Sky::Night { NIGHT } else { SUN }.normalize();
         let shadow_size = SHADOWS[self.graphics.shadow as usize];
         for (n, &(View { scene: buffer, .. }, (pose, (at, size)))) in shots.iter().enumerate() {
             // 나눠 볼 때는 제 사람만, 함께 보면 둘 다다.
@@ -536,7 +574,7 @@ impl Renderer {
                 view_proj: view_proj(pose, size),
                 sun_view_proj: sun_view(sun, shadow_size, pose),
                 eye: pose.eye.extend(*time),
-                sun: sun.extend(f32::from(u8::from(*night))),
+                sun: sun.extend(*sky as i32 as f32),
                 rect: Vec4::new(at.x, at.y, size.x, size.y),
                 heroes: std::array::from_fn(own),
             };
@@ -644,11 +682,11 @@ impl Renderer {
         }
         let rects: Vec<Rect> = views.iter().map(|v| v.1).collect();
         self.post.draw(&mut encoder, &self.glow, screen, &rects, self.size(), self.graphics.glow);
-        self.draw_ui(&mut encoder, screen, &ui[..ui.len().min(MAX_QUADS)]);
+        self.draw_ui(&mut encoder, screen, &ui[..ui.len().min(MAX_QUADS)], (veil.as_ref(), *under));
         encoder
     }
 
-    fn draw_ui(&self, encoder: &mut CommandEncoder, screen: &TextureView, quads: &[Quad]) {
+    fn draw_ui(&self, encoder: &mut CommandEncoder, screen: &TextureView, quads: &[Quad], (veil, under): (Option<&Veil>, usize)) {
         self.glyphs_sent.set(ui::new_glyphs(self.glyphs_sent.get(), |[x, y, width, height], pixels| {
             self.queue.write_texture(
                 TexelCopyTextureInfo { origin: Origin3d { x, y, z: 0 }, ..self.glyphs.as_image_copy() },
@@ -670,10 +708,18 @@ impl Renderer {
             })],
             ..Default::default()
         });
-        pass.set_pipeline(&self.ui_pipeline);
-        pass.set_bind_group(0, &self.ui_group, &[]);
-        pass.set_vertex_buffer(0, self.quads.slice(..));
-        pass.draw(0..4, 0..quads.len() as u32);
+        let lay = |pass: &mut RenderPass, range: Range<usize>| {
+            pass.set_pipeline(&self.ui_pipeline);
+            pass.set_bind_group(0, &self.ui_group, &[]);
+            pass.set_vertex_buffer(0, self.quads.slice(..));
+            pass.draw(0..4, range.start as u32..range.end as u32);
+        };
+        let under = if veil.is_some() { under.min(quads.len()) } else { quads.len() };
+        lay(&mut pass, 0..under);
+        if let Some(veil) = veil {
+            self.doors.draw(&self.queue, &mut pass, veil, self.size(), encode);
+            lay(&mut pass, under..quads.len());
+        }
     }
 
     fn draw_shapes(&self, pass: &mut RenderPass, draws: &[Draw]) {
@@ -818,8 +864,9 @@ fn sun_view(sun: Vec3, shadow_size: u32, Pose { eye, target, .. }: Pose) -> Mat4
         * view
 }
 
-/// 텍스처를 작은 크기까지 줄여 가며 한 묶음으로 올린다.
-fn upload(device: &Device, queue: &Queue, textures: Vec<image::RgbaImage>, side: u32) -> TextureView {
+/// 크기가 같은 네모난 텍스처를 작은 크기까지 줄여 가며 한 묶음으로 올린다.
+pub fn upload(device: &Device, queue: &Queue, textures: Vec<image::RgbaImage>, format: TextureFormat) -> TextureView {
+    let side = textures[0].width();
     let levels = side.ilog2() + 1;
     let texture = device.create_texture(&TextureDescriptor {
         label: None,
@@ -827,7 +874,7 @@ fn upload(device: &Device, queue: &Queue, textures: Vec<image::RgbaImage>, side:
         mip_level_count: levels,
         sample_count: 1,
         dimension: TextureDimension::D2,
-        format: TextureFormat::Rgba8UnormSrgb,
+        format,
         usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
         view_formats: &[],
         texture_binding_view_dimension: None,

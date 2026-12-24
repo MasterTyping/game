@@ -7,10 +7,9 @@ use sim::castle::{DEPTH, Floor, Place};
 use sim::sign::Prize;
 use sim::rpg::{Element, Event, Hero, STATS, Skill, WEAPONS, Ware};
 use sim::story::{Mood, Speaker};
-use sim::shop::Curtain;
 use sim::{Choice, DT, World};
 
-use crate::{Device, forms, ring};
+use crate::{Device, door, forms, front, ring};
 use crate::render::{Rect, Split, view_rects, window_rect};
 use crate::settings::{STEPS, Settings};
 use crate::ui::{Align, Change, Icon, Skin, Ui, project, whole};
@@ -140,11 +139,13 @@ pub struct Screen<'a> {
     pub settings: &'a Settings,
     /// 두 사람이 지금 입고 있는 원소의 옷.
     pub worn: [Option<Element>; 2],
+    /// 시작 화면에서 날아온 뒤 문 앞의 구름이 걷힌 정도.
+    pub clear: f32,
 }
 
-/// `views`는 `Frame`과 같다.
+/// `views`는 `Frame`과 같다. 장면을 바꾸는 막의 밑에 깔릴 것의 수를 돌려준다.
 #[allow(clippy::too_many_arguments)]
-pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t: f32, devices: [Option<Device>; 2], beasts: [bool; 2], app: Screen) {
+pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t: f32, devices: [Option<Device>; 2], beasts: [bool; 2], app: Screen) -> usize {
     let k = scale(ui);
     let players: Vec<usize> = (0..2).filter(|&i| world.players[i].is_some()).collect();
     let hidden = world.finished.is_some() && world.place() == Place::Throne && world.talk.is_none();
@@ -188,7 +189,7 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t:
         let edge = 5.0 * k;
         ui.panel(at - edge, size + edge * 2.0, rgba(INK, 0.0), rgba(CREAM, 1.0), edge, 10.0 * k);
     }
-    ui.rect(Vec2::ZERO, ui.size, rgba(0x000000, world.dark()), 0.0);
+    let world_only = ui.quads.len();
     for &i in players.iter().filter(|_| !hidden) {
         let top = second.filter(|_| i == 1).map_or(0.0, |at| at.y);
         status(ui, world, i, app.worn[i], beasts[i], devices[i], top, k);
@@ -214,48 +215,19 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t:
     } else {
         banner(ui, world, &players, devices, k);
     }
-    if let Some(c) = world.curtain() {
-        curtain(ui, &c, k);
+    let Some(c) = world.curtain() else { return world_only };
+    // 상태판은 화면이 어두워지기 전에 사라지고, 다 열릴 때 돌아온다.
+    let shown = (1.0 - c.ticks as f32 / 12.0).max(1.0 - (c.beats.done - c.ticks.min(c.beats.done)) as f32 / 16.0).max(0.0);
+    ui.fade(shown);
+    let under = ui.quads.len();
+    if c.room {
+        return under;
     }
-}
-
-/// 장면을 바꾸는 두 문짝. 다 닫히면 화면이 조금 떨리고, 가운데에 가는 곳의 이름이 나온다.
-fn curtain(ui: &mut Ui, c: &Curtain, k: f32) {
-    let shake = if (sim::shop::SHUT..sim::shop::SHUT + 6).contains(&c.ticks) { Vec2::Y * [5.0, -4.0, 3.0, -2.0, 1.0, 0.0][(c.ticks - sim::shop::SHUT) as usize] * k } else { Vec2::ZERO };
-    let half = Vec2::new(ui.size.x / 2.0, ui.size.y + 20.0 * k);
-    let (wood, dark, iron) = (rgba(0x8a5a34, 1.0), rgba(0x5a3822, 1.0), rgba(0x4a4550, 1.0));
-    for side in [0.0, 1.0] {
-        // 문짝의 왼쪽 위. 열리면 화면 밖으로 밀려난다.
-        let away = (1.0 - c.shut) * half.x;
-        let at = Vec2::new(if side == 0.0 { -away } else { half.x + away }, -10.0 * k) + shake;
-        ui.rect(at, half, wood, 0.0);
-        let plank = half.x / 6.0;
-        for i in 0..6 {
-            let x = at.x + i as f32 * plank;
-            ui.rect(Vec2::new(x, at.y), Vec2::new(plank * 0.5, half.y), rgba(0x9c683d, 0.55), 0.0);
-            ui.rect(Vec2::new(x, at.y), Vec2::new(4.0 * k, half.y), dark, 0.0);
-        }
-        for y in [0.16, 0.8] {
-            let band = at + Vec2::new(0.0, half.y * y);
-            ui.rect(band, Vec2::new(half.x, 46.0 * k), iron, 0.0);
-            ui.rect(band, Vec2::new(half.x, 6.0 * k), rgba(0x77707f, 1.0), 0.0);
-            for i in 0..6 {
-                ui.rect(band + Vec2::new((i as f32 + 0.5) * plank - 7.0 * k, 16.0 * k), Vec2::splat(14.0 * k), rgba(0xb8b0a0, 1.0), 7.0 * k);
-            }
-        }
-        // 맞닿는 쪽의 테와 고리 손잡이
-        let edge = if side == 0.0 { at.x + half.x - 14.0 * k } else { at.x };
-        ui.rect(Vec2::new(edge, at.y), Vec2::new(14.0 * k, half.y), dark, 0.0);
-        let ring = 74.0 * k;
-        let x = if side == 0.0 { edge - ring - 22.0 * k } else { edge + 36.0 * k };
-        ui.panel(Vec2::new(x, at.y + half.y * 0.5 - ring / 2.0), Vec2::splat(ring), rgba(INK, 0.0), rgba(GOLD, 1.0), 11.0 * k, ring / 2.0);
-    }
-    if c.shown > 0.0 {
-        let size = Vec2::new(ui.width(c.name, 40.0 * k) + 110.0 * k, 92.0 * k);
-        let at = (ui.size - size) / 2.0 + shake;
-        ui.frame(Skin::Paper, at, size, 3.0 * k, Vec4::ONE.with_w(c.shown));
-        ui.text(c.name, Vec2::new(ui.size.x / 2.0, at.y + 24.0 * k), 40.0 * k, rgba(INK, c.shown), Align::Center);
-    }
+    // 문의 밑에 시작 화면의 제목과 같은 글자로 가는 곳을 쓴다.
+    let name = c.to.name();
+    let size = (84.0 * k).min(ui.size.x * 0.9 / ui.width(name, 1.0));
+    front::heading(ui, name, Vec2::new(ui.size.x / 2.0, ui.size.y * 0.84 - size * 0.6), size, door::named(&c, 1.0) * app.clear);
+    under
 }
 
 /// 지금 그리는 방에 있는지. 예전 층은 모두 그린다.
@@ -327,7 +299,7 @@ fn school(skill: Skill, here: Place) -> &'static str {
     match (skill, here) {
         (Skill::WallKick | Skill::DoubleJump, Place::Rooms) | (Skill::Beast, Place::Garden) => "이곳",
         (Skill::Hook, Place::Clock | Place::Crystal) | (Skill::Pound, Place::Clock) | (Skill::Dash, Place::Crystal) => "이곳",
-        (Skill::WallKick | Skill::DoubleJump, _) => "정원의 둥근 문 너머",
+        (Skill::WallKick | Skill::DoubleJump, _) => "정원의 돌문 너머",
         (Skill::Beast, _) => "바람의 정원",
         (Skill::Hook, _) => "태엽 탑이나 수정 온실",
         (Skill::Pound, _) => "태엽 탑",

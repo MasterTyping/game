@@ -73,7 +73,7 @@ pub enum Shape {
     SaveFlag,
     /// 원점은 바닥이고 +x를 가리킨다.
     Guidepost,
-    /// 안쪽 반지름이 1.45인 돌 문틀. 원점은 고리의 한가운데고 바닥은 1.95 아래다.
+    /// 뾰족한 홍예의 돌문틀. 안쪽 반너비가 1.2이고 뒤는 막혀 있다. 원점은 바닥에서 1.95 위다.
     Portal,
     /// 보스의 몸. 저마다의 뼈대를 따르고, 눈과 손에 든 것은 게임이 뼈에 붙인다.
     Palang,
@@ -236,8 +236,10 @@ pub enum Shape {
     Spire,
     Arcade,
     // 함께 쓰는 가구의 나머지. `assets/props.py`가 `SignBoard`부터의 것과 한 파일에 담는다.
-    /// `Portal`과 같은 자리에 놓는 닫힌 문짝과, 문의 색을 입는 글자.
-    DoorLeaves,
+    /// 왼쪽 문짝. 원점이 경첩이고 +x로 뻗는다. 오른쪽은 뒤집어 쓴다.
+    DoorLeaf,
+    /// `Portal`과 같은 자리에 놓는 잠긴 문의 빗장과 사슬, 문의 색을 입는 글자.
+    DoorSeal,
     Runes,
     /// 뒷면이 z=0이고 앞으로 볼록하다.
     Gem,
@@ -410,6 +412,14 @@ pub enum Shape {
     /// 잔디밭의 옆면에 늘어진 풀과 드러난 갓돌. 원점은 윗모서리고 +z가 바깥이다.
     TurfFringe,
     Coping,
+    // 방 바깥
+    Footing,
+    FootCorner,
+    Broken,
+    FarKeep,
+    FarTower,
+    FarBridge,
+    FarWall,
 }
 
 const ALL: [Shape; 8] = [Shape::Box, Shape::Ball, Shape::Cylinder, Shape::Cone, Shape::Ring, Shape::Rock, Shape::Dab, Shape::Plate];
@@ -438,8 +448,9 @@ const PROPS: [(Shape, &str); 10] = [
     (Shape::Guidepost, "Guidepost"),
     (Shape::Portal, "Portal"),
 ];
-const FITTINGS: [(Shape, &str); 9] = [
-    (Shape::DoorLeaves, "DoorLeaves"),
+const FITTINGS: [(Shape, &str); 10] = [
+    (Shape::DoorLeaf, "DoorLeaf"),
+    (Shape::DoorSeal, "DoorSeal"),
     (Shape::Runes, "Runes"),
     (Shape::Gem, "Gem"),
     (Shape::Star, "Star"),
@@ -617,6 +628,17 @@ const GOTHIC: [(Shape, &str); 25] = [
     (Shape::Spire, "Spire"),
     (Shape::Arcade, "Arcade"),
 ];
+/// 방 바깥의 축대와 먼 성. `outside.rs`가 놓는다.
+const OUTSIDE: [(Shape, &str); 7] = [
+    (Shape::Footing, "Footing"),
+    (Shape::FootCorner, "FootCorner"),
+    (Shape::Broken, "Broken"),
+    (Shape::FarKeep, "FarKeep"),
+    (Shape::FarTower, "FarTower"),
+    (Shape::FarBridge, "FarBridge"),
+    (Shape::FarWall, "FarWall"),
+];
+
 const COURTYARD: [(Shape, &str); 29] = [
     (Shape::HedgeRow, "HedgeRow"),
     (Shape::Bower, "Bower"),
@@ -856,6 +878,7 @@ pub fn build() -> Meshes {
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/devices.glb"), &LATER));
     // 텍스처가 없는 파일이라 다시 읽어도 늘어나는 것이 없다.
     ranges.extend(load(&mut vertices, &mut textures, CONSERVATORY_GLB, &TURF));
+    ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/outside.glb"), &OUTSIDE));
     textures.extend(film(include_bytes!("../assets/fire.jpg")));
     Meshes { vertices, ranges, textures }
 }
@@ -1009,9 +1032,9 @@ mod tests {
     #[test]
     fn shapes_fit_the_unit_box_and_face_outward() {
         let Meshes { vertices, ranges, textures } = build();
-        assert_eq!(ranges.len(), Shape::Coping as usize + 1);
+        assert_eq!(ranges.len(), Shape::FarWall as usize + 1);
         assert!(vertices.iter().all(|v| (v.layer as usize) < textures.len()));
-        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).chain(GOTHIC).chain(FITTINGS).chain(DEVICES).chain(COURTYARD).chain(CLOCKWORK).chain(CONSERVATORY).chain(RUINS).chain(LATER).chain(TURF).enumerate() {
+        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).chain(GOTHIC).chain(FITTINGS).chain(DEVICES).chain(COURTYARD).chain(CLOCKWORK).chain(CONSERVATORY).chain(RUINS).chain(LATER).chain(TURF).chain(OUTSIDE).enumerate() {
             assert_eq!(shape as usize, ALL.len() + i);
             let part = &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize];
             assert!(!part.is_empty() && part.len() % 3 == 0);
