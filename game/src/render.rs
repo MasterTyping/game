@@ -40,6 +40,8 @@ pub const WHOLE: u32 = 8;
 /// 시작 화면의 성을 그린 판. `GLOW`와 함께 쓴다.
 pub const PLATE: u32 = 4;
 pub const CRYSTAL: u32 = 5;
+/// `CRYSTAL`의 `Instance::form`: 대시로 깨는 얼음. 색 자리에 크기의 절반을 담는다.
+pub const FROZEN: u32 = 1;
 pub const WOOD: u32 = 6;
 pub const STONE: u32 = 7;
 pub const CLIFF: u32 = 8;

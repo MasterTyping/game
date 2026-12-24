@@ -5,7 +5,7 @@ use glam::{Quat, Vec3};
 use std::f32::consts::{FRAC_PI_2, PI};
 
 use crate::models::{Rig, hex, instance, random};
-use crate::render::{CRYSTAL, Instance, PLAIN, WOOD};
+use crate::render::{CRYSTAL, FROZEN, Instance, PLAIN, WOOD};
 use crate::shapes::Shape::{self, *};
 
 /// 넓은 면을 크기가 `cell`에 가까운 칸으로 나눈다. 칸의 가운데와, `cell`에 곱할 배율이다.
@@ -59,41 +59,71 @@ pub fn cord(out: &mut Vec<Instance>, shape: Shape, from: Vec3, to: Vec3, thick: 
     out.extend((0..count as u32).map(|i| instance(shape, from + way * i as f32 / count, turn, size, Vec3::ONE.extend(1.0), PLAIN)));
 }
 
-/// 같은 번호의 스위치로 움직이는 문과 다리. 선 것은 색칠한 널에 쇠 창살을 댔고, 누운 것은 딛는 널빤지에 쇠띠를 둘렀다.
+/// 같은 번호의 스위치로 움직이는 문과 다리. 선 것은 색칠한 널에 쇠 창살을 댔고, 누운 것은 기름 먹인 널빤지에 색을 두르고 쇠띠를 댔다.
 pub fn gate(rig: &mut Rig, half: Vec3, color: Vec3) {
-    let lying = half.y < 0.6;
-    if lying {
+    let walls = faces(half);
+    if half.y < 0.6 {
         rig.material = WOOD;
-        rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, half * 2.0 - Vec3::new(0.02, 0.0, 0.02), color.lerp(hex(0x8a5a34), 0.45));
+        rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, half * 2.0 - Vec3::new(0.02, 0.0, 0.02), hex(0x9a6a40));
         rig.material = PLAIN;
-        let walls = faces(half);
-        walls[..4].iter().for_each(|&f| strap(rig, f));
-        // 짧은 쪽을 가로지르는 띠. 딛는 면이라 거의 튀어나오지 않는다.
+        for &(turn, far, area) in &walls[..4] {
+            rig.lucent(Box, turn * Vec3::Z * (far - 0.03), turn, Vec3::new(area[0], area[1] - 0.04, 0.05), color * 0.6);
+            strap(rig, (turn, far, area));
+        }
+        // 색은 딛는 면의 테두리와 가로띠, 두 끝의 메달에만 넣는다. 거의 튀어나오지 않는다.
         let along = half.z > half.x;
         let (long, wide) = if along { (half.z * 2.0, half.x * 2.0) } else { (half.x * 2.0, half.z * 2.0) };
-        let count = (long / 3.0).round().max(2.0);
         let turn = walls[4].0 * Quat::from_rotation_z(if along { 0.0 } else { FRAC_PI_2 });
-        for i in 0..count as u32 {
-            let far = ((i as f32 + 0.5) / count - 0.5) * long;
-            let at = if along { Vec3::Z * far } else { Vec3::X * far };
-            for (cell, size) in cells([wide, 0.6], [1.2, 0.6]) {
-                rig.turned(GateStrap, at + Vec3::Y * half.y + turn * cell, turn, size * Vec3::new(0.6, 0.6, 1.0), Vec3::ONE);
+        let top = |across: f32, far: f32| Vec3::Y * half.y + turn * Vec3::new(across, far, 0.0);
+        for side in [-1.0, 1.0] {
+            rig.lucent(Box, top(side * (wide / 2.0 - 0.17), 0.0), turn, Vec3::new(0.3, long - 0.04, 0.02), color * 0.7);
+            let far = side * (long / 2.0 - 0.95);
+            let size = (wide * 0.3).min(0.6);
+            for (wide, high, light) in [(2.1, 0.03, 0.8), (1.5, 0.036, 0.25), (0.8, 0.042, 0.8)] {
+                rig.lucent(Cylinder, top(0.0, far), Quat::IDENTITY, Vec3::new(size * wide, high, size * wide), color * light);
+            }
+            rig.turned(GemBezel, top(0.0, far), turn, Vec3::new(size, size, 0.25), Vec3::ONE);
+        }
+        let count = (long / 3.0).round().max(2.0);
+        for i in 0..=count as u32 {
+            let far = (i as f32 / count - 0.5) * (long - 0.4);
+            rig.lucent(Box, top(0.0, far), turn, Vec3::new(wide - 0.04, 0.3, 0.02), color * 0.7);
+            for (cell, size) in cells([wide, 0.3], [0.6, 0.3]) {
+                rig.turned(GateStrap, top(cell.x, far), turn, (size * 0.3).with_z(1.0), Vec3::ONE);
             }
         }
         return;
     }
-    rig.lucent(Box, Vec3::ZERO, Quat::IDENTITY, half * 2.0 - Vec3::splat(0.16), color * 0.4);
-    for (n, (turn, far, area)) in faces(half).into_iter().enumerate().filter(|f| f.0 < 5) {
+    // 높은 문을 통째로 칠하면 플라스틱 판으로 보인다. 어두운 유리에 층마다 한 줄만 칠하고 문장을 단다.
+    let tall = half.y > 3.0;
+    rig.lucent(Box, Vec3::ZERO, Quat::IDENTITY, half * 2.0 - Vec3::splat(0.16), color * if tall { 0.1 } else { 0.4 });
+    for (n, &(turn, far, area)) in walls[..5].iter().enumerate() {
         if area[0].min(area[1]) < 1.4 {
-            // 위에서 보는 방에서도 색이 읽히게 띠 밑까지 칠을 채운다.
-            rig.lucent(Box, turn * Vec3::Z * (far - 0.05), turn, Vec3::new(area[0] - 0.06, area[1] - 0.06, 0.08), color * 0.5);
+            // 옆이나 위에서 보아도 색이 읽히게 띠 밑까지 칠을 채운다.
+            rig.lucent(Box, turn * Vec3::Z * (far - 0.05), turn, Vec3::new(area[0] - 0.06, area[1] - 0.06, 0.08), color * 0.8);
             strap(rig, (turn, far - 0.01, area));
             continue;
         }
-        let first = rig.out.len();
-        cover(rig, GateEnamel, (turn, far - 0.1, area), [2.0, 2.0], color * 0.62);
-        rig.out[first..].iter_mut().for_each(|i| i.form = crate::render::LUCENT);
-        cover(rig, GateScreen, (turn, far - if n < 4 { 0.08 } else { 0.12 }, area), [2.0, 2.0], Vec3::ONE);
+        let cell = if tall { 3.0 } else { 2.0 };
+        cover(rig, GateScreen, (turn, far - if n < 4 { 0.05 } else { 0.08 }, area), [cell, cell], Vec3::ONE);
+        // 비스듬히 보면 창살이 널을 가리므로 문틀에도 같은 색을 두른다.
+        for side in [-1.0, 1.0] {
+            rig.lucent(Box, turn * Vec3::new(side * (area[0] / 2.0 - 0.1), 0.0, far), turn, Vec3::new(0.14, area[1] - 0.04, 0.08), color * 0.8);
+        }
+        let rows = (area[1] / cell).round().max(1.0);
+        for (at, size) in cells(area, [cell, cell]) {
+            if !tall || ((at.y / area[1] + 0.5) * rows) as u32 % 3 == 1 {
+                rig.lucent(GateEnamel, turn * (at + Vec3::Z * (far - 0.1)), turn, size * Vec3::new(cell / 2.0, cell / 2.0, 1.0), color * 0.75);
+            }
+        }
+        if tall && n < 4 {
+            for row in (1..rows as u32).step_by(3) {
+                let at = turn * Vec3::new(0.0, ((row as f32 + 0.5) / rows - 0.5) * area[1], far);
+                let size = (area[0] * 0.3).min(0.8);
+                rig.turned(GemBezel, at, turn, Vec3::splat(size), Vec3::ONE);
+                rig.lucent(GemRound, at, turn, Vec3::new(size * 2.0, size * 2.0, 0.2), color);
+            }
+        }
     }
 }
 
@@ -105,7 +135,7 @@ pub fn lift(rig: &mut Rig, half: Vec3, time: Option<f32>) {
     rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, half * 2.0 - if sail { Vec3::ZERO } else { Vec3::new(0.08, 0.0, 0.08) }, hex(0xc48e54));
     rig.material = PLAIN;
     if sail {
-        faces(half)[2..4].iter().for_each(|&(turn, far, area)| cover(rig, GateScreen, (turn, far - 0.08, area), [2.0, 2.0], Vec3::ONE));
+        faces(half)[2..4].iter().for_each(|&(turn, far, area)| cover(rig, GateScreen, (turn, far - 0.05, area), [2.0, 2.0], Vec3::ONE));
         return;
     }
     for (turn, far, [wide, _]) in &faces(half)[..4] {
@@ -125,37 +155,45 @@ pub fn lift(rig: &mut Rig, half: Vec3, time: Option<f32>) {
     }
 }
 
-/// 차고 오르는 판. 어느 층에서나 같은 옅은 돌이고, 새긴 발자국이 찰 자리를 알려 준다.
+/// 차고 오르는 판. 어느 층에서나 같은 볕에 바랜 석회석이고, 놋쇠 신발 자국이 찰 자리를 알려 준다.
 pub fn rough(rig: &mut Rig, half: Vec3) {
     let (turn, [wide, tall, thick]) = flat(half);
     rig.rot *= turn;
     // 벽과 겉면이 같으므로 앞으로는 조금 내밀고 끝은 조금 줄여야 겹쳐 떨리지 않는다.
     let (wide, tall) = (wide - 0.06, tall - 0.06);
-    rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, Vec3::new(wide, tall, thick + 0.02), hex(0x5c6a4a));
+    rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, Vec3::new(wide, tall, thick + 0.02), hex(0x8a7d68));
     for face in [0.0, PI] {
         let turn = Quat::from_rotation_y(face);
-        cover(rig, Foothold, (turn, thick / 2.0, [wide, tall]), [2.0, 2.0], Vec3::ONE);
+        for (n, (at, size)) in cells([wide, tall], [2.0, 2.0]).enumerate() {
+            // 맨 밑에는 이끼가 끼고, 나머지는 두 가지를 섞고 좌우를 뒤집어 줄이 맞아 보이지 않게 한다.
+            let luck = random(n as u32 + (rig.at.x + rig.at.y * 7.0) as i32 as u32);
+            let shape = if at.y - size.y < 0.1 - tall / 2.0 { FootholdMoss } else if luck < 0.5 { Foothold } else { FootholdPlain };
+            let flip = if (luck * 8.0) as u32 % 2 == 0 { -1.0 } else { 1.0 };
+            rig.turned(shape, turn * (at + Vec3::Z * thick / 2.0), turn, size * Vec3::new(flip, 1.0, 1.0), Vec3::ONE);
+        }
         // 발자국은 한 번에 오르는 높이마다 왼발과 오른발이 번갈아 찍혀 있다.
         let columns = (wide / 4.0).ceil();
         for column in 0..columns as u32 {
             for step in 0..(tall / 1.2) as u32 {
                 let foot = if step % 2 == 0 { -0.24 } else { 0.24 };
                 let at = Vec3::new((column as f32 + 0.5) / columns * wide - wide / 2.0 + foot, 0.7 + step as f32 * 1.2 - tall / 2.0, thick / 2.0 + 0.05);
-                rig.turned(Footmark, turn * at, turn, Vec3::ONE, Vec3::ONE);
+                rig.lucent(Footmark, turn * at, turn, Vec3::new(-foot.signum(), 1.0, 1.0), Vec3::ONE);
             }
         }
     }
 }
 
-/// 대시로 깨는 얼음. 누운 것은 딛는 바닥이다.
+/// 대시로 깨는 얼음. 누운 것은 딛는 바닥이다. 무늬는 셰이더가 온 세상의 자리로 그려 이어 붙인 자국이 없다.
 pub fn ice(rig: &mut Rig, half: Vec3) {
     let (turn, [wide, tall, thick]) = flat(half);
-    rig.material = CRYSTAL;
-    for (n, (at, size)) in cells([wide, tall], [3.0, 4.5]).enumerate() {
-        // 같은 조각이 되풀이돼 보이지 않게 빛깔을 조금씩 달리한다.
-        let crest = at.y + size.y * 4.5 > tall / 2.0;
-        let shape = if half.y < 0.6 { IceSlab } else if crest { IceCrest } else { IceTile };
-        rig.turned(shape, turn * at, turn, size.with_z(thick), Vec3::splat(0.85 + 0.3 * random(n as u32 + 40)));
+    // 가장자리의 서리를 그리도록 크기의 절반을 색 자리에 넘긴다.
+    let size = Vec3::new(wide, tall, thick);
+    rig.out.push(Instance { form: FROZEN, ..instance(Box, rig.at, rig.rot * turn, size, (size / 2.0).extend(1.0), CRYSTAL) });
+    if half.y >= 0.6 {
+        for (n, (at, size)) in cells([wide, 1.0], [2.0, 1.0]).enumerate() {
+            let flip = if random(n as u32 + 40) < 0.5 { -1.0 } else { 1.0 };
+            rig.turned(IceCrest, turn * (at + Vec3::Y * tall / 2.0), turn, Vec3::new(size.x * flip, 1.0, thick), Vec3::ONE);
+        }
     }
 }
 

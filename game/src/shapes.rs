@@ -252,8 +252,6 @@ pub enum Shape {
     Foothold,
     Footmark,
     LeadedPane,
-    IceTile,
-    IceSlab,
     IceCrest,
     MillDrum,
     BlindDoor,
@@ -390,6 +388,12 @@ pub enum Shape {
     HighSeat,
     Conduit,
     Cog,
+    // `assets/devices.py`에 뒤늦게 더한 것
+    FootholdPlain,
+    FootholdMoss,
+    RailLane,
+    SeedBowl,
+    WindLeaf,
 }
 
 const ALL: [Shape; 8] = [Shape::Box, Shape::Ball, Shape::Cylinder, Shape::Cone, Shape::Ring, Shape::Rock, Shape::Dab, Shape::Plate];
@@ -620,7 +624,7 @@ const COURTYARD: [(Shape, &str); 29] = [
     (Shape::Alcove, "Alcove"),
 ];
 
-const DEVICES: [(Shape, &str); 41] = [
+const DEVICES: [(Shape, &str); 39] = [
     (Shape::PlateStone, "PlateStone"),
     (Shape::PlateTracery, "PlateTracery"),
     (Shape::PlateGem, "PlateGem"),
@@ -633,8 +637,6 @@ const DEVICES: [(Shape, &str); 41] = [
     (Shape::Foothold, "Foothold"),
     (Shape::Footmark, "Footmark"),
     (Shape::LeadedPane, "LeadedPane"),
-    (Shape::IceTile, "IceTile"),
-    (Shape::IceSlab, "IceSlab"),
     (Shape::IceCrest, "IceCrest"),
     (Shape::MillDrum, "MillDrum"),
     (Shape::BlindDoor, "BlindDoor"),
@@ -748,6 +750,14 @@ const RUINS: [(Shape, &str); 17] = [
     (Shape::Cog, "Cog"),
 ];
 
+const LATER: [(Shape, &str); 5] = [
+    (Shape::FootholdPlain, "FootholdPlain"),
+    (Shape::FootholdMoss, "FootholdMoss"),
+    (Shape::RailLane, "RailLane"),
+    (Shape::SeedBowl, "SeedBowl"),
+    (Shape::WindLeaf, "WindLeaf"),
+];
+
 pub fn build() -> Meshes {
     let mut vertices = vec![];
     let mut ranges: Vec<_> = ALL
@@ -815,6 +825,7 @@ pub fn build() -> Meshes {
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/dressing/clockwork.glb"), &CLOCKWORK));
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/dressing/conservatory.glb"), &CONSERVATORY));
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/dressing/ruins.glb"), &RUINS));
+    ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/devices.glb"), &LATER));
     Meshes { vertices, ranges, textures }
 }
 
@@ -949,14 +960,14 @@ mod tests {
     #[test]
     fn shapes_fit_the_unit_box_and_face_outward() {
         let Meshes { vertices, ranges, textures } = build();
-        assert_eq!(ranges.len(), Shape::Cog as usize + 1);
+        assert_eq!(ranges.len(), Shape::WindLeaf as usize + 1);
         assert!(vertices.iter().all(|v| (v.layer as usize) < textures.len()));
-        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).chain(GOTHIC).chain(FITTINGS).chain(DEVICES).chain(COURTYARD).chain(CLOCKWORK).chain(CONSERVATORY).enumerate() {
+        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).chain(GOTHIC).chain(FITTINGS).chain(DEVICES).chain(COURTYARD).chain(CLOCKWORK).chain(CONSERVATORY).chain(RUINS).chain(LATER).enumerate() {
             assert_eq!(shape as usize, ALL.len() + i);
             let part = &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize];
             assert!(!part.is_empty() && part.len() % 3 == 0);
             // 단위나 축이 틀리면 크기를 벗어난다.
-            let reach = if shape >= Shape::OakTree { 7.0 } else if matches!(shape, Shape::SignBoard | Shape::Banner | Shape::SavePost | Shape::Portal) { 3.6 } else if shape == Shape::Palang { 3.0 } else { 2.5 };
+            let reach = if shape == Shape::HighSeat { 10.0 } else if shape >= Shape::OakTree { 7.0 } else if matches!(shape, Shape::SignBoard | Shape::Banner | Shape::SavePost | Shape::Portal) { 3.6 } else if shape == Shape::Palang { 3.0 } else { 2.5 };
             assert!(part.iter().all(|v| v.position.abs().max_element() < reach && (v.normal.length() - 1.0).abs() < 1e-2));
             // 보스와 적은 재질 색만 쓴다.
             assert!(shape >= Shape::OakTree || part.iter().all(|v| (v.layer > 0) == (shape < Shape::Palang)), "{shape:?} 텍스처");

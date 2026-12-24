@@ -577,13 +577,17 @@ fn nets(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
             if !world.players.iter().flatten().any(|p| (p.pos - middle).with_y(0.0).length() < 32.0) {
                 continue;
             }
-            let mut rig = Rig { material: GLOW, ..Rig::new(out, middle, Quat::IDENTITY) };
-            for i in 0..7 {
+            let mut rig = Rig::new(out, middle, Quat::IDENTITY);
+            for i in 0..3 + n % 2 {
                 let (a, b) = (random(n * 7 + i + 3000), random(n * 7 + i + 5000));
                 let turn = Quat::from_rotation_y(a * TAU - time * (1.2 + b));
-                let at = turn * Vec3::X * STEP * (0.1 + 0.5 * (i as f32 + b) / 7.0) + Vec3::Y * (time * 1.7 + a * TAU).sin() * 0.12;
-                let lean = turn * Quat::from_rotation_x((time * 2.3 + b * TAU).sin() * 0.5);
-                rig.turned(Ball, at, lean, Vec3::new(0.16, 0.035, 0.42), hex([0x8fd06a, 0xc9e27a, 0xf2c45a][i as usize % 3]));
+                let at = turn * Vec3::X * STEP * (0.1 + 0.5 * (i as f32 + b) / 4.0) + Vec3::Y * (time * 1.7 + a * TAU).sin() * 0.12;
+                let lean = turn * Quat::from_rotation_x((time * 2.3 + b * TAU).sin() * 0.5) * Quat::from_rotation_z(a * 5.0 + time * 0.9);
+                rig.turned(WindLeaf, at, lean, Vec3::splat(0.55 + b * 0.2), hex([0x9aae3c, 0xd0702c, 0xdca636][(n + i) as usize % 3]));
+                if i < 2 {
+                    // 잎이 도는 쪽으로 옅은 바람결을 끌어 어디에 바람이 있는지 보인다.
+                    fx::trail(rig.out, rig.at + at, turn * Vec3::Z, (0.09, 2.6), (hex(0xcfe6ea), 0.22), n + i);
+                }
             }
         }
     }
@@ -601,9 +605,17 @@ fn rail(out: &mut Vec<Instance>, world: &World, blade: &Blade, way: Vec3) {
     let drop = floor.map_or(0.0, |y| middle.y - y - 0.03);
     let turn = Quat::from_rotation_arc(Vec3::X, way);
     if floor.is_some() {
-        // 맞는 폭
+        // 맞는 폭 그대로 그을린 바닥에 붉은 띠를 두른다.
         let lane = Vec3::new(long + blade.radius * 2.0, 0.02, blade.radius * 2.0);
-        out.push(instance(Box, middle - Vec3::Y * drop, turn, lane, hex(0xff4a3c).extend(0.2), GLOW));
+        out.push(instance(Box, middle - Vec3::Y * drop, turn, lane, hex(0x4a0f0a).extend(0.5), GLOW));
+        let mut rig = Rig::new(out, middle - Vec3::Y * (drop + 0.01), turn);
+        for face in [0.0, PI] {
+            let side = Quat::from_rotation_y(face);
+            for (at, size) in devices::cells([lane.x, 1.0], [2.0, 1.0]) {
+                rig.lucent(RailLane, side * at, side, size.with_z(blade.radius), Vec3::ONE);
+            }
+            rig.lucent(Box, side * Vec3::new(lane.x / 2.0 - 0.04, 0.011, 0.0), side, Vec3::new(0.08, 0.022, lane.z), hex(0xd9303c));
+        }
     }
     // 바닥에는 쇠 홈을, 허공에는 쇠막대를 이어 놓는다.
     let (shape, step) = if floor.is_some() { (RailTrack, 2.0) } else { (RailRod, 1.0) };
@@ -1263,13 +1275,13 @@ pub fn actors(
     for b in world.level.blocks.iter().filter(|b| b.look == Look::Barrier) {
         // 유리는 창살보다 얇아야 쇠가 뿌옇게 묻히지 않는다.
         let (turn, [wide, tall, _]) = devices::flat(b.half);
-        out.push(instance(Box, b.center, b.rot * turn, Vec3::new(wide, tall, 0.04), Vec4::new(0.62, 0.82, 0.95, 0.16), GLOW));
+        out.push(instance(Box, b.center, b.rot * turn, Vec3::new(wide, tall, 0.04), Vec4::new(0.55, 0.78, 0.92, 0.09), GLOW));
     }
     only(&mut out, &world.level, world.room());
     (out, bones)
 }
 
-fn blocks(out: &mut Vec<Instance>, world: &World) {
+pub(crate) fn blocks(out: &mut Vec<Instance>, world: &World) {
     let theme = world.level.floor.as_ref().map(|f| theme(f.place));
     for (n, b) in world.level.blocks.iter().enumerate() {
         let size = b.half * 2.0;
@@ -1368,19 +1380,12 @@ fn blocks(out: &mut Vec<Instance>, world: &World) {
                 }
             }
             Look::Sealed(Element::Water) => {
-                // 발판이 될 자리에 떠 있는 씨앗
-                rig.material = GLOW;
-                rig.turned(GemSpire, Vec3::ZERO, Quat::IDENTITY, Vec3::new(0.4, 0.9, 0.4), hex(0xb6e36a));
-                for i in 0..5 {
-                    let turn = Quat::from_rotation_y(i as f32 * TAU / 5.0) * Quat::from_rotation_x(0.35);
-                    rig.turned(Petal, Vec3::NEG_Y * 0.35 + turn * Vec3::Z * 0.1, turn, Vec3::splat(0.7), hex(0x4f8e3c));
-                }
+                // 발판이 될 자리에 떠 있는 연꽃 봉오리
+                rig.lucent(SeedBowl, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
                 // 물로 키운다는 표시
-                let blue = hex(forms::color(Some(Element::Water)));
                 let bob = (world.tick as f32 * DT * 2.5 + b.center.x).sin() * 0.08;
-                drop(&mut rig, Vec3::Y * (1.15 + bob), Quat::IDENTITY, Vec3::new(0.46, 0.5, 0.3), blue);
-                rig.turned(Ball, Vec3::new(-0.09, 1.2 + bob, 0.14), Quat::IDENTITY, Vec3::new(0.12, 0.16, 0.06), hex(WHITE));
-                rig.turned(Ring, Vec3::NEG_Y * 0.4, Quat::IDENTITY, Vec3::new(0.9, 0.4, 0.9), blue);
+                rig.material = CRYSTAL;
+                drop(&mut rig, Vec3::Y * (1.0 + bob), Quat::IDENTITY, Vec3::new(0.4, 0.44, 0.4), hex(forms::color(Some(Element::Water))) * 0.85);
             }
             Look::Sealed(Element::Earth) | Look::Barrier | Look::Unseen | Look::Ghost | Look::Ball(_) => {}
         }

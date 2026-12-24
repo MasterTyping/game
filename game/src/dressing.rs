@@ -646,6 +646,9 @@ mod tests {
     /// 노트북에서 잰 값이 아니다. 150만이 목표지만, 수정 층의 지하 온실은 층의 소품만으로 그쯤 되어 건축을 얹으면 162만이다. 나머지 방은 153만을 넘지 않는다.
     const DENSE: usize = 1_640_000;
 
+    /// 문과 벽차기 판과 얼음처럼 매 프레임 놓는 장치가 100m 안에서 쓰는 양. 방과 따로 세는 까닭은 장식과 달리 규칙이 자리와 크기를 정해 덜어 낼 수 없기 때문이다.
+    const DEVICES: usize = 240_000;
+
     /// 빈 방이 아니라 지도의 장식까지 놓인, 실제로 그리는 방을 잰다. 장식이 자리를 모두 막아 소품이 하나도 없던 적이 있다.
     #[test]
     fn every_room_is_dressed_within_budget() {
@@ -656,16 +659,22 @@ mod tests {
             let start = std::time::Instant::now();
             let out = crate::models::scenery(&level, Some(n));
             let took = start.elapsed().as_secs_f32() * 1000.0;
-            // 서쪽에서 동쪽으로 늘어놓은 것의 자리와 삼각형 수
-            let mut parts: Vec<(f32, usize)> = out.iter().map(|i| (i.model.w_axis.x, meshes.ranges[i.shape as usize].len() / 3)).collect();
-            parts.sort_by(|a, b| a.0.total_cmp(&b.0));
-            let dense = (0..parts.len()).map(|n| parts[n..].iter().take_while(|p| p.0 < parts[n].0 + 100.0).map(|p| p.1).sum::<usize>()).max().unwrap_or(0);
+            let dense = |out: &[Instance]| {
+                // 서쪽에서 동쪽으로 늘어놓은 것의 자리와 삼각형 수
+                let mut parts: Vec<(f32, usize)> = out.iter().map(|i| (i.model.w_axis.x, meshes.ranges[i.shape as usize].len() / 3)).collect();
+                parts.sort_by(|a, b| a.0.total_cmp(&b.0));
+                (0..parts.len()).map(|n| parts[n..].iter().take_while(|p| p.0 < parts[n].0 + 100.0).map(|p| p.1).sum::<usize>()).max().unwrap_or(0)
+            };
+            let mut moving = vec![];
+            crate::models::blocks(&mut moving, &sim::World::new(Level::of(place)));
+            let [west, east] = floor.span(n);
+            moving.retain(|i| (west - 1.5..east + 1.5).contains(&i.model.w_axis.x));
+            let (dense, devices) = (dense(&out), dense(&moving));
             let props: Vec<&Instance> = out.iter().filter(|i| i.shape >= Shape::OakTree as u32).collect();
             let triangles: usize = props.iter().map(|i| meshes.ranges[i.shape as usize].len() / 3).sum();
-            println!("{place:?} {n}: 모두 {}개, 소품 {}개, 삼각형 {triangles}개, 100m 안에 {dense}개, {took:.1}ms", out.len(), props.len());
+            println!("{place:?} {n}: 모두 {}개, 소품 {}개, 삼각형 {triangles}개, 100m 안에 {dense}개, 장치 {devices}개, {took:.1}ms", out.len(), props.len());
             assert!(props.len() > 4, "{place:?} {n}번 방이 비었다");
             // 북쪽에 높은 벽이 선 방은 고딕 성의 안이고, 옥좌는 회랑이다.
-            let [west, east] = floor.span(n);
             let walled = level.blocks.iter().any(|b| b.look == sim::level::Look::Prop && b.center.x == (west + east) / 2.0 && b.half.x > (east - west) / 2.0 && b.center.z < 0.0 && b.center.y + b.half.y > 6.0);
             // 벽머리의 띠와 성가퀴만으로는 눈높이의 벽이 비어 보인다. 겹쳐 쌓는 기둥은 한 자리로 센다.
             let kit = [Shape::Lancet, Shape::Loops, Shape::Rose, Shape::Niche, Shape::Oriel, Shape::Buttress, Shape::Pier].map(|s| s as u32);
@@ -689,6 +698,7 @@ mod tests {
                 let hit = frames[..k].iter().find(|b| a.low.cmplt(b.high).all() && a.high.cmpgt(b.low).all());
                 assert!(hit.is_none(), "{place:?} {n} 창과 기둥이 겹친다: {a:?} {hit:?}");
             }
+            assert!(devices < DEVICES, "{place:?} {n}: 장치 {devices}");
             assert!(props.len() < MOST && triangles < TRIANGLES && dense < DENSE, "{place:?} {n}: {} {triangles} {dense}", props.len());
             assert!(out.iter().all(|i| i.model.is_finite() && i.color.is_finite()), "{place:?} {n}");
             for &coin in &floor.coins {
