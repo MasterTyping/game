@@ -107,8 +107,8 @@ pub fn glass(out: &mut Vec<Instance>, at: Vec3, turn: Quat, size: [f32; 2], colo
 
 /// 쇠막대에 건 문장 깃발. `at`은 막대의 가운데, `tall`은 천의 길이다.
 pub fn banner(out: &mut Vec<Instance>, at: Vec3, turn: Quat, tall: f32, cloth: Vec3) {
-    // 천은 잿빛이라 밝혀서 물들인다.
-    put(out, Pennon, at, turn, Vec3::new(1.15, tall / 2.75, 1.0), cloth * 2.0 + 0.04, PLAIN);
+    // 천은 잿빛이라 밝혀서 물들인다. 짧은 천은 폭도 줄인다.
+    put(out, Pennon, at, turn, Vec3::new((tall / 1.9).min(1.15), tall / 2.75, 1.0), cloth * 2.0 + 0.04, PLAIN);
 }
 
 /// `foot`에서 `top`까지 벽을 따라 서는 버팀벽이나 다발기둥.
@@ -176,7 +176,6 @@ fn piece(out: &mut Vec<Instance>, style: &Style, shape: Shape, foot: Vec3, turn:
     let tall = to.y - from.y;
     let most = match shape {
         Lancet => 1.3,
-        Rose => 1.1,
         Loops => 1.25,
         _ => 1.1,
     };
@@ -221,7 +220,7 @@ pub(super) fn build(out: &mut Vec<Instance>, level: &Level, floor: &Floor, room:
     if let Some(wall) = wall {
         let (z, top) = (wall.center.z + wall.half.z, wall.center.y + wall.half.y);
         if top >= 6.0 {
-            faces.push((Vec3::new(west, 0.0, z), Vec3::Z, east - west, top));
+            faces.push((Vec3::new(west, 0.0, z), Vec3::Z, east - west, top, true));
             row(out, Crenel, Vec3::new(west, top, z - 0.5), Vec3::new(east, top, z - 0.5), Quat::IDENTITY, style.stone);
         }
     } else if floor.place == Place::Throne || arena {
@@ -237,22 +236,21 @@ pub(super) fn build(out: &mut Vec<Instance>, level: &Level, floor: &Floor, room:
             let open = (west..east).contains(&inside.x) && (north..south).contains(&inside.z) && seen(&floor.zones, &column(inside, way, 0.9), way);
             // 북쪽 벽은 위에서 이미 담았다.
             if to - from > 4.0 && open && faces.iter().all(|f| f.1 != way || (f.0 - foot).dot(way).abs() > 0.1 || way != Vec3::Z || f.3 != face.high.y) {
-                faces.push((foot, way, to - from, face.high.y));
+                faces.push((foot, way, to - from, face.high.y, false));
             }
         }
     }
-    for (n, (foot, way, long, top)) in faces.into_iter().enumerate() {
-        bays(out, style, near, foot, way, [long, top], n);
+    for (n, (foot, way, long, top, crowned)) in faces.into_iter().enumerate() {
+        bays(out, style, near, foot, way, [long, top], crowned, n);
     }
 }
 
-/// `foot`에서 오른쪽으로 `long`만큼 뻗은 벽 하나: 버팀벽, 아치띠, 칸마다의 창.
-fn bays(out: &mut Vec<Instance>, style: &Style, near: &mut Near, foot: Vec3, way: Vec3, [long, top]: [f32; 2], wall: usize) {
+/// `foot`에서 오른쪽으로 `long`만큼 뻗은 벽 하나: 버팀벽, 아치띠, 칸마다의 창. `crowned`는 성가퀴를 얹어 걸을 수 없는 벽이다.
+fn bays(out: &mut Vec<Instance>, style: &Style, near: &mut Near, foot: Vec3, way: Vec3, [long, top]: [f32; 2], crowned: bool, wall: usize) {
     let turn = Quat::from_rotation_y(way.x.atan2(way.z));
     let at = |x: f32, y: f32| (foot + turn * Vec3::X * x).with_y(y);
     let base = foot.y;
-    // 아주 높은 벽은 기둥도 길어, 성기게 세워야 삼각형이 넘치지 않는다.
-    let count = ((long - 2.0) / if top - base > 20.0 { style.step * 1.6 } else { style.step }).round().max(1.0);
+    let count = ((long - 2.0) / style.step).round().max(1.0);
     let step = (long - 2.0) / count;
     let clear = |near: &Near, x: f32, wide: f32, [low, high]: [f32; 2]| near.gaps(at(x, 0.0), way, wide, [low, high], 0.0).iter().any(|g| g[0] <= low + 0.01 && g[1] >= high - 0.01);
     // 바닥에 선 기둥, 창, 까치발에 얹혀 문이나 안내판 위에서 시작하는 기둥의 차례다. 뒤의 것은 남은 자리에만 놓는다.
@@ -275,7 +273,7 @@ fn bays(out: &mut Vec<Instance>, style: &Style, near: &mut Near, foot: Vec3, way
                 let done = high == top;
                 let (low, high) = (if hung { low + 1.0 } else { low }, if done { top - 1.0 } else { high - 0.2 });
                 shaft(out, at(x, low), turn, high, [style.clustered, style.clustered && done, !hung], style.stone);
-                if done && n % 2 == 1 && !style.clustered && high - low > 4.0 {
+                if crowned && done && n % 2 == 1 && !style.clustered && high - low > 4.0 {
                     put(out, Gargoyle, at(x, top - 0.75), turn, Vec3::ONE, hex(style.stone), PLAIN);
                 } else if !hung && n % 2 == 1 && style.clustered && clear(near, x, 0.4, [low + 2.9, low + 4.6]) {
                     lamp(out, at(x, low + 3.7), turn, 0.44, style.lamp);
@@ -286,11 +284,9 @@ fn bays(out: &mut Vec<Instance>, style: &Style, near: &mut Near, foot: Vec3, way
         if hung {
             break;
         }
-        for n in 0..(long / 2.0) as u32 {
-            let x = 1.0 + n as f32 * 2.0;
-            if clear(near, x, 0.95, [top - 1.3, top]) {
-                band(out, at(x - 1.0, top), at(x + 1.0, top), turn, style.stone);
-            }
+        // 걷는 단의 끝에 두르면 딛고 설 턱으로 보인다.
+        if crowned && (0..(long / 2.0) as u32).all(|n| clear(near, 1.0 + n as f32 * 2.0, 0.95, [top - 1.3, top])) {
+            band(out, at(0.0, top), at(long, top), turn, style.stone);
         }
         for n in 0..count as usize {
             let x = 1.0 + (n as f32 + 0.5) * step;
@@ -319,18 +315,20 @@ fn bays(out: &mut Vec<Instance>, style: &Style, near: &mut Near, foot: Vec3, way
     }
 }
 
-/// 빈 높이마다 밑에서부터 같은 것을 둘까지 쌓는다. 첫째는 `most`보다 낮은 자리에서 시작한다. 하나라도 놓았으면 참이다.
+/// 빈 높이마다 밑에서부터 같은 것을 되풀이해 쌓는다. 높은 벽도 가운데가 비지 않는다. 첫째는 `most`보다 낮은 자리에서 시작한다. 하나라도 놓았으면 참이다.
 fn stack(out: &mut Vec<Instance>, style: &Style, near: &mut Near, shape: Shape, foot: Vec3, turn: Quat, wide: f32, [low, most, high]: [f32; 3], n: usize) -> bool {
     let first = out.len();
-    let mut left = 2;
+    let mut bare = true;
     for [mut low, high] in near.gaps(foot, turn * Vec3::Z, wide, [low, high], super::HEADROOM - 0.1) {
-        while left > 0 && (left < 2 || low < most) && let Some(end) = piece(out, style, shape, foot, turn, [low + 0.1, high], n) {
-            left -= 1;
-            low = end + 1.2;
+        // 색유리는 앞에 놓인 동전과 톱니를 묻어 버린다.
+        let lost = |low: f32, high: f32| shape == Rose && near.small.iter().any(|b| b.wide(Vec3::new(4.5, 0.0, 4.5) + (turn * Vec3::Z).abs() * 8.0).over(&Bounds::of(foot, Vec3::ZERO)) && b.high.y > low - 1.5 && b.low.y < high + 1.5);
+        while (!bare || low < most) && !lost(low, high.min(low + 5.3)) && let Some(end) = piece(out, style, shape, foot, turn, [low + 0.1, high], n) {
+            bare = false;
+            low = (end + 1.2).max(low + 6.5);
         }
     }
     near.decor.extend(out[first..].iter().filter_map(bulk));
-    left < 2
+    !bare
 }
 
 /// 북쪽이 하늘로 트인 방에 서는 아치 회랑. 난간 너머에 있어 무대를 가리지 않는다.
@@ -368,7 +366,7 @@ pub(super) fn dress(out: &mut Vec<Instance>, spots: &Spots, place: Place) {
         let wall = |half: f32, tall: f32| half <= 0.9 || [-1.0, 1.0].iter().all(|side| spots.walls.iter().any(|o| o.out == s.out && (o.at - s.at - s.turn() * Vec3::X * side * 2.0).with_y(0.0).length() < 0.3 && o.at.y < s.at.y + 0.1 && o.at.y + o.high > s.at.y + tall));
         for &shape in order {
             let [from, to] = reach(shape as u32).expect("건축 모형이다");
-            let end = if wall(to.x, (to.y - from.y) * 0.8) { piece(out, style, shape, s.at, s.turn(), [s.at.y + 0.1, s.at.y + s.high.min(if shape == Sconce { 1.6 } else { 9.0 })], n) } else { None };
+            let end = if wall(to.x, (to.y - from.y) * 0.8) { piece(out, style, shape, s.at, s.turn(), [s.at.y + 0.1, s.at.y + (s.high - 0.7).min(if shape == Sconce { 1.6 } else { 9.0 })], n) } else { None };
             if let Some(end) = end {
                 // 높은 창의 바로 위 칸도 비운다.
                 marks.extend([s.at, s.at.with_y(end)]);

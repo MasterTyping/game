@@ -401,7 +401,7 @@ fn walls(out: &mut Vec<Instance>, spots: &Spots, vast: f32) {
             // 벽돌 틈에 뿌리내린 고사리
             r if r < 0.30 && spots.doors.iter().all(|d| d.distance(foot) > 5.0) => put(out, FernClump, s, foot + s.out * 0.08 + Vec3::Y * 0.1, s.turn() * Quat::from_rotation_x(0.9), 0.75),
             r if r < 0.44 && s.high > 2.9 => niche(out, s, foot),
-            r if r < 0.66 && s.high > 3.2 => rag(out, s, foot + Vec3::Y * 2.9),
+            r if r < 0.66 && s.high > 3.7 => rag(out, s, foot + Vec3::Y * 2.9),
             _ => ledge(out, s, foot),
         }
         marks.push(foot);
@@ -460,21 +460,10 @@ fn niche(out: &mut Vec<Instance>, s: &Spot, at: Vec3) {
     }
 }
 
-/// 깃대에 남은 바랜 천. `at`은 깃대다. 지도의 새 깃발과 헷갈리지 않게 빛이 없고 끝이 해졌다.
+/// 벽에 남은 바랜 천. `at`은 깃대다. 지도의 새 깃발과 헷갈리지 않게 빛이 없고 잿빛이다.
 fn rag(out: &mut Vec<Instance>, s: &Spot, at: Vec3) {
-    let mut rig = Rig { material: WOOD, ..Rig::new(out, at, s.turn()) };
-    rig.turned(Cylinder, Vec3::new(0.0, 0.0, 0.22), Quat::from_rotation_z(FRAC_PI_2 + (s.roll(28) - 0.5) * 0.16), Vec3::new(0.09, 1.9, 0.09), hex(0x8a5a34));
-    rig.material = STONE;
-    for x in [-0.72, 0.72] {
-        rig.turned(Box, Vec3::new(x, 0.0, 0.1), Quat::IDENTITY, Vec3::new(0.16, 0.24, 0.24), hex(0xb9a07e));
-    }
-    rig.material = PLAIN;
     let cloth = hex([0x9a6460, 0x66788a, 0x8a8456][(s.roll(29) * 2.99) as usize]);
-    for n in 0..5 {
-        let long = 1.1 + s.roll(110 + n) * 1.2;
-        let sway = (s.roll(120 + n) - 0.5) * 0.10;
-        rig.turned(Box, Vec3::new(n as f32 * 0.25 - 0.5, -long / 2.0, 0.24 + (n % 2) as f32 * 0.03), Quat::from_rotation_z(sway), Vec3::new(0.26, long, 0.03), cloth * (0.85 + s.roll(130 + n) * 0.25));
-    }
+    super::gothic::banner(out, at, s.turn(), 1.35 + s.roll(110) * 0.35, cloth * 0.45);
 }
 
 /// 틈에 뿌리내린 풀과 꽃.
