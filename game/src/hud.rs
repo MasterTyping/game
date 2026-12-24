@@ -9,7 +9,7 @@ use sim::story::{Mood, Speaker};
 use sim::shop::Curtain;
 use sim::{Choice, DT, World};
 
-use crate::{Device, forms, ring, title};
+use crate::{Device, forms, ring};
 use crate::render::{view_rects, window_rect};
 use crate::settings::{STEPS, Settings};
 use crate::ui::{Align, Change, Icon, Skin, Ui, project, whole};
@@ -133,11 +133,7 @@ fn portrait(ui: &mut Ui, (picture, back): (usize, u32), turn: Option<(usize, Cha
 
 /// 규칙이 모르는 것 가운데 화면에 필요한 것.
 pub struct Screen<'a> {
-    /// 이어 할 기록이 있는지.
-    pub saved: bool,
     pub settings: &'a Settings,
-    /// 시작 화면에서도 흐르는 초.
-    pub clock: f32,
     /// 두 사람이 지금 입고 있는 원소의 옷.
     pub worn: [Option<Element>; 2],
 }
@@ -205,8 +201,6 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Vec3, Vec3)], t: f32, devices:
         talk(ui, world, app.worn, devices, k);
     } else if world.menu.is_some() {
         menu(ui, world, devices, app.settings, k);
-    } else if players.is_empty() {
-        title::opening(ui, app.saved, world.sure[0], app.clock, k);
     } else if let Some(time) = world.finished.filter(|_| world.place() == Place::Throne) {
         credits(ui, world, world.since(time), k);
     } else {
@@ -790,21 +784,32 @@ fn menu(ui: &mut Ui, world: &World, devices: [Option<Device>; 2], settings: &Set
     }
 }
 
+fn on(on: bool) -> String {
+    if on { "켬" } else { "끔" }.to_owned()
+}
+
 fn row(world: &World, settings: &Settings, i: usize, choice: Choice) -> (Icon, &'static str, String) {
-    let on = |on: bool| if on { "켬" } else { "끔" }.to_owned();
-    let level = |v: i32| if v == 0 { "끔".to_owned() } else { format!("{v} / {STEPS}") };
     match choice {
         Choice::Stat(stat) => {
             let icon = [Icon::Power, Icon::Vigor, Icon::Breath][stat as usize];
             (icon, STATS[stat as usize].1, format!("+{}", world.heroes[i].stat(stat)))
         }
         Choice::Drain => (Icon::Clock, "체력이 저절로 줄기", on(world.drain)),
+        Choice::Home => (Icon::Home, if world.place() == Place::Rooms && !world.trial() { "정원으로 돌아가기" } else { "안뜰로 돌아가기" }, String::new()),
+        Choice::Quit => (Icon::Exit, "저장하고 끝내기", String::new()),
+        _ => setting(settings, choice),
+    }
+}
+
+/// 시작 화면과 게임 안의 메뉴가 함께 쓰는 설정의 줄.
+pub(crate) fn setting(settings: &Settings, choice: Choice) -> (Icon, &'static str, String) {
+    let level = |v: i32| if v == 0 { "끔".to_owned() } else { format!("{v} / {STEPS}") };
+    match choice {
         Choice::Music => (Icon::Sound, "음악", level(settings.music)),
         Choice::Effects => (Icon::Gear, "효과음", level(settings.effects)),
         Choice::Screen => (Icon::Screen, "전체 화면", on(settings.full)),
         Choice::Calm => (Icon::Screen, "흔들림이 적은 화면", on(settings.calm)),
-        Choice::Home => (Icon::Home, if world.place() == Place::Rooms && !world.trial() { "정원으로 돌아가기" } else { "안뜰로 돌아가기" }, String::new()),
-        Choice::Quit => (Icon::Exit, "저장하고 끝내기", String::new()),
+        _ => unreachable!("설정이 아닌 줄: {choice:?}"),
     }
 }
 

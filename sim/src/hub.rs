@@ -374,10 +374,11 @@ mod tests {
         let v = Vec3::new;
         // 벽차기: 고양이가 굴뚝을 오른다.
         put(&mut w, 0, v(13.0, 0.0, -6.5), Vec3::X);
-        for _ in 0..600 {
+        for t in 0..600 {
             let p = w.players[0].as_ref().unwrap();
             let bot = Bot::new(&w, 0, p);
-            let input = if p.pos.y > 9.6 { bot.walk(v(19.0, 9.0, -6.5)) } else { bot.climb(-1.0) };
+            // 턱의 양 끝을 모두 걷는다.
+            let input = if p.pos.y > 9.4 { bot.walk(v(if t < 400 { 19.0 } else { 16.4 }, 9.0, -6.5)) } else { bot.climb(-1.0) };
             w.step([input, IDLE]);
         }
         assert_eq!(coins(&w), 12);
