@@ -370,6 +370,15 @@ pub fn draw(s: &mut Stage, b: &Boss, look: &Look, time: f32) {
             rig.turned(Ball, Vec3::from(at) + face * Vec3::NEG_Z * size * 0.16, face, Vec3::splat(size * 0.5), hex(c(0xffd257)));
         });
     }
+    look.on(s, "Spine", |rig| {
+        // 허리띠에 꽂은 바람개비. 선물 받은 것이고, 마지막 층에서는 아리가 든다.
+        rig.material = solid;
+        let (tuck, at) = (Vec3::new(0.18, -0.36, -0.26), Vec3::new(0.33, -0.12, -0.46));
+        let face = Quat::from_rotation_arc(Vec3::NEG_Z, Vec3::new(0.35, 0.25, -1.0).normalize());
+        let stick = at - tuck;
+        rig.turned(Cylinder, (at + tuck) / 2.0, Quat::from_rotation_arc(Vec3::Y, stick.normalize()), Vec3::new(0.035, stick.length(), 0.035), hex(c(0xfff4da)));
+        rig.turned(Pinwheel, at, face * Quat::from_rotation_z(look.spin[0] * 0.35), Vec3::splat(0.22), hex(c(0xffffff)));
+    });
     look.on(s, "Head", |rig| {
         // 머리 위의 빛 고리
         rig.material = GLOW;
