@@ -148,7 +148,7 @@ fn bulk(i: &Instance) -> Option<Bounds> {
     sides.sort_by(f32::total_cmp);
     // 긴 상자와 널판, 놋쇠 띠는 벽에 두른 것이라 그 앞에 놓는다.
     let skin = i.shape == Shape::Box as u32 && size.x.max(size.z) > 4.0;
-    let leaf = [Shape::Bush, Shape::Flower, Shape::HedgeRow, Shape::Wainscot, Shape::DrumBand, Shape::Balustrade, Shape::GemMount, Shape::Cornice, Shape::Medallion, Shape::Runner].iter().any(|&s| s as u32 == i.shape);
+    let leaf = [Shape::Bush, Shape::Flower, Shape::HedgeRow, Shape::HedgeThin, Shape::Wainscot, Shape::DrumBand, Shape::Balustrade, Shape::GemMount, Shape::Cornice, Shape::Medallion, Shape::Runner].iter().any(|&s| s as u32 == i.shape);
     // 방을 통째로 두르는 하늘의 띠, 바닥 밑의 바위, 벽과 바닥에 고인 빛은 자리를 막지 않는다.
     let around = size.x.min(size.z) > 15.0;
     (!skin && !leaf && !around && i.shape < Shape::Footing as u32 && !matches!(i.material, SKY | GRASS | CLIFF | RUNE) && sides[2] > 1.2 && sides[1] > 0.3).then(|| Bounds::of(i.model.w_axis.truncate(), size.max(Vec3::splat(0.1))))

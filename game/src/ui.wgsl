@@ -11,6 +11,8 @@ struct Screen {
 @group(0) @binding(1) var glyphs: texture_2d<f32>;
 @group(0) @binding(2) var pictures: texture_2d_array<f32>;
 @group(0) @binding(3) var smooth_sampler: sampler;
+// 틀과 아이콘. `skin.py`가 네 배로 키워 다듬은 것이다.
+@group(0) @binding(4) var skin: texture_2d_array<f32>;
 
 // `ui.rs`의 값과 같아야 한다. SKIN부터는 `pictures`의 층 번호를 더한 값이다.
 const GLYPH: u32 = 1;
@@ -137,9 +139,15 @@ fn face(in: Varying) -> vec4f {
 }
 
 fn hash(p: vec2f) -> f32 {
-    let q = fract(p * vec2f(0.1031, 0.1137));
-    let r = q + dot(q, q.yx + 33.33);
-    return fract((r.x + r.y) * r.x * 7.13);
+    // 이웃한 칸끼리 닮으면 얼룩이 마름모로 끊겨 보인다.
+    var v = vec2u(bitcast<u32>(i32(p.x)), bitcast<u32>(i32(p.y))) * 1664525u + 1013904223u;
+    v.x += v.y * 1664525u;
+    v.y += v.x * 1664525u;
+    v ^= v >> vec2u(16u);
+    v.x += v.y * 1664525u;
+    v.y += v.x * 1664525u;
+    v ^= v >> vec2u(16u);
+    return f32(v.x & 0xffffffu) / 16777215.0;
 }
 
 // 0~1의 얼룩.
@@ -151,10 +159,10 @@ fn blot(p: vec2f) -> f32 {
     return mix(top, mix(hash(i + vec2f(0.0, 1.0)), hash(i + 1.0), s.x), s.y);
 }
 
-// 가장자리가 찢기고 그을린 양피지. 다른 틀과 어울리게 도트로 그린다.
+// 가장자리가 찢기고 그을린 양피지. 다른 틀과 어울리게 한 칸은 `width` 픽셀이다.
 fn parchment(in: Varying) -> vec4f {
-    let p = floor((in.local + in.half_size) / in.width);
-    let last = ceil(in.half_size * 2.0 / in.width) - 1.0;
+    let p = (in.local + in.half_size) / in.width;
+    let last = in.half_size * 2.0 / in.width;
     // 크기가 다르면 얼룩도 다르다. 자리를 쓰면 움직일 때 무늬가 끓는다.
     let q = p + last * 3.0;
     let rim = min(p, last - p);
@@ -163,26 +171,26 @@ fn parchment(in: Varying) -> vec4f {
     let inside = rim - max(torn, vec2f(0.0));
     // 귀퉁이는 닳아서 둥글다.
     let edge = min(min(inside.x, inside.y), (inside.x + inside.y - 2.0) * 0.7);
-    if edge < 0.0 {
+    let cover = saturate(edge * in.width + 0.5);
+    if cover <= 0.0 {
         return vec4f(0.0);
     }
-    let grain = hash(q);
+    // 섬유의 결
+    let grain = blot(q * vec2f(1.1, 3.7)) * 0.6 + blot(q * vec2f(5.3, 1.7) + 70.0) * 0.4;
     // 비스듬히 읽어야 얼룩이 네모나게 끊기지 않는다.
-    let slant = vec2f(q.x * 0.8 - q.y * 0.6, q.x * 0.6 + q.y * 0.8);
+    let slant = vec2f(q.x * 0.8 - q.y * 0.6, q.x * 0.6 + q.y * 0.8) + 4000.0;
     let stain = blot(slant / 23.0) * 0.55 + blot(slant.yx / 10.0 + 40.0) * 0.3 + blot(slant / 4.0) * 0.15;
-    // 몇 가지 색으로만 나누어 도트 그림처럼 보이게 한다.
-    let shade = floor((stain + (grain - 0.5) * 0.12) * 7.0) / 7.0;
+    let shade = stain + (grain - 0.5) * 0.16;
     var color = mix(vec3f(0.86, 0.72, 0.47), vec3f(0.97, 0.89, 0.70), smoothstep(0.15, 0.7, shade));
     let burn = 1.0 - smoothstep(1.0, 9.0, edge + (stain - 0.5) * 7.0 + grain);
-    color = mix(color, vec3f(0.70, 0.47, 0.24), floor(burn * 5.0) / 5.0 * 0.75);
+    color = mix(color, vec3f(0.70, 0.47, 0.24), burn * 0.75);
     let ruled = min(rim.x, rim.y);
-    if ruled == 4.0 && max(rim.x, rim.y) >= 6.0 || all(rim == vec2f(5.0)) {
-        color = mix(color, in.border.rgb, in.border.a * step(0.12, grain));
-    }
-    if edge < 2.0 {
-        color = select(vec3f(0.47, 0.28, 0.13), vec3f(0.25, 0.13, 0.07), edge < 1.0);
-    }
-    return vec4f(to_linear(vec4f(color, 1.0)).rgb * in.color.rgb * in.color.a, in.color.a);
+    // 펜으로 그은 줄. 잉크가 군데군데 옅다.
+    let line = saturate((0.45 - abs(ruled - 4.5)) * in.width + 0.5) * smoothstep(5.0, 6.5, max(rim.x, rim.y));
+    color = mix(color, in.border.rgb, in.border.a * line * (0.55 + 0.45 * grain));
+    color = mix(vec3f(0.25, 0.13, 0.07), color, smoothstep(0.2, 2.4, edge));
+    let alpha = in.color.a * cover;
+    return vec4f(to_linear(vec4f(color, 1.0)).rgb * in.color.rgb * alpha, alpha);
 }
 
 // 한쪽이 뾰족한 동그란 표. `width`(라디안) 쪽을 가리킨다.
@@ -203,6 +211,9 @@ fn fs(in: Varying) -> @location(0) vec4f {
     // 텍스처는 분기 밖에서 읽어야 한다.
     let glyph = textureSample(glyphs, smooth_sampler, in.uv).r;
 
+    let raw = textureSample(skin, smooth_sampler, in.uv, 0);
+    let art = vec4f(raw.rgb * raw.a, raw.a);
+
     var fill = vec4f(in.color.rgb * in.color.a, in.color.a);
     if in.kind >= FACE {
         if in.kind == PARCHMENT {
@@ -222,7 +233,11 @@ fn fs(in: Varying) -> @location(0) vec4f {
     if in.kind == GLYPH {
         fill *= glyph;
     } else if in.kind >= SKIN {
-        fill *= picture(in.uv, in.texel, in.kind - SKIN);
+        if in.kind == SKIN {
+            fill *= art;
+        } else {
+            fill *= picture(in.uv, in.texel, in.kind - SKIN);
+        }
     }
     if in.kind != GLYPH {
         let q = abs(in.local) - in.half_size + in.radius;

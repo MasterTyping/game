@@ -27,7 +27,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
         (false, true) => 2,
         (false, false) => 3,
     };
-    for b in level.blocks.iter().filter(|b| b.look == Look::Hedge && (at - 2.0..at + 172.0).contains(&b.center.x)) {
+    for b in level.blocks.iter().filter(|b| b.look == Look::Hedge && super::maze(b.center.x)) {
         let side = b.half.x < b.half.z;
         let (long, thick) = if side { (b.half.z, b.half.x) } else { (b.half.x, b.half.z) };
         let top = b.center.y + b.half.y;

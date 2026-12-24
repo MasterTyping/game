@@ -3,6 +3,8 @@
 blender -t 4 --background --factory-startup --python-exit-code 1 --python game/assets/courtyard.py -- \\
     game/assets/courtyard.glb [미리보기.png] [만들 모형 이름 ...]
 
+HedgeThin만은 hedge.glb에 따로 굽는다.
+
 좌표와 색을 굽는 법은 gothic.py와 같고 텍스처가 없다. 이어 놓는 것: HedgeRow와 Trail과 Awning은 너비 2, Spears는 너비 1.5, Shaft는 높이 4마다 되풀이된다.
 """
 
@@ -81,6 +83,20 @@ def hedge_row(m):
             y = 2.2 * random.random() ** 0.85
             spots.append(((x, y, side * (0.53 + random.uniform(-0.02, 0.02))), (0, 0.2, side)))
     leaves(m, spots, YEW + (0x567638,), 0.21, 1.15)
+
+
+def hedge_thin(m):
+    """HedgeRow와 크기가 같고 잎이 크고 성긴 것. 방마다 수십 개를 이어 놓는 낮은 울타리에 쓴다."""
+    m.add(cube(2.0, 2.2, 0.98, 0), YEW[:1], shade=0.7)
+    spots = []
+    for k in range(130):
+        x = random.uniform(-0.97, 0.97)
+        if k < 54:
+            spots.append(((x, 2.22 + random.uniform(-0.03, 0.05), random.uniform(-0.5, 0.5)), (random.uniform(-0.3, 0.3), 1, random.uniform(-0.3, 0.3))))
+        else:
+            side = 1 if k % 2 else -1
+            spots.append(((x, 2.2 * random.random() ** 0.85, side * (0.52 + random.uniform(-0.02, 0.04))), (0, 0.3, side)))
+    leaves(m, spots, YEW + (0x567638,), 0.44, 1.15)
 
 
 def bower(m):
@@ -528,7 +544,7 @@ def rug(m):
 
 
 export([
-    ("HedgeRow", hedge_row, {"wall": False, "deep": 0.3}), ("Bower", bower, {"wall": False, "deep": 0.4}), ("Trail", trail, {"wall": False, "deep": 0.25}),
+    ("HedgeRow", hedge_row, {"wall": False, "deep": 0.3}), ("HedgeThin", hedge_thin, {"wall": False, "deep": 0.3}), ("Bower", bower, {"wall": False, "deep": 0.4}), ("Trail", trail, {"wall": False, "deep": 0.25}),
     ("Bark", unit(bark, 3.5, 3.5), {"wall": False, "deep": 0.17}), ("Root", root, {"wall": False, "deep": 0.4}), ("Bough", bough, {"wall": False, "deep": 0.3}), ("Crag", crag, {"wall": False, "deep": 0.3}),
     ("Paver", paver, {"wall": False, "deep": 0.05}), ("Setts", setts, {"wall": False, "deep": 0.05}), ("GatePost", gate_post, {"wall": False, "deep": 0.3}),
     ("Fountain", unit(fountain, 2.2), {"wall": False, "deep": 0.25}), ("Roundel", roundel, {"deep": 0.2}), ("TowerDial", unit(dial, 6), {"deep": 0.09}),

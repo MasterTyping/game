@@ -323,20 +323,20 @@ impl Ui {
     }
 }
 
-/// 안내판에 쓰는 도트 글자의 높이.
-pub const DOTS: f32 = 13.0;
+/// 안내판에 쓰는 글자를 나눌 줄의 수.
+pub const DOTS: f32 = 36.0;
 
-/// 글자를 도트로 바꾼다. 가로로 이어진 도트를 [왼쪽, 위, 길이]로 묶고 전체 너비와 함께 돌려준다.
-pub fn dotted(text: &str) -> (Vec<[f32; 3]>, f32) {
+/// 글자를 네모로 나눈다. 이어진 점을 [왼쪽, 위, 너비, 높이]로 묶고 전체 너비와 함께 돌려준다.
+pub fn dotted(text: &str) -> (Vec<[f32; 4]>, f32) {
     let font = FONT.as_scaled(DOTS * 1.12);
-    let mut runs: Vec<[f32; 3]> = vec![];
+    let mut runs: Vec<[f32; 4]> = vec![];
     let mut left = 0.0f32;
     for c in text.chars() {
         let glyph = font.scaled_glyph(c);
         let step = font.h_advance(glyph.id);
         if let Some(shape) = font.outline_glyph(glyph) {
             let bounds = shape.px_bounds();
-            let (x, y) = (left.round() + bounds.min.x, bounds.min.y + font.ascent() - 1.0);
+            let (x, y) = (left.round() + bounds.min.x, bounds.min.y + font.ascent() - DOTS / 13.0);
             // 글꼴은 위에서 아래로, 줄마다 왼쪽부터 칠한다.
             shape.draw(|column, row, cover| {
                 if cover < 0.45 {
@@ -344,14 +344,22 @@ pub fn dotted(text: &str) -> (Vec<[f32; 3]>, f32) {
                 }
                 let (x, y) = (x + column as f32, y + row as f32);
                 match runs.last_mut() {
-                    Some([start, line, length]) if *line == y && *start + *length == x => *length += 1.0,
-                    _ => runs.push([x, y, 1.0]),
+                    Some([start, line, length, _]) if *line == y && *start + *length == x => *length += 1.0,
+                    _ => runs.push([x, y, 1.0, 1.0]),
                 }
             });
         }
         left += step;
     }
-    (runs, left)
+    // 바로 윗줄과 자리와 너비가 같으면 한 네모로 합친다. 세로획이 많은 한글은 크게 준다.
+    let mut boxes: Vec<[f32; 4]> = vec![];
+    for run in runs {
+        match boxes.iter_mut().find(|b| b[0] == run[0] && b[2] == run[2] && b[1] + b[3] == run[1]) {
+            Some(above) => above[3] += 1.0,
+            None => boxes.push(run),
+        }
+    }
+    (boxes, left)
 }
 
 /// 도트 크기가 고르도록 정수로 맞춘 배율. 글자는 그대로 줄어들므로 크게 올리면 그림이 글자를 덮는다.
