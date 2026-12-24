@@ -9,6 +9,7 @@ use sim::level::{Level, Look};
 use sim::rpg::Element;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
+use crate::dressing::gothic;
 use crate::models::{Rig, Theme, WHITE, hex, instance, random};
 use crate::rooms::dress;
 use crate::{ari, forms, fx, models};
@@ -26,6 +27,8 @@ pub const THEME: Theme = Theme {
 };
 
 const GOLD: u32 = 0xf2b632;
+/// 보랏빛 하늘이 물든 돌
+const VEIL: u32 = 0xc8bce0;
 const WIND: u32 = 0x8ff0ff;
 /// 하늘을 가로로 나눈 띠. 아래부터 윗변의 높이와 색이다.
 const SKY: [(f32, u32); 10] = [
@@ -199,15 +202,7 @@ fn ruins(out: &mut Vec<Instance>, [west, east]: [f32; 2], z: f32) {
     for i in 0..((east - west) / 13.0) as u32 {
         let r = |n: u32| random(i * 11 + n + 4000 + west as u32);
         let tall = 4.0 + r(0) * 7.0;
-        let mut rig = Rig { material: STONE, ..Rig::new(out, Vec3::new(west + 5.0 + i as f32 * 13.0, -1.0, z), Quat::from_rotation_z((r(1) - 0.5) * 0.12)) };
-        rig.part(Box, [0.0, 0.4, 0.0], [2.2, 1.6, 2.0], 0x7d70a6);
-        rig.part(Cylinder, [0.0, tall / 2.0, 0.0], [1.4, tall, 1.4], THEME.trim);
-        rig.turned(Rock, Vec3::Y * tall, Quat::from_rotation_y(r(2) * TAU), Vec3::new(1.6, 1.0, 1.6), hex(0x9a8cc8));
-        if i % 3 == 0 {
-            rig.turned(Box, Vec3::new(2.0, tall + 0.4, 0.0), Quat::from_rotation_z(0.35), Vec3::new(4.6, 0.7, 1.1), hex(THEME.trim));
-        }
-        rig.material = PLAIN;
-        rig.part(Cylinder, [0.0, tall * 0.7, 0.0], [1.6, 0.2, 1.6], GOLD);
+        gothic::ruin(out, Vec3::new(west + 5.0 + i as f32 * 13.0, -1.0, z), tall, r(1));
     }
 }
 
@@ -236,8 +231,7 @@ fn shaft(out: &mut Vec<Instance>) {
             rig.part(Cylinder, [x, y - 2.0, 0.0], [0.2, 4.0, 0.2], 0xa8742c);
             rig.material = GLOW;
             // 벽의 높은 창
-            rig.part(Box, [x + 3.8, y - 4.4, -0.1], [1.3, 2.6, 0.12], [0x6a3c9c, 0x7b45a6, 0x2fa9c9][(i + n) % 3]);
-            rig.part(Ball, [x + 3.8, y - 3.1, -0.1], [1.3, 1.3, 0.12], [0x6a3c9c, 0x7b45a6, 0x2fa9c9][(i + n) % 3]);
+            gothic::window(rig.out, Vec3::new(SHAFT + x + 3.8, y - 4.4, -3.0), Quat::IDENTITY, [1.3, 2.6], VEIL, Some(hex([0x6a3c9c, 0x7b45a6, 0x2f7fa9][(i + n) % 3])));
         }
     }
     for (x, y, size, color) in [(33.0, 5.0, 2.6, 0x8b7fc0), (13.0, 17.0, 2.2, 0xa8742c), (38.0, 19.0, 3.0, 0x8b7fc0), (26.0, 29.5, 2.4, 0xa8742c), (45.0, 30.0, 3.2, 0x8b7fc0), (55.0, 42.0, 2.6, 0xa8742c), (30.0, 43.0, 2.4, 0x8b7fc0)] {
@@ -287,12 +281,9 @@ fn invert(out: &mut Vec<Instance>) {
             if (18.0..24.5).contains(&x) && y < 10.0 {
                 continue;
             }
-            rig.part(Box, [x, y + 0.6, 0.0], [1.5, 2.4, 0.14], [0x7b45a6, 0xb56fd0, 0x2fa9c9][i % 3]);
-            rig.part(Ball, [x, y - 0.6, 0.0], [1.5, 1.5, 0.14], [0x7b45a6, 0xb56fd0, 0x2fa9c9][i % 3]);
+            gothic::window(rig.out, Vec3::new(INVERT + x, y + 0.6, -6.0), Quat::from_rotation_z(PI), [1.5, 2.8], VEIL, Some(hex([0x7b45a6, 0x9c5cb8, 0x2f7fa9][i % 3])));
         }
-        rig.material = PLAIN;
-        rig.part(Box, [x + 5.0, 27.4, 0.05], [1.3, 2.6, 0.08], THEME.cloths[i % 5]);
-        rig.turned(Cone, Vec3::new(x + 5.0, 29.1, 0.05), Quat::IDENTITY, Vec3::new(1.3, 0.9, 0.08), hex(THEME.cloths[i % 5]));
+        gothic::banner(rig.out, Vec3::new(INVERT + x + 5.0, 26.1, -6.0), Quat::from_rotation_z(PI), 3.4, hex(THEME.cloths[i % 5]) * 0.8);
     }
     rail(out, [INVERT, INVERT + 74.0], 6.5, 5.0);
     rail(out, [INVERT + 88.0, INVERT + 136.0], 6.5, 5.0);

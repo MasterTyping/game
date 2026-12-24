@@ -8,6 +8,7 @@ use sim::clock::{BELFRY, BELT, BURST, DIAL, DRUM, FUSE, HALL, LASH, LASH_ARC, OR
 use sim::level::{Block, Level, Look};
 use std::f32::consts::{FRAC_PI_2, TAU};
 
+use crate::dressing::gothic;
 use crate::models::{DARK, Rig, Theme, hex, random};
 use crate::render::{GLOW, Instance, PLAIN, STONE, WOOD};
 use crate::rooms;
@@ -271,8 +272,7 @@ fn towers(rig: &mut Rig) {
         rig.part(Box, [x, base + tall / 2.0 - 30.0, z], [6.0, tall + 60.0, 6.0], if i % 2 == 0 { 0xb9714c } else { 0xc98d5c });
         rig.material = PLAIN;
         rig.part(Box, [x, base + tall, z], [6.8, 0.7, 6.8], BRASS);
-        rig.part(Cone, [x, base + tall + 3.0, z], [7.6, 5.6, 7.6], if i % 2 == 0 { 0x2f8f8a } else { 0x34699a });
-        rig.part(Ball, [x, base + tall + 5.9, z], [0.8; 3], BRASS);
+        gothic::roof(rig.out, Vec3::new(x, base + tall + 0.2, z), 8.4, 6.4, 0xffffff);
         dial(rig, Vec3::new(x, base + tall - 3.0, z + 3.1), front, 4.2);
         rig.part(Box, [x, base + tall - 2.4, z + 3.3], [0.25, 1.4, 0.1], DARK);
         rig.part(Box, [x + 0.5, base + tall - 3.0, z + 3.3], [1.1, 0.25, 0.1], DARK);

@@ -27,7 +27,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     }
 }
 
-/// 넓은 층이면 어디나 두르는 장식. 단마다 `theme`의 바닥을 깔고 북쪽 벽에 기둥을 세운다. 푸른 층에는 풀, 꽃, 담쟁이가 자란다.
+/// 넓은 층이면 어디나 두르는 장식. 단마다 `theme`의 바닥을 깐다. 푸른 층에는 풀과 꽃이 자란다. 벽의 기둥과 창은 `dressing/gothic.rs`에 있다.
 pub fn dress(out: &mut Vec<Instance>, level: &Level, theme: &Theme) {
     let mut seed = 7000;
     let mut next = || {
@@ -59,27 +59,6 @@ pub fn dress(out: &mut Vec<Instance>, level: &Level, theme: &Theme) {
     }
     for b in level.blocks.iter().filter(|b| b.look == Look::Barrier) {
         lattice(out, b.center, b.half);
-    }
-    let floor = level.floor.as_ref().expect("방 안이다");
-    for room in 0..floor.visited.len() {
-        let [west, east] = floor.span(room);
-        // 방마다 북쪽 벽의 겉면과 높이
-        let Some(wall) = level.blocks.iter().find(|b| b.look == Look::Prop && b.center.x == (west + east) / 2.0 && b.half.x > (east - west) / 2.0 && b.center.z < 0.0) else { continue };
-        let (z, top) = (wall.center.z + wall.half.z, wall.center.y + wall.half.y);
-        let mut rig = Rig::new(out, Vec3::ZERO, Quat::IDENTITY);
-        let step = if room == 0 { 16.0 } else { 14.0 };
-        for i in 0..=((east - west) / step) as u32 {
-            let x = west + 1.0 + i as f32 * step;
-            rig.material = STONE;
-            rig.turned(Box, Vec3::new(x, top / 2.0, z + 0.05), Quat::IDENTITY, Vec3::new(1.4, top, 0.5), hex(theme.trim) * 0.82);
-            rig.turned(Box, Vec3::new(x + step / 2.0, top + 0.5, z - 0.5), Quat::IDENTITY, Vec3::new(step * 0.5, 1.0, 1.0), hex(theme.trim));
-            rig.material = PLAIN;
-            for n in 0..if theme.green { (top / 0.8) as u32 } else { 0 } {
-                let size = 0.5 + next() * 0.6;
-                let at = Vec3::new(x + (next() - 0.5) * 1.8, n as f32 * 0.8 + 0.3, z + 0.35);
-                rig.turned(Bush, at, Quat::from_rotation_z(n as f32), Vec3::new(size, size, size * 0.4), hex(LEAVES[n as usize % 3]));
-            }
-        }
     }
     // 바닥 없이 매달린 바구니는 천장에 밧줄로 묶는다.
     for e in level.enemies.iter().filter(|e| e.nest && e.home.y > 1.0) {

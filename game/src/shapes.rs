@@ -193,6 +193,32 @@ pub enum Shape {
     MusicBox,
     FloatingRocks,
     ToyPile,
+    // 성의 고딕 건축. 원점은 벽의 겉면이고 +z가 앞이다. 자세한 것은 `assets/gothic.py`에 있다.
+    Lancet,
+    LancetGlass,
+    Loops,
+    LoopsGlass,
+    Rose,
+    RoseGlass,
+    Buttress,
+    ButtressHead,
+    Pier,
+    Capital,
+    Plinth,
+    Corbel,
+    Crenel,
+    Niche,
+    Sconce,
+    Gargoyle,
+    Oriel,
+    OrielGlass,
+    Pennon,
+    Gate,
+    Chandelier,
+    Flames,
+    Ruin,
+    Spire,
+    Arcade,
 }
 
 const ALL: [Shape; 8] = [Shape::Box, Shape::Ball, Shape::Cylinder, Shape::Cone, Shape::Ring, Shape::Rock, Shape::Dab, Shape::Plate];
@@ -349,6 +375,34 @@ pub const DRESSING: [Kit; 4] = [
     ]),
 ];
 
+const GOTHIC: [(Shape, &str); 25] = [
+    (Shape::Lancet, "Lancet"),
+    (Shape::LancetGlass, "LancetGlass"),
+    (Shape::Loops, "Loops"),
+    (Shape::LoopsGlass, "LoopsGlass"),
+    (Shape::Rose, "Rose"),
+    (Shape::RoseGlass, "RoseGlass"),
+    (Shape::Buttress, "Buttress"),
+    (Shape::ButtressHead, "ButtressHead"),
+    (Shape::Pier, "Pier"),
+    (Shape::Capital, "Capital"),
+    (Shape::Plinth, "Plinth"),
+    (Shape::Corbel, "Corbel"),
+    (Shape::Crenel, "Crenel"),
+    (Shape::Niche, "Niche"),
+    (Shape::Sconce, "Sconce"),
+    (Shape::Gargoyle, "Gargoyle"),
+    (Shape::Oriel, "Oriel"),
+    (Shape::OrielGlass, "OrielGlass"),
+    (Shape::Pennon, "Pennon"),
+    (Shape::Gate, "Gate"),
+    (Shape::Chandelier, "Chandelier"),
+    (Shape::Flames, "Flames"),
+    (Shape::Ruin, "Ruin"),
+    (Shape::Spire, "Spire"),
+    (Shape::Arcade, "Arcade"),
+];
+
 pub fn build() -> Meshes {
     let mut vertices = vec![];
     let mut ranges: Vec<_> = ALL
@@ -405,6 +459,7 @@ pub fn build() -> Meshes {
     for (glb, parts) in &DRESSING {
         ranges.extend(load(&mut vertices, &mut textures, glb, parts));
     }
+    ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/gothic.glb"), &GOTHIC));
     Meshes { vertices, ranges, textures }
 }
 
@@ -539,9 +594,9 @@ mod tests {
     #[test]
     fn shapes_fit_the_unit_box_and_face_outward() {
         let Meshes { vertices, ranges, textures } = build();
-        assert_eq!(ranges.len(), Shape::ToyPile as usize + 1);
+        assert_eq!(ranges.len(), Shape::Arcade as usize + 1);
         assert!(vertices.iter().all(|v| (v.layer as usize) < textures.len()));
-        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).enumerate() {
+        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).chain(GOTHIC).enumerate() {
             assert_eq!(shape as usize, ALL.len() + i);
             let part = &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize];
             assert!(!part.is_empty() && part.len() % 3 == 0);
