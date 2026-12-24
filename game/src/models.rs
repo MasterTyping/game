@@ -1305,14 +1305,13 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
         let mut rig = Rig::new(out, wind.pos, Quat::IDENTITY);
         rig.turned(Ring, Vec3::Y * 0.07, Quat::IDENTITY, Vec3::new(3.1, 0.5, 3.1), wind.group.map_or(hex(0xe8fbff), group_color));
         if wind.on {
-            rig.material = GLOW;
             fx::gale(rig.out, wind.pos, wind.radius, wind.height);
             for i in 0..12 {
                 let (a, b) = (random(i + 500), random(i + 600));
                 let rise = (time * (0.5 + b * 0.4) + a).fract();
                 let turn = Quat::from_rotation_y(a * TAU + rise * 4.0);
                 let at = turn * Vec3::X * wind.radius * (0.3 + 0.65 * b) + Vec3::Y * rise * wind.height;
-                rig.turned(Ball, at, turn, Vec3::new(0.3, 0.06, 0.18), hex(0xffb3cf));
+                rig.turned(Petal, at, turn * Quat::from_rotation_x(time * 3.0 + b * TAU), Vec3::splat(0.12), hex(0xffb3cf));
             }
         }
     }
