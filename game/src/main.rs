@@ -45,7 +45,7 @@ use front::{Key, Menu, Page, Wish};
 use puppet::{Puppet, Stage, Troupe};
 use gilrs::{Axis, Button, EventType, GamepadId, Gilrs};
 use glam::{Vec2, Vec3, Vec4};
-use render::{Frame, Instance, Rect, Renderer, Sky, Split, flatten, view_rects, window_rect};
+use render::{Frame, Instance, Renderer, Sky, Split, flatten, view_rects, window_rect};
 use ui::Ui;
 use settings::{Graphics, Settings};
 use sound::{Effect, Sound, Track};
@@ -432,7 +432,7 @@ impl App {
         self.last = Instant::now();
     }
 
-    /// 시작 화면에서 성문 앞에 닿으면 닫힌 문 뒤에서 놀이를 시작한다.
+    /// 시작 화면에서 성문 앞에 닿으면 어둠 속에서 놀이를 시작한다.
     fn fly(&mut self) {
         let Some((device, ticks, _)) = &mut self.flight else { return };
         *ticks += 1;
@@ -593,7 +593,7 @@ impl App {
             let glad = self.world.talk.as_ref().is_none_or(|t| t.line().mood == Mood::Happy);
             heart::ending(&mut Stage { out: &mut instances, bones: &mut bones }, &self.troupe, self.started.elapsed().as_secs_f32(), glad);
         }
-        let veil = self.veil(between, &views);
+        let veil = self.veil(between);
         if veil.is_some_and(|v| v.opaque()) {
             // 막에 다 덮인 장면은 그리지 않는다.
             instances.clear();
@@ -612,23 +612,17 @@ impl App {
     }
 
     /// 장면을 바꾸는 동안 화면을 덮는 것.
-    fn veil(&self, t: f32, views: &[(Pose, Rect)]) -> Option<Veil> {
-        self.cover(t, views).map(|v| v.at(self.started.elapsed().as_secs_f32()))
+    fn veil(&self, t: f32) -> Option<Veil> {
+        self.cover(t).map(|v| v.at(self.started.elapsed().as_secs_f32()))
     }
 
-    fn cover(&self, t: f32, views: &[(Pose, Rect)]) -> Option<Veil> {
+    fn cover(&self, t: f32) -> Option<Veil> {
         let calm = self.settings.calm;
         let gate = self.world.curtain().map(|c| door::gate(&c, t, calm));
         if let Some((_, ticks, _)) = self.flight {
             return Some(door::flight(ticks as f32 - 1.0 + t, self.world.place(), gate, calm));
         }
-        let dark = self.world.dark(t);
-        if gate.is_some() || dark == 0.0 {
-            return gate;
-        }
-        // 화면마다 제 사람에게로 모여든다. 함께 보는 화면에서는 둘의 사이다.
-        let people: Vec<Vec3> = self.world.players.iter().flatten().map(|p| p.pos + Vec3::Y * 0.6).collect();
-        Some(door::sweep(dark, self.world.place(), &door::focus(views, &people), calm))
+        gate
     }
 
     /// 시작 화면. 아직 아무도 들어오지 않았다.
@@ -645,7 +639,7 @@ impl App {
         front::draw(&mut ui, &self.menu, &self.settings, self.kept(), self.world.sure[0], time);
         ui.fade(1.0 - flown.map_or(0.0, |now| (now / 14.0).min(1.0)));
         let bones = title::storm(flown.zip(self.flight).map_or(time, |(now, f)| title::struck(f.2, now, calm)));
-        Frame { veil: self.veil(t, &views), under: ui.quads.len(), views, inset: None, heroes: [Vec4::ZERO; 2], instances, bones, ui: ui.quads, time, sky: Sky::Night }
+        Frame { veil: self.veil(t), under: ui.quads.len(), views, inset: None, heroes: [Vec4::ZERO; 2], instances, bones, ui: ui.quads, time, sky: Sky::Night }
     }
 
     /// 시험 방에서 이정표에 처음 닿거나 끝냈을 때 터미널에 한 줄을 남긴다. 시험 플레이의 기록이다.
@@ -723,7 +717,7 @@ impl App {
             if (self.world.place(), self.world.room()) != start || self.world.finished.is_some() {
                 break;
             }
-            if tick % every != 0 || self.world.dark(1.0) > 0.0 {
+            if tick % every != 0 || self.world.curtain().is_some() {
                 continue;
             }
             self.started = Instant::now() - Duration::from_secs_f32(tick as f32 * DT);
@@ -881,8 +875,6 @@ struct Before {
     tick: u32,
     players: [Option<Player>; 2],
     menu: Option<[usize; 2]>,
-    /// 방 문을 지나는 중.
-    passing: bool,
     finished: bool,
     fighting: bool,
     key: bool,
@@ -899,7 +891,6 @@ impl Before {
             tick: world.tick,
             players: world.players.clone(),
             menu: world.menu,
-            passing: world.dark(1.0) > 0.0,
             finished: world.finished.is_some(),
             fighting: floor.is_some_and(|f| f.fighting().is_some()),
             key: floor.is_some_and(|f| f.key.is_some()),
@@ -928,9 +919,9 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
     let now = Before::of(world);
     let mut heard = vec![];
     if let Some(c) = world.curtain() {
-        // 경첩, 부딪치는 문, 빗장, 켜지는 문장, 다시 경첩의 차례다.
+        // 켜지는 문장, 풀리는 빗장, 삐걱이며 열리는 문의 차례다.
         let b = c.beats;
-        let beats = [(1, Effect::Gate), (b.shut, Effect::Slam), (b.shut + 8, Effect::Switch), (b.swap + 2, Effect::Portal), (b.open - 8, Effect::Switch), (b.open + 2, Effect::Gate)];
+        let beats = [(b.swap + 2, Effect::Portal), (b.open - 4, Effect::Switch), (b.open + 1, Effect::Creak)];
         heard.extend(beats.into_iter().filter(|(at, _)| c.before < *at && *at <= c.ticks).map(|b| b.1));
     } else if now.place != before.place {
         heard.push(Effect::Portal);
@@ -951,9 +942,6 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
     }
     if now.menu != before.menu {
         heard.push(Effect::Select);
-    }
-    if now.passing && !before.passing {
-        heard.push(Effect::Portal);
     }
     // 멈춘 동안에는 지난 틱의 일이 그대로 남아 있으므로 다시 듣지 않는다.
     if now.tick == before.tick {

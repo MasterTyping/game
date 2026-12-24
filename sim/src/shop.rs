@@ -6,14 +6,9 @@ use crate::camera::View;
 use crate::castle::{Door, Floor, Good, HEDGE, Place};
 use crate::level::Level;
 use crate::rpg::Ware;
-use crate::{Camera, DT, Input, Player, RADIUS, State, World, chat};
+use crate::{Camera, DT, Input, Player, RADIUS, Special, State, World, chat};
 
-/// 방 문을 지나는 데 걸리는 틱. 가운데에서 방을 옮긴다.
-pub(crate) const FADE_TICKS: u32 = 44;
-/// 그 앞뒤로 화면이 다 덮여 있는 틱.
-const COVERED: u32 = 3;
-
-/// 문짝이 다 닫히고, 장면이 바뀌고, 다시 열리기 시작하고, 끝나는 틱.
+/// 화면이 다 어두워지고, 장면이 바뀌고, 어둠 속의 문이 열리기 시작하고, 그 문을 지나 끝나는 틱.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Beats {
     pub shut: u32,
@@ -22,9 +17,11 @@ pub struct Beats {
     pub done: u32,
 }
 
-/// 층을 옮길 때와, 상점을 드나들 때. 빗장이 멎은 뒤에 장면을 바꿔 새 층을 만드느라 멈칫해도 보이지 않는다.
-pub(crate) const GRAND: Beats = Beats { shut: 48, swap: 68, open: 112, done: 172 };
-const LIGHT: Beats = Beats { shut: 32, swap: 42, open: 58, done: 96 };
+/// 층을 옮길 때와, 상점을 드나들 때. 문이 다 드러나 멎은 뒤에 장면을 바꿔 새 층을 만드느라 멈칫해도 보이지 않는다.
+pub(crate) const GRAND: Beats = Beats { shut: 26, swap: 56, open: 100, done: 172 };
+const LIGHT: Beats = Beats { shut: 20, swap: 28, open: 46, done: 104 };
+/// 자주 드나드는 방 문은 짧다.
+pub(crate) const ROOM: Beats = Beats { shut: 14, swap: 18, open: 28, done: 78 };
 /// 문으로 걸어 들어가는 빠르기와, 함께 걷는 거리.
 const STROLL: f32 = 4.5;
 const NEAR: f32 = 7.0;
@@ -77,7 +74,7 @@ pub(crate) struct Outside {
     ways: Vec<bool>,
 }
 
-/// 화면을 덮는 문짝.
+/// 문을 지나는 동안 화면을 덮는 어둠과 그 속의 문.
 #[derive(Clone, Copy, Debug)]
 pub struct Curtain {
     pub ticks: u32,
@@ -86,6 +83,8 @@ pub struct Curtain {
     pub beats: Beats,
     /// 가는 곳.
     pub to: Place,
+    /// 같은 층의 다른 방으로 간다.
+    pub room: bool,
 }
 
 impl Curtain {
@@ -96,12 +95,11 @@ impl Curtain {
 }
 
 impl Way {
-    /// 문짝이 여닫히는 때. 방 문에는 문짝이 없다.
-    fn beats(self) -> Option<Beats> {
+    fn beats(self) -> Beats {
         match self {
-            Way::Passage(..) => None,
-            Way::Floor(_) => Some(GRAND),
-            Way::Shop | Way::Back => Some(LIGHT),
+            Way::Passage(..) => ROOM,
+            Way::Floor(_) => GRAND,
+            Way::Shop | Way::Back => LIGHT,
         }
     }
 }
@@ -113,7 +111,7 @@ impl World {
         }
     }
 
-    /// 닫힌 문 뒤에서 지금 층이 열리게 한다. 시작 화면의 문이 닫힌 다음에 쓴다.
+    /// 어둠 속의 문이 열리며 지금 층이 나오게 한다. 시작 화면이 다 어두워진 다음에 쓴다.
     pub fn unveil(&mut self) {
         self.fade = Some(Fade { ticks: GRAND.swap, way: Way::Floor(self.place()), door: Vec3::INFINITY, hurry: false });
         self.cut_cameras();
@@ -135,15 +133,14 @@ impl World {
         let Some(Fade { ticks, way, door, hurry }) = self.fade else { return false };
         let pressed = |(p, now): (&Option<Player>, Input)| p.as_ref().is_some_and(|p| now.jump && !p.held.jump || now.attack && !p.held.attack || now.special && !p.held.special || now.dash && !p.held.dash);
         let beats = way.beats();
-        let (swap, end) = beats.map_or((FADE_TICKS / 2, FADE_TICKS), |b| (b.swap, b.done));
-        let hurry = hurry || beats.is_some() && ticks > swap && self.players.iter().zip(inputs).any(pressed);
+        let hurry = hurry || ticks > beats.swap && self.players.iter().zip(inputs).any(pressed);
         let ticks = ticks + if hurry { 2 } else { 1 };
         self.fade = Some(Fade { ticks, way, door, hurry });
         self.hold(inputs);
-        if beats.is_some_and(|b| ticks < b.shut) {
+        if ticks < beats.shut {
             self.stroll(door);
         }
-        if ticks == swap {
+        if ticks == beats.swap {
             let paused = self.menu;
             match way {
                 Way::Passage(door, side) => self.pass(door, side),
@@ -156,7 +153,7 @@ impl World {
             self.menu = paused;
             self.fade = Some(Fade { ticks, way, door, hurry });
             self.hold(inputs);
-        } else if ticks >= end {
+        } else if ticks >= beats.done {
             self.fade = None;
         }
         true
@@ -175,30 +172,30 @@ impl World {
             p.vel = p.facing * STROLL;
             p.pos += (p.vel * DT).clamp_length_max(way.length());
         }
+        // 들고 있던 상자도 함께 간다.
+        if let Some(p) = self.players.iter().flatten().find(|p| p.special == Special::Strength && p.active()) {
+            for c in self.level.crates.iter_mut().filter(|c| c.held) {
+                (c.prev_pos, c.pos) = (c.pos, p.pos + Vec3::Y * 1.3);
+            }
+        }
     }
 
     /// 문으로 걸어 들어가는 중인지. 규칙은 멈췄지만 몸은 움직인다.
     pub fn strolling(&self) -> bool {
-        self.fade.is_some_and(|f| f.way.beats().is_some_and(|b| f.ticks < b.shut))
+        self.fade.is_some_and(|f| f.ticks < f.way.beats().shut)
     }
 
-    /// 방 문을 지나느라 화면이 덮인 정도. 1이면 아무것도 보이지 않는다. `t`는 두 틱 사이의 위치다.
-    pub fn dark(&self, t: f32) -> f32 {
-        let middle = (FADE_TICKS / 2) as f32;
-        let passing = self.fade.filter(|f| f.way.beats().is_none());
-        passing.map_or(0.0, |f| ((middle - (f.ticks as f32 - 1.0 + t - middle).abs()) / (middle - COVERED as f32)).clamp(0.0, 1.0))
-    }
-
-    /// 다른 장면으로 가는 중이면 화면을 덮은 문짝.
+    /// 문을 지나는 중이면 화면을 덮은 것. 같은 층의 방 문도 들어간다.
     pub fn curtain(&self) -> Option<Curtain> {
         let Fade { ticks, way, hurry, .. } = self.fade?;
-        let beats = way.beats()?;
+        let beats = way.beats();
         let to = match way {
+            Way::Passage(..) => self.place(),
             Way::Floor(place) => place,
             Way::Back => self.main_level().floor.as_ref()?.place,
             _ => Place::Shop,
         };
-        Some(Curtain { ticks, before: ticks.saturating_sub(if hurry { 2 } else { 1 }), beats, to })
+        Some(Curtain { ticks, before: ticks.saturating_sub(if hurry { 2 } else { 1 }), beats, to, room: matches!(way, Way::Passage(..)) })
     }
 
     fn go_in(&mut self) {
@@ -312,7 +309,7 @@ mod tests {
         }
     }
 
-    /// 문이 닫히는 동안 창을 떠나도 새 층은 멈춘 채로 열린다.
+    /// 화면이 어두워지는 동안 창을 떠나도 새 층은 멈춘 채로 열린다.
     #[test]
     fn a_pause_during_the_doors_holds_on_the_other_side() {
         for ticks in [1, GRAND.swap - 1, GRAND.swap + 1] {
@@ -323,6 +320,25 @@ mod tests {
             w.pause();
             run(&mut w, GRAND.done + 5, [IDLE; 2]);
             assert!(w.place() == Place::Garden && w.menu.is_some() && w.curtain().is_none(), "{ticks}");
+        }
+    }
+
+    /// 문을 지나는 동안 한 사람이 떠나도 남은 사람이 건너편에서 이어 간다.
+    #[test]
+    fn a_partner_leaving_during_the_doors_does_not_hold_them() {
+        for ticks in [1, ROOM.swap - 1, ROOM.swap + 1, ROOM.open + 1] {
+            for gone in 0..2 {
+                let mut w = World::new(Level::of(Place::Garden));
+                w.join(0);
+                w.join(1);
+                let end = w.level.floor.as_ref().unwrap().passages[0].ends[1].0;
+                w.depart(Place::Garden, 0);
+                run(&mut w, ticks, [IDLE; 2]);
+                w.leave(gone);
+                run(&mut w, ROOM.done, [IDLE; 2]);
+                let left = w.players[1 - gone].as_ref().unwrap();
+                assert!(w.curtain().is_none() && left.pos.distance(end) < 4.0, "{ticks} {gone} {}", left.pos);
+            }
         }
     }
 
@@ -405,12 +421,12 @@ mod tests {
         };
         assert_eq!(ticks(&|_| [IDLE; 2]), GRAND.done);
         assert_eq!(ticks(&|_| held), GRAND.done, "누르고 있던 버튼");
-        assert_eq!(ticks(&|n| if n < GRAND.swap - 5 { held } else { [IDLE; 2] }), GRAND.done, "닫히는 동안 누른 버튼");
+        assert_eq!(ticks(&|n| if n < GRAND.swap - 5 { held } else { [IDLE; 2] }), GRAND.done, "어두워지는 동안 누른 버튼");
         let fast = ticks(&|n| if n > GRAND.swap + 5 { held } else { [IDLE; 2] });
         assert!((GRAND.swap + 40..GRAND.done - 30).contains(&fast), "{fast}");
     }
 
-    /// 시작 화면의 문은 닫힌 채로 이어받아, 다 열린 다음에야 이야기가 시작된다.
+    /// 시작 화면의 어둠을 이어받아, 다 열린 다음에야 이야기가 시작된다.
     #[test]
     fn the_first_story_waits_until_the_doors_are_open() {
         let mut w = World::new(Level::of(Place::Garden));

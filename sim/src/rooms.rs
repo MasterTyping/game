@@ -1172,15 +1172,15 @@ mod tests {
             }
             knock(&mut w, i);
             let tick = w.tick;
-            let mut dark = 0.0f32;
-            for t in 1..=crate::shop::FADE_TICKS {
+            let mut dark = false;
+            for t in 1..=crate::shop::ROOM.done {
                 assert!(w.paused(), "{t}");
                 let room = w.room().unwrap();
-                assert!(room == 0 || dark == 1.0, "밝을 때 옮겨졌다");
+                assert!(room == 0 || dark, "밝을 때 옮겨졌다");
                 w.step([IDLE; 2]);
-                dark = dark.max(w.dark(1.0));
+                dark |= w.curtain().is_some_and(|c| c.covers());
             }
-            assert!(!w.paused() && w.dark(1.0) == 0.0 && w.tick == tick);
+            assert!(!w.paused() && w.curtain().is_none() && w.tick == tick);
             assert_eq!(w.room(), Some(1));
             run(&mut w, 200);
             for n in 0..2 {
@@ -1190,7 +1190,7 @@ mod tests {
             assert_eq!((w.falls, w.faints), (0, 0));
             // 같은 문으로 돌아온다.
             knock(&mut w, 1 - i);
-            run(&mut w, crate::shop::FADE_TICKS);
+            run(&mut w, crate::shop::ROOM.done);
             assert_eq!(w.room(), Some(0));
         }
     }
@@ -1216,7 +1216,7 @@ mod tests {
         run(&mut w, 200);
         assert!(w.room() == Some(1) && !w.level.group_on(0, w.tick));
         knock(&mut w, 0);
-        run(&mut w, crate::shop::FADE_TICKS);
+        run(&mut w, crate::shop::ROOM.done);
         assert_eq!(w.room(), Some(0));
     }
 
@@ -1511,7 +1511,7 @@ mod tests {
         let mut w = world(level(), 2, &[]);
         w.go(crate::shop::Way::Passage(0, 1), Vec3::ZERO);
         w.enter(Place::Rooms);
-        run(&mut w, crate::shop::FADE_TICKS + 5);
+        run(&mut w, crate::shop::ROOM.done + 5);
         assert_eq!(w.room(), Some(0));
     }
 

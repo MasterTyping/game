@@ -8,7 +8,7 @@ use std::f32::consts::{PI, TAU};
 
 use crate::forms::{self, pack, tinted};
 use crate::models::{hex, instance, random};
-use crate::render::{ENERGY, Instance, PILLAR, RIBBON, RUNE, SPRITE, TRAIL, VOLUME, VORTEX};
+use crate::render::{ENERGY, Instance, PILLAR, RIBBON, RUNE, SPRITE, TRAIL, VOLUME, HALL};
 use crate::shapes::Shape::{self, *};
 
 pub const DANGER: u32 = 0xff3a2c;
@@ -98,9 +98,9 @@ pub fn puff(out: &mut Vec<Instance>, at: Vec3, size: f32, color: Vec3, (seed, pa
     sprite(out, at, size * (0.6 + 0.6 * part), (color, (1.0 - part).sqrt()), (11, random(seed), part));
 }
 
-/// 문 안의 소용돌이. `turn`의 +z가 앞이다.
-pub fn vortex(out: &mut Vec<Instance>, at: Vec3, turn: Quat, wide: f32, color: Vec3) {
-    light(out, Box, at, turn, Vec3::new(wide, wide, 0.02), (color, 1.0), (VORTEX, tinted(0, 0, 0.0)));
+/// 열린 문 너머로 보이는 돌 복도. 깊이는 셰이더가 그린다. `turn`의 +z가 앞이고 문틀의 원점에 놓는다.
+pub fn hall(out: &mut Vec<Instance>, at: Vec3, turn: Quat, color: Vec3) {
+    light(out, Box, at, turn, Vec3::new(2.5, 3.8, 0.02), (color, 1.0), (HALL, tinted(0, 0, 0.0)));
 }
 
 /// 몸이나 방울 뒤로 끌리는 빛. `way`는 나아가는 쪽이다.

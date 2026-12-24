@@ -8,13 +8,10 @@ struct Veil {
     door: vec4f,
     // 문장이 켜진 정도, 빗장이 걸린 정도, 번개, 새 곳에서 쏟아지는 빛
     light: vec4f,
-    // 문이 보이는 정도, 구름이 덮은 정도, 구름을 뚫고 나아간 거리, 가는 곳의 번호
+    // 어둠이 덮은 정도, 구름이 덮은 정도, 구름을 뚫고 나아간 거리, 가는 곳의 번호
     show: vec4f,
-    // 문이 부딪친 뒤 흐른 초, 방 문을 지나느라 덮은 정도, 차분하면 1, 입자가 흩날리는 정도
+    // 문이 어둠에서 드러난 정도, 빈칸 둘, 입자가 흩날리는 정도
     beat: vec4f,
-    // 화면마다 왼쪽 위와 크기, 그 안에서 모여드는 곳
-    rects: array<vec4f, 2>,
-    focus: array<vec4f, 2>,
 }
 
 @group(0) @binding(0) var<uniform> veil: Veil;
@@ -289,6 +286,28 @@ struct Hit {
     alpha: f32,
 }
 
+// 어둠 속에서 문 둘레만 드러난다. 벽은 홍예에서 멀어질수록 묻힌다.
+fn seen(q: vec2f) -> f32 {
+    let far = length(vec2f(q.x, max(q.y + 0.45, 0.0))) - 1.42;
+    return smoothstep(0.62, 0.0, far) * smoothstep(HIGH - 0.01, HIGH - 0.22, q.y);
+}
+
+// 문 앞의 판석. `q`는 바닥 위의 자리이고 문턱이 z = 0이다.
+fn ground(q: vec2f, place: i32) -> vec3f {
+    let row = floor(q.y / 0.36);
+    let g = vec2f(q.x / 0.52 + 0.5 * (row - 2.0 * floor(row / 2.0)), q.y / 0.36);
+    let edge = abs(fract(g) - 0.5) * vec2f(0.52, 0.36);
+    let joint = smoothstep(0.0, 0.022, min(0.26 - edge.x, 0.18 - edge.y) - 0.006 * noise(q * 30.0));
+    let stone = (0.55 + 0.45 * hash(floor(g) + 3.0)) * (0.65 + 0.7 * fbm(q * 7.0)) * mix(0.25, 1.0, joint);
+    // 문설주에 걸린 횃불의 웅덩이와, 열린 문틈에서 쏟아져 앞으로 퍼지는 빛
+    let side = abs(q.x) - 1.45;
+    let torch = vec3f(1.0, 0.46, 0.16) * exp(-side * side * 1.6 - q.y * 1.3) * torch_beat() * 0.42;
+    let wide = 0.03 + sin(min(veil.door.y, 1.57)) * (0.95 + 0.55 * q.y);
+    let spill = smoothstep(wide + 0.16 + 0.3 * q.y, wide - 0.05, abs(q.x)) * exp(-q.y * 0.55) * veil.light.w;
+    let light = torch + vec3f(0.05, 0.07, 0.11) * exp(-q.x * q.x * 0.5 - q.y * 0.9) + mix(bright(place), vec3f(1.0), 0.25) * (spill * 1.1 + veil.light.x * 0.05 * exp(-dot(q, q)));
+    return stone * vec3f(0.62, 0.55, 0.50) * light;
+}
+
 fn gate(p: vec2f, half_high: f32, place: i32) -> Hit {
     let eye = vec3f(veil.door.zw, veil.door.x);
     let ray = vec3f(p * half_high / 2.4142, -1.0);
@@ -297,6 +316,12 @@ fn gate(p: vec2f, half_high: f32, place: i32) -> Hit {
     // 튀어나온 돌부터 문짝의 앞면까지 파고든다. 문을 지나간 다음에는 문틀이 뒤에 남는다.
     let front = min(eye.z - 0.02, 0.13);
     let back = LEAF - 0.06;
+    if ray.y < 0.0 {
+        let q = eye + ray * (HIGH + eye.y) / -ray.y;
+        if q.z > 0.02 {
+            return Hit(ground(q.xz, place) * veil.beat.x, 1.0);
+        }
+    }
     if front > back {
         const STEPS = 16;
         var old = eye.z - front;
@@ -304,8 +329,12 @@ fn gate(p: vec2f, half_high: f32, place: i32) -> Hit {
         for (var i = 0; i <= STEPS; i++) {
             let t = eye.z - front + stride * f32(i);
             let at = eye + ray * t;
+            if at.y < -HIGH && abs(at.x) < WIDE {
+                let q = eye + ray * (HIGH + eye.y) / -ray.y;
+                return Hit(ground(vec2f(q.x, max(q.z, 0.0)), place) * veil.beat.x, 1.0);
+            }
             if abs(at.x) > WIDE || abs(at.y) > HIGH {
-                // 가장자리 밖은 어둠이다. 다 닫힌 자리에서는 보이지 않는다.
+                // 가장자리 밖은 어둠이다.
                 return Hit(vec3f(0.0), 1.0);
             }
             if in_stone(at) {
@@ -329,7 +358,7 @@ fn gate(p: vec2f, half_high: f32, place: i32) -> Hit {
                 color += bright(place) * (0.05 + color * 1.5) * inner;
                 // 문을 지나칠 때 코앞의 돌은 그늘이다.
                 color *= smoothstep(0.05, 0.75, high);
-                return Hit(color, 1.0);
+                return Hit(color * seen(q.xy) * veil.beat.x, 1.0);
             }
             old = t;
         }
@@ -370,7 +399,7 @@ fn gate(p: vec2f, half_high: f32, place: i32) -> Hit {
                     // 맞닿는 쪽부터 새 곳의 빛을 받는다.
                     let near = exp(-(1.0 - s.x) * mix(9.0, 1.6, turned));
                     color += bright(place) * (0.03 + color * 1.6) * near * veil.light.w * smoothstep(0.0, 0.12, angle);
-                    return Hit(color, 1.0);
+                    return Hit(color * veil.beat.x, 1.0);
                 }
             }
             old = t;
@@ -382,36 +411,6 @@ fn gate(p: vec2f, half_high: f32, place: i32) -> Hit {
 fn pick(p: vec2f, half_high: f32, place: i32) -> vec4f {
     let hit = gate(p, half_high, place);
     return vec4f(min(hit.color, vec3f(1.5)), 1.0) * hit.alpha;
-}
-
-// 문이 부딪칠 때 이는 먼지와 튀는 불티. `p`는 닫힌 문 위의 자리다.
-fn impact(p: vec2f) -> vec4f {
-    let t = veil.beat.x;
-    if t < 0.0 || t > 1.6 || veil.beat.z > 0.0 {
-        return vec4f(0.0);
-    }
-    let spread = 0.10 + 0.55 * (1.0 - exp(-t * 3.2));
-    let cloud = fbm(vec2f(p.x * 3.4 / (0.5 + spread), p.y * 2.6 - t * 0.35) + vec2f(0.0, t * 0.2));
-    let seam = exp(-pow(abs(p.x) / spread, 2.0) * 2.2) + 0.9 * exp(-pow((p.y + 1.0) / (0.12 + spread * 0.7), 2.0));
-    let dust = saturate(cloud * 1.5 - 0.42) * seam * smoothstep(0.0, 0.06, t) * exp(-t * 2.6) * 0.75;
-    var out = vec4f(vec3f(0.34, 0.27, 0.21) * dust, dust);
-    if t < 0.8 {
-        for (var i = 0; i < 22; i++) {
-            let id = vec2f(f32(i), 3.0);
-            let turn = (hash(id) - 0.5) * 2.6 + select(0.0, 3.14159, i % 2 == 0);
-            let speed = 0.5 + 1.5 * hash(id + 7.0);
-            let from_y = (hash(id + 2.0) - 0.62) * 1.1;
-            let v = vec2f(cos(turn), sin(turn)) * speed;
-            let now = vec2f(0.0, from_y) + v * t * (1.0 - 0.35 * t) + vec2f(0.0, -1.5 * t * t);
-            let dir = normalize(v + vec2f(0.0, -3.0 * t));
-            let q = p - now;
-            let l = vec2f(dot(q, dir), dot(q, vec2f(-dir.y, dir.x)));
-            let d = length(vec2f(max(abs(l.x) - 0.016, 0.0), l.y));
-            let heat = smoothstep(0.30 + 0.5 * hash(id + 5.0), 0.0, t);
-            out += vec4f((vec3f(1.0, 0.86, 0.60) * exp(-d * d * 180000.0) + vec3f(1.0, 0.42, 0.10) * exp(-d * d * 9000.0) * 0.5) * heat, 0.0);
-        }
-    }
-    return out;
 }
 
 // 열리는 문 너머에서 새어 나오는 빛줄기와 안개
@@ -462,50 +461,6 @@ fn clouds(p: vec2f) -> vec4f {
     return vec4f(color * alpha, alpha);
 }
 
-// ---- 방 문 ----
-
-// 층의 원소가 사방에서 말려들어 문을 덮고, 새 방의 사람에게서 걷힌다.
-fn sweep(at: vec2f, place: i32) -> vec4f {
-    let cover = veil.beat.y;
-    if cover <= 0.0 {
-        return vec4f(0.0);
-    }
-    let n = select(0, 1, veil.rects[1].z > 0.0 && all(at >= veil.rects[1].xy));
-    let rect = veil.rects[n];
-    let time = veil.screen.w;
-    let high = min(rect.w, rect.z * 0.75);
-    let q = (at - veil.focus[n].xy) * vec2f(1.0, -1.0) / high;
-    let corner = max(veil.focus[n].xy - rect.xy, rect.xy + rect.zw - veil.focus[n].xy) / high;
-    let r = length(q);
-    // 소용돌이의 결. 나선을 따라 늘어진다.
-    let turn = atan2(q.y, q.x) / TAU;
-    let spin = turn + log(r + 0.08) * 0.42 - time * 0.22;
-    let around = vec2f(cos(spin * TAU), sin(spin * TAU));
-    let strand = fbm(around * 1.9 + vec2f(r * 1.6, time * 0.5));
-    let fine = fbm(around * 6.5 + vec2f(-r * 2.4, time * 0.9));
-    var alpha = cover;
-    var line = 0.0;
-    if veil.beat.z == 0.0 {
-        let reach = mix(length(corner) + 0.55, -0.62, cover);
-        let edge = r - reach + (strand - 0.5) * 0.85 + (fine - 0.5) * 0.26;
-        alpha = smoothstep(-0.02, 0.16, edge);
-        line = exp(-abs(edge - 0.06) * 11.0) * smoothstep(0.0, 0.12, cover);
-    }
-    // 옥좌의 층은 무지개가 감긴다.
-    let tint = select(bright(place), rainbow(spin * 2.0 + r * 0.5), place == 7);
-    var body = deep(place) * (0.75 + strand * 1.1) + tint * 0.17 * smoothstep(0.42, 0.80, strand * 0.65 + fine * 0.45);
-    if place == 3 {
-        // 물결에 어른거리는 빛
-        let w = noise(q * 5.0 + time * 0.7) + noise(q * 5.0 * vec2f(-0.8, 1.1) - time * 0.6);
-        body += second(3) * 0.16 * pow(saturate(1.0 - abs(w - 1.0) * 2.6), 5.0);
-    } else if place == 2 {
-        body += vec3f(0.9, 0.30, 0.06) * 0.35 * smoothstep(0.62, 0.86, fine * 0.6 + strand * 0.5);
-    }
-    let bits = swarm(q * 1.4, place, 1.0 - veil.beat.z);
-    body = body * (1.0 - bits.a) + bits.rgb * 0.85;
-    return vec4f(body * alpha + mix(tint, vec3f(1.0), 0.25) * line * (0.35 + 0.65 * fine), alpha);
-}
-
 fn over(top: vec4f, under: vec4f) -> vec4f {
     return top + under * (1.0 - saturate(top.a));
 }
@@ -519,7 +474,7 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
     let size = veil.screen.xy;
     let place = i32(veil.show.w);
     let p = (at.xy * 2.0 - size) * vec2f(1.0, -1.0) / size.y;
-    var out = sweep(at.xy, place);
+    var out = vec4f(0.0);
     let door = veil.show.x;
     if door > 0.0 {
         // 좁은 창에서는 문설주까지 보이게 조금 물러나고, 아주 넓은 창에서는 벽이 모자라지 않게 다가간다.
@@ -540,7 +495,6 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
         }
         // 닫힌 문의 자리에서 본 좌표
         let near = p * half_high * (veil.door.x - LEAF) / 2.4142 + veil.door.zw;
-        color = over(impact(near), color);
         // 문장의 빛무리와 문틈으로 새는 빛
         let r = length(near);
         let shut = smoothstep(0.35, 0.0, veil.door.y);
