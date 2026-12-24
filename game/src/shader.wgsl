@@ -897,7 +897,8 @@ fn frozen(in: Varying, normal: vec3f, view: vec3f) -> vec3f {
     let pitch = half.xy * 2.0 / count;
     var hit = (fract(in.local.xy / pitch + 0.5 * count) - 0.5) * pitch;
     if (!lying && half.y > 2.6) {
-        hit.y = p.y + half.y - 2.3;
+        // 중간 단에서 만나는 높은 벽도 있어 위로 되풀이한다.
+        hit.y = (fract((p.y + half.y - 2.3) / 6.0 + 0.5) - 0.5) * 6.0;
     }
     let size = min(min(pitch.x, half.y * 2.0) * 0.42, 1.9);
     let far = length(hit) / size;

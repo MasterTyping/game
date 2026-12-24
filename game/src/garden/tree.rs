@@ -41,6 +41,10 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
         // 네모난 둘레를 따라 돈다.
         let round = Vec3::new(turn.sin(), 0.0, turn.cos());
         let spot = round * (TRUNK + 0.35) / round.x.abs().max(round.z.abs()) + Vec3::Y * (1.0 + up * 46.0);
+        // 안내판의 글자를 덩굴이 가리지 않게 비워 둔다.
+        if level.signs.iter().any(|s| (axis + spot - s.pos).y.abs() < 3.2 && (axis + spot - s.pos).with_y(0.0).length() < 4.5) {
+            continue;
+        }
         let size = 0.9 + random(i) * 0.5;
         // 네모난 줄기의 어느 면인지에 따라 그 바깥을 본다.
         let face = Quat::from_rotation_y((turn / FRAC_PI_2).round() * FRAC_PI_2);
