@@ -11,7 +11,7 @@ use crate::dressing::gothic;
 use crate::{devices, fx};
 use crate::garden::{THEME, turf};
 use crate::models::{Rig, Theme, guidepost, hex, instance, prop, random};
-use crate::render::{BUBBLE, ENERGY, GLOW, GRASS, Instance, PLAIN};
+use crate::render::{BUBBLE, ENERGY, GLOW, GRASS, Instance, PLAIN, WOOD};
 use crate::shapes::Shape::{Armillary, Ball, BellEnamel, Box, Bush, CageLamp, CordChain, CordRope, Flower, LampGlass, LeadedPane, MillDrum, Pinwheel, Debris, Rock, Shaft, SongBell, WellBucket};
 
 const LEAVES: [u32; 3] = [0x4f9e3c, 0x5fae45, 0x3f8f58];
@@ -70,6 +70,28 @@ pub fn dress(out: &mut Vec<Instance>, level: &Level, theme: &Theme) {
                     rig.turned(Flower, Vec3::new(x + 0.3, y + size * 0.4, z + 0.12), Quat::from_rotation_x(-0.5), Vec3::splat(0.32), hex(petal));
                 }
             }
+        }
+    }
+    // 머리 위를 덮는 넓은 천장에는 들보를 건다.
+    for b in level.blocks.iter().filter(|b| b.look == Look::Prop && b.half.x.max(b.half.z) > 3.0 && b.half.x.min(b.half.z) > 1.3) {
+        // 긴 쪽을 따라 놓고 짧은 쪽으로 건너지른다.
+        let side = b.half.z > b.half.x;
+        let (long, deep) = if side { (b.half.z, b.half.x) } else { (b.half.x, b.half.z) };
+        let under = b.center - Vec3::Y * b.half.y;
+        let turn = b.rot * Quat::from_rotation_y(if side { FRAC_PI_2 } else { 0.0 });
+        // 가운데 밑이 구덩이여도 양쪽에 바닥이 있으면 천장이다.
+        let below: Vec<f32> = (-4..=4).filter_map(|n| Some(level.ground_below(under + turn * Vec3::X * n as f32 * long * 0.22 - Vec3::Y * 0.3)?.dist)).collect();
+        if below.is_empty() || below.iter().any(|&far| far < 4.0) {
+            continue;
+        }
+        let mut rig = Rig { material: WOOD, ..Rig::new(out, under, turn) };
+        let count = (long * 2.0 / 3.2).ceil();
+        for n in 0..count as u32 {
+            let x = (n as f32 * 2.0 + 1.0 - count) * long / count;
+            rig.turned(Box, Vec3::new(x, -0.14, 0.0), Quat::IDENTITY, Vec3::new(0.42, 0.34, deep * 2.0 - 0.02), hex(0x6e4c32));
+        }
+        for z in [-0.5, 0.5] {
+            rig.turned(Box, Vec3::new(0.0, -0.05, z * deep), Quat::IDENTITY, Vec3::new(long * 2.0 - 0.02, 0.2, 0.3), hex(0x5e4029));
         }
     }
     for b in level.blocks.iter().filter(|b| b.look == Look::Barrier) {

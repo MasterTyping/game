@@ -20,8 +20,29 @@ const LEAD_PART: f32 = 0.43;
 /// 평범한 점프에서 내려올 때보다 빨리 떨어질 때만 아래를 비춘다.
 const DROP_SPEED: f32 = 14.0;
 /// 가려진 카메라가 벽에서 띄우는 틈과, 그래도 몸에서 떨어지는 거리. 이보다 좁으면 벽을 비워 보인다.
-const NEAREST: f32 = 4.0;
+const NEAREST: f32 = 2.8;
 const CLEARANCE: f32 = 0.6;
+/// 등 뒤에서 보는 화면의 거리(m). 구역에 적은 거리에 비례해 줄이되 이 안에 둔다. 내려다보는 방은 끝의 거리까지 물러난다.
+const CLOSE: [f32; 3] = [4.8, 6.2, 9.0];
+const CLOSER: f32 = 0.48;
+/// 옆에서 보는 방의 거리에 곱한다.
+const SIDE: f32 = 0.72;
+/// 등 뒤에서 내려다보는 가장 가파른 각도(라디안). 위에서 보던 방도 여기까지 눕힌다.
+const STEEP: f32 = 0.92;
+/// 둘러보며 눈이 오르내리는 끝(라디안). 옆에서 보는 방에서는 좌우로도 이만큼까지, 길을 따라 등 뒤에 설 때까지만 돌린다.
+const PITCH: [f32; 2] = [-0.3, 1.3];
+const PEEK: f32 = 1.45;
+/// 이만큼(라디안) 돌려야 둘러본 것으로 친다. 옆에서 보는 방에서는 앞의 각을 넘으면 등 뒤로 들어오고, 뒤의 각을 넘으면 스틱의 앞이 길을 따른다.
+const NUDGE: f32 = 0.06;
+const ASKEW: [f32; 2] = [0.35, 0.8];
+/// 싸우는 동안 둘러보기를 멈추고 이만큼(틱) 지나면 다시 보스를 향한다.
+const BACK_TO_FOE: u32 = 90;
+/// 함께 싸우는 화면에서 사람과 보스의 둘레에 남기는 틈(m)과, 가장 가까운 거리, 보스를 담으려고 가운데에서 내다보는 거리.
+const AROUND: f32 = 3.0;
+const TOGETHER: f32 = 15.0;
+const REACH: f32 = 24.0;
+/// 함께 싸우는 화면이 한 틱에 옮기고 물러나는 가장 먼 거리(m).
+const GLIDE: f32 = 0.8;
 /// 다가가고 물러나는 데 앞으로 갈 자리들(초)을 함께 본다. 잠깐 지나는 문틀에는 다가가지 않고, 모퉁이에는 미리 다가간다.
 const SOON: [f32; 5] = [0.0, 0.2, 0.4, 0.65, 0.9];
 /// 벽 때문에 한 틱에 다가가고 물러나는 거리.
@@ -29,7 +50,7 @@ const PULL: [f32; 2] = [0.4, 0.15];
 /// 눈을 옆벽에서 이만큼 띄운다. 벽에 붙어 걸어도 화면의 반이 벽이 되지 않는다.
 const ASIDE: f32 = 3.0;
 /// 이만큼 물러설 수 없으면 눈을 이 각도(라디안)까지 들어 벽 앞에서 내려다본다.
-const ROOM: f32 = 7.0;
+const ROOM: f32 = 4.0;
 const RAISED: f32 = 1.3;
 /// 이보다 얇고 좁은 발판은 카메라를 밀지 않는다. 머리 위의 화분이 화면을 코앞까지 당기면 내려설 곳이 안 보인다.
 const THIN: f32 = 0.8;
@@ -96,6 +117,27 @@ pub struct Shot {
     pub lens: f32,
     /// 벽에 가리면 다가간다. 아니면 벽을 뚫어 보인다.
     pub solid: bool,
+}
+
+impl Shot {
+    /// 눈이 몸을 내려다보는 각도(라디안).
+    fn pitch(self) -> f32 {
+        self.up.atan2(self.back)
+    }
+
+    /// 같은 방향을 등 뒤 가까이에서. 마주 보는 화면과 떨어지는 몸을 내려다보는 화면은 앞이 보여야 하므로 그대로 둔다.
+    fn close(self) -> Self {
+        if self.ahead < 0.0 || self.aim < -4.0 || self.back <= 0.0 {
+            return self;
+        }
+        // 벽에 가리면 다가가는 화면이 가파른 것은 등 뒤의 문을 넘겨 보려는 것이라 눕히지 않는다.
+        let (far, pitch) = (self.back.hypot(self.up), if self.solid { self.pitch() } else { self.pitch().min(STEEP) });
+        // 가파르게 볼수록 앞이 덜 보이므로 더 물러난다.
+        let most = CLOSE[1] + (CLOSE[2] - CLOSE[1]) * (pitch / STEEP).min(1.0).powi(2);
+        let near = (far * CLOSER).clamp(CLOSE[0], most);
+        let part = near / far;
+        Self { back: near * pitch.cos(), up: near * pitch.sin(), ahead: self.ahead * part, aim: (self.aim * part).max(0.9), lens: self.lens.max(60.0), solid: true }
+    }
 }
 
 /// 멀찍이 뒤에서.
@@ -299,6 +341,43 @@ impl View {
 }
 
 impl View {
+    /// 둘러본 쪽 `to`를 이 화면이 허락하는 만큼. 옆에서 보는 방에서는 앞벽 너머로 돌아가지 않는다.
+    fn allow(self, p: Vec3, to: Vec3) -> Vec3 {
+        let View::Side { dir, .. } = self else { return to };
+        let base = self.turn(p, dir);
+        Quat::from_rotation_y(turn(base, to).clamp(-PEEK, PEEK)) * base
+    }
+
+    /// `spots`가 모두 담기는 화면의 가운데와, 그 가운데에서 눈까지의 거리. `dir`을 향해 이 화면의 각도로 내려다본다.
+    fn embrace(self, dir: Vec3, spots: &[Vec3]) -> (Vec3, f32) {
+        let shot = self.shot().unwrap_or(FOLLOW);
+        let (up, back) = shot.pitch().sin_cos();
+        let look = dir * back - Vec3::Y * up;
+        let right = look.cross(Vec3::Y).normalize();
+        let over = right.cross(look);
+        let half = (shot.lens / 2.0).to_radians().tan();
+        // 축마다 담을 수 있는 가장 가까운 눈의 깊이와, 그때 눈이 설 자리.
+        let fit = |axis: Vec3, half: f32| {
+            let low = spots.iter().map(|p| p.dot(axis) + half * p.dot(look)).fold(f32::INFINITY, f32::min) - AROUND;
+            let high = spots.iter().map(|p| p.dot(axis) - half * p.dot(look)).fold(f32::NEG_INFINITY, f32::max) + AROUND;
+            ((low - high) / (half * 2.0), (low + high) / 2.0)
+        };
+        // 위에는 체력과 지도가, 아래에는 보스의 체력이 있어 세로는 조금 좁게 쓴다.
+        let ((x_deep, x), (y_deep, y)) = (fit(right, half * 1.6), fit(over, half * 0.8));
+        let middle = spots.iter().map(|p| p.dot(look)).sum::<f32>() / spots.len() as f32;
+        let deep = x_deep.min(y_deep).min(middle - TOGETHER);
+        (right * x + over * y + look * middle, middle - deep)
+    }
+
+    /// 거리만 `far`로 바꾸고 몸을 화면의 가운데에 둔다.
+    fn from(mut self, far: f32) -> Self {
+        if let Some(shot) = self.shot_mut() {
+            let (up, back) = shot.pitch().sin_cos();
+            *shot = Shot { back: back * far, up: up * far, ahead: 0.0, aim: 0.0, solid: false, ..*shot };
+        }
+        self
+    }
+
     /// `apart`만큼 떨어진 두 사람이 온 화면에 함께 담기게 물러선 화면.
     fn wide(mut self, apart: Vec3) -> Self {
         let dir = self.dir(Vec3::ZERO);
@@ -384,6 +463,20 @@ pub struct Camera {
     /// 섞는 길이 벽을 지나지 않게 다가간 비율.
     clear: f32,
     swing: Swing,
+    /// 둘러본 쪽. 다시 맞추거나 문을 지나기 전에는 구역의 방향 대신 이쪽을 지킨다.
+    free: Option<Vec3>,
+    /// 둘러보며 눈을 들어 올린 각도(라디안)와, 마지막으로 둘러본 뒤 흐른 틱.
+    tip: f32,
+    still: u32,
+    /// 아직 둘러본 것으로 치지 않은 만큼과, 되돌리기를 눌러 고개를 바로 하는 중인지.
+    nudge: f32,
+    leveling: bool,
+    /// 옆에서 보는 방에서 고개를 돌렸다.
+    peek: bool,
+    /// 함께 싸우는 화면인지와, 둘과 보스를 담느라 물러난 거리.
+    joint: bool,
+    reach: f32,
+    center: Vec3,
     /// 섞지 않고 곧바로 옮긴다.
     cut: bool,
 }
@@ -391,7 +484,7 @@ pub struct Camera {
 impl Camera {
     pub(crate) fn new(focus: Vec3, dir: Vec3) -> Self {
         let pose = View::line(dir, STAGE).pose(focus, dir);
-        Self { focus, dir, heading: dir, held: false, grip: Vec2::ZERO, zone: None, view: None, pose, lead: Vec3::ZERO, lean: Vec3::ZERO, anchor: focus, near: 1.0, lift: 0.0, going: Vec3::ZERO, aside: Vec3::ZERO, inward: 0.0, veil: 0.0, clear: 1.0, swing: Swing::default(), cut: true }
+        Self { focus, dir, heading: dir, held: false, grip: Vec2::ZERO, zone: None, view: None, pose, lead: Vec3::ZERO, lean: Vec3::ZERO, anchor: focus, near: 1.0, lift: 0.0, going: Vec3::ZERO, aside: Vec3::ZERO, inward: 0.0, veil: 0.0, clear: 1.0, swing: Swing::default(), free: None, tip: 0.0, still: 0, nudge: 0.0, leveling: false, peek: false, joint: false, reach: TOGETHER, center: focus, cut: true }
     }
 
     pub fn pose(&self) -> Pose {
@@ -414,16 +507,41 @@ impl Camera {
         self.heading.cross(Vec3::Y)
     }
 
+    /// 스틱이나 마우스로 둘러본 만큼 화면을 돌린다. 싸우는 동안에는 손을 떼면 다시 보스를 향한다.
+    fn look(&mut self, p: &Player, view: View, shared: bool, fight: bool) {
+        // 방을 막 옮긴 틱에는 아직 앞 방의 방향을 보고 있다.
+        if self.cut {
+            return;
+        }
+        let look = p.held.look;
+        self.still = if look == Vec2::ZERO { self.still.saturating_add(1) } else { 0 };
+        self.leveling = p.held.center || self.leveling && look == Vec2::ZERO;
+        if shared || self.leveling || fight && self.still > BACK_TO_FOE {
+            (self.free, self.nudge) = (None, 0.0);
+            self.tip *= 0.85;
+            return;
+        }
+        // 마우스를 살짝 건드린 것으로는 저절로 따라가는 화면을 놓지 않는다.
+        self.nudge = if self.still > 30 { 0.0 } else { self.nudge + look.x };
+        if self.free.is_some() || self.nudge.abs() > NUDGE {
+            let (now, by) = self.free.map_or((self.dir, self.nudge), |now| (now, look.x));
+            self.free = Some(view.allow(p.pos, (Quat::from_rotation_y(-by) * now).with_y(0.0).normalize()));
+        }
+        let base = view.shot().map_or(0.0, Shot::pitch);
+        self.tip = (self.tip - look.y).clamp((PITCH[0] - base).min(0.0), (PITCH[1] - base).max(0.0));
+    }
+
     /// `view`로 사람을 비춘다. `at`은 비출 자리, `lead`는 앞서 비출 만큼, `vel`은 몸의 속도이고, `slow`는 섞는 시간에 곱한다. `turned`면 화면이 막 바뀌었다. `wide`는 화면의 가로세로 비율이다.
     fn follow(&mut self, view: View, (at, lead, vel): (Vec3, Vec3, Vec3), turned: bool, level: &Level, slow: f32, wide: f32) {
         let snap = turned || self.cut;
         let ease = |rate: f32| if snap { 1.0 } else { rate };
         let shown = self.pose;
-        let want = view.turn(at, self.dir);
+        let free = self.free.map(|to| view.allow(at, to));
+        let want = free.unwrap_or_else(|| view.turn(at, self.dir));
         self.dir = match view {
-            _ if snap => want,
-            // 시험 코스의 굽은 길
-            View::Chase { way: Way::Line(_), .. } => self.dir.lerp(want, 0.06).normalize(),
+            _ if snap || free.is_some() => want,
+            // 시험 코스의 굽은 길. 마주 보게 되돌아올 때는 아래에서 돌린다.
+            View::Chase { way: Way::Line(_), .. } if self.dir.dot(want) > 0.0 => self.dir.lerp(want, 0.06).normalize(),
             View::Chase { way: Way::Foe(_) | Way::Hub(_) | Way::Hall(_), .. } => Quat::from_rotation_y((turn(self.dir, want) * FOE_TURN[0]).clamp(-FOE_TURN[1], FOE_TURN[1])) * self.dir,
             _ => Quat::from_rotation_y(turn(self.dir, want).clamp(-TURN, TURN)) * self.dir,
         };
@@ -455,6 +573,10 @@ impl Camera {
         self.focus += (goal - self.focus) * if snap { Vec3::ONE } else { slide };
         self.anchor += (head - self.anchor) * if self.cut { Vec3::ONE } else { slide };
         let mut pose = view.pose(self.focus, dir);
+        if self.tip != 0.0 {
+            let (focus, spin) = (self.focus, Quat::from_axis_angle(dir.cross(Vec3::Y), -self.tip));
+            pose = pose.map(|p| focus + spin * (p - focus));
+        }
         let inward = match (view, &level.floor) {
             (View::Side { shot, .. }, Some(f)) => {
                 let ([west, east], x) = (f.span(f.room(at)), self.focus.x);
@@ -573,14 +695,18 @@ impl Floor {
 }
 
 impl World {
-    /// 구역의 화면. 고정 화면은 흔들림이 적은 설정이거나 둘이 나눠 볼 때 뒤에서 따라가게 바꾼다.
-    /// 반쪽 화면에서는 끝에 선 사람이 잘리고, 둘이 똑같은 그림을 본다. 위에서 보는 방은 뒤에서 보면 벽이 화면을 막는다.
+    /// 구역의 화면. 방을 한 화면으로 함께 볼 때가 아니면 모두 등 뒤 가까이에서 따라간다. 구역은 어느 쪽을 볼지만 정한다.
     pub(crate) fn view(&self, zone: usize) -> Option<View> {
         let view = self.level.floor.as_ref()?.zones.get(zone)?.view;
-        let split = !self.solo() && !self.one_screen;
-        // 상점은 움직이지 않는 한 화면이라 흔들릴 일이 없다.
+        // 방을 함께 보는 화면은 `shared`가 따로 정한다. 상점은 움직이지 않는 한 화면이라 흔들릴 일이 없다.
         let calm = self.calm && self.place() != Place::Shop;
-        let mut view = if (split || calm) && matches!(view, View::Fixed(_)) { View::follow(view.dir(Vec3::ZERO)) } else { view };
+        let mut view = if matches!(view, View::Fixed(_)) && self.place() != Place::Shop { View::follow(view.dir(Vec3::ZERO)) } else { view };
+        match &mut view {
+            View::Chase { shot, .. } => *shot = shot.close(),
+            // 단면은 앞뒤가 보여야 하므로 조금만 다가간다.
+            View::Side { shot, .. } => (shot.back, shot.up) = (shot.back * SIDE, shot.up * SIDE),
+            View::Fixed(_) => {}
+        }
         // 시야가 넓어지고 좁아지는 것도 멀미를 부른다.
         if let Some(shot) = view.shot_mut().filter(|_| calm) {
             shot.lens = LENS;
@@ -612,22 +738,35 @@ impl World {
             (Some(f), [Some(a), Some(_)]) => f.shared.iter().find(|s| s.0 == f.room(spot(a))).map(|s| s.1),
             _ => None,
         };
-        self.one_screen = shared.is_some();
+        let pair = self.players.each_ref().map(|p| p.as_ref().map(spot));
+        // 보스와 싸우는 동안에는 둘이 한 화면을 본다. 소개하는 장면이 이미 한 화면이라 이어진다.
+        let duo = match (floor.zip(floor.and_then(Floor::fighting)), pair) {
+            (Some((f, boss)), [Some(a), Some(b)]) if shared.is_none() => [a, b].iter().all(|p| f.room(*p) == f.room(boss.home)).then_some([a, b]),
+            _ => None,
+        };
+        self.one_screen = shared.is_some() || duo.is_some();
+        if duo.is_some() && !self.cameras[0].joint {
+            self.cameras[1] = self.cameras[0];
+            self.prev_cameras[1] = self.prev_cameras[0];
+        }
         // 멈춰 서서 둘러보지 않으면 곧 제 화면으로 돌아간다.
         let moving = self.players.iter().flatten().any(|p| p.held.stick.length() > TILT);
         self.reveal = self.reveal.map(|(view, ticks)| (view, ticks + 1)).filter(|&(_, ticks)| !self.calm && ticks < REVEAL[usize::from(!moving)]);
         let slow = if self.calm { CALM } else { 1.0 };
         // `render.rs`에서 그리는 화면의 비율. 좁거나 납작하면 시야를 맞춰 넓히고 좁힌다.
         let wide = if self.solo() || self.one_screen { 16.0 / 9.0 } else if self.stacked() { 2.2 } else { 1.1 };
-        let pair = self.players.each_ref().map(|p| p.as_ref().map(spot));
         for i in 0..2 {
             let Some(p) = &self.players[i] else { continue };
             // 옮겨 다니는 무대에서는 자리마다 화면이 다르다. 건너가는 동안에는 가야 할 자리를 보는 보통 화면이다.
-            let field = || floor.filter(|f| !self.calm && f.boss.as_ref().is_some_and(|b| f.room(b.home) == f.room(p.pos))).and_then(|f| f.stage.field(f.stage.phase).filter(|f| f.holds(p.pos))?.view);
-            let own = shared.or_else(|| zones[i].and_then(|n| self.view(n))).or_else(field);
+            let here = duo.map_or(p.pos, |[a, b]| a.midpoint(b));
+            let field = || floor.filter(|f| !self.calm && f.boss.as_ref().is_some_and(|b| f.room(b.home) == f.room(p.pos))).and_then(|f| f.stage.field(f.stage.phase).filter(|f| f.holds(here))?.view);
+            let own = shared.or_else(|| zones[i].filter(|_| duo.is_none()).and_then(|n| self.view(n))).or_else(field);
             let view = own.map(|own| self.reveal.map_or(own, |r| r.0));
             let mut camera = self.cameras[i];
-            let turned = !camera.cut && view != camera.view;
+            let turned = !camera.cut && (view != camera.view || duo.is_some() != camera.joint);
+            // 한 화면이 막 합쳐졌다. 그 뒤로는 무대가 옮겨 가도 미끄러져 간다.
+            let fresh = camera.cut || !camera.joint;
+            camera.joint = duo.is_some();
             // 옛 층은 들어설 때도 천천히 따라붙는다.
             camera.cut &= view.is_some() || self.level.tall();
             let was = camera.dir;
@@ -636,11 +775,12 @@ impl World {
             // 돌지 않는 화면은 그만큼 더 옮기고 물러나야 둘이 다 담긴다. 보스가 순간 이동을 해도 천천히 옮긴다.
             // 보스가 순간이동해도 화면은 미끄러져 간다.
             let (goal, rate) = if self.calm { (lean * Vec3::new(1.15, 1.0, 1.0), 0.1) } else { (lean, 0.3) };
+            let was_lean = camera.lean;
             camera.lean = if camera.cut { lean } else { camera.lean + (goal - camera.lean) * rate };
             let lean = camera.lean;
             let moving = if p.active() { p.ride.unwrap_or(p.vel) } else { Vec3::ZERO };
             let mut body = (spot(p) + lean, lead(p), moving);
-            let ahead = self.level.view(self.level.progress(p.pos));
+            let ahead = self.level.view(self.level.progress(here));
             let stage = match floor {
                 // 둥근 무대는 돌지 않으면 등 뒤의 보스가 안 보이므로 높이 올라간다.
                 Some(f) if self.calm && f.stage.center.is_some() => View::tilted(ahead),
@@ -661,7 +801,34 @@ impl World {
                 None => View::line(ahead, STAGE),
             };
             let mut shown = view.unwrap_or(stage);
-            if view.is_none() {
+            // 함께 보는 화면은 누구의 것도 아니므로 돌리지 않는다.
+            camera.look(p, shown, self.one_screen || self.reveal.is_some() || matches!(shown, View::Fixed(_)), rival.is_some());
+            // 옆에서 보는 방에서 고개를 돌리면 벽 사이로 들어와 등 뒤에서 본다.
+            let askew = match (shown, camera.free) {
+                (View::Side { dir, .. }, Some(free)) => Some((dir, turn(dir, free).abs())),
+                _ => None,
+            };
+            let peek = askew.is_some_and(|(_, by)| by > ASKEW[0]);
+            if peek {
+                let shot = BEHIND.close();
+                shown = View::line(camera.dir, Shot { lens: if self.calm { LENS } else { shot.lens }, ..shot });
+            }
+            let turned = turned || !camera.cut && peek != camera.peek;
+            camera.peek = peek;
+            if let Some([a, b]) = duo {
+                let middle = a.midpoint(b);
+                // 보스가 순간이동해도 화면은 미끄러져 간다.
+                let goal = rival.map_or(Vec3::ZERO, |foe| (foe - middle).clamp_length_max(REACH));
+                camera.lean = if fresh { goal } else { was_lean + (goal - was_lean) * 0.07 };
+                let foe = middle + camera.lean;
+                let dir = if turned || camera.cut { shown.turn(middle, camera.dir) } else { camera.dir };
+                let (center, far) = shown.embrace(dir, &[a, b, foe]);
+                camera.reach = if fresh { far } else { camera.reach + ((far - camera.reach) * if far > camera.reach { 0.25 } else { 0.03 }).min(GLIDE) };
+                // 한 사람이 돌아올 자리로 옮겨져도 화면은 미끄러져 간다.
+                camera.center = if fresh { center } else { camera.center + (center - camera.center).clamp_length_max(GLIDE) };
+                body = (camera.center, Vec3::ZERO, Vec3::ZERO);
+                shown = shown.from(camera.reach);
+            } else if view.is_none() {
                 body = (p.pos + lean, Vec3::ZERO, Vec3::ZERO);
             } else if let ([Some(a), Some(b)], true, View::Chase { .. }) = (pair, shared.is_some(), shown) {
                 // 함께 보는 화면은 둘의 가운데에서 둘이 다 담길 만큼 물러선다.
@@ -676,7 +843,12 @@ impl World {
             }
             camera.held = !camera.cut && p.held.stick.length() > TILT && (camera.held || zones[i] != camera.zone) && p.held.stick.angle_to(camera.grip).abs() < GRIP;
             // 바뀐 뒤에도 잡고 있으면 예전 방향을 지키되, 도는 화면에서는 함께 돈다.
+            camera.held &= camera.free.is_none();
             camera.heading = if !camera.held { dir } else if turned { camera.heading } else { Quat::from_rotation_y(turn(was, camera.dir)) * camera.heading };
+            // 조금 돌린 동안에는 여전히 좌우로 걷는다.
+            if let Some((side, _)) = askew.filter(|(_, by)| *by < ASKEW[1]) {
+                camera.heading = side;
+            }
             (camera.zone, camera.view) = (zones[i], view);
             if std::mem::take(&mut camera.cut) {
                 self.prev_cameras[i] = camera;
@@ -687,7 +859,7 @@ impl World {
 
     /// 둘 다 새 자리로 옮긴 뒤 화면을 섞지 않고 바로 비춘다.
     pub(crate) fn cut_cameras(&mut self) {
-        self.cameras.iter_mut().for_each(|c| c.cut = true);
+        self.cameras.iter_mut().for_each(|c| (c.cut, c.free, c.tip) = (true, None, 0.0));
         if let Some(room) = self.room() {
             self.reveal(room);
         }
@@ -729,7 +901,7 @@ mod tests {
     use crate::rpg::Skill;
     use crate::{Input, RADIUS};
 
-    const IDLE: Input = Input { stick: Vec2::ZERO, jump: false, roll: false, attack: false, special: false, dash: false, swap: false, menu: false };
+    const IDLE: Input = Input { stick: Vec2::ZERO, look: Vec2::ZERO, center: false, jump: false, roll: false, attack: false, special: false, dash: false, swap: false, menu: false };
     const SOUTH: f32 = 20.0;
 
     /// 넓은 방 하나를 구역으로 채운 세계.
@@ -818,8 +990,9 @@ mod tests {
             zone = w.cameras[0].zone;
         }
         assert_eq!((turns, w.cameras[0].swing.left), (1, 0));
-        let [eye, target] = pose(&w, 0);
-        assert!((eye.y - target.y - 26.0 * 12f32.to_radians().cos()).abs() < 0.01);
+        // 위에서 보던 방도 등 뒤에서 가파르게 내려다본다.
+        let off = pose(&w, 0)[0] - at(&w, 0);
+        assert!((off.y.atan2(off.z) - STEEP).abs() < 0.05 && off.length() < CLOSE[2] + 0.5, "{off}");
     }
 
     /// 화면이 돈 것을 보고 스틱을 놓지 않은 채 굴려도 새 화면을 따른다.
@@ -936,7 +1109,7 @@ mod tests {
         // 뒤가 넓게 트인 곳에서는 제자리에, 벽 앞에서는 벽 앞에 선다.
         put(&mut w, 0, 0.0, 0.0, 0.0);
         run(&mut w, 60, [IDLE; 2]);
-        assert!((at(&w, 0).x - pose(&w, 0)[0].x - 14.0).abs() < 0.05);
+        assert!((at(&w, 0).x - pose(&w, 0)[0].x - FOLLOW.close().back).abs() < 0.05);
         put(&mut w, 0, -33.0, 0.0, 0.0);
         w.cameras[0].cut = true;
         for t in 0..400 {
@@ -944,7 +1117,7 @@ mod tests {
             w.step([Input { stick, ..IDLE }, IDLE]);
             let eye = pose(&w, 0)[0];
             let deep = w.level.blocks.iter().filter(|b| b.look != Look::Unseen).filter_map(|b| b.push_out(eye, 0.1)).map(|d| d.1).fold(0.0, f32::max);
-            assert!(deep < 0.6 && eye.distance(at(&w, 0)) > 3.5, "{t} {eye} {deep}");
+            assert!(deep < 0.6 && eye.distance(at(&w, 0)) > NEAREST - 0.5, "{t} {eye} {deep}");
         }
     }
 
@@ -971,7 +1144,7 @@ mod tests {
                         let (new, old) = (w.cameras[i].pose, w.prev_cameras[i].pose);
                         let (gone, turned, gap) = (new.eye.distance(old.eye), (new.target - new.eye).angle_between(old.target - old.eye), new.eye.distance(p.pos));
                         let what = format!("{place:?} {:?} {people}명 {calm} {}틱 {:.0} 눈 {gone:.1} 돎 {:.1} 틈 {gap:.1}", w.room(), w.tick, p.pos, turned.to_degrees());
-                        assert!(gone < 2.0 && turned < 0.08 && gap > 3.5, "{what}");
+                        assert!(gone < 2.0 && turned < 0.1 && gap > NEAREST - 0.8, "{what}");
                     }
                 }
             }
@@ -1008,9 +1181,9 @@ mod tests {
                     let what = format!("{from:?} -> {to:?} {t}틱 {x}");
                     let (a, b) = (new.target() - new.eye(), old.target() - old.eye());
                     assert!(new.eye().distance(old.eye()) < 1.7, "{what} 눈 {}", new.eye().distance(old.eye()));
-                    assert!(a.angle_between(b) < 0.11, "{what} 방향 {}", a.angle_between(b));
+                    assert!(a.angle_between(b) < 0.125, "{what} 방향 {}", a.angle_between(b));
                     assert!((new.pose.lens - old.pose.lens).abs() < 1.0, "{what} 시야");
-                    assert!(new.eye().distance(at(&w, 0)) > 4.0, "{what} 몸에 닿는다");
+                    assert!(new.eye().distance(at(&w, 0)) > NEAREST, "{what} 몸에 닿는다");
                     assert!(a.y.abs() < a.length() * 0.999, "{what} 뒤집힌다");
                     assert!((new.heading.length() - 1.0).abs() < 1e-3 && new.heading.y.abs() < 1e-3, "{what}");
                 }
@@ -1021,7 +1194,7 @@ mod tests {
     /// 벽에 바짝 붙어 있다가 먼 화면으로 가도 끊지 않는다. 끊는 것은 문이 화면을 덮은 때뿐이다.
     #[test]
     fn leaving_a_wall_still_blends() {
-        let mut w = world(1, &[(-40.0, 0.0, View::follow(Vec3::NEG_Z)), (0.0, 80.0, View::fixed(Vec3::new(25.0, 20.0, 15.0), Vec3::ZERO))]);
+        let mut w = world(1, &[(-40.0, 0.0, View::follow(Vec3::NEG_Z)), (0.0, 80.0, View::side(Vec3::NEG_Z, Vec3::ZERO))]);
         w.level.wall(Vec3::new(-10.0, 0.0, 3.0), Vec3::new(10.0, 12.0, 4.0), Look::Prop);
         put(&mut w, 0, -1.5, 0.0, 0.0);
         run(&mut w, 60, [IDLE; 2]);
@@ -1031,7 +1204,7 @@ mod tests {
             w.step([IDLE; 2]);
             assert!(pose(&w, 0)[0].distance(before) < 1.7, "{t}");
         }
-        assert!(pose(&w, 0)[0].distance(Vec3::new(25.0, 20.0, 15.0)) < 0.05);
+        assert!((pose(&w, 0)[0].z - SECTION.back * SIDE).abs() < 0.1);
     }
 
     /// 모퉁이가 있는 좁은 길에서 화면이 바뀌어도 눈이 벽을 스칠 뿐 속에 들지 않는다.
@@ -1154,19 +1327,19 @@ mod tests {
         }
     }
 
-    /// 보스와 싸우는 동안 좁은 반쪽 화면에도 제 몸과 보스가 담기고, 보스가 순간 이동을 해도 화면은 천천히 돈다.
+    /// 보스와 싸우는 동안 사람과 보스가 모두 담기고, 보스가 순간 이동을 해도 화면은 천천히 돈다.
     #[test]
     fn duels_keep_the_boss_in_the_picture() {
         for place in PLACES.into_iter().filter(|p| *p != Place::Hub) {
-            for calm in [false, true] {
+            for (people, calm) in [(1, false), (1, true), (2, false), (2, true)] {
                 let mut w = World::new(Level::of(place));
                 w.calm = calm;
-                (0..2).for_each(|i| w.join(i));
+                (0..people).for_each(|i| w.join(i));
                 let floor = w.level.floor_mut();
                 let start = floor.stage.field(0).map_or(floor.boss.as_ref().unwrap().home.with_y(0.0) * Vec3::X - Vec3::X * 12.0, |f| f.start());
-                (0..2).for_each(|i| put(&mut w, i, start.x, 0.0, start.z + i as f32 * 2.0 - 1.0));
+                (0..people).for_each(|i| put(&mut w, i, start.x, 0.0, start.z + i as f32 * 2.0 - 1.0));
                 w.cut_cameras();
-                let (mut all, mut lost) = (0, 0);
+                let (mut all, mut lost, mut far) = (0, [0; 2], 0f32);
                 for _ in 0..3600 {
                     let old = w.cameras;
                     w.step([w.bot(0), w.bot(1)]);
@@ -1178,21 +1351,21 @@ mod tests {
                     }
                     // 보스가 먼저 다음 섬으로 달아나고 사람이 뒤따라 건너는 동안은 싸움이 아니다.
                     let crossing = |p: &Player| w.level.floor.as_ref().is_some_and(|f| f.stage.guide(p.pos).is_some());
-                    for i in (0..2).filter(|&i| w.players[i].as_ref().is_some_and(|p| p.active() && !crossing(p))) {
+                    // 둘이 싸우는 동안에는 언제나 한 화면이고 두 화면의 카메라는 같다.
+                    assert_eq!(w.one_screen, people == 2, "{place:?} {}", w.tick);
+                    assert!(people == 1 || pose(&w, 0) == pose(&w, 1), "{place:?} {}", w.tick);
+                    for i in (0..people).filter(|&i| w.players[i].as_ref().is_some_and(|p| p.active() && !crossing(p))) {
                         all += 1;
                         let pose = w.cameras[i].pose();
-                        // `seen`은 가로로 긴 화면을 보므로 옆은 반쪽 화면의 너비로 따로 잰다.
-                        let narrow = |at: Vec3| {
-                            let (look, to) = (pose.target - pose.eye, at - pose.eye);
-                            let ahead = look.normalize();
-                            (to.dot(ahead.cross(Vec3::Y).normalize()) / to.dot(ahead)).abs() < (pose.lens / 2.0).to_radians().tan() * 0.97
-                        };
-                        lost += u32::from(![boss, at(&w, i)].into_iter().all(|at| seen(pose, at) && narrow(at)));
+                        far = far.max(pose.eye.distance(at(&w, i)));
+                        for (n, at) in [at(&w, i), boss].into_iter().enumerate() {
+                            lost[n] += u32::from(!seen(pose, at));
+                        }
                     }
                 }
-                println!("{place:?} calm={calm} {lost}/{all}");
-                assert!(all > 3000, "{place:?} {all}");
-                assert!(calm || lost * 40 < all, "{place:?} {lost}/{all}");
+                println!("{place:?} {people}명 calm={calm} 사람 {} 보스 {} / {all} 가장 먼 눈 {far:.0}m", lost[0], lost[1]);
+                assert!(all > 1500 * people as u32, "{place:?} {all}");
+                assert!(calm || lost[0] * 100 < all && lost[1] * 40 < all, "{place:?} {people}명 {lost:?}/{all}");
             }
         }
     }
@@ -1222,7 +1395,7 @@ mod tests {
         let stick = Vec2::from_angle(20f32.to_radians());
         run(&mut w, 200, [Input { stick, ..IDLE }, IDLE]);
         assert!(at(&w, 0).x > 15.0 && (at(&w, 0).z - 2.0).abs() < 0.3, "{}", at(&w, 0));
-        assert!((pose(&w, 0)[0].z - 20.0).abs() < 0.01);
+        assert!((pose(&w, 0)[0].z - 2.0 - SECTION.back * SIDE).abs() < 0.01);
     }
 
     /// 옆에서 보는 곳에서는 사람이 비킬 수 없으므로 적도 공도 깊이로 움직이지 않는다.
@@ -1265,19 +1438,65 @@ mod tests {
     }
 
     #[test]
-    fn calm_and_split_screens_replace_only_fixed_views() {
-        let far = View::far(Vec3::NEG_Z, 27.0, 8.0, 5.0);
-        let fixed = View::fixed(Vec3::new(0.0, 9.0, 15.0), Vec3::ZERO);
-        let side = View::side(Vec3::NEG_Z, Vec3::ZERO);
-        for (view, calm) in [(View::top(Vec3::X), View::top(Vec3::X)), (fixed, View::follow(Vec3::NEG_Z)), (side, side), (far, far)] {
+    fn every_zone_is_seen_from_close_behind() {
+        let kinds = [View::far(Vec3::NEG_Z, 27.0, 8.0, 5.0), View::fixed(Vec3::new(0.0, 9.0, 15.0), Vec3::ZERO), View::top(Vec3::X), View::tilted(Vec3::X), View::orbit(Vec3::ZERO), View::behind(Vec3::X)];
+        for (view, calm) in kinds.into_iter().flat_map(|v| [(v, false), (v, true)]) {
             let mut w = world(1, &[(-40.0, 80.0, view)]);
-            assert_eq!(w.view(0), Some(view));
-            w.calm = true;
-            assert_eq!(w.view(0), Some(calm));
-            // 나눠 보는 두 사람도 고정 화면 대신 저마다 따라가는 화면을 본다.
-            w.calm = false;
-            w.join(1);
-            assert_eq!(w.view(0), Some(calm));
+            w.calm = calm;
+            let shot = w.view(0).unwrap().shot().unwrap();
+            assert!((CLOSE[0] - 0.01..=CLOSE[2] + 0.01).contains(&shot.back.hypot(shot.up)) && shot.solid, "{shot:?}");
+            assert_eq!(w.view(0).unwrap().dir(Vec3::X * 9.0), view.dir(Vec3::X * 9.0));
+        }
+        // 앞이 보여야 하는 화면은 그대로다.
+        for view in [View::front(Vec3::X), View::fall(Vec3::X)] {
+            assert_eq!(world(1, &[(-40.0, 80.0, view)]).view(0), Some(view));
+        }
+    }
+
+    /// 둘러본 쪽은 구역이 바뀌어도 지키고 스틱도 그쪽을 따르며, 되돌리면 구역의 방향으로 돌아온다.
+    #[test]
+    fn looking_around_holds_until_centered() {
+        let mut w = world(1, &[(-40.0, 0.0, View::behind(Vec3::X)), (0.0, 80.0, View::follow(Vec3::NEG_Z))]);
+        put(&mut w, 0, -4.0, 0.0, 0.0);
+        run(&mut w, 30, [IDLE; 2]);
+        // 오른쪽으로 90도. 동쪽을 보다가 남쪽을 본다.
+        run(&mut w, 30, [Input { look: Vec2::new(std::f32::consts::FRAC_PI_2 / 30.0, 0.0), ..IDLE }, IDLE]);
+        assert!(w.cameras[0].dir.dot(Vec3::Z) > 0.999 && at(&w, 0).z - pose(&w, 0)[0].z > 4.0);
+        put(&mut w, 0, 4.0, 0.0, 0.0);
+        run(&mut w, 120, [IDLE; 2]);
+        assert!(w.cameras[0].dir.dot(Vec3::Z) > 0.999 && w.cameras[0].zone == Some(1));
+        run(&mut w, 30, [Input { stick: Vec2::Y, ..IDLE }, IDLE]);
+        assert!(at(&w, 0).z > 1.0 && (at(&w, 0).x - 4.0).abs() < 0.1, "{}", at(&w, 0));
+        run(&mut w, 120, [Input { center: true, ..IDLE }, IDLE]);
+        assert!(w.cameras[0].dir.dot(Vec3::NEG_Z) > 0.99, "{}", w.cameras[0].dir);
+        // 옆에서 보는 방에서도 등 뒤까지 돌아가고, 몸은 단면을 벗어나지 않는다.
+        let mut s = world(1, &[(-40.0, 80.0, View::side(Vec3::NEG_Z, Vec3::ZERO))]);
+        run(&mut s, 60, [IDLE; 2]);
+        run(&mut s, 60, [Input { look: Vec2::X * 0.05, ..IDLE }, IDLE]);
+        run(&mut s, 60, [Input { stick: Vec2::Y, ..IDLE }, IDLE]);
+        assert!(s.cameras[0].dir.x > 0.98 && at(&s, 0).z.abs() < 0.1 && at(&s, 0).x > 5.0, "{} {}", s.cameras[0].dir, at(&s, 0));
+        assert!((4.0..8.0).contains(&pose(&s, 0)[0].distance(at(&s, 0))), "{:?} {}", pose(&s, 0), at(&s, 0));
+        // 살짝 건드린 것으로는 풀리지 않고, 한 번 톡 눌러도 고개까지 바로 돌아온다.
+        run(&mut w, 60, [IDLE; 2]);
+        run(&mut w, 1, [Input { look: Vec2::new(0.02, 0.0), ..IDLE }, IDLE]);
+        assert!(w.cameras[0].free.is_none());
+        run(&mut w, 10, [Input { look: Vec2::new(0.05, -0.05), ..IDLE }, IDLE]);
+        assert!(w.cameras[0].free.is_some() && w.cameras[0].tip > 0.3);
+        run(&mut w, 1, [Input { center: true, ..IDLE }, IDLE]);
+        run(&mut w, 60, [IDLE; 2]);
+        assert!(w.cameras[0].free.is_none() && w.cameras[0].tip.abs() < 0.01);
+        // 문을 지난 틱과, 움직이지 않는 상점의 화면에서는 돌지 않는다.
+        w.players[0].as_mut().unwrap().held.look = Vec2::X;
+        w.cut_cameras();
+        assert!(w.cameras[0].free.is_none());
+        let mut shop = World::new(Level::of(Place::Shop));
+        shop.join(0);
+        run(&mut shop, 40, [Input { look: Vec2::splat(0.05), ..IDLE }, IDLE]);
+        assert!(shop.cameras[0].free.is_none() && shop.cameras[0].tip == 0.0);
+        // 위아래로 끝까지 돌려도 뒤집히지 않고 몸이 화면에 남는다.
+        for y in [-0.05, 0.05] {
+            run(&mut w, 200, [Input { look: Vec2::Y * y, ..IDLE }, IDLE]);
+            assert!(seen(w.cameras[0].pose(), at(&w, 0)) && w.cameras[0].pose.eye.y > 0.0, "{y} {:?}", w.cameras[0].pose);
         }
     }
 }

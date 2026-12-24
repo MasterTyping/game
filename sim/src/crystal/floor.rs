@@ -1033,7 +1033,7 @@ mod tests {
     use crate::{DT, RADIUS, State};
     use std::f32::consts::TAU;
 
-    const IDLE: Input = Input { stick: Vec2::ZERO, jump: false, roll: false, attack: false, special: false, dash: false, swap: false, menu: false };
+    const IDLE: Input = Input { stick: Vec2::ZERO, look: Vec2::ZERO, center: false, jump: false, roll: false, attack: false, special: false, dash: false, swap: false, menu: false };
     const NAMES: [&str; 9] = ["장미 다리", "빗물 수로", "바닥 밑의 바닥", "달과 해의 집", "네 유리 갱", "커튼 회랑", "계단 폭포", "앞마당", "무대"];
 
     fn greenhouse(players: &[usize]) -> World {

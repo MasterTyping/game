@@ -214,7 +214,7 @@ mod tests {
     use crate::rpg::FLAME;
     use crate::rpg::Skill::*;
 
-    const IDLE: Input = Input { stick: Vec2::ZERO, jump: false, roll: false, attack: false, special: false, dash: false, swap: false, menu: false };
+    const IDLE: Input = Input { stick: Vec2::ZERO, look: Vec2::ZERO, center: false, jump: false, roll: false, attack: false, special: false, dash: false, swap: false, menu: false };
     const FLOORS: [Place; 5] = [Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne];
 
     /// 마당의 꽃 언덕은 낮은 단부터 걸어서 오른다.

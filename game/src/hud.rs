@@ -184,6 +184,17 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t:
             }
         }
     }
+    if let [Some(a), Some(b)] = &world.players
+        && !world.paused()
+        && world.finished.is_none()
+    {
+        for (n, &(pose, rect)) in views.iter().enumerate() {
+            // 제 화면에는 동료만, 함께 보는 화면에는 밖으로 나간 사람만 띄운다.
+            for (i, p) in [a, b].into_iter().enumerate().filter(|&(i, _)| views.len() == 1 || i != n) {
+                partner(ui, i, app.worn[i], (p.prev_pos.lerp(p.pos, t), a.pos.distance(b.pos)), pose, rect, views.len() == 1, k);
+            }
+        }
+    }
     if let [(_, (_, first)), (_, (at, _))] = views {
         let axis = if split.stacked { Vec2::Y } else { Vec2::X };
         let middle = (*first + *at).dot(axis) / 2.0;
@@ -237,6 +248,50 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t:
 /// 지금 그리는 방에 있는지. 예전 층은 모두 그린다.
 fn here(world: &World, p: Vec3) -> bool {
     world.room().is_none_or(|n| world.level.floor.as_ref().is_some_and(|f| f.room(p) == n))
+}
+
+/// 이만큼(m) 떨어지면 화면 안에 있는 동료의 머리 위에도 표를 띄운다.
+const APART: f32 = 9.0;
+/// 바로 옆에 있으면 화면 밖이어도 띄우지 않는다.
+const BESIDE: f32 = 5.0;
+
+/// 떨어진 동료가 어디에 얼마나 멀리 있는지. 화면 밖이면 가장자리에서 그쪽을 가리킨다.
+#[allow(clippy::too_many_arguments)]
+fn partner(ui: &mut Ui, i: usize, worn: Option<Element>, (at, far): (Vec3, f32), pose: Pose, rect: Rect, shared: bool, k: f32) {
+    // 위에는 상태판과 지도가 있다.
+    let (low, high) = (rect.0 + Vec2::new(52.0, 172.0) * k, rect.0 + rect.1 - Vec2::new(52.0, 84.0) * k);
+    let (spot, out) = beacon(pose, rect, at + Vec3::Y * 1.9, (low, high));
+    // 화면이 나뉘고 합쳐지는 동안에는 놓을 자리가 없다.
+    if out.is_none() && (shared || far < APART) || far < BESIDE || high.cmple(low).any() {
+        return;
+    }
+    let size = if out.is_some() { 25.0 } else { 17.0 } * k;
+    let (picture, back) = face(worn, i, Mood::Calm as usize);
+    let middle = if out.is_some() { spot } else { spot - Vec2::Y * size * 1.5 };
+    ui.pin(middle, size, out.unwrap_or(std::f32::consts::FRAC_PI_2), (rgba(back, 1.0) * 0.9).with_w(1.0), rgba(COLORS[i], 1.0));
+    ui.picture(picture, middle - size * 0.86, Vec2::splat(size * 1.72), size, Vec4::ONE);
+    // 가리키는 쪽의 반대편에 거리를 적는다.
+    let under = out.is_none_or(|angle| angle.sin() > 0.5);
+    let label = middle + Vec2::Y * if under { -size * 1.25 - 20.0 * k } else { size * 1.25 };
+    outlined(ui, &format!("{far:.0}m"), label, 18.0 * k, rgba(CREAM, 1.0), Align::Center);
+}
+
+/// 월드의 점을 `low`와 `high` 사이에 가둔 자리와, 거기에 담기지 않으면 그 점이 있는 쪽(화면의 각).
+fn beacon(pose: Pose, rect: Rect, point: Vec3, (low, high): (Vec2, Vec2)) -> (Vec2, Option<f32>) {
+    if let Some(p) = project(pose, rect, point).filter(|p| p.cmpge(low).all() && p.cmple(high).all()) {
+        return (p, None);
+    }
+    let look = (pose.target - pose.eye).normalize();
+    let right = look.cross(Vec3::Y).normalize_or(Vec3::X);
+    let to = point - pose.eye;
+    // 등 뒤에 있으면 옆으로 돌아보게 한다. 곧장 뒤이면 아래를 가리킨다.
+    let (deep, side) = (to.dot(look), Vec2::new(to.dot(right), -to.dot(right.cross(look))));
+    let middle = (low + high) / 2.0;
+    let aim = if deep > 0.1 { project(pose, rect, point).map_or(side, |p| p - middle) } else { Vec2::new(side.x, side.y.abs().max(-deep * 0.35)) };
+    let aim = aim.try_normalize().unwrap_or(Vec2::Y);
+    let room = (high - low) / 2.0;
+    let reach = (room / aim.abs().max(Vec2::splat(1e-4))).min_element();
+    (middle + aim * reach, Some(aim.y.atan2(aim.x)))
 }
 
 /// 다친 적의 머리 위에 남은 체력을 보여 준다.
@@ -904,6 +959,20 @@ mod tests {
         assert_eq!((seen.len(), seen.iter().max()), (CAT, Some(&(CAT - 1))));
         for png in PICTURES {
             assert_eq!(image::load_from_memory(png).unwrap().into_rgba8().dimensions(), (384, 384));
+        }
+    }
+
+    /// 표는 화면 안에 있으면 그 자리에, 밖이면 가장자리에서 그 사람이 있는 쪽을 가리킨다.
+    #[test]
+    fn beacon_points_to_the_partner() {
+        let pose = Pose::new(Vec3::new(0.0, 2.0, 8.0), Vec3::Y);
+        let (rect, room) = ((Vec2::ZERO, Vec2::new(640.0, 720.0)), (Vec2::new(50.0, 150.0), Vec2::new(590.0, 640.0)));
+        let see = |p| beacon(pose, rect, p, room);
+        assert_eq!(see(Vec3::Y).1, None);
+        for (at, way) in [(Vec3::new(60.0, 1.0, 0.0), Vec2::X), (Vec3::new(-60.0, 1.0, 0.0), Vec2::NEG_X), (Vec3::new(0.0, 60.0, -5.0), Vec2::NEG_Y), (Vec3::new(0.0, 0.0, 60.0), Vec2::Y), (Vec3::new(50.0, 2.0, 20.0), Vec2::X)] {
+            let (spot, out) = see(at);
+            assert!(spot.cmpge(room.0 - 0.1).all() && spot.cmple(room.1 + 0.1).all(), "{at} {spot}");
+            assert!(Vec2::from_angle(out.unwrap()).dot(way) > 0.8, "{at} {out:?}");
         }
     }
 }

@@ -3,7 +3,7 @@
 use glam::{Quat, Vec3};
 use sim::World;
 use sim::throne::spire::*;
-use std::f32::consts::{FRAC_PI_4, PI, TAU};
+use std::f32::consts::{FRAC_PI_4, TAU};
 
 use super::{GOLD, RAINBOW, SEAT, seat};
 use crate::dressing::gothic;
@@ -31,7 +31,7 @@ pub fn decor(out: &mut Vec<Instance>) {
     rig.turned(Cylinder, COURT - Vec3::Y * 0.5, Quat::IDENTITY, Vec3::new(wide, 1.0, wide), hex(MARBLE[0]));
     rig.turned(Cylinder, COURT - Vec3::Y * 1.6, Quat::IDENTITY, Vec3::new(wide * 0.94, 1.4, wide * 0.94), hex(WALL));
     rig.material = CLIFF;
-    rig.turned(Cone, COURT - Vec3::Y * 13.0, Quat::from_rotation_x(PI), Vec3::new(wide * 0.9, 22.0, wide * 0.9), hex(0xc9b4e6));
+    crate::outside::belly(rig.out, CENTER + COURT - Vec3::Y * 2.2, Vec3::new(wide * 0.70, 23.0, wide * 0.70));
     for (n, color) in RAINBOW.into_iter().enumerate() {
         band(&mut rig, COURT, 17.6 - n as f32 * 0.42, 0.42, 40, hex(color));
     }

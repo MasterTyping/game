@@ -926,7 +926,7 @@ mod tests {
         Input { stick: if above { walk(w, i, ball) } else { Vec2::ZERO }, jump, ..Default::default() }
     }
 
-    const IDLE: Input = Input { stick: Vec2::ZERO, jump: false, roll: false, attack: false, special: false, dash: false, swap: false, menu: false };
+    const IDLE: Input = Input { stick: Vec2::ZERO, look: Vec2::ZERO, center: false, jump: false, roll: false, attack: false, special: false, dash: false, swap: false, menu: false };
 
     fn world(level: Level, players: usize, skills: &[Skill]) -> World {
         let mut w = World::new(level);

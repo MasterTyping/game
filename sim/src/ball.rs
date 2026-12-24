@@ -218,7 +218,7 @@ mod tests {
     use crate::{Input, State};
     use glam::Vec2;
 
-    const IDLE: Input = Input { stick: Vec2::ZERO, jump: false, roll: false, attack: false, special: false, dash: false, swap: false, menu: false };
+    const IDLE: Input = Input { stick: Vec2::ZERO, look: Vec2::ZERO, center: false, jump: false, roll: false, attack: false, special: false, dash: false, swap: false, menu: false };
     const EAST: Input = Input { stick: Vec2::X, ..IDLE };
     const WEST: Input = Input { stick: Vec2::NEG_X, ..IDLE };
     const SPECIAL: Input = Input { special: true, ..IDLE };

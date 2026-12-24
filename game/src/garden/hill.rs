@@ -28,7 +28,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     rig.material = STONE;
     // 뒤집힌 봉우리. 구름 위에 떠 있는 섬으로 보인다.
     rig.turned(Cylinder, Vec3::NEG_Y * 1.9, Quat::IDENTITY, Vec3::new(wide * 0.97, 2.0, wide * 0.97), hex(0x9a8468));
-    rig.turned(Cone, Vec3::NEG_Y * 13.8, Quat::from_rotation_x(PI), Vec3::new(wide * 0.94, 22.0, wide * 0.94), hex(0x7d6a57));
+    crate::outside::belly(rig.out, center - Vec3::Y * 2.8, Vec3::new(wide * 0.72, 23.0, wide * 0.72));
     for n in 0..11 {
         let turn = n as f32 * TAU / 11.0;
         rig.turned(Rock, spot(turn, 11.5) - Vec3::Y * (5.0 + (n * 5 % 4) as f32), Quat::from_rotation_y(turn * 3.0), Vec3::new(8.0, 9.0, 7.0), hex([0x8f7a62, 0x7a6552][n % 2]));
@@ -75,7 +75,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
         let wide = half * 2.0;
         rig.part(Box, [0.0, -0.2, 0.0], [wide, 0.4, wide], TRIM);
         rig.part(Box, [0.0, -0.7, 0.0], [wide * 0.86, 0.6, wide * 0.86], 0xb8a688);
-        rig.turned(Cone, Vec3::NEG_Y * 2.3, Quat::from_rotation_x(PI), Vec3::new(wide * 0.8, 2.6, wide * 0.8), hex(0x7d6a57));
+        crate::outside::belly(rig.out, rig.at - Vec3::Y * 0.95, Vec3::new(wide * 0.9, 3.0, wide * 0.9));
         rig.material = GRASS;
         for i in 0..4 {
             let corner = Quat::from_rotation_y(i as f32 * FRAC_PI_2) * Vec3::new(half - 0.2, -0.25, half - 0.2);

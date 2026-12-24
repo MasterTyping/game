@@ -24,7 +24,7 @@ const BASALT: [u32; 2] = [0x4a3f4c, 0x3d3441];
 /// 뒤집힌 봉우리. 떠 있는 섬의 밑이다. `half`는 윗면의 반쪽이다.
 fn root(rig: &mut Rig, half: Vec3, tall: f32, colors: [u32; 2]) {
     rig.material = CLIFF;
-    rig.turned(Cone, Vec3::NEG_Y * (tall / 2.0 + 1.6), Quat::from_rotation_x(PI), Vec3::new(half.x * 1.9, tall, half.z * 1.9), hex(colors[0]));
+    crate::outside::belly(rig.out, rig.at - Vec3::Y * 1.6, Vec3::new(half.x * 1.9, tall * 1.05, half.z * 1.9));
     for n in 0..9 {
         let turn = Quat::from_rotation_y(n as f32 * TAU / 9.0);
         // 윗면을 뚫고 나오지 않게 제 키의 반보다 깊이 단다.

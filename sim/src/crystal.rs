@@ -813,7 +813,7 @@ mod tests {
     use crate::rpg::FLAME;
     use glam::Vec2;
 
-    const STILL: [Input; 2] = [Input { stick: Vec2::ZERO, jump: false, roll: false, attack: false, special: false, dash: false, swap: false, menu: false }; 2];
+    const STILL: [Input; 2] = [Input { stick: Vec2::ZERO, look: Vec2::ZERO, center: false, jump: false, roll: false, attack: false, special: false, dash: false, swap: false, menu: false }; 2];
     /// 싸움을 시작하는 사람이 서는 곳.
     const WEST: Vec3 = Vec3::new(CENTER.x - 21.0, 0.0, 0.0);
     const SOLO_AND_DUO: [&[usize]; 3] = [&[0], &[1], &[0, 1]];
