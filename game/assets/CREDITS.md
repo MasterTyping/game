@@ -3,7 +3,8 @@
 | 파일 | 이름 | 제작 | 라이선스 |
 |---|---|---|---|
 | `fab/camp.glb` | [Stylized Library — 48 Cozy Interior Props](https://www.fab.com/listings/6150cf8e-8105-4da0-9209-3edbc2afb673) 중 5개 | Daria Borovleva | Fab 스탠다드 |
-| `fab/one.glb`, `fab/two.glb` | [Free Chibi Dragons](https://www.fab.com/listings/7bdfe683-38e6-4e7d-8af3-4307d5b8c9f7) | LapaModels | CC BY, AI 생성. `ari.glb`의 얼굴 비율과 머리 뭉치도 이것을 본떴다. 원본은 `ari_head.blend`다 |
+| `fab/one.glb`, `fab/two.glb` | [Free Chibi Dragons](https://www.fab.com/listings/7bdfe683-38e6-4e7d-8af3-4307d5b8c9f7) | LapaModels | CC BY, AI 생성. |
+| `ari_base.blend`, `ari.glb` | [Long-Haired Princess - Image to 3D - SupaVoxel](https://sketchfab.com/3d-models/long-haired-princess-image-to-3d-supavoxel-120bc5b0a87a4fb285c1d42cefd24a69) | inessato93 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), AI 생성. 삼각형을 줄이고 머리를 무지개로 물들였으며, 뼈대와 눈꺼풀과 입속과 장신구를 더했다(`ari_base.py`, `ari.py`) |
 | `fab/cat.glb`, `fab/one.glb`의 꼬리 | [Free cat](https://www.fab.com/listings/cd7afb1b-ae96-4c99-bd4f-9f9af1528471) | LapaModels | CC BY, AI 생성 |
 | `fab/bird.glb` | [Yellow Canary](https://www.fab.com/listings/6f93aa0a-f450-440f-897a-9389d05c34d5) | Kilutica 3d | Fab 스탠다드 (Personal) |
 | `fab/one.glb`, `fab/two.glb`의 동작 9개 | [Universal Animation Library](https://opengameart.org/content/universal-animation-library), [2](https://opengameart.org/content/universal-animation-library-2) | Quaternius | CC0 |
