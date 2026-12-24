@@ -64,7 +64,7 @@ pub fn gate(rig: &mut Rig, half: Vec3, color: Vec3) {
     let lying = half.y < 0.6;
     if lying {
         rig.material = WOOD;
-        rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, half * 2.0 - Vec3::new(0.02, 0.0, 0.02), color.lerp(hex(0x8a5a34), 0.25));
+        rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, half * 2.0 - Vec3::new(0.02, 0.0, 0.02), color.lerp(hex(0x8a5a34), 0.45));
         rig.material = PLAIN;
         let walls = faces(half);
         walls[..4].iter().for_each(|&f| strap(rig, f));
@@ -168,14 +168,16 @@ pub fn sprout(rig: &mut Rig, half: Vec3, high: f32) {
     }
 }
 
-/// 바람으로 걷어 내는 먹구름. 칸마다 하나씩 놓아 빈틈이 없다.
+/// 바람으로 걷어 내는 먹구름. 두꺼운 문에서도 덩이가 속에 묻히지 않게 앞뒤 겉면에 붙인다.
 pub fn storm(rig: &mut Rig, [wide, tall, thick]: [f32; 3]) {
     rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, Vec3::new(wide, tall, thick * 0.6), hex(0x3a4048));
-    for (n, (at, size)) in cells([wide, tall], [1.3, 1.0]).enumerate() {
-        // 줄이 맞으면 벽돌처럼 보이므로 자리와 기울기와 크기를 흩뜨린다.
-        let luck = |salt| random(n as u32 + salt) - 0.5;
-        let turn = Quat::from_rotation_y(luck(0) * 0.8) * Quat::from_rotation_z(luck(20) * 0.9);
-        let at = at + Vec3::new(luck(50) * 0.5, luck(70) * 0.45, luck(90) * thick * 0.6);
-        rig.turned(Thunderhead, at, turn, size * (0.95 + luck(130) * 0.4), hex([0x8a94a0, 0xa2abb4, 0xbcc4ca][n % 3]));
+    for (side, face) in [-1.0, 1.0].into_iter().enumerate() {
+        for (n, (at, size)) in cells([wide - 1.0, tall - 0.4], [1.6, 1.1]).enumerate() {
+            // 줄이 맞으면 벽돌처럼 보이므로 자리와 기울기와 크기를 흩뜨린다.
+            let luck = |salt| random((n + side * 60) as u32 + salt) - 0.5;
+            let turn = Quat::from_rotation_y(luck(0) * 0.8) * Quat::from_rotation_z(luck(20) * 0.9);
+            let at = at + Vec3::new(luck(150) * 0.5, luck(170) * 0.45, face * (thick * 0.3 + 0.12 + luck(190) * 0.2));
+            rig.turned(Thunderhead, at, turn, size * Vec3::new(1.5, 1.2, 1.0) * (1.0 + luck(230) * 0.4), hex([0x8c96a2, 0x99a3ae, 0xa6b0b8][n % 3]));
+        }
     }
 }

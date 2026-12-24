@@ -311,9 +311,9 @@ impl Near {
         self.free(foot, out, wide, span, head, |_| true)
     }
 
-    /// 기둥이 설 수 있는 높이들. 벽을 따라 길게 이어진 관은 기둥에 걸쳐도 된다.
+    /// 기둥이 설 수 있는 높이들. 벽을 따라 이어진 관은 기둥에 걸쳐도 되고, 관의 한 토막은 3m다.
     fn runs(&self, foot: Vec3, out: Vec3, span: [f32; 2]) -> Vec<[f32; 2]> {
-        let mut runs = self.free(foot, out, 0.7, span, 0.0, |b| b.high.y - b.low.y > 1.0 || (b.high - b.low).max_element() < 6.0);
+        let mut runs = self.free(foot, out, 0.7, span, 0.0, |b| b.high.y - b.low.y > 1.0 || (b.high - b.low).max_element() < 2.9);
         // 짧은 것은 기둥이 아니라 벽 앞에 놓은 석등으로, 바닥에도 벽머리에도 닿지 않는 것은 새집으로 보인다.
         runs.retain(|g| g[1] - g[0] > if g[1] == span[1] { 5.9 } else if self.stands(foot.with_y(g[0]), out) { 8.0 } else { f32::INFINITY });
         runs

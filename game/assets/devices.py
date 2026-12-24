@@ -26,7 +26,7 @@ STEEL = (0x59626E, 0x4E5763)
 OAK = (0x6E4A2C, 0x7B5432, 0x624026)
 PALE = (0x9FB581, 0x95AB78, 0xA8BD8B)
 WHITE = (0xD6D6D6, 0xC6C6C6, 0xE2E2E2)
-ICE = (0x5CBBD6, 0x4AA6CC, 0xA6E4EE, 0x2F7FB0)
+ICE = (0x5CA6BE, 0x4C97B6, 0x92CBD8, 0x357BA0)
 RED = (0xD9303C,)
 FLAT = (-90, 0, 0)
 
@@ -239,7 +239,7 @@ def ice_tile(m, whole=False, crest=False):
             points = [(*(middle + (p - middle) * k + lean * (k < 0.9)), z * face) for k, z in levels for p in cell]
             faces = [(o + i, o + (i + 1) % n, o + n + (i + 1) % n, o + n + i) for o in (0, n) for i in range(n)] + [tuple(range(2 * n, 3 * n))]
             tone = ICE[random.randrange(4)]
-            m.add(bent(points, faces if face > 0 else [f[::-1] for f in faces]), (tone, tone, ICE[3], ICE[2]), shade=random.uniform(0.6, 1.05), loose=True)
+            m.add(bent(points, faces if face > 0 else [f[::-1] for f in faces]), (tone, tone, ICE[3], ICE[2]), shade=random.uniform(0.74, 1.0), loose=True)
 
 
 # ---- 수차, 숨은 문, 잎 발판
@@ -513,12 +513,12 @@ def crate_enamel(m):
 
 
 def thunderhead(m):
-    """바람으로 걷는 먹구름 한 덩이. 밑은 비를 머금어 어둡고 위는 희끗하다."""
+    """바람으로 걷는 먹구름 한 덩이. 밑은 비를 머금어 어둡고 위는 희끗하다. 틈에 그늘을 구우면 자갈로 보인다."""
     for x, y, z, r in [(0, 0, 0, 0.46), (0.46, -0.10, 0.04, 0.36), (-0.48, -0.06, 0.02, 0.38), (0.22, 0.34, 0.02, 0.34), (-0.24, 0.30, 0.06, 0.32),
                        (0.16, -0.32, 0.12, 0.30), (-0.26, -0.34, 0.08, 0.30), (0.74, 0.10, 0.0, 0.22), (-0.78, 0.12, 0.0, 0.22), (0.04, 0.10, 0.30, 0.28)]:
         bm = bmesh.new()
-        bmesh.ops.create_icosphere(bm, subdivisions=2, radius=r)
-        m.add(bm, (0xC2C8D0,), (x, y, z), size=(1.12, 0.92, 0.9), shade=0.62 + 0.5 * (y + 0.4))
+        bmesh.ops.create_icosphere(bm, subdivisions=2, radius=r * 1.12)
+        m.add(bm, (0xC2C8D0,), (x, y, z), size=(1.12, 0.92, 0.9), shade=0.86 + 0.3 * y)
 
 
 OPEN = {"wall": False, "deep": 0.3}
@@ -532,5 +532,5 @@ export([
     ("SongBell", song_bell, OPEN), ("BellEnamel", bell_enamel, OPEN), ("Armillary", armillary, OPEN), ("Debris", debris, OPEN),
     ("CageLamp", cage_lamp, OPEN), ("LampGlass", lamp_glass, {"glow": True}), ("WellBucket", well_bucket, OPEN), ("CordRope", cord_rope, OPEN), ("CordChain", cord_chain, OPEN),
     ("HookRing", hook_ring, OPEN), ("RailTrack", rail_track, OPEN), ("RailStop", rail_stop, OPEN), ("RailRod", rail_rod, OPEN),
-    ("ThornClump", thorn_clump, OPEN), ("IronCrate", iron_crate, OPEN), ("CrateEnamel", crate_enamel, OPEN), ("Thunderhead", thunderhead, OPEN),
+    ("ThornClump", thorn_clump, OPEN), ("IronCrate", iron_crate, OPEN), ("CrateEnamel", crate_enamel, OPEN), ("Thunderhead", thunderhead, {"glow": True}),
 ])
