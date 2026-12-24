@@ -354,8 +354,7 @@ mod tests {
     /// 귀돌은 드러난 모서리에만 쌓고, 벽과 벽이 맞닿은 자리에는 쌓지 않는다.
     #[test]
     fn quoins_stand_only_on_free_corners() {
-        let any = Level::of(Place::Heart).blocks[0].clone();
-        let walls = [3.0, 9.0].map(|z| Block { center: Vec3::new(0.0, 4.0, z), half: Vec3::new(0.5, 4.0, 3.0), rot: Quat::IDENTITY, look: Look::Prop, ..any.clone() });
+        let walls = [3.0, 9.0].map(|z| Block { center: Vec3::new(0.0, 4.0, z), half: Vec3::new(0.5, 4.0, 3.0), rot: Quat::IDENTITY, look: Look::Prop });
         let blocks: Vec<&Block> = walls.iter().collect();
         let mut out = vec![];
         quoins(&mut out, &blocks, Vec3::ONE);

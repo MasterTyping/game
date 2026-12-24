@@ -375,7 +375,7 @@ fn shaft(l: &mut Level) {
     }
     l.floor_mut().camps.extend([v(13.0, 0.0, 2.0), v(63.5, 12.0, 2.0), v(13.0, 24.0, 2.0), v(63.5, 36.0, 2.0), v(20.0, 48.0, 2.0)]);
     // 땅과 첫 층과 꼭대기는 등 뒤에서 달리고, 갱을 차고 오르고 고리로 나는 가운데는 옆에서 자른 단면으로 본다.
-    l.lower(v(1.9, 30.0, 0.0), 12.0);
+    l.lower(v(1.9, 30.0, 0.0), HEDGE);
     l.zone(v(10.0, 47.5, north), v(77.0, SKY, south), View::along(&[v(0.0, 0.0, 0.0), v(60.0, 0.0, 0.0), v(60.0, 0.0, -4.0)]));
     l.zone(v(12.0, 7.5, north), v(63.0, 23.0, south), View::behind(Vec3::NEG_X));
     l.zone(v(-1.0, -20.0, north), v(62.0, 7.5, south), View::behind(Vec3::X));
