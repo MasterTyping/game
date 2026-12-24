@@ -1186,6 +1186,7 @@ impl World {
         self.step_whale();
         self.step_stage();
         self.step_drum();
+        self.step_wheel();
         // 구르거나 떠 있거나 사람과 겹친 공은 위에서만 단단하다.
         for e in &self.level.enemies {
             let Some(ball) = &e.ball else { continue };

@@ -347,7 +347,7 @@ mod tests {
         };
         for (path, value) in [
             ("/stamp", 1.into()),
-            ("/camp", 50.into()),
+            ("/camp", 500.into()),
             ("/lit", vec![true].into()),
             ("/opened", vec![0].into()),
             ("/opened", vec![9999].into()),

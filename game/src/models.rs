@@ -17,7 +17,7 @@ use crate::critters::Critters;
 use crate::forms::{Body, Form};
 use crate::puppet::{Puppet, Stage, Troupe};
 use crate::outside;
-use crate::render::{BOARD, BUBBLE, CRYSTAL, ENERGY, GLOW, GRASS, Instance, LUCENT, PILLAR, PLAIN, RUNE, SKY, Sky, SPRITE, STONE, TERRAIN, WOOD};
+use crate::render::{BOARD, BUBBLE, CLIFF, CRYSTAL, ENERGY, GLOW, GRASS, Instance, LUCENT, PILLAR, PLAIN, RUNE, SKY, Sky, SPRITE, STONE, TERRAIN, WOOD};
 use crate::shapes::Shape::{self, *};
 
 pub(crate) const WHITE: u32 = 0xfff8ea;
@@ -1045,7 +1045,10 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
     }
 
     match floor.place {
-        Place::Garden => garden::hill::scene(out, world, time),
+        Place::Garden => {
+            garden::hill::scene(out, world, time);
+            garden::meadow::scene(out, world);
+        }
         Place::Clock => {
             clock::face::scene(out, world, time);
             clock::sway::scene(out, floor, &world.level, time);

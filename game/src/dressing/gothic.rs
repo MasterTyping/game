@@ -374,11 +374,15 @@ pub(super) fn dress(out: &mut Vec<Instance>, spots: &Spots, place: Place) {
             r if r < 0.72 => &[Loops, Pennon],
             _ => &[Pennon, Sconce],
         };
-        // 놓인 것이 벽의 폭을 넘지 않는지. 벽의 자리는 양옆 0.9m까지 비어 있다.
-        let wall = |half: f32, tall: f32| half <= 0.9 || [-1.0, 1.0].iter().all(|side| spots.walls.iter().any(|o| o.out == s.out && (o.at - s.at - s.turn() * Vec3::X * side * 2.0).with_y(0.0).length() < 0.3 && o.at.y < s.at.y + 0.1 && o.at.y + o.high > s.at.y + tall));
+        // 놓을 것의 폭만큼 비어 있는 높이. 벽의 자리는 양옆 0.9m까지 비어 있어, 넓은 것은 옆자리도 본다.
+        let beside = |side: f32| {
+            let next = |o: &&Spot| o.out == s.out && (o.at - s.at - s.turn() * Vec3::X * side * 2.0).with_y(0.0).length() < 0.3 && o.at.y < s.at.y + 0.1;
+            spots.walls.iter().filter(next).map(|o| o.at.y + o.high - s.at.y).fold(0.0, f32::max)
+        };
+        let free = |half: f32| if half <= 0.9 { s.high } else { s.high.min(beside(-1.0)).min(beside(1.0)) };
         for &shape in order {
-            let [from, to] = reach(shape as u32).expect("건축 모형이다");
-            let end = if wall(to.x, (to.y - from.y) * 0.8) { piece(out, style, shape, s.at, s.turn(), [s.at.y + 0.1, s.at.y + s.high.min(if shape == Sconce { 1.6 } else { 9.0 })], n) } else { None };
+            let [_, to] = reach(shape as u32).expect("건축 모형이다");
+            let end = piece(out, style, shape, s.at, s.turn(), [s.at.y + 0.1, s.at.y + free(to.x).min(if shape == Sconce { 1.6 } else { 9.0 })], n);
             if let Some(end) = end {
                 // 높은 창의 바로 위 칸도 비운다.
                 marks.extend([s.at, s.at.with_y(end)]);

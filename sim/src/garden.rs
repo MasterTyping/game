@@ -14,11 +14,12 @@ use crate::{DT, Input, World};
 
 pub mod hill;
 mod maze;
-mod meadow;
+pub mod meadow;
 mod mill;
 mod tree;
 pub mod wall;
-mod yard;
+pub mod wheel;
+pub mod yard;
 
 // 방마다 스무 개씩 쓰는 스위치 번호. 첫 번호는 방을 끝내면 켜진다.
 pub(crate) const TREE: usize = 20;
@@ -655,6 +656,7 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use glam::Vec2;
     use crate::castle::Floor;
     use crate::level::{Block, Look};
     use crate::rpg::{BOULDER, Element, FAN, FLAME, GUST, HOPPER, STAR, Ware};
@@ -841,6 +843,51 @@ mod tests {
         }
     }
 
+    /// 떨어지지 않고 `way`의 자리를 차례로 밟는다. 넓은 틈에서는 있는 능력으로 두 번 뛴다.
+    fn walk_way(w: &mut World, i: usize, at: f32, way: &[[f32; 3]]) {
+        let mut step = 0;
+        let falls = w.falls;
+        for t in 0..60 * 40 {
+            let p = w.players[i].as_ref().unwrap();
+            let bot = Bot::new(w, i, p);
+            let [x, y, z] = way[step];
+            if (p.pos - Vec3::new(at + x, p.pos.y, z)).length() < 1.0 && p.ground.is_some() {
+                step += 1;
+                if step == way.len() {
+                    return;
+                }
+            }
+            assert!(t < 60 * 40 - 1 && w.falls == falls, "{i} {:?} {}", way[step], p.pos - Vec3::X * at);
+            let mut inputs = [Input::default(); 2];
+            inputs[i] = if w.can(Skill::DoubleJump) { tree::spring(&bot, Vec3::new(at + x, y, z), Vec2::splat(4.0)) } else { bot.go(at + x, y, z) };
+            w.step(inputs);
+        }
+    }
+
+    /// 풀밭의 북쪽 길은 언덕에서 나무 꼭대기를 지나 이랑의 끝에서 큰길과 만난다.
+    #[test]
+    fn north_way_of_the_meadow_meets_the_main_way_again() {
+        let at = SPANS[2][0] + wheel::WIDE;
+        let hills = meadow::HILLS.map(|[west, _, north, south, top]| [west + 2.0, top, (north + south) / 2.0]);
+        let way: Vec<_> = hills.into_iter().chain(meadow::CROWNS).chain([[204.0, 5.2, -9.0]]).collect();
+        for i in 0..2 {
+            let mut w = yard(i, &[], &[Skill::DoubleJump]);
+            put(&mut w, i, at + 46.0, 0.5, -24.0);
+            walk_way(&mut w, i, at, &way);
+        }
+    }
+
+    /// 앞마당의 꽃 언덕은 처음부터 걸어서 오른다.
+    #[test]
+    fn mounds_of_the_yard_are_climbed_without_skills() {
+        let way = yard::MOUNDS.map(|[west, east, north, south, top]| [(west + east) / 2.0, top, (north + south) / 2.0]);
+        for i in 0..2 {
+            let mut w = yard(i, &[], &[]);
+            put(&mut w, i, 16.0, 0.5, 17.0);
+            walk_way(&mut w, i, 0.0, &way);
+        }
+    }
+
     /// 성벽의 옆길은 능력 없이도 끝까지 걷고, 큰길로 다시 만난다. 떨어지면 바람 그물이 금방 돌려보낸다.
     #[test]
     fn side_ways_of_the_wall_meet_the_main_way_again() {
@@ -853,23 +900,7 @@ mod tests {
             for (from, way) in [([10.0, 0.0], &high), ([393.0, 24.0], &last), ([20.0, 0.0], &low)] {
                 let mut w = yard(i, &[], &[]);
                 put(&mut w, i, at + from[0], from[1] + 0.5, -2.0);
-                let mut step = 0;
-                for t in 0..60 * 40 {
-                    let p = w.players[i].as_ref().unwrap();
-                    let bot = Bot::new(&w, i, p);
-                    let [x, y, z] = way[step];
-                    if (p.pos - Vec3::new(at + x, p.pos.y, z)).length() < 1.0 && p.ground.is_some() {
-                        step += 1;
-                        if step == way.len() {
-                            break;
-                        }
-                    }
-                    assert!(t < 60 * 40 - 1 && w.falls == 0, "{i} {:?} {}", way[step], p.pos - Vec3::X * at);
-                    let mut inputs = [Input::default(); 2];
-                    inputs[i] = bot.go(at + x, y, z);
-                    w.step(inputs);
-                }
-                assert_eq!(step, way.len());
+                walk_way(&mut w, i, at, way);
             }
         }
     }
