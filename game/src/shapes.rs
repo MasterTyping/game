@@ -81,6 +81,9 @@ pub enum Shape {
     ThiefArmor,
     /// 꼬마 구름
     Cloud,
+    /// 아리 공주와, 보스들에게서 되찾아 걸친 것. 뼈대를 함께 쓴다.
+    Ari,
+    AriArms,
     /// 기본 적. 발밑이 -0.6이고, 저마다의 뼈대를 따른다. 정원, 태엽 탑, 수정 온실, 심장의 차례로 넷씩이다.
     Nature,
     FreshWater,
@@ -119,9 +122,6 @@ pub enum Shape {
     Bloom,
     /// 모리. 바닥이 -1.22다.
     Mole,
-    /// 아리 공주. 원점은 바닥이고 키는 1.6이다. 팔은 오른쪽이고 어깨가 원점이다.
-    Princess,
-    PrincessArm,
     // 방을 채우는 소품. 원점은 바닥에 닿는 점이고 +z가 앞이다. 늘어뜨리는 것은 매달린 점이 원점이다.
     // 정원과 안뜰
     OakTree,
@@ -219,19 +219,22 @@ const PROPS: [(Shape, &str); 10] = [
     (Shape::Guidepost, "Guidepost"),
     (Shape::Portal, "Portal"),
 ];
-const ACTORS: [(Shape, &str, &[u8]); 6] = [
+const ACTORS: [(Shape, &str, &[u8]); 8] = [
     (Shape::Palang, "Palang", PALANG),
     (Shape::Toad, "Toad", TOAD),
     (Shape::Queen, "Queen", QUEEN),
     (Shape::Thief, "Thief", THIEF),
     (Shape::ThiefArmor, "ThiefArmor", THIEF),
     (Shape::Cloud, "Cloud", CLOUD),
+    (Shape::Ari, "Ari", ARI),
+    (Shape::AriArms, "AriArms", ARI),
 ];
 pub const PALANG: &[u8] = include_bytes!("../assets/palang.glb");
 pub const TOAD: &[u8] = include_bytes!("../assets/toad.glb");
 pub const QUEEN: &[u8] = include_bytes!("../assets/queen.glb");
 pub const THIEF: &[u8] = include_bytes!("../assets/thief.glb");
 pub const CLOUD: &[u8] = include_bytes!("../assets/cloud.glb");
+pub const ARI: &[u8] = include_bytes!("../assets/ari.glb");
 /// 기본 적의 모형과 뼈대. 층마다 GLB 하나고, 차례는 `critters::Species`와 같다.
 pub const CRITTERS: [(&[u8], [(Shape, &str); 4]); 4] = [
     (include_bytes!("../assets/critters/garden.glb"), [(Shape::Nature, "Nature"), (Shape::FreshWater, "FreshWater"), (Shape::Electricity, "Electricity"), (Shape::Energy, "Energy")]),
@@ -239,7 +242,7 @@ pub const CRITTERS: [(&[u8], [(Shape, &str); 4]); 4] = [
     (include_bytes!("../assets/critters/crystal.glb"), [(Shape::SeaWater, "SeaWater"), (Shape::Sand, "Sand"), (Shape::Ice, "Ice"), (Shape::Mineral, "Mineral")]),
     (include_bytes!("../assets/critters/heart.glb"), [(Shape::Air, "Air"), (Shape::Earth, "Earth"), (Shape::Storm, "Storm"), (Shape::Fog, "Fog")]),
 ];
-const BOSSES: [(Shape, &str); 16] = [
+const BOSSES: [(Shape, &str); 14] = [
     (Shape::Pinwheel, "Pinwheel"),
     (Shape::WindKey, "WindKey"),
     (Shape::Petal, "Petal"),
@@ -254,8 +257,6 @@ const BOSSES: [(Shape, &str); 16] = [
     (Shape::Watermelon, "Watermelon"),
     (Shape::Bloom, "Bloom"),
     (Shape::Mole, "Mole"),
-    (Shape::Princess, "Princess"),
-    (Shape::PrincessArm, "PrincessArm"),
 ];
 
 /// 층 하나의 소품 파일과, 그 안의 모형 열여섯.

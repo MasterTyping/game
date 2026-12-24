@@ -260,16 +260,30 @@ const BLINKING: &[Track] = &[
     Dial(MOUTH, &[k(SWAP, 0.0, 0.0, 0.0), k(SWAP + 8.0, 0.6, 0.0, 0.0), k(SLASH - 12.0, 0.1, 0.0, 0.0), k(SLASH, 1.0, 0.0, 0.0), k(FLIT, 0.0, 0.0, 0.0)]),
 ];
 
-/// `BLINK`에서 몸이 보이는 정도와 몸을 덮은 유리막의 정도. 옮겨 가는 틱에는 보이지 않는다.
-fn fading(b: &Boss) -> (f32, f32) {
+/// 사라졌다 나타나는 동작 `blink`에서 몸이 보이는 정도와 몸을 덮은 유리막의 정도. 옮겨 가는 틱에는 보이지 않는다.
+fn fading(b: &Boss, blink: u32) -> (f32, f32) {
     let t = (b.ticks % act::FLIT) as f32;
-    if b.act != act::BLINK || b.dazed > 0 || b.hp <= 0.0 {
+    if b.act != blink || b.dazed > 0 || b.hp <= 0.0 {
         (1.0, 0.0)
     } else if t < SWAP {
         (1.0 - ramp(t, 18.0, SWAP - 2.0), ramp(t, 8.0, 18.0))
     } else {
         (ramp(t, SWAP, SWAP + 9.0), 1.0 - ramp(t, SWAP + 9.0, SWAP + 17.0))
     }
+}
+
+/// `first`부터 그린 몸을 `fading`만큼 유리막으로 덮는다. 막이 살갗 밖으로 배어 나와 몸을 다 덮으면, 얼굴과 부품까지 비치는 허깨비만 남아 옅어진다.
+pub(crate) fn glaze(s: &mut Stage, b: &Boss, blink: u32, first: usize, at: Vec3) -> f32 {
+    let (solid, film) = fading(b, blink);
+    if film > 0.0 {
+        let swell = Mat4::from_translation(at) * Mat4::from_scale(Vec3::splat(0.99 + 0.04 * film)) * Mat4::from_translation(-at);
+        let glass: Vec<_> = s.out[first..].iter().map(|part| Instance { model: swell * part.model, color: part.color.truncate().extend(part.color.w * film * solid), material: BUBBLE, ..*part }).collect();
+        if solid < 1.0 {
+            s.out.truncate(first);
+        }
+        s.out.extend(glass);
+    }
+    solid
 }
 
 /// 엎드려 망토를 연처럼 펼친 자세.
@@ -374,7 +388,7 @@ fn hang(h: &mut Hands) {
 }
 
 /// 0에서 1로 `from`부터 `to`까지 부드럽게 오른다.
-fn ramp(t: f32, from: f32, to: f32) -> f32 {
+pub(crate) fn ramp(t: f32, from: f32, to: f32) -> f32 {
     let x = ((t - from) / (to - from)).clamp(0.0, 1.0);
     x * x * (3.0 - 2.0 * x)
 }
@@ -733,16 +747,7 @@ pub fn draw(s: &mut Stage, b: &Boss, look: &Look, time: f32) {
             rig.turned(Rock, spot, Quat::from_rotation_y(time * 6.0 + i as f32), Vec3::splat(0.36 * grow), stolen(i + 1));
         }
     }
-    // 유리막이 살갗 밖으로 배어 나와 몸을 다 덮으면, 얼굴과 부품까지 비치는 허깨비만 남아 옅어진다.
-    let (solid, film) = fading(b);
-    if film > 0.0 {
-        let swell = Mat4::from_translation(at) * Mat4::from_scale(Vec3::splat(0.99 + 0.04 * film)) * Mat4::from_translation(-at);
-        let glass: Vec<_> = s.out[first..].iter().map(|part| Instance { model: swell * part.model, color: part.color.truncate().extend(part.color.w * film * solid), material: BUBBLE, ..*part }).collect();
-        if solid < 1.0 {
-            s.out.truncate(first);
-        }
-        s.out.extend(glass);
-    }
+    let solid = glaze(s, b, act::BLINK, first, at);
     let bare = s.out.len();
     let changing = b.act % 10 == act::CHANGE && alive;
     aura(s, b, at, if changing { 1.0 } else { swirl.clamp(0.0, 1.0) }, time);
@@ -908,6 +913,9 @@ pub fn cloud(b: &Boss, m: &Moves, h: &mut Hands) {
         h.turn("Head", 0.0, 0.0, (c * 2.0 - 0.7).sin() * 7.0);
         h.turn("Body", 0.0, 0.0, (c * 2.0).sin() * 5.0);
         if m.talk {
+            if m.guest {
+                (h.pose.dials[GLAD], h.pose.dials[BROW], h.pose.dials[TEARS]) = (0.0, -0.8, 0.3);
+            }
             // 배 앞에서 손을 꼼지락거리며 털어놓는다.
             h.turn("Arm*", 0.0, 58.0 + (c * 3.0).sin() * 4.0, -24.0);
             h.turn("Fore*", 0.0, 46.0 + (c * 6.0).sin() * 10.0, 0.0);
@@ -1171,7 +1179,8 @@ pub fn draw_cloud(s: &mut Stage, b: &Boss, look: &Look, time: f32) {
             rig.part(Rock, [side, 2.6 - side.abs() * 0.4, -0.2], [grow; 3], 0x6fd0f0);
         }
     }
-    if happy {
+    // 놀러 온 친구에게는 싸울 때의 기운이 없다.
+    if happy || b.max <= 0.0 {
         return;
     }
     if b.act == act::PAIR && b.dazed == 0 && b.ticks > 60 {

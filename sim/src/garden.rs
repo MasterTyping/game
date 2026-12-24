@@ -401,7 +401,7 @@ pub fn aimed(b: &Boss) -> bool {
 }
 
 /// 무대에서 벌어지는 동작. 몸으로도 하고 겹쳐서도 한다. 끝났으면 `true`.
-fn stage(a: &mut Arena, act: u32, t: u32, level: u32) -> bool {
+pub(crate) fn stage(a: &mut Arena, act: u32, t: u32, level: u32) -> bool {
     if act == act::SEEDS {
         // 사람마다 돌아가며 노린다. 마지막 씨앗이 건초가 된다.
         let (n, count) = (t / 22, level * 2 + 1);
@@ -424,7 +424,7 @@ fn stage(a: &mut Arena, act: u32, t: u32, level: u32) -> bool {
 }
 
 /// 팔랑이 비틀거리는 동안에도 이어지는 것. 떨어진 건초를 남기고, 회오리를 곧게 보내다 벽 앞에서 돌려세운다.
-fn linger(a: &mut Arena) {
+pub(crate) fn linger(a: &mut Arena) {
     a.land(PropKind::Bale, 2, 720);
     let (west, east) = (a.west + 1.5, a.east - 1.5);
     for h in a.hazards.iter_mut().filter(|h| h.kind == HazardKind::Twister && h.ticks >= h.wait) {

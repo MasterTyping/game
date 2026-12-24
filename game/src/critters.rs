@@ -55,7 +55,7 @@ pub fn pick(place: Place, kind: EnemyKind, nth: usize) -> Species {
         Place::Hub | Place::Garden | Place::Rooms | Place::Shop => 0,
         Place::Clock => 1,
         Place::Crystal => 2,
-        Place::Heart => 3,
+        Place::Heart | Place::Throne => 3,
     };
     ALL[floor * 4 + usize::from(kind == EnemyKind::Spiky) * 2 + nth % 2]
 }

@@ -320,7 +320,7 @@ fn scale(out: &mut [Instance], at: Vec3, size: f32) {
 }
 
 /// 보스가 만든 물건.
-pub fn prop(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32) {
+pub fn prop(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32, middle: f32) {
     let start = out.len();
     let ticks = p.ticks as f32;
     // 솟아나고, 저절로 사라지기 전에 줄어든다.
@@ -356,7 +356,7 @@ pub fn prop(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32) {
             let stopped = p.down > 0;
             // 멈추면 고개를 숙이고, 다시 켜질 때가 가까우면 떨린다.
             let shake = if (1..60).contains(&p.down) { (time * 30.0).sin() * 0.05 } else { 0.0 };
-            let lean = Quat::from_rotation_y(if p.pos.x > 163.0 { -0.45 } else { 0.45 }) * Quat::from_rotation_z(shake) * Quat::from_rotation_x(if stopped { 0.35 } else { 0.0 });
+            let lean = Quat::from_rotation_y(if p.pos.x > middle { -0.45 } else { 0.45 }) * Quat::from_rotation_z(shake) * Quat::from_rotation_x(if stopped { 0.35 } else { 0.0 });
             let mut rig = Rig::new(out, foot, lean);
             // 켜져 있으면 보스를 도는 고리와 같은 빛깔로 빛난다.
             rig.material = if stopped { PLAIN } else { GLOW };

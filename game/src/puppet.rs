@@ -10,7 +10,7 @@ use sim::castle::Place;
 use crate::models::{Rig, glare};
 use crate::render::{GLOW, Instance, PLAIN};
 use crate::shapes::{self, Shape};
-use crate::{palang, queen, thief, toad};
+use crate::{ari, palang, queen, thief, toad};
 
 /// 모형의 원점에서 잰 관절. 모든 관절의 축은 모형의 축과 같아서, 회전을 모형의 x, y, z로 적으면 된다.
 pub struct Bones {
@@ -191,6 +191,11 @@ impl Hands<'_> {
         }
     }
 
+    /// 지금까지 앞뒤로 돈 각도(도). +면 늘어진 뼈의 끝이 앞에 있다.
+    pub fn pitch(&self, name: &str) -> f32 {
+        self.pose.bones[self.bones.find(name)].turn.to_euler(EulerRot::XYZ).0.to_degrees()
+    }
+
     pub fn shift(&mut self, name: &str, x: f32, y: f32, z: f32) {
         for (i, mirror) in self.each(name) {
             self.pose.bones[i].shift += Vec3::new(if mirror { -x } else { x }, y, z);
@@ -260,9 +265,10 @@ pub enum Role {
     Queen,
     Thief,
     Cloud,
+    Ari,
 }
 
-const ROLES: [Role; 5] = [Role::Palang, Role::Toad, Role::Queen, Role::Thief, Role::Cloud];
+const ROLES: [Role; 6] = [Role::Palang, Role::Toad, Role::Queen, Role::Thief, Role::Cloud, Role::Ari];
 
 impl Role {
     pub fn of(b: &Boss) -> Self {
@@ -270,6 +276,7 @@ impl Role {
             Place::Garden => Role::Palang,
             Place::Clock => Role::Toad,
             Place::Crystal => Role::Queen,
+            Place::Throne => Role::Ari,
             // 두건이 벗겨지면 꼬마 구름이다.
             _ if b.act >= 20 => Role::Cloud,
             _ => Role::Thief,
@@ -283,6 +290,7 @@ impl Role {
             Role::Queen => shapes::QUEEN,
             Role::Thief => shapes::THIEF,
             Role::Cloud => shapes::CLOUD,
+            Role::Ari => shapes::ARI,
         }
     }
 
@@ -293,6 +301,7 @@ impl Role {
             Role::Queen => queen::SWAYS,
             Role::Thief => thief::SWAYS,
             Role::Cloud => thief::CLOUD_SWAYS,
+            Role::Ari => ari::SWAYS,
         }
     }
 
@@ -303,6 +312,7 @@ impl Role {
             Role::Queen => queen::pose(b, m, h),
             Role::Thief => thief::pose(b, m, h),
             Role::Cloud => thief::cloud(b, m, h),
+            Role::Ari => ari::pose(b, m, h),
         }
     }
 
@@ -313,6 +323,7 @@ impl Role {
             Role::Queen => queen::draw(s, b, look, time),
             Role::Thief => thief::draw(s, b, look, time),
             Role::Cloud => thief::draw_cloud(s, b, look, time),
+            Role::Ari => ari::draw(s, b, look, time),
         }
     }
 }
@@ -336,10 +347,10 @@ impl Troupe {
         (hands.pose, hands.rates)
     }
 
-    /// 규칙이 움직이지 않는 보스. 가짜 여왕과 안뜰에 놀러 온 친구들이다.
+    /// 규칙이 움직이지 않는 보스. 가짜 여왕과 안뜰에 놀러 온 친구들이다. 친구의 `awake`는 웃지 않고 털어놓는 중이라는 뜻이다.
     pub fn still(&self, s: &mut Stage, b: &Boss, at: Vec3, clock: f32) {
         let role = Role::of(b);
-        let mut m = Moves { clock, since: clock, guest: b.max <= 0.0, yaw: yaw(b.facing), ..Default::default() };
+        let mut m = Moves { clock, since: clock, guest: b.max <= 0.0, talk: b.max <= 0.0 && b.awake, yaw: yaw(b.facing), ..Default::default() };
         let (pose, rates) = self.strike(role, b, &m);
         m.spin = rates.map(|rate| rate * clock);
         let look = Look::new(self.of(role), &pose, m.spin, Mat4::from_rotation_translation(Quat::from_rotation_y(yaw(b.facing)), at));
@@ -386,7 +397,7 @@ impl<'a> Look<'a> {
 
     /// 뼈에 붙은 부품을 그린다. 자리는 기본 자세의 모형 좌표로 적는다.
     pub fn on(&self, s: &mut Stage, bone: &str, build: impl FnOnce(&mut Rig)) {
-        let pose = self.model * self.skin[self.bones.find(bone)];
+        let pose = self.frame(bone);
         let first = s.out.len();
         build(&mut Rig::new(s.out, Vec3::ZERO, Quat::IDENTITY));
         s.out[first..].iter_mut().for_each(|part| part.model = pose * part.model);
@@ -394,7 +405,12 @@ impl<'a> Look<'a> {
 
     /// 기본 자세에서 `at`이던 점이 지금 있는 무대의 자리.
     pub fn spot(&self, bone: &str, at: Vec3) -> Vec3 {
-        (self.model * self.skin[self.bones.find(bone)]).transform_point3(at)
+        self.frame(bone).transform_point3(at)
+    }
+
+    /// 기본 자세의 점을 뼈를 따라 무대로 옮기는 행렬.
+    pub fn frame(&self, bone: &str) -> Mat4 {
+        self.model * self.skin[self.bones.find(bone)]
     }
 }
 
@@ -608,12 +624,17 @@ mod tests {
         smooth(Place::Heart, 0..29);
     }
 
+    #[test]
+    fn ari_moves_smoothly() {
+        smooth(Place::Throne, 0..13);
+    }
+
     /// 정점의 뼈 번호가 뼈대 안에 있고 비율의 합이 1이다.
     #[test]
     fn skins_follow_the_bones() {
         let Meshes { vertices, ranges, .. } = build();
         let troupe = Troupe::load();
-        for (role, shape) in [(Role::Palang, Shape::Palang), (Role::Toad, Shape::Toad), (Role::Queen, Shape::Queen), (Role::Thief, Shape::Thief), (Role::Thief, Shape::ThiefArmor), (Role::Cloud, Shape::Cloud)] {
+        for (role, shape) in [(Role::Palang, Shape::Palang), (Role::Toad, Shape::Toad), (Role::Queen, Shape::Queen), (Role::Thief, Shape::Thief), (Role::Thief, Shape::ThiefArmor), (Role::Cloud, Shape::Cloud), (Role::Ari, Shape::Ari), (Role::Ari, Shape::AriArms)] {
             let count = troupe.of(role).names.len();
             for vertex in &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize] {
                 assert!(vertex.joints.iter().all(|&j| usize::from(j) < count), "{shape:?}");

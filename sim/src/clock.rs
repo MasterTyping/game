@@ -28,7 +28,7 @@ pub(crate) const ENTER: &[Line] = &[
 pub(crate) const BOSS: &[Line] = &[
     shout(CLOCK, "약속보다 삼 초 늦었군."),
     say(Speaker::One, "약속한 적 없는데."),
-    say(CLOCK, "야간 당직은 변명을 듣지 않는다. 화로의 불을 삼켜서 힘은 남아돌지. 바람만 불지 마라."),
+    say(CLOCK, "당직표에는 적혀 있다. 화로의 불을 삼켜서 힘은 남아돌지. 바람만 불지 마라."),
     say(Speaker::Two, "방금 자기 약점을 말한 거지?"),
     cry(CLOCK, "...못 들은 걸로 해라."),
     say(Speaker::One, "등에 태엽도 달렸어. 다 풀려서 어지러워할 때를 노리자."),
@@ -40,7 +40,9 @@ pub(crate) const WON: &[Line] = &[
     smile(Speaker::One, "따뜻해. 불의 대롱이면 막힌 쇠문도 녹이겠어."),
     say(Speaker::Princess, "들려요? 저는 성 꼭대기에 있어요. 가장 큰 유리구슬 안이에요."),
     say(Speaker::Two, "들려요! 다친 데는 없어요?"),
-    smile(Speaker::Princess, "저는 괜찮아요. 여기까지 발소리가 들리거든요. 요즘은 그 소리를 세고 있어요."),
+    smile(Speaker::Princess, "저는 괜찮아요. 새 옷, 잘 어울리네요."),
+    say(Speaker::One, "거기서 보여요?"),
+    say(Speaker::Princess, "...발소리가 달라졌거든요. 여기까지 들려요. 요즘은 그 소리를 세고 있어요."),
     say(Speaker::One, "금방 갈게요. 조금만 더 세고 있어요."),
 ];
 
@@ -333,7 +335,7 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
 }
 
 /// 무대에서 벌어지는 동작을 한 틱 보낸다. 몸으로 하든 겹치든 같다. 끝났으면 `true`.
-fn perform(b: &Boss, a: &mut Arena, l: Layer) -> bool {
+pub(crate) fn perform(b: &Boss, a: &mut Arena, l: Layer) -> bool {
     let prey = a.nearest(b.pos);
     match l.act {
         act::BOMBS => {

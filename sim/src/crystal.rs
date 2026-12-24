@@ -35,13 +35,14 @@ pub(crate) const BOSS: &[Line] = &[
 pub(crate) const WON: &[Line] = &[
     cry(Queen(Place::Crystal), "내 왕관이... 어, 이상하다. 목이 안 아파."),
     say(One, "그 무거운 걸 매일 쓰고 있었어?"),
-    cry(Queen(Place::Crystal), "벗으면 아무도 안 볼 줄 알았지."),
+    cry(Queen(Place::Crystal), "선물 받은 거라서. ...벗으면 아무도 안 볼 줄 알았고."),
     say(One, "지금도 보고 있는데."),
     smile(Queen(Place::Crystal), "...물은 가져가. 물의 대롱을 씨앗에 불면 어디서든 발판이 자랄 거야."),
     smile(One, "물의 옷이다. 움직일 때마다 찰랑거려."),
     cry(Princess, "그 도둑 말인데요. 밤마다 혼자 울어요. 유리 너머로 다 들려요."),
     say(Two, "울어요? 원소를 다 훔쳐 간 쪽이요?"),
-    say(One, "만나서 직접 물어볼게요."),
+    say(Princess, "만나면 너무 다그치지는 말아 주세요."),
+    say(One, "우선 만나서 직접 물어볼게요."),
     shout(Shadow, "누가 운다고 그래! 꼭대기에는 오지 마."),
 ];
 
@@ -312,7 +313,7 @@ fn plant(a: &mut Arena, spots: &[Vec3]) {
 }
 
 /// 무대에서 벌이는 동작의 한 틱. 몸으로 해도, 다른 동작에 겹쳐도 같다. 끝났으면 `true`.
-fn cast(b: &Boss, a: &mut Arena, act: u32, level: u32, t: u32) -> bool {
+pub(crate) fn cast(b: &Boss, a: &mut Arena, act: u32, level: u32, t: u32) -> bool {
     let prey = a.nearest(b.pos);
     let n = level as usize - 1;
     let (wide, flip) = (a.east - a.west, b.beat.is_multiple_of(2));

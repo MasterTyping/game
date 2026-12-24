@@ -16,4 +16,4 @@
 ## 글꼴과 머그샷
 
 - `fonts/Hahmlet-Bold.ttf`: [Hahmlet](https://github.com/hyper-type/hahmlet), © 2020 The Hahmlet Project Authors, SIL OFL 1.1(`fonts/LICENSE.txt`). Google Fonts의 가변 글꼴에서 굵기 700만 뽑고, 글자 높이가 예전 글꼴과 같도록 줄의 위아래 높이를 0.85와 -0.255로 고쳤다.
-- `portraits/*.png`: 이 PC의 이미지 생성 모델로 그리고 표정과 원소 장식을 스크립트로 더했다. 모델은 WAI-NSFW-illustrious-SDXL v14, 화풍 견본은 h94의 IP-Adapter Plus(SDXL)로 넣었다. 견본은 사용자가 준 웹툰 그림 세 장이며 게임에는 들어 있지 않다. 모델의 이용 조건과 견본 그림의 권리는 확인하지 않았으므로 출시 전에 확인한다. `faces.py`는 예전 머그샷을 그리던 스크립트로, 이 폴더에 대고 실행하면 지금 그림을 덮어쓴다.
+- `portraits/*.png`: 이 PC의 이미지 생성 모델로 그리고 표정과 원소 장식을 스크립트로 더했다. 모델은 WAI-NSFW-illustrious-SDXL v14, 화풍 견본은 h94의 IP-Adapter Plus(SDXL)로 넣었다. 견본은 사용자가 준 웹툰 그림 세 장이며 게임에는 들어 있지 않다. 모델의 이용 조건과 견본 그림의 권리는 확인하지 않았으므로 출시 전에 확인한다. 공주의 무지개 머리와 아리 네 장의 장식은 `faces.py`가 git 기록의 예전 공주 그림에 더한다. 다른 사람은 예전 그림으로 덮어쓰므로 `princess`나 `ari`로 시작하는 이름을 골라 실행한다.

@@ -262,6 +262,15 @@ pub fn hub(out: &mut Vec<Instance>, level: &Level) {
         let long = if i % 3 == 0 { 1.2 } else { 0.7 };
         rig.turned(Box, DIAL + turn * Vec3::Y * 4.5 + Vec3::Z * 0.32, turn, Vec3::new(0.35, long, 0.1), hex(DARK));
     }
+    // 옥좌 문 뒤에는 본성의 벽이 없어 무지개를 건 기둥으로 자리를 알린다. 벽을 세우면 전망대의 화면을 가린다.
+    let gate = Vec3::new(62.4, 36.0, -25.2);
+    rig.material = STONE;
+    for x in [-2.85, 2.85] {
+        rig.turned(Box, gate + Vec3::new(x, 1.3, 0.0), Quat::IDENTITY, Vec3::new(1.2, 2.6, 0.8), hex(0xe6cda4));
+        rig.turned(Box, gate + Vec3::new(x, 2.6, 0.0), Quat::IDENTITY, Vec3::new(1.5, 0.3, 1.0), hex(0xd9b98c));
+    }
+    crate::throne::rainbow(rig.out, gate + Vec3::Y * 2.7, 2.3, 0.18);
+    rig.material = PLAIN;
     // 심장 문 위의 하트 창틀
     rig.turned(Cylinder, Vec3::new(74.0, 42.8, -25.3), front, Vec3::new(4.6, 0.3, 4.6), hex(GOLD));
 
@@ -289,7 +298,7 @@ pub fn hub(out: &mut Vec<Instance>, level: &Level) {
         let at = Vec3::new(21.5 + i as f32, 4.5, -6.9);
         rig.turned(Box, at, Quat::from_rotation_x(0.35), Vec3::new(1.0, 0.15, 2.4), hex(if i % 2 == 0 { 0xf0596a } else { WHITE }));
     }
-    for (shape, at, turn) in [(Suitcase, Vec3::new(27.6, 0.0, -7.0), 0.5), (Backpack, Vec3::new(30.8, 0.0, -6.8), 2.8), (Armchair, Vec3::new(64.4, 36.0, -24.4), 3.1), (Woodlog, Vec3::new(70.0, 0.0, 9.6), 0.0), (Telescope, Vec3::new(56.9, 36.0, -20.9), 0.4)] {
+    for (shape, at, turn) in [(Suitcase, Vec3::new(27.6, 0.0, -7.0), 0.5), (Backpack, Vec3::new(30.8, 0.0, -6.8), 2.8), (Armchair, Vec3::new(70.4, 36.0, -24.4), 3.1), (Woodlog, Vec3::new(70.0, 0.0, 9.6), 0.0), (Telescope, Vec3::new(56.9, 36.0, -20.9), 0.4)] {
         rig.turned(shape, at, Quat::from_rotation_y(turn), Vec3::splat(1.4), Vec3::ONE);
     }
     // 분수
@@ -334,6 +343,10 @@ pub fn awake(out: &mut Vec<Instance>, world: &World, time: f32) {
     }
     if done(Place::Heart) {
         rig.turned(Cylinder, Vec3::new(74.0, 42.8, -25.25), Quat::from_rotation_x(FRAC_PI_2), Vec3::new(3.9, 0.3, 3.9), hex(0xff9ac8) * (0.9 + (time * 2.2).sin() * 0.1));
+    }
+    if done(Place::Throne) {
+        // 노래를 나눠 부르기로 한 뒤로는 성 위에 무지개가 떠 있다.
+        crate::throne::rainbow(rig.out, Vec3::new(75.0, 30.0, -38.0), 30.0, 1.1);
     }
     // 깃발: 정원은 문 양옆, 나머지는 저마다의 꼭대기에서 오른다.
     rig.material = PLAIN;
@@ -500,7 +513,7 @@ mod tests {
             out.len()
         };
         let mut before = count(&world);
-        for place in [Place::Garden, Place::Clock, Place::Crystal, Place::Heart] {
+        for place in [Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne] {
             world.party.cleared.push(place);
             let now = count(&world);
             assert!(now > before, "{place:?}");
