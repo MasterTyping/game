@@ -1,14 +1,14 @@
 //! 태엽 탑의 장식과 보스 째깍.
 
-use glam::{Mat4, Quat, Vec3};
+use glam::{Quat, Vec3};
 use sim::DT;
 use sim::boss::{Boss, Prop, PropKind, RING_WIDTH};
 use sim::castle::{Blade, DEPTH, Floor};
-use sim::clock::{BELFRY, BELT, BURST, DIAL, DRUM, FUSE, HALL, LASH, LASH_ARC, ORGEL, PENDULUM, REV, SHAFT, SLOPES, SPANS, STAGE, YARD, act, charge, licking, swing, tooth, wound};
+use sim::clock::{BELFRY, BELT, BURST, DIAL, DRUM, FUSE, HALL, LASH, LASH_ARC, ORGEL, PENDULUM, REV, SHAFT, SLOPES, SPANS, STAGE, YARD, act, charge, licking, swing, tooth};
 use sim::level::{Block, Level, Look};
 use std::f32::consts::{FRAC_PI_2, TAU};
 
-use crate::models::{glare, DARK, Rig, Theme, WHITE, hex, random};
+use crate::models::{DARK, Rig, Theme, hex, random};
 use crate::render::{GLOW, Instance, PLAIN, STONE, WOOD};
 use crate::rooms;
 use crate::shapes::Shape::*;
@@ -585,104 +585,6 @@ pub fn omen(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
             rig.turned(Box, Vec3::new(x, 0.06, 0.0), Quat::IDENTITY, Vec3::new(RING_WIDTH * 2.0, 0.05, DEPTH * 2.0 * ready), hex(WARN));
         }
     }
-}
-
-/// 태엽 두꺼비 째깍.
-pub fn boss(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
-    let first = out.len();
-    let t = b.ticks as f32;
-    let dizzy = b.act == act::DIZZY || b.dazed > 0;
-    let rage = b.form() == 2;
-    let leaping = b.pos.y > 1.45 && b.hp > 0.0;
-    let mut turn = Quat::from_rotation_y((-b.facing.x).atan2(-b.facing.z));
-    if dizzy {
-        turn *= Quat::from_rotation_z((time * 4.0).sin() * 0.14);
-    }
-    let mut rig = Rig::new(out, at, turn);
-    let lit = b.flash > 21;
-    let c = |color: u32| if lit { 0xffffff } else { color };
-    rig.material = if lit { GLOW } else { PLAIN };
-    let skin = c(if rage { 0x9a9a3a } else { 0x4fa07c });
-    let tint = if rage && !lit { Vec3::new(2.4, 0.85, 0.45) } else { glare(lit) };
-    rig.turned(Toad, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, tint);
-    // 뒷다리와 앞다리. 뛰어오르면 뒤로 뻗는다.
-    for side in [-1.0, 1.0] {
-        let (y, z) = if leaping { (-1.2, 1.2) } else { (-0.75, 0.55) };
-        rig.turned(ToadLeg, Vec3::new(side * 1.35, y, z), Quat::IDENTITY, Vec3::new(side, 1.0, 1.0), tint);
-        let raise = if matches!(b.act, act::BOMBS | act::GEARS) && !dizzy { 1.3 + (time * 14.0).sin() * 0.2 } else { 0.0 };
-        rig.turned(ToadArm, Vec3::new(side * 1.15, -0.85 + raise, -1.0), Quat::from_rotation_x(raise * 0.9), Vec3::new(side, 1.0, 1.0), tint);
-    }
-    // 튀어나온 눈. 어지러우면 소용돌이가 돈다.
-    for side in [-1.0, 1.0] {
-        rig.part(Ball, [side * 0.78, 1.08, -0.78], [0.86, 0.86, 0.74], c(WHITE));
-        let eye = Vec3::new(side * 0.78, 1.08, -1.16);
-        if dizzy {
-            for (i, wide) in [0.62, 0.3].into_iter().enumerate() {
-                let spin = Quat::from_rotation_z(time * 6.0 * side) * Quat::from_rotation_x(FRAC_PI_2);
-                let shift = Quat::from_rotation_z(time * 6.0 * side) * Vec3::X * 0.06 * i as f32;
-                rig.turned(Ring, eye + shift, spin, Vec3::new(wide, 0.6, wide), hex(DARK));
-            }
-        } else {
-            rig.part(Ball, [eye.x - side * 0.1, eye.y, eye.z], [0.24, 0.52, 0.2], DARK);
-            rig.part(Ball, [eye.x - side * 0.04, eye.y + 0.14, eye.z - 0.09], [0.1; 3], WHITE);
-            let brow = Quat::from_rotation_z(side * if rage { 0.45 } else { 0.12 });
-            rig.turned(Box, eye + Vec3::new(0.0, 0.46, 0.12), brow, Vec3::new(0.85, 0.17, 0.3), hex(c(BRASS)));
-        }
-    }
-    // 입. 뱉기 전에 볼을 부풀리고 크게 벌린다.
-    if b.act == act::SPIT && !dizzy && b.ticks < act::GULP + 34 {
-        let open = (t / act::GULP as f32).min(1.0);
-        rig.part(Ball, [0.0, -0.1, -1.3], [1.2 + open * 0.6, 0.2 + open * 1.0, 0.6], 0x7c2433);
-        rig.part(Ball, [0.0, -0.38, -1.5], [0.8, 0.25, 0.7], 0xff7f8f);
-        for side in [-1.0, 1.0] {
-            rig.part(Ball, [side * 1.25, -0.2, -0.9], [0.5 + open * 0.6; 3], skin);
-        }
-        rig.material = GLOW;
-        rig.part(Rock, [0.0, -0.05, -1.62], [open * 0.75; 3], THEME.cloths[1]);
-        rig.material = if lit { GLOW } else { PLAIN };
-    }
-    // 가슴의 작은 시계
-    let dial = Vec3::new(0.0, -0.72, -1.4);
-    let front = Quat::from_rotation_x(FRAC_PI_2 - 0.3);
-    rig.turned(Cylinder, dial, front, Vec3::new(0.8, 0.2, 0.8), hex(c(BRASS)));
-    rig.turned(Cylinder, dial - Vec3::Z * 0.06, front, Vec3::new(0.62, 0.2, 0.62), hex(c(FACE)));
-    let hand = Quat::from_rotation_z(-wound(b) * TAU);
-    rig.turned(Box, dial + Vec3::new(0.0, 0.0, -0.2) + hand * Vec3::Y * 0.12, hand, Vec3::new(0.07, 0.3, 0.06), hex(DARK));
-    // 등의 태엽. 남은 만큼만 빠르게 돌고, 다 풀리면 멈춘다.
-    let speed = if dizzy { 0.0 } else if b.act == act::CLAD { 16.0 } else { 2.0 + 7.0 * wound(b) };
-    let lean = Quat::from_rotation_x(0.5);
-    let spin = lean * Quat::from_rotation_y(if dizzy { (time * 9.0).sin() * 0.1 } else { time * speed });
-    let root = Vec3::new(0.0, 0.7, 0.8);
-    rig.turned(WindKey, root + lean * Vec3::Y * 1.6, spin, Vec3::ONE, glare(lit));
-    // 태엽 갑옷. 묶이면 벌어져 등의 태엽이 드러난다.
-    if b.guard {
-        for (y, z, wide) in [(-0.35, 0.0, 3.5), (0.3, 0.1, 3.2)] {
-            rig.turned(Ring, Vec3::new(0.0, y, z), Quat::IDENTITY, Vec3::new(wide, 4.0, wide * 0.95), hex(c(BRASS)));
-        }
-        rig.turned(Ball, Vec3::new(0.0, 0.75, 0.75), lean, Vec3::new(2.3, 1.2, 2.0), hex(c(COPPER)));
-        rig.turned(Gear, Vec3::new(0.0, 1.35, 1.1), lean * Quat::from_rotation_x(FRAC_PI_2), Vec3::new(0.7, 0.7, 0.5), hex(c(BRASS)));
-    }
-    if b.act == act::DIZZY && b.dazed == 0 {
-        rig.material = GLOW;
-        for i in 0..5 {
-            let a = time * 3.0 + i as f32 * TAU / 5.0;
-            rig.part(Rock, [a.cos() * 1.5, 2.2 + (a * 2.0).sin() * 0.15, a.sin() * 1.5 - 0.4], [0.42; 3], 0xffd84a);
-        }
-    }
-    // 웅크리고, 뛰어오르며 늘어나고, 내려앉으며 납작해진다.
-    let tall = match b.act {
-        _ if leaping => 1.12,
-        act::HOP if b.ticks < act::LEAP => 1.0 - 0.38 * (t / act::LEAP as f32),
-        act::HOP if b.ticks > act::STOMP => 0.7 + 0.3 * ((t - act::STOMP as f32) / 20.0).min(1.0),
-        act::HOP => 0.7,
-        _ if dizzy => 0.8 + (time * 2.5).sin() * 0.03,
-        _ => 1.0 + (time * 5.0).sin() * 0.03,
-    };
-    let foot = at - Vec3::Y * 1.4;
-    let wide = 1.0 / tall.sqrt();
-    let squash = Mat4::from_translation(foot) * Mat4::from_scale(Vec3::new(wide, tall, wide)) * Mat4::from_translation(-foot);
-    out[first..].iter_mut().for_each(|i| i.model = squash * i.model);
-    chain(out, b, at);
 }
 
 /// 발판에서 보스까지 팽팽하게 이어진 사슬.

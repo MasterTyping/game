@@ -72,7 +72,7 @@ const SHADOW_SMALL: f32 = 0.6;
 const SHADOW_NEAR: f32 = 30.0;
 /// 반지름이 거리의 이 비율보다 작은 소품과 풀꽃은 그리지 않는다. 세로 1080픽셀에서 지름 8픽셀쯤이다.
 const SPECK: f32 = 0.004;
-const MAX_BONES: usize = 256;
+const MAX_BONES: usize = 512;
 // shortcut: 넘치는 화면 요소는 그리지 않는다, 글자가 잘리면 버퍼를 늘린다
 const MAX_QUADS: usize = 8192;
 /// 화면 요소로 쓰는 그림의 한 변(픽셀).
@@ -765,13 +765,15 @@ fn reach(sphere: Vec4, i: &Instance) -> Vec4 {
     let size = (0..3).map(|n| i.model.col(n).truncate().length_squared()).fold(0.0, f32::max).sqrt();
     // 팔다리를 뻗으면 서 있는 모형보다 커진다.
     let bound = if i.bones > 0 { 2.0 } else { 1.0 };
+    // 째깍은 몸이 화면 밖에 있어도 뻗은 혀가 보일 수 있다.
+    let tongue = if i.shape == Shape::Toad as u32 { sim::clock::LASH + 1.0 } else { 0.0 };
     // 셰이더가 흔들거나 부풀리는 만큼
     let sway = match i.material {
         AURA => 1.3,
         GRASS | FLAME | FIN | SPRITE => 0.3,
         _ => 0.0,
     };
-    i.model.transform_point3(sphere.truncate()).extend(sphere.w * size * bound + sway)
+    i.model.transform_point3(sphere.truncate()).extend(sphere.w * size * bound + sway + tongue)
 }
 
 /// 화면에 담기는 공간을 두른 여섯 면. 안쪽이 양수다.

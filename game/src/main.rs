@@ -10,7 +10,10 @@ mod garden;
 mod heart;
 mod hud;
 mod models;
+mod palang;
 mod post;
+mod puppet;
+mod queen;
 mod render;
 mod ring;
 mod rooms;
@@ -18,7 +21,9 @@ mod save;
 mod settings;
 mod shapes;
 mod sound;
+mod thief;
 mod title;
+mod toad;
 mod ui;
 
 use std::collections::HashSet;
@@ -27,6 +32,7 @@ use std::time::{Duration, Instant};
 
 use anim::{Animator, Cast, Skeleton};
 use forms::Form;
+use puppet::{Puppet, Stage, Troupe};
 use gilrs::{Axis, Button, EventType, GamepadId, Gilrs};
 use glam::{Vec2, Vec3};
 use render::{Frame, Instance, Renderer, window_rect};
@@ -104,6 +110,9 @@ struct App {
     scenery: Vec<Instance>,
     casts: [Cast; 2],
     animators: [Animator; 2],
+    /// 보스의 뼈대와, 지금 싸우는 보스의 동작.
+    troupe: Troupe,
+    puppet: Puppet,
     /// 두 사람이 입은 원소의 옷.
     forms: [Form; 2],
     /// 시작 화면의 성.
@@ -371,6 +380,11 @@ impl App {
             }
         }
         let won = self.world.finished.is_some();
+        let talk = self.world.talk.is_some();
+        if !self.world.paused() || talk {
+            // 대화하는 동안에도 숨 쉬고 몸짓한다.
+            self.puppet.tick(&self.troupe, self.world.level.floor.as_ref().and_then(|f| f.boss.as_ref()), talk);
+        }
         // 문으로 걸어 들어가는 동안에는 규칙이 멈춰도 걷는다.
         let paused = self.world.paused() && !self.world.strolling();
         for (i, animator) in self.animators.iter_mut().enumerate() {
@@ -430,11 +444,11 @@ impl App {
         let inset = self.world.window(t).map(|([eye, target], part)| ((eye, target), window_rect(size, part)));
         let time = (self.world.tick as f32 + t) * DT;
         let mut instances = self.scenery.clone();
-        let (actors, bones) = models::actors(&self.world, t, self.devices, &self.casts, &self.animators, &self.forms, self.held);
+        let (actors, mut bones) = models::actors(&self.world, t, self.devices, &self.casts, &self.animators, &self.forms, (&self.troupe, &self.puppet), self.held);
         instances.extend(actors);
         if rescued {
             // 대화로 규칙이 멈춰도 공주는 손을 흔든다.
-            heart::ending(&mut instances, self.started.elapsed().as_secs_f32());
+            heart::ending(&mut Stage { out: &mut instances, bones: &mut bones }, &self.troupe, self.started.elapsed().as_secs_f32());
         }
         // 반투명한 것은 순서를 지켜 맨 뒤에, 나머지는 도형끼리 모아서 그린다.
         instances.sort_by_key(Instance::order);
@@ -815,6 +829,8 @@ fn main() {
     let casts = [(shapes::ONE, shapes::CAT), (shapes::TWO, shapes::BIRD)].map(|(kid, beast)| Cast { kid: Skeleton::load(kid), beast: Skeleton::load(beast) });
     let mut app = App {
         animators: std::array::from_fn(|i| Animator::new(&casts[i])),
+        troupe: Troupe::load(),
+        puppet: Puppet::default(),
         casts,
         // `--wand`로 시작하면 갈아입는 모습부터 보여 준다.
         forms: if wand.is_some() { Default::default() } else { std::array::from_fn(|i| Form::wearing(world.heroes[i].weapon)) },

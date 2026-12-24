@@ -5,13 +5,13 @@ mod yard;
 
 use glam::{Quat, Vec3};
 use sim::boss::{Boss, Hazard, Prop, PropKind, TWISTER_HEIGHT};
-use sim::garden::{BLOW, FAN_GAP, LANE_HALF, SPANS, act, aimed, fan, lane};
+use sim::garden::{BLOW, FAN_GAP, LANE_HALF, SPANS, aimed, fan, lane};
 use sim::castle::Place;
 use sim::level::{Level, Look};
 use sim::{DT, World};
 use std::f32::consts::{FRAC_PI_2, TAU};
 
-use crate::models::{glare, DARK, Rig, Theme, WHITE, hex, random, theme};
+use crate::models::{DARK, Rig, Theme, WHITE, hex, random, theme};
 use crate::fx::DANGER;
 use crate::render::{CRYSTAL, GLOW, GRASS, Instance, PLAIN, STONE, TERRAIN, WOOD};
 use crate::rooms;
@@ -410,7 +410,7 @@ pub fn prop(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32) {
 }
 
 /// 무대를 가로지르는 바람 줄기와 나뭇잎. 바람이 세지기 전에는 느리고 성기게 보인다.
-fn gale(out: &mut Vec<Instance>, b: &Boss, time: f32) {
+pub(crate) fn gale(out: &mut Vec<Instance>, b: &Boss, time: f32) {
     const LONG: f32 = 25.0;
     let strong = BLOW.contains(&b.ticks);
     let count = if strong { 48 } else { 24 };
@@ -480,34 +480,6 @@ pub fn twister(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, time: f32) {
     let way = h.way.normalize_or(Vec3::X);
     for (step, wide) in [(1.7, 0.5), (2.3, 0.36), (2.8, 0.24)] {
         rig.turned(Box, way * step + Vec3::Y * 0.05, Quat::from_rotation_arc(Vec3::X, way), Vec3::new(0.22, 0.03, wide), hex(DANGER));
-    }
-}
-
-/// 바람개비 허수아비 팔랑.
-pub fn boss(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
-    if b.act == act::GALE && (20..BLOW.end).contains(&b.ticks) && b.dazed == 0 {
-        gale(out, b, time);
-    }
-    let turn = Quat::from_rotation_arc(Vec3::NEG_Z, b.facing);
-    let dazed = b.dazed > 0;
-    let lean = if b.act == act::SWOOP { 0.0 } else { (time * 3.0).sin() * 0.12 };
-    // 비틀거리면 앞으로 꺾이고 바람개비가 멎는다.
-    let bow = if dazed { Quat::from_rotation_x(-0.45) * Quat::from_rotation_z(0.25) } else { Quat::IDENTITY };
-    let mut rig = Rig::new(out, at, turn * bow * Quat::from_rotation_z(lean));
-    let lit = b.flash > 21;
-    let c = |color: u32| if lit { 0xffffff } else { color };
-    rig.material = if lit { GLOW } else { PLAIN };
-    rig.turned(Palang, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, glare(lit));
-    // 부채와 바람 공격 앞에는 바람개비가 빠르게 돈다.
-    let speed = if dazed { 0.0 } else if matches!(b.act, act::FAN | act::TWISTER | act::GALE) { 16.0 } else { 4.0 };
-    for side in [-1.0, 1.0] {
-        rig.turned(Pinwheel, Vec3::new(side * 1.75, 0.1, -0.25), Quat::from_rotation_z(time * speed * side), Vec3::ONE, glare(lit));
-    }
-    for side in [-0.26, 0.26] {
-        rig.part(Ball, [side, 1.13, -0.58], [0.24, 0.3, 0.14], DARK);
-        rig.part(Ball, [side - 0.04, 1.2, -0.645], [0.08, 0.09, 0.04], WHITE);
-        let brow = if b.rage() { side.signum() * 0.5 } else { -side.signum() * 0.2 };
-        rig.turned(Box, Vec3::new(side, 1.36, -0.57), Quat::from_rotation_z(brow), Vec3::new(0.34, 0.08, 0.08), hex(c(0x5a3a22)));
     }
 }
 

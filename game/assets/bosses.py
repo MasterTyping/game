@@ -1,194 +1,20 @@
-"""보스 넷과 아리 공주, 일반 적, 모리, 톱니바퀴와 식물 같은 소품의 모형을 만든다.
+"""보스가 쓰는 물건과 아리 공주, 일반 적, 모리, 톱니바퀴와 식물 같은 소품의 모형을 만든다.
 
 blender --background --factory-startup --python-exit-code 1 --python game/assets/bosses.py -- \
     game/assets/bosses.glb [미리보기.png]
 
-덩어리를 거리 함수로 이어 붙여 한 겹으로 뽑고, 음영과 모서리 빛을 정점 색으로 칠한다. 캐릭터의 텍스처와 같은 느낌을 내기 위해서다.
-좌표는 게임과 같다. y가 위이고 -z가 앞이다. 표정과 움직이는 곳은 게임이 따로 그린다.
+빚는 방법과 좌표는 clay.py에 있다. 표정과 움직이는 곳은 게임이 따로 그린다.
 """
 
 import math
+import os
 import sys
-from concurrent.futures import ThreadPoolExecutor
 
-import bpy
-import numpy as np
-import openvdb
-from mathutils import Matrix, Vector
-
-bpy.ops.wm.read_factory_settings(use_empty=True)
-made = []
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from clay import *
 
 
-def rgb(color):
-    return np.array([((color >> s & 0xFF) / 255) ** 2.2 for s in (16, 8, 0)], np.float32)
-
-
-def v(*p):
-    return np.array(p, np.float32)
-
-
-# ---- 거리 함수. p는 (n, 3)이고 안쪽이 음수다.
-
-def ball(p, at, size):
-    """size는 게임의 Ball처럼 지름이다."""
-    r = v(*size) / 2 if np.ndim(size) else v(size, size, size) / 2
-    q = p - v(*at)
-    a = np.linalg.norm(q / r, axis=1)
-    return a * (a - 1) / np.maximum(np.linalg.norm(q / r**2, axis=1), 1e-6)
-
-
-def tube(p, path, radii):
-    """점들을 잇는 굵기가 변하는 관."""
-    best = np.full(len(p), 9.0, np.float32)
-    for a, b, ra, rb in zip(path, path[1:], radii, radii[1:]):
-        a, b = v(*a), v(*b)
-        t = np.clip((p - a) @ (b - a) / ((b - a) @ (b - a)), 0, 1)
-        best = np.minimum(best, np.linalg.norm(p - a - t[:, None] * (b - a), axis=1) - (ra + (rb - ra) * t))
-    return best
-
-
-def polygon(x, y, points):
-    best, inside = np.full(len(x), 81.0, np.float32), np.ones(len(x), np.float32)
-    for (ax, ay), (bx, by) in zip(points, points[-1:] + points[:-1]):
-        ex, ey, wx, wy = bx - ax, by - ay, x - ax, y - ay
-        t = np.clip((wx * ex + wy * ey) / (ex * ex + ey * ey), 0, 1)
-        best = np.minimum(best, (wx - ex * t) ** 2 + (wy - ey * t) ** 2)
-        above, below, left = y >= ay, y < by, ex * wy > ey * wx
-        inside = np.where((above & below & left) | (~above & ~below & ~left), -inside, inside)
-    return inside * np.sqrt(best)
-
-
-def lathe(p, points, squash=1.0, folds=0, deep=0.0, top=0.0, low=-1.0, phase=0.0):
-    """(반지름, 높이) 단면을 y축으로 돌린다. folds는 top에서 low로 갈수록 깊어지는 옷 주름의 수다."""
-    x, z = p[:, 0], p[:, 2] / squash
-    r = np.hypot(x, z)
-    if folds:
-        a = np.arctan2(z, x) + phase
-        wave = np.cos(a * folds) + 0.45 * np.cos(a * (folds * 2 - 3) + 1.3)
-        r = r - deep * wave * np.clip((top - p[:, 1]) / (top - low), 0, 1.2)
-    return polygon(r, p[:, 1], [(-points[0][0], points[0][1])] + points + [(-points[-1][0], points[-1][1])]) * 0.8
-
-
-def ring(p, at, axis, wide, thick, flat=1.0):
-    """axis 둘레의 고리."""
-    q, axis = p - v(*at), v(*axis) / np.linalg.norm(axis)
-    h = q @ axis
-    return np.hypot(np.linalg.norm(q - h[:, None] * axis, axis=1) - wide, h / flat) - thick
-
-
-def noise(p, size):
-    q = p / size
-    x, y, z = q[:, 0], q[:, 1], q[:, 2]
-    return (np.sin(x * 2.1 + 1.7 * np.sin(y * 1.3 + z)) + np.sin(y * 2.4 + 1.5 * np.sin(z * 1.7 + x * 0.8)) + np.sin(z * 2.2 + 1.6 * np.sin(x * 1.5 + y))) / 3
-
-
-def smooth(a, b, x):
-    t = np.clip((x - a) / (b - a), 0, 1)
-    return t * t * (3 - 2 * t)
-
-
-class Clay:
-    """덩어리를 차례로 붙인다. 색은 표면에 가장 가까운 덩어리를 따른다."""
-
-    def __init__(self, p):
-        self.p = p
-        self.d = np.full(len(p), 9.0, np.float32)
-        self.c = np.ones((len(p), 3), np.float32)
-
-    def tone(self, color):
-        return color if isinstance(color, np.ndarray) and color.ndim == 2 else rgb(color)
-
-    def paint(self, where, color):
-        w = np.clip(where, 0, 1)[:, None]
-        self.c = self.c * (1 - w) + self.tone(color) * w
-
-    def add(self, d, color, blend=0.02):
-        self.paint(smooth(-0.012, 0.012, self.d - d), color)
-        h = np.maximum(blend - np.abs(self.d - d), 0) / blend
-        self.d = np.minimum(self.d, d) - h * h * blend / 4
-
-    def cut(self, d, color):
-        self.paint(smooth(-0.012, 0.012, -d - self.d), color)
-        self.d = np.maximum(self.d, -d)
-
-    def mix(self, a, b, size, bias=0.0):
-        t = smooth(-0.5, 0.5, noise(self.p, size) + bias)[:, None]
-        return rgb(a) * (1 - t) + rgb(b) * t
-
-
-# ---- 팔랑. 바닥은 -1.8이다.
-
-def stitches(k, path, color=0x3A2A2E, size=0.028):
-    for a, b in zip(path, path[1:]):
-        a, b = v(*a), v(*b)
-        k.add(tube(k.p, [a + (b - a) * 0.2, b - (b - a) * 0.2], [size, size]), color)
-
-
-def palang(k):
-    p = k.p
-    bark = k.mix(0x6B4226, 0xA9743F, 0.12)
-    k.add(tube(p, [(0, -1.95, 0), (0.05, -1.2, 0.02), (0, 0.5, 0)], [0.17, 0.13, 0.13]) + 0.018 * np.sin(np.arctan2(p[:, 2], p[:, 0]) * 7 + p[:, 1] * 4), bark)
-    straw = k.mix(0xB98532, 0xF3CE6C, 0.09)
-    for i in range(22):
-        a = math.tau * i / 22 + 0.1 * math.sin(i * 5)
-        r, low = 0.5 + 0.12 * math.sin(i * 7), -1.35 - 0.16 * math.sin(i * 3.3)
-        k.add(tube(p, [(0.35 * math.cos(a), -0.6, 0.3 * math.sin(a)), (r * math.cos(a), -1.05, r * 0.85 * math.sin(a)), ((r + 0.1) * math.cos(a), low, (r + 0.1) * 0.85 * math.sin(a))], [0.12, 0.1, 0.02]), straw, 0.03)
-    # 해진 외투
-    a = np.arctan2(p[:, 2], p[:, 0])
-    hem = -1.12 + 0.10 * np.sin(a * 7) + 0.07 * np.sin(a * 13 + 1)
-    coat = lathe(p, [(0.30, 0.55), (0.44, 0.38), (0.55, 0.0), (0.66, -0.45), (0.95, -1.3)], 0.82, 9, 0.06, 0.3, -1.1)
-    coat = np.maximum(coat, hem - p[:, 1])
-    k.add(coat, k.mix(0x274F86, 0x4F8FC4, 0.35))
-    k.paint(smooth(0.13, 0.09, p[:, 1] - hem) * (coat < 0.03), 0xD9A441)
-    # 앞섶과 단추, 기운 자리
-    k.paint(smooth(0.03, 0.015, np.abs(p[:, 0])) * (p[:, 2] < 0) * (p[:, 1] < 0.35) * (coat < 0.03), 0x1D3558)
-    for y, z in ((0.12, -0.47), (-0.22, -0.55), (-0.56, -0.66)):
-        k.add(ball(p, (0.10, y, z), (0.15, 0.15, 0.09)), 0xE8B23E)
-    for x, y, w, color in ((-0.36, -0.55, 0.17, 0xB94A44), (0.42, -0.80, 0.15, 0x6D9C4A)):
-        near = np.maximum(np.abs(p[:, 0] - x), np.abs(p[:, 1] - y)) - w
-        k.add(np.maximum(np.maximum(coat - 0.022, near), p[:, 2]), color)
-        k.paint(smooth(0.02, 0.0, np.abs(near + 0.035)) * (np.sin((p[:, 0] + p[:, 1]) * 60) > 0) * (p[:, 2] < 0) * (coat < 0.03), 0xF0E0B8)
-    # 팔과 소매, 지푸라기 손
-    for s in (-1, 1):
-        k.add(tube(p, [(s * 0.3, 0.22, 0), (s * 0.8, 0.16, 0), (s * 1.75, 0.1, 0)], [0.1, 0.09, 0.08]), bark)
-        for i in range(7):
-            t = math.tau * i / 7
-            k.add(tube(p, [(s * 1.1, 0.14, 0), (s * 1.45, 0.13 + 0.17 * math.cos(t), 0.17 * math.sin(t))], [0.1, 0.02]), straw, 0.03)
-        sleeve = tube(p, [(s * 0.28, 0.26, 0), (s * 0.7, 0.14, 0), (s * 1.16, 0.12, 0)], [0.24, 0.23, 0.31]) + 0.025 * np.sin(p[:, 0] * 17 + p[:, 1] * 4)
-        k.add(np.maximum(sleeve, np.abs(p[:, 0]) - 1.2 - 0.04 * np.sin(p[:, 1] * 22 + p[:, 2] * 15)), k.mix(0x274F86, 0x4F8FC4, 0.3), 0.1)
-    # 자루 머리
-    sack = ball(p, (0, 1.08, 0), (1.42, 1.22, 1.28)) + 0.02 * noise(p, 0.16)
-    k.add(np.minimum(sack, lathe(p, [(0.18, 0.9), (0.3, 0.62), (0.42, 0.42)], 1, 9, 0.03, 0.8, 0.4)), k.mix(0xB98F5A, 0xE9CFA0, 0.3, 0.3), 0.04)
-    weave = np.sin(p[:, 0] * 75) * np.sin(p[:, 1] * 75)
-    k.paint(0.16 * smooth(0.2, 0.9, weave) * (sack < 0.03), 0x7E5A34)
-    stitches(k, [(0.05 * math.sin(i * 2), 1.62 - i * 0.05, -0.36 - 0.27 * math.sin(i / 7 * 1.4)) for i in range(8)])
-    # 꿰맨 입
-    mouth = [(x, 0.76 + 0.45 * x * x, -0.585 + 0.35 * x * x) for x in np.linspace(-0.36, 0.36, 9)]
-    k.add(tube(p, mouth, [0.02] * 9), 0x3A2A2E)
-    for x, y, z in mouth[1:-1]:
-        k.add(tube(p, [(x, y - 0.06, z), (x, y + 0.06, z - 0.01)], [0.016, 0.016]), 0x3A2A2E)
-    for s in (-1, 1):
-        k.paint(0.65 * smooth(0.18, 0.05, np.linalg.norm(p - v(s * 0.46, 0.9, -0.46), axis=1)), 0xD9695A)
-        for i in range(6):
-            z = -0.2 + i * 0.12
-            k.add(tube(p, [(s * 0.55, 1.4, z), (s * 0.76, 1.12, z * 1.2), (s * (0.74 + 0.05 * math.sin(i * 4)), 0.82 - 0.06 * (i % 3), z * 1.3)], [0.07, 0.05, 0.012]), straw, 0.02)
-    k.add(tube(p, [(0, 1.0, -0.55), (0.02, 0.99, -0.82), (0.05, 0.93, -1.05)], [0.13, 0.085, 0.025]) + 0.008 * np.sin(p[:, 2] * 60), 0xE07B2E)
-    # 목도리
-    k.add(tube(p, [(0.42 * math.cos(t), 0.47 + 0.04 * math.sin(t * 2), 0.36 * math.sin(t)) for t in np.linspace(0, math.tau, 16)], [0.15] * 16) + 0.02 * np.sin(np.arctan2(p[:, 2], p[:, 0]) * 14 + p[:, 1] * 12), k.mix(0x9E2B33, 0xDD4F45, 0.2))
-    k.add(tube(p, [(-0.2, 0.42, -0.36), (-0.3, 0.1, -0.56), (-0.22, -0.25, -0.62)], [0.12, 0.11, 0.13]) + 0.02 * np.sin(p[:, 0] * 40), k.mix(0x9E2B33, 0xDD4F45, 0.2))
-    # 처진 밀짚모자
-    r, a = np.hypot(p[:, 0], p[:, 2]), np.arctan2(p[:, 2], p[:, 0])
-    lift = 1.52 + 0.07 * np.sin(a * 3 + 0.6) - 0.10 * r * r + 0.03 * np.sin(a * 11)
-    brim = np.maximum(np.abs(p[:, 1] - lift) - 0.05, r - 1.12 - 0.05 * np.sin(a * 9) - 0.03 * np.sin(a * 23)) * 0.75
-    hat = k.mix(0xB9842F, 0xEDC566, 0.14)
-    k.add(brim, hat)
-    k.add(tube(p, [(0, 1.5, 0), (0.02, 1.95, 0.05), (0.12, 2.3, 0.22), (0.34, 2.42, 0.42)], [0.58, 0.36, 0.17, 0.05]) + 0.012 * np.sin(p[:, 1] * 55), hat, 0.08)
-    woven = np.where(np.abs(p[:, 1] - lift) < 0.12, np.sin(r * 70), np.sin(p[:, 1] * 55))
-    k.paint(0.35 * smooth(0.3, 0.95, woven) * (p[:, 1] > 1.38) * (r < 1.25), 0x8A5F22)
-    k.add(ring(p, (0, 1.68, 0), (0, 1, 0), 0.53, 0.075, 1.5), 0xB23338)
-    k.add(tube(p, [(0.5, 1.7, -0.2), (0.62, 1.95, -0.1), (0.6, 2.25, 0.05)], [0.02, 0.06, 0.01]), 0x3E8E6B)
-
+# ---- 보스의 물건. 몸은 palang.py, toad.py, queen.py, thief.py, cloud.py가 만든다.
 
 def pinwheel(k):
     """원점에서 도는 바람개비. 앞은 -z다."""
@@ -204,71 +30,6 @@ def pinwheel(k):
     k.add(ball(p, (0, 0, -0.24), (0.12, 0.12, 0.08)), 0x8A5F22)
 
 
-# ---- 째깍. 바닥은 -1.4다.
-
-SKIN = (0x2F6B50, 0x63B084)
-
-
-def warts(k, spots):
-    for x, y, z, size in spots:
-        k.add(ball(k.p, (x, y, z), (size, size * 0.8, size)), 0x2A5A4C, 0.1)
-        k.paint(0.7 * smooth(size * 0.42, size * 0.1, np.linalg.norm(k.p - v(x, y + size * 0.25, z), axis=1)), 0x8FC98C)
-
-
-def toad(k):
-    p = k.p
-    skin = k.mix(*SKIN, 0.4, 0.2)
-    k.add(ball(p, (0, -0.2, 0.15), (3.0, 2.2, 2.9)), skin)
-    k.add(ball(p, (0, 0.25, -0.55), (2.7, 1.4, 1.9)), skin, 0.4)
-    k.add(ball(p, (0, -0.55, -0.3), (2.35, 1.6, 2.35)), skin, 0.3)
-    front = smooth(0.1, -0.35, p[:, 2]) * smooth(0.0, -0.18, p[:, 1] + 0.12 * np.cos(p[:, 0] * 2.4))
-    k.paint(front, k.mix(0xC9A868, 0xF4E3B2, 0.5, 0.8))
-    k.d += 0.018 * np.sin(p[:, 1] * 26 + np.cos(p[:, 0] * 2) * 2) * front
-    # 입꼬리까지 이어진 턱 주름
-    lip = -0.02 - 0.07 * np.cos(p[:, 0] * 2.2)
-    k.d += 0.05 * np.exp(-((p[:, 1] - lip) / 0.045) ** 2) * smooth(-0.6, -1.0, p[:, 2])
-    k.paint(0.85 * np.exp(-((p[:, 1] - lip) / 0.035) ** 2) * smooth(-0.6, -1.0, p[:, 2]), 0x1C3630)
-    for s in (-1, 1):
-        k.add(ball(p, (s * 0.75, 0.98, -0.48), (1.16, 1.12, 1.05)), skin, 0.25)
-        k.add(ball(p, (s * 1.12, 0.12, -0.82), (0.75, 0.62, 0.7)), skin, 0.3)
-        k.paint(0.55 * smooth(0.3, 0.08, np.linalg.norm(p - v(s * 1.2, 0.16, -1.15), axis=1)), 0xE8806A)
-        k.add(ball(p, (s * 0.16, 0.42, -1.5), (0.09, 0.07, 0.1)), 0x1C3630)
-    warts(k, [(-0.8, 0.72, 0.75, 0.42), (0.75, 0.68, 0.95, 0.5), (1.2, 0.35, 0.3, 0.34), (-1.3, 0.3, 0.6, 0.38), (0.1, 0.85, 0.35, 0.3), (-0.3, 0.55, 1.35, 0.4), (1.25, 0.05, 1.0, 0.3), (-1.0, 0.0, 1.25, 0.32), (0.3, 1.0, -0.35, 0.18), (-0.25, 0.92, -0.5, 0.15)])
-    # 놋쇠 띠와 못, 등판
-    strap = np.maximum(ball(p, (0, -0.2, 0.15), (3.22, 2.42, 3.12)), np.abs(p[:, 2] - 0.55) - 0.2)
-    k.add(strap, k.mix(0x8A5A1E, 0xE0A53C, 0.15), 0.03)
-    k.paint(smooth(0.03, 0.01, np.abs(np.abs(p[:, 2] - 0.55) - 0.15)) * (strap < 0.03), 0x5E3A16)
-    for i in range(14):
-        a = math.tau * i / 14
-        k.add(ball(p, (1.6 * math.cos(a), -0.2 + 1.2 * math.sin(a), 0.55), 0.15), 0xF7D27A)
-    k.add(lathe((p - v(0, 0.72, 0.85)) @ np.array([[1, 0, 0], [0, 0.88, -0.48], [0, 0.48, 0.88]], np.float32), [(0.42, 0.42), (0.5, 0.3), (0.5, -0.2)]), k.mix(0x8A5A1E, 0xE0A53C, 0.12))
-
-
-def toad_leg(k):
-    """오른쪽 뒷다리. 원점은 허벅지 한가운데다."""
-    p = k.p
-    k.add(ball(p, (0, 0, 0), (0.95, 1.2, 1.6)), k.mix(*SKIN, 0.35, 0.2))
-    warts(k, [(0.3, 0.35, 0.25, 0.28), (0.4, 0.1, -0.3, 0.2), (0.35, -0.1, 0.45, 0.2)])
-    foot(k, (0.2, -0.52, -0.2), 0.95)
-
-
-def foot(k, at, size):
-    x, y, z = at
-    shoe = k.mix(0x7E3F22, 0xC9764A, 0.2)
-    k.add(ball(k.p, (x, y, z), (0.55 * size, 0.3, 0.7 * size)), shoe, 0.12)
-    for i in (-1, 0, 1):
-        tip = (x + i * 0.34 * size, y - 0.04, z - (0.68 - 0.08 * abs(i)) * size)
-        k.add(tube(k.p, [(x, y, z), tip], [0.13, 0.09]), shoe, 0.08)
-        k.add(ball(k.p, tip, 0.27), k.mix(0xA85B34, 0xE8A070, 0.2), 0.06)
-
-
-def toad_arm(k):
-    """오른쪽 앞다리. 원점은 팔 한가운데다."""
-    k.add(tube(k.p, [(-0.1, 0.4, 0.15), (0.06, 0, 0.0), (0.02, -0.4, -0.1)], [0.27, 0.2, 0.17]), k.mix(*SKIN, 0.3, 0.2))
-    k.add(ring(k.p, (0.03, -0.24, -0.06), (0, 1, 0.2), 0.17, 0.06), 0xD79B35)
-    foot(k, (0.03, -0.42, -0.15), 0.62)
-
-
 def wind_key(k):
     """나비 모양 태엽 손잡이. y축으로 돈다."""
     brass = k.mix(0x8A5A1E, 0xEDB548, 0.14)
@@ -279,8 +40,6 @@ def wind_key(k):
     k.add(ball(k.p, (0, 0, 0), (0.5, 0.55, 0.42)), brass, 0.1)
     k.add(ball(k.p, (0, 0, -0.2), 0.16), 0xC2433B)
 
-
-# ---- 반짝. 바닥은 -1.7이다.
 
 def petal(k):
     """길이 1인 꽃잎. 뿌리가 -0.5, 끝이 +0.5이고 가운데가 앞(-z)으로 오목하다."""
@@ -294,41 +53,6 @@ def petal(k):
     vein = np.exp(-(p[:, 0] / 0.016) ** 2) + 0.6 * np.exp(-(((np.abs(p[:, 0]) * 1.1 - p[:, 1]) % 0.16 - 0.08) / 0.012) ** 2)
     k.paint(0.4 * vein * (wide - np.abs(p[:, 0]) > 0.03), 0x9A8AA8)
     k.paint(0.6 * smooth(0.05, 0.0, wide - np.abs(p[:, 0])), 0xFFFFFF)
-
-
-def queen(k):
-    p = k.p
-    dress = k.mix(0x5A3AA6, 0x9A6FE0, 0.25)
-    k.add(lathe(p, [(0.2, 0.62), (0.34, 0.45), (0.27, 0.12), (0.42, -0.2), (0.62, -0.62)], 0.85, 10, 0.03, 0.2, -0.6), dress)
-    k.paint(smooth(0.03, 0.01, np.abs(p[:, 0]) - 0.02 - 0.02 * (np.sin(p[:, 1] * 40) > 0)) * (p[:, 2] < 0) * (p[:, 1] < 0.42), 0xF3C65B)
-    k.add(ring(p, (0, 0.08, 0), (0, 1, 0), 0.27, 0.055), 0xE8B23E)
-    k.add(ball(p, (0, 0.08, -0.29), (0.17, 0.2, 0.1)), 0x4FD8CC)
-    # 꽃받침 깃
-    for i in range(10):
-        a = math.tau * i / 10
-        c, s = math.cos(a), math.sin(a)
-        k.add(tube(p, [(0.16 * c, 0.5, 0.14 * s), (0.42 * c, 0.52, 0.36 * s), (0.56 * c, 0.42, 0.48 * s)], [0.08, 0.075, 0.015]), k.mix(0x23705E, 0x58B58A, 0.15), 0.02)
-    for s in (-1, 1):
-        k.add(ball(p, (s * 0.36, 0.40, 0), (0.42, 0.36, 0.40)) + 0.015 * np.sin(np.arctan2(p[:, 2], p[:, 1] - 0.4) * 9), k.mix(0xC2447F, 0xF58DBC, 0.15))
-    # 얼굴
-    face = ball(p, (0, 1.12, -0.03), (1.12, 1.04, 0.98))
-    k.add(face, k.mix(0xF3C2C4, 0xFFE6DC, 0.4, 0.6))
-    for s in (-1, 1):
-        k.paint(0.6 * smooth(0.17, 0.03, np.linalg.norm(p - v(s * 0.38, 0.97, -0.42), axis=1)), 0xE8648A)
-        k.paint(0.55 * smooth(0.19, 0.06, np.linalg.norm((p - v(s * 0.27, 1.24, -0.46)) * v(1, 1.3, 1), axis=1)), 0x8D5FC4)
-    k.add(ball(p, (0, 1.03, -0.52), (0.09, 0.08, 0.08)), 0xF3B9B4, 0.05)
-    # 물결치는 머리카락
-    hair = k.mix(0xA93A78, 0xF07FB4, 0.18)
-    cap = np.maximum(ball(p, (0, 1.2, 0.07), (1.32, 1.22, 1.16)), -ball(p, (0, 0.98, -0.62), (1.02, 1.02, 0.9)))
-    k.add(cap + 0.02 * np.sin(p[:, 0] * 24 + p[:, 1] * 6), hair, 0.03)
-    for s in (-1, 1):
-        k.add(tube(p, [(s * 0.02, 1.68, -0.34), (s * 0.34, 1.58, -0.50), (s * 0.57, 1.28, -0.40), (s * 0.60, 0.98, -0.24)], [0.10, 0.12, 0.09, 0.05]), hair, 0.05)
-        lock = [(s * (0.58 + 0.10 * math.sin(i * 1.1)), 1.1 - i * 0.16, 0.0 + 0.08 * math.cos(i * 1.1)) for i in range(8)]
-        k.add(tube(p, lock, [0.15, 0.16, 0.15, 0.14, 0.13, 0.11, 0.08, 0.02]) + 0.014 * np.sin(p[:, 1] * 30 + p[:, 0] * 12), hair, 0.06)
-        k.add(ball(p, (s * 0.62, 1.42, -0.12), 0.24), 0x4FD8CC)
-        for i in range(5):
-            t = math.tau * i / 5
-            k.add(ball(p, (s * 0.63, 1.42 + 0.14 * math.cos(t), -0.10 + 0.14 * math.sin(t)), (0.16, 0.17, 0.17)), 0xF7D27A)
 
 
 def crown(k):
@@ -358,77 +82,6 @@ def hand_mirror(k):
         k.add(ball(k.p, (0.35 * math.sin(t), 0.65 + 0.35 * math.cos(t), 0), 0.13), (0xF0508E, gold)[i % 2])
 
 
-# ---- 원소 도둑. 바닥은 -1.9다.
-
-def thief(k):
-    p = k.p
-    a = np.arctan2(p[:, 2], p[:, 0])
-    cloth = k.mix(0x2A1E5C, 0x5E45A8, 0.35)
-    hem = -1.55 + 0.20 * np.sin(a * 6) + 0.13 * np.sin(a * 11 + 1.0)
-    robe = lathe(p, [(0.30, 0.75), (0.62, 0.35), (0.82, -0.3), (1.05, -1.0), (1.42, -1.95)], 0.88, 8, 0.09, 0.4, -1.5)
-    robe = np.maximum(robe, hem - p[:, 1])
-    k.add(robe, cloth)
-    k.paint(0.8 * smooth(0.25, 0.0, p[:, 1] - hem), 0x1A1238)
-    for x, y, w in ((-0.55, -0.75, 0.2), (0.6, -1.05, 0.17)):
-        near = np.maximum(np.abs(p[:, 0] - x), np.abs(p[:, 1] - y)) - w
-        k.add(np.maximum(np.maximum(robe - 0.025, near), p[:, 2]), 0x3E8FA0)
-        k.paint(smooth(0.02, 0.0, np.abs(near + 0.035)) * (np.sin((p[:, 0] + p[:, 1]) * 55) > 0) * (p[:, 2] < 0) * (robe < 0.03), 0xCDE8E4)
-    # 허리끈과 훔친 원소 주머니
-    k.add(ring(p, (0, -0.42, 0), (0.05, 1, 0), 0.84, 0.075, 1.2), k.mix(0x6E4322, 0xB87A44, 0.12))
-    k.add(ball(p, (0.0, -0.44, -0.78), (0.34, 0.3, 0.14)), 0xE8B23E)
-    k.add(ball(p, (0.66, -0.68, -0.6), (0.46, 0.55, 0.42)), k.mix(0x7E5A34, 0xC99C60, 0.15), 0.03)
-    # 두건. 앞을 도려내 그늘진 얼굴을 만든다.
-    hood = np.minimum(ball(p, (0, 0.98, 0.08), (1.9, 1.8, 1.85)), 9)
-    k.add(hood, cloth, 0.18)
-    k.add(tube(p, [(0, 1.45, 0.25), (0.02, 1.95, 0.55), (0.12, 2.15, 1.0), (0.22, 1.92, 1.32)], [0.62, 0.36, 0.2, 0.1]) + 0.02 * np.sin(p[:, 1] * 16 + p[:, 2] * 12), cloth, 0.3)
-    k.d += 0.022 * np.sin(np.arctan2(p[:, 0], p[:, 1] - 0.9) * 12 + p[:, 2] * 5) * smooth(0.5, 0.9, p[:, 1])
-    k.cut(ball(p, (0, 0.9, -0.95), (1.36, 1.26, 1.5)), 0x120B26)
-    k.add(tube(p, [(0.70 * math.sin(t), 0.92 + 0.65 * math.cos(t), -0.62 - 0.05 * math.cos(t)) for t in np.linspace(0, math.tau, 22)], [0.085] * 22), k.mix(0x8A5A1E, 0xE9B546, 0.12), 0.04)
-    k.add(ball(p, (0.22, 1.86, 1.36), 0.36), 0xE8B23E)
-    k.paint(smooth(0.04, 0.02, np.abs(p[:, 1] - 1.82)) * (np.linalg.norm(p - v(0.22, 1.86, 1.36), axis=1) < 0.22), 0x5E3A16)
-    # 목도리와 나부끼는 끝
-    scarf = k.mix(0x9A2A5C, 0xE8639A, 0.2)
-    k.add(tube(p, [(0.72 * math.cos(t), 0.2 + 0.05 * math.sin(t * 3), 0.66 * math.sin(t)) for t in np.linspace(0, math.tau, 20)], [0.2] * 20) + 0.025 * np.sin(a * 16 + p[:, 1] * 9), scarf)
-    k.add(tube(p, [(0.5, 0.2, 0.6), (0.7, 0.28, 1.1), (0.72, 0.1, 1.6), (0.9, 0.22, 2.0)], [0.17, 0.16, 0.18, 0.1]) + 0.02 * np.sin(p[:, 0] * 30), scarf, 0.05)
-    k.add(tube(p, [(0.4, 0.18, 0.62), (0.35, 0.0, 1.05), (0.45, 0.05, 1.45)], [0.15, 0.14, 0.09]), scarf, 0.05)
-
-
-def thief_glove(k):
-    """오른손 장갑. 원점은 손바닥이다."""
-    p = k.p
-    cloth = k.mix(0xB9A9D6, 0xF7F0FF, 0.2)
-    k.add(ball(p, (0, 0, 0), (0.62, 0.62, 0.44)), cloth)
-    for x, h in ((-0.2, 0.38), (0.0, 0.46), (0.2, 0.38)):
-        k.add(tube(p, [(x * 0.8, 0.12, 0), (x * 1.1, h, -0.06)], [0.12, 0.105]), cloth, 0.05)
-    k.add(tube(p, [(-0.15, -0.05, -0.05), (-0.40, 0.14, -0.12)], [0.13, 0.10]), cloth, 0.06)
-    k.add(lathe(p, [(0.22, -0.18), (0.3, -0.26), (0.38, -0.5), (0.25, -0.5)], 0.9, 7, 0.02, -0.2, -0.5), k.mix(0x2A1E5C, 0x5E45A8, 0.15))
-    k.add(ring(p, (0, -0.23, 0), (0, 1, 0), 0.25, 0.06), 0xE8B23E)
-    k.paint(0.8 * smooth(0.03, 0.01, np.abs(p[:, 0])) * (p[:, 2] > 0.1) * (np.abs(p[:, 1]) < 0.15), 0x8A78B0)
-
-
-def thief_armor(k):
-    """훔친 쇠붙이. 도둑과 원점이 같다."""
-    p = k.p
-    iron = k.mix(0x4E5A6E, 0xA9B8CA, 0.16)
-    helm = np.maximum(ball(p, (0, 1.0, 0.08), (2.06, 1.98, 2.0)), 1.30 - p[:, 1] - 0.12 * np.cos(p[:, 0] * 4))
-    k.add(np.maximum(helm, -ball(p, (0, 1.0, 0.08), (1.88, 1.8, 1.84))), iron)
-    for i in range(5):
-        t = math.pi * (i + 0.5) / 5
-        k.add(tube(p, [(0.72 * math.cos(t), 1.62, -0.55 * math.sin(t)), (0.95 * math.cos(t), 2.2, -0.75 * math.sin(t))], [0.15, 0.02]), k.mix(0x8A5A1E, 0xE0A53C, 0.1), 0.05)
-    for s in (-1, 1):
-        for i in range(3):
-            plate = ball(p, (s * (0.98 + i * 0.14), 0.36 - i * 0.22, 0), (0.95 - i * 0.1, 0.62, 1.12 - i * 0.12))
-            k.add(np.maximum(plate, 0.18 - i * 0.22 - p[:, 1]), iron)
-        k.add(tube(p, [(s * 1.12, 0.55, -0.1), (s * 1.42, 1.0, -0.15)], [0.14, 0.015]), 0xC2433B)
-    chest = np.maximum(np.maximum(np.abs(p[:, 0]) - 0.55 + 0.12 * (p[:, 1] + 0.4) ** 2, np.abs(p[:, 1] + 0.42) - 0.45), np.abs(p[:, 2] + 0.92 - 0.35 * p[:, 0] ** 2) - 0.09) * 0.85
-    k.add(chest, iron)
-    k.add(ball(p, (0, -0.42, -1.0), 0.36), 0xC2433B)
-    k.add(ring(p, (0, -0.42, -1.0), (0, 0, 1), 0.23, 0.055), 0xE0A53C)
-    for x in (-0.42, 0.42):
-        for y in (-0.08, -0.76):
-            k.add(ball(p, (x, y, -0.98 + 0.35 * x * x), 0.11), 0xE0A53C)
-
-
 def thief_wheel(k):
     """등 뒤의 톱니바퀴. z축으로 돈다."""
     p = k.p
@@ -441,26 +94,6 @@ def thief_wheel(k):
         k.add(tube(p, [(0, 0, 0), (1.25 * math.cos(t), 1.25 * math.sin(t), 0)], [0.13, 0.1]), brass, 0.12)
         k.add(ball(p, (1.36 * math.cos(t), 1.36 * math.sin(t), -0.14), 0.15), 0xF7D27A)
     k.add(ball(p, (0, 0, 0), (0.6, 0.6, 0.42)), 0x5E5866, 0.05)
-
-
-def cloud(k):
-    """두건이 벗겨진 꼬마 구름."""
-    p = k.p
-    puff = k.mix(0xC9C2EE, 0xFFFFFF, 0.6, 0.4)
-    for x, y, z, size in ((0, -0.05, 0, 2.15), (-0.95, -0.35, 0.1, 1.2), (0.95, -0.35, 0.1, 1.2), (-0.62, 0.65, 0.15, 1.15), (0.6, 0.72, 0.1, 1.2), (0, 0.98, 0.1, 1.15),
-                          (0, -0.75, 0.1, 1.5), (0, 0.2, 0.7, 1.7), (-0.75, 0.15, 0.75, 1.1), (0.75, 0.2, 0.7, 1.1), (-1.15, 0.2, 0.1, 0.8), (1.15, 0.22, 0.1, 0.8)):
-        k.add(ball(p, (x, y, z), (size, size * 0.93, size)), puff, 0.14)
-    k.paint(0.75 * smooth(-0.35, -1.2, p[:, 1]), 0xA79BDC)
-    # 소용돌이 앞머리와 볼
-    swirl = [((0.05 + 0.055 * i) * math.cos(i * 0.62), 0.95 + (0.05 + 0.055 * i) * math.sin(i * 0.62), -0.55 - 0.02 * i + 0.1 * (i / 8) ** 2) for i in range(9)]
-    k.add(tube(p, swirl, [0.09] * 9), puff, 0.06)
-    for s in (-1, 1):
-        k.paint(0.7 * smooth(0.25, 0.06, np.linalg.norm(p - v(s * 0.74, -0.15, -0.8), axis=1)), 0xF286AC)
-    scarf = k.mix(0x9A2A5C, 0xE8639A, 0.2)
-    a = np.arctan2(p[:, 2], p[:, 0])
-    k.add(tube(p, [(0.80 * math.cos(t), -0.85 + 0.04 * math.sin(t * 3), 0.05 + 0.78 * math.sin(t)) for t in np.linspace(0, math.tau, 20)], [0.17] * 20) + 0.022 * np.sin(a * 16 + p[:, 1] * 9), scarf)
-    k.add(tube(p, [(0.55, -0.88, -0.6), (0.66, -1.2, -0.8), (0.6, -1.6, -0.82)], [0.14, 0.14, 0.17]) + 0.02 * np.sin(p[:, 0] * 36), scarf)
-    k.add(tube(p, [(0, 1.45, 0.1), (0.03, 1.7, 0.1), (0, 1.92, 0.1)], [0.06, 0.045, 0.04]), 0x4F9E3C)
 
 
 # ---- 일반 적
@@ -754,89 +387,13 @@ def princess_arm(k):
     k.paint(smooth(0.02, 0.01, np.abs(p[:, 1] + 0.268)) * (flare > 0.05), 0xF3C65B)
 
 
-# ---- 뽑아내기
-
-def sculpt(name, shape, low, high, step, triangles):
-    axes = [np.arange(a, b, step, np.float32) for a, b in zip(low, high)]
-    size = [len(a) for a in axes]
-    points = np.stack(np.meshgrid(*axes, indexing="ij"), -1).reshape(-1, 3)
-
-    def measure(part):
-        clay = Clay(part)
-        shape(clay)
-        return clay.d
-
-    # numpy는 계산하는 동안 다른 스레드를 막지 않는다.
-    with ThreadPoolExecutor(8) as pool:
-        field = np.concatenate(list(pool.map(measure, np.array_split(points, len(points) // 100_000 + 1)))).reshape(size)
-    # 상자 가장자리에 닿으면 모형이 잘린다.
-    edge = min(field[0].min(), field[-1].min(), field[:, 0].min(), field[:, -1].min(), field[:, :, 0].min(), field[:, :, -1].min())
-    assert edge > 0, f"{name}이 상자 밖으로 나간다: {edge}"
-    grid = openvdb.FloatGrid(9.0)
-    grid.copyFromArray(field)
-    verts, quads = grid.convertToQuads(isovalue=0.0)
-    mesh = bpy.data.meshes.new(name)
-    mesh.from_pydata((verts * step + v(*low)).tolist(), [], quads.tolist())
-    thing = bpy.data.objects.new(name, mesh)
-    bpy.context.collection.objects.link(thing)
-    bpy.context.view_layer.objects.active = thing
-    modifier = thing.modifiers.new("fewer", "DECIMATE")
-    modifier.ratio = min(1, triangles / (len(quads) * 2))
-    bpy.ops.object.modifier_apply(modifier="fewer")
-    mesh = thing.data
-
-    p = np.empty(len(mesh.vertices) * 3, np.float32)
-    mesh.vertices.foreach_get("co", p)
-    p = p.reshape(-1, 3)
-
-    def probe(q):
-        clay = Clay(q)
-        shape(clay)
-        return clay
-
-    here = probe(p)
-    e = 0.012
-    normal = np.stack([probe(p + v(*d) * e).d - probe(p - v(*d) * e).d for d in np.eye(3)], 1)
-    normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-6)
-    # 밖으로 나가도 거리가 늘지 않으면 틈이고, 안으로 들어가도 깊어지지 않으면 모서리다.
-    shade = sum(w * np.clip(1 - probe(p + normal * far).d / far, 0, 1) for far, w in ((0.06, 0.45), (0.16, 0.45), (0.4, 0.35)))
-    if shape is princess:
-        # 머리카락이 드리운 그늘로 얼굴이 칙칙해지지 않게 한다.
-        shade = shade * (1 - 0.75 * smooth(0.02, -0.02, ball(p, (0, 1.04, -0.2), (0.56, 0.56, 0.4))) * (p[:, 1] > 0.8))
-    crest = np.clip(1 + probe(p - normal * 0.05).d / 0.05, 0, 1)
-    color = here.c * (1 - 0.62 * np.clip(shade, 0, 1))[:, None] * v(1, 0.97, 1.03)
-    color = color + (1.25 * color + 0.03) * (0.42 * crest * (1 - np.clip(shade * 2, 0, 1)))[:, None]
-    if shape is bush:
-        # 얇은 잎이 제각각 뒤를 보면 가장자리 빛으로 허옇게 뜨므로 뭉치째 바깥을 보게 한다.
-        normal = normal + 0.6 * p / np.linalg.norm(p, axis=1, keepdims=True)
-        normal /= np.linalg.norm(normal, axis=1, keepdims=True)
-        color = color * 1.4
-    mesh.shade_smooth()
-    mesh.normals_split_custom_set_from_vertices(normal.tolist())
-    paint = mesh.color_attributes.new("Color", "FLOAT_COLOR", "POINT")
-    paint.data.foreach_set("color", np.concatenate([np.clip(color, 0, 1), np.ones((len(p), 1))], 1).astype(np.float32).ravel())
-    mesh.color_attributes.active_color = paint
-    mesh.transform(Matrix.Rotation(math.pi / 2, 4, "X"))
-    made.append(thing)
-    print(name, len(mesh.polygons), "삼각형", p.min(0).round(2), p.max(0).round(2))
-
-
 PARTS = [
-    ("Palang", palang, (-2.2, -2.3, -1.5), (2.2, 2.9, 1.5), 0.026, 26000),
     ("Pinwheel", pinwheel, (-1.4, -1.4, -0.75), (1.4, 1.4, 0.5), 0.018, 5000),
-    ("Toad", toad, (-2.1, -1.9, -2.1), (2.1, 2.0, 2.15), 0.028, 24000),
-    ("ToadLeg", toad_leg, (-0.9, -1.15, -1.55), (1.1, 1.0, 1.2), 0.022, 5000),
-    ("ToadArm", toad_arm, (-0.7, -0.95, -1.05), (0.7, 1.05, 0.8), 0.018, 4000),
     ("WindKey", wind_key, (-1.55, -1.9, -0.7), (1.55, 1.0, 0.7), 0.02, 4000),
     ("Petal", petal, (-0.9, -0.9, -0.8), (0.9, 0.9, 0.6), 0.014, 1500),
-    ("Queen", queen, (-1.3, -1.1, -1.15), (1.3, 2.3, 1.15), 0.018, 22000),
     ("Crown", crown, (-0.9, -0.55, -0.9), (0.9, 0.85, 0.9), 0.013, 5000),
     ("HandMirror", hand_mirror, (-0.8, -0.6, -0.5), (0.8, 1.4, 0.5), 0.013, 3000),
-    ("Thief", thief, (-2.0, -2.4, -1.9), (2.0, 2.9, 2.6), 0.03, 24000),
-    ("ThiefGlove", thief_glove, (-0.85, -0.9, -0.7), (0.8, 0.95, 0.7), 0.016, 4000),
-    ("ThiefArmor", thief_armor, (-2.0, -1.4, -1.6), (2.0, 2.7, 1.5), 0.024, 14000),
     ("ThiefWheel", thief_wheel, (-2.15, -2.15, -0.6), (2.15, 2.15, 0.6), 0.024, 6000),
-    ("Cloud", cloud, (-2.0, -2.2, -1.6), (2.0, 2.4, 2.0), 0.03, 14000),
     ("Mushroom", mushroom, (-1.2, -0.4, -1.2), (1.2, 1.7, 1.2), 0.02, 4500),
     ("Urchin", urchin, (-1.2, -1.2, -1.2), (1.2, 1.2, 1.2), 0.018, 5000),
     ("Gear", gear, (-1.3, -1.3, -0.4), (1.3, 1.3, 0.4), 0.018, 4000),
@@ -852,48 +409,9 @@ PARTS = [
 ]
 
 
-def preview(path):
-    """얼굴이 보이게 앞에서 본다."""
-    scene = bpy.context.scene
-    material = bpy.data.materials.new("Paint")
-    tree = material.node_tree
-    source = tree.nodes.new("ShaderNodeVertexColor")
-    source.layer_name = "Color"
-    tree.links.new(source.outputs[0], next(n for n in tree.nodes if n.type == "BSDF_PRINCIPLED").inputs["Base Color"])
-    spots = {"Palang": (-8, 2), "Toad": (-3.6, 1.6), "Queen": (0, 2), "Thief": (3.8, 2), "Cloud": (8, 2), "ThiefArmor": (11.8, 2),
-             "Pinwheel": (-10, -2.6), "ToadLeg": (-7.6, -2.6), "ToadArm": (-6, -2.6), "WindKey": (-4, -2.2), "Petal": (-2, -2.6), "Crown": (-0.6, -2.6),
-             "HandMirror": (0.8, -3), "ThiefGlove": (2.2, -2.6), "ThiefWheel": (4.8, -2.4), "Mushroom": (7.8, -3), "Urchin": (10, -2.6),
-             "Gear": (-8, -5.6), "Saw": (-5, -5.6), "Bush": (-2.8, -5.6), "Flower": (-1.2, -5.6), "Strawberry": (0.2, -5.6), "Watermelon": (1.8, -5.6), "Bloom": (4.4, -5.6), "Mole": (7.4, -5.6), "Princess": (10, -6), "PrincessArm": (11.4, -5.2)}
-    for o in made:
-        o.data.materials.append(material)
-        x, y = spots[o.name]
-        # 앞(-z)이 카메라를 보게 돌린다.
-        o.rotation_euler = (0, 0, math.pi * (o.name not in ("Mushroom", "Flower", "Bloom")) + 0.35)
-        o.location = (x, 0, y)
-    scene.world = bpy.data.worlds.new("sky")
-    background = next(n for n in scene.world.node_tree.nodes if n.type == "BACKGROUND")
-    background.inputs[0].default_value = (0.55, 0.65, 0.72, 1)
-    background.inputs[1].default_value = 0.7
-    sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN"))
-    sun.data.energy = 2.6
-    sun.rotation_euler = (math.radians(48), math.radians(-22), 0)
-    camera = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
-    camera.data.lens = 50
-    camera.location = (1, -34, 2)
-    camera.rotation_euler = (Vector((1, 0, -1.5)) - camera.location).to_track_quat("-Z", "Y").to_euler()
-    for o in (sun, camera):
-        bpy.context.collection.objects.link(o)
-    scene.camera = camera
-    scene.view_settings.view_transform = "Standard"
-    scene.render.resolution_x, scene.render.resolution_y = 2400, 1400
-    scene.render.filepath = path
-    bpy.ops.render.render(write_still=True)
-
-
-out, *picture = sys.argv[sys.argv.index("--") + 1:]
-for part in PARTS:
-    sculpt(*part)
-bpy.ops.export_scene.gltf(filepath=out, export_format="GLB", export_yup=True, export_texcoords=False, export_animations=False,
-                          export_vertex_color="ACTIVE", export_active_vertex_color_when_no_material=True)
-if picture:
-    preview(picture[0])
+out, *view = sys.argv[sys.argv.index("--") + 1:]
+for name, shape, *box in PARTS:
+    sculpt(name, shape, *box, face=((0, 1.04, -0.2), (0.56, 0.56, 0.4)) if shape is princess else None, fluffy=shape is bush)
+export(out)
+if view:
+    picture(view[0], {o.name: ((i % 7 - 3) * 3.2, 5 - i // 7 * 3.4) for i, o in enumerate(made)})
