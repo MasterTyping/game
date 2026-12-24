@@ -26,6 +26,10 @@ pub const RUNNING: u32 = 1;
 pub const GLAZED: u32 = 2;
 /// `PLAIN`의 `Instance::form`: 초록 잎이 분홍 꽃으로 핀 나무.
 pub const BLOSSOM: u32 = 3;
+/// `PLAIN`의 `Instance::form`: 붓질 없이 맑게 칠한 정령의 몸.
+pub const CLEAR: u32 = 4;
+/// `PLAIN`의 `Instance::form`: 그늘에 묻히지 않는 정령의 눈.
+pub const EYES: u32 = 5;
 pub const CRYSTAL: u32 = 5;
 pub const WOOD: u32 = 6;
 pub const STONE: u32 = 7;

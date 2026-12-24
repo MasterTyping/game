@@ -167,8 +167,8 @@ class Clay:
 
 # ---- 뽑아내기
 
-def sculpt(name, shape, low, high, step, triangles, bones=None, face=None, fluffy=False):
-    """bones를 주면 뼈를 따르는 비율도 담는다. face는 그늘을 덜 칠할 (자리, 크기)이고, fluffy는 뭉치째 바깥을 보게 한다."""
+def sculpt(name, shape, low, high, step, triangles, bones=None, face=None, fluffy=False, shine=1.0):
+    """bones를 주면 뼈를 따르는 비율도 담는다. face는 그늘을 덜 칠할 (자리, 크기)이고, fluffy는 뭉치째 바깥을 보게 한다. shine은 모서리 빛의 세기다."""
     if DRAFT:
         step, triangles = step * 1.7, triangles // 3
     axes = [np.arange(a, b, step, np.float32) for a, b in zip(low, high)]
@@ -220,7 +220,7 @@ def sculpt(name, shape, low, high, step, triangles, bones=None, face=None, fluff
         shade = shade * (1 - 0.75 * smooth(0.02, -0.02, ball(p, at, size)))
     crest = np.clip(1 + probe(p - normal * 0.05).d / 0.05, 0, 1)
     color = here.c * (1 - 0.62 * np.clip(shade, 0, 1))[:, None] * v(1, 0.97, 1.03)
-    color = color + (1.25 * color + 0.03) * (0.42 * crest * (1 - np.clip(shade * 2, 0, 1)))[:, None]
+    color = color + (1.25 * color + 0.03) * (0.42 * shine * crest * (1 - np.clip(shade * 2, 0, 1)))[:, None]
     if fluffy:
         # 얇은 잎이 제각각 뒤를 보면 가장자리 빛으로 허옇게 뜨므로 뭉치째 바깥을 보게 한다.
         normal = normal + 0.6 * p / np.linalg.norm(p, axis=1, keepdims=True)
@@ -245,6 +245,39 @@ def sculpt(name, shape, low, high, step, triangles, bones=None, face=None, fluff
         thing.modifiers.new("Skeleton", "ARMATURE").object = thing.parent
     made.append(thing)
     print(name, len(mesh.polygons), "삼각형", p.min(0).round(2), p.max(0).round(2))
+
+
+def detail(name, parts, bones):
+    """빚지 않고 면으로 바로 만드는 또렷한 부품. parts는 (따르는 뼈, (점, 바깥쪽, 색, 네모))다."""
+    at, out, color, quads, owner = [], [], [], [], []
+    for bone, (p, n, c, q) in parts:
+        owner += [bone] * len(p)
+        for one in q:
+            # 바깥쪽을 보게 도는 차례를 맞춘다.
+            i, j, k = one[:3]
+            if np.cross(p[j] - p[i], p[k] - p[i]) @ n[i] < 0 or np.allclose(p[i], p[j]) and np.cross(p[k] - p[j], p[one[3]] - p[j]) @ n[i] < 0:
+                one = one[::-1]
+            quads.append(tuple(i + len(at) for i in one))
+        at, out, color = at + list(p), out + list(n), color + list(c)
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata([tuple(map(float, p)) for p in at], [], quads)
+    mesh.shade_smooth()
+    mesh.normals_split_custom_set_from_vertices([tuple(map(float, n)) for n in out])
+    paint = mesh.color_attributes.new("Color", "FLOAT_COLOR", "POINT")
+    paint.data.foreach_set("color", np.array([(*c, 1) for c in color], np.float32).ravel())
+    mesh.color_attributes.active_color = paint
+    mesh.transform(Matrix.Rotation(math.pi / 2, 4, "X"))
+    thing = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(thing)
+    if bones:
+        for one in bones:
+            thing.vertex_groups.new(name=one)
+        for i, bone in enumerate(owner):
+            thing.vertex_groups[bone].add([i], 1.0, "REPLACE")
+        thing.parent = skeleton(bones)
+        thing.modifiers.new("Skeleton", "ARMATURE").object = thing.parent
+    made.append(thing)
+
 
 rigs = {}
 

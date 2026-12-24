@@ -103,9 +103,9 @@ const MORI: &[Chat] = &[
     Chat {
         when: |t| !won(t, Place::Garden),
         lines: &[
-            say(Keeper, "정원 끝에 허수아비가 하나 있네. 요즘은 참새가 앉으려 해도 돌기만 하더군."),
+            say(Keeper, "정원 끝에 바람의 정령이 하나 사네. 요즘은 참새가 놀러 가도 돌기만 하더군."),
             say(One, "전에는 안 그랬어요?"),
-            say(Keeper, "참새가 졸면 저녁까지 꼼짝도 안 하던 녀석이네. ...너무 세게는 말게."),
+            say(Keeper, "참새가 날개 위에서 졸면 저녁까지 꼼짝도 안 하던 녀석이네. ...너무 세게는 말게."),
         ],
     },
     Chat {
@@ -187,7 +187,7 @@ const WIND: &[Chat] = &[
         when: ended,
         lines: &[
             smile(PALANG, "꼬마 구름이랑 같이 돌았어. 걔, 돌면 비를 뿌리더라. 홀딱 젖었어."),
-            say(One, "허수아비는 젖으면 안 되지 않아?"),
+            say(One, "날개가 젖으면 못 날지 않아?"),
             smile(PALANG, "참새가 목욕하고 갔으니까 됐어."),
         ],
     },

@@ -72,6 +72,9 @@ pub enum Shape {
     Portal,
     /// 보스의 몸. 저마다의 뼈대를 따르고, 눈과 손에 든 것은 게임이 뼈에 붙인다.
     Palang,
+    PalangFace,
+    PalangEyes,
+    PalangLids,
     Toad,
     Queen,
     Thief,
@@ -203,8 +206,11 @@ const PROPS: [(Shape, &str); 10] = [
     (Shape::Guidepost, "Guidepost"),
     (Shape::Portal, "Portal"),
 ];
-const ACTORS: [(Shape, &str, &[u8]); 6] = [
+const ACTORS: [(Shape, &str, &[u8]); 9] = [
     (Shape::Palang, "Palang", PALANG),
+    (Shape::PalangFace, "PalangFace", PALANG),
+    (Shape::PalangEyes, "PalangEyes", PALANG),
+    (Shape::PalangLids, "PalangLids", PALANG),
     (Shape::Toad, "Toad", TOAD),
     (Shape::Queen, "Queen", QUEEN),
     (Shape::Thief, "Thief", THIEF),
@@ -489,7 +495,7 @@ mod tests {
             let part = &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize];
             assert!(!part.is_empty() && part.len() % 3 == 0);
             // 단위나 축이 틀리면 크기를 벗어난다.
-            let reach = if shape >= Shape::OakTree { 7.0 } else if matches!(shape, Shape::SignBoard | Shape::Banner) { 3.6 } else { 2.5 };
+            let reach = if shape >= Shape::OakTree { 7.0 } else if matches!(shape, Shape::SignBoard | Shape::Banner) { 3.6 } else if shape == Shape::Palang { 3.0 } else { 2.5 };
             assert!(part.iter().all(|v| v.position.abs().max_element() < reach && (v.normal.length() - 1.0).abs() < 1e-2));
             // 소품은 재질 색만 쓴다.
             assert!(shape >= Shape::OakTree || part.iter().all(|v| (v.layer > 0) == (shape < Shape::SignBoard)), "{shape:?} 텍스처");
