@@ -239,6 +239,47 @@ pub enum Shape {
     Basket,
     Cake,
     Boots,
+    // 층마다 함께 쓰는 장치와 발판. 원점과 크기는 `assets/devices.py`에 있다.
+    PlateStone,
+    PlateTracery,
+    PlateGem,
+    GateScreen,
+    GateEnamel,
+    GateStrap,
+    LiftEdge,
+    LiftCorner,
+    LiftWorks,
+    Foothold,
+    Footmark,
+    LeadedPane,
+    IceTile,
+    IceSlab,
+    IceCrest,
+    MillDrum,
+    BlindDoor,
+    PadLeaf,
+    VineStem,
+    GemRound,
+    GemSpire,
+    GemBar,
+    GemBezel,
+    SongBoard,
+    SongBell,
+    BellEnamel,
+    Armillary,
+    Rubble,
+    CageLamp,
+    LampGlass,
+    WellBucket,
+    CordRope,
+    CordChain,
+    HookRing,
+    RailTrack,
+    RailStop,
+    RailRod,
+    ThornClump,
+    IronCrate,
+    CrateEnamel,
 }
 
 const ALL: [Shape; 8] = [Shape::Box, Shape::Ball, Shape::Cylinder, Shape::Cone, Shape::Ring, Shape::Rock, Shape::Dab, Shape::Plate];
@@ -438,6 +479,49 @@ const GOTHIC: [(Shape, &str); 25] = [
     (Shape::Arcade, "Arcade"),
 ];
 
+const DEVICES: [(Shape, &str); 40] = [
+    (Shape::PlateStone, "PlateStone"),
+    (Shape::PlateTracery, "PlateTracery"),
+    (Shape::PlateGem, "PlateGem"),
+    (Shape::GateScreen, "GateScreen"),
+    (Shape::GateEnamel, "GateEnamel"),
+    (Shape::GateStrap, "GateStrap"),
+    (Shape::LiftEdge, "LiftEdge"),
+    (Shape::LiftCorner, "LiftCorner"),
+    (Shape::LiftWorks, "LiftWorks"),
+    (Shape::Foothold, "Foothold"),
+    (Shape::Footmark, "Footmark"),
+    (Shape::LeadedPane, "LeadedPane"),
+    (Shape::IceTile, "IceTile"),
+    (Shape::IceSlab, "IceSlab"),
+    (Shape::IceCrest, "IceCrest"),
+    (Shape::MillDrum, "MillDrum"),
+    (Shape::BlindDoor, "BlindDoor"),
+    (Shape::PadLeaf, "PadLeaf"),
+    (Shape::VineStem, "VineStem"),
+    (Shape::GemRound, "GemRound"),
+    (Shape::GemSpire, "GemSpire"),
+    (Shape::GemBar, "GemBar"),
+    (Shape::GemBezel, "GemBezel"),
+    (Shape::SongBoard, "SongBoard"),
+    (Shape::SongBell, "SongBell"),
+    (Shape::BellEnamel, "BellEnamel"),
+    (Shape::Armillary, "Armillary"),
+    (Shape::Rubble, "Rubble"),
+    (Shape::CageLamp, "CageLamp"),
+    (Shape::LampGlass, "LampGlass"),
+    (Shape::WellBucket, "WellBucket"),
+    (Shape::CordRope, "CordRope"),
+    (Shape::CordChain, "CordChain"),
+    (Shape::HookRing, "HookRing"),
+    (Shape::RailTrack, "RailTrack"),
+    (Shape::RailStop, "RailStop"),
+    (Shape::RailRod, "RailRod"),
+    (Shape::ThornClump, "ThornClump"),
+    (Shape::IronCrate, "IronCrate"),
+    (Shape::CrateEnamel, "CrateEnamel"),
+];
+
 pub fn build() -> Meshes {
     let mut vertices = vec![];
     let mut ranges: Vec<_> = ALL
@@ -500,6 +584,7 @@ pub fn build() -> Meshes {
     }
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/gothic.glb"), &GOTHIC));
     ranges.extend(fittings);
+    ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/devices.glb"), &DEVICES));
     Meshes { vertices, ranges, textures }
 }
 
@@ -634,9 +719,9 @@ mod tests {
     #[test]
     fn shapes_fit_the_unit_box_and_face_outward() {
         let Meshes { vertices, ranges, textures } = build();
-        assert_eq!(ranges.len(), Shape::Boots as usize + 1);
+        assert_eq!(ranges.len(), Shape::CrateEnamel as usize + 1);
         assert!(vertices.iter().all(|v| (v.layer as usize) < textures.len()));
-        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).chain(GOTHIC).chain(FITTINGS).enumerate() {
+        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).chain(GOTHIC).chain(FITTINGS).chain(DEVICES).enumerate() {
             assert_eq!(shape as usize, ALL.len() + i);
             let part = &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize];
             assert!(!part.is_empty() && part.len() % 3 == 0);

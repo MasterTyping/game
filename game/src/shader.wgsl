@@ -1428,7 +1428,7 @@ fn fs(in: Varying) -> @location(0) vec4f {
         color += (base * 0.8 + 0.2) * spark * ground.gloss * 1.6;
         color *= 1.0 + shine * mix(-0.30, 0.35, smoothstep(-0.25, 0.45, mirror.y));
     }
-    if (in.material == PLAIN && in.form == LUCENT) {
+    if (in.material == PLAIN && (in.form == LUCENT || in.form == BOARD)) {
         color += base * 0.7;
     }
     var cover = in.color.a;
