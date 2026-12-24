@@ -301,9 +301,6 @@ sculpt("Air", air, *BOX, 0.0115, 9000, AIR)
 sculpt("Earth", earth, *BOX, 0.0115, 9000, EARTH)
 sculpt("Storm", storm, *BOX, 0.0115, 9000, STORM)
 sculpt("Fog", fog, *BOX, 0.0115, 9000, FOG)
-for thing in made:
-    # 삼각형을 줄이다 겹친 면을 버린다.
-    thing.data.validate(clean_customdata=False)
 export(out)
 if view:
     picture(view[0], {o.name: (i * 1.9 - 2.85, 0) for i, o in enumerate(made)}, (0.5, 2.2))

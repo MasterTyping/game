@@ -4,11 +4,12 @@
 
 mod clock;
 mod crystal;
+mod face;
 mod garden;
 mod heart;
 pub mod sheet;
 
-use glam::{EulerRot, Mat4, Quat, Vec2, Vec3};
+use glam::{EulerRot, Mat4, Quat, Vec3};
 use sim::castle::Place;
 use sim::level::EnemyKind;
 use sim::rpg::Event;
@@ -17,7 +18,7 @@ use std::f32::consts::{PI, TAU};
 
 use crate::anim::FILM_RISE;
 use crate::fx;
-use crate::models::{DARK, Rig, hex, instance, random, shadow};
+use crate::models::{hex, instance, random, shadow};
 use crate::puppet::{Bones, Hands, JUMP, Look, Pose, SPIN, Stage, Sway, around, trail, yaw};
 use crate::render::{GLOW, Instance, MAX_BONES, SPIRIT};
 use crate::shapes::{CRITTERS, Shape};
@@ -207,7 +208,7 @@ fn step(phase: f32, contact: f32, length: f32) -> (f32, f32) {
         return (half * (2.0 * p / contact - 1.0), 0.0);
     }
     let q = (p - contact) / (1.0 - contact);
-    (half * (1.0 - 2.0 * q * q * (3.0 - 2.0 * q)), (q * PI).sin())
+    (half * (1.0 - 2.0 * smooth(q)), (q * PI).sin())
 }
 
 /// 규칙에서 읽은 적의 한 순간.
@@ -288,7 +289,8 @@ impl Actor {
             // 공이 터지면 몸은 이미 없으므로 조각만 흩어진다.
             m.since = if next == State::Death && m.state == State::Sleep { SQUASH } else { 0.0 };
             m.state = next;
-            (self.from, self.fade) = (self.steady.clone(), FADE);
+            // 잠들면 출렁임이 바로 멎으므로, 늘어진 끝이 튀지 않게 출렁이던 자세에서 섞기 시작한다.
+            (self.from, self.fade) = (if next == State::Sleep { self.now.pose.clone() } else { self.steady.clone() }, FADE);
         }
         if m.state == State::Death && m.since > SQUASH {
             self.before = self.now.clone();
@@ -328,8 +330,7 @@ impl Actor {
         let mut pose = hands.pose;
         if self.fade > 0 {
             self.fade -= 1;
-            let t = 1.0 - self.fade as f32 / FADE as f32;
-            pose = self.from.mix(&pose, t * t * (3.0 - 2.0 * t));
+            pose = self.from.mix(&pose, smooth(1.0 - self.fade as f32 / FADE as f32));
         }
         self.steady = pose.clone();
         if m.state == State::Sleep {
@@ -401,50 +402,29 @@ fn burst(out: &mut Vec<Instance>, at: Vec3, (kind, color): (u32, u32), seed: u32
     }
 }
 
-/// 눈 하나. `turn`은 앞(-z)을 보는 눈을 돌리는 회전이고 `size`는 너비와 높이, `gaze`는 눈동자가 간 쪽(-1~1)이다.
-struct Eye {
-    at: Vec3,
-    turn: Quat,
-    size: Vec2,
-    /// 흰자와 눈동자의 색.
-    colors: [u32; 2],
-    /// 어둠 속에서도 빛나는 눈.
-    glow: bool,
-    /// 눈의 너비와 높이에 견준 눈동자의 크기. 0이면 눈동자가 없다.
-    pupil: Vec2,
-    gaze: Vec2,
-    /// 감은 정도(0~1).
-    shut: f32,
-}
-
-impl Eye {
-    fn draw(&self, rig: &mut Rig) {
-        let Self { at, turn, size, shut, .. } = *self;
-        rig.material = if self.glow { GLOW } else { SPIRIT };
-        let mut put = |offset: Vec3, lean: f32, size: Vec3, color: u32| rig.turned(Shape::Ball, at + turn * offset, turn * Quat::from_rotation_z(lean), size, hex(color));
-        if shut > 0.8 {
-            // 감은 눈은 아래로 휜 줄이다.
-            let (wide, deep) = (size.x * 0.45, size.x * 0.22);
-            for i in -3..=3 {
-                let x = i as f32 / 3.0;
-                put(Vec3::new(x * wide, (x * x - 0.6) * deep, -size.x * 0.12), (2.0 * x * deep).atan2(wide), Vec3::new(wide * 0.55, size.x * 0.09, size.x * 0.20), DARK);
-            }
-            return;
-        }
-        let tall = size.y * (1.0 - shut);
-        put(Vec3::ZERO, 0.0, Vec3::new(size.x, tall, size.x * 0.45), self.colors[0]);
-        if self.pupil.x > 0.0 {
-            let wide = Vec2::new(size.x * self.pupil.x, tall * self.pupil.y);
-            let to = self.gaze * Vec2::new(size.x, tall) * (Vec2::ONE - self.pupil) * 0.42;
-            put(Vec3::new(to.x, to.y, -size.x * 0.17), 0.0, wide.extend(size.x * 0.18), self.colors[1]);
-            put(Vec3::new(to.x - wide.x * 0.18, to.y + wide.y * 0.22, -size.x * 0.25), 0.0, Vec3::new(wide.x * 0.34, wide.x * 0.34, size.x * 0.08), 0xffffff);
-        }
-    }
-}
-
 /// 몸과 같은 재질의 작은 방울이나 조각.
 fn bit(out: &mut Vec<Instance>, shape: Shape, at: Vec3, turn: Quat, size: Vec3, color: u32, coat: Coat) {
     out.push(Instance { form: coat.form(0), ..instance(shape, at, turn, size, hex(color).extend(1.0), SPIRIT) });
+}
+
+/// 두 점 사이를 튀는 꺾인 번개. `beat`가 바뀔 때마다 꼴이 바뀐다.
+fn bolt(out: &mut Vec<Instance>, (shape, color): (Shape, u32), from: Vec3, to: Vec3, wide: f32, beat: u32) {
+    const PARTS: u32 = 5;
+    let point = |i: u32| {
+        let shake = |n: u32| random(beat.wrapping_mul(31).wrapping_add(i * 3 + n)) - 0.5;
+        let loose = if i.is_multiple_of(PARTS) { 0.0 } else { from.distance(to) * 0.33 };
+        from.lerp(to, i as f32 / PARTS as f32) + Vec3::new(shake(0), shake(1), shake(2)) * loose
+    };
+    for i in 0..PARTS {
+        let (a, b) = (point(i), point(i + 1));
+        let turn = Quat::from_rotation_arc(Vec3::Y, (b - a).normalize_or(Vec3::Y));
+        out.push(instance(shape, (a + b) / 2.0, turn, Vec3::new(wide, a.distance(b) * 1.15, wide), hex(color).extend(1.0), GLOW));
+    }
+}
+
+fn smooth(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
 /// 사람이나 작은 창이 비추는 곳에서 이보다 먼 적은 움직이지도 그리지도 않는다.

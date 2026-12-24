@@ -213,6 +213,8 @@ def sculpt(name, shape, low, high, step, triangles, bones=None, face=None, fluff
     modifier.ratio = min(1, triangles / (len(quads) * 2))
     bpy.ops.object.modifier_apply(modifier="fewer")
     mesh = thing.data
+    # 삼각형을 줄이다 겹친 면을 버린다.
+    mesh.validate()
 
     p = np.empty(len(mesh.vertices) * 3, np.float32)
     mesh.vertices.foreach_get("co", p)

@@ -3,7 +3,8 @@
 use glam::{Mat4, Quat, Vec2, Vec3};
 use std::f32::consts::{PI, TAU};
 
-use super::{Act, Coat, Flow, Mood, State, bit, step, tilt};
+use super::face::{GAPE, MAD, WIDE};
+use super::{Act, Coat, Flow, Mood, State, bit, smooth, step, tilt};
 use crate::fx;
 use crate::models::{hex, instance, random};
 use crate::puppet::{Hands, Look, Stage, Sway, Track, Track::*, hit, k, pop};
@@ -23,11 +24,6 @@ pub static ACTS: [Act; 4] = [
 ];
 
 // ---- 얼굴. 반쯤 감긴 아몬드 눈, 짙은 속눈썹, 가는 눈썹, 비뚜름한 입을 넷이 함께 쓴다.
-
-/// `Pose::dials`의 뜻. 눈을 크게 뜬 정도, 노려보는 정도, 입을 벌린 정도다.
-const WIDE: usize = 0;
-const MAD: usize = 1;
-const GAPE: usize = 2;
 
 /// 자리와 기울기(도)는 `crystal.py`가 찍어 주는 x > 0 쪽의 값이다.
 struct Spot([f32; 3], [f32; 2]);
@@ -308,11 +304,6 @@ fn jelly(m: &Mood, h: &mut Hands) {
         State::Death => flare(h, 50.0, 60.0, 60.0),
         _ => {}
     }
-}
-
-fn smooth(t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
 }
 
 fn jelly_look(s: &mut Stage, look: &Look, m: &Mood) {

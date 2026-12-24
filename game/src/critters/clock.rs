@@ -1,9 +1,10 @@
 //! 태엽 탑의 정령. 불씨 다람쥐와 김 달팽이는 쫓아오고, 들불 염소와 용암 게는 순찰한다. 뼈의 이름과 자리는 `assets/critters/clock.py`에 있다.
 
-use glam::{Mat3, Mat4, Quat, Vec2, Vec3};
+use glam::{Mat4, Quat, Vec2, Vec3};
 use std::f32::consts::{PI, TAU};
 
-use super::{Act, Coat, Flow, Mood, State, step};
+use super::face::{GAPE, MAD, Skull, WIDE};
+use super::{Act, Coat, Flow, Mood, State, smooth, step};
 use crate::fx;
 use crate::models::{hex, random};
 use crate::puppet::{Hands, Look, Stage, Sway, Track, Track::*, hit, k, pop};
@@ -19,16 +20,12 @@ pub static ACTS: [Act; 4] = [
 
 // ---- 낯. 반쯤 내린 눈꺼풀과 짙은 속눈썹, 가는 눈썹과 입을 얼굴이 되는 공의 겉에 붙인다.
 
-/// 표정을 담는 `dials`의 자리. 놀라 뜬 정도, 성난 정도, 벌린 입, 질끈 감은 정도다.
-const WIDE: usize = 0;
-const MAD: usize = 1;
-const OPEN: usize = 2;
+/// 질끈 감은 정도를 담는 `dials`의 자리.
 const WINCE: usize = 3;
 
 struct Face {
     bone: &'static str,
-    /// 얼굴이 되는 공의 자리와 지름. `clock.py`의 `*_FACE`와 같다.
-    ball: [[f32; 3]; 2],
+    skull: Skull,
     /// 눈의 자리(x, y)와, 너비, 높이, 두께의 반.
     eye: [f32; 2],
     size: [f32; 3],
@@ -56,15 +53,15 @@ struct Face {
 
 const FEEL_NOTICE: &[Track] = &[
     Dial(WIDE, &[k(0.0, 0.0, 0.0, 0.0), pop(0.12, 1.0, 0.0, 0.0), k(0.38, 1.0, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
-    Dial(OPEN, &[k(0.0, 0.0, 0.0, 0.0), pop(0.14, 0.45, 0.0, 0.0), k(0.36, 0.35, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
+    Dial(GAPE, &[k(0.0, 0.0, 0.0, 0.0), pop(0.14, 0.45, 0.0, 0.0), k(0.36, 0.35, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
 ];
 const FEEL_ATTACK: &[Track] = &[
     Dial(MAD, &[k(0.0, 0.0, 0.0, 0.0), k(0.08, 1.0, 0.0, 0.0), k(0.42, 1.0, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
-    Dial(OPEN, &[k(0.0, 0.0, 0.0, 0.0), k(0.10, 0.2, 0.0, 0.0), hit(0.20, 1.0, 0.0, 0.0), k(0.36, 0.8, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
+    Dial(GAPE, &[k(0.0, 0.0, 0.0, 0.0), k(0.10, 0.2, 0.0, 0.0), hit(0.20, 1.0, 0.0, 0.0), k(0.36, 0.8, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
 ];
 const FEEL_FLINCH: &[Track] = &[
     Dial(WINCE, &[k(0.0, 1.0, 0.0, 0.0), k(0.28, 1.0, 0.0, 0.0), k(0.4, 0.0, 0.0, 0.0)]),
-    Dial(OPEN, &[k(0.0, 0.0, 0.0, 0.0), pop(0.08, 0.5, 0.0, 0.0), k(0.4, 0.0, 0.0, 0.0)]),
+    Dial(GAPE, &[k(0.0, 0.0, 0.0, 0.0), pop(0.08, 0.5, 0.0, 0.0), k(0.4, 0.0, 0.0, 0.0)]),
 ];
 
 /// 상태마다의 표정. 자세와 함께 섞이므로 `dials`에 담는다.
@@ -84,34 +81,18 @@ fn toward(way: Vec3) -> Mat4 {
 }
 
 impl Face {
-    /// 앞에서 (x, y)를 볼 때 얼굴 겉의 점과 그 법선.
-    fn skin(&self, x: f32, y: f32) -> (Vec3, Vec3) {
-        let (at, r) = (Vec3::from(self.ball[0]), Vec3::from(self.ball[1]) / 2.0);
-        let d = Vec2::new(x - at.x, y - at.y) / r.truncate();
-        let q = Vec3::new(d.x, d.y, -(1.0 - d.length_squared()).max(0.02).sqrt());
-        (at + q * r, (q / r).normalize())
-    }
-
     /// 얼굴을 따라 휘는 선. `path`는 0~1을 받고, 양 끝으로 갈수록 가늘다. `lift`만큼 겉에서 띄운다.
     fn stroke(&self, put: &mut impl FnMut(Shape, Mat4, u32), n: u32, (thick, lift): (f32, f32), color: u32, path: impl Fn(f32) -> Vec2) {
-        let spot = |t: f32| {
-            let p = path(t);
-            let (at, normal) = self.skin(p.x, p.y);
-            (at + normal * lift, normal)
-        };
         for i in 0..n {
-            let ((a, _), (b, _)) = (spot(i as f32 / n as f32), spot((i + 1) as f32 / n as f32));
+            let (at, turn, long) = self.skull.seam(path(i as f32 / n as f32), path((i + 1) as f32 / n as f32), lift);
             let t = (i as f32 + 0.5) / n as f32;
-            let along = (b - a).normalize();
-            let up = along.cross(spot(t).1).normalize();
-            let turn = Quat::from_mat3(&Mat3::from_cols(along, up, along.cross(up)));
             let fine = thick * (1.0 - 0.75 * (2.0 * t - 1.0).powi(2));
-            put(Ball, Mat4::from_scale_rotation_translation(Vec3::new(a.distance(b) * 1.55, fine, fine), turn, (a + b) / 2.0), color);
+            put(Ball, Mat4::from_scale_rotation_translation(Vec3::new(long * 1.55, fine, fine), turn, at), color);
         }
     }
 
     fn draw(&self, s: &mut Stage, look: &Look, m: &Mood, coat: Coat) {
-        let [wide, mad, open, wince] = [WIDE, MAD, OPEN, WINCE].map(|n| look.dials[n].clamp(0.0, 1.2));
+        let [wide, mad, open, wince] = [WIDE, MAD, GAPE, WINCE].map(|n| look.dials[n].clamp(0.0, 1.2));
         let form = Coat { flow: 0.0, ..coat }.form(0);
         look.on(s, self.bone, |rig| {
             let mut put = |shape: Shape, model: Mat4, color: u32| {
@@ -134,7 +115,7 @@ impl Face {
             let open = self.parted.max(open);
             if open > 0.05 && m.state != State::Sleep {
                 let drop = 0.17 * open;
-                let (at, normal) = self.skin(0.0, y - drop * 0.38);
+                let (at, normal) = self.skull.skin(Vec2::new(0.0, y - drop * 0.38), 0.0);
                 let hole = Mat4::from_translation(at - normal * 0.012) * toward(normal);
                 // 극이 앞을 보므로 z가 위아래다.
                 put(Ball, hole * Mat4::from_scale(Vec3::new(half * 1.5, 0.05, drop)), 0x4a1424);
@@ -144,15 +125,15 @@ impl Face {
             if self.fang[1] > 0.0 && m.state != State::Sleep {
                 let p = lips(self.fang[0] * 0.5 + 0.5);
                 let long = self.fang[1] * (1.0 + 0.5 * open);
-                let (at, normal) = self.skin(p.x, p.y - long * 0.45);
-                put(Cone, Mat4::from_translation(at + normal * 0.006) * Mat4::from_rotation_x(PI) * Mat4::from_scale(Vec3::new(long * 0.62, long, 0.035)), 0xfff6e4);
+                let (at, _) = self.skull.skin(p - Vec2::Y * long * 0.45, 0.006);
+                put(Cone, Mat4::from_translation(at) * Mat4::from_rotation_x(PI) * Mat4::from_scale(Vec3::new(long * 0.62, long, 0.035)), 0xfff6e4);
             }
         });
     }
 
     /// 눈 하나. 지름이 같은 공을 조금 비껴 겹치면 그 사이가 평평하게 잘리므로, 그것이 눈꺼풀이 된다.
     fn eye(&self, put: &mut impl FnMut(Shape, Mat4, u32), side: f32, m: &Mood, [wide, mad, wince]: [f32; 3]) {
-        let (at, normal) = self.skin(side * self.eye[0], self.eye[1]);
+        let (at, normal) = self.skull.skin(Vec2::new(side * self.eye[0], self.eye[1]), 0.0);
         let size = Vec3::from(self.size) * Vec3::new(1.0 + 0.05 * wide, 1.0 + 0.12 * wide, 1.0);
         let turn = Quat::from_rotation_y((-normal.x).atan2(-normal.z)) * Quat::from_rotation_x(normal.y.asin()) * Quat::from_rotation_z(side * self.slant.to_radians());
         let base = Mat4::from_scale_rotation_translation(size, turn, at - normal * size.z * 0.35);
@@ -287,8 +268,7 @@ fn ember(m: &Mood, h: &mut Hands) {
         h.shift("Root", 0.0, 0.03, 0.0);
         h.turn("Head", -13.0, 0.0, 7.0);
         // 꼬리는 길어서 한꺼번에 접으면 휙 지나간다.
-        let curl = (m.since / 0.6).min(1.0);
-        let curl = curl * curl * (3.0 - 2.0 * curl);
+        let curl = smooth(m.since / 0.6);
         h.turn("Tail1", 0.0, 0.0, 84.0 * curl);
         h.size("Tail1", 0.80, 0.90, 0.85);
         h.turn("Tail2", -46.0 * curl, 0.0, 0.0);
@@ -345,7 +325,7 @@ fn ember(m: &Mood, h: &mut Hands) {
 
 const EMBER_FACE: Face = Face {
     bone: "Head",
-    ball: [[0.0, 0.12, -0.10], [1.12, 0.84, 0.90]],
+    skull: Skull([0.0, 0.12, -0.10], [1.12, 0.84, 0.90]),
     eye: [0.225, 0.13],
     size: [0.150, 0.150, 0.075],
     slant: 7.0,
@@ -475,7 +455,7 @@ fn steam(m: &Mood, h: &mut Hands) {
 
 const STEAM_FACE: Face = Face {
     bone: "Head",
-    ball: [[0.0, -0.10, -0.32], [0.90, 0.80, 0.72]],
+    skull: Skull([0.0, -0.10, -0.32], [0.90, 0.80, 0.72]),
     eye: [0.200, -0.045],
     size: [0.150, 0.150, 0.075],
     slant: -5.0,
@@ -633,7 +613,7 @@ fn goat(m: &Mood, h: &mut Hands) {
 
 const GOAT_FACE: Face = Face {
     bone: "Head",
-    ball: [[0.0, 0.06, -0.22], [0.92, 0.82, 0.76]],
+    skull: Skull([0.0, 0.06, -0.22], [0.92, 0.82, 0.76]),
     eye: [0.205, 0.085],
     size: [0.150, 0.130, 0.070],
     slant: 20.0,
@@ -773,7 +753,7 @@ fn crab(m: &Mood, h: &mut Hands) {
 
 const CRAB_FACE: Face = Face {
     bone: "Body",
-    ball: [[0.0, -0.14, -0.10], [1.06, 0.72, 0.88]],
+    skull: Skull([0.0, -0.14, -0.10], [1.06, 0.72, 0.88]),
     eye: [0.215, -0.095],
     size: [0.160, 0.125, 0.070],
     slant: 12.0,
@@ -803,4 +783,10 @@ fn crab_face(s: &mut Stage, look: &Look, m: &Mood) {
         let from = look.spot("Shell", Vec3::new(random(seed) * 0.7 - 0.35, 0.36, random(seed + 3) * 0.5 - 0.1));
         fx::sprite(s.out, from + Vec3::new(side * 0.2, 0.6 * p, 0.0), 0.09 * (1.0 - 0.5 * p), (hex(0xffa040), (1.0 - p) * (p * 8.0).min(1.0)), (1, random(seed), 0.0));
     }
+}
+
+/// 모형 스크립트와 견줄 수.
+#[cfg(test)]
+pub fn faces() -> [(&'static str, Vec<f32>); 4] {
+    [("EMBER", EMBER_FACE), ("STEAM", STEAM_FACE), ("GOAT", GOAT_FACE), ("CRAB", CRAB_FACE)].map(|(name, f)| (name, f.skull.numbers()))
 }

@@ -1,14 +1,15 @@
 //! 성의 심장의 정령. 바람과 흙은 쫓아오고, 폭풍과 안개는 순찰한다. 뼈의 이름과 자리는 `assets/critters/heart.py`에 있다.
 
-use glam::{Mat3, Quat, Vec2, Vec3};
+use glam::{Quat, Vec2, Vec3};
 use std::f32::consts::{PI, TAU};
 
-use super::{Act, Coat, Flow, Mood, State, step};
+use super::face::{GAPE, MAD, Skull, WIDE};
+use super::{Act, Coat, Flow, Mood, State, bolt, step};
 use crate::fx;
 use crate::models::{Rig, hex, instance, random};
 use crate::puppet::{Hands, Look, Stage, Sway, Track, Track::*, hit, k, pop};
 use crate::render::{GLOW, SPIRIT};
-use crate::shapes::Shape::{Ball, Cone};
+use crate::shapes::Shape::{self, Ball, Cone};
 
 pub static ACTS: [Act; 4] = [
     Act { sways: AIR_SWAYS, pose: air, draw: air_draw, coat: Coat { glow: 0.2, rim: 0.4, clear: 0.3, gloss: 0.1, flow: 0.25, kind: Flow::Smoke }, burst: (7, 0xd8d0ff) },
@@ -19,18 +20,14 @@ pub static ACTS: [Act; 4] = [
 
 // ---- 얼굴. 모형에 파 둔 아몬드 꼴 구멍 속에 눈알을 놓아 눈꺼풀이 홍채를 가리게 하고, 속눈썹과 눈썹과 입은 얼굴 위에 선으로 긋는다.
 
-/// 표정. 0이면 평소이고, 눈은 -1이 가늘게 1이 크게, 눈썹은 1이 치켜들기, 성은 1이 미간 모으기, 입은 1이 다 벌리기다.
-const LID: usize = 0;
-const BROW: usize = 1;
-const ANGER: usize = 2;
-const MOUTH: usize = 3;
+/// 눈썹을 치켜든 정도를 담는 `dials`의 자리.
+const BROW: usize = 3;
 /// 두 눈꺼풀이 열린 배율. `lids`가 뼈와 함께 정한다.
 const OPEN: [usize; 2] = [4, 5];
 
 /// 자리와 크기는 `heart.py`의 `*_FACE`와 같아야 한다. 오른쪽(+x)을 적고 왼쪽은 거울에 비춘다.
 struct Face {
-    at: Vec3,
-    size: Vec3,
+    skull: Skull,
     eye: Vec2,
     wide: f32,
     up: f32,
@@ -53,22 +50,11 @@ struct Face {
 }
 
 impl Face {
-    /// 얼굴 겉의 점과 바깥쪽. `lift`만큼 띄운다.
-    fn skin(&self, p: Vec2, lift: f32) -> (Vec3, Vec3) {
-        let half = self.size / 2.0;
-        let q = (p - self.at.truncate()) / half.truncate();
-        let z = -(1.0 - q.length_squared()).max(0.0).sqrt();
-        let out = (q.extend(z) / half).normalize();
-        (self.at + q.extend(z) * half + out * lift, out)
-    }
-
     fn stroke(&self, rig: &mut Rig, line: &[Vec2], wide: impl Fn(f32) -> f32, lift: f32) {
         let last = (line.len() - 2).max(1) as f32;
         for (i, pair) in line.windows(2).enumerate() {
-            let ((a, out), (b, _)) = (self.skin(pair[0], lift), self.skin(pair[1], lift));
-            let (x, wide) = ((b - a).normalize_or(Vec3::X), wide(i as f32 / last));
-            let up = out.cross(x).normalize();
-            rig.turned(Ball, (a + b) / 2.0, Quat::from_mat3(&Mat3::from_cols(x, up, x.cross(up))), Vec3::new(a.distance(b) * 1.45 + wide * 0.3, wide, wide * 0.7), hex(self.line));
+            let ((at, turn, long), wide) = (self.skull.seam(pair[0], pair[1], lift), wide(i as f32 / last));
+            rig.turned(Ball, at, turn, Vec3::new(long * 1.45 + wide * 0.3, wide, wide * 0.7), hex(self.line));
         }
     }
 
@@ -99,7 +85,7 @@ impl Face {
                 // 내려온 눈꺼풀은 이마 쪽 굴곡을 지녀 뒤로 물러나 있으므로, 눈알도 그만큼 낮추고 넣는다.
                 let half = open.min(1.0);
                 let mut disc = |p: Vec2, size: Vec2, deep: f32, color: u32| {
-                    let (at, out) = self.skin(p * flip, 0.0);
+                    let (at, out) = self.skull.skin(p * flip, 0.0);
                     let long = size.max_element() * 0.22;
                     rig.turned(Ball, at - out * (deep + 0.022 * (1.0 - half) + long / 2.0), Quat::from_rotation_arc(Vec3::NEG_Z, out), size.extend(long), hex(color));
                 };
@@ -117,15 +103,15 @@ impl Face {
             }
             rig.material = SPIRIT;
             for side in [1.0, -1.0] {
-                let [a, b, c] = self.brow.map(|p| (self.eye + p + Vec2::Y * (0.055 * dial(BROW) - 0.06 * dial(ANGER) * (0.5 - p.x / self.wide * 0.5))) * Vec2::new(side, 1.0));
+                let [a, b, c] = self.brow.map(|p| (self.eye + p + Vec2::Y * (0.055 * dial(BROW) - 0.06 * dial(MAD) * (0.5 - p.x / self.wide * 0.5))) * Vec2::new(side, 1.0));
                 let bend = |t: f32| a * (1.0 - t) * (1.0 - t) + (b * 2.0 - (a + c) * 0.5) * 2.0 * t * (1.0 - t) + c * t * t;
                 let line: Vec<Vec2> = (0..6).map(|i| bend(i as f32 / 5.0)).collect();
                 self.stroke(rig, &line, |t| self.thick * (1.0 - 0.72 * t) * (0.7 + 0.3 * (t * 5.0).min(1.0)), 0.004);
             }
-            let open = dial(MOUTH).clamp(0.0, 1.2);
+            let open = dial(GAPE).clamp(0.0, 1.2);
             let middle = (self.mouth[1] + self.mouth[3]) / 2.0;
             let mut flat = |p: Vec2, size: Vec3, lift: f32, color: u32| {
-                let (at, out) = self.skin(p, lift);
+                let (at, out) = self.skull.skin(p, lift);
                 rig.turned(Ball, at, Quat::from_rotation_arc(Vec3::NEG_Z, out), size, hex(color));
             };
             if open > 0.05 {
@@ -137,7 +123,7 @@ impl Face {
                 flat(middle + Vec2::new(-0.012, -0.020), Vec3::new(0.075, 0.070, 0.030) * self.tongue, 0.004, 0xec8296);
             }
             if let Some(x) = self.fang {
-                let (at, out) = self.skin(middle + Vec2::new(x, -0.022 - 0.012 * open), 0.006);
+                let (at, out) = self.skull.skin(middle + Vec2::new(x, -0.022 - 0.012 * open), 0.006);
                 rig.turned(Cone, at, Quat::from_rotation_arc(Vec3::NEG_Z, out) * Quat::from_rotation_x(PI), Vec3::new(0.036, 0.055 + 0.02 * open, 0.026), hex(0xfffdf0));
             }
             self.stroke(rig, &self.mouth, |t| 0.012 + 0.012 * (t * PI).sin(), 0.004);
@@ -147,7 +133,7 @@ impl Face {
 
 /// 표정 값대로 눈꺼풀을 여닫는다. 토막을 다 튼 뒤에 부른다. `rest`는 평소에 뜬 정도다.
 fn lids(h: &mut Hands, m: &Mood, rest: [f32; 2]) {
-    let wide = h.pose.dials[LID];
+    let wide = h.pose.dials[WIDE];
     for (i, bone) in ["EyeR", "EyeL"].into_iter().enumerate() {
         let open = (rest[i] * (1.0 + 0.42 * wide.max(0.0) + 0.55 * wide.min(0.0)) * (1.0 - m.shut())).max(0.04);
         h.pose.dials[OPEN[i]] = open;
@@ -164,7 +150,7 @@ fn gaze(m: &Mood) -> Vec2 {
 // ---- 바람. 막을 돛처럼 펴고 떠다니는 하늘다람쥐다.
 
 const AIR_FACE: Face = Face {
-    at: Vec3::new(0.0, 0.14, -0.08), size: Vec3::new(1.04, 0.90, 0.90), eye: Vec2::new(0.235, 0.11), wide: 0.165, up: 0.120, low: 0.080, tilt: -0.06,
+    skull: Skull([0.0, 0.14, -0.08], [1.04, 0.90, 0.90]), eye: Vec2::new(0.235, 0.11), wide: 0.165, up: 0.120, low: 0.080, tilt: -0.06,
     line: 0x35284e, white: 0xfffbff, iris: [0x6a62c8, 0xb9b8ff], glow: false,
     brow: [Vec2::new(-0.09, 0.240), Vec2::new(0.03, 0.262), Vec2::new(0.16, 0.205)], thick: 0.026,
     mouth: [Vec2::new(0.095, -0.075), Vec2::new(0.05, -0.105), Vec2::new(0.0, -0.092), Vec2::new(-0.045, -0.105), Vec2::new(-0.085, -0.090)],
@@ -188,9 +174,9 @@ const AIR_NOTICE: &[Track] = &[
     Turn("Arm*", &[k(0.0, 0.0, 0.0, 0.0), k(0.07, 0.0, 20.0, -26.0), pop(0.26, 0.0, -14.0, 32.0), k(0.5, 0.0, 0.0, 0.0)]),
     Turn("Leg*", &[k(0.07, 0.0, 0.0, 0.0), pop(0.26, 0.0, 0.0, 22.0), k(0.5, 0.0, 0.0, 0.0)]),
     Size("Tail2", &[k(0.07, 1.0, 1.0, 1.0), pop(0.26, 1.18, 1.18, 1.18), k(0.5, 1.0, 1.0, 1.0)]),
-    Dial(LID, &[k(0.0, 0.0, 0.0, 0.0), pop(0.14, 1.0, 0.0, 0.0), k(0.4, 1.0, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
+    Dial(WIDE, &[k(0.0, 0.0, 0.0, 0.0), pop(0.14, 1.0, 0.0, 0.0), k(0.4, 1.0, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
     Dial(BROW, &[k(0.0, 0.0, 0.0, 0.0), pop(0.14, 1.0, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
-    Dial(MOUTH, &[k(0.0, 0.0, 0.0, 0.0), pop(0.16, 0.9, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
+    Dial(GAPE, &[k(0.0, 0.0, 0.0, 0.0), pop(0.16, 0.9, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
 ];
 
 /// 활짝 폈다가 막으로 손뼉을 쳐 돌풍을 보낸다.
@@ -200,9 +186,9 @@ const AIR_ATTACK: &[Track] = &[
     Turn("Arm*", &[k(0.0, 0.0, 0.0, 0.0), k(0.10, 0.0, -34.0, 14.0), hit(0.22, 0.0, 56.0, 4.0), k(0.34, 0.0, 48.0, 2.0), k(0.6, 0.0, 0.0, 0.0)]),
     Turn("Hand*", &[k(0.10, 0.0, 0.0, 0.0), hit(0.22, 0.0, 34.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
     Turn("Leg*", &[k(0.0, 0.0, 0.0, 0.0), k(0.10, 0.0, -14.0, 0.0), hit(0.22, 0.0, 32.0, 10.0), k(0.6, 0.0, 0.0, 0.0)]),
-    Dial(LID, &[k(0.0, 0.0, 0.0, 0.0), k(0.08, -0.6, 0.0, 0.0), k(0.36, -0.6, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
-    Dial(ANGER, &[k(0.0, 0.0, 0.0, 0.0), k(0.08, 1.0, 0.0, 0.0), k(0.4, 1.0, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
-    Dial(MOUTH, &[k(0.08, 0.0, 0.0, 0.0), hit(0.2, 1.1, 0.0, 0.0), k(0.36, 0.8, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
+    Dial(WIDE, &[k(0.0, 0.0, 0.0, 0.0), k(0.08, -0.6, 0.0, 0.0), k(0.36, -0.6, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
+    Dial(MAD, &[k(0.0, 0.0, 0.0, 0.0), k(0.08, 1.0, 0.0, 0.0), k(0.4, 1.0, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
+    Dial(GAPE, &[k(0.08, 0.0, 0.0, 0.0), hit(0.2, 1.1, 0.0, 0.0), k(0.36, 0.8, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
 ];
 
 /// 바람 빠진 연처럼 팔랑거린다.
@@ -212,7 +198,7 @@ const AIR_FLINCH: &[Track] = &[
     Turn("Arm*", &[k(0.0, 0.0, 0.0, 0.0), pop(0.12, 0.0, 46.0, -34.0), k(0.26, 0.0, 20.0, 18.0), k(0.4, 0.0, 0.0, 0.0)]),
     Turn("Leg*", &[k(0.0, 0.0, 0.0, 0.0), pop(0.12, 0.0, 24.0, 16.0), k(0.4, 0.0, 0.0, 0.0)]),
     Dial(BROW, &[k(0.0, 0.0, 0.0, 0.0), k(0.06, 0.7, 0.0, 0.0), k(0.4, 0.0, 0.0, 0.0)]),
-    Dial(MOUTH, &[k(0.0, 0.0, 0.0, 0.0), k(0.06, 0.5, 0.0, 0.0), k(0.4, 0.0, 0.0, 0.0)]),
+    Dial(GAPE, &[k(0.0, 0.0, 0.0, 0.0), k(0.06, 0.5, 0.0, 0.0), k(0.4, 0.0, 0.0, 0.0)]),
 ];
 
 /// 감싼 막을 풀며 떠오른다.
@@ -303,7 +289,7 @@ fn air_draw(s: &mut Stage, look: &Look, m: &Mood) {
 // ---- 흙. 지층이 겹친 언덕을 등에 진 거북이다. 놀라거나 맞으면 고개를 넣는다.
 
 const EARTH_FACE: Face = Face {
-    at: Vec3::new(0.0, 0.02, -0.46), size: Vec3::new(0.84, 0.70, 0.70), eye: Vec2::new(0.195, 0.045), wide: 0.140, up: 0.088, low: 0.072, tilt: -0.10,
+    skull: Skull([0.0, 0.02, -0.46], [0.84, 0.70, 0.70]), eye: Vec2::new(0.195, 0.045), wide: 0.140, up: 0.088, low: 0.072, tilt: -0.10,
     line: 0x3a1f1a, white: 0xfff4e0, iris: [0x9a5a1e, 0xf0b850], glow: false,
     brow: [Vec2::new(-0.08, 0.178), Vec2::new(0.02, 0.190), Vec2::new(0.13, 0.130)], thick: 0.040,
     mouth: [Vec2::new(0.125, -0.095), Vec2::new(0.07, -0.130), Vec2::new(0.0, -0.135), Vec2::new(-0.06, -0.130), Vec2::new(-0.10, -0.125)],
@@ -327,9 +313,9 @@ const EARTH_NOTICE: &[Track] = &[
     Shift("Arm*", &[k(0.0, 0.0, 0.0, 0.0), k(0.12, 0.0, 0.08, 0.0), k(0.18, 0.0, 0.08, 0.0), hit(0.34, 0.0, -0.06, -0.05), k(0.5, 0.0, 0.0, 0.0)]),
     Shift("Leg*", &[k(0.0, 0.0, 0.0, 0.0), k(0.12, 0.0, 0.08, 0.0), pop(0.32, 0.0, -0.06, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
     Size("Sprout1", &[k(0.0, 1.0, 1.0, 1.0), k(0.16, 1.1, 0.6, 1.1), pop(0.34, 0.9, 1.3, 0.9), k(0.5, 1.0, 1.0, 1.0)]),
-    Dial(LID, &[k(0.14, 0.0, 0.0, 0.0), pop(0.28, 1.0, 0.0, 0.0), k(0.42, 1.0, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
+    Dial(WIDE, &[k(0.14, 0.0, 0.0, 0.0), pop(0.28, 1.0, 0.0, 0.0), k(0.42, 1.0, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
     Dial(BROW, &[k(0.14, 0.0, 0.0, 0.0), pop(0.28, 1.0, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
-    Dial(MOUTH, &[k(0.14, 0.0, 0.0, 0.0), pop(0.28, 0.6, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
+    Dial(GAPE, &[k(0.14, 0.0, 0.0, 0.0), pop(0.28, 0.6, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
 ];
 
 /// 앞을 들고 섰다가 땅을 쾅 구르며 이마로 받는다.
@@ -341,8 +327,8 @@ const EARTH_ATTACK: &[Track] = &[
     Turn("Head", &[k(0.0, 0.0, 0.0, 0.0), k(0.16, -12.0, 0.0, 0.0), hit(0.27, 6.0, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
     Turn("Arm*", &[k(0.0, 0.0, 0.0, 0.0), k(0.16, 20.0, 0.0, 14.0), hit(0.27, 14.0, 0.0, 6.0), k(0.6, 0.0, 0.0, 0.0)]),
     Turn("Leg*", &[k(0.0, 0.0, 0.0, 0.0), k(0.16, -30.0, 0.0, 0.0), hit(0.27, 13.0, 0.0, 0.0), k(0.42, 0.0, 0.0, 0.0)]),
-    Dial(LID, &[k(0.0, 0.0, 0.0, 0.0), k(0.10, -0.55, 0.0, 0.0), k(0.40, -0.55, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
-    Dial(ANGER, &[k(0.0, 0.0, 0.0, 0.0), k(0.10, 0.9, 0.0, 0.0), k(0.40, 0.9, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
+    Dial(WIDE, &[k(0.0, 0.0, 0.0, 0.0), k(0.10, -0.55, 0.0, 0.0), k(0.40, -0.55, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
+    Dial(MAD, &[k(0.0, 0.0, 0.0, 0.0), k(0.10, 0.9, 0.0, 0.0), k(0.40, 0.9, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
 ];
 
 /// 고개와 발을 넣고 떨어져 사발처럼 기우뚱거린다.
@@ -378,7 +364,7 @@ fn earth(m: &Mood, h: &mut Hands) {
     let nod = if nod < 0.86 { (nod / 0.86).powi(3) } else { 1.0 - ((nod - 0.86) / 0.14).powf(0.5) } * still * (1.0 - m.alert);
     h.turn("Head", -13.0 * nod + 2.0 * m.wave(0.24, 0.2) * still, m.look.to_degrees() * 0.4, 5.0 * m.wave(0.12, 0.0) * still);
     h.shift("Head", 0.0, -0.04 * nod, 0.0);
-    h.pose.dials[LID] = -0.8 * nod;
+    h.pose.dials[WIDE] = -0.8 * nod;
     h.turn("Tail", 0.0, 16.0 * m.wave(0.5, 0.0), 0.0);
 
     // 엇갈린 두 발씩 디디는 묵직한 종종걸음
@@ -417,7 +403,7 @@ fn earth_draw(s: &mut Stage, look: &Look, m: &Mood) {
     look.on(s, "Head", |rig| {
         rig.material = SPIRIT;
         let chew = Quat::from_rotation_y(-0.5) * Quat::from_rotation_x(-1.25 + 0.10 * m.wave(1.1, 0.0) * (1.0 - m.run)) * Quat::from_rotation_z(0.25);
-        let at = EARTH_FACE.skin(Vec2::new(0.085, -0.118), 0.0).0;
+        let at = EARTH_FACE.skull.skin(Vec2::new(0.085, -0.118), 0.0).0;
         rig.turned(Ball, at + chew * Vec3::Y * 0.10, chew, Vec3::new(0.020, 0.24, 0.020), hex(0x9cc24a));
         rig.turned(Ball, at + chew * Vec3::new(0.03, 0.21, 0.0), chew * Quat::from_rotation_z(-0.6), Vec3::new(0.055, 0.13, 0.022), hex(0xc2e060));
     });
@@ -443,7 +429,7 @@ fn earth_draw(s: &mut Stage, look: &Look, m: &Mood) {
 // ---- 폭풍. 먹구름 털에 번개 뿔이 솟은 산양이다. 허공을 딛고 달린다.
 
 const STORM_FACE: Face = Face {
-    at: Vec3::new(0.0, 0.07, -0.36), size: Vec3::new(0.74, 0.76, 0.62), eye: Vec2::new(0.178, 0.10), wide: 0.140, up: 0.070, low: 0.062, tilt: 0.26,
+    skull: Skull([0.0, 0.07, -0.36], [0.74, 0.76, 0.62]), eye: Vec2::new(0.178, 0.10), wide: 0.140, up: 0.070, low: 0.062, tilt: 0.26,
     line: 0x17163a, white: 0xf4f8ff, iris: [0xe89a10, 0xffe45c], glow: false,
     brow: [Vec2::new(-0.10, 0.080), Vec2::new(0.01, 0.135), Vec2::new(0.115, 0.150)], thick: 0.038,
     mouth: [Vec2::new(0.085, -0.120), Vec2::new(0.045, -0.128), Vec2::new(0.0, -0.120), Vec2::new(-0.045, -0.128), Vec2::new(-0.095, -0.105)],
@@ -468,9 +454,9 @@ const STORM_NOTICE: &[Track] = &[
     Turn("ArmR", &[k(0.08, 0.0, 0.0, 0.0), k(0.18, 58.0, 0.0, 0.0), k(0.28, 14.0, 0.0, 0.0), k(0.38, 50.0, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
     Turn("ArmL", &[k(0.08, 0.0, 0.0, 0.0), k(0.18, 14.0, 0.0, 0.0), k(0.28, 58.0, 0.0, 0.0), k(0.38, 14.0, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
     Size("Horn*", &[k(0.08, 1.0, 1.0, 1.0), pop(0.22, 1.12, 1.18, 1.12), k(0.5, 1.0, 1.0, 1.0)]),
-    Dial(LID, &[k(0.06, 0.0, 0.0, 0.0), pop(0.18, 1.0, 0.0, 0.0), k(0.38, 0.8, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
+    Dial(WIDE, &[k(0.06, 0.0, 0.0, 0.0), pop(0.18, 1.0, 0.0, 0.0), k(0.38, 0.8, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
     Dial(BROW, &[k(0.06, 0.0, 0.0, 0.0), pop(0.18, 0.7, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
-    Dial(MOUTH, &[k(0.06, 0.0, 0.0, 0.0), pop(0.2, 0.9, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
+    Dial(GAPE, &[k(0.06, 0.0, 0.0, 0.0), pop(0.2, 0.9, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
 ];
 
 /// 고개를 숙여 뿔로 들이받고 쳐올린다.
@@ -480,9 +466,9 @@ const STORM_ATTACK: &[Track] = &[
     Turn("Head", &[k(0.0, 0.0, 0.0, 0.0), k(0.12, -34.0, 0.0, 0.0), k(0.20, -36.0, 0.0, 0.0), k(0.33, 16.0, 0.0, 8.0), k(0.6, 0.0, 0.0, 0.0)]),
     Turn("Arm*", &[k(0.0, 0.0, 0.0, 0.0), k(0.12, -24.0, 0.0, 0.0), hit(0.20, 34.0, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
     Turn("Funnel1", &[k(0.0, 0.0, 0.0, 0.0), k(0.12, 10.0, 0.0, 0.0), hit(0.20, -28.0, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
-    Dial(LID, &[k(0.0, 0.0, 0.0, 0.0), k(0.08, -0.45, 0.0, 0.0), k(0.4, -0.45, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
-    Dial(ANGER, &[k(0.0, 0.0, 0.0, 0.0), k(0.08, 0.6, 0.0, 0.0), k(0.4, 0.6, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
-    Dial(MOUTH, &[k(0.18, 0.0, 0.0, 0.0), pop(0.3, 1.0, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
+    Dial(WIDE, &[k(0.0, 0.0, 0.0, 0.0), k(0.08, -0.45, 0.0, 0.0), k(0.4, -0.45, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
+    Dial(MAD, &[k(0.0, 0.0, 0.0, 0.0), k(0.08, 0.6, 0.0, 0.0), k(0.4, 0.6, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
+    Dial(GAPE, &[k(0.18, 0.0, 0.0, 0.0), pop(0.3, 1.0, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
 ];
 
 fn storm(m: &Mood, h: &mut Hands) {
@@ -523,7 +509,7 @@ fn storm(m: &Mood, h: &mut Hands) {
     h.turn("ArmL", (16.0 - 44.0 * (p - 0.3).sin()) * w, 0.0, 0.0);
     h.turn("Hoof*", (-20.0 - 26.0 * p.cos()) * w, 0.0, 0.0);
     h.turn("Funnel1", -24.0 * w, 0.0, 0.0);
-    h.pose.dials[ANGER] = 0.25 * w;
+    h.pose.dials[MAD] = 0.25 * w;
 
     match m.state {
         State::Notice => h.play(STORM_NOTICE, m.since, 1.0),
@@ -538,7 +524,7 @@ fn storm(m: &Mood, h: &mut Hands) {
             h.turn("Head", 0.0, -12.0 * jolt, 0.0);
             h.turn("Arm*", 26.0 * left, 0.0, 26.0 * left);
             h.turn("Ear*", 0.0, 0.0, 34.0 * left);
-            h.pose.dials[MOUTH] = 0.7 * left;
+            h.pose.dials[GAPE] = 0.7 * left;
         }
         State::Wake => h.size("Horn*", 1.0, (m.since / 0.4).clamp(0.3, 1.0), 1.0),
         State::Death => h.turn("Head", -30.0, 0.0, 0.0),
@@ -547,19 +533,7 @@ fn storm(m: &Mood, h: &mut Hands) {
     lids(h, m, [1.0; 2]);
 }
 
-/// 두 점 사이를 튀는 번개. `beat`가 바뀔 때마다 꼴이 바뀐다.
-fn arc(s: &mut Stage, from: Vec3, to: Vec3, wide: f32, beat: u32) {
-    const PARTS: u32 = 5;
-    let point = |i: u32| {
-        let shake = |n: u32| random(beat * 31 + i * 3 + n) - 0.5;
-        let loose = if i == 0 || i == PARTS { 0.0 } else { from.distance(to) * 0.34 };
-        from.lerp(to, i as f32 / PARTS as f32) + Vec3::new(shake(0), shake(1), shake(2)) * loose
-    };
-    for i in 0..PARTS {
-        let (a, b) = (point(i), point(i + 1));
-        s.out.push(instance(Ball, (a + b) / 2.0, Quat::from_rotation_arc(Vec3::X, (b - a).normalize_or(Vec3::X)), Vec3::new(a.distance(b) * 1.2, wide, wide), hex(0xfff3b0).extend(1.0), GLOW));
-    }
-}
+const SPARK: (Shape, u32) = (Ball, 0xfff3b0);
 
 fn storm_draw(s: &mut Stage, look: &Look, m: &Mood) {
     STORM_FACE.draw(s, look, gaze(m) * Vec2::new(1.0, 0.5));
@@ -571,14 +545,14 @@ fn storm_draw(s: &mut Stage, look: &Look, m: &Mood) {
     let charged = matches!(m.state, State::Notice | State::Attack | State::Flinch);
     // 평소에는 이따금, 성나면 쉬지 않고 뿔 사이로 번개가 튄다.
     if charged || random(beat / 5 + m.seed) < 0.34 {
-        arc(s, horn(1.0), horn(-1.0), if charged { 0.040 } else { 0.026 }, beat + m.seed);
+        bolt(s.out, SPARK, horn(1.0), horn(-1.0), if charged { 0.040 } else { 0.026 }, beat + m.seed);
         for side in [1.0, -1.0] {
             fx::sprite(s.out, horn(side), if charged { 0.55 } else { 0.32 }, (hex(0xffe27a), 0.8), (0, 0.0, 0.0));
         }
     }
     if random(beat / 4 + m.seed + 90) < 0.3 {
         let side = if (beat / 4).is_multiple_of(2) { 1.0 } else { -1.0 };
-        arc(s, look.spot("Body", Vec3::new(side * 0.35, 0.40, 0.10)), look.spot("Body", Vec3::new(side * 0.66, -0.14, 0.22)), 0.024, beat + 7);
+        bolt(s.out, SPARK, look.spot("Body", Vec3::new(side * 0.35, 0.40, 0.10)), look.spot("Body", Vec3::new(side * 0.66, -0.14, 0.22)), 0.024, beat + 7);
     }
     if m.state == State::Attack && (0.18..0.42).contains(&m.since) {
         let p = (m.since - 0.18) / 0.24;
@@ -586,7 +560,7 @@ fn storm_draw(s: &mut Stage, look: &Look, m: &Mood) {
         fx::sprite(s.out, hit, 1.3, (hex(0xfff0a0), 1.0 - p), (1, 0.0, p));
         for i in 0..3 {
             let a = random(beat + i) * TAU;
-            arc(s, hit, hit + Vec3::new(a.cos(), a.sin(), 0.0) * 0.55, 0.034, beat * 5 + i);
+            bolt(s.out, SPARK, hit, hit + Vec3::new(a.cos(), a.sin(), 0.0) * 0.55, 0.034, beat * 5 + i);
         }
     }
     // 배 밑으로 떨어지는 빗방울
@@ -600,7 +574,7 @@ fn storm_draw(s: &mut Stage, look: &Look, m: &Mood) {
 // ---- 안개. 안개 속에 웅크린 호저다. 소리 없이 구불구불 기어 와서 가시를 세운다.
 
 const FOG_FACE: Face = Face {
-    at: Vec3::new(0.0, -0.10, -0.32), size: Vec3::new(0.90, 0.68, 0.70), eye: Vec2::new(0.210, -0.045), wide: 0.152, up: 0.070, low: 0.070, tilt: 0.20,
+    skull: Skull([0.0, -0.10, -0.32], [0.90, 0.68, 0.70]), eye: Vec2::new(0.210, -0.045), wide: 0.152, up: 0.070, low: 0.070, tilt: 0.20,
     line: 0x141f24, white: 0xe2f0dc, iris: [0x3f9a3a, 0xd2ff6a], glow: true,
     brow: [Vec2::new(-0.11, 0.095), Vec2::new(0.0, 0.150), Vec2::new(0.15, 0.150)], thick: 0.034,
     mouth: [Vec2::new(0.155, -0.185), Vec2::new(0.085, -0.232), Vec2::new(0.01, -0.238), Vec2::new(-0.055, -0.225), Vec2::new(-0.10, -0.215)],
@@ -629,9 +603,9 @@ const FOG_NOTICE: &[Track] = &[
     Size("QuillB", &[k(0.09, 1.0, 1.0, 1.0), pop(0.21, 1.1, 1.3, 1.1), k(0.38, 1.1, 1.25, 1.1), k(0.5, 1.0, 1.0, 1.0)]),
     Turn("Head", &[k(0.0, 0.0, 0.0, 0.0), k(0.14, 10.0, 0.0, 12.0), k(0.36, 8.0, 0.0, 12.0), k(0.5, 0.0, 0.0, 0.0)]),
     Turn("Wisp*", &[k(0.0, 0.0, 0.0, 0.0), pop(0.16, 0.0, 0.0, 20.0), k(0.5, 0.0, 0.0, 0.0)]),
-    Dial(LID, &[k(0.04, 0.0, 0.0, 0.0), pop(0.16, 1.0, 0.0, 0.0), k(0.38, 1.0, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
+    Dial(WIDE, &[k(0.04, 0.0, 0.0, 0.0), pop(0.16, 1.0, 0.0, 0.0), k(0.38, 1.0, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
     Dial(BROW, &[k(0.04, 0.0, 0.0, 0.0), pop(0.16, 0.8, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
-    Dial(MOUTH, &[k(0.10, 0.0, 0.0, 0.0), k(0.22, 0.6, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
+    Dial(GAPE, &[k(0.10, 0.0, 0.0, 0.0), k(0.22, 0.6, 0.0, 0.0), k(0.5, 0.0, 0.0, 0.0)]),
 ];
 
 /// 안개처럼 깔렸다가 솟구치며 가시를 앞으로 쏟는다.
@@ -644,9 +618,9 @@ const FOG_ATTACK: &[Track] = &[
     Turn("QuillB", &[k(0.0, 0.0, 0.0, 0.0), k(0.13, 20.0, 0.0, 0.0), hit(0.25, -30.0, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
     Turn("QuillC", &[k(0.0, 0.0, 0.0, 0.0), k(0.13, 16.0, 0.0, 0.0), hit(0.27, -38.0, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
     Turn("Paw*", &[k(0.13, 0.0, 0.0, 0.0), hit(0.23, 60.0, 0.0, 10.0), k(0.36, 20.0, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
-    Dial(LID, &[k(0.0, 0.0, 0.0, 0.0), k(0.10, -0.5, 0.0, 0.0), k(0.4, -0.35, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
-    Dial(ANGER, &[k(0.0, 0.0, 0.0, 0.0), k(0.10, 0.9, 0.0, 0.0), k(0.4, 0.9, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
-    Dial(MOUTH, &[k(0.13, 0.0, 0.0, 0.0), hit(0.22, 1.2, 0.0, 0.0), k(0.38, 0.9, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
+    Dial(WIDE, &[k(0.0, 0.0, 0.0, 0.0), k(0.10, -0.5, 0.0, 0.0), k(0.4, -0.35, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
+    Dial(MAD, &[k(0.0, 0.0, 0.0, 0.0), k(0.10, 0.9, 0.0, 0.0), k(0.4, 0.9, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
+    Dial(GAPE, &[k(0.13, 0.0, 0.0, 0.0), hit(0.22, 1.2, 0.0, 0.0), k(0.38, 0.9, 0.0, 0.0), k(0.6, 0.0, 0.0, 0.0)]),
 ];
 
 /// 맞은 쪽에서 밀려난 연기처럼 길게 늘어졌다가 다시 뭉친다.
@@ -657,7 +631,7 @@ const FOG_FLINCH: &[Track] = &[
     Turn("QuillB", &[k(0.0, 0.0, 0.0, 0.0), pop(0.12, 22.0, 0.0, 0.0), k(0.4, 0.0, 0.0, 0.0)]),
     Turn("QuillC", &[k(0.0, 0.0, 0.0, 0.0), pop(0.14, 14.0, 0.0, 0.0), k(0.4, 0.0, 0.0, 0.0)]),
     Turn("Head", &[k(0.0, 0.0, 0.0, 0.0), pop(0.10, 0.0, 24.0, 10.0), k(0.4, 0.0, 0.0, 0.0)]),
-    Dial(ANGER, &[k(0.0, 0.0, 0.0, 0.0), k(0.06, 0.8, 0.0, 0.0), k(0.4, 0.0, 0.0, 0.0)]),
+    Dial(MAD, &[k(0.0, 0.0, 0.0, 0.0), k(0.06, 0.8, 0.0, 0.0), k(0.4, 0.0, 0.0, 0.0)]),
 ];
 
 fn fog(m: &Mood, h: &mut Hands) {
@@ -707,7 +681,7 @@ fn fog(m: &Mood, h: &mut Hands) {
     }
     h.turn("Tail1", 0.0, -30.0 * turn * w, 0.0);
     h.turn("QuillA", 6.0 * w, 0.0, 0.0);
-    h.pose.dials[ANGER] = 0.2 * w;
+    h.pose.dials[MAD] = 0.2 * w;
 
     match m.state {
         State::Notice => h.play(FOG_NOTICE, m.since, 1.0),
@@ -738,4 +712,10 @@ fn fog_draw(s: &mut Stage, look: &Look, m: &Mood) {
         let at = look.model.transform_point3(Vec3::new(a.cos() * (0.55 + 0.25 * p), -0.34 + 0.10 * p, 0.1 + a.sin() * (0.5 + 0.25 * p)));
         fx::sprite(s.out, at, 0.55 + 0.25 * p, (hex(0xb8ccc4), thick * (p * PI).sin()), (11, random(m.seed + i), p * 0.6));
     }
+}
+
+/// 모형 스크립트와 견줄 수.
+#[cfg(test)]
+pub fn faces() -> [(&'static str, Vec<f32>); 4] {
+    [("AIR", AIR_FACE), ("EARTH", EARTH_FACE), ("STORM", STORM_FACE), ("FOG", FOG_FACE)].map(|(name, f)| (name, [f.skull.numbers(), vec![f.eye.x, f.eye.y, f.wide, f.up, f.low, f.tilt]].concat()))
 }
