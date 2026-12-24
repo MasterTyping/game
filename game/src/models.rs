@@ -209,7 +209,6 @@ pub fn scenery(level: &Level, room: Option<usize>) -> Vec<Instance> {
         camp(&mut out, level);
     }
     dressing::dress(&mut out, level, room);
-    lamplight(&mut out);
     only(&mut out, level, room);
     // 멀리 떠 있는 섬. 발판으로 착각하지 않게 길에서 떨어뜨리고 낮춘다.
     for i in 0..(level.length() / 16.0) as u32 {
@@ -223,19 +222,6 @@ pub fn scenery(level: &Level, room: Option<usize>) -> Vec<Instance> {
         }
     }
     out
-}
-
-/// 벽등마다 뒤의 벽에 고인 불빛. 벽등 바로 다음에 놓인 불꽃의 색을 따른다.
-fn lamplight(out: &mut Vec<Instance>) {
-    for i in 0..out.len() {
-        if out[i].shape == Sconce as u32 {
-            let (_, turn, at) = out[i].model.to_scale_rotation_translation();
-            // 벽돌이 되비친 빛이라 벽돌의 빛깔을 띤다.
-            let fire = out[i + 1].color.truncate() * Vec3::new(0.90, 0.70, 0.36);
-            let flat = turn * Quat::from_rotation_x(FRAC_PI_2);
-            fx::light(out, Box, at + turn * Vec3::Z * 0.06, flat, Vec3::new(6.0, 0.01, 6.0), (fire, 0.6), (RUNE, forms::tinted(3, 0, 0.0)));
-        }
-    }
 }
 
 /// 가시덤불 위에 덩굴 그물이 덮인 이랑. 구멍 위에는 심지 않는다.

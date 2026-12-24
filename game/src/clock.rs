@@ -350,7 +350,7 @@ fn clutter(rig: &mut Rig) {
     ] {
         for i in 0..=((to - from) / step) as u32 {
             let [x, y, z] = at(room, [from + i as f32 * step, base, wall]).to_array();
-            gothic::lamp(rig.out, Vec3::new(x, y + 0.4, z), Quat::IDENTITY, 0xff9a3c);
+            gothic::lamp(rig.out, Vec3::new(x, y + 0.4, z), Quat::IDENTITY, 0.0, 0xff9a3c);
         }
     }
     rig.material = PLAIN;

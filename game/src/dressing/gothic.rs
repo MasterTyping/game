@@ -4,11 +4,11 @@
 use glam::{Quat, Vec3};
 use sim::castle::{Floor, Place};
 use sim::level::{Level, Look};
-use std::f32::consts::PI;
+use std::f32::consts::{FRAC_PI_2, PI};
 
 use super::{Bounds, Near, Spot, Spots, bulk, column, seen};
 use crate::models::{Rig, hex, instance};
-use crate::render::{GLOW, Instance, PLAIN};
+use crate::render::{GLOW, Instance, PLAIN, RUNE, SPRITE};
 use crate::shapes::Shape::{self, *};
 use crate::{forms, fx};
 
@@ -154,8 +154,9 @@ pub fn roof(out: &mut Vec<Instance>, foot: Vec3, wide: f32, tall: f32, color: u3
     put(out, Spire, foot, Quat::IDENTITY, Vec3::new(wide / 2.0, tall / 2.6, wide / 2.0), hex(color), PLAIN);
 }
 
-/// 벽등. 불빛이 벽에 옅게 번진다. 가까이 이미 있으면 달지 않는다.
-pub fn lamp(out: &mut Vec<Instance>, at: Vec3, turn: Quat, color: u32) {
+/// 벽등. `at`은 벽의 자리이고, 기둥에 달면 `proud`만큼 나온다. 가까이 이미 있으면 달지 않는다.
+pub fn lamp(out: &mut Vec<Instance>, at: Vec3, turn: Quat, proud: f32, color: u32) {
+    let (wall, at) = (at, at + turn * Vec3::Z * proud);
     if out.iter().any(|i| i.shape == Sconce as u32 && i.model.w_axis.truncate().distance(at) < 4.0) {
         return;
     }
@@ -163,7 +164,10 @@ pub fn lamp(out: &mut Vec<Instance>, at: Vec3, turn: Quat, color: u32) {
     let fire = at + turn * Vec3::Z * 0.57 + Vec3::Y * 0.03;
     Rig { material: GLOW, ..Rig::new(out, fire, turn) }.turned(Ball, Vec3::ZERO, Quat::IDENTITY, Vec3::new(0.24, 0.36, 0.24), hex(color) * 0.95);
     let halo = (hex(color), 0.16);
-    fx::light(out, Box, fire, Quat::IDENTITY, Vec3::splat(3.0), halo, (crate::render::SPRITE, forms::tinted(0, 0, 0.0)));
+    fx::light(out, Box, fire, Quat::IDENTITY, Vec3::splat(3.0), halo, (SPRITE, forms::tinted(0, 0, 0.0)));
+    // 벽에 고인 불빛. 벽돌이 되비친 빛이라 벽돌의 빛깔을 띤다. 기둥 앞에 놓으면 기둥의 윤곽이 지워진다.
+    let pool = (hex(color) * Vec3::new(0.90, 0.70, 0.62), 0.6);
+    fx::light(out, Box, wall + turn * Vec3::Z * 0.06, turn * Quat::from_rotation_x(FRAC_PI_2), Vec3::new(6.0, 0.01, 6.0), pool, (RUNE, forms::tinted(3, 0, 0.0)));
 }
 
 /// 벽에 붙는 볼거리 하나. `low..high`의 빈 벽에 들어가면 놓고 차지한 위 끝을 돌려준다.
@@ -185,7 +189,7 @@ fn piece(out: &mut Vec<Instance>, style: &Style, shape: Shape, foot: Vec3, turn:
     let color = hex(style.panes[n % 2]);
     match shape {
         Pennon => banner(out, at, turn, 2.75 * size, hex(style.cloths[n % 2])),
-        Sconce => lamp(out, at, turn, style.lamp),
+        Sconce => lamp(out, at, turn, 0.0, style.lamp),
         _ => {
             // 폭이 늘 같아야 버팀벽 사이에 맞는다.
             let scale = if shape == Lancet { Vec3::new(size.min(1.08), size, 1.0) } else { scale };
@@ -274,7 +278,7 @@ fn bays(out: &mut Vec<Instance>, style: &Style, near: &mut Near, foot: Vec3, way
                 if done && n % 2 == 1 && !style.clustered && high - low > 4.0 {
                     put(out, Gargoyle, at(x, top - 0.75), turn, Vec3::ONE, hex(style.stone), PLAIN);
                 } else if !hung && n % 2 == 1 && style.clustered && clear(near, x, 0.4, [low + 2.9, low + 4.6]) {
-                    lamp(out, at(x, low + 3.7) + way * 0.44, turn, style.lamp);
+                    lamp(out, at(x, low + 3.7), turn, 0.44, style.lamp);
                 }
             }
         }

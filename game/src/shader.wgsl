@@ -1355,7 +1355,7 @@ fn fs(in: Varying) -> @location(0) vec4f {
     var ambient = mix(vec3f(0.19, 0.20, 0.28), vec3f(0.29, 0.37, 0.50), normal.y * 0.5 + 0.5) * lift;
     var beam_color = vec3f(0.62, 0.62, 0.62) * lift;
     if (in.material == BRICK && abs(flat.y) < 0.5) {
-        // 벽에 고루 감도는 온기. 불빛이 고인 자리는 벽등마다 `lamplight`가 놓는다.
+        // 벽에 고루 감도는 온기. 불빛이 고인 자리는 벽등마다 `gothic::lamp`가 놓는다.
         let warmth = noise(in.world * vec3f(0.10, 0.12, 0.10) + 60.0);
         ambient += vec3f(0.38, 0.23, 0.09) * (0.50 + 0.35 * warmth);
     }
