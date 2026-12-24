@@ -15,6 +15,8 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png"]
 pollster = "1"
 wgpu = "31"
 winit = "0.30"
+# Steam 없이도 빌드되고 실행된다. `--features steam`일 때만 넣는다.
+steamworks = { version = "0.13.1", optional = true }
 
 # 리눅스 소리는 실행할 때 libasound를 열어 쓴다. 개발용 ALSA 꾸러미가 없어도 빌드된다.
 [target.'cfg(not(windows))'.dependencies]
@@ -22,3 +24,6 @@ libloading = "0.8"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Media_Audio", "Win32_UI_WindowsAndMessaging"] }
+
+[features]
+steam = ["dep:steamworks"]
