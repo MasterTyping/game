@@ -783,7 +783,9 @@ fn hero_light(in: Varying, lit: vec3f, normal: vec3f, view: vec3f) -> vec3f {
         color += rim * pow(edge, 2.6);
     } else {
         // 검은 옷이 어두운 돌벽과 소품에 묻히지 않게 윤곽을 달빛처럼 두른다.
-        color += vec3f(0.55, 0.68, 0.80) * 0.6 * pow(edge, 2.2);
+        // 멀리서 옆으로 볼 때는 몸이 작아 윤곽만으로는 모자라므로 더 굵고 밝게 두른다.
+        let far = smoothstep(11.0, 18.0, distance(in.world, scene.eye.xyz));
+        color += vec3f(0.55, 0.68, 0.80) * (0.6 * pow(edge, 2.2) + far * (0.75 * pow(edge, 1.3) + 0.05));
     }
     if (element == FIRE) {
         // 옷 솔기를 따라 달아오른 금이 간다.
