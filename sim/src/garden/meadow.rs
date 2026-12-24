@@ -5,7 +5,7 @@ use glam::{Quat, Vec2, Vec3};
 
 use super::MEADOW;
 use super::tree::{post, spring};
-use crate::camera::View;
+use crate::camera::{BEHIND, Shot, View, Way};
 use crate::castle::{Blade, HEDGE, Wind};
 use crate::level::{Block, EnemyKind, Lesson, Level, Look, Sign, Switch, SwitchKind};
 use crate::rooms::{Bot, bell, plate, slide};
@@ -133,28 +133,36 @@ pub(super) fn build(l: &mut Level, at: f32) {
     for (spot, big) in [(v(22.0, 0.8, 3.0), false), (v(112.0, 6.0, 2.0), false), (v(250.0, 11.2, 2.0), false), (v(343.0, 21.6, -10.0), true), (v(294.0, 16.4, -9.0), false), (v(218.0, 9.0, 11.0), false), (v(144.0, 3.2, 11.0), false)] {
         l.add_fruit(spot, big);
     }
-    post(l, Lesson::Ride, v(142.5, 9.3, -3.5), Vec3::Z);
-    post(l, Lesson::Shoot, v(219.0, 14.5, -3.5), Vec3::Z);
+    post(l, Lesson::Ride, v(148.0, 11.1, -3.5), Vec3::Z);
+    post(l, Lesson::Shoot, v(226.0, 16.8, -3.5), Vec3::Z);
     post(l, Lesson::WallKick, v(255.8, 15.2, -3.5), Vec3::Z);
     for (pos, across) in [(HOP + Vec3::new(0.0, 6.0, -3.0), Vec3::X), (SOAR + Vec3::new(0.0, 6.0, 4.0), Vec3::NEG_X), (RISE + Vec3::new(0.0, 5.0, -2.5), Vec3::X)] {
         l.signs.push(Sign { lesson: Lesson::Glide, player: 1, pos: pos + Vec3::X * at, across });
     }
 
+    let line = |dir: Vec3, shot: Shot| View::Chase { way: Way::Line(dir), shot };
+    // 공을 타거나 굴러 내려갈 때는 낮고 넓게, 하늘길을 나는 새는 밑의 고양이가 함께 보이게 높이서 본다.
+    let ride = Shot { back: 11.0, up: 5.5, lens: 68.0, ..BEHIND };
+    let roll = Shot { back: 8.5, up: 3.8, lens: 70.0, ..BEHIND };
+    let sky = Shot { back: 13.0, up: 8.0, ahead: 7.0, aim: -3.0, lens: 66.0, solid: true };
     let zones = [
         // 남쪽에서 보면 내리막이 굴뚝을 가린다.
-        (v(257.0, 9.0, -12.0), v(262.4, 22.0, 4.8), View::side(Vec3::Z, v(0.0, 0.0, -3.5))),
-        (v(23.5, 12.0, -12.0), v(36.5, 60.0, -5.5), View::fixed(v(11.0, 21.0, -3.0), v(45.0, 7.5, -6.0))),
-        (v(12.0, -20.0, -12.0), v(56.0, 60.0, -4.5), View::follow(Vec3::NEG_Z)),
-        (v(264.0, -20.0, -12.0), v(290.0, 60.0, 4.8), View::follow(Vec3::NEG_Z)),
-        (v(322.0, -20.0, -12.0), v(346.0, 60.0, 4.8), View::follow(Vec3::Z)),
-        // 하늘길을 나는 새는 옆에서 본다. 땅에서 두 번 뛰어서는 닿지 않는 높이다.
-        (v(262.0, 23.5, 4.8), v(300.0, 60.0, 13.0), View::side(Vec3::NEG_Z, v(0.0, 0.0, LANE))),
-        (v(225.0, 21.0, 4.8), v(262.0, 60.0, 13.0), View::side(Vec3::NEG_Z, v(0.0, 0.0, LANE))),
-        (v(125.0, 11.8, 4.8), v(187.0, 60.0, 13.0), View::side(Vec3::NEG_Z, v(0.0, 0.0, LANE))),
-        (v(-1.0, -20.0, 4.8), v(WIDE + 1.0, 60.0, 13.0), View::follow(Vec3::NEG_X)),
-        (v(-1.0, -20.0, -12.0), v(WIDE + 1.0, 60.0, 4.8), View::follow(Vec3::X)),
+        (v(248.0, 9.0, -12.0), v(262.4, 22.0, 4.8), View::side(Vec3::Z, v(0.0, 0.0, -3.5))),
+        // 벼랑 위에서는 지나온 풀밭을 내다본다.
+        (v(23.5, 12.0, -12.0), v(36.5, 60.0, -5.5), View::far(Vec3::X, 14.0, 8.0, -1.0)),
+        (v(14.0, -20.0, -12.0), v(56.0, 60.0, -4.8), line(Vec3::NEG_Z, Shot { back: 8.5, ..BEHIND })),
+        // 동쪽 끝에서는 울타리 너머의 내리막을, 넘은 다음에는 담 뒤의 종과 돌아가는 문을 본다.
+        (v(327.0, -20.0, -12.0), v(346.0, 60.0, 4.8), View::far(Vec3::Z, 17.0, 7.0, 0.5)),
+        (v(328.0, -20.0, 4.8), v(346.0, 60.0, 13.0), View::follow(Vec3::new(1.0, 0.0, -0.3).normalize())),
+        (v(134.0, -20.0, -12.0), v(200.0, 60.0, 4.8), line(Vec3::X, ride)),
+        // 땅에서 두 번 뛰어서는 닿지 않는 높이다.
+        (v(225.0, 23.5, 4.8), v(300.0, 60.0, 13.0), line(Vec3::NEG_X, sky)),
+        (v(125.0, 11.8, 4.8), v(187.0, 60.0, 13.0), line(Vec3::NEG_X, sky)),
+        (v(-1.0, -20.0, 4.8), v(WIDE + 1.0, 60.0, 13.0), line(Vec3::NEG_X, roll)),
+        (v(-1.0, -20.0, -12.0), v(WIDE + 1.0, 60.0, 4.8), View::behind(Vec3::X)),
     ];
     zones.into_iter().for_each(|(low, high, view)| l.zone(low, high, view));
+    l.floor_mut().reveals.push((2, View::fixed(v(-24.0, 34.0, 30.0), v(70.0, 0.0, -4.0))));
 }
 
 /// 나가는 길과 돌아오는 길을 가르는, 비치는 울타리. 동쪽 끝만 바람으로 넘을 수 있다.

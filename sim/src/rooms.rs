@@ -163,6 +163,8 @@ fn terraces(l: &mut Level) {
     for (low, high) in [(v(83.0, 11.0, north), v(88.8, 23.0, south)), (v(83.0, 23.0, north), v(91.0, 32.0, south))] {
         l.zone(low, high, View::side(Vec3::NEG_Z, Vec3::ZERO));
     }
+    // 굴뚝 벽 밑을 지나기 전에 미리 돌아서야 화면이 벽 뒤에 갇히지 않는다.
+    l.zone(v(88.8, 11.0, north), v(95.0, 23.0, south), View::follow(Vec3::NEG_Z));
     // 낮은 굴뚝과 선반도 옆에서 보아야 벽 사이가 보인다.
     for (low, high) in [(v(-1.0, -1.0, north), v(5.6, 14.0, -4.9)), (v(5.6, 3.0, north), v(21.0, 14.0, -4.9))] {
         l.zone(low, high, View::follow(Vec3::NEG_Z));
@@ -286,7 +288,11 @@ fn well(l: &mut Level) {
     // 둑 앞: 머리 위의 적을 재워 밟고 넘는다.
     sign(l, Lesson::Wrap, v(11.6, 19.6, -4.2));
     sign(l, Lesson::Stand, v(22.4, 19.6, -4.2));
+    // 들어서면 굴을 내려다보고, 아무것도 없는 가운데 단은 등 뒤에서 달린다. 나머지는 우물의 단면이고, 장치도 모두 한 면에서 움직인다.
+    l.zone(v(-1.0, 46.0, north), v(27.5, 60.0, south), View::Chase { way: Way::Line(Vec3::NEG_Z), shot: Shot { up: 14.0, ..FOLLOW } });
+    l.zone(v(50.0, 11.5, north), v(67.0, 22.0, south), View::behind(Vec3::X));
     l.zone(v(-1.0, -20.0, north), v(89.0, 60.0, south), View::side(Vec3::NEG_Z, Vec3::ZERO));
+    l.floor_mut().reveals.push((1, View::fixed(v(44.0, 58.0, 80.0), v(44.0, 23.0, 0.0))));
 }
 
 /// 쏘는 종.
