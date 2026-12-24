@@ -405,9 +405,12 @@ def vane(m):
 def ribs(m):
     """유리 돔의 쇠살. 반지름 1인 반구에 맞는다."""
     for turn in range(0, 180, 30):
-        m.add(tube([(math.cos(math.pi * k / 16), math.sin(math.pi * k / 16), 0) for k in range(17)], 0.020, 5, 1), IRON, tilt=(0, turn, 0))
-    for up in (0.02, 0.45, 0.85, 1.2):
-        m.add(hoop(math.cos(up) - 0.012, 0.03, 0.03, 32, 0), IRON if up > 0.1 else BRASS, (0, math.sin(up), 0))
+        m.add(tube([(math.cos(math.pi * k / 16), math.sin(math.pi * k / 16), 0) for k in range(17)], 0.034, 6, 1), IRON, tilt=(0, turn, 0))
+    for up in (0.45, 0.85, 1.2):
+        m.add(hoop(math.cos(up) - 0.012, 0.045, 0.045, 32, 0), IRON, (0, math.sin(up), 0))
+    # 유리가 벽 위의 돌테와 놋쇠 띠 안에 담긴다.
+    m.add(hoop(0.98, 0.13, 0.075, 32, 0), STONE, (0, 0.065, 0))
+    m.add(hoop(0.985, 0.035, 0.05, 32, 0), BRASS, (0, 0.15, 0))
     m.add(lathe([(0.12, 0), (0.14, 0.03), (0.05, 0.10), (0.08, 0.17), (0.02, 0.28), (0, 0.42)], 8, 0, 0), BRASS, (0, 0.98, 0))
 
 

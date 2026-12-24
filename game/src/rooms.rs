@@ -1,6 +1,6 @@
 //! 새 방의 모습. 정원의 재료와 소품을 그대로 쓴다.
 
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use glam::{Quat, Vec3};
 use sim::castle::{Blade, Drop};
@@ -10,7 +10,7 @@ use crate::{devices, fx};
 use crate::garden::THEME;
 use crate::models::{Rig, Theme, guidepost, hex, instance, prop, random};
 use crate::render::{BUBBLE, ENERGY, GLOW, GRASS, Instance, PLAIN};
-use crate::shapes::Shape::{Armillary, Ball, BellEnamel, Box, Bush, CageLamp, CordChain, CordRope, Flower, LampGlass, LeadedPane, MillDrum, Pinwheel, Debris, Rock, SongBell, WellBucket};
+use crate::shapes::Shape::{Armillary, Ball, BellEnamel, Box, Bush, CageLamp, CordChain, CordRope, Flower, LampGlass, LeadedPane, MillDrum, Pinwheel, Debris, Rock, Shaft, SongBell, WellBucket};
 
 const LEAVES: [u32; 3] = [0x4f9e3c, 0x5fae45, 0x3f8f58];
 const PETALS: [u32; 3] = [0xff8fb0, 0xf7f4ff, 0xffd84a];
@@ -67,7 +67,14 @@ pub fn dress(out: &mut Vec<Instance>, level: &Level, theme: &Theme) {
         let hangs = !level.blocks.iter().any(|b| ((e.home - b.center).abs() - b.half).max_element() < 1.0 && b.center.y < e.home.y);
         if let Some(ceiling) = level.blocks.iter().filter(under).map(gap).filter(|&g| g > 0.0).min_by(f32::total_cmp).filter(|_| hangs) {
             let foot = e.home - Vec3::Y * 0.4;
-            [-1.1, 1.1].into_iter().for_each(|x| devices::cord(out, CordRope, foot + Vec3::X * x, foot + Vec3::new(x, ceiling + 0.4, 0.0), 1.2));
+            // 뒤에 안내판이 있으면 밧줄이 글자를 가르지 않게, 판 밑의 벽에서 뻗은 쇠막대에 건다.
+            let board = level.signs.iter().find(|s| s.across == Vec3::X && s.pos.z < foot.z && (s.pos.x - foot.x).abs() < 3.8 && (0.0..ceiling).contains(&(s.pos.y - foot.y)));
+            let hang = board.map_or(Vec3::Y * (ceiling + 0.4), |s| Vec3::Y * (s.pos.y - 1.9 - foot.y));
+            [-1.1, 1.1].into_iter().for_each(|x| devices::cord(out, CordRope, foot + Vec3::X * x, foot + hang + if board.is_some() { Vec3::ZERO } else { Vec3::X * x }, 1.2));
+            if let Some(s) = board {
+                let long = foot.z + 0.3 - s.pos.z + 1.0;
+                Rig::new(out, foot + hang + Vec3::Z * 0.3, Quat::from_rotation_x(-FRAC_PI_2)).part(Shaft, [0.0; 3], [0.22, long / 4.0, 0.22], 0xffffff);
+            }
         }
     }
 }

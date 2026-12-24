@@ -14,7 +14,7 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 use crate::dressing::gothic;
 use crate::models::{DARK, Rig, Theme, hex, random, theme};
 use crate::fx::DANGER;
-use crate::render::{BRICK, CRYSTAL, GLOW, GRASS, Instance, PLAIN, STONE, TERRAIN, WOOD};
+use crate::render::{BRICK, CRYSTAL, GLAZED, GLOW, GRASS, Instance, PLAIN, STONE, TERRAIN, WOOD};
 use crate::rooms;
 use crate::shapes::Shape::*;
 
@@ -107,7 +107,7 @@ pub fn shop(out: &mut Vec<Instance>) {
     for x in [-11.7, -2.7] {
         rig.part(Pole, [x, 0.0, -4.4], [1.0, 0.88, 1.0], WARM);
     }
-    for (shape, x, z, turn) in [(Suitcase, -13.2, -4.6, 0.5), (Armchair, -7.3, -5.6, 3.4), (Backpack, -1.7, -5.6, 2.8)] {
+    for (shape, x, z, turn) in [(Suitcase, -13.2, -4.6, 0.5), (Armchair, -7.3, -5.6, 0.25), (Backpack, -1.7, -5.6, 2.8)] {
         rig.turned(shape, Vec3::new(x, 0.0, z), Quat::from_rotation_y(turn), Vec3::splat(1.4), Vec3::ONE);
     }
     let mut rig = Rig { material: WOOD, ..Rig::new(out, Vec3::ZERO, Quat::IDENTITY) };
@@ -144,7 +144,7 @@ fn windows() -> impl Iterator<Item = (Vec3, [f32; 2], Place)> {
 
 /// 정원과 안뜰의 돌은 구운 빛 그대로다.
 pub(crate) const WARM: u32 = 0xffffff;
-const GLASS: u32 = 0x8fe0dc;
+const GLASS: u32 = 0x3f8a92;
 const GOLD: u32 = 0xe2a93b;
 /// 시계탑의 얼굴, 탑과 돔과 본성의 꼭대기
 const DIAL: Vec3 = Vec3::new(10.0, 33.0, -13.9);
@@ -211,10 +211,13 @@ pub fn hub(out: &mut Vec<Instance>, level: &Level) {
     // 서쪽은 전망대의 화면을 가리지 않게 비운다.
     spire(&mut rig, Vec3::new(87.0, 28.0, -30.5), 5.0, 15.0, 8.0);
     [29.0, 111.0].into_iter().for_each(|x| spire(&mut rig, Vec3::new(x, 27.0, -23.0), 5.0, 7.0, 6.5));
-    rig.material = CRYSTAL;
-    rig.turned(Ball, Vec3::new(130.0, 38.5, -17.0), Quat::IDENTITY, Vec3::new(17.0, 17.0, 7.0), hex(GLASS));
+    // 공의 아래 절반은 탑 속에 묻는다. 탑의 앞면은 z -14다.
+    let dome = Vec3::new(130.0, 38.0, -17.0);
+    rig.material = GLOW;
+    rig.turned(Ball, dome, Quat::IDENTITY, Vec3::new(16.8, 17.4, 5.6), hex(GLASS));
+    rig.out.last_mut().expect("방금 넣었다").form = GLAZED;
     rig.material = PLAIN;
-    rig.turned(Ribs, Vec3::new(130.0, 38.5, -17.0), Quat::IDENTITY, Vec3::new(8.55, 8.55, 3.55), Vec3::ONE);
+    rig.turned(Ribs, dome, Quat::IDENTITY, Vec3::new(8.5, 8.8, 3.02), Vec3::ONE);
     rig.turned(TowerDial, DIAL, Quat::IDENTITY, Vec3::splat(6.0), Vec3::ONE);
     // 옥좌 문 뒤에는 본성의 벽이 없어 무지개를 건 기둥으로 자리를 알린다. 벽을 세우면 전망대의 화면을 가린다.
     let gate = Vec3::new(62.4, 36.0, -25.2);

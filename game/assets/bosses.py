@@ -160,25 +160,27 @@ def flower(k):
 def strawberry(k):
     p = k.p
     r = np.hypot(p[:, 0], p[:, 2])
-    k.add(ball(p, (0, 0.09, 0), (0.60, 0.46, 0.60)), k.mix(0xE8283F, 0xFF6A66, 0.2))
+    k.add(ball(p, (0, 0.09, 0), (0.60, 0.46, 0.60)), k.mix(0xA31A2A, 0xDE4A44, 0.2))
     wide = lambda y: 0.30 * (1 - np.clip((0.09 - y) / 0.44, 0, 1) ** 1.7) ** 0.75
-    k.add(np.maximum(r - wide(p[:, 1]), p[:, 1] - 0.09) * 0.7, k.mix(0xE0243F, 0xFF5A60, 0.2), 0.03)
+    k.add(np.maximum(r - wide(p[:, 1]), p[:, 1] - 0.09) * 0.7, k.mix(0x9A1828, 0xD8423F, 0.2), 0.03)
+    k.d += 0.006 * noise(p, 0.06) * smooth(-0.34, -0.2, p[:, 1])
     for i in range(22):
         y, a = 0.12 - 0.38 * (i + 0.5) / 22, i * 2.399963
         far = wide(y) - 0.005
-        k.add(ball(p, (far * math.cos(a), y, far * math.sin(a)), (0.045, 0.065, 0.045)), 0xFFE08A, 0.01)
-    green = k.mix(0x2F8A3A, 0x7CCB52, 0.12)
+        k.add(ball(p, (far * math.cos(a), y, far * math.sin(a)), (0.045, 0.065, 0.045)), 0xDDB45C, 0.01)
+    green = k.mix(0x35602C, 0x7E9A48, 0.12)
     for i in range(6):
         c, s = math.cos(math.tau * i / 6), math.sin(math.tau * i / 6)
         k.add(tube(p, [(0.03 * c, 0.33, 0.03 * s), (0.19 * c, 0.32, 0.19 * s), (0.31 * c, 0.21, 0.31 * s)], [0.05, 0.055, 0.012]), green, 0.02)
-    k.add(tube(p, [(0, 0.32, 0), (0.03, 0.43, 0.01)], [0.035, 0.028]), green, 0.03)
+    k.add(tube(p, [(0, 0.32, 0), (0.03, 0.43, 0.01)], [0.035, 0.028]), 0x7A6238, 0.03)
 
 
 def watermelon(k):
     p = k.p
     a = np.arctan2(p[:, 2], p[:, 0])
-    k.add(ball(p, (0, 0, 0), (1.15, 1.0, 1.15)) - 0.008 * np.cos(a * 9), k.mix(0x3FA548, 0x86D45C, 0.2))
-    k.paint(smooth(-0.1, 0.25, np.cos(a * 9 + 0.9 * np.sin(p[:, 1] * 15) + 0.4 * np.sin(p[:, 1] * 37))), 0x145A30)
+    k.add(ball(p, (0, 0, 0), (1.15, 1.0, 1.15)) - 0.008 * np.cos(a * 9), k.mix(0x3F7A3C, 0x86A854, 0.2))
+    k.paint(smooth(-0.1, 0.25, np.cos(a * 9 + 0.9 * np.sin(p[:, 1] * 15) + 0.4 * np.sin(p[:, 1] * 37))), 0x173F28)
+    k.d += 0.010 * noise(p, 0.09)
     k.add(ball(p, (0, 0.49, 0), (0.22, 0.08, 0.22)), 0x9AA84A, 0.04)
     k.add(tube(p, [(0, 0.47, 0), (0.02, 0.57, 0), (0.10, 0.63, 0.02), (0.17, 0.60, 0.05)], [0.045, 0.035, 0.03, 0.022]), 0x8A6A34, 0.03)
 

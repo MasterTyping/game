@@ -47,6 +47,8 @@ const EYES = 5u;
 // PLAIN의 form. 어느 벽 앞에서나 읽히게 제 빛을 조금 내는 동전과 팻말.
 const LUCENT = 6u;
 const BOARD = 7u;
+// 눈에 가까워지면 빛나는 속까지 통째로 비우는 저장 등불.
+const WHOLE = 8u;
 const PLATE = 4u;
 const SPRITE = 19u;
 const FIN = 20u;
@@ -1274,10 +1276,13 @@ fn spirit(in: Varying, base: vec3f, o: Surface, normal: vec3f, view: vec3f, sun:
 fn opened(in: Varying) -> bool {
     var open = 0.0;
     let board = in.material == PLAIN && in.form == BOARD;
-    if (board || in.normal.y < 0.5 || in.world.y > scene.eye.y - 0.7) {
+    let whole = in.form == WHOLE;
+    if (board || whole || in.normal.y < 0.5 || in.world.y > scene.eye.y - 0.7) {
         var reach = select(2.0, 3.0, in.material == PLAIN || in.material == WOOD);
         if (board) {
             reach = 7.5;
+        } else if (whole) {
+            reach = 4.5;
         }
         open = smoothstep(reach + 2.0, reach, distance(in.world, scene.eye.xyz));
     }
@@ -1316,7 +1321,7 @@ fn fs(in: Varying) -> @location(0) vec4f {
     o.weight = side / (side.x + side.y + side.z);
 
     let view = normalize(in.world - scene.eye.xyz);
-    if (in.still == 1u && in.material <= CLIFF && in.material != SKY && in.material != GLOW && opened(in)) {
+    if (in.still == 1u && (in.material <= CLIFF && in.material != SKY && in.material != GLOW || in.material <= BUBBLE && in.form == WHOLE) && opened(in)) {
         discard;
     }
     if (in.material == SKY) {

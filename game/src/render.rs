@@ -35,6 +35,8 @@ pub const EYES: u32 = 5;
 pub const LUCENT: u32 = 6;
 /// `PLAIN`의 `Instance::form`: 안내판. 지나온 것은 눈에 가까워지면 통째로 사라진다.
 pub const BOARD: u32 = 7;
+/// 눈에 가까워지면 윗면과 빛나는 속까지 통째로 사라지는 저장 등불.
+pub const WHOLE: u32 = 8;
 /// 시작 화면의 성을 그린 판. `GLOW`와 함께 쓴다.
 pub const PLATE: u32 = 4;
 pub const CRYSTAL: u32 = 5;

@@ -7,7 +7,7 @@ use sim::castle::{self, Blade, Floor, Place};
 use sim::story::{Scene, Speaker};
 use sim::sign::Prize;
 use sim::rpg::{Element, FAN, HOPPER, Skill, Ware};
-use sim::level::{Ball as Orb, Block, Bramble, Enemy, Hook, Lesson, Level, Look, SwitchKind};
+use sim::level::{Ball as Orb, Block, Bramble, Enemy, Hook, Lesson, Level, Look, Sign, SwitchKind};
 use sim::{DT, FLIP_TICKS, Player, RADIUS, STOMP_HIT, STOMP_TICKS, World};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
@@ -16,7 +16,7 @@ use crate::anim::{Animator, Cast, FILM, FILM_RISE, RING};
 use crate::critters::Critters;
 use crate::forms::{Body, Form};
 use crate::puppet::{Puppet, Stage, Troupe};
-use crate::render::{BOARD, BUBBLE, CLIFF, CRYSTAL, ENERGY, GLOW, GRASS, Instance, LUCENT, PILLAR, PLAIN, RUNE, SKY, SPRITE, STONE, TERRAIN};
+use crate::render::{BOARD, BUBBLE, CLIFF, CRYSTAL, ENERGY, GLOW, GRASS, Instance, LUCENT, PILLAR, PLAIN, RUNE, SKY, SPRITE, STONE, TERRAIN, WHOLE};
 use crate::shapes::Shape::{self, *};
 
 pub(crate) const WHITE: u32 = 0xfff8ea;
@@ -429,7 +429,7 @@ fn beacon(out: &mut Vec<Instance>, foot: Vec3, time: f32) {
 fn fruits(out: &mut Vec<Instance>, world: &World, time: f32) {
     for f in world.level.fruits.iter().filter(|f| f.ripe_at <= world.tick) {
         let at = f.pos + Vec3::Y * (time * 2.2 + f.pos.x).sin() * 0.1;
-        prop(out, if f.big { Watermelon } else { Strawberry }, at, Quat::from_rotation_y(time * 1.2), 1.0);
+        lucent(out, if f.big { Watermelon } else { Strawberry }, at, Quat::from_rotation_y(time * 1.2), Vec3::ONE);
     }
 }
 
@@ -521,15 +521,17 @@ pub(crate) fn guidepost(out: &mut Vec<Instance>, at: Vec3, rot: Quat, size: f32)
     lucent(out, Guidepost, at, rot, Vec3::splat(size));
 }
 
-/// 닫힌 문. 봉인의 보석만 문의 색으로 빛나고, 문틀의 글자는 식어 있다.
+/// 닫힌 문. 칠한 문짝과 봉인의 보석이 문의 색이고, 문틀의 글자는 식어 있다.
 fn sealed(out: &mut Vec<Instance>, foot: Vec3, turn: Quat, color: Vec3) {
     let at = foot + Vec3::Y * 1.95;
     prop(out, Portal, at, turn, 1.0);
-    prop(out, DoorLeaves, at, turn, 1.0);
-    let mut rig = Rig { material: GLOW, ..Rig::new(out, at, turn) };
-    rig.turned(Runes, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, color * 0.3);
+    let mut rig = Rig::new(out, at, turn);
+    // 어두운 참나무를 문의 색으로 칠한다. 소용돌이가 없어 열린 문과 헷갈리지 않는다.
+    rig.turned(DoorLeaves, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::splat(0.5) + color * 2.6);
+    rig.material = GLOW;
+    rig.turned(Runes, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, color * 0.55);
     rig.material = CRYSTAL;
-    rig.turned(Gem, Vec3::Z * 0.1, Quat::IDENTITY, Vec3::ONE, color);
+    rig.turned(Gem, Vec3::Z * 0.1, Quat::IDENTITY, Vec3::splat(1.35), color);
 }
 
 fn portal(out: &mut Vec<Instance>, foot: Vec3, turn: Quat, color: Vec3, time: f32) {
@@ -904,6 +906,52 @@ fn swell(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, look: Danger, color: u32
     }
 }
 
+/// 나란한 두 안내판의 간격이 5.4라, 판은 이보다 넓지 않다.
+const SIGN_WIDE: f32 = 5.15;
+
+/// 두 사람의 버튼을 보여 주는 안내판.
+fn signs(out: &mut Vec<Instance>, world: &World, devices: [Option<Device>; 2], t: f32) {
+    // 아직 못 하는 동작의 안내판은 배운 뒤에 나타난다.
+    let known = || world.level.signs.iter().filter(|s| s.lesson.skill().is_none_or(|skill| world.can(skill)));
+    for sign in known() {
+        // 혼자면 비어 있는 자리의 안내는 필요 없다.
+        let Some(reader) = &world.players[sign.player] else { continue };
+        let open = unveiled(sign, known(), reader.prev_pos.lerp(reader.pos, t));
+        if open == 0.0 {
+            continue;
+        }
+        let [action, button] = lesson_text(sign.lesson, devices[sign.player]);
+        let first = out.len();
+        let upper = text(out, action, sign.pos + Vec3::Y * 0.6, sign.across, 1.15, DARK);
+        let lower = text(out, button, sign.pos - Vec3::Y * 0.65, sign.across, 1.05, 0xd9461a);
+        let letters = upper.max(lower);
+        // 긴 말은 틀 안에 들게 줄인다.
+        let (wide, fit) = (((letters + 1.0) / 4.86 * 5.5).min(SIGN_WIDE), ((SIGN_WIDE - 0.75) / letters).min(1.0));
+        let around = |size: Vec3, lean: Quat| Mat4::from_translation(sign.pos) * Mat4::from_quat(lean) * Mat4::from_scale(size) * Mat4::from_translation(-sign.pos);
+        out[first..].iter_mut().for_each(|part| part.model = around(Vec3::splat(fit), Quat::IDENTITY) * part.model);
+        let turn = Quat::from_rotation_arc(Vec3::X, sign.across);
+        out.push(instance(SignBoard, sign.pos - turn * Vec3::Z * 0.1, turn, Vec3::new(wide / 5.5, 1.25, 1.0), Vec4::ONE, PLAIN));
+        // 미로처럼 위에서 내려다보면 판을 눕혀야 글자가 읽힌다.
+        let camera = &world.cameras[sign.player];
+        let dive = (camera.eye() - camera.target()).normalize().y;
+        let lean = Quat::from_axis_angle(sign.across, -dive.asin() * ((dive - 0.6) / 0.2).clamp(0.0, 1.0));
+        for part in &mut out[first..] {
+            part.form = BOARD;
+            part.model = around(Vec3::new(1.0, open, 1.0), lean) * part.model;
+        }
+    }
+}
+
+/// 펼쳐진 만큼. 같은 줄의 앞 안내판을 지나 그것이 화면에서 사라질 때까지는 접혀 있다. 겹쳐 보이면 둘 다 읽을 수 없다.
+fn unveiled<'a>(sign: &Sign, all: impl Iterator<Item = &'a Sign>, reader: Vec3) -> f32 {
+    let ahead = Vec3::Y.cross(sign.across);
+    let covers = |s: &&Sign| {
+        let gap = sign.pos - s.pos;
+        s.player == sign.player && s.across.dot(sign.across) > 0.99 && (5.0..25.0).contains(&gap.dot(ahead)) && gap.dot(sign.across).abs() < 2.0 && gap.y.abs() < 2.0
+    };
+    all.filter(covers).map(|s| (((reader - s.pos).dot(ahead) - 3.5) / 1.0).clamp(0.0, 1.0)).fold(1.0, f32::min)
+}
+
 /// 보스를 이기면 떨어지는 팻말. 치면 판이 돌고 다음 상이 보인다.
 fn prize_sign(out: &mut Vec<Instance>, world: &World, floor: &Floor, t: f32) {
     let Some(sign) = &floor.sign else { return };
@@ -1026,6 +1074,7 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
     }
 
     for (i, &at) in floor.camps.iter().enumerate() {
+        let first = out.len();
         prop(out, SavePost, at, Quat::IDENTITY, 1.0);
         // 저장하기 전의 구슬은 식은 유리고, 저장하면 불이 들어와 깃발이 오른다.
         let orb = at + Vec3::Y * 1.88;
@@ -1038,6 +1087,8 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
             out.push(instance(Ball, orb, Quat::IDENTITY, Vec3::splat(0.66), hex(0x3c4c5a).extend(1.0), PLAIN));
         }
         out.push(instance(Ball, orb, Quat::IDENTITY, Vec3::splat(0.72), Vec4::new(0.7, 0.95, 1.0, if floor.camp == Some(i) { 0.3 } else { 0.05 }), BUBBLE));
+        // 되살아난 자리의 화면을 지붕과 구슬이 가리지 않게 한다.
+        out[first..].iter_mut().filter(|part| part.form == 0 && part.material != SPRITE).for_each(|part| part.form = WHOLE);
     }
 
     for wind in &floor.winds {
@@ -1155,21 +1206,7 @@ pub fn actors(
     let mut bones = vec![];
     let time = (world.tick as f32 + t) * DT;
     blocks(&mut out, world);
-    // 아직 못 하는 동작의 안내판은 배운 뒤에 나타난다.
-    for sign in world.level.signs.iter().filter(|s| s.lesson.skill().is_none_or(|skill| world.can(skill))) {
-        // 혼자면 비어 있는 자리의 안내는 필요 없다.
-        if world.players[sign.player].is_some() {
-            let [action, button] = lesson_text(sign.lesson, devices[sign.player]);
-            let first = out.len();
-            let upper = text(&mut out, action, sign.pos + Vec3::Y * 0.6, sign.across, 1.15, DARK);
-            let lower = text(&mut out, button, sign.pos - Vec3::Y * 0.65, sign.across, 1.05, 0xd9461a);
-            // 이웃한 판과 겹치지 않게 글자가 들어갈 만큼만 넓힌다.
-            let wide = (upper.max(lower) + 1.0) / 4.86;
-            let turn = Quat::from_rotation_arc(Vec3::X, sign.across);
-            lucent(&mut out, SignBoard, sign.pos - turn * Vec3::Z * 0.1, turn, Vec3::new(wide, 1.25, 1.0));
-            out[first..].iter_mut().for_each(|part| part.form = BOARD);
-        }
-    }
+    signs(&mut out, world, devices, t);
     switches(&mut out, world, time);
     puzzles(&mut out, world, t);
     if let Some(floor) = &world.level.floor {
@@ -1606,4 +1643,21 @@ fn player(
         }
     }
     ring
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 겹쳐 보이는 안내판은 앞의 것을 지난 뒤에 펴지고, 나란한 판은 늘 서로 닿지 않는다.
+    #[test]
+    fn signs_never_cover_each_other() {
+        assert!(SIGN_WIDE * 5.58 / 5.5 < 5.4);
+        let level = Level::of(Place::Crystal);
+        let hall: Vec<&Sign> = level.signs.iter().filter(|s| s.player == 0 && s.pos.x < -700.0).collect();
+        let open = |x: f32| hall.iter().map(|s| unveiled(s, level.signs.iter(), s.pos.with_x(x))).collect::<Vec<_>>();
+        assert_eq!(open(hall[0].pos.x - 5.0), [1.0, 0.0, 0.0]);
+        assert_eq!(open(hall[0].pos.x + 4.5), [1.0, 1.0, 0.0]);
+        assert_eq!(open(hall[1].pos.x + 4.5), [1.0; 3]);
+    }
 }

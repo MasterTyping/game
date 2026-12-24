@@ -366,7 +366,7 @@ pub(super) fn dress(out: &mut Vec<Instance>, spots: &Spots, place: Place) {
         let wall = |half: f32, tall: f32| half <= 0.9 || [-1.0, 1.0].iter().all(|side| spots.walls.iter().any(|o| o.out == s.out && (o.at - s.at - s.turn() * Vec3::X * side * 2.0).with_y(0.0).length() < 0.3 && o.at.y < s.at.y + 0.1 && o.at.y + o.high > s.at.y + tall));
         for &shape in order {
             let [from, to] = reach(shape as u32).expect("건축 모형이다");
-            let end = if wall(to.x, (to.y - from.y) * 0.8) { piece(out, style, shape, s.at, s.turn(), [s.at.y + 0.1, s.at.y + (s.high - 0.7).min(if shape == Sconce { 1.6 } else { 9.0 })], n) } else { None };
+            let end = if wall(to.x, to.y - from.y) { piece(out, style, shape, s.at, s.turn(), [s.at.y + 0.1, s.at.y + (s.high - 0.7).min(if shape == Sconce { 1.6 } else { 9.0 })], n) } else { None };
             if let Some(end) = end {
                 // 높은 창의 바로 위 칸도 비운다.
                 marks.extend([s.at, s.at.with_y(end)]);

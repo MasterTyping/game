@@ -69,6 +69,8 @@ fn crest(out: &mut Vec<Instance>, at: Vec3, room: usize) {
     let mut rig = Rig { material: STONE, ..Rig::new(out, at, Quat::IDENTITY) };
     rig.part(Roundel, [0.0; 3], [1.0; 3], WARM);
     rig.material = PLAIN;
+    // 짙은 나무와 산울타리가 그늘진 돌에 묻히지 않게 밝은 바탕을 댄다.
+    rig.turned(Cylinder, Vec3::Z * 0.09, Quat::from_rotation_x(FRAC_PI_2), Vec3::new(1.36, 0.04, 1.36), hex(0xd8c49a));
     match room {
         0 => rig.part(OakTree, [0.0, -0.45, 0.16], [0.25, 0.25, 0.12], WARM),
         1 => rig.part(Bloom, [0.0, 0.0, 0.18], [0.5, 0.5, 0.3], 0xb04c66),
