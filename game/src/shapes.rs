@@ -187,15 +187,15 @@ pub enum Shape {
     KnightBust,
     GildedUrn,
     CrackedPillar,
-    CloudTuft,
-    StarMobile,
+    Rubble,
+    Orrery,
     ChainLamp,
     TreasureHeap,
     MirrorFrame,
     RugRolls,
-    MusicBox,
+    Reliquary,
     FloatingRocks,
-    ToyPile,
+    Relics,
     // 성의 고딕 건축. 원점은 벽의 겉면이고 +z가 앞이다. 자세한 것은 `assets/gothic.py`에 있다.
     Lancet,
     LancetGlass,
@@ -222,6 +222,24 @@ pub enum Shape {
     Ruin,
     Spire,
     Arcade,
+    // 심장과 옥좌의 석물과 쇠붙이. 원점과 크기는 `assets/dressing/ruins.py`에 있다.
+    Balustrade,
+    GemMount,
+    Cornice,
+    Isle,
+    Claw,
+    Turret,
+    Medallion,
+    Runner,
+    Pages,
+    Tapestry,
+    Candles,
+    Brazier,
+    FallenChandelier,
+    HighChair,
+    HighSeat,
+    Conduit,
+    Cog,
 }
 
 const ALL: [Shape; 8] = [Shape::Box, Shape::Ball, Shape::Cylinder, Shape::Cone, Shape::Ring, Shape::Rock, Shape::Dab, Shape::Plate];
@@ -369,15 +387,15 @@ pub const DRESSING: [Kit; 4] = [
         (Shape::KnightBust, "KnightBust"),
         (Shape::GildedUrn, "GildedUrn"),
         (Shape::CrackedPillar, "CrackedPillar"),
-        (Shape::CloudTuft, "CloudTuft"),
-        (Shape::StarMobile, "StarMobile"),
+        (Shape::Rubble, "Rubble"),
+        (Shape::Orrery, "Orrery"),
         (Shape::ChainLamp, "ChainLamp"),
         (Shape::TreasureHeap, "TreasureHeap"),
         (Shape::MirrorFrame, "MirrorFrame"),
         (Shape::RugRolls, "RugRolls"),
-        (Shape::MusicBox, "MusicBox"),
+        (Shape::Reliquary, "Reliquary"),
         (Shape::FloatingRocks, "FloatingRocks"),
-        (Shape::ToyPile, "ToyPile"),
+        (Shape::Relics, "Relics"),
     ]),
 ];
 
@@ -407,6 +425,26 @@ const GOTHIC: [(Shape, &str); 25] = [
     (Shape::Ruin, "Ruin"),
     (Shape::Spire, "Spire"),
     (Shape::Arcade, "Arcade"),
+];
+
+const RUINS: [(Shape, &str); 17] = [
+    (Shape::Balustrade, "Balustrade"),
+    (Shape::GemMount, "GemMount"),
+    (Shape::Cornice, "Cornice"),
+    (Shape::Isle, "Isle"),
+    (Shape::Claw, "Claw"),
+    (Shape::Turret, "Turret"),
+    (Shape::Medallion, "Medallion"),
+    (Shape::Runner, "Runner"),
+    (Shape::Pages, "Pages"),
+    (Shape::Tapestry, "Tapestry"),
+    (Shape::Candles, "Candles"),
+    (Shape::Brazier, "Brazier"),
+    (Shape::FallenChandelier, "FallenChandelier"),
+    (Shape::HighChair, "HighChair"),
+    (Shape::HighSeat, "HighSeat"),
+    (Shape::Conduit, "Conduit"),
+    (Shape::Cog, "Cog"),
 ];
 
 pub fn build() -> Meshes {
@@ -467,6 +505,7 @@ pub fn build() -> Meshes {
         ranges.extend(load(&mut vertices, &mut textures, glb, parts));
     }
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/gothic.glb"), &GOTHIC));
+    ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/dressing/ruins.glb"), &RUINS));
     Meshes { vertices, ranges, textures }
 }
 
@@ -601,7 +640,7 @@ mod tests {
     #[test]
     fn shapes_fit_the_unit_box_and_face_outward() {
         let Meshes { vertices, ranges, textures } = build();
-        assert_eq!(ranges.len(), Shape::Arcade as usize + 1);
+        assert_eq!(ranges.len(), Shape::Cog as usize + 1);
         assert!(vertices.iter().all(|v| (v.layer as usize) < textures.len()));
         for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).chain(GOTHIC).enumerate() {
             assert_eq!(shape as usize, ALL.len() + i);

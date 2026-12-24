@@ -443,6 +443,6 @@ mod tests {
             assert!(far[0].cmpge(low - 0.001).all() && far[1].cmple(high).all(), "{} 모형이 표보다 크다: {far:?}", shape - Lancet as u32);
             assert!((high - far[1]).max_element() < 0.15, "{} 표가 너무 크다: {far:?}", shape - Lancet as u32);
         }
-        assert!(reach(ToyPile as u32).is_none());
+        assert!(reach(Relics as u32).is_none());
     }
 }
