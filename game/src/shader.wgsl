@@ -48,6 +48,8 @@ const EYES = 5u;
 const LUCENT = 6u;
 // CRYSTAL의 form. 대시로 깨는 얼음.
 const FROZEN = 1u;
+// 골렘의 수정. 빛 띠가 조각에 붙어 다닌다.
+const FACET = 2u;
 const BOARD = 7u;
 // 눈에 가까워지면 빛나는 속까지 통째로 비우는 저장 등불.
 const WHOLE = 8u;
@@ -891,6 +893,10 @@ fn crystal(in: Varying, normal: vec3f, view: vec3f) -> vec3f {
     // 안에서 빛의 띠가 올라간다.
     let band = pow(0.5 + 0.5 * sin(in.world.y * 1.6 - scene.eye.w * 2.4 + in.world.x * 0.8), 6.0);
     let glint = pow(max(dot(reflect(view, normal), scene.sun.xyz), 0.0), 40.0);
+    if (in.form == FACET) {
+        let flow = pow(0.5 + 0.5 * sin(in.local.y * 2.4 - scene.eye.w * 1.7 + in.local.x), 8.0);
+        return in.color.rgb * (0.86 + 0.34 * flow + 0.5 * glint) + vec3f(0.25, 0.65, 1.0) * edge * edge * 0.35 + glint * 0.25;
+    }
     return in.color.rgb * (0.62 + 0.45 * band) + vec3f(0.55, 0.85, 1.0) * edge * 0.7 + glint;
 }
 

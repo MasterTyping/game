@@ -127,9 +127,9 @@ pub enum PropKind {
     Pillar,
     /// 보스를 지키는 거울.
     Mirror,
-    /// 여왕의 가짜.
+    /// 골렘의 가짜.
     Double,
-    /// 사람을 붙드는 꽃봉오리.
+    /// 사람을 붙드는 수정 덫.
     Bud,
     /// 도둑이 원소를 가둔 유리구슬.
     Orbit(Element),
@@ -518,7 +518,7 @@ impl Boss {
             Place::Garden => "바람의 정령 팔랑",
             Place::Throne => "무지개 공주 아리",
             Place::Clock => "불꽃 시계 째깍",
-            Place::Crystal => "수정꽃 여왕 반짝",
+            Place::Crystal => "수정 골렘 반짝",
             Place::Heart | Place::Hub | Place::Rooms | Place::Shop => "원소 도둑",
         }
     }
@@ -691,7 +691,7 @@ impl World {
             }
         } else {
             boss.prev_pos = boss.pos;
-            // 여왕이 멈추면 자리를 바꾸던 가짜도 멈춘다.
+            // 골렘이 멈추면 자리를 바꾸던 가짜도 멈춘다.
             floor.props.iter_mut().filter(|p| p.kind == PropKind::Double).for_each(|p| p.vel = Vec3::ZERO);
             // 방 밖에서 쏘아 이길 수 없게 한다.
             boss.shield = boss.shield.max(2);
@@ -872,7 +872,7 @@ impl World {
 
     /// 방울이 물건에 맞았으면 `true`.
     pub(crate) fn shoot_prop(&mut self, at: Vec3, radius: f32, damage: f32, element: Option<Element>, who: usize) -> bool {
-        // 발판과 아직 아무도 물지 않은 꽃봉오리는 방울이 지나간다.
+        // 발판과 아직 아무도 물지 않은 수정 덫은 방울이 지나간다.
         let open = |p: &Prop| p.kind == PropKind::Plate || p.kind == PropKind::Bud && p.holds.is_none();
         let hit = |p: &Prop| !open(p) && p.life > 0 && p.flung.is_none() && p.pos.distance(at) < p.size + radius;
         let Some(n) = self.level.floor.as_ref().and_then(|f| f.props.iter().position(hit)) else { return false };

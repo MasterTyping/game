@@ -15,7 +15,7 @@ const GIFT: u32 = 10;
 
 const PALANG: Speaker = Boss(Place::Garden);
 const JEKKAK: Speaker = Boss(Place::Clock);
-const QUEEN: Speaker = Boss(Place::Crystal);
+const GOLEM: Speaker = Boss(Place::Crystal);
 const CLOUD: Speaker = Boss(Place::Heart);
 
 /// 모리 이야기 가운데 빵 이야기의 번호. 꼬마 구름이 나중에 이어서 말한다.
@@ -43,7 +43,7 @@ pub(crate) fn gather(level: &mut Level, told: &[Scene]) {
     let friends = [
         (PALANG, Scene::Won(Place::Garden), v(57.0, 0.0, -5.4)),
         (JEKKAK, Scene::Won(Place::Clock), v(17.6, 16.5, -12.6)),
-        (QUEEN, Scene::Won(Place::Crystal), v(137.0, 16.5, -12.4)),
+        (GOLEM, Scene::Won(Place::Crystal), v(137.0, 16.5, -12.4)),
         (Princess, Scene::Ending, v(68.4, 36.0, -23.8)),
         (CLOUD, Scene::Ending, v(82.3, 36.0, -23.8)),
     ];
@@ -74,7 +74,7 @@ pub(crate) fn chats(who: Speaker) -> &'static [Chat] {
         Keeper => MORI,
         PALANG => WIND,
         JEKKAK => FIRE,
-        QUEEN => WATER,
+        GOLEM => WATER,
         CLOUD => FRIEND,
         Princess => ARI,
         _ => &[],
@@ -119,8 +119,8 @@ const MORI: &[Chat] = &[
     Chat {
         when: |t| won(t, Place::Garden) && !won(t, Place::Crystal),
         lines: &[
-            say(Keeper, "온실 꽃에 물을 주러 갔다가 쫓겨났네. 내 콧김에 거울이 흐려진다나."),
-            say(Two, "많이 흐려졌어요?"),
+            say(Keeper, "온실 꽃에 물을 주러 갔다가 쫓겨났네. 내 콧김에 온몸이 뿌예진다나."),
+            say(Two, "많이 뿌예졌어요?"),
             say(Keeper, "...조금. 두더지 코가 이런 걸 어쩌겠나."),
         ],
     },
@@ -266,29 +266,29 @@ const WATER: &[Chat] = &[
     Chat {
         when: |_| true,
         lines: &[
-            say(QUEEN, "그렇게 빤히 볼 거면 말이라도 걸지 그래."),
+            say(GOLEM, "그렇게 빤히 보지 마. 볼 거면 말이라도 걸든가."),
             say(One, "목은 이제 괜찮아?"),
-            smile(QUEEN, "덕분에. 고개를 드니까 하늘이 있더라. 거울에는 한 번도 안 비쳤는데."),
+            smile(GOLEM, "덕분에. 고개를 드니까 하늘이 있더라. 거울에는 한 번도 안 비쳤는데."),
             say(One, "마음에 들어?"),
-            say(QUEEN, "하늘은. 그런데 꽃잎이 자꾸 말라. 물 방울 하나만 불어 줄래?"),
+            say(GOLEM, "하늘은. 그런데 볕에 어깨가 자꾸 갈라져. 물 방울 하나만 불어 줄래?"),
         ],
     },
     Chat {
         when: |t| !won(t, Place::Heart),
         lines: &[
-            say(QUEEN, "도둑님은 거울을 내밀면 고개를 돌렸어. 두건도 절대 안 벗고."),
+            say(GOLEM, "도둑님은 거울을 내밀면 고개를 돌렸어. 두건도 절대 안 벗고."),
             say(Two, "거울이 싫은가?"),
-            cry(QUEEN, "...나도 왕관을 벗기 전에는 그런 얼굴이었을걸."),
+            cry(GOLEM, "...나도 왕관을 벗기 전에는 그런 얼굴이었을걸."),
         ],
     },
     Chat {
         when: ended,
         lines: &[
-            smile(QUEEN, "공주님이 손거울을 돌려주러 왔길래, 꼬마 구름한테 빌려줬어."),
+            smile(GOLEM, "공주님이 손거울을 돌려주러 왔길래, 꼬마 구름한테 빌려줬어."),
             say(One, "그걸? 네가?"),
-            smile(QUEEN, "한참 보더니 묻더라. 이게 자기냐고. 그렇다고 했더니 웃었어."),
+            smile(GOLEM, "한참 보더니 묻더라. 이게 자기냐고. 그렇다고 했더니 웃었어."),
             say(One, "언제 돌려받을 건데?"),
-            say(QUEEN, "...천천히."),
+            say(GOLEM, "...천천히."),
         ],
     },
 ];
@@ -361,7 +361,7 @@ const ARI: &[Chat] = &[
             say(One, "다들 뭐래요?"),
             say(Princess, "팔랑 씨는 같이 돌자고 했고, 째깍 씨는 삼 초 늦었다고 하셨어요."),
             say(One, "반짝은요?"),
-            smile(Princess, "저녁까지 거울을 들고 서 있으래요. 그래서 들고 있었죠."),
+            smile(Princess, "팔이 너무 커서 손거울을 못 들겠대요. 그래서 저녁까지 들어 드렸죠."),
         ],
     },
 ];
@@ -380,9 +380,9 @@ pub(crate) fn favor(place: Place) -> &'static [Line] {
             say(JEKKAK, "안 잔다. 지각했다고 뭐라 한 건... 이걸로 갚지..."),
         ] },
         Place::Crystal => const { &[
-            smile(QUEEN, "아... 시원하다. 꽃잎 펴지는 거 보여?"),
+            smile(GOLEM, "아... 시원하다. 금 간 데가 아무는 거 보여?"),
             say(One, "거울도 안 보고 어떻게 알아?"),
-            smile(QUEEN, "그러게. 안 봤네. ...이건 비밀이야. 자, 입막음 값."),
+            smile(GOLEM, "그러게. 안 봤네. ...이건 비밀이야. 자, 입막음 값."),
         ] },
         _ => &[],
     }
@@ -484,7 +484,7 @@ mod tests {
             (&all[..3], Keeper, vec![5, 6, 6]),
             (&all[..1], PALANG, vec![0, 1, 2, 2]),
             (&all[..3], JEKKAK, vec![0, 1, 3, 3]),
-            (&all[..], QUEEN, vec![0, 2, 2]),
+            (&all[..], GOLEM, vec![0, 2, 2]),
             (&all[..], CLOUD, vec![0, 2, 3, 3]),
             (&all[..], Princess, vec![0, 1, 2, 2]),
             // 도둑을 이기고 옥좌에 오르기 전, 옥좌에 다녀온 뒤, 엔딩 뒤.

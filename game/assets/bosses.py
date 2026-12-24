@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from clay import *
 
 
-# ---- 보스의 물건. 몸은 palang.py, jekkak.py, queen.py, thief.py, cloud.py가 만든다.
+# ---- 보스의 물건. 몸은 palang.py, jekkak.py, golem.py, thief.py, cloud.py가 만든다.
 
 def pinwheel(k):
     """원점에서 도는 바람개비. 앞은 -z다."""
