@@ -61,8 +61,15 @@ pub fn decor(out: &mut Vec<Instance>) {
     }
     // 멀리서부터 보이는 장미창과, 나루와 나가는 둑의 촛대
     rose(out, v(139.9, 19.0, 0.0), Quat::from_rotation_y(-FRAC_PI_2), 9.5);
-    for (x, y, z) in [(133.5, 0.0, -6.5), (133.5, 0.0, 6.5), (12.6, LOW, -7.2), (12.6, LOW, 7.2)] {
+    let shore = [(133.5, 0.0, -6.5), (133.5, 0.0, 6.5), (12.6, LOW, -7.2), (12.6, LOW, 7.2)];
+    // 가운데와 아래의 층에는 창이 없어 벽 밑의 촛대가 사람을 비춘다.
+    let decks = [(9.0, 12.0), (63.0, 12.0), (28.0, 6.0), (57.0, 6.0)].map(|(x, y)| (x, y, -4.2));
+    for (x, y, z) in shore.into_iter().chain(decks) {
         gothic::candelabrum(out, v(x, y, z), Quat::IDENTITY, hex(gothic::style(Place::Crystal).lamp));
+    }
+    // 물러난 남쪽 벽과 층의 서쪽 끝 사이를 막은 벽의 창
+    for y in [11.0, 24.0, 37.0] {
+        gothic::window(out, v(-1.0, y, 9.8), Quat::from_rotation_y(FRAC_PI_2), [3.2, 7.0], MARBLE, Some(hex(PANES[0])));
     }
     let mut rig = Rig { material: STONE, ..Rig::new(out, v(0.0, 0.0, 0.0), Quat::IDENTITY) };
     for (x, y) in [(PIER - 0.2, LOW), (LEDGE + 0.2, 0.0)] {

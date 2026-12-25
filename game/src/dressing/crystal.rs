@@ -103,6 +103,7 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots) {
 
 /// 지도가 단색 판으로 놓은 물과 유리창에 결을 준다. 물은 붉은빛이 거의 없는 하늘색이고, 유리는 그보다 옅다.
 fn repaint(out: &mut [Instance]) {
+    out.iter_mut().filter(|i| i.shape == RoseGlass as u32).for_each(|i| i.color = crate::crystal::ROSE_GLASS.extend(1.0));
     for i in out.iter_mut().filter(|i| i.material == GLOW && i.shape <= Cylinder as u32) {
         let [r, g, b, _] = i.color.to_array();
         let mut size = [0, 1, 2].map(|n| i.model.col(n).truncate().length());

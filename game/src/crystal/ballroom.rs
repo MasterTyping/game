@@ -6,10 +6,10 @@ use sim::castle::Place;
 use sim::crystal::ballroom::{CENTER, DEEP, FLOOD, HALF, HIGH, JETS, LEDGE, LONG, PAD, WALL, full};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use super::{GEMS, PANES, THEME, WATER, gems};
+use super::{PANES, THEME, WATER, gems};
 use crate::dressing::gothic;
 use crate::models::{Rig, hex, instance, random};
-use crate::render::{BRICK, CRYSTAL, GLOW, Instance, PLAIN, RUNNING, STONE};
+use crate::render::{BRICK, GLOW, Instance, PLAIN, RUNNING, STONE};
 use crate::shapes::Shape::*;
 
 const MARBLE: u32 = super::STONES;
@@ -111,7 +111,7 @@ pub(super) fn rose(out: &mut Vec<Instance>, at: Vec3, turn: Quat, size: f32) {
     out.push(instance(Rose, at, turn, size, hex(MARBLE).extend(1.0), BRICK));
     // 모형의 납선과 색유리는 1cm 떨어져 있어 먼 화면에서 서로를 뚫는다. 앞뒤로 늘여 틀(0.62) 바로 앞에 세운다.
     let size = size.with_z(16.0);
-    out.push(instance(RoseGlass, at, turn, size, Vec3::new(0.60, 1.05, 1.25).extend(1.0), GLOW));
+    out.push(instance(RoseGlass, at, turn, size, super::ROSE_GLASS.extend(1.0), GLOW));
 }
 
 /// 흐르는 물의 겉면.
@@ -133,23 +133,14 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
     // 물이 차면 화면의 눈도 올라가므로, 앞을 가리지 않게 함께 끌어 올린다.
     let high = (HUNG + 6.0 * part - 0.7) * (1.0 - drop * drop) + 0.7;
     let mut rig = Rig { material: PLAIN, ..Rig::new(out, CENTER + Vec3::Y * high, Quat::from_rotation_z(drop * 0.22) * Quat::from_rotation_y(time * 0.1 * (1.0 - drop))) };
-    for (y, wide, n) in [(0.0, 7.6, 12), (1.5, 4.6, 8)] {
-        rig.turned(Ring, Vec3::Y * y, Quat::IDENTITY, Vec3::new(wide, 1.6, wide), hex(GOLD));
-        for i in 0..n {
-            let at = Quat::from_rotation_y(i as f32 * TAU / n as f32) * Vec3::X * wide * 0.47;
-            rig.material = CRYSTAL;
-            rig.turned(Rock, at + Vec3::Y * (y - 0.7), Quat::IDENTITY, Vec3::new(0.36, 1.3, 0.36), hex(GEMS[i % 4]));
-            if !after {
-                rig.material = GLOW;
-                rig.turned(Ball, at + Vec3::Y * (y + 0.45), Quat::IDENTITY, Vec3::new(0.22, 0.42, 0.22), hex(0xffe9a8) * 1.4);
-            }
-            rig.material = PLAIN;
-        }
-    }
-    rig.turned(Cylinder, Vec3::Y * 1.1, Quat::IDENTITY, Vec3::new(0.7, 3.4, 0.7), hex(GOLD));
+    // 모형의 원점은 쇠사슬이 걸리는 꼭대기다.
+    let (top, size) = (Vec3::Y * 2.7, Vec3::new(3.2, 1.5, 3.2));
+    // 떨어진 뒤에는 꺼진 초가 바닥에서 하얗게 튀지 않게 한다.
+    rig.turned(Chandelier, top, Quat::IDENTITY, size, Vec3::splat(if after { 0.55 } else { 1.0 }));
     if !after {
-        let long = WALL + 3.0 - high;
-        rig.turned(Cylinder, Vec3::Y * (2.0 + long / 2.0), Quat::IDENTITY, Vec3::new(0.16, long, 0.16), hex(GOLD));
+        gothic::flames(rig.out, Flames, rig.at + rig.rot * top, rig.rot, size, hex(gothic::style(Place::Crystal).lamp));
+        let long = WALL + 5.0 - high - top.y;
+        rig.turned(Cylinder, top + Vec3::Y * long / 2.0, Quat::IDENTITY, Vec3::new(0.16, long, 0.16), hex(GOLD));
     }
 
     for (n, raft) in stage.rafts.iter().enumerate() {

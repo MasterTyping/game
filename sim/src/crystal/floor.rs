@@ -674,7 +674,8 @@ fn rose(l: &mut Level) {
     // 둘째 다리는 앞에서 본다. 뒤에서 지는 꽃잎에 쫓겨 화면 쪽으로 달린다.
     l.zone(v(104.5, 0.0, BROAD[0]), v(155.0, 60.0, BROAD[1]), chase(Vec3::NEG_X, Shot { back: 11.0, up: 6.0, ..FRONT }));
     l.zone(v(-1.0, -20.0, BROAD[0]), v(167.0, 60.0, BROAD[1]), View::behind(Vec3::X));
-    l.floor_mut().reveals.push((ROSE, View::fixed(v(3.0, 13.0, 9.0), v(60.0, 16.0, -4.0))));
+    // 꽃잎 다리와 그 끝의 장미창을 함께 담는다.
+    l.floor_mut().reveals.push((ROSE, View::fixed(v(46.0, 29.0, 10.0), v(110.0, 23.5, 0.0))));
 }
 
 /// 할 일 줄에 적을 다음 목표. 무대에서는 없다.

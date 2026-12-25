@@ -114,6 +114,8 @@ fn kerbs(rig: &mut Rig, from: Vec3, to: Vec3) {
 const STONES: u32 = 0xb0b8bc;
 const IRON: u32 = 0x6e6656;
 const PANES: [u32; 3] = [0x4f9ca8, 0x468c9a, 0x5a9ca6];
+/// 장미창의 유리. 모형이 제 빨강과 노랑을 지녀, 붉은빛을 걷어 청록과 감청만 남긴다.
+pub const ROSE_GLASS: Vec3 = Vec3::new(0.015, 0.22, 0.52);
 /// 물은 어두워야 과일과 수정 스위치보다 먼저 눈에 띄지 않는다.
 const WATER: u32 = 0x24646e;
 
@@ -272,8 +274,8 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
             bloom(&mut rig, at(ROSE, x + 4.0, 16.5 + random(i as u32 + 60) * 1.5, 9.5), -1.9, 1.1 + random(i as u32) * 0.6, 22.0, [0x5e3a58, 0x742438][i % 2]);
         }
     }
-    // 긴 길이 끝나는 벽마다 장미창을 하나씩 건다.
-    ballroom::rose(rig.out, at(ROSE, long(ROSE) - 0.02, 30.5, 0.0), Quat::from_rotation_y(-FRAC_PI_2), 8.0);
+    // 긴 길이 끝나는 벽마다 장미창을 하나씩 건다. 둘째 다리의 눈은 벽(166)까지 물러나므로 그 창은 벽 뒤로 물려 눈을 가리지 않게 한다.
+    ballroom::rose(rig.out, at(ROSE, long(ROSE) + 1.0, 30.5, 0.0), Quat::from_rotation_y(-FRAC_PI_2), 8.0);
     ballroom::rose(rig.out, at(CURTAIN, -0.98, 19.5, 0.0), Quat::from_rotation_y(FRAC_PI_2), 6.0);
     ballroom::rose(rig.out, at(RAIN, long(RAIN) - 0.02, 11.2, 0.0), Quat::from_rotation_y(-FRAC_PI_2), 3.6);
     // 창이 없는 동쪽 갱의 벽 밑
