@@ -54,8 +54,12 @@ const PLATES: [[f32; 2]; 2] = [[7.4, 7.2], [7.4, 13.6]];
 /// 우리 속 적의 집. 꾀어내도 두 발판에 닿지 않고, 격자 밖의 회오리는 닿는다.
 const NEST: [f32; 2] = [3.6, 10.4];
 /// 나란한 화로의 x와 z. 불씨는 두 개쯤 켜는 동안 첫 불이 꺼지므로, 하나를 켜고 바람으로 옮긴다.
-const ROW: [[f32; 2]; 5] = [[7.0, -30.0], [8.3, -30.0], [9.6, -30.0], [10.9, -30.0], [12.2, -30.0]];
+const ROW: [[f32; 2]; 5] = [[7.0, -31.3], [8.3, -31.3], [9.6, -31.3], [10.9, -31.3], [12.2, -31.3]];
+/// 화로가 걸린 높이. 바닥에서 터진 기름은 닿지 않고, 바람과 불씨는 닿는다.
+const HUNG: f32 = 4.0;
 const BURN: u32 = 120;
+/// 화로를 두른 격자의 서쪽, 동쪽, 남쪽 끝. 사람도 공도 폭발이 닿을 만큼 다가가지 못해, 공이나 돌기둥에 얹은 기름도 닿지 않는다.
+const GRATE: [f32; 3] = [3.4, 15.8, -27.7];
 /// 물받이의 x와 z, 그 앞을 오가는 판의 반폭과 양 끝. 판이 비켜서는 때가 짧아 멈춰 세우지 않으면 물이 다시 샌다.
 const BASIN: [f32; 2] = [49.5, 17.0];
 const SHIELD: f32 = 5.0;
@@ -215,8 +219,14 @@ pub(super) fn build(l: &mut Level, at: f32) {
     plate(l, WEIGHT, v(LOAD[0], 0.0, LOAD[1]), Some(60));
     l.floor_mut().winds.push(Wind { pos: v(BREEZE[0], 0.0, BREEZE[1]), radius: 2.0, height: 13.0, group: None, on: true, anyone: false });
     for [x, z] in ROW {
-        l.switches.push(Switch { kind: SwitchKind::Brazier, ..bell(FIRES, v(x, 1.2, z), Some(BURN)) });
+        l.switches.push(Switch { kind: SwitchKind::Brazier, ..bell(FIRES, v(x, HUNG, z), Some(BURN)) });
     }
+
+    let [west, east, south] = GRATE;
+    let mut h = Hedge { l, at };
+    h.lattice([west, east], [south - 0.3, south], 4.5);
+    h.lattice([west, west + 0.3], [north, south - 0.3], 4.5);
+    h.lattice([east - 0.3, east], [north, south - 0.3], 4.5);
 
     // 다가가면 켜지는 것들. 등불은 새장과 지름길을, 마지막 것은 미로와 반쪽 열쇠를 함께 끝낸다.
     for ([x, z], lamp) in LIGHTS.into_iter().zip(LAMPS) {
@@ -246,7 +256,7 @@ pub(super) fn build(l: &mut Level, at: f32) {
     floor.coins.extend(coins.map(|(x, z)| v(x, 1.0, z)));
     // 이정표는 x만 맞으면 켜지므로 언제든 되돌아가도 되는 길 위에만 둔다.
     floor.camps.extend([(30.2, 8.0), (23.5, 1.5), (39.0, -2.0), (68.0, 1.8), (103.0, 1.8), (141.0, 1.8), (161.0, 1.8)].map(|(x, z)| v(x, 0.0, z)));
-    for (x, z, big) in [(30.0, 21.0, false), (24.0, 14.0, false), (15.0, -30.5, false), (32.0, -28.0, true), (47.0, 7.5, false), (62.0, 16.0, false), (104.0, -4.5, false), (140.5, -4.0, true)] {
+    for (x, z, big) in [(30.0, 21.0, false), (24.0, 14.0, false), (17.5, -30.5, false), (32.0, -28.0, true), (47.0, 7.5, false), (62.0, 16.0, false), (104.0, -4.5, false), (140.5, -4.0, true)] {
         l.add_fruit(v(x, 0.8, z), big);
     }
 
@@ -285,7 +295,7 @@ pub(super) fn goal(w: &World) -> &'static str {
         _ if on(KEY) => "동쪽 꽃잎 문으로 달아나자",
         4 => "가운데의 반쪽 열쇠를 쥐자",
         _ if !on(PEN) && here([6.0, 26.5, 5.5, 16.0]) => "우리 속 두 발판을 함께 누르자",
-        _ if !on(FIRES) && here([0.0, 20.0, -32.0, -5.5]) => "나란한 화로를 한꺼번에 켜자",
+        _ if !on(FIRES) && here([0.0, 20.0, -32.0, -5.5]) => "불을 붙이고 바람으로 옮기자",
         _ if !on(NORTH_EAST) && here([37.5, 64.0, -32.0, -5.5]) => "금 간 벽을 터뜨리자",
         _ if !on(WATER) && here([37.5, 64.0, 5.5, 15.0]) => "판을 멈추고 물받이를 채우자",
         3 => "뜰의 등불을 켜자 3/4",
@@ -306,9 +316,9 @@ const AREAS: [[f32; 4]; 25] = [
     [9.3, 26.5, 5.5, 16.0],
     [0.0, 26.5, 17.0, 32.0],
     // 북서
-    [0.0, 12.5, -32.0, -5.5],
-    [0.0, 26.5, -32.0, -23.0],
-    [13.5, 20.0, -32.0, -5.5],
+    [0.0, 12.5, -27.7, -5.5],
+    [0.0, 26.5, -27.7, -23.0],
+    [13.5, 20.0, -27.7, -5.5],
     [13.5, 26.5, -22.0, -15.0],
     [21.0, 26.5, -14.0, -5.5],
     // 북동
@@ -341,8 +351,8 @@ const LINKS: [(usize, usize, [f32; 2], Option<usize>); 31] = [
     (4, 5, [15.5, 16.5], Some(PEN)),
     (2, 8, [17.5, -4.75], Some(WEIGHT)),
     (2, 10, [23.5, -4.75], Some(NORTH_WEST)),
-    (6, 7, [6.0, -27.0], None),
-    (7, 8, [16.5, -27.0], None),
+    (6, 7, [6.0, -25.4], None),
+    (7, 8, [16.5, -25.4], None),
     (8, 9, [16.5, -18.5], None),
     (8, 10, [20.5, -9.5], Some(FIRES)),
     (1, 12, [36.75, -28.5], None),
@@ -531,7 +541,7 @@ impl Guide<'_> {
                 return Input { special: true, ..self.straight(9.5, -9.0) };
             }
             let lit = w.level.switches.iter().any(|s| s.group == FIRES && s.on_until >= w.tick);
-            let (spell, stand) = (if lit { Spell::Gust } else { Spell::Ember }, [ROW[2][0] + self.bot.lane, -24.4]);
+            let (spell, stand) = (if lit { Spell::Gust } else { Spell::Ember }, [ROW[2][0] + self.bot.lane, -25.4]);
             return if self.mine(spell) { self.cast(spell, stand, ROW[2]) } else { self.to(stand) };
         }
         if self.open(2, 8) {
@@ -756,6 +766,63 @@ mod tests {
             most = most.max(w.level.switches.iter().filter(|s| s.group == FIRES && s.on_until >= w.tick).count());
         }
         assert!((2..4).contains(&most), "{most}");
+    }
+
+    /// 기름을 어디서 던져 셋을 이어 터뜨려도 나란한 화로에는 불이 붙지 않는다. 장화를 신고 돌기둥 위에서 2단으로 뛰어 던져도 같다.
+    #[test]
+    fn oil_never_lights_the_row() {
+        for (boots, high) in [(false, 0.0), (true, 0.0), (true, 3.0), (true, 7.4), (true, 11.0)] {
+            for (z, gap, aim) in [-23.4, -25.4, -27.2].into_iter().flat_map(|z| [0.0, 1.3, 2.6, 4.0].into_iter().flat_map(move |g| [-31.0, -20.0].map(|a| (z, g, a)))) {
+                let mut w = before(1, &[0, 1]);
+                w.level.enemies.clear();
+                if boots {
+                    w.party.wares.push(crate::rpg::Ware::Boots);
+                }
+                w.heroes.iter_mut().for_each(|h| h.element = Element::Fire);
+                // 켜 둔 등불의 문을 비추는 동안에는 스킬이 듣지 않는다.
+                (0..300).for_each(|_| w.step(IDLE));
+                for n in [0.0, -1.0, 1.0] {
+                    let x = ROW[2][0] + n * gap;
+                    put(&mut w, 0, [x, z], [x, aim]);
+                    w.players[0].as_mut().unwrap().pos.y += high;
+                    w.step([Input { spell: true, ..Input::IDLE }, Input::IDLE]);
+                    (0..40).for_each(|_| w.step(IDLE));
+                }
+                let oils: Vec<_> = w.level.floor.as_ref().unwrap().spells.oils.iter().map(|o| o.at).collect();
+                assert_eq!(oils.len(), 3, "{boots} {high} {z} {gap} {aim}");
+                // 폭발이 닿는지만 본다. 불씨가 화로를 먼저 겨누지 않게 기름에 바로 불을 붙인다.
+                let tick = w.tick;
+                w.level.floor_mut().spells.oils[0].fuse = Some(tick + 4);
+                for _ in 0..90 {
+                    w.step(IDLE);
+                    let lit = w.level.switches.iter().filter(|s| s.group == FIRES && s.on_until >= w.tick).count();
+                    assert!(lit == 0 && !opened(&w, FIRES), "장화 {boots} 높이 {high} {z} {gap} {aim}: {oils:?} 폭발이 화로 {lit}개를 켰다");
+                }
+                assert!(w.level.floor.as_ref().unwrap().spells.oils.is_empty());
+            }
+        }
+    }
+
+    /// 공은 바닥에서도 돌기둥 위에서도 화로 곁에 가지 못한다. 공에 묻힌 기름은 높이 터져 바닥의 기름보다 멀리 닿는다.
+    #[test]
+    fn no_ball_comes_near_the_row() {
+        const STEP: f32 = 0.1;
+        let w = before(1, &[0]);
+        for y in [0.75, 3.75, 9.0] {
+            let at = |(x, z): (i32, i32)| Vec3::new(x as f32 * STEP, y, z as f32 * STEP);
+            let free = |s| !w.level.blocks.iter().any(|b| b.push_out(at(s), crate::ball::BALL_RADIUS - 0.01).is_some());
+            let mut seen = std::collections::HashSet::from([(160, -200)]);
+            let mut next = vec![(160, -200)];
+            while let Some((x, z)) = next.pop() {
+                for [px, pz] in ROW {
+                    let gap = Vec2::new(px - x as f32 * STEP, pz - z as f32 * STEP).length() - crate::ball::BALL_RADIUS;
+                    assert!(gap > 3.5, "높이 {y}: ({x}, {z})/10의 공이 화로에서 {gap}");
+                }
+                let sides = [(x + 1, z), (x - 1, z), (x, z + 1), (x, z - 1)];
+                next.extend(sides.into_iter().filter(|&s| s.0 > 0 && s.0 < 265 && s.1 > -320 && s.1 < -55 && free(s) && seen.insert(s)));
+            }
+            assert!(seen.contains(&(170, -305)) && seen.contains(&(96, -260)), "높이 {y}");
+        }
     }
 
     /// 판을 얼리지 않으면, 틱마다 가장 잘 보이는 자리로 옮겨 다니며 뿌려도 물받이가 차지 않는다.

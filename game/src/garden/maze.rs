@@ -1,7 +1,7 @@
 //! 산울타리 미로의 잎과 꽃, 길을 알리는 돌과 팻말.
 
 use glam::{Quat, Vec3};
-use sim::level::{Level, Look};
+use sim::level::{Level, Look, SwitchKind};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use super::LEAVES;
@@ -84,6 +84,13 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
     // 뜰로 들어가는 길목의 팻말. 길 가장자리에 둔다.
     for (x, z, turn) in [(28.9, 7.2, PI), (13.6, -3.2, FRAC_PI_2), (35.1, -25.4, 0.0), (45.4, 3.2, -FRAC_PI_2), (55.0, 3.2, -FRAC_PI_2), (62.6, -3.6, 0.0)] {
         guidepost(out, Vec3::new(at + x, 0.0, z), Quat::from_rotation_y(turn), 1.2);
+    }
+    // 높이 건 화로를 받치는 돌 선반
+    let mut rig = Rig { material: STONE, ..Rig::new(out, Vec3::ZERO, Quat::IDENTITY) };
+    for s in level.switches.iter().filter(|s| s.kind == SwitchKind::Brazier && s.pos.y > 2.0 && super::maze(s.pos.x)) {
+        let foot = s.pos - Vec3::Y;
+        rig.turned(Box, foot - Vec3::Y * 0.15, Quat::IDENTITY, Vec3::new(1.32, 0.3, 1.3), Vec3::ONE);
+        rig.turned(Box, (foot - Vec3::Y * 0.3) * Vec3::new(1.0, 0.5, 1.0), Quat::IDENTITY, Vec3::new(0.4, foot.y - 0.3, 0.4), Vec3::ONE);
     }
     // 달아나는 길의 큰 꽃. 끝이 가까울수록 촘촘하다.
     let mut rig = Rig { material: PLAIN, ..Rig::new(out, Vec3::X * at, Quat::IDENTITY) };
