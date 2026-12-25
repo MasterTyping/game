@@ -475,6 +475,25 @@ pub enum Shape {
     WellHead,
     /// 우물을 두른 바닥의 네 쪽 가운데 하나.
     WellPaving,
+    // theatre.glb와 물길의 관
+    TierA,
+    TierB,
+    TierC,
+    TierBreak,
+    TierPier,
+    SeatStair,
+    SeatBroken,
+    BayHigh,
+    BayTorn,
+    BayLow,
+    PropStump,
+    Orchestra,
+    WindRing,
+    WindWheel,
+    StoneBeast,
+    ScreenBay,
+    ScreenPortal,
+    StreamTube,
 }
 
 /// 앞에서만 보이는 벽과 천장. `ROOF`는 그 가운데 천장이다.
@@ -912,6 +931,27 @@ const HALL: [(Shape, &str); 22] = [
     (Shape::Bookcase, "Bookcase"),
     (Shape::HallSpandrel, "HallSpandrel"),
 ];
+/// 무너진 극장. `theatre.rs`가 놓는다.
+const THEATRE: [(Shape, &str); 18] = [
+    (Shape::TierA, "TierA"),
+    (Shape::TierB, "TierB"),
+    (Shape::TierC, "TierC"),
+    (Shape::TierBreak, "TierBreak"),
+    (Shape::TierPier, "TierPier"),
+    (Shape::SeatStair, "SeatStair"),
+    (Shape::SeatBroken, "SeatBroken"),
+    (Shape::BayHigh, "BayHigh"),
+    (Shape::BayTorn, "BayTorn"),
+    (Shape::BayLow, "BayLow"),
+    (Shape::PropStump, "PropStump"),
+    (Shape::Orchestra, "Orchestra"),
+    (Shape::WindRing, "WindRing"),
+    (Shape::WindWheel, "WindWheel"),
+    (Shape::StoneBeast, "StoneBeast"),
+    (Shape::ScreenBay, "ScreenBay"),
+    (Shape::ScreenPortal, "ScreenPortal"),
+    (Shape::StreamTube, "StreamTube"),
+];
 
 pub const TURF: [(Shape, &str); 3] = [(Shape::WaterRibbon, "WaterRibbon"), (Shape::TurfFringe, "TurfFringe"), (Shape::Coping, "Coping")];
 pub const CONSERVATORY_GLB: &[u8] = include_bytes!("../assets/dressing/conservatory.glb");
@@ -991,6 +1031,7 @@ pub fn build() -> Meshes {
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/devices.glb"), &ARTS));
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/dressing/hall.glb"), &HALL));
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/peddlers.glb"), &PEDDLERS));
+    ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/dressing/theatre.glb"), &THEATRE));
     textures.extend(film(include_bytes!("../assets/fire.jpg")));
     textures.extend(film(include_bytes!("../assets/dust.jpg")));
     Meshes { vertices, ranges, textures }
@@ -1153,14 +1194,14 @@ mod tests {
     #[test]
     fn shapes_fit_the_unit_box_and_face_outward() {
         let Meshes { vertices, ranges, textures } = build();
-        assert_eq!(ranges.len(), Shape::WellPaving as usize + 1);
+        assert_eq!(ranges.len(), Shape::StreamTube as usize + 1);
         assert!(vertices.iter().all(|v| (v.layer as usize) < textures.len()));
-        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).chain(GOTHIC).chain(FITTINGS).chain(DEVICES).chain(COURTYARD).chain(CLOCKWORK).chain(CONSERVATORY).chain(RUINS).chain(LATER).chain(TURF).chain(OUTSIDE).chain([(Shape::HedgeThin, "HedgeThin")]).chain(ARTS).chain(HALL).chain(PEDDLERS).enumerate() {
+        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).chain(GOTHIC).chain(FITTINGS).chain(DEVICES).chain(COURTYARD).chain(CLOCKWORK).chain(CONSERVATORY).chain(RUINS).chain(LATER).chain(TURF).chain(OUTSIDE).chain([(Shape::HedgeThin, "HedgeThin")]).chain(ARTS).chain(HALL).chain(PEDDLERS).chain(THEATRE).enumerate() {
             assert_eq!(shape as usize, ALL.len() + i);
             let part = &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize];
             assert!(!part.is_empty() && part.len() % 3 == 0);
-            // 단위나 축이 틀리면 크기를 벗어난다.
-            let reach = if matches!(shape, Shape::HighSeat | Shape::HallWindow | Shape::HallGlass) { 10.0 } else if shape >= Shape::OakTree { 7.0 } else if matches!(shape, Shape::SignBoard | Shape::Banner | Shape::SavePost | Shape::Portal | Shape::Thief | Shape::ThiefRunes) { 3.6 } else if matches!(shape, Shape::Palang | Shape::Jekkak | Shape::GolemHorn) { 3.0 } else { 2.5 };
+            // 단위나 축이 틀리면 크기를 벗어난다. 극장의 조각은 극장의 축에서 잰 자리째 짜여 있다.
+            let reach = if shape >= Shape::TierA { 33.0 } else if matches!(shape, Shape::HighSeat | Shape::HallWindow | Shape::HallGlass) { 10.0 } else if shape >= Shape::OakTree { 7.0 } else if matches!(shape, Shape::SignBoard | Shape::Banner | Shape::SavePost | Shape::Portal | Shape::Thief | Shape::ThiefRunes) { 3.6 } else if matches!(shape, Shape::Palang | Shape::Jekkak | Shape::GolemHorn) { 3.0 } else { 2.5 };
             assert!(part.iter().all(|v| v.position.abs().max_element() < reach && (v.normal.length() - 1.0).abs() < 1e-2));
             // 보스와 적은 재질 색만 쓴다. 째깍과 도둑의 옷에는 원단이, 팔랑의 옷과 머리카락에는 무늬가 있고, 아리 공주와 팔랑의 얼굴은 텍스처에 눈꺼풀과 입속을 색으로 덧댄 것이다.
             assert!(matches!(shape, Shape::Jekkak | Shape::Thief | Shape::ThiefHood | Shape::Ari | Shape::AriHead | Shape::Palang | Shape::PalangFace | Shape::PalangHair | Shape::PalangArms) || shape >= Shape::OakTree || part.iter().all(|v| (v.layer > 0) == (shape < Shape::Palang)), "{shape:?} 텍스처");

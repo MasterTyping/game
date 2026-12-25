@@ -514,8 +514,8 @@ impl World {
     }
 
     /// 돌풍이나 폭발에 날린다. 옆에서 보는 곳에서는 그 면을 벗어나지 않는다.
-    fn fling(&mut self, i: usize, vel: Vec3, kind: usize) {
-        let Some(p) = self.players[i].as_mut().filter(|p| p.active() && !p.flung[kind]) else { return };
+    pub(crate) fn fling(&mut self, i: usize, vel: Vec3, kind: usize) {
+        let Some(p) = self.players[i].as_mut().filter(|p| p.active() && !p.flung[kind] && p.stream.is_none()) else { return };
         let mut vel = vel;
         if let Some((dir, _)) = self.level.floor.as_ref().and_then(|f| f.plane(p.pos)) {
             vel -= dir * vel.dot(dir);

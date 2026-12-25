@@ -79,6 +79,7 @@ const HALL = 21u;
 const TRAIL = 22u;
 const BLAZE = 23u;
 const VOLUME = 24u;
+const STREAM = 25u;
 
 // 원소 번호. forms.rs의 `code`와 같아야 한다. 0은 원소가 없다.
 const EARTH = 1u;
@@ -255,6 +256,15 @@ fn vs(vertex: Vertex, in: Instance) -> Varying {
             world += view * s * select(-0.4, 0.62, (in.form >> 4u & 15u) == 2u);
         }
     }
+    var around = vec3f(0.0, 1.0, 0.0);
+    if (in.material == STREAM) {
+        // 관을 이차 베지에를 따라 휜다. m0~m2가 m3에서 잰 세 점이다.
+        let t = vertex.position.y + 0.5;
+        let way = normalize(mix(in.m1.xyz - in.m0.xyz, in.m2.xyz - in.m1.xyz, t));
+        let right = normalize(cross(way, vec3f(0.0, 1.0, 0.0)));
+        around = right * vertex.position.x + cross(right, way) * vertex.position.z;
+        world = in.m3.xyz + mix(mix(in.m0.xyz, in.m1.xyz, t), mix(in.m1.xyz, in.m2.xyz, t), t) + around * in.color.b;
+    }
     // 축마다 크기가 달라도 법선이 면에 수직이 되게 한다.
     let scale = vec3f(dot(in.m0, in.m0), dot(in.m1, in.m1), dot(in.m2, in.m2));
     var out: Varying;
@@ -307,6 +317,9 @@ fn vs(vertex: Vertex, in: Instance) -> Varying {
         }
         if (in.material == BLAZE) {
             out.local = flat;
+        }
+        if (in.material == STREAM) {
+            out.normal = around;
         }
     }
     return out;
@@ -2504,6 +2517,24 @@ fn shine(in: Varying) -> vec4f {
             }
             let ink = rune(q, element, part);
             return beam(ramp(element, 0.36 + min(ink, 1.0) * 0.36), ink * strength, 0.6);
+        }
+        case STREAM: {
+            // 물길을 따라온 거리와 둘레. 결은 사람을 싣는 빠르기로 흐르고 나선으로 감긴다.
+            let far = tint.x + (p.y + 0.5) * tint.y;
+            let angle = atan2(p.z, p.x) + far * 0.24 - scene.eye.w * 0.5;
+            let ring = vec2f(cos(angle), sin(angle));
+            let time = scene.eye.w;
+            let broad = noise(vec3f(ring.x * 2.8, far * 0.30 - time * 3.5, ring.y * 2.8));
+            let fine = noise(vec3f(ring.x * 8.5, far * 0.55 - time * 6.6, ring.y * 8.5));
+            let wisp = smoothstep(0.50, 0.80, broad * 0.62 + fine * 0.38);
+            // 앞으로 달려 나가는 밝은 물결이 어디로 가는지 알린다.
+            let crest = fract((far + broad * 1.6) / 13.0 - time * 1.05);
+            let pulse = smoothstep(0.72, 0.97, crest) * smoothstep(1.0, 0.975, crest);
+            let rim = pow(edge, 2.2);
+            // 눈 가까이에서는 비워, 물길 속의 사람과 그 너머가 비친다.
+            let clear = 0.22 + 0.78 * smoothstep(5.0, 17.0, distance(in.world, scene.eye.xyz));
+            let light = wisp * (0.30 + 0.45 * pulse) + rim * (0.14 + 0.18 * broad) + pulse * 0.14 * fine;
+            return beam(ramp(WIND, 0.34 + wisp * 0.30 + pulse * 0.25), light * strength * clear, 0.22);
         }
         case TRAIL: {
             if (in.side.y < -0.9) {

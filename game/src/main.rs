@@ -33,6 +33,7 @@ mod shapes;
 mod shops;
 mod sound;
 mod spells;
+mod theatre;
 mod thief;
 mod throne;
 mod title;

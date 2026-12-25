@@ -15,8 +15,8 @@ pub const HALLS: [Hall; 7] = [
     Hall { plan: Plan::Round { center: Vec3::ZERO, radius: 58.0, sides: 16 }, sections: &[section(0.0, END, 30.0, 42.0, 1, Kind::Broken)], moon: Moon::Oculus { at: Vec2::new(22.0, 22.6), radius: 27.0 }, shine: 0.6, shut: 0.6, pit: -10.0, lights: 0.0, ..HALL },
 ];
 
-/// 층층 화단과 마른 우물.
+/// 층층 화단과 마른 우물. 화단의 앞은 천장이 뚫린 둥근 극장이라 북쪽 벽을 객석 너머로 멀리 물리고 밑을 깊이 판다.
 pub const ROOMS: [Hall; 2] = [
-    Hall { sections: &[section(0.0, END, 36.5, 44.5, 2, Kind::Vault)], step: 14.0, lights: 56.0, glass: [1.0, 0.0, 1.0, 0.0], ..HALL },
+    Hall { sections: &[section(0.0, 14.0, 36.5, 44.5, 2, Kind::Vault), section(14.0, 72.0, 36.5, 44.5, 2, Kind::Broken).narrow(-15.0, -14.0), section(72.0, 100.0, 36.5, 44.5, 2, Kind::Vault).narrow(0.0, -14.0), section(100.0, END, 36.5, 44.5, 2, Kind::Vault)], step: 14.0, pit: -15.0, lights: 56.0, glass: [1.0, 0.0, 1.0, 0.0], ..HALL },
     Hall { sections: &[section(0.0, END, 56.0, 61.0, 1, Kind::Vault)], over: [false, false, false, true], ..HALL },
 ];

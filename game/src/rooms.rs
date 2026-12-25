@@ -8,7 +8,7 @@ use sim::level::{Level, Look};
 use sim::rooms::{COLUMN_Z, COLUMNS, STEPS, STEPS_DEEP};
 
 use crate::dressing::gothic;
-use crate::{devices, fx};
+use crate::{devices, fx, theatre};
 use crate::garden::{THEME, turf};
 use crate::models::{Rig, Theme, guidepost, hex, instance, prop, random};
 use crate::render::{BRICK, BUBBLE, ENERGY, GLOW, GRASS, Instance, PLAIN, WHOLE, WOOD};
@@ -19,6 +19,7 @@ const PETALS: [u32; 3] = [0xff8fb0, 0xf7f4ff, 0xffd84a];
 
 pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     dress(out, level, &THEME);
+    theatre::decor(out, level);
     // 갈림길마다 갈 쪽을 가리킨다. 1번 방의 가운데 단만 서쪽으로 간다. 마지막 것은 우물 바닥에서 웅덩이 너머의 둥지를 가리킨다.
     for (x, y, west) in [(9.0, 0.0, false), (126.5, 0.0, false), (196.0, 12.0, true), (121.0, 12.0, true), (116.0, 24.0, false), (317.0, 0.0, false)] {
         let turn = Quat::from_rotation_y(if west { PI } else { 0.0 });
@@ -39,8 +40,8 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
         gothic::pillar(out, Vec3::new(x, 0.0, COLUMN_Z), Quat::IDENTITY, 26.0, true, THEME.trim);
     }
     candles(out, 0.0, &[
-        // 첫 질주: 기둥 곁과 남쪽 울타리 밑을 번갈아
-        [9.4, 0.0, -10.5], [17.0, 0.0, 7.2], [27.4, 0.0, -10.5], [36.0, 0.0, 7.2], [45.4, 0.0, -10.5], [55.0, 0.0, 7.2], [63.4, 0.0, -10.5], [74.0, 0.0, 7.2], [81.4, 0.0, -10.5], [93.5, 0.0, 7.2],
+        // 극장의 양옆
+        [9.4, 0.0, -10.5], [12.4, 0.0, 7.0], [79.6, 0.0, 6.4], [80.2, 0.0, -6.0], [79.4, 0.0, -15.0], [93.5, 0.0, 7.2],
         // 퍼즐이 이어지는 길. 격자 너머의 회랑에도 켠다.
         [107.4, 0.0, -7.2], [119.0, 0.0, 7.2], [127.6, 0.0, -7.2], [131.6, 0.0, 7.2], [136.4, 0.0, -7.2], [141.2, 0.0, -7.2], [146.4, 0.0, 7.2], [150.4, 0.0, -7.2], [196.6, 0.0, 7.2], [203.0, 0.0, -7.2], [213.0, 0.0, 7.2], [224.0, 0.0, -7.2], [236.0, 0.0, 6.0],
         [117.0, 0.0, -13.0], [135.0, 0.0, -13.0], [153.0, 0.0, -13.0], [171.0, 0.0, -13.0], [189.0, 0.0, -13.0], [207.0, 0.0, -13.0], [225.0, 0.0, -13.0],

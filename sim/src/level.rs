@@ -209,6 +209,8 @@ pub enum SwitchKind {
     Basin,
     /// 불씨로 켜는 화로.
     Brazier,
+    /// 바람길의 끝. 실려 온 사람만 켠다.
+    Landing,
 }
 
 impl SwitchKind {

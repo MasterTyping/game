@@ -373,6 +373,30 @@ mod tests {
         assert_eq!(load(&old), w.save().progress);
     }
 
+    /// 둥근 극장이 없던 때에 새 방에서 남긴 기록도 열린다. 방만 처음부터 하고 자란 것은 남는다.
+    #[test]
+    fn rooms_saved_before_the_bowl_start_over() {
+        let mut w = World::new(Level::of(Place::Rooms));
+        w.join(0);
+        w.party.skills.push(crate::rpg::Skill::Wind);
+        w.party.purse = 12;
+        w.level.floor_mut().camp = Some(4);
+        let good = serde_json::to_value(w.save()).unwrap();
+        let theirs = w.level.floor_mut().currents.iter().map(|c| usize::from(c.turn.is_some()) + usize::from(c.arrive.is_some())).sum::<usize>();
+        for stamp in [0u64, 0x1234_5678_9abc] {
+            let mut old = good.clone();
+            old["progress"]["floor"]["stamp"] = stamp.into();
+            let lit = old["progress"]["floor"]["lit"].as_array_mut().unwrap();
+            lit.truncate(lit.len() - theirs);
+            let mut again = garden();
+            assert!(again.restore(&serde_json::from_value(old).unwrap()));
+            assert!(again.place() == Place::Rooms && again.level.floor_mut().camp.is_none() && again.party.purse == 12 && again.party.skills == w.party.skills);
+        }
+        // 지금의 기록은 이정표에서 이어진다.
+        let mut again = garden();
+        assert!(again.restore(&serde_json::from_value(good).unwrap()) && again.level.floor_mut().camp == Some(4));
+    }
+
     #[test]
     fn lit_post_is_where_you_come_back() {
         let mut w = garden();
