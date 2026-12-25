@@ -119,10 +119,10 @@ pub fn dress(out: &mut Vec<Instance>, level: &Level, theme: &Theme) {
         let count = (long * 2.0 / 3.2).ceil();
         for n in 0..count as u32 {
             let x = (n as f32 * 2.0 + 1.0 - count) * long / count;
-            rig.turned(Box, Vec3::new(x, -0.14, 0.0), Quat::IDENTITY, Vec3::new(0.42, 0.34, deep * 2.0 - 0.02), hex(0x4e443c));
+            rig.turned(Box, Vec3::new(x, -0.14, 0.0), Quat::IDENTITY, Vec3::new(0.42, 0.34, deep * 2.0 - 0.02), hex(0x4a3c32));
         }
         for z in [-0.5, 0.5] {
-            rig.turned(Box, Vec3::new(0.0, -0.05, z * deep), Quat::IDENTITY, Vec3::new(long * 2.0 - 0.02, 0.2, 0.3), hex(0x443c36));
+            rig.turned(Box, Vec3::new(0.0, -0.05, z * deep), Quat::IDENTITY, Vec3::new(long * 2.0 - 0.02, 0.2, 0.3), hex(0x3e332b));
         }
     }
     // 움직이는 막의 창살은 `models::blocks`가 막을 따라 그린다.

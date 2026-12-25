@@ -379,11 +379,15 @@ mod tests {
                     assert!(gap > 100.0, "{place:?} {room} 먼 성이 가깝다: {at} {gap}");
                 }
                 // 방의 어디에 서도 남쪽에 가까운 성이 있다. 북쪽은 안뜰만 비운다.
+                // 껍데기가 없을 때만 두르므로 껍데기 없이 다시 놓아 본다.
+                let mut open = vec![];
+                surround(&mut open, &level, floor.tall.then_some(room), None);
+                let around: Vec<Vec3> = open.iter().filter(|i| i.shape >= FarKeep as u32).map(|i| i.model.w_axis.truncate()).collect();
                 let mut x = west;
-                while shut == 0.0 && x <= east {
+                while x <= east {
                     for (z, way) in [(north, -1.0), (south, 1.0)].into_iter().skip(usize::from(place == Place::Hub)) {
                         let beside = |at: &&Vec3| (at.x - x).abs() < APART && (0.0..NEAR + 80.0).contains(&((at.z - z) * way));
-                        assert!(far.iter().any(|at| beside(&at)), "{place:?} {room} {x}의 바깥이 비었다");
+                        assert!(around.iter().any(|at| beside(&at)), "{place:?} {room} {x}의 바깥이 비었다");
                     }
                     x += 10.0;
                 }
