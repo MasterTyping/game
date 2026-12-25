@@ -11,8 +11,8 @@ use sim::level::{Level, Look};
 
 use super::{THEME, turf};
 use crate::dressing::gothic;
-use crate::models::{Rig, hex, random};
-use crate::render::{BRICK, Instance, STONE, WOOD};
+use crate::models::{Rig, hex, instance, random};
+use crate::render::{BRICK, GLAZED, GLOW, Instance, STONE, WOOD};
 use crate::shapes::Shape::*;
 
 const WIDE: f32 = 345.0;
@@ -24,6 +24,16 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
     aqueduct(out, at);
     let mut rig = Rig::new(out, Vec3::X * at, Quat::IDENTITY);
     stands(rig.out, at, &STANDS);
+    // 길의 끝에 처음부터 보이는 큰 장미창. 바람을 타고 넘는 높은 벽에 났다.
+    rose(rig.out, Vec3::new(at + 287.98, 22.8, -3.7), 2.1);
+    // 성가대석의 높은 벽을 채운 큰 창. 신자석에 들어설 때부터 길의 끝에서 빛난다.
+    let west = Quat::from_rotation_y(-FRAC_PI_2);
+    for (z, size) in [(-8.6, 1.1), (-0.35, 1.3), (7.9, 1.1)] {
+        let (foot, size) = (Vec3::new(218.5, 38.6, z), Vec3::new(1.75, size, 1.0));
+        rig.material = BRICK;
+        rig.turned(HallWindow, foot, west, size, hex(THEME.trim));
+        rig.out.push(Instance { form: GLAZED, ..instance(HallGlass, foot + Vec3::X * at, west, size, (hex(gothic::style(Place::Garden).panes[0]) * 2.4).extend(1.0), GLOW) });
+    }
     // 내리막의 남쪽 쇠울타리. 꺾인 바닥을 따라간다.
     for b in level.blocks.iter().filter(|b| matches!(b.look, Look::Floor | Look::Slope) && b.center.z > 5.0 && (at..at + WIDE).contains(&b.center.x)) {
         let mut rig = Rig::new(rig.out, b.center, b.rot);
@@ -135,16 +145,25 @@ pub fn scene(out: &mut Vec<Instance>, world: &World) {
 }
 
 /// 길가의 촛대: 길이의 자리, 바닥, 깊이. 나가는 길에서는 양옆을 번갈아, 내리막에서는 남쪽에 선다.
-const STANDS: [[f32; 3]; 48] = [
+const STANDS: [[f32; 3]; 53] = [
     [-92.0, 0.0, -11.2], [-82.0, 0.0, -11.2], [-92.0, 0.0, 3.9],
-    [3.0, 0.0, 3.7], [11.0, 0.0, -11.2], [28.0, 0.0, 3.7], [42.0, 0.0, -11.2], [50.0, 0.0, 3.7], [60.0, 0.0, -11.2], [70.0, 0.0, 3.7], [79.0, 0.0, -11.2], [90.0, 0.0, 3.7], [97.0, 0.0, -11.2],
+    [3.0, 0.0, 3.7], [11.0, 0.0, -11.2], [25.0, 0.0, -4.9], [28.0, 0.0, 3.7], [37.2, 0.0, -5.2], [42.0, 0.0, -11.2], [50.0, 0.0, 3.7], [60.0, 0.0, -11.2], [70.0, 0.0, 3.7], [79.0, 0.0, -11.2], [90.0, 0.0, 3.7], [97.0, 0.0, -11.2],
     [54.0, 2.4, -29.0], [72.0, 4.8, -32.0], [98.0, 6.8, -26.0], [117.5, 5.2, -33.0],
     [103.0, 5.2, -11.2], [117.0, 5.2, 3.7], [118.0, 5.2, -11.2], [139.0, 5.2, 3.7], [201.0, 5.2, -11.2], [203.0, 5.2, 3.7],
-    [212.0, 10.4, 3.7], [218.0, 10.4, -11.2], [246.8, 10.4, -11.2], [254.6, 10.4, 3.7],
+    [212.0, 10.4, 3.7], [218.0, 10.4, -11.2], [245.0, 10.4, -11.2], [245.0, 10.4, 3.9], [254.6, 10.4, 3.7],
     [266.0, 15.6, 3.7], [275.0, 15.6, -11.2], [286.0, 15.6, -11.2], [292.0, 15.6, 3.7],
-    [299.5, 20.8, -11.2], [305.0, 20.8, 3.7], [321.0, 20.8, -11.2], [322.0, 20.8, 3.7], [337.0, 20.8, 3.7], [338.0, 20.8, -11.2],
+    [299.5, 20.8, -11.2], [305.0, 20.8, 3.7], [316.4, 20.8, -11.0], [316.4, 20.8, 4.0], [321.0, 20.8, -11.2], [322.0, 20.8, 3.7], [337.0, 20.8, 3.7], [338.0, 20.8, -11.2],
     [326.0, 20.8, 11.2], [302.0, 16.0, 11.2], [266.0, 14.0, 11.2], [249.0, 12.8, 11.2], [210.0, 8.2, 11.2], [190.5, 4.4, 11.2], [153.0, 2.6, 11.2], [118.0, 1.4, 11.2], [76.0, 0.0, 11.2], [56.0, 0.0, 11.2], [34.0, 0.0, 11.2],
 ];
+
+/// 서쪽을 보는 장미창. 뒤에서 달빛이 비친다.
+pub(super) fn rose(out: &mut Vec<Instance>, at: Vec3, size: f32) {
+    let turn = Quat::from_rotation_y(-FRAC_PI_2);
+    let mut rig = Rig { material: BRICK, ..Rig::new(out, at, turn) };
+    rig.turned(Rose, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(size), hex(THEME.trim));
+    rig.material = GLOW;
+    rig.turned(RoseGlass, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(size), hex(0xa8c8e0) * 2.6);
+}
 
 pub(super) fn stands(out: &mut Vec<Instance>, at: f32, spots: &[[f32; 3]]) {
     for &[x, y, z] in spots {

@@ -8,16 +8,16 @@ use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 use super::THEME;
 use super::meadow::stands;
 use crate::dressing::gothic;
-use crate::models::{Rig, guidepost, hex, prop, random};
+use crate::models::{Rig, guidepost, hex, random};
 use crate::render::{BRICK, Instance, PLAIN, STONE};
 use crate::shapes::Shape::*;
 
 /// 남서, 북서, 북동, 남동 뜰의 색돌. 등불 둘레와 들어서는 길목에 깔아, 어느 뜰인지 색으로 안다.
 const INLAYS: [(u32, [[f32; 2]; 2]); 4] = [
-    (0x8674b0, [[14.0, 27.0], [24.4, 21.0]]),
-    (0x6a90c4, [[24.0, -9.5], [9.5, -9.0]]),
-    (0xbc9a5c, [[50.5, -20.0], [40.8, -28.5]]),
-    (0x62a088, [[62.0, 30.0], [42.5, 8.6]]),
+    (0x8a82a0, [[14.0, 27.0], [24.4, 21.0]]),
+    (0x7c90a8, [[24.0, -9.5], [9.5, -9.0]]),
+    (0xa8987c, [[50.5, -20.0], [40.8, -28.5]]),
+    (0x7c9c90, [[62.0, 30.0], [42.5, 8.6]]),
 ];
 
 /// 뜰과 십자 길의 구석에 선 촛대. 위에서 볼 때 길을 따라 불빛이 이어진다.
@@ -31,8 +31,8 @@ const STANDS: [[f32; 3]; 45] = [
 ];
 
 /// 책장과 석상 사이, 긴 통로의 낮은 벽 위에 선 촛대.
-const SHELVES: [[f32; 3]; 11] = [
-    [68.0, 2.2, -6.5], [78.0, 2.2, 6.5], [89.0, 2.2, -6.5], [99.0, 2.2, 6.5], [109.0, 2.2, -6.5], [119.0, 2.2, 6.5], [131.0, 2.2, -6.5], [139.0, 2.2, 6.5], [147.0, 2.2, -6.5], [158.5, 2.2, 6.5], [163.2, 2.2, -6.5],
+const SHELVES: [[f32; 3]; 12] = [
+    [66.4, 2.2, 6.5], [68.0, 2.2, -6.5], [78.0, 2.2, 6.5], [89.0, 2.2, -6.5], [99.0, 2.2, 6.5], [109.0, 2.2, -6.5], [119.0, 2.2, 6.5], [131.0, 2.2, -6.5], [139.0, 2.2, 6.5], [147.0, 2.2, -6.5], [158.5, 2.2, 6.5], [163.2, 2.2, -6.5],
 ];
 /// 달아나는 사람을 내려다보는 석상. 끝이 가까울수록 촘촘하다.
 const MOURNERS: [f32; 10] = [72.0, 86.0, 104.0, 112.0, 128.0, 142.0, 150.0, 156.0, 161.0, 165.0];
@@ -57,6 +57,8 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
         let foot = b.center.with_y(0.0);
         let mut rig = Rig { material: BRICK, ..Rig::new(out, foot, turn) };
         rig.part(Box, [0.0, top - 0.04, 0.0], [long * 2.0 + 0.16, 0.16, thick * 2.0 + 0.16], THEME.trim);
+        // 가운데는 짙은 석판이라, 위에서 보면 옅은 테를 두른 벽이 바닥과 갈린다.
+        rig.part(Box, [0.0, top - 0.02, 0.0], [long * 2.0 - 0.3, 0.2, thick * 2.0 - 0.3], 0x4c5258);
         if top < 1.0 {
             continue;
         }
@@ -81,7 +83,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
         // 양 끝을 막는 돌기둥. 벽 속에 묻혀 있어 길을 좁히지 않는다.
         if long > 2.0 {
             for end in [-1.0, 1.0] {
-                rig.turned(GatePost, Vec3::X * end * (long - thick), Quat::IDENTITY, Vec3::new(thick * 2.0 + 0.14, 1.0, thick * 2.0 + 0.14), Vec3::ONE);
+                rig.turned(GatePost, Vec3::X * end * (long - thick), Quat::IDENTITY, Vec3::new(thick * 2.0 + 0.14, 1.0, thick * 2.0 + 0.14), Vec3::new(0.58, 0.68, 0.82));
             }
         }
         // 뚜껑 위의 촛불과 책. 북쪽에 선 사람을 가리지 않게 낮은 것만 놓는다.
@@ -153,8 +155,9 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
 
 /// 돌 위에 녹아 붙은 초 무더기. 심지의 자리는 `assets/dressing/ruins.py`의 candles와 같다.
 fn candles(out: &mut Vec<Instance>, at: Vec3, turn: Quat, color: Vec3) {
-    const SIZE: f32 = 1.5;
-    prop(out, Candles, at, turn, SIZE);
+    const SIZE: f32 = 1.2;
+    // 제 불빛에 바래 허연 접시로 보이지 않게 밀랍을 누른다.
+    Rig::new(out, at, turn).turned(Candles, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(SIZE), Vec3::new(0.42, 0.38, 0.34));
     for tip in [[-0.07, 0.34, -0.05], [0.09, 0.24, -0.03], [0.0, 0.16, 0.09]] {
         gothic::flames(out, Cone, at + turn * Vec3::from(tip) * SIZE + Vec3::Y * 0.08, Quat::IDENTITY, Vec3::new(0.07, 0.17, 0.07), color);
     }

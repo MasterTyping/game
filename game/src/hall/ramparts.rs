@@ -10,7 +10,7 @@ pub const MEADOW: Hall = Hall {
         section(204.0, 314.0, 29.0, 38.0, 2, Kind::Open),
         section(314.0, END, 42.0, 52.0, 1, Kind::Broken).narrow(21.3, 0.0),
     ],
-    step: 15.67, shut: 0.6, pit: -24.0, lights: 0.0, lit: Some(3), ..HALL
+    step: 15.67, shut: 0.6, pit: -24.0, lights: 0.0, lit: Some(3), glass: [1.0, 1.8, 1.0, 0.35], ..HALL
 };
 /// 가운데 새장 위의 구멍으로 달빛이 떨어지는 지하 서고와, 책장 사이의 긴 통로.
 /// 위에서 보는 카메라의 눈보다 천장이 낮아야 사람을 가리지 않는다.
@@ -26,7 +26,7 @@ pub const WALL: Hall = Hall {
         section(367.0, 388.0, 51.0, 61.0, 3, Kind::Vault),
         section(388.0, END, 38.0, 48.0, 3, Kind::Broken),
     ],
-    step: 14.0, shut: 0.6, pit: -20.0, lights: 0.0, lit: Some(3), glass: [1.0, 1.0, 1.0, 0.0], ..HALL
+    step: 14.0, shut: 0.6, pit: -20.0, lights: 0.0, lit: Some(3), glass: [1.0, 1.8, 1.0, 0.35], ..HALL
 };
 
 #[cfg(test)]

@@ -216,7 +216,7 @@ pub(super) fn build(l: &mut Level, at: f32) {
         (v(-1.0, -20.0, FAR), v(LONG + 1.0, 60.0, 4.8), View::behind(Vec3::X)),
     ];
     zones.into_iter().for_each(|(low, high, view)| l.zone(low, high, view));
-    l.floor_mut().reveals.push((2, View::fixed(v(-wheel::WIDE - 22.0, 24.0, 34.0), v(-20.0, 0.0, -10.0))));
+    l.floor_mut().reveals.push((2, View::fixed(v(-94.0, 13.0, -1.0), v(-20.0, 3.0, -5.0))));
 }
 
 /// 방의 둘레. 골짜기와 나무 위 길의 남쪽은 트여 있다.

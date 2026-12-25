@@ -308,7 +308,7 @@ pub(super) fn build(l: &mut Level, at: f32) {
     ] {
         l.zone(v(from.0, from.1, north), v(to.0, to.1, south), view);
     }
-    l.floor_mut().reveals.push((5, View::fixed(v(-26.0, 34.0, 34.0), v(110.0, 0.0, -4.0))));
+    l.floor_mut().reveals.push((5, View::fixed(v(3.0, 12.0, 12.0), v(80.0, 2.0, -3.0))));
 }
 
 pub(super) fn goal(w: &World) -> &'static str {
