@@ -92,6 +92,8 @@ pub struct Hall {
     /// 벽을 세우지 않는 쪽.
     pub bare: [bool; 4],
     pub moon: Moon,
+    /// 달빛의 세기에 곱하는 값. 바닥이 넓게 드러난 방에서는 줄여야 돌이 하얗게 타지 않는다.
+    pub shine: f32,
     /// 하늘이 막힌 정도. 1이면 바깥이 보이지 않는다.
     pub shut: f32,
     /// 벽이 내려가는 깊이. 그 밑은 어둠에 잠긴다.
@@ -109,7 +111,7 @@ pub struct Hall {
 /// 마지막 토막은 방이 아무리 길어도 끝까지 간다.
 const END: f32 = f32::MAX;
 
-const HALL: Hall = Hall { plan: Plan::Long, sections: &[], step: 7.0, out: [0.0; 4], bare: [false; 4], moon: Moon::North, shut: 1.0, pit: -4.0, lights: 28.0, lit: None, over: [false; 4], glass: [1.0, 1.0, 1.0, 0.35] };
+const HALL: Hall = Hall { plan: Plan::Long, sections: &[], step: 7.0, out: [0.0; 4], bare: [false; 4], moon: Moon::North, shine: 1.0, shut: 1.0, pit: -4.0, lights: 28.0, lit: None, over: [false; 4], glass: [1.0, 1.0, 1.0, 0.35] };
 
 /// 셰이더에 넘기는 방의 빛깔.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -680,7 +682,7 @@ fn shine(level: &Level, floor: &Floor, room: usize, hall: &Hall) -> Mood {
     let [low, _] = edges(level, room);
     let spring = hall.sections.iter().map(|s| s.spring).fold(0.0, f32::max);
     let sides = sides(hall, edges(level, room));
-    let mut key = Vec3::from(tone.key);
+    let mut key = Vec3::from(tone.key) * hall.shine;
     let mut ends = Vec2::ZERO;
     let (sun, kind, window) = match hall.moon {
         Moon::North | Moon::East => {
