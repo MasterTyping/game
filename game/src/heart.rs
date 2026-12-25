@@ -1,4 +1,4 @@
-//! 성의 심장의 장식과 원소 도둑, 아리 공주. 북쪽 벽이 없어 폭풍이 그대로 보인다.
+//! 성의 심장의 장식과 원소 도둑, 아리 공주. 바닥이 꺼진 옛 홀이라 벽 너머가 아니라 발밑이 비어 있다.
 
 use glam::{Mat4, Quat, Vec3};
 use sim::boss::{Boss, Prop};
@@ -6,7 +6,7 @@ use sim::camera::{LENS, Pose};
 use sim::arena::Stage as Ground;
 use sim::castle::{DOOR_HEIGHT, Place};
 use sim::heart::isles::CENTER;
-use sim::heart::layout::{ARENA, COURT, EYE, HALL, INVERT, MEMORY, OLD, RING, SHAFT, WAY};
+use sim::heart::layout::{ARENA, COURT, EYE, HALL, INVERT, MEMORY, OLD, RING, SHAFT, TOP, WAY};
 use sim::heart::{MARBLE_BEAT, MARBLE_WARN, SLASH_HALF, act, wind_up};
 use sim::level::{Level, Look};
 use sim::rpg::Element;
@@ -18,36 +18,45 @@ use crate::models::{Rig, Theme, WHITE, hex, instance, random};
 use crate::rooms::dress;
 use crate::{ari, forms, fx, models};
 use crate::puppet::{Stage, Troupe};
-use crate::render::{BUBBLE, ENERGY, GLOW, Instance, PLAIN, STONE};
+use crate::render::{BRICK, BUBBLE, ENERGY, GLOW, Instance, PLAIN, STONE};
 use crate::shapes::Shape::*;
 
 pub mod drum;
 pub mod isles;
 
 pub const THEME: Theme = Theme {
-    floor: (STONE, 0x9890a8),
-    wall: (STONE, 0x787086),
-    hedge: (STONE, 0x4c4660),
-    trim: 0xa49cb0,
+    floor: (STONE, 0x9c9aa8),
+    wall: (STONE, 0x7c7a86),
+    hedge: (STONE, 0x5a5866),
+    trim: 0xa8a4b0,
     cloths: [0x5b3fa8, 0xff6fb5, 0x2fa9c9, 0x3d2f7a, 0xe0a52e],
     green: false,
 };
 
-const GOLD: u32 = 0xf2b632;
-/// 보랏빛 하늘이 물든 돌
-const VEIL: u32 = 0xc8bce0;
+/// 빛을 잃은 놋쇠. 새 금빛은 주울 것과 헷갈린다.
+const GOLD: u32 = 0xa8843c;
+/// 새로 두른 벽의 돌(`gothic::style`)과 같은 빛깔
+const VEIL: u32 = 0xe8e6f0;
 const WIND: u32 = 0x8ff0ff;
 /// 놋쇠에 곱해 푸른 쇠로 바꾸는 빛깔
 const STEEL: u32 = 0xa8b8f0;
-/// 거꾸로 자라 볕을 못 본 잎
-const DUSK: Vec3 = Vec3::new(0.62, 0.62, 0.95);
+/// 긴 길의 끝에서 빛나는 장미창: 가운데와 크기, 보는 쪽.
+const ROSES: [(Vec3, f32, f32); 7] = [
+    (Vec3::new(COURT + 111.9, 19.0, 0.0), 3.0, -FRAC_PI_2),
+    (Vec3::new(HALL + 124.95, 11.5, 0.0), 2.6, -FRAC_PI_2),
+    (Vec3::new(HALL - 0.95, 11.5, 0.0), 2.6, FRAC_PI_2),
+    (Vec3::new(HALL + 62.0, 17.0, -64.95), 2.6, 0.0),
+    (Vec3::new(RING + 34.0, 14.5, -44.95), 2.6, 0.0),
+    (Vec3::new(MEMORY + 124.9, 19.0, 0.0), 3.0, -FRAC_PI_2),
+    (Vec3::new(WAY + 429.9, 17.5, 0.0), 2.8, -FRAC_PI_2),
+];
 /// 원소를 가둔 유리구슬. 자리와 지름이다. 길에서 떨어진 허공이나 벽 앞에 떠 있다.
 const GLOBES: [(Vec3, f32); 42] = [
-    globe(COURT + 8.0, 5.5, -14.0, 4.4),
-    globe(COURT + 33.0, 5.0, -13.0, 3.6),
-    globe(COURT + 58.0, 7.0, -15.0, 5.0),
-    globe(COURT + 88.0, 6.0, -14.0, 4.4),
-    globe(COURT + 106.0, 9.0, -16.0, 4.0),
+    globe(COURT + 8.0, 5.5, -12.3, 4.4),
+    globe(COURT + 33.0, 5.0, -12.3, 3.6),
+    globe(COURT + 58.0, 7.0, -12.3, 5.0),
+    globe(COURT + 88.0, 6.0, -12.3, 4.4),
+    globe(COURT + 106.0, 9.0, -12.3, 4.0),
     globe(HALL + 20.0, 4.0, -14.0, 4.4),
     globe(HALL + 40.0, 6.0, -20.0, 5.0),
     globe(HALL + 88.0, 5.0, -16.0, 4.6),
@@ -67,22 +76,22 @@ const GLOBES: [(Vec3, f32); 42] = [
     globe(INVERT + 51.0, 29.5, -4.6, 2.4),
     globe(INVERT + 110.0, 29.0, -4.6, 2.4),
     globe(RING + 34.0, -6.0, 0.0, 13.0),
-    globe(MEMORY + 24.0, 12.5, -10.5, 4.0),
-    globe(MEMORY + 66.0, 13.0, -10.5, 4.4),
-    globe(MEMORY + 88.0, 15.0, -10.5, 4.0),
-    globe(MEMORY + 118.0, 12.5, -10.5, 4.4),
+    globe(MEMORY + 24.0, 8.4, -5.2, 2.2),
+    globe(MEMORY + 66.0, 8.4, -5.2, 2.2),
+    globe(MEMORY + 84.0, 8.4, -5.2, 2.2),
+    globe(MEMORY + 118.0, 8.4, -5.2, 2.2),
     globe(EYE + 26.0, 46.0, 0.0, 10.0),
     globe(EYE + 26.0, 26.0, 0.0, 11.0),
     globe(EYE + 26.0, 6.0, 0.0, 10.0),
-    globe(WAY + 24.0, 5.0, -13.5, 4.4),
-    globe(WAY + 66.0, 6.0, -15.0, 5.0),
-    globe(WAY + 108.0, 5.0, -13.5, 4.2),
-    globe(WAY + 156.0, 6.5, -16.0, 5.4),
-    globe(WAY + 200.0, 4.6, -13.0, 4.2),
-    globe(WAY + 232.0, 5.5, -14.0, 4.8),
-    globe(WAY + 306.0, 6.0, -15.0, 5.0),
-    globe(WAY + 366.0, 5.0, -13.5, 4.6),
-    globe(WAY + 412.0, 6.0, -14.0, 4.4),
+    globe(WAY + 24.0, 5.0, -12.3, 4.4),
+    globe(WAY + 66.0, 6.0, -12.3, 5.0),
+    globe(WAY + 108.0, 5.0, -12.3, 4.2),
+    globe(WAY + 156.0, 6.5, -12.3, 5.4),
+    globe(WAY + 200.0, 4.6, -12.3, 4.2),
+    globe(WAY + 232.0, 5.5, -12.3, 4.8),
+    globe(WAY + 306.0, 6.0, -12.3, 5.0),
+    globe(WAY + 366.0, 5.0, -12.3, 4.6),
+    globe(WAY + 412.0, 6.0, -12.3, 4.4),
     globe(ARENA + 8.0, 7.0, 32.0, 5.0),
     globe(ARENA + 90.0, 9.0, 22.0, 6.0),
 ];
@@ -105,10 +114,22 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     for (at, size) in GLOBES {
         cradle(out, at, size);
     }
+    for (at, size, turn) in ROSES {
+        rose(out, at, size, Quat::from_rotation_y(turn));
+    }
+    for (x, [north, south], [low, high], turn) in PATCHES {
+        let at = Vec3::new(x, low.midpoint(high), north.midpoint(south));
+        out.push(instance(HallSheet, at, Quat::from_rotation_y(turn), Vec3::new(south - north, high - low, 1.0), hex(THEME.wall.1).extend(1.0), STONE));
+    }
     court(out);
-    shaft(out);
+    hall(out);
+    ring(out);
     invert(out);
     memory(out);
+    // 탑의 바닥에 내려선 자리와 나가는 문을 밝힌다.
+    for [x, y, z] in [[2.6, 0.0, -7.4], [9.4, 0.0, -7.4], [1.0, TOP, 25.0], [11.0, TOP, 25.0]] {
+        candle(out, Vec3::new(EYE + x, y, z));
+    }
     way(out);
     nest(out);
     isles::decor(out);
@@ -158,49 +179,78 @@ pub fn gem(out: &mut Vec<Instance>, foot: Vec3, size: f32, stone: u32, color: u3
     rig.turned(Rock, Vec3::Y * 0.56 * size, Quat::IDENTITY, Vec3::new(0.30, 0.44, 0.30) * size, hex(color));
 }
 
-/// 남쪽 담의 난간과 그 위의 보석. `z`는 담의 가운데다.
-fn rail(out: &mut Vec<Instance>, [west, east]: [f32; 2], z: f32, step: f32) {
-    gothic::row(out, Balustrade, Vec3::new(west, 0.8, z + 0.5), Vec3::new(east, 0.8, z + 0.5), Quat::IDENTITY, VEIL);
-    for i in 0..((east - west) / step) as u32 {
-        gem(out, Vec3::new(west + step / 2.0 + i as f32 * step, 0.85, z), 1.0, VEIL, if i % 2 == 0 { WIND } else { 0xffc05a });
+/// 달빛이 비치는 둥근 창. 지름은 `size`의 4.7배다.
+fn rose(out: &mut Vec<Instance>, at: Vec3, size: f32, turn: Quat) {
+    let scale = Vec3::new(size, size, 1.2);
+    out.push(instance(Rose, at, turn, scale, hex(VEIL).extend(1.0), BRICK));
+    out.push(instance(RoseGlass, at, turn, scale, hex(0xc4b4ff).extend(1.0), GLOW));
+}
+
+/// 벽에 달빛이 드는 키 큰 창을 줄지어 낸다. `x`는 벽의 자리다.
+fn bank(out: &mut Vec<Instance>, x: f32, foot: f32, turn: f32, size: Vec3, spots: &[f32]) {
+    let style = gothic::style(Place::Heart);
+    for &z in spots {
+        crate::hall::window(out, Vec3::new(x, foot, z), Quat::from_rotation_y(turn), size, hex(style.stone), hex(style.panes[0]));
     }
 }
 
-/// 북쪽 허공에 늘어선 부러진 기둥과 끊긴 아치.
-fn ruins(out: &mut Vec<Instance>, [west, east]: [f32; 2], z: f32) {
-    for i in 0..((east - west) / 13.0) as u32 {
-        let r = |n: u32| random(i * 11 + n + 4000 + west as u32);
-        let tall = 4.0 + r(0) * 7.0;
-        gothic::ruin(out, Vec3::new(west + 5.0 + i as f32 * 13.0, -1.0, z), tall, r(1));
+/// 끝벽이 방의 옆벽보다 좁은 자리를 막는 판: x, z의 범위, 높이의 범위, 보는 쪽. 껍데기는 끝벽 위로만 판을 세워 그 옆 아래가 빈다.
+const PATCHES: [(f32, [f32; 2], [f32; 2], f32); 3] = [
+    (COURT + 112.02, [-16.05, -8.0], [-27.0, 10.0], -FRAC_PI_2),
+    (INVERT - 0.02, [6.0, 21.05], [-27.0, 22.8], FRAC_PI_2),
+    (WAY + 430.02, [-16.05, -8.0], [-27.0, 10.0], -FRAC_PI_2),
+];
+
+/// 두건을 쓴 석상. 부딪히지 않으므로 발이 닿지 않는 모서리에만 세운다.
+fn statue(out: &mut Vec<Instance>, foot: Vec3, turn: f32) {
+    out.push(instance(HoodedStatue, foot, Quat::from_rotation_y(turn), Vec3::splat(1.3), hex(THEME.trim).extend(1.0), BRICK));
+}
+
+fn candle(out: &mut Vec<Instance>, foot: Vec3) {
+    gothic::candelabrum(out, foot, Quat::IDENTITY, hex(gothic::style(Place::Heart).lamp));
+}
+
+/// 남쪽 담의 난간과 그 위의 보석. `z`는 담의 가운데다.
+fn rail(out: &mut Vec<Instance>, [west, east]: [f32; 2], z: f32) {
+    const STEP: f32 = 14.0;
+    gothic::row(out, Balustrade, Vec3::new(west, 0.8, z + 0.5), Vec3::new(east, 0.8, z + 0.5), Quat::IDENTITY, VEIL);
+    for i in 0..((east - west) / STEP) as u32 {
+        gem(out, Vec3::new(west + STEP / 2.0 + i as f32 * STEP, 0.85, z), 1.0, VEIL, 0xb98cff);
     }
 }
 
 fn court(out: &mut Vec<Instance>) {
-    rail(out, [COURT, COURT + 112.0], 8.5, 5.0);
-    ruins(out, [COURT + 18.0, COURT + 112.0], -11.0);
+    rail(out, [COURT, COURT + 112.0], 8.5);
     // 위 테라스 밑에 매달린 사슬등
-    for x in [27.0, 33.0, 39.0, 45.0, 65.0, 71.0, 77.0, 83.0] {
+    for x in [33.0, 71.0] {
         relics::lamp(out, Vec3::new(COURT + x, 11.3, -1.8), Quat::IDENTITY, 1.2);
+    }
+    statue(out, Vec3::new(COURT + 103.0, 0.0, 6.8), PI);
+    // 뜰에서 바라보는 동쪽 벽의 높은 창. 장미창의 양옆이다.
+    for z in [-12.5, 13.5, 20.0, 26.5] {
+        gothic::window(out, Vec3::new(COURT + 112.95, 15.0, z), Quat::from_rotation_y(-FRAC_PI_2), [2.8, 9.0], VEIL, Some(hex(gothic::style(Place::Heart).panes[0])));
     }
 }
 
-/// 갱의 벽에 붙은 톱니와 놋쇠 관.
-fn shaft(out: &mut Vec<Instance>) {
-    const WALL: f32 = -3.0;
-    for (n, y) in [9.0, 21.0, 33.0, 45.0].into_iter().enumerate() {
-        for i in 0..15 {
-            models::prop(out, Conduit, Vec3::new(SHAFT + 10.0 + i as f32 * 4.0, y, WALL), Quat::IDENTITY, 1.0);
-        }
-        for i in 0..8 {
-            let x = SHAFT + 11.0 + i as f32 * 7.6;
-            models::prop(out, Conduit, Vec3::new(x, y - 2.0, WALL), Quat::from_rotation_z(FRAC_PI_2), 1.0);
-            // 벽의 높은 창
-            gothic::window(out, Vec3::new(x + 3.8, y - 4.4, WALL), Quat::IDENTITY, [1.3, 2.6], VEIL, Some(hex([0x6a3c9c, 0x7b45a6, 0x2f7fa9][(i + n) % 3])));
-        }
+/// 종 곁의 촛대. 어두운 팔의 끝이 멀리서도 보인다.
+fn hall(out: &mut Vec<Instance>) {
+    // 동서의 벽은 장미창뿐이라, 벼랑 너머로 보이는 북쪽 절반에 단보다 낮은 데서 솟는 창을 낸다.
+    for (x, turn) in [(-1.03, FRAC_PI_2), (125.03, -FRAC_PI_2)] {
+        bank(out, HALL + x, -3.0, turn, Vec3::new(1.4, 2.0, 1.5), &[-18.0, -30.0, -42.0, -54.0]);
     }
-    // 창을 가리지 않게 창 사이의 관 위에 단다.
-    for (n, y, size, color) in [(3.0, 5.0, 2.6, STEEL), (0.0, 17.0, 2.2, 0xffffff), (4.0, 19.0, 2.6, STEEL), (2.0, 29.5, 2.4, 0xffffff), (5.0, 30.0, 2.6, STEEL), (6.0, 42.0, 2.6, 0xffffff), (3.0, 43.0, 2.4, STEEL)] {
-        cog(out, Vec3::new(SHAFT + 11.0 + n * 7.6, y, WALL + 0.3), n, size, color);
+    for [x, y, z] in [[4.0, 0.0, 3.8], [120.0, 0.0, -3.8], [59.0, 7.5, -60.8], [51.0, 0.0, 9.0], [73.0, 0.0, 9.0]] {
+        candle(out, Vec3::new(HALL + x, y, z));
+    }
+}
+
+/// 구멍을 내려다보는 네 석상과 그 곁의 촛대. 들어온 문의 양옆에도 하나씩 세운다.
+fn ring(out: &mut Vec<Instance>) {
+    for x in [28.0, 40.0] {
+        candle(out, Vec3::new(RING + x, 0.0, 23.4));
+    }
+    for (x, z) in [(11.0, -20.3), (57.0, -20.3), (11.0, 20.3), (57.0, 20.3)] {
+        statue(out, Vec3::new(RING + x, 0.0, z), (34.0 - x as f32).atan2(-z));
+        candle(out, Vec3::new(RING + x, 0.0, z * 1.13));
     }
 }
 
@@ -212,8 +262,8 @@ fn cog(out: &mut Vec<Instance>, at: Vec3, turn: f32, size: f32, color: u32) {
 fn invert(out: &mut Vec<Instance>) {
     let down = Quat::from_rotation_x(PI);
     // 윗길의 아랫면에서 매달린 망루들
-    for i in 0..15 {
-        let x = 6.0 + i as f32 * 8.6;
+    for i in 0..7 {
+        let x = 8.0 + i as f32 * 20.75;
         if (18.0..24.0).contains(&x) {
             continue;
         }
@@ -222,15 +272,11 @@ fn invert(out: &mut Vec<Instance>) {
         rig.turned(Turret, Vec3::ZERO, Quat::IDENTITY, Vec3::new(1.0, long / 3.0, 1.0), hex(VEIL));
         rig.turned(Spire, Vec3::Y * long, Quat::IDENTITY, Vec3::new(1.15, 1.0, 1.15), hex(VEIL) * 2.0);
     }
-    // 발코니 아랫면에서 자라는 덤불과 고사리, 거꾸로 도는 바람개비
-    for i in 0..16 {
-        let at = Vec3::new(INVERT + 10.6 + i as f32 * 1.7, 25.0, -5.0 + random(i + 6100) * 2.6);
-        let size = 0.7 + random(i + 6200) * 0.4;
-        Rig::new(out, at, down * Quat::from_rotation_y(i as f32 * 2.0)).turned([Shrub, FernClump][i as usize % 2], Vec3::ZERO, Quat::IDENTITY, Vec3::splat(size), DUSK);
+    // 발코니 아랫면에 매단 등
+    for x in [12.5, 20.0, 27.5, 35.0] {
+        relics::lamp(out, Vec3::new(INVERT + x, 25.0, -5.2), Quat::IDENTITY, 0.8);
     }
-    for (x, y) in [(14.0, 25.0), (33.0, 25.0), (70.0, 34.0), (92.0, 34.0)] {
-        models::prop(out, Pinwheel, Vec3::new(INVERT + x, y, -5.0), down, 1.5);
-    }
+    vault(out);
     // 벽에 거꾸로 그려진 성문과 창
     for i in 0..13 {
         let x = 8.0 + i as f32 * 10.0;
@@ -242,22 +288,33 @@ fn invert(out: &mut Vec<Instance>) {
         }
         gothic::banner(out, Vec3::new(INVERT + x + 5.0, 26.1, -6.0), Quat::from_rotation_z(PI), 3.4, hex(THEME.cloths[i % 5]) * 0.8);
     }
-    rail(out, [INVERT, INVERT + 74.0], 6.5, 5.0);
-    rail(out, [INVERT + 88.0, INVERT + 135.0], 6.5, 5.0);
+    rail(out, [INVERT, INVERT + 74.0], 6.5);
+    rail(out, [INVERT + 88.0, INVERT + 135.0], 6.5);
+}
+
+/// 윗길을 떠받치는 덩어리의 밑을 둥근 천장으로 덮는다. 칸은 북쪽 벽의 기둥과 같은 자리에서 나뉜다.
+fn vault(out: &mut Vec<Instance>) {
+    const END: f32 = 136.0;
+    let [first, step] = gothic::grid(168.0, 7.0);
+    let mut from = 0.0;
+    for n in 1.. {
+        let to = (first + n as f32 * step).min(END);
+        let (at, size) = (Vec3::new(INVERT + (from + to) / 2.0, 16.5, 0.0), Vec3::new((to - from) / 8.0, 4.0 / 4.5, 1.0));
+        out.push(instance(HallRibs, at, Quat::IDENTITY, size, hex(VEIL).extend(1.0), BRICK));
+        out.push(instance(HallWeb, at, Quat::IDENTITY, size, hex(THEME.wall.1).extend(1.0), STONE));
+        if to == END {
+            break;
+        }
+        from = to;
+    }
 }
 
 /// 정원, 태엽 탑, 온실의 기억. 저마다 그 층의 소품이 유리빛으로 남았다.
 fn memory(out: &mut Vec<Instance>) {
-    rail(out, [MEMORY, MEMORY + 125.0], 7.5, 5.0);
-    for i in 0..26 {
-        let x = 1.0 + i as f32 * 1.6;
-        if (13.0..23.0).contains(&x) || (27.0..34.0).contains(&x) || (2.5..8.0).contains(&x) {
-            continue;
-        }
-        models::prop(out, [Shrub, Wildflowers, FernClump][i % 3], Vec3::new(MEMORY + x, 0.0, -6.5), Quat::from_rotation_y(i as f32), 0.9 + random(i as u32 + 6300) * 0.4);
-    }
-    for x in [10.5, 38.5] {
-        models::prop(out, Pinwheel, Vec3::new(MEMORY + x, 2.6, -6.6), Quat::IDENTITY, 1.3);
+    rail(out, [MEMORY, MEMORY + 125.0], 7.5);
+    for (x, root) in [(10.5, 12.4), (38.5, 35.5)] {
+        statue(out, Vec3::new(MEMORY + x, 0.0, -6.2), 0.0);
+        models::prop(out, RootTangle, Vec3::new(MEMORY + root, 0.0, -6.4), Quat::IDENTITY, 1.0);
     }
     for (x, y, size, color, turn) in [(52.0, 5.5, 3.0, 0xffffff, 0.0), (55.5, 9.0, 2.0, STEEL, 0.2), (65.0, 6.0, 2.6, 0xffffff, 0.1)] {
         cog(out, Vec3::new(OLD + x, y, -6.95), turn, size, color);
@@ -271,6 +328,9 @@ fn memory(out: &mut Vec<Instance>) {
         models::prop(out, CrystalCluster, Vec3::new(OLD + x, 0.0, -6.4), Quat::from_rotation_y(grain * TAU), 1.3 + grain * 0.7);
     }
     lanes(out);
+    for x in [47.0, 66.5] {
+        candle(out, Vec3::new(MEMORY + x, 0.0, 5.8));
+    }
     // 두 탑의 돌띠와 불 켜진 창
     for (x, top) in [(80.0, 7.0), (94.0, 12.0)] {
         ledge(out, Vec3::new(OLD + x, top, -5.5), Quat::IDENTITY, [2.0, 2.5], 0..2);
@@ -281,24 +341,16 @@ fn memory(out: &mut Vec<Instance>) {
     }
 }
 
-/// 달리는 길의 양옆에 무너진 기둥, 머리 위에 끊긴 아치.
+/// 달리는 길. 갈림이 바뀌는 자리마다 석상 한 쌍이 길을 내려다본다. 옆에서 보는 탑의 앞은 비운다.
 fn way(out: &mut Vec<Instance>) {
-    rail(out, [WAY, WAY + 430.0], 8.5, 6.0);
-    ruins(out, [WAY + 4.0, WAY + 426.0], -10.6);
-    for (n, x) in [28.0, 68.0, 107.0, 305.0, 347.0, 386.0, 415.0].into_iter().enumerate() {
-        // 다발기둥은 벽에 붙는 반쪽이라 등을 맞댄다.
-        let mut pier = |z: f32, top: f32| [-1.0, 1.0].into_iter().for_each(|side| gothic::pillar(out, Vec3::new(WAY + x, 0.0, z), Quat::from_rotation_y(side * FRAC_PI_2), top, true, VEIL));
-        // 셋에 하나는 아치가 무너졌다.
-        if n % 3 == 1 {
-            pier(-7.5, 6.2);
-            pier(7.5, 3.4);
-            continue;
-        }
-        pier(-7.5, 6.2);
-        pier(7.5, 6.2);
-        for side in [-1.0, 1.0] {
-            let turn = Quat::from_rotation_y(side * FRAC_PI_2);
-            Rig::new(out, Vec3::new(WAY + x, 6.2, 0.0), turn).turned(Arcade, Vec3::ZERO, Quat::IDENTITY, Vec3::new(15.0 / 8.0, 0.9, 1.6), hex(VEIL));
+    rail(out, [WAY, WAY + 430.0], 8.5);
+    // 문의 양옆의 키 큰 창과 돌띠가 낮은 끝벽을 위의 장미창과 한 벽으로 묶는다.
+    let (x, turn) = (WAY + 429.95, Quat::from_rotation_y(-FRAC_PI_2));
+    bank(out, x, 2.4, -FRAC_PI_2, Vec3::new(1.0, 0.8, 1.0), &[-4.8, 4.8]);
+    gothic::band(out, Vec3::new(x, 10.6, -8.0), Vec3::new(x, 10.6, 8.0), turn, VEIL);
+    for x in [107.0, 305.0, 415.0] {
+        for side in [-1.0f32, 1.0] {
+            statue(out, Vec3::new(WAY + x, 0.0, side * 7.4), if side < 0.0 { 0.0 } else { PI });
         }
     }
 }
@@ -497,6 +549,6 @@ pub fn prop(out: &mut Vec<Instance>, p: &Prop, element: Element, at: Vec3, time:
     }
     out.push(instance(Ball, at, Quat::IDENTITY, Vec3::splat(size * 2.0), color.lerp(Vec3::ONE, 0.5).extend(0.3), BUBBLE));
     if p.flung.is_none() {
-        out.push(instance(Ring, at.with_y(0.12), Quat::IDENTITY, Vec3::new(size * 1.6, 0.8, size * 1.6), hex(GOLD).extend(1.0), PLAIN));
+        out.push(instance(Ring, at.with_y(0.12), Quat::IDENTITY, Vec3::new(size * 1.6, 0.8, size * 1.6), hex(0xf2b632).extend(1.0), PLAIN));
     }
 }

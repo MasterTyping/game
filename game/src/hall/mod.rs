@@ -184,7 +184,7 @@ fn tone(place: Place) -> &'static Tone {
         Place::Garden | Place::Rooms => &Tone { low: [0.062, 0.074, 0.082], high: [0.150, 0.178, 0.198], key: [1.45, 1.90, 2.30], mist: [0.036, 0.052, 0.060], density: 0.009, wet: 0.4 },
         Place::Clock => &Tone { low: [0.064, 0.071, 0.092], high: [0.145, 0.165, 0.215], key: [1.45, 1.80, 2.60], mist: [0.036, 0.050, 0.080], density: 0.009, wet: 0.35 },
         Place::Crystal => &Tone { low: [0.058, 0.078, 0.086], high: [0.150, 0.203, 0.225], key: [1.25, 1.95, 2.10], mist: [0.030, 0.054, 0.062], density: 0.009, wet: 0.5 },
-        Place::Heart => &Tone { low: [0.062, 0.053, 0.086], high: [0.145, 0.122, 0.205], key: [0.80, 0.68, 1.12], mist: [0.065, 0.040, 0.115], density: 0.014, wet: 0.4 },
+        Place::Heart => &Tone { low: [0.068, 0.064, 0.096], high: [0.155, 0.146, 0.225], key: [1.30, 1.28, 1.95], mist: [0.043, 0.041, 0.078], density: 0.009, wet: 0.4 },
         Place::Throne => &Tone { low: [0.070, 0.045, 0.055], high: [0.17, 0.11, 0.13], key: [0.95, 0.80, 0.85], mist: [0.085, 0.028, 0.034], density: 0.016, wet: 0.3 },
     }
 }
@@ -234,6 +234,8 @@ const BACK: f32 = 1.05;
 const SINK: f32 = 19.0;
 /// 무너진 둥근 벽의 쪽마다의 높이.
 const CUT: [f32; 16] = [1.0, 0.93, 1.0, 0.6, 0.47, 0.8, 1.0, 1.0, 0.87, 1.0, 0.7, 1.0, 1.0, 0.47, 0.4, 0.73];
+/// 둥근 방의 `step`이 이보다 길면 쪽마다 발밑에서 천장 밑까지 오는 큰 창을 하나씩 낸다.
+const GREAT: f32 = 15.0;
 /// 이보다 높은 벽은 껍데기를 따로 세우지 않고 그 위로만 잇는다.
 const REAL: f32 = 6.0;
 
@@ -583,7 +585,13 @@ impl Mason<'_> {
             let top = if kind == Kind::Broken { spring * CUT[n as usize % CUT.len()] } else { spring };
             self.sheet(at(-wide / 2.0, 0.0), at(wide / 2.0, 0.0), [hall.pit - SINK, top], turn);
             let across = (wide / hall.step.max(9.0)).round().max(1.0);
-            if let Some(lights) = lights(4.1, top, wide / across) {
+            if hall.step >= GREAT {
+                // 층층이 되풀이한 작은 창은 멀리서 물방울무늬로 보인다.
+                let size = Vec3::new(wide * 0.6 / 4.2, (top + 1.0) / 9.0, 2.5);
+                if self.stone(HallWindow, at(0.0, -5.0), turn, size) {
+                    self.out.push(Instance { form: GLAZED, ..instance(HallGlass, at(0.0, -5.0), turn, size, (self.panes[0] * 1.4).extend(1.0), GLOW) });
+                }
+            } else if let Some(lights) = lights(4.1, top, wide / across) {
                 for k in 0..across as u32 {
                     self.windows(at(((k as f32 + 0.5) / across - 0.5) * wide, 0.0), turn, &lights, 1.0);
                 }
