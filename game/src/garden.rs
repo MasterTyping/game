@@ -252,8 +252,10 @@ pub fn hub(out: &mut Vec<Instance>, level: &Level) {
     }
     // 문이 없는 벽 앞의 어둠을 촛불로 끊는다. 카메라가 서는 남쪽에는 세우지 않고,
     // 벽에 붙이면 돌의 물기가 번쩍이므로 떼어 놓는다.
-    for x in [37.5, 63.0, 79.5, 90.8, 105.0, 121.5] {
-        gothic::candelabrum(rig.out, Vec3::new(x, 0.0, -5.4), Quat::IDENTITY, lamp);
+    let walls = [37.5, 63.0, 79.5, 90.8, 105.0, 121.5].map(|x| (x, -5.4));
+    // 장미창 밑에도 두 자루씩 세운다. 서쪽은 처음 서는 자리의 눈앞을 비킨다.
+    for (x, z) in walls.into_iter().chain([(2.0, 13.5), (2.0, 20.0), (138.0, 4.5), (138.0, 13.5)]) {
+        gothic::candelabrum(rig.out, Vec3::new(x, 0.0, z), Quat::IDENTITY, lamp);
     }
     // 천장의 칸 가운데마다 낮게 드리운 샹들리에. 바람기둥이 선 x 110은 비운다.
     rig.material = PLAIN;
