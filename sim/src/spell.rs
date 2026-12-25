@@ -1025,6 +1025,19 @@ mod tests {
     }
 
     #[test]
+    fn a_steep_vine_is_climbed_from_a_standstill() {
+        let mut w = world(&[], 2, [Element::Earth; 2]);
+        let ledge = w.level.wall(Vec3::new(14.0, 8.0, -3.0), Vec3::new(24.0, 9.2, 3.0), Look::Prop);
+        w.level.anchor(Vec3::new(13.95, 9.2, 0.0), None);
+        put(&mut w, 1, Vec3::ZERO);
+        cast(&mut w, 1);
+        // 자란 뒤에 서서 출발해도 첫발에서 막히지 않는다.
+        run(&mut w, 60, [Input::IDLE; 2]);
+        run(&mut w, 200, [Input::IDLE, EAST]);
+        assert!(w.level.blocks[ledge].holds(pos(&w, 1)), "{}", pos(&w, 1));
+    }
+
+    #[test]
     fn temporary_floors_are_never_the_way_back() {
         let mut w = world(&[[2.0, 14.0]], 2, [Element::Earth; 2]);
         w.level.anchor(Vec3::new(14.5, 0.0, 0.0), None);
