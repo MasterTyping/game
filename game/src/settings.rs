@@ -2,6 +2,7 @@
 
 use sim::Choice;
 
+use crate::lang::LANGS;
 use crate::pads::Binds;
 use crate::save;
 
@@ -16,6 +17,8 @@ pub struct Settings {
     pub full: bool,
     /// 흔들림이 적은 화면.
     pub calm: bool,
+    /// `LANGS`의 번호. 파일에는 차례가 바뀌어도 남도록 코드로 적는다.
+    pub lang: usize,
     pub graphics: Graphics,
     /// 컨트롤러의 버튼. 모든 컨트롤러가 함께 쓴다.
     pub pad: Binds,
@@ -72,7 +75,7 @@ impl Graphics {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { music: 6, effects: 8, full: false, calm: false, graphics: Graphics::default(), pad: Binds::default() }
+        Self { music: 6, effects: 8, full: false, calm: false, lang: 0, graphics: Graphics::default(), pad: Binds::default() }
     }
 }
 
@@ -97,7 +100,8 @@ impl Settings {
             shade: on("shade", g.shade),
             sync: on("sync", g.sync),
         };
-        Self { music: level("music", first.music, STEPS), effects: level("effects", first.effects, STEPS), full: on("full", first.full), calm: on("calm", first.calm), graphics, pad: Binds::load(&saved["pad"]) }
+        let lang = LANGS.iter().position(|l| saved["lang"] == l.code).unwrap_or(first.lang);
+        Self { music: level("music", first.music, STEPS), effects: level("effects", first.effects, STEPS), full: on("full", first.full), calm: on("calm", first.calm), lang, graphics, pad: Binds::load(&saved["pad"]) }
     }
 
     pub fn store(&self) {
@@ -111,7 +115,7 @@ impl Settings {
     fn text(&self) -> String {
         let g = &self.graphics;
         serde_json::json!({
-            "music": self.music, "effects": self.effects, "full": self.full, "calm": self.calm,
+            "music": self.music, "effects": self.effects, "full": self.full, "calm": self.calm, "lang": LANGS[self.lang].code,
             "shadow": g.shadow, "detail": g.detail, "smooth": g.smooth, "glow": g.glow, "shade": g.shade, "sync": g.sync,
             "pad": self.pad.save(),
         })
@@ -147,14 +151,14 @@ mod tests {
     fn odd_settings_fall_back() {
         assert_eq!(Settings::parse(""), Settings::default());
         assert_eq!(Settings::parse("[1, 2"), Settings::default());
-        let odd = Settings::parse(r#"{"music": 999, "effects": "loud", "full": true, "calm": true}"#);
+        let odd = Settings::parse(r#"{"music": 999, "effects": "loud", "full": true, "calm": true, "lang": "??"}"#);
         assert_eq!(odd, Settings { music: STEPS, effects: 8, full: true, calm: true, ..Settings::default() });
         assert_eq!(Settings::parse(r#"{"shadow": 9, "detail": -4}"#).graphics, Graphics { shadow: 3, detail: 0, ..Graphics::default() });
     }
 
     #[test]
     fn graphics_survive_restart() {
-        let mut s = Settings::default();
+        let mut s = Settings { lang: LANGS.len() - 1, ..Settings::default() };
         for knob in [Knob::Shadow, Knob::Detail, Knob::Smooth, Knob::Glow, Knob::Shade, Knob::Sync] {
             s.graphics.change(knob, 1);
         }

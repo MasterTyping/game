@@ -7,6 +7,7 @@ use serde_json::Value;
 use sim::rpg::{ELEMENTS, Element};
 
 use crate::front::Key;
+use crate::lang::{fill, tr};
 use crate::hud::{ASH, CREAM, EMBER, GREEN, INK, prompts, rgba, scale, title};
 use crate::ui::{Align, Style, Ui};
 
@@ -91,7 +92,7 @@ impl Bind {
         match self {
             Self::Known(button) => NAMES.iter().find(|n| n.0 == button).map_or("?", |n| n.2).to_owned(),
             // 리눅스의 번호는 위쪽 자리에 종류가 들어 있다.
-            Self::Raw(raw) => format!("버튼 {}", raw & 0xffff),
+            Self::Raw(raw) => fill("버튼 {0}", &[&(raw & 0xffff)]),
         }
     }
 
@@ -311,24 +312,26 @@ impl Console {
         };
         let label = bind.label();
         if !std::mem::take(&mut self.waiting) {
-            self.note = format!("누른 버튼: {label}   동작: {}", binds.deed(bind).map_or("없음", |d| DEEDS[d].1));
+            self.note = fill("누른 버튼: {0}   동작: {1}", &[&label, &binds.deed(bind).map_or("없음", |d| DEEDS[d].1)]);
             return;
         }
         let deed = self.row - FIRST;
         let name = DEEDS[deed].1;
         self.note = match binds.set(deed, bind) {
-            Some(other) => format!("{name}: {label}   {}: {}   (서로 맞바꿨다)", DEEDS[other].1, binds.0[other].label()),
-            None => format!("{name}: {label}"),
+            Some(other) => fill(TRADED, &[&name, &label, &DEEDS[other].1, &binds.0[other].label()]),
+            None => fill("{0}: {1}", &[&name, &label]),
         };
     }
 }
+
+const TRADED: &str = "{0}: {1}   {2}: {3}   (서로 맞바꿨다)";
 
 fn power(power: PowerInfo) -> String {
     match power {
         // 배터리를 알려 주지 않는 블루투스 컨트롤러도 `Wired`로 온다.
         PowerInfo::Unknown | PowerInfo::Wired => String::new(),
-        PowerInfo::Discharging(left) => format!("배터리 {left}%"),
-        PowerInfo::Charging(left) => format!("충전 중 {left}%"),
+        PowerInfo::Discharging(left) => fill("배터리 {0}%", &[&left]),
+        PowerInfo::Charging(left) => fill("충전 중 {0}%", &[&left]),
         PowerInfo::Charged => "충전 끝".into(),
     }
 }
@@ -338,7 +341,7 @@ fn short(ui: &Ui, text: &str, size: f32, wide: f32) -> String {
     if ui.width(text, size) <= wide {
         return text.to_owned();
     }
-    let mut kept: String = text.to_owned();
+    let mut kept = tr(text).to_owned();
     while !kept.is_empty() && ui.width(&kept, size) + ui.width("...", size) > wide {
         kept.pop();
     }
@@ -422,6 +425,7 @@ pub fn draw(ui: &mut Ui, console: &Console, binds: &Binds, pads: &[Pad], playing
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lang::LANGS;
 
     const LB: Bind = Bind::Known(Button::LeftTrigger);
     const B: Bind = Bind::Known(Button::East);
@@ -525,12 +529,15 @@ mod tests {
     #[test]
     fn words_fit_the_panel() {
         let ui = Ui::new(Vec2::new(1280.0, 720.0));
-        for a in NAMES {
-            for b in NAMES {
-                for (n, x) in DEEDS.iter().enumerate() {
-                    for y in &DEEDS[n + 1..] {
-                        let note = format!("{}: {}   {}: {}   (서로 맞바꿨다)", x.1, a.2, y.1, b.2);
-                        assert!(ui.width(&note, 18.0) < 660.0, "{note}");
+        for lang in 0..LANGS.len() {
+            crate::lang::set(lang);
+            for a in NAMES {
+                for b in NAMES {
+                    for (n, x) in DEEDS.iter().enumerate() {
+                        for y in &DEEDS[n + 1..] {
+                            let note = fill(TRADED, &[&x.1, &a.2, &y.1, &b.2]);
+                            assert!(ui.width(&note, 18.0) < 660.0, "{note}");
+                        }
                     }
                 }
             }

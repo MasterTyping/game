@@ -13,6 +13,7 @@ use sim::{Choice, DT, World};
 use crate::{Device, door, forms, front, ring};
 use crate::pads::{Binds, Deed};
 use crate::render::{Rect, Split, view_rects};
+use crate::lang::{fill, tr};
 use crate::settings::{STEPS, Settings};
 use crate::ui::{Align, Change, Icon, Style, Ui, project};
 
@@ -366,7 +367,7 @@ fn notices(ui: &mut Ui, world: &World, t: f32, k: f32, spot: impl Fn(Vec3) -> Op
             Event::Pop(_) | Event::Crash(_) | Event::Pick | Event::Fanfare | Event::Slip | Event::Sleep | Event::Kick | Event::Learned(_) | Event::Whistle | Event::Secret | Event::Cast(_) | Event::Blast => continue,
             Event::Fizzle => ("듣지 않는다".into(), ASH, 18.0),
             Event::Bought => ("잘 쓰게.".into(), CREAM, 26.0),
-            Event::Weak(d) => (format!("약점! {d:.0}"), EMBER, 32.0),
+            Event::Weak(d) => (fill("약점! {0}", &[&format!("{d:.0}")]), EMBER, 32.0),
             Event::Guarded => ("막혔다".into(), 0xcdb8ff, 22.0),
             Event::Downed => ("격추!".into(), GOLD, 40.0),
             Event::Broken => ("무너졌다!".into(), GOLD, 36.0),
@@ -377,17 +378,17 @@ fn notices(ui: &mut Ui, world: &World, t: f32, k: f32, spot: impl Fn(Vec3) -> Op
             // 시험 방은 저장하지 않는다.
             Event::Saved if world.trial() => ("불을 밝혔다".into(), CREAM, 26.0),
             Event::Saved => ("여기에 저장했다".into(), CREAM, 26.0),
-            Event::Knock(hits) => (format!("{hits}번!"), CREAM, 26.0),
+            Event::Knock(hits) => (fill("{0}번!", &[&hits]), CREAM, 26.0),
             Event::Prize(prize, relay) => {
-                let extra = if relay > 0 { format!("  번갈아 치기 +{relay}냥") } else { String::new() };
+                let extra = if relay > 0 { fill("  번갈아 치기 +{0}냥", &[&relay]) } else { String::new() };
                 let prize = match prize {
-                    Prize::Coins(coins) => format!("동전 {coins}냥"),
-                    Prize::Xp(xp) => format!("경험치 {xp}"),
-                    Prize::Point => "둘 다 성장 점수 1".into(),
+                    Prize::Coins(coins) => fill("동전 {0}냥", &[&coins]),
+                    Prize::Xp(xp) => fill("경험치 {0}", &[&xp]),
+                    Prize::Point => tr("둘 다 성장 점수 1").into(),
                 };
                 (prize + &extra, GOLD, 34.0)
             }
-            Event::Locked(skill) => (format!("{}: {}에서 배운다", skill.name(), school(skill, world.place())), CREAM, 22.0),
+            Event::Locked(skill) => (fill("{0}: {1}에서 배운다", &[&skill.name(), &school(skill, world.place())]), CREAM, 22.0),
         };
         let age = (world.tick - n.tick) as f32 + t;
         let part = age / n.event.ticks() as f32;
@@ -417,18 +418,18 @@ fn school(skill: Skill, here: Place) -> &'static str {
 /// 배운 능력을 쓰는 법.
 fn lesson(skill: Skill, i: usize, b: &Buttons) -> String {
     match (skill, i) {
-        (Skill::WallKick, _) => format!("거친 벽에 닿은 채 {}", b.jump),
-        (Skill::DoubleJump, _) => format!("공중에서 {} 한 번 더", b.jump),
-        (Skill::Beast, 0) => format!("{} 누르고 있기  구르기", b.roll),
-        (Skill::Beast, _) => format!("공중에서 {} 누르고 있기  날기", b.special),
-        (Skill::Hook, _) => format!("고리를 보고 {}", b.special),
-        (Skill::Dash, _) => format!("{} 키로 돌진해 수정을 깬다", b.dash),
-        (Skill::Pound, 0) => format!("공중에서 {}", b.special),
-        (Skill::Pound, _) => "1P가 쓰는 능력".into(),
+        (Skill::WallKick, _) => fill("거친 벽에 닿은 채 {0}", &[&b.jump]),
+        (Skill::DoubleJump, _) => fill("공중에서 {0} 한 번 더", &[&b.jump]),
+        (Skill::Beast, 0) => fill("{0} 누르고 있기  구르기", &[&b.roll]),
+        (Skill::Beast, _) => fill("공중에서 {0} 누르고 있기  날기", &[&b.special]),
+        (Skill::Hook, _) => fill("고리를 보고 {0}", &[&b.special]),
+        (Skill::Dash, _) => fill("{0} 키로 돌진해 수정을 깬다", &[&b.dash]),
+        (Skill::Pound, 0) => fill("공중에서 {0}", &[&b.special]),
+        (Skill::Pound, _) => tr("1P가 쓰는 능력").into(),
         (Skill::Wind | Skill::Water | Skill::Earth | Skill::Fire, _) => {
             let element = ELEMENTS.into_iter().find(|e| e.skill() == skill).unwrap_or_default();
             let spell = Spell::of(element, i);
-            format!("{}  {}   {}", spell.name(), b.spell, spell.about())
+            fill("{0}  {1}   {2}", &[&spell.name(), &b.spell, &spell.about()])
         }
     }
 }
@@ -443,7 +444,7 @@ fn learned(ui: &mut Ui, world: &World, mine: &[usize], devices: [Option<Device>;
         let fade = (3.0 - part * 3.0).min(1.0);
         let wide = Vec2::new((720.0 * k).min(size.x), (84.0 + 30.0 * lines) * k);
         ui.frame(Style::Band, p - Vec2::new(wide.x / 2.0, 18.0 * k), wide, k, Vec4::ONE.with_w(fade));
-        gilded(ui, &format!("배웠다: {}", skill.name()), p, 34.0 * k, fade, Align::Center);
+        gilded(ui, &fill("배웠다: {0}", &[&skill.name()]), p, 34.0 * k, fade, Align::Center);
         p.y += 52.0 * k;
         for &i in mine {
             let how = lesson(skill, i, &buttons(devices[i], pad));
@@ -487,7 +488,7 @@ fn status(ui: &mut Ui, world: &World, i: usize, worn: Option<Element>, beast: bo
     outlined(ui, &format!("{}P", i + 1), left + Vec2::new(2.0, 13.0) * k, 20.0 * k, rgba(COLORS[i], 1.0), Align::Left);
     outlined(ui, &format!("Lv {}", world.party.level), left + Vec2::new(36.0, 15.0) * k, 17.0 * k, rgba(CREAM, 1.0), Align::Left);
     if hero.points > 0 {
-        let wide = outlined(ui, &format!("성장 {}", hero.points), left + Vec2::new(WIDE - 2.0, 15.0) * k, 17.0 * k, rgba(GOLD, 1.0), Align::Right);
+        let wide = outlined(ui, &fill("성장 {0}", &[&hero.points]), left + Vec2::new(WIDE - 2.0, 15.0) * k, 17.0 * k, rgba(GOLD, 1.0), Align::Right);
         ui.icon(Icon::Star, left + Vec2::new(WIDE - 30.0, 11.0) * k - Vec2::X * wide, 24.0 * k, Vec4::ONE);
     }
     // 위험할 때는 달아올랐다 식는다.
@@ -646,10 +647,16 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, aside: bool, k: f32) {
         Some(_) => "출구로 가자",
         None => floor.place.name(),
     };
-    // 긴 목표는 동전과 시계 사이에 들게 줄인다.
+    // 긴 목표는 동전과 시계 사이에서 두 줄로 나누고, 그래도 넘치면 줄인다.
     let (left, right) = (40.0 * k + purse, 348.0 * k - time);
-    let small = (18.0 * k).min((right - left) / ui.width(quest, 1.0));
-    ui.text(quest, line + Vec2::new((left + right) / 2.0, (18.0 * k - small) / 2.0), small, rgba(GOLD, 1.0), Align::Center);
+    let (room, middle) = (right - left, line.x + (left + right) / 2.0);
+    let quest = tr(quest);
+    let split = quest.match_indices(' ').map(|(n, _)| n).min_by_key(|n| n.abs_diff(quest.len() / 2)).filter(|_| ui.width(quest, 14.0 * k) > room);
+    let rows = split.map_or(vec![(quest, 0.0, 18.0)], |n| vec![(&quest[..n], -5.0, 14.0), (&quest[n + 1..], 12.0, 14.0)]);
+    for (text, y, size) in rows {
+        let small = within(ui, text, size * k, room);
+        ui.text(text, Vec2::new(middle, line.y + y * k + (size * k - small) / 2.0), small, rgba(GOLD, 1.0), Align::Center);
+    }
 }
 
 /// 보스의 이름, 체력, 약점.
@@ -665,8 +672,8 @@ fn rival(ui: &mut Ui, world: &World, boss: &Boss, k: f32) {
         ui.rect(at + Vec2::new(size.x * turn - wide / 2.0, 3.0 * k), Vec2::new(wide, size.y - 6.0 * k), rgba(LEAF[0], 0.8), 0.0);
     }
     let line = at - Vec2::Y * 28.0 * k;
-    gilded(ui, boss.name(), line + Vec2::new(4.0 * k, 0.0), 22.0 * k, 1.0, Align::Left);
-    let step = format!("{} / {}단계", boss.phase + 1, sim::boss::STEPS);
+    let named = line.x + 4.0 * k + gilded(ui, boss.name(), line + Vec2::new(4.0 * k, 0.0), 22.0 * k, 1.0, Align::Left);
+    let step = fill("{0} / {1}단계", &[&(boss.phase + 1), &sim::boss::STEPS]);
     let mut right = line.x + size.x - 4.0 * k;
     right -= outlined(ui, &step, Vec2::new(right, line.y + 4.0 * k), 17.0 * k, rgba(CREAM, 1.0), Align::Right) + 18.0 * k;
     if boss.grip > 0.0 {
@@ -679,14 +686,19 @@ fn rival(ui: &mut Ui, world: &World, boss: &Boss, k: f32) {
     let hint = if boss.dazed > 0 && boss.open() { Some("지금이다! 몰아쳐라") } else { boss.hint(props) };
     if let Some(hint) = hint {
         // 이름과 약점 사이의 빈자리에 쓴다.
-        let small = (20.0 * k).min(380.0 * k / ui.width(hint, 1.0));
-        outlined(ui, hint, line + Vec2::new(size.x / 2.0, 22.0 * k - small), small, rgba(EMBER, 1.0), Align::Center);
+        let small = within(ui, hint, 20.0 * k, 380.0 * k);
+        let (middle, half) = (line.x + size.x / 2.0, ui.width(hint, small) / 2.0);
+        let weak = ui.width(&fill("약점 {0}", &[&forms::name(boss.weakness())]), 17.0 * k);
+        // 이름이 길어 자리가 없으면 한 줄 위에 쓴다.
+        let tight = middle - half < named + 10.0 * k || middle + half > right - weak - 10.0 * k;
+        let (small, y) = if tight { (20.0 * k, -42.0 * k) } else { (small, 22.0 * k - small) };
+        outlined(ui, hint, Vec2::new(middle, line.y + y), small, rgba(EMBER, 1.0), Align::Center);
     }
     // 아직 없는 원소를 알려 주면 찾아 헤맨다.
     if !world.party.weapons.iter().any(|&w| WEAPONS[w].bubble.element == Some(boss.weakness())) {
         return;
     }
-    let (weak, color) = (format!("약점 {}", forms::name(boss.weakness())), rgba(forms::color(Some(boss.weakness())), 1.0));
+    let (weak, color) = (fill("약점 {0}", &[&forms::name(boss.weakness())]), rgba(forms::color(Some(boss.weakness())), 1.0));
     if boss.kind == Place::Throne && boss.form() == 3 {
         // 동작마다 약점이 바뀌므로 들어야 할 대롱까지 크게 보인다.
         let icon = WEAPONS.iter().position(|w| w.bubble.element == Some(boss.weakness())).expect("원소마다 대롱이 있다");
@@ -767,7 +779,7 @@ fn offer(ui: &mut Ui, world: &World, i: usize, device: Option<Device>, pad: &Bin
         }
         match door.skill.filter(|&s| !world.can(s)) {
             _ if world.passable(door) => line(ui, &[(&key, if world.solo() { "들어가기" } else { "함께 들어가기" })]),
-            Some(skill) => line(ui, &[("", &format!("잠긴 문  필요한 능력: {}", skill.name()))]),
+            Some(skill) => line(ui, &[("", &fill("잠긴 문  필요한 능력: {0}", &[&skill.name()]))]),
             None => line(ui, &[("", "잠긴 문  같은 색 스위치를 켜면 열린다")]),
         }
         return;
@@ -790,8 +802,13 @@ fn offer(ui: &mut Ui, world: &World, i: usize, device: Option<Device>, pad: &Bin
         Ware::Weapon(w) => (WEAPONS[w].name, WEAPONS[w].about),
     };
     let enough = world.party.purse >= good.price;
-    let price = if enough { format!("{}냥", good.price) } else { format!("{}냥 모자라요", good.price - world.party.purse) };
+    let price = if enough { fill("{0}냥", &[&good.price]) } else { fill("{0}냥 모자라요", &[&(good.price - world.party.purse)]) };
     card(ui, name, about, (&key, &price), enough, at, size, k);
+}
+
+/// `wide`에 들게 줄인 글자의 크기.
+fn within(ui: &Ui, text: &str, size: f32, wide: f32) -> f32 {
+    size.min(wide / ui.width(text, 1.0))
 }
 
 /// 화면 아래에 뜨는 안내. `at`과 `size`는 그 사람의 화면이다. 버튼은 `good`일 때만 그린다.
@@ -802,7 +819,7 @@ fn card(ui: &mut Ui, name: &str, about: &str, (key, call): (&str, &str), good: b
     ui.frame(Style::Slab, at, wide, k, Vec4::ONE);
     let used = gilded(ui, name, at + Vec2::new(28.0, 18.0) * k, 24.0 * k, 1.0, Align::Left);
     ui.frame(Style::Rule, at + Vec2::new(20.0, 48.0) * k, Vec2::new(440.0, 10.0) * k, k, Vec4::ONE.with_w(0.7));
-    ui.text(about, at + Vec2::new(28.0, 63.0) * k, 18.0 * k, rgba(CREAM, 0.92), Align::Left);
+    ui.text(about, at + Vec2::new(28.0, 63.0) * k, within(ui, about, 18.0 * k, 424.0 * k), rgba(CREAM, 0.92), Align::Left);
     let call = (if good { key } else { "" }, call);
     prompts(ui, &[call], at + Vec2::new(452.0, 22.0) * k, 18.0 * k, 404.0 * k - used, rgba(if good { CREAM } else { RED }, 1.0), Align::Right);
 }
@@ -871,7 +888,9 @@ fn talk(ui: &mut Ui, world: &World, worn: [Option<Element>; 2], devices: [Option
     let used = gilded(ui, name, text + Vec2::new(0.0, 20.0) * k, 25.0 * k, 1.0, Align::Left);
     let line_at = text + Vec2::new(used + 16.0 * k, 35.0 * k);
     ui.rect(line_at, Vec2::new(at.x + size.x - 40.0 * k - line_at.x, k.max(1.0)), rgba(LEAF[1], 0.45), 0.0);
-    ui.wrapped(line.text, text + Vec2::new(0.0, 62.0) * k, 750.0 * k, 28.0 * k, rgba(CREAM, 1.0), talk.shown());
+    // 글자를 쓰는 빠르기는 한국어로 세므로, 길이가 다른 언어도 같은 때에 끝난다.
+    let shown = if talk.typed() { usize::MAX } else { talk.shown() * tr(line.text).chars().count() / line.text.chars().count() };
+    ui.wrapped(line.text, text + Vec2::new(0.0, 62.0) * k, 750.0 * k, 28.0 * k, rgba(CREAM, 1.0), shown);
     if talk.typed() {
         let blink = 0.75 + 0.25 * (talk.ticks as f32 * 0.12).sin();
         let b = buttons(devices[usize::from(world.players[0].is_none())], pad);
@@ -894,11 +913,11 @@ fn menu(ui: &mut Ui, world: &World, devices: [Option<Device>; 2], settings: &Set
         let at = Vec2::new(left + (size.x + gap) * n as f32, (ui.size.y - size.y) / 2.0);
         ui.frame(Style::Slab, at, size, 1.4 * k, Vec4::ONE);
         portrait(ui, face(forms::worn(world, i), i, if hero.points > 0 { Mood::Happy } else { Mood::Calm } as usize), None, at + Vec2::new(42.0, 36.0) * k, 80.0 * k, k);
-        gilded(ui, &format!("{}P  레벨 {}", i + 1, world.party.level), at + Vec2::new(144.0, 28.0) * k, 28.0 * k, 1.0, Align::Left);
-        ui.text(&format!("성장 점수 {}", hero.points), at + Vec2::new(144.0, 66.0) * k, 19.0 * k, rgba(if hero.points > 0 { EMBER } else { ASH }, 1.0), Align::Left);
+        gilded(ui, &fill("{0}P  레벨 {1}", &[&(i + 1), &world.party.level]), at + Vec2::new(144.0, 28.0) * k, 28.0 * k, 1.0, Align::Left);
+        ui.text(&fill("성장 점수 {0}", &[&hero.points]), at + Vec2::new(144.0, 66.0) * k, 19.0 * k, rgba(if hero.points > 0 { EMBER } else { ASH }, 1.0), Align::Left);
         let weapon = &WEAPONS[hero.weapon];
-        let about = format!("{}: {}", weapon.name, weapon.about);
-        ui.text(&about, at + Vec2::new(144.0, 97.0) * k, 16.0 * k, rgba(CREAM, 0.9), Align::Left);
+        let about = fill("{0}: {1}", &[&weapon.name, &weapon.about]);
+        ui.text(&about, at + Vec2::new(144.0, 97.0) * k, within(ui, &about, 16.0 * k, 370.0 * k), rgba(CREAM, 0.9), Align::Left);
         for (n, &choice) in world.rows().iter().enumerate() {
             let at = at + Vec2::new(36.0, 142.0 + n as f32 * step) * k;
             let (icon, name, value) = row(world, settings, i, choice);
@@ -927,11 +946,12 @@ fn menu(ui: &mut Ui, world: &World, devices: [Option<Device>; 2], settings: &Set
             Choice::Home => "층을 그만두고 다른 층을 고른다",
             Choice::Quit => "지금까지 한 일을 저장하고 끝낸다",
         };
-        ui.text(about, at + Vec2::new(270.0, 563.0) * k, 17.0 * k, rgba(if world.sure[i] { RED } else { EMBER }, 1.0), Align::Center);
+        ui.text(about, at + Vec2::new(270.0, 563.0) * k, within(ui, about, 17.0 * k, 500.0 * k), rgba(if world.sure[i] { RED } else { EMBER }, 1.0), Align::Center);
         let b = buttons(devices[i], pad);
         let middle = at + Vec2::new(270.0, 593.0) * k;
         if devices[i].is_none() {
-            ui.text("연결이 끊겼다. 패드 A나 키보드 점프를 누르면 이어서 한다", middle, 16.0 * k, rgba(CREAM, 0.92), Align::Center);
+            let lost = "연결이 끊겼다. 패드 A나 키보드 점프를 누르면 이어서 한다";
+            ui.text(lost, middle, within(ui, lost, 16.0 * k, 500.0 * k), rgba(CREAM, 0.92), Align::Center);
             continue;
         }
         let leave = if matches!(devices[i], Some(Device::Pad(_))) { "Select" } else { "Delete" };
@@ -976,7 +996,7 @@ fn credits(ui: &mut Ui, world: &World, seconds: f32, k: f32) {
     // 화면은 어두운 색끼리 섞이지 않아, 비치는 정도가 숫자보다 크다.
     ui.rect(Vec2::ZERO, ui.size, rgba(0x050308, (seconds * 0.36).min(0.9)), 0.0);
     let middle = ui.size.x / 2.0;
-    let time = format!("걸린 시간 {}   레벨 {}   기절 {}번", clock(world.tick - (seconds / DT).round() as u32), world.party.level, world.faints);
+    let time = fill("걸린 시간 {0}   레벨 {1}   기절 {2}번", &[&clock(world.tick - (seconds / DT).round() as u32), &world.party.level, &world.faints]);
     let lines: [(&str, f32, u32); 14] = [
         (TITLE, 72.0, GOLD),
         ("성은 다시 하늘에 섰고, 모두가 돌아가며 밤노래를 이었다", 28.0, CREAM),
@@ -1011,8 +1031,8 @@ fn credits(ui: &mut Ui, world: &World, seconds: f32, k: f32) {
 fn banner(ui: &mut Ui, world: &World, players: &[usize], devices: [Option<Device>; 2], k: f32) {
     let middle = ui.size / 2.0;
     let (text, about) = match world.finished {
-        Some(tick) => (format!("완주! {:.1}초", tick as f32 * DT), match world.level.floor {
-                Some(_) if world.trial() => format!("떨어짐 {}  곧 처음부터 다시 한다", world.falls),
+        Some(tick) => (fill("완주! {0}초", &[&format!("{:.1}", tick as f32 * DT)]), match world.level.floor {
+                Some(_) if world.trial() => fill("떨어짐 {0}  곧 처음부터 다시 한다", &[&world.falls]),
                 Some(_) if world.place() == Place::Rooms => "바람이 돌아왔다  곧 정원으로 돌아간다".to_owned(),
                 Some(_) if world.place() == Place::Heart => "곧 옥좌로 올라간다".to_owned(),
                 Some(_) => "곧 안뜰로 돌아간다".to_owned(),

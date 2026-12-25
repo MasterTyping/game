@@ -17,6 +17,7 @@ use crate::fx::{Bulk, Style};
 use crate::anim::{Animator, Cast, FILM, FILM_RISE, RING};
 use crate::critters::Critters;
 use crate::forms::{Body, Form};
+use crate::lang::{fill, tr};
 use crate::hud::{Buttons, buttons};
 use crate::pads::Binds;
 use crate::puppet::{Puppet, Stage, Troupe};
@@ -122,6 +123,7 @@ fn lesson_text(lesson: Lesson, player: usize, device: Option<Device>, pad: &Bind
 
 /// 글자를 가는 상자로 쌓아 세운다. `tall`은 글자의 높이다. 그린 너비를 돌려준다.
 fn text(out: &mut Vec<Instance>, text: &str, center: Vec3, across: Vec3, tall: f32, color: u32) -> f32 {
+    let text = tr(text);
     // 매 틱 다시 그리므로 한 번 나눈 글자는 기억해 둔다. 팻말의 글은 몇십 가지뿐이다.
     thread_local!(static CUT: std::cell::RefCell<std::collections::HashMap<String, (Vec<[f32; 4]>, f32)>> = Default::default());
     let (runs, wide) = CUT.with_borrow_mut(|cut| match cut.get(text) {
@@ -1191,8 +1193,8 @@ fn prize_sign(out: &mut Vec<Instance>, world: &World, floor: &Floor, t: f32) {
     let spin = if sign.hits > 0 { TAU * (1.0 - since / 24.0).max(0.0).powi(2) } else { 0.0 };
     let turn = Quat::from_rotation_y(spin) * Quat::from_rotation_y((-across.z).atan2(across.x));
     let (word, icon) = match sign.prize {
-        Prize::Coins(coins) => (format!("{coins}냥"), Coin),
-        Prize::Xp(xp) => (format!("경험 {xp}"), Flower),
+        Prize::Coins(coins) => (fill("{0}냥", &[&coins]), Coin),
+        Prize::Xp(xp) => (fill("경험 {0}", &[&xp]), Flower),
         Prize::Point => ("성장 +1".to_owned(), Pinwheel),
     };
     prop(out, icon, at + Vec3::Y * 1.4, turn, 1.0);

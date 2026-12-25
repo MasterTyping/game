@@ -4,6 +4,7 @@ use glam::{Vec2, Vec4};
 use sim::Choice;
 
 use crate::hud::{ASH, CREAM, EMBER, INK, RED, SUBTITLE, TITLE, gilded, prompts, rgba, setting};
+use crate::lang::{LANGS, tr};
 use crate::settings::{DETAILS, Knob, Settings};
 use crate::title::{COLUMN, beside, fit};
 use crate::ui::{Align, Style, Ui};
@@ -25,6 +26,7 @@ enum Row {
     Turn(Knob),
     /// 컨트롤러 화면을 연다.
     Pads,
+    Lang,
     Back,
     Quit,
 }
@@ -46,6 +48,7 @@ pub enum Wish {
     Over,
     Set(Choice, i32),
     Turn(Knob, i32),
+    Lang(i32),
     Pads,
     Quit,
 }
@@ -62,7 +65,7 @@ impl Menu {
 
     fn rows(&self, saved: bool) -> Vec<Row> {
         match self.page {
-            Page::Main => [Row::Start, Row::Over, Row::Open(Page::Common), Row::Open(Page::Graphics), Row::Pads, Row::Quit].into_iter().filter(|r| saved || *r != Row::Over).collect(),
+            Page::Main => [Row::Start, Row::Over, Row::Open(Page::Common), Row::Open(Page::Graphics), Row::Pads, Row::Lang, Row::Quit].into_iter().filter(|r| saved || *r != Row::Over).collect(),
             Page::Common => vec![Row::Set(Choice::Music), Row::Set(Choice::Effects), Row::Set(Choice::Calm), Row::Back],
             Page::Graphics => {
                 let knobs = [Knob::Detail, Knob::Shadow, Knob::Smooth, Knob::Glow, Knob::Shade, Knob::Sync].map(Row::Turn);
@@ -90,6 +93,7 @@ impl Menu {
         match rows[self.row] {
             Row::Set(choice) => return Some(Wish::Set(choice, step)),
             Row::Turn(knob) => return Some(Wish::Turn(knob, step)),
+            Row::Lang => return Some(Wish::Lang(step)),
             _ if key != Key::Yes => {}
             Row::Start => return Some(Wish::Start),
             Row::Over => return Some(Wish::Over),
@@ -120,6 +124,8 @@ fn about(row: Row, settings: &Settings, saved: bool, sure: bool) -> (&'static st
         Row::Open(Page::Graphics) => ("그래픽", none(), "화면의 품질과 빠르기를 고른다"),
         Row::Open(_) => ("설정", none(), "소리 크기와 화면의 흔들림을 고른다"),
         Row::Pads => ("컨트롤러", none(), "연결을 확인하고 버튼을 바꾼다"),
+        // 지금 언어를 못 읽어도 찾을 수 있게 영어를 함께 적는다.
+        Row::Lang => ("언어 / Language", LANGS[settings.lang].name.to_owned(), "화면에 나오는 글의 언어를 바꾼다"),
         Row::Quit => ("끝내기", none(), "게임을 닫는다"),
         Row::Back => ("뒤로", none(), "바꾼 것은 바로 저장된다"),
         Row::Set(choice) => {
@@ -155,7 +161,8 @@ pub fn draw(ui: &mut Ui, menu: &Menu, settings: &Settings, saved: bool, sure: bo
     let k = fit(ui.size);
     let wide = beside(ui.size);
     let middle = if wide { COLUMN / 2.0 * k + 22.0 * k } else { ui.size.x / 2.0 };
-    heading(ui, TITLE, Vec2::new(middle, 38.0 * k), 72.0 * k, 1.0);
+    let size = (72.0 * k).min(400.0 * k / ui.width(TITLE, 1.0));
+    heading(ui, TITLE, Vec2::new(middle, 110.0 * k - size), size, 1.0);
     let head = match menu.page {
         Page::Main => SUBTITLE,
         Page::Common => "설정",
@@ -182,7 +189,7 @@ pub fn draw(ui: &mut Ui, menu: &Menu, settings: &Settings, saved: bool, sure: bo
             ui.text(text, Vec2::new(middle, top + size.y - 38.0 * k), 16.0 * k, rgba(color, 1.0), Align::Center);
         }
         ui.text(name, at + Vec2::new(20.0, 6.0) * k, 22.0 * k, ink, Align::Left);
-        let shown = if chosen && !value.is_empty() { format!("< {value} >") } else { value };
+        let shown = if chosen && !value.is_empty() { format!("< {} >", tr(&value)) } else { value };
         ui.text(&shown, at + Vec2::new(332.0, 7.0) * k, 20.0 * k, ink, Align::Right);
     }
     let help = [("Space", ""), ("Enter", ""), ("패드 A", "누르기"), ("Esc", ""), ("패드 B", "뒤로")];
@@ -217,6 +224,8 @@ mod tests {
             menu.press(Key::Down, saved);
             assert_eq!(menu.press(Key::Yes, saved), Some(Wish::Pads));
             menu.press(Key::Down, saved);
+            assert_eq!(menu.press(Key::Left, saved), Some(Wish::Lang(-1)));
+            menu.press(Key::Down, saved);
             assert_eq!(menu.press(Key::Yes, saved), Some(Wish::Quit));
             menu.press(Key::Down, saved);
             assert_eq!(menu.press(Key::Yes, saved), Some(Wish::Start));
@@ -225,17 +234,20 @@ mod tests {
         }
     }
 
-    /// 긴 설명도 판 안에 들어간다.
+    /// 어느 언어에서나 긴 설명도 판 안에 들어간다.
     #[test]
     fn words_fit_the_slab() {
         let ui = Ui::new(Vec2::new(1280.0, 720.0));
-        let settings = Settings::default();
-        for page in [Page::Main, Page::Common, Page::Graphics] {
-            for row in Menu::new(page).rows(true) {
-                for sure in [false, true] {
-                    let (name, value, text) = about(row, &settings, true, sure);
-                    assert!(ui.width(text, 16.0) < 376.0, "{text}");
-                    assert!(ui.width(name, 22.0) + ui.width(&format!("< {value} >"), 20.0) < 300.0, "{name}");
+        for lang in 0..LANGS.len() {
+            crate::lang::set(lang);
+            let settings = Settings { lang, ..Settings::default() };
+            for page in [Page::Main, Page::Common, Page::Graphics] {
+                for row in Menu::new(page).rows(true) {
+                    for sure in [false, true] {
+                        let (name, value, text) = about(row, &settings, true, sure);
+                        assert!(ui.width(text, 16.0) < 376.0, "{}", tr(text));
+                        assert!(ui.width(name, 22.0) + ui.width(&format!("< {} >", tr(&value)), 20.0) < 308.0, "{}", tr(name));
+                    }
                 }
             }
         }

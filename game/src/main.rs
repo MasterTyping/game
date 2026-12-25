@@ -16,6 +16,7 @@ mod golem;
 mod hall;
 mod heart;
 mod hud;
+mod lang;
 mod models;
 mod outside;
 mod pads;
@@ -49,6 +50,7 @@ use pads::{Bind, Console, Deed, Pad, Quick};
 use puppet::{Puppet, Stage, Troupe};
 use gilrs::{Axis, Button, EventType, GamepadId, Gilrs};
 use glam::{Vec2, Vec3, Vec4};
+use lang::{fill, tr};
 use render::{Frame, Instance, Renderer, Sky, Split, flatten, view_rects};
 use ui::Ui;
 use settings::{Graphics, Settings};
@@ -279,6 +281,11 @@ impl App {
                 if let Some(renderer) = &mut self.renderer {
                     renderer.follow(self.settings.graphics);
                 }
+            }
+            Some(Wish::Lang(by)) => {
+                self.settings.lang = (self.settings.lang as i32 + by).rem_euclid(lang::LANGS.len() as i32) as usize;
+                lang::set(self.settings.lang);
+                self.settings.store();
             }
             Some(Wish::Pads) => self.console = Some(Console::default()),
             Some(Wish::Quit) => self.quit = true,
@@ -878,8 +885,8 @@ impl App {
         }
         let new = floor.camp.filter(|c| !self.camps.contains(c));
         let what = match new {
-            _ if self.world.finished.is_some() && !before.finished => "끝".to_owned(),
-            Some(camp) => format!("이정표 {}", camp + 1),
+            _ if self.world.finished.is_some() && !before.finished => "끝".to_owned(), // 번역 안 함
+            Some(camp) => format!("이정표 {}", camp + 1), // 번역 안 함
             None => return,
         };
         self.camps.extend(new);
@@ -973,9 +980,9 @@ impl App {
             return;
         }
         let mut title = match self.world.finished {
-            Some(tick) => format!("완주 {:.1}초! R 또는 Start로 다시", tick as f32 * DT),
-            None if self.world.players[0].is_none() => "점프를 눌러 시작 (Space / Enter / 패드 A)".into(),
-            None => format!("{:.1}초", self.world.time() as f32 * DT),
+            Some(tick) => fill("완주 {0}초! R 또는 Start로 다시", &[&format!("{:.1}", tick as f32 * DT)]),
+            None if self.world.players[0].is_none() => tr("점프를 눌러 시작 (Space / Enter / 패드 A)").into(),
+            None => fill("{0}초", &[&format!("{:.1}", self.world.time() as f32 * DT)]),
         };
         for (i, p) in self.world.players.iter().enumerate() {
             if let Some(p) = p {
@@ -996,7 +1003,7 @@ impl ApplicationHandler for App {
         if self.window.is_some() {
             return;
         }
-        let attributes = Window::default_attributes().with_title(hud::TITLE).with_window_icon(icon()).with_inner_size(LogicalSize::new(1280, 720));
+        let attributes = Window::default_attributes().with_title(tr(hud::TITLE)).with_window_icon(icon()).with_inner_size(LogicalSize::new(1280, 720));
         let window = Arc::new(event_loop.create_window(attributes).expect("창을 만들 수 없습니다"));
         self.renderer = Some(renderer(window.clone(), self.settings.graphics));
         self.window = Some(window);
@@ -1099,7 +1106,7 @@ fn icon() -> Option<Icon> {
 
 /// 멈춘 까닭을 남긴다. Steam에서 켜면 오류를 적을 터미널이 없다.
 fn report(info: &std::panic::PanicHookInfo) {
-    let text = format!("게임을 계속할 수 없습니다. 그래픽 드라이버를 새로 설치하면 해결되기도 합니다.\n\n{info}");
+    let text = fill("게임을 계속할 수 없습니다. 그래픽 드라이버를 새로 설치하면 해결되기도 합니다.\n\n{0}", &[&info]);
     if let Some(folder) = save::folder() {
         _ = save::replace(&folder.join("crash.txt"), &text);
     }
@@ -1108,7 +1115,7 @@ fn report(info: &std::panic::PanicHookInfo) {
     if std::thread::current().name() == Some("main") {
         use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MessageBoxW};
         let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
-        let (text, title) = (wide(&text), wide(hud::TITLE));
+        let (text, title) = (wide(&text), wide(tr(hud::TITLE)));
         // SAFETY: 두 글은 0으로 끝나고 창이 닫힐 때까지 살아 있다.
         unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_ICONERROR) };
     }
@@ -1321,6 +1328,8 @@ fn main() {
         _ => Page::Main,
     };
     let casts = [(shapes::ONE, shapes::CAT), (shapes::TWO, shapes::BIRD)].map(|(kid, beast)| Cast { kid: Skeleton::load(kid), beast: Skeleton::load(beast) });
+    let settings = Settings::load();
+    lang::set(settings.lang);
     let mut app = App {
         animators: std::array::from_fn(|i| Animator::new(&casts[i])),
         troupe: Troupe::load(),
@@ -1357,7 +1366,7 @@ fn main() {
         demo,
         held: None,
         slot,
-        settings: Settings::load(),
+        settings,
         sound: None,
         quit: false,
         started: Instant::now(),

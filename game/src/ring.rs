@@ -7,6 +7,7 @@ use sim::rpg::WEAPONS;
 use sim::{RING_HOLD, World};
 
 use crate::forms;
+use crate::lang::tr;
 use crate::hud::{ASH, CREAM, GOLD, outlined, rgba, wand};
 use crate::ui::{Align, Style, Ui};
 
@@ -88,7 +89,8 @@ pub fn draw(ui: &mut Ui, world: &World, i: usize, body: Vec2, view: (Vec2, Vec2)
     let label = Vec2::new(middle.x.min(to.x - half).max(from.x + half), middle.y + LABEL * k);
     ui.frame(Style::Slab, label - Vec2::X * wide / 2.0, Vec2::new(wide, LABEL_HEIGHT * k), k, Vec4::new(1.0, 1.0, 1.0, alpha));
     let element = weapon.bubble.element;
-    let (title, rest) = element.and_then(|e| Some((forms::name(e), weapon.name.strip_prefix(forms::name(e))?))).unwrap_or(("", weapon.name));
+    let name = tr(weapon.name);
+    let (title, rest) = element.and_then(|e| Some((tr(forms::name(e)), name.strip_prefix(tr(forms::name(e)))?))).unwrap_or(("", name));
     let at = label + Vec2::new(-ui.width(weapon.name, big) / 2.0, 12.0 * k);
     let used = ui.text(title, at, big, rgba(forms::color(element), alpha), Align::Left);
     ui.text(rest, at + Vec2::X * used, big, rgba(CREAM, alpha), Align::Left);

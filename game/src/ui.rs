@@ -11,6 +11,7 @@ use bytemuck::{Pod, Zeroable};
 use glam::{Vec2, Vec3, Vec4};
 use sim::camera::Pose;
 
+use crate::lang::tr;
 use crate::render::{Rect, view_proj};
 
 /// 글자 텍스처의 한 변(픽셀).
@@ -240,6 +241,7 @@ impl Ui {
 
     /// 한 줄을 쓰고 너비를 돌려준다. `at`은 줄의 위쪽이고 `align`에 따라 왼쪽 끝, 가운데, 오른쪽 끝이다.
     pub fn text(&mut self, text: &str, at: Vec2, size: f32, color: Vec4, align: Align) -> f32 {
+        let text = tr(text);
         let width = self.width(text, size);
         let shift = match align {
             Align::Left => 0.0,
@@ -262,7 +264,7 @@ impl Ui {
 
     /// `width`에 맞춰 줄을 바꿔 쓰고 줄 수를 돌려준다. 앞에서 `shown`글자까지만 보인다.
     pub fn wrapped(&mut self, text: &str, at: Vec2, width: f32, size: f32, color: Vec4, shown: usize) -> usize {
-        let chars: Vec<char> = text.chars().collect();
+        let chars: Vec<char> = tr(text).chars().collect();
         // 다 쓴 모습으로 줄을 나눠야 쓰는 도중에 단어가 다음 줄로 튀지 않는다.
         let lines = wrap(&chars, width / size);
         for (i, &(start, end)) in lines.iter().enumerate() {
@@ -281,7 +283,7 @@ impl Ui {
     }
 
     pub fn width(&self, text: &str, size: f32) -> f32 {
-        text.chars().map(advance).sum::<f32>() * size
+        tr(text).chars().map(advance).sum::<f32>() * size
     }
 
     fn line(&mut self, chars: impl Iterator<Item = char>, at: Vec2, size: f32, color: Vec4) {
@@ -352,6 +354,12 @@ pub fn dotted(text: &str) -> (Vec<[f32; 4]>, f32) {
 
 fn em() -> f32 {
     FONT.units_per_em().unwrap_or(1000.0)
+}
+
+/// 빈칸이거나 글꼴에 모양이 있는 글자인지.
+#[cfg(test)]
+pub fn drawable(c: char) -> bool {
+    c.is_whitespace() || FONT.glyph_id(c).0 != 0 && FONT.outline(FONT.glyph_id(c)).is_some()
 }
 
 /// 크기가 1일 때 글자가 차지하는 너비.
