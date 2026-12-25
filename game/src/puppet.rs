@@ -658,11 +658,11 @@ mod tests {
     fn skins_follow_the_bones() {
         let Meshes { vertices, ranges, .. } = build();
         let troupe = Troupe::load();
-        for (role, shape) in [(Role::Palang, Shape::Palang), (Role::Palang, Shape::PalangFace), (Role::Palang, Shape::PalangEyes), (Role::Palang, Shape::PalangLids), (Role::Jekkak, Shape::Jekkak), (Role::Jekkak, Shape::JekkakFace), (Role::Jekkak, Shape::JekkakEyes), (Role::Jekkak, Shape::JekkakEmber), (Role::Golem, Shape::Golem), (Role::Golem, Shape::GolemHorn), (Role::Golem, Shape::GolemCore), (Role::Thief, Shape::Thief), (Role::Thief, Shape::ThiefArmor), (Role::Thief, Shape::ThiefRunes), (Role::Thief, Shape::ThiefEyes), (Role::Cloud, Shape::Cloud), (Role::Ari, Shape::Ari), (Role::Ari, Shape::AriHead), (Role::Ari, Shape::AriArms)] {
+        for (role, shape) in [(Role::Palang, Shape::Palang), (Role::Palang, Shape::PalangFace), (Role::Palang, Shape::PalangHair), (Role::Palang, Shape::PalangArms), (Role::Palang, Shape::PalangGold), (Role::Jekkak, Shape::Jekkak), (Role::Jekkak, Shape::JekkakFace), (Role::Jekkak, Shape::JekkakEyes), (Role::Jekkak, Shape::JekkakEmber), (Role::Golem, Shape::Golem), (Role::Golem, Shape::GolemHorn), (Role::Golem, Shape::GolemCore), (Role::Thief, Shape::Thief), (Role::Thief, Shape::ThiefArmor), (Role::Thief, Shape::ThiefRunes), (Role::Thief, Shape::ThiefEyes), (Role::Cloud, Shape::Cloud), (Role::Ari, Shape::Ari), (Role::Ari, Shape::AriHead), (Role::Ari, Shape::AriArms)] {
             let count = troupe.of(role).names.len();
             for vertex in &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize] {
                 assert!(vertex.joints.iter().all(|&j| usize::from(j) < count), "{shape:?}");
-                assert!(vertex.weights.iter().map(|&w| u32::from(w)).sum::<u32>().abs_diff(255) < 4, "{shape:?}: {:?}", vertex.weights);
+                assert!(vertex.weights.iter().map(|&w| u32::from(w)).sum::<u32>() == 255, "{shape:?}: {:?}", vertex.weights);
             }
         }
     }

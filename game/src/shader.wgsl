@@ -2686,7 +2686,7 @@ fn paint(in: Varying, at: Slopes) -> vec4f {
         let warmth = noise(in.world * vec3f(0.10, 0.12, 0.10) + 60.0);
         ambient += vec3f(0.38, 0.23, 0.09) * (0.50 + 0.35 * warmth);
     }
-    var rim = pow(1.0 - max(dot(normal, -view), 0.0), 3.0) * rim_light;
+    var rim = pow(1.0 - abs(dot(normal, view)), 3.0) * rim_light;
     if (scene.sun.w > 0.0) {
         ambient = mix(vec3f(0.050, 0.060, 0.095), vec3f(0.090, 0.130, 0.205), normal.y * 0.5 + 0.5) * (1.0 + 2.2 * flash());
         beam_color = vec3f(0.40, 0.46, 0.60);

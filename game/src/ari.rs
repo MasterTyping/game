@@ -44,9 +44,9 @@ const NOTICE: f32 = 40.0;
 const SET: f32 = 45.0;
 
 /// `Pose::dials`: 감은 정도, 눈썹을 세운 정도(음수면 처진다), 벌린 입, 바람개비와 열쇠와 거울을 쥔 정도(음수면 왼손).
-const SHUT: usize = 0;
-const BROW: usize = 1;
-const MOUTH: usize = 2;
+pub const SHUT: usize = 0;
+pub const BROW: usize = 1;
+pub const MOUTH: usize = 2;
 const PIN: usize = 3;
 const KEY: usize = 4;
 const GLASS: usize = 5;
@@ -459,8 +459,8 @@ pub fn pose(b: &Boss, m: &Moves, h: &mut Hands) {
     mimic(c, h);
 }
 
-/// `Pose::dials`의 표정을 얼굴의 뼈로 옮긴다.
-fn mimic(c: f32, h: &mut Hands) {
+/// `Pose::dials`의 표정을 얼굴의 뼈로 옮긴다. 같은 얼굴 위에 빚은 팔랑도 쓴다.
+pub fn mimic(c: f32, h: &mut Hands) {
     let [shut, brow, mouth, ..] = h.pose.dials;
     let (shut, brow, mouth) = (shut.clamp(0.0, 1.0), brow.clamp(-1.0, 1.0), mouth.clamp(0.0, 1.3));
     // 평소의 세기(0.4까지)로는 눈썹이 서지 않는다.
