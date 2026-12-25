@@ -426,6 +426,21 @@ pub enum Shape {
     FarBridge,
     FarWall,
     HedgeThin,
+    // 원소 스킬의 장치. `assets/devices.py`에 있고 원점은 바닥이다.
+    /// 숯의 윗면이 1.02다.
+    FireBowl,
+    /// 물이 0.62에서 1.02까지, 반지름 0.78로 찬다.
+    WaterBasin,
+    /// 바람개비를 1.75 높이의 0.12 앞에 꽂는다.
+    VanePost,
+    Stake,
+    /// 2.2 x 3 x 2.2의 돌기둥. 원점은 가운데다.
+    Menhir,
+    MenhirRune,
+    /// x로 2, 폭 2.4인 덩굴 다리 한 칸. 딛는 면이 0.175다.
+    VineDeck,
+    /// 2 x 2의 금. 벽의 겉면에 붙인다.
+    Crack,
 }
 
 const ALL: [Shape; 8] = [Shape::Box, Shape::Ball, Shape::Cylinder, Shape::Cone, Shape::Ring, Shape::Rock, Shape::Dab, Shape::Plate];
@@ -814,6 +829,17 @@ const LATER: [(Shape, &str); 5] = [
     (Shape::WindLeaf, "WindLeaf"),
 ];
 
+const ARTS: [(Shape, &str); 8] = [
+    (Shape::FireBowl, "FireBowl"),
+    (Shape::WaterBasin, "WaterBasin"),
+    (Shape::VanePost, "VanePost"),
+    (Shape::Stake, "Stake"),
+    (Shape::Menhir, "Menhir"),
+    (Shape::MenhirRune, "MenhirRune"),
+    (Shape::VineDeck, "VineDeck"),
+    (Shape::Crack, "Crack"),
+];
+
 pub const TURF: [(Shape, &str); 3] = [(Shape::WaterRibbon, "WaterRibbon"), (Shape::TurfFringe, "TurfFringe"), (Shape::Coping, "Coping")];
 pub const CONSERVATORY_GLB: &[u8] = include_bytes!("../assets/dressing/conservatory.glb");
 
@@ -889,6 +915,7 @@ pub fn build() -> Meshes {
     ranges.extend(load(&mut vertices, &mut textures, CONSERVATORY_GLB, &TURF));
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/outside.glb"), &OUTSIDE));
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/hedge.glb"), &[(Shape::HedgeThin, "HedgeThin")]));
+    ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/devices.glb"), &ARTS));
     textures.extend(film(include_bytes!("../assets/fire.jpg")));
     textures.extend(film(include_bytes!("../assets/dust.jpg")));
     Meshes { vertices, ranges, textures }
@@ -1043,9 +1070,9 @@ mod tests {
     #[test]
     fn shapes_fit_the_unit_box_and_face_outward() {
         let Meshes { vertices, ranges, textures } = build();
-        assert_eq!(ranges.len(), Shape::HedgeThin as usize + 1);
+        assert_eq!(ranges.len(), Shape::Crack as usize + 1);
         assert!(vertices.iter().all(|v| (v.layer as usize) < textures.len()));
-        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).chain(GOTHIC).chain(FITTINGS).chain(DEVICES).chain(COURTYARD).chain(CLOCKWORK).chain(CONSERVATORY).chain(RUINS).chain(LATER).chain(TURF).chain(OUTSIDE).enumerate() {
+        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).chain(GOTHIC).chain(FITTINGS).chain(DEVICES).chain(COURTYARD).chain(CLOCKWORK).chain(CONSERVATORY).chain(RUINS).chain(LATER).chain(TURF).chain(OUTSIDE).chain([(Shape::HedgeThin, "HedgeThin")]).chain(ARTS).enumerate() {
             assert_eq!(shape as usize, ALL.len() + i);
             let part = &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize];
             assert!(!part.is_empty() && part.len() % 3 == 0);

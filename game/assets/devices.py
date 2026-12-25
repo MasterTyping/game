@@ -538,6 +538,105 @@ def thunderhead(m):
         m.add(bm, (0xC2C8D0,), (x, y, z), size=(1.12, 0.92, 0.9), shade=0.86 + 0.3 * y)
 
 
+# ---- 원소 스킬의 장치. 불과 물과 날개는 게임이 그 위에 그린다.
+
+def brazier(m):
+    """세 발로 선 쇠 화로. 바닥이 원점이고 숯은 y=1.02, 반지름 0.52다."""
+    m.add(lathe([(0, 0.62), (0.22, 0.64), (0.50, 0.76), (0.64, 0.98), (0.70, 1.02), (0.70, 1.10), (0.62, 1.10), (0.56, 0.98), (0, 0.92)], 12, wear=0), IRON)
+    m.add(mould(ring(0.68, 24), [(0, 1.00), (0.05, 1.02), (0.05, 1.08), (0, 1.12)], True), BRASS, tilt=FLAT)
+    for k in range(3):
+        a = math.tau * k / 3
+        c, s = math.cos(a), math.sin(a)
+        m.add(tube([(0.56 * c, 0.92, 0.56 * s), (0.40 * c, 0.50, 0.40 * s), (0.52 * c, 0.16, 0.52 * s), (0.72 * c, 0.03, 0.72 * s)], [0.055, 0.05, 0.05, 0.075], 6, 2), IRON)
+        m.add(lathe([(0.09, 0), (0.07, 0.05), (0, 0.08)], 8, wear=0), BRASS, (0.74 * c, 0.0, 0.74 * s))
+        finial(m, (0.68 * math.cos(a + 1.05), 1.08, 0.68 * math.sin(a + 1.05)), 0.5, BRASS)
+    m.add(mould(ring(0.42, 18), [(0, 0.34), (0.035, 0.37), (0, 0.40)], True), IRON, tilt=FLAT)
+    for k in range(11):
+        a, r = 2.4 * k, 0.12 * math.sqrt(k)
+        m.add(lathe([(0, -0.08), (0.10, -0.03), (0.09, 0.05), (0, 0.09)], 5, wear=0), (0x2A2420, 0x3A2A22), (r * math.cos(a), 0.98, r * math.sin(a)), (random.uniform(-40, 40), random.uniform(0, 360), 0))
+
+
+def water_basin(m):
+    """물을 받는 돌대접. 바닥이 원점이고 물은 y=0.62에서 1.02까지, 반지름 0.78이다. 뒤의 관으로 넘친 물이 빠진다."""
+    for k, piece in enumerate(stones(arc(0, 0, 0.86, 360, 0, 12), 0.0, 0.22, 0.09, 0.025)):
+        m.add(piece, TRIM, tilt=FLAT, shade=1.0 if k % 2 else 0.86)
+    m.add(lathe([(0.62, 0.0), (0.66, 0.10), (0.36, 0.22), (0.30, 0.40), (0.48, 0.54), (0.92, 0.72), (1.00, 1.04), (0.98, 1.12), (0.86, 1.12), (0.82, 1.02), (0.76, 0.66), (0, 0.60)], 16, wear=0), TRIM)
+    m.add(mould(ring(0.94, 24), [(0, 0.90), (0.045, 0.93), (0.045, 0.99), (0, 1.02)], True), BRASS, tilt=FLAT)
+    for k in range(4):
+        a = math.radians(90 * k + 45)
+        gem(m, (0.965 * math.sin(a), 0.84, 0.965 * math.cos(a)), 0.09, 0.05, (0x2E86D8,), tilt=(80, 90 * k + 45, 0))
+
+
+def vane_post(m):
+    """바람개비를 꽂는 기둥. 바닥이 원점이고 축은 y=1.75, z=0.12다."""
+    m.add(lathe([(0.46, 0.0), (0.46, 0.10), (0.32, 0.18), (0.16, 0.24), (0.12, 0.40)], 8, wear=0), TRIM)
+    m.add(lathe([(0.075, 0.3), (0.06, 1.0), (0.07, 1.06), (0.06, 1.12), (0.055, 1.80), (0, 1.86)], 8, wear=0), OAK)
+    for y in (0.42, 1.06):
+        m.add(lathe([(0.10, y - 0.05), (0.125, y), (0.10, y + 0.05)], 10, wear=0), BRASS)
+    m.add(lathe([(0.10, -0.12), (0.12, 0.0), (0.07, 0.10)], 10, wear=0), BRASS, (0, 1.75, 0), (90, 0, 0))
+
+
+def stake(m):
+    """덩굴이 붙는 말뚝. 바닥이 원점이고 높이는 1.5다. 감긴 덩굴과 흙빛 칠보가 말뚝과 울타리를 가려 준다."""
+    m.add(lathe([(0.24, -0.1), (0.21, 0.5), (0.18, 1.1), (0.20, 1.2), (0.13, 1.38), (0, 1.5)], 7, wear=0), OAK)
+    for y in (0.22, 1.08):
+        m.add(lathe([(0.23, y - 0.05), (0.25, y), (0.23, y + 0.05)], 10, wear=0), BRONZE)
+    path = [(0.25 * math.cos(1.1 * k), 0.05 + 0.115 * k, 0.25 * math.sin(1.1 * k)) for k in range(10)]
+    m.add(tube(path, [0.055, 0.045, 0.02], 5, 2), (0x3F7848, 0x4A8550))
+    for k in range(5):
+        x, y, z = path[2 * k]
+        m.add(leaf(0.34, 0.24, 0.6, 0.3, 3), (0x5C9A5C, 0x6BA85C), (x * 1.1, y, z * 1.1), (-25, 90 - math.degrees(2.2 * k), 0))
+    for k in range(4):
+        gem(m, (0.205 * math.sin(math.radians(90 * k)), 0.78, 0.205 * math.cos(math.radians(90 * k))), 0.08, 0.05, (0xC4CC3E,), 4, (90, 90 * k, 0))
+
+
+def menhir(m):
+    """땅에서 솟는 돌기둥. 2.2 x 3 x 2.2이고 가운데가 원점이다. 윗면은 딛는 곳이라 평평하다."""
+    for y, h, w in ((-1.5, 0.80, 2.16), (-0.70, 0.74, 2.04), (0.04, 0.78, 2.10), (0.82, 0.46, 2.0)):
+        for x in (-1, 1):
+            for z in (-1, 1):
+                m.add(cube(w / 2 - 0.015, h - 0.02, w / 2 - 0.015, 0.05), PALE, (x * w / 4, y, z * w / 4), (0, random.uniform(-1.2, 1.2), 0), shade=random.uniform(0.82, 1.06))
+    for k in range(4):
+        m.add(cube(1.08, 0.22, 1.08, 0.035), TRIM, ((-1, 1, -1, 1)[k] * 0.55, 1.28, (-1, -1, 1, 1)[k] * 0.55), shade=random.uniform(0.92, 1.05))
+        turn = Matrix.Rotation(math.radians(90 * k), 4, "Y")
+        at = turn @ Vector((0, 0.40, 1.05))
+        m.add(rod(ring(0.40, 20), 0.045, 0.03, True), BRONZE, tuple(at), (0, 90 * k, 0))
+        for j in range(3):
+            low = turn @ Vector((random.uniform(-0.9, 0.9), -1.48, 1.10))
+            m.add(leaf(0.34, 0.26, 0.5, 0.3, 2), MOSS, tuple(low), (-20, 90 * k + random.uniform(-30, 30), 0))
+
+
+def menhir_rune(m):
+    """돌기둥 네 면에 새긴 흙의 무늬. 게임이 빛깔을 곱한다."""
+    for k in range(4):
+        at = Matrix.Rotation(math.radians(90 * k), 4, "Y") @ Vector((0, 0.40, 1.06))
+        m.add(rod([(-0.20, -0.14), (0.0, 0.22), (0.20, -0.14)], 0.05, 0.03, True), WHITE, tuple(at), (0, 90 * k, 0))
+
+
+def vine_deck(m):
+    """덩굴 다리의 한 칸. x로 2, 폭 2.4이고 딛는 면은 y=0.175다. 굵은 줄기 넷에 가는 줄기를 엮었다."""
+    for k, z in enumerate((-1.05, -0.38, 0.38, 1.05)):
+        path = [(x, 0.06 + 0.035 * math.sin(math.pi * (x + k)), z + 0.05 * math.cos(math.pi * (x + k))) for x in (-1, -0.5, 0, 0.5, 1)]
+        m.add(tube(path, [0.13 if k in (0, 3) else 0.10] * 5, 6, 1), (0x3F7848, 0x4A8550, 0x5A6A3C))
+    for k in range(7):
+        x = -0.86 + 0.286 * k
+        m.add(tube([(x, 0.02, -1.16), (x + 0.10, 0.125, -0.5), (x - 0.06, 0.125, 0.4), (x + 0.05, 0.02, 1.16)], [0.05, 0.06, 0.045], 5, 1), (0x6B5A34, 0x5E6B3A, 0x4A7A46))
+    for k in range(8):
+        side = -1 if k % 2 else 1
+        m.add(leaf(0.40, 0.28, 0.5, 0.3, 2), (0x5C9A5C, 0x6BA85C, 0x528E56), (-0.9 + 0.25 * k, 0.05, side * 1.12), (-15, 0 if side > 0 else 180, 0))
+
+
+def crack(m):
+    """금 간 벽의 한 칸. 2 x 2다. 겉면에 벌어진 틈과 들뜬 돌조각이라 뒤의 벽과 함께 쓴다."""
+    lines = ([(-0.95, 0.55), (-0.5, 0.35), (-0.28, 0.05), (0.06, -0.06), (0.30, -0.42), (0.92, -0.62)], [(-0.28, 0.05), (-0.42, -0.36), (-0.30, -0.95)], [(0.06, -0.06), (0.22, 0.34), (0.16, 0.96)], [(0.22, 0.34), (0.90, 0.46)])
+    for path in lines:
+        for (x, y), (u, v) in zip(path, path[1:]):
+            long = math.hypot(u - x, v - y)
+            m.add(block(0.085, long + 0.06, 0.022, 0.006), (0x14100E,), (x, y, 0.0), (0, 0, math.degrees(math.atan2(x - u, v - y))))
+    for x, y, r in ((-0.36, 0.26, 0.15), (0.20, -0.24, 0.17), (0.02, 0.14, 0.12), (0.36, 0.42, 0.12), (-0.46, -0.44, 0.13), (0.62, -0.50, 0.11)):
+        m.add(lathe([(r, 0), (r * 0.9, 0.05), (0, 0.075)], 5, wear=0, turn=random.uniform(0, 72)), PALE, (x, y, 0.0), (90, 0, 0), shade=0.8, loose=True)
+
+
 OPEN = {"wall": False, "deep": 0.3}
 export([
     ("PlateStone", plate_stone, OPEN), ("PlateTracery", plate_tracery, OPEN), ("PlateGem", plate_gem, OPEN),
@@ -550,4 +649,5 @@ export([
     ("CageLamp", cage_lamp, OPEN), ("LampGlass", lamp_glass, {"glow": True}), ("WellBucket", well_bucket, OPEN), ("CordRope", cord_rope, OPEN), ("CordChain", cord_chain, OPEN),
     ("HookRing", hook_ring, OPEN), ("RailTrack", rail_track, OPEN), ("RailStop", rail_stop, OPEN), ("RailRod", rail_rod, OPEN), ("RailLane", rail_lane, OPEN),
     ("ThornClump", thorn_clump, OPEN), ("IronCrate", iron_crate, OPEN), ("CrateEnamel", crate_enamel, OPEN), ("Thunderhead", thunderhead, {"glow": True}),
+    ("FireBowl", brazier, OPEN), ("WaterBasin", water_basin, OPEN), ("VanePost", vane_post, OPEN), ("Stake", stake, OPEN), ("Menhir", menhir, OPEN), ("MenhirRune", menhir_rune, OPEN), ("VineDeck", vine_deck, OPEN), ("Crack", crack, {"deep": 0.1}),
 ])

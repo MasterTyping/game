@@ -7,11 +7,12 @@ use sim::castle::{self, Blade, Floor, Place};
 use sim::story::{Scene, Speaker};
 use sim::sign::Prize;
 use sim::rpg::{Element, FAN, HOPPER, Skill, Ware};
+use sim::spell::Spell;
 use sim::level::{Ball as Orb, Block, Bramble, Enemy, Hook, Lesson, Level, Look, Sign, SwitchKind};
 use sim::{DT, FLIP_TICKS, Player, RADIUS, STOMP_HIT, STOMP_TICKS, World};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::{Device, clock, crystal, devices, dressing, forms, fx, garden, golem, heart, rooms, throne};
+use crate::{Device, clock, crystal, devices, dressing, forms, fx, garden, golem, heart, rooms, spells, throne};
 use crate::fx::{Bulk, Style};
 use crate::anim::{Animator, Cast, FILM, FILM_RISE, RING};
 use crate::critters::Critters;
@@ -96,10 +97,10 @@ pub(crate) fn symbol(order: usize) -> (Shape, Vec3, Vec3) {
 }
 
 /// 안내판에 적을 동작과 버튼.
-fn lesson_text(lesson: Lesson, device: Option<Device>, pad: &Binds) -> (&'static str, String) {
-    let Buttons { jump, special, dash, attack, .. } = match device {
+fn lesson_text(lesson: Lesson, player: usize, device: Option<Device>, pad: &Binds) -> (&'static str, String) {
+    let Buttons { jump, special, dash, attack, spell, .. } = match device {
         // 도트로 찍으면 알아보기 어려운 기호는 말로 적는다.
-        Some(Device::Keyboard(1)) => Buttons { special: "/ 키".into(), dash: "쉼표".into(), attack: "마침표".into(), ..buttons(device, pad) },
+        Some(Device::Keyboard(1)) => Buttons { special: "/ 키".into(), dash: "쉼표".into(), attack: "마침표".into(), spell: "따옴표".into(), ..buttons(device, pad) },
         _ => buttons(device, pad),
     };
     match lesson {
@@ -115,6 +116,7 @@ fn lesson_text(lesson: Lesson, device: Option<Device>, pad: &Binds) -> (&'static
         Lesson::KickBall => ("공 차기", special),
         Lesson::Ride => ("공 타기", special),
         Lesson::WallKick => ("벽 차기", jump),
+        Lesson::Cast(element) => (Spell::of(element, player).name(), spell),
     }
 }
 
@@ -1112,7 +1114,7 @@ fn signs(out: &mut Vec<Instance>, world: &World, devices: [Option<Device>; 2], p
         if open == 0.0 {
             continue;
         }
-        let (action, button) = lesson_text(sign.lesson, devices[sign.player], pad);
+        let (action, button) = lesson_text(sign.lesson, sign.player, devices[sign.player], pad);
         let first = out.len();
         let upper = text(out, action, sign.pos + Vec3::Y * 0.6, sign.across, 1.15, DARK);
         let lower = text(out, &button, sign.pos - Vec3::Y * 0.65, sign.across, 1.05, 0xd9461a);
@@ -1446,6 +1448,9 @@ pub fn actors(
     // 반투명한 것은 불투명한 것을 모두 그린 뒤에 그린다. 막은 버블보다 나중이다.
     bubbles(&mut out, world, rings, t);
     fx::notices(&mut out, world, held, t);
+    spells::draw(&mut out, world, t, time);
+    spells::dust(&mut out, world, t);
+    spells::aim(&mut out, world, time);
     for (n, e, ball) in balls() {
         film(&mut out, e, ball, critters.curl(n), t, time);
     }
@@ -1493,6 +1498,10 @@ pub(crate) fn blocks(out: &mut Vec<Instance>, world: &World) {
                 }
             }
             Look::Crystal => devices::ice(&mut rig, b.half),
+            Look::Pillar(_) => spells::pillar(&mut rig, world),
+            Look::Vine => spells::vine(&mut rig, b.half, world),
+            Look::Ice => devices::ice(&mut rig, b.half),
+            Look::Cracked => spells::cracked(&mut rig, b.half, theme.map_or((STONE, Vec3::ONE), |t| (t.wall.0, hex(t.wall.1)))),
             Look::Gate(group) => devices::gate(&mut rig, b.half, group_color(group)),
             Look::Rough => devices::rough(&mut rig, b.half),
             Look::Wheel(group) => {
@@ -1619,6 +1628,7 @@ fn switches(out: &mut Vec<Instance>, world: &World, time: f32) {
                     }
                 }
                 SwitchKind::Wedge => {}
+                SwitchKind::Vane | SwitchKind::Basin | SwitchKind::Brazier => spells::switch(rig.out, world, s, at, heading(&world.level, at), color, time),
                 // 아직 나오지 않은 바닥 위의 발판은 그리지 않는다.
                 SwitchKind::Plate if world.level.ground_below(at + Vec3::Y).is_none_or(|g| g.dist > 2.0) => {}
                 SwitchKind::Plate => {
