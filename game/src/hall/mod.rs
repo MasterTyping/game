@@ -178,7 +178,7 @@ fn tone(place: Place) -> &'static Tone {
         Place::Hub | Place::Shop => &Tone { low: [0.050, 0.060, 0.095], high: [0.11, 0.15, 0.24], key: [0.70, 0.90, 1.30], mist: [0.045, 0.070, 0.115], density: 0.016, wet: 0.5 },
         Place::Garden | Place::Rooms => &Tone { low: [0.050, 0.062, 0.062], high: [0.13, 0.17, 0.18], key: [0.85, 1.00, 1.05], mist: [0.050, 0.075, 0.078], density: 0.014, wet: 0.5 },
         Place::Clock => &Tone { low: [0.064, 0.071, 0.092], high: [0.145, 0.165, 0.215], key: [1.45, 1.80, 2.60], mist: [0.036, 0.050, 0.080], density: 0.009, wet: 0.35 },
-        Place::Crystal => &Tone { low: [0.042, 0.068, 0.070], high: [0.10, 0.17, 0.18], key: [0.72, 1.08, 1.05], mist: [0.035, 0.085, 0.085], density: 0.018, wet: 0.9 },
+        Place::Crystal => &Tone { low: [0.058, 0.078, 0.086], high: [0.135, 0.185, 0.205], key: [1.25, 1.95, 2.10], mist: [0.030, 0.054, 0.062], density: 0.009, wet: 0.7 },
         Place::Heart => &Tone { low: [0.062, 0.053, 0.086], high: [0.145, 0.122, 0.205], key: [0.80, 0.68, 1.12], mist: [0.065, 0.040, 0.115], density: 0.014, wet: 0.4 },
         Place::Throne => &Tone { low: [0.070, 0.045, 0.055], high: [0.17, 0.11, 0.13], key: [0.95, 0.80, 0.85], mist: [0.085, 0.028, 0.034], density: 0.016, wet: 0.3 },
     }
