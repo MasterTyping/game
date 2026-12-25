@@ -55,16 +55,10 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     hill::decor(out, level);
 }
 
-/// 공용 장식이 풀을 깔지 않는 깊은 자리의 풀과 둘레의 잎. `top`은 윗면의 가운데다.
+/// 단의 윗면에 덮는 판석. `top`은 윗면의 가운데, `wide`와 `deep`은 절반이다.
 pub(crate) fn turf(rig: &mut Rig, top: Vec3, wide: f32, deep: f32) {
-    rig.material = TERRAIN;
+    rig.material = THEME.floor.0;
     rig.turned(Box, top - Vec3::Y * 0.1, Quat::IDENTITY, Vec3::new(wide * 2.0 + 0.1, 0.24, deep * 2.0 + 0.1), hex(THEME.floor.1));
-    rig.material = GRASS;
-    for side in 0..4 {
-        let turn = Quat::from_rotation_y(side as f32 * FRAC_PI_2);
-        let (half, out) = if side % 2 == 0 { (wide, deep) } else { (deep, wide) };
-        trail(rig, top + turn * Vec3::Z * out, turn, half);
-    }
 }
 
 /// 단의 모서리에서 늘어지는 담쟁이. `edge`는 윗모서리의 가운데, `half`는 길이의 절반이다.
