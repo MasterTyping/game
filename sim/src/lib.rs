@@ -638,6 +638,8 @@ impl Player {
             && let Some(g) = level.ground_below(self.pos)
             && g.normal.y > FLOOR_NORMAL_Y
             && g.dist <= RADIUS / g.normal.y + snap
+            // 가파른 덩굴에 첫발을 올린 사람을 평지로 도로 붙이면 덩굴에 묻혀 제자리에 갇힌다.
+            && (g.look == Look::Vine || !level.blocks.iter().any(|b| b.look == Look::Vine && b.push_out(self.pos + Vec3::Y * (RADIUS / g.normal.y - g.dist), RADIUS - 0.01).is_some()))
         {
             self.pos.y += RADIUS / g.normal.y - g.dist;
             self.ground = Some(g.normal);

@@ -1582,6 +1582,7 @@ pub(crate) fn blocks(out: &mut Vec<Instance>, world: &World) {
                 rig.material = CRYSTAL;
                 drop(&mut rig, Vec3::Y * (1.0 + bob), Quat::IDENTITY, Vec3::new(0.4, 0.44, 0.4), hex(forms::color(Some(Element::Water))) * 0.85);
             }
+            Look::Barrier if world.level.gates.iter().any(|g| g.block == n) => rooms::lattice(out, b.center, b.half),
             Look::Sealed(Element::Earth) | Look::Barrier | Look::Unseen | Look::Stage | Look::Ghost | Look::Ball(_) => {}
         }
     }

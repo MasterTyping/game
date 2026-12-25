@@ -60,7 +60,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
         let size = 2.6 + random(i + 300) * 1.4;
         rig.turned(Bower, Quat::from_rotation_y(turn) * Vec3::Z * far + Vec3::Y * if i < 32 { 47.9 } else { 46.6 }, Quat::from_rotation_y(i as f32), Vec3::new(size, size * 0.6, size) * 0.55, hex(LEAVES[i as usize % 3]));
     }
-    for b in level.blocks.iter().filter(|b| b.look == Look::Prop && b.half.y < 1.0 && b.center.y > 1.0 && (at..at + AXIS * 2.0).contains(&b.center.x)) {
+    for b in level.blocks.iter().filter(|b| b.look == Look::Prop && b.half.y < 1.0 && b.half.min_element() > 0.15 && b.center.y > 1.0 && (at..at + AXIS * 2.0).contains(&b.center.x)) {
         let to = b.center - Vec3::Y * b.half.y - axis;
         let flat = to.with_y(0.0);
         // 줄기에서 자리 밑으로 뻗은 가지
