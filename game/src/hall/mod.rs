@@ -160,8 +160,8 @@ fn tone(place: Place) -> &'static Tone {
         Place::Hub | Place::Shop => &Tone { low: [0.050, 0.060, 0.095], high: [0.11, 0.15, 0.24], key: [0.70, 0.90, 1.30], mist: [0.045, 0.070, 0.115], density: 0.016, wet: 0.5 },
         Place::Garden | Place::Rooms => &Tone { low: [0.050, 0.062, 0.062], high: [0.13, 0.17, 0.18], key: [0.85, 1.00, 1.05], mist: [0.050, 0.075, 0.078], density: 0.014, wet: 0.5 },
         Place::Clock => &Tone { low: [0.070, 0.055, 0.042], high: [0.17, 0.14, 0.11], key: [0.40, 0.48, 0.70], mist: [0.070, 0.052, 0.036], density: 0.018, wet: 0.2 },
-        Place::Crystal => &Tone { low: [0.035, 0.070, 0.072], high: [0.08, 0.18, 0.19], key: [0.60, 1.15, 1.10], mist: [0.035, 0.085, 0.085], density: 0.018, wet: 0.9 },
-        Place::Heart => &Tone { low: [0.060, 0.045, 0.095], high: [0.14, 0.10, 0.24], key: [0.75, 0.55, 1.25], mist: [0.065, 0.040, 0.115], density: 0.014, wet: 0.4 },
+        Place::Crystal => &Tone { low: [0.042, 0.068, 0.070], high: [0.10, 0.17, 0.18], key: [0.72, 1.08, 1.05], mist: [0.035, 0.085, 0.085], density: 0.018, wet: 0.9 },
+        Place::Heart => &Tone { low: [0.062, 0.053, 0.086], high: [0.145, 0.122, 0.205], key: [0.80, 0.68, 1.12], mist: [0.065, 0.040, 0.115], density: 0.014, wet: 0.4 },
         Place::Throne => &Tone { low: [0.070, 0.045, 0.055], high: [0.17, 0.11, 0.13], key: [0.95, 0.80, 0.85], mist: [0.085, 0.028, 0.034], density: 0.016, wet: 0.3 },
     }
 }
@@ -283,13 +283,13 @@ fn bays<'a>(level: &Level, hall: &'a Hall, side: &Side, low: Vec2) -> Vec<Bay<'a
 fn reach(shape: Shape) -> [Vec3; 2] {
     let v = Vec3::new;
     match shape {
-        HallBase => [v(-0.65, 0.0, 0.0), v(0.65, 0.9, 0.7)],
-        HallShaft => [v(-0.5, 0.0, 0.0), v(0.5, 3.0, 0.5)],
-        HallCapital => [v(-0.7, -0.9, 0.0), v(0.7, 0.0, 0.75)],
+        HallBase => [v(-0.67, 0.0, 0.0), v(0.67, 0.9, 0.7)],
+        HallShaft => [v(-0.55, 0.0, 0.0), v(0.55, 3.0, 0.53)],
+        HallCapital => [v(-0.72, -0.9, 0.0), v(0.72, 0.0, 0.75)],
         HallCorbel => [v(-0.6, -1.4, 0.0), v(0.6, 0.0, 0.6)],
-        HallWindow => [v(-2.1, 0.0, 0.0), v(2.1, 9.0, 0.3)],
-        HallArcade => [v(-4.0, 0.0, 0.0), v(4.0, 4.0, 0.25)],
-        HallTriforium => [v(-4.0, 0.0, 0.0), v(4.0, 3.0, 0.25)],
+        HallWindow => [v(-2.3, 0.0, 0.0), v(2.3, 9.0, 0.6)],
+        HallArcade => [v(-4.0, 0.0, 0.0), v(4.0, 4.0, 0.45)],
+        HallTriforium => [v(-4.0, 0.0, 0.0), v(4.0, 3.0, 0.32)],
         HallPendant => [v(-0.7, -6.7, -0.7), v(0.7, -4.5, 0.7)],
         HallGreatChandelier => [v(-1.6, -6.8, -1.6), v(1.6, 0.0, 1.6)],
         _ => unreachable!("{shape:?}은 자리를 재지 않는다"),
@@ -473,7 +473,8 @@ impl Mason<'_> {
                 match kind {
                     Kind::Open => {}
                     Kind::Broken if n % 5 == 4 => {}
-                    Kind::Broken if n % 3 == 2 => self.put(HallBroken, at, turn, size, self.wall, STONE),
+                    // 판과 갈비뼈가 한 모형이라 판의 빛깔을 1.8분의 1로 구워 두었다.
+                    Kind::Broken if n % 3 == 2 => self.put(HallBroken, at, turn, size, self.wall * 1.8, STONE),
                     _ => {
                         self.put(HallRibs, at, turn, size, self.stone, BRICK);
                         if kind != Kind::Ribs {

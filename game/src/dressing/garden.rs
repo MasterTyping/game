@@ -308,9 +308,6 @@ fn ground(out: &mut Vec<Instance>, spots: &Spots, old: &Old) {
     let level = |p: Vec3| (p.y * 10.0).round() as i32;
     let cell = |p: Vec3| (level(p), p.x.floor() as i32, p.z.floor() as i32);
     let grass: Vec<&Spot> = spots.ground.iter().filter(|s| !old.wooden(s.at)).collect();
-    let free: HashSet<_> = grass.iter().map(|s| cell(s.at)).collect();
-    // 둥근 판이 단 밖으로 나가지 않는지
-    let fits = |p: Vec3, far: f32| (0..8).all(|n| free.contains(&cell(p + Quat::from_rotation_y(n as f32 * TAU / 8.0) * Vec3::X * far)));
     // 칸마다 그 단의 북쪽 끝과 남쪽 끝, 높이마다 넓이
     let mut rows: HashMap<(i32, i32), [f32; 2]> = HashMap::new();
     let mut whole: HashMap<i32, Bounds> = HashMap::new();
@@ -380,9 +377,6 @@ fn ground(out: &mut Vec<Instance>, spots: &Spots, old: &Old) {
         let deep = patch - (0.55 - 0.40 * open);
         if far < 1.3 {
             continue;
-        }
-        if deep > 0.0 && s.roll(21) < 0.12 + 0.18 * open && fits(s.at, 1.5) {
-            disc(out, s.at, s.spin(), [2.4 + s.roll(22) * 0.9, 1.9 + s.roll(23) * 0.7], 0.023, LUSH);
         }
         // 앞뜰과 풀밭만큼 넓으면 우거진 곳도 성기게 한다.
         // 판석 바닥이라 풀은 틈에서만 성기게 돋는다.

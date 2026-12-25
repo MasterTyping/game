@@ -15,6 +15,6 @@ pub const HALLS: [Hall; 7] = [
 
 /// 층층 화단과 마른 우물.
 pub const ROOMS: [Hall; 2] = [
-    Hall { sections: &[section(0.0, END, 33.0, 41.0, 2, Kind::Vault)], ..HALL },
+    Hall { sections: &[section(0.0, END, 36.5, 44.5, 2, Kind::Vault)], ..HALL },
     Hall { sections: &[section(0.0, END, 56.0, 64.0, 1, Kind::Vault)], ..HALL },
 ];
