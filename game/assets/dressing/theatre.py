@@ -42,6 +42,11 @@ def sweep(section, t=(-HALF, HALF), n=4):
     return solid(points, faces + [tuple(range(m)), tuple(n * m + i for i in range(m))])
 
 
+def hollow(profile, sides):
+    """lathe와 같되 끝을 막지 않는다. 고리와 목구멍에 쓴다."""
+    return loft([[(r * math.cos(math.tau * k / sides), y, r * math.sin(math.tau * k / sides)) for k in range(sides)] for r, y in profile], 0.0, False)
+
+
 def split(low, high, count, gap):
     """고르지 않게 나눈 [처음, 끝]들"""
     cuts = [low] + [low + (high - low) * (k + random.uniform(-0.2, 0.2)) / count for k in range(1, count)] + [high]
@@ -72,7 +77,7 @@ def tier(inner, outer, hang=6.4):
             wide = math.radians(2 * HALF) * (a + b) / 2
             for s, e in split(-HALF, HALF, max(2, round(wide / 1.35) + (k % 2)), 0.0):
                 gap = math.degrees(0.012 / a)
-                sunk = random.uniform(-0.035, 0.0)
+                sunk = random.uniform(-0.02, 0.0)
                 m.add(curb((a + 0.012, b - 0.012), (-0.2, sunk), (s + gap, e - gap), 0.004), TRIM if random.random() < 0.3 else BRICK, shade=random.uniform(0.82, 1.12))
         for r, way in ((inner, 1), (outer, -1)):
             # 닳은 턱돌과 그 밑의 쇠시리
@@ -225,7 +230,7 @@ def stump(m):
             bite = random.random() < 0.10
             if j == 0 and a > 0.9:
                 continue
-            m.add(worn(cube(1.72 - 0.4 * bite, tall - 0.014, b - a, 0.05), 0.035, 2.5), OLD if j % 6 else TRIM, (0.16 * bite, y - tall, (a + b) / 2), shade=random.uniform(0.84, 1.08))
+            m.add(worn(cube(1.72 - 0.4 * bite, tall - 0.014, b - a, 0.05 if j < 4 else 0), 0.035, 2.5), OLD if j % 6 else TRIM, (0.16 * bite, y - tall, (a + b) / 2), shade=random.uniform(0.84, 1.08))
         y -= tall
         j += 1
     # 한때 천장으로 뻗던 홍예의 밑동
@@ -259,7 +264,8 @@ def orchestra(m):
 
 def wind_ring(m):
     """바닥에 새긴 바람 고리. 반지름 2.1이고 세 갈래 소용돌이가 가운데로 모인다."""
-    ring = lambda r, w, h: lathe([(r - w, 0), (r - w * 0.7, h), (r + w * 0.7, h), (r + w, 0)], 40, wear=0)
+    ring = lambda r, w, h: hollow([(r - w, 0), (r - w * 0.7, h), (r + w * 0.7, h), (r + w, 0)], 40)
+    m.add(lathe([(0, -0.06), (2.1, -0.06), (2.1, 0.012), (0, 0.012)], 40, wear=0), TRIM, shade=0.95)
     m.add(ring(2.02, 0.11, 0.05), TRIM, shade=1.15)
     m.add(ring(1.68, 0.05, 0.035), TRIM, shade=1.1)
     m.add(ring(0.42, 0.06, 0.04), TRIM, shade=1.1)
@@ -280,7 +286,7 @@ def wind_wheel(m):
     rust = (0x4A4440, 0x5A4A3E, 0x3E4148)
     brass = (0x8A6E3C, 0x7A6236)
     m.add(lathe([(0, 0.0), (0.17, 0.02), (0.17, 0.10), (0.10, 0.17), (0.05, 0.25), (0, 0.27)], 12, wear=0), brass, tilt=(90, 0, 0))
-    m.add(lathe([(0.93, -0.03), (0.99, -0.03), (0.99, 0.03), (0.93, 0.03), (0.93, -0.03)], 36, wear=0.004), rust, (0, 0, 0.05), (90, 0, 0), shade=1.1)
+    m.add(hollow([(0.93, -0.03), (0.99, -0.03), (0.99, 0.03), (0.93, 0.03), (0.93, -0.03)], 36), rust, (0, 0, 0.05), (90, 0, 0), shade=1.1)
     for k in range(8):
         a = 45 * k
         # 바람을 받게 비스듬히 휜 날. 가운데는 좁고 끝은 낫처럼 휜다.
@@ -294,34 +300,39 @@ def wind_wheel(m):
         m.add(tube([(0.12, 0, 0.03), (0.95, 0.02, 0.03)], [0.028, 0.018], 6, 1), brass, tilt=(0, 0, a))
 
 
+SIDES = {10: 7, 9: 6, 8: 6, 7: 5, 6: 4, 5: 4}
+
+
 def beast(m):
+    # 넷이 한 화면에 들고 그림자까지 지므로 관의 면을 아낀다.
+    pipe = lambda path, sizes, sides=8, steps=4, wear=0.0: tube(path, sizes, SIDES[sides], min(steps, 2), wear)
     """바람을 뿜는 석수. 벌린 입의 가운데가 원점이고 +z로 뿜는다. 입의 반지름은 0.95쯤, 바닥은 y -1.1이다."""
     ash = (0x868A8C, 0x7A7E82, 0x90948F)
     dark = (0x4A4E54,)
     # 목구멍. 안쪽이 어둡다.
-    m.add(lathe([(0.72, -1.3), (0.84, -0.5), (0.98, 0.1), (1.12, 0.12), (1.2, -0.3)], 18, wear=0.012), dark, (0, 0, 0), (90, 0, 0))
+    m.add(hollow([(0.0, -1.9), (0.55, -1.8), (0.72, -1.3), (0.84, -0.5), (0.98, 0.1), (1.12, 0.12), (1.2, -0.3)], 18), dark, (0, 0, 0), (90, 0, 0))
     # 머리: 정수리에서 콧등, 볼, 턱. 단면을 앞뒤로 잇는다.
     def skull(z, wide, high, low, n=16):
         return [(wide * math.cos(math.tau * k / n), (high if math.sin(math.tau * k / n) > 0 else low) * math.sin(math.tau * k / n), z) for k in range(n)]
     m.add(worn(loft([skull(-2.3, 0.9, 1.05, 0.95), skull(-1.7, 1.35, 1.55, 1.05), skull(-1.0, 1.5, 1.72, 1.08), skull(-0.45, 1.42, 1.5, 1.08), skull(-0.1, 1.24, 1.18, 1.06)], 0.0, False), 0.035, 2.2), ash)
     # 윗입술과 코
     lip = [(1.13 * math.cos(a), 1.0 * math.sin(a) + 0.08, 0.12 + 0.34 * math.sin(a) ** 2) for a in (math.pi * k / 12 for k in range(13))]
-    m.add(tube(lip, [0.13, 0.17, 0.2, 0.23, 0.26, 0.29, 0.31, 0.29, 0.26, 0.23, 0.2, 0.17, 0.13], 8, 2, 0.012), ash, shade=1.06)
+    m.add(pipe(lip, [0.13, 0.17, 0.2, 0.23, 0.26, 0.29, 0.31, 0.29, 0.26, 0.23, 0.2, 0.17, 0.13], 8, 2, 0.012), ash, shade=1.06)
     jaw = [(1.13 * math.cos(a), 0.96 * math.sin(a) - 0.06, 0.12 + 0.3 * math.sin(a) ** 2) for a in (-math.pi * k / 12 for k in range(13))]
-    m.add(tube(jaw, [0.13] + [0.19] * 11 + [0.13], 8, 2, 0.012), ash)
-    m.add(tube([(0, 1.72, -0.9), (0, 1.62, -0.35), (0, 1.42, 0.12), (0, 1.32, 0.52), (0, 1.16, 0.62)], [0.42, 0.40, 0.34, 0.33, 0.16], 10, 3, 0.015), ash, shade=1.04)
+    m.add(pipe(jaw, [0.13] + [0.19] * 11 + [0.13], 8, 2, 0.012), ash)
+    m.add(pipe([(0, 1.72, -0.9), (0, 1.62, -0.35), (0, 1.42, 0.12), (0, 1.32, 0.52), (0, 1.16, 0.62)], [0.42, 0.40, 0.34, 0.33, 0.16], 10, 3, 0.015), ash, shade=1.04)
     for side in (-1, 1):
         m.add(lathe([(0, -0.1), (0.13, -0.02), (0.15, 0.08), (0, 0.16)], 8, wear=0.01), ash, (side * 0.21, 1.27, 0.55))
         m.add(lathe([(0, 0), (0.06, 0.01), (0, 0.03)], 7, wear=0), DARK, (side * 0.17, 1.22, 0.72), (80, 0, 0))
         # 짓누른 눈썹 뼈와 그 밑의 깊은 눈
-        m.add(tube([(side * 0.22, 1.55, 0.14), (side * 0.62, 1.66, 0.12), (side * 1.02, 1.56, -0.12), (side * 1.32, 1.24, -0.5)], [0.12, 0.2, 0.19, 0.08], 8, 3, 0.012), ash, shade=1.1)
+        m.add(pipe([(side * 0.22, 1.55, 0.14), (side * 0.62, 1.66, 0.12), (side * 1.02, 1.56, -0.12), (side * 1.32, 1.24, -0.5)], [0.12, 0.2, 0.19, 0.08], 8, 3, 0.012), ash, shade=1.1)
         m.add(lathe([(0, -0.13), (0.15, -0.04), (0.15, 0.04), (0, 0.13)], 9, wear=0), dark, (side * 0.66, 1.38, 0.1), (70, 0, 0), shade=0.7)
         # 송곳니
         for x, y, size, flip in ((0.52, 0.92, 0.62, 180), (0.85, 0.62, 0.36, 180), (0.24, 1.0, 0.30, 180), (0.60, -0.78, 0.48, 0), (0.28, -0.92, 0.28, 0)):
-            m.add(tube([(0, 0, 0), (0, size * 0.55, 0.05), (0, size, -0.02)], [size * 0.24, size * 0.17, size * 0.02], 7, 3), TRIM, (side * x, y, 0.36), (0, 0, flip), shade=1.25)
+            m.add(pipe([(0, 0, 0), (0, size * 0.55, 0.05), (0, size, -0.02)], [size * 0.24, size * 0.17, size * 0.02], 7, 3), TRIM, (side * x, y, 0.36), (0, 0, flip), shade=1.25)
         # 뒤로 말린 뿔
         horn = [(0.72, 1.45, -0.7), (1.1, 1.95, -1.0), (1.5, 2.15, -1.55), (1.78, 1.9, -2.05), (1.74, 1.45, -2.2), (1.5, 1.25, -2.0)]
-        m.add(tube([(side * x, y, z) for x, y, z in horn], [0.32, 0.30, 0.25, 0.19, 0.12, 0.03], 9, 4, 0.01), ash, shade=0.92)
+        m.add(pipe([(side * x, y, z) for x, y, z in horn], [0.32, 0.30, 0.25, 0.19, 0.12, 0.03], 9, 4, 0.01), ash, shade=0.92)
         for k in range(1, 12):
             f = k / 12 * (len(horn) - 1)
             i = int(f)
@@ -329,23 +340,29 @@ def beast(m):
             m.add(lathe([(0.33 - k * 0.022, -0.025), (0.36 - k * 0.023, 0), (0.33 - k * 0.022, 0.025)], 9, wear=0), ash, (side * p.x, p.y, p.z), (-40 - k * 9, 0, -side * 40), shade=1.05)
         # 볼의 주름
         for k in range(3):
-            m.add(tube([(side * (1.16 + 0.05 * k), 0.72 - 0.42 * k, 0.05 - 0.16 * k), (side * (1.42 + 0.03 * k), 0.4 - 0.4 * k, -0.35 - 0.12 * k), (side * 1.45, -0.06 - 0.3 * k, -0.85)], [0.05, 0.12, 0.04], 7, 3), ash, shade=1.02)
+            m.add(pipe([(side * (1.16 + 0.05 * k), 0.72 - 0.42 * k, 0.05 - 0.16 * k), (side * (1.42 + 0.03 * k), 0.4 - 0.4 * k, -0.35 - 0.12 * k), (side * 1.45, -0.06 - 0.3 * k, -0.85)], [0.05, 0.12, 0.04], 7, 3), ash, shade=1.02)
         # 앞발
         m.add(worn(loft([[(side * 1.55 + w * math.cos(b), -1.1 + h * (0.5 + 0.5 * math.sin(b)), z) for b in (math.tau * k / 10 for k in range(10))] for z, w, h in ((-1.4, 0.42, 0.9), (-0.6, 0.45, 0.7), (0.05, 0.48, 0.52))], 0.0), 0.03, 3), ash)
         for k in range(3):
-            m.add(tube([(side * 1.55 + (k - 1) * 0.29, -0.86, 0.0), (side * 1.55 + (k - 1) * 0.31, -0.82, 0.34), (side * 1.55 + (k - 1) * 0.31, -1.06, 0.56)], [0.15, 0.16, 0.05], 7, 3), ash)
+            m.add(pipe([(side * 1.55 + (k - 1) * 0.29, -0.86, 0.0), (side * 1.55 + (k - 1) * 0.31, -0.82, 0.34), (side * 1.55 + (k - 1) * 0.31, -1.06, 0.56)], [0.15, 0.16, 0.05], 7, 3), ash)
     # 갈기: 뒤로 누운 돌 깃
     for ring, (z, r, long, count) in enumerate(((-0.75, 1.42, 1.0, 11), (-1.25, 1.52, 1.15, 12), (-1.8, 1.36, 1.2, 11))):
         for k in range(count):
             a = math.radians(-32 + 244 * (k + 0.5 * (ring % 2)) / (count - 1))
             mane = [Vector((r * math.cos(a), r * 0.98 * math.sin(a), z)), Vector((r * 1.16 * math.cos(a + 0.06), r * 1.14 * math.sin(a + 0.06), z - long * 0.45)), Vector((r * 1.12 * math.cos(a + 0.15), r * 1.1 * math.sin(a + 0.15), z - long))]
-            m.add(tube(mane, [0.2, 0.17, 0.02], 6, 3, 0.012), ash, shade=random.uniform(0.82, 1.02))
+            m.add(pipe(mane, [0.2, 0.17, 0.02], 6, 3, 0.012), ash, shade=random.uniform(0.82, 1.02))
     # 받침
     def hump(z, wide, high):
         return [(wide * math.cos(a), -1.1 + high * (0.5 + 0.5 * math.sin(a)), z) for a in (math.tau * k / 14 for k in range(14))]
     m.add(worn(loft([hump(-1.5, 1.35, 2.2), hump(-2.1, 1.45, 2.3), hump(-2.7, 1.25, 1.8), hump(-3.1, 0.8, 1.05), hump(-3.25, 0.25, 0.4)], 0.0), 0.05, 1.8), ash, shade=0.9)
     for k in range(6):
-        m.add(tube([(0, 1.05 - 0.42 * k * k / 8 - 0.1 * k, -2.2 - 0.18 * k), (0, 1.45 - 0.42 * k * k / 8 - 0.12 * k, -2.5 - 0.19 * k)], [0.17, 0.02], 6, 2), ash, shade=1.05)
+        m.add(pipe([(0, 1.05 - 0.42 * k * k / 8 - 0.1 * k, -2.2 - 0.18 * k), (0, 1.45 - 0.42 * k * k / 8 - 0.12 * k, -2.5 - 0.19 * k)], [0.17, 0.02], 6, 2), ash, shade=1.05)
+    for z, wide, high in ((-2.0, 1.45, 2.3), (-2.45, 1.36, 2.05), (-2.85, 1.12, 1.55)):
+        for k in range(10):
+            a = math.radians(-20 + 220 * k / 9 + random.uniform(-6, 6))
+            foot = Vector((wide * math.cos(a), -1.1 + high * (0.5 + 0.5 * math.sin(a)), z))
+            out = Vector((math.cos(a), math.sin(a), 0))
+            m.add(pipe([foot, foot + out * 0.16 + Vector((0, -0.05, -0.32)), foot + out * 0.04 + Vector((0, -0.16, -0.7))], [0.24, 0.19, 0.02], 6, 3, 0.012), ash, shade=random.uniform(0.78, 1.0))
     m.add(cube(3.0, 0.2, 3.2, 0.05), TRIM, (0, -1.1, -1.65))
 
 

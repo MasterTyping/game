@@ -15,8 +15,8 @@ use crate::models::{hex, instance, random};
 use crate::render::{BRICK, Instance, PLAIN, STREAM};
 use crate::shapes::Shape::{self, *};
 
-/// 단의 모형을 이만큼 띄워 땅의 윗면과 겹쳐 깜박이지 않게 한다.
-const PROUD: f32 = 0.045;
+/// 땅과 겹치는 단의 모형을 이만큼 띄워 깜박이지 않게 한다. 바닥에 그리는 빛은 이보다 높다.
+const PROUD: f32 = 0.025;
 /// 모형의 돌빛이 어두워 이만큼 밝힌다.
 const PALE: f32 = 1.9;
 /// 어둠 속에 가라앉은 옛 무대의 높이.
@@ -42,7 +42,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     let paths: Vec<Vec3> = floor.currents.iter().flat_map(|c| c.lines.iter().flat_map(|l| l.iter().step_by(3).copied())).collect();
     for (n, ([inner, outer], top, span)) in TIERS.into_iter().enumerate() {
         let shape = [TierA, TierA, TierB, TierC][n];
-        wedges(span).for_each(|[a, _]| slice(out, shape, top + PROUD, a));
+        wedges(span).for_each(|[a, _]| slice(out, shape, if top > 0.0 { top } else { PROUD }, a));
         let (middle, wide) = ((inner + outer) / 2.0, outer - inner);
         for (a, way) in [(span[0], -1.0), (span[1], 1.0)] {
             // 앞마당에 이어진 끝에는 끊긴 자리가 없다.
@@ -84,11 +84,11 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
         stone(out, StoneBeast, at, turn, Vec3::ONE);
         // 회오리를 세울 자리와 내려앉을 자리에는 바람 고리를 새겼다.
         if let Some(at) = c.lift {
-            stone(out, WindRing, at + Vec3::Y * PROUD, Quat::IDENTITY, Vec3::splat(0.95));
+            stone(out, WindRing, at, Quat::IDENTITY, Vec3::splat(0.95));
         }
     }
     for s in level.switches.iter().filter(|s| s.kind == SwitchKind::Landing) {
-        stone(out, WindRing, s.pos + Vec3::Y * PROUD, Quat::from_rotation_y(0.5), Vec3::ONE);
+        stone(out, WindRing, s.pos, Quat::from_rotation_y(0.5), Vec3::ONE);
     }
 }
 
@@ -113,12 +113,12 @@ pub fn alive(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
         let done = c.arrive.is_some_and(|g| world.level.group_on(g, world.tick));
         if let Some(at) = c.lift.filter(|_| !done) {
             let pulse = 0.55 + 0.25 * (time * 2.4).sin();
-            fx::floor(out, at + Vec3::Y * 0.12, 4.6, (glow, pulse * c.flow), (3, 0.0));
+            fx::floor(out, at + Vec3::Y * 0.17, 4.2, (glow, pulse * c.flow), (3, 0.0));
         }
         let end = c.seen(1.0);
         if let Some(ground) = world.level.ground_below(end + Vec3::Y * 0.3).filter(|g| g.dist < 2.5) {
             let at = (end + Vec3::Y * 0.3).with_y(end.y + 0.3 - ground.dist);
-            fx::floor(out, at + Vec3::Y * 0.10, 4.8, (glow, 0.7 * c.flow), (3, 0.0));
+            fx::floor(out, at + Vec3::Y * 0.17, 4.2, (glow, 0.6 * c.flow), (3, 0.0));
         }
     }
     // 탄 사람의 몸 뒤로 바람이 갈라진다.
