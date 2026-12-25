@@ -132,7 +132,7 @@ pub fn lift(rig: &mut Rig, half: Vec3, time: Option<f32>) {
     rig.material = WOOD;
     // 세로로 긴 것은 풍차의 날개다.
     let sail = half.y > half.x;
-    rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, half * 2.0 - if sail { Vec3::ZERO } else { Vec3::new(0.08, 0.0, 0.08) }, hex(0xc48e54));
+    rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, half * 2.0 - if sail { Vec3::ZERO } else { Vec3::new(0.08, 0.0, 0.08) }, hex(0x80664e));
     rig.material = PLAIN;
     if sail {
         faces(half)[2..4].iter().for_each(|&(turn, far, area)| cover(rig, GateScreen, (turn, far - 0.05, area), [2.0, 2.0], Vec3::ONE));
@@ -140,7 +140,7 @@ pub fn lift(rig: &mut Rig, half: Vec3, time: Option<f32>) {
     }
     for (turn, far, [wide, _]) in &faces(half)[..4] {
         for (at, size) in cells([*wide, 1.0], [2.0, 1.0]) {
-            rig.turned(LiftEdge, *turn * (at + Vec3::Z * *far), *turn, size.with_y(half.y / 0.35), Vec3::ONE);
+            rig.turned(LiftEdge, *turn * (at + Vec3::Z * *far), *turn, size.with_y(half.y / 0.35), Vec3::new(0.66, 0.68, 0.74));
         }
     }
     for i in 0..4 {

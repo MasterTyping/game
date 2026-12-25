@@ -153,6 +153,7 @@ fn standing(shape: u32) -> Option<[Vec3; 2]> {
     match shape {
         s if s == Shape::HoodedStatue as u32 => Some([v(-0.51, -0.01, -0.51), v(0.51, 2.55, 0.51)]),
         s if s == Shape::Bookcase as u32 => Some([v(-1.21, 0.0, -0.05), v(1.21, 4.1, 0.6)]),
+        s if s == Shape::HallWindow as u32 => Some([v(-2.3, 0.0, 0.0), v(2.3, 9.0, 0.6)]),
         s if s == Shape::IronCandelabrum as u32 => Some([v(-0.45, -0.01, -0.4), v(0.4, 1.95, 0.45)]),
         _ => None,
     }

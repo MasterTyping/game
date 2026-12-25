@@ -284,6 +284,7 @@ fn bramble(out: &mut Vec<Instance>, level: &Level, b: &Bramble) {
     const STEP: f32 = 2.2;
     let (wide, tall) = (b.high - b.low, b.high.y - b.low.y);
     let (columns, rows) = ((wide.x / STEP).round() as u32, (wide.z / STEP).round() as u32);
+    let green = level.floor.as_ref().is_none_or(|f| theme(f.place).green);
     let mut rig = Rig::new(out, b.low, Quat::IDENTITY);
     for n in 0..columns * rows {
         let at = Vec3::new(((n % columns) as f32 + 0.5) * wide.x / columns as f32, 0.0, ((n / columns) as f32 + 0.5) * wide.z / rows as f32);
@@ -291,7 +292,10 @@ fn bramble(out: &mut Vec<Instance>, level: &Level, b: &Bramble) {
             continue;
         }
         let (turn, size) = (Quat::from_rotation_y(random(n + 40) * TAU), 0.8 + random(n + 90) * 0.35);
-        rig.turned(Bush, at + Vec3::Y * 0.2, turn, Vec3::new(2.0, 0.8, 2.0) * size, hex([0x64844a, 0x7a607a, 0x5a7a50][n as usize % 3]));
+        // 돌바닥에서는 가시 사이로 판석이 보인다.
+        if green {
+            rig.turned(Bush, at + Vec3::Y * 0.2, turn, Vec3::new(2.0, 0.8, 2.0) * size, hex([0x64844a, 0x7a607a, 0x5a7a50][n as usize % 3]));
+        }
         rig.turned(ThornClump, at, turn, Vec3::new(size, tall / 1.05, size), Vec3::ONE);
     }
 }
@@ -585,10 +589,11 @@ pub fn clutter(scenery: &[Instance]) -> Vec<Block> {
 /// 돌문틀과 두 문짝. `angle`만큼 앞으로 열린다. 문틀의 원점은 바닥에서 1.95 위다.
 fn gateway(out: &mut Vec<Instance>, foot: Vec3, turn: Quat, angle: f32) -> Vec3 {
     let at = foot + Vec3::Y * 1.95;
-    prop(out, Portal, at, turn, 1.0);
     let mut rig = Rig::new(out, at, turn);
+    // 황토빛 돌과 붉은 널이 잿빛 성에서 장난감처럼 떠 보이지 않게 식힌다.
+    rig.turned(Portal, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::new(0.52, 0.68, 0.98));
     for side in [-1.0, 1.0] {
-        rig.turned(DoorLeaf, Vec3::new(side * 1.2, 0.0, 0.10), Quat::from_rotation_y(side * angle), Vec3::new(-side, 1.0, 1.0), Vec3::ONE);
+        rig.turned(DoorLeaf, Vec3::new(side * 1.2, 0.0, 0.10), Quat::from_rotation_y(side * angle), Vec3::new(-side, 1.0, 1.0), Vec3::new(0.50, 0.58, 0.72));
     }
     at
 }
