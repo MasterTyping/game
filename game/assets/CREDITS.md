@@ -23,4 +23,4 @@
 ## 글꼴과 머그샷
 
 - `fonts/Hahmlet-Bold.ttf`: [Hahmlet](https://github.com/hyper-type/hahmlet), © 2020 The Hahmlet Project Authors, SIL OFL 1.1(`fonts/LICENSE.txt`). Google Fonts의 가변 글꼴에서 굵기 700만 뽑고, 글자 높이가 예전 글꼴과 같도록 줄의 위아래 높이를 0.85와 -0.255로 고쳤다.
-- `portraits/*.png`: 이 PC의 이미지 생성 모델로 그리고 표정과 원소 장식을 스크립트로 더했다. 모델은 WAI-NSFW-illustrious-SDXL v14, 화풍 견본은 h94의 IP-Adapter Plus(SDXL)로 넣었다. 견본은 사용자가 준 웹툰 그림 세 장이며 게임에는 들어 있지 않다. 모델의 이용 조건과 견본 그림의 권리는 확인하지 않았으므로 출시 전에 확인한다. 공주 네 장과 아리 네 장도 같은 모델로 그린 한 밑그림에 무지개 머리, 눈, 관, 꽃, 망토 깃과 톱니바퀴 브로치를 덧칠하고 모델로 다시 다듬은 것이며, 이때는 1P와 2P 초상화도 화풍 견본으로 썼다. 반짝 네 장은 생성 모델을 쓰지 않고 `golem.glb`를 찍어 먹선과 눈꺼풀을 그렸다. 두건 도둑(`shadow*`) 네 장도 `thief.glb`를 찍어 먹선과 표정을 그렸다.
+- `portraits/*.png`: 이 PC의 이미지 생성 모델로 그리고 표정과 원소 장식을 스크립트로 더했다. 모델은 WAI-NSFW-illustrious-SDXL v14, 화풍 견본은 h94의 IP-Adapter Plus(SDXL)로 넣었다. 견본은 사용자가 준 웹툰 그림 세 장이며 게임에는 들어 있지 않다. 모델의 이용 조건과 견본 그림의 권리는 확인하지 않았으므로 출시 전에 확인한다. 게임에 든 그림은 처음에 이렇게 그린 얼굴을 바탕으로 같은 모델이 표정마다 다시 그린 것이다. 감정을 나누고 색을 붙인 방법은 [감정 색상환 강좌](https://tips.clip-studio.com/ko-kr/articles/11334)를 참고했고 그 글의 그림은 쓰지 않았다. LoRA도 쓰지 않았다. 사락(`shadow*`), 째깍, 반짝, 모리, 꼬마 구름은 각자의 모형을 찍어 먹선과 눈빛을 스크립트로 그렸다.

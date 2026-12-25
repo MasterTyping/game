@@ -9,7 +9,7 @@ use crate::boss::{Arena, Beat, Boss, Hazard, HazardKind, Prop, PropKind, Touch};
 use crate::castle::Place;
 use crate::rpg::Element;
 use crate::story::Speaker::{self, Keeper, One, Princess, Shadow, Two};
-use crate::story::{Line, cry, say, shout, smile};
+use crate::story::{Line, blush, cry, rave, say, shout, tease, wonder};
 use crate::{DT, RADIUS, World, clock, crystal, garden};
 
 mod bot;
@@ -23,29 +23,29 @@ pub(crate) use layout::level;
 const THIEF: Speaker = Speaker::Boss(Place::Heart);
 
 pub(crate) const ENTER: &[Line] = &[
-    say(One, "유리구슬마다 원소 조각이 갇혀 있다. 되찾은 것은 일부였구나."),
+    wonder(One, "유리구슬마다 원소 조각이 갇혀 있다. 되찾은 것은 일부였구나."),
     shout(Princess, "저는 여기에 있습니다! 성이 많이 내려앉았으니 발밑을 조심하십시오!"),
     shout(Keeper, "아래층의 모리일세! 먹구름은 바람, 쇠문은 불, 씨앗은 물의 대롱이네. 바꿔 가며 불게!"),
     cry(Shadow, "...정말 왔구나. 돌아가라. 아직은 늦지 않았다."),
-    say(Two, "올라와 보라더니, 이제는 돌아가라는군."),
+    tease(Two, "올라와 보라더니, 이제는 돌아가라는군."),
     say(One, "여기까지 오는 소리를 모두 듣고 있었구나."),
-    say(Shadow, "...시끄러워서 들렸을 뿐이다. 몇 걸음인지는, 세다가 놓쳤어."),
+    blush(Shadow, "...시끄러워서 들렸을 뿐이다. 몇 걸음인지는, 세다가 놓쳤어."),
 ];
 
 pub(crate) const BOSS: &[Line] = &[
     shout(THIEF, "거기 서라. 나는 원소 방랑자 사락. 더는 올라오지 마라."),
     say(One, "공주님을 모시러 왔다. 구슬을 열어라."),
     cry(THIEF, "열 수 없다. 열쇠는 내게 없다."),
-    say(Two, "가둔 쪽에 열쇠가 없다니."),
+    wonder(Two, "가둔 쪽에 열쇠가 없다니."),
     say(One, "그럼 누구에게 있지?"),
     cry(THIEF, "...말하지 않기로 했다. 약속이다."),
     say(One, "성이 떨어지고 있다. 그래도 지켜야 하는 약속이냐?"),
-    shout(THIEF, "알아! 아는데, 약속을 깨면 나는 또 창밖이잖아!"),
+    rave(THIEF, "알아! 아는데, 약속을 깨면 나는 또 창밖이잖아!"),
     shout(One, "온다! 도둑이 모습을 바꾸면 대롱도 바꾸자!"),
 ];
 
 pub(crate) const WON: &[Line] = &[
-    cry(THIEF, "보지 마. 두건... 두건 돌려줘."),
+    blush(THIEF, "보지 마. 두건... 두건 돌려줘."),
     say(One, "구름이었구나. 무리는 어디 가고 혼자 있니?"),
     cry(THIEF, "노래를 듣다가 놓쳤어. 한 곡만 듣고 따라가려고 했는데."),
     cry(THIEF, "그 노래는 꼭 한 번 멎어. 거기서 따라 부르고 싶었는데, 창문이 닫혀 있었어."),
@@ -53,9 +53,9 @@ pub(crate) const WON: &[Line] = &[
     cry(THIEF, "부탁받은 거야. 들어주면 매일 들려준다고 했는데, 그날부터 노래가 없어."),
     say(One, "누가 그런 부탁을 했니?"),
     cry(THIEF, "말할 수 없어. 그것까지가 부탁이야."),
-    say(One, "잠깐, 구슬이 열렸어. ...걸쇠가 안쪽에 달려 있구나."),
-    smile(Princess, "고맙습니다. 와 주실 줄 알고 있었습니다. 저는 옥좌에서 기다릴 테니, 천천히 올라오십시오."),
-    say(Two, "풀려난 사람이 더 높은 곳으로 가는군."),
+    wonder(One, "잠깐, 구슬이 열렸어. ...걸쇠가 안쪽에 달려 있구나."),
+    tease(Princess, "고맙습니다. 와 주실 줄 알고 있었습니다. 저는 옥좌에서 기다릴 테니, 천천히 올라오십시오."),
+    wonder(Two, "풀려난 사람이 더 높은 곳으로 가는군."),
     cry(THIEF, "...옥좌로 갈 거면, 대롱은 꼭 쥐고 가."),
 ];
 
