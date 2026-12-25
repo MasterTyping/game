@@ -19,8 +19,12 @@ winit = "0.30"
 steamworks = { version = "0.13.1", optional = true }
 
 # 리눅스 소리는 실행할 때 libasound를 열어 쓴다. 개발용 ALSA 꾸러미가 없어도 빌드된다.
-[target.'cfg(not(windows))'.dependencies]
+[target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
 libloading = "0.8"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-audio-toolbox = { version = "0.3", default-features = false, features = ["std", "AudioQueue", "objc2-core-audio-types", "objc2-core-foundation"] }
+objc2-core-audio-types = { version = "0.3", default-features = false, features = ["std", "CoreAudioBaseTypes"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Media_Audio", "Win32_UI_WindowsAndMessaging"] }

@@ -20,7 +20,7 @@ Rust 1.90 이상이 필요합니다. [rustup](https://rustup.rs)으로 설치하
 |---|---|
 | 리눅스 (Ubuntu 24.04) | 빌드, 실행, 테스트 |
 | 윈도우 (x86_64) | 리눅스에서 윈도우용으로 컴파일 검사만 했습니다. 실행은 확인하지 못했습니다 |
-| macOS | 확인하지 못했습니다. 소리는 나지 않습니다 |
+| macOS (애플 실리콘, 인텔) | 리눅스에서 macOS용으로 컴파일 검사만 했습니다. 실행과 소리는 확인하지 못했습니다 |
 
 ### 윈도우
 
@@ -44,7 +44,7 @@ sudo apt install build-essential pkg-config libudev-dev
 xcode-select --install
 ```
 
-소리 출력은 윈도우와 리눅스용만 있어서, macOS에서는 소리 없이 켜집니다.
+그래픽은 Metal, 소리는 AudioToolbox로 냅니다. 둘 다 macOS에 들어 있어 따로 설치할 것이 없습니다.
 
 ## Steam
 

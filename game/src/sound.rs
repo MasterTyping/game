@@ -1128,7 +1128,7 @@ impl Drop for Sound {
 // ---- 장치 ----
 
 /// ALSA로 내보낸다. 라이브러리가 없는 컴퓨터에서도 게임이 켜지도록 실행할 때 연다.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 mod device {
     use std::ffi::{c_char, c_int, c_long, c_uint, c_ulong, c_void};
     use std::ptr;
@@ -1200,6 +1200,114 @@ mod device {
     impl Drop for Output {
         fn drop(&mut self) {
             self.end(b"snd_pcm_close");
+        }
+    }
+}
+
+/// AudioQueue로 내보낸다. 장치의 표본율이 다르거나 기본 출력이 바뀌어도 macOS가 맞춰 준다.
+#[cfg(target_os = "macos")]
+mod device {
+    use std::ffi::c_void;
+    use std::ptr::{NonNull, from_ref, null, null_mut};
+    use std::sync::mpsc::{Receiver, Sender, channel};
+    use std::thread::sleep;
+    use std::time::Duration;
+
+    use objc2_audio_toolbox::*;
+    use objc2_core_audio_types::*;
+
+    use super::{BLOCK, RATE};
+
+    /// 미리 넣어 두는 조각 수. 100ms다.
+    const BUFFERS: usize = 10;
+    const BYTES: u32 = size_of::<[[f32; 2]; BLOCK]>() as u32;
+
+    pub struct Output {
+        queue: AudioQueueRef,
+        /// 다 나와서 다시 채워도 되는 버퍼.
+        free: Receiver<AudioQueueBufferRef>,
+        /// `played`가 다른 스레드에서 주소로 찾아 쓰므로 `queue`를 닫을 때까지 둔다.
+        _done: Box<Sender<AudioQueueBufferRef>>,
+    }
+
+    /// 버퍼 하나가 다 나오면 macOS가 자기 스레드에서 부른다.
+    unsafe extern "C-unwind" fn played(done: *mut c_void, _: AudioQueueRef, buffer: AudioQueueBufferRef) {
+        // 안전: `open`이 넘긴 주소이고, `Output`이 큐를 닫은 뒤에야 풀린다.
+        _ = unsafe { &*done.cast::<Sender<AudioQueueBufferRef>>() }.send(buffer);
+    }
+
+    impl Output {
+        pub fn open() -> Option<Self> {
+            let mut format = AudioStreamBasicDescription {
+                mSampleRate: RATE.into(),
+                mFormatID: kAudioFormatLinearPCM,
+                mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
+                mBytesPerPacket: 8,
+                mFramesPerPacket: 1,
+                mBytesPerFrame: 8,
+                mChannelsPerFrame: 2,
+                mBitsPerChannel: 32,
+                mReserved: 0,
+            };
+            let (done, free) = channel();
+            let done = Box::new(done);
+            let mut queue = null_mut();
+            let user = from_ref(&*done).cast_mut().cast();
+            // 안전: `format`과 `queue`는 부르는 동안 살아 있고, `done`은 상자에 담겨 옮겨지지 않는다.
+            if unsafe { AudioQueueNewOutput(NonNull::from(&mut format), Some(played), user, None, None, 0, NonNull::from(&mut queue)) } != 0 {
+                return None;
+            }
+            let mut output = Self { queue, free, _done: done };
+            // 조용한 조각으로 채우고 시작해야 첫 소리부터 끊기지 않는다.
+            for _ in 0..BUFFERS {
+                let mut buffer = null_mut();
+                // 안전: 큐는 열려 있고, 버퍼는 큐를 닫을 때 함께 풀린다.
+                if unsafe { AudioQueueAllocateBuffer(queue, BYTES, NonNull::from(&mut buffer)) } != 0
+                    || !output.put(buffer, &[[0.0; 2]; BLOCK])
+                {
+                    return None;
+                }
+            }
+            // 안전: 큐는 열려 있고, 시각이 없으면 곧바로 시작한다.
+            (unsafe { AudioQueueStart(queue, null()) } == 0).then_some(output)
+        }
+
+        /// `buffer`는 이 큐의 것이고 지금 큐에 들어 있지 않아야 한다.
+        fn put(&mut self, buffer: AudioQueueBufferRef, block: &[[f32; 2]; BLOCK]) -> bool {
+            // 안전: 버퍼는 `BYTES`만큼 잡았고, 큐에 넣기 전에는 macOS가 읽지 않는다.
+            unsafe {
+                (*buffer).mAudioData.cast().write(*block);
+                (*buffer).mAudioDataByteSize = BYTES;
+                AudioQueueEnqueueBuffer(self.queue, buffer, 0, null()) == 0
+            }
+        }
+
+        /// 장치가 사라졌으면 `false`. 1초가 지나도 빈 버퍼가 없으면 사라진 것이다.
+        pub fn write(&mut self, block: &[[f32; 2]; BLOCK]) -> bool {
+            self.free.recv_timeout(Duration::from_secs(1)).is_ok_and(|buffer| self.put(buffer, block))
+        }
+
+        /// 넣어 둔 소리가 다 나올 때까지 기다린다.
+        pub fn finish(self) {
+            // 안전: 큐는 열려 있다. `false`는 넣어 둔 것을 다 내보낸 뒤에 멈추라는 뜻이다.
+            unsafe { AudioQueueStop(self.queue, false) };
+            for _ in 0..500 {
+                let (mut running, mut size) = (0u32, size_of::<u32>() as u32);
+                let data = NonNull::from(&mut running).cast();
+                // 안전: 이 속성은 `u32` 하나이고, 두 값은 부르는 동안 살아 있다.
+                let failed = unsafe { AudioQueueGetProperty(self.queue, kAudioQueueProperty_IsRunning, data, NonNull::from(&mut size)) } != 0;
+                if failed || running == 0 {
+                    break;
+                }
+                sleep(Duration::from_millis(2));
+            }
+        }
+    }
+
+    impl Drop for Output {
+        fn drop(&mut self) {
+            // 안전: `true`면 곧바로 멈추고 버퍼까지 푼다. 돌아온 뒤에는 `played`를 부르지 않는다.
+            unsafe { AudioQueueDispose(self.queue, true) };
         }
     }
 }
