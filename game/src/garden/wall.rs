@@ -1,19 +1,21 @@
-//! 성벽 위의 모습. 성가퀴와 깃발이 달리는 길을 따라가고, 풍향계와 바람개비가 갈 곳을 알린다.
+//! 긴 회랑의 모습. 낮은 턱과 촛대가 달리는 길을 따라가고, 풍향계와 문의 석상이 갈 곳을 알린다.
 
 use std::f32::consts::FRAC_PI_2;
 
 use glam::{Quat, Vec3};
-use sim::garden::wall::{KEEP, OLD, OLD_DEEP, YARD};
+use sim::castle::Place;
+use sim::garden::wall::{KEEP, YARD};
 use sim::level::Level;
 
-use super::{LEAVES, PETALS, THEME, WARM, turf};
+use super::yard::drape;
+use super::{THEME, WARM, turf};
+use crate::crystal::piece;
 use crate::dressing::gothic;
-use super::yard::{drape, flag};
-use crate::models::{Rig, hex, prop, random};
-use crate::render::{GRASS, Instance, STONE};
+use crate::models::{Rig, hex, random};
+use crate::render::{BRICK, Instance, STONE};
 use crate::shapes::Shape::*;
 
-/// 성가퀴를 세우는 길의 서쪽 끝, 동쪽 끝, 높이. 옆에서 보는 곳은 북쪽에만 세운다.
+/// 가장자리에 턱을 두르는 길의 서쪽 끝, 동쪽 끝, 높이. 옆에서 보는 곳은 북쪽에만 두른다.
 const WALKS: [([f32; 2], f32, bool); 8] = [
     ([0.0, 94.0], 0.0, false),
     ([151.0, 177.0], 0.0, false),
@@ -25,46 +27,57 @@ const WALKS: [([f32; 2], f32, bool); 8] = [
     ([507.0, 529.0], 24.0, false),
 ];
 
+/// 길가의 촛대. 양옆을 번갈아 선다.
+const STANDS: [[f32; 3]; 37] = [
+    [9.0, 0.0, -5.0], [24.0, 0.0, 5.0], [33.5, 0.0, -5.0], [43.0, 0.0, 5.0], [52.0, 0.0, -5.0], [62.0, 0.0, 5.0], [71.0, 0.0, -5.0], [84.5, 0.0, 5.0], [92.0, 0.0, -5.0],
+    [111.0, 0.0, -3.5], [115.5, 0.0, 3.5], [129.0, 2.0, -3.5], [133.5, 2.0, 3.5], [150.0, 0.0, -5.0], [176.0, 0.0, 5.0], [176.0, 0.0, -5.0],
+    [187.0, 12.0, -5.0], [196.0, 12.0, 5.0], [205.0, 12.0, -5.0], [216.0, 12.0, 5.7], [218.0, 12.0, -5.7], [234.0, 12.0, 5.7], [236.0, 12.0, -5.7], [251.0, 12.0, 5.7], [271.5, 12.0, -5.7],
+    [303.0, 12.0, -5.2], [317.0, 12.0, 5.2], [329.0, 12.0, -5.2],
+    [386.0, 24.0, -5.0], [393.0, 24.0, -5.0], [406.0, 24.0, -5.0], [424.0, 24.0, -5.0], [454.0, 24.0, -5.0], [468.0, 24.0, -5.0], [486.0, 24.0, -5.0], [500.0, 24.0, -5.0], [514.0, 24.0, -5.0],
+];
+
 /// `at`은 방의 서쪽 끝 x다.
 pub fn decor(out: &mut Vec<Instance>, _: &Level, at: f32) {
     let v = |x: f32, y: f32, z: f32| Vec3::new(at + x, y, z);
-    for (n, ([west, east], y, side)) in WALKS.into_iter().enumerate() {
-        for z in [-5.75, 5.75].into_iter().take(if side { 1 } else { 2 }) {
-            // 낮은 뜰로 내려가는 곳은 트여 있다.
-            if n == 0 && z > 0.0 {
-                for [from, to] in [[0.0, 24.0], [34.0, 78.0], [84.0, 94.0]] {
-                    gothic::row(out, Crenel, v(from, y - 0.1, z), v(to, y - 0.1, z), Quat::IDENTITY, WARM);
-                }
-                continue;
-            }
-            gothic::row(out, Crenel, v(west, y - 0.1, z), v(east, y - 0.1, z), Quat::IDENTITY, WARM);
+    super::meadow::stands(out, at, &STANDS);
+    let mut rig = Rig { material: BRICK, ..Rig::new(out, Vec3::X * at, Quat::IDENTITY) };
+    let mut curb = |[west, east]: [f32; 2], y: f32, z: f32| {
+        let count = ((east - west) / 2.0).round();
+        for n in 0..count as u32 {
+            let x = west + (n as f32 + 0.5) * (east - west) / count;
+            piece(&mut rig, Kerb, Vec3::new(x, y + 0.2, z), Quat::IDENTITY, Vec3::new((east - west) / count / 1.984, 3.6, 1.15), hex(THEME.trim));
         }
-        for i in 0..=((east - west) / 16.0) as u32 {
-            flag(out, v(west + 1.9 + i as f32 * 16.0, y, -6.3), 4.6, THEME.cloths[(n + i as usize) % 5]);
+    };
+    for (n, (walk, y, side)) in WALKS.into_iter().enumerate() {
+        curb(walk, y, -5.75);
+        // 낮은 뜰로 내려가는 곳은 트여 있다.
+        if n == 0 {
+            [[0.0, 24.0], [34.0, 78.0], [84.0, 94.0]].into_iter().for_each(|w| curb(w, y, 5.75));
+        } else if !side {
+            curb(walk, y, 5.75);
         }
     }
-    // 옛 성벽의 부러진 성가퀴와, 멀리서도 보이는 큰 탑
-    for (n, [west, east, top]) in OLD.into_iter().enumerate() {
-        gothic::row(out, Crenel, v(west + (n % 2) as f32 * 3.0, top - 0.1, OLD_DEEP[0] + 0.3), v(east - (n % 3) as f32 * 2.0, top - 0.1, OLD_DEEP[0] + 0.3), Quat::IDENTITY, WARM);
-        if n % 3 == 1 {
-            flag(out, v((west + east) / 2.0, top, OLD_DEEP[0] + 0.8), 3.6, THEME.cloths[n % 5]);
+    // 가로막은 벽은 방의 끝에서 멎는다. 그 뒤로 물러선 껍데기까지 이어 틈을 막는다.
+    rig.material = THEME.wall.0;
+    for (x, low, high, thick) in [(173.5, -6.0, 16.0, 1.0), (228.0, 0.0, 17.0, 0.8), (248.0, 0.0, 17.0, 0.8), (266.0, 0.0, 17.0, 0.8), (362.4, 0.0, 18.0, 0.8), (390.4, 24.0, 32.0, 0.8)] {
+        for z in [-16.55, 16.55] {
+            rig.part(Box, [x, (low + high) / 2.0, z], [thick, high - low, 1.1], THEME.wall.1);
         }
     }
     let [west, east, top] = YARD;
     turf(&mut Rig::new(out, Vec3::X * at, Quat::IDENTITY), Vec3::new((west + east - 5.0) / 2.0, top, 10.5), (east - 5.0 - west) / 2.0, 4.5);
     let [low, high] = KEEP;
     let middle = (low + high) / 2.0;
-    gothic::roof(out, v(middle.x, high.y, middle.z), high.x - low.x + 3.0, 15.0, 0x54708f);
     for (x, z, turn) in [(low.x - 0.05, middle.z, -FRAC_PI_2), (middle.x, high.z + 0.05, 0.0)] {
         for y in [30.0, 38.0] {
-            gothic::window(out, v(x, y, z), Quat::from_rotation_y(turn), [2.2, 5.0], WARM, Some(hex(0xffd98a)));
+            gothic::window(out, v(x, y, z), Quat::from_rotation_y(turn), [2.2, 5.0], WARM, Some(hex(gothic::style(Place::Garden).panes[0])));
         }
     }
     // 서쪽에서 보이는 벽에 드리운 천. 달리는 사람을 마주 본다.
     let west = Quat::from_rotation_y(-FRAC_PI_2);
     for (x, y, z, cloth) in [
-        (172.9, 13.8, -5.0, 1), (172.9, 13.8, 5.0, 1), (178.5, 9.0, -3.4, 1), (178.5, 9.0, 3.4, 1), (227.5, 13.8, -7.0, 0), (227.5, 13.8, 7.0, 3), (247.5, 13.8, -7.0, 4), (247.5, 13.8, 7.0, 2),
-        (265.5, 13.8, -7.0, 1), (265.5, 13.8, 7.0, 1), (361.9, 14.4, -4.4, 0), (361.9, 14.4, 4.4, 0), (389.9, 29.6, -6.8, 2), (389.9, 29.6, 6.8, 2),
+        (172.9, 13.8, -5.0, 2), (172.9, 13.8, 5.0, 2), (178.5, 9.0, -3.4, 2), (178.5, 9.0, 3.4, 2), (227.5, 13.8, -7.0, 0), (227.5, 13.8, 7.0, 3), (247.5, 13.8, -7.0, 4), (247.5, 13.8, 7.0, 2),
+        (265.5, 13.8, -7.0, 0), (265.5, 13.8, 7.0, 0), (361.9, 14.4, -4.4, 0), (361.9, 14.4, 4.4, 0), (389.9, 29.6, -6.8, 2), (389.9, 29.6, 6.8, 2),
     ] {
         drape(out, v(x, y, z), west, THEME.cloths[cloth]);
     }
@@ -93,14 +106,10 @@ pub fn decor(out: &mut Vec<Instance>, _: &Level, at: f32) {
             rig.turned(Crag, spot, Quat::from_rotation_y(i as f32), Vec3::splat(0.6 + random(seed + 9) * 1.1), Vec3::ONE);
         }
     }
-    // 무대의 문 둘레
-    for z in [-3.4, 3.4] {
-        prop(out, Pinwheel, v(527.4, 27.0, z), west, 1.6);
-        let mut rig = Rig { material: GRASS, ..Rig::new(out, v(527.4, 24.0, z), Quat::IDENTITY) };
-        for i in 0..6 {
-            let far = z.signum() * (i as f32 * 0.5 - 1.0);
-            rig.part(Bower, [-0.2, 0.2, far], [0.5, 0.45, 0.5], LEAVES[i % 3]);
-            rig.turned(Flower, Vec3::new(-0.7, 0.6, far), west, Vec3::splat(0.4), hex(PETALS[i % 3]));
-        }
+    // 무대의 문을 지키는 석상과 촛불
+    rig.material = BRICK;
+    for z in [-4.6, 4.6] {
+        rig.turned(HoodedStatue, Vec3::new(528.4, 24.0, z), west, Vec3::splat(1.3), hex(THEME.trim));
     }
+    super::meadow::stands(out, at, &[[527.6, 24.0, -2.9], [527.6, 24.0, 2.9]]);
 }

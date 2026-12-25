@@ -1,22 +1,21 @@
-//! 긴 풀밭의 울타리 말뚝과 풍차, 벼랑의 바위.
+//! 무너진 신자석: 골짜기의 물레바퀴와 수로, 부러진 기둥, 벼랑의 바위, 길가의 촛대.
 
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 use glam::{Quat, Vec3};
 use sim::World;
+use sim::castle::Place;
 use sim::garden::meadow::{CROWN, CROWNS, HILLS, POOL, WATER};
 use sim::garden::wheel::{self, MIDDLE, REACH, VALLEY};
 use sim::level::{Level, Look};
 
-use super::{LEAVES, PETALS, THEME, turf};
+use super::{THEME, turf};
+use crate::dressing::gothic;
 use crate::models::{Rig, hex, random};
-use crate::render::{GRASS, Instance, PLAIN, STONE, TERRAIN, WOOD};
+use crate::render::{BRICK, Instance, STONE, WOOD};
 use crate::shapes::Shape::*;
 
 const WIDE: f32 = 345.0;
-/// 처음 풀밭과 나무 위 길은 북쪽으로 더 넓다. 언덕 숲은 그만큼 물러난다.
-const MEET: f32 = 206.0;
-const BACK: f32 = 22.0;
 
 pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
     let at = at + wheel::WIDE;
@@ -24,36 +23,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
     valley(out, at);
     aqueduct(out, at);
     let mut rig = Rig::new(out, Vec3::X * at, Quat::IDENTITY);
-    // 처음 풀밭의 꽃. 밟고 지나는 가운데는 성기다.
-    for i in 0..380 {
-        let (x, side) = (1.0 + random(i) * 97.0, random(i + 300));
-        let z = if i >= 260 { -33.0 + side * 21.0 } else if side < 0.4 { -11.6 + side * 7.0 } else if side < 0.75 { 2.2 + (side - 0.4) * 5.0 } else { 5.6 + (side - 0.75) * 24.0 };
-        rig.material = PLAIN;
-        rig.turned(Flower, Vec3::new(x, 0.25, z), Quat::from_rotation_y(random(i + 600) * 2.0 - 1.0) * Quat::from_rotation_x(-0.7), Vec3::splat(0.4 + random(i + 900) * 0.4), hex(PETALS[i as usize % 3]));
-    }
-    // 울타리 너머의 언덕 숲과 풍차
-    rig.material = TERRAIN;
-    for ends in [0.0, 100.0, 206.0, 264.0, 298.0, WIDE].windows(2) {
-        let (high, middle) = (ground(ends[0]) - 0.4, (ends[0] + ends[1]) / 2.0);
-        rig.part(Box, [middle, high - 3.0, -18.6 - back(middle)], [ends[1] - ends[0], 6.0, 12.0], 0x6c8a50);
-    }
-    for i in 0..58 {
-        let x = i as f32 * 6.0 + random(i + 1200) * 3.0;
-        let size = 5.0 + random(i + 1300) * 4.0;
-        let high = ground(x);
-        // 굴뚝은 북쪽에서 본다.
-        // 멀리 물러난 숲은 성기게 심어도 이어져 보인다.
-        if (244.0..276.0).contains(&x) || x < MEET && i % 3 > 0 {
-            continue;
-        }
-        rig.material = GRASS;
-        rig.turned(Bush, Vec3::new(x, high + size * 0.5, -17.0 - back(x) - random(i + 1400) * 5.0), Quat::from_rotation_y(i as f32), Vec3::splat(size), hex(LEAVES[i as usize % 3]) * 0.85);
-        rig.material = WOOD;
-        rig.part(Cylinder, [x, high - 2.0, -18.0 - back(x)], [0.9, 8.0, 0.9], 0x865a38);
-    }
-    for x in [70.0, 170.0, 280.0] {
-        mill(&mut rig, Vec3::new(x, ground(x), -20.0 - back(x)));
-    }
+    stands(rig.out, at, &STANDS);
     // 내리막의 남쪽 쇠울타리. 꺾인 바닥을 따라간다.
     for b in level.blocks.iter().filter(|b| matches!(b.look, Look::Floor | Look::Slope) && b.center.z > 5.0 && (at..at + WIDE).contains(&b.center.x)) {
         let mut rig = Rig::new(rig.out, b.center, b.rot);
@@ -83,25 +53,25 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
     }
 }
 
-fn back(x: f32) -> f32 {
-    if x < MEET { BACK } else { 0.0 }
-}
-
-/// 북쪽 언덕의 풀과, 이랑 위로 놓인 나무들.
+/// 북쪽의 무너진 천장 조각들과, 가시 위로 남은 부러진 기둥들.
 fn north(out: &mut Vec<Instance>, at: f32) {
     let mut rig = Rig::new(out, Vec3::X * at, Quat::IDENTITY);
     for [west, east, north, south, top] in HILLS {
         turf(&mut rig, Vec3::new((west + east) / 2.0, top, (north + south) / 2.0), (east - west) / 2.0, (south - north) / 2.0);
     }
-    for (n, [x, y, z]) in CROWNS.into_iter().enumerate() {
+    for [x, y, z] in CROWNS {
         turf(&mut rig, Vec3::new(x, y, z), CROWN / 2.0, CROWN / 2.0);
-        for i in 0..5 {
-            let turn = Quat::from_rotation_y(i as f32 * 1.257 + n as f32);
-            rig.material = GRASS;
-            rig.turned(Bush, Vec3::new(x, y - 2.0, z) + turn * Vec3::X * 2.1, turn, Vec3::new(4.6, 3.6, 4.6), hex(LEAVES[(i + n) % 3]) * 0.8);
+        rig.material = BRICK;
+        let (foot, top) = (-24.0, y - 0.2);
+        let count = ((top - foot) / 9.0_f32).ceil();
+        let tall = (top - foot) / count;
+        // 껍데기의 기둥은 앞에서만 보이므로 넷을 등지고 세우면 둥근 기둥 하나가 된다.
+        for turn in (0..4).map(|n| Quat::from_rotation_y(n as f32 * FRAC_PI_2)) {
+            for n in 0..count as u32 {
+                rig.turned(HallShaft, Vec3::new(x, foot + n as f32 * tall, z), turn, Vec3::new(2.2, tall / 3.0, 2.2), hex(THEME.wall.1));
+            }
+            rig.turned(HallCapital, Vec3::new(x, top, z), turn, Vec3::new(4.0, 2.6, 4.0), hex(THEME.trim));
         }
-        rig.material = WOOD;
-        rig.part(Cylinder, [x, y - 10.0, z], [1.7, 15.0, 1.7], 0x865a38);
     }
 }
 
@@ -154,9 +124,9 @@ pub fn scene(out: &mut Vec<Instance>, world: &World) {
         for n in 0..wheel::PLANKS * 2 {
             let turn = Quat::from_rotation_z(n as f32 * TAU / (wheel::PLANKS * 2) as f32);
             let long = REACH * TAU / (wheel::PLANKS * 2) as f32;
-            rig.turned(Box, turn * Vec3::Y * REACH, turn, Vec3::new(long * 1.03, RIM * 2.0, 0.5), hex([0x9a6638, 0x8a5a34][n % 2]));
+            rig.turned(Box, turn * Vec3::Y * REACH, turn, Vec3::new(long * 1.03, RIM * 2.0, 0.5), hex([0x6a5444, 0x5c4a3e][n % 2]));
             if n % 2 == 0 {
-                rig.turned(Box, turn * Quat::from_rotation_z(FRAC_PI_2) * Vec3::Y * REACH / 2.0, turn * Quat::from_rotation_z(FRAC_PI_2), Vec3::new(0.34, REACH, 0.26), hex(0xa8743f));
+                rig.turned(Box, turn * Quat::from_rotation_z(FRAC_PI_2) * Vec3::Y * REACH / 2.0, turn * Quat::from_rotation_z(FRAC_PI_2), Vec3::new(0.34, REACH, 0.26), hex(0x74604c));
             }
         }
         rig.material = STONE;
@@ -164,15 +134,20 @@ pub fn scene(out: &mut Vec<Instance>, world: &World) {
     }
 }
 
-/// 나가는 길의 바닥 높이. 울타리 너머의 언덕도 함께 높아진다.
-fn ground(x: f32) -> f32 {
-    [(100.0, 0.0), (206.0, 5.2), (264.0, 10.4), (298.0, 15.6)].into_iter().find(|s| x < s.0).map_or(20.8, |s| s.1)
-}
+/// 길가의 촛대: 길이의 자리, 바닥, 깊이. 나가는 길에서는 양옆을 번갈아, 내리막에서는 남쪽에 선다.
+const STANDS: [[f32; 3]; 48] = [
+    [-92.0, 0.0, -11.2], [-82.0, 0.0, -11.2], [-92.0, 0.0, 3.9],
+    [3.0, 0.0, 3.7], [11.0, 0.0, -11.2], [28.0, 0.0, 3.7], [42.0, 0.0, -11.2], [50.0, 0.0, 3.7], [60.0, 0.0, -11.2], [70.0, 0.0, 3.7], [79.0, 0.0, -11.2], [90.0, 0.0, 3.7], [97.0, 0.0, -11.2],
+    [54.0, 2.4, -29.0], [72.0, 4.8, -32.0], [98.0, 6.8, -26.0], [117.5, 5.2, -33.0],
+    [103.0, 5.2, -11.2], [117.0, 5.2, 3.7], [118.0, 5.2, -11.2], [139.0, 5.2, 3.7], [201.0, 5.2, -11.2], [203.0, 5.2, 3.7],
+    [212.0, 10.4, 3.7], [218.0, 10.4, -11.2], [246.8, 10.4, -11.2], [254.6, 10.4, 3.7],
+    [266.0, 15.6, 3.7], [275.0, 15.6, -11.2], [286.0, 15.6, -11.2], [292.0, 15.6, 3.7],
+    [299.5, 20.8, -11.2], [305.0, 20.8, 3.7], [321.0, 20.8, -11.2], [322.0, 20.8, 3.7], [337.0, 20.8, 3.7], [338.0, 20.8, -11.2],
+    [326.0, 20.8, 11.2], [302.0, 16.0, 11.2], [266.0, 14.0, 11.2], [249.0, 12.8, 11.2], [210.0, 8.2, 11.2], [190.5, 4.4, 11.2], [153.0, 2.6, 11.2], [118.0, 1.4, 11.2], [76.0, 0.0, 11.2], [56.0, 0.0, 11.2], [34.0, 0.0, 11.2],
+];
 
-fn mill(rig: &mut Rig, at: Vec3) {
-    rig.material = PLAIN;
-    rig.turned(MillTower, at, Quat::IDENTITY, Vec3::splat(8.0), Vec3::ONE);
-    for n in 0..4 {
-        rig.turned(Sail, at + Vec3::new(0.0, 11.0, 2.6), Quat::from_rotation_z(0.4 + n as f32 * FRAC_PI_2), Vec3::ONE, Vec3::ONE);
+pub(super) fn stands(out: &mut Vec<Instance>, at: f32, spots: &[[f32; 3]]) {
+    for &[x, y, z] in spots {
+        gothic::candelabrum(out, Vec3::new(at + x, y, z), Quat::IDENTITY, hex(gothic::style(Place::Garden).lamp));
     }
 }

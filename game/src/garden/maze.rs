@@ -1,16 +1,41 @@
-//! 산울타리 미로의 잎과 꽃, 길을 알리는 돌과 팻말.
+//! 지하 서고인 미로: 석관처럼 덮은 낮은 벽, 촛대와 책장과 석상, 길을 알리는 돌과 팻말.
 
 use glam::{Quat, Vec3};
+use sim::castle::Place;
 use sim::level::{Level, Look, SwitchKind};
-use std::f32::consts::{FRAC_PI_2, PI, TAU};
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
-use super::LEAVES;
-use crate::models::{Rig, guidepost, hex, random};
-use crate::render::{GRASS, Instance, PLAIN, STONE};
+use super::THEME;
+use super::meadow::stands;
+use crate::dressing::gothic;
+use crate::models::{Rig, guidepost, hex, prop, random};
+use crate::render::{BRICK, Instance, PLAIN, STONE};
 use crate::shapes::Shape::*;
 
-/// 남서, 북서, 북동, 남동 뜰과 달아나는 길의 꽃. 어느 뜰에 있는지 색으로 안다.
-const PETALS: [u32; 5] = [0xb04c66, 0x5c7cb4, 0xb88c34, 0x8462ac, 0xb8b0b4];
+/// 남서, 북서, 북동, 남동 뜰의 색돌. 등불 둘레와 들어서는 길목에 깔아, 어느 뜰인지 색으로 안다.
+const INLAYS: [(u32, [[f32; 2]; 2]); 4] = [
+    (0x8674b0, [[14.0, 27.0], [24.4, 21.0]]),
+    (0x6a90c4, [[24.0, -9.5], [9.5, -9.0]]),
+    (0xbc9a5c, [[50.5, -20.0], [40.8, -28.5]]),
+    (0x62a088, [[62.0, 30.0], [42.5, 8.6]]),
+];
+
+/// 뜰과 십자 길의 구석에 선 촛대. 위에서 볼 때 길을 따라 불빛이 이어진다.
+const STANDS: [[f32; 3]; 45] = [
+    [28.8, 0.0, 30.8], [35.2, 0.0, 21.0], [28.8, 0.0, 14.5], [35.2, 0.0, 7.0], [28.8, 0.0, -9.0], [35.2, 0.0, -15.0], [28.8, 0.0, -22.0], [35.2, 0.0, -23.5],
+    [4.0, 0.0, 3.4], [14.5, 0.0, 3.4], [26.0, 0.0, -3.3], [38.6, 0.0, 3.3], [46.0, 0.0, -3.3], [51.5, 0.0, 3.3], [60.0, 0.0, -3.3],
+    [0.8, 0.0, 31.0], [0.8, 0.0, 18.0], [10.0, 0.0, 31.0], [25.6, 0.0, 18.0], [18.5, 0.0, 31.0], [25.6, 0.0, 6.4], [10.3, 0.0, 15.2],
+    [0.8, 0.0, -6.4], [0.8, 0.0, -17.0], [11.6, 0.0, -8.0], [11.6, 0.0, -18.0], [14.4, 0.0, -14.0], [19.2, 0.0, -21.0], [25.7, 0.0, -31.0], [25.7, 0.0, -24.0], [25.7, 0.0, -13.2],
+    [38.4, 0.0, -6.4], [38.4, 0.0, -18.0], [45.0, 0.0, -31.2], [54.0, 0.0, -31.2], [63.1, 0.0, -31.2], [63.1, 0.0, -18.0], [46.0, 0.0, -23.2],
+    [53.0, 0.0, 6.4], [63.1, 0.0, 6.4], [38.4, 0.0, 23.0], [45.0, 0.0, 31.0], [54.0, 0.0, 31.0], [57.0, 0.0, 17.0], [44.5, 0.0, 17.0],
+];
+
+/// 책장과 석상 사이, 긴 통로의 낮은 벽 위에 선 촛대.
+const SHELVES: [[f32; 3]; 11] = [
+    [68.0, 2.2, -6.5], [78.0, 2.2, 6.5], [89.0, 2.2, -6.5], [99.0, 2.2, 6.5], [109.0, 2.2, -6.5], [119.0, 2.2, 6.5], [131.0, 2.2, -6.5], [139.0, 2.2, 6.5], [147.0, 2.2, -6.5], [158.5, 2.2, 6.5], [163.2, 2.2, -6.5],
+];
+/// 달아나는 사람을 내려다보는 석상. 끝이 가까울수록 촘촘하다.
+const MOURNERS: [f32; 10] = [72.0, 86.0, 104.0, 112.0, 128.0, 142.0, 150.0, 156.0, 161.0, 165.0];
 
 /// `at`은 방의 서쪽 끝 x다.
 pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
@@ -20,53 +45,66 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
         seed += 1;
         random(seed)
     };
-    let yard = |x: f32, z: f32| match (x < 32.0, z < 0.0) {
-        _ if x > 65.0 => 4,
-        (true, false) => 0,
-        (true, true) => 1,
-        (false, true) => 2,
-        (false, false) => 3,
-    };
+    let candle = hex(gothic::style(Place::Garden).lamp);
+    stands(out, at, &STANDS);
+    stands(out, at, &SHELVES);
+    // 낮은 벽은 줄지어 누운 석관이다. 옆면에는 벽감을 파고, 위에서 길이 읽히게 옅은 뚜껑을 덮는다.
     for b in level.blocks.iter().filter(|b| b.look == Look::Hedge && super::maze(b.center.x)) {
         let side = b.half.x < b.half.z;
         let (long, thick) = if side { (b.half.z, b.half.x) } else { (b.half.x, b.half.z) };
         let top = b.center.y + b.half.y;
         let turn = b.rot * Quat::from_rotation_y(if side { FRAC_PI_2 } else { 0.0 });
-        let mut rig = Rig::new(out, b.center.with_y(0.0), turn);
-        // 창턱처럼 높은 울타리는 쌓는다.
-        let (count, rows) = (long.round().max(1.0), (top / 3.0).ceil());
-        for n in 0..(count * rows) as u32 {
-            let (x, y) = ((n as f32 % count * 2.0 + 1.0 - count) * long / count, (n as f32 / count).floor() * top / rows);
-            let flip = Quat::from_rotation_y(if next() < 0.5 { PI } else { 0.0 });
-            rig.turned(HedgeRow, Vec3::new(x, y, 0.0), flip, Vec3::new((long + 0.03) / count, top / rows / 2.2, thick * 2.0 + 0.06), hex(LEAVES[(next() * 3.0) as usize % 3]));
-            // 어느 뜰인지 알리는 꽃
-            for face in [-1.0, 1.0] {
-                if next() < 0.75 && top > 1.0 {
-                    let at = Vec3::new(x + (next() - 0.5) * 1.6, y + 0.6 + next() * 1.3, face * (thick + 0.12));
-                    let turn = Quat::from_rotation_y(if face < 0.0 { PI } else { 0.0 }) * Quat::from_rotation_x(-0.4);
-                    rig.turned(Flower, at, turn, Vec3::splat(0.5), hex(PETALS[yard(b.center.x - west, b.center.z)]));
-                }
+        let foot = b.center.with_y(0.0);
+        let mut rig = Rig { material: BRICK, ..Rig::new(out, foot, turn) };
+        rig.part(Box, [0.0, top - 0.04, 0.0], [long * 2.0 + 0.16, 0.16, thick * 2.0 + 0.16], THEME.trim);
+        if top < 1.0 {
+            continue;
+        }
+        rig.material = STONE;
+        let (count, rows) = ((long / 2.0).floor() as u32, (top / 3.0).ceil());
+        for face in [-1.0, 1.0] {
+            let out = turn * Vec3::Z * face;
+            // 방의 바깥을 보는 면은 아무도 보지 못한다.
+            let p = foot + out * (thick + 0.5) - Vec3::X * west;
+            if !(0.0..170.0).contains(&p.x) || p.z.abs() > if p.x > 65.0 { 6.0 } else { 32.0 } {
+                continue;
+            }
+            for n in 0..count * rows as u32 {
+                let (n, row) = (n % count, (n / count) as f32);
+                let x = (n as f32 + 0.5 - count as f32 / 2.0) * long * 2.0 / count as f32;
+                rig.turned(Alcove, Vec3::new(x, row * top / rows + 0.05, face * thick), Quat::from_rotation_y(if face < 0.0 { PI } else { 0.0 }), Vec3::new(0.95, (top / rows - 0.2) / 2.7, 0.45), hex(THEME.wall.1));
             }
         }
-        // 양 끝을 막는 돌기둥. 울타리 속에 묻혀 있어 길을 좁히지 않는다.
-        if (top - 2.2).abs() < 0.01 && long > 2.0 {
-            rig.material = STONE;
+        if (top - 2.2).abs() > 0.01 {
+            continue;
+        }
+        // 양 끝을 막는 돌기둥. 벽 속에 묻혀 있어 길을 좁히지 않는다.
+        if long > 2.0 {
             for end in [-1.0, 1.0] {
                 rig.turned(GatePost, Vec3::X * end * (long - thick), Quat::IDENTITY, Vec3::new(thick * 2.0 + 0.14, 1.0, thick * 2.0 + 0.14), Vec3::ONE);
             }
         }
+        // 뚜껑 위의 촛불과 책. 북쪽에 선 사람을 가리지 않게 낮은 것만 놓는다.
+        if (foot.x - west) < 65.0 {
+            for n in 0..(long / 4.0) as u32 {
+                let spot = foot + turn * Vec3::X * ((n as f32 + 0.3 + next() * 0.4) * 8.0 - long) + Vec3::Y * (top + 0.04);
+                if level.switches.iter().any(|s| s.pos.distance(spot) < 3.0) || level.signs.iter().any(|s| (s.pos - spot).with_y(0.0).length() < 3.5) {
+                    continue;
+                }
+                candles(out, spot, Quat::from_rotation_y(next() * TAU), candle);
+            }
+        }
     }
 
-    // 잔디에 흩어 핀 꽃
-    let mut rig = Rig { material: GRASS, ..Rig::new(out, Vec3::X * at, Quat::IDENTITY) };
-    for n in 0..460 {
-        let (x, z) = if n < 320 { (1.0 + next() * 62.0, -31.0 + next() * 62.0) } else { (66.0 + next() * 102.0, (next() - 0.5) * 11.0) };
-        let floor = level.ground_below(Vec3::new(at + x, 6.0, z));
-        if floor.is_none_or(|g| (g.dist - 6.0).abs() > 0.1) {
-            continue;
+    let mut rig = Rig::new(out, Vec3::X * at, Quat::IDENTITY);
+    // 뜰마다 다른 색돌
+    rig.material = STONE;
+    for (color, spots) in INLAYS {
+        for [x, z] in spots {
+            for (size, turn, color) in [(3.0, 0.0, color), (2.1, FRAC_PI_4, THEME.trim), (1.4, 0.0, color)] {
+                rig.turned(Box, Vec3::new(x, 0.005 + (3.0 - size) * 0.008, z), Quat::from_rotation_y(turn), Vec3::new(size, 0.02, size), hex(color));
+            }
         }
-        let turn = Quat::from_rotation_y(next() * TAU) * Quat::from_rotation_x(-FRAC_PI_2 + 0.3);
-        rig.turned(Flower, Vec3::new(x, 0.12, z), turn, Vec3::splat(0.4 + next() * 0.3), hex(PETALS[yard(x, z)]));
     }
 
     // 십자 길에만 돌을 깔아 뜰과 구별한다.
@@ -92,13 +130,32 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
         rig.turned(Box, foot - Vec3::Y * 0.15, Quat::IDENTITY, Vec3::new(1.32, 0.3, 1.3), Vec3::ONE);
         rig.turned(Box, (foot - Vec3::Y * 0.3) * Vec3::new(1.0, 0.5, 1.0), Quat::IDENTITY, Vec3::new(0.4, foot.y - 0.3, 0.4), Vec3::ONE);
     }
-    // 달아나는 길의 큰 꽃. 끝이 가까울수록 촘촘하다.
-    let mut rig = Rig { material: PLAIN, ..Rig::new(out, Vec3::X * at, Quat::IDENTITY) };
-    for (n, x) in [72.0, 86.0, 104.0, 112.0, 128.0, 142.0, 150.0, 156.0, 161.0, 165.0].into_iter().enumerate() {
-        for side in [-1.0, 1.0] {
-            // 달려오는 쪽을 비스듬히 본다.
-            let turn = Quat::from_rotation_y(if side < 0.0 { -0.8 } else { 0.8 - PI });
-            rig.turned(Bloom, Vec3::new(x, 1.9, side * 5.5), turn, Vec3::splat(0.9), hex(PETALS[n % 4]));
+    // 달아나는 길의 양옆은 책장과 석상이다. 석상은 달려오는 쪽을 비스듬히 본다.
+    let mut rig = Rig::new(out, Vec3::X * at, Quat::IDENTITY);
+    for side in [-1.0, 1.0] {
+        let face = Quat::from_rotation_y(if side < 0.0 { 0.0 } else { PI });
+        for n in 0..26 {
+            let x = 67.0 + n as f32 * 4.0;
+            // 셋에 하나와, 석상이나 촛대가 선 자리는 비운다.
+            if n % 3 == 2 || MOURNERS.iter().any(|m| (m - x).abs() < 2.0) || SHELVES.iter().any(|s| s[2] * side > 0.0 && (s[0] - x).abs() < 1.8) {
+                continue;
+            }
+            rig.material = PLAIN;
+            rig.turned(Bookcase, Vec3::new(x, 2.24, side * 6.95), face, Vec3::new(1.05, 0.68, 0.8), Vec3::new(0.55, 0.60, 0.70));
         }
+        rig.material = BRICK;
+        for x in MOURNERS {
+            let turn = Quat::from_rotation_y(if side < 0.0 { -0.8 } else { 0.8 - PI });
+            rig.turned(HoodedStatue, Vec3::new(x, 2.24, side * 6.5), turn, Vec3::splat(0.95), hex(THEME.trim));
+        }
+    }
+}
+
+/// 돌 위에 녹아 붙은 초 무더기. 심지의 자리는 `assets/dressing/ruins.py`의 candles와 같다.
+fn candles(out: &mut Vec<Instance>, at: Vec3, turn: Quat, color: Vec3) {
+    const SIZE: f32 = 1.5;
+    prop(out, Candles, at, turn, SIZE);
+    for tip in [[-0.07, 0.34, -0.05], [0.09, 0.24, -0.03], [0.0, 0.16, 0.09]] {
+        gothic::flames(out, Cone, at + turn * Vec3::from(tip) * SIZE + Vec3::Y * 0.08, Quat::IDENTITY, Vec3::new(0.07, 0.17, 0.07), color);
     }
 }
