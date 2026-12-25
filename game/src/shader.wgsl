@@ -1157,7 +1157,7 @@ fn water(in: Varying, normal: vec3f, view: vec3f) -> vec3f {
 
 // 납줄로 이은 색유리. 조각마다 밝기가 다르고 위가 더 밝다.
 fn glazed(in: Varying) -> vec3f {
-    let q = vec2f(select(in.world.z, in.world.x, abs(in.side.z) > 0.5 || abs(in.side.y) > 0.5), in.world.y) * 1.25;
+    let q = vec2f(select(in.world.x, in.world.z, abs(in.normal.x) > 0.7), in.world.y) * 1.25;
     let p = vec2f(q.x + q.y * 0.62, q.x - q.y * 0.62);
     let cell = floor(p);
     let luck = random(vec3f(cell, 2.0));
