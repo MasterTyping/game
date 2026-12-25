@@ -657,7 +657,7 @@ pub fn goal(w: &World) -> &'static str {
             if on(LAND_C) || all(9.0) {
                 "돌고 뜬 바람길로 닫힌 문을 넘자"
             } else if on(LAND_B) || all(4.0) {
-                "바람 새는 구멍에 회오리를 세워 바람길을 띄우자"
+                "바람구멍에 회오리를 세워 바람길을 띄우자"
             } else if w.players.iter().flatten().any(|p| stands(60.0, 0.0)(&p)) {
                 "돌풍으로 바람개비를 돌려 바람길을 틀자"
             } else {
