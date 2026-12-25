@@ -150,7 +150,9 @@ fn only(out: &mut Vec<Instance>, level: &Level, room: Option<usize>) {
     let Some((floor, n)) = level.floor.as_ref().zip(room) else { return };
     let [west, east] = floor.span(n);
     // 긴 홀은 막힌 끝 너머의 벽까지 보인다.
-    let far = if floor.stage.hall && floor.stage.center.is_some_and(|c| floor.room(c) == n) { 20.0 } else { 1.5 };
+    // 둥근 방의 벽은 바닥의 끝보다 한참 밖에 있고, 방끼리는 42m 떨어져 있다.
+    let round = hall::of(level, room).is_some_and(|h| matches!(h.plan, hall::Plan::Round { .. }));
+    let far = if round { 30.0 } else if floor.stage.hall && floor.stage.center.is_some_and(|c| floor.room(c) == n) { 20.0 } else { 1.5 };
     out.retain(|i| i.material == SKY || (west - far..east + far).contains(&i.model.w_axis.x));
 }
 
@@ -1901,6 +1903,19 @@ fn player(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 둥근 방의 벽에 붙은 것은 남고, 다른 방의 것은 보이지 않는다.
+    #[test]
+    fn round_halls_keep_what_stands_at_their_walls() {
+        let kept = |place: Place, room: usize, past: f32| {
+            let level = Level::of(place);
+            let east = level.floor.as_ref().unwrap().span(room)[1];
+            let mut out = vec![instance(Box, Vec3::X * (east + past), Quat::IDENTITY, Vec3::ONE, Vec4::ONE, PLAIN)];
+            only(&mut out, &level, Some(room));
+            out.len() == 1
+        };
+        assert!(kept(Place::Throne, 1, 25.0) && !kept(Place::Throne, 1, 40.0) && !kept(Place::Clock, 1, 2.0));
+    }
 
     /// 바닥을 훑는 고리는 맞는 곳이면 어디서나 보이고, 땅이 없는 곳에는 그리지 않는다.
     #[test]
