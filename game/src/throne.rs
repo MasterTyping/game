@@ -1,4 +1,4 @@
-//! 무지개 옥좌의 장식과, 아리 공주의 공격을 미리 알리는 표시. 폭풍 위로 솟아 구름이 발밑에 깔린다.
+//! 무지개 옥좌의 장식과, 아리 공주의 공격을 미리 알리는 표시. 잠긴 성채의 회랑과 둥근 옥좌의 방이다.
 //!
 //! 공주의 몸은 여기서 그리지 않는다.
 
@@ -14,8 +14,8 @@ use crate::dressing::gothic;
 use crate::forms;
 use crate::fx;
 use crate::heart;
-use crate::models::{Rig, Theme, hex, random};
-use crate::render::{CRYSTAL, GLOW, Instance, STONE};
+use crate::models::{Rig, Theme, hex, prop, random};
+use crate::render::{BRICK, CRYSTAL, GLOW, Instance, PLAIN, STONE};
 use crate::rooms::dress;
 use crate::shapes::Shape::*;
 
@@ -33,16 +33,38 @@ pub const THEME: Theme = Theme {
 /// 아리의 머리색과 같은 일곱 빛깔. 빨강부터 보라까지다.
 pub const RAINBOW: [u32; 7] = [0xf57f8c, 0xfbab6c, 0xf7db78, 0x8ed89a, 0x7cc6f4, 0x8291ea, 0xc194ee];
 const GOLD: u32 = 0xf2b632;
-/// 왕관 지붕의 북쪽 하늘에 뜬 옥좌.
+/// 오래된 놋쇠와, 바닥에 까는 잿빛 보라 천.
+const BRASS: u32 = 0x8a6a34;
+const CLOTH: u32 = 0x4e4658;
+/// 왕관 지붕의 북쪽 발코니에 놓인 옥좌.
 const SEAT: Vec3 = Vec3::new(CENTER.x, ROOF + 2.0, CENTER.z - BOW - 24.0);
 
 pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     dress(out, level, &THEME);
     let [west, east] = SPANS[0];
     edges(out, [west, east]);
-    // 무대로 가는 문까지 일곱 빛깔로 짠 벨벳을 깔아 길을 보인다.
-    gothic::row(out, Runner, Vec3::new(west + 2.5, 0.045, 0.0), Vec3::new(east - 2.5, 0.045, 0.0), Quat::IDENTITY, 0xdcd4d4);
+    // 무대로 가는 문까지 천을 깔아 길을 보인다.
+    carpet(out, Vec3::new((west + east) / 2.0, 0.0, 0.0), [east - west - 5.0, 2.6]);
+    chairs(out);
     spire::decor(out);
+}
+
+/// 놋쇠 실로 가를 두른 천. x를 따라 깐다.
+fn carpet(out: &mut Vec<Instance>, at: Vec3, [long, wide]: [f32; 2]) {
+    let mut rig = Rig::new(out, at, Quat::IDENTITY);
+    rig.part(Box, [0.0, 0.02, 0.0], [long, 0.03, wide], CLOTH);
+    for (side, far, broad) in [-1.0, 1.0].into_iter().flat_map(|s| [(s, 0.17, 0.09), (s, 0.34, 0.03)]) {
+        rig.part(Box, [0.0, 0.025, side * (wide / 2.0 - far)], [long - far * 2.0, 0.03, broad], BRASS);
+        rig.part(Box, [side * (long / 2.0 - far), 0.025, 0.0], [broad, 0.03, wide - far * 2.0], BRASS);
+    }
+}
+
+/// 오지 않은 손님의 자리. 벽 밑에 가지런히 놓였고, 맞은편의 하나만 쓰러져 있다.
+fn chairs(out: &mut Vec<Instance>) {
+    for (n, x) in [8.6, 9.8, 11.0, 17.6, 18.8, 20.0, 27.0, 28.2].into_iter().enumerate() {
+        prop(out, HighChair, Vec3::new(x, 0.0, -6.35), Quat::from_rotation_y((random(n as u32 + 12_100) - 0.5) * 0.24), 1.05);
+    }
+    prop(out, HighChair, Vec3::new(21.0, 0.5, 6.3), Quat::from_rotation_z(1.45), 1.05);
 }
 
 /// 구름에서 솟아 구름으로 지는 무지개. `wide`는 한 빛깔의 폭이다.
@@ -58,21 +80,32 @@ pub fn rainbow(out: &mut Vec<Instance>, at: Vec3, inside: f32, wide: f32) {
     }
 }
 
-/// 양쪽 담의 난간과, 일곱 빛깔로 늘어선 보석.
+/// 양쪽 담의 난간.
 fn edges(out: &mut Vec<Instance>, [west, east]: [f32; 2]) {
     for z in [-7.5, 7.5] {
         gothic::row(out, Balustrade, Vec3::new(west, 0.8, z + 0.5), Vec3::new(east, 0.8, z + 0.5), Quat::IDENTITY, THEME.trim);
-        for i in 0..((east - west) / 3.0) as u32 {
-            heart::gem(out, Vec3::new(west + 1.5 + i as f32 * 3.0, 0.85, z), 1.0, THEME.trim, RAINBOW[i as usize % 7]);
-        }
     }
 }
 
-/// 무대 뒤에 떠 있는 옥좌. 등받이는 일곱 음을 내는 관이고, 곁에는 아무도 앉지 않은 의자가 놓여 있다.
+/// 무대 뒤의 발코니에 놓인 옥좌. 등받이는 일곱 음을 내는 관이고, 곁에는 아무도 앉지 않은 의자가 놓여 있다.
 fn seat(out: &mut Vec<Instance>, at: Vec3) {
     let mut rig = Rig::new(out, at, Quat::IDENTITY);
-    rig.turned(Isle, Vec3::ZERO, Quat::IDENTITY, Vec3::new(9.2, 4.6, 4.7), hex(THEME.trim));
-    rig.turned(HighSeat, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, hex(0xe8d8d0));
+    // 북쪽 단에 오른 화면이 이 밑에 서므로 받침은 모두 뒤쪽에 둔다.
+    rig.material = STONE;
+    for (y, back, size) in [(-0.6, -3.5, [20.0, 1.2, 16.0]), (-1.9, -7.0, [17.0, 1.4, 8.6]), (-3.1, -8.2, [15.0, 1.0, 6.2])] {
+        rig.part(Box, [0.0, y, back], size, THEME.wall.1);
+    }
+    rig.part(Box, [0.0, -0.12, 4.52], [20.2, 0.24, 0.24], THEME.trim);
+    for (x, turn) in [(-8.6, 0.35), (8.6, -0.35)] {
+        rig.material = BRICK;
+        rig.turned(HoodedStatue, Vec3::new(x, 0.0, -3.5), Quat::from_rotation_y(turn), Vec3::splat(2.2), hex(THEME.trim));
+        gothic::candelabrum(rig.out, at + Vec3::new(x, 0.0, 2.6), Quat::IDENTITY, hex(gothic::style(sim::castle::Place::Throne).lamp));
+    }
+    for x in [-6.0, 6.0] {
+        spire::pier(&mut rig, Vec3::new(x, -3.6, -10.0), 2.0, 4);
+    }
+    rig.material = PLAIN;
+    rig.turned(HighSeat, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, hex(0xc8bcc0));
     for (x, z, turn) in [(-7.0, 0.8, 0.5), (-5.0, 2.4, 0.25), (5.0, 2.4, -0.25), (7.0, 0.8, -0.5)] {
         rig.turned(HighChair, Vec3::new(x, 0.0, z), Quat::from_rotation_y(turn), Vec3::splat(1.15), Vec3::ONE);
     }
