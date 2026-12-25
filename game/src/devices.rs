@@ -96,6 +96,8 @@ pub fn gate(rig: &mut Rig, half: Vec3, color: Vec3) {
     }
     // 높은 문을 통째로 칠하면 플라스틱 판으로 보인다. 어두운 유리에 층마다 한 줄만 칠하고 문장을 단다.
     let tall = half.y > 3.0;
+    // 큰 문은 화면을 채우므로 색은 알아보되 짙은 칠보로 가라앉힌다.
+    let color = if tall { color * 0.4 } else { color };
     rig.lucent(Box, Vec3::ZERO, Quat::IDENTITY, half * 2.0 - Vec3::splat(0.16), color * if tall { 0.1 } else { 0.4 });
     for (n, &(turn, far, area)) in walls[..5].iter().enumerate() {
         if area[0].min(area[1]) < 1.4 {
