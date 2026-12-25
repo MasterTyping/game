@@ -416,8 +416,7 @@ fn lesson(skill: Skill, i: usize, b: &Buttons) -> String {
         (Skill::Wind | Skill::Water | Skill::Earth | Skill::Fire, _) => {
             let element = ELEMENTS.into_iter().find(|e| e.skill() == skill).unwrap_or_default();
             let spell = Spell::of(element, i);
-            let next = if element == ELEMENTS[0] { String::new() } else { format!("   원소 바꾸기 {}", b.next) };
-            format!("{}  {}   {}{next}", spell.name(), b.spell, spell.about())
+            format!("{}  {}   {}", spell.name(), b.spell, spell.about())
         }
     }
 }

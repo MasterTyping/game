@@ -1128,10 +1128,13 @@ fn signs(out: &mut Vec<Instance>, world: &World, devices: [Option<Device>; 2], p
         // 미로처럼 위에서 내려다보면 판을 눕혀야 글자가 읽힌다.
         let camera = &world.cameras[sign.player];
         let dive = (camera.eye() - camera.target()).normalize().y;
-        let lean = Quat::from_axis_angle(sign.across, -dive.asin() * ((dive - 0.6) / 0.2).clamp(0.0, 1.0));
+        let above = ((dive - 0.6) / 0.2).clamp(0.0, 1.0);
+        let lean = Quat::from_axis_angle(sign.across, -dive.asin() * above);
+        // 눕힌 판은 눈에 가까워 위쪽 정보를 덮으므로 줄인다.
+        let size = 1.0 - 0.45 * above;
         for part in &mut out[first..] {
             part.form = BOARD;
-            part.model = around(Vec3::new(1.0, open, 1.0), lean) * part.model;
+            part.model = around(Vec3::new(size, open * size, size), lean) * part.model;
         }
     }
 }
