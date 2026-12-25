@@ -17,9 +17,11 @@ const MEDAL: f32 = 72.0;
 /// 고리의 가운데에서 이름표까지.
 const LABEL: f32 = 146.0;
 const LABEL_HEIGHT: f32 = 66.0;
-/// 위에는 상태판과 지도, 아래에는 보스의 체력 막대가 있다.
+/// 위에는 상태판과 지도가 있다.
 const TOP: f32 = 146.0;
+/// 화면의 아래쪽과, 보스의 이름과 막대가 차지한 높이.
 const BOTTOM: f32 = 44.0;
+const BOSS: f32 = 88.0;
 const OPEN_TICKS: f32 = 10.0;
 const CLOSE_TICKS: f32 = 10.0;
 
@@ -33,10 +35,11 @@ pub fn draw(ui: &mut Ui, world: &World, i: usize, body: Vec2, view: (Vec2, Vec2)
     let open = 1.0 - (1.0 - ((p.ring_age as f32 + t) / OPEN_TICKS).min(1.0)).powi(3);
     let (from, to) = (view.0, view.0 + view.1);
     let side = (REACH.x + MEDAL * 0.5) * k;
+    let bottom = if world.level.floor.as_ref().is_some_and(|f| f.fighting().is_some()) { BOSS } else { BOTTOM };
     // 화면 끝에서는 고리만 안쪽으로 물러난다. 아주 작은 창에서는 자리가 모자라 `clamp`를 쓸 수 없다.
     let middle = Vec2::new(
         body.x.min(to.x - side).max(from.x + side),
-        body.y.min(to.y - (LABEL + LABEL_HEIGHT + BOTTOM) * k).max(from.y + (TOP + REACH.y + MEDAL * 0.4) * k),
+        body.y.min(to.y - (LABEL + LABEL_HEIGHT + bottom) * k).max(from.y + (TOP + REACH.y + MEDAL * 0.4) * k),
     );
     // 각도 0이 맨 앞이고 다음 것은 오른쪽에 있다. 열릴 때는 감기며 퍼진다.
     let place = |angle: f32| {
@@ -61,10 +64,9 @@ pub fn draw(ui: &mut Ui, world: &World, i: usize, body: Vec2, view: (Vec2, Vec2)
         let tint = Vec4::new(bright, bright, bright, alpha);
         let element = WEAPONS[w].bubble.element;
         if element.is_some() || w == chosen {
-            for (wide, light) in [(1.5, 0.12), (1.3, 0.2), (1.12, 0.35)] {
-                let wide = size * (wide + if w == chosen { 0.12 * beat } else { 0.0 });
-                ui.rect(at - wide / 2.0, Vec2::splat(wide), rgba(forms::color(element), alpha * light * near.max(0.4)), wide / 2.0);
-            }
+            let light = if w == chosen { 0.42 } else { 0.22 } * near.max(0.4);
+            let wide = size * (1.12 + if w == chosen { 0.05 * beat } else { 0.0 });
+            ui.rect(at - wide / 2.0, Vec2::splat(wide), rgba(forms::color(element), alpha * light), wide / 2.0);
         }
         ui.medal(at, size, k, tint);
         if element.is_some() {

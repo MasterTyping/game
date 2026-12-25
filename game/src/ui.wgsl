@@ -225,7 +225,7 @@ fn frame(in: Varying) -> vec4f {
         case SLAB {
             let far = notched(p, half, 9.0);
             let stud = diamond(abs(p) - half + 7.0, 3.6);
-            cover = saturate(0.5 - far * unit) * 0.95;
+            cover = saturate(0.5 - far * unit) * 0.985;
             color = stone(p, half) * mix(1.0, 0.42, smoothstep(-22.0, 0.0, far));
             color = mix(color, vec3f(0.01), ruled(far, -2.6, 1.6, unit));
             color = mix(color, gold, ruled(far, -1.0, 1.7, unit));
@@ -264,9 +264,9 @@ fn frame(in: Varying) -> vec4f {
         }
         case BAND {
             let side = abs(p.x) / half.x;
-            let shown = 1.0 - smoothstep(0.35, 1.0, side);
+            let shown = 1.0 - smoothstep(0.5, 1.0, side);
             let high = abs(p.y) - half.y;
-            cover = saturate(0.5 - high * unit) * shown * 0.86;
+            cover = saturate(0.5 - high * unit) * shown * 0.95;
             color = mix(vec3f(0.022, 0.018, 0.026), vec3f(0.085, 0.06, 0.066), blot(p / vec2f(60.0, 9.0) + 50.0));
             let line = max(ruled(high, -3.6, 1.2, unit), saturate(0.5 - diamond(vec2f(p.x, high + 3.6), 3.6) * unit)) * shown;
             color = mix(color, gold, line);
@@ -279,7 +279,7 @@ fn frame(in: Varying) -> vec4f {
             let edge = p.x + half.x - half.x * 2.0 * in.parts.x;
             let round = sqrt(saturate(1.0 - pow(abs(p.y / half.y), 2.0)));
             let flow = blot(vec2f(p.x / 9.0, p.y / 2.5) + 80.0);
-            var full = in.color.rgb * (0.42 + 0.5 * round + 0.28 * flow) + 0.22 * smoothstep(0.55, 0.0, abs(p.y / half.y + 0.45));
+            var full = in.color.rgb * (0.42 + 0.5 * round + 0.28 * flow) + 0.22 * (1.0 - smoothstep(0.0, 0.55, abs(p.y / half.y + 0.45)));
             full += in.color.rgb * 0.7 * smoothstep(-7.0, 0.0, edge);
             color = mix(vec3f(0.035, 0.03, 0.038) * (0.6 + 0.9 * (p.y / half.y * 0.5 + 0.5)), full, saturate(0.5 - edge * unit) * step(0.0001, in.parts.x));
             color = mix(color, vec3f(0.01), ruled(far, -2.0, 1.2, unit));
@@ -322,10 +322,10 @@ fn frame(in: Varying) -> vec4f {
             cover = saturate(0.5 - far * unit) * 0.96;
         }
         case HAZE {
-            let rim = saturate((half - abs(p)) / min(half, vec2f(56.0, 26.0)));
+            let rim = saturate((half - abs(p)) / min(half, vec2f(120.0, 34.0)));
             let soft = rim * rim * (3.0 - 2.0 * rim);
             color = vec3f(0.02, 0.015, 0.024);
-            cover = 0.66 * soft.x * soft.y;
+            cover = 0.8 * soft.x * soft.y;
         }
         default {
             // 가장자리로 갈수록 짙은 어둠
@@ -348,7 +348,10 @@ fn pin(in: Varying) -> vec4f {
     let r = in.radius;
     let lean = vec2f(1.0 / tip, sqrt(1.0 - 1.0 / (tip * tip)));
     let far = min(length(p) - r, max(dot(p - vec2f(r * tip, 0.0), lean), r / tip - p.x));
-    let fill = mix(in.border, in.color, saturate(0.5 - far - r * 0.13));
+    // 검은 테, 금테, 사람의 색을 차례로 두른다.
+    var fill = mix(in.border, in.color, saturate(0.5 - far - r * 0.24));
+    fill = mix(vec4f(0.52, 0.31, 0.09, 1.0), fill, max(saturate(0.5 - far - r * 0.14), smoothstep(r * 1.02, r * 1.2, p.x)));
+    fill = mix(vec4f(0.003, 0.002, 0.004, 1.0), fill, saturate(0.5 - far - 1.3));
     let alpha = fill.a * saturate(0.5 - far);
     return vec4f(fill.rgb * alpha, alpha);
 }

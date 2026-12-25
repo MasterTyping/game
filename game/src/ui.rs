@@ -14,7 +14,7 @@ use sim::camera::Pose;
 use crate::render::{Rect, view_proj};
 
 /// 글자 텍스처의 한 변(픽셀).
-pub const ATLAS_SIZE: u32 = 2048;
+pub const ATLAS_SIZE: u32 = 4096;
 /// 글자를 미리 그려 두는 크기. 조금 큰 것을 줄여 써야 또렷하다.
 const BASES: [f32; 6] = [16.0, 24.0, 32.0, 48.0, 64.0, 96.0];
 /// `wrapped`의 줄 간격. 글자 크기에 곱한다.
@@ -131,6 +131,8 @@ pub enum Icon {
     Sound,
     Screen,
     Exit,
+    Horn,
+    Eye,
 }
 
 pub struct Ui {
@@ -219,12 +221,12 @@ impl Ui {
     pub fn key(&mut self, name: &str, at: Vec2, size: f32, shown: f32) -> f32 {
         let wide = self.key_width(name, size);
         self.frame(Style::Key, at - Vec2::Y * size * 0.22, Vec2::new(wide, size * 1.62), size / 18.0, Vec4::ONE.with_w(shown));
-        self.text(name, at + Vec2::new(wide / 2.0, size * 0.03), size * 0.88, Vec4::new(0.95, 0.89, 0.76, shown), Align::Center);
+        self.text(name, at + Vec2::new(wide / 2.0, 0.0), size, Vec4::new(0.95, 0.89, 0.76, shown), Align::Center);
         wide
     }
 
     pub fn key_width(&self, name: &str, size: f32) -> f32 {
-        (self.width(name, size * 0.88) + size * 0.8).max(size * 1.62)
+        (self.width(name, size) + size * 0.8).max(size * 1.62)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -415,7 +417,7 @@ impl Atlas {
     /// 글자 그림과 그 크기. 없으면 새로 그린다.
     // shortcut: 자리가 다 차면 비우지 않고 다른 크기를 늘려 쓴다, 흐린 글자가 보이면 오래된 것부터 지운다
     fn glyph(&mut self, c: char, level: usize) -> Option<(Cell, f32)> {
-        std::iter::once(level).chain(0..BASES.len()).find_map(|level| {
+        std::iter::once(level).chain((0..BASES.len()).rev()).find_map(|level| {
             let cell = match self.cells.get(&(c, level)) {
                 Some(&cell) => cell,
                 None => {
@@ -540,7 +542,7 @@ mod tests {
         let cell = sheet.width() / ICONS.x as u32;
         assert_eq!(sheet.height(), cell * ICONS.y as u32);
         let drawn = |n: u32| (0..cell * cell).any(|i| sheet.get_pixel(n % 8 * cell + i % cell, n / 8 * cell + i / cell)[3] > 200);
-        assert!((0..64).all(|n| drawn(n) == (n <= Icon::Exit as u32)));
+        assert!((0..64).all(|n| drawn(n) == (n <= Icon::Eye as u32)));
     }
 
     #[test]
@@ -564,8 +566,9 @@ mod tests {
                 assert_eq!(atlas.glyph(c, level).unwrap().1, BASES[level], "{c}");
             }
         }
-        // 자리가 모자라면 이미 있는 크기로 대신한다.
-        let stretched = syllables.iter().filter(|&&c| atlas.glyph(c, 4).unwrap().1 < BASES[4]).count();
+        // 4K의 대화에 쓰는 크기도 이야기에 나오는 글자(600자쯤)보다 넉넉히 담는다. 자리가 모자라면 이미 있는 크기로 대신한다.
+        let stretched = syllables.iter().filter(|&&c| atlas.glyph(c, 5).unwrap().1 < BASES[5]).count();
+        assert!(syllables.len() - stretched > 900, "{stretched}");
         assert!(stretched > 0);
         assert!(atlas.added.iter().all(|[x, y, w, h]| x + w <= ATLAS_SIZE && y + h <= ATLAS_SIZE));
     }

@@ -169,7 +169,7 @@ pub fn draw(ui: &mut Ui, menu: &Menu, settings: &Settings, saved: bool, sure: bo
     let size = Vec2::new(384.0, rows.len() as f32 * step + 66.0) * k;
     let top = if wide { ui.size.y - size.y - 74.0 * k } else { ui.size.y - size.y - 44.0 * k };
     let at = Vec2::new(middle - size.x / 2.0, top);
-    ui.frame(Style::Slab, at, size, 1.2 * k, Vec4::ONE.with_w(0.86));
+    ui.frame(Style::Slab, at, size, 1.2 * k, Vec4::ONE.with_w(0.95));
     for (n, &row) in rows.iter().enumerate() {
         let at = at + Vec2::new(16.0, 14.0 + n as f32 * step) * k;
         let (name, value, text) = about(row, settings, saved, sure);
@@ -186,7 +186,7 @@ pub fn draw(ui: &mut Ui, menu: &Menu, settings: &Settings, saved: bool, sure: bo
         ui.text(&shown, at + Vec2::new(332.0, 7.0) * k, 20.0 * k, ink, Align::Right);
     }
     let help = [("Space", ""), ("Enter", ""), ("패드 A", "누르기"), ("Esc", ""), ("패드 B", "뒤로")];
-    prompts(ui, &help, Vec2::new(middle, ui.size.y - 32.0 * k), 14.0 * k, 400.0 * k, rgba(ASH, 1.0), Align::Center);
+    prompts(ui, &help, Vec2::new(middle, ui.size.y - 33.0 * k), 15.0 * k, 400.0 * k, rgba(ASH, 1.0), Align::Center);
 }
 
 #[cfg(test)]
