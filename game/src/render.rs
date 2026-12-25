@@ -923,7 +923,9 @@ fn faces(i: &Instance, eye: Vec3) -> bool {
         let front = (eye - at).dot(i.model.z_axis.truncate().normalize_or_zero());
         // 연출의 눈이 벽에 붙으면 바로 곁의 기둥이 화면을 막는다. 판은 그대로 두어 벽에 구멍이 나지 않는다.
         let beside = i.shape != Shape::HallSheet as u32 && front < 1.6 && (eye - at).with_y(0.0).length() < 4.0;
-        !SHELL.contains(&i.shape) || front > 0.0 && !beside
+        // 문을 등 뒤에서 보면 문틀은 비워지는데 빛의 막과 글자만 남아 사람을 가린다.
+        let door = i.material == HALL || i.shape == Shape::Runes as u32;
+        !(SHELL.contains(&i.shape) || door) || front > 0.0 && (door || !beside)
     }
 }
 
@@ -1441,6 +1443,8 @@ mod tests {
             assert!(!near(&i, ((Vec3::splat(-0.5), Vec3::splat(0.5)), false), Vec3::Y.extend(20.0), &gaps(Vec3::Y * 10.0, [Vec4::ZERO; 2])));
         }
         assert!(faces(&Instance { shape: Shape::Bookcase as u32, ..Instance::zeroed() }, Vec3::NEG_Z));
+        let runes = Instance { shape: Shape::Runes as u32, model: Mat4::IDENTITY, ..Instance::zeroed() };
+        assert_eq!([Vec3::Z, Vec3::NEG_Z].map(|eye| faces(&runes, eye)), [true, false], "문의 글자는 등 뒤에서 보이지 않는다");
     }
 
     /// 뒷면을 버려도 되는 것은 속이 닫힌 도형뿐이다.
