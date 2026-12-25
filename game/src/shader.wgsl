@@ -1240,7 +1240,8 @@ fn candles(at: vec3f, normal: vec3f, mirror: vec3f, gloss: f32) -> Candles {
         let light = glow.rgb * near * (1.0 - scene.misc.w + scene.misc.w * sin(scene.eye.w * 9.0 + glow.w));
         sum.lit += light * clamp((dot(normal, way) + 0.3) / 1.3, 0.0, 1.0);
         if (gloss > 0.2) {
-            sum.spark += light * pow(max(dot(mirror, way), 0.0), 90.0) * 6.0;
+            // 겨우 젖은 데서 뚝 끊기면 벽에 금가루가 앉은 듯하다.
+            sum.spark += light * pow(max(dot(mirror, way), 0.0), 90.0) * 6.0 * min((gloss - 0.2) * 12.0, 1.0);
         }
     }
     return sum;
@@ -2826,7 +2827,7 @@ fn paint(in: Varying, at: Slopes) -> vec4f {
     // 물은 돌의 잔결을 덮는다. 잔결을 따라 비추면 이웃한 점마다 창이 켜졌다 꺼져 소금을 뿌린 듯 보인다.
     // 벽의 젖은 발치에 맺히는 촛불도 같다.
     let damp = select(0.0, ground.gloss - 0.1, in.material == STONE || in.material == BRICK);
-    let calm = normalize(mix(normal, flat, 0.95 * min(max(wet, damp) * 5.0, 1.0)));
+    let calm = normalize(mix(normal, flat, 0.95 * min(max(wet, damp) * 10.0, 1.0)));
     let mirror = reflect(view, calm);
     var candle = Candles(vec3f(0.0), vec3f(0.0));
     if (in.material != GLOW && in.material != ENERGY && in.material != FLAME && in.material != BUBBLE) {
