@@ -112,7 +112,7 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots, place: Place) {
     if place == Place::Shop {
         return;
     }
-    forest(out, place);
+    forest(out);
     let old = Old::of(out);
     let sets: &[&[Piece]] = match place {
         Place::Hub => &[GUARD, SHRINE, STORE, GUARD, ARCHIVE, WRECK],
@@ -218,7 +218,7 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots, place: Place) {
 
 
 /// 지도가 각진 덤불을 얹어 만든 큰 나무를 그려 둔 나무로 바꾼다. 나란히 서면 가장 눈에 거슬리는 것이다.
-fn forest(out: &mut Vec<Instance>, place: Place) {
+fn forest(out: &mut Vec<Instance>) {
     let size = |i: &Instance| [0, 1, 2].map(|n| i.model.col(n).truncate().length());
     let crown = |i: &Instance, least: f32| i.shape == Bush as u32 && i.material == GRASS && size(i)[0] > least && size(i)[1] > size(i)[0] * 0.9;
     let mut crowns: Vec<Instance> = out.iter().filter(|i| crown(i, 2.3)).copied().collect();
@@ -236,9 +236,9 @@ fn forest(out: &mut Vec<Instance>, place: Place) {
         !trees.iter().any(|t| crown(i, 1.4) && t.0.distance(at) <= t.1 * 0.45 || trunk && (t.0.x - at.x).abs() < 0.01 && t.0.distance(at) < 9.0)
     });
     for (n, (at, wide, i)) in trees.into_iter().enumerate() {
-        // 뭉치의 가운데에서 땅까지는 숲과 안뜰이 다르다. 밑동을 조금 묻어 비탈에서도 뜨지 않는다.
-        let foot = at - Vec3::Y * wide * if place == Place::Hub { 1.35 } else { 0.56 };
-        let tall = if place == Place::Hub { 1.95 } else { 1.35 } * wide / 4.05;
+        // 밑동을 조금 묻어 비탈에서도 뜨지 않는다.
+        let foot = at - Vec3::Y * wide * 0.56;
+        let tall = 1.35 * wide / 4.05;
         let turn = Quat::from_rotation_y(random(n as u32 + 900) * TAU);
         let sun = 0.88 + random(n as u32 + 950) * 0.24;
         let form = if i.color.x > i.color.y { BLOSSOM } else { 0 };

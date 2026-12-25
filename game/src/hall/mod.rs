@@ -175,7 +175,7 @@ struct Tone {
 
 fn tone(place: Place) -> &'static Tone {
     match place {
-        Place::Hub | Place::Shop => &Tone { low: [0.050, 0.060, 0.095], high: [0.11, 0.15, 0.24], key: [0.70, 0.90, 1.30], mist: [0.045, 0.070, 0.115], density: 0.016, wet: 0.5 },
+        Place::Hub | Place::Shop => &Tone { low: [0.076, 0.085, 0.112], high: [0.190, 0.218, 0.285], key: [1.45, 1.80, 2.60], mist: [0.036, 0.050, 0.080], density: 0.008, wet: 0.5 },
         Place::Garden | Place::Rooms => &Tone { low: [0.050, 0.062, 0.062], high: [0.13, 0.17, 0.18], key: [0.85, 1.00, 1.05], mist: [0.050, 0.075, 0.078], density: 0.014, wet: 0.5 },
         Place::Clock => &Tone { low: [0.064, 0.071, 0.092], high: [0.145, 0.165, 0.215], key: [1.45, 1.80, 2.60], mist: [0.036, 0.050, 0.080], density: 0.009, wet: 0.35 },
         Place::Crystal => &Tone { low: [0.042, 0.068, 0.070], high: [0.10, 0.17, 0.18], key: [0.72, 1.08, 1.05], mist: [0.035, 0.085, 0.085], density: 0.018, wet: 0.9 },
