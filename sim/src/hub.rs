@@ -97,7 +97,7 @@ pub(crate) fn level() -> Level {
     // 성을 가운데 두고 돈다. 마당 끝에서는 성과 갈 길이 앞에 놓이고, 가운데에서는 문이 마주 보인다.
     let around = Shot { back: 14.0, up: 5.5, ahead: 2.0, aim: 3.0, lens: 60.0, ..FOLLOW };
     l.zone(v(-1.0, -5.0, back - 1.0), v(141.0, 62.0, SOUTH + 1.0), View::Chase { way: Way::Round { axis: v(70.0, 0.0, -45.0), turn: 0.0 }, shot: around });
-    l.floor_mut().reveals.push((0, View::fixed(v(44.0, 20.0, 84.0), v(66.0, 20.0, -10.0))));
+    l.floor_mut().reveals.push((0, View::fixed(v(30.0, 9.0, 24.0), v(72.0, 20.0, -14.0))));
 
     let door = |to, x, y, wall: f32| Door { to, pos: v(x, y, wall + 1.4), hidden: None };
     let floor = l.floor_mut();

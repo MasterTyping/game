@@ -591,8 +591,8 @@ pub fn clutter(scenery: &[Instance]) -> Vec<Block> {
 fn gateway(out: &mut Vec<Instance>, foot: Vec3, turn: Quat, angle: f32) -> Vec3 {
     let at = foot + Vec3::Y * 1.95;
     let mut rig = Rig::new(out, at, turn);
-    // 황토빛 돌과 붉은 널이 잿빛 성에서 장난감처럼 떠 보이지 않게 식힌다.
-    rig.turned(Portal, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::new(0.52, 0.68, 0.98));
+    // 문틀은 모형부터 잿빛이다. 붉은 널만 잿빛 성에서 장난감처럼 떠 보이지 않게 식힌다.
+    rig.turned(Portal, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
     for side in [-1.0, 1.0] {
         rig.turned(DoorLeaf, Vec3::new(side * 1.2, 0.0, 0.10), Quat::from_rotation_y(side * angle), Vec3::new(-side, 1.0, 1.0), Vec3::new(0.50, 0.58, 0.72));
     }

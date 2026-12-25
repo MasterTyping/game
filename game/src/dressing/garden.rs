@@ -1,4 +1,3 @@
-use std::collections::{HashMap, HashSet};
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 use glam::{Mat4, Quat, Vec3};
@@ -6,7 +5,7 @@ use sim::castle::Place;
 
 use super::{Bounds, Spot, Spots, alike};
 use crate::models::{Rig, hex, instance, random};
-use crate::render::{BLOSSOM, GLOW, GRASS, Instance, PLAIN, STONE, TERRAIN, WOOD};
+use crate::render::{BLOSSOM, GLOW, GRASS, Instance, PLAIN, STONE, WOOD};
 use crate::shapes::Shape::{self, *};
 
 /// 무리의 크기. 카메라가 멀어 실제 크기대로 두면 벽 밑의 가는 줄로만 보인다.
@@ -15,16 +14,6 @@ const BIG: f32 = 1.2;
 /// 함께 놓는 소품 하나: 모형, 벽을 따라 떨어진 거리, 벽에서 나온 거리, 크기, 모형의 높이.
 type Piece = (Shape, f32, f32, f32, f32);
 
-const GROVE: &[Piece] = &[
-    (OakTree, 0.0, 0.66, 1.0, 4.05),
-    (Boulder, 1.7, 0.6, 0.85, 0.85),
-    (Shrub, -1.35, 0.5, 1.15, 0.9),
-    (ToadstoolRing, -0.75, 0.95, 0.8, 0.55),
-    (FernClump, 0.95, 0.85, 0.85, 0.65),
-    (MossyLog, -2.9, 0.5, 0.9, 0.9),
-    (Wildflowers, 2.5, 0.8, 1.0, 0.5),
-    (FernClump, -2.2, 0.45, 1.1, 0.65),
-];
 const RUIN: &[Piece] = &[
     (BrokenColumn, 0.0, 0.5, 1.15, 1.85),
     (StoneLantern, 1.75, 0.5, 1.0, 2.05),
@@ -32,7 +21,7 @@ const RUIN: &[Piece] = &[
     (Shrub, 0.95, 0.35, 0.95, 0.9),
     (FernClump, -0.95, 0.8, 0.9, 0.65),
     (FernClump, 2.5, 0.55, 1.1, 0.65),
-    (Wildflowers, 1.15, 0.9, 1.0, 0.5),
+    (Candles, 1.15, 0.9, 1.0, 0.37),
     (Shrub, -2.7, 0.45, 1.1, 0.9),
     (BrokenColumn, -3.9, 0.5, 0.8, 1.85),
 ];
@@ -40,50 +29,28 @@ const SHED: &[Piece] = &[
     (Barrels, 0.0, 0.5, 1.1, 1.8),
     (ClayPots, 1.65, 0.6, 1.05, 0.95),
     (IronFence, -1.75, 0.25, 1.1, 1.2),
-    (Wildflowers, -1.2, 0.65, 1.1, 0.5),
-    (Wildflowers, -2.0, 0.6, 1.2, 0.5),
     (Shrub, 2.75, 0.45, 1.0, 0.9),
     (FernClump, 0.85, 0.35, 0.9, 0.65),
 ];
-const HARVEST: &[Piece] = &[
-    (HayCart, 0.0, 0.62, 1.0, 1.9),
-    (Barrels, -1.95, 0.5, 1.0, 1.8),
-    (ClayPots, 2.0, 0.6, 1.0, 0.95),
-    (Wildflowers, 1.3, 1.0, 1.0, 0.5),
-    (Shrub, -3.1, 0.45, 1.05, 0.9),
-    (Shrub, 3.0, 0.4, 0.9, 0.9),
-];
-const APIARY: &[Piece] = &[
-    (BeeHive, 0.0, 0.42, 1.15, 1.65),
-    (IronFence, 1.6, 0.25, 1.05, 1.2),
-    (Shrub, -1.0, 0.45, 1.1, 0.9),
-    (ClayPots, -2.1, 0.6, 0.9, 0.95),
-    (Wildflowers, 0.75, 0.75, 1.2, 0.5),
-    (Wildflowers, 1.45, 0.65, 1.1, 0.5),
-    (Wildflowers, 2.2, 0.7, 1.25, 0.5),
-    (Wildflowers, -0.6, 0.95, 1.0, 0.5),
-];
 const FALLEN: &[Piece] = &[
     (MossyLog, 0.0, 0.5, 1.1, 0.9),
-    (ToadstoolRing, 1.45, 0.65, 0.95, 0.55),
     (FernClump, -1.35, 0.5, 1.15, 0.65),
     (Boulder, 2.4, 0.5, 0.65, 0.85),
     (FernClump, 0.6, 0.35, 1.1, 0.65),
-    (Wildflowers, -0.7, 0.9, 1.0, 0.5),
 ];
 const STATUE: &[Piece] = &[
     (KnightBust, 0.0, 0.5, 1.0, 2.2),
     (Shrub, 1.1, 0.45, 1.0, 0.9),
     (Rubble, -0.9, 0.7, 0.9, 0.2),
     (FernClump, -1.3, 0.45, 1.0, 0.65),
-    (Wildflowers, 0.7, 0.9, 1.0, 0.5),
+    (Candles, 0.7, 0.9, 1.0, 0.37),
 ];
 const ARCH: &[Piece] = &[
     (BrokenArch, 0.0, 0.1, 1.0, 2.65),
     (FernClump, 0.5, 0.6, 1.0, 0.65),
     (Shrub, -1.9, 0.45, 1.1, 0.9),
     (Rubble, 1.6, 0.8, 1.0, 0.2),
-    (Wildflowers, -0.8, 0.8, 1.1, 0.5),
+    (Candles, -0.8, 0.8, 1.0, 0.37),
 ];
 const PILLAR: &[Piece] = &[
     (CrackedPillar, 0.0, 0.55, 0.9, 3.13),
@@ -93,7 +60,6 @@ const PILLAR: &[Piece] = &[
 ];
 const PLANTER: &[Piece] = &[
     (PlanterBox, 0.0, 0.4, 1.05, 1.05),
-    (Wildflowers, 1.3, 0.6, 1.1, 0.5),
     (Shrub, -1.6, 0.45, 0.9, 0.9),
     (IronFence, 2.4, 0.25, 1.0, 1.2),
 ];
@@ -102,10 +68,26 @@ const LANTERN: &[Piece] = &[
     (Shrub, 0.95, 0.45, 0.95, 0.9),
     (Boulder, -1.15, 0.5, 0.6, 0.85),
     (FernClump, 0.45, 0.85, 0.7, 0.65),
-    (Wildflowers, -0.5, 0.85, 1.0, 0.5),
 ];
 
+// 큰 홀의 무리. 높이는 GLB에서 잰 것이다.
+const GUARD: &[Piece] = &[(HoodedStatue, 0.0, 0.55, 1.05, 2.53), (Rubble, 1.1, 0.7, 0.8, 0.2)];
+const SHRINE: &[Piece] = &[(KnightBust, 0.0, 0.5, 1.0, 2.2), (Candles, 0.8, 0.5, 1.0, 0.37), (Candles, -0.75, 0.6, 0.8, 0.37), (Rubble, -1.3, 0.7, 0.9, 0.2)];
+const ARCHIVE: &[Piece] = &[(Bookcase, 0.0, 0.05, 0.85, 4.07), (BookStacks, 1.9, 0.5, 0.9, 1.3), (Candles, -1.6, 0.5, 1.0, 0.37)];
+const STORE: &[Piece] = &[(Barrels, 0.0, 0.5, 1.0, 1.8), (Sacks, 1.7, 0.6, 0.9, 1.4), (CrateStack, -1.9, 0.05, 0.9, 1.74)];
+const WRECK: &[Piece] = &[(FallenChandelier, 0.0, 0.95, 0.9, 0.84), (CrackedPillar, 1.8, 0.55, 0.85, 3.13), (Rubble, -1.2, 0.7, 1.0, 0.2)];
+
 fn put(out: &mut Vec<Instance>, shape: Shape, s: &Spot, at: Vec3, turn: Quat, size: f32) {
+    // Rubble 모형에는 붉은 벽돌이 섞여 있어 바닥과 같은 돌로 깨진 조각을 놓는다.
+    if shape == Rubble {
+        let mut rig = Rig { material: STONE, ..Rig::new(out, at, turn) };
+        for n in 0..6 {
+            let far = Quat::from_rotation_y(n as f32 * 1.1) * Vec3::X * (0.15 + s.roll(70 + n) * 0.45) * size;
+            let chip = (0.12 + s.roll(80 + n) * 0.2) * size;
+            rig.turned(Crag, far + Vec3::Y * chip * 0.15, Quat::from_rotation_y(n as f32), Vec3::new(chip * 1.3, chip * 0.9, chip), Vec3::splat(0.75));
+        }
+        return;
+    }
     // 같은 모형이 나란히 서도 볕에 바랜 정도가 다르다.
     let (sun, warm) = (0.90 + s.roll(shape as u32 + 11) * 0.2, (s.roll(shape as u32 + 12) - 0.5) * 0.10);
     // 가는 풀잎은 멀리서 하늘빛에 바래 허옇게 뜬다.
@@ -126,15 +108,16 @@ fn beside<'a>(feet: &'a [Spot], s: &Spot, along: f32) -> Option<&'a Spot> {
 }
 
 pub fn dress(out: &mut Vec<Instance>, spots: &Spots, place: Place) {
-    let shop = place == Place::Shop;
-    forest(out, place);
+    // 가게는 `garden::shop`이 손으로 다 놓는다.
+    if place == Place::Shop {
+        return;
+    }
+    forest(out);
     let old = Old::of(out);
-    // 안뜰과 상점은 손질한 곳이고, 새 방들은 버려진 곳이다.
     let sets: &[&[Piece]] = match place {
-        Place::Shop => &[SHED, HARVEST],
-        Place::Hub => &[APIARY, GROVE, SHED, LANTERN, PLANTER, HARVEST, STATUE],
-        Place::Rooms => &[GROVE, RUIN, STATUE, FALLEN, ARCH, LANTERN, PLANTER, PILLAR],
-        _ => &[GROVE, SHED, RUIN, APIARY, STATUE, HARVEST, FALLEN, ARCH, LANTERN, PLANTER, PILLAR],
+        Place::Hub => &[GUARD, SHRINE, STORE, GUARD, ARCHIVE, WRECK],
+        Place::Rooms => &[RUIN, STATUE, FALLEN, ARCH, LANTERN, PLANTER, PILLAR],
+        _ => &[SHED, RUIN, STATUE, FALLEN, ARCH, LANTERN, PLANTER, PILLAR],
     };
     // 아주 넓은 방에서는 같은 양을 더 넓게 편다. 그대로 두면 방 하나가 삼각형 예산을 넘는다.
     let vast = (spots.feet.len() as f32 / 185.0).max(1.0);
@@ -143,23 +126,23 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots, place: Place) {
     let mut taken: Vec<(Vec3, f32)> = vec![];
     for s in spots.feet.iter().filter(|s| s.high > 0.6) {
         // 무리와 무리 사이는 쉬어 간다.
-        let rest = if shop { 4.0 } else { (6.5 + s.roll(4) * 3.0) * vast };
+        let rest = (6.5 + s.roll(4) * 3.0) * vast;
         if centers.iter().any(|c| c.distance(s.at) < rest) || [-1.0, 1.0].iter().any(|&along| beside(&spots.feet, s, along).is_none()) {
             continue;
         }
         // 풍차 속처럼 널을 깐 곳에는 나무와 풀이 자라지 않는다.
-        let indoor = !shop && old.wooden(s.at + s.out * 1.2);
-        let sets = if indoor { &[SHED, HARVEST][..] } else { sets };
+        let indoor = old.wooden(s.at + s.out * 1.2);
+        let sets = if indoor { &[SHED][..] } else { sets };
         let first = centers.len();
-        // 나무의 잎은 양옆으로 2m 가까이 퍼진다. 그 위에 바람개비나 문이 있으면 다른 무리를 세운다.
-        let around = |far: i32| (-far..=far).filter_map(|k| beside(&spots.feet, s, k as f32)).map(|f| f.high).fold(f32::INFINITY, f32::min);
+        // 양옆 위에 바람개비나 문이 있으면 더 낮은 무리를 세운다.
+        let around = (-1..=1).filter_map(|k| beside(&spots.feet, s, k as f32)).map(|f| f.high).fold(f32::INFINITY, f32::min);
         let Some(set) = (0..sets.len()).map(|n| sets[(first + n) % sets.len()]).find(|set| {
-            set[0].4 * set[0].3 * BIG <= around(if set[0].0 == OakTree { 2 } else { 1 }) && !alike(out, set[0].0, s.at)
+            set[0].4 * set[0].3 * BIG <= around && !alike(out, set[0].0, s.at)
         }) else { continue };
         centers.push(s.at);
         let mirror = if s.roll(5) < 0.5 { -1.0 } else { 1.0 };
         for (n, &(shape, along, far, size, tall)) in set.iter().enumerate() {
-            if indoor && !matches!(shape, Barrels | ClayPots | HayCart) || alike(out, shape, s.at + s.out.cross(Vec3::Y) * along * mirror * BIG) {
+            if indoor && !matches!(shape, Barrels | ClayPots) || alike(out, shape, s.at + s.out.cross(Vec3::Y) * along * mirror * BIG) {
                 continue;
             }
             let along = along * mirror * BIG;
@@ -167,7 +150,7 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots, place: Place) {
             let size = size * BIG * if n == 0 { 1.0 } else { 0.9 + foot.roll(6) * 0.2 };
             let at = s.at + s.out.cross(Vec3::Y) * along + s.out * far * (0.5 + BIG / 2.0);
             let wide = match shape {
-                OakTree | HayCart | MossyLog | BrokenColumn | Barrels | IronFence | Boulder | ClayPots | KnightBust | BrokenArch | CrackedPillar | PlanterBox => 0.75,
+                HoodedStatue | Bookcase | FallenChandelier | CrateStack | Sacks | MossyLog | BrokenColumn | Barrels | IronFence | Boulder | ClayPots | KnightBust | BrokenArch | CrackedPillar | PlanterBox => 0.75,
                 _ => 0.35,
             } * size;
             if tall * size > foot.high || taken.iter().any(|(p, r)| p.distance(at) < r + wide) {
@@ -175,11 +158,16 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots, place: Place) {
             }
             // 바르게 선 것은 벽을 등지고, 풀과 돌은 아무 쪽이나 본다.
             let turn = match shape {
-                Shrub | FernClump | Wildflowers | ToadstoolRing => foot.spin(),
-                IronFence | HayCart | OakTree | BrokenArch | PlanterBox => s.turn() * Quat::from_rotation_y((foot.roll(7) - 0.5) * 0.12),
+                Shrub | FernClump => foot.spin(),
+                Bookcase => s.turn(),
+                IronFence | HoodedStatue | CrateStack | BrokenArch | PlanterBox => s.turn() * Quat::from_rotation_y((foot.roll(7) - 0.5) * 0.12),
                 _ => s.turn() * Quat::from_rotation_y((foot.roll(7) - 0.5) * 0.7),
             };
-            put(out, shape, foot, at, turn, size);
+            if shape == Candles {
+                super::heart::candles(out, at, foot);
+            } else {
+                put(out, shape, foot, at, turn, size);
+            }
             taken.push((at, wide * 0.8));
         }
     }
@@ -191,46 +179,38 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots, place: Place) {
         let thick = 0.5 + 0.5 * (along * 0.55 + s.at.y + s.out.x * 2.0).sin();
         let lush = thick / vast.sqrt();
         for n in 0..if thick > 0.35 * vast { 3 } else if vast > 2.4 { 1 } else { 2 } {
-            // 상점 바닥은 마루라서 화분만 놓는다.
             let (shape, tall, size) = match s.roll(20 + n) {
-                _ if shop && n > 0 => continue,
-                _ if shop => (ClayPots, 0.95, 0.9),
                 r if r < 0.15 * lush => (Shrub, 0.9, 1.1),
                 r if r < 0.36 * lush => (FernClump, 0.65, 1.0),
-                r if r < 0.36 * lush + 0.18 => (Wildflowers, 0.5, 1.2),
-                r if r < 0.62 => (GrassTuft, 0.52, 1.25),
+                r if r < 0.36 * lush + 0.14 => (GrassTuft, 0.52, 1.25),
                 _ => continue,
             };
+            // 큰 홀의 벽 밑에는 마른 풀만 드문드문 돋는다.
+            if place == Place::Hub && shape != GrassTuft {
+                continue;
+            }
             let size = (size * (0.75 + s.roll(30 + n) * 0.5)).min(s.high / tall);
-            let deep = if matches!(shape, Shrub | ClayPots) { 0.4 } else { 0.14 };
+            let deep = if shape == Shrub { 0.4 } else { 0.14 };
             let at = s.at + side * (s.roll(40 + n) - 0.5) + s.out * (deep + s.roll(50 + n) * 0.5);
-            let wide = if shape == ClayPots { 0.7 } else { 0.1 };
-            if shape == GrassTuft || taken.iter().all(|(p, r)| p.distance(at) > r + wide) {
+            if shape == GrassTuft || taken.iter().all(|(p, r)| p.distance(at) > r + 0.1) {
                 put(out, shape, s, at, Quat::from_rotation_y(s.roll(60 + n) * 6.3), size);
-                if shape == ClayPots {
-                    taken.push((at, wide));
-                }
             }
         }
     }
 
-    if !shop {
-        ring(out, &spots.stage);
-        ground(out, spots, &old);
-        edges(out, spots, &old);
-        trunks(out, &old);
-    }
-    walls(out, spots, vast);
+    ground(out, spots, &old, place);
+    edges(out, spots, &old);
+    trunks(out, &old);
+    walls(out, spots, vast, place);
 
-    // 단의 끝이 아주 길면 풀 띠에 맡기고 덩굴을 줄인다.
+    // 단의 끝이 아주 길면 덩굴을 줄인다. 큰 홀의 단은 끝이 또렷하게 비워 둔다.
     let long = (350.0 / spots.brinks.len() as f32).min(1.0).powi(2);
-    for s in &spots.brinks {
-        let size = 0.42 + s.roll(2) * 0.14;
+    for s in spots.brinks.iter().filter(|_| place != Place::Hub) {
         if s.luck < 0.34 * long / (vast * vast) {
-            vine(out, s, s.at + s.out * 0.02, size);
+            vine(out, s, s.at + s.out * 0.02, 0.42 + s.roll(2) * 0.14);
         }
-        if s.roll(3) < 0.55 / vast {
-            put(out, if s.roll(4) < 0.25 { Wildflowers } else { GrassTuft }, s, s.at - s.out * 0.18, s.spin(), 0.5 + s.roll(5) * 0.25);
+        if s.roll(3) < 0.2 / vast {
+            put(out, GrassTuft, s, s.at - s.out * 0.18, s.spin(), 0.5 + s.roll(5) * 0.25);
         }
     }
 
@@ -242,7 +222,7 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots, place: Place) {
 
 
 /// 지도가 각진 덤불을 얹어 만든 큰 나무를 그려 둔 나무로 바꾼다. 나란히 서면 가장 눈에 거슬리는 것이다.
-fn forest(out: &mut Vec<Instance>, place: Place) {
+fn forest(out: &mut Vec<Instance>) {
     let size = |i: &Instance| [0, 1, 2].map(|n| i.model.col(n).truncate().length());
     let crown = |i: &Instance, least: f32| i.shape == Bush as u32 && i.material == GRASS && size(i)[0] > least && size(i)[1] > size(i)[0] * 0.9;
     let mut crowns: Vec<Instance> = out.iter().filter(|i| crown(i, 2.3)).copied().collect();
@@ -260,9 +240,9 @@ fn forest(out: &mut Vec<Instance>, place: Place) {
         !trees.iter().any(|t| crown(i, 1.4) && t.0.distance(at) <= t.1 * 0.45 || trunk && (t.0.x - at.x).abs() < 0.01 && t.0.distance(at) < 9.0)
     });
     for (n, (at, wide, i)) in trees.into_iter().enumerate() {
-        // 뭉치의 가운데에서 땅까지는 숲과 안뜰이 다르다. 밑동을 조금 묻어 비탈에서도 뜨지 않는다.
-        let foot = at - Vec3::Y * wide * if place == Place::Hub { 1.35 } else { 0.56 };
-        let tall = if place == Place::Hub { 1.95 } else { 1.35 } * wide / 4.05;
+        // 밑동을 조금 묻어 비탈에서도 뜨지 않는다.
+        let foot = at - Vec3::Y * wide * 0.56;
+        let tall = 1.35 * wide / 4.05;
         let turn = Quat::from_rotation_y(random(n as u32 + 900) * TAU);
         let sun = 0.88 + random(n as u32 + 950) * 0.24;
         let form = if i.color.x > i.color.y { BLOSSOM } else { 0 };
@@ -274,8 +254,6 @@ fn forest(out: &mut Vec<Instance>, place: Place) {
 struct Old {
     /// 널을 깐 바닥과 나무줄기.
     wood: Vec<Bounds>,
-    /// 길에 깔린 디딤돌.
-    stones: Vec<Vec3>,
 }
 
 impl Old {
@@ -283,8 +261,7 @@ impl Old {
         let size = |i: &Instance| (0..3).map(|n| i.model.col(n).truncate().abs()).sum::<Vec3>();
         let upright = |i: &&Instance| i.model.y_axis.truncate().normalize_or_zero().y > 0.99;
         let wood = out.iter().filter(|i| i.material == WOOD).filter(upright).map(|i| Bounds::of(i.model.w_axis.truncate(), size(i) / 2.0));
-        let stones = out.iter().filter(|i| i.shape == Setts as u32);
-        Self { wood: wood.filter(|b| (b.high - b.low).with_y(9.0).min_element() > 0.9).collect(), stones: stones.map(|i| i.model.w_axis.truncate()).collect() }
+        Self { wood: wood.filter(|b| (b.high - b.low).with_y(9.0).min_element() > 0.9).collect() }
     }
 
     fn wooden(&self, p: Vec3) -> bool {
@@ -292,127 +269,38 @@ impl Old {
     }
 }
 
-/// 바닥의 빛깔. TERRAIN은 모두 같은 풀 그림을 세계 좌표로 입혀, 겹친 판끼리 이음매가 보이지 않는다.
-const DRY: u32 = 0x8a9858;
-const EARTH: u32 = 0x8a7452;
-const LUSH: u32 = 0x688c50;
-
-/// 바닥에 붙는 둥근 판. `rise`는 가장자리의 높이이고, 겹치는 층마다 달라야 깜박이지 않는다. 지도가 단에 덧씌운 잔디(0.02)보다 높다. 옆면이 없도록 아주 납작한 고깔을 쓴다.
-fn disc(out: &mut Vec<Instance>, at: Vec3, turn: Quat, [long, wide]: [f32; 2], rise: f32, color: u32) {
-    let mut rig = Rig { material: TERRAIN, ..Rig::new(out, at, turn) };
-    rig.turned(Cone, Vec3::Y * (rise + 0.004), Quat::IDENTITY, Vec3::new(long, 0.008, wide), hex(color));
-}
-
-/// 넓은 풀밭을 나눈다: 발에 닳은 길, 디딤돌, 우거진 풀꽃. 달리는 길 위는 비운다.
-fn ground(out: &mut Vec<Instance>, spots: &Spots, old: &Old) {
-    let level = |p: Vec3| (p.y * 10.0).round() as i32;
-    let cell = |p: Vec3| (level(p), p.x.floor() as i32, p.z.floor() as i32);
-    let grass: Vec<&Spot> = spots.ground.iter().filter(|s| !old.wooden(s.at)).collect();
-    // 칸마다 그 단의 북쪽 끝과 남쪽 끝, 높이마다 넓이
-    let mut rows: HashMap<(i32, i32), [f32; 2]> = HashMap::new();
-    let mut whole: HashMap<i32, Bounds> = HashMap::new();
-    for s in &grass {
-        let row = rows.entry((level(s.at), s.at.x.floor() as i32)).or_insert([s.at.z; 2]);
-        *row = [row[0].min(s.at.z), row[1].max(s.at.z)];
-        let all = whole.entry(level(s.at)).or_insert(Bounds { low: s.at, high: s.at });
-        *all = Bounds { low: all.low.min(s.at), high: all.high.max(s.at) };
-    }
-    // 가장 가까운 길 위의 점. 네모난 마당은 가운데를 빙 돌고, 긴 단은 굽이치며 따라간다. 지도가 돌을 깐 마당에는 없다.
-    let trail = |p: Vec3| {
-        let all = whole[&level(p)];
-        let size = all.high - all.low;
-        let row = |n: i32| rows.get(&(level(p), p.x.floor() as i32 + n)).copied();
-        let own = row(0)?;
-        // 높이가 같은 이웃 단의 줄은 뺀다.
-        let same = |e: &[f32; 2]| (e[0] + e[1] - own[0] - own[1]).abs() < 6.0;
-        // 문이나 적 때문에 한 줄이 끊겨도 길이 튀지 않게 앞뒤 몇 줄을 고른다.
-        let ends: Vec<[f32; 2]> = (-6..=6).filter_map(row).filter(same).collect();
-        let [north, south] = [0, 1].map(|n| ends.iter().map(|e| e[n]).sum::<f32>() / ends.len() as f32);
-        // 짧은 단에서는 길이 얼룩으로 보이고, 단의 끝에서는 판이 밖으로 나간다.
-        let inside = (-2..=2).all(|n| row(n).is_some_and(|e| same(&e)));
-        if ends.len() < 9 || !inside || south - north < 3.0 || old.stones.iter().filter(|s| (s.y - p.y).abs() < 0.3).count() > 20 {
-            None
-        } else if size.x.min(size.z) > 36.0 && size.x < size.z * 1.3 {
-            let middle = all.low.midpoint(all.high);
-            let way = (p - middle).normalize_or(Vec3::X);
-            Some(middle + way * size.z * (0.29 + 0.02 * (way.x.atan2(way.z) * 5.0).sin()))
-        } else {
-            let sway = (p.x * 0.17 + p.y).sin() + 0.4 * (p.x * 0.41).sin();
-            Some(p.with_z(north.midpoint(south) + sway * ((south - north) * 0.16).min(2.0)))
-        }
-    };
-    let brink = |p: Vec3, far: f32| spots.brinks.iter().any(|b| (b.at.y - p.y).abs() < 0.1 && b.at.distance_squared(p) < far * far);
-    // 아주 넓은 방에서는 풀꽃을 드물게 심는다.
-    let grass_count = grass.len() as f32;
-    let open = (1150.0 / grass_count).min(1.0);
-    let mut worn = HashSet::new();
-    for s in grass {
-        let near = trail(s.at);
-        let far = near.map_or(f32::INFINITY, |p| p.distance(s.at));
-        // 길 위에 동전이나 적이 있어 자리가 비어도, 곁의 자리가 길을 잇는다.
-        if let Some(at) = near.filter(|p| far < 1.6 && !brink(*p, 1.25) && worn.insert(cell(*p))) {
-            let turn = Quat::from_rotation_y((s.roll(8) - 0.5) * 0.9);
-            // 몇 m씩 돌길과 흙길이 번갈아 나온다.
-            let paved = (at.x * 0.13 + at.z * 0.09 + at.y).sin() > 0.35;
-            // 마른 풀은 넓어서 한 칸씩 걸러도 이어진다.
-            if (at.x.floor() + at.z.floor()) as i32 % 2 == 0 && !brink(at, 1.6) {
-                disc(out, at, turn, [2.6 + s.roll(9) * 0.8, 1.9 + s.roll(10) * 0.7], 0.026, DRY);
-            }
-            disc(out, at, turn, [1.6 + s.roll(13) * 0.5, 1.0 + s.roll(14) * 0.5], 0.040, EARTH);
-            if paved && s.roll(15) < 0.6 {
-                let mut rig = Rig { material: STONE, ..Rig::new(out, at, s.spin()) };
-                let size = Vec3::new(1.05 + s.roll(16) * 0.4, 1.0, 0.9 + s.roll(17) * 0.35);
-                rig.turned(Setts, Vec3::Y * 0.03, Quat::IDENTITY, size, Vec3::ONE);
-            }
-        }
-        // 길섶에 밀려난 자갈
-        if (0.8..1.6).contains(&far) && s.roll(18) < 0.04 + 0.12 * open {
-            let mut rig = Rig { material: STONE, ..Rig::new(out, s.at, s.spin()) };
-            for n in 0..3 {
-                let size = 0.12 + s.roll(60 + n) * 0.16;
-                rig.turned(Crag, Vec3::new(n as f32 * 0.3 - 0.3, size * 0.15, s.roll(63 + n) * 0.4), Quat::IDENTITY, Vec3::new(size * 1.3, size * 0.9, size), Vec3::ONE);
-            }
-        }
-        let patch = (s.at.x * 0.43 + (s.at.z * 0.5).sin() * 1.3 + s.at.y).sin() * (s.at.z * 0.62 + s.at.x * 0.21).cos();
-        let deep = patch - (0.55 - 0.40 * open);
-        if far < 1.3 {
-            continue;
-        }
-        // 앞뜰과 풀밭만큼 넓으면 우거진 곳도 성기게 한다.
-        // 판석 바닥이라 풀은 틈에서만 성기게 돋는다.
-        let many = if deep > 0.0 { (0.12 + 0.13 * open) * (1550.0 / grass_count).min(1.0) } else { 0.05 * open };
+/// 판석 틈에 성기게 돋은 풀과 흩어진 돌조각.
+fn ground(out: &mut Vec<Instance>, spots: &Spots, old: &Old, place: Place) {
+    let stone: Vec<&Spot> = spots.ground.iter().filter(|s| !old.wooden(s.at)).collect();
+    // 아주 넓은 방에서는 더 드물게 둔다.
+    let many = 0.05 * (1150.0 / stone.len() as f32).min(1.0);
+    for s in stone {
         let shape = match s.roll(20) / many {
-            // 얕은 풀밭에는 꽃을 줄이고 포기만 심는다.
-            r if r < if deep > 0.0 { 0.42 } else { 0.10 } => Wildflowers,
-            r if r < 1.0 => GrassTuft,
+            r if r < 1.0 && place != Place::Hub => GrassTuft,
+            r if (1.0..1.33).contains(&r) => Rubble,
             _ => continue,
         };
         let at = s.at + Vec3::new(s.roll(40) - 0.5, 0.0, s.roll(50) - 0.5) * 0.8;
         put(out, shape, s, at, s.spin(), 0.66 + s.roll(30) * 0.22);
-        // 키는 낮게 두고 옆으로만 번지게 한다.
-        let wide = 1.15 + s.roll(32) * 0.4;
-        out.last_mut().expect("방금 넣었다").model *= Mat4::from_scale(Vec3::new(wide, 1.0, wide));
     }
 }
 
-/// 잔디밭의 옆면을 풀과 드러난 갓돌로 흐트러뜨린다. 디딜 끝이 그대로 보이게 윗면에는 얹지 않는다.
+/// 단의 옆면에 갓돌을 드문드문 드러낸다. 디딜 끝이 그대로 보이게 윗면에는 얹지 않는다.
 fn edges(out: &mut Vec<Instance>, spots: &Spots, old: &Old) {
     let mut fray = |at: Vec3, way: Vec3| {
         let luck = super::luck(at);
         let turn = Quat::from_rotation_y(way.x.atan2(way.z));
-        let shape = match luck {
-            l if l < 0.50 => TurfFringe,
-            l if l < 0.75 => Coping,
-            _ => return,
-        };
+        if luck >= 0.5 {
+            return;
+        }
         let size = Vec3::new(if (luck * 100.0).fract() < 0.5 { -1.0 } else { 1.0 }, 0.8 + (luck * 37.0).fract() * 0.5, 1.0);
-        crate::crystal::piece(&mut Rig::new(out, at + way * 0.01, turn), shape, Vec3::ZERO, Quat::IDENTITY, size, Vec3::splat(0.85 + (luck * 61.0).fract() * 0.25) * if shape == Coping { 0.6 } else { 1.0 });
+        crate::crystal::piece(&mut Rig::new(out, at + way * 0.01, turn), Coping, Vec3::ZERO, Quat::IDENTITY, size, Vec3::splat(0.85 + (luck * 61.0).fract() * 0.25) * 0.6);
     };
     for &(middle, way, long, top) in &spots.rails {
         let side = way.cross(Vec3::Y);
         (0..(long / 2.0) as u32).for_each(|n| fray((middle + side * (n as f32 * 2.0 + 1.0 - long / 2.0)).with_y(top), way));
     }
-    // 단의 끝은 1m마다 자리가 있고 풀은 2m다.
+    // 단의 끝은 1m마다 자리가 있고 갓돌은 2m다.
     for s in spots.brinks.iter().filter(|s| s.at.dot(s.out.cross(Vec3::Y)).floor() as i32 % 2 == 0 && !old.wooden(s.at - s.out * 0.3)) {
         if [-1.0, 1.0].iter().all(|k| spots.brinks.iter().any(|o| o.out == s.out && o.at.distance_squared(s.at + s.out.cross(Vec3::Y) * *k) < 0.1)) {
             fray(s.at, s.out);
@@ -420,26 +308,8 @@ fn edges(out: &mut Vec<Instance>, spots: &Spots, old: &Old) {
     }
 }
 
-/// 보스 무대의 풀이 발길에 닳은 고리. 위험 표시보다 옅고 붉지 않다.
-fn ring(out: &mut Vec<Instance>, stage: &[Spot]) {
-    let Some((middle, far)) = super::center(stage) else { return };
-    // 같은 넓이의 판을 겹쳐 가장자리를 들쭉날쭉하게 한다.
-    for (n, (part, [long, wide], rise, color)) in [(0.72, [3.4, 2.6], 0.024, DRY), (0.30, [2.6, 2.2], 0.030, LUSH), (0.72, [2.2, 1.2], 0.036, EARTH)].into_iter().enumerate() {
-        let count = (part * far * 5.0) as u32;
-        for i in 0..count {
-            let own = |salt: u32| random(i * 13 + n as u32 * 500 + salt);
-            let turn = Quat::from_rotation_y(i as f32 * TAU / count as f32);
-            // 닳은 흙은 군데군데 끊긴다.
-            if n == 2 && own(3) < 0.25 {
-                continue;
-            }
-            disc(out, middle + turn * Vec3::Z * far * (part + (own(1) - 0.5) * 0.12), turn, [long * (0.8 + own(2) * 0.4), wide], rise, color);
-        }
-    }
-}
-
 /// 높은 벽의 덩굴과 옛 흔적. 드문드문 두고, 이어진 덩굴이 사이를 잇는다.
-fn walls(out: &mut Vec<Instance>, spots: &Spots, vast: f32) {
+fn walls(out: &mut Vec<Instance>, spots: &Spots, vast: f32, place: Place) {
     let walls = &spots.walls;
     let mut marks: Vec<Vec3> = vec![];
     for s in walls {
@@ -449,13 +319,19 @@ fn walls(out: &mut Vec<Instance>, spots: &Spots, vast: f32) {
             continue;
         }
         match s.roll(5) {
+            // 벽감이 단의 끝까지 닿으면 디딜 턱으로 보인다.
+            r if place == Place::Hub && (r < 0.30 || s.high < 3.6) => continue,
             // 벽돌 틈에 뿌리내린 고사리
             r if r < 0.30 && spots.doors.iter().all(|d| d.distance(foot) > 5.0) => put(out, FernClump, s, foot + s.out * 0.08 + Vec3::Y * 0.1, s.turn() * Quat::from_rotation_x(0.9), 0.75),
             r if r < 0.44 && s.high > 2.9 => niche(out, s, foot),
             r if r < 0.66 && s.high > 3.7 => rag(out, s, foot + Vec3::Y * 2.9),
+            _ if place == Place::Hub => niche(out, s, foot),
             _ => ledge(out, s, foot),
         }
         marks.push(foot);
+    }
+    if place == Place::Hub {
+        return;
     }
     for s in walls {
         let along = s.at.dot(s.out.cross(Vec3::Y));
@@ -493,7 +369,7 @@ fn rag(out: &mut Vec<Instance>, s: &Spot, at: Vec3) {
     super::gothic::banner(out, at, s.turn(), 1.35 + s.roll(110) * 0.35, cloth * 0.8);
 }
 
-/// 틈에 뿌리내린 풀과 꽃.
+/// 틈에 뿌리내린 풀.
 fn ledge(out: &mut Vec<Instance>, s: &Spot, at: Vec3) {
     let side = s.out.cross(Vec3::Y);
     let lean = s.turn() * Quat::from_rotation_x(0.95);
@@ -504,7 +380,6 @@ fn ledge(out: &mut Vec<Instance>, s: &Spot, at: Vec3) {
     }
     put(out, Shrub, s, at + Vec3::Y * 0.45 + side * 0.2, lean, 0.85);
     put(out, FernClump, s, at + Vec3::Y * 0.4 - side * 0.6, lean, 0.8);
-    put(out, Wildflowers, s, at + Vec3::Y * 0.75 - side * 0.15 + s.out * 0.1, lean, 0.8);
 }
 
 /// 거대한 나무의 줄기에 붙은 이끼와 옹이, 고사리. 안내판과 종은 줄기에서 더 떨어져 있으므로 이보다 납작하면 가려지지 않는다.
@@ -552,27 +427,19 @@ fn knot(out: &mut Vec<Instance>, s: &Spot, at: Vec3) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sim::castle::PLACES;
+    use crate::render::TERRAIN;
     use sim::level::Level;
 
-    /// 길과 풀밭의 판이 단 밖으로 나가면 허공에 뜬 발판으로 보인다.
+    /// 성 안이라 흙과 잔디, 나무와 건초 수레와 벌통을 들이지 않는다.
     #[test]
-    fn flat_patches_stay_on_their_floor() {
-        let mut found = 0;
-        for place in PLACES.into_iter().take(2).chain([Place::Rooms]) {
-            let level = Level::of(place);
+    fn nothing_from_the_field_comes_indoors() {
+        for place in [Place::Hub, Place::Garden, Place::Rooms] {
             let mut out = vec![];
-            super::super::dress(&mut out, &level, None);
-            for i in out.iter().filter(|i| i.material == TERRAIN && i.shape == Cone as u32) {
-                found += 1;
-                let at = i.model.w_axis.truncate();
-                for way in [i.model.x_axis, -i.model.x_axis, i.model.z_axis, -i.model.z_axis] {
-                    let rim = at + way.truncate() * 0.46;
-                    let under = level.ground_below(rim + Vec3::Y * 0.3).map(|g| g.dist);
-                    assert!(under.is_some_and(|d| d < 0.4), "{place:?} {at} {rim} {under:?}");
-                }
-            }
+            super::super::dress(&mut out, &Level::of(place), None);
+            let field = [OakTree, HayCart, BeeHive, ToadstoolRing, Wildflowers, TurfFringe].map(|s| s as u32);
+            assert!(out.iter().all(|i| i.material != TERRAIN && !field.contains(&i.shape)), "{place:?}");
+            assert!(out.iter().any(|i| i.shape == Candles as u32), "{place:?}");
+            assert!(place != Place::Hub || out.iter().all(|i| ![Shrub as u32, FernClump as u32].contains(&i.shape)), "큰 홀에 덤불이 있다");
         }
-        assert!(found > 300);
     }
 }

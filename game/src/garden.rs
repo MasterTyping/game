@@ -11,12 +11,12 @@ use sim::castle::Place;
 use sim::hub::MOUNDS;
 use sim::level::{Level, Look};
 use sim::{DT, World};
-use std::f32::consts::{FRAC_PI_2, TAU};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::dressing::gothic;
 use crate::models::{DARK, Rig, Theme, hex, random, theme};
 use crate::fx::{self, Bulk, DANGER, Style};
-use crate::render::{CRYSTAL, GLAZED, GLOW, GRASS, Instance, PLAIN, STONE, TERRAIN, WOOD};
+use crate::render::{BRICK, GLAZED, GLOW, Instance, PLAIN, STONE};
 use crate::rooms;
 use crate::shapes::Shape::*;
 
@@ -55,26 +55,10 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     hill::decor(out, level);
 }
 
-/// 공용 장식이 풀을 깔지 않는 깊은 자리의 풀과 둘레의 잎. `top`은 윗면의 가운데다.
+/// 단의 윗면에 덮는 판석. `top`은 윗면의 가운데, `wide`와 `deep`은 절반이다.
 pub(crate) fn turf(rig: &mut Rig, top: Vec3, wide: f32, deep: f32) {
-    rig.material = TERRAIN;
+    rig.material = THEME.floor.0;
     rig.turned(Box, top - Vec3::Y * 0.1, Quat::IDENTITY, Vec3::new(wide * 2.0 + 0.1, 0.24, deep * 2.0 + 0.1), hex(THEME.floor.1));
-    rig.material = GRASS;
-    for side in 0..4 {
-        let turn = Quat::from_rotation_y(side as f32 * FRAC_PI_2);
-        let (half, out) = if side % 2 == 0 { (wide, deep) } else { (deep, wide) };
-        trail(rig, top + turn * Vec3::Z * out, turn, half);
-    }
-}
-
-/// 단의 모서리에서 늘어지는 담쟁이. `edge`는 윗모서리의 가운데, `half`는 길이의 절반이다.
-fn trail(rig: &mut Rig, edge: Vec3, turn: Quat, half: f32) {
-    let count = half.round().max(1.0);
-    for n in 0..count as u32 {
-        let flip = if random(n + edge.x.abs() as u32) < 0.5 { -1.0 } else { 1.0 };
-        let along = (n as f32 * 2.0 + 1.0 - count) * half / count;
-        rig.turned(Trail, edge + turn * Vec3::X * along, turn, Vec3::new(flip * half / count, 0.8 + random(n + 70) * 0.5, 1.0), hex(LEAVES[n as usize % 3]));
-    }
 }
 
 /// 다가가면 켜지는 것의 모습. 번호는 `sim::garden`의 미로(60부터)와 풍차(80부터)의 것이다.
@@ -111,43 +95,51 @@ pub fn lock(out: &mut Vec<Instance>, group: usize, at: Vec3, on: bool, time: f32
     }
 }
 
-/// 모리의 상점. 천막 밑에 물건을 늘어놓고, 짐과 등불과 깔개로 방을 채운다.
+/// 모리의 상점. 홀 밑의 둥근 천장 지하실에 책장과 짐과 화로를 벽으로 붙여 놓는다.
 pub fn shop(out: &mut Vec<Instance>) {
-    let mut rig = Rig::new(out, Vec3::new(19.4, 0.0, 0.0), Quat::IDENTITY);
-    for i in 0..5 {
-        rig.part(Awning, [-11.0 + i as f32 * 1.9, 4.5, -7.0], [0.95, 1.0, 1.1], WARM);
+    let lamp = hex(gothic::style(Place::Shop).lamp);
+    let (east, west) = (Quat::from_rotation_y(FRAC_PI_2), Quat::from_rotation_y(-FRAC_PI_2));
+    let mut rig = Rig { material: BRICK, ..Rig::new(out, Vec3::ZERO, Quat::IDENTITY) };
+    // 물건 뒤의 막힌 홍예와, 천장의 갈비뼈를 받치는 받침돌
+    rig.turned(HallArcade, Vec3::new(12.0, 0.0, -7.0), Quat::IDENTITY, Vec3::new(1.15, 1.0, 1.0), Vec3::ONE);
+    for x in [7.0, 13.0] {
+        rig.turned(HallCorbel, Vec3::new(x, 6.0, -7.0), Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
     }
-    for x in [-11.7, -2.7] {
-        rig.part(Pole, [x, 0.0, -4.4], [1.0, 0.88, 1.0], WARM);
-    }
-    for (shape, x, z, turn) in [(Suitcase, -13.2, -4.6, 0.5), (Armchair, -7.3, -5.6, 0.25), (Backpack, -1.7, -5.6, 2.8)] {
-        rig.turned(shape, Vec3::new(x, 0.0, z), Quat::from_rotation_y(turn), Vec3::splat(1.4), Vec3::ONE);
-    }
-    let mut rig = Rig { material: WOOD, ..Rig::new(out, Vec3::ZERO, Quat::IDENTITY) };
-    // 판자 바닥과 깔개
-    for i in 0..10 {
-        rig.part(Box, [1.0 + i as f32 * 2.0, 0.02, -1.25], [2.0, 0.06, 11.4], [0x86603e, 0x785436][i % 2]);
-    }
-    // 들보가 가로지른 천장과, 남쪽 울타리를 덮은 문지방
-    rig.part(Box, [10.0, 10.9, -4.0], [22.0, 0.3, 8.0], 0x5a3c26);
-    for x in [0.6, 5.3, 10.0, 14.7, 19.4] {
-        rig.part(Box, [x, 10.4, -4.0], [0.6, 0.8, 8.0], 0x7a5232);
-    }
-    rig.part(Box, [10.0, 9.9, -6.7], [20.0, 0.7, 0.6], 0x7a5232);
-    rig.part(Box, [10.0, 0.0, 5.0], [22.1, 1.7, 1.1], 0x7a5232);
     rig.material = PLAIN;
-    rig.part(Rug, [11.0, 0.06, 1.0], [5.1, 1.0, 3.2], WARM);
-    // 북쪽 벽의 선반과 병
-    for (x, y) in [(5.4, 5.6), (18.4, 3.0), (18.4, 5.0)] {
-        rig.part(Shelf, [x, y + 0.07, -6.6], [1.0; 3], WARM);
+    for (shape, at, turn, size) in [
+        (Bookcase, Vec3::new(6.0, 0.0, -7.0), Quat::IDENTITY, 1.0),
+        (Bookcase, Vec3::new(0.0, 0.0, 0.6), east, 1.0),
+        (Barrels, Vec3::new(18.7, 0.0, -1.6), west, 1.0),
+        (CrateStack, Vec3::new(19.95, 0.0, 1.2), west, 1.0),
+        (Sacks, Vec3::new(18.6, 0.0, 2.9), west, 1.0),
+        (Shelf, Vec3::new(18.4, 5.07, -6.6), Quat::IDENTITY, 1.0),
+    ] {
+        rig.turned(shape, at, turn, Vec3::splat(size), Vec3::ONE);
     }
-    // 천장에서 드리운 등불
-    for x in [3.4, 10.0, 16.6] {
-        rig.material = PLAIN;
-        rig.part(Chandelier, [x, 8.6, -1.0], [1.0; 3], WARM);
-        rig.material = GLOW;
-        rig.part(Flames, [x, 8.6, -1.0], [1.0; 3], 0xffc070);
+    rig.turned(Suitcase, Vec3::new(6.2, 0.0, -4.6), Quat::from_rotation_y(0.5), Vec3::splat(1.4), hex(0x8a8078));
+    // 깔개의 붉은 무늬를 식힌다.
+    rig.turned(Rug, Vec3::new(11.0, 0.02, 1.0), Quat::IDENTITY, Vec3::new(5.1, 1.0, 3.2), hex(0x7f8aa6));
+    // 지갑 깃발을 드리운 쇠막대
+    for x in [10.6, 13.7] {
+        rig.turned(Cylinder, Vec3::new(x, 6.9, -6.2), Quat::IDENTITY, Vec3::new(0.05, 4.2, 0.05), hex(0x14161a));
     }
+    for x in [2.98, 10.0, 17.02] {
+        let hook = Vec3::new(x, 9.5, -0.73);
+        rig.turned(Chandelier, hook, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
+        gothic::flames(rig.out, Flames, hook, Quat::IDENTITY, Vec3::ONE, lamp);
+    }
+    for at in [Vec3::new(7.4, 0.0, -6.2), Vec3::new(16.9, 0.0, -6.2)] {
+        rig.turned(Candles, at, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
+        fx::sprite(rig.out, at + Vec3::Y * 0.5, 0.8, (lamp, 0.7), (0, 0.0, 0.0));
+    }
+    let fire = Vec3::new(18.3, 0.0, -5.7);
+    rig.turned(Brazier, fire, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
+    fx::sprite(rig.out, fire + Vec3::Y * 1.3, 1.5, (lamp, 0.7), (0, 0.0, 0.0));
+    for at in [Vec3::new(4.5, 0.0, -6.2), Vec3::new(0.8, 0.0, -2.6)] {
+        gothic::candelabrum(rig.out, at, Quat::IDENTITY, lamp);
+    }
+    gothic::lamp(rig.out, Vec3::new(0.0, 3.6, 2.6), east, 0.0, gothic::style(Place::Shop).lamp);
+    gothic::lamp(rig.out, Vec3::new(20.0, 3.6, -3.6), west, 0.0, gothic::style(Place::Shop).lamp);
 }
 
 /// 성 앞면의 창: 가운데, 너비와 높이, 어느 층을 깨면 불이 켜지는지.
@@ -166,39 +158,42 @@ fn windows() -> impl Iterator<Item = (Vec3, [f32; 2], Place)> {
 pub(crate) const WARM: u32 = 0xffffff;
 const GLASS: u32 = 0x3f8a92;
 const GOLD: u32 = 0xe2a93b;
+/// 옥좌를 알리는 일곱 빛깔. 오래된 색유리처럼 깊고 어둡다.
+const STAINED: [u32; 7] = [0x65232f, 0x683c23, 0x665828, 0x2c5539, 0x264c68, 0x2d366b, 0x493164];
 /// 시계탑의 얼굴, 탑과 돔과 본성의 꼭대기
 const DIAL: Vec3 = Vec3::new(10.0, 33.0, -13.9);
-const SPIRES: [(Vec3, Place); 3] = [(Vec3::new(10.0, 57.0, -17.0), Place::Clock), (Vec3::new(130.0, 48.0, -17.0), Place::Crystal), (Vec3::new(75.0, 61.0, -31.0), Place::Heart)];
+const SPIRES: [(Vec3, Place); 3] = [(Vec3::new(10.0, 46.0, -17.0), Place::Clock), (Vec3::new(130.0, 48.0, -17.0), Place::Crystal), (Vec3::new(75.0, 48.0, -25.7), Place::Heart)];
 /// 정원을 깨면 깃발이 오르는, 정원 문 양옆의 기둥
 const POLES: [Vec3; 2] = [Vec3::new(50.4, 10.5, -7.6), Vec3::new(55.6, 10.5, -7.6)];
 
-/// 안뜰의 성. 테라스마다 돌을 깔고 창을 내고, 시계탑과 유리 돔과 본성의 지붕을 얹는다.
+/// 성의 큰 홀. 층층의 회랑에 창과 난간을 내고, 시계판과 유리 돔과 장미창을 단다.
 pub fn hub(out: &mut Vec<Instance>, level: &Level) {
     crate::rooms::dress(out, level, &THEME);
     let mut rig = Rig { material: STONE, ..Rig::new(out, Vec3::ZERO, Quat::IDENTITY) };
-    let mut seed = 5200;
-    let mut next = || {
-        seed += 1;
-        random(seed)
-    };
     for b in level.blocks.iter().filter(|b| b.look == Look::Prop && b.center.z < -8.0) {
         let top = b.center + Vec3::Y * b.half.y;
         let front = top + Vec3::Z * b.half.z;
         let wide = b.half.x * 2.0;
-        // 오를 수 없는 벽에는 성가퀴를, 걷는 테라스에는 잔디를 얹는다.
-        if [28.0, 30.0, 38.0, 44.0, 46.0].contains(&top.y) {
-            gothic::band(rig.out, front - Vec3::X * b.half.x, front + Vec3::X * b.half.x, Quat::IDENTITY, WARM);
-            let edge = front - Vec3::Z * 0.5;
-            gothic::row(rig.out, Crenel, edge - Vec3::X * b.half.x, edge + Vec3::X * b.half.x, Quat::IDENTITY, WARM);
+        // 오를 수 없는 단에는 난간을, 걷는 회랑에는 판석을 얹는다.
+        if [28.0, 30.0, 38.0, 44.0].contains(&top.y) {
+            // 앞이 더 높은 단에 막힌 난간은 보이지 않는다.
+            let edge = front + Vec3::new(0.0, -0.1, 0.1);
+            if level.blocks.iter().any(|o| o.look == Look::Prop && ((edge - o.center).abs() - o.half).max_element() < 0.0) {
+                continue;
+            }
+            let count = (wide / 3.0).round().max(1.0);
+            rig.material = BRICK;
+            for n in 0..count as u32 {
+                let at = front + Vec3::new((n as f32 + 0.5) / count * wide - b.half.x, 0.87, -0.2);
+                rig.turned(Balustrade, at, Quat::IDENTITY, Vec3::new(wide / count / 2.0, 1.0, 1.0), Vec3::ONE);
+            }
             continue;
         }
-        if wide < 1.0 || top.y < 5.0 {
+        if top.y == 46.0 || wide < 1.0 || top.y < 5.0 {
             continue;
         }
-        rig.material = TERRAIN;
+        rig.material = STONE;
         rig.turned(Box, top - Vec3::Y * 0.02, Quat::IDENTITY, Vec3::new(wide, 0.14, b.half.z * 2.0), hex(THEME.floor.1));
-        rig.material = GRASS;
-        trail(&mut rig, front, Quat::IDENTITY, b.half.x);
     }
     // 앞면의 기둥: x, 벽의 z, 밑과 위
     rig.material = STONE;
@@ -207,30 +202,16 @@ pub fn hub(out: &mut Vec<Instance>, level: &Level) {
     let columns = columns.chain([39.0, 52.5, 74.5, 88.5, 101.0].map(|x| (x, -14.0, 12.0, 24.0)));
     let columns = columns.chain([0.8, 19.2].map(|x| (x, -14.0, 16.5, 44.0))).chain([120.8, 139.2].map(|x| (x, -14.0, 16.5, 38.0)));
     for (x, z, low, high) in columns.chain([55.0, 85.0].map(|x| (x, -20.0, 24.0, 36.0))).chain([66.6, 83.4].map(|x| (x, -25.4, 36.0, 46.0))) {
-        gothic::pillar(rig.out, Vec3::new(x, low, z), Quat::IDENTITY, high - 1.0, false, WARM);
+        gothic::pillar(rig.out, Vec3::new(x, low, z), Quat::IDENTITY, high - 1.0, true, WARM);
     }
     for (at, size, _) in windows() {
         gothic::window(rig.out, at, Quat::IDENTITY, size, WARM, None);
     }
     // 벽에 늘어뜨린 층마다의 색. 발판이 가로지르면 두 동강 나 보인다.
     rig.material = PLAIN;
-    for (x, y, z, place) in [(30.0, 9.0, -8.0, Place::Garden), (107.0, 9.0, -8.0, Place::Garden), (21.5, 22.0, -14.0, Place::Clock), (45.5, 19.5, -14.0, Place::Clock), (81.5, 19.5, -14.0, Place::Crystal), (112.25, 22.0, -14.0, Place::Crystal), (61.8, 32.6, -20.0, Place::Heart), (91.0, 27.5, -20.0, Place::Heart), (72.0, 29.2, -20.0, Place::Heart)] {
-        gothic::banner(rig.out, Vec3::new(x, y + 2.2, z), Quat::IDENTITY, 5.2, hex(theme(place).cloths[1]) * 0.6);
+    for (x, y, z, place) in [(30.0, 9.0, -8.0, Place::Garden), (107.0, 9.0, -8.0, Place::Garden), (21.5, 22.0, -14.0, Place::Clock), (45.5, 19.5, -14.0, Place::Clock), (81.5, 19.5, -14.0, Place::Crystal), (112.25, 22.0, -14.0, Place::Crystal), (61.8, 32.6, -20.0, Place::Heart), (91.0, 26.8, -20.0, Place::Heart), (72.0, 29.2, -20.0, Place::Heart)] {
+        gothic::banner(rig.out, Vec3::new(x, y + 2.2, z), Quat::IDENTITY, 5.2, faded(place) * 0.3);
     }
-    // 세 지붕: 슬레이트 고깔, 유리 돔, 본성의 첨탑
-    let spire = |rig: &mut Rig, foot: Vec3, wide: f32, tall: f32, cap: f32| {
-        rig.material = STONE;
-        rig.turned(Cylinder, foot + Vec3::Y * tall / 2.0, Quat::IDENTITY, Vec3::new(wide, tall, wide), hex(THEME.wall.1));
-        rig.material = STONE;
-        rig.turned(Cylinder, foot + Vec3::Y * (tall - 0.3), Quat::IDENTITY, Vec3::new(wide * 1.12, 0.6, wide * 1.12), hex(THEME.trim));
-        gothic::roof(rig.out, foot + Vec3::Y * tall, wide * 1.3, cap * 1.15, WARM);
-    };
-    spire(&mut rig, Vec3::new(10.0, 43.0, -17.0), 7.0, 5.0, 9.0);
-    [2.2, 17.8].into_iter().for_each(|x| spire(&mut rig, Vec3::new(x, 43.0, -17.0), 3.0, 3.0, 5.0));
-    spire(&mut rig, Vec3::new(75.0, 36.0, -31.0), 9.0, 15.0, 10.0);
-    // 서쪽은 전망대의 화면을 가리지 않게 비운다.
-    spire(&mut rig, Vec3::new(87.0, 28.0, -30.5), 5.0, 15.0, 8.0);
-    [29.0, 111.0].into_iter().for_each(|x| spire(&mut rig, Vec3::new(x, 27.0, -23.0), 5.0, 7.0, 6.5));
     // 공의 아래 절반은 탑 속에 묻는다. 탑의 앞면은 z -14다.
     let dome = Vec3::new(130.0, 38.0, -17.0);
     rig.material = GLOW;
@@ -239,74 +220,102 @@ pub fn hub(out: &mut Vec<Instance>, level: &Level) {
     rig.material = PLAIN;
     rig.turned(Ribs, dome, Quat::IDENTITY, Vec3::new(8.5, 8.8, 3.02), Vec3::ONE);
     rig.turned(TowerDial, DIAL, Quat::IDENTITY, Vec3::splat(6.0), Vec3::ONE);
-    // 옥좌 문 뒤에는 본성의 벽이 없어 무지개를 건 기둥으로 자리를 알린다. 벽을 세우면 전망대의 화면을 가린다.
+    // 옥좌 문 뒤에는 본성의 벽이 없어 색유리 테로 자리를 알린다. 벽이나 기둥을 세우면 전망대의 화면을 가린다.
     let gate = Vec3::new(62.4, 36.0, -25.2);
-    for x in [-2.85, 2.85] {
-        rig.turned(GatePost, gate + Vec3::X * x, Quat::IDENTITY, Vec3::splat(0.95), hex(THEME.trim));
+    rig.material = STONE;
+    for x in [-2.4, 2.4] {
+        rig.turned(Box, gate + Vec3::new(x, 1.25, 0.0), Quat::IDENTITY, Vec3::new(0.4, 2.5, 0.3), hex(THEME.trim));
     }
-    crate::throne::rainbow(rig.out, gate + Vec3::Y * 2.7, 2.3, 0.18);
+    rig.material = PLAIN;
+    for n in 0..14 {
+        let turn = Quat::from_rotation_z((6.5 - n as f32) / 14.0 * PI);
+        pane(rig.out, gate + Vec3::Y * 2.5 + turn * Vec3::Y * 2.4, turn, [0.54, 0.36], STAINED[6 - n / 2]);
+    }
     // 심장 문 위의 장미창
     rig.turned(Rose, Vec3::new(74.0, 42.8, -25.4), Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
     rig.turned(RoseGlass, Vec3::new(74.0, 42.8, -25.4), Quat::IDENTITY, Vec3::ONE, hex(0x3d4664));
 
-    // 마당의 길: 가운데 길과, 땅에 있는 문마다 갈라지는 디딤돌
-    rig.material = STONE;
-    for i in 0..70 {
-        let at = Vec3::new(1.0 + i as f32 * 2.0, 0.03, (i as f32 * 0.35).sin() * 0.7 + 0.8);
-        rig.turned(Setts, at, Quat::from_rotation_y(i as f32), Vec3::new(1.9 + next() * 0.5, 1.0, 1.7 + next() * 0.8), Vec3::ONE);
+    // 홀을 길게 보는 눈길의 끝과, 전망대가 보는 남쪽 벽에 달빛을 머금은 큰 장미창을 단다.
+    for (x, z, turn) in [(-0.8, 9.0, FRAC_PI_2), (140.8, 9.0, -FRAC_PI_2), (57.0, 26.8, PI)] {
+        let (at, turn) = (Vec3::new(x, if turn == PI { 27.5 } else { 24.0 }, z), Quat::from_rotation_y(turn));
+        rig.material = BRICK;
+        rig.turned(Rose, at, turn, Vec3::new(4.2, 4.2, 2.0), Vec3::ONE);
+        rig.material = GLOW;
+        rig.turned(RoseGlass, at, turn, Vec3::new(4.2, 4.2, 1.0), hex(0x6f9ae0) * 1.3);
     }
+    // 문은 촛대 사이에 선다. 문마다의 색은 문틀의 룬이 띤다.
+    let lamp = hex(gothic::style(Place::Hub).lamp);
     let floor = level.floor.as_ref().expect("성의 층이다");
-    for door in &floor.doors {
-        let foot = door.pos;
-        rig.material = STONE;
-        for z in [0.4_f32, 1.8, 3.2, 4.6].into_iter().take(if foot.y > 0.0 { 2 } else { 4 }) {
-            rig.turned(Setts, foot + Vec3::new((z * 3.0).sin() * 0.2, 0.08, z), Quat::from_rotation_y(z), Vec3::new(1.8, 1.0, 1.6), Vec3::ONE);
-        }
-        for side in [-2.3, 2.3] {
-            rig.material = PLAIN;
-            rig.turned(Pole, foot + Vec3::new(side, 0.0, -0.4), Quat::IDENTITY, Vec3::new(1.0, 0.5, 1.0), Vec3::ONE);
-            // 문마다 다른 색의 보석
-            rig.material = CRYSTAL;
-            rig.turned(Rock, foot + Vec3::new(side, 2.35, -0.4), Quat::IDENTITY, Vec3::new(0.5, 0.75, 0.5), hex(if door.to == Place::Shop { 0xf2b632 } else { theme(door.to).cloths[1] }));
+    // 옥좌 문의 촛대는 전망대의 눈앞이라 불꽃만 떠 보인다.
+    for door in floor.doors.iter().filter(|d| d.to != Place::Throne) {
+        // 정원 문의 곁에는 깃발의 기둥이 먼저 서 있다.
+        let (wide, z) = if door.to == Place::Garden { (4.7, 1.2) } else { (2.6, -0.3) };
+        for side in [-wide, wide] {
+            gothic::candelabrum(rig.out, door.pos + Vec3::new(side, 0.0, z), Quat::IDENTITY, lamp);
         }
     }
-    // 모리의 가게 천막과 짐
+    // 문이 없는 벽 앞의 어둠을 촛불로 끊는다. 카메라가 서는 남쪽에는 세우지 않고,
+    // 벽에 붙이면 돌의 물기가 번쩍이므로 떼어 놓는다.
+    let walls = [37.5, 63.0, 79.5, 90.8, 105.0, 121.5].map(|x| (x, -5.4));
+    // 장미창 밑에도 두 자루씩 세운다. 서쪽은 처음 서는 자리의 눈앞을 비킨다.
+    for (x, z) in walls.into_iter().chain([(2.0, 13.5), (2.0, 20.0), (138.0, 4.5), (138.0, 13.5)]) {
+        gothic::candelabrum(rig.out, Vec3::new(x, 0.0, z), Quat::IDENTITY, lamp);
+    }
+    // 천장의 칸 가운데마다 낮게 드리운 샹들리에. 바람기둥이 선 x 110은 비운다.
     rig.material = PLAIN;
-    for x in [22.0, 24.0, 26.0] {
-        rig.turned(Awning, Vec3::new(x, 5.0, -8.0), Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
+    for x in [6.9, 35.5, 90.7, 133.1] {
+        let hook = Vec3::new(x, 13.0, 6.0);
+        rig.turned(Chandelier, hook, Quat::IDENTITY, Vec3::splat(1.8), Vec3::ONE);
+        gothic::flames(rig.out, Flames, hook, Quat::IDENTITY, Vec3::splat(1.8), lamp);
+        rig.turned(Cylinder, hook.with_y(37.25), Quat::IDENTITY, Vec3::new(0.07, 48.5, 0.07), hex(0x14161a));
     }
-    for (shape, at, turn) in [(Suitcase, Vec3::new(27.6, 0.0, -7.0), 0.5), (Backpack, Vec3::new(30.8, 0.0, -6.8), 2.8), (Armchair, Vec3::new(70.4, 36.0, -24.4), 3.1), (Woodlog, Vec3::new(70.0, 0.0, 9.6), 0.0), (Telescope, Vec3::new(56.9, 36.0, -20.9), 0.4)] {
-        rig.turned(shape, at, Quat::from_rotation_y(turn), Vec3::splat(1.4), Vec3::ONE);
+    // 모리의 짐과, 샘과 꼭대기의 의자
+    for (shape, at, turn, size, tint) in [
+        (Sacks, Vec3::new(27.2, 0.0, -7.0), 0.3, 0.9, WARM),
+        (Backpack, Vec3::new(30.8, 0.0, -6.8), 2.8, 1.4, WARM),
+        (Telescope, Vec3::new(56.9, 36.0, -20.9), 0.4, 1.4, WARM),
+        (HighChair, Vec3::new(70.4, 36.0, -24.4), 0.0, 1.15, WARM),
+        (HighChair, Vec3::new(73.6, 0.0, 9.6), 3.6, 1.15, WARM),
+    ] {
+        rig.turned(shape, at, Quat::from_rotation_y(turn), Vec3::splat(size), hex(tint));
     }
     for [west, east, north, south, top] in MOUNDS {
         turf(&mut rig, Vec3::new((west + east) / 2.0, top, (north + south) / 2.0), (east - west) / 2.0, (south - north) / 2.0);
     }
-    // 분수
+    // 넓은 바닥을 천장의 칸을 따라 짙은 돌띠로 나누고, 빈 칸에는 장미 문양을 박는다.
+    rig.material = STONE;
+    let band = hex(0x5c636a);
+    for z in [-3.0, 13.6] {
+        rig.turned(Box, Vec3::new(70.0, -0.09, z), Quat::IDENTITY, Vec3::new(139.0, 0.21, 0.7), band);
+    }
+    for n in 0..=10 {
+        rig.turned(Box, Vec3::new(n as f32 * 14.0, -0.09, 5.3), Quat::IDENTITY, Vec3::new(0.7, 0.2, 15.9), band);
+    }
+    for x in [21.0, 49.0, 91.0, 133.0] {
+        crate::crystal::piece(&mut rig, RoseInlay, Vec3::new(x, 0.0, 5.3), Quat::IDENTITY, Vec3::new(1.3, 0.4, 1.3), hex(0x76858f));
+    }
+    // 분수. 남쪽에서 보는 눈앞을 막지 않게 낮고, 폭은 `sim::hub`의 턱과 같다.
     let pool = Vec3::new(70.0, 0.0, 5.0);
     rig.material = STONE;
-    rig.turned(Fountain, pool, Quat::IDENTITY, Vec3::splat(2.2), Vec3::ONE);
+    rig.turned(Fountain, pool, Quat::IDENTITY, Vec3::new(1.9, 1.2, 1.9), Vec3::ONE);
     rig.material = PLAIN;
-    rig.turned(Cylinder, pool + Vec3::Y * 0.36, Quat::IDENTITY, Vec3::new(3.5, 0.06, 3.5), hex(0x2f7088));
-    rig.turned(Cylinder, pool + Vec3::Y * 1.78, Quat::IDENTITY, Vec3::new(1.72, 0.04, 1.72), hex(0x4a8ca0));
-    // 북쪽 벽 앞의 나무와 덤불. 남쪽은 화면을 가리지 않게 낮은 꽃만 심는다.
-    for (x, size) in [(7.0, 3.6), (34.0, 3.2), (63.0, 4.0), (68.0, 3.2), (75.5, 3.8), (91.0, 4.2), (106.0, 3.4), (115.0, 4.2), (125.0, 3.4), (131.0, 4.4), (137.0, 3.6)] {
-        let foot = Vec3::new(x, 0.0, -6.6);
-        rig.material = PLAIN;
-        rig.turned(Cylinder, foot + Vec3::Y * size * 0.4, Quat::IDENTITY, Vec3::new(size * 0.14, size * 0.8, size * 0.14), hex(0x7a4f36));
-        rig.material = GRASS;
-        let color = [0x5fae45, 0x9a6a3a, 0x4f9e3c][x as usize % 3];
-        rig.turned(Bush, foot + Vec3::Y * 1.05 * size, Quat::from_rotation_y(x), Vec3::splat(0.8 * size) * Vec3::new(1.0, 1.0, 0.7), hex(color));
-    }
-    rig.material = GRASS;
-    for i in 0..64 {
-        let at = Vec3::new(1.2 + i as f32 * 2.18, 0.0, 25.4 + next() * 0.4);
-        rig.turned(Bower, at, Quat::from_rotation_y(i as f32), Vec3::new(0.9 + next() * 0.4, 0.45 + next() * 0.2, 0.5), hex(LEAVES[i % 3]));
-    }
-    // 남쪽 담 위의 쇠울타리
-    rig.material = PLAIN;
-    for i in 0..93 {
-        rig.turned(Spears, Vec3::new(0.75 + i as f32 * 1.5, 0.8, 26.5), Quat::IDENTITY, Vec3::new(1.0, 0.8, 1.0), Vec3::ONE);
-    }
+    rig.turned(Cylinder, pool + Vec3::Y * 0.2, Quat::IDENTITY, Vec3::new(3.0, 0.06, 3.0), hex(0x1c3c4c));
+    rig.turned(Cylinder, pool + Vec3::Y * 0.97, Quat::IDENTITY, Vec3::new(1.48, 0.04, 1.48), hex(0x2a5668));
+}
+
+/// 층의 천 빛깔을 오래된 천처럼 바랜 것. 그대로 쓰면 잿빛 홀에서 너무 튄다.
+fn faded(place: Place) -> Vec3 {
+    let cloth = hex(theme(place).cloths[1]);
+    cloth.lerp(Vec3::splat(cloth.element_sum() / 3.0), 0.45)
+}
+
+/// 납 테를 두른 색유리 한 장. `size`는 테까지의 너비와 높이다.
+fn pane(out: &mut Vec<Instance>, at: Vec3, turn: Quat, [wide, tall]: [f32; 2], color: u32) {
+    let mut rig = Rig::new(out, at, turn);
+    rig.part(Box, [0.0; 3], [wide * 1.04, tall * 1.04, 0.1], 0x14161a);
+    rig.material = GLOW;
+    rig.part(Box, [0.0; 3], [wide * 0.86, tall * 0.86, 0.14], color);
+    rig.out.last_mut().expect("방금 넣었다").form = GLAZED;
 }
 
 /// 깬 층만큼 깨어나는 성. 들어설 때마다 창에 서쪽부터 불이 번지고 깃발이 기둥을 오른다.
@@ -325,8 +334,12 @@ pub fn awake(out: &mut Vec<Instance>, world: &World, time: f32) {
         rig.turned(RoseGlass, Vec3::new(74.0, 42.8, -25.37), Quat::IDENTITY, Vec3::ONE, hex(0xff9ac8) * (0.9 + (time * 2.2).sin() * 0.1));
     }
     if done(Place::Throne) {
-        // 노래를 나눠 부르기로 한 뒤로는 성 위에 무지개가 떠 있다.
-        crate::throne::rainbow(rig.out, Vec3::new(75.0, 30.0, -38.0), 30.0, 1.1);
+        // 노래를 나눠 부르기로 한 뒤로는 홀의 천장 밑에 무지개가 떠 있다.
+        for (n, i) in (0..7).flat_map(|n| (0..24).map(move |i| (n, i))) {
+            let far = 26.0 - n as f32 * 0.7;
+            let turn = Quat::from_rotation_z((11.5 - i as f32) / 24.0 * PI);
+            pane(rig.out, Vec3::new(70.0, 30.0, -19.9) + turn * Vec3::Y * far, turn, [far * PI / 24.0, 0.7], STAINED[n]);
+        }
     }
     // 깃발: 정원은 문 양옆, 나머지는 저마다의 꼭대기에서 오른다.
     rig.material = PLAIN;
@@ -337,7 +350,7 @@ pub fn awake(out: &mut Vec<Instance>, world: &World, time: f32) {
             let up = (since / 2.5).min(1.0);
             let wave = Quat::from_rotation_y((time * 2.6 + top.x).sin() * 0.25);
             let at = top - Vec3::Y * (1.3 + (1.0 - up) * (tall - 3.0));
-            rig.turned(Streamer, at, wave, Vec3::new(1.25, 1.45, 1.0 + (time * 4.0).sin() * 0.6), hex(theme(place).cloths[1]) * 1.3);
+            rig.turned(Streamer, at, wave, Vec3::new(1.25, 1.45, 1.0 + (time * 4.0).sin() * 0.6), faded(place) * 0.8);
         }
     }
     // 불이 돌아오기 전에는 시계도 멎어 있다.
@@ -355,8 +368,8 @@ pub fn awake(out: &mut Vec<Instance>, world: &World, time: f32) {
         for i in 0..24 {
             let life = (time * 0.8 + i as f32 / 24.0).fract();
             let turn = Quat::from_rotation_y(i as f32 * 2.4);
-            let at = Vec3::new(70.0, 2.6 + life * 5.5 - life * life * 7.0, 5.0) + turn * Vec3::X * life * 1.6;
-            rig.turned(Ball, at, Quat::IDENTITY, Vec3::splat(0.22), hex(0xbfeeff));
+            let at = Vec3::new(70.0, 1.0 + life * 3.2 - life * life * 4.0, 5.0) + turn * Vec3::X * life * 1.3;
+            rig.turned(Ball, at, Quat::IDENTITY, Vec3::splat(0.08), hex(0x8fb8cc));
         }
     }
 }
