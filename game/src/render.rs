@@ -201,7 +201,6 @@ struct View {
     shadow: TextureView,
     shadow_group: BindGroup,
     main_group: BindGroup,
-    clear_group: BindGroup,
     light_group: BindGroup,
     /// 깊이를 읽으므로 창의 크기가 바뀌면 다시 만든다.
     shade_group: BindGroup,
@@ -209,6 +208,13 @@ struct View {
 
 /// 3D 장면을 그리는 파이프라인.
 struct Passes {
+    /// 비워질 수 있는 가까운 것의 깊이만 까는 것과, 그 자리에 색을 칠하는 것.
+    carve: RenderPipeline,
+    fill: RenderPipeline,
+    /// 불투명한 것. `closed`는 속이 닫힌 도형의 뒷면을 버린다.
+    solid: RenderPipeline,
+    closed: RenderPipeline,
+    /// 하늘과, 가장자리가 비치거나 셰이더가 모양을 오려 내는 것.
     main: RenderPipeline,
     clear: RenderPipeline,
     light: RenderPipeline,
@@ -226,6 +232,9 @@ struct Art {
 pub struct Renderer {
     /// 그림 파일로 저장할 때는 창이 없다.
     surface: Option<Surface<'static>>,
+    /// 다른 모니터로 옮기면 밀도가 달라진다.
+    window: Option<Arc<Window>>,
+    density: f32,
     device: Device,
     queue: Queue,
     config: SurfaceConfiguration,
@@ -240,6 +249,7 @@ pub struct Renderer {
     shapes: Vec<Range<u32>>,
     /// 도형마다 감싼 공의 가운데와 반지름.
     spheres: Vec<Vec4>,
+    hulls: Vec<Hull>,
     instances: Buffer,
     bones: Buffer,
     color: TextureView,
@@ -262,7 +272,7 @@ impl Renderer {
     /// 창이 없으면 `capture`로만 그린다. `pictures`는 `Ui::picture`에서 번호로 쓸 PNG들이다.
     pub fn new(window: Option<Arc<Window>>, width: u32, height: u32, pictures: &[&[u8]], graphics: Graphics) -> Self {
         let instance = wgpu::Instance::new(InstanceDescriptor::new_without_display_handle());
-        let surface = window.map(|w| instance.create_surface(w).expect("화면 표면을 만들 수 없습니다"));
+        let surface = window.clone().map(|w| instance.create_surface(w).expect("화면 표면을 만들 수 없습니다"));
         let adapter = pollster::block_on(instance.request_adapter(&RequestAdapterOptions {
             power_preference: PowerPreference::HighPerformance,
             compatible_surface: surface.as_ref(),
@@ -306,6 +316,7 @@ impl Renderer {
         };
         let Meshes { vertices: mesh, ranges: shapes, mut textures } = shapes::build();
         let spheres = shapes.iter().map(|r| sphere(&mesh[r.start as usize..r.end as usize])).collect();
+        let hulls = shapes.iter().map(|r| hull(&mesh[r.start as usize..r.end as usize])).collect();
         let (mesh, order) = weld(&mesh, &shapes);
         let vertices = buffer(size_of_val(&mesh[..]), BufferUsages::VERTEX);
         queue.write_buffer(&vertices, 0, bytemuck::cast_slice(&mesh));
@@ -332,7 +343,7 @@ impl Renderer {
             ..Default::default()
         });
         let post = Post::new(&device, config.format);
-        let Targets { color, depth, glow } = targets(&device, &post, &config, graphics);
+        let Targets { color, depth, glow } = targets(&device, &post, &config, graphics, density(window.as_ref()));
         let art = Art { textures, picture_sampler, shadow_sampler };
         let views = views(&device, &passes, &art, &bones, &depth, graphics);
 
@@ -416,6 +427,8 @@ impl Renderer {
         let doors = Doors::new(&device, &queue, config.format);
         Self {
             lost: false,
+            density: density(window.as_ref()),
+            window,
             surface,
             device,
             queue,
@@ -429,6 +442,7 @@ impl Renderer {
             indices,
             shapes,
             spheres,
+            hulls,
             instances,
             bones,
             color,
@@ -456,10 +470,11 @@ impl Renderer {
             return;
         }
         (self.config.width, self.config.height) = (width, height);
+        self.density = density(self.window.as_ref());
         if let Some(surface) = &self.surface {
             surface.configure(&self.device, &self.config);
         }
-        Targets { color: self.color, depth: self.depth, glow: self.glow } = targets(&self.device, &self.post, &self.config, self.graphics);
+        Targets { color: self.color, depth: self.depth, glow: self.glow } = targets(&self.device, &self.post, &self.config, self.graphics, self.density);
         for view in &mut self.views {
             view.shade_group = shade_group(&self.device, &self.passes.shade, &view.scene, &self.depth);
         }
@@ -561,22 +576,22 @@ impl Renderer {
         let Frame { views, heroes, instances, bones, ui, veil, under, time, sky } = frame;
         self.queue.write_buffer(&self.bones, 0, bytemuck::cast_slice(&bones[..bones.len().min(MAX_BONES)]));
         // 3D 장면은 설정에 따라 창보다 작게 그린 뒤 `post`에서 늘린다.
-        let inner = inner(&self.config, self.graphics);
+        let inner = inner(&self.config, self.graphics, self.density);
         let shrink = inner / self.size();
         let shrunk = |(at, size): Rect| (at * shrink, size * shrink);
         let shots: Vec<_> = self.views.iter().zip(views.iter().map(|&(view, rect)| (view, shrunk(rect)))).collect();
         let sun = if *sky == Sky::Night { NIGHT } else { SUN }.normalize();
         let shadow_size = SHADOWS[self.graphics.shadow as usize];
+        // 나눠 볼 때는 제 사람만, 함께 보면 둘 다다.
+        let own = |n: usize| -> [Vec4; 2] { std::array::from_fn(|i| if shots.len() == 1 || i == n { heroes[i] } else { Vec4::ZERO }) };
         for (n, &(View { scene: buffer, .. }, (pose, (at, size)))) in shots.iter().enumerate() {
-            // 나눠 볼 때는 제 사람만, 함께 보면 둘 다다.
-            let own = |i: usize| if shots.len() == 1 || i == n { heroes[i] } else { Vec4::ZERO };
             let scene = Scene {
                 view_proj: view_proj(pose, size),
                 sun_view_proj: sun_view(sun, shadow_size, pose),
                 eye: pose.eye.extend(*time),
                 sun: sun.extend(*sky as i32 as f32),
                 rect: Vec4::new(at.x, at.y, size.x, size.y),
-                heroes: std::array::from_fn(own),
+                heroes: own(n),
             };
             self.queue.write_buffer(buffer, 0, bytemuck::bytes_of(&scene));
         }
@@ -584,17 +599,25 @@ impl Renderer {
         let lights = instances.partition_point(|i| i.order().0 < 2);
         let around: Vec<Vec4> = instances.iter().map(|i| reach(self.spheres[i.shape as usize], i)).collect();
         let mut seen = vec![];
-        // 화면마다 불투명한 것, 반투명한 것, 빛의 차례다. 넘치면 뒤에 담는 그림자부터 빠진다.
+        // 화면마다 비워질 수 있는 가까운 것, 나머지 불투명한 것, 하늘처럼 따로 그리는 것, 반투명한 것, 빛의 차례다. 넘치면 뒤에 담는 그림자부터 빠진다.
         let lists: Vec<_> = shots
             .iter()
-            .map(|&(_, (pose, (_, size)))| {
+            .enumerate()
+            .map(|(n, &(_, (pose, (_, size))))| {
+                let own = own(n);
                 let lens = view_proj(pose, size);
                 // 좁은 렌즈에서는 먼 것도 크게 보인다.
                 let speck = (SPECK / half(LENS)).max(SPECK_PIXELS / size.y) * half(pose.lens);
                 // 안내판의 글자는 작은 도형을 모은 것이라 획이 빠지면 안 된다.
                 let small = |i: &Instance| i.shape >= Shape::OakTree as u32 || i.shape == Shape::Bush as u32 || i.shape == Shape::Flower as u32;
                 let large = |i: &Instance, at: Vec3, reach: f32| !small(i) || reach > at.distance(pose.eye) * speck;
-                [0..solid, solid..lights, lights..instances.len()].map(|range| pick(&mut seen, (instances, &around), range, lens, large))
+                let gaps = gaps(pose.eye, own);
+                let mut lists: [Vec<usize>; 5] = Default::default();
+                for n in visible((instances, &around), 0..instances.len(), lens, large) {
+                    let list = if n >= lights { 4 } else if n >= solid { 3 } else { self.kind(&instances[n], around[n], &gaps) as usize };
+                    lists[list].push(n);
+                }
+                lists.map(|list| gather(&mut seen, (instances, &self.hulls), list))
             })
             .collect();
         let shadows: Vec<_> = shots
@@ -605,7 +628,7 @@ impl Renderer {
                     return vec![];
                 }
                 let casts = |i: &Instance, at: Vec3, reach: f32| !matches!(i.material, SKY | GLOW | FLAME | ENERGY) && reach > at.distance(pose.target) * SHADOW_SPECK;
-                pick(&mut seen, (instances, &around), 0..solid, sun_view(sun, shadow_size, pose), casts)
+                gather(&mut seen, (instances, &self.hulls), visible((instances, &around), 0..solid, sun_view(sun, shadow_size, pose), casts))
             })
             .collect();
         self.queue.write_buffer(&self.instances, 0, bytemuck::cast_slice(&seen));
@@ -641,13 +664,20 @@ impl Renderer {
             }),
             ..Default::default()
         });
-        for (&(view, (_, (at, size))), [solid, clear, light]) in shots.iter().zip(&lists) {
+        for (&(view, (_, (at, size))), [near, solid, odd, clear, light]) in shots.iter().zip(&lists) {
             pass.set_viewport(at.x, at.y, size.x, size.y, 0.0, 1.0);
-            pass.set_pipeline(&self.passes.main);
             pass.set_bind_group(0, &view.main_group, &[]);
-            self.draw_shapes(&mut pass, solid);
+            for pipeline in [&self.passes.carve, &self.passes.fill] {
+                pass.set_pipeline(pipeline);
+                self.draw_shapes(&mut pass, near);
+            }
+            for (pipeline, closed) in [(&self.passes.closed, true), (&self.passes.solid, false)] {
+                pass.set_pipeline(pipeline);
+                self.draw_shapes(&mut pass, solid.iter().filter(|d| d.closed == closed));
+            }
+            pass.set_pipeline(&self.passes.main);
+            self.draw_shapes(&mut pass, odd);
             pass.set_pipeline(&self.passes.clear);
-            pass.set_bind_group(0, &view.clear_group, &[]);
             self.draw_shapes(&mut pass, clear);
             pass.set_pipeline(&self.passes.light);
             pass.set_bind_group(0, &view.light_group, &[]);
@@ -715,32 +745,152 @@ impl Renderer {
         }
     }
 
-    fn draw_shapes(&self, pass: &mut RenderPass, draws: &[Draw]) {
+    /// 불투명한 `i`를 어느 파이프라인으로 그릴지. `gaps`는 셰이더가 벽을 비울 수 있는 자리다.
+    fn kind(&self, i: &Instance, ball: Vec4, gaps: &Gaps) -> Kind {
+        let odd = matches!(i.material, SKY | BUBBLE | FLAME) || i.material == GLOW && i.form == PLATE || i.material == PLAIN && i.form == SOFT;
+        if odd {
+            Kind::Odd
+        } else if i.bones == 0 && touches(self.hulls[i.shape as usize].0, i, ball, gaps) {
+            Kind::Near
+        } else {
+            Kind::Solid
+        }
+    }
+
+    fn draw_shapes<'a>(&self, pass: &mut RenderPass, draws: impl IntoIterator<Item = &'a Draw>) {
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.set_vertex_buffer(1, self.instances.slice(..));
         pass.set_index_buffer(self.indices.slice(..), IndexFormat::Uint32);
-        for (shape, range) in draws {
+        for Draw { shape, range, .. } in draws {
             pass.draw_indexed(self.shapes[*shape as usize].clone(), 0, range.clone());
         }
     }
 }
 
 /// 한 번에 그리는 도형 하나와, 인스턴스 버퍼에서 이어진 범위.
-type Draw = (u32, Range<u32>);
+#[derive(PartialEq, Debug)]
+struct Draw {
+    shape: u32,
+    /// 뒷면을 버려도 되는 것.
+    closed: bool,
+    range: Range<u32>,
+}
 
-/// `range`에서 `lens`에 비치고 `keep`이 남기는 것을 `seen`에 차례 그대로 옮겨 담는다. `keep`은 감싼 공의 가운데와 반지름도 받는다.
-fn pick(seen: &mut Vec<Instance>, (instances, around): (&[Instance], &[Vec4]), range: Range<usize>, lens: Mat4, keep: impl Fn(&Instance, Vec3, f32) -> bool) -> Vec<Draw> {
-    let planes = planes(lens);
-    let mut draws: Vec<Draw> = vec![];
-    for (i, ball) in instances[range.clone()].iter().zip(&around[range]) {
-        let (middle, reach) = (ball.truncate(), ball.w);
-        if seen.len() == MAX_INSTANCES || !keep(i, middle, reach) || !planes.iter().all(|p| p.dot(middle.extend(1.0)) > -reach) {
-            continue;
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Kind {
+    /// 비워질 수 있을 만큼 가까운 것
+    Near,
+    Solid,
+    /// 하늘과, 셰이더가 비치게 하거나 오려 내는 것
+    Odd,
+}
+
+/// 셰이더의 `opened`가 벽을 비울 수 있는 자리.
+struct Gaps {
+    /// 아래의 공을 모두 감싼 공. 멀리 있는 대부분을 한 번에 거른다.
+    all: Vec4,
+    /// 첫 번째는 눈의 둘레이고, 나머지는 눈에서 사람까지 벌어지는 원뿔이다.
+    balls: Vec<Vec4>,
+}
+
+fn gaps(eye: Vec3, heroes: [Vec4; 2]) -> Gaps {
+    const STEPS: usize = 8;
+    let mut balls = vec![eye.extend(5.0)];
+    for hero in heroes.into_iter().filter(|h| h.w > 0.0) {
+        let (to, wide) = (hero.truncate() - eye, 2.4 * (1.0 + (hero.w - 1.0) * 1.6).max(0.0));
+        balls.extend((1..=STEPS).map(|n| {
+            let (end, half) = (n as f32 / STEPS as f32, 0.5 / STEPS as f32);
+            (eye + to * (end - half)).extend(wide * end + to.length() * half)
+        }));
+    }
+    let all = balls.iter().map(|b| b.truncate().distance(eye) + b.w).fold(0.0, f32::max);
+    Gaps { all: eye.extend(all), balls }
+}
+
+/// 놓인 도형을 감싼 상자가 `gaps` 가운데 하나에 닿는지. 넉넉하게 잡는다.
+fn touches((low, high): (Vec3, Vec3), i: &Instance, ball: Vec4, gaps: &Gaps) -> bool {
+    // 안내판과 저장 등불과 축대는 더 멀리서부터 비운다.
+    let wide = if matches!(i.form, BOARD | WHOLE) || i.material == BRICK && i.form == FAR { 4.5 } else { 0.0 };
+    if gaps.all.truncate().distance_squared(ball.truncate()) > (gaps.all.w + 0.3 + wide + ball.w).powi(2) {
+        return false;
+    }
+    // 0.3은 바람에 흔들리는 잎의 몫이다.
+    let mut close = gaps.balls.iter().enumerate().map(|(n, gap)| (gap.truncate(), gap.w + 0.3 + if n == 0 { wide } else { 0.0 }))
+        .filter(|&(at, reach)| at.distance_squared(ball.truncate()) <= (ball.w + reach).powi(2)).peekable();
+    if close.peek().is_none() {
+        return false;
+    }
+    let axes = [i.model.x_axis, i.model.y_axis, i.model.z_axis].map(Vec4::truncate);
+    let long = Vec3::from(axes.map(Vec3::length)).max(Vec3::splat(0.00001));
+    let [x, y, z] = [0, 1, 2].map(|k| axes[k] / long[k]);
+    // 축이 비스듬하면 상자로 잴 수 없다.
+    if x.dot(y).abs().max(y.dot(z).abs()).max(z.dot(x).abs()) > 0.001 {
+        return true;
+    }
+    close.any(|(at, reach)| {
+        let from = at - i.model.w_axis.truncate();
+        let at = Vec3::new(from.dot(x), from.dot(y), from.dot(z));
+        // 납작하게 눌린 축은 방향을 몰라 거리가 0으로 나온다. 닿은 쪽으로 틀리므로 괜찮다.
+        at.distance_squared(at.clamp(low * long, high * long)) <= reach * reach
+    })
+}
+
+/// 도형의 둘레와, 속이 닫혀 바깥에서는 뒷면이 보이지 않는지.
+type Hull = ((Vec3, Vec3), bool);
+
+fn hull(vertices: &[Vertex]) -> Hull {
+    let points = || vertices.iter().map(|v| v.position);
+    let around = points().fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(low, high), p| (low.min(p), high.max(p)));
+    // 같은 자리의 꼭짓점은 법선이 달라도 하나로 본다. 0을 더해 -0을 0으로 바꾼다.
+    let mut ids = HashMap::new();
+    let corners: Vec<usize> = points().map(|p| { let next = ids.len(); *ids.entry((p + 0.0).to_array().map(f32::to_bits)).or_insert(next) }).collect();
+    // 떨어진 조각마다 부피를 재야 뒤집힌 조각을 찾는다.
+    let mut roots: Vec<usize> = (0..ids.len()).collect();
+    fn root(roots: &mut [usize], mut n: usize) -> usize {
+        while roots[n] != n {
+            roots[n] = roots[roots[n]];
+            n = roots[n];
         }
+        n
+    }
+    let mut edges: HashMap<(usize, usize), i32> = HashMap::new();
+    for face in corners.chunks_exact(3) {
+        for (a, b) in [(face[0], face[1]), (face[1], face[2]), (face[2], face[0])] {
+            if a != b {
+                *edges.entry((a.min(b), a.max(b))).or_default() += if a < b { 1 } else { -1 };
+            }
+            let (a, b) = (root(&mut roots, a), root(&mut roots, b));
+            roots[a] = b;
+        }
+    }
+    let mut volumes: HashMap<usize, f32> = HashMap::new();
+    let middle = around.0.midpoint(around.1);
+    for (face, v) in corners.chunks_exact(3).zip(vertices.chunks_exact(3)) {
+        let [a, b, c] = [0, 1, 2].map(|n| v[n].position - middle);
+        *volumes.entry(root(&mut roots, face[0])).or_default() += a.dot(b.cross(c));
+    }
+    (around, edges.values().all(|&n| n == 0) && volumes.values().all(|&v| v > 0.0))
+}
+
+/// `range`에서 `lens`에 비치고 `keep`이 남기는 것의 번호. `keep`은 감싼 공의 가운데와 반지름도 받는다.
+fn visible((instances, around): (&[Instance], &[Vec4]), range: Range<usize>, lens: Mat4, keep: impl Fn(&Instance, Vec3, f32) -> bool) -> Vec<usize> {
+    let planes = planes(lens);
+    range.filter(|&n| {
+        let (middle, reach) = (around[n].truncate(), around[n].w);
+        keep(&instances[n], middle, reach) && planes.iter().all(|p| p.dot(middle.extend(1.0)) > -reach)
+    }).collect()
+}
+
+/// `list`의 것을 `seen`에 차례 그대로 옮겨 담는다. 자리가 없으면 나머지는 그리지 않는다.
+fn gather(seen: &mut Vec<Instance>, (instances, hulls): (&[Instance], &[Hull]), list: Vec<usize>) -> Vec<Draw> {
+    let mut draws: Vec<Draw> = vec![];
+    for i in list.into_iter().map(|n| &instances[n]).take(MAX_INSTANCES - seen.len()) {
         let at = seen.len() as u32;
+        // 뒤집어 놓거나 뼈로 움직이는 것은 앞뒤를 알 수 없다.
+        let closed = hulls[i.shape as usize].1 && i.bones == 0 && i.model.determinant() > 0.0;
         match draws.last_mut() {
-            Some((shape, range)) if *shape == i.shape => range.end = at + 1,
-            _ => draws.push((i.shape, at..at + 1)),
+            Some(d) if (d.shape, d.closed) == (i.shape, closed) => d.range.end = at + 1,
+            _ => draws.push(Draw { shape: i.shape, closed, range: at..at + 1 }),
         }
         seen.push(*i);
     }
@@ -934,20 +1084,36 @@ fn passes(device: &Device, shader: &ShaderModule, graphics: Graphics) -> Passes 
         multiview_mask: None,
         cache: None,
     });
-    let scene_pipeline = |fragment, primitive, depth_write, blend| device.create_render_pipeline(&RenderPipelineDescriptor {
+    // 묶음 하나를 여러 파이프라인이 함께 쓰려면 배치를 직접 적어야 한다.
+    let entry = |binding, ty| BindGroupLayoutEntry { binding, visibility: ShaderStages::VERTEX_FRAGMENT, ty, count: None };
+    let data = |ty| BindingType::Buffer { ty, has_dynamic_offset: false, min_binding_size: None };
+    let picture = |sample_type, view_dimension| BindingType::Texture { sample_type, view_dimension, multisampled: false };
+    let group = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
         label: None,
-        layout: None,
+        entries: &[
+            entry(0, data(BufferBindingType::Uniform)),
+            entry(1, picture(TextureSampleType::Depth, TextureViewDimension::D2)),
+            entry(2, BindingType::Sampler(SamplerBindingType::Comparison)),
+            entry(3, picture(TextureSampleType::Float { filterable: true }, TextureViewDimension::D2Array)),
+            entry(4, BindingType::Sampler(SamplerBindingType::Filtering)),
+            entry(5, data(BufferBindingType::Storage { read_only: true })),
+        ],
+    });
+    let shared = device.create_pipeline_layout(&PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(&group)], immediate_size: 0 });
+    let scene_pipeline = |fragment, cull_mode, (depth_write, depth_compare), blend: Option<BlendState>, write_mask| device.create_render_pipeline(&RenderPipelineDescriptor {
+        label: None,
+        layout: (fragment != "fs_light").then_some(&shared),
         vertex: VertexState {
             module: shader,
             entry_point: Some("vs"),
             compilation_options: Default::default(),
             buffers: &vertex_buffers,
         },
-        primitive,
+        primitive: PrimitiveState { cull_mode, ..Default::default() },
         depth_stencil: Some(DepthStencilState {
             format: DEPTH,
             depth_write_enabled: Some(depth_write),
-            depth_compare: Some(CompareFunction::Less),
+            depth_compare: Some(depth_compare),
             stencil: Default::default(),
             bias: Default::default(),
         }),
@@ -958,18 +1124,23 @@ fn passes(device: &Device, shader: &ShaderModule, graphics: Graphics) -> Passes 
             compilation_options: Default::default(),
             targets: &[Some(ColorTargetState {
                 format: HDR,
-                blend: Some(blend),
-                write_mask: ColorWrites::ALL,
+                blend,
+                write_mask,
             })],
         }),
         multiview_mask: None,
         cache: None,
     });
-    let main = scene_pipeline("fs", PrimitiveState::default(), true, BlendState::ALPHA_BLENDING);
+    let (all, near) = (ColorWrites::ALL, CompareFunction::Less);
+    let carve = scene_pipeline("fs_carve", None, (true, near), None, ColorWrites::empty());
+    let fill = scene_pipeline("fs_solid", None, (false, CompareFunction::Equal), None, all);
+    let solid = scene_pipeline("fs_solid", None, (true, near), None, all);
+    let closed = scene_pipeline("fs_solid", Some(Face::Back), (true, near), None, all);
+    let main = scene_pipeline("fs", None, (true, near), Some(BlendState::ALPHA_BLENDING), all);
     // 비눗방울 뒤의 옷과 빛이 지워지지 않게 깊이를 남기지 않는다.
-    let clear = scene_pipeline("fs", PrimitiveState::default(), false, BlendState::ALPHA_BLENDING);
+    let clear = scene_pipeline("fs", None, (false, near), Some(BlendState::ALPHA_BLENDING), all);
     // 알파를 미리 곱한 색이라 빛나는 것과 가리는 것을 한 번에 그린다.
-    let light = scene_pipeline("fs_light", PrimitiveState::default(), false, BlendState::PREMULTIPLIED_ALPHA_BLENDING);
+    let light = scene_pipeline("fs_light", None, (false, near), Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING), all);
     let shade = device.create_render_pipeline(&RenderPipelineDescriptor {
         label: None,
         layout: None,
@@ -986,7 +1157,7 @@ fn passes(device: &Device, shader: &ShaderModule, graphics: Graphics) -> Passes 
         multiview_mask: None,
         cache: None,
     });
-    Passes { main, clear, light, shadow, shade }
+    Passes { carve, fill, solid, closed, main, clear, light, shadow, shade }
 }
 
 fn views(device: &Device, passes: &Passes, art: &Art, bones: &Buffer, depth: &TextureView, graphics: Graphics) -> [View; 2] {
@@ -1003,9 +1174,9 @@ fn views(device: &Device, passes: &Passes, art: &Art, bones: &Buffer, depth: &Te
                 BindGroupEntry { binding: 5, resource: bones.as_entire_binding() },
             ],
         });
-        let main_group = |pipeline: &RenderPipeline| device.create_bind_group(&BindGroupDescriptor {
+        let main_group = device.create_bind_group(&BindGroupDescriptor {
             label: None,
-            layout: &pipeline.get_bind_group_layout(0),
+            layout: &passes.main.get_bind_group_layout(0),
             entries: &[
                 BindGroupEntry { binding: 0, resource: scene.as_entire_binding() },
                 BindGroupEntry { binding: 1, resource: BindingResource::TextureView(&shadow) },
@@ -1025,17 +1196,23 @@ fn views(device: &Device, passes: &Passes, art: &Art, bones: &Buffer, depth: &Te
                 BindGroupEntry { binding: 5, resource: bones.as_entire_binding() },
             ],
         });
-        let clear_group = main_group(&passes.clear);
-        let main_group = main_group(&passes.main);
         let shade_group = shade_group(device, &passes.shade, &scene, depth);
-        View { scene, shadow, shadow_group, main_group, clear_group, light_group, shade_group }
+        View { scene, shadow, shadow_group, main_group, light_group, shade_group }
     })
 }
 
 /// 3D 장면을 그리는 크기(픽셀).
-fn inner(config: &SurfaceConfiguration, graphics: Graphics) -> Vec2 {
-    let part = DETAILS[graphics.detail as usize];
-    Vec2::from([config.width, config.height].map(|n| (n * part / 100).max(1) as f32))
+fn inner(config: &SurfaceConfiguration, graphics: Graphics, density: f32) -> Vec2 {
+    let part = DETAILS[graphics.detail as usize] as f32 / 100.0 * (DENSEST / density).min(1.0);
+    Vec2::from([config.width, config.height].map(|n| (n as f32 * part + 0.001).floor().max(1.0)))
+}
+
+/// 3D 장면을 그리는 가장 촘촘한 밀도. 화면의 한 점에 픽셀이 둘씩인 맥에서 모두 그리면 두 배 가까이 느린데, 눈으로는 거의 가릴 수 없다. 글자와 메뉴는 늘 화면의 픽셀대로 그린다.
+const DENSEST: f32 = 1.5;
+
+/// 화면의 한 점을 이루는 픽셀 수.
+fn density(window: Option<&Arc<Window>>) -> f32 {
+    window.filter(|_| cfg!(target_os = "macos")).map_or(1.0, |w| w.scale_factor() as f32)
 }
 
 fn samples(graphics: Graphics) -> u32 {
@@ -1053,8 +1230,8 @@ struct Targets {
     glow: Glow,
 }
 
-fn targets(device: &Device, post: &Post, config: &SurfaceConfiguration, graphics: Graphics) -> Targets {
-    let size = inner(config, graphics).as_uvec2();
+fn targets(device: &Device, post: &Post, config: &SurfaceConfiguration, graphics: Graphics, density: f32) -> Targets {
+    let size = inner(config, graphics, density).as_uvec2();
     let make = |format, usage| target(device, size.x, size.y, samples(graphics), format, TextureUsages::RENDER_ATTACHMENT | usage);
     let glow = post.glow(device, size.x, size.y);
     // 겹쳐 뽑지 않으면 모을 것도 없어 장면에 바로 그린다.
@@ -1146,8 +1323,70 @@ mod tests {
         let around: Vec<Vec4> = all.iter().map(|i| reach(Vec4::new(0.0, 0.0, 0.0, 0.9), i)).collect();
         let lens = view_proj(Pose::new(Vec3::ZERO, Vec3::NEG_Z), Vec2::splat(100.0));
         let mut seen = vec![];
-        let draws = pick(&mut seen, (&all, &around), 0..all.len(), lens, |_, _, _| true);
-        assert_eq!(draws, [(Shape::Box as u32, 0..2), (Shape::Ball as u32, 2..3), (Shape::Box as u32, 3..4)]);
+        let hulls = vec![((Vec3::splat(-0.5), Vec3::splat(0.5)), true); Shape::Ball as usize + Shape::Box as usize + 1];
+        let draws = gather(&mut seen, (&all, &hulls), visible((&all, &around), 0..all.len(), lens, |_, _, _| true));
+        let drawn = |shape: Shape, range| Draw { shape: shape as u32, closed: true, range };
+        assert_eq!(draws, [drawn(Shape::Box, 0..2), drawn(Shape::Ball, 2..3), drawn(Shape::Box, 3..4)]);
         assert_eq!(seen.iter().map(|i| i.model.w_axis.x).collect::<Vec<_>>(), [0.0, 1.0, -1.0, 0.0]);
+    }
+    /// 뒷면을 버려도 되는 것은 속이 닫힌 도형뿐이다.
+    #[test]
+    fn only_closed_shapes_lose_their_backs() {
+        let Meshes { vertices, ranges, .. } = shapes::build();
+        let hulls: Vec<Hull> = ranges.iter().map(|r| hull(&vertices[r.start as usize..r.end as usize])).collect();
+        assert!(hulls[Shape::Box as usize].1);
+        let mesh = &vertices[ranges[Shape::Box as usize].start as usize..ranges[Shape::Box as usize].end as usize];
+        // 한 면이 빠지거나 안팎이 뒤집히면 닫힌 것이 아니다.
+        assert!(!hull(&mesh[3..]).1);
+        let inside_out: Vec<Vertex> = mesh.chunks_exact(3).flat_map(|t| [t[0], t[2], t[1]]).collect();
+        assert!(!hull(&inside_out).1);
+    }
+
+    /// 셰이더의 `opened`가 비울 수 있는 점은 모두 가까운 것으로 가린다. 놓치면 벽이 사람을 가린다.
+    #[test]
+    fn whatever_may_open_is_near() {
+        let eye = Vec3::new(3.0, 6.0, -2.0);
+        let unit = (Vec3::splat(-0.5), Vec3::splat(0.5));
+        let mut hits = 0;
+        for n in 0..20000u32 {
+            let r = |k: u32| (((n * 31 + k).wrapping_mul(2654435761) >> 8) % 10000) as f32 / 10000.0;
+            let hero = (eye + Vec3::new(r(1) - 0.5, r(2) - 0.8, r(3) - 0.5) * 24.0).extend(1.0 + r(4));
+            let model = Mat4::from_translation(eye + Vec3::new(r(5) - 0.5, r(6) - 0.5, r(7) - 0.5) * 50.0)
+                * Mat4::from_rotation_y(r(8) * 6.0) * Mat4::from_rotation_x(r(9)) * Mat4::from_scale(Vec3::new(r(10) * 30.0, 0.2 + r(11) * 4.0, 0.2 + r(12) * 2.0));
+            let form = [0, BOARD, WHOLE][n as usize % 3];
+            let i = Instance { model, color: Vec4::ONE, material: PLAIN, bones: 0, form, shape: 0 };
+            let at = model.transform_point3(Vec3::new(r(13), r(14), r(15)) - 0.5);
+            let (to, way) = (hero.truncate() - eye, at - eye);
+            let (far, wide) = (to.length(), 1.0 + (hero.w - 1.0) * 1.6);
+            let deep = way.dot(to) / far;
+            let by_eye = way.length() < match form { BOARD => 9.5, WHOLE => 6.5, _ => 5.0 };
+            let by_hero = deep > 0.0 && deep < far - 0.6 && (way * (far / deep.max(0.01))).distance(to) < 2.4 * wide;
+            if by_eye || by_hero {
+                hits += 1;
+                let ball = reach(Vec3::ZERO.extend(0.75f32.sqrt()), &i);
+                assert!(touches(unit, &i, ball, &gaps(eye, [hero, Vec4::ZERO])), "{n}");
+            }
+        }
+        assert!(hits > 500, "{hits}");
+    }
+
+    /// 촘촘한 화면에서도 3D는 한 점에 1.5픽셀까지만 그리고, 설정에서 낮춘 만큼은 그대로 더 낮아진다.
+    #[test]
+    fn dense_screens_do_not_draw_every_pixel() {
+        let config = |width, height| SurfaceConfiguration {
+            usage: TextureUsages::RENDER_ATTACHMENT,
+            format: TextureFormat::Rgba8UnormSrgb,
+            color_space: Default::default(),
+            width,
+            height,
+            present_mode: PresentMode::Fifo,
+            desired_maximum_frame_latency: 2,
+            alpha_mode: Default::default(),
+            view_formats: vec![],
+        };
+        let at = |detail, density| inner(&config(3456, 2234), Graphics { detail, ..Graphics::default() }, density);
+        assert_eq!(at(2, 1.0), Vec2::new(3456.0, 2234.0));
+        assert_eq!(at(2, 2.0), Vec2::new(2592.0, 1675.0));
+        assert_eq!(at(0, 2.0), Vec2::new(1296.0, 837.0));
     }
 }

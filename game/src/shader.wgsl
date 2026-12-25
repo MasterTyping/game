@@ -116,7 +116,8 @@ struct Instance {
 }
 
 struct Varying {
-    @builtin(position) clip: vec4f,
+    // 깊이만 먼저 깔고 같은 자리에 색을 칠하므로, 파이프라인이 달라도 값이 같아야 한다.
+    @invariant @builtin(position) clip: vec4f,
     @location(0) world: vec3f,
     @location(1) normal: vec3f,
     @location(2) color: vec4f,
@@ -2494,24 +2495,29 @@ fn opened(in: Varying) -> bool {
     return open > (step + 0.5) / 16.0;
 }
 
+fn emptied(in: Varying) -> bool {
+    return in.still == 1u && (in.material <= BRICK && in.material != SKY && in.material != GLOW || in.material <= BUBBLE && in.form == WHOLE) && opened(in);
+}
+
+// 비워질 수 있는 가까운 것의 깊이만 먼저 깐다. 색은 `fs_solid`가 남은 자리에만 칠한다.
+@fragment
+fn fs_carve(in: Varying) {
+    if (emptied(in)) {
+        discard;
+    }
+}
+
+// 불투명한 것. `discard`가 하나라도 있으면 애플의 GPU가 가려진 픽셀까지 모두 칠하므로 여기서는 쓰지 않는다.
+@fragment
+fn fs_solid(in: Varying) -> @location(0) vec4f {
+    return paint(in, slopes(in));
+}
+
 @fragment
 fn fs(in: Varying) -> @location(0) vec4f {
-    // 미분은 갈라지기 전에 구해야 한다.
-    var s: Surface;
-    s.world = in.world;
-    s.dx = dpdx(in.world);
-    s.dy = dpdy(in.world);
-    let picture = textureSampleGrad(pictures, picture_sampler, in.uv, in.layer, dpdx(in.uv), dpdy(in.uv)).rgb;
-
-    var o: Surface;
-    o.world = in.local;
-    o.dx = dpdx(in.local);
-    o.dy = dpdy(in.local);
-    let side = pow(abs(normalize(in.side)), vec3f(6.0));
-    o.weight = side / (side.x + side.y + side.z);
-
+    let at = slopes(in);
     let view = normalize(in.world - scene.eye.xyz);
-    if (in.still == 1u && (in.material <= BRICK && in.material != SKY && in.material != GLOW || in.material <= BUBBLE && in.form == WHOLE) && opened(in)) {
+    if (emptied(in)) {
         discard;
     }
     if (in.material == SKY) {
@@ -2522,7 +2528,7 @@ fn fs(in: Varying) -> @location(0) vec4f {
     }
     if (in.material == GLOW && in.form == PLATE) {
         // 벽돌이 뭉개지지 않게 조금 더 큰 그림에서 읽는다.
-        return castle(in, dpdx(in.uv) * 0.6, dpdy(in.uv) * 0.6, view);
+        return castle(in, at.uv_dx * 0.6, at.uv_dy * 0.6, view);
     }
     if (in.material == HALL) {
         tint = in.color.rgb;
@@ -2532,6 +2538,38 @@ fn fs(in: Varying) -> @location(0) vec4f {
         }
         return vec4f(hall(in.local.xy, in.normal), 1.0);
     }
+    return paint(in, at);
+}
+
+// 미분은 갈라지기 전에 구해야 한다.
+struct Slopes {
+    world_dx: vec3f,
+    world_dy: vec3f,
+    local_dx: vec3f,
+    local_dy: vec3f,
+    uv_dx: vec2f,
+    uv_dy: vec2f,
+}
+
+fn slopes(in: Varying) -> Slopes {
+    return Slopes(dpdx(in.world), dpdy(in.world), dpdx(in.local), dpdy(in.local), dpdx(in.uv), dpdy(in.uv));
+}
+
+fn paint(in: Varying, at: Slopes) -> vec4f {
+    var s: Surface;
+    s.world = in.world;
+    s.dx = at.world_dx;
+    s.dy = at.world_dy;
+    let picture = textureSampleGrad(pictures, picture_sampler, in.uv, in.layer, at.uv_dx, at.uv_dy).rgb;
+
+    var o: Surface;
+    o.world = in.local;
+    o.dx = at.local_dx;
+    o.dy = at.local_dy;
+    let side = pow(abs(normalize(in.side)), vec3f(6.0));
+    o.weight = side / (side.x + side.y + side.z);
+
+    let view = normalize(in.world - scene.eye.xyz);
     var normal = normalize(in.normal);
     let facing = pow(abs(normal), vec3f(6.0));
     s.weight = facing / (facing.x + facing.y + facing.z);
