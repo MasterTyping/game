@@ -223,6 +223,15 @@ pub fn comet(out: &mut Vec<Instance>, element: Element, at: Vec3, way: Vec3, siz
     }
 }
 
+/// 겨눈 자리의 고리. 어느 쪽에서 보아도 둥글다.
+pub fn ringed(out: &mut Vec<Instance>, at: Vec3, size: f32, color: Vec3) {
+    sprite(out, at, size, (color, 0.9), (1, 0.0, 0.0));
+    for i in 0..3 {
+        let turn = Quat::from_rotation_y(i as f32 * PI / 3.0);
+        light(out, Ring, at, turn * Quat::from_rotation_x(PI / 2.0), Vec3::new(size, size * 0.5, size), (color, 0.4), (GLOW, 0));
+    }
+}
+
 /// 치솟는 바람기둥.
 pub fn gale(out: &mut Vec<Instance>, foot: Vec3, radius: f32, height: f32) {
     let middle = foot + Vec3::Y * height / 2.0;
@@ -391,6 +400,25 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: Option<(u32, u32)>,
             }
             Event::Prize(..) => glory(out, at - Vec3::Y, GOLD, run(70.0), seed),
             Event::Locked(_) | Event::Whistle => {}
+            Event::Cast(spell) => ring(out, at, 1.9, forms::color(Some(spell.element())), run(14.0)),
+            Event::Fizzle => {
+                if let Some(p) = run(18.0) {
+                    puff(out, at + Vec3::Y * 0.6, 0.9, hex(0xb8b2c0), (seed, p));
+                }
+            }
+            Event::Blast => {
+                impact(out, at, 8.0, 0xff9a3c, run(24.0), seed);
+                ring(out, at, 7.0, 0xffc65a, run(26.0));
+                sparks(out, at, age, (34, 9.0), seed);
+                rubble(out, at, age, (10, 0.22), GRIT, seed);
+                if let Some(p) = run(26.0) {
+                    for i in 0..5 {
+                        let way = Quat::from_rotation_y(i as f32 * TAU / 5.0 + random(seed)) * Vec3::X * (0.4 + p);
+                        flame(out, at + way, 2.6 * (1.0 - p * 0.5), 1.0 - p, seed + i);
+                    }
+                }
+                burst(out, at, 5.0, 0x4a4038, (seed, age / 50.0));
+            }
         }
     }
 }
@@ -515,7 +543,7 @@ mod tests {
         let events = [
             Event::Pop(0.35), Event::Crash(1.2), Event::Damage(5.0), Event::Weak(9.0), Event::Hurt(9.0), Event::Heal(9.0), Event::Fanfare, Event::LevelUp,
             Event::Pick, Event::Bought, Event::Saved, Event::Slip, Event::Sleep, Event::Kick, Event::Learned(Skill::Dash), Event::Guarded, Event::Broken, Event::Downed,
-            Event::Knock(1), Event::Prize(sim::sign::Prize::Point, 0),
+            Event::Cast(sim::spell::Spell::Vine), Event::Fizzle, Event::Blast, Event::Knock(1), Event::Prize(sim::sign::Prize::Point, 0),
         ];
         for event in events {
             let drawn = |age: u32| {

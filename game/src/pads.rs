@@ -4,6 +4,7 @@ use gilrs::ev::Code;
 use gilrs::{Axis, Button, Gamepad, MappingSource, PowerInfo};
 use glam::{Vec2, Vec4};
 use serde_json::Value;
+use sim::rpg::{ELEMENTS, Element};
 
 use crate::front::Key;
 use crate::hud::{ASH, CREAM, EMBER, GREEN, INK, prompts, rgba, scale, title};
@@ -19,9 +20,12 @@ pub enum Deed {
     Roll,
     Swap,
     Menu,
+    Spell,
+    Next,
+    Other,
 }
 
-const DEEDS: [(Deed, &str); 7] = [
+const DEEDS: [(Deed, &str); 10] = [
     (Deed::Jump, "점프"),
     (Deed::Attack, "공격"),
     (Deed::Special, "특수 동작"),
@@ -29,6 +33,9 @@ const DEEDS: [(Deed, &str); 7] = [
     (Deed::Roll, "구르기"),
     (Deed::Swap, "무기 바꾸기"),
     (Deed::Menu, "메뉴"),
+    (Deed::Spell, "원소 스킬"),
+    (Deed::Next, "다음 원소"),
+    (Deed::Other, "짝의 스킬 (혼자일 때)"),
 ];
 
 /// 저장할 때의 이름과 화면에 보이는 이름. 나가기에 쓰는 Select와 운영체제가 쓰는 가운데 버튼은 고를 수 없다.
@@ -109,7 +116,7 @@ pub struct Binds([Bind; DEEDS.len()]);
 
 impl Default for Binds {
     fn default() -> Self {
-        Self([Button::South, Button::West, Button::East, Button::RightTrigger, Button::RightTrigger2, Button::North, Button::Start].map(Bind::Known))
+        Self([Button::South, Button::West, Button::East, Button::RightTrigger, Button::RightTrigger2, Button::North, Button::Start, Button::LeftTrigger, Button::LeftTrigger2, Button::LeftThumb].map(Bind::Known))
     }
 }
 
@@ -149,14 +156,59 @@ impl Binds {
         self.0.map(Bind::save).to_vec().into()
     }
 
-    /// 하나라도 이상하면 누를 수 없는 동작이 생기므로 모두 처음 값으로 둔다.
+    /// 하나라도 이상하면 누를 수 없는 동작이 생기므로 모두 처음 값으로 둔다. 원소 스킬이 생기기 전에 저장한 것은 모자란 동작만 채운다.
     pub fn load(value: &Value) -> Self {
         let read = || {
-            let binds: Vec<Bind> = value.as_array()?.iter().map(Bind::load).collect::<Option<_>>()?;
+            let mut binds: Vec<Bind> = value.as_array()?.iter().map(Bind::load).collect::<Option<_>>()?;
+            while binds.len() < DEEDS.len() {
+                let usual = Self::default().0[binds.len()];
+                let left = NAMES.iter().map(|n| Bind::Known(n.0)).filter(|b| !matches!(b, Bind::Known(Button::C | Button::Z)));
+                binds.push([usual].into_iter().chain(left).find(|b| !binds.contains(b))?);
+            }
             let twice = binds.iter().enumerate().any(|(n, b)| binds[..n].contains(b));
             binds.try_into().ok().filter(|_| !twice).map(Self)
         };
         read().unwrap_or_default()
+    }
+}
+
+/// 다음 원소 버튼을 누른 채 누르면 원소를 바로 고르는 버튼. `ELEMENTS`의 차례다.
+const FACES: [Button; 4] = [Button::North, Button::West, Button::South, Button::East];
+const CROSS: [Button; 4] = [Button::DPadUp, Button::DPadLeft, Button::DPadDown, Button::DPadRight];
+
+/// 원소를 고르는 손놀림. 짧게 누르면 다음 원소, 누른 채 다른 버튼을 누르면 그 원소다.
+#[derive(Default)]
+pub struct Quick {
+    held: bool,
+    /// 누른 채 골랐으므로 놓을 때 다음 원소로 넘기지 않는다.
+    used: bool,
+    old: [bool; 4],
+    /// 고르느라 누른 버튼. 손을 뗄 때까지 제 일을 하지 않는다.
+    taken: [bool; 4],
+    pub next: bool,
+    pub pick: Option<Element>,
+}
+
+impl Quick {
+    pub fn read(&mut self, pad: Option<&Gamepad>, binds: &Binds) {
+        let Some(pad) = pad else { return *self = Self::default() };
+        let faces = FACES.map(|b| pad.is_pressed(b) && binds.get(Deed::Next) != Bind::Known(b));
+        let cross = CROSS.map(|b| pad.is_pressed(b) && binds.free(b));
+        self.step(binds.down(Deed::Next, pad), faces, cross);
+    }
+
+    fn step(&mut self, held: bool, faces: [bool; 4], cross: [bool; 4]) {
+        self.taken = std::array::from_fn(|n| faces[n] && (self.taken[n] || held && !self.old[n]));
+        self.old = faces;
+        let chosen = |all: [bool; 4]| all.iter().position(|&b| b).map(|n| ELEMENTS[n]);
+        self.pick = chosen(self.taken).or(chosen(cross));
+        self.used = (self.used || self.taken.contains(&true)) && (held || self.held);
+        self.next = self.held && !held && !self.used;
+        self.held = held;
+    }
+
+    pub fn takes(&self, bind: Bind) -> bool {
+        FACES.iter().zip(self.taken).any(|(&b, taken)| taken && bind == Bind::Known(b))
     }
 }
 
@@ -300,7 +352,7 @@ const SEEN: usize = 3;
 pub fn draw(ui: &mut Ui, console: &Console, binds: &Binds, pads: &[Pad], playing: bool, time: f32) {
     let k = scale(ui);
     ui.frame(Style::Gloom, Vec2::ZERO, ui.size, k, Vec4::ONE.with_w(0.88));
-    let size = Vec2::new(720.0, 640.0) * k;
+    let size = Vec2::new(720.0, 684.0) * k;
     let at = (ui.size - size) / 2.0;
     ui.frame(Style::Slab, at, size, 1.4 * k, Vec4::ONE);
     title(ui, "컨트롤러", at + Vec2::new(360.0, 14.0) * k, 26.0 * k, 420.0 * k, k);
@@ -331,23 +383,23 @@ pub fn draw(ui: &mut Ui, console: &Console, binds: &Binds, pads: &[Pad], playing
 
     let rows = ["버튼 눌러 보기"].into_iter().chain(DEEDS.iter().map(|d| d.1)).chain(["처음 값으로 되돌리기", "닫기"]);
     for (n, name) in rows.enumerate() {
-        let at = at + Vec2::new(40.0, 182.0 + n as f32 * 35.0) * k;
+        let at = at + Vec2::new(40.0, 176.0 + n as f32 * 32.0) * k;
         let chosen = console.row == n;
-        ui.frame(if chosen { Style::Chosen } else { Style::Row }, at, Vec2::new(640.0, 32.0) * k, k, Vec4::ONE);
+        ui.frame(if chosen { Style::Chosen } else { Style::Row }, at, Vec2::new(640.0, 29.0) * k, k, Vec4::ONE);
         let deed = (FIRST..RESET).contains(&n).then(|| n - FIRST);
         let down = deed.is_some_and(|d| pads.iter().any(|p| p.down[d]));
         if down {
-            ui.rect(at + Vec2::new(6.0, 5.0) * k, Vec2::new(628.0, 22.0) * k, rgba(GREEN, 0.9), 2.0 * k);
+            ui.rect(at + Vec2::new(6.0, 5.0) * k, Vec2::new(628.0, 19.0) * k, rgba(GREEN, 0.9), 2.0 * k);
         }
         let ink = rgba(if down { INK } else { CREAM }, 1.0);
-        ui.text(name, at + Vec2::new(20.0, 6.0) * k, 19.0 * k, ink, Align::Left);
+        ui.text(name, at + Vec2::new(20.0, 5.0) * k, 18.0 * k, ink, Align::Left);
         let value = match deed {
             _ if chosen && console.waiting => "새 버튼을 누르세요".to_owned(),
             Some(deed) => binds.0[deed].label(),
             None => String::new(),
         };
         let ink = if chosen && console.waiting { rgba(EMBER, 0.75 + 0.25 * (time * 5.0).sin()) } else { ink };
-        ui.text(&value, at + Vec2::new(620.0, 6.0) * k, 19.0 * k, ink, Align::Right);
+        ui.text(&value, at + Vec2::new(620.0, 5.0) * k, 18.0 * k, ink, Align::Right);
     }
 
     let note = match () {
@@ -358,13 +410,13 @@ pub fn draw(ui: &mut Ui, console: &Console, binds: &Binds, pads: &[Pad], playing
         _ if console.testing() => "아무 버튼이나 누르면 그 버튼이 하는 일이 켜진다",
         _ => "바꿀 동작을 고르고 누른 뒤 새 버튼을 누른다",
     };
-    ui.text(note, at + Vec2::new(360.0, 540.0) * k, 18.0 * k, rgba(EMBER, 1.0), Align::Center);
+    ui.text(note, at + Vec2::new(360.0, 602.0) * k, 18.0 * k, rgba(EMBER, 1.0), Align::Center);
     let help: &[(&str, &str)] = match () {
         _ if console.waiting => &[("Esc", ""), ("패드 Select", "그만두기")],
         _ if console.testing() => &[("위아래", "바꿀 동작 고르기"), ("Esc", "닫기")],
         _ => &[("위아래", "고르기"), ("Space", ""), ("Enter", ""), ("패드 A", "누르기"), ("Esc", ""), ("패드 B", "닫기")],
     };
-    prompts(ui, help, at + Vec2::new(360.0, 582.0) * k, 15.0 * k, 640.0 * k, rgba(ASH, 1.0), Align::Center);
+    prompts(ui, help, at + Vec2::new(360.0, 636.0) * k, 15.0 * k, 640.0 * k, rgba(ASH, 1.0), Align::Center);
 }
 
 #[cfg(test)]
@@ -416,6 +468,37 @@ mod tests {
         console.press(Key::Up, &mut binds, true);
         assert!(console.press(Key::Yes, &mut binds, true));
         assert_eq!(binds, Binds::default());
+    }
+
+    #[test]
+    fn a_short_press_goes_on_and_a_held_one_picks() {
+        let mut q = Quick::default();
+        let (none, west) = ([false; 4], [false, true, false, false]);
+        let mut feel = |held, faces, cross| {
+            q.step(held, faces, cross);
+            (q.next, q.pick, q.takes(Bind::Known(Button::West)))
+        };
+        // 짧게 누르면 놓을 때 한 번만 넘어간다.
+        assert_eq!([feel(true, none, none), feel(false, none, none), feel(false, none, none)].map(|f| f.0), [false, true, false]);
+        // 누른 채 X를 누르면 물이고, 공격은 나가지 않는다. 먼저 손을 떼도 X를 놓기 전에는 그대로다.
+        assert_eq!([feel(true, none, none), feel(true, west, none)], [(false, None, false), (false, Some(Element::Water), true)]);
+        assert_eq!(feel(false, west, none), (false, Some(Element::Water), true));
+        assert_eq!([feel(false, none, none), feel(false, west, none)], [(false, None, false); 2]);
+        // 먼저 누르고 있던 버튼은 제 일을 계속한다.
+        assert_eq!(feel(true, west, none), (false, None, false));
+        assert_eq!([feel(false, none, none).0, feel(false, none, none).0], [true, false]);
+        assert_eq!(feel(false, none, [false, false, false, true]).1, Some(Element::Fire));
+    }
+
+    /// 스킬이 생기기 전의 설정은 바꿔 둔 버튼을 그대로 두고 모자란 것만 채운다.
+    #[test]
+    fn older_binds_keep_their_changes() {
+        let mut old = Binds::default().save();
+        old.as_array_mut().unwrap().truncate(7);
+        old[Deed::Jump as usize] = "LeftTrigger".into();
+        let binds = Binds::load(&old);
+        assert!(distinct(&binds) && binds.get(Deed::Jump) == LB && binds.get(Deed::Dash) == Binds::default().get(Deed::Dash));
+        assert_eq!(binds.get(Deed::Next), Binds::default().get(Deed::Next));
     }
 
     #[test]

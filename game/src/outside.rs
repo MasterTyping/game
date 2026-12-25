@@ -39,6 +39,10 @@ const CASTLE: [(Shape, [f32; 2], f32, f32); 11] = [
     (FarTower, [-70.0, 190.0], 3.6, 1.2),
 ];
 
+/// 방을 가까이 두른 성이 방의 가장자리에서 떨어진 거리와 서로의 간격
+const NEAR: f32 = 125.0;
+const APART: f32 = 105.0;
+
 fn put(out: &mut Vec<Instance>, shape: Shape, at: Vec3, turn: Quat, size: Vec3) {
     out.push(Instance { form: FAR, ..instance(shape, at, turn, size, glam::Vec4::ONE, BRICK) });
 }
@@ -85,6 +89,34 @@ pub fn surround(out: &mut Vec<Instance>, level: &Level, room: Option<usize>) {
         let x = west_end.midpoint(east_end) + east + if east.abs() > 100.0 { (east_end - west_end) / 2.0 * east.signum() } else { 0.0 };
         let z = if south < 0.0 { low.z } else { high.z } + south;
         put(out, shape, Vec3::new(x, SEA, z), Quat::from_rotation_y(turn), Vec3::splat(DISTANT * size));
+    }
+    ring(out, [west_end, east_end], [low.z, high.z], hub);
+}
+
+/// 방을 가까이 두른 성. 방이 길면 그만큼 이어져 어디를 달려도 옆에 성이 있고, 달려가는 동쪽과 떠나온 서쪽의 가운데에는 본성이 선다.
+fn ring(out: &mut Vec<Instance>, [west, east]: [f32; 2], [north, south]: [f32; 2], hub: bool) {
+    let center = Vec3::new(west.midpoint(east), SEA, north.midpoint(south));
+    let (wide, deep) = (east - west, south - north);
+    // 도형의 앞은 +z다. 남, 동, 북, 서의 차례로 돌며 앞이 방을 보게 놓는다.
+    for (side, (long, gap)) in [(wide, deep), (deep, wide), (wide, deep), (deep, wide)].into_iter().enumerate() {
+        if hub && side == 2 {
+            continue;
+        }
+        let ends = side % 2 == 1;
+        let turn = Quat::from_rotation_y(side as f32 * FRAC_PI_2);
+        let long = long + NEAR * 2.0;
+        let count = (long / APART).round() as u32;
+        // 본성이 한가운데에 오도록 두 끝은 홀수로 나눈다.
+        let count = if ends { count | 1 } else { count };
+        for i in 0..count {
+            let seed = side as u32 * 31 + i;
+            let keep = ends && i == count / 2;
+            let shape = if keep { FarKeep } else { [FarWall, FarTower, FarBridge][(i as usize + side) % 3] };
+            let back = gap / 2.0 + NEAR + if keep { 60.0 } else { random(seed) * 45.0 };
+            let along = long * ((i as f32 + 0.5) / count as f32 - 0.5);
+            let face = turn * Quat::from_rotation_y(PI + (random(seed + 7) - 0.5) * 0.5);
+            put(out, shape, center + turn * Vec3::new(along, 0.0, back), face, Vec3::splat(DISTANT * (0.85 + random(seed + 13) * 0.3)));
+        }
     }
 }
 
@@ -333,9 +365,18 @@ mod tests {
                 let [north, south] = level.deep(room);
                 let far: Vec<Vec3> = out.iter().filter(|i| i.shape >= FarKeep as u32).map(|i| i.model.w_axis.truncate()).collect();
                 assert!(far.len() > 5);
-                for at in far {
+                for &at in &far {
                     let gap = (west - at.x).max(at.x - east).max(north - at.z).max(at.z - south);
                     assert!(gap > 100.0, "{place:?} {room} 먼 성이 가깝다: {at} {gap}");
+                }
+                // 방의 어디에 서도 남쪽에 가까운 성이 있다. 북쪽은 안뜰만 비운다.
+                let mut x = west;
+                while x <= east {
+                    for (z, way) in [(north, -1.0), (south, 1.0)].into_iter().skip(usize::from(place == Place::Hub)) {
+                        let beside = |at: &&Vec3| (at.x - x).abs() < APART && (0.0..NEAR + 80.0).contains(&((at.z - z) * way));
+                        assert!(far.iter().any(|at| beside(&at)), "{place:?} {room} {x}의 바깥이 비었다");
+                    }
+                    x += 10.0;
                 }
                 let near: Vec<(u32, glam::Mat4)> = out.iter().filter(|i| [Footing, FootCorner, Cylinder].map(|s| s as u32).contains(&i.shape)).map(|i| (i.shape, i.model.inverse())).collect();
                 feet += near.len();

@@ -1,6 +1,7 @@
 //! 원소의 옷. 들고 있는 원소에 따라 겉모습이 바뀌고, 바뀔 때 빛이 몸을 감싼다. 규칙(`sim`)에는 영향을 주지 않는다.
 
 use glam::{EulerRot, Mat3, Mat4, Quat, Vec3, Vec4};
+use sim::World;
 use sim::rpg::{Element, WEAPONS};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
@@ -15,6 +16,8 @@ pub const CHANGE_TICKS: u32 = 80;
 const REST_TICKS: u32 = 48;
 /// 고리를 빠르게 돌리는 동안 옷을 갈아입지 않게, 이만큼 머물러야 바뀐다.
 const SETTLE_TICKS: u32 = 12;
+/// 원소 스킬을 고르면 놀이를 가리지 않게 빨리 갈아입는다.
+const QUICK_TICKS: u32 = 24;
 
 /// 원소를 나타내는 색. 화면, 옷, 빛이 모두 이 색을 쓴다.
 pub fn color(element: Option<Element>) -> u32 {
@@ -36,6 +39,11 @@ pub fn name(element: Element) -> &'static str {
     }
 }
 
+/// 입을 옷. 원소 스킬을 쓰는 곳에서는 고른 원소이고, 나머지에서는 대롱의 원소다.
+pub fn worn(world: &World, i: usize) -> Option<Element> {
+    world.element(i).or(WEAPONS[world.heroes[i].weapon].bubble.element)
+}
+
 /// 한 사람이 입고 있는 옷.
 #[derive(Clone, Copy, Default)]
 pub struct Form {
@@ -43,33 +51,36 @@ pub struct Form {
     pub now: Option<Element>,
     want: Option<Element>,
     wait: u32,
+    quick: bool,
     /// 갈아입기 시작한 뒤 흐른 틱.
     pub age: Option<u32>,
 }
 
 impl Form {
     /// 연출 없이 바로 입는다. 층을 옮기거나 저장한 것을 이어 할 때 쓴다.
-    pub fn wearing(weapon: usize) -> Self {
-        let now = WEAPONS[weapon].bubble.element;
-        Self { old: now, now, want: now, wait: 0, age: None }
+    pub fn wearing(now: Option<Element>) -> Self {
+        Self { old: now, now, want: now, ..Self::default() }
     }
 
     /// 대화로 멈춘 동안에도 부른다. 이번 틱에 갈아입기 시작했으면 `true`.
-    /// `choosing`이면 고리를 놓을 때까지 기다린다.
-    pub fn tick(&mut self, weapon: usize, choosing: bool) -> bool {
+    /// `quick`이면 스킬로 고른 것이라 곧바로 갈아입고, 아니면 `choosing`인 동안 고리를 놓을 때까지 기다린다.
+    pub fn tick(&mut self, want: Option<Element>, quick: bool, choosing: bool) -> bool {
         self.age = self.age.map(|a| a + 1).filter(|a| *a < self.length());
-        let want = WEAPONS[weapon].bubble.element;
-        self.wait = if want == self.want && !choosing { self.wait + 1 } else { 0 };
+        self.wait = if want == self.want && (quick || !choosing) { self.wait + 1 } else { 0 };
         self.want = want;
-        if want == self.now || self.wait < SETTLE_TICKS || self.age.is_some() {
+        if want == self.now || self.wait < if quick { 1 } else { SETTLE_TICKS } || self.age.is_some() {
             return false;
         }
-        (self.old, self.now, self.age) = (self.now, want, Some(0));
+        (self.old, self.now, self.age, self.quick) = (self.now, want, Some(0), quick);
         true
     }
 
     fn length(&self) -> u32 {
-        if self.now.is_some() { CHANGE_TICKS } else { REST_TICKS }
+        if self.quick { QUICK_TICKS } else if self.now.is_some() { CHANGE_TICKS } else { REST_TICKS }
+    }
+
+    pub fn quick(&self) -> bool {
+        self.quick
     }
 
     /// 연출이 얼마나 지났는지(0~1). 갈아입는 중이 아니면 없다.
@@ -450,6 +461,15 @@ impl Body<'_> {
         let base = Vec3::new(middle.x, ground.y, middle.z);
         let rise = ease(0.0, 0.15, p) * (1.0 - ease(0.80, 1.0, p));
 
+        if self.form.quick {
+            // 뛰는 중에도 바꾸므로 발밑과 몸에만 잠깐 스친다.
+            let run = 1.0 - (1.0 - p).powi(3);
+            self.light(out, Box, base + Vec3::Y * 0.06, Vec3::new(2.6 * run, 0.01, 2.6 * run), 1.0 - p, (RUNE, pack(element, 1, 0, p)));
+            let color = Vec4::new(1.0, 1.0, 1.0, 0.7 * (p * PI).sin());
+            out.push(Instance { model: self.model, color, material: AURA, shape: self.shape as u32, bones: self.bones, form: pack(element, 0, 50, p) });
+            return;
+        }
+
         self.sprite(out, element, middle, 4.0, (0, 0.0), 0.45 * ease(0.05, 0.45, p) * (1.0 - ease(0.6, 0.95, p)));
         let wide = 3.6 * ease(-0.05, 0.22, p) * (1.0 + 0.25 * ease(0.8, 1.0, p));
         self.light(out, Box, base + Vec3::Y * 0.05, Vec3::new(wide, 0.01, wide) * if full { 1.0 } else { 0.6 }, rise, (RUNE, pack(element, 0, 0, p)));
@@ -546,32 +566,42 @@ impl Body<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sim::rpg::{FLAME, GUST};
+    const GUST: Option<Element> = Some(Element::Wind);
+    const FLAME: Option<Element> = Some(Element::Fire);
 
     #[test]
     fn spinning_past_an_element_does_not_wear_it() {
-        let mut form = Form::wearing(0);
-        assert!(!(0..5).any(|_| form.tick(GUST, false)) && !(0..99).any(|_| form.tick(GUST, true)));
-        let started = (0..100).filter(|_| form.tick(FLAME, false)).count();
+        let mut form = Form::wearing(None);
+        assert!(!(0..5).any(|_| form.tick(GUST, false, false)) && !(0..99).any(|_| form.tick(GUST, false, true)));
+        let started = (0..100).filter(|_| form.tick(FLAME, false, false)).count();
         assert_eq!((started, form.now, form.part(0.0)), (1, Some(Element::Fire), None));
     }
 
     #[test]
     fn clothes_change_halfway() {
-        let mut form = Form::wearing(0);
-        while !form.tick(GUST, false) {}
+        let mut form = Form::wearing(None);
+        while !form.tick(GUST, false, false) {}
         assert_eq!(form.shown(), None);
-        (0..CHANGE_TICKS / 2).for_each(|_| _ = form.tick(GUST, false));
+        (0..CHANGE_TICKS / 2).for_each(|_| _ = form.tick(GUST, false, false));
         assert_eq!(form.shown(), Some(Element::Wind));
     }
 
     #[test]
     fn taking_an_element_off_is_shorter() {
         let mut form = Form::wearing(GUST);
-        while !form.tick(0, false) {}
-        (0..REST_TICKS / 2).for_each(|_| _ = form.tick(0, false));
+        while !form.tick(None, false, false) {}
+        (0..REST_TICKS / 2).for_each(|_| _ = form.tick(None, false, false));
         assert_eq!((form.shown(), form.part(0.0)), (None, Some(0.5)));
-        (0..REST_TICKS / 2).for_each(|_| _ = form.tick(0, false));
+        (0..REST_TICKS / 2).for_each(|_| _ = form.tick(None, false, false));
         assert_eq!(form.part(0.0), None);
+    }
+
+    /// 스킬의 원소는 고리를 기다리지 않고 곧바로, 짧게 갈아입는다.
+    #[test]
+    fn a_chosen_skill_dresses_at_once() {
+        let mut form = Form::wearing(GUST);
+        assert!(!form.tick(FLAME, true, true) && form.tick(FLAME, true, true));
+        (0..QUICK_TICKS).for_each(|_| _ = form.tick(FLAME, true, true));
+        assert_eq!((form.shown(), form.part(0.0)), (Some(Element::Fire), None));
     }
 }

@@ -29,6 +29,7 @@ mod save;
 mod settings;
 mod shapes;
 mod sound;
+mod spells;
 mod thief;
 mod throne;
 mod title;
@@ -43,7 +44,7 @@ use door::Veil;
 use critters::Critters;
 use forms::Form;
 use front::{Key, Menu, Page, Wish};
-use pads::{Bind, Console, Deed, Pad};
+use pads::{Bind, Console, Deed, Pad, Quick};
 use puppet::{Puppet, Stage, Troupe};
 use gilrs::{Axis, Button, EventType, GamepadId, Gilrs};
 use glam::{Vec2, Vec3, Vec4};
@@ -56,7 +57,7 @@ use sim::camera::{Pose, smooth};
 use sim::castle::{PLACES, Place};
 use sim::level::Level;
 use sim::sign::Prize;
-use sim::rpg::Event;
+use sim::rpg::{ELEMENTS, Event};
 use sim::story::{Mood, Scene, Speaker};
 use sim::{Choice, DT, Input, Player, STOMP_HIT, STOMP_TICKS, State, World};
 use winit::application::ApplicationHandler;
@@ -66,8 +67,8 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{CursorGrabMode, Fullscreen, Icon, Window, WindowId};
 
-/// 앞, 뒤, 왼쪽, 오른쪽, 점프, 구르기, 공격, 특수 동작, 대시, 무기 바꾸기, 메뉴
-type Keys = [KeyCode; 11];
+/// 앞, 뒤, 왼쪽, 오른쪽, 점프, 구르기, 공격, 특수 동작, 대시, 무기 바꾸기, 메뉴, 원소 스킬, 다음 원소, 짝의 스킬
+type Keys = [KeyCode; 14];
 const KEYS: [Keys; 2] = [
     [
         KeyCode::KeyW,
@@ -81,6 +82,9 @@ const KEYS: [Keys; 2] = [
         KeyCode::KeyE,
         KeyCode::KeyQ,
         KeyCode::Tab,
+        KeyCode::KeyR,
+        KeyCode::KeyT,
+        KeyCode::KeyV,
     ],
     [
         KeyCode::ArrowUp,
@@ -94,7 +98,15 @@ const KEYS: [Keys; 2] = [
         KeyCode::Comma,
         KeyCode::Semicolon,
         KeyCode::Backspace,
+        KeyCode::Quote,
+        KeyCode::BracketLeft,
+        KeyCode::Backslash,
     ],
+];
+/// `ELEMENTS`의 차례로 원소를 바로 고르는 키.
+const PICKS: [[KeyCode; 4]; 2] = [
+    [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4],
+    [KeyCode::Digit7, KeyCode::Digit8, KeyCode::Digit9, KeyCode::Digit0],
 ];
 
 /// 숫자 키패드는 2P 키의 다른 이름이다. 방향키와 함께 써도, 키패드만 써도 된다.
@@ -111,6 +123,9 @@ fn numpad(key: KeyCode) -> KeyCode {
         KeyCode::Numpad3 => 8,
         KeyCode::Numpad7 => 9,
         KeyCode::NumpadSubtract => 10,
+        KeyCode::Numpad9 => 11,
+        KeyCode::NumpadMultiply => 12,
+        KeyCode::NumpadDivide => 13,
         _ => return key,
     };
     KEYS[1][action]
@@ -138,6 +153,7 @@ struct App {
     /// 다음 틱에 돌릴 만큼 쌓인 마우스의 움직임(픽셀)과 눌린 버튼. 키보드를 쓰는 앞사람의 것이다.
     mouse: Vec2,
     clicks: HashSet<MouseButton>,
+    quick: [Quick; 2],
     /// 마우스를 창에 붙들어 두었다.
     grabbed: bool,
     devices: [Option<Device>; 2],
@@ -446,7 +462,15 @@ impl App {
     fn input(&self, i: usize) -> Input {
         if let Some(script) = &self.script {
             let now = |c: char| script.iter().any(|&(key, at)| key == c && (at..at + 4).contains(&self.passed));
-            return Input { special: now('s'), attack: now('a'), jump: now('j'), ..Input::default() };
+            return Input {
+                special: now('s'),
+                attack: now('a'),
+                jump: now('j'),
+                spell: now('q'),
+                other: now('w'),
+                pick: ['1', '2', '3', '4'].iter().position(|&c| now(c)).map(|n| ELEMENTS[n]),
+                ..Input::default()
+            };
         }
         if self.demo {
             return self.world.bot(i);
@@ -456,7 +480,7 @@ impl App {
         }
         match self.devices[i] {
             Some(Device::Keyboard(set)) => {
-                let [up, down, left, right, jump, roll, attack, special, dash, swap, menu] =
+                let [up, down, left, right, jump, roll, attack, special, dash, swap, menu, spell, next, other] =
                     KEYS[set].map(|k| self.keys.contains(&k));
                 let axis = |plus, minus| f32::from(u8::from(plus)) - f32::from(u8::from(minus));
                 let menu = menu || self.keys.contains(&KeyCode::Escape);
@@ -474,13 +498,19 @@ impl App {
                     dash,
                     swap,
                     menu,
+                    spell,
+                    next,
+                    other,
+                    pick: PICKS[set].iter().position(|k| self.keys.contains(k)).map(|n| ELEMENTS[n]),
                 }
             }
             Some(Device::Pad(id)) => {
                 let Some(pad) = self.pads.as_ref().and_then(|g| g.connected_gamepad(id)) else {
                     return Input::default();
                 };
-                let down = |deed| self.settings.pad.down(deed, &pad);
+                let quick = &self.quick[i];
+                // 원소를 고르느라 누른 버튼이 점프나 공격이 되지 않게 한다.
+                let down = |deed| self.settings.pad.down(deed, &pad) && !quick.takes(self.settings.pad.get(deed));
                 let look = Vec2::new(pad.value(Axis::RightStickX), pad.value(Axis::RightStickY));
                 // 살짝 기울이면 천천히 돈다. 놓은 막대가 조금 치우쳐 있어도 돌지 않는다.
                 let part = ((look.length() - 0.15) / 0.85).clamp(0.0, 1.0);
@@ -496,6 +526,10 @@ impl App {
                     dash: down(Deed::Dash),
                     swap: down(Deed::Swap),
                     menu: down(Deed::Menu),
+                    spell: down(Deed::Spell),
+                    next: quick.next,
+                    other: down(Deed::Other),
+                    pick: quick.pick,
                 }
             }
             None => Input::default(),
@@ -589,7 +623,7 @@ impl App {
         self.world.clutter = models::clutter(&self.scenery);
         self.critters.clear();
         self.animators = std::array::from_fn(|i| Animator::new(&self.casts[i]));
-        self.forms = std::array::from_fn(|i| Form::wearing(self.world.heroes[i].weapon));
+        self.forms = std::array::from_fn(|i| Form::wearing(forms::worn(&self.world, i)));
         // 새 층을 만드느라 멈칫한 만큼 문이 건너뛰지 않게 한다.
         self.last = Instant::now();
     }
@@ -616,6 +650,13 @@ impl App {
     /// 규칙을 한 틱 진행하고 동작을 맞춘다.
     fn tick(&mut self) {
         self.fly();
+        for (quick, device) in self.quick.iter_mut().zip(self.devices) {
+            let pad = match device {
+                Some(Device::Pad(id)) => self.pads.as_ref().and_then(|g| g.connected_gamepad(id)),
+                _ => None,
+            };
+            quick.read(pad.as_ref(), &self.settings.pad);
+        }
         let before = Before::of(&self.world);
         self.world.calm = self.settings.calm;
         let tick = self.world.tick;
@@ -654,9 +695,9 @@ impl App {
         }
         self.arrange(cut);
         for (i, form) in self.forms.iter_mut().enumerate() {
-            let started = form.tick(self.world.heroes[i].weapon, self.world.players[i].as_ref().is_some_and(|p| p.swapping > 0));
+            let started = form.tick(forms::worn(&self.world, i), self.world.element(i).is_some(), self.world.players[i].as_ref().is_some_and(|p| p.swapping > 0));
             if started && self.world.players[i].is_some() && let Some(sound) = &self.sound {
-                sound.play(Effect::Element(form.now));
+                sound.play(if form.quick() { Effect::Pick(form.now) } else { Effect::Element(form.now) });
             }
         }
         let won = self.world.finished.is_some();
@@ -1166,12 +1207,16 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
         Event::Knock(hits) => Effect::Knock((hits as usize - 1).min(8)),
         Event::Prize(Prize::Coins(_), _) => Effect::Buy,
         Event::Prize(..) => Effect::Save,
+        Event::Cast(spell) => Effect::Cast(spell),
+        Event::Fizzle => Effect::Fizzle,
+        Event::Blast => Effect::Blast,
     }));
     // 멀리서 구르는 공은 들리지 않는다.
     let near = |at: Vec3| world.players.iter().flatten().any(|p| p.pos.distance(at) < 25.0);
     let balls = || world.level.enemies.iter().filter(|e| near(e.pos)).filter_map(|e| e.ball.as_ref());
     let changes = [
         (now.tick.is_multiple_of(9) && balls().any(|b| b.roll.is_some()), Effect::Rumble),
+        (now.tick.is_multiple_of(8) && world.players.iter().flatten().any(|p| p.jet.is_some()), Effect::Spray),
         (balls().any(|b| b.left < BALL_WARNING && b.left % 30 == 29), Effect::Wobble),
         (now.fighting && !before.fighting, Effect::BossAppear),
         (now.switches > before.switches, Effect::Switch),
@@ -1270,7 +1315,7 @@ fn main() {
         critters: Critters::load(),
         casts,
         // `--wand`로 시작하면 갈아입는 모습부터 보여 준다.
-        forms: if wand.is_some() { Default::default() } else { std::array::from_fn(|i| Form::wearing(world.heroes[i].weapon)) },
+        forms: if wand.is_some() { Default::default() } else { std::array::from_fn(|i| Form::wearing(forms::worn(&world, i))) },
         front: title::scenery(),
         menu: Menu::new(page),
         console: None,
@@ -1284,6 +1329,7 @@ fn main() {
         keys: HashSet::new(),
         mouse: Vec2::ZERO,
         clicks: HashSet::new(),
+        quick: Default::default(),
         grabbed: false,
         devices: [None, None],
         place: world.place(),
@@ -1321,7 +1367,7 @@ fn main() {
         // 안내판에 키보드 버튼을 보여 준다. 입력은 자동이라 쓰이지 않는다.
         app.devices = [Some(Device::Keyboard(0)), Some(Device::Keyboard(1))];
     }
-    // 확인용. `--at=x,y,z`: 발을 그 자리에 두고 가만히 선다. `--press=s60,a90`: 그 틱에 특수 동작(s), 공격(a), 점프(j)를 누른다.
+    // 확인용. `--at=x,y,z`: 발을 그 자리에 두고 가만히 선다. `--press=s60,a90`: 그 틱에 특수 동작(s), 공격(a), 점프(j), 원소 스킬(q), 짝의 스킬(w)을 누르고 1~4로 원소를 고른다.
     if let Some(at) = std::env::args().find_map(|a| a.strip_prefix("--at=").map(str::to_owned)) {
         let at: Vec<f32> = at.split(',').map(|v| v.parse().expect("--at에는 x,y,z를 적어 주세요")).collect();
         app.world.stand(Vec3::from_slice(&at));
@@ -1355,11 +1401,13 @@ mod tests {
     #[test]
     fn numpad_alone_plays_every_second_player_action() {
         use KeyCode::*;
-        let pad = [Numpad8, Numpad5, Numpad4, Numpad6, Numpad0, NumpadAdd, Numpad1, Numpad2, Numpad3, Numpad7, NumpadSubtract];
+        let pad = [Numpad8, Numpad5, Numpad4, Numpad6, Numpad0, NumpadAdd, Numpad1, Numpad2, Numpad3, Numpad7, NumpadSubtract, Numpad9, NumpadMultiply, NumpadDivide];
         assert_eq!(pad.map(numpad), KEYS[1]);
         assert_eq!(numpad(NumpadEnter), Enter);
-        for key in KEYS.concat() {
+        let all = [KEYS.concat(), PICKS.concat()].concat();
+        for (n, &key) in all.iter().enumerate() {
             assert_eq!(numpad(key), key);
+            assert!(!all[..n].contains(&key) && key != CENTER, "{key:?}를 두 번 쓴다");
         }
     }
 }
