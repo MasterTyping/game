@@ -1349,7 +1349,7 @@ pub fn draw_cloud(s: &mut Stage, b: &Boss, look: &Look, time: f32) {
         let since = pointing(b);
         let grow = ramp(since, -20.0, -2.0) * (1.0 - ramp(since, 0.0, 8.0));
         let tip = look.spot("HandR", Vec3::new(2.05, -0.9, -0.05));
-        fx::missile(s.out, Style::Tint(hex(0xff6fb5)), tip, Vec3::NEG_Y, 0.3 * grow, (0, 0.0));
+        fx::missile(s.out, Style::Tint(hex(crate::models::HEX)), tip, Vec3::NEG_Y, 0.3 * grow, (0, 0.0));
     }
     let changing = b.act % 10 == act::CHANGE;
     if changing {

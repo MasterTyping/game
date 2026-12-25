@@ -667,7 +667,7 @@ pub fn draw(s: &mut Stage, b: &Boss, look: &Look, time: f32) {
         // 핵의 빛이 광선이 나가는 높이까지 흘러내린다.
         let foot = at.with_y(ground(b) + LOW);
         let (wide, strong) = ((heat - 0.9) * 0.22, (heat - 0.9) * 0.6);
-        fx::beam(s.out, core, foot, wide * 0.6, Style::Tint(hex(GOLD)), strong.min(1.0));
+        fx::streak(s.out, (Bulk::Beam, Style::Tint(hex(GOLD))), core, foot, wide * 0.6, (strong.min(1.0), 1.0));
         fx::sprite(s.out, foot, 1.0 + strong * 1.4, (hex(GOLD), strong), (0, 0.0, 0.0));
     }
     if let Some((age, down)) = struck(b) {

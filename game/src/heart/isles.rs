@@ -143,9 +143,9 @@ fn wind(out: &mut Vec<Instance>, top: Vec3, rot: Quat, half: Vec3, n: usize, war
 fn fire(out: &mut Vec<Instance>, at: Vec3, warn: bool) {
     let far = FIRE_HALF;
     let mut rig = Rig { material: STONE, ..Rig::new(out, at, Quat::IDENTITY) };
-    // 칸과 칸 사이로 밑의 불이 비친다.
+    // 칸과 칸 사이로 밑의 불이 비친다. 예고의 붉은 테와 헷갈리지 않게 식은 빛이다.
     rig.material = GLOW;
-    rig.part(Box, [0.0, -0.35, 0.0], [far * 2.0, 0.5, far * 2.0], 0xe0521f);
+    rig.part(Box, [0.0, -0.35, 0.0], [far * 2.0, 0.5, far * 2.0], 0x7a2410);
     rig.material = STONE;
     let count = (far / TILE) as i32;
     for (x, z) in (0..count).flat_map(|x| (0..count).map(move |z| (x, z))) {

@@ -756,9 +756,11 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
     };
     // 두건이 벗겨진 꼬마 구름이 뿌리는 것은 눈물이다.
     let color = match look {
-        Danger::Tear => 0x6fd0f0,
+        Danger::Tear => 0x4596b4,
+        Danger::Wind => HEX,
         Danger::Leaf => theme(Place::Garden).cloths[1],
-        Danger::Cog if floor.place == Place::Throne => theme(Place::Clock).cloths[1],
+        // 불에 달군 쇠의 빛깔이다.
+        Danger::Cog => 0xb8380c,
         // 골렘의 핵과 같은 금빛이다.
         Danger::Shard => golem::GOLD,
         _ => theme(floor.place).cloths[1],
@@ -883,6 +885,9 @@ enum Danger {
     Note,
 }
 
+/// 원소 방랑자가 던지는 저주의 빛깔.
+pub const HEX: u32 = 0xc4203c;
+
 /// 물결을 담는 상자의 높이. 마루는 이보다 조금 낮다.
 const SURGE: f32 = 1.4;
 
@@ -948,7 +953,7 @@ fn orb(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, look: Danger, color: u32, 
                 let turn = Quat::from_rotation_z(-time * 11.0 + luck(1) * TAU + back * 3.0);
                 let spot = turn * Vec3::X * h.size * (0.75 + 0.45 * back) + Vec3::Z * h.size * (back * 3.4 - 0.6);
                 let size = Vec3::new(1.0, 0.45, 0.8) * (0.12 + 0.12 * luck(2)) * (1.0 - back);
-                rig.turned(Rock, spot, turn * Quat::from_rotation_x(time * 9.0 + luck(3) * 6.0), size, hex([0x5a4a3c, 0x86796a][i as usize % 2]));
+                rig.turned(Rock, spot, turn * Quat::from_rotation_x(time * 9.0 + luck(3) * 6.0), size, hex([0x2e2826, 0x564c46][i as usize % 2]));
             }
         }
         Danger::Tear => fx::missile(rig.out, Style::Of(Element::Water), at, h.vel, h.size, (seed, 0.0)),
@@ -1008,6 +1013,7 @@ fn wave(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, look: Danger, color: u32,
             for (behind, strength) in [(0.0, 0.8), (0.4, 0.5)] {
                 fx::fire(out, spot + turn * Vec3::NEG_X * behind + Vec3::Y * 0.05, turn * Vec3::Z * long / 2.0, strength, i * 37 + (behind * 100.0) as u32);
             }
+            soot(out, spot, turn, i, h.size);
             continue;
         }
         let odd = i % 2 == 1;
@@ -1046,15 +1052,21 @@ fn wave(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, look: Danger, color: u32,
 fn grit(rig: &mut Rig, at: Vec3, seed: u32, gone: f32) {
     for n in 0..2 {
         let luck = |k: u32| random(seed * 11 + n * 5 + k + 6100);
-        let hop = (gone * (0.8 + luck(0) * 0.5) + luck(1)).fract();
+        let hop = (gone * (0.8 + luck(0) * 0.5) + luck(1)).rem_euclid(1.0);
         let size = 0.10 + 0.13 * luck(2);
         let spot = at + Vec3::new(luck(3) * 0.6 - 0.2, size * 0.4 + 2.6 * hop * (1.0 - hop) * (0.4 + luck(4)), luck(1) - 0.5);
-        rig.turned(Rock, spot, Quat::from_rotation_z(-gone * 3.0 - luck(0) * 6.0) * Quat::from_rotation_x(luck(2) * 6.0), Vec3::splat(size), hex([0x7a6650, 0x8f8478][n as usize]));
+        rig.turned(Rock, spot, Quat::from_rotation_z(-gone * 3.0 - luck(0) * 6.0) * Quat::from_rotation_x(luck(2) * 6.0), Vec3::splat(size), hex([0x4a4038, 0x625a54][n as usize]));
     }
     // 먼지는 제자리에 피고 물결만 앞서간다.
-    let p = (gone * 0.5 + random(seed * 7 + 6200)).fract();
+    let p = (gone * 0.5 + random(seed * 7 + 6200)).rem_euclid(1.0);
     let foot = rig.at + rig.rot * (at - Vec3::X * p * 2.0);
-    fx::puff(rig.out, foot + Vec3::Y * (0.45 + 0.5 * p), 1.9, hex(0xb89f84), (seed, p));
+    fx::puff(rig.out, foot + Vec3::Y * (0.45 + 0.5 * p), 1.9, hex(0x5c534e), (seed, p));
+}
+
+/// 불의 줄 뒤로 끌리는 검은 연기. `gone`은 줄이 온 거리다.
+fn soot(out: &mut Vec<Instance>, at: Vec3, ahead: Quat, seed: u32, gone: f32) {
+    let p = (gone * 0.32 + random(seed * 7 + 6400)).rem_euclid(1.0);
+    fx::sprite(out, at - ahead * Vec3::X * (0.1 + p * 2.2) + Vec3::Y * (0.8 + 1.5 * p), 1.7 + 1.9 * p, (hex(fx::SOOT) * 0.5, (p * PI).sin().sqrt()), (11, random(seed * 7 + 6401), p));
 }
 
 /// 물결을 따라 솟는 수정 한 무더기. 앞(+x)으로 쏠리고, 앞줄은 이제 막 돋는다.
@@ -1082,6 +1094,8 @@ fn swell(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, look: Danger, color: u32
         for (behind, strength) in [(0.0, 0.8), (0.4, 0.5)] {
             fx::fire(out, at - ahead * Vec3::X * behind + Vec3::Y * 0.05, ahead * Vec3::Z * long / 2.0, strength, (behind * 100.0) as u32);
         }
+        let gone = at.dot(ahead * Vec3::X);
+        (0..(long / 1.6) as u32).for_each(|i| soot(out, at + ahead * Vec3::Z * ((i as f32 + 0.5) * 1.6 - long / 2.0), ahead, i, gone));
     } else if look != Danger::Shard {
         fx::bulk(out, (Bulk::Surge, look.style(color)), at + Vec3::Y * (SURGE / 2.0 + 0.03), ahead, Vec3::new(RING_WIDTH * 2.6, SURGE, long), 1.0, (0, 0.0));
         if matches!(look, Danger::Leaf | Danger::Wind) {
