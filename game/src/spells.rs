@@ -11,7 +11,7 @@ use crate::devices;
 use crate::forms;
 use crate::fx::{self, Bulk, Style};
 use crate::models::{Rig, hex, instance, random};
-use crate::render::{BUBBLE, CRYSTAL, GLOW, Instance, LUCENT, PLAIN, RUNE, SOFT, STONE};
+use crate::render::{BUBBLE, CRYSTAL, GLOW, Instance, LUCENT, PLAIN, RUNE, RUNNING, SOFT, STONE};
 use crate::shapes::Shape::*;
 
 const WATER: u32 = 0x2f86ad;
@@ -137,12 +137,9 @@ pub fn draw(out: &mut Vec<Instance>, world: &World, t: f32, time: f32) {
         if p.level > 0.02 && !p.frozen(tick) {
             rig.material = GLOW;
             let y = -p.deep * (1.0 - p.level) - 0.06;
-            rig.turned(Box, Vec3::Y * y, Quat::IDENTITY, size.with_y(0.06), hex(WATER));
-            for i in 0..6 {
-                let r = |n: u32| random(i * 5 + n + 40) - 0.5;
-                let drift = ((time * 0.25 + random(i + 80)).fract() - 0.5) * 0.7;
-                rig.turned(Box, Vec3::new((r(0) * 0.3 + drift) * size.x, y + 0.04, r(1) * 0.85 * size.z), Quat::IDENTITY, Vec3::new(0.7, 0.01, 0.07), hex(0xbfe9fb));
-            }
+            rig.turned(Box, Vec3::Y * y, Quat::IDENTITY, size.with_y(0.06), hex(0x26454f));
+            // 고인 물은 어둡게 깔리고 빛그물이 일렁인다.
+            rig.out.last_mut().expect("방금 놓았다").form = RUNNING;
         }
     }
     let ends = |born: u32, until: u32| ((tick - born) as f32 / 14.0).min(1.0).min((until.saturating_sub(tick)) as f32 / 20.0);
