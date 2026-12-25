@@ -655,7 +655,9 @@ pub fn build(out: &mut Vec<Instance>, level: &Level, room: usize, hall: &Hall) {
     for at in dressing::margins(level, room, out) {
         let side = [at.x - around[0].x, around[1].x - at.x, at.z - around[0].y, around[1].y - at.z].into_iter().enumerate().min_by(|a, b| a.1.total_cmp(&b.1)).map_or(0, |s| s.0);
         let shell = !hall.bare[side] && !hall.over[side] && cut[side].iter().all(|b| b.real.is_none());
-        if shell && last.iter().all(|l| l.distance(at) > hall.step * 2.0) {
+        // 저장하는 곳에서는 이야기를 나누는 얼굴을 촛대가 가린다.
+        let talk = floor.camps.iter().any(|c| c.distance(at) < 5.0);
+        if shell && !talk && last.iter().all(|l| l.distance(at) > hall.step * 2.0) {
             last.push(at);
             gothic::candelabrum(out, at, Quat::IDENTITY, candle);
         }

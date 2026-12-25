@@ -6,7 +6,7 @@ use sim::castle::Place;
 use super::gothic;
 use super::{Spot, Spots, alike};
 use crate::models::{Rig, hex, prop};
-use crate::render::{GLOW, Instance, PLAIN, WOOD};
+use crate::render::{GLOW, Instance, PLAIN, STONE};
 use crate::shapes::Shape::{self, *};
 
 /// 벽 밑에 놓는 모형.
@@ -306,14 +306,14 @@ fn even(size: [f32; 2]) -> Vec3 {
 
 /// 별 셋을 짜 넣고 놋쇠 줄을 두른 마루.
 fn inlay(rig: &mut Rig, _: &Spot) {
-    rig.turned(Parquet, Vec3::NEG_Y * 0.02, Quat::IDENTITY, Vec3::new(3.3, 0.05, 2.3), Vec3::new(0.40, 0.46, 0.55));
+    rig.turned(Parquet, Vec3::NEG_Y * 0.02, Quat::IDENTITY, Vec3::new(3.3, 0.05, 2.3), Vec3::new(0.32, 0.43, 0.58));
 }
 
 /// 술이 달린 깔개.
 fn rug(rig: &mut Rig, s: &Spot) {
     let turn = Quat::from_rotation_y((s.roll(2) - 0.5) * 0.14);
     let tint = [Vec3::ONE, Vec3::new(1.15, 0.85, 0.7), Vec3::new(0.85, 0.95, 1.1)][(s.roll(1) * 3.0) as usize % 3];
-    rig.turned(WovenRug, Vec3::NEG_Y * 0.02, turn, Vec3::new(2.5, 0.05, 1.3), tint);
+    rig.turned(WovenRug, Vec3::NEG_Y * 0.02, turn, Vec3::new(2.5, 0.05, 1.3), tint * 0.6);
 }
 
 /// 방을 두른 낮은 난간의 바깥 면. 남쪽을 등진 화면에서는 맨 앞에 크게 보인다. 난간은 -2m에서 0.8m까지 선다.
@@ -349,20 +349,20 @@ fn slopes(out: &mut Vec<Instance>) {
         let mut rig = Rig::new(out, at.midpoint(next), Quat::from_rotation_arc(Vec3::X, down));
         let long = gap - 0.34;
         for side in [-1.0, 1.0] {
-            // 양옆은 짙은 널로 깔고 놋쇠 줄로 갈라, 가운데가 달리는 길로 보인다.
-            rig.material = WOOD;
-            rig.part(Box, [0.0, 0.01, side * (half - 0.9)], [long, 0.04, 1.6], if n % 2 == 0 { 0x8c5a36 } else { 0x7c4c2e });
+            // 양옆은 짙은 돌로 깔고 놋쇠 줄로 갈라, 가운데가 달리는 길로 보인다.
+            rig.material = STONE;
+            rig.part(Box, [0.0, 0.01, side * (half - 0.9)], [long, 0.04, 1.6], if n % 2 == 0 { 0x6c7076 } else { 0x60646a });
             rig.material = PLAIN;
             rig.part(Box, [0.0, 0.02, side * (half - 1.8)], [gap, 0.05, 0.12], BRASS);
             rig.part(Box, [0.0, 0.03, side * (half - 0.9)], [0.3, 0.05, 1.6], if n % 3 == 0 { BRASS } else { IRON });
         }
-        // 난간 밖에 세운 등불과, 옆면에 늘어뜨린 깃발
+        // 난간 밖에 세운 촛대와, 옆면에 늘어뜨린 깃발
         let upright = |side: f32, y: f32| at.midpoint(next) + Vec3::new(0.0, y, side * (half + 0.75));
         if n % 4 == 1 {
             for side in [-1.0, 1.0] {
                 let turn = Quat::from_rotation_y(if side < 0.0 { PI } else { 0.0 });
                 Rig::new(out, upright(side, 0.0) - Vec3::Z * side * 0.5, turn).turned(JoistEnd, Vec3::NEG_Y * 0.05, Quat::IDENTITY, Vec3::new(3.0, 1.8, 5.0), Vec3::ONE);
-                place(out, &MIDDLE[1], upright(side, 0.0), turn, 1.3);
+                gothic::candelabrum(out, upright(side, 0.0), turn, hex(gothic::style(Place::Clock).lamp));
             }
         }
     }

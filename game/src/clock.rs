@@ -15,16 +15,19 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use crate::dressing::gothic;
 use crate::models::{DARK, Rig, Theme, hex, prop as model, random};
 use crate::fx;
-use crate::render::{BRICK, GLOW, Instance, PLAIN, STONE, WOOD};
+use crate::render::{BRICK, GLOW, Instance, PLAIN, STONE};
 use crate::rooms;
 use crate::shapes::Shape::*;
 
 const BRASS: u32 = 0xe2a93b;
 const COPPER: u32 = 0xc8703f;
-const OAK: u32 = 0x7a4a2c;
 /// 톱니와 관에 입히는 낡은 쇠붙이. 놋쇠, 구리, 무쇠.
 const AGED: [u32; 3] = [0x9a8050, 0x665a50, 0x5a5e68];
 const IRON: u32 = 0x5b5561;
+/// 붉은 구리 기둥을 그을린 쇠빛으로 누르는 곱수.
+const SOOT: Vec3 = Vec3::new(0.40, 0.52, 0.68);
+/// 오르골의 놋쇠 띠와 돌기가 장난감처럼 반짝이지 않게 누르는 곱수.
+const DULL: Vec3 = Vec3::new(0.36, 0.38, 0.42);
 const WARN: u32 = fx::DANGER;
 
 pub const THEME: Theme = Theme {
@@ -38,9 +41,15 @@ pub const THEME: Theme = Theme {
 
 
 /// 벽시계: 방, 서쪽 끝에서 잰 자리, 지름, 초침이 도는 빠르기, 남쪽에서 돌아선 각도. 시계판 방에서는 벽 전체가 시계다.
-const FACES: [(usize, [f32; 3], f32, f32, f32); 11] = [
-    (YARD, [24.0, 15.2, -7.5], 9.0, 0.5, 0.0),
-    (YARD, [60.0, 17.5, -7.5], 4.0, 1.3, 0.0),
+const FACES: [(usize, [f32; 3], f32, f32, f32); 15] = [
+    // 방마다 가는 길의 끝을 막는 큰 시계
+    (YARD, [69.4, 18.6, 0.0], 11.0, 0.5, -FRAC_PI_2),
+    (PENDULUM, [187.4, 16.6, -2.5], 8.5, 0.7, -FRAC_PI_2),
+    (BELFRY, [296.0, 12.6, 0.0], 11.0, 0.4, -FRAC_PI_2),
+    // 종탑의 천장이 낮아지는 턱마다 하나씩. 비탈을 달려 내려가는 내내 앞에 보인다.
+    (BELFRY, [98.5, 56.8, 0.0], 8.4, 0.5, -FRAC_PI_2),
+    (BELFRY, [154.5, 44.8, 0.0], 8.4, 0.6, -FRAC_PI_2),
+    (BELFRY, [210.5, 32.8, 0.0], 8.4, 0.7, -FRAC_PI_2),
     (HALL, [9.0, 7.0, -7.5], 4.6, 0.8, 0.0),
     (HALL, [222.5, 7.2, -7.5], 5.0, 1.0, 0.0),
     // 신자석의 끝을 막는 큰 시계. 높이 12m의 톱니벽 위로 온전히 보이게 건다.
@@ -54,16 +63,15 @@ const FACES: [(usize, [f32; 3], f32, f32, f32); 11] = [
 ];
 
 /// 벽에 붙어 도는 톱니의 줄: 방, 처음과 끝의 x, 낮은 쪽과 높은 쪽의 y, 벽의 z, 사이.
-const TRAINS: [(usize, [f32; 2], [f32; 2], f32, f32); 9] = [
-    (YARD, [33.0, 54.0], [13.0, 19.0], -7.75, 5.2),
+const TRAINS: [(usize, [f32; 2], [f32; 2], f32, f32); 8] = [
     (HALL, [16.0, 54.0], [6.6, 8.0], -7.75, 5.0),
     (HALL, [82.0, 156.0], [5.0, 7.1], -7.75, 6.4),
     (HALL, [180.0, 197.0], [5.0, 7.4], -7.75, 6.0),
-    (PENDULUM, [14.0, 96.0], [15.0, 19.6], -6.75, 5.4),
+    (PENDULUM, [14.0, 85.0], [15.0, 18.4], -6.75, 5.4),
     (PENDULUM, [150.0, 196.0], [12.0, 18.0], -6.75, 5.6),
     (BELT, [6.0, 116.0], [8.0, 11.0], -4.75, 7.4),
     (BELT, [12.0, 116.0], [19.5, 22.6], -4.75, 7.0),
-    (BELT, [12.0, 116.0], [34.0, 41.0], -4.75, 6.6),
+    (BELT, [12.0, 116.0], [34.0, 37.0], -4.75, 6.6),
 ];
 
 /// 구덩이 밑에 누워 도는 톱니: 방, x와 z, 지름, `AGED`의 차례.
@@ -103,7 +111,14 @@ const LIGHTS: [[f32; 4]; 7] = [
 ];
 
 /// 길가의 촛대: 방, 바닥의 자리.
-const CANDLES: [(usize, [f32; 3]); 21] = [
+const CANDLES: [(usize, [f32; 3]); 87] = [
+    (YARD, [14.0, 0.0, -6.6]),
+    (YARD, [30.0, 0.0, -6.6]),
+    (YARD, [14.0, 0.0, 8.0]),
+    (YARD, [55.0, 7.5, -6.6]),
+    (YARD, [64.0, 7.5, -6.4]),
+    (YARD, [56.0, 7.5, 9.0]),
+    (YARD, [66.0, 7.5, 9.0]),
     (HALL, [38.0, 0.0, -6.2]),
     (HALL, [38.0, 0.0, 7.0]),
     (HALL, [52.0, 0.0, 7.0]),
@@ -125,6 +140,79 @@ const CANDLES: [(usize, [f32; 3]); 21] = [
     (SHAFT, [51.5, 41.0, -4.2]),
     (SHAFT, [12.5, 50.0, -4.2]),
     (SHAFT, [19.0, 50.0, -4.2]),
+    (DIAL, [7.0, 0.0, -4.2]),
+    (DIAL, [41.0, 0.0, -4.2]),
+    (DIAL, [2.4, 15.0, -4.2]),
+    (DIAL, [45.6, 15.0, -4.2]),
+    (PENDULUM, [31.0, 12.0, -6.3]),
+    (PENDULUM, [38.0, 12.0, -6.3]),
+    (PENDULUM, [46.0, 12.0, -6.3]),
+    (PENDULUM, [56.0, 0.0, -6.2]),
+    (PENDULUM, [66.0, 0.0, 6.2]),
+    (PENDULUM, [95.0, 0.0, -15.0]),
+    (PENDULUM, [95.0, 0.0, 15.0]),
+    (PENDULUM, [133.0, 0.0, -15.0]),
+    (PENDULUM, [133.0, 0.0, 15.0]),
+    (PENDULUM, [147.0, 0.0, 6.2]),
+    (PENDULUM, [157.0, 0.0, -6.2]),
+    (PENDULUM, [175.0, 0.0, 6.2]),
+    (PENDULUM, [187.0, 0.0, 6.2]),
+    (ORGEL, [2.0, 0.0, 6.0]),
+    (ORGEL, [2.0, 0.0, 18.0]),
+    (ORGEL, [2.0, 0.0, -12.0]),
+    (ORGEL, [16.0, 0.0, -18.5]),
+    (ORGEL, [38.0, 0.0, -12.0]),
+    (ORGEL, [38.0, 0.0, 8.0]),
+    (ORGEL, [13.8, 40.0, 0.0]),
+    (ORGEL, [13.8, 40.0, 6.3]),
+    (ORGEL, [26.2, 40.0, -1.5]),
+    (BELT, [12.0, 0.0, -4.2]),
+    (BELT, [32.0, 0.0, -4.2]),
+    (BELT, [47.0, 0.0, -4.2]),
+    (BELT, [68.0, 0.0, -4.2]),
+    (BELT, [93.0, 0.0, -4.2]),
+    (BELT, [110.0, 0.0, -4.2]),
+    (BELT, [33.0, 13.0, -4.2]),
+    (BELT, [46.0, 13.0, -4.2]),
+    (BELT, [58.5, 13.0, -4.2]),
+    (BELT, [90.0, 13.0, -4.2]),
+    (BELT, [108.0, 13.0, -4.2]),
+    (BELT, [15.0, 26.0, -4.2]),
+    (BELT, [28.0, 26.0, -4.2]),
+    (BELT, [83.0, 26.0, -4.2]),
+    (BELT, [94.0, 26.0, -4.2]),
+    (BELT, [109.0, 26.0, -4.2]),
+    (BELFRY, [13.0, 0.0, -6.8]),
+    (BELFRY, [27.0, 0.0, -6.8]),
+    (BELFRY, [31.5, 48.0, -13.0]),
+    (BELFRY, [45.0, 48.0, -9.5]),
+    (BELFRY, [45.0, 48.0, 9.5]),
+    (BELFRY, [92.5, 36.0, -13.4]),
+    (BELFRY, [92.5, 36.0, 13.4]),
+    (BELFRY, [151.0, 24.0, -13.4]),
+    (BELFRY, [151.0, 24.0, 13.4]),
+    (BELFRY, [209.0, 12.0, -13.4]),
+    (BELFRY, [209.0, 12.0, 13.4]),
+    (BELFRY, [268.0, 0.0, -13.5]),
+    (BELFRY, [268.0, 0.0, 13.5]),
+    (BELFRY, [281.0, 0.0, -13.5]),
+    (BELFRY, [281.0, 0.0, 13.5]),
+    (BELFRY, [293.5, 0.0, -6.8]),
+    (BELFRY, [293.5, 0.0, 6.8]),
+];
+
+/// 출구를 지키는 석상: 방, 바닥의 자리, 남쪽에서 돌아선 각도.
+const STATUES: [(usize, [f32; 3], f32); 10] = [
+    (YARD, [68.6, 7.5, -4.2], -FRAC_PI_2),
+    (YARD, [68.6, 7.5, 4.2], -FRAC_PI_2),
+    (HALL, [228.4, 0.0, -4.2], -FRAC_PI_2),
+    (HALL, [228.4, 0.0, 4.2], -FRAC_PI_2),
+    (BELFRY, [294.6, 0.0, -4.4], -FRAC_PI_2),
+    (BELFRY, [294.6, 0.0, 4.4], -FRAC_PI_2),
+    (BELFRY, [274.5, 0.0, -13.8], 0.0),
+    (BELFRY, [274.5, 0.0, 13.8], PI),
+    (BELFRY, [287.0, 0.0, -13.8], 0.0),
+    (BELFRY, [287.0, 0.0, 13.8], PI),
 ];
 
 fn at(room: usize, [x, y, z]: [f32; 3]) -> Vec3 {
@@ -141,11 +229,10 @@ fn gear(rig: &mut Rig, at: Vec3, turn: Quat, wide: f32, metal: usize) {
 fn dial(rig: &mut Rig, at: Vec3, wide: f32, turn: Quat) {
     // 큰 시계판은 뒤에서 달빛이 비친다. 벽을 다 덮는 것 앞에서는 은빛 윤곽의 사람이 묻히므로 어둡게 둔다.
     let color = match wide {
-        w if w > 20.0 => Vec3::splat(0.42),
-        w if w >= 10.0 => {
+        w if w > 8.0 => {
             rig.material = GLOW;
             // 갱의 것은 눈앞에 있고, 신자석의 것은 70m 너머 안개 속에 있다.
-            hex(0xa8c0f0) * if w > 12.0 { 0.5 } else { 1.1 }
+            hex(0xa8c0f0) * if w > 20.0 { 0.36 } else if w > 12.0 { 0.5 } else { 1.1 }
         }
         _ => Vec3::splat(0.8),
     };
@@ -245,9 +332,13 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     for (n, [x, y, wide, tall]) in LIGHTS.into_iter().enumerate() {
         crate::hall::window(rig.out, at(SHAFT, [x, y, -5.0]), Quat::IDENTITY, v(wide, tall, 1.0), hex(style.stone), hex(style.panes[n % 2]));
     }
-    for z in [-4.2, 4.2] {
-        statue(&mut rig, at(HALL, [228.4, 0.0, z]), -FRAC_PI_2);
+    for (room, foot, turn) in STATUES {
+        statue(&mut rig, at(room, foot), turn);
     }
+    // 멀리서 보는 시계판의 방은 화면보다 좁다. 양옆의 빈 어둠을 벽으로 잇는다.
+    rig.material = STONE;
+    rig.turned(HallSheet, at(DIAL, [24.0, 10.0, -6.3]), Quat::IDENTITY, v(130.0, 100.0, 1.0), hex(THEME.wall.1) * 0.6);
+    rig.material = PLAIN;
     // 가는 길을 따라 선 촛대. 톱니와 발판이 지나는 자리는 비운다.
     for (room, [x, y, z]) in CANDLES {
         gothic::candelabrum(rig.out, at(room, [x, y, z]), Quat::IDENTITY, hex(gothic::style(Place::Clock).lamp));
@@ -291,7 +382,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
             for z in [-14.7, 14.7] {
                 let foot = pivot.with_z(z) - Vec3::Y * (PIVOT + 1.5);
                 for i in 0..4 {
-                    rig.turned(DrumShaft, foot + Vec3::Y * i as f32 * 2.65, Quat::IDENTITY, v(0.47, 2.65, 0.47), Vec3::ONE);
+                    rig.turned(DrumShaft, foot + Vec3::Y * i as f32 * 2.65, Quat::IDENTITY, v(0.47, 2.65, 0.47), SOOT);
                 }
                 rig.turned(RackHead, foot + Vec3::Y * 10.75, Quat::IDENTITY, v(0.45, 0.7, 0.45), Vec3::ONE);
             }
@@ -299,6 +390,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     }
     clutter(&mut rig);
     orgel(&mut rig, level);
+    pipes(rig.out);
     belt(&mut rig, level);
     belfry(&mut rig);
     face::decor(out, level);
@@ -370,6 +462,21 @@ fn clutter(rig: &mut Rig) {
     rig.material = PLAIN;
 }
 
+/// 오르골을 둘러싼 벽의 관. 벽과 함께 바깥에서는 보이지 않는 도형으로 세운다.
+fn pipes(out: &mut Vec<Instance>) {
+    let mut rig = Rig::new(out, at(ORGEL, [20.0, 0.0, 0.0]), Quat::IDENTITY);
+    for side in 0..4 {
+        let turn = Quat::from_rotation_y(side as f32 * FRAC_PI_2);
+        for i in 0..20 {
+            let x = i as f32 - 9.5;
+            let tall = 38.0 - x.abs() * 2.2;
+            let foot = turn * Vec3::new(x * 0.78, -2.0, -26.9);
+            rig.turned(HallShaft, foot, turn, Vec3::new(0.65, tall / 3.0, 1.0), hex(0xc0c4cc));
+            rig.turned(HallLunette, foot + turn * Vec3::new(0.0, 5.0, 0.6), turn, Vec3::new(0.07, 0.2, 1.0), hex(DARK));
+        }
+    }
+}
+
 /// 오르골의 통. 놋쇠 띠를 두르고 네 면에 음을 튕기는 돌기를 박는다.
 fn orgel(rig: &mut Rig, level: &Level) {
     let middle = at(ORGEL, [20.0, 0.0, 0.0]);
@@ -380,17 +487,17 @@ fn orgel(rig: &mut Rig, level: &Level) {
         for i in 0..=(high / 5.0) as u32 {
             let y = (i as f32 * 5.0).clamp(0.3, high - 0.45);
             for k in 0..7 {
-                rig.turned(DrumBand, middle + turn * v((k as f32 - 3.0) * half / 3.5, y, half), turn, v(half / 7.0, 0.25, 0.15), Vec3::ONE);
+                rig.turned(DrumBand, middle + turn * v((k as f32 - 3.0) * half / 3.5, y, half), turn, v(half / 7.0, 0.25, 0.15), DULL);
             }
         }
         for n in 0..70 {
             let seed = side * 131 + n;
             let spot = v((random(seed) - 0.5) * (half * 2.0 - 1.6), 1.6 + random(seed + 57) * (high - 3.2), half);
-            rig.turned(DrumPin, middle + turn * spot, turn, v(0.27, 0.27, 0.36), Vec3::ONE);
+            rig.turned(DrumPin, middle + turn * spot, turn, v(0.2, 0.2, 0.3), DULL);
         }
         // 귀퉁이의 꼬인 기둥
         for i in 0..13 {
-            rig.turned(DrumShaft, middle + turn * v(half, i as f32 * high / 13.0, half), Quat::IDENTITY, v(0.47, high / 13.0, 0.47), Vec3::ONE);
+            rig.turned(DrumShaft, middle + turn * v(half, i as f32 * high / 13.0, half), Quat::IDENTITY, v(0.47, high / 13.0, 0.47), SOOT * v(0.32, 0.45, 0.55));
         }
     }
     // 계단마다 통에서 뻗은 까치발
@@ -398,21 +505,21 @@ fn orgel(rig: &mut Rig, level: &Level) {
         let foot = tooth(n) - Vec3::Y * 0.95;
         let inward = (middle - foot).with_y(0.0).normalize();
         rig.turned(DrumBracket, foot + inward * 1.5, Quat::from_rotation_arc(Vec3::Z, inward), v(0.25, 0.65, 2.7), Vec3::ONE);
-        // 움직이지 않는 계단에만 판자를 깐다.
+        // 움직이지 않는 계단에만 판돌을 깐다.
         if let Some(b) = level.blocks.iter().find(|b| b.look == Look::Prop && (b.center + Vec3::Y * b.half.y).distance(tooth(n)) < 0.1) {
-            rig.material = WOOD;
+            rig.material = STONE;
             rig.turned(Box, tooth(n) - Vec3::Y * 0.1, Quat::IDENTITY, Vec3::new(b.half.x * 2.0 + 0.1, 0.24, b.half.z * 2.0 + 0.1), hex(THEME.floor.1));
             rig.material = PLAIN;
         }
     }
     // 바닥에 새긴 다섯 줄 악보
     for i in 0..5 {
-        rig.part(Box, [middle.x, 0.02, 12.6 + i as f32 * 1.5], [38.0, 0.04, 0.12], 0x86602a);
+        rig.part(Box, [middle.x, 0.02, 12.6 + i as f32 * 1.5], [38.0, 0.04, 0.12], 0x8c8e92);
     }
-    rig.turned(InlaidClef, v(middle.x - 11.0, 0.0, 16.2), Quat::IDENTITY, v(0.8, 0.05, 0.8), Vec3::ONE);
+    rig.turned(InlaidClef, v(middle.x - 11.0, 0.0, 16.2), Quat::IDENTITY, v(0.8, 0.05, 0.8), Vec3::splat(0.5));
     for i in 3..11 {
         let spot = Vec3::new(middle.x - 17.0 + i as f32 * 3.4, 0.01, 12.6 + (random(i + 300) * 5.0).floor() * 1.5);
-        rig.turned(InlaidNote, spot, Quat::IDENTITY, v(1.0, 0.05, 1.0), Vec3::ONE);
+        rig.turned(InlaidNote, spot, Quat::IDENTITY, v(1.0, 0.05, 1.0), Vec3::splat(0.5));
     }
 }
 
@@ -431,7 +538,7 @@ fn belt(rig: &mut Rig, level: &Level) {
         // 벨트 위의 이음매. 발밑이 흐르는 쪽을 보여 준다.
         for i in 0..(b.half.x * 2.0 / 2.5) as u32 {
             let x = b.center.x - b.half.x + 1.2 + i as f32 * 2.5;
-            rig.turned(Box, Vec3::new(x, b.center.y + b.half.y + 0.03, 0.0), Quat::IDENTITY, Vec3::new(0.16, 0.05, b.half.z * 1.9), hex(OAK));
+            rig.turned(Box, Vec3::new(x, b.center.y + b.half.y + 0.03, 0.0), Quat::IDENTITY, Vec3::new(0.16, 0.05, b.half.z * 1.9), hex(IRON));
         }
     }
 }
@@ -453,9 +560,11 @@ fn belfry(rig: &mut Rig) {
                 }
             }
         }
-        // 비탈에 가로지른 판자
+        // 비탈에 가로지른 디딤돌
         for i in 1..15 {
-            rig.turned(Box, from.lerp(to, i as f32 / 15.0) + Vec3::Y * 0.02, turn, Vec3::new(0.3, 0.06, 29.0), hex(OAK));
+            rig.material = STONE;
+            rig.turned(Box, from.lerp(to, i as f32 / 15.0) + Vec3::Y * 0.02, turn, Vec3::new(0.35, 0.06, 29.0), hex(THEME.trim));
+            rig.material = PLAIN;
         }
     }
 }
