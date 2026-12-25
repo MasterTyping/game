@@ -94,7 +94,9 @@ pub fn dress(out: &mut Vec<Instance>, level: &Level, theme: &Theme) {
             rig.turned(Box, Vec3::new(0.0, -0.05, z * deep), Quat::IDENTITY, Vec3::new(long * 2.0 - 0.02, 0.2, 0.3), hex(0x5e4029));
         }
     }
-    for b in level.blocks.iter().filter(|b| b.look == Look::Barrier) {
+    // 움직이는 막의 창살은 `models::blocks`가 막을 따라 그린다.
+    let still = |n: usize| !level.gates.iter().any(|g| g.block == n);
+    for (_, b) in level.blocks.iter().enumerate().filter(|&(n, b)| b.look == Look::Barrier && still(n)) {
         lattice(out, b.center, b.half);
     }
     // 바닥 없이 매달린 바구니는 천장에 밧줄로 묶는다.
@@ -117,7 +119,7 @@ pub fn dress(out: &mut Vec<Instance>, level: &Level, theme: &Theme) {
 }
 
 /// 방울만 지나는 유리벽의 쇠 창살. 유리는 `actors`가 나중에 끼운다.
-fn lattice(out: &mut Vec<Instance>, center: Vec3, half: Vec3) {
+pub(crate) fn lattice(out: &mut Vec<Instance>, center: Vec3, half: Vec3) {
     let mut rig = Rig::new(out, center, Quat::IDENTITY);
     let (turn, [wide, tall, thick]) = devices::flat(half);
     // 너머의 것을 살이 가리지 않게 창을 크게 낸다.
