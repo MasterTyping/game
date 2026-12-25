@@ -7,19 +7,22 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 use super::{LEAVES, turf};
 use crate::rooms::candles;
 use crate::models::{Rig, hex, random};
-use crate::render::{GRASS, Instance, WOOD};
+use crate::render::{CLIFF, GRASS, Instance};
 use crate::shapes::Shape::*;
 
 /// 줄기의 가운데와 반지름, 꼭대기.
 const AXIS: f32 = 24.0;
 const TRUNK: f32 = 5.0;
 const TALL: f32 = 49.3;
-/// 말라 죽은 참나무의 잿빛. 밟는 단보다 어둡다.
-const DEAD: Vec3 = Vec3::new(0.62, 0.78, 0.94);
+/// 말라 죽은 참나무의 잿빛. 모형도 바위 그림도 적갈색이라 붉은 쪽보다 푸른 쪽을 크게 올려야 잿빛이 된다.
+const DEAD: Vec3 = Vec3::new(3.5, 8.0, 18.0);
+/// 줄기에서 뻗은 가지 끝의 촛대. 안내판과 오르내리는 길을 비킨다.
+const PERCHES: [[f32; 3]; 9] = [[-6.2, 7.0, -1.0], [-1.5, 25.0, -6.4], [-6.2, 31.0, -4.4], [-3.4, 32.6, 6.4], [-10.8, 35.6, 4.2], [3.2, 36.0, 11.6], [8.0, 39.6, 8.4], [12.6, 43.0, -4.2], [-6.6, 39.2, -5.6]];
 
 pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
     let axis = Vec3::X * (at + AXIS);
-    let mut rig = Rig { material: WOOD, ..Rig::new(out, axis, Quat::IDENTITY) };
+    // 널의 결이 보이지 않게 바위의 결을 입힌다.
+    let mut rig = Rig { material: CLIFF, ..Rig::new(out, axis, Quat::IDENTITY) };
     // 줄기의 네 면을 덮는 껍질
     for side in 0..4 {
         let turn = Quat::from_rotation_y(side as f32 * FRAC_PI_2);
@@ -70,24 +73,31 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
             let tip = to + flat.normalize() * b.half.min_element() - Vec3::Y * (0.3 + (0.5 - b.half.y).max(0.0));
             for (n, wide) in [2.0, 1.4].into_iter().enumerate() {
                 let end = from.lerp(tip, [0.6, 1.0][n]);
-                rig.material = WOOD;
+                rig.material = CLIFF;
                 rig.turned(Bough, from, Quat::from_rotation_arc(Vec3::Y, (end - from).normalize()), Vec3::new(wide, from.distance(end), wide), DEAD);
             }
         }
         turf(&mut rig, b.center + Vec3::Y * b.half.y - axis, b.half.x, b.half.z);
     }
     // 마른 그루터기와, 높은 곳의 구멍
-    rig.material = WOOD;
+    rig.material = CLIFF;
     let stump = Vec3::new(-16.5, 0.0, 12.0);
     for i in 0..8 {
         let way = Quat::from_rotation_y(i as f32 / 8.0 * TAU);
         rig.turned(Bark, stump + way * Vec3::Z * 2.05 + Vec3::Y * 0.42, way, Vec3::new(2.6, 0.55 + random(i + 80) * 0.12, 1.6), DEAD);
         rig.turned(Root, stump + way * Vec3::Z * 2.3, way, Vec3::new(0.4, 0.5, 0.25), DEAD);
     }
+    // 숨었다가 나오는 가지에는 불을 둘 수 없어, 그 곁의 줄기에서 뻗은 마른 가지에 촛대를 세운다.
+    for [x, y, z] in PERCHES {
+        let tip = Vec3::new(x, y - 0.25, z);
+        let from = tip.with_y(0.0).normalize() * TRUNK * 0.8 + Vec3::Y * (y - 1.6);
+        rig.turned(Bough, from, Quat::from_rotation_arc(Vec3::Y, (tip - from).normalize()), Vec3::new(1.0, from.distance(tip), 1.0), DEAD);
+    }
+    candles(out, at + AXIS, &PERCHES);
     candles(out, at + AXIS, &[
         // 뿌리 사이와 네 귀퉁이의 길가
         [-7.6, 0.0, 7.6], [7.6, 0.0, 7.6], [7.6, 0.0, -7.6], [-7.6, 0.0, -7.6], [-14.0, 0.0, -2.0], [15.0, 0.0, 2.0],
         // 가지 위
-        [-10.2, 12.4, 16.2], [12.8, 12.4, 13.8], [19.2, 20.4, -3.2], [-16.0, 27.0, -13.8], [-19.3, 28.0, 5.8], [-18.3, 35.0, 15.8], [5.2, 50.0, -5.2], [-5.2, 50.0, -5.2], [5.2, 50.0, 1.6],
+        [-10.2, 12.4, 16.2], [12.8, 12.4, 13.8], [19.2, 20.4, -3.2], [-16.0, 27.0, -13.8], [-19.3, 28.0, 5.8], [12.6, 20.4, 3.4], [-18.8, 29.4, 17.6], [22.4, 31.6, 15.9], [3.5, 40.4, -18.5], [5.2, 50.0, -5.2], [-5.2, 50.0, -5.2], [5.2, 50.0, 1.6],
     ]);
 }

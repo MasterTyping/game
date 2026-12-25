@@ -1,38 +1,27 @@
-//! 바람 풍차의 속. 나무 바닥, 벽에 걸린 톱니와 날개, 매달린 솥, 곡식 자루.
+//! 바람 풍차의 속. 벽에 걸린 톱니와 날개, 매달린 솥, 곡식 자루.
 
 use glam::{Quat, Vec3};
-use sim::level::{Level, Look};
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use super::WARM;
 use crate::rooms::candles;
 use crate::models::{Rig, guidepost, hex};
 use crate::render::{GLOW, Instance, PLAIN, WOOD};
 use crate::shapes::Shape::*;
 
-const PLANKS: [u32; 3] = [0x6e5842, 0x62503c, 0x766048];
+/// 기름때가 앉은 쇠.
+const IRON: u32 = 0x4c4f54;
 /// 북쪽 벽의 바로 앞.
 const WALL: f32 = -5.7;
 
 /// `at`은 방의 서쪽 끝 x다.
-pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
-    let mut rig = Rig { material: WOOD, ..Rig::new(out, Vec3::X * at, Quat::IDENTITY) };
-    // 가장자리의 풀은 남기고 가운데에 널을 깐다.
-    let deck = |b: &&sim::level::Block| b.look == Look::Prop && b.half.x > 1.3 && b.half.z == 6.0;
-    let decks = level.blocks.iter().filter(deck).map(|b| [b.center.x - at - b.half.x, b.center.x - at + b.half.x, b.center.y + b.half.y]);
-    for [west, east, y] in decks.chain([[4.0, 48.0, 0.0]]).filter(|d| d[0] > 0.0 && d[1] < 48.1) {
-        for n in 0..(east - west) as u32 {
-            rig.part(Box, [west + 0.5 + n as f32, y + 0.02, 0.0], [0.97, 0.06, 10.4], PLANKS[n as usize % 3]);
-        }
-    }
-
-    // 벽에 걸린 큰 톱니와 가운데 굴대. 위험한 쇠 톱니와 달리 나무 빛이고 벽에 붙어 있다.
-    rig.material = PLAIN;
+pub fn decor(out: &mut Vec<Instance>, at: f32) {
+    let mut rig = Rig::new(out, Vec3::X * at, Quat::IDENTITY);
+    // 벽에 걸린 큰 톱니와 가운데 굴대. 위험한 톱니와 달리 어둡고 벽에 붙어 있다.
     for n in 0..13 {
-        rig.part(Shaft, [21.0, n as f32 * 4.0, WALL], [0.9, 1.0, 0.6], WARM);
+        rig.part(Shaft, [21.0, n as f32 * 4.0, WALL], [0.9, 1.0, 0.6], IRON);
     }
     for (x, y, size, turn) in [(21.0, 28.6, 3.0, 0.0), (25.8, 30.0, 2.1, 0.2), (8.4, 19.4, 2.1, 0.1), (45.6, 21.4, 2.3, 0.0), (45.0, 31.6, 2.6, 0.25), (9.0, 15.0, 2.6, 0.0), (13.6, 17.0, 1.9, 0.2), (35.0, 16.0, 3.0, 0.1), (40.6, 13.8, 2.2, 0.3), (43.0, 45.0, 2.4, 0.0)] {
-        rig.turned(Gear, Vec3::new(x, y, WALL), Quat::from_rotation_z(turn), Vec3::new(size, size, 0.5), hex(0x4c4f54));
+        rig.turned(Gear, Vec3::new(x, y, WALL), Quat::from_rotation_z(turn), Vec3::new(size, size, 0.5), hex(IRON));
         rig.turned(Gear, Vec3::new(x, y, WALL + 0.2), Quat::from_rotation_z(-turn), Vec3::new(size * 0.3, size * 0.3, 0.6), hex(0x7a6a48));
     }
     // 날개를 타고 오르는 자리 뒤에 펼친 풍차 날개
@@ -57,7 +46,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
         for side in [-1.0, 1.0] {
             rig.part(Box, [x + side * 1.35, (low + high) / 2.0, z - 0.2], [0.14, high - low, 0.14], 0x4a5058);
         }
-        rig.part(Box, [x, low - 0.12, z], [2.9, 0.22, 1.5], PLANKS[1]);
+        rig.part(Box, [x, low - 0.12, z], [2.9, 0.22, 1.5], IRON);
     }
     rig.material = PLAIN;
 

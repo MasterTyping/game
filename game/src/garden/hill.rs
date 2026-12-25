@@ -79,13 +79,24 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
         gothic::flames(out, CandelabrumFlames, center - turn * Vec3::Z * 57.6 + Vec3::Y * 1.5, turn, Vec3::splat(2.4), flame);
     }
 
+    // 구덩이에 남은 기둥의 토막. 싸우는 화면은 내려다보므로 무대 둘레에서 타는 불이 깊이를 알려 준다.
+    for n in 0..12 {
+        let foot = spot((n as f32 + 0.5) * TAU / 12.0, RIM + 6.5 + (n * 5 % 3) as f32 * 1.6) - Vec3::Y * (1.6 + (n * 7 % 4) as f32 * 1.1);
+        let mut rig = Rig { material: STONE, ..Rig::new(out, center + foot, Quat::IDENTITY) };
+        rig.part(Cylinder, [0.0, -8.0, 0.0], [2.8, 16.0, 2.8], WALL);
+        rig.part(Cylinder, [0.0, -0.3, 0.0], [3.4, 0.6, 3.4], TRIM);
+        rig.material = PLAIN;
+        rig.part(IronCandelabrum, [0.0; 3], [2.2; 3], 0xffffff);
+        gothic::flames(out, CandelabrumFlames, center + foot, Quat::IDENTITY, Vec3::splat(2.2), flame);
+    }
+
     let [far, top, half] = DECK;
     for (n, turn) in DECKS.into_iter().enumerate() {
         let mut rig = Rig { material: STONE, ..Rig::new(out, center + spot(turn, far) + Vec3::Y * top, Quat::IDENTITY) };
         let wide = half * 2.0;
         rig.part(Box, [0.0, -0.2, 0.0], [wide, 0.4, wide], TRIM);
         rig.part(Box, [0.0, -0.7, 0.0], [wide * 0.86, 0.6, wide * 0.86], 0x7a8084);
-        crate::outside::belly(rig.out, rig.at - Vec3::Y * 0.95, Vec3::new(wide * 0.9, 3.0, wide * 0.9));
+        rig.turned(Rock, Vec3::NEG_Y * 1.9, Quat::from_rotation_y(turn), Vec3::new(wide * 0.85, 3.4, wide * 0.85), hex(ROCKS[n % 2]));
         // 멀리서도 오를 곳이 보이게 깃대를 세운다.
         rig.material = WOOD;
         let pole = Vec3::new(half - 0.35, 1.7, half - 0.35);
@@ -129,7 +140,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
         for b in piece.boxes(&world.level) {
             let mut rig = Rig { material: WOOD, ..Rig::new(out, b.center + Vec3::Y * b.half.y, b.rot) };
             for i in 0..7 {
-                rig.part(Box, [(i as f32 - 3.0) * long * 2.0 / 7.0, -0.09, 0.0], [long * 2.0 / 7.0 - 0.08, 0.18, half * 2.0], [0x7a5c3e, 0x6c5036][i % 2]);
+                rig.part(Box, [(i as f32 - 3.0) * long * 2.0 / 7.0, -0.09, 0.0], [long * 2.0 / 7.0 - 0.08, 0.18, half * 2.0], [0x56626e, 0x4a5560][i % 2]);
             }
             for side in [-1.0, 1.0] {
                 rig.part(Box, [0.0, -0.3, side * (half - 0.2)], [long * 2.0, 0.35, 0.3], TIMBER);
