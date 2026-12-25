@@ -16,7 +16,7 @@ use crate::render::{Rect, view_proj};
 /// 글자 텍스처의 한 변(픽셀).
 pub const ATLAS_SIZE: u32 = 2048;
 /// 글자를 미리 그려 두는 크기. 조금 큰 것을 줄여 써야 또렷하다.
-const BASES: [f32; 5] = [16.0, 24.0, 32.0, 48.0, 64.0];
+const BASES: [f32; 6] = [16.0, 24.0, 32.0, 48.0, 64.0, 96.0];
 /// `wrapped`의 줄 간격. 글자 크기에 곱한다.
 pub const LINE: f32 = 1.4;
 
@@ -28,20 +28,15 @@ const SKIN: u32 = 2;
 const PICTURE: u32 = 3;
 /// `kind`에 더하면 표정이 바뀌는 얼굴이다. `Quad`의 다른 값을 `Ui::face`대로 쓴다.
 const FACE: u32 = 1 << 16;
-/// 셰이더가 그리는 양피지. `width`는 도트의 크기이고 `border`는 안쪽에 그은 줄의 색이다.
-const PARCHMENT: u32 = 1 << 17;
+/// 셰이더가 그리는 틀. `from`이 `Style`, `width`가 한 단위의 픽셀 수, `border`가 금테의 색이다.
+const FRAME: u32 = 1 << 17;
 /// 한쪽이 뾰족한 동그란 표. `width`가 가리키는 각이다.
 const PIN: u32 = 1 << 18;
 
-// `assets/skin.py`와 같아야 한다.
-/// 틀 텍스처의 한 변과 한 칸(픽셀).
-const SKIN_SIZE: f32 = 256.0;
-const CELL: f32 = 32.0;
-/// 틀에서 늘어나지 않는 귀퉁이.
-const CORNER: f32 = 12.0;
-/// 막대 틀이 있는 칸과 테두리 두께.
-const GAUGE: f32 = 5.0;
-const GAUGE_EDGE: f32 = 2.0;
+/// `assets/skin.py`가 그린 아이콘이 놓인 칸의 수.
+const ICONS: Vec2 = Vec2::splat(8.0);
+/// 바랜 금. 틀의 테두리다.
+const GILT: Vec4 = Vec4::new(0.80, 0.63, 0.35, 1.0);
 
 // shortcut: 이 글꼴은 한글 11,172자 중 2,788자만 그려져 있고 나머지(펲, 갂 등)는 빈칸이다, 필요하면 글꼴을 바꾼다
 static FONT: LazyLock<FontRef> = LazyLock::new(|| {
@@ -62,7 +57,7 @@ pub struct Quad {
     pub radius: f32,
     pub width: f32,
     pub kind: u32,
-    /// 얼굴이 바뀌기 전의 그림. 얼굴이 아니면 쓰지 않는다.
+    /// 얼굴이 바뀌기 전의 그림이거나 틀의 `Style`.
     pub from: u32,
 }
 
@@ -85,23 +80,33 @@ pub enum Align {
     Right,
 }
 
-/// `skin.png`의 첫 줄에 있는 순서.
-#[derive(Clone, Copy)]
-pub enum Skin {
-    /// 어두운 글자를 쓰는 양피지. `Scroll`과 함께 그림이 아니라 셰이더로 그린다.
-    Paper,
-    /// 밝은 글자를 얹는 그을린 양피지.
-    Scroll,
-    /// 가운데가 뚫려 있어 초상화 위에 얹는다.
+/// `ui.wgsl`의 상수와 순서가 같아야 한다.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Style {
+    /// 금테를 두른 검은 돌판. 밝은 글자를 얹는다.
+    Slab,
+    /// 가운데가 뚫려 있어 초상화 위에 얹는다. 테두리는 여섯 단위다.
     Slot,
-    Plate,
+    /// 메뉴의 한 줄과, 고른 줄.
+    Row,
     Chosen,
+    /// 양옆으로 사라지는 검은 띠.
+    Band,
+    Gauge,
+    Medal,
+    Cursor,
+    /// 가운데에 마름모가 달린 가는 금줄.
+    Rule,
+    Key,
+    /// 화면을 덮는 어둠.
+    Gloom,
+    /// 가장자리가 번지는 그늘. 밝은 배경에 바로 쓴 글자 밑에 깐다.
+    Haze,
 }
 
-/// `skin.png`의 셋째 줄부터 있는 순서.
+/// `skin.png`에 있는 순서.
 #[derive(Clone, Copy)]
 pub enum Icon {
-    Heart,
     Coin,
     Key,
     Star,
@@ -112,7 +117,6 @@ pub enum Icon {
     Power,
     Vigor,
     Breath,
-    Arrow,
     Home,
     Door,
     WandPlain,
@@ -176,79 +180,51 @@ impl Ui {
         self.push(middle - half, half * 2.0, fill, border, angle, radius, PIN);
     }
 
-    /// 귀퉁이는 그대로 두고 가운데만 늘린 틀. `scale`은 도트 하나의 화면 픽셀 수이고 정수로 반올림한다.
-    pub fn frame(&mut self, skin: Skin, at: Vec2, size: Vec2, scale: f32, tint: Vec4) {
-        let (paper, line) = match skin {
-            Skin::Paper => (Vec4::ONE, Vec4::new(0.42, 0.22, 0.1, 0.55)),
-            Skin::Scroll => (Vec4::new(0.36, 0.25, 0.2, 1.0), Vec4::new(1.0, 0.79, 0.16, 0.6)),
-            _ => {
-                let art = Vec2::new(skin as u32 as f32 * CELL, 0.0);
-                return self.sliced(art, Vec2::splat(CELL), Vec2::splat(CORNER), at, size, scale, tint);
-            }
-        };
-        self.push(at.round(), (at + size).round() - at.round(), paper * tint, line, whole(scale), 0.0, PARCHMENT);
+    /// 셰이더가 그리는 틀. `unit`은 화면 배율로, 금테가 이만큼 굵어진다.
+    pub fn frame(&mut self, style: Style, at: Vec2, size: Vec2, unit: f32, tint: Vec4) {
+        self.styled(style, at.round(), (at + size).round() - at.round(), unit, tint, 0.0);
     }
 
-    /// `size`가 16의 배수일 때 가장 또렷하다.
     pub fn icon(&mut self, icon: Icon, at: Vec2, size: f32, tint: Vec4) {
-        let n = icon as u32;
-        let art = Vec2::new((n % 8) as f32, (2 + n / 8) as f32) * CELL;
-        self.skin(art, art + CELL / 2.0, at.round(), Vec2::splat(size.round()), tint);
+        let from = Vec2::new((icon as u32 % 8) as f32, (icon as u32 / 8) as f32);
+        let uv = Vec4::from((from, from + 1.0)) / Vec4::from((ICONS, ICONS));
+        self.quads.push(Quad { at: at.round(), size: Vec2::splat(size.round()), uv, color: tint, border: Vec4::ZERO, radius: 0.0, width: 0.0, kind: SKIN, from: 0 });
     }
 
     /// 무기 고리의 둥근 받침. `middle`은 한가운데다.
-    pub fn medal(&mut self, middle: Vec2, size: f32, tint: Vec4) {
-        let art = Vec2::new(0.0, 6.0) * CELL;
-        self.skin(art, art + CELL, middle - size / 2.0, Vec2::splat(size), tint);
+    pub fn medal(&mut self, middle: Vec2, size: f32, unit: f32, tint: Vec4) {
+        self.styled(Style::Medal, middle - size / 2.0, Vec2::splat(size), unit, tint, 0.0);
     }
 
-    /// 고른 것을 감싸는 금빛 커서. 그림이 받침보다 반만큼 더 크다.
-    pub fn cursor(&mut self, middle: Vec2, size: f32, tint: Vec4) {
-        let art = Vec2::new(1.0, 6.0) * CELL;
-        self.skin(art, art + CELL * 1.5, middle - size / 2.0, Vec2::splat(size), tint);
-    }
-
-    /// 제목을 얹는 리본. 높이는 `scale`의 32배다.
-    pub fn ribbon(&mut self, at: Vec2, width: f32, scale: f32) {
-        let size = Vec2::new(width, CELL * whole(scale));
-        self.sliced(Vec2::new(0.0, CELL), Vec2::new(CELL * 3.0, CELL), Vec2::new(CELL, 0.0), at, size, scale, Vec4::ONE);
+    /// 고른 것을 감싸는 달아오른 고리.
+    pub fn cursor(&mut self, middle: Vec2, size: f32, unit: f32, tint: Vec4) {
+        self.styled(Style::Cursor, middle - size / 2.0, Vec2::splat(size), unit, tint, 0.0);
     }
 
     /// `part`(0~1)만큼 찬 막대. `size`는 테두리를 포함한다.
-    pub fn gauge(&mut self, at: Vec2, size: Vec2, part: f32, color: Vec4, scale: f32) {
-        let art = Vec2::new(GAUGE * CELL, 0.0);
-        self.sliced(art, Vec2::splat(CELL), Vec2::splat(CORNER), at, size, scale, Vec4::ONE);
-        let dot = whole(scale);
-        let edge = GAUGE_EDGE * dot;
-        let (at, inner) = (at.round() + edge, (at + size).round() - at.round() - edge * 2.0);
-        if part > 0.0 && inner.min_element() > 0.0 {
-            // 조금이라도 남았으면 도트 하나는 보인다.
-            let width = (inner.x * part.min(1.0)).round().max(dot.min(inner.x));
-            self.rect(at, Vec2::new(width, inner.y), color, 0.0);
-            self.rect(at, Vec2::new(width, dot.min(inner.y)), Vec4::new(1.0, 1.0, 1.0, 0.45), 0.0);
-        }
+    pub fn gauge(&mut self, at: Vec2, size: Vec2, part: f32, color: Vec4, unit: f32) {
+        // 조금이라도 남았으면 뾰족한 끝을 지나 보인다.
+        let least = (size.y / 2.0 + unit) / size.x.max(1.0);
+        let part = if part > 0.0 { part.clamp(least.min(1.0), 1.0) } else { 0.0 };
+        self.styled(Style::Gauge, at.round(), (at + size).round() - at.round(), unit, color, part);
     }
 
-    /// 틀 텍스처의 `art`에서 시작하는 `area`를 아홉 조각으로 나눠 그린다.
-    #[allow(clippy::too_many_arguments)]
-    fn sliced(&mut self, art: Vec2, area: Vec2, corner: Vec2, at: Vec2, size: Vec2, scale: f32, tint: Vec4) {
-        let (start, end) = (at.round(), (at + size).round());
-        let scale = whole(scale);
-        let columns = spans(end.x - start.x, area.x, corner.x, scale);
-        for [y, bottom, v, v_end] in spans(end.y - start.y, area.y, corner.y, scale) {
-            for [x, right, u, u_end] in columns {
-                let (from, to) = (art + Vec2::new(u, v), art + Vec2::new(u_end, v_end));
-                self.skin(from, to, start + Vec2::new(x, y), Vec2::new(right - x, bottom - y), tint);
-            }
-        }
-    }
-
-    /// 틀 텍스처의 `from`부터 `to`까지를 그린다.
-    fn skin(&mut self, from: Vec2, to: Vec2, at: Vec2, size: Vec2, color: Vec4) {
+    fn styled(&mut self, style: Style, at: Vec2, size: Vec2, unit: f32, color: Vec4, part: f32) {
         if size.min_element() > 0.0 {
-            let uv = Vec4::new(from.x, from.y, to.x, to.y) / SKIN_SIZE;
-            self.quads.push(Quad { at, size, uv, color, border: Vec4::ZERO, radius: 0.0, width: 0.0, kind: SKIN, from: 0 });
+            self.quads.push(Quad { at, size, uv: Vec4::new(part, 0.0, 0.0, 0.0), color, border: GILT, radius: 0.0, width: unit, kind: FRAME, from: style as u32 });
         }
+    }
+
+    /// 버튼 그림. `at`은 왼쪽 위이고 `size`는 글자의 크기다. 그린 너비를 돌려준다.
+    pub fn key(&mut self, name: &str, at: Vec2, size: f32, shown: f32) -> f32 {
+        let wide = self.key_width(name, size);
+        self.frame(Style::Key, at - Vec2::Y * size * 0.22, Vec2::new(wide, size * 1.62), size / 18.0, Vec4::ONE.with_w(shown));
+        self.text(name, at + Vec2::new(wide / 2.0, size * 0.03), size * 0.88, Vec4::new(0.95, 0.89, 0.76, shown), Align::Center);
+        wide
+    }
+
+    pub fn key_width(&self, name: &str, size: f32) -> f32 {
+        (self.width(name, size * 0.88) + size * 0.8).max(size * 1.62)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -269,6 +245,16 @@ impl Ui {
             Align::Right => width,
         };
         self.line(text.chars(), at - Vec2::X * shift, size, color);
+        width
+    }
+
+    /// 위에서 아래로 색이 바뀌는 금박 글자.
+    pub fn gilded(&mut self, text: &str, at: Vec2, size: f32, (high, low): (Vec4, Vec4), align: Align) -> f32 {
+        let first = self.quads.len();
+        let width = self.text(text, at, size, high, align);
+        for quad in &mut self.quads[first..] {
+            (quad.border, quad.width) = (low, 1.0);
+        }
         width
     }
 
@@ -360,23 +346,6 @@ pub fn dotted(text: &str) -> (Vec<[f32; 4]>, f32) {
         }
     }
     (boxes, left)
-}
-
-/// 도트 크기가 고르도록 정수로 맞춘 배율. 글자는 그대로 줄어들므로 크게 올리면 그림이 글자를 덮는다.
-pub fn whole(scale: f32) -> f32 {
-    (scale + 0.25).floor().max(1.0)
-}
-
-/// 길이를 양 끝과 가운데로 나눈 [시작, 끝, 그림 시작, 그림 끝].
-fn spans(length: f32, art: f32, corner: f32, scale: f32) -> [[f32; 4]; 3] {
-    // 좁으면 줄이지 않고 안쪽을 잘라 내야 겹치지 않으면서 도트 크기가 같다.
-    let first = (corner * scale).min((length / 2.0).floor());
-    let last = (corner * scale).min(length - first);
-    [
-        [0.0, first, 0.0, first / scale],
-        [first, length - last, corner, art - corner],
-        [length - last, length, art - last / scale, art],
-    ]
 }
 
 fn em() -> f32 {
@@ -541,32 +510,16 @@ mod tests {
         }
     }
 
+    /// 틀의 번호가 셰이더의 상수와 같아야 엉뚱한 틀이 그려지지 않는다.
     #[test]
-    fn frame_covers_its_box_once() {
-        for size in [Vec2::new(300.0, 90.4), Vec2::new(31.0, 200.0), Vec2::new(5.0, 7.0), Vec2::new(48.0, 48.0)] {
-            for scale in [1.0, 2.0, 2.6] {
-                let at = Vec2::new(10.3, 20.7);
-                let mut ui = Ui::new(Vec2::new(1280.0, 720.0));
-                ui.frame(Skin::Chosen, at, size, scale, Vec4::ONE);
-                let (start, end) = (at.round(), (at + size).round());
-                // 픽셀마다 정확히 한 조각이 덮으면 틈도 겹침도 없다.
-                for y in start.y as i32 - 1..=end.y as i32 {
-                    for x in start.x as i32 - 1..=end.x as i32 {
-                        let p = Vec2::new(x as f32, y as f32) + 0.5;
-                        let count = ui.quads.iter().filter(|q| p.cmpgt(q.at).all() && p.cmplt(q.at + q.size).all()).count();
-                        let inside = p.cmpgt(start).all() && p.cmplt(end).all();
-                        assert_eq!(count, usize::from(inside), "{size} {scale} {p}");
-                    }
-                }
-                for q in &ui.quads {
-                    let [left, top, right, bottom] = (q.uv * SKIN_SIZE).to_array();
-                    assert!(left >= CELL * 4.0 && right <= CELL * 5.0 && top >= 0.0 && bottom <= CELL, "{}", q.uv);
-                }
-                // 귀퉁이의 도트는 크기에 상관없이 `scale`배다.
-                let first = ui.quads[0];
-                let art = (first.uv.z - first.uv.x) * SKIN_SIZE;
-                assert!((first.size.x - art * whole(scale)).abs() < 0.01);
-            }
+    fn styles_match_the_shader() {
+        let shader = include_str!("ui.wgsl");
+        for style in [Style::Slab, Style::Slot, Style::Row, Style::Chosen, Style::Band, Style::Gauge, Style::Medal, Style::Cursor, Style::Rule, Style::Key, Style::Gloom, Style::Haze] {
+            let line = format!("const {}: u32 = {};", format!("{style:?}").to_uppercase(), style as u32);
+            assert!(shader.contains(&line), "{line}");
+        }
+        for (name, kind) in [("FACE", FACE), ("FRAME", FRAME), ("PIN", PIN)] {
+            assert!(shader.contains(&format!("const {name}: u32 = {kind};")), "{name}");
         }
     }
 
@@ -574,10 +527,20 @@ mod tests {
     fn gauge_fills_in_proportion() {
         let fill = |part| {
             let mut ui = Ui::new(Vec2::new(1280.0, 720.0));
-            ui.gauge(Vec2::ZERO, Vec2::new(208.0, 20.0), part, Vec4::ONE, 2.0);
-            ui.quads.iter().find(|q| q.kind == SOLID).map_or(0.0, |q| q.size.x)
+            ui.gauge(Vec2::ZERO, Vec2::new(200.0, 18.0), part, Vec4::ONE, 1.0);
+            ui.quads[0].uv.x
         };
-        assert_eq!([0.0, 0.001, 0.25, 0.5, 1.0, 1.5].map(fill), [0.0, 2.0, 50.0, 100.0, 200.0, 200.0]);
+        // 거의 비어도 뾰족한 끝을 지나 조금은 보인다.
+        assert_eq!([0.0, 0.001, 0.25, 0.5, 1.0, 1.5].map(fill), [0.0, 0.05, 0.25, 0.5, 1.0, 1.0]);
+    }
+
+    #[test]
+    fn icons_fill_the_sheet_in_order() {
+        let sheet = image::load_from_memory(include_bytes!("../assets/skin.png")).unwrap().into_rgba8();
+        let cell = sheet.width() / ICONS.x as u32;
+        assert_eq!(sheet.height(), cell * ICONS.y as u32);
+        let drawn = |n: u32| (0..cell * cell).any(|i| sheet.get_pixel(n % 8 * cell + i % cell, n / 8 * cell + i / cell)[3] > 200);
+        assert!((0..64).all(|n| drawn(n) == (n <= Icon::Exit as u32)));
     }
 
     #[test]

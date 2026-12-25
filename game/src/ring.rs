@@ -7,8 +7,8 @@ use sim::rpg::WEAPONS;
 use sim::{RING_HOLD, World};
 
 use crate::forms;
-use crate::hud::{CREAM, GOLD, outlined, rgba, wand};
-use crate::ui::{Align, Skin, Ui};
+use crate::hud::{ASH, CREAM, GOLD, outlined, rgba, wand};
+use crate::ui::{Align, Style, Ui};
 
 /// 몸을 가리지 않게 앞뒤로 벌린 타원의 반지름.
 const REACH: Vec2 = Vec2::new(150.0, 93.0);
@@ -66,15 +66,15 @@ pub fn draw(ui: &mut Ui, world: &World, i: usize, body: Vec2, view: (Vec2, Vec2)
                 ui.rect(at - wide / 2.0, Vec2::splat(wide), rgba(forms::color(element), alpha * light * near.max(0.4)), wide / 2.0);
             }
         }
-        ui.medal(at, size, tint);
+        ui.medal(at, size, k, tint);
         if element.is_some() {
             let gem = size * 0.56;
             ui.rect(at - gem / 2.0, Vec2::splat(gem), rgba(forms::color(element), alpha * 0.3 * bright), gem / 2.0);
         }
-        let icon = size * 2.0 / 3.0;
+        let icon = size * 0.6;
         ui.icon(wand(w), at - icon / 2.0, icon, tint);
         if w == chosen {
-            ui.cursor(at, size * (1.3 + 0.08 * beat), Vec4::new(1.0, 1.0, 1.0, alpha));
+            ui.cursor(at, size * (1.5 + 0.08 * beat), k, Vec4::new(1.0, 1.0, 1.0, alpha));
         }
     }
 
@@ -84,13 +84,13 @@ pub fn draw(ui: &mut Ui, world: &World, i: usize, body: Vec2, view: (Vec2, Vec2)
     // 버튼을 누르고 있으면 양옆에 화살표가 붙는다.
     let half = wide / 2.0 + 28.0 * k;
     let label = Vec2::new(middle.x.min(to.x - half).max(from.x + half), middle.y + LABEL * k);
-    ui.frame(Skin::Scroll, label - Vec2::X * wide / 2.0, Vec2::new(wide, LABEL_HEIGHT * k), 2.0 * k, Vec4::new(1.0, 1.0, 1.0, alpha));
+    ui.frame(Style::Slab, label - Vec2::X * wide / 2.0, Vec2::new(wide, LABEL_HEIGHT * k), k, Vec4::new(1.0, 1.0, 1.0, alpha));
     let element = weapon.bubble.element;
     let (title, rest) = element.and_then(|e| Some((forms::name(e), weapon.name.strip_prefix(forms::name(e))?))).unwrap_or(("", weapon.name));
     let at = label + Vec2::new(-ui.width(weapon.name, big) / 2.0, 12.0 * k);
     let used = ui.text(title, at, big, rgba(forms::color(element), alpha), Align::Left);
     ui.text(rest, at + Vec2::X * used, big, rgba(CREAM, alpha), Align::Left);
-    ui.text(weapon.about, label + Vec2::Y * 37.0 * k, small, rgba(CREAM, alpha * 0.85), Align::Center);
+    ui.text(weapon.about, label + Vec2::Y * 37.0 * k, small, rgba(ASH, alpha), Align::Center);
     if p.swapping > RING_HOLD {
         for (arrow, way) in [("◀", -1.0), ("▶", 1.0)] {
             let at = label + Vec2::new(way * (wide / 2.0 + (14.0 + 3.0 * beat) * k), 23.0 * k);
