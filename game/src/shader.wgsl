@@ -2779,12 +2779,18 @@ fn paint(in: Varying, at: Slopes) -> vec4f {
     base = ground.base;
     normal = ground.normal;
     let direct = max(dot(normal, scene.sun.xyz), 0.0);
-    let sun = direct * sunlight(in.world, flat);
+    var sun = 0.0;
+    var pane = 0.0;
+    if (direct > 0.0) {
+        // 달을 등진 면이 화면의 절반이라, 그림자와 창을 읽지 않고 넘어간다.
+        sun = direct * sunlight(in.world, flat);
+        pane = panes(in.world, scene.sun.xyz);
+    }
     // 폭풍 치는 저녁의 푸른 빛과 달빛. 캐릭터와 소품은 어두운 성에서 도드라지게 더 밝게 비춘다.
     let still = ground_like || in.material == GRASS;
     let up = normal.y * 0.5 + 0.5;
     var ambient = mix(scene.low.rgb, scene.high.rgb, up);
-    var beam_color = scene.key.rgb * mix(0.28, 1.0, panes(in.world, scene.sun.xyz));
+    var beam_color = scene.key.rgb * mix(0.28, 1.0, pane);
     if (still) {
         // 천장으로 갈수록 어둠에 묻힌다.
         ambient *= mix(1.0, 0.45, smoothstep(scene.low.w, scene.low.w + 6.0, in.world.y));
@@ -2799,7 +2805,10 @@ fn paint(in: Varying, at: Slopes) -> vec4f {
         rim *= 0.25;
     }
     let mirror = reflect(view, normal);
-    let candle = candles(in.world, normal, mirror, ground.gloss);
+    var candle = Candles(vec3f(0.0), vec3f(0.0));
+    if (in.material != GLOW && in.material != ENERGY && in.material != FLAME && in.material != BUBBLE) {
+        candle = candles(in.world, normal, mirror, ground.gloss);
+    }
     var color = base * (ambient + beam_color * sun + candle.lit) + rim;
     if (wet > 0.0) {
         // 젖은 돌에는 창과 촛불이 거꾸로 비친다.

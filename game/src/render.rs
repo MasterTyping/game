@@ -606,7 +606,7 @@ impl Renderer {
         // 나눠 볼 때는 제 사람만, 함께 보면 둘 다다.
         let own = |n: usize| -> [Vec4; 2] { std::array::from_fn(|i| if shots.len() == 1 || i == n { heroes[i] } else { Vec4::ZERO }) };
         for (n, &(View { scene: buffer, .. }, (pose, (at, size)))) in shots.iter().enumerate() {
-            let scene = Scene {
+            let mut scene = Scene {
                 view_proj: view_proj(pose, size),
                 sun_view_proj: sun_view(sun, shadow_size, pose),
                 eye: pose.eye.extend(*time),
@@ -617,12 +617,13 @@ impl Renderer {
                 high: mood.high.extend(mood.shut),
                 key: mood.key.extend(mood.kind as f32),
                 mist: mood.mist.extend(mood.density),
-                misc: Vec4::new(mood.pit, mood.wet, lamps.len().min(LAMPS) as f32, mood.flicker),
+                misc: Vec4::new(mood.pit, mood.wet, 0.0, mood.flicker),
                 panes: mood.window,
-                lamps: nearest(lamps, pose.target),
+                lamps: nearest(lamps, pose.target, view_proj(pose, size)),
                 // 멀리서 옆으로 보는 화면에서도 눈과 사람 사이에는 안개가 없다.
                 haze: Vec4::X * (pose.eye.distance(pose.target) + 6.0).max(12.0),
             };
+            scene.misc.z = scene.lamps.iter().filter(|l| l[0].w > 0.0).count() as f32;
             self.queue.write_buffer(buffer, 0, bytemuck::bytes_of(&scene));
         }
         let solid = instances.partition_point(|i| i.order().0 == 0);
@@ -923,9 +924,11 @@ fn casts(i: &Instance) -> bool {
     !wall && !matches!(i.material, SKY | GLOW | FLAME | ENERGY)
 }
 
-/// `at`에서 가까운 촛불들. 다음 것과 자리를 바꿀 때 튀지 않게 끝의 것은 서서히 꺼진다.
-fn nearest(lamps: &[Lamp], at: Vec3) -> [[Vec4; 2]; LAMPS] {
-    let mut near: Vec<(f32, &Lamp)> = lamps.iter().map(|l| (l.at.distance(at), l)).collect();
+/// 화면에 빛이 닿는 것 가운데 `at`에서 가까운 촛불들. 다음 것과 자리를 바꿀 때 튀지 않게 끝의 것은 서서히 꺼진다.
+fn nearest(lamps: &[Lamp], at: Vec3, lens: Mat4) -> [[Vec4; 2]; LAMPS] {
+    let planes = planes(lens);
+    let shown = |l: &&Lamp| planes.iter().all(|p| p.dot(l.at.extend(1.0)) > -l.radius);
+    let mut near: Vec<(f32, &Lamp)> = lamps.iter().filter(shown).map(|l| (l.at.distance(at), l)).collect();
     near.sort_by(|a, b| a.0.total_cmp(&b.0));
     let end = near.get(LAMPS).map_or(f32::INFINITY, |l| l.0);
     std::array::from_fn(|n| {
