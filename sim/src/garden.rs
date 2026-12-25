@@ -748,7 +748,7 @@ mod tests {
         w.party.cleared.push(Place::Rooms);
         Place::Rooms.skills().iter().for_each(|&s| w.party.learn(s));
         if late {
-            w.party.learn(Skill::Beast);
+            Place::Garden.skills().iter().for_each(|&s| w.party.learn(s));
             w.level.switches.iter_mut().filter(|s| s.group < WALL).for_each(|s| s.on_until = u32::MAX);
         }
         who.iter().for_each(|&i| w.join(i));
