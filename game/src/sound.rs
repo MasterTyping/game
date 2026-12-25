@@ -133,26 +133,52 @@ struct Voice {
     vibrato: f32,
     /// 이보다 높은 소리를 줄인다(Hz).
     tone: f32,
+    /// 울림이 잦아들면서 높은 소리부터 닫힌다. 뜯는 줄과 금관이 그렇다.
+    closing: bool,
+    /// 목과 통이 울려 주는 주파수(Hz)와 크기. 비어 있으면 파형 그대로 낸다.
+    formants: &'static [(f32, f32)],
     /// -1은 왼쪽, 1은 오른쪽.
     pan: f32,
+    /// 겹친 소리를 좌우로 벌리는 정도. 첫 배음은 가운데에 둔다.
+    spread: f32,
 }
 
 const ONE: &[(f32, f32)] = &[(1.0, 1.0)];
-const FLUTE: Voice = Voice { shape: Shape::Sine, partials: &[(1.0, 0.8), (2.0, 0.22), (3.0, 0.08)], attack: 0.03, decay: 0.3, sustain: 0.75, release: 0.12, vibrato: 0.004, tone: 9000.0, pan: 0.05 };
-const REED: Voice = Voice { shape: Shape::Sine, partials: &[(1.0, 0.7), (3.0, 0.3), (5.0, 0.14), (7.0, 0.05)], attack: 0.015, decay: 0.2, sustain: 0.65, release: 0.07, vibrato: 0.002, tone: 8000.0, pan: -0.1 };
-const CHIP: Voice = Voice { shape: Shape::Pulse(0.25), partials: ONE, attack: 0.004, decay: 0.15, sustain: 0.5, release: 0.06, vibrato: 0.003, tone: 5000.0, pan: 0.08 };
-const TOY: Voice = Voice { shape: Shape::Pulse(0.12), partials: ONE, attack: 0.002, decay: 0.12, sustain: 0.15, release: 0.05, vibrato: 0.0, tone: 6000.0, pan: 0.1 };
-const HORN: Voice = Voice { shape: Shape::Saw, partials: &[(1.0, 0.6), (1.003, 0.4)], attack: 0.025, decay: 0.2, sustain: 0.7, release: 0.1, vibrato: 0.003, tone: 2200.0, pan: -0.05 };
-const STRINGS: Voice = Voice { shape: Shape::Saw, partials: &[(0.996, 0.5), (1.004, 0.5)], attack: 0.12, decay: 0.5, sustain: 0.8, release: 0.3, vibrato: 0.002, tone: 1600.0, pan: -0.3 };
-const BELL: Voice = Voice { shape: Shape::Sine, partials: &[(1.0, 0.7), (2.76, 0.25), (5.4, 0.1)], attack: 0.002, decay: 0.45, sustain: 0.0, release: 0.7, vibrato: 0.0, tone: 14000.0, pan: 0.3 };
-const PLUCK: Voice = Voice { shape: Shape::Triangle, partials: &[(1.0, 0.8), (2.0, 0.2)], attack: 0.002, decay: 0.13, sustain: 0.0, release: 0.15, vibrato: 0.0, tone: 7000.0, pan: -0.35 };
-const BASS: Voice = Voice { shape: Shape::Triangle, partials: &[(1.0, 0.8), (2.0, 0.25)], attack: 0.005, decay: 0.35, sustain: 0.4, release: 0.05, vibrato: 0.0, tone: 2500.0, pan: 0.0 };
+/// 다른 악기의 바탕.
+const SINE: Voice = Voice { shape: Shape::Sine, partials: ONE, attack: 0.004, decay: 0.3, sustain: 0.5, release: 0.05, vibrato: 0.0, tone: 9000.0, closing: false, formants: &[], pan: 0.0, spread: 0.0 };
+/// 나무 피리. 숨소리 없이 어둡게.
+const FLUTE: Voice = Voice { partials: &[(1.0, 0.85), (2.0, 0.16), (3.0, 0.07)], attack: 0.05, sustain: 0.8, release: 0.16, vibrato: 0.005, tone: 4000.0, pan: 0.05, ..SINE };
+const VIOLIN: Voice = Voice { shape: Shape::Saw, partials: &[(1.0, 0.75), (1.004, 0.2), (0.9965, 0.2)], attack: 0.045, decay: 0.4, sustain: 0.8, release: 0.16, vibrato: 0.005, tone: 2600.0, pan: 0.12, spread: 0.25, ..SINE };
+const CELLO: Voice = Voice { shape: Shape::Saw, partials: &[(1.0, 0.75), (1.003, 0.2), (0.9975, 0.2)], attack: 0.08, decay: 0.5, sustain: 0.85, release: 0.25, vibrato: 0.004, tone: 1300.0, pan: -0.15, spread: 0.2, ..SINE };
+/// 여럿이 켜는 낮은 현.
+const STRINGS: Voice = Voice { shape: Shape::Saw, partials: &[(0.994, 0.3), (1.005, 0.3), (0.5, 0.25), (1.002, 0.3)], attack: 0.14, decay: 0.6, sustain: 0.8, release: 0.4, vibrato: 0.002, tone: 1100.0, spread: 0.7, ..SINE };
+/// "아" 하고 부르는 합창. 겹친 소리의 크기가 같으면 서로 지워 음이 울컥거리므로 하나를 앞세운다.
+const CHOIR: Voice = Voice { shape: Shape::Saw, partials: &[(1.0, 0.9), (1.006, 0.3), (0.993, 0.3)], attack: 0.16, decay: 0.8, sustain: 0.9, release: 0.45, vibrato: 0.006, tone: 5000.0, formants: &[(620.0, 1.0), (1050.0, 0.55), (2600.0, 0.16)], spread: 0.8, ..SINE };
+const BRASS: Voice = Voice { shape: Shape::Saw, partials: &[(1.0, 0.8), (1.004, 0.2)], attack: 0.04, decay: 0.5, sustain: 0.7, release: 0.16, vibrato: 0.002, tone: 1900.0, closing: true, pan: -0.1, ..SINE };
+const ORGAN: Voice = Voice { partials: &[(0.5, 0.3), (1.0, 0.5), (2.0, 0.28), (3.0, 0.14), (4.0, 0.1), (6.0, 0.05)], attack: 0.03, decay: 1.0, sustain: 0.95, release: 0.18, tone: 5000.0, spread: 0.4, ..SINE };
+const HARPSICHORD: Voice = Voice { shape: Shape::Pulse(0.12), attack: 0.002, decay: 0.32, sustain: 0.0, release: 0.12, tone: 5200.0, closing: true, pan: -0.35, ..SINE };
+const HARP: Voice = Voice { shape: Shape::Triangle, partials: &[(1.0, 0.8), (2.0, 0.2)], attack: 0.003, decay: 0.45, sustain: 0.0, release: 0.4, tone: 3200.0, pan: 0.35, ..SINE };
+const BELL: Voice = Voice { partials: &[(0.5, 0.45), (1.0, 0.5), (2.76, 0.18), (5.4, 0.05)], attack: 0.002, decay: 0.6, sustain: 0.0, release: 0.8, tone: 9000.0, pan: 0.3, ..SINE };
+/// 종탑의 큰 종. 단3도 배음이 음산하다.
+const TOLL: Voice = Voice { partials: &[(0.5, 0.5), (1.0, 0.5), (1.19, 0.4), (1.5, 0.22), (2.0, 0.3), (2.66, 0.14), (4.1, 0.07)], attack: 0.003, decay: 1.3, sustain: 0.0, release: 1.8, tone: 5000.0, pan: -0.2, spread: 0.3, ..SINE };
+const BASS: Voice = Voice { shape: Shape::Saw, partials: &[(1.0, 0.7), (1.004, 0.5)], attack: 0.012, sustain: 0.6, release: 0.09, tone: 900.0, ..SINE };
 /// 두드리는 소리와 효과음의 바탕.
-const DRUM: Voice = Voice { shape: Shape::Sine, partials: ONE, attack: 0.002, decay: 0.09, sustain: 0.0, release: 0.05, vibrato: 0.0, tone: 9000.0, pan: 0.0 };
-const HISS: Voice = Voice { shape: Shape::Noise, partials: ONE, attack: 0.002, decay: 0.06, sustain: 0.0, release: 0.04, vibrato: 0.0, tone: 16000.0, pan: 0.2 };
-const BLOOP: Voice = Voice { shape: Shape::Sine, partials: &[(1.0, 0.85), (2.0, 0.15)], attack: 0.004, decay: 0.3, sustain: 0.5, release: 0.04, vibrato: 0.0, tone: 9000.0, pan: 0.0 };
-const SQUARE: Voice = Voice { shape: Shape::Pulse(0.5), partials: ONE, attack: 0.004, decay: 0.2, sustain: 0.5, release: 0.05, vibrato: 0.0, tone: 3500.0, pan: 0.0 };
-const WIND: Voice = Voice { shape: Shape::Noise, partials: ONE, attack: 0.06, decay: 0.4, sustain: 0.5, release: 0.15, vibrato: 0.0, tone: 5000.0, pan: 0.0 };
+const DRUM: Voice = Voice { attack: 0.002, decay: 0.09, sustain: 0.0, ..SINE };
+const TAIKO: Voice = Voice { partials: &[(1.0, 0.6), (1.6, 0.4), (2.3, 0.3), (3.6, 0.2)], attack: 0.002, decay: 0.28, sustain: 0.0, release: 0.4, ..SINE };
+const WOOD: Voice = Voice { partials: &[(1.0, 0.7), (2.6, 0.3)], decay: 0.025, pan: 0.3, ..DRUM };
+/// 모루와 쇠붙이.
+const IRON: Voice = Voice { partials: &[(1.0, 0.5), (1.47, 0.4), (2.09, 0.35), (2.56, 0.25), (3.39, 0.2)], attack: 0.001, decay: 0.14, sustain: 0.0, release: 0.3, tone: 7000.0, pan: 0.3, spread: 0.3, ..SINE };
+const HISS: Voice = Voice { shape: Shape::Noise, attack: 0.002, decay: 0.06, sustain: 0.0, release: 0.04, tone: 7000.0, pan: 0.15, ..SINE };
+const WIND: Voice = Voice { shape: Shape::Noise, attack: 0.06, decay: 0.4, release: 0.18, tone: 3500.0, ..SINE };
+/// 틈새로 우는 바람과 숨.
+const MOAN: Voice = Voice { shape: Shape::Noise, partials: &[(1.0, 0.6), (0.7, 0.6)], attack: 0.12, decay: 0.8, sustain: 0.7, release: 0.35, tone: 5000.0, formants: &[(420.0, 1.0), (880.0, 0.6)], spread: 0.6, ..SINE };
+const BLOOP: Voice = Voice { partials: &[(1.0, 0.85), (2.0, 0.15)], release: 0.04, tone: 5000.0, ..SINE };
+/// 말소리. 음절이 0.1초마다 이어지므로 짧게 끊는다.
+const SPEAK: Voice = Voice { attack: 0.012, release: 0.05, ..CELLO };
+const HUSH: Voice = Voice { attack: 0.012, release: 0.05, ..MOAN };
+const PRINCESS: Voice = Voice { attack: 0.012, release: 0.05, ..CHOIR };
+/// 짐승과 괴물의 목.
+const GROWL: Voice = Voice { shape: Shape::Saw, partials: &[(1.0, 0.6), (1.06, 0.4), (0.5, 0.5)], attack: 0.01, sustain: 0.6, release: 0.08, vibrato: 0.03, tone: 1400.0, formants: &[(340.0, 1.0), (900.0, 0.5)], spread: 0.2, ..SINE };
 
 /// 한 음. 시각과 길이는 초, 높이는 `from`에서 `to`까지 미끄러진다(Hz).
 #[derive(Clone, Copy)]
@@ -173,7 +199,6 @@ fn strike(out: &mut [[f32; 2]], note: &Note) {
     let total = hold + v.release * RATE;
     let slide = (note.to / note.from).powf(1.0 / hold);
     let smooth = 1.0 - (-TAU * v.tone / RATE).exp();
-    let sides = [((1.0 - v.pan) / 2.0).sqrt(), ((1.0 + v.pan) / 2.0).sqrt()];
     let mut seed = start as u32 | 1;
     let mut random = || {
         seed ^= seed << 13;
@@ -181,10 +206,13 @@ fn strike(out: &mut [[f32; 2]], note: &Note) {
         seed ^= seed << 5;
         seed as f32 / u32::MAX as f32 * 2.0 - 1.0
     };
-    for &(ratio, amount) in v.partials {
+    for (j, &(ratio, amount)) in v.partials.iter().enumerate() {
+        let pan = (v.pan + v.spread * [0.0, 1.0, -1.0][if j == 0 { 0 } else { 1 + j % 2 }]).clamp(-1.0, 1.0);
+        let sides = [((1.0 - pan) / 2.0).sqrt(), ((1.0 + pan) / 2.0).sqrt()];
         // 높은 배음이 먼저 사라져야 종과 줄이 자연스럽다.
         let fall = (-ratio.max(1.0) / (v.decay * RATE)).exp();
-        let (mut freq, mut phase, mut level, mut low) = (note.from * ratio, 0.0, 1.0, 0.0);
+        let (mut freq, mut phase, mut level, mut low) = (note.from * ratio, 0.0, 1.0, [0.0; 2]);
+        let mut throat = [[0.0; 2]; 3];
         let mut grain = [0.0, random()];
         for i in 0..total as usize {
             let t = i as f32;
@@ -209,14 +237,63 @@ fn strike(out: &mut [[f32; 2]], note: &Note) {
                 freq *= slide;
             }
             level *= fall;
-            low += (wave - low) * smooth;
+            let open = if v.closing { smooth * (0.2 + 0.8 * (v.sustain + (1.0 - v.sustain) * level)) } else { smooth };
+            low[0] += (wave - low[0]) * open;
+            low[1] += (low[0] - low[1]) * open;
+            let voiced = if v.formants.is_empty() { low[1] } else { resonate(&mut throat, v.formants, low[1]) };
             let gate = (t / (v.attack * RATE)).min(1.0) * ((total - t) / (v.release * RATE)).min(1.0);
-            let sample = low * gate * (v.sustain + (1.0 - v.sustain) * level) * amount * note.gain;
+            let sample = voiced * gate * (v.sustain + (1.0 - v.sustain) * level) * amount * note.gain;
             let slot = (start + i) % out.len();
             for (side, share) in out[slot].iter_mut().zip(sides) {
                 *side += sample * share;
             }
         }
+    }
+}
+
+/// 목이나 통의 울림. 정해진 주파수 둘레만 남긴다.
+fn resonate(state: &mut [[f32; 2]; 3], formants: &[(f32, f32)], x: f32) -> f32 {
+    const WIDTH: f32 = 0.22;
+    state.iter_mut().zip(formants).map(|([low, band], &(hz, gain))| {
+        let f = TAU * hz / RATE;
+        *low += f * *band;
+        *band += f * (x - *low - WIDTH * *band);
+        *band * WIDTH * 2.5 * gain
+    }).sum()
+}
+
+/// 돌로 지은 큰 방의 울림. 서로 섞이는 여덟 갈래 메아리이고, 돌수록 높은 소리부터 잦아든다.
+/// `laps`가 2면 끝에서 넘친 울림이 첫머리로 이어진다. 한 바퀴를 더 돌려 둘째 바퀴를 쓴다.
+fn hall(out: &mut [[f32; 2]], (amount, seconds): (f32, f32), laps: usize) {
+    const LENGTHS: [usize; 8] = [1433, 1777, 2203, 2731, 3251, 3761, 4217, 4783];
+    // 첫 메아리들이 따로따로 들리지 않게 먼저 잘게 흩는다.
+    let mut scatter = [[142, 107, 379, 277], [151, 113, 397, 263]].map(|side| side.map(|n| vec![0.0f32; n]));
+    let mut lines = LENGTHS.map(|n| vec![0.0f32; n]);
+    let keep = LENGTHS.map(|n| 0.001f32.powf(n as f32 / (seconds * RATE)));
+    let (mut damp, mut rumble) = ([0.0f32; 8], [0.0f32; 2]);
+    let dry = out.to_vec();
+    for t in 0..dry.len() * laps {
+        let i = t % dry.len();
+        // 낮은 소리까지 울리면 뭉개진다.
+        let enter: [f32; 2] = from_fn(|side| {
+            rumble[side] += (dry[i][side] - rumble[side]) * 0.025;
+            scatter[side].iter_mut().fold(dry[i][side] - rumble[side], |x, line| {
+                let n = line.len();
+                let held = &mut line[t % n];
+                let y = *held - 0.6 * x;
+                *held = x + 0.6 * y;
+                y
+            })
+        });
+        for (j, line) in lines.iter().enumerate() {
+            damp[j] += (line[t % line.len()] - damp[j]) * 0.42;
+        }
+        let shared = damp.iter().sum::<f32>() / 4.0;
+        for (j, line) in lines.iter_mut().enumerate() {
+            let n = line.len();
+            line[t % n] = enter[j % 2] * 0.35 + (damp[j] - shared) * keep[j];
+        }
+        out[i] = from_fn(|side| dry[i][side] + amount * (0..4).map(|k| damp[2 * k + side] * [1.0, -1.0, 1.0, -1.0][k]).sum::<f32>());
     }
 }
 
@@ -287,6 +364,7 @@ fn chord(name: &str) -> (i32, Vec<i32>) {
         "" => &[0, 4, 7],
         "m" => &[0, 3, 7],
         "7" => &[0, 4, 7, 10],
+        "dim" => &[0, 3, 6],
         other => panic!("모르는 화음: {other}"),
     };
     let mut tones: Vec<_> = steps.iter().map(|s| 55 + (root + s - 55).rem_euclid(12)).collect();
@@ -324,347 +402,344 @@ struct Song {
     /// 숫자는 근음, 5도, 옥타브다.
     bass: (f32, &'static str),
     beats: &'static [Beat],
-    /// 메아리가 돌아오는 칸 수와 크기.
-    echo: (f32, f32),
+    /// 방이 울리는 크기와 잦아드는 시간(초).
+    hall: (f32, f32),
 }
 
-const fn kick(gain: f32, pattern: &'static str) -> Beat {
-    Beat { voice: &DRUM, from: 150.0, to: 48.0, gain, pattern }
+const fn beat(voice: &'static Voice, hz: f32, gain: f32, pattern: &'static str) -> Beat {
+    Beat { voice, from: hz * 1.25, to: hz, gain, pattern }
+}
+
+const fn taiko(gain: f32, pattern: &'static str) -> Beat {
+    beat(&TAIKO, 72.0, gain, pattern)
 }
 
 const fn snare(gain: f32, pattern: &'static str) -> Beat {
-    Beat { voice: &HISS, from: 9000.0, to: 5000.0, gain, pattern }
+    beat(&HISS, 4200.0, gain, pattern)
 }
 
-const fn hat(gain: f32, pattern: &'static str) -> Beat {
-    Beat { voice: &HAT, from: 40000.0, to: 40000.0, gain, pattern }
+/// 멀리서 우는 종. 음이 미끄러지지 않는다.
+const fn toll(hz: f32, gain: f32, pattern: &'static str) -> Beat {
+    Beat { voice: &TOLL, from: hz, to: hz, gain, pattern }
 }
 
-const fn wood(hz: f32, gain: f32, pattern: &'static str) -> Beat {
-    Beat { voice: &WOOD, from: hz * 1.1, to: hz, gain, pattern }
-}
-
-const fn timpani(gain: f32, pattern: &'static str) -> Beat {
-    Beat { voice: &TIMPANI, from: 98.0, to: 80.0, gain, pattern }
-}
-
-const HAT: Voice = Voice { decay: 0.02, release: 0.02, tone: 20000.0, pan: -0.25, ..HISS };
-const WOOD: Voice = Voice { decay: 0.025, partials: &[(1.0, 0.7), (2.6, 0.3)], pan: 0.35, ..DRUM };
-const TIMPANI: Voice = Voice { decay: 0.3, release: 0.35, partials: &[(1.0, 0.8), (1.5, 0.3)], ..DRUM };
-
-/// 으뜸음에서 5도를 뛰고 6도에 닿았다 내려오는 첫 마디가 이 성의 주제다. 끝판과 끝 장면에 다시 나온다.
+/// 으뜸음에서 5도를 뛰고 단6도에 닿았다 내려오는 첫 마디가 이 성의 주제다. 끝판에 다시 나오고, 끝 장면에서만 장조가 된다.
 static SONGS: [Song; 9] = [
-    // 시작 화면: 햇볕 드는 성을 처음 바라본다.
+    // 시작 화면: 폭풍 치는 밤, 종이 우는 성을 멀리서 바라본다.
     Song {
-        tempo: 104.0,
+        tempo: 84.0,
         bar: 8,
         phrases: {
             let a = Phrase {
-                chords: "G | D | Em | C | G | Bm | C | D",
-                lead: "g4 d5 c5 d5 e5 - b4 - | a4 - - b4 a4 - f#4 - | g4 b4 a4 b4 d5 - g4 - | e4 - - - . . g4 a4 |
-                       b4 d5 c5 d5 g5 - d5 - | f#5 - e5 d5 b4 - - . | c5 e5 d5 c5 b4 - a4 g4 | a4 - - - . . d4 f#4",
+                chords: "Dm | Bb | Gm | A | Dm | F | Gm A | Dm",
+                lead: "d4 a4 g4 a4 bb4 - f4 - | d4 - - e4 f4 - d4 - | g4 bb4 a4 bb4 d5 - g4 - | e4 - - - c#4 - e4 - |
+                       d4 a4 g4 a4 d5 - a4 - | c5 - bb4 a4 f4 - - . | bb4 - d5 bb4 a4 - g4 e4 | d4 - - - - - . .",
                 counter: "",
                 drums: false,
             };
             let b = Phrase {
-                chords: "Em | Bm | C | G | Am | G | C D | G",
-                lead: "g5 - f#5 e5 b4 - e5 - | d5 - f#5 - d5 - b4 - | c5 - d5 e5 g5 - e5 - | d5 - - - b4 - g4 - |
-                       a4 c5 b4 c5 e5 - c5 - | b4 - d5 - g5 - - f#5 | e5 - g5 - f#5 - d5 - | g5 - - - - - . .",
+                chords: "Bb | F | Gm | Dm | Eb | Gm | A | A",
+                lead: "d5 - - c5 bb4 - f4 - | c5 - - bb4 a4 - f4 - | bb4 - d5 - g5 - f5 d5 | f5 - e5 d5 a4 - - . |
+                       g5 - - f5 eb5 - bb4 - | d5 - - c5 bb4 - g4 - | a4 - c#5 - e5 - g5 - | a5 - - - - - . .",
                 counter: "",
                 drums: true,
             };
             let last = Phrase {
-                counter: "b4 - - - g4 - - - | f#4 - - - d4 - - - | e4 - - - b4 - - - | g4 - - - c5 - - - |
-                          d5 - - - b4 - - - | b4 - - - f#4 - - - | g4 - - - e4 - - - | f#4 - - - a4 - - -",
+                counter: "a4 - - - f4 - - - | f4 - - - bb4 - - - | d5 - - - bb4 - - - | c#5 - - - a4 - - - |
+                          f5 - - - d5 - - - | a4 - - - c5 - - - | d5 - - - c#5 - - - | a4 - - - - - - -",
                 drums: true,
                 ..a
             };
             [a, b, last]
         },
-        lead: (&FLUTE, 0.5),
-        counter: (&STRINGS, 0.3),
-        comps: &[(&BELL, 0.16, "1.2.3.2."), (&STRINGS, 0.07, "x-------")],
-        bass: (0.4, "1---5---"),
-        beats: &[kick(0.4, "x.....x."), hat(0.1, "..x...x.")],
-        echo: (3.0, 0.25),
+        lead: (&CELLO, 0.5),
+        counter: (&CHOIR, 0.17),
+        comps: &[(&HARP, 0.2, "1.2.3.2."), (&STRINGS, 0.2, "x-------")],
+        bass: (0.32, "1---5---"),
+        beats: &[taiko(0.8, "x.....x."), toll(146.8, 0.5, "x...............x...............................................")],
+        hall: (0.5, 3.6),
     },
-    // 성의 안뜰: 산책하듯 느긋하게.
+    // 성의 안뜰: 횃불 아래서 숨을 고르는 느린 춤곡.
     Song {
-        tempo: 112.0,
-        bar: 8,
-        phrases: {
-            let a = Phrase {
-                chords: "F | Dm | Bb | C | F | Am | Gm C | F",
-                lead: "c5 - a4 c5 f5 - e5 d5 | d5 - a4 - f4 - . a4 | bb4 - d5 bb4 f5 - d5 - | e5 - c5 - g4 - . . |
-                       a4 - c5 a4 f4 - a4 c5 | e5 - - d5 c5 - a4 - | bb4 - a4 g4 c5 - bb4 g4 | a4 - f4 - . . . .",
-                counter: "",
-                drums: true,
-            };
-            let b = Phrase {
-                chords: "Bb | F | Gm | Dm | Bb | F | G7 | C7",
-                lead: "d5 f5 . d5 bb4 - . . | c5 f5 . c5 a4 - . . | bb4 d5 g5 - f5 - d5 - | f5 - e5 d5 a4 - - . |
-                       d5 f5 . d5 bb5 - . a5 | a5 - f5 - c5 - f5 - | d5 - g5 f5 d5 - b4 - | c5 - - - e5 - g4 -",
-                counter: "",
-                drums: true,
-            };
-            let last = Phrase {
-                counter: "f4 - - - a4 - - - | f4 - d4 - a4 - - - | d4 - - - bb4 - - - | g4 - - - e4 - - - |
-                          c4 - - - f4 - - - | c5 - - - e4 - - - | d4 - - - e4 - - - | c4 - - - . . . .",
-                ..a
-            };
-            [a, b, last]
-        },
-        lead: (&REED, 0.5),
-        counter: (&FLUTE, 0.32),
-        comps: &[(&PLUCK, 0.2, "..x...x."), (&BELL, 0.07, "....3.4.")],
-        bass: (0.45, "1.-.5.-."),
-        beats: &[kick(0.4, "x...x..."), snare(0.13, "..x...x...x...xx"), hat(0.08, "x.xxx.xx")],
-        echo: (2.0, 0.15),
-    },
-    // 바람의 정원: 바람을 등지고 달린다.
-    Song {
-        tempo: 138.0,
-        bar: 8,
-        phrases: {
-            let a = Phrase {
-                chords: "D | A | Bm | G | D | A | G | A",
-                lead: "f#5 - d5 f#5 a5 - f#5 d5 | e5 - c#5 - a4 - . a4 | b4 d5 . b4 f#5 - d5 - | g5 - f#5 e5 d5 - b4 - |
-                       a4 d5 . f#5 a5 - - . | b5 a5 - e5 c#5 - e5 - | d5 - g5 - b5 - a5 g5 | a5 - - - . . a4 c#5",
-                counter: "",
-                drums: true,
-            };
-            let b = Phrase {
-                chords: "G | D | Em | Bm | C | G | A | A",
-                lead: "b5 - - a5 g5 - d5 - | f#5 - - e5 d5 - a4 - | g5 - f#5 e5 b4 - e5 - | f#5 - d5 - b4 - - . |
-                       e5 - g5 - c6 - b5 g5 | b5 - g5 d5 b4 - d5 - | c#5 - e5 - a5 - g5 e5 | a5 - - - - - . .",
-                counter: "d5 - - - b4 - - - | a4 - - - f#4 - - - | b4 - - - g4 - - - | d5 - - - - - - - |
-                          g4 - - - e5 - - - | d5 - - - g4 - - - | a4 - - - c#5 - - - | e5 - - - c#5 - a4 -",
-                drums: true,
-            };
-            let last = Phrase {
-                chords: "D | A | Bm | G | D | A | G A | D",
-                lead: "f#5 - d5 f#5 a5 - f#5 d5 | e5 - c#5 - a4 - . a4 | b4 d5 . b4 f#5 - d5 - | g5 - f#5 e5 d5 - b4 - |
-                       a4 d5 . f#5 a5 - - . | b5 a5 - e5 c#5 - e5 - | d5 - g5 b5 a5 - c#5 e5 | d5 - - - . . a4 d5",
-                counter: "d5 - - - c#5 - d5 - | c#5 - - - e5 - - - | d5 - - - f#4 - - - | b4 - - - g4 - - - |
-                          f#4 - a4 - d5 - - - | e5 - - - a4 - - - | b4 - - - c#5 - - - | a4 - - - . . . .",
-                drums: true,
-            };
-            [a, b, last]
-        },
-        lead: (&CHIP, 0.42),
-        counter: (&FLUTE, 0.3),
-        comps: &[(&PLUCK, 0.2, "1232123212321234"), (&STRINGS, 0.06, "x-------")],
-        bass: (0.45, "1.5.8.5."),
-        beats: &[kick(0.5, "x...x.x."), snare(0.2, "..x...x...x...x...x...x...x..xx"), hat(0.09, "xxxxxxxx")],
-        echo: (3.0, 0.18),
-    },
-    // 태엽 탑: 똑딱거리는 톱니 사이로 까치발을 든다.
-    Song {
-        tempo: 126.0,
-        bar: 8,
-        phrases: {
-            let a = Phrase {
-                chords: "Am | Am | D | D | F | G | Am | E",
-                lead: "a4 . e5 . a4 . e5 d5 | c5 . b4 . a4 - . . | a4 . f#5 . a4 . f#5 e5 | d5 . c5 . a4 - . . |
-                       c5 . f5 . a5 . f5 . | b4 . d5 . g5 . d5 . | c5 b4 a4 b4 c5 d5 e5 . | g#4 . b4 . e5 - . .",
-                counter: "",
-                drums: true,
-            };
-            let b = Phrase {
-                chords: "C | G | Dm | Am | F | C | Dm | E",
-                lead: "g5 - e5 . c5 . e5 . | d5 - b4 . g4 . b4 . | f5 - d5 . a4 . d5 . | e5 - - - c5 - . . |
-                       a5 - f5 . c5 . f5 . | g5 - e5 . c5 . g4 . | f5 e5 d5 . f5 e5 d5 . | e5 - g#5 - b5 - . .",
-                counter: "",
-                drums: true,
-            };
-            let last = Phrase {
-                counter: "c4 - - - e4 - - - | a4 - - - - - g4 - | f#4 - - - a4 - - - | d4 - - - f#4 - - - |
-                          a4 - - - c5 - - - | b4 - - - d5 - - - | c5 - - - e4 - - - | b4 - - - g#4 - - -",
-                ..a
-            };
-            [a, b, last]
-        },
-        lead: (&TOY, 0.55),
-        counter: (&REED, 0.3),
-        comps: &[(&PLUCK, 0.22, "1.3.2.3."), (&BELL, 0.08, ".......4")],
-        bass: (0.45, "1...5..."),
-        beats: &[
-            wood(1900.0, 0.18, "x...x..."),
-            wood(1300.0, 0.18, "..x...x."),
-            kick(0.4, "x..x...."),
-            snare(0.1, "....x......xx.xx"),
-        ],
-        echo: (1.0, 0.2),
-    },
-    // 수정 온실: 유리와 물방울의 느린 왈츠.
-    Song {
-        tempo: 120.0,
+        tempo: 92.0,
         bar: 6,
         phrases: {
             let a = Phrase {
-                chords: "E | F# | E | B | C#m | A | F#m | B",
-                lead: "b4 - e5 - g#5 - | a#5 - - - f#5 - | g#5 - b5 - e5 - | f#5 - - - - . |
-                       e5 - g#5 - c#6 - | b5 - a5 - e5 - | a5 - g#5 f#5 c#5 - | d#5 - f#5 - b4 -",
+                chords: "Am | G | F | E | Am | Dm | E | Am",
+                lead: "a4 - b4 c5 - e5 | d5 - b4 g4 - . | a4 - c5 f5 - e5 | e5 - d5 b4 - g#4 |
+                       a4 - b4 c5 - e5 | f5 - e5 d5 - a4 | b4 - g#4 e4 - b4 | a4 - - - - .",
                 counter: "",
                 drums: false,
             };
             let b = Phrase {
-                chords: "A | E | F#m | C#m | A | E | F#m | B",
-                lead: "c#5 e5 a5 - - e5 | b4 e5 g#5 - - e5 | a4 c#5 f#5 - - g#5 | g#5 - - - e5 - |
-                       c#5 e5 a5 - c#6 - | b5 - g#5 - e5 - | a5 g#5 f#5 - c#5 - | f#5 - - - - -",
+                chords: "F | C | Dm | Am | F | C | Dm | E",
+                lead: "c5 - f5 a5 - g5 | g5 - e5 c5 - . | f5 - e5 d5 - f5 | e5 - - c5 - a4 |
+                       a4 - c5 f5 - a5 | g5 - f5 e5 - c5 | d5 - f5 a5 - f5 | e5 - - g#5 - .",
                 counter: "",
                 drums: true,
             };
             let last = Phrase {
-                chords: "E | F# | E | B | C#m | A | B | E",
-                lead: "b4 - e5 - g#5 - | a#5 - - - f#5 - | g#5 - b5 - e5 - | f#5 - - - - . |
-                       e5 - g#5 - c#6 - | b5 - a5 - e5 - | a5 - f#5 - d#5 - | e5 - - - . .",
-                counter: "g#4 - - - - - | f#4 - - - a#4 - | b4 - - - - - | d#5 - - - b4 - |
-                          g#4 - - - e4 - | c#5 - - - a4 - | f#4 - - - b4 - | g#4 - - - - -",
+                counter: "e4 - - c4 - - | d4 - - b3 - - | c4 - - a3 - - | b3 - - e4 - - |
+                          c4 - - e4 - - | d4 - - f4 - - | e4 - - g#3 - - | a3 - - - - -",
+                drums: true,
+                ..a
+            };
+            [a, b, last]
+        },
+        lead: (&FLUTE, 0.42),
+        counter: (&CELLO, 0.4),
+        comps: &[(&HARP, 0.26, "1.23.2"), (&STRINGS, 0.16, "x-----")],
+        bass: (0.26, "1-----"),
+        beats: &[taiko(0.45, "x..x.x")],
+        hall: (0.4, 2.6),
+    },
+    // 바람의 정원: 저주받은 정원을 바람에 쫓기며 달린다.
+    Song {
+        tempo: 132.0,
+        bar: 8,
+        phrases: {
+            let a = Phrase {
+                chords: "Em | C | D | B | Em | G | Am | B",
+                lead: "e5 - b4 e5 g5 - f#5 e5 | g5 - e5 - c5 - . c5 | d5 f#5 . d5 a5 - f#5 - | f#5 - d#5 - b4 - - . |
+                       e5 - b4 e5 g5 - b5 - | b5 a5 g5 - d5 - g5 - | c6 - b5 a5 e5 - a5 - | f#5 - - - d#5 - b4 -",
+                counter: "",
+                drums: true,
+            };
+            let b = Phrase {
+                chords: "Am | Em | F | C | Dm | Am | F | B",
+                lead: "a5 - - g5 e5 - c5 - | b5 - - a5 g5 - e5 - | a5 - g5 f5 c5 - f5 - | g5 - e5 - c5 - - . |
+                       f5 - a5 - d6 - c6 a5 | c6 - a5 e5 c5 - e5 - | f5 - a5 - c6 - a5 f5 | f#5 - d#5 - b5 - - .",
+                counter: "c5 - - - e4 - - - | g4 - - - b4 - - - | f4 - - - a4 - - - | e4 - - - g4 - - - |
+                          d4 - - - f4 - - - | e4 - - - a4 - - - | c5 - - - f4 - - - | d#4 - - - f#4 - - -",
+                drums: true,
+            };
+            let last = Phrase {
+                chords: "Em | C | D | B | Em | G | Am B | Em",
+                lead: "e5 - b4 e5 g5 - f#5 e5 | g5 - e5 - c5 - . c5 | d5 f#5 . d5 a5 - f#5 - | f#5 - d#5 - b4 - - . |
+                       e5 - b4 e5 g5 - b5 - | b5 a5 g5 - d5 - g5 - | c6 - b5 a5 f#5 - d#5 - | e5 - - - - - . .",
+                counter: "g4 - - - b4 - - - | e4 - - - g4 - - - | f#4 - - - a4 - - - | d#4 - - - f#4 - - - |
+                          g4 - - - e4 - - - | d4 - - - b4 - - - | a4 - - - b4 - - - | g4 - - - - - - -",
                 drums: true,
             };
             [a, b, last]
         },
-        lead: (&BELL, 0.6),
-        counter: (&FLUTE, 0.34),
-        comps: &[(&STRINGS, 0.09, "x-----"), (&PLUCK, 0.13, ".32343")],
-        bass: (0.4, "1-----"),
-        beats: &[wood(2600.0, 0.1, "..x.x."), hat(0.07, "x..x..")],
-        echo: (3.0, 0.38),
+        lead: (&VIOLIN, 0.42),
+        counter: (&CHOIR, 0.22),
+        comps: &[(&HARPSICHORD, 0.17, "1232123212321234"), (&STRINGS, 0.07, "x-------")],
+        bass: (0.36, "1.1.5.1."),
+        beats: &[taiko(0.6, "x..x..x."), snare(0.13, "....x.......x.xx")],
+        hall: (0.32, 2.2),
     },
-    // 성의 심장: 끝을 앞둔 묵직한 행진. 태엽과 수정 소리가 섞인다.
+    // 태엽 탑: 멈추지 않는 톱니와 모루 소리.
     Song {
         tempo: 120.0,
         bar: 8,
         phrases: {
             let a = Phrase {
-                chords: "Cm | Ab | Eb | Bb | Cm | Fm | Ab | G",
-                lead: "g4 - c5 - d5 - eb5 - | c5 - - - - - bb4 ab4 | bb4 - eb5 - f5 - g5 - | f5 - - - d5 - - . |
-                       g5 - - f5 eb5 - c5 - | ab5 - - g5 f5 - c5 - | eb5 - d5 - c5 - ab4 - | b4 - - - d5 - g4 -",
+                chords: "Cm | Cm | Ab | G | Cm | Fm | Db | G",
+                lead: "c5 . g5 . eb5 . g5 . | f#5 . g5 . eb5 . c5 . | c5 . eb5 . ab5 . g5 eb5 | d5 . b4 . g4 - . . |
+                       c5 . g5 . eb5 . c6 . | ab5 . f5 . c5 . f5 . | db5 . f5 . ab5 - f5 . | g5 . d5 . b4 - . .",
                 counter: "",
                 drums: true,
             };
             let b = Phrase {
-                chords: "Ab | Bb | Eb | Cm | Fm | Bb | G | G",
-                lead: "c5 - eb5 - ab5 - - g5 | f5 - - eb5 d5 - bb4 - | g5 - - - bb5 - g5 - | eb5 - - - c5 - g4 - |
-                       ab4 - c5 - f5 - - eb5 | d5 - f5 - bb5 - ab5 - | g5 - - - f5 - d5 - | b4 - - - - - . .",
+                chords: "Ab | Eb | Fm | Cm | Db | Ab | G | G",
+                lead: "eb5 - c5 . ab4 . eb5 . | g5 - eb5 . bb4 . g5 . | ab5 - f5 . c5 . ab5 . | g5 - - - eb5 - . . |
+                       f5 - db5 . ab5 . f5 . | eb5 - c5 . ab5 . eb5 . | d5 f5 b5 . d5 f5 b5 . | g5 - f5 - d5 - b4 .",
                 counter: "",
                 drums: true,
             };
             let last = Phrase {
-                counter: "eb4 - - - g4 - - - | ab4 - - - eb4 - - - | g4 - - - bb4 - - - | bb4 - - - f4 - - - |
-                          c5 - - - g4 - - - | c5 - - - ab4 - - - | c5 - - - eb4 - - - | d4 - - - g4 - b4 -",
+                counter: "eb4 - - - g4 - - - | c4 - - - eb4 - - - | ab4 - - - c5 - - - | b4 - - - d5 - - - |
+                          g4 - - - eb4 - - - | f4 - - - ab4 - - - | f4 - - - ab4 - - - | g4 - - - b4 - - -",
                 ..a
             };
             [a, b, last]
         },
-        lead: (&HORN, 0.5),
-        counter: (&REED, 0.3),
-        comps: &[(&BELL, 0.11, "12343234"), (&STRINGS, 0.1, "x-------")],
-        bass: (0.45, "1..11.5."),
-        beats: &[timpani(0.35, "x.....xx"), wood(1900.0, 0.12, "x...x..."), wood(1300.0, 0.12, "..x...x."), snare(0.13, "....x...")],
-        echo: (3.0, 0.25),
+        lead: (&HARPSICHORD, 0.6),
+        counter: (&CHOIR, 0.32),
+        comps: &[(&ORGAN, 0.05, "x-------"), (&HARP, 0.18, "1.3.2.3.")],
+        bass: (0.36, "1...5..."),
+        beats: &[
+            beat(&WOOD, 1500.0, 0.14, "x...x..."),
+            beat(&WOOD, 1050.0, 0.14, "..x...x."),
+            taiko(0.55, "x..x...."),
+            beat(&IRON, 620.0, 0.13, "....x......x...."),
+            toll(130.8, 0.13, "x..............................."),
+        ],
+        hall: (0.34, 2.4),
     },
-    // 보스: 겁주지만 장난스럽다.
+    // 수정 온실: 얼어붙은 왈츠. 유리 종 뒤에서 누가 노래한다.
+    Song {
+        tempo: 104.0,
+        bar: 6,
+        phrases: {
+            let a = Phrase {
+                chords: "C#m | A | F#m | G# | C#m | E | D | G#",
+                lead: "c#5 - e5 - g#5 - | a5 - - - e5 - | a5 - f#5 - c#5 - | d#5 - - - - . |
+                       c#5 - e5 - c#6 - | b5 - g#5 - e5 - | a5 - f#5 - d5 - | d#5 - g#5 - c5 -",
+                counter: "",
+                drums: false,
+            };
+            let b = Phrase {
+                chords: "A | E | F#m | C#m | A | E | D | G#",
+                lead: "c#5 e5 a5 - - e5 | b4 e5 g#5 - - e5 | a4 c#5 f#5 - - a5 | g#5 - - - e5 - |
+                       c#5 e5 a5 - c#6 - | b5 - g#5 - e5 - | d5 f#5 a5 - f#5 - | g#5 - - - - -",
+                counter: "",
+                drums: true,
+            };
+            let last = Phrase {
+                chords: "C#m | A | F#m | G# | C#m | A | G# | C#m",
+                lead: "c#5 - e5 - g#5 - | a5 - - - e5 - | a5 - f#5 - c#5 - | d#5 - - - - . |
+                       c#5 - e5 - c#6 - | a5 - e5 - c#5 - | d#5 - c5 - g#4 - | c#5 - - - . .",
+                counter: "g#4 - - - e4 - | c#5 - - - a4 - | a4 - - - f#4 - | g#4 - - - c5 - |
+                          e5 - - - g#4 - | a4 - - - e4 - | g#4 - - - d#4 - | e4 - - - - -",
+                drums: true,
+            };
+            [a, b, last]
+        },
+        lead: (&BELL, 0.5),
+        counter: (&CHOIR, 0.26),
+        comps: &[(&STRINGS, 0.2, "x-----"), (&HARP, 0.15, ".32323")],
+        bass: (0.26, "1-----"),
+        beats: &[beat(&IRON, 1900.0, 0.03, "..x.x."), taiko(0.3, "x.....")],
+        hall: (0.6, 4.2),
+    },
+    // 성의 심장: 오르간과 합창이 끌고 가는 장송 행진.
+    Song {
+        tempo: 96.0,
+        bar: 8,
+        phrases: {
+            let a = Phrase {
+                chords: "Fm | Db | Bbm | C | Fm | Ab | Gb | C",
+                lead: "c4 - f4 - g4 - ab4 - | f4 - - - - - ab4 bb4 | db5 - - c5 bb4 - f4 - | e4 - - - g4 - - . |
+                       c5 - - bb4 ab4 - f4 - | eb5 - - db5 c5 - ab4 - | bb4 - db5 - gb5 - db5 - | c5 - - - e5 - g4 -",
+                counter: "",
+                drums: true,
+            };
+            let b = Phrase {
+                chords: "Db | Eb | Ab | Fm | Bbm | Eb | C | C",
+                lead: "f4 - ab4 - db5 - - c5 | bb4 - - ab4 g4 - eb4 - | c5 - - - eb5 - c5 - | ab4 - - - f4 - c4 - |
+                       db4 - f4 - bb4 - - ab4 | g4 - bb4 - eb5 - db5 - | c5 - - - bb4 - g4 - | e4 - - - - - . .",
+                counter: "",
+                drums: true,
+            };
+            let last = Phrase {
+                counter: "ab4 - - - c5 - - - | ab4 - - - f4 - - - | f4 - - - db5 - - - | g4 - - - c5 - - - |
+                          ab4 - - - c5 - - - | c5 - - - eb5 - - - | db5 - - - bb4 - - - | g4 - - - c5 - - -",
+                ..a
+            };
+            [a, b, last]
+        },
+        lead: (&BRASS, 0.55),
+        counter: (&CHOIR, 0.17),
+        comps: &[(&ORGAN, 0.11, "x-------"), (&STRINGS, 0.18, "x-------")],
+        bass: (0.4, "1..11.5."),
+        beats: &[taiko(0.7, "x.....xx"), snare(0.09, "....x..x"), toll(87.3, 0.8, "x...............................")],
+        hall: (0.48, 3.4),
+    },
+    // 보스: 이빨을 드러낸 추격. 반음 위 화음이 목을 죈다.
     Song {
         tempo: 160.0,
         bar: 8,
         phrases: {
             let a = Phrase {
-                chords: "Em | Em | C | D | Em | Em | Am | B7",
-                lead: "e5 . e5 g5 . f#5 e5 . | b4 . e5 . bb4 . b4 . | c5 . e5 . g5 . e5 c5 | d5 . f#5 . a5 - - . |
-                       e5 . e5 g5 . b5 g5 . | f#5 . e5 . b4 - - . | c5 . a4 c5 e5 . c5 e5 | d#5 - f#5 - b5 - a5 f#5",
+                chords: "Dm | Dm | Eb | Eb | Dm | Bb | Gm | A",
+                lead: "d5 . d5 f5 . e5 d5 . | a4 . d5 . g#4 . a4 . | eb5 . g5 . bb5 . g5 eb5 | g5 . f5 eb5 bb4 - - . |
+                       d5 . d5 f5 . a5 f5 . | f5 . d5 . bb4 - - . | bb4 . g4 bb4 d5 . bb4 d5 | c#5 - e5 - a5 - g5 e5",
                 counter: "",
                 drums: true,
             };
             let b = Phrase {
-                chords: "C | D | Em | Em | C | D | B7 | B7",
-                lead: "g5 - - - e5 - c5 - | a5 - - - f#5 - d5 - | b5 - - a5 g5 - e5 - | g5 - f#5 - e5 - - . |
-                       c6 - - - g5 - e5 - | d6 - - - a5 - f#5 - | b5 - d#6 - f#5 - a5 - | b5 . b5 . b5 b5 b5 .",
-                counter: "",
+                chords: "Bb | C | Dm | Dm | Bb | C | A | A",
+                lead: "f5 - - - d5 - bb4 - | g5 - - - e5 - c5 - | a5 - - g5 f5 - d5 - | f5 - e5 - d5 - - . |
+                       bb5 - - - f5 - d5 - | c6 - - - g5 - e5 - | a5 - c#6 - e5 - g5 - | a5 . a5 . a5 a5 a5 .",
+                counter: "d4 - - - f4 - - - | e4 - - - g4 - - - | f4 - - - a4 - - - | d4 - - - a4 - - - |
+                          f4 - - - bb4 - - - | g4 - - - c5 - - - | e4 - - - a4 - - - | c#5 - - - - - . .",
                 drums: true,
             };
             let last = Phrase {
-                counter: "b4 - - - g4 - - - | g4 - - - e4 - - - | g4 - - - c5 - - - | a4 - - - d5 - - - |
-                          g4 - - - e5 - - - | b4 - - - g4 - - - | a4 - - - e4 - - - | f#4 - - - d#5 - - -",
+                counter: "a4 - - - f4 - - - | f4 - - - d4 - - - | g4 - - - bb4 - - - | bb4 - - - eb4 - - - |
+                          f4 - - - a4 - - - | d4 - - - f4 - - - | d4 - - - g4 - - - | e4 - - - c#5 - - -",
                 ..a
             };
             [a, b, last]
         },
-        lead: (&CHIP, 0.45),
-        counter: (&HORN, 0.32),
-        comps: &[(&PLUCK, 0.2, "x..x..x."), (&STRINGS, 0.07, "x-------")],
-        bass: (0.5, "11811181"),
-        beats: &[kick(0.55, "x...x.x."), snare(0.24, "..x...x...x...x...x...x...x.xxxx"), hat(0.1, "x.xxx.xx"), timpani(0.3, "x...............")],
-        echo: (3.0, 0.14),
+        lead: (&VIOLIN, 0.42),
+        counter: (&CHOIR, 0.21),
+        comps: &[(&BRASS, 0.13, "x..x..x."), (&CELLO, 0.12, "12121312")],
+        bass: (0.3, "11811181"),
+        beats: &[taiko(0.6, "x..x..x.x..x.xxx"), snare(0.15, "....x.......x.xx"), beat(&IRON, 480.0, 0.13, "x...............")],
+        hall: (0.28, 2.0),
     },
-    // 마지막 결전: 시작 화면의 주제가 힘차게 돌아온다.
+    // 마지막 결전: 시작 화면의 주제가 합창과 오르간을 이끌고 돌아온다.
     Song {
-        tempo: 150.0,
+        tempo: 144.0,
         bar: 8,
         phrases: {
             let a = Phrase {
-                chords: "C | G | Am | F | C | Em | F | G",
-                lead: "c5 g5 f5 g5 a5 - e5 - | d5 - - e5 d5 - b4 - | c5 e5 d5 e5 a5 - e5 - | f5 - - e5 c5 - a4 - |
-                       e5 g5 f5 g5 c6 - g5 - | b5 - a5 g5 e5 - - . | a5 - f5 a5 c6 - a5 - | b5 - - - g5 - d5 -",
+                chords: "Dm | Bb | Gm | A | Dm | F | Gm | A",
+                lead: "d5 a5 g5 a5 bb5 - f5 - | d5 - - e5 f5 - d5 - | g5 bb5 a5 bb5 d6 - g5 - | e5 - - - c#5 - e5 - |
+                       d5 a5 g5 a5 d6 - a5 - | c6 - bb5 a5 f5 - - . | bb5 - g5 bb5 d6 - bb5 - | a5 - - - c#6 - e5 -",
                 counter: "",
                 drums: true,
             };
             let b = Phrase {
-                chords: "F | G | Em | Am | F | G | Ab | Bb",
-                lead: "a5 - - g5 f5 - c5 - | b5 - - a5 g5 - d5 - | g5 - e5 g5 b5 - g5 - | a5 - - - e5 - c5 - |
-                       a5 - - g5 f5 - a5 - | b5 - d6 - b5 - g5 - | c6 - - - ab5 - eb5 - | d6 - - - bb5 - f5 -",
-                counter: "",
+                chords: "Bb | C | Am | Dm | Gm | Eb | A | A",
+                lead: "bb5 - - a5 f5 - d5 - | c6 - - bb5 g5 - e5 - | a5 - e5 a5 c6 - a5 - | a5 - - - f5 - d5 - |
+                       bb5 - - a5 g5 - d5 - | g5 - bb5 - eb6 - bb5 - | a5 - - - e5 - c#5 - | e5 - g5 - a5 - c#6 -",
+                counter: "d5 - - - f4 - - - | e5 - - - g4 - - - | c5 - - - e4 - - - | d5 - - - a4 - - - |
+                          g4 - - - bb4 - - - | bb4 - - - eb5 - - - | c#5 - - - a4 - - - | e4 - - - a4 - - -",
                 drums: true,
             };
             let last = Phrase {
-                counter: "e4 - - - c5 - - - | b4 - - - g4 - - - | a4 - - - c5 - - - | a4 - - - f4 - - - |
-                          g4 - - - e5 - - - | g4 - - - b4 - - - | c5 - - - f5 - - - | d5 - - - b4 - - -",
+                counter: "f4 - - - d5 - - - | bb4 - - - d4 - - - | d5 - - - bb4 - - - | c#5 - - - a4 - - - |
+                          a4 - - - f4 - - - | a4 - - - c5 - - - | d5 - - - g4 - - - | e4 - - - a4 - - -",
                 ..a
             };
             [a, b, last]
         },
-        lead: (&HORN, 0.5),
-        counter: (&FLUTE, 0.38),
-        comps: &[(&TOY, 0.12, "1232123212321234"), (&STRINGS, 0.08, "x-------"), (&BELL, 0.08, "4...3...")],
-        bass: (0.45, "1.151.58"),
-        beats: &[kick(0.5, "x..xx..."), snare(0.22, "..x...x...x...x...x...x...x..xxx"), hat(0.09, "xxxxxxxx"), timpani(0.35, "x.............xx")],
-        echo: (3.0, 0.18),
+        lead: (&VIOLIN, 0.44),
+        counter: (&CHOIR, 0.21),
+        comps: &[(&ORGAN, 0.08, "x-------"), (&HARPSICHORD, 0.13, "1232123212321234"), (&BRASS, 0.1, "x..x..x.")],
+        bass: (0.34, "1.151.58"),
+        beats: &[taiko(0.65, "x..xx.x.x..xx.xx"), snare(0.14, "....x.......x.xx"), toll(146.8, 0.6, "x...............................")],
+        hall: (0.34, 2.6),
     },
-    // 끝 장면: 같은 주제가 왈츠가 되어 집으로 데려다준다.
+    // 끝 장면: 주제가 처음으로 장조가 된다. 밤이 다 가시지는 않아 가운데에서 한 번 그늘이 진다.
     Song {
-        tempo: 100.0,
+        tempo: 84.0,
         bar: 6,
         phrases: {
             let a = Phrase {
-                chords: "G | Em | C | D | G | Bm | C D | G",
-                lead: "g4 - d5 - c5 d5 | e5 - - - b4 - | c5 - e5 - d5 c5 | a4 - - - - . |
-                       b4 - d5 - c5 d5 | f#5 - - - d5 - | e5 - c5 d5 - f#4 | g4 - - - . .",
+                chords: "D | Bm | G | A | D | F#m | G A | D",
+                lead: "d4 - a4 - g4 a4 | b4 - - - f#4 - | g4 - b4 - a4 g4 | e4 - - - - . |
+                       f#4 - a4 - g4 a4 | c#5 - - - a4 - | b4 - g4 a4 - c#4 | d4 - - - . .",
                 counter: "",
                 drums: false,
             };
             let b = Phrase {
-                chords: "C | G | Am | Em | C | G | Am | D",
-                lead: "e5 - g5 - e5 - | d5 - - - b4 - | c5 - e5 - c5 - | b4 - - - g4 - |
-                       c5 - e5 - g5 - | b5 - - - g5 - | a5 - e5 - c5 - | d5 - - - f#5 -",
-                counter: "g4 - - - c5 - | b4 - - - g4 - | a4 - - - e4 - | g4 - - - e4 - |
-                          e4 - - - c5 - | d5 - - - b4 - | c5 - - - a4 - | a4 - - - d4 -",
+                chords: "G | D | Em | Bm | Gm | D | Em | A",
+                lead: "b4 - d5 - b4 - | a4 - - - f#4 - | g4 - b4 - g4 - | f#4 - - - d4 - |
+                       g4 - bb4 - d5 - | f#5 - - - d5 - | e5 - b4 - g4 - | a4 - - - c#5 -",
+                counter: "d4 - - - g4 - | f#4 - - - d4 - | e4 - - - b3 - | d4 - - - b3 - |
+                          bb3 - - - g4 - | a4 - - - f#4 - | g4 - - - e4 - | e4 - - - a3 -",
                 drums: true,
             };
             let last = Phrase {
-                counter: "b4 - - - g4 - | g4 - - - e4 - | e4 - - - g4 - | f#4 - - - d4 - |
-                          g4 - - - b4 - | d4 - - - f#4 - | g4 - - f#4 - - | d4 - - - - -",
+                counter: "f#4 - - - d4 - | d4 - - - b3 - | b3 - - - d4 - | c#4 - - - a3 - |
+                          d4 - - - f#4 - | a3 - - - c#4 - | d4 - - c#4 - - | a3 - - - - -",
                 drums: true,
                 ..a
             };
             [a, b, last]
         },
-        lead: (&FLUTE, 0.5),
-        counter: (&REED, 0.26),
-        comps: &[(&BELL, 0.16, "1.2.3."), (&PLUCK, 0.14, "..x.x."), (&STRINGS, 0.08, "x-----")],
-        bass: (0.4, "1-----"),
-        beats: &[kick(0.3, "x....."), hat(0.07, "..x.x.")],
-        echo: (2.0, 0.25),
+        lead: (&CELLO, 0.5),
+        counter: (&CHOIR, 0.25),
+        comps: &[(&BELL, 0.1, "1.2.3."), (&HARP, 0.18, "1.3.2."), (&STRINGS, 0.2, "x-----")],
+        bass: (0.26, "1-----"),
+        beats: &[taiko(0.25, "x.....")],
+        hall: (0.5, 3.4),
     },
 ];
 
@@ -730,19 +805,13 @@ impl Song {
     }
 
     fn render(&self) -> Vec<[i16; 2]> {
-        let mut dry = vec![[0.0; 2]; (self.steps() as f32 * self.step() * RATE) as usize];
-        self.notes().iter().for_each(|note| strike(&mut dry, note));
-        // 두 바퀴 돌려 첫머리에도 끝에서 넘어온 메아리가 남게 한다. 좌우를 바꿔 가며 돌아온다.
-        let (back, amount) = (dry.len() - (self.echo.0 * self.step() * RATE) as usize, self.echo.1);
-        let mut wet = dry.clone();
-        for i in (0..dry.len()).chain(0..dry.len()) {
-            let [left, right] = wet[(i + back) % dry.len()];
-            wet[i] = [dry[i][0] + right * amount, dry[i][1] + left * amount];
-        }
+        let mut out = vec![[0.0; 2]; (self.steps() as f32 * self.step() * RATE) as usize];
+        self.notes().iter().for_each(|note| strike(&mut out, note));
+        hall(&mut out, self.hall, 2);
         // 곡마다 악기 수가 달라도 비슷한 크기로 들리게 맞춘다.
-        let power = wet.iter().flatten().map(|x| x * x).sum::<f32>() / (wet.len() * 2) as f32;
+        let power = out.iter().flatten().map(|x| x * x).sum::<f32>() / (out.len() * 2) as f32;
         let gain = LOUDNESS / power.sqrt();
-        wet.into_iter().map(|frame| frame.map(|x| (limit(x * gain) * i16::MAX as f32) as i16)).collect()
+        out.into_iter().map(|frame| frame.map(|x| (limit(x * gain) * i16::MAX as f32) as i16)).collect()
     }
 }
 
@@ -770,197 +839,230 @@ fn recipe(effect: Effect) -> (f32, Vec<Note>) {
         read(line).into_iter().map(|(at, len, key)| n(voice, at * step, len * step, hertz(key), hertz(key), gain)).collect()
     };
     match effect {
-        Jump => (0.28, vec![n(&SQUARE, 0.0, 0.13, 300.0, 640.0, 0.6), n(&BLOOP, 0.0, 0.13, 300.0, 640.0, 0.6)]),
-        DoubleJump => (0.34, vec![n(&SQUARE, 0.0, 0.12, 460.0, 980.0, 0.5), n(&BLOOP, 0.05, 0.14, 700.0, 1500.0, 0.7)]),
-        Kick => (0.34, vec![n(&WOOD, 0.0, 0.04, 620.0, 420.0, 1.0), n(&HISS, 0.0, 0.05, 7000.0, 3000.0, 0.4), n(&BLOOP, 0.02, 0.12, 420.0, 900.0, 0.7)]),
-        Slip => (0.2, vec![n(&WOOD, 0.0, 0.03, 1100.0, 900.0, 0.8), n(&HISS, 0.01, 0.06, 5000.0, 2500.0, 0.4)]),
-        Locked => (0.2, vec![n(&WIND, 0.0, 0.25, 1800.0, 900.0, 1.0)]),
+        // 몸이 내는 소리는 천, 가죽, 숨이다.
+        Jump => (0.32, vec![n(&WIND, 0.0, 0.1, 700.0, 2600.0, 1.0), n(&DRUM, 0.0, 0.07, 130.0, 210.0, 0.6)]),
+        DoubleJump => (0.4, vec![n(&WIND, 0.0, 0.16, 900.0, 5200.0, 1.1), n(&FLUTE, 0.0, 0.14, 220.0, 440.0, 0.35), n(&DRUM, 0.0, 0.06, 170.0, 260.0, 0.4)]),
+        Kick => (0.5, vec![n(&TAIKO, 0.0, 0.06, 210.0, 115.0, 0.7), n(&WOOD, 0.0, 0.05, 560.0, 340.0, 1.2), n(&HISS, 0.0, 0.08, 4200.0, 1500.0, 2.0)]),
+        Slip => (0.24, vec![n(&HISS, 0.0, 0.12, 5200.0, 1800.0, 1.0), n(&IRON, 0.0, 0.03, 1300.0, 1150.0, 0.2)]),
+        Locked => (0.26, vec![n(&IRON, 0.0, 0.05, 310.0, 290.0, 0.8), n(&IRON, 0.08, 0.05, 260.0, 245.0, 0.6), n(&WIND, 0.0, 0.25, 1200.0, 500.0, 1.0)]),
         Lull => {
-            let mut notes = tune(&BELL, 0.08, 0.5, "e6 c6 g5 - -");
-            notes.extend([n(&BLOOP, 0.0, 0.22, 260.0, 720.0, 0.9), n(&FLUTE, 0.16, 0.3, 523.0, 392.0, 0.4)]);
-            (0.4, notes)
+            let mut notes = tune(&BELL, 0.11, 0.5, "a5 f5 d5 - -");
+            notes.extend([n(&MOAN, 0.0, 0.45, 1800.0, 700.0, 1.2), n(&FLUTE, 0.12, 0.4, 294.0, 220.0, 0.4)]);
+            (0.36, notes)
         }
-        Boot => (0.4, vec![n(&DRUM, 0.0, 0.08, 240.0, 90.0, 1.0), n(&BLOOP, 0.0, 0.14, 240.0, 620.0, 0.9)]),
-        Rumble => (0.2, vec![n(&DRUM, 0.0, 0.09, 95.0, 70.0, 1.0), n(&BLOOP, 0.0, 0.08, 150.0, 210.0, 0.5)]),
-        Wobble => (0.2, vec![n(&BLOOP, 0.0, 0.1, 620.0, 540.0, 0.8), n(&BLOOP, 0.1, 0.1, 540.0, 640.0, 0.6)]),
-        Dash => (0.38, vec![n(&WIND, 0.0, 0.16, 2500.0, 14000.0, 1.0), n(&SQUARE, 0.0, 0.1, 240.0, 420.0, 0.25)]),
+        Boot => (0.5, vec![n(&TAIKO, 0.0, 0.1, 230.0, 105.0, 1.0), n(&HISS, 0.0, 0.05, 3600.0, 1400.0, 2.0)]),
+        Rumble => (0.24, vec![n(&TAIKO, 0.0, 0.1, 95.0, 72.0, 0.8), n(&WIND, 0.0, 0.1, 460.0, 340.0, 1.8)]),
+        Wobble => (0.24, vec![n(&GROWL, 0.0, 0.1, 150.0, 185.0, 0.9), n(&GROWL, 0.1, 0.1, 185.0, 150.0, 0.8)]),
+        Dash => (0.38, vec![n(&WIND, 0.0, 0.18, 1300.0, 7500.0, 1.8), n(&MOAN, 0.0, 0.16, 3000.0, 5000.0, 0.8), n(&DRUM, 0.0, 0.08, 120.0, 65.0, 0.6)]),
+        // 방울은 물이 담긴 유리처럼 낮고 축축하게 울린다. 자주 나므로 짧게 끝낸다.
         Shoot(weapon) => {
             let notes = match weapon {
-                1 => [0.0, 0.03, 0.06].map(|at| n(&BLOOP, at, 0.05, 520.0 + at * 3000.0, 1050.0 + at * 3000.0, 0.8)).to_vec(),
-                2 => vec![n(&BLOOP, 0.0, 0.16, 170.0, 420.0, 1.0), n(&BLOOP, 0.03, 0.1, 340.0, 700.0, 0.4)],
-                3 => vec![n(&BLOOP, 0.0, 0.05, 400.0, 760.0, 1.0), n(&BLOOP, 0.06, 0.05, 760.0, 400.0, 0.7)],
-                4 => vec![n(&BLOOP, 0.0, 0.05, 700.0, 1200.0, 0.7), n(&BELL, 0.03, 0.06, 1760.0, 1760.0, 0.6)],
-                5 => vec![n(&WIND, 0.0, 0.14, 1800.0, 9000.0, 1.0), n(&BLOOP, 0.0, 0.1, 380.0, 800.0, 0.5)],
-                6 => vec![n(&SQUARE, 0.0, 0.05, 220.0, 440.0, 0.6), n(&SQUARE, 0.05, 0.08, 440.0, 220.0, 0.6)],
-                7 => vec![n(&BLOOP, 0.0, 0.1, 260.0, 390.0, 1.0), n(&DRUM, 0.0, 0.05, 700.0, 350.0, 0.5)],
-                _ => vec![n(&BLOOP, 0.0, 0.07, 440.0, 950.0, 1.0)],
+                1 => [0.0, 0.035, 0.07].map(|at| n(&BLOOP, at, 0.05, 280.0 + at * 1500.0, 520.0 + at * 1800.0, 0.8)).to_vec(),
+                2 => vec![n(&BLOOP, 0.0, 0.18, 110.0, 260.0, 1.0), n(&TAIKO, 0.0, 0.1, 140.0, 85.0, 0.5), n(&WIND, 0.0, 0.12, 500.0, 1100.0, 0.5)],
+                3 => vec![n(&BLOOP, 0.0, 0.05, 210.0, 430.0, 1.0), n(&BLOOP, 0.06, 0.06, 430.0, 210.0, 0.8)],
+                4 => vec![n(&BLOOP, 0.0, 0.05, 330.0, 620.0, 0.7), n(&IRON, 0.02, 0.05, 1250.0, 1250.0, 0.35)],
+                5 => vec![n(&WIND, 0.0, 0.15, 900.0, 4800.0, 1.1), n(&BLOOP, 0.0, 0.1, 190.0, 380.0, 0.5)],
+                6 => vec![n(&GROWL, 0.0, 0.1, 140.0, 95.0, 1.0), n(&HISS, 0.0, 0.08, 3600.0, 1500.0, 0.5)],
+                7 => vec![n(&BLOOP, 0.0, 0.1, 130.0, 210.0, 1.0), n(&DRUM, 0.0, 0.06, 340.0, 150.0, 0.6)],
+                _ => vec![n(&BLOOP, 0.0, 0.08, 220.0, 480.0, 1.0), n(&HISS, 0.0, 0.04, 2400.0, 3600.0, 0.25)],
             };
-            (0.3, notes)
+            (0.36, notes)
         }
-        Pop => (0.35, vec![n(&BLOOP, 0.0, 0.035, 800.0, 2100.0, 1.0), n(&HISS, 0.02, 0.02, 20000.0, 20000.0, 0.5)]),
-        Hit => (0.45, vec![n(&SQUARE, 0.0, 0.07, 330.0, 130.0, 0.6), n(&HISS, 0.0, 0.05, 9000.0, 4000.0, 0.7)]),
+        Pop => (0.38, vec![n(&BLOOP, 0.0, 0.05, 620.0, 240.0, 0.8), n(&HISS, 0.0, 0.06, 5200.0, 1600.0, 1.6)]),
+        // 살과 뼈에 닿는 둔한 타격.
+        Hit => (0.58, vec![n(&TAIKO, 0.0, 0.06, 260.0, 120.0, 0.8), n(&HISS, 0.0, 0.08, 5200.0, 1800.0, 2.6), n(&WOOD, 0.0, 0.04, 640.0, 380.0, 1.1)]),
         Weak => {
-            let mut notes = tune(&BELL, 0.05, 0.6, "d6 a6 d7");
-            notes.extend([n(&SQUARE, 0.0, 0.12, 440.0, 110.0, 0.7), n(&HISS, 0.0, 0.1, 14000.0, 4000.0, 0.8)]);
-            (0.55, notes)
+            let blade = [n(&IRON, 0.0, 0.16, 740.0, 720.0, 0.8), n(&IRON, 0.03, 0.2, 1110.0, 1090.0, 0.5)];
+            (0.56, [&blade[..], &[n(&TAIKO, 0.0, 0.12, 240.0, 90.0, 0.9), n(&HISS, 0.0, 0.14, 7000.0, 1800.0, 2.4)]].concat())
         }
-        Hurt => {
-            let cry = [n(&SQUARE, 0.0, 0.09, 520.0, 300.0, 0.7), n(&SQUARE, 0.09, 0.16, 400.0, 150.0, 0.7)];
-            (0.5, [&cry[..], &[n(&HISS, 0.0, 0.06, 7000.0, 3000.0, 0.5)]].concat())
+        Hurt => (0.66, vec![n(&GROWL, 0.0, 0.2, 260.0, 120.0, 1.1), n(&TAIKO, 0.0, 0.08, 190.0, 95.0, 0.5), n(&HISS, 0.0, 0.08, 4200.0, 1600.0, 1.4)]),
+        Heal => {
+            let mut notes = tune(&CHOIR, 0.12, 0.6, "a4 - d5 - - -");
+            notes.extend(tune(&BELL, 0.12, 0.4, "d5 a5 f#5 d6 -"));
+            (0.38, notes)
         }
-        Heal => (0.4, tune(&BELL, 0.07, 0.7, "e5 a5 c#6 e6 -")),
-        Coin => (0.35, tune(&BELL, 0.05, 0.7, "g6 b6 d7 -")),
-        Key => (0.45, tune(&BELL, 0.09, 0.7, "e5 b5 a5 b5 c#6 - g#6 - -")),
-        Buy => {
-            let mut notes = tune(&BELL, 0.07, 0.7, ". c6 g6 e6 c7 -");
-            notes.extend([n(&HISS, 0.0, 0.03, 20000.0, 20000.0, 0.6), n(&WOOD, 0.0, 0.03, 1500.0, 1400.0, 0.6)]);
-            (0.4, notes)
+        // 닳은 금화 두 닢이 부딪힌다.
+        Coin => (0.36, vec![n(&IRON, 0.0, 0.05, 1480.0, 1480.0, 0.6), n(&IRON, 0.06, 0.12, 1975.0, 1975.0, 0.7)]),
+        Key => {
+            let mut notes = tune(&TOLL, 0.16, 0.5, "d5 a5 g5 a5 bb5 - - -");
+            notes.extend(tune(&CHOIR, 0.16, 0.5, "d4 - - - g4 - - -"));
+            notes.push(n(&IRON, 0.0, 0.05, 900.0, 900.0, 0.3));
+            (0.45, notes)
         }
+        Buy => (0.5, vec![
+            n(&IRON, 0.0, 0.04, 1320.0, 1320.0, 0.6), n(&IRON, 0.07, 0.04, 1760.0, 1760.0, 0.6), n(&IRON, 0.12, 0.1, 1480.0, 1480.0, 0.5),
+            n(&WOOD, 0.2, 0.05, 330.0, 240.0, 1.2), n(&DRUM, 0.2, 0.07, 130.0, 85.0, 0.8),
+        ]),
         Save => {
-            let mut notes = tune(&FLUTE, 0.14, 0.5, "f5 g5 c6 - -");
-            notes.extend(tune(&BELL, 0.14, 0.4, ". a5 f6 a6 -"));
+            let mut notes = tune(&CHOIR, 0.2, 0.5, "a4 bb4 a4 - -");
+            notes.extend(tune(&CHOIR, 0.2, 0.4, "d4 g4 f#4 - -"));
+            notes.extend(tune(&TOLL, 0.2, 0.35, "d4 . . . ."));
             (0.4, notes)
         }
         LevelUp => {
-            let mut notes = tune(&CHIP, 0.075, 0.6, "c5 e5 g5 e5 a5 c6 e6 - - g6 - - -");
-            notes.extend(tune(&BELL, 0.075, 0.4, "c6 . e6 . g6 . c7 . . e7 - - -"));
-            (0.5, notes)
+            let mut notes = tune(&BRASS, 0.12, 0.6, "d4 a4 g4 a4 d5 - - - -");
+            notes.extend(tune(&CHOIR, 0.12, 0.5, "f4 - d4 - f#4 - - - -"));
+            notes.extend([0.0, 0.24, 0.48].map(|at| n(&TAIKO, at, 0.15, 80.0, 55.0, 1.0)));
+            notes.push(n(&BELL, 0.48, 0.5, 293.7, 293.7, 0.4));
+            (0.62, notes)
         }
-        Switch => {
-            let click = [n(&WOOD, 0.0, 0.03, 900.0, 850.0, 1.0), n(&WOOD, 0.07, 0.03, 1400.0, 1350.0, 0.9)];
-            (0.45, [&click[..], &[n(&BELL, 0.08, 0.1, 1175.0, 1175.0, 0.4)]].concat())
-        }
+        // 돌 속의 걸쇠가 맞물린다.
+        Switch => (0.45, vec![n(&TAIKO, 0.0, 0.05, 190.0, 110.0, 0.7), n(&IRON, 0.07, 0.08, 480.0, 460.0, 1.2), n(&HISS, 0.0, 0.06, 2200.0, 1000.0, 1.0)]),
         Gate => {
-            let slide = [n(&WIND, 0.0, 0.55, 500.0, 260.0, 1.0), n(&SQUARE, 0.0, 0.5, 55.0, 75.0, 0.25)];
-            (0.5, [&slide[..], &[n(&TIMPANI, 0.55, 0.1, 110.0, 55.0, 1.2)]].concat())
+            let chain = [0.0, 0.1, 0.2, 0.3, 0.4, 0.5].map(|at| n(&IRON, at, 0.04, 360.0 + at * 90.0, 340.0 + at * 90.0, 0.3));
+            (0.52, [&chain[..], &[n(&WIND, 0.0, 0.6, 620.0, 340.0, 2.4), n(&GROWL, 0.0, 0.55, 58.0, 74.0, 0.9), n(&TAIKO, 0.62, 0.25, 125.0, 58.0, 1.4), n(&IRON, 0.62, 0.1, 190.0, 180.0, 0.5)]].concat())
         }
-        Hook => {
-            let zip = [n(&CHIP, 0.0, 0.12, 500.0, 1900.0, 0.5), n(&HISS, 0.0, 0.1, 6000.0, 20000.0, 0.3)];
-            (0.4, [&zip[..], &[n(&BELL, 0.12, 0.05, 1568.0, 1568.0, 0.6)]].concat())
-        }
+        Hook => (0.4, vec![
+            n(&IRON, 0.0, 0.03, 700.0, 760.0, 0.4), n(&IRON, 0.04, 0.03, 820.0, 880.0, 0.4), n(&IRON, 0.08, 0.03, 940.0, 1000.0, 0.4),
+            n(&WIND, 0.0, 0.12, 1500.0, 5000.0, 0.7), n(&IRON, 0.13, 0.1, 560.0, 540.0, 0.9),
+        ]),
         Transform => {
-            let mut notes = tune(&BELL, 0.04, 0.5, "d5 a5 b5 e6 f#6 a6 b6 e7 -");
-            notes.extend([n(&WIND, 0.0, 0.3, 2000.0, 16000.0, 0.5), n(&BLOOP, 0.0, 0.3, 300.0, 1200.0, 0.4)]);
+            let mut notes = tune(&CHOIR, 0.12, 0.6, "d4 f4 a4 - -");
+            notes.extend(tune(&BELL, 0.06, 0.3, "d5 f5 a5 c#6 d6 -"));
+            notes.extend([n(&MOAN, 0.0, 0.5, 900.0, 4500.0, 1.4), n(&TAIKO, 0.36, 0.2, 90.0, 45.0, 1.0)]);
             (0.45, notes)
         }
         Element(element) => {
-            // 앞의 0.6초는 빛이 차오르고, 새 옷이 나타나는 0.65초쯤에 화음이 터진다.
+            // 앞의 0.6초는 힘이 차오르고, 새 옷이 나타나는 0.65초쯤에 화음이 터진다.
             let (climb, chord, own) = match element {
-                None => return (0.35, [tune(&BELL, 0.09, 0.5, "c6 g5 e5 c5 -"), vec![n(&WIND, 0.0, 0.5, 6000.0, 1500.0, 0.3)]].concat()),
-                Some(Earth) => ("c4 e4 g4 c5 e5 g5 a5 b5", ["c4", "g4", "e5", "c6"], vec![
-                    n(&TIMPANI, 0.0, 0.2, 70.0, 55.0, 1.1), n(&TIMPANI, 0.3, 0.2, 80.0, 60.0, 1.0), n(&TIMPANI, 0.66, 0.4, 98.0, 49.0, 1.6),
-                    n(&WIND, 0.0, 0.6, 180.0, 420.0, 1.0), n(&WOOD, 0.45, 0.04, 500.0, 420.0, 0.7), n(&WOOD, 0.55, 0.04, 700.0, 600.0, 0.7),
+                None => return (0.35, [tune(&CHOIR, 0.14, 0.5, "a4 f4 d4 -"), vec![n(&MOAN, 0.0, 0.5, 3000.0, 900.0, 1.0)]].concat()),
+                Some(Earth) => ("c3 eb3 g3 c4 eb4 g4 ab4 b4", ["c3", "g3", "eb4", "c5"], vec![
+                    n(&TAIKO, 0.0, 0.2, 62.0, 46.0, 1.1), n(&TAIKO, 0.3, 0.2, 70.0, 50.0, 1.1), n(&TAIKO, 0.66, 0.4, 82.0, 36.0, 1.9),
+                    n(&WIND, 0.0, 0.6, 150.0, 380.0, 1.4), n(&WOOD, 0.45, 0.04, 360.0, 280.0, 0.8), n(&WOOD, 0.55, 0.04, 480.0, 390.0, 0.8),
                 ]),
-                Some(Wind) => ("d5 f#5 a5 d6 e6 f#6 a6 b6", ["d5", "a5", "f#6", "d7"], vec![
-                    n(&WIND, 0.0, 0.6, 900.0, 14000.0, 1.0), n(&WIND, 0.62, 0.7, 12000.0, 1500.0, 0.8), n(&FLUTE, 0.1, 0.5, 440.0, 1175.0, 0.4),
+                Some(Wind) => ("d4 f4 a4 d5 e5 f5 a5 c#6", ["d4", "a4", "f5", "d6"], vec![
+                    n(&MOAN, 0.0, 0.6, 1200.0, 6000.0, 1.8), n(&WIND, 0.0, 0.6, 700.0, 6500.0, 0.8), n(&WIND, 0.62, 0.7, 6000.0, 900.0, 0.8),
                 ]),
-                Some(Fire) => ("e4 g#4 b4 e5 f#5 g#5 b5 d#6", ["e4", "b4", "g#5", "e6"], vec![
-                    n(&WIND, 0.0, 0.65, 250.0, 5000.0, 1.0), n(&HISS, 0.64, 0.3, 9000.0, 1200.0, 0.9), n(&TIMPANI, 0.64, 0.3, 120.0, 50.0, 1.4),
-                    n(&HISS, 0.15, 0.03, 9000.0, 5000.0, 0.5), n(&HISS, 0.27, 0.03, 12000.0, 6000.0, 0.5), n(&HISS, 0.42, 0.03, 8000.0, 5000.0, 0.5),
+                Some(Fire) => ("e3 g3 b3 e4 f4 g4 b4 d#5", ["e3", "b3", "g4", "e5"], vec![
+                    n(&WIND, 0.0, 0.65, 220.0, 3200.0, 1.4), n(&HISS, 0.64, 0.3, 5200.0, 800.0, 1.0), n(&TAIKO, 0.64, 0.4, 95.0, 38.0, 1.8),
+                    n(&HISS, 0.15, 0.03, 5000.0, 2600.0, 0.6), n(&HISS, 0.27, 0.03, 6500.0, 3200.0, 0.6), n(&HISS, 0.42, 0.03, 4600.0, 2500.0, 0.6),
                 ]),
-                Some(Water) => ("f5 a5 c6 f6 g6 a6 c7 e7", ["f4", "c5", "a5", "f6"], vec![
-                    n(&BLOOP, 0.0, 0.08, 300.0, 900.0, 0.7), n(&BLOOP, 0.16, 0.08, 400.0, 1200.0, 0.7), n(&BLOOP, 0.34, 0.08, 350.0, 1100.0, 0.7),
-                    n(&BLOOP, 0.5, 0.1, 500.0, 1700.0, 0.7), n(&WIND, 0.6, 0.7, 7000.0, 900.0, 0.9),
+                Some(Water) => ("f4 ab4 c5 f5 g5 ab5 c6 e6", ["f3", "c4", "ab4", "f5"], vec![
+                    n(&BLOOP, 0.0, 0.09, 150.0, 420.0, 0.8), n(&BLOOP, 0.16, 0.09, 190.0, 560.0, 0.8), n(&BLOOP, 0.34, 0.09, 170.0, 500.0, 0.8),
+                    n(&BLOOP, 0.5, 0.11, 230.0, 760.0, 0.8), n(&WIND, 0.6, 0.7, 4200.0, 500.0, 1.1),
                 ]),
             };
-            let mut notes = tune(&BELL, 0.08, 0.45, climb);
+            let mut notes = tune(&HARP, 0.08, 0.5, climb);
             notes.extend(own);
             for (i, note) in chord.into_iter().enumerate() {
                 let held = format!("{note} - - -");
-                for (voice, gain) in [(&HORN, 0.3), (&STRINGS, 0.25), (&BELL, 0.4)] {
+                for (voice, gain) in [(&BRASS, 0.3), (&CHOIR, 0.5), (&TOLL, 0.14)] {
                     // 낮은 음부터 살짝 굴려 울린다.
                     notes.extend(tune(voice, 0.17, gain, &held).into_iter().map(|n| Note { at: n.at + 0.65 + i as f32 * 0.03, ..n }));
                 }
             }
             (0.5, notes)
         }
-        Land => (0.3, vec![n(&DRUM, 0.0, 0.07, 170.0, 70.0, 1.0), n(&HISS, 0.0, 0.03, 4000.0, 2000.0, 0.4)]),
+        Land => (0.3, vec![n(&TAIKO, 0.0, 0.05, 165.0, 85.0, 0.8), n(&HISS, 0.0, 0.06, 2600.0, 1100.0, 1.6)]),
         Creak => {
             // 녹슨 경첩이 걸렸다 미끄러지기를 되풀이하고, 밑에서 돌 문턱이 끌린다.
             let mut notes: Vec<_> = (0..11).map(|i| {
                 let i = i as f32;
-                let high = 190.0 + 46.0 * (i * 1.9).sin() + 9.0 * i;
-                n(&REED, 0.02 + i * 0.062 + 0.018 * (i * 2.7).sin(), 0.05, high, high * 1.16, 0.45)
+                let high = 150.0 + 40.0 * (i * 1.9).sin() + 7.0 * i;
+                n(&GROWL, 0.02 + i * 0.062 + 0.018 * (i * 2.7).sin(), 0.05, high, high * 1.16, 0.9)
             }).collect();
-            notes.extend([n(&TIMPANI, 0.0, 0.25, 92.0, 48.0, 1.2), n(&WOOD, 0.0, 0.05, 300.0, 210.0, 0.6), n(&WIND, 0.05, 0.95, 260.0, 620.0, 0.9), n(&TIMPANI, 0.72, 0.4, 60.0, 34.0, 0.9)]);
+            notes.extend([n(&TAIKO, 0.0, 0.25, 82.0, 42.0, 1.2), n(&WOOD, 0.0, 0.05, 300.0, 210.0, 0.6), n(&WIND, 0.05, 0.95, 220.0, 480.0, 1.2), n(&TAIKO, 0.72, 0.4, 56.0, 32.0, 1.0)]);
             (0.55, notes)
         }
-        Thunder => (0.6, vec![
-            n(&HISS, 0.0, 0.14, 7000.0, 900.0, 0.6), n(&WIND, 0.04, 1.9, 700.0, 90.0, 1.4),
-            n(&TIMPANI, 0.06, 0.9, 64.0, 33.0, 1.3), n(&TIMPANI, 0.42, 0.8, 52.0, 30.0, 0.9), n(&TIMPANI, 0.95, 0.9, 46.0, 28.0, 0.6),
+        Thunder => (0.48, vec![
+            n(&HISS, 0.0, 0.2, 7000.0, 1400.0, 3.0), n(&WIND, 0.04, 1.6, 1100.0, 150.0, 2.8),
+            n(&TAIKO, 0.06, 0.9, 80.0, 40.0, 1.2), n(&TAIKO, 0.42, 0.8, 50.0, 28.0, 1.0), n(&TAIKO, 0.9, 0.7, 44.0, 26.0, 0.7),
         ]),
         Talk(who) => {
             let notes = match who {
-                0 => vec![n(&REED, 0.0, 0.045, 480.0, 540.0, 1.0)],
-                1 => vec![n(&FLUTE, 0.0, 0.045, 720.0, 640.0, 1.0)],
-                2 => vec![n(&REED, 0.0, 0.06, 210.0, 180.0, 1.0)],
-                3 => vec![n(&HISS, 0.0, 0.05, 3000.0, 5000.0, 0.4), n(&SQUARE, 0.0, 0.05, 330.0, 290.0, 0.8)],
-                5 => vec![n(&FLUTE, 0.0, 0.05, 880.0, 990.0, 0.9)],
-                _ => vec![n(&HORN, 0.0, 0.07, 130.0, 105.0, 1.0)],
+                0 => vec![n(&SPEAK, 0.0, 0.06, 262.0, 294.0, 1.0)],
+                1 => vec![n(&FLUTE, 0.0, 0.06, 440.0, 392.0, 1.0)],
+                2 => vec![n(&GROWL, 0.0, 0.06, 130.0, 112.0, 1.0)],
+                3 => vec![n(&HUSH, 0.0, 0.05, 2600.0, 3600.0, 1.4), n(&SPEAK, 0.0, 0.06, 185.0, 165.0, 0.6)],
+                5 => vec![n(&PRINCESS, 0.0, 0.08, 523.0, 587.0, 1.0)],
+                _ => vec![n(&GROWL, 0.0, 0.09, 82.0, 66.0, 1.2)],
             };
-            (0.25, notes)
+            (0.3, notes)
         }
-        Select => (0.3, vec![n(&WOOD, 0.0, 0.03, 1000.0, 1000.0, 0.7), n(&BELL, 0.0, 0.04, 1319.0, 1319.0, 0.5)]),
+        Select => (0.36, vec![n(&WOOD, 0.0, 0.03, 520.0, 480.0, 0.8), n(&IRON, 0.0, 0.05, 880.0, 880.0, 0.35)]),
         BossAppear => {
-            let mut notes = tune(&HORN, 0.16, 0.6, "e3 . e3 g3 - f3 - e3 - - -");
-            notes.extend(tune(&HORN, 0.16, 0.4, "b3 . b3 c#4 - c4 - bb3 - - -"));
-            notes.extend([0.0, 0.32, 0.48, 1.12].map(|at| n(&TIMPANI, at, 0.15, 98.0, 78.0, 1.0)));
+            let mut notes = tune(&BRASS, 0.18, 0.6, "d3 . d3 eb3 - d3 - g#2 - - -");
+            notes.extend(tune(&CHOIR, 0.18, 0.6, "a3 - - bb3 - a3 - d4 - - -"));
+            notes.extend([0.0, 0.36, 0.54, 1.26].map(|at| n(&TAIKO, at, 0.3, 78.0, 42.0, 1.4)));
+            notes.extend([n(&GROWL, 1.2, 0.8, 74.0, 44.0, 1.0), n(&TOLL, 0.0, 0.6, 73.4, 73.4, 0.5)]);
             (0.65, notes)
         }
         Fanfare => {
-            // 성의 주제를 짧게 외친다.
-            let mut notes = tune(&HORN, 0.13, 0.6, "c5 . g5 f5 g5 - a5 - e5 g5 c6 - - - -");
-            notes.extend(tune(&HORN, 0.13, 0.4, "e4 . e5 d5 e5 - f5 - c5 d5 g5 - - - -"));
-            notes.extend(tune(&BELL, 0.13, 0.3, ". . . . . . . . . . c6 e6 g6 c7 -"));
-            notes.extend([0.0, 0.52, 0.78, 1.3].map(|at| n(&TIMPANI, at, 0.15, 98.0, 80.0, 0.8)));
+            // 성의 주제를 짧게 외치고, 마지막 화음에서만 빛이 든다.
+            let mut notes = tune(&BRASS, 0.14, 0.6, "d4 a4 g4 a4 bb4 - f4 - a4 - d5 - - - -");
+            notes.extend(tune(&CHOIR, 0.14, 0.5, "d4 - - - g4 - d4 - e4 - f#4 - - - -"));
+            notes.extend(tune(&CHOIR, 0.14, 0.4, "a3 - - - d4 - bb3 - c#4 - a4 - - - -"));
+            notes.extend([0.0, 0.56, 0.84, 1.12, 1.4].map(|at| n(&TAIKO, at, 0.25, 82.0, 48.0, 1.1)));
+            notes.push(n(&BELL, 1.4, 0.6, 146.8, 146.8, 0.5));
             (0.6, notes)
         }
         Faint => {
-            let mut notes = tune(&REED, 0.14, 0.7, "a5 - e5 f5 d5 -");
-            notes.push(n(&REED, 0.84, 0.5, 440.0, 200.0, 0.7));
-            (0.45, notes)
+            let mut notes = tune(&CELLO, 0.17, 0.7, "a4 - f4 e4 d4 - c#4 -");
+            notes.extend([n(&TOLL, 0.0, 0.5, 110.0, 110.0, 0.5), n(&TOLL, 1.02, 0.5, 73.4, 73.4, 0.6), n(&MOAN, 0.7, 0.8, 1500.0, 500.0, 1.2)]);
+            (0.6, notes)
         }
         Portal => {
-            let mut notes = tune(&BELL, 0.08, 0.5, "g5 b5 d6 f#6 e6 g6 b6 d7 - -");
-            notes.push(n(&WIND, 0.0, 0.8, 1200.0, 12000.0, 0.6));
+            let mut notes = tune(&CHOIR, 0.18, 0.5, "d4 eb4 g4 a4 - -");
+            notes.extend(tune(&HARP, 0.07, 0.4, "d4 a4 d5 eb5 g5 a5 d6 -"));
+            notes.extend([n(&MOAN, 0.0, 0.9, 700.0, 5000.0, 1.8), n(&TAIKO, 0.0, 0.4, 50.0, 80.0, 0.7)]);
             (0.45, notes)
         }
         Cast(spell) => match spell {
-            Spell::Gust => (0.42, vec![n(&WIND, 0.0, 0.28, 900.0, 7000.0, 1.2), n(&FLUTE, 0.0, 0.14, 330.0, 740.0, 0.35)]),
-            Spell::Whirl => (0.4, vec![n(&WIND, 0.0, 0.5, 500.0, 5200.0, 1.0), n(&FLUTE, 0.04, 0.12, 440.0, 660.0, 0.3), n(&FLUTE, 0.18, 0.2, 587.0, 988.0, 0.3)]),
-            Spell::Pillar => (0.5, vec![n(&TIMPANI, 0.0, 0.3, 58.0, 82.0, 1.5), n(&HISS, 0.0, 0.25, 700.0, 300.0, 0.6), n(&WOOD, 0.22, 0.05, 260.0, 150.0, 1.0)]),
-            Spell::Vine => (0.4, [0.0, 0.07, 0.14, 0.21].map(|at| n(&PLUCK, at, 0.12, 196.0 + at * 1400.0, 262.0 + at * 1500.0, 0.6)).to_vec()),
-            Spell::Jet => (0.35, vec![n(&HISS, 0.0, 0.16, 1200.0, 5200.0, 0.8), n(&BLOOP, 0.0, 0.1, 300.0, 820.0, 0.6)]),
-            Spell::Frost => (0.38, [tune(&BELL, 0.05, 0.4, "e7 b6 g#6 -"), vec![n(&HISS, 0.0, 0.2, 14000.0, 5000.0, 0.5)]].concat()),
-            Spell::Oil => (0.42, vec![n(&BLOOP, 0.0, 0.1, 220.0, 130.0, 1.0), n(&BLOOP, 0.28, 0.12, 180.0, 90.0, 1.0)]),
-            Spell::Ember => (0.4, vec![n(&WIND, 0.0, 0.22, 400.0, 4200.0, 1.0), n(&HISS, 0.02, 0.12, 7000.0, 2200.0, 0.6)]),
+            Spell::Gust => (0.42, vec![n(&WIND, 0.0, 0.3, 500.0, 4600.0, 1.2), n(&MOAN, 0.0, 0.25, 2000.0, 4500.0, 1.0)]),
+            Spell::Whirl => (0.4, vec![n(&WIND, 0.0, 0.5, 350.0, 3600.0, 1.0), n(&MOAN, 0.0, 0.25, 1500.0, 4500.0, 1.2), n(&MOAN, 0.22, 0.3, 2000.0, 5500.0, 1.2)]),
+            Spell::Pillar => (0.52, vec![n(&TAIKO, 0.0, 0.3, 66.0, 96.0, 1.0), n(&WIND, 0.0, 0.28, 900.0, 380.0, 2.6), n(&TAIKO, 0.24, 0.1, 120.0, 60.0, 1.0), n(&WOOD, 0.24, 0.05, 230.0, 130.0, 0.9)]),
+            Spell::Vine => (0.4, [0.0, 0.07, 0.14, 0.21].map(|at| n(&GROWL, at, 0.06, 95.0 + at * 300.0, 130.0 + at * 380.0, 0.9)).into_iter().chain([n(&HISS, 0.0, 0.25, 1800.0, 2800.0, 0.7)]).collect()),
+            Spell::Jet => (0.35, vec![n(&HISS, 0.0, 0.18, 900.0, 3800.0, 1.0), n(&BLOOP, 0.0, 0.1, 150.0, 400.0, 0.7)]),
+            Spell::Frost => (0.38, [tune(&BELL, 0.05, 0.4, "eb6 b5 g5 -"), vec![n(&HISS, 0.0, 0.22, 7000.0, 2500.0, 0.7), n(&IRON, 0.05, 0.1, 1700.0, 1650.0, 0.25)]].concat()),
+            Spell::Oil => (0.42, vec![n(&BLOOP, 0.0, 0.12, 210.0, 115.0, 1.0), n(&BLOOP, 0.28, 0.14, 170.0, 85.0, 1.0), n(&HISS, 0.0, 0.3, 900.0, 500.0, 0.8)]),
+            Spell::Ember => (0.42, vec![n(&WIND, 0.0, 0.26, 280.0, 2800.0, 1.4), n(&HISS, 0.02, 0.14, 5000.0, 1300.0, 0.8), n(&DRUM, 0.0, 0.1, 100.0, 55.0, 0.7)]),
         },
-        Fizzle => (0.22, vec![n(&HISS, 0.0, 0.1, 1800.0, 500.0, 0.6), n(&BLOOP, 0.02, 0.1, 260.0, 150.0, 0.6)]),
-        Blast => (0.62, vec![n(&TIMPANI, 0.0, 0.5, 92.0, 38.0, 1.8), n(&HISS, 0.0, 0.35, 5000.0, 400.0, 1.0), n(&WIND, 0.03, 0.5, 2600.0, 200.0, 0.8)]),
-        Spray => (0.22, vec![n(&HISS, 0.0, 0.15, 3600.0, 3000.0, 0.6)]),
+        Fizzle => (0.22, vec![n(&HISS, 0.0, 0.14, 2400.0, 700.0, 1.6), n(&DRUM, 0.02, 0.08, 190.0, 110.0, 0.6)]),
+        Blast => (0.5, vec![n(&TAIKO, 0.0, 0.5, 115.0, 42.0, 1.4), n(&HISS, 0.0, 0.4, 5200.0, 700.0, 3.0), n(&WIND, 0.03, 0.6, 2400.0, 260.0, 2.0)]),
+        Spray => (0.22, vec![n(&HISS, 0.0, 0.15, 2900.0, 2400.0, 0.6)]),
         Pick(element) => {
             let (note, high) = match element {
-                None => (523.0, 659.0),
-                Some(Wind) => (587.0, 880.0),
-                Some(Water) => (698.0, 1047.0),
-                Some(Earth) => (392.0, 523.0),
-                Some(Fire) => (494.0, 740.0),
+                None => (262.0, 311.0),
+                Some(Wind) => (294.0, 440.0),
+                Some(Water) => (349.0, 523.0),
+                Some(Earth) => (196.0, 262.0),
+                Some(Fire) => (247.0, 370.0),
             };
-            (0.25, vec![n(&BELL, 0.0, 0.08, note, note, 0.7), n(&BELL, 0.06, 0.16, high, high, 0.7)])
+            (0.36, vec![n(&HARP, 0.0, 0.08, note, note, 0.8), n(&HARP, 0.06, 0.16, high, high, 0.8), n(&IRON, 0.0, 0.03, high * 4.0, high * 4.0, 0.15)])
         }
-        Whistle => (0.35, vec![n(&FLUTE, 0.0, 1.4, 1760.0, 440.0, 0.8)]),
+        Whistle => (0.35, vec![n(&MOAN, 0.0, 1.4, 5000.0, 900.0, 1.6)]),
         Knock(step) => {
-            let pitch = 523.0 * [1.0, 1.125, 1.25, 1.333, 1.5, 1.667, 1.875, 2.0, 2.25][step];
-            (0.4, vec![n(&WOOD, 0.0, 0.05, 700.0, 450.0, 1.0), n(&BELL, 0.0, 0.3, pitch, pitch, 0.8)])
+            let pitch = 294.0 * [1.0, 1.125, 1.2, 1.333, 1.5, 1.6, 1.875, 2.0, 2.25][step];
+            (0.42, vec![n(&WOOD, 0.0, 0.05, 420.0, 260.0, 1.0), n(&TAIKO, 0.0, 0.05, 120.0, 70.0, 0.7), n(&TOLL, 0.0, 0.25, pitch, pitch, 0.6)])
         }
     }
 }
 
+/// 효과음이 방에 울리는 크기와 시간(초). 자주 나는 소리는 짧게 끝내 서로 뭉개지지 않게 한다.
+fn room(effect: Effect) -> (f32, f32) {
+    match effect {
+        BossAppear | Fanfare | Faint | Portal | Key | Save | LevelUp | Element(_) | Creak | Gate | Transform | Heal | Thunder => (0.5, 0.9),
+        Weak | Blast | Lull | Switch | Hook | Knock(_) | Cast(_) => (0.35, 0.5),
+        Talk(_) | Rumble | Spray => (0.0, 0.0),
+        _ => (0.22, 0.25),
+    }
+}
+
+/// 가장 긴 효과음(초). 넘치는 울림은 줄이며 끝낸다.
+const LONGEST: f32 = 2.9;
+
 fn render(effect: Effect) -> Vec<[f32; 2]> {
-    let (peak, notes) = recipe(effect);
+    let ((peak, notes), (amount, tail)) = (recipe(effect), room(effect));
     let end = notes.iter().map(|n| n.at + n.len + n.voice.release).fold(0.0, f32::max);
-    let mut out = vec![[0.0; 2]; (end * RATE) as usize + 1];
+    let mut out = vec![[0.0; 2]; ((end + tail) * RATE) as usize + 1];
     notes.iter().for_each(|note| strike(&mut out, note));
+    if tail > 0.0 {
+        hall(&mut out, (amount, tail * 1.6), 1);
+        out.truncate((LONGEST * RATE) as usize);
+        // 남은 울림이 뚝 끊기지 않게 줄이며 끝낸다.
+        let fade = (tail * RATE) as usize;
+        out.iter_mut().rev().take(fade).enumerate().for_each(|(i, frame)| *frame = frame.map(|x| x * i as f32 / fade as f32));
+    }
     let top = out.iter().flatten().fold(0.0f32, |top, x| top.max(x.abs()));
     out.iter_mut().flatten().for_each(|x| *x *= peak / top);
     out
@@ -988,9 +1090,8 @@ impl Shared {
         }
     }
 
-    /// 효과음과 지금 필요한 곡을 먼저 만든다. 다 만들었으면 `false`.
+    /// 지금 필요한 곡을 먼저 만든다. 다 만들었으면 `false`.
     fn prepare(&self) -> bool {
-        self.effects.get_or_init(|| EFFECTS.map(render));
         let missing = |&i: &usize| self.songs.get(i).is_some_and(|s| s.get().is_none());
         let wanted = Some(self.track.load(Relaxed)).filter(missing);
         let Some(i) = wanted.or_else(|| (0..SONGS.len()).find(missing)) else { return false };
@@ -1126,6 +1227,9 @@ impl Sound {
             }
         });
         let thread = thread.ok()?;
+        // 효과음은 따로 만들어 첫 곡이 기다리지 않게 한다.
+        let effects = Arc::downgrade(&shared);
+        thread::spawn(move || effects.upgrade().map(|shared| shared.effects.get_or_init(|| EFFECTS.map(render)).len()));
         // 게임이 끝나면 곡을 만들던 스레드도 하던 곡까지만 하고 멈춘다.
         let work = Arc::downgrade(&shared);
         thread::spawn(move || while work.upgrade().is_some_and(|shared| shared.prepare()) {});
@@ -1490,7 +1594,7 @@ mod tests {
             let audio = song.render();
             let seconds = audio.len() as f32 / RATE;
             let expected = song.steps() as f32 * 30.0 / song.tempo;
-            assert!((seconds - expected).abs() < 0.001 && (30.0..=60.0).contains(&seconds), "{track:?}: {seconds}초");
+            assert!((seconds - expected).abs() < 0.001 && (30.0..=75.0).contains(&seconds), "{track:?}: {seconds}초");
             let peak = audio.iter().flatten().map(|x| x.unsigned_abs()).max().unwrap() as f32 / i16::MAX as f32;
             assert!((0.2..1.0).contains(&peak), "{track:?}: {peak}");
             // 이음매는 곡 안의 다른 곳보다 거칠지 않다.
