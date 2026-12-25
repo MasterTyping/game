@@ -925,7 +925,9 @@ fn faces(i: &Instance, eye: Vec3) -> bool {
         let beside = i.shape != Shape::HallSheet as u32 && front < 1.6 && (eye - at).with_y(0.0).length() < 4.0;
         // 문을 등 뒤에서 보면 문틀은 비워지는데 빛의 막과 글자만 남아 사람을 가린다.
         let door = i.material == HALL || i.shape == Shape::Runes as u32;
-        !(SHELL.contains(&i.shape) || door) || front > 0.0 && (door || !beside)
+        // 벽에 건 장미창도 벽 뒤로 물러난 눈을 가리지 않게 앞에서만 보인다. 틀은 벽에서 0.6m쯤 나온다.
+        let rose = i.shape == Shape::Rose as u32 || i.shape == Shape::RoseGlass as u32;
+        (!rose || front > 1.0) && (!(SHELL.contains(&i.shape) || door) || front > 0.0 && (door || !beside))
     }
 }
 
@@ -1445,6 +1447,8 @@ mod tests {
         assert!(faces(&Instance { shape: Shape::Bookcase as u32, ..Instance::zeroed() }, Vec3::NEG_Z));
         let runes = Instance { shape: Shape::Runes as u32, model: Mat4::IDENTITY, ..Instance::zeroed() };
         assert_eq!([Vec3::Z, Vec3::NEG_Z].map(|eye| faces(&runes, eye)), [true, false], "문의 글자는 등 뒤에서 보이지 않는다");
+        let rose = Instance { model: Mat4::IDENTITY, shape: Shape::Rose as u32, ..Instance::zeroed() };
+        assert_eq!([5.0, 0.5, -5.0].map(|z| faces(&rose, Vec3::Z * z)), [true, false, false]);
     }
 
     /// 뒷면을 버려도 되는 것은 속이 닫힌 도형뿐이다.

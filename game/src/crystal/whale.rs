@@ -2,20 +2,24 @@
 
 use glam::{Quat, Vec3};
 use sim::World;
+use sim::castle::Place;
 use sim::crystal::floor::{UNDER, at};
 use sim::crystal::whale::{BACK, GATES, LAKE, LEDGE, LOW, PIER, WIDE};
-use std::f32::consts::{FRAC_PI_2, PI, TAU};
+use std::f32::consts::{FRAC_PI_2, PI};
 
 use super::ballroom::{rose, stream};
-use super::{GEMS, PANES, WATER, gems};
+use super::{GEMS, PANES, THEME, WATER, gems};
 use crate::dressing::gothic;
-use crate::models::{Rig, hex, random};
-use crate::render::{CRYSTAL, GLOW, Instance, PLAIN, STONE};
+use crate::models::{Rig, hex, instance, random};
+use crate::render::{BRICK, CRYSTAL, GLOW, Instance, PLAIN, STONE};
 use crate::shapes::Shape::*;
 
-const MARBLE: u32 = 0xe6dcd2;
-const GOLD: u32 = 0xe9c46a;
-const SKIN: u32 = 0x4aa6d8;
+const MARBLE: u32 = super::STONES;
+const GOLD: u32 = super::IRON;
+const SKIN: u32 = 0x3c84a4;
+
+/// 호수 위의 홍예가 벽에서 시작하는 높이.
+const SPRING: f32 = 26.0;
 
 /// 움직이지 않는 것: 물, 굴의 수정, 큰 방의 창과 폭포.
 pub fn decor(out: &mut Vec<Instance>) {
@@ -27,6 +31,7 @@ pub fn decor(out: &mut Vec<Instance>) {
         for i in 0..9 {
             // 낮은 굴: 벽에서 자란 커다란 수정
             let x = 5.0 + i as f32 * 8.6;
+            gothic::lamp(out, v(x + 4.3, LAKE + 4.0, side * (WIDE - 0.02)), turn, 0.0, gothic::style(Place::Crystal).lamp);
             if GATES.iter().all(|g| (g.0 - x).abs() > 3.0) {
                 let mut rig = Rig::new(out, v(x, LAKE, side * (WIDE - 1.2)), Quat::from_rotation_x(-side * 0.35));
                 gems(&mut rig, Vec3::ZERO, 2.4 + random(i + 7) * 2.2, i);
@@ -35,8 +40,8 @@ pub fn decor(out: &mut Vec<Instance>) {
         for i in 0..5 {
             // 큰 방: 높은 창과 창 사이의 폭포
             let x = 90.0 + i as f32 * 11.0;
-            gothic::window(out, v(x, 17.0, side * (WIDE - 0.02)), turn, [5.0, 20.0], MARBLE, Some(hex(PANES[i as usize % 3])));
-            gothic::pillar(out, v(x + 5.5, LOW - 2.0, side * (WIDE - 0.02)), turn, 33.0, true, MARBLE);
+            gothic::window(out, v(x, 17.0, side * (WIDE - 0.02)), turn, [5.0, 18.0], MARBLE, Some(hex(PANES[i as usize % 3])));
+            gothic::pillar(out, v(x + 5.5, LOW - 2.0, side * (WIDE - 0.02)), turn, SPRING, true, MARBLE);
             if i % 2 == 1 {
                 stream(out, Box, v(x, (4.0 + LAKE) / 2.0, side * (WIDE - 0.4)), Vec3::new(4.0, 4.0 - LAKE, 0.5), 1.0);
                 stream(out, Cylinder, v(x, LAKE + 0.03, side * (WIDE - 1.6)), Vec3::new(6.0, 0.1, 3.4), 1.0);
@@ -48,8 +53,24 @@ pub fn decor(out: &mut Vec<Instance>) {
         stream(out, Box, v(LEDGE + 0.4, (LAKE - 0.4) / 2.0, side * 11.5), Vec3::new(0.6, -LAKE, 6.4), 1.0);
         stream(out, Box, v(LEDGE + 4.8, -0.4, side * 11.5), Vec3::new(9.4, 0.3, 6.4), 1.0);
     }
-    // 멀리서부터 보이는 장미창
+    // 호수 위의 돌 천장
+    for i in 0..5 {
+        let (at, size) = (v(90.0 + i as f32 * 11.0, SPRING + 8.0, 0.0), Vec3::new(11.0 / 8.0, 8.0 / 4.5, WIDE * 2.0 / 12.0));
+        out.push(instance(HallRibs, at, Quat::IDENTITY, size, hex(MARBLE).extend(1.0), BRICK));
+        out.push(instance(HallWeb, at, Quat::IDENTITY, size, hex(THEME.wall.1).extend(1.0), STONE));
+    }
+    // 멀리서부터 보이는 장미창과, 나루와 나가는 둑의 촛대
     rose(out, v(139.9, 19.0, 0.0), Quat::from_rotation_y(-FRAC_PI_2), 9.5);
+    let shore = [(133.5, 0.0, -6.5), (133.5, 0.0, 6.5), (12.6, LOW, -7.2), (12.6, LOW, 7.2)];
+    // 가운데와 아래의 층에는 창이 없어 벽 밑의 촛대가 사람을 비춘다.
+    let decks = [(9.0, 12.0), (63.0, 12.0), (28.0, 6.0), (57.0, 6.0)].map(|(x, y)| (x, y, -4.2));
+    for (x, y, z) in shore.into_iter().chain(decks) {
+        gothic::candelabrum(out, v(x, y, z), Quat::IDENTITY, hex(gothic::style(Place::Crystal).lamp));
+    }
+    // 물러난 남쪽 벽과 층의 서쪽 끝 사이를 막은 벽의 창
+    for y in [11.0, 24.0, 37.0] {
+        gothic::window(out, v(-1.0, y, 9.8), Quat::from_rotation_y(FRAC_PI_2), [3.2, 7.0], MARBLE, Some(hex(PANES[0])));
+    }
     let mut rig = Rig { material: STONE, ..Rig::new(out, v(0.0, 0.0, 0.0), Quat::IDENTITY) };
     for (x, y) in [(PIER - 0.2, LOW), (LEDGE + 0.2, 0.0)] {
         rig.part(Box, [x, y + 0.02, 0.0], [0.5, 0.08, 16.0], GOLD);
@@ -110,10 +131,6 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, part: f32) {
     for side in [-1.0f32, 1.0] {
         rig.part(Box, [0.0, -0.1, side * (BACK.y - 0.12)], [deck.x + 0.1, 0.24, 0.3], GOLD);
         rig.part(Box, [side * (BACK.x - 0.12), -0.1, 0.0], [0.3, 0.24, deck.y + 0.1], GOLD);
-    }
-    for i in 0..6 {
-        let turn = Quat::from_rotation_y(i as f32 * TAU / 6.0);
-        rig.turned(Ball, turn * Vec3::X * 1.2, turn, Vec3::new(1.6, 0.04, 0.8), hex([0xf6b6dc, 0xc9b5ff][i % 2]));
     }
     // 숨구멍의 물줄기
     rig.material = GLOW;
