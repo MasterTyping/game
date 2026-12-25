@@ -1274,7 +1274,22 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
     }
     // 두더지 모리
     for folk in floor.folks.iter().filter(|f| f.who == Speaker::Keeper) {
-        prop(out, Mole, folk.pos + Vec3::Y * (1.59 + (time * 2.4).sin() * 0.03), Quat::from_rotation_y(-2.2), 1.3);
+        // 늙은 숨을 쉬느라 천천히 부푼다. 발은 바닥에 붙어 있다.
+        // 이야기하는 동안은 두 사람 쪽으로 돌아선다.
+        let near: Vec<Vec3> = world.players.iter().flatten().map(|p| p.pos - folk.pos).collect();
+        let yaw = if world.talk.is_some() && !near.is_empty() { near.iter().sum::<Vec3>() } else { Vec3::new(0.35, 0.0, 1.0) };
+        let (turn, tall) = (Quat::from_rotation_y((-yaw.x).atan2(-yaw.z)), 1.3 * (1.0 + (time * 1.3).sin() * 0.006));
+        let at = folk.pos + Vec3::Y * 1.22 * tall;
+        prop(out, Mole, at, turn, tall);
+        // 안경 속에서 타는 눈
+        for side in [-0.165, 0.165] {
+            out.push(instance(Ball, at + turn * Vec3::new(side, 0.553, -0.625) * tall, Quat::IDENTITY, Vec3::splat(0.05), hex(0xffa040).extend(1.0), GLOW));
+        }
+        // 지팡이에 건 등불. 자리는 `bosses.py`의 등과 같다.
+        let lamp = at + turn * Vec3::new(1.07, 0.58, -0.54) * tall;
+        let waver = 1.0 + 0.10 * (time * 7.3).sin() * (time * 3.1).sin();
+        out.push(instance(Ball, lamp, Quat::IDENTITY, Vec3::new(0.10, 0.19, 0.10) * waver, hex(0xffa040).extend(1.0), GLOW));
+        fx::sprite(out, lamp, 1.7 * waver, (hex(0xff8a30), 0.55), (0, 0.0, 0.0));
     }
     if floor.place == Place::Shop {
         // 가진 동전

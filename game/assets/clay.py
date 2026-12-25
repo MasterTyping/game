@@ -270,6 +270,48 @@ def sculpt(name, shape, low, high, step, triangles, bones=None, face=None, fluff
     print(name, len(mesh.polygons), "삼각형", p.min(0).round(2), p.max(0).round(2))
 
 
+def strands(thing, roots, ways, long, thick, colors):
+    """빚은 덩어리에 털 가닥을 심는다. 가닥은 ways로 나와 무게에 눌려 처지는 세모뿔이고, 좌표는 게임의 것이다."""
+    ways = ways / np.linalg.norm(ways, axis=1, keepdims=True)
+    side = np.cross(ways, v(0.3, 0.1, 1.0))
+    side /= np.linalg.norm(side, axis=1, keepdims=True)
+    up = np.cross(side, ways)
+    at, out, color, faces = [], [], [], []
+    for r, w, a, b, l, t, c in zip(roots, ways, side, up, long, thick, colors):
+        n = len(at)
+        bend = r + w * l * 0.55 - v(0, 0.12 * l, 0)
+        for base, wide, tone in ((r - w * 0.01, t, 0.55), (bend, t * 0.7, 0.95)):
+            for i in range(3):
+                q = a * math.cos(i * math.tau / 3) + b * math.sin(i * math.tau / 3)
+                at.append(base + q * wide)
+                out.append(q)
+                color.append(c * tone)
+        at.append(r + w * l - v(0, 0.42 * l, 0))
+        out.append(w)
+        color.append(c * 1.35)
+        for i in range(3):
+            j = (i + 1) % 3
+            faces += [(n + i, n + j, n + 3 + j, n + 3 + i), (n + 3 + i, n + 3 + j, n + 6)]
+    detail("Strands", [(None, (at, out, color, faces))], None)
+    hair = made.pop()
+    bpy.ops.object.select_all(action="DESELECT")
+    hair.select_set(True)
+    thing.select_set(True)
+    bpy.context.view_layer.objects.active = thing
+    bpy.ops.object.join()
+
+
+def skin_of(thing):
+    """빚은 덩어리의 꼭짓점 자리와 바깥쪽과 색. 자리는 게임의 좌표다."""
+    mesh = thing.data
+    p, out, tint = (np.empty(len(mesh.vertices) * n, np.float32) for n in (3, 3, 4))
+    mesh.vertices.foreach_get("co", p)
+    mesh.vertices.foreach_get("normal", out)
+    mesh.color_attributes["Color"].data.foreach_get("color", tint)
+    p, out = (a.reshape(-1, 3)[:, [0, 2, 1]] * v(1, 1, -1) for a in (p, out))
+    return p, out, tint.reshape(-1, 4)[:, :3]
+
+
 def detail(name, parts, bones):
     """빚지 않고 면으로 바로 만드는 또렷한 부품. parts는 (따르는 뼈, (점, 바깥쪽, 색, 네모))다."""
     at, out, color, quads, owner = [], [], [], [], []

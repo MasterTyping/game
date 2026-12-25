@@ -2064,7 +2064,7 @@ fn cumulus(ray: Ray, size: vec3f, seed: f32, flash: f32) -> vec4f {
             // 해 쪽으로 한 걸음 나가 본 겉까지의 깊이로 그늘을 잰다.
             let shade = exp(min(puffy(p + vec3f(0.12, 0.34, 0.12), size, seed) + (0.5 - bulge) * 0.5, 0.0) * 4.2);
             let lit = clamp(shade * (0.55 + 0.6 * bulge), 0.0, 1.0);
-            var color = mix(tint * 0.10 + 0.012, mix(tint, vec3f(0.70, 0.72, 0.80), 0.55), lit);
+            var color = mix(tint * 0.10 + 0.012, mix(tint, vec3f(0.70, 0.72, 0.80) * min(max(tint.x, max(tint.y, tint.z)) * 2.5, 1.0), 0.55), lit);
             // 밝은 자리는 천천히 흘러간다. 건너뛰면 번쩍여 보인다.
             let spot = p - vec3f(0.18 * size.x * sin(time * 0.43), -0.10, 0.2);
             color += vec3f(0.62, 0.70, 1.0) * flash * exp(-dot(spot, spot) * 1.6) * (0.5 + bulge) * 1.9;
