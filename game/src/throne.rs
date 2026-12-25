@@ -32,6 +32,13 @@ pub const THEME: Theme = Theme {
 
 /// 아리의 머리색과 같은 일곱 빛깔. 빨강부터 보라까지다.
 pub const RAINBOW: [u32; 7] = [0xf57f8c, 0xfbab6c, 0xf7db78, 0x8ed89a, 0x7cc6f4, 0x8291ea, 0xc194ee];
+/// 무지개를 색유리로 옮긴 짙은 빛깔과, 조각을 잇는 납.
+fn stained(n: usize) -> Vec3 {
+    let color = hex(RAINBOW[n]);
+    let deep = color * color;
+    deep.lerp(Vec3::splat(deep.element_sum() / 3.0), 0.2) * 0.3
+}
+const LEAD: u32 = 0x1c1822;
 const GOLD: u32 = 0xf2b632;
 /// 오래된 놋쇠와, 바닥에 까는 잿빛 보라 천.
 const BRASS: u32 = 0x8a6a34;
@@ -59,12 +66,11 @@ fn carpet(out: &mut Vec<Instance>, at: Vec3, [long, wide]: [f32; 2]) {
     }
 }
 
-/// 오지 않은 손님의 자리. 벽 밑에 가지런히 놓였고, 맞은편의 하나만 쓰러져 있다.
+/// 오지 않은 손님의 자리. 벽 밑에 가지런히 놓였고, 아무도 앉은 적이 없다.
 fn chairs(out: &mut Vec<Instance>) {
     for (n, x) in [8.6, 9.8, 11.0, 17.6, 18.8, 20.0, 27.0, 28.2].into_iter().enumerate() {
         prop(out, HighChair, Vec3::new(x, 0.0, -6.35), Quat::from_rotation_y((random(n as u32 + 12_100) - 0.5) * 0.24), 1.05);
     }
-    prop(out, HighChair, Vec3::new(21.0, 0.5, 6.3), Quat::from_rotation_z(1.45), 1.05);
 }
 
 /// 구름에서 솟아 구름으로 지는 무지개. `wide`는 한 빛깔의 폭이다.
