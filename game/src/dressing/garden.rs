@@ -71,7 +71,7 @@ const LANTERN: &[Piece] = &[
 ];
 
 // 큰 홀의 무리. 높이는 GLB에서 잰 것이다.
-const GUARD: &[Piece] = &[(HoodedStatue, 0.0, 0.55, 1.05, 2.53), (Rubble, 1.1, 0.7, 0.8, 0.2), (FernClump, -1.1, 0.45, 0.7, 0.65)];
+const GUARD: &[Piece] = &[(HoodedStatue, 0.0, 0.55, 1.05, 2.53), (Rubble, 1.1, 0.7, 0.8, 0.2)];
 const SHRINE: &[Piece] = &[(KnightBust, 0.0, 0.5, 1.0, 2.2), (Candles, 0.8, 0.5, 1.0, 0.37), (Candles, -0.75, 0.6, 0.8, 0.37), (Rubble, -1.3, 0.7, 0.9, 0.2)];
 const ARCHIVE: &[Piece] = &[(Bookcase, 0.0, 0.05, 0.85, 4.07), (BookStacks, 1.9, 0.5, 0.9, 1.3), (Candles, -1.6, 0.5, 1.0, 0.37)];
 const STORE: &[Piece] = &[(Barrels, 0.0, 0.5, 1.0, 1.8), (Sacks, 1.7, 0.6, 0.9, 1.4), (CrateStack, -1.9, 0.05, 0.9, 1.74)];
@@ -185,6 +185,10 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots, place: Place) {
                 r if r < 0.36 * lush + 0.14 => (GrassTuft, 0.52, 1.25),
                 _ => continue,
             };
+            // 큰 홀의 벽 밑에는 마른 풀만 드문드문 돋는다.
+            if place == Place::Hub && shape != GrassTuft {
+                continue;
+            }
             let size = (size * (0.75 + s.roll(30 + n) * 0.5)).min(s.high / tall);
             let deep = if shape == Shrub { 0.4 } else { 0.14 };
             let at = s.at + side * (s.roll(40 + n) - 0.5) + s.out * (deep + s.roll(50 + n) * 0.5);
@@ -194,7 +198,7 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots, place: Place) {
         }
     }
 
-    ground(out, spots, &old);
+    ground(out, spots, &old, place);
     edges(out, spots, &old);
     trunks(out, &old);
     walls(out, spots, vast, place);
@@ -266,14 +270,14 @@ impl Old {
 }
 
 /// 판석 틈에 성기게 돋은 풀과 흩어진 돌조각.
-fn ground(out: &mut Vec<Instance>, spots: &Spots, old: &Old) {
+fn ground(out: &mut Vec<Instance>, spots: &Spots, old: &Old, place: Place) {
     let stone: Vec<&Spot> = spots.ground.iter().filter(|s| !old.wooden(s.at)).collect();
     // 아주 넓은 방에서는 더 드물게 둔다.
     let many = 0.05 * (1150.0 / stone.len() as f32).min(1.0);
     for s in stone {
         let shape = match s.roll(20) / many {
-            r if r < 1.0 => GrassTuft,
-            r if r < 1.33 => Rubble,
+            r if r < 1.0 && place != Place::Hub => GrassTuft,
+            r if (1.0..1.33).contains(&r) => Rubble,
             _ => continue,
         };
         let at = s.at + Vec3::new(s.roll(40) - 0.5, 0.0, s.roll(50) - 0.5) * 0.8;
@@ -315,6 +319,7 @@ fn walls(out: &mut Vec<Instance>, spots: &Spots, vast: f32, place: Place) {
             continue;
         }
         match s.roll(5) {
+            r if r < 0.30 && place == Place::Hub => continue,
             // 벽돌 틈에 뿌리내린 고사리
             r if r < 0.30 && spots.doors.iter().all(|d| d.distance(foot) > 5.0) => put(out, FernClump, s, foot + s.out * 0.08 + Vec3::Y * 0.1, s.turn() * Quat::from_rotation_x(0.9), 0.75),
             r if r < 0.44 && s.high > 2.9 => niche(out, s, foot),
@@ -433,6 +438,7 @@ mod tests {
             let field = [OakTree, HayCart, BeeHive, ToadstoolRing, Wildflowers, TurfFringe].map(|s| s as u32);
             assert!(out.iter().all(|i| i.material != TERRAIN && !field.contains(&i.shape)), "{place:?}");
             assert!(out.iter().any(|i| i.shape == Candles as u32), "{place:?}");
+            assert!(place != Place::Hub || out.iter().all(|i| ![Shrub as u32, FernClump as u32].contains(&i.shape)), "큰 홀에 덤불이 있다");
         }
     }
 }
