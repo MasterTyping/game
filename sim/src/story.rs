@@ -19,13 +19,23 @@ pub enum Speaker {
     Boss(Place),
 }
 
-/// 말할 때의 표정.
+/// 말할 때의 표정. 색상환을 돌듯 감정마다 하나씩이고, 순서는 머그샷의 순서다.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Mood {
     Calm,
     Happy,
     Sad,
     Angry,
+    /// 수줍거나 민망하다.
+    Shy,
+    /// 장난스럽거나 비꼰다.
+    Sly,
+    /// 제정신이 아니다.
+    Mad,
+    /// 어리둥절하다.
+    Lost,
+    /// 마음이 놓인다.
+    Eased,
 }
 
 pub struct Line {
@@ -75,6 +85,26 @@ pub(crate) const fn shout(who: Speaker, text: &'static str) -> Line {
     Line { who, mood: Mood::Angry, text }
 }
 
+pub(crate) const fn blush(who: Speaker, text: &'static str) -> Line {
+    Line { who, mood: Mood::Shy, text }
+}
+
+pub(crate) const fn tease(who: Speaker, text: &'static str) -> Line {
+    Line { who, mood: Mood::Sly, text }
+}
+
+pub(crate) const fn rave(who: Speaker, text: &'static str) -> Line {
+    Line { who, mood: Mood::Mad, text }
+}
+
+pub(crate) const fn wonder(who: Speaker, text: &'static str) -> Line {
+    Line { who, mood: Mood::Lost, text }
+}
+
+pub(crate) const fn ease(who: Speaker, text: &'static str) -> Line {
+    Line { who, mood: Mood::Eased, text }
+}
+
 impl Scene {
     /// 이 장면에서 말하는, 플레이어가 아닌 이들.
     pub(crate) fn guests(self) -> impl Iterator<Item = Speaker> {
@@ -86,12 +116,12 @@ impl Scene {
         match self {
             Scene::Start => const {
                 &[
-                    say(One, "'큰비 내려와 언덕이 잠길 때...' 밤마다 듣던 노래가 며칠째 끊겼다. 이 성에서 온 편지를 다시 읽자."),
+                    wonder(One, "'큰비 내려와 언덕이 잠길 때...' 밤마다 듣던 노래가 며칠째 끊겼다. 이 성에서 온 편지를 다시 읽자."),
                     say(Princess, "'이 성의 노래지기 아리가 씁니다. 이 방울이 깨지지 않고 닿았기를 바랍니다.'"),
                     say(Princess, "'흙과 바람과 불과 물이 이 성을 떠받칩니다. 그 값으로 삼백 년 동안, 밤마다 노래를 바쳤습니다.'"),
                     cry(Princess, "'두건 쓴 도둑이 원소들을 흩어 놓았습니다. 저는 지금 유리구슬 안에 있습니다.'"),
                     cry(Princess, "'노래가 끊겨 성이 가라앉고 있습니다. 부디 원소들을 찾아 주십시오. 성문은 열려 있습니다.'"),
-                    say(Two, "편지에 적힌 대로군. 방금도 바닥돌이 한 뼘 내려앉았다."),
+                    wonder(Two, "편지에 적힌 대로군. 방금도 바닥돌이 한 뼘 내려앉았다."),
                     say(One, "청을 받고 온 길이다. 끊긴 노래가 다시 들리기 전에는 돌아가지 않겠다."),
                     say(One, "바람이 멎어 몸이 무겁고 날개도 펴지지 않는다. 저 문 너머의 종을 울리면 바람이 조금 돌아온다는구나."),
                     say(One, "그 전에 저 벽을 보자. 저곳만 빛이 다르다. 비눗방울을 불어 보자."),
@@ -99,48 +129,48 @@ impl Scene {
             },
             Scene::Earth => const {
                 &[
-                    say(One, "흙의 원소다. 손을 대자 옷까지 바뀌었다. 편지 뒷장에 적혀 있던 그대로구나."),
+                    wonder(One, "흙의 원소다. 손을 대자 옷까지 바뀌었다. 편지 뒷장에 적혀 있던 그대로구나."),
                     say(Princess, "'추신. 원소는 힘을 빌려 간 이에게 옷을 지어 줍니다. 옛 언약의 표시이니 놀라지 마십시오.'"),
-                    say(Two, "가라앉는 성에서 추신까지 쓰셨군. 급히 쓴 글씨는 한 자도 없다."),
+                    tease(Two, "가라앉는 성에서 추신까지 쓰셨군. 급히 쓴 글씨는 한 자도 없다."),
                     say(One, "대롱에서 흙 방울이 나온다. 느리고 묵직하지만, 늘어선 적을 한 번에 뚫는구나."),
                     say(One, "대롱 바꾸기를 누르고 있으면 고리가 열린다. 그대로 좌우로 움직여 고르자."),
                 ]
             },
             Scene::Shop => const {
                 &[
-                    say(Keeper, "문을 두고 벽으로 들어온 손님은 처음이군. 삼백 년을 버틴 벽일세."),
-                    say(One, "용서하십시오. 벽의 빛이 달라 방울을 불어 보았습니다. 이곳은 어디입니까?"),
+                    wonder(Keeper, "문을 두고 벽으로 들어온 손님은 처음이군. 삼백 년을 버틴 벽일세."),
+                    blush(One, "용서하십시오. 벽의 빛이 달라 방울을 불어 보았습니다. 이곳은 어디입니까?"),
                     say(Keeper, "내 가게일세. 나는 정원지기 모리. 바람이 멎은 뒤로 찾아온 것은 참새뿐이었네."),
                     say(One, "아리 공주님을 찾고 있습니다, 모리 어르신. 혹시 도둑을 보셨습니까?"),
                     say(Keeper, "두건 쓴 그림자라면 보았지. 공주님이 노래하시는 밤마다 창밖에 서 있더군."),
                     say(One, "쫓아내지 않으셨습니까?"),
-                    say(Keeper, "나도 듣기만 하던 처지일세. 쫓아낼 낯이 없었네."),
+                    blush(Keeper, "나도 듣기만 하던 처지일세. 쫓아낼 낯이 없었네."),
                     say(Keeper, "노래가 끝나기 전에 꼭 한 번, 한참을 멎네. 그때마다 그림자가 창에 바짝 다가서더군."),
                     say(Keeper, "흙의 원소는 나선 나무 위쪽에 떨어졌네. 아직 찾지 못했거든 올라가 보게."),
-                    smile(Keeper, "숨은 것을 보려면 돋보기, 높이 뛰려면 장화를 사게. 새 대롱도 있네. 외상은 안 되네."),
+                    tease(Keeper, "숨은 것을 보려면 돋보기, 높이 뛰려면 장화를 사게. 새 대롱도 있네. 외상은 안 되네."),
                 ]
             },
             Scene::Key => const {
                 &[
                     smile(One, "반쪽 둘이 맞물려 열쇠가 되었구나. 이것으로 위로 가는 문을 열 수 있겠다."),
-                    say(Shadow, "거기서 방울을 부는 자, 누구냐?"),
-                    say(Two, "도둑이 먼저 누구냐고 묻는군."),
-                    say(One, "원소를 훔친 것이 너로구나. 공주님은 어디 계시지?"),
-                    say(Shadow, "말할 수 없다."),
-                    say(One, "모른다는 말은 아니구나."),
+                    wonder(Shadow, "거기서 방울을 부는 자, 누구냐?"),
+                    tease(Two, "도둑이 먼저 누구냐고 묻는군."),
+                    shout(One, "원소를 훔친 것이 너로구나. 공주님은 어디 계시지?"),
+                    blush(Shadow, "말할 수 없다."),
+                    tease(One, "모른다는 말은 아니구나."),
                     shout(Shadow, "원소도 노래도 이제 내 것이다. 돌아가라!"),
                     say(One, "그럴 수 없다. 성이 가라앉고 있다."),
-                    say(Shadow, "...그럼 올라와 보든가."),
+                    blush(Shadow, "...그럼 올라와 보든가."),
                 ]
             },
             Scene::Boss(Place::Garden) => const {
                 &[
-                    smile(Boss(Place::Garden), "길손이로구나. 둘러보는 것은 좋다만 말리지는 마라. 이 바람은 두건 쓴 이가 내게 맡겼다."),
-                    say(Two, "훔친 것을 맡아 두셨군요."),
+                    tease(Boss(Place::Garden), "길손이로구나. 둘러보는 것은 좋다만 말리지는 마라. 이 바람은 두건 쓴 이가 내게 맡겼다."),
+                    tease(Two, "훔친 것을 맡아 두셨군요."),
                     say(One, "그 바람이 없어 성이 가라앉고 있습니다. 돌려주십시오."),
-                    say(Boss(Place::Garden), "삼백 년 동안 이 성의 창을 두드렸다. 그런데도 내 이름을 묻는 이는 하나 없더구나."),
+                    cry(Boss(Place::Garden), "삼백 년 동안 이 성의 창을 두드렸다. 그런데도 내 이름을 묻는 이는 하나 없더구나."),
                     say(One, "그렇다면 지금 묻겠습니다. 이름이 무엇입니까?"),
-                    shout(Boss(Place::Garden), "팔랑이다. 회오리가 되고 나서야 이름을 묻는구나. 그러니 이 바람은 돌려줄 수 없다!"),
+                    rave(Boss(Place::Garden), "팔랑이다. 회오리가 되고 나서야 이름을 묻는구나. 그러니 이 바람은 돌려줄 수 없다!"),
                     shout(One, "온다! 바닥을 훑는 바람은 뛰어넘고, 그림자가 지면 비켜!"),
                 ]
             },
@@ -148,18 +178,18 @@ impl Scene {
                 &[
                     cry(Boss(Place::Garden), "내가 졌구나. 폭풍이 되면 모두 나를 볼 줄 알았다. 그런데 사람들은 창문부터 닫더구나."),
                     say(One, "그 바람개비도 두건 쓴 이가 주었습니까?"),
-                    say(Boss(Place::Garden), "아니다. 바람개비는 두건 쓴 이보다 먼저 왔다. 이름은 없고, 자루에 오래 쥔 손때만 남아 있더구나."),
-                    say(Boss(Place::Garden), "돌려 보니 바람이 내 말을 들었다. 이제 그 바람을 데려가거라."),
+                    wonder(Boss(Place::Garden), "아니다. 바람개비는 두건 쓴 이보다 먼저 왔다. 이름은 없고, 자루에 오래 쥔 손때만 남아 있더구나."),
+                    ease(Boss(Place::Garden), "돌려 보니 바람이 내 말을 들었다. 이제 그 바람을 데려가거라."),
                     say(Boss(Place::Garden), "떠나기 전에 옛 언약 하나를 들어라. 바람은 문을 잠근 집에 머물지 않는다."),
-                    smile(One, "기억하겠습니다. 바람이 옷을 지어 주었군요. 바람의 대롱이면 길을 막은 먹구름도 날려 버릴 수 있겠습니다."),
+                    ease(One, "기억하겠습니다. 바람이 옷을 지어 주었군요. 바람의 대롱이면 길을 막은 먹구름도 날려 버릴 수 있겠습니다."),
                     cry(Princess, "...들리십니까...? 아리입니다... 발소리가... 가까워졌습니다..."),
-                    say(Two, "발소리가 거기까지 들리는군. 이제 와서 살살 걸을 수도 없다."),
+                    blush(Two, "발소리가 거기까지 들리는군. 이제 와서 살살 걸을 수도 없다."),
                     say(One, "바람에 실려 온 목소리라 자꾸 끊기는구나. 원소를 더 찾으면 또렷이 들리겠다."),
                 ]
             },
             Scene::Enter(Place::Hub) => const {
                 &[
-                    smile(Keeper, "바람이 돌아왔더군. 고맙네. 나는 정원지기 모리, 여기는 성의 안뜰일세."),
+                    ease(Keeper, "바람이 돌아왔더군. 고맙네. 나는 정원지기 모리, 여기는 성의 안뜰일세."),
                     say(Keeper, "첫 노래지기 벼리가 네 원소와 언약을 맺었네. 밤마다 노래하겠다고 맹세했지."),
                     cry(Keeper, "그 맹세가 삼백 년을 이어 왔네. 며칠 전 밤에도 문간에 앉아 기다렸는데, 노래가 오지 않더군."),
                     say(One, "끊긴 노래를 다시 잇고 싶습니다. 남은 원소는 어디에 있습니까?"),
@@ -168,7 +198,7 @@ impl Scene {
                     say(Keeper, "성 꼭대기에 있네. 그 문은 바람과 불과 물이 모두 모여야 열리네."),
                     say(Keeper, "대롱 바꾸기를 누르고 있으면 고리가 열리네. 그대로 좌우로 움직여 대롱을 고르게. 옷도 함께 바뀌네."),
                     say(One, "문 앞에서 특수 동작을 누르면 되는군요. 다녀오겠습니다."),
-                    say(Keeper, "그 말을 하고 돌아오지 않은 이가 많았네. ...등불을 켜 두지."),
+                    cry(Keeper, "그 말을 하고 돌아오지 않은 이가 많았네. ...등불을 켜 두지."),
                 ]
             },
             Scene::Enter(place) => match place {

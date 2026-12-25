@@ -17,44 +17,55 @@ use crate::settings::{STEPS, Settings};
 use crate::ui::{Align, Change, Icon, Style, Ui, project};
 
 macro_rules! faces {
-    ($($name:literal)*) => { [$(include_bytes!(concat!("../assets/portraits/", $name, ".png"))),*] };
+    (@ $name:literal $($mood:literal)*) => { [$(include_bytes!(concat!("../assets/portraits/", $name, $mood, ".png")) as &[u8]),*] };
+    ($($hero:literal)*; $($beast:literal)*; $($other:literal)*) => { [
+        $(&faces!(@ $hero "" "_happy" "_sad" "_angry" "_shy" "_sly" "_mad" "_lost" "_eased" "_hurt"),)*
+        $(&faces!(@ $beast "" "_hurt"),)*
+        $(&faces!(@ $other "" "_happy" "_sad" "_angry" "_shy" "_sly" "_mad" "_lost" "_eased"),)*
+    ] };
 }
 
-/// 머그샷. 앞의 쉰 장은 사람마다 원소 다섯(없음, 흙, 바람, 불, 물)에 표정 다섯(`Mood` 넷과 아픔)이고,
-/// 동물 둘 뒤로는 사람마다 `Mood` 넷이다.
-pub const PICTURES: [&[u8]; 84] = faces!(
-    "one" "one_happy" "one_sad" "one_angry" "one_hurt"
-    "one_earth" "one_earth_happy" "one_earth_sad" "one_earth_angry" "one_earth_hurt"
-    "one_wind" "one_wind_happy" "one_wind_sad" "one_wind_angry" "one_wind_hurt"
-    "one_fire" "one_fire_happy" "one_fire_sad" "one_fire_angry" "one_fire_hurt"
-    "one_water" "one_water_happy" "one_water_sad" "one_water_angry" "one_water_hurt"
-    "two" "two_happy" "two_sad" "two_angry" "two_hurt"
-    "two_earth" "two_earth_happy" "two_earth_sad" "two_earth_angry" "two_earth_hurt"
-    "two_wind" "two_wind_happy" "two_wind_sad" "two_wind_angry" "two_wind_hurt"
-    "two_fire" "two_fire_happy" "two_fire_sad" "two_fire_angry" "two_fire_hurt"
-    "two_water" "two_water_happy" "two_water_sad" "two_water_angry" "two_water_hurt"
-    "cat" "bird"
-    "shadow" "shadow_happy" "shadow_sad" "shadow_angry"
-    "princess" "princess_happy" "princess_sad" "princess_angry"
-    "keeper" "keeper_happy" "keeper_sad" "keeper_angry"
-    "palang" "palang_happy" "palang_sad" "palang_angry"
-    "jekkak" "jekkak_happy" "jekkak_sad" "jekkak_angry"
-    "golem" "golem_happy" "golem_sad" "golem_angry"
-    "cloud" "cloud_happy" "cloud_sad" "cloud_angry"
-    "ari" "ari_happy" "ari_sad" "ari_angry"
+/// 머그샷. 앞의 백 장은 사람마다 원소 다섯(없음, 흙, 바람, 불, 물)에 표정 열(`Mood`와 아픔)이고,
+/// 동물 둘은 저마다 보통 얼굴과 아픈 얼굴, 그 뒤로는 사람마다 `Mood`의 차례다.
+const FACES: [&[&[u8]]; 20] = faces!(
+    "one" "one_earth" "one_wind" "one_fire" "one_water"
+    "two" "two_earth" "two_wind" "two_fire" "two_water";
+    "cat" "bird";
+    "shadow" "princess" "keeper" "palang" "jekkak" "golem" "cloud" "ari"
 );
+
+pub fn pictures() -> Vec<&'static [u8]> {
+    FACES.concat()
+}
+
+const MOODS: usize = Mood::Eased as usize + 1;
 /// 크게 다친 얼굴. `Mood` 다음 번호다.
-const HURT: usize = 4;
-pub const CAT: usize = 50;
-const SHADOW: usize = 52;
-const PRINCESS: usize = 56;
-const KEEPER: usize = 60;
-const PALANG: usize = 64;
-const JEKKAK: usize = 68;
-const GOLEM: usize = 72;
-const CLOUD: usize = 76;
+const HURT: usize = MOODS;
+pub const CAT: usize = 10 * (HURT + 1);
+const SHADOW: usize = CAT + 4;
+const PRINCESS: usize = SHADOW + MOODS;
+const KEEPER: usize = PRINCESS + MOODS;
+const PALANG: usize = KEEPER + MOODS;
+const JEKKAK: usize = PALANG + MOODS;
+const GOLEM: usize = JEKKAK + MOODS;
+const CLOUD: usize = GOLEM + MOODS;
 /// 수정 왕관과 톱니바퀴 달린 보라 망토를 걸친 공주. 눈의 자리는 `PRINCESS`와 같다.
-const ARI: usize = 80;
+const ARI: usize = CLOUD + MOODS;
+
+/// 감정 색상환. 대화할 때 머그샷 뒤에 깔리는 색이고, 차분하면 그 사람의 색이다.
+fn tint(mood: Mood, own: u32) -> u32 {
+    match mood {
+        Mood::Calm => own,
+        Mood::Happy => 0xff9a3c,
+        Mood::Sad => 0x4a7ce0,
+        Mood::Angry => 0xd8342c,
+        Mood::Shy => 0xf07aa8,
+        Mood::Sly => 0xe8c43c,
+        Mood::Mad => 0x55a83c,
+        Mood::Lost => 0x9a60d8,
+        Mood::Eased => 0x3cbcae,
+    }
+}
 
 // shortcut: 저장 폴더는 예전 이름 `wind-castle` 그대로다, 바꾸면 예전 기록을 옮겨야 한다
 pub const TITLE: &str = "구름 위의 성";
@@ -112,23 +123,23 @@ pub(crate) fn prompts(ui: &mut Ui, all: &[(&str, &str)], at: Vec2, size: f32, wi
 
 /// 원소의 옷을 입은 얼굴과 그 원소의 색. `mood`는 `Mood`의 번호이거나 `HURT`다.
 fn face(element: Option<Element>, i: usize, mood: usize) -> (usize, u32) {
-    (i * 25 + element.map_or(0, |e| e as usize + 1) * 5 + mood, forms::color(element))
+    ((i * 5 + element.map_or(0, |e| e as usize + 1)) * (HURT + 1) + mood, forms::color(element))
 }
 
 /// 그림에서 두 눈의 자리와, 눈을 감을 때 끌어내리는 눈 위의 높이(두 눈 사이가 1). 사람마다 모든 표정이 같은 자리에 있다.
 /// 높이가 모자라면 속눈썹이, 넘치면 눈썹이나 앞머리가 눈꺼풀에 번진다.
 fn eyes(picture: usize) -> ([f32; 4], f32) {
     match picture {
-        ..25 => ([0.453, 0.505, 0.626, 0.543], 0.23),
-        25..CAT => ([0.405, 0.5, 0.625, 0.552], 0.23),
+        ..50 => ([0.453, 0.505, 0.626, 0.543], 0.23),
+        50..CAT => ([0.405, 0.5, 0.625, 0.552], 0.23),
         SHADOW..PRINCESS => ([0.388, 0.545, 0.556, 0.547], 0.31),
         PRINCESS..KEEPER | ARI.. => ([0.416, 0.533, 0.646, 0.578], 0.208),
-        KEEPER..PALANG => ([0.376, 0.311, 0.617, 0.298], 0.23),
+        KEEPER..PALANG => ([0.298, 0.450, 0.479, 0.454], 0.23),
         PALANG..JEKKAK => ([0.433, 0.6, 0.642, 0.603], 0.45),
         JEKKAK..GOLEM => ([0.388, 0.505, 0.56, 0.505], 0.2),
         // 외눈이라 두 번째 눈은 빈 눈구멍의 끝에 둔다.
         GOLEM..CLOUD => ([0.49, 0.645, 0.385, 0.645], 0.6),
-        _ => ([0.361, 0.542, 0.674, 0.545], 0.31),
+        _ => ([0.384, 0.544, 0.559, 0.546], 0.31),
     }
 }
 
@@ -150,14 +161,15 @@ fn change(time: f32) -> Option<Change> {
 }
 
 /// 금테에 넣은 머그샷과 뒤에 까는 색. `at`과 `size`는 그림의 자리이고 틀은 그 바깥에 두른다.
-/// `turn`은 바뀌기 전의 그림과 바뀌는 모습이다.
-fn portrait(ui: &mut Ui, (picture, back): (usize, u32), turn: Option<(usize, Change)>, at: Vec2, size: f32, unit: f32) {
+/// `turn`은 바뀌기 전의 그림과 색, 바뀌는 모습이다.
+fn portrait(ui: &mut Ui, (picture, back): (usize, u32), turn: Option<((usize, u32), Change)>, at: Vec2, size: f32, unit: f32) {
     let edge = 6.0 * unit;
-    let shade = |light: f32| (rgba(back, 1.0) * light).with_w(1.0);
+    let color = turn.as_ref().map_or(rgba(back, 1.0), |((_, from), c)| rgba(*from, 1.0).lerp(rgba(back, 1.0), c.parts[0]));
+    let shade = |light: f32| (color * light).with_w(1.0);
     ui.rect(at, Vec2::splat(size), shade(0.13), 0.0);
-    ui.rect(at + size * 0.04, Vec2::splat(size * 0.92), shade(0.34), size);
+    ui.rect(at + size * 0.04, Vec2::splat(size * 0.92), shade(0.5), size);
     match turn {
-        Some((from, change)) => ui.face([from, picture], at, Vec2::splat(size), eyes(picture), change),
+        Some(((from, _), change)) => ui.face([from, picture], at, Vec2::splat(size), eyes(picture), change),
         None => ui.picture(picture, at, Vec2::splat(size), 0.0, Vec4::ONE),
     }
     ui.frame(Style::Slot, at.round() - edge, Vec2::splat(size.round() + edge * 2.0), unit, Vec4::ONE);
@@ -467,9 +479,10 @@ fn status(ui: &mut Ui, world: &World, i: usize, worn: Option<Element>, beast: bo
     let element = world.element(i);
     ui.frame(Style::Haze, place(-50.0, -30.0, 440.0), Vec2::new(440.0, if element.is_some() { 212.0 } else { 160.0 }) * k, k, Vec4::ONE);
     let part = hero.hp / hero.max_hp();
-    let (picture, back) = face(worn, i, if part <= 0.25 { HURT } else { Mood::Calm as usize });
+    let hurt = part <= 0.25;
+    let (picture, back) = face(worn, i, if hurt { HURT } else { Mood::Calm as usize });
     // 동물 그림에는 원소의 옷이 없으므로 옷을 입었으면 얼굴을 그대로 둔다.
-    portrait(ui, (if beast && worn.is_none() { CAT + i } else { picture }, back), None, face_at, 76.0 * k, k);
+    portrait(ui, (if beast && worn.is_none() { CAT + i * 2 + usize::from(hurt) } else { picture }, back), None, face_at, 76.0 * k, k);
 
     outlined(ui, &format!("{}P", i + 1), left + Vec2::new(2.0, 13.0) * k, 20.0 * k, rgba(COLORS[i], 1.0), Align::Left);
     outlined(ui, &format!("Lv {}", world.party.level), left + Vec2::new(36.0, 15.0) * k, 17.0 * k, rgba(CREAM, 1.0), Align::Left);
@@ -843,9 +856,12 @@ fn person(world: &World, worn: [Option<Element>; 2], who: Speaker, mood: usize) 
 fn talk(ui: &mut Ui, world: &World, worn: [Option<Element>; 2], devices: [Option<Device>; 2], pad: &Binds, k: f32) {
     let Some(talk) = world.talk.as_ref().filter(|t| t.wait == 0) else { return };
     let line = talk.line();
-    let (name, picture) = person(world, worn, line.who, line.mood as usize);
-    let (_, (from, _)) = person(world, worn, line.who, talk.before() as usize);
-    let turn = change(talk.age as f32 * DT).filter(|_| from != picture.0).map(|c| (from, c));
+    let look = |mood: Mood| {
+        let (name, (picture, own)) = person(world, worn, line.who, mood as usize);
+        (name, (picture, tint(mood, own)))
+    };
+    let ((name, picture), (_, from)) = (look(line.mood), look(talk.before()));
+    let turn = change(talk.age as f32 * DT).filter(|_| from.0 != picture.0).map(|c| (from, c));
     let size = Vec2::new(1060.0, 206.0) * k;
     let at = Vec2::new((ui.size.x - size.x) / 2.0, ui.size.y - size.y - 20.0 * k);
     ui.frame(Style::Slab, at, size, 1.4 * k, Vec4::ONE);
@@ -1046,8 +1062,8 @@ mod tests {
                 (0..=HURT).for_each(|mood| assert!(seen.insert(face(WEAPONS[weapon].bubble.element, i, mood).0)));
             }
         }
-        assert_eq!((seen.len(), seen.iter().max()), (CAT, Some(&(CAT - 1))));
-        for png in PICTURES {
+        assert_eq!((seen.len(), seen.iter().max(), pictures().len()), (CAT, Some(&(CAT - 1)), ARI + MOODS));
+        for png in pictures() {
             assert_eq!(image::load_from_memory(png).unwrap().into_rgba8().dimensions(), (384, 384));
         }
     }

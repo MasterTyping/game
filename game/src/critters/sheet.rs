@@ -10,7 +10,7 @@ use sim::camera::Pose;
 use sim::castle::{PLACES, Place};
 
 use super::{ALL, Actor, Fact, Species, State};
-use crate::hud::PICTURES;
+use crate::hud::pictures;
 use crate::models::{hex, instance, theme};
 use crate::puppet::Stage;
 use crate::render::{Frame, Renderer, SKY};
@@ -62,7 +62,7 @@ pub fn shoot(what: &str, ticks: &str) {
     } else {
         STATES.map(|state| steps(four[0], state)).into()
     };
-    let renderer = Renderer::new(None, CELL, CELL, &PICTURES, Graphics::default());
+    let renderer = Renderer::new(None, CELL, CELL, &pictures(), Graphics::default());
     for late in ticks.split(',').map(|t| t.parse::<u32>().expect("--shot에는 틱 번호를 적어 주세요")) {
         let mut sheet = RgbaImage::new(CELL * rows[0].len() as u32, CELL * rows.len() as u32);
         for (y, row) in rows.iter().enumerate() {

@@ -7,7 +7,7 @@ use sim::boss::Boss;
 use sim::heart::{act, wind_up};
 use sim::rpg::Element;
 
-use crate::models::{DARK, Rig, WHITE, glare, hex, instance};
+use crate::models::{Rig, glare, hex, instance};
 use crate::puppet::{Hands, Look, Moves, Stage, Sway, Track, Track::*, hit, k, pop};
 use crate::render::{BUBBLE, GLOW, Instance, PLAIN, SPRITE, VOLUME};
 use crate::shapes::Shape::*;
@@ -93,10 +93,10 @@ pub const CLOUD_SWAYS: &[Sway] = &[
     Sway { bone: "PuffR", tip: [0.7, 0.1, 0.1], stiff: 150.0, damp: 6.0, most: 13.0 },
     Sway { bone: "PuffL", tip: [-0.7, 0.1, 0.1], stiff: 138.0, damp: 6.0, most: 13.0 },
     Sway { bone: "Top", tip: [0.0, 0.8, 0.0], stiff: 170.0, damp: 7.0, most: 11.0 },
-    Sway { bone: "Curl", tip: [0.0, 0.4, -0.2], stiff: 200.0, damp: 7.0, most: 14.0 },
-    Sway { bone: "Stem", tip: [0.0, 0.5, 0.0], stiff: 110.0, damp: 4.5, most: 42.0 },
-    Sway { bone: "SproutR", tip: [0.5, 0.2, 0.0], stiff: 90.0, damp: 4.0, most: 45.0 },
-    Sway { bone: "SproutL", tip: [-0.5, 0.2, 0.0], stiff: 80.0, damp: 4.0, most: 45.0 },
+    Sway { bone: "Curl", tip: [0.0, 0.3, 0.7], stiff: 90.0, damp: 5.0, most: 26.0 },
+    Sway { bone: "Stem", tip: [0.0, 0.5, 0.0], stiff: 260.0, damp: 9.0, most: 5.0 },
+    Sway { bone: "SproutR", tip: [0.4, 1.0, 0.0], stiff: 280.0, damp: 9.0, most: 4.0 },
+    Sway { bone: "SproutL", tip: [-0.4, 1.0, 0.0], stiff: 270.0, damp: 9.0, most: 4.0 },
     Sway { bone: "Scarf1", tip: [0.12, -0.35, -0.2], stiff: 65.0, damp: 6.0, most: 55.0 },
     Sway { bone: "Scarf2", tip: [-0.05, -0.42, 0.0], stiff: 48.0, damp: 5.0, most: 60.0 },
 ];
@@ -1269,60 +1269,59 @@ fn hood(s: &mut Stage, look: &Look, t: f32, lit: bool) {
 pub fn draw_cloud(s: &mut Stage, b: &Boss, look: &Look, time: f32) {
     let at = look.model.w_axis.truncate();
     let lit = b.flash > 21;
-    let solid = if lit { GLOW } else { PLAIN };
-    let c = |color: u32| if lit { 0xffffff } else { color };
     let [shut, brow, mouth, tears, glad, gloom] = look.dials;
     look.body(s, &[Cloud], lit, Vec3::ONE.lerp(Vec3::new(0.3, 0.3, 0.46), gloom.clamp(0.0, 1.0)));
     let happy = glad > 0.5;
     let open = 1.0 - if time % 3.9 < 0.1 { 0.85 } else { shut.clamp(0.0, 1.0) * 0.85 };
+    // 머리와 자락을 감싼 진짜 먹구름. 두건이 날아가야 피어난다. 얼굴 앞은 비운다.
+    let thick = if b.act % 10 == act::CHANGE { ramp(b.ticks as f32, 48.0, 76.0) } else { 1.0 };
+    let turn = look.model.to_scale_rotation_translation().1;
+    let spark = (time * 1.7).sin().max(0.0).powi(3) * if happy { 0.0 } else { 0.10 };
+    for (n, (at, size)) in [(look.spot("Head", Vec3::new(0.0, 0.52, 0.92)), Vec3::new(4.3, 3.7, 2.9)), (look.spot("Hips", Vec3::new(0.0, -1.68, 0.08)), Vec3::new(2.3, 1.2, 2.2))].into_iter().enumerate() {
+        fx::bulk(s.out, (Bulk::Cloud, Style::Tint(hex(0x1d1a30))), at, turn, size, thick, (90 + n as u32 * 60, spark));
+    }
     look.on(s, "Head", |rig| {
-        rig.material = solid;
-        for side in [-0.42f32, 0.42] {
+        // 어둠뿐인 얼굴에 눈과 입만 창백하게 탄다.
+        rig.material = GLOW;
+        let pale = hex(if happy { 0xffd9a0 } else { 0xb9d4ff });
+        for side in [-0.31f32, 0.31] {
             if happy && shut > 0.5 {
-                // 활처럼 접힌 웃는 눈.
+                // 활처럼 접힌 웃는 눈
                 for i in -6..=6 {
                     let x = i as f32 / 6.0;
                     let lean = Quat::from_rotation_z(-x * 0.9);
-                    rig.turned(Ball, Vec3::new(side + x * 0.19, 0.24 - x * x * 0.17, -1.03), lean, Vec3::new(0.14, 0.1, 0.12), hex(DARK));
+                    rig.turned(Ball, Vec3::new(side + x * 0.15, 0.16 - x * x * 0.12, -0.62), lean, Vec3::new(0.10, 0.05, 0.05), pale);
                 }
-            } else {
-                rig.part(Ball, [side, 0.12, -1.0], [0.4, 0.55 * open, 0.2], DARK);
-                if open > 0.5 {
-                    rig.part(Ball, [side - 0.07, 0.25, -1.1], [0.15, 0.18, 0.08], WHITE);
-                    rig.part(Ball, [side + 0.08, 0.0, -1.1], [0.08; 3], WHITE);
-                }
+                continue;
             }
-            // 슬프면 바깥이 처지고, 화나면 안쪽이 처진다. 웃으면 높이 들린다.
-            let tilt = Quat::from_rotation_z(side.signum() * if happy { -0.3 } else { brow * 0.5 });
-            let high = if happy { 0.6 } else { 0.56 - brow.max(0.0) * 0.08 };
-            rig.turned(Box, Vec3::new(side, high, -0.98), tilt, Vec3::new(if happy { 0.28 } else { 0.38 }, 0.08, 0.08), hex(c(0x8a7fc0)));
-            rig.part(Ball, [side * 1.75, -0.18, -0.86], [0.34, 0.2, 0.14], c(0xff9fc0));
+            // 슬프면 바깥이 처지고, 화나면 안쪽이 처진다.
+            let tilt = Quat::from_rotation_z(side.signum() * if happy { 0.1 } else { brow * 0.45 + 0.10 });
+            rig.turned(Ball, Vec3::new(side, 0.07, -0.58), tilt, Vec3::new(0.40, 0.19 * open, 0.06), pale * 0.30);
+            rig.turned(Ball, Vec3::new(side, 0.07, -0.60), tilt, Vec3::new(0.31, 0.105 * open, 0.06), pale * 1.25);
         }
+        // 찢어진 틈 같은 입. 벌릴수록 속이 밝다.
         let wide = mouth.clamp(0.0, 1.5);
-        if happy {
-            // 끝이 올라간 큰 입. 가운데로 갈수록 두툼하다.
-            for i in -8..=8 {
-                let x = i as f32 / 8.0;
-                let deep = 0.07 + (0.17 + wide * 0.2) * (1.0 - x * x).sqrt();
-                rig.part(Ball, [x * 0.3, -0.24 + x * x * 0.06 - deep * 0.5, -1.05 + x * x * 0.03], [0.1, deep, 0.12], c(0xb0457a));
-            }
-            rig.part(Ball, [0.0, -0.36 - wide * 0.16, -1.09], [0.28, 0.1 + wide * 0.06, 0.07], c(0xf286ac));
-        } else {
-            rig.part(Ball, [0.0, -0.36 - wide * 0.05, -1.04], [0.26 + wide * 0.2, 0.1 + wide * 0.26, 0.14], c(0xb0457a));
-            if wide > 0.7 {
-                rig.part(Ball, [0.0, -0.42 - wide * 0.1, -1.09], [0.2 + wide * 0.08, wide * 0.12, 0.08], c(0xf286ac));
-            }
+        let bend = if happy { 0.09 } else { -0.05 - 0.03 * brow.abs() };
+        for i in -12..=12 {
+            let x = i as f32 / 12.0;
+            let deep = 0.018 + (0.012 + 0.15 * wide) * (1.0 - x * x).sqrt();
+            rig.part(Ball, [x * (0.20 + 0.06 * wide), -0.27 + x * x * bend - deep * 0.4, -0.60], [0.045, deep, 0.05], 0x5a68b8);
         }
         if !happy && tears > 0.02 {
-            // 눈물은 볼을 타고 떨어지고, 엉엉 울면 양옆으로 튄다.
-            for side in [-0.42f32, 0.42] {
+            // 빛나는 눈물은 볼을 타고 떨어지고, 엉엉 울면 양옆으로 튄다.
+            for side in [-0.31f32, 0.31] {
                 for i in 0..1 + (tears * 3.0) as i32 {
                     let fall = (time * 1.6 + i as f32 * 0.25 + side).fract();
-                    rig.part(Ball, [side * (1.1 + fall * tears * 1.6), -0.15 - fall * 1.1, -1.12], [0.17, 0.26, 0.17], 0x6fd0f0);
+                    rig.part(Ball, [side * (1.1 + fall * tears * 1.6), -0.08 - fall * 1.1, -0.72 - fall * 0.35], [0.075, 0.075 + 0.12 * fall, 0.075], 0x8fc4ff);
                 }
             }
         }
     });
+    for side in [-0.31f32, 0.31] {
+        // 눈빛이 연기에 번진다.
+        let glare = if happy { 0xffb060 } else { 0x7fa8ff };
+        fx::sprite(s.out, look.spot("Head", Vec3::new(side, 0.07, -0.72)), 0.8, (hex(glare), 0.30 * open), (0, 0.0, 0.0));
+    }
     if gloom > 0.05 {
         // 배와 옆구리에서 번개가 새어 나와 밑의 구름으로 스민다. 얼굴은 가리지 않는다. 밝기가 뛰면 멀미가 나서 굵기만 바뀐다.
         let flash = (1.0 - (b.ticks % (26 - 4 * b.level)) as f32 / 8.0).max(0.0) * gloom;
