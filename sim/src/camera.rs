@@ -819,7 +819,7 @@ impl World {
 
     /// 놀이를 멈추지 않고 `ticks`동안 `view`를 비춘다. 싸우거나 떠 있거나 적이 가까워 눈을 떼면 안 될 때와 흔들림이 적은 설정에서는 비추지 않고 `false`다.
     pub(crate) fn moment(&mut self, view: View, ticks: u32) -> bool {
-        let safe = |p: &Player| (p.ground.is_some() || p.ride.is_some()) && !self.level.enemies.iter().any(|e| e.alive && e.pos.distance(p.pos) < DANGER);
+        let safe = |p: &Player| (p.ground.is_some() || p.ride.is_some() || p.stream.is_some() || p.adrift > 0) && !self.level.enemies.iter().any(|e| e.alive && e.pos.distance(p.pos) < DANGER);
         let free = !self.calm && self.reveal.is_none() && self.level.floor.as_ref().is_some_and(|f| f.fighting().is_none());
         let free = free && self.players.iter().flatten().filter(|p| p.active()).all(safe);
         if free {

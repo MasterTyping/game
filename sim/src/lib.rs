@@ -9,6 +9,7 @@ pub mod chat;
 pub mod cinema;
 pub mod clock;
 pub mod crystal;
+pub mod current;
 pub mod garden;
 pub mod heart;
 pub mod throne;
@@ -283,6 +284,9 @@ pub struct Player {
     camp: Option<usize>,
     /// 밟고 선 공이 구르는 속도.
     pub ride: Option<Vec3>,
+    /// 실려 가는 바람길과, 내린 뒤 다시 실리지 않는 남은 틱.
+    pub stream: Option<current::Ride>,
+    pub(crate) adrift: u32,
     /// 밀고 있는 공의 가운데까지. 공이 막혀 움직이지 않아도 버티고 있으면 있다.
     pub push: Option<Vec3>,
     /// 공을 굴리려고 발을 구른 뒤 남은 틱. 동작에만 쓴다.
@@ -353,6 +357,8 @@ impl Player {
             refused: 0,
             camp: None,
             ride: None,
+            stream: None,
+            adrift: 0,
             push: None,
             stomp: 0,
             wish: Vec3::ZERO,
@@ -394,7 +400,7 @@ impl Player {
     }
 
     fn let_go(&mut self) {
-        (self.wall, self.sliding, self.kick, self.ride) = (None, None, 0, None);
+        (self.wall, self.sliding, self.kick, self.ride, self.stream) = (None, None, 0, None, None);
     }
 
     fn enter_bubble(&mut self) {
@@ -1230,6 +1236,7 @@ impl World {
         let timed = |s: &&mut Switch| s.kind.struck() && s.hold.is_some() && s.on_until < self.tick;
         self.level.switches.iter_mut().filter(timed).for_each(|s| s.on_until = 0);
         self.step_orbs();
+        self.step_currents();
         let mut fresh: Vec<usize> = self.level.gates.iter().filter(|g| g.latch && g.t == 0.0 && self.level.group_on(g.group, self.tick)).map(|g| g.group).collect();
         // 발판을 밟는 동안만 열리는 방 문은 밟을 때마다 비추지 않는다.
         let ways: Vec<bool> = self.level.floor.iter().flat_map(|f| &f.passages).map(|d| d.group.is_some_and(|g| self.level.group_on(g, u32::MAX))).collect();
@@ -1457,7 +1464,9 @@ impl World {
         // 상자를 든 손으로는 벽을 차거나 쏠 수 없다.
         let carrying = p.special == Special::Strength && self.level.crates.iter().any(|c| c.held);
         control.special &= if p.special == Special::Strength { pounds } else { beast };
-        let landed = p.step(control, wish, &self.level, kicks && !carrying);
+        let riding = self.step_ride(i, control, wish);
+        let Some(p) = &mut self.players[i] else { return };
+        let landed = !riding && p.step(control, wish, &self.level, kicks && !carrying);
         if p.dash > 0 {
             let reach = RADIUS + 0.4;
             for b in &mut self.level.blocks {
@@ -1496,7 +1505,7 @@ impl World {
             n.group.is_none_or(|g| self.level.group_on(g, self.tick)) && n.crossed(pos, feet) && (0.0..NET_REACH).contains(&(p.stood - n.top)) && self.level.ground_below(pos.with_y(n.top)).is_none_or(|g| g.dist > NET_DROP)
         };
         // 회오리에 뛰어내리는 사람은 회오리가 받는다.
-        let whirled = self.level.floor.as_ref().is_some_and(|f| f.spells.whirls(pos));
+        let whirled = riding || self.level.floor.as_ref().is_some_and(|f| f.spells.whirls(pos));
         if !p.gliding && p.hook.is_none() && !whirled && self.level.floor.iter().flat_map(|f| &f.nets).any(caught) {
             p.catch(solo);
             return;
@@ -1988,7 +1997,7 @@ impl World {
             s.on_until = s.hold.map_or(u32::MAX, |hold| self.tick + hold);
             s.fill = 0;
             // 때맞춰 다 울린 종은 다시 꺼지지 않는다.
-            if self.level.group_on(group, self.tick) {
+            if self.level.group_on(group, self.tick) && !self.level.floor.as_ref().is_some_and(|f| f.steers(group)) {
                 let bells = |s: &&mut Switch| s.group == group && s.kind.struck();
                 self.level.switches.iter_mut().filter(bells).for_each(|s| s.on_until = u32::MAX);
             }

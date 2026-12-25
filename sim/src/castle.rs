@@ -130,6 +130,8 @@ pub struct Floor {
     /// 놓여 있는 무기와 자리.
     pub finds: Vec<(Vec3, usize)>,
     pub winds: Vec<Wind>,
+    /// 사람을 태우고 흐르는 바람길.
+    pub currents: Vec<crate::current::Current>,
     pub movers: Vec<Mover>,
     pub blades: Vec<Blade>,
     pub drops: Vec<Drop>,
@@ -647,6 +649,7 @@ impl Level {
             wares: vec![],
             finds: vec![],
             winds: vec![],
+            currents: vec![],
             movers: vec![],
             blades: vec![],
             whale: None,
