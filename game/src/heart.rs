@@ -117,13 +117,17 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     for (at, size, turn) in ROSES {
         rose(out, at, size, Quat::from_rotation_y(turn));
     }
+    for (x, [north, south], [low, high], turn) in PATCHES {
+        let at = Vec3::new(x, low.midpoint(high), north.midpoint(south));
+        out.push(instance(HallSheet, at, Quat::from_rotation_y(turn), Vec3::new(south - north, high - low, 1.0), hex(THEME.wall.1).extend(1.0), STONE));
+    }
     court(out);
     hall(out);
     ring(out);
     invert(out);
     memory(out);
     // 탑의 바닥에 내려선 자리와 나가는 문을 밝힌다.
-    for [x, y, z] in [[2.6, 0.0, -7.4], [9.4, 0.0, -7.4], [11.2, 0.0, -14.8], [1.0, TOP, 25.0], [11.0, TOP, 25.0]] {
+    for [x, y, z] in [[2.6, 0.0, -7.4], [9.4, 0.0, -7.4], [1.0, TOP, 25.0], [11.0, TOP, 25.0]] {
         candle(out, Vec3::new(EYE + x, y, z));
     }
     way(out);
@@ -182,6 +186,13 @@ fn rose(out: &mut Vec<Instance>, at: Vec3, size: f32, turn: Quat) {
     out.push(instance(RoseGlass, at, turn, scale, hex(0xc4b4ff).extend(1.0), GLOW));
 }
 
+/// 끝벽이 방의 옆벽보다 좁은 자리를 막는 판: x, z의 범위, 높이의 범위, 보는 쪽. 껍데기는 끝벽 위로만 판을 세워 그 옆 아래가 빈다.
+const PATCHES: [(f32, [f32; 2], [f32; 2], f32); 3] = [
+    (COURT + 112.02, [-16.05, -8.0], [-27.0, 10.0], -FRAC_PI_2),
+    (INVERT - 0.02, [6.0, 21.05], [-27.0, 22.8], FRAC_PI_2),
+    (WAY + 430.02, [-16.05, -8.0], [-27.0, 10.0], -FRAC_PI_2),
+];
+
 /// 두건을 쓴 석상. 부딪히지 않으므로 발이 닿지 않는 모서리에만 세운다.
 fn statue(out: &mut Vec<Instance>, foot: Vec3, turn: f32) {
     out.push(instance(HoodedStatue, foot, Quat::from_rotation_y(turn), Vec3::splat(1.3), hex(THEME.trim).extend(1.0), BRICK));
@@ -207,6 +218,10 @@ fn court(out: &mut Vec<Instance>) {
         relics::lamp(out, Vec3::new(COURT + x, 11.3, -1.8), Quat::IDENTITY, 1.2);
     }
     statue(out, Vec3::new(COURT + 103.0, 0.0, 6.8), PI);
+    // 뜰에서 바라보는 동쪽 벽의 높은 창. 장미창의 양옆이다.
+    for z in [-12.5, 13.5, 20.0, 26.5] {
+        gothic::window(out, Vec3::new(COURT + 112.95, 15.0, z), Quat::from_rotation_y(-FRAC_PI_2), [2.8, 9.0], VEIL, Some(hex(gothic::style(Place::Heart).panes[0])));
+    }
 }
 
 /// 종 곁의 촛대. 어두운 팔의 끝이 멀리서도 보인다.
@@ -216,8 +231,11 @@ fn hall(out: &mut Vec<Instance>) {
     }
 }
 
-/// 구멍을 내려다보는 네 석상과 그 곁의 촛대.
+/// 구멍을 내려다보는 네 석상과 그 곁의 촛대. 들어온 문의 양옆에도 하나씩 세운다.
 fn ring(out: &mut Vec<Instance>) {
+    for x in [28.0, 40.0] {
+        candle(out, Vec3::new(RING + x, 0.0, 23.4));
+    }
     for (x, z) in [(11.0, -20.3), (57.0, -20.3), (11.0, 20.3), (57.0, 20.3)] {
         statue(out, Vec3::new(RING + x, 0.0, z), (34.0 - x as f32).atan2(-z));
         candle(out, Vec3::new(RING + x, 0.0, z * 1.13));
@@ -277,8 +295,6 @@ fn vault(out: &mut Vec<Instance>) {
         }
         from = to;
     }
-    // 서쪽 끝에서 남쪽으로 물러난 벽의 밑은 껍데기가 비워 둔다.
-    out.push(instance(HallSheet, Vec3::new(INVERT, 7.4, 13.52), Quat::from_rotation_y(FRAC_PI_2), Vec3::new(15.05, 30.8, 1.0), hex(THEME.wall.1).extend(1.0), STONE));
 }
 
 /// 정원, 태엽 탑, 온실의 기억. 저마다 그 층의 소품이 유리빛으로 남았다.
@@ -300,6 +316,9 @@ fn memory(out: &mut Vec<Instance>) {
         models::prop(out, CrystalCluster, Vec3::new(OLD + x, 0.0, -6.4), Quat::from_rotation_y(grain * TAU), 1.3 + grain * 0.7);
     }
     lanes(out);
+    for x in [47.0, 66.5] {
+        candle(out, Vec3::new(MEMORY + x, 0.0, 5.8));
+    }
     // 두 탑의 돌띠와 불 켜진 창
     for (x, top) in [(80.0, 7.0), (94.0, 12.0)] {
         ledge(out, Vec3::new(OLD + x, top, -5.5), Quat::IDENTITY, [2.0, 2.5], 0..2);

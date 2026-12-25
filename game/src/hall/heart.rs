@@ -9,11 +9,11 @@ pub const HALLS: [Hall; 9] = [
     // 북쪽 곁복도의 바닥이 꺼졌다. 동쪽 끝의 창은 `heart::ROSES`가 낸다.
     Hall { sections: &[section(0.0, END, 28.0, 37.0, 4, Kind::Broken)], out: [0.0, 0.0, 7.0, 4.0], glass: [1.0, 0.0, 1.0, 0.35], ..TORN },
     // 가운데 천장이 무너져 달빛이 네거리에 떨어진다. 빛이 비스듬해 구멍은 네거리보다 동남쪽이다.
-    Hall { sections: &[section(0.0, 60.0, 20.0, 29.0, 6, Kind::Broken), section(60.0, 94.0, 20.0, 29.0, 6, Kind::Open), section(94.0, END, 20.0, 29.0, 6, Kind::Broken)], step: 9.5, moon: Moon::Oculus { at: Vec2::new(77.2, 15.6), radius: 13.0 }, lights: 40.0, glass: [0.0, 0.0, 1.0, 0.35], ..TORN },
+    Hall { sections: &[section(0.0, 60.0, 20.0, 29.0, 6, Kind::Broken), section(60.0, 94.0, 20.0, 29.0, 6, Kind::Open), section(94.0, END, 20.0, 29.0, 6, Kind::Broken)], step: 9.5, moon: Moon::Oculus { at: Vec2::new(77.2, 15.6), radius: 9.0 }, lights: 40.0, glass: [0.0, 0.0, 1.0, 0.35], ..TORN },
     Hall { sections: &[section(0.0, END, 58.0, 66.0, 1, Kind::Broken)], ..TORN },
     // 구르는 방은 z ±19.5까지라 벽이 그 밖에 선다.
     Hall { sections: &[section(0.0, END, 34.0, 44.0, 2, Kind::Broken)], out: [0.0, 0.0, 14.0, 14.0], lights: 0.0, ..TORN },
-    Hall { sections: &[section(0.0, 38.0, 20.0, 30.0, 6, Kind::Broken), section(38.0, 58.0, 20.0, 30.0, 6, Kind::Open), section(58.0, END, 20.0, 30.0, 6, Kind::Broken)], step: 10.0, out: [3.0, 3.0, 10.0, 10.0], moon: Moon::Oculus { at: Vec2::new(49.75, -7.9), radius: 14.0 }, ..TORN },
+    Hall { sections: &[section(0.0, 38.0, 20.0, 30.0, 6, Kind::Broken), section(38.0, 58.0, 20.0, 30.0, 6, Kind::Open), section(58.0, END, 20.0, 30.0, 6, Kind::Broken)], step: 10.0, out: [3.0, 3.0, 10.0, 10.0], moon: Moon::Oculus { at: Vec2::new(49.75, -7.9), radius: 10.0 }, ..TORN },
     Hall { sections: &[section(0.0, 70.0, 22.0, 31.0, 3, Kind::Broken), section(70.0, END, 31.0, 41.0, 3, Kind::Broken)], out: [0.0, 0.0, 0.0, 9.5], glass: [1.0, 0.0, 1.0, 0.35], ..TORN },
     // 네모난 길을 두른 둥근 탑. 달빛이 가운데로 비스듬히 내려가 나가는 문에 닿는다.
     Hall { plan: Plan::Round { center: Vec3::new(26.0, 0.0, 0.0), radius: 41.0, sides: 12 }, sections: &[section(0.0, END, 62.0, 72.0, 1, Kind::Ribs)], moon: Moon::Oculus { at: Vec2::new(46.1, 20.55), radius: 14.0 }, lights: 0.0, ..TORN },

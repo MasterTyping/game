@@ -266,8 +266,8 @@ fn water(out: &mut Vec<Instance>, at: Vec3, time: f32) {
     for z in [-5.5, 0.0, 5.5] {
         rig.material = PLAIN;
         let foot = Vec3::new(half.x + 1.4, 1.0, z);
-        let lean = Quat::from_rotation_z(0.9);
-        rig.turned(GildedUrn, foot - lean * Vec3::Y * 1.8, lean, Vec3::splat(1.8), Vec3::ONE);
+        rig.turned(Cylinder, foot, Quat::from_rotation_z(0.9), Vec3::new(3.0, 3.6, 3.0), hex(0x7a6030));
+        rig.turned(Ring, foot + Quat::from_rotation_z(0.9) * Vec3::Y * 1.8, Quat::from_rotation_z(0.9), Vec3::new(3.6, 3.0, 3.6), hex(super::GOLD));
         rig.material = GLOW;
         rig.turned(Box, Vec3::new(half.x - 0.5, 0.7, z), Quat::from_rotation_z(0.75), Vec3::new(2.4, 0.3, 2.4), hex(BROOK));
         run(&mut rig);
@@ -312,7 +312,7 @@ fn quarter(out: &mut Vec<Instance>, center: Vec3, n: usize, time: f32) {
     let turn = Quat::from_rotation_y((n as f32 + 0.5) * FRAC_PI_2);
     // 몸은 부딪히는 기둥(반지름 1.1m, 높이 3.4m)만 하다. 구슬을 등지고 선다.
     rig.material = BRICK;
-    rig.turned(HoodedStatue, foot, turn * Quat::from_rotation_y(FRAC_PI_2), Vec3::splat(1.3), hex(THEME.trim));
+    rig.turned(HoodedStatue, foot, turn * Quat::from_rotation_y(FRAC_PI_2), Vec3::splat(1.3), hex(THEME.trim) * 1.8);
     rig.material = CRYSTAL;
     let bob = Vec3::Y * (5.2 + (time * 1.6 + n as f32).sin() * 0.2);
     rig.turned(Rock, foot + bob, Quat::from_rotation_y(time + n as f32), Vec3::new(0.9, 1.7, 0.9), hex(glow));

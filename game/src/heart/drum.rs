@@ -64,9 +64,9 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
             rig.part(Box, [x, -HALF - 0.5, 0.0], [LONG / 3.0, 1.0, HALF * 2.0 + 2.0], floors[n % 2]);
         }
         rig.material = PLAIN;
-        rig.part(Box, [LONG / 2.0, -HALF + 0.02, 0.0], [LONG * 0.86, 0.05, 5.0], rug);
+        rig.part(Box, [LONG / 2.0, -HALF + 0.02, 0.0], [LONG * 0.86, 0.05, 3.4], rug);
         for side in [-1.0, 1.0] {
-            rig.part(Box, [LONG / 2.0, -HALF + 0.03, side * 2.3], [LONG * 0.86, 0.06, 0.24], GOLD);
+            rig.part(Box, [LONG / 2.0, -HALF + 0.03, side * 1.6], [LONG * 0.86, 0.06, 0.24], GOLD);
             // 모서리의 금빛 기둥
             rig.part(Box, [LONG / 2.0, -HALF + 0.2, side * (HALF - 0.2)], [LONG, 0.4, 0.4], GOLD);
         }
