@@ -923,7 +923,9 @@ fn faces(i: &Instance, eye: Vec3) -> bool {
         let front = (eye - at).dot(i.model.z_axis.truncate().normalize_or_zero());
         // 연출의 눈이 벽에 붙으면 바로 곁의 기둥이 화면을 막는다. 판은 그대로 두어 벽에 구멍이 나지 않는다.
         let beside = i.shape != Shape::HallSheet as u32 && front < 1.6 && (eye - at).with_y(0.0).length() < 4.0;
-        !SHELL.contains(&i.shape) || front > 0.0 && !beside
+        // 벽에 건 장미창도 벽 뒤로 물러난 눈을 가리지 않게 앞에서만 보인다. 틀은 벽에서 0.6m쯤 나온다.
+        let rose = i.shape == Shape::Rose as u32 || i.shape == Shape::RoseGlass as u32;
+        (!rose || front > 1.0) && (!SHELL.contains(&i.shape) || front > 0.0 && !beside)
     }
 }
 
@@ -1441,6 +1443,8 @@ mod tests {
             assert!(!near(&i, ((Vec3::splat(-0.5), Vec3::splat(0.5)), false), Vec3::Y.extend(20.0), &gaps(Vec3::Y * 10.0, [Vec4::ZERO; 2])));
         }
         assert!(faces(&Instance { shape: Shape::Bookcase as u32, ..Instance::zeroed() }, Vec3::NEG_Z));
+        let rose = Instance { model: Mat4::IDENTITY, shape: Shape::Rose as u32, ..Instance::zeroed() };
+        assert_eq!([5.0, 0.5, -5.0].map(|z| faces(&rose, Vec3::Z * z)), [true, false, false]);
     }
 
     /// 뒷면을 버려도 되는 것은 속이 닫힌 도형뿐이다.
