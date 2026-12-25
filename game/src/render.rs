@@ -652,7 +652,7 @@ impl Renderer {
                     lists[list].push(n);
                 }
                 // 껍데기는 거꾸로 그린다. 벽의 판보다 그 앞의 창과 기둥이 먼저 서야 가려진 곳을 두 번 칠하지 않는다.
-                let shell = lists[1].partition_point(|&n| instances[n].shape < *SHELL.start());
+                let shell = lists[1].partition_point(|&n| instances[n].shape < Shape::HallSheet as u32);
                 lists[1][shell..].reverse();
                 lists.map(|list| gather(&mut seen, (instances, &self.hulls), list))
             })
