@@ -12,9 +12,10 @@ use wgpu::*;
 use winit::window::Window;
 
 use crate::door::{Doors, Veil};
+use crate::hall::{Lamp, Mood};
 use crate::post::{self, Glow, HDR, Post, SHADE};
 use crate::settings::{DETAILS, Graphics, SHADOWS};
-use crate::shapes::{self, Meshes, Shape, Vertex};
+use crate::shapes::{self, Meshes, ROOF, SHELL, Shape, Vertex};
 use crate::ui::{self, ATLAS_SIZE, Quad};
 
 // `Instance::material` 값. 셰이더와 같아야 한다.
@@ -27,6 +28,8 @@ pub const GRASS: u32 = 4;
 /// `GLOW`의 `Instance::form`: 흐르는 물과 색유리.
 pub const RUNNING: u32 = 1;
 pub const GLAZED: u32 = 2;
+/// `GLOW`의 `Instance::form`: 1보다 밝은 색이 번져 나오는 촛불.
+pub const BURNING: u32 = 3;
 /// `PLAIN`의 `Instance::form`: 초록 잎이 단풍으로 물든 나무.
 pub const BLOSSOM: u32 = 3;
 /// `PLAIN`의 `Instance::form`: 붓질 없이 맑게 칠한 정령의 몸.
@@ -45,6 +48,8 @@ pub const BOARD: u32 = 7;
 pub const WHOLE: u32 = 8;
 /// 발밑의 둥근 그늘.
 pub const SOFT: u32 = 9;
+/// `STONE`의 `Instance::form`: 그림자를 드리우지 않는 바깥벽. 달빛이 창으로 드는 자리는 셰이더의 `panes`가 정한다.
+pub const UNCAST: u32 = 10;
 /// 시작 화면의 성을 그린 판. `GLOW`와 함께 쓴다.
 pub const PLATE: u32 = 4;
 pub const CRYSTAL: u32 = 5;
@@ -83,8 +88,7 @@ pub const BLAZE: u32 = 23;
 /// 상자 안에 부피로 그리는 힘. `fx::Bulk`가 종류다.
 pub const VOLUME: u32 = 24;
 
-/// 해가 있는 방향과, 밤에 성을 비스듬히 비추는 빛의 방향.
-const SUN: Vec3 = Vec3::new(0.42, 0.80, 0.43);
+/// 시작 화면의 성을 비스듬히 비추는 빛의 방향.
 const NIGHT: Vec3 = Vec3::new(0.66, 0.58, 0.48);
 /// 그림자를 그리는 범위의 절반(m). 넓을수록 흐려진다.
 const SHADOW_REACH: f32 = 50.0;
@@ -107,6 +111,8 @@ const SPECK_PIXELS: f32 = 8.0;
 pub const MAX_BONES: usize = 2048;
 // shortcut: 넘치는 화면 요소는 그리지 않는다, 글자가 잘리면 버퍼를 늘린다
 const MAX_QUADS: usize = 8192;
+/// 화면마다 비추는 촛불의 수. 셰이더의 `Scene::lamps`는 이것의 두 배다.
+const LAMPS: usize = 16;
 /// 화면 요소로 쓰는 그림의 한 변(픽셀).
 const PICTURE_SIZE: u32 = 384;
 /// 풀, 절벽, 돌, 나무, 벽돌의 굴곡과 하늘의 구름. 셰이더의 텍스처 번호와 순서가 같아야 하고, 구름은 맨 끝이다.
@@ -155,6 +161,17 @@ struct Scene {
     rect: Vec4,
     /// 이 화면에서 가려지면 안 되는 사람. w가 0이면 없다.
     heroes: [Vec4; 2],
+    // `hall::Mood`. w는 차례로 홍예가 시작하는 높이, 하늘이 막힌 정도, 창의 종류, 안개의 짙기다.
+    low: Vec4,
+    high: Vec4,
+    key: Vec4,
+    mist: Vec4,
+    /// 어둠에 잠기는 높이, 바닥의 물기, 촛불의 수, 촛불이 흔들리는 폭.
+    misc: Vec4,
+    /// 벽의 창은 (벽의 자리, 첫 기둥, 칸의 길이, 반폭)과 (턱, 홍예가 시작하는 높이, 끝, 되풀이되는 간격이나 0). 둥근 구멍은 (x, z, 높이, 반지름).
+    panes: [Vec4; 2],
+    /// 자리와 닿는 거리, 빛깔과 흔들리는 때.
+    lamps: [[Vec4; 2]; LAMPS],
 }
 
 /// 왼쪽 위와 크기(픽셀).
@@ -193,6 +210,8 @@ pub struct Frame {
     pub time: f32,
     /// 방 바깥의 날씨.
     pub sky: Sky,
+    pub mood: Mood,
+    pub lamps: Vec<Lamp>,
 }
 
 /// 분할 화면 하나가 쓰는 것.
@@ -573,14 +592,14 @@ impl Renderer {
     }
 
     fn render(&self, screen: &TextureView, frame: &Frame) -> CommandEncoder {
-        let Frame { views, heroes, instances, bones, ui, veil, under, time, sky } = frame;
+        let Frame { views, heroes, instances, bones, ui, veil, under, time, sky, mood, lamps } = frame;
         self.queue.write_buffer(&self.bones, 0, bytemuck::cast_slice(&bones[..bones.len().min(MAX_BONES)]));
         // 3D 장면은 설정에 따라 창보다 작게 그린 뒤 `post`에서 늘린다.
         let inner = inner(&self.config, self.graphics, self.density);
         let shrink = inner / self.size();
         let shrunk = |(at, size): Rect| (at * shrink, size * shrink);
         let shots: Vec<_> = self.views.iter().zip(views.iter().map(|&(view, rect)| (view, shrunk(rect)))).collect();
-        let sun = if *sky == Sky::Night { NIGHT } else { SUN }.normalize();
+        let sun = if *sky == Sky::Night { NIGHT } else { mood.sun }.normalize();
         let shadow_size = SHADOWS[self.graphics.shadow as usize];
         // 나눠 볼 때는 제 사람만, 함께 보면 둘 다다.
         let own = |n: usize| -> [Vec4; 2] { std::array::from_fn(|i| if shots.len() == 1 || i == n { heroes[i] } else { Vec4::ZERO }) };
@@ -592,6 +611,13 @@ impl Renderer {
                 sun: sun.extend(*sky as i32 as f32),
                 rect: Vec4::new(at.x, at.y, size.x, size.y),
                 heroes: own(n),
+                low: mood.low.extend(mood.spring),
+                high: mood.high.extend(mood.shut),
+                key: mood.key.extend(mood.kind as f32),
+                mist: mood.mist.extend(mood.density),
+                misc: Vec4::new(mood.pit, mood.wet, lamps.len().min(LAMPS) as f32, mood.flicker),
+                panes: mood.window,
+                lamps: nearest(lamps, pose.target),
             };
             self.queue.write_buffer(buffer, 0, bytemuck::bytes_of(&scene));
         }
@@ -610,7 +636,7 @@ impl Renderer {
                 let speck = (SPECK / half(LENS)).max(SPECK_PIXELS / size.y) * half(pose.lens);
                 // 안내판의 글자는 작은 도형을 모은 것이라 획이 빠지면 안 된다.
                 let small = |i: &Instance| i.shape >= Shape::OakTree as u32 || i.shape == Shape::Bush as u32 || i.shape == Shape::Flower as u32;
-                let large = |i: &Instance, at: Vec3, reach: f32| !small(i) || reach > at.distance(pose.eye) * speck;
+                let large = |i: &Instance, at: Vec3, reach: f32| faces(i, pose.eye) && (!small(i) || reach > at.distance(pose.eye) * speck);
                 let gaps = gaps(pose.eye, own);
                 let mut lists: [Vec<usize>; 5] = Default::default();
                 for n in visible((instances, &around), 0..instances.len(), lens, large) {
@@ -627,8 +653,8 @@ impl Renderer {
                     // 빈 그림자 지도는 모두 햇빛이다.
                     return vec![];
                 }
-                let casts = |i: &Instance, at: Vec3, reach: f32| !matches!(i.material, SKY | GLOW | FLAME | ENERGY) && reach > at.distance(pose.target) * SHADOW_SPECK;
-                gather(&mut seen, (instances, &self.hulls), visible((instances, &around), 0..solid, sun_view(sun, shadow_size, pose), casts))
+                let large = |i: &Instance, at: Vec3, reach: f32| casts(i) && reach > at.distance(pose.target) * SHADOW_SPECK;
+                gather(&mut seen, (instances, &self.hulls), visible((instances, &around), 0..solid, sun_view(sun, shadow_size, pose), large))
             })
             .collect();
         self.queue.write_buffer(&self.instances, 0, bytemuck::cast_slice(&seen));
@@ -689,7 +715,7 @@ impl Renderer {
                 view: &self.glow.shade,
                 depth_slice: None,
                 resolve_target: None,
-                ops: Operations { load: LoadOp::Clear(Color::WHITE), store: StoreOp::Store },
+                ops: Operations { load: LoadOp::Clear(Color::BLACK), store: StoreOp::Store },
             })],
             ..Default::default()
         });
@@ -750,7 +776,7 @@ impl Renderer {
         let odd = matches!(i.material, SKY | BUBBLE | FLAME) || i.material == GLOW && i.form == PLATE || i.material == PLAIN && i.form == SOFT;
         if odd {
             Kind::Odd
-        } else if i.bones == 0 && touches(self.hulls[i.shape as usize].0, i, ball, gaps) {
+        } else if near(i, self.hulls[i.shape as usize], ball, gaps) {
             Kind::Near
         } else {
             Kind::Solid
@@ -805,6 +831,11 @@ fn gaps(eye: Vec3, heroes: [Vec4; 2]) -> Gaps {
     }
     let all = balls.iter().map(|b| b.truncate().distance(eye) + b.w).fold(0.0, f32::max);
     Gaps { all: eye.extend(all), balls }
+}
+
+/// 비워질 수 있는지. 껍데기는 뒤에서 보이지 않으므로 비울 일이 없다.
+fn near(i: &Instance, hull: Hull, ball: Vec4, gaps: &Gaps) -> bool {
+    i.bones == 0 && !SHELL.contains(&i.shape) && touches(hull.0, i, ball, gaps)
 }
 
 /// 놓인 도형을 감싼 상자가 `gaps` 가운데 하나에 닿는지. 넉넉하게 잡는다.
@@ -872,6 +903,35 @@ fn hull(vertices: &[Vertex]) -> Hull {
     (around, edges.values().all(|&n| n == 0) && volumes.values().all(|&v| v > 0.0))
 }
 
+/// 성의 껍데기는 안쪽에서만 보인다. 천장의 원점은 꼭대기다.
+fn faces(i: &Instance, eye: Vec3) -> bool {
+    let at = i.model.w_axis.truncate();
+    if ROOF.contains(&i.shape) {
+        eye.y < at.y
+    } else {
+        !SHELL.contains(&i.shape) || (eye - at).dot(i.model.z_axis.truncate()) > 0.0
+    }
+}
+
+/// 그림자를 드리우는 것. 껍데기와 벽의 장식은 창으로 드는 달빛을 막지 않는다.
+fn casts(i: &Instance) -> bool {
+    let wall = SHELL.contains(&i.shape) || (Shape::Lancet as u32..=Shape::Arcade as u32).contains(&i.shape) || i.material == STONE && i.form == UNCAST;
+    !wall && !matches!(i.material, SKY | GLOW | FLAME | ENERGY)
+}
+
+/// `at`에서 가까운 촛불들. 다음 것과 자리를 바꿀 때 튀지 않게 끝의 것은 서서히 꺼진다.
+fn nearest(lamps: &[Lamp], at: Vec3) -> [[Vec4; 2]; LAMPS] {
+    let mut near: Vec<(f32, &Lamp)> = lamps.iter().map(|l| (l.at.distance(at), l)).collect();
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let end = near.get(LAMPS).map_or(f32::INFINITY, |l| l.0);
+    std::array::from_fn(|n| {
+        near.get(n).map_or([Vec4::ZERO; 2], |&(far, l)| {
+            let dim = ((1.0 - far / end) / 0.2).clamp(0.0, 1.0);
+            [l.at.extend(l.radius), (l.color * dim * dim * (3.0 - 2.0 * dim)).extend(l.seed)]
+        })
+    })
+}
+
 /// `range`에서 `lens`에 비치고 `keep`이 남기는 것의 번호. `keep`은 감싼 공의 가운데와 반지름도 받는다.
 fn visible((instances, around): (&[Instance], &[Vec4]), range: Range<usize>, lens: Mat4, keep: impl Fn(&Instance, Vec3, f32) -> bool) -> Vec<usize> {
     let planes = planes(lens);
@@ -887,7 +947,7 @@ fn gather(seen: &mut Vec<Instance>, (instances, hulls): (&[Instance], &[Hull]), 
     for i in list.into_iter().map(|n| &instances[n]).take(MAX_INSTANCES - seen.len()) {
         let at = seen.len() as u32;
         // 뒤집어 놓거나 뼈로 움직이는 것은 앞뒤를 알 수 없다.
-        let closed = hulls[i.shape as usize].1 && i.bones == 0 && i.model.determinant() > 0.0;
+        let closed = (hulls[i.shape as usize].1 || SHELL.contains(&i.shape)) && i.bones == 0 && i.model.determinant() > 0.0;
         match draws.last_mut() {
             Some(d) if (d.shape, d.closed) == (i.shape, closed) => d.range.end = at + 1,
             _ => draws.push(Draw { shape: i.shape, closed, range: at..at + 1 }),
@@ -1329,6 +1389,20 @@ mod tests {
         assert_eq!(draws, [drawn(Shape::Box, 0..2), drawn(Shape::Ball, 2..3), drawn(Shape::Box, 3..4)]);
         assert_eq!(seen.iter().map(|i| i.model.w_axis.x).collect::<Vec<_>>(), [0.0, 1.0, -1.0, 0.0]);
     }
+    /// 성의 껍데기는 안쪽에서만 보이고, 사람 둘레를 비우거나 그림자를 드리우지 않는다.
+    #[test]
+    fn the_shell_is_seen_only_from_inside() {
+        let hulls = vec![((Vec3::splat(-0.5), Vec3::splat(0.5)), false); Shape::Bookcase as usize + 1];
+        for shape in SHELL {
+            let i = Instance { model: Mat4::from_translation(Vec3::Y * 10.0), color: Vec4::ONE, material: STONE, bones: 0, form: 0, shape };
+            assert!(gather(&mut vec![], (&[i], &hulls), vec![0])[0].closed && !casts(&i));
+            let roof = ROOF.contains(&shape);
+            assert_eq!([Vec3::new(0.0, 2.0, 5.0), Vec3::new(0.0, 2.0, -5.0), Vec3::new(0.0, 20.0, 5.0)].map(|eye| faces(&i, eye)), [true, roof, !roof], "{shape}");
+            assert!(!near(&i, ((Vec3::splat(-0.5), Vec3::splat(0.5)), false), Vec3::Y.extend(20.0), &gaps(Vec3::Y * 10.0, [Vec4::ZERO; 2])));
+        }
+        assert!(faces(&Instance { shape: Shape::Bookcase as u32, ..Instance::zeroed() }, Vec3::NEG_Z));
+    }
+
     /// 뒷면을 버려도 되는 것은 속이 닫힌 도형뿐이다.
     #[test]
     fn only_closed_shapes_lose_their_backs() {

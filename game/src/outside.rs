@@ -8,6 +8,7 @@ use sim::level::{Block, Level, Look};
 use std::f32::consts::{FRAC_PI_2, PI};
 
 use crate::dressing::gothic;
+use crate::hall::Hall;
 use crate::models::{Rig, hex, instance, random, theme};
 use crate::render::{BRICK, FAR, Instance, STONE};
 use crate::shapes::Shape::{self, *};
@@ -52,7 +53,9 @@ pub fn belly(out: &mut Vec<Instance>, at: Vec3, size: Vec3) {
     put(out, Broken, at, Quat::IDENTITY, size);
 }
 
-pub fn surround(out: &mut Vec<Instance>, level: &Level, room: Option<usize>) {
+/// 성 안으로 닫힌 방에서는 밑만 남기고, 조금 트인 방에서는 멀리 선 성만 보인다.
+pub fn surround(out: &mut Vec<Instance>, level: &Level, room: Option<usize>, hall: Option<&Hall>) {
+    let shut = hall.map_or(0.0, |h| h.shut);
     let ends = level.floor.as_ref().zip(room).map(|(f, n)| f.span(n));
     let inside = |b: &&Block| ends.is_none_or(|[west, east]| (west - 1.5..east + 1.5).contains(&b.center.x));
     let blocks: Vec<&Block> = level.blocks.iter().filter(|b| b.half.y > 0.0 && b.look != Look::Unseen).filter(inside).collect();
@@ -66,17 +69,22 @@ pub fn surround(out: &mut Vec<Instance>, level: &Level, room: Option<usize>) {
         under(out, &blocks, b, hub);
     }
     if let Some((floor, ends)) = level.floor.as_ref().zip(ends).filter(|_| !hub) {
-        turrets(out, &blocks, floor, ends);
+        if shut < 1.0 {
+            turrets(out, &blocks, floor, ends);
+        }
         let color = hex(theme(floor.place).wall.1);
         blocks.iter().filter(|b| b.half.x.min(b.half.z) <= THICK).for_each(|b| sink(out, &blocks, b, color));
         if floor.place != Place::Shop {
-            blocks.iter().filter(|b| matches!(b.look, Look::Prop | Look::Low(_))).for_each(|b| trim(out, &blocks, b, ends, hex(theme(floor.place).trim)));
+            blocks.iter().filter(|b| matches!(b.look, Look::Prop | Look::Low(_))).for_each(|b| trim(out, &blocks, b, hex(theme(floor.place).trim)));
         }
     }
     if level.floor.as_ref().is_some_and(|f| f.place == Place::Shop) {
         wings(out, &blocks);
     }
     quoins(out, &blocks, hex(level.floor.as_ref().map_or(0xb8a294, |f| theme(f.place).trim)));
+    if shut >= 1.0 {
+        return;
+    }
     // 흙바닥 없이 단만으로 된 방은 모든 상자에서 끝을 잰다.
     let soil = |b: &Block| matches!(b.look, Look::Floor | Look::Stage);
     let bare = !blocks.iter().any(|b| soil(b));
@@ -90,7 +98,9 @@ pub fn surround(out: &mut Vec<Instance>, level: &Level, room: Option<usize>) {
         let z = if south < 0.0 { low.z } else { high.z } + south;
         put(out, shape, Vec3::new(x, SEA, z), Quat::from_rotation_y(turn), Vec3::splat(DISTANT * size));
     }
-    ring(out, [west_end, east_end], [low.z, high.z], hub);
+    if shut == 0.0 {
+        ring(out, [west_end, east_end], [low.z, high.z], hub);
+    }
 }
 
 /// 방을 가까이 두른 성. 방이 길면 그만큼 이어져 어디를 달려도 옆에 성이 있고, 달려가는 동쪽과 떠나온 서쪽의 가운데에는 본성이 선다.
@@ -132,7 +142,7 @@ fn turrets(out: &mut Vec<Instance>, blocks: &[&Block], floor: &Floor, [west, eas
         // 성가퀴보다 높이 솟아야 벽의 끝으로 보인다.
         let head = top + 2.6 + random(n as u32 * 3 + east as u32) * 2.0;
         let foot = Vec3::new(x, SEA - 8.0, face - wide / 2.0 - 0.2);
-        let mut rig = Rig { material: BRICK, ..Rig::new(out, foot, Quat::IDENTITY) };
+        let mut rig = Rig { material: STONE, ..Rig::new(out, foot, Quat::IDENTITY) };
         let tall = head - foot.y;
         rig.turned(Cylinder, Vec3::Y * tall / 2.0, Quat::IDENTITY, Vec3::new(wide, tall, wide), color);
         for (y, much) in [(tall - 0.35, 1.16), (tall - 0.95, 1.08), (tall - 5.0, 1.05), (-2.0 - foot.y, 1.08)] {
@@ -224,15 +234,15 @@ fn sink(out: &mut Vec<Instance>, blocks: &[&Block], b: &Block, color: Vec3) {
         return;
     }
     let deep = foot - SEA + 8.0;
-    Rig { material: BRICK, ..Rig::new(out, b.center.with_y(foot - deep / 2.0), Quat::IDENTITY) }.turned(Box, Vec3::ZERO, Quat::IDENTITY, (b.half * 2.0).with_y(deep), color);
+    Rig { material: STONE, ..Rig::new(out, b.center.with_y(foot - deep / 2.0), Quat::IDENTITY) }.turned(Box, Vec3::ZERO, Quat::IDENTITY, (b.half * 2.0).with_y(deep), color);
     for p in spots.into_iter().filter(|_| along == Vec3::X && foot < -1.0) {
         let way = Vec3::Z * b.center.z.signum();
         put(out, Footing, p.with_y(foot) + way * thick, Quat::from_rotation_y(way.x.atan2(way.z)), Vec3::new(long * 2.0 / count / STEP * FOOT, depth(foot), FOOT));
     }
 }
 
-/// 벽과 탑의 마감: 드러난 윗면의 갓돌, 허공에 걸린 밑면의 인방돌. 방을 두른 벽의 머리에는 성가퀴를 얹는다.
-fn trim(out: &mut Vec<Instance>, blocks: &[&Block], b: &Block, [west, east]: [f32; 2], color: Vec3) {
+/// 벽과 탑의 마감: 드러난 윗면의 갓돌, 허공에 걸린 밑면의 인방돌.
+fn trim(out: &mut Vec<Instance>, blocks: &[&Block], b: &Block, color: Vec3) {
     let low = b.center - b.half;
     let high = if let Look::Low(top) = b.look { (b.center + b.half).with_y(top) } else { b.center + b.half };
     let (tall, thin) = (high.y - low.y, b.half.x.min(b.half.z) <= THICK);
@@ -242,12 +252,8 @@ fn trim(out: &mut Vec<Instance>, blocks: &[&Block], b: &Block, [west, east]: [f3
     }
     let sides = [(Vec3::Z, Vec3::X), (Vec3::X, Vec3::Z), (Vec3::NEG_Z, Vec3::X), (Vec3::NEG_X, Vec3::Z)];
     let head = b.center.with_y(high.y);
-    if thin && low.y < -1.0 && tall > 6.0 {
-        // 북쪽 벽의 성가퀴는 `gothic::build`가 놓는다.
-        if b.half.z > b.half.x && !(west..east).contains(&b.center.x) {
-            gothic::row(rig.out, Crenel, head.with_z(low.z), head.with_z(high.z), Quat::from_rotation_y(FRAC_PI_2), 0xffffff);
-        }
-    } else if thin || tall > 6.0 {
+    // 방을 두른 높은 벽의 머리에는 `hall`이 세운 벽이 이어진다.
+    if !(thin && low.y < -1.0 && tall > 6.0) && (thin || tall > 6.0) {
         for (way, along) in sides {
             let (deep, long) = (b.half.dot(way.abs()), b.half.dot(along));
             let count = (long * 2.0).round().max(1.0);
@@ -335,6 +341,7 @@ fn under(out: &mut Vec<Instance>, blocks: &[&Block], b: &Block, hub: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hall;
     use sim::camera::View;
 
     /// 바닥이 끊긴 자리에 선 것도 밑이 허공으로 드러나지 않는다.
@@ -342,7 +349,7 @@ mod tests {
     fn towers_and_walls_over_a_gap_reach_the_clouds() {
         let level = Level::of(Place::Garden);
         let mut out = vec![];
-        surround(&mut out, &level, Some(5));
+        surround(&mut out, &level, Some(5), None);
         // 마지막 탑들 사이. 탑과 남쪽 울타리의 밑에 축대가 있어야 한다.
         for (x, z) in [(1347.0, 6.0), (1331.0, 17.0)] {
             let near = |i: &&Instance| i.shape == Footing as u32 && (i.model.w_axis.x - x).abs() < 9.0 && (i.model.w_axis.z - z).abs() < 0.2;
@@ -360,18 +367,20 @@ mod tests {
             let count = floor.visited.len();
             for room in 0..count {
                 let mut out = vec![];
-                surround(&mut out, &level, floor.tall.then_some(room));
+                let hall = hall::of(&level, Some(room));
+                let shut = hall.map_or(0.0, |h| h.shut);
+                surround(&mut out, &level, floor.tall.then_some(room), hall);
                 let [west, east] = if floor.tall { floor.span(room) } else { [floor.edges[0], floor.edges[floor.edges.len() - 1]] };
                 let [north, south] = level.deep(room);
                 let far: Vec<Vec3> = out.iter().filter(|i| i.shape >= FarKeep as u32).map(|i| i.model.w_axis.truncate()).collect();
-                assert!(far.len() > 5);
+                assert_eq!(far.len() > 5, shut < 1.0, "{place:?} {room}");
                 for &at in &far {
                     let gap = (west - at.x).max(at.x - east).max(north - at.z).max(at.z - south);
                     assert!(gap > 100.0, "{place:?} {room} 먼 성이 가깝다: {at} {gap}");
                 }
                 // 방의 어디에 서도 남쪽에 가까운 성이 있다. 북쪽은 안뜰만 비운다.
                 let mut x = west;
-                while x <= east {
+                while shut == 0.0 && x <= east {
                     for (z, way) in [(north, -1.0), (south, 1.0)].into_iter().skip(usize::from(place == Place::Hub)) {
                         let beside = |at: &&Vec3| (at.x - x).abs() < APART && (0.0..NEAR + 80.0).contains(&((at.z - z) * way));
                         assert!(far.iter().any(|at| beside(&at)), "{place:?} {room} {x}의 바깥이 비었다");

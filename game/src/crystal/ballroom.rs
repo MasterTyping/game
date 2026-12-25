@@ -8,7 +8,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use super::{BLOOMS, GEMS, PANES, THEME, WATER, gems};
 use crate::dressing::gothic;
 use crate::models::{Rig, hex, instance, random};
-use crate::render::{BRICK, CRYSTAL, GLAZED, GLOW, Instance, PLAIN, RUNNING, STONE};
+use crate::render::{CRYSTAL, GLAZED, GLOW, Instance, PLAIN, RUNNING, STONE};
 use crate::shapes::Shape::*;
 
 const MARBLE: u32 = 0xe6dcd2;
@@ -27,7 +27,7 @@ pub fn decor(out: &mut Vec<Instance>) {
     for side in [-1.0f32, 1.0] {
         let x = side * (long + 1.0 + BEYOND / 2.0);
         rig.part(Box, [x, -1.6, 0.0], [BEYOND, 2.0, wide * 2.0 + 2.0], 0x3f7f80);
-        rig.material = BRICK;
+        rig.material = STONE;
         for z in [-1.0, 1.0] {
             rig.part(Box, [x, WALL / 2.0 - 1.0, z * (wide + 0.5)], [BEYOND, WALL + 2.0, 1.0], THEME.wall.1);
         }
@@ -65,7 +65,7 @@ pub fn decor(out: &mut Vec<Instance>) {
     for side in [-1.0f32, 1.0] {
         let turn = Quat::from_rotation_y(if side > 0.0 { PI } else { 0.0 });
         let middle = (LEDGE + wide) / 2.0;
-        rig.material = BRICK;
+        rig.material = STONE;
         rig.part(Box, [0.0, HIGH / 2.0 - 0.3, side * (middle + 0.1)], [LONG * 2.0 - 0.1, HIGH - 0.6, wide - LEDGE - 0.3], THEME.wall.1);
         rig.material = STONE;
         rig.part(Box, [0.0, HIGH - 0.25, side * middle], [LONG * 2.0, 0.5, wide - LEDGE], MARBLE);

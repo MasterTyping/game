@@ -8,7 +8,7 @@ use std::f32::consts::{FRAC_PI_4, TAU};
 use super::{GOLD, RAINBOW, SEAT, seat};
 use crate::dressing::gothic;
 use crate::models::{Rig, hex, random};
-use crate::render::{BRICK, CLIFF, CRYSTAL, GLAZED, GLOW, Instance, PLAIN, STONE};
+use crate::render::{CLIFF, CRYSTAL, GLAZED, GLOW, Instance, PLAIN, STONE};
 use crate::shapes::Shape::*;
 
 const MARBLE: [u32; 2] = [0xf3e6ee, 0xe2cfe0];
@@ -46,7 +46,7 @@ pub fn decor(out: &mut Vec<Instance>) {
     slab(&mut rig, Vec3::new(-20.8, 0.0, PORCH[0].z), Vec3::new(1.4, 0.0, 2.5));
 
     // 첨탑. 창과 버팀벽이 여덟 쪽으로 나고, 위로 갈수록 벌어져 지붕을 받친다.
-    rig.material = BRICK;
+    rig.material = STONE;
     rig.part(Cylinder, [0.0, (ROOF - 24.0) / 2.0, 0.0], [SPIRE * 2.0, ROOF + 24.0, SPIRE * 2.0], WALL);
     rig.material = STONE;
     for y in [-1.0, 5.4, 11.4, 17.4] {

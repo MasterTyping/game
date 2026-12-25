@@ -198,7 +198,7 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots, place: Place) {
                 r if r < 0.15 * lush => (Shrub, 0.9, 1.1),
                 r if r < 0.36 * lush => (FernClump, 0.65, 1.0),
                 r if r < 0.36 * lush + 0.18 => (Wildflowers, 0.5, 1.2),
-                r if r < 0.92 => (GrassTuft, 0.52, 1.25),
+                r if r < 0.62 => (GrassTuft, 0.52, 1.25),
                 _ => continue,
             };
             let size = (size * (0.75 + s.roll(30 + n) * 0.5)).min(s.high / tall);
@@ -385,7 +385,8 @@ fn ground(out: &mut Vec<Instance>, spots: &Spots, old: &Old) {
             disc(out, s.at, s.spin(), [2.4 + s.roll(22) * 0.9, 1.9 + s.roll(23) * 0.7], 0.023, LUSH);
         }
         // 앞뜰과 풀밭만큼 넓으면 우거진 곳도 성기게 한다.
-        let many = if deep > 0.0 { (0.38 + 0.42 * open) * (1550.0 / grass_count).min(1.0) } else { 0.16 * open };
+        // 판석 바닥이라 풀은 틈에서만 성기게 돋는다.
+        let many = if deep > 0.0 { (0.12 + 0.13 * open) * (1550.0 / grass_count).min(1.0) } else { 0.05 * open };
         let shape = match s.roll(20) / many {
             // 얕은 풀밭에는 꽃을 줄이고 포기만 심는다.
             r if r < if deep > 0.0 { 0.42 } else { 0.10 } => Wildflowers,

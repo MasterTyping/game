@@ -15,17 +15,17 @@ use crate::forms;
 use crate::fx;
 use crate::heart;
 use crate::models::{Rig, Theme, hex, random};
-use crate::render::{BRICK, CRYSTAL, GLOW, Instance, STONE};
+use crate::render::{CRYSTAL, GLOW, Instance, STONE};
 use crate::rooms::dress;
 use crate::shapes::Shape::*;
 
 pub mod spire;
 
 pub const THEME: Theme = Theme {
-    floor: (STONE, 0xb8a59a),
-    wall: (BRICK, 0xecbc96),
-    hedge: (BRICK, 0xcf9c78),
-    trim: 0xb8a294,
+    floor: (STONE, 0xa09ca0),
+    wall: (STONE, 0x7c767a),
+    hedge: (STONE, 0x6e666a),
+    trim: 0xb0a8a8,
     cloths: [0xf57f8c, 0xff8fc4, 0xf7db78, 0x8ed89a, 0x7cc6f4],
     green: false,
 };

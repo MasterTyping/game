@@ -18,17 +18,17 @@ use crate::models::{Rig, Theme, WHITE, hex, instance, random};
 use crate::rooms::dress;
 use crate::{ari, forms, fx, models};
 use crate::puppet::{Stage, Troupe};
-use crate::render::{BRICK, BUBBLE, ENERGY, GLOW, Instance, PLAIN, STONE};
+use crate::render::{BUBBLE, ENERGY, GLOW, Instance, PLAIN, STONE};
 use crate::shapes::Shape::*;
 
 pub mod drum;
 pub mod isles;
 
 pub const THEME: Theme = Theme {
-    floor: (STONE, 0x9c90b8),
-    wall: (BRICK, 0x8a6068),
-    hedge: (STONE, 0x4c4062),
-    trim: 0xac98b2,
+    floor: (STONE, 0x9890a8),
+    wall: (STONE, 0x787086),
+    hedge: (STONE, 0x4c4660),
+    trim: 0xa49cb0,
     cloths: [0x5b3fa8, 0xff6fb5, 0x2fa9c9, 0x3d2f7a, 0xe0a52e],
     green: false,
 };

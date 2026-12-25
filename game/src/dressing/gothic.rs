@@ -4,21 +4,21 @@
 use glam::{Quat, Vec3};
 use sim::castle::{Floor, Place};
 use sim::level::{Block, Level, Look};
-use std::f32::consts::{FRAC_PI_2, PI};
+use std::f32::consts::PI;
 
 use super::{Bounds, Near, Spot, Spots, bulk, column, seen};
 use crate::models::{Rig, hex, instance};
-use crate::render::{BRICK, GLOW, Instance, PLAIN, RUNE, SPRITE};
+use crate::render::{BRICK, BURNING, GLOW, Instance, PLAIN, SPRITE, STONE};
 use crate::shapes::Shape::{self, *};
 use crate::{forms, fx};
 
 /// 층마다 다른 빛깔과 부재.
-struct Style {
-    /// 돌에 곱하는 빛깔. 그을음, 습기, 보랏빛 하늘이 물든 정도다.
-    stone: u32,
-    /// 유리에 비친 빛. 과일과 위험 표시보다 어두워야 한다.
-    panes: [u32; 2],
-    lamp: u32,
+pub struct Style {
+    /// 돌에 곱하는 빛깔. 그을음과 습기가 물든 정도다.
+    pub stone: u32,
+    /// 유리에 비친 달빛. 과일과 위험 표시보다 어두워야 한다.
+    pub panes: [u32; 2],
+    pub lamp: u32,
     /// 벽을 나누는 것이 버팀벽이 아니라 다발기둥인지.
     clustered: bool,
     /// 기둥 사이의 거리.
@@ -29,15 +29,14 @@ struct Style {
     cloths: [u32; 2],
 }
 
-fn style(place: Place) -> &'static Style {
+pub fn style(place: Place) -> &'static Style {
     match place {
-        // 안뜰의 큰 창은 층을 깨야 켜지므로, 늘 켜진 창은 그보다 어둡다.
-        Place::Hub => &Style { stone: 0xffffff, panes: [0xb8682a, 0xa05a24], lamp: 0xffb052, clustered: false, step: 7.0, bays: &[Lancet, Loops], feature: &[Oriel, Niche, Rose], cloths: [0x4a5f9c, 0x8c3a34] },
-        Place::Garden | Place::Rooms | Place::Shop => &Style { stone: 0xffffff, panes: [0xe88a34, 0xd87a2c], lamp: 0xffb052, clustered: false, step: 7.0, bays: &[Lancet, Loops], feature: &[Oriel, Niche, Rose], cloths: [0x4a5f9c, 0x8c3a34] },
-        Place::Clock => &Style { stone: 0xd2c4bc, panes: [0xd8762a, 0xa8501e], lamp: 0xff9a3c, clustered: true, step: 7.0, bays: &[Loops, Lancet, Loops], feature: &[Rose, Niche], cloths: [0x7c3428, 0x2f6a68] },
-        Place::Crystal => &Style { stone: 0xe4ecf4, panes: [0x3c9aa0, 0x4c84a8], lamp: 0x9ce8e0, clustered: true, step: 7.0, bays: &[Lancet], feature: &[Rose, Niche], cloths: [0x2f7a80, 0x6a4a8c] },
-        Place::Heart => &Style { stone: 0xc8bce0, panes: [0x7a4cc0, 0x9c4c9c], lamp: 0xc79cff, clustered: false, step: 7.0, bays: &[Lancet, Niche, Loops], feature: &[Rose, Oriel], cloths: [0x4c3c94, 0x7c2c5c] },
-        Place::Throne => &Style { stone: 0xf6eaf4, panes: [0xd8964c, 0xb8688c], lamp: 0xffd08c, clustered: true, step: 14.0, bays: &[Lancet], feature: &[Rose], cloths: [0x7a3a8c, 0xa8404c] },
+        Place::Hub => &Style { stone: 0xeef2f6, panes: [0x5f86c8, 0x5478b8], lamp: 0xffb052, clustered: true, step: 7.0, bays: &[Lancet, Loops], feature: &[Niche, Rose], cloths: [0x4a5f9c, 0x8c3a34] },
+        Place::Garden | Place::Rooms | Place::Shop => &Style { stone: 0xf2f6f4, panes: [0x7f9aa8, 0x708a98], lamp: 0xffb052, clustered: true, step: 7.0, bays: &[Lancet, Loops], feature: &[Niche, Rose], cloths: [0x4a5f9c, 0x8c3a34] },
+        Place::Clock => &Style { stone: 0xf2ece4, panes: [0x5a6f9c, 0x4e628c], lamp: 0xff9a3c, clustered: true, step: 7.0, bays: &[Loops, Lancet, Loops], feature: &[Rose, Niche], cloths: [0x7c3428, 0x2f6a68] },
+        Place::Crystal => &Style { stone: 0xe6f0f0, panes: [0x4fb0ac, 0x469e9c], lamp: 0x9ce8e0, clustered: true, step: 7.0, bays: &[Lancet], feature: &[Rose, Niche], cloths: [0x2f7a80, 0x6a4a8c] },
+        Place::Heart => &Style { stone: 0xe6e0f0, panes: [0x7a4cc0, 0x6c42ac], lamp: 0xc79cff, clustered: true, step: 7.0, bays: &[Lancet, Niche, Loops], feature: &[Rose, Niche], cloths: [0x4c3c94, 0x7c2c5c] },
+        Place::Throne => &Style { stone: 0xf0eaec, panes: [0x9a5a6a, 0x8a4e5e], lamp: 0xffb868, clustered: true, step: 14.0, bays: &[Lancet], feature: &[Rose], cloths: [0x7a3a8c, 0xa8404c] },
     }
 }
 
@@ -77,10 +76,15 @@ fn put(out: &mut Vec<Instance>, shape: Shape, at: Vec3, turn: Quat, size: Vec3, 
     out.push(instance(shape, at, turn, size, color.extend(1.0), material));
 }
 
+/// 번져 나오는 촛불.
+pub fn flames(out: &mut Vec<Instance>, shape: Shape, at: Vec3, turn: Quat, size: Vec3, color: Vec3) {
+    out.push(Instance { form: BURNING, ..instance(shape, at, turn, size, (color * 2.2).extend(1.0), GLOW) });
+}
+
 /// 유리의 폭이 `wide`, 곧은 부분의 높이가 `tall`인 뾰족창. `at`은 곧은 부분의 가운데다. `glow`가 없으면 불이 꺼져 있다.
 pub fn window(out: &mut Vec<Instance>, at: Vec3, turn: Quat, [wide, tall]: [f32; 2], stone: u32, glow: Option<Vec3>) {
     let (shapes, foot, size) = sized(at, turn, [wide, tall]);
-    put(out, shapes[0], foot, turn, size, hex(stone), PLAIN);
+    put(out, shapes[0], foot, turn, size, hex(stone), BRICK);
     match glow {
         Some(color) => glass(out, at, turn, [wide, tall], color, GLOW),
         None => glass(out, at, turn, [wide, tall], hex(0x3d4664), PLAIN),
@@ -128,11 +132,11 @@ fn shaft(out: &mut Vec<Instance>, foot: Vec3, turn: Quat, top: f32, [clustered, 
     // 매끈한 다발기둥은 늘여도 티가 나지 않아, 높은 벽에서는 길게 이어 삼각형을 아낀다.
     let count = (shaft / if clustered && shaft > 15.0 { 9.0 } else { 3.0 }).round().max(1.0);
     for n in 0..count as u32 {
-        put(out, shape, foot + Vec3::Y * n as f32 * shaft / count, turn, Vec3::new(1.0, shaft / count / 3.0, 1.0), color, PLAIN);
+        put(out, shape, foot + Vec3::Y * n as f32 * shaft / count, turn, Vec3::new(1.0, shaft / count / 3.0, 1.0), color, BRICK);
     }
-    put(out, head, foot.with_y(top - tall * squat), turn, Vec3::new(1.0, squat, 1.0), color, PLAIN);
+    put(out, head, foot.with_y(top - tall * squat), turn, Vec3::new(1.0, squat, 1.0), color, BRICK);
     if stands {
-        put(out, Plinth, foot, turn, Vec3::ONE, color, PLAIN);
+        put(out, Plinth, foot, turn, Vec3::ONE, color, BRICK);
     }
 }
 
@@ -145,7 +149,7 @@ pub fn band(out: &mut Vec<Instance>, from: Vec3, to: Vec3, turn: Quat, stone: u3
 pub fn row(out: &mut Vec<Instance>, shape: Shape, from: Vec3, to: Vec3, turn: Quat, stone: u32) {
     let count = (from.distance(to) / 2.0).round().max(1.0);
     for n in 0..count as u32 {
-        put(out, shape, from.lerp(to, (n as f32 + 0.5) / count), turn, Vec3::new(from.distance(to) / count / 2.0, 1.0, 1.0), hex(stone), PLAIN);
+        put(out, shape, from.lerp(to, (n as f32 + 0.5) / count), turn, Vec3::new(from.distance(to) / count / 2.0, 1.0, 1.0), hex(stone), BRICK);
     }
 }
 
@@ -156,18 +160,14 @@ pub fn roof(out: &mut Vec<Instance>, foot: Vec3, wide: f32, tall: f32, color: u3
 
 /// 벽등. `at`은 벽의 자리이고, 기둥에 달면 `proud`만큼 나온다. 가까이 이미 있으면 달지 않는다.
 pub fn lamp(out: &mut Vec<Instance>, at: Vec3, turn: Quat, proud: f32, color: u32) {
-    let (wall, at) = (at, at + turn * Vec3::Z * proud);
+    let at = at + turn * Vec3::Z * proud;
     if out.iter().any(|i| i.shape == Sconce as u32 && i.model.w_axis.truncate().distance(at) < 4.0) {
         return;
     }
     put(out, Sconce, at, turn, Vec3::splat(1.25), Vec3::ONE, PLAIN);
     let fire = at + turn * Vec3::Z * 0.57 + Vec3::Y * 0.03;
-    Rig { material: GLOW, ..Rig::new(out, fire, turn) }.turned(Ball, Vec3::ZERO, Quat::IDENTITY, Vec3::new(0.24, 0.36, 0.24), hex(color) * 0.95);
-    let halo = (hex(color), 0.16);
-    fx::light(out, Box, fire, Quat::IDENTITY, Vec3::splat(3.0), halo, (SPRITE, forms::tinted(0, 0, 0.0)));
-    // 벽에 고인 불빛. 벽돌이 되비친 빛이라 벽돌의 빛깔을 띤다. 기둥 앞에 놓으면 기둥의 윤곽이 지워진다.
-    let pool = (hex(color) * Vec3::new(0.90, 0.70, 0.62), 0.6);
-    fx::light(out, Box, wall + turn * Vec3::Z * 0.06, turn * Quat::from_rotation_x(FRAC_PI_2), Vec3::new(6.0, 0.01, 6.0), pool, (RUNE, forms::tinted(3, 0, 0.0)));
+    flames(out, Ball, fire, turn, Vec3::new(0.24, 0.36, 0.24), hex(color));
+    fx::light(out, Box, fire, Quat::IDENTITY, Vec3::splat(3.0), (hex(color), 0.08), (SPRITE, forms::tinted(0, 0, 0.0)));
 }
 
 /// 벽에 붙는 볼거리 하나. `low..high`의 빈 벽에 들어가면 놓고 차지한 위 끝을 돌려준다.
@@ -192,7 +192,7 @@ fn piece(out: &mut Vec<Instance>, style: &Style, shape: Shape, foot: Vec3, turn:
         _ => {
             // 폭이 늘 같아야 버팀벽 사이에 맞는다.
             let scale = if shape == Lancet { Vec3::new(size.min(1.08), size, 1.0) } else { scale };
-            put(out, shape, at, turn, scale, stone, PLAIN);
+            put(out, shape, at, turn, scale, stone, BRICK);
             let pane = match shape {
                 Lancet => (LancetGlass, color),
                 Loops => (LoopsGlass, color),
@@ -226,7 +226,6 @@ pub(super) fn build(out: &mut Vec<Instance>, level: &Level, floor: &Floor, room:
         let (z, top) = (wall.center.z + wall.half.z, wall.center.y + wall.half.y);
         if top >= 6.0 {
             faces.push((Vec3::new(west, 0.0, z), Vec3::Z, east - west, top, true));
-            row(out, Crenel, Vec3::new(west, top, z - 0.5), Vec3::new(east, top, z - 0.5), Quat::IDENTITY, style.stone);
         }
     } else if floor.place == Place::Throne || arena {
         arcade(out, style, [west, east]);
@@ -250,13 +249,18 @@ pub(super) fn build(out: &mut Vec<Instance>, level: &Level, floor: &Floor, room:
     }
 }
 
+/// 길이 `long`의 벽을 `step`쯤의 칸으로 나눈 첫 기둥의 자리와 칸의 길이. 벽의 창과 천장과 달빛이 이 자리를 함께 쓴다.
+pub fn grid(long: f32, step: f32) -> [f32; 2] {
+    [1.0, (long - 2.0) / ((long - 2.0) / step).round().max(1.0)]
+}
+
 /// `foot`에서 오른쪽으로 `long`만큼 뻗은 벽 하나: 버팀벽, 아치띠, 칸마다의 창. `crowned`는 성가퀴를 얹어 걸을 수 없는 벽이다.
 fn bays(out: &mut Vec<Instance>, style: &Style, near: &mut Near, foot: Vec3, way: Vec3, [long, top]: [f32; 2], crowned: bool, wall: usize) {
     let turn = Quat::from_rotation_y(way.x.atan2(way.z));
     let at = |x: f32, y: f32| (foot + turn * Vec3::X * x).with_y(y);
     let base = foot.y;
-    let count = ((long - 2.0) / style.step).round().max(1.0);
-    let step = (long - 2.0) / count;
+    let [_, step] = grid(long, style.step);
+    let count = ((long - 2.0) / step).round();
     let clear = |near: &Near, x: f32, wide: f32, [low, high]: [f32; 2]| near.gaps(at(x, 0.0), way, wide, [low, high], 0.0).iter().any(|g| g[0] <= low + 0.01 && g[1] >= high - 0.01);
     // 바닥에 선 기둥, 창, 까치발에 얹혀 문이나 안내판 위에서 시작하는 기둥의 차례다. 뒤의 것은 남은 자리에만 놓는다.
     for hung in [false, true] {
@@ -273,14 +277,12 @@ fn bays(out: &mut Vec<Instance>, style: &Style, near: &mut Near, foot: Vec3, way
                     continue;
                 }
                 if hung {
-                    put(out, Corbel, at(x, low), turn, Vec3::new(0.68, 1.0, 1.3), hex(style.stone), PLAIN);
+                    put(out, Corbel, at(x, low), turn, Vec3::new(0.68, 1.0, 1.3), hex(style.stone), BRICK);
                 }
                 let done = high == top;
                 let (low, high) = (if hung { low + 1.0 } else { low }, if done { top - 1.0 } else { high - 0.2 });
                 shaft(out, at(x, low), turn, high, [style.clustered, style.clustered && done, !hung], style.stone);
-                if crowned && done && n % 2 == 1 && !style.clustered && high - low > 4.0 {
-                    put(out, Gargoyle, at(x, top - 0.75), turn, Vec3::ONE, hex(style.stone), PLAIN);
-                } else if !hung && n % 2 == 1 && style.clustered && clear(near, x, 0.4, [low + 2.9, low + 4.6]) {
+                if !hung && n % 2 == 1 && style.clustered && clear(near, x, 0.4, [low + 2.9, low + 4.6]) {
                     lamp(out, at(x, low + 3.7), turn, 0.44, style.lamp);
                 }
             }
@@ -347,13 +349,13 @@ fn arcade(out: &mut Vec<Instance>, style: &Style, [west, east]: [f32; 2]) {
         let foot = Vec3::new(west + n as f32 * step, -1.0, -8.75);
         pillar(out, foot, Quat::IDENTITY, SPRING, true, style.stone);
         if (n as f32) < count {
-            put(out, Arcade, (foot + Vec3::X * step / 2.0).with_y(SPRING), Quat::IDENTITY, Vec3::new(step / 8.0, 1.0, 1.0), hex(style.stone), PLAIN);
+            put(out, Arcade, (foot + Vec3::X * step / 2.0).with_y(SPRING), Quat::IDENTITY, Vec3::new(step / 8.0, 1.0, 1.0), hex(style.stone), BRICK);
         }
     }
     // 들어서는 쪽의 첫 칸은 벽으로 막고 색유리 창을 낸다. 허공에 뜬 회랑이 아니라 성당의 끝으로 보인다.
     let bay = Vec3::new(west + step / 2.0, 0.0, -9.0);
     let half = Vec3::X * (step / 2.0 - 0.5);
-    let mut wall = Rig { material: BRICK, ..Rig::new(out, bay, Quat::IDENTITY) };
+    let mut wall = Rig { material: STONE, ..Rig::new(out, bay, Quat::IDENTITY) };
     wall.turned(Box, Vec3::Y * (SPRING - 2.0) / 2.0, Quat::IDENTITY, Vec3::new(half.x * 2.0, SPRING + 2.0, 0.5), hex(crate::throne::THEME.wall.1));
     let face = bay + Vec3::Z * 0.25;
     band(out, face - half + Vec3::Y * SPRING, face + half + Vec3::Y * SPRING, Quat::IDENTITY, style.stone);
@@ -409,7 +411,7 @@ pub(super) fn dress(out: &mut Vec<Instance>, spots: &Spots, place: Place) {
         }
         hung.push(s.at);
         put(out, Chandelier, s.at, s.spin(), Vec3::ONE, Vec3::ONE, PLAIN);
-        put(out, Flames, s.at, s.spin(), Vec3::ONE, hex(style.lamp), GLOW);
+        flames(out, Flames, s.at, s.spin(), Vec3::ONE, hex(style.lamp));
     }
 }
 
@@ -427,7 +429,7 @@ pub(super) fn gates(out: &mut Vec<Instance>, near: &Near, doors: &[Vec3], place:
             }
             let tall = near.solid.iter().filter(|(b, _)| b.holds(foot + Vec3::Y * 2.0 - way * 0.1, 0.0)).map(|(b, _)| b.high.y - door.y).fold(4.6, f32::max).min(5.3);
             let turn = Quat::from_rotation_y(way.x.atan2(way.z));
-            put(out, Gate, foot, turn, Vec3::new(1.0, tall / 5.3, 1.0), hex(style(place).stone), PLAIN);
+            put(out, Gate, foot, turn, Vec3::new(1.0, tall / 5.3, 1.0), hex(style(place).stone), BRICK);
             break;
         }
     }
@@ -436,7 +438,7 @@ pub(super) fn gates(out: &mut Vec<Instance>, near: &Near, doors: &[Vec3], place:
 /// 심장의 허공에 선 부러진 아치. `foot`은 기둥의 밑이다.
 pub fn ruin(out: &mut Vec<Instance>, foot: Vec3, tall: f32, luck: f32) {
     let turn = Quat::from_rotation_y(if luck < 0.5 { 0.0 } else { PI });
-    put(out, Ruin, foot, turn * Quat::from_rotation_z((luck - 0.5) * 0.1), Vec3::new(1.5, tall / 5.3, 1.5), hex(style(Place::Heart).stone) * 0.8, PLAIN);
+    put(out, Ruin, foot, turn * Quat::from_rotation_z((luck - 0.5) * 0.1), Vec3::new(1.5, tall / 5.3, 1.5), hex(style(Place::Heart).stone) * 0.8, BRICK);
 }
 
 /// 벽 밑에 기대 선 부러진 아치. 심장에만 있다.
@@ -447,7 +449,7 @@ fn ruins(out: &mut Vec<Instance>, feet: &[Spot]) {
         let room = [-1.0, 1.0, 2.0].iter().all(|x| feet.iter().any(|f| f.out == s.out && f.high > 4.6 && f.at.distance(s.at - side * *x) < 0.6));
         if room && last.iter().all(|l| l.distance(s.at) > 24.0) {
             last.push(s.at);
-            put(out, Ruin, s.at + s.out * 0.5, s.turn(), Vec3::splat(0.85), hex(style(Place::Heart).stone), PLAIN);
+            put(out, Ruin, s.at + s.out * 0.5, s.turn(), Vec3::splat(0.85), hex(style(Place::Heart).stone), BRICK);
         }
     }
 }

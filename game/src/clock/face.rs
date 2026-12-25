@@ -12,7 +12,7 @@ use super::{BRASS, COPPER, IRON, OAK};
 use crate::fx;
 use crate::dressing::gothic;
 use crate::models::{DARK, Rig, hex};
-use crate::render::{BRICK, GLOW, Instance, PLAIN, STONE, WOOD};
+use crate::render::{GLOW, Instance, PLAIN, STONE, WOOD};
 use crate::shapes::Shape::*;
 
 const FACE: u32 = 0xfff1d0;
@@ -43,7 +43,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
         rig.turned(Box, turn * Vec3::X * (2.0 + long / 2.0) + Vec3::Y * 0.1, turn, Vec3::new(long, 0.05, if n % 3 == 0 { 0.5 } else { 0.22 }), hex(STAR));
     }
     // 판을 받친 탑. 홈과 떨어진 자리로 내려다보인다.
-    rig.material = BRICK;
+    rig.material = STONE;
     rig.part(Cylinder, [0.0, -24.6, 0.0], [wide * 0.8, 45.0, wide * 0.8], WALL);
     rig.material = STONE;
     for y in [-2.2, -9.0, -18.0] {
@@ -81,7 +81,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
         }
         rig.material = STONE;
         rig.part(Box, [0.0, -1.3, 0.0], [far * 0.96, 1.4, deep * 1.94], TRIM);
-        rig.material = BRICK;
+        rig.material = STONE;
         rig.part(Box, [side * 0.8, -20.0, 0.0], [far * 0.6, 36.0, deep * 1.4], WALL);
         rig.material = PLAIN;
         for z in [-deep, deep] {

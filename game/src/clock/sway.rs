@@ -8,7 +8,7 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 use super::{BRASS, COPPER, IRON, dial, gear};
 use crate::dressing::gothic;
 use crate::models::{DARK, Rig, hex};
-use crate::render::{BRICK, Instance, PLAIN, STONE};
+use crate::render::{Instance, PLAIN, STONE};
 use crate::shapes::Shape::*;
 
 const MIDDLE: f32 = (GAP[0] + GAP[1]) / 2.0;
@@ -20,7 +20,7 @@ pub fn decor(out: &mut Vec<Instance>) {
     // 북쪽 벽을 거의 채우는 시계판. 방에 들어서면 추 너머로 보인다.
     dial(&mut rig, Vec3::new(MIDDLE, FACE_AT, north + 0.5), 24.0);
     for x in [GREAT[0] + 3.0, GAP[0] + 1.6, GAP[1] - 1.6, GREAT[1] - 3.0] {
-        rig.material = BRICK;
+        rig.material = STONE;
         rig.part(Box, [x, 15.0, north + 0.7], [2.0, 38.0, 1.4], 0xba7f48);
         rig.material = STONE;
         for y in [0.4, 9.0, 33.0] {

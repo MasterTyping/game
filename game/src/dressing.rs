@@ -101,11 +101,23 @@ pub fn dress(out: &mut Vec<Instance>, level: &Level, room: Option<usize>) {
     }
 }
 
+/// 방의 끝에서 1.4m 안쪽까지의 빈 바닥 가운데, 사람 키보다 큰 것을 세워도 보여야 할 것을 가리지 않는 자리.
+pub fn margins(level: &Level, room: usize, out: &[Instance]) -> Vec<Vec3> {
+    let Some(floor) = &level.floor else { return vec![] };
+    let [low, high] = crate::hall::edges(level, room);
+    let decor: Vec<Bounds> = out.iter().filter(|i| !crate::shapes::SHELL.contains(&i.shape)).filter_map(bulk).collect();
+    let near = Near::of(level, floor, room, &decor, false);
+    let edge = |p: Vec3| (p.x - low.x).min(high.x - p.x).min(p.z - low.y).min(high.y - p.z);
+    let hides = |p: Vec3| near.shown.iter().filter_map(|s| s.hidden(p)).any(|[l, h]| l < p.y + 2.2 && h > p.y);
+    // 가운데 자리는 1m 격자라 끝에서 반 걸음 안이다. 높은 단에는 세우지 않는다.
+    Spots::of(level, floor, room, &decor).ground.iter().map(|s| s.at).filter(|&p| edge(p) < 1.4 && !hides(p)).collect()
+}
+
 /// 축에 나란한 상자.
 #[derive(Clone, Copy, Debug)]
-struct Bounds {
-    low: Vec3,
-    high: Vec3,
+pub struct Bounds {
+    pub low: Vec3,
+    pub high: Vec3,
 }
 
 impl Bounds {
@@ -117,17 +129,17 @@ impl Bounds {
         p.cmpgt(self.low - margin).all() && p.cmplt(self.high + margin).all()
     }
 
-    fn wide(self, by: Vec3) -> Self {
+    pub fn wide(self, by: Vec3) -> Self {
         Self { low: self.low - by, high: self.high + by }
     }
 
     /// 위에서 내려다본 넓이가 겹치는지.
-    fn over(&self, o: &Bounds) -> bool {
+    pub fn over(&self, o: &Bounds) -> bool {
         self.high.x > o.low.x && self.low.x < o.high.x && self.high.z > o.low.z && self.low.z < o.high.z
     }
 }
 
-fn bounds(b: &Block) -> Bounds {
+pub fn bounds(b: &Block) -> Bounds {
     if let Look::Low(top) = b.look {
         return Bounds { low: b.center - b.half, high: (b.center + b.half).with_y(top) };
     }
@@ -726,7 +738,7 @@ mod tests {
         }
     }
 
-    /// 걷는 단의 끝에서 튀어나온 돌은 딛고 설 턱으로 보인다. 성가퀴를 얹은 벽은 걸을 수 없다.
+    /// 걷는 단의 끝에서 튀어나온 돌은 딛고 설 턱으로 보인다. 성가퀴를 얹은 벽과 방을 두른 벽은 걸을 수 없다.
     #[test]
     fn no_masonry_looks_like_a_ledge() {
         use Shape::*;
@@ -740,10 +752,13 @@ mod tests {
             let floor = level.floor.as_ref().unwrap();
             let out = crate::models::scenery(&level, Some(n));
             let crenels: Vec<Bounds> = out.iter().filter(|i| i.shape == Shape::Crenel as u32).filter_map(bulk).collect();
+            // 방을 두른 벽의 위로는 껍데기의 벽이 이어진다.
+            let [low, high] = crate::hall::edges(&level, n);
+            let inside = |b: &Bounds| b.high.x > low.x + 0.01 && b.low.x < high.x - 0.01 && b.high.z > low.y + 0.01 && b.low.z < high.y - 0.01;
             let near = Near::of(&level, floor, n, &[], true);
             // 방을 두른 난간의 바깥은 허공이라 디딜 곳을 찾지 않는다. 얇은 칸막이의 위에는 설 수 없다.
             let rail = |b: &Bounds| level.blocks.iter().any(|r| matches!(r.look, Look::Hedge | Look::Low(_)) && r.center.y - r.half.y < -1.0 && bounds(r).high == b.high && bounds(r).low == b.low);
-            let tops: Vec<Bounds> = near.solid.iter().map(|s| s.0).filter(|b| !rail(b) && (b.high.x - b.low.x).min(b.high.z - b.low.z) > 0.7 && !crenels.iter().any(|c| c.over(b) && (c.low.y - b.high.y).abs() < 0.3)).collect();
+            let tops: Vec<Bounds> = near.solid.iter().map(|s| s.0).filter(|b| !rail(b) && (b.high.x - b.low.x).min(b.high.z - b.low.z) > 0.7 && inside(b) && !crenels.iter().any(|c| c.over(b) && (c.low.y - b.high.y).abs() < 0.3)).collect();
             for i in out.iter().filter(|i| (Shape::Lancet as u32..=Shape::Arcade as u32).contains(&i.shape) || JUTTING.contains(&i.shape)) {
                 // 표에 없는 모형은 정점으로 잰다.
                 let corners = meshes.ranges[i.shape as usize].clone().map(|v| i.model.transform_point3(meshes.vertices[v as usize].position));

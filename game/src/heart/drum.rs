@@ -7,7 +7,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use super::GOLD;
 use crate::models::{Rig, hex, prop};
-use crate::render::{BRICK, GLOW, Instance, PLAIN, STONE, WOOD};
+use crate::render::{GLOW, Instance, PLAIN, STONE, WOOD};
 use crate::shapes::Shape::*;
 
 /// 면마다 바닥의 두 빛깔과 융단, 가구의 빛깔.
@@ -20,7 +20,7 @@ const FACES: [([u32; 2], u32, u32); 4] = [
 
 /// 돌지 않는 것: 양 끝의 벽과 문틀.
 pub fn decor(out: &mut Vec<Instance>) {
-    let mut rig = Rig { material: BRICK, ..Rig::new(out, AXIS, Quat::IDENTITY) };
+    let mut rig = Rig { material: STONE, ..Rig::new(out, AXIS, Quat::IDENTITY) };
     let (wide, [door, high]) = (HALF * 1.5, DOOR);
     let color = 0x8a5f78;
     let upper = HALF - 4.0;

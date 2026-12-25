@@ -13,6 +13,7 @@ mod front;
 mod fx;
 mod garden;
 mod golem;
+mod hall;
 mod heart;
 mod hud;
 mod models;
@@ -167,6 +168,9 @@ struct App {
     passed: u32,
     script: Option<Vec<(char, u32)>>,
     scenery: Vec<Instance>,
+    /// 지금 방의 빛깔과 촛불. `scenery`와 함께 바뀐다.
+    mood: hall::Mood,
+    lamps: Vec<hall::Lamp>,
     casts: [Cast; 2],
     animators: [Animator; 2],
     /// 보스의 뼈대와, 지금 싸우는 보스의 동작.
@@ -619,8 +623,7 @@ impl App {
     /// 층이 바뀐 뒤 배경과 동작과 옷을 새로 맞춘다.
     fn arrive(&mut self) {
         (self.place, self.room) = (self.world.place(), self.world.room());
-        self.scenery = models::scenery(&self.world.level, self.room);
-        self.world.clutter = models::clutter(&self.scenery);
+        self.furnish();
         self.critters.clear();
         self.animators = std::array::from_fn(|i| Animator::new(&self.casts[i]));
         self.forms = std::array::from_fn(|i| Form::wearing(forms::worn(&self.world, i)));
@@ -687,8 +690,7 @@ impl App {
         }
         if self.world.room() != self.room {
             self.room = self.world.room();
-            self.scenery = models::scenery(&self.world.level, self.room);
-            self.world.clutter = models::clutter(&self.scenery);
+            self.furnish();
             self.last = Instant::now();
             // 화면이 덮인 사이에 바꿔, 밀던 공이 없는 방에서 미는 자세로 나오지 않게 한다.
             self.animators = std::array::from_fn(|i| Animator::new(&self.casts[i]));
@@ -820,7 +822,18 @@ impl App {
         if let Some(console) = &self.console {
             pads::draw(&mut ui, console, &self.settings.pad, &self.connected(), true, self.started.elapsed().as_secs_f32());
         }
-        Frame { veil, under, views, heroes, instances, bones, ui: ui.quads, time, sky: models::sky(&self.world.level, self.settings.calm) }
+        // 화면을 차분하게 두면 촛불이 흔들리지 않는다.
+        let mood = hall::Mood { flicker: if self.settings.calm { 0.0 } else { self.mood.flicker }, ..self.mood };
+        Frame { veil, under, views, heroes, instances, bones, ui: ui.quads, time, sky: models::sky(&self.world.level, self.settings.calm), mood, lamps: self.lamps.clone() }
+    }
+
+    /// 지금 방의 배경과 빛을 새로 만든다.
+    fn furnish(&mut self) {
+        let room = self.world.room();
+        self.scenery = models::scenery(&self.world.level, room);
+        self.world.clutter = models::clutter(&self.scenery);
+        self.mood = hall::mood(&self.world.level, room);
+        self.lamps = hall::lamps(&self.scenery, models::hex(self.world.level.floor.as_ref().map_or(0xffb052, |f| hall::candle(f.place))));
     }
 
     /// 장면을 바꾸는 동안 화면을 덮는 것.
@@ -854,7 +867,7 @@ impl App {
         }
         ui.fade(1.0 - flown.map_or(0.0, |now| (now / 14.0).min(1.0)));
         let bones = title::storm(flown.zip(self.flight).map_or(time, |(now, f)| title::struck(f.2, now, calm)));
-        Frame { veil: self.veil(t), under: ui.quads.len(), views, heroes: [Vec4::ZERO; 2], instances, bones, ui: ui.quads, time, sky: Sky::Night }
+        Frame { veil: self.veil(t), under: ui.quads.len(), views, heroes: [Vec4::ZERO; 2], instances, bones, ui: ui.quads, time, sky: Sky::Night, mood: hall::Mood::OPEN, lamps: vec![] }
     }
 
     /// 시험 방에서 이정표에 처음 닿거나 끝냈을 때 터미널에 한 줄을 남긴다. 시험 플레이의 기록이다.
@@ -1337,7 +1350,9 @@ fn main() {
         camps: vec![],
         passed: 0,
         script: None,
-        scenery: models::scenery(&world.level, world.room()),
+        scenery: vec![],
+        mood: hall::Mood::OPEN,
+        lamps: vec![],
         world,
         demo,
         held: None,
@@ -1357,7 +1372,7 @@ fn main() {
         bars: 0.0,
         idle: 0,
     };
-    app.world.clutter = models::clutter(&app.scenery);
+    app.furnish();
     if std::env::args().any(|a| a == "--menu=3") {
         app.console = Some(Console::default());
     }

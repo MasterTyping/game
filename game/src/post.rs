@@ -6,7 +6,7 @@ use wgpu::*;
 /// 밝기 1을 넘는 빛을 담는 형식.
 pub const HDR: TextureFormat = TextureFormat::Rgba16Float;
 /// 그늘을 담는 형식.
-pub const SHADE: TextureFormat = TextureFormat::R8Unorm;
+pub const SHADE: TextureFormat = TextureFormat::Rgba16Float;
 /// 번짐이 퍼지는 단계 수. 하나마다 두 배 넓게 번진다.
 const LEVELS: u32 = 6;
 

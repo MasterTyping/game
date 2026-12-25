@@ -11,7 +11,7 @@ use super::{LEAVES, PETALS, THEME};
 use crate::dressing::gothic;
 use crate::fx;
 use crate::models::{Rig, hex};
-use crate::render::{BRICK, GLOW, GRASS, Instance, PLAIN, STONE, TERRAIN, WOOD};
+use crate::render::{GLOW, GRASS, Instance, PLAIN, STONE, TERRAIN, WOOD};
 use crate::shapes::Shape::*;
 
 const WALL: u32 = 0xcdbb9c;
@@ -50,7 +50,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
 
     // 무너진 풍차. 창과 버팀벽이 네 쪽으로 난다.
     let [thick, high] = TOWER;
-    rig.material = BRICK;
+    rig.material = STONE;
     rig.part(Cylinder, [0.0, high / 2.0, 0.0], [thick * 2.0, high, thick * 2.0], WALL);
     rig.material = STONE;
     for (y, grow) in [(0.3, 0.7), (6.6, 0.3), (high, 0.8)] {
@@ -64,7 +64,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     }
     gothic::roof(out, center + Vec3::Y * (high + 1.6), thick * 1.7, 6.0, SLATE);
     // 한쪽이 무너진 꼭대기의 벽
-    let mut rig = Rig { material: BRICK, ..Rig::new(out, center, Quat::IDENTITY) };
+    let mut rig = Rig { material: STONE, ..Rig::new(out, center, Quat::IDENTITY) };
     for n in (0..12).filter(|n| !(3..6).contains(n)) {
         let turn = n as f32 * TAU / 12.0;
         rig.turned(Box, spot(turn, thick - 0.3) + Vec3::Y * (high + 0.9 + (n % 3) as f32 * 0.25), Quat::from_rotation_y(turn), Vec3::new(0.6, 1.8, 1.5), hex(WALL));
@@ -113,7 +113,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
             for i in 0..5 {
                 let z = (i as f32 - 2.0) * size.z / 5.0;
                 let tall = 0.5 + ((n * 3 + i * 5 + k) % 4) as f32 * 0.14;
-                rig.material = BRICK;
+                rig.material = STONE;
                 rig.part(Box, [b.half.x + 0.15, tall / 2.0 - 0.1, z], [0.7, tall, size.z / 5.0 - 0.15], WALL);
                 if i % 2 == 0 {
                     rig.material = GRASS;

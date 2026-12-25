@@ -12,7 +12,7 @@ use sim::level::{Ball as Orb, Block, Bramble, Enemy, Hook, Lesson, Level, Look, 
 use sim::{DT, FLIP_TICKS, Player, RADIUS, STOMP_HIT, STOMP_TICKS, World};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::{Device, clock, crystal, devices, dressing, forms, fx, garden, golem, heart, rooms, spells, throne};
+use crate::{Device, clock, crystal, devices, dressing, forms, fx, garden, golem, hall, heart, rooms, spells, throne};
 use crate::fx::{Bulk, Style};
 use crate::anim::{Animator, Cast, FILM, FILM_RISE, RING};
 use crate::critters::Critters;
@@ -21,7 +21,7 @@ use crate::hud::{Buttons, buttons};
 use crate::pads::Binds;
 use crate::puppet::{Puppet, Stage, Troupe};
 use crate::outside;
-use crate::render::{BOARD, BUBBLE, CRYSTAL, ENERGY, FACET, GLOW, GRASS, Instance, LUCENT, PILLAR, PLAIN, RUNE, SKY, Sky, SOFT, SPRITE, STONE, TERRAIN, WHOLE};
+use crate::render::{BOARD, BUBBLE, CRYSTAL, ENERGY, FACET, GLOW, GRASS, Instance, LUCENT, PILLAR, PLAIN, RUNE, SKY, Sky, SOFT, SPRITE, STONE, TERRAIN, UNCAST, WHOLE};
 use crate::shapes::Shape::{self, *};
 
 pub(crate) const WHITE: u32 = 0xfff8ea;
@@ -267,7 +267,13 @@ pub fn scenery(level: &Level, room: Option<usize>) -> Vec<Instance> {
     }
     dressing::dress(&mut out, level, room);
     only(&mut out, level, room);
-    outside::surround(&mut out, level, room);
+    let hall = hall::of(level, room);
+    if let Some((hall, room)) = hall.zip(room) {
+        let hidden = hall::hides(level, room, hall);
+        out.retain(|i| !hidden(i));
+        hall::build(&mut out, level, room, hall);
+    }
+    outside::surround(&mut out, level, room, hall);
     out
 }
 
@@ -1504,8 +1510,15 @@ pub fn actors(
 
 pub(crate) fn blocks(out: &mut Vec<Instance>, world: &World) {
     let theme = world.level.floor.as_ref().map(|f| theme(f.place));
+    // 방을 두른 벽은 창으로 드는 달빛을 막지 않는다.
+    let ground = world.room().map(|n| hall::edges(&world.level, n));
+    let outer = |b: &Block| {
+        let past = |[low, high]: [Vec2; 2]| { let b = dressing::bounds(b); b.high.x <= low.x + 0.01 || b.low.x >= high.x - 0.01 || b.high.z <= low.y + 0.01 || b.low.z >= high.y - 0.01 };
+        matches!(b.look, Look::Prop | Look::Hedge | Look::Low(_) | Look::Secret) && ground.is_some_and(past)
+    };
     for (n, b) in world.level.blocks.iter().enumerate() {
         let size = b.half * 2.0;
+        let from = out.len();
         let mut rig = Rig::new(out, b.center, b.rot);
         match b.look {
             Look::Floor | Look::Slope => {
@@ -1618,6 +1631,9 @@ pub(crate) fn blocks(out: &mut Vec<Instance>, world: &World) {
             }
             Look::Barrier if world.level.gates.iter().any(|g| g.block == n) => rooms::lattice(out, b.center, b.half),
             Look::Sealed(Element::Earth) | Look::Barrier | Look::Unseen | Look::Stage | Look::Ghost | Look::Ball(_) => {}
+        }
+        if outer(b) {
+            out[from..].iter_mut().filter(|i| i.material == STONE).for_each(|i| i.form = UNCAST);
         }
     }
 }

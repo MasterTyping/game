@@ -12,7 +12,7 @@ use super::{GOLD, THEME};
 use crate::dressing::heart::put;
 use crate::fx;
 use crate::models::{Rig, WHITE, hex, random};
-use crate::render::{BRICK, CLIFF, CRYSTAL, GLOW, Instance, PLAIN, RUNNING, STONE};
+use crate::render::{CLIFF, CRYSTAL, GLOW, Instance, PLAIN, RUNNING, STONE};
 use crate::shapes::Shape::*;
 
 const GALE: u32 = 0x8ff0ff;
@@ -173,7 +173,7 @@ fn fire(out: &mut Vec<Instance>, at: Vec3, warn: bool) {
     }
     for (n, (x, z)) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)].into_iter().enumerate() {
         let foot = Vec3::new(x * (far + 0.9), 0.0, z * (far + 0.9));
-        rig.material = BRICK;
+        rig.material = STONE;
         rig.turned(Cylinder, foot + Vec3::Y * 0.4, Quat::IDENTITY, Vec3::new(2.4, 5.0, 2.4), hex(0x5a3a40));
         rig.material = PLAIN;
         rig.turned(Cylinder, foot + Vec3::Y * 3.0, Quat::IDENTITY, Vec3::new(3.0, 0.5, 3.0), hex(0xc08c34));

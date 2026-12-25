@@ -16,7 +16,7 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 use crate::dressing::gothic;
 use crate::models::{DARK, Rig, Theme, hex, random, theme};
 use crate::fx::{self, Bulk, DANGER, Style};
-use crate::render::{BRICK, CRYSTAL, GLAZED, GLOW, GRASS, Instance, PLAIN, STONE, TERRAIN, WOOD};
+use crate::render::{CRYSTAL, GLAZED, GLOW, GRASS, Instance, PLAIN, STONE, TERRAIN, WOOD};
 use crate::rooms;
 use crate::shapes::Shape::*;
 
@@ -31,12 +31,12 @@ const LEAVES: [u32; 3] = [0xffffff, 0xe4e8da, 0xf4f0d8];
 const PETALS: [u32; 3] = [0xa8506a, 0xb8b4b8, 0xb08c40];
 
 pub const THEME: Theme = Theme {
-    floor: (TERRAIN, 0x76945a),
-    wall: (BRICK, 0xd6985e),
-    hedge: (TERRAIN, 0x44633a),
-    trim: 0xdab490,
+    floor: (STONE, 0xa4aaa8),
+    wall: (STONE, 0x868c90),
+    hedge: (STONE, 0x767c7c),
+    trim: 0xb4b8ba,
     cloths: [0x7e5cb8, 0xb03e4c, 0x2c859e, 0x348a58, 0xc08e34],
-    green: true,
+    green: false,
 };
 
 /// 잎과 꽃을 따로 심는 미로의 자리인지.
@@ -219,7 +219,7 @@ pub fn hub(out: &mut Vec<Instance>, level: &Level) {
     }
     // 세 지붕: 슬레이트 고깔, 유리 돔, 본성의 첨탑
     let spire = |rig: &mut Rig, foot: Vec3, wide: f32, tall: f32, cap: f32| {
-        rig.material = BRICK;
+        rig.material = STONE;
         rig.turned(Cylinder, foot + Vec3::Y * tall / 2.0, Quat::IDENTITY, Vec3::new(wide, tall, wide), hex(THEME.wall.1));
         rig.material = STONE;
         rig.turned(Cylinder, foot + Vec3::Y * (tall - 0.3), Quat::IDENTITY, Vec3::new(wide * 1.12, 0.6, wide * 1.12), hex(THEME.trim));

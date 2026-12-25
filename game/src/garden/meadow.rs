@@ -10,7 +10,7 @@ use sim::level::{Level, Look};
 
 use super::{LEAVES, PETALS, THEME, turf};
 use crate::models::{Rig, hex, random};
-use crate::render::{BRICK, GRASS, Instance, PLAIN, STONE, TERRAIN, WOOD};
+use crate::render::{GRASS, Instance, PLAIN, STONE, TERRAIN, WOOD};
 use crate::shapes::Shape::*;
 
 const WIDE: f32 = 345.0;
@@ -108,7 +108,7 @@ fn north(out: &mut Vec<Instance>, at: f32) {
 /// 물이 차는 자리를 양옆에서 받치는 수로의 옆벽과 기둥. 가운데는 비어 있어 떨어지는 것이 보인다.
 fn aqueduct(out: &mut Vec<Instance>, at: f32) {
     for side in [-1.0, 1.0] {
-        let mut rig = Rig { material: BRICK, ..Rig::new(out, POOL + Vec3::new(at, 0.0, side * (WATER.y / 2.0 + 0.45)), Quat::IDENTITY) };
+        let mut rig = Rig { material: STONE, ..Rig::new(out, POOL + Vec3::new(at, 0.0, side * (WATER.y / 2.0 + 0.45)), Quat::IDENTITY) };
         rig.part(Box, [0.0, -1.7, 0.0], [WATER.x, 3.2, 0.6], THEME.wall.1);
         for x in [-8.0, 0.0, 8.0] {
             rig.part(Box, [x, -10.0, 0.0], [1.6, 14.0, 1.0], THEME.wall.1);
@@ -122,14 +122,14 @@ fn aqueduct(out: &mut Vec<Instance>, at: f32) {
 fn valley(out: &mut Vec<Instance>, at: f32) {
     let rail = -REACH - RIM;
     for z in [MIDDLE - TREAD, MIDDLE + TREAD] {
-        let mut rig = Rig { material: BRICK, ..Rig::new(out, Vec3::new(at - VALLEY / 2.0, rail, z), Quat::IDENTITY) };
+        let mut rig = Rig { material: STONE, ..Rig::new(out, Vec3::new(at - VALLEY / 2.0, rail, z), Quat::IDENTITY) };
         rig.part(Box, [0.0, -0.7, 0.0], [VALLEY + 3.0, 1.4, 1.5], THEME.wall.1);
         rig.material = STONE;
         rig.part(Box, [0.0, -0.05, 0.0], [VALLEY + 3.0, 0.3, 1.8], THEME.trim);
         let count = (VALLEY / 10.0) as i32;
         for n in 0..=count {
             let x = (n as f32 / count as f32 - 0.5) * (VALLEY - 2.0);
-            rig.material = BRICK;
+            rig.material = STONE;
             rig.part(Box, [x, -8.0, 0.0], [2.2, 14.0, 1.4], THEME.wall.1);
             rig.material = STONE;
             rig.part(Box, [x, -1.7, 0.0], [3.6, 0.7, 1.7], THEME.trim);

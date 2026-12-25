@@ -15,14 +15,14 @@ use crate::dressing::gothic;
 use crate::{fx, golem};
 use crate::models::{Rig, Theme, hex, random};
 use crate::rooms::dress;
-use crate::render::{BRICK, CRYSTAL, GLOW, Instance, LUCENT, PLAIN, STONE};
+use crate::render::{CRYSTAL, GLOW, Instance, LUCENT, PLAIN, STONE};
 use crate::shapes::Shape::{self, *};
 
 pub const THEME: Theme = Theme {
-    floor: (STONE, 0x8fb2ad),
-    wall: (BRICK, 0xd69c68),
-    hedge: (STONE, 0x567f82),
-    trim: 0xdab69a,
+    floor: (STONE, 0x94a8a6),
+    wall: (STONE, 0x7e8c8c),
+    hedge: (STONE, 0x5c7476),
+    trim: 0xb0bcbc,
     cloths: [0x2f7a80, 0x8c2f50, 0x55488c, 0x9c5a72, 0x3a6a8c],
     green: false,
 };

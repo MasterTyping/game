@@ -15,7 +15,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use crate::dressing::gothic;
 use crate::models::{DARK, Rig, Theme, hex, prop as model, random};
 use crate::fx;
-use crate::render::{BRICK, GLOW, Instance, PLAIN, STONE, WOOD};
+use crate::render::{GLOW, Instance, PLAIN, STONE, WOOD};
 use crate::rooms;
 use crate::shapes::Shape::*;
 
@@ -28,10 +28,10 @@ const IRON: u32 = 0x5b5561;
 const WARN: u32 = fx::DANGER;
 
 pub const THEME: Theme = Theme {
-    floor: (WOOD, 0xc48e58),
-    wall: (BRICK, 0xba7f48),
-    hedge: (WOOD, 0x7a4a2c),
-    trim: 0xc49c74,
+    floor: (STONE, 0xa8a29a),
+    wall: (STONE, 0x88847e),
+    hedge: (STONE, 0x7a756e),
+    trim: 0xb0aaa0,
     cloths: [0x2f8f8a, 0xff8a2b, 0x34699a, 0xb8433a, 0x4f8f4a],
     green: false,
 };
@@ -256,7 +256,7 @@ fn towers(rig: &mut Rig) {
         // 종탑의 비탈에서는 내려가는 길을 따라 낮아진다.
         let slope = |x: f32| (48.0 - (x - SPANS[BELFRY][0] - 46.0) * 0.22).clamp(0.0, 48.0);
         let base = if x > SPANS[BELFRY][0] - 8.0 && x < SPANS[BELFRY][1] + 16.0 { slope(x) - 14.0 } else { 0.0 };
-        rig.material = BRICK;
+        rig.material = STONE;
         rig.part(Box, [x, base + tall / 2.0 - 30.0, z], [6.0, tall + 60.0, 6.0], if i % 2 == 0 { 0xb67a48 } else { 0xc48a54 });
         // 종탑 옆에서는 밑동까지 드러난다. 돌띠와 창으로 층을 나눈다.
         for n in 1..if x > 1010.0 { 6 } else { 2 } {
