@@ -67,6 +67,16 @@ pub enum Effect {
     Fanfare,
     Faint,
     Portal,
+    /// 원소 스킬을 쓴다.
+    Cast(Spell),
+    /// 스킬이 들을 자리가 아니다.
+    Fizzle,
+    /// 기름이 터진다.
+    Blast,
+    /// 물줄기를 뿜는 동안 되풀이한다.
+    Spray,
+    /// 스킬의 원소를 바꾼다.
+    Pick(Option<sim::rpg::Element>),
     /// 팻말이 떨어지는 휘파람.
     Whistle,
     /// 팻말을 친다. 칠수록 높아진다.
@@ -75,8 +85,11 @@ pub enum Effect {
 
 use Effect::*;
 use sim::rpg::Element::*;
+use sim::spell::Spell;
 
-const EFFECTS: [Effect; 61] = [
+const EFFECTS: [Effect; 77] = [
+    Cast(Spell::Gust), Cast(Spell::Whirl), Cast(Spell::Pillar), Cast(Spell::Vine), Cast(Spell::Jet), Cast(Spell::Frost), Cast(Spell::Oil), Cast(Spell::Ember),
+    Fizzle, Blast, Spray, Pick(None), Pick(Some(Wind)), Pick(Some(Water)), Pick(Some(Earth)), Pick(Some(Fire)),
     Jump, DoubleJump, Kick, Slip, Locked, Lull, Boot, Rumble, Wobble, Dash, Shoot(0), Shoot(1), Shoot(2), Shoot(3), Shoot(4), Shoot(5), Shoot(6), Shoot(7), Pop, Hit,
     Weak, Hurt, Heal, Coin, Key, Buy, Save, LevelUp, Switch, Gate, Hook, Transform, Land, Creak, Thunder, Talk(0), Talk(1), Talk(2),
     Talk(3), Talk(4), Talk(5), Select, BossAppear, Fanfare, Faint, Portal, Element(None), Element(Some(Earth)),
@@ -912,6 +925,29 @@ fn recipe(effect: Effect) -> (f32, Vec<Note>) {
             notes.push(n(&WIND, 0.0, 0.8, 1200.0, 12000.0, 0.6));
             (0.45, notes)
         }
+        Cast(spell) => match spell {
+            Spell::Gust => (0.42, vec![n(&WIND, 0.0, 0.28, 900.0, 7000.0, 1.2), n(&FLUTE, 0.0, 0.14, 330.0, 740.0, 0.35)]),
+            Spell::Whirl => (0.4, vec![n(&WIND, 0.0, 0.5, 500.0, 5200.0, 1.0), n(&FLUTE, 0.04, 0.12, 440.0, 660.0, 0.3), n(&FLUTE, 0.18, 0.2, 587.0, 988.0, 0.3)]),
+            Spell::Pillar => (0.5, vec![n(&TIMPANI, 0.0, 0.3, 58.0, 82.0, 1.5), n(&HISS, 0.0, 0.25, 700.0, 300.0, 0.6), n(&WOOD, 0.22, 0.05, 260.0, 150.0, 1.0)]),
+            Spell::Vine => (0.4, [0.0, 0.07, 0.14, 0.21].map(|at| n(&PLUCK, at, 0.12, 196.0 + at * 1400.0, 262.0 + at * 1500.0, 0.6)).to_vec()),
+            Spell::Jet => (0.35, vec![n(&HISS, 0.0, 0.16, 1200.0, 5200.0, 0.8), n(&BLOOP, 0.0, 0.1, 300.0, 820.0, 0.6)]),
+            Spell::Frost => (0.38, [tune(&BELL, 0.05, 0.4, "e7 b6 g#6 -"), vec![n(&HISS, 0.0, 0.2, 14000.0, 5000.0, 0.5)]].concat()),
+            Spell::Oil => (0.42, vec![n(&BLOOP, 0.0, 0.1, 220.0, 130.0, 1.0), n(&BLOOP, 0.28, 0.12, 180.0, 90.0, 1.0)]),
+            Spell::Ember => (0.4, vec![n(&WIND, 0.0, 0.22, 400.0, 4200.0, 1.0), n(&HISS, 0.02, 0.12, 7000.0, 2200.0, 0.6)]),
+        },
+        Fizzle => (0.22, vec![n(&HISS, 0.0, 0.1, 1800.0, 500.0, 0.6), n(&BLOOP, 0.02, 0.1, 260.0, 150.0, 0.6)]),
+        Blast => (0.62, vec![n(&TIMPANI, 0.0, 0.5, 92.0, 38.0, 1.8), n(&HISS, 0.0, 0.35, 5000.0, 400.0, 1.0), n(&WIND, 0.03, 0.5, 2600.0, 200.0, 0.8)]),
+        Spray => (0.22, vec![n(&HISS, 0.0, 0.15, 3600.0, 3000.0, 0.6)]),
+        Pick(element) => {
+            let (note, high) = match element {
+                None => (523.0, 659.0),
+                Some(Wind) => (587.0, 880.0),
+                Some(Water) => (698.0, 1047.0),
+                Some(Earth) => (392.0, 523.0),
+                Some(Fire) => (494.0, 740.0),
+            };
+            (0.25, vec![n(&BELL, 0.0, 0.08, note, note, 0.7), n(&BELL, 0.06, 0.16, high, high, 0.7)])
+        }
         Whistle => (0.35, vec![n(&FLUTE, 0.0, 1.4, 1760.0, 440.0, 0.8)]),
         Knock(step) => {
             let pitch = 523.0 * [1.0, 1.125, 1.25, 1.333, 1.5, 1.667, 1.875, 2.0, 2.25][step];
@@ -1486,7 +1522,7 @@ mod tests {
         for track in [Track::Title, Track::Boss] {
             shared.songs[track as usize].get_or_init(|| vec![[i16::MAX; 2]; 1000]);
         }
-        let (queue, effects) = sync_channel(64);
+        let (queue, effects) = sync_channel(EFFECTS.len());
         (queue, Mixer::new(Arc::new(shared), effects))
     }
 

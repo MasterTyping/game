@@ -5,7 +5,8 @@ use sim::boss::Boss;
 use sim::camera::Pose;
 use sim::castle::{DEPTH, Floor, Place};
 use sim::sign::Prize;
-use sim::rpg::{Element, Event, Hero, STATS, Skill, WEAPONS, Ware};
+use sim::rpg::{ELEMENTS, Element, Event, Hero, STATS, Skill, WEAPONS, Ware};
+use sim::spell::Spell;
 use sim::story::{Mood, Speaker};
 use sim::{Choice, DT, World};
 
@@ -287,7 +288,7 @@ const BESIDE: f32 = 5.0;
 #[allow(clippy::too_many_arguments)]
 fn partner(ui: &mut Ui, i: usize, worn: Option<Element>, (at, far): (Vec3, f32), pose: Pose, rect: Rect, shared: bool, k: f32) {
     // 위에는 상태판과 지도가 있다.
-    let (low, high) = (rect.0 + Vec2::new(52.0, 172.0) * k, rect.0 + rect.1 - Vec2::new(52.0, 84.0) * k);
+    let (low, high) = (rect.0 + Vec2::new(52.0, 212.0) * k, rect.0 + rect.1 - Vec2::new(52.0, 84.0) * k);
     let (spot, out) = beacon(pose, rect, at + Vec3::Y * 1.9, (low, high));
     // 화면이 나뉘고 합쳐지는 동안에는 놓을 자리가 없다.
     if out.is_none() && (shared || far < APART) || far < BESIDE || high.cmple(low).any() {
@@ -350,7 +351,8 @@ fn over_folks(ui: &mut Ui, world: &World, k: f32, spot: impl Fn(Vec3) -> Option<
 fn notices(ui: &mut Ui, world: &World, t: f32, k: f32, spot: impl Fn(Vec3) -> Option<Vec2>) {
     for n in &world.notices {
         let (text, color, size) = match n.event {
-            Event::Pop(_) | Event::Crash(_) | Event::Pick | Event::Fanfare | Event::Slip | Event::Sleep | Event::Kick | Event::Learned(_) | Event::Whistle | Event::Secret => continue,
+            Event::Pop(_) | Event::Crash(_) | Event::Pick | Event::Fanfare | Event::Slip | Event::Sleep | Event::Kick | Event::Learned(_) | Event::Whistle | Event::Secret | Event::Cast(_) | Event::Blast => continue,
+            Event::Fizzle => ("듣지 않는다".into(), ASH, 18.0),
             Event::Bought => ("잘 쓰게.".into(), CREAM, 26.0),
             Event::Weak(d) => (format!("약점! {d:.0}"), EMBER, 32.0),
             Event::Guarded => ("막혔다".into(), 0xcdb8ff, 22.0),
@@ -390,10 +392,10 @@ fn notices(ui: &mut Ui, world: &World, t: f32, k: f32, spot: impl Fn(Vec3) -> Op
 /// 아직 없는 능력을 배우는 곳. 지금 `here`에 있다.
 fn school(skill: Skill, here: Place) -> &'static str {
     match (skill, here) {
-        (Skill::WallKick | Skill::DoubleJump, Place::Rooms) | (Skill::Beast, Place::Garden) => "이곳",
+        (Skill::WallKick | Skill::DoubleJump | Skill::Wind | Skill::Water, Place::Rooms) | (Skill::Beast | Skill::Earth | Skill::Fire, Place::Garden) => "이곳",
         (Skill::Hook, Place::Clock | Place::Crystal) | (Skill::Pound, Place::Clock) | (Skill::Dash, Place::Crystal) => "이곳",
-        (Skill::WallKick | Skill::DoubleJump, _) => "정원의 돌문 너머",
-        (Skill::Beast, _) => "바람의 정원",
+        (Skill::WallKick | Skill::DoubleJump | Skill::Wind | Skill::Water, _) => "정원의 돌문 너머",
+        (Skill::Beast | Skill::Earth | Skill::Fire, _) => "바람의 정원",
         (Skill::Hook, _) => "태엽 탑이나 수정 온실",
         (Skill::Pound, _) => "태엽 탑",
         (Skill::Dash, _) => "수정 온실",
@@ -411,6 +413,12 @@ fn lesson(skill: Skill, i: usize, b: &Buttons) -> String {
         (Skill::Dash, _) => format!("{} 키로 돌진해 수정을 깬다", b.dash),
         (Skill::Pound, 0) => format!("공중에서 {}", b.special),
         (Skill::Pound, _) => "1P가 쓰는 능력".into(),
+        (Skill::Wind | Skill::Water | Skill::Earth | Skill::Fire, _) => {
+            let element = ELEMENTS.into_iter().find(|e| e.skill() == skill).unwrap_or_default();
+            let spell = Spell::of(element, i);
+            let next = if element == ELEMENTS[0] { String::new() } else { format!("   원소 바꾸기 {}", b.next) };
+            format!("{}  {}   {}{next}", spell.name(), b.spell, spell.about())
+        }
     }
 }
 
@@ -457,7 +465,8 @@ fn status(ui: &mut Ui, world: &World, i: usize, worn: Option<Element>, beast: bo
     let place = |x: f32, y: f32, wide: f32| Vec2::new(if i == 0 { x * k } else { ui.size.x - (x + wide) * k }, top + y * k);
     const WIDE: f32 = 236.0;
     let (face_at, left) = (place(20.0, 20.0, 76.0), place(112.0, 0.0, WIDE));
-    ui.frame(Style::Haze, place(-50.0, -30.0, 440.0), Vec2::new(440.0, 160.0) * k, k, Vec4::ONE);
+    let element = world.element(i);
+    ui.frame(Style::Haze, place(-50.0, -30.0, 440.0), Vec2::new(440.0, if element.is_some() { 212.0 } else { 160.0 }) * k, k, Vec4::ONE);
     let part = hero.hp / hero.max_hp();
     let (picture, back) = face(worn, i, if part <= 0.25 { HURT } else { Mood::Calm as usize });
     // 동물 그림에는 원소의 옷이 없으므로 옷을 입었으면 얼굴을 그대로 둔다.
@@ -485,6 +494,45 @@ fn status(ui: &mut Ui, world: &World, i: usize, worn: Option<Element>, beast: bo
         let swap = buttons(device, pad).swap;
         let what = if ui.key_width(&swap, 14.0 * k) + ui.width(" 바꾸기", 16.0 * k) < room { "바꾸기" } else { "" };
         prompts(ui, &[(&swap, what)], left + Vec2::new(WIDE - 2.0, 80.0) * k, 14.0 * k, room, rgba(ASH, 1.0), Align::Right);
+    }
+    if let Some(element) = element {
+        arts(ui, world, i, element, &buttons(device, pad), left + Vec2::Y * 106.0 * k, WIDE * k, k);
+    }
+}
+
+/// 배운 원소와 지금 고른 스킬. `at`은 왼쪽 위다.
+#[allow(clippy::too_many_arguments)]
+fn arts(ui: &mut Ui, world: &World, i: usize, element: Element, b: &Buttons, at: Vec2, wide: f32, k: f32) {
+    let mut x = 10.0;
+    let known: Vec<Element> = world.elements().collect();
+    for &e in &known {
+        let chosen = e == element;
+        let size = if chosen { 19.0 } else { 11.0 };
+        let middle = at + Vec2::new(x, 11.0) * k;
+        if chosen {
+            ui.rect(middle - 12.5 * k, Vec2::splat(25.0 * k), rgba(CREAM, 0.9), 12.5 * k);
+            ui.rect(middle - 11.0 * k, Vec2::splat(22.0 * k), rgba(INK, 1.0), 11.0 * k);
+        }
+        ui.rect(middle - size * k / 2.0, Vec2::splat(size * k), rgba(forms::color(Some(e)), if chosen { 1.0 } else { 0.6 }), size * k / 2.0);
+        x += 21.0;
+    }
+    let spell = Spell::of(element, i);
+    // 다시 쓸 수 있을 때까지는 흐리다.
+    let ready = world.players[i].as_ref().is_some_and(|p| p.spell_wait == 0);
+    let name = at + Vec2::new(x + 4.0, 2.0) * k;
+    let used = outlined(ui, spell.name(), name, 18.0 * k, rgba(forms::color(Some(element)), if ready { 1.0 } else { 0.45 }), Align::Left);
+    let end = at + Vec2::new(wide - 2.0 * k, 0.0);
+    prompts(ui, &[(&b.spell, "")], end + Vec2::Y * 4.0 * k, 14.0 * k, end.x - name.x - used - 8.0 * k, rgba(ASH, 1.0), Align::Right);
+    let partner = Spell::of(element, 1 - i).name();
+    let mut more: Vec<(&str, &str)> = vec![];
+    if world.solo() {
+        more.push((&b.other, partner));
+    }
+    if known.len() > 1 {
+        more.push((&b.next, "원소 바꾸기"));
+    }
+    if !more.is_empty() {
+        prompts(ui, &more, end + Vec2::Y * 32.0 * k, 14.0 * k, wide - 4.0 * k, rgba(ASH, 1.0), Align::Right);
     }
 }
 
@@ -755,15 +803,18 @@ pub(crate) struct Buttons {
     pub roll: String,
     pub swap: String,
     pub menu: String,
+    pub spell: String,
+    pub next: String,
+    pub other: String,
 }
 
 pub(crate) fn buttons(device: Option<Device>, pad: &Binds) -> Buttons {
-    let [jump, attack, special, dash, roll, swap, menu] = match device {
-        Some(Device::Pad(_)) => [Deed::Jump, Deed::Attack, Deed::Special, Deed::Dash, Deed::Roll, Deed::Swap, Deed::Menu].map(|d| pad.label(d)),
-        Some(Device::Keyboard(1)) => ["Enter", ".", "/", ",", "오른쪽 Shift", ";", "Backspace"].map(str::to_owned),
-        _ => ["Space", "F", "G", "E", "왼쪽 Shift", "Q", "Tab"].map(str::to_owned),
+    let [jump, attack, special, dash, roll, swap, menu, spell, next, other] = match device {
+        Some(Device::Pad(_)) => [Deed::Jump, Deed::Attack, Deed::Special, Deed::Dash, Deed::Roll, Deed::Swap, Deed::Menu, Deed::Spell, Deed::Next, Deed::Other].map(|d| pad.label(d)),
+        Some(Device::Keyboard(1)) => ["Enter", ".", "/", ",", "오른쪽 Shift", ";", "Backspace", "'", "[", "\\"].map(str::to_owned),
+        _ => ["Space", "F", "G", "E", "왼쪽 Shift", "Q", "Tab", "R", "T", "V"].map(str::to_owned),
     };
-    Buttons { jump, attack, special, dash, roll, swap, menu }
+    Buttons { jump, attack, special, dash, roll, swap, menu, spell, next, other }
 }
 
 /// 밑에 금줄을 그은 제목. `at`은 글자의 위쪽 가운데다.
@@ -827,7 +878,7 @@ fn menu(ui: &mut Ui, world: &World, devices: [Option<Device>; 2], settings: &Set
         let hero = &world.heroes[i];
         let at = Vec2::new(left + (size.x + gap) * n as f32, (ui.size.y - size.y) / 2.0);
         ui.frame(Style::Slab, at, size, 1.4 * k, Vec4::ONE);
-        portrait(ui, face(WEAPONS[hero.weapon].bubble.element, i, if hero.points > 0 { Mood::Happy } else { Mood::Calm } as usize), None, at + Vec2::new(42.0, 36.0) * k, 80.0 * k, k);
+        portrait(ui, face(forms::worn(world, i), i, if hero.points > 0 { Mood::Happy } else { Mood::Calm } as usize), None, at + Vec2::new(42.0, 36.0) * k, 80.0 * k, k);
         gilded(ui, &format!("{}P  레벨 {}", i + 1, world.party.level), at + Vec2::new(144.0, 28.0) * k, 28.0 * k, 1.0, Align::Left);
         ui.text(&format!("성장 점수 {}", hero.points), at + Vec2::new(144.0, 66.0) * k, 19.0 * k, rgba(if hero.points > 0 { EMBER } else { ASH }, 1.0), Align::Left);
         let weapon = &WEAPONS[hero.weapon];

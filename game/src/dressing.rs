@@ -655,6 +655,8 @@ mod tests {
     /// 노트북 GPU(RTX 5060보다 서너 배 느린 것)로 두 화면을 60프레임에 그리는 양. 개수와 합은 소품만, 그림자가 담는 100m 안은 지도의 장식까지 센다.
     const MOST: usize = 4000;
     const TRIANGLES: usize = 1_800_000;
+    /// 방을 두른 먼 성 모두. 소품이 아니라서 따로 센다. 한 화면에는 일부만 든다.
+    const CASTLE: usize = 90_000;
     /// 노트북에서 잰 값이 아니다. 150만이 목표지만, 수정 층의 지하 온실은 층의 소품만으로 그쯤 되어 건축을 얹으면 162만이다. 나머지 방은 153만을 넘지 않는다.
     const DENSE: usize = 1_640_000;
 
@@ -682,7 +684,10 @@ mod tests {
             let [west, east] = floor.span(n);
             moving.retain(|i| (west - 1.5..east + 1.5).contains(&i.model.w_axis.x));
             let (dense, devices) = (dense(&out), dense(&moving));
-            let props: Vec<&Instance> = out.iter().filter(|i| i.shape >= Shape::OakTree as u32).collect();
+            let castle = |i: &Instance| (Shape::FarKeep as u32..=Shape::FarWall as u32).contains(&i.shape);
+            let props: Vec<&Instance> = out.iter().filter(|i| i.shape >= Shape::OakTree as u32 && !castle(i)).collect();
+            let far: usize = out.iter().filter(|i| castle(i)).map(|i| meshes.ranges[i.shape as usize].len() / 3).sum();
+            assert!(far < CASTLE, "{place:?} {n}: 먼 성 {far}");
             let triangles: usize = props.iter().map(|i| meshes.ranges[i.shape as usize].len() / 3).sum();
             println!("{place:?} {n}: 모두 {}개, 소품 {}개, 삼각형 {triangles}개, 100m 안에 {dense}개, 장치 {devices}개, {took:.1}ms", out.len(), props.len());
             assert!(props.len() > 4, "{place:?} {n}번 방이 비었다");
