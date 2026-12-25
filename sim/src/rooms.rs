@@ -51,6 +51,8 @@ const PIT: usize = 14;
 const DAM: usize = 15;
 /// 물그릇을 먼저 건넌 사람이 뒷사람에게 놓아 주는 돌판.
 const LID: usize = 16;
+/// 무게 문을 먼저 지난 사람이 뒷사람에게 내려 주는 옆벽.
+const BACK: usize = 17;
 
 /// 회오리는 오를 벽에서 이만큼 앞에 세운다.
 const NEAR: f32 = 1.8;
@@ -60,6 +62,8 @@ const HIGH_VANE: Vec3 = Vec3::new(117.0, 5.1, -6.3);
 const CAGE: f32 = 137.0;
 const LOAD: Vec3 = Vec3::new(139.4, 0.0, 5.2);
 const CATCH: f32 = 138.9;
+/// 가시밭 서쪽 둑의 단에 놓인 발판. 짝이 공을 타는 동안 밟고 선다. 공은 단에 오르지 못한다.
+const SHORE: Vec3 = Vec3::new(148.5, 1.2, -5.5);
 /// 두 길의 남쪽 높은 턱의 동쪽 면과 윗면.
 const SHELF: [f32; 2] = [191.5, 17.0];
 /// 우물 바닥의 구덩이. 회오리에 떠도 못 건너는 폭이다.
@@ -136,31 +140,41 @@ fn terraces(l: &mut Level) {
 
     // 5 공은 무게: 발판에 공이 있는 동안만 열린다. 우리 밑으로는 공만 지나고, 굴러온 공은 회오리가 붙들어야 선다.
     l.add_nest(EnemyKind::Chaser, v(128.5, 0.6, 1.0), Vec3::Z);
+    let side = l.blocks.len();
     door(l, 143.0, 0.0, [11.3, HEDGE], (WEIGHT, false));
+    // 문은 공이 달아나면 닫히므로, 누구든 지나면 문 옆의 벽이 영영 내려간다.
+    l.switch(SwitchKind::Touch, BACK, v(145.5, 1.2, 0.0));
     plate(l, WEIGHT, LOAD, Some(1));
+    // 회오리는 가만히 있는 공도 끌어오므로, 1P가 불어야 도는 바람개비를 함께 둔다.
+    l.switches.push(Switch { kind: SwitchKind::Vane, ..bell(WEIGHT, v(138.3, 1.75, 7.2), None) });
     for (low, high, from) in [(v(CAGE - 0.2, 0.0, 2.3), v(142.6, 4.0, 2.5), 0.0), (v(CAGE - 0.2, 0.0, 2.5), v(CAGE, 4.0, south), 1.6)] {
         l.wall(low.with_y(from), high, Look::Barrier);
         l.wall(low.with_y(4.0), high.with_y(11.3), Look::Unseen);
     }
     l.bramble([CAGE, CAGE + 1.0], [2.5, south], 0.0);
+    // 우리의 지붕. 공 대신 돌기둥이 발판에 솟지 못한다.
+    l.wall(v(CAGE, 3.6, 2.5), v(142.6, 3.8, south), Look::Barrier);
 
     // 6 첫 공 타기
     l.add_nest(EnemyKind::Chaser, v(149.0, 0.6, 4.0), Vec3::Z);
     l.add_nest(EnemyKind::Chaser, v(198.0, 0.6, 3.0), Vec3::Z);
     l.bramble([152.0, 194.0], DEEP, 0.0);
-    // 달리는 공 위에서 한 사람은 바람개비를 불고 한 사람은 종을 쏜다. 놓치면 공이 문 앞에 멎는다.
+    // 한 사람이 둑의 발판을 밟는 동안 한 사람이 공을 타고 가며 바람개비를 분다. 공 위의 둘은 늘 같은 자리라, 공에서 다 닿는 장치로는 일을 나눌 수 없다. 놓치면 공이 문 앞에 멎는다.
     let gate = l.wall(v(182.6, 0.0, north), v(183.4, 4.0, south), Look::Gate(HURDLE));
     slide(l, HURDLE, gate, Vec3::NEG_Y * 4.1, true);
     l.wall(v(182.6, 4.0, north), v(183.4, 11.3, south), Look::Barrier);
-    l.switches.push(Switch { kind: SwitchKind::Vane, ..bell(HURDLE, v(177.0, 1.75, -3.0), None) });
-    l.switches.push(bell(HURDLE, v(177.0, 2.4, 3.0), None));
+    // 불고 돌아와 밟거나, 밟고 나서 타고 가서는 늦는다.
+    l.switches.push(Switch { kind: SwitchKind::Vane, ..bell(HURDLE, v(177.0, 1.75, -3.0), Some(60)) });
+    l.wall(SHORE - v(1.5, SHORE.y, 1.5), SHORE + v(1.5, 0.0, 1.5), Look::Prop);
+    plate(l, HURDLE, SHORE, None);
+    stubs(l, SHORE);
 
     // 7 화분 계단
     for (at, wide) in [(v(208.0, 2.6, 4.5), 6.0), (v(215.0, 5.2, 3.0), 6.0), (v(216.5, 7.8, -3.5), 6.0), (v(208.5, 10.2, -5.0), 5.0)] {
         l.slab(at, Vec2::new(wide, 5.0), Look::Prop);
     }
 
-    // 8 울타리 두 길: 저마다 상대의 문을 연다. 북쪽은 돌풍으로, 남쪽은 회오리로 높은 턱에 올라서. 혼자면 한 길에서 켜고 돌아 나와 다른 길로 간다.
+    // 8 울타리 두 길: 저마다 상대의 문을 열고, 서쪽 끝의 문은 제 길의 장치가 연다. 그래서 어느 길로 나가든 두 장치가 다 켜져 있어야 한다. 북쪽은 돌풍으로, 남쪽은 회오리로 높은 턱에 올라서. 혼자면 한 길에서 켜고 돌아 나와 다른 길로 간다.
     deck(l, [138.0, 204.0], 12.0);
     l.wall(v(168.0, 12.0, -0.2), v(198.0, 16.0, 0.2), Look::Barrier);
     // 회오리를 타고 울타리나 문을 넘지 못한다.
@@ -169,7 +183,7 @@ fn terraces(l: &mut Level) {
     let [face, top] = SHELF;
     l.wall(v(face - 3.5, 12.0, 4.6), v(face, top, south), Look::Prop);
     plate(l, NORTH_LANE, v(face - 1.7, top, 6.2), None);
-    for (x, group, [from, to]) in [(182.0, SOUTH_LANE, [0.0, south]), (174.0, NORTH_LANE, [north, 0.0])] {
+    for (x, group, [from, to]) in [(182.0, SOUTH_LANE, [0.0, south]), (174.0, NORTH_LANE, [north, 0.0]), (168.6, NORTH_LANE, [0.0, south]), (168.6, SOUTH_LANE, [north, 0.0])] {
         l.wall(v(x - 0.4, 16.0, from), v(x + 0.4, 23.3, to), Look::Unseen);
         let block = l.wall(v(x - 0.4, 12.0, from), v(x + 0.4, 16.0, to), Look::Gate(group));
         slide(l, group, block, Vec3::NEG_Y * 4.2, true);
@@ -249,6 +263,8 @@ fn terraces(l: &mut Level) {
     l.lower(v(83.4, 20.0, 0.0), 24.8);
     // 문 앞에서 기다리는 동안 문틀이 화면의 위쪽 절반을 덮지 않게 한다.
     l.lower(v(143.0, 2.0, -5.0), 4.8);
+    l.blocks[side].look = Look::Gate(BACK);
+    slide(l, BACK, side, Vec3::NEG_Y * 11.6, true);
     l.lower(v(143.0, 8.0, 0.0), 4.8);
     // 갱에서는 깊이를 맞춰 준다. 위로 나와 단에 내려설 때까지 옆에서 본다.
     for (low, high) in [(v(83.0, 11.0, north), v(88.8, 23.0, south)), (v(83.0, 23.0, north), v(91.0, 32.0, south))] {
@@ -313,6 +329,9 @@ fn well(l: &mut Level) {
     l.switch(SwitchKind::Wedge, WHEEL, v(13.2, 0.0, 0.0));
     let wheel = l.wall(v(9.4, 0.0, north), v(12.4, 3.0, south), Look::Wheel(WHEEL));
     slide(l, WHEEL, wheel, Vec3::Y * 2.6, true);
+    // 수차가 멈추면 구덩이가 덮인다. 얼릴 사람이 먼저 올라가 버려도 건너편에 남은 사람이 돌아온다.
+    let cover = l.slab(v(53.0, 0.02, -BEHIND), Vec2::new(HOLE[1] - HOLE[0], 10.0), Look::Prop);
+    slide(l, WHEEL, cover, Vec3::Z * BEHIND, true);
     // 4 첫 갱
     wall(l, [8.8, 9.4], [3.0, 11.3]);
     rough(l, 4.0, 1.0, [0.0, 12.0]);
@@ -361,8 +380,11 @@ fn well(l: &mut Level) {
     l.wall(v(11.8, 26.6, north), v(12.2, 29.6, south), Look::Barrier);
     wall(l, [11.6, 12.4], [29.6, 35.3]);
     l.slab(v(10.4, 27.4, 0.0), Vec2::new(2.0, 2.4), Look::Prop);
-    l.switches.push(Switch { kind: SwitchKind::Basin, ..bell(WINDOW, v(10.4, 28.4, 0.0), Some(120)) });
-    plate(l, WINDOW, v(21.0, 24.0, 0.0), None);
+    l.switches.push(Switch { kind: SwitchKind::Basin, ..bell(WINDOW, v(10.4, 28.4, 0.0), Some(5)) });
+    // 발판에서는 물줄기가 닿지 않는다. 혼자면 닿는 자리에도 하나가 더 있다.
+    let far = v(25.8, 24.0, 0.0);
+    l.switches.push(Switch { kind: SwitchKind::Plate, solo_pos: v(21.0, 24.0, 0.0), ..bell(WINDOW, far, Some(1)) });
+    stubs(l, far);
     // 12 톱니 갱
     wall(l, [8.8, 9.4], [27.0, 35.3]);
     rough(l, 4.0, 1.0, [24.0, 36.0]);
@@ -410,6 +432,14 @@ fn pot(l: &mut Level, foot: Vec3, high: f32, half: f32) {
     for side in [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z] {
         let (at, along) = (foot + side * (half - 0.1), Vec3::new(side.z.abs(), 0.0, side.x.abs()) * half + side.abs() * 0.1);
         l.wall(at - along, at + along + Vec3::Y * high, Look::Prop);
+    }
+}
+
+/// 발판 `at`의 네 귀퉁이에 세운 말뚝. 사람은 사이로 밟지만 돌기둥은 솟을 자리가 없다.
+fn stubs(l: &mut Level, at: Vec3) {
+    for (x, z) in [(-1.05, -1.05), (-1.05, 1.05), (1.05, -1.05), (1.05, 1.05)] {
+        let foot = at + Vec3::new(x, 0.0, z);
+        l.wall(foot - Vec3::new(0.15, 0.0, 0.15), foot + Vec3::new(0.15, 0.6, 0.15), Look::Prop);
     }
 }
 
@@ -464,11 +494,15 @@ pub(crate) fn sign_to(l: &mut Level, lesson: Lesson, at: Vec3, dir: Vec3) {
 /// 할 일 줄에 적을 다음 목표.
 pub fn goal(w: &World) -> &'static str {
     let on = |group| w.level.group_on(group, w.tick);
+    // 한 사람이라도 거기를 지났거나 위 단에 올랐는지.
+    let past = |x: f32| w.players.iter().flatten().any(|p| p.pos.x > x || p.pos.y > 11.0);
     match w.room() {
         Some(0) if on(UP) => "굴뚝 위 끝의 종으로",
         Some(0) if on(DOWN) => "문을 지나 우물로",
         Some(0) if !w.can(Skill::Wind) => "바람의 구슬을 만지자",
         Some(0) if !on(BANK) => "회오리에 떠서 바람개비를 돌리자",
+        Some(0) if !on(BACK) && !past(150.0) => "공을 불어 발판에 붙들자",
+        Some(0) if !w.level.gates.iter().any(|g| g.group == HURDLE && g.t >= 1.0) && !past(184.0) => "발판과 바람개비를 나눠 맡자",
         Some(0) => "위 단의 종을 치자",
         _ if !on(ORB) => "우물 바닥의 두 구슬로",
         _ if !on(PIT) => "물받이를 채우고 물을 얼리자",
@@ -777,12 +811,23 @@ impl<'a> Bot<'a> {
             ..143.6 => self.weight(),
             ..195.0 => {
                 let out = self.ride([143.0, 152.0], v(144.6, 0.0, -2.5), [151.0, 195.5], 0.0);
+                let shut = !self.open(HURDLE) && x < 182.6;
+                let pressed = |s: &&Switch| s.group == HURDLE && s.kind == SwitchKind::Plate && s.on_until > w.tick + 300;
+                // 둘이면 2P가 둑의 발판을 밟고, 혼자면 공을 재워 놓고 밟은 뒤에 탄다.
+                let hold = if w.solo() { self.ball([143.0, 152.0]).is_some() && !w.level.switches.iter().any(|s| pressed(&s)) } else { !self.casts(Spell::Gust) };
                 if x < 144.0 && self.on(WEIGHT) {
                     self.go(145.0, 0.0, 0.0)
-                } else if p.ride.is_some() && x < 177.0 && !self.on(HURDLE) {
-                    let gust = self.casts(Spell::Gust);
-                    let cast = if gust { self.cast(Spell::Gust, x > 169.6) } else { Input::default() };
-                    Input { attack: x > 160.0 && (self.i == 1 || w.solo()), stick: out.stick, jump: out.jump, ..cast }
+                } else if shut && hold && p.ride.is_none() && x < 152.0 {
+                    self.go(SHORE.x, SHORE.y, SHORE.z)
+                } else if shut && p.ride.is_some() {
+                    Input { stick: out.stick, jump: out.jump, ..self.cast(Spell::Gust, x > 169.6 && self.casts(Spell::Gust)) }
+                } else if shut && x > 152.0 {
+                    // 닫힌 문 앞에 멎었으면 가시에 걸려 둑으로 돌아간다.
+                    self.walk(p.pos - Vec3::X * 5.0)
+                } else if shut && x < 151.0 && self.on_ball(p) {
+                    // 짝을 기다리지 않고 혼자 떠난다.
+                    let turned = p.facing.x > 0.95;
+                    Input { special: turned && !p.held.special, ..self.walk(p.pos + Vec3::X * if turned { 0.0 } else { 0.5 }) }
                 } else {
                     out
                 }
@@ -819,13 +864,21 @@ impl<'a> Bot<'a> {
     /// 한 사람은 회오리를 세우고 한 사람은 공을 불어 보낸다. 공이 발판에 멎으면 문을 지난다.
     fn weight(&self) -> Input {
         let target = Vec3::new(CATCH, 0.0, LOAD.z);
+        if self.open(BACK) {
+            return self.go(if self.p.pos.z > -4.0 { self.p.pos.x.min(139.0) } else { 146.0 }, 0.0, -5.0);
+        }
+        let vane = self.w.level.switches.iter().any(|s| s.group == WEIGHT && s.kind == SwitchKind::Vane && s.on_until == 0);
+        if vane && self.casts(Spell::Gust) && self.p.pos.x < 142.0 {
+            return self.stance(Vec3::new(133.5, 0.0, 6.0), Vec3::X, Spell::Gust);
+        }
         let ball = self.ball([125.0, 142.6]);
         if self.p.pos.x > 142.0 || ball.is_some_and(|b| (b - LOAD).with_y(0.0).length() < 1.5) && (self.whirl(target).is_none() || self.on(WEIGHT)) {
             return if self.p.pos.z > 1.8 { self.walk(Vec3::new(self.p.pos.x.min(135.8), 0.0, 0.0)) } else { self.go(146.0, 0.0, 0.0) };
         }
         let caught = self.whirl(target).is_some();
         if (ball.is_some() || !self.w.solo()) && !caught && self.casts(Spell::Whirl) {
-            return self.stance(target - Vec3::X * 2.5, Vec3::X, Spell::Whirl);
+            // 우리에 바짝 붙어 선다. 조금만 물러서도 회오리가 가시에 걸린다.
+            return self.stance(target - Vec3::X * 2.0, Vec3::X, Spell::Whirl);
         }
         if !self.casts(Spell::Gust) {
             return self.go(CAGE - 0.4, 0.0, 6.6);
@@ -852,15 +905,15 @@ impl<'a> Bot<'a> {
         let at = self.p.pos;
         let [south, north] = [SOUTH_LANE, NORTH_LANE].map(|g| self.open(g));
         // 짝이 먼저 지나갔으면 북쪽 문을 열어 줄 사람이 없으니 혼자일 때처럼 간다.
-        let solo = self.w.solo() || south && self.w.players[1 - self.i].as_ref().is_some_and(|m| m.pos.x < 174.0);
+        let solo = self.w.solo() || south && self.w.players[1 - self.i].as_ref().is_some_and(|m| m.pos.x < 168.6);
         let mine = if solo { !south } else { self.i == 0 };
         let side = if mine { -5.0 } else { 3.0 };
-        let past = at.x < if at.z < 0.0 { 174.0 } else { 182.0 };
+        let past = at.x < 168.6;
         if !past && at.z * side < 0.0 {
             // 두 길을 나누는 울타리의 동쪽 끝을 돈다.
             return self.go(200.5, 12.0, if at.x < 199.5 { at.z } else { side });
         }
-        if past || if solo { south } else { south && north } {
+        if past || south && north {
             // 턱 앞에서는 먼저 옆으로 비킨다.
             return self.go(if at.x > SHELF[0] && at.z > 3.8 { at.x } else { 160.0 }, 12.0, side);
         }
@@ -967,13 +1020,11 @@ impl<'a> Bot<'a> {
         if open {
             return step(9.0);
         }
-        // 둘이면 1P가 뿜고 2P가 밟고, 혼자면 밟은 뒤에 뿜는다.
-        let shooter = self.i == 0 && !self.w.solo();
-        let held = self.w.level.switches.iter().any(|s| s.group == WINDOW && s.kind == SwitchKind::Plate && s.on_until > self.w.tick + 200);
-        if shooter || self.w.solo() && held {
-            self.stance(Vec3::new(WELL + 18.0, 24.0, 0.0), Vec3::NEG_X, Spell::Jet)
+        // 둘이면 1P가 뿜고 2P가 밟고, 혼자면 가까운 발판을 밟고 서서 뿜는다.
+        if self.casts(Spell::Jet) {
+            self.stance(Vec3::new(WELL + if self.w.solo() { 21.0 } else { 18.0 }, 24.0, 0.0), Vec3::NEG_X, Spell::Jet)
         } else {
-            step(21.0)
+            step(25.8)
         }
     }
 
@@ -1002,7 +1053,7 @@ fn z_near(p: Vec3, x: f32, z: f32) -> bool {
 mod tests {
     use super::*;
     use crate::garden::TREE;
-    use crate::rpg::{Event, Skill};
+    use crate::rpg::{Event, Skill, Ware};
     use crate::castle::{Place, WALL_HEIGHT};
     use crate::{Choice, DASH_COOLDOWN, KICK_LOCK, NOTICE_TICKS, Player};
 
@@ -1561,7 +1612,8 @@ mod tests {
 
     #[test]
     fn joining_or_leaving_never_blocks_the_way() {
-        for tick in (400..9600).step_by(700) {
+        // 끝의 둘은 290틱 간격으로 훑어 찾은, 닫힌 문 앞과 구덩이 너머에 한 사람만 남는 순간이다.
+        for tick in (400..9600).step_by(700).chain([1590, 4200]) {
             for (players, i) in [(&[0, 1][..], 0), (&[0, 1], 1), (&[0], 1), (&[1], 0)] {
                 finish(&mut from_camp(players, None), Some((tick, i)), 300);
             }
@@ -1617,6 +1669,7 @@ mod tests {
     #[test]
     fn weight_door_needs_a_weight() {
         let mut w = world(level(), 1, &[]);
+        blown(&mut w);
         put(&mut w, 0, LOAD);
         run(&mut w, 60);
         assert_eq!(gate(&w, WEIGHT), 1.0);
@@ -1626,6 +1679,11 @@ mod tests {
         sleep_at(&mut w, LOAD);
         run(&mut w, crate::ball::BALL_TICKS + 60);
         assert_eq!(gate(&w, WEIGHT), 1.0);
+    }
+
+    /// 우리 속의 바람개비를 이미 돌린 것으로 한다.
+    fn blown(w: &mut World) {
+        w.level.switches.iter_mut().filter(|s| s.group == WEIGHT && s.kind == SwitchKind::Vane).for_each(|s| s.on_until = u32::MAX);
     }
 
     /// 무게 문의 둥지에서 나온 적을 `at`에 재운다.
@@ -1641,6 +1699,7 @@ mod tests {
     fn only_a_whirl_stops_the_ball_on_the_plate() {
         for (whirl, z) in [(false, 5.2), (false, 4.4), (false, 6.0), (true, 5.2), (true, 4.4), (true, 6.0)] {
             let mut w = world(level(), 2, &[Skill::Wind]);
+            blown(&mut w);
             sleep_at(&mut w, Vec3::new(130.0, 0.0, z));
             put(&mut w, 0, Vec3::new(128.0, 0.0, z));
             put(&mut w, 1, Vec3::new(CATCH - 2.5, 0.0, LOAD.z));
@@ -1655,6 +1714,7 @@ mod tests {
         }
         for (z, wait) in [(5.2, 0), (5.2, 12), (3.2, 6), (7.4, 9)] {
             let mut w = world(level(), 1, &[]);
+            blown(&mut w);
             w.level.enemies.clear();
             put(&mut w, 0, Vec3::new(130.0, 0.0, z));
             for t in 0..200 {
@@ -1688,7 +1748,7 @@ mod tests {
     fn every_scene_needs_its_skill() {
         let cases = [
             (None, Spell::Gust, BANK), (None, Spell::Whirl, BANK),
-            (Some(2), Spell::Whirl, WEIGHT), (Some(2), Spell::Gust, HURDLE),
+            (Some(2), Spell::Whirl, WEIGHT), (Some(2), Spell::Gust, WEIGHT), (Some(2), Spell::Gust, HURDLE),
             (Some(4), Spell::Gust, SOUTH_LANE), (Some(4), Spell::Whirl, NORTH_LANE),
             (Some(6), Spell::Jet, BOWL), (Some(6), Spell::Frost, CHIMES),
             (Some(8), Spell::Jet, CHIMES), (Some(8), Spell::Whirl, CHIMES),
@@ -1710,6 +1770,210 @@ mod tests {
                     assert!(!opened, "{players:?} {camp:?} {spell:?}");
                 }
             }
+        }
+    }
+
+    /// 두 길의 어느 장치 하나만으로는 누구도 서쪽으로 나가지 못한다. 장화를 신고 두 번 뛰어도 그렇다.
+    #[test]
+    fn one_lane_device_never_lets_anyone_out() {
+        for (group, z) in [(SOUTH_LANE, 3.0), (SOUTH_LANE, -5.0), (NORTH_LANE, 3.0), (NORTH_LANE, -5.0)] {
+            for beat in [0, 26, 40, 58] {
+                let mut w = world(level(), 2, &[Skill::Wind, Skill::DoubleJump]);
+                w.party.wares.push(Ware::Boots);
+                w.level.switches.iter_mut().filter(|s| s.group == group).for_each(|s| s.on_until = u32::MAX);
+                run(&mut w, 300);
+                assert_eq!(gate(&w, group), 1.0);
+                (0..2).for_each(|i| put(&mut w, i, Vec3::new(188.0, 12.0, z - 0.7 + i as f32 * 1.4)));
+                for t in 0..300 {
+                    let jump = beat > 0 && t % beat < beat / 2;
+                    let sticks = [0, 1].map(|i| toward(&w, i, Vec2::NEG_X));
+                    w.step(sticks.map(|stick| Input { stick, jump, ..IDLE }));
+                    assert!(w.players.iter().flatten().all(|p| p.pos.x > 168.6), "{group} {z} {beat}");
+                }
+            }
+        }
+    }
+
+    /// 2P가 회오리로 혼자 공을 끌어다 놓아도, 1P가 바람개비를 돌리지 않으면 무게 문은 열리지 않는다.
+    #[test]
+    fn a_whirl_alone_does_not_open_the_weight_door() {
+        for (x, z) in [(133.0, 5.2), (132.0, 4.0), (131.2, 5.2), (134.0, 6.5), (133.0, 2.0), (134.0, 0.0)] {
+            let mut w = world(level(), 2, &[Skill::Wind]);
+            sleep_at(&mut w, Vec3::new(x, 0.0, z));
+            put(&mut w, 0, Vec3::new(112.0, 0.0, 0.0));
+            put(&mut w, 1, Vec3::new(CATCH - 2.5, 0.0, LOAD.z));
+            w.players[1].as_mut().unwrap().facing = Vec3::X;
+            w.step([IDLE, Input { spell: true, ..IDLE }]);
+            for _ in 0..340 {
+                w.step([IDLE; 2]);
+                assert_eq!(gate(&w, WEIGHT), 0.0, "{x} {z}");
+            }
+        }
+    }
+
+    /// 다시 온 1P가 돌기둥으로 짝의 발판을 대신 누르지 못한다.
+    #[test]
+    fn pillars_do_not_hold_the_partners_plates() {
+        for (n, s) in level().switches.iter().enumerate().filter(|(_, s)| s.kind == SwitchKind::Plate && s.group != NORTH_LANE) {
+            for angle in (0..360).step_by(15) {
+                for far in [2.0, 2.6, 3.4, 4.2, 5.0] {
+                    let mut w = world(level(), 2, &[Skill::Wind, Skill::Earth]);
+                    w.level.enemies.clear();
+                    let way = Vec3::new((angle as f32).to_radians().cos(), 0.0, (angle as f32).to_radians().sin());
+                    let from = s.pos - way * far;
+                    if w.level.blocks.iter().any(|b| b.solid() && b.overlap(from + Vec3::Y * 0.6, 0.5).is_some()) {
+                        continue;
+                    }
+                    put(&mut w, 0, from);
+                    w.players[0].as_mut().unwrap().facing = way;
+                    w.step([Input { pick: Some(Element::Earth), ..IDLE }, IDLE]);
+                    for t in 0..60 {
+                        w.players[0].as_mut().unwrap().facing = way;
+                        w.step([Input { spell: t == 20, ..IDLE }, IDLE]);
+                    }
+                    let post = w.level.floor.as_ref().unwrap().spells.pillar.as_ref().map(|p| p.foot);
+                    assert!(post.is_none_or(|p| p.with_y(0.0).distance(s.pos.with_y(0.0)) > 1.6 || p.y < s.pos.y - 0.6), "{n} {angle} {far} {post:?}");
+                }
+            }
+        }
+    }
+
+    /// 먼저 지난 사람 뒤에서 공이 달아나 무게 문이 닫혀도, 남은 사람의 길은 열려 있다.
+    #[test]
+    fn the_weight_door_leaves_a_way_for_the_one_behind() {
+        for (first, z) in [(0, -1.5), (0, 0.0), (1, 0.0), (1, 1.5)] {
+            let mut w = world(level(), 2, &[Skill::Wind]);
+            blown(&mut w);
+            sleep_at(&mut w, LOAD);
+            put(&mut w, 1 - first, Vec3::new(134.0, 0.0, 3.0));
+            put(&mut w, first, Vec3::new(140.0, 0.0, z));
+            run(&mut w, 300);
+            assert_eq!(gate(&w, WEIGHT), 1.0);
+            // 옆벽이 내려가는 것을 뒷사람에게 비추는 동안은 멈춰 있다.
+            for _ in 0..400 {
+                let mut inputs = [IDLE; 2];
+                inputs[first].stick = walk(&w, first, Vec3::new(147.0, 0.0, z));
+                w.step(inputs);
+            }
+            assert!(player(&w, first).pos.x > 143.5);
+            let n = w.level.enemies.iter().position(|e| e.ball.is_some()).unwrap();
+            w.level.enemies[n].ball.as_mut().unwrap().left = 1;
+            w.level.enemies[n].pos.x -= 6.0;
+            run(&mut w, 300);
+            assert_eq!(gate(&w, WEIGHT), 0.0);
+            let i = 1 - first;
+            for _ in 0..240 {
+                let mut inputs = [IDLE; 2];
+                let goal = Vec3::new(if player(&w, i).pos.z > -4.0 { 139.0 } else { 147.0 }, 0.0, -5.0);
+                inputs[i].stick = walk(&w, i, goal);
+                w.step(inputs);
+            }
+            assert!(player(&w, i).pos.x > 144.0, "{first} {z} {}", player(&w, i).pos);
+        }
+    }
+
+    /// 둘이 있으면 1P 혼자 발판과 물받이 사이를 오가며 창 너머의 문을 열지 못한다.
+    #[test]
+    fn the_window_needs_someone_else_on_the_plate() {
+        let set = |x: f32| {
+            let mut w = world(level(), 2, &[Skill::Wind, Skill::WallKick, Skill::Water, Skill::DoubleJump, Skill::Dash]);
+            w.party.wares.push(Ware::Boots);
+            put(&mut w, 1, Vec3::new(WELL + 16.0, 24.0, 0.0));
+            put(&mut w, 0, Vec3::new(WELL + x, 24.0, 0.0));
+            w.step([Input { pick: Some(Element::Water), ..IDLE }, IDLE]);
+            w
+        };
+        let spray = |w: &mut World, ticks| {
+            for _ in 0..ticks {
+                w.players[0].as_mut().unwrap().facing = Vec3::NEG_X;
+                w.step([Input { spell: true, ..IDLE }, IDLE]);
+                assert!(!w.level.group_on(WINDOW, w.tick), "{}", player(w, 0).pos);
+            }
+        };
+        for x in (0..=20).map(|n| 16.0 + n as f32 * 0.5) {
+            spray(&mut set(x), 200);
+        }
+        // 거의 다 채우고 발판을 밟았다가, 돌아와 뛰며 마저 채운다.
+        for (x, jump, dash) in [20.5, 21.5, 22.5].into_iter().flat_map(|x| [(false, false), (true, false), (true, true), (false, true)].map(|(j, d)| (x, j, d))) {
+            let mut w = set(x);
+            spray(&mut w, 58);
+            for east in [true, false] {
+                let goal = WELL + if east { 26.0 } else { x };
+                for t in 0..50 {
+                    let at = player(&w, 0).pos.x;
+                    let there = if east { at > WELL + 24.4 } else { at < goal };
+                    if there {
+                        break;
+                    }
+                    let stick = toward(&w, 0, if east { Vec2::X } else { Vec2::NEG_X });
+                    w.step([Input { stick, jump: jump && !east, dash: dash && t == 1, spell: !east, ..IDLE }, IDLE]);
+                    assert!(!w.level.group_on(WINDOW, w.tick), "{x} {jump} {dash} {}", player(&w, 0).pos);
+                }
+            }
+            spray(&mut w, 100);
+        }
+    }
+
+    /// 공을 타는 1P 혼자서는 가시밭의 문을 열지 못한다. 짝이 둑의 발판을 밟고 있어야 한다.
+    #[test]
+    fn the_thorn_door_needs_someone_on_the_shore() {
+        let ride = |w: &mut World, x: f32| {
+            let n = w.level.enemies.len();
+            w.level.add_enemy(EnemyKind::Chaser, Vec3::new(x, BALL_RADIUS, 0.0), Vec3::Z);
+            w.level.enemies[n].alive = false;
+            w.lull(n);
+            put(w, 0, Vec3::new(x, BALL_RADIUS * 2.0, 0.0));
+            w.players[0].as_mut().unwrap().facing = Vec3::X;
+            w.level.enemies[n].ball.as_mut().unwrap().roll = Some(Vec3::X);
+            let mut blew = false;
+            for t in 0..200 {
+                blew |= w.level.switches.iter().any(|s| s.group == HURDLE && s.kind == SwitchKind::Vane && s.on_until > 0);
+                w.step([Input { attack: true, spell: t % 50 == 0 || player(w, 0).pos.x > 169.0 && t % 2 == 0, ..IDLE }, IDLE]);
+            }
+            assert!(blew);
+        };
+        for helped in [false, true] {
+            let mut w = world(level(), 2, &[Skill::Wind]);
+            w.level.enemies.clear();
+            // 발판에서 내리자마자 공이 가시밭 가장자리에 있다고 쳐도 늦는다.
+            put(&mut w, 0, SHORE);
+            put(&mut w, 1, if helped { SHORE } else { Vec3::new(112.0, 0.0, 0.0) });
+            run(&mut w, 20);
+            ride(&mut w, 151.0);
+            assert_eq!(gate(&w, HURDLE) == 1.0, helped);
+            // 불고 나서 돌아와 밟아도 늦는다. 공은 17m를 70틱보다 빨리 오지 못한다.
+            run(&mut w, 70);
+            put(&mut w, 0, SHORE);
+            run(&mut w, 60);
+            assert_eq!(gate(&w, HURDLE) == 1.0, helped);
+        }
+        // 공은 발판이 놓인 단에 오르지 못한다.
+        let mut w = world(level(), 2, &[Skill::Wind]);
+        put(&mut w, 0, Vec3::new(145.0, 0.0, -5.5));
+        let n = w.level.enemies.iter().position(|e| e.home.x == 149.0).unwrap();
+        w.level.enemies[n].alive = false;
+        w.level.enemies[n].pos = Vec3::new(146.0, 0.7, -5.5);
+        w.lull(n);
+        for _ in 0..200 {
+            let stick = toward(&w, 0, Vec2::X);
+            w.step([Input { stick, ..IDLE }, IDLE]);
+            assert!(!w.level.switches.iter().any(|s| s.group == HURDLE && s.on_until >= w.tick));
+        }
+    }
+
+    /// 수차를 멈춘 뒤 구덩이 동쪽에 남은 사람도 건너온다. 짝이 먼저 올라갔어도 그렇다.
+    #[test]
+    fn the_one_left_beyond_the_pit_comes_back() {
+        for (players, i) in [(&[0, 1][..], 0), (&[0, 1], 1), (&[0], 0), (&[1], 1)] {
+            let mut w = from_camp(players, Some(9));
+            w.party.skills = vec![Skill::Wind, Skill::WallKick, Skill::Water];
+            w.level.switches.iter_mut().filter(|s| [ORB, PIT, WHEEL].contains(&s.group)).for_each(|s| s.on_until = u32::MAX);
+            run(&mut w, 120);
+            put(&mut w, i, Vec3::new(HOLE[1] + 2.0, 0.0, 0.0));
+            if players.len() == 2 {
+                put(&mut w, 1 - i, Vec3::new(WELL + 11.3, 12.0, 0.0));
+            }
+            finish(&mut w, None, 240);
         }
     }
 
