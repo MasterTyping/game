@@ -4,7 +4,6 @@
 use glam::{Quat, Vec3};
 use sim::castle::{Floor, Place};
 use sim::level::{Block, Level, Look};
-use std::f32::consts::PI;
 
 use super::{Bounds, Near, Spot, Spots, bulk, column, seen};
 use crate::models::{hex, instance};
@@ -430,12 +429,6 @@ pub(super) fn gates(out: &mut Vec<Instance>, near: &Near, doors: &[Vec3], place:
             break;
         }
     }
-}
-
-/// 심장의 허공에 선 부러진 아치. `foot`은 기둥의 밑이다.
-pub fn ruin(out: &mut Vec<Instance>, foot: Vec3, tall: f32, luck: f32) {
-    let turn = Quat::from_rotation_y(if luck < 0.5 { 0.0 } else { PI });
-    put(out, Ruin, foot, turn * Quat::from_rotation_z((luck - 0.5) * 0.1), Vec3::new(1.5, tall / 5.3, 1.5), hex(style(Place::Heart).stone) * 0.8, BRICK);
 }
 
 /// 벽 밑에 기대 선 부러진 아치. 심장에만 있다.

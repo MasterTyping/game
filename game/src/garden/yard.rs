@@ -91,10 +91,3 @@ fn crest(out: &mut Vec<Instance>, at: Vec3, room: usize) {
 pub(super) fn drape(out: &mut Vec<Instance>, at: Vec3, turn: Quat, cloth: u32) {
     gothic::banner(out, at + Vec3::Y * 1.5 - turn * Vec3::Z * 0.1, turn, 3.8, hex(cloth) * 0.6);
 }
-
-/// 장대 끝의 제비꼬리 깃발. 바람은 늘 동쪽으로 분다.
-pub(super) fn flag(out: &mut Vec<Instance>, foot: Vec3, high: f32, cloth: u32) {
-    let mut rig = Rig::new(out, foot, Quat::IDENTITY);
-    rig.part(Pole, [0.0; 3], [1.0, high / 4.2, 1.0], WARM);
-    rig.turned(Streamer, Vec3::new(0.05, high - 0.95, 0.0), Quat::from_rotation_y((foot.x * 1.7).sin() * 0.3), Vec3::new(0.95, 1.0, 1.0), hex(cloth) * 1.3);
-}

@@ -585,13 +585,15 @@ impl Mason<'_> {
             let top = if kind == Kind::Broken { spring * CUT[n as usize % CUT.len()] } else { spring };
             self.sheet(at(-wide / 2.0, 0.0), at(wide / 2.0, 0.0), [hall.pit - SINK, top], turn);
             let across = (wide / hall.step.max(9.0)).round().max(1.0);
-            if hall.step >= GREAT && n % 8 == 0 {
+            // 지름 46m의 장미창은 그만큼 높은 벽에만 걸린다. 심장의 보스방처럼 낮은 벽은 큰 창만 낸다.
+            let roses = hall.step >= GREAT && top >= 45.0;
+            if roses && n % 8 == 0 {
                 // 세 곳에는 큰 장미창을 내어, 어느 쪽을 보아도 눈이 머물 데가 하나 있다. 양옆의 벽까지 걸치므로 그만큼 앞에 선다.
                 let rose = at(0.0, 21.0) + turn * Vec3::Z * 3.6;
                 self.put(Cylinder, rose - turn * Vec3::Z * 1.05, turn * Quat::from_rotation_x(FRAC_PI_2), Vec3::new(45.0, 2.0, 45.0), self.wall, STONE);
                 self.put(Rose, rose, turn, Vec3::splat(10.0), self.stone, BRICK);
                 self.put(RoseGlass, rose, turn, Vec3::splat(10.0), Vec3::splat(0.95), GLOW);
-            } else if hall.step >= GREAT && matches!(n % 8, 1 | 7) {
+            } else if roses && matches!(n % 8, 1 | 7) {
                 // 장미창의 테가 걸치는 자리라 비운다.
             } else if hall.step >= GREAT {
                 // 층층이 되풀이한 작은 창은 멀리서 물방울무늬로 보인다.
