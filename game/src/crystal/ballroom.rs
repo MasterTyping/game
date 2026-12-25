@@ -45,10 +45,10 @@ pub fn decor(out: &mut Vec<Instance>) {
             gothic::window(rig.out, face + turn * Vec3::new(z * 10.4, -4.5, 0.0), turn, [2.6, 9.0], MARBLE, Some(hex(PANES[2])));
         }
     }
-    // 바닥에 새긴 어두운 장미. 공격의 예고보다 밝으면 안 된다.
+    // 바닥에 새긴 어두운 장미. 공격의 예고와 헷갈리지 않게 붉은빛을 뺀다.
     for x in [-24.0f32, 0.0, 24.0] {
         let size = if x == 0.0 { 1.5 } else { 1.0 };
-        super::piece(&mut rig, RoseInlay, Vec3::X * x, Quat::IDENTITY, Vec3::new(size, 1.0, size), Vec3::new(0.40, 0.45, 0.47));
+        super::piece(&mut rig, RoseInlay, Vec3::X * x, Quat::IDENTITY, Vec3::new(size, 1.0, size), Vec3::new(0.12, 0.42, 0.46));
     }
     rig.material = STONE;
     for z in [-7.9, 7.9] {
