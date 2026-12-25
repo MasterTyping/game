@@ -712,21 +712,6 @@ impl<'a> Bot<'a> {
         Input { jump, ..if above { self.walk(ball) } else { Input::default() } }
     }
 
-    /// 공의 뒤로 돌아가 `dir`로 민다.
-    pub(crate) fn push(&self, ball: Vec3, dir: Vec3) -> Input {
-        let to = (self.p.pos - ball).with_y(0.0);
-        let aside = to - dir * to.dot(dir);
-        // 공과 겹쳐 있으면 공이 밀리지 않으므로 먼저 물러선다.
-        if to.dot(dir) > -1.29 || aside.length() > 0.5 {
-            // 공에 걸리지 않게 옆으로 비켜 돌아간다.
-            let side = aside.normalize_or(dir.cross(Vec3::Y));
-            let behind = ball - dir * 2.0;
-            let clear = to.dot(dir) < -1.4 || to.dot(dir) < 0.0 && aside.length() < 0.5;
-            return self.walk(if clear { behind } else { ball - dir * 2.0 + side * 2.2 });
-        }
-        self.walk(ball + dir * 2.0)
-    }
-
     /// 공에 함께 올라타 `end`까지 굴러가서 뛰어내린다. 공은 `shore`를 넘기 전에 탄다. `lane`은 달릴 z.
     pub(crate) fn ride(&self, nest: [f32; 2], stand: Vec3, [shore, end]: [f32; 2], lane: f32) -> Input {
         let p = self.p;
@@ -748,11 +733,6 @@ impl<'a> Bot<'a> {
             Some(ball) => self.mount(ball),
             None => self.wrap(stand, nest),
         }
-    }
-
-    /// 이 일을 맡은 사람인지. 둘이 같은 곳에 있으면 1P가 한다.
-    pub(crate) fn lead(&self, [west, east]: [f32; 2]) -> bool {
-        self.i == 0 || !self.w.players[0].as_ref().is_some_and(|m| (west..east).contains(&m.pos.x) && (m.pos.y - self.p.pos.y).abs() < 6.0)
     }
 
     fn terraces(&self, up: bool) -> Input {
@@ -2024,6 +2004,8 @@ mod tests {
             assert!(w.party.skills.len() == Place::Rooms.skills().len() && Place::Rooms.skills().iter().all(|&s| w.can(s)));
             settle(&mut w);
             (0..crate::LEAVE_TICKS + crate::shop::GRAND.done + 5).for_each(|_| w.step([IDLE; 2]));
+            // `visit`이 이미 울린 나무의 종은 흙을 배워야 울릴 수 있다.
+            w.party.skills.push(Skill::Earth);
             let end = w.tick + 60 * 900;
             while w.finished.is_none() {
                 assert!(w.tick < end, "{players:?} 정원을 못 끝냈다");

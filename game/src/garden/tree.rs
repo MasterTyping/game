@@ -66,7 +66,8 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
         // 줄기에서 자리 밑으로 뻗은 가지
         if flat.length() > 1.0 {
             let from = flat.normalize() * TRUNK * 0.8 + Vec3::Y * (to.y - 2.6);
-            let tip = to + flat.normalize() * b.half.min_element() - Vec3::Y * 0.3;
+            // 얇은 자리에서는 가지가 윗면 곁으로 삐져나오지 않게 더 내린다.
+            let tip = to + flat.normalize() * b.half.min_element() - Vec3::Y * (0.3 + (0.5 - b.half.y).max(0.0));
             for (n, wide) in [2.0, 1.4].into_iter().enumerate() {
                 let end = from.lerp(tip, [0.6, 1.0][n]);
                 rig.material = WOOD;

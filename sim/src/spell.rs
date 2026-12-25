@@ -617,9 +617,7 @@ impl World {
         let feet = p.pos - Vec3::Y * RADIUS;
         let Some((tip, _)) = self.mark(i, Spell::Vine) else { return false };
         let until = self.lasts(VINE_TICKS);
-        // 밑동이 발보다 조금 뒤에 있어야 멈춰 섰던 사람도 가파른 다리에 걸리지 않고 오른다.
-        let foot = feet - (tip - feet).with_y(0.0).normalize_or_zero() * 0.25;
-        let vine = Raised { foot, tip, born: self.tick, until };
+        let vine = Raised { foot: feet, tip, born: self.tick, until };
         let shape = deck(&vine, self.tick);
         self.level.floor_mut().spells.vine = Some(vine);
         let made = self.level.floor_mut().spells.vine_block;

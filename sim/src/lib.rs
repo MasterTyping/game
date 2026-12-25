@@ -609,15 +609,11 @@ impl Player {
         // 한 번에 반지름의 절반 넘게 움직이지 않아 얇은 상자를 뚫지 않는다.
         let rise = self.vel.y;
         let steps = (self.vel.length() * DT / (RADIUS * 0.5)).ceil().max(1.0);
-        let mut ramp = None;
         for _ in 0..steps as u32 {
             self.pos += self.vel * DT / steps;
             for block in &level.blocks {
                 let Some((n, depth)) = block.push_out(self.pos, RADIUS) else { continue };
                 self.pos += n * depth;
-                if block.look == Look::Vine && n.y > FLOOR_NORMAL_Y && flat.dot(n) < 0.0 {
-                    ramp = Some(n);
-                }
                 let into = self.vel.dot(n);
                 if into <= 0.0 {
                     self.vel -= n * into;
@@ -635,15 +631,12 @@ impl Player {
 
         // 내리막과 언덕마루에서 발이 뜨지 않게 바닥에 붙인다.
         let snap = if was_grounded.is_some() { SNAP } else { 0.03 };
-        // 덩굴 다리의 밑동에 막 닿았으면 평평한 바닥에 다시 붙이지 않는다. 가파른 다리는 선 자리에서 첫걸음을 뗄 수 없게 된다.
-        self.ground = ramp.or(self.ground);
         if !jumped
             && !hoisted
             && self.hook.is_none()
             && (was_grounded.is_some() || self.vel.y <= 0.0)
             && let Some(g) = level.ground_below(self.pos)
             && g.normal.y > FLOOR_NORMAL_Y
-            && ramp.is_none_or(|n| g.normal.y < n.y + 0.01)
             && g.dist <= RADIUS / g.normal.y + snap
             // 가파른 덩굴에 첫발을 올린 사람을 평지로 도로 붙이면 덩굴에 묻혀 제자리에 갇힌다.
             && (g.look == Look::Vine || !level.blocks.iter().any(|b| b.look == Look::Vine && b.push_out(self.pos + Vec3::Y * (RADIUS / g.normal.y - g.dist), RADIUS - 0.01).is_some()))

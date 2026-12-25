@@ -496,7 +496,7 @@ fn strait(bot: &Bot, at: f32) -> Input {
     let v = |x: f32, z: f32| Vec3::new(at + x, 10.4, z);
     let (w, lane) = (bot.w, bot.lane);
     let x = bot.p.pos.x - at;
-    let pool = w.level.floor.as_ref().and_then(|f| f.pools.first()).expect("골짜기에는 물이 있다");
+    let pool = w.level.floor.as_ref().and_then(|f| f.pools.iter().find(|p| p.top == POOL + Vec3::X * at)).expect("골짜기에는 물이 있다");
     let mate = w.players[1 - bot.i].as_ref().map(|m| m.pos.x - at);
     let ready = pool.level >= 0.95 && !pool.frozen(w.tick);
     let far = v(253.0, -3.5 + lane);
