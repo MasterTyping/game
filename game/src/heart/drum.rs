@@ -5,30 +5,30 @@ use sim::World;
 use sim::heart::drum::*;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use super::GOLD;
+use super::{GOLD, THEME, rose};
 use crate::models::{Rig, hex, prop};
 use crate::render::{GLOW, Instance, PLAIN, STONE, WOOD};
 use crate::shapes::Shape::*;
 
 /// 면마다 바닥의 두 빛깔과 융단, 가구의 빛깔.
 const FACES: [([u32; 2], u32, u32); 4] = [
-    ([0x9a7fc0, 0x8a6fb2], 0x3aa7b8, 0x7a4d8c),
-    ([0x6fae8f, 0x5f9c80], 0xf2b632, 0x8a5a34),
-    ([0xc58a86, 0xb37a78], 0x7a5ac0, 0xa86a3c),
-    ([0x6f8fc4, 0x6080b4], 0xe0607a, 0x5a4d85),
+    ([0x8a80a4, 0x7b7194], 0x2f6a68, 0x4a3448),
+    ([0x8e9a90, 0x7f8b82], 0x8a6a2c, 0x4a3424),
+    ([0xa09080, 0x8f8071], 0x4a3c78, 0x54382a),
+    ([0x7c8c9c, 0x6d7d8d], 0x5a3a60, 0x3c3446),
 ];
 
 /// 돌지 않는 것: 양 끝의 벽과 문틀.
 pub fn decor(out: &mut Vec<Instance>) {
     let mut rig = Rig { material: STONE, ..Rig::new(out, AXIS, Quat::IDENTITY) };
     let (wide, [door, high]) = (HALF * 1.5, DOOR);
-    let color = 0x8a5f78;
+    let color = THEME.wall.1;
     let upper = HALF - 4.0;
     rig.part(Box, [LONG + 0.5, 0.0, 0.0], [1.0, wide * 2.0, wide * 2.0], color);
     rig.material = STONE;
     for (low, top) in [(-HALF, high - HALF), (upper, HALF)] {
         for side in [-1.0, 1.0] {
-            rig.part(Box, [-0.5, (low + top) / 2.0, side * (door + 0.25)], [1.3, top - low, 0.5], 0xe6d3f0);
+            rig.part(Box, [-0.5, (low + top) / 2.0, side * (door + 0.25)], [1.3, top - low, 0.5], THEME.trim);
         }
     }
     // 서쪽 벽은 금빛 창살뿐이라, 뒤에서 따라오는 화면에도 긴 길에서도 안이 들여다보인다.
@@ -43,18 +43,11 @@ pub fn decor(out: &mut Vec<Instance>) {
         }
     }
     for side in [-1.0, 1.0] {
-        rig.part(Box, [-0.5, side * HALF, 0.0], [0.8, 0.8, HALF * 2.0 + 0.8], 0xc08c34);
-        rig.part(Box, [-0.5, 0.0, side * HALF], [0.8, HALF * 2.0, 0.8], 0xc08c34);
+        rig.part(Box, [-0.5, side * HALF, 0.0], [0.8, 0.8, HALF * 2.0 + 0.8], 0x7a6030);
+        rig.part(Box, [-0.5, 0.0, side * HALF], [0.8, HALF * 2.0, 0.8], 0x7a6030);
     }
     // 동쪽 벽의 커다란 둥근 창. 방이 구르는 동안에도 제자리라 얼마나 굴렀는지 보인다.
-    rig.material = GLOW;
-    rig.turned(Cylinder, Vec3::X * (LONG - 0.02), Quat::from_rotation_z(FRAC_PI_2), Vec3::new(13.0, 0.1, 13.0), hex(0x3d2a78));
-    for n in 0..8 {
-        let turn = Quat::from_rotation_x(n as f32 * TAU / 8.0);
-        rig.turned(Box, Vec3::X * (LONG - 0.12) + turn * Vec3::Y * 4.0, turn, Vec3::new(0.1, 3.4, 1.6), hex([0x7fe9f5, 0xffc36b, 0xff8fb0, 0x9ad67a][n % 4]));
-    }
-    rig.material = PLAIN;
-    rig.turned(Ring, Vec3::X * (LONG - 0.15), Quat::from_rotation_z(FRAC_PI_2), Vec3::new(18.0, 6.0, 18.0), hex(GOLD));
+    rose(out, AXIS + Vec3::X * (LONG - 0.05), 2.8, Quat::from_rotation_y(-FRAC_PI_2));
 }
 
 pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
@@ -83,11 +76,6 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
             rig.turned(Box, at(size.y / 2.0), Quat::IDENTITY, size, hex(wood));
             rig.material = PLAIN;
             rig.turned(Box, at(size.y - 0.1), Quat::IDENTITY, size.with_y(0.24) + Vec3::new(0.16, 0.0, 0.16), hex(GOLD));
-            // 서랍과 손잡이
-            for side in [-1.0, 1.0] {
-                rig.turned(Box, at(size.y / 2.0) + Vec3::Z * side * size.z * 0.5, Quat::IDENTITY, Vec3::new(size.x * 0.8, size.y * 0.5, 0.12), hex(rug));
-                rig.turned(Ball, at(size.y / 2.0) + Vec3::Z * side * (size.z * 0.5 + 0.12), Quat::IDENTITY, Vec3::splat(0.28), hex(GOLD));
-            }
         }
         // 가장자리에 놓인 살림. 부딪치지 않게 모서리에만 둔다.
         let turn = rolled * lay(face);
@@ -106,7 +94,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
     // 나가는 문 위의 등. 구를 때마다 하나씩 켜지고, 다 켜지면 창살이 내려간다.
     let [door, high] = DOOR;
     let mut rig = Rig { material: PLAIN, ..Rig::new(out, AXIS.with_y(high + 0.7), Quat::IDENTITY) };
-    rig.part(Box, [-0.5, 0.0, 0.0], [1.0, 1.4, door * 2.0 + 1.0], 0xc08c34);
+    rig.part(Box, [-0.5, 0.0, 0.0], [1.0, 1.4, door * 2.0 + 1.0], 0x7a6030);
     for n in 0..TURNS {
         let lit = drum.turned > n;
         rig.material = if lit { GLOW } else { PLAIN };
@@ -121,6 +109,6 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
         rig.part(Cylinder, [0.0, 0.0, (n as f32 - 4.0) * 0.75], [0.2, bars.half.y * 2.0, 0.2], GOLD);
     }
     for y in [-0.6, 0.6] {
-        rig.part(Box, [0.0, y * bars.half.y, 0.0], [0.26, 0.24, bars.half.z * 2.0], 0xc08c34);
+        rig.part(Box, [0.0, y * bars.half.y, 0.0], [0.26, 0.24, bars.half.z * 2.0], 0x7a6030);
     }
 }

@@ -1,6 +1,6 @@
 //! 원소 도둑의 무대에 뜬 섬들. 저마다 제 원소의 윤곽과 빛깔을 가져 멀리서도 다음에 갈 곳이 보인다.
 
-use glam::{Quat, Vec3};
+use glam::{Mat3, Quat, Vec3};
 use sim::World;
 use sim::arena::Piece;
 use sim::boss::Hazard;
@@ -8,16 +8,19 @@ use sim::heart::STOKE;
 use sim::heart::isles::*;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use super::{GOLD, THEME};
+use super::THEME;
+use crate::dressing::gothic;
 use crate::dressing::heart::put;
 use crate::fx;
 use crate::models::{Rig, WHITE, hex, random};
-use crate::render::{CLIFF, CRYSTAL, GLOW, Instance, PLAIN, RUNNING, STONE};
+use crate::render::{BRICK, CLIFF, CRYSTAL, GLOW, Instance, PLAIN, RUNNING, STONE};
 use crate::shapes::Shape::*;
 
+/// 디딜 곳의 끝을 두르는 밝은 돌
+const EDGE: u32 = 0xcfcbd8;
 const GALE: u32 = 0x8ff0ff;
 const EMBER: u32 = 0xff7a2e;
-const BROOK: u32 = 0x4fb7ea;
+const BROOK: u32 = 0x3f7fb0;
 const MOSS: u32 = 0x9ad67a;
 const BASALT: [u32; 2] = [0x4a3f4c, 0x3d3441];
 
@@ -40,7 +43,7 @@ pub fn decor(out: &mut Vec<Instance>) {
     let mut rig = Rig { material: STONE, ..Rig::new(out, CENTER + SHORE[0], Quat::IDENTITY) };
     rig.part(Box, [0.0, -0.6, 0.0], [half.x * 2.0, 1.2, half.z * 2.0], THEME.floor.1);
     rig.part(Box, [0.0, -1.5, 0.0], [half.x * 1.9, 0.8, half.z * 1.9], THEME.wall.1);
-    root(&mut rig, Vec3::new(half.x, 0.0, half.z), 12.0, [0xb8a4c8, 0x7d6c88]);
+    root(&mut rig, Vec3::new(half.x, 0.0, half.z), 12.0, [0x8a849c, 0x6a6478]);
     edge(&mut rig, half);
     // 네 모퉁이를 밝히는 촛대. 발 디딜 자리는 비운다.
     for (x, z) in [(-4.3, -4.8), (-4.3, 4.8), (4.3, -4.8), (4.3, 4.8)] {
@@ -50,12 +53,12 @@ pub fn decor(out: &mut Vec<Instance>) {
     }
 }
 
-/// 섬 끝의 금테와 모퉁이의 수정등.
+/// 섬 끝의 돌띠와 모퉁이의 수정등.
 fn edge(rig: &mut Rig, half: Vec3) {
     rig.material = PLAIN;
     for side in [-1.0, 1.0] {
-        rig.part(Box, [side * half.x, -0.12, 0.0], [0.26, 0.3, half.z * 2.0 + 0.26], GOLD);
-        rig.part(Box, [0.0, -0.12, side * half.z], [half.x * 2.0 + 0.26, 0.3, 0.26], GOLD);
+        rig.part(Box, [side * half.x, -0.12, 0.0], [0.26, 0.3, half.z * 2.0 + 0.26], EDGE);
+        rig.part(Box, [0.0, -0.12, side * half.z], [half.x * 2.0 + 0.26, 0.3, 0.26], EDGE);
     }
     rig.material = GLOW;
     for (x, z) in [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)] {
@@ -98,7 +101,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
     for (n, ([west, east], [north, south], _)) in BRIDGES.into_iter().enumerate() {
         let Some(piece) = shown(14 + n) else { continue };
         let (half, mid) = (Vec3::new((east - west) / 2.0, 0.0, (south - north) / 2.0), Vec3::new((east + west) / 2.0, 0.0, (north + south) / 2.0));
-        let color = [GALE, EMBER, BROOK, MOSS, GOLD, GOLD][n];
+        let color = [GALE, EMBER, BROOK, MOSS, 0xf2b632, 0xf2b632][n];
         // 가야 할 쪽으로 화살이 흐른다.
         let way = [Vec3::NEG_Z, Vec3::X, Vec3::Z, Vec3::NEG_Z, Vec3::X, Vec3::X][n];
         bridge(out, CENTER + mid + moved(piece, n, time), half, way, color, time, piece.shakes());
@@ -107,7 +110,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
         let half = GATE[1];
         let mut rig = Rig { material: STONE, ..Rig::new(out, CENTER + GATE[0] + moved(piece, 20, time), Quat::IDENTITY) };
         rig.part(Box, [0.0, -0.6, 0.0], [half.x * 2.0, 1.2, half.z * 2.0], THEME.floor.1);
-        root(&mut rig, half, 9.0, [0xb8a4c8, 0x7d6c88]);
+        root(&mut rig, half, 9.0, [0x8a849c, 0x6a6478]);
         edge(&mut rig, half);
     }
 }
@@ -116,7 +119,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
 fn wind(out: &mut Vec<Instance>, top: Vec3, rot: Quat, half: Vec3, n: usize, warn: bool) {
     let mut rig = Rig { material: STONE, ..Rig::new(out, top, rot) };
     let size = half * 2.0;
-    rig.part(Box, [0.0, -0.45, 0.0], [size.x, 0.9, size.z], [0xc6dbe6, 0xb4cddc][n % 2]);
+    rig.part(Box, [0.0, -0.45, 0.0], [size.x, 0.9, size.z], [0xa4acc0, 0x949cb2][n % 2]);
     rig.part(Box, [-0.6, -1.5, 0.0], [size.x * 0.9, 1.3, size.z * 0.9], 0x8fa3bd);
     rig.material = CLIFF;
     rig.turned(Rock, Vec3::new(-1.5, -4.2, 0.0), Quat::from_rotation_y(n as f32), Vec3::new(size.x * 0.9, 6.5, size.z), hex([0x8b97b8, 0x76809f][n % 2]));
@@ -126,13 +129,14 @@ fn wind(out: &mut Vec<Instance>, top: Vec3, rot: Quat, half: Vec3, n: usize, war
         rig.turned(Box, Vec3::new(i as f32 * 3.2 - 3.4, 0.03, (i as f32 - 1.0) * 1.1), Quat::from_rotation_y(-0.35), Vec3::new(2.9, 0.03, 0.16), hex(GALE) * 0.8);
     }
     rig.material = PLAIN;
-    rig.part(Box, [half.x - 0.1, -0.05, 0.0], [0.4, 0.3, size.z], GOLD);
+    rig.part(Box, [half.x - 0.1, -0.05, 0.0], [0.4, 0.3, size.z], EDGE);
     if n.is_multiple_of(2) {
         // 밑으로 기운 돛이라 디딜 곳으로 보이지 않는다.
         let sail = Quat::from_rotation_z(-0.95) * Quat::from_rotation_x(0.35);
-        rig.turned(Box, Vec3::new(half.x + 2.2, -2.8, 0.0), sail, Vec3::new(7.0, 0.12, 4.2), hex([0xf4fbff, 0xff8fae][n / 2 % 2]));
-        rig.material = PLAIN;
-        rig.turned(Cylinder, Vec3::new(half.x + 2.2, -2.7, 2.0), sail * Quat::from_rotation_z(FRAC_PI_2), Vec3::new(0.22, 7.4, 0.22), hex(0x8a5a34));
+        rig.turned(Cylinder, Vec3::new(half.x + 2.2, -2.7, 2.0), sail * Quat::from_rotation_z(FRAC_PI_2), Vec3::new(0.22, 7.4, 0.22), hex(0x3c342e));
+        // 찢긴 문장 깃발을 돛으로 폈다.
+        let hang = rot * sail * Quat::from_mat3(&Mat3::from_cols(Vec3::Z, Vec3::NEG_X, Vec3::NEG_Y));
+        gothic::banner(rig.out, top + rot * (Vec3::new(half.x + 2.2, -2.8, 0.0) - sail * Vec3::X * 3.5), hang, 7.0, hex(0x5b4a86));
     }
     if warn {
         fx::doom(rig.out, top, rot, half, (top - CENTER - WIND).with_y(0.0).length());
@@ -224,8 +228,8 @@ fn run(rig: &mut Rig) {
 fn water(out: &mut Vec<Instance>, at: Vec3, time: f32) {
     let half = Vec3::new(WATER_HALF.x, 0.0, WATER_HALF.y);
     let mut rig = Rig { material: STONE, ..Rig::new(out, at, Quat::IDENTITY) };
-    rig.part(Box, [0.0, -0.8, 0.0], [half.x * 2.0, 1.4, half.z * 2.0], 0x5f86a6);
-    root(&mut rig, half, 15.0, [0x5d7fa8, 0x4a668c]);
+    rig.part(Box, [0.0, -0.8, 0.0], [half.x * 2.0, 1.4, half.z * 2.0], 0x6a7c92);
+    root(&mut rig, half, 15.0, [0x66748c, 0x525e76]);
     rig.material = GLOW;
     rig.part(Box, [0.0, 0.02, 0.0], [half.x * 2.0, 0.1, half.z * 2.0 - 1.4], BROOK);
     run(&mut rig);
@@ -247,13 +251,13 @@ fn water(out: &mut Vec<Instance>, at: Vec3, time: f32) {
             }
             rig.material = STONE;
             let r = random(i * 3 + side as i32 as u32 % 7 + 900);
-            rig.turned(Rock, Vec3::new(x, 0.1, side * (half.z - 0.25)), Quat::from_rotation_y(r * 6.0), Vec3::new(2.3, 0.7 + r * 0.5, 1.2), hex([0x9fb9d0, 0x86a2bd][i as usize % 2]));
+            rig.turned(Rock, Vec3::new(x, 0.1, side * (half.z - 0.25)), Quat::from_rotation_y(r * 6.0), Vec3::new(2.3, 0.7 + r * 0.5, 1.2), hex([0x98a4b6, 0x8490a4][i as usize % 2]));
         }
     }
     for (n, rock) in ROCKS.into_iter().enumerate() {
         // 뒤에 선 사람의 화면을 가리지 않게 낮다.
         rig.material = STONE;
-        rig.turned(Rock, rock + Vec3::Y * 0.8, Quat::from_rotation_y(n as f32 * 1.9), Vec3::new(3.1, 3.4, 3.1), hex(0x9fb9d4));
+        rig.turned(Rock, rock + Vec3::Y * 0.8, Quat::from_rotation_y(n as f32 * 1.9), Vec3::new(3.1, 3.4, 3.1), hex(0x98a6ba));
         rig.material = GLOW;
         // 바위 뒤의 잔잔한 물. 여기 서면 떠밀리지 않는다.
         rig.turned(Ring, rock + Vec3::Y * 0.1, Quat::IDENTITY, Vec3::new(4.6, 0.6, 4.6), hex(0xd6f6ff));
@@ -262,8 +266,8 @@ fn water(out: &mut Vec<Instance>, at: Vec3, time: f32) {
     for z in [-5.5, 0.0, 5.5] {
         rig.material = PLAIN;
         let foot = Vec3::new(half.x + 1.4, 1.0, z);
-        rig.turned(Cylinder, foot, Quat::from_rotation_z(0.9), Vec3::new(3.0, 3.6, 3.0), hex(0xe9b64a));
-        rig.turned(Ring, foot + Quat::from_rotation_z(0.9) * Vec3::Y * 1.8, Quat::from_rotation_z(0.9), Vec3::new(3.6, 3.0, 3.6), hex(0xfff0c8));
+        let lean = Quat::from_rotation_z(0.9);
+        rig.turned(GildedUrn, foot - lean * Vec3::Y * 1.8, lean, Vec3::splat(1.8), Vec3::ONE);
         rig.material = GLOW;
         rig.turned(Box, Vec3::new(half.x - 0.5, 0.7, z), Quat::from_rotation_z(0.75), Vec3::new(2.4, 0.3, 2.4), hex(BROOK));
         run(&mut rig);
@@ -293,12 +297,12 @@ fn quarter(out: &mut Vec<Instance>, center: Vec3, n: usize, time: f32) {
         let turn = Quat::from_rotation_y((n * 4 + k) as f32 * TAU / 16.0);
         let put = |out: f32, y: f32| turn * Vec3::X * out + Vec3::Y * y;
         rig.material = STONE;
-        rig.turned(Box, put((far + near) / 2.0, -0.5), turn, Vec3::new(far - near, 1.0, wide), hex([0xb9a98c, 0xa8987c][k % 2]));
+        rig.turned(Box, put((far + near) / 2.0, -0.5), turn, Vec3::new(far - near, 1.0, wide), hex([0x9890a8, 0x8a829c][k % 2]));
         rig.material = CLIFF;
-        rig.turned(Rock, put(12.0, -3.8), turn * Quat::from_rotation_y(k as f32), Vec3::new(9.0, 7.0, 7.0), hex([0x8a7a63, 0x756753][k % 2]));
+        rig.turned(Rock, put(12.0, -3.8), turn * Quat::from_rotation_y(k as f32), Vec3::new(9.0, 7.0, 7.0), hex([0x6c6480, 0x5d5670][k % 2]));
         rig.material = PLAIN;
-        rig.turned(Box, put(far - 0.1, -0.05), turn, Vec3::new(0.4, 0.3, wide), hex(GOLD));
-        rig.turned(Box, put(near + 0.3, -0.05), turn, Vec3::new(0.4, 0.3, near * 0.42), hex(GOLD));
+        rig.turned(Box, put(far - 0.1, -0.05), turn, Vec3::new(0.4, 0.3, wide), hex(EDGE));
+        rig.turned(Box, put(near + 0.3, -0.05), turn, Vec3::new(0.4, 0.3, near * 0.42), hex(EDGE));
         rig.material = GLOW;
         for (at, long) in [(9.0, 0.36), (15.2, 0.39)] {
             rig.turned(Box, put(at, 0.03), turn, Vec3::new(0.22, 0.03, at * long), hex(glow) * 0.85);
@@ -306,8 +310,9 @@ fn quarter(out: &mut Vec<Instance>, center: Vec3, n: usize, time: f32) {
     }
     let foot = menhirs().nth(n).unwrap_or_default();
     let turn = Quat::from_rotation_y((n as f32 + 0.5) * FRAC_PI_2);
-    rig.material = STONE;
-    rig.turned(Rock, foot + Vec3::Y * 1.6, turn, Vec3::new(2.5, 5.4, 2.7), hex(0xc4b394));
+    // 몸은 부딪히는 기둥(반지름 1.1m, 높이 3.4m)만 하다. 구슬을 등지고 선다.
+    rig.material = BRICK;
+    rig.turned(HoodedStatue, foot, turn * Quat::from_rotation_y(FRAC_PI_2), Vec3::splat(1.3), hex(THEME.trim));
     rig.material = CRYSTAL;
     let bob = Vec3::Y * (5.2 + (time * 1.6 + n as f32).sin() * 0.2);
     rig.turned(Rock, foot + bob, Quat::from_rotation_y(time + n as f32), Vec3::new(0.9, 1.7, 0.9), hex(glow));
@@ -324,7 +329,7 @@ fn bridge(out: &mut Vec<Instance>, mid: Vec3, half: Vec3, way: Vec3, color: u32,
         let x = ((i as f32 + 0.5) / count * 2.0 - 1.0) * long;
         let r = random(i + 1500) - 0.5;
         rig.material = STONE;
-        rig.part(Box, [x, -0.25, r * 0.3], [long * 2.0 / count - 0.1, 0.5, wide * 2.0], [0xb7a8cf, 0xa394bd][i as usize % 2]);
+        rig.part(Box, [x, -0.25, r * 0.3], [long * 2.0 / count - 0.1, 0.5, wide * 2.0], [0xa29eb4, 0x928ea6][i as usize % 2]);
         rig.material = CLIFF;
         rig.turned(Rock, Vec3::new(x, -1.2, r * wide), Quat::from_rotation_y(r * 8.0), Vec3::new(2.4, 1.6 + r, wide * 1.4), hex(0x7d6c88));
     }

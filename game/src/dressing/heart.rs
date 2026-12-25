@@ -1,4 +1,4 @@
-use glam::{Quat, Vec3, Vec3Swizzles, Vec4};
+use glam::{Quat, Vec3, Vec4};
 use std::collections::HashSet;
 use std::f32::consts::FRAC_PI_2;
 
@@ -6,7 +6,7 @@ use super::{Spot, Spots, alike, gothic};
 use crate::fx;
 use crate::forms::tinted;
 use crate::models::{hex, instance, prop, random};
-use crate::render::{BUBBLE, GLAZED, GLOW, Instance, PLAIN, RUNE, SPRITE, STONE};
+use crate::render::{BUBBLE, GLAZED, GLOW, Instance, PLAIN, SPRITE, STONE};
 use crate::shapes::Shape::{self, *};
 
 /// 물건 하나. 벽을 등지고 볼 때 오른쪽이 +x, 벽에서 나오는 쪽이 +z다. 뒤의 둘은 도는 각도와 크기.
@@ -53,26 +53,12 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots) {
     // 방의 북쪽 끝은 낮은 창턱뿐이지만 그 앞은 높아도 아무도 가리지 않는다.
     // 옆벽에 기댄 자리는 북쪽 끝에서 반 칸쯤 떨어져 있다. 북쪽 벽 밑이 모두 막힌 방은 그것으로 어림한다.
     let north = spots.feet.iter().map(|s| if s.out == Vec3::Z { s.at.z } else { s.at.z - 0.5 }).fold(f32::MAX, f32::min);
-    // 북쪽에 높은 벽이 선 방에는 하늘이 없다.
-    let open = !spots.walls.iter().any(|s| s.out == Vec3::Z && s.at.z < north + 1.2);
     for mut wall in walls(&spots.feet) {
         let window = wall[0].out == Vec3::Z && wall[0].at.z < north + 0.5 && wall[0].high < SILL;
         if window {
             wall.iter_mut().for_each(|s| s.high = 3.4);
         }
         furnish(out, &wall);
-        if window && open && !spots.ground.is_empty() {
-            // 보스의 무대에서는 창밖의 공주를 가리지 않는다.
-            float(out, &wall);
-        }
-    }
-    // 구덩이 위의 창에도 이어서 단다.
-    let edge = |way: Vec3| spots.brinks.iter().filter(move |s| s.out == way && s.at.z < north + 1.2);
-    for from in edge(Vec3::X).filter(|_| open) {
-        // 층이 겹친 방에서는 같은 층의 맞은편 모서리만 짝이 된다.
-        let Some(to) = edge(Vec3::NEG_X).filter(|to| to.at.x > from.at.x && (to.at - from.at).yz().abs().max_element() < 0.1).min_by(|a, b| a.at.x.total_cmp(&b.at.x)) else { continue };
-        let over = (1..(to.at.x - from.at.x) as u32).map(|k| Spot { at: Vec3::new(from.at.x + k as f32, from.at.y, north + 0.2), out: Vec3::Z, high: 3.4, luck: from.roll(k + 40) });
-        float(out, &over.collect::<Vec<_>>());
     }
     spread(out, &spots.ground);
     chart(out, &spots.stage);
@@ -88,8 +74,6 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots) {
         match s.at.dot(s.turn() * Vec3::X).floor().rem_euclid(5.0) as u32 {
             0 if s.luck < 0.7 && !over(s, 6.0) && clear(s) => tapestry(out, s.at - Vec3::Y * 0.30, s.turn(), 0.85, s.roll(3)),
             2 if s.luck < 0.4 && !over(s, 6.0) => lamp(out, s.at + s.out * 0.32 - Vec3::Y * 0.02, s.turn(), 0.8),
-            // 발판으로 보이지 않게 한참 밑에 띄운다.
-            3 if open && s.luck < 0.2 && !over(s, 60.0) => prop(out, FloatingRocks, s.at + s.out * 0.9 - Vec3::Y * (4.0 + s.roll(5) * 2.0), s.spin(), 0.7 + s.roll(2) * 0.5),
             _ => {}
         }
     }
@@ -175,14 +159,13 @@ fn spread(out: &mut Vec<Instance>, ground: &[Spot]) {
             let corner = s.at + turn * Vec3::new(size, 0.02, size * 1.75 * if s.roll(4) < 0.5 { -1.0 } else { 1.0 });
             if area(corner, [1, 1]).all(|c| floor.contains(&c)) {
                 candles(out, corner, s);
-                pool(out, corner, 4.2);
             }
         }
     }
     for s in ground.iter().filter(|s| free.contains(&cell(s.at))) {
         match s.luck {
             l if l < 0.035 => prop(out, Pages, s.at, s.spin(), 1.0),
-            l if l < 0.065 => prop(out, Rubble, s.at, s.spin(), 0.7 + s.roll(2) * 0.4),
+            l if l < 0.065 => rubble(out, s.at, s.spin(), 0.7 + s.roll(2) * 0.4),
             _ => {}
         }
     }
@@ -212,11 +195,6 @@ pub(super) fn candles(out: &mut Vec<Instance>, at: Vec3, s: &Spot) {
         out.push(instance(Cone, tip + Vec3::Y * 0.06, Quat::IDENTITY, Vec3::new(0.05, 0.12, 0.05), hex(0xffe08a).extend(1.0), GLOW));
         flame(out, tip + Vec3::Y * 0.05, 0.7);
     }
-}
-
-/// 바닥에 번진 따뜻한 빛.
-fn pool(out: &mut Vec<Instance>, at: Vec3, wide: f32) {
-    fx::light(out, Box, at + Vec3::Y * 0.07, Quat::IDENTITY, Vec3::new(wide, 0.01, wide), (hex(CANDLE), 0.55), (RUNE, tinted(3, 0, 0.0)));
 }
 
 /// 머리 위의 벽. 큰 것과 작은 것을 번갈아 걸고, 층마다 엇갈리게 쌓는다. 벽마다 가운데에서 같은 간격으로 벌어진다.
@@ -333,24 +311,9 @@ fn furnish(out: &mut Vec<Instance>, wall: &[Spot]) {
         let rest = 1 + (s.roll(8) * 1.9) as usize + low as usize * 2;
         // 빈틈에는 가끔 돌조각만 흩어져 있다.
         if let Some(gap) = wall.get(n + width).filter(|g| g.roll(9) < 0.45) {
-            prop(out, Rubble, gap.at + gap.out * 0.40, gap.turn(), 0.55 + gap.roll(2) * 0.35);
+            rubble(out, gap.at + gap.out * 0.40, gap.turn(), 0.55 + gap.roll(2) * 0.35);
         }
         n += width + rest;
-    }
-}
-
-/// 트인 창 앞. 허공에 떠 있는 돌에 등과 모빌을 매단다.
-fn float(out: &mut Vec<Instance>, wall: &[Spot]) {
-    let mut n = wall.first().map_or(0, |s| (s.roll(10) * 3.0) as usize);
-    while let Some(s) = wall.get(n) {
-        let at = s.at + Vec3::Y * (4.4 + s.roll(12) * 1.6) + s.out * 0.45;
-        prop(out, FloatingRocks, at, s.turn() * Quat::from_rotation_y((s.roll(1) - 0.5) * 1.6), 0.75 + s.roll(2) * 0.35);
-        // 쇠사슬이 돌 밑면에 박힌다.
-        match s.roll(11) {
-            p if p < 0.6 => lamp(out, at + Vec3::Y * 0.55, s.turn(), 0.9 + s.roll(3) * 0.3),
-            _ => prop(out, Orrery, at + Vec3::Y * 0.50, s.spin(), 0.9 + s.roll(3) * 0.35),
-        }
-        n += 4 + (s.roll(14) * 4.0) as usize;
     }
 }
 
@@ -374,6 +337,9 @@ fn tall(shape: Shape) -> f32 {
 
 /// 빛나는 것에는 빛무리를, 단지에는 유리를 씌운다.
 pub fn put(out: &mut Vec<Instance>, shape: Shape, at: Vec3, turn: Quat, size: f32) {
+    if shape == Rubble {
+        return rubble(out, at, turn, size);
+    }
     prop(out, shape, at, turn, size);
     match shape {
         Candelabra => {
@@ -382,7 +348,6 @@ pub fn put(out: &mut Vec<Instance>, shape: Shape, at: Vec3, turn: Quat, size: f3
                 flame(out, at + turn * (arm + Vec3::Y * (1.52 + tall)) * size, size);
             }
             flame(out, at + turn * Vec3::Y * 1.91 * size, size);
-            pool(out, at + turn * Vec3::Z * 0.5, 4.0 * size);
         }
         BookStacks => flame(out, at + turn * Vec3::new(-0.42, 1.27, 0.02) * size, size),
         ElementJars => {
@@ -394,10 +359,14 @@ pub fn put(out: &mut Vec<Instance>, shape: Shape, at: Vec3, turn: Quat, size: f3
         }
         Brazier => {
             flame(out, at + Vec3::Y * 1.3 * size, 2.4 * size);
-            pool(out, at + turn * Vec3::Z * 0.4, 4.6 * size);
         }
         _ => {}
     }
+}
+
+/// 부서진 돌. 모형의 붉은 벽돌빛을 벽의 잿빛으로 누른다.
+fn rubble(out: &mut Vec<Instance>, at: Vec3, turn: Quat, size: f32) {
+    out.push(instance(Rubble, at, turn, Vec3::splat(size), Vec4::new(0.52, 0.66, 0.95, 1.0), PLAIN));
 }
 
 fn flame(out: &mut Vec<Instance>, at: Vec3, size: f32) {
