@@ -302,7 +302,7 @@ A, FOOT, SPRING, R = 0.95, 0.28, 3.55, 2.05
 
 
 def lancet(m):
-    path = arch(A, FOOT, SPRING, R, 7, 3)
+    path = arch(A, FOOT, SPRING, R, 9, 2)
     m.add(mould(path, [(0, 0.02), (0, 0.12), (0.05, 0.17), (0.085, 0.13), (0.12, 0.13), (0.16, 0.24), (0.21, 0.27), (0.26, 0.23), (0.27, 0.08)]), TRIM, shade=1.04)
     for side in (-1, 1):
         quoins(m, A + 0.26, FOOT, SPRING, 0.13, side=side)
@@ -311,7 +311,7 @@ def lancet(m):
     crown = arch(A, SPRING, SPRING, R, 6)
     for piece in stones(crown, 0.26, 0.52, 0.14, 0):
         m.add(piece, random.choice((TRIM, BRICK)))
-    m.add(mould(arch(A, SPRING - 0.12, SPRING, R, 7), [(0.50, 0.10), (0.50, 0.24), (0.55, 0.31), (0.62, 0.25), (0.64, 0.0)]), TRIM, shade=1.1)
+    m.add(mould(arch(A, SPRING - 0.12, SPRING, R, 9), [(0.50, 0.10), (0.50, 0.24), (0.55, 0.31), (0.62, 0.25), (0.64, 0.0)]), TRIM, shade=1.1)
     for side in (-1, 1):
         m.add(lathe([(0, -0.16), (0.07, -0.13), (0.10, -0.04), (0.10, 0.04), (0.06, 0.1), (0, 0.12)], 7, wear=0.01), TRIM, (side * (A + 0.57), SPRING - 0.16, 0.13))
     top = peak(A, SPRING, R)
@@ -325,14 +325,14 @@ def lancet(m):
     half = A / 2
     m.add(bar([(0, FOOT), (0, SPRING + 0.35)], 0.12, 0.03, z + 0.03), TRIM)
     for side in (-1, 1):
-        inner = arch(half - 0.02, FOOT, SPRING - 0.2, 0.86, 5)
+        inner = arch(half - 0.02, FOOT, SPRING - 0.2, 0.86, 6)
         m.add(bar([(x + side * half, y) for x, y in inner[1:-1]], 0.085, 0.03, z), TRIM)
-        m.add(bar(foils(side * half, SPRING - 0.02, 0.37, 3, 0.5, 4), 0.055, 0.03, z - 0.03, True), TRIM)
+        m.add(bar(foils(side * half, SPRING - 0.02, 0.37, 3, 0.5, 8), 0.055, 0.03, z - 0.03, True), TRIM)
         for y in (1.35, 2.4):
             m.add(bar([(side * 0.03, y), (side * (A - 0.02), y)], 0.05, 0.03, z - 0.04), IRON)
     eye = (0, SPRING + 0.86)
-    m.add(bar(arc(*eye, 0.40, 360, 0, 14)[:-1], 0.10, 0.03, z + 0.02, True), TRIM)
-    m.add(bar(foils(*eye, 0.36, 4, 0.44, 4, 45), 0.05, 0.03, z - 0.01, True), TRIM)
+    m.add(bar(arc(*eye, 0.40, 360, 0, 22)[:-1], 0.10, 0.03, z + 0.02, True), TRIM)
+    m.add(bar(foils(*eye, 0.36, 4, 0.44, 7, 45), 0.05, 0.03, z - 0.01, True), TRIM)
 
 
 def glaze(m, outline, z, step, warm, reach, colors=GLASS, skew=1.5):
@@ -354,7 +354,7 @@ def glaze(m, outline, z, step, warm, reach, colors=GLASS, skew=1.5):
 
 
 def lancet_glass(m):
-    glaze(m, arch(A, FOOT, SPRING, R, 7), 0.045, 0.62, (0, 1.7), 3.6)
+    glaze(m, arch(A, FOOT, SPRING, R, 9), 0.045, 0.62, (0, 1.7), 3.6)
 
 
 def loops(m):
@@ -368,8 +368,8 @@ def loops(m):
     m.add(drum([(0.09, 0.2), (0.09, 0.3), (0.055, 0.36), (0.055, 1.32), (0.09, 1.38), (0.07, 1.42), (0.12, 1.54)], 6), TRIM, (0, 0, 0.10), shade=1.08)
     for piece in stones(arch(0.86, 1.52, 1.52, 1.5, 6), 0.0, 0.24, 0.13):
         m.add(piece, random.choice((TRIM, BRICK, BRICK)))
-    m.add(mould(arch(0.86, 1.44, 1.52, 1.5, 6), [(0.23, 0.08), (0.23, 0.2), (0.28, 0.25), (0.34, 0.19), (0.35, 0.0)]), TRIM, shade=1.1)
-    m.add(bar(foils(0, 2.12, 0.17, 4, 0.44, 4, 45), 0.05, 0.02, 0.12, True), TRIM)
+    m.add(mould(arch(0.86, 1.44, 1.52, 1.5, 8), [(0.23, 0.08), (0.23, 0.2), (0.28, 0.25), (0.34, 0.19), (0.35, 0.0)]), TRIM, shade=1.1)
+    m.add(bar(foils(0, 2.12, 0.17, 4, 0.44, 6, 45), 0.05, 0.02, 0.12, True), TRIM)
     m.add(block(1.0, 0.72, 0.05, 0.01), BRICK, (0, 1.68, 0), shade=0.8)
     m.add(mould([(-1.0, 0.2), (1.0, 0.2)], [(-0.2, 0.0), (-0.16, 0.12), (-0.12, 0.24), (-0.06, 0.27), (0.02, 0.08), (0.02, 0.02)]), TRIM, shade=1.06)
 
@@ -549,7 +549,7 @@ def niche(m):
     # 가파른 박공
     m.add(bent([(-0.86, 2.62, 0.2), (0.86, 2.62, 0.2), (0, 4.05, 0.2)], [(0, 1, 2)]), BRICK, shade=0.9)
     m.add(mould([(-0.92, 2.5), (0, 4.04), (0.92, 2.5)], [(0, 0.19), (0, 0.32), (0.06, 0.38), (0.13, 0.30), (0.14, 0.0)]), TRIM, shade=1.1)
-    m.add(bar(foils(0, 3.42, 0.17, 3, 0.5, 4), 0.05, 0.19, 0.27, True), TRIM)
+    m.add(bar(foils(0, 3.42, 0.17, 3, 0.5, 6), 0.05, 0.19, 0.27, True), TRIM)
     for side in (-1, 1):
         crockets(m, (side * 0.98, 2.6), (side * 0.12, 4.05), 0.2, 5, 0.15, side)
     finial(m, (0, 4.10, 0.2), 1.0)
@@ -693,18 +693,19 @@ def pennon(m):
 def gate(m):
     """내리닫이 쇠창살이 걸린 문틀. 원점은 문지방 가운데고, 안은 막혀 있다."""
     a, spring, r = 1.5, 1.9, 2.5
-    path = arch(a, 0, spring, r, 8, 2)
-    m.add(bent([(*p, 0.015) for p in path], [range(len(path))[::-1]]), DARK)
+    path = arch(a, 0, spring, r, 10, 2)
+    rough = arch(a + 0.03, 0, spring, r + 0.03, 8, 2)
+    m.add(bent([(*p, 0.015) for p in rough], [range(len(rough))[::-1]]), DARK)
     m.add(mould(path, [(0, 0.02), (0, 0.16), (0.05, 0.22), (0.10, 0.17), (0.14, 0.17), (0.18, 0.28), (0.25, 0.32), (0.31, 0.26), (0.32, 0.12)]), TRIM)
     for side in (-1, 1):
         quoins(m, a + 0.31, 0, spring, 0.17, 0.46, 0.44, 0.28, side)
         m.add(drum([(0.12, 0), (0.12, 0.14), (0.07, 0.24), (0.07, spring - 0.3), (0.11, spring - 0.25), (0.09, spring - 0.2), (0.15, spring), (0.15, spring + 0.07)], 6), TRIM, (side * (a + 0.12), 0, 0.14), shade=1.08)
     for k, piece in enumerate(stones(arch(a, spring, spring, r, 7), 0.31, 0.68, 0.2)):
         m.add(piece, TRIM if k % 2 else BRICK)
-    m.add(mould(arch(a, spring - 0.1, spring, r, 8), [(0.66, 0.12), (0.66, 0.28), (0.72, 0.36), (0.80, 0.29), (0.82, 0.0)]), TRIM, shade=1.1)
+    m.add(mould(arch(a, spring - 0.1, spring, r, 11), [(0.66, 0.12), (0.66, 0.28), (0.72, 0.36), (0.80, 0.29), (0.82, 0.0)]), TRIM, shade=1.1)
     top = peak(a, spring, r)
     m.add(block(0.62, 0.86, 0.36, 0.05), TRIM, (0, top + 0.10, 0), shade=1.12)
-    m.add(bar(foils(0, top + 0.52, 0.22, 4, 0.44, 4, 45), 0.06, 0.36, 0.42, True), TRIM)
+    m.add(bar(foils(0, top + 0.52, 0.22, 4, 0.44, 6, 45), 0.06, 0.36, 0.42, True), TRIM)
     # 반쯤 올린 쇠창살
     for k in range(7):
         x = -1.26 + k * 0.42
@@ -799,7 +800,7 @@ def spire(m):
 def arcade(m):
     """하늘로 트인 아치. 너비 8이고 원점은 홍예가 시작되는 높이의 가운데다. 양 끝은 Pier의 머리에 놓인다."""
     a, r = 3.72, 4.45
-    path = arch(a, 0, 0, r, 12)
+    path = arch(a, 0, 0, r, 16)
     m.add(mould(path, [(-0.02, -0.12), (-0.02, 0.06), (0.05, 0.14), (0.10, 0.08), (0.15, 0.08), (0.20, 0.20), (0.28, 0.22), (0.34, 0.12), (0.36, -0.12)]), TRIM, shade=1.05)
     for side in (-1, 1):
         # 세 잎으로 파인 안쪽 돌살
@@ -815,8 +816,8 @@ def arcade(m):
             m.add(lathe([(0, -0.1), (0.09, 0), (0, 0.1)], 6, wear=0), TRIM, (*tip, 0.02))
         # 어깨의 둥근 구멍
         eye = (side * 3.02, 3.55)
-        m.add(bar(arc(*eye, 0.78, 360, 0, 20)[:-1], 0.16, -0.1, 0.12, True), TRIM, shade=1.05)
-        m.add(bar(foils(*eye, 0.66, 5, 0.40, 4), 0.09, -0.06, 0.08, True), TRIM)
+        m.add(bar(arc(*eye, 0.78, 360, 0, 28)[:-1], 0.16, -0.1, 0.12, True), TRIM, shade=1.05)
+        m.add(bar(foils(*eye, 0.66, 5, 0.40, 7), 0.09, -0.06, 0.08, True), TRIM)
         m.add(bar([(side * 4.0, 0.0), (side * 4.0, 4.75)], 0.2, -0.1, 0.14), TRIM)
     m.add(mould([(-4, 4.55), (4, 4.55)], [(0, -0.2), (0, 0.16), (0.05, 0.24), (0.12, 0.24), (0.32, 0.0), (0.32, -0.2)]), TRIM, shade=1.08)
 

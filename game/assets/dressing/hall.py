@@ -4,7 +4,7 @@ blender -t 4 --background --factory-startup --python-exit-code 1 --python game/a
     game/assets/dressing/hall.glb [미리보기.png] [만들 모형 이름 ...]
 
 도구와 빛깔은 gothic.py의 것이라 텍스처가 없다. 좌표도 같다: y가 위, +z가 앞.
-- HallSheet부터 HallGreatFlames까지는 게임이 뒷면을 그리지 않는다. 얇은 잎이나 천을 한 겹으로 두면 뒤에서 사라진다.
+- HallSheet부터 HallGreatFlames까지와 HallSpandrel은 게임이 뒷면을 그리지 않는다. 얇은 잎이나 천을 한 겹으로 두면 뒤에서 사라진다.
 - 이어 놓는 것: HallShaft는 높이 3, HallArcade와 HallTriforium은 너비 8, 천장은 8 x 12마다 되풀이된다.
 - HallBase는 밑, HallCapital과 HallCorbel은 윗면이 원점이고 셋 다 HallShaft를 감싼다. HallCapital의 윗면이 홍예가 시작되는 높이다.
 - 천장은 꼭대기가 원점이고 y -4.5에서 시작한다. x ±4와 z ±6의 갈비뼈는 반쪽이라 이웃한 칸의 반쪽과 만나 하나가 된다.
@@ -57,54 +57,46 @@ def slim_rod(wide, low, high):
 
 
 def plate(m, outer, inner, z, low, shade=1.0, closed=False, colors=TRIM):
-    """테두리 outer와 잎 모양 inner 사이를 메운 얇은 돌판. 안쪽 옆면이 low까지 내려간다. 길은 mould와 같은 쪽으로 돈다."""
-    n = len(outer)
+    """테두리 outer와 잎 모양 inner 사이를 메운 얇은 돌판. 안쪽 옆면이 low까지 내려간다. 길은 mould와 같은 쪽으로 돈다.
+
+    outer는 쇠시리 밑에 숨으므로 inner보다 성기게 나눠도 된다. inner의 마디 수가 outer의 배수여야 한다."""
+    n, k = len(outer), len(inner)
+    spans = n if closed else n - 1
+    each = (k if closed else k - 1) // spans
     points = [(*p, z) for p in outer] + [(*p, z) for p in inner] + [(*p, low) for p in inner]
-    faces = []
-    for k in range(n if closed else n - 1):
-        j = (k + 1) % n
-        for a, b in ((0, n), (n, 2 * n)):
-            quad = [a + k, b + k, b + j, a + j]
-            # 잎의 끝에서 두 길이 만나는 자리는 세모다.
-            spots = [Vector(points[i]) for i in quad]
-            keep = [quad[i] for i in range(4) if (spots[i] - spots[i - 1]).length > 1e-4]
-            if len(keep) > 2:
-                faces.append(keep)
+    faces = [[i, *(n + (i * each + j) % k for j in range(each + 1)), (i + 1) % n] for i in range(spans)]
+    faces += [(n + i, n + k + i, n + k + (i + 1) % k, n + (i + 1) % k) for i in range(spans * each)]
     m.add(bent(points, faces), colors, shade=shade)
 
 
-def trefoil(x, a, spring, r, steps=4):
-    """뾰족한 홍예와 그 안을 세 잎으로 판 길. 왼쪽 밑에서 오른쪽 밑으로 간다."""
+def lobe(c, r, half, steps):
+    """가운데에서 c 떨어진 반지름 r의 잎을 +half에서 -half까지 본 (각, 거리). 호를 고르게 나눠야 둥글고, 끝은 뾰족하게 남는다."""
+    far = c * math.cos(half) + math.sqrt(r * r - (c * math.sin(half)) ** 2)
+    top = math.atan2(far * math.sin(half), far * math.cos(half) - c)
+    spots = [(c + r * math.cos(q), r * math.sin(q)) for q in (top * (1 - k / steps) for k in range(2 * steps + 1))]
+    return [(math.atan2(v, u), math.hypot(u, v)) for u, v in spots]
+
+
+def trefoil(x, a, spring, r, steps=5, each=2):
+    """뾰족한 홍예와 그 안을 세 잎으로 판 길. 왼쪽 밑에서 오른쪽 밑으로 간다. steps는 잎 반쪽의 마디 수다."""
+    leaf_ = lobe(0.53, 0.47, math.pi / 4, steps)
+    turns = [(math.pi + t, d) for t, d in leaf_[steps:]] + [(math.pi / 2 + t, d) for t, d in leaf_[1:]] + leaf_[1:steps + 1]
     outer, inner = [], []
     c = r - a
-    for k in range(4 * steps + 1):
-        t = math.pi * (1 - k / (4 * steps))
+    for t, d in turns:
         u, v = math.cos(t), math.sin(t)
         # 홍예의 가운데에서 t 쪽으로 뻗어 바깥 원에 닿는 거리
         far = -c * abs(u) + math.sqrt(r * r - (c * v) ** 2)
-        off = (t + math.pi / 4) % (math.pi / 2) - math.pi / 4
-        leaf_ = 0.53 * math.cos(off) + math.sqrt(0.47 ** 2 - (0.53 * math.sin(off)) ** 2)
-        leaf_ *= a * (1 + 0.30 * v ** 6)
-        outer.append((x + far * u, spring + far * v))
-        inner.append((x + min(leaf_, far * 0.98) * u, spring + min(leaf_, far * 0.98) * v))
-    return outer, inner
+        d = min(d * a * (1 + 0.30 * v ** 6), far * 0.98)
+        outer.append((x + (far + 0.02) * u, spring + (far + 0.02) * v))
+        inner.append((x + d * u, spring + d * v))
+    return outer[::each], inner
 
 
-def leafed(x, y, r, count, deep, turn=90, steps=4):
-    """여러 잎으로 판 둥근 창의 바깥 원과 안쪽 잎. 시계 방향으로 돈다."""
-    outer, inner = [], []
-    c, R = r * (1 - deep), r * deep
-    for k in range(count * steps):
-        # 잎이 만나는 뾰족한 끝에 마디를 모아 끝이 무뎌지지 않게 한다.
-        part = k % steps / steps * 2
-        part = part ** 1.25 if part <= 1 else 2 - (2 - part) ** 1.25
-        a = -math.tau * (k // steps + part / 2 + 0.5) / count
-        off = (a + math.pi / count) % (math.tau / count) - math.pi / count
-        far = c * math.cos(off) + math.sqrt(max(R * R - (c * math.sin(off)) ** 2, 0))
-        t = a + math.radians(turn)
-        outer.append((x + r * math.cos(t), y + r * math.sin(t)))
-        inner.append((x + far * math.cos(t), y + far * math.sin(t)))
-    return outer, inner
+def leafed(x, y, r, count, deep, turn=90, steps=4, each=2, rim=0.02):
+    """여러 잎으로 판 둥근 창의 바깥 원과 안쪽 잎. 시계 방향으로 돈다. 바깥 원은 잎보다 rim만큼 크다."""
+    turns = [(math.radians(turn) - math.tau * (k + 1) / count + t, d) for k in range(count) for t, d in lobe(r * (1 - deep), r * deep, math.pi / count, steps)[:-1]]
+    return [(x + (r + rim) * math.cos(t), y + (r + rim) * math.sin(t)) for t, _ in turns[::each]], [(x + d * math.cos(t), y + d * math.sin(t)) for t, d in turns]
 
 
 # ---- 벽
@@ -137,18 +129,31 @@ def spans(n):
     return [-s for s in half] + [0.0] + half[::-1]
 
 
+# 갈비뼈와 판과 벽의 반달이 함께 쓰는 마디 수. 높이 걸려 마디 하나가 2cm쯤 모나도 둥글게 보인다.
+TURNS = 8
+
+
 def lunette(m):
     """원점은 밑변의 가운데다."""
-    s = spans(6)[::-1]
+    s = spans(TURNS)[::-1]
     rim = [(4 * u, 4.5 * vault(u), 0) for u in s]
-    inner = [(x * 0.82, y * 0.86, 0) for x, y, _ in rim]
-    n = len(rim)
-    m.add(bent(rim + inner, [(k, k + 1, n + k + 1, n + k) for k in range(n - 1)] + [range(n, 2 * n)]), WHITE)
+    inner = [(x * 0.82, y * 0.86, 0) for x, y, _ in rim[::2]]
+    n, k = len(rim), len(inner)
+    m.add(bent(rim + inner, [(2 * i, 2 * i + 1, 2 * i + 2, n + i + 1, n + i) for i in range(k - 1)] + [range(n, n + k)]), WHITE)
     whiten(m, lambda p: 0.52 if any((p - Vector(q)).length < 1e-3 for q in rim[1:-1]) else 0.95)
 
 
+def spandrel(m):
+    """8 x 4.5의 네모에서 lunette를 뺀 자리. 같은 마디를 써야 갈비뼈와 판 사이가 비지 않는다."""
+    s = spans(TURNS)
+    n = len(s)
+    rim, top = [(4 * u, 4.5 * vault(u), 0) for u in s], [(4 * u, 4.5, 0) for u in s]
+    m.add(bent(rim + top, [[i, i + 1] + [n + k for k in (i + 1, i) if s[k]] for i in range(n - 1)]), WHITE)
+    whiten(m, lambda p: 1)
+
+
 # 벽기둥의 평면. 굵은 기둥 하나와 가는 기둥 둘, 사이는 오목하다.
-SHAFT = [(-0.50, 0), (-0.50, 0.07), (-0.455, 0.09)] + arc(-0.335, 0.15, 0.125, 195, 10, 4) + arc(0, 0.27, 0.215, 205, -25, 6) + arc(0.335, 0.15, 0.125, 170, -15, 4) + [(0.455, 0.09), (0.50, 0.07), (0.50, 0)]
+SHAFT = [(-0.50, 0), (-0.50, 0.07), (-0.455, 0.09)] + arc(-0.335, 0.15, 0.125, 195, 10, 6) + arc(0, 0.27, 0.215, 205, -25, 10) + arc(0.335, 0.15, 0.125, 170, -15, 6) + [(0.455, 0.09), (0.50, 0.07), (0.50, 0)]
 
 
 def shaft(m):
@@ -164,13 +169,16 @@ def base(m):
     for x, z, r in ((-0.335, 0.15, 0.125), (0, 0.27, 0.215), (0.335, 0.15, 0.125)):
         k = 1 if r > 0.2 else 0.8
         ring = [(r + 0.13 * k, 0.45), (r + 0.155 * k, 0.51), (r + 0.12 * k, 0.58), (r + 0.045 * k, 0.63), (r + 0.09 * k, 0.70), (r + 0.06 * k, 0.76), (r + 0.01, 0.80)]
-        m.add(drum(ring, 8 if r > 0.2 else 6), TRIM, (x, 0, z), shade=1.06)
+        foot = drum(ring, 10 if r > 0.2 else 8)
+        # 가는 기둥의 안쪽은 굵은 기둥 속에 묻힌다.
+        bmesh.ops.delete(foot, geom=[f for f in foot.faces for c in [f.calc_center_median()] if -c.x * x > 0.75 * abs(x) * c.length_squared ** 0.5 and x], context="FACES")
+        m.add(foot, TRIM, (x, 0, z), shade=1.06)
     m.add(column(SHAFT, [(0.45, 1.02), (0.90, 1.005)]), TRIM)
 
 
 def crocket(size, sides=5):
     """기둥머리에서 말려 나온 잎. 뿌리가 원점이고 +z로 뻗어 끝이 안으로 말린다."""
-    path = [(-0.06, -0.06, 0.05, 0.04), (0.30, 0.03, 0.25, 0.09), (0.74, 0.14, 0.27, 0.07), (0.98, 0.36, 0.19, 0.08), (0.90, 0.60, 0.17, 0.14), (0.68, 0.56, 0.06, 0.06)]
+    path = [(-0.06, -0.06, 0.06, 0.04), (0.42, 0.05, 0.28, 0.09), (0.92, 0.27, 0.22, 0.08), (0.93, 0.58, 0.17, 0.13), (0.68, 0.56, 0.06, 0.06)]
     rings = []
     for i, (y, z, w, t) in enumerate(path):
         a, b = path[max(i - 1, 0)], path[min(i + 1, len(path) - 1)]
@@ -178,6 +186,9 @@ def crocket(size, sides=5):
         out = Vector((-way.y, way.x))
         rings.append([tuple(size * c for c in (w * math.cos(q), y + out.x * t * math.sin(q), z + out.y * t * math.sin(q))) for q in (math.tau * (k + 0.25) / sides for k in range(sides))])
     bm = loft(rings, caps=False)
+    # 기둥에 붙는 등은 보이지 않는다.
+    bm.faces.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=[bm.faces[k] for k in (3, sides + 3)], context="FACES")
     return bm
 
 
@@ -197,21 +208,24 @@ def around(t, r, squash=1.0):
 
 def capital(m):
     """원점은 윗면이고 홍예가 시작되는 높이다. 두 줄로 말린 잎이 받침돌을 떠받친다."""
-    m.add(column(SHAFT, [(-0.90, 1.0), (-0.88, 1.10), (-0.83, 1.12), (-0.79, 1.02), (-0.60, 1.04), (-0.36, 1.14), (-0.22, 1.28)]), TRIM)
+    m.add(column(SHAFT, [(-0.90, 1.0), (-0.88, 1.10), (-0.83, 1.12), (-0.79, 1.02), (-0.22, 1.24)]), TRIM)
     top = [(-0.70, 0), (-0.70, 0.30), (-0.50, 0.50), (-0.30, 0.52), (-0.22, 0.74), (0.22, 0.74), (0.30, 0.52), (0.50, 0.50), (0.70, 0.30), (0.70, 0)]
-    m.add(crisp(column(top, [(-0.24, 0.84), (-0.18, 0.94), (-0.13, 0.94), (-0.11, 1.0), (-0.02, 1.0), (0.0, 0.97), (0.0, 0.0)])), TRIM, shade=1.08)
+    m.add(crisp(column(top, [(-0.24, 0.84), (-0.18, 0.94), (-0.13, 0.94), (-0.11, 1.0), (0.0, 0.99), (0.0, 0.0)])), TRIM, shade=1.08)
     for y, size, spots in ((-0.80, 0.34, (-0.92, -0.46, 0.0, 0.46, 0.92)), (-0.60, 0.40, (-1.0, -0.66, -0.23, 0.23, 0.66, 1.0))):
         for t in spots:
             x, z, turn = around(t, 0.44)
             # 가운데 굵은 기둥이 앞으로 나온 만큼 잎도 나온다.
             z = z if abs(t) < 0.5 else z * 0.8
             m.add(crocket(size * random.uniform(0.94, 1.06)), TRIM, (x, y, z), (0, turn, 0), shade=1.12)
+    # 끝의 잎이 벽 속으로 파고들지 않게 뒤를 벽에 맞춘다.
+    for v in m.bm.verts:
+        v.co.z = max(v.co.z, 0)
 
 
 def corbel_foot(m):
     """벽기둥이 벽 중간에서 시작할 때 받치는 까치발. 원점은 윗면이다."""
     m.add(crisp(column([(-0.6, 0), (-0.6, 0.30), (-0.42, 0.50), (-0.22, 0.58), (0.22, 0.58), (0.42, 0.50), (0.6, 0.30), (0.6, 0)], [(-0.30, 0.80), (-0.24, 0.94), (-0.18, 0.94), (-0.14, 1.0), (-0.04, 1.0), (0.0, 0.94), (0.0, 0.0)])), TRIM, shade=1.08)
-    m.add(drum([(0.0, -1.40), (0.07, -1.35), (0.10, -1.28), (0.06, -1.20), (0.10, -1.12), (0.17, -0.90), (0.28, -0.62), (0.45, -0.34), (0.50, -0.26)], 8, 0.92), TRIM)
+    m.add(drum([(0.0, -1.40), (0.07, -1.35), (0.10, -1.28), (0.06, -1.20), (0.10, -1.12), (0.17, -0.90), (0.28, -0.62), (0.45, -0.34), (0.50, -0.26)], 11, 0.92), TRIM)
     for t in (-0.75, -0.25, 0.25, 0.75):
         x, z, turn = around(t, 0.21)
         m.add(crocket(0.52), TRIM, (x, -0.84, z * 0.92), (0, turn, 0), shade=1.12)
@@ -230,15 +244,15 @@ def lights():
 
 
 def window(m):
-    path = arch(A, SILL, SPRING, R, 8, 2)
-    moulded(m, path, [(-0.02, 0.03), (-0.02, 0.17), (0.05, 0.20), (0.10, 0.15), (0.16, 0.27), (0.23, 0.29), (0.28, 0.23), (0.35, 0.44), (0.42, 0.51), (0.49, 0.49), (0.54, 0.38), (0.54, 0.0)], shade=1.0)
+    path = arch(A, SILL, SPRING, R, 10)
+    moulded(m, path, [(-0.02, 0.03), (-0.02, 0.17), (0.05, 0.20), (0.10, 0.15), (0.16, 0.27), (0.22, 0.29), (0.28, 0.23), (0.35, 0.44), (0.45, 0.52), (0.54, 0.38), (0.54, 0.0)], shade=1.0)
     # 빗물막이 돌띠와 그 끝을 받친 매듭
-    hood = arch(A, SPRING - 0.25, SPRING, R, 8)
-    moulded(m, hood, [(0.52, 0.30), (0.54, 0.52), (0.60, 0.56), (0.66, 0.46), (0.67, 0.0)], shade=1.08)
+    hood = arch(A, SPRING - 0.25, SPRING, R, 10)
+    moulded(m, hood, [(0.52, 0.30), (0.57, 0.55), (0.66, 0.46), (0.67, 0.0)], shade=1.08)
     for side in (-1, 1):
         m.add(lathe([(0, -0.26), (0.05, -0.22), (0.12, -0.10), (0.14, 0.0), (0.10, 0.08), (0, 0.10)], 7, wear=0.012), TRIM, (side * (A + 0.60), SPRING - 0.30, 0.32), shade=1.06)
         # 문설주의 가는 기둥
-        m.add(drum([(0.125, SILL), (0.125, SILL + 0.16), (0.085, SILL + 0.24), (0.062, SILL + 0.32), (0.062, SPRING - 0.34), (0.095, SPRING - 0.30), (0.07, SPRING - 0.25), (0.13, SPRING - 0.06), (0.14, SPRING)], 6), TRIM, (side * (A + 0.29), 0, 0.27), shade=1.1)
+        m.add(drum([(0.125, SILL), (0.125, SILL + 0.16), (0.062, SILL + 0.30), (0.062, SPRING - 0.34), (0.095, SPRING - 0.30), (0.07, SPRING - 0.25), (0.14, SPRING)], 6), TRIM, (side * (A + 0.29), 0, 0.27), shade=1.1)
     # 물이 흐르는 창턱과 그 밑의 돌띠
     sill = [(-1.0, 0.0), (-0.96, 0.16), (-0.88, 0.20), (-0.80, 0.14), (-0.74, 0.20), (-0.66, 0.52), (-0.58, 0.60), (-0.50, 0.58), (0.0, 0.10), (0.02, 0.03)]
     n = len(sill)
@@ -248,7 +262,7 @@ def window(m):
     for side in (-1, 1):
         moulded(m, [(side * SIDE / 2, SILL), (side * SIDE / 2, 5.30)], rod(0.15, 0.03, 0.19), shade=1.04)
     for x, a, y in lights():
-        moulded(m, [(x + px, py) for px, py in arch(a, y, y, a * 1.55, 4)], slim_rod(0.10, 0.03, 0.17), stone=4, shade=1.06)
+        moulded(m, [(x + px, py) for px, py in arch(a, y, y, a * 1.55, 5)], slim_rod(0.10, 0.03, 0.17), stone=5, shade=1.06)
         outer, inner = trefoil(x, a, y, a * 1.55, 4)
         plate(m, outer, inner, 0.11, 0.03)
         if x:
@@ -256,7 +270,7 @@ def window(m):
             m.add(mould([(x + side * 0.49, SILL), (x + side * 0.49, y)], slim_rod(0.10, 0.03, 0.17)), TRIM, shade=1.04)
     for x, y, r, count, deep in EYES:
         outer, inner = leafed(x, y, r - 0.03, count, deep, 90 if count == 6 else 45, 4)
-        moulded(m, arc(x, y, r, 360, 0, 24 if r > 0.6 else 16)[:-1], slim_rod(0.13 if r > 0.6 else 0.11, 0.03, 0.185), True, shade=1.06)
+        moulded(m, arc(x, y, r, 360, 0, 28 if r > 0.6 else 22)[:-1], slim_rod(0.13 if r > 0.6 else 0.11, 0.03, 0.185), True, shade=1.06)
         plate(m, outer, inner, 0.12, 0.03, closed=True)
     # 유리를 붙드는 쇠막대
     for y in (2.1, 3.2, 4.3):
@@ -300,7 +314,10 @@ def course(m, y, section, shade=1.05):
 def pillarets(m, spots, foot, top, r, z):
     """홍예를 받친 가는 기둥. 양 끝의 것은 이웃한 칸과 반씩 나눈다."""
     for x in spots:
-        bm = drum([(r * 2.0, foot), (r * 1.8, foot + r * 1.2), (r, foot + r * 2.8), (r, top - r * 5), (r * 1.35, top - r * 4.2), (r * 2.2, top)], 5)
+        rings = [(r * 2.0, foot), (r * 1.8, foot + r * 1.2), (r, foot + r * 2.8), (r, top - r * 5), (r * 1.35, top - r * 4.2), (r * 2.2, top)]
+        if r < 0.05:
+            del rings[1]
+        bm = drum(rings, 5)
         if abs(x) > 3.99:
             side = -1 if x > 0 else 1
             bmesh.ops.bisect_plane(bm, geom=[*bm.verts, *bm.edges, *bm.faces], plane_co=(0, 0, 0), plane_no=(side, 0, 0), clear_inner=True)
@@ -322,11 +339,14 @@ def arcade_blind(m):
     curves = []
     for k in range(4):
         x = -3 + 2 * k
-        path = [(x + px, py) for px, py in arch(0.86, 2.25, 2.25, 1.32, 4)]
-        curves.append([(x - 1, 2.25)] + path + [(x + 1, 2.25)])
-        m.add(bent([(px, py, 0.012) for px, py in [(x - 0.9, 0.5), *[(a, b) for a, b in path], (x + 0.9, 0.5)]], [range(11)[::-1]]), BRICK, shade=0.92)
-        moulded(m, path, section, shade=1.06)
-        outer, inner = trefoil(x, 0.86, 2.25, 1.32, 4)
+        path = [(x + px, py) for px, py in arch(0.86, 2.25, 2.25, 1.32, 10)]
+        # 벽판과 바탕의 가장자리는 쇠시리 밑에 숨으므로 성기게 나눈다.
+        back = [(x + px, py) for px, py in arch(0.87, 2.25, 2.25, 1.33, 4)]
+        rough = [(x + px, py) for px, py in arch(0.91, 2.25, 2.25, 1.37, 4)]
+        curves.append([(x - 1, 2.25)] + rough + [(x + 1, 2.25)])
+        m.add(bent([(px, py, 0.012) for px, py in [(x - 0.9, 0.5), *back, (x + 0.9, 0.5)]], [range(11)[::-1]]), BRICK, shade=0.92)
+        moulded(m, path, section, stone=5, shade=1.06)
+        outer, inner = trefoil(x, 0.86, 2.25, 1.32, 8)
         plate(m, outer, inner, 0.15, 0.02, 0.95)
     wall_plate(m, curves, 3.62, 0.17)
     pillarets(m, (-4, -2, 0, 2, 4), 0.50, 2.27, 0.062, 0.13)
@@ -338,15 +358,16 @@ def triforium(m):
     """벽 위쪽의 어두운 회랑. 홍예마다 작은 홍예 둘과 네 잎 창이 들었다."""
     for k in range(4):
         x = -3 + 2 * k
-        path = [(x + px, py) for px, py in arch(0.80, 1.35, 1.35, 1.12, 5)]
-        back = [(x - 0.80, 0.30), *path, (x + 0.80, 0.30)]
+        path = [(x + px, py) for px, py in arch(0.80, 1.35, 1.35, 1.12, 6)]
+        rough = [(x + px, py) for px, py in arch(0.85, 1.35, 1.35, 1.17, 4)]
+        back = [(x - 0.85, 0.30), *rough, (x + 0.85, 0.30)]
         m.add(bent([(*p, 0.012) for p in back], [range(len(back))[::-1]]), DARK, shade=0.35)
-        moulded(m, path, [(0.0, 0.015), (0.0, 0.26), (0.06, 0.31), (0.12, 0.20)], shade=1.08)
-        wall_plate(m, [[(x - 1, 1.35)] + path + [(x + 1, 1.35)]], 2.64, 0.20)
+        moulded(m, path, [(0.0, 0.015), (0.0, 0.26), (0.06, 0.31), (0.12, 0.20)], stone=3, shade=1.08)
+        wall_plate(m, [[(x - 1, 1.35)] + rough + [(x + 1, 1.35)]], 2.64, 0.20)
         for side in (-1, 1):
-            small = [(x + side * 0.40 + px, py) for px, py in arch(0.37, 1.18, 1.18, 0.56, 3)]
+            small = [(x + side * 0.40 + px, py) for px, py in arch(0.37, 1.18, 1.18, 0.56, 4)]
             m.add(mould(small, [(-0.045, 0.02), (0.0, 0.16), (0.045, 0.02)]), TRIM, shade=1.0)
-        outer, inner = leafed(x, 1.98, 0.25, 4, 0.44, 45, 2)
+        outer, inner = leafed(x, 1.98, 0.25, 4, 0.44, 45, 3, 1)
         plate(m, outer, inner, 0.13, 0.02, closed=True)
         # 작은 홍예와 큰 홍예 사이의 돌판
         for side in (-1, 1):
@@ -359,8 +380,8 @@ def triforium(m):
 
 # ---- 천장
 
-RIB = [(0.19, -0.22), (0.19, 0.11), (0.10, 0.20), (0.125, 0.32), (0.04, 0.42)]
-HALF = [(0.21, -0.12), (0.21, 0.11), (0.115, 0.20), (0.14, 0.35), (0.0, 0.46)]
+RIB = [(0.20, -0.22), (0.10, 0.20), (0.125, 0.32), (0.04, 0.42)]
+HALF = [(0.22, -0.12), (0.115, 0.20), (0.14, 0.35), (0.0, 0.46)]
 
 
 def rib(path, across, section):
@@ -390,7 +411,7 @@ def rib(path, across, section):
 FULL = RIB + [(-u, v) for u, v in RIB[::-1]]
 
 
-def bones(m, ends=(6, 6, 6, 6), n=6):
+def bones(m, ends=(TURNS,) * 4, n=TURNS):
     """한 칸의 갈비뼈. ends는 네 귀퉁이에서 올라온 대각선 갈비뼈가 끊기는 마디다."""
     s = spans(n)
     for (a, b), stop in zip(((-1, -1), (1, -1), (1, 1), (-1, 1)), ends):
@@ -411,14 +432,14 @@ def bones(m, ends=(6, 6, 6, 6), n=6):
 
 def boss(m):
     """갈비뼈가 만나는 머릿돌. 겹겹이 돌려 깎았다."""
-    m.add(lathe([(0.0, -0.70), (0.13, -0.68), (0.19, -0.60), (0.16, -0.55), (0.40, -0.50), (0.45, -0.42), (0.34, -0.34), (0.34, 0.05)], 10, wear=0.006), TRIM, shade=1.1)
+    m.add(lathe([(0.0, -0.70), (0.13, -0.68), (0.19, -0.60), (0.16, -0.55), (0.40, -0.50), (0.45, -0.42), (0.34, -0.34), (0.34, 0.05)], 14, wear=0.004), TRIM, shade=1.1)
 
 
 def ribs(m):
     bones(m)
     boss(m)
     veil = Part("veil")
-    cells(veil, 6)
+    panels(veil)
     m.veil = veil.bm
 
 
@@ -436,6 +457,22 @@ def cells(m, n, gone=lambda x, z: False):
     m.add(bent(points, faces), WHITE)
 
 
+def panels(m):
+    """성한 천장의 판. 갈비뼈 사이의 네 판은 저마다 한쪽으로만 굽으므로 굽은 쪽만 잘게 나누고, 그 옆으로는 그늘이 번질 만큼만 자른다."""
+    cuts = (0, 0.25, 0.75, 1)
+    points, faces = [], []
+    for flip in (0, 1):
+        for side in (-1, 1):
+            for u in spans(TURNS):
+                row = len(points)
+                for c in cuts:
+                    a, b = side * (abs(u) + (1 - abs(u)) * c), u
+                    points.append((4 * (b if flip else a), 4.5 * (vault(u) - 1), 6 * (a if flip else b)))
+                if u > -1:
+                    faces += [[row + k, row + k + 1, row + k - 3, row + k - 4][::side * (1 if flip else -1)] for k in range(3)]
+    m.add(bent(points, faces), WHITE)
+
+
 def dusk(p):
     """갈비뼈 곁과 기둥 위의 구석이 어두운 판의 그늘"""
     u, v = abs(p.x) / 4, abs(p.z) / 6
@@ -444,7 +481,7 @@ def dusk(p):
 
 
 def web(m):
-    cells(m, 6)
+    panels(m)
     whiten(m, dusk)
 
 
@@ -471,7 +508,7 @@ def broken(m):
     for a, b in sides:
         lift = [p + Vector((random.uniform(-0.05, 0.05), 0.34, random.uniform(-0.05, 0.05))) for p in (b, a)]
         m.add(bent([a, b, *lift], [(0, 1, 2, 3)]), BRICK, shade=random.uniform(0.8, 1.15))
-    bones(m, (4, 5, 3, 4))
+    bones(m, (5, 7, 4, 5))
     bm.faces.ensure_lookup_table()
     for f in bm.faces[first:]:
         for l in f.loops:
@@ -481,7 +518,7 @@ def broken(m):
 
 def ring(m):
     """둥근 방의 반쪽 갈비뼈. 꼭대기가 원점이고 -z로 내려간다."""
-    s = [-u for u in spans(8)[:9]][::-1]
+    s = [-u for u in spans(12)[:13]][::-1]
     path = [(0, 6 * (vault(u) - 1), -6 * u) for u in s]
     first = len(m.bm.faces)
     m.add(rib(path, (1, 0, 0), [(u * 1.25, v * 1.25) for u, v in FULL]), TRIM[:1])
@@ -491,7 +528,7 @@ def ring(m):
 def pendant(m):
     """두 줄의 천장이 만나는 자리에 매달린 돌. 갈비뼈의 발이 모두 여기 모인다."""
     m.add(crisp(lathe([(0.45, -4.96), (0.60, -4.84), (0.60, -4.78), (0.68, -4.72), (0.68, -4.56), (0.62, -4.48), (0.48, -4.42), (0.48, -4.2)], 8, wear=0, turn=22.5)), TRIM, shade=1.06)
-    m.add(lathe([(0.0, -6.70), (0.08, -6.62), (0.10, -6.54), (0.045, -6.44), (0.06, -6.34), (0.15, -6.22), (0.17, -6.14), (0.11, -6.06), (0.14, -5.90), (0.21, -5.70), (0.29, -5.62), (0.29, -5.55), (0.23, -5.48), (0.26, -5.20), (0.42, -4.90)], 10, wear=0.004), TRIM)
+    m.add(lathe([(0.0, -6.70), (0.08, -6.62), (0.10, -6.54), (0.045, -6.44), (0.06, -6.34), (0.15, -6.22), (0.17, -6.14), (0.11, -6.06), (0.14, -5.90), (0.21, -5.70), (0.29, -5.62), (0.29, -5.55), (0.23, -5.48), (0.26, -5.20), (0.42, -4.90)], 14, wear=0.004), TRIM)
     for k in range(8):
         a = math.radians(45 * k)
         m.add(crocket(0.58), TRIM, (0.24 * math.sin(a), -5.46, 0.24 * math.cos(a)), (0, 45 * k, 0), shade=1.12)
@@ -689,7 +726,7 @@ def bookcase(m):
     for k in range(6):
         # 밑판에 새긴 뾰족 홍예
         x = -0.95 + 0.38 * k
-        m.add(mould(arch(0.13, 0.06, 0.16, 0.20, 2), [(-0.012, 0.541), (0.008, 0.565), (0.028, 0.541)]), OAK, (x, 0, 0), shade=1.2)
+        m.add(mould(arch(0.13, 0.06, 0.16, 0.20, 3), [(-0.012, 0.541), (0.008, 0.565), (0.028, 0.541)]), OAK, (x, 0, 0), shade=1.2)
     levels = [0.42, 1.04, 1.62, 2.18, 2.72, 3.24]
     for j, y in enumerate(levels[:5]):
         for side in (-1, 1):
@@ -729,14 +766,14 @@ def bookcase(m):
     for side in (-1, 1):
         x = side * 0.56
         # 맨 위 칸을 두른 홍예와 뾰족한 박공
-        outer, inner = trefoil(x, 0.495, 2.70, 0.545, 3)
-        top = [(px, 3.28) for px, _ in outer]
-        m.add(bent([(*p, 0.47) for p in outer + top], [(k, k + 1, 13 + k + 1, 13 + k) for k in range(12)]), OAK, shade=0.8)
+        outer, inner = trefoil(x, 0.495, 2.70, 0.545)
+        rough = [(x + px, py) for px, py in arch(0.505, 2.70, 2.70, 0.555, 4)]
+        m.add(bent([(*p, 0.47) for p in [*rough, (x + 0.505, 3.28), (x, 3.28), (x - 0.505, 3.28)]], [(0, 1, 2, 3, 4, 10, 11), (4, 5, 6, 7, 8, 9, 10)]), OAK, shade=0.8)
         plate(m, outer, inner, 0.455, 0.42, 1.0, colors=OAK)
-        m.add(mould(outer, slim_rod(0.05, 0.44, 0.505)), OAK, shade=1.25)
+        m.add(mould([(x + px, py) for px, py in arch(0.495, 2.70, 2.70, 0.545, 9)], slim_rod(0.05, 0.44, 0.505)), OAK, shade=1.25)
         m.add(bent([(x - 0.50, 3.55, 0.40), (x + 0.50, 3.55, 0.40), (x, 3.98, 0.40)], [(0, 1, 2)]), OAK, shade=0.8)
         m.add(mould([(x - 0.54, 3.50), (x, 3.96), (x + 0.54, 3.50)], [(0, 0.40), (0.0, 0.47), (0.05, 0.49), (0.08, 0.42), (0.08, 0.0)]), OAK, shade=1.25)
-        outer, inner = leafed(x, 3.70, 0.12, 3, 0.5, 90, 3)
+        outer, inner = leafed(x, 3.70, 0.12, 3, 0.5, 90, 3, 1, 0.01)
         plate(m, outer, inner, 0.44, 0.40, 1.2, True, OAK)
     for x in (-1.12, 0.0, 1.12):
         m.add(lathe([(0.055, 0), (0.055, 0.10), (0.03, 0.14), (0.05, 0.19), (0.02, 0.26), (0.0, 0.42)], 6, wear=0), OAK, (x, 3.55, 0.44), shade=1.25)
@@ -750,6 +787,7 @@ HALL = [
     ("HallGreatChandelier", great_chandelier, {"wall": False, "deep": 0.2}), ("HallGreatFlames", great_flames, {"glow": True}),
     ("IronCandelabrum", candelabrum, {"wall": False, "deep": 0.2}), ("CandelabrumFlames", candelabrum_flames, {"glow": True}),
     ("HoodedStatue", hooded_statue, {"wall": False, "smooth": 60}), ("Bookcase", bookcase, {"deep": 0.4}),
+    ("HallSpandrel", spandrel, {"glow": True}),
 ]
 
 if __name__ == "__main__":

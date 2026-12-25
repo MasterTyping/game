@@ -43,10 +43,19 @@ pub struct Section {
     /// 방을 가로질러 나란한 천장의 수.
     pub rows: u8,
     pub kind: Kind,
+    /// 북쪽과 남쪽 벽을 안쪽으로 당기는 거리. 방의 한 토막만 좁을 때 쓴다(`Plan::Long`만).
+    pub inset: [f32; 2],
 }
 
 const fn section(from: f32, to: f32, spring: f32, crown: f32, rows: u8, kind: Kind) -> Section {
-    Section { from, to, spring, crown, rows, kind }
+    Section { from, to, spring, crown, rows, kind, inset: [0.0; 2] }
+}
+
+impl Section {
+    #[allow(dead_code, reason = "좁은 토막이 있는 방의 표가 쓴다")]
+    const fn narrow(self, north: f32, south: f32) -> Self {
+        Section { inset: [north, south], ..self }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -67,6 +76,9 @@ pub enum Moon {
     /// 천장의 둥근 구멍. `at`은 `Plan::Round`의 `center`와 같은 자리에서 잰 x와 z다.
     Oculus { at: Vec2, radius: f32 },
     Dark,
+    /// 뚫린 하늘에서 창살 없이 고루 든다.
+    #[allow(dead_code, reason = "지붕이 없는 방의 표가 쓴다")]
+    Open,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -86,12 +98,18 @@ pub struct Hall {
     pub pit: f32,
     /// 샹들리에 사이의 거리. 0이면 없다.
     pub lights: f32,
+    /// 바닥에 달빛을 드리우는 창이 있는 토막. 없으면 벽의 첫 칸을 따른다.
+    pub lit: Option<usize>,
+    /// 낮은 진짜 벽을 무시하고 그 뒤에 껍데기를 세우는 쪽: 서, 동, 북, 남.
+    pub over: [bool; 4],
+    /// 창에 비친 빛의 세기: 서, 동, 북, 남. 1보다 작으면 맨 위의 창만 내고, 0이면 창과 막힌 홍예를 내지 않는다.
+    pub glass: [f32; 4],
 }
 
 /// 마지막 토막은 방이 아무리 길어도 끝까지 간다.
 const END: f32 = f32::MAX;
 
-const HALL: Hall = Hall { plan: Plan::Long, sections: &[], step: 7.0, out: [0.0; 4], bare: [false; 4], moon: Moon::North, shut: 1.0, pit: -4.0, lights: 28.0 };
+const HALL: Hall = Hall { plan: Plan::Long, sections: &[], step: 7.0, out: [0.0; 4], bare: [false; 4], moon: Moon::North, shut: 1.0, pit: -4.0, lights: 28.0, lit: None, over: [false; 4], glass: [1.0, 1.0, 1.0, 0.35] };
 
 /// 셰이더에 넘기는 방의 빛깔.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -207,6 +225,10 @@ pub fn edges(level: &Level, room: usize) -> [Vec2; 2] {
 
 /// 판이 울타리의 바깥 면에서 떨어진 거리까지 더한, 방의 끝에서 물러난 거리.
 const BACK: f32 = 1.05;
+/// 벽이 `pit` 밑으로 더 내려가는 깊이. 셰이더의 `sunken`이 이만큼에 걸쳐 어둠에 묻는다.
+const SINK: f32 = 19.0;
+/// 무너진 둥근 벽의 쪽마다의 높이.
+const CUT: [f32; 16] = [1.0, 0.93, 1.0, 0.6, 0.47, 0.8, 1.0, 1.0, 0.87, 1.0, 0.7, 1.0, 1.0, 0.47, 0.4, 0.73];
 /// 이보다 높은 벽은 껍데기를 따로 세우지 않고 그 위로만 잇는다.
 const REAL: f32 = 6.0;
 
@@ -220,6 +242,9 @@ struct Side {
     back: f32,
     next: [f32; 2],
     bare: bool,
+    over: bool,
+    /// `Section::inset`에서 이 벽의 것.
+    tuck: Option<usize>,
 }
 
 impl Side {
@@ -249,10 +274,13 @@ struct Bay<'a> {
 fn sides(hall: &Hall, [low, high]: [Vec2; 2]) -> [Side; 4] {
     let back = hall.out.map(|out| BACK + out);
     let v = |x: f32, z: f32| Vec3::new(x, 0.0, z);
-    let side = |n: usize, foot, way, long, [left, right]: [usize; 2]| Side { foot, way, long, back: back[n], next: [back[left], back[right]], bare: hall.bare[n] };
+    let length = hall.plan == Plan::Long;
+    let side = |n: usize, foot, way, long, [left, right]: [usize; 2]| Side { foot, way, long, back: back[n], next: [back[left], back[right]], bare: hall.bare[n], over: hall.over[n], tuck: n.checked_sub(2).filter(|_| length) };
+    // 끝 토막이 좁으면 끝벽도 그만큼 짧다.
+    let [west, east] = if length { [&hall.sections[0], &hall.sections[hall.sections.len() - 1]].map(|s| s.inset) } else { [[0.0; 2]; 2] };
     [
-        side(0, v(low.x, high.y), Vec3::X, high.y - low.y, [3, 2]),
-        side(1, v(high.x, low.y), Vec3::NEG_X, high.y - low.y, [2, 3]),
+        side(0, v(low.x, high.y - west[1]), Vec3::X, high.y - low.y - west[0] - west[1], [3, 2]),
+        side(1, v(high.x, low.y + east[0]), Vec3::NEG_X, high.y - low.y - east[0] - east[1], [2, 3]),
         side(2, v(low.x, low.y), Vec3::Z, high.x - low.x, [0, 1]),
         side(3, v(high.x, high.y), Vec3::NEG_Z, high.x - low.x, [1, 0]),
     ]
@@ -267,14 +295,15 @@ fn bays<'a>(level: &Level, hall: &'a Hall, side: &Side, low: Vec2) -> Vec<Bay<'a
             let middle = first + (n as f32 + 0.5) * step;
             let from = if n == 0 { -side.next[0] } else { first + n as f32 * step };
             let to = if n + 1 == count { side.long + side.next[1] } else { first + (n + 1) as f32 * step };
-            let past = side.at(middle, 0.0, 0.5);
-            let over = |b: &&Block| { let b = bounds(b); (b.low.x..b.high.x).contains(&past.x) && (b.low.z..b.high.z).contains(&past.z) };
-            let top = level.blocks.iter().filter(|b| matches!(b.look, Look::Prop | Look::Hedge | Look::Low(_))).filter(over).map(|b| bounds(b).high.y).fold(f32::MIN, f32::max);
             let inside = side.at(middle, 0.0, -0.5);
             let along = if hall.plan == Plan::Deep { inside.z - low.y } else { inside.x - low.x };
             let section = hall.sections.iter().find(|s| (s.from..s.to).contains(&along)).unwrap_or(&hall.sections[hall.sections.len() - 1]);
-            let real = (top >= REAL).then_some(top);
-            Bay { from, to, middle, real, back: if real.is_some() { 0.0 } else { side.back }, section }
+            let tuck = side.tuck.map_or(0.0, |n| section.inset[n]);
+            let past = side.at(middle, 0.0, 0.5 - tuck);
+            let over = |b: &&Block| { let b = bounds(b); (b.low.x..b.high.x).contains(&past.x) && (b.low.z..b.high.z).contains(&past.z) };
+            let top = level.blocks.iter().filter(|b| matches!(b.look, Look::Prop | Look::Hedge | Look::Low(_))).filter(over).map(|b| bounds(b).high.y).fold(f32::MIN, f32::max);
+            let real = (top >= REAL && !side.over).then_some(top);
+            Bay { from, to, middle, real, back: if real.is_some() { -tuck } else { side.back - tuck }, section }
         })
         .collect()
 }
@@ -400,15 +429,15 @@ impl Mason<'_> {
     }
 
     /// 벽에 붙은 다발기둥. `hung`이면 까치발에 얹혀 허공에서 시작한다.
-    fn shaft(&mut self, foot: Vec3, turn: Quat, spring: f32, hung: bool) {
+    fn shaft(&mut self, foot: Vec3, turn: Quat, spring: f32, hung: bool, size: Vec3) {
         let tall = spring - foot.y;
         // 매끈한 기둥은 늘여도 티가 나지 않아, 길게 이어 수를 아낀다.
         let count = (tall / 9.0).ceil();
-        self.stone(if hung { HallCorbel } else { HallBase }, foot, turn, Vec3::ONE);
+        self.stone(if hung { HallCorbel } else { HallBase }, foot, turn, size);
         for n in 0..count as u32 {
-            self.stone(HallShaft, foot + Vec3::Y * n as f32 * tall / count, turn, Vec3::new(1.0, tall / count / 3.0, 1.0));
+            self.stone(HallShaft, foot + Vec3::Y * n as f32 * tall / count, turn, size * Vec3::new(1.0, tall / count / 3.0, 1.0));
         }
-        self.stone(HallCapital, foot.with_y(spring), turn, Vec3::ONE);
+        self.stone(HallCapital, foot.with_y(spring), turn, size);
     }
 
     /// 벽 하나: 판, 막힌 홍예와 창, 기둥, 천장이 벽에 닿는 뾰족한 자리.
@@ -416,13 +445,14 @@ impl Mason<'_> {
         let turn = side.turn();
         for (n, bay) in bays.iter().enumerate() {
             let Section { spring, crown, rows, kind, .. } = *bay.section;
-            self.sheet(side.at(bay.from, 0.0, bay.back), side.at(bay.to, 0.0, bay.back), [bay.real.unwrap_or(hall.pit), spring], turn);
+            self.sheet(side.at(bay.from, 0.0, bay.back), side.at(bay.to, 0.0, bay.back), [bay.real.unwrap_or(hall.pit - SINK), spring], turn);
             let (low, wide) = (sill(bay), bays[0].middle * 2.0 - 2.0);
             let at = |y: f32| side.at(bay.middle, y, bay.back);
-            if bay.real.is_none() && low > 0.0 {
+            if tint > 0.0 && bay.real.is_none() && low > 0.0 {
                 self.stone(HallArcade, at(0.0), turn, Vec3::new(wide / 8.0, 1.0, 1.0));
             }
-            if let Some(lights) = lights(low, spring, wide) {
+            if tint == 0.0 {
+            } else if let Some(lights) = lights(low, spring, wide) {
                 self.windows(at(0.0), turn, &lights, tint);
             } else if spring - low > 3.0 {
                 self.stone(HallTriforium, at(low + 0.1), turn, Vec3::new(wide / 8.0, (spring - low - 0.3) / 3.0, 1.0));
@@ -443,17 +473,19 @@ impl Mason<'_> {
             if bay.back != next.back {
                 let (a, b) = (side.at(bay.to, 0.0, bay.back), side.at(bay.to, 0.0, next.back));
                 let way = if bay.back > next.back { -FRAC_PI_2 } else { FRAC_PI_2 };
-                self.sheet(a, b, [hall.pit, spring.max(next.section.spring)], turn * Quat::from_rotation_y(way));
+                // 홍예의 위까지 닿아야 좁은 토막의 천장 옆이 비지 않는다.
+                let top = spring.max(next.section.spring).max(crown.min(next.section.crown));
+                self.sheet(a, b, [hall.pit - SINK, top], turn * Quat::from_rotation_y(way));
             }
             let (spring, top) = (spring.min(next.section.spring), bay.real.into_iter().chain(next.real).reduce(f32::max));
             match top {
                 Some(top) => {
                     let foot = (spring - 3.0).max(top + 1.5);
                     if spring - foot > 1.5 {
-                        self.shaft(side.at(bay.to, foot, bay.back.min(next.back)), turn, spring, true);
+                        self.shaft(side.at(bay.to, foot, bay.back.min(next.back)), turn, spring, true, Vec3::ONE);
                     }
                 }
-                None => self.shaft(side.at(bay.to, 0.0, bay.back), turn, spring, false),
+                None => self.shaft(side.at(bay.to, 0.0, bay.back), turn, spring, false, Vec3::ONE),
             }
         }
     }
@@ -491,12 +523,26 @@ impl Mason<'_> {
             }
             // 높이가 바뀌는 자리의 위쪽은 높은 토막에서만 보인다.
             if next.section.crown != crown {
-                let (a, b) = (side.at(bay.to, 0.0, -from), side.at(bay.to, 0.0, -to));
+                // 두 토막 가운데 넓은 쪽만큼 막는다.
+                let (a, b) = (side.at(bay.to, 0.0, -from.min(-next.back)), side.at(bay.to, 0.0, -to.max(wide + far[n + 1].back)));
                 let way = if next.section.crown > crown { FRAC_PI_2 } else { -FRAC_PI_2 };
                 self.sheet(a, b, [crown.min(next.section.crown), crown.max(next.section.crown)], turn * Quat::from_rotation_y(way));
+                // 낮은 토막의 홍예와 그 꼭대기 사이의 모서리도 막는다.
+                let (low, back, wide) = if next.section.crown > crown { (bay.section, from, to - from) } else { (next.section, -next.back, wide + far[n + 1].back + next.back) };
+                if low.kind != Kind::Open {
+                    let row = wide / low.rows as f32;
+                    for k in 0..low.rows {
+                        self.put(HallSpandrel, side.at(bay.to, low.spring, -(back + (k as f32 + 0.5) * row)), turn * Quat::from_rotation_y(way), Vec3::new(row / 8.0, (low.crown - low.spring) / 4.5, 1.0), self.wall, STONE);
+                    }
+                }
             }
-            // 샹들리에는 줄마다 한가운데에 건다.
-            if hall.lights > 0.0 && kind != Kind::Open && bay.middle - last >= hall.lights {
+            // 샹들리에는 줄마다 한가운데에 건다. 뚫린 천장에는 걸 데가 없다.
+            let whole = match kind {
+                Kind::Vault | Kind::Ribs => true,
+                Kind::Broken => n % 5 != 4 && n % 3 != 2,
+                Kind::Open => false,
+            };
+            if hall.lights > 0.0 && whole && bay.middle - last >= hall.lights {
                 let mut hung = false;
                 for k in 0..rows {
                     hung |= self.chandelier(at(bay.from.midpoint(bay.to), k as f32 + 0.5), turn);
@@ -524,17 +570,20 @@ impl Mason<'_> {
         for n in 0..count {
             let turn = Quat::from_rotation_y(n as f32 * TAU / count as f32);
             let at = |x: f32, y: f32| (center + turn * Vec3::new(x, 0.0, -radius)).with_y(y);
-            self.sheet(at(-wide / 2.0, 0.0), at(wide / 2.0, 0.0), [hall.pit, spring], turn);
-            let across = (wide / 9.0).round().max(1.0);
-            if let Some(lights) = lights(4.1, spring, wide / across) {
+            let top = if kind == Kind::Broken { spring * CUT[n as usize % CUT.len()] } else { spring };
+            self.sheet(at(-wide / 2.0, 0.0), at(wide / 2.0, 0.0), [hall.pit - SINK, top], turn);
+            let across = (wide / hall.step.max(9.0)).round().max(1.0);
+            if let Some(lights) = lights(4.1, top, wide / across) {
                 for k in 0..across as u32 {
                     self.windows(at(((k as f32 + 0.5) / across - 0.5) * wide, 0.0), turn, &lights, 1.0);
                 }
             }
-            if kind != Kind::Open {
+            if !matches!(kind, Kind::Open | Kind::Broken) {
                 let corner = turn * Quat::from_rotation_y(TAU / count as f32 / 2.0);
                 let far = radius / (TAU / count as f32 / 2.0).cos();
                 self.put(HallRing, center.with_y(crown), corner, Vec3::new(3.0, (crown - spring) / 6.0, far / 6.0), self.stone, BRICK);
+                // 갈비뼈의 발을 받친다.
+                self.shaft((center - corner * Vec3::Z * far).with_y(hall.pit), corner, spring, false, Vec3::new(3.0, 1.0, 2.5));
             }
         }
     }
@@ -543,7 +592,8 @@ impl Mason<'_> {
 /// 둥근 방과 둥근 구멍의 자리를 재는 곳.
 fn origin(level: &Level, room: usize) -> Vec3 {
     let Some(floor) = &level.floor else { return Vec3::ZERO };
-    floor.stage.center.filter(|c| floor.room(*c) == room).unwrap_or(Vec3::X * floor.span(room)[0])
+    // `stage.center`는 보스의 단계마다 옮겨 가므로 첫 무대를 잰다.
+    floor.stage.field(0).map(|f| f.mid).or(floor.stage.center).filter(|c| floor.room(*c) == room).unwrap_or(Vec3::X * floor.span(room)[0])
 }
 
 /// 껍데기에 가려 보이지 않을 것. 벽 너머의 탑과 지붕이다.
@@ -584,8 +634,7 @@ pub fn build(out: &mut Vec<Instance>, level: &Level, room: usize, hall: &Hall) {
     let cut = sides.each_ref().map(|s| bays(level, hall, s, around[0]));
     let long = hall.plan == Plan::Long;
     for (n, side) in sides.iter().enumerate().filter(|(_, s)| !s.bare) {
-        // 남쪽의 창은 달을 등져 어둡다.
-        mason.wall(hall, side, &cut[n], (n < 2) == long, if n == 3 { 0.35 } else { 1.0 });
+        mason.wall(hall, side, &cut[n], (n < 2) == long, hall.glass[n]);
     }
     // 천장은 서쪽에서 동쪽으로, 또는 북쪽에서 남쪽으로 잇는다.
     let (near, far) = if long { (2, 3) } else { (1, 0) };
@@ -597,17 +646,20 @@ pub fn build(out: &mut Vec<Instance>, level: &Level, room: usize, hall: &Hall) {
     let mut last: Vec<Vec3> = vec![];
     for at in dressing::margins(level, room, out) {
         let side = [at.x - around[0].x, around[1].x - at.x, at.z - around[0].y, around[1].y - at.z].into_iter().enumerate().min_by(|a, b| a.1.total_cmp(&b.1)).map_or(0, |s| s.0);
-        let shell = !hall.bare[side] && cut[side].iter().all(|b| b.real.is_none());
+        let shell = !hall.bare[side] && !hall.over[side] && cut[side].iter().all(|b| b.real.is_none());
         if shell && last.iter().all(|l| l.distance(at) > hall.step * 2.0) {
             last.push(at);
-            out.push(instance(IronCandelabrum, at, Quat::IDENTITY, Vec3::ONE, Vec4::ONE, PLAIN));
-            gothic::flames(out, CandelabrumFlames, at, Quat::IDENTITY, Vec3::ONE, candle);
+            gothic::candelabrum(out, at, Quat::IDENTITY, candle);
         }
     }
 }
 
 pub fn mood(level: &Level, room: Option<usize>) -> Mood {
     let Some(((floor, room), hall)) = level.floor.as_ref().zip(room).zip(of(level, room)) else { return Mood::OPEN };
+    shine(level, floor, room, hall)
+}
+
+fn shine(level: &Level, floor: &Floor, room: usize, hall: &Hall) -> Mood {
     let tone = tone(floor.place);
     let [low, _] = edges(level, room);
     let spring = hall.sections.iter().map(|s| s.spring).fold(0.0, f32::max);
@@ -617,9 +669,12 @@ pub fn mood(level: &Level, room: Option<usize>) -> Mood {
         Moon::North | Moon::East => {
             let side = &sides[if hall.moon == Moon::North { 2 } else { 1 }];
             let bays = bays(level, hall, side, low);
-            let [first, step] = grid(side.long, hall.step);
-            let real = bays.iter().filter(|b| b.real.is_some()).count() * 2 >= bays.len();
-            let bay = bays.iter().find(|b| b.real.is_some() == real).expect("벽에는 칸이 있다");
+            let lit: Vec<&Bay> = bays.iter().filter(|b| hall.lit.is_some_and(|n| std::ptr::eq(b.section, &hall.sections[n]))).collect();
+            let pool = if lit.is_empty() { bays.iter().collect() } else { lit };
+            let real = pool.iter().filter(|b| b.real.is_some()).count() * 2 >= pool.len();
+            let bay = pool.iter().find(|b| b.real.is_some() == real).expect("벽에는 칸이 있다");
+            // 진짜 벽의 창은 `gothic`의 간격을 따른다.
+            let [first, step] = grid(side.long, if real { gothic::style(floor.place).step } else { hall.step });
             let plane = side.at(0.0, 0.0, bay.back);
             let from = side.at(first, 0.0, 0.0);
             let (plane, from) = if hall.moon == Moon::North { (plane.z, from.x) } else { (plane.x, from.z) };
@@ -635,6 +690,7 @@ pub fn mood(level: &Level, room: Option<usize>) -> Mood {
             let crown = hall.sections.iter().map(|s| s.crown).fold(0.0, f32::max);
             (Vec3::new(0.42, 0.80, 0.43), 2, [Vec4::new(center.x + at.x, center.z + at.y, crown, radius), Vec4::ZERO])
         }
+        Moon::Open => (Vec3::new(0.42, 0.80, 0.43), 0, [Vec4::ZERO; 2]),
         Moon::Dark => {
             // 창이 없으면 달빛도 거의 들지 않는다.
             key *= 0.3;
@@ -728,7 +784,7 @@ mod tests {
             let mut worst: Option<(f32, String)> = None;
             for i in out.iter().filter(|i| SHELL.contains(&i.shape)) {
                 assert!(i.model.determinant() > 0.0, "{name} 뒤집힌 {}", i.shape);
-                if [HallSheet, HallLunette, HallGlass].map(|s| s as u32).contains(&i.shape) {
+                if [HallSheet, HallLunette, HallSpandrel, HallGlass].map(|s| s as u32).contains(&i.shape) {
                     continue;
                 }
                 for v in &vertices[ranges[i.shape as usize].start as usize..ranges[i.shape as usize].end as usize] {
@@ -774,6 +830,164 @@ mod tests {
                     wrong.push(format!("{name} {x}의 천장이 비었다"));
                 }
                 x += 1.0;
+            }
+        });
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    fn made(level: &Level, room: usize, hall: &Hall) -> Vec<Instance> {
+        let mut out = vec![];
+        build(&mut out, level, room, hall);
+        out
+    }
+
+    /// `shape`의 자리, 크기, 앞쪽.
+    fn parts(out: &[Instance], shape: Shape) -> Vec<[Vec3; 3]> {
+        let part = |i: &Instance| { let (size, turn, at) = i.model.to_scale_rotation_translation(); [at, size, turn * Vec3::Z] };
+        out.iter().filter(|i| i.shape == shape as u32).map(part).collect()
+    }
+
+    /// 좁은 토막과 넓은 토막 사이의 옆과 위가 막힌다.
+    #[test]
+    fn a_narrow_section_closes_its_sides() {
+        const HALL4: Hall = Hall { sections: &[section(0.0, 85.0, 26.0, 34.0, 1, Kind::Vault).narrow(10.0, 9.25), section(85.0, 141.0, 39.0, 48.0, 2, Kind::Vault), section(141.0, END, 26.0, 34.0, 1, Kind::Vault).narrow(10.0, 9.25)], ..HALL };
+        let level = Level::of(Place::Clock);
+        let [low, high] = edges(&level, 4);
+        let sheets = parts(&made(&level, 4, &HALL4), HallSheet);
+        for [at, ..] in sheets.iter().filter(|s| s[2].z > 0.9) {
+            let great = (85.0..141.0).contains(&(at.x - low.x));
+            // 큰 방의 진짜 벽은 칸막이 뒤의 첫 칸에서 비어, 거기는 껍데기가 그 밖에 선다.
+            assert!(if great { [-17.0, -17.0 - BACK] } else { [-7.0; 2] }.iter().any(|z| (at.z - z).abs() < 0.01), "{at}");
+        }
+        // 토막의 금은 칸의 금에 맞춰진다.
+        for x in [85.0, 141.0] {
+            let step: Vec<_> = sheets.iter().filter(|s| s[2].x.abs() > 0.9 && (s[0].x - low.x - x).abs() < 4.0).collect();
+            assert!(step.iter().any(|[at, size, _]| at.z - size.x / 2.0 < -16.99 && (at.z + size.x / 2.0 + 7.0).abs() < 0.01 && at.y + size.y / 2.0 >= 34.0), "{x} {step:?}");
+            assert!(step.iter().any(|[at, size, _]| size.x >= high.y - low.y - 0.01 && (at.y - size.y / 2.0 - 34.0).abs() < 0.01 && (at.y + size.y / 2.0 - 48.0).abs() < 0.01), "{x} {step:?}");
+        }
+        rooms(|_, floor, room, hall| assert!(hall.plan == Plan::Long || hall.sections.iter().all(|s| s.inset == [0.0; 2]), "{:?} {room}", floor.place));
+    }
+
+    #[test]
+    fn the_lit_section_lights_the_floor() {
+        const TWO: Hall = Hall { sections: &[section(0.0, 85.0, 12.0, 20.0, 1, Kind::Vault), section(85.0, END, 60.0, 68.0, 1, Kind::Vault)], over: [true; 4], ..HALL };
+        let level = Level::of(Place::Clock);
+        let see = |lit| shine(&level, level.floor.as_ref().unwrap(), 4, &Hall { lit, ..TWO }).window;
+        assert_eq!(see(None), see(Some(0)));
+        let l = lights(4.1, 60.0, see(None)[0].z).unwrap();
+        assert!((see(Some(1))[1].x - l.foot - GLASS[1] * l.size.y).abs() < 1e-3 && see(Some(1)) != see(None));
+        assert_eq!(see(Some(1))[0].truncate().truncate(), see(None)[0].truncate().truncate());
+    }
+
+    /// 낮은 진짜 벽 위에 얹지 않고, 그 뒤에서 바닥부터 새로 선다.
+    #[test]
+    fn a_shell_may_stand_behind_a_low_real_wall() {
+        let hall = Hall { over: [false, false, true, false], out: [0.0, 0.0, 4.6, 0.0], ..garden::HALLS[0] };
+        let level = Level::of(Place::Garden);
+        let [low, _] = edges(&level, 0);
+        let mut out = vec![];
+        build(&mut out, &level, 0, &hall);
+        let north: Vec<_> = parts(&out, HallSheet).into_iter().filter(|s| s[2].z > 0.9).collect();
+        assert!(!north.is_empty());
+        for [at, size, _] in north {
+            assert!((at.z - low.y + BACK + 4.6).abs() < 0.01 && (at.y - size.y / 2.0 - hall.pit + SINK).abs() < 0.01, "{at} {size}");
+        }
+        assert!(parts(&out, IronCandelabrum).iter().all(|c| c[0].z > low.y + 1.4 || c[0].y < 1.0));
+    }
+
+    /// 보스가 단계를 넘겨 무대가 옮겨 가도 둥근 방은 제자리에 있다.
+    #[test]
+    fn the_round_hall_stays_when_the_stage_moves() {
+        for place in [Place::Throne, Place::Heart] {
+            let mut level = Level::of(place);
+            let room = halls(place).len() - 1;
+            let see = |level: &Level| (parts(&made(level, room, &halls(place)[room]), HallSheet), mood(level, Some(room)));
+            let was = see(&level);
+            let floor = level.floor.as_mut().unwrap();
+            let last = floor.stage.fields.last().unwrap().mid;
+            assert!(floor.stage.field(0).unwrap().mid != last);
+            floor.stage.center = Some(last);
+            assert_eq!(see(&level), was, "{place:?}");
+        }
+    }
+
+    /// 무너진 둥근 방은 벽머리가 들쭉날쭉하고 갈비뼈와 기둥이 없다. 온전한 방은 모퉁이마다 기둥이 갈비뼈를 받친다.
+    #[test]
+    fn a_broken_round_hall_has_no_ribs() {
+        const PLAN: Plan = Plan::Round { center: Vec3::ZERO, radius: 46.0, sides: 16 };
+        const BROKEN: Hall = Hall { plan: PLAN, sections: &[section(0.0, END, 45.0, 60.0, 1, Kind::Broken)], ..HALL };
+        const RIBS: Hall = Hall { plan: PLAN, sections: &[section(0.0, END, 45.0, 60.0, 1, Kind::Ribs)], ..HALL };
+        const OPEN: Hall = Hall { plan: PLAN, sections: &[section(0.0, END, 45.0, 60.0, 1, Kind::Open)], ..HALL };
+        let level = Level::of(Place::Clock);
+        for (hall, ribs) in [(&BROKEN, 0), (&RIBS, 16), (&OPEN, 0)] {
+            let out = made(&level, 8, hall);
+            assert_eq!([HallRing, HallCapital].map(|s| parts(&out, s).len()), [ribs; 2]);
+            let tops: Vec<f32> = parts(&out, HallSheet).iter().map(|s| s[0].y + s[1].y / 2.0).collect();
+            assert!(tops.len() == 16 && tops.iter().all(|t| (45.0 * 0.4 - 0.01..=45.01).contains(t)));
+            assert_eq!(tops.iter().any(|t| *t < 44.0), hall.sections[0].kind == Kind::Broken);
+        }
+    }
+
+    /// 0인 쪽에는 창도 막힌 홍예도 없다.
+    #[test]
+    fn a_dark_side_has_no_windows() {
+        let level = Level::of(Place::Garden);
+        let south = |glass| {
+            let out = made(&level, 0, &Hall { glass, ..garden::HALLS[0] });
+            [HallWindow, HallGlass, HallArcade, HallTriforium].map(|s| parts(&out, s).iter().filter(|p| p[2].z < -0.9).count())
+        };
+        assert_eq!(south([1.0, 1.0, 1.0, 0.0]), [0; 4]);
+        assert!(south(HALL.glass)[0] > 0);
+    }
+
+    /// 천장의 높이가 바뀌는 자리마다 낮은 쪽 홍예의 모서리가 줄마다 막힌다.
+    #[test]
+    fn arch_corners_are_shut_where_the_crown_steps() {
+        rooms(|level, floor, room, hall| {
+            if matches!(hall.plan, Plan::Round { .. }) {
+                return;
+            }
+            let steps: usize = hall.sections.windows(2).filter(|s| s[0].crown != s[1].crown).map(|s| if s[0].crown < s[1].crown { s[0] } else { s[1] }).filter(|s| s.kind != Kind::Open).map(|s| s.rows as usize).sum();
+            assert_eq!(parts(&made(level, room, hall), HallSpandrel).len(), steps, "{:?} {room}", floor.place);
+        });
+    }
+
+    /// 샹들리에는 온전한 천장에만 걸린다.
+    #[test]
+    fn chandeliers_hang_from_a_whole_vault() {
+        rooms(|level, floor, room, hall| {
+            let out = made(level, room, hall);
+            let ribs = parts(&out, HallRibs);
+            for [at, ..] in parts(&out, HallGreatChandelier) {
+                assert!(ribs.iter().any(|r| r[0].distance(at) < 0.1), "{:?} {room} {at}", floor.place);
+            }
+        });
+    }
+
+    /// 창의 간격은 진짜 벽에서는 벽의 창을, 뚫린 하늘에서는 아무것도 따르지 않는다.
+    #[test]
+    fn moonlight_follows_the_real_windows() {
+        let level = Level::of(Place::Clock);
+        let see = |hall: &Hall| shine(&level, level.floor.as_ref().unwrap(), 1, hall);
+        let wide = Hall { step: 14.0, ..clock::HALLS[1] };
+        assert!((see(&wide).window[0].z - 7.0).abs() < 0.5);
+        let open = see(&Hall { moon: Moon::Open, ..wide });
+        assert!(open.kind == 0 && open.key == see(&wide).key);
+    }
+
+    /// 판이 보이는 덩어리를 가르면 그 속에서 벽이 튀어나온다. 두께가 1.1m가 안 되는 벽과 난간은 모퉁이에서 판의 끝을 품으므로 보지 않는다.
+    #[test]
+    fn no_sheet_cuts_a_block() {
+        let mut wrong = vec![];
+        rooms(|level, floor, room, hall| {
+            let solid: Vec<Bounds> = level.blocks.iter().filter(|b| b.half.y > 0.0 && floor.room(b.center) == room && !matches!(b.look, Look::Unseen | Look::Ghost | Look::Barrier)).map(|b| bounds(b).wide(Vec3::new(-0.55, -0.1, -0.55))).collect();
+            for i in made(level, room, hall).iter().filter(|i| i.shape == HallSheet as u32) {
+                let size = i.model.to_scale_rotation_translation().0;
+                let [across, up] = [size.x, size.y].map(|s| s.ceil() as i32);
+                let mut points = (0..=across).flat_map(|x| (0..=up).map(move |y| Vec3::new(x as f32 / across as f32 - 0.5, y as f32 / up as f32 - 0.5, 0.0))).map(|p| i.model.transform_point3(p));
+                if let Some((p, b)) = points.find_map(|p| Some((p, solid.iter().find(|b| p.cmpgt(b.low).all() && p.cmplt(b.high).all())?))) {
+                    wrong.push(format!("{:?} {room} {p} {b:?}", floor.place));
+                }
             }
         });
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
