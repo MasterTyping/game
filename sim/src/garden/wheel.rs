@@ -52,6 +52,8 @@ const BOTH: u32 = 660;
 pub(super) const KNOT: usize = MEADOW + 7;
 /// 빗장이 굴대보다 앞선 거리. 바퀴의 맨 앞에 선 널에 걸린다.
 const AHEAD: f32 = 11.5;
+/// 빗장 위로 보이는 막의 높이. 그 위는 보이지 않게 막는다.
+const FENCE: f32 = 7.0;
 
 /// 아무도 몰지 않을 때의 빠르기와, 발판의 끝에서 기울여 더하는 빠르기(m/s).
 const CRUISE: f32 = 4.0;
@@ -115,6 +117,11 @@ pub(super) fn build(l: &mut Level, east: f32) {
         let axle = from + Vec3::X * steps * STEP;
         let bar = l.wall(axle + Vec3::new(AHEAD, -REACH - 1.0, -3.6), axle + Vec3::new(AHEAD + 0.8, 0.4, 3.6), Look::Gate(KNOT + n));
         slide(l, KNOT + n, bar, Vec3::NEG_Y * 12.0, true);
+        // 낮은 빗장을 뛰어넘거나 올라타지 못하게, 울릴 때까지 골짜기를 끝까지 막는다. 장치 앞은 스킬과 방울이 지나는 막이다.
+        for (low, high, look, by) in [(-REACH - 2.0, 0.4, Look::Unseen, -60.0), (0.4, FENCE, Look::Barrier, -FENCE - REACH - 2.0), (FENCE, 60.0, Look::Unseen, 72.0)] {
+            let part = l.wall(v(axle.x - east + AHEAD, low, -12.0), v(axle.x - east + AHEAD + 0.2, high, 4.6), look);
+            slide(l, KNOT + n, part, Vec3::Y * by, true);
+        }
         let hold = (bells.len() > 1).then_some(BOTH);
         l.switches.extend(bells.iter().map(|&(kind, [x, y])| Switch { kind, ..bell(KNOT + n, axle + Vec3::new(x, y, 0.0), hold) }));
         if hold.is_some() {
@@ -140,7 +147,8 @@ impl World {
         let floor = self.level.floor.as_ref().expect("방금 보았다");
         let room = floor.room(wheel.from);
         let axle = wheel.axle();
-        let (planks, deck) = (wheel.planks, wheel.deck);
+        let deck = wheel.deck;
+        let valley = wheel.from.x - SHORE + 0.5..wheel.from.x + ROLL + SHORE - 0.5;
         let on = |p: &Player, n: usize| self.level.blocks[n].holds(p.pos);
         let here = |p: &&Player| floor.room(p.pos) == room;
         let mut lean = vec![];
@@ -151,7 +159,8 @@ impl World {
                 continue;
             };
             if p.active() && p.ground.is_some() {
-                wheel.aboard[i] = on(p, deck) || planks.iter().any(|&n| on(p, n));
+                // 골짜기 위에서 디딘 것은 무엇이든 바퀴의 것으로 친다. 가라앉는 빗장에 탄 사람도 되돌아올 자리를 잃지 않는다.
+                wheel.aboard[i] = valley.contains(&p.pos.x);
                 if on(p, deck) {
                     lean.push(((p.pos.x - axle.x) / (DECK.x / 2.0 - 1.0)).clamp(-1.0, 1.0));
                 }
@@ -184,8 +193,8 @@ impl World {
             if self.level.floor.as_ref().is_none_or(|f| f.room(p.pos) != room) {
                 continue;
             }
-            // 골짜기로 떨어지기 시작하면 바로 받아 올린다.
-            let fell = p.active() && p.ground.is_none() && p.pos.y < wheel.from.y - REACH - 1.6;
+            // 골짜기로 떨어지거나 빗장과 함께 가라앉으면 바로 받아 올린다.
+            let fell = p.active() && p.pos.y < wheel.from.y - REACH - 1.6;
             let called = fetch && left[i] && p.active();
             wheel.aboard[i] |= called;
             if wheel.aboard[i] {
@@ -226,6 +235,8 @@ pub(super) fn bot(bot: &Bot, east: f32) -> Input {
         _ => true,
     };
     match bot.w.level.switches.iter().filter(near).find(own) {
+        // 발판의 앞쪽에서는 돌풍이 닿지 않는다.
+        Some(s) if s.kind == SwitchKind::Vane && s.pos.x < x - 8.7 && x > axle.x - 3.4 => bot.walk(axle - Vec3::X * 3.4),
         Some(s) if s.kind == SwitchKind::Vane => stand(bot, axle - Vec3::X * 3.4, |_| cast(bot, Spell::Gust, s.pos)),
         Some(s) if s.kind == SwitchKind::Brazier => cast(bot, Spell::Ember, s.pos),
         // 그쪽을 본 다음에 쏜다.
@@ -253,6 +264,7 @@ mod tests {
     use super::super::tree::tests::alone;
     use super::*;
     use crate::castle::Place;
+    use crate::rpg::Ware;
 
     fn world(players: &[usize]) -> World {
         let mut w = World::new(alone(meadow::WIDE, MEADOW, meadow::build));
@@ -358,6 +370,83 @@ mod tests {
                 }
                 if w.players[i].is_some() { w.leave(i) } else { w.join(i) }
                 cross(&mut w, 60);
+            }
+        }
+    }
+
+    /// 바퀴가 `n`번째 빗장 앞에 막혀 선 방.
+    fn knotted(players: &[usize], n: usize) -> World {
+        let mut w = world(players);
+        w.party.learn(Skill::Fire);
+        let open = KNOT..KNOT + n;
+        w.level.switches.iter_mut().filter(|s| open.contains(&s.group)).for_each(|s| s.on_until = u32::MAX);
+        w.level.gates.iter_mut().filter(|g| open.contains(&g.group)).for_each(|g| g.t = 1.0);
+        w.level.floor_mut().wheel.as_mut().unwrap().gone = KNOTS[n].0 * STEP;
+        w.step([Input::default(); 2]);
+        let deck = wheel(&w).axle();
+        players.iter().for_each(|&i| put(&mut w, i, deck + Vec3::new(3.0, 0.0, i as f32 - 0.5)));
+        w
+    }
+
+    /// 내려가는 빗장에 올라타도 바퀴로 돌아오고, 그사이 짝이 나가도 혼자 끝까지 간다.
+    #[test]
+    fn riding_a_bolt_down_never_strands_anyone() {
+        for (players, i) in [(&[0][..], 0), (&[1], 1), (&[0, 1], 0), (&[0, 1], 1)] {
+            for n in 0..KNOTS.len() {
+                for late in [0, 200, 900] {
+                    for alone in [false, true] {
+                        let mut w = knotted(players, n);
+                        let bar = w.level.blocks.iter().find(|b| b.look == Look::Gate(KNOT + n)).unwrap();
+                        let top = bar.center + Vec3::new(bar.half.x - 0.01, bar.half.y, 0.0);
+                        put(&mut w, i, top);
+                        (0..10).for_each(|_| w.step([Input::default(); 2]));
+                        assert!(w.players[i].as_ref().is_some_and(|p| p.ground.is_some() && p.pos.x > top.x - 0.1), "빗장 위에 서야 한다");
+                        w.level.switches.iter_mut().filter(|s| s.group == KNOT + n).for_each(|s| s.on_until = u32::MAX);
+                        (0..late).for_each(|_| w.step([Input::default(); 2]));
+                        if alone && players.len() > 1 {
+                            w.leave(1 - i);
+                        }
+                        cross(&mut w, 60);
+                    }
+                }
+            }
+        }
+    }
+
+    /// 장화를 신고 두 번 뛰어도 닫힌 빗장을 넘지 못한다.
+    #[test]
+    fn nobody_leaps_past_a_shut_bolt() {
+        for (i, n, boots) in (0..12).map(|k| (k % 2, k / 2 % 3, k >= 6)) {
+            let mut w = knotted(&[i], n);
+            if boots {
+                w.party.wares.push(Ware::Boots);
+            }
+            let axle = wheel(&w).axle();
+            for (first, again) in (0..60).step_by(4).flat_map(|a| (8..64).step_by(8).map(move |b| (a, a + b))) {
+                put(&mut w, i, axle - Vec3::X * 3.0);
+                for t in 0..110 {
+                    let p = w.players[i].as_ref().unwrap();
+                    if !p.active() {
+                        break;
+                    }
+                    assert!(p.pos.x < axle.x + AHEAD, "{i} {n} 장화 {boots} {first} {again}: {}", p.pos);
+                    let jump = (first..again - 2).contains(&t) || t >= again;
+                    let input = Input { jump, ..Bot::new(&w, i, p).walk(p.pos + Vec3::X * 5.0) };
+                    let mut inputs = [Input::default(); 2];
+                    inputs[i] = input;
+                    w.step(inputs);
+                }
+                let p = w.players[i].as_mut().unwrap();
+                p.state = State::Active;
+            }
+        }
+        // 회오리나 폭발로 떠도, 빗장 옆으로 떨어지며 돌아가도 틈이 없다.
+        let l = alone(meadow::WIDE, MEADOW, meadow::build);
+        for (steps, _) in KNOTS {
+            let axle = l.floor.as_ref().unwrap().wheel.as_ref().unwrap().axle() + Vec3::X * steps * STEP;
+            for (y, z) in (-21..119).flat_map(|y| (-23..=9).map(move |z| (y as f32 / 2.0, z as f32 / 2.0))) {
+                let from = Vec3::new(axle.x + AHEAD - 0.5, y, z);
+                assert!(l.blocks.iter().any(|b| b.solid() && b.ray(from, Vec3::X * 2.0).is_some_and(|(t, _)| t < 1.0)), "{from}");
             }
         }
     }

@@ -66,6 +66,8 @@ pub const POOL: Vec3 = Vec3::new(232.0, 10.4, -3.5);
 /// 골짜기를 덮는 물의 x, z 폭.
 pub const WATER: Vec2 = Vec2::new(24.0, 9.0);
 const BASIN: Vec3 = Vec3::new(218.0, 11.9, 2.4);
+/// 물과 그 위를 덮은 보이지 않는 벽의 사이.
+const CEILING: f32 = 3.5;
 const SLUICE: f32 = 246.0;
 /// 우리에 갇힌 발판과, 맞은편의 화로와, 둘이 여는 문.
 const CAGE: Vec3 = Vec3::new(312.0, 20.8, 2.0);
@@ -123,6 +125,8 @@ pub(super) fn build(l: &mut Level, at: f32) {
     l.switches.push(Switch { kind: SwitchKind::Basin, ..bell(FILL, BASIN + Vec3::X * at, Some(BOTH)) });
     let door = hurdle(l, at + SLUICE, 10.4, [-6.0, -1.0], NORTH[1] - 0.4, Look::Gate(FILL));
     slide(l, FILL, door, Vec3::NEG_Y * 4.2, true);
+    // 얼리지 않고 돌기둥이나 장화로 뛰어 건너지 못하게 물 위를 낮게 덮는다.
+    l.wall(v(220.0, 10.4 + CEILING, NORTH[0]), v(244.0, 60.0, NORTH[1] - 0.4), Look::Unseen);
     // 6 울타리 굴뚝
     l.wall(v(256.4, 13.4, NORTH[0]), v(257.0, 19.3, NORTH[1] - 0.4), Look::Prop);
     l.wall(v(262.2, 0.0, NORTH[0]), v(264.0, 19.3, NORTH[1] - 0.4), Look::Hedge);
@@ -383,7 +387,7 @@ pub(super) fn goal(w: &World) -> &'static str {
         "물받이에 물을 채우자"
     } else if !on(ORB) && past(206.0) && !past(SLUICE) {
         "물을 얼려 건너자"
-    } else if on(ORB) && !on(LATCH) && past(298.0) && !past(TWINS) {
+    } else if on(ORB) && !on(LATCH) && past(298.0) && w.level.gates.iter().any(|g| g.group == TWIN && g.t < 1.0) {
         "돌기둥으로 발판을 누르고 화로를 켜자"
     } else if !on(ORB) && wheel.is_some_and(|w| w.aboard.contains(&true) && w.gone < wheel::ROLL) {
         match wheel.map(|w| w.gone) {
@@ -626,6 +630,7 @@ mod tests {
     use super::super::tree::tests::{alone, finish};
     use super::*;
     use crate::castle::Place;
+    use crate::rpg::Ware;
 
     fn from_camp(players: &[usize], camp: usize) -> World {
         let mut w = World::new(alone(WIDE, MEADOW, build));
@@ -762,5 +767,78 @@ mod tests {
         (p.pos, p.prev_pos, p.safe, p.vel) = (at, at, at, Vec3::ZERO);
         finish(&mut w, bot, ORB, None, 60);
         assert!(w.falls == 0);
+    }
+
+    /// 물이 차도 얼지 않으면 돌기둥과 장화와 2단 점프로 건너지 못한다.
+    #[test]
+    fn nobody_crosses_the_water_without_ice() {
+        let spot = |x: f32| Vec3::new(wheel::WIDE + x, 10.4 + RADIUS, -3.5);
+        for (i, boots, pillar) in [(0, false, true), (0, true, true), (0, true, false), (1, true, false)] {
+            let mut w = from_camp(&[0, 1], 5);
+            if boots {
+                w.party.wares.push(Ware::Boots);
+            }
+            w.level.switches.iter_mut().filter(|s| s.group == FILL).for_each(|s| s.on_until = u32::MAX);
+            (0..120).for_each(|_| w.step([Input::default(); 2]));
+            w.level.enemies.clear();
+            w.drain = false;
+            let set = |w: &mut World, x: f32| {
+                let p = w.players[i].as_mut().unwrap();
+                (p.pos, p.prev_pos, p.safe, p.vel, p.state) = (spot(x), spot(x), spot(x), Vec3::ZERO, crate::State::Active);
+            };
+            let mut far = 0f32;
+            // 물 밑까지 떨어졌다가 다시 솟는 것까지 본다.
+            let over = [58, 62].into_iter().flat_map(|a| (24..52).step_by(4).flat_map(move |b| (40..68).step_by(4).map(move |c| [a, a + b, a + b + c])));
+            let edge = (12..68).step_by(2).map(|b| [200, 200 + b, 400]);
+            for [first, second, third] in over.filter(|_| pillar).chain(edge) {
+                if pillar && w.level.floor.as_ref().unwrap().spells.pillar.is_none() {
+                    set(&mut w, 216.2);
+                    for _ in 0..60 {
+                        let input = cast(&Bot::new(&w, i, w.players[i].as_ref().unwrap()), Spell::Pillar, spot(232.0));
+                        w.step([input, Input::default()]);
+                        if w.level.floor.as_ref().unwrap().spells.pillar.is_some() {
+                            break;
+                        }
+                    }
+                    assert!(w.level.floor.as_ref().unwrap().spells.pillar.is_some(), "물가에 돌기둥이 서야 한다");
+                    (0..30).for_each(|_| w.step([Input::default(); 2]));
+                }
+                set(&mut w, 207.0);
+                // 200이면 물가 끝까지 달린 다음에 뛴다.
+                let mut start = (first < 200).then_some(0);
+                for t in 0..240 {
+                    let p = w.players[i].as_ref().unwrap();
+                    if !p.active() || p.pos.y < 5.5 {
+                        break;
+                    }
+                    let x = p.pos.x - wheel::WIDE;
+                    // 둑보다 낮으면 벽에 닿을 뿐이다.
+                    far = far.max(if p.pos.y > 10.4 { x } else { 0.0 });
+                    assert!(x < 243.8, "{i} 장화 {boots} 돌기둥 {pillar}: {first} {second} {third}");
+                    if start.is_none() && x > 219.4 {
+                        start = Some(t);
+                    }
+                    let at = start.map_or(-1, |s| t - s);
+                    let base = if first < 200 { 0 } else { 200 };
+                    // 다음 점프 바로 앞까지 누르고 있어야 끝까지 솟는다.
+                    let jump = at >= first - base && ![second - base, third - base].iter().any(|j| (j - 2..*j).contains(&at));
+                    let mut inputs = [Input::default(); 2];
+                    inputs[i] = Input { jump, ..Bot::new(&w, i, p).walk(p.pos + Vec3::X * 5.0) };
+                    w.step(inputs);
+                }
+            }
+            println!("{i} 장화 {boots} 돌기둥 {pillar}: {far:.1}");
+        }
+    }
+
+    /// 두 사람의 문이 열렸으면 문을 지나지 않았어도 다음 할 일을 알려 준다.
+    #[test]
+    fn the_goal_moves_on_once_the_twin_gate_is_open() {
+        let mut w = from_camp(&[0], 8);
+        w.step([Input::default(); 2]);
+        let twins = goal(&w);
+        w.level.switches.iter_mut().filter(|s| s.group == TWIN).for_each(|s| s.on_until = w.tick + 90);
+        (0..200).for_each(|_| w.step([Input::default(); 2]));
+        assert!(twins.contains("돌기둥") && goal(&w) == "변신해 울타리를 지나자", "{twins} {}", goal(&w));
     }
 }
