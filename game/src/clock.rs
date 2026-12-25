@@ -26,6 +26,8 @@ const AGED: [u32; 3] = [0x9a8050, 0x665a50, 0x5a5e68];
 const IRON: u32 = 0x5b5561;
 /// 붉은 구리 기둥을 그을린 쇠빛으로 누르는 곱수.
 const SOOT: Vec3 = Vec3::new(0.40, 0.52, 0.68);
+/// 오르골의 놋쇠 띠와 돌기가 장난감처럼 반짝이지 않게 누르는 곱수.
+const DULL: Vec3 = Vec3::new(0.36, 0.38, 0.42);
 const WARN: u32 = fx::DANGER;
 
 pub const THEME: Theme = Theme {
@@ -42,7 +44,7 @@ pub const THEME: Theme = Theme {
 const FACES: [(usize, [f32; 3], f32, f32, f32); 15] = [
     // 방마다 가는 길의 끝을 막는 큰 시계
     (YARD, [69.4, 18.6, 0.0], 11.0, 0.5, -FRAC_PI_2),
-    (PENDULUM, [187.4, 14.0, -2.5], 8.5, 0.7, -FRAC_PI_2),
+    (PENDULUM, [187.4, 16.6, -2.5], 8.5, 0.7, -FRAC_PI_2),
     (BELFRY, [296.0, 12.6, 0.0], 11.0, 0.4, -FRAC_PI_2),
     // 종탑의 천장이 낮아지는 턱마다 하나씩. 비탈을 달려 내려가는 내내 앞에 보인다.
     (BELFRY, [98.5, 56.8, 0.0], 8.4, 0.5, -FRAC_PI_2),
@@ -286,8 +288,6 @@ pub fn alive(out: &mut Vec<Instance>, floor: &Floor, time: f32) {
         let rod = tip - (b.from.midpoint(b.to) + Vec3::Y * PIVOT);
         rig.turned(SwingRod, tip - rod / 2.0, Quat::from_rotation_arc(Vec3::NEG_Y, rod.normalize()), Vec3::new(1.0, rod.length() / 2.0, 1.0), Vec3::ONE);
     }
-    // 서쪽과 동쪽의 관은 방 밖으로 멀리 나가, 방의 장식으로 놓으면 걸러진다.
-    pipes(rig.out, [1, 3]);
     // 괘종시계의 추
     for (i, (room, foot)) in CASES.into_iter().enumerate() {
         let lean = Quat::from_rotation_z((time * 2.6 + i as f32).sin() * 0.17);
@@ -335,6 +335,10 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     for (room, foot, turn) in STATUES {
         statue(&mut rig, at(room, foot), turn);
     }
+    // 멀리서 보는 시계판의 방은 화면보다 좁다. 양옆의 빈 어둠을 벽으로 잇는다.
+    rig.material = STONE;
+    rig.turned(HallSheet, at(DIAL, [24.0, 10.0, -6.3]), Quat::IDENTITY, v(130.0, 100.0, 1.0), hex(THEME.wall.1) * 0.6);
+    rig.material = PLAIN;
     // 가는 길을 따라 선 촛대. 톱니와 발판이 지나는 자리는 비운다.
     for (room, [x, y, z]) in CANDLES {
         gothic::candelabrum(rig.out, at(room, [x, y, z]), Quat::IDENTITY, hex(gothic::style(Place::Clock).lamp));
@@ -386,7 +390,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     }
     clutter(&mut rig);
     orgel(&mut rig, level);
-    pipes(rig.out, [0, 2]);
+    pipes(rig.out);
     belt(&mut rig, level);
     belfry(&mut rig);
     face::decor(out, level);
@@ -459,9 +463,9 @@ fn clutter(rig: &mut Rig) {
 }
 
 /// 오르골을 둘러싼 벽의 관. 벽과 함께 바깥에서는 보이지 않는 도형으로 세운다.
-fn pipes(out: &mut Vec<Instance>, sides: [usize; 2]) {
+fn pipes(out: &mut Vec<Instance>) {
     let mut rig = Rig::new(out, at(ORGEL, [20.0, 0.0, 0.0]), Quat::IDENTITY);
-    for side in sides {
+    for side in 0..4 {
         let turn = Quat::from_rotation_y(side as f32 * FRAC_PI_2);
         for i in 0..20 {
             let x = i as f32 - 9.5;
@@ -483,17 +487,17 @@ fn orgel(rig: &mut Rig, level: &Level) {
         for i in 0..=(high / 5.0) as u32 {
             let y = (i as f32 * 5.0).clamp(0.3, high - 0.45);
             for k in 0..7 {
-                rig.turned(DrumBand, middle + turn * v((k as f32 - 3.0) * half / 3.5, y, half), turn, v(half / 7.0, 0.25, 0.15), Vec3::ONE);
+                rig.turned(DrumBand, middle + turn * v((k as f32 - 3.0) * half / 3.5, y, half), turn, v(half / 7.0, 0.25, 0.15), DULL);
             }
         }
         for n in 0..70 {
             let seed = side * 131 + n;
             let spot = v((random(seed) - 0.5) * (half * 2.0 - 1.6), 1.6 + random(seed + 57) * (high - 3.2), half);
-            rig.turned(DrumPin, middle + turn * spot, turn, v(0.27, 0.27, 0.36), Vec3::ONE);
+            rig.turned(DrumPin, middle + turn * spot, turn, v(0.2, 0.2, 0.3), DULL);
         }
         // 귀퉁이의 꼬인 기둥
         for i in 0..13 {
-            rig.turned(DrumShaft, middle + turn * v(half, i as f32 * high / 13.0, half), Quat::IDENTITY, v(0.47, high / 13.0, 0.47), SOOT);
+            rig.turned(DrumShaft, middle + turn * v(half, i as f32 * high / 13.0, half), Quat::IDENTITY, v(0.47, high / 13.0, 0.47), SOOT * v(0.32, 0.45, 0.55));
         }
     }
     // 계단마다 통에서 뻗은 까치발

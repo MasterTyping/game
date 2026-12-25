@@ -12,24 +12,27 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use super::IRON;
 use crate::fx;
 use crate::dressing::gothic;
-use crate::models::{Rig, hex};
-use crate::render::{Instance, PLAIN, STONE};
+use crate::models::{Rig, hex, random};
+use crate::render::{BRICK, Instance, PLAIN, STONE};
 use crate::shapes::Shape::*;
 
 /// 달빛이 센 무대에서 테가 예고보다 눈에 띄지 않게 묵은 놋쇠와 구리로 둔다.
 const BRASS: u32 = 0x8a6c34;
 const COPPER: u32 = 0x5e5450;
-const FACE: u32 = 0x64686e;
+/// 푸른 달빛 아래에서 잿빛으로 보이도록 따뜻한 쪽으로 기울인 판석의 빛.
+const FACE: u32 = 0x736c62;
 
 /// 물결이 나올 쪽을 알리는 테의 반지름.
 pub const EDGE: f32 = RIM - 0.6;
 const WALL: u32 = 0x82868c;
 const TRIM: u32 = 0xaeb0b4;
 /// 가운데 판의 푸른 칠과 별.
-const ENAMEL: u32 = 0x24414f;
+const ENAMEL: u32 = 0x2b343a;
 const STAR: u32 = 0xb89a5c;
-/// 돌바닥처럼 갈라 칠한 안쪽 고리의 두 빛.
-const INLAY: [u32; 2] = [0x585c62, 0x4e5258];
+/// 안쪽 고리의 두 돌빛.
+const INLAY: [u32; 2] = [0x665f56, 0x5b554d];
+/// 판석 사이의 줄눈.
+const JOINT: u32 = 0x24221f;
 
 const WALL_DIAL: f32 = 19.0;
 
@@ -74,19 +77,29 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
         }
         let rot = Quat::from_rotation_y(turn);
         let hour = n % 5 == 0;
-        rig.turned(Box, spot(turn, RIM + 1.5) - Vec3::Y * 0.4, rot, Vec3::new(1.5, 0.9, 3.4), hex(if n % 2 == 0 { BRASS } else { 0x7a5e2c }));
+        rig.material = STONE;
+        rig.turned(Box, spot(turn, RIM + 1.5) - Vec3::Y * 0.4, rot, Vec3::new(1.5, 0.9, 3.4), hex(INLAY[n % 2]));
+        rig.material = PLAIN;
         rig.turned(Box, spot(turn, RIM + 1.5) + Vec3::Y * 0.1, rot, Vec3::new(1.3, 0.2, if hour { 0.6 } else { 0.18 }), hex(TRIM) * 0.5);
         if hour {
-            // 시각마다 선 촛대. 멀리서도 판의 끝이 보인다.
-            let (foot, size) = (spot(turn, RIM + 1.9), Vec3::splat(0.65));
-            rig.turned(IronCandelabrum, foot, rot, size, Vec3::ONE);
-            gothic::flames(rig.out, CandelabrumFlames, center + foot, rot, size, hex(gothic::style(Place::Clock).lamp));
+            // 시각마다 양옆에 선 촛대. 센 달빛 속에서도 판의 끝에 따뜻한 빛이 고인다.
+            for side in [-0.05, 0.05] {
+                let (foot, size) = (spot(turn + side, RIM + 1.5), Vec3::splat(1.1));
+                rig.turned(IronCandelabrum, foot, rot, size, Vec3::ONE);
+                gothic::flames(rig.out, CandelabrumFlames, center + foot, rot, size, hex(gothic::style(Place::Clock).lamp));
+            }
         }
     }
     // 벽의 세 쪽에 뒤에서 달빛이 비치는 시계판을 건다.
     let mut rig = Rig::new(out, center, Quat::IDENTITY);
     for (at, turn) in walls() {
         super::dial(&mut rig, at, WALL_DIAL, turn);
+    }
+    // 시계판이 없는 벽에는 바닥 가까이에서 시작하는 큰 창을 내어, 째깍과 이야기하는 화면의 뒤를 채운다.
+    let style = gothic::style(Place::Clock);
+    for n in (0..16).filter(|n| ![0, 8, 12].contains(n)) {
+        let turn = Quat::from_rotation_y(n as f32 * TAU / 16.0);
+        crate::hall::window(rig.out, center + turn * Vec3::new(0.0, 1.0, -45.6), turn, Vec3::new(2.3, 2.5, 1.0), hex(style.stone), hex(style.panes[n % 2]));
     }
     let [far, deep] = PORCH;
     for side in [-1.0, 1.0] {
@@ -155,10 +168,28 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
     }
 }
 
+/// 고리의 한 칸에 까는 부채꼴 줄의 판석. 긴 널로 보이지 않게 한 장씩 놓는다. `middle`은 칸의 가운데의 반지름이다.
+fn flags(rig: &mut Rig, middle: f32, half: f32, [rows, columns]: [u32; 2], color: u32, lift: f32) {
+    let (long, slope) = (half * 2.0 / rows as f32, (PI / 16.0).tan());
+    rig.material = BRICK;
+    for n in 0..rows * columns {
+        let x = (n / columns) as f32 * long - half + long / 2.0;
+        // 줄의 바깥 끝까지 채우고, 이웃한 칸과 겹치는 몫은 높이를 엇갈려 가린다.
+        let wide = (middle + x + long / 2.0) * slope * 2.0 / columns as f32;
+        let z = ((n % columns) as f32 + 0.5 - columns as f32 / 2.0) * wide;
+        rig.turned(Box, Vec3::new(x, lift - 0.14, z), Quat::IDENTITY, Vec3::new(long - 0.08, 0.3, wide - 0.08), hex(color) * (0.86 + random(n * 7 + color % 97) * 0.28));
+    }
+    rig.material = STONE;
+    // 이웃한 칸과 만나는 줄눈
+    let turn = Quat::from_rotation_y(PI / 16.0);
+    rig.turned(Box, Vec3::NEG_X * middle + turn * Vec3::X * middle / (PI / 16.0).cos() + Vec3::Y * 0.02, turn, Vec3::new(half * 2.0, 0.03, 0.09), hex(JOINT));
+}
+
 /// 안쪽 고리의 한 칸. 솟으면 놋쇠 이를 두른 옆면이 드러난다.
 fn inner(rig: &mut Rig, half: Vec3, k: usize, lift: f32) {
     rig.material = STONE;
-    rig.part(Box, [0.0, lift - 0.15, 0.0], [half.x * 2.0, 0.3, half.z * 2.0], INLAY[k % 2]);
+    rig.part(Box, [0.0, lift - 0.21, 0.0], [half.x * 2.0, 0.3, half.z * 2.0], JOINT);
+    flags(rig, (INNER + HUB) / 2.0, half.x, [3, 2], INLAY[k % 2], lift);
     rig.material = PLAIN;
     for side in [-1.0, 1.0] {
         // 안쪽 모서리는 이웃과 겹치므로 제 폭만큼만 두른다.
@@ -176,7 +207,8 @@ fn inner(rig: &mut Rig, half: Vec3, k: usize, lift: f32) {
 /// 바깥 고리의 한 칸. 잿빛 돌판에 시각의 막대와 분의 눈금이 있다.
 fn outer(rig: &mut Rig, half: Vec3, k: usize, lift: f32) {
     rig.material = STONE;
-    rig.part(Box, [0.0, lift - 0.25, 0.0], [half.x * 2.0, 0.5, half.z * 2.0], FACE);
+    rig.part(Box, [0.0, lift - 0.31, 0.0], [half.x * 2.0, 0.5, half.z * 2.0], JOINT);
+    flags(rig, RIM - half.x, half.x, [4, 3], FACE, lift);
     rig.part(Box, [0.0, -1.0, 0.0], [half.x * 1.94, 1.1, half.z * 1.7], INLAY[1]);
     rig.material = PLAIN;
     let near = (INNER + GROOVE) * (PI / 16.0).tan() * 2.0;

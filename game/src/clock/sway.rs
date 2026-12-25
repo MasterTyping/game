@@ -1,11 +1,11 @@
 //! 추의 방 한가운데, 높은 방을 가로지르는 큰 시계추와 그것을 돌리는 시계.
 
 use glam::{Quat, Vec3};
-use sim::castle::Floor;
+use sim::castle::{Floor, Place};
 use sim::clock::{ARM, CAR_HALF, GAP, GREAT, PENDULUM, SPANS, VAST, WEIGHTS};
 use std::f32::consts::{FRAC_PI_2, TAU};
 
-use super::{THEME, BRASS, COPPER, IRON, dial, gear};
+use super::{AGED, BRASS, IRON, THEME, dial, gear};
 use crate::dressing::gothic;
 use crate::models::{DARK, Rig, hex};
 use crate::render::{Instance, PLAIN, STONE};
@@ -27,6 +27,10 @@ pub fn decor(out: &mut Vec<Instance>) {
         }
     }
     rig.material = PLAIN;
+    // 건너편 어깨벽의 큰 창. 추를 타는 내내 앞에 보인다.
+    let style = gothic::style(Place::Clock);
+    let at = Vec3::new(SPANS[PENDULUM][0] + GREAT[1], 4.0, north + 5.0);
+    crate::hall::window(rig.out, at, Quat::from_rotation_y(-FRAC_PI_2), Vec3::new(1.7, 2.2, 1.0), hex(style.stone), hex(style.panes[0]));
     // 추의 축을 받치는 두 들보와 다리
     let top = ARM - 3.0;
     for z in [-3.2, 3.2] {
@@ -67,7 +71,7 @@ pub fn scene(out: &mut Vec<Instance>, floor: &Floor, level: &sim::level::Level, 
         for z in [-1.5, 1.5] {
             // 사람이 지나는 가운데는 비우고 양쪽 두 가닥으로 매단다.
             let side = Vec3::Z * z;
-            rig.turned(Cylinder, rod * 0.45 + side, lean, Vec3::new(0.34, ARM * 0.9, 0.34), hex(BRASS));
+            rig.turned(Cylinder, rod * 0.45 + side, lean, Vec3::new(0.34, ARM * 0.9, 0.34), hex(AGED[1]));
         }
         rig.turned(Cylinder, rod * 0.86, front, Vec3::new(0.5, 3.6, 0.5), hex(IRON));
         for (x, z) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
@@ -77,8 +81,8 @@ pub fn scene(out: &mut Vec<Instance>, floor: &Floor, level: &sim::level::Level, 
             rig.turned(Cylinder, head.midpoint(foot), turn, Vec3::new(0.16, head.distance(foot), 0.16), hex(IRON));
         }
         // 발판 밑의 큰 추
-        rig.turned(Cylinder, car - arm.pivot - Vec3::Y * 3.15, front, Vec3::new(5.4, 1.4, 5.4), hex(BRASS));
-        rig.turned(Cylinder, car - arm.pivot - Vec3::Y * 3.15, front, Vec3::new(4.0, 1.6, 4.0), hex(COPPER));
+        rig.turned(Cylinder, car - arm.pivot - Vec3::Y * 3.15, front, Vec3::new(5.4, 1.4, 5.4), hex(AGED[0]) * 0.6);
+        rig.turned(Cylinder, car - arm.pivot - Vec3::Y * 3.15, front, Vec3::new(4.0, 1.6, 4.0), hex(AGED[1]) * 0.7);
         // 시계판의 바늘
         let face = Vec3::new(0.0, FACE_AT, 0.0) + Vec3::Y * -arm.pivot.y + Vec3::Z * (VAST[0] + 0.7);
         for (long, thick, turn) in [(9.0, 0.8, time * TAU / 24.0), (6.0, 1.1, time * TAU / 288.0 + 2.0)] {
