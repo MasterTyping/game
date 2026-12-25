@@ -308,7 +308,8 @@ pub(super) fn build(l: &mut Level, at: f32) {
     ] {
         l.zone(v(from.0, from.1, north), v(to.0, to.1, south), view);
     }
-    l.floor_mut().reveals.push((5, View::fixed(v(3.0, 12.0, 12.0), v(80.0, 2.0, -3.0))));
+    // 불빛은 바라보는 자리의 둘레만 밝히므로 가까이를 본다.
+    l.floor_mut().reveals.push((5, View::fixed(v(2.0, 5.5, 2.5), v(22.0, 5.1, 1.6))));
 }
 
 pub(super) fn goal(w: &World) -> &'static str {

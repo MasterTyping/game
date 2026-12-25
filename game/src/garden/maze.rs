@@ -1,13 +1,11 @@
 //! 지하 서고인 미로: 석관처럼 덮은 낮은 벽, 촛대와 책장과 석상, 길을 알리는 돌과 팻말.
 
 use glam::{Quat, Vec3};
-use sim::castle::Place;
 use sim::level::{Level, Look, SwitchKind};
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
 use super::THEME;
-use super::meadow::stands;
-use crate::dressing::gothic;
+use super::meadow::{candles, stands};
 use crate::models::{Rig, guidepost, hex, random};
 use crate::render::{BRICK, Instance, PLAIN, STONE};
 use crate::shapes::Shape::*;
@@ -34,6 +32,11 @@ const STANDS: [[f32; 3]; 45] = [
 const SHELVES: [[f32; 3]; 12] = [
     [66.4, 2.2, 6.5], [68.0, 2.2, -6.5], [78.0, 2.2, 6.5], [89.0, 2.2, -6.5], [99.0, 2.2, 6.5], [109.0, 2.2, -6.5], [119.0, 2.2, 6.5], [131.0, 2.2, -6.5], [139.0, 2.2, 6.5], [147.0, 2.2, -6.5], [158.5, 2.2, 6.5], [163.2, 2.2, -6.5],
 ];
+/// 긴 통로의 바닥에 선 촛대. 뛰어넘을 구멍의 네 모서리를 비춘다.
+const LOW: [[f32; 3]; 12] = [
+    [75.0, 0.0, -5.2], [92.6, 0.0, 5.2], [92.6, 0.0, -5.2], [101.0, 0.0, 5.2], [101.0, 0.0, -5.2], [115.0, 0.0, 5.2],
+    [122.5, 0.0, -5.2], [130.6, 0.0, 5.2], [130.6, 0.0, -5.2], [139.5, 0.0, 5.2], [139.5, 0.0, -5.2], [154.0, 0.0, 5.2],
+];
 /// 달아나는 사람을 내려다보는 석상. 끝이 가까울수록 촘촘하다.
 const MOURNERS: [f32; 10] = [72.0, 86.0, 104.0, 112.0, 128.0, 142.0, 150.0, 156.0, 161.0, 165.0];
 
@@ -45,9 +48,9 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
         seed += 1;
         random(seed)
     };
-    let candle = hex(gothic::style(Place::Garden).lamp);
     stands(out, at, &STANDS);
     stands(out, at, &SHELVES);
+    stands(out, at, &LOW);
     // 낮은 벽은 줄지어 누운 석관이다. 옆면에는 벽감을 파고, 위에서 길이 읽히게 옅은 뚜껑을 덮는다.
     for b in level.blocks.iter().filter(|b| b.look == Look::Hedge && super::maze(b.center.x)) {
         let side = b.half.x < b.half.z;
@@ -93,7 +96,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
                 if level.switches.iter().any(|s| s.pos.distance(spot) < 3.0) || level.signs.iter().any(|s| (s.pos - spot).with_y(0.0).length() < 3.5) {
                     continue;
                 }
-                candles(out, spot, Quat::from_rotation_y(next() * TAU), candle);
+                candles(out, spot, next() * TAU);
             }
         }
     }
@@ -150,15 +153,5 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
             let turn = Quat::from_rotation_y(if side < 0.0 { -0.8 } else { 0.8 - PI });
             rig.turned(HoodedStatue, Vec3::new(x, 2.24, side * 6.5), turn, Vec3::splat(0.95), hex(THEME.trim));
         }
-    }
-}
-
-/// 돌 위에 녹아 붙은 초 무더기. 심지의 자리는 `assets/dressing/ruins.py`의 candles와 같다.
-fn candles(out: &mut Vec<Instance>, at: Vec3, turn: Quat, color: Vec3) {
-    const SIZE: f32 = 1.2;
-    // 제 불빛에 바래 허연 접시로 보이지 않게 밀랍을 누른다.
-    Rig::new(out, at, turn).turned(Candles, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(SIZE), Vec3::new(0.42, 0.38, 0.34));
-    for tip in [[-0.07, 0.34, -0.05], [0.09, 0.24, -0.03], [0.0, 0.16, 0.09]] {
-        gothic::flames(out, Cone, at + turn * Vec3::from(tip) * SIZE + Vec3::Y * 0.08, Quat::IDENTITY, Vec3::new(0.07, 0.17, 0.07), color);
     }
 }

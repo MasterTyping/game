@@ -216,7 +216,8 @@ pub(super) fn build(l: &mut Level, at: f32) {
         (v(-1.0, -20.0, FAR), v(LONG + 1.0, 60.0, 4.8), View::behind(Vec3::X)),
     ];
     zones.into_iter().for_each(|(low, high, view)| l.zone(low, high, view));
-    l.floor_mut().reveals.push((2, View::fixed(v(-94.0, 13.0, -1.0), v(-20.0, 3.0, -5.0))));
+    // 불빛은 바라보는 자리의 둘레만 밝히므로 가까이를 본다.
+    l.floor_mut().reveals.push((2, View::fixed(v(1.6, 5.6, -1.5), v(19.6, 6.3, -2.0))));
 }
 
 /// 방의 둘레. 골짜기와 나무 위 길의 남쪽은 트여 있다.
