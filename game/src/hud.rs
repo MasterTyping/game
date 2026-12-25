@@ -28,11 +28,11 @@ macro_rules! faces {
 
 /// 머그샷. 앞의 백 장은 사람마다 원소 다섯(없음, 흙, 바람, 불, 물)에 표정 열(`Mood`와 아픔)이고,
 /// 동물 둘은 저마다 보통 얼굴과 아픈 얼굴, 그 뒤로는 사람마다 `Mood`의 차례다.
-const FACES: [&[&[u8]]; 20] = faces!(
+const FACES: [&[&[u8]]; 21] = faces!(
     "one" "one_earth" "one_wind" "one_fire" "one_water"
     "two" "two_earth" "two_wind" "two_fire" "two_water";
     "cat" "bird";
-    "shadow" "princess" "keeper" "palang" "jekkak" "golem" "cloud" "ari"
+    "shadow" "princess" "keeper" "palang" "jekkak" "golem" "cloud" "ari" "dallae"
 );
 
 pub fn pictures() -> Vec<&'static [u8]> {
@@ -52,6 +52,7 @@ const GOLEM: usize = JEKKAK + MOODS;
 const CLOUD: usize = GOLEM + MOODS;
 /// 수정 왕관과 톱니바퀴 달린 보라 망토를 걸친 공주. 눈의 자리는 `PRINCESS`와 같다.
 const ARI: usize = CLOUD + MOODS;
+const DALLAE: usize = ARI + MOODS;
 
 /// 감정 색상환. 대화할 때 머그샷 뒤에 깔리는 색이고, 차분하면 그 사람의 색이다.
 fn tint(mood: Mood, own: u32) -> u32 {
@@ -134,8 +135,9 @@ fn eyes(picture: usize) -> ([f32; 4], f32) {
         ..50 => ([0.453, 0.505, 0.626, 0.543], 0.23),
         50..CAT => ([0.405, 0.5, 0.625, 0.552], 0.23),
         SHADOW..PRINCESS => ([0.388, 0.545, 0.556, 0.547], 0.31),
-        PRINCESS..KEEPER | ARI.. => ([0.416, 0.533, 0.646, 0.578], 0.208),
+        PRINCESS..KEEPER | ARI..DALLAE => ([0.416, 0.533, 0.646, 0.578], 0.208),
         KEEPER..PALANG => ([0.298, 0.450, 0.479, 0.454], 0.23),
+        DALLAE.. => ([0.252, 0.543, 0.392, 0.545], 0.3),
         PALANG..JEKKAK => ([0.433, 0.6, 0.642, 0.603], 0.45),
         JEKKAK..GOLEM => ([0.388, 0.505, 0.56, 0.505], 0.2),
         // 외눈이라 두 번째 눈은 빈 눈구멍의 끝에 둔다.
@@ -281,7 +283,7 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t:
     let under = ui.quads.len();
     let Some(c) = world.curtain().filter(|c| !c.room) else { return under };
     // 문의 밑에 시작 화면의 제목과 같은 글자로 가는 곳을 쓴다.
-    let name = c.to.name();
+    let name = world.title(c.to);
     let size = (84.0 * k).min(ui.size.x * 0.9 / ui.width(name, 1.0));
     front::heading(ui, name, Vec2::new(ui.size.x / 2.0, ui.size.y * 0.84 - size * 0.6), size, door::named(&c, 1.0) * app.clear);
     under
@@ -364,7 +366,7 @@ fn over_folks(ui: &mut Ui, world: &World, k: f32, spot: impl Fn(Vec3) -> Option<
 fn notices(ui: &mut Ui, world: &World, t: f32, k: f32, spot: impl Fn(Vec3) -> Option<Vec2>) {
     for n in &world.notices {
         let (text, color, size) = match n.event {
-            Event::Pop(_) | Event::Crash(_) | Event::Pick | Event::Fanfare | Event::Slip | Event::Sleep | Event::Kick | Event::Learned(_) | Event::Whistle | Event::Secret | Event::Cast(_) | Event::Blast => continue,
+            Event::Pop(_) | Event::Crash(_) | Event::Pick | Event::Fanfare | Event::Slip | Event::Sleep | Event::Kick | Event::Learned(_) | Event::Whistle | Event::Secret | Event::Cast(_) | Event::Blast | Event::Uncork => continue,
             Event::Fizzle => ("듣지 않는다".into(), ASH, 18.0),
             Event::Bought => ("잘 쓰게.".into(), CREAM, 26.0),
             Event::Weak(d) => (fill("약점! {0}", &[&format!("{d:.0}")]), EMBER, 32.0),
@@ -645,7 +647,7 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, aside: bool, k: f32) {
         Some(_) if floor.place == Place::Heart => "옥좌로 올라가는 문으로",
         Some(_) if floor.place == Place::Throne => "공주님과 문으로 가자",
         Some(_) => "출구로 가자",
-        None => floor.place.name(),
+        None => world.title(floor.place),
     };
     // 긴 목표는 동전과 시계 사이에서 두 줄로 나누고, 그래도 넘치면 줄인다.
     let (left, right) = (40.0 * k + purse, 348.0 * k - time);
@@ -753,9 +755,19 @@ fn offer(ui: &mut Ui, world: &World, i: usize, device: Option<Device>, pad: &Bin
         let (name, about, call) = if floor.place == Place::Shop {
             ("바깥으로", if world.solo() { "있던 자리로 돌아간다" } else { "둘이 함께 나간다" }, "나가기")
         } else {
-            (door.to.name(), about, call)
+            (world.title(door.to), about, call)
         };
         card(ui, name, about, (&key, call), open, at, size, k);
+        return;
+    }
+    // 단지의 바람이 부는 동안에는 이야기보다 답이 먼저다.
+    let ready = p.active() && p.ground.is_some();
+    if world.asked(p.pos).is_some_and(|_| ready) {
+        card(ui, "달래", "지금 부는 이것이 성을 띄우던 바람인가", (&key, "답하기"), true, at, size, k);
+        return;
+    }
+    if world.jar(p.pos).is_some_and(|_| ready) {
+        card(ui, "봉한 바람 단지", "열면 담긴 바람이 한동안 분다", (&key, "열기"), true, at, size, k);
         return;
     }
     if let Some(folk) = world.neighbor(p.pos) {
@@ -801,8 +813,9 @@ fn offer(ui: &mut Ui, world: &World, i: usize, device: Option<Device>, pad: &Bin
         Ware::Cake => ("힘나는 케이크", "둘 다 성장 점수를 하나 얻는다"),
         Ware::Weapon(w) => (WEAPONS[w].name, WEAPONS[w].about),
     };
-    let enough = world.party.purse >= good.price;
-    let price = if enough { fill("{0}냥", &[&good.price]) } else { fill("{0}냥 모자라요", &[&(good.price - world.party.purse)]) };
+    let price = floor.price(good, &world.party);
+    let enough = world.party.purse >= price;
+    let price = if price == 0 { tr("거저 받기").to_owned() } else if enough { fill("{0}냥", &[&price]) } else { fill("{0}냥 모자라요", &[&(price - world.party.purse)]) };
     card(ui, name, about, (&key, &price), enough, at, size, k);
 }
 
@@ -858,6 +871,7 @@ fn person(world: &World, worn: [Option<Element>; 2], who: Speaker, mood: usize) 
         Speaker::One => ("1P", face(worn[0], 0, mood)),
         Speaker::Two => ("2P", face(worn[1], 1, mood)),
         Speaker::Keeper => ("모리", (KEEPER + mood, 0xf0a878)),
+        Speaker::Peddler(_) => ("달래", (DALLAE + mood, 0x9cc07a)),
         Speaker::Shadow => ("???", (SHADOW + mood, 0x8f86c8)),
         Speaker::Princess => ("아리 공주", (PRINCESS + mood, 0xa8dcff)),
         Speaker::Boss(Place::Garden) => ("팔랑", (PALANG + mood, forms::color(Some(Element::Wind)))),
@@ -1082,7 +1096,7 @@ mod tests {
                 (0..=HURT).for_each(|mood| assert!(seen.insert(face(WEAPONS[weapon].bubble.element, i, mood).0)));
             }
         }
-        assert_eq!((seen.len(), seen.iter().max(), pictures().len()), (CAT, Some(&(CAT - 1)), ARI + MOODS));
+        assert_eq!((seen.len(), seen.iter().max(), pictures().len()), (CAT, Some(&(CAT - 1)), DALLAE + MOODS));
         for png in pictures() {
             assert_eq!(image::load_from_memory(png).unwrap().into_rgba8().dimensions(), (384, 384));
         }

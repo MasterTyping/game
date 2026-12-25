@@ -574,7 +574,7 @@ mod tests {
             let level = Level::of(place);
             let count = level.floor.as_ref().unwrap().visited.len();
             (0..count).map(move |n| (place, Level::of(place), n))
-        })
+        }).chain([(Place::Shop, Level::shop(Place::Garden), 0)])
     }
 
     #[test]

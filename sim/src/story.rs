@@ -9,7 +9,7 @@ use crate::{chat, clock, crystal, heart, rooms, throne};
 pub enum Speaker {
     One,
     Two,
-    /// 정원 상점의 두더지.
+    /// 안뜰 상점의 두더지 모리.
     Keeper,
     /// 원소 도둑.
     Shadow,
@@ -17,6 +17,8 @@ pub enum Speaker {
     Princess,
     /// 그 층의 보스.
     Boss(Place),
+    /// 그 층에서 가게를 여는, 모리의 동기. 정원에는 바람 장수 달래가 있다.
+    Peddler(Place),
 }
 
 /// 말할 때의 표정. 색상환을 돌듯 감정마다 하나씩이고, 순서는 머그샷의 순서다.
@@ -49,6 +51,7 @@ pub enum Scene {
     Start,
     /// 흙의 원소를 주웠다. 원소의 옷과 고리를 알려 준다.
     Earth,
+    /// 예전 저장 파일에만 남아 있다. 정원의 가게를 모리가 보던 때의 인사다.
     Shop,
     Key,
     Exit,
@@ -62,6 +65,10 @@ pub enum Scene {
     Chat(Speaker, usize),
     /// 안뜰에 놀러 온 보스가 바라던 원소를 불어 줬다.
     Favor(Place),
+    /// 그 층의 가게 주인을 처음 만났다.
+    Meet(Place),
+    /// 가게의 놀이에 답했다. 번호는 `shop::Gale`의 차례이고, 그다음은 맞혔지만 가져갈 물건이 없을 때다.
+    Deal(Place, usize),
 }
 
 /// 글자 하나가 나타나는 틱.
@@ -136,20 +143,7 @@ impl Scene {
                     say(One, "대롱 바꾸기를 누르고 있으면 고리가 열린다. 그대로 좌우로 움직여 고르자."),
                 ]
             },
-            Scene::Shop => const {
-                &[
-                    wonder(Keeper, "문을 두고 벽으로 들어온 손님은 처음이군. 삼백 년을 버틴 벽일세."),
-                    blush(One, "용서하십시오. 벽의 빛이 달라 방울을 불어 보았습니다. 이곳은 어디입니까?"),
-                    say(Keeper, "내 가게일세. 나는 정원지기 모리. 바람이 멎은 뒤로 찾아온 것은 참새뿐이었네."),
-                    say(One, "아리 공주님을 찾고 있습니다, 모리 어르신. 혹시 도둑을 보셨습니까?"),
-                    say(Keeper, "두건 쓴 그림자라면 보았지. 공주님이 노래하시는 밤마다 창밖에 서 있더군."),
-                    say(One, "쫓아내지 않으셨습니까?"),
-                    blush(Keeper, "나도 듣기만 하던 처지일세. 쫓아낼 낯이 없었네."),
-                    say(Keeper, "노래가 끝나기 전에 꼭 한 번, 한참을 멎네. 그때마다 그림자가 창에 바짝 다가서더군."),
-                    say(Keeper, "흙의 원소는 나선 나무 위쪽에 떨어졌네. 아직 찾지 못했거든 올라가 보게."),
-                    tease(Keeper, "숨은 것을 보려면 돋보기, 높이 뛰려면 장화를 사게. 새 대롱도 있네. 외상은 안 되네."),
-                ]
-            },
+            Scene::Shop => &[],
             Scene::Key => const {
                 &[
                     smile(One, "반쪽 둘이 맞물려 열쇠가 되었구나. 이것으로 위로 가는 문을 열 수 있겠다."),
@@ -226,6 +220,8 @@ impl Scene {
             Scene::Ending => throne::ENDING,
             Scene::Chat(who, n) => chat::chats(who)[n].lines,
             Scene::Favor(place) => chat::favor(place),
+            Scene::Meet(place) => chat::meet(place),
+            Scene::Deal(place, n) => chat::deal(place, n),
             Scene::Exit => const {
                 &[
                     say(One, "성 안쪽에서 톱니 도는 소리가 들리는구나."),
@@ -307,9 +303,9 @@ mod tests {
     fn every_scene_ends_and_nobody_absent_speaks() {
         let floors = crate::castle::PLACES.into_iter().flat_map(|p| [Scene::Enter(p), Scene::Boss(p), Scene::Won(p)]);
         let scenes = floors.chain([Scene::Start, Scene::Earth, Scene::Shop, Scene::Key, Scene::Exit, Scene::Ending]);
-        let folks = crate::castle::PLACES.map(Speaker::Boss).into_iter().chain([Speaker::Keeper, Speaker::Princess]);
+        let folks = crate::castle::PLACES.map(Speaker::Boss).into_iter().chain([Speaker::Keeper, Speaker::Princess, Speaker::Peddler(Place::Garden)]);
         let chats = folks.flat_map(|who| (0..chat::chats(who).len()).map(move |n| Scene::Chat(who, n)));
-        let scenes = scenes.chain(chats).chain(crate::castle::PLACES.map(Scene::Favor));
+        let scenes = scenes.chain(chats).chain(crate::castle::PLACES.map(Scene::Favor)).chain([Scene::Meet(Place::Garden)]).chain((0..5).map(|n| Scene::Deal(Place::Garden, n)));
         for scene in scenes.filter(|&s| Talk::any(s, true)) {
             // 대화 상자에는 세 줄까지 들어간다.
             assert!(scene.lines().iter().all(|l| l.text.chars().count() <= 70), "{scene:?}");

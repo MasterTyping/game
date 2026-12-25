@@ -300,11 +300,14 @@ pub struct Party {
     /// 안뜰에서 주운 동전의 자리. 안뜰은 늘 새로 지으므로 따로 적는다.
     #[serde(default)]
     pub trove: Vec<[i32; 3]>,
+    /// 놀이로 물건을 거저 얻은 가게와, 그 물건을 벌써 골랐는지. 가게마다 한 번뿐이다.
+    #[serde(default)]
+    pub deals: Vec<(Place, bool)>,
 }
 
 impl Default for Party {
     fn default() -> Self {
-        Self { level: 1, xp: 0, weapons: vec![0], purse: 0, wares: vec![], cleared: vec![], skills: vec![], signs: vec![], trove: vec![] }
+        Self { level: 1, xp: 0, weapons: vec![0], purse: 0, wares: vec![], cleared: vec![], skills: vec![], signs: vec![], trove: vec![], deals: vec![] }
     }
 }
 
@@ -435,6 +438,8 @@ pub enum Event {
     Fizzle,
     /// 기름이 터졌다.
     Blast,
+    /// 바람 단지를 열었다.
+    Uncork,
 }
 
 impl Event {

@@ -114,6 +114,10 @@ impl Place {
 #[derive(Clone, Debug)]
 pub struct Floor {
     pub place: Place,
+    /// 상점이면 누구의 가게인지. `shop::SHOPS`의 줄을 가리킨다.
+    pub keep: Place,
+    /// 상점의 놀이. 저장하지 않고, 가게를 나서면 처음으로 돌아간다.
+    pub trick: Option<shop::Trick>,
     /// 서로 떨어진 높은 방들로 이루어졌다. 여러 단으로 쌓여 있어 겨누기, 안전한 자리, 그리기의 규칙이 다르다.
     pub tall: bool,
     /// 배치의 도장. 저장한 층의 상태가 이 배치의 것인지 가려낸다.
@@ -428,6 +432,12 @@ impl Floor {
         near.min_by(|a, b| a.pos.distance(p).total_cmp(&b.pos.distance(p)))
     }
 
+    /// 이 물건의 값. 값표와 안내와 실제로 받는 돈이 모두 이 값이다. 놀이로 딴 물건은 거저다.
+    pub fn price(&self, good: &Good, party: &Party) -> u32 {
+        let won = shop::row(self.keep).gift.is_some_and(|most| good.price <= most) && party.deals.contains(&(self.keep, false));
+        if won { 0 } else { good.price }
+    }
+
     /// 손이 닿는 방 문의 번호와 이쪽 끝.
     pub fn passage(&self, p: Vec3) -> Option<(usize, usize)> {
         let ends = self.passages.iter().enumerate().flat_map(|(n, d)| [(n, 0, d.ends[0].0), (n, 1, d.ends[1].0)]);
@@ -454,6 +464,11 @@ impl Floor {
 }
 
 impl Level {
+    /// 확인용. `keep` 층에서 들어가는 가게.
+    pub fn shop(keep: Place) -> Self {
+        shop::level(keep, &Level::of(keep).floor_mut().wares)
+    }
+
     pub fn of(place: Place) -> Self {
         let mut level = match place {
             Place::Hub => hub::level(),
@@ -463,7 +478,7 @@ impl Level {
             Place::Heart => heart::level(),
             Place::Throne => throne::level(),
             Place::Rooms => rooms::level(),
-            Place::Shop => shop::level(&[]),
+            Place::Shop => shop::level(Place::Hub, &[]),
         };
         let floor = level.floor_mut();
         if let Some(room) = floor.boss.as_ref().filter(|_| floor.stage.plots.is_empty()).map(|b| floor.room(b.home)) {
@@ -638,6 +653,8 @@ impl Level {
         let mut l = c.level;
         l.floor = Some(Floor {
             place,
+            keep: Place::Hub,
+            trick: None,
             tall: place == Place::Rooms,
             stamp: 0,
             edges: edges.into(),

@@ -919,6 +919,7 @@ impl World {
         for (i, input) in inputs.into_iter().enumerate() {
             self.step_player(i, input);
         }
+        self.step_shop();
         self.step_floor();
         self.step_crates();
         self.step_balls();
@@ -1422,7 +1423,7 @@ impl World {
                 return;
             }
             // 화면 안내와 같은 차례로 하나만 한다.
-            let talked = !bought && grounded && self.chat(pos);
+            let talked = !bought && grounded && (self.answer(pos) || self.uncork(pos) || self.chat(pos));
             let door = !bought && !talked && grounded && self.knock_passage(pos);
             let ahead = self.ball_near(pos, facing).is_some_and(|b| !b.1);
             let kicked = !bought && !talked && !door && grounded && self.kick_ball(pos, facing);
@@ -1550,9 +1551,12 @@ impl World {
     /// 앞에 있는 물건을 샀으면 `true`.
     fn buy(&mut self, i: usize, pos: Vec3) -> bool {
         let good = self.level.floor.as_ref().and_then(|f| f.offer(pos, &self.party));
-        let Some((ware, price)) = good.map(|g| (g.ware, g.price)) else { return false };
+        let Some((ware, list, price)) = good.zip(self.level.floor.as_ref()).map(|(g, f)| (g.ware, g.price, f.price(g, &self.party))) else { return false };
         if !self.party.buy(ware, price) {
             return false;
+        }
+        if price < list {
+            self.party.deals.iter_mut().for_each(|d| d.1 |= Some(d.0) == self.level.floor.as_ref().map(|f| f.keep));
         }
         match ware {
             Ware::Weapon(weapon) => self.heroes[i].weapon = weapon,
@@ -1647,7 +1651,7 @@ impl World {
         let on = |group| switches.iter().filter(|s| s.group == group).all(|s| s.on_until >= self.tick);
         floor.drops.iter_mut().for_each(|d| d.on = d.when.is_none_or(|(g, lit)| on(g) == lit));
         floor.blades.iter_mut().filter_map(|b| b.lamp.as_mut()).for_each(|l| l.lit = on(l.from) && !on(l.until));
-        let place = floor.place;
+        let (place, keep) = (floor.place, floor.keep);
         let (mut earth, mut lit, mut coins) = (false, None, None);
         for (p, hero) in self.players.iter_mut().zip(&mut self.heroes) {
             let Some(p) = p.as_mut().filter(|p| p.active()) else { continue };
@@ -1692,9 +1696,9 @@ impl World {
         if joined {
             self.tell(Scene::Key);
         }
-        // 안뜰에서 모리와 인사한 뒤에는 처음 만난 척하지 않는다.
-        if place == Place::Shop && !self.party.cleared.contains(&Place::Garden) {
-            self.tell(Scene::Shop);
+        // 방을 한 번 둘러본 다음에 말을 건다.
+        if place == Place::Shop && self.reveal.is_none() {
+            self.tell(Scene::Meet(keep));
         }
     }
 

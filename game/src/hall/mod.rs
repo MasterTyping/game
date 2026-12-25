@@ -195,9 +195,10 @@ pub fn candle(place: Place) -> u32 {
 }
 
 /// 층의 방마다의 모양. 순서는 층의 `SPANS`와 같다.
-fn halls(place: Place) -> &'static [Hall] {
-    match place {
+fn halls(floor: &Floor) -> &'static [Hall] {
+    match floor.place {
         Place::Hub => &hub::HUB,
+        Place::Shop if floor.keep == Place::Garden => &hub::WELL,
         Place::Shop => &hub::SHOP,
         Place::Garden => &garden::HALLS,
         Place::Rooms => &garden::ROOMS,
@@ -210,7 +211,7 @@ fn halls(place: Place) -> &'static [Hall] {
 
 pub fn of(level: &Level, room: Option<usize>) -> Option<&'static Hall> {
     let (floor, room) = level.floor.as_ref().zip(room)?;
-    halls(floor.place).get(room)
+    halls(floor).get(room)
 }
 
 /// 방을 두른 울타리의 안쪽 면. 바닥이 울타리까지 닿지 않는 방에서는 `Level::deep`보다 넓다.
@@ -782,11 +783,11 @@ mod tests {
 
     /// 층의 모든 방을 `see`에 차례로 보여 준다.
     fn rooms(mut see: impl FnMut(&Level, &Floor, usize, &Hall)) {
-        for place in [Place::Hub, Place::Shop, Place::Garden, Place::Rooms, Place::Clock, Place::Crystal, Place::Heart, Place::Throne] {
-            let level = Level::of(place);
+        let floors = [Place::Hub, Place::Shop, Place::Garden, Place::Rooms, Place::Clock, Place::Crystal, Place::Heart, Place::Throne].map(Level::of);
+        for level in floors.into_iter().chain([Level::shop(Place::Garden)]) {
             let floor = level.floor.as_ref().unwrap();
-            assert_eq!(halls(place).len(), floor.visited.len(), "{place:?}의 방마다 모양이 있어야 한다");
-            for (room, hall) in halls(place).iter().enumerate() {
+            assert_eq!(halls(floor).len(), floor.visited.len(), "{:?}의 방마다 모양이 있어야 한다", floor.place);
+            for (room, hall) in halls(floor).iter().enumerate() {
                 see(&level, floor, room, hall);
             }
         }
@@ -935,8 +936,9 @@ mod tests {
     fn the_round_hall_stays_when_the_stage_moves() {
         for place in [Place::Throne, Place::Heart] {
             let mut level = Level::of(place);
-            let room = halls(place).len() - 1;
-            let see = |level: &Level| (parts(&made(level, room, &halls(place)[room]), HallSheet), mood(level, Some(room)));
+            let halls = halls(level.floor.as_ref().unwrap());
+            let room = halls.len() - 1;
+            let see = |level: &Level| (parts(&made(level, room, &halls[room]), HallSheet), mood(level, Some(room)));
             let was = see(&level);
             let floor = level.floor.as_mut().unwrap();
             let last = floor.stage.fields.last().unwrap().mid;

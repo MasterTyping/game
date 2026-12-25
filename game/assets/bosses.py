@@ -199,13 +199,17 @@ def bloom(k):
     k.add(ball(k.p, (0, 0, 0), (0.42, 0.42, 0.26)), 0x8A8A8A, 0.05)
 
 
-def mole(k):
-    """상점 주인 모리. 굽은 등에 해진 망토를 두르고 등불 지팡이를 짚은 늙은 두더지다. 바닥은 -1.22다."""
+def mole(k, kin=None):
+    """상점 주인 모리. 굽은 등에 해진 망토를 두르고 등불 지팡이를 짚은 늙은 두더지다. 바닥은 -1.22다.
+
+    kin을 주면 몸만 같은 다른 형제다. 모리의 안경, 수염, 모자, 등불을 빼고 kin(k, 몸)이 제 것을 입힌다. 모습은 peddlers.py에 있다."""
     p = k.p
     x, y, z = p.T
     a = np.arctan2(z, x)
     coat, wool = k.mix(0x141714, 0x31352A, 0.22), k.mix(0x100E10, 0x2C262A, 0.16)
     pelt, grey = k.mix(0x120D0B, 0x3E3028, 0.09), k.mix(0x57504A, 0xA79C8C, 0.05)
+    if kin:
+        coat, pelt, grey = (k.mix(*tones) for tones in kin.tones)
     bone, iron = k.mix(0x6E5E44, 0xC9B78E, 0.12), k.mix(0x15161A, 0x43444A, 0.08)
     weave = 0.003 * np.sin(x * 210) * np.sin(y * 210) + 0.006 * noise(p, 0.045)
     # 결을 따라 아래로 길게 늘인 잔털
@@ -236,13 +240,14 @@ def mole(k):
     k.add(np.maximum(hump - 0.02 + folds, torn(-0.20, 0.11, 0.3)) + weave, wool, 0.02)
     k.add(np.maximum(hump - 0.055 + folds * 0.7, torn(0.10, 0.09, 2.1)) + weave, coat, 0.015)
     # 어깨에 앉은 이끼와 버섯
-    moss = smooth(0.0, 0.35, noise(p, 0.16) + 0.5 * noise(p, 0.05)) * smooth(0.12, 0.45, y) * smooth(-0.15, 0.1, z)
-    k.d -= 0.014 * moss * (hump < 0.12)
-    k.paint(0.8 * moss * (hump < 0.12), k.mix(0x1C2814, 0x485430, 0.05))
-    for mx, mz, tall in ((0.40, 0.28, 0.13), (0.49, 0.20, 0.09), (0.31, 0.38, 0.08)):
-        base = 0.62 - 0.55 * (mx - 0.2)
-        k.add(tube(p, [(mx, base - 0.12, mz), (mx * 1.04, base + tall, mz)], [0.022, 0.014]), 0x9A9078, 0.02)
-        k.add(np.maximum(ball(p, (mx * 1.04, base + tall, mz), (tall, tall * 0.8, tall)), base + tall - 0.01 - y), k.mix(0x4A3A44, 0x8A7480, 0.04), 0.006)
+    if not kin:
+        moss = smooth(0.0, 0.35, noise(p, 0.16) + 0.5 * noise(p, 0.05)) * smooth(0.12, 0.45, y) * smooth(-0.15, 0.1, z)
+        k.d -= 0.014 * moss * (hump < 0.12)
+        k.paint(0.8 * moss * (hump < 0.12), k.mix(0x1C2814, 0x485430, 0.05))
+        for mx, mz, tall in ((0.40, 0.28, 0.13), (0.49, 0.20, 0.09), (0.31, 0.38, 0.08)):
+            base = 0.62 - 0.55 * (mx - 0.2)
+            k.add(tube(p, [(mx, base - 0.12, mz), (mx * 1.04, base + tall, mz)], [0.022, 0.014]), 0x9A9078, 0.02)
+            k.add(np.maximum(ball(p, (mx * 1.04, base + tall, mz), (tall, tall * 0.8, tall)), base + tall - 0.01 - y), k.mix(0x4A3A44, 0x8A7480, 0.04), 0.006)
 
     # 앞으로 내민 머리. 주둥이가 길고 끝이 처진다.
     skull = ball(p, (0, 0.50, -0.30), (0.74, 0.64, 0.74))
@@ -262,36 +267,39 @@ def mole(k):
     # 움푹한 눈구멍 속에서 타는 작은 눈, 그을린 안경
     for s in (-1, 1):
         k.cut(ball(p, (s * 0.165, 0.555, -0.665), (0.20, 0.17, 0.16)), 0x080506)
-        k.add(ball(p, (s * 0.165, 0.553, -0.60), (0.082, 0.082, 0.07)), 0xFF9A2A, 0.004)
-        k.add(ring(p, (s * 0.168, 0.55, -0.705), (s * 0.22, 0, 1), 0.112, 0.014), k.mix(0x3A2A14, 0x9A7434, 0.04), 0.004)
-        k.add(tube(p, [(s * 0.28, 0.56, -0.68), (s * 0.375, 0.575, -0.36)], [0.012, 0.012]), 0x5A4320, 0.004)
-        # 눈을 덮는 센 눈썹
-        for i in range(5):
-            bx = s * (0.07 + 0.05 * i)
-            k.add(tube(p, [(bx, 0.655 - 0.006 * i * i, -0.60 + 0.012 * i), (bx + s * 0.05, 0.665 - 0.012 * i * i, -0.70 + 0.02 * i), (bx + s * 0.09, 0.60 - 0.016 * i * i, -0.73 + 0.03 * i)], [0.035, 0.026, 0.005]), grey, 0.015)
+        k.add(ball(p, (s * 0.165, 0.553, -0.60), (0.082, 0.082, 0.07)), kin.eyes if kin else 0xFF9A2A, 0.004)
+        if not kin:
+            k.add(ring(p, (s * 0.168, 0.55, -0.705), (s * 0.22, 0, 1), 0.112, 0.014), k.mix(0x3A2A14, 0x9A7434, 0.04), 0.004)
+            k.add(tube(p, [(s * 0.28, 0.56, -0.68), (s * 0.375, 0.575, -0.36)], [0.012, 0.012]), 0x5A4320, 0.004)
+            # 눈을 덮는 센 눈썹
+            for i in range(5):
+                bx = s * (0.07 + 0.05 * i)
+                k.add(tube(p, [(bx, 0.655 - 0.006 * i * i, -0.60 + 0.012 * i), (bx + s * 0.05, 0.665 - 0.012 * i * i, -0.70 + 0.02 * i), (bx + s * 0.09, 0.60 - 0.016 * i * i, -0.73 + 0.03 * i)], [0.035, 0.026, 0.005]), grey, 0.015)
         # 볼에서 늘어진 구레나룻
         for i in range(5):
             r = 0.31 - 0.035 * i
             k.add(tube(p, [(s * r, 0.36, -0.40 - 0.07 * i), (s * (r + 0.03), 0.16, -0.46 - 0.075 * i), (s * (r - 0.03), -0.04 - 0.03 * i, -0.50 - 0.05 * i)], [0.075, 0.05, 0.006]) + hair * 0.7, grey if i > 1 else pelt, 0.03)
-    k.add(tube(p, [(-0.05, 0.565, -0.71), (0, 0.585, -0.725), (0.05, 0.565, -0.71)], [0.012] * 3), 0x5A4320, 0.004)
-    # 가슴까지 내려온 수염
-    for i in range(9):
-        t = (i - 4) / 4
-        k.add(tube(p, [(t * 0.12, 0.20, -0.66 - 0.10 * (1 - t * t)), (t * 0.19 + 0.02 * math.sin(i * 2.1), -0.04, -0.68 - 0.06 * (1 - t * t)), (t * 0.13 + 0.03 * math.sin(i * 1.7), -0.32 + 0.12 * abs(t) - 0.03 * (i % 2), -0.62)], [0.07, 0.055, 0.006]) + hair * 0.8, grey, 0.025)
+    if not kin:
+        k.add(tube(p, [(-0.05, 0.565, -0.71), (0, 0.585, -0.725), (0.05, 0.565, -0.71)], [0.012] * 3), 0x5A4320, 0.004)
+        # 가슴까지 내려온 수염
+        for i in range(9):
+            t = (i - 4) / 4
+            k.add(tube(p, [(t * 0.12, 0.20, -0.66 - 0.10 * (1 - t * t)), (t * 0.19 + 0.02 * math.sin(i * 2.1), -0.04, -0.68 - 0.06 * (1 - t * t)), (t * 0.13 + 0.03 * math.sin(i * 1.7), -0.32 + 0.12 * abs(t) - 0.03 * (i % 2), -0.62)], [0.07, 0.055, 0.006]) + hair * 0.8, grey, 0.025)
 
     # 지팡이와 등불. 불빛은 게임이 `MORI_LAMP`에 그린다.
     wood = k.mix(0x1A110B, 0x4C3726, 0.05)
     twist = 0.012 * np.sin(y * 26 + a * 2)
     k.add(tube(p, [(0.80, -1.21, -0.56), (0.76, -0.60, -0.60), (0.79, 0.0, -0.58), (0.74, 0.60, -0.56), (0.80, 1.02, -0.54), (0.93, 1.16, -0.54), (1.06, 1.08, -0.54), (1.07, 0.96, -0.54)], [0.045, 0.04, 0.046, 0.042, 0.05, 0.045, 0.032, 0.016]) + twist, wood)
     k.add(tube(p, [(0.77, 0.80, -0.55), (0.66, 0.98, -0.52), (0.68, 1.10, -0.50)], [0.034, 0.024, 0.006]) + twist * 0.5, wood, 0.04)
-    k.add(ring(p, (1.07, 0.90, -0.54), (1, 0, 0), 0.045, 0.010), iron, 0.004)
-    lamp = p - v(1.07, 0.60, -0.54)
-    r = np.hypot(lamp[:, 0], lamp[:, 2])
-    k.add(np.maximum(r - 0.145 + 0.9 * np.maximum(lamp[:, 1] - 0.16, 0), np.maximum(0.15 - lamp[:, 1], lamp[:, 1] - 0.27)) * 0.7, iron, 0.006)
-    k.add(np.maximum(r - 0.135, np.abs(lamp[:, 1] + 0.17) - 0.03), iron, 0.006)
-    for i in range(6):
-        t = math.tau * i / 6
-        k.add(tube(lamp, [(0.12 * math.cos(t), -0.16, 0.12 * math.sin(t)), (0.135 * math.cos(t), 0, 0.135 * math.sin(t)), (0.12 * math.cos(t), 0.17, 0.12 * math.sin(t))], [0.011] * 3), iron, 0.004)
+    if not kin:
+        k.add(ring(p, (1.07, 0.90, -0.54), (1, 0, 0), 0.045, 0.010), iron, 0.004)
+        lamp = p - v(1.07, 0.60, -0.54)
+        r = np.hypot(lamp[:, 0], lamp[:, 2])
+        k.add(np.maximum(r - 0.145 + 0.9 * np.maximum(lamp[:, 1] - 0.16, 0), np.maximum(0.15 - lamp[:, 1], lamp[:, 1] - 0.27)) * 0.7, iron, 0.006)
+        k.add(np.maximum(r - 0.135, np.abs(lamp[:, 1] + 0.17) - 0.03), iron, 0.006)
+        for i in range(6):
+            t = math.tau * i / 6
+            k.add(tube(lamp, [(0.12 * math.cos(t), -0.16, 0.12 * math.sin(t)), (0.135 * math.cos(t), 0, 0.135 * math.sin(t)), (0.12 * math.cos(t), 0.17, 0.12 * math.sin(t))], [0.011] * 3), iron, 0.004)
 
     # 소매와 흙을 파던 손. 한 손은 지팡이를 쥐고 한 손은 허리띠를 짚는다.
     for path, palm, out, down in (
@@ -312,6 +320,8 @@ def mole(k):
         for i in (-1, 0, 1):
             k.add(tube(p, [(s * 0.26 + i * 0.095, -1.13, -0.82), (s * 0.26 + i * 0.105, -1.12, -0.93), (s * 0.26 + i * 0.11, -1.195, -1.02)], [0.036, 0.028, 0.005]), bone, 0.01)
 
+    if kin:
+        return kin(k, hump)
     # 공주가 봄마다 챙을 기워 주던 모자. 올해는 뜯긴 채다.
     lean = math.radians(-7)
     q = p - v(0, 0.83, -0.20)
@@ -337,11 +347,11 @@ def mole(k):
         k.add(ball(hat, (fx, fy, fz), (0.095, 0.085, 0.085)) + 0.012 * np.sin(np.arctan2(hat[:, 1] - fy, hat[:, 0] - fx) * 5), k.mix(0x241618, 0x5A443C, 0.02), 0.01)
 
 
-def fur(thing):
-    """모리의 얼굴과 수염과 손등에 털을 심는다. 머리의 앞쪽에서 살과 털인 곳만 고른다."""
+def fur(thing, chin=True, young=0x2A1F19, aged=0x8F867A):
+    """모리의 얼굴과 수염과 손등에 털을 심는다. 머리의 앞쪽에서 살과 털인 곳만 고른다. chin을 끄면 수염이 없다."""
     (p, out, _), luck = skin_of(thing), np.random.default_rng(7)
     x, y, z = p.T
-    beard = (y < 0.30) & (y > -0.30) & (z < -0.50) & (np.abs(x) < 0.36 - 0.35 * np.maximum(0.05 - y, 0))
+    beard = chin & (y < 0.30) & (y > -0.30) & (z < -0.50) & (np.abs(x) < 0.36 - 0.35 * np.maximum(0.05 - y, 0))
     muzzle = (y >= 0.16) & (y < 0.47) & (z < -0.52) & (z > -0.97) & (np.abs(x) < 0.36)
     cheek = (y > 0.10) & (y < 0.62) & (z < -0.18) & (z > -0.60) & (np.abs(x) > 0.27) & (np.abs(x) < 0.42)
     # 안경과 눈, 앞치마는 비운다.
@@ -355,7 +365,7 @@ def fur(thing):
     flow = np.stack([np.sign(x[spots]) * 0.25, np.full(len(spots), -0.75), np.where(muzzle[spots], 0.75, 0.05)], 1)
     ways = out[spots] * 0.55 + flow + luck.normal(0, 0.16, (len(spots), 3))
     old = np.clip(smooth(-0.35, -0.6, z[spots]) + luck.normal(0, 0.2, len(spots)), 0, 1)[:, None]
-    colors = (rgb(0x2A1F19) * (1 - old) + rgb(0x8F867A) * old) * luck.uniform(0.55, 1.35, (len(spots), 1))
+    colors = (rgb(young) * (1 - old) + rgb(aged) * old) * luck.uniform(0.55, 1.35, (len(spots), 1))
     strands(thing, root, ways, long, 0.0065 * luck.uniform(0.7, 1.3, len(spots)), colors)
 
 
@@ -377,10 +387,11 @@ PARTS = [
 ]
 
 
-out, *view = sys.argv[sys.argv.index("--") + 1:]
-for name, shape, *box in PARTS:
-    sculpt(name, shape, *box, fluffy=shape is bush)
-fur(made[-1])
-export(out)
-if view:
-    picture(view[0], {o.name: ((i % 7 - 3) * 3.2, 5 - i // 7 * 3.4) for i, o in enumerate(made)})
+if __name__ == "__main__":
+    out, *view = sys.argv[sys.argv.index("--") + 1:]
+    for name, shape, *box in PARTS:
+        sculpt(name, shape, *box, fluffy=shape is bush)
+    fur(made[-1])
+    export(out)
+    if view:
+        picture(view[0], {o.name: ((i % 7 - 3) * 3.2, 5 - i // 7 * 3.4) for i, o in enumerate(made)})

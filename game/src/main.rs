@@ -30,6 +30,7 @@ mod rooms;
 mod save;
 mod settings;
 mod shapes;
+mod shops;
 mod sound;
 mod spells;
 mod thief;
@@ -1192,6 +1193,7 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
             Speaker::Shadow | Speaker::Boss(Place::Heart) => 3,
             Speaker::Princess | Speaker::Boss(Place::Throne) => 5,
             Speaker::Boss(_) => 4,
+            Speaker::Peddler(_) => 6,
         }));
     }
     if now.menu != before.menu {
@@ -1232,6 +1234,7 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
         Event::Cast(spell) => Effect::Cast(spell),
         Event::Fizzle => Effect::Fizzle,
         Event::Blast => Effect::Blast,
+        Event::Uncork => Effect::Cast(sim::spell::Spell::Whirl),
     }));
     // 멀리서 구르는 공은 들리지 않는다.
     let near = |at: Vec3| world.players.iter().flatten().any(|p| p.pos.distance(at) < 25.0);
@@ -1268,15 +1271,15 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
     heard
 }
 
-/// 성 1층에서 시작한다. `--course`를 붙이면 앞서 만든 시험 코스를, `--place=Clock`처럼 붙이면 그 층을, `--rooms`를 붙이면 정원의 새 방만 따로 연다.
+/// 성 1층에서 시작한다. `--course`를 붙이면 앞서 만든 시험 코스를, `--place=Clock`처럼 붙이면 그 층을, `--place=Shop --keep=Garden`처럼 붙이면 그 층의 가게를, `--rooms`를 붙이면 정원의 새 방만 따로 연다.
 fn level() -> Level {
     let rooms = std::env::args().any(|a| a == "--rooms");
-    let place = if rooms { Place::Rooms } else { asked().unwrap_or(Place::Garden) };
-    if std::env::args().any(|a| a == "--course") { Level::greybox() } else { Level::of(place) }
+    let place = if rooms { Place::Rooms } else { asked("--place=").unwrap_or(Place::Garden) };
+    if std::env::args().any(|a| a == "--course") { Level::greybox() } else if place == Place::Shop { Level::shop(asked("--keep=").unwrap_or(Place::Hub)) } else { Level::of(place) }
 }
 
-fn asked() -> Option<Place> {
-    let name = std::env::args().find_map(|a| a.strip_prefix("--place=").map(str::to_owned))?;
+fn asked(option: &str) -> Option<Place> {
+    let name = std::env::args().find_map(|a| a.strip_prefix(option).map(str::to_owned))?;
     PLACES.into_iter().chain([Place::Rooms, Place::Shop]).find(|p| format!("{p:?}") == name)
 }
 
@@ -1322,7 +1325,7 @@ fn main() {
     {
         eprintln!("{room}번 방에는 이정표가 없어 층의 처음부터 시작합니다");
     }
-    let slot = if wand.is_some() || boss.is_some() || room.is_some() || demo || asked().is_some() || world.place() == Place::Rooms || world.level.floor.is_none() { None } else { save::Slot::open(&mut world) };
+    let slot = if wand.is_some() || boss.is_some() || room.is_some() || demo || asked("--place=").is_some() || world.place() == Place::Rooms || world.level.floor.is_none() { None } else { save::Slot::open(&mut world) };
     // 확인용. `--menu=1`: 시작 화면의 설정, `--menu=2`: 그래픽을, `--menu=3`: 컨트롤러 화면을 연 채로 시작한다.
     let page = match std::env::args().find_map(|a| a.strip_prefix("--menu=").map(str::to_owned)).as_deref() {
         Some("1") => Page::Common,

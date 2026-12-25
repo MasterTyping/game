@@ -468,6 +468,13 @@ pub enum Shape {
     Bookcase,
     /// `HallLunette`를 뺀 8 x 4.5의 네모. 원점과 앞이 `HallLunette`와 같고, 이것도 앞에서만 보인다.
     HallSpandrel,
+    /// 바람 장수 달래와, 그 가게의 봉인을 뗀 단지와 봉인과 마른 우물. 발밑은 `Dallae`만 -1.22고 나머지는 0이다.
+    Dallae,
+    WindJar,
+    JarCap,
+    WellHead,
+    /// 우물을 두른 바닥의 네 쪽 가운데 하나.
+    WellPaving,
 }
 
 /// 앞에서만 보이는 벽과 천장. `ROOF`는 그 가운데 천장이다.
@@ -880,6 +887,7 @@ const ARTS: [(Shape, &str); 8] = [
     (Shape::Crack, "Crack"),
 ];
 
+const PEDDLERS: [(Shape, &str); 5] = [(Shape::Dallae, "Dallae"), (Shape::WindJar, "WindJar"), (Shape::JarCap, "JarCap"), (Shape::WellHead, "WellHead"), (Shape::WellPaving, "WellPaving")];
 const HALL: [(Shape, &str); 22] = [
     (Shape::HallSheet, "HallSheet"),
     (Shape::HallLunette, "HallLunette"),
@@ -982,6 +990,7 @@ pub fn build() -> Meshes {
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/hedge.glb"), &[(Shape::HedgeThin, "HedgeThin")]));
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/devices.glb"), &ARTS));
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/dressing/hall.glb"), &HALL));
+    ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/peddlers.glb"), &PEDDLERS));
     textures.extend(film(include_bytes!("../assets/fire.jpg")));
     textures.extend(film(include_bytes!("../assets/dust.jpg")));
     Meshes { vertices, ranges, textures }
@@ -1144,9 +1153,9 @@ mod tests {
     #[test]
     fn shapes_fit_the_unit_box_and_face_outward() {
         let Meshes { vertices, ranges, textures } = build();
-        assert_eq!(ranges.len(), Shape::HallSpandrel as usize + 1);
+        assert_eq!(ranges.len(), Shape::WellPaving as usize + 1);
         assert!(vertices.iter().all(|v| (v.layer as usize) < textures.len()));
-        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).chain(GOTHIC).chain(FITTINGS).chain(DEVICES).chain(COURTYARD).chain(CLOCKWORK).chain(CONSERVATORY).chain(RUINS).chain(LATER).chain(TURF).chain(OUTSIDE).chain([(Shape::HedgeThin, "HedgeThin")]).chain(ARTS).chain(HALL).enumerate() {
+        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).chain(GOTHIC).chain(FITTINGS).chain(DEVICES).chain(COURTYARD).chain(CLOCKWORK).chain(CONSERVATORY).chain(RUINS).chain(LATER).chain(TURF).chain(OUTSIDE).chain([(Shape::HedgeThin, "HedgeThin")]).chain(ARTS).chain(HALL).chain(PEDDLERS).enumerate() {
             assert_eq!(shape as usize, ALL.len() + i);
             let part = &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize];
             assert!(!part.is_empty() && part.len() % 3 == 0);

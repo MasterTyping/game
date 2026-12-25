@@ -457,7 +457,7 @@ impl World {
                     return Some(Body { foot, tall, front: b.facing });
                 }
                 let tall = match who {
-                    Speaker::Keeper => 2.6,
+                    Speaker::Keeper | Speaker::Peddler(_) => 2.6,
                     Speaker::Princess => 2.4,
                     _ => 3.0,
                 };

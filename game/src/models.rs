@@ -12,7 +12,7 @@ use sim::level::{Ball as Orb, Block, Bramble, Enemy, Hook, Lesson, Level, Look, 
 use sim::{DT, FLIP_TICKS, Player, RADIUS, STOMP_HIT, STOMP_TICKS, World};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::{Device, clock, crystal, devices, dressing, forms, fx, garden, golem, hall, heart, rooms, spells, throne};
+use crate::{Device, clock, crystal, devices, dressing, forms, fx, garden, golem, hall, heart, rooms, shops, spells, throne};
 use crate::fx::{Bulk, Style};
 use crate::anim::{Animator, Cast, FILM, FILM_RISE, RING};
 use crate::critters::Critters;
@@ -223,7 +223,7 @@ pub fn scenery(level: &Level, room: Option<usize>) -> Vec<Instance> {
         let length = b.half.z * 2.0;
         // 달리는 길을 가리지 않게 가장자리에만 심는다.
         rig.material = GRASS;
-        let green = level.floor.as_ref().is_none_or(|f| theme(f.place).green);
+        let green = level.floor.as_ref().is_none_or(|f| theme(f.place).green && f.keep == Place::Hub);
         for i in 0..if green { (length / 2.5) as u32 } else { 0 } {
             for side in [-1.0, 1.0] {
                 let at = [side * (b.half.x - 0.3 - next() * 0.3), b.half.y, -b.half.z + 1.0 + i as f32 * 2.5 + next()];
@@ -265,6 +265,7 @@ pub fn scenery(level: &Level, room: Option<usize>) -> Vec<Instance> {
             Place::Heart => heart::decor(&mut out, level),
             Place::Throne => throne::decor(&mut out, level),
             Place::Rooms => rooms::decor(&mut out, level),
+            Place::Shop if floor.keep == Place::Garden => shops::well(&mut out),
             Place::Shop => garden::shop(&mut out),
         }
     } else {
@@ -1282,25 +1283,31 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
             _ => prop(out, Boots, good.pos, turn, 1.0),
         }
         // 살 수 있으면 초록, 모자라면 빨강
-        let color = if world.party.purse >= good.price { 0x2f9e44 } else { 0xe8433f };
+        let price = floor.price(good, &world.party);
+        let color = if world.party.purse >= price { 0x2f9e44 } else { 0xe8433f };
         // 말뚝을 가판대의 뒤쪽에 꽂는다.
         let at = good.pos + Vec3::new(0.0, 2.45, -0.7);
         lucent(out, PriceTag, at, Quat::IDENTITY, Vec3::splat(1.4));
-        text(out, &good.price.to_string(), at + Vec3::new(0.4, 0.0, 0.05), Vec3::X, 0.7, color);
+        text(out, &price.to_string(), at + Vec3::new(0.4, 0.0, 0.05), Vec3::X, 0.7, color);
         coin(out, at + Vec3::new(-0.6, 0.0, 0.3), 0.6);
     }
-    // 두더지 모리
-    for folk in floor.folks.iter().filter(|f| f.who == Speaker::Keeper) {
+    // 가게를 보는 두더지들. 몸은 같고 옷과 짐이 다르다.
+    for folk in floor.folks.iter().filter(|f| matches!(f.who, Speaker::Keeper | Speaker::Peddler(_))) {
+        let mori = folk.who == Speaker::Keeper;
         // 늙은 숨을 쉬느라 천천히 부푼다. 발은 바닥에 붙어 있다.
         // 이야기하는 동안은 두 사람 쪽으로 돌아선다.
         let near: Vec<Vec3> = world.players.iter().flatten().map(|p| p.pos - folk.pos).collect();
-        let yaw = if world.talk.is_some() && !near.is_empty() { near.iter().sum::<Vec3>() } else { Vec3::new(0.35, 0.0, 1.0) };
+        let yaw = if world.talk.is_some() && !near.is_empty() { near.iter().sum::<Vec3>() } else if mori { Vec3::new(0.35, 0.0, 1.0) } else { shops::DALLAE_FRONT };
         let (turn, tall) = (Quat::from_rotation_y((-yaw.x).atan2(-yaw.z)), 1.3 * (1.0 + (time * 1.3).sin() * 0.006));
         let at = folk.pos + Vec3::Y * 1.22 * tall;
-        prop(out, Mole, at, turn, tall);
-        // 안경 속에서 타는 눈
+        prop(out, if mori { Mole } else { Dallae }, at, turn, tall);
+        // 안경이나 두건 속에서 타는 눈
         for side in [-0.165, 0.165] {
-            out.push(instance(Ball, at + turn * Vec3::new(side, 0.553, -0.625) * tall, Quat::IDENTITY, Vec3::splat(0.05), hex(0xffa040).extend(1.0), GLOW));
+            out.push(instance(Ball, at + turn * Vec3::new(side, 0.553, -0.625) * tall, Quat::IDENTITY, Vec3::splat(0.05), hex(if mori { 0xffa040 } else { 0xa8e070 }).extend(1.0), GLOW));
+        }
+        if !mori {
+            shops::pinwheel(out, floor, at + turn * Vec3::new(1.07, 0.94, -0.76) * tall, turn, tall, time);
+            continue;
         }
         // 지팡이에 건 등불. 자리는 `bosses.py`의 등과 같다.
         let lamp = at + turn * Vec3::new(1.07, 0.58, -0.54) * tall;
@@ -1310,10 +1317,12 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
     }
     if floor.place == Place::Shop {
         // 가진 동전
-        let mine = Vec3::new(12.15, 4.9, -6.2);
-        prop(out, Banner, mine, Quat::IDENTITY, 1.2);
-        coin(out, mine + Vec3::new(-1.3, 0.0, 0.5), 0.8);
-        text(out, &world.party.purse.to_string(), mine + Vec3::new(0.5, 0.0, 0.05), Vec3::X, 0.8, WHITE);
+        let (mine, turn, size) = if floor.keep == Place::Garden { shops::PURSE } else { (Vec3::new(12.15, 4.9, -6.2), 0.0, 1.2) };
+        let turn = Quat::from_rotation_y(turn);
+        prop(out, Banner, mine, turn, size);
+        let size = size / 1.2;
+        coin(out, mine + turn * Vec3::new(-1.3, 0.0, 0.5) * size, 0.8 * size);
+        text(out, &world.party.purse.to_string(), mine + turn * Vec3::new(0.5, 0.0, 0.05) * size, turn * Vec3::X, 0.8 * size, WHITE);
     }
 
     for (i, &at) in floor.camps.iter().enumerate() {
@@ -1349,6 +1358,7 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
             heart::drum::scene(out, world, time);
         }
         Place::Throne => throne::spire::scene(out, world, time),
+        Place::Shop if floor.keep == Place::Garden => shops::scene(out, floor, time),
         _ => {}
     }
     for wind in &floor.winds {
@@ -1532,6 +1542,8 @@ pub(crate) fn blocks(out: &mut Vec<Instance>, world: &World) {
         let from = out.len();
         let mut rig = Rig::new(out, b.center, b.rot);
         match b.look {
+            // 달래의 가게는 우물이 뚫린 바닥을 `shops`가 따로 그린다.
+            Look::Floor if world.level.floor.as_ref().is_some_and(|f| f.keep == Place::Garden) => {}
             Look::Floor | Look::Slope => {
                 let grass = if b.look == Look::Floor { 0x8ccf55 } else { 0xb5d154 };
                 let (material, grass) = theme.map_or((TERRAIN, grass), |t| t.floor);

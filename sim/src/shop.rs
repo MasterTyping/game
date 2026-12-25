@@ -1,13 +1,15 @@
 //! 숨은 상점과, 문으로 장면을 바꾸는 연출. 상점은 바깥 층과 따로 있는 방이고, 그동안 바깥은 멈춘 채 남아 있다.
 
-use glam::Vec3;
+use glam::{Quat, Vec3};
 
 use crate::camera::View;
-use crate::castle::{Door, Floor, Good, HEDGE, Place};
+use crate::castle::{Door, Floor, Good, HEDGE, Place, Wind};
 use crate::cinema::{GRACE, pressed};
-use crate::level::Level;
-use crate::rpg::Ware;
-use crate::{Camera, DT, Input, Player, RADIUS, Special, State, World, chat};
+use crate::chat::{CHAT_REACH, Folk};
+use crate::level::{Block, Level, Look};
+use crate::rpg::{Event, Ware};
+use crate::story::{Scene, Speaker};
+use crate::{Camera, DT, Input, Player, RADIUS, Special, State, World};
 
 /// 어두워지기 시작하고, 다 어두워지고, 장면이 바뀌고, 어둠 속의 문이 열리기 시작하고, 그 문을 다 지나고, 화면이 자리를 잡아 놓아주는 틱.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -35,20 +37,137 @@ const ASIDE: f32 = 0.55;
 const EMERGE: f32 = 1.3;
 /// 바깥으로 돌아온 뒤 다치지 않는 틱.
 const SAFE: u32 = 90;
-const EXIT: Vec3 = Vec3::new(2.6, 0.0, -5.4);
 
-/// 상점 안. 화면 하나에 다 들어온다.
-pub(crate) fn level(wares: &[(Ware, u32)]) -> Level {
+/// 가게 하나. 누구의 가게인지에 따라 방과 주인과 놀이가 다르다.
+pub struct Shop {
+    /// 이 가게의 문이 있는 층. 표에 없는 층은 첫 줄의 가게로 들어간다.
+    keep: Place,
+    pub name: &'static str,
+    who: Speaker,
+    /// 주인이 선 자리와 나가는 문.
+    stand: Vec3,
+    exit: Vec3,
+    /// 방 전체가 담기는 화면과, 처음 들어섰을 때 거기까지 오는 화면.
+    view: View,
+    entry: Option<View>,
+    goods: [Vec3; 4],
+    /// 놀이로 이 값까지의 물건 하나를 거저 얻는다.
+    pub gift: Option<u32>,
+    trick: Option<Trick>,
+    build: fn(&mut Level),
+}
+
+const fn v(x: f32, y: f32, z: f32) -> Vec3 {
+    Vec3::new(x, y, z)
+}
+
+/// 달래의 우물 한가운데.
+pub const WELL: Vec3 = v(10.0, 0.0, 0.0);
+/// 우물방의 가운데에서 여덟 벽까지의 거리와, 벽 하나의 반.
+pub const WELL_WIDE: f32 = 6.5;
+const SIDE: f32 = 2.7;
+/// 우물 속을 곧게 내려다보던 눈이 남쪽 벽 너머로 물러나 앉는다. 남동쪽과 남서쪽 벽의 안쪽에 있어야 그 벽이 보인다.
+const WELL_EYE: [Vec3; 2] = [v(10.0, 8.6, 1.4), v(10.0, 7.5, 7.9)];
+const WELL_LOOK: [Vec3; 2] = [v(10.0, -6.0, 0.0), v(10.0, 0.6, -1.7)];
+
+static SHOPS: [Shop; 2] = [
+    Shop {
+        keep: Place::Hub,
+        name: "모리의 상점",
+        who: Speaker::Keeper,
+        stand: v(6.0, 0.0, -1.6),
+        exit: v(2.6, 0.0, -5.4),
+        view: View::fixed(v(10.0, 6.4, 12.6), v(10.0, 2.9, -4.0)),
+        entry: None,
+        goods: [v(16.2, 0.5, -3.5), v(13.4, 0.5, -3.5), v(10.6, 0.5, -3.5), v(7.8, 0.5, -3.5)],
+        gift: None,
+        trick: None,
+        build: |l| l.chamber([0.0, 20.0], [-7.0, 4.5], [11.0, 11.0, 11.0, HEDGE]),
+    },
+    Shop {
+        keep: Place::Garden,
+        name: "달래의 바람 가게",
+        who: Speaker::Peddler(Place::Garden),
+        stand: v(14.4, 0.0, -2.9),
+        exit: v(10.0, 0.0, -4.9),
+        view: View::fixed(WELL_EYE[1], WELL_LOOK[1]),
+        entry: Some(View::glide(WELL_EYE, WELL_LOOK)),
+        goods: [v(4.8, 0.5, 1.7), v(4.7, 0.5, -2.3), v(7.0, 0.5, -4.3), v(15.2, 0.5, 1.8)],
+        gift: Some(8),
+        trick: Some(Trick { gale: None, left: 0 }),
+        build: well,
+    },
+];
+
+pub fn row(keep: Place) -> &'static Shop {
+    SHOPS.iter().find(|s| s.keep == keep).unwrap_or(&SHOPS[0])
+}
+
+/// 마른 우물을 여덟 벽이 두른 방. 보이는 벽은 `hall`의 껍데기가 세운다.
+fn well(l: &mut Level) {
+    for n in 0..8 {
+        let rot = Quat::from_rotation_y(n as f32 * std::f32::consts::FRAC_PI_4);
+        let mut block = |at: Vec3, half: Vec3, look: Look| l.blocks.push(Block { center: WELL + rot * at, half, rot, look });
+        // 바닥은 우물을 비워 두고 두른다.
+        block(v(0.0, -0.45, -(WELL_WIDE + 0.95) / 2.0), v(SIDE, 0.45, (WELL_WIDE - 0.95) / 2.0), Look::Floor);
+        block(v(0.0, 28.0, -WELL_WIDE - 0.5), v(SIDE + 0.5, 30.0, 0.5), Look::Unseen);
+        // 우물의 난간과 쇠살. 올라서도 빠지지 않는다.
+        block(v(0.0, 0.36, -0.7), v(0.58, 0.36, 0.7), Look::Unseen);
+    }
+    // 화면 밑으로 벗어나는 남쪽 끝에는 서지 못한다.
+    l.wall(v(3.0, -1.0, 4.9), v(17.0, 58.0, 6.0), Look::Unseen);
+    for (_, at) in GALES {
+        l.wall(at - v(0.3, 0.0, 0.3), at + v(0.3, 1.1, 0.3), Look::Unseen);
+    }
+    // 물건을 얹은 상 속에 서지 않는다.
+    for at in row(Place::Garden).goods {
+        l.wall(at - v(0.75, 0.5, 0.6), at + v(0.75, 0.4, 0.6), Look::Unseen);
+    }
+    let stand = row(Place::Garden).stand;
+    l.wall(stand - v(0.7, 0.0, 0.7), stand + v(0.7, 3.0, 0.7), Look::Unseen);
+}
+
+/// 단지에 담긴 바람. 성을 띄우던 것은 `Lift`다.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Gale {
+    /// 우물에서 솟아 누구든 띄운다.
+    Lift,
+    /// 한쪽으로 떠민다.
+    Push,
+    /// 우물을 감아 돈다.
+    Whirl,
+    /// 아무것도 움직이지 않는다.
+    Hush,
+}
+
+/// 단지마다 든 바람과 놓인 자리.
+pub const GALES: [(Gale, Vec3); 4] = [(Gale::Lift, v(7.7, 0.0, 1.9)), (Gale::Push, v(12.3, 0.0, -0.4)), (Gale::Whirl, v(7.3, 0.0, -0.6)), (Gale::Hush, v(12.3, 0.0, 1.9))];
+
+/// 달래의 놀이. 단지를 열면 그 바람이 한동안 분다. 부는 동안 달래의 곁에서 답한다.
+#[derive(Clone, Copy, Debug)]
+pub struct Trick {
+    pub gale: Option<Gale>,
+    pub left: u32,
+}
+
+/// 바람이 부는 틱. 혼자면 단지를 열고 달래에게까지 가야 하므로 두 배다.
+pub const BLOW: u32 = 180;
+/// 떠미는 바람과 감아 도는 바람의 빠르기. 달리는 것보다 느려 어디로든 갈 수 있다.
+const DRIFT: f32 = 4.0;
+pub const DRIFT_WAY: Vec3 = v(-0.96, 0.0, 0.28);
+const JAR_REACH: f32 = 1.5;
+
+/// 가게 안. 화면 하나에 다 들어온다.
+pub(crate) fn level(keep: Place, wares: &[(Ware, u32)]) -> Level {
     let mut l = Level::rooms(Place::Shop, &[[0.0, 20.0]], 18.0);
-    let v = Vec3::new;
-    l.chamber([0.0, 20.0], [-7.0, 4.5], [11.0, 11.0, 11.0, HEDGE]);
-    let view = View::fixed(v(10.0, 6.4, 12.6), v(10.0, 2.9, -4.0));
-    l.zone(v(-1.0, -5.0, -8.0), v(21.0, 60.0, 8.0), view);
-    l.floor_mut().shared.push((0, view));
-    let spots = [16.2, 13.4, 10.6, 7.8].map(|x| v(x, 0.5, -3.5));
-    let goods = wares.iter().zip(spots).map(|(&(ware, price), pos)| Good { ware, pos, price }).collect();
+    let shop = row(keep);
+    (shop.build)(&mut l);
+    l.zone(v(-1.0, -5.0, -8.0), v(21.0, 60.0, 8.0), shop.view);
+    let goods = wares.iter().zip(shop.goods).map(|(&(ware, price), pos)| Good { ware, pos, price }).collect();
     let floor = l.floor_mut();
-    *floor = Floor { goods, doors: vec![Door { to: Place::Shop, pos: EXIT, hidden: None }], folks: chat::keeper(v(6.0, 0.0, -1.6)), ..floor.clone() };
+    floor.shared.push((0, shop.view));
+    floor.reveals.extend(shop.entry.map(|view| (0, view)));
+    *floor = Floor { keep: shop.keep, trick: shop.trick, goods, doors: vec![Door { to: Place::Shop, pos: shop.exit, hidden: None }], folks: vec![Folk { who: shop.who, pos: shop.stand }], ..floor.clone() };
     l
 }
 
@@ -253,7 +372,7 @@ impl World {
     }
 
     fn go_in(&mut self, door: Vec3) {
-        let wares = self.level.floor.as_ref().map_or(vec![], |f| f.wares.clone());
+        let (keep, wares) = self.level.floor.as_ref().map_or((Place::Hub, vec![]), |f| (f.place, f.wares.clone()));
         self.level.crates.iter_mut().for_each(|c| c.held = false);
         // 문으로 걸어 들어온 사람은 나올 때 그 문 앞에 선다.
         let spots = std::array::from_fn(|i| {
@@ -261,12 +380,16 @@ impl World {
             let front = door + Vec3::new([-0.9, 0.9][i], RADIUS, 1.2);
             Some(if !p.active() { (p.safe, p.facing) } else if p.pos.distance(door) < 1.5 { (front, Vec3::Z) } else { (p.pos, p.facing) })
         });
-        let level = std::mem::replace(&mut self.level, level(&wares));
+        let level = std::mem::replace(&mut self.level, level(keep, &wares));
         self.outside = Some(Outside { level, spots, tick: self.tick, entered: self.entered, ways: std::mem::take(&mut self.ways) });
         self.clean();
+        let floor = self.level.floor_mut();
+        // 주인과 인사한 뒤에는 방을 다시 둘러보이지 않는다.
+        floor.visited[0] = self.told.contains(&Scene::Meet(floor.keep));
+        let exit = floor.doors[0].pos;
         for (p, side) in self.players.iter_mut().zip([-0.9, 0.9]) {
             if let Some(p) = p {
-                p.seat(EXIT + Vec3::new(side, RADIUS, 1.6), Vec3::Z);
+                p.seat(exit + Vec3::new(side, RADIUS, 1.6), Vec3::Z);
             }
         }
         self.reset_cameras();
@@ -319,6 +442,91 @@ impl World {
         self.reset_cameras();
     }
 
+    /// 가는 곳의 이름. 상점은 어느 층의 문인지에 따라 다르다.
+    pub fn title(&self, to: Place) -> &'static str {
+        match &self.level.floor {
+            Some(f) if to == Place::Shop => row(if f.place == Place::Shop { f.keep } else { f.place }).name,
+            _ => to.name(),
+        }
+    }
+
+    /// 손이 닿는, 아직 불고 있지 않은 단지.
+    pub fn jar(&self, pos: Vec3) -> Option<(Gale, Vec3)> {
+        let floor = self.level.floor.as_ref()?;
+        let trick = floor.trick.filter(|_| floor.offer(pos, &self.party).is_none())?;
+        let near = |at: Vec3| (at - pos).with_y(0.0).length();
+        // 주인이 더 가까우면 말을 건 것이다.
+        let free = |at: Vec3| floor.folks.iter().all(|f| near(f.pos) > near(at));
+        GALES.into_iter().filter(|&(gale, at)| trick.gale != Some(gale) && near(at) < JAR_REACH && pos.y < 1.5 && free(at)).min_by(|a, b| near(a.1).total_cmp(&near(b.1)))
+    }
+
+    /// 지금 부는 바람을 가게 주인에게 답할 수 있는 자리면 그 바람. 맞힌 뒤에는 묻지 않는다.
+    pub fn asked(&self, pos: Vec3) -> Option<Gale> {
+        let floor = self.level.floor.as_ref()?;
+        let gale = floor.trick?.gale?;
+        let near = floor.folks.iter().any(|f| f.pos.distance(pos) < CHAT_REACH);
+        (near && self.talk.is_none() && floor.offer(pos, &self.party).is_none() && !self.party.deals.iter().any(|d| d.0 == floor.keep)).then_some(gale)
+    }
+
+    /// 앞의 단지를 열었으면 `true`. 불던 바람은 그치고 새 바람이 분다.
+    pub(crate) fn uncork(&mut self, pos: Vec3) -> bool {
+        let Some((gale, at)) = self.jar(pos) else { return false };
+        let left = if self.solo() { BLOW * 2 } else { BLOW };
+        let floor = self.level.floor_mut();
+        floor.trick = Some(Trick { gale: Some(gale), left });
+        floor.winds = if gale == Gale::Lift { vec![Wind { pos: WELL, radius: 2.4, height: 4.4, group: None, on: true, anyone: true }] } else { vec![] };
+        self.notify(Event::Uncork, at + Vec3::Y);
+        true
+    }
+
+    /// 가게 주인에게 답했으면 `true`. 맞히면 물건 하나가 거저가 되고, 틀리면 바람이 그칠 뿐이다.
+    pub(crate) fn answer(&mut self, pos: Vec3) -> bool {
+        let Some(gale) = self.asked(pos) else { return false };
+        let floor = self.level.floor_mut();
+        let (keep, most) = (floor.keep, row(floor.keep).gift.unwrap_or(0));
+        let mut scene = gale as usize;
+        if gale == Gale::Lift {
+            // 거저 줄 물건을 이미 다 가졌으면 그만큼의 동전을 준다.
+            let spent = floor.goods.iter().all(|g| g.price > most || self.party.has(g.ware));
+            self.party.deals.push((keep, spent));
+            if spent {
+                self.party.purse += most;
+                scene = GALES.len();
+            }
+            self.notify(Event::Pick, pos + Vec3::Y);
+        } else {
+            self.hush();
+        }
+        self.again(Scene::Deal(keep, scene));
+        true
+    }
+
+    /// 불던 바람을 그친다.
+    fn hush(&mut self) {
+        let floor = self.level.floor_mut();
+        floor.trick = floor.trick.map(|_| Trick { gale: None, left: 0 });
+        floor.winds.clear();
+    }
+
+    /// 단지에서 나온 바람이 몸을 옮긴다. 벽은 다음 틱에 `step_player`가 막는다.
+    pub(crate) fn step_shop(&mut self) {
+        let Some(trick) = self.level.floor.as_mut().and_then(|f| f.trick.as_mut()) else { return };
+        let Some(gale) = trick.gale else { return };
+        trick.left -= 1;
+        let done = trick.left == 0;
+        for p in self.players.iter_mut().flatten().filter(|p| p.active()) {
+            let out = (p.pos - WELL).with_y(0.0);
+            p.pos += DT * DRIFT * match gale {
+                Gale::Push => DRIFT_WAY,
+                Gale::Whirl => out.normalize_or_zero().cross(Vec3::NEG_Y),
+                Gale::Lift | Gale::Hush => Vec3::ZERO,
+            };
+        }
+        if done {
+            self.hush();
+        }
+    }
+
     /// 상점에 있으면 멈춰 있는 바깥 층, 아니면 지금 층.
     pub(crate) fn main_level(&self) -> &Level {
         self.outside.as_ref().map_or(&self.level, |o| &o.level)
@@ -341,9 +549,7 @@ impl Player {
 mod tests {
     use super::*;
     use crate::castle::{BOUNTY, PLACES};
-    use crate::level::Look;
-    use crate::rpg::FAN;
-    use crate::story::Scene;
+    use crate::rpg::{Event, FAN, HOPPER};
 
     const IDLE: Input = Input::IDLE;
     const PRESS: Input = Input { special: true, ..IDLE };
@@ -563,10 +769,260 @@ mod tests {
         }
     }
 
+    /// 방을 둘러보이는 동안은 기다렸다가 인사하고, 다시 오면 둘러보이지도 인사하지도 않는다.
     #[test]
     fn keeper_says_hello_the_first_time() {
-        let w = inside(true);
-        assert_eq!(w.talk.as_ref().map(|t| t.scene), Some(Scene::Shop));
+        for calm in [false, true] {
+            let mut w = at_door(Place::Garden, 1);
+            (w.story, w.told, w.calm) = (true, vec![Scene::Start], calm);
+            w.step([PRESS, IDLE]);
+            let (mut toured, mut last) = (0, w.reveal.is_some());
+            while w.talk.is_none() {
+                last = w.reveal.is_some();
+                toured += u32::from(last && w.place() == Place::Shop && w.curtain().is_none());
+                w.step([IDLE; 2]);
+            }
+            assert_eq!((toured > 30, last && !calm), (!calm, false), "{calm} {toured}");
+            assert_eq!(w.talk.take().map(|t| t.scene), Some(Scene::Meet(Place::Garden)));
+            for _ in 0..2 {
+                w.depart(Place::Shop, 0);
+                run(&mut w, LIGHT.done + 2, [IDLE; 2]);
+            }
+            assert!(w.place() == Place::Shop && w.reveal.is_none() && w.talk.is_none());
+        }
+    }
+
+    /// 화면은 우물 위에서 시작해, 놀던 화면의 자리에서 끝난다.
+    #[test]
+    fn the_entry_shot_ends_on_the_resting_view() {
+        let shop = row(Place::Garden);
+        let (Some(View::Rail { eye, look, .. }), View::Fixed(rest)) = (shop.entry, shop.view) else { panic!("움직이는 화면과 멎은 화면이어야 한다") };
+        assert!((eye[1], look[1]) == (rest.eye, rest.target) && (eye[0] - WELL).with_y(0.0).length() < 2.0);
+    }
+
+    /// 정원의 문만 달래의 가게로 가고, 나머지는 모리의 상점으로 간다.
+    #[test]
+    fn only_the_garden_door_opens_dallae_s_shop() {
+        for place in PLACES.into_iter().filter(|&p| shop_door(&World::new(Level::of(p))).is_some()) {
+            let mut w = at_door(place, 1);
+            let name = w.title(Place::Shop);
+            w.step([PRESS, IDLE]);
+            run(&mut w, LIGHT.done + 2, [IDLE; 2]);
+            let garden = place == Place::Garden;
+            let floor = w.level.floor.as_ref().unwrap();
+            assert_eq!(floor.folks[0].who, if garden { Speaker::Peddler(Place::Garden) } else { Speaker::Keeper }, "{place:?}");
+            assert!(floor.keep == if garden { Place::Garden } else { Place::Hub } && floor.trick.is_some() == garden);
+            assert!(w.title(Place::Shop) == name && (name == "달래의 바람 가게") == garden);
+        }
+    }
+
+    /// `i`가 단지를 열고, `who`가 달래에게 가서 답한다. 길은 봇처럼 걷는 대신 옮겨 세우되, 바람이 부는 시간은 그대로 흐른다.
+    fn play(w: &mut World, gale: Gale, i: usize, who: usize) {
+        let jar = GALES.into_iter().find(|g| g.0 == gale).unwrap().1;
+        let mut act = |i: usize, at: Vec3, wait: u32| {
+            w.players[i].as_mut().unwrap().seat(at.with_y(RADIUS), Vec3::NEG_Z);
+            run(w, wait, [IDLE; 2]);
+            let mut input = [IDLE; 2];
+            input[i] = PRESS;
+            w.step(input);
+            w.step([IDLE; 2]);
+        };
+        act(i, jar + (jar - WELL).normalize() * 1.1, 2);
+        act(who, row(Place::Garden).stand + v(-1.2, 0.0, 1.6), 2);
+    }
+
+    /// `alone`이면 그 번호의 사람만 남아 정원의 상점에 있다.
+    fn party(players: usize, alone: usize) -> World {
+        let mut w = at_door(Place::Garden, 2);
+        w.step([PRESS, IDLE]);
+        run(&mut w, LIGHT.done + 2, [IDLE; 2]);
+        if players == 1 {
+            w.leave(1 - alone);
+        }
+        // 문 앞의 동전을 주웠을 수 있다.
+        w.party.purse = 0;
+        w
+    }
+
+    fn cost(w: &World, ware: Ware) -> u32 {
+        let floor = w.level.floor.as_ref().unwrap();
+        floor.price(floor.goods.iter().find(|g| g.ware == ware).unwrap(), &w.party)
+    }
+
+    fn take(w: &mut World, ware: Ware) {
+        let at = w.level.floor.as_ref().unwrap().goods.iter().find(|g| g.ware == ware).unwrap().pos;
+        let i = usize::from(w.players[0].is_none());
+        w.players[i].as_mut().unwrap().seat(at.with_y(RADIUS) + Vec3::Z * 1.3, Vec3::NEG_Z);
+        run(w, 5, [IDLE; 2]);
+        // 짝은 문 앞에 서 있을 수 있어, 사는 사람만 누른다.
+        let mut inputs = [IDLE; 2];
+        inputs[i] = PRESS;
+        w.step(inputs);
+        w.step([IDLE; 2]);
+    }
+
+    /// 혼자서도, 누가 단지를 열고 누가 답해도 이길 수 있다. 상은 한 번뿐이고 저장했다 불러와도, 나갔다 와도 그대로다.
+    #[test]
+    fn the_right_wind_wins_one_thing_once() {
+        for (players, i, who) in [(1, 0, 0), (1, 1, 1), (2, 0, 1), (2, 1, 0), (2, 0, 0), (2, 1, 1)] {
+            let mut w = party(players, i);
+            assert_eq!([Ware::Lens, Ware::Weapon(HOPPER), Ware::Boots].map(|g| cost(&w, g)), [5, 8, 10]);
+            play(&mut w, Gale::Lift, i, who);
+            assert_eq!(w.party.deals, [(Place::Garden, false)], "{players} {i} {who}");
+            // 다시 맞혀도 더 받지 않는다.
+            play(&mut w, Gale::Lift, i, who);
+            assert_eq!((w.party.deals.len(), w.party.purse), (1, 0));
+            let mut again = World::new(Level::of(Place::Garden));
+            assert!(again.restore(&serde_json::from_str(&serde_json::to_string(&w.save()).unwrap()).unwrap()));
+            assert_eq!(again.party.deals, w.party.deals);
+            for _ in 0..2 {
+                w.depart(Place::Shop, 0);
+                run(&mut w, LIGHT.done + 2, [IDLE; 2]);
+            }
+            w.party.purse = 0;
+            assert_eq!([Ware::Lens, Ware::Weapon(HOPPER), Ware::Boots].map(|g| cost(&w, g)), [0, 0, 10]);
+            // 장화는 여덟 닢이 넘어 돈이 있어야 한다.
+            take(&mut w, Ware::Boots);
+            assert!(!w.party.has(Ware::Boots));
+            take(&mut w, Ware::Weapon(HOPPER));
+            assert!(w.party.has(Ware::Weapon(HOPPER)) && w.party.purse == 0 && w.party.deals == [(Place::Garden, true)], "{players} {i} {who}");
+            assert_eq!(cost(&w, Ware::Lens), 5);
+            play(&mut w, Gale::Lift, i, who);
+            assert_eq!(w.party.deals, [(Place::Garden, true)]);
+            let mut again = World::new(Level::of(Place::Garden));
+            assert!(again.restore(&w.save()) && again.party.deals == [(Place::Garden, true)]);
+        }
+    }
+
+    /// 혼자 걸어서도 바람이 그치기 전에 달래에게 닿는다.
+    #[test]
+    fn one_player_can_walk_the_answer_in_time() {
+        for i in [0, 1] {
+            let mut w = party(1, i);
+            w.players[i].as_mut().unwrap().seat(GALES[0].1.with_y(RADIUS) + Vec3::Z * 1.2, Vec3::NEG_Z);
+            run(&mut w, 3, [IDLE; 2]);
+            let mut inputs = [IDLE; 2];
+            inputs[i] = PRESS;
+            w.step(inputs);
+            // 난간과 단지를 남쪽으로 돌아간다.
+            let mut path = [v(10.0, 0.0, 3.6), v(13.8, 0.0, 3.4), v(13.9, 0.0, -1.5)].into_iter().peekable();
+            while let Some(&goal) = path.peek() {
+                let mut inputs = [IDLE; 2];
+                inputs[i].stick = crate::castle::walk(&w, i, goal);
+                w.step(inputs);
+                if w.players[i].as_ref().unwrap().pos.distance(goal.with_y(RADIUS)) < 0.6 {
+                    path.next();
+                }
+                assert!(w.level.floor.as_ref().unwrap().trick.unwrap().gale.is_some(), "바람이 먼저 그쳤다: {goal}");
+            }
+            let mut inputs = [IDLE; 2];
+            inputs[i] = PRESS;
+            w.step(inputs);
+            assert_eq!(w.party.deals, [(Place::Garden, false)]);
+        }
+    }
+
+    /// 틀려도 바람이 그칠 뿐이고 동전도 체력도 그대로다. 맞히지 않아도 제값에 살 수 있다.
+    #[test]
+    fn a_wrong_wind_costs_nothing_and_list_price_always_works() {
+        for gale in [Gale::Push, Gale::Whirl, Gale::Hush] {
+            let mut w = party(2, 0);
+            w.party.purse = 29;
+            let before = (w.party.clone(), w.heroes.each_ref().map(|h| h.hp));
+            play(&mut w, gale, 0, 1);
+            let trick = w.level.floor.as_ref().unwrap().trick.unwrap();
+            assert!(trick.gale.is_none(), "{gale:?}");
+            assert!((&w.party, w.heroes.each_ref().map(|h| h.hp)) == (&before.0, before.1), "{gale:?}");
+            for (ware, left) in [(Ware::Lens, 24), (Ware::Boots, 14), (Ware::Weapon(FAN), 8), (Ware::Weapon(HOPPER), 0)] {
+                take(&mut w, ware);
+                assert!(w.party.has(ware) && w.party.purse == left, "{gale:?} {ware:?} {}", w.party.purse);
+            }
+            assert!(w.party.deals.is_empty());
+        }
+    }
+
+    /// 거저 줄 물건을 다 가졌으면 그 값만큼 동전을 준다.
+    #[test]
+    fn winning_with_nothing_left_to_take_pays_coins() {
+        let mut w = party(1, 0);
+        w.party.wares.push(Ware::Lens);
+        [FAN, HOPPER].into_iter().for_each(|n| w.party.own(n));
+        play(&mut w, Gale::Lift, 0, 0);
+        assert_eq!((w.party.purse, &w.party.deals[..]), (8, &[(Place::Garden, true)][..]));
+        assert_eq!(cost(&w, Ware::Boots), 10);
+    }
+
+    /// 바람마다 몸을 다르게 움직이고, 정해진 때에 그친다. 벽과 화면 밖으로 밀어내지 않는다.
+    #[test]
+    fn each_wind_moves_a_body_its_own_way() {
+        for (players, long) in [(1, BLOW * 2), (2, BLOW)] {
+            for (gale, jar) in GALES {
+                let mut w = party(players, 0);
+                w.players[0].as_mut().unwrap().seat(jar.with_y(RADIUS) + (jar - WELL).normalize() * 1.1, Vec3::NEG_Z);
+                run(&mut w, 3, [IDLE; 2]);
+                w.step([PRESS, IDLE]);
+                assert!(w.notices.iter().any(|n| n.event == Event::Uncork) && w.level.floor.as_ref().unwrap().trick.unwrap().gale == Some(gale), "{gale:?}");
+                // 우물 바로 앞에 선다.
+                let from = WELL + v(0.0, RADIUS, 1.9);
+                w.players[0].as_mut().unwrap().seat(from, Vec3::NEG_Z);
+                let (mut high, mut far, mut swept, mut ticks) = (0.0f32, 0.0f32, 0.0f32, 1);
+                while w.level.floor.as_ref().unwrap().trick.unwrap().gale.is_some() {
+                    w.step([IDLE; 2]);
+                    ticks += 1;
+                    let p = w.players[0].as_ref().unwrap();
+                    assert!(p.active() && (p.pos - WELL).with_y(0.0).length() < 7.0 && p.pos.z < 5.0, "{gale:?} {}", p.pos);
+                    (high, far, swept) = (high.max(p.pos.y), far.max(p.pos.distance(from)), swept.min(p.pos.z));
+                }
+                assert!((ticks as i32 - long as i32).abs() <= 1, "{gale:?} {ticks}");
+                let moved = [high > 2.5, high < 1.5 && far > 3.0, swept < -1.0, far < 0.3];
+                assert!(moved[gale as usize], "{gale:?} {high} {far} {swept}");
+                run(&mut w, 90, [IDLE; 2]);
+                assert!(w.level.floor.as_ref().unwrap().winds.is_empty() && w.players[0].as_ref().unwrap().ground.is_some());
+            }
+        }
+    }
+
+    /// 단지와 물건과 문과 주인의 자리가 겹쳐 엉뚱한 일을 하지 않는다.
+    #[test]
+    fn every_spot_in_dallae_s_shop_does_its_own_thing() {
+        let mut w = World::new(Level::shop(Place::Garden));
+        w.join(0);
+        w.story = true;
+        let floor = w.level.floor.clone().unwrap();
+        let up = Vec3::Y * RADIUS;
+        for (gale, at) in GALES {
+            for n in 0..8 {
+                let p = at + up + Quat::from_rotation_y(n as f32) * Vec3::X * 0.9;
+                assert!(w.level.door(p).is_none() && w.jar(p).is_some_and(|j| j.0 == gale), "{gale:?} {p}");
+            }
+        }
+        for good in &floor.goods {
+            let p = good.pos.with_y(RADIUS) + Vec3::Z * 1.3;
+            assert!(w.level.door(p).is_none() && w.jar(p).is_none() && floor.offer(p, &w.party).is_some_and(|g| g.ware == good.ware), "{:?}", good.ware);
+        }
+        let p = floor.folks[0].pos + v(-1.0, RADIUS, 1.3);
+        assert!(w.level.door(p).is_none() && w.jar(p).is_none() && w.neighbor(p).is_some());
+    }
+
+    /// 정원에서 모리가 알려 주던 실마리를 달래가 모두 말한다.
+    #[test]
+    fn dallae_carries_every_clue_mori_gave() {
+        let lines: String = crate::chat::meet(Place::Garden).iter().map(|l| l.text).collect();
+        for clue in ["두건 쓴 그림자", "창밖", "노래가 끝나기 전에", "멎었소", "창에 바짝", "흙의 원소", "나선 나무 위쪽"] {
+            assert!(lines.contains(clue), "{clue}");
+        }
+    }
+
+    /// 상점의 상을 모르던 때의 저장 파일도 열리고, 모리의 인사를 들은 기록도 남아 있다.
+    #[test]
+    fn saves_from_before_the_shops_still_open() {
+        let mut w = at_door(Place::Garden, 1);
+        w.told = vec![Scene::Start, Scene::Shop, Scene::Chat(Speaker::Keeper, 2)];
+        let mut old = serde_json::to_value(w.save()).unwrap();
+        assert!(old["progress"]["party"].as_object_mut().unwrap().remove("deals").is_some());
+        let mut again = World::new(Level::of(Place::Garden));
+        assert!(again.restore(&serde_json::from_value(old).unwrap()));
+        assert!(again.party.deals.is_empty() && again.told == w.told);
     }
 
     #[test]
@@ -576,7 +1032,8 @@ mod tests {
         run(&mut w, LIGHT.done + 2, [IDLE; 2]);
         w.join(1);
         run(&mut w, 5, [IDLE; 2]);
-        w.players[0].as_mut().unwrap().seat(EXIT + Vec3::new(0.0, RADIUS, 1.2), Vec3::Z);
+        let exit = shop_door(&w).unwrap().pos;
+        w.players[0].as_mut().unwrap().seat(exit + Vec3::new(0.0, RADIUS, 1.2), Vec3::Z);
         run(&mut w, 5, [IDLE; 2]);
         w.step([PRESS, IDLE]);
         run(&mut w, LIGHT.done + 5, [IDLE; 2]);

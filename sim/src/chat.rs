@@ -1,4 +1,4 @@
-//! 말을 걸면 들려주는 이야기. 모리는 상점에 있고, 이긴 보스들은 안뜰로 놀러 온다.
+//! 말을 걸면 들려주는 이야기. 가게 주인들은 가게에 있고, 이긴 보스들은 안뜰로 놀러 온다.
 
 use glam::Vec3;
 
@@ -6,10 +6,11 @@ use crate::World;
 use crate::castle::Place;
 use crate::level::{Level, Look};
 use crate::rpg::{Bubble, Event, WEAPONS};
-use crate::story::Speaker::{self, Boss, Keeper, One, Princess};
+use crate::shop::{GALES, Gale};
+use crate::story::Speaker::{self, Boss, Keeper, One, Peddler, Princess};
 use crate::story::{Line, Scene, blush, cry, ease, say, smile, tease, wonder};
 
-const CHAT_REACH: f32 = 2.4;
+pub(crate) const CHAT_REACH: f32 = 2.4;
 /// 부탁을 들어주면 받는 동전.
 const GIFT: u32 = 10;
 
@@ -17,6 +18,8 @@ const PALANG: Speaker = Boss(Place::Garden);
 const JEKKAK: Speaker = Boss(Place::Clock);
 const GOLEM: Speaker = Boss(Place::Crystal);
 const CLOUD: Speaker = Boss(Place::Heart);
+/// 정원의 바람 장수. 무슨 말이든 되묻는 말로 끝낸다.
+const DALLAE: Speaker = Peddler(Place::Garden);
 
 /// 모리 이야기 가운데 빵 이야기의 번호. 꼬마 구름이 나중에 이어서 말한다.
 const BREAD: usize = 5;
@@ -77,13 +80,14 @@ pub(crate) fn chats(who: Speaker) -> &'static [Chat] {
         GOLEM => WATER,
         CLOUD => FRIEND,
         Princess => ARI,
+        DALLAE => PEDDLER,
         _ => &[],
     }
 }
 
 const MORI: &[Chat] = &[
     Chat {
-        when: |t| !won(t, Place::Garden),
+        when: |t| !won(t, Place::Heart),
         lines: &[
             say(Keeper, "이 모자는 봄마다 공주님이 챙을 기워 주셨네. 올해는 아직일세."),
             say(One, "손수 꿰매실 수는 없습니까?"),
@@ -91,7 +95,7 @@ const MORI: &[Chat] = &[
         ],
     },
     Chat {
-        when: |t| !won(t, Place::Garden),
+        when: |t| !won(t, Place::Heart),
         lines: &[
             say(Keeper, "성이 내려앉을 때마다 화분을 하나씩 안으로 들이고 있네."),
             say(One, "지금까지 몇 개를 들이셨습니까?"),
@@ -100,14 +104,8 @@ const MORI: &[Chat] = &[
             tease(Keeper, "말로 치르는 값은 받지 않네만. ...이번 한 번은 달아 두지."),
         ],
     },
-    Chat {
-        when: |t| !won(t, Place::Garden),
-        lines: &[
-            say(Keeper, "정원 끝에 바람의 정령이 사네. 날개에서 참새가 졸면, 저녁까지 꼼짝하지 않던 이일세."),
-            say(One, "지금은 어떻습니까?"),
-            say(Keeper, "참새가 찾아가도 돌기만 하더군. ...바람은 되찾되, 너무 몰아붙이지는 말게."),
-        ],
-    },
+    // 달래가 하는 이야기가 되었다. 뒤의 번호가 밀리지 않게 빈자리로 둔다.
+    Chat { when: |_| false, lines: &[] },
     Chat {
         when: |t| won(t, Place::Garden) && !won(t, Place::Clock),
         lines: &[
@@ -417,6 +415,92 @@ const ARI: &[Chat] = &[
     },
 ];
 
+const PEDDLER: &[Chat] = &[
+    Chat {
+        when: |t| !won(t, Place::Garden),
+        lines: &[
+            say(DALLAE, "정원 끝에 바람의 정령이 산다오. 날개에서 참새가 졸면 저녁까지 꼼짝하지 않던 이를 아시오?"),
+            say(One, "지금은 어떻습니까?"),
+            cry(DALLAE, "참새가 찾아가도 돌기만 하오. 바람은 되찾되, 너무 몰아붙이지는 않으시겠소?"),
+        ],
+    },
+    Chat {
+        when: |t| !solved(t),
+        lines: &[
+            wonder(DALLAE, "성을 띄우던 바람을 아직 찾지 못하셨소? 단지를 하나씩 열고, 발밑이 어떤지 살피시겠소?"),
+            tease(DALLAE, "떠밀려도 아니고, 맴돌아도 아니고, 멎어도 아니라오. 그러면 무엇이 남소?"),
+        ],
+    },
+    Chat {
+        when: solved,
+        lines: &[
+            say(One, "단지 속의 바람은 어디서 모으셨습니까?"),
+            say(DALLAE, "이 우물에서 길었소. 물이 마른 뒤로는 바람만 올라오더이다. 두레박으로 바람을 길어 보셨소?"),
+            say(One, "없습니다. 무겁습니까?"),
+            ease(DALLAE, "빈 두레박보다 조금 가볍소. 그러니 값을 싸게 받는 것 아니겠소?"),
+        ],
+    },
+    Chat {
+        when: |t| won(t, Place::Garden),
+        lines: &[
+            wonder(DALLAE, "간밤에 봉하지도 않은 단지가 혼자 울더이다. 정원에 바람이 돌아온 것이오?"),
+            say(One, "팔랑이 놓아주었습니다."),
+            ease(DALLAE, "그러면 바람 장수는 이제 무엇을 팔아야 하오? 이렇게 반가운 손해가 또 있겠소?"),
+        ],
+    },
+];
+
+/// 달래의 물음에 맞게 답했는지.
+fn solved(told: &[Scene]) -> bool {
+    [Gale::Lift as usize, GALES.len()].iter().any(|&n| told.contains(&Scene::Deal(Place::Garden, n)))
+}
+
+/// 가게 주인과 처음 만났을 때.
+pub(crate) fn meet(place: Place) -> &'static [Line] {
+    match place {
+        Place::Garden => const { &[
+            wonder(DALLAE, "벽을 허물고 들어오는 손님이라니, 문이라는 것을 모르시오?"),
+            blush(One, "용서하십시오. 벽의 빛이 달라 방울을 불어 보았습니다. 이곳은 어디입니까?"),
+            say(DALLAE, "바람 장수 달래의 가게라오. 마른 우물 곁에 단지만 늘어선 곳에 달리 누가 살겠소?"),
+            say(One, "아리 공주님을 찾고 있습니다. 혹시 도둑을 보셨습니까?"),
+            say(DALLAE, "공주님이 노래하시는 밤마다 두건 쓴 그림자가 창밖에 서 있었소. 그이를 찾으시오?"),
+            say(One, "쫓아내지 않으셨습니까?"),
+            blush(DALLAE, "담 너머로 몰래 듣기는 나도 마찬가지인데, 무슨 낯으로 쫓겠소?"),
+            say(DALLAE, "노래가 끝나기 전에 꼭 한 번 한참을 멎었소. 그때마다 그림자가 창에 바짝 다가선 까닭을 아시겠소?"),
+            say(DALLAE, "흙의 원소는 나선 나무 위쪽에 떨어졌소. 아직 줍지 못했거든 올라가 보지 않겠소?"),
+            tease(DALLAE, "단지마다 바람이 하나씩 들었소. 그 가운데 이 성을 띄우던 바람을 맞혀 보시겠소?"),
+            say(DALLAE, "단지를 열고, 그 바람이 부는 동안 내 곁에서 답하시오. 틀려도 잃을 것이 없는데 망설이시겠소?"),
+            tease(DALLAE, "맞히면 여덟 닢을 넘지 않는 물건 하나를 거저 드리리다. 제값에 그냥 사셔도 좋소. 어찌하시겠소?"),
+        ] },
+        _ => &[],
+    }
+}
+
+/// 가게의 놀이에 답했을 때. 틀린 답에는 다음 실마리가 들어 있다.
+pub(crate) fn deal(place: Place, n: usize) -> &'static [Line] {
+    match (place, n) {
+        (Place::Garden, 0) => const { &[
+            ease(DALLAE, "발이 땅에서 떨어지지 않더이까? 흙이 떠받치고 그 바람이 들어 올려, 이 성이 하늘에 선 것이라오."),
+            say(One, "그래서 바람이 멎자 성이 가라앉은 것이로군요."),
+            smile(DALLAE, "여덟 닢을 넘지 않는 물건 하나를 고르시오. 이번 값은 바람이 냈는데, 내가 또 받겠소?"),
+        ] },
+        (Place::Garden, 1) => const { &[
+            tease(DALLAE, "옆으로 떠미는 바람이오. 떠밀려 간 돌은 많이 보았소만, 떠밀려서 하늘에 오른 돌을 보셨소?"),
+        ] },
+        (Place::Garden, 2) => const { &[
+            tease(DALLAE, "감아 도는 바람이오. 한자리에서 맴돌기만 해서야 이 무거운 성이 구름 위에 오르겠소?"),
+        ] },
+        (Place::Garden, 3) => const { &[
+            cry(DALLAE, "이것도 바람이오. 노래가 멎은 밤의 바람이지. 아무것도 움직이지 않는데 성인들 떠오르겠소?"),
+        ] },
+        (Place::Garden, _) => const { &[
+            ease(DALLAE, "발이 땅에서 떨어지지 않더이까? 흙이 떠받치고 그 바람이 들어 올려, 이 성이 하늘에 선 것이라오."),
+            blush(DALLAE, "그런데 거저 드릴 물건이 남지 않았구려. 대신 여덟 닢을 받아 가시겠소?"),
+        ] },
+        _ => &[],
+    }
+}
+
 /// 되찾은 원소를 조금 나눠 줬을 때.
 pub(crate) fn favor(place: Place) -> &'static [Line] {
     match place {
@@ -461,14 +545,19 @@ impl World {
     pub(crate) fn chat(&mut self, pos: Vec3) -> bool {
         let Some(who) = self.neighbor(pos).filter(|_| self.talk.is_none()).map(|f| f.who) else { return false };
         let Some(n) = self.topic(who) else { return false };
-        self.told.retain(|&s| s != Scene::Chat(who, n));
-        self.tell(Scene::Chat(who, n))
+        self.again(Scene::Chat(who, n))
+    }
+
+    /// 들은 이야기라도 다시 들려준다.
+    pub(crate) fn again(&mut self, scene: Scene) -> bool {
+        self.told.retain(|&s| s != scene);
+        self.tell(scene)
     }
 
     /// 방울이 안뜰의 친구에게 닿았으면 `true`. 바라던 원소면 한 번 답례한다.
     pub(crate) fn treat(&mut self, at: Vec3, bubble: &Bubble) -> bool {
         let Some(floor) = &self.level.floor else { return false };
-        let near = |f: &&Folk| f.who != Keeper && (f.pos + Vec3::Y).distance(at) < 1.2 + bubble.radius;
+        let near = |f: &&Folk| !matches!(f.who, Keeper | Peddler(_)) && (f.pos + Vec3::Y).distance(at) < 1.2 + bubble.radius;
         let Some(Folk { who, pos }) = floor.folks.iter().find(near).cloned() else { return false };
         if let Boss(place) = who
             && let Some(prize) = place.prize()
@@ -531,8 +620,8 @@ mod tests {
         let floors = [Place::Garden, Place::Clock, Place::Crystal, Place::Heart].map(Scene::Won);
         let all = [&floors[..], &[Scene::Enter(Place::Throne), Scene::Won(Place::Throne), Scene::Ending]].concat();
         for (told, who, expected) in [
-            (&all[..1], Keeper, vec![3, 4, 5, 11, 11]),
-            (&all[..3], Keeper, vec![5, 6, 11, 11]),
+            (&all[..1], Keeper, vec![0, 1, 3, 4, 5, 11, 11]),
+            (&all[..3], Keeper, vec![0, 1, 5, 6, 11, 11]),
             (&all[..1], PALANG, vec![0, 1, 2, 2]),
             (&all[..3], JEKKAK, vec![0, 1, 3, 3]),
             (&all[..], GOLEM, vec![0, 2, 2]),
