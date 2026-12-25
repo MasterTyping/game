@@ -324,11 +324,7 @@ impl Stage {
 
     /// `dir`로 부는 바람이 기둥에 막혀 닿지 않는 자리인지.
     pub fn sheltered(&self, p: Vec3, dir: Vec3) -> bool {
-        self.posts.iter().any(|&(post, radius)| {
-            let to = (p - post).with_y(0.0);
-            let along = to.dot(dir);
-            (0.0..LEE).contains(&along) && (to - dir * along).length() < radius + 0.4
-        })
+        self.posts.iter().any(|&post| behind(post, p, dir))
     }
 
     /// 지금 싸우는 자리의 높이. 바닥의 표시를 그릴 때 본다.
@@ -391,6 +387,13 @@ impl Stage {
         let out = around.normalize_or(Vec3::X) * (far + (b.length() - far).clamp(-step * 0.4, step * 0.4));
         (center + out).with_y(from.y + (goal.y - from.y).clamp(-step, step))
     }
+}
+
+/// `p`가 `dir`로 부는 바람을 막는 기둥의 바로 뒤인지.
+pub(crate) fn behind((post, radius): (Vec3, f32), p: Vec3, dir: Vec3) -> bool {
+    let to = (p - post).with_y(0.0);
+    let along = to.dot(dir);
+    (0.0..LEE).contains(&along) && (to - dir * along).length() < radius + 0.4
 }
 
 impl Level {

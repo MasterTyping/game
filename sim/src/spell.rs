@@ -4,6 +4,7 @@
 use glam::{Quat, Vec2, Vec3};
 
 use crate::ball::BALL_RADIUS;
+use crate::boss::HazardKind;
 use crate::castle::{Place, Wind};
 use crate::level::{Block, Level, Look, SwitchKind};
 use crate::rpg::{self, ELEMENTS, Element, Event, Skill};
@@ -241,15 +242,30 @@ impl Trail {
 pub struct Spells {
     pub pillar: Option<Raised>,
     pub vine: Option<Raised>,
+    /// 젖은 회오리를 얼린 기둥. 돌기둥처럼 딛고 막는다.
+    pub ice: Option<Raised>,
     pub whirl: Option<Whirl>,
     pub oils: Vec<Oil>,
     pub trails: Vec<Trail>,
     /// 한 번 만든 상자를 다시 쓴다. 층의 배치에 넣으면 저장한 층의 도장이 달라진다.
     pillar_block: Option<usize>,
     vine_block: Option<usize>,
+    ice_block: Option<usize>,
 }
 
 impl Spells {
+    /// 세워 둔 기둥들의 자리와 반지름. 바람과 공을 막는다.
+    pub(crate) fn columns(&self) -> impl Iterator<Item = (Vec3, f32)> {
+        self.pillar.iter().chain(&self.ice).map(|p| (p.foot, PILLAR_HALF.x))
+    }
+
+    /// 딛고 있던 땅이 무너지면 만든 것도 함께 사라진다.
+    pub(crate) fn crumble(&mut self) {
+        [&mut self.pillar, &mut self.ice, &mut self.vine].into_iter().flatten().for_each(|r| r.until = 0);
+        self.whirl = None;
+        self.oils.clear();
+    }
+
     pub(crate) fn whirls(&self, p: Vec3) -> bool {
         self.whirl.as_ref().is_some_and(|w| w.wind.lifts(p))
     }
@@ -276,6 +292,8 @@ pub enum Mark {
     Drop(usize),
     Pool(usize),
     Oil(usize),
+    /// 보스가 부른 회오리.
+    Twister(usize),
     Anchor(usize),
     /// 덩굴이 붙는 돌기둥의 꼭대기.
     Post,
@@ -422,6 +440,7 @@ impl World {
         let mut marks: Vec<(Vec3, Mark)> = vec![];
         let on = |g: Option<usize>| g.is_none_or(|g| level.group_on(g, self.tick));
         let switches = |kind| level.switches.iter().enumerate().filter(move |(_, s)| s.kind == kind && s.on_until != u32::MAX).map(|(n, s)| (s.pos, Mark::Switch(n)));
+        let twisters = |wet: bool| floor.hazards.iter().enumerate().filter(move |(_, h)| h.kind == HazardKind::Twister && (h.reach <= 0.0) == wet).map(|(n, h)| (h.pos + Vec3::Y, Mark::Twister(n)));
         let blocks = |look| level.blocks.iter().enumerate().filter(move |(_, b)| b.look == look && b.half.y > 0.0).map(|(n, b)| (b.nearest(from), Mark::Block(n)));
         if matches!(spell, Spell::Jet | Spell::Frost | Spell::Ember) {
             marks.extend(level.enemies.iter().enumerate().filter(|(_, e)| e.alive && !(spell == Spell::Frost && e.frozen > self.tick)).map(|(n, e)| (e.pos, Mark::Enemy(n))));
@@ -432,6 +451,7 @@ impl World {
                 marks.extend(switches(SwitchKind::Basin));
                 marks.extend(blocks(Look::Sealed(Element::Water)));
                 marks.extend(floor.sprouts.iter().enumerate().map(|(n, s)| (level.blocks[s.block].nearest(from), Mark::Sprout(n))));
+                marks.extend(twisters(false));
                 JET_RANGE
             }
             Spell::Frost => {
@@ -441,6 +461,7 @@ impl World {
                 marks.extend(floor.drops.iter().enumerate().filter(|(_, d)| fresh(&d.frost)).filter_map(|(n, d)| Some((d.at(self.tick)?.0, Mark::Drop(n)))));
                 let half = |p: &Pool| Vec3::new(p.wide.x / 2.0, 0.0, p.wide.y / 2.0);
                 marks.extend(floor.pools.iter().enumerate().filter(|(_, p)| p.full() && !p.frozen(self.tick)).map(|(n, p)| (from.clamp(p.top - half(p), p.top + half(p)), Mark::Pool(n))));
+                marks.extend(twisters(true));
                 FROST_RANGE
             }
             Spell::Ember => {
@@ -472,7 +493,8 @@ impl World {
             if flat.length() < RADIUS { 1.0 } else { flat.normalize().dot(p.facing) }
         };
         let seen = |at: Vec3| spell == Spell::Vine || level.same_room(at, from);
-        let cost = |m: &(Vec3, Mark)| (m.0 - from).length() * 0.3 - ahead(m.0 - from) * 60.0;
+        // 큰 보스가 뒤에 있어도 앞의 기름이나 회오리를 먼저 겨눈다.
+        let cost = |m: &(Vec3, Mark)| (m.0 - from).length() * 0.3 - ahead(m.0 - from) * 60.0 + if m.1 == Mark::Boss { 12.0 } else { 0.0 };
         marks.into_iter().filter(|m| (m.0 - from).length() < range && ahead(m.0 - from) > AIM_COS && seen(m.0)).min_by(|a, b| cost(a).total_cmp(&cost(b)))
     }
 
@@ -521,6 +543,9 @@ impl World {
         let balls: Vec<usize> = level.enemies.iter().enumerate().filter(|(_, e)| e.ball.is_some() && blown(e.pos)).map(|(n, _)| n).collect();
         let crates: Vec<usize> = level.crates.iter().enumerate().filter(|(_, c)| !c.held && blown(c.pos)).map(|(n, _)| n).collect();
         let seals: Vec<usize> = level.blocks.iter().enumerate().filter(|(_, b)| b.look == Look::Sealed(Element::Wind) && b.half.y > 0.0 && blown(b.nearest(from))).map(|(n, _)| n).collect();
+        let thing = |at: Vec3| blown(at.with_y(from.y));
+        let hazards: Vec<usize> = level.floor.iter().flat_map(|f| f.hazards.iter().enumerate()).filter(|(_, h)| thing(h.pos)).map(|(n, _)| n).collect();
+        let bales: Vec<usize> = level.floor.iter().flat_map(|f| f.props.iter().enumerate()).filter(|(_, p)| thing(p.pos)).map(|(n, _)| n).collect();
         let boss = level.floor.as_ref().and_then(|f| f.fighting()).filter(|b| blown(b.pos - (b.pos - from).normalize_or_zero() * b.radius.min(b.pos.distance(from)))).map(|b| b.pos);
 
         if friend {
@@ -539,6 +564,7 @@ impl World {
         hit.into_iter().for_each(|n| self.strike(n, GUST_DAMAGE, true));
         crates.into_iter().for_each(|n| self.level.crates[n].vel = dir * 10.0 + Vec3::Y * 6.0);
         seals.into_iter().for_each(|n| self.level.blocks[n].reveal());
+        self.return_seeds(&hazards, &bales);
         if let Some(at) = boss {
             self.strike_boss(GUST_DAMAGE, Some(Element::Wind), at);
         }
@@ -565,13 +591,25 @@ impl World {
         });
         let plate = plates.min_by(|a, b| a.distance(from).total_cmp(&b.distance(from)));
         let Some(foot) = plate.or_else(|| self.ahead(i, [2.6, 1.8])).filter(|&at| self.level.room_for_pillar(at)) else { return false };
-        let until = self.lasts(PILLAR_TICKS);
-        let born = self.tick;
-        self.level.floor_mut().spells.pillar = Some(Raised { foot, tip: foot + Vec3::Y * PILLAR_HALF.y * 2.0, born, until });
-        let shape = Block { center: foot - Vec3::Y * PILLAR_HALF.y, half: PILLAR_HALF, rot: Quat::IDENTITY, look: Look::Pillar(true) };
+        let (post, shape) = self.column(foot);
+        self.level.floor_mut().spells.pillar = Some(post);
         let made = self.level.floor_mut().spells.pillar_block;
         self.level.floor_mut().spells.pillar_block = Some(self.lay(made, shape));
         true
+    }
+
+    /// `foot`에서 막 솟기 시작하는 기둥.
+    fn column(&self, foot: Vec3) -> (Raised, Block) {
+        let post = Raised { foot, tip: foot + Vec3::Y * PILLAR_HALF.y * 2.0, born: self.tick, until: self.lasts(PILLAR_TICKS) };
+        (post, Block { center: foot - Vec3::Y * PILLAR_HALF.y, half: PILLAR_HALF, rot: Quat::IDENTITY, look: Look::Pillar(true) })
+    }
+
+    /// `foot`에 얼음 기둥을 세운다.
+    pub(crate) fn raise_ice(&mut self, foot: Vec3) {
+        let (post, shape) = self.column(foot);
+        self.level.floor_mut().spells.ice = Some(post);
+        let made = self.level.floor_mut().spells.ice_block;
+        self.level.floor_mut().spells.ice_block = Some(self.lay(made, shape));
     }
 
     fn vine(&mut self, i: usize) -> bool {
@@ -579,7 +617,9 @@ impl World {
         let feet = p.pos - Vec3::Y * RADIUS;
         let Some((tip, _)) = self.mark(i, Spell::Vine) else { return false };
         let until = self.lasts(VINE_TICKS);
-        let vine = Raised { foot: feet, tip, born: self.tick, until };
+        // 밑동이 발보다 조금 뒤에 있어야 멈춰 섰던 사람도 가파른 다리에 걸리지 않고 오른다.
+        let foot = feet - (tip - feet).with_y(0.0).normalize_or_zero() * 0.25;
+        let vine = Raised { foot, tip, born: self.tick, until };
         let shape = deck(&vine, self.tick);
         self.level.floor_mut().spells.vine = Some(vine);
         let made = self.level.floor_mut().spells.vine_block;
@@ -639,6 +679,7 @@ impl World {
                 self.level.floor_mut().sprouts[n].wake(tick);
             }
             Some((_, Mark::Block(n))) => self.level.blocks[n].reveal(),
+            Some((_, Mark::Twister(n))) => self.soak_twister(n),
             Some((_, Mark::Enemy(n))) if beat => self.strike(n, JET_DAMAGE, true),
             Some((at, Mark::Boss)) if beat => _ = self.strike_boss(JET_DAMAGE, Some(Element::Water), at),
             _ => {}
@@ -659,6 +700,7 @@ impl World {
             Some(Mark::Drop(n)) => floor.drops[n].frost.freeze(tick, ticks),
             Some(Mark::Pool(n)) => floor.pools[n].until = tick + ticks,
             Some(Mark::Enemy(n)) => self.level.enemies[n].frozen = tick + ticks,
+            Some(Mark::Twister(n)) => self.freeze_twister(n),
             Some(Mark::Boss) => _ = self.strike_boss(FROST_DAMAGE, Some(Element::Water), to),
             _ => {}
         }
@@ -744,6 +786,7 @@ impl World {
         if let Some(to) = boss {
             self.strike_boss(BLAST_DAMAGE, Some(Element::Fire), to);
         }
+        self.burn_hay(at, BLAST_RADIUS);
         let tick = self.tick;
         for oil in self.level.floor_mut().spells.oils.iter_mut().filter(|o| o.fuse.is_none() && o.at.distance(at) < FUSE_REACH) {
             oil.fuse = Some(tick.max(oil.born + OIL_FLIGHT) + FUSE_TICKS);
@@ -763,8 +806,8 @@ impl World {
         spells.oils.retain(|o| o.until > tick || o.fuse.is_some());
         let (due, left): (Vec<Oil>, Vec<Oil>) = std::mem::take(&mut spells.oils).into_iter().partition(|o| o.fuse.is_some_and(|f| f <= tick));
         spells.oils = left;
-        let (pillar, vine) = (spells.pillar.clone(), spells.vine.clone());
-        let (post, bridge) = (spells.pillar_block, spells.vine_block);
+        let (pillar, ice, vine) = (spells.pillar.clone(), spells.ice.clone(), spells.vine.clone());
+        let (post, icicle, bridge) = (spells.pillar_block, spells.ice_block, spells.vine_block);
 
         for pool in &mut floor.pools {
             let frozen = pool.frozen(tick);
@@ -776,10 +819,11 @@ impl World {
                 pool.level = (pool.level + if on { POOL_SPEED } else { -POOL_SPEED }).clamp(0.0, 1.0);
             }
         }
-        if let Some((block, p)) = post.zip(pillar) {
+        for (n, (block, p)) in [post.zip(pillar), icicle.zip(ice)].into_iter().enumerate().filter_map(|(n, p)| Some((n, p?))) {
             if p.until <= tick {
                 self.level.blocks[block].remove();
-                self.level.floor_mut().spells.pillar = None;
+                let spells = &mut self.level.floor_mut().spells;
+                *[&mut spells.pillar, &mut spells.ice][n] = None;
             } else {
                 let risen = ((tick - p.born) as f32 * PILLAR_RISE).min(PILLAR_HALF.y * 2.0);
                 let to = p.foot + Vec3::Y * (risen - PILLAR_HALF.y);
