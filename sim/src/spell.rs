@@ -1025,6 +1025,25 @@ mod tests {
     }
 
     #[test]
+    fn a_steep_bridge_is_walked_from_a_standstill() {
+        // 건 사람과, 그 조금 뒤에 붙어 선 짝
+        for back in [0.0, 0.3, 0.6, 1.0] {
+            let mut w = world(&[], 2, [Element::Earth; 2]);
+            w.level.wall(Vec3::new(14.0, 0.0, -7.0), Vec3::new(20.0, 9.0, 7.0), Look::Prop);
+            w.level.anchor(Vec3::new(14.0, 9.0, 0.0), None);
+            put(&mut w, 1, Vec3::ZERO);
+            put(&mut w, 0, Vec3::X * -back);
+            cast(&mut w, 1);
+            let up = |w: &World, i: usize| pos(w, i).x > 14.0 && pos(w, i).y > 9.0;
+            while !(up(&w, 0) && up(&w, 1)) {
+                assert!(w.tick < 300, "{back} {} {}", pos(&w, 0), pos(&w, 1));
+                let input = [0, 1].map(|i| if up(&w, i) { Input::IDLE } else { EAST });
+                run(&mut w, 1, input);
+            }
+        }
+    }
+
+    #[test]
     fn temporary_floors_are_never_the_way_back() {
         let mut w = world(&[[2.0, 14.0]], 2, [Element::Earth; 2]);
         w.level.anchor(Vec3::new(14.5, 0.0, 0.0), None);
