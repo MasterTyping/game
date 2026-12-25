@@ -1,6 +1,7 @@
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use glam::{Quat, Vec3};
+use sim::castle::Place;
 
 use super::gothic;
 use super::{Spot, Spots, alike};
@@ -25,13 +26,12 @@ const fn piece(shape: Shape, wide: f32, high: f32, least: f32, most: f32, off: f
     Piece { shape, wide, high, least, most, off }
 }
 
-const BIG: [Piece; 6] = [
-    piece(SteamBoiler, 1.45, 2.85, 0.9, 1.1, -0.08),
+const BIG: [Piece; 5] = [
+    piece(Bookcase, 2.4, 4.07, 0.7, 1.0, 0.0),
     piece(PartsShelf, 1.6, 2.55, 0.9, 1.4, 0.0),
     piece(WorkBench, 2.0, 1.95, 0.95, 1.25, 0.0),
     piece(ClockCase, 0.9, 2.8, 0.9, 1.5, 0.0),
     piece(CrateStack, 1.75, 1.75, 0.7, 1.2, 0.05),
-    piece(PipeCluster, 1.3, 3.0, 0.95, 1.5, 0.0),
 ];
 const MIDDLE: [Piece; 5] = [
     piece(GearHeap, 1.7, 1.2, 0.38, 1.1, 0.0),
@@ -46,11 +46,9 @@ const SMALL: [Piece; 3] = [
     piece(OilCans, 0.85, 0.62, 0.7, 1.3, 0.24),
 ];
 
-const OAK: u32 = 0x7a4a2c;
-const SHADE: u32 = 0x50301f;
-const PALE: u32 = 0xd2a468;
+/// 붉은 나무를 그을린 빛깔로 누르는 곱수.
+const SOOT: Vec3 = Vec3::new(0.55, 0.68, 0.86);
 const BRASS: u32 = 0xc09040;
-const COPPER: u32 = 0xb4643c;
 const IRON: u32 = 0x4c4854;
 /// 깃발. 빨강은 위험의 색이라 쓰지 않는다.
 const CLOTHS: [u32; 4] = [0x2a5f5c, 0x2c4568, 0x80552a, 0x3c5436];
@@ -176,9 +174,9 @@ fn faces(spots: &Spots) -> Vec<Face> {
 
 type Maker = fn(&mut Rig, &Spot);
 /// 한 칸의 가운데에 거는 큰 것: 폭과 높이, 만드는 함수.
-const GREAT: [([f32; 2], Maker); 2] = [([2.8, 4.4], window), ([1.7, 3.9], tank)];
+const GREAT: [([f32; 2], Maker); 2] = [([2.8, 4.4], window), ([2.4, 3.0], banner)];
 /// 그 양옆에 거는 좁은 것.
-const SLIM: [([f32; 2], Maker); 6] = [([2.4, 3.0], banner), ([1.6, 1.4], valve), ([1.7, 3.9], tank), ([1.6, 3.4], weights), ([2.4, 3.0], banner), ([1.7, 3.6], pipes)];
+const SLIM: [([f32; 2], Maker); 1] = [([2.4, 3.0], banner)];
 
 /// 벽 하나를 층층이 나누어, 층마다 가운데의 큰 것과 양옆의 좁은 것을 걸고 그 사이로 관이나 전선을 두른다.
 fn hangings(out: &mut Vec<Instance>, mut face: Face, turn: &mut usize) {
@@ -202,7 +200,7 @@ fn hangings(out: &mut Vec<Instance>, mut face: Face, turn: &mut usize) {
                 *turn += 1;
                 let lift = s.roll(salt + 2 + far as u32) * 0.7;
                 let x = middle + side * far;
-                let mut choice = (0..deck.len()).map(|n| deck[(*turn + n) % deck.len()]).chain((s.roll(salt + 60 + far as u32) < 0.4).then_some(([1.6, 1.4], valve as Maker)));
+                let mut choice = (0..deck.len()).map(|n| deck[(*turn + n) % deck.len()]);
                 if let Some((size, make)) = choice.find(|(size, _)| face.take(x, base + lift, *size, 0.0) || face.take(x, base - 0.8, *size, 0.0)) {
                     let foot = face.taken[face.taken.len() - 1][2] + 0.3;
                     make(&mut Rig::new(out, face.at(x, foot + size[1] / 2.0), face.turn), &Spot { luck: s.roll(salt + 40 + *turn as u32 % 97), ..s });
@@ -221,7 +219,7 @@ fn hangings(out: &mut Vec<Instance>, mut face: Face, turn: &mut usize) {
             let mut y = low + 0.6;
             while y < high - 1.5 {
                 *turn += 1;
-                let mut choice = (0..2).map(|n| GREAT[(*turn + n) % 2]).chain((0..6).map(|n| SLIM[(*turn + n) % 6]));
+                let mut choice = (0..2).map(|n| GREAT[(*turn + n) % 2]);
                 if let Some((size, make)) = choice.find(|(size, _)| face.take(x, y, *size, 1.1)) {
                     make(&mut Rig::new(out, face.at(x, y + size[1] / 2.0), face.turn), &Spot { luck: s.roll(700 + *turn as u32 % 97), ..s });
                 }
@@ -246,26 +244,8 @@ fn run(out: &mut Vec<Instance>, face: &mut Face, [west, east]: [f32; 2], y: f32,
         let (long, from) = (to - x - 0.5, x + 0.25);
         face.take(from + long / 2.0, y, [long, 0.9], 0.0);
         let mut rig = Rig::new(out, face.at(from, y), face.turn);
-        if turn.wrapping_add(x as i32 as usize).is_multiple_of(3) { cables(&mut rig, long) } else { conduit(&mut rig, long, turn) }
+        if turn.wrapping_add(x as i32 as usize).is_multiple_of(3) { cables(&mut rig, long) }
         x = to + 2.0;
-    }
-}
-
-/// 굵은 관과 가는 관. 양 끝은 벽으로 꺾여 들어간다.
-fn conduit(rig: &mut Rig, long: f32, turn: usize) {
-    let v = Vec3::new;
-    let colors = [COPPER, 0x3e7470, 0x565c6a];
-    for (n, (y, size)) in [(0.24, 1.0), (0.72, 0.55)].into_iter().enumerate() {
-        let color = hex(colors[(turn + n) % 3]) * 1.3;
-        let (from, to, z) = (0.3 + n as f32 * 0.5, long - 0.3 - n as f32 * 0.8, 0.25 * size);
-        for (x, turn) in [(from, 0.0), (to, PI)] {
-            rig.turned(DuctEnd, v(x, y, z), Quat::from_rotation_z(turn), Vec3::splat(size), color);
-        }
-        let count = ((to - from) / 3.0).round().max(1.0);
-        let step = (to - from) / count;
-        for i in 0..count as u32 {
-            rig.turned(CopperDuct, v(from + (i as f32 + 0.5) * step, y, z), Quat::IDENTITY, v(step / 2.0, 0.3 * size, 0.3 * size), color);
-        }
     }
 }
 
@@ -281,13 +261,7 @@ fn cables(rig: &mut Rig, long: f32) {
 /// 불 켜진 아치 창. 유리는 등불보다 어두워 종이나 구슬로 보이지 않는다.
 fn window(rig: &mut Rig, s: &Spot) {
     let at = rig.at - rig.rot * Vec3::Y * 0.6;
-    gothic::window(rig.out, at, rig.rot, [1.6, 2.6], 0xd2c4bc, Some(hex(0xe08a3c) * (0.6 + s.roll(20) * 0.25)));
-}
-
-/// 벽에 반쯤 묻힌 구리 통.
-fn tank(rig: &mut Rig, s: &Spot) {
-    let color = if s.roll(1) < 0.5 { COPPER } else { 0x3e7470 };
-    rig.turned(CopperTank, Vec3::ZERO, Quat::IDENTITY, Vec3::new(0.7, 1.9, 0.77), hex(color) * 1.3);
+    gothic::window(rig.out, at, rig.rot, [1.6, 2.6], 0xd2c4bc, Some(hex(gothic::style(Place::Clock).panes[0]) * (0.75 + s.roll(20) * 0.25)));
 }
 
 fn banner(rig: &mut Rig, s: &Spot) {
@@ -295,30 +269,10 @@ fn banner(rig: &mut Rig, s: &Spot) {
     gothic::banner(rig.out, at, rig.rot, 2.1, hex(CLOTHS[(s.roll(1) * 4.0) as usize % 4]));
 }
 
-fn weights(rig: &mut Rig, _: &Spot) {
-    hang(rig.out, rig.at + rig.rot * Vec3::new(0.0, 1.7, 0.42), rig.rot, 1.75);
-}
-
-fn valve(rig: &mut Rig, s: &Spot) {
-    flipped(rig, ValveWheel, -0.7, 1.2, s);
-}
-
-fn pipes(rig: &mut Rig, s: &Spot) {
-    // 곁에 이미 있으면 추를 매단다.
-    if alike(rig.out, PipeCluster, rig.at - Vec3::Y * 1.8) { weights(rig, s) } else { flipped(rig, PipeCluster, -1.8, 1.18, s) }
-}
-
-/// 좌우와 빛깔을 바꾸어 같은 모형이 되풀이되어 보이지 않게 한다.
-fn flipped(rig: &mut Rig, shape: Shape, y: f32, size: f32, s: &Spot) {
-    let tint = [Vec3::ONE, Vec3::new(1.1, 0.95, 0.8), Vec3::new(0.82, 1.0, 1.02)][(s.roll(3) * 3.0) as usize % 3];
-    rig.turned(shape, Vec3::Y * y, Quat::IDENTITY, Vec3::new(if s.roll(2) < 0.5 { size } else { -size }, size, size), tint);
-}
-
 // ---- 바닥
 
 /// 긴 쪽과 짧은 쪽(m), 만드는 함수. 모두 바닥과 거의 같은 높이라 밟고 지나간다. 둥근 것은 발판 스위치로, 문짝과 쇠살과 쇠판은 함정으로 보이므로 만들지 않는다.
-const BROAD: [([f32; 2], Maker); 5] = [([7.0, 5.0], inlay), ([8.0, 2.0], strip), ([4.0, 4.0], chalk), ([5.0, 3.0], rug), ([5.0, 3.0], shavings)];
-const NARROW: [([f32; 2], Maker); 2] = [([3.0, 3.0], shavings), ([3.0, 2.0], patches)];
+const BROAD: [([f32; 2], Maker); 3] = [([7.0, 5.0], inlay), ([4.0, 4.0], chalk), ([5.0, 3.0], rug)];
 
 /// 넓은 마루의 가운데를 채운다. 큰 것을 띄엄띄엄 놓은 다음, 남은 곳에 작은 것을 더 성기게 놓는다.
 fn floors(out: &mut Vec<Instance>, ground: &[Spot]) {
@@ -336,7 +290,7 @@ fn floors(out: &mut Vec<Instance>, ground: &[Spot]) {
     order.sort_by(|a, b| a.luck.total_cmp(&b.luck));
     let mut taken: Vec<(Vec3, [f32; 2], usize)> = vec![];
     // 뒤의 둘은 서로 띄우는 거리와, 같은 것끼리 띄우는 거리다.
-    for (first, kinds, apart, alike) in [(0, &BROAD[..], 3.4, 18.0), (10, &NARROW[..], 3.4, 14.0)] {
+    for (first, kinds, apart, alike) in [(0, &BROAD[..], 3.4, 18.0)] {
         let mut turn = 0;
         for s in &order {
             let ways = (0..kinds.len() * 2).map(|n| ((turn + n / 2) % kinds.len(), (n % 2 == 0) == (s.roll(2) < 0.6)));
@@ -364,29 +318,7 @@ fn even(size: [f32; 2]) -> Vec3 {
 
 /// 별 셋을 짜 넣고 놋쇠 줄을 두른 마루.
 fn inlay(rig: &mut Rig, _: &Spot) {
-    rig.turned(Parquet, Vec3::NEG_Y * 0.02, Quat::IDENTITY, Vec3::new(3.3, 0.05, 2.3), Vec3::ONE);
-}
-
-/// 놋쇠 줄 사이에 짙은 널을 길이로 깐 띠. 가로대가 있으면 사다리로 보이므로 두지 않는다.
-fn strip(rig: &mut Rig, s: &Spot) {
-    rig.material = WOOD;
-    for i in 0..3 {
-        for side in [-1.0, 1.0] {
-            let cut = (s.roll(3 + i) - 0.5) * 1.6;
-            let long = 3.8 - side * cut;
-            rig.part(Box, [side * 3.8 - side * long / 2.0, 0.0, (i as f32 - 1.0) * 0.42], [long - 0.04, 0.03, 0.39], [0x8a5836, 0x7a4a2c, 0x9c6840][(i as usize + (side > 0.0) as usize) % 3]);
-        }
-    }
-    rig.material = PLAIN;
-    for z in [-0.72, 0.72] {
-        rig.part(Box, [0.0, 0.006, z], [7.7, 0.04, 0.12], BRASS);
-    }
-    for x in [-3.85, 3.85] {
-        rig.part(Box, [x, 0.01, 0.0], [0.22, 0.045, 1.6], IRON);
-        for z in [-0.6, 0.0, 0.6] {
-            rig.part(Box, [x, 0.02, z], [0.09, 0.045, 0.09], BRASS);
-        }
-    }
+    rig.turned(Parquet, Vec3::NEG_Y * 0.02, Quat::IDENTITY, Vec3::new(3.3, 0.05, 2.3), Vec3::new(0.40, 0.46, 0.55));
 }
 
 /// 술이 달린 깔개.
@@ -433,33 +365,6 @@ fn chalk(rig: &mut Rig, s: &Spot) {
     }
 }
 
-/// 대팻밥과 톱밥, 흘린 못. 다가가야 보이는 잔 것이다.
-fn shavings(rig: &mut Rig, s: &Spot) {
-    for i in 0..18 {
-        let (a, far) = (s.roll(300 + i) * TAU, s.roll(400 + i).sqrt() * 1.35);
-        let curl = Quat::from_rotation_y(s.roll(500 + i) * TAU);
-        let at = Vec3::new(a.cos() * far, 0.0, a.sin() * far * 0.8);
-        let long = 0.12 + s.roll(600 + i) * 0.24;
-        rig.turned(Box, at, curl * Quat::from_rotation_z(0.25), Vec3::new(long, 0.012, 0.08), hex([0xf0d49a, 0xe2b878, 0xc99a5c][i as usize % 3]));
-        if i % 6 == 0 {
-            rig.turned(Box, at + Vec3::X * 0.2, curl, Vec3::new(0.16, 0.025, 0.025), hex(IRON));
-        }
-    }
-    // 켜다 만 널과 자
-    rig.material = WOOD;
-    rig.turned(Box, Vec3::new(0.1, 0.03, 0.2), Quat::from_rotation_y(0.5), Vec3::new(1.9, 0.06, 0.26), hex(PALE));
-    rig.turned(Box, Vec3::new(-0.1, 0.03, -0.35), Quat::from_rotation_y(0.32), Vec3::new(1.4, 0.05, 0.2), hex(OAK));
-}
-
-/// 못질해 덧댄 널.
-fn patches(rig: &mut Rig, s: &Spot) {
-    rig.rot *= Quat::from_rotation_y((s.roll(1) - 0.5) * 0.3);
-    rig.material = WOOD;
-    for i in 0..4 {
-        rig.turned(Box, Vec3::new((s.roll(8 + i) - 0.5) * 0.5, 0.002, -0.45 + i as f32 * 0.3), Quat::from_rotation_y((s.roll(5 + i) - 0.5) * 0.12), Vec3::new(1.7, 0.035, 0.26), hex([OAK, 0x966038, SHADE][i as usize % 3]));
-    }
-}
-
 /// 방을 두른 낮은 난간의 바깥 면. 남쪽을 등진 화면에서는 맨 앞에 크게 보인다. 난간은 -2m에서 0.8m까지 선다.
 fn skirts(out: &mut Vec<Instance>, rails: &[(Vec3, Vec3, f32, f32)]) {
     for &(middle, way, long, _) in rails {
@@ -468,10 +373,10 @@ fn skirts(out: &mut Vec<Instance>, rails: &[(Vec3, Vec3, f32, f32)]) {
         let mut rig = Rig::new(out, middle - turn * Vec3::X * long / 2.0, turn);
         let step = long / bays;
         for i in 0..=bays as u32 {
-            rig.turned(ApronPost, Vec3::X * i as f32 * step, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
+            rig.turned(ApronPost, Vec3::X * i as f32 * step, Quat::IDENTITY, Vec3::ONE, SOOT);
             if (i as f32) < bays {
                 let shape = if i % 3 == 1 { ApronWheels } else { ApronArcade };
-                rig.turned(shape, Vec3::X * (i as f32 + 0.5) * step, Quat::IDENTITY, Vec3::new(step / 2.0, 1.0, 1.0), Vec3::ONE);
+                rig.turned(shape, Vec3::X * (i as f32 + 0.5) * step, Quat::IDENTITY, Vec3::new(step / 2.0, 1.0, 1.0), SOOT);
             }
         }
     }
@@ -567,19 +472,14 @@ fn line(out: &mut Vec<Instance>, wall: &[Spot], turns: &mut [usize; 4]) {
         let sway = if p.least < 0.85 { (s.roll(10) - 0.5) * 0.3 } else { 0.0 };
         place(out, p, at, s.turn() * Quat::from_rotation_y(sway), size);
         // 얕은 가구 앞에는 작은 것을 겹친다.
-        if matches!(p.shape, PartsShelf | ClockCase | PipeCluster) && s.roll(11) < 0.7 {
+        if matches!(p.shape, PartsShelf | ClockCase | Bookcase) && s.roll(11) < 0.7 {
             if let Some(small) = [OilCans, BrassVases].into_iter().find(|k| !alike(out, *k, at)) {
                 prop(out, small, at + s.out * 0.84 + side * (s.roll(13) - 0.5) * p.wide * 0.7, s.turn() * Quat::from_rotation_y(s.roll(14) - 0.5), 0.72);
             }
         }
-        // 낮은 무더기 뒤의 빈 벽에는 관이나 도르래를 건다.
-        if p.high < 1.4 && room > 3.4 && s.roll(16) < 0.75 {
-            turns[3] += 1;
-            match turns[3] % 3 {
-                0 if !alike(out, PipeCluster, at) => prop(out, PipeCluster, at, s.turn(), 1.1),
-                1 if !alike(out, ValveWheel, at) => prop(out, ValveWheel, at + Vec3::Y * 1.75, s.turn(), 1.2),
-                _ => hang(out, at + Vec3::Y * 3.5 + s.out * 0.4, s.turn(), 1.0),
-            }
+        // 낮은 무더기 뒤의 빈 벽에는 도르래를 건다.
+        if p.high < 1.4 && room > 3.4 && s.roll(16) < 0.35 {
+            hang(out, at + Vec3::Y * 3.5 + s.out * 0.4, s.turn(), 1.0);
         }
         // 이웃과 살짝 겹쳐야 한 무더기로 보인다.
         x += p.wide * size * 0.93;
@@ -590,7 +490,6 @@ fn place(out: &mut Vec<Instance>, p: &Piece, at: Vec3, turn: Quat, size: f32) {
     let at = at + turn * Vec3::Z * p.off * size;
     prop(out, p.shape, at, turn, size);
     match p.shape {
-        SteamBoiler => glow(out, at, turn, size, [0.0, 0.36, 1.105], [0.33, 0.29, 0.03]),
         LampPost => glow(out, at, turn, size, [0.42, 1.865, 0.34], [0.30, 0.35, 0.30]),
         CrateStack => glow(out, at, turn, size, [0.55, 0.82, 0.34], [0.23, 0.27, 0.23]),
         _ => {}
@@ -644,7 +543,7 @@ mod tests {
                 let (low, high) = bounds(make, luck);
                 assert!(high.x.max(-low.x) < wide / 2.0 + 0.3 && high.y.max(-low.y) < tall / 2.0 + 0.3 && high.z < 1.1, "벽 {n} {low} {high}");
             }
-            for (n, ([long, short], make)) in BROAD.into_iter().chain(NARROW).enumerate() {
+            for (n, ([long, short], make)) in BROAD.into_iter().enumerate() {
                 let (low, high) = bounds(make, luck);
                 // 분필 그림은 아무 쪽으로나 돌려 그린다.
                 assert!(high.x.max(-low.x) < long / 2.0 + 0.6 && high.z.max(-low.z) < short / 2.0 + 0.6 && high.y < 0.1, "바닥 {n} {low} {high}");

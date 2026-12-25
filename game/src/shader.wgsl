@@ -1202,7 +1202,7 @@ fn panes(p: vec3f, d: vec3f) -> f32 {
     if (b.w > 0.0) {
         y -= floor((hit.y - b.x) / b.w) * b.w;
     }
-    let soft = 0.04 + 0.03 * t;
+    let soft = 0.03 + 0.015 * t;
     let wide = a.w * (1.0 - pow(clamp((y - b.y) / (b.z - b.y), 0.0, 1.0), 1.6));
     let bars = smoothstep(0.03, 0.03 + soft, abs(x)) * smoothstep(0.02, 0.02 + soft, abs(fract(y / 1.1) - 0.5) * 1.1);
     return smoothstep(wide + soft, wide - soft, abs(x)) * smoothstep(b.x - soft, b.x + soft, y) * smoothstep(b.z + soft, b.z - soft, y) * bars
@@ -2798,13 +2798,14 @@ fn paint(in: Varying, at: Slopes) -> vec4f {
     let still = ground_like || in.material == GRASS;
     let up = normal.y * 0.5 + 0.5;
     var ambient = mix(scene.low.rgb, scene.high.rgb, up);
-    var beam_color = scene.key.rgb * mix(0.28, 1.0, pane);
+    var beam_color = scene.key.rgb * mix(0.16, 1.0, pane);
     if (still) {
         // 천장으로 갈수록 어둠에 묻힌다.
-        ambient *= mix(1.0, 0.45, smoothstep(scene.low.w, scene.low.w + 6.0, in.world.y));
+        ambient *= mix(1.0, 0.75, smoothstep(scene.low.w, scene.low.w + 6.0, in.world.y));
     } else {
         ambient = mix(ambient, mix(vec3f(0.19, 0.20, 0.28), vec3f(0.29, 0.37, 0.50), up), 0.5) * 1.35;
-        beam_color = max(beam_color, vec3f(0.45)) * 1.35;
+        // 달빛이 센 방에서도 사람과 소품이 하얗게 타지 않게 위를 막는다.
+        beam_color = clamp(beam_color, vec3f(0.45), vec3f(1.3)) * 1.35;
     }
     var rim = pow(1.0 - abs(dot(normal, view)), 3.0) * rim_light;
     if (scene.sun.w > 0.0) {
@@ -2940,7 +2941,7 @@ fn shafts(here: vec3f, rows: mat4x4f, jitter: f32) -> vec3f {
     }
     // 넓은 구멍의 빛은 줄기가 되지 않고 화면 전체를 뿌옇게 덮으므로 옅게 한다.
     let wide = select(1.0, min(1.0, 9.0 / scene.panes[0].w), scene.key.w == 2.0);
-    return scene.key.rgb * min(light / 5.0 * far * 0.006 * wide * wide, 0.35);
+    return scene.key.rgb * min(light / 5.0 * far * 0.0035 * wide * wide, 0.35);
 }
 
 @fragment

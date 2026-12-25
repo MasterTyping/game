@@ -15,7 +15,7 @@ use crate::models::{DARK, Rig, hex};
 use crate::render::{GLOW, Instance, PLAIN, STONE, WOOD};
 use crate::shapes::Shape::*;
 
-const FACE: u32 = 0xfff1d0;
+const FACE: u32 = 0x8f8a82;
 
 /// 물결이 나올 쪽을 알리는 테의 반지름.
 pub const EDGE: f32 = RIM - 0.6;

@@ -18,7 +18,7 @@ pub fn decor(out: &mut Vec<Instance>) {
     let mut rig = Rig::new(out, Vec3::X * SPANS[PENDULUM][0], Quat::IDENTITY);
     let [north, south] = VAST;
     // 북쪽 벽을 거의 채우는 시계판. 방에 들어서면 추 너머로 보인다.
-    dial(&mut rig, Vec3::new(MIDDLE, FACE_AT, north + 0.5), 24.0);
+    dial(&mut rig, Vec3::new(MIDDLE, FACE_AT, north + 0.5), 24.0, Quat::IDENTITY);
     for x in [GREAT[0] + 3.0, GAP[0] + 1.6, GAP[1] - 1.6, GREAT[1] - 3.0] {
         rig.material = STONE;
         rig.part(Box, [x, 15.0, north + 0.7], [2.0, 38.0, 1.4], 0xba7f48);
