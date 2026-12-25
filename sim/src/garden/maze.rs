@@ -2,13 +2,14 @@
 //! 십자 길 끝마다 뜰이 하나씩 있다. 뜰의 등불 넷을 켜면 가운데 새장이 내려가고, 반쪽 열쇠를 쥐면 동쪽의 꽃잎 문이 열린다.
 //! 뜰마다 1P와 2P의 스킬 한 쌍이 자물쇠다: 돌기둥과 회오리, 돌풍과 불씨, 기름과 불씨, 물줄기와 얼리기. 달아나는 길에는 돌기둥과 불씨다.
 
-use glam::{Quat, Vec2, Vec3};
+use glam::{Vec2, Vec3};
 
 use super::{HALVES, MAZE};
-use crate::camera::{BEHIND, FRONT, Shot, View, Way};
+use crate::camera::{BEHIND, FRONT, Shot, TOP, View, Way};
 use crate::castle::{Blade, Drop, HEDGE, Mover, Wind, sees_enemy};
-use crate::level::{EnemyKind, Level, Look, Switch, SwitchKind};
+use crate::level::{EnemyKind, Lesson, Level, Look, Sign, Switch, SwitchKind};
 use crate::rooms::{Bot, bell, plate, slide};
+use crate::rpg::Element;
 use crate::spell::Spell;
 use crate::{Input, World};
 
@@ -249,6 +250,23 @@ pub(super) fn build(l: &mut Level, at: f32) {
         l.add_fruit(v(x, 0.8, z), big);
     }
 
+    // 짝짓기마다 1P와 2P가 쓸 스킬을 나란히 알린다. 달아나는 길에서는 동쪽을 보고 읽는다.
+    let signs = [
+        (Lesson::Cast(Element::Earth), Lesson::Cast(Element::Wind), v(18.0, 3.9, 6.8), Vec3::X),
+        (Lesson::Cast(Element::Earth), Lesson::Glide, v(12.0, 3.9, 3.4), Vec3::X),
+        (Lesson::Cast(Element::Wind), Lesson::Cast(Element::Fire), v(6.0, 3.9, -19.5), Vec3::X),
+        (Lesson::Cast(Element::Fire), Lesson::Cast(Element::Fire), v(50.5, 3.9, -15.5), Vec3::X),
+        (Lesson::Cast(Element::Water), Lesson::Cast(Element::Water), v(50.0, 3.9, 6.8), Vec3::X),
+        (Lesson::Cast(Element::Earth), Lesson::Cast(Element::Fire), v(124.5, 5.2, 0.0), Vec3::Z),
+    ];
+    for (one, two, at, across) in signs {
+        for (player, lesson, side) in [(0, one, -2.7), (1, two, 2.7)] {
+            l.signs.push(Sign { lesson, player, pos: at + across * side, across });
+        }
+    }
+
+    // 물받이는 등 뒤 남쪽에 있어, 그 앞에서는 화면을 남쪽으로 옮겨 사람과 판과 물받이를 함께 보인다.
+    l.zone(v(40.3, -20.0, 7.5), v(60.9, SKY, 13.0), View::Chase { way: Way::Line(Vec3::NEG_Z), shot: Shot { back: 6.2, up: 15.0, ahead: -3.0, ..TOP } });
     l.zone(v(-1.0, -20.0, north - 1.0), v(YARDS + 1.0, SKY, south + 1.0), View::top(Vec3::NEG_Z));
     // 달아날 때는 뒤쫓는 폭풍을 앞에서 보다가, 멈칫하는 지그재그에서 돌아서 출구를 내다본다.
     // 막 지나온 울타리에 화면이 밀려 들어가지 않게 뒤는 벽을 뚫어 본다.
@@ -349,7 +367,7 @@ const LINKS: [(usize, usize, [f32; 2], Option<usize>); 31] = [
 
 /// 방 안에 있고 아직 끝내지 않았을 때의 자동 입력. 끝낸 뒤 나가는 것은 `garden::bot`이 한다.
 pub(super) fn bot(bot: &Bot, at: f32) -> Input {
-    let (p, w, lead) = (bot.p, bot.w, bot.i == 0 || bot.w.solo());
+    let (p, w) = (bot.p, bot.w);
     let foot = Vec2::new(p.pos.x - at, p.pos.z);
     if foot.x > YARDS + 0.5 {
         // 지그재그에서는 트인 쪽에 선 다음에 나아간다.
@@ -617,7 +635,6 @@ pub(super) fn trial(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rpg::Element;
 
     const ROOM: (fn(&mut Level, f32), fn(&Bot, f32) -> Input, usize) = (build, bot, MAZE);
 
