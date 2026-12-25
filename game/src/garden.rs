@@ -49,7 +49,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     tree::decor(out, level, SPANS[1][0]);
     meadow::decor(out, level, SPANS[2][0]);
     maze::decor(out, level, SPANS[3][0]);
-    mill::decor(out, level, SPANS[4][0]);
+    mill::decor(out, SPANS[4][0]);
     yard::decor(out, level, SPANS[0][0]);
     wall::decor(out, level, SPANS[5][0]);
     hill::decor(out, level);
