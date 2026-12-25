@@ -725,7 +725,8 @@ fn sea(dir: vec3f) -> vec3f {
 // 구름바다에 잠긴 곳은 하늘이 그 자리에 그린 구름과 똑같이 칠해, 물가에 금이 가지 않는다.
 fn sunken(color: vec3f, at: vec3f, view: vec3f) -> vec3f {
     if (scene.high.w > 0.0) {
-        return mix(color, gloom(vec3f(0.0, -1.0, 0.0)), smoothstep(scene.misc.x, scene.misc.x - 19.0, at.y));
+        // 벽이 끝난 자리의 `outside`와 같은 빛깔이라야 구덩이의 바닥이 판처럼 보이지 않는다.
+        return mix(color, gloom(view) * 0.4, smoothstep(scene.misc.x, scene.misc.x - 19.0, at.y));
     }
     if (scene.sun.w > 0.0 || at.y > SEA + SWELL || view.y >= 0.0) {
         return color;
