@@ -1,12 +1,12 @@
 //! 시작 화면의 메뉴. 시작하기 전에 소리와 그래픽을 바꾼다.
 
-use glam::Vec2;
+use glam::{Vec2, Vec4};
 use sim::Choice;
 
-use crate::hud::{RED, SUBTITLE, TITLE, rgba, setting};
+use crate::hud::{ASH, CREAM, EMBER, INK, RED, SUBTITLE, TITLE, gilded, prompts, rgba, setting};
 use crate::settings::{DETAILS, Knob, Settings};
 use crate::title::{COLUMN, beside, fit};
-use crate::ui::{Align, Ui};
+use crate::ui::{Align, Style, Ui};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Page {
@@ -140,26 +140,14 @@ fn about(row: Row, settings: &Settings, saved: bool, sure: bool) -> (&'static st
     }
 }
 
-/// 제목의 노랑과, 머리글자의 주황.
-const YELLOW: u32 = 0xffd42e;
-const ORANGE: u32 = 0xff8a2a;
-const PALE: u32 = 0xe6edf6;
-const NAVY: u32 = 0x030812;
-
-/// 낱말의 첫 글자만 주황으로 쓴다.
+/// 어둠에서 떠오른 금박 글자.
 pub(crate) fn heading(ui: &mut Ui, text: &str, middle: Vec2, size: f32, shown: f32) {
-    let start = middle - Vec2::X * ui.width(text, size) / 2.0;
-    for (far, alpha) in [(0.09, 0.45), (0.05, 0.9)] {
+    for (far, alpha) in [(0.13, 0.12), (0.09, 0.25), (0.05, 0.6)] {
         for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0), (0.0, 1.8)] {
-            ui.text(text, start + Vec2::new(x, y) * size * far, size, rgba(NAVY, alpha * shown), Align::Left);
+            ui.text(text, middle + Vec2::new(x, y) * size * far, size, rgba(INK, alpha * shown), Align::Center);
         }
     }
-    let mut x = 0.0;
-    let mut first = true;
-    for c in text.chars() {
-        x += ui.text(&c.to_string(), start + Vec2::X * x, size, rgba(if first { ORANGE } else { YELLOW }, shown), Align::Left);
-        first = c == ' ';
-    }
+    gilded(ui, text, middle, size, shown, Align::Center);
 }
 
 /// 제목과 메뉴. `sure`는 새로 시작을 한 번 눌렀는지다.
@@ -173,35 +161,32 @@ pub fn draw(ui: &mut Ui, menu: &Menu, settings: &Settings, saved: bool, sure: bo
         Page::Common => "설정",
         Page::Graphics => "그래픽",
     };
-    heading(ui, head, Vec2::new(middle, 142.0 * k), 30.0 * k, 1.0);
+    heading(ui, head, Vec2::new(middle, 158.0 * k), 25.0 * k, 1.0);
+    ui.frame(Style::Rule, Vec2::new(middle - 190.0 * k, 136.0 * k), Vec2::new(380.0, 12.0) * k, k, Vec4::ONE);
 
     let rows = menu.rows(saved);
     let step = 44.0;
-    let size = Vec2::new(384.0, rows.len() as f32 * step + 58.0) * k;
+    let size = Vec2::new(384.0, rows.len() as f32 * step + 66.0) * k;
     let top = if wide { ui.size.y - size.y - 74.0 * k } else { ui.size.y - size.y - 44.0 * k };
     let at = Vec2::new(middle - size.x / 2.0, top);
-    ui.rect(at, size, rgba(NAVY, 0.62), 4.0 * k);
-    ui.rect(at, Vec2::new(3.0 * k, size.y), rgba(YELLOW, 0.75), 0.0);
+    ui.frame(Style::Slab, at, size, 1.2 * k, Vec4::ONE.with_w(0.95));
     for (n, &row) in rows.iter().enumerate() {
-        let at = at + Vec2::new(16.0, 10.0 + n as f32 * step) * k;
+        let at = at + Vec2::new(16.0, 14.0 + n as f32 * step) * k;
         let (name, value, text) = about(row, settings, saved, sure);
         let chosen = n == menu.row;
-        let ink = rgba(if chosen { YELLOW } else { PALE }, if chosen { 1.0 } else { 0.86 });
+        let ink = rgba(if chosen { 0xfff3d6 } else { CREAM }, if chosen { 1.0 } else { 0.86 });
         if chosen {
-            let glow = 0.17 + 0.05 * (time * 3.0).sin();
-            ui.rect(at, Vec2::new(354.0, step - 4.0) * k, rgba(0x4fa8ff, glow), 3.0 * k);
-            ui.rect(at, Vec2::new(4.0, step - 4.0) * k, rgba(ORANGE, 1.0), 0.0);
-            let color = if row == Row::Over && sure { RED } else { 0xa9c4e2 };
-            ui.text(text, Vec2::new(middle, top + size.y - 36.0 * k), 16.0 * k, rgba(color, 1.0), Align::Center);
+            let light = 1.05 + 0.13 * (time * 3.0).sin();
+            ui.frame(Style::Chosen, at, Vec2::new(352.0, step - 4.0) * k, k, Vec4::new(light, light, light, 1.0));
+            let color = if row == Row::Over && sure { RED } else { EMBER };
+            ui.text(text, Vec2::new(middle, top + size.y - 38.0 * k), 16.0 * k, rgba(color, 1.0), Align::Center);
         }
         ui.text(name, at + Vec2::new(20.0, 6.0) * k, 22.0 * k, ink, Align::Left);
         let shown = if chosen && !value.is_empty() { format!("< {value} >") } else { value };
-        ui.text(&shown, at + Vec2::new(340.0, 7.0) * k, 20.0 * k, ink, Align::Right);
+        ui.text(&shown, at + Vec2::new(332.0, 7.0) * k, 20.0 * k, ink, Align::Right);
     }
-    let help = "Space, Enter, 패드 A: 누르기    Esc, 패드 B: 뒤로";
-    let at = Vec2::new(middle, ui.size.y - 34.0 * k);
-    ui.text(help, at + Vec2::splat(1.5 * k), 15.0 * k, rgba(NAVY, 0.9), Align::Center);
-    ui.text(help, at, 15.0 * k, rgba(PALE, 0.8), Align::Center);
+    let help = [("Space", ""), ("Enter", ""), ("패드 A", "누르기"), ("Esc", ""), ("패드 B", "뒤로")];
+    prompts(ui, &help, Vec2::new(middle, ui.size.y - 33.0 * k), 15.0 * k, 400.0 * k, rgba(ASH, 1.0), Align::Center);
 }
 
 #[cfg(test)]
@@ -240,9 +225,9 @@ mod tests {
         }
     }
 
-    /// 긴 설명도 양피지 안에 들어간다.
+    /// 긴 설명도 판 안에 들어간다.
     #[test]
-    fn words_fit_the_parchment() {
+    fn words_fit_the_slab() {
         let ui = Ui::new(Vec2::new(1280.0, 720.0));
         let settings = Settings::default();
         for page in [Page::Main, Page::Common, Page::Graphics] {
@@ -250,7 +235,7 @@ mod tests {
                 for sure in [false, true] {
                     let (name, value, text) = about(row, &settings, true, sure);
                     assert!(ui.width(text, 16.0) < 376.0, "{text}");
-                    assert!(ui.width(name, 20.0) + ui.width(&format!("< {value} >"), 20.0) < 280.0, "{name}");
+                    assert!(ui.width(name, 22.0) + ui.width(&format!("< {value} >"), 20.0) < 300.0, "{name}");
                 }
             }
         }

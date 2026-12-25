@@ -6,8 +6,8 @@ use glam::{Vec2, Vec4};
 use serde_json::Value;
 
 use crate::front::Key;
-use crate::hud::{CREAM, INK, RUST, rgba, scale, title};
-use crate::ui::{Align, Skin, Ui};
+use crate::hud::{ASH, CREAM, EMBER, GREEN, INK, prompts, rgba, scale, title};
+use crate::ui::{Align, Style, Ui};
 
 /// 버튼이 하는 일. `Binds`의 순서이고 저장 파일의 순서이기도 하다.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -295,59 +295,58 @@ fn short(ui: &Ui, text: &str, size: f32, wide: f32) -> String {
 
 /// 한 번에 보이는 컨트롤러의 수. 자리는 둘뿐이다.
 const SEEN: usize = 3;
-const GREEN: u32 = 0x1c7030;
 
 /// `playing`이면 놀이를 멈추고 연 것이다.
 pub fn draw(ui: &mut Ui, console: &Console, binds: &Binds, pads: &[Pad], playing: bool, time: f32) {
     let k = scale(ui);
-    ui.rect(Vec2::ZERO, ui.size, rgba(INK, 0.8), 0.0);
+    ui.frame(Style::Gloom, Vec2::ZERO, ui.size, k, Vec4::ONE.with_w(0.88));
     let size = Vec2::new(720.0, 640.0) * k;
     let at = (ui.size - size) / 2.0;
-    ui.frame(Skin::Paper, at, size, 3.0 * k, Vec4::ONE);
-    title(ui, "컨트롤러", at + Vec2::new(360.0, -18.0) * k, 28.0 * k, 300.0 * k, k);
+    ui.frame(Style::Slab, at, size, 1.4 * k, Vec4::ONE);
+    title(ui, "컨트롤러", at + Vec2::new(360.0, 14.0) * k, 26.0 * k, 420.0 * k, k);
 
-    let line = |n: f32| at + Vec2::new(40.0, 56.0 + n * 40.0) * k;
+    let line = |n: f32| at + Vec2::new(40.0, 64.0 + n * 38.0) * k;
     if pads.is_empty() {
-        ui.text("연결된 컨트롤러가 없다", at + Vec2::new(360.0, 72.0) * k, 24.0 * k, rgba(RUST, 1.0), Align::Center);
-        ui.text("USB나 블루투스로 이 컴퓨터에 연결하면 여기에 바로 나타난다", at + Vec2::new(360.0, 112.0) * k, 18.0 * k, rgba(INK, 0.92), Align::Center);
+        ui.text("연결된 컨트롤러가 없다", at + Vec2::new(360.0, 84.0) * k, 24.0 * k, rgba(EMBER, 1.0), Align::Center);
+        ui.text("USB나 블루투스로 이 컴퓨터에 연결하면 여기에 바로 나타난다", at + Vec2::new(360.0, 124.0) * k, 18.0 * k, rgba(CREAM, 0.92), Align::Center);
     }
     for (n, pad) in pads.iter().take(SEEN).enumerate() {
         let at = line(n as f32);
-        ui.frame(Skin::Plate, at, Vec2::new(640.0, 36.0) * k, 2.0 * k, Vec4::ONE);
+        ui.frame(Style::Row, at, Vec2::new(640.0, 36.0) * k, k, Vec4::ONE);
         let (seat, color) = match pad.seat {
             Some(0) => ("1P", GREEN),
             Some(_) => ("2P", GREEN),
-            None => ("대기", RUST),
+            None => ("대기", EMBER),
         };
         ui.text(seat, at + Vec2::new(16.0, 8.0) * k, 19.0 * k, rgba(color, 1.0), Align::Left);
         let name = short(ui, &pad.name, 19.0 * k, 370.0 * k);
-        ui.text(&name, at + Vec2::new(70.0, 8.0) * k, 19.0 * k, rgba(INK, 1.0), Align::Left);
-        ui.text(&power(pad.power), at + Vec2::new(584.0, 9.0) * k, 17.0 * k, rgba(INK, 0.92), Align::Right);
+        ui.text(&name, at + Vec2::new(70.0, 8.0) * k, 19.0 * k, rgba(CREAM, 1.0), Align::Left);
+        ui.text(&power(pad.power), at + Vec2::new(584.0, 9.0) * k, 17.0 * k, rgba(CREAM, 0.92), Align::Right);
         // 왼쪽 막대가 기운 쪽
         let middle = at + Vec2::new(612.0, 18.0) * k;
-        ui.rect(middle - 13.0 * k, Vec2::splat(26.0 * k), rgba(INK, 0.35), 13.0 * k);
+        ui.rect(middle - 13.0 * k, Vec2::splat(26.0 * k), rgba(0x000000, 0.6), 13.0 * k);
         let lean = pad.stick.clamp_length_max(1.0) * Vec2::new(1.0, -1.0) * 8.0 * k;
-        ui.rect(middle + lean - 5.0 * k, Vec2::splat(10.0 * k), rgba(RUST, 1.0), 5.0 * k);
+        ui.rect(middle + lean - 5.0 * k, Vec2::splat(10.0 * k), rgba(EMBER, 1.0), 5.0 * k);
     }
 
     let rows = ["버튼 눌러 보기"].into_iter().chain(DEEDS.iter().map(|d| d.1)).chain(["처음 값으로 되돌리기", "닫기"]);
     for (n, name) in rows.enumerate() {
         let at = at + Vec2::new(40.0, 182.0 + n as f32 * 35.0) * k;
         let chosen = console.row == n;
-        ui.frame(if chosen { Skin::Chosen } else { Skin::Plate }, at, Vec2::new(640.0, 32.0) * k, 2.0 * k, Vec4::ONE);
+        ui.frame(if chosen { Style::Chosen } else { Style::Row }, at, Vec2::new(640.0, 32.0) * k, k, Vec4::ONE);
         let deed = (FIRST..RESET).contains(&n).then(|| n - FIRST);
         let down = deed.is_some_and(|d| pads.iter().any(|p| p.down[d]));
         if down {
-            ui.rect(at + Vec2::new(6.0, 5.0) * k, Vec2::new(628.0, 22.0) * k, rgba(GREEN, 0.85), 4.0 * k);
+            ui.rect(at + Vec2::new(6.0, 5.0) * k, Vec2::new(628.0, 22.0) * k, rgba(GREEN, 0.9), 2.0 * k);
         }
-        let ink = rgba(if down { CREAM } else { INK }, 1.0);
+        let ink = rgba(if down { INK } else { CREAM }, 1.0);
         ui.text(name, at + Vec2::new(20.0, 6.0) * k, 19.0 * k, ink, Align::Left);
         let value = match deed {
             _ if chosen && console.waiting => "새 버튼을 누르세요".to_owned(),
             Some(deed) => binds.0[deed].label(),
             None => String::new(),
         };
-        let ink = if chosen && console.waiting { rgba(RUST, 0.75 + 0.25 * (time * 5.0).sin()) } else { ink };
+        let ink = if chosen && console.waiting { rgba(EMBER, 0.75 + 0.25 * (time * 5.0).sin()) } else { ink };
         ui.text(&value, at + Vec2::new(620.0, 6.0) * k, 19.0 * k, ink, Align::Right);
     }
 
@@ -359,13 +358,13 @@ pub fn draw(ui: &mut Ui, console: &Console, binds: &Binds, pads: &[Pad], playing
         _ if console.testing() => "아무 버튼이나 누르면 그 버튼이 하는 일이 켜진다",
         _ => "바꿀 동작을 고르고 누른 뒤 새 버튼을 누른다",
     };
-    ui.text(note, at + Vec2::new(360.0, 540.0) * k, 18.0 * k, rgba(RUST, 1.0), Align::Center);
-    let help = match () {
-        _ if console.waiting => "그만두기: Esc, 패드 Select",
-        _ if console.testing() => "위아래: 바꿀 동작 고르기    Esc: 닫기",
-        _ => "위아래: 고르기    Space, Enter, 패드 A: 누르기    Esc, 패드 B: 닫기",
+    ui.text(note, at + Vec2::new(360.0, 540.0) * k, 18.0 * k, rgba(EMBER, 1.0), Align::Center);
+    let help: &[(&str, &str)] = match () {
+        _ if console.waiting => &[("Esc", ""), ("패드 Select", "그만두기")],
+        _ if console.testing() => &[("위아래", "바꿀 동작 고르기"), ("Esc", "닫기")],
+        _ => &[("위아래", "고르기"), ("Space", ""), ("Enter", ""), ("패드 A", "누르기"), ("Esc", ""), ("패드 B", "닫기")],
     };
-    ui.text(help, at + Vec2::new(360.0, 580.0) * k, 16.0 * k, rgba(INK, 0.92), Align::Center);
+    prompts(ui, help, at + Vec2::new(360.0, 582.0) * k, 15.0 * k, 640.0 * k, rgba(ASH, 1.0), Align::Center);
 }
 
 #[cfg(test)]
