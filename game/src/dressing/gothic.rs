@@ -7,8 +7,8 @@ use sim::level::{Block, Level, Look};
 use std::f32::consts::PI;
 
 use super::{Bounds, Near, Spot, Spots, bulk, column, seen};
-use crate::models::{Rig, hex, instance};
-use crate::render::{BRICK, BURNING, GLOW, Instance, PLAIN, SPRITE, STONE};
+use crate::models::{hex, instance};
+use crate::render::{BRICK, BURNING, GLOW, Instance, PLAIN, SPRITE};
 use crate::shapes::Shape::{self, *};
 use crate::{forms, fx};
 
@@ -22,7 +22,7 @@ pub struct Style {
     /// 벽을 나누는 것이 버팀벽이 아니라 다발기둥인지.
     clustered: bool,
     /// 기둥 사이의 거리.
-    step: f32,
+    pub step: f32,
     /// 칸마다 차례로 내는 창과, 다섯 칸에 하나씩 놓는 볼거리.
     bays: &'static [Shape],
     feature: &'static [Shape],
@@ -35,7 +35,7 @@ pub fn style(place: Place) -> &'static Style {
         Place::Garden | Place::Rooms | Place::Shop => &Style { stone: 0xf2f6f4, panes: [0x7f9aa8, 0x708a98], lamp: 0xffb052, clustered: true, step: 7.0, bays: &[Lancet, Loops], feature: &[Niche, Rose], cloths: [0x4a5f9c, 0x8c3a34] },
         Place::Clock => &Style { stone: 0xf2ece4, panes: [0x5a6f9c, 0x4e628c], lamp: 0xff9a3c, clustered: true, step: 7.0, bays: &[Loops, Lancet, Loops], feature: &[Rose, Niche], cloths: [0x7c3428, 0x2f6a68] },
         Place::Crystal => &Style { stone: 0xe6f0f0, panes: [0x4fb0ac, 0x469e9c], lamp: 0x9ce8e0, clustered: true, step: 7.0, bays: &[Lancet], feature: &[Rose, Niche], cloths: [0x2f7a80, 0x6a4a8c] },
-        Place::Heart => &Style { stone: 0xe6e0f0, panes: [0x7a4cc0, 0x6c42ac], lamp: 0xc79cff, clustered: true, step: 7.0, bays: &[Lancet, Niche, Loops], feature: &[Rose, Niche], cloths: [0x4c3c94, 0x7c2c5c] },
+        Place::Heart => &Style { stone: 0xe6e0f0, panes: [0x7a4cc0, 0x6c42ac], lamp: 0xffb24a, clustered: true, step: 7.0, bays: &[Lancet, Niche, Loops], feature: &[Rose, Niche], cloths: [0x4c3c94, 0x7c2c5c] },
         Place::Throne => &Style { stone: 0xf0eaec, panes: [0x9a5a6a, 0x8a4e5e], lamp: 0xffb868, clustered: true, step: 14.0, bays: &[Lancet], feature: &[Rose], cloths: [0x7a3a8c, 0xa8404c] },
     }
 }
@@ -79,6 +79,12 @@ fn put(out: &mut Vec<Instance>, shape: Shape, at: Vec3, turn: Quat, size: Vec3, 
 /// 번져 나오는 촛불.
 pub fn flames(out: &mut Vec<Instance>, shape: Shape, at: Vec3, turn: Quat, size: Vec3, color: Vec3) {
     out.push(Instance { form: BURNING, ..instance(shape, at, turn, size, (color * 2.2).extend(1.0), GLOW) });
+}
+
+/// 불을 켠 쇠촛대.
+pub fn candelabrum(out: &mut Vec<Instance>, at: Vec3, turn: Quat, color: Vec3) {
+    put(out, IronCandelabrum, at, turn, Vec3::ONE, Vec3::ONE, PLAIN);
+    flames(out, CandelabrumFlames, at, turn, Vec3::ONE, color);
 }
 
 /// 유리의 폭이 `wide`, 곧은 부분의 높이가 `tall`인 뾰족창. `at`은 곧은 부분의 가운데다. `glow`가 없으면 불이 꺼져 있다.
@@ -351,16 +357,6 @@ fn arcade(out: &mut Vec<Instance>, style: &Style, [west, east]: [f32; 2]) {
         if (n as f32) < count {
             put(out, Arcade, (foot + Vec3::X * step / 2.0).with_y(SPRING), Quat::IDENTITY, Vec3::new(step / 8.0, 1.0, 1.0), hex(style.stone), BRICK);
         }
-    }
-    // 들어서는 쪽의 첫 칸은 벽으로 막고 색유리 창을 낸다. 허공에 뜬 회랑이 아니라 성당의 끝으로 보인다.
-    let bay = Vec3::new(west + step / 2.0, 0.0, -9.0);
-    let half = Vec3::X * (step / 2.0 - 0.5);
-    let mut wall = Rig { material: STONE, ..Rig::new(out, bay, Quat::IDENTITY) };
-    wall.turned(Box, Vec3::Y * (SPRING - 2.0) / 2.0, Quat::IDENTITY, Vec3::new(half.x * 2.0, SPRING + 2.0, 0.5), hex(crate::throne::THEME.wall.1));
-    let face = bay + Vec3::Z * 0.25;
-    band(out, face - half + Vec3::Y * SPRING, face + half + Vec3::Y * SPRING, Quat::IDENTITY, style.stone);
-    for (side, color) in [(-1.0, 0xff9a6a), (1.0, 0x8fb4ff)] {
-        window(out, face + Vec3::new(side * 1.9, 1.4, 0.0), Quat::IDENTITY, [1.5, 3.0], style.stone, Some(hex(color)));
     }
 }
 

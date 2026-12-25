@@ -147,9 +147,20 @@ pub fn bounds(b: &Block) -> Bounds {
     Bounds::of(b.center, turn.x_axis.abs() * b.half.x + turn.y_axis.abs() * b.half.y + turn.z_axis.abs() * b.half.z)
 }
 
+/// 손으로 세운 큰 소품이 차지하는 자리. 벽의 기둥과 창이 비켜 선다.
+fn standing(shape: u32) -> Option<[Vec3; 2]> {
+    let v = Vec3::new;
+    match shape {
+        s if s == Shape::HoodedStatue as u32 => Some([v(-0.51, -0.01, -0.51), v(0.51, 2.55, 0.51)]),
+        s if s == Shape::Bookcase as u32 => Some([v(-1.21, 0.0, -0.05), v(1.21, 4.1, 0.6)]),
+        s if s == Shape::IronCandelabrum as u32 => Some([v(-0.45, -0.01, -0.4), v(0.4, 1.95, 0.45)]),
+        _ => None,
+    }
+}
+
 /// 벽시계, 깃발, 창, 기둥처럼 층마다 놓은 장식의 크기. 겹쳐도 되는 풀과 작은 것은 없다.
 fn bulk(i: &Instance) -> Option<Bounds> {
-    if let Some([low, high]) = gothic::reach(i.shape) {
+    if let Some([low, high]) = gothic::reach(i.shape).or_else(|| standing(i.shape)) {
         let corners = (0..8).map(|n| i.model.transform_point3(Vec3::new([low, high][n & 1].x, [low, high][n >> 1 & 1].y, [low, high][n >> 2].z)));
         return Some(corners.fold(Bounds { low: Vec3::INFINITY, high: Vec3::NEG_INFINITY }, |b, p| Bounds { low: b.low.min(p), high: b.high.max(p) }));
     }
@@ -655,6 +666,16 @@ mod tests {
         let lid = level.blocks.iter().position(|b| bounds(b).holds(at + Vec3::Y * 0.01, 0.0)).unwrap();
         level.blocks[lid].look = Look::Found;
         assert!(roofs(&level).iter().all(|s| s.at != at));
+    }
+
+    #[test]
+    fn big_props_hold_their_whole_model() {
+        let meshes = crate::shapes::build();
+        for shape in [Shape::HoodedStatue, Shape::Bookcase, Shape::IronCandelabrum] {
+            let i = crate::models::instance(shape, Vec3::new(3.0, 1.0, -2.0), Quat::from_rotation_y(0.5), Vec3::ONE, glam::Vec4::ONE, crate::render::PLAIN);
+            let body = bulk(&i).unwrap();
+            assert!(meshes.ranges[shape as usize].clone().all(|v| body.holds(i.model.transform_point3(meshes.vertices[v as usize].position), 0.001)));
+        }
     }
 
     #[test]
