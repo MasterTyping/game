@@ -19,8 +19,8 @@ const PETALS: [u32; 3] = [0xff8fb0, 0xf7f4ff, 0xffd84a];
 
 pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     dress(out, level, &THEME);
-    // 갈림길마다 갈 쪽을 가리킨다. 1번 방의 가운데 단만 서쪽으로 간다. 마지막 것은 우물 바닥에서 둥지를 가리킨다.
-    for (x, y, west) in [(9.0, 0.0, false), (126.5, 0.0, false), (196.0, 12.0, true), (121.0, 12.0, true), (116.0, 24.0, false), (323.0, 0.0, false)] {
+    // 갈림길마다 갈 쪽을 가리킨다. 1번 방의 가운데 단만 서쪽으로 간다. 마지막 것은 우물 바닥에서 웅덩이 너머의 둥지를 가리킨다.
+    for (x, y, west) in [(9.0, 0.0, false), (126.5, 0.0, false), (196.0, 12.0, true), (121.0, 12.0, true), (116.0, 24.0, false), (317.0, 0.0, false)] {
         let turn = Quat::from_rotation_y(if west { PI } else { 0.0 });
         guidepost(out, Vec3::new(x, y, if x < 240.0 { -7.2 } else { -4.2 }), turn, 1.3);
     }

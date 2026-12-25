@@ -240,7 +240,7 @@ fn terraces(l: &mut Level) {
     for (at, big) in [(v(53.0, 5.4, -15.0), false), (v(114.0, 0.8, -6.0), false), (v(134.0, 0.8, -6.0), false), (v(172.0, 12.8, -6.0), false), (v(112.0, 24.8, 6.0), true), (v(18.5, 6.3, -6.5), true)] {
         l.add_fruit(at, big);
     }
-    for (lesson, x, y) in [(Lesson::Cast(Element::Wind), 20.0, 5.9), (Lesson::Cast(Element::Wind), 121.0, 5.9), (Lesson::Wrap, 134.0, 5.9), (Lesson::KickBall, 142.0, 5.9), (Lesson::Ride, 162.0, 5.9), (Lesson::Cast(Element::Water), 135.6, 28.4)] {
+    for (lesson, x, y) in [(Lesson::Cast(Element::Wind), 20.0, 5.9), (Lesson::Cast(Element::Wind), 121.0, 9.6), (Lesson::Wrap, 134.0, 5.9), (Lesson::KickBall, 142.0, 5.9), (Lesson::Ride, 162.0, 5.9), (Lesson::Cast(Element::Water), 135.6, 28.4)] {
         sign_to(l, lesson, v(x, y, 0.0), Vec3::X);
     }
 
@@ -392,7 +392,7 @@ fn well(l: &mut Level) {
     }
     sign(l, Lesson::WallKick, v(19.5, 5.4, -4.2));
     // 구덩이 앞: 채우고 얼린다. 둑 앞: 띄우고 뿌린다.
-    sign(l, Lesson::Cast(Element::Water), v(48.0, 5.4, -4.2));
+    sign(l, Lesson::Cast(Element::Water), v(45.0, 5.4, -4.2));
     for (player, element, x) in [(0, Element::Water, -2.7), (1, Element::Wind, 2.7)] {
         l.signs.push(Sign { lesson: Lesson::Cast(element), player, pos: v(12.4 + x, 20.4, -4.2), across: Vec3::X });
     }
