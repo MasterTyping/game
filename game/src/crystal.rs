@@ -4,6 +4,7 @@ pub mod ballroom;
 pub mod whale;
 
 use glam::{Mat4, Quat, Vec3};
+use sim::castle::Place;
 use sim::boss::{Boss, Hazard, Prop, PropKind, RING_WIDTH};
 use sim::crystal::floor::{CURTAIN, FALLS, GLASS, MOON, RAIN, ROSE, SPANS, UNDER, YARD, at};
 use sim::crystal::ballroom::ground;
@@ -30,7 +31,7 @@ pub const THEME: Theme = Theme {
 /// 보스의 수정과 나비
 const GEMS: [u32; 4] = [0x6ff0e6, 0xff8fd0, 0xa98bff, 0x7fd4ff];
 /// 장식의 수정. 대시로 깨는 하늘빛 수정과 헷갈리지 않게 보랏빛이다.
-const GEODES: [u32; 4] = [0x9a84d8, 0xc583b0, 0x7f86cc, 0x8c6cc4];
+const GEODES: [u32; 4] = [0x6f6a9c, 0x7c6a90, 0x62709c, 0x6a5c90];
 const VELVET: [u32; 3] = [0x1c4a50, 0x26384a, 0x302c50];
 
 /// `assets/dressing/conservatory.py`가 `REACH`로 찍어 주는 부품의 본래 크기.
@@ -226,7 +227,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
         for i in (0..(long * 2.0 / 2.4) as u32).step_by(3) {
             let seed = i + (b.center.x + b.center.z * 7.0).abs() as u32 * 8;
             let far = -long + 1.0 + i as f32 * 2.4 + random(seed) * 0.8;
-            piece(&mut rig, WallTuft, b.center + along * Vec3::X * far + Vec3::Y * b.half.y, along, Vec3::splat(0.75 + random(seed + 50) * 0.5), Vec3::ONE);
+            piece(&mut rig, WallTuft, b.center + along * Vec3::X * far + Vec3::Y * b.half.y, along, Vec3::splat(0.75 + random(seed + 50) * 0.5), Vec3::new(0.34, 0.42, 0.44));
         }
     }
 
@@ -271,6 +272,14 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
             bloom(&mut rig, at(ROSE, x + 4.0, 16.5 + random(i as u32 + 60) * 1.5, 9.5), -1.9, 1.1 + random(i as u32) * 0.6, 22.0, [0x5e3a58, 0x742438][i % 2]);
         }
     }
+    // 긴 길이 끝나는 벽마다 장미창을 하나씩 건다.
+    ballroom::rose(rig.out, at(ROSE, long(ROSE) - 0.02, 30.5, 0.0), Quat::from_rotation_y(-FRAC_PI_2), 8.0);
+    ballroom::rose(rig.out, at(CURTAIN, -0.98, 19.5, 0.0), Quat::from_rotation_y(FRAC_PI_2), 6.0);
+    ballroom::rose(rig.out, at(RAIN, long(RAIN) - 0.02, 11.2, 0.0), Quat::from_rotation_y(-FRAC_PI_2), 3.6);
+    // 창이 없는 동쪽 갱의 벽 밑
+    for x in [133.0, 142.0] {
+        gothic::candelabrum(rig.out, at(CURTAIN, x, 0.0, -4.4), Quat::IDENTITY, hex(gothic::style(Place::Crystal).lamp));
+    }
     whale::decor(rig.out);
     ballroom::decor(rig.out);
 }
@@ -297,7 +306,7 @@ pub fn alive(out: &mut Vec<Instance>, time: f32) {
             let at = Vec3::new(x((i as f32 + 0.5) / count as f32) + (time * 0.6 + i as f32).sin() * 0.8, if fall { 1.0 - rise } else { rise } * high, z);
             let size = (rise * PI).sin() * (0.07 + random(seed + 300) * 0.09);
             // 수로에는 꽃가루 대신 새는 빗방울이 떨어진다.
-            let shape = if fall { Vec3::new(0.05, 0.5, 0.05) } else { Vec3::splat(size) };
+            let shape = if fall { Vec3::new(0.025, 0.4, 0.025) } else { Vec3::splat(size) };
             rig.turned(Rock, at, Quat::from_rotation_y(time + i as f32), shape, hex(GEMS[i as usize % 2 * 3]) * 0.9);
         }
     }

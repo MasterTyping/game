@@ -77,10 +77,14 @@ pub fn decor(out: &mut Vec<Instance>) {
             let low = if x.abs() < LONG { HIGH } else { 0.0 };
             gothic::window(rig.out, wall + Vec3::Y * (low + (WALL - low) * 0.5), turn, [3.4, (WALL - low) * 0.66], MARBLE, Some(hex(PANES[i % 3])));
             gothic::pillar(rig.out, wall + Vec3::new(4.2, low, 0.0), turn, WALL - 0.5, true, MARBLE);
-            if low > 0.0 && i % 2 == 0 {
+            if low > 0.0 && x < LONG - 4.2 {
                 // 물이 차도 잠기지 않는 높이다.
                 gothic::lamp(rig.out, wall + Vec3::new(4.2, low + 4.4, 0.0), turn, 0.44, gothic::style(Place::Crystal).lamp);
             }
+        }
+        // 물에 잠기지 않는 발코니의 촛대
+        for x in [-21.0, -4.2, 12.6] {
+            gothic::candelabrum(rig.out, CENTER + Vec3::new(x, HIGH, 12.2) * Vec3::new(side, 1.0, side), turn, hex(gothic::style(Place::Crystal).lamp));
         }
         rig.part(Box, [0.0, WALL + 0.3, side * (wide + 0.3)], [far * 2.0, 0.7, 1.8], MARBLE);
     }
@@ -105,7 +109,9 @@ pub fn decor(out: &mut Vec<Instance>) {
 pub(super) fn rose(out: &mut Vec<Instance>, at: Vec3, turn: Quat, size: f32) {
     let size = Vec3::new(size / 2.34, size / 2.34, 2.0);
     out.push(instance(Rose, at, turn, size, hex(MARBLE).extend(1.0), BRICK));
-    out.push(instance(RoseGlass, at, turn, size, Vec3::splat(0.42).lerp(hex(PANES[0]), 0.5).extend(1.0), GLOW));
+    // 모형의 납선과 색유리는 1cm 떨어져 있어 먼 화면에서 서로를 뚫는다. 앞뒤로 늘여 틀(0.62) 바로 앞에 세운다.
+    let size = size.with_z(16.0);
+    out.push(instance(RoseGlass, at, turn, size, Vec3::new(0.60, 1.05, 1.25).extend(1.0), GLOW));
 }
 
 /// 흐르는 물의 겉면.

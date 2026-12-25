@@ -489,8 +489,8 @@ fn moon(l: &mut Level) {
     }
     l.floor_mut().camps.extend([v(6.0, 0.0, -3.0), v(17.5, 0.0, -14.0), v(35.5, 0.0, 14.0)]);
     l.zone(v(-1.0, -20.0, HOUSE[0]), v(57.0, 60.0, HOUSE[1]), chase(Vec3::NEG_Z, Shot { back: 10.0, up: 24.0, lens: 48.0, ..TILTED }));
-    // 가파르게 내려다보아야 동쪽 문으로 되돌아온 사람이 문에 가리지 않는다.
-    l.floor_mut().reveals.push((MOON, View::fixed(v(28.0, 57.0, 25.0), v(28.0, 0.0, 2.0))));
+    // 소개 장면은 미로와 북쪽의 창과 천장을 함께 담는다. 비스듬히 보아야 동쪽 문으로 되돌아온 사람이 문에 가리지 않는다.
+    l.floor_mut().reveals.push((MOON, View::fixed(v(12.0, 17.0, 22.0), v(33.0, 3.0, -8.0))));
 }
 
 /// 바닥 밑의 바닥. 얇은 수정 바닥을 대시로 깨며 여섯 층을 내려간다.
@@ -674,7 +674,7 @@ fn rose(l: &mut Level) {
     // 둘째 다리는 앞에서 본다. 뒤에서 지는 꽃잎에 쫓겨 화면 쪽으로 달린다.
     l.zone(v(104.5, 0.0, BROAD[0]), v(155.0, 60.0, BROAD[1]), chase(Vec3::NEG_X, Shot { back: 11.0, up: 6.0, ..FRONT }));
     l.zone(v(-1.0, -20.0, BROAD[0]), v(167.0, 60.0, BROAD[1]), View::behind(Vec3::X));
-    l.floor_mut().reveals.push((ROSE, View::fixed(v(-22.0, 26.0, 30.0), v(40.0, 8.0, -2.0))));
+    l.floor_mut().reveals.push((ROSE, View::fixed(v(3.0, 13.0, 9.0), v(60.0, 16.0, -4.0))));
 }
 
 /// 할 일 줄에 적을 다음 목표. 무대에서는 없다.

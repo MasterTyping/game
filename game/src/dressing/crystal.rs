@@ -1,9 +1,9 @@
 //! 물에 잠긴 예배당. 벽 밑에 책장이나 석상 하나와 촛대, 작은 것이 모여 서고 무리 사이는 비운다.
-//! 바닥에는 고인 물과 돌조각만 두어 창에서 든 달빛이 보이게 한다.
+//! 바닥에는 돌조각만 두어 창에서 든 달빛이 보이게 한다.
 
 use glam::{Quat, Vec3};
 use sim::castle::Place;
-use std::f32::consts::FRAC_PI_2;
+use sim::crystal::floor::{CURTAIN, SPANS};
 
 use super::{Spot, Spots, alike};
 use crate::models::{hex, instance};
@@ -49,7 +49,9 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots) {
         turn = n;
         Some(MIDDLE[n])
     };
-    for (n, s) in spots.feet.iter().enumerate() {
+    // 커튼 회랑의 갱은 남쪽에서 옆으로 보므로, 남쪽에 선 것이 갱을 가린다.
+    let shaft = |s: &Spot| s.at.z > 5.0 && (122.0..151.0).contains(&(s.at.x - SPANS[CURTAIN][0]));
+    for (n, s) in spots.feet.iter().enumerate().filter(|(_, s)| !shaft(s)) {
         let near = groups.iter().enumerate().filter(|(_, g)| same_wall(g, s)).map(|(k, g)| (k, g.at.distance(s.at))).min_by(|a, b| a.1.total_cmp(&b.1));
         let small = (0..SMALL.len()).map(|k| SMALL[(n + (s.roll(5) * 2.0) as usize + k) % SMALL.len()]).find(|k| !alike(out, k.0, s.at)).expect("돌조각은 되풀이해도 된다");
         match near {
@@ -116,7 +118,7 @@ fn repaint(out: &mut [Instance]) {
     }
 }
 
-/// 벽에서 떨어진 바닥. 둘레가 모두 비어 있는 곳에만 돌조각과 바닥에 묻힌 물웅덩이를 드문드문 둔다. 밟고 지나가는 것이라 낮다.
+/// 벽에서 떨어진 바닥. 둘레가 모두 비어 있는 곳에만 돌조각을 드문드문 둔다.
 fn floor(out: &mut Vec<Instance>, ground: &[Spot], thin: f32) {
     // 둘레 1m가 모두 비어 있는지. 모서리, 장치, 동전 곁이면 빠진 자리가 있다.
     let open = |s: &Spot| ground.iter().filter(|o| o.at.distance_squared(s.at) < 2.1).count() == 9;
@@ -129,13 +131,7 @@ fn floor(out: &mut Vec<Instance>, ground: &[Spot], thin: f32) {
             continue;
         }
         laid.push(s.at);
-        if laid.len() % 3 == 0 && !alike(out, LilyBasin, s.at) {
-            // 물그릇을 묻어 테두리와 수면만 남긴다. 수면은 모형에서 0.45 높이다. 둥글면 발판처럼 보이므로 길쭉하게 늘인다.
-            let size = Vec3::new(2.2, 0.55, 1.4);
-            put(out, LilyBasin, s.at - Vec3::Y * 0.41 * size.y, s.spin(), size, s);
-        } else {
-            put(out, Rubble, s.at, s.spin(), Vec3::splat(0.8 + s.roll(6) * 0.4), s);
-        }
+        put(out, Rubble, s.at, s.spin(), Vec3::splat(0.8 + s.roll(6) * 0.4), s);
     }
 }
 
@@ -143,7 +139,7 @@ fn floor(out: &mut Vec<Instance>, ground: &[Spot], thin: f32) {
 type Hung = (Shape, f32, f32);
 const LARGE: Hung = (Tapestry, 0.75, 2.9);
 /// 창과 창 사이에도 들어가는 좁은 것
-const NARROW: [Hung; 2] = [(VineSwag, 1.15, 1.35), (CrystalCluster, 0.55, 0.9)];
+const NARROW: Hung = (VineSwag, 1.15, 1.35);
 
 /// 높은 벽. 걸개를 먼저 걸고 남은 틈에 좁은 것을 드물게 건다.
 fn walls(out: &mut Vec<Instance>, walls: &[Spot], thin: f32) {
@@ -151,8 +147,8 @@ fn walls(out: &mut Vec<Instance>, walls: &[Spot], thin: f32) {
     let mut order: Vec<&Spot> = walls.iter().collect();
     order.sort_by(|a, b| a.roll(30).total_cmp(&b.roll(30)));
     for large in [true, false] {
-        for (n, s) in order.iter().enumerate() {
-            let (shape, half, tall) = if large { LARGE } else { NARROW[n % 2] };
+        for s in &order {
+            let (shape, half, tall) = if large { LARGE } else { NARROW };
             let [least, most] = if large { [1.2, 1.9] } else { [0.95, 1.3] };
             let size = (s.high / tall).min(most - s.roll(31) * 0.3 * most);
             let gap = if large { 5.0 } else { 3.0 } * thin.powf(1.5);
@@ -163,12 +159,9 @@ fn walls(out: &mut Vec<Instance>, walls: &[Spot], thin: f32) {
                 continue;
             }
             taken.push((middle, body));
-            // 벽을 바닥으로 여기고 눕힌다. 모형의 위가 벽에서 나오는 쪽이 된다.
-            let lying = s.turn() * Quat::from_rotation_x(FRAC_PI_2);
             let mirror = if s.roll(32) < 0.5 { 1.0 } else { -1.0 };
             match shape {
                 VineSwag => put(out, shape, s.at + Vec3::Y * tall, s.turn(), Vec3::new(mirror * size, size, 1.0), s),
-                CrystalCluster => put(out, shape, s.at + Vec3::Y * 0.45 * size, lying, Vec3::splat(size), s),
                 _ => put(out, shape, s.at + Vec3::Y * tall * 0.97, s.turn(), Vec3::splat(size), s),
             }
         }
@@ -198,9 +191,12 @@ fn put(out: &mut Vec<Instance>, shape: Shape, at: Vec3, rot: Quat, size: Vec3, s
     let warm = (s.roll(20) - 0.5) * 0.12;
     let light = 0.94 + s.roll(21) * 0.14;
     let color = Vec3::new(light + warm, light, light - warm);
-    // 바닥의 웅덩이는 밟고 지나가는 것이라 과일보다 어둡게 가라앉힌다.
+    // 돌이 잿빛이라 풀과 수정과 벽돌 조각의 빛깔은 가라앉힌다.
     let calm = match shape {
-        LilyBasin => Vec3::splat(0.75),
+        VineSwag | RootTangle => Vec3::new(0.34, 0.42, 0.44),
+        BrokenArch => Vec3::splat(0.6),
+        CrystalCluster | CrystalSpire => Vec3::splat(0.6),
+        Rubble => Vec3::new(0.55, 0.62, 0.68),
         _ => Vec3::ONE,
     };
     out.push(instance(shape, at, rot, size, (color * calm).extend(1.0), PLAIN));

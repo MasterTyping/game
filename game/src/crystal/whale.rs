@@ -5,7 +5,7 @@ use sim::World;
 use sim::castle::Place;
 use sim::crystal::floor::{UNDER, at};
 use sim::crystal::whale::{BACK, GATES, LAKE, LEDGE, LOW, PIER, WIDE};
-use std::f32::consts::{FRAC_PI_2, PI, TAU};
+use std::f32::consts::{FRAC_PI_2, PI};
 
 use super::ballroom::{rose, stream};
 use super::{GEMS, PANES, THEME, WATER, gems};
@@ -31,6 +31,7 @@ pub fn decor(out: &mut Vec<Instance>) {
         for i in 0..9 {
             // 낮은 굴: 벽에서 자란 커다란 수정
             let x = 5.0 + i as f32 * 8.6;
+            gothic::lamp(out, v(x + 4.3, LAKE + 4.0, side * (WIDE - 0.02)), turn, 0.0, gothic::style(Place::Crystal).lamp);
             if GATES.iter().all(|g| (g.0 - x).abs() > 3.0) {
                 let mut rig = Rig::new(out, v(x, LAKE, side * (WIDE - 1.2)), Quat::from_rotation_x(-side * 0.35));
                 gems(&mut rig, Vec3::ZERO, 2.4 + random(i + 7) * 2.2, i);
@@ -58,10 +59,10 @@ pub fn decor(out: &mut Vec<Instance>) {
         out.push(instance(HallRibs, at, Quat::IDENTITY, size, hex(MARBLE).extend(1.0), BRICK));
         out.push(instance(HallWeb, at, Quat::IDENTITY, size, hex(THEME.wall.1).extend(1.0), STONE));
     }
-    // 멀리서부터 보이는 장미창과 나가는 둑의 촛대
+    // 멀리서부터 보이는 장미창과, 나루와 나가는 둑의 촛대
     rose(out, v(139.9, 19.0, 0.0), Quat::from_rotation_y(-FRAC_PI_2), 9.5);
-    for z in [-6.5, 6.5] {
-        gothic::candelabrum(out, v(133.5, 0.0, z), Quat::IDENTITY, hex(gothic::style(Place::Crystal).lamp));
+    for (x, y, z) in [(133.5, 0.0, -6.5), (133.5, 0.0, 6.5), (12.6, LOW, -7.2), (12.6, LOW, 7.2)] {
+        gothic::candelabrum(out, v(x, y, z), Quat::IDENTITY, hex(gothic::style(Place::Crystal).lamp));
     }
     let mut rig = Rig { material: STONE, ..Rig::new(out, v(0.0, 0.0, 0.0), Quat::IDENTITY) };
     for (x, y) in [(PIER - 0.2, LOW), (LEDGE + 0.2, 0.0)] {
@@ -123,10 +124,6 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, part: f32) {
     for side in [-1.0f32, 1.0] {
         rig.part(Box, [0.0, -0.1, side * (BACK.y - 0.12)], [deck.x + 0.1, 0.24, 0.3], GOLD);
         rig.part(Box, [side * (BACK.x - 0.12), -0.1, 0.0], [0.3, 0.24, deck.y + 0.1], GOLD);
-    }
-    for i in 0..6 {
-        let turn = Quat::from_rotation_y(i as f32 * TAU / 6.0);
-        rig.turned(Ball, turn * Vec3::X * 1.2, turn, Vec3::new(1.6, 0.04, 0.8), hex([0x6a9098, 0x7a7c9c][i % 2]));
     }
     // 숨구멍의 물줄기
     rig.material = GLOW;
