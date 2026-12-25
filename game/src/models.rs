@@ -1595,7 +1595,7 @@ pub(crate) fn blocks(out: &mut Vec<Instance>, world: &World) {
 
 fn switches(out: &mut Vec<Instance>, world: &World, time: f32) {
     for s in &world.level.switches {
-        let on = s.on_until >= world.tick;
+        let on = s.on_until >= world.tick.max(1);
         let color = group_color(s.group);
         for at in sim::spots(s, world.solo()) {
             let mut rig = Rig { material: GLOW, ..Rig::new(out, at, heading(&world.level, at)) };

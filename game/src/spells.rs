@@ -59,7 +59,8 @@ pub fn cracked(rig: &mut Rig, half: Vec3, (material, color): (u32, Vec3)) {
 
 /// 스킬로 켜는 스위치. `color`는 함께 움직이는 문의 색이다.
 pub fn switch(out: &mut Vec<Instance>, world: &World, s: &sim::level::Switch, at: Vec3, turn: Quat, color: Vec3, time: f32) {
-    let on = s.on_until >= world.tick;
+    // 0은 꺼진 것이다. 이어 하는 첫 틱에도 켜져 보이지 않게 한다.
+    let on = s.on_until >= world.tick.max(1);
     // 바닥에 놓은 것은 바닥에 세우고, 허공의 것은 매단 듯 그 높이에 그린다.
     let tall = match s.kind {
         SwitchKind::Vane => 1.75,

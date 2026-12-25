@@ -755,8 +755,8 @@ impl World {
                 if p.dash > 0 && p.special == Special::Glide {
                     continue;
                 }
-                // 돌풍에 던져진 사람은 몸으로 덮친다.
-                let dive = p.flung[0] && p.ground.is_none();
+                // 돌풍에 던져진 사람은 몸으로 덮친다. 부딪쳐 튕기는 동안에는 다시 세지 않는다.
+                let dive = p.flung[0] && p.ground.is_none() && p.stun == 0;
                 dived |= dive;
                 let ram = p.pounding || p.hook.is_some() || p.dash > 0 || dive;
                 // 비틀거리는 보스나 떠다니는 도둑과 공주는 스쳐도 다치지 않는다. 둘은 빨라서 덮치거나 찍을 때만 위험하다.

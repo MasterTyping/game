@@ -202,7 +202,7 @@ impl Quick {
         self.old = faces;
         let chosen = |all: [bool; 4]| all.iter().position(|&b| b).map(|n| ELEMENTS[n]);
         self.pick = chosen(self.taken).or(chosen(cross));
-        self.used = (self.used || self.taken.contains(&true)) && (held || self.held);
+        self.used = (self.used || self.taken.contains(&true) || held && cross.contains(&true)) && (held || self.held);
         self.next = self.held && !held && !self.used;
         self.held = held;
     }
@@ -488,6 +488,8 @@ mod tests {
         assert_eq!(feel(true, west, none), (false, None, false));
         assert_eq!([feel(false, none, none).0, feel(false, none, none).0], [true, false]);
         assert_eq!(feel(false, none, [false, false, false, true]).1, Some(Element::Fire));
+        // 누른 채 십자로 골라도 놓을 때 넘어가지 않는다.
+        assert_eq!([feel(false, none, none).0, feel(true, none, west).0, feel(true, none, none).0, feel(false, none, none).0], [false; 4]);
     }
 
     /// 스킬이 생기기 전의 설정은 바꿔 둔 버튼을 그대로 두고 모자란 것만 채운다.

@@ -639,7 +639,7 @@ impl Player {
             && g.normal.y > FLOOR_NORMAL_Y
             && g.dist <= RADIUS / g.normal.y + snap
             // 가파른 덩굴에 첫발을 올린 사람을 평지로 도로 붙이면 덩굴에 묻혀 제자리에 갇힌다.
-            && (g.look == Look::Vine || !level.blocks.iter().any(|b| b.look == Look::Vine && b.push_out(self.pos + Vec3::Y * (RADIUS / g.normal.y - g.dist), RADIUS - 0.01).is_some()))
+            && (g.look == Look::Vine || !level.blocks.iter().any(|b| b.look == Look::Vine && b.push_out(self.pos + Vec3::Y * (RADIUS / g.normal.y - g.dist), RADIUS + 0.02).is_some()))
         {
             self.pos.y += RADIUS / g.normal.y - g.dist;
             self.ground = Some(g.normal);
@@ -1220,7 +1220,8 @@ impl World {
                 self.players.iter().flatten().any(|p| p.ground.is_some() && on_plate(p.pos, at))
                     || post.is_some_and(|p| on_plate(p, at))
                     || self.level.crates.iter().any(|c| !c.held && on_plate(c.pos, at))
-                    || self.level.enemies.iter().any(|e| e.ball.as_ref().is_some_and(|b| b.grounded) && on_plate(e.pos, at))
+                    // 굴러 지나가는 공은 무게가 실리지 않는다. 짝이 멈춰 세워야 한다.
+                    || self.level.enemies.iter().any(|e| e.ball.as_ref().is_some_and(|b| b.grounded && b.roll.is_none()) && on_plate(e.pos, at))
             });
             if pressed {
                 switch.on_until = self.tick + switch.hold.unwrap_or(hold);

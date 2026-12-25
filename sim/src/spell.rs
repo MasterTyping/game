@@ -54,6 +54,9 @@ const JET_RANGE: f32 = 13.0;
 const JET_REACH: f32 = 1.0;
 const JET_BEAT: u32 = 20;
 const JET_DAMAGE: f32 = 5.0;
+/// 보스에게는 약하다. 누르고만 있어도 이기면 짝지을 까닭이 없다.
+const BOSS_JET: f32 = 1.5;
+const BOSS_EMBER: f32 = 6.0;
 /// 물받이가 다 차는 값. 뿌리는 동안 틱마다 2씩 차고, 그치면 1씩 샌다.
 pub const BASIN: u32 = 180;
 
@@ -679,7 +682,7 @@ impl World {
             Some((_, Mark::Block(n))) => self.level.blocks[n].reveal(),
             Some((_, Mark::Twister(n))) => self.soak_twister(n),
             Some((_, Mark::Enemy(n))) if beat => self.strike(n, JET_DAMAGE, true),
-            Some((at, Mark::Boss)) if beat => _ = self.strike_boss(JET_DAMAGE, Some(Element::Water), at),
+            Some((at, Mark::Boss)) if beat => _ = self.strike_boss(BOSS_JET, Some(Element::Water), at),
             _ => {}
         }
     }
@@ -747,7 +750,7 @@ impl World {
             }
             Some(Mark::Block(n)) => self.level.blocks[n].reveal(),
             Some(Mark::Enemy(n)) => self.strike(n, EMBER_DAMAGE, true),
-            Some(Mark::Boss) => _ = self.strike_boss(EMBER_DAMAGE, Some(Element::Fire), to),
+            Some(Mark::Boss) => _ = self.strike_boss(BOSS_EMBER, Some(Element::Fire), to),
             _ => {}
         }
         true
