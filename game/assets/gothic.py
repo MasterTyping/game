@@ -21,11 +21,11 @@ from mathutils import Matrix, Vector, noise
 from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, str(Path(__file__).parent / "dressing"))
-from kit import chain, curve, lathe, leaf, loft, tube
+from kit import chain, curve, lathe, leaf, loft, merge, tube
 
-# 벽의 벽돌은 횃불 빛을 받아 게임에서 더 붉고 어둡다. 돌틀도 같은 불빛에 데운 황토빛이다.
-BRICK = (0x97552D, 0xA45C2F, 0xB16B39, 0x854829, 0xAB6233)
-TRIM = (0xA77749, 0x9E6C42, 0xB18151, 0x92643C)
+# 빛깔 없는 다듬은 돌이다. 층의 빛은 게임이 곱한다.
+BRICK = (0x6E7276, 0x787C80, 0x82868A, 0x64686C, 0x74787C)
+TRIM = (0x8E9294, 0x868A8E, 0x989C9E, 0x7E8286)
 SLATE = (0x47707C, 0x3C626F, 0x557F8A, 0x35555F)
 IRON = (0x2C323B, 0x343B45)
 TIMBER = (0x3E2A1C, 0x4A3322)
@@ -183,7 +183,7 @@ def panes(outline, z, step=0.34, skew=1.5):
 
 class Part:
     def __init__(self, name):
-        self.name, self.bm = name, bmesh.new()
+        self.name, self.bm, self.veil = name, bmesh.new(), None
         self.paint = self.bm.loops.layers.float_color.new("Color")
         random.seed(name)
 
@@ -219,7 +219,12 @@ class Part:
         """구석을 어둡게 하고, 얼룩과 닳은 모서리를 얹는다."""
         bm = self.bm
         bm.normal_update()
-        tree = BVHTree.FromBMesh(bm)
+        # veil은 함께 그늘을 지우지만 내보내지 않는 이웃이다.
+        around = bm.copy()
+        if self.veil:
+            merge(around, self.veil)
+        tree = BVHTree.FromBMesh(around)
+        around.free()
         random.seed(self.name)
         rays = []
         while len(rays) < 28:
@@ -244,7 +249,7 @@ class Part:
                 # 그늘은 검정이 아니라 보라로 짙어진다.
                 l[self.paint] = (*(min(c[k] * stain * LIFT * (1 - dim * shut), 1) for k, dim in enumerate((0.86, 0.88, 0.78))), 1)
 
-    def finish(self, wall=True, deep=0.55, glow=False):
+    def finish(self, wall=True, deep=0.55, glow=False, smooth=38):
         if not glow:
             self.shadows(wall, deep)
         bmesh.ops.triangulate(self.bm, faces=self.bm.faces)
@@ -258,7 +263,7 @@ class Part:
         bpy.context.collection.objects.link(o)
         bpy.context.view_layer.objects.active = o
         o.select_set(True)
-        bpy.ops.object.shade_smooth_by_angle(angle=math.radians(38))
+        bpy.ops.object.shade_smooth_by_angle(angle=math.radians(smooth))
         o.select_set(False)
         print("PART", self.name, "삼각형", len(mesh.polygons), low, high, flush=True)
         made.append(o)
@@ -552,7 +557,7 @@ def niche(m):
     rings = []
     for r, y, folds in ((0.27, 0.64, 0.17), (0.25, 0.9, 0.16), (0.21, 1.2, 0.10), (0.18, 1.45, 0.05), (0.21, 1.68, 0.03), (0.23, 1.83, 0.0), (0.15, 1.94, 0.0), (0.07, 1.98, 0.0)):
         rings.append([(r * (1 + folds * math.cos(k * math.tau / 18 * 6 + y * 2)) * math.cos(k * math.tau / 18), y, 0.22 + r * 0.72 * (1 + folds * math.cos(k * math.tau / 18 * 6 + y * 2)) * math.sin(k * math.tau / 18)) for k in range(18)])
-    pale = (0xB9A78E, 0xC2B097)
+    pale = (0x8E9294, 0x989C9E)
     m.add(loft(rings), pale)
     m.add(lathe([(0.05, 0), (0.09, 0.05), (0.11, 0.14), (0.10, 0.22), (0.05, 0.29), (0, 0.31)], 9, wear=0), pale, (0, 1.95, 0.23))
     m.add(lathe([(0.115, 0), (0.125, 0.03), (0.115, 0.06), (0.10, 0.07)], 9, wear=0), pale, (0, 2.10, 0.23))
@@ -578,7 +583,7 @@ def sconce(m):
 
 def gargoyle(m):
     """벽에서 몸을 내민 날개 달린 이무깃돌. 원점은 벽에 박힌 자리다."""
-    ash = (0x8C7A6C, 0x7E6E62)
+    ash = (0x7E8286, 0x72767A)
     m.add(block(0.5, 0.5, 0.18), TRIM, (0, -0.42, 0))
     m.add(tube([(0, -0.1, 0.05), (0, 0.0, 0.35), (0, 0.12, 0.62), (0, 0.26, 0.82)], [0.20, 0.25, 0.20, 0.13], 9, 3, 0.012), ash)
     m.add(tube([(0, 0.24, 0.78), (0, 0.30, 0.94), (0, 0.24, 1.10), (0, 0.18, 1.18)], [0.13, 0.155, 0.10, 0.06], 8, 3, 0.008), ash)

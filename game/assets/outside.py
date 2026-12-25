@@ -20,9 +20,11 @@ from mathutils import Matrix, Vector, noise
 
 sys.path.insert(0, str(Path(__file__).parent))
 import gothic
-from gothic import BRICK, DARK, TRIM, Part, arch, bent, block, linear, made, peak, preview
+from gothic import DARK, Part, arch, bent, block, linear, made, peak, preview
 
 # 셰이더는 푸른 기가 도는 색을 바위로, 붉은 색을 벽돌로, 아주 푸른 색을 슬레이트로 보고 무늬를 고른다.
+BRICK = (0x97552D, 0xA45C2F, 0xB16B39, 0x854829, 0xAB6233)
+TRIM = (0xA77749, 0x9E6C42, 0xB18151, 0x92643C)
 ROCK = (0x6A6A78,)
 SLATE = (0x24405A, 0x213A54, 0x2A4760, 0x1D344C)
 LIT = (1.0, 0.56, 0.17)
