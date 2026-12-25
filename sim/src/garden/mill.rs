@@ -289,10 +289,14 @@ fn mine(bot: &Bot, spell: Spell) -> bool {
 /// `x`에 서서 `way`(1이나 -1) 쪽으로 쓴다. 물줄기는 누르고 있는다.
 fn cast(bot: &Bot, x: f32, way: f32, spell: Spell) -> Input {
     let p = bot.p;
-    if (p.pos.x - x).abs() > 0.8 {
+    let off = x - p.pos.x;
+    // 바람개비와 물받이가 멀어 조금만 비스듬해도 빗나간다.
+    let turned = p.facing.x * way >= 0.98;
+    // 돌아서야 하는데 경계에 걸리면 다가가기와 돌아서기가 번갈아 제자리에 묶인다. 다가가던 중이면 마저 간다.
+    if off.abs() > 0.8 || !turned && off.abs() > 0.3 && p.vel.x * off > 0.0 {
         return bot.go(x, bot.feet().y, 0.0);
     }
-    if p.facing.x * way < 0.9 {
+    if !turned {
         return bot.walk(p.pos + Vec3::X * way * 0.4);
     }
     if bot.w.element(bot.i) != Some(spell.element()) {

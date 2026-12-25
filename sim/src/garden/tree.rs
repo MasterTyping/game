@@ -294,9 +294,11 @@ fn cast(bot: &Bot, spell: Spell) -> Input {
 fn aimed(bot: &Bot, stand: Vec3, at: Vec3, spell: Spell) -> Input {
     let p = bot.p;
     let way = (at - p.pos).with_y(0.0).normalize_or_zero();
-    if (stand - p.pos).with_y(0.0).length() > 0.7 {
+    let (off, turned) = ((stand - p.pos).with_y(0.0), p.facing.dot(way) >= 0.95);
+    // 돌아서야 하는데 다가가던 중이면 마저 간다. 경계에서 번갈아 떨지 않는다.
+    if off.length() > 0.7 || !turned && off.length() > 0.3 && p.vel.dot(off) > 0.0 {
         bot.walk(stand)
-    } else if p.facing.dot(way) < 0.95 {
+    } else if !turned {
         bot.walk(p.pos + way * 0.4)
     } else {
         cast(bot, spell)

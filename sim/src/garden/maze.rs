@@ -222,11 +222,11 @@ pub(super) fn build(l: &mut Level, at: f32) {
         l.switches.push(Switch { kind: SwitchKind::Brazier, ..bell(FIRES, v(x, HUNG, z), Some(BURN)) });
     }
 
-    let [west, east, south] = GRATE;
+    let [west, east, near] = GRATE;
     let mut h = Hedge { l, at };
-    h.lattice([west, east], [south - 0.3, south], 4.5);
-    h.lattice([west, west + 0.3], [north, south - 0.3], 4.5);
-    h.lattice([east - 0.3, east], [north, south - 0.3], 4.5);
+    h.lattice([west, east], [near - 0.3, near], 4.5);
+    h.lattice([west, west + 0.3], [north, near - 0.3], 4.5);
+    h.lattice([east - 0.3, east], [north, near - 0.3], 4.5);
 
     // 다가가면 켜지는 것들. 등불은 새장과 지름길을, 마지막 것은 미로와 반쪽 열쇠를 함께 끝낸다.
     for ([x, z], lamp) in LIGHTS.into_iter().zip(LAMPS) {
