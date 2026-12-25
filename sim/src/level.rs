@@ -261,6 +261,8 @@ pub enum Lesson {
     KickBall,
     Ride,
     WallKick,
+    /// 그 원소로 쓰는 스킬.
+    Cast(Element),
 }
 
 impl Lesson {
@@ -271,6 +273,7 @@ impl Lesson {
             Lesson::Dash => Some(Skill::Dash),
             Lesson::Hook | Lesson::Launch => Some(Skill::Hook),
             Lesson::Glide => Some(Skill::Beast),
+            Lesson::Cast(element) => Some(element.skill()),
             _ => None,
         }
     }
