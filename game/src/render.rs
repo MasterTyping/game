@@ -624,7 +624,7 @@ impl Renderer {
                 panes: mood.window,
                 lamps: nearest(lamps, pose.target, view_proj(pose, size)),
                 // 멀리서 옆으로 보는 화면에서도 눈과 사람 사이에는 안개가 없다.
-                haze: Vec4::X * (pose.eye.distance(pose.target) + 6.0).max(12.0),
+                haze: Vec4::new((pose.eye.distance(pose.target) + 6.0).max(12.0), mood.ends.x, mood.ends.y, 0.0),
             };
             scene.misc.z = scene.lamps.iter().filter(|l| l[0].w > 0.0).count() as f32;
             self.queue.write_buffer(buffer, 0, bytemuck::bytes_of(&scene));
@@ -920,7 +920,10 @@ fn faces(i: &Instance, eye: Vec3) -> bool {
     if ROOF.contains(&i.shape) {
         eye.y < at.y
     } else {
-        !SHELL.contains(&i.shape) || (eye - at).dot(i.model.z_axis.truncate()) > 0.0
+        let front = (eye - at).dot(i.model.z_axis.truncate().normalize_or_zero());
+        // 연출의 눈이 벽에 붙으면 바로 곁의 기둥이 화면을 막는다. 판은 그대로 두어 벽에 구멍이 나지 않는다.
+        let beside = i.shape != Shape::HallSheet as u32 && front < 1.6 && (eye - at).with_y(0.0).length() < 4.0;
+        !SHELL.contains(&i.shape) || front > 0.0 && !beside
     }
 }
 
@@ -931,10 +934,11 @@ fn casts(i: &Instance) -> bool {
 }
 
 /// 화면에 빛이 닿는 것 가운데 `at`에서 가까운 촛불들. 다음 것과 자리를 바꿀 때 튀지 않게 끝의 것은 서서히 꺼진다.
+/// 화면을 벗어나는 것은 그만큼 먼 것으로 쳐, 눈을 돌릴 때 나머지의 밝기가 한 번에 바뀌지 않는다.
 fn nearest(lamps: &[Lamp], at: Vec3, lens: Mat4) -> [[Vec4; 2]; LAMPS] {
     let planes = planes(lens);
-    let shown = |l: &&Lamp| planes.iter().all(|p| p.dot(l.at.extend(1.0)) > -l.radius);
-    let mut near: Vec<(f32, &Lamp)> = lamps.iter().filter(shown).map(|l| (l.at.distance(at), l)).collect();
+    let shown = |l: &Lamp| (planes.iter().map(|p| p.dot(l.at.extend(1.0))).fold(f32::INFINITY, f32::min) / l.radius + 1.0).min(1.0);
+    let mut near: Vec<(f32, &Lamp)> = lamps.iter().map(|l| (shown(l), l)).filter(|(part, _)| *part > 0.0).map(|(part, l)| (l.at.distance(at) / part, l)).collect();
     near.sort_by(|a, b| a.0.total_cmp(&b.0));
     let end = near.get(LAMPS).map_or(f32::INFINITY, |l| l.0);
     std::array::from_fn(|n| {
@@ -1349,6 +1353,29 @@ fn target(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 눈을 조금 돌려도 화면 안의 촛불은 밝기가 튀지 않는다.
+    #[test]
+    fn candles_fade_as_the_view_turns() {
+        let lamps: Vec<Lamp> = (0..40).map(|n| Lamp { at: Vec3::new((n % 20) as f32 * 7.0 - 60.0, 2.0, if n < 20 { -6.0 } else { 6.0 }), radius: 10.0, color: Vec3::ONE, seed: n as f32 }).collect();
+        let see = |turn: f32| {
+            let pose = Pose::new(Vec3::new(0.0, 5.0, 0.0), Vec3::new(turn.cos(), 0.0, turn.sin()));
+            let lens = view_proj(pose, Vec2::new(640.0, 720.0));
+            let list = nearest(&lamps, pose.eye + Vec3::X * 0.1, lens);
+            let inside = |l: &Lamp| planes(lens).iter().all(|p| p.dot(l.at.extend(1.0)) > 0.0);
+            lamps.iter().map(|l| inside(l).then(|| list.iter().find(|s| s[1].w == l.seed && s[0].w > 0.0).map_or(0.0, |s| s[1].x))).collect::<Vec<_>>()
+        };
+        let mut old = see(0.0);
+        for n in 1..=1500 {
+            let now = see(n as f32 * std::f32::consts::TAU / 1500.0);
+            for (a, b) in old.iter().zip(&now) {
+                if let (Some(a), Some(b)) = (a, b) {
+                    assert!((a - b).abs() < 0.12, "{n}: {a} {b}");
+                }
+            }
+            old = now;
+        }
+    }
 
     #[test]
     fn screens_share_the_window_evenly() {
