@@ -19,8 +19,8 @@ const PETALS: [u32; 3] = [0xff8fb0, 0xf7f4ff, 0xffd84a];
 
 pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     dress(out, level, &THEME);
-    // 갈림길마다 갈 쪽을 가리킨다. 1번 방의 가운데 단만 서쪽으로 간다. 마지막 것은 우물 바닥에서 둥지를 가리킨다.
-    for (x, y, west) in [(9.0, 0.0, false), (126.5, 0.0, false), (196.0, 12.0, true), (121.0, 12.0, true), (116.0, 24.0, false), (323.0, 0.0, false)] {
+    // 갈림길마다 갈 쪽을 가리킨다. 1번 방의 가운데 단만 서쪽으로 간다. 마지막 것은 우물 바닥에서 웅덩이 너머의 둥지를 가리킨다.
+    for (x, y, west) in [(9.0, 0.0, false), (126.5, 0.0, false), (196.0, 12.0, true), (121.0, 12.0, true), (116.0, 24.0, false), (317.0, 0.0, false)] {
         let turn = Quat::from_rotation_y(if west { PI } else { 0.0 });
         guidepost(out, Vec3::new(x, y, if x < 240.0 { -7.2 } else { -4.2 }), turn, 1.3);
     }
@@ -94,7 +94,9 @@ pub fn dress(out: &mut Vec<Instance>, level: &Level, theme: &Theme) {
             rig.turned(Box, Vec3::new(0.0, -0.05, z * deep), Quat::IDENTITY, Vec3::new(long * 2.0 - 0.02, 0.2, 0.3), hex(0x5e4029));
         }
     }
-    for b in level.blocks.iter().filter(|b| b.look == Look::Barrier) {
+    // 움직이는 막의 창살은 `models::blocks`가 막을 따라 그린다.
+    let still = |n: usize| !level.gates.iter().any(|g| g.block == n);
+    for (_, b) in level.blocks.iter().enumerate().filter(|&(n, b)| b.look == Look::Barrier && still(n)) {
         lattice(out, b.center, b.half);
     }
     // 바닥 없이 매달린 바구니는 천장에 밧줄로 묶는다.
@@ -117,7 +119,7 @@ pub fn dress(out: &mut Vec<Instance>, level: &Level, theme: &Theme) {
 }
 
 /// 방울만 지나는 유리벽의 쇠 창살. 유리는 `actors`가 나중에 끼운다.
-fn lattice(out: &mut Vec<Instance>, center: Vec3, half: Vec3) {
+pub(crate) fn lattice(out: &mut Vec<Instance>, center: Vec3, half: Vec3) {
     let mut rig = Rig::new(out, center, Quat::IDENTITY);
     let (turn, [wide, tall, thick]) = devices::flat(half);
     // 너머의 것을 살이 가리지 않게 창을 크게 낸다.

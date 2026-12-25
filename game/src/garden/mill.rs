@@ -1,4 +1,4 @@
-//! 바람 풍차의 속. 나무 바닥, 벽에 걸린 톱니와 날개, 곡식 자루.
+//! 바람 풍차의 속. 나무 바닥, 벽에 걸린 톱니와 날개, 매달린 솥, 곡식 자루.
 
 use glam::{Quat, Vec3};
 use sim::level::{Level, Look};
@@ -30,7 +30,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
     for n in 0..13 {
         rig.part(Shaft, [21.0, n as f32 * 4.0, WALL], [0.9, 1.0, 0.6], WARM);
     }
-    for (x, y, size, turn) in [(21.0, 29.5, 3.0, 0.0), (26.1, 31.4, 2.1, 0.2), (21.0, 17.5, 2.4, 0.1), (36.5, 31.0, 2.6, 0.0), (41.2, 33.4, 2.0, 0.25), (9.0, 15.0, 2.6, 0.0), (13.6, 17.0, 1.9, 0.2), (35.0, 16.0, 3.0, 0.1), (40.6, 13.8, 2.2, 0.3), (43.0, 45.0, 2.4, 0.0)] {
+    for (x, y, size, turn) in [(21.0, 28.6, 3.0, 0.0), (25.8, 30.0, 2.1, 0.2), (8.4, 19.4, 2.1, 0.1), (45.6, 21.4, 2.3, 0.0), (45.0, 31.6, 2.6, 0.25), (9.0, 15.0, 2.6, 0.0), (13.6, 17.0, 1.9, 0.2), (35.0, 16.0, 3.0, 0.1), (40.6, 13.8, 2.2, 0.3), (43.0, 45.0, 2.4, 0.0)] {
         rig.turned(Gear, Vec3::new(x, y, WALL), Quat::from_rotation_z(turn), Vec3::new(size, size, 0.5), hex(0x6e4c30));
         rig.turned(Gear, Vec3::new(x, y, WALL + 0.2), Quat::from_rotation_z(-turn), Vec3::new(size * 0.3, size * 0.3, 0.6), hex(0x4a5058));
     }
@@ -42,7 +42,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
     rig.turned(Gear, hub + Vec3::Z * 0.2, Quat::IDENTITY, Vec3::new(0.7, 0.7, 0.5), hex(0xa9823a));
 
     // 둥근 창. 오를수록 볕이 밝다.
-    for (x, y) in [(16.0, 8.0), (44.0, 9.0), (34.5, 27.5), (12.0, 41.0), (32.0, 38.0), (24.0, 48.5), (36.0, 48.5)] {
+    for (x, y) in [(9.0, 9.4), (44.0, 9.0), (10.6, 41.0), (42.6, 38.6), (24.0, 48.5), (36.0, 48.5)] {
         let at = Vec3::new(x, y, WALL - 0.28);
         rig.turned(Rose, at, Quat::IDENTITY, Vec3::splat(0.62), Vec3::ONE);
         rig.material = GLOW;
@@ -50,8 +50,18 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
         rig.material = PLAIN;
     }
 
+    // 허공의 장치를 매단 대들보와 사슬: 우리의 바람개비, 솥, 날개 뒤의 바람개비
+    rig.material = WOOD;
+    for (x, low, high, z) in [(22.5, 3.75, 10.3, -1.2), (22.0, 13.4, 18.5, -2.5), (46.0, 23.75, 34.8, 0.0)] {
+        for side in [-1.0, 1.0] {
+            rig.part(Box, [x + side * 1.35, (low + high) / 2.0, z - 0.2], [0.14, high - low, 0.14], 0x4a5058);
+        }
+        rig.part(Box, [x, low - 0.12, z], [2.9, 0.22, 1.5], PLANKS[1]);
+    }
+    rig.material = PLAIN;
+
     // 북쪽 구석의 곡식 자루
-    for (x, y) in [(10.6, 0.0), (22.5, 0.0), (31.5, 0.0), (9.5, 5.5), (17.5, 11.0), (33.0, 23.0), (15.0, 23.0), (17.0, 35.5), (30.0, 42.5), (16.0, 47.0)] {
+    for (x, y) in [(10.6, 0.0), (22.5, 0.0), (9.5, 5.5), (18.0, 11.0), (33.0, 23.0), (15.0, 23.0), (15.4, 35.5), (41.0, 35.5), (30.0, 42.5), (16.0, 47.0)] {
         rig.turned(Sacks, Vec3::new(x + 0.5, y, -4.9), Quat::from_rotation_y((x * 7.0).sin() * 0.4), Vec3::ONE, Vec3::ONE);
     }
 
@@ -60,7 +70,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
         rig.turned(Litter, Vec3::new(1.9, 0.06, z), Quat::from_rotation_y(z), Vec3::new(1.5, 0.5, 1.5), Vec3::ONE);
     }
     // 가는 쪽: 1층은 서쪽 단으로, 나머지는 다음 단으로
-    for (x, y, west) in [(17.0, 0.0, true), (10.8, 5.5, false), (24.0, 11.0, false), (32.0, 23.0, true), (18.5, 35.5, false), (30.0, 42.5, true), (30.0, 0.0, false)] {
+    for (x, y, west) in [(17.0, 0.0, true), (10.8, 5.5, false), (24.0, 11.0, false), (15.0, 23.0, true), (17.6, 35.5, false), (42.8, 35.5, false), (30.0, 42.5, true), (27.0, 0.0, false)] {
         guidepost(out, Vec3::new(at + x, y, -4.0), Quat::from_rotation_y(if west { PI } else { 0.0 }), 1.2);
     }
 }

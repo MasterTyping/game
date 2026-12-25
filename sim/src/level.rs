@@ -55,6 +55,21 @@ pub enum Look {
     Ball(bool),
     /// 갱의 입구를 막고 도는 수차. 같은 번호의 스위치가 켜지면 들려서 멈춘다.
     Wheel(usize),
+    /// 폭발로만 무너지는 금 간 벽.
+    Cracked,
+    /// 스킬로 세운 돌기둥. `true`면 위에서만 단단하다.
+    Pillar(bool),
+    /// 스킬로 놓은 덩굴 다리. 위에서만 단단하다.
+    Vine,
+    /// 언 웅덩이. 위에서만 단단하다.
+    Ice,
+}
+
+impl Look {
+    /// 곧 사라질 발판인지. 되돌아올 자리로 삼지 않는다.
+    pub fn fleeting(self) -> bool {
+        matches!(self, Look::Pillar(_) | Look::Vine | Look::Ice)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -80,9 +95,10 @@ impl Block {
         if self.solid() && !self.passes(center, radius) { self.overlap(center, radius) } else { None }
     }
 
-    /// 위에서만 단단한 공을 옆이나 밑에서 만났는지. 이 규칙이 없으면 머리에 떨어진 공이 사람을 바닥 속으로 민다.
+    /// 위에서만 단단한 것을 옆이나 밑에서 만났는지. 이 규칙이 없으면 머리에 떨어진 공이 사람을 바닥 속으로 민다.
     fn passes(&self, center: Vec3, radius: f32) -> bool {
-        self.look == Look::Ball(true) && center.y - radius < self.center.y + self.half.y - 0.3
+        let thin = matches!(self.look, Look::Ball(true) | Look::Pillar(true) | Look::Vine | Look::Ice);
+        thin && (self.rot.inverse() * (center - self.center)).y - radius < self.half.y - 0.3
     }
 
     /// 몸의 가운데가 `p`인 사람이 윗면에 서 있는지.
@@ -187,6 +203,19 @@ pub enum SwitchKind {
     Orb(Skill),
     /// 공을 끼우면 영영 멈추는 바퀴의 밑.
     Wedge,
+    /// 돌풍에 도는 바람개비.
+    Vane,
+    /// 물줄기로 채우는 물받이.
+    Basin,
+    /// 불씨로 켜는 화로.
+    Brazier,
+}
+
+impl SwitchKind {
+    /// 맞히면 켜지는 것인지. `hold`가 지나면 꺼지고, 묶음을 다 켜면 꺼지지 않는다.
+    pub(crate) fn struck(self) -> bool {
+        matches!(self, SwitchKind::Target | SwitchKind::Vane | SwitchKind::Basin | SwitchKind::Brazier)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -201,6 +230,8 @@ pub struct Switch {
     pub hold: Option<u32>,
     /// 순서 퍼즐이면 몇 번째로 쏴야 하는지.
     pub order: Option<usize>,
+    /// 물받이에 찬 물. `spell::BASIN`이면 다 찼다.
+    pub fill: u32,
 }
 
 /// 순서 퍼즐의 답을 보여 주는 판.
@@ -230,6 +261,8 @@ pub enum Lesson {
     KickBall,
     Ride,
     WallKick,
+    /// 그 원소로 쓰는 스킬.
+    Cast(Element),
 }
 
 impl Lesson {
@@ -240,6 +273,7 @@ impl Lesson {
             Lesson::Dash => Some(Skill::Dash),
             Lesson::Hook | Lesson::Launch => Some(Skill::Hook),
             Lesson::Glide => Some(Skill::Beast),
+            Lesson::Cast(element) => Some(element.skill()),
             _ => None,
         }
     }
@@ -325,6 +359,8 @@ pub struct Enemy {
     pub nest: bool,
     /// 공까지 없어진 뒤 흐른 틱.
     pub gone: u32,
+    /// 얼어 있는 틱의 끝.
+    pub frozen: u32,
 }
 
 /// 밀고 차고 타는 공. 몸은 구처럼 움직이고, 사람은 윗면이 납작한 상자에 닿는다.
@@ -379,6 +415,8 @@ pub struct Level {
     pub crates: Vec<Crate>,
     pub boards: Vec<Board>,
     pub hooks: Vec<Hook>,
+    /// 덩굴이 붙는 말뚝. 자리는 다리가 닿을 바닥이다.
+    pub anchors: Vec<Hook>,
     pub signs: Vec<Sign>,
     pub fruits: Vec<Fruit>,
     pub brambles: Vec<Bramble>,
@@ -432,7 +470,7 @@ impl Level {
 
     /// 드러난 숨은 자리의 번호.
     pub(crate) fn opened(&self) -> Vec<usize> {
-        let open = |b: &Block| b.look == Look::Found || b.half.y <= 0.0 && matches!(b.look, Look::Secret | Look::Sealed(_));
+        let open = |b: &Block| b.look == Look::Found || b.half.y <= 0.0 && matches!(b.look, Look::Secret | Look::Sealed(_) | Look::Cracked);
         self.blocks.iter().enumerate().filter(|(_, b)| open(b)).map(|(i, _)| i).collect()
     }
 
@@ -572,7 +610,7 @@ impl Level {
 
     pub(crate) fn add_enemy(&mut self, kind: EnemyKind, home: Vec3, across: Vec3) {
         let hp = rpg::enemy(kind).0;
-        self.enemies.push(Enemy { kind, home, across, pos: home, prev_pos: home, alive: true, hp, ball: None, paid: false, nest: false, gone: 0 });
+        self.enemies.push(Enemy { kind, home, across, pos: home, prev_pos: home, alive: true, hp, ball: None, paid: false, nest: false, gone: 0, frozen: 0 });
     }
 
     /// 없어져도 다시 나오는 적. 공이 꼭 필요한 곳에 둔다.
@@ -775,6 +813,7 @@ impl Course {
                 crates: vec![],
                 boards: vec![],
                 hooks: vec![],
+            anchors: vec![],
                 signs: vec![],
                 fruits: vec![],
                 brambles: vec![],
@@ -872,7 +911,7 @@ impl Course {
             solo_pos: self.spot(back, -side * lane, lift),
             on_until: 0,
             hold: None,
-            order: None,
+            order: None, fill: 0,
         });
     }
 
@@ -906,7 +945,7 @@ impl Course {
                 solo_pos: self.spot(back, -LANE + offset, 2.2),
                 on_until: 0,
                 hold: None,
-                order: Some(order),
+                order: Some(order), fill: 0,
             });
         }
     }

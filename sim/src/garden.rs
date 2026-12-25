@@ -55,7 +55,8 @@ pub(crate) fn level() -> Level {
 
     // 방마다 들어가는 문과, 끝낸 뒤 나오는 문이 다르다. 순서는 `yard::DOORS`와 같다.
     let ends = [(tree::ENTER, tree::LEAVE, TREE), (meadow::ENTER, meadow::LEAVE, MEADOW), (maze::ENTER, maze::LEAVE, MAZE), (mill::ENTER, mill::LEAVE, MILL)];
-    let locks = [(Skill::DoubleJump, None), (Skill::DoubleJump, Some(TREE)), (Skill::Beast, None), (Skill::Beast, None)];
+    // 미로와 풍차는 네 원소를 모두 쓰므로 풀밭을 다 지나야 열린다.
+    let locks = [(Skill::DoubleJump, None), (Skill::DoubleJump, Some(TREE)), (Skill::Beast, Some(MEADOW)), (Skill::Beast, Some(MEADOW))];
     for (n, ((skill, group), (enter, leave, done))) in locks.into_iter().zip(ends).enumerate() {
         let west = Vec3::X * SPANS[n + 1][0];
         l.passage([(yard::DOORS[n * 2], Vec3::Z), (west + enter.0, enter.1)], Some(skill), group);
@@ -84,8 +85,8 @@ pub fn door(w: &World, n: usize, side: usize) -> (&'static str, &'static str) {
         7 => ("바람 풍차의 뒷문", "안에서 종을 울리면 열린다"),
         0 => ("쌍둥이 나선 나무", "돌문 너머에서 바람을 되찾아야 열린다"),
         2 => ("긴 풀밭", "나선 나무의 종을 울려야 열린다"),
-        4 => ("산울타리 미로", "긴 풀밭에서 변신을 배워야 열린다"),
-        6 => ("바람 풍차", "긴 풀밭에서 변신을 배워야 열린다"),
+        4 => ("산울타리 미로", "긴 풀밭의 종을 울려야 열린다"),
+        6 => ("바람 풍차", "긴 풀밭의 종을 울려야 열린다"),
         8 if beast => ("성벽", "긴 풀밭에서 변신을 배워야 열린다"),
         8 => ("성벽", "미로와 풍차의 반쪽 열쇠가 모두 있어야 열린다"),
         _ if side == 1 => ("성벽", ""),
@@ -509,7 +510,8 @@ pub(crate) fn linger(a: &mut Arena) {
         if stage.center.is_some() {
             let back = (stage.land(h.pos, 2.0) - h.pos).with_y(0.0).normalize_or_zero();
             h.way -= back * (h.way.dot(back) * 2.0).min(0.0);
-            h.vel = h.way;
+            // 젖으면 무거워 느리게 간다.
+            h.vel = h.way * (0.5 + 0.5 * h.reach);
             continue;
         }
         if h.pos.x < west && h.way.x < 0.0 || h.pos.x > east && h.way.x > 0.0 {
@@ -589,14 +591,20 @@ pub(crate) fn hint(b: &Boss, props: &[Prop]) -> Option<&'static str> {
     let wheels = || props.iter().filter(|p| p.kind == PropKind::Pinwheel);
     // 원소 도둑의 동작은 번호의 뜻이 다르다.
     let doing = |act: u32| b.kind == Place::Garden && b.dazed == 0 && (b.act == act || b.over.iter().any(|l| l.act == act));
+    // 처음에는 피하는 법을, 다시 나오면 스킬로 받아치는 법을 알린다. 안내판을 세우면 싸움을 가린다.
+    let again = b.beat > 1;
     if doing(act::DRIFT) && b.phase == hill::LOST && b.beat == 0 {
         Some("바깥 땅이 무너진다! 안쪽으로!")
     } else if b.grip > 0.0 && (doing(act::BOMBER) || doing(act::ACE)) {
-        Some("떠 있을 때 쏘아 떨어뜨려라!")
+        Some(if b.phase > hill::LOST { "회오리로 떠올라 돌풍을 타고 덮쳐라!" } else { "떠 있을 때 쏘아 떨어뜨려라!" })
+    } else if doing(act::SWOOP) && (b.phase >= hill::LOST || again) {
+        Some("바닥의 길에 기둥을 세워 들이받게 해라")
     } else if doing(act::SWOOP) {
         Some("바닥의 길에서 비키거나 뛰어넘어라")
     } else if doing(act::GALE) && b.ticks < BLOW.end {
-        Some("바람을 거스르거나 풍차 뒤에 숨어라")
+        Some(if b.phase > hill::LOST { "풍차나 돌기둥 뒤에 숨어라" } else { "바람을 거스르거나 풍차 뒤에 숨어라" })
+    } else if doing(act::TWISTER) && (b.phase > hill::LOST || b.beat > 2) {
+        Some("회오리에 물을 뿌리고 얼려라")
     } else if doing(act::TWISTER) {
         Some("회오리가 가는 길에서 비켜라")
     } else if doing(act::FAN) {
@@ -606,9 +614,9 @@ pub(crate) fn hint(b: &Boss, props: &[Prop]) -> Option<&'static str> {
     } else if wheels().next().is_some() {
         Some("양쪽 바람개비를 쏴서 멈춰라")
     } else if props.iter().any(|p| p.kind == PropKind::Bale && p.flung.is_none()) {
-        Some("달려와 굴러서 건초를 날려라")
+        Some(if b.phase >= 3 { "건초에 기름을 붓고 불을 붙여라" } else { "달려와 굴러서 건초를 날려라" })
     } else if doing(act::SEEDS) {
-        Some("씨앗이 떨어질 자리에서 비켜라")
+        Some(if b.phase >= 3 || again { "떨어지는 씨앗을 돌풍으로 돌려보내라" } else { "씨앗이 떨어질 자리에서 비켜라" })
     } else {
         None
     }
@@ -747,7 +755,7 @@ mod tests {
         w.party.cleared.push(Place::Rooms);
         Place::Rooms.skills().iter().for_each(|&s| w.party.learn(s));
         if late {
-            w.party.learn(Skill::Beast);
+            Place::Garden.skills().iter().for_each(|&s| w.party.learn(s));
             w.level.switches.iter_mut().filter(|s| s.group < WALL).for_each(|s| s.on_until = u32::MAX);
         }
         who.iter().for_each(|&i| w.join(i));

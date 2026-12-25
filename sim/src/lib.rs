@@ -19,6 +19,7 @@ pub mod rpg;
 pub mod save;
 pub mod shop;
 pub mod sign;
+pub mod spell;
 pub mod story;
 
 use glam::{Quat, Vec2, Vec3};
@@ -26,7 +27,8 @@ use ball::{BALL_RADIUS, BALL_TICKS};
 pub use camera::Camera;
 use camera::View;
 use castle::Place;
-use rpg::{Bubble, Event, Hero, Notice, Party, Skill, WEAPONS, Ware};
+use rpg::{Bubble, Element, Event, Hero, Notice, Party, Skill, WEAPONS, Ware};
+use spell::Spell;
 use story::{Scene, Talk};
 use level::{EnemyKind, Gate, Level, Look, Switch, SwitchKind};
 use shop::Way;
@@ -169,11 +171,21 @@ pub struct Input {
     pub swap: bool,
     /// 성장 메뉴를 여닫는다. 여는 동안 게임은 멈춘다.
     pub menu: bool,
+    /// 고른 원소의 스킬. 물줄기는 누르는 동안 나온다.
+    pub spell: bool,
+    /// 혼자일 때 짝의 스킬.
+    pub other: bool,
+    /// 배운 다음 원소로 바꾼다.
+    pub next: bool,
+    /// 바로 고른 원소.
+    pub pick: Option<Element>,
 }
 
 impl Input {
     /// 모든 버튼을 누르고 있는 모습. 들어올 때 누른 버튼에 무슨 동작이 들어 있든 새로 눌린 것으로 보지 않게 한다.
-    const GRIP: Self = Self { stick: Vec2::ZERO, look: Vec2::ZERO, center: false, jump: true, roll: true, attack: true, special: true, dash: true, swap: true, menu: true };
+    const GRIP: Self = Self { jump: true, roll: true, attack: true, special: true, dash: true, swap: true, menu: true, spell: true, other: true, next: true, ..Self::IDLE };
+    /// 아무것도 누르지 않은 모습.
+    pub const IDLE: Self = Self { stick: Vec2::ZERO, look: Vec2::ZERO, center: false, jump: false, roll: false, attack: false, special: false, dash: false, swap: false, menu: false, spell: false, other: false, next: false, pick: None };
 }
 
 /// 메뉴의 줄. 소리와 화면은 규칙이 모르므로 `World::wishes`로 넘긴다.
@@ -296,6 +308,16 @@ pub struct Player {
     safe: Vec3,
     /// 마지막으로 디딘 땅의 높이.
     stood: f32,
+    /// 원소 스킬을 다시 쓸 수 있을 때까지 남은 틱.
+    pub spell_wait: u32,
+    /// 마지막으로 쓴 스킬과 그 틱. 동작에만 쓴다.
+    pub cast: Option<(Spell, u32)>,
+    /// 뿜고 있는 물줄기의 끝.
+    pub jet: Option<Vec3>,
+    /// 날려져서 스틱이 듣지 않는 남은 틱.
+    pub thrown: u32,
+    /// 땅을 떠난 뒤 돌풍과 폭발에 이미 날려졌는지. 되풀이해 끝없이 오르지 못하게 한 번씩만 듣는다.
+    pub(crate) flung: [bool; 2],
 }
 
 impl Player {
@@ -344,6 +366,11 @@ impl Player {
             tilt: 0,
             safe: pos,
             stood: pos.y - RADIUS,
+            spell_wait: 0,
+            cast: None,
+            jet: None,
+            thrown: 0,
+            flung: [false; 2],
         }
     }
 
@@ -380,6 +407,7 @@ impl Player {
         self.hook = None;
         self.dash = 0;
         self.gliding = false;
+        (self.jet, self.thrown, self.flung) = (None, 0, [false; 2]);
     }
 
     /// 그물처럼 잠깐만 싸는 방울.
@@ -422,8 +450,9 @@ impl Player {
             let pull = if self.rolling { 1.0 } else { RUN_SLOPE };
             flat += n.with_y(0.0) * n.y * GRAVITY * pull * DT;
         }
-        if self.kicking() {
-            // 차자마자 벽 쪽으로 기울인 스틱이 튀어 나가는 힘을 지우지 않게 한다.
+        self.thrown = self.thrown.saturating_sub(1);
+        if self.kicking() || self.thrown > 0 {
+            // 차자마자 벽 쪽으로 기울인 스틱이 튀어 나가는 힘을 지우지 않게 한다. 날려진 사람도 같다.
         } else if steering {
             let dir = wish.normalize();
             let goal = RUN_SPEED * wish.length();
@@ -514,14 +543,18 @@ impl Player {
             up = -POUND_SPEED;
         }
         let wind = level.floor.as_ref().is_some_and(|f| f.lifts(self.pos));
-        let hoisted = !pounding && self.hook.is_none() && level.floor.as_ref().is_some_and(|f| f.hoists(self.pos));
+        let whirled = level.floor.as_ref().is_some_and(|f| f.spells.whirls(self.pos));
+        let hoisted = !pounding && self.hook.is_none() && (whirled || level.floor.as_ref().is_some_and(|f| f.hoists(self.pos)));
         self.gliding = self.special == Special::Glide && was_grounded.is_none() && input.special && (up < 0.0 || wind);
         if self.gliding {
             up = if wind { (up + WIND_LIFT * DT).min(WIND_SPEED) } else { up.max(-GLIDE_FALL) };
-            flat = flat.clamp_length_max(RUN_SPEED);
+            // 날려진 채로 날개를 펴면 그 빠르기를 이어 간다.
+            flat = flat.clamp_length_max(if self.flung[0] { MAX_SPEED } else { RUN_SPEED });
         } else if hoisted {
-            up = (up + WIND_LIFT * DT).min(HOIST_SPEED.max(up));
-            (self.jump_rising, self.air_jump) = (false, true);
+            // 스킬로 만든 회오리는 뛴 힘을 더해 주지 않고 2단 점프도 돌려주지 않는다. 혼자 높은 갱을 건너뛰지 못하게 한다.
+            up = (up + WIND_LIFT * DT).min(if whirled { HOIST_SPEED } else { HOIST_SPEED.max(up) });
+            self.jump_rising = false;
+            self.air_jump |= !whirled;
         }
         self.vel = flat.with_y(up);
         self.launch_window = self.launch_window.saturating_sub(1);
@@ -605,6 +638,8 @@ impl Player {
             && let Some(g) = level.ground_below(self.pos)
             && g.normal.y > FLOOR_NORMAL_Y
             && g.dist <= RADIUS / g.normal.y + snap
+            // 가파른 덩굴에 첫발을 올린 사람을 평지로 도로 붙이면 덩굴에 묻혀 제자리에 갇힌다.
+            && (g.look == Look::Vine || !level.blocks.iter().any(|b| b.look == Look::Vine && b.push_out(self.pos + Vec3::Y * (RADIUS / g.normal.y - g.dist), RADIUS + 0.02).is_some()))
         {
             self.pos.y += RADIUS / g.normal.y - g.dist;
             self.ground = Some(g.normal);
@@ -616,7 +651,11 @@ impl Player {
             self.air_jump = true;
             self.flip = 0;
             self.let_go();
-            self.stood = self.pos.y - RADIUS;
+            (self.thrown, self.flung) = (0, [false; 2]);
+            // 곧 사라질 것 위의 높이는 세지 않는다. 그러지 않으면 떨어질 때 그물이 받지 않는다.
+            if !level.ground_below(self.pos).is_some_and(|g| g.look.fleeting()) {
+                self.stood = self.pos.y - RADIUS;
+            }
             if level.firm(self.pos - Vec3::Y * RADIUS) {
                 self.safe = self.pos;
             }
@@ -1172,19 +1211,23 @@ impl World {
     }
 
     fn step_devices(&mut self) {
+        self.step_spells();
         let solo = self.solo();
+        let post = self.level.floor.as_ref().and_then(|f| f.spells.pillar.as_ref()).map(|p| p.foot + Vec3::Y * 0.5);
         let hold = if solo { SOLO_PLATE_TICKS } else { PLATE_TICKS };
         for switch in self.level.switches.iter_mut().filter(|s| s.kind == SwitchKind::Plate) {
             let pressed = spots(switch, solo).any(|at| {
                 self.players.iter().flatten().any(|p| p.ground.is_some() && on_plate(p.pos, at))
+                    || post.is_some_and(|p| on_plate(p, at))
                     || self.level.crates.iter().any(|c| !c.held && on_plate(c.pos, at))
-                    || self.level.enemies.iter().any(|e| e.ball.as_ref().is_some_and(|b| b.grounded) && on_plate(e.pos, at))
+                    // 굴러 지나가는 공은 무게가 실리지 않는다. 짝이 멈춰 세워야 한다.
+                    || self.level.enemies.iter().any(|e| e.ball.as_ref().is_some_and(|b| b.grounded && b.roll.is_none()) && on_plate(e.pos, at))
             });
             if pressed {
                 switch.on_until = self.tick + switch.hold.unwrap_or(hold);
             }
         }
-        let timed = |s: &&mut Switch| s.kind == SwitchKind::Target && s.hold.is_some() && s.on_until < self.tick;
+        let timed = |s: &&mut Switch| s.kind.struck() && s.hold.is_some() && s.on_until < self.tick;
         self.level.switches.iter_mut().filter(timed).for_each(|s| s.on_until = 0);
         self.step_orbs();
         let mut fresh: Vec<usize> = self.level.gates.iter().filter(|g| g.latch && g.t == 0.0 && self.level.group_on(g.group, self.tick)).map(|g| g.group).collect();
@@ -1295,6 +1338,9 @@ impl World {
             [Skill::WallKick, Skill::DoubleJump, Skill::Beast, Skill::Hook, Skill::Dash, Skill::Pound].map(|s| self.can(s));
         let Some(p) = &mut self.players[i] else { return };
         p.refused = p.refused.saturating_sub(1);
+        p.spell_wait = p.spell_wait.saturating_sub(1);
+        p.jet = None;
+        let before = p.held;
         p.prev_pos = p.pos;
         p.invulnerable = p.invulnerable.saturating_sub(1);
         p.cooldown = p.cooldown.saturating_sub(1);
@@ -1449,7 +1495,9 @@ impl World {
         let caught = |n: &castle::Net| {
             n.group.is_none_or(|g| self.level.group_on(g, self.tick)) && n.crossed(pos, feet) && (0.0..NET_REACH).contains(&(p.stood - n.top)) && self.level.ground_below(pos.with_y(n.top)).is_none_or(|g| g.dist > NET_DROP)
         };
-        if !p.gliding && p.hook.is_none() && self.level.floor.iter().flat_map(|f| &f.nets).any(caught) {
+        // 회오리에 뛰어내리는 사람은 회오리가 받는다.
+        let whirled = self.level.floor.as_ref().is_some_and(|f| f.spells.whirls(pos));
+        if !p.gliding && p.hook.is_none() && !whirled && self.level.floor.iter().flat_map(|f| &f.nets).any(caught) {
             p.catch(solo);
             return;
         }
@@ -1493,6 +1541,9 @@ impl World {
                     hit: vec![],
                 });
             }
+        }
+        if !carrying {
+            self.step_cast(i, control, before);
         }
     }
 
@@ -1727,6 +1778,10 @@ impl World {
         let mut hurt = vec![];
         for (n, e) in self.level.enemies.iter_mut().enumerate().filter(|(_, e)| e.alive) {
             e.prev_pos = e.pos;
+            // 언 적은 움직이지도 다치게 하지도 않는다.
+            if e.frozen > self.tick {
+                continue;
+            }
             match e.kind {
                 EnemyKind::Spiky => {
                     e.pos = e.home + e.across * (self.tick as f32 * DT * 1.5).sin() * ENEMY_LEASH;
@@ -1931,9 +1986,10 @@ impl World {
         } else {
             let s = &mut self.level.switches[hit];
             s.on_until = s.hold.map_or(u32::MAX, |hold| self.tick + hold);
+            s.fill = 0;
             // 때맞춰 다 울린 종은 다시 꺼지지 않는다.
             if self.level.group_on(group, self.tick) {
-                let bells = |s: &&mut Switch| s.group == group && s.kind == SwitchKind::Target;
+                let bells = |s: &&mut Switch| s.group == group && s.kind.struck();
                 self.level.switches.iter_mut().filter(bells).for_each(|s| s.on_until = u32::MAX);
             }
         }
@@ -2117,7 +2173,7 @@ pub fn spots(switch: &Switch, solo: bool) -> impl Iterator<Item = Vec3> + use<> 
 mod tests {
     use super::*;
 
-    const IDLE: Input = Input { stick: Vec2::ZERO, look: Vec2::ZERO, center: false, jump: false, roll: false, attack: false, special: false, dash: false, swap: false, menu: false };
+    const IDLE: Input = Input::IDLE;
     const JUMP: Input = Input { jump: true, ..IDLE };
     const SPECIAL: Input = Input { special: true, ..IDLE };
     const DASH: Input = Input { dash: true, ..IDLE };

@@ -552,7 +552,7 @@ mod tests {
     use crate::level::{Look, Switch, SwitchKind};
     use crate::rpg::{GUST, TIDE};
 
-    const IDLE: [Input; 2] = [Input { stick: Vec2::ZERO, look: Vec2::ZERO, center: false, jump: false, roll: false, attack: false, special: false, dash: false, swap: false, menu: false }; 2];
+    const IDLE: [Input; 2] = [Input::IDLE; 2];
     const TEAMS: [&[usize]; 3] = [&[0], &[1], &[0, 1]];
 
     fn camps() -> Vec<Vec3> {

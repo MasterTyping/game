@@ -220,7 +220,7 @@ impl World {
         let room = self.room();
         // 줄기나 벽 속에서 나오는 다리는 나온 자리에서 보인다.
         let buried = |g: &Gate| self.level.blocks.iter().any(|b| !matches!(b.look, Look::Gate(_)) && b.overlap(g.closed, 0.01).is_some());
-        let gates = self.level.gates.iter().enumerate().filter(|(_, g)| g.group == group).map(|(n, g)| (if buried(g) { g.open } else { g.spot() }, self.gate_front(g), Some(n)));
+        let gates = self.level.gates.iter().enumerate().filter(|(_, g)| g.group == group && self.level.blocks[g.block].look != Look::Unseen).map(|(n, g)| (if buried(g) { g.open } else { g.spot() }, self.gate_front(g), Some(n)));
         let doors = floor.passages.iter().filter(|d| d.group == Some(group)).flat_map(|d| d.ends).map(|(at, out)| (at + Vec3::Y * 1.5, Some(out), None));
         let mut parts: Vec<Vec<Spot>> = vec![];
         for spot in gates.chain(doors).filter(|s| room.is_none_or(|n| floor.room(s.0) == n)) {
@@ -605,7 +605,7 @@ mod tests {
     use crate::View;
     use crate::shop::{GRAND, ROOM, Way};
 
-    const IDLE: Input = Input { stick: Vec2::ZERO, look: Vec2::ZERO, center: false, jump: false, attack: false, special: false, dash: false, roll: false, swap: false, menu: false };
+    const IDLE: Input = Input::IDLE;
 
     /// 빈 방 하나. `gates`마다 멀리 닫힌 문과 발판이 있다.
     fn hall(gates: &[f32]) -> World {

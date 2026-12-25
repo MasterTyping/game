@@ -2,7 +2,7 @@
 
 use glam::{Quat, Vec2, Vec3};
 
-use crate::arena::{Shape, Stage};
+use crate::arena::{self, Shape, Stage};
 use crate::castle::{Floor, Place};
 use crate::rpg::{Element, Event};
 use crate::story::Scene;
@@ -192,7 +192,7 @@ impl PropKind {
 }
 
 impl Prop {
-    fn new(kind: PropKind, pos: Vec3, size: f32, hp: f32, life: u32) -> Self {
+    pub(crate) fn new(kind: PropKind, pos: Vec3, size: f32, hp: f32, life: u32) -> Self {
         Self { kind, pos, prev_pos: pos, vel: Vec3::ZERO, size, ticks: 0, life, hp, down: 0, flung: None, holds: None, rest: 0 }
     }
 
@@ -239,7 +239,7 @@ pub struct Hazard {
     pub ticks: u32,
     /// 사라지는 틱. 떨어지는 것은 떨어지기 시작하는 틱이다.
     pub life: u32,
-    /// 빛줄기의 끝이나 물결의 반쪽, 초당 도는 각도, 다치기 시작하는 틱, 가로막히지 않은 비율.
+    /// 빛줄기의 끝이나 물결의 반쪽, 초당 도는 각도, 다치기 시작하는 틱, 가로막히지 않은 비율. 회오리의 `reach`는 아직 마른 만큼이다.
     pub way: Vec3,
     pub turn: f32,
     pub wait: u32,
@@ -666,6 +666,7 @@ impl World {
         let mut woke = false;
         let mut touched = vec![];
         let mut smashed = false;
+        let mut dived = false;
         let mut broke = false;
         let mut changed = false;
         let mut push = Vec3::ZERO;
@@ -692,6 +693,7 @@ impl World {
                     boss.act(0);
                     floor.hazards.clear();
                     floor.props.clear();
+                    floor.spells.crumble();
                     floor.stage.phase = boss.phase;
                     changed = boss.form() > form;
                 }
@@ -738,6 +740,9 @@ impl World {
                 Place::Crystal => crystal::attack(&mut boss, &mut arena),
                 Place::Heart | Place::Hub | Place::Rooms | Place::Shop => heart::attack(&mut boss, &mut arena),
             }
+            if boss.kind == Place::Garden {
+                garden::hill::crash(&mut boss, &mut floor.spells);
+            }
             broke = boss.dazed > dazed;
             push = arena.push;
             if let Some((mid, rot, _)) = &field {
@@ -750,7 +755,10 @@ impl World {
                 if p.dash > 0 && p.special == Special::Glide {
                     continue;
                 }
-                let ram = p.pounding || p.hook.is_some() || p.dash > 0;
+                // 돌풍에 던져진 사람은 몸으로 덮친다. 부딪쳐 튕기는 동안에는 다시 세지 않는다.
+                let dive = p.flung[0] && p.ground.is_none() && p.stun == 0;
+                dived |= dive;
+                let ram = p.pounding || p.hook.is_some() || p.dash > 0 || dive;
                 // 비틀거리는 보스나 떠다니는 도둑과 공주는 스쳐도 다치지 않는다. 둘은 빨라서 덮치거나 찍을 때만 위험하다.
                 if !ram && (boss.dazed > 0 || boss.kind == Place::Heart && !heart::rams(&boss) || boss.kind == Place::Throne && !throne::rams(&boss)) {
                     continue;
@@ -770,7 +778,7 @@ impl World {
         let (dir, speed) = (push.normalize_or_zero(), push.length());
         for p in self.players.iter_mut().flatten().filter(|p| speed > 0.0 && p.active() && p.ground.is_some() && p.pos.x > west && p.pos.x < east) {
             // 벽을 뚫지 않게 속도로 민다. 땅에서는 마찰이 크므로 매 틱 더하되 `push`보다 빨라지지 않는다.
-            if p.pos.x > west + 1.0 && p.pos.x < east - 1.0 && !floor.stage.sheltered(p.pos, dir) {
+            if p.pos.x > west + 1.0 && p.pos.x < east - 1.0 && !floor.stage.sheltered(p.pos, dir) && !floor.spells.columns().any(|c| arena::behind(c, p.pos, dir)) {
                 p.vel += dir * (speed * DT * 8.0).min((speed - p.vel.dot(dir)).max(0.0));
             }
             // 바람에 등을 돌리지 않고, 버티면서도 겨눈 쪽을 쏠 수 있게 한다.
@@ -804,6 +812,9 @@ impl World {
         }
         if smashed {
             self.strike_boss(SMASH, None, at);
+        }
+        if dived {
+            self.topple(at);
         }
         self.step_props();
         self.carry_things();
@@ -1059,7 +1070,7 @@ impl World {
             let blade = blades.iter().find(|(at, radius)| at.distance(p.pos) < radius + RADIUS).map(|(at, _)| *at);
             struck.extend(hazard.or(blade).map(|at| (i, at)));
         }
-        let posts = &floor.stage.posts;
+        let posts: Vec<(Vec3, f32)> = floor.stage.posts.iter().copied().chain(floor.spells.columns()).collect();
         let stopped = |h: &Hazard| h.kind == HazardKind::Orb && posts.iter().any(|(at, radius)| (h.pos - at).with_y(0.0).length() < *radius);
         floor.hazards.retain(|h| !h.done() && !stopped(h));
         struck.into_iter().for_each(|(i, at)| self.hurt(i, at));
@@ -1162,7 +1173,8 @@ pub(crate) fn fight(w: &World, i: usize, boss: &Boss) -> Option<Input> {
     let stick = Vec2::new(wish.dot(camera.right()), wish.dot(camera.heading));
     // 누르고 있어야 높이 뛴다.
     let jump = jump || p.ground.is_none() && p.vel.y > 0.0;
-    Some(Input { stick, jump, attack: p.facing.dot(aim) > 0.6, ..Default::default() })
+    let input = Input { stick, jump, attack: p.facing.dot(aim) > 0.6, ..Default::default() };
+    Some(if boss.kind == Place::Garden { garden::hill::conjure(w, i, boss, input) } else { input })
 }
 
 #[cfg(test)]

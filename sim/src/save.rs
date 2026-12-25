@@ -145,7 +145,7 @@ impl Floor {
 pub(crate) fn build(place: Place, saved: Option<&Floor>, linked: bool, party: &Party, told: &[Scene]) -> Level {
     let mut level = Level::of(place);
     let floor = level.floor.as_mut().expect("성의 층이다");
-    let hidden = |i: &usize| level.blocks.get(*i).is_some_and(|b| matches!(b.look, Look::Ghost | Look::Secret | Look::Sealed(_)));
+    let hidden = |i: &usize| level.blocks.get(*i).is_some_and(|b| matches!(b.look, Look::Ghost | Look::Secret | Look::Sealed(_) | Look::Cracked));
     let same = |s: &&Floor| {
         [0, floor.stamp].contains(&s.stamp)
             && s.visited.len() == floor.visited.len()

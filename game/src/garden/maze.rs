@@ -1,12 +1,12 @@
 //! 산울타리 미로의 잎과 꽃, 길을 알리는 돌과 팻말.
 
 use glam::{Quat, Vec3};
-use sim::level::{Level, Look};
+use sim::level::{Level, Look, SwitchKind};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use super::{LEAVES, WARM};
-use crate::models::{Rig, guidepost, hex, random, symbol};
-use crate::render::{GLOW, GRASS, Instance, PLAIN, STONE};
+use super::LEAVES;
+use crate::models::{Rig, guidepost, hex, random};
+use crate::render::{GRASS, Instance, PLAIN, STONE};
 use crate::shapes::Shape::*;
 
 /// 남서, 북서, 북동, 남동 뜰과 달아나는 길의 꽃. 어느 뜰에 있는지 색으로 안다.
@@ -81,19 +81,16 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
         }
     }
 
-    // 위에서 보면 쏘는 꽃이 옆면만 보인다. 잔디 위의 돌판에 같은 기호를 눕혀 놓고, 판의 순서도 함께 알린다.
-    let marks = level.switches.iter().filter(|s| (at..at + 65.0).contains(&s.pos.x)).filter_map(|s| Some((s.pos.x - at, s.pos.z + 2.3, s.order?)));
-    for (x, z, order) in marks.chain((0..3).map(|n| (5.0 + n as f32 * 3.0, -27.0, n))) {
-        let (shape, color, size) = symbol(order);
-        rig.material = STONE;
-        rig.part(Paver, [x, 0.0, z], [2.6, 2.0, 2.6], WARM);
-        rig.material = GLOW;
-        rig.turned(shape, Vec3::new(x, 0.12, z), Quat::from_rotation_x(-FRAC_PI_2), size * Vec3::new(1.0, 1.0, 0.2), color);
-    }
-
     // 뜰로 들어가는 길목의 팻말. 길 가장자리에 둔다.
     for (x, z, turn) in [(28.9, 7.2, PI), (13.6, -3.2, FRAC_PI_2), (35.1, -25.4, 0.0), (45.4, 3.2, -FRAC_PI_2), (55.0, 3.2, -FRAC_PI_2), (62.6, -3.6, 0.0)] {
         guidepost(out, Vec3::new(at + x, 0.0, z), Quat::from_rotation_y(turn), 1.2);
+    }
+    // 높이 건 화로를 받치는 돌 선반
+    let mut rig = Rig { material: STONE, ..Rig::new(out, Vec3::ZERO, Quat::IDENTITY) };
+    for s in level.switches.iter().filter(|s| s.kind == SwitchKind::Brazier && s.pos.y > 2.0 && super::maze(s.pos.x)) {
+        let foot = s.pos - Vec3::Y;
+        rig.turned(Box, foot - Vec3::Y * 0.15, Quat::IDENTITY, Vec3::new(1.32, 0.3, 1.3), Vec3::ONE);
+        rig.turned(Box, (foot - Vec3::Y * 0.3) * Vec3::new(1.0, 0.5, 1.0), Quat::IDENTITY, Vec3::new(0.4, foot.y - 0.3, 0.4), Vec3::ONE);
     }
     // 달아나는 길의 큰 꽃. 끝이 가까울수록 촘촘하다.
     let mut rig = Rig { material: PLAIN, ..Rig::new(out, Vec3::X * at, Quat::IDENTITY) };

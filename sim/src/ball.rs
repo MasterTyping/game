@@ -112,6 +112,16 @@ impl World {
                     (flat, pushers) = (Vec3::ZERO, [false; 2]);
                 }
             }
+            // 회오리는 구르던 공도 붙들어 가운데에 둔다. 사람이 탄 공은 끌지 않는다.
+            let pull = self.level.floor.as_ref().and_then(|f| f.spells.pull(from)).filter(|_| !ridden);
+            if let Some((way, held)) = pull {
+                if held {
+                    ball.roll = None;
+                }
+                if ball.roll.is_none() && pushers == [false; 2] {
+                    flat = way;
+                }
+            }
             // 옆에서 보는 곳에서는 사람처럼 한 면에 모은다. 비스듬히 차도 똑바로 구른다.
             if let Some((dir, at)) = self.level.floor.as_ref().and_then(|f| f.plane(from)) {
                 let along = dir.cross(Vec3::Y);
@@ -218,7 +228,7 @@ mod tests {
     use crate::{Input, State};
     use glam::Vec2;
 
-    const IDLE: Input = Input { stick: Vec2::ZERO, look: Vec2::ZERO, center: false, jump: false, roll: false, attack: false, special: false, dash: false, swap: false, menu: false };
+    const IDLE: Input = Input::IDLE;
     const EAST: Input = Input { stick: Vec2::X, ..IDLE };
     const WEST: Input = Input { stick: Vec2::NEG_X, ..IDLE };
     const SPECIAL: Input = Input { special: true, ..IDLE };
@@ -632,7 +642,7 @@ put(&mut w, 1, at + Vec3::new(-0.4, BALL_RADIUS, 0.0));
     fn many_things_pop_a_ball() {
         const AT: Vec3 = Vec3::new(20.0, BALL_RADIUS, 0.0);
         let quiet = |_: &mut World| {};
-        let blade = |w: &mut World| w.level.floor_mut().blades.push(Blade { from: AT + Vec3::X, to: AT + Vec3::X, period: 60, phase: 0.0, radius: 1.0, lamp: None });
+        let blade = |w: &mut World| w.level.floor_mut().blades.push(Blade { from: AT + Vec3::X, to: AT + Vec3::X, period: 60, phase: 0.0, radius: 1.0, lamp: None, frost: Default::default() });
         let rock = |w: &mut World| {
             w.level.floor_mut().hazards.push(Hazard { kind: HazardKind::Rock, pos: AT.with_y(0.0), prev_pos: AT, vel: Vec3::ZERO, size: 1.0, grow: 0.0, ticks: 0, life: 20, way: Vec3::ZERO, turn: 0.0, wait: 0, reach: 1.0 });
         };
