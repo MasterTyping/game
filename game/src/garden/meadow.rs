@@ -4,7 +4,7 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 
 use glam::{Quat, Vec3};
 use sim::World;
-use sim::garden::meadow::{CROWN, CROWNS, HILLS};
+use sim::garden::meadow::{CROWN, CROWNS, HILLS, POOL, WATER};
 use sim::garden::wheel::{self, MIDDLE, REACH, VALLEY};
 use sim::level::{Level, Look};
 
@@ -22,6 +22,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
     let at = at + wheel::WIDE;
     north(out, at);
     valley(out, at);
+    aqueduct(out, at);
     let mut rig = Rig::new(out, Vec3::X * at, Quat::IDENTITY);
     // 처음 풀밭의 꽃. 밟고 지나는 가운데는 성기다.
     for i in 0..380 {
@@ -101,6 +102,19 @@ fn north(out: &mut Vec<Instance>, at: f32) {
         }
         rig.material = WOOD;
         rig.part(Cylinder, [x, y - 10.0, z], [1.7, 15.0, 1.7], 0x865a38);
+    }
+}
+
+/// 물이 차는 자리를 양옆에서 받치는 수로의 옆벽과 기둥. 가운데는 비어 있어 떨어지는 것이 보인다.
+fn aqueduct(out: &mut Vec<Instance>, at: f32) {
+    for side in [-1.0, 1.0] {
+        let mut rig = Rig { material: BRICK, ..Rig::new(out, POOL + Vec3::new(at, 0.0, side * (WATER.y / 2.0 + 0.45)), Quat::IDENTITY) };
+        rig.part(Box, [0.0, -1.7, 0.0], [WATER.x, 3.2, 0.6], THEME.wall.1);
+        for x in [-8.0, 0.0, 8.0] {
+            rig.part(Box, [x, -10.0, 0.0], [1.6, 14.0, 1.0], THEME.wall.1);
+        }
+        rig.material = STONE;
+        rig.part(Box, [0.0, -3.2, 0.0], [WATER.x, 0.4, 0.9], THEME.trim);
     }
 }
 

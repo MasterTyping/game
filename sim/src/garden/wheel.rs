@@ -1,6 +1,7 @@
 //! 긴 풀밭의 첫머리: 굴대에서 빠진 큰 물레바퀴를 타고 골짜기를 건넌다.
 //!
-//! 가운데 발판에 선 사람이 몸을 기울여 바퀴를 몰고, 둘레의 널에 탄 사람은 한 바퀴를 돌며 빗장의 종을 쏜다.
+//! 둑에서 불을 배워 기름과 불씨로 금 간 벽을 부수고 바퀴에 탄다.
+//! 가운데 발판에 선 사람이 몸을 기울여 바퀴를 몰고, 빗장은 종을 쏘거나 앞뒤로 나눠 서서 바람개비와 화로를 켜야 내려간다.
 //! 바퀴에 탄 사람은 떨어져도 가운데 발판으로 돌아온다.
 
 use std::f32::consts::TAU;
@@ -8,10 +9,13 @@ use std::f32::consts::TAU;
 use glam::{Vec2, Vec3};
 
 use super::MEADOW;
+use super::meadow::{cast, hurdle, mine, pair, stand};
 use super::tree::{post, spring};
 use crate::camera::{SECTION, Shot, View};
-use crate::level::{Lesson, Level, Look};
+use crate::level::{Lesson, Level, Look, Switch, SwitchKind};
 use crate::rooms::{Bot, bell, slide};
+use crate::rpg::{Element, Skill};
+use crate::spell::Spell;
 use crate::{BUBBLE_TICKS, DT, Input, NET_TICKS, Player, RADIUS, SOLO_BUBBLE_TICKS, State, World};
 
 /// 굴대에서 널까지.
@@ -33,8 +37,18 @@ pub const BANK: f32 = 16.0;
 pub const VALLEY: f32 = ROLL + SHORE * 2.0;
 pub const WIDE: f32 = BANK + VALLEY;
 
-/// 빗장마다 바퀴가 막히는 자리(널 몇 칸)와 종의 자리(굴대에서 잰 x, y). 종이 둘이면 함께 울려야 한다.
-const KNOTS: [(f32, &[[f32; 2]]); 3] = [(3.0, &[[14.0, 2.6]]), (6.0, &[[14.0, 2.6], [-14.0, 2.6]]), (8.0, &[[13.0, 4.2]])];
+/// 불 구슬과 금 간 벽. 골짜기의 동쪽 끝부터 잰다.
+const FLAME: Vec3 = Vec3::new(-89.0, 1.4, MIDDLE);
+pub(super) const WALL: f32 = -84.0;
+
+/// 빗장마다 바퀴가 막히는 자리(널 몇 칸)와, 켤 것과 그 자리(굴대에서 잰 x, y). 둘이면 함께 켜져 있어야 한다.
+const KNOTS: [(f32, &[(SwitchKind, [f32; 2])]); 3] = [
+    (3.0, &[(SwitchKind::Target, [14.0, 2.6])]),
+    (6.0, &[(SwitchKind::Brazier, [14.0, 2.2]), (SwitchKind::Vane, [-11.8, 1.8])]),
+    (8.0, &[(SwitchKind::Target, [13.0, 4.2])]),
+];
+/// 혼자면 켜고 돌아서서 다른 쪽도 켜야 한다.
+const BOTH: u32 = 660;
 pub(super) const KNOT: usize = MEADOW + 7;
 /// 빗장이 굴대보다 앞선 거리. 바퀴의 맨 앞에 선 널에 걸린다.
 const AHEAD: f32 = 11.5;
@@ -101,9 +115,16 @@ pub(super) fn build(l: &mut Level, east: f32) {
         let axle = from + Vec3::X * steps * STEP;
         let bar = l.wall(axle + Vec3::new(AHEAD, -REACH - 1.0, -3.6), axle + Vec3::new(AHEAD + 0.8, 0.4, 3.6), Look::Gate(KNOT + n));
         slide(l, KNOT + n, bar, Vec3::NEG_Y * 12.0, true);
-        let hold = (bells.len() > 1).then_some(240);
-        l.switches.extend(bells.iter().map(|&[x, y]| bell(KNOT + n, axle + Vec3::new(x, y, 0.0), hold)));
+        let hold = (bells.len() > 1).then_some(BOTH);
+        l.switches.extend(bells.iter().map(|&(kind, [x, y])| Switch { kind, ..bell(KNOT + n, axle + Vec3::new(x, y, 0.0), hold) }));
+        if hold.is_some() {
+            pair(l, [Element::Wind, Element::Fire], axle + Vec3::new(0.0, 6.0, -6.0), Vec3::X);
+        }
     }
+    // 불을 배우자마자 써야 바퀴에 탄다. 방을 끝내는 번호에 넣어 구슬 없이는 끝나지 않는다.
+    l.switch(SwitchKind::Orb(Skill::Fire), MEADOW, v(FLAME.x, FLAME.y, FLAME.z));
+    hurdle(l, east + WALL, 0.0, [-7.0, 0.0], 5.0, Look::Cracked);
+    pair(l, [Element::Fire; 2], v(WALL - 3.0, 7.0, -8.0), Vec3::X);
     // 널이 넘어가는 꼭대기를 따라 동전이 늘어선다.
     l.floor_mut().coins.extend((0..9).map(|n| from + Vec3::new(ROLL * (0.12 + n as f32 * 0.095), REACH + 1.4, 0.0)));
     post(l, Lesson::Shoot, from + Vec3::new(4.0, 6.0, -6.0), Vec3::X);
@@ -179,7 +200,7 @@ impl World {
     }
 }
 
-/// 둑에서 가운데 발판으로 건너가 앞에 서고, 막히면 종을 쏜다.
+/// 둑의 벽을 부수고 가운데 발판으로 건너가 앞에 서고, 막히면 빗장의 장치를 켠다.
 pub(super) fn bot(bot: &Bot, east: f32) -> Input {
     let wheel = bot.w.level.floor.as_ref().and_then(|f| f.wheel.as_ref()).expect("골짜기에는 바퀴가 있다");
     let (p, axle) = (bot.p, wheel.axle());
@@ -189,19 +210,41 @@ pub(super) fn bot(bot: &Bot, east: f32) -> Input {
         let plank = axle + Vec3::X * REACH;
         return if x < axle.x + DECK.x / 2.0 + 0.4 && p.pos.y < 1.5 { step(plank, PLANK) } else { bot.go(east + 5.0, 0.0, MIDDLE) };
     }
+    if x < east + WALL && bot.w.level.blocks.iter().any(|b| b.look == Look::Cracked && (b.center.x - east - WALL).abs() < 1.0 && b.half.y > 0.0) {
+        return breach(bot, east);
+    }
     if x < axle.x - REACH - PLANK.x / 2.0 {
-        return if wheel.gone < 0.1 { step(axle - Vec3::X * REACH, PLANK) } else { bot.walk(Vec3::new(east - WIDE + BANK - 3.0, 0.0, MIDDLE)) };
+        return if wheel.gone < 0.1 { step(axle - Vec3::X * REACH, PLANK) } else { bot.walk(Vec3::new(east - WIDE + BANK - 1.6, 0.0, MIDDLE)) };
     }
     if (x - axle.x).abs() > DECK.x / 2.0 {
         return step(axle, DECK);
     }
     let near = |s: &&crate::level::Switch| (KNOT..KNOT + KNOTS.len()).contains(&s.group) && s.on_until < bot.w.tick && s.pos.distance(p.pos) < 18.0;
-    match bot.w.level.switches.iter().find(near) {
+    let own = |s: &&Switch| match s.kind {
+        SwitchKind::Vane => mine(bot, Spell::Gust),
+        SwitchKind::Brazier => mine(bot, Spell::Ember),
+        _ => true,
+    };
+    match bot.w.level.switches.iter().filter(near).find(own) {
+        Some(s) if s.kind == SwitchKind::Vane => stand(bot, axle - Vec3::X * 3.4, |_| cast(bot, Spell::Gust, s.pos)),
+        Some(s) if s.kind == SwitchKind::Brazier => cast(bot, Spell::Ember, s.pos),
         // 그쪽을 본 다음에 쏜다.
         Some(s) if (s.pos.x - x) * p.facing.x > 0.0 && p.facing.x.abs() > 0.9 => Input { attack: true, ..Default::default() },
         Some(s) => bot.walk(p.pos + Vec3::X * (s.pos.x - x).signum()),
         None => bot.walk(axle + Vec3::new(3.0, 0.0, bot.lane * 0.5)),
     }
+}
+
+/// 구슬에서 불을 배우고, 1P의 기름에 2P가 불을 붙인다.
+fn breach(bot: &Bot, east: f32) -> Input {
+    let w = bot.w;
+    let wall = Vec3::new(east + WALL, 1.2, MIDDLE);
+    if w.level.switches.iter().any(|s| s.kind == SwitchKind::Orb(Skill::Fire) && s.on_until == 0) {
+        return bot.walk(Vec3::X * east + FLAME);
+    }
+    let oil = w.level.floor.as_ref().and_then(|f| f.spells.oils.iter().find(|o| o.at.distance(wall) < 4.0));
+    let (spell, at) = oil.map_or((Spell::Oil, wall), |o| (Spell::Ember, o.at));
+    stand(bot, wall - Vec3::X * if mine(bot, spell) { 5.0 } else { 7.0 }, |b| if mine(b, spell) { cast(b, spell, at) } else { Input::default() })
 }
 
 #[cfg(test)]
