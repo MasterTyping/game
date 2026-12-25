@@ -92,7 +92,7 @@ pub(super) fn build(l: &mut Level, at: f32) {
     l.bramble([at + 142.0, at + 198.0], [NORTH[0], NORTH[1] - 0.4], 5.2);
     let blade = |l: &mut Level, x: f32, y: f32, [north, south]: [f32; 2], radius: f32, phase: f32| {
         let (from, to) = (v(x, y + 0.9, north), v(x, y + 0.9, south));
-        l.floor_mut().blades.push(Blade { from, to, period: 210, phase, radius, lamp: None });
+        l.floor_mut().blades.push(Blade { from, to, period: 210, phase, radius, lamp: None, frost: Default::default() });
     };
     for (x, ends, phase) in [(156.0, [-10.8, -2.5], 0.0), (174.0, [-4.0, 3.4], 0.3), (191.0, [-10.8, -2.5], 0.6)] {
         blade(l, x, 5.2, ends, 1.1, phase);

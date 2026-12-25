@@ -10,6 +10,7 @@ use crate::chat::Folk;
 use crate::garden::wheel::Wheel;
 use crate::level::{Block, Course, Gate, Level, Look, Switch, SwitchKind};
 use crate::sign::Sign;
+use crate::spell::{Frost, Pool, Spells};
 use crate::rpg::{Element, GUST, FLAME, Party, Skill, TIDE, Ware};
 use crate::{DT, GRAVITY, Input, World, clock, crystal, garden, heart, throne, hub, rooms, shop};
 
@@ -77,8 +78,8 @@ impl Place {
     /// 이곳을 끝낸 사람이 반드시 갖고 있는 능력. 탑과 온실은 순서가 자유라 갈고리가 양쪽에 있다.
     pub fn skills(self) -> &'static [Skill] {
         match self {
-            Place::Rooms => &[Skill::WallKick, Skill::DoubleJump],
-            Place::Garden => &[Skill::WallKick, Skill::DoubleJump, Skill::Beast],
+            Place::Rooms => &[Skill::WallKick, Skill::DoubleJump, Skill::Wind, Skill::Water],
+            Place::Garden => &[Skill::WallKick, Skill::DoubleJump, Skill::Beast, Skill::Wind, Skill::Water, Skill::Earth, Skill::Fire],
             Place::Clock => &[Skill::Pound, Skill::Hook],
             Place::Crystal => &[Skill::Hook, Skill::Dash],
             Place::Hub | Place::Heart | Place::Shop | Place::Throne => &[],
@@ -169,6 +170,10 @@ pub struct Floor {
     /// 보스를 이긴 뒤 떨어지는 팻말과, 박혀서 상을 줬는지.
     pub sign: Option<Sign>,
     pub signed: bool,
+    /// 원소 스킬로 만들어져 곧 사라질 것들.
+    pub spells: Spells,
+    /// 채우고 얼려서 건너는 웅덩이.
+    pub pools: Vec<Pool>,
 }
 
 #[derive(Clone, Debug)]
@@ -204,6 +209,7 @@ pub struct Mover {
     pub group: Option<usize>,
     /// 있으면 `from`과 `to` 대신 축에 매달려 흔들린다.
     pub arm: Option<Arm>,
+    pub frost: Frost,
 }
 
 /// 발판을 매단 긴 팔. 스위치 하나라도 켜져 있으면 크게, 아니면 작게 흔들린다.
@@ -227,6 +233,7 @@ pub struct Blade {
     pub radius: f32,
     /// 톱니 대신 흔들리는 등불.
     pub lamp: Option<Lamp>,
+    pub frost: Frost,
 }
 
 /// `from`이 켜지면 나타나고 `until`이 켜지면 없어지는 등불.
@@ -250,6 +257,7 @@ pub struct Drop {
     /// 이 번호의 스위치가 켜졌는지가 값과 같을 때만 떨어진다.
     pub when: Option<(usize, bool)>,
     pub on: bool,
+    pub frost: Frost,
 }
 
 /// 방울을 맞히면 한동안 `low`에서 `high`로 자라는 발판.
@@ -309,6 +317,7 @@ fn swing(tick: u32, period: u32, phase: f32) -> f32 {
 
 impl Mover {
     pub(crate) fn at(&self, tick: u32) -> Vec3 {
+        let tick = self.frost.clock(tick);
         if let Some(a) = &self.arm {
             let turn = -a.lean * ((tick as f32 / self.period as f32 + self.phase) * std::f32::consts::TAU).cos();
             return a.pivot + Vec3::new(turn.sin(), -turn.cos(), 0.0) * a.long;
@@ -319,7 +328,7 @@ impl Mover {
 
 impl Blade {
     pub fn at(&self, tick: u32) -> Vec3 {
-        self.from.lerp(self.to, swing(tick, self.period, self.phase))
+        self.from.lerp(self.to, swing(self.frost.clock(tick), self.period, self.phase))
     }
 }
 
@@ -330,6 +339,7 @@ impl Drop {
 
     /// 지금 있는 자리와 떨어지는 중인지. 부서진 뒤에는 없다.
     pub fn at(&self, tick: u32) -> Option<(Vec3, bool)> {
+        let tick = self.frost.clock(tick);
         let age = (tick + self.period - self.late) % self.period;
         let fallen = age.saturating_sub(Self::WARN) as f32 * DT;
         let at = self.top - Vec3::Y * GRAVITY / 2.0 * fallen * fallen;
@@ -371,8 +381,8 @@ impl Floor {
 
     /// 닿으면 다치는 것들의 자리와 반지름.
     pub(crate) fn sharp(&self, tick: u32) -> impl Iterator<Item = (Vec3, f32)> {
-        let drops = self.drops.iter().filter_map(move |d| d.at(tick)).filter(|d| d.1).map(|d| (d.0, Drop::RADIUS));
-        let blades = self.blades.iter().filter(|b| b.lamp.is_none_or(|l| l.lit));
+        let drops = self.drops.iter().filter(move |d| !d.frost.holds(tick)).filter_map(move |d| d.at(tick)).filter(|d| d.1).map(|d| (d.0, Drop::RADIUS));
+        let blades = self.blades.iter().filter(move |b| !b.frost.holds(tick) && b.lamp.is_none_or(|l| l.lit));
         blades.map(move |b| (b.at(tick), b.radius)).chain(drops)
     }
 
@@ -390,7 +400,7 @@ impl Floor {
     }
 
     pub fn lifts(&self, p: Vec3) -> bool {
-        self.winds.iter().any(|w| w.lifts(p))
+        self.winds.iter().any(|w| w.lifts(p)) || self.spells.whirls(p)
     }
 
     pub(crate) fn hoists(&self, p: Vec3) -> bool {
@@ -643,8 +653,23 @@ impl Level {
             props: vec![],
             sign: None,
             signed: false,
+            spells: Spells::default(),
+            pools: vec![],
         });
         l
+    }
+
+    /// 덩굴이 붙는 말뚝. `at`은 다리가 닿을 바닥이고, 번호가 있으면 그 스위치가 켜져야 붙는다.
+    pub(crate) fn anchor(&mut self, at: Vec3, group: Option<usize>) {
+        self.anchors.push(crate::level::Hook { pos: at, group });
+    }
+
+    /// 다 차면 수면 가운데가 `top`인 웅덩이. 번호가 있으면 그 스위치가 켜진 동안만 찬다.
+    /// 얼지 않은 물은 몸을 받치지 않으므로 밑에 바닥이나 그물을 둔다.
+    pub(crate) fn pool(&mut self, top: Vec3, wide: Vec2, deep: f32, group: Option<usize>) {
+        let block = self.slab(top, wide, Look::Ice);
+        self.blocks[block].center.y -= 1000.0;
+        self.floor_mut().pools.push(Pool { block, top, wide, deep, group, level: if group.is_none() { 1.0 } else { 0.0 }, until: 0 });
     }
 
     /// 두 귀퉁이로 상자를 놓고 번호를 돌려준다.
@@ -669,14 +694,14 @@ impl Level {
     }
 
     pub(crate) fn switch(&mut self, kind: SwitchKind, group: usize, pos: Vec3) {
-        self.switches.push(Switch { kind, group, pos, solo_pos: pos, on_until: 0, hold: None, order: None });
+        self.switches.push(Switch { kind, group, pos, solo_pos: pos, on_until: 0, hold: None, order: None, fill: 0 });
     }
 
     /// 윗면이 `from`과 `to`를 오가는 발판.
     pub(crate) fn mover(&mut self, from: Vec3, to: Vec3, wide: Vec2, seconds: f32, phase: f32) {
         let block = self.slab(from, wide, Look::Mover);
         let (from, to) = (from - Vec3::Y * 0.35, to - Vec3::Y * 0.35);
-        self.floor_mut().movers.push(Mover { block, from, to, period: (seconds * 60.0) as u32, phase, group: None, arm: None });
+        self.floor_mut().movers.push(Mover { block, from, to, period: (seconds * 60.0) as u32, phase, group: None, arm: None, frost: Default::default() });
     }
 
     /// 맞히면 윗면이 `low`에서 `high`로 자라는 발판.
@@ -838,7 +863,7 @@ mod tests {
                     }
                     assert!(place.skills().iter().all(|&s| w.can(s)) && w.party.skills.len() > before, "{place:?} {:?}", w.party.skills);
                 }
-                assert_eq!(w.party.skills.len(), 6);
+                assert_eq!(w.party.skills.len(), 10);
             }
         }
     }

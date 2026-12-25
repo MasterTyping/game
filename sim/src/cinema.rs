@@ -605,7 +605,7 @@ mod tests {
     use crate::View;
     use crate::shop::{GRAND, ROOM, Way};
 
-    const IDLE: Input = Input { stick: Vec2::ZERO, look: Vec2::ZERO, center: false, jump: false, attack: false, special: false, dash: false, roll: false, swap: false, menu: false };
+    const IDLE: Input = Input::IDLE;
 
     /// 빈 방 하나. `gates`마다 멀리 닫힌 문과 발판이 있다.
     fn hall(gates: &[f32]) -> World {

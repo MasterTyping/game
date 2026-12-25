@@ -89,13 +89,13 @@ pub(super) fn build(l: &mut Level, at: f32) {
     l.rough(at + 179.4, 1.0, [3.0, 13.0], WALK);
     l.rough(at + 184.0, -1.0, [0.0, 11.3], WALK);
     for (y, phase) in [(5.0, 0.0), (9.0, 0.5)] {
-        l.floor_mut().blades.push(Blade { from: v(180.2, y, 0.0), to: v(183.2, y, 0.0), period: 180, phase, radius: 0.7, lamp: None });
+        l.floor_mut().blades.push(Blade { from: v(180.2, y, 0.0), to: v(183.2, y, 0.0), period: 180, phase, radius: 0.7, lamp: None, frost: Default::default() });
     }
 
     // 5 두 줄 성벽: 상대의 문을 여는 발판, 곧 닫히는 문, 한 호흡에 치는 종 둘
     for z in [-4.0, 4.0] {
         l.wall(v(214.0, 0.0, z - 2.3), v(274.0, 12.0, z + 2.3), Look::Prop);
-        l.floor_mut().blades.push(Blade { from: v(255.0, 12.9, z - 2.0), to: v(255.0, 12.9, z + 2.0), period: 200, phase: z / 16.0, radius: 0.8, lamp: None });
+        l.floor_mut().blades.push(Blade { from: v(255.0, 12.9, z - 2.0), to: v(255.0, 12.9, z + 2.0), period: 200, phase: z / 16.0, radius: 0.8, lamp: None, frost: Default::default() });
         l.switches.push(bell(CHIMES, v(265.4, 17.0, z), Some(180)));
         l.add_enemy(EnemyKind::Spiky, v(242.0, 12.6, z), Vec3::Z * 0.5);
     }
@@ -131,7 +131,7 @@ pub(super) fn build(l: &mut Level, at: f32) {
     l.wall(v(300.0, 0.0, WALK[0]), v(340.0, 12.0, WALK[1]), Look::Prop);
     for (n, x) in [330.0, 314.0, 307.0].into_iter().enumerate() {
         for z in [-4.8, -2.4, 0.0, 2.4, 4.8] {
-            l.floor_mut().drops.push(Drop { top: v(x, 22.0, z), floor: 12.0, period: 240, late: n as u32 * 35, lamp: false, when: None, on: false });
+            l.floor_mut().drops.push(Drop { top: v(x, 22.0, z), floor: 12.0, period: 240, late: n as u32 * 35, lamp: false, when: None, on: false, frost: Default::default() });
         }
     }
     l.wall(v(309.5, 12.0, 1.0), v(311.5, 14.0, 6.0), Look::Prop);
@@ -177,7 +177,7 @@ pub(super) fn build(l: &mut Level, at: f32) {
     }
     for x in [397.0, 403.0, 426.0, 430.0, 434.0, 456.0, 461.0, 466.0, 488.0, 493.0, 498.0, 503.0] {
         let late = ((x - PIECES[0][0]) / CRUMBLE * 60.0) as u32 % 360;
-        l.floor_mut().drops.push(Drop { top: v(x, 34.0, 0.0), floor: 24.0, period: 360, late, lamp: false, when: None, on: false });
+        l.floor_mut().drops.push(Drop { top: v(x, 34.0, 0.0), floor: 24.0, period: 360, late, lamp: false, when: None, on: false, frost: Default::default() });
     }
     // 12 문 앞에서
     l.switches.push(bell(WALL, v(519.0, 26.4, 0.0), None));

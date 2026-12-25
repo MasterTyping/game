@@ -7,6 +7,7 @@ use crate::NOTICE_TICKS;
 use crate::castle::Place;
 use crate::level::EnemyKind;
 use crate::sign::Prize;
+use crate::spell::Spell;
 
 const BASE_HP: f32 = 100.0;
 const VIGOR_HP: f32 = 15.0;
@@ -19,16 +20,32 @@ pub const HIT: f32 = 15.0;
 pub const SMASH: f32 = 1000.0;
 
 /// 자연의 네 원소. 약점을 찌르고, 같은 원소로 막힌 것을 연다. 들고 있는 원소에 따라 겉모습이 바뀐다.
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Default, Serialize, Deserialize, Debug)]
 pub enum Element {
     /// 무겁고 단단하다. 이것으로만 열리는 것은 없다.
     Earth,
     /// 먹구름을 날려 버린다.
+    #[default]
     Wind,
     /// 쇠로 된 것을 녹인다.
     Fire,
     /// 씨앗을 발판으로 키운다.
     Water,
+}
+
+/// 배우는 차례. 고르는 차례와 버튼의 차례도 같다.
+pub const ELEMENTS: [Element; 4] = [Element::Wind, Element::Water, Element::Earth, Element::Fire];
+
+impl Element {
+    /// 이 원소의 스킬을 쓰는 데 필요한 능력.
+    pub fn skill(self) -> Skill {
+        match self {
+            Element::Wind => Skill::Wind,
+            Element::Water => Skill::Water,
+            Element::Earth => Skill::Earth,
+            Element::Fire => Skill::Fire,
+        }
+    }
 }
 
 /// 배우는 능력. `Party::skills`에 있는 것만 쓸 수 있다.
@@ -42,6 +59,11 @@ pub enum Skill {
     Hook,
     Dash,
     Pound,
+    /// 원소 스킬. 같은 원소라도 1P와 2P가 다른 것을 한다.
+    Wind,
+    Water,
+    Earth,
+    Fire,
 }
 
 impl Skill {
@@ -53,6 +75,10 @@ impl Skill {
             Skill::Hook => "갈고리",
             Skill::Dash => "대시",
             Skill::Pound => "내려찍기",
+            Skill::Wind => "바람의 숨결",
+            Skill::Water => "물의 숨결",
+            Skill::Earth => "흙의 숨결",
+            Skill::Fire => "불의 숨결",
         }
     }
 }
@@ -195,11 +221,14 @@ pub struct Hero {
     pub stats: [u32; 3],
     /// `WEAPONS`의 번호.
     pub weapon: usize,
+    /// 고른 원소 스킬.
+    #[serde(default)]
+    pub element: Element,
 }
 
 impl Default for Hero {
     fn default() -> Self {
-        Self { hp: BASE_HP, points: 0, stats: [0; 3], weapon: 0 }
+        Self { hp: BASE_HP, points: 0, stats: [0; 3], weapon: 0, element: Element::default() }
     }
 }
 
@@ -400,6 +429,12 @@ pub enum Event {
     Knock(u32),
     /// 팻말이 박혔다. 번갈아 쳐서 더 받은 동전이 따라온다.
     Prize(Prize, u32),
+    /// 원소 스킬을 썼다.
+    Cast(Spell),
+    /// 스킬이 들을 자리가 아니다.
+    Fizzle,
+    /// 기름이 터졌다.
+    Blast,
 }
 
 impl Event {

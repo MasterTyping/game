@@ -139,7 +139,7 @@ fn terraces(l: &mut Level) {
     deck(l, [88.6, 118.6], 24.0);
     for (x, phase) in [(98.0, 0.0), (110.0, 0.5)] {
         let (from, to) = (v(x, 24.9, -6.0), v(x, 24.9, 6.0));
-        l.floor_mut().blades.push(Blade { from, to, period: 240, phase, radius: 1.1, lamp: None });
+        l.floor_mut().blades.push(Blade { from, to, period: 240, phase, radius: 1.1, lamp: None, frost: Default::default() });
     }
     // 3 섬 세 개
     l.slab(v(128.6, 24.0, -3.0), Vec2::splat(6.0), Look::Prop);
@@ -151,7 +151,7 @@ fn terraces(l: &mut Level) {
         deck(l, span, 24.0);
     }
     l.bramble([165.6, 221.6], DEEP, 24.0);
-    l.floor_mut().blades.push(Blade { from: v(200.0, 24.9, -3.0), to: v(200.0, 24.9, 3.0), period: 240, phase: 0.0, radius: 1.1, lamp: None });
+    l.floor_mut().blades.push(Blade { from: v(200.0, 24.9, -3.0), to: v(200.0, 24.9, 3.0), period: 240, phase: 0.0, radius: 1.1, lamp: None, frost: Default::default() });
     // 5 한 호흡에 종 셋: 하나는 울타리 뒤에 있어 동쪽 벽에 튕겨 맞힌다.
     deck(l, [221.6, 240.0], 24.0);
     door(l, CHIME_WALL + 0.4, 24.0, [32.0; 2], (CHIMES, true));
@@ -258,7 +258,7 @@ fn well(l: &mut Level) {
     // 돌이 닿지 않는 쪽의 쉴 턱. 예고를 보고 여기서 기다린다.
     l.slab(v(83.5, 18.0, 0.0), Vec2::new(1.0, 3.0), Look::Prop);
     let mut drop = |x: f32, [top, floor]: [f32; 2], late, lamp, when| {
-        l.floor_mut().drops.push(Drop { top: v(x, top, 0.0), floor, period: 240, late, lamp, when, on: false });
+        l.floor_mut().drops.push(Drop { top: v(x, top, 0.0), floor, period: 240, late, lamp, when, on: false, frost: Default::default() });
     };
     drop(80.2, [23.6, 12.0], 0, false, None);
     // 14 끝에 달린 종: 갈 때는 돌이, 올 때는 등불이 떨어진다.
@@ -268,7 +268,7 @@ fn well(l: &mut Level) {
     }
     // 9 밀대 복도
     for (from, to, phase) in [(46.0, 56.0, 0.0), (62.0, 72.0, 0.5)] {
-        l.floor_mut().blades.push(Blade { from: v(from, 24.9, 0.0), to: v(to, 24.9, 0.0), period: 240, phase, radius: 0.9, lamp: None });
+        l.floor_mut().blades.push(Blade { from: v(from, 24.9, 0.0), to: v(to, 24.9, 0.0), period: 240, phase, radius: 0.9, lamp: None, frost: Default::default() });
     }
     // 두 톱니 사이는 쉴 자리로 비우고, 가시형은 톱니를 다 지난 곳에서 짧게 오간다.
     l.add_nest(EnemyKind::Spiky, v(41.5, 24.6, 0.0), Vec3::X * 0.5);
@@ -287,9 +287,9 @@ fn well(l: &mut Level) {
     wall(l, [8.8, 9.4], [27.0, 35.3]);
     rough(l, 4.0, 1.0, [24.0, 36.0]);
     rough(l, 8.6, -1.0, [27.0, 35.3]);
-    l.floor_mut().blades.push(Blade { from: v(4.8, 30.0, 0.0), to: v(7.8, 30.0, 0.0), period: 180, phase: 0.0, radius: 0.7, lamp: None });
+    l.floor_mut().blades.push(Blade { from: v(4.8, 30.0, 0.0), to: v(7.8, 30.0, 0.0), period: 180, phase: 0.0, radius: 0.7, lamp: None, frost: Default::default() });
     // 13 흔들리는 등불
-    l.floor_mut().blades.push(Blade { from: v(30.0, 37.0, 0.0), to: v(34.0, 37.0, 0.0), period: 210, phase: 0.0, radius: 0.8, lamp: Some(Lamp { from: ORB, until: UP, lit: false }) });
+    l.floor_mut().blades.push(Blade { from: v(30.0, 37.0, 0.0), to: v(34.0, 37.0, 0.0), period: 210, phase: 0.0, radius: 0.8, lamp: Some(Lamp { from: ORB, until: UP, lit: false }), frost: Default::default() });
     l.switches.push(bell(UP, v(82.5, 38.0, 0.0), None));
     // 15 우물 밖으로: 종이 울리면 북쪽 벽 뒤에서 들보와 바닥이 나온다.
     let first = l.blocks.len();
@@ -323,7 +323,7 @@ fn well(l: &mut Level) {
 
 /// 쏘는 종.
 pub(crate) fn bell(group: usize, pos: Vec3, hold: Option<u32>) -> Switch {
-    Switch { kind: SwitchKind::Target, group, pos, solo_pos: pos, on_until: 0, hold, order: None }
+    Switch { kind: SwitchKind::Target, group, pos, solo_pos: pos, on_until: 0, hold, order: None, fill: 0 }
 }
 
 pub(crate) fn plate(l: &mut Level, group: usize, pos: Vec3, hold: Option<u32>) {
@@ -926,7 +926,7 @@ mod tests {
         Input { stick: if above { walk(w, i, ball) } else { Vec2::ZERO }, jump, ..Default::default() }
     }
 
-    const IDLE: Input = Input { stick: Vec2::ZERO, look: Vec2::ZERO, center: false, jump: false, roll: false, attack: false, special: false, dash: false, swap: false, menu: false };
+    const IDLE: Input = Input::IDLE;
 
     fn world(level: Level, players: usize, skills: &[Skill]) -> World {
         let mut w = World::new(level);
@@ -1734,7 +1734,7 @@ mod tests {
             go_in(&mut w);
             assert!(w.place() == Place::Rooms && w.finished.is_none() && !w.level.group_on(ORB, w.tick));
             finish(&mut w, None, 60 * 60);
-            assert_eq!(w.party.skills, [Skill::WallKick, Skill::DoubleJump]);
+            assert_eq!(w.party.skills, Place::Rooms.skills());
             settle(&mut w);
             (0..crate::LEAVE_TICKS + crate::shop::GRAND.done + 5).for_each(|_| w.step([IDLE; 2]));
             let end = w.tick + 60 * 900;

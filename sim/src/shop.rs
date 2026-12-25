@@ -345,7 +345,7 @@ mod tests {
     use crate::rpg::FAN;
     use crate::story::Scene;
 
-    const IDLE: Input = Input { stick: glam::Vec2::ZERO, look: glam::Vec2::ZERO, center: false, jump: false, roll: false, attack: false, special: false, dash: false, swap: false, menu: false };
+    const IDLE: Input = Input::IDLE;
     const PRESS: Input = Input { special: true, ..IDLE };
 
     fn run(w: &mut World, ticks: u32, inputs: [Input; 2]) {

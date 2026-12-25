@@ -121,13 +121,13 @@ pub(crate) fn level() -> Level {
 }
 
 fn blade(from: Vec3, to: Vec3, seconds: f32, phase: f32, radius: f32) -> Blade {
-    Blade { from, to, period: (seconds * 60.0) as u32, phase, radius, lamp: None }
+    Blade { from, to, period: (seconds * 60.0) as u32, phase, radius, lamp: None, frost: Default::default() }
 }
 
 /// 천장에서 되풀이해 떨어지는 망치. `turn`은 한 바퀴 가운데 늦게 시작하는 비율이다.
 fn hammer(l: &mut Level, top: Vec3, floor: f32, turn: f32) {
     let period = 200;
-    l.floor_mut().drops.push(Drop { top, floor, period, late: (period as f32 * turn) as u32, lamp: false, when: None, on: true });
+    l.floor_mut().drops.push(Drop { top, floor, period, late: (period as f32 * turn) as u32, lamp: false, when: None, on: true, frost: Default::default() });
 }
 
 fn hook(l: &mut Level, pos: Vec3) {

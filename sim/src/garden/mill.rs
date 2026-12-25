@@ -39,7 +39,7 @@ pub(super) fn build(l: &mut Level, at: f32) {
     let wall = |l: &mut Level, [west, east]: [f32; 2], [low, high]: [f32; 2]| l.wall(v(west, low, north), v(east, high, south), Look::Prop);
 
     // 1 맷돌, 2 곡식 단
-    l.floor_mut().blades.push(Blade { from: v(12.5, 0.9, 0.0), to: v(19.5, 0.9, 0.0), period: 270, phase: 0.0, radius: 0.9, lamp: None });
+    l.floor_mut().blades.push(Blade { from: v(12.5, 0.9, 0.0), to: v(19.5, 0.9, 0.0), period: 270, phase: 0.0, radius: 0.9, lamp: None, frost: Default::default() });
     for (span, y) in [([CHUTE, 12.0], 5.5), ([16.0, 30.6], 11.0), ([30.6, 41.4], 23.0), ([CHUTE, 16.0], 23.0), ([15.0, 24.0], 35.5), ([28.0, 38.5], 42.5), ([CHUTE, 18.0], 47.0)] {
         deck(l, span, y);
     }
@@ -50,12 +50,12 @@ pub(super) fn build(l: &mut Level, at: f32) {
     wall(l, [30.8, 31.4], [11.0, 22.3]);
     l.rough(at + 26.0, 1.0, [14.0, 23.9], DEEP);
     l.rough(at + 30.6, -1.0, [11.0, 22.3], DEEP);
-    l.floor_mut().drops.push(Drop { top: v(28.3, 26.0, 0.0), floor: 11.0, period: 260, late: 0, lamp: false, when: None, on: false });
+    l.floor_mut().drops.push(Drop { top: v(28.3, 26.0, 0.0), floor: 11.0, period: 260, late: 0, lamp: false, when: None, on: false, frost: Default::default() });
 
     // 4 날개 사이로: 오르내리는 날개가 비킬 때 쏘아 들보 끝의 문을 연다.
     let sail = l.wall(v(43.2, 22.0, north), v(43.6, 25.4, south), Look::Mover);
     let from = l.blocks[sail].center;
-    l.floor_mut().movers.push(Mover { block: sail, from, to: from + Vec3::Y * 5.0, period: 210, phase: 0.0, group: None, arm: None });
+    l.floor_mut().movers.push(Mover { block: sail, from, to: from + Vec3::Y * 5.0, period: 210, phase: 0.0, group: None, arm: None, frost: Default::default() });
     l.switches.push(bell(SAILS, v(46.6, 24.6, 0.0), None));
     // 밑에서 쏘아 맞히지 못하게 받친다.
     l.slab(v(46.2, 23.4, 0.0), Vec2::new(3.6, 12.0), Look::Prop);
@@ -78,8 +78,8 @@ pub(super) fn build(l: &mut Level, at: f32) {
     l.mover(v(26.0, 35.6, 0.0), v(26.0, 42.3, 0.0), Vec2::new(3.4, 6.0), 4.0, 0.0);
     l.floor_mut().movers.last_mut().expect("방금 넣었다").group = Some(SCALE);
     // 10 빗장: 반쪽 열쇠 앞을 오르내리는 톱니의 밑을 지난다. 11 마지막 들보에는 등불이 오르내린다.
-    l.floor_mut().blades.push(Blade { from: v(12.0, 47.9, 0.0), to: v(12.0, 51.9, 0.0), period: 200, phase: 0.0, radius: 0.8, lamp: None });
-    l.floor_mut().blades.push(Blade { from: v(22.5, 45.0, 0.0), to: v(22.5, 53.0, 0.0), period: 240, phase: 0.0, radius: 0.8, lamp: Some(Lamp { from: SCALE, until: KEY, lit: false }) });
+    l.floor_mut().blades.push(Blade { from: v(12.0, 47.9, 0.0), to: v(12.0, 51.9, 0.0), period: 200, phase: 0.0, radius: 0.8, lamp: None, frost: Default::default() });
+    l.floor_mut().blades.push(Blade { from: v(22.5, 45.0, 0.0), to: v(22.5, 53.0, 0.0), period: 240, phase: 0.0, radius: 0.8, lamp: Some(Lamp { from: SCALE, until: KEY, lit: false }), frost: Default::default() });
 
     // 12 뛰어내리기: 열쇠를 쥐면 빈 통의 뚜껑이 북쪽 벽 뒤로 빠진다.
     l.switch(SwitchKind::Touch, KEY, at * Vec3::X + HALF);
@@ -88,7 +88,7 @@ pub(super) fn build(l: &mut Level, at: f32) {
 
     // 13 밀가루 폭풍: 열쇠를 쥔 뒤에만 자루가 떨어진다.
     for (n, x) in [10.0, 14.0, 18.0, 22.0].into_iter().enumerate() {
-        l.floor_mut().drops.push(Drop { top: v(x, 10.0 - if x < 13.0 { 5.5 } else { 0.0 }, 0.0), floor: 0.0, period: 200, late: n as u32 * 30, lamp: false, when: Some((KEY, true)), on: false });
+        l.floor_mut().drops.push(Drop { top: v(x, 10.0 - if x < 13.0 { 5.5 } else { 0.0 }, 0.0), floor: 0.0, period: 200, late: n as u32 * 30, lamp: false, when: Some((KEY, true)), on: false, frost: Default::default() });
     }
     // 14 맷돌 접시: 무거운 공을 올려 두어야 동쪽 문이 열려 있다. 앞의 문은 열쇠를 쥐어야 열린다.
     for (x, group, latch) in [(36.0, KEY, true), (40.0, GRIST, false)] {

@@ -890,7 +890,7 @@ impl Level {
 
     /// 카메라를 가리는 것.
     fn screens(&self) -> impl Iterator<Item = &Block> {
-        self.blocks.iter().filter(|b| b.solid() && (b.half.y * 2.0 > THIN || b.half.x.min(b.half.z) > NARROW) && !matches!(b.look, Look::Unseen | Look::Low(_) | Look::Barrier | Look::Ball(_)))
+        self.blocks.iter().filter(|b| b.solid() && (b.half.y * 2.0 > THIN || b.half.x.min(b.half.z) > NARROW) && !matches!(b.look, Look::Unseen | Look::Low(_) | Look::Barrier | Look::Ball(_) | Look::Pillar(_)))
     }
 }
 
@@ -901,7 +901,7 @@ mod tests {
     use crate::rpg::Skill;
     use crate::{Input, RADIUS};
 
-    const IDLE: Input = Input { stick: Vec2::ZERO, look: Vec2::ZERO, center: false, jump: false, roll: false, attack: false, special: false, dash: false, swap: false, menu: false };
+    const IDLE: Input = Input::IDLE;
     const SOUTH: f32 = 20.0;
 
     /// 넓은 방 하나를 구역으로 채운 세계.

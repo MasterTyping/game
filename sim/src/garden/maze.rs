@@ -169,12 +169,12 @@ pub(super) fn build(l: &mut Level, at: f32) {
         l.wall(v(x - 0.4, 0.0, RUN[0]), v(x + 0.4, 0.8, RUN[1]), Look::Hedge);
     }
     for (x, phase) in [(108.0, 0.0), (158.0, 0.5)] {
-        l.floor_mut().blades.push(Blade { from: v(x, 0.9, -4.8), to: v(x, 0.9, 4.8), period: 200, phase, radius: 1.1, lamp: None });
+        l.floor_mut().blades.push(Blade { from: v(x, 0.9, -4.8), to: v(x, 0.9, 4.8), period: 200, phase, radius: 1.1, lamp: None, frost: Default::default() });
     }
     // 폭풍은 초속 9m의 물결로 뒤에서 밀려온다. 달리는 사람보다 느리고, 돌 사이의 두 줄은 늘 비어 있다.
     for x in [69.0, 76.0, 83.0, 90.0, 102.0, 120.5, 129.0, 141.0, 149.0] {
         for z in [-3.5, 0.0, 3.5] {
-            l.floor_mut().drops.push(Drop { top: v(x, 13.0, z), floor: 0.0, period: 420, late: ((x - YARDS) / 9.0 * 60.0) as u32 % 420, lamp: false, when: Some((KEY, true)), on: false });
+            l.floor_mut().drops.push(Drop { top: v(x, 13.0, z), floor: 0.0, period: 420, late: ((x - YARDS) / 9.0 * 60.0) as u32 % 420, lamp: false, when: Some((KEY, true)), on: false, frost: Default::default() });
         }
     }
 

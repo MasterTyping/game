@@ -55,7 +55,8 @@ pub(crate) fn level() -> Level {
 
     // 방마다 들어가는 문과, 끝낸 뒤 나오는 문이 다르다. 순서는 `yard::DOORS`와 같다.
     let ends = [(tree::ENTER, tree::LEAVE, TREE), (meadow::ENTER, meadow::LEAVE, MEADOW), (maze::ENTER, maze::LEAVE, MAZE), (mill::ENTER, mill::LEAVE, MILL)];
-    let locks = [(Skill::DoubleJump, None), (Skill::DoubleJump, Some(TREE)), (Skill::Beast, None), (Skill::Beast, None)];
+    // 미로와 풍차는 네 원소를 모두 쓰므로 풀밭을 다 지나야 열린다.
+    let locks = [(Skill::DoubleJump, None), (Skill::DoubleJump, Some(TREE)), (Skill::Beast, Some(MEADOW)), (Skill::Beast, Some(MEADOW))];
     for (n, ((skill, group), (enter, leave, done))) in locks.into_iter().zip(ends).enumerate() {
         let west = Vec3::X * SPANS[n + 1][0];
         l.passage([(yard::DOORS[n * 2], Vec3::Z), (west + enter.0, enter.1)], Some(skill), group);
@@ -84,8 +85,8 @@ pub fn door(w: &World, n: usize, side: usize) -> (&'static str, &'static str) {
         7 => ("바람 풍차의 뒷문", "안에서 종을 울리면 열린다"),
         0 => ("쌍둥이 나선 나무", "돌문 너머에서 바람을 되찾아야 열린다"),
         2 => ("긴 풀밭", "나선 나무의 종을 울려야 열린다"),
-        4 => ("산울타리 미로", "긴 풀밭에서 변신을 배워야 열린다"),
-        6 => ("바람 풍차", "긴 풀밭에서 변신을 배워야 열린다"),
+        4 => ("산울타리 미로", "긴 풀밭의 종을 울려야 열린다"),
+        6 => ("바람 풍차", "긴 풀밭의 종을 울려야 열린다"),
         8 if beast => ("성벽", "긴 풀밭에서 변신을 배워야 열린다"),
         8 => ("성벽", "미로와 풍차의 반쪽 열쇠가 모두 있어야 열린다"),
         _ if side == 1 => ("성벽", ""),

@@ -172,11 +172,11 @@ fn coins(l: &mut Level, from: Vec3, step: Vec3, count: u32) {
 }
 
 fn blade(l: &mut Level, from: Vec3, to: Vec3, period: u32, phase: f32, radius: f32) {
-    l.floor_mut().blades.push(Blade { from, to, period, phase, radius, lamp: None });
+    l.floor_mut().blades.push(Blade { from, to, period, phase, radius, lamp: None, frost: Default::default() });
 }
 
 fn stone(l: &mut Level, top: Vec3, floor: f32, late: u32) {
-    l.floor_mut().drops.push(Drop { top, floor, period: 240, late, lamp: false, when: None, on: false });
+    l.floor_mut().drops.push(Drop { top, floor, period: 240, late, lamp: false, when: None, on: false, frost: Default::default() });
 }
 
 /// 앞마당. 새싹을 타고 담을 넘어 첫 문으로 가고, 장미 다리에서 테라스로 돌아와 동쪽을 연다.
@@ -1033,7 +1033,7 @@ mod tests {
     use crate::{DT, RADIUS, State};
     use std::f32::consts::TAU;
 
-    const IDLE: Input = Input { stick: Vec2::ZERO, look: Vec2::ZERO, center: false, jump: false, roll: false, attack: false, special: false, dash: false, swap: false, menu: false };
+    const IDLE: Input = Input::IDLE;
     const NAMES: [&str; 9] = ["장미 다리", "빗물 수로", "바닥 밑의 바닥", "달과 해의 집", "네 유리 갱", "커튼 회랑", "계단 폭포", "앞마당", "무대"];
 
     fn greenhouse(players: &[usize]) -> World {

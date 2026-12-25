@@ -214,7 +214,7 @@ mod tests {
     use crate::rpg::FLAME;
     use crate::rpg::Skill::*;
 
-    const IDLE: Input = Input { stick: Vec2::ZERO, look: Vec2::ZERO, center: false, jump: false, roll: false, attack: false, special: false, dash: false, swap: false, menu: false };
+    const IDLE: Input = Input::IDLE;
     const FLOORS: [Place; 5] = [Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne];
 
     /// 마당의 꽃 언덕은 낮은 단부터 걸어서 오른다.
@@ -284,7 +284,7 @@ mod tests {
             print!("{players:?} {camp:?}:");
             for to in FLOORS.into_iter().chain([Place::Shop]) {
                 let mut w = World::new(Level::of(Place::Hub));
-                assert_eq!(w.party.skills, [WallKick, DoubleJump, Beast]);
+                assert_eq!(w.party.skills, Place::Garden.skills());
                 w.level.floor_mut().camp = camp;
                 w.party.cleared = FLOORS[..4].to_vec();
                 players.iter().for_each(|&i| w.join(i));

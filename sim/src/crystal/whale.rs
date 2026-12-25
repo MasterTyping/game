@@ -93,7 +93,7 @@ pub(super) fn build(l: &mut Level) {
         // 문을 지나면 좌우로 오가는 톱니를 뛰어넘는다.
         for (n, far) in [9.0, 17.0].into_iter().enumerate() {
             let y = LOW + 0.8;
-            l.floor_mut().blades.push(Blade { from: v(x + far, y, -5.0), to: v(x + far, y, 5.0), period: 200, phase: n as f32 * 0.5, radius: 0.8, lamp: None });
+            l.floor_mut().blades.push(Blade { from: v(x + far, y, -5.0), to: v(x + far, y, 5.0), period: 200, phase: n as f32 * 0.5, radius: 0.8, lamp: None, frost: Default::default() });
         }
     }
     let pos = v(FROM, LOW, 0.0);
