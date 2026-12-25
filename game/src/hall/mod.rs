@@ -185,7 +185,7 @@ fn tone(place: Place) -> &'static Tone {
         Place::Clock => &Tone { low: [0.064, 0.071, 0.092], high: [0.145, 0.165, 0.215], key: [1.45, 1.80, 2.60], mist: [0.036, 0.050, 0.080], density: 0.009, wet: 0.35 },
         Place::Crystal => &Tone { low: [0.058, 0.078, 0.086], high: [0.150, 0.203, 0.225], key: [1.25, 1.95, 2.10], mist: [0.030, 0.054, 0.062], density: 0.009, wet: 0.5 },
         Place::Heart => &Tone { low: [0.068, 0.064, 0.096], high: [0.155, 0.146, 0.225], key: [1.30, 1.28, 1.95], mist: [0.043, 0.041, 0.078], density: 0.009, wet: 0.4 },
-        Place::Throne => &Tone { low: [0.070, 0.045, 0.055], high: [0.17, 0.11, 0.13], key: [0.95, 0.80, 0.85], mist: [0.085, 0.028, 0.034], density: 0.016, wet: 0.3 },
+        Place::Throne => &Tone { low: [0.070, 0.065, 0.080], high: [0.155, 0.150, 0.185], key: [1.25, 1.35, 1.80], mist: [0.088, 0.070, 0.110], density: 0.009, wet: 0.35 },
     }
 }
 
@@ -585,7 +585,15 @@ impl Mason<'_> {
             let top = if kind == Kind::Broken { spring * CUT[n as usize % CUT.len()] } else { spring };
             self.sheet(at(-wide / 2.0, 0.0), at(wide / 2.0, 0.0), [hall.pit - SINK, top], turn);
             let across = (wide / hall.step.max(9.0)).round().max(1.0);
-            if hall.step >= GREAT {
+            if hall.step >= GREAT && n % 8 == 0 {
+                // 세 곳에는 큰 장미창을 내어, 어느 쪽을 보아도 눈이 머물 데가 하나 있다. 양옆의 벽까지 걸치므로 그만큼 앞에 선다.
+                let rose = at(0.0, 21.0) + turn * Vec3::Z * 3.6;
+                self.put(Cylinder, rose - turn * Vec3::Z * 1.05, turn * Quat::from_rotation_x(FRAC_PI_2), Vec3::new(45.0, 2.0, 45.0), self.wall, STONE);
+                self.put(Rose, rose, turn, Vec3::splat(10.0), self.stone, BRICK);
+                self.put(RoseGlass, rose, turn, Vec3::splat(10.0), Vec3::splat(0.95), GLOW);
+            } else if hall.step >= GREAT && matches!(n % 8, 1 | 7) {
+                // 장미창의 테가 걸치는 자리라 비운다.
+            } else if hall.step >= GREAT {
                 // 층층이 되풀이한 작은 창은 멀리서 물방울무늬로 보인다.
                 let size = Vec3::new(wide * 0.6 / 4.2, (top + 1.0) / 9.0, 2.5);
                 if self.stone(HallWindow, at(0.0, -5.0), turn, size) {

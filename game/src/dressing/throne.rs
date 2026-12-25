@@ -16,7 +16,8 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots) {
     for s in &spots.feet {
         // 북쪽 난간 앞은 높아도 아무도 가리지 않지만, 무대에서는 뒤의 옥좌가 보여야 한다.
         let low = s.high < SILL && (s.out != Vec3::Z || !spots.stage.is_empty());
-        if last.is_some_and(|at| at.distance(s.at) < 2.6) {
+        // 칸의 절반마다 하나씩만 세운다.
+        if last.is_some_and(|at| at.distance(s.at) < 4.75) {
             continue;
         }
         last = Some(s.at);
@@ -25,8 +26,8 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots) {
             heart::candles(out, at, s);
             continue;
         }
-        let kinds = [(Candelabra, 1.0), (GildedUrn, 0.95), (Reliquary, 1.1), (KnightBust, 0.95), (Brazier, 1.1)];
-        match (0..5).map(|k| (n + k) % 5).find(|k| !alike(out, kinds[*k].0, at)) {
+        let kinds = [(Candelabra, 1.0), (KnightBust, 0.95), (GildedUrn, 0.95)];
+        match (0..3).map(|k| (n + k) % 3).find(|k| !alike(out, kinds[*k].0, at)) {
             Some(k) => {
                 heart::put(out, kinds[k].0, at, s.turn(), kinds[k].1);
                 n = k + 1;
