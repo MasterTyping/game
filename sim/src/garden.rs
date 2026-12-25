@@ -591,17 +591,19 @@ pub(crate) fn hint(b: &Boss, props: &[Prop]) -> Option<&'static str> {
     let wheels = || props.iter().filter(|p| p.kind == PropKind::Pinwheel);
     // 원소 도둑의 동작은 번호의 뜻이 다르다.
     let doing = |act: u32| b.kind == Place::Garden && b.dazed == 0 && (b.act == act || b.over.iter().any(|l| l.act == act));
+    // 처음에는 피하는 법을, 다시 나오면 스킬로 받아치는 법을 알린다. 안내판을 세우면 싸움을 가린다.
+    let again = b.beat > 1;
     if doing(act::DRIFT) && b.phase == hill::LOST && b.beat == 0 {
         Some("바깥 땅이 무너진다! 안쪽으로!")
     } else if b.grip > 0.0 && (doing(act::BOMBER) || doing(act::ACE)) {
         Some(if b.phase > hill::LOST { "회오리로 떠올라 돌풍을 타고 덮쳐라!" } else { "떠 있을 때 쏘아 떨어뜨려라!" })
-    } else if doing(act::SWOOP) && b.phase >= hill::LOST {
+    } else if doing(act::SWOOP) && (b.phase >= hill::LOST || again) {
         Some("바닥의 길에 기둥을 세워 들이받게 해라")
     } else if doing(act::SWOOP) {
         Some("바닥의 길에서 비키거나 뛰어넘어라")
     } else if doing(act::GALE) && b.ticks < BLOW.end {
         Some(if b.phase > hill::LOST { "풍차나 돌기둥 뒤에 숨어라" } else { "바람을 거스르거나 풍차 뒤에 숨어라" })
-    } else if doing(act::TWISTER) && b.phase > hill::LOST {
+    } else if doing(act::TWISTER) && (b.phase > hill::LOST || b.beat > 2) {
         Some("회오리에 물을 뿌리고 얼려라")
     } else if doing(act::TWISTER) {
         Some("회오리가 가는 길에서 비켜라")
@@ -614,7 +616,7 @@ pub(crate) fn hint(b: &Boss, props: &[Prop]) -> Option<&'static str> {
     } else if props.iter().any(|p| p.kind == PropKind::Bale && p.flung.is_none()) {
         Some(if b.phase >= 3 { "건초에 기름을 붓고 불을 붙여라" } else { "달려와 굴러서 건초를 날려라" })
     } else if doing(act::SEEDS) {
-        Some(if b.phase >= 3 { "떨어지는 씨앗을 돌풍으로 돌려보내라" } else { "씨앗이 떨어질 자리에서 비켜라" })
+        Some(if b.phase >= 3 || again { "떨어지는 씨앗을 돌풍으로 돌려보내라" } else { "씨앗이 떨어질 자리에서 비켜라" })
     } else {
         None
     }
