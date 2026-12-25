@@ -232,6 +232,8 @@ const BACK: f32 = 1.05;
 const SINK: f32 = 19.0;
 /// 무너진 둥근 벽의 쪽마다의 높이.
 const CUT: [f32; 16] = [1.0, 0.93, 1.0, 0.6, 0.47, 0.8, 1.0, 1.0, 0.87, 1.0, 0.7, 1.0, 1.0, 0.47, 0.4, 0.73];
+/// 둥근 방의 `step`이 이보다 길면 쪽마다 발밑에서 천장 밑까지 오는 큰 창을 하나씩 낸다.
+const GREAT: f32 = 15.0;
 /// 이보다 높은 벽은 껍데기를 따로 세우지 않고 그 위로만 잇는다.
 const REAL: f32 = 6.0;
 
@@ -581,7 +583,13 @@ impl Mason<'_> {
             let top = if kind == Kind::Broken { spring * CUT[n as usize % CUT.len()] } else { spring };
             self.sheet(at(-wide / 2.0, 0.0), at(wide / 2.0, 0.0), [hall.pit - SINK, top], turn);
             let across = (wide / hall.step.max(9.0)).round().max(1.0);
-            if let Some(lights) = lights(4.1, top, wide / across) {
+            if hall.step >= GREAT {
+                // 층층이 되풀이한 작은 창은 멀리서 물방울무늬로 보인다.
+                let size = Vec3::new(wide * 0.6 / 4.2, (top + 1.0) / 9.0, 2.5);
+                if self.stone(HallWindow, at(0.0, -5.0), turn, size) {
+                    self.out.push(Instance { form: GLAZED, ..instance(HallGlass, at(0.0, -5.0), turn, size, (self.panes[0] * 1.4).extend(1.0), GLOW) });
+                }
+            } else if let Some(lights) = lights(4.1, top, wide / across) {
                 for k in 0..across as u32 {
                     self.windows(at(((k as f32 + 0.5) / across - 0.5) * wide, 0.0), turn, &lights, 1.0);
                 }
