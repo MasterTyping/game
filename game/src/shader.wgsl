@@ -2527,14 +2527,16 @@ fn shine(in: Varying) -> vec4f {
             let broad = noise(vec3f(ring.x * 2.8, far * 0.30 - time * 3.5, ring.y * 2.8));
             let fine = noise(vec3f(ring.x * 8.5, far * 0.55 - time * 6.6, ring.y * 8.5));
             let wisp = smoothstep(0.50, 0.80, broad * 0.62 + fine * 0.38);
-            // 앞으로 달려 나가는 밝은 물결이 어디로 가는지 알린다.
-            let crest = fract((far + broad * 1.6) / 13.0 - time * 1.05);
-            let pulse = smoothstep(0.72, 0.97, crest) * smoothstep(1.0, 0.975, crest);
+            // 앞으로 달려 나가는 밝은 물결이 어디로 가는지 알린다. 앞은 둥근 촉처럼 또렷하고 뒤로 길게 흐려져, 멎은 그림에서도 앞뒤가 읽힌다.
+            let crest = fract((far + edge * edge * 3.4 + broad * 0.7) / 13.0 - time * 1.05);
+            let pulse = smoothstep(0.35, 0.96, crest) * smoothstep(1.0, 0.965, crest);
             let rim = pow(edge, 2.2);
             // 눈 가까이에서는 비워, 물길 속의 사람과 그 너머가 비친다.
             let clear = 0.22 + 0.78 * smoothstep(5.0, 17.0, distance(in.world, scene.eye.xyz));
-            let light = wisp * (0.30 + 0.45 * pulse) + rim * (0.14 + 0.18 * broad) + pulse * 0.14 * fine;
-            return beam(ramp(WIND, 0.34 + wisp * 0.30 + pulse * 0.25), light * strength * clear, 0.22);
+            let light = wisp * (0.22 + 0.50 * pulse) + rim * (0.14 + 0.18 * broad) + pulse * pulse * (0.10 + 0.22 * fine);
+            // 토막의 양 끝에서 비울 만큼
+            let shown = mix(f32(in.form & 255u), f32(in.form >> 8u & 255u), p.y + 0.5) / 255.0;
+            return beam(ramp(WIND, 0.34 + wisp * 0.30 + pulse * 0.25), light * strength * clear * shown, 0.22);
         }
         case TRAIL: {
             if (in.side.y < -0.9) {

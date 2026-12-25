@@ -69,6 +69,8 @@ pub enum Scene {
     Meet(Place),
     /// 가게의 놀이에 답했다. 번호는 `shop::Gale`의 차례이고, 그다음은 맞혔지만 가져갈 물건이 없을 때다.
     Deal(Place, usize),
+    /// 그 층의 보스를 이긴 뒤에야 가게 주인을 처음 만났다.
+    Late(Place),
 }
 
 /// 글자 하나가 나타나는 틱.
@@ -222,6 +224,7 @@ impl Scene {
             Scene::Favor(place) => chat::favor(place),
             Scene::Meet(place) => chat::meet(place),
             Scene::Deal(place, n) => chat::deal(place, n),
+            Scene::Late(place) => chat::late(place),
             Scene::Exit => const {
                 &[
                     say(One, "성 안쪽에서 톱니 도는 소리가 들리는구나."),
@@ -305,7 +308,7 @@ mod tests {
         let scenes = floors.chain([Scene::Start, Scene::Earth, Scene::Shop, Scene::Key, Scene::Exit, Scene::Ending]);
         let folks = crate::castle::PLACES.map(Speaker::Boss).into_iter().chain([Speaker::Keeper, Speaker::Princess, Speaker::Peddler(Place::Garden)]);
         let chats = folks.flat_map(|who| (0..chat::chats(who).len()).map(move |n| Scene::Chat(who, n)));
-        let scenes = scenes.chain(chats).chain(crate::castle::PLACES.map(Scene::Favor)).chain([Scene::Meet(Place::Garden)]).chain((0..5).map(|n| Scene::Deal(Place::Garden, n)));
+        let scenes = scenes.chain(chats).chain(crate::castle::PLACES.map(Scene::Favor)).chain([Scene::Meet(Place::Garden), Scene::Late(Place::Garden)]).chain((0..5).map(|n| Scene::Deal(Place::Garden, n)));
         for scene in scenes.filter(|&s| Talk::any(s, true)) {
             // 대화 상자에는 세 줄까지 들어간다.
             assert!(scene.lines().iter().all(|l| l.text.chars().count() <= 70), "{scene:?}");

@@ -104,6 +104,11 @@ impl Pose {
         Pose { eye: self.eye.lerp(to.eye, t), target: self.target.lerp(to.target, t), lens: self.lens + (to.lens - self.lens) * t }
     }
 
+    /// `who`가 화면의 가장자리에서 떨어져 담기는지.
+    fn frames(self, who: Vec3) -> bool {
+        self.hold(who, 16.0 / 9.0).target.distance(self.target) < 0.01
+    }
+
     /// 화면이 향하는 수평 방향.
     fn flat(self) -> Vec3 {
         (self.target - self.eye).with_y(0.0).normalize_or(Vec3::NEG_Z)
@@ -817,11 +822,11 @@ impl World {
         self.reveal = new.and_then(|f| f.reveals.iter().find(|r| r.0 == room)).map(|r| (r.1, 0, REVEAL));
     }
 
-    /// 놀이를 멈추지 않고 `ticks`동안 `view`를 비춘다. 싸우거나 떠 있거나 적이 가까워 눈을 떼면 안 될 때와 흔들림이 적은 설정에서는 비추지 않고 `false`다.
+    /// 놀이를 멈추지 않고 `ticks`동안 `view`를 비춘다. 싸우거나 떠 있거나 적이 가까워 눈을 떼면 안 될 때와, 누군가 그 화면에 담기지 않을 때와, 흔들림이 적은 설정에서는 비추지 않고 `false`다.
     pub(crate) fn moment(&mut self, view: View, ticks: u32) -> bool {
         let safe = |p: &Player| (p.ground.is_some() || p.ride.is_some() || p.stream.is_some() || p.adrift > 0) && !self.level.enemies.iter().any(|e| e.alive && e.pos.distance(p.pos) < DANGER);
         let free = !self.calm && self.reveal.is_none() && self.level.floor.as_ref().is_some_and(|f| f.fighting().is_none());
-        let free = free && self.players.iter().flatten().filter(|p| p.active()).all(safe);
+        let free = free && self.players.iter().flatten().filter(|p| p.active()).all(|p| safe(p) && view.timed(0.0).middle().is_some_and(|pose| pose.frames(p.pos)));
         if free {
             self.reveal = Some((view, 0, [ticks; 2]));
         }
@@ -866,6 +871,9 @@ impl World {
         // 멈춰 서서 둘러보지 않으면 곧 제 화면으로 돌아간다.
         let moving = self.players.iter().flatten().any(|p| p.held.stick.length() > TILT);
         self.reveal = self.reveal.map(|(view, ticks, most)| (view, ticks + 1, most)).filter(|&(_, ticks, most)| !self.calm && ticks < most[usize::from(!moving)]);
+        // 놀이 중에 비추는 화면은 걷는 사람이 벗어나면 바로 그친다.
+        let framed = |pose: Pose| self.players.iter().flatten().filter(|p| p.active()).all(|p| pose.frames(p.pos));
+        self.reveal = self.reveal.filter(|&(view, ticks, [least, most])| least != most || view.timed(ticks as f32 / most as f32).middle().is_some_and(framed));
         // 움직이는 화면은 온 화면에 한 번만 보여 준다. 끝나면 둘로 갈라지며 저마다의 사람에게 내려온다.
         self.one_screen = shared.is_some() || joint || !self.solo() && matches!(self.reveal, Some((View::Rail { .. }, ..)));
         let slow = if self.calm { CALM } else { 1.0 };
@@ -1742,7 +1750,7 @@ mod tests {
             let mut w = world(2, &[(-40.0, 80.0, View::behind(Vec3::X))]);
             w.level.switch(SwitchKind::Target, 0, Vec3::new(40.0, 3.0, 0.0));
             w.level.shut(40.0, 0);
-            w.level.beat(0, 80, View::glide([Vec3::new(20.0, 9.0, 14.0), Vec3::new(26.0, 6.0, 12.0)], [Vec3::X * 38.0; 2]));
+            w.level.beat(0, 80, View::glide([Vec3::new(-24.0, 10.0, -4.0), Vec3::new(-18.0, 8.0, -4.0)], [Vec3::X * 38.0; 2]));
             (0..2).for_each(|i| put(&mut w, i, 0.0, 0.0, i as f32 * 3.0 - 8.0));
             run(&mut w, 60, [IDLE; 2]);
             ready(&mut w);
@@ -1823,7 +1831,7 @@ mod tests {
 
 /// 방마다 화면이 길을 어떻게 비추는지 잰다. `cargo test --release -p sim views_report -- --ignored --nocapture`
 #[cfg(test)]
-mod report {
+pub(crate) mod report {
     use super::*;
     use crate::castle::PLACES;
     use std::collections::BTreeMap;
@@ -1838,7 +1846,7 @@ mod report {
         first: [Option<(u32, Vec3)>; 3],
     }
 
-    fn sees([eye, target]: [Vec3; 2], lens: f32, aspect: f32, at: Vec3) -> bool {
+    pub(crate) fn sees([eye, target]: [Vec3; 2], lens: f32, aspect: f32, at: Vec3) -> bool {
         let ahead = (target - eye).normalize();
         let right = ahead.cross(Vec3::Y).normalize();
         let to = at - eye;

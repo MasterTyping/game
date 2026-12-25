@@ -385,7 +385,7 @@ impl World {
         self.clean();
         let floor = self.level.floor_mut();
         // 주인과 인사한 뒤에는 방을 다시 둘러보이지 않는다.
-        floor.visited[0] = self.told.contains(&Scene::Meet(floor.keep));
+        floor.visited[0] = [Scene::Meet(floor.keep), Scene::Late(floor.keep)].iter().any(|s| self.told.contains(s));
         let exit = floor.doors[0].pos;
         for (p, side) in self.players.iter_mut().zip([-0.9, 0.9]) {
             if let Some(p) = p {
@@ -790,6 +790,24 @@ mod tests {
             }
             assert!(w.place() == Place::Shop && w.reveal.is_none() && w.talk.is_none());
         }
+    }
+
+    /// 정원을 이미 깬 기록으로 처음 들르면 도둑을 묻지 않고, 그 인사도 한 번뿐이다.
+    #[test]
+    fn a_late_guest_hears_a_shorter_hello_once() {
+        let mut w = at_door(Place::Garden, 1);
+        (w.story, w.told) = (true, vec![Scene::Start]);
+        w.party.cleared.push(Place::Garden);
+        w.step([PRESS, IDLE]);
+        while w.talk.is_none() {
+            w.step([IDLE; 2]);
+        }
+        assert_eq!(w.talk.take().map(|t| t.scene), Some(Scene::Late(Place::Garden)));
+        for _ in 0..2 {
+            w.depart(Place::Shop, 0);
+            run(&mut w, LIGHT.done + 2, [IDLE; 2]);
+        }
+        assert!(w.place() == Place::Shop && w.reveal.is_none() && w.talk.is_none());
     }
 
     /// 화면은 우물 위에서 시작해, 놀던 화면의 자리에서 끝난다.

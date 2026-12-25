@@ -417,16 +417,19 @@ fn theatre(l: &mut Level) {
 
     // 화면: 단마다 허공 너머를 멀찍이 보고, 마지막 바람길은 극장 안쪽을 미끄러지는 눈이 좇는다.
     let far = |dir: Vec3, back: f32, up: f32, lens: f32| View::Chase { way: Way::Line(dir.normalize()), shot: Shot { back, up, ahead: 3.0, aim: 1.2, lens, solid: false } };
-    let rail = View::rail([v(24.0, 0.0, -8.0), v(72.0, 0.0, -4.0)], [v(37.0, 19.5, 8.0), v(61.0, 17.0, 9.0)], [v(29.0, 14.0, -12.0), v(72.0, 3.5, -7.0)]);
+    let rail = View::rail([v(24.0, 0.0, -8.0), v(72.0, 0.0, -4.0)], [v(37.0, 19.5, 8.0), v(71.0, 18.5, 10.0)], [v(29.0, 14.0, -12.0), v(72.0, 3.5, -7.0)]);
     l.shot(v(20.0, 12.4, HALL), v(60.0, 30.0, south), rail);
     l.shot(v(55.0, 3.0, HALL), v(72.5, 30.0, -4.6), rail);
-    l.shot(v(46.0, 9.3, -11.0), v(63.0, 16.0, south), far(v(-1.0, 0.0, 0.16), 15.0, 6.5, 62.0));
+    l.shot(v(46.0, 9.3, -11.0), v(63.0, 16.0, south), far(v(-0.2, 0.0, -1.0), 15.0, 6.5, 62.0));
     l.shot(v(13.0, -12.0, -16.0), v(27.0, 3.8, south), far(v(1.0, 0.0, -0.12), 14.0, 5.0, 60.0));
     // C단의 밑을 지나는 동안에는 눈을 그 밑으로 낮춘다.
     l.shot(v(43.0, -4.0, HALL), v(56.0, 3.4, -9.0), far(v(0.35, 0.0, -1.0), 14.0, 2.0, 62.0));
     l.shot(v(56.0, -12.0, HALL), v(72.5, 3.0, south), far(v(-0.2, 0.0, -1.0), 15.0, 6.5, 60.0));
+    // B단의 착지 자리에서는 무너진 벽이 눈앞을 막지 않게 동쪽으로 비켜 본다.
+    l.shot(v(36.5, 3.0, -17.0), v(40.0, 9.0, -9.0), far(v(-0.08, 0.0, -1.0), 16.5, 6.0, 64.0));
     l.shot(v(20.0, -12.0, HALL), v(72.0, 12.4, south), far(v(0.22, 0.0, -1.0), 16.5, 6.0, 64.0));
-    l.beat(DELIVERED, 90, View::glide([v(67.5, 8.0, 8.0), v(66.5, 9.5, 5.0)], [v(81.0, 3.5, -1.0), v(56.0, 0.0, -16.0)]));
+    // 열리는 문을 내린 사람의 뒤에서 비춘다. 곧장 문으로 달려가도 문 너머까지 화면에 남는다.
+    l.beat(DELIVERED, 90, View::glide([v(65.0, 10.0, 5.0), v(68.0, 8.0, 2.0)], [v(82.0, 1.8, -1.0), v(86.0, 1.4, -0.6)]));
 
     // 떨어지면 마지막으로 선 단으로 돌아간다. A단에서는 아래 그물이, B와 C단에서는 위 그물이 받는다.
     for top in [-4.0, 2.0] {
@@ -648,12 +651,14 @@ pub fn goal(w: &World) -> &'static str {
         Some(0) if on(DOWN) => "문을 지나 우물로",
         Some(0) if !w.can(Skill::Wind) => "바람의 구슬을 만지자",
         Some(0) if !on(DELIVERED) && !w.players.iter().flatten().any(|p| p.pos.x > EXIT) => {
-            let stands = |x: f32, y: f32| w.players.iter().flatten().any(|p| p.ground.is_some() && p.pos.x > x && p.pos.y > y);
-            if on(LAND_C) || stands(0.0, 9.0) {
+            let stands = |x: f32, y: f32| move |p: &&Player| p.ground.is_some() && p.pos.x > x && p.pos.y > y;
+            // 한 사람만 위에 있으면 남은 짝이 탈 물길부터 돌려야 한다.
+            let all = |y: f32| w.players.iter().flatten().all(|p| stands(0.0, y)(&p));
+            if on(LAND_C) || all(9.0) {
                 "돌고 뜬 바람길로 닫힌 문을 넘자"
-            } else if on(LAND_B) || stands(0.0, 4.0) {
-                "돌고리에 회오리를 세워 바람길을 띄우자"
-            } else if stands(60.0, 0.0) {
+            } else if on(LAND_B) || all(4.0) {
+                "바람 새는 구멍에 회오리를 세워 바람길을 띄우자"
+            } else if w.players.iter().flatten().any(|p| stands(60.0, 0.0)(&p)) {
                 "돌풍으로 바람개비를 돌려 바람길을 틀자"
             } else {
                 "석수가 뿜는 바람길에 몸을 싣자"

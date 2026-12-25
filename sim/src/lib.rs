@@ -287,6 +287,8 @@ pub struct Player {
     /// 실려 가는 바람길과, 내린 뒤 다시 실리지 않는 남은 틱.
     pub stream: Option<current::Ride>,
     pub(crate) adrift: u32,
+    /// 건너편에 닿는 바람길에서 끝나기 전에 내렸으면, 땅을 디딜 때까지 그 착지 자리의 번호.
+    pub(crate) bound: Option<usize>,
     /// 밀고 있는 공의 가운데까지. 공이 막혀 움직이지 않아도 버티고 있으면 있다.
     pub push: Option<Vec3>,
     /// 공을 굴리려고 발을 구른 뒤 남은 틱. 동작에만 쓴다.
@@ -359,6 +361,7 @@ impl Player {
             ride: None,
             stream: None,
             adrift: 0,
+            bound: None,
             push: None,
             stomp: 0,
             wish: Vec3::ZERO,
@@ -1707,7 +1710,9 @@ impl World {
         }
         // 방을 한 번 둘러본 다음에 말을 건다.
         if place == Place::Shop && self.reveal.is_none() {
-            self.tell(Scene::Meet(keep));
+            // 바람이 이미 돌아왔으면 도둑과 잃은 바람을 묻지 않는다. 한 가지 인사만 한다.
+            let late = self.party.cleared.contains(&keep) && !self.told.contains(&Scene::Meet(keep));
+            self.tell(if late { Scene::Late(keep) } else { Scene::Meet(keep) });
         }
     }
 

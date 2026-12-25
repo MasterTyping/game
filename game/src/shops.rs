@@ -13,6 +13,8 @@ use crate::shapes::Shape::*;
 
 /// 달래는 우물을 내려다보며 비스듬히 선다.
 pub const DALLAE_FRONT: Vec3 = Vec3::new(-0.75, 0.0, 0.85);
+/// 상보와 깃발, 값표의 바랜 빛깔과 값표의 크기.
+pub const WORN: (Vec3, Vec3, f32) = (Vec3::new(0.12, 0.17, 0.16), Vec3::new(0.20, 0.155, 0.10), 0.8);
 /// 지갑 깃발의 자리와 도는 각과 크기. 북서쪽 벽에 건다.
 pub const PURSE: (Vec3, f32, f32) = (Vec3::new(5.75, 4.3, -4.25), FRAC_PI_4, 0.8);
 
@@ -123,6 +125,8 @@ pub fn well(out: &mut Vec<Instance>) {
     // 달래의 얼굴을 비추는 등
     rig.turned(ChainLamp, WELL + Vec3::new(3.1, 5.3, -1.7), Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
     fx::sprite(rig.out, WELL + Vec3::new(3.1, 4.1, -1.7), 0.9, (lamp, 0.6), (0, 0.0, 0.0));
+    let face = WELL + Vec3::new(5.7, 0.03, -0.7);
+    gothic::candelabrum(rig.out, face, Quat::from_rotation_y(-FRAC_PI_2), lamp);
     for at in [Vec3::new(1.02, 0.74, 0.62), Vec3::new(-0.72, 0.74, -0.98)] {
         rig.turned(Candles, WELL + at, Quat::from_rotation_y(at.x), Vec3::splat(0.7), Vec3::ONE);
         fx::sprite(rig.out, WELL + at + Vec3::Y * 0.35, 0.6, (lamp, 0.7), (0, 0.0, 0.0));

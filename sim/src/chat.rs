@@ -476,6 +476,20 @@ pub(crate) fn meet(place: Place) -> &'static [Line] {
     }
 }
 
+/// 그 층을 이미 되찾은 뒤에 가게 주인과 처음 만났을 때.
+pub(crate) fn late(place: Place) -> &'static [Line] {
+    match place {
+        Place::Garden => const { &[
+            wonder(DALLAE, "정원에 바람을 되돌린 손님이 이제야 벽을 허물고 드시는구려. 바람 장수 달래를 모르시오?"),
+            blush(One, "인사가 늦었습니다. 이 단지들에는 무엇이 들었습니까?"),
+            tease(DALLAE, "단지마다 바람이 하나씩 들었소. 그대들이 되찾은 바람, 이 성을 띄우던 그 바람을 맨몸으로 알아보시겠소?"),
+            say(DALLAE, "단지를 열고, 그 바람이 부는 동안 내 곁에서 답하시오. 틀려도 잃을 것이 없는데 망설이시겠소?"),
+            tease(DALLAE, "맞히면 여덟 닢을 넘지 않는 물건 하나를 거저 드리리다. 제값에 그냥 사셔도 좋소. 어찌하시겠소?"),
+        ] },
+        _ => &[],
+    }
+}
+
 /// 가게의 놀이에 답했을 때. 틀린 답에는 다음 실마리가 들어 있다.
 pub(crate) fn deal(place: Place, n: usize) -> &'static [Line] {
     match (place, n) {

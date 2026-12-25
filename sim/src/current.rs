@@ -3,7 +3,7 @@
 use glam::{Vec2, Vec3};
 
 use crate::castle::Floor;
-use crate::level::{Level, SwitchKind};
+use crate::level::{Level, Switch, SwitchKind};
 use crate::{DT, Input, JUMP_SPEED, MAX_SPEED, Player, RADIUS, Special, World};
 
 /// 눈에 보이는 굵기의 절반과, 몸이 이만큼 가까워야 실린다.
@@ -21,6 +21,8 @@ const SETTLE: [f32; 2] = [5.0, 7.0];
 const MOUTH: f32 = 14.0;
 /// 내린 뒤 다시 실리지 않는 틱.
 const ADRIFT: u32 = 20;
+/// 끝나기 전에 내린 사람이 착지 자리에서 이만큼(가로, 아래) 안을 디디면 닿은 것이다. 단 하나를 덮고 옆의 단에는 미치지 않는다.
+const LANDED: [f32; 2] = [12.0, 1.5];
 /// 물길이 새 자리로 옮겨 가는 틱과, 잠들었던 바람이 다 부는 틱.
 const SWEEP: f32 = 40.0;
 const WAKE: f32 = 70.0;
@@ -41,7 +43,7 @@ pub struct Current {
     pub turn: Option<usize>,
     /// 회오리를 세울 자리.
     pub lift: Option<Vec3>,
-    /// 마지막 길로 실려 온 사람이 켜는 번호. 켜지면 물길이 그 길에 멎어 짝도 건넌다.
+    /// 마지막 길로 실려 온 사람이 켜는 번호. 끝에서 뛰어내려도 그 단을 디디면 켠다. 켜지면 물길이 그 길에 멎어 짝도 건넌다.
     pub arrive: Option<usize>,
     /// 지금 흐르는 길.
     pub line: usize,
@@ -215,11 +217,13 @@ impl World {
         let riders = |n: usize| self.players.iter().flatten().filter_map(|p| p.stream).any(|r| r.current == n);
         // 바깥 문이 열리면 모두 멎어, 되돌아 걷는 사람을 엉뚱한 데로 데려가지 않는다.
         let done = floor.currents.last().and_then(|c| c.arrive).is_some_and(on);
+        // 뒤의 물길까지 닿은 사람이 있으면 앞의 물길도 멎어 짝이 따라온다.
+        let passed = |n: usize| floor.currents[n..].iter().any(|c| c.arrive.is_some_and(on));
         let picks: Vec<_> = floor.currents.iter().enumerate().map(|(n, c)| {
             let last = c.lines.len() - 1;
             let bits = [c.turn.map(on), c.lift.map(lifted)].into_iter().flatten().enumerate();
             // 건너편으로 가는 동안에는 되돌아가지 않아 탄 사람이 허공에 놓이지 않는다.
-            let stays = c.line == last && riders(n) || c.arrive.is_some_and(on) || done;
+            let stays = c.line == last && riders(n) || passed(n) || done;
             (if stays { last } else { bits.map(|(k, on)| usize::from(on) << k).sum::<usize>().min(last) }, c.wakes.is_none_or(on))
         }).collect();
         // 이어서 할 때는 처음부터 불고 있다.
@@ -236,6 +240,11 @@ impl World {
         let Some(p) = &mut self.players[i] else { return false };
         let Some(floor) = &self.level.floor else { return false };
         p.adrift = p.adrift.saturating_sub(1);
+        if p.ground.is_some() && let Some(group) = p.bound.take() {
+            let foot = p.pos - Vec3::Y * RADIUS;
+            let near = |s: &Switch| (s.pos - foot).with_y(0.0).length() < LANDED[0] && foot.y > s.pos.y - LANDED[1];
+            self.level.switches.iter_mut().filter(|s| s.kind == SwitchKind::Landing && s.group == group && near(s)).for_each(|s| s.on_until = u32::MAX);
+        }
         let free = p.adrift == 0 && p.hook.is_none() && !p.pounding;
         let fresh = || floor.currents.iter().enumerate().find_map(|(n, c)| c.catch(n, p));
         let Some(mut ride) = p.stream.or_else(|| if free { fresh() } else { None }) else { return false };
@@ -251,7 +260,8 @@ impl World {
         let jumped = p.jump_buffer > 0;
         if jumped || ride.far >= long {
             p.alight(way * ride.speed + Vec3::Y * if jumped { JUMP_SPEED * 0.8 } else { 0.0 });
-            let reached = c.arrive.filter(|_| !jumped && ride.line + 1 == c.lines.len());
+            p.bound = c.arrive.filter(|_| ride.line + 1 == c.lines.len()).or(p.bound);
+            let reached = if jumped { None } else { p.bound.take() };
             for s in self.level.switches.iter_mut().filter(|s| s.kind == SwitchKind::Landing && Some(s.group) == reached) {
                 s.on_until = u32::MAX;
             }
@@ -283,6 +293,7 @@ impl World {
         p.gliding = p.special == Special::Glide;
         p.stream = Some(ride);
         if lost {
+            p.bound = c.arrive.filter(|_| ride.line + 1 == c.lines.len()).or(p.bound);
             p.alight(p.vel.clamp_length_max(MAX_SPEED));
         }
         // 누른 채로 내려도 그 점프가 새로 눌린 것이 되지 않는다.
@@ -359,7 +370,7 @@ mod tests {
         for players in [&[0][..], &[1], &[0, 1]] {
             let mut w = world(players, &[]);
             let (mut last, mut ridden) = ([Vec3::ZERO; 2], [false; 2]);
-            // 극장 안에서 잰 틱, 몸이 가려진 틱, 이어서 가려진 틱과 그 가장 긴 것
+            // 극장 안에서 잰 틱, 몸이 가려지거나 화면을 벗어난 틱, 이어서 그런 틱과 그 가장 긴 것
             let mut hidden = [[0u32; 4]; 2];
             while !w.players.iter().flatten().all(|p| p.pos.x > 88.0) {
                 w.step([w.bot(0), w.bot(1)]);
@@ -368,8 +379,11 @@ mod tests {
                 for (i, p) in w.players.iter().enumerate().filter_map(|(i, p)| Some((i, p.as_ref()?))) {
                     let vel = std::mem::replace(&mut last[i], p.vel);
                     let (eye, head) = (w.cameras[i].eye(), p.pos + Vec3::Y * 0.5);
-                    if (14.0..80.0).contains(&p.pos.x) && !w.paused() {
-                        let shut = w.level.blocks.iter().filter(|b| b.solid() && b.look != Look::Unseen).any(|b| b.ray(head, eye - head).is_some_and(|(t, _)| t < 1.0));
+                    if p.pos.x > 14.0 && !w.paused() {
+                        let c = &w.cameras[i];
+                        // 문이 열리는 순간까지 몸은 늘 화면 안에 있다.
+                        let out = !crate::camera::report::sees([eye, c.target()], c.pose().lens, if w.solo() || w.one_screen { 16.0 / 9.0 } else { 637.0 / 720.0 }, p.pos);
+                        let shut = out || w.level.blocks.iter().filter(|b| b.solid() && b.look != Look::Unseen).any(|b| b.ray(head, eye - head).is_some_and(|(t, _)| t < 1.0));
                         let [all, bad, run, most] = &mut hidden[i];
                         (*all, *bad, *run) = (*all + 1, *bad + u32::from(shut), if shut { *run + 1 } else { 0 });
                         *most = (*run).max(*most);
@@ -453,6 +467,63 @@ mod tests {
             (0..30).for_each(|_| w.step([IDLE; 2]));
         }
         assert!(w.level.switches.iter().all(|s| s.kind != SwitchKind::Landing || s.on_until == 0));
+    }
+
+    /// 끝나기 전에 뛰어내려도 그 단을 디디면 닿은 것이고, 못 디디면 아니다.
+    #[test]
+    fn a_jump_near_the_end_still_arrives() {
+        for i in 0..2 {
+            for (n, early) in (1..4).flat_map(|n| (1..=24).map(move |e| (n, e as f32))) {
+                let mut w = world(&[i], &[Skill::Wind]);
+                (0..80).for_each(|_| w.step([IDLE; 2]));
+                let c = currents(&w)[n].clone();
+                c.turn.into_iter().for_each(|g| turn(&mut w, g));
+                c.lift.into_iter().for_each(|at| whirl(&mut w, at));
+                w.step([IDLE; 2]);
+                put(&mut w, i, c.at(c.lines.len() - 1, 0.5) - Vec3::Y * RADIUS);
+                let long = c.length(c.lines.len() - 1);
+                while w.players[i].as_ref().unwrap().stream.is_some_and(|r| r.far < long - early) {
+                    w.step([IDLE; 2]);
+                }
+                assert!(!w.level.group_on(c.arrive.unwrap(), w.tick));
+                w.step([Input { jump: true, ..IDLE }; 2]);
+                assert!(w.players[i].as_ref().unwrap().stream.is_none());
+                // 처음 디딘 자리. 그 뒤에 미끄러져 떨어져도 닿은 것이다.
+                while w.players[i].as_ref().unwrap().ground.is_none() {
+                    w.step([IDLE; 2]);
+                }
+                let at = w.players[i].as_ref().unwrap().pos;
+                w.step([IDLE; 2]);
+                let pad = w.level.switches.iter().find(|s| s.kind == SwitchKind::Landing && Some(s.group) == c.arrive).unwrap();
+                let stands = at.y - RADIUS > pad.pos.y - 0.1 && (at - pad.pos).xz().length() < 12.0;
+                println!("{i} {n} {early} {at} {stands}");
+                assert_eq!(pad.on_until > 0, stands, "{i} {n} {early} {at}");
+                assert!(stands || early > 3.0, "{i} {n} {early} {at}");
+            }
+        }
+    }
+
+    /// 돌풍을 쥔 사람이 B단 앞에서 뛰어내려도, 회오리만 쥔 짝이 A단에 갇히지 않는다.
+    #[test]
+    fn an_early_jump_never_strands_the_partner() {
+        let mut w = world(&[0, 1], &[Skill::Wind]);
+        (0..80).for_each(|_| w.step([IDLE; 2]));
+        let c = currents(&w)[1].clone();
+        put(&mut w, 1, Vec3::new(64.0, 0.0, -4.0));
+        turn(&mut w, c.turn.unwrap());
+        w.step([IDLE; 2]);
+        put(&mut w, 0, c.at(1, 0.5) - Vec3::Y * RADIUS);
+        while w.players[0].as_ref().unwrap().stream.is_some_and(|r| r.far < c.length(1) - 6.0) {
+            w.step([IDLE; 2]);
+        }
+        w.step([Input { jump: true, ..IDLE }, IDLE]);
+        // 되돌아올 때가 지나도록 멍하니 있다가 이어 간다.
+        (0..600).for_each(|_| w.step([IDLE; 2]));
+        let from = w.time();
+        while !w.players.iter().flatten().all(|p| p.pos.x > 88.0) {
+            w.step([w.bot(0), w.bot(1)]);
+            assert!(w.time() < from + 60 * 90);
+        }
     }
 
     /// 돌린 바람길은 480틱 뒤에 되돌아오고, 회오리는 타고 가는 바람을 6m 띄운다.

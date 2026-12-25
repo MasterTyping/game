@@ -1265,8 +1265,10 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
             beacon(out, foot, time);
         }
     }
+    // 달래의 가게는 상과 값표가 방을 둘러 놓여 눈에 가까우므로, 낡고 작은 것을 쓴다.
+    let (cloth, tag, tall) = if floor.keep == Place::Garden { shops::WORN } else { (Vec3::ONE, Vec3::ONE, 1.4) };
     for good in &floor.goods {
-        prop(out, Stand, good.pos, Quat::IDENTITY, 1.0);
+        out.push(instance(Stand, good.pos, Quat::IDENTITY, Vec3::ONE, cloth.extend(1.0), PLAIN));
         if world.party.has(good.ware) {
             continue;
         }
@@ -1287,10 +1289,11 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
         let price = floor.price(good, &world.party);
         let color = if world.party.purse >= price { 0x2f9e44 } else { 0xe8433f };
         // 말뚝을 가판대의 뒤쪽에 꽂는다.
-        let at = good.pos + Vec3::new(0.0, 2.45, -0.7);
-        lucent(out, PriceTag, at, Quat::IDENTITY, Vec3::splat(1.4));
-        text(out, &price.to_string(), at + Vec3::new(0.4, 0.0, 0.05), Vec3::X, 0.7, color);
-        coin(out, at + Vec3::new(-0.6, 0.0, 0.3), 0.6);
+        let at = good.pos + Vec3::new(0.0, 0.41 + 1.457 * tall, -0.7);
+        let size = tall / 1.4;
+        out.push(Instance { form: LUCENT, ..instance(PriceTag, at, Quat::IDENTITY, Vec3::splat(tall), tag.extend(1.0), PLAIN) });
+        text(out, &price.to_string(), at + Vec3::new(0.4, 0.0, 0.05) * size, Vec3::X, 0.7 * size, color);
+        coin(out, at + Vec3::new(-0.6, 0.0, 0.3) * size, 0.6 * size);
     }
     // 가게를 보는 두더지들. 몸은 같고 옷과 짐이 다르다.
     for folk in floor.folks.iter().filter(|f| matches!(f.who, Speaker::Keeper | Speaker::Peddler(_))) {
@@ -1301,7 +1304,9 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
         let yaw = if world.talk.is_some() && !near.is_empty() { near.iter().sum::<Vec3>() } else if mori { Vec3::new(0.35, 0.0, 1.0) } else { shops::DALLAE_FRONT };
         let (turn, tall) = (Quat::from_rotation_y((-yaw.x).atan2(-yaw.z)), 1.3 * (1.0 + (time * 1.3).sin() * 0.006));
         let at = folk.pos + Vec3::Y * 1.22 * tall;
-        prop(out, if mori { Mole } else { Dallae }, at, turn, tall);
+        // 달래의 털과 누더기는 어두워, 구석에서도 먼저 눈에 띄게 밝힌다.
+        let (body, light) = if mori { (Mole, 1.0) } else { (Dallae, 1.7) };
+        out.push(instance(body, at, turn, Vec3::splat(tall), Vec3::splat(light).extend(1.0), PLAIN));
         // 안경이나 두건 속에서 타는 눈
         for side in [-0.165, 0.165] {
             out.push(instance(Ball, at + turn * Vec3::new(side, 0.553, -0.625) * tall, Quat::IDENTITY, Vec3::splat(0.05), hex(if mori { 0xffa040 } else { 0xa8e070 }).extend(1.0), GLOW));
@@ -1320,7 +1325,7 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
         // 가진 동전
         let (mine, turn, size) = if floor.keep == Place::Garden { shops::PURSE } else { (Vec3::new(12.15, 4.9, -6.2), 0.0, 1.2) };
         let turn = Quat::from_rotation_y(turn);
-        prop(out, Banner, mine, turn, size);
+        out.push(instance(Banner, mine, turn, Vec3::splat(size), cloth.extend(1.0), PLAIN));
         let size = size / 1.2;
         coin(out, mine + turn * Vec3::new(-1.3, 0.0, 0.5) * size, 0.8 * size);
         text(out, &world.party.purse.to_string(), mine + turn * Vec3::new(0.5, 0.0, 0.05) * size, turn * Vec3::X, 0.8 * size, WHITE);
