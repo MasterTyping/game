@@ -18,7 +18,7 @@ struct Scene {
     misc: vec4f,
     panes: array<vec4f, 2>,
     lamps: array<vec4f, 20>,
-    // x는 안개가 시작하는 거리.
+    // 안개가 시작하는 거리, 창이 난 벽의 처음과 끝.
     haze: vec4f,
 }
 @group(0) @binding(0) var<uniform> scene: Scene;
@@ -742,6 +742,10 @@ fn far_castle(in: Varying, s: Surface, flat: vec3f, view: vec3f) -> vec3f {
     let haze = 1.0 - exp(-max(far - 25.0, 0.0) / 560.0);
     let mist = sky(normalize(vec3f(view.x, 0.0, view.z)));
     if (color.r > 0.97 && color.b < 0.3) {
+        // 닫힌 방의 밑에서는 창만 번쩍이는 비석처럼 뜬다.
+        if (scene.high.w >= 1.0) {
+            return scene.low.rgb * 0.3;
+        }
         // 창마다 다른 때에 촛불이 일렁인다.
         let beat = 0.90 + 0.10 * sin(scene.eye.w * 1.3 + dot(floor(in.world / 5.0), vec3f(3.1, 5.7, 1.9)));
         return mix(vec3f(1.0, 0.60, 0.22) * beat, mist, haze * 0.35);
@@ -1174,8 +1178,8 @@ fn metal(color: vec3f) -> f32 {
     return smoothstep(0.55, 0.85, 1.0 - color.b / high) * smoothstep(0.36, 0.48, color.g / high) * smoothstep(0.98, 0.85, color.g / high) * smoothstep(0.25, 0.5, high);
 }
 
-// `p`에서 `d`쪽을 보면 달빛이 드는 창이 있는지. 창틀과 살의 그림자까지 진다. 창의 자리는 `hall::mood`가 적는다.
-fn panes(p: vec3f, d: vec3f) -> f32 {
+// `p`에서 `d`쪽을 보면 달빛이 드는 창이 있는지. 창틀과 살의 그림자까지 진다. 창의 자리는 `hall::mood`가 적고, `blur`(m)만큼 흐리게 읽는다.
+fn panes(p: vec3f, d: vec3f, blur: f32) -> f32 {
     let kind = u32(scene.key.w);
     if (kind == 0u) {
         return 1.0;
@@ -1197,12 +1201,17 @@ fn panes(p: vec3f, d: vec3f) -> f32 {
         return 0.0;
     }
     let hit = p + d * t;
-    let x = (fract((select(hit.x, hit.z, east) - a.y) / a.z) - 0.5) * a.z;
+    let along = select(hit.x, hit.z, east);
+    // 벽이 끝난 곳까지 창이 되풀이되면 방 밖의 허공에 빛줄기가 선다.
+    if (along < scene.haze.y || along > scene.haze.z) {
+        return 0.0;
+    }
+    let x = (fract((along - a.y) / a.z) - 0.5) * a.z;
     var y = hit.y;
     if (b.w > 0.0) {
         y -= floor((hit.y - b.x) / b.w) * b.w;
     }
-    let soft = 0.03 + 0.015 * t;
+    let soft = 0.03 + 0.015 * t + blur;
     let wide = a.w * (1.0 - pow(clamp((y - b.y) / (b.z - b.y), 0.0, 1.0), 1.6));
     let bars = smoothstep(0.03, 0.03 + soft, abs(x)) * smoothstep(0.02, 0.02 + soft, abs(fract(y / 1.1) - 0.5) * 1.1);
     return smoothstep(wide + soft, wide - soft, abs(x)) * smoothstep(b.x - soft, b.x + soft, y) * smoothstep(b.z + soft, b.z - soft, y) * bars
@@ -1382,7 +1391,7 @@ fn hero_light(in: Varying, lit: vec3f, normal: vec3f, view: vec3f) -> vec3f {
         // 검은 옷이 어두운 돌벽과 소품에 묻히지 않게 윤곽을 달빛처럼 두른다.
         // 멀리서 옆으로 볼 때는 몸이 작아 윤곽만으로는 모자라므로 더 굵고 밝게 두른다.
         let far = smoothstep(11.0, 18.0, distance(in.world, scene.eye.xyz));
-        color += vec3f(0.55, 0.68, 0.80) * (0.6 * pow(edge, 2.2) + far * (0.75 * pow(edge, 1.3) + 0.05));
+        color = color * (1.0 + 0.35 * far) + vec3f(0.55, 0.68, 0.80) * (0.6 * pow(edge, 2.2) + far * (1.0 * pow(edge, 1.3) + 0.08));
     }
     if (element == FIRE) {
         // 옷 솔기를 따라 달아오른 금이 간다.
@@ -2597,7 +2606,8 @@ fn spirit(in: Varying, base: vec3f, o: Surface, normal: vec3f, view: vec3f, sun:
 // 눈앞을 스치는 벽과 안내판과 소품은 통째로 비운다. 두 사람보다 높은 윗면도 비워야 창틀의 가로대만 허공에 남지 않는다.
 fn opened(in: Varying) -> bool {
     var open = 0.0;
-    let small = in.material == PLAIN || in.material == WOOD || in.material == BRICK && in.half.x == 0.0;
+    // 촛불은 촛대와 함께 비워야 불꽃만 허공에 남지 않는다.
+    let small = in.material == PLAIN || in.material == GLOW || in.material == WOOD || in.material == BRICK && in.half.x == 0.0;
     let board = in.material == PLAIN && in.form == BOARD;
     let whole = in.form == WHOLE;
     let above = in.world.y > max(scene.heroes[0].y, scene.heroes[1].y) + 1.0;
@@ -2635,7 +2645,7 @@ fn opened(in: Varying) -> bool {
 }
 
 fn emptied(in: Varying) -> bool {
-    return in.still == 1u && (in.material <= BRICK && in.material != SKY && in.material != GLOW || in.material <= BUBBLE && in.form == WHOLE) && opened(in);
+    return in.still == 1u && (in.material <= BRICK && in.material != SKY && (in.material != GLOW || in.form == BURNING) || in.material <= BUBBLE && in.form == WHOLE) && opened(in);
 }
 
 // 비워질 수 있는 가까운 것의 깊이만 먼저 깐다. 색은 `fs_solid`가 남은 자리에만 칠한다.
@@ -2792,7 +2802,7 @@ fn paint(in: Varying, at: Slopes) -> vec4f {
     if (direct > 0.0) {
         // 달을 등진 면이 화면의 절반이라, 그림자와 창을 읽지 않고 넘어간다.
         sun = direct * sunlight(in.world, flat);
-        pane = panes(in.world, scene.sun.xyz);
+        pane = panes(in.world, scene.sun.xyz, 0.0);
     }
     // 폭풍 치는 저녁의 푸른 빛과 달빛. 캐릭터와 소품은 어두운 성에서 도드라지게 더 밝게 비춘다.
     let still = ground_like || in.material == GRASS;
@@ -2813,7 +2823,11 @@ fn paint(in: Varying, at: Slopes) -> vec4f {
         beam_color = vec3f(0.40, 0.46, 0.60);
         rim *= 0.25;
     }
-    let mirror = reflect(view, normal);
+    // 물은 돌의 잔결을 덮는다. 잔결을 따라 비추면 이웃한 점마다 창이 켜졌다 꺼져 소금을 뿌린 듯 보인다.
+    // 벽의 젖은 발치에 맺히는 촛불도 같다.
+    let damp = select(0.0, ground.gloss - 0.1, in.material == STONE || in.material == BRICK);
+    let calm = normalize(mix(normal, flat, 0.95 * min(max(wet, damp) * 5.0, 1.0)));
+    let mirror = reflect(view, calm);
     var candle = Candles(vec3f(0.0), vec3f(0.0));
     if (in.material != GLOW && in.material != ENERGY && in.material != FLAME && in.material != BUBBLE) {
         candle = candles(in.world, normal, mirror, ground.gloss);
@@ -2821,8 +2835,8 @@ fn paint(in: Varying, at: Slopes) -> vec4f {
     var color = base * (ambient + beam_color * sun + candle.lit) + rim;
     if (wet > 0.0) {
         // 젖은 돌에는 창과 촛불이 거꾸로 비친다.
-        let edge = 0.04 + 0.96 * pow(1.0 - max(dot(-view, normal), 0.0), 5.0);
-        color += (scene.key.rgb * select(0.0, panes(in.world, mirror), scene.key.w > 0.0) * 0.8 + gloom(mirror)) * edge * wet;
+        let edge = 0.04 + 0.96 * pow(1.0 - max(dot(-view, calm), 0.0), 5.0);
+        color += (scene.key.rgb * select(0.0, panes(in.world, mirror, 0.5), scene.key.w > 0.0) * 0.8 + gloom(mirror)) * edge * wet;
     }
     color += candle.spark * ground.gloss * 0.5;
     if (ground.gloss > 0.0) {
@@ -2937,7 +2951,7 @@ fn shafts(here: vec3f, rows: mat4x4f, jitter: f32) -> vec3f {
     var light = 0.0;
     for (var i = 0; i < 5; i++) {
         let t = (f32(i) + jitter) / 5.0 * far;
-        light += panes(scene.eye.xyz + way * t, scene.sun.xyz) * smoothstep(2.0, 6.0, t);
+        light += panes(scene.eye.xyz + way * t, scene.sun.xyz, 0.0) * smoothstep(2.0, 6.0, t);
     }
     // 넓은 구멍의 빛은 줄기가 되지 않고 화면 전체를 뿌옇게 덮으므로 옅게 한다.
     let wide = select(1.0, min(1.0, 9.0 / scene.panes[0].w), scene.key.w == 2.0);
