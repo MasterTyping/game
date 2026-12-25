@@ -1498,6 +1498,8 @@ pub(crate) fn blocks(out: &mut Vec<Instance>, world: &World) {
                 }
             }
             Look::Crystal => devices::ice(&mut rig, b.half),
+            // 언 회오리도 돌기둥처럼 솟지만 얼음이다.
+            Look::Pillar(_) if world.level.floor.as_ref().and_then(|f| f.spells.ice.as_ref()).is_some_and(|p| (p.foot - b.center).with_y(0.0).length() < 0.01) => devices::ice(&mut rig, b.half),
             Look::Pillar(_) => spells::pillar(&mut rig, world),
             Look::Vine => spells::vine(&mut rig, b.half, world),
             Look::Ice => devices::ice(&mut rig, b.half),

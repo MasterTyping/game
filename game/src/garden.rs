@@ -434,12 +434,14 @@ pub fn omen(out: &mut Vec<Instance>, b: &Boss, at: Vec3) {
 /// 떠도는 회오리. 자라는 동안은 가늘고, 바닥의 테가 맞는 자리다. 앞의 화살표가 갈 쪽이다.
 pub fn twister(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, time: f32) {
     let grown = (h.ticks as f32 / h.wait as f32).min(1.0).min((h.life - h.ticks) as f32 / 20.0);
+    // 물을 머금을수록 푸르게 짙어진다. 다 젖으면 얼릴 수 있다.
+    let wet = 1.0 - h.reach;
     let (wide, tall) = (h.size * 2.74 * grown, TWISTER_HEIGHT * (0.35 + 0.65 * grown));
     fx::floor(out, at + Vec3::Y * 0.05, h.size * 2.4, (hex(DANGER), 1.0), (2, 0.0));
     fx::lane(out, at + h.way.normalize_or(Vec3::X) * h.size * 1.3, h.way, (1.8, 0.65), (hex(DANGER), 0.9), 1.0);
     // 씨앗은 자리에서 나와야 하지만 움직이면 무늬가 튀므로 갈 쪽에서 얻는다.
     let seed = (h.way.x * 40.0 + h.way.z * 90.0) as i32 as u32;
-    fx::bulk(out, (Bulk::Twister, Style::Tint(hex(0xbfeee4))), at + Vec3::Y * (tall / 2.0 + 0.03), Quat::IDENTITY, Vec3::new(wide, tall, wide), 1.0, (seed, 0.0));
+    fx::bulk(out, (Bulk::Twister, Style::Tint(hex(0xbfeee4).lerp(hex(0x2f86ad), wet))), at + Vec3::Y * (tall / 2.0 + 0.03), Quat::IDENTITY, Vec3::new(wide, tall, wide), 1.0, (seed, 0.0));
     let mut rig = Rig::new(out, at, Quat::IDENTITY);
     for n in 0..14 {
         // 밑동을 도는 돌과 흙덩이
