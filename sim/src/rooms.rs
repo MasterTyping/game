@@ -994,7 +994,8 @@ impl<'a> Bot<'a> {
         match self.feet().y {
             9.0.. if set(3) => self.go(56.8, 10.0, 2.8),
             9.0.. if self.casts(Spell::Whirl) && self.whirl(v(54.0, 10.0, 2.0)).is_none() => stands(v(54.0, 10.0, -0.5), v(54.0, 10.0, 2.0), Spell::Whirl),
-            9.0.. if self.casts(Spell::Gust) => stands(v(52.6, 10.0, -2.2), v(53.6, 10.0, -5.3), Spell::Gust),
+            // 회오리가 선 뒤에 분다. 먼저 불면 막 내려선 짝이 날려 떨어진다.
+            9.0.. if self.casts(Spell::Gust) && self.whirl(v(54.0, 10.0, 2.0)).is_some() => stands(v(52.6, 10.0, -2.2), v(53.6, 10.0, -5.3), Spell::Gust),
             9.0.. => self.go(54.0, 10.0, -0.5),
             3.0.. if set(2) => self.walk(round(20.6, 98.0, 4.0)),
             3.0.. if self.casts(Spell::Whirl) => stands(round(18.1, 92.0, 4.0), round(20.6, 92.0, 4.0), Spell::Whirl),
