@@ -104,8 +104,9 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     let [far, deep] = PORCH;
     for side in [-1.0, 1.0] {
         let mut rig = Rig { material: STONE, ..Rig::new(out, center + Vec3::X * side * (RIM + GROOVE / 2.0 + far / 2.0), Quat::IDENTITY) };
-        for n in 0..8 {
-            rig.part(Box, [0.0, -0.3, (n as f32 - 3.5) * deep / 4.0], [far, 0.6, deep / 4.0 - 0.06], if n % 2 == 0 { 0xa6a8ac } else { 0x989a9e });
+        for n in 0..24 {
+            let at = [((n % 4) as f32 - 1.5) * far / 4.0, -0.3, ((n / 4) as f32 - 2.5) * deep / 3.0];
+            rig.part(Box, at, [far / 4.0 - 0.06, 0.6, deep / 3.0 - 0.06], INLAY[(n / 4 + n) % 2]);
         }
         rig.material = STONE;
         rig.part(Box, [0.0, -1.3, 0.0], [far * 0.96, 1.4, deep * 1.94], TRIM);
