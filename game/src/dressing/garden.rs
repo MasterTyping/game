@@ -319,7 +319,8 @@ fn walls(out: &mut Vec<Instance>, spots: &Spots, vast: f32, place: Place) {
             continue;
         }
         match s.roll(5) {
-            r if r < 0.30 && place == Place::Hub => continue,
+            // 벽감이 단의 끝까지 닿으면 디딜 턱으로 보인다.
+            r if place == Place::Hub && (r < 0.30 || s.high < 3.6) => continue,
             // 벽돌 틈에 뿌리내린 고사리
             r if r < 0.30 && spots.doors.iter().all(|d| d.distance(foot) > 5.0) => put(out, FernClump, s, foot + s.out * 0.08 + Vec3::Y * 0.1, s.turn() * Quat::from_rotation_x(0.9), 0.75),
             r if r < 0.44 && s.high > 2.9 => niche(out, s, foot),
