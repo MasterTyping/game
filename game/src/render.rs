@@ -52,6 +52,9 @@ pub const SOFT: u32 = 9;
 pub const UNCAST: u32 = 10;
 /// 시작 화면의 성을 그린 판. `GLOW`와 함께 쓴다.
 pub const PLATE: u32 = 4;
+/// `GLOW`의 `Instance::form`: 스스로 빛나는 인물의 몸, 그리고 구석의 그늘이 얼룩지지 않는 살갗.
+pub const BODY: u32 = 10;
+pub const FACE: u32 = 11;
 pub const CRYSTAL: u32 = 5;
 /// `CRYSTAL`의 `Instance::form`: 대시로 깨는 얼음. 색 자리에 크기의 절반을 담는다.
 pub const FROZEN: u32 = 1;

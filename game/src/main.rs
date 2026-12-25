@@ -800,7 +800,7 @@ impl App {
         instances.extend(actors);
         if self.rescued() {
             // 대화로 규칙이 멈춰도 둘은 움직인다. 웃는 말이 오갈 때와 대화가 끝난 뒤에만 웃으며 손을 흔든다.
-            let glad = self.world.talk.as_ref().is_none_or(|t| t.line().mood == Mood::Happy);
+            let glad = self.world.talk.as_ref().is_none_or(|t| matches!(t.line().mood, Mood::Happy | Mood::Sly | Mood::Eased));
             heart::ending(&mut Stage { out: &mut instances, bones: &mut bones }, &self.troupe, self.started.elapsed().as_secs_f32(), glad);
         }
         let veil = self.veil(between);
@@ -895,7 +895,7 @@ impl App {
         // 확인용. `--size=2100x900`: 그 크기로 찍는다. `--go=Clock`: 20틱에 그 층이나 상점으로 떠난다. 지금 있는 층에 `:3`을 붙이면 3번 방 문으로 들어간다. `--go=Start`: 시작을 누른다.
         let size = option("--size=").map_or(if bench.is_some() { [2560, 1440] } else { [1280, 720] }, |s| { let (x, y) = s.split_once('x').expect("--size에는 가로x세로를 적어 주세요"); [x, y].map(number) });
         let go = option("--go=");
-        let renderer = Renderer::new(None, size[0], size[1], &hud::PICTURES, self.settings.graphics);
+        let renderer = Renderer::new(None, size[0], size[1], &hud::pictures(), self.settings.graphics);
         let mut passed = 0u32;
         let all = ticks.split(',').flat_map(|t| { let (from, to) = t.split_once('-').unwrap_or((t, t)); number(from)..=number(to) });
         for tick in all {
@@ -935,7 +935,7 @@ impl App {
     fn film(&mut self, count: usize) {
         const CELL: [u32; 2] = [640, 360];
         const COLUMNS: u32 = 4;
-        let renderer = Renderer::new(None, 1280, 720, &hud::PICTURES, self.settings.graphics);
+        let renderer = Renderer::new(None, 1280, 720, &hud::pictures(), self.settings.graphics);
         let start = (self.world.place(), self.world.room());
         let (mut shots, mut every): (Vec<(u32, image::RgbaImage)>, u32) = (vec![], 16);
         // 길을 잃은 봇은 5분에서 그친다.
@@ -1088,11 +1088,11 @@ impl ApplicationHandler for App {
 
 fn renderer(window: Arc<Window>, graphics: Graphics) -> Renderer {
     let size = window.inner_size();
-    Renderer::new(Some(window), size.width, size.height, &hud::PICTURES, graphics)
+    Renderer::new(Some(window), size.width, size.height, &hud::pictures(), graphics)
 }
 
 fn icon() -> Option<Icon> {
-    let face = image::load_from_memory(hud::PICTURES[hud::CAT]).ok()?.into_rgba8();
+    let face = image::load_from_memory(hud::pictures()[hud::CAT]).ok()?.into_rgba8();
     let (width, height) = face.dimensions();
     Icon::from_rgba(face.into_raw(), width, height).ok()
 }

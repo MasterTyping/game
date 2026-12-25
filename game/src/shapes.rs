@@ -78,8 +78,9 @@ pub enum Shape {
     /// 보스의 몸. 저마다의 뼈대를 따르고, 눈과 손에 든 것은 게임이 뼈에 붙인다.
     Palang,
     PalangFace,
-    PalangEyes,
-    PalangLids,
+    PalangHair,
+    PalangArms,
+    PalangGold,
     Jekkak,
     JekkakFace,
     JekkakEyes,
@@ -519,11 +520,12 @@ const FITTINGS: [(Shape, &str); 10] = [
     (Shape::Cake, "Cake"),
     (Shape::Boots, "Boots"),
 ];
-const ACTORS: [(Shape, &str, &[u8]); 24] = [
+const ACTORS: [(Shape, &str, &[u8]); 25] = [
     (Shape::Palang, "Palang", PALANG),
     (Shape::PalangFace, "PalangFace", PALANG),
-    (Shape::PalangEyes, "PalangEyes", PALANG),
-    (Shape::PalangLids, "PalangLids", PALANG),
+    (Shape::PalangHair, "PalangHair", PALANG),
+    (Shape::PalangArms, "PalangArms", PALANG),
+    (Shape::PalangGold, "PalangGold", PALANG),
     (Shape::Jekkak, "Jekkak", JEKKAK),
     (Shape::JekkakFace, "JekkakFace", JEKKAK),
     (Shape::JekkakEyes, "JekkakEyes", JEKKAK),
@@ -1009,6 +1011,14 @@ fn decode(bytes: &[u8]) -> RgbaImage {
     picture
 }
 
+/// 뼈를 따르는 비율을 합이 꼭 255인 바이트로 바꾼다. 하나라도 모자라면 정점이 원점 쪽으로 끌려가 표면이 갈라진다.
+fn whole(weights: [f32; 4]) -> [u8; 4] {
+    let mut out = weights.map(|w| (w * 255.0).round() as i32);
+    let most = (0..4).max_by_key(|&i| out[i]).unwrap_or(0);
+    out[most] += 255 - out.iter().sum::<i32>();
+    out.map(|w| w as u8)
+}
+
 /// GLB에서 이름이 맞는 부품을 차례로 읽는다. 재질은 기본 색과 기본 색 텍스처만 쓴다.
 // shortcut: 법선 텍스처와 노드 변환을 읽지 않는다, 그런 모형을 들여올 때 추가한다
 fn load(out: &mut Vec<Vertex>, textures: &mut Vec<RgbaImage>, glb: &[u8], parts: &[(Shape, &str)]) -> Vec<Range<u32>> {
@@ -1039,7 +1049,7 @@ fn load(out: &mut Vec<Vertex>, textures: &mut Vec<RgbaImage>, glb: &[u8], parts:
                 let uvs: Vec<_> = reader.read_tex_coords(0).map(|t| t.into_f32().collect()).unwrap_or_default();
                 let colors: Vec<_> = reader.read_colors(0).map(|c| c.into_rgb_f32().collect()).unwrap_or_default();
                 let joints: Vec<_> = reader.read_joints(0).map(|j| j.into_u16().collect()).unwrap_or_default();
-                let weights: Vec<_> = reader.read_weights(0).map(|w| w.into_u8().collect()).unwrap_or_default();
+                let weights: Vec<_> = reader.read_weights(0).map(|w| w.into_f32().map(whole).collect()).unwrap_or_default();
                 out.extend(reader.read_indices().expect("인덱스가 없습니다").into_u32().map(|i| Vertex {
                     position: positions[i as usize].into(),
                     normal: normals[i as usize].into(),
@@ -1143,8 +1153,8 @@ mod tests {
             // 단위나 축이 틀리면 크기를 벗어난다.
             let reach = if matches!(shape, Shape::HighSeat | Shape::HallWindow | Shape::HallGlass) { 10.0 } else if shape >= Shape::OakTree { 7.0 } else if matches!(shape, Shape::SignBoard | Shape::Banner | Shape::SavePost | Shape::Portal | Shape::Thief | Shape::ThiefRunes) { 3.6 } else if matches!(shape, Shape::Palang | Shape::Jekkak | Shape::GolemHorn) { 3.0 } else { 2.5 };
             assert!(part.iter().all(|v| v.position.abs().max_element() < reach && (v.normal.length() - 1.0).abs() < 1e-2));
-            // 보스와 적은 재질 색만 쓴다. 째깍과 도둑의 옷에는 원단이 있고, 아리 공주의 얼굴은 텍스처에 눈꺼풀과 입속을 색으로 덧댄 것이다.
-            assert!(matches!(shape, Shape::Jekkak | Shape::Thief | Shape::ThiefHood | Shape::Ari | Shape::AriHead) || shape >= Shape::OakTree || part.iter().all(|v| (v.layer > 0) == (shape < Shape::Palang)), "{shape:?} 텍스처");
+            // 보스와 적은 재질 색만 쓴다. 째깍과 도둑의 옷에는 원단이, 팔랑의 옷과 머리카락에는 무늬가 있고, 아리 공주와 팔랑의 얼굴은 텍스처에 눈꺼풀과 입속을 색으로 덧댄 것이다.
+            assert!(matches!(shape, Shape::Jekkak | Shape::Thief | Shape::ThiefHood | Shape::Ari | Shape::AriHead | Shape::Palang | Shape::PalangFace | Shape::PalangHair | Shape::PalangArms) || shape >= Shape::OakTree || part.iter().all(|v| (v.layer > 0) == (shape < Shape::Palang)), "{shape:?} 텍스처");
         }
         for (shape, range) in ALL.iter().zip(ranges) {
             assert!(!range.is_empty() && range.len() % 3 == 0);

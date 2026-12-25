@@ -11,7 +11,7 @@ use glam::{Quat, Vec3};
 use crate::arena::Stage;
 use crate::boss::{Arena, Beat, Boss, HazardKind, Layer, Prop, PropKind, Touch};
 use crate::castle::{DEPTH, Place};
-use crate::story::{Line, Speaker, cry, say, shout, smile};
+use crate::story::{Line, Speaker, blush, cry, ease, say, shout, smile, tease, wonder};
 use crate::{DT, World};
 
 pub use halls::*;
@@ -21,21 +21,21 @@ const CLOCK: Speaker = Speaker::Boss(Place::Clock);
 
 pub(crate) const ENTER: &[Line] = &[
     shout(Speaker::Shadow, "늦었다. 이제야 온 것이냐?"),
-    say(Speaker::One, "기다리고 있었구나."),
+    tease(Speaker::One, "기다리고 있었구나."),
     shout(Speaker::Shadow, "종소리를 세고 있었을 뿐이다. 불은 째깍이 쥐고 있다. 그만 돌아가라."),
     say(Speaker::One, "종이 몇 번 울렸지?"),
-    cry(Speaker::Shadow, "...서른여섯 번. 올 때까지 다 셌어."),
-    say(Speaker::Two, "종만 센 것은 아니었군."),
+    blush(Speaker::Shadow, "...서른여섯 번. 올 때까지 다 셌어."),
+    tease(Speaker::Two, "종만 센 것은 아니었군."),
     say(Speaker::One, "발판은 가까이 올 때까지 기다렸다가 타자. 톱니에는 닿지 말자."),
 ];
 pub(crate) const BOSS: &[Line] = &[
     shout(CLOCK, "손님. 약속보다 삼 초 늦었다."),
-    say(Speaker::One, "약속한 일이 없습니다."),
+    wonder(Speaker::One, "약속한 일이 없습니다."),
     say(CLOCK, "당직표에 적혀 있다. 이 시각, 손님. 적은 이는 불명. 글씨는 곱다."),
     say(Speaker::One, "이 탑에 있는 불을 찾으러 왔습니다. 돌려주십시오."),
     say(CLOCK, "거절한다. 이 태엽 열쇠를 꽂은 뒤로 불은 내 말을 듣는다. 창문을 닫아라. 바람은 질색이다."),
-    say(Speaker::Two, "방금 약점을 보고하셨군요."),
-    cry(CLOCK, "...방금 한 말은 일지에서 빼라."),
+    tease(Speaker::Two, "방금 약점을 보고하셨군요."),
+    blush(CLOCK, "...방금 한 말은 일지에서 빼라."),
     shout(Speaker::One, "바람의 대롱을 쓰자! 등의 태엽이 다 풀려 어지러워할 때를 노리자!"),
 ];
 pub(crate) const WON: &[Line] = &[
@@ -43,14 +43,14 @@ pub(crate) const WON: &[Line] = &[
     say(Speaker::One, "노래가 그친 뒤로 밤이 고요했겠군요."),
     say(CLOCK, "노래가 있던 밤에도 잠깐은 고요했다. 노래는 '누가 이 밤을 지키나' 묻고, 꼭 열두 박 동안 멎었다."),
     say(Speaker::One, "누가 대답했습니까?"),
-    cry(CLOCK, "아무도 없었다. 당직은 나였다. 나라도 대답해야 했다. ...불을 넘긴다. 꺼뜨리지 마라."),
+    ease(CLOCK, "아무도 없었다. 당직은 나였다. 나라도 대답해야 했다. ...불을 넘긴다. 꺼뜨리지 마라."),
     smile(Speaker::One, "이어받겠습니다. 불의 대롱이면 길을 막은 쇠문도 녹일 수 있겠습니다."),
     say(Speaker::Princess, "아리입니다. 저는 성 꼭대기, 가장 큰 유리구슬 안에 있습니다."),
     say(Speaker::One, "다치신 데는 없습니까?"),
-    smile(Speaker::Princess, "다친 데는 없습니다. 새 옷이 잘 어울리십니다."),
-    say(Speaker::One, "거기서 여기가 보이십니까?"),
-    say(Speaker::Princess, "...발소리가 달라졌습니다. 요즘은 그 소리만 세고 있습니다."),
-    say(Speaker::Two, "옷이 어울리는지도 발소리로 아시는군요."),
+    blush(Speaker::Princess, "다친 데는 없습니다. 새 옷이 잘 어울리십니다."),
+    wonder(Speaker::One, "거기서 여기가 보이십니까?"),
+    blush(Speaker::Princess, "...발소리가 달라졌습니다. 요즘은 그 소리만 세고 있습니다."),
+    tease(Speaker::Two, "옷이 어울리는지도 발소리로 아시는군요."),
 ];
 
 /// 째깍의 동작. 그림도 이 번호를 본다.

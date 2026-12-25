@@ -1,42 +1,39 @@
 //! 바람의 정령 팔랑의 동작과 얼굴. 모형과 뼈대는 `assets/palang.py`가 만든다.
 
-use std::f32::consts::PI;
-
-use glam::{Quat, Vec3};
+use glam::{Mat4, Quat, Vec3};
 use sim::boss::Boss;
 use sim::garden::{BLOW, act};
 
+use crate::ari::{BROW, MOUTH, SHUT, mimic};
 use crate::fx::{self, Bulk, Style};
 use crate::garden;
 use crate::models::hex;
 use crate::puppet::{Hands, Look, Moves, Stage, Sway, Track, Track::*, hit, k, pop, sample};
-use crate::render::{CLEAR, EYES, GLOW, PLAIN};
+use crate::render::{BODY, CLEAR, FACE, GLOW, PLAIN};
 use crate::shapes::Shape::*;
 
-/// `Pose::dials`의 뜻: 감은 정도, 눈썹을 세운 정도(음수면 처진다).
-const SHUT: usize = 0;
-const BROW: usize = 1;
-
 pub const SWAYS: &[Sway] = &[
-    Sway { bone: "Tail1", tip: [0.0, -0.4, 0.0], stiff: 130.0, damp: 9.0, most: 26.0 },
-    Sway { bone: "Tail2", tip: [0.0, -0.35, 0.05], stiff: 90.0, damp: 7.0, most: 32.0 },
-    Sway { bone: "Tail3", tip: [0.0, -0.35, 0.1], stiff: 70.0, damp: 6.0, most: 40.0 },
-    Sway { bone: "SkirtR", tip: [0.3, -0.4, 0.0], stiff: 110.0, damp: 9.0, most: 22.0 },
-    Sway { bone: "SkirtB", tip: [0.0, -0.4, 0.3], stiff: 110.0, damp: 9.0, most: 22.0 },
-    Sway { bone: "SkirtL", tip: [-0.3, -0.4, 0.0], stiff: 110.0, damp: 9.0, most: 22.0 },
-    Sway { bone: "SkirtF", tip: [0.0, -0.4, -0.3], stiff: 110.0, damp: 9.0, most: 22.0 },
-    Sway { bone: "Crest", tip: [0.0, 0.5, 0.15], stiff: 160.0, damp: 9.0, most: 24.0 },
-    Sway { bone: "Hair1", tip: [0.0, -0.6, 0.3], stiff: 80.0, damp: 7.0, most: 34.0 },
-    Sway { bone: "Hair2", tip: [0.0, -0.6, 0.12], stiff: 55.0, damp: 6.0, most: 44.0 },
-    Sway { bone: "Hair3", tip: [0.0, -0.6, 0.2], stiff: 42.0, damp: 5.0, most: 52.0 },
-    Sway { bone: "LockR", tip: [0.1, -0.5, 0.0], stiff: 80.0, damp: 7.0, most: 30.0 },
-    Sway { bone: "CurlR", tip: [0.2, -0.4, 0.0], stiff: 55.0, damp: 6.0, most: 44.0 },
-    Sway { bone: "LockL", tip: [-0.1, -0.5, 0.0], stiff: 80.0, damp: 7.0, most: 30.0 },
-    Sway { bone: "CurlL", tip: [-0.2, -0.4, 0.0], stiff: 55.0, damp: 6.0, most: 44.0 },
-    Sway { bone: "SashR", tip: [0.2, -0.45, 0.2], stiff: 60.0, damp: 6.0, most: 50.0 },
-    Sway { bone: "BowR", tip: [0.2, -0.45, 0.2], stiff: 45.0, damp: 5.0, most: 60.0 },
-    Sway { bone: "SashL", tip: [-0.2, -0.45, 0.2], stiff: 60.0, damp: 6.0, most: 50.0 },
-    Sway { bone: "BowL", tip: [-0.2, -0.45, 0.2], stiff: 45.0, damp: 5.0, most: 60.0 },
+    // 회오리의 윗동과 치마가 크게 엇갈리면 회오리가 자락을 뚫고 나온다.
+    Sway { bone: "Tail1", tip: [0.0, -0.65, 0.0], stiff: 130.0, damp: 9.0, most: 7.0 },
+    Sway { bone: "Tail2", tip: [0.0, -0.6, 0.04], stiff: 90.0, damp: 7.0, most: 24.0 },
+    Sway { bone: "Tail3", tip: [0.0, -0.6, 0.1], stiff: 70.0, damp: 6.0, most: 34.0 },
+    Sway { bone: "SkirtR", tip: [0.35, -0.9, 0.0], stiff: 110.0, damp: 9.0, most: 13.0 },
+    Sway { bone: "SkirtB", tip: [0.0, -0.95, 0.35], stiff: 110.0, damp: 9.0, most: 13.0 },
+    Sway { bone: "SkirtL", tip: [-0.35, -0.9, 0.0], stiff: 110.0, damp: 9.0, most: 13.0 },
+    Sway { bone: "SkirtF", tip: [0.0, -0.9, -0.3], stiff: 110.0, damp: 9.0, most: 13.0 },
+    Sway { bone: "Crest", tip: [0.0, 0.35, 0.1], stiff: 160.0, damp: 9.0, most: 12.0 },
+    // 긴 머리카락은 관절마다 조금씩만 휘어야 꺾이지 않는다.
+    Sway { bone: "Hair1", tip: [0.0, -0.5, 0.16], stiff: 110.0, damp: 8.5, most: 18.0 },
+    Sway { bone: "Hair2", tip: [0.0, -0.55, 0.16], stiff: 80.0, damp: 7.5, most: 17.0 },
+    Sway { bone: "Hair3", tip: [0.0, -0.55, 0.2], stiff: 60.0, damp: 6.0, most: 20.0 },
+    Sway { bone: "LockR", tip: [0.05, -0.45, -0.1], stiff: 95.0, damp: 8.0, most: 16.0 },
+    Sway { bone: "CurlR", tip: [0.1, -0.5, 0.0], stiff: 60.0, damp: 6.5, most: 20.0 },
+    Sway { bone: "LockL", tip: [-0.05, -0.45, -0.1], stiff: 95.0, damp: 8.0, most: 16.0 },
+    Sway { bone: "CurlL", tip: [-0.1, -0.5, 0.0], stiff: 60.0, damp: 6.5, most: 20.0 },
+    Sway { bone: "SashR", tip: [0.16, -0.46, 0.2], stiff: 60.0, damp: 6.0, most: 28.0 },
+    Sway { bone: "BowR", tip: [0.2, -0.45, 0.2], stiff: 45.0, damp: 5.0, most: 32.0 },
+    Sway { bone: "SashL", tip: [-0.16, -0.46, 0.2], stiff: 60.0, damp: 6.0, most: 28.0 },
+    Sway { bone: "BowL", tip: [-0.2, -0.45, 0.2], stiff: 45.0, damp: 5.0, most: 32.0 },
 ];
 
 /// 날개를 접은 자세. 망토처럼 등 뒤로 늘어뜨린다. 편 자세는 빚은 그대로다.
@@ -69,6 +66,7 @@ const FAN: &[Track] = &[
     Turn("Hand*", &[k(0.0, 0.0, 0.0, 0.0), k(19.0, 0.0, 40.0, -30.0), hit(30.0, 0.0, -78.0, 0.0), k(34.0, 0.0, -72.0, 0.0), k(40.0, 0.0, 0.0, 0.0)]),
     Shift("Hips", &[k(0.0, 0.0, 0.0, 0.0), k(19.0, 0.0, -0.08, 0.2), hit(30.0, 0.0, 0.0, -0.35), k(40.0, 0.0, 0.0, 0.0)]),
     Dial(BROW, &[k(0.0, 0.0, 0.0, 0.0), k(20.0, 1.0, 0.0, 0.0), k(40.0, 0.2, 0.0, 0.0)]),
+    Dial(MOUTH, &[k(22.0, 0.0, 0.0, 0.0), k(30.0, 0.8, 0.0, 0.0), k(40.0, 0.0, 0.0, 0.0)]),
 ];
 
 /// 한 팔을 머리 위로 휘둘러 씨앗을 뿌린다. 22틱마다 되풀이하며 11틱에 놓는다. 오른손의 동작이다.
@@ -76,6 +74,7 @@ const TOSS: &[Track] = &[
     Turn("Chest", &[k(0.0, 0.0, -20.0, 4.0), hit(11.0, -10.0, 22.0, -8.0), k(22.0, 0.0, -20.0, 4.0)]),
     Turn("Head", &[k(0.0, 12.0, 12.0, 0.0), k(11.0, 26.0, -14.0, 0.0), k(22.0, 12.0, 12.0, 0.0)]),
     Shift("Hips", &[k(0.0, 0.0, -0.1, 0.0), pop(11.0, 0.0, 0.16, 0.0), k(22.0, 0.0, -0.1, 0.0)]),
+    Dial(MOUTH, &[k(2.0, 0.0, 0.0, 0.0), k(11.0, 0.45, 0.0, 0.0), k(20.0, 0.0, 0.0, 0.0)]),
 ];
 const TOSS_ARM: &[Track] = &[
     Turn("ArmR", &[k(0.0, 0.0, -20.0, -46.0), hit(11.0, 0.0, 20.0, 66.0), k(22.0, 0.0, -20.0, -46.0)]),
@@ -95,6 +94,9 @@ const BLOWING: &[Track] = &[
     Turn("Hand*", &[k(-6.0, 0.0, 0.0, 0.0), hit(2.0, 0.0, -48.0, 0.0), k(140.0, 0.0, -48.0, 0.0), k(165.0, 0.0, 0.0, 0.0)]),
     Size("Chest", &[k(-40.0, 1.0, 1.0, 1.0), k(-6.0, 1.16, 1.1, 1.2), hit(2.0, 0.95, 0.98, 0.95), k(140.0, 0.95, 0.98, 0.95), k(165.0, 1.0, 1.0, 1.0)]),
     Dial(BROW, &[k(-40.0, 0.2, 0.0, 0.0), k(-6.0, 1.0, 0.0, 0.0), k(165.0, 0.2, 0.0, 0.0)]),
+    // 숨을 들이켜고, 부는 동안에는 입술을 동그랗게 모은다.
+    Dial(MOUTH, &[k(-34.0, 0.0, 0.0, 0.0), k(-10.0, 0.6, 0.0, 0.0), k(2.0, 0.85, 0.0, 0.0), k(140.0, 0.85, 0.0, 0.0), k(155.0, 0.0, 0.0, 0.0)]),
+    Dial(SHUT, &[k(-30.0, 0.0, 0.0, 0.0), k(-10.0, 0.6, 0.0, 0.0), k(0.0, 0.0, 0.0, 0.0)]),
 ];
 
 /// 뒤로 젖혀 두 팔을 치켜들었다가, 0틱에 창처럼 곧게 몸을 던진다.
@@ -107,6 +109,7 @@ const CHARGE: &[Track] = &[
     Turn("Hand*", &[k(-8.0, 0.0, 0.0, 0.0), hit(4.0, 70.0, 0.0, 0.0)]),
     Size("Hips", &[k(-36.0, 1.0, 1.0, 1.0), k(-8.0, 1.08, 0.9, 1.08), pop(6.0, 0.94, 1.1, 0.94)]),
     Dial(BROW, &[k(-36.0, 0.4, 0.0, 0.0), k(-8.0, 1.0, 0.0, 0.0)]),
+    Dial(MOUTH, &[k(-12.0, 0.1, 0.0, 0.0), k(3.0, 1.0, 0.0, 0.0)]),
 ];
 
 /// 한 팔씩 앞으로 찔러 쏜다. 24틱에 두 번이다. 오른팔은 9틱, 왼팔은 21틱에 뻗는다.
@@ -116,6 +119,7 @@ const JABS: &[Track] = &[
     Turn("ArmR", &[k(0.0, 0.0, -18.0, 16.0), hit(9.0, 0.0, 60.0, 4.0), k(24.0, 0.0, -18.0, 16.0)]),
     Turn("HandR", &[k(0.0, 0.0, 30.0, 0.0), hit(9.0, 0.0, -84.0, 0.0), k(24.0, 0.0, 30.0, 0.0)]),
     Dial(BROW, &[k(0.0, 1.0, 0.0, 0.0)]),
+    Dial(MOUTH, &[k(0.0, 0.1, 0.0, 0.0), k(9.0, 0.6, 0.0, 0.0), k(12.0, 0.1, 0.0, 0.0), k(21.0, 0.6, 0.0, 0.0), k(24.0, 0.1, 0.0, 0.0)]),
 ];
 /// 왼팔. 오른팔보다 12틱 늦게 돌린다.
 const JABS_LEFT: &[Track] = &[
@@ -129,7 +133,8 @@ const FLY: &[Track] = &[
     Turn("Tail1", &[k(0.0, 14.0, 0.0, 0.0)]),
     Turn("Head", &[k(0.0, 46.0, 0.0, 0.0)]),
     Turn("Arm*", &[k(0.0, 0.0, -20.0, -46.0)]),
-    Dial(BROW, &[k(0.0, 0.8, 0.0, 0.0)]),
+    Dial(BROW, &[k(0.0, 0.6, 0.0, 0.0)]),
+    Dial(MOUTH, &[k(0.0, 0.3, 0.0, 0.0)]),
 ];
 
 /// 고개를 떨구고 두 팔을 늘어뜨린 자세.
@@ -143,17 +148,24 @@ const LIMP: &[Track] = &[
     Turn("Fore*", &[k(0.0, 0.0, 10.0, -24.0)]),
     Turn("Tail1", &[k(0.0, 16.0, 0.0, -10.0)]),
     Dial(BROW, &[k(0.0, -1.0, 0.0, 0.0)]),
+    Dial(MOUTH, &[k(0.0, 0.3, 0.0, 0.0)]),
 ];
 
 pub fn pose(b: &Boss, m: &Moves, h: &mut Hands) {
     moves(b, m, h);
-    // 눈꺼풀은 감은 채로 빚었다. 가끔 깜박인다.
-    let blink = 1.0 - (m.clock % 3.4 / 0.09 - 1.0).abs();
-    let shut = blink.max(h.pose.dials[SHUT]).clamp(0.0, 1.0);
-    h.turn("Lid*", 86.0 * (1.0 - shut), 0.0, 0.0);
-    let anger = h.pose.dials[BROW];
-    h.turn("Brow*", 0.0, 0.0, anger * 20.0);
-    h.shift("Brow*", 0.0, anger.max(0.0) * -0.035, 0.0);
+    // 고개를 돌려도 긴 머리는 등과 어깨를 따라 늘어진다.
+    h.loosen("Hair1", 0.8);
+    h.loosen("LockR", 0.8);
+    h.loosen("LockL", 0.8);
+    // 몸을 젖히면 앞머리는 앞으로 뻗지 않고 가슴 위로 내려앉는다.
+    let lean = (h.pitch("Hips") + h.pitch("Chest")).max(0.0);
+    h.turn("Lock*", lean * -0.5, 0.0, 0.0);
+    mimic(m.clock, h);
+}
+
+/// 말하는 입.
+fn chatter(c: f32) -> f32 {
+    (0.3 + (c * 9.0).sin() * 0.25 + (c * 15.0).sin() * 0.15).max(0.0)
 }
 
 fn moves(b: &Boss, m: &Moves, h: &mut Hands) {
@@ -171,7 +183,7 @@ fn moves(b: &Boss, m: &Moves, h: &mut Hands) {
         h.turn("ArmL", 0.0, 0.0, 14.0 + breath * 4.0);
         h.turn("Hips", 0.0, 0.0, (c * 2.0).sin() * 5.0);
         h.turn("Head", 0.0, 0.0, (c * 2.0 - 0.8).sin() * -8.0);
-        h.pose.dials[BROW] = -0.5;
+        h.pose.dials[BROW] = 0.2;
         wings(h, 0.12, flap(c, 2.0, 4.0), 0.0);
         return;
     }
@@ -180,6 +192,7 @@ fn moves(b: &Boss, m: &Moves, h: &mut Hands) {
         h.play(LIMP, 0.0, 0.55);
         h.turn("Head", -4.0 + (c * 2.2).sin() * 8.0, 0.0, (c * 1.1).sin() * 5.0);
         h.rates[0] = 0.8;
+        (h.pose.dials[SHUT], h.pose.dials[BROW], h.pose.dials[MOUTH]) = (0.25, -1.0, if m.talk { chatter(c) } else { 0.0 });
         // 날개로 몸을 감싼다.
         wings(h, 0.1, flap(c, 1.4, 3.0), 26.0);
         return;
@@ -187,7 +200,8 @@ fn moves(b: &Boss, m: &Moves, h: &mut Hands) {
     if b.dazed > 0 {
         h.play(LIMP, 0.0, 1.0);
         let roll = c * 4.0;
-        h.turn("Head", roll.sin() * 12.0, 0.0, roll.cos() * 16.0);
+        // 턱이 깃에 묻히지 않을 만큼만 떨군다.
+        h.turn("Head", 9.0 + roll.sin() * 6.0, 0.0, roll.cos() * 13.0);
         h.turn("Hips", 0.0, 0.0, (c * 3.0).sin() * 7.0);
         h.pose.dials[SHUT] = 0.55;
         wings(h, 0.45, flap(c, 3.0, 5.0), -12.0);
@@ -202,7 +216,8 @@ fn moves(b: &Boss, m: &Moves, h: &mut Hands) {
         h.turn("ForeL", 0.0, 0.0, 40.0);
         h.turn("Chest", 6.0, 10.0, 0.0);
         h.turn("Head", 4.0 + (c * 5.0).sin() * 4.0, -10.0, (c * 1.7).sin() * 7.0);
-        h.pose.dials[BROW] = 0.6;
+        h.pose.dials[BROW] = 0.3;
+        h.pose.dials[MOUTH] = chatter(c);
         wings(h, 0.5, flap(c, 2.2, 5.0), 0.0);
         return;
     }
@@ -215,7 +230,8 @@ fn moves(b: &Boss, m: &Moves, h: &mut Hands) {
     // 맞으면 움찔한다.
     h.turn("Chest", m.flinch * 13.0, 0.0, m.flinch * 5.0);
     h.turn("Head", m.flinch * 10.0, 0.0, 0.0);
-    h.pose.dials[BROW] = if b.rage() { 0.6 } else { -0.2 };
+    h.pose.dials[BROW] = if b.rage() { 0.6 } else { 0.2 };
+    h.pose.dials[MOUTH] = m.flinch * 0.6;
 
     // 펴는 정도, 치는 각도, 앞으로 젖히는 각도
     let (open, beat, ahead) = match b.act {
@@ -239,7 +255,7 @@ fn moves(b: &Boss, m: &Moves, h: &mut Hands) {
             h.rates[0] = 18.0;
             // 두 팔과 함께 날개로 부채질한다.
             let since = if since < 40.0 * b.level as f32 { since % 40.0 } else { 0.0 };
-            let swing = sample(&[k(0.0, 0.0, 0.0, 0.0), k(19.0, -30.0, 24.0, 0.0), hit(30.0, 56.0, -14.0, 0.0), k(34.0, 50.0, -12.0, 0.0), k(40.0, 0.0, 0.0, 0.0)], since);
+            let swing = sample(&[k(0.0, 0.0, 0.0, 0.0), k(19.0, -30.0, 24.0, 0.0), hit(30.0, 36.0, -8.0, 0.0), k(34.0, 32.0, -6.0, 0.0), k(40.0, 0.0, 0.0, 0.0)], since);
             (1.0, [swing.y; 2], swing.x)
         }
         act::SEEDS => {
@@ -284,11 +300,12 @@ fn moves(b: &Boss, m: &Moves, h: &mut Hands) {
             let fast = (t / 40.0).min(1.0);
             h.rates = [22.0, fast * 15.0];
             h.turn("Hips", 0.0, m.spin[1].to_degrees(), 0.0);
-            h.turn("Hips", 9.0 * fast, 0.0, 0.0);
+            h.turn("Hips", 5.0 * fast, 0.0, 0.0);
             h.turn("Arm*", 0.0, 0.0, -30.0 + 48.0 * fast);
-            h.turn("Tail1", 0.0, 0.0, 10.0 * fast);
+            h.turn("Tail2", 0.0, 0.0, 9.0 * fast);
             h.turn("Head", -8.0 * fast, 0.0, (c * 9.0).sin() * 6.0);
             h.pose.dials[BROW] = 1.0;
+            h.pose.dials[MOUTH] = 0.5 * fast;
             (0.85 + 0.15 * fast, flap(c, 9.0, 6.0), -20.0 * fast)
         }
         act::ACE => {
@@ -301,7 +318,8 @@ fn moves(b: &Boss, m: &Moves, h: &mut Hands) {
             h.play(JABS_LEFT, (beat + 12.0) % 24.0, on);
             h.turn("Head", -14.0, 0.0, 0.0);
             h.turn("Arm*", 0.0, 0.0, (1.0 - on) * (c * 6.0).sin() * 12.0);
-            h.turn("Tail1", 18.0 + (c * 5.0).sin() * 8.0, 0.0, 0.0);
+            h.turn("Tail1", 5.0, 0.0, 0.0);
+            h.turn("Tail2", 12.0 + (c * 5.0).sin() * 8.0, 0.0, 0.0);
             h.shift("Hips", 0.0, (c * 5.0).sin() * 0.1, 0.0);
             h.rates[0] = 26.0;
             (1.0, flap(c, 10.0, 22.0), 0.0)
@@ -334,58 +352,25 @@ pub fn draw(s: &mut Stage, b: &Boss, look: &Look, time: f32) {
     let solid = if lit { GLOW } else { PLAIN };
     let c = |color: u32| if lit { 0xffffff } else { color };
     let first = s.out.len();
-    look.body(s, &[PalangEyes], lit, Vec3::ONE);
-    s.out[first].form = EYES;
-    look.body(s, &[Palang], lit, Vec3::ONE);
-    // 머리카락 그늘 속의 얼굴을 조금 밝힌다.
-    look.body(s, &[PalangFace, PalangLids], lit, Vec3::new(1.2, 1.13, 1.1));
-    // 회오리를 감고 도는 바람 고리와 잎, 꽃잎
-    for (bone, y, wide, turn) in [("Tail1", -0.98, 1.25, 1.0), ("Tail1", -1.16, 1.0, -1.4), ("Tail2", -1.36, 0.78, 1.8), ("Tail3", -1.58, 0.52, -2.2)] {
+    look.body(s, &[Palang, PalangHair, PalangArms, PalangFace, PalangGold], lit, Vec3::ONE);
+    // 아리처럼 스스로 빛나야 살빛과 흰 깃이 먹구름 아래에서 잿빛으로 가라앉지 않는다. 금붙이는 빛을 받아 반짝이게 둔다.
+    s.out[first..first + 4].iter_mut().for_each(|part| (part.material, part.form) = (GLOW, if part.shape == PalangFace as u32 { FACE } else { BODY }));
+    // 회오리를 감고 도는 바람 고리와 깃털
+    for (bone, y, wide, turn) in [("Tail2", -0.92, 1.15, 1.0), ("Tail2", -1.14, 0.95, -1.4), ("Tail3", -1.36, 0.75, 1.8), ("Tail3", -1.58, 0.52, -2.2)] {
         look.on(s, bone, |rig| {
             let whole = rig.rot * Quat::from_rotation_z(0.12 * turn);
             let size = Vec3::new(wide * 1.25, 0.55, wide * 1.25);
             fx::bulk(rig.out, (Bulk::Swirl, Style::Tint(hex(c(0xa9f3e6)))), rig.at + rig.rot * Vec3::Y * y, whole, size, 1.0, ((y * -90.0) as u32, 0.0));
             rig.material = solid;
             let around = Quat::from_rotation_y(look.spin[0] * 0.3 + turn * 2.0);
-            let color = if turn > 0.0 { 0x8fdc6a } else { 0xffffff };
-            rig.turned(Petal, around * Vec3::new(wide * 0.62, y + 0.1, 0.0), around * Quat::from_rotation_x(look.spin[0] * 0.5), Vec3::splat(0.34), hex(c(color)));
+            let color = if turn > 0.0 { 0x7fd9cf } else { 0xffffff };
+            rig.turned(Petal, around * Vec3::new(wide * 0.62, y + 0.1, 0.0), around * Quat::from_rotation_x(look.spin[0] * 0.5), Vec3::new(0.12, 0.26, 0.2), hex(c(color)));
         });
     }
-    // 치마와 머리에 꽂은 꽃. 자리와 바깥쪽, 크기, 색이다.
-    for (bone, at, out, size, color) in [
-        ("SkirtF", [0.0, -0.6, -0.68], [0.0, 0.35, -1.0], 0.17, 0xf2604e),
-        ("SkirtF", [0.27, -0.52, -0.58], [0.4, 0.45, -1.0], 0.11, 0xffffff),
-        ("SkirtF", [-0.27, -0.52, -0.58], [-0.4, 0.45, -1.0], 0.11, 0xffffff),
-        ("SkirtR", [0.68, -0.6, -0.05], [1.0, 0.35, -0.1], 0.15, 0xf2604e),
-        ("SkirtL", [-0.68, -0.6, -0.05], [-1.0, 0.35, -0.1], 0.15, 0xf2604e),
-        ("Head", [0.52, 1.52, -0.42], [0.6, 0.5, -0.8], 0.17, 0xffffff),
-        ("Head", [0.70, 1.33, -0.30], [0.9, 0.3, -0.6], 0.12, 0xf2604e),
-    ] {
-        look.on(s, bone, |rig| {
-            rig.material = solid;
-            let face = Quat::from_rotation_arc(Vec3::NEG_Z, Vec3::from(out).normalize());
-            for n in 0..5 {
-                let spin = face * Quat::from_rotation_z(n as f32 * PI * 0.4);
-                rig.turned(Ball, Vec3::from(at) + spin * Vec3::Y * size * 0.62, spin, Vec3::new(0.72, 0.9, 0.4) * size, hex(c(color)));
-            }
-            rig.turned(Ball, Vec3::from(at) + face * Vec3::NEG_Z * size * 0.16, face, Vec3::splat(size * 0.5), hex(c(0xffd257)));
-        });
-    }
-    look.on(s, "Spine", |rig| {
-        // 허리띠에 꽂은 바람개비. 선물 받은 것이고, 마지막 층에서는 아리가 든다.
-        rig.material = solid;
-        let (tuck, at) = (Vec3::new(0.18, -0.36, -0.26), Vec3::new(0.33, -0.12, -0.46));
-        let face = Quat::from_rotation_arc(Vec3::NEG_Z, Vec3::new(0.35, 0.25, -1.0).normalize());
-        let stick = at - tuck;
-        rig.turned(Cylinder, (at + tuck) / 2.0, Quat::from_rotation_arc(Vec3::Y, stick.normalize()), Vec3::new(0.035, stick.length(), 0.035), hex(c(0xfff4da)));
-        rig.turned(Pinwheel, at, face * Quat::from_rotation_z(look.spin[0] * 0.35), Vec3::splat(0.22), hex(c(0xffffff)));
-    });
-    look.on(s, "Head", |rig| {
-        // 머리 위의 빛 고리
-        rig.material = GLOW;
-        let bob = (time * 2.0).sin() * 0.03;
-        rig.turned(Ring, Vec3::new(0.0, 2.16 + bob, 0.16), Quat::from_rotation_x(0.22), Vec3::new(1.15, 0.45, 1.15), hex(c(0x9ffbea)));
-    });
+    // 머리 위에 도는 바람의 고리
+    let halo = look.frame("Head") * Mat4::from_rotation_translation(Quat::from_rotation_x(0.22), Vec3::new(0.0, 2.12 + (time * 2.0).sin() * 0.03, 0.1));
+    let (_, turn, at) = halo.to_scale_rotation_translation();
+    fx::bulk(s.out, (Bulk::Swirl, Style::Tint(hex(c(0x9ffbea)))), at, turn, Vec3::new(1.0, 0.16, 1.0), 1.0, (40, 0.0));
     for part in &mut s.out[first..] {
         if part.material == PLAIN && part.form == 0 {
             part.form = CLEAR;
