@@ -3,7 +3,7 @@
 blender -t 4 --background --factory-startup --python-exit-code 1 --python game/assets/props.py -- \\
     game/assets/props.glb [미리보기.png] [만들 모형 이름 ...]
 
-모양과 물감은 dressing/kit.py의 것이고, 시작 화면의 성처럼 황토빛 돌, 검은 쇠, 묵은 놋쇠, 기름 먹인 참나무로 짓는다.
+모양과 물감은 dressing/kit.py의 것이고, 시작 화면의 성처럼 잿빛 돌, 검은 쇠, 묵은 놋쇠, 기름 먹인 참나무로 짓는다.
 모두 텍스처 한 장을 나눠 쓴다. Runes, Gem, Star는 게임이 문의 색을 입히는 흰 모양이다.
 좌표는 게임과 같다. y가 위이고 앞면이 +z를 본다.
 """
@@ -14,9 +14,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent / "dressing"))
 from kit import *
 
-STONE = paint("stone", 0x5C3420, 0xB27843, 0xE8B676)
-PALE_STONE = paint("stone", 0x68402A, 0xC48E56, 0xF2CB90)
-SOOT = paint("stone", 0x24161A, 0x583A2A, 0x8E6440)
+STONE = paint("stone", 0x2C3036, 0x6E747A, 0xB2B8BC)
+PALE_STONE = paint("stone", 0x363B41, 0x868C90, 0xC6CACC)
+SOOT = paint("stone", 0x131519, 0x30343A, 0x5E636A)
 SLATE = paint("stone", 0x1C3440, 0x42707C, 0x93BEC2)
 IRON = paint("metal", 0x0E0F14, 0x2B2F36, 0x767D86)
 BRASS = paint("metal", 0x4E2C10, 0xB07E30, 0xF4D68C)
