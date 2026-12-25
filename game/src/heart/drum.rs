@@ -6,17 +6,35 @@ use sim::heart::drum::*;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use super::{GOLD, THEME, rose};
-use crate::models::{Rig, hex, prop};
-use crate::render::{GLOW, Instance, PLAIN, STONE, WOOD};
+use crate::models::{Rig, hex, instance, prop};
+use crate::render::{BRICK, GLOW, Instance, PLAIN, STONE};
 use crate::shapes::Shape::*;
 
-/// 면마다 바닥의 두 빛깔과 융단, 가구의 빛깔.
+/// 창살의 틀
+const IRON: u32 = 0x4a4650;
+
+/// 면마다 바닥의 두 빛깔과 융단, 돌관의 빛깔.
 const FACES: [([u32; 2], u32, u32); 4] = [
-    ([0x8a80a4, 0x7b7194], 0x2f6a68, 0x4a3448),
-    ([0x8e9a90, 0x7f8b82], 0x8a6a2c, 0x4a3424),
-    ([0xa09080, 0x8f8071], 0x4a3c78, 0x54382a),
-    ([0x7c8c9c, 0x6d7d8d], 0x5a3a60, 0x3c3446),
+    ([0x8a80a4, 0x7b7194], 0x2f6a68, 0x6a6478),
+    ([0x8e9a90, 0x7f8b82], 0x6a4a3c, 0x6c7068),
+    ([0xa09080, 0x8f8071], 0x4a3c78, 0x746a60),
+    ([0x7c8c9c, 0x6d7d8d], 0x5a3a60, 0x606a78),
 ];
+
+/// 막힌 홍예를 두른 돌관. 부딪히는 상자를 꼭 채우고 뚜껑의 돌띠만 조금 나온다.
+fn tomb(out: &mut Vec<Instance>, foot: Vec3, turn: Quat, size: Vec3, color: u32) {
+    let mut rig = Rig { material: STONE, ..Rig::new(out, foot, turn) };
+    rig.turned(Box, Vec3::Y * size.y / 2.0, Quat::IDENTITY, size - Vec3::new(0.3, 0.02, 0.3), hex(color));
+    rig.part(Box, [0.0, 0.12, 0.0], [size.x, 0.24, size.z], THEME.trim);
+    rig.part(Box, [0.0, size.y - 0.4, 0.0], [size.x, 0.24, size.z], THEME.trim);
+    rig.part(Box, [0.0, size.y - 0.14, 0.0], [size.x + 0.16, 0.28, size.z + 0.16], THEME.trim);
+    rig.material = BRICK;
+    for k in 0..4 {
+        let face = Quat::from_rotation_y(k as f32 * FRAC_PI_2);
+        let (wide, deep) = if k % 2 == 0 { (size.x, size.z) } else { (size.z, size.x) };
+        rig.turned(HallArcade, face * Vec3::new(0.0, 0.24, deep / 2.0 - 0.15), face, Vec3::new((wide - 0.1) / 8.0, (size.y - 0.6) / 4.0, 0.35), hex(super::VEIL));
+    }
+}
 
 /// 돌지 않는 것: 양 끝의 벽과 문틀.
 pub fn decor(out: &mut Vec<Instance>) {
@@ -43,11 +61,17 @@ pub fn decor(out: &mut Vec<Instance>) {
         }
     }
     for side in [-1.0, 1.0] {
-        rig.part(Box, [-0.5, side * HALF, 0.0], [0.8, 0.8, HALF * 2.0 + 0.8], 0x7a6030);
-        rig.part(Box, [-0.5, 0.0, side * HALF], [0.8, HALF * 2.0, 0.8], 0x7a6030);
+        rig.part(Box, [-0.5, side * HALF, 0.0], [0.8, 0.8, HALF * 2.0 + 0.8], IRON);
+        rig.part(Box, [-0.5, 0.0, side * HALF], [0.8, HALF * 2.0, 0.8], IRON);
     }
     // 동쪽 벽의 커다란 둥근 창. 방이 구르는 동안에도 제자리라 얼마나 굴렀는지 보인다.
-    rose(out, AXIS + Vec3::X * (LONG - 0.05), 2.8, Quat::from_rotation_y(-FRAC_PI_2));
+    let (x, turn) = (AXIS.x + LONG - 0.02, Quat::from_rotation_y(-FRAC_PI_2));
+    rose(out, AXIS.with_x(x), 2.8, turn);
+    super::bank(out, x, AXIS.y - 7.5, -FRAC_PI_2, Vec3::new(0.95, 1.6, 1.0), &[-9.8, 9.8]);
+    // 가까이에서는 둥근 창이 화면 위로 벗어나, 발치에도 막힌 홍예를 두른다.
+    for z in [-9.75, -3.25, 3.25, 9.75] {
+        out.push(instance(HallArcade, Vec3::new(x, AXIS.y - HALF, z), turn, Vec3::new(6.5 / 8.0, 1.2, 0.8), hex(super::VEIL).extend(1.0), BRICK));
+    }
 }
 
 pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
@@ -58,48 +82,49 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
         return;
     }
     let rolled = Quat::from_rotation_x(drum.angle());
-    for (face, (floors, rug, wood)) in FACES.into_iter().enumerate() {
+    for (face, (floors, rug, stone)) in FACES.into_iter().enumerate() {
         let mut rig = Rig { material: STONE, ..Rig::new(out, AXIS, rolled * lay(face)) };
         for (n, x) in [LONG / 6.0, LONG / 2.0, LONG * 5.0 / 6.0].into_iter().enumerate() {
             rig.part(Box, [x, -HALF - 0.5, 0.0], [LONG / 3.0, 1.0, HALF * 2.0 + 2.0], floors[n % 2]);
         }
-        rig.material = PLAIN;
-        rig.part(Box, [LONG / 2.0, -HALF + 0.02, 0.0], [LONG * 0.86, 0.05, 3.4], rug);
         for side in [-1.0, 1.0] {
-            rig.part(Box, [LONG / 2.0, -HALF + 0.03, side * 1.6], [LONG * 0.86, 0.06, 0.24], GOLD);
-            // 모서리의 금빛 기둥
-            rig.part(Box, [LONG / 2.0, -HALF + 0.2, side * (HALF - 0.2)], [LONG, 0.4, 0.4], GOLD);
+            // 모서리의 돌 기둥
+            rig.part(Box, [LONG / 2.0, -HALF + 0.2, side * (HALF - 0.2)], [LONG, 0.4, 0.4], THEME.trim);
+        }
+        let turn = rolled * lay(face);
+        let spot = |x: f32, y: f32, z: f32| AXIS + turn * Vec3::new(x, y - HALF, z);
+        // 무늬를 짠 융단
+        for n in 0..5 {
+            out.push(instance(WovenRug, spot(4.2 + n as f32 * 5.4, 0.0, 0.0), turn, Vec3::new(2.5, 0.05, 1.8), (hex(rug) * 2.0).extend(1.0), PLAIN));
         }
         for &(x, z, size) in FURNITURE[face] {
-            let at = |y: f32| Vec3::new(x, y - HALF, z);
-            rig.material = WOOD;
-            rig.turned(Box, at(size.y / 2.0), Quat::IDENTITY, size, hex(wood));
-            rig.material = PLAIN;
-            rig.turned(Box, at(size.y - 0.1), Quat::IDENTITY, size.with_y(0.24) + Vec3::new(0.16, 0.0, 0.16), hex(GOLD));
+            tomb(out, spot(x, 0.0, z), turn, size, stone);
         }
         // 가장자리에 놓인 살림. 부딪치지 않게 모서리에만 둔다.
-        let turn = rolled * lay(face);
         for (n, (x, side)) in [(2.0, -1.0), (15.0, 1.0), (28.0, -1.0), (28.0, 1.0)].into_iter().enumerate() {
             let shape = [Armchair, GildedUrn, Candelabra, Reliquary][(n + face) % 4];
             prop(out, shape, AXIS + turn * Vec3::new(x, -HALF, side * (HALF - 1.4)), turn * Quat::from_rotation_y(if side > 0.0 { PI } else { 0.0 }), 1.3);
         }
     }
-    // 구르는 동안 축을 도는 빛
+    // 구르는 동안에만 축을 도는 빛
     let mut rig = Rig { material: GLOW, ..Rig::new(out, AXIS, Quat::IDENTITY) };
-    let spin = if drum.ticks > 0 { 5.0 } else { 0.6 };
-    for n in 0..16 {
-        let turn = Quat::from_rotation_x(time * spin + n as f32 * TAU / 16.0);
+    for n in 0..if drum.ticks > 0 { 16 } else { 0 } {
+        let turn = Quat::from_rotation_x(time * 5.0 + n as f32 * TAU / 16.0);
         rig.turned(Rock, Vec3::X * (3.0 + n as f32 * 1.6) + turn * Vec3::Y * 3.0, turn, Vec3::splat(0.35), hex([0x7fe9f5, 0xffd66b][n % 2]));
     }
     // 나가는 문 위의 등. 구를 때마다 하나씩 켜지고, 다 켜지면 창살이 내려간다.
     let [door, high] = DOOR;
-    let mut rig = Rig { material: PLAIN, ..Rig::new(out, AXIS.with_y(high + 0.7), Quat::IDENTITY) };
-    rig.part(Box, [-0.5, 0.0, 0.0], [1.0, 1.4, door * 2.0 + 1.0], 0x7a6030);
+    let mut rig = Rig { material: STONE, ..Rig::new(out, AXIS.with_y(high + 0.7), Quat::IDENTITY) };
+    rig.part(Box, [-0.5, 0.0, 0.0], [1.0, 1.4, door * 2.0 + 1.0], THEME.trim);
+    rig.part(Box, [-0.5, 0.6, 0.0], [1.2, 0.24, door * 2.0 + 1.2], THEME.trim);
     for n in 0..TURNS {
         let lit = drum.turned > n;
-        rig.material = if lit { GLOW } else { PLAIN };
         for side in [-1.0, 1.0] {
-            rig.part(Ball, [side * 0.55 - 0.5, 0.0, (n as f32 - (TURNS - 1) as f32 / 2.0) * 2.4], [0.5, 0.95, 0.95], if lit { 0x7fe9f5 } else { 0x4a3550 });
+            // 쇠테에 물린 보석
+            let (at, turn) = (Vec3::new(side * 0.5 - 0.5, 0.0, (n as f32 - (TURNS - 1) as f32 / 2.0) * 2.4), Quat::from_rotation_y(side * FRAC_PI_2));
+            rig.material = PLAIN;
+            rig.turned(GemBezel, at, turn, Vec3::splat(0.36), Vec3::ONE);
+            rig.lucent(GemRound, at, turn, Vec3::new(0.72, 0.72, 0.3), hex(if lit { 0x7fe9f5 } else { 0x2c2434 }));
         }
     }
     // 창살은 마지막에 구를 때 내려간다.
@@ -109,6 +134,6 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
         rig.part(Cylinder, [0.0, 0.0, (n as f32 - 4.0) * 0.75], [0.2, bars.half.y * 2.0, 0.2], GOLD);
     }
     for y in [-0.6, 0.6] {
-        rig.part(Box, [0.0, y * bars.half.y, 0.0], [0.26, 0.24, bars.half.z * 2.0], 0x7a6030);
+        rig.part(Box, [0.0, y * bars.half.y, 0.0], [0.26, 0.24, bars.half.z * 2.0], IRON);
     }
 }

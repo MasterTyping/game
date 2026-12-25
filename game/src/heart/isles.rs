@@ -4,6 +4,7 @@ use glam::{Mat3, Quat, Vec3};
 use sim::World;
 use sim::arena::Piece;
 use sim::boss::Hazard;
+use sim::castle::Place;
 use sim::heart::STOKE;
 use sim::heart::isles::*;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -12,7 +13,7 @@ use super::THEME;
 use crate::dressing::gothic;
 use crate::dressing::heart::put;
 use crate::fx;
-use crate::models::{Rig, WHITE, hex, random};
+use crate::models::{Rig, WHITE, hex, instance, random};
 use crate::render::{BRICK, CLIFF, CRYSTAL, GLOW, Instance, PLAIN, RUNNING, STONE};
 use crate::shapes::Shape::*;
 
@@ -45,11 +46,38 @@ pub fn decor(out: &mut Vec<Instance>) {
     rig.part(Box, [0.0, -1.5, 0.0], [half.x * 1.9, 0.8, half.z * 1.9], THEME.wall.1);
     root(&mut rig, Vec3::new(half.x, 0.0, half.z), 12.0, [0x8a849c, 0x6a6478]);
     edge(&mut rig, half);
+    rotunda(out);
     // 네 모퉁이를 밝히는 촛대. 발 디딜 자리는 비운다.
     for (x, z) in [(-4.3, -4.8), (-4.3, 4.8), (4.3, -4.8), (4.3, 4.8)] {
         let at = CENTER + SHORE[0] + Vec3::new(x, 0.0, z);
         put(out, Candelabra, at, Quat::IDENTITY, 1.0);
         put(out, GildedUrn, at - Vec3::Z * z.signum() * 1.5, Quat::IDENTITY, 0.8);
+    }
+}
+
+/// 무대를 두른 벽(`hall::heart`)의 모퉁이마다 선 기둥과 촛대, 어둠 속에서 솟은 부러진 기둥들.
+fn rotunda(out: &mut Vec<Instance>) {
+    let style = gothic::style(Place::Heart);
+    let far = 66.0 / (PI / 16.0).cos();
+    for n in 0..16 {
+        let turn = Quat::from_rotation_y((n as f32 + 0.5) * TAU / 16.0);
+        let mut rig = Rig { material: BRICK, ..Rig::new(out, CENTER - turn * Vec3::Z * far, turn) };
+        for k in 0..5 {
+            rig.part(HallShaft, [0.0, -33.0 + k as f32 * 9.0, 0.0], [3.0, 3.0, 2.6], style.stone);
+        }
+        rig.part(HallCapital, [0.0, 12.0, 0.0], [3.0, 2.4, 2.6], style.stone);
+        // 싸움의 배경에 드는 높이다. 무대에서 멀어 붉은 예고를 물들이지 않는다.
+        rig.part(HallCorbel, [0.0, 2.0, 1.0], [2.0, 2.0, 3.0], style.stone);
+        gothic::flames(rig.out, CandelabrumFlames, rig.at + turn * Vec3::new(0.0, 2.0, 1.9), turn, Vec3::splat(2.4), hex(style.lamp));
+        rig.material = PLAIN;
+        rig.part(IronCandelabrum, [0.0, 2.0, 1.9], [2.4; 3], WHITE);
+    }
+    // 디딜 곳으로 보이지 않게 떨어지면 건져 올리는 높이보다 한참 밑에서 끝난다.
+    for n in 0..10 {
+        let r = |k: u32| random(n * 5 + k + 2100);
+        let spot = Quat::from_rotation_y(n as f32 * 2.4) * Vec3::X * (14.0 + 4.4 * n as f32);
+        let size = Vec3::new(6.4, 5.0, 6.4) * (0.8 + r(0) * 0.4);
+        out.push(instance(CrackedPillar, CENTER + spot - Vec3::Y * (25.0 + r(1) * 5.0), Quat::from_rotation_y(r(2) * TAU) * Quat::from_rotation_x(r(3) * 0.2 - 0.1), size, (hex(style.stone) * 0.5).extend(1.0), PLAIN));
     }
 }
 

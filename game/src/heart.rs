@@ -186,6 +186,14 @@ fn rose(out: &mut Vec<Instance>, at: Vec3, size: f32, turn: Quat) {
     out.push(instance(RoseGlass, at, turn, scale, hex(0xc4b4ff).extend(1.0), GLOW));
 }
 
+/// 벽에 달빛이 드는 키 큰 창을 줄지어 낸다. `x`는 벽의 자리다.
+fn bank(out: &mut Vec<Instance>, x: f32, foot: f32, turn: f32, size: Vec3, spots: &[f32]) {
+    let style = gothic::style(Place::Heart);
+    for &z in spots {
+        crate::hall::window(out, Vec3::new(x, foot, z), Quat::from_rotation_y(turn), size, hex(style.stone), hex(style.panes[0]));
+    }
+}
+
 /// 끝벽이 방의 옆벽보다 좁은 자리를 막는 판: x, z의 범위, 높이의 범위, 보는 쪽. 껍데기는 끝벽 위로만 판을 세워 그 옆 아래가 빈다.
 const PATCHES: [(f32, [f32; 2], [f32; 2], f32); 3] = [
     (COURT + 112.02, [-16.05, -8.0], [-27.0, 10.0], -FRAC_PI_2),
@@ -226,6 +234,10 @@ fn court(out: &mut Vec<Instance>) {
 
 /// 종 곁의 촛대. 어두운 팔의 끝이 멀리서도 보인다.
 fn hall(out: &mut Vec<Instance>) {
+    // 동서의 벽은 장미창뿐이라, 벼랑 너머로 보이는 북쪽 절반에 단보다 낮은 데서 솟는 창을 낸다.
+    for (x, turn) in [(-1.03, FRAC_PI_2), (125.03, -FRAC_PI_2)] {
+        bank(out, HALL + x, -3.0, turn, Vec3::new(1.4, 2.0, 1.5), &[-18.0, -30.0, -42.0, -54.0]);
+    }
     for [x, y, z] in [[4.0, 0.0, 3.8], [120.0, 0.0, -3.8], [59.0, 7.5, -60.8], [51.0, 0.0, 9.0], [73.0, 0.0, 9.0]] {
         candle(out, Vec3::new(HALL + x, y, z));
     }
@@ -332,6 +344,10 @@ fn memory(out: &mut Vec<Instance>) {
 /// 달리는 길. 갈림이 바뀌는 자리마다 석상 한 쌍이 길을 내려다본다. 옆에서 보는 탑의 앞은 비운다.
 fn way(out: &mut Vec<Instance>) {
     rail(out, [WAY, WAY + 430.0], 8.5);
+    // 문의 양옆의 키 큰 창과 돌띠가 낮은 끝벽을 위의 장미창과 한 벽으로 묶는다.
+    let (x, turn) = (WAY + 429.95, Quat::from_rotation_y(-FRAC_PI_2));
+    bank(out, x, 2.4, -FRAC_PI_2, Vec3::new(1.0, 0.8, 1.0), &[-4.8, 4.8]);
+    gothic::band(out, Vec3::new(x, 10.6, -8.0), Vec3::new(x, 10.6, 8.0), turn, VEIL);
     for x in [107.0, 305.0, 415.0] {
         for side in [-1.0f32, 1.0] {
             statue(out, Vec3::new(WAY + x, 0.0, side * 7.4), if side < 0.0 { 0.0 } else { PI });
