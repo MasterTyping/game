@@ -204,6 +204,10 @@ impl World {
 
     /// `group`이 여는 것이 누군가에게서 멀면 비출 차례에 넣는다.
     pub(crate) fn show_off(&mut self, group: usize) {
+        let beat = self.level.floor.as_ref().and_then(|f| f.beats.iter().find(|b| b.0 == group)).copied();
+        if let Some((_, view, ticks)) = beat.filter(|_| !self.cinema.shown.contains(&group)) && self.moment(view, ticks) {
+            return self.cinema.shown.push(group);
+        }
         let parts = self.parts(group);
         // 바퀴에 탄 사람은 빗장을 이미 마주 보고 있다.
         let riding = self.level.floor.as_ref().and_then(|f| f.wheel.as_ref()).is_some_and(|w| w.aboard.contains(&true));

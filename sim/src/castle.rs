@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::arena::Stage;
 use crate::boss::{Boss, Hazard, Prop};
-use crate::camera::{View, Zone};
+use crate::camera::{Act, View, Zone};
 use crate::chat::Folk;
 use crate::garden::wheel::Wheel;
 use crate::level::{Block, Course, Gate, Level, Look, Switch, SwitchKind};
@@ -147,6 +147,8 @@ pub struct Floor {
     pub(crate) stacked: Vec<usize>,
     /// 처음 들어설 때 잠깐 보여 주는 방의 번호와 그 화면.
     pub(crate) reveals: Vec<(usize, View)>,
+    /// 열릴 때 놀이를 멈추지 않고 비추는 장치의 묶음 번호와, 그 화면과 틱.
+    pub(crate) beats: Vec<(usize, View, u32)>,
     /// 저장하는 이정표. 불이 들어온 곳에서 다시 시작한다.
     pub camps: Vec<Vec3>,
     /// 마지막으로 불을 켠 이정표의 번호.
@@ -536,7 +538,24 @@ impl Level {
     }
 
     pub(crate) fn zone(&mut self, low: Vec3, high: Vec3, view: View) {
-        self.floor_mut().zones.push(Zone { low, high, view });
+        self.floor_mut().zones.push(Zone { low, high, view, act: Act::Near });
+    }
+
+    /// 적은 화면을 그대로 쓰는 구역. 먼저 적은 구역이 이기므로 방을 덮는 구역보다 앞에 적는다.
+    pub fn shot(&mut self, low: Vec3, high: Vec3, view: View) {
+        assert!(view.steady(), "눈이 미끄러지는 동안 화면이 스틱의 방향에서 35도 넘게 돈다: {view:?}");
+        self.floor_mut().zones.push(Zone { low, high, view, act: Act::Keep });
+    }
+
+    /// 둘이 다 이 안에 있는 동안 한 화면을 함께 보는 구역. 6m 벗어나면 나눈다. 혼자면 `shot`과 같다. 보스방에는 두지 않는다.
+    pub fn both(&mut self, low: Vec3, high: Vec3, view: View) {
+        assert!(matches!(view, View::Chase { .. } | View::Fixed(_)), "둘을 함께 담을 수 없는 화면이다: {view:?}");
+        self.floor_mut().zones.push(Zone { low, high, view, act: Act::Both });
+    }
+
+    /// `group`의 문이나 다리가 열릴 때 놀이를 멈추는 대신 `ticks`(60~90)동안 이 화면을 비춘다. 눈을 떼면 위험한 때에는 멈추는 연출로 돌아간다.
+    pub fn beat(&mut self, group: usize, ticks: u32, view: View) {
+        self.floor_mut().beats.push((group, view, ticks));
     }
 
     /// `inside`를 품은 벽을 `top`까지만 보이는 울타리로 바꾼다. 카메라가 그 너머에 서는 벽에 쓴다. 자리는 그대로라 저장한 층도 이어진다.
@@ -640,6 +659,7 @@ impl Level {
             shared: vec![],
             stacked: vec![],
             reveals: vec![],
+            beats: vec![],
             camps: vec![],
             camp: None,
             last: None,

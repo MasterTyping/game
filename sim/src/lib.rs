@@ -683,7 +683,7 @@ pub struct World {
     pub players: [Option<Player>; 2],
     pub cameras: [Camera; 2],
     pub prev_cameras: [Camera; 2],
-    /// 두 사람이 한 화면을 보는 방인지. 거리가 아니라 방이 정한다.
+    /// 두 사람이 한 화면을 보는지. 거리가 아니라 방과 구역이 정한다.
     pub one_screen: bool,
     /// 켜면 옆에서 보는 곳을 빼고 늘 뒤에서 따라간다.
     pub calm: bool,
@@ -695,8 +695,8 @@ pub struct World {
     cinema: cinema::Cinema,
     /// 그림이 세운, 눈앞을 가리는 것. 규칙에는 닿지 않고 연출의 눈만 비켜 간다.
     pub clutter: Vec<level::Block>,
-    /// 처음 들어선 방을 보여 주는 화면과 지난 틱.
-    reveal: Option<(View, u32)>,
+    /// 놀이 위에 잠깐 덮어 비추는 화면과 지난 틱과, 움직일 때와 가만히 있을 때 그치는 틱.
+    reveal: Option<(View, u32, [u32; 2])>,
     /// 지난 틱에 열려 있던 방 문. 막 불러온 층의 문을 새로 열린 것으로 보지 않게 한다.
     ways: Vec<bool>,
     pub shots: Vec<Shot>,

@@ -181,10 +181,10 @@ fn bulk(i: &Instance) -> Option<Bounds> {
 /// `at`에 선 사람의 화면이 향하는 쪽과, 눈이 뒤로 물러난 거리, 발에서 올라간 높이.
 fn lens(view: Option<View>, at: Vec3) -> (Vec3, f32, f32) {
     let Some(view) = view else { return (Vec3::NEG_Z, 10.0, 6.9) };
-    let (back, up) = match (view, view.shot()) {
-        (View::Fixed(pose), _) => ((pose.target - pose.eye).with_y(0.0).length(), 5.0),
+    let (back, up) = match (view.middle(), view.shot()) {
+        (Some(pose), _) => ((pose.target - pose.eye).with_y(0.0).length(), 5.0),
         (_, Some(shot)) => (shot.back, shot.up),
-        _ => unreachable!("고정 화면만 거리가 없다"),
+        _ => unreachable!("몸을 따라다니지 않는 화면만 거리가 없다"),
     };
     (view.dir(at), back, up + 0.9)
 }
@@ -243,7 +243,7 @@ fn shown(level: &Level, floor: &Floor) -> Vec<Shown> {
         // 바로 앞의 바닥에 선 사람이 본다.
         let foot = at.with_y(body.low.y + 0.1) - dir * 2.0;
         let ground = stands.iter().filter(|b| b.over(&Bounds { low: foot, high: foot }) && b.high.y <= foot.y).map(|b| b.high.y).fold(foot.y - 8.0, f32::max);
-        let eye = if let Some(View::Fixed(pose)) = view { pose.eye.y } else { ground + up };
+        let eye = if let Some(pose) = view.and_then(View::middle) { pose.eye.y } else { ground + up };
         Shown { body, toward: -dir, back, eye, clear: clear.unwrap_or([2.5, back]) }
     })
     .collect()

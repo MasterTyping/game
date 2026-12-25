@@ -342,7 +342,6 @@ fn under(out: &mut Vec<Instance>, blocks: &[&Block], b: &Block, hub: bool) {
 mod tests {
     use super::*;
     use crate::hall;
-    use sim::camera::View;
 
     /// 바닥이 끊긴 자리에 선 것도 밑이 허공으로 드러나지 않는다.
     #[test]
@@ -412,10 +411,10 @@ mod tests {
                         let at = b.center + Vec3::new(x * half.x, b.half.y + 0.9, z * half.z);
                         let inside = |z: &&sim::camera::Zone| at.cmpge(z.low).all() && at.cmple(z.high).all();
                         let Some(view) = floor.zones.iter().find(inside).map(|z| z.view) else { continue };
-                        let eye = match (view, view.shot()) {
-                            (View::Fixed(pose), _) => pose.eye,
+                        let eye = match (view.middle(), view.shot()) {
+                            (Some(pose), _) => pose.eye,
                             (_, Some(shot)) => at - view.dir(at) * shot.back + Vec3::Y * shot.up,
-                            _ => unreachable!("고정 화면만 거리가 없다"),
+                            _ => unreachable!("몸을 따라다니지 않는 화면만 거리가 없다"),
                         };
                         seen += 1;
                         let bad = (0..100).map(|k| at.lerp(eye, k as f32 / 100.0)).find(|&p| hit(p));

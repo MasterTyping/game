@@ -762,7 +762,9 @@ impl App {
         if cut || self.split.open == 0.0 {
             self.split.stacked = self.world.stacked();
         }
-        let rate = if cut { 1.0 } else { DT / 0.5 };
+        // 흔들림이 적은 설정에서는 놀이 중에 화면이 합쳐지고 나뉘는 것도 자른다.
+        let snap = cut || self.settings.calm && self.stage == 0.0 && self.world.players.iter().all(Option::is_some);
+        let rate = if snap { 1.0 } else { DT / 0.5 };
         let go = |now: f32, on: bool| now + (f32::from(on) - now).clamp(-rate, rate);
         self.split.open = go(self.split.open, two);
         let step = |now: f32, on: bool, ticks: u32| if cut { f32::from(on) } else { now + (f32::from(on) - now).clamp(-1.0 / ticks as f32, 1.0 / ticks as f32) };
