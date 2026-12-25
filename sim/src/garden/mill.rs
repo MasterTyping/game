@@ -475,6 +475,34 @@ mod tests {
         }
     }
 
+    /// 바람개비를 먼저 켜 두고 돌풍으로 공을 튕겨, 접시를 스치게 해도 1P 혼자서는 뚜껑을 열지 못한다.
+    #[test]
+    fn a_rolling_ball_never_opens_the_stone() {
+        let mut crossed = 0;
+        for (boots, spot) in [false, true].into_iter().flat_map(|b| (0..8).map(move |n| (b, 24.4 + n as f32 * 0.5))) {
+            let mut w = world(&[(0, 20.0, 0.0), (1, 9.0, 0.0)], &[]);
+            if boots {
+                w.party.wares.push(crate::rpg::Ware::Boots);
+            }
+            for t in 0..1800 {
+                let input = {
+                    let bot = Bot::new(&w, 0, w.players[0].as_ref().unwrap());
+                    match bot.ball([29.0, 36.0]) {
+                        None => bot.wrap(Vec3::new(25.6, 0.0, 0.0), [29.0, 36.0]),
+                        Some(_) if !lit(&bot, STONE, SwitchKind::Vane) => cast(&bot, 17.0, 1.0, Spell::Gust),
+                        // 장화를 신으면 뛰어오르며 분다.
+                        Some(_) => Input { jump: boots && t % 60 < 20, ..cast(&bot, spot, 1.0, Spell::Gust) },
+                    }
+                };
+                w.step([input, Input::default()]);
+                let vane = w.level.switches.iter().any(|s| s.group == STONE && s.kind == SwitchKind::Vane && s.on_until >= w.tick);
+                crossed += usize::from(vane && w.level.enemies.iter().any(|e| e.ball.as_ref().is_some_and(|b| b.grounded && b.roll.is_some()) && (e.pos.x - TRAY).abs() < 1.0));
+                assert!(!opened(&w, STONE), "장화 {boots} {spot} {t}: 1P 혼자 열었다");
+            }
+        }
+        assert!(crossed > 0, "공이 접시를 지나간 적이 없다");
+    }
+
     #[test]
     fn the_kettle_needs_water_and_fire() {
         needs_both([19.0, 11.0], &[STONE], STEAM, [Spell::Jet, Spell::Ember]);
