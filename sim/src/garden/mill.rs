@@ -59,8 +59,7 @@ pub(super) fn build(l: &mut Level, at: f32) {
 
     // 1 맷돌: 우리 속의 공을 회오리로 접시에 끌어다 놓고 바람개비를 돌리면 머리 위의 뚜껑이 빠진다.
     // 천장이 낮아 접시에 돌기둥은 솟지 못하고, 돌풍은 공을 더 멀리 민다.
-    let roof = l.wall(v(28.8, 3.2, north), v(36.0, 3.8, south), Look::Gate(KEY));
-    slide(l, KEY, roof, Vec3::NEG_Z * 14.0, true);
+    wall(l, [28.8, 36.0], [3.2, 3.8]);
     let cage = l.wall(v(28.8, 0.0, north), v(29.0, 3.2, south), Look::Barrier);
     slide(l, KEY, cage, Vec3::NEG_Y * 3.3, true);
     l.add_nest(EnemyKind::Chaser, v(35.2, 0.6, 0.0), Vec3::X);
