@@ -18,6 +18,8 @@ struct Scene {
     misc: vec4f,
     panes: array<vec4f, 2>,
     lamps: array<vec4f, 32>,
+    // x는 안개가 시작하는 거리.
+    haze: vec4f,
 }
 @group(0) @binding(0) var<uniform> scene: Scene;
 @group(0) @binding(1) var shadow_map: texture_depth_2d;
@@ -796,7 +798,8 @@ fn strike(dir: vec3f) -> vec2f {
 fn outside(dir: vec3f) -> vec3f {
     let closed = shut(dir);
     if (closed >= 1.0) {
-        return gloom(dir);
+        // 껍데기를 비껴 본 바깥은 방 안의 안개보다 어둡다.
+        return gloom(dir) * 0.4;
     }
     if (dir.y < 0.0) {
         return sea(dir);
@@ -2870,7 +2873,7 @@ fn paint(in: Varying, at: Slopes) -> vec4f {
     // 스스로 빛나는 것은 바래지 않는다. 심장의 보랏빛 하늘이 회색으로 뜨지 않게 한다.
     if (scene.high.w > 0.0) {
         // 사람과 눈 사이는 맑고, 그 너머의 기둥은 한 칸씩 안개에 잠긴다.
-        let mist = (1.0 - exp(-scene.mist.w * max(far - 12.0, 0.0))) * 0.85;
+        let mist = (1.0 - exp(-scene.mist.w * max(far - scene.haze.x, 0.0))) * 0.85;
         color = mix(color, gloom(view), mist * select(1.0, 0.35, in.material == GLOW));
     } else {
         let fog = select(smoothstep(70.0, 320.0, far) * 0.9, 0.0, in.material == GLOW);
@@ -2916,7 +2919,9 @@ fn shafts(here: vec3f, rows: mat4x4f, jitter: f32) -> vec3f {
         let t = (f32(i) + jitter) / 8.0 * far;
         light += panes(scene.eye.xyz + way * t, scene.sun.xyz) * smoothstep(2.0, 6.0, t);
     }
-    return scene.key.rgb * min(light / 8.0 * far * 0.006, 0.35);
+    // 넓은 구멍의 빛은 줄기가 되지 않고 화면 전체를 뿌옇게 덮으므로 옅게 한다.
+    let wide = select(1.0, min(1.0, 9.0 / scene.panes[0].w), scene.key.w == 2.0);
+    return scene.key.rgb * min(light / 8.0 * far * 0.006 * wide * wide, 0.35);
 }
 
 @fragment

@@ -172,6 +172,8 @@ struct Scene {
     panes: [Vec4; 2],
     /// 자리와 닿는 거리, 빛깔과 흔들리는 때.
     lamps: [[Vec4; 2]; LAMPS],
+    /// x는 안개가 시작하는 거리다.
+    haze: Vec4,
 }
 
 /// 왼쪽 위와 크기(픽셀).
@@ -618,6 +620,8 @@ impl Renderer {
                 misc: Vec4::new(mood.pit, mood.wet, lamps.len().min(LAMPS) as f32, mood.flicker),
                 panes: mood.window,
                 lamps: nearest(lamps, pose.target),
+                // 멀리서 옆으로 보는 화면에서도 눈과 사람 사이에는 안개가 없다.
+                haze: Vec4::X * (pose.eye.distance(pose.target) + 6.0).max(12.0),
             };
             self.queue.write_buffer(buffer, 0, bytemuck::bytes_of(&scene));
         }
