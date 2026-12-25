@@ -43,8 +43,8 @@ def sheet(name, bone, reach, across, top, tall, front, colors):
 LIDS = 0xF0B2A6, 0xF3BAAD, 0xF5C0B3, 0xF6C4B7, 0xF6C4B7, 0xF3BAAD, 0x2A1620, 0x1A0E16
 
 
-def visage(face, rig, lids=LIDS):
-    """얼굴에 표정의 뼈를 심고 눈꺼풀과 입속을 만든다."""
+def visage(face, rig, lids=LIDS, sweep=(1,)):
+    """얼굴에 표정의 뼈를 심고 눈꺼풀과 입속을 만든다. sweep은 눈꺼풀이 살갗에 묻히지 않게 살필, 내려오는 길의 자리(0~1)다."""
     n = len(face.data.vertices)
     p = np.empty(n * 3)
     face.data.vertices.foreach_get("co", p)
@@ -88,7 +88,7 @@ def visage(face, rig, lids=LIDS):
     parts = [face]
     lid = [rgb(c) for c in lids]
     for s, end in ((1, "R"), (-1, "L")):
-        parts.append(sheet("Lid" + end, "Lid" + end, BLINK, s * EYE[0] + u * 0.056, EYE[1] + 0.036 * round_, 0.078 * round_, lambda x, top, low: depth(x, top - low) - 0.005, lid))
+        parts.append(sheet("Lid" + end, "Lid" + end, BLINK, s * EYE[0] + u * 0.056, EYE[1] + 0.036 * round_, 0.078 * round_, lambda x, top, low: min(depth(x, top - low * q) for q in sweep) - 0.005, lid))
     mouth = [rgb(c) for c in (0x7A2430, 0xFFF6F0, 0xFFF6F0, 0x5A1420, 0x64161F, 0x8A2A34, 0xD8626A, 0xE0707A)]
     parts.append(sheet("Gape", "Lip", GAPE, u * 0.042, lip(u * 0.042), GAPE * round_, lambda x, top, low: depth(x, top) - 0.003, mouth))
     return parts
@@ -159,6 +159,18 @@ def dye(o, tint):
         where[spot] = np.where(closer[..., None], k @ p[list(t.vertices)], where[spot])
     used = near < 9
     sheet[used, :3] = np.clip(tint(where[used], sheet[used, :3]), 0, 1)
+    # 줄여 볼 때 빈 자리의 검은빛이 이음매로 배어 나오지 않게, 빈칸을 가장 가까운 색으로 채운다.
+    sure = near < 1
+    row, column = np.where(sure, np.arange(side)[:, None], -9 * side), np.where(sure, np.arange(side)[None], -9 * side)
+    down, across = np.mgrid[:side, :side]
+    step = side // 2
+    while step:
+        for a, b in ((0, step), (0, -step), (step, 0), (-step, 0), (step, step), (step, -step), (-step, step), (-step, -step)):
+            r, c = np.roll(row, (a, b), (0, 1)), np.roll(column, (a, b), (0, 1))
+            closer = np.hypot(r - down, c - across) < np.hypot(row - down, column - across)
+            row, column = np.where(closer, r, row), np.where(closer, c, column)
+        step //= 2
+    sheet = sheet[row, column]
     image.pixels.foreach_set(sheet.ravel())
     image.update()
     image.pack()

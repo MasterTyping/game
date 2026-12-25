@@ -13,26 +13,27 @@ use crate::render::{CLEAR, GLOW, PLAIN};
 use crate::shapes::Shape::*;
 
 pub const SWAYS: &[Sway] = &[
-    Sway { bone: "Tail1", tip: [0.0, -0.65, 0.0], stiff: 130.0, damp: 9.0, most: 20.0 },
-    Sway { bone: "Tail2", tip: [0.0, -0.6, 0.04], stiff: 90.0, damp: 7.0, most: 26.0 },
+    // 회오리의 윗동과 치마가 크게 엇갈리면 회오리가 자락을 뚫고 나온다.
+    Sway { bone: "Tail1", tip: [0.0, -0.65, 0.0], stiff: 130.0, damp: 9.0, most: 7.0 },
+    Sway { bone: "Tail2", tip: [0.0, -0.6, 0.04], stiff: 90.0, damp: 7.0, most: 24.0 },
     Sway { bone: "Tail3", tip: [0.0, -0.6, 0.1], stiff: 70.0, damp: 6.0, most: 34.0 },
-    Sway { bone: "SkirtR", tip: [0.35, -0.9, 0.0], stiff: 110.0, damp: 9.0, most: 20.0 },
-    Sway { bone: "SkirtB", tip: [0.0, -0.95, 0.35], stiff: 110.0, damp: 9.0, most: 20.0 },
-    Sway { bone: "SkirtL", tip: [-0.35, -0.9, 0.0], stiff: 110.0, damp: 9.0, most: 20.0 },
-    Sway { bone: "SkirtF", tip: [0.0, -0.9, -0.3], stiff: 110.0, damp: 9.0, most: 20.0 },
+    Sway { bone: "SkirtR", tip: [0.35, -0.9, 0.0], stiff: 110.0, damp: 9.0, most: 13.0 },
+    Sway { bone: "SkirtB", tip: [0.0, -0.95, 0.35], stiff: 110.0, damp: 9.0, most: 13.0 },
+    Sway { bone: "SkirtL", tip: [-0.35, -0.9, 0.0], stiff: 110.0, damp: 9.0, most: 13.0 },
+    Sway { bone: "SkirtF", tip: [0.0, -0.9, -0.3], stiff: 110.0, damp: 9.0, most: 13.0 },
     Sway { bone: "Crest", tip: [0.0, 0.35, 0.1], stiff: 160.0, damp: 9.0, most: 12.0 },
     // 긴 머리카락은 관절마다 조금씩만 휘어야 꺾이지 않는다.
     Sway { bone: "Hair1", tip: [0.0, -0.5, 0.16], stiff: 110.0, damp: 8.5, most: 18.0 },
-    Sway { bone: "Hair2", tip: [0.0, -0.55, 0.16], stiff: 80.0, damp: 7.5, most: 20.0 },
-    Sway { bone: "Hair3", tip: [0.0, -0.55, 0.2], stiff: 60.0, damp: 6.0, most: 26.0 },
+    Sway { bone: "Hair2", tip: [0.0, -0.55, 0.16], stiff: 80.0, damp: 7.5, most: 17.0 },
+    Sway { bone: "Hair3", tip: [0.0, -0.55, 0.2], stiff: 60.0, damp: 6.0, most: 20.0 },
     Sway { bone: "LockR", tip: [0.05, -0.45, -0.1], stiff: 95.0, damp: 8.0, most: 16.0 },
-    Sway { bone: "CurlR", tip: [0.1, -0.5, 0.0], stiff: 60.0, damp: 6.5, most: 28.0 },
+    Sway { bone: "CurlR", tip: [0.1, -0.5, 0.0], stiff: 60.0, damp: 6.5, most: 20.0 },
     Sway { bone: "LockL", tip: [-0.05, -0.45, -0.1], stiff: 95.0, damp: 8.0, most: 16.0 },
-    Sway { bone: "CurlL", tip: [-0.1, -0.5, 0.0], stiff: 60.0, damp: 6.5, most: 28.0 },
-    Sway { bone: "SashR", tip: [0.16, -0.46, 0.2], stiff: 60.0, damp: 6.0, most: 40.0 },
-    Sway { bone: "BowR", tip: [0.2, -0.45, 0.2], stiff: 45.0, damp: 5.0, most: 50.0 },
-    Sway { bone: "SashL", tip: [-0.16, -0.46, 0.2], stiff: 60.0, damp: 6.0, most: 40.0 },
-    Sway { bone: "BowL", tip: [-0.2, -0.45, 0.2], stiff: 45.0, damp: 5.0, most: 50.0 },
+    Sway { bone: "CurlL", tip: [-0.1, -0.5, 0.0], stiff: 60.0, damp: 6.5, most: 20.0 },
+    Sway { bone: "SashR", tip: [0.16, -0.46, 0.2], stiff: 60.0, damp: 6.0, most: 28.0 },
+    Sway { bone: "BowR", tip: [0.2, -0.45, 0.2], stiff: 45.0, damp: 5.0, most: 32.0 },
+    Sway { bone: "SashL", tip: [-0.16, -0.46, 0.2], stiff: 60.0, damp: 6.0, most: 28.0 },
+    Sway { bone: "BowL", tip: [-0.2, -0.45, 0.2], stiff: 45.0, damp: 5.0, most: 32.0 },
 ];
 
 /// 날개를 접은 자세. 망토처럼 등 뒤로 늘어뜨린다. 편 자세는 빚은 그대로다.
@@ -156,6 +157,9 @@ pub fn pose(b: &Boss, m: &Moves, h: &mut Hands) {
     h.loosen("Hair1", 0.8);
     h.loosen("LockR", 0.8);
     h.loosen("LockL", 0.8);
+    // 몸을 젖히면 앞머리는 앞으로 뻗지 않고 가슴 위로 내려앉는다.
+    let lean = (h.pitch("Hips") + h.pitch("Chest")).max(0.0);
+    h.turn("Lock*", lean * -0.5, 0.0, 0.0);
     mimic(m.clock, h);
 }
 
@@ -179,7 +183,7 @@ fn moves(b: &Boss, m: &Moves, h: &mut Hands) {
         h.turn("ArmL", 0.0, 0.0, 14.0 + breath * 4.0);
         h.turn("Hips", 0.0, 0.0, (c * 2.0).sin() * 5.0);
         h.turn("Head", 0.0, 0.0, (c * 2.0 - 0.8).sin() * -8.0);
-        h.pose.dials[BROW] = -0.5;
+        h.pose.dials[BROW] = 0.2;
         wings(h, 0.12, flap(c, 2.0, 4.0), 0.0);
         return;
     }
@@ -196,7 +200,8 @@ fn moves(b: &Boss, m: &Moves, h: &mut Hands) {
     if b.dazed > 0 {
         h.play(LIMP, 0.0, 1.0);
         let roll = c * 4.0;
-        h.turn("Head", roll.sin() * 12.0, 0.0, roll.cos() * 16.0);
+        // 턱이 깃에 묻히지 않을 만큼만 떨군다.
+        h.turn("Head", 9.0 + roll.sin() * 6.0, 0.0, roll.cos() * 13.0);
         h.turn("Hips", 0.0, 0.0, (c * 3.0).sin() * 7.0);
         h.pose.dials[SHUT] = 0.55;
         wings(h, 0.45, flap(c, 3.0, 5.0), -12.0);
@@ -295,9 +300,9 @@ fn moves(b: &Boss, m: &Moves, h: &mut Hands) {
             let fast = (t / 40.0).min(1.0);
             h.rates = [22.0, fast * 15.0];
             h.turn("Hips", 0.0, m.spin[1].to_degrees(), 0.0);
-            h.turn("Hips", 9.0 * fast, 0.0, 0.0);
+            h.turn("Hips", 5.0 * fast, 0.0, 0.0);
             h.turn("Arm*", 0.0, 0.0, -30.0 + 48.0 * fast);
-            h.turn("Tail1", 0.0, 0.0, 10.0 * fast);
+            h.turn("Tail2", 0.0, 0.0, 9.0 * fast);
             h.turn("Head", -8.0 * fast, 0.0, (c * 9.0).sin() * 6.0);
             h.pose.dials[BROW] = 1.0;
             h.pose.dials[MOUTH] = 0.5 * fast;
@@ -313,7 +318,8 @@ fn moves(b: &Boss, m: &Moves, h: &mut Hands) {
             h.play(JABS_LEFT, (beat + 12.0) % 24.0, on);
             h.turn("Head", -14.0, 0.0, 0.0);
             h.turn("Arm*", 0.0, 0.0, (1.0 - on) * (c * 6.0).sin() * 12.0);
-            h.turn("Tail1", 18.0 + (c * 5.0).sin() * 8.0, 0.0, 0.0);
+            h.turn("Tail1", 5.0, 0.0, 0.0);
+            h.turn("Tail2", 12.0 + (c * 5.0).sin() * 8.0, 0.0, 0.0);
             h.shift("Hips", 0.0, (c * 5.0).sin() * 0.1, 0.0);
             h.rates[0] = 26.0;
             (1.0, flap(c, 10.0, 22.0), 0.0)
@@ -361,15 +367,6 @@ pub fn draw(s: &mut Stage, b: &Boss, look: &Look, time: f32) {
             rig.turned(Petal, around * Vec3::new(wide * 0.62, y + 0.1, 0.0), around * Quat::from_rotation_x(look.spin[0] * 0.5), Vec3::new(0.12, 0.26, 0.2), hex(c(color)));
         });
     }
-    look.on(s, "Hips", |rig| {
-        // 허리띠에 꽂은 바람개비. 선물 받은 것이고, 마지막 층에서는 아리가 든다.
-        rig.material = solid;
-        let (tuck, at) = (Vec3::new(0.13, 0.30, -0.28), Vec3::new(0.25, 0.66, -0.36));
-        let face = Quat::from_rotation_arc(Vec3::NEG_Z, Vec3::new(0.35, 0.15, -1.0).normalize());
-        let stick = at - tuck;
-        rig.turned(Cylinder, (at + tuck) / 2.0, Quat::from_rotation_arc(Vec3::Y, stick.normalize()), Vec3::new(0.022, stick.length(), 0.022), hex(c(0xfff4da)));
-        rig.turned(Pinwheel, at, face * Quat::from_rotation_z(look.spin[0] * 0.35), Vec3::splat(0.17), hex(c(0xffffff)));
-    });
     // 머리 위에 도는 바람의 고리
     let halo = look.frame("Head") * Mat4::from_rotation_translation(Quat::from_rotation_x(0.22), Vec3::new(0.0, 2.12 + (time * 2.0).sin() * 0.03, 0.1));
     let (_, turn, at) = halo.to_scale_rotation_translation();

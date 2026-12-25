@@ -401,25 +401,26 @@ def tress(w, line, wide, hold, light=1.0, columns=5, seed=0, root=0.6):
     # 갈래는 흐르면서 조금씩 비틀린다.
     way = unit(np.gradient(line, axis=0))
     out = unit(out - way * np.sum(out * way, 1)[:, None])
-    turn = 0.35 * np.sin(t * 5 + seed * 2.3) * smooth(0.3, 0.7, t)
+    # 뿌리에서는 기왓장처럼 한쪽으로 조금 누워, 이웃과 엇갈려 뚫지 않는다.
+    turn = 0.35 * np.sin(t * 5 + seed * 2.3) * smooth(0.3, 0.7, t) + 0.20 * math.copysign(1, line[-1, 0]) * smooth(0.6, 0.3, t)
     twist = out * np.cos(turn)[:, None] + np.cross(way, out) * np.sin(turn)[:, None]
-    half = wide * (root + (1 - root) * smooth(0, 0.25, t)) * np.clip(1 - smooth(0.45, 1.0, t), 0, 1) ** 0.75
+    half = wide * (root + (1 - root) * smooth(0, 0.25, t)) * np.sin(np.clip((1 - t) / 0.50, 0, 1) * math.pi / 2) ** 0.85
     u = np.abs(np.linspace(-1, 1, columns))
     y = line[:, 1][:, None] + 0.05 * math.sin(seed * 5.1)
-    tone = shades(np.broadcast_to(y, (rows, columns)), (0x7FE8C2, 0x66DDC4, 0x5CC6DC, 0x5AAEE2, 0x6DB6E8), (0.45, 0.95, 1.30, 1.58, 1.92))
+    tone = shades(np.broadcast_to(y, (rows, columns)), (0x86EBC6, 0x70E2C8, 0x6CD2DC, 0x80C6EC, 0x93CFF3), (0.55, 1.10, 1.38, 1.58, 1.92))
     # 정수리를 도는 윤기와, 가닥 가장자리의 그늘
-    ring_ = np.exp(-(((line[:, 1] - 1.885 - 0.012 * math.sin(seed * 9)) / 0.030) ** 2)) + 0.45 * np.exp(-(((line[:, 1] - 1.12 - 0.05 * math.sin(seed * 4)) / 0.07) ** 2))
-    shine = np.clip(0.34 * ring_[:, None] * (1 - u**2), 0, 1)[..., None]
-    tone = tone * (1 - shine) + rgb(0xDDF6FF) * shine
+    ring_ = np.exp(-(((line[:, 1] - 1.862 - 0.004 * math.sin(seed * 9)) / 0.042) ** 2)) + 0.45 * np.exp(-(((line[:, 1] - 1.12 - 0.05 * math.sin(seed * 4)) / 0.07) ** 2))
+    shine = np.clip(0.70 * ring_[:, None] * (1 - u**2), 0, 1)[..., None]
+    tone = tone * (1 - shine) + rgb(0xE6F8FF) * shine
     tone = tone * (1.0 - 0.22 * u**2)[None, :, None] * light * (0.80 + 0.20 * smooth(0, 0.10, t))[:, None, None] * 1.25
     start = LUCK.uniform(0, 1 - min(0.9, wide * 3.4))
-    w.strip(line, twist, half, 0.42, columns, tone, hold, HAIR, (start, start + min(0.9, wide * 3.4)), (0.0, 1.0), swell=0.45)
+    w.strip(line, twist, half, 0.24, columns, tone, hold, HAIR, (start, start + min(0.9, wide * 3.4)), (0.0, 1.0), swell=0.45)
 
 
 # 가르마에서 자락까지 흐르는 길잡이 가닥. 앞의 둘은 어깨 앞으로, 뒤의 다섯은 등으로 내려온다. 오른쪽의 것이다.
 FRONT = np.array([
-    [(-0.004, 1.803, -0.222), (0.058, 1.832, -0.252), (0.142, 1.792, -0.245), (0.226, 1.685, -0.185), (0.264, 1.545, -0.140), (0.282, 1.380, -0.172), (0.300, 1.200, -0.250), (0.300, 1.000, -0.330), (0.330, 0.780, -0.345), (0.400, 0.560, -0.330)],
-    [(-0.003, 1.945, -0.150), (0.085, 1.958, -0.165), (0.180, 1.885, -0.155), (0.258, 1.740, -0.110), (0.296, 1.560, -0.075), (0.318, 1.385, -0.105), (0.350, 1.230, -0.190), (0.385, 1.040, -0.260), (0.440, 0.840, -0.270), (0.540, 0.660, -0.250)],
+    [(-0.004, 1.800, -0.216), (0.060, 1.828, -0.236), (0.140, 1.794, -0.222), (0.214, 1.715, -0.140), (0.258, 1.600, -0.045), (0.280, 1.455, -0.030), (0.292, 1.290, -0.130), (0.296, 1.100, -0.285), (0.320, 0.880, -0.340), (0.390, 0.640, -0.330)],
+    [(-0.003, 1.945, -0.150), (0.085, 1.958, -0.160), (0.180, 1.885, -0.140), (0.250, 1.745, -0.075), (0.288, 1.580, -0.030), (0.312, 1.430, -0.030), (0.348, 1.270, -0.120), (0.390, 1.080, -0.230), (0.450, 0.880, -0.270), (0.560, 0.680, -0.250)],
 ])
 BACK = np.array([
     [(-0.003, 1.985, -0.075), (0.100, 1.985, -0.080), (0.198, 1.900, -0.065), (0.275, 1.740, -0.020), (0.308, 1.560, 0.050), (0.322, 1.380, 0.200), (0.380, 1.120, 0.330), (0.500, 0.850, 0.380), (0.600, 0.580, 0.430), (0.730, 0.360, 0.470)],
@@ -430,23 +431,25 @@ BACK = np.array([
 ])
 
 
-def flow(guides, q, s, lift, seed, trim=1.0, rows=26, wave=1.0):
-    """길잡이 사이의 q(0~1) 자리를 흐르는 가닥의 길. 물결은 이웃과 비슷하게 치고 자락으로 갈수록 크다."""
+def flow(guides, q, s, lift, seed, trim=1.0, rows=36, wave=1.0, flick=0.0):
+    """길잡이 사이의 q(0~1) 자리를 흐르는 가닥의 길. 볼 높이부터 물결치고, 끝은 flick만큼 바깥으로 말려 오른다."""
     at = q * (len(guides) - 1)
     i = min(int(at), len(guides) - 2)
-    path = curve(guides[i] * (1 - at + i) + guides[i + 1] * (at - i), 60)
+    path = curve(guides[i] * (1 - at + i) + guides[i + 1] * (at - i), 80)
     steps = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))])
-    # 휘어 넘어가는 머리 위에는 줄을 촘촘히 둔다.
-    t = np.linspace(0, 1, rows) ** 1.25
-    line = np.stack([np.interp(t * trim * steps[-1], steps, path[:, n]) for n in range(3)], 1)
+    t = np.linspace(0, 1, rows) ** 1.1
     long = t * trim * steps[-1]
+    line = np.stack([np.interp(long, steps, path[:, n]) for n in range(3)], 1)
     away = unit(line - np.stack([np.zeros(rows), np.minimum(line[:, 1], 1.70), np.full(rows, 0.06)], 1))
-    loose = smooth(0.42, 1.3, long) * wave
-    phase = long * 10.5 - 2.2 - q * 1.5 + 0.35 * math.sin(seed * 3.7)
+    loose = smooth(0.34, 0.95, long) * wave
+    phase = long * 11.5 - 2.6 - q * 1.5 + 0.45 * math.sin(seed * 3.7)
     beside = unit(np.cross(np.gradient(line, axis=0), away))
     # 등 가운데에서는 두 쪽이 함께 물결쳐 사이가 벌어지지 않는다.
     same = s if guides is BACK and q > 0.55 else 1
-    line = line + away * (lift * smooth(0, 0.12, long) + 0.042 * np.cos(phase) * loose)[:, None] + beside * (same * 0.058 * np.sin(phase) * loose)[:, None]
+    # 뜨는 높이는 가르마에서 천천히 벌어져야 정수리가 매끈하다.
+    line = line + away * (lift * (0.3 + 0.7 * smooth(0, 0.34, long)) + 0.046 * np.cos(phase) * loose)[:, None] + beside * (same * 0.066 * np.sin(phase) * loose)[:, None]
+    curl_ = flick * smooth(0.62, 1.0, t)
+    line = line + np.stack([0.9 * curl_, 0.75 * curl_ * smooth(0.80, 1.0, t), -0.25 * curl_], 1)
     return line * (s, 1, 1)
 
 
@@ -454,31 +457,38 @@ def hair(w):
     """가운데 가르마에서 갈라져 이마를 비켜 흐르고, 물결치며 등을 덮는다."""
     # 가닥 사이로 비치는 두피 자리를 짙은 머리카락으로 막는다.
     turn = np.linspace(-math.pi, math.pi, 33)
-    down = np.radians(np.interp(np.abs(turn), np.radians((0, 25, 50, 75, 100, 180)), (66, 68, 76, 92, 112, 122)))
+    down = np.radians(np.interp(np.abs(turn), np.radians((0, 25, 50, 75, 100, 180)), (58, 62, 74, 92, 112, 122)))
     k = np.linspace(0, 1, 9)[:, None]
     cap = np.stack([np.sin(k * down) * np.sin(turn) * 0.238, np.cos(k * down) * 0.288, -np.sin(k * down) * np.cos(turn) * 0.256], -1)
-    w.add(cap + (0, 1.695, 0.02), rgb(0x3482B8), head, cap, HAIR, (0, 0.5, 0), (0, 0.4), loop=True)
+    w.add(cap + (0, 1.695, 0.02), rgb(0x4E9CCB), head, cap, HAIR, (0, 0.5, 0), (0, 0.4), loop=True)
     for s, end in ((1, "R"), (-1, "L")):
-        front = lambda k: k.limb("Head", "Lock" + end, "Curl" + end, soft=0.16)
-        back = lambda k: k.limb("Head", "Hair1", "Hair2", "Hair3", soft=0.2)
+        front = lambda k: k.limb("Head", "Lock" + end, "Curl" + end, soft=0.24)
+        back = lambda k: k.limb("Head", "Hair1", "Hair2", "Hair3", soft=0.30)
         n = s * 0.5 + 3
         # 밑에 깔린 넓고 짙은 갈래, 겉의 갈래, 위에 뜬 가는 가닥
         for i in range(11):
-            tress(w, flow(BACK, i / 10, s, -0.026, i + n, 0.80 + 0.12 * math.sin(i * 2.3)), 0.105, back, 0.58, 4, i + n)
-        for i in range(3):
-            tress(w, flow(FRONT, 0.15 + 0.35 * i, s, -0.024, i + n, 0.86), 0.066, front, 0.62, 4, i + n)
-        for i in range(17):
-            tress(w, flow(BACK, (i + 0.3 * math.sin(i * 4.1 + n)) / 16 if 0 < i < 16 else i / 16, s, 0.018 + 0.010 * (i % 2), i + n * 2, 0.86 + 0.14 * math.sin(i * 1.9 + n)), 0.062 + 0.012 * math.sin(i * 2.7), back, 0.92 + 0.10 * math.sin(i * 3.3), 5, i + n)
-        for i in range(7):
-            tress(w, flow(FRONT, i / 6, s, 0.016 + 0.008 * (i % 2), i + n * 3, 0.80 + 0.20 * math.sin(i * 2.2 + n) ** 2), 0.050 + 0.006 * math.sin(i * 2.7), front, 0.94 + 0.10 * math.sin(i * 3.1), 5, i + n)
+            tress(w, flow(BACK, i / 10, s, -0.026, i + n, 0.80 + 0.12 * math.sin(i * 2.3), 26), 0.105, back, 0.62, 4, i + n)
+        for i in range(4):
+            tress(w, flow(FRONT, 0.28 * i, s, -0.018, i + n, 0.80, 26), 0.060, front, 0.70, 4, i + n)
+        for i in range(19):
+            tress(w, flow(BACK, (i + 0.3 * math.sin(i * 4.1 + n)) / 18 if 0 < i < 18 else i / 18, s, 0.016, i + n * 2, 0.84 + 0.16 * math.sin(i * 1.9 + n)), 0.060 + 0.012 * math.sin(i * 2.7), back, 0.95 + 0.07 * math.sin(i * 3.3), 5, i + n)
+        for i in range(9):
+            tress(w, flow(FRONT, i / 8, s, 0.016, i + n * 3, 0.66 + 0.34 * math.sin(i * 2.2 + n) ** 2, flick=0.05), 0.044 + 0.006 * math.sin(i * 2.7), front, 0.97 + 0.07 * math.sin(i * 3.1), 5, i + n)
+        # 턱과 어깨 높이에서 끊겨 바깥으로 말리는 짧은 층
+        for i, (guides, q, trim, flick) in enumerate(((FRONT, 0.25, 0.40, 0.085), (FRONT, 0.75, 0.46, 0.110), (FRONT, 0.50, 0.56, 0.120), (BACK, 0.04, 0.46, 0.120), (BACK, 0.16, 0.56, 0.130), (BACK, 0.30, 0.62, 0.110))):
+            tress(w, flow(guides, q, s, 0.030, i * 1.3 + n, trim, 30, 1.0, flick), 0.036, front if guides is FRONT else back, 1.02, 5, i + n)
         for i in range(13):
-            tress(w, flow(BACK, LUCK.random(), s, 0.040, i * 1.7 + n, LUCK.uniform(0.7, 1.0), 19, 1.25), 0.020, back, 1.08, 3, i + n)
-        for i in range(5):
-            tress(w, flow(FRONT, 0.08 + 0.2 * i, s, 0.034, i * 1.9 + n, LUCK.uniform(0.6, 1.0), 19, 1.25), 0.016, front, 1.08, 3, i + n)
-        # 관자놀이에서 볼 옆으로 흘러내린 잔머리
-        for i, (low, away, wide) in enumerate(((1.36, 0.275, 0.015), (1.45, 0.240, 0.010))):
-            path = curve([(s * 0.120, 1.790, -0.200), (s * 0.180, 1.730, -0.180), (s * 0.205, 1.640, -0.180), (s * (0.208 - 0.006 * i), 1.545, -0.195), (s * (away - 0.030), low + 0.07, -0.208), (s * away, low, -0.205)], 14)
-            tress(w, path, wide, head, 1.02, 3, i + n, 0.05)
+            tress(w, flow(BACK, LUCK.random(), s, 0.036, i * 1.7 + n, LUCK.uniform(0.6, 1.0), 32, 1.25, 0.04), 0.018, back, 1.06, 3, i + n)
+        for i in range(6):
+            tress(w, flow(FRONT, 0.05 + 0.18 * i, s, 0.032, i * 1.9 + n, LUCK.uniform(0.5, 0.95), 32, 1.25, 0.07), 0.014, front, 1.06, 3, i + n)
+        # 이마를 비켜 관자놀이와 볼 옆으로 굽이치는 잔머리
+        for i, (path, wide) in enumerate((
+            ([(0.012, 1.822, -0.232), (0.062, 1.812, -0.246), (0.118, 1.762, -0.232), (0.168, 1.700, -0.198), (0.212, 1.655, -0.150), (0.262, 1.640, -0.110)], 0.017),
+            ([(0.040, 1.840, -0.236), (0.120, 1.795, -0.234), (0.182, 1.715, -0.188), (0.222, 1.620, -0.105), (0.216, 1.530, -0.085), (0.236, 1.455, -0.110), (0.276, 1.432, -0.115), (0.292, 1.462, -0.095)], 0.017),
+            ([(0.060, 1.848, -0.232), (0.150, 1.790, -0.215), (0.212, 1.700, -0.140), (0.240, 1.600, -0.075), (0.232, 1.500, -0.060), (0.240, 1.405, -0.105), (0.282, 1.352, -0.130), (0.318, 1.372, -0.110)], 0.019),
+            ([(0.010, 1.826, -0.232), (0.045, 1.830, -0.250), (0.088, 1.796, -0.250), (0.126, 1.742, -0.232), (0.160, 1.712, -0.208)], 0.010),
+        )):
+            tress(w, curve(np.array(path) * (s, 1, 1), 22), wide, head, 1.02, 3, i + n, 0.25)
         ear_wing(w, s)
     # 정수리의 볏
     for x, y, z, wide in ((-0.150, 2.085, 0.030, 0.036), (0.150, 2.085, 0.030, 0.036), (-0.085, 2.165, 0.010, 0.042), (0.085, 2.165, 0.010, 0.042), (0, 2.235, -0.035, 0.046)):
@@ -524,11 +534,11 @@ def cape(c, d, q):
 
 
 def shoulders(k):
-    """망토의 어깨 자락은 팔을 반쯤 따라 들린다."""
+    """망토의 어깨 자락은 바깥으로 갈수록 팔을 따라 들린다."""
     k.on("Chest")
     order = list(k.bones)
     for s, end in ((1, "R"), (-1, "L")):
-        how = 0.5 * smooth(0.16, 0.34, s * k.p[:, 0])
+        how = 0.8 * smooth(0.13, 0.40, s * k.p[:, 0])
         k.hold[:, order.index("Arm" + end)] = how
         k.hold[:, order.index("Chest")] -= how
 
@@ -536,27 +546,29 @@ def shoulders(k):
 def capelet(w):
     around = ring_of(32) + ring_of(32)[:1]
     under = np.array([[cape(c, d, q) for c, d in around] for q in np.linspace(0, 0.92, 7)])
-    w.add(under * 0.985 + np.array([0, 1.2, 0.07]) * 0.015 - (0, 0.012, 0), rgb(0x9FBFD6), shoulders, [[(c, 0.5, d) for c, d in around]] * 7, loop=True)
+    w.add(under * 0.985 + np.array([0, 1.2, 0.07]) * 0.015 - (0, 0.012, 0), rgb(0xBFE0F0), shoulders, [[(c, 0.5, d) for c, d in around]] * 7, loop=True)
     for start, long, count, wide, colors in ((0.62, 0.46, 30, 0.046, (PALE, 0x8CC8E4, SKY, 0x7FDCD0)), (0.42, 0.40, 28, 0.043, (WHITE, WHITE, 0xAEDCEE)), (0.22, 0.36, 24, 0.038, (WHITE, WHITE, PALE)), (0.03, 0.34, 20, 0.032, (WHITE, WHITE, WHITE))):
         for i, (c, d) in enumerate(ring_of(count, 0.5 * (count // 2 % 2))):
             a, b, e = cape(c, d, start), cape(c, d, start + long / 2), cape(c, d, start + long * LUCK.uniform(0.94, 1.08))
             out = unit(np.cross(e - a, np.array([d, 0, -c])))
             out = out if out @ np.array([c, 0.6, d]) > 0 else -out
-            feather(w, a + out * 0.004, e + out * 0.016, wide, shoulders, colors, face=out, sag=b - (a + e) / 2 + out * 0.012, rows=6)
+            feather(w, a + out * 0.004, e + out * 0.016, wide, shoulders, colors, face=out, sag=b - (a + e) / 2 + out * 0.012, rows=6, light=1.5)
 
 
 def collar(w, gems):
-    """목을 감싼 흰 깃띠와, 턱 밑에서 바깥으로 젖혀지는 깃."""
-    a = np.linspace(0, math.tau, 25)
+    """목을 감싸고 곧게 선 흰 깃띠와, 그 둘레에서 바깥으로 젖혀지는 깃."""
+    a = np.linspace(0, math.tau, 33)
     c, d = np.sin(a), -np.cos(a)
-    grid = [np.stack([c * (0.099 + r), np.full(25, y) + 0.012 * np.maximum(d, 0) * i, 0.086 + d * (0.106 + r)], -1) for i, (y, r) in enumerate(((1.285, 0.022), (1.325, 0.010), (1.365, 0.012)))]
-    w.add(grid, rgb(PALE), chest, [np.stack([c, a * 0, d], -1)] * 3, DOWN, (0, 1, 0, 1, 0), (0.2, 0.8), loop=True)
-    for row, (count, r, y, high, flare, wide, colors) in enumerate(((19, 0.008, 1.335, 0.150, 0.075, 0.033, (WHITE, WHITE, WHITE)), (17, 0.020, 1.305, 0.095, 0.070, 0.030, (WHITE, WHITE, WHITE)), (15, 0.028, 1.290, 0.055, 0.040, 0.027, (WHITE, WHITE, WHITE)))):
+    # 앞은 턱에 닿지 않게 낮다.
+    tall = 1 - 0.36 * smooth(0.25, 1.0, -d)
+    # 마지막 줄은 고개를 젖혀도 몸옷 속이 들여다보이지 않게 목 둘레를 막는다.
+    grid = [np.stack([c * (0.099 + r), 1.255 + high * tall, 0.086 + d * (0.106 + r)], -1) for high, r in ((0, 0.046), (0.030, 0.034), (0.075, 0.030), (0.120, 0.036), (0.135, 0.036), (0.120, 0.022), (0.060, 0.016), (0.055, -0.090))]
+    w.add(grid, rgb(WHITE) * 2.2, chest, [np.stack([c, a * 0, d], -1)] * 8, DOWN, (0, 1, 0, 1, 0), (0.2, 0.8), loop=True)
+    for row, (count, r, y, high, flare, wide) in enumerate(((25, 0.030, 0.085, 0.130, 0.055, 0.026), (25, 0.038, 0.075, 0.090, 0.060, 0.024))):
         for c, d in ring_of(count, 0.5 * (row % 2)):
-            # 앞은 턱에 닿지 않게 낮다.
-            tall = high * (1 - 0.62 * smooth(0.35, 1.0, -d))
-            feather(w, (c * (0.099 + r), y, 0.086 + d * (0.106 + r)), (c * (0.099 + r + flare), y + tall, 0.086 + d * (0.106 + r + flare * (0.75 if d < 0 else 1.0))), wide, chest, colors, face=(c, -0.25, d), bend=0.04, sag=(c * -0.012, 0, d * -0.012), rows=6, light=1.25)
-    jewel(gems, (0, 1.300, -0.098), 0.040, 0.046, chest, (0, 0.10, -1))
+            tall = 1 - 0.36 * smooth(0.25, 1.0, -d)
+            feather(w, (c * (0.099 + r), 1.255 + y * tall, 0.086 + d * (0.106 + r)), (c * (0.099 + r + flare), 1.255 + (y + high) * tall, 0.086 + d * (0.106 + r + flare)), wide, chest, (WHITE, WHITE, WHITE), face=(c, -0.25, d), bend=0.05, sag=(c * -0.012, 0, d * -0.012), rows=7, light=2.0)
+    jewel(gems, (0, 1.300, -0.104), 0.036, 0.041, chest, (0, 0.10, -1))
 
 
 def jewel(gems, at, wide, tall, hold, face, color=0x1FA58C):
@@ -624,14 +636,16 @@ def leaf(gems, root, tip, wide, hold, face=(0, 0, -1), color=GOLD):
 
 
 def sleeves(w, gems):
-    """어깨에서 팔꿈치까지의 남색 소매와, 긴 장갑 위의 깃 토시."""
+    """어깨에서 팔꿈치까지의 하늘빛 비단 소매와, 긴 장갑 위의 깃 토시."""
     for s, end in ((1, "R"), (-1, "L")):
         arm = lambda k: k.limb("Chest", "Arm" + end, "Fore" + end, "Hand" + end, soft=0.09)
         x = np.linspace(0.12, 0.615, 15)
         path = np.stack([s * x, np.interp(x, (0.12, 0.3, 0.6), (1.135, 1.168, 1.174)), np.full(15, 0.090)], 1)
         # 주름이 잡힌 소매
-        radii = np.interp(x, (0.12, 0.22, 0.33, 0.48, 0.60, 0.615), (0.125, 0.122, 0.106, 0.083, 0.078, 0.076)) * (1 + 0.030 * np.sin(x * 70) * smooth(0.22, 0.4, x))
-        tube_of(w, path, radii, np.array([1.0, 1.0, 1.0]) * 1.1, arm, 14, CLOTH, (0.62, 0.95, 0.62), (0.05, 0.95))
+        radii = np.interp(x, (0.12, 0.22, 0.33, 0.48, 0.60, 0.615), (0.108, 0.104, 0.096, 0.083, 0.080, 0.080)) * (1 + 0.030 * np.sin(x * 70) * smooth(0.22, 0.4, x))
+        # 깃 사이로 비쳐도 구멍으로 보이지 않게 망토 자락과 같은 빛깔이다.
+        tube_of(w, path, radii, 0xA9D9EE, arm, 14, WIND, (0.1, 0.9, 0.1), (0.05, 0.95))
+        tube_of(w, [(s * q, 1.174, 0.090) for q in (0.54, 0.58, 0.62, 0.640)], (0.080, 0.090, 0.093, 0.086), WHITE, arm, 14, DOWN, (0.1, 0.9, 0.1), (0.3, 0.7))
         fore = lambda k: k.on("Fore" + end)
         # 토시의 금테와, 장갑 끝을 여미는 팔찌
         for at, y, up, wide, thick, hold in ((0.628, 1.174, 0.094, 0.098, 0.0075, arm), (0.643, 1.174, 0.088, 0.092, 0.0045, arm), (1.168, 1.183, 0.053, 0.064, 0.0065, fore), (1.186, 1.183, 0.051, 0.062, 0.0045, fore)):
@@ -654,7 +668,7 @@ def skirt(w):
     """꽃잎처럼 겹친 비단 자락과, 그 위의 깃."""
     loose = lambda k: k.skirt("Hips", "SkirtR", "SkirtB", "SkirtL", "SkirtF", top=0.30, low=-0.42)
     ring_ = ring_of(24) + ring_of(24)[:1]
-    lining = np.array([[gown(c, d, q, -0.028) for c, d in ring_] for q in np.linspace(0, 0.62, 5)])
+    lining = np.array([[gown(c, d, q, -0.050) for c, d in ring_] for q in np.linspace(0, 0.62, 5)])
     w.add(lining, rgb(0x1B3A5E), loose, lining - (0, 0, -0.045), loop=True)
     for layer, (count, long, wide, puff) in enumerate(((9, 1.0, 0.225, -0.006), (9, 0.84, 0.205, 0.016))):
         for i, (c, d) in enumerate(ring_of(count, 0.5 * layer)):
@@ -679,12 +693,12 @@ def skirt(w):
 def ribbons(w):
     """등 뒤로 나부끼는 두 갈래 띠."""
     for s, end in ((1, "R"), (-1, "L")):
-        sash = lambda k: k.limb("Spine", "Sash" + end, "Bow" + end, soft=0.1)
+        sash = lambda k: k.limb("Spine", "Sash" + end, "Bow" + end, soft=0.24)
         for path, wide, light in (([(0.02, 0.44, 0.19), (0.09, 0.30, 0.34), (0.18, 0.02, 0.46), (0.22, -0.28, 0.52), (0.33, -0.62, 0.66)], 0.052, 1.0), ([(0.01, 0.43, 0.18), (0.05, 0.24, 0.33), (0.08, -0.06, 0.44), (0.14, -0.36, 0.55)], 0.040, 0.8)):
-            line = curve([(s * x, y, z) for x, y, z in path], 13)
-            t = np.linspace(0, 1, 13)
+            line = curve([(s * x, y, z) for x, y, z in path], 27)
+            t = np.linspace(0, 1, 27)
             line[:, 0] += s * 0.025 * np.sin(t * 9)
-            out = np.stack([s * 0.5 * np.sin(t * 5), np.full(13, 0.3), np.ones(13)], 1)
+            out = np.stack([s * 0.5 * np.sin(t * 5), np.full(27, 0.3), np.ones(27)], 1)
             w.strip(line, out, wide * (0.35 + 0.65 * smooth(0, 0.3, t)) * np.sqrt(np.clip((1 - t) * 2.2, 0, 1)), 0.25, 4, np.array([1.0, 1.0, 1.0]) * light, sash, PETAL, along=t * 0.90)
         # 매듭의 고리
         loop = curve([(s * 0.01, 0.43, 0.19), (s * 0.12, 0.52, 0.29), (s * 0.21, 0.47, 0.32), (s * 0.15, 0.38, 0.27), (s * 0.01, 0.42, 0.20)], 13)
@@ -726,12 +740,12 @@ def wing(w, s, end):
 
 # ---- 회오리
 
-AIR = 0xC4F2E8, 0x9EDDE4, 0x7DC0DE, 0x5E9FC8
+AIR = 0xD2F6EE, 0xB4E8EA, 0x9AD6E8, 0x84C4E2
 
 
 def whirl(y):
     """높이 y에서 회오리의 반지름. """
-    return np.interp(y, (-1.80, -1.70, -1.55, -1.30, -1.0, -0.65, -0.3, 0.1), (0.030, 0.060, 0.098, 0.155, 0.230, 0.315, 0.360, 0.24))
+    return np.interp(y, (-1.80, -1.70, -1.55, -1.30, -1.0, -0.65, -0.3, 0.1), (0.030, 0.060, 0.098, 0.155, 0.220, 0.250, 0.220, 0.12))
 
 
 def wander(y):
@@ -744,13 +758,13 @@ def wind(w):
     """층층이 감아 도는 바람결. 저마다 굵기와 기울기와 길이가 달라, 감긴 띠가 아니라 흐르는 바람으로 보인다."""
     follow = lambda k: k.limb("Hips", "Tail1", "Tail2", "Tail3", soft=0.16)
     # 비스듬한 결이 도는 기둥. 결이 이어지게 그림을 접어 가며 두른다.
-    turn, y = np.meshgrid(np.linspace(-math.pi, math.pi, 33), np.linspace(-0.12, -1.79, 24))
+    turn, y = np.meshgrid(np.linspace(-math.pi, math.pi, 33), np.linspace(-0.12, -1.79, 28))
     swirl = turn + y * 6.0
     mx, mz = wander(y)
-    r = whirl(y) * (0.86 + 0.09 * np.sin(swirl * 2) + 0.05 * np.sin(swirl * 3 + 1.0))
+    r = whirl(y) * (0.62 + 0.17 * np.sin(swirl * 2) + 0.09 * np.sin(swirl * 3 + 1.0)) * smooth(-0.12, -0.30, y)
     grid = np.stack([mx + np.sin(turn) * r, y, mz - np.cos(turn) * r], -1)
     fold = lambda x: np.abs((x + 1) % 2 - 1)
-    tone = shades((y + 1.76) / 1.64, AIR) * (0.88 + 0.22 * np.sin(swirl * 2 + 0.5))[..., None]
+    tone = shades((y + 1.76) / 1.64, AIR) * (0.98 + 0.22 * np.sin(swirl * 2 + 0.5))[..., None]
     w.add(grid, tone, follow, grid - np.stack([mx, y, mz], -1), WIND, fold(turn / math.pi + y * 1.9), fold(turn / math.pi) * 0.6, loop=True)
     luck = np.random.default_rng(23)
     count = 84
@@ -764,7 +778,7 @@ def wind(w):
         turns = i * 2.399 + t * span
         y = high + 0.115 * (t - 0.5) * span * (1 - 0.4 * q)
         # 겉결은 기둥에 붙어 돌다가 끝자락이 바깥으로 풀려난다.
-        r = whirl(y) * (luck.uniform(0.94, 1.08) + (luck.uniform(0.30, 0.95) if wisp else luck.uniform(0.0, 0.16)) * smooth(0.3, 1.0, t) ** 1.3)
+        r = whirl(y) * (luck.uniform(0.94, 1.08) + (luck.uniform(0.30, 0.95) if wisp else luck.uniform(0.0, 0.16)) * smooth(0.3, 1.0, t) ** 1.3 * smooth(-0.55, -1.0, high))
         if i >= count - 9:
             # 바닥을 쓸며 퍼지는 바람
             y, r = -1.79 + luck.uniform(0.01, 0.10) * t**0.7 + 0.01 * (i % 3), 0.06 + luck.uniform(0.16, 0.34) * t**0.8
@@ -780,22 +794,29 @@ def wind(w):
         w.strip(line, out, tall, 0.35, 3, tint * luck.uniform(0.9, 1.05), follow, WIND, (start, start + 0.3), (0, 0.6), swell=0.35)
 
 
-def circlet(gems):
-    """이마의 금강석과, 머리카락 속으로 사라지는 가는 금줄."""
-    for s in (1, -1):
-        path = curve([(0, 1.766, -0.216), (s * 0.05, 1.786, -0.212), (s * 0.10, 1.782, -0.196), (s * 0.165, 1.745, -0.150)], 11)
-        tube_of(gems, path, 0.0038, GOLD, head, 5)
-        for i in (3, 6):
-            bead(gems, path[i] - (0, 0, 0.002), (0.0065, 0.0065, 0.006), 0x2FA98F, head, (0, 0, -1), 4, 8, 1)
-    # 모가 난 금강석은 면마다 밝기가 다르다.
-    at, tall, wide, thick = np.array([0, 1.752, -0.214]), 0.040, 0.023, 0.017
+def diamond(w):
+    """이마 한가운데의 노란 금강석. 모가 난 면마다 밝기가 다르다."""
+    at, tall, wide, thick = np.array([0, 1.729, -0.213]), 0.055, 0.032, 0.019
     rim = [np.array(p, float) for p in ((0, tall, 0), (wide, 0, 0), (0, -tall, 0), (-wide, 0, 0))]
-    for i, light in enumerate((0.95, 0.55, 0.42, 1.15)):
+    for i, light in enumerate((1.0, 0.78, 0.66, 1.15)):
         a, b = rim[i], rim[(i + 1) % 4]
         out = unit(np.array([(a + b)[0] / wide**2, (a + b)[1] / tall**2, -1.6 / thick * 0.5]))
         inner = np.array([0, 0, -thick])
-        gems.add([[at + a, at + b], [at + a * 0.42 + inner, at + b * 0.42 + inner]], rgb(0xF2B838) * light, head, out, swell=1.0)
-        gems.add([[at + a * 0.42 + inner, at + b * 0.42 + inner], [at + inner * 1.05] * 2], rgb(0xFFDF86) * (0.8 + 0.3 * light), head, (0, 0, -1), swell=1.0)
+        w.add([[at + a, at + b], [at + a * 0.42 + inner, at + b * 0.42 + inner]], rgb(0xFFC928) * light, head, out, swell=1.0)
+        w.add([[at + a * 0.42 + inner, at + b * 0.42 + inner], [at + inner * 1.05] * 2], rgb(0xFFEC9A) * (0.8 + 0.3 * light), head, (0, 0, -1), swell=1.0)
+
+
+def charm(gems):
+    """허리띠에 납작하게 꽂은 금빛 바람개비. 선물 받은 것이고, 마지막 층에서는 아리가 든다."""
+    hips = lambda k: k.on("Hips")
+    at, face = torso(np.array([0.62]), 0.385, 0.040)[0], unit(np.array([0.55, 0.05, -1.0]))
+    side = unit(np.cross((0, 1, 0), face))
+    up = np.cross(face, side)
+    for i in range(4):
+        a = i * math.pi / 2 + 0.4
+        way, turn = side * math.cos(a) + up * math.sin(a), up * math.cos(a) - side * math.sin(a)
+        leaf(gems, at + way * 0.006, at + way * 0.050 + turn * 0.022, 0.017, hips, face, GOLD if i % 2 else 0x8FE3DC)
+    bead(gems, at + face * 0.004, (0.010, 0.010, 0.010), GOLD, hips, face, 5, 10)
 
 
 # ---- 공주에게서 가져온 얼굴과 팔
@@ -810,14 +831,14 @@ SKIN = 0xF3C6B8
 
 
 # 눈매는 princess.py의 눈꺼풀이 덮는 타원 안에 그린다.
-UPPER = curve([(0.049, 1.579), (0.058, 1.601), (0.077, 1.6195), (0.100, 1.627), (0.124, 1.6235), (0.142, 1.611), (0.1545, 1.597)], 25)
-LOWER = curve([(0.051, 1.577), (0.068, 1.5630), (0.090, 1.5555), (0.112, 1.5555), (0.133, 1.5635), (0.147, 1.579), (0.1540, 1.594)], 21)
+UPPER = curve([(0.049, 1.579), (0.059, 1.598), (0.078, 1.6125), (0.100, 1.6180), (0.124, 1.6165), (0.143, 1.6085), (0.1560, 1.600)], 25)
+LOWER = curve([(0.051, 1.577), (0.068, 1.5645), (0.090, 1.5580), (0.112, 1.5580), (0.133, 1.5655), (0.147, 1.580), (0.1555, 1.597)], 21)
 
 
 def draw_eye(at, tone, skin):
     """눈을 새로 그린다. 뭉친 속눈썹과 거친 눈동자를 지우고 옥빛 눈동자와 눈매를 놓는다."""
     side = np.abs(at[:, 0])
-    e = ((side - 0.108) / 0.088) ** 2 + ((at[:, 1] - 1.592) / 0.069) ** 2
+    e = ((side - 0.112) / 0.100) ** 2 + ((at[:, 1] - 1.592) / 0.078) ** 2
     near = (at[:, 2] < -0.03) & (e < 1)
     x, h, was = side[near], at[near, 1], tone[near]
     was = over(was, skin[near], smooth(1.0, 0.72, e[near]))
@@ -826,7 +847,7 @@ def draw_eye(at, tone, skin):
     ball_ = over(np.broadcast_to(sr(0xF2F5F6), was.shape), sr(0xC3CDD6), np.clip(((x - 0.101) / 0.060) ** 2 + ((h - 1.590) / 0.055) ** 2, 0, 1))
     ball_ = over(ball_, sr(0xE0A9A4), smooth(0.012, 0.0, np.hypot(x - 0.050, h - 1.579)))
     # 눈동자. 테두리는 짙고, 아래로 갈수록 맑으며, 가운데에서 결이 뻗는다.
-    dx, dy = x - 0.1005, h - 1.5950
+    dx, dy = x - 0.1005, h - 1.5910
     r, turn = np.hypot(dx, dy) / 0.0298, np.arctan2(dy, dx) / math.tau + 0.5
     grain = 0.6 * rough(turn, 70, 61) + 0.4 * rough(turn, 170, 62)
     iris = shades_(np.clip(0.50 - dy / 0.056 + 0.10 * (grain - 0.5), 0, 1), (0x0B4C5C, 0x178A92, 0x3CCBBC, 0x9DF3DC))
@@ -848,17 +869,13 @@ def draw_eye(at, tone, skin):
     was = over(was, sr(0x6E3F48), 0.80 * smooth(0.0024, 0.0006, far) * smooth(0.05, 0.6, t))
     # 위쪽 눈매는 바깥으로 갈수록 굵고 끝이 들린다.
     ink = sr(0x101A2A)
-    far, t = stroke(x, h, np.concatenate([UPPER, [(0.163, 1.600), (0.175, 1.612)]]))
-    was = over(was, ink, smooth(0.0010, -0.0006, far - np.interp(t, (0, 0.3, 0.75, 0.92, 1), (0.0010, 0.0036, 0.0056, 0.0044, 0.0003))))
-    for a, long, lean in ((0.44, 0.009, 0.3), (0.58, 0.012, 0.5), (0.70, 0.015, 0.8), (0.80, 0.017, 1.05), (0.90, 0.018, 1.3)):
+    far, t = stroke(x, h, np.concatenate([UPPER, [(0.166, 1.607), (0.178, 1.617)]]))
+    was = over(was, ink, smooth(0.0010, -0.0006, far - np.interp(t, (0, 0.3, 0.75, 0.92, 1), (0.0012, 0.0044, 0.0066, 0.0050, 0.0003))))
+    for a, long, lean in ((0.78, 0.012, 0.75), (0.89, 0.015, 0.95)):
         root = np.array([np.interp(a, np.linspace(0, 1, 25), UPPER[:, n]) for n in range(2)])
         tip = root + long * np.array([math.sin(lean), math.cos(lean)])
         far, t = stroke(x, h, [root, (root + tip) / 2 + (0.0018, -0.0014), tip])
         was = over(was, ink, smooth(0.0008, -0.0004, far - 0.0034 * (1 - t)))
-    for a, long in ((0.62, 0.005), (0.74, 0.007), (0.85, 0.007)):
-        root = np.array([np.interp(a, np.linspace(0, 1, 21), LOWER[:, n]) for n in range(2)])
-        far, t = stroke(x, h, [root, root + long * np.array([0.75, -0.66])])
-        was = over(was, sr(0x3A2A38), 0.7 * smooth(0.0008, -0.0004, far - 0.0011 * (1 - t)))
     tone = tone.copy()
     tone[near] = was
     return tone
@@ -873,11 +890,14 @@ def tint_face(at, color):
     tone = color * np.array([1.0, 1.02, 1.05], np.float32)
     gold = (turn > 27) & (turn < 80) & (full > 0.25) & (light < 0.95)
     tone = over(tone, skin, 1.0 * (gold | (y < 1.395) | (y < 1.545) & (z > 0.02)))
-    tone = over(tone, sr(0x3C7FA8), smooth(0.84, 0.49, light) * ((y > 1.655) & (y < 1.73) & (z < -0.04)))
+    # 굵은 눈썹과 이마 위의 짙은 띠를 지우고 가늘고 긴 활 모양으로 다시 긋는다.
+    tone = over(tone, skin, np.maximum(smooth(1.626, 1.636, y) * smooth(0.022, 0.040, side), smooth(1.690, 1.715, y)) * smooth(0.215, 0.195, side) * (z < -0.04))
+    far, t = stroke(side, y, curve([(0.052, 1.6750), (0.080, 1.6885), (0.112, 1.6970), (0.145, 1.6935), (0.180, 1.6745)], 21))
+    tone = over(tone, sr(0x5A8FB0), 0.85 * smooth(0.0012, -0.0012, far - np.interp(t, (0, 0.25, 0.6, 1), (0.0030, 0.0058, 0.0044, 0.0005))) * (z < -0.04))
     tone = draw_eye(at, tone, skin)
     # 눈두덩의 옅은 화장과 볼의 홍조
     lid = np.exp(-(((side - 0.122) / 0.042) ** 2 + ((y - 1.643) / 0.011) ** 2)) * (z < -0.03)
-    tone = over(tone, sr(0x7F92A6), 0.40 * lid)
+    tone = over(tone, sr(0x7F92A6), 0.16 * lid)
     return over(tone, sr(0xF08F88), 0.30 * np.exp(-(((side - 0.118) / 0.042) ** 2 + ((y - 1.512) / 0.022) ** 2)) * (z < -0.05))
 
 
@@ -885,7 +905,8 @@ def tint_arms(at, color):
     """장갑은 손목으로 갈수록 하늘빛이 되고, 보라와 금빛 띠는 옥빛이 된다."""
     side = np.abs(at[:, 0])
     turn, full, light = hsv(color)
-    glove = (side > 0.44) & (side < 1.20) & ~((turn < 32) | (turn > 335))
+    # 붉은 그늘이 얼룩으로 남지 않게 팔찌까지는 빛깔을 가리지 않고 천으로 칠한다.
+    glove = (side < 1.176) | (side < 1.20) & ~((turn < 32) | (turn > 335))
     grey = np.clip(light * 1.12, 0, 1)[:, None]
     cloth = grey * over(np.tile(sr(0xFAFDFF), (len(at), 1)), sr(0x8FD6F4), smooth(0.62, 1.2, side))
     tone = np.where(glove[:, None], cloth, color * np.array([1.0, 1.02, 1.05], np.float32))
@@ -929,6 +950,11 @@ def even_lids(o):
         p[:, 2] = z + (flat(x, y) - z) * how
         lean = unit(np.stack([-(flat(x + e, y) - flat(x - e, y)) / (2 * e) * -s, np.ones(len(x)), (flat(x, y + e) - flat(x, y - e)) / (2 * e)], 1))
         out = unit(out + (lean - out) * how[:, None])
+    # 지운 눈썹과 속눈썹의 울퉁불퉁한 결이 그늘로 남지 않게 눈 둘레의 법선을 둘레와 고른다.
+    near = np.nonzero((p[:, 2] < -0.02) & (np.abs(p[:, 0]) > 0.02) & (p[:, 1] > 1.52) & (p[:, 1] < 1.78))[0]
+    close = np.exp(-(np.linalg.norm(p[near][:, None] - p[near][None], axis=2) / 0.032) ** 2) * (out[near] @ out[near].T > 0.3)
+    how = smooth(0.02, 0.05, np.abs(p[near, 0])) * smooth(1.52, 1.545, p[near, 1]) * smooth(1.78, 1.74, p[near, 1])
+    out[near] = unit(out[near] * (1 - how)[:, None] + unit(close @ out[near]) * how[:, None])
     o.data.vertices.foreach_set("co", np.stack([p[:, 0], -p[:, 2], p[:, 1]], 1).ravel())
     o.data.attributes.new("out", "FLOAT_VECTOR", "POINT").data.foreach_set("vector", out.astype(np.float32).ravel())
     o.data.update()
@@ -998,11 +1024,12 @@ for s, end in ((1, "R"), (-1, "L")):
     wing(cloth, s, end)
 wind(cloth)
 hair(locks)
-circlet(gems)
+diamond(locks)
+charm(gems)
 dim, weave = nook((cloth, locks, gems), (girl, arms)), weave_print()
 cloth.done("Palang", rig, weave, dim)
 locks.done("PalangHair", rig, weave, dim)
 gems.done("PalangGold", rig, None, dim)
-join("PalangFace", visage(girl, rig, (0x1A2030, 0xDFA99F, 0xEFBEB2, 0xF1C2B6, 0xF1C3B7, 0xE6B0A6, 0x141E2E, 0x101A2A)), rig)
+join("PalangFace", visage(girl, rig, (0xCF9C93, 0xDFA99F, 0xEFBEB2, 0xF1C2B6, 0xF1C3B7, 0xE6B0A6, 0x141E2E, 0x101A2A), np.linspace(0, 1, 9)), rig)
 join("PalangArms", [arms], rig)
 export_dressed(out)
