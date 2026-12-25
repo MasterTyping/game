@@ -150,9 +150,10 @@ fn only(out: &mut Vec<Instance>, level: &Level, room: Option<usize>) {
     let Some((floor, n)) = level.floor.as_ref().zip(room) else { return };
     let [west, east] = floor.span(n);
     // 긴 홀은 막힌 끝 너머의 벽까지 보인다.
-    // 둥근 방의 벽은 바닥의 끝보다 한참 밖에 있고, 방끼리는 42m 떨어져 있다.
-    let round = hall::of(level, room).is_some_and(|h| matches!(h.plan, hall::Plan::Round { .. }));
-    let far = if round { 30.0 } else if floor.stage.hall && floor.stage.center.is_some_and(|c| floor.room(c) == n) { 20.0 } else { 1.5 };
+    // 벽을 물려 세운 방은 그만큼 더 본다. 둥근 방의 벽은 바닥의 끝보다 한참 밖에 있고, 방끼리는 42m 떨어져 있다.
+    let hall = hall::of(level, room);
+    let round = hall.is_some_and(|h| matches!(h.plan, hall::Plan::Round { .. }));
+    let far = if round { 30.0 } else if floor.stage.hall && floor.stage.center.is_some_and(|c| floor.room(c) == n) { 20.0 } else { 1.5 + hall.map_or(0.0, |h| h.out[0].max(h.out[1])) };
     out.retain(|i| i.material == SKY || (west - far..east + far).contains(&i.model.w_axis.x));
 }
 
