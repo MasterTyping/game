@@ -5,7 +5,7 @@ use glam::{Vec2, Vec3};
 use image::RgbaImage;
 use std::collections::HashMap;
 use std::f32::consts::TAU;
-use std::ops::Range;
+use std::ops::{Range, RangeInclusive};
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -441,7 +441,35 @@ pub enum Shape {
     VineDeck,
     /// 2 x 2의 금. 벽의 겉면에 붙인다.
     Crack,
+    // 성 안의 벽과 천장. 원점과 크기는 `assets/dressing/hall.py`에 있다.
+    /// 1 x 1의 벽. 원점은 가운데고 +z를 본다. `HallGreatFlames`까지는 앞에서만 보인다.
+    HallSheet,
+    HallLunette,
+    HallBase,
+    HallShaft,
+    HallCapital,
+    HallCorbel,
+    HallWindow,
+    HallGlass,
+    HallArcade,
+    HallTriforium,
+    /// 여기부터 `HallGreatFlames`까지는 천장이라 원점이 꼭대기다.
+    HallRibs,
+    HallWeb,
+    HallBroken,
+    HallRing,
+    HallPendant,
+    HallGreatChandelier,
+    HallGreatFlames,
+    IronCandelabrum,
+    CandelabrumFlames,
+    HoodedStatue,
+    Bookcase,
 }
+
+/// 앞에서만 보이는 벽과 천장. `ROOF`는 그 가운데 천장이다.
+pub const SHELL: RangeInclusive<u32> = Shape::HallSheet as u32..=Shape::HallGreatFlames as u32;
+pub const ROOF: RangeInclusive<u32> = Shape::HallRibs as u32..=Shape::HallGreatFlames as u32;
 
 const ALL: [Shape; 8] = [Shape::Box, Shape::Ball, Shape::Cylinder, Shape::Cone, Shape::Ring, Shape::Rock, Shape::Dab, Shape::Plate];
 /// `ALL`에 차례로 이어지는 `Shape`와, GLB 안에서 그 부품의 이름.
@@ -840,6 +868,30 @@ const ARTS: [(Shape, &str); 8] = [
     (Shape::Crack, "Crack"),
 ];
 
+const HALL: [(Shape, &str); 21] = [
+    (Shape::HallSheet, "HallSheet"),
+    (Shape::HallLunette, "HallLunette"),
+    (Shape::HallBase, "HallBase"),
+    (Shape::HallShaft, "HallShaft"),
+    (Shape::HallCapital, "HallCapital"),
+    (Shape::HallCorbel, "HallCorbel"),
+    (Shape::HallWindow, "HallWindow"),
+    (Shape::HallGlass, "HallGlass"),
+    (Shape::HallArcade, "HallArcade"),
+    (Shape::HallTriforium, "HallTriforium"),
+    (Shape::HallRibs, "HallRibs"),
+    (Shape::HallWeb, "HallWeb"),
+    (Shape::HallBroken, "HallBroken"),
+    (Shape::HallRing, "HallRing"),
+    (Shape::HallPendant, "HallPendant"),
+    (Shape::HallGreatChandelier, "HallGreatChandelier"),
+    (Shape::HallGreatFlames, "HallGreatFlames"),
+    (Shape::IronCandelabrum, "IronCandelabrum"),
+    (Shape::CandelabrumFlames, "CandelabrumFlames"),
+    (Shape::HoodedStatue, "HoodedStatue"),
+    (Shape::Bookcase, "Bookcase"),
+];
+
 pub const TURF: [(Shape, &str); 3] = [(Shape::WaterRibbon, "WaterRibbon"), (Shape::TurfFringe, "TurfFringe"), (Shape::Coping, "Coping")];
 pub const CONSERVATORY_GLB: &[u8] = include_bytes!("../assets/dressing/conservatory.glb");
 
@@ -916,6 +968,7 @@ pub fn build() -> Meshes {
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/outside.glb"), &OUTSIDE));
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/hedge.glb"), &[(Shape::HedgeThin, "HedgeThin")]));
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/devices.glb"), &ARTS));
+    ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/dressing/hall.glb"), &HALL));
     textures.extend(film(include_bytes!("../assets/fire.jpg")));
     textures.extend(film(include_bytes!("../assets/dust.jpg")));
     Meshes { vertices, ranges, textures }
@@ -1070,14 +1123,14 @@ mod tests {
     #[test]
     fn shapes_fit_the_unit_box_and_face_outward() {
         let Meshes { vertices, ranges, textures } = build();
-        assert_eq!(ranges.len(), Shape::Crack as usize + 1);
+        assert_eq!(ranges.len(), Shape::Bookcase as usize + 1);
         assert!(vertices.iter().all(|v| (v.layer as usize) < textures.len()));
-        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).chain(GOTHIC).chain(FITTINGS).chain(DEVICES).chain(COURTYARD).chain(CLOCKWORK).chain(CONSERVATORY).chain(RUINS).chain(LATER).chain(TURF).chain(OUTSIDE).chain([(Shape::HedgeThin, "HedgeThin")]).chain(ARTS).enumerate() {
+        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).chain(GOTHIC).chain(FITTINGS).chain(DEVICES).chain(COURTYARD).chain(CLOCKWORK).chain(CONSERVATORY).chain(RUINS).chain(LATER).chain(TURF).chain(OUTSIDE).chain([(Shape::HedgeThin, "HedgeThin")]).chain(ARTS).chain(HALL).enumerate() {
             assert_eq!(shape as usize, ALL.len() + i);
             let part = &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize];
             assert!(!part.is_empty() && part.len() % 3 == 0);
             // 단위나 축이 틀리면 크기를 벗어난다.
-            let reach = if shape == Shape::HighSeat { 10.0 } else if shape >= Shape::OakTree { 7.0 } else if matches!(shape, Shape::SignBoard | Shape::Banner | Shape::SavePost | Shape::Portal | Shape::Thief | Shape::ThiefRunes) { 3.6 } else if matches!(shape, Shape::Palang | Shape::Jekkak | Shape::GolemHorn) { 3.0 } else { 2.5 };
+            let reach = if matches!(shape, Shape::HighSeat | Shape::HallWindow | Shape::HallGlass) { 10.0 } else if shape >= Shape::OakTree { 7.0 } else if matches!(shape, Shape::SignBoard | Shape::Banner | Shape::SavePost | Shape::Portal | Shape::Thief | Shape::ThiefRunes) { 3.6 } else if matches!(shape, Shape::Palang | Shape::Jekkak | Shape::GolemHorn) { 3.0 } else { 2.5 };
             assert!(part.iter().all(|v| v.position.abs().max_element() < reach && (v.normal.length() - 1.0).abs() < 1e-2));
             // 보스와 적은 재질 색만 쓴다. 째깍과 도둑의 옷에는 원단이 있고, 아리 공주의 얼굴은 텍스처에 눈꺼풀과 입속을 색으로 덧댄 것이다.
             assert!(matches!(shape, Shape::Jekkak | Shape::Thief | Shape::ThiefHood | Shape::Ari | Shape::AriHead) || shape >= Shape::OakTree || part.iter().all(|v| (v.layer > 0) == (shape < Shape::Palang)), "{shape:?} 텍스처");
