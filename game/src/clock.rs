@@ -25,7 +25,7 @@ const OAK: u32 = 0x7a4a2c;
 /// 톱니와 관에 입히는 낡은 쇠붙이. 놋쇠, 구리, 무쇠.
 const AGED: [u32; 3] = [0xb88a40, 0xa35c38, 0x5e5e62];
 const IRON: u32 = 0x5b5561;
-const WARN: u32 = 0xff5a3a;
+const WARN: u32 = fx::DANGER;
 
 pub const THEME: Theme = Theme {
     floor: (WOOD, 0xc48e58),

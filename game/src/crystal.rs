@@ -511,7 +511,7 @@ pub fn omen(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
     }
     if let Some((from, vel, half, near)) = sweep(b) {
         // 물결이 나갈 줄과 가는 쪽. 줄의 폭은 물결이 맞는 폭과 같다.
-        fx::lane(out, from - vel.normalize_or(Vec3::X) * RING_WIDTH, vel, (RING_WIDTH * 2.0, half.length()), (hex(0xff3a2c), 0.9), near);
+        fx::lane(out, from - vel.normalize_or(Vec3::X) * RING_WIDTH, vel, (RING_WIDTH * 2.0, half.length()), (hex(fx::DANGER), 0.9), near);
         for i in 0..5 {
             // 나갈 쪽으로 미끄러지는 짧은 바람
             let side = half.normalize_or(Vec3::Z) * (i as f32 - 2.0) * half.length() * 0.4;

@@ -482,7 +482,7 @@ pub fn omen(out: &mut Vec<Instance>, b: &Boss, ground: &Ground, at: Vec3, time: 
 /// `from`에서 보스가 보는 쪽으로 지나갈 바닥의 띠. 무대 밖은 그리지 않는다. `near`는 지나갈 때가 가까운 정도다.
 pub(crate) fn lane(out: &mut Vec<Instance>, b: &Boss, ground: &Ground, from: Vec3, long: f32, half: f32, near: f32) {
     let long = (0..(long * 2.0) as u32).map(|n| n as f32 / 2.0).take_while(|&n| ground.holds(from + b.facing * n, 0.0)).last().unwrap_or(0.0);
-    fx::lane(out, from.with_y(ground.ground()), b.facing, (long, half), (hex(0xff4d6d), 0.6 + 0.35 * near), near);
+    fx::lane(out, from.with_y(ground.ground()), b.facing, (long, half), (hex(fx::DANGER), 0.6 + 0.35 * near), near);
 }
 
 /// 훔친 유리구슬. 갇힌 원소가 빨리 돌고 밝아지면 곧 뿜는다.
