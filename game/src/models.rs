@@ -1,6 +1,6 @@
 //! 기본 도형을 조립한 모형과 배경.
 
-use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
+use glam::{Mat4, Quat, Vec2, Vec3, Vec3Swizzles, Vec4};
 use sim::ball::BALL_WARNING;
 use sim::boss::{Boss, Hazard, HazardKind, Prop, PropKind, RING_WIDTH};
 use sim::castle::{self, Blade, Floor, Place};
@@ -653,22 +653,23 @@ fn nets(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
             let cell = (Vec2::new((n % count.x as u32) as f32, (n / count.x as u32) as f32) + 0.5) * wide / count;
             let middle = Vec3::new(net.low.x + cell.x, net.top, net.low.y + cell.y);
             // 사람 곁에서만 보인다. 카메라 앞까지 채우면 잎이 화면을 가리고, 여러 높이에 그물을 친 곳에서는 저를 받을 것만 보인다.
-            let under = |p: &&sim::Player| (-3.0..15.0).contains(&(p.pos.y - net.top));
+            let nearer = |o: &sim::castle::Net, at: Vec3| o.group == net.group && net.top < o.top && o.top <= at.y && at.xz().cmpge(o.low).all() && at.xz().cmple(o.high).all();
+            let under = |p: &&sim::Player| (0.0..15.0).contains(&(p.pos.y - net.top)) && !floor.nets.iter().any(|o| nearer(o, p.pos));
             let far = world.players.iter().flatten().filter(under).map(|p| (p.pos - middle).with_y(0.0).length()).fold(f32::INFINITY, f32::min);
             let near = ((14.0 - far) / 6.0).min(1.0);
             if near <= 0.0 {
                 continue;
             }
             let mut rig = Rig::new(out, middle, Quat::IDENTITY);
-            for i in 0..3 + n % 2 {
+            for i in 0..1 + n % 2 {
                 let (a, b) = (random(n * 7 + i + 3000), random(n * 7 + i + 5000));
                 let turn = Quat::from_rotation_y(a * TAU - time * (1.2 + b));
                 let at = turn * Vec3::X * STEP * (0.1 + 0.5 * (i as f32 + b) / 4.0) + Vec3::Y * (time * 1.7 + a * TAU).sin() * 0.12;
                 let lean = turn * Quat::from_rotation_x((time * 2.3 + b * TAU).sin() * 0.5) * Quat::from_rotation_z(a * 5.0 + time * 0.9);
-                rig.turned(WindLeaf, at, lean, Vec3::splat((0.55 + b * 0.2) * near), hex([0x9aae3c, 0xd0702c, 0xdca636][(n + i) as usize % 3]));
-                if i < 2 {
+                rig.turned(WindLeaf, at, lean, Vec3::splat((0.55 + b * 0.2) * near), hex([0x6e7458, 0x7c6650, 0x84785a][(n + i) as usize % 3]));
+                if i < 1 {
                     // 잎이 도는 쪽으로 옅은 바람결을 끌어 어디에 바람이 있는지 보인다.
-                    fx::trail(rig.out, rig.at + at, turn * Vec3::Z, (0.09, 2.6), (hex(0xcfe6ea), 0.22 * near), n + i);
+                    fx::trail(rig.out, rig.at + at, turn * Vec3::Z, (0.09, 2.6), (hex(0xcfe6ea), 0.14 * near), n + i);
                 }
             }
         }

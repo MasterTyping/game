@@ -11,7 +11,7 @@ use crate::dressing::gothic;
 use crate::{devices, fx};
 use crate::garden::{THEME, turf};
 use crate::models::{Rig, Theme, guidepost, hex, instance, prop, random};
-use crate::render::{BRICK, BUBBLE, ENERGY, GLOW, GRASS, Instance, PLAIN, WOOD};
+use crate::render::{BRICK, BUBBLE, ENERGY, GLOW, GRASS, Instance, PLAIN, WHOLE, WOOD};
 use crate::shapes::Shape::{Armillary, Ball, BellEnamel, Box, Bush, CageLamp, CordChain, CordRope, Flower, LampGlass, LeadedPane, MillDrum, Debris, Rock, Rose, RoseGlass, Shaft, SongBell, WellBucket};
 
 const LEAVES: [u32; 3] = [0x4f9e3c, 0x5fae45, 0x3f8f58];
@@ -183,6 +183,8 @@ pub fn bell(out: &mut Vec<Instance>, at: Vec3, on: bool, color: Vec3, time: f32)
     // 같은 색의 칠보가 어느 문의 종인지 알려 준다.
     rig.material = GLOW;
     rig.turned(BellEnamel, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, if on { Vec3::ONE } else { color });
+    // 눈앞에서는 몸통과 함께 비워야 칠보만 화면을 덮지 않는다.
+    rig.out.last_mut().expect("방금 놓았다").form = WHOLE;
 }
 
 /// 능력이 든 유리구슬. 놋쇠 천구의가 두르고, 막은 나중에 그리는 `orb_film`이 덮는다.

@@ -283,7 +283,7 @@ pub(super) fn build(l: &mut Level, at: f32) {
     let chase = Shot { back: 11.0, up: 7.0, ahead: 0.0, ..FRONT };
     l.zone(v(YARDS, -20.0, RUN[0] - 1.0), v(118.0, SKY, RUN[1] + 1.0), View::Chase { way: Way::Line(Vec3::NEG_X), shot: chase });
     l.zone(v(118.0, -20.0, RUN[0] - 1.0), v(WIDE + 1.0, SKY, RUN[1] + 1.0), View::Chase { way: Way::Line(Vec3::X), shot: Shot { up: 6.0, solid: false, ..BEHIND } });
-    l.floor_mut().reveals.push((3, View::fixed(v(32.0, 76.0, 26.0), v(32.0, 0.0, 0.0))));
+    l.floor_mut().reveals.push((3, View::fixed(v(29.0, 19.5, 30.0), v(32.0, 0.0, -6.0))));
 }
 
 pub(super) fn goal(w: &World) -> &'static str {
