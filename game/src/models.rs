@@ -660,15 +660,15 @@ fn nets(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
                 continue;
             }
             let mut rig = Rig::new(out, middle, Quat::IDENTITY);
-            for i in 0..3 + n % 2 {
+            for i in 0..1 + n % 2 {
                 let (a, b) = (random(n * 7 + i + 3000), random(n * 7 + i + 5000));
                 let turn = Quat::from_rotation_y(a * TAU - time * (1.2 + b));
                 let at = turn * Vec3::X * STEP * (0.1 + 0.5 * (i as f32 + b) / 4.0) + Vec3::Y * (time * 1.7 + a * TAU).sin() * 0.12;
                 let lean = turn * Quat::from_rotation_x((time * 2.3 + b * TAU).sin() * 0.5) * Quat::from_rotation_z(a * 5.0 + time * 0.9);
-                rig.turned(WindLeaf, at, lean, Vec3::splat((0.55 + b * 0.2) * near), hex([0x9aae3c, 0xd0702c, 0xdca636][(n + i) as usize % 3]));
-                if i < 2 {
+                rig.turned(WindLeaf, at, lean, Vec3::splat((0.55 + b * 0.2) * near), hex([0x6e7458, 0x7c6650, 0x84785a][(n + i) as usize % 3]));
+                if i < 1 {
                     // 잎이 도는 쪽으로 옅은 바람결을 끌어 어디에 바람이 있는지 보인다.
-                    fx::trail(rig.out, rig.at + at, turn * Vec3::Z, (0.09, 2.6), (hex(0xcfe6ea), 0.22 * near), n + i);
+                    fx::trail(rig.out, rig.at + at, turn * Vec3::Z, (0.09, 2.6), (hex(0xcfe6ea), 0.14 * near), n + i);
                 }
             }
         }
