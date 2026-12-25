@@ -552,7 +552,7 @@ pub(super) fn trial(
     l.floor_mut().camp = camp;
     l.switches.iter_mut().filter(|s| lit.contains(&s.group)).for_each(|s| s.on_until = u32::MAX);
     let mut w = World::new(l);
-    w.party.skills = vec![Skill::WallKick, Skill::DoubleJump, Skill::Beast];
+    w.party.skills = vec![Skill::WallKick, Skill::DoubleJump, Skill::Beast, Skill::Wind, Skill::Water, Skill::Earth, Skill::Fire];
     for &i in players {
         w.join(i);
         if camp.is_none() {
