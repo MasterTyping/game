@@ -17,7 +17,7 @@ struct Scene {
     // 어둠에 잠기는 높이, 바닥의 물기, 촛불의 수, 촛불이 흔들리는 폭.
     misc: vec4f,
     panes: array<vec4f, 2>,
-    lamps: array<vec4f, 32>,
+    lamps: array<vec4f, 20>,
     // x는 안개가 시작하는 거리.
     haze: vec4f,
 }
@@ -982,12 +982,17 @@ fn masonry(in: Varying, s: Surface, normal: vec3f, layer: u32, size: f32, color:
     let ragged = (g.mark - 0.5) * 0.5 + (broad - 0.5) * 0.9;
     // 높은 벽은 바닥 밑으로 2m쯤 묻혀 있다. 얇은 턱과 난간은 통째로 젖지 않는다.
     let tall = min(3.8, (foot + in.depth) * 0.4);
-    // 그을음은 크게 뭉치고, 빗물은 벽을 타고 길게 흘러내린다.
-    let along = s.world.x + s.world.z;
-    let soot = smoothstep(0.50, 0.78, noise(s.world * vec3f(0.13, 0.17, 0.13) + 31.0) + (g.mark - 0.5) * 0.10);
-    let rain = noise(vec3f(along * 2.6, s.world.y * 0.14, 3.0)) * 0.7 + noise(vec3f(along * 8.0, s.world.y * 0.40, 9.0)) * 0.3;
-    let streak = smoothstep(0.52, 0.74, rain) * mix(0.35, 1.0, smoothstep(4.5, 0.0, in.depth));
-    base *= mix(vec3f(1.0), vec3f(0.42, 0.44, 0.52), wall * clamp(soot * 0.65 + streak * 0.50, 0.0, 0.80) * smoothstep(0.2, 0.7, tall));
+    // 그을음은 크게 뭉치고, 빗물은 벽을 타고 길게 흘러내린다. 바닥과 천장에는 없고, 먼 벽의 빗물은 안개에 묻혀 셈하지 않는다.
+    if (wall > 0.0) {
+        let along = s.world.x + s.world.z;
+        let soot = smoothstep(0.50, 0.78, noise(s.world * vec3f(0.13, 0.17, 0.13) + 31.0) + (g.mark - 0.5) * 0.10);
+        var streak = 0.0;
+        if (calm < 0.35) {
+            let rain = noise(vec3f(along * 2.6, s.world.y * 0.14, 3.0)) * 0.7 + noise(vec3f(along * 8.0, s.world.y * 0.40, 9.0)) * 0.3;
+            streak = smoothstep(0.52, 0.74, rain) * mix(0.35, 1.0, smoothstep(4.5, 0.0, in.depth)) * (1.0 - calm / 0.35);
+        }
+        base *= mix(vec3f(1.0), vec3f(0.42, 0.44, 0.52), wall * clamp(soot * 0.65 + streak * 0.50, 0.0, 0.80) * smoothstep(0.2, 0.7, tall));
+    }
     // 상자가 아닌 것은 여러 토막을 이은 것이라, 토막마다 젖은 띠가 되풀이된다.
     let whole = step(0.0001, in.half.x);
     let damp = whole * wall * smoothstep(tall, 0.0, foot + ragged * min(tall, 2.0) * 0.6) * smoothstep(0.2, 0.7, tall);
@@ -2924,13 +2929,13 @@ fn shafts(here: vec3f, rows: mat4x4f, jitter: f32) -> vec3f {
     let far = min(length(ray), 40.0);
     let way = normalize(ray);
     var light = 0.0;
-    for (var i = 0; i < 8; i++) {
-        let t = (f32(i) + jitter) / 8.0 * far;
+    for (var i = 0; i < 5; i++) {
+        let t = (f32(i) + jitter) / 5.0 * far;
         light += panes(scene.eye.xyz + way * t, scene.sun.xyz) * smoothstep(2.0, 6.0, t);
     }
     // 넓은 구멍의 빛은 줄기가 되지 않고 화면 전체를 뿌옇게 덮으므로 옅게 한다.
     let wide = select(1.0, min(1.0, 9.0 / scene.panes[0].w), scene.key.w == 2.0);
-    return scene.key.rgb * min(light / 8.0 * far * 0.006 * wide * wide, 0.35);
+    return scene.key.rgb * min(light / 5.0 * far * 0.006 * wide * wide, 0.35);
 }
 
 @fragment

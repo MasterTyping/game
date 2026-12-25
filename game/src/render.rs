@@ -112,7 +112,7 @@ pub const MAX_BONES: usize = 2048;
 // shortcut: 넘치는 화면 요소는 그리지 않는다, 글자가 잘리면 버퍼를 늘린다
 const MAX_QUADS: usize = 8192;
 /// 화면마다 비추는 촛불의 수. 셰이더의 `Scene::lamps`는 이것의 두 배다.
-const LAMPS: usize = 16;
+const LAMPS: usize = 10;
 /// 화면 요소로 쓰는 그림의 한 변(픽셀).
 const PICTURE_SIZE: u32 = 384;
 /// 풀, 절벽, 돌, 나무, 벽돌의 굴곡과 하늘의 구름. 셰이더의 텍스처 번호와 순서가 같아야 하고, 구름은 맨 끝이다.
@@ -648,6 +648,9 @@ impl Renderer {
                     let list = if n >= lights { 4 } else if n >= solid { 3 } else { self.kind(&instances[n], around[n], &gaps) as usize };
                     lists[list].push(n);
                 }
+                // 껍데기는 거꾸로 그린다. 벽의 판보다 그 앞의 창과 기둥이 먼저 서야 가려진 곳을 두 번 칠하지 않는다.
+                let shell = lists[1].partition_point(|&n| instances[n].shape < *SHELL.start());
+                lists[1][shell..].reverse();
                 lists.map(|list| gather(&mut seen, (instances, &self.hulls), list))
             })
             .collect();
