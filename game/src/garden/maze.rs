@@ -4,9 +4,9 @@ use glam::{Quat, Vec3};
 use sim::level::{Level, Look};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use super::{LEAVES, WARM};
-use crate::models::{Rig, guidepost, hex, random, symbol};
-use crate::render::{GLOW, GRASS, Instance, PLAIN, STONE};
+use super::LEAVES;
+use crate::models::{Rig, guidepost, hex, random};
+use crate::render::{GRASS, Instance, PLAIN, STONE};
 use crate::shapes::Shape::*;
 
 /// 남서, 북서, 북동, 남동 뜰과 달아나는 길의 꽃. 어느 뜰에 있는지 색으로 안다.
@@ -79,16 +79,6 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
                 rig.turned(Setts, Vec3::new(x + (next() - 0.5) * 0.7, 0.01, z + (next() - 0.5) * 0.7), Quat::IDENTITY, Vec3::new(wide * 1.15, 1.0, wide), Vec3::ONE);
             }
         }
-    }
-
-    // 위에서 보면 쏘는 꽃이 옆면만 보인다. 잔디 위의 돌판에 같은 기호를 눕혀 놓고, 판의 순서도 함께 알린다.
-    let marks = level.switches.iter().filter(|s| (at..at + 65.0).contains(&s.pos.x)).filter_map(|s| Some((s.pos.x - at, s.pos.z + 2.3, s.order?)));
-    for (x, z, order) in marks.chain((0..3).map(|n| (5.0 + n as f32 * 3.0, -27.0, n))) {
-        let (shape, color, size) = symbol(order);
-        rig.material = STONE;
-        rig.part(Paver, [x, 0.0, z], [2.6, 2.0, 2.6], WARM);
-        rig.material = GLOW;
-        rig.turned(shape, Vec3::new(x, 0.12, z), Quat::from_rotation_x(-FRAC_PI_2), size * Vec3::new(1.0, 1.0, 0.2), color);
     }
 
     // 뜰로 들어가는 길목의 팻말. 길 가장자리에 둔다.
