@@ -7,7 +7,8 @@ use crate::ball::BALL_RADIUS;
 use crate::camera::{FOLLOW, Shot, View, Way};
 use crate::castle::{Blade, Door, Drop, HEDGE, Lamp, Place, walk};
 use crate::level::{EnemyKind, Gate, Lesson, Level, Look, Sign, Switch, SwitchKind};
-use crate::rpg::Skill;
+use crate::rpg::{Element, Skill};
+use crate::spell::Spell;
 use crate::story::{Line, Speaker::{One, Two}, say};
 use crate::{DT, GRAVITY, Input, JUMP_SPEED, Player, RADIUS, RUN_SPEED, World};
 
@@ -40,6 +41,31 @@ const ORB: usize = 6;
 const WHEEL: usize = 7;
 const WINDOW: usize = 8;
 const UP: usize = 9;
+/// 바람의 구슬, 둑 위의 문, 가시밭의 문.
+const WIND: usize = 10;
+const BANK: usize = 11;
+const HURDLE: usize = 12;
+/// 윗단의 물그릇, 우물 바닥의 구덩이, 우물의 둑 위.
+const BOWL: usize = 13;
+const PIT: usize = 14;
+const DAM: usize = 15;
+/// 물그릇을 먼저 건넌 사람이 뒷사람에게 놓아 주는 돌판.
+const LID: usize = 16;
+
+/// 회오리는 오를 벽에서 이만큼 앞에 세운다.
+const NEAR: f32 = 1.8;
+/// 돌풍을 기다리는 높은 바람개비.
+const HIGH_VANE: Vec3 = Vec3::new(117.0, 5.1, -6.3);
+/// 무게 발판을 가둔 우리의 서쪽 면과, 발판의 가운데. 회오리는 `CATCH`에 선다.
+const CAGE: f32 = 137.0;
+const LOAD: Vec3 = Vec3::new(139.4, 0.0, 5.2);
+const CATCH: f32 = 138.9;
+/// 두 길의 남쪽 높은 턱의 동쪽 면과 윗면.
+const SHELF: [f32; 2] = [191.5, 17.0];
+/// 우물 바닥의 구덩이. 회오리에 떠도 못 건너는 폭이다.
+const HOLE: [f32; 2] = [WELL + 43.0, WELL + 63.0];
+/// 회오리를 타야 보이는 높은 종과, 앞을 가린 난간.
+const PARAPET: [f32; 2] = [228.0, 29.1];
 
 pub(crate) fn level() -> Level {
     let mut l = Level::rooms(Place::Rooms, &SPANS, SPANS[1][1]);
@@ -94,31 +120,57 @@ fn terraces(l: &mut Level) {
     l.slab(v(7.5, 9.0, -6.5), Vec2::new(5.0, 3.0), Look::Prop);
     l.slab(v(17.0, 5.5, -6.5), Vec2::new(6.0, 3.0), Look::Prop);
 
-    // 3, 4 잠든 공과 디딤돌
-    l.add_nest(EnemyKind::Chaser, v(116.0, 0.6, 2.0), Vec3::Z);
-    l.wall(v(122.0, 0.0, north), v(125.0, 4.0, south), Look::Prop);
+    // 2 바람의 구슬
+    l.switch(SwitchKind::Orb(Skill::Wind), WIND, v(8.0, 1.4, 0.0));
 
-    // 5 공은 무게: 발판에서 내려오면 1초 안에 닫힌다.
-    l.add_nest(EnemyKind::Chaser, v(130.0, 0.6, -4.0), Vec3::Z);
+    // 3 떠서 부는 돌풍: 화분 속의 바람개비는 회오리에 떠야 보이고, 돌리면 둑 위의 문이 내려가고 디딤판이 솟는다.
+    pot(l, HIGH_VANE - Vec3::Y * 1.75, 1.75, 1.4);
+    l.switches.push(Switch { kind: SwitchKind::Vane, ..bell(BANK, HIGH_VANE, None) });
+    // 4 둑
+    l.wall(v(122.0, 0.0, north), v(125.0, 4.0, south), Look::Prop);
+    let gate = l.wall(v(123.1, 4.0, north), v(123.9, 8.0, south), Look::Gate(BANK));
+    slide(l, BANK, gate, Vec3::NEG_Y * 4.1, true);
+    l.wall(v(123.1, 8.0, north), v(123.9, 11.3, south), Look::Unseen);
+    let step = l.slab(v(121.0, -0.05, 0.0), Vec2::new(2.0, 16.0), Look::Prop);
+    slide(l, BANK, step, Vec3::Y * 2.05, true);
+
+    // 5 공은 무게: 발판에 공이 있는 동안만 열린다. 우리 밑으로는 공만 지나고, 굴러온 공은 회오리가 붙들어야 선다.
+    l.add_nest(EnemyKind::Chaser, v(128.5, 0.6, 1.0), Vec3::Z);
     door(l, 143.0, 0.0, [11.3, HEDGE], (WEIGHT, false));
-    plate(l, WEIGHT, v(134.0, 0.0, 5.0), Some(1));
+    plate(l, WEIGHT, LOAD, Some(1));
+    for (low, high, from) in [(v(CAGE - 0.2, 0.0, 2.3), v(142.6, 4.0, 2.5), 0.0), (v(CAGE - 0.2, 0.0, 2.5), v(CAGE, 4.0, south), 1.6)] {
+        l.wall(low.with_y(from), high, Look::Barrier);
+        l.wall(low.with_y(4.0), high.with_y(11.3), Look::Unseen);
+    }
+    l.bramble([CAGE, CAGE + 1.0], [2.5, south], 0.0);
 
     // 6 첫 공 타기
     l.add_nest(EnemyKind::Chaser, v(149.0, 0.6, 4.0), Vec3::Z);
     l.add_nest(EnemyKind::Chaser, v(198.0, 0.6, 3.0), Vec3::Z);
     l.bramble([152.0, 194.0], DEEP, 0.0);
+    // 달리는 공 위에서 한 사람은 바람개비를 불고 한 사람은 종을 쏜다. 놓치면 공이 문 앞에 멎는다.
+    let gate = l.wall(v(182.6, 0.0, north), v(183.4, 4.0, south), Look::Gate(HURDLE));
+    slide(l, HURDLE, gate, Vec3::NEG_Y * 4.1, true);
+    l.wall(v(182.6, 4.0, north), v(183.4, 11.3, south), Look::Barrier);
+    l.switches.push(Switch { kind: SwitchKind::Vane, ..bell(HURDLE, v(177.0, 1.75, -3.0), None) });
+    l.switches.push(bell(HURDLE, v(177.0, 2.4, 3.0), None));
 
     // 7 화분 계단
     for (at, wide) in [(v(208.0, 2.6, 4.5), 6.0), (v(215.0, 5.2, 3.0), 6.0), (v(216.5, 7.8, -3.5), 6.0), (v(208.5, 10.2, -5.0), 5.0)] {
         l.slab(at, Vec2::new(wide, 5.0), Look::Prop);
     }
 
-    // 8 울타리 두 길: 저마다 상대의 문을 연다. 혼자면 한 길에서 켜고 돌아 나와 다른 길로 간다.
+    // 8 울타리 두 길: 저마다 상대의 문을 연다. 북쪽은 돌풍으로, 남쪽은 회오리로 높은 턱에 올라서. 혼자면 한 길에서 켜고 돌아 나와 다른 길로 간다.
     deck(l, [138.0, 204.0], 12.0);
     l.wall(v(168.0, 12.0, -0.2), v(198.0, 16.0, 0.2), Look::Barrier);
-    l.switches.push(bell(SOUTH_LANE, v(176.0, 13.5, -4.0), None));
-    plate(l, NORTH_LANE, v(186.0, 12.0, 4.0), None);
+    // 회오리를 타고 울타리나 문을 넘지 못한다.
+    l.wall(v(168.0, 16.0, -0.2), v(198.0, 23.3, 0.2), Look::Unseen);
+    l.switches.push(Switch { kind: SwitchKind::Vane, ..bell(SOUTH_LANE, v(176.0, 13.75, -5.0), None) });
+    let [face, top] = SHELF;
+    l.wall(v(face - 3.5, 12.0, 4.6), v(face, top, south), Look::Prop);
+    plate(l, NORTH_LANE, v(face - 1.7, top, 6.2), None);
     for (x, group, [from, to]) in [(182.0, SOUTH_LANE, [0.0, south]), (174.0, NORTH_LANE, [north, 0.0])] {
+        l.wall(v(x - 0.4, 16.0, from), v(x + 0.4, 23.3, to), Look::Unseen);
         let block = l.wall(v(x - 0.4, 12.0, from), v(x + 0.4, 16.0, to), Look::Gate(group));
         slide(l, group, block, Vec3::NEG_Y * 4.2, true);
     }
@@ -141,9 +193,13 @@ fn terraces(l: &mut Level) {
         let (from, to) = (v(x, 24.9, -6.0), v(x, 24.9, 6.0));
         l.floor_mut().blades.push(Blade { from, to, period: 240, phase, radius: 1.1, lamp: None, frost: Default::default() });
     }
-    // 3 섬 세 개
+    // 3 섬과 물그릇: 채워서 얼려야 가운데를 딛는다. 비면 20m다.
     l.slab(v(128.6, 24.0, -3.0), Vec2::splat(6.0), Look::Prop);
-    l.slab(v(141.6, 24.0, 3.0), Vec2::splat(6.0), Look::Prop);
+    l.pool(v(141.6, 24.0, 3.0), Vec2::splat(6.0), 1.5, Some(BOWL));
+    let lid = l.slab(v(141.6, 24.0, -13.0), Vec2::splat(6.0), Look::Prop);
+    slide(l, LID, lid, Vec3::Z * 16.0, true);
+    l.switch(SwitchKind::Touch, LID, v(154.0, 24.5, 3.0));
+    l.switches.push(Switch { kind: SwitchKind::Basin, ..bell(BOWL, v(128.6, 25.0, -5.0), None) });
     deck(l, [151.6, 165.6], 24.0);
     // 4 구멍 난 길을 공으로
     l.add_nest(EnemyKind::Chaser, v(157.0, 24.6, 3.0), Vec3::Z);
@@ -152,13 +208,22 @@ fn terraces(l: &mut Level) {
     }
     l.bramble([165.6, 221.6], DEEP, 24.0);
     l.floor_mut().blades.push(Blade { from: v(200.0, 24.9, -3.0), to: v(200.0, 24.9, 3.0), period: 240, phase: 0.0, radius: 1.1, lamp: None, frost: Default::default() });
-    // 5 한 호흡에 종 셋: 하나는 울타리 뒤에 있어 동쪽 벽에 튕겨 맞힌다.
+    // 5 한 호흡에 셋: 한 사람이 울타리 뒤의 물받이를 채우는 동안 한 사람은 회오리에 떠서 난간 너머의 종 둘을 친다.
     deck(l, [221.6, 240.0], 24.0);
     door(l, CHIME_WALL + 0.4, 24.0, [32.0; 2], (CHIMES, true));
     l.wall(v(226.0, 24.0, 4.0), v(226.4, 28.0, south), Look::Hedge);
-    for at in [v(229.9, 29.4, -2.0), v(229.9, 29.4, 2.0), v(227.3, 24.9, 6.6)] {
-        l.switches.push(bell(CHIMES, at, Some(180)));
+    l.wall(v(CHIME_WALL - 0.6, 32.0, north), v(CHIME_WALL + 1.4, 60.0, south), Look::Unseen);
+    let [edge, rail] = PARAPET;
+    l.wall(v(edge, rail - 1.6, -5.0), v(CHIME_WALL, rail - 1.2, 5.0), Look::Prop);
+    l.wall(v(edge, rail - 1.2, -5.0), v(edge + 0.3, rail, 5.0), Look::Prop);
+    for z in [-5.0, 4.7] {
+        l.wall(v(edge + 0.3, rail - 1.2, z), v(CHIME_WALL, rail, z + 0.3), Look::Prop);
     }
+    for z in [-2.0, 2.0] {
+        l.switches.push(bell(CHIMES, v(229.9, rail, z), Some(180)));
+    }
+    // 혼자면 먼저 채우고 종으로 간다.
+    l.switches.push(Switch { kind: SwitchKind::Basin, ..bell(CHIMES, v(228.2, 25.0, 6.2), Some(720)) });
     // 6 돌아보기
     l.switches.push(bell(LOOK_BACK, v(237.5, 26.0, -4.5), None));
 
@@ -175,8 +240,8 @@ fn terraces(l: &mut Level) {
     for (at, big) in [(v(53.0, 5.4, -15.0), false), (v(114.0, 0.8, -6.0), false), (v(134.0, 0.8, -6.0), false), (v(172.0, 12.8, -6.0), false), (v(112.0, 24.8, 6.0), true), (v(18.5, 6.3, -6.5), true)] {
         l.add_fruit(at, big);
     }
-    for (lesson, x) in [(Lesson::Wrap, 114.0), (Lesson::Stand, 128.0), (Lesson::KickBall, 142.0), (Lesson::Ride, 162.0)] {
-        sign_to(l, lesson, v(x, 5.9, 0.0), Vec3::X);
+    for (lesson, x, y) in [(Lesson::Cast(Element::Wind), 20.0, 5.9), (Lesson::Cast(Element::Wind), 121.0, 5.9), (Lesson::Wrap, 134.0, 5.9), (Lesson::KickBall, 142.0, 5.9), (Lesson::Ride, 162.0, 5.9), (Lesson::Cast(Element::Water), 135.6, 28.4)] {
+        sign_to(l, lesson, v(x, y, 0.0), Vec3::X);
     }
 
     // 카메라가 뒤로 물러서는 서쪽 끝과 굴뚝의 바깥벽은 울타리로만 보인다.
@@ -215,7 +280,9 @@ fn well(l: &mut Level) {
         l.slab(v((west + east) / 2.0, y, 0.0), Vec2::new(east - west, 10.0), Look::Prop);
     };
     let rough = |l: &mut Level, x: f32, out: f32, high: [f32; 2]| l.rough(WELL + x, out, high, NARROW);
-    l.chamber(SPANS[1], NARROW, [HEDGE, HEDGE, 52.0, HEDGE]);
+    l.ground([SPANS[1][0], HOLE[0]], NARROW);
+    l.ground([HOLE[1], SPANS[1][1]], NARROW);
+    l.fence(SPANS[1], NARROW, [HEDGE, HEDGE, 52.0, HEDGE]);
     // 거친 면이 벽보다 조금 앞에 오게 벽은 안쪽으로 물린다.
     wall(l, [0.0, 3.8], [0.0, 48.0]);
     wall(l, [84.2, 88.0], [0.0, 52.0]);
@@ -228,12 +295,18 @@ fn well(l: &mut Level) {
         let block = l.wall(v(x - 0.2, high[0], north), v(x + 0.2, high[1], south), Look::Gate(ORB));
         slide(l, ORB, block, Vec3::NEG_Z * BEHIND, true);
     }
-    // 2 구슬
+    // 2 구슬 둘. 벽차기와 물을 다 배워야 옆 단이 열린다.
     l.switch(SwitchKind::Orb(Skill::WallKick), ORB, v(32.0, 1.4, 0.0));
+    l.switch(SwitchKind::Orb(Skill::Water), ORB, v(38.0, 1.4, 0.0));
     for top in [9.5, 18.5, 32.5] {
         l.net([WELL + 28.0, WELL + 36.0], NARROW, top);
         l.floor_mut().nets.last_mut().expect("방금 넣었다").group = Some(ORB);
     }
+
+    // 2-1 얼음 길: 물받이가 차면 구덩이에 물이 고이고, 얼려야 딛는다. 공을 타고 올 때도 얼려야 한다.
+    l.net(HOLE, NARROW, -2.0);
+    l.pool(v(53.0, 0.0, 0.0), Vec2::new(HOLE[1] - HOLE[0], 10.0), 1.6, Some(PIT));
+    l.switches.push(Switch { kind: SwitchKind::Basin, ..bell(PIT, v(42.0, 1.0, -1.8), None) });
 
     // 3 마른 수차: 공이 끼면 그 위로 들려 멈춘다.
     l.add_nest(EnemyKind::Chaser, v(70.0, 0.6, 0.0), Vec3::X);
@@ -245,9 +318,15 @@ fn well(l: &mut Level) {
     rough(l, 4.0, 1.0, [0.0, 12.0]);
     rough(l, 8.6, -1.0, [3.0, 11.3]);
     l.slab(v(4.5, 6.0, 0.0), Vec2::new(1.0, 3.0), Look::Prop);
-    // 5 위에서 오는 공: 새장에는 바닥이 없어 재우면 둑 앞에 떨어진다.
-    l.add_nest(EnemyKind::Chaser, v(14.5, 16.8, 0.0), Vec3::X);
+    // 5 떠서 뿌리는 물: 둑 위의 물받이는 테에 가려 회오리에 떠야 닿는다. 차면 둑 위의 문이 내려가고 디딤판이 솟는다.
     wall(l, [16.0, 19.0], [12.0, 16.0]);
+    wall(l, [16.0, 16.3], [16.0, 17.0]);
+    l.switches.push(Switch { kind: SwitchKind::Basin, ..bell(DAM, v(17.3, 17.0, 0.0), None) });
+    let gate = l.wall(v(18.4, 16.0, north), v(19.0, 19.4, south), Look::Gate(DAM));
+    slide(l, DAM, gate, Vec3::NEG_Y * 3.6, true);
+    wall(l, [18.4, 19.0], [19.4, 23.3]);
+    let step = l.slab(v(14.9, 11.95, 0.0), Vec2::new(2.2, 10.0), Look::Prop);
+    slide(l, DAM, step, Vec3::Y * 2.05, true);
     // 7 벽 하나
     wall(l, [44.2, 48.0], [12.0, 18.0]);
     rough(l, 44.0, -1.0, [12.0, 18.0]);
@@ -276,12 +355,13 @@ fn well(l: &mut Level) {
     l.mover(v(32.0, 20.5, 0.0), v(32.0, 26.5, 0.0), Vec2::splat(4.0), 5.0, 0.0);
     l.floor_mut().movers.last_mut().expect("방금 넣었다").group = Some(ORB);
     wall(l, [27.0, 28.0], [24.0, 26.8]);
-    // 11 창 너머 맞교환: 문 위의 창으로 방울만 지난다.
+    // 11 창 너머의 물받이: 한 사람이 발판을 밟는 동안 한 사람이 문 위의 창으로 물을 뿜는다.
     let gate = l.wall(v(11.6, 24.0, north), v(12.4, 26.6, south), Look::Gate(WINDOW));
     slide(l, WINDOW, gate, Vec3::NEG_Y * 2.8, true);
     l.wall(v(11.8, 26.6, north), v(12.2, 29.6, south), Look::Barrier);
     wall(l, [11.6, 12.4], [29.6, 35.3]);
-    l.switches.push(bell(WINDOW, v(10.4, 28.4, 0.0), Some(120)));
+    l.slab(v(10.4, 27.4, 0.0), Vec2::new(2.0, 2.4), Look::Prop);
+    l.switches.push(Switch { kind: SwitchKind::Basin, ..bell(WINDOW, v(10.4, 28.4, 0.0), Some(120)) });
     plate(l, WINDOW, v(21.0, 24.0, 0.0), None);
     // 12 톱니 갱
     wall(l, [8.8, 9.4], [27.0, 35.3]);
@@ -311,14 +391,26 @@ fn well(l: &mut Level) {
         l.add_fruit(at, big);
     }
     sign(l, Lesson::WallKick, v(19.5, 5.4, -4.2));
-    // 둑 앞: 머리 위의 적을 재워 밟고 넘는다.
-    sign(l, Lesson::Wrap, v(11.6, 19.6, -4.2));
-    sign(l, Lesson::Stand, v(22.4, 19.6, -4.2));
+    // 구덩이 앞: 채우고 얼린다. 둑 앞: 띄우고 뿌린다.
+    sign(l, Lesson::Cast(Element::Water), v(48.0, 5.4, -4.2));
+    for (player, element, x) in [(0, Element::Water, -2.7), (1, Element::Wind, 2.7)] {
+        l.signs.push(Sign { lesson: Lesson::Cast(element), player, pos: v(12.4 + x, 20.4, -4.2), across: Vec3::X });
+    }
     // 들어서면 굴을 내려다보고, 아무것도 없는 가운데 단은 등 뒤에서 달린다. 나머지는 우물의 단면이고, 장치도 모두 한 면에서 움직인다.
     l.zone(v(-1.0, 46.0, north), v(27.5, 60.0, south), View::Chase { way: Way::Line(Vec3::NEG_Z), shot: Shot { up: 14.0, ..FOLLOW } });
     l.zone(v(50.0, 11.5, north), v(67.0, 22.0, south), View::behind(Vec3::X));
     l.zone(v(-1.0, -20.0, north), v(89.0, 60.0, south), View::side(Vec3::NEG_Z, Vec3::ZERO));
     l.floor_mut().reveals.push((1, View::fixed(v(44.0, 58.0, 80.0), v(44.0, 23.0, 0.0))));
+}
+
+/// 바닥이 `foot`이고 둘레의 턱이 `high`인 화분. 밑에서는 속이 보이지 않는다.
+fn pot(l: &mut Level, foot: Vec3, high: f32, half: f32) {
+    let wide = Vec3::new(half, 0.0, half);
+    l.wall(foot - wide - Vec3::Y * 0.4, foot + wide, Look::Prop);
+    for side in [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z] {
+        let (at, along) = (foot + side * (half - 0.1), Vec3::new(side.z.abs(), 0.0, side.x.abs()) * half + side.abs() * 0.1);
+        l.wall(at - along, at + along + Vec3::Y * high, Look::Prop);
+    }
 }
 
 /// 쏘는 종.
@@ -375,8 +467,11 @@ pub fn goal(w: &World) -> &'static str {
     match w.room() {
         Some(0) if on(UP) => "굴뚝 위 끝의 종으로",
         Some(0) if on(DOWN) => "문을 지나 우물로",
+        Some(0) if !w.can(Skill::Wind) => "바람의 구슬을 만지자",
+        Some(0) if !on(BANK) => "회오리에 떠서 바람개비를 돌리자",
         Some(0) => "위 단의 종을 치자",
-        _ if !on(ORB) => "우물 바닥으로",
+        _ if !on(ORB) => "우물 바닥의 두 구슬로",
+        _ if !on(PIT) => "물받이를 채우고 물을 얼리자",
         _ if !on(WHEEL) => "공으로 수차를 멈추자",
         _ if !on(UP) => "위로 올라 종을 치자",
         _ => "우물 밖으로",
@@ -504,6 +599,82 @@ impl<'a> Bot<'a> {
         Input { stick: Vec2::new(camera.right().x, camera.heading.x) * stick, jump, ..Default::default() }
     }
 
+    /// 이 스킬을 쓸 사람인지. 혼자면 짝의 것도 쓴다.
+    pub(crate) fn casts(&self, spell: Spell) -> bool {
+        self.w.solo() || Spell::of(spell.element(), self.i) == spell
+    }
+
+    /// 이 스킬의 원소로 바꾸는 버튼. 배우기 전에 눌렀으면 놓았다가 다시 누른다.
+    fn pick(&self, spell: Spell) -> Option<Element> {
+        let element = Some(spell.element());
+        element.filter(|_| self.w.element(self.i) != element && self.p.held.pick != element)
+    }
+
+    /// 원소를 고르고 `now`면 스킬을 쓴다. 물줄기는 누르고 있는다.
+    pub(crate) fn cast(&self, spell: Spell, now: bool) -> Input {
+        let (own, held) = (Spell::of(spell.element(), self.i) == spell, self.p.held);
+        let ready = now && self.w.element(self.i) == Some(spell.element());
+        let press = |before: bool| ready && (spell == Spell::Jet || self.p.spell_wait == 0 && !before);
+        Input { pick: self.pick(spell), spell: own && press(held.spell), other: !own && press(held.other), ..Default::default() }
+    }
+
+    /// `stand`에 서서 `dir`를 보고 스킬을 쓴다.
+    pub(crate) fn stance(&self, stand: Vec3, dir: Vec3, spell: Spell) -> Input {
+        let off = (stand - self.p.pos).with_y(0.0);
+        let turned = self.p.facing.dot(dir) > 0.99;
+        let aside = off - dir * off.dot(dir);
+        if off.length() > 0.7 || aside.length() > 0.35 {
+            return Input { pick: self.pick(spell), ..self.go(stand.x, stand.y, stand.z) };
+        }
+        // 걸어야 돌아서므로, 지나쳤으면 물러섰다가 앞으로 걷는다.
+        let step = if turned { 0.0 } else if off.dot(dir) < -0.15 && self.p.vel.dot(dir) < 0.05 { -1.0 } else { 2.0 };
+        let stick = self.walk(self.p.pos + dir * step).stick;
+        Input { stick, ..self.cast(spell, turned && self.p.ground.is_some()) }
+    }
+
+    /// `at` 가까이에 선 회오리의 가운데. 곧 사라질 것은 세지 않는다.
+    pub(crate) fn whirl(&self, at: Vec3) -> Option<Vec3> {
+        let whirl = self.w.level.floor.as_ref()?.spells.whirl.as_ref()?;
+        (whirl.wind.pos.distance(at) < 1.2 && whirl.until > self.w.tick + 50).then_some(whirl.wind.pos)
+    }
+
+    /// `at`에 회오리를 세워 타고 `dir`쪽의 턱으로 오른다. 회오리는 턱에서 `NEAR`만큼 앞에 세운다.
+    pub(crate) fn hoist(&self, at: Vec3, dir: Vec3) -> Input {
+        if self.p.ground.is_none() && (self.p.pos - at).with_y(0.0).length() < 3.0 || self.whirl(at).is_some() {
+            let aside = (self.p.pos - at).with_y(0.0);
+            // 회오리에 들 때까지는 가운데로 간다.
+            let inside = (aside - dir * aside.dot(dir)).length() < 1.0 && aside.dot(dir) > -1.4;
+            return Input { jump: false, ..self.walk(if inside { self.p.pos + dir * 5.0 } else { at }) };
+        }
+        let stand = at - dir * 2.5;
+        if self.casts(Spell::Whirl) { self.stance(stand, dir, Spell::Whirl) } else { self.go(stand.x - dir.x, stand.y, stand.z + self.lane) }
+    }
+
+    /// 회오리를 `at`에 세우고 한 사람이 떠서 `dir`를 보고 `spell`을 쓴다. 둘이면 2P가 띄운다.
+    fn float(&self, at: Vec3, dir: Vec3, spell: Spell, high: f32) -> Input {
+        let stand = at - dir * 2.5;
+        let rider = self.casts(spell);
+        if !rider {
+            return if self.whirl(at).is_some() { self.walk(stand) } else {
+                let mate = self.w.players[1 - self.i].as_ref().is_some_and(|m| (m.pos - at).with_y(0.0).length() < 0.5);
+                let stance = self.stance(stand, dir, Spell::Whirl);
+                Input { spell: stance.spell && mate, other: stance.other && mate, ..stance }
+            };
+        }
+        let off = (at - self.p.pos).with_y(0.0);
+        if self.whirl(at).is_none() && self.w.solo() && self.p.ground.is_some() {
+            return self.stance(stand, dir, Spell::Whirl);
+        }
+        let turned = self.p.facing.dot(dir) > 0.97;
+        let near = off.length() < if self.p.ground.is_some() { 0.3 } else { 0.8 };
+        let to = if !near { at } else if turned { self.p.pos } else { self.p.pos + dir * 0.6 };
+        Input { stick: self.walk(to).stick, ..self.cast(spell, turned && self.p.pos.y > high) }
+    }
+
+    pub(crate) fn open(&self, group: usize) -> bool {
+        self.w.level.gates.iter().any(|g| g.group == group && g.t >= 1.0)
+    }
+
     /// x의 두 값 사이에 잠든 공.
     pub(crate) fn ball(&self, [west, east]: [f32; 2]) -> Option<Vec3> {
         let here = |at: &Vec3| (west..east).contains(&at.x) && (at.y - self.p.pos.y).abs() < 8.0;
@@ -592,6 +763,7 @@ impl<'a> Bot<'a> {
             return match x {
                 ..112.0 => self.go(x + 8.0, 24.0, -4.0 + lane),
                 ..125.2 => self.leap([118.6, -3.0 + lane, 6.0], v(128.6, 24.0, -2.0 + lane)),
+                ..138.2 if p.ground.is_some() && !self.iced(0, 110) && !self.open(LID) => self.fill(0, BOWL, v(129.2, 24.0, -1.6 + lane)),
                 ..138.2 => self.leap([131.6, -1.6 + lane, 5.0], v(141.6, 24.0, 2.0 + lane)),
                 ..151.2 => self.leap([144.6, 2.0 + lane, 5.0], v(156.0, 24.0, 2.0 + lane)),
                 ..222.0 => self.ride([150.0, 165.0], v(163.0, 24.0, 0.0), [165.0, 223.0], 5.8),
@@ -616,13 +788,24 @@ impl<'a> Bot<'a> {
             };
         }
         match x {
+            _ if !self.on(WIND) => self.go(8.0, 0.0, 0.0),
             ..105.5 => self.go(x + 10.0, 0.0, lane * 1.5),
-            ..122.0 if y < 3.9 => self.bank([105.0, 122.0], 122.0, v(110.0, 0.0, 1.0)),
-            ..125.0 => self.go(128.5, 0.0, 5.0 + lane),
+            ..122.0 if !self.on(BANK) => if x < 112.0 { self.go(114.0, 0.0, lane) } else { self.float(HIGH_VANE.with_y(0.0) + Vec3::Z * 6.3, Vec3::NEG_Z, Spell::Gust, HIGH_VANE.y + 0.1) },
+            ..125.0 if y < 1.9 => self.go(121.0, 2.0, lane),
+            ..125.0 if y < 3.9 => self.go(123.5, 4.0, lane),
+            ..125.0 => self.go(128.5, 0.0, lane),
             ..143.6 => self.weight(),
             ..195.0 => {
                 let out = self.ride([143.0, 152.0], v(144.6, 0.0, -2.5), [151.0, 195.5], 0.0);
-                if x < 151.0 && w.level.gates[0].t > 0.0 && x < 144.0 { self.go(145.0, 0.0, 0.0) } else { out }
+                if x < 144.0 && self.on(WEIGHT) {
+                    self.go(145.0, 0.0, 0.0)
+                } else if p.ride.is_some() && x < 177.0 && !self.on(HURDLE) {
+                    let gust = self.casts(Spell::Gust);
+                    let cast = if gust { self.cast(Spell::Gust, x > 169.6) } else { Input::default() };
+                    Input { attack: x > 160.0 && (self.i == 1 || w.solo()), stick: out.stick, jump: out.jump, ..cast }
+                } else {
+                    out
+                }
             }
             // 화분 계단은 앞에서 뒤로 돌아 오른다.
             _ if y > 7.5 && z_near(p.pos, 208.5, -5.0) && y > 9.8 => self.go(202.0, 12.0, -5.0),
@@ -635,55 +818,78 @@ impl<'a> Bot<'a> {
         }
     }
 
-    /// 공을 밀어 둑에 붙이고 밟고 넘는다.
-    fn bank(&self, span: [f32; 2], wall: f32, stand: Vec3) -> Input {
-        let p = self.p;
-        if self.on_ball(p) || p.pos.y > stand.y + 1.8 {
-            return Input { jump: self.hop(true), ..self.walk(Vec3::new(wall + 2.0, 0.0, p.pos.z)) };
-        }
-        if !self.lead([span[0], wall]) {
-            return self.go(stand.x - 1.0, stand.y, stand.z - 2.0);
-        }
-        match self.ball(span) {
-            None => self.wrap(stand, span),
-            Some(ball) if ball.x < wall - 1.4 => self.push(ball, Vec3::X),
-            Some(ball) => self.mount(ball),
-        }
+    /// `n`번 웅덩이가 앞으로 `ticks` 동안 얼어 있는지.
+    fn iced(&self, n: usize, ticks: u32) -> bool {
+        self.w.level.floor.as_ref().is_some_and(|f| f.pools[n].until > self.w.tick + ticks)
     }
 
-    /// 공을 발판에 올려 두고 문을 지난다.
+    /// `stand`에서 `n`번 웅덩이를 채우고 얼린다.
+    fn fill(&self, n: usize, group: usize, stand: Vec3) -> Input {
+        let pool = &self.w.level.floor.as_ref().expect("방 안이다").pools[n];
+        let spell = if self.on(group) { Spell::Frost } else { Spell::Jet };
+        if !self.casts(spell) || spell == Spell::Frost && (pool.level < 0.95 || pool.frozen(self.w.tick)) {
+            return self.go(stand.x, stand.y, stand.z);
+        }
+        let to = if spell == Spell::Frost { pool.top } else { self.w.level.switches.iter().find(|s| s.group == group).expect("물받이가 있다").pos };
+        // 옆에서 보는 우물에서는 깊이로 돌아설 수 없다.
+        let dir = if stand.x > WELL { Vec3::X } else { (to - stand).with_y(0.0).normalize() };
+        self.stance(stand, dir, spell)
+    }
+
+    /// 한 사람은 회오리를 세우고 한 사람은 공을 불어 보낸다. 공이 발판에 멎으면 문을 지난다.
     fn weight(&self) -> Input {
-        let v = Vec3::new;
-        let plate = v(134.0, 0.0, 5.0);
-        let span = [125.0, 142.6];
-        if !self.lead(span) {
-            return if self.on(WEIGHT) { self.go(146.0, 0.0, 0.0) } else { self.go(140.5, 0.0, 0.0) };
+        let target = Vec3::new(CATCH, 0.0, LOAD.z);
+        let ball = self.ball([125.0, 142.6]);
+        if self.p.pos.x > 142.0 || ball.is_some_and(|b| (b - LOAD).with_y(0.0).length() < 1.5) && (self.whirl(target).is_none() || self.on(WEIGHT)) {
+            return if self.p.pos.z > 1.8 { self.walk(Vec3::new(self.p.pos.x.min(135.8), 0.0, 0.0)) } else { self.go(146.0, 0.0, 0.0) };
         }
-        match self.ball(span) {
-            Some(ball) if (ball - plate).with_y(0.0).length() < 1.2 => if self.p.pos.x < 139.0 && self.p.pos.z > 2.0 { self.walk(v(139.5, 0.0, 0.5)) } else { self.go(146.0, 0.0, 0.0) },
-            Some(ball) if ball.x < plate.x - 0.5 => self.push(ball, Vec3::X),
-            Some(ball) if ball.x > plate.x + 0.6 => self.push(ball, Vec3::NEG_X),
-            Some(ball) => self.push(ball, Vec3::Z * (plate.z - ball.z).signum()),
-            None => self.wrap(v(133.5, 0.0, 1.5), span),
+        let caught = self.whirl(target).is_some();
+        if (ball.is_some() || !self.w.solo()) && !caught && self.casts(Spell::Whirl) {
+            return self.stance(target - Vec3::X * 2.5, Vec3::X, Spell::Whirl);
+        }
+        if !self.casts(Spell::Gust) {
+            return self.go(CAGE - 0.4, 0.0, 6.6);
+        }
+        match ball {
+            Some(ball) if ball.x < CAGE - 0.7 => {
+                let dir = (target - ball).with_y(0.0).normalize();
+                let to = (self.p.pos - ball).with_y(0.0);
+                let aside = to - dir * to.dot(dir);
+                if to.dot(dir) > -1.4 {
+                    // 공에 걸리지 않게 옆으로 비켜 돌아간다.
+                    return self.walk(ball - dir * 2.2 + aside.normalize_or(dir.cross(Vec3::Y)) * 2.2);
+                }
+                let gust = self.stance(ball - dir * 2.0, dir, Spell::Gust);
+                Input { spell: gust.spell && caught, other: gust.other && caught, jump: false, ..gust }
+            }
+            Some(_) => self.go(133.0, 0.0, 0.0),
+            None => self.wrap(Vec3::new(133.5, 0.0, 1.0), [125.0, 142.6]),
         }
     }
 
-    /// 1P는 북쪽 길에서 쏘고 2P는 남쪽 길에서 밟는다. 혼자면 밟고 나서 동쪽으로 돌아 북쪽 길로 간다.
+    /// 1P는 북쪽 길에서 바람개비를 불고 2P는 남쪽 길의 높은 발판에 오른다. 혼자면 불고 나서 동쪽으로 돌아 남쪽 길로 간다.
     fn lanes(&self) -> Input {
         let at = self.p.pos;
-        let open = |n| self.w.level.gates.iter().any(|g| g.group == n && g.t >= 1.0);
-        let done = [open(SOUTH_LANE), open(NORTH_LANE)];
-        let solo = self.w.solo();
-        let north = if solo { done[1] } else { self.i == 0 };
-        let side = if north { -4.0 } else { 4.0 };
+        let [south, north] = [SOUTH_LANE, NORTH_LANE].map(|g| self.open(g));
+        // 짝이 먼저 지나갔으면 북쪽 문을 열어 줄 사람이 없으니 혼자일 때처럼 간다.
+        let solo = self.w.solo() || south && self.w.players[1 - self.i].as_ref().is_some_and(|m| m.pos.x < 174.0);
+        let mine = if solo { !south } else { self.i == 0 };
+        let side = if mine { -5.0 } else { 3.0 };
         let past = at.x < if at.z < 0.0 { 174.0 } else { 182.0 };
-        if !past && (at.z - side).abs() > 2.0 {
+        if !past && at.z * side < 0.0 {
             // 두 길을 나누는 울타리의 동쪽 끝을 돈다.
             return self.go(200.5, 12.0, if at.x < 199.5 { at.z } else { side });
         }
-        let wait = if north { 178.0 } else { 186.0 };
-        let ready = past || if solo { north } else { done == [true; 2] };
-        Input { attack: north && !solo && !done[0], ..self.go(if ready { 160.0 } else { wait }, 12.0, side) }
+        if past || if solo { south } else { south && north } {
+            // 턱 앞에서는 먼저 옆으로 비킨다.
+            return self.go(if at.x > SHELF[0] && at.z > 3.8 { at.x } else { 160.0 }, 12.0, side);
+        }
+        let v = Vec3::new;
+        if mine {
+            return if south { self.go(179.0, 12.0, side) } else { self.stance(v(179.0, 12.0, side), Vec3::NEG_X, Spell::Gust) };
+        }
+        let [face, top] = SHELF;
+        if at.y > top { self.walk(v(face - 1.7, top, 6.2)) } else if north { self.go(186.0, 12.0, side) } else { self.hoist(v(face + NEAR, 12.0, 6.2), Vec3::NEG_X) }
     }
 
     fn ferry(&self) -> Input {
@@ -701,19 +907,19 @@ impl<'a> Bot<'a> {
         Input { jump: self.hop(false), ..self.walk(v(boat(6), 12.0, self.lane)) }
     }
 
-    /// 문 위의 둘을 치고 나서 벽 너머에 비친 셋째를 겨눈다.
+    /// 한 사람은 울타리 뒤의 물받이를 채우고, 한 사람은 회오리에 떠서 종 둘을 친다. 혼자면 채우고 나서 친다.
     fn chimes(&self) -> Input {
-        let p = self.p;
-        let stand = Vec3::new(224.5, 24.0, self.lane * 2.0);
-        if (p.pos - stand).with_y(0.0).length() > 0.6 {
-            return self.go(stand.x, stand.y, stand.z);
+        let v = Vec3::new;
+        let basin = self.w.level.switches.iter().find(|s| s.group == CHIMES && s.kind == SwitchKind::Basin).expect("물받이가 있다");
+        if if self.w.solo() { basin.on_until < self.w.tick + 200 } else { self.i == 0 } {
+            let stand = v(228.2, 24.0, 3.4);
+            return if self.p.pos.x < 226.8 && self.p.pos.z > 3.0 { self.go(224.0, 24.0, 0.0) } else { self.stance(stand, Vec3::Z, Spell::Jet) };
         }
-        let mut bells = self.w.level.switches.iter().filter(|s| s.group == CHIMES);
-        let above = bells.by_ref().take(2).all(|s| s.on_until > 0);
-        let hidden = bells.next().map_or(p.pos, |s| Vec3::new(CHIME_WALL * 2.0 - s.pos.x, 0.0, s.pos.z));
-        let way = if above { (hidden - p.pos).with_y(0.0).normalize() } else { Vec3::X };
-        let turned = p.facing.dot(way) > 0.999;
-        Input { attack: turned, ..self.walk(p.pos + way * if turned { 0.0 } else { 0.35 }) }
+        let at = v(225.4, 24.0, 0.0);
+        let Some(_) = self.whirl(at) else { return self.stance(at - Vec3::X * 2.5, Vec3::X, Spell::Whirl) };
+        let near = (at - self.p.pos).with_y(0.0).length() < 0.8;
+        let turned = self.p.facing.x > 0.95;
+        Input { attack: turned && self.p.pos.y > PARAPET[1], ..self.walk(if !near { at } else if turned { self.p.pos } else { self.p.pos + Vec3::X * 0.6 }) }
     }
 
     fn well(&self, up: bool) -> Input {
@@ -724,7 +930,10 @@ impl<'a> Bot<'a> {
         let falling = p.ground.is_none();
         match y {
             47.0.. if !up || !falling || x < 29.6 => if up { go(24.0, 48.0) } else { go(32.0, 48.0) },
-            _ if !self.on(ORB) => go(32.0, 0.0),
+            _ if !self.on(ORB) => {
+                let orb = self.w.level.switches.iter().find(|s| s.group == ORB && s.on_until == 0);
+                self.go(orb.map_or(WELL + 32.0, |s| s.pos.x), 0.0, 0.0)
+            }
             35.0.. if up && (falling || (30.3..33.8).contains(&x)) && (27.0..36.5).contains(&x) => self.climb(-1.0),
             35.0.. if !up => match x {
                 ..8.8 => self.climb(1.0),
@@ -743,8 +952,10 @@ impl<'a> Bot<'a> {
             _ if y > 18.5 && x < 36.0 && x > 28.0 => self.bucket(),
             11.0.. => match x {
                 ..8.8 => self.climb(-1.0),
-                ..19.0 if y < 15.9 => self.bank([WELL + 8.6, WELL + 16.0], WELL + 16.0, v(9.6, 12.0)),
-                ..19.5 => self.walk(v(22.0, 12.0)),
+                ..16.0 if !self.on(DAM) => self.float(v(13.4, 12.0), Vec3::X, Spell::Jet, 17.1),
+                ..19.0 if y < 13.9 => go(14.9, 14.0),
+                ..19.0 if y < 15.9 => go(17.3, 17.0),
+                ..19.5 => go(22.0, 12.0),
                 ..28.6 => self.leap([WELL + 28.0, 0.0, 6.0], v(38.0, 12.0)),
                 ..48.0 if y < 17.9 || falling => self.scale(),
                 ..52.0 if y > 14.0 => self.walk(v(54.0, 12.0)),
@@ -753,7 +964,13 @@ impl<'a> Bot<'a> {
             },
             _ if x < 8.8 => if falling || x < 7.6 { self.climb(-1.0) } else { go(6.3, 0.0) },
             _ if self.on(WHEEL) => go(if x > 14.5 { 9.0 } else { 6.0 }, 0.0),
-            _ => if x < 60.0 && p.ride.is_none() && self.ball([WELL + 8.0, WELL + 90.0]).is_none() { go(63.0, 0.0) } else { self.ride([WELL + 60.0, WELL + 82.0], v(76.5, 0.0), [WELL + 58.0, WELL + 5.0], 0.0) },
+            _ if x < 62.8 && p.ride.is_none() && !(x < 43.0 && self.ball([WELL + 8.0, WELL + 43.0]).is_some()) => if p.ground.is_some() && x < 42.8 && !self.iced(1, 200) { self.fill(1, PIT, v(37.5, 0.0)) } else { go(66.0, 0.0) },
+            _ => {
+                let out = self.ride([WELL + 60.0, WELL + 82.0], v(76.5, 0.0), [WELL + 64.0, WELL + 5.0], 0.0);
+                // 공은 언 물 위로 지나간다.
+                let thaw = x > 43.0 && !self.iced(1, 130) && (p.ride.is_some() || self.on_ball(p));
+                if thaw { Input { special: false, ..if self.casts(Spell::Frost) { Input { stick: out.stick, ..self.cast(Spell::Frost, p.facing.x < -0.9) } } else { out } } } else { out }
+            }
         }
     }
 
@@ -765,18 +982,16 @@ impl<'a> Bot<'a> {
     }
 
     fn window(&self) -> Input {
-        let p = self.p;
-        let x = p.pos.x - WELL;
-        let open = self.w.level.gates.iter().any(|g| g.group == WINDOW && g.t >= 1.0);
+        let open = self.open(WINDOW);
         let step = |x: f32| self.go(WELL + x, 24.0, 0.0);
         if open {
             return step(9.0);
         }
-        // 둘이면 1P가 쏘고 2P가 밟고, 혼자면 밟은 뒤에 쏜다.
+        // 둘이면 1P가 뿜고 2P가 밟고, 혼자면 밟은 뒤에 뿜는다.
         let shooter = self.i == 0 && !self.w.solo();
         let held = self.w.level.switches.iter().any(|s| s.group == WINDOW && s.kind == SwitchKind::Plate && s.on_until > self.w.tick + 200);
         if shooter || self.w.solo() && held {
-            Input { attack: x < 19.5 && p.facing.x < 0.0, ..step(if x > 18.5 { 18.0 } else { x }) }
+            self.stance(Vec3::new(WELL + 18.0, 24.0, 0.0), Vec3::NEG_X, Spell::Jet)
         } else {
             step(21.0)
         }
@@ -1313,11 +1528,15 @@ mod tests {
         // 이정표는 층층 화단의 아홉 개 다음에 우물의 여덟 개가 있다. 화단의 6번부터는 우물을 나온 뒤다.
         let camp = camp.unwrap_or(0);
         let mut on = vec![];
+        on.extend((camp >= 1).then_some(WIND));
+        on.extend((camp >= 2).then_some(BANK));
+        on.extend((camp >= 4).then_some(HURDLE));
+        on.extend((camp >= 10).then_some(PIT));
         on.extend((camp >= 6).then_some(DOWN));
         on.extend((camp >= 6 && camp != 9).then_some(ORB));
         on.extend(((6..9).contains(&camp) || camp == 16).then_some(UP));
         w.level.switches.iter_mut().filter(|s| on.contains(&s.group)).for_each(|s| s.on_until = u32::MAX);
-        w.party.skills = if on.contains(&ORB) { vec![Skill::WallKick] } else { vec![] };
+        w.party.skills = if on.contains(&ORB) { vec![Skill::Wind, Skill::WallKick, Skill::Water] } else if on.contains(&WIND) { vec![Skill::Wind] } else { vec![] };
         players.iter().for_each(|&i| w.join(i));
         w
     }
@@ -1388,14 +1607,14 @@ mod tests {
         let mut w = world(level(), 2, &[]);
         let bucket = |w: &World| w.level.blocks[w.level.floor.as_ref().unwrap().movers[1].block].center.y;
         put(&mut w, 0, Vec3::new(WELL + 32.0, 47.0, 0.0));
-        put(&mut w, 1, Vec3::new(WELL + 40.0, 0.0, 0.0));
+        put(&mut w, 1, Vec3::new(WELL + 38.0, 0.0, 0.0));
         assert!(bucket(&w) < -900.0 && !w.can(Skill::WallKick));
-        for _ in 0..400 {
+        for _ in 0..600 {
             w.step([IDLE; 2]);
             // 떨어지는 동안에도 화면은 바닥 밑을 비추지 않는다.
             assert!(w.cameras[0].target().y > 0.0);
         }
-        assert!(w.can(Skill::WallKick) && player(&w, 0).pos.y < 1.0 && w.falls == 0);
+        assert!(w.can(Skill::WallKick) && w.can(Skill::Water) && player(&w, 0).pos.y < 1.0 && w.falls == 0);
         assert!(bucket(&w) > 20.0 && w.level.gates.iter().filter(|g| g.group == ORB).all(|g| g.t >= 1.0));
         // 단에서 떨어지면 받지만, 뒤늦게 우물에 들어온 사람은 바닥까지 떨어진다.
         put(&mut w, 0, Vec3::new(WELL + 27.0, 12.0, 0.0));
@@ -1409,23 +1628,109 @@ mod tests {
         assert!(held);
     }
 
-    /// 발판에서 내려오면 문은 혼자여도 1초 안에 닫힌다. 공을 올려 두면 열려 있다.
+    /// 번호가 `group`인 첫 문이 열린 만큼.
+    fn gate(w: &World, group: usize) -> f32 {
+        w.level.gates.iter().find(|g| g.group == group).unwrap().t
+    }
+
+    /// 발판이 비면 문은 혼자여도 1초 안에 닫힌다. 공을 올려 두면 열려 있다.
     #[test]
     fn weight_door_needs_a_weight() {
         let mut w = world(level(), 1, &[]);
-        let plate = Vec3::new(134.0, 0.0, 5.0);
-        put(&mut w, 0, plate);
+        put(&mut w, 0, LOAD);
         run(&mut w, 60);
-        assert_eq!(w.level.gates[0].t, 1.0);
+        assert_eq!(gate(&w, WEIGHT), 1.0);
         put(&mut w, 0, Vec3::new(140.0, 0.0, 0.0));
         run(&mut w, 60);
-        assert_eq!(w.level.gates[0].t, 0.0);
-        let nest = w.level.enemies.iter().position(|e| e.home.x == 130.0).unwrap();
-        w.level.enemies[nest].alive = false;
-        w.level.enemies[nest].pos = plate + Vec3::Y * 0.7;
-        w.lull(nest);
+        assert_eq!(gate(&w, WEIGHT), 0.0);
+        sleep_at(&mut w, LOAD);
         run(&mut w, crate::ball::BALL_TICKS + 60);
-        assert_eq!(w.level.gates[0].t, 1.0);
+        assert_eq!(gate(&w, WEIGHT), 1.0);
+    }
+
+    /// 무게 문의 둥지에서 나온 적을 `at`에 재운다.
+    fn sleep_at(w: &mut World, at: Vec3) {
+        let nest = w.level.enemies.iter().position(|e| e.home.x == 128.5).unwrap();
+        w.level.enemies[nest].alive = false;
+        w.level.enemies[nest].pos = at + Vec3::Y * 0.7;
+        w.lull(nest);
+    }
+
+    /// 공을 차 넣기만 해서는 멎지 않고, 사람은 우리 속에 들어가지 못한다. 회오리가 있으면 붙든다.
+    #[test]
+    fn only_a_whirl_stops_the_ball_on_the_plate() {
+        for (whirl, z) in [(false, 5.2), (false, 4.4), (false, 6.0), (true, 5.2), (true, 4.4), (true, 6.0)] {
+            let mut w = world(level(), 2, &[Skill::Wind]);
+            sleep_at(&mut w, Vec3::new(130.0, 0.0, z));
+            put(&mut w, 0, Vec3::new(128.0, 0.0, z));
+            put(&mut w, 1, Vec3::new(CATCH - 2.5, 0.0, LOAD.z));
+            for p in w.players.iter_mut().flatten() {
+                p.facing = Vec3::X;
+            }
+            let spell = Input { spell: true, ..IDLE };
+            w.step([IDLE, if whirl { spell } else { IDLE }]);
+            w.step([spell, IDLE]);
+            run(&mut w, 200);
+            assert_eq!(gate(&w, WEIGHT) == 1.0, whirl, "{whirl} {z}");
+        }
+        for (z, wait) in [(5.2, 0), (5.2, 12), (3.2, 6), (7.4, 9)] {
+            let mut w = world(level(), 1, &[]);
+            w.level.enemies.clear();
+            put(&mut w, 0, Vec3::new(130.0, 0.0, z));
+            for t in 0..200 {
+                let input = Input { stick: toward(&w, 0, Vec2::X), jump: t > 20 + wait && t % 40 < 20, ..IDLE };
+                w.step([input, IDLE]);
+                assert!(player(&w, 0).pos.x < CAGE + 1.0 && gate(&w, WEIGHT) == 0.0, "{z} {wait} {}", player(&w, 0).pos);
+            }
+        }
+    }
+
+    /// 화분과 난간과 둑의 테 속은 장화를 신고 뛰어도 보이지 않고, 회오리에 뜨면 보인다.
+    #[test]
+    fn high_things_are_seen_only_from_a_whirl() {
+        let spots = [(HIGH_VANE, 0.0, DEEP), (Vec3::new(229.9, PARAPET[1], 2.0), 24.0, DEEP), (Vec3::new(WELL + 17.3, 17.0, 0.0), 12.0, [0.0, 0.1])];
+        let l = level();
+        for (at, floor, [north, south]) in spots {
+            let mut seen = 0;
+            for x in (-24..=-4).map(|n| at.x + n as f32 * 0.5) {
+                for z in (0..=((south - north) * 2.0) as i32).map(|n| (north + n as f32 * 0.5).clamp(-7.5, 7.5)) {
+                    let see = |up: f32| l.same_room(at, Vec3::new(x, floor + up, z));
+                    assert!(!see(RADIUS) && !see(3.6) && !see(4.85), "{at} {x} {z}");
+                    seen += i32::from(see(6.3));
+                }
+            }
+            assert!(seen > 10, "{at} {seen}");
+        }
+    }
+
+    /// 봇이 그 스킬만 쓰지 않으면 그 자리의 문이 열리지 않는다.
+    #[test]
+    fn every_scene_needs_its_skill() {
+        let cases = [
+            (None, Spell::Gust, BANK), (None, Spell::Whirl, BANK),
+            (Some(2), Spell::Whirl, WEIGHT), (Some(2), Spell::Gust, HURDLE),
+            (Some(4), Spell::Gust, SOUTH_LANE), (Some(4), Spell::Whirl, NORTH_LANE),
+            (Some(6), Spell::Jet, BOWL), (Some(6), Spell::Frost, CHIMES),
+            (Some(8), Spell::Jet, CHIMES), (Some(8), Spell::Whirl, CHIMES),
+            (Some(9), Spell::Jet, PIT), (Some(9), Spell::Frost, WHEEL),
+            (Some(9), Spell::Whirl, DAM), (Some(10), Spell::Jet, WINDOW), (Some(13), Spell::Jet, WINDOW),
+        ];
+        for players in [&[0][..], &[1], &[0, 1]] {
+            for (camp, spell, group) in cases {
+                let mut w = from_camp(players, camp);
+                for _ in 0..60 * 40 {
+                    let inputs = [0, 1].map(|i| {
+                        let input = w.bot(i);
+                        let using = input.pick.or(w.element(i)) == Some(spell.element());
+                        let own = Spell::of(spell.element(), i) == spell;
+                        Input { spell: input.spell && !(using && own), other: input.other && !(using && !own), ..input }
+                    });
+                    w.step(inputs);
+                    let opened = if group == WEIGHT { gate(&w, group) == 1.0 } else { w.level.group_on(group, w.tick) };
+                    assert!(!opened, "{players:?} {camp:?} {spell:?}");
+                }
+            }
+        }
     }
 
     /// 종 셋은 3초 안에 모두 울려야 켜진 채로 남는다.
@@ -1451,6 +1756,8 @@ mod tests {
             w.pass(0, 1);
             let push = Input { stick: Vec2::X * way, ..IDLE };
             (0..480).for_each(|_| w.step([push; 2]));
+            // 구덩이에 빠졌으면 돌아올 때까지 기다린다.
+            run(&mut w, 200);
             assert!(w.players.iter().flatten().all(|p| p.pos.y > 48.0 || p.pos.y < 1.0), "{players}인 {way} {:?}", player(&w, 0).pos);
         }
     }
@@ -1566,7 +1873,6 @@ mod tests {
         }
     }
 
-    /// 발판에서 힘껏 달려가도 문은 이미 뛰어넘을 수 없게 올라와 있다.
     /// 예고를 보고 기다린 사람이 다음 돌이 떨어지기 전에 지날 틈이 있어야 한다. 갱의 반은 2초쯤 걸린다.
     #[test]
     fn stones_leave_time_to_pass_and_a_place_to_wait() {
@@ -1580,25 +1886,6 @@ mod tests {
             assert!(clear > 150, "{clear}");
             let reach = Drop::RADIUS + RADIUS;
             assert!((0..d.period).filter_map(|t| d.at(t)).all(|(at, _)| at.distance(ledge) > reach));
-        }
-    }
-
-    #[test]
-    fn nobody_outruns_the_weight_door() {
-        for (z, aim) in [(5.0, 1.5), (4.0, 1.5), (3.5, 0.0)] {
-            let mut w = world(level(), 1, &[]);
-            w.level.enemies.clear();
-            let plate = w.level.switches.iter().find(|s| s.group == WEIGHT).unwrap().pos;
-            put(&mut w, 0, plate.with_z(z) - Vec3::X * 1.5);
-            run(&mut w, 60);
-            w.players[0].as_mut().unwrap().vel.x = RUN_SPEED;
-            while player(&w, 0).pos.x < 142.0 {
-                assert!(w.tick < 200);
-                let to = Vec2::new(143.0, -aim) - Vec2::new(player(&w, 0).pos.x, -player(&w, 0).pos.z);
-                w.step([Input { stick: toward(&w, 0, to.normalize()), ..IDLE }, IDLE]);
-            }
-            let rise = (1.0 - w.level.gates[0].t) * 4.2;
-            assert!(rise > 3.3, "{z} {rise}");
         }
     }
 
@@ -1734,7 +2021,7 @@ mod tests {
             go_in(&mut w);
             assert!(w.place() == Place::Rooms && w.finished.is_none() && !w.level.group_on(ORB, w.tick));
             finish(&mut w, None, 60 * 60);
-            assert_eq!(w.party.skills, Place::Rooms.skills());
+            assert!(w.party.skills.len() == Place::Rooms.skills().len() && Place::Rooms.skills().iter().all(|&s| w.can(s)));
             settle(&mut w);
             (0..crate::LEAVE_TICKS + crate::shop::GRAND.done + 5).for_each(|_| w.step([IDLE; 2]));
             let end = w.tick + 60 * 900;
@@ -1798,22 +2085,6 @@ mod tests {
                 });
                 assert!(up, "x {x}, {top}m, {delay}틱 늦게 {tap}틱 동안: {}", player(&w, 0).pos);
             }
-        }
-    }
-
-    /// 둑 앞 어디에 서도 머리 위로 따라온 적을 재울 수 있다.
-    #[test]
-    fn the_enemy_overhead_can_be_put_to_sleep_from_anywhere() {
-        for x in [9.5, 10.5, 11.5, 12.5, 13.5, 14.5, 15.3] {
-            let mut w = in_shafts(Vec3::new(WELL + x, 12.0, 0.0));
-            let stick = walk(&w, 0, player(&w, 0).pos + Vec3::X * 3.0);
-            (0..3).for_each(|_| w.step([Input { stick, ..IDLE }, IDLE]));
-            (0..120).for_each(|_| w.step([IDLE; 2]));
-            let slept = (0..180).any(|t| {
-                w.step([Input { attack: t % 20 < 10, ..IDLE }, IDLE]);
-                w.level.enemies.iter().any(|e| e.ball.is_some() && e.home.distance(Vec3::new(WELL + 14.5, 16.8, 0.0)) < 1.0)
-            });
-            assert!(slept, "x {x}");
         }
     }
 }
