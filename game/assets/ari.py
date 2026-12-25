@@ -66,6 +66,9 @@ def ari_arms(k):
 out, = sys.argv[sys.argv.index("--") + 1:]
 base = princess()
 rig = base["Skeleton"]
+# 색은 그대로 두고, 줄여 볼 때 이음매로 배어 나오는 빈칸의 검은빛만 메운다.
+for name in ("AriFace", "AriHair", "AriBody"):
+    dye(base[name], lambda at, color: color)
 join("AriHead", visage(base["AriFace"], rig) + [base["AriHair"]], rig)
 join("Ari", [base["AriBody"]], rig)
 BONES = {b.name: (b.parent and b.parent.name, (b.head_local.x, b.head_local.z, -b.head_local.y)) for b in rig.data.bones}
