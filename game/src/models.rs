@@ -1,6 +1,6 @@
 //! 기본 도형을 조립한 모형과 배경.
 
-use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
+use glam::{Mat4, Quat, Vec2, Vec3, Vec3Swizzles, Vec4};
 use sim::ball::BALL_WARNING;
 use sim::boss::{Boss, Hazard, HazardKind, Prop, PropKind, RING_WIDTH};
 use sim::castle::{self, Blade, Floor, Place};
@@ -652,7 +652,8 @@ fn nets(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
             let cell = (Vec2::new((n % count.x as u32) as f32, (n / count.x as u32) as f32) + 0.5) * wide / count;
             let middle = Vec3::new(net.low.x + cell.x, net.top, net.low.y + cell.y);
             // 사람 곁에서만 보인다. 카메라 앞까지 채우면 잎이 화면을 가리고, 여러 높이에 그물을 친 곳에서는 저를 받을 것만 보인다.
-            let under = |p: &&sim::Player| (-3.0..15.0).contains(&(p.pos.y - net.top));
+            let nearer = |o: &sim::castle::Net, at: Vec3| o.group == net.group && net.top < o.top && o.top <= at.y && at.xz().cmpge(o.low).all() && at.xz().cmple(o.high).all();
+            let under = |p: &&sim::Player| (0.0..15.0).contains(&(p.pos.y - net.top)) && !floor.nets.iter().any(|o| nearer(o, p.pos));
             let far = world.players.iter().flatten().filter(under).map(|p| (p.pos - middle).with_y(0.0).length()).fold(f32::INFINITY, f32::min);
             let near = ((14.0 - far) / 6.0).min(1.0);
             if near <= 0.0 {
