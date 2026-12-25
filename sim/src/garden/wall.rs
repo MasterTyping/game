@@ -165,7 +165,9 @@ pub(super) fn build(l: &mut Level, at: f32) {
     l.wall(v(256.6, 0.0, -1.7), v(265.6, 12.0, 1.7), Look::Prop);
     let [west, east] = [261.6, 265.6];
     l.wall(v(west, 16.6, -2.2), v(east, 17.0, 2.2), Look::Prop);
-    l.wall(v(west, 17.0, -2.2), v(west + 0.4, 19.6, 2.2), Look::Prop);
+    // 밑에서도 바람개비가 비쳐 보인다. 막은 스킬을 지나 보내므로 돌풍은 그 뒤의 보이지 않는 벽이 막는다.
+    l.wall(v(west, 17.0, -2.2), v(west + 0.2, 19.6, 2.2), Look::Barrier);
+    l.wall(v(west + 0.2, 17.0, -2.2), v(west + 0.4, 19.6, 2.2), Look::Unseen);
     for z in [-2.0, 2.0] {
         l.wall(v(west + 0.4, 17.0, z - 0.2), v(east, 22.0, z + 0.2), Look::Prop);
     }
@@ -646,7 +648,28 @@ mod tests {
         }
     }
 
-    /// 짝이 먼저 올라가 버려도 솟은 계단으로 따라간다.
+    /// 높은 바람개비는 회오리 없이는 어디에서 두 번 뛰며 불어도 돌지 않는다.
+    #[test]
+    fn the_high_vane_needs_the_whirl() {
+        for (x, z) in [255.5, 257.5, 259.5, 261.5, 263.0, 264.5].into_iter().flat_map(|x| [-4.0, -3.0, 0.0, 3.0, 4.0].map(|z| (x, z))) {
+            for wait in [20, 28, 36, 44] {
+                let mut w = world(&[0], [x, 12.0]);
+                put(&mut w, 0, Vec3::new(x, 12.0, z));
+                w.heroes[0].element = Element::Wind;
+                for t in 0..90 {
+                    // 누르고, 놓았다 다시 뛰고, 그 뒤의 어느 때에 분다.
+                    w.step([Input { jump: t < 20 || t > 21, ..Input::default() }, Input::default()]);
+                    if t == wait {
+                        let input = cast(&Bot::new(&w, 0, w.players[0].as_ref().unwrap()), Spell::Gust, Vec3::X * AT + HIGH);
+                        w.step([Input { jump: true, spell: true, ..input }, Input::default()]);
+                    }
+                }
+                assert!(!w.level.group_on(VANE, w.tick), "{x} {z} {wait}");
+            }
+        }
+    }
+
+    /// 짝이 먼저 올라가 버려도 나타난 발판으로 따라간다.
     #[test]
     fn whoever_is_left_below_the_cliff_can_follow() {
         for (first, last) in [(0, 1), (1, 0)] {
