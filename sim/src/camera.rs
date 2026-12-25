@@ -857,7 +857,8 @@ impl World {
             _ => None,
         };
         let zones = both.map_or(zones, |n| [Some(n); 2]);
-        let joint = shared.is_some() || both.is_some() || duo.is_some();
+        // 움직이지 않는 화면을 함께 보는 방에서는 합치고 나눌 때 옮길 것이 없다.
+        let joint = matches!(shared, Some(View::Chase { .. })) || both.is_some() || duo.is_some();
         if duo.is_some() && !self.cameras[0].joint {
             self.cameras[1] = self.cameras[0];
             self.prev_cameras[1] = self.prev_cameras[0];
@@ -866,7 +867,7 @@ impl World {
         let moving = self.players.iter().flatten().any(|p| p.held.stick.length() > TILT);
         self.reveal = self.reveal.map(|(view, ticks, most)| (view, ticks + 1, most)).filter(|&(_, ticks, most)| !self.calm && ticks < most[usize::from(!moving)]);
         // 움직이는 화면은 온 화면에 한 번만 보여 준다. 끝나면 둘로 갈라지며 저마다의 사람에게 내려온다.
-        self.one_screen = joint || !self.solo() && matches!(self.reveal, Some((View::Rail { .. }, ..)));
+        self.one_screen = shared.is_some() || joint || !self.solo() && matches!(self.reveal, Some((View::Rail { .. }, ..)));
         let slow = if self.calm { CALM } else { 1.0 };
         // `render.rs`에서 그리는 화면의 비율. 좁거나 납작하면 시야를 맞춰 넓히고 좁힌다.
         let wide = if self.solo() || self.one_screen { 16.0 / 9.0 } else if self.stacked() { 2.2 } else { 1.1 };
