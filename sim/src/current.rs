@@ -305,6 +305,7 @@ mod tests {
 
     use super::*;
     use crate::castle::Place;
+    use crate::level::Look;
     use crate::rooms::{self, DELIVERED};
     use crate::rpg::Skill;
     use crate::spell::{Spell, Whirl};
@@ -358,12 +359,21 @@ mod tests {
         for players in [&[0][..], &[1], &[0, 1]] {
             let mut w = world(players, &[]);
             let (mut last, mut ridden) = ([Vec3::ZERO; 2], [false; 2]);
+            // 극장 안에서 잰 틱, 몸이 가려진 틱, 이어서 가려진 틱과 그 가장 긴 것
+            let mut hidden = [[0u32; 4]; 2];
             while !w.players.iter().flatten().all(|p| p.pos.x > 88.0) {
                 w.step([w.bot(0), w.bot(1)]);
                 let at: Vec<_> = w.players.iter().flatten().map(|p| p.pos).collect();
                 assert!(w.time() < 60 * 150, "{players:?} {at:.1?} {:?}", currents(&w).iter().map(|c| c.line).collect::<Vec<_>>());
                 for (i, p) in w.players.iter().enumerate().filter_map(|(i, p)| Some((i, p.as_ref()?))) {
                     let vel = std::mem::replace(&mut last[i], p.vel);
+                    let (eye, head) = (w.cameras[i].eye(), p.pos + Vec3::Y * 0.5);
+                    if (14.0..80.0).contains(&p.pos.x) && !w.paused() {
+                        let shut = w.level.blocks.iter().filter(|b| b.solid() && b.look != Look::Unseen).any(|b| b.ray(head, eye - head).is_some_and(|(t, _)| t < 1.0));
+                        let [all, bad, run, most] = &mut hidden[i];
+                        (*all, *bad, *run) = (*all + 1, *bad + u32::from(shut), if shut { *run + 1 } else { 0 });
+                        *most = (*run).max(*most);
+                    }
                     // 타고 내리는 순간까지 몸이 튀지 않는다. 뛰거나 회오리에 뜰 때와 바닥에 닿는 틱은 뺀다.
                     let jolt = if p.stream.is_some() && ridden[i] { 1.6 } else { 9.0 };
                     ridden[i] = p.stream.is_some();
@@ -372,6 +382,7 @@ mod tests {
             }
             println!("{players:?} {:.1}초, 떨어진 수 {}", w.time() as f32 / 60.0, w.falls);
             assert_eq!(w.falls, 0);
+            assert!(hidden.iter().all(|[all, bad, _, most]| bad * 100 <= *all && *most <= 20), "{players:?} {hidden:?}");
         }
     }
 
