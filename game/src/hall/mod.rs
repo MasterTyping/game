@@ -132,6 +132,8 @@ pub struct Mood {
     pub flicker: f32,
     /// 달빛이 드는 창. 셰이더의 `Scene::panes`와 같다.
     pub window: [Vec4; 2],
+    /// 창이 난 벽의 처음과 끝. 그 밖에는 달빛이 들지 않는다.
+    pub ends: Vec2,
     pub kind: u32,
 }
 
@@ -150,6 +152,7 @@ impl Mood {
         wet: 0.0,
         flicker: 0.08,
         window: [Vec4::ZERO; 2],
+        ends: Vec2::ZERO,
         kind: 0,
     };
 }
@@ -379,6 +382,12 @@ fn ways(level: &Level, floor: &Floor, room: usize) -> Vec<Bounds> {
     out
 }
 
+/// 껍데기의 큰 창. 원점은 턱의 가운데이고 폭 4.6, 높이 9에 `size`를 곱한다.
+pub fn window(out: &mut Vec<Instance>, at: Vec3, turn: Quat, size: Vec3, stone: Vec3, pane: Vec3) {
+    out.push(instance(HallWindow, at, turn, size, stone.extend(1.0), BRICK));
+    out.push(Instance { form: GLAZED, ..instance(HallGlass, at, turn, size, pane.extend(1.0), GLOW) });
+}
+
 struct Mason<'a> {
     out: &'a mut Vec<Instance>,
     ways: Vec<Bounds>,
@@ -421,9 +430,8 @@ impl Mason<'_> {
         // 등진 벽은 좀처럼 보이지 않아 맨 위의 창만 낸다.
         for n in if tint < 1.0 { lights.count - 1 } else { 0 }..lights.count {
             let (at, size) = (at.with_y(lights.foot + n as f32 * lights.storey), lights.size.extend(1.0));
-            if self.stone(HallWindow, at, turn, size) {
-                let color = self.panes[n as usize % 2] * tint;
-                self.out.push(Instance { form: GLAZED, ..instance(HallGlass, at, turn, size, color.extend(1.0), GLOW) });
+            if self.free(HallWindow, at, turn, size) {
+                window(self.out, at, turn, size, self.stone, self.panes[n as usize % 2] * tint);
             }
         }
     }
@@ -665,6 +673,7 @@ fn shine(level: &Level, floor: &Floor, room: usize, hall: &Hall) -> Mood {
     let spring = hall.sections.iter().map(|s| s.spring).fold(0.0, f32::max);
     let sides = sides(hall, edges(level, room));
     let mut key = Vec3::from(tone.key);
+    let mut ends = Vec2::ZERO;
     let (sun, kind, window) = match hall.moon {
         Moon::North | Moon::East => {
             let side = &sides[if hall.moon == Moon::North { 2 } else { 1 }];
@@ -678,6 +687,7 @@ fn shine(level: &Level, floor: &Floor, room: usize, hall: &Hall) -> Mood {
             let plane = side.at(0.0, 0.0, bay.back);
             let from = side.at(first, 0.0, 0.0);
             let (plane, from) = if hall.moon == Moon::North { (plane.z, from.x) } else { (plane.x, from.z) };
+            ends = Vec2::new(from, from + side.long - first * 2.0);
             let glass = |[half, sill, spring, tip]: [f32; 4], foot: f32, size: Vec2, storey: f32| [Vec4::new(plane, from, step, half * size.x), Vec4::new(foot + sill * size.y, foot + spring * size.y, foot + tip * size.y, storey)];
             let window = match lights(sill(bay), bay.section.spring, step).filter(|_| !real) {
                 Some(l) => glass(GLASS, l.foot, l.size, if l.count > 1 { l.storey } else { 0.0 }),
@@ -699,11 +709,13 @@ fn shine(level: &Level, floor: &Floor, room: usize, hall: &Hall) -> Mood {
     };
     // 보스 무대의 젖은 바닥은 붉은 예고를 흐린다.
     let arena = floor.boss.as_ref().is_some_and(|b| floor.room(b.home) == room);
+    // 팔랑의 무대는 바깥 고리가 무너지면 밑이 허공이라, 밝혀야 높이와 발밑이 보인다.
+    let lift = if arena && floor.place == Place::Garden { 1.5 } else { 1.0 };
     Mood {
-        low: tone.low.into(),
-        high: tone.high.into(),
+        low: Vec3::from(tone.low) * lift,
+        high: Vec3::from(tone.high) * lift,
         key,
-        mist: tone.mist.into(),
+        mist: Vec3::from(tone.mist) * lift,
         density: tone.density,
         sun,
         shut: hall.shut,
@@ -711,6 +723,7 @@ fn shine(level: &Level, floor: &Floor, room: usize, hall: &Hall) -> Mood {
         pit: hall.pit,
         wet: if arena { 0.0 } else { tone.wet },
         window,
+        ends,
         kind,
         ..Mood::OPEN
     }

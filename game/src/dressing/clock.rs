@@ -1,4 +1,4 @@
-use std::f32::consts::{FRAC_PI_2, PI, TAU};
+use std::f32::consts::{FRAC_PI_2, PI};
 
 use glam::{Quat, Vec3};
 use sim::castle::Place;
@@ -68,7 +68,7 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots) {
     let mut last = Vec3::INFINITY;
     for s in &spots.ground {
         // 벽에서 굴러 나온 듯 가까이에만 두고 길 한가운데는 비운다.
-        if s.luck < 0.16 && spots.feet.iter().any(|f| f.at.distance(s.at) < 2.3) && s.at.distance(last) > 3.0 {
+        if s.luck < 0.06 && spots.feet.iter().any(|f| f.at.distance(s.at) < 2.3) && s.at.distance(last) > 3.0 {
             last = s.at;
             let kinds = [(GearHeap, 0.34), (OilCans, 0.7), (SpringCoils, 0.42), (CableSpool, 0.40)];
             let first = (s.roll(5) * 4.0) as usize;
@@ -86,19 +86,8 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots) {
         for i in 0..count as u32 {
             rig.turned(BrassNosing, Vec3::X * ((i as f32 + 0.5) * long / count - 0.5), Quat::IDENTITY, Vec3::new(long / count / 2.0, 1.0, 1.0), Vec3::ONE);
         }
-        for i in (0..if belted { 0 } else { edge.len() }).step_by(2) {
-            rig.turned(JoistEnd, Vec3::new(i as f32, -0.22, -0.08), Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
-        }
-        // 밑의 바닥은 1.2m보다 깊다는 것만 안다.
-        for s in edge.iter().filter(|s| s.luck < 0.05) {
-            hang(out, s.at + s.out * 0.1, s.turn(), 0.62);
-        }
-    }
-    let mut last = Vec3::INFINITY;
-    for s in spots.roofs.iter().filter(|s| s.high > 1.3) {
-        if s.luck < 0.12 && s.at.distance(last) > 6.5 {
-            last = s.at;
-            hang(out, s.at, Quat::from_rotation_y(s.roll(6) - 0.5), (s.high / 1.8).min(1.1));
+        for i in (0..if belted { 0 } else { edge.len() }).step_by(4) {
+            rig.turned(JoistEnd, Vec3::new(i as f32, -0.22, -0.08), Quat::IDENTITY, Vec3::ONE, SOOT);
         }
     }
 }
@@ -272,9 +261,9 @@ fn banner(rig: &mut Rig, s: &Spot) {
 // ---- 바닥
 
 /// 긴 쪽과 짧은 쪽(m), 만드는 함수. 모두 바닥과 거의 같은 높이라 밟고 지나간다. 둥근 것은 발판 스위치로, 문짝과 쇠살과 쇠판은 함정으로 보이므로 만들지 않는다.
-const BROAD: [([f32; 2], Maker); 3] = [([7.0, 5.0], inlay), ([4.0, 4.0], chalk), ([5.0, 3.0], rug)];
+const BROAD: [([f32; 2], Maker); 2] = [([7.0, 5.0], inlay), ([5.0, 3.0], rug)];
 
-/// 넓은 마루의 가운데를 채운다. 큰 것을 띄엄띄엄 놓은 다음, 남은 곳에 작은 것을 더 성기게 놓는다.
+/// 넓은 마루의 가운데를 채운다. 큰 것을 띄엄띄엄 놓는다.
 fn floors(out: &mut Vec<Instance>, ground: &[Spot]) {
     // 층의 장식이 이미 바닥에 그린 것(악보, 톱니의 홈, 벨트의 이음매)은 덮지 않는다.
     let drawn = |i: &Instance| {
@@ -289,24 +278,23 @@ fn floors(out: &mut Vec<Instance>, ground: &[Spot]) {
     let mut order: Vec<&Spot> = ground.iter().collect();
     order.sort_by(|a, b| a.luck.total_cmp(&b.luck));
     let mut taken: Vec<(Vec3, [f32; 2], usize)> = vec![];
-    // 뒤의 둘은 서로 띄우는 거리와, 같은 것끼리 띄우는 거리다.
-    for (first, kinds, apart, alike) in [(0, &BROAD[..], 3.4, 18.0)] {
-        let mut turn = 0;
-        for s in &order {
-            let ways = (0..kinds.len() * 2).map(|n| ((turn + n / 2) % kinds.len(), (n % 2 == 0) == (s.roll(2) < 0.6)));
-            let found = ways.map(|(kind, long)| (kind, long, if long { kinds[kind].0 } else { [kinds[kind].0[1], kinds[kind].0[0]] })).find(|&(kind, _, size)| {
-                // 홀수 폭은 칸의 가운데, 짝수 폭은 칸의 모서리에 맞춘다.
-                let at = s.at + even(size);
-                let within = |p: Vec3, more: [f32; 2]| (p.y - at.y).abs() < 0.1 && (p.x - at.x).abs() < size[0] / 2.0 + more[0] && (p.z - at.z).abs() < size[1] / 2.0 + more[1];
-                !taken.iter().any(|(p, other, k)| within(*p, other.map(|v| v / 2.0 + apart)) || *k == first + kind && p.distance(at) < alike)
-                    && ground.iter().filter(|g| within(g.at, [0.0; 2])).count() as f32 > size[0] * size[1] - 0.5
-            });
-            if let Some((kind, long, size)) = found {
-                turn = kind + 1;
-                let at = s.at + even(size);
-                taken.push((at, size, first + kind));
-                (kinds[kind].1)(&mut Rig::new(out, at + Vec3::Y * 0.03, Quat::from_rotation_y(if long { 0.0 } else { FRAC_PI_2 })), s);
-            }
+    // 서로 띄우는 거리와, 같은 것끼리 띄우는 거리.
+    let (apart, alike) = (3.4, 18.0);
+    let mut turn = 0;
+    for s in &order {
+        let ways = (0..BROAD.len() * 2).map(|n| ((turn + n / 2) % BROAD.len(), (n % 2 == 0) == (s.roll(2) < 0.6)));
+        let found = ways.map(|(kind, long)| (kind, long, if long { BROAD[kind].0 } else { [BROAD[kind].0[1], BROAD[kind].0[0]] })).find(|&(kind, _, size)| {
+            // 홀수 폭은 칸의 가운데, 짝수 폭은 칸의 모서리에 맞춘다.
+            let at = s.at + even(size);
+            let within = |p: Vec3, more: [f32; 2]| (p.y - at.y).abs() < 0.1 && (p.x - at.x).abs() < size[0] / 2.0 + more[0] && (p.z - at.z).abs() < size[1] / 2.0 + more[1];
+            !taken.iter().any(|(p, other, k)| within(*p, other.map(|v| v / 2.0 + apart)) || *k == kind && p.distance(at) < alike)
+                && ground.iter().filter(|g| within(g.at, [0.0; 2])).count() as f32 > size[0] * size[1] - 0.5
+        });
+        if let Some((kind, long, size)) = found {
+            turn = kind + 1;
+            let at = s.at + even(size);
+            taken.push((at, size, kind));
+            (BROAD[kind].1)(&mut Rig::new(out, at + Vec3::Y * 0.03, Quat::from_rotation_y(if long { 0.0 } else { FRAC_PI_2 })), s);
         }
     }
 }
@@ -326,43 +314,6 @@ fn rug(rig: &mut Rig, s: &Spot) {
     let turn = Quat::from_rotation_y((s.roll(2) - 0.5) * 0.14);
     let tint = [Vec3::ONE, Vec3::new(1.15, 0.85, 0.7), Vec3::new(0.85, 0.95, 1.1)][(s.roll(1) * 3.0) as usize % 3];
     rig.turned(WovenRug, Vec3::NEG_Y * 0.02, turn, Vec3::new(2.5, 0.05, 1.3), tint * 0.6);
-}
-
-/// 분필로 그린 톱니의 설계도.
-fn chalk(rig: &mut Rig, s: &Spot) {
-    let v = Vec3::new;
-    let white = hex(0xf2e8d2);
-    rig.rot *= Quat::from_rotation_y(s.roll(1) * TAU);
-    let mut stroke = |from: Vec3, to: Vec3| {
-        let way = to - from;
-        rig.turned(Box, from.midpoint(to), Quat::from_rotation_arc(Vec3::X, way.normalize()), v(way.length() + 0.03, 0.012, 0.045), white);
-    };
-    let ring = |r: f32, a: f32| v(r * a.cos(), 0.0, r * a.sin());
-    // 큰 톱니의 이와 바퀴통
-    for i in 0..10 {
-        let a = |t: f32| (i as f32 + t) * TAU / 10.0;
-        for (p, q) in [((1.15, 0.0), (1.15, 0.45)), ((1.15, 0.45), (1.42, 0.55)), ((1.42, 0.55), (1.42, 0.9)), ((1.42, 0.9), (1.15, 1.0))] {
-            stroke(ring(p.0, a(p.1)), ring(q.0, a(q.1)));
-        }
-        if i % 2 == 0 {
-            stroke(ring(0.42, a(0.0)), ring(0.42, a(2.0)));
-        }
-    }
-    // 가운뎃줄은 끊어 긋는다.
-    for i in 0..4 {
-        let x = -1.7 + i as f32 * 0.92;
-        stroke(v(x, 0.0, 0.0), v(x + 0.64, 0.0, 0.0));
-        stroke(v(0.0, 0.0, x), v(0.0, 0.0, x + 0.64));
-    }
-    // 치수와 휘갈긴 글씨
-    stroke(v(-1.42, 0.0, 1.8), v(1.42, 0.0, 1.8));
-    for x in [-1.42, 1.42] {
-        stroke(v(x, 0.0, 1.65), v(x, 0.0, 1.95));
-    }
-    for i in 0..4 {
-        let x = 1.15 + i as f32 * 0.16;
-        stroke(v(x, 0.0, -1.6), v(x + 0.08, 0.0, -1.38 - (i % 2) as f32 * 0.12));
-    }
 }
 
 /// 방을 두른 낮은 난간의 바깥 면. 남쪽을 등진 화면에서는 맨 앞에 크게 보인다. 난간은 -2m에서 0.8m까지 선다.
@@ -432,7 +383,7 @@ fn walls(feet: &[Spot]) -> Vec<Vec<Spot>> {
     feet.chunk_by(|a, b| key(a)[..4] == key(b)[..4] && key(b)[4] - key(a)[4] < 25).map(<[Spot]>::to_vec).collect()
 }
 
-/// 벽 밑을 따라 큰 것 하나에 중간 것과 작은 것을 붙여 무더기를 만들고, 무더기 사이는 비운다.
+/// 벽 밑을 따라 큰 것 하나에 중간 것을 붙여 무더기를 만들고, 무더기 사이는 길게 비워 앞을 달리는 사람의 윤곽을 남긴다.
 fn line(out: &mut Vec<Instance>, wall: &[Spot], turns: &mut [usize; 4]) {
     let (first, side) = (wall[0], along(&wall[0]));
     let end = wall.len() as f32;
@@ -440,20 +391,20 @@ fn line(out: &mut Vec<Instance>, wall: &[Spot], turns: &mut [usize; 4]) {
     let mut beat = (first.roll(7) * 4.0) as usize;
     while x < end {
         let s = wall[x as usize];
-        let deck: &[&[Piece]] = match beat % 5 {
-            0 | 3 => &[&MIDDLE, &SMALL],
-            1 => &[&BIG, &MIDDLE, &SMALL],
-            2 => &[&SMALL, &MIDDLE],
+        let deck: &[&[Piece]] = match beat % 4 {
+            0 => &[&BIG, &MIDDLE, &SMALL],
+            1 => &[&MIDDLE, &SMALL],
             _ => {
                 beat += 1;
-                x += 0.4 + s.roll(8) * 1.0;
+                x += 2.0 + s.roll(8) * 1.5;
                 continue;
             }
         };
         beat += 1;
         let fits = |p: &&Piece| {
             let to = x + p.wide * p.least;
-            to <= end + 0.1 && wall[x as usize..(to.ceil() as usize).min(wall.len())].iter().all(|s| s.high >= p.high * p.least)
+            // 벽 밑에 줄지은 작은 불빛은 돌벽을 온통 갈색으로 물들인다.
+            p.shape != LampPost && to <= end + 0.1 && wall[x as usize..(to.ceil() as usize).min(wall.len())].iter().all(|s| s.high >= p.high * p.least)
         };
         let found = deck.iter().find_map(|pieces| {
             let kind = [&BIG[..], &MIDDLE, &SMALL].iter().position(|d| std::ptr::eq(d.as_ptr(), pieces.as_ptr()))?;
@@ -477,10 +428,6 @@ fn line(out: &mut Vec<Instance>, wall: &[Spot], turns: &mut [usize; 4]) {
                 prop(out, small, at + s.out * 0.84 + side * (s.roll(13) - 0.5) * p.wide * 0.7, s.turn() * Quat::from_rotation_y(s.roll(14) - 0.5), 0.72);
             }
         }
-        // 낮은 무더기 뒤의 빈 벽에는 도르래를 건다.
-        if p.high < 1.4 && room > 3.4 && s.roll(16) < 0.35 {
-            hang(out, at + Vec3::Y * 3.5 + s.out * 0.4, s.turn(), 1.0);
-        }
         // 이웃과 살짝 겹쳐야 한 무더기로 보인다.
         x += p.wide * size * 0.93;
     }
@@ -488,17 +435,12 @@ fn line(out: &mut Vec<Instance>, wall: &[Spot], turns: &mut [usize; 4]) {
 
 fn place(out: &mut Vec<Instance>, p: &Piece, at: Vec3, turn: Quat, size: f32) {
     let at = at + turn * Vec3::Z * p.off * size;
-    prop(out, p.shape, at, turn, size);
+    Rig::new(out, at, turn).turned(p.shape, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(size), SOOT);
     match p.shape {
         LampPost => glow(out, at, turn, size, [0.42, 1.865, 0.34], [0.30, 0.35, 0.30]),
         CrateStack => glow(out, at, turn, size, [0.55, 0.82, 0.34], [0.23, 0.27, 0.23]),
         _ => {}
     }
-}
-
-fn hang(out: &mut Vec<Instance>, at: Vec3, turn: Quat, size: f32) {
-    prop(out, HangingChains, at, turn, size);
-    glow(out, at, turn, size, [0.30, -1.332, 0.0], [0.30, 0.36, 0.30]);
 }
 
 /// 창 안의 불빛
@@ -545,7 +487,6 @@ mod tests {
             }
             for (n, ([long, short], make)) in BROAD.into_iter().enumerate() {
                 let (low, high) = bounds(make, luck);
-                // 분필 그림은 아무 쪽으로나 돌려 그린다.
                 assert!(high.x.max(-low.x) < long / 2.0 + 0.6 && high.z.max(-low.z) < short / 2.0 + 0.6 && high.y < 0.1, "바닥 {n} {low} {high}");
             }
         }
