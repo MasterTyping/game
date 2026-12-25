@@ -74,6 +74,9 @@ pub fn switch(out: &mut Vec<Instance>, world: &World, s: &sim::level::Switch, at
         _ => FireBowl,
     };
     rig.lucent(shape, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
+    // 극장의 바람개비는 쇠로 벼린 바람바퀴다. 문이 아니라 물길을 트니 고리도 바람빛이다.
+    let iron = world.level.floor.as_ref().is_some_and(|f| f.steers(s.group));
+    let color = if iron { hex(forms::color(Some(Element::Wind))) * 0.7 } else { color };
     // 같은 색의 고리가 어느 문을 여는지 알려 준다.
     rig.material = GLOW;
     rig.turned(Ring, Vec3::Y * 0.05, Quat::IDENTITY, Vec3::new(2.5, 0.7, 2.5), if on { color.lerp(Vec3::ONE, 0.6) } else { color * 0.8 });
@@ -84,7 +87,7 @@ pub fn switch(out: &mut Vec<Instance>, world: &World, s: &sim::level::Switch, at
             let spin = Quat::from_rotation_z(if on { time * 14.0 } else { (time * 0.8 + at.x).sin() * 0.12 });
             for face in [0.0, PI] {
                 let side = Quat::from_rotation_y(face);
-                rig.lucent(Pinwheel, Vec3::Y * 1.75 + side * Vec3::Z * 0.22, side * spin, Vec3::splat(1.15), Vec3::ONE);
+                rig.lucent(if iron { WindWheel } else { Pinwheel }, Vec3::Y * 1.75 + side * Vec3::Z * 0.22, side * spin, Vec3::splat(1.15), Vec3::ONE);
             }
             if on {
                 fx::sprite(rig.out, foot + Vec3::Y * 1.75, 3.0, (hex(forms::color(Some(Element::Wind))), 0.5), (0, 0.0, 0.0));

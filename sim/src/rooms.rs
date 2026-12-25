@@ -38,6 +38,8 @@ pub const WEDGE: f32 = 10.0;
 pub const APRON: [f32; 2] = [21.5, 66.5];
 /// 넷째 바람길이 들이받는 벽의 토막. 윗면 가운데와 절반 크기다.
 pub const STUMP: (Vec3, Vec2) = (Vec3::new(33.4, 11.0, -1.9), Vec2::new(0.9, 2.7));
+/// 이 사이에서는 북쪽의 곧은 벽을 비운다.
+pub const BEYOND: [f32; 2] = [14.5, 73.5];
 /// 바람길의 벽과 나가는 문이 선 x.
 pub const EXIT: f32 = 82.0;
 const NARROW: [f32; 2] = [-5.0, 5.0];
@@ -125,6 +127,11 @@ fn terraces(l: &mut Level) {
     l.blocks[fence + 6].look = Look::Unseen;
     for [west, east] in [[SPANS[0][0] - 1.0, APRON[0]], [APRON[1], SPANS[0][1] + 1.0]] {
         l.wall(v(west, -2.0, south + 0.01), v(east, HEDGE, south + 1.0), hedge.look);
+    }
+    // 북쪽의 곧은 벽도 객석의 뒤에서는 비운다. 껍데기의 벽이 그 너머 멀리 선다.
+    l.blocks[fence + 4].look = Look::Unseen;
+    for [west, east] in [[SPANS[0][0] - 1.0, BEYOND[0]], [BEYOND[1], SPANS[0][1] + 1.0]] {
+        l.wall(v(west, -2.0, HALL - 1.0), v(east, 34.0, HALL - 0.01), Look::Prop);
     }
     // 회랑은 퍼즐이 시작되면 격자 너머로 보이기만 한다.
     for [west, east, top] in STEPS {
@@ -287,9 +294,12 @@ fn terraces(l: &mut Level) {
     for (at, big) in [(v(75.0, 0.8, -17.0), false), (v(114.0, 0.8, -6.0), false), (v(134.0, 0.8, -6.0), false), (v(172.0, 12.8, -6.0), false), (v(112.0, 24.8, 6.0), true), (v(18.5, 6.3, -6.5), true)] {
         l.add_fruit(at, big);
     }
-    for (lesson, x, y) in [(Lesson::Cast(Element::Wind), 20.0, 5.9), (Lesson::Cast(Element::Wind), 121.0, 9.6), (Lesson::Wrap, 134.0, 5.9), (Lesson::KickBall, 142.0, 5.9), (Lesson::Ride, 162.0, 5.9), (Lesson::Cast(Element::Water), 135.6, 28.4)] {
+    for (lesson, x, y) in [(Lesson::Cast(Element::Wind), 121.0, 9.6), (Lesson::Wrap, 134.0, 5.9), (Lesson::KickBall, 142.0, 5.9), (Lesson::Ride, 162.0, 5.9), (Lesson::Cast(Element::Water), 135.6, 28.4)] {
         sign_to(l, lesson, v(x, y, 0.0), Vec3::X);
     }
+    // 극장에서는 첫 바람개비를 마주 보는 객석 위에 건다.
+    let board = round(28.2, 41.0, 6.2);
+    sign_to(l, Lesson::Cast(Element::Wind), board, (board - BOWL_AXIS).with_y(0.0).normalize());
 
     // 카메라가 뒤로 물러서는 서쪽 끝과 굴뚝의 바깥벽은 울타리로만 보인다.
     l.lower(v(-0.5, 1.0, 0.0), HEDGE);
@@ -325,6 +335,12 @@ fn terraces(l: &mut Level) {
 pub fn round(r: f32, a: f32, y: f32) -> Vec3 {
     let (sin, cos) = a.to_radians().sin_cos();
     BOWL_AXIS + Vec3::new(r * cos, y, -r * sin)
+}
+
+/// 바람길을 뿜는 석수의 입과, +z를 물길 쪽으로 돌리는 각도.
+pub fn maw(c: &Current) -> (Vec3, Quat) {
+    let way = c.way(0, 0.0).with_y(0.0).normalize();
+    (c.at(0, 0.0) - way * 0.5, Quat::from_rotation_y(way.x.atan2(way.z)))
 }
 
 /// 각 `at`을 가운데로 `wide`도를 채우는, 축을 둘러싼 토막. 이웃과 바깥쪽 모서리가 맞닿는다.
@@ -372,12 +388,12 @@ fn theatre(l: &mut Level) {
 
     let p = round;
     // 1 실려 가기: A 서쪽에서 가운데로 내리꽂혔다가 A 동쪽으로 솟는다. 구슬을 얻기 전에는 잠들어 있어, 바람 없이 건너가 갇히지 않는다.
-    l.current(Current { speed: 12.0, wakes: Some(WIND), ..Current::new(&[&[v(17.0, 1.1, 0.4), v(21.0, 1.1, 0.6), v(25.5, 1.3, 1.2), v(34.0, -0.9, 3.4), v(44.0, -1.8, 3.4), v(54.0, -0.3, 2.2), v(61.0, 1.6, 1.5), v(68.0, 0.65, 1.0)]]) });
+    l.current(Current { speed: 13.0, wakes: Some(WIND), ..Current::new(&[&[v(17.4, 1.1, -6.6), v(17.4, 1.1, -4.0), v(18.3, 1.1, -1.4), v(20.6, 1.1, 0.7), v(25.5, 1.3, 2.0), v(34.0, -0.9, 3.6), v(44.0, -1.8, 3.4), v(54.0, -0.3, 2.2), v(61.0, 1.6, 1.5), v(68.0, 0.65, 1.0)]]) });
     // 2 돌리기: 그대로 두면 빈 벽감에 부딪혀 되돌아온다. 돌리면 극장을 크게 돌아 B로 간다.
     let mouth = [p(26.2, 38.0, 1.1), p(26.2, 44.0, 1.1), p(25.7, 50.0, 1.2)];
     let dead = [p(25.2, 62.0, 1.8), p(25.2, 71.0, 2.0), p(24.0, 81.0, 1.0), p(20.4, 89.0, -1.4), p(15.4, 90.0, -2.4), p(11.0, 74.0, -2.0), p(11.0, 46.0, -0.4), v(57.6, 1.0, -2.6), v(63.0, 1.6, -3.4), v(68.2, 0.65, -3.0)];
     let across = [p(23.4, 57.5, 2.2), p(18.6, 62.5, 3.4), v(48.0, 4.6, -4.6), v(42.6, 5.5, 1.2), v(36.0, 6.0, 4.6), v(29.4, 6.0, 2.6), v(25.4, 5.9, -2.8), v(26.8, 5.6, -8.4), v(31.2, 5.3, -11.9), p(18.8, 113.0, 4.95), p(18.4, 104.0, 4.65)];
-    l.current(Current { speed: 12.5, turn: Some(TURN_B), arrive: Some(LAND_B), ..Current::new(&[&[&mouth[..], &dead].concat(), &[&mouth[..], &across].concat()]) });
+    l.current(Current { speed: 13.0, turn: Some(TURN_B), arrive: Some(LAND_B), ..Current::new(&[&[&mouth[..], &dead].concat(), &[&mouth[..], &across].concat()]) });
     l.switches.push(Switch { kind: SwitchKind::Vane, ..bell(TURN_B, p(27.6, 52.0, 1.75), Some(480)) });
     // 3 띄우기: 그대로 두면 C단의 6m 밑을 지나 되돌아온다.
     let mouth = [p(20.6, 100.0, 5.1), p(20.6, 95.0, 5.1), p(20.6, 88.0, 5.2)];
@@ -393,13 +409,21 @@ fn theatre(l: &mut Level) {
     l.current(Current { speed: 13.0, turn: Some(TURN_OUT), lift: Some(v(54.9, 10.0, 2.6)), arrive: Some(DELIVERED), ..Current::new(&[&lines[0], &lines[1], &lines[2], &lines[3]]) });
     l.switches.push(Switch { kind: SwitchKind::Vane, ..bell(TURN_OUT, v(53.6, 11.75, -5.3), Some(480)) });
 
+    // 물길마다 그 뒤에서 석수가 입을 벌리고 있다.
+    for n in 0..l.floor_mut().currents.len() {
+        let (at, turn) = maw(&l.floor_mut().currents[n]);
+        l.blocks.push(Block { center: at + turn * v(0.0, 0.0, -1.6), half: v(1.4, 1.1, 1.2), rot: turn, look: Look::Stage });
+    }
+
     // 화면: 단마다 허공 너머를 멀찍이 보고, 마지막 바람길은 극장 안쪽을 미끄러지는 눈이 좇는다.
     let far = |dir: Vec3, back: f32, up: f32, lens: f32| View::Chase { way: Way::Line(dir.normalize()), shot: Shot { back, up, ahead: 3.0, aim: 1.2, lens, solid: false } };
-    let rail = View::rail([v(24.0, 0.0, -8.0), v(72.0, 0.0, -4.0)], [v(38.0, 18.0, 7.0), v(60.0, 9.0, 9.0)], [v(29.0, 14.0, -12.0), v(72.0, 3.5, -7.0)]);
+    let rail = View::rail([v(24.0, 0.0, -8.0), v(72.0, 0.0, -4.0)], [v(37.0, 19.5, 8.0), v(61.0, 17.0, 9.0)], [v(29.0, 14.0, -12.0), v(72.0, 3.5, -7.0)]);
     l.shot(v(20.0, 12.4, HALL), v(60.0, 30.0, south), rail);
     l.shot(v(55.0, 3.0, HALL), v(72.5, 30.0, -4.6), rail);
     l.shot(v(46.0, 9.3, -11.0), v(63.0, 16.0, south), far(v(-1.0, 0.0, -0.35), 15.0, 5.5, 62.0));
     l.shot(v(13.0, -12.0, -16.0), v(27.0, 3.8, south), far(v(1.0, 0.0, -0.12), 14.0, 5.0, 60.0));
+    // C단의 밑을 지나는 동안에는 눈을 그 밑으로 낮춘다.
+    l.shot(v(43.0, -4.0, HALL), v(56.0, 3.4, -9.0), far(v(0.35, 0.0, -1.0), 14.0, 2.0, 62.0));
     l.shot(v(56.0, -12.0, HALL), v(72.5, 3.0, south), far(v(-0.2, 0.0, -1.0), 15.0, 6.5, 60.0));
     l.shot(v(20.0, -12.0, HALL), v(72.0, 12.4, south), far(v(0.12, 0.0, -1.0), 16.5, 6.0, 64.0));
     l.beat(DELIVERED, 90, View::glide([v(66.0, 7.0, 7.0), v(60.0, 10.0, 7.0)], [v(81.0, 3.5, -1.0), v(56.0, 0.0, -16.0)]));
@@ -1000,7 +1024,10 @@ impl<'a> Bot<'a> {
             3.0.. if set(2) => self.walk(round(20.6, 98.0, 4.0)),
             3.0.. if self.casts(Spell::Whirl) => stands(round(18.1, 92.0, 4.0), round(20.6, 92.0, 4.0), Spell::Whirl),
             3.0.. => self.go(39.0, 4.0, -10.6),
-            _ if p.pos.x < BOWL_AXIS.x => self.go(18.2, 0.0, if p.pos.x < 14.0 { 1.5 } else { 0.6 }),
+            _ if p.pos.x < BOWL_AXIS.x => self.go(18.0, 0.0, -2.4),
+            // 석수의 뒤에서는 안쪽으로 돌아 든다.
+            _ if p.pos.z < -4.0 && (p.pos - BOWL_AXIS).with_y(0.0).length() > 24.8 && p.pos.x > 62.0 => self.walk(round(24.0, 20.0, 0.0)),
+            _ if set(1) && p.pos.z > -8.6 => self.walk(round(23.8, 39.0, 0.0)),
             _ if set(1) => self.walk(round(26.2, 40.5, 0.0)),
             _ if self.casts(Spell::Gust) => stands(round(23.8, 40.0, 0.0), round(27.6, 52.0, 0.0), Spell::Gust),
             _ => self.go(65.0, 0.0, -4.0),
@@ -1380,7 +1407,8 @@ mod tests {
             w.join(i);
             put(&mut w, i, Vec3::new(77.0, 0.0, 0.0));
             (0..60 * 4).for_each(|_| w.step([Input::default(); 2]));
-            let ring = [40.0, 60.0, 80.0, 100.0, 120.0, 140.0, 160.0].map(|a| round(23.6, a, 0.0));
+            // 둘째 석수의 안쪽으로 돌아 들어선다.
+            let ring = [16.0, 40.0, 60.0, 80.0, 100.0, 120.0, 140.0, 160.0].map(|a| round(23.6, a, 0.0));
             let back = ring.into_iter().rev().chain([Vec3::new(72.0, 0.0, 0.0), Vec3::new(97.0, 0.0, 0.0)]);
             for goal in ring.into_iter().chain([way_back().pos + Vec3::Z]).chain(back) {
                 let start = w.tick;

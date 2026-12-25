@@ -12,7 +12,7 @@ use sim::level::{Ball as Orb, Block, Bramble, Enemy, Hook, Lesson, Level, Look, 
 use sim::{DT, FLIP_TICKS, Player, RADIUS, STOMP_HIT, STOMP_TICKS, World};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::{Device, clock, crystal, devices, dressing, forms, fx, garden, golem, hall, heart, rooms, spells, throne};
+use crate::{Device, clock, crystal, devices, dressing, forms, fx, garden, golem, hall, heart, rooms, spells, theatre, throne};
 use crate::fx::{Bulk, Style};
 use crate::anim::{Animator, Cast, FILM, FILM_RISE, RING};
 use crate::critters::Critters;
@@ -648,7 +648,8 @@ fn passages(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t:
 /// 가까운 바람 그물에 떠도는 나뭇잎. 자리마다 작은 소용돌이가 돈다.
 fn nets(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
     const STEP: f32 = 3.5;
-    for net in floor.nets.iter().filter(|n| n.group.is_none_or(|g| world.level.group_on(g, world.tick))) {
+    // 극장의 허공에는 물길의 잎만 날린다.
+    for net in floor.nets.iter().filter(|n| n.group.is_none_or(|g| world.level.group_on(g, world.tick)) && !theatre::holds(floor, n)) {
         let wide = net.high - net.low;
         let count = (wide / STEP).ceil().max(Vec2::ONE);
         for n in 0..(count.x * count.y) as u32 {
@@ -1473,6 +1474,7 @@ pub fn actors(
                 // 이긴 뒤의 말이 끝나면 공주는 옥좌로 올라가고 구슬이 빈다.
                 heart::alive(&mut Stage { out: &mut out, bones: &mut bones }, troupe, time, beaten, beaten && world.talk.is_none());
             }
+            Place::Rooms => theatre::alive(&mut out, world, floor, alive, t),
             Place::Throne => throne::alive(&mut out, time, floor.boss.as_ref().is_some_and(|b| b.hp <= 0.0)),
             _ => {}
         }
@@ -1689,7 +1691,8 @@ fn switches(out: &mut Vec<Instance>, world: &World, time: f32) {
                         rooms::orb(rig.out, at, time);
                     }
                 }
-                SwitchKind::Wedge => {}
+                // 착지 자리의 빛은 바람길을 그릴 때 함께 그린다.
+                SwitchKind::Wedge | SwitchKind::Landing => {}
                 SwitchKind::Vane | SwitchKind::Basin | SwitchKind::Brazier => spells::switch(rig.out, world, s, at, heading(&world.level, at), color, time),
                 // 아직 나오지 않은 바닥 위의 발판은 그리지 않는다.
                 SwitchKind::Plate if world.level.ground_below(at + Vec3::Y).is_none_or(|g| g.dist > 2.0) => {}

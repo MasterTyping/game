@@ -468,6 +468,25 @@ pub enum Shape {
     Bookcase,
     /// `HallLunette`를 뺀 8 x 4.5의 네모. 원점과 앞이 `HallLunette`와 같고, 이것도 앞에서만 보인다.
     HallSpandrel,
+    // theatre.glb와 물길의 관
+    TierA,
+    TierB,
+    TierC,
+    TierBreak,
+    TierPier,
+    SeatStair,
+    SeatBroken,
+    BayHigh,
+    BayTorn,
+    BayLow,
+    PropStump,
+    Orchestra,
+    WindRing,
+    WindWheel,
+    StoneBeast,
+    ScreenBay,
+    ScreenPortal,
+    StreamTube,
 }
 
 /// 앞에서만 보이는 벽과 천장. `ROOF`는 그 가운데 천장이다.
@@ -904,6 +923,27 @@ const HALL: [(Shape, &str); 22] = [
     (Shape::Bookcase, "Bookcase"),
     (Shape::HallSpandrel, "HallSpandrel"),
 ];
+/// 무너진 극장. `theatre.rs`가 놓는다.
+const THEATRE: [(Shape, &str); 18] = [
+    (Shape::TierA, "TierA"),
+    (Shape::TierB, "TierB"),
+    (Shape::TierC, "TierC"),
+    (Shape::TierBreak, "TierBreak"),
+    (Shape::TierPier, "TierPier"),
+    (Shape::SeatStair, "SeatStair"),
+    (Shape::SeatBroken, "SeatBroken"),
+    (Shape::BayHigh, "BayHigh"),
+    (Shape::BayTorn, "BayTorn"),
+    (Shape::BayLow, "BayLow"),
+    (Shape::PropStump, "PropStump"),
+    (Shape::Orchestra, "Orchestra"),
+    (Shape::WindRing, "WindRing"),
+    (Shape::WindWheel, "WindWheel"),
+    (Shape::StoneBeast, "StoneBeast"),
+    (Shape::ScreenBay, "ScreenBay"),
+    (Shape::ScreenPortal, "ScreenPortal"),
+    (Shape::StreamTube, "StreamTube"),
+];
 
 pub const TURF: [(Shape, &str); 3] = [(Shape::WaterRibbon, "WaterRibbon"), (Shape::TurfFringe, "TurfFringe"), (Shape::Coping, "Coping")];
 pub const CONSERVATORY_GLB: &[u8] = include_bytes!("../assets/dressing/conservatory.glb");
@@ -982,6 +1022,7 @@ pub fn build() -> Meshes {
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/hedge.glb"), &[(Shape::HedgeThin, "HedgeThin")]));
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/devices.glb"), &ARTS));
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/dressing/hall.glb"), &HALL));
+    ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/dressing/theatre.glb"), &THEATRE));
     textures.extend(film(include_bytes!("../assets/fire.jpg")));
     textures.extend(film(include_bytes!("../assets/dust.jpg")));
     Meshes { vertices, ranges, textures }
@@ -1144,7 +1185,7 @@ mod tests {
     #[test]
     fn shapes_fit_the_unit_box_and_face_outward() {
         let Meshes { vertices, ranges, textures } = build();
-        assert_eq!(ranges.len(), Shape::HallSpandrel as usize + 1);
+        assert_eq!(ranges.len(), Shape::StreamTube as usize + 1);
         assert!(vertices.iter().all(|v| (v.layer as usize) < textures.len()));
         for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).chain(GOTHIC).chain(FITTINGS).chain(DEVICES).chain(COURTYARD).chain(CLOCKWORK).chain(CONSERVATORY).chain(RUINS).chain(LATER).chain(TURF).chain(OUTSIDE).chain([(Shape::HedgeThin, "HedgeThin")]).chain(ARTS).chain(HALL).enumerate() {
             assert_eq!(shape as usize, ALL.len() + i);

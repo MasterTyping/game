@@ -90,6 +90,8 @@ pub const TRAIL: u32 = 22;
 pub const BLAZE: u32 = 23;
 /// 상자 안에 부피로 그리는 힘. `fx::Bulk`가 종류다.
 pub const VOLUME: u32 = 24;
+/// 휘어 흐르는 바람길의 한 토막. 행렬의 세 열은 `m3`에서 잰 이차 베지에의 세 점이고, 색에는 (처음부터의 거리, 토막의 길이, 반지름)이 온다.
+pub const STREAM: u32 = 25;
 
 /// 시작 화면의 성을 비스듬히 비추는 빛의 방향.
 const NIGHT: Vec3 = Vec3::new(0.66, 0.58, 0.48);
@@ -1004,6 +1006,10 @@ fn sphere(vertices: &[Vertex]) -> Vec4 {
 
 /// 놓인 도형을 감싼 공. 넉넉하게 잡아 보이는 것을 버리지 않는다.
 fn reach(sphere: Vec4, i: &Instance) -> Vec4 {
+    if i.material == STREAM {
+        let far = (0..3).map(|n| i.model.col(n).truncate().length()).fold(0.0, f32::max);
+        return i.model.w_axis.truncate().extend(far + i.color.z);
+    }
     let size = (0..3).map(|n| i.model.col(n).truncate().length_squared()).fold(0.0, f32::max).sqrt();
     // 팔다리를 뻗으면 서 있는 모형보다 커진다.
     let bound = if i.bones > 0 { 2.0 } else { 1.0 };

@@ -189,7 +189,7 @@ fn smooth(points: &[Vec3]) -> Vec<Vec3> {
 
 impl Floor {
     /// 이 번호가 돌리는 물길이 있는지. 그런 바람개비는 때가 되면 늘 되돌아간다.
-    pub(crate) fn steers(&self, group: usize) -> bool {
+    pub fn steers(&self, group: usize) -> bool {
         self.currents.iter().any(|c| c.turn == Some(group))
     }
 }
