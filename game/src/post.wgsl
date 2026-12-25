@@ -59,7 +59,8 @@ fn soft(x: f32) -> f32 {
 
 @fragment
 fn fs_last(in: Varying) -> @location(0) vec4f {
-    let scene = tap(in.uv, 0.0, 0.0);
+    let pixel = textureSampleLevel(source, smooth_sampler, in.uv, 0.0);
+    let scene = pixel.rgb;
     // 점무늬가 네 칸마다 되풀이되므로 네 칸을 고르게 섞는다.
     let size = vec2f(textureDimensions(shade));
     let corner = round(in.uv * size);
@@ -69,6 +70,8 @@ fn fs_last(in: Varying) -> @location(0) vec4f {
     }
     // 빛나는 것에는 그늘이 지지 않는다.
     open = mix(open, 1.0, smoothstep(0.9, 1.2, max(scene.r, max(scene.g, scene.b))));
+    // 앞머리가 드리우는 거친 그늘은 매끈한 살갗에 잿빛 얼룩으로 보인다. 살갗은 알파로 알린다.
+    open = mix(open, 1.0, clamp(pixel.a - 1.0, 0.0, 1.0));
     let c = scene * mix(vec3f(0.30, 0.26, 0.40), vec3f(1.0), open) + textureSampleLevel(glow, smooth_sampler, in.uv, 0.0).rgb * 0.30;
     // 어깨 아래의 색은 그대로 두고, 그 위만 부드럽게 눌러 담는다. 밝아도 원소의 색이 남게 비율을 섞어 지킨다.
     let high = max(c.r, max(c.g, c.b));

@@ -9,7 +9,7 @@ use crate::fx::{self, Bulk, Style};
 use crate::garden;
 use crate::models::hex;
 use crate::puppet::{Hands, Look, Moves, Stage, Sway, Track, Track::*, hit, k, pop, sample};
-use crate::render::{CLEAR, GLOW, PLAIN};
+use crate::render::{BODY, CLEAR, FACE, GLOW, PLAIN};
 use crate::shapes::Shape::*;
 
 pub const SWAYS: &[Sway] = &[
@@ -354,7 +354,7 @@ pub fn draw(s: &mut Stage, b: &Boss, look: &Look, time: f32) {
     let first = s.out.len();
     look.body(s, &[Palang, PalangHair, PalangArms, PalangFace, PalangGold], lit, Vec3::ONE);
     // 아리처럼 스스로 빛나야 살빛과 흰 깃이 먹구름 아래에서 잿빛으로 가라앉지 않는다. 금붙이는 빛을 받아 반짝이게 둔다.
-    s.out[first..first + 4].iter_mut().for_each(|part| part.material = GLOW);
+    s.out[first..first + 4].iter_mut().for_each(|part| (part.material, part.form) = (GLOW, if part.shape == PalangFace as u32 { FACE } else { BODY }));
     // 회오리를 감고 도는 바람 고리와 깃털
     for (bone, y, wide, turn) in [("Tail2", -0.92, 1.15, 1.0), ("Tail2", -1.14, 0.95, -1.4), ("Tail3", -1.36, 0.75, 1.8), ("Tail3", -1.58, 0.52, -2.2)] {
         look.on(s, bone, |rig| {

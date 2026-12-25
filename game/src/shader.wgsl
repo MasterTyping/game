@@ -58,6 +58,9 @@ const WHOLE = 8u;
 // 발밑의 둥근 그늘. 가장자리로 갈수록 옅다.
 const SOFT = 9u;
 const PLATE = 4u;
+// GLOW의 form. 스스로 빛나는 인물의 몸과 살갗.
+const BODY = 10u;
+const FACE = 11u;
 const SPRITE = 19u;
 const FIN = 20u;
 const HALL = 21u;
@@ -2728,7 +2731,8 @@ fn paint(in: Varying, at: Slopes) -> vec4f {
     } else if (in.material == GLOW && in.form == GLAZED) {
         color = glazed(in);
     } else if (in.material == GLOW) {
-        color = base * (0.85 + 0.3 * direct) + rim;
+        // 흰 윤곽 빛을 그대로 더하면 그늘진 머리카락에 잿빛 줄이 선다. 몸에는 제 색으로 물들여 더한다.
+        color = base * (0.85 + 0.3 * direct) + rim * select(vec3f(1.0), base * 2.0, in.form == BODY);
         // 유리막이 눈앞에 오면 화면을 뿌옇게 덮지 않게 걷힌다.
         if (cover < 0.5 && abs(flat.y) < 0.5) {
             cover *= smoothstep(1.0, 8.0, distance(in.world, scene.eye.xyz));
@@ -2761,7 +2765,8 @@ fn paint(in: Varying, at: Slopes) -> vec4f {
     let fog = select(smoothstep(70.0, 320.0, far) * 0.9, 0.0, in.material == GLOW);
     color = mix(color, sky(vec3f(view.x, max(view.y, 0.0), view.z)), fog);
     color = sunken(color, in.world, view);
-    return vec4f(color, cover);
+    // 불투명한 것은 섞지 않고 쓰므로 알파가 남는다. 1을 넘으면 post.wgsl이 구석의 그늘을 입히지 않는다.
+    return vec4f(color, select(cover, 2.0, in.material == GLOW && in.form == FACE));
 }
 
 // 구석과 물체의 발치가 받는 그늘. 화면의 깊이만 보고 절반 크기로 그린다.

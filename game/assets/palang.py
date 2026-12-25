@@ -890,14 +890,14 @@ def tint_face(at, color):
     tone = color * np.array([1.0, 1.02, 1.05], np.float32)
     gold = (turn > 27) & (turn < 80) & (full > 0.25) & (light < 0.95)
     tone = over(tone, skin, 1.0 * (gold | (y < 1.395) | (y < 1.545) & (z > 0.02)))
-    # 굵은 눈썹과 이마 위의 짙은 띠를 지우고 가늘고 긴 활 모양으로 다시 긋는다.
-    tone = over(tone, skin, np.maximum(smooth(1.626, 1.636, y) * smooth(0.022, 0.040, side), smooth(1.690, 1.715, y)) * smooth(0.215, 0.195, side) * (z < -0.04))
+    # 굵은 눈썹과 이마 위의 짙은 띠를 지우고 가늘고 긴 활 모양으로 다시 긋는다. 미간은 콧등에서부터 서서히 이어야 띠가 남지 않는다.
+    tone = over(tone, skin, np.maximum(smooth(1.626, 1.636, y) * smooth(0.022, 0.040, side), smooth(1.560, 1.660, y)) * smooth(0.215, 0.195, side) * (z < -0.04))
     far, t = stroke(side, y, curve([(0.052, 1.6750), (0.080, 1.6885), (0.112, 1.6970), (0.145, 1.6935), (0.180, 1.6745)], 21))
     tone = over(tone, sr(0x5A8FB0), 0.85 * smooth(0.0012, -0.0012, far - np.interp(t, (0, 0.25, 0.6, 1), (0.0030, 0.0058, 0.0044, 0.0005))) * (z < -0.04))
     tone = draw_eye(at, tone, skin)
     # 눈두덩의 옅은 화장과 볼의 홍조
     lid = np.exp(-(((side - 0.122) / 0.042) ** 2 + ((y - 1.643) / 0.011) ** 2)) * (z < -0.03)
-    tone = over(tone, sr(0x7F92A6), 0.16 * lid)
+    tone = over(tone, sr(0xDD9C98), 0.22 * lid)
     return over(tone, sr(0xF08F88), 0.30 * np.exp(-(((side - 0.118) / 0.042) ** 2 + ((y - 1.512) / 0.022) ** 2)) * (z < -0.05))
 
 
