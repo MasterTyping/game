@@ -7,7 +7,7 @@ use sim::garden::yard::MOUNDS;
 use sim::level::Level;
 
 use super::{WARM, turf};
-use crate::rooms::candles;
+use crate::rooms::{candles, rose};
 use crate::dressing::gothic;
 use crate::models::{Rig, guidepost, hex};
 use crate::render::{Instance, PLAIN, STONE};
@@ -34,10 +34,13 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
     }
     candles(out, at, &[
         // 문마다 옆에, 그리고 언덕 사이의 길에
-        [15.0, 0.0, -0.9], [28.2, 0.0, -0.9], [44.6, 0.0, -0.9], [60.6, 0.0, -0.9], [71.4, 0.0, -0.9], [84.4, 0.0, -1.2],
+        [13.4, 0.0, 3.8], [21.6, 0.0, 3.8], [15.0, 0.0, -0.9], [28.2, 0.0, -0.9], [44.6, 0.0, -0.9], [60.6, 0.0, -0.9], [71.4, 0.0, -0.9], [84.4, 0.0, -1.2],
         [22.4, 0.0, 14.0], [36.0, 0.0, 20.0], [54.0, 0.0, 20.0], [68.0, 0.0, 14.0], [82.0, 0.0, 16.0],
         [39.0, 12.0, -7.3], [52.6, 12.0, -7.3], [19.6, 24.0, -7.2], [74.0, 24.0, -7.3], [88.0, 29.5, -7.4],
     ]);
+    // 마당의 두 끝을 막는 큰 장미창
+    rose(out, v(96.95, 13.0, 6.0), -FRAC_PI_2, 2.9);
+    rose(out, v(-0.95, 13.0, 6.0), FRAC_PI_2, 2.9);
     let mut rig = Rig::new(out, Vec3::X * at, Quat::IDENTITY);
     for [west, east, north, south, top] in MOUNDS {
         turf(&mut rig, Vec3::new((west + east) / 2.0, top, (north + south) / 2.0), (east - west) / 2.0, (south - north) / 2.0);

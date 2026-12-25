@@ -11,8 +11,8 @@ use crate::dressing::gothic;
 use crate::{devices, fx};
 use crate::garden::{THEME, turf};
 use crate::models::{Rig, Theme, guidepost, hex, instance, prop, random};
-use crate::render::{BUBBLE, ENERGY, GLOW, GRASS, Instance, PLAIN, WOOD};
-use crate::shapes::Shape::{Armillary, Ball, BellEnamel, Box, Bush, CageLamp, CordChain, CordRope, Flower, LampGlass, LeadedPane, MillDrum, Debris, Rock, Shaft, SongBell, WellBucket};
+use crate::render::{BRICK, BUBBLE, ENERGY, GLOW, GRASS, Instance, PLAIN, WOOD};
+use crate::shapes::Shape::{Armillary, Ball, BellEnamel, Box, Bush, CageLamp, CordChain, CordRope, Flower, LampGlass, LeadedPane, MillDrum, Debris, Rock, Rose, RoseGlass, Shaft, SongBell, WellBucket};
 
 const LEAVES: [u32; 3] = [0x4f9e3c, 0x5fae45, 0x3f8f58];
 const PETALS: [u32; 3] = [0xff8fb0, 0xf7f4ff, 0xffd84a];
@@ -24,10 +24,11 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
         let turn = Quat::from_rotation_y(if west { PI } else { 0.0 });
         guidepost(out, Vec3::new(x, y, if x < 240.0 { -7.2 } else { -4.2 }), turn, 1.3);
     }
-    // 첫 화면에서 허공에 걸려 보이는 가운데 단의 서쪽 끝벽에 불 켜진 창을 낸다.
-    for z in [-3.5, 3.5] {
-        gothic::window(out, Vec3::new(83.0, 18.5, z), Quat::from_rotation_y(-FRAC_PI_2), [1.8, 1.9], 0xffffff, Some(hex(0xffb868) * 0.5));
-    }
+    // 긴 길의 끝마다 달빛이 비치는 큰 장미창: 첫 질주에서 보이는 굴뚝의 벽, 땅의 끝, 가운데 단의 끝, 종 벽 너머.
+    rose(out, Vec3::new(82.97, 20.2, 0.0), -FRAC_PI_2, 2.5);
+    rose(out, Vec3::new(240.95, 8.0, 0.0), -FRAC_PI_2, 2.4);
+    rose(out, Vec3::new(240.95, 39.2, 0.3), -FRAC_PI_2, 1.6);
+    rose(out, Vec3::new(89.43, 19.1, 0.0), FRAC_PI_2, 1.6);
     // 회랑의 단과 기둥. 격자 너머에도 기둥이 이어져 방이 끝까지 깊어 보인다.
     let mut rig = Rig::new(out, Vec3::ZERO, Quat::IDENTITY);
     let [north, south] = STEPS_DEEP;
@@ -51,8 +52,17 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
         [294.4, 12.0, -4.2], [304.0, 12.0, -4.2], [321.0, 12.0, -4.2], [334.0, 12.0, -4.2], [345.0, 12.0, -4.2], [356.0, 12.0, -4.2],
         [289.0, 24.0, -4.2], [299.0, 24.0, -4.2], [320.6, 24.0, -4.2], [333.0, 24.0, -4.2], [343.0, 24.0, -4.2], [359.0, 24.0, -4.2],
         [293.0, 36.0, -4.2], [306.6, 36.0, -4.2], [321.0, 36.0, -4.2], [337.0, 36.0, -4.2], [348.0, 36.0, -4.2], [361.0, 36.0, -4.2],
-        [288.0, 48.0, -4.2], [299.0, 48.0, -4.2], [309.4, 48.0, -4.2],
+        [290.0, 48.0, -4.2], [309.4, 48.0, -4.2],
     ]);
+}
+
+/// 벽에 낸 큰 장미창. `turn`은 남쪽에서 돌아선 각도, 반지름은 `size`의 2.34배다.
+pub(crate) fn rose(out: &mut Vec<Instance>, at: Vec3, turn: f32, size: f32) {
+    let turn = Quat::from_rotation_y(turn);
+    let mut rig = Rig { material: BRICK, ..Rig::new(out, at, turn) };
+    rig.turned(Rose, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(size), hex(THEME.trim));
+    rig.material = GLOW;
+    rig.turned(RoseGlass, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(size), hex(0xb8d4e4) * 1.5);
 }
 
 /// 바닥을 비추는 쇠촛대들. 자리는 `from`에서 동쪽으로 잰다.
@@ -109,10 +119,10 @@ pub fn dress(out: &mut Vec<Instance>, level: &Level, theme: &Theme) {
         let count = (long * 2.0 / 3.2).ceil();
         for n in 0..count as u32 {
             let x = (n as f32 * 2.0 + 1.0 - count) * long / count;
-            rig.turned(Box, Vec3::new(x, -0.14, 0.0), Quat::IDENTITY, Vec3::new(0.42, 0.34, deep * 2.0 - 0.02), hex(0x6e4c32));
+            rig.turned(Box, Vec3::new(x, -0.14, 0.0), Quat::IDENTITY, Vec3::new(0.42, 0.34, deep * 2.0 - 0.02), hex(0x4e443c));
         }
         for z in [-0.5, 0.5] {
-            rig.turned(Box, Vec3::new(0.0, -0.05, z * deep), Quat::IDENTITY, Vec3::new(long * 2.0 - 0.02, 0.2, 0.3), hex(0x5e4029));
+            rig.turned(Box, Vec3::new(0.0, -0.05, z * deep), Quat::IDENTITY, Vec3::new(long * 2.0 - 0.02, 0.2, 0.3), hex(0x443c36));
         }
     }
     // 움직이는 막의 창살은 `models::blocks`가 막을 따라 그린다.

@@ -15,7 +15,7 @@ const AXIS: f32 = 24.0;
 const TRUNK: f32 = 5.0;
 const TALL: f32 = 49.3;
 /// 말라 죽은 참나무의 잿빛. 밟는 단보다 어둡다.
-const DEAD: Vec3 = Vec3::new(0.62, 0.64, 0.66);
+const DEAD: Vec3 = Vec3::new(0.62, 0.78, 0.94);
 
 pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
     let axis = Vec3::X * (at + AXIS);
@@ -58,7 +58,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
         let turn = i as f32 / 14.0 * TAU;
         let far = if i < 14 { 6.6 } else { 5.2 };
         let size = 2.6 + random(i + 300) * 1.4;
-        rig.turned(Bower, Quat::from_rotation_y(turn) * Vec3::Z * far + Vec3::Y * if i < 14 { 47.7 } else { 46.4 }, Quat::from_rotation_y(i as f32), Vec3::new(size, size * 0.6, size) * 0.44, hex(0x6f7d62));
+        rig.turned(Bower, Quat::from_rotation_y(turn) * Vec3::Z * far + Vec3::Y * if i < 14 { 47.7 } else { 46.4 }, Quat::from_rotation_y(i as f32), Vec3::new(size, size * 0.6, size) * 0.44, hex(0x8a9c80));
     }
     for b in level.blocks.iter().filter(|b| b.look == Look::Prop && b.half.y < 1.0 && b.half.min_element() > 0.15 && b.center.y > 1.0 && (at..at + AXIS * 2.0).contains(&b.center.x)) {
         let to = b.center - Vec3::Y * b.half.y - axis;

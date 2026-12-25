@@ -3,6 +3,7 @@
 use glam::{Quat, Vec3};
 use sim::World;
 use sim::arena::{LEE, Piece};
+use sim::castle::Place;
 use sim::garden::hill::{CORE, DECK, DECKS, RIM, SAIL, TOWER, spot};
 use sim::level::Level;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -11,7 +12,7 @@ use super::{PETALS, THEME};
 use crate::dressing::gothic;
 use crate::fx;
 use crate::models::{Rig, hex};
-use crate::render::{GLOW, Instance, PLAIN, STONE, WOOD};
+use crate::render::{BRICK, GLOW, Instance, PLAIN, STONE, WOOD};
 use crate::shapes::Shape::*;
 
 const WALL: u32 = 0x868c90;
@@ -65,6 +66,17 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     for n in (0..12).filter(|n| !(3..6).contains(n)) {
         let turn = n as f32 * TAU / 12.0;
         rig.turned(Box, spot(turn, thick - 0.3) + Vec3::Y * (high + 0.9 + (n % 3) as f32 * 0.25), Quat::from_rotation_y(turn), Vec3::new(0.6, 1.8, 1.5), hex(WALL));
+    }
+
+    // 바깥벽의 까치발에 얹은 큰 촛대. 무대 위에는 불을 두지 않아 붉은 예고가 또렷하다.
+    let flame = hex(gothic::style(Place::Garden).lamp);
+    for n in 0..16 {
+        let turn = Quat::from_rotation_y((n as f32 + 0.5) * TAU / 16.0);
+        let mut rig = Rig { material: BRICK, ..Rig::new(out, center - turn * Vec3::Z * 58.8 + Vec3::Y * 1.5, turn) };
+        rig.part(Corbel, [0.0, -2.1, 0.0], [1.4, 2.0, 5.0], WALL);
+        rig.material = PLAIN;
+        rig.part(IronCandelabrum, [0.0, 0.0, 1.2], [2.4; 3], 0xffffff);
+        gothic::flames(out, CandelabrumFlames, center - turn * Vec3::Z * 57.6 + Vec3::Y * 1.5, turn, Vec3::splat(2.4), flame);
     }
 
     let [far, top, half] = DECK;
