@@ -9,14 +9,17 @@ use sim::garden::hill::spot;
 use sim::level::Level;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use super::{BRASS, COPPER, IRON};
+use super::IRON;
 use crate::fx;
 use crate::dressing::gothic;
 use crate::models::{Rig, hex};
 use crate::render::{Instance, PLAIN, STONE};
 use crate::shapes::Shape::*;
 
-const FACE: u32 = 0x8c9096;
+/// 달빛이 센 무대에서 테가 예고보다 눈에 띄지 않게 묵은 놋쇠와 구리로 둔다.
+const BRASS: u32 = 0x8a6c34;
+const COPPER: u32 = 0x5e5450;
+const FACE: u32 = 0x64686e;
 
 /// 물결이 나올 쪽을 알리는 테의 반지름.
 pub const EDGE: f32 = RIM - 0.6;
@@ -26,7 +29,14 @@ const TRIM: u32 = 0xaeb0b4;
 const ENAMEL: u32 = 0x24414f;
 const STAR: u32 = 0xb89a5c;
 /// 돌바닥처럼 갈라 칠한 안쪽 고리의 두 빛.
-const INLAY: [u32; 2] = [0x787c82, 0x6c7076];
+const INLAY: [u32; 2] = [0x585c62, 0x4e5258];
+
+const WALL_DIAL: f32 = 19.0;
+
+/// 벽에 건 시계판의 자리와 돌아선 각도. 서쪽은 들어설 때의 화면을 가로막아 비운다.
+fn walls() -> impl Iterator<Item = (Vec3, Quat)> {
+    [0, 2, 3].into_iter().map(|n| Quat::from_rotation_y(n as f32 * FRAC_PI_2)).map(|turn| (turn * Vec3::new(0.0, 14.4, -44.8), turn))
+}
 
 /// 움직이지 않는 것: 가운데 판, 양쪽 난간, 판을 받친 탑과 놋쇠 테.
 pub fn decor(out: &mut Vec<Instance>, level: &Level) {
@@ -64,14 +74,19 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
         }
         let rot = Quat::from_rotation_y(turn);
         let hour = n % 5 == 0;
-        rig.turned(Box, spot(turn, RIM + 1.5) - Vec3::Y * 0.4, rot, Vec3::new(1.5, 0.9, 3.4), hex(if n % 2 == 0 { BRASS } else { 0xcf982f }));
-        rig.turned(Box, spot(turn, RIM + 1.5) + Vec3::Y * 0.1, rot, Vec3::new(1.3, 0.2, if hour { 0.6 } else { 0.18 }), hex(TRIM));
+        rig.turned(Box, spot(turn, RIM + 1.5) - Vec3::Y * 0.4, rot, Vec3::new(1.5, 0.9, 3.4), hex(if n % 2 == 0 { BRASS } else { 0x7a5e2c }));
+        rig.turned(Box, spot(turn, RIM + 1.5) + Vec3::Y * 0.1, rot, Vec3::new(1.3, 0.2, if hour { 0.6 } else { 0.18 }), hex(TRIM) * 0.5);
         if hour {
             // 시각마다 선 촛대. 멀리서도 판의 끝이 보인다.
             let (foot, size) = (spot(turn, RIM + 1.9), Vec3::splat(0.65));
             rig.turned(IronCandelabrum, foot, rot, size, Vec3::ONE);
             gothic::flames(rig.out, CandelabrumFlames, center + foot, rot, size, hex(gothic::style(Place::Clock).lamp));
         }
+    }
+    // 벽의 세 쪽에 뒤에서 달빛이 비치는 시계판을 건다.
+    let mut rig = Rig::new(out, center, Quat::IDENTITY);
+    for (at, turn) in walls() {
+        super::dial(&mut rig, at, WALL_DIAL, turn);
     }
     let [far, deep] = PORCH;
     for side in [-1.0, 1.0] {
@@ -104,6 +119,15 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
     for (n, (far, wide, y, metal)) in [(13.0, 13.0, -6.0, 1), (24.5, 12.0, -8.0, 0), (13.0, 11.0, -11.0, 2), (24.5, 14.0, -6.5, 1), (12.0, 14.0, -8.5, 0), (24.5, 12.0, -10.0, 2)].into_iter().enumerate() {
         let spin = Quat::from_rotation_y(time * if n % 2 == 0 { 3.0 } else { -3.0 } / wide);
         super::gear(&mut rig, spot(n as f32 * TAU / 6.0 + 0.4, far) + Vec3::Y * y, spin * Quat::from_rotation_x(-FRAC_PI_2), wide, metal);
+    }
+    // 판과 벽 사이의 어둠에서 맞물려 도는 톱니
+    for n in 0..8 {
+        let spin = Quat::from_rotation_y(time * if n % 2 == 0 { 0.3 } else { -0.3 });
+        super::gear(&mut rig, spot((n as f32 + 0.5) * TAU / 8.0, 39.3) - Vec3::Y * (7.0 + (n % 2) as f32 * 2.0), spin * Quat::from_rotation_x(-FRAC_PI_2), 10.5, n % 3);
+    }
+    for (at, turn) in walls() {
+        super::hand(&mut rig, DialHour, at - turn * Vec3::Z * 0.04, turn, time * 0.02 + 1.0, WALL_DIAL * 0.30);
+        super::hand(&mut rig, DialMinute, at + turn * Vec3::Z * 0.08, turn, time * 0.24, WALL_DIAL * 0.44);
     }
     let shake = |p: &Piece, n: usize| if p.shakes() { Vec3::new((time * 71.0 + n as f32).sin(), (time * 93.0).sin(), (time * 83.0).cos()) * 0.07 } else { Vec3::ZERO };
     for (n, piece) in floor.stage.pieces.iter().enumerate().filter(|(_, p)| p.part < 1.0) {
@@ -178,8 +202,8 @@ fn pillar(rig: &mut Rig, time: f32) {
     }
     // 머리의 종. 밑이 벌어지고 추가 흔들린다.
     rig.part(Cylinder, [0.0, 0.15, 0.0], [wide * 1.3, 0.4, wide * 1.3], BRASS);
-    rig.part(Cylinder, [0.0, 0.75, 0.0], [wide * 0.95, 1.0, wide * 0.95], 0xf0bd4e);
-    rig.part(Ball, [0.0, 1.25, 0.0], [wide * 0.95, 1.0, wide * 0.95], 0xf0bd4e);
+    rig.part(Cylinder, [0.0, 0.75, 0.0], [wide * 0.95, 1.0, wide * 0.95], 0xc89a44);
+    rig.part(Ball, [0.0, 1.25, 0.0], [wide * 0.95, 1.0, wide * 0.95], 0xc89a44);
     rig.turned(Gear, Vec3::Y * 1.95, Quat::from_rotation_y(time) * Quat::from_rotation_x(FRAC_PI_2), Vec3::new(0.7, 0.7, 0.5), hex(COPPER));
 }
 

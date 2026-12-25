@@ -318,14 +318,14 @@ fn even(size: [f32; 2]) -> Vec3 {
 
 /// 별 셋을 짜 넣고 놋쇠 줄을 두른 마루.
 fn inlay(rig: &mut Rig, _: &Spot) {
-    rig.turned(Parquet, Vec3::NEG_Y * 0.02, Quat::IDENTITY, Vec3::new(3.3, 0.05, 2.3), Vec3::new(0.40, 0.46, 0.55));
+    rig.turned(Parquet, Vec3::NEG_Y * 0.02, Quat::IDENTITY, Vec3::new(3.3, 0.05, 2.3), Vec3::new(0.32, 0.43, 0.58));
 }
 
 /// 술이 달린 깔개.
 fn rug(rig: &mut Rig, s: &Spot) {
     let turn = Quat::from_rotation_y((s.roll(2) - 0.5) * 0.14);
     let tint = [Vec3::ONE, Vec3::new(1.15, 0.85, 0.7), Vec3::new(0.85, 0.95, 1.1)][(s.roll(1) * 3.0) as usize % 3];
-    rig.turned(WovenRug, Vec3::NEG_Y * 0.02, turn, Vec3::new(2.5, 0.05, 1.3), tint);
+    rig.turned(WovenRug, Vec3::NEG_Y * 0.02, turn, Vec3::new(2.5, 0.05, 1.3), tint * 0.6);
 }
 
 /// 분필로 그린 톱니의 설계도.
@@ -405,13 +405,13 @@ fn slopes(out: &mut Vec<Instance>) {
             rig.part(Box, [0.0, 0.02, side * (half - 1.8)], [gap, 0.05, 0.12], BRASS);
             rig.part(Box, [0.0, 0.03, side * (half - 0.9)], [0.3, 0.05, 1.6], if n % 3 == 0 { BRASS } else { IRON });
         }
-        // 난간 밖에 세운 등불과, 옆면에 늘어뜨린 깃발
+        // 난간 밖에 세운 촛대와, 옆면에 늘어뜨린 깃발
         let upright = |side: f32, y: f32| at.midpoint(next) + Vec3::new(0.0, y, side * (half + 0.75));
         if n % 4 == 1 {
             for side in [-1.0, 1.0] {
                 let turn = Quat::from_rotation_y(if side < 0.0 { PI } else { 0.0 });
                 Rig::new(out, upright(side, 0.0) - Vec3::Z * side * 0.5, turn).turned(JoistEnd, Vec3::NEG_Y * 0.05, Quat::IDENTITY, Vec3::new(3.0, 1.8, 5.0), Vec3::ONE);
-                place(out, &MIDDLE[1], upright(side, 0.0), turn, 1.3);
+                gothic::candelabrum(out, upright(side, 0.0), turn, hex(gothic::style(Place::Clock).lamp));
             }
         }
     }
