@@ -3,16 +3,16 @@
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use glam::{Quat, Vec3};
-use sim::castle::{Blade, Drop};
+use sim::castle::{Blade, Drop, Place};
 use sim::level::{Level, Look};
-use sim::rooms::{COLUMN_Z, COLUMNS, HALL, STEPS, STEPS_DEEP};
+use sim::rooms::{COLUMN_Z, COLUMNS, STEPS, STEPS_DEEP};
 
 use crate::dressing::gothic;
 use crate::{devices, fx};
 use crate::garden::{THEME, turf};
 use crate::models::{Rig, Theme, guidepost, hex, instance, prop, random};
 use crate::render::{BUBBLE, ENERGY, GLOW, GRASS, Instance, PLAIN, WOOD};
-use crate::shapes::Shape::{Armillary, Ball, BellEnamel, Box, Bush, CageLamp, CordChain, CordRope, Flower, LampGlass, LeadedPane, MillDrum, Pinwheel, Debris, Rock, Shaft, SongBell, WellBucket};
+use crate::shapes::Shape::{Armillary, Ball, BellEnamel, Box, Bush, CageLamp, CordChain, CordRope, Flower, LampGlass, LeadedPane, MillDrum, Debris, Rock, Shaft, SongBell, WellBucket};
 
 const LEAVES: [u32; 3] = [0x4f9e3c, 0x5fae45, 0x3f8f58];
 const PETALS: [u32; 3] = [0xff8fb0, 0xf7f4ff, 0xffd84a];
@@ -26,10 +26,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     }
     // 첫 화면에서 허공에 걸려 보이는 가운데 단의 서쪽 끝벽에 불 켜진 창을 낸다.
     for z in [-3.5, 3.5] {
-        gothic::window(out, Vec3::new(83.0, 18.5, z), Quat::from_rotation_y(-FRAC_PI_2), [1.8, 1.9], 0xffffff, Some(hex(0xe88a34)));
-    }
-    for x in [36.0, 72.0] {
-        prop(out, Pinwheel, Vec3::new(x, 6.0, HALL + 0.6), Quat::IDENTITY, 1.2);
+        gothic::window(out, Vec3::new(83.0, 18.5, z), Quat::from_rotation_y(-FRAC_PI_2), [1.8, 1.9], 0xffffff, Some(hex(0xffb868) * 0.5));
     }
     // 회랑의 단과 기둥. 격자 너머에도 기둥이 이어져 방이 끝까지 깊어 보인다.
     let mut rig = Rig::new(out, Vec3::ZERO, Quat::IDENTITY);
@@ -39,6 +36,30 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     }
     for x in COLUMNS.into_iter().chain((0..7).map(|n| 116.0 + n as f32 * 18.0)) {
         gothic::pillar(out, Vec3::new(x, 0.0, COLUMN_Z), Quat::IDENTITY, 26.0, true, THEME.trim);
+    }
+    candles(out, 0.0, &[
+        // 첫 질주: 기둥 곁과 남쪽 울타리 밑을 번갈아
+        [9.4, 0.0, -10.5], [17.0, 0.0, 7.2], [27.4, 0.0, -10.5], [36.0, 0.0, 7.2], [45.4, 0.0, -10.5], [55.0, 0.0, 7.2], [63.4, 0.0, -10.5], [74.0, 0.0, 7.2], [81.4, 0.0, -10.5], [93.5, 0.0, 7.2],
+        // 퍼즐이 이어지는 길. 격자 너머의 회랑에도 켠다.
+        [107.4, 0.0, -7.2], [119.0, 0.0, 7.2], [127.6, 0.0, -7.2], [133.4, 0.0, 7.2], [146.4, 0.0, 7.2], [196.6, 0.0, 7.2], [203.0, 0.0, -7.2], [213.0, 0.0, 7.2], [224.0, 0.0, -7.2], [236.0, 0.0, 6.0],
+        [117.0, 0.0, -13.0], [135.0, 0.0, -13.0], [153.0, 0.0, -13.0], [171.0, 0.0, -13.0], [189.0, 0.0, -13.0], [207.0, 0.0, -13.0], [225.0, 0.0, -13.0],
+        // 가운데 단과 윗단
+        [101.6, 12.0, -7.0], [108.0, 12.0, 7.2], [122.6, 12.0, 7.2], [141.0, 12.0, -7.0], [150.0, 12.0, 7.2], [160.0, 12.0, -7.0], [184.6, 12.0, -7.0], [194.0, 12.0, -7.0], [202.6, 12.0, 7.2],
+        [92.0, 24.0, -7.0], [104.0, 24.0, 7.2], [116.6, 24.0, -7.0], [153.0, 24.0, 7.2], [163.0, 24.0, -7.0], [186.0, 24.0, -7.0], [204.0, 24.0, 7.2], [223.4, 24.0, -7.0], [234.0, 24.0, 6.6],
+        // 우물: 단마다 북쪽 벽 밑에
+        [288.0, 0.0, -4.2], [302.6, 0.0, -4.2], [308.0, 0.0, -4.2], [322.6, 0.0, -4.2], [347.6, 0.0, -4.2], [360.0, 0.0, -4.2],
+        [294.4, 12.0, -4.2], [304.0, 12.0, -4.2], [321.0, 12.0, -4.2], [334.0, 12.0, -4.2], [345.0, 12.0, -4.2], [356.0, 12.0, -4.2],
+        [289.0, 24.0, -4.2], [299.0, 24.0, -4.2], [320.6, 24.0, -4.2], [333.0, 24.0, -4.2], [343.0, 24.0, -4.2], [359.0, 24.0, -4.2],
+        [293.0, 36.0, -4.2], [306.6, 36.0, -4.2], [321.0, 36.0, -4.2], [337.0, 36.0, -4.2], [348.0, 36.0, -4.2], [361.0, 36.0, -4.2],
+        [288.0, 48.0, -4.2], [299.0, 48.0, -4.2], [309.4, 48.0, -4.2],
+    ]);
+}
+
+/// 바닥을 비추는 쇠촛대들. 자리는 `from`에서 동쪽으로 잰다.
+pub(crate) fn candles(out: &mut Vec<Instance>, from: f32, spots: &[[f32; 3]]) {
+    let color = hex(gothic::style(Place::Garden).lamp);
+    for [x, y, z] in spots {
+        gothic::candelabrum(out, Vec3::new(from + x, *y, *z), Quat::IDENTITY, color);
     }
 }
 
@@ -201,7 +222,7 @@ pub fn drops(out: &mut Vec<Instance>, drops: &[Drop], tick: u32, t: f32, time: f
             let down = (random(i) + time * 1.1).fract();
             let side = Vec3::new(random(i + 50) - 0.5, 0.0, random(i + 90) - 0.5) * Drop::RADIUS * 1.6;
             let grit = Vec3::splat(0.12 + 0.12 * random(i + 130));
-            out.push(instance(Rock, d.top + side - Vec3::Y * down * down * long, Quat::from_rotation_y(time * 5.0), grit, hex(0xc9b08e).extend(1.0), PLAIN));
+            out.push(instance(Rock, d.top + side - Vec3::Y * down * down * long, Quat::from_rotation_y(time * 5.0), grit, hex(0x9a9c9e).extend(1.0), PLAIN));
         }
         let shake = if falling { 0.0 } else { (time * 40.0).sin() * 0.09 };
         let at = at + Vec3::X * shake;

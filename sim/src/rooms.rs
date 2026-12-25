@@ -284,7 +284,7 @@ fn terraces(l: &mut Level) {
     for (y, dir) in [(23.0, Vec3::X), (11.0, Vec3::NEG_X), (-20.0, Vec3::X)] {
         l.zone(v(-1.0, y, HALL), v(241.0, 60.0, south), View::behind(dir));
     }
-    l.floor_mut().reveals.push((0, View::fixed(v(-24.0, 26.0, 34.0), v(70.0, 4.0, -4.0))));
+    l.floor_mut().reveals.push((0, View::fixed(v(4.0, 9.0, 6.0), v(80.0, 12.0, -6.0))));
 }
 
 /// 2번 방: 마른 우물. 48m를 떨어져서 옆에서 보며 다시 오른다.
