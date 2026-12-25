@@ -1399,8 +1399,8 @@ mod tests {
     /// 성의 껍데기는 안쪽에서만 보이고, 사람 둘레를 비우거나 그림자를 드리우지 않는다.
     #[test]
     fn the_shell_is_seen_only_from_inside() {
-        let hulls = vec![((Vec3::splat(-0.5), Vec3::splat(0.5)), false); Shape::Bookcase as usize + 1];
-        for shape in SHELL {
+        let hulls = vec![((Vec3::splat(-0.5), Vec3::splat(0.5)), false); Shape::HallSpandrel as usize + 1];
+        for shape in (0..=Shape::HallSpandrel as u32).filter(|s| SHELL.contains(s)) {
             let i = Instance { model: Mat4::from_translation(Vec3::Y * 10.0), color: Vec4::ONE, material: STONE, bones: 0, form: 0, shape };
             assert!(gather(&mut vec![], (&[i], &hulls), vec![0])[0].closed && !casts(&i));
             let roof = ROOF.contains(&shape);

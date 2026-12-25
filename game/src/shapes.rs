@@ -465,10 +465,20 @@ pub enum Shape {
     CandelabrumFlames,
     HoodedStatue,
     Bookcase,
+    /// `HallLunette`를 뺀 8 x 4.5의 네모. 원점과 앞이 `HallLunette`와 같고, 이것도 앞에서만 보인다.
+    HallSpandrel,
 }
 
 /// 앞에서만 보이는 벽과 천장. `ROOF`는 그 가운데 천장이다.
-pub const SHELL: RangeInclusive<u32> = Shape::HallSheet as u32..=Shape::HallGreatFlames as u32;
+pub const SHELL: Shell = Shell;
+pub struct Shell;
+
+impl Shell {
+    pub fn contains(&self, shape: &u32) -> bool {
+        (Shape::HallSheet as u32..=Shape::HallGreatFlames as u32).contains(shape) || *shape == Shape::HallSpandrel as u32
+    }
+}
+
 pub const ROOF: RangeInclusive<u32> = Shape::HallRibs as u32..=Shape::HallGreatFlames as u32;
 
 const ALL: [Shape; 8] = [Shape::Box, Shape::Ball, Shape::Cylinder, Shape::Cone, Shape::Ring, Shape::Rock, Shape::Dab, Shape::Plate];
@@ -868,7 +878,7 @@ const ARTS: [(Shape, &str); 8] = [
     (Shape::Crack, "Crack"),
 ];
 
-const HALL: [(Shape, &str); 21] = [
+const HALL: [(Shape, &str); 22] = [
     (Shape::HallSheet, "HallSheet"),
     (Shape::HallLunette, "HallLunette"),
     (Shape::HallBase, "HallBase"),
@@ -890,6 +900,7 @@ const HALL: [(Shape, &str); 21] = [
     (Shape::CandelabrumFlames, "CandelabrumFlames"),
     (Shape::HoodedStatue, "HoodedStatue"),
     (Shape::Bookcase, "Bookcase"),
+    (Shape::HallSpandrel, "HallSpandrel"),
 ];
 
 pub const TURF: [(Shape, &str); 3] = [(Shape::WaterRibbon, "WaterRibbon"), (Shape::TurfFringe, "TurfFringe"), (Shape::Coping, "Coping")];
@@ -1123,7 +1134,7 @@ mod tests {
     #[test]
     fn shapes_fit_the_unit_box_and_face_outward() {
         let Meshes { vertices, ranges, textures } = build();
-        assert_eq!(ranges.len(), Shape::Bookcase as usize + 1);
+        assert_eq!(ranges.len(), Shape::HallSpandrel as usize + 1);
         assert!(vertices.iter().all(|v| (v.layer as usize) < textures.len()));
         for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).chain(GOTHIC).chain(FITTINGS).chain(DEVICES).chain(COURTYARD).chain(CLOCKWORK).chain(CONSERVATORY).chain(RUINS).chain(LATER).chain(TURF).chain(OUTSIDE).chain([(Shape::HedgeThin, "HedgeThin")]).chain(ARTS).chain(HALL).enumerate() {
             assert_eq!(shape as usize, ALL.len() + i);

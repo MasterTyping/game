@@ -527,6 +527,14 @@ impl Mason<'_> {
                 let (a, b) = (side.at(bay.to, 0.0, -from.min(-next.back)), side.at(bay.to, 0.0, -to.max(wide + far[n + 1].back)));
                 let way = if next.section.crown > crown { FRAC_PI_2 } else { -FRAC_PI_2 };
                 self.sheet(a, b, [crown.min(next.section.crown), crown.max(next.section.crown)], turn * Quat::from_rotation_y(way));
+                // 낮은 토막의 홍예와 그 꼭대기 사이의 모서리도 막는다.
+                let (low, back, wide) = if next.section.crown > crown { (bay.section, from, to - from) } else { (next.section, -next.back, wide + far[n + 1].back + next.back) };
+                if low.kind != Kind::Open {
+                    let row = wide / low.rows as f32;
+                    for k in 0..low.rows {
+                        self.put(HallSpandrel, side.at(bay.to, low.spring, -(back + (k as f32 + 0.5) * row)), turn * Quat::from_rotation_y(way), Vec3::new(row / 8.0, (low.crown - low.spring) / 4.5, 1.0), self.wall, STONE);
+                    }
+                }
             }
             // 샹들리에는 줄마다 한가운데에 건다. 뚫린 천장에는 걸 데가 없다.
             let whole = match kind {
@@ -776,7 +784,7 @@ mod tests {
             let mut worst: Option<(f32, String)> = None;
             for i in out.iter().filter(|i| SHELL.contains(&i.shape)) {
                 assert!(i.model.determinant() > 0.0, "{name} 뒤집힌 {}", i.shape);
-                if [HallSheet, HallLunette, HallGlass].map(|s| s as u32).contains(&i.shape) {
+                if [HallSheet, HallLunette, HallSpandrel, HallGlass].map(|s| s as u32).contains(&i.shape) {
                     continue;
                 }
                 for v in &vertices[ranges[i.shape as usize].start as usize..ranges[i.shape as usize].end as usize] {
@@ -930,6 +938,18 @@ mod tests {
         };
         assert_eq!(south([1.0, 1.0, 1.0, 0.0]), [0; 4]);
         assert!(south(HALL.glass)[0] > 0);
+    }
+
+    /// 천장의 높이가 바뀌는 자리마다 낮은 쪽 홍예의 모서리가 줄마다 막힌다.
+    #[test]
+    fn arch_corners_are_shut_where_the_crown_steps() {
+        rooms(|level, floor, room, hall| {
+            if matches!(hall.plan, Plan::Round { .. }) {
+                return;
+            }
+            let steps: usize = hall.sections.windows(2).filter(|s| s[0].crown != s[1].crown).map(|s| if s[0].crown < s[1].crown { s[0] } else { s[1] }).filter(|s| s.kind != Kind::Open).map(|s| s.rows as usize).sum();
+            assert_eq!(parts(&made(level, room, hall), HallSpandrel).len(), steps, "{:?} {room}", floor.place);
+        });
     }
 
     /// 샹들리에는 온전한 천장에만 걸린다.

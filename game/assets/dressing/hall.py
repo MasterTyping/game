@@ -4,7 +4,7 @@ blender -t 4 --background --factory-startup --python-exit-code 1 --python game/a
     game/assets/dressing/hall.glb [미리보기.png] [만들 모형 이름 ...]
 
 도구와 빛깔은 gothic.py의 것이라 텍스처가 없다. 좌표도 같다: y가 위, +z가 앞.
-- HallSheet부터 HallGreatFlames까지는 게임이 뒷면을 그리지 않는다. 얇은 잎이나 천을 한 겹으로 두면 뒤에서 사라진다.
+- HallSheet부터 HallGreatFlames까지와 HallSpandrel은 게임이 뒷면을 그리지 않는다. 얇은 잎이나 천을 한 겹으로 두면 뒤에서 사라진다.
 - 이어 놓는 것: HallShaft는 높이 3, HallArcade와 HallTriforium은 너비 8, 천장은 8 x 12마다 되풀이된다.
 - HallBase는 밑, HallCapital과 HallCorbel은 윗면이 원점이고 셋 다 HallShaft를 감싼다. HallCapital의 윗면이 홍예가 시작되는 높이다.
 - 천장은 꼭대기가 원점이고 y -4.5에서 시작한다. x ±4와 z ±6의 갈비뼈는 반쪽이라 이웃한 칸의 반쪽과 만나 하나가 된다.
@@ -141,6 +141,15 @@ def lunette(m):
     n, k = len(rim), len(inner)
     m.add(bent(rim + inner, [(2 * i, 2 * i + 1, 2 * i + 2, n + i + 1, n + i) for i in range(k - 1)] + [range(n, n + k)]), WHITE)
     whiten(m, lambda p: 0.52 if any((p - Vector(q)).length < 1e-3 for q in rim[1:-1]) else 0.95)
+
+
+def spandrel(m):
+    """8 x 4.5의 네모에서 lunette를 뺀 자리. 같은 마디를 써야 갈비뼈와 판 사이가 비지 않는다."""
+    s = spans(TURNS)
+    n = len(s)
+    rim, top = [(4 * u, 4.5 * vault(u), 0) for u in s], [(4 * u, 4.5, 0) for u in s]
+    m.add(bent(rim + top, [[i, i + 1] + [n + k for k in (i + 1, i) if s[k]] for i in range(n - 1)]), WHITE)
+    whiten(m, lambda p: 1)
 
 
 # 벽기둥의 평면. 굵은 기둥 하나와 가는 기둥 둘, 사이는 오목하다.
@@ -775,6 +784,7 @@ HALL = [
     ("HallGreatChandelier", great_chandelier, {"wall": False, "deep": 0.2}), ("HallGreatFlames", great_flames, {"glow": True}),
     ("IronCandelabrum", candelabrum, {"wall": False, "deep": 0.2}), ("CandelabrumFlames", candelabrum_flames, {"glow": True}),
     ("HoodedStatue", hooded_statue, {"wall": False, "smooth": 60}), ("Bookcase", bookcase, {"deep": 0.4}),
+    ("HallSpandrel", spandrel, {"glow": True}),
 ]
 
 if __name__ == "__main__":
