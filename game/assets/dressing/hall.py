@@ -217,6 +217,9 @@ def capital(m):
             # 가운데 굵은 기둥이 앞으로 나온 만큼 잎도 나온다.
             z = z if abs(t) < 0.5 else z * 0.8
             m.add(crocket(size * random.uniform(0.94, 1.06)), TRIM, (x, y, z), (0, turn, 0), shade=1.12)
+    # 끝의 잎이 벽 속으로 파고들지 않게 뒤를 벽에 맞춘다.
+    for v in m.bm.verts:
+        v.co.z = max(v.co.z, 0)
 
 
 def corbel_foot(m):
