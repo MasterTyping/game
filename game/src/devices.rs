@@ -5,7 +5,7 @@ use glam::{Quat, Vec3};
 use std::f32::consts::{FRAC_PI_2, PI};
 
 use crate::models::{Rig, hex, instance, random};
-use crate::render::{CRYSTAL, FROZEN, Instance, PLAIN, WOOD};
+use crate::render::{CRYSTAL, FROZEN, Instance, PLAIN, STONE, WOOD};
 use crate::shapes::Shape::{self, *};
 
 /// 넓은 면을 크기가 `cell`에 가까운 칸으로 나눈다. 칸의 가운데와, `cell`에 곱할 배율이다.
@@ -59,12 +59,14 @@ pub fn cord(out: &mut Vec<Instance>, shape: Shape, from: Vec3, to: Vec3, thick: 
     out.extend((0..count as u32).map(|i| instance(shape, from + way * i as f32 / count, turn, size, Vec3::ONE.extend(1.0), PLAIN)));
 }
 
-/// 같은 번호의 스위치로 움직이는 문과 다리. 선 것은 색칠한 널에 쇠 창살을 댔고, 누운 것은 기름 먹인 널빤지에 색을 두르고 쇠띠를 댔다.
+/// 같은 번호의 스위치로 움직이는 문과 다리. 선 것은 색칠한 널에 쇠 창살을 댔고, 누운 것은 돌판에 짙은 칠보로 색을 두르고 쇠띠를 댔다.
 pub fn gate(rig: &mut Rig, half: Vec3, color: Vec3) {
     let walls = faces(half);
     if half.y < 0.6 {
-        rig.material = WOOD;
-        rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, half * 2.0 - Vec3::new(0.02, 0.0, 0.02), hex(0x9a6a40));
+        // 다리는 화면을 채우므로 색은 알아보되 가라앉힌다.
+        let color = color * 0.5;
+        rig.material = STONE;
+        rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, half * 2.0 - Vec3::new(0.02, 0.0, 0.02), hex(0x868e92));
         rig.material = PLAIN;
         for &(turn, far, area) in &walls[..4] {
             rig.lucent(Box, turn * Vec3::Z * (far - 0.03), turn, Vec3::new(area[0], area[1] - 0.04, 0.05), color * 0.6);
