@@ -5,7 +5,7 @@ use sim::castle::Floor;
 use sim::clock::{ARM, CAR_HALF, GAP, GREAT, PENDULUM, SPANS, VAST, WEIGHTS};
 use std::f32::consts::{FRAC_PI_2, TAU};
 
-use super::{BRASS, COPPER, IRON, dial, gear};
+use super::{THEME, BRASS, COPPER, IRON, dial, gear};
 use crate::dressing::gothic;
 use crate::models::{DARK, Rig, hex};
 use crate::render::{Instance, PLAIN, STONE};
@@ -19,12 +19,11 @@ pub fn decor(out: &mut Vec<Instance>) {
     let [north, south] = VAST;
     // 북쪽 벽을 거의 채우는 시계판. 방에 들어서면 추 너머로 보인다.
     dial(&mut rig, Vec3::new(MIDDLE, FACE_AT, north + 0.5), 24.0, Quat::IDENTITY);
+    rig.material = STONE;
     for x in [GREAT[0] + 3.0, GAP[0] + 1.6, GAP[1] - 1.6, GREAT[1] - 3.0] {
-        rig.material = STONE;
-        rig.part(Box, [x, 15.0, north + 0.7], [2.0, 38.0, 1.4], 0xba7f48);
-        rig.material = STONE;
+        rig.part(Box, [x, 15.0, north + 0.7], [2.0, 38.0, 1.4], THEME.wall.1);
         for y in [0.4, 9.0, 33.0] {
-            rig.part(Box, [x, y, north + 0.8], [2.5, 0.8, 1.9], 0xe2c79c);
+            rig.part(Box, [x, y, north + 0.8], [2.5, 0.8, 1.9], THEME.trim);
         }
     }
     rig.material = PLAIN;
