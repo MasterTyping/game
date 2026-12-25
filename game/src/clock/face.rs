@@ -3,29 +3,30 @@
 use glam::{Quat, Vec3};
 use sim::World;
 use sim::arena::Piece;
+use sim::castle::Place;
 use sim::clock::face::{BRIDGE, GROOVE, HUB, INNER, LAP, PILLAR, PORCH, RIM};
 use sim::garden::hill::spot;
 use sim::level::Level;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use super::{BRASS, COPPER, IRON, OAK};
+use super::{BRASS, COPPER, IRON};
 use crate::fx;
 use crate::dressing::gothic;
-use crate::models::{DARK, Rig, hex};
-use crate::render::{GLOW, Instance, PLAIN, STONE, WOOD};
+use crate::models::{Rig, hex};
+use crate::render::{Instance, PLAIN, STONE};
 use crate::shapes::Shape::*;
 
-const FACE: u32 = 0x8f8a82;
+const FACE: u32 = 0x8c9096;
 
 /// 물결이 나올 쪽을 알리는 테의 반지름.
 pub const EDGE: f32 = RIM - 0.6;
-const WALL: u32 = 0xba7f48;
-const TRIM: u32 = 0xe2c79c;
+const WALL: u32 = 0x82868c;
+const TRIM: u32 = 0xaeb0b4;
 /// 가운데 판의 푸른 칠과 별.
-const ENAMEL: u32 = 0x2f7f86;
-const STAR: u32 = 0xffdc8a;
+const ENAMEL: u32 = 0x24414f;
+const STAR: u32 = 0xb89a5c;
 /// 돌바닥처럼 갈라 칠한 안쪽 고리의 두 빛.
-const INLAY: [u32; 2] = [0xb9764a, 0xa8663f];
+const INLAY: [u32; 2] = [0x787c82, 0x6c7076];
 
 /// 움직이지 않는 것: 가운데 판, 양쪽 난간, 판을 받친 탑과 놋쇠 테.
 pub fn decor(out: &mut Vec<Instance>, level: &Level) {
@@ -51,7 +52,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     }
     for n in 0..6 {
         let turn = Quat::from_rotation_y(n as f32 * TAU / 6.0);
-        gothic::window(rig.out, center + turn * Vec3::Z * (wide * 0.4 - 0.05) - Vec3::Y * 13.5, turn, [1.4, 4.0], TRIM, Some(hex(0xffc36a)));
+        gothic::window(rig.out, center + turn * Vec3::Z * (wide * 0.4 - 0.05) - Vec3::Y * 13.5, turn, [1.4, 4.0], TRIM, Some(hex(0x5a6f9c)));
     }
     // 판을 두른 멈춘 테. 고리가 돌아도 시각은 이 눈금으로 읽는다.
     let mut rig = Rig::new(out, center, Quat::IDENTITY);
@@ -64,20 +65,19 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
         let rot = Quat::from_rotation_y(turn);
         let hour = n % 5 == 0;
         rig.turned(Box, spot(turn, RIM + 1.5) - Vec3::Y * 0.4, rot, Vec3::new(1.5, 0.9, 3.4), hex(if n % 2 == 0 { BRASS } else { 0xcf982f }));
-        rig.turned(Box, spot(turn, RIM + 1.5) + Vec3::Y * 0.1, rot, Vec3::new(1.3, 0.2, if hour { 0.6 } else { 0.18 }), hex(DARK));
+        rig.turned(Box, spot(turn, RIM + 1.5) + Vec3::Y * 0.1, rot, Vec3::new(1.3, 0.2, if hour { 0.6 } else { 0.18 }), hex(TRIM));
         if hour {
-            // 시각마다 선 등불. 멀리서도 판의 끝이 보인다.
-            rig.material = GLOW;
-            rig.turned(Ball, spot(turn, RIM + 1.9) + Vec3::Y * 1.25, rot, Vec3::splat(0.55), hex(0xffc36a));
-            rig.material = PLAIN;
-            rig.turned(Cylinder, spot(turn, RIM + 1.9) + Vec3::Y * 0.6, rot, Vec3::new(0.2, 1.2, 0.2), hex(IRON));
+            // 시각마다 선 촛대. 멀리서도 판의 끝이 보인다.
+            let (foot, size) = (spot(turn, RIM + 1.9), Vec3::splat(0.65));
+            rig.turned(IronCandelabrum, foot, rot, size, Vec3::ONE);
+            gothic::flames(rig.out, CandelabrumFlames, center + foot, rot, size, hex(gothic::style(Place::Clock).lamp));
         }
     }
     let [far, deep] = PORCH;
     for side in [-1.0, 1.0] {
-        let mut rig = Rig { material: WOOD, ..Rig::new(out, center + Vec3::X * side * (RIM + GROOVE / 2.0 + far / 2.0), Quat::IDENTITY) };
+        let mut rig = Rig { material: STONE, ..Rig::new(out, center + Vec3::X * side * (RIM + GROOVE / 2.0 + far / 2.0), Quat::IDENTITY) };
         for n in 0..8 {
-            rig.part(Box, [0.0, -0.3, (n as f32 - 3.5) * deep / 4.0], [far, 0.6, deep / 4.0 - 0.06], if n % 2 == 0 { 0xc48e58 } else { 0xb27d4a });
+            rig.part(Box, [0.0, -0.3, (n as f32 - 3.5) * deep / 4.0], [far, 0.6, deep / 4.0 - 0.06], if n % 2 == 0 { 0xa6a8ac } else { 0x989a9e });
         }
         rig.material = STONE;
         rig.part(Box, [0.0, -1.3, 0.0], [far * 0.96, 1.4, deep * 1.94], TRIM);
@@ -133,7 +133,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
 
 /// 안쪽 고리의 한 칸. 솟으면 놋쇠 이를 두른 옆면이 드러난다.
 fn inner(rig: &mut Rig, half: Vec3, k: usize, lift: f32) {
-    rig.material = WOOD;
+    rig.material = STONE;
     rig.part(Box, [0.0, lift - 0.15, 0.0], [half.x * 2.0, 0.3, half.z * 2.0], INLAY[k % 2]);
     rig.material = PLAIN;
     for side in [-1.0, 1.0] {
@@ -149,18 +149,20 @@ fn inner(rig: &mut Rig, half: Vec3, k: usize, lift: f32) {
     rig.part(Box, [0.6, lift + 0.02, 0.0], [half.x * 0.9, 0.05, 0.16], BRASS);
 }
 
-/// 바깥 고리의 한 칸. 크림빛 자판에 시각의 막대와 분의 눈금이 있다.
+/// 바깥 고리의 한 칸. 잿빛 돌판에 시각의 막대와 분의 눈금이 있다.
 fn outer(rig: &mut Rig, half: Vec3, k: usize, lift: f32) {
+    rig.material = STONE;
     rig.part(Box, [0.0, lift - 0.25, 0.0], [half.x * 2.0, 0.5, half.z * 2.0], FACE);
-    rig.part(Box, [0.0, -1.0, 0.0], [half.x * 1.94, 1.1, half.z * 1.7], OAK);
+    rig.part(Box, [0.0, -1.0, 0.0], [half.x * 1.94, 1.1, half.z * 1.7], INLAY[1]);
+    rig.material = PLAIN;
     let near = (INNER + GROOVE) * (PI / 16.0).tan() * 2.0;
     rig.part(Box, [half.x - 0.35, lift + 0.02, 0.0], [0.7, 0.08, half.z * 2.0], BRASS);
     rig.part(Box, [0.2 - half.x, lift + 0.02, 0.0], [0.4, 0.08, near], BRASS);
     for i in 0..4 {
         let z = (i as f32 - 1.5) * half.z / 2.0;
-        rig.part(Box, [half.x - 1.3, lift + 0.02, z], [1.0, 0.05, 0.14], OAK);
+        rig.part(Box, [half.x - 1.3, lift + 0.02, z], [1.0, 0.05, 0.14], INLAY[1]);
     }
-    rig.part(Box, [0.4, lift + 0.02, 0.0], [half.x * 0.9, 0.06, if k == 0 { 0.8 } else { 0.35 }], DARK);
+    rig.part(Box, [0.4, lift + 0.02, 0.0], [half.x * 0.9, 0.06, if k == 0 { 0.8 } else { 0.35 }], TRIM);
 }
 
 /// 들이받으면 울리며 박히는 종 기둥. 원점은 윗면이다.

@@ -21,10 +21,10 @@ pub fn decor(out: &mut Vec<Instance>) {
     dial(&mut rig, Vec3::new(MIDDLE, FACE_AT, north + 0.5), 24.0, Quat::IDENTITY);
     for x in [GREAT[0] + 3.0, GAP[0] + 1.6, GAP[1] - 1.6, GREAT[1] - 3.0] {
         rig.material = STONE;
-        rig.part(Box, [x, 15.0, north + 0.7], [2.0, 38.0, 1.4], 0xba7f48);
+        rig.part(Box, [x, 15.0, north + 0.7], [2.0, 38.0, 1.4], 0x82868c);
         rig.material = STONE;
         for y in [0.4, 9.0, 33.0] {
-            rig.part(Box, [x, y, north + 0.8], [2.5, 0.8, 1.9], 0xe2c79c);
+            rig.part(Box, [x, y, north + 0.8], [2.5, 0.8, 1.9], 0xaeb0b4);
         }
     }
     rig.material = PLAIN;

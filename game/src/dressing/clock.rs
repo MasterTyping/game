@@ -6,7 +6,7 @@ use sim::castle::Place;
 use super::gothic;
 use super::{Spot, Spots, alike};
 use crate::models::{Rig, hex, prop};
-use crate::render::{GLOW, Instance, PLAIN, WOOD};
+use crate::render::{GLOW, Instance, PLAIN, STONE};
 use crate::shapes::Shape::{self, *};
 
 /// 벽 밑에 놓는 모형.
@@ -398,9 +398,9 @@ fn slopes(out: &mut Vec<Instance>) {
         let mut rig = Rig::new(out, at.midpoint(next), Quat::from_rotation_arc(Vec3::X, down));
         let long = gap - 0.34;
         for side in [-1.0, 1.0] {
-            // 양옆은 짙은 널로 깔고 놋쇠 줄로 갈라, 가운데가 달리는 길로 보인다.
-            rig.material = WOOD;
-            rig.part(Box, [0.0, 0.01, side * (half - 0.9)], [long, 0.04, 1.6], if n % 2 == 0 { 0x8c5a36 } else { 0x7c4c2e });
+            // 양옆은 짙은 돌로 깔고 놋쇠 줄로 갈라, 가운데가 달리는 길로 보인다.
+            rig.material = STONE;
+            rig.part(Box, [0.0, 0.01, side * (half - 0.9)], [long, 0.04, 1.6], if n % 2 == 0 { 0x6c7076 } else { 0x60646a });
             rig.material = PLAIN;
             rig.part(Box, [0.0, 0.02, side * (half - 1.8)], [gap, 0.05, 0.12], BRASS);
             rig.part(Box, [0.0, 0.03, side * (half - 0.9)], [0.3, 0.05, 1.6], if n % 3 == 0 { BRASS } else { IRON });
