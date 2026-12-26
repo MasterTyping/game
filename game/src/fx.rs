@@ -166,7 +166,7 @@ pub fn sparks(out: &mut Vec<Instance>, at: Vec3, age: f32, (count, speed): (u32,
         let vel = way * speed * (0.35 + 0.65 * pick(3)) - Vec3::Y * 9.0 * s;
         let spot = at + (vel + Vec3::Y * 4.5 * s) * s;
         if left > 0.0 && spot.y > at.y - 0.1 {
-            let size = Vec3::new(0.035, (vel.length() * 0.045).max(0.05), 0.035) * left.sqrt();
+            let size = Vec3::new(0.02, (vel.length() * 0.045).max(0.05), 0.02) * left.sqrt();
             let color = Vec3::new(2.2, 0.5, 0.06).lerp(Vec3::new(4.5, 3.0, 1.4), left);
             out.push(instance(Box, spot, Quat::from_rotation_arc(Vec3::Y, vel.normalize_or(Vec3::Y)), size, color.extend(1.0), GLOW));
         }
@@ -516,11 +516,16 @@ pub fn glory(out: &mut Vec<Instance>, foot: Vec3, color: u32, run: Option<f32>, 
     rising(out, foot + Vec3::Y * 0.6, color, run, (14, 1.2), seed);
 }
 
+/// 바닥에 지져 새긴 원소의 진. 꺼졌을 때는 옅은 그을음으로만 남긴다.
+pub fn sigil(out: &mut Vec<Instance>, at: Vec3, wide: f32, element: Element, strength: f32) {
+    light(out, Box, at, Quat::IDENTITY, Vec3::new(wide, 0.01, wide), (Vec3::ONE, strength), (RUNE, pack(Some(element), 0, 0, 0.0)));
+}
+
 /// 문틀을 따라 새어 나오는 빛의 띠. `half`의 x는 문의 두께다.
 pub fn seam(out: &mut Vec<Instance>, at: Vec3, half: Vec3, color: Vec3, strength: f32) {
-    let color = color * (1.0 + strength);
+    let color = color * (0.35 + 0.35 * strength);
     for (y, z) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)] {
-        let size = if z == 0.0 { Vec3::new(0.15, 0.12, half.z * 2.0) } else { Vec3::new(0.15, half.y * 2.0, 0.12) };
+        let size = if z == 0.0 { Vec3::new(0.05, 0.04, half.z * 2.0) } else { Vec3::new(0.05, half.y * 2.0, 0.04) };
         out.push(instance(Box, at + Vec3::new(0.0, y * half.y, z * half.z), Quat::IDENTITY, size * strength, color.extend(1.0), ENERGY));
     }
 }

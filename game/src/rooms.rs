@@ -1,13 +1,15 @@
 //! 새 방의 모습. 정원의 재료와 소품을 그대로 쓴다.
 
-use std::f32::consts::{FRAC_PI_2, PI, TAU};
+use std::f32::consts::{FRAC_PI_2, PI};
 
 use glam::{Quat, Vec3};
 use sim::castle::{Blade, Drop, Place};
 use sim::level::{Level, Look};
+use sim::rpg::Element;
 use sim::rooms::{COLUMN_Z, COLUMNS, STEPS, STEPS_DEEP};
 
 use crate::dressing::gothic;
+use crate::fx::Style;
 use crate::{devices, fx, theatre};
 use crate::garden::{THEME, turf};
 use crate::models::{Rig, Theme, guidepost, hex, instance, prop, random};
@@ -171,31 +173,30 @@ pub fn wheel(rig: &mut Rig, half: Vec3, turn: f32) {
     }
 }
 
-/// 쏘는 종. 울리면 흔들리고 환해진다.
+/// 쏘는 종. 허리의 색유리와 입술 밑의 유리 심장이 옅게 숨 쉬다가, 울리면 흔들리며 타오른다.
 pub fn bell(out: &mut Vec<Instance>, at: Vec3, on: bool, color: Vec3, time: f32) {
     let sway = if on { (time * 5.0).sin() * 0.25 } else { 0.0 };
     let mut rig = Rig::new(out, at + Vec3::Y * 0.7, Quat::from_rotation_z(sway));
-    if on {
-        rig.material = GLOW;
-        rig.turned(SongBell, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::new(1.9, 1.8, 1.6));
-    } else {
-        rig.lucent(SongBell, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
-    }
-    // 같은 색의 칠보가 어느 문의 종인지 알려 준다.
+    rig.lucent(SongBell, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, if on { Vec3::new(1.5, 1.25, 1.0) } else { Vec3::ONE });
+    // 같은 색의 유리가 어느 문의 종인지 알려 준다.
     rig.material = GLOW;
-    rig.turned(BellEnamel, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, if on { Vec3::ONE } else { color });
-    // 눈앞에서는 몸통과 함께 비워야 칠보만 화면을 덮지 않는다.
+    rig.turned(BellEnamel, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, if on { color.lerp(Vec3::new(1.0, 0.7, 0.35), 0.15) * 1.35 } else { color * (1.0 + 0.2 * (time * 1.8 + at.x).sin()) });
+    // 눈앞에서는 몸통과 함께 비워야 유리만 화면을 덮지 않는다.
     rig.out.last_mut().expect("방금 놓았다").form = WHOLE;
+    let heart = rig.at + rig.rot * Vec3::NEG_Y * 1.28;
+    fx::sprite(rig.out, heart, if on { 4.6 } else { 2.6 }, (color, if on { 0.85 } else { 0.38 }), (0, 0.0, 0.0));
+    if on {
+        fx::flame(rig.out, heart - Vec3::Y * 0.12, 0.8, 0.8, at.x as i32 as u32);
+        devices::motes(rig.out, heart, 0.8, color, time, at.x as i32 as u32);
+    }
 }
 
 /// 능력이 든 유리구슬. 놋쇠 천구의가 두르고, 막은 나중에 그리는 `orb_film`이 덮는다.
-pub fn orb(out: &mut Vec<Instance>, at: Vec3, time: f32) {
-    let mut rig = Rig { material: GLOW, ..Rig::new(out, at, Quat::from_rotation_y(time * 1.6)) };
-    for i in 0..18 {
-        let far = i as f32 / 18.0;
-        let turn = Quat::from_rotation_y(far * TAU * 2.0);
-        rig.turned(Ball, turn * Vec3::X * (0.15 + 0.4 * (far * PI).sin()) + Vec3::Y * (far - 0.5) * 1.1, turn, Vec3::new(0.12, 0.08, 0.26), hex([0xe8fbff, 0x9fe08a, 0xffe27a][i % 3]));
-    }
+pub fn orb(out: &mut Vec<Instance>, at: Vec3, element: Option<Element>, time: f32) {
+    let style = element.map_or(Style::Tint(hex(0xffc060)), Style::Of);
+    // 유리 속에 갇혀 맴도는 원소
+    fx::missile(out, style, at - Vec3::Y * 0.12, Quat::from_rotation_y(time * 1.3) * Vec3::new(0.35, -1.0, 0.0), 0.30, (3, 0.0));
+    let mut rig = Rig::new(out, at, Quat::IDENTITY);
     rig.rot = Quat::from_rotation_y(time * 0.4);
     rig.lucent(Armillary, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
 }
@@ -214,7 +215,7 @@ pub fn lantern(out: &mut Vec<Instance>, blade: &Blade, at: Vec3) {
     lamp(out, at, turn, blade.radius);
 }
 
-fn lamp(out: &mut Vec<Instance>, at: Vec3, turn: Quat, radius: f32) {
+pub(crate) fn lamp(out: &mut Vec<Instance>, at: Vec3, turn: Quat, radius: f32) {
     let size = Vec3::splat(radius * 1.15);
     let mut rig = Rig { material: ENERGY, ..Rig::new(out, at, turn) };
     rig.turned(LampGlass, Vec3::ZERO, Quat::IDENTITY, size, hex(0xffc04a) * 1.5);
