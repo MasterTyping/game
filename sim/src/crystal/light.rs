@@ -7,7 +7,7 @@ use std::f32::consts::{PI, TAU};
 use glam::{Quat, Vec3, Vec3Swizzles};
 
 use crate::level::{Block, Level, Look};
-use crate::rpg::Event;
+use crate::rpg::{Element, Event};
 use crate::spell::{Spell, TREMBLE};
 use crate::{DT, RADIUS, World};
 
@@ -279,8 +279,13 @@ pub fn within(lamp: &Lamp, p: Vec3) -> bool {
 
 /// 지금 얼리는 숨을 불면 어는 빛. 화면이 겨누는 자리를 미리 보인다.
 pub fn aimed(w: &World, i: usize) -> Option<Vec3> {
+    freezable(w, i).filter(|_| w.element(i) == Some(Element::Water))
+}
+
+/// 물을 골랐으면 `i`가 얼릴 빛. 다른 원소를 고른 동안에도 본다.
+pub fn freezable(w: &World, i: usize) -> Option<Vec3> {
     let p = w.players[i].as_ref().filter(|p| p.active())?;
-    let frost = w.spell(i).is_some_and(|s| s == Spell::Frost || w.solo() && s == Spell::Jet);
+    let frost = w.elements(i).any(|e| e == Element::Water) && (w.solo() || Spell::of(Element::Water, i) == Spell::Frost);
     let lamps = &w.level.floor.as_ref().filter(|_| frost)?.crystal.lamps;
     // 얼리기가 앞의 다른 것을 겨누고 있으면 그것이 먼저다.
     let to = w.mark(i, Spell::Frost).map_or(p.pos + p.facing * 14.0, |m| m.0);

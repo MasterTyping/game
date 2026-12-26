@@ -53,14 +53,27 @@ pub fn springs(world: &World, i: usize) -> [bool; 2] {
     let (works, x, y) = (&floor.clock, p.pos.x - SPANS[room][0], p.pos.y - RADIUS);
     let near = |at: f32, low: f32| (x - at).abs() < 3.5 && (y - low).abs() < 3.0;
     let shut = |group| !world.level.group_on(group, world.tick);
+    let along = |from: f32, to: f32| (from..to).contains(&x) && y.abs() < 3.0;
+    let past = |edge: f32| world.players.iter().flatten().all(|p| p.pos.x - SPANS[room][0] > edge);
     // 두 태엽을 함께 감는 자리에서는 둘 다 뜬다.
     let (keys, alone) = match room {
         YARD => {
             let bell = near(rules::court::BELL.x, rules::court::TERRACE) && shut(rules::FRONT);
             ([near(18.4, 0.0) || bell, near(33.6, rules::court::LANDING) || bell], world.solo())
         }
-        HALL => ([near(4.0, 0.0) || near(61.5, 0.0), near(32.25, 0.0)], works.nave.alone),
-        SHAFT => ([(x - rules::well::MIDDLE).abs() < 7.5; 2], world.solo()),
+        // 짝이 뒤의 톱니나 뭍에 남았으면, 트인 곳을 짝에게서 멀리 돌리라고 하지 않는다.
+        HALL => {
+            use rules::nave::{PINCH, SHORES};
+            ([near(4.0, 0.0) || near(61.5, 0.0) || along(PINCH[1], SHORES[1]) && past(PINCH[1]), along(SHORES[0], PINCH[1] + 2.5) && past(SHORES[0])], works.nave.alone)
+        }
+        SHAFT => {
+            use rules::well::{CHIME, MIDDLE, TOP, UNDER, stop};
+            let bell = shut(CHIME) && world.players.iter().flatten().all(|p| p.pos.y > TOP - 0.5);
+            // 둘이면 짝의 접시를, 혼자면 딛고 선 접시를 올린다. 다 올랐으면 감을 것이 없고, 목 밑에서는 다 올라도 망치를 쳐야 한다.
+            let end = stop(world);
+            let left = end == UNDER || (0..2).any(|n| world.pans()[n] < end - 0.05 && world.aboard(n, i) == world.solo());
+            ([bell || (x - MIDDLE).abs() < 7.5 && left; 2], world.solo())
+        }
         DIAL => {
             let bell = rules::dial::aligned(rules::dial::hour(world)).is_some_and(|n| !rules::dial::rung(world)[n] && rules::dial::manned(world, n));
             ([near(4.8, 0.0) || bell, near(43.2, 0.0) || bell], world.solo())
