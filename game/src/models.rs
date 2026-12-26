@@ -18,6 +18,7 @@ use crate::anim::{Animator, Cast, FILM, FILM_RISE, RING};
 use crate::critters::Critters;
 use crate::forms::{Body, Form};
 use crate::lang::{fill, tr};
+use crate::links::Links;
 use crate::hud::{Buttons, buttons};
 use crate::pads::Binds;
 use crate::puppet::{Puppet, Stage, Troupe};
@@ -1414,7 +1415,7 @@ pub fn actors(
     animators: &[Animator; 2],
     forms: &[Form; 2],
     (troupe, puppet): (&Troupe, &Puppet),
-    critters: &Critters,
+    (critters, links): (&Critters, &Links),
     (held, idle): (Option<(u32, u32)>, f32),
 ) -> (Vec<Instance>, Vec<Mat4>) {
     let mut out = vec![];
@@ -1471,6 +1472,7 @@ pub fn actors(
     // 반투명한 것은 불투명한 것을 모두 그린 뒤에 그린다. 막은 버블보다 나중이다.
     bubbles(&mut out, world, rings, t);
     fx::notices(&mut out, world, held, t);
+    links.draw(&mut out, world, t);
     spells::draw(&mut out, world, t, time);
     spells::dust(&mut out, world, t);
     spells::aim(&mut out, world, time);

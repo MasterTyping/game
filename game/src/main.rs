@@ -18,6 +18,7 @@ mod heart;
 mod hub;
 mod hud;
 mod lang;
+mod links;
 mod models;
 mod outside;
 mod pads;
@@ -183,6 +184,7 @@ struct App {
     troupe: Troupe,
     puppet: Puppet,
     critters: Critters,
+    links: links::Links,
     /// 두 사람이 입은 원소의 옷.
     forms: [Form; 2],
     /// 시작 화면의 성과 메뉴.
@@ -636,6 +638,7 @@ impl App {
         (self.place, self.room) = (self.world.place(), self.world.room());
         self.furnish();
         self.critters.clear();
+        self.links.clear();
         self.animators = std::array::from_fn(|i| Animator::new(&self.casts[i]));
         self.forms = std::array::from_fn(|i| Form::wearing(forms::worn(&self.world, i)));
         // 새 층을 만드느라 멈칫한 만큼 문이 건너뛰지 않게 한다.
@@ -722,6 +725,7 @@ impl App {
         if self.world.menu.is_none() {
             // 문을 지나는 어두운 사이에 다음 방의 적을 세워 둔다.
             self.critters.tick(&self.world);
+            self.links.tick(&self.world);
         }
         // 문을 지나는 동안에는 규칙이 멈춰도 걷고, 이야기하거나 능력을 배우는 동안에는 땅에 선 채 숨 쉬고 기뻐한다.
         let paused = self.world.paused() && !self.world.strolling();
@@ -809,7 +813,7 @@ impl App {
         let idle = (self.idle as f32 + if self.world.menu.is_none() { between - t } else { 0.0 }) * DT;
         let time = (self.world.tick as f32 + t) * DT + idle;
         let mut instances = self.scenery.clone();
-        let (actors, mut bones) = models::actors(&self.world, t, self.devices, &self.settings.pad, &self.casts, &self.animators, &self.forms, (&self.troupe, &self.puppet), &self.critters, (self.held, idle));
+        let (actors, mut bones) = models::actors(&self.world, t, self.devices, &self.settings.pad, &self.casts, &self.animators, &self.forms, (&self.troupe, &self.puppet), (&self.critters, &self.links), (self.held, idle));
         instances.extend(actors);
         if self.rescued() {
             // 대화로 규칙이 멈춰도 둘은 움직인다. 웃는 말이 오갈 때와 대화가 끝난 뒤에만 웃으며 손을 흔든다.
@@ -1348,6 +1352,7 @@ fn main() {
         troupe: Troupe::load(),
         puppet: Puppet::default(),
         critters: Critters::load(),
+        links: links::Links::default(),
         casts,
         // `--wand`로 시작하면 갈아입는 모습부터 보여 준다.
         forms: if wand.is_some() { Default::default() } else { std::array::from_fn(|i| Form::wearing(forms::worn(&world, i))) },
