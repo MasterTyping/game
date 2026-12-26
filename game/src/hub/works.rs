@@ -46,9 +46,9 @@ pub const WORKS: Works = Works {
         Note::new(&HARP, 0.0, 0.5, 392.0, 392.0, 0.5),
         Note::new(&HARP, 0.18, 0.5, 494.0, 494.0, 0.5),
         Note::new(&CHOIR, 0.3, 1.2, 294.0, 294.0, 0.5),
-        Note::new(&TAIKO, 0.8, 0.14, 82.0, 50.0, 1.0),
-        Note::new(&WOOD, 0.8, 0.06, 240.0, 150.0, 0.8),
-        Note::new(&BELL, 0.84, 0.9, 587.0, 587.0, 0.6),
+        Note::new(&TAIKO, 0.56, 0.14, 82.0, 50.0, 1.0),
+        Note::new(&WOOD, 0.56, 0.06, 240.0, 150.0, 0.8),
+        Note::new(&BELL, 0.6, 0.9, 587.0, 587.0, 0.6),
     ])],
 };
 
@@ -73,7 +73,7 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         }
         let age = landing.filter(|l| l.0 == n).map_or(1.0, |l| ((world.tick - l.1) as f32 + t) / LANDING as f32).min(1.0);
         // 위에서 천천히 내려와 마지막에 툭 앉는다.
-        let fall = (1.0 - age * age) * 5.0;
+        let fall = (1.0 - age * age) * 3.0;
         let spin = Quat::from_rotation_y((1.0 - age) * 1.4);
         out.push(instance(CHAIRS[n], at + Vec3::Y * (0.11 + fall), turn * spin, Vec3::splat(1.08), Vec3::splat(1.5).extend(1.0), PLAIN));
     }

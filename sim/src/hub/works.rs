@@ -11,8 +11,8 @@ use crate::{Event, World};
 
 /// 아직 돌아오지 않은 의자의 상자가 묻힌 깊이.
 pub(super) const BURIED: f32 = 50.0;
-/// 의자가 내려앉는 데 걸리는 틱.
-pub const LANDING: u32 = 50;
+/// 의자가 내려앉는 데 걸리는 틱. 화면이 문으로 돌아서기 전에 앉는다.
+pub const LANDING: u32 = 34;
 
 /// `Floor::hub`에 놓인다. 저장하지 않으므로 다시 이을 때는 켜진 스위치에서 되살린다.
 #[derive(Clone, Default, Debug)]
