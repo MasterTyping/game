@@ -16,7 +16,7 @@ const REACH: f32 = 1.3;
 pub const TALL: f32 = 1.3;
 /// 이만큼 지나면 튀지 않고 박힌다.
 const LIMIT: u32 = 15 * 60;
-/// 번갈아 쳐서 더 받는 동전의 한도.
+/// 번갈아 쳐서 더 받는 동전의 한도. 혼자면 이어 치기만 해도 받는다.
 const RELAY: u32 = 5;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -65,6 +65,7 @@ impl World {
         if self.talk.is_some() || self.level.floor.as_ref().filter(waiting).is_none() {
             return;
         }
+        let solo = self.solo();
         let Some(mut sign) = self.level.floor_mut().sign.take().or_else(|| self.drop_sign()) else { return };
         sign.ticks += 1;
         sign.prev_pos = sign.pos;
@@ -72,7 +73,7 @@ impl World {
         sign.pos.y += sign.rise * DT;
         let hitter = (0..2).find(|&i| self.players[i].as_ref().is_some_and(|p| p.active() && p.vel.y > 0.0 && p.pos.distance(sign.pos) < REACH));
         if let Some(i) = hitter.filter(|_| sign.rise < 0.0 && sign.ticks < LIMIT) {
-            sign.relay += u32::from(sign.last.is_some_and(|last| last != i) && sign.relay < RELAY);
+            sign.relay += u32::from(sign.last.is_some_and(|last| solo || last != i) && sign.relay < RELAY);
             (sign.rise, sign.last, sign.hit_at) = (POP, Some(i), sign.ticks);
             sign.hits += 1;
             sign.prize = self.prize(sign.hits);
@@ -157,14 +158,15 @@ mod tests {
         w
     }
 
-    /// `most`번 칠 때까지 등롱 밑으로 가서 뛴다. 번갈아 치면 홀수 번은 2P가 친다.
-    fn play(w: &mut World, most: u32, turns: bool) -> Sign {
+    /// `most`번 칠 때까지 등롱 밑으로 가서 뛴다. 둘이면 `turns`의 사람이 차례로 치고, 나머지는 비켜 선다.
+    fn play(w: &mut World, most: u32, turns: [usize; 2]) -> Sign {
+        let solo = w.solo();
         for _ in 0..60 * 25 {
             let sign = w.level.floor.as_ref().unwrap().sign.clone();
             let inputs = std::array::from_fn(|i| {
                 let (Some(s), Some(p)) = (&sign, &w.players[i]) else { return Input::default() };
-                let mine = s.hits < most && (!turns || s.hits as usize % 2 == i);
-                let to = (s.pos - p.pos).with_y(0.0) + if turns && !mine { Vec3::Z * 2.5 } else { Vec3::ZERO };
+                let mine = s.hits < most && turns[s.hits as usize % 2] == i;
+                let to = (s.pos - p.pos).with_y(0.0) + if !solo && !mine { Vec3::Z * 2.5 } else { Vec3::ZERO };
                 let camera = &w.cameras[i];
                 let stick = glam::Vec2::new(to.dot(camera.right()), to.dot(camera.heading)).clamp_length_max(1.0);
                 Input { stick, jump: mine && s.pos.y - p.pos.y < 3.6 && to.length() < 1.0 && w.tick % 12 < 8, ..Input::default() }
@@ -185,13 +187,18 @@ mod tests {
             w.step([Input::default(); 2]);
             assert!(w.level.floor.as_ref().unwrap().sign.is_some() && w.finished.is_none(), "{place:?}");
             let purse = w.party.purse;
-            assert_eq!(play(&mut w, 0, false).hits, 0);
+            assert_eq!(play(&mut w, 0, [0; 2]).hits, 0);
             assert_eq!(w.party.purse, purse + 5, "{place:?}");
             // 네 번 치면 성장 점수를 받고, 같은 층에서 또 받지는 않는다.
             let mut w = won(place, 1);
-            let sign = play(&mut w, 4, false);
+            let sign = play(&mut w, 4, [0; 2]);
             assert_eq!((sign.hits, w.heroes[0].points, w.heroes[1].points), (4, 1, 1), "{place:?}");
             assert_eq!((sign.prize, w.prize(4)), (Prize::Point, Prize::Coins(12)));
+            // 혼자 여섯 번을 이어 치면 이어 친 몫을 다섯 냥 다 받는다.
+            let mut w = won(place, 1);
+            let purse = w.party.purse;
+            let sign = play(&mut w, 6, [0; 2]);
+            assert_eq!((sign.hits, sign.prize, w.party.purse), (6, Prize::Coins(18), purse + 18 + 5), "{place:?}");
         }
     }
 
@@ -243,10 +250,15 @@ mod tests {
     fn taking_turns_pays_more_and_time_runs_out() {
         let mut w = won(Place::Garden, 2);
         let purse = w.party.purse;
-        assert_eq!(play(&mut w, 3, true).hits, 3);
+        assert_eq!(play(&mut w, 3, [0, 1]).hits, 3);
         assert_eq!(w.party.purse, purse + 10 + 2);
+        // 둘인데 한 사람만 치면 더 받지 않는다.
+        let mut w = won(Place::Garden, 2);
+        let purse = w.party.purse;
+        assert_eq!(play(&mut w, 3, [0; 2]).hits, 3);
+        assert_eq!(w.party.purse, purse + 10);
         let mut w = won(Place::Garden, 1);
-        assert!(play(&mut w, u32::MAX, false).ticks < LIMIT + 200);
+        assert!(play(&mut w, u32::MAX, [0; 2]).ticks < LIMIT + 200);
     }
 
     /// 박히기 전에 끄면 한 번 더 떨어지고, 박힌 뒤에는 다시 떨어지지 않는다. 받은 점수를 써도 파일은 읽힌다.
@@ -263,7 +275,7 @@ mod tests {
         };
         w.step([Input::default(); 2]);
         assert!(!load(&w).level.floor.unwrap().signed);
-        play(&mut w, 4, false);
+        play(&mut w, 4, [0; 2]);
         assert!(w.heroes[0].raise(crate::rpg::Stat::Power));
         assert!(load(&w).level.floor.unwrap().signed);
     }

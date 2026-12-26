@@ -169,7 +169,7 @@ pub(crate) fn everything(place: Place, who: usize, routes: &[Route]) {
     let at = |t: &Thing| match *t {
         Thing::Coin(at) | Thing::Find(at, _) | Thing::Orb(at, _) | Thing::Camp(at, _) | Thing::Shop(at, _) => floor.room(at),
     };
-    let left: Vec<_> = tour.left.iter().map(|t| format!("{}번 방 {t:?}", at(t))).collect();
+    let left: Vec<_> = tour.left.iter().map(|t| format!("{}번 방 {t:?}", at(t))).collect(); // 번역 안 함
     assert!(left.is_empty(), "{place:?} {}P가 얻지 못한 것 {}개:\n{}", who + 1, left.len(), left.join("\n"));
 }
 
