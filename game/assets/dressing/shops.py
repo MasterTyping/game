@@ -1,4 +1,4 @@
-"""층마다의 가게를 이루는 기물. 상과 값표, 모리의 지하실, 한결의 홀, 그리고 한결.
+"""층마다의 가게를 이루는 기물. 상과 값표, 모리의 지하실, 한결의 홀, 서리의 온실, 그믐의 방, 그리고 그 주인들.
 
 blender -t 4 --background --factory-startup --python-exit-code 1 --python game/assets/dressing/shops.py -- \\
     game/assets/dressing/shops.glb [미리보기.png]
@@ -616,6 +616,642 @@ hangyeol.eyes = 0xFFE0A0
 hangyeol.tones = ((0x0A0E15, 0x262F3E, 0.2), (0x141318, 0x48464C, 0.08), (0x6A6864, 0xB4AEA4, 0.05))
 
 
+# ---- 서리의 온실
+
+FROST = (0x5E7486, 0xC8DAE4, 0.10)
+
+
+def rime(k, amount, size=0.22):
+    """모서리와 틈에 앉은 서리."""
+    p = k.p
+    k.paint(amount * smooth(0.10, 0.60, noise(p, size) + 0.45 * noise(p, size * 0.24)), k.mix(*FROST))
+
+
+def shard(p, foot, tip, wide):
+    """foot에서 tip으로 선 여섯모 수정 하나."""
+    foot, tip = v(*foot), v(*tip)
+    way = tip - foot
+    long = np.linalg.norm(way)
+    way = way / long
+    q = p - foot
+    h = q @ way
+    side = np.cross(way, v(0.31, 0.2, 0.93))
+    side = side / np.linalg.norm(side)
+    a, b = q @ side, q @ np.cross(way, side)
+    flat = np.max(np.stack([np.abs(a * math.cos(t) + b * math.sin(t)) for t in (0, math.pi / 3, 2 * math.pi / 3)]), 0)
+    return np.maximum(np.maximum(flat - wide, (flat - wide) * 0.9 + (h - long + wide * 1.5) * 0.55), -h) * 0.9
+
+
+def crystals(k, all_, tones=(0x2E5C78, 0xB4E4F4, 0.10)):
+    for foot, tip, wide in all_:
+        k.add(shard(k.p, foot, tip, wide), k.mix(*tones), 0.006)
+
+
+def frost_stand(k):
+    """서리의 상. 부러진 홈기둥에 금 간 거울돌을 얹었고 밑동에 수정이 돋았다."""
+    p = k.p
+    x, y, z = p.T
+    r, a = np.hypot(x, z), np.arctan2(z, x)
+    marble = rock(k, 0x39434E, 0xA6B2BC, 0.20)
+    k.add(lathe(p, [(0.56, -0.5), (0.56, -0.40), (0.47, -0.36), (0.50, -0.29), (0.36, -0.24), (0.33, 0.08), (0.50, 0.17), (0.54, 0.22)]) + 0.020 * np.abs(np.cos(a * 9)) * (y > -0.25) * (y < 0.08) + 0.012 * noise(p, 0.09), marble, 0.01)
+    edge = polygon(x, z, [(-0.84, -0.44), (-0.50, -0.62), (0.62, -0.60), (0.85, -0.20), (0.78, 0.50), (0.30, 0.63), (-0.62, 0.60), (-0.86, 0.22)])
+    crack = np.minimum(np.abs(x * 0.6 - z * 0.8 + 0.12 + 0.05 * noise(p, 0.15)), np.abs(x * 0.9 + z * 0.4 - 0.30 + 0.05 * noise(p, 0.12)))
+    k.add(np.maximum(edge + 0.02 * noise(p, 0.12), np.abs(y - 0.285) - 0.065) + 0.020 * smooth(0.02, 0.0, crack), k.mix(0x101A24, 0x3C5468, 0.3), 0.01)
+    k.paint(0.8 * (y > 0.32) * smooth(0.020, 0.006, crack), 0xA8C4D2)
+    k.paint(0.9 * (y > 0.2) * smooth(-0.10, -0.02, edge + 0.05 * noise(p, 0.10)), k.mix(*FROST))
+    crystals(k, [((-0.44, -0.5, 0.34), (-0.72, 0.10, 0.52), 0.075), ((-0.50, -0.5, 0.22), (-0.86, -0.10, 0.24), 0.060), ((-0.34, -0.5, 0.44), (-0.40, -0.02, 0.66), 0.055), ((0.46, -0.5, 0.28), (0.74, -0.06, 0.44), 0.065), ((0.50, -0.5, -0.2), (0.80, -0.16, -0.30), 0.050)])
+    rime(k, 0.35)
+
+
+def frost_tag(k):
+    """서리의 값표. 은테를 두른 검은 거울 조각에 값이 김 서린 글씨로 뜬다."""
+    p = k.p
+    x, y, z = p.T
+    post(k, (0x2A323A, 0x8C9AA6, 0.10))
+    edge = np.hypot(x / 0.96, y / 0.47) - 1
+    d = edge * 0.47
+    silver = k.mix(0x46525C, 0xB8C6D0, 0.10)
+    k.add(np.maximum(np.maximum(np.abs(d) - 0.055, np.abs(z) - 0.055) + 0.010 * np.cos(np.arctan2(y, x) * 26), -9 * np.ones(len(p))) * 0.8, silver, 0.008)
+    k.add(np.maximum(d, np.abs(z) - 0.020) * 0.8, k.mix(0x0A1016, 0x1E2C38, 0.25), 0.004)
+    k.paint(0.8 * (z > 0) * smooth(-0.10, -0.03, d + 0.03 * noise(p, 0.07)) * (d < -0.05), k.mix(*FROST))
+    crystals(k, [((-0.10, 0.44, 0), (-0.30, 0.78, 0.02), 0.045), ((0.0, 0.44, 0), (0.0, 0.84, 0.02), 0.055), ((0.10, 0.44, 0), (0.28, 0.72, 0.02), 0.040)])
+
+
+def ring_floor(k):
+    """얼어붙은 못을 두른 바닥. 카메라 쪽은 곧게 잘랐다. 자리는 sim/src/shop.rs의 `ring`과 같다. 못과 방의 가운데는 (10, 4.2)다."""
+    p = k.p
+    x, y, z = p[:, 0] - 10.0, p[:, 1], p[:, 2] - 4.2
+    r, a = np.hypot(x, z), np.arctan2(-z, x)
+    a = np.where(a < -math.pi / 2, a + math.tau, a)
+    # 줄눈이 못을 따라 돌게 편 자리에서 판석을 깐다.
+    k.p = np.stack([a * 7.0, y, r], 1).astype(np.float32)
+    flags(k, [(-9.0, 4.5), (31.0, 4.5), (31.0, 10.05), (-9.0, 10.05)], 23, (0x28323C, 0x78868F), (0.75, 1.15), (0.9, 1.9))
+    k.d = k.d * 0.6
+    k.p = p
+    marble = rock(k, 0x3A4652, 0x9CAAB4, 0.22)
+    # 못의 테두리
+    beat = (a / math.pi * 13) % 1
+    joint = 0.022 * smooth(0.035, 0.0, np.minimum(beat, 1 - beat))
+    lip = np.maximum(np.maximum(4.34 - r, r - 4.78), np.maximum(y - 0.045, -0.36 - y))
+    k.add(lip + joint + 0.012 * noise(p, 0.12), marble * (0.82 + 0.36 * ((np.floor(a / math.pi * 13) * 0.618) % 1))[:, None], 0.01)
+    # 검은 얼음. 금이 간 자리는 희고, 가장자리로 갈수록 서리가 덮인다.
+    warp = 0.30 * noise(p, 1.1) + 0.10 * noise(p, 0.35)
+    cracks = np.full(len(p), 9.0, np.float32)
+    for t, off in ((0.35, 0.9), (1.25, -0.8), (2.2, 0.5), (2.75, -1.7), (0.85, 2.4), (1.75, 1.6)):
+        cracks = np.minimum(cracks, np.abs(x * math.cos(t) + z * math.sin(t) - off + warp))
+    ice = np.maximum(np.maximum(r - 4.40, y + 0.12 + 0.006 * noise(p, 0.5)), -0.36 - y)
+    k.add(ice + 0.012 * smooth(0.03, 0.0, cracks), k.mix(0x07131C, 0x1E4256, 0.9), 0.004)
+    on = (r < 4.36) & (y < -0.06)
+    k.paint(0.75 * on * smooth(0.040, 0.008, cracks), 0x9CC4D4)
+    k.paint(0.30 * on * smooth(0.22, 0.04, cracks), 0x4C7C92)
+    k.paint(0.85 * on * smooth(3.5, 4.35, r + 0.4 * noise(p, 0.5)), k.mix(*FROST))
+    # 벽 밑의 단. 동쪽에는 거울이 구르는 두 줄 레일이 깔렸다.
+    row = (a / math.pi * 19) % 1
+    kerb = np.maximum(np.maximum(9.94 - r, r - 11.8), np.maximum(y - 0.33, -0.2 - y))
+    k.add(kerb + 0.024 * smooth(0.03, 0.0, np.minimum(row, 1 - row)) + 0.016 * noise(p, 0.16) + 0.05 * smooth(0.6, 0.9, noise(p, 0.6)) * smooth(10.2, 9.94, r), marble * (0.68 + 0.40 * ((np.floor(a / math.pi * 19) * 0.37) % 1))[:, None], 0.01)
+    east = np.maximum(0.26 - a, a - 1.52) * 10.8
+    for at in (10.56, 11.16):
+        k.add(np.maximum(np.maximum(np.abs(r - at) - 0.055, np.abs(y - 0.35) - 0.045), east), k.mix(0x6A4E24, 0xD0A860, 0.10), 0.006)
+    k.paint(0.55 * smooth(0.15, 0.65, noise(p, 0.7) + 0.35 * noise(p, 0.12)) * smooth(7.5, 10.5, r + 0.6 * noise(p, 0.9)), k.mix(*FROST))
+    # 거울을 끌고 다닌 발길
+    k.paint(0.22 * smooth(1.0, 0.3, np.abs(r - 9.0) + 0.3 * noise(p, 0.5)) * (east < 0) * (y < 0.1), 0xA8B8C2)
+    k.d = np.maximum(k.d, z - 4.25)
+
+
+def lancet(x, y, half, spring, bend=1.35):
+    """반폭 half인 뾰족한 홍예까지의 거리. 안쪽이 음수다."""
+    far = half * bend
+    up = np.hypot(np.abs(x) + far - half, y - spring) - far
+    return np.where(y > spring, up, np.abs(x) - half)
+
+
+def frost_bay(k):
+    """온실의 벽 한 칸. 폭 4, 높이 10이고 z=0이 겉면이다. 낮은 돌벽 위에 납줄을 두른 뾰족한 창이 섰다."""
+    p = k.p
+    x, y, z = p.T
+    face, stone = ashlar(k, z, 0.29)
+    hole = np.maximum(lancet(x, y, 1.42, 5.3), 1.55 - y)
+    k.add(np.maximum(slabbed(k, face), -hole), stone, 0.005)
+    trim = rock(k, 0x3E444A, 0x949CA2, 0.2)
+    n = np.floor(np.where(y > 5.3, np.arctan2(y - 5.3, np.abs(x) + 0.5) * 2.4 + 20, y / 0.62))
+    k.add(np.maximum(np.maximum(np.abs(hole - 0.10) - 0.13, np.abs(z - 0.02) - 0.14 - 0.05 * ((n * 0.618) % 1)), 1.4 - y) + 0.014 * noise(p, 0.12), trim * (0.82 + 0.34 * ((n * 0.37) % 1))[:, None], 0.01)
+    # 창턱과 그 밑의 고드름
+    k.add(np.maximum(np.maximum(np.abs(x) - 1.78, np.abs(y - 1.50) - 0.11), np.abs(z - 0.10) - 0.24) + 0.012 * noise(p, 0.1), trim, 0.02)
+    luck = np.random.default_rng(5)
+    for sx in luck.uniform(-1.6, 1.6, 13):
+        long = luck.uniform(0.12, 0.42)
+        k.add(tube(p, [(sx, 1.42, 0.28), (sx, 1.42 - long, 0.28)], [0.045, 0.006]), k.mix(0x6E9CB4, 0xD8F0F8, 0.08), 0.02)
+    # 돌살과 무쇠 납줄
+    k.add(np.maximum(np.minimum(np.abs(x) - 0.075, np.maximum(np.abs(np.hypot(x, y - 6.35) - 0.46) - 0.07, 1.5 - y)), np.maximum(np.abs(z + 0.16) - 0.10, hole)) + 0.006 * noise(p, 0.1), trim * 0.9, 0.02)
+    lead = np.minimum(np.abs(((x + y * 0.62) / 0.52 + 0.5) % 1 - 0.5), np.abs(((x - y * 0.62) / 0.52 + 0.5) % 1 - 0.5)) * 0.44
+    k.add(np.maximum(np.maximum(lead - 0.024, np.abs(z + 0.20) - 0.045), hole), k.mix(0x12161A, 0x3A434A, 0.1), 0.004)
+    # 칸 사이의 기둥
+    for s in (-1, 1):
+        shaft = np.hypot(x - s * 2.0, z - 0.12)
+        k.add(np.maximum(np.maximum(shaft - 0.24, np.abs(x) - 2.0), np.maximum(-0.3 - y, y - 10.0)) + 0.012 * noise(p, 0.15), trim, 0.03)
+        for low, high, wide in ((-0.3, 0.7, 0.38), (0.7, 0.86, 0.32), (6.9, 7.05, 0.31), (7.05, 7.5, 0.36)):
+            k.add(np.maximum(np.maximum(shaft - wide, np.abs(x) - 2.0), np.maximum(low - y, y - high)) + 0.012 * noise(p, 0.12), trim, 0.03)
+    k.paint(0.45 * smooth(0.25, 0.7, noise(p * v(1, 0.10, 1), 0.30)), 0x11161B)
+    # 창가와 밑동에 앉은 서리
+    k.paint(0.9 * smooth(0.55, 0.0, np.abs(hole) + 0.25 * noise(p, 0.16)) * smooth(3.4, 1.5, y), k.mix(*FROST))
+    k.paint(0.7 * smooth(1.1, 0.0, y + 0.5 * noise(p, 0.3)), k.mix(*FROST))
+
+
+def frost_pane(k):
+    """`FrostBay`의 창에 남은 유리. 빛깔은 게임이 정한다. 군데군데 깨져 나갔다."""
+    p = k.p
+    x, y, z = p.T
+    hole = np.maximum(lancet(x, y, 1.42, 5.3), 1.55 - y)
+    i, j = np.floor((x + y * 0.62) / 0.52), np.floor((x - y * 0.62) / 0.52)
+    luck = (np.sin(i * 12.9 + j * 78.2) * 43758.5) % 1
+    gone = luck < 0.13
+    k.d = np.where(gone, 0.05, np.maximum(hole * 0.8, np.abs(z + 0.20) - 0.018)).astype(np.float32)
+    # 밑에서 성에가 타고 오른다.
+    t = np.clip(0.30 + 0.55 * luck + 0.45 * smooth(3.4, 1.5, y + 0.8 * noise(p, 0.4)) + 0.18 * noise(p, 0.10), 0, 1.4)[:, None]
+    k.c = (rgb(0x5C8CAC) * t + rgb(0xD0E8F4) * t * t * 0.4).clip(0, 1).astype(np.float32)
+
+
+def frost_rib(k):
+    """온실 지붕의 무쇠 갈빗대. 벽머리에서 방의 가운데로 굽어 오른다. +z가 방의 안쪽이다."""
+    p = k.p
+    iron = k.mix(0x12171C, 0x46525C, 0.12)
+    path = [(0, 7.2 + 5.6 * math.sin(t), 9.2 * (1 - math.cos(t))) for t in np.linspace(0, math.pi / 2, 12)]
+    k.add(tube(p, path, [0.075] * 12), iron, 0.01)
+    under = [(0, 6.7 + 5.4 * math.sin(t), 0.35 + 8.85 * (1 - math.cos(t))) for t in np.linspace(0, math.pi / 2, 12)]
+    k.add(tube(p, under, [0.05] * 12), iron, 0.01)
+    for i in range(11):
+        k.add(tube(p, [path[i], under[i + 1]], [0.028, 0.028]), iron, 0.01)
+    for i in range(1, 11, 2):
+        k.add(tube(p, [under[i], v(*under[i]) - v(0, 0.2 + 0.12 * (i % 3), 0)], [0.045, 0.006]), k.mix(0x6E9CB4, 0xD8F0F8, 0.08), 0.01)
+
+
+def lying_mirror(k):
+    """꾸민 것만 비추는 거울. 레일을 구르는 깊은 옷장 꼴이고 +z를 본다. 원점은 단의 윗면이고 유리는 z=0이다. 양옆의 놋쇠 손잡이를 잡고 끈다."""
+    p = k.p
+    x, y, z = p.T
+    oak = k.mix(0x0C0F14, 0x2C343E, 0.08)
+    silver = k.mix(0x4A5660, 0xC4D0D8, 0.10)
+    outer = np.maximum(lancet(x, y, 1.50, 2.35, 1.15), 0.28 - y)
+    inner = np.maximum(lancet(x, y, 1.14, 2.25, 1.15), 0.62 - y)
+    k.add(np.maximum(outer, np.abs(z + 0.58) - 0.56) + 0.006 * grain(k, 1), oak, 0.01)
+    k.add(np.maximum(np.maximum(outer - 0.02, -inner), np.abs(z - 0.02) - 0.12) + 0.010 * np.cos(y * 26) * smooth(0.05, 0.15, inner) + 0.008 * noise(p, 0.07), silver, 0.01)
+    k.d = np.maximum(k.d, -np.maximum(inner, -1.06 - z))
+    k.paint((inner < 0.02) * (z < -0.10), k.mix(0x03070B, 0x0E1C28, 0.5))
+    k.add(np.maximum(np.abs(inner - 0.04) - 0.030, np.abs(z - 0.13) - 0.035), k.mix(0x6A5228, 0xD8B468, 0.08), 0.006)
+    # 감은 눈과 수정으로 엮은 관
+    brow = np.abs(np.hypot(x, y - 4.12) - 0.42)
+    k.add(np.maximum(np.maximum(brow - 0.035, y - 3.92), np.abs(z - 0.16) - 0.05), silver, 0.01)
+    for i in range(5):
+        t = (i - 2) * 0.32
+        k.add(tube(p, [(0.42 * math.sin(t), 4.12 - 0.42 * math.cos(t), 0.17), (0.60 * math.sin(t), 4.12 - 0.60 * math.cos(t), 0.19)], [0.028, 0.008]), silver, 0.008)
+    crystals(k, [((s * 0.35 * i, 3.72 - 0.30 * i, 0.0), (s * (0.44 * i + 0.05), 4.72 - 0.42 * i, 0.04), 0.09 - 0.008 * i) for i in range(4) for s in (-1, 1)])
+    # 잡고 끄는 손잡이. 닳아 빛난다.
+    for s in (-1, 1):
+        k.add(tube(p, [(s * 1.50, 0.86, -0.10), (s * 1.74, 0.94, 0.06), (s * 1.74, 1.72, 0.06), (s * 1.50, 1.80, -0.10)], [0.050, 0.060, 0.060, 0.050]), k.mix(0x9A7430, 0xF4D080, 0.10), 0.02)
+        for at in (-0.26, -0.86):
+            q = np.hypot(y - 0.17, z - at)
+            k.add(np.maximum(np.maximum(q - 0.17, 0.05 - q), np.abs(np.abs(x) - 1.18) - 0.05), k.mix(0x6A4E24, 0xD0A860, 0.10), 0.01)
+    k.add(np.maximum(np.maximum(np.abs(x) - 1.52, np.abs(y - 0.30) - 0.07), np.abs(z + 0.52) - 0.66), silver * 0.8, 0.01)
+    k.paint(0.55 * smooth(0.15, 0.6, noise(p, 0.3) + 0.4 * noise(p, 0.08)) * smooth(1.4, 0.2, y), k.mix(*FROST))
+
+
+def shroud(k):
+    """천을 덮은 거울. 높이 2.9. 천이 한쪽으로 흘러 검은 유리와 은테가 조금 드러났다."""
+    p = k.p
+    x, y, z = p.T
+    q = p.copy()
+    q[:, 2] += 0.16 * y
+    frame = np.maximum(lancet(x, y, 0.86, 1.75, 1.2), 0.06 - y)
+    silver = k.mix(0x46525C, 0xB4C2CC, 0.10)
+    k.add(np.maximum(np.maximum(frame, -frame - 0.16), np.abs(q[:, 2]) - 0.07), silver, 0.01)
+    k.add(np.maximum(frame, np.abs(q[:, 2]) - 0.03), k.mix(0x060A0E, 0x1A2832, 0.3), 0.004)
+    # 위에서 흘러내린 천의 주름은 밑으로 갈수록 깊다.
+    fall = smooth(2.6, 0.3, y)
+    fold = (0.05 + 0.10 * fall) * np.sin(x * 11 + 1.6 * np.sin(y * 1.1) + 2.0 * (z > 0)) + 0.03 * np.sin(x * 27 + y)
+    hem = 0.30 + 0.95 * smooth(0.10, 0.75, x) + 0.10 * np.sin(x * 9)
+    body = np.maximum(np.maximum(lancet(x, y - 0.06, 0.94 + 0.08 * fall, 1.75, 1.2), np.abs(q[:, 2]) - 0.17 - fold * 0.8), np.maximum(hem - y, -(np.abs(q[:, 2]) - 0.08 - fold * 0.8)))
+    top = np.maximum(np.maximum(lancet(x, y - 0.06, 0.94, 1.75, 1.2), np.abs(q[:, 2]) - 0.17 - fold * 0.5), 2.15 + 0.10 * np.sin(x * 9) - y)
+    cloth = k.mix(0x5C6470, 0xB8BCC0, 0.35)
+    k.add(np.minimum(body, top) * 0.6 + 0.004 * noise(p, 0.03), cloth, 0.02)
+    k.paint(0.45 * smooth(-0.01, -0.09, fold) * (hem < y), 0x2A3240)
+    k.add(tube(p, [(0, 1.9, -0.36), (0, 0.0, -0.95)], [0.05, 0.05]), k.mix(*OAK), 0.01)
+    k.paint(0.6 * smooth(0.9, 0.1, y + 0.4 * noise(p, 0.2)), k.mix(*FROST))
+
+
+def odd_chest(k):
+    """궤짝의 몸통. 폭 1.36, 깊이 0.84, 높이 0.56이고 +z가 앞이다. 원점은 바닥 가운데다."""
+    p = k.p
+    x, y, z = p.T
+    planks(k, box(p, (0, 0.30, 0), (0.66, 0.26, 0.40), 0.03), y, 0.18, 0, (0x141E28, 0x4C6476, 0.05))
+    k.cut(box(p, (0, 0.44, 0), (0.58, 0.28, 0.32), 0.02), 0x05080B)
+    silver = k.mix(0x4A5862, 0xC4D2DC, 0.08)
+    for s in (-1, 1):
+        k.add(np.maximum(np.maximum(np.abs(x - s * 0.42) - 0.055, box(p, (0, 0.30, 0), (0.68, 0.275, 0.425), 0.02)), -box(p, (0, 0.44, 0), (0.60, 0.40, 0.33))), silver, 0.006)
+        for sz in (-0.36, 0.36):
+            k.add(ball(p, (s * 0.60, 0.05, sz), (0.17, 0.14, 0.17)), silver, 0.01)
+            k.add(np.maximum(np.maximum(np.abs(x - s * 0.655) - 0.035, np.abs(z - sz * 1.09) - 0.045), np.abs(y - 0.30) - 0.27), silver, 0.008)
+    k.add(np.maximum(box(p, (0, 0.545, 0), (0.70, 0.035, 0.44), 0.01), -box(p, (0, 0.5, 0), (0.58, 0.2, 0.32))), silver, 0.006)
+    k.add(np.maximum(polygon(x, y, [(-0.13, 0.54), (-0.11, 0.30), (0.0, 0.22), (0.11, 0.30), (0.13, 0.54)]), np.abs(z - 0.44) - 0.035), k.mix(0x7A5A24, 0xE0B45C, 0.05), 0.006)
+    k.cut(np.maximum(np.minimum(np.hypot(x, y - 0.42) - 0.028, np.maximum(np.abs(x) - 0.012, np.abs(y - 0.36) - 0.05)), 0.44 - z), 0x050505)
+    k.paint(0.6 * smooth(0.10, 0.55, noise(p, 0.18) + 0.4 * noise(p, 0.05)) * smooth(0.5, 0.0, y), k.mix(*FROST))
+
+
+def odd_lid(k):
+    """궤짝의 둥근 뚜껑. 원점은 뒤의 경첩이고 +z로 0.88을 덮는다."""
+    p = k.p
+    x, y, z = p.T
+    q = np.hypot((z - 0.44) / 1.0, y / 0.92)
+    shell = np.maximum(np.maximum(q - 0.43, np.abs(x) - 0.67), -y)
+    planks(k, shell * 0.9, np.arctan2(y, z - 0.44), 0.52, 0, (0x141E28, 0x4C6476, 0.05))
+    k.d = np.maximum(k.d, -np.maximum(np.maximum(q - 0.34, np.abs(x) - 0.58), -9 - y))
+    silver = k.mix(0x4A5862, 0xC4D2DC, 0.08)
+    for bx in (0.42, 0.645):
+        k.add(np.maximum(np.maximum(np.abs(q - 0.435) - 0.030, np.abs(np.abs(x) - bx) - (0.055 if bx < 0.5 else 0.035)), -y), silver, 0.006)
+    k.add(np.maximum(np.maximum(np.abs(x) - 0.09, np.abs(z - 0.90) - 0.03), np.abs(y - 0.02) - 0.09), k.mix(0x7A5A24, 0xE0B45C, 0.05), 0.006)
+    crystals(k, [((-0.52, 0.30, 0.30), (-0.66, 0.60, 0.22), 0.045), ((-0.44, 0.33, 0.24), (-0.46, 0.56, 0.10), 0.034), ((0.55, 0.26, 0.60), (0.70, 0.44, 0.72), 0.036)])
+    k.paint(0.65 * smooth(0.0, 0.5, noise(p, 0.18) + 0.4 * noise(p, 0.05)) * smooth(0.2, 0.42, y), k.mix(*FROST))
+
+
+def odd_teeth(k):
+    """흉내 내는 궤짝의 이빨. 뚜껑의 앞 테두리에서 밑으로 난다. 원점은 뚜껑과 같다."""
+    p = k.p
+    for i in range(9):
+        x = (i - 4) * 0.142
+        long = 0.20 + 0.07 * ((i * 5) % 3) / 2
+        k.add(shard(p, (x, 0.05, 0.83 - 0.02 * abs(i - 4) / 4), (x + 0.02 * (i % 3 - 1), -long, 0.86), 0.045), k.mix(0xA8D8E8, 0xF4FEFF, 0.08), 0.004)
+    for s in (-1, 1):
+        for i in range(3):
+            k.add(shard(p, (s * 0.60, 0.05, 0.62 - 0.17 * i), (s * 0.62, -0.17 + 0.03 * i, 0.62 - 0.17 * i), 0.038), k.mix(0xA8D8E8, 0xF4FEFF, 0.08), 0.004)
+
+
+def frost_fork(k):
+    """서리의 지팡이에 매단 소리굽쇠. 원점에 매달린다. 유리 종 속에 들었다."""
+    p = k.p
+    x, y, z = p.T
+    silver = k.mix(0x5A6872, 0xE0ECF2, 0.08)
+    k.add(tube(p, [(0, 0, 0), (0, -0.20, 0)], [0.014, 0.014]), silver, 0.004)
+    k.add(lathe(p, [(0.05, -0.18), (0.13, -0.22), (0.15, -0.27), (0.12, -0.27)]), silver, 0.004)
+    k.add(tube(p, [(-0.075, -0.86, 0), (-0.075, -0.44, 0), (0, -0.36, 0), (0.075, -0.44, 0), (0.075, -0.86, 0)], [0.026, 0.024, 0.026, 0.024, 0.026]), silver, 0.01)
+    k.add(tube(p, [(0, -0.36, 0), (0, -0.24, 0)], [0.022, 0.020]), silver, 0.01)
+
+
+# ---- 그믐의 방
+
+BLACK, LEAD, WAX, PAGE = (0x0B0A0E, 0x34303A, 0.16), (0x1E1D22, 0x66646C, 0.10), (0x3E0508, 0xA01C18, 0.06), (0x6E5A3C, 0xC2A97C, 0.16)
+
+
+def ledger(k, at, half, tone):
+    """눕혀 쌓은 장부 한 권. 등이 앞을 본다."""
+    p = k.p
+    k.add(box(p, at, half, 0.012), k.mix(*tone, 0.05), 0.006)
+    k.add(np.maximum(box(p, (at[0], at[1], at[2] - 0.03), (half[0] + 0.004, half[1] - 0.022, half[2]), 0.004), -9 * np.ones(len(p))), k.mix(*PAGE), 0.004)
+
+
+def debt_stand(k):
+    """그믐의 상. 사슬로 묶은 장부 더미에 검은 석판을 얹었다."""
+    p = k.p
+    x, y, z = p.T
+    for i, (dx, half, tone) in enumerate(((0.02, 0.60, (0x2A0C10, 0x6A2226)), (-0.05, 0.54, (0x14141C, 0x3E3A4C)), (0.04, 0.57, (0x2A1C10, 0x6A4A2C)), (-0.02, 0.50, (0x1C1024, 0x4A2E5A)))):
+        ledger(k, (dx, -0.41 + 0.165 * i, 0.02 * (i % 2)), (half, 0.080, 0.44 - 0.02 * i), tone)
+    edge = polygon(x, z, [(-0.84, -0.60), (0.80, -0.62), (0.86, 0.10), (0.80, 0.60), (0.10, 0.63), (-0.80, 0.58)])
+    k.add(np.maximum(edge + 0.02 * noise(p, 0.13), np.abs(y - 0.265) - 0.085), k.mix(0x0E0D12, 0x3C3844, 0.22), 0.01)
+    k.paint(0.7 * (y > 0.33) * smooth(0.014, 0.005, np.abs(edge + 0.09)), 0x7A7480)
+    chain = 0.018 * np.sin((x + y + z) * 46)
+    for s in (-0.34, 0.36):
+        k.add(np.maximum(np.abs(np.maximum(np.abs(z) - 0.62, np.abs(y - 0.0) - 0.39)) - 0.030, np.abs(x - s) - 0.035) + chain, k.mix(*LEAD), 0.01)
+    # 앞에 늘어뜨린 밀랍 도장
+    k.add(ball(p, (0.0, 0.10, 0.66), (0.30, 0.30, 0.10)) + 0.014 * np.sin(np.arctan2(y - 0.10, x) * 7), k.mix(*WAX), 0.01)
+    for s in (-0.07, 0.07):
+        k.add(np.maximum(np.abs(x - s - 0.03 * np.sin(y * 9)) - 0.045, np.maximum(np.abs(z - 0.63) - 0.012, np.abs(y + 0.16) - 0.24)), k.mix(0x3E0508, 0x7A1A1A, 0.1), 0.004)
+    k.paint(0.55 * smooth(-0.2, -0.5, y + 0.1 * noise(p, 0.1)), 0x0C0A0C)
+
+
+def debt_tag(k):
+    """그믐의 값표. 검은 널에 못으로 박은 어음이다."""
+    p = k.p
+    x, y, z = p.T
+    post(k)
+    planks(k, box(p, (0, 0, -0.03), (0.92, 0.45, 0.035), 0.01) + 0.014 * noise(p, 0.12), y, 0.30, 0, (0x0C090A, 0x3A2C2A, 0.05))
+    curl = 0.05 * smooth(0.55, 0.85, np.abs(x)) * smooth(0.0, 0.35, np.abs(y))
+    edge = np.maximum(np.abs(x) - 0.80, np.abs(y) - 0.36) + 0.020 * noise(p, 0.06) + 0.05 * smooth(0.6, 0.9, noise(p, 0.17))
+    k.add(np.maximum(edge, np.abs(z - 0.030 - curl) - 0.016) * 0.7, k.mix(0xA08C62, 0xDCCB9E, 0.14), 0.004)
+    k.paint(0.55 * (z > 0) * smooth(-0.09, 0.0, edge + 0.04 * noise(p, 0.08)) * (edge < 0.02), 0x3E2A18)
+    for sx, sy in ((-0.72, 0.29), (0.72, 0.29), (-0.70, -0.29)):
+        k.add(ball(p, (sx, sy, 0.07), (0.07, 0.07, 0.05)), k.mix(*IRON) * 1.4, 0.004)
+    k.add(ball(p, (0.66, -0.27, 0.06), (0.24, 0.23, 0.08)) + 0.010 * np.sin(np.arctan2(y + 0.27, x - 0.66) * 7), k.mix(*WAX), 0.006)
+
+
+def prow_floor(k):
+    """그믐의 세모난 방과 문간의 바닥. 자리는 sim/src/shop.rs의 `prow`와 같다. 벽에서 흘러나온 핏빛 납줄이 제단으로 모인다."""
+    flags(k, [(-0.3, 7.7), (-0.3, -0.3), (4.9, -0.3), (9.7, -8.2), (10.4, -8.2), (22.2, 7.7)], 31, (0x1C1A20, 0x5A545E), (0.8, 1.3), (0.9, 1.8))
+    p = k.p
+    x, y, z = p.T
+    line = np.full(len(p), 9.0, np.float32)
+    for ex, ez in ((5.4, 2.6), (6.7, -1.6), (1.4, 5.2), (10.0, -7.2), (14.0, -2.2), (17.4, 2.2), (19.6, 6.4), (10.4, 7.6), (5.6, 7.4)):
+        way = v(ex - 10.0, 0, ez - 0.3)
+        long = np.linalg.norm(way)
+        way = way / long
+        q = p - v(10.0, 0, 0.3)
+        h = q @ way
+        off = np.abs(q @ np.cross(way, v(0, 1, 0)) + 0.10 * np.sin(h * 1.7 + ex))
+        line = np.minimum(line, np.where((h > 0) & (h < long), off, 9.0))
+    top = y > -0.12
+    k.d = np.where(top, np.maximum(k.d, 0.045 - line - np.maximum(-0.055 - y, 0) * 9), k.d).astype(np.float32)
+    k.paint(0.95 * top * smooth(0.095, 0.050, line), 0x5E0C0C)
+    k.paint(0.6 * top * smooth(0.18, 0.09, line) * (line > 0.075), 0x6C6870)
+    # 제단 앞에 무릎 꿇은 자국과, 문간에서 묻어 온 물기
+    k.paint(0.35 * smooth(1.6, 0.6, np.hypot(x - 10.0, (z - 2.8) * 1.2) + 0.3 * noise(p, 0.4)), 0x8A7F86)
+    k.paint(0.55 * smooth(0.45, 0.85, noise(p, 0.8) + 0.3 * noise(p, 0.15)), 0x0C0A0E)
+
+
+def pact_dais(k):
+    """제단을 받친 낮은 단. 윗면이 0이고 폭 4.6, 깊이 4.6이다. 원점은 윗면 가운데다."""
+    p = k.p
+    x, y, z = p.T
+    far = np.maximum(np.maximum(np.abs(x), np.abs(z)), (np.abs(x) + np.abs(z)) * 0.60)
+    n = np.floor((np.where(np.abs(x) > np.abs(z), z, x) + 3) / 0.95)
+    joint = np.minimum(np.abs((np.where(np.abs(x) > np.abs(z), z, x) + 3) / 0.95 - n - 0.5) * -0.95 + 0.475, np.abs(far - 1.30))
+    k.add(np.maximum(np.maximum(far - 2.3, y), -0.30 - y) + 0.022 * smooth(0.035, 0.0, joint) + 0.012 * noise(p, 0.16) + 0.03 * smooth(0.6, 0.9, noise(p, 0.4)) * smooth(2.0, 2.3, far), rock(k, 0x17151B, 0x5C5662, 0.22) * (0.8 + 0.4 * ((n * 0.618) % 1))[:, None], 0.01)
+    k.paint(0.9 * (y > -0.06) * smooth(0.050, 0.020, np.abs(far - 1.98)), 0x5E0C0C)
+    k.paint(0.45 * (y > -0.06) * smooth(0.25, 0.7, noise(p, 0.5)), 0x0C0A0E)
+
+
+def pact_altar(k):
+    """계약을 맺는 검은 제단. 폭 3.4, 깊이 0.9, 높이 1.0이고 원점은 바닥 가운데다. 윗면의 두 원에 인장을 놓는다."""
+    p = k.p
+    x, y, z = p.T
+    stone = k.mix(0x0D0B11, 0x3E3846, 0.20)
+    lead = k.mix(*LEAD)
+    k.add(box(p, (0, 0.10, 0), (1.66, 0.12, 0.44), 0.03) + 0.010 * noise(p, 0.12), stone * 1.2, 0.01)
+    k.add(box(p, (0, 0.50, 0), (1.46, 0.36, 0.34), 0.02) + 0.008 * noise(p, 0.10), stone, 0.02)
+    top = box(p, (0, 0.92, 0), (1.70, 0.085, 0.45), 0.025)
+    k.add(top + 0.010 * noise(p, 0.10) + 0.05 * smooth(0.65, 0.9, noise(p, 0.3)) * smooth(-0.06, 0.0, top), stone * 1.35, 0.01)
+    # 앞면의 홍예 다섯과 그 속의 해골
+    for i in range(5):
+        cx = (i - 2) * 0.56
+        k.cut(np.maximum(lancet(x - cx, y, 0.19, 0.52, 1.3), np.maximum(0.26 - y, 0.27 - z)), 0x060508)
+        k.add(np.maximum(np.abs(lancet(x - cx, y, 0.21, 0.52, 1.3)) - 0.022, np.maximum(0.24 - y, np.abs(z - 0.35) - 0.03)), lead, 0.006)
+        bone = k.mix(0x5A5046, 0xB4A68C, 0.06)
+        k.add(ball(p, (cx, 0.52, 0.29), (0.21, 0.23, 0.20)), bone, 0.01)
+        k.add(ball(p, (cx, 0.41, 0.31), (0.13, 0.12, 0.14)), bone, 0.02)
+        for s in (-1, 1):
+            k.cut(ball(p, (cx + s * 0.047, 0.505, 0.375), (0.058, 0.062, 0.08)), 0x060406)
+        k.cut(ball(p, (cx, 0.455, 0.385), (0.025, 0.045, 0.06)), 0x060406)
+    # 두 사람의 인장이 놓일 자리와, 그리로 흐르는 홈
+    for s in (-1, 1):
+        r = np.hypot(x - s * 0.8, z)
+        k.cut(np.maximum(r - 0.37, 0.985 - y), 0x100C12)
+        k.add(np.maximum(np.abs(r - 0.38) - 0.022, np.abs(y - 1.0) - 0.022), lead, 0.006)
+        k.add(tube(p, [(s * 1.45, 1.0, 0.36), (s * 1.50, 0.80, 0.47), (s * 1.48, 0.55, 0.46)], [0.06, 0.045, 0.02]), k.mix(*WAX), 0.02)
+    k.cut(np.maximum(np.maximum(np.abs(z) - 0.030, np.abs(x) - 0.44), 0.965 - y), 0x5E0C0C)
+    k.paint((np.abs(z) < 0.045) * (np.abs(x) < 0.42) * (y > 0.95) * 0.9, 0x7A1210)
+    # 제단을 감은 사슬
+    for path in ([(-1.60, 0.02, 0.42), (-1.30, 0.42, 0.40), (-1.62, 0.86, 0.46)], [(1.62, 0.86, 0.46), (1.32, 0.40, 0.40), (1.58, 0.04, 0.44)]):
+        k.add(tube(p, path, [0.045] * 3) + 0.018 * np.sin((x * 0.5 + y) * 52), k.mix(*IRON) * 1.5, 0.006)
+
+
+def wax_hand(k):
+    """손을 눌러 찍은 밀랍 인장. +z를 보고 반지름은 0.36이다. 빛깔은 게임이 입힌다."""
+    p = k.p
+    x, y, z = p.T
+    r, a = np.hypot(x, y), np.arctan2(y, x)
+    pale = k.mix(0x8E8E8E, 0xF0F0F0, 0.08)
+    k.add(np.maximum(r - 0.33 - 0.030 * np.sin(a * 5 + 1) - 0.014 * np.sin(a * 11), np.abs(z) - 0.05) * 0.9 - 0.012, pale, 0.01)
+    k.add(np.maximum(np.abs(r - 0.285) - 0.016, np.abs(z - 0.055) - 0.020), pale * 1.1, 0.01)
+    palm = ball(p, (0.0, -0.055, 0.07), (0.20, 0.19, 0.10))
+    for t, long, wide in ((-0.95, 0.15, 0.034), (-0.36, 0.215, 0.030), (0.0, 0.235, 0.031), (0.36, 0.215, 0.029), (0.70, 0.175, 0.025)):
+        palm = np.minimum(palm, tube(p, [(0.055 * math.sin(t), -0.02, 0.066), (long * math.sin(t), -0.03 + long * math.cos(t), 0.066)], [wide * 1.1, wide]))
+    k.cut(palm, 0x3A3A3A)
+
+
+def deed_sheet(k):
+    """꼭짓점에 걸린 계약서. 폭 3.0, 길이 4.4이고 원점은 위의 가운데이며 +z를 본다. 글은 게임이 적는다."""
+    p = k.p
+    x, y, z = p.T
+    wave = 0.035 * np.sin(y * 2.3 + 0.6 * x) + 0.10 * (x / 1.5) ** 4 * np.sin(y * 1.9 + x)
+    edge = np.maximum(np.abs(x) - 1.50 + 0.05 * noise(p * v(0, 1, 0), 0.22) + 0.07 * smooth(0.55, 0.9, noise(p, 0.45)), np.maximum(y, -4.4 - y))
+    k.add(np.maximum(edge, np.abs(z - wave) - 0.026) * 0.75, k.mix(0xA8916A, 0xD8C498, 0.35), 0.004)
+    on = z > wave
+    k.paint(0.5 * smooth(-0.30, 0.0, edge + 0.12 * noise(p, 0.25)), 0x54391F)
+    k.paint(0.35 * smooth(0.35, 0.8, noise(p, 0.6)), 0x7A5E3A)
+    border = np.maximum(np.abs(np.maximum(np.abs(x) - 1.30, np.abs(y + 2.2) - 1.98)) - 0.0, 0)
+    k.paint(0.8 * on * smooth(0.022, 0.010, border), 0x3A1512)
+    k.paint(0.7 * on * smooth(0.012, 0.005, np.abs(border - 0.055)), 0x3A1512)
+
+
+def deed_rod(k):
+    """계약서를 마는 막대. x를 따라 눕고 길이는 3.7이다. 말린 종이가 감겨 있다."""
+    p = k.p
+    x, y, z = p.T
+    r, a = np.hypot(y, z), np.arctan2(y, z)
+    k.add(np.maximum(r - 0.16 - 0.010 * np.sin(a * 2 + x), np.abs(x) - 1.50), k.mix(0x8E7854, 0xC8B288, 0.3), 0.01)
+    k.paint(0.6 * (np.abs(x) > 1.46) * smooth(0.010, 0.003, np.abs((r * 22 + a / math.tau) % 1 - 0.5) / 22), 0x3A2614)
+    k.add(np.maximum(r - 0.065, np.abs(x) - 1.72), k.mix(*BLACK), 0.01)
+    for s in (-1, 1):
+        q = np.stack([x * s - 1.72, r], 1)
+        k.add(polygon(q[:, 1], q[:, 0], [(-0.05, -0.10), (0.15, -0.06), (0.17, 0.0), (0.10, 0.05), (0.13, 0.14), (0.02, 0.34), (-0.05, 0.34)]), k.mix(*LEAD) * 1.2, 0.008)
+
+
+def vow(k, seed, count):
+    """못으로 박은 서약서들. 벽 앞으로 조금씩 떠서 말렸다."""
+    p = k.p
+    x, y, z = p.T
+    luck = np.random.default_rng(seed)
+    for i in range(count):
+        at, tilt = (luck.uniform(-1.45, 1.45), 1.3 + 4.6 * (i + luck.uniform(0.1, 0.9)) / count), luck.uniform(-0.22, 0.22)
+        half = (luck.uniform(0.20, 0.34), luck.uniform(0.28, 0.48))
+        c, s = math.cos(tilt), math.sin(tilt)
+        u, w = (x - at[0]) * c + (y - at[1]) * s, (y - at[1]) * c - (x - at[0]) * s
+        curl = 0.10 + 0.10 * smooth(half[1] * 0.2, half[1], -w) * (1 + np.sin(u * 5 + i))
+        edge = np.maximum(np.abs(u) - half[0], np.abs(w) - half[1]) + 0.020 * noise(p, 0.09)
+        near = np.maximum(edge, np.abs(z - curl) - 0.026) * 0.7
+        k.add(near, k.mix(*PAGE) * luck.uniform(0.50, 0.95), 0.003)
+        on = (near < 0.02) * (z > curl)
+        k.paint(0.7 * on * (np.abs(((w / 0.085) % 1) - 0.5) < 0.16) * (np.abs(u + 0.03) < half[0] * 0.70) * (w > -half[1] * 0.45) * (np.sin(u * 60 + i * 7 + w * 31) > -0.6), 0x2A1C14)
+        k.add(ball(p, (at[0] - s * half[1] * -0.68, at[1] - c * half[1] * 0.68, 0.24), (0.15, 0.15, 0.07)), k.mix(*WAX), 0.006)
+        k.add(ball(p, (at[0] - s * half[1] * 0.84, at[1] + c * half[1] * 0.84, 0.14), (0.055, 0.055, 0.05)), k.mix(*IRON) * 1.6, 0.004)
+
+
+def vow_wall(k):
+    """서약서로 덮인 검은 벽 한 칸. 폭 4, 높이 10이고 z=0이 겉면이다."""
+    face, stone = ashlar(k, k.p[:, 2], 0.47)
+    k.add(slabbed(k, face), stone * 0.62 * v(1.02, 0.92, 1.12), 0.005)
+    y, z = k.p[:, 1], k.p[:, 2]
+    for h in (0.62, 6.5):
+        k.add(np.maximum(np.abs(k.p[:, 0]) - 2.0, np.maximum(np.abs(y - h) - 0.11, np.abs(z - 0.07) - 0.15)) + 0.016 * noise(k.p, 0.12), rock(k, 0x1E1C22, 0x5E5864, 0.2), 0.02)
+    k.paint(0.5 * smooth(0.25, 0.7, noise(k.p * v(1, 0.10, 1), 0.30)), 0x08070A)
+    vow(k, 3, 13)
+
+
+def vow_niche(k):
+    """성물을 모신 벽감이 있는 벽 한 칸. 뾰족한 벽감 속에 촛농에 묻힌 해골 셋이 놓였다."""
+    p = k.p
+    x, y, z = p.T
+    face, stone = ashlar(k, z, 0.83)
+    hole = np.maximum(lancet(x, y, 0.95, 3.1, 1.4), 1.2 - y)
+    k.add(np.maximum(slabbed(k, face), -hole), stone * 0.62 * v(1.02, 0.92, 1.12), 0.005)
+    trim = rock(k, 0x24222A, 0x6C6672, 0.2)
+    k.add(np.maximum(np.maximum(hole - 0.3, np.abs(z + 0.62) - 0.12), -0.3 - y), trim * 0.35, 0.01)
+    k.add(np.maximum(np.maximum(np.abs(hole - 0.13) - 0.14, np.abs(z - 0.04) - 0.17), 1.08 - y) + 0.014 * noise(p, 0.12), trim, 0.01)
+    for h in (1.16, 2.35):
+        k.add(np.maximum(np.maximum(np.abs(x) - (1.2 if h < 2 else 0.95), np.abs(y - h) - 0.07), np.abs(z + 0.18) - (0.42 if h < 2 else 0.30)) + 0.010 * noise(p, 0.1), trim, 0.01)
+    bone = k.mix(0x5A5046, 0xB4A68C, 0.08)
+    for sx, sy, size in ((-0.48, 1.44, 1.0), (0.05, 1.45, 1.1), (0.55, 1.43, 0.95), (-0.25, 2.62, 1.0), (0.32, 2.61, 1.05)):
+        k.add(ball(p, (sx, sy, -0.12), (0.34 * size, 0.38 * size, 0.40 * size)), bone, 0.01)
+        k.add(ball(p, (sx, sy - 0.15 * size, -0.02), (0.22 * size, 0.18 * size, 0.26 * size)), bone, 0.03)
+        for s in (-1, 1):
+            k.cut(ball(p, (sx + s * 0.075 * size, sy - 0.01, 0.065 * size), (0.095 * size, 0.10 * size, 0.13)), 0x050406)
+    k.add(np.maximum(np.maximum(np.abs(x) - 1.15, np.abs(z - 0.14) - 0.05), np.maximum(1.10 - 0.22 * np.abs(np.sin(x * 9 + 1)) ** 3 - y, y - 1.22)), k.mix(0x8A8068, 0xD8CCA8, 0.1), 0.02)
+    for h in (0.62, 6.5):
+        k.add(np.maximum(np.abs(x) - 2.0, np.maximum(np.abs(y - h) - 0.11, np.abs(z - 0.07) - 0.15)) + 0.016 * noise(p, 0.12), trim, 0.02)
+    k.paint(0.5 * smooth(0.25, 0.7, noise(p * v(1, 0.10, 1), 0.30)), 0x08070A)
+
+
+# ---- 서리와 그믐
+
+def seori(k, hump):
+    """서리. 성에로 짠 너울에 수정 관을 쓰고 귀에 나팔을 댔다. 등에는 천을 덮은 거울을 졌다. 지팡이의 소리굽쇠는 게임이 흔든다."""
+    p = k.p
+    x, y, z = p.T
+    a = np.arctan2(z, x)
+    silver, ice = k.mix(0x46525C, 0xC4D2DC, 0.08), k.mix(0x3E7490, 0xC4ECF8, 0.08)
+    lace = 0.5 + 0.5 * np.sin(a * 34) * np.sin(y * 42 + 3 * np.sin(a * 6))
+    veil = k.mix(0x5E7084, 0xC2D0DA, 0.20)
+
+    # 어깨에 세 겹으로 두른 성에 너울. 끝마다 고드름이 달렸다.
+    for n, low in enumerate((-0.62, -0.28, 0.06)):
+        hem = low + 0.05 * np.abs(np.sin(a * 9 + n)) + 0.04 * np.sin(a * 5)
+        layer = np.maximum(np.maximum(hump - 0.075 - 0.030 * (2 - n) + 0.016 * np.sin(a * 22 + n * 2), hem - y), y - low - 0.46)
+        layer = np.maximum(layer, 0.20 + 0.16 * (0.4 - y) - np.hypot(x, np.maximum(z + 0.98, 0) * 0.55))
+        k.add(layer * 0.8, veil * (0.62 + 0.45 * lace)[:, None] * (0.85 + 0.12 * n), 0.008)
+        for i in range(16):
+            t = -math.pi + math.tau * (i + 0.5 * n) / 16
+            if -2.3 < t < -0.85:
+                continue
+            wide = 0.66 + 0.05 * (2 - n) + (0.05 if n < 2 else -0.08)
+            root = (wide * math.cos(t), low + 0.06, 0.18 + wide * 0.85 * math.sin(t))
+            k.add(tube(p, [root, (root[0] * 1.02, low - 0.10 - 0.05 * (i % 3), root[2])], [0.032, 0.004]), ice, 0.02)
+
+    # 머리에서 등으로 늘어뜨린 너울. 얼굴은 드러난다.
+    skull = ball(p, (0, 0.55, -0.24), (0.88, 0.76, 0.88))
+    back = tube(p, [(0, 0.62, -0.10), (0, 0.45, 0.42), (0, -0.10, 0.80), (0, -0.62, 0.92)], [0.42, 0.44, 0.46, 0.50])
+    hood = np.maximum(np.minimum(skull, back) - 0.02 + 0.016 * np.sin(a * 17 + y * 6), 0.50 - y - 0.9 * (z + 0.30))
+    k.add(np.maximum(hood, -(np.minimum(skull, back) + 0.045)) * 0.8, veil * (0.55 + 0.55 * lace)[:, None], 0.012)
+
+    # 여름에도 녹지 않는 수정 관
+    k.add(ring(p, (0, 0.80, -0.28), (0, 1, -0.18), 0.40, 0.030), silver, 0.008)
+    for i in range(9):
+        t = -math.pi / 2 + (i - 4) * 0.36
+        long = (0.62, 0.40, 0.50, 0.30, 0.34)[abs(i - 4)]
+        foot = v(0.40 * math.cos(t), 0.79 + 0.07 * (math.sin(t) + 1) * -1 + 0.06, -0.28 + 0.40 * math.sin(t))
+        k.add(shard(p, foot, foot + v(0.26 * math.cos(t), 1.0, 0.16 * math.sin(t)) * long, 0.052 - 0.004 * abs(i - 4)), ice, 0.005)
+
+    # 오른쪽 귀에 댄 나팔. 입이 앞을 본다.
+    k.add(tube(p, [(-0.34, 0.52, -0.22), (-0.52, 0.56, -0.24), (-0.66, 0.72, -0.34), (-0.74, 0.92, -0.50)], [0.030, 0.038, 0.060, 0.100]), k.mix(0x6A5228, 0xD8B468, 0.06), 0.008)
+    way = v(-0.12, 0.34, -0.30) / np.linalg.norm(v(-0.12, 0.34, -0.30))
+    q = p - v(-0.74, 0.92, -0.50)
+    h = q @ way
+    side = np.linalg.norm(q - h[:, None] * way, axis=1)
+    k.add(np.maximum(np.abs(side - 0.095 - 0.62 * np.clip(h, 0, 1) ** 1.6 * 1.5) - 0.018, np.maximum(-h, h - 0.27)) * 0.7, k.mix(0x6A5228, 0xE4C078, 0.06), 0.008)
+
+    # 가슴의 귀 모양 걸개와 허리에 늘인 유리 방울들
+    k.add(ring(p, (0, -0.04, -0.62), (0, 0.2, 1), 0.085, 0.022), silver, 0.006)
+    k.add(ball(p, (0, -0.04, -0.62), (0.09, 0.09, 0.06)), ice, 0.006)
+    for i in range(5):
+        bx = 0.20 + 0.10 * i
+        k.add(tube(p, [(bx, -0.30, -0.60 + 0.06 * i), (bx, -0.42 - 0.05 * (i % 2), -0.62 + 0.06 * i)], [0.008, 0.008]), silver, 0.003)
+        k.add(ball(p, (bx, -0.48 - 0.05 * (i % 2), -0.62 + 0.06 * i), (0.10, 0.12, 0.10)), ice, 0.005)
+
+    # 등에 진 거울 둘. 천을 덮고 끈으로 묶었다.
+    for cx, tilt, half, top in ((-0.20, 0.16, 0.44, 1.36), (0.34, -0.20, 0.34, 1.12)):
+        c, s = math.cos(tilt), math.sin(tilt)
+        u, w = (x - cx) * c + (y - 0.4) * s, (y - 0.4) * c - (x - cx) * s
+        glass = np.maximum(np.maximum(lancet(u, w, half, top - 0.75, 1.2), -1.15 - w), np.abs(z - 0.98 - 0.10 * (cx > 0)) - 0.075)
+        k.add(glass, silver * 0.8, 0.01)
+        fold = 0.020 * np.sin(u * 24 + 2 * np.sin(w * 3))
+        k.add(np.maximum(np.maximum(lancet(u, w, half + 0.04, top - 0.72, 1.2), -0.75 + 0.14 * np.sin(u * 9) - w), np.abs(z - 0.98 - 0.10 * (cx > 0)) - 0.11 - fold) * 0.8, k.mix(0x4A5668, 0xA4B0BC, 0.2), 0.01)
+    for h in (0.10, 0.62):
+        k.add(tube(p, [(-0.72, h, 0.86), (-0.62, h - 0.02, 1.12), (0.60, h + 0.02, 1.20), (0.74, h, 0.90)], [0.022] * 4), k.mix(0x2A3440, 0x6E7E8C, 0.05), 0.01)
+
+
+seori.eyes = 0x90D8FF
+seori.tones = ((0x1A2836, 0x55708A, 0.22), (0x18222C, 0x566878, 0.09), (0x7A8A98, 0xD4DEE6, 0.05))
+
+
+def geumeum(k, hump):
+    """그믐. 숯빛 두건 뒤로 기울어 가는 무쇠 달을 이고, 장부와 어음 통을 사슬로 몸에 묶었다. 지팡이의 보랏빛 등은 게임이 켠다."""
+    p = k.p
+    x, y, z = p.T
+    a = np.arctan2(z, x)
+    cloth, lining = k.mix(0x08070A, 0x2A2430, 0.16), k.mix(0x1C0A20, 0x4C2454, 0.12)
+    iron, lead, wax, page = k.mix(*IRON) * 1.3, k.mix(*LEAD) * 1.3, k.mix(*WAX), k.mix(0x9A8460, 0xDCC898, 0.10)
+
+    # 바닥까지 늘어진 숯빛 망토. 단이 재처럼 삭았다.
+    hem = -0.72 + 0.10 * np.sin(a * 6) + 0.07 * np.abs(np.sin(a * 13 + 1)) + 0.03 * np.sin(a * 31)
+    cape = np.maximum(hump - 0.10 - 0.10 * smooth(0.2, -0.6, y) + 0.028 * np.sin(a * 12 + np.sin(y * 3)) * smooth(0.4, -0.3, y), hem - y)
+    cape = np.maximum(cape, 0.24 + 0.24 * (0.35 - y) - np.hypot(x, np.maximum(z + 0.98, 0) * 0.55))
+    k.add(cape * 0.85 + 0.004 * noise(p, 0.04), cloth, 0.012)
+    k.paint(0.8 * smooth(0.10, 0.0, y - hem) * (cape < 0.02), 0x4A3C40)
+
+    # 깊은 두건. 그늘 속에 눈만 탄다.
+    skull = ball(p, (0, 0.54, -0.24), (0.98, 0.92, 0.98))
+    peak = tube(p, [(0, 0.86, -0.42), (0, 1.02, -0.05), (0, 0.92, 0.42), (0, 0.66, 0.62)], [0.24, 0.26, 0.18, 0.05])
+    shell = np.minimum(skull, peak) + 0.012 * np.sin((y - z) * 22 + 2 * np.sin(x * 5))
+    face = ball(p, (0, 0.40, -0.72), (0.70, 0.74, 0.98))
+    hood = np.maximum(np.maximum(shell, -(shell + 0.055)), -face)
+    k.add(np.maximum(hood, -0.02 - y) * 0.85, cloth, 0.015)
+    k.paint(0.9 * (np.abs(face - 0.03) < 0.045) * (hood < 0.03), lining)
+    k.add(np.maximum(np.abs(face - 0.01) - 0.016, np.abs(shell + 0.01) - 0.030), lead, 0.006)
+
+    # 머리 뒤의 기우는 달. 무쇠를 두드려 만들었고 열두 눈금이 있다.
+    q = p - v(0, 1.02, 0.36)
+    r = np.hypot(q[:, 0], q[:, 1])
+    moon = np.maximum(r - 0.72, 0.60 - np.hypot(q[:, 0] - 0.24, q[:, 1] - 0.10))
+    k.add(np.maximum(moon, np.abs(q[:, 2]) - 0.035) * 0.9 + 0.006 * noise(p, 0.05), k.mix(0x2E2A34, 0x9A92A4, 0.10), 0.01)
+    for i in range(7):
+        t = math.pi * 0.62 + i * 0.32
+        k.add(tube(p, [(0.72 * math.cos(t), 1.02 + 0.72 * math.sin(t), 0.36), (0.86 * math.cos(t), 1.02 + 0.86 * math.sin(t), 0.36)], [0.022, 0.006]), lead, 0.006)
+    k.add(tube(p, [(0, 0.55, 0.62), (0, 0.80, 0.44), (-0.40, 0.60, 0.38)], [0.04, 0.035, 0.03]), iron, 0.01)
+
+    # 가슴을 엇갈려 묶은 사슬과 가운데의 자물쇠
+    for s in (-1, 1):
+        k.add(tube(p, [(s * 0.52, 0.42, -0.24), (s * 0.30, 0.10, -0.56), (0, -0.10, -0.64), (-s * 0.34, -0.34, -0.60), (-s * 0.62, -0.46, -0.34)], [0.036] * 5) + 0.013 * np.sin((y * 1.0 + x * s) * 62), iron, 0.006)
+    k.add(box(p, (0, -0.14, -0.68), (0.115, 0.10, 0.05), 0.02), k.mix(0x5A4420, 0xB08C48, 0.06), 0.008)
+    k.add(np.maximum(ring(p, (0, -0.03, -0.68), (0, 0, 1), 0.070, 0.018), -0.04 - y), iron, 0.006)
+    k.cut(np.maximum(np.minimum(np.hypot(x, y + 0.12) - 0.022, np.maximum(np.abs(x) - 0.010, np.abs(y + 0.16) - 0.035)), z + 0.70), 0x050406)
+
+    # 어깨에서 늘어뜨린 밀랍 도장 띠
+    for s, long in ((-0.42, 0.44), (-0.30, 0.56), (0.44, 0.50)):
+        k.add(np.maximum(np.maximum(np.abs(x - s - 0.02 * np.sin(y * 11)) - 0.040, np.abs(z + 0.56 + 0.10 * (0.2 - y) * (y < 0.2)) - 0.014), np.maximum(y - 0.18, 0.18 - long - y)), k.mix(0x4A0A10, 0x8C2426, 0.08), 0.004)
+        k.add(ball(p, (s, 0.06, -0.60), (0.15, 0.15, 0.07)) + 0.007 * np.sin(np.arctan2(y - 0.06, x - s) * 7), wax, 0.006)
+
+    # 등에 쌓아 묶은 장부와 어음을 넣은 가죽 통들
+    for i, (dx, half, tone) in enumerate(((0.02, 0.46, (0x2A0C10, 0x6A2226)), (-0.04, 0.42, (0x18141E, 0x4A4258)), (0.03, 0.44, (0x2A1C10, 0x6A4A2C)), (0.0, 0.38, (0x1C1024, 0x4A2E5A)), (-0.03, 0.40, (0x2A0C10, 0x6A2226)))):
+        at = (dx, -0.62 + 0.23 * i, 1.00 + 0.02 * (i % 2))
+        k.add(box(p, at, (half, 0.105, 0.23), 0.015), k.mix(*tone, 0.05), 0.006)
+        k.add(box(p, at, (half + 0.006, 0.078, 0.215), 0.005), page, 0.004)
+    for s in (-0.28, 0.28):
+        k.add(np.maximum(np.abs(np.maximum(np.abs(y + 0.12) - 0.66, np.abs(z - 1.0) - 0.27)) - 0.026, np.abs(x - s) - 0.032) + 0.010 * np.sin((y + z) * 60), iron, 0.006)
+    for (bx, bz, lean), tone in zip(((-0.50, 0.92, -0.26), (0.48, 0.96, 0.22), (0.62, 0.78, 0.40)), ((0x3A2414, 0x7A5230), (0x2A2430, 0x5E5468), (0x3A2414, 0x7A5230))):
+        end = v(bx + lean, 1.16 - abs(lean) * 0.4, bz + 0.05)
+        k.add(tube(p, [(bx, -0.30, bz), end], [0.095, 0.095]), k.mix(*tone, 0.06), 0.008)
+        k.add(tube(p, [end, end + v(lean * 0.16, 0.16, 0)], [0.060, 0.060]), page, 0.006)
+        k.add(ring(p, end - v(lean * 0.05, 0.05, 0), (lean, 1.4, 0.05), 0.10, 0.018), lead, 0.004)
+    # 지팡이에 건 등의 쇠틀. 자리는 모리의 등과 같다.
+    lamp = p - v(1.07, 0.58, -0.54)
+    r = np.hypot(lamp[:, 0], lamp[:, 2])
+    k.add(ring(p, (1.07, 0.90, -0.54), (1, 0, 0), 0.045, 0.010), iron, 0.004)
+    k.add(np.maximum(r - 0.15 + 0.7 * np.maximum(lamp[:, 1] - 0.18, 0), np.maximum(0.17 - lamp[:, 1], lamp[:, 1] - 0.32)) * 0.7, iron, 0.006)
+    k.add(lathe(lamp, [(0.03, -0.32), (0.13, -0.20), (0.14, -0.16), (0.02, -0.16)]), iron, 0.006)
+    for i in range(5):
+        t = math.tau * i / 5
+        k.add(tube(lamp, [(0.12 * math.cos(t), -0.18, 0.12 * math.sin(t)), (0.16 * math.cos(t), 0, 0.16 * math.sin(t)), (0.12 * math.cos(t), 0.19, 0.12 * math.sin(t))], [0.013] * 3), iron, 0.004)
+
+
+geumeum.eyes = 0xFF5030
+geumeum.tones = ((0x0C0A10, 0x342C3C, 0.2), (0x1A141E, 0x54465E, 0.08), (0x6A5E72, 0xB8AEBE, 0.05))
+
+
 PARTS = [
     ("CaskStand", cask_stand, (-1.0, -0.6, -0.8), (1.0, 0.5, 0.8), 0.014, 7000),
     ("RootStand", root_stand, (-1.1, -0.62, -0.85), (1.1, 0.5, 0.85), 0.014, 7000),
@@ -639,7 +1275,34 @@ PARTS = [
     ("KeyRing", key_ring, (-2.5, -0.12, -2.5), (2.5, 0.12, 2.5), 0.016, 12000),
     ("Bob", bob, (-0.35, -1.25, -0.15), (0.35, 0.1, 0.15), 0.008, 1500),
     ("Hangyeol", lambda k: mole(k, hangyeol), (-1.4, -1.32, -1.4), (1.45, 1.95, 1.4), 0.0115, 40000),
+    ("FrostStand", frost_stand, (-1.05, -0.6, -0.85), (1.05, 0.5, 0.85), 0.013, 6500),
+    ("FrostTag", frost_tag, (-1.15, -2.2, -0.25), (1.15, 0.95, 0.25), 0.012, 4000),
+    ("RingFloor", ring_floor, (-2.0, -0.42, -7.75), (22.0, 0.48, 8.6), 0.036, 60000),
+    ("FrostBay", frost_bay, (-2.2, -0.45, -0.7), (2.2, 10.2, 0.75), 0.034, 15000),
+    ("FrostPane", frost_pane, (-1.6, 1.4, -0.35), (1.6, 8.2, -0.05), 0.022, 3500),
+    ("FrostRib", frost_rib, (-0.3, 6.3, -0.3), (0.3, 13.2, 9.6), 0.034, 3000),
+    ("LyingMirror", lying_mirror, (-2.05, -0.12, -1.3), (2.05, 5.0, 0.45), 0.020, 17000),
+    ("Shroud", shroud, (-1.25, -0.12, -1.15), (1.25, 3.2, 0.55), 0.018, 6500),
+    ("OddChest", odd_chest, (-0.85, -0.12, -0.6), (0.85, 0.75, 0.6), 0.011, 6000),
+    ("OddLid", odd_lid, (-0.85, -0.25, -0.12), (0.85, 0.75, 1.05), 0.011, 6000),
+    ("OddTeeth", odd_teeth, (-0.8, -0.45, 0.1), (0.8, 0.2, 1.0), 0.010, 1500),
+    ("FrostFork", frost_fork, (-0.25, -1.0, -0.25), (0.25, 0.1, 0.25), 0.007, 1500),
+    ("DebtStand", debt_stand, (-1.0, -0.6, -0.8), (1.0, 0.5, 0.85), 0.013, 6500),
+    ("DebtTag", debt_tag, (-1.1, -2.2, -0.25), (1.1, 0.85, 0.25), 0.012, 4000),
+    ("ProwFloor", prow_floor, (-0.45, -0.25, -8.35), (22.35, 0.12, 7.85), 0.034, 46000),
+    ("PactDais", pact_dais, (-2.45, -0.4, -2.45), (2.45, 0.1, 2.45), 0.022, 6000),
+    ("PactAltar", pact_altar, (-1.9, -0.12, -0.6), (1.9, 1.2, 0.65), 0.016, 15000),
+    ("WaxHand", wax_hand, (-0.45, -0.45, -0.15), (0.45, 0.45, 0.2), 0.009, 2500),
+    ("DeedSheet", deed_sheet, (-1.7, -4.5, -0.3), (1.7, 0.1, 0.3), 0.018, 12000),
+    ("DeedRod", deed_rod, (-2.2, -0.25, -0.25), (2.2, 0.25, 0.25), 0.012, 3000),
+    ("VowWall", vow_wall, (-2.2, -0.45, -0.7), (2.2, 10.2, 0.5), 0.034, 14000),
+    ("VowNiche", vow_niche, (-2.2, -0.45, -0.95), (2.2, 10.2, 0.5), 0.034, 14000),
+    ("Seori", lambda k: mole(k, seori), (-1.5, -1.4, -1.5), (1.5, 2.1, 1.6), 0.0115, 40000),
+    ("Geumeum", lambda k: mole(k, geumeum), (-1.5, -1.4, -1.5), (1.5, 2.1, 1.6), 0.0115, 40000),
 ]
+
+# 얼굴에 심는 젊은 털과 센 털
+FURS = {"Hangyeol": (0x1C1B20, 0x8C8880), "Seori": (0x3A4854, 0xB8C6D0), "Geumeum": (0x2A2230, 0x9A8EA2)}
 
 if __name__ == "__main__":
     out, *view = sys.argv[sys.argv.index("--") + 1:]
@@ -647,8 +1310,8 @@ if __name__ == "__main__":
     for name, shape, *size in PARTS:
         if not only or name in only:
             sculpt(name, shape, *size)
-            if name == "Hangyeol":
-                fur(made[-1], False, 0x1C1B20, 0x8C8880)
+            if name in FURS:
+                fur(made[-1], False, *FURS[name])
     export(out)
     if view:
         picture(view[0], {o.name: (i * float(os.environ.get("GAP", 3.4)), 0) for i, o in enumerate(made)}, (0.35, 2.2))
