@@ -800,9 +800,10 @@ impl World {
         };
         let special = if i == 0 { Special::Strength } else { Special::Glide };
         let mut p = Player::new(self.level.firm_spot(s, lane), self.level.dir(s), special);
-        // 저장한 이정표가 있으면 그 옆에서 시작한다.
+        // 저장한 이정표가 있으면 그 옆에서, 가게라면 문 앞에서 시작한다. 벽이 비스듬한 가게도 있다.
         let floor = self.level.floor.as_ref().filter(|_| self.players[1 - i].is_none());
-        if let Some(at) = floor.and_then(|f| Some(f.camps[f.camp?] + Vec3::new(1.4, RADIUS, 1.0))) {
+        let door = |f: &castle::Floor| f.doors.first().filter(|_| self.place() == Place::Shop).map(|d| d.pos + Vec3::new(0.0, RADIUS, 1.6));
+        if let Some(at) = floor.and_then(|f| f.camp.map(|c| f.camps[c] + Vec3::new(1.4, RADIUS, 1.0)).or_else(|| door(f))) {
             (p.pos, p.prev_pos, p.safe) = (at, at, at);
         }
         // 높은 층에서는 동료가 마지막으로 디딘 단에 선다.
