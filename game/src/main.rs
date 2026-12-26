@@ -846,7 +846,7 @@ impl App {
         self.scenery = models::scenery(&self.world.level, room);
         self.world.clutter = models::clutter(&self.scenery);
         self.mood = hall::mood(&self.world.level, room);
-        self.lamps = hall::lamps(&self.scenery, models::hex(self.world.level.floor.as_ref().map_or(0xffb052, |f| hall::candle(f.place))));
+        self.lamps = hall::lamps(&self.scenery, models::hex(self.world.level.floor.as_ref().map_or(0xffb052, |f| hall::candle(f))));
     }
 
     /// 장면을 바꾸는 동안 화면을 덮는 것.
@@ -1197,6 +1197,8 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
             Speaker::Princess | Speaker::Boss(Place::Throne) => 5,
             Speaker::Boss(_) => 4,
             Speaker::Peddler(Place::Clock) => 7,
+            Speaker::Peddler(Place::Crystal) => 8,
+            Speaker::Peddler(Place::Heart) => 9,
             Speaker::Peddler(_) => 6,
         }));
     }
