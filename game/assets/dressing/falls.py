@@ -18,6 +18,7 @@ from kit import rock, solid, worn
 OLD = BRICK + (0x5C6064, 0x5E6A6A)
 WET = (0x4E5A60, 0x465258, 0x56626A)
 BRASS = (0x9C7A3C, 0x8C6C34, 0xA88848)
+PATINA = (0x5E5A44, 0x566050, 0x6A6048)
 HALF = 15.0
 SPREAD = math.tan(math.radians(HALF))
 
@@ -408,21 +409,183 @@ def stair(m):
 # ---- 외눈
 
 def lid(m):
-    """눈꺼풀. 원점을 축으로 위로 젖힌다."""
-    n, k = 16, 6
-    points = [(r * 1.28 * math.cos(math.pi * i / n) * math.cos(a), r * math.sin(a), r * math.sin(math.pi * i / n) * math.cos(a)) for r in (0.70, 0.62) for a in (math.radians(-4 + 92 * j / k) for j in range(k + 1)) for i in range(n + 1)]
+    """겹쳐 두드린 청동 비늘의 눈꺼풀. 원점을 축으로 위로 젖힌다. 가장자리에는 가시 같은 속눈썹이 섰다."""
+    n, k = 18, 6
+    points = [(r * 1.28 * math.cos(math.pi * i / n) * math.cos(a), r * math.sin(a), r * math.sin(math.pi * i / n) * math.cos(a)) for r in (0.69, 0.62) for a in (math.radians(-4 + 92 * j / k) for j in range(k + 1)) for i in range(n + 1)]
     s, t = n + 1, (n + 1) * (k + 1)
     faces = [(j * s + i + 1, j * s + i, (j + 1) * s + i, (j + 1) * s + i + 1) for j in range(k) for i in range(n)]
     faces += [(t + a, t + b, t + c, t + d) for d, c, b, a in faces] + [(i, i + 1, t + i + 1, t + i) for i in range(n)]
-    m.add(solid(points, faces), (0x7E8488,))
-    m.add(tube([(0.90 * math.cos(math.pi * i / 10), -0.02, 0.70 * math.sin(math.pi * i / 10)) for i in range(11)], [0.05] * 11, 6, 1), TRIM, shade=1.1)
+    m.add(solid(points, faces), PATINA, shade=0.8)
+    # 비늘의 턱
+    for j in range(1, 5):
+        a = math.radians(-4 + 19 * j)
+        m.add(tube([(0.70 * 1.28 * math.cos(math.pi * i / 10) * math.cos(a), 0.70 * math.sin(a), 0.70 * math.sin(math.pi * i / 10) * math.cos(a)) for i in range(11)], 0.022, 5, 1), BRASS, shade=1.1)
+    m.add(tube([(0.91 * math.cos(math.pi * i / 12), -0.02, 0.71 * math.sin(math.pi * i / 12)) for i in range(13)], 0.05, 6, 1), GOLD, shade=1.2)
+    for i in range(1, 10):
+        a = math.pi * i / 10
+        x, z, long = math.cos(a), math.sin(a), 0.16 + 0.12 * math.sin(a)
+        m.add(tube([(0.90 * x, 0.0, 0.71 * z), ((0.90 + long * 0.6) * x, 0.05, (0.71 + long * 0.7) * z), ((0.90 + long) * x, 0.05 + long * 0.7, (0.71 + long) * z)], [0.030, 0.022, 0.003], 5, 2), IRON)
 
 
 def iris(m):
-    """수정 눈알. 게임이 빛깔을 곱한다."""
-    m.add(lathe([(0, -0.6), (0.36, -0.48), (0.55, -0.2), (0.6, 0.0), (0.55, 0.2), (0.42, 0.42)], 28, wear=0), (0xB8C4CC,), tilt=(90, 0, 0), size=(1.25, 1.0, 1.0))
-    m.add(lathe([(0.42, 0.42), (0.30, 0.52), (0.14, 0.585)], 28, wear=0), (0xFFFFFF,), tilt=(90, 0, 0), size=(1.25, 1.0, 1.0))
-    m.add(lathe([(0.16, 0.578), (0.08, 0.61), (0, 0.615)], 20, wear=0), (0x0A1420,), tilt=(90, 0, 0), size=(0.4, 1.0, 2.1))
+    """납선으로 나눈 색유리의 눈동자. 게임이 빛깔을 곱하므로 밝고 어두운 차례만 칠한다."""
+    n = 40
+    rows = [(0.0, 0.60), (0.10, 0.593), (0.20, 0.565), (0.31, 0.515), (0.42, 0.42), (0.46, 0.38), (0.55, 0.20), (0.60, 0.0), (0.55, -0.2)]
+    # 살은 바깥으로 갈수록 휘어, 멈춘 눈도 도는 듯이 보인다.
+    points = [(1.25 * r * math.cos(math.tau * i / n + r * 1.3), r * math.sin(math.tau * i / n + r * 1.3), z) for r, z in rows for i in range(n)]
+    faces = [(j * n + i, (j + 1) * n + i, (j + 1) * n + (i + 1) % n, j * n + (i + 1) % n) for j in range(len(rows) - 1) for i in range(n)]
+    first = len(m.bm.faces)
+    m.add(bent(points, faces), (0xFFFFFF,))
+    m.bm.faces.ensure_lookup_table()
+    for k, f in enumerate(m.bm.faces[first:]):
+        c = f.calc_center_median()
+        r, i = math.hypot(c.x / 1.25, c.y), k % n
+        # 가운데는 밝게 타고, 꽃잎 같은 살이 번갈아 짙어지다가, 흰자와 만나는 테는 검다.
+        tone = 1.25 if r < 0.12 else (1.0, 0.34, 0.68, 0.22)[i % 4] if r < 0.42 else 0.05 if r < 0.47 else 0.16
+        cool = Vector((0.75, 1.0, 1.05)) if r < 0.12 else Vector((0.5, 0.9, 1.15))
+        for l in f.loops:
+            l[m.paint] = (*(cool * tone * random.uniform(0.85, 1.1)), 1)
+
+
+def thorn(long, wide):
+    """끝이 뾰족한 마름모 단면의 쇠가시"""
+    return loft([[(-w, y, 0), (0, y, w * 0.9), (w, y, 0), (0, y, -w * 0.5)] for y, w in ((0, wide), (long * 0.35, wide * 1.15), (long, 0.004))])
+
+
+def setting(m):
+    """눈을 물린 청동 테와, 둘레로 뻗은 벼린 쇠가시. 원점은 눈동자고 +z를 본다."""
+    n = 36
+    almond = [(1.00 * math.cos(t), 0.74 * math.copysign(abs(math.sin(t)) ** 1.15, math.sin(t))) for t in (math.tau * k / n for k in range(n))][::-1]
+    m.add(mould(almond, [(-0.06, 0.02), (-0.03, 0.20), (0.05, 0.26), (0.12, 0.17), (0.17, 0.22), (0.23, 0.10), (0.24, -0.20)], True), BRASS, shade=0.95)
+    for k in range(16):
+        t = math.tau * k / 16
+        m.add(lathe([(0.05, 0.0), (0.045, 0.03), (0, 0.05)], 7, wear=0), GOLD, (1.14 * math.cos(t), 0.89 * math.sin(t), 0.19), (90, 0, 0), shade=1.25)
+    # 눈꼬리를 문 발톱
+    for side in (-1, 1):
+        m.add(tube([(side * 1.28, 0.0, 0.0), (side * 1.18, 0.0, 0.34), (side * 0.95, 0.0, 0.42), (side * 0.78, 0.0, 0.32)], [0.10, 0.085, 0.06, 0.01], 7, 3), GOLD, shade=1.05)
+    for k in range(20):
+        t = math.tau * (k + 0.5) / 20
+        x, y = math.cos(t), math.sin(t)
+        long = (0.62, 0.34)[k % 2] * random.uniform(0.92, 1.08) * (1.25 if abs(y) > 0.75 else 1.0)
+        m.add(thorn(long, 0.075 if k % 2 == 0 else 0.05), IRON if k % 2 else PATINA, (1.14 * x, 0.88 * y, -0.02), (0, 0, math.degrees(math.atan2(y, x)) - 90), shade=1.1)
+
+
+def moon_glass(m):
+    """등에 갇힌 달. 반지름 1이고 검은 바다와 구덩이가 비친다."""
+    bm = bmesh.new()
+    bmesh.ops.create_icosphere(bm, subdivisions=4, radius=1)
+    first = len(m.bm.faces)
+    pits = [(Vector([random.uniform(-1, 1) for _ in range(3)]).normalized(), random.uniform(0.10, 0.30)) for _ in range(22)]
+    m.add(bm, (0xFFFFFF,))
+    m.bm.faces.ensure_lookup_table()
+    for f in m.bm.faces[first:]:
+        for l in f.loops:
+            p = l.vert.co.normalized()
+            tone = 1.0 - 0.75 * max(0, noise.noise(p * 1.7 + Vector((3, 1, 8))) * 1.6) + 0.12 * noise.noise(p * 7)
+            for at, r in pits:
+                d = (p - at).length / r
+                tone *= 0.70 if d < 0.8 else 1.18 if d < 1.05 else 1.0
+            tone = max(0.25, min(1.15, tone))
+            l[m.paint] = (tone, tone * (0.97 + 0.03 * tone), tone * 0.98 + 0.04, 1)
+
+
+# ---- 장미 다리의 꽃잎
+
+def petal_top(u, v):
+    """(-1~1)의 자리를 꽃잎의 겉으로 옮긴다. 딛는 가운데는 평평하고 가장자리만 말려 내린다."""
+    x, z = 3.5 * u, 2.6 * v
+    edge = max(abs(u), abs(v)) ** 6
+    round_ = 1 - 0.05 * (u * u * v * v) ** 3
+    # 끝은 시든 꽃잎처럼 들쭉날쭉하되, 딛는 자리 밖으로만 나온다.
+    a = math.atan2(v, u)
+    wave = 0.030 + 0.022 * math.sin(7 * a + 1.0) + 0.016 * math.sin(17 * a) + 0.012 * math.sin(31 * a + 2.0)
+    k = round_ * (1.0 + max(0.0, wave) * edge ** 3)
+    return x * k, 0.35 - 0.16 * edge ** 9, z * k
+
+
+def petal(m):
+    """달리는 사람의 무게로 피는 커다란 장미 꽃잎. 크기는 7 x 5.2고 윗면은 y=0.35다. 밑에는 받침과 가시 돋친 줄기가 달렸다."""
+    nx, nz = 28, 20
+    # 말리는 가장자리에 촘촘히 나눈다.
+    near = lambda t: math.copysign(1 - (1 - abs(t)) ** 1.8, t)
+    grid = [(near(-1 + 2 * i / nx), near(-1 + 2 * j / nz)) for j in range(nz + 1) for i in range(nx + 1)]
+    s, low = nx + 1, (nx + 1) * (nz + 1)
+    top = [petal_top(u, v) for u, v in grid]
+    under = [(x * 0.985, y - 0.035 - 0.60 * max(0, 1 - max(u * u, v * v)) ** 1.3, z * 0.985) for (x, y, z), (u, v) in zip(top, grid)]
+    quads = [(j * s + i, (j + 1) * s + i, (j + 1) * s + i + 1, j * s + i + 1) for j in range(nz) for i in range(nx)]
+    rim = [i for i in range(s)] + [j * s + nx for j in range(1, nz + 1)] + [nz * s + i for i in range(nx - 1, -1, -1)] + [j * s for j in range(nz - 1, 0, -1)]
+    first = len(m.bm.faces)
+    m.add(bent(top + under, quads + [tuple(low + i for i in q[::-1]) for q in quads] + [(a, b, low + b, low + a) for a, b in zip(rim, rim[1:] + rim[:1])]), (0xFFFFFF,))
+    m.bm.faces.ensure_lookup_table()
+    base, tip = linear(0x1C0A10), linear(0x5C2432)
+    for f in m.bm.faces[first:]:
+        for l in f.loops:
+            x, y, z = l.vert.co
+            u, v = x / 3.5, z / 2.6
+            # 밑동은 검붉고 끝으로 갈수록 바래며, 부챗살 같은 결이 흐른다.
+            far = min(1, math.hypot((u + 1) * 0.5, v * 0.55))
+            grain = 0.80 + 0.34 * math.sin(math.atan2(v, u + 1.35) * 46 + 3 * noise.noise(Vector((x, z, 2)))) + 0.25 * noise.noise(Vector((x * 0.8, z * 0.8, 5)))
+            burnt = 0.30 if max(abs(u), abs(v)) > 0.985 else 0.62 if max(abs(u), abs(v)) > 0.95 else 1.0
+            l[m.paint] = (*(base.lerp(tip, far ** 1.3) * max(0.3, grain) * burnt), 1)
+    # 옆으로 비어져 나온 아래 겹의 꽃잎
+    for side in (-1, 1):
+        for x, wide, long, hang in ((-1.9, 1.75, 1.75, 0.95), (1.5, 2.0, 1.45, 0.7)):
+            rows, n = 6, 16
+            points = [(x + wide * math.cos(math.pi * i / n) * (j / rows) ** 0.6, -0.08 - hang * (j / rows) ** 2.5 * math.sin(math.pi * i / n) + 0.07 * math.sin(i * 1.9 + x) * (j / rows) ** 3, side * (1.6 + long * math.sin(math.pi * i / n) * (j / rows) ** 0.8)) for j in range(rows + 1) for i in range(n + 1)]
+            faces = [(j * (n + 1) + i, j * (n + 1) + i + 1, (j + 1) * (n + 1) + i + 1, (j + 1) * (n + 1) + i) for j in range(rows) for i in range(n)]
+            first = len(m.bm.faces)
+            # 위와 밑에서 모두 보인다.
+            for flip in (1, -1):
+                m.add(bent([(p[0], p[1] + 0.02 * flip, p[2]) for p in points], [f[::flip * side] for f in faces]), (0xFFFFFF,))
+            m.bm.faces.ensure_lookup_table()
+            for f in m.bm.faces[first:]:
+                for l in f.loops:
+                    far = min(1, (abs(l.vert.co.z) - 1.6) / long)
+                    l[m.paint] = (*(base.lerp(tip, max(0, far)) * (0.8 + 0.25 * math.sin(l.vert.co.x * 9 + l.vert.co.z * 3)) * (0.5 if far > 0.93 else 0.9)), 1)
+    # 꽃받침
+    for k in range(5):
+        m.add(leaf(2.0, 0.8, 0.5, 0.3, 4), (0x2E4030, 0x364A36), (0, -0.52, 0), (18, 72 * k + 10, 0))
+    m.add(lathe([(0, -1.05), (0.28, -0.95), (0.42, -0.6), (0.30, -0.35), (0, -0.3)], 10, wear=0.02), (0x35462F,))
+    stem = [(0, -0.9, 0), (0.3, -2.3, 0.15), (-0.1, -4.2, 0.35), (0.35, -6.4, 0.0), (0.1, -8.2, 0.1)]
+    m.add(tube(stem, [0.20, 0.17, 0.15, 0.12, 0.02], 8, 4), (0x2C3B2A, 0x34402C))
+    for k in range(9):
+        y = -1.5 - 0.62 * k
+        a = k * 2.4
+        m.add(tube([(0.1 * math.cos(a) + 0.12, y, 0.1 * math.sin(a) + 0.15), (0.42 * math.cos(a) + 0.12, y + 0.02, 0.42 * math.sin(a) + 0.15), (0.60 * math.cos(a) + 0.12, y - 0.12, 0.60 * math.sin(a) + 0.15)], [0.07, 0.035, 0.003], 5, 2), (0x4A2A22,))
+
+
+def petal_vein(m):
+    """꽃잎의 잎맥. 발판의 빛깔로 타오른다. 딛는 면에서 2cm까지만 솟는다."""
+    def line(points, wide):
+        way = [Vector(petal_top(u, v)) for u, v in curve2(points)]
+        rows = []
+        for i, p in enumerate(way):
+            t = i / (len(way) - 1)
+            along = way[min(i + 1, len(way) - 1)] - way[max(i - 1, 0)]
+            side = Vector((-along.z, 0, along.x)).normalized() * wide * (1 - 0.8 * t)
+            rows += [p - side - Vector((0, 0.01, 0)), p + Vector((0, 0.02, 0)), p + side - Vector((0, 0.01, 0))]
+        m.add(bent(rows, [(3 * i + k, 3 * i + k + 1, 3 * i + k + 4, 3 * i + k + 3) for i in range(len(way) - 1) for k in range(2)]), (0xFFFFFF, 0xE8E8E8))
+    line([(-0.93, 0.0), (-0.3, 0.02), (0.4, -0.03), (0.94, 0.0)], 0.085)
+    for side in (-1, 1):
+        for k in range(6):
+            u = -0.92 + 0.27 * k
+            line([(u, 0.0), (u + 0.20, side * 0.32), (min(u + 0.42, 0.93), side * 0.68), (min(u + 0.56, 0.93), side * 0.93)], 0.05)
+            if k % 2:
+                line([(u + 0.20, side * 0.32), (min(u + 0.44, 0.95), side * 0.42), (min(u + 0.64, 0.94), side * 0.46)], 0.032)
+
+
+def curve2(points):
+    return [(p.x, p.y) for p in curve([(u, v, 0) for u, v in points], 4)]
+
+
+def jet_basin(m):
+    """무도회장의 샘. 바닥에 묻은 청동 테와 물이 솟는 쇠살. 바닥에서 12cm까지만 솟는다."""
+    m.add(ring(2.0, 0.24, 0.11, 40), OLD)
+    m.add(ring(1.72, 0.07, 0.12, 40), BRASS, shade=1.1)
+    m.add(ring(0.55, 0.06, 0.07, 24), BRASS)
+    for k in range(12):
+        m.add(tube([(0.5, 0.035, 0), (1.1, 0.045, 0.10), (1.72, 0.035, 0)], [0.045, 0.06, 0.04], 5, 2), IRON, tilt=(0, 30 * k, 0))
+        m.add(lathe([(0.07, 0.08), (0.05, 0.12), (0, 0.13)], 7, wear=0), GOLD, (2.0 * math.cos(math.radians(30 * k)), 0, 2.0 * math.sin(math.radians(30 * k))), shade=1.2)
 
 
 # ---- 등과 거울
@@ -469,11 +632,26 @@ def mirror(m):
 
 
 def glass(m):
-    """거울의 유리"""
-    n = 36
-    points = [((0.66 * r) * math.cos(math.tau * k / n), 1.32 + 0.92 * r * math.sin(math.tau * k / n), z) for r, z in ((0.99, 0.0), (0.8, 0.035), (0.4, 0.06)) for k in range(n)]
-    faces = [(j * n + k, j * n + (k + 1) % n, (j + 1) * n + (k + 1) % n, (j + 1) * n + k) for j in range(2) for k in range(n)] + [tuple(2 * n + k for k in range(n))]
-    m.add(bent(points, faces), (0xFFFFFF, 0xE8F0F4), loose=True)
+    """거울의 유리. 가장자리의 은이 벗겨져 검고, 한쪽 구석에서 금이 뻗는다."""
+    n = 48
+    rows = ((0.99, 0.0), (0.93, 0.012), (0.8, 0.035), (0.6, 0.05), (0.4, 0.06), (0.2, 0.063))
+    points = [((0.66 * r) * math.cos(math.tau * k / n), 1.32 + 0.92 * r * math.sin(math.tau * k / n), z) for r, z in rows for k in range(n)] + [(0, 1.32, 0.064)]
+    faces = [(j * n + k, j * n + (k + 1) % n, (j + 1) * n + (k + 1) % n, (j + 1) * n + k) for j in range(len(rows) - 1) for k in range(n)] + [((len(rows) - 1) * n + k, (len(rows) - 1) * n + (k + 1) % n, len(rows) * n) for k in range(n)]
+    first = len(m.bm.faces)
+    m.add(bent(points, faces), (0xFFFFFF,))
+    m.bm.faces.ensure_lookup_table()
+    for f in m.bm.faces[first:]:
+        for l in f.loops:
+            x, y = l.vert.co.x / 0.66, (l.vert.co.y - 1.32) / 0.92
+            r = math.hypot(x, y)
+            rust = noise.noise(Vector((x * 2.6, y * 2.6, 4))) * 0.35 + noise.noise(Vector((x * 7, y * 7, 9))) * 0.2
+            tone = max(0.08, min(1.0, 1.25 - 1.15 * max(0, r + rust - 0.42) / 0.5))
+            # 비스듬한 빛의 결
+            tone *= 0.80 + 0.28 * max(0, math.sin((x * 0.7 + y) * 5.0)) ** 2
+            l[m.paint] = (tone * 0.92, tone * 0.97, tone, 1)
+    crack = [(-0.60, -0.30), (-0.38, -0.22), (-0.22, -0.40), (0.02, -0.28), (0.16, -0.46)]
+    for path in (crack, [(-0.38, -0.22), (-0.30, 0.04), (-0.40, 0.22)], [(-0.22, -0.40), (-0.26, -0.62)], [(0.02, -0.28), (0.14, -0.10)]):
+        m.add(tube([(0.66 * x, 1.32 + 0.92 * y, 0.055 - 0.035 * (x * x + y * y)) for x, y in path], [0.008, 0.002], 4, 1), (0x202830,))
 
 
 def icicles(m):
@@ -500,6 +678,7 @@ BUILD = [
     ("FallBasin", basin, OPEN), ("FallTerrace", terrace, OPEN), ("FallDeck", deck_near, OPEN), ("FallLanding", deck_far, OPEN), ("FallLedge", ledge, OPEN), ("FallShelf", shelf, OPEN), ("FallStele", stele, OPEN), ("FallStone", stone, OPEN), ("FallGateWall", gate_wall, OPEN), ("FallSluice", sluice, OPEN), ("FallStair", stair, OPEN),
     ("FallLily", lily, OPEN), ("FallIsle", isle, OPEN), ("FallLid", lid, {"wall": False, "deep": 0.3}), ("FallIris", iris, {"glow": True, "smooth": 180}),
     ("FallLantern", lantern, {"wall": False, "deep": 0.4}), ("FallMirrorBase", base, {"wall": False, "deep": 0.4}), ("FallMirror", mirror, {"wall": False, "deep": 0.2}), ("FallGlass", glass, {"glow": True, "smooth": 180}),
+    ("EyeSetting", setting, {"wall": False, "deep": 0.3}), ("LampMoon", moon_glass, {"glow": True, "smooth": 180}), ("RosePetal", petal, {"wall": False, "deep": 0.4, "smooth": 32}), ("RosePetalVein", petal_vein, {"glow": True}), ("JetBasin", jet_basin, {"wall": False, "deep": 0.2}),
     ("FallIcicles", icicles, {"wall": False, "deep": 0.5}),
 ]
 

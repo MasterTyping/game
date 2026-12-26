@@ -37,8 +37,8 @@ const MIRRORS: [Vec3; 3] = [Vec3::new(110.0, TOPS[0], 5.0), Vec3::new(126.3, TOP
 const LAST: Pose = Pose { lens: 66.0, ..Pose::new(Vec3::new(SPANS[ROSE][0] + 134.0, 29.9, 1.0), Vec3::new(SPANS[ROSE][0] + 166.0, 33.6, 0.0)) };
 
 /// 꽃잎의 스위치. 앞의 발판이 두 장 뒤의 꽃잎을 피운다.
-const PETALS: usize = 30;
-const RUN: usize = 5;
+pub const PETALS: usize = 30;
+pub const RUN: usize = 5;
 pub(super) const START: f32 = 66.0;
 pub(super) const PETAL: f32 = 7.2;
 /// 지면 가라앉는 깊이. 그물보다 넉넉히 낮아야 그물이 떨어진 사람을 받는다.

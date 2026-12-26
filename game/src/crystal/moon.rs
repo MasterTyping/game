@@ -12,8 +12,8 @@ use super::falls::{stone, stream};
 use super::{gems, light};
 use crate::dressing::gothic;
 use crate::fx;
-use crate::models::{Rig, hex, instance, random};
-use crate::render::{GLOW, Instance};
+use crate::models::{Rig, hex, random};
+use crate::render::Instance;
 use crate::shapes::Shape::*;
 
 fn faced(n: usize) -> Quat {
@@ -52,9 +52,9 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     light::draw(out, world, MOON, |_| done, time);
     for n in 0..4 {
         light::eye(out, world, KEY, eye(n), faced(n), time);
-        // 등을 돌린 눈도 위에서 보이게, 이마의 수정이 눈과 함께 빛난다.
+        // 등을 돌린 눈도 위에서 보이게, 감실의 머리와 발치가 눈과 함께 빛난다.
         let (lit, crest) = (awake(world, n), eye(n) + Vec3::Y * 2.5);
-        out.push(instance(Gem, crest, Quat::from_rotation_y(time * 0.4), Vec3::new(0.5, 0.95, 0.5), (hex(light::SIGHT) * if lit { 1.7 } else { 0.9 }).extend(1.0), GLOW));
+        fx::floor(out, eye(n) + faced(n) * Vec3::Z * 1.3 - Vec3::Y * 1.12, if lit { 6.0 } else { 3.6 }, (hex(light::SIGHT), if lit { 0.8 } else { 0.35 }), (3, 0.0));
         fx::sprite(out, crest, if lit { 3.6 } else { 1.9 }, (hex(light::SIGHT), if lit { 0.9 } else { 0.3 + 0.12 * (time * 1.6 + n as f32).sin() }), (0, 0.0, 0.0));
         if lit {
             // 깨어난 눈에서 문까지 둘레를 따라 빛이 흐른다.
