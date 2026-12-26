@@ -70,7 +70,7 @@ pub(super) fn build(l: &mut Level) {
     l.add_enemy(EnemyKind::Spiky, v(12.0, NEST + 0.6, 1.0), Vec3::X * 0.5);
     l.add_enemy(EnemyKind::Chaser, v(40.0, PEAK + 0.6, 1.0), Vec3::X);
     blade(l, v(50.0, PEAK + 0.9, -5.4), v(50.0, PEAK + 0.9, 4.4), 4.0, 0.0, 0.9);
-    for (at, big) in [(v(4.0, 0.8, -4.0), false), (v(49.6, LOW + 0.8, 3.6), true), (v(72.0, EAST + 0.8, -4.4), false), (v(26.0, MIDDLE + 0.8, 3.0), true), (v(68.0, PEAK + 0.8, 3.0), true)] {
+    for (at, big) in [(v(4.0, 0.8, -4.0), false), (v(49.6, LOW + 0.8, 3.6), true), (v(65.0, EAST + 0.8, -4.4), false), (v(26.0, MIDDLE + 0.8, 3.0), true), (v(68.0, PEAK + 0.8, 3.0), true)] {
         l.add_fruit(at, big);
     }
     for (from, step, count) in [
