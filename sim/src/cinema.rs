@@ -77,7 +77,7 @@ impl Take {
         let part = smooth(((now - self.wait as f32) / self.all as f32).clamp(0.0, 1.0));
         let [yaw, pitch, far] = self.eye[0].lerp(self.eye[1], part).to_array();
         let eye = self.pivot + (Quat::from_rotation_y(yaw) * self.front * pitch.cos() + Vec3::Y * pitch.sin()) * far;
-        Pose { eye: eye.with_y(eye.y.max(self.low)), target: self.look[0].lerp(self.look[1], part), lens: self.lens[0] + (self.lens[1] - self.lens[0]) * part }
+        Pose { eye: eye.with_y(eye.y.max(self.low)), target: self.look[0].lerp(self.look[1], part), lens: self.lens[0] + (self.lens[1] - self.lens[0]) * part, roll: 0.0 }
     }
 
     /// 옆으로 `turn`만큼 더 돌고 `up`만큼 더 오른 자리.

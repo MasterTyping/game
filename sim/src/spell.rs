@@ -5,7 +5,7 @@ use glam::{Quat, Vec2, Vec3};
 
 use crate::ball::BALL_RADIUS;
 use crate::boss::HazardKind;
-use crate::castle::{Place, Wind};
+use crate::castle::Wind;
 use crate::level::{Block, Level, Look, SwitchKind};
 use crate::rpg::{self, ELEMENTS, Element, Event, Skill};
 use crate::{AIM_COS, FLOOR_NORMAL_Y, Input, NOTICE_TICKS, RADIUS, World};
@@ -152,9 +152,16 @@ pub struct Frost {
     until: u32,
     /// 지금까지 얼어 있던 틱.
     lag: u32,
+    /// 층의 장치가 시계를 쥐고 있다. 얼리기의 표적이 되지 않는다.
+    pub driven: bool,
 }
 
 impl Frost {
+    /// 이번 틱에 시계를 멈춘다. 틱마다 부르는 동안 기계는 그 자리에 서 있다.
+    pub fn halt(&mut self) {
+        (self.lag, self.driven) = (self.lag + 1, true);
+    }
+
     pub(crate) fn clock(&self, tick: u32) -> u32 {
         tick.saturating_sub(self.lag + tick.saturating_sub(self.from).min(self.until - self.from))
     }
@@ -324,6 +331,9 @@ impl Level {
         if spots.into_iter().any(|at| self.blocks.iter().filter(fixed).any(|b| b.overlap(at, 0.5).is_some())) {
             return false;
         }
+        if self.sweeps(foot + Vec3::new(-PILLAR_HALF.x, 0.1, -PILLAR_HALF.z), foot + Vec3::new(PILLAR_HALF.x, 4.0, PILLAR_HALF.z)) {
+            return false;
+        }
         let floor = self.floor.as_ref();
         let movers = floor.iter().flat_map(|f| &f.movers).map(|m| match &m.arm {
             Some(a) => (m.block, a.pivot - Vec3::splat(a.long), a.pivot + Vec3::splat(a.long).with_y(0.0)),
@@ -340,20 +350,20 @@ impl Level {
 }
 
 impl World {
-    /// 원소 스킬이 듣는 곳. 나머지 층의 퍼즐은 스킬 없이 만든 것이라 새로 만들 때까지 듣지 않는다.
-    pub fn casts(&self) -> bool {
-        self.level.floor.as_ref().is_some_and(|f| matches!(f.place, Place::Garden | Place::Rooms))
+    /// `i`번 사람이 선 방에서 원소 스킬이 듣는지. 나머지 방의 퍼즐은 스킬 없이 만든 것이라 새로 만들 때까지 듣지 않는다.
+    pub fn casts(&self, i: usize) -> bool {
+        self.level.floor.as_ref().zip(self.players[i].as_ref()).is_some_and(|(f, p)| f.casts.contains(&f.room(p.pos)))
     }
 
-    /// 배운 원소. 고르는 차례다.
-    pub fn elements(&self) -> impl Iterator<Item = Element> {
-        ELEMENTS.into_iter().filter(|e| self.casts() && self.party.skills.contains(&e.skill()))
+    /// `i`번 사람이 지금 쓸 수 있는 원소. 고르는 차례다.
+    pub fn elements(&self, i: usize) -> impl Iterator<Item = Element> {
+        ELEMENTS.into_iter().filter(move |e| self.casts(i) && self.party.skills.contains(&e.skill()))
     }
 
     /// 지금 고른 원소. 아직 배우지 않은 것을 가리키면 배운 것 가운데 첫째다.
     pub fn element(&self, i: usize) -> Option<Element> {
         let chosen = self.heroes[i].element;
-        self.elements().find(|&e| e == chosen).or_else(|| self.elements().next())
+        self.elements(i).find(|&e| e == chosen).or_else(|| self.elements(i).next())
     }
 
     pub fn spell(&self, i: usize) -> Option<Spell> {
@@ -367,14 +377,14 @@ impl World {
 
     /// 원소를 고르고 스킬을 쓴다. `before`는 지난 틱에 누르고 있던 것이다.
     pub(crate) fn step_cast(&mut self, i: usize, input: Input, before: Input) {
-        if !self.casts() {
+        if !self.casts(i) {
             return;
         }
         let mut locked = None;
         if let Some(pick) = input.pick.filter(|_| input.pick != before.pick) {
-            if self.elements().any(|e| e == pick) { self.heroes[i].element = pick } else { locked = Some(pick.skill()) }
+            if self.elements(i).any(|e| e == pick) { self.heroes[i].element = pick } else { locked = Some(pick.skill()) }
         } else if input.next && !before.next {
-            let known: Vec<Element> = self.elements().collect();
+            let known: Vec<Element> = self.elements(i).collect();
             let now = known.iter().position(|&e| Some(e) == self.element(i));
             if let Some(now) = now {
                 self.heroes[i].element = known[(now + 1) % known.len()];
@@ -458,7 +468,7 @@ impl World {
                 JET_RANGE
             }
             Spell::Frost => {
-                let fresh = |f: &Frost| !f.holds(self.tick);
+                let fresh = |f: &Frost| !f.holds(self.tick) && !f.driven;
                 marks.extend(floor.movers.iter().enumerate().filter(|(_, m)| on(m.group) && fresh(&m.frost)).map(|(n, m)| (level.blocks[m.block].nearest(from), Mark::Mover(n))));
                 marks.extend(floor.blades.iter().enumerate().filter(|(_, b)| fresh(&b.frost) && b.lamp.is_none_or(|l| l.lit)).map(|(n, b)| (b.at(self.tick), Mark::Blade(n))));
                 marks.extend(floor.drops.iter().enumerate().filter(|(_, d)| fresh(&d.frost)).filter_map(|(n, d)| Some((d.at(self.tick)?.0, Mark::Drop(n)))));
@@ -509,7 +519,7 @@ impl World {
             let g = self.level.ground_below(over).filter(|_| self.level.open_way(p.pos, over))?;
             let at = over - Vec3::Y * g.dist;
             let still = matches!(g.look, Look::Floor | Look::Slope | Look::Prop | Look::Stage | Look::Goal);
-            (still && g.dist < 2.0 && g.normal.y > FLOOR_NORMAL_Y && !self.level.snagged(at, 0.3)).then_some(at)
+            (still && g.dist < 2.0 && g.normal.y > FLOOR_NORMAL_Y && !self.level.afloat(at + Vec3::Y * RADIUS) && !self.level.snagged(at, 0.3)).then_some(at)
         })
     }
 
@@ -720,7 +730,7 @@ impl World {
             let Some(g) = self.level.ground_below(over).filter(|g| g.dist < 12.0) else { return false };
             let at = over - Vec3::Y * g.dist;
             // 가시 이랑과 곧 사라질 것에는 묻지 않는다.
-            if self.level.snagged(at, 0.3) || g.look.fleeting() {
+            if self.level.snagged(at, 0.3) || g.look.fleeting() || self.level.afloat(at + Vec3::Y * RADIUS) {
                 return false;
             }
             (at, g.normal)
@@ -872,7 +882,7 @@ fn deck(v: &Raised, tick: u32) -> Block {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::castle::{Blade, Drop};
+    use crate::castle::{Blade, Drop, Place};
     use crate::level::EnemyKind;
     use crate::rooms::{bell, plate, slide};
 
@@ -948,6 +958,34 @@ mod tests {
         run(&mut w, 30, [Input::IDLE; 2]);
         cast(&mut w, 0);
         assert!(w.spell(0).is_none() && w.players[0].as_ref().unwrap().cast.is_none());
+    }
+
+    /// 층이 켠 방에서만 스킬이 듣고, 층의 장치가 시계를 쥔 기계는 얼리기의 표적이 되지 않는다.
+    #[test]
+    fn a_floor_chooses_its_casting_rooms_and_its_driven_machines() {
+        let mut l = Level::of(Place::Clock);
+        l.casting(1);
+        let [west, _] = l.floor_mut().span(1);
+        let mut w = World::new(l);
+        w.party.skills = ALL.into();
+        w.join(0);
+        assert!(!w.casts(0) && w.elements(0).next().is_none());
+        w.players[0].as_mut().unwrap().pos.x = west + 3.0;
+        assert!(w.casts(0) && w.elements(0).count() == ELEMENTS.len());
+
+        let mut w = world(&[], 1, [Element::Water; 2]);
+        put(&mut w, 0, Vec3::ZERO);
+        w.level.mover(Vec3::new(4.0, 1.0, 0.0), Vec3::new(9.0, 1.0, 0.0), Vec2::splat(2.0), 4.0, 0.0);
+        w.join(1);
+        w.players[1].as_mut().unwrap().seat(Vec3::new(0.0, RADIUS, 1.5), Vec3::X);
+        w.step([Input::IDLE; 2]);
+        assert!(matches!(w.mark(1, Spell::Frost), Some((_, Mark::Mover(_)))));
+        let at = w.level.blocks.last().unwrap().center;
+        for _ in 0..90 {
+            w.level.floor_mut().movers[0].frost.halt();
+            w.step([Input::IDLE; 2]);
+        }
+        assert!(w.level.blocks.iter().any(|b| b.look == Look::Mover && b.center.distance(at) < 1e-4) && w.mark(1, Spell::Frost).is_none());
     }
 
     #[test]

@@ -81,11 +81,15 @@ pub enum Effect {
     Whistle,
     /// 팻말을 친다. 칠수록 높아진다.
     Knock(usize),
+    /// 층의 장치가 내는 소리. `works::LANES`의 차례와 그 층의 `sounds`의 차례다.
+    Cue(usize, usize),
 }
 
 use Effect::*;
 use sim::rpg::Element::*;
 use sim::spell::Spell;
+
+use crate::works::LANES;
 
 const EFFECTS: [Effect; 78] = [
     Cast(Spell::Gust), Cast(Spell::Whirl), Cast(Spell::Pillar), Cast(Spell::Vine), Cast(Spell::Jet), Cast(Spell::Frost), Cast(Spell::Oil), Cast(Spell::Ember),
@@ -122,7 +126,7 @@ enum Shape {
     Noise,
 }
 
-struct Voice {
+pub struct Voice {
     shape: Shape,
     /// 겹쳐 울리는 소리의 주파수 비율과 크기.
     partials: &'static [(f32, f32)],
@@ -147,48 +151,56 @@ const ONE: &[(f32, f32)] = &[(1.0, 1.0)];
 /// 다른 악기의 바탕.
 const SINE: Voice = Voice { shape: Shape::Sine, partials: ONE, attack: 0.004, decay: 0.3, sustain: 0.5, release: 0.05, vibrato: 0.0, tone: 9000.0, closing: false, formants: &[], pan: 0.0, spread: 0.0 };
 /// 나무 피리. 숨소리 없이 어둡게.
-const FLUTE: Voice = Voice { partials: &[(1.0, 0.85), (2.0, 0.16), (3.0, 0.07)], attack: 0.05, sustain: 0.8, release: 0.16, vibrato: 0.005, tone: 4000.0, pan: 0.05, ..SINE };
-const VIOLIN: Voice = Voice { shape: Shape::Saw, partials: &[(1.0, 0.75), (1.004, 0.2), (0.9965, 0.2)], attack: 0.045, decay: 0.4, sustain: 0.8, release: 0.16, vibrato: 0.005, tone: 2600.0, pan: 0.12, spread: 0.25, ..SINE };
-const CELLO: Voice = Voice { shape: Shape::Saw, partials: &[(1.0, 0.75), (1.003, 0.2), (0.9975, 0.2)], attack: 0.08, decay: 0.5, sustain: 0.85, release: 0.25, vibrato: 0.004, tone: 1300.0, pan: -0.15, spread: 0.2, ..SINE };
+pub const FLUTE: Voice = Voice { partials: &[(1.0, 0.85), (2.0, 0.16), (3.0, 0.07)], attack: 0.05, sustain: 0.8, release: 0.16, vibrato: 0.005, tone: 4000.0, pan: 0.05, ..SINE };
+pub const VIOLIN: Voice = Voice { shape: Shape::Saw, partials: &[(1.0, 0.75), (1.004, 0.2), (0.9965, 0.2)], attack: 0.045, decay: 0.4, sustain: 0.8, release: 0.16, vibrato: 0.005, tone: 2600.0, pan: 0.12, spread: 0.25, ..SINE };
+pub const CELLO: Voice = Voice { shape: Shape::Saw, partials: &[(1.0, 0.75), (1.003, 0.2), (0.9975, 0.2)], attack: 0.08, decay: 0.5, sustain: 0.85, release: 0.25, vibrato: 0.004, tone: 1300.0, pan: -0.15, spread: 0.2, ..SINE };
 /// 여럿이 켜는 낮은 현.
-const STRINGS: Voice = Voice { shape: Shape::Saw, partials: &[(0.994, 0.3), (1.005, 0.3), (0.5, 0.25), (1.002, 0.3)], attack: 0.14, decay: 0.6, sustain: 0.8, release: 0.4, vibrato: 0.002, tone: 1100.0, spread: 0.7, ..SINE };
+pub const STRINGS: Voice = Voice { shape: Shape::Saw, partials: &[(0.994, 0.3), (1.005, 0.3), (0.5, 0.25), (1.002, 0.3)], attack: 0.14, decay: 0.6, sustain: 0.8, release: 0.4, vibrato: 0.002, tone: 1100.0, spread: 0.7, ..SINE };
 /// "아" 하고 부르는 합창. 겹친 소리의 크기가 같으면 서로 지워 음이 울컥거리므로 하나를 앞세운다.
-const CHOIR: Voice = Voice { shape: Shape::Saw, partials: &[(1.0, 0.9), (1.006, 0.3), (0.993, 0.3)], attack: 0.16, decay: 0.8, sustain: 0.9, release: 0.45, vibrato: 0.006, tone: 5000.0, formants: &[(620.0, 1.0), (1050.0, 0.55), (2600.0, 0.16)], spread: 0.8, ..SINE };
-const BRASS: Voice = Voice { shape: Shape::Saw, partials: &[(1.0, 0.8), (1.004, 0.2)], attack: 0.04, decay: 0.5, sustain: 0.7, release: 0.16, vibrato: 0.002, tone: 1900.0, closing: true, pan: -0.1, ..SINE };
-const ORGAN: Voice = Voice { partials: &[(0.5, 0.3), (1.0, 0.5), (2.0, 0.28), (3.0, 0.14), (4.0, 0.1), (6.0, 0.05)], attack: 0.03, decay: 1.0, sustain: 0.95, release: 0.18, tone: 5000.0, spread: 0.4, ..SINE };
-const HARPSICHORD: Voice = Voice { shape: Shape::Pulse(0.12), attack: 0.002, decay: 0.32, sustain: 0.0, release: 0.12, tone: 5200.0, closing: true, pan: -0.35, ..SINE };
-const HARP: Voice = Voice { shape: Shape::Triangle, partials: &[(1.0, 0.8), (2.0, 0.2)], attack: 0.003, decay: 0.45, sustain: 0.0, release: 0.4, tone: 3200.0, pan: 0.35, ..SINE };
-const BELL: Voice = Voice { partials: &[(0.5, 0.45), (1.0, 0.5), (2.76, 0.18), (5.4, 0.05)], attack: 0.002, decay: 0.6, sustain: 0.0, release: 0.8, tone: 9000.0, pan: 0.3, ..SINE };
+pub const CHOIR: Voice = Voice { shape: Shape::Saw, partials: &[(1.0, 0.9), (1.006, 0.3), (0.993, 0.3)], attack: 0.16, decay: 0.8, sustain: 0.9, release: 0.45, vibrato: 0.006, tone: 5000.0, formants: &[(620.0, 1.0), (1050.0, 0.55), (2600.0, 0.16)], spread: 0.8, ..SINE };
+pub const BRASS: Voice = Voice { shape: Shape::Saw, partials: &[(1.0, 0.8), (1.004, 0.2)], attack: 0.04, decay: 0.5, sustain: 0.7, release: 0.16, vibrato: 0.002, tone: 1900.0, closing: true, pan: -0.1, ..SINE };
+pub const ORGAN: Voice = Voice { partials: &[(0.5, 0.3), (1.0, 0.5), (2.0, 0.28), (3.0, 0.14), (4.0, 0.1), (6.0, 0.05)], attack: 0.03, decay: 1.0, sustain: 0.95, release: 0.18, tone: 5000.0, spread: 0.4, ..SINE };
+pub const HARPSICHORD: Voice = Voice { shape: Shape::Pulse(0.12), attack: 0.002, decay: 0.32, sustain: 0.0, release: 0.12, tone: 5200.0, closing: true, pan: -0.35, ..SINE };
+pub const HARP: Voice = Voice { shape: Shape::Triangle, partials: &[(1.0, 0.8), (2.0, 0.2)], attack: 0.003, decay: 0.45, sustain: 0.0, release: 0.4, tone: 3200.0, pan: 0.35, ..SINE };
+pub const BELL: Voice = Voice { partials: &[(0.5, 0.45), (1.0, 0.5), (2.76, 0.18), (5.4, 0.05)], attack: 0.002, decay: 0.6, sustain: 0.0, release: 0.8, tone: 9000.0, pan: 0.3, ..SINE };
 /// 종탑의 큰 종. 단3도 배음이 음산하다.
-const TOLL: Voice = Voice { partials: &[(0.5, 0.5), (1.0, 0.5), (1.19, 0.4), (1.5, 0.22), (2.0, 0.3), (2.66, 0.14), (4.1, 0.07)], attack: 0.003, decay: 1.3, sustain: 0.0, release: 1.8, tone: 5000.0, pan: -0.2, spread: 0.3, ..SINE };
-const BASS: Voice = Voice { shape: Shape::Saw, partials: &[(1.0, 0.7), (1.004, 0.5)], attack: 0.012, sustain: 0.6, release: 0.09, tone: 900.0, ..SINE };
+pub const TOLL: Voice = Voice { partials: &[(0.5, 0.5), (1.0, 0.5), (1.19, 0.4), (1.5, 0.22), (2.0, 0.3), (2.66, 0.14), (4.1, 0.07)], attack: 0.003, decay: 1.3, sustain: 0.0, release: 1.8, tone: 5000.0, pan: -0.2, spread: 0.3, ..SINE };
+pub const BASS: Voice = Voice { shape: Shape::Saw, partials: &[(1.0, 0.7), (1.004, 0.5)], attack: 0.012, sustain: 0.6, release: 0.09, tone: 900.0, ..SINE };
 /// 두드리는 소리와 효과음의 바탕.
-const DRUM: Voice = Voice { attack: 0.002, decay: 0.09, sustain: 0.0, ..SINE };
-const TAIKO: Voice = Voice { partials: &[(1.0, 0.6), (1.6, 0.4), (2.3, 0.3), (3.6, 0.2)], attack: 0.002, decay: 0.28, sustain: 0.0, release: 0.4, ..SINE };
-const WOOD: Voice = Voice { partials: &[(1.0, 0.7), (2.6, 0.3)], decay: 0.025, pan: 0.3, ..DRUM };
+pub const DRUM: Voice = Voice { attack: 0.002, decay: 0.09, sustain: 0.0, ..SINE };
+pub const TAIKO: Voice = Voice { partials: &[(1.0, 0.6), (1.6, 0.4), (2.3, 0.3), (3.6, 0.2)], attack: 0.002, decay: 0.28, sustain: 0.0, release: 0.4, ..SINE };
+pub const WOOD: Voice = Voice { partials: &[(1.0, 0.7), (2.6, 0.3)], decay: 0.025, pan: 0.3, ..DRUM };
 /// 모루와 쇠붙이.
-const IRON: Voice = Voice { partials: &[(1.0, 0.5), (1.47, 0.4), (2.09, 0.35), (2.56, 0.25), (3.39, 0.2)], attack: 0.001, decay: 0.14, sustain: 0.0, release: 0.3, tone: 7000.0, pan: 0.3, spread: 0.3, ..SINE };
-const HISS: Voice = Voice { shape: Shape::Noise, attack: 0.002, decay: 0.06, sustain: 0.0, release: 0.04, tone: 7000.0, pan: 0.15, ..SINE };
-const WIND: Voice = Voice { shape: Shape::Noise, attack: 0.06, decay: 0.4, release: 0.18, tone: 3500.0, ..SINE };
+pub const IRON: Voice = Voice { partials: &[(1.0, 0.5), (1.47, 0.4), (2.09, 0.35), (2.56, 0.25), (3.39, 0.2)], attack: 0.001, decay: 0.14, sustain: 0.0, release: 0.3, tone: 7000.0, pan: 0.3, spread: 0.3, ..SINE };
+pub const HISS: Voice = Voice { shape: Shape::Noise, attack: 0.002, decay: 0.06, sustain: 0.0, release: 0.04, tone: 7000.0, pan: 0.15, ..SINE };
+pub const WIND: Voice = Voice { shape: Shape::Noise, attack: 0.06, decay: 0.4, release: 0.18, tone: 3500.0, ..SINE };
 /// 틈새로 우는 바람과 숨.
-const MOAN: Voice = Voice { shape: Shape::Noise, partials: &[(1.0, 0.6), (0.7, 0.6)], attack: 0.12, decay: 0.8, sustain: 0.7, release: 0.35, tone: 5000.0, formants: &[(420.0, 1.0), (880.0, 0.6)], spread: 0.6, ..SINE };
-const BLOOP: Voice = Voice { partials: &[(1.0, 0.85), (2.0, 0.15)], release: 0.04, tone: 5000.0, ..SINE };
+pub const MOAN: Voice = Voice { shape: Shape::Noise, partials: &[(1.0, 0.6), (0.7, 0.6)], attack: 0.12, decay: 0.8, sustain: 0.7, release: 0.35, tone: 5000.0, formants: &[(420.0, 1.0), (880.0, 0.6)], spread: 0.6, ..SINE };
+pub const BLOOP: Voice = Voice { partials: &[(1.0, 0.85), (2.0, 0.15)], release: 0.04, tone: 5000.0, ..SINE };
 /// 말소리. 음절이 0.1초마다 이어지므로 짧게 끊는다.
 const SPEAK: Voice = Voice { attack: 0.012, release: 0.05, ..CELLO };
 const HUSH: Voice = Voice { attack: 0.012, release: 0.05, ..MOAN };
 const PRINCESS: Voice = Voice { attack: 0.012, release: 0.05, ..CHOIR };
 /// 짐승과 괴물의 목.
-const GROWL: Voice = Voice { shape: Shape::Saw, partials: &[(1.0, 0.6), (1.06, 0.4), (0.5, 0.5)], attack: 0.01, sustain: 0.6, release: 0.08, vibrato: 0.03, tone: 1400.0, formants: &[(340.0, 1.0), (900.0, 0.5)], spread: 0.2, ..SINE };
+pub const GROWL: Voice = Voice { shape: Shape::Saw, partials: &[(1.0, 0.6), (1.06, 0.4), (0.5, 0.5)], attack: 0.01, sustain: 0.6, release: 0.08, vibrato: 0.03, tone: 1400.0, formants: &[(340.0, 1.0), (900.0, 0.5)], spread: 0.2, ..SINE };
 
 /// 한 음. 시각과 길이는 초, 높이는 `from`에서 `to`까지 미끄러진다(Hz).
 #[derive(Clone, Copy)]
-struct Note {
+pub struct Note {
     voice: &'static Voice,
     at: f32,
     len: f32,
     from: f32,
     to: f32,
     gain: f32,
+}
+
+impl Note {
+    /// 층마다의 `sounds`에 적는 음표: 악기, 시각과 길이(초), 처음과 끝의 높이(Hz), 크기.
+    #[allow(dead_code, reason = "층마다의 장치가 쓴다")]
+    pub const fn new(voice: &'static Voice, at: f32, len: f32, from: f32, to: f32, gain: f32) -> Self {
+        Self { voice, at, len, from, to, gain }
+    }
 }
 
 /// 끝을 넘은 소리는 앞으로 돌아 이어지므로 되풀이할 때 끊기지 않는다.
@@ -1037,6 +1049,10 @@ fn recipe(effect: Effect) -> (f32, Vec<Note>) {
             let pitch = 294.0 * [1.0, 1.125, 1.2, 1.333, 1.5, 1.6, 1.875, 2.0, 2.25][step];
             (0.42, vec![n(&WOOD, 0.0, 0.05, 420.0, 260.0, 1.0), n(&TAIKO, 0.0, 0.05, 120.0, 70.0, 0.7), n(&TOLL, 0.0, 0.25, pitch, pitch, 0.6)])
         }
+        Cue(lane, n) => {
+            let (peak, notes) = LANES[lane].sounds[n];
+            (peak, notes.to_vec())
+        }
     }
 }
 
@@ -1044,7 +1060,7 @@ fn recipe(effect: Effect) -> (f32, Vec<Note>) {
 fn room(effect: Effect) -> (f32, f32) {
     match effect {
         BossAppear | Fanfare | Faint | Portal | Key | Save | LevelUp | Element(_) | Creak | Gate | Transform | Heal | Thunder => (0.5, 0.9),
-        Weak | Blast | Lull | Switch | Hook | Knock(_) | Cast(_) => (0.35, 0.5),
+        Weak | Blast | Lull | Switch | Hook | Knock(_) | Cast(_) | Cue(..) => (0.35, 0.5),
         Talk(_) | Rumble | Spray => (0.0, 0.0),
         _ => (0.22, 0.25),
     }
@@ -1052,6 +1068,12 @@ fn room(effect: Effect) -> (f32, f32) {
 
 /// 가장 긴 효과음(초). 넘치는 울림은 줄이며 끝낸다.
 const LONGEST: f32 = 2.9;
+
+/// 층마다의 것까지 모든 효과음.
+fn effects() -> Vec<Effect> {
+    let cues = LANES.iter().enumerate().flat_map(|(lane, w)| (0..w.sounds.len()).filter(|&n| !w.sounds[n].1.is_empty()).map(move |n| Cue(lane, n)));
+    EFFECTS.into_iter().chain(cues).collect()
+}
 
 fn render(effect: Effect) -> Vec<[f32; 2]> {
     let ((peak, notes), (amount, tail)) = (recipe(effect), room(effect));
@@ -1079,7 +1101,9 @@ struct Shared {
     /// 음악과 효과음의 크기. `f32`의 비트로 담는다.
     volumes: [AtomicU32; 2],
     songs: [OnceLock<Vec<[i16; 2]>>; SONGS.len()],
-    effects: OnceLock<[Vec<[f32; 2]>; EFFECTS.len()]>,
+    /// 효과음의 차례. `effects`와 `Mixer::ready`가 같은 차례다.
+    list: Vec<Effect>,
+    effects: OnceLock<Vec<Vec<[f32; 2]>>>,
 }
 
 impl Shared {
@@ -1088,6 +1112,7 @@ impl Shared {
             track: AtomicUsize::new(SONGS.len()),
             volumes: from_fn(|_| AtomicU32::new(1.0f32.to_bits())),
             songs: from_fn(|_| OnceLock::new()),
+            list: effects(),
             effects: OnceLock::new(),
         }
     }
@@ -1111,7 +1136,7 @@ struct Mixer {
     voices: [Option<(usize, usize)>; VOICES],
     clock: u64,
     /// 효과음마다 다시 울릴 수 있는 때.
-    ready: [u64; EFFECTS.len()],
+    ready: Vec<u64>,
     volumes: [f32; 2],
     /// 넘치지 않게 줄인 크기.
     gain: f32,
@@ -1120,12 +1145,12 @@ struct Mixer {
 impl Mixer {
     fn new(shared: Arc<Shared>, queue: Receiver<Effect>) -> Self {
         Self {
+            ready: vec![0; shared.list.len()],
             shared,
             queue,
             decks: [(0, 0.0); SONGS.len()],
             voices: [None; VOICES],
             clock: 0,
-            ready: [0; EFFECTS.len()],
             volumes: [0.0; 2],
             gain: 1.0,
         }
@@ -1178,7 +1203,7 @@ impl Mixer {
     }
 
     fn start(&mut self, effect: Effect) {
-        let Some(i) = EFFECTS.iter().position(|&e| e == effect) else { return };
+        let Some(i) = self.shared.list.iter().position(|&e| e == effect) else { return };
         if self.clock < self.ready[i] {
             return;
         }
@@ -1231,7 +1256,7 @@ impl Sound {
         let thread = thread.ok()?;
         // 효과음은 따로 만들어 첫 곡이 기다리지 않게 한다.
         let effects = Arc::downgrade(&shared);
-        thread::spawn(move || effects.upgrade().map(|shared| shared.effects.get_or_init(|| EFFECTS.map(render)).len()));
+        thread::spawn(move || effects.upgrade().map(|shared| shared.effects.get_or_init(|| shared.list.iter().map(|&e| render(e)).collect()).len()));
         // 게임이 끝나면 곡을 만들던 스레드도 하던 곡까지만 하고 멈춘다.
         let work = Arc::downgrade(&shared);
         thread::spawn(move || while work.upgrade().is_some_and(|shared| shared.prepare()) {});
@@ -1610,7 +1635,7 @@ mod tests {
 
     #[test]
     fn effects_are_short_and_audible() {
-        for effect in EFFECTS {
+        for effect in effects() {
             let audio = render(effect);
             let peak = audio.iter().flatten().fold(0.0f32, |top, x| top.max(x.abs()));
             assert!(audio.iter().flatten().all(|x| x.is_finite()) && (0.2..=0.7).contains(&peak), "{effect:?}: {peak}");
@@ -1624,7 +1649,7 @@ mod tests {
 
     fn mixer() -> (SyncSender<Effect>, Mixer) {
         let shared = Shared::new();
-        shared.effects.get_or_init(|| EFFECTS.map(render));
+        shared.effects.get_or_init(|| shared.list.iter().map(|&e| render(e)).collect());
         for track in [Track::Title, Track::Boss] {
             shared.songs[track as usize].get_or_init(|| vec![[i16::MAX; 2]; 1000]);
         }

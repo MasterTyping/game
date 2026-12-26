@@ -5,6 +5,7 @@
 pub mod ballroom;
 pub mod floor;
 pub mod whale;
+pub mod works;
 use std::f32::consts::{PI, TAU};
 
 use glam::{Quat, Vec3};

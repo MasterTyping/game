@@ -551,7 +551,7 @@ impl Level {
 
     /// 주변까지 움직이지 않는 바닥이라 되돌려 놓아도 안전한 자리.
     pub fn firm(&self, p: Vec3) -> bool {
-        !self.snagged(p, 1.0) && [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z].iter().all(|&side| {
+        !self.snagged(p, 1.0) && !self.afloat(p + Vec3::Y * RADIUS) && [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z].iter().all(|&side| {
             let from = p + side * 0.8 + Vec3::Y * 0.5;
             // 공의 모서리에 걸친 발은 그물보다 높아도 그 밑은 그물일 수 있다.
             self.ground_below(from)

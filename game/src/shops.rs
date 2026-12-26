@@ -1,22 +1,79 @@
 //! 층마다 다른 가게의 그림. 정원의 가게는 바람 장수 달래가 지키는, 마른 우물을 두른 여덟모 방이다.
 
 use glam::{Quat, Vec3};
-use sim::castle::Floor;
+use sim::World;
+use sim::castle::{Floor, Place};
+use sim::chat::Folk;
+use sim::story::Speaker;
 use sim::shop::{BLOW, DRIFT_WAY, GALES, Gale, WELL, WELL_WIDE};
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
+pub mod works;
+
 use crate::dressing::gothic;
 use crate::fx;
-use crate::models::{Rig, hex, random};
-use crate::render::{GLOW, Instance, PLAIN, STONE, WOOD};
+use crate::models::{Rig, hex, instance, random};
+use crate::render::{BRICK, GLOW, Instance, PLAIN, STONE, WOOD};
 use crate::shapes::Shape::*;
 
+/// 물건을 얹은 상의 상보와 값표에 곱하는 빛깔, 값표의 크기, 지갑 깃발의 자리와 도는 각과 크기.
+pub struct Counter {
+    pub cloth: Vec3,
+    pub tag: Vec3,
+    pub tall: f32,
+    pub purse: (Vec3, f32, f32),
+}
+
+pub fn counter(keep: Place) -> Counter {
+    match keep {
+        // 달래의 가게는 상과 값표가 방을 둘러 놓여 눈에 가까우므로, 낡고 작은 것을 쓴다. 지갑은 북서쪽 벽에 건다.
+        Place::Garden => Counter { cloth: Vec3::new(0.12, 0.17, 0.16), tag: Vec3::new(0.20, 0.155, 0.10), tall: 0.8, purse: (Vec3::new(5.75, 4.3, -4.25), FRAC_PI_4, 0.8) },
+        _ => Counter { cloth: Vec3::ONE, tag: Vec3::ONE, tall: 1.4, purse: (Vec3::new(12.15, 4.9, -6.2), 0.0, 1.2) },
+    }
+}
+
+/// 움직이지 않는 것을 놓는다.
+pub fn decor(out: &mut Vec<Instance>, keep: Place) {
+    match keep {
+        Place::Garden => well(out),
+        _ => cellar(out),
+    }
+}
+
+/// 바닥을 `decor`가 따로 그리는 가게인지. 달래의 가게는 우물이 뚫려 있다.
+pub fn floored(keep: Place) -> bool {
+    keep == Place::Garden
+}
+
+/// 가게를 보는 두더지. 몸은 같고 옷과 짐이 다르다.
+pub fn keeper(out: &mut Vec<Instance>, world: &World, floor: &Floor, folk: &Folk, time: f32) {
+    let mori = folk.who == Speaker::Keeper;
+    // 늙은 숨을 쉬느라 천천히 부푼다. 발은 바닥에 붙어 있다.
+    // 이야기하는 동안은 두 사람 쪽으로 돌아선다.
+    let near: Vec<Vec3> = world.players.iter().flatten().map(|p| p.pos - folk.pos).collect();
+    let yaw = if world.talk.is_some() && !near.is_empty() { near.iter().sum::<Vec3>() } else if mori { Vec3::new(0.35, 0.0, 1.0) } else { DALLAE_FRONT };
+    let (turn, tall) = (Quat::from_rotation_y((-yaw.x).atan2(-yaw.z)), 1.3 * (1.0 + (time * 1.3).sin() * 0.006));
+    let at = folk.pos + Vec3::Y * 1.22 * tall;
+    // 달래의 털과 누더기는 어두워, 구석에서도 먼저 눈에 띄게 밝힌다.
+    let (body, light) = if mori { (Mole, 1.0) } else { (Dallae, 1.7) };
+    out.push(instance(body, at, turn, Vec3::splat(tall), Vec3::splat(light).extend(1.0), PLAIN));
+    // 안경이나 두건 속에서 타는 눈
+    for side in [-0.165, 0.165] {
+        out.push(instance(Ball, at + turn * Vec3::new(side, 0.553, -0.625) * tall, Quat::IDENTITY, Vec3::splat(0.05), hex(if mori { 0xffa040 } else { 0xa8e070 }).extend(1.0), GLOW));
+    }
+    if !mori {
+        pinwheel(out, floor, at + turn * Vec3::new(1.07, 0.94, -0.76) * tall, turn, tall, time);
+        return;
+    }
+    // 지팡이에 건 등불. 자리는 `bosses.py`의 등과 같다.
+    let lamp = at + turn * Vec3::new(1.07, 0.58, -0.54) * tall;
+    let waver = 1.0 + 0.10 * (time * 7.3).sin() * (time * 3.1).sin();
+    out.push(instance(Ball, lamp, Quat::IDENTITY, Vec3::new(0.10, 0.19, 0.10) * waver, hex(0xffa040).extend(1.0), GLOW));
+    fx::sprite(out, lamp, 1.7 * waver, (hex(0xff8a30), 0.55), (0, 0.0, 0.0));
+}
+
 /// 달래는 우물을 내려다보며 비스듬히 선다.
-pub const DALLAE_FRONT: Vec3 = Vec3::new(-0.75, 0.0, 0.85);
-/// 상보와 깃발, 값표의 바랜 빛깔과 값표의 크기.
-pub const WORN: (Vec3, Vec3, f32) = (Vec3::new(0.12, 0.17, 0.16), Vec3::new(0.20, 0.155, 0.10), 0.8);
-/// 지갑 깃발의 자리와 도는 각과 크기. 북서쪽 벽에 건다.
-pub const PURSE: (Vec3, f32, f32) = (Vec3::new(5.75, 4.3, -4.25), FRAC_PI_4, 0.8);
+const DALLAE_FRONT: Vec3 = Vec3::new(-0.75, 0.0, 0.85);
 
 /// `n`번째 벽의 앞에 놓는 자리. 0이 북쪽이고 서쪽으로 돈다. `side`는 벽을 따라 오른쪽, `out`은 벽에서 떨어진 거리다.
 fn wall(n: u32, side: f32, y: f32, out: f32) -> (Vec3, Quat) {
@@ -33,8 +90,8 @@ fn jar(rig: &mut Rig, at: Vec3, turn: Quat, size: f32, seed: u32) {
 }
 
 /// 달래의 가게. 움직이지 않는 것을 놓는다.
-pub fn well(out: &mut Vec<Instance>) {
-    let lamp = hex(gothic::style(sim::castle::Place::Shop).lamp);
+fn well(out: &mut Vec<Instance>) {
+    let lamp = hex(gothic::style(Place::Shop).lamp);
     let mut rig = Rig { material: PLAIN, ..Rig::new(out, Vec3::ZERO, Quat::IDENTITY) };
     // 우물을 겹겹이 두른 판석
     for n in 0..4 {
@@ -120,7 +177,7 @@ pub fn well(out: &mut Vec<Instance>) {
     }
     for (n, side, y) in [(0, -2.2, 3.2), (0, 2.2, 3.2)] {
         let (at, turn) = wall(n, side, y, 0.0);
-        gothic::lamp(rig.out, at, turn, 0.0, gothic::style(sim::castle::Place::Shop).lamp);
+        gothic::lamp(rig.out, at, turn, 0.0, gothic::style(Place::Shop).lamp);
     }
     // 달래의 얼굴을 비추는 등
     rig.turned(ChainLamp, WELL + Vec3::new(3.1, 5.3, -1.7), Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
@@ -133,6 +190,53 @@ pub fn well(out: &mut Vec<Instance>) {
     }
 }
 
+/// 모리의 상점. 홀 밑의 둥근 천장 지하실에 책장과 짐과 화로를 벽으로 붙여 놓는다.
+fn cellar(out: &mut Vec<Instance>) {
+    let lamp = hex(gothic::style(Place::Shop).lamp);
+    let (east, west) = (Quat::from_rotation_y(FRAC_PI_2), Quat::from_rotation_y(-FRAC_PI_2));
+    let mut rig = Rig { material: BRICK, ..Rig::new(out, Vec3::ZERO, Quat::IDENTITY) };
+    // 물건 뒤의 막힌 홍예와, 천장의 갈비뼈를 받치는 받침돌
+    rig.turned(HallArcade, Vec3::new(12.0, 0.0, -7.0), Quat::IDENTITY, Vec3::new(1.15, 1.0, 1.0), Vec3::ONE);
+    for x in [7.0, 13.0] {
+        rig.turned(HallCorbel, Vec3::new(x, 6.0, -7.0), Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
+    }
+    rig.material = PLAIN;
+    for (shape, at, turn, size) in [
+        (Bookcase, Vec3::new(6.0, 0.0, -7.0), Quat::IDENTITY, 1.0),
+        (Bookcase, Vec3::new(0.0, 0.0, 0.6), east, 1.0),
+        (Barrels, Vec3::new(18.7, 0.0, -1.6), west, 1.0),
+        (CrateStack, Vec3::new(19.95, 0.0, 1.2), west, 1.0),
+        (Sacks, Vec3::new(18.6, 0.0, 2.9), west, 1.0),
+        (Shelf, Vec3::new(18.4, 5.07, -6.6), Quat::IDENTITY, 1.0),
+    ] {
+        rig.turned(shape, at, turn, Vec3::splat(size), Vec3::ONE);
+    }
+    rig.turned(Suitcase, Vec3::new(6.2, 0.0, -4.6), Quat::from_rotation_y(0.5), Vec3::splat(1.4), hex(0x8a8078));
+    // 깔개의 붉은 무늬를 식힌다.
+    rig.turned(Rug, Vec3::new(11.0, 0.02, 1.0), Quat::IDENTITY, Vec3::new(5.1, 1.0, 3.2), hex(0x7f8aa6));
+    // 지갑 깃발을 드리운 쇠막대
+    for x in [10.6, 13.7] {
+        rig.turned(Cylinder, Vec3::new(x, 6.9, -6.2), Quat::IDENTITY, Vec3::new(0.05, 4.2, 0.05), hex(0x14161a));
+    }
+    for x in [2.98, 10.0, 17.02] {
+        let hook = Vec3::new(x, 9.5, -0.73);
+        rig.turned(Chandelier, hook, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
+        gothic::flames(rig.out, Flames, hook, Quat::IDENTITY, Vec3::ONE, lamp);
+    }
+    for at in [Vec3::new(7.4, 0.0, -6.2), Vec3::new(16.9, 0.0, -6.2)] {
+        rig.turned(Candles, at, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
+        fx::sprite(rig.out, at + Vec3::Y * 0.5, 0.8, (lamp, 0.7), (0, 0.0, 0.0));
+    }
+    let fire = Vec3::new(18.3, 0.0, -5.7);
+    rig.turned(Brazier, fire, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
+    fx::sprite(rig.out, fire + Vec3::Y * 1.3, 1.5, (lamp, 0.7), (0, 0.0, 0.0));
+    for at in [Vec3::new(4.5, 0.0, -6.2), Vec3::new(0.8, 0.0, -2.6)] {
+        gothic::candelabrum(rig.out, at, Quat::IDENTITY, lamp);
+    }
+    gothic::lamp(rig.out, Vec3::new(0.0, 3.6, 2.6), east, 0.0, gothic::style(Place::Shop).lamp);
+    gothic::lamp(rig.out, Vec3::new(20.0, 3.6, -3.6), west, 0.0, gothic::style(Place::Shop).lamp);
+}
+
 /// 부는 바람과, 얼마나 세게 부는지(0~1). 일고 잦아드는 동안 부드럽게 바뀐다.
 fn blowing(floor: &Floor) -> (Option<Gale>, f32) {
     let Some(trick) = floor.trick else { return (None, 0.0) };
@@ -140,7 +244,7 @@ fn blowing(floor: &Floor) -> (Option<Gale>, f32) {
 }
 
 /// 달래의 지팡이에 꽂은 바람개비. 지금 부는 바람을 따라 돈다.
-pub fn pinwheel(out: &mut Vec<Instance>, floor: &Floor, at: Vec3, turn: Quat, tall: f32, time: f32) {
+fn pinwheel(out: &mut Vec<Instance>, floor: &Floor, at: Vec3, turn: Quat, tall: f32, time: f32) {
     let speed = match blowing(floor).0 {
         None => 0.7,
         Some(Gale::Hush) => 0.0,
@@ -151,8 +255,15 @@ pub fn pinwheel(out: &mut Vec<Instance>, floor: &Floor, at: Vec3, turn: Quat, ta
     rig.turned(Pinwheel, Vec3::ZERO, Quat::from_rotation_y(PI) * Quat::from_rotation_z(time * speed), Vec3::splat(0.34 * tall), hex(0x8e8068) * 0.8);
 }
 
-/// 단지와, 방 안을 떠도는 꽃잎과 먼지. 부는 바람마다 다르게 난다.
+/// 가게마다 매 프레임 움직이는 것.
 pub fn scene(out: &mut Vec<Instance>, floor: &Floor, time: f32) {
+    if floor.keep == Place::Garden {
+        gales(out, floor, time);
+    }
+}
+
+/// 단지와, 방 안을 떠도는 꽃잎과 먼지. 부는 바람마다 다르게 난다.
+fn gales(out: &mut Vec<Instance>, floor: &Floor, time: f32) {
     let (gale, power) = blowing(floor);
     let glow = hex(0xbff4ff);
     for (n, (own, at)) in GALES.into_iter().enumerate() {

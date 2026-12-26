@@ -1,6 +1,8 @@
 //! 층을 고르는 "성의 안뜰". 성의 앞면을 마당, 두 탑의 테라스, 3층, 꼭대기의 차례로 타고 오른다.
 //! 자리와 이름은 `docs/LEVEL_DESIGN.md` 4장의 것이다.
 
+pub mod works;
+
 use glam::{Vec2, Vec3};
 
 use crate::camera::{FOLLOW, Shot, View, Way};

@@ -20,6 +20,7 @@ use crate::rooms::dress;
 use crate::shapes::Shape::*;
 
 pub mod spire;
+pub mod works;
 
 pub const THEME: Theme = Theme {
     floor: (STONE, 0xa09ca0),

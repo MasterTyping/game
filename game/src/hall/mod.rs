@@ -9,6 +9,7 @@ mod garden;
 mod heart;
 mod hub;
 mod ramparts;
+mod shops;
 mod throne;
 
 use glam::{Quat, Vec2, Vec3, Vec4};
@@ -198,8 +199,7 @@ pub fn candle(place: Place) -> u32 {
 fn halls(floor: &Floor) -> &'static [Hall] {
     match floor.place {
         Place::Hub => &hub::HUB,
-        Place::Shop if floor.keep == Place::Garden => &hub::WELL,
-        Place::Shop => &hub::SHOP,
+        Place::Shop => shops::of(floor.keep),
         Place::Garden => &garden::HALLS,
         Place::Rooms => &garden::ROOMS,
         Place::Clock => &clock::HALLS,

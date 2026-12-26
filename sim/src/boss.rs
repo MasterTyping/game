@@ -1018,6 +1018,7 @@ impl World {
             self.notify(Event::Fanfare, at);
             self.party.purse += REWARD.1;
             self.gain(REWARD.0);
+            self.party.debt = 0;
             self.clear(place, at);
             if let Some(weapon) = place.prize().filter(|w| !self.party.weapons.contains(w)) {
                 // 새 원소는 얻자마자 입는다.

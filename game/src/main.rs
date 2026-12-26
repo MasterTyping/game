@@ -15,6 +15,7 @@ mod garden;
 mod golem;
 mod hall;
 mod heart;
+mod hub;
 mod hud;
 mod lang;
 mod models;
@@ -38,6 +39,7 @@ mod thief;
 mod throne;
 mod title;
 mod ui;
+mod works;
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -1236,6 +1238,7 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
         Event::Fizzle => Effect::Fizzle,
         Event::Blast => Effect::Blast,
         Event::Uncork => Effect::Cast(sim::spell::Spell::Whirl),
+        Event::Cue(n) => Effect::Cue(works::lane(world.place()), n as usize),
     }));
     // 멀리서 구르는 공은 들리지 않는다.
     let near = |at: Vec3| world.players.iter().flatten().any(|p| p.pos.distance(at) < 25.0);

@@ -15,6 +15,7 @@ use crate::{Input, World, clock, crystal, garden, heart};
 
 pub mod spire;
 mod words;
+pub mod works;
 
 pub(crate) use words::{BOSS, ENDING, ENTER, WON};
 

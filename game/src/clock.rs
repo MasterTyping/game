@@ -2,6 +2,7 @@
 
 pub mod face;
 pub mod sway;
+pub mod works;
 
 use glam::{Quat, Vec3};
 use sim::DT;

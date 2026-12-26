@@ -386,6 +386,7 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: Option<(u32, u32)>,
                     floor(out, at - Vec3::Y * 0.5, 2.6, (hex(0x5cf07c), (p * PI).sin() * 0.8), (3, 0.0));
                 }
             }
+            Event::Cue(n) => crate::works::of(world).into_iter().for_each(|w| (w.cue)(out, at, n, age, seed)),
             Event::Uncork => {
                 ring(out, at, 3.2, 0xbff4ff, run(30.0));
                 rising(out, at, 0xdff8ff, run(46.0), (10, 0.8), seed);
@@ -478,20 +479,20 @@ const GRIT: u32 = 0x7a726c;
 pub const SOOT: u32 = 0x3a3331;
 
 /// 부딪친 자리의 섬광.
-fn impact(out: &mut Vec<Instance>, at: Vec3, size: f32, color: u32, run: Option<f32>, seed: u32) {
+pub fn impact(out: &mut Vec<Instance>, at: Vec3, size: f32, color: u32, run: Option<f32>, seed: u32) {
     let Some(p) = run else { return };
     sprite(out, at, size, (hex(color), (1.0 - p).sqrt()), (10, random(seed), p));
     sprite(out, at, size * 1.3, (hex(color), 0.6 * (1.0 - p).powi(2)), (0, 0.0, 0.0));
 }
 
 /// 납작하게 퍼져 나가는 고리.
-fn ring(out: &mut Vec<Instance>, at: Vec3, reach: f32, color: u32, run: Option<f32>) {
+pub fn ring(out: &mut Vec<Instance>, at: Vec3, reach: f32, color: u32, run: Option<f32>) {
     let Some(p) = run else { return };
     floor(out, at, reach * (1.0 - (1.0 - p).powi(3)), (hex(color), (1.0 - p).powi(2) * 1.2), (1, p));
 }
 
 /// 돌며 떠오르는 반짝임.
-fn rising(out: &mut Vec<Instance>, at: Vec3, color: u32, run: Option<f32>, (count, wide): (u32, f32), seed: u32) {
+pub fn rising(out: &mut Vec<Instance>, at: Vec3, color: u32, run: Option<f32>, (count, wide): (u32, f32), seed: u32) {
     let Some(p) = run else { return };
     for i in 0..count {
         let (a, b) = (random(seed + i * 3), random(seed + i * 3 + 1));
@@ -503,7 +504,7 @@ fn rising(out: &mut Vec<Instance>, at: Vec3, color: u32, run: Option<f32>, (coun
 }
 
 /// 성장하거나 능력을 배운 사람을 감싸는 빛기둥.
-fn glory(out: &mut Vec<Instance>, foot: Vec3, color: u32, run: Option<f32>, seed: u32) {
+pub fn glory(out: &mut Vec<Instance>, foot: Vec3, color: u32, run: Option<f32>, seed: u32) {
     let Some(p) = run else { return };
     let (color_, shine) = (hex(color), (p * 5.0).min(1.0) * (1.0 - p).sqrt());
     floor(out, foot + Vec3::Y * 0.08, 3.4 * (p * 6.0).min(1.0), (color_, shine), (0, p));

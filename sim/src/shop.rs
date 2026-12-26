@@ -7,8 +7,9 @@ use crate::castle::{Door, Floor, Good, HEDGE, Place, Wind};
 use crate::cinema::{GRACE, pressed};
 use crate::chat::{CHAT_REACH, Folk};
 use crate::level::{Block, Level, Look};
-use crate::rpg::{Event, Ware};
+use crate::rpg::{Event, Party, Ware};
 use crate::story::{Scene, Speaker};
+use crate::works::Deed;
 use crate::{Camera, DT, Input, Player, RADIUS, Special, State, World};
 
 /// 어두워지기 시작하고, 다 어두워지고, 장면이 바뀌고, 어둠 속의 문이 열리기 시작하고, 그 문을 다 지나고, 화면이 자리를 잡아 놓아주는 틱.
@@ -70,7 +71,7 @@ const SIDE: f32 = 2.7;
 const WELL_EYE: [Vec3; 2] = [v(10.0, 8.6, 1.4), v(10.0, 7.5, 7.9)];
 const WELL_LOOK: [Vec3; 2] = [v(10.0, -6.0, 0.0), v(10.0, 0.6, -1.7)];
 
-static SHOPS: [Shop; 2] = [
+static SHOPS: &[Shop] = &[
     Shop {
         keep: Place::Hub,
         name: "모리의 상점",
@@ -101,6 +102,12 @@ static SHOPS: [Shop; 2] = [
 
 pub fn row(keep: Place) -> &'static Shop {
     SHOPS.iter().find(|s| s.keep == keep).unwrap_or(&SHOPS[0])
+}
+
+/// 이 물건의 값. 값표와 안내와 실제로 받는 돈이 모두 이 값이다. 놀이로 딴 물건은 거저다. 가게마다의 깎아 주는 셈은 여기에 더한다.
+pub(crate) fn price(floor: &Floor, good: &Good, party: &Party) -> u32 {
+    let won = row(floor.keep).gift.is_some_and(|most| good.price <= most) && party.deals.contains(&(floor.keep, false));
+    if won { 0 } else { good.price }
 }
 
 /// 마른 우물을 여덟 벽이 두른 방. 보이는 벽은 `hall`의 껍데기가 세운다.
@@ -468,6 +475,24 @@ impl World {
         (near && self.talk.is_none() && floor.offer(pos, &self.party).is_none() && !self.party.deals.iter().any(|d| d.0 == floor.keep)).then_some(gale)
     }
 
+    /// 주인에게 말을 걸기 전에 가게의 놀이에 먼저 답한다. 놀이가 받았으면 `true`.
+    pub(crate) fn haggle(&mut self, pos: Vec3) -> bool {
+        self.answer(pos) || self.uncork(pos)
+    }
+
+    /// 가게에서 살 것도 말 걸 사람도 앞에 없을 때의 몸짓.
+    pub(crate) fn shop_deed(&mut self, _i: usize, _deed: Deed) -> bool {
+        false
+    }
+
+    /// 값이 `list`인 물건을 `price`에 팔았다. 깎아 준 몫을 적어 둔다.
+    pub(crate) fn sold(&mut self, list: u32, price: u32) {
+        if price < list {
+            let keep = self.level.floor_mut().keep;
+            self.party.deals.iter_mut().for_each(|d| d.1 |= d.0 == keep);
+        }
+    }
+
     /// 앞의 단지를 열었으면 `true`. 불던 바람은 그치고 새 바람이 분다.
     pub(crate) fn uncork(&mut self, pos: Vec3) -> bool {
         let Some((gale, at)) = self.jar(pos) else { return false };
@@ -543,6 +568,13 @@ impl Player {
         (self.pos, self.prev_pos, self.safe, self.stood, self.facing) = (at, at, at, at.y - RADIUS, facing);
         (self.launch_window, self.launched, self.stun, self.flip) = (0, 0, 0, 0);
     }
+}
+
+/// 가게에 든 봇. 살 것을 정해 두지 않으므로 바로 나간다.
+pub(crate) fn bot(w: &World, i: usize) -> Input {
+    let (Some(p), Some(floor)) = (&w.players[i], &w.level.floor) else { return Input::default() };
+    let goal = floor.doors[0].pos + Vec3::Z;
+    Input { stick: crate::castle::walk(w, i, goal), special: w.tick % 30 < 2 && goal.distance(p.pos) < 1.4, ..Default::default() }
 }
 
 #[cfg(test)]
@@ -1041,6 +1073,37 @@ mod tests {
         let mut again = World::new(Level::of(Place::Garden));
         assert!(again.restore(&serde_json::from_value(old).unwrap()));
         assert!(again.party.deals.is_empty() && again.told == w.told);
+    }
+
+    /// 빚은 과일을 반만 듣게 하고, 저장되며, 보스가 쓰러지면 갚는다. 예전 저장에는 빚이 없다.
+    #[test]
+    fn a_debt_halves_fruit_until_a_boss_falls() {
+        let healed = |debt: u32| {
+            let mut w = at_door(Place::Garden, 1);
+            (w.party.debt, w.heroes[0].hp) = (debt, 10.0);
+            let at = w.players[0].as_ref().unwrap().pos;
+            w.level.fruits = vec![crate::level::Fruit { pos: at, ..w.level.fruits[0].clone() }];
+            w.step([IDLE; 2]);
+            w.heroes[0].hp - 10.0
+        };
+        let (full, half) = (healed(0), healed(30));
+        assert!(full > 1.0 && (half * 2.0 - full).abs() < 0.2, "{full} {half}");
+
+        let mut w = at_door(Place::Garden, 1);
+        w.party.debt = 30;
+        let mut old = serde_json::to_value(w.save()).unwrap();
+        let mut again = World::new(Level::of(Place::Garden));
+        assert!(again.restore(&serde_json::from_value(old.clone()).unwrap()) && again.party.debt == 30);
+        assert!(old["progress"]["party"].as_object_mut().unwrap().remove("debt").is_some());
+        assert!(again.restore(&serde_json::from_value(old).unwrap()) && again.party.debt == 0);
+
+        w = World::new(Level::of(Place::Garden));
+        w.join(0);
+        w.party.debt = 30;
+        let boss = w.level.floor_mut().boss.as_mut().unwrap();
+        (boss.awake, boss.shield, boss.hp, boss.phase) = (true, 0, 1.0, boss.turns().len() as u32);
+        let at = boss.pos;
+        assert!(w.strike_boss(1e6, None, at) && w.party.cleared == [Place::Garden] && w.party.debt == 0);
     }
 
     #[test]
