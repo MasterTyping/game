@@ -13,7 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
 from gothic import *
-from kit import box, chain, cloth, hoop, plank, rivets, rock, worn
+from kit import box, chain, cloth, hoop, loft, plank, rivets, rock, worn
 
 OAK = (0x5A3C26, 0x4C3220, 0x664630, 0x54402E)
 EDGE = (0x6E4C32, 0x7A5638)
@@ -310,6 +310,72 @@ def linen(m):
     m.add(bent([(-2, 0.012, -0.72), (2, 0.012, -0.55), (2, 0.015, 0.08), (-2, 0.015, 0.08)], [(3, 2, 1, 0)]), LINEN, shade=1.15)
 
 
+# ---- 아직 오지 않은 바닥의 넋. 게임이 연기 같은 빛으로만 그리므로 결이 없고, 가볍게 짓는다.
+
+def shard(m, x, y, z, wide, tilt):
+    """허공에 기울어 뜬 돌조각. 밟는 높이보다 한참 밑이라 바닥으로 이어져 보이지 않는다."""
+    ring = [(wide * random.uniform(0.40, 0.58) * math.cos(a), wide * random.uniform(0.32, 0.46) * math.sin(a)) for a in (math.tau * k / 7 for k in range(7))]
+    m.add(loft([[(px * k, h, pz * k) for px, pz in ring[::-1]] for h, k in ((-0.16, 0.7), (0.0, 1.0))], 0.02), (0xFFFFFF,), (x, y, z), tilt)
+
+
+def phantom_leaf(m):
+    """흩어져 떠 있는 돌판의 조각. 사이로 골이 훤히 보여, 디딜 수 있는 판으로 보이지 않는다."""
+    for x, y, z, wide, tilt in ((-0.35, -0.55, -1.85, 1.05, (16, 20, -14)), (0.42, -0.80, -0.50, 0.85, (-20, 75, 10)), (-0.38, -0.60, 0.85, 0.95, (10, 140, 22)), (0.35, -0.70, 2.05, 1.0, (-15, 200, -18))):
+        shard(m, x, y, z, wide, tilt)
+    for x, y, z, wide in ((0.5, -1.25, -1.3, 0.34), (-0.6, -1.45, -0.2, 0.28), (0.3, -1.35, 1.2, 0.30), (-0.5, -1.20, 1.9, 0.26)):
+        shard(m, x, y, z, wide, (30, 90 * z, 25))
+
+
+def phantom_chair(m):
+    """사슬에 매달려 올 의자. 뾰족한 등받이가 서고, 앉는 자리는 흩어진 널 몇 장뿐이다. 놓이는 자리는 SwingChair와 같다."""
+    back = NORTH - 0.15
+    for x, y, z, long, tilt in ((0.1, -0.50, -1.35, 1.5, (8, 6, -10)), (-0.15, -0.75, -0.10, 1.3, (-14, -9, 8)), (0.15, -0.60, 1.15, 1.45, (12, 5, 9)), (-0.1, -0.80, 2.30, 1.2, (-10, -7, -12))):
+        m.add(box(long, 0.10, 0.42, 0.03, 0.02, 3), (0xFFFFFF,), (x, y, z), tilt)
+    path = arch(0.72, 0.0, 1.75, 1.10, 4)
+    for turn in (0, 180):
+        m.add(mould(path, [(-0.09, 0.02), (0.0, 0.14), (0.09, 0.0)]), (0xFFFFFF,), (0, 0, back), (0, turn, 0))
+    m.add(loft([[(x, y, z) for x, y in path] for z in (-0.05, 0.05)]), (0xFFFFFF,), (0, 0, back))
+    for x in (-0.86, 0.86):
+        m.add(cube(0.18, 2.6, 0.18, 0.03), (0xFFFFFF,), (x, -0.4, back))
+
+
+# ---- 마지막 문의 촛대
+
+HERSE = (3.3, 2.3, 3.6)
+
+
+def herse(m):
+    """마지막 문을 두른 쇠활의 촛대. 일곱 초를 하나씩 끄는 밤의 것이다. 원점은 문턱이고 앞이 +z다. 초의 자리는 spire.rs의 `wick`과 같다."""
+    far, low, out = HERSE
+    for r, thick in ((far, 0.055), (far - 0.24, 0.030)):
+        m.add(tube([(-r, 0.0, 0), (-r, low, 0)] + [(x, y, 0) for x, y in arc(0, low, r, 180, 0, 30)][1:] + [(r, 0.0, 0)], thick, 6, 1), IRON)
+    for k in range(-3, 4):
+        s, c = math.sin(k * 0.5), math.cos(k * 0.5)
+        x, y = s * out, low + c * out
+        m.add(tube([(s * far, low + c * far, 0), (s * (far + 0.18), low + c * far - 0.05, 0.02), (x, y, 0)], [0.045, 0.035, 0.05], 6, 3), IRON)
+        m.add(lathe([(0.05, -0.06), (0.13, 0.0), (0.23, 0.03), (0.25, 0.08), (0.21, 0.06), (0.0, 0.05)], 12, wear=0), OLDGOLD, (x, y, 0))
+        m.add(worn(lathe([(0.17, 0.05), (0.14, 0.12), (0.125, 0.40), (0.135, 0.52), (0.09, 0.55), (0.05, 0.51), (0.0, 0.50)], 10, wear=0), 0.012), TALLOW, (x, y, 0))
+        for n in range(3):
+            a = k + n * 2.2
+            px, pz = math.cos(a) * 0.13, math.sin(a) * 0.13
+            m.add(tube([(x + px, y + 0.51, pz), (x + px * 1.1, y + 0.36, pz * 1.1), (x + px * 1.12, y + 0.20 + 0.05 * n, pz * 1.12)], [0.03, 0.022, 0.034], 5, 2), TALLOW)
+        m.add(tube([(x, y + 0.50, 0), (x + 0.01, y + 0.62, 0)], 0.012, 4, 1), SLATE)
+    for k in range(-3, 3):
+        # 초 사이마다 가시가 돋고, 두 활은 징으로 물린다.
+        a = (k + 0.5) * 0.5
+        s, c = math.sin(a), math.cos(a)
+        m.add(lathe([(0.06, 0.0), (0.045, 0.06), (0.0, 0.34)], 5, wear=0), IRON, (s * far, low + c * far, 0), (0, 0, -math.degrees(a)))
+        m.add(lathe([(0.0, -0.03), (0.035, 0.0), (0.035, 0.20), (0.0, 0.23)], 5, wear=0), OLDGOLD, (s * (far - 0.22), low + c * (far - 0.22), 0), (0, 0, -math.degrees(a)))
+    for side in (-1, 1):
+        x = side * (far - 0.12)
+        m.add(lathe([(0.30, 0.0), (0.30, 0.06), (0.16, 0.12), (0.12, 0.26), (0.0, 0.26)], 10, wear=0), IRON, (x, 0, 0))
+        for y in (1.2, low):
+            # 문설주에 물린 버팀쇠
+            m.add(tube([(x, y, 0), (side * 2.6, y + 0.10, -0.05), (side * 2.05, y, -0.10)], 0.04, 6, 3), IRON)
+            m.add(tube([(side * 2.7, y + 0.08, 0), (side * 2.55, y + 0.34, 0), (side * 2.80, y + 0.42, 0), (side * 2.86, y + 0.26, 0), (side * 2.74, y + 0.24, 0)], [0.035, 0.03, 0.026, 0.022, 0.03], 5, 3), IRON)
+            m.add(lathe([(0.08, -0.05), (0.10, 0.0), (0.08, 0.05)], 8, wear=0), OLDGOLD, (x, y, 0))
+
+
 OPEN = {"wall": False, "deep": 0.9}
 FLAT = {"wall": False, "deep": 0.2}
 BUILD = [
@@ -318,6 +384,8 @@ BUILD = [
     ("StoneSled", sled, OPEN), ("GulfRail", rail, FLAT),
     ("PrintTile", tile, FLAT), ("PrintBoot", boot, {"glow": True}), ("PrintSlipper", slipper, {"glow": True}),
     ("Trencher", trencher, FLAT), ("FallenGoblet", goblet, FLAT), ("Tapers", tapers, FLAT),
+    ("PhantomLeaf", phantom_leaf, {"glow": True}), ("PhantomChair", phantom_chair, {"glow": True}),
+    ("HushHerse", herse, FLAT),
 ]
 
 if __name__ == "__main__":

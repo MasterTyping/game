@@ -48,6 +48,9 @@ pub const WORKS: Works = Works {
             (Shape::Trencher, "Trencher"),
             (Shape::FallenGoblet, "FallenGoblet"),
             (Shape::Tapers, "Tapers"),
+            (Shape::PhantomLeaf, "PhantomLeaf"),
+            (Shape::PhantomChair, "PhantomChair"),
+            (Shape::HushHerse, "HushHerse"),
         ],
     ), (
         include_bytes!("../../assets/dressing/organ.glb"),
@@ -79,6 +82,7 @@ pub const WORKS: Works = Works {
             (Shape::HallBay, "HallBay"),
             (Shape::HallGrate, "HallGrate"),
             (Shape::SingingBowl, "SingingBowl"),
+            (Shape::HallDrape, "HallDrape"),
         ],
     )],
     standing: &[],

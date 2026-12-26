@@ -10,9 +10,10 @@ use sim::{DT, World};
 use std::f32::consts::{FRAC_PI_2, PI};
 
 use crate::dressing::gothic;
+use crate::fx;
 use crate::garden::{THEME, WARM};
 use crate::models::{DARK, Rig, hex, theme};
-use crate::render::{BRICK, GLAZED, GLOW, Instance, PLAIN, STONE};
+use crate::render::{BRICK, GLAZED, GLOW, Instance, PLAIN, RUNNING, STONE};
 use crate::shapes::Shape::*;
 
 /// 성 앞면의 창: 가운데, 너비와 높이, 어느 층을 깨면 불이 켜지는지.
@@ -271,12 +272,23 @@ pub fn awake(out: &mut Vec<Instance>, world: &World, time: f32) {
     // 물이 돌아오면 분수가 솟는다.
     if done(Place::Crystal) {
         rig.material = GLOW;
-        for i in 0..24 {
-            let life = (time * 0.8 + i as f32 / 24.0).fract();
-            let turn = Quat::from_rotation_y(i as f32 * 2.4);
-            let at = Vec3::new(70.0, 1.0 + life * 3.2 - life * life * 4.0, 5.0) + turn * Vec3::X * life * 1.3;
-            rig.turned(Ball, at, Quat::IDENTITY, Vec3::splat(0.08), hex(0x8fb8cc));
+        for (y, wide, color) in [(0.235, 3.0, 0x1c3c4c), (0.995, 1.48, 0x2a5668)] {
+            rig.turned(Cylinder, Vec3::new(70.0, y, 5.0), Quat::IDENTITY, Vec3::new(wide, 0.01, wide), hex(color));
+            rig.out.last_mut().expect("방금 놓았다").form = RUNNING;
         }
+        for i in 0..36 {
+            let life = (time * 0.8 + i as f32 / 36.0).fract();
+            let turn = Quat::from_rotation_y(i as f32 * 2.4);
+            let arc = |life: f32| Vec3::new(70.0, 1.0 + life * 3.2 - life * life * 4.0, 5.0) + turn * Vec3::X * life * 1.3;
+            fx::sprite(rig.out, arc(life), 0.24, (hex(0xbfe4f4), 0.9), (5, i as f32 / 36.0, life));
+            fx::trail(rig.out, arc(life), arc(life + 0.02) - arc(life), (0.09, 0.5), (hex(0x9cd0e8), 0.6), i);
+        }
+        for i in 0..5 {
+            let life = (time * 1.1 + i as f32 / 5.0).fract();
+            let turn = Quat::from_rotation_y(i as f32 * 2.4 + (time * 1.1 + i as f32 / 5.0).floor() * 1.7);
+            fx::splash(rig.out, Vec3::new(70.0, 0.24, 5.0) + turn * Vec3::X * 1.1, 0.7, (i, life));
+        }
+        fx::floor(rig.out, Vec3::new(70.0, 0.25, 5.0), 3.2, (hex(0x8fd0e8), 0.35), (3, 0.0));
     }
 }
 

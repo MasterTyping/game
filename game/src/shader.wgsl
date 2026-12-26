@@ -60,6 +60,8 @@ const EYES = 5u;
 const FAR = 1u;
 // PLAIN의 form. 어느 벽 앞에서나 읽히게 제 빛을 조금 내는 동전과 값표.
 const LUCENT = 6u;
+// 사람 곁에 서도 비우지 않는 가게의 값표.
+const PRICED = 7u;
 // CRYSTAL의 form. 대시로 깨는 얼음.
 const FROZEN = 1u;
 // 골렘의 수정. 빛 띠가 조각에 붙어 다닌다.
@@ -1186,7 +1188,8 @@ fn water(in: Varying, normal: vec3f, view: vec3f) -> vec3f {
 
 // 납줄로 이은 색유리. 조각마다 밝기가 다르고 위가 더 밝다.
 fn glazed(in: Varying) -> vec3f {
-    let q = vec2f(select(in.world.x, in.world.z, abs(in.normal.x) > 0.7), in.world.y) * 1.25;
+    // 바닥에 깔린 유리는 위에서 본 자리로 나눈다.
+    let q = select(vec2f(select(in.world.x, in.world.z, abs(in.normal.x) > 0.7), in.world.y), in.world.xz, abs(in.normal.y) > 0.7) * 1.25;
     let p = vec2f(q.x + q.y * 0.62, q.x - q.y * 0.62);
     let cell = floor(p);
     let luck = random(vec3f(cell, 2.0));
@@ -1627,7 +1630,10 @@ fn sprite(q: vec2f, kind: u32, element: u32, seed: f32, part: f32, strength: f32
             return vec4f(mix(vec3f(0.30, 0.52, 0.62), vec3f(1.0, 1.06, 1.10), body), 0.9) * body * strength;
         }
         case 14u: {
-            return bonfire(q, seed, strength, dx, dy);
+            // 흰빛이면 제 불빛이고, 빛깔을 주면 그 빛깔로 탄다.
+            let fire = bonfire(q, seed, strength, dx, dy);
+            let heat = dot(fire.rgb, vec3f(0.5, 0.35, 0.15));
+            return select(vec4f(tint * heat * 1.6 + vec3f(max(heat - 0.9, 0.0) * 0.5), fire.a), fire, all(tint > vec3f(0.99)));
         }
         default: {
             let arm = fract(atan2(q.y, q.x) / TAU + far * 1.1 - seed) - 0.5;
@@ -2811,7 +2817,7 @@ fn opened(in: Varying) -> bool {
     let above = in.world.y > max(scene.heroes[0].y, scene.heroes[1].y) + 1.0;
     // 두 사람의 발밑에 깔린 발판과 새김돌은 아무것도 가리지 않는다. 비우면 속의 빛만 둥근 판으로 남는다.
     let feet = min(select(1e9, scene.heroes[0].y, scene.heroes[0].w != 0.0), select(1e9, scene.heroes[1].y, scene.heroes[1].w != 0.0));
-    if (in.material == PLAIN && in.form == LUCENT && in.world.y < feet - 0.35) {
+    if (in.material == PLAIN && (in.form == PRICED || in.form == LUCENT && in.world.y < feet - 0.35)) {
         return false;
     }
     if (whole || in.normal.y < 0.5 || in.world.y > scene.eye.y - 0.7 || (small && (in.form == LUCENT || above))) {
@@ -3046,7 +3052,7 @@ fn paint(in: Varying, at: Slopes) -> vec4f {
         color += (base * 0.8 + 0.2) * spark * ground.gloss * 1.6;
         color *= 1.0 + shine * mix(-0.30, 0.35, smoothstep(-0.25, 0.45, mirror.y));
     }
-    if (in.material == PLAIN && in.form == LUCENT) {
+    if (in.material == PLAIN && (in.form == LUCENT || in.form == PRICED)) {
         color += base * 0.7;
     }
     var cover = in.color.a;

@@ -3,18 +3,18 @@
 use glam::{Quat, Vec3};
 use sim::World;
 use sim::level::Level;
-use sim::throne::organ::{BRIDGE, CASE, CENTER, CONSOLE, CREST, CROWN, DEEP, DOOR, FALLEN, HEART, RING, SHAFT, THICK, TOP, stair};
+use sim::throne::organ::{BRIDGE, CASE, CENTER, CONSOLE, CREST, CROWN, DOOR, FALLEN, HEART, RING, SHAFT, THICK, TOP, stair};
 use sim::throne::steps::{CELL, Lane, PART};
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_8, PI, TAU};
 
 use super::THEME;
-use super::banquet::{masonry, thread, wicks, wood};
+use super::banquet::{ghost, masonry, print, thread, wicks, wood};
 use crate::dressing::gothic;
 use crate::fx;
 use crate::hud::COLORS;
 use crate::models::{hex, instance, prop};
-use crate::render::{BRICK, GLOW, Instance};
-use crate::shapes::Shape::{self, *};
+use crate::render::{BRICK, Instance};
+use crate::shapes::Shape::*;
 
 /// 발자국이 놓이는 높이와, 켤레 안에서 벌어지는 거리.
 const INLAY: f32 = 0.036;
@@ -139,7 +139,7 @@ pub fn alive(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
             let heart = lane.coil.is_none();
             let shape = [[StoneTongue, OrganKey], [HeartSlate, HeartBoard]][usize::from(heart)][lane.owner];
             if lane.owner == 0 { masonry(out, shape, at, away * part.2, Vec3::ONE) } else { wood(out, shape, at, away * part.2, Vec3::ONE) }
-            if ready && !done { missing(out, part, own, heart, time) }
+            if ready && !done { ghost(out, world, part.0, PhantomLeaf, lane.owner, part.1, part.2, Vec3::new(1.1, 0.6, if heart { 0.58 } else { 0.82 }), time) }
         }
         prints(out, world, lane, lanes, ready, time, t);
         if done && let Some((at, turn)) = lamp(lane) {
@@ -171,19 +171,19 @@ fn sing(out: &mut Vec<Instance>, lane: &Lane, own: Vec3, seed: u32) {
 
 /// 발자국. 걸은 데까지 주인의 색으로 켜지고, 걸을 차례인 길에는 걸을 쪽으로 물결이 지나간다.
 fn prints(out: &mut Vec<Instance>, world: &World, lane: &Lane, lanes: &[Lane], ready: bool, time: f32, t: f32) {
-    let (shape, own, done) = ([PrintBoot, PrintSlipper][lane.owner], hex(COLORS[lane.owner]), lane.done(world));
+    let done = lane.done(world);
     let climbs = lane.rank > Some(8);
     for part in 0..(lane.long / PART) as usize {
         let under = lane.under.get(part).copied().flatten();
         // 윗바퀴에는 칸마다 조각 하나가 비어 있다.
         if under.is_none() && climbs { continue }
         let holder = under.and_then(|n| lanes.iter().flat_map(|l| &l.parts).find(|p| p.0 == n)).copied();
-        let put = |out: &mut Vec<Instance>, shape: Shape, (p, turn): (Vec3, Quat), size: Vec3, color: Vec3, material: u32| {
+        let put = |(p, turn): (Vec3, Quat)| {
             let (at, away) = holder.map_or((p, Quat::IDENTITY), |h| posed(world, h, p, t));
-            out.push(instance(shape, at, away * turn, size, color.extend(1.0), material));
+            (at, away * turn)
         };
-        let middle = lane.at((part as f32 + 0.5) * PART);
-        put(out, PrintTile, middle, Vec3::new(PART / 1.6 * 0.9, 1.0, 0.92), Vec3::splat(1.4), BRICK);
+        let (at, turn) = put(lane.at((part as f32 + 0.5) * PART));
+        out.push(instance(PrintTile, at, turn, Vec3::new(PART / 1.6 * 0.9, 1.0, 0.92), Vec3::splat(1.4).extend(1.0), BRICK));
         for foot in 0..2 {
             let far = (part as f32 + 0.25 + foot as f32 * 0.5) * PART;
             let (at, turn) = lane.at(far);
@@ -191,22 +191,8 @@ fn prints(out: &mut Vec<Instance>, world: &World, lane: &Lane, lanes: &[Lane], r
             let lit = if done { 0.55 } else { ((lane.lit - far) / 0.4 + 0.5).clamp(0.0, 1.0) };
             let wave = if done || !ready { 0.0 } else { (1.0 - ((time * 4.0 - far).rem_euclid(lane.long + 5.0) / 1.8)).clamp(0.0, 1.0) };
             let next = lane.lit > 0.0 && !done && (far - lane.lit - 0.5).abs() < 0.5;
-            let color = (hex(0x9a7434) * 0.55).lerp(own * 1.9, lit.max(wave * 0.45).max(if next { 0.45 + 0.35 * (time * 6.0).sin() } else { 0.0 }));
-            put(out, shape, (at + turn * Vec3::new(0.0, INLAY, side), turn), Vec3::new(1.12, 1.0, 1.12), color, GLOW);
-        }
-    }
-}
-
-/// 걸으면 올 조각의 네 귀. 놓아 줄 사람의 색으로 옅게 떠 있다.
-fn missing(out: &mut Vec<Instance>, (_, at, turn): (usize, Vec3, Quat), own: Vec3, heart: bool, time: f32) {
-    let glow = own * (0.5 + 0.12 * (time * 1.6 + at.y).sin());
-    let half = if heart { 1.42 } else { DEEP / 2.0 - 0.08 };
-    for (sx, sz) in [(-1.0f32, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0f32)] {
-        // 오르간 쪽으로 좁아지는 쐐기의 귀다.
-        let corner = Vec3::new(sx * if heart { 0.92 } else { 0.94 - sz * 0.19 }, 0.0, sz * half);
-        for size in [Vec3::new(0.5, 0.035, 0.035), Vec3::new(0.035, 0.035, 0.7)] {
-            let inward = if size.x > size.z { Vec3::X * -sx * 0.25 } else { Vec3::Z * -sz * 0.35 };
-            out.push(instance(Box, at + turn * (corner + inward), turn, size, glow.extend(1.0), GLOW));
+            let (at, turn) = put((at + turn * Vec3::new(0.0, INLAY, side), turn));
+            print(out, lane.owner, at, turn, 1.12, lit.max(wave * 0.45).max(if next { 0.45 + 0.35 * (time * 6.0).sin() } else { 0.0 }));
         }
     }
 }

@@ -10,18 +10,18 @@ use std::f32::consts::{FRAC_PI_2, PI};
 
 use super::THEME;
 use crate::dressing::gothic;
+use crate::devices::{kindled, motes};
+use crate::forms::tinted;
 use crate::fx;
 use crate::hud::COLORS;
 use crate::models::{hex, instance, prop, random};
-use crate::render::{BRICK, GLOW, Instance, PLAIN, STONE};
+use crate::render::{AURA, BRICK, ENERGY, GLOW, Instance, PLAIN, STONE};
 use crate::shapes::Shape::{self, *};
 
 /// 발자국이 놓이는 높이와, 켤레 안에서 앞뒤로 어긋나는 거리와 벌어지는 거리. 판 하나(`PART`)에 한 켤레다.
 const INLAY: f32 = 0.034;
 const GAIT: f32 = 0.34;
 const APART: f32 = 0.34;
-/// 닳은 놋쇠. 불이 들지 않은 발자국의 빛깔이다.
-const BRASS: u32 = 0x9a7434;
 /// 벽이 물러난 두 칸의 서쪽 끝과 동쪽 끝: 북쪽의 다락, 남쪽의 무너진 칸. 껍데기의 기둥이 서는 금이다.
 const BAYS: [[f32; 2]; 2] = [[16.25, 31.5], [31.5, 46.75]];
 /// 바랜 걸개의 빛깔.
@@ -234,7 +234,7 @@ pub fn alive(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
             gothic::flames(out, CandelabrumFlames, candle(k), Quat::from_rotation_y(k as f32), Vec3::ONE, own * 1.4);
             fx::sprite(out, candle(k) + Vec3::Y * 2.0, 2.4, (own, 0.5), (0, 0.0, 0.0));
         } else {
-            missing(out, lane, own, time);
+            missing(out, world, lane, time);
         }
         thread(out, world, lane, own, time, t);
     }
@@ -272,16 +272,16 @@ fn parts(out: &mut Vec<Instance>, world: &World, lane: &Lane, t: f32) {
     if world.solo() || lane.done(world) { return }
     // 짝이 설 자리에는 짝의 두 발이 나란히 박혀 있다. 여기서는 걷지 않고 선다.
     let mate = 1 - lane.owner;
-    let glow = if raft.aboard { 1.5 } else { 0.75 + 0.45 * (world.tick as f32 * 0.1).sin() };
+    let glow = if raft.aboard { 1.0 } else { 0.5 + 0.3 * (world.tick as f32 * 0.1).sin() };
     tile(out, at, turn);
     for side in [-0.24, 0.24] {
-        out.push(instance([PrintBoot, PrintSlipper][mate], at + Vec3::new(0.0, INLAY, side), Quat::IDENTITY, Vec3::new(1.3, 1.0, 1.3), (hex(COLORS[mate]) * glow).extend(1.0), GLOW));
+        print(out, mate, at + Vec3::new(0.0, INLAY, side), Quat::IDENTITY, 1.3, glow);
     }
 }
 
 /// 발자국. 걸은 데까지 주인의 색으로 켜지고, 아직 걷지 않은 길에는 걸을 쪽으로 물결이 지나간다. 멈춘 데에서는 다음 발자국이 숨 쉰다.
 fn prints(out: &mut Vec<Instance>, world: &World, lane: &Lane, lanes: &[Lane], time: f32, t: f32) {
-    let (shape, own, done) = ([PrintBoot, PrintSlipper][lane.owner], hex(COLORS[lane.owner]), lane.done(world));
+    let done = lane.done(world);
     // 짝이 서쪽 끝에서 판에 탔으면 되돌아 걷는 길이다.
     let back = !done && lane.way.x < 0.0 && lane.raft.as_ref().is_some_and(|r| r.aboard);
     let ahead = Quat::from_rotation_y(if (lane.way.x < 0.0) != back { PI } else { 0.0 });
@@ -309,27 +309,35 @@ fn prints(out: &mut Vec<Instance>, world: &World, lane: &Lane, lanes: &[Lane], t
                 let run = if back { lane.long - far } else { far };
                 let wave = if done { 0.0 } else { (1.0 - ((time * 4.0 - run).rem_euclid(lane.long + 5.0) / 1.8)).clamp(0.0, 1.0) };
                 let next = lane.lit > 0.0 && !done && (far - lane.lit - 0.5).abs() < 0.5;
-                let color = (hex(BRASS) * 0.55).lerp(own * 1.9, lit.max(wave * 0.45).max(if next { 0.45 + 0.35 * (time * 6.0).sin() } else { 0.0 }));
-                out.push(instance(shape, at, turn * ahead, Vec3::new(1.12, 1.0, 1.12), color.extend(1.0), GLOW));
+                print(out, lane.owner, at, turn * ahead, 1.12, lit.max(wave * 0.45).max(if next { 0.45 + 0.35 * (time * 6.0).sin() } else { 0.0 }));
             }
         });
     }
 }
 
-/// 아직 없는 바닥의 테두리. 놓아 줄 사람의 색으로 옅게 떠 있다. 골에서는 판이 가 닿을 자리까지 긋는다.
-fn missing(out: &mut Vec<Instance>, lane: &Lane, own: Vec3, time: f32) {
-    let goal = lane.raft.as_ref().and_then(|_| lane.parts.last()).into_iter().flat_map(|p| [1.0, 2.0].map(|n| p.1 + Vec3::X * n * PART));
-    for at in lane.parts.iter().map(|p| p.1).chain(goal.take((RAFT / PART) as usize)) {
-        let glow = own * (0.5 + 0.12 * (time * 1.6 + at.x / CELL).sin());
-        // 조각마다 네 귀만 그어, 디딜 수 있는 판으로 보이지 않는다.
-        for (cx, cz) in [(0.0, -1.0), (1.0, -1.0), (0.0, 1.0), (1.0, 1.0)] {
-            let at = at + Vec3::new(0.08 + cx * (PART - 0.16) - PART / 2.0, -0.02, cz * (WIDE / 2.0 - 0.08));
-            for size in [Vec3::new(0.5, 0.035, 0.035), Vec3::new(0.035, 0.035, 0.7)] {
-                let inward = Vec3::new(0.5 - cx, 0.0, -cz * 0.5) * size;
-                let inward = if size.x > size.z { inward.with_z(0.0) } else { inward.with_x(0.0) };
-                out.push(instance(Box, at + inward, Quat::IDENTITY, size, glow.extend(1.0), GLOW));
-            }
-        }
+/// 박힌 발자국 하나. 식어 있어도 주인의 빛깔이 재 밑의 불씨처럼 남고, `heat`가 1이면 끓는 빛이 찬다.
+pub(super) fn print(out: &mut Vec<Instance>, owner: usize, at: Vec3, turn: Quat, size: f32, heat: f32) {
+    let own = kindled(hex(COLORS[owner]));
+    let (color, material) = if heat >= 0.95 { (own * 1.5, ENERGY) } else { (own * (0.16 + heat), GLOW) };
+    out.push(instance([PrintBoot, PrintSlipper][owner], at, turn, Vec3::new(size, 1.0, size), color.extend(1.0), material));
+}
+
+/// 아직 오지 않은 바닥의 넋. 놓아 줄 사람의 빛깔로 어렴풋이 피어오르고, 벌 `set`의 조각이 오는 만큼 스러진다.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn ghost(out: &mut Vec<Instance>, world: &World, set: usize, shape: Shape, owner: usize, at: Vec3, turn: Quat, size: Vec3, time: f32) {
+    let left = 1.0 - world.level.floor.as_ref().expect("옥좌다").sets[set].value;
+    if left <= 0.0 { return }
+    let own = kindled(hex(COLORS[owner]));
+    let breath = [0.55, 0.36][owner] * (0.8 + 0.2 * (time * 1.6 + at.x / CELL + at.y).sin());
+    fx::light(out, shape, at, turn, size, (own, breath * left), (AURA, tinted(0, 45, (time * 0.03 + at.x * 0.37).fract())));
+    motes(out, at - Vec3::Y * 0.4, 1.0, own, time, (at.x * 7.0 + at.z) as u32, 2);
+}
+
+/// 아직 없는 바닥. 골에서는 판이 가 닿을 자리까지 떠 있고, 조각이 오는 만큼 스러진다.
+fn missing(out: &mut Vec<Instance>, world: &World, lane: &Lane, time: f32) {
+    let goal = lane.raft.as_ref().and_then(|r| Some((r.set, lane.parts.last()?.1))).into_iter().flat_map(|(set, at)| [1.0, 2.0].map(|n| (set, at + Vec3::X * n * PART)));
+    for (set, at) in lane.parts.iter().map(|p| (p.0, p.1)).chain(goal.take((RAFT / PART) as usize)) {
+        ghost(out, world, set, [PhantomLeaf, PhantomChair][lane.owner], lane.owner, at, Quat::IDENTITY, Vec3::ONE, time);
     }
 }
 
@@ -338,6 +346,10 @@ pub(super) fn thread(out: &mut Vec<Instance>, world: &World, lane: &Lane, own: V
     let floor = world.level.floor.as_ref().expect("옥좌다");
     let coming = lane.parts.iter().map(|p| p.0).chain(lane.raft.as_ref().map(|r| r.set)).map(|n| &floor.sets[n]).enumerate().filter(|(_, s)| (s.value - s.was).abs() > 1e-4);
     let from = lane.at(lane.lit).0 + Vec3::Y * 0.1;
+    if lane.lit > 0.0 && lane.idle < 30 {
+        // 밟는 발밑에서 불씨가 인다.
+        motes(out, from, 0.7, own, time, lane.switch as u32, 6);
+    }
     for (part, set) in coming {
         let (_, start, rot) = set.blocks[0];
         let (to, _) = set.place(t, (start, rot));
