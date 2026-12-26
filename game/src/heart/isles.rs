@@ -23,7 +23,7 @@ const EMBER: u32 = 0xd8561c;
 const BROOK: u32 = 0x2f6690;
 const MOSS: u32 = 0x6f9a48;
 /// 섬과 고리의 네 쪽이 지닌 원소의 차례.
-const ELEMENTS: [Element; 4] = [Element::Wind, Element::Fire, Element::Water, Element::Earth];
+const ELEMENTS: [(Element, u32); 4] = [(Element::Wind, GALE), (Element::Fire, EMBER), (Element::Water, BROOK), (Element::Earth, MOSS)];
 
 /// 뒤집힌 봉우리. 떠 있는 섬의 밑이다. `half`는 윗면의 반쪽이다.
 fn root(rig: &mut Rig, half: Vec3, tall: f32, colors: [u32; 2]) {
@@ -329,7 +329,7 @@ fn water(out: &mut Vec<Instance>, at: Vec3, time: f32) {
 /// 구슬을 두른 고리의 한쪽. 넷이 저마다 바람, 불, 물, 흙의 무늬를 지녔다.
 fn quarter(out: &mut Vec<Instance>, center: Vec3, n: usize, time: f32) {
     let [far, near] = RING;
-    let glow = [GALE, EMBER, BROOK, MOSS][n];
+    let (element, glow) = ELEMENTS[n];
     let mut rig = Rig { material: STONE, ..Rig::new(out, center, Quat::IDENTITY) };
     for k in 0..4 {
         let turn = Quat::from_rotation_y((n * 4 + k) as f32 * TAU / 16.0);
@@ -352,12 +352,12 @@ fn quarter(out: &mut Vec<Instance>, center: Vec3, n: usize, time: f32) {
     devices::inlay(&mut rig, CollarVein, foot, Quat::from_rotation_y(time * 0.2), Vec3::ONE, hex(glow), 0.95);
     // 되찾은 원소가 석상의 머리 위에서 산다.
     let bob = Vec3::Y * (4.9 + (time * 1.6 + n as f32).sin() * 0.2);
-    super::spirit(rig.out, ELEMENTS[n], center + foot + bob, 0.75, 7, time * 1.6);
+    super::spirit(rig.out, element, center + foot + bob, 0.75, 7, time * 1.6);
     fx::sprite(rig.out, center + foot + bob, 3.4, (hex(glow), 0.4), (0, 0.0, 0.0));
 }
 
 /// 둑길의 돌을 이어 놓은 다리. 두 가의 홈에서 빛이 건너갈 쪽으로 밀려가고, 그 위로 원소의 덩어리가 날아간다.
-fn bridge(out: &mut Vec<Instance>, mid: Vec3, half: Vec3, way: Vec3, element: Option<Element>, time: f32, warn: bool) {
+fn bridge(out: &mut Vec<Instance>, mid: Vec3, half: Vec3, way: Vec3, element: Option<(Element, u32)>, time: f32, warn: bool) {
     let turn = Quat::from_rotation_y((-way.z).atan2(way.x));
     let (long, wide) = if way.x.abs() > 0.5 { (half.x, half.z) } else { (half.z, half.x) };
     let count = (long / 2.4).round().max(1.0);
@@ -366,7 +366,7 @@ fn bridge(out: &mut Vec<Instance>, mid: Vec3, half: Vec3, way: Vec3, element: Op
         let lie = turn * Quat::from_rotation_y(if i % 2 == 0 { 0.0 } else { PI });
         super::stump::path(out, Causeway, mid + turn * Vec3::X * x, lie, Vec3::new(long * 2.0 / count / 4.83, 0.7, wide * 2.0 / 13.6));
     }
-    let color = element.map_or(hex(0xe0a030), |e| hex([GALE, EMBER, BROOK, MOSS][ELEMENTS.iter().position(|&o| o == e).unwrap_or(0)]));
+    let color = hex(element.map_or(0xe0a030, |(_, glow)| glow));
     let color = if warn { hex(fx::DANGER) } else { color };
     let mut rig = Rig::new(out, mid, turn);
     let count = long.round().max(1.0);
@@ -384,6 +384,6 @@ fn bridge(out: &mut Vec<Instance>, mid: Vec3, half: Vec3, way: Vec3, element: Op
         let p = (i as f32 / (steps * 2) as f32 + time * 2.6 / long).fract();
         let side = if i % 2 == 0 { 1.0 } else { -1.0 };
         let spot = mid + turn * Vec3::new((p * 2.0 - 1.0) * long, 0.55 + 0.2 * (time * 3.0 + i as f32).sin(), side * (wide - 0.3));
-        fx::missile(out, element.map_or(fx::Style::Tint(color), fx::Style::Of), spot, way, 0.17 * (p * PI).sin().sqrt(), (i * 40, 0.0));
+        fx::missile(out, element.map_or(fx::Style::Tint(color), |(e, _)| fx::Style::Of(e)), spot, way, 0.17 * (p * PI).sin().sqrt(), (i * 40, 0.0));
     }
 }
