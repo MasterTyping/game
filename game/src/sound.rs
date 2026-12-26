@@ -77,9 +77,9 @@ pub enum Effect {
     Spray,
     /// 스킬의 원소를 바꾼다.
     Pick(Option<sim::rpg::Element>),
-    /// 팻말이 떨어지는 휘파람.
+    /// 상이 든 등롱이 떨어지는 휘파람.
     Whistle,
-    /// 팻말을 친다. 칠수록 높아진다.
+    /// 등롱을 친다. 칠수록 높아진다.
     Knock(usize),
     /// 층의 장치가 내는 소리. `works::LANES`의 차례와 그 층의 `sounds`의 차례다.
     Cue(usize, usize),

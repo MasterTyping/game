@@ -24,7 +24,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
     aqueduct(out, at);
     let mut rig = Rig::new(out, Vec3::X * at, Quat::IDENTITY);
     stands(rig.out, at, &STANDS);
-    // 길의 끝에 처음부터 보이는 큰 장미창. 바람을 타고 넘는 높은 벽에, 앞에 걸린 안내판을 비켜 났다.
+    // 길의 끝에 처음부터 보이는 큰 장미창. 바람을 타고 넘는 높은 벽에 났다.
     rose(rig.out, Vec3::new(at + 287.98, 23.4, -7.2), 1.8);
     // 오르는 단의 민 앞면에 두른 막힌 홍예
     for (x, y, tall) in [(100.0, 0.0, 5.0), (206.0, 5.2, 5.0), (256.4, 13.4, 5.6), (298.0, 15.6, 5.0)] {

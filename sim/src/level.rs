@@ -244,7 +244,7 @@ pub struct Board {
     pub across: Vec3,
 }
 
-/// 안내판이 가르치는 동작.
+/// 그 자리에서 처음 필요한 동작.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Lesson {
     DoubleJump,
@@ -281,7 +281,7 @@ impl Lesson {
     }
 }
 
-/// 길 위에 떠서 동작과 버튼을 알려 주는 안내판.
+/// 새 동작이 처음 필요한 자리. 화면에는 그리지 않는다.
 #[derive(Clone, Debug)]
 pub struct Sign {
     pub lesson: Lesson,

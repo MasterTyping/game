@@ -51,7 +51,7 @@ const STANDS: [[f32; 3]; 79] = [
 pub fn decor(out: &mut Vec<Instance>, _: &Level, at: f32) {
     let v = |x: f32, y: f32, z: f32| Vec3::new(at + x, y, z);
     super::meadow::stands(out, at, &STANDS);
-    // 회랑의 끝을 막은 벽을 둥근 천장까지 올리고, 처음부터 빛나는 큰 창 셋을 낸다. 가운데 창의 턱은 안내판보다 높다.
+    // 회랑의 끝을 막은 벽을 둥근 천장까지 올리고, 처음부터 빛나는 큰 창 셋을 낸다.
     let facing = Quat::from_rotation_y(-FRAC_PI_2);
     let pane = hex(gothic::style(Place::Garden).panes[0]) * 3.2;
     for (y, z, wide, tall) in [(9.2, 0.0, 2.1, 1.36), (4.6, -11.4, 1.7, 1.5), (4.6, 11.4, 1.7, 1.5)] {

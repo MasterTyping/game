@@ -38,12 +38,10 @@ pub const CLEAR: u32 = 4;
 pub const EYES: u32 = 5;
 /// `BRICK`의 `Instance::form`: 방 바깥의 축대와 먼 성. 색으로 벽돌과 바위와 지붕과 불 켜진 창을 가린다.
 pub const FAR: u32 = 1;
-/// `PLAIN`의 `Instance::form`: 제 빛을 조금 내는 동전과 팻말.
+/// `PLAIN`의 `Instance::form`: 제 빛을 조금 내는 동전과 값표.
 pub const LUCENT: u32 = 6;
 /// CRYSTAL의 `form`. 면의 빛깔을 살리고, 빛의 띠가 움직이는 몸에 붙어 다닌다.
 pub const FACET: u32 = 2;
-/// `PLAIN`의 `Instance::form`: 안내판. 지나온 것은 눈에 가까워지면 통째로 사라진다.
-pub const BOARD: u32 = 7;
 /// 눈에 가까워지면 윗면과 빛나는 속까지 통째로 사라지는 저장 등불.
 pub const WHOLE: u32 = 8;
 /// 발밑의 둥근 그늘.
@@ -644,7 +642,7 @@ impl Renderer {
                 let lens = view_proj(pose, size);
                 // 좁은 렌즈에서는 먼 것도 크게 보인다.
                 let speck = (SPECK / half(LENS)).max(SPECK_PIXELS / size.y) * half(pose.lens);
-                // 안내판의 글자는 작은 도형을 모은 것이라 획이 빠지면 안 된다.
+                // 값표의 글자는 작은 도형을 모은 것이라 획이 빠지면 안 된다.
                 let small = |i: &Instance| i.shape >= Shape::OakTree as u32 || i.shape == Shape::Bush as u32 || i.shape == Shape::Flower as u32;
                 let large = |i: &Instance, at: Vec3, reach: f32| faces(i, pose.eye) && (!small(i) || reach > at.distance(pose.eye) * speck);
                 let gaps = gaps(pose.eye, own);
@@ -853,8 +851,8 @@ fn near(i: &Instance, hull: Hull, ball: Vec4, gaps: &Gaps) -> bool {
 
 /// 놓인 도형을 감싼 상자가 `gaps` 가운데 하나에 닿는지. 넉넉하게 잡는다.
 fn touches((low, high): (Vec3, Vec3), i: &Instance, ball: Vec4, gaps: &Gaps) -> bool {
-    // 안내판과 저장 등불과 축대는 더 멀리서부터 비운다.
-    let wide = if matches!(i.form, BOARD | WHOLE) || i.material == BRICK && i.form == FAR { 4.5 } else { 0.0 };
+    // 저장 등불과 축대는 더 멀리서부터 비운다.
+    let wide = if i.form == WHOLE || i.material == BRICK && i.form == FAR { 4.5 } else { 0.0 };
     if gaps.all.truncate().distance_squared(ball.truncate()) > (gaps.all.w + 0.3 + wide + ball.w).powi(2) {
         return false;
     }
@@ -1482,13 +1480,13 @@ mod tests {
             let hero = (eye + Vec3::new(r(1) - 0.5, r(2) - 0.8, r(3) - 0.5) * 24.0).extend(1.0 + r(4));
             let model = Mat4::from_translation(eye + Vec3::new(r(5) - 0.5, r(6) - 0.5, r(7) - 0.5) * 50.0)
                 * Mat4::from_rotation_y(r(8) * 6.0) * Mat4::from_rotation_x(r(9)) * Mat4::from_scale(Vec3::new(r(10) * 30.0, 0.2 + r(11) * 4.0, 0.2 + r(12) * 2.0));
-            let form = [0, BOARD, WHOLE][n as usize % 3];
+            let form = [0, WHOLE][n as usize % 2];
             let i = Instance { model, color: Vec4::ONE, material: PLAIN, bones: 0, form, shape: 0 };
             let at = model.transform_point3(Vec3::new(r(13), r(14), r(15)) - 0.5);
             let (to, way) = (hero.truncate() - eye, at - eye);
             let (far, wide) = (to.length(), 1.0 + (hero.w - 1.0) * 1.6);
             let deep = way.dot(to) / far;
-            let by_eye = way.length() < match form { BOARD => 9.5, WHOLE => 6.5, _ => 5.0 };
+            let by_eye = way.length() < if form == WHOLE { 6.5 } else { 5.0 };
             let by_hero = deep > 0.0 && deep < far - 0.6 && (way * (far / deep.max(0.01))).distance(to) < 2.4 * wide;
             if by_eye || by_hero {
                 hits += 1;

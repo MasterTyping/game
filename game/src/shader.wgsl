@@ -58,13 +58,12 @@ const CLEAR = 4u;
 const EYES = 5u;
 // BRICK의 form. render.rs와 같아야 한다.
 const FAR = 1u;
-// PLAIN의 form. 어느 벽 앞에서나 읽히게 제 빛을 조금 내는 동전과 팻말.
+// PLAIN의 form. 어느 벽 앞에서나 읽히게 제 빛을 조금 내는 동전과 값표.
 const LUCENT = 6u;
 // CRYSTAL의 form. 대시로 깨는 얼음.
 const FROZEN = 1u;
 // 골렘의 수정. 빛 띠가 조각에 붙어 다닌다.
 const FACET = 2u;
-const BOARD = 7u;
 // 눈에 가까워지면 빛나는 속까지 통째로 비우는 저장 등불.
 const WHOLE = 8u;
 // 발밑의 둥근 그늘. 가장자리로 갈수록 옅다.
@@ -2721,19 +2720,16 @@ fn spirit(in: Varying, base: vec3f, o: Surface, normal: vec3f, view: vec3f, sun:
 }
 
 // 눈과 사람 사이를 막은 벽을 사람 둘레만 점점이 비운다. 사람이 딛거나 내려다보는 바닥은 비우지 않는다.
-// 눈앞을 스치는 벽과 안내판과 소품은 통째로 비운다. 두 사람보다 높은 윗면도 비워야 창틀의 가로대만 허공에 남지 않는다.
+// 눈앞을 스치는 벽과 소품은 통째로 비운다. 두 사람보다 높은 윗면도 비워야 창틀의 가로대만 허공에 남지 않는다.
 fn opened(in: Varying) -> bool {
     var open = 0.0;
     // 촛불은 촛대와 함께 비워야 불꽃만 허공에 남지 않는다.
     let small = in.material == PLAIN || in.material == GLOW || in.material == WOOD || in.material == BRICK && in.half.x == 0.0;
-    let board = in.material == PLAIN && in.form == BOARD;
     let whole = in.form == WHOLE;
     let above = in.world.y > max(scene.heroes[0].y, scene.heroes[1].y) + 1.0;
-    if (board || whole || in.normal.y < 0.5 || in.world.y > scene.eye.y - 0.7 || (small && (in.form == LUCENT || above))) {
+    if (whole || in.normal.y < 0.5 || in.world.y > scene.eye.y - 0.7 || (small && (in.form == LUCENT || above))) {
         var reach = select(2.0, 3.0, small);
-        if (board) {
-            reach = 7.5;
-        } else if (whole) {
+        if (whole) {
             reach = 4.5;
         }
         // 연출의 화면에서는 눈에 닿을 만큼 가까운 것만 비운다.
@@ -2963,7 +2959,7 @@ fn paint(in: Varying, at: Slopes) -> vec4f {
         color += (base * 0.8 + 0.2) * spark * ground.gloss * 1.6;
         color *= 1.0 + shine * mix(-0.30, 0.35, smoothstep(-0.25, 0.45, mirror.y));
     }
-    if (in.material == PLAIN && (in.form == LUCENT || in.form == BOARD)) {
+    if (in.material == PLAIN && in.form == LUCENT) {
         color += base * 0.7;
     }
     var cover = in.color.a;

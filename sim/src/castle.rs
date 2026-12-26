@@ -175,7 +175,7 @@ pub struct Floor {
     pub hazards: Vec<Hazard>,
     /// 보스가 만든, 건드릴 수 있는 물건.
     pub props: Vec<Prop>,
-    /// 보스를 이긴 뒤 떨어지는 팻말과, 박혀서 상을 줬는지.
+    /// 보스를 이긴 뒤 떨어지는 등롱과, 박혀서 상을 줬는지.
     pub sign: Option<Sign>,
     pub signed: bool,
     /// 원소 스킬로 만들어져 곧 사라질 것들.

@@ -294,7 +294,7 @@ pub struct Party {
     pub cleared: Vec<Place>,
     #[serde(default)]
     pub skills: Vec<Skill>,
-    /// 팻말에서 성장 점수를 받은 층.
+    /// 보스 뒤의 등롱에서 성장 점수를 받은 층.
     #[serde(default)]
     pub signs: Vec<Place>,
     /// 안뜰에서 주운 동전의 자리. 안뜰은 늘 새로 지으므로 따로 적는다.
@@ -432,11 +432,11 @@ pub enum Event {
     Secret,
     /// 구슬이 터지며 능력을 배웠다.
     Learned(Skill),
-    /// 팻말이 떨어지기 시작했다.
+    /// 등롱이 떨어지기 시작했다.
     Whistle,
-    /// 팻말을 쳤다. 값은 친 횟수.
+    /// 등롱을 쳤다. 값은 친 횟수.
     Knock(u32),
-    /// 팻말이 박혔다. 번갈아 쳐서 더 받은 동전이 따라온다.
+    /// 등롱이 박혔다. 번갈아 쳐서 더 받은 동전이 따라온다.
     Prize(Prize, u32),
     /// 원소 스킬을 썼다.
     Cast(Spell),

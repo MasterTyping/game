@@ -1,4 +1,4 @@
-//! 지하 서고인 미로: 석관처럼 덮은 낮은 벽, 촛대와 책장과 석상, 길을 알리는 돌과 팻말.
+//! 지하 서고인 미로: 석관처럼 덮은 낮은 벽, 촛대와 책장과 석상, 길을 알리는 돌.
 
 use glam::{Quat, Vec3};
 use sim::level::{Level, Look, SwitchKind};
@@ -6,7 +6,7 @@ use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
 use super::THEME;
 use super::meadow::{candles, stands};
-use crate::models::{Rig, guidepost, hex, random};
+use crate::models::{Rig, hex, random};
 use crate::render::{BRICK, Instance, PLAIN, STONE};
 use crate::shapes::Shape::*;
 
@@ -93,7 +93,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
         if (foot.x - west) < 65.0 {
             for n in 0..(long / 4.0) as u32 {
                 let spot = foot + turn * Vec3::X * ((n as f32 + 0.3 + next() * 0.4) * 8.0 - long) + Vec3::Y * (top + 0.04);
-                if level.switches.iter().any(|s| s.pos.distance(spot) < 3.0) || level.signs.iter().any(|s| (s.pos - spot).with_y(0.0).length() < 3.5) {
+                if level.switches.iter().any(|s| s.pos.distance(spot) < 3.0) {
                     continue;
                 }
                 candles(out, spot, next() * TAU);
@@ -124,10 +124,6 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
         }
     }
 
-    // 뜰로 들어가는 길목의 팻말. 길 가장자리에 둔다.
-    for (x, z, turn) in [(28.9, 7.2, PI), (13.6, -3.2, FRAC_PI_2), (35.1, -25.4, 0.0), (45.4, 3.2, -FRAC_PI_2), (55.0, 3.2, -FRAC_PI_2), (62.6, -3.6, 0.0)] {
-        guidepost(out, Vec3::new(at + x, 0.0, z), Quat::from_rotation_y(turn), 1.2);
-    }
     // 높이 건 화로를 받치는 돌 선반
     let mut rig = Rig { material: STONE, ..Rig::new(out, Vec3::ZERO, Quat::IDENTITY) };
     for s in level.switches.iter().filter(|s| s.kind == SwitchKind::Brazier && s.pos.y > 2.0 && super::maze(s.pos.x)) {

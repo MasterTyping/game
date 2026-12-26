@@ -10,9 +10,9 @@ use sim::rooms::{COLUMN_Z, COLUMNS, STEPS, STEPS_DEEP};
 use crate::dressing::gothic;
 use crate::{devices, fx, theatre};
 use crate::garden::{THEME, turf};
-use crate::models::{Rig, Theme, guidepost, hex, instance, prop, random};
+use crate::models::{Rig, Theme, hex, instance, prop, random};
 use crate::render::{BRICK, BUBBLE, ENERGY, GLOW, GRASS, Instance, PLAIN, WHOLE, WOOD};
-use crate::shapes::Shape::{Armillary, Ball, BellEnamel, Box, Bush, CageLamp, CordChain, CordRope, Flower, LampGlass, LeadedPane, MillDrum, Debris, Rock, Rose, RoseGlass, Shaft, SongBell, WellBucket};
+use crate::shapes::Shape::{Armillary, Ball, BellEnamel, Box, Bush, CageLamp, CordChain, CordRope, Flower, LampGlass, LeadedPane, MillDrum, Debris, Rock, Rose, RoseGlass, SongBell, WellBucket};
 
 const LEAVES: [u32; 3] = [0x4f9e3c, 0x5fae45, 0x3f8f58];
 const PETALS: [u32; 3] = [0xff8fb0, 0xf7f4ff, 0xffd84a];
@@ -20,11 +20,6 @@ const PETALS: [u32; 3] = [0xff8fb0, 0xf7f4ff, 0xffd84a];
 pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     dress(out, level, &THEME);
     theatre::decor(out, level);
-    // 갈림길마다 갈 쪽을 가리킨다. 1번 방의 가운데 단만 서쪽으로 간다. 마지막 것은 우물 바닥에서 웅덩이 너머의 둥지를 가리킨다.
-    for (x, y, west) in [(9.0, 0.0, false), (126.5, 0.0, false), (196.0, 12.0, true), (121.0, 12.0, true), (116.0, 24.0, false), (317.0, 0.0, false)] {
-        let turn = Quat::from_rotation_y(if west { PI } else { 0.0 });
-        guidepost(out, Vec3::new(x, y, if x < 240.0 { -7.2 } else { -4.2 }), turn, 1.3);
-    }
     // 긴 길의 끝마다 달빛이 비치는 큰 장미창: 첫 질주에서 보이는 굴뚝의 벽, 땅의 끝, 가운데 단의 끝, 종 벽 너머.
     rose(out, Vec3::new(82.97, 20.2, 0.0), -FRAC_PI_2, 2.5);
     rose(out, Vec3::new(240.95, 8.0, 0.0), -FRAC_PI_2, 2.4);
@@ -138,14 +133,7 @@ pub fn dress(out: &mut Vec<Instance>, level: &Level, theme: &Theme) {
         let hangs = !level.blocks.iter().any(|b| ((e.home - b.center).abs() - b.half).max_element() < 1.0 && b.center.y < e.home.y);
         if let Some(ceiling) = level.blocks.iter().filter(under).map(gap).filter(|&g| g > 0.0).min_by(f32::total_cmp).filter(|_| hangs) {
             let foot = e.home - Vec3::Y * 0.4;
-            // 뒤에 안내판이 있으면 밧줄이 글자를 가르지 않게, 판 밑의 벽에서 뻗은 쇠막대에 건다.
-            let board = level.signs.iter().find(|s| s.across == Vec3::X && s.pos.z < foot.z && (s.pos.x - foot.x).abs() < 3.8 && (0.0..ceiling).contains(&(s.pos.y - foot.y)));
-            let hang = board.map_or(Vec3::Y * (ceiling + 0.4), |s| Vec3::Y * (s.pos.y - 1.9 - foot.y));
-            [-1.1, 1.1].into_iter().for_each(|x| devices::cord(out, CordRope, foot + Vec3::X * x, foot + hang + if board.is_some() { Vec3::ZERO } else { Vec3::X * x }, 1.2));
-            if let Some(s) = board {
-                let long = foot.z + 0.3 - s.pos.z + 1.0;
-                Rig::new(out, foot + hang + Vec3::Z * 0.3, Quat::from_rotation_x(-FRAC_PI_2)).part(Shaft, [0.0; 3], [0.22, long / 4.0, 0.22], 0xffffff);
-            }
+            [-1.1, 1.1].into_iter().for_each(|x| devices::cord(out, CordRope, foot + Vec3::X * x, foot + Vec3::new(x, ceiling + 0.4, 0.0), 1.2));
         }
     }
 }

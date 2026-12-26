@@ -1,6 +1,6 @@
 //! 앞마당의 모습. 울타리 성의 창과 깃발, 문마다 그 방을 알리는 문장.
 
-use std::f32::consts::{FRAC_PI_2, PI};
+use std::f32::consts::FRAC_PI_2;
 
 use glam::{Quat, Vec3};
 use sim::garden::yard::MOUNDS;
@@ -9,7 +9,7 @@ use sim::level::Level;
 use super::{WARM, turf};
 use crate::rooms::{candles, rose};
 use crate::dressing::gothic;
-use crate::models::{Rig, guidepost, hex};
+use crate::models::{Rig, hex};
 use crate::render::{Instance, PLAIN, STONE};
 use crate::shapes::Shape::*;
 
@@ -21,7 +21,7 @@ const DECKS: [[f32; 3]; 3] = [[5.4, 21.4, 24.0], [21.4, 66.6, 12.0], [66.6, 82.0
 pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
     let v = |x: f32, y: f32, z: f32| Vec3::new(at + x, y, z);
     for [west, east, top] in DECKS {
-        // 서쪽 끝에는 쏘기 안내판이 걸려 있다.
+        // 서쪽 끝은 첫 벽이 훤히 보이게 비운다.
         for x in [west + 0.6, east - 0.6].into_iter().filter(|x| *x > 7.0) {
             gothic::pillar(out, v(x, 0.0, FRONT), Quat::IDENTITY, top - 1.0, false, WARM);
         }
@@ -60,10 +60,6 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
         for i in 1..(top / 2.5) as u32 {
             rig.turned(Shaft, Vec3::new(x + 1.7, i as f32 * 2.5, FRONT + 0.06), Quat::from_rotation_z(FRAC_PI_2), Vec3::new(0.18, 0.85, 0.18), hex(0x6a6e74));
         }
-    }
-    // 첫 팻말은 처음 선 두 사람과 겹치지 않게 앞에 둔다.
-    for (x, y, turn) in [(6.6, 0.0, 0.0), (55.5, 12.0, 0.0), (28.6, 12.0, PI)] {
-        guidepost(out, v(x, y, if y > 0.0 { -7.2 } else { -1.2 }), Quat::from_rotation_y(turn), 1.3);
     }
     let ways = &level.floor.as_ref().expect("정원이다").passages;
     for (n, way) in ways.iter().take(9).enumerate().filter(|(n, _)| n % 2 == 0) {
