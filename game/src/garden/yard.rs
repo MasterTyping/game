@@ -15,7 +15,7 @@ use super::WARM;
 use crate::rooms::{candles, rose};
 use crate::dressing::gothic;
 use crate::models::{Rig, hex, instance};
-use crate::render::{GRASS, Instance, PLAIN, STONE};
+use crate::render::{GRASS, Instance, PLAIN};
 use crate::shapes::Shape::*;
 use crate::theatre::{stone, stream};
 
@@ -140,20 +140,10 @@ fn on(world: &World, group: usize) -> bool {
     world.level.group_on(group, world.tick)
 }
 
-/// 문 위의 문장: 나무, 꽃, 산울타리, 바람개비, 깃발.
+/// 문 위의 문장: 나무, 장미, 엉겅퀴, 풍차의 날개, 성벽의 망루. 문 너머의 방에서 보게 될 것이다.
 fn crest(out: &mut Vec<Instance>, at: Vec3, room: usize) {
-    let mut rig = Rig { material: STONE, ..Rig::new(out, at, Quat::IDENTITY) };
-    rig.part(Roundel, [0.0; 3], [1.0; 3], WARM);
-    rig.material = PLAIN;
-    // 짙은 나무와 산울타리가 그늘진 돌에 묻히지 않게 밝은 바탕을 댄다.
-    rig.turned(Cylinder, Vec3::Z * 0.09, Quat::from_rotation_x(FRAC_PI_2), Vec3::new(1.36, 0.04, 1.36), hex(0x9aa0a2));
-    match room {
-        0 => rig.part(OakTree, [0.0, -0.45, 0.16], [0.25, 0.25, 0.12], WARM),
-        1 => rig.part(Bloom, [0.0, 0.0, 0.18], [0.5, 0.5, 0.3], 0xb04c66),
-        2 => rig.part(HedgeRow, [0.0, -0.4, 0.16], [0.42, 0.34, 0.14], 0xffffff),
-        3 => rig.part(Pinwheel, [0.0, 0.0, 0.25], [0.62; 3], 0xffffff),
-        _ => rig.part(Crenel, [0.0, -0.4, 0.16], [0.46, 0.55, 0.2], WARM),
-    }
+    // 등불이 닿지 않는 높이라 제 빛깔이 조금 비쳐 나오게 한다.
+    Rig::new(out, at, Quat::IDENTITY).lucent([CrestTree, CrestRose, CrestThistle, CrestSails, CrestTower][room], Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::new(0.62, 0.57, 0.5));
 }
 
 /// 벽에 드리운 천.

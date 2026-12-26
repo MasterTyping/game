@@ -9,11 +9,11 @@ use sim::World;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::forms;
-use crate::fx;
+use crate::fx::{self, Bulk, Style};
 use crate::garden::THEME;
 use crate::hud::COLORS;
 use crate::models::{hex, instance, random};
-use crate::render::{BRICK, GLOW, Instance, PLAIN, STREAM};
+use crate::render::{BRICK, Instance, PLAIN, STREAM};
 use crate::shapes::Shape::{self, *};
 
 /// 땅과 겹치는 단의 모형을 이만큼 띄워 깜박이지 않게 한다. 바닥에 그리는 빛은 이보다 높다.
@@ -148,9 +148,9 @@ pub(crate) fn winds(out: &mut Vec<Instance>, world: &World, floor: &Floor, room:
         let way = floor.currents[ride.current].way(ride.line, ride.far);
         let own = hex(COLORS[i as usize]);
         fx::sprite(out, at, 3.4, (own, 0.9), (0, 0.0, 0.0));
-        // 몸을 두른 고리는 빛에 씻기지 않는 제 색이다.
+        // 몸을 감아 도는 바람은 빛에 씻기지 않는 제 색이다.
         for (far, wide) in [(-0.9, 1.5), (-1.7, 1.15)] {
-            out.push(instance(Ring, at + way * far + Vec3::Y * 0.2, Quat::from_rotation_arc(Vec3::Y, way), Vec3::new(wide, 0.5, wide), own.extend(1.0), GLOW));
+            fx::bulk(out, (Bulk::Swirl, Style::Tint(own)), at + way * far + Vec3::Y * 0.2, Quat::from_rotation_arc(Vec3::Y, way), Vec3::new(wide, 0.5, wide) * 1.5, 1.4, (i, 0.0));
         }
         for k in 0..4 {
             let side = Quat::from_axis_angle(way, k as f32 * TAU / 4.0 + time * 2.0) * way.cross(Vec3::Y).normalize_or(Vec3::X);
