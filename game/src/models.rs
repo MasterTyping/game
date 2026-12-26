@@ -533,9 +533,9 @@ fn lucent(out: &mut Vec<Instance>, shape: Shape, at: Vec3, rot: Quat, size: Vec3
     out.push(Instance { form: LUCENT, ..instance(shape, at, rot, size, Vec4::ONE, PLAIN) });
 }
 
-/// 연출의 눈이 비켜 갈 배경. 홀로 서서 뒤의 것을 가리는 바람개비다.
+/// 연출의 눈이 비켜 갈 배경. 홀로 서서 뒤의 것을 가리는 바람개비와 언덕의 깃발이다.
 pub fn clutter(scenery: &[Instance]) -> Vec<Block> {
-    let kinds = [(Pinwheel, Vec3::ZERO, Vec3::new(1.0, 1.0, 0.2))];
+    let kinds = [(Pinwheel, Vec3::ZERO, Vec3::new(1.0, 1.0, 0.2)), (HillPennon, Vec3::new(1.6, 2.6, 2.25), Vec3::new(0.7, 0.5, 0.15))];
     let block = |i: &Instance| {
         let (_, at, half) = kinds.into_iter().find(|k| k.0 as u32 == i.shape)?;
         let (size, rot, _) = i.model.to_scale_rotation_translation();
@@ -1258,7 +1258,7 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
     match floor.place {
         Place::Garden => {
             garden::hill::scene(out, world, time);
-            garden::meadow::scene(out, world);
+            garden::meadow::scene(out, world, time);
         }
         Place::Clock => {
             clock::face::scene(out, world, time);

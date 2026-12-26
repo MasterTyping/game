@@ -1,6 +1,6 @@
 //! 무너진 신자석: 골짜기의 물레바퀴와 수로, 부러진 기둥, 벼랑의 바위, 길가의 촛대.
 
-use std::f32::consts::{FRAC_PI_2, TAU};
+use std::f32::consts::FRAC_PI_2;
 
 use glam::{Quat, Vec3};
 use sim::World;
@@ -9,11 +9,14 @@ use sim::garden::meadow::{CROWN, CROWNS, POOL, WATER, swell};
 use sim::garden::wheel::{self, MIDDLE, REACH, VALLEY};
 use sim::level::{Level, Look};
 
+use super::mill::timber;
 use super::{THEME, turf};
 use crate::dressing::gothic;
+use crate::fx;
 use crate::models::{Rig, hex, instance, random};
-use crate::render::{BRICK, GLAZED, GLOW, Instance, PLAIN, STONE, WOOD};
+use crate::render::{BRICK, GLAZED, GLOW, Instance, PLAIN, STONE};
 use crate::shapes::Shape::*;
+use crate::theatre::stone;
 
 const WIDE: f32 = 345.0;
 
@@ -101,47 +104,42 @@ fn north(out: &mut Vec<Instance>, at: f32) {
 
 /// 골짜기를 건너는 두 줄의 다리. 바퀴의 테가 그 위를 구른다.
 fn valley(out: &mut Vec<Instance>, at: f32) {
-    let rail = -REACH - RIM;
+    let count = (VALLEY / 10.0).round();
+    let long = VALLEY / count;
     for z in [MIDDLE - TREAD, MIDDLE + TREAD] {
-        let mut rig = Rig { material: STONE, ..Rig::new(out, Vec3::new(at - VALLEY / 2.0, rail, z), Quat::IDENTITY) };
-        rig.part(Box, [0.0, -0.7, 0.0], [VALLEY + 3.0, 1.4, 1.5], THEME.wall.1);
-        rig.material = STONE;
-        rig.part(Box, [0.0, -0.05, 0.0], [VALLEY + 3.0, 0.3, 1.8], THEME.trim);
-        let count = (VALLEY / 10.0) as i32;
-        for n in 0..=count {
-            let x = (n as f32 / count as f32 - 0.5) * (VALLEY - 2.0);
-            rig.material = STONE;
-            rig.part(Box, [x, -8.0, 0.0], [2.2, 14.0, 1.4], THEME.wall.1);
-            rig.material = STONE;
-            rig.part(Box, [x, -1.7, 0.0], [3.6, 0.7, 1.7], THEME.trim);
+        for n in 0..count as u32 {
+            stone(out, ValleyPier, Vec3::new(at - VALLEY + (n as f32 + 0.5) * long, -DROP - RIM, z), Quat::IDENTITY, Vec3::new(long / 10.0, 1.0, 1.0));
         }
     }
 }
 
-/// 테의 두께와, 한가운데에서 두 테까지.
-const RIM: f32 = 0.45;
+/// 축이 널의 윗면보다 낮은 만큼, 축에서 쇠레일까지, 한가운데에서 두 테까지.
+const DROP: f32 = 0.35;
+const RIM: f32 = REACH + 0.59;
 const TREAD: f32 = 3.9;
 
 /// 틱마다 구르는 물레바퀴의 테와 살. 널과 가운데 발판은 여느 발판처럼 그린다.
-pub fn scene(out: &mut Vec<Instance>, world: &World) {
+pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
     let Some((floor, wheel)) = world.level.floor.as_ref().and_then(|f| Some((f, f.wheel.as_ref()?))) else { return };
     let room = floor.room(wheel.axle());
     if !world.players.iter().flatten().any(|p| floor.room(p.pos) == room) {
         return;
     }
-    let axle = wheel.axle() - Vec3::Y * 0.35;
+    let axle = wheel.axle() - Vec3::Y * DROP;
     for side in [-1.0, 1.0] {
-        let mut rig = Rig { material: WOOD, ..Rig::new(out, axle + Vec3::Z * side * TREAD, Quat::from_rotation_z(-wheel.angle())) };
-        for n in 0..wheel::PLANKS * 2 {
-            let turn = Quat::from_rotation_z(n as f32 * TAU / (wheel::PLANKS * 2) as f32);
-            let long = REACH * TAU / (wheel::PLANKS * 2) as f32;
-            rig.turned(Box, turn * Vec3::Y * REACH, turn, Vec3::new(long * 1.03, RIM * 2.0, 0.5), hex([0x6a5444, 0x5c4a3e][n % 2]));
-            if n % 2 == 0 {
-                rig.turned(Box, turn * Quat::from_rotation_z(FRAC_PI_2) * Vec3::Y * REACH / 2.0, turn * Quat::from_rotation_z(FRAC_PI_2), Vec3::new(0.34, REACH, 0.26), hex(0x74604c));
+        let hub = axle + Vec3::Z * side * TREAD;
+        timber(out, ValleyWheel, hub, Quat::from_rotation_z(-wheel.angle()), Vec3::ONE);
+        // 구르는 동안 레일에 물린 쇠테가 불티를 튀기고 먼지를 끌어, 지금 가는지 빗장에 걸렸는지 보인다.
+        let fast = wheel.speed.abs() / 4.0;
+        if fast > 0.1 {
+            let rail = hub - Vec3::Y * (REACH + 0.45);
+            for k in 0..3 {
+                let age = (time * 2.0 + k as f32 / 3.0).fract();
+                let seed = (time * 2.0 + k as f32 / 3.0) as u32 * 3 + k;
+                fx::sparks(out, rail, age * 24.0, (4, 3.5 * fast.min(1.5)), seed);
+                fx::puff(out, rail - Vec3::X * wheel.speed.signum() * (0.4 + age * 1.6), 1.2, hex(0x5a5650), (seed, age));
             }
         }
-        rig.material = STONE;
-        rig.turned(Cylinder, Vec3::ZERO, Quat::from_rotation_x(FRAC_PI_2), Vec3::new(2.4, 0.7, 2.4), hex(0x5d6b78));
     }
 }
 

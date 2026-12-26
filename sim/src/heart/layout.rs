@@ -56,14 +56,14 @@ pub const FALL: f32 = 10.5;
 
 // 스위치의 번호. 같은 색으로 그린다.
 /// 홀 북쪽의 국자에 물이 차 있다.
-pub(super) const LADLE: usize = 1;
+pub const LADLE: usize = 1;
 pub const YARD: usize = 5;
 pub(super) const LAMPS: usize = 6;
 pub const WINDOW: usize = 7;
 /// 고리의 빗장. 서쪽 첫째와 둘째, 동쪽 첫째와 둘째이고 저마다 반대쪽 발판이 연다.
 pub(super) const MEET: usize = 12;
 /// 구르는 방의 두 닻.
-pub(super) const SPIN: usize = 13;
+pub const SPIN: usize = 13;
 /// 눈의 둘레에 매달린 여섯 예배당의 첫째. 차례로 여섯이다.
 pub const EYES: usize = 14;
 /// 뒤집히는 방. 양쪽 톱니에 한 번씩 걸면 꼭대기의 문이 열린다.

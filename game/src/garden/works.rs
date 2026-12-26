@@ -14,7 +14,7 @@ use crate::shapes::Shape;
 use crate::sound::{BELL, HARP, Note, TOLL, WIND, WOOD};
 use crate::works::Works;
 
-pub const WORKS: Works = Works { kits: &[(include_bytes!("../../assets/dressing/gallery.glb"), &GALLERY), (include_bytes!("../../assets/dressing/drywell.glb"), &WELL), (include_bytes!("../../assets/dressing/yard.glb"), &YARD), (include_bytes!("../../assets/dressing/tree.glb"), &TREE), (include_bytes!("../../assets/dressing/meadow.glb"), &MEADOW), (include_bytes!("../../assets/dressing/thistle.glb"), &THISTLE), (include_bytes!("../../assets/dressing/mill.glb"), &MILL), (include_bytes!("../../assets/dressing/rampart.glb"), &RAMPART), (include_bytes!("../../assets/dressing/choir.glb"), &CHOIR), (include_bytes!("../../assets/dressing/balls.glb"), &COURT), (include_bytes!("../../assets/dressing/posts.glb"), &POSTS)], standing: &[], plain: &[], jutting: &[], scene, cue, sounds: &SOUNDS };
+pub const WORKS: Works = Works { kits: &[(include_bytes!("../../assets/dressing/gallery.glb"), &GALLERY), (include_bytes!("../../assets/dressing/drywell.glb"), &WELL), (include_bytes!("../../assets/dressing/yard.glb"), &YARD), (include_bytes!("../../assets/dressing/tree.glb"), &TREE), (include_bytes!("../../assets/dressing/meadow.glb"), &MEADOW), (include_bytes!("../../assets/dressing/thistle.glb"), &THISTLE), (include_bytes!("../../assets/dressing/mill.glb"), &MILL), (include_bytes!("../../assets/dressing/rampart.glb"), &RAMPART), (include_bytes!("../../assets/dressing/choir.glb"), &CHOIR), (include_bytes!("../../assets/dressing/balls.glb"), &COURT), (include_bytes!("../../assets/dressing/posts.glb"), &POSTS), (include_bytes!("../../assets/dressing/gardenworks.glb"), &DEVICES)], standing: &[], plain: &[], jutting: &[], scene, cue, sounds: &SOUNDS };
 
 const GALLERY: [(Shape, &str); 13] = [
     (Shape::GalleryMid, "GalleryMid"),
@@ -196,6 +196,24 @@ const COURT: [(Shape, &str); 2] = [
 const POSTS: [(Shape, &str); 2] = [
     (Shape::MillPostsA, "MillPostsA"),
     (Shape::MillPostsB, "MillPostsB"),
+];
+
+const DEVICES: [(Shape, &str); 15] = [
+    (Shape::ValleyWheel, "ValleyWheel"),
+    (Shape::ValleyPier, "ValleyPier"),
+    (Shape::KeyBow, "KeyBow"),
+    (Shape::KeyGlass, "KeyGlass"),
+    (Shape::KeyBit, "KeyBit"),
+    (Shape::MillCradle, "MillCradle"),
+    (Shape::CrestTree, "CrestTree"),
+    (Shape::CrestRose, "CrestRose"),
+    (Shape::CrestThistle, "CrestThistle"),
+    (Shape::CrestSails, "CrestSails"),
+    (Shape::CrestTower, "CrestTower"),
+    (Shape::FirePerch, "FirePerch"),
+    (Shape::HillSail, "HillSail"),
+    (Shape::HillDeck, "HillDeck"),
+    (Shape::HillPennon, "HillPennon"),
 ];
 
 fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {

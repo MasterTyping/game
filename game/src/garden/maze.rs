@@ -11,8 +11,8 @@ use super::meadow::{candles, stands};
 use crate::forms::tinted;
 use crate::fx;
 use crate::hud::COLORS;
-use crate::models::{Rig, hex, instance, random};
-use crate::render::{GLOW, Instance, PILLAR, PLAIN, STONE};
+use crate::models::{hex, instance, random};
+use crate::render::{GLOW, Instance, PILLAR, PLAIN};
 use crate::shapes::Shape::{self, *};
 use crate::theatre::{self, PROUD, stone};
 
@@ -149,13 +149,10 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
             candles(out, west + *w + side + Vec3::Y * 0.06, (n * 5 + k) as f32);
         }
     }
-    // 높이 건 화로를 받치는 돌 선반
-    let mut rig = Rig { material: STONE, ..Rig::new(out, Vec3::ZERO, still) };
+    // 높이 건 화로를 받치는 돌기둥
     for s in level.switches.iter().filter(|s| s.kind == SwitchKind::Brazier && s.pos.y > 2.0 && super::maze(s.pos.x)) {
         let foot = s.pos - Vec3::Y;
-        rig.turned(Box, foot - Vec3::Y * 0.15, still, Vec3::new(1.32, 0.3, 1.3), Vec3::ONE);
-        let low = ISLES[2].2;
-        rig.turned(Box, foot.with_y((low + foot.y - 0.3) / 2.0), still, Vec3::new(0.4, foot.y - 0.3 - low, 0.4), Vec3::ONE);
+        stone(out, FirePerch, foot, still, Vec3::new(1.0, (foot.y - ISLES[2].2) / 4.0, 1.0));
     }
     // 반쪽 열쇠가 뜬 자리
     stone(out, WindRing, west + Vec3::new(156.0, 0.05, 0.0), still, Vec3::splat(1.3));

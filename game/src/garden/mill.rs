@@ -8,14 +8,13 @@ use std::f32::consts::{FRAC_PI_2, PI};
 
 use super::SPANS;
 
+use crate::devices;
 use crate::rooms::candles;
 use crate::models::{Rig, instance};
-use crate::render::{BRICK, Instance, PLAIN, WOOD};
+use crate::render::{BRICK, Instance, PLAIN};
 use crate::shapes::Shape::{self, *};
 use crate::theatre::{PROUD, stone};
 
-/// 기름때가 앉은 쇠.
-const IRON: u32 = 0x4c4f54;
 /// 탑의 가운데와 폭, 단의 북쪽 끝. 뒷벽과의 사이에 굴대와 바퀴가 돈다.
 const MIDDLE: f32 = 24.0;
 const WIDE: f32 = 48.0;
@@ -67,16 +66,14 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
         }
     }
 
-    let mut rig = Rig::new(out, Vec3::X * at, Quat::IDENTITY);
-    // 허공의 장치를 매단 대들보와 사슬: 우리의 바람개비, 솥, 날개 뒤의 바람개비
-    rig.material = WOOD;
+    // 허공의 장치를 얹은 쇠 받침과 사슬: 우리의 바람개비, 솥, 날개 뒤의 바람개비
     for (x, low, high, z) in [(22.5, 3.75, 10.3, -1.2), (22.0, 13.4, 18.5, -2.5), (46.0, 23.75, 34.8, 0.0)] {
         for side in [-1.0, 1.0] {
-            rig.part(Box, [x + side * 1.35, (low + high) / 2.0, z - 0.2], [0.14, high - low, 0.14], 0x4a5058);
+            devices::cord(out, CordChain, v(x + side * 1.42, low + 0.12, z), v(x + side * 1.42, high, z), 1.0);
         }
-        rig.part(Box, [x, low - 0.12, z], [2.9, 0.22, 1.5], IRON);
+        stone(out, MillCradle, v(x, low - 0.01, z), still, Vec3::ONE);
     }
-    rig.material = PLAIN;
+    let mut rig = Rig::new(out, Vec3::X * at, Quat::IDENTITY);
 
     // 북쪽 구석의 곡식 자루
     for (x, y) in [(10.6, 0.0), (18.0, 11.0), (33.0, 23.0), (41.0, 35.5)] {
@@ -96,7 +93,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
 }
 
 /// 볕에 바랜 나무로 짠 것.
-fn timber(out: &mut Vec<Instance>, shape: Shape, at: Vec3, turn: Quat, size: Vec3) {
+pub(super) fn timber(out: &mut Vec<Instance>, shape: Shape, at: Vec3, turn: Quat, size: Vec3) {
     out.push(instance(shape, at, turn, size, Vec3::new(1.9, 1.85, 1.8).extend(1.0), PLAIN));
 }
 

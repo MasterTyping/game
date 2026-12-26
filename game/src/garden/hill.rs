@@ -8,18 +8,20 @@ use sim::garden::hill::{CORE, DECK, DECKS, RIM, SAIL, TOWER, spot};
 use sim::level::Level;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
+use super::mill::timber;
 use super::{PETALS, THEME};
 use crate::dressing::gothic;
+use crate::devices;
+use crate::forms::tinted;
 use crate::fx;
-use crate::models::{Rig, hex};
-use crate::render::{BRICK, GLOW, Instance, PLAIN, STONE, WOOD};
+use crate::models::{Rig, hex, instance, random};
+use crate::render::{BRICK, Instance, PLAIN, RUNE, STONE};
 use crate::shapes::Shape::*;
+use crate::theatre::stone;
 
 const WALL: u32 = 0x868c90;
 const TRIM: u32 = 0xb4b8ba;
 const SLATE: u32 = 0x3e444c;
-const TIMBER: u32 = 0x54402e;
-const CLOTHS: [u32; 2] = [0x8c9296, 0x4a5f9c];
 /// 무대 밑의 바위. 구덩이의 어둠에 묻힌다.
 const UNDER: u32 = 0x5c6064;
 const ROCKS: [u32; 2] = [0x565a5e, 0x4a4e52];
@@ -92,17 +94,11 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
 
     let [far, top, half] = DECK;
     for (n, turn) in DECKS.into_iter().enumerate() {
-        let mut rig = Rig { material: STONE, ..Rig::new(out, center + spot(turn, far) + Vec3::Y * top, Quat::IDENTITY) };
-        let wide = half * 2.0;
-        rig.part(Box, [0.0, -0.2, 0.0], [wide, 0.4, wide], TRIM);
-        rig.part(Box, [0.0, -0.7, 0.0], [wide * 0.86, 0.6, wide * 0.86], 0x7a8084);
-        rig.turned(Rock, Vec3::NEG_Y * 1.9, Quat::from_rotation_y(turn), Vec3::new(wide * 0.85, 3.4, wide * 0.85), hex(ROCKS[n % 2]));
         // 멀리서도 오를 곳이 보이게 깃대를 세운다.
-        rig.material = WOOD;
-        let pole = Vec3::new(half - 0.35, 1.7, half - 0.35);
-        rig.turned(Cylinder, pole, Quat::IDENTITY, Vec3::new(0.14, 3.4, 0.14), hex(TIMBER));
-        rig.material = PLAIN;
-        rig.turned(Box, pole + Vec3::new(-0.7, 1.2, 0.0), Quat::IDENTITY, Vec3::new(1.3, 0.8, 0.06), hex(PETALS[n]));
+        let at = center + spot(turn, far) + Vec3::Y * top;
+        let size = Vec3::new(half / 2.6, 1.0, half / 2.6);
+        stone(out, HillDeck, at, Quat::IDENTITY, size);
+        out.push(instance(HillPennon, at, Quat::IDENTITY, size, hex(PETALS[n]).extend(1.0), PLAIN));
     }
 }
 
@@ -136,40 +132,53 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
         }
     }
     let [far, long, half] = SAIL;
-    for (n, piece) in sails.iter().enumerate() {
+    for piece in sails.iter() {
         for b in piece.boxes(&world.level) {
-            let mut rig = Rig { material: WOOD, ..Rig::new(out, b.center + Vec3::Y * b.half.y, b.rot) };
-            for i in 0..7 {
-                rig.part(Box, [(i as f32 - 3.0) * long * 2.0 / 7.0, -0.09, 0.0], [long * 2.0 / 7.0 - 0.08, 0.18, half * 2.0], [0x56626e, 0x4a5560][i % 2]);
+            let top = b.center + Vec3::Y * b.half.y;
+            timber(out, HillSail, top, b.rot, Vec3::new(long / 4.6, 1.0, half / 2.2));
+            // 탑의 꼭대기에서 날개를 매단 사슬. 화면을 가리지 않게 날개마다 하나다.
+            let nail = (center - top).with_y(0.0).normalize_or(Vec3::X) * (far - TOWER[0]) + Vec3::Y * (TOWER[1] - 0.6 - top.y + center.y);
+            // 이야기의 화면은 낮아서 사슬이 말하는 얼굴을 가로지른다.
+            if world.cinema(1.0).is_none() {
+                devices::cord(out, CordChain, top - b.rot * Vec3::X * (long - 0.3), top + nail, 0.8);
             }
-            for side in [-1.0, 1.0] {
-                rig.part(Box, [0.0, -0.3, side * (half - 0.2)], [long * 2.0, 0.35, 0.3], TIMBER);
-                rig.material = PLAIN;
-                rig.part(Box, [0.0, -0.45, side * half * 0.5], [long * 1.9, 0.06, half * 0.8], CLOTHS[n % 2]);
-                rig.material = WOOD;
-            }
-            // 탑의 꼭대기에서 날개를 매단 밧줄. 화면을 가리지 않게 날개마다 하나다.
-            let (from, to) = (Vec3::new(TOWER[0] - far, TOWER[1] - 0.6 - b.center.y - b.half.y + center.y, 0.0), Vec3::new(-long + 0.3, 0.0, 0.0));
-            rig.turned(Cylinder, (from + to) / 2.0, Quat::from_rotation_arc(Vec3::Y, (to - from).normalize()), Vec3::new(0.12, from.distance(to), 0.12), hex(TIMBER));
         }
     }
     // 고리가 떨어진 자리에는 회오리가 돈다. 떨어져도 이 바람이 돌려보낸다.
     let lost = ring.iter().map(|p| p.part).fold(0.0, f32::max);
     if lost > 0.0 {
-        let mut rig = Rig { material: GLOW, ..Rig::new(out, center, Quat::IDENTITY) };
-        for n in 0..56 {
+        // 가는 자락들을 서로 겹쳐 휘어, 언덕을 감아 도는 긴 바람 줄기로 잇는다.
+        for n in 0..96 {
+            let (band, step) = (n / 12, (n % 12) as f32);
+            let far = CORE + 2.0 + (band * 5 % 8) as f32 * 0.9;
+            let turn = time * (0.45 + (band % 3) as f32 * 0.1) + band as f32 * 2.4 + step * 1.3 / far;
+            let at = center + spot(turn, far) - Vec3::Y * (2.6 + (band * 3 % 8) as f32 * 0.6);
+            let bright = 0.5 * ((step + 1.0) / 12.0 * PI).sin().max(0.1);
+            fx::trail(out, at, spot(turn + FRAC_PI_2, 1.0), (0.26, 4.2), (hex(0xbfe9d8), bright * lost), band as u32 * 17);
+        }
+        for n in 0..24 {
             let seed = n as f32 * 0.618;
             let turn = time * (0.5 + (n % 5) as f32 * 0.09) + seed * TAU;
-            let at = spot(turn, CORE + 2.5 + (seed * 5.3).fract() * (RIM - CORE)) - Vec3::Y * (2.6 + (seed * 9.7).fract() * 5.0);
-            rig.turned(Box, at, Quat::from_rotation_y(turn + FRAC_PI_2), Vec3::new(3.2 * lost, 0.06, 0.09), hex([0xe8fbff, 0xbfe9d8][n % 2]));
+            let at = center + spot(turn, CORE + 2.5 + (seed * 5.3).fract() * (RIM - CORE)) - Vec3::Y * (2.6 + (seed * 9.7).fract() * 5.0);
+            out.push(instance(WindLeaf, at, Quat::from_rotation_y(turn * 3.0) * Quat::from_rotation_x(time * 4.0 + seed), Vec3::splat(0.6 * lost), hex(super::DEAD[n % 2]).extend(1.0), PLAIN));
         }
     }
 }
 
-/// 바람을 피할 수 있는 풍차 뒤의 자리.
-pub fn lee(out: &mut Vec<Instance>, center: Vec3, wind: Vec3) {
-    let mut rig = Rig { material: GLOW, ..Rig::new(out, center + Vec3::Y * 0.05, Quat::from_rotation_arc(Vec3::X, wind)) };
-    for side in [-1.0, 1.0] {
-        rig.part(Box, [LEE / 2.0 + 1.0, 0.0, side * (TOWER[0] + 0.3)], [LEE - 3.0, 0.03, 0.14], 0x9be8a0);
+/// 바람을 피할 수 있는 풍차 뒤의 자리. 바람에는 없는 따스한 빛이 고이고 먼지가 가만히 떠오른다. 날려 온 잎은 막히는 자리의 가를 따라 쌓인다.
+pub fn lee(out: &mut Vec<Instance>, center: Vec3, wind: Vec3, time: f32) {
+    let turn = Quat::from_rotation_arc(Vec3::X, wind);
+    let (near, wide) = (TOWER[0], TOWER[0] + 0.4);
+    let middle = center + turn * Vec3::X * (near + LEE) / 2.0;
+    let warm = hex(0xe8b060);
+    fx::light(out, Box, middle + Vec3::Y * 0.12, turn, Vec3::new(LEE - near + 3.0, 0.01, wide * 2.6), (warm, 0.55), (RUNE, tinted(3, 0, 0.0)));
+    for n in 0..3 {
+        devices::motes(out, center + turn * Vec3::X * (near + 1.8 + n as f32 * 2.6), 2.4, warm, time * 0.5, 70 + n, 6);
+    }
+    for n in 0..72 {
+        let side = if n % 2 == 0 { wide } else { -wide };
+        let at = Vec3::new(near - 1.0 + random(n + 40) * (LEE - near + 1.0), 0.05 + 0.06 * random(n + 200), side + (random(n + 80) - 0.5) * 0.7);
+        let lie = Quat::from_rotation_y(n as f32 * 1.7) * Quat::from_rotation_x((random(n + 120) - 0.5) * 0.6);
+        out.push(instance(WindLeaf, center + turn * at, lie, Vec3::new(0.55, 0.25, 0.55), hex(super::DEAD[n as usize / 2 % 2]).extend(1.0), PLAIN));
     }
 }

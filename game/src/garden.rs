@@ -13,7 +13,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::models::{Rig, Theme, hex, instance, random};
 use crate::fx::{self, Bulk, DANGER, Style};
-use crate::render::{BUBBLE, GLOW, Instance, PLAIN, STONE};
+use crate::render::{BUBBLE, Instance, PLAIN, STONE};
 use crate::{devices, rooms};
 use crate::shapes::Shape::*;
 
@@ -29,7 +29,7 @@ pub mod works;
 
 /// 제 색을 가진 잎에 곱하는, 볕에 바랜 정도.
 const LEAVES: [u32; 3] = [0xffffff, 0xe4e8da, 0xf4f0d8];
-const PETALS: [u32; 3] = [0xa8506a, 0xb8b4b8, 0xb08c40];
+const PETALS: [u32; 3] = [0x5c2430, 0x33404c, 0x5a4420];
 
 pub const THEME: Theme = Theme {
     floor: (STONE, 0xa4aaa8),
@@ -64,13 +64,31 @@ pub(crate) fn turf(rig: &mut Rig, top: Vec3, wide: f32, deep: f32) {
 
 /// 다가가면 켜지는 것의 모습. 번호는 `sim::garden`의 엉겅퀴밭(60부터)와 풍차(80부터)의 것이다.
 pub fn lock(out: &mut Vec<Instance>, group: usize, at: Vec3, on: bool, time: f32) {
-    let spin = Quat::from_rotation_y(time * 1.6);
     match group {
         // 반쪽 열쇠. 손이 닿는 높이보다 조금 위에 띄운다.
-        61 | 81 if !on => {
+        61 | 81 => {
+            let (foot, warm) = (at - Vec3::Y * 0.9, hex(0xe8a040));
+            if on {
+                // 가져간 자리에는 잔불만 남는다.
+                fx::embers(out, foot, 1.3, 0.5, true);
+                return;
+            }
             let at = at.with_y(at.y.max(2.4) + (time * 2.0).sin() * 0.12);
-            let mut rig = Rig { material: GLOW, ..Rig::new(out, at, spin) };
-            rig.turned(Key, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(1.5), Vec3::splat(1.6));
+            fx::embers(out, foot, 1.8, 0.9, true);
+            fx::sprite(out, at, 3.4, (warm, 0.4), (0, 0.0, 0.0));
+            devices::motes(out, at - Vec3::Y * 0.8, 0.8, warm, time, group as u32, 8);
+            // 머리는 엉겅퀴밭에, 이는 풍차에 있어 부러진 자리가 서로 맞는다.
+            // 얇은 옆모습은 열쇠로 읽히지 않아서, 다 돌지 않고 앞을 보며 흔들린다.
+            let sway = Quat::from_rotation_y((time * 1.2).sin() * 0.6);
+            let mut rig = Rig::new(out, at + Vec3::Y * if group == 61 { -0.9 } else { 0.8 }, sway);
+            rig.lucent(if group == 61 { KeyBow } else { KeyBit }, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(1.5), Vec3::splat(1.5));
+            if group == 61 {
+                devices::inlay(&mut rig, KeyGlass, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(1.5), warm, 1.0);
+            } else {
+                // 이의 목에도 머리와 같은 네 잎 유리가 박혀 있어 한 벌로 보인다.
+                let size = Vec3::new(1.0, 1.0, 3.6);
+                devices::inlay(&mut rig, KeyGlass, Vec3::Y * (-0.51 - 0.72 * size.y), Quat::IDENTITY, size, warm, 1.0);
+            }
         }
         // 섬의 등불. 위에서 보므로 지붕을 덮지 않는다.
         63..=66 => {
@@ -120,21 +138,31 @@ pub fn prop(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32) {
     }
     let mut rig = Rig::new(out, at, Quat::IDENTITY);
     let up = grown;
-    rig.part(Pole, [0.0, -at.y, -0.12], [1.2, at.y * up / 4.2, 1.2], WARM);
-    rig.part(Paver, [0.0, -at.y, -0.12], [1.5 * up, 2.0, 1.5 * up], WARM);
+    // 정원의 다른 바람개비와 같은 기둥과 날개다. 축이 규칙의 자리에 온다.
+    rig.lucent(VanePost, Vec3::new(0.0, -at.y, -0.12), Quat::IDENTITY, Vec3::new(1.3 * up, at.y * up / 1.75, 1.3 * up), Vec3::ONE);
     // 멈추면 잿빛으로 고개를 떨구고, 다시 돌기 전에는 떤다.
     let (turn, color) = match p.down {
         0 => (Quat::from_rotation_z(time * 9.0), Vec3::ONE),
         left => (Quat::from_rotation_x(0.35) * Quat::from_rotation_z(if left < 60 { (time * 25.0).sin() * 0.15 } else { 0.0 }), Vec3::splat(0.3)),
     };
-    rig.turned(Pinwheel, Vec3::ZERO, turn, Vec3::splat(p.size * up), color);
+    for face in [0.0, PI] {
+        let side = Quat::from_rotation_y(face);
+        rig.lucent(WindWheel, side * Vec3::Z * 0.2, side * turn, Vec3::splat(p.size * 1.15 * up), color);
+    }
     if p.down == 0 {
-        // 보스를 도는 고리와 같은 빛깔로 지키는 장치임을 알린다.
-        rig.material = GLOW;
-        let wide = p.size * 2.9 * up;
-        rig.turned(Ring, Vec3::NEG_Z * 0.1, Quat::from_rotation_x(FRAC_PI_2), Vec3::new(wide, 0.8, wide), hex(0xcdb8ff));
+        // 보스를 두른 막과 같은 빛깔의 바람이 감아 돌아 지키는 장치임을 알린다.
+        let wide = p.size * 3.4 * up;
+        fx::bulk(rig.out, (Bulk::Swirl, Style::Tint(hex(0xcdb8ff))), at, Quat::from_rotation_x(FRAC_PI_2), Vec3::new(wide, 1.1, wide), 1.0, (at.x as i32 as u32, 0.0));
+        fx::sprite(rig.out, at, wide * 1.2, (hex(0xcdb8ff), 0.4), (0, 0.0, 0.0));
+    } else {
+        // 멎은 축에서 김이 샌다. 다시 돌기 전에는 잦아든다.
+        let part = (time * 0.7).fract();
+        fx::puff(rig.out, at + Vec3::Y * part, 1.4 * (p.down as f32 / 60.0).min(1.0), hex(0x8a8c94), (at.x as i32 as u32, part));
     }
 }
+
+/// 바람에 날리는 마른 잎.
+const DEAD: [u32; 2] = [0x8a9a60, 0x9a7a4c];
 
 /// 언덕을 가로지르는 바람 줄기와 나뭇잎. 바람이 세지기 전에는 느리고 성기게 보이고, 풍차의 뒤는 비어 있다.
 pub(crate) fn gale(out: &mut Vec<Instance>, b: &Boss, time: f32) {
@@ -142,13 +170,14 @@ pub(crate) fn gale(out: &mut Vec<Instance>, b: &Boss, time: f32) {
     let strong = BLOW.contains(&b.ticks);
     let center = sim::garden::hill::center(b);
     let turn = Quat::from_rotation_arc(Vec3::X, b.facing);
-    hill::lee(out, center, b.facing);
+    hill::lee(out, center, b.facing, time);
     let mut rig = Rig::new(out, center, turn);
     for n in 0..if strong { 110 } else { 50 } {
         let seed = n as f32 * 0.618;
         let along = (time * if strong { 0.42 } else { 0.2 } + seed).fract() - 0.5;
         let at = Vec3::new(along * LONG, 0.3 + (seed * 7.3).fract() * 3.0, (seed * 3.7).fract() * 40.0 - 20.0);
-        if at.x > 0.0 && at.x < LEE && at.z.abs() < sim::garden::hill::TOWER[0] || at.length() > sim::garden::hill::RIM {
+        // 꼬리까지 풍차의 뒤를 비켜 간다.
+        if at.x > 0.0 && at.x < LEE + 4.6 && at.z.abs() < sim::garden::hill::TOWER[0] + 0.8 || at.length() > sim::garden::hill::RIM {
             continue;
         }
         if n % 2 == 0 {
@@ -158,7 +187,7 @@ pub(crate) fn gale(out: &mut Vec<Instance>, b: &Boss, time: f32) {
         } else {
             rig.material = PLAIN;
             let spin = Quat::from_rotation_y(time * 5.0 + seed) * Quat::from_rotation_x(time * 7.0 + seed);
-            rig.turned(Petal, at, spin, Vec3::splat(0.75), hex([0x7fc94a, 0xf2b632][n as usize / 2 % 2]));
+            rig.turned(WindLeaf, at, spin, Vec3::splat(0.6), hex(DEAD[n as usize / 2 % 2]));
         }
     }
 }
@@ -203,6 +232,6 @@ pub fn twister(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, time: f32) {
         let up = (time * 0.45 + n as f32 / 9.0).fract();
         let turn = Quat::from_rotation_y(-time * 8.0 + n as f32 * TAU / 3.5);
         let far = wide / 2.0 * (0.35 + 0.65 * up);
-        rig.turned(Petal, turn * Vec3::X * far + Vec3::Y * (0.2 + up * tall * 0.95), turn * Quat::from_rotation_x(time * 7.0 + n as f32), Vec3::splat(0.42 * grown * (up * 6.0).min(1.0).min((1.0 - up) * 6.0)), hex([0x7fc94a, 0xf2b632][n % 2]));
+        rig.turned(WindLeaf, turn * Vec3::X * far + Vec3::Y * (0.2 + up * tall * 0.95), turn * Quat::from_rotation_x(time * 7.0 + n as f32), Vec3::splat(0.42 * grown * (up * 6.0).min(1.0).min((1.0 - up) * 6.0)), hex(DEAD[n % 2]));
     }
 }

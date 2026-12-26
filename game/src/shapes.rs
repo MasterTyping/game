@@ -662,6 +662,22 @@ pub enum Shape {
     CourtCage,
     MillPostsA,
     MillPostsB,
+    // 골짜기의 바퀴와 다리, 반쪽 열쇠, 매단 받침, 문장, 화로 기둥, 언덕의 단. 원점은 `gardenworks.py`에 있다.
+    ValleyWheel,
+    ValleyPier,
+    KeyBow,
+    KeyGlass,
+    KeyBit,
+    MillCradle,
+    CrestTree,
+    CrestRose,
+    CrestThistle,
+    CrestSails,
+    CrestTower,
+    FirePerch,
+    HillSail,
+    HillDeck,
+    HillPennon,
     // ---- 태엽 탑 ----
     /// 저울 우물의 모래시계. 앞의 여섯 가운데 `WellFoot`과 `WellPorch`만 원점이 바닥이고 나머지는 높이 30이다.
     WellSide,
