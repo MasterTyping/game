@@ -106,7 +106,7 @@ pub enum Style {
 }
 
 /// `skin.png`에 있는 순서.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Icon {
     Coin,
     Key,
@@ -313,7 +313,7 @@ impl Ui {
     }
 }
 
-/// 안내판에 쓰는 글자를 나눌 줄의 수.
+/// 값표에 쓰는 글자를 나눌 줄의 수.
 pub const DOTS: f32 = 36.0;
 
 /// 글자를 네모로 나눈다. 이어진 점을 [왼쪽, 위, 너비, 높이]로 묶고 전체 너비와 함께 돌려준다.

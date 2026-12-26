@@ -570,17 +570,6 @@ impl Boss {
         self.hp < self.max / 2.0
     }
 
-    /// 화면에 띄울 도움말.
-    pub fn hint(&self, props: &[Prop]) -> Option<&'static str> {
-        match self.kind {
-            Place::Throne => throne::hint(self, props),
-            Place::Garden => garden::hint(self, props),
-            Place::Clock => clock::hint(self, props),
-            Place::Crystal => crystal::hint(self, props),
-            Place::Heart | Place::Hub | Place::Rooms | Place::Shop => heart::hint(self, props),
-        }
-    }
-
     /// 다음 동작을 시작한다.
     pub(crate) fn act(&mut self, act: u32) {
         (self.act, self.ticks) = (act, 0);

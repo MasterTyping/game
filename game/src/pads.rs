@@ -1,4 +1,4 @@
-//! 컨트롤러 화면. 연결된 컨트롤러와 지금 누른 버튼을 보여 주고, 버튼이 하는 일을 바꾼다.
+//! 조작 화면. 두 키보드 자리와 컨트롤러의 버튼을 한 표로 보여 주고, 컨트롤러의 버튼이 하는 일을 바꾼다.
 
 use gilrs::ev::Code;
 use gilrs::{Axis, Button, Gamepad, MappingSource, PowerInfo};
@@ -8,8 +8,9 @@ use sim::rpg::{ELEMENTS, Element};
 
 use crate::front::Key;
 use crate::lang::{fill, tr};
-use crate::hud::{ASH, CREAM, EMBER, GREEN, INK, prompts, rgba, scale, title};
+use crate::hud::{ASH, Buttons, COLORS, CREAM, EMBER, GREEN, INK, buttons, prompts, rgba, scale, title};
 use crate::ui::{Align, Style, Ui};
+use crate::Device;
 
 /// 버튼이 하는 일. `Binds`의 순서이고 저장 파일의 순서이기도 하다.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -351,6 +352,17 @@ fn short(ui: &Ui, text: &str, size: f32, wide: f32) -> String {
 /// 한 번에 보이는 컨트롤러의 수. 자리는 둘뿐이다.
 const SEEN: usize = 3;
 
+/// 표의 칸: 키보드 1P, 키보드 2P, 컨트롤러. 글자가 끝나는 자리다.
+const COLUMNS: [f32; 3] = [320.0, 455.0, 620.0];
+/// 늘 같은 것이 하는 일.
+const FIXED: [(&str, [&str; 3]); 2] = [("움직이기", ["W A S D", "방향키", "왼쪽 막대"]), ("둘러보기", ["마우스", "", "오른쪽 막대"])];
+
+/// 그 키보드 자리의 키를 `DEEDS`의 차례로 늘어놓는다.
+fn keyboard(set: usize) -> [String; DEEDS.len()] {
+    let Buttons { jump, attack, special, dash, roll, swap, menu, spell, next, other } = buttons(Some(Device::Keyboard(set)), &Binds::default());
+    [jump, attack, special, dash, roll, swap, menu, spell, next, other]
+}
+
 /// `playing`이면 놀이를 멈추고 연 것이다.
 pub fn draw(ui: &mut Ui, console: &Console, binds: &Binds, pads: &[Pad], playing: bool, time: f32) {
     let k = scale(ui);
@@ -358,7 +370,7 @@ pub fn draw(ui: &mut Ui, console: &Console, binds: &Binds, pads: &[Pad], playing
     let size = Vec2::new(720.0, 684.0) * k;
     let at = (ui.size - size) / 2.0;
     ui.frame(Style::Slab, at, size, 1.4 * k, Vec4::ONE);
-    title(ui, "컨트롤러", at + Vec2::new(360.0, 14.0) * k, 26.0 * k, 420.0 * k, k);
+    title(ui, "조작", at + Vec2::new(360.0, 14.0) * k, 26.0 * k, 420.0 * k, k);
 
     let line = |n: f32| at + Vec2::new(40.0, 64.0 + n * 38.0) * k;
     if pads.is_empty() {
@@ -384,25 +396,43 @@ pub fn draw(ui: &mut Ui, console: &Console, binds: &Binds, pads: &[Pad], playing
         ui.rect(middle + lean - 5.0 * k, Vec2::splat(10.0 * k), rgba(EMBER, 1.0), 5.0 * k);
     }
 
+    let cell = |ui: &mut Ui, at: Vec2, column: usize, text: &str, ink: Vec4| {
+        ui.text(text, at + Vec2::new(COLUMNS[column], 4.0) * k, 17.0 * k, ink, Align::Right);
+    };
+    let place = |n: usize| at + Vec2::new(40.0, 176.0 + n as f32 * 28.0) * k;
+    for (n, (name, cells)) in FIXED.into_iter().enumerate() {
+        let at = place(FIRST + n);
+        ui.frame(Style::Row, at, Vec2::new(640.0, 25.0) * k, k, Vec4::ONE);
+        ui.text(name, at + Vec2::new(20.0, 4.0) * k, 17.0 * k, rgba(CREAM, 1.0), Align::Left);
+        cells.into_iter().enumerate().for_each(|(column, text)| cell(ui, at, column, text, rgba(CREAM, 1.0)));
+    }
+    let boards = [keyboard(0), keyboard(1)];
     let rows = ["버튼 눌러 보기"].into_iter().chain(DEEDS.iter().map(|d| d.1)).chain(["처음 값으로 되돌리기", "닫기"]);
     for (n, name) in rows.enumerate() {
-        let at = at + Vec2::new(40.0, 176.0 + n as f32 * 32.0) * k;
+        // 바꿀 수 없는 줄은 고르지 않고 지나간다.
+        let at = place(if n < FIRST { n } else { n + FIXED.len() });
         let chosen = console.row == n;
-        ui.frame(if chosen { Style::Chosen } else { Style::Row }, at, Vec2::new(640.0, 29.0) * k, k, Vec4::ONE);
+        ui.frame(if chosen { Style::Chosen } else { Style::Row }, at, Vec2::new(640.0, 25.0) * k, k, Vec4::ONE);
         let deed = (FIRST..RESET).contains(&n).then(|| n - FIRST);
         let down = deed.is_some_and(|d| pads.iter().any(|p| p.down[d]));
         if down {
-            ui.rect(at + Vec2::new(6.0, 5.0) * k, Vec2::new(628.0, 19.0) * k, rgba(GREEN, 0.9), 2.0 * k);
+            ui.rect(at + Vec2::new(6.0, 4.0) * k, Vec2::new(628.0, 17.0) * k, rgba(GREEN, 0.9), 2.0 * k);
         }
         let ink = rgba(if down { INK } else { CREAM }, 1.0);
-        ui.text(name, at + Vec2::new(20.0, 5.0) * k, 18.0 * k, ink, Align::Left);
+        ui.text(name, at + Vec2::new(20.0, 4.0) * k, 17.0 * k, ink, Align::Left);
+        if n == TEST {
+            [(0, "키보드 1P", COLORS[0]), (1, "키보드 2P", COLORS[1]), (2, "컨트롤러", GREEN)].into_iter().for_each(|(column, text, color)| cell(ui, at, column, text, rgba(color, 1.0)));
+        }
+        if let Some(deed) = deed {
+            boards.iter().enumerate().for_each(|(column, keys)| cell(ui, at, column, &keys[deed], ink));
+        }
         let value = match deed {
             _ if chosen && console.waiting => "새 버튼을 누르세요".to_owned(),
             Some(deed) => binds.0[deed].label(),
             None => String::new(),
         };
         let ink = if chosen && console.waiting { rgba(EMBER, 0.75 + 0.25 * (time * 5.0).sin()) } else { ink };
-        ui.text(&value, at + Vec2::new(620.0, 5.0) * k, 18.0 * k, ink, Align::Right);
+        cell(ui, at, 2, &value, ink);
     }
 
     let note = match () {
@@ -540,6 +570,11 @@ mod tests {
                         }
                     }
                 }
+            }
+            // 이름과 두 키보드의 키가 서로 닿지 않는다.
+            for (n, (_, name)) in DEEDS.iter().enumerate() {
+                let [one, two] = [0, 1].map(|set| ui.width(&keyboard(set)[n], 17.0));
+                assert!(20.0 + ui.width(name, 17.0) + one + 10.0 < COLUMNS[0] && COLUMNS[0] + two + 10.0 < COLUMNS[1], "{name}");
             }
         }
         let name = short(&ui, &"Wireless ".repeat(20), 19.0, 370.0);
