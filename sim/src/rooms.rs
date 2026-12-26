@@ -2364,7 +2364,6 @@ mod tests {
         }
     }
 
-    /// 둘이 있으면 1P 혼자 발판과 물받이 사이를 오가며 창 너머의 문을 열지 못한다.
     /// 혼자면 발판이 눌려 있는 동안 달려가 채운다. 밟지 않고는 열리지 않는다.
     #[test]
     fn the_window_needs_the_plate_even_for_one() {
@@ -2421,6 +2420,7 @@ mod tests {
         ]);
     }
 
+    /// 둘이 있으면 1P 혼자 발판과 물받이 사이를 오가며 창 너머의 문을 열지 못한다.
     #[test]
     fn the_window_needs_someone_else_on_the_plate() {
         let set = |x: f32| {

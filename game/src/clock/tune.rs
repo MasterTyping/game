@@ -131,7 +131,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     // 열쇠 한 쌍이 토막마다 통에 박혀 함께 돈다. 이에 선 사람의 바로 눈앞이다.
     let climbs = on.iter().any(|(_, n)| !rests(*n) && *n < TEETH - 1);
     let waits = on.iter().any(|(_, n)| *n < TEETH - 1 && blocked(world, *n));
-    let calls = if world.solo() { lone(world, here && !up && climbs) } else { [here && !up && waits && !climbs, here && !up && climbs] };
+    let calls = if world.solo() { lone(world, ORGEL, here && !up && climbs) } else { [here && !up && waits && !climbs, here && !up && climbs] };
     let high = world.players.iter().flatten().map(|p| p.pos.y).fold(0.0, f32::max);
     for n in [0, 3, 5, 8, 10, 13] {
         for i in 0..2 {

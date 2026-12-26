@@ -88,10 +88,10 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
             hint(rig.out, 1, HOURS[n], color * 0.8);
         }
     }
-    // 다음에 감을 쪽으로 테를 따라 불씨가 흐른다. 빛깔이 누구의 태엽인지 알린다.
+    // 다음에 감을 쪽으로 테를 따라 불씨가 흐른다. 빛깔이 누구의 태엽인지 알리고, 혼자면 늘 제 빛깔이다.
     let (done, off) = (bells[2], goal.map_or(0.0, |g| g - value));
     if off.abs() > 0.012 {
-        let i = usize::from(off < 0.0);
+        let i = usize::from(if world.solo() { world.players[0].is_none() } else { off < 0.0 });
         let dots = (off.abs() * 40.0).ceil() as u32;
         for k in 0..dots {
             let part = (k as f32 + (time * 1.5).fract()) / dots as f32;
@@ -116,7 +116,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
 
     // 두 열쇠. 1P의 것은 서쪽, 2P의 것은 동쪽 벽에 있다.
     let strike = now.is_some_and(|n| manned(world, n));
-    let calls = if world.solo() { lone(world, !done && strike) } else { [!done && (strike || off > 0.012), !done && (strike || off < -0.012)] };
+    let calls = if world.solo() { lone(world, DIAL, !done && strike) } else { [!done && (strike || off > 0.012), !done && (strike || off < -0.012)] };
     let spots = [v(4.8, 8.1, -3.6), v(43.2, 8.1, -3.6)];
     for i in 0..2 {
         key(rig.out, (spots[i], Quat::IDENTITY, 1.75), i, [dial.arbor.keys[i], calls[i]], (value * 24.0, time));

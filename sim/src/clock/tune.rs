@@ -78,6 +78,8 @@ pub struct Tune {
     pub beat: u32,
     pub hits: [Option<bool>; 12],
     pub tries: u32,
+    /// 지난 틱에 혼자였는지. 짝이 나가는 때를 안다.
+    solo: bool,
     /// 지난 틱에 두드리고 있던 태엽.
     held: [bool; 2],
     /// 꼭대기를 비추는 구역. 박마다 다가간다.
@@ -302,6 +304,11 @@ fn beats(w: &mut World, hands: [Option<Input>; 2], up: bool) {
     let down = hands.map(|h| h.is_some_and(|h| h.spell));
     let struck: [bool; 2] = std::array::from_fn(|i| down[i] && !tune.held[i]);
     tune.held = down;
+    if solo && !tune.solo {
+        // 나간 짝이 놓친 박은 남은 사람이 쉬는 박을 두드린 것이 아니다.
+        tune.hits.iter_mut().zip(rest).for_each(|(h, r)| if r { *h = None });
+    }
+    tune.solo = solo;
     let mut cues = vec![];
     if !up || open {
         (tune.beat, tune.hits) = (0, [None; 12]);
@@ -472,6 +479,21 @@ mod tests {
                 assert!(w.tick < 60 * 60);
             }
             assert_eq!(w.level.floor_mut().clock.tune.tries, tries, "{i} {own} {rests}");
+        }
+        // 짝이 세 박을 놓치고 나가도, 제 박을 다 맞힌 사람은 그 곡으로 연다.
+        for i in 0..2 {
+            let mut w = world(ORGEL, &[0, 1]);
+            (0..2).for_each(|i| put(&mut w, i, at(ORGEL, 20.0, DRUM.1, 1.0)));
+            w.step([Input::IDLE; 2]);
+            while !w.level.group_on(SONG, w.tick) {
+                let (n, left) = due(w.level.floor_mut().clock.tune.beat + 1);
+                if w.players[1 - i].is_some() && NOTES[..n].iter().filter(|&&k| k != i).count() == 4 { w.leave(1 - i) }
+                let mut inputs = [Input::IDLE; 2];
+                if left == 6 && NOTES[n] == i { inputs[i] = SPELL }
+                w.step(inputs);
+                assert!(w.tick < 60 * 60);
+            }
+            assert_eq!((w.solo(), w.level.floor_mut().clock.tune.tries), (true, 1), "{i}");
         }
         // 박자를 듣지 않고 두드리기만 하면 어떤 빠르기로도 한 번에 열리지 않는다.
         for (i, every) in (0..2).flat_map(|i| [4, 7, 10, 15, 24, 30, 48].map(move |n| (i, n))) {

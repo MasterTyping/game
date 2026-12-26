@@ -113,7 +113,6 @@ impl Place {
 
 /// 이 자리가 다른 판에서는 어떤지. 지은 그대로의 층은 2인용이므로 1인용의 값을 적는다.
 #[derive(Clone, Debug)]
-#[allow(dead_code, reason = "층마다 다른 곳이 생기면 쓴다")]
 pub(crate) enum Swap {
     /// `Floor::winds`의 번호와 `anyone`.
     Wind(usize, bool),
@@ -1079,6 +1078,7 @@ mod tests {
             assert_eq!((one.0.len(), one.1.len(), one.2.len()), (two.0.len(), two.1.len(), two.2.len()));
             let floor = l.floor.as_ref().unwrap();
             let arena = floor.boss.as_ref().map(|b| floor.room(b.home));
+            assert!(l.switches.iter().all(|s| s.solo_pos == s.pos), "{place:?} 혼자만 쓰는 스위치 자리는 두지 않는다");
             let mut coins = two.2.clone();
             for swap in &floor.swaps {
                 let at = match swap {

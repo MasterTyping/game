@@ -44,9 +44,10 @@ pub const THEME: Theme = Theme {
     green: false,
 };
 
-/// 혼자일 때 뛰는 열쇠. 태엽이 하나라, 지금 쥐어야 할 때만 제 것이 뛴다.
-fn lone(world: &World, on: bool) -> [bool; 2] {
-    std::array::from_fn(|i| on && world.players[i].is_some())
+/// 방에 혼자일 때 뛰는 열쇠. 태엽이 하나라, 지금 쥐어야 할 때만 그 방에 있는 사람의 것이 뛴다.
+fn lone(world: &World, room: usize, on: bool) -> [bool; 2] {
+    let here = |i: usize| world.players[i].as_ref().zip(world.level.floor.as_ref()).is_some_and(|(p, floor)| floor.room(p.pos) == room);
+    std::array::from_fn(|i| on && here(i))
 }
 
 /// `i`가 지금 선 자리에서 감을 태엽. 짝의 것은 누구도 대신 감지 않아 뒤는 늘 꺼져 있다.

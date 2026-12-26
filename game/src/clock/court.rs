@@ -52,7 +52,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     let stands = |low: f32, high: f32| world.players.iter().flatten().any(|p| (low..high).contains(&(p.pos.y - sim::RADIUS)));
     let up = !stands(-9.0, TERRACE - 0.5);
     let calls = [!done && (up || stands(-9.0, LANDING - 0.3) && fold < 1.0), !done && (up || !stands(-9.0, LANDING - 0.3) && fold > 0.0)];
-    let calls = if world.solo() { lone(world, calls[0]) } else { calls };
+    let calls = if world.solo() { lone(world, YARD, calls[0]) } else { calls };
     let mut rig = Rig::new(out, Vec3::X * west, Quat::IDENTITY);
     for k in 0..8 {
         rig.turned(FoldShaft, SHAFT + Vec3::X * 4.0 * k as f32, Quat::from_rotation_x(fold * 9.0), Vec3::ONE, Vec3::ONE);

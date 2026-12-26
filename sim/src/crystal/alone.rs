@@ -7,7 +7,7 @@ use super::glass;
 use crate::castle::Place;
 use crate::level::{Level, Look};
 use crate::rooms::Bot;
-use crate::rpg::FLAME;
+use crate::rpg::Element;
 use crate::solo::{Route, everything};
 use crate::{Input, RADIUS, World};
 
@@ -91,15 +91,12 @@ const ROUTES: &[Route] = &[
     route("회랑의 이정표", at(CURTAIN, 63.53, 0.0, -5.19), 160, |w, i, _| go(w, i, at(CURTAIN, 54.5, 0.0, 2.0))),
     route("회랑의 북쪽 선반", at(CURTAIN, 63.53, 0.0, -5.19), 500, |w, i, _| gather(w, i, at(CURTAIN, 57.0, 3.0, -13.0), at(CURTAIN, 73.0, 4.0, -11.0))),
     route("회랑의 남쪽 선반", at(CURTAIN, 109.45, 0.0, -6.92), 700, |w, i, t| if t < 100 { go(w, i, at(CURTAIN, 105.5, 0.0, 2.0)) } else { gather(w, i, at(CURTAIN, 108.0, 3.0, 11.0), at(CURTAIN, 124.0, 4.0, 13.0)) }),
-    // 불의 대롱은 태엽 탑의 상이다.
-    Route {
-        wand: Some(FLAME),
-        ..route("쇠문 뒤", at(CURTAIN, 119.35, 0.0, -6.85), 600, |w, i, t| {
-            let b = Bot::new(w, i, w.players[i].as_ref().unwrap());
-            let door = b.p.pos.x > at(CURTAIN, 131.8, 0.0, 0.0).x;
-            if door { Input { attack: true, jump: t % 40 < 3, ..b.walk(at(CURTAIN, 144.0, 0.0, 0.0)) } } else { w.bot(i) }
-        })
-    },
+    // 탑보다 먼저 와도 짝의 불 스킬로 연다.
+    route("쇠문 뒤", at(CURTAIN, 119.35, 0.0, -6.85), 600, |w, i, t| {
+        let b = Bot::new(w, i, w.players[i].as_ref().unwrap());
+        let door = b.p.pos.x > at(CURTAIN, 131.8, 0.0, 0.0).x;
+        if door { Input { pick: Some(Element::Fire), other: t % 80 == 60, jump: t % 40 < 3, ..b.walk(at(CURTAIN, 144.0, 0.0, 0.0)) } } else { w.bot(i) }
+    }),
     route("위층의 이정표 1", at(CURTAIN, 131.42, 12.0, 0.0), 200, |w, i, _| go(w, i, at(CURTAIN, 127.5, 12.0, 2.0))),
     route("위층의 고리 구슬", at(CURTAIN, 61.17, 19.2, 0.0), 400, |w, i, t| go(w, i, if t < 200 { at(CURTAIN, 55.0, 12.0, 2.0) } else { at(CURTAIN, 52.0, 12.0, 0.0) })),
     route("갈고리 선반", at(CURTAIN, 43.57, 12.0, 0.0), 500, |w, i, t| {

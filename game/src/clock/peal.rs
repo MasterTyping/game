@@ -150,7 +150,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
 
     // 뒷벽의 열쇠. 동쪽의 것이 동쪽 종을, 서쪽의 것이 서쪽 종을 들어 올린다. 층마다 되풀이해 늘 화면에 든다.
     let far = (swing - goal).abs() > 0.02;
-    let calls = if peal.alone { lone(world, climbs.is_some() && east && far) } else { [climbs.is_some() && east && far, climbs.is_some() && !east && far] };
+    let calls = if peal.alone { lone(world, BELFRY, climbs.is_some() && east && far) } else { [climbs.is_some() && east && far, climbs.is_some() && !east && far] };
     let low = climbs.map_or(TOP, |c| c.0);
     for k in 0..BELLS {
         let y = FOOT + 5.0 + LIFT * k as f32;
