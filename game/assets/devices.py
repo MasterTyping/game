@@ -99,7 +99,7 @@ def plate_stone(m):
 def slabs():
     """판을 이루는 돌조각의 윤곽. 고리마다 고르지 않게 쪼개졌다."""
     pieces = []
-    for low, high, count in ((0.36, 0.78, 7), (0.78, 1.17, 13)):
+    for low, high, count in ((0.36, 0.76, 7), (0.76, 1.12, 13)):
         cuts = [360 / count * (k + random.uniform(-0.16, 0.16)) for k in range(count)]
         for a, b in zip(cuts, cuts[1:] + [cuts[0] + 360]):
             pieces.append((low, high, a, b))
@@ -110,8 +110,8 @@ def plate_tracery(m):
     """무게에 꺼지는 돌판. 조각 사이의 갈라진 틈과 새긴 홈으로 밑의 PlateGem이 비친다. 윗면은 y=0.1이다."""
     m.add(mould(ring(1.18, 40), [(0, 0.02), (0.01, 0.08), (0.05, 0.10), (0.09, 0.09), (0.12, 0.03)], True), IRON, tilt=FLAT)
     for low, high, a, b in slabs():
-        near, far = 1.1 / low, 1.1 / high
-        outline = arc(0, 0, high - 0.018, b - far, a + far, 3) + arc(0, 0, low + 0.018, a + near, b - near, 2)
+        near, far = 2.0 / low, 2.0 / high
+        outline = arc(0, 0, high - 0.03, b - far, a + far, 3) + arc(0, 0, low + 0.03, a + near, b - near, 2)
         middle = sum((Vector(p) for p in outline), Vector((0, 0))) / len(outline)
         n, tall = len(outline), random.uniform(0.084, 0.098)
         points = [(*p, 0.035) for p in outline] + [(*p, tall - 0.014) for p in outline] + [(*(Vector(p) + (middle - Vector(p)).normalized() * 0.022), tall) for p in outline]
@@ -126,7 +126,7 @@ def plate_tracery(m):
 
 def plate_gem(m):
     """돌판 밑에서 이글대는 빛의 바닥"""
-    m.add(lathe([(0, 0.02), (1.17, 0.02), (1.17, 0.05), (0, 0.05)], 28, wear=0), WHITE)
+    m.add(lathe([(0, 0.02), (1.17, 0.02), (1.17, 0.07), (0, 0.07)], 28, wear=0), WHITE)
 
 
 # ---- 문
@@ -144,10 +144,16 @@ def gate_screen(m):
 
 
 def gate_enamel(m):
-    """색을 입힌 널빤지와, 둥근 구멍에 박은 보석"""
-    for k in range(4):
-        m.add(block(0.49, 2.0, 0.04 + 0.008 * (k % 2), 0), WHITE, (-0.75 + k * 0.5, -1.0, 0), shade=0.92 + 0.08 * (k % 2))
-    gem(m, (0, 0.60, 0.05), 0.17, 0.06, sides=6)
+    """창살의 두 뾰족창에 끼운 색유리와, 둥근 구멍의 유리. 가장자리는 그을려 어둡고 조각마다 짙기가 다르다."""
+    for side in (-1, 1):
+        for inset, z, shade in ((0.0, 0.0, 0.25), (0.06, 0.006, 0.6)):
+            m.add(pane([(x + side * 0.44, y) for x, y in arch(0.40 - inset, -0.88 + inset, 0.05, 0.72 - inset, 4)], z), WHITE, shade=shade)
+        # 조각마다 짙기가 다른 유리. 밑으로 갈수록 그을음이 짙다.
+        for row in range(5):
+            for k in (-1, 1) if row < 4 else (0,):
+                x, y = side * 0.44 + k * 0.165, -0.77 + 0.25 * row
+                m.add(pane([(x - 0.15, y), (x - 0.15, y + 0.23), (x + 0.15, y + 0.23), (x + 0.15, y)], 0.012), WHITE, shade=random.uniform(0.5, 1.3) * (0.65 + 0.09 * row))
+    m.add(pane([(x, y + 0.60) for x, y in ring(0.22, 8)[::-1]], 0.02), WHITE, shade=1.1)
 
 
 def gate_strap(m):
@@ -699,9 +705,12 @@ def water_basin(m):
         m.add(piece, WORN, tilt=FLAT, shade=1.0 if k % 2 else 0.86)
     m.add(lathe([(0.62, 0.0), (0.66, 0.10), (0.36, 0.22), (0.30, 0.40), (0.48, 0.54), (0.92, 0.72), (1.00, 1.04), (0.98, 1.12), (0.86, 1.12), (0.82, 1.02), (0.76, 0.66), (0, 0.60)], 16, wear=0), WORN)
     m.add(mould(ring(0.94, 24), [(0, 0.90), (0.045, 0.93), (0.045, 0.99), (0, 1.02)], True), BRASS, tilt=FLAT)
-    for k in range(4):
-        a = math.radians(90 * k + 45)
-        gem(m, (0.965 * math.sin(a), 0.84, 0.965 * math.cos(a)), 0.09, 0.05, (0x1E4A66,), tilt=(80, 90 * k + 45, 0))
+    for k in range(8):
+        # 넘친 물이 흘러내린 자리에 새긴 물결 홈과, 그 위로 내민 돌 입술
+        a = math.radians(45 * k + 22.5)
+        turn = (-14, 45 * k + 22.5, 0)
+        m.add(groove([(0.0, 0.27), (0.035, 0.18), (-0.035, 0.09), (0.0, 0.0)], [0.045, 0.034, 0.028, 0.004]), (0x16384C,), (0.93 * math.sin(a), 0.74, 0.93 * math.cos(a)), turn)
+        m.add(cube(0.17, 0.05, 0.20, 0.018), WORN, (0.95 * math.sin(a), 1.09, 0.95 * math.cos(a)), (0, 45 * k + 22.5, 0), shade=1.1)
 
 
 def vane_post(m):
@@ -731,11 +740,11 @@ def stake(m):
 
 
 def seal_ring(m):
-    """장치의 발치를 두른 새김돌. 반지름은 0.93에서 1.24이고 두께는 6cm다. 홈의 빛은 SealRune이다."""
-    for k, piece in enumerate(stones(arc(0, 0, 0.96, 360, 0, 16), 0.0, 0.25, 0.05, 0.012)):
+    """장치의 발치를 두른 새김돌. 반지름은 0.93에서 1.24이고 두께는 3cm다. 홈의 빛은 SealRune이다."""
+    for k, piece in enumerate(stones(arc(0, 0, 0.96, 360, 0, 16), 0.0, 0.25, 0.022, 0.006)):
         m.add(piece, SLAB, tilt=FLAT, shade=random.uniform(0.8, 1.05))
     for r in (0.95, 1.22):
-        m.add(mould(ring(r, 32), [(-0.02, 0.0), (-0.018, 0.05), (0, 0.062), (0.018, 0.05), (0.02, 0.0)], True), IRON, tilt=FLAT)
+        m.add(mould(ring(r, 32), [(-0.02, 0.0), (-0.018, 0.024), (0, 0.03), (0.018, 0.024), (0.02, 0.0)], True), IRON, tilt=FLAT)
 
 
 def seal_rune(m):
@@ -744,8 +753,8 @@ def seal_rune(m):
     for k in range(16):
         turn = Matrix.Rotation(math.radians(22.5 * k + 11.25), 2)
         for path in [glyphs[k * 7 % 5]] + ([[(-0.045, 0.0), (0.045, 0.02)]] if k % 3 == 0 else []):
-            m.add(groove([turn @ Vector((x, y + 1.10)) for x, y in path], [0.019] * len(path), 0.056), WHITE, tilt=FLAT)
-    m.add(groove(arc(0, 0, 0.99, 360, 0, 40), [0.010] * 41, 0.056), WHITE, tilt=FLAT)
+            m.add(groove([turn @ Vector((x, y + 1.10)) for x, y in path], [0.019] * len(path), 0.026), WHITE, tilt=FLAT)
+    m.add(groove(arc(0, 0, 0.99, 360, 0, 40), [0.010] * 41, 0.026), WHITE, tilt=FLAT)
 
 
 def spiral(k, wide):

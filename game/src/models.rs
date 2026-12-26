@@ -103,8 +103,12 @@ fn relics(rig: &mut Rig, order: usize, at: Vec3, lit: bool, time: f32) {
     let spot = rig.at + rig.rot * at;
     fx::sprite(rig.out, spot, if lit { 4.2 } else { 2.8 }, (color, if lit { 0.75 } else { 0.22 }), (0, 0.0, 0.0));
     if lit {
-        fx::flame(rig.out, spot - Vec3::Y * 0.55, 1.7, 0.55, order as u32 * 5);
-        devices::motes(rig.out, spot, 0.7, color, time, order as u32 * 17);
+        // 초승달은 빈 품이 윤곽이므로 불이 등을 따라서만 핥는다.
+        let fires: &[(f32, f32, f32)] = if order % 3 == 2 { &[(-0.50, -0.85, 0.75), (-0.88, -0.40, 0.70), (-0.80, 0.15, 0.55)] } else { &[(0.0, -0.55, 1.7)] };
+        for (n, &(x, y, size)) in fires.iter().enumerate() {
+            fx::flame(rig.out, spot + rig.rot * Vec3::new(x, y, 0.0), size, 0.55, order as u32 * 5 + n as u32);
+        }
+        devices::motes(rig.out, spot, 0.7, color, time, order as u32 * 17, 7);
     }
 }
 
@@ -1334,7 +1338,10 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
     for wind in &floor.winds {
         prop(out, Vent, wind.pos, Quat::IDENTITY, wind.radius / 2.0);
         let mut rig = Rig::new(out, wind.pos, Quat::IDENTITY);
-        devices::inlay(&mut rig, SealRune, Vec3::Y * 0.05, Quat::IDENTITY, Vec3::new(1.2, 1.0, 1.2), wind.group.map_or(hex(0x76ccba), group_color), if wind.on { 1.0 } else { 0.5 });
+        devices::inlay(&mut rig, SealRune, Vec3::Y * 0.05, Quat::IDENTITY, Vec3::new(1.2, 1.0, 1.2), wind.group.map_or(hex(0x76ccba), group_color), if wind.on { 1.0 } else { 0.9 });
+        if !wind.on {
+            fx::sprite(rig.out, wind.pos + Vec3::Y * 0.3, wind.radius * 1.8, (devices::kindled(wind.group.map_or(hex(0x76ccba), group_color)), 0.30), (0, 0.0, 0.0));
+        }
         if wind.on {
             fx::gale(rig.out, wind.pos, wind.radius, wind.height);
             for i in 0..12 {
@@ -1838,7 +1845,7 @@ mod tests {
     fn groups_sharing_a_room_look_apart() {
         // 녹색약의 눈에 비치는 빛깔(Machado 2009)
         let seen = |c: Vec3| Vec3::new(c.dot(Vec3::new(0.367, 0.861, -0.228)), c.dot(Vec3::new(0.280, 0.673, 0.047)), c.dot(Vec3::new(-0.012, 0.043, 0.969)));
-        for place in [Place::Garden, Place::Rooms, Place::Clock, Place::Heart, Place::Throne] {
+        for place in [Place::Garden, Place::Rooms, Place::Clock, Place::Heart, Place::Throne, Place::Crystal] {
             let level = sim::level::Level::of(place);
             let floor = level.floor.as_ref().expect("층");
             let shown: Vec<(usize, usize)> = level.switches.iter().filter(|s| s.order.is_none() && !matches!(s.kind, SwitchKind::Orb(_) | SwitchKind::Landing | SwitchKind::Wedge | SwitchKind::Touch)).map(|s| (floor.room(s.pos), s.group % 11)).collect();

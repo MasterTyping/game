@@ -67,14 +67,17 @@ pub fn switch(out: &mut Vec<Instance>, world: &World, s: &sim::level::Switch, at
         SwitchKind::Vane => 1.75,
         _ => 1.0,
     };
-    let foot = world.level.ground_below(at).filter(|g| g.dist < tall + 1.4).map_or(at - Vec3::Y * tall, |g| at - Vec3::Y * g.dist);
+    let ground = world.level.ground_below(at).filter(|g| g.dist < tall + 1.4);
+    let foot = at - Vec3::Y * ground.as_ref().map_or(tall, |g| g.dist);
+    // 다닥다닥 붙은 것은 새김돌과 사슬이 서로 뚫으므로 그릇만 나란히 세운다.
+    let packed = world.level.switches.iter().any(|o| matches!(o.kind, SwitchKind::Vane | SwitchKind::Basin | SwitchKind::Brazier) && (0.01..2.5).contains(&o.pos.distance(at)));
     let mut rig = Rig::new(out, foot, turn);
     let shape = match s.kind {
         SwitchKind::Vane => VanePost,
         SwitchKind::Basin => WaterBasin,
         _ => FireBowl,
     };
-    rig.lucent(shape, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::splat(0.75));
+    rig.lucent(shape, Vec3::ZERO, Quat::IDENTITY, if packed { Vec3::new(0.84, 1.0, 0.84) } else { Vec3::ONE }, Vec3::splat(0.75));
     // 문이 아니라 물길을 트는 바람개비는 글자도 바람빛이다.
     let color = if world.level.floor.as_ref().is_some_and(|f| f.steers(s.group)) { hex(0x76ccba) } else { color };
     let element = match s.kind {
@@ -83,11 +86,13 @@ pub fn switch(out: &mut Vec<Instance>, world: &World, s: &sim::level::Switch, at
         _ => Element::Fire,
     };
     // 같은 색의 글자가 어느 문을 여는지, 가운데의 진이 어느 원소를 기다리는지 알려 준다.
-    rig.lucent(SealRing, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::splat(0.75));
-    devices::inlay(&mut rig, SealRune, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, color, if on { 1.0 } else { 0.6 + 0.1 * (time * 1.8 + at.x).sin() });
-    fx::sigil(rig.out, foot + Vec3::Y * 0.07, 1.9, element, if on { 0.95 } else { 0.4 });
+    if !packed {
+        rig.lucent(SealRing, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::splat(0.75));
+        devices::inlay(&mut rig, SealRune, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, color, if on { 1.0 } else { 0.85 + 0.1 * (time * 1.8 + at.x).sin() });
+    }
+    fx::sigil(rig.out, foot + Vec3::Y * 0.04, if packed { 1.1 } else { 1.9 }, element, if on { 0.95 } else { 0.4 });
     fx::sprite(rig.out, foot + Vec3::Y * 0.3, 3.4, (color, if on { 0.5 } else { 0.22 }), (0, 0.0, 0.0));
-    if foot == at - Vec3::Y * tall {
+    if ground.is_none() && !packed {
         // 허공의 것은 향로처럼 사슬에 매단다.
         let top = foot + Vec3::Y * 4.6;
         for n in 0..3 {
@@ -131,7 +136,7 @@ pub fn switch(out: &mut Vec<Instance>, world: &World, s: &sim::level::Switch, at
                 // 넘친 물이 입술에서 방울져 떨어진다.
                 let p = (time * 1.1 + random(seed + n)).fract();
                 let way = Quat::from_rotation_y((n as f32 + 0.3 * random(n)) * TAU / 7.0) * Vec3::X;
-                fx::sprite(rig.out, foot + way * (1.02 + 0.08 * p) + Vec3::Y * (1.08 - 1.0 * p * p), 0.17, (Vec3::ONE, (1.0 - p) * 3.0), (5, random(n), 0.0));
+                fx::sprite(rig.out, foot + way * (1.02 + 0.08 * p) + Vec3::Y * (1.08 - 1.0 * p * p), 0.08, (Vec3::ONE, (1.0 - p) * 3.0), (5, random(n), 0.0));
             }
             if on {
                 fx::sprite(rig.out, foot + Vec3::Y * 1.15, 2.6, (hex(0x52a4d4), 0.42), (0, 0.0, 0.0));

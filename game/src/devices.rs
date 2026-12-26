@@ -98,29 +98,30 @@ pub fn gate(rig: &mut Rig, half: Vec3, color: Vec3) {
         }
         return;
     }
-    // 높은 문을 통째로 칠하면 플라스틱 판으로 보인다. 어두운 유리에 층마다 한 줄만 칠하고 문장을 단다.
+    // 통째로 칠하면 플라스틱 판으로 보인다. 그을린 널에 뾰족창만 색유리를 끼우고, 높은 문은 층마다 한 줄만 밝힌다.
     let tall = half.y > 3.0;
-    // 화면을 채우는 문일수록 색은 알아보되 짙은 칠보로 가라앉힌다.
-    let color = color * if tall { 0.3 } else { 0.27 };
-    rig.lucent(Box, Vec3::ZERO, Quat::IDENTITY, half * 2.0 - Vec3::splat(0.16), color * if tall { 0.1 } else { 0.25 });
+    let color = kindled(color) * if tall { 0.36 } else { 0.48 };
+    rig.material = WOOD;
+    rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, half * 2.0 - Vec3::splat(0.16), hex(0x4a3c32));
+    rig.material = PLAIN;
     for (n, &(turn, far, area)) in walls[..5].iter().enumerate() {
         if area[0].min(area[1]) < 1.4 {
             // 옆이나 위에서 보아도 색이 읽히게 띠 밑까지 칠을 채운다.
-            rig.lucent(Box, turn * Vec3::Z * (far - 0.05), turn, Vec3::new(area[0] - 0.06, area[1] - 0.06, 0.08), color * 0.8);
+            rig.lucent(Box, turn * Vec3::Z * (far - 0.05), turn, Vec3::new(area[0] - 0.06, area[1] - 0.06, 0.08), color * 0.4);
             strap(rig, (turn, far - 0.01, area));
             continue;
         }
         let cell = if tall { 3.0 } else { 2.0 };
-        cover(rig, GateScreen, (turn, far - if n < 4 { 0.05 } else { 0.08 }, area), [cell, cell], Vec3::ONE);
-        // 비스듬히 보면 창살이 널을 가리므로 문틀에도 같은 색을 두른다.
+        // 비스듬히 보면 창살이 유리를 가리므로 문틀에도 같은 색을 가늘게 두른다.
         for side in [-1.0, 1.0] {
-            rig.lucent(Box, turn * Vec3::new(side * (area[0] / 2.0 - 0.1), 0.0, far), turn, Vec3::new(0.14, area[1] - 0.04, 0.08), color * 0.8);
+            rig.lucent(Box, turn * Vec3::new(side * (area[0] / 2.0 - 0.06), 0.0, far), turn, Vec3::new(0.06, area[1] - 0.04, 0.06), color * 0.5);
         }
         let rows = (area[1] / cell).round().max(1.0);
         for (at, size) in cells(area, [cell, cell]) {
-            if !tall || ((at.y / area[1] + 0.5) * rows) as u32 % 3 == 1 {
-                rig.lucent(GateEnamel, turn * (at + Vec3::Z * (far - 0.1)), turn, size * Vec3::new(cell / 2.0, cell / 2.0, 1.0), color * 0.75);
-            }
+            let light = if !tall || ((at.y / area[1] + 0.5) * rows) as u32 % 3 == 1 { 1.0 } else { 0.35 };
+            let size = size * Vec3::new(cell / 2.0, cell / 2.0, 1.0);
+            rig.turned(GateScreen, turn * (at + Vec3::Z * (far - if n < 4 { 0.05 } else { 0.08 })), turn, size, Vec3::ONE);
+            rig.lucent(GateEnamel, turn * (at + Vec3::Z * (far - 0.08)), turn, size, color * light);
         }
         if tall && n < 4 {
             for row in (1..rows as u32).step_by(3) {
@@ -212,16 +213,21 @@ pub fn sprout(rig: &mut Rig, half: Vec3, high: f32) {
     }
 }
 
+/// 어두운 홀에서도 묻히지 않게 짙은 빛깔을 띄운다. 짙고 옅은 차례는 그대로라 색약의 눈에도 갈린다.
+pub fn kindled(color: Vec3) -> Vec3 {
+    color * (0.8 / color.max_element().max(0.01)).max(1.0).sqrt()
+}
+
 /// 새긴 홈 속의 빛. `heat`가 1에 이르면 끓듯이 일렁이고, 그 밑에서는 잿불처럼 가라앉는다.
 pub fn inlay(rig: &mut Rig, shape: Shape, at: Vec3, turn: Quat, size: Vec3, color: Vec3, heat: f32) {
     rig.material = if heat >= 1.0 { ENERGY } else { GLOW };
-    rig.turned(shape, at, turn, size, color * if heat >= 1.0 { 1.5 } else { heat });
+    rig.turned(shape, at, turn, size, kindled(color) * if heat >= 1.0 { 1.5 } else { heat });
     rig.material = PLAIN;
 }
 
 /// 켜진 것에서 떠오르는 불티
-pub fn motes(out: &mut Vec<Instance>, at: Vec3, wide: f32, color: Vec3, time: f32, seed: u32) {
-    for n in 0..7u32 {
+pub fn motes(out: &mut Vec<Instance>, at: Vec3, wide: f32, color: Vec3, time: f32, seed: u32, count: u32) {
+    for n in 0..count {
         let luck = |k: u32| random(seed.wrapping_mul(7).wrapping_add(n * 5 + k));
         let p = (time * (0.35 + 0.25 * luck(0)) + luck(1)).fract();
         let spot = at + Quat::from_rotation_y(luck(2) * TAU + p * 2.0) * Vec3::X * wide * (0.3 + 0.7 * luck(3)) + Vec3::Y * p * 1.8;
@@ -234,13 +240,15 @@ pub fn plate(rig: &mut Rig, down: f32, color: Vec3, time: f32) {
     let lift = Vec3::Y * (0.13 - 0.10 * down);
     rig.lucent(PlateStone, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::splat(0.75));
     rig.lucent(PlateTracery, lift, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
-    let breath = 0.62 + 0.10 * (time * 1.8 + rig.at.x).sin();
-    inlay(rig, PlateGem, lift, Quat::IDENTITY, Vec3::ONE, color, if down > 0.5 { 1.0 } else { breath });
+    // 비어 있는 판도 밟을 곳으로 보이게 느리게 숨 쉬며 둘레의 바닥을 물들인다.
+    let breath = 0.5 + 0.5 * (time * 1.8 + rig.at.x).sin();
+    let glow = kindled(color);
+    inlay(rig, PlateGem, lift, Quat::IDENTITY, Vec3::ONE, color, if down > 0.5 { 1.0 } else { 0.80 + 0.19 * breath });
     let at = rig.at;
-    fx::floor(rig.out, at + Vec3::Y * 0.26, 3.4 + 0.8 * down, (color, 0.12 + 0.22 * down), (3, 0.0));
-    if down > 0.5 {
-        motes(rig.out, at + Vec3::Y * 0.2, 1.1, color, time, at.x as i32 as u32);
-    }
+    fx::floor(rig.out, at + Vec3::Y * 0.26, 4.6, (glow, 0.26 + 0.12 * breath + 0.12 * down), (3, 0.0));
+    fx::sprite(rig.out, at + Vec3::Y * 0.35, 3.0, (glow, 0.22 + 0.12 * breath + 0.2 * down), (0, 0.0, 0.0));
+    let seed = at.x as i32 as u32;
+    motes(rig.out, at + Vec3::Y * 0.2, 1.1, glow, time, seed, if down > 0.5 { 7 } else { 2 });
 }
 
 /// 갈고리를 걸 고리의 처지
@@ -269,7 +277,7 @@ pub fn hook(rig: &mut Rig, hold: Hold, time: f32) {
     }
     if heat >= 1.0 {
         fx::ringed(rig.out, at, 3.7 + 0.15 * (time * 6.0).sin(), color);
-        motes(rig.out, at, 1.0, color, time, at.x as i32 as u32);
+        motes(rig.out, at, 1.0, color, time, at.x as i32 as u32, 7);
     }
 }
 
@@ -295,7 +303,7 @@ pub fn furnace(rig: &mut Rig, [wide, tall, thick]: [f32; 3], time: f32) {
         let seed = n as u32 * 40;
         fx::sprite(rig.out, at, size * 3.4, (hot, 0.5), (0, 0.0, 0.0));
         fx::flame(rig.out, at - Vec3::Y * size * 0.62, size * 1.25, 0.32, seed);
-        motes(rig.out, at, size, hot, time, seed + 9);
+        motes(rig.out, at, size, hot, time, seed + 9, 7);
         let p = (time * 0.3 + n as f32 * 0.4).fract();
         fx::puff(rig.out, at + Vec3::Y * (size * 0.5 + p * 1.1), 1.3, hex(fx::SOOT), (seed, p));
     }
