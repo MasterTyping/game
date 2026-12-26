@@ -12,10 +12,19 @@ use crate::story::Speaker::{self, Keeper, One, Princess, Shadow, Two};
 use crate::story::{Line, blush, cry, rave, say, shout, tease, wonder};
 use crate::{DT, RADIUS, World, clock, crystal, garden};
 
+pub mod arms;
 mod bot;
+pub mod court;
 pub mod drum;
+pub mod eye;
 pub mod isles;
 pub mod layout;
+pub mod model;
+pub mod slam;
+pub mod tumble;
+pub mod upside;
+pub mod way;
+pub mod well;
 pub mod works;
 
 pub(crate) use bot::{bot, goal};
@@ -750,7 +759,7 @@ mod tests {
     use crate::castle::walk;
     use crate::level::Look;
     use crate::rpg::{FLAME, GUST, TIDE};
-    use crate::rooms::Bot;
+    use crate::works::Deed;
     use crate::{DT, Input, RADIUS};
 
     fn heart(players: usize) -> World {
@@ -784,28 +793,6 @@ mod tests {
     }
 
     /// 한 번의 기절 수는 톱니와 만나는 박자에 따라 달라지므로 여러 박자의 평균을 본다.
-    /// 눈의 둘레의 모퉁이에서 온 쪽으로 걸어 나가도 아래 바퀴의 길로 떨어지지 않는다.
-    #[test]
-    fn corners_of_the_eye_have_no_way_down() {
-        for turn in 0..layout::TURNS {
-            for w0 in [-4.0, 0.0, 4.0] {
-                let mut w = heart(1);
-                w.drain = false;
-                w.level.enemies.clear();
-                w.players[0].as_mut().unwrap().seat(round(turn, 4.0, w0, ledge(turn) + RADIUS), Vec3::X);
-                for t in 0..240 {
-                    let p = w.players[0].as_ref().unwrap();
-                    let bot = Bot::new(&w, 0, p);
-                    // 걷기만 해도, 뛰면서 가도 같다.
-                    let input = Input { jump: t % 60 < 30, ..bot.walk(p.pos - heading(turn + 3) * 9.0) };
-                    w.step([input, Input::default()]);
-                    let low = w.players[0].as_ref().unwrap().pos.y;
-                    assert!(low > ledge(turn), "{turn} {w0} {low}");
-                }
-            }
-        }
-    }
-
     fn finishes(players: usize) {
         let faints = each(&[0, 1, 2, 3, 4, 5, 6, 7], |late| {
             let mut w = heart(players);
@@ -828,18 +815,19 @@ mod tests {
     }
 
     /// 이정표가 방마다 몇 번부터인지.
-    const CAMPS: [usize; 9] = [0, 3, 7, 12, 17, 18, 24, 29, 37];
+    const CAMPS: [usize; 9] = [0, 3, 7, 12, 17, 18, 24, 31, 39];
 
     /// 이정표 `camp`에서 시작한다. 거기까지 오는 동안 켰을 것은 켜 둔다.
     fn from_camp(players: &[usize], camp: usize) -> World {
         let mut w = heart(0);
         w.level.floor_mut().camp = Some(camp);
-        for (group, since) in [(YARD, 3), (LAMPS, 7), (RINGS, 7), (WINDOW, 14), (MEET, 18), (TOWERS, 22), (SOUTH, 23), (NORTH, 23)] {
+        for (group, since) in [(LIST, 1), (YARD, 2), (LAMPS, 7), (LADLE, 7), (TUMBLE, 10), (WINDOW, 14), (MEET, 18), (model::ACROSS, 24), (way::RELAY[0], 35), (way::RELAY[1], 37)].into_iter().chain((0..eye::COUNT).map(|n| (EYES + n, 25 + n))) {
             w.level.switches.iter_mut().filter(|s| s.group == group && camp >= since).for_each(|s| s.on_until = u32::MAX);
         }
-        // 홀의 팔 끝에 있으면 그 팔의 문은 이미 열었다.
-        for b in w.level.blocks.iter_mut().filter(|b| [4, 5].contains(&camp) && b.center.x < SHAFT && matches!(b.look, Look::Sealed(Element::Wind | Element::Fire))) {
-            b.remove();
+        // 동쪽 윗길까지는 동쪽이 들린 톱니만 걸었다.
+        if camp == 9 {
+            let east = w.level.floor_mut().heart.cradle(TUMBLE).lamps[1].unwrap();
+            w.level.switches[east].on_until = u32::MAX;
         }
         players.iter().for_each(|&i| w.join(i));
         w
@@ -959,6 +947,924 @@ mod tests {
         no_save_leaves_you_stuck(2);
     }
 
+    fn dice(seed: u32) -> impl FnMut(u32) -> u32 {
+        let mut random = seed.wrapping_mul(0x9E37_79B9) | 1;
+        move |n| {
+            random ^= random << 13;
+            random ^= random >> 17;
+            random ^= random << 5;
+            random % n
+        }
+    }
+
+    /// 아는 재주를 아무렇게나 다 쓰는 입력.
+    fn mash(next: &mut impl FnMut(u32) -> u32) -> Input {
+        Input {
+            stick: glam::Vec2::from_angle(next(8) as f32 * FRAC_PI_4),
+            jump: next(3) > 0,
+            special: next(4) == 0,
+            dash: next(5) == 0,
+            attack: next(4) == 0,
+            spell: next(4) == 0,
+            other: next(6) == 0,
+            swap: next(20) == 0,
+            pick: [None, Some(Element::Wind), Some(Element::Earth), Some(Element::Water), Some(Element::Fire)][next(5) as usize],
+            ..Default::default()
+        }
+    }
+
+    fn stump(w: &World) -> &slam::Cradle {
+        &w.level.floor.as_ref().unwrap().heart.cradles[0]
+    }
+
+    /// `from_camp`에서 매달린 방이 멎을 때까지 기다린다.
+    fn hung(players: &[usize], camp: usize) -> World {
+        let mut w = from_camp(players, camp);
+        wait(&mut w, 400);
+        assert!(stump(&w).angle == 0.0 && stump(&w).speed == 0.0);
+        w
+    }
+
+    /// 방 안의 (x, z)에서 밟는 바닥에 앉힌다.
+    fn sit(w: &mut World, i: usize, x: f32, z: f32) {
+        let ground = w.level.ground_below(AXLE + Vec3::new(x, 0.0, z)).unwrap();
+        w.players[i].as_mut().unwrap().seat(Vec3::new(AXLE.x + x, AXLE.y - ground.dist + RADIUS, AXLE.z + z), Vec3::X);
+        w.players[i].as_mut().unwrap().vel = Vec3::ZERO;
+    }
+
+    /// `x` 쪽의 바닥을 1P가 내려찍은 것으로 친다.
+    fn pound(w: &mut World, x: f32) {
+        let was = w.players[0].as_ref().unwrap().pos;
+        sit(w, 0, x, 0.0);
+        slam::deed(w, 0, Deed::Pound);
+        w.players[0].as_mut().unwrap().pos = was;
+    }
+
+    /// 다리 위의 2P가 덩굴을 맨다. 고리 가운데 `n`번에 닿은 것으로 친다.
+    fn tie(w: &mut World, n: usize) {
+        let ring = stump(w).rings().start + n;
+        let (tip, born) = (w.level.anchors[ring].pos, w.tick);
+        w.level.floor_mut().spells.vine = Some(crate::spell::Raised { foot: Vec3::new(AXLE.x, BANK, 5.0), tip, born, until: born + 480 });
+    }
+
+    fn chapel(w: &World, n: usize) -> &slam::Cradle {
+        &w.level.floor.as_ref().unwrap().heart.cradle(EYES + n)
+    }
+
+    /// `n`번 단의 문간에서, 거기까지 오며 연 문을 비추는 것이 다 끝난 때.
+    fn settled(players: &[usize], n: usize) -> World {
+        let mut w = from_camp(players, CAMPS[6] + n);
+        wait(&mut w, 60 * 12);
+        w
+    }
+
+    /// 단마다 그 단의 문간에서 시작해 다음 단에 닿을 때까지, 한 사람이 나갔다가 4초 뒤에 돌아와도 아무도 5초 넘게 가만히 서 있지 않는다.
+    #[test]
+    fn nobody_waits_long_in_the_hanging_chapels() {
+        let away = (0..2).flat_map(|i| [20, 100, 200, 330].map(|at| (&[0, 1][..], Some((i, at)))));
+        let plays: Vec<_> = [(&[0][..], None), (&[1], None), (&[0, 1], None)].into_iter().chain(away).flat_map(|p| (0..eye::COUNT).map(move |n| (p, n))).collect();
+        let slow = each(&plays, |&((players, gone), n)| {
+            let mut w = settled(players, n);
+            let (mut idle, mut worst, from) = ([0; 2], 0, w.tick);
+            let below = |w: &World| if n + 1 == eye::COUNT { w.room() == Some(7) } else { w.players.iter().flatten().all(|p| p.pos.y < eye::step(n) - eye::LANDING + 1.0) };
+            while !below(&w) {
+                w.step([w.bot(0), w.bot(1)]);
+                if let Some((i, at)) = gone {
+                    match w.tick - from {
+                        t if t == at => w.leave(i),
+                        t if t == at + 240 => w.join(i),
+                        _ => {}
+                    }
+                }
+                for (i, p) in w.players.iter().enumerate().filter_map(|(i, p)| Some((i, p.as_ref()?))) {
+                    idle[i] = if p.speed() < 0.5 { idle[i] + 1 } else { 0 };
+                    worst = worst.max(idle[i]);
+                }
+                if worst >= 300 || w.tick - from > 60 * 60 {
+                    return Err(format!("{n} {players:?} {gone:?} {worst} {} {:?}", at(&w), chapel(&w, n)));
+                }
+            }
+            println!("{n} {players:?} {gone:?} {:.1}초, 가만히 {:.1}초, 떨어짐 {}", (w.tick - from) as f32 / 60.0, worst as f32 / 60.0, w.falls);
+            Ok(())
+        });
+        let slow: Vec<_> = slow.into_iter().filter_map(Result::err).collect();
+        assert!(slow.is_empty(), "{} {:#?}", slow.len(), &slow[..slow.len().min(4)]);
+    }
+
+    /// 예배당 속의 어디에 서 있든, 어느 쪽으로 쏟아지든 다치지 않고 비탈에 내려선다. 문간에 남은 사람도 바닥문으로 따라간다.
+    #[test]
+    fn a_chapel_pours_everyone_out_unhurt() {
+        let plays: Vec<_> = (0..eye::COUNT).filter(|&n| eye::pours(n)).flat_map(|n| (0..7).flat_map(move |x| [-1.0f32, 1.0].map(move |hit| (n, x as f32 * 1.5 - 4.5, hit)))).collect();
+        each(&plays, |&(n, x, hit)| {
+            let mut w = settled(&[0, 1], n);
+            let hit = hit * eye::side(n);
+            let at0 = eye::axle(n);
+            for turn in 0..3 {
+                if w.level.group_on(EYES + n, w.tick) {
+                    break;
+                }
+                // 먼 쪽을 찍으면 세 번 만에 돌아 나온다.
+                let lie = at0 + Vec3::new(if turn == 0 { x } else { hit * 3.0 }, 0.0, -1.0);
+                let y = at0.y - w.level.ground_below(lie).unwrap().dist + RADIUS;
+                w.players[0].as_mut().unwrap().seat(lie.with_y(y), Vec3::X);
+                let tick = w.tick;
+                w.level.floor_mut().heart.cradles.iter_mut().find(|c| c.group == EYES + n).unwrap().hits = [None, Some(tick)];
+                w.players[0].as_mut().unwrap().pos.x = at0.x + hit * 3.0;
+                slam::deed(&mut w, 0, Deed::Pound);
+                w.players[0].as_mut().unwrap().pos.x = lie.x;
+                wait(&mut w, 200);
+            }
+            wait(&mut w, 240);
+            let p = w.players[0].as_ref().unwrap();
+            assert!(w.level.group_on(EYES + n, w.tick) && w.falls == 0 && p.active() && p.ground.is_some() && p.pos.y < eye::step(n) - eye::LID + 0.3, "{n} {x} {hit} {} {:?}", at(&w), chapel(&w, n));
+            for _ in 0..400 {
+                w.step([Input::default(), w.bot(1)]);
+                if w.room() != Some(6) {
+                    return;
+                }
+            }
+            assert!(w.players[1].as_ref().unwrap().pos.y < eye::step(n) - eye::LID + 0.3 && w.falls == 0, "{n} {x} {hit} {}", at(&w));
+        });
+    }
+
+    /// 둘이 함께여도 2P가 세게 밟으면 쏟는 예배당이 구르고, 둘째 예배당은 어느 톱니에 걸려도 그대로 굳어 길이 된다.
+    #[test]
+    fn either_player_rolls_a_chapel_and_either_tooth_will_do() {
+        for n in [0, 3] {
+            let mut w = settled(&[0, 1], n);
+            let at = eye::axle(n);
+            w.players[1].as_mut().unwrap().seat(Vec3::new(at.x + eye::side(n) * 3.4, at.y - eye::HALF + RADIUS, -1.0), Vec3::X);
+            slam::deed(&mut w, 1, Deed::Land(17.0));
+            wait(&mut w, 200);
+            assert!(w.level.group_on(EYES + n, w.tick), "{n} {:?}", chapel(&w, n));
+        }
+        for hit in [-3.0, 3.0] {
+            let mut w = settled(&[0, 1], 1);
+            let at = eye::axle(1);
+            w.players[0].as_mut().unwrap().seat(Vec3::new(at.x + hit, at.y - eye::HALF + RADIUS, -1.0), Vec3::X);
+            slam::deed(&mut w, 0, Deed::Pound);
+            wait(&mut w, 25);
+            let ring = chapel(&w, 1).rings().start;
+            let (tip, born) = (w.level.anchors[ring].pos, w.tick);
+            w.level.floor_mut().spells.vine = Some(crate::spell::Raised { foot: at + Vec3::new(0.0, -5.5, 4.6), tip, born, until: born + 480 });
+            wait(&mut w, 700);
+            let c = chapel(&w, 1);
+            assert!(w.level.group_on(EYES + 1, w.tick) && c.pawled() && c.caught(), "{hit} {c:?}");
+        }
+    }
+
+    /// 무거운 예배당은 하나만 찍어서는 삐걱거릴 뿐이다. 살살 밟은 방은 어느 것이든 제자리로 돌아온다.
+    #[test]
+    fn a_heavy_chapel_needs_both() {
+        for (first, gap, rolls) in [(0, 0, true), (1, 60, true), (0, slam::TOGETHER + 5, false)] {
+            let mut w = settled(&[0, 1], 2);
+            let at = eye::axle(2);
+            for i in 0..2 {
+                w.players[i].as_mut().unwrap().seat(Vec3::new(at.x + 3.0, at.y - eye::HALF + RADIUS, -1.0), Vec3::X);
+            }
+            let hit = |w: &mut World, i: usize| slam::deed(w, i, if i == 0 { Deed::Pound } else { Deed::Land(17.0) });
+            hit(&mut w, first);
+            wait(&mut w, gap);
+            assert!(chapel(&w, 2).angle.abs() < 0.08);
+            hit(&mut w, 1 - first);
+            wait(&mut w, 200);
+            assert_eq!(chapel(&w, 2).angle.abs() > 1.0, rolls, "{first} {gap}");
+        }
+    }
+
+    /// 아는 재주를 다 써도 예배당이 할 일을 하기 전에는 아랫단으로 내려가지 못한다.
+    #[test]
+    fn nothing_but_the_chapels_opens_the_way_down() {
+        let plays: Vec<_> = (0..eye::COUNT).flat_map(|n| (0..12).map(move |seed| (n, seed))).collect();
+        let lit: usize = each(&plays, |&(n, seed)| {
+            let mut w = settled(&[0, 1], n);
+            let mut next = dice(seed + n as u32 * 100);
+            if seed % 2 == 1 {
+                // 예배당 너머까지 날아간 사람
+                let far = eye::axle(n) - Vec3::X * eye::side(n) * 12.0;
+                w.players[1].as_mut().unwrap().seat(Vec3::new(far.x, eye::step(n) - eye::LID + RADIUS, 4.0), Vec3::X);
+            }
+            let (mut inputs, mut worked) = ([Input::default(); 2], [false; 2]);
+            for t in 0..60 * 40 {
+                if t % 8 == 0 {
+                    inputs = [0; 2].map(|_| mash(&mut next));
+                }
+                w.step(inputs);
+                let c = chapel(&w, n);
+                worked = [worked[0] || c.down() > 0.8 || c.caught() && c.westward(), worked[1] || c.caught() && !c.westward()];
+                let open = w.level.group_on(EYES + n, w.tick);
+                assert!(!open || (worked[0] || n == 1 && worked[1]) && (n != 4 || worked[1]), "{n} {seed} {t} {}", at(&w));
+                // 열었거나, 온 길로 되돌아 나갔다.
+                if open || w.room() == Some(5) {
+                    return usize::from(open);
+                }
+                for p in w.players.iter().flatten().filter(|p| p.active()) {
+                    let floor = if n + 1 == eye::COUNT { 0.0 } else { eye::step(n) - eye::LID - 0.2 };
+                    assert!(p.pos.y > floor && w.room() == Some(6), "{n} {seed} {t} {}", at(&w));
+                }
+            }
+            0
+        })
+        .into_iter()
+        .sum();
+        println!("{lit} / {}", plays.len());
+        assert!(lit < plays.len(), "아무도 못 연 판이 있어야 재는 것이 있다");
+    }
+
+    /// 뒤집히는 방의 꼭대기 문은 양쪽 톱니에 한 번씩 걸기 전에는, 아는 재주를 다 써도 어디에서도 지나지 못한다.
+    #[test]
+    fn nothing_but_both_teeth_opens_the_top_of_the_house() {
+        let plays: Vec<_> = (7..12).flat_map(|camp| (0..12).map(move |seed| (camp, seed))).collect();
+        let lit: usize = each(&plays, |&(camp, seed)| {
+            let mut w = from_camp(&[0, 1], camp);
+            // `from_camp`이 켜 둔 등을 끈다. 하나만 켜 둔 판과 하나도 켜지 않은 판을 섞는다.
+            let lamps = w.level.floor_mut().heart.cradle(TUMBLE).lamps.map(|l| l.unwrap());
+            lamps.into_iter().enumerate().for_each(|(n, s)| w.level.switches[s].on_until = if seed % 3 == n as u32 { u32::MAX } else { 0 });
+            let (mut next, mut inputs) = (dice(seed + camp as u32 * 100), [Input::default(); 2]);
+            for t in 0..60 * 40 {
+                if t % 8 == 0 {
+                    inputs = [0; 2].map(|_| mash(&mut next));
+                }
+                w.step(inputs);
+                if w.level.group_on(TUMBLE, w.tick) {
+                    return 1;
+                }
+                assert!(w.room() != Some(3), "{camp} {seed} {t} {}", at(&w));
+            }
+            0
+        })
+        .into_iter()
+        .sum();
+        println!("{lit} / {}", plays.len());
+        assert!(lit < plays.len(), "아무도 못 연 판이 있어야 재는 것이 있다");
+    }
+
+    fn arms(w: &World) -> &arms::Arms {
+        &w.level.floor.as_ref().unwrap().heart.arms
+    }
+
+    /// 세 팔은 저마다의 기계를 부리지 않고는, 아는 재주를 다 써도 지나가지 못한다. 나가는 문은 등불 셋이 모두 켜져야 열린다.
+    #[test]
+    fn nothing_but_the_machines_opens_the_three_arms() {
+        let v = |x: f32, z: f32| Vec3::new(HALL + x, 0.6, z);
+        // 통의 첫 칸, 화덕 앞, 국자 앞에서 시작한다.
+        let plays: Vec<_> = [v(40.0, 0.0), v(84.0, 0.0), v(62.0, -15.0)].into_iter().flat_map(|from| (0..32).map(move |seed| (from, seed))).collect();
+        let past: Vec<[bool; 5]> = each(&plays, |&(from, seed)| {
+            let mut w = from_camp(&[0, 1], 3);
+            (0..2).for_each(|i| w.players[i].as_mut().unwrap().seat(from + Vec3::Z * (i as f32 - 0.5), Vec3::X));
+            let (mut next, mut inputs, mut open, mut past) = (dice(seed + 9000 + from.x as u32), [Input::default(); 2], [false; 5], [false; 5]);
+            for t in 0..60 * 50 {
+                if t % 8 == 0 {
+                    inputs = [0; 2].map(|_| mash(&mut next));
+                }
+                w.step(inputs);
+                if w.room() != Some(1) {
+                    // 온 길로 앞마당에 돌아가는 것은 괜찮다.
+                    assert!(w.room() == Some(0) || (0..3).all(|n| arms(&w).lit(&w, n)), "등불 없이 나갔다 {seed} {t}");
+                    break;
+                }
+                // 문이 조금이라도 열린 적이 있는지.
+                (0..3).for_each(|n| open[n] |= arms(&w).short(&w, n).abs() < 0.75);
+                open[3] |= arms(&w).fin(&w).x < -0.5;
+                open[4] |= w.level.floor.as_ref().unwrap().sets[arms(&w).ladle].value > 0.55;
+                for p in w.players.iter().flatten().filter(|p| p.active()) {
+                    let (x, z) = (p.pos.x - HALL, p.pos.z);
+                    // 통의 바깥은 허공이고, 끝의 벽은 바깥까지 막는다.
+                    let inside = (p.pos - arms::AXLE).with_x(0.0).length() < 6.4;
+                    (0..3).for_each(|n| past[n] |= x < arms::GRATES[n] - 0.8 && (inside || n == 2));
+                    past[3] |= x > 106.8;
+                    past[4] |= z < -43.0 && p.pos.y > 5.0;
+                }
+                assert!(past.iter().zip(open).all(|(&past, open)| !past || open), "{from} {seed} {t} {past:?} {open:?} {}", at(&w));
+            }
+            past
+        });
+        let through: [usize; 5] = std::array::from_fn(|n| past.iter().filter(|p| p[n]).count());
+        println!("{through:?} / {}", plays.len());
+        assert!(through[0] > 0, "아무도 지나지 못했으면 잰 것이 없다");
+    }
+
+    /// 통의 어느 칸 어디에 서 있든, 어느 쪽으로 몇 번을 구르든 다치거나 벽에 끼지 않는다. 등불을 켜면 세 문이 한 줄로 선다.
+    #[test]
+    fn everyone_in_the_barrel_survives_every_turn() {
+        let spots: Vec<_> = [42.5, 39.0, 35.4, 34.3, 30.0, 26.4, 21.0, 17.3].into_iter().flat_map(|x| [-2.6, 0.0, 2.6].map(|z| (x, z))).collect();
+        each(&spots, |&(x, z)| {
+            for way in [-1.0, 1.0] {
+                let mut w = hung(&[0, 1], 3);
+                w.players[1].as_mut().unwrap().seat(Vec3::new(HALL + x, 0.6, z), Vec3::X);
+                for n in 0..7 {
+                    w.players[0].as_mut().unwrap().seat(Vec3::new(HALL + 38.0, 0.6, way * 1.7), Vec3::X);
+                    wait(&mut w, 4);
+                    let before = arms(&w).short(&w, 0);
+                    arms::deed(&mut w, 0, Deed::Pound);
+                    wait(&mut w, 160);
+                    assert!(arms(&w).still() && (arms(&w).short(&w, 0) - before).abs() > 0.9, "{x} {z} {way} {n} 돌지 않았다");
+                    let p = w.players[1].as_ref().unwrap();
+                    assert!(w.falls == 0 && p.active() && p.ground.is_some() && (p.pos - arms::AXLE).with_x(0.0).length() < 6.5, "{x} {z} {way} {n} {}", at(&w));
+                }
+                let lamp = arms(&w).lamps[0];
+                w.level.switches[lamp].on_until = u32::MAX;
+                wait(&mut w, 300);
+                assert!((0..3).all(|n| arms(&w).short(&w, n).abs() < 0.01), "{x} {z} {way} 세 문이 한 줄로 서지 않았다");
+            }
+        });
+    }
+
+    /// 국자의 다리는 물이 새면 내려오지만, 덩굴로 매어 두면 그동안 들려 있다. 화덕은 모두 떠나면 아가리를 도로 이쪽으로 돌린다.
+    #[test]
+    fn a_vine_holds_the_ladle_and_the_forge_turns_back() {
+        let raised = |w: &World| w.level.floor.as_ref().unwrap().sets[arms(w).ladle].value;
+        let mut w = hung(&[0, 1], 3);
+        let basin = w.level.switches.iter().position(|s| s.group == LADLE).unwrap();
+        w.level.switches[basin].on_until = w.tick + 130;
+        wait(&mut w, 125);
+        assert_eq!(raised(&w), 1.0);
+        let (tip, born) = (w.level.anchors.iter().map(|a| a.pos).find(|a| a.x < SHAFT && a.x > HALL).unwrap(), w.tick);
+        w.level.floor_mut().spells.vine = Some(crate::spell::Raised { foot: Vec3::new(HALL + 62.0, 0.0, -17.0), tip, born, until: born + 800 });
+        // 물은 여덟 초 더 버티므로 그보다 오래 본다.
+        wait(&mut w, 700);
+        assert_eq!(raised(&w), 1.0, "덩굴로 맸는데 내려왔다");
+        wait(&mut w, 400);
+        assert_eq!(raised(&w), 0.0, "덩굴이 시들었는데 들려 있다");
+
+        w.players[0].as_mut().unwrap().seat(arms::FORGE + Vec3::new(-3.0, 0.6, 0.0), Vec3::X);
+        let (at, tick) = (arms::FORGE + Vec3::new(5.0, 0.0, 1.0), w.tick);
+        w.level.floor_mut().spells.oils.push(crate::spell::Oil { from: at, at, normal: Vec3::Y, born: tick, until: tick + 600, fuse: Some(tick + 3) });
+        wait(&mut w, 150);
+        assert!(arms(&w).fin(&w).x.abs() < 0.01 && arms(&w).fin(&w).z < 0.0, "터진 쪽의 반대로 돌지 않았다 {}", arms(&w).fin(&w));
+        w.players[0].as_mut().unwrap().seat(arms::HUB + Vec3::Y * 0.6, Vec3::X);
+        wait(&mut w, 200);
+        assert!(arms(&w).fin(&w).x > 0.99, "비었는데 돌아오지 않았다");
+    }
+
+    /// 고리의 북쪽 문은 한 사람이라도 길의 끝에 닿아 두 도개교가 내려오기 전에는 아무도 지나지 못하고, 어느 쪽 끝에 닿아도 두 다리가 함께 내려온다.
+    #[test]
+    fn either_end_of_the_ring_lowers_both_bridges() {
+        for (i, side) in [(0, -1.0), (1, 1.0), (0, 1.0), (1, -1.0)] {
+            let mut w = from_camp(&[0, 1], 17);
+            wait(&mut w, 60);
+            assert!(!w.level.group_on(MEET, w.tick), "닿기도 전에 열렸다");
+            w.players[i].as_mut().unwrap().seat(well::at(side, 141.0, 28.0) + Vec3::Y * 0.6, Vec3::X);
+            // 다리를 비추는 장면이 도는 동안에는 판이 멈춰 있다.
+            wait(&mut w, 330);
+            let floor = w.level.floor_mut();
+            assert!(floor.heart.leaves.iter().all(|&set| floor.sets[set].value == 0.0), "{i} {side}");
+        }
+        let plays: Vec<u32> = (0..48).collect();
+        each(&plays, |&seed| {
+            let mut w = from_camp(&[0, 1], 17);
+            let (mut next, mut inputs) = (dice(seed + 7000), [Input::default(); 2]);
+            for t in 0..60 * 40 {
+                if t % 8 == 0 {
+                    inputs = [0; 2].map(|_| mash(&mut next));
+                }
+                w.step(inputs);
+                if w.level.group_on(MEET, w.tick) {
+                    return;
+                }
+                // 온 길로 거꾸로 선 성에 돌아가면 거기에는 구덩이가 있다.
+                if w.room() == Some(3) {
+                    return;
+                }
+                assert!(w.room() == Some(4) && w.falls == 0, "{seed} {t} {}", at(&w));
+            }
+        });
+    }
+
+    /// 네 칸 어디에 서 있든 방이 구를 때 다치거나 벽에 끼지 않는다. 짝이 이미 올라가 버렸으면 남은 사람 혼자 굴려도 톱니에 걸린다.
+    #[test]
+    fn everyone_in_the_house_survives_every_turn() {
+        let spots: Vec<_> = (0..12).flat_map(|x| [-14.4, 0.85].into_iter().flat_map(move |y| [-3.4, -1.0, 1.0].map(|z| (x as f32 * 2.5 - 13.75, y, z)))).collect();
+        each(&spots, |&(x, y, z)| {
+            for hit in [-4.5, 4.5] {
+                let mut w = from_camp(&[0, 1], 8);
+                w.players[0].as_mut().unwrap().seat(tumble::AT + Vec3::new(hit, y, -1.0), Vec3::X);
+                w.players[1].as_mut().unwrap().seat(tumble::AT + Vec3::new(x, y, z), Vec3::X);
+                slam::deed(&mut w, 0, Deed::Pound);
+                wait(&mut w, 330);
+                assert!(w.level.floor_mut().heart.cradle(TUMBLE).angle.abs() > 1.5, "{x} {y} {z} {hit}");
+                for p in w.players.iter().flatten() {
+                    let off = p.pos - tumble::AT;
+                    assert!(w.falls == 0 && p.active() && p.ground.is_some() && off.with_z(0.0).length() < tumble::HALF * 1.45 && (slam::DEEP[0]..slam::DEEP[1] + 0.5).contains(&off.z), "{x} {y} {z} {hit} {}", at(&w));
+                }
+            }
+        });
+        for (i, deed) in [(0, Deed::Pound), (1, Deed::Land(17.0))] {
+            let mut w = from_camp(&[0, 1], 8);
+            w.players[i].as_mut().unwrap().seat(tumble::AT + Vec3::new(-4.5, RADIUS - tumble::HALF, -1.0), Vec3::X);
+            w.players[1 - i].as_mut().unwrap().seat(Vec3::new(SHAFT + 65.0, tumble::EAST + RADIUS, 1.0), Vec3::X);
+            slam::deed(&mut w, i, deed);
+            wait(&mut w, 200);
+            assert!(w.level.floor_mut().heart.cradle(TUMBLE).caught(), "{i}");
+        }
+    }
+
+    /// 매달린 방 안에서는 어디에 서 있든, 찍을 때도 톱니에 걸릴 때도 풀릴 때도 다치거나 끼거나 밖으로 새지 않는다.
+    #[test]
+    fn everyone_in_the_hanging_room_survives_every_turn() {
+        let spots: Vec<_> = (0..9).flat_map(|x| (0..5).map(move |z| (x as f32 * 2.3 - 9.2, z as f32 * 1.2 - 3.4))).collect();
+        each(&spots, |&(x, z)| {
+            for hit in [-8.0, 8.0] {
+                let mut w = hung(&[0, 1], 1);
+                sit(&mut w, 0, x, z);
+                sit(&mut w, 1, -x, z);
+                for turn in 0..6 {
+                    pound(&mut w, hit);
+                    let caught = turn % 3 != 2;
+                    if caught {
+                        wait(&mut w, 15 + turn * 8);
+                        tie(&mut w, turn as usize % 4);
+                    }
+                    wait(&mut w, 330);
+                    let c = stump(&w);
+                    assert!(c.speed == 0.0 && c.caught() == caught, "{x} {z} {hit} {turn} {c:?}");
+                    for p in w.players.iter().flatten() {
+                        let off = p.pos - AXLE;
+                        assert!(w.falls == 0 && p.active() && p.ground.is_some() && off.with_z(0.0).length() < slam::HALF * 1.45, "{x} {z} {hit} {turn} {}", at(&w));
+                        assert!((slam::DEEP[0]..slam::DEEP[1] + 0.5).contains(&off.z), "{x} {z} {hit} {turn} {}", at(&w));
+                    }
+                }
+            }
+        });
+    }
+
+    /// 구르는 동안 언제 매어도 톱니에 걸리고, 덩굴이 시들면 마저 구른다. 걸린 방을 다시 찍으면 덩굴이 끊어지고 곧바로 구른다.
+    #[test]
+    fn a_vine_holds_the_hanging_room_on_a_tooth() {
+        for hit in [-8.0, 8.0f32] {
+            for late in (0..150).step_by(5) {
+                let mut w = hung(&[0, 1], 1);
+                pound(&mut w, hit);
+                wait(&mut w, late);
+                if stump(&w).speed == 0.0 && late > 0 {
+                    continue;
+                }
+                tie(&mut w, late as usize % 4);
+                wait(&mut w, 400);
+                let c = stump(&w);
+                let turned = c.angle * -hit.signum();
+                assert!(c.caught() && [FRAC_PI_2 / 3.0, FRAC_PI_2 / 1.5].iter().any(|t| (turned - t).abs() < 1e-3), "{hit} {late} {c:?}");
+                assert_eq!(w.level.group_on(YARD, w.tick), c.westward(), "{hit} {late}");
+                let vine = w.level.floor_mut().spells.vine.clone().unwrap();
+                assert!(stump(&w).rings().any(|r| w.level.anchors[r].pos.distance(vine.tip) < 1e-3));
+                if late % 2 == 0 {
+                    pound(&mut w, hit);
+                    wait(&mut w, 3);
+                    let tick = w.tick;
+                    let torn = w.level.floor_mut().spells.vine.as_ref().is_none_or(|v| v.until <= tick);
+                    assert!(torn && stump(&w).speed != 0.0, "{hit} {late} {torn} {:?}", stump(&w));
+                    wait(&mut w, 200);
+                } else {
+                    wait(&mut w, 500);
+                }
+                let c = stump(&w);
+                assert!(!c.caught() && c.speed == 0.0 && (c.angle * -hit.signum() - FRAC_PI_2).abs() < 1e-3, "{hit} {late} {c:?}");
+            }
+        }
+    }
+
+    /// 덩굴은 찍은 다음에 매어야 걸린다. 들어설 때 저절로 도는 방에 매거나, 미리 매어 두고 찍어서는 종이 켜지지 않는다.
+    #[test]
+    fn a_vine_tied_too_early_holds_nothing() {
+        let mut w = from_camp(&[0, 1], 1);
+        for _ in 0..40 {
+            wait(&mut w, 10);
+            tie(&mut w, 0);
+        }
+        assert!(stump(&w).angle == 0.0 && !w.level.group_on(YARD, w.tick));
+        for hit in [8.0, -8.0] {
+            tie(&mut w, 1);
+            pound(&mut w, hit);
+            wait(&mut w, 330);
+            assert!(!stump(&w).caught() && stump(&w).angle.abs() > 1.5 || stump(&w).angle == 0.0, "{hit} {:?}", stump(&w));
+            assert!(!w.level.group_on(YARD, w.tick));
+        }
+    }
+
+    /// 살살 밟으면 방이 2도쯤 흔들렸다가 제자리로 돌아와, 더 세게 밟으면 될 것을 알린다.
+    #[test]
+    fn a_soft_step_rocks_the_hanging_room() {
+        let mut w = hung(&[1], 1);
+        sit(&mut w, 1, 7.0, 0.0);
+        slam::deed(&mut w, 1, Deed::Land(12.0));
+        let most = (0..90).map(|_| { wait(&mut w, 1); stump(&w).angle.abs().to_degrees() }).fold(0.0, f32::max);
+        assert!((1.0..5.0).contains(&most) && stump(&w).angle == 0.0 && !stump(&w).caught(), "{most} {:?}", stump(&w));
+    }
+
+    /// 혼자면 1P는 내려찍어서, 2P는 두 번 뛰어 떨어져서 굴리고, 방은 톱니에서 쉬었다가 저절로 풀린다. 한 번 뛴 것으로는 구르지 않는다.
+    #[test]
+    fn a_lone_player_rolls_the_hanging_room() {
+        for i in 0..2 {
+            let mut w = hung(&[i], 1);
+            sit(&mut w, i, 7.0, 0.0);
+            let play = |w: &mut World, ticks: u32, input: &dyn Fn(&crate::Player, u32) -> Input| {
+                for t in 0..ticks {
+                    let input = input(w.players[i].as_ref().unwrap(), t);
+                    w.step(std::array::from_fn(|n| if n == i { input } else { Input::default() }));
+                }
+            };
+            play(&mut w, 90, &|_, t| Input { jump: (2..20).contains(&t), ..Default::default() });
+            assert_eq!(stump(&w).angle, 0.0, "{i}");
+            if i == 0 {
+                play(&mut w, 60, &|_, t| Input { jump: t < 15, special: t == 20, ..Default::default() });
+            } else {
+                play(&mut w, 110, &|_, t| Input { jump: t < 24 || (26..50).contains(&t), ..Default::default() });
+            }
+            assert!(stump(&w).speed < 0.0, "{i}");
+            wait(&mut w, 120);
+            assert!(stump(&w).caught() && stump(&w).westward() && w.level.group_on(YARD, w.tick), "{i}");
+            wait(&mut w, slam::REST);
+            wait(&mut w, 200);
+            assert!(!stump(&w).caught() && (stump(&w).angle + FRAC_PI_2).abs() < 1e-3, "{i} {:?}", stump(&w));
+        }
+    }
+
+    /// 누가 윗길에 서면 방이 비탈로 굳어, 밑에 남은 사람도 늦게 들어온 사람도 따라 오른다.
+    #[test]
+    fn the_hanging_room_waits_for_whoever_is_left_below() {
+        for reloaded in [false, true] {
+            let mut w = hung(&[0, 1], if reloaded { 2 } else { 1 });
+            if !reloaded {
+                pound(&mut w, 8.0);
+                wait(&mut w, 30);
+                tie(&mut w, 0);
+                wait(&mut w, 150);
+            }
+            w.players[0].as_mut().unwrap().seat(Vec3::new(75.0, TERRACE + RADIUS, 4.0), Vec3::X);
+            w.players[1].as_mut().unwrap().seat(Vec3::new(88.0, BANK + RADIUS, 4.0), Vec3::X);
+            wait(&mut w, 600);
+            pound(&mut w, -8.0);
+            wait(&mut w, 200);
+            assert!(stump(&w).pawled() && stump(&w).caught() && stump(&w).westward(), "{reloaded} {:?}", stump(&w));
+            for _ in 0..1500 {
+                w.step([Input::default(), w.bot(1)]);
+            }
+            assert!(w.players[1].as_ref().unwrap().pos.x < 73.0 && w.falls == 0, "{reloaded} {}", at(&w));
+        }
+    }
+
+    /// 아는 재주를 다 써도 방을 톱니에 걸지 않고는 종도 쇠문도 열리지 않는다. 어디서 떨어져도 가까운 바닥으로 돌아온다.
+    #[test]
+    fn nothing_but_the_hanging_room_opens_the_terrace() {
+        let seeds: Vec<u32> = (0..32).collect();
+        let lit: usize = each(&seeds, |&seed| {
+            let mut w = hung(&[0, 1], 1);
+            let mut next = dice(seed);
+            let starts = [Vec3::new(72.0, BANK, 0.0), Vec3::new(90.0, BANK, 4.0), Vec3::new(109.0, BANK, 0.0), Vec3::new(60.0, 3.5, 0.0)];
+            (0..2).for_each(|i| w.players[i].as_mut().unwrap().seat(starts[(seed as usize + i) % 4] + Vec3::Y * RADIUS, Vec3::X));
+            let (mut inputs, mut caught) = ([Input::default(); 2], false);
+            for t in 0..60 * 45 {
+                if t % 8 == 0 {
+                    inputs = [0; 2].map(|_| mash(&mut next));
+                }
+                let before = w.players.each_ref().map(|p| p.as_ref().map(|p| p.pos));
+                w.step(inputs);
+                caught |= stump(&w).caught() && stump(&w).westward();
+                let open = w.level.group_on(YARD, w.tick);
+                assert!(!open || caught, "{seed} {t} {}", at(&w));
+                let door = w.level.floor.as_ref().unwrap().passages.iter().position(|d| d.group == Some(YARD)).unwrap();
+                assert!(open || !w.passable(&w.level.floor.as_ref().unwrap().passages[door]));
+                for (p, was) in w.players.iter().flatten().zip(before.into_iter().flatten()) {
+                    // 방울에서 깨어나 되돌아온 자리
+                    assert!(p.pos.distance(was) < 40.0 && w.level.floor.as_ref().unwrap().room(p.pos) == 0, "{seed} {t} {was} {}", at(&w));
+                }
+            }
+            usize::from(caught)
+        })
+        .into_iter()
+        .sum();
+        assert!(lit < seeds.len(), "아무도 못 연 판이 있어야 재는 것이 있다");
+    }
+
+    /// 자동 입력이 둑에 올라선 다음부터 윗길에 서기까지, 한 사람이 나갔다가 4초 뒤에 돌아와도 아무도 5초 넘게 가만히 서 있지 않는다.
+    #[test]
+    fn nobody_waits_long_at_the_hanging_room() {
+        let away = (0..2).flat_map(|i| [30, 120, 240, 420].map(|at| (&[0, 1][..], Some((i, at)))));
+        for (players, gone) in [(&[0][..], None), (&[1], None), (&[0, 1], None)].into_iter().chain(away) {
+            let mut w = from_camp(players, 1);
+            let (mut idle, mut from) = ([0; 2], None);
+            while w.room() == Some(0) && w.players.iter().flatten().any(|p| p.pos.x > 68.0 || p.pos.y < TERRACE) {
+                w.step([w.bot(0), w.bot(1)]);
+                if from.is_none() && w.players.iter().flatten().any(|p| p.pos.x > 70.0) {
+                    from = Some(w.tick);
+                }
+                if let (Some((i, at)), Some(from)) = (gone, from) {
+                    match w.tick - from {
+                        t if t == at => w.leave(i),
+                        t if t == at + 240 => w.join(i),
+                        _ => {}
+                    }
+                }
+                for (n, p) in w.players.iter().enumerate().filter_map(|(n, p)| Some((n, p.as_ref()?))) {
+                    // 공을 탄 사람은 제 발은 멎어 있어도 가고 있다.
+                    idle[n] = if p.speed() < 0.5 && p.ride.is_none() { idle[n] + 1 } else { 0 };
+                    assert!(idle[n] < 300 && w.tick < 60 * 60, "{players:?} {gone:?} {n} {}", at(&w));
+                }
+            }
+            println!("{players:?} {gone:?} 매달린 방 {:.1}초", (w.tick - from.unwrap()) as f32 / 60.0);
+        }
+    }
+
+    /// 성의 여덟 방은 혼자서도 둘이서도, 한 사람이 나갔다 와도 끝까지 간다. 5초 넘게 가만히 서 있지도, 한자리에서 헛뛰지도 않는다.
+    #[test]
+    fn nobody_is_held_up_in_any_room() {
+        let away = (0..2).flat_map(|i| [300, 900, 1500, 2400].map(|at| (&[0, 1][..], Some((i, at)))));
+        let cases: Vec<_> = [(&[0][..], None), (&[1], None), (&[0, 1], None)].into_iter().chain(away).flat_map(|(players, gone)| [0, 1, 2, 3, 4, 5, 6, 7].map(|room| (players, gone, room))).collect();
+        each(&cases, |&(players, gone, room)| {
+            let mut w = from_camp(players, CAMPS[room]);
+            let (mut idle, mut spot) = ([0; 2], [(Vec3::ZERO, 0); 2]);
+            while w.room().is_none_or(|now| now <= room) {
+                w.step([w.bot(0), w.bot(1)]);
+                if let Some((i, at)) = gone {
+                    match w.tick {
+                        t if t == at => w.leave(i),
+                        t if t == at + 240 => w.join(i),
+                        _ => {}
+                    }
+                }
+                // 문이 열리는 것을 비추는 동안은 놀이가 멎으므로 기다린 것이 아니다.
+                if w.cinema.filming() {
+                    continue;
+                }
+                for (n, p) in w.players.iter().enumerate().filter_map(|(n, p)| Some((n, p.as_ref()?))) {
+                    // 공을 탄 사람은 제 발은 멎어 있어도 가고 있다.
+                    idle[n] = if p.speed() < 0.5 && p.ride.is_none() { idle[n] + 1 } else { 0 };
+                    if p.pos.distance(spot[n].0) > 4.0 {
+                        spot[n] = (p.pos, w.tick);
+                    }
+                    assert!(idle[n] < 300 && w.tick - spot[n].1 < 60 * 20, "{room}번 방 {players:?} {gone:?} {n} {}초 {}", w.tick / 60, at(&w));
+                }
+            }
+            println!("{room}번 방 {players:?} {gone:?} {:.1}초, 떨어짐 {}", w.tick as f32 / 60.0, w.falls);
+        });
+    }
+
+    fn road(w: &World, n: usize) -> &way::Roll {
+        &w.level.floor.as_ref().unwrap().heart.road.rolls[n]
+    }
+
+    /// 돌아가는 길의 (x, z)에서 밟는 바닥에 앉힌다. x는 방의 서쪽 끝에서 잰다.
+    fn put(w: &mut World, i: usize, x: f32, y: f32, z: f32) {
+        w.players[i].as_mut().unwrap().seat(Vec3::new(WAY + x, y + RADIUS, z), Vec3::X);
+    }
+
+    /// 두 문루는 제 원소로만, 첫째와 셋째 탑은 굴려야만 지난다. 아는 재주를 다 써도 넘거나 밖으로 돌아가지 못한다.
+    #[test]
+    fn nothing_but_the_right_deed_opens_the_way_back() {
+        let ends = [way::GATES[0].0, way::GATES[1].0].map(|g| g.x + 1.5).into_iter().chain([0, 2].map(|n| way::TOWERS[n].x + way::LONG + 1.3));
+        let ends: Vec<f32> = ends.collect();
+        let starts = [(48.0 + 1.5, 8.0), (92.0, 0.0), (194.0, 0.0), (272.6, 4.8)];
+        let plays: Vec<_> = (0..4).flat_map(|k| (0..24).map(move |seed| (k, seed))).collect();
+        let through: usize = each(&plays, |&(k, seed): &(usize, u32)| {
+            let mut w = from_camp(&[0, 1], 31);
+            let (x, y) = starts[k];
+            (0..2).for_each(|i| put(&mut w, i, x, y, i as f32 * 2.0 - 1.0));
+            let sealed = |w: &World, k: usize| w.level.blocks.iter().any(|b| b.half.y > 0.0 && b.look == Look::Sealed(way::GATES[k].1) && (b.center.x - WAY - way::GATES[k].0.x).abs() < 1.0);
+            let (mut next, mut inputs) = (dice(seed + 300 + k as u32 * 70), [Input::default(); 2]);
+            for t in 0..60 * 50 {
+                if t % 8 == 0 {
+                    inputs = [0; 2].map(|_| mash(&mut next));
+                }
+                w.step(inputs);
+                if w.room() != Some(7) {
+                    assert_eq!(w.room(), Some(6), "{k} {seed} {t}");
+                    break;
+                }
+                let open = if k < 2 { !sealed(&w, k) } else { let r = road(&w, (k - 2) * 2); r.done(&w) || !r.still() };
+                if w.players.iter().flatten().any(|p| p.active() && p.pos.x - WAY > ends[k]) {
+                    assert!(open, "{k} {seed} {t} {}", at(&w));
+                    return 1;
+                }
+            }
+            0
+        })
+        .into_iter()
+        .sum();
+        println!("{through} / {}", plays.len());
+        assert!(through > 0 && through < plays.len(), "{through}");
+    }
+
+    /// 가시 둑길은 공을 타지 않고는 건너지 못한다. 뛰고 날고 재주를 부려도 가시에 걸린 사람은 둥지로 돌아온다.
+    #[test]
+    fn nobody_crosses_the_thorns_without_a_ball() {
+        let seeds: Vec<u32> = (0..60).collect();
+        each(&seeds, |&seed| {
+            let mut w = from_camp(&[0, 1], 33);
+            (0..2).for_each(|i| put(&mut w, i, 122.0, 0.0, i as f32 * 2.0 - 1.0));
+            let (mut next, mut inputs, mut rode) = (dice(seed + 900), [Input::default(); 2], [false; 2]);
+            for t in 0..60 * 40 {
+                if t % 8 == 0 {
+                    // 가시 쪽으로 더 자주 내닫는다.
+                    inputs = [0; 2].map(|_| mash(&mut next));
+                    inputs.iter_mut().filter(|_| t % 24 == 0).for_each(|i| i.stick = glam::Vec2::X);
+                }
+                w.step(inputs);
+                if w.room() != Some(7) {
+                    break;
+                }
+                for (rode, p) in rode.iter_mut().zip(&w.players) {
+                    let p = p.as_ref().unwrap();
+                    *rode |= p.ride.is_some();
+                    assert!(*rode || !p.active() || p.pos.x < WAY + 183.0, "{seed} {t} {}", at(&w));
+                }
+            }
+        });
+    }
+
+    /// 쓰러진 탑의 어디에 서 있든, 어느 쪽으로 구르든 다치거나 벽에 끼지 않는다. 멎으면 금빛 문이 밑에 있고 다시는 구르지 않는다.
+    #[test]
+    fn everyone_in_the_fallen_towers_survives_every_turn() {
+        let spots: Vec<_> = (0..3).flat_map(|n| [1.0, 9.0, 18.0, 24.0, 26.4].into_iter().flat_map(move |x| [-2.6, 0.0, 2.6].map(|z| (n, x, z)))).collect();
+        each(&spots, |&(n, x, z)| {
+            for way in [-1.0, 1.0] {
+                let mut w = from_camp(&[0, 1], 31);
+                w.level.enemies.clear();
+                let west = way::TOWERS[n];
+                (0..2).for_each(|i| put(&mut w, i, west.x + if i == 0 { 14.0 } else { x }, west.y + 0.3, if i == 0 { way * 1.6 } else { z }));
+                wait(&mut w, 30);
+                way::deed(&mut w, 0, Deed::Pound);
+                if n == 2 {
+                    assert!(road(&w, 2).still(), "혼자 찍었는데 무거운 탑이 굴렀다");
+                    way::deed(&mut w, 1, Deed::Land(slam::THUD));
+                }
+                wait(&mut w, 200);
+                let p = w.players[1].as_ref().unwrap();
+                assert!(road(&w, n).short().abs() < 0.01 && road(&w, n).still(), "{n} {x} {z} {way} {}", road(&w, n).angle);
+                assert!(w.falls == 0 && p.active() && p.ground.is_some() && (p.pos - road(&w, n).at).with_x(0.0).length() < 7.0, "{n} {x} {z} {way} {}", at(&w));
+                if n != 1 {
+                    assert!(road(&w, n).done(&w));
+                    way::deed(&mut w, 0, Deed::Pound);
+                    wait(&mut w, 60);
+                    assert!(road(&w, n).still(), "{n} 다 굴린 탑이 다시 굴렀다");
+                }
+            }
+        });
+    }
+
+    /// 짝이 멀리 있으면 무거운 탑도 한 사람이 굴린다. 구르는 탑과 본당은 덩굴이 매여 있는 동안 멎어 있다가 다시 구른다.
+    #[test]
+    fn a_vine_holds_what_rolls_by_itself() {
+        let mut w = from_camp(&[0, 1], 31);
+        put(&mut w, 0, way::TOWERS[2].x + 12.0, 4.8, 1.6);
+        wait(&mut w, 20);
+        way::deed(&mut w, 0, Deed::Pound);
+        wait(&mut w, 200);
+        assert!(road(&w, 2).done(&w), "멀리 있는 짝을 기다린다");
+        for (n, x, y) in [(1, 240.0, 2.4), (3, 311.0, way::BASE)] {
+            let mut w = from_camp(&[0, 1], 31);
+            (0..2).for_each(|i| put(&mut w, i, x, y, i as f32 - 0.5));
+            wait(&mut w, 110);
+            let ring = road(&w, n).rings().start;
+            let (tip, born) = (w.level.anchors[ring].pos, w.tick);
+            w.level.floor_mut().spells.vine = Some(crate::spell::Raised { foot: Vec3::new(WAY + x, y, 0.0), tip, born, until: born + 480 });
+            wait(&mut w, 200);
+            let angle = road(&w, n).angle;
+            assert!(road(&w, n).still(), "{n} 매었는데 구른다");
+            wait(&mut w, 200);
+            assert!(road(&w, n).angle == angle && (n == 3 || road(&w, n).short().abs() < 0.01), "{n}");
+            wait(&mut w, 200);
+            assert!(road(&w, n).angle != angle, "{n} 덩굴이 시들었는데 멎어 있다");
+        }
+    }
+
+    /// 흔들리는 돌판의 어디에 서 있어도 미끄러져 떨어지지 않고, 본당의 어디에 서 있어도 끼지 않는다. 뚫린 데로 떨어지면 가까운 멎은 바닥으로 돌아온다.
+    #[test]
+    fn the_rafts_and_the_nave_carry_everyone() {
+        let rafts: Vec<_> = way::RAFTS.into_iter().flat_map(|r| [0.12, 0.5, 0.88].into_iter().flat_map(move |t| [-3.4, 0.0, 3.4].map(move |z| r[0].lerp(r[1], t) + way::pitch(r) * Vec3::Z * z))).collect();
+        each(&rafts, |&spot| {
+            let mut w = from_camp(&[0], 31);
+            w.level.floor_mut().drops.clear();
+            put(&mut w, 0, spot.x, spot.y + 1.0, spot.z);
+            wait(&mut w, 900);
+            assert!(w.falls == 0 && (w.players[0].as_ref().unwrap().pos.x - WAY - spot.x).abs() < 1.5, "{spot} {}", at(&w));
+        });
+        let naves: Vec<_> = way::NAVES.into_iter().flat_map(|x| (0..8).flat_map(move |n| [-5.0, 0.0, 5.0].map(|z| (x + 1.4 + n as f32 * 2.7, z)))).collect();
+        let falls: u32 = each(&naves, |&(x, z)| {
+            let mut w = from_camp(&[0], 37);
+            put(&mut w, 0, x, way::BASE + 0.4, z);
+            // 돌아올 자리는 들어온 홍예다.
+            let arch = way::ARCHES.iter().map(|(a, _)| a[0] + 2.0).chain([308.0]).filter(|a| *a < x).fold(0.0, f32::max);
+            w.players[0].as_mut().unwrap().safe = Vec3::new(WAY + arch, way::BASE + RADIUS, 0.0);
+            for t in 0..1700 {
+                w.step([Input::default(); 2]);
+                let p = w.players[0].as_ref().unwrap();
+                assert!((p.pos.x - WAY - x).abs() < 30.0 && p.pos.y > -13.0, "{x} {z} {t} {}", at(&w));
+            }
+            wait(&mut w, 200);
+            assert!(w.players[0].as_ref().unwrap().active(), "{x} {z} {}", at(&w));
+            w.falls
+        })
+        .into_iter()
+        .sum();
+        println!("본당에서 가만히 서 있다가 떨어진 횟수 {falls} / {}", naves.len());
+    }
+
+    /// 돌판과 기둥, 층계참의 어디로 떨어져도 가까운 멎은 바닥으로 돌아온다. 가시 둑길에서 공을 놓친 사람은 둥지로 돌아가 다시 탄다.
+    #[test]
+    fn a_fall_on_the_way_back_costs_little() {
+        let spots = [(9.0, 14.0, 21.0), (33.0, 11.0, 42.0), (54.0, 8.0, 66.0), (76.5, 4.0, 85.0), (231.0, 0.6, 231.0), (308.0, 4.8, 308.0)];
+        each(&spots, |&(from, y, off)| {
+            let mut w = from_camp(&[0], 31);
+            w.level.enemies.clear();
+            put(&mut w, 0, from, y + 0.3, way::line(from).z);
+            wait(&mut w, 30);
+            let p = w.players[0].as_mut().unwrap();
+            assert!(p.ground.is_some(), "{from}");
+            p.pos = Vec3::new(WAY + off, y + 1.0, 9.0);
+            wait(&mut w, 500);
+            let p = w.players[0].as_ref().unwrap();
+            assert!(p.active() && p.ground.is_some() && (p.pos.x - WAY - off).abs() < 14.0 && p.pos.y > y - 1.0, "{from} {off} {}", at(&w));
+        });
+    }
+
+    /// 널의 (x, z)에 앉힌다. x는 굴대에서 동쪽으로 잰 거리다.
+    fn perch_on(w: &mut World, i: usize, x: f32, z: f32) {
+        let (at, turn) = court::pivot();
+        let spot = at + turn * Vec3::new(x, 0.0, z);
+        let ground = w.level.ground_below(spot + Vec3::Y * 4.0).unwrap();
+        w.players[i].as_mut().unwrap().seat(spot + Vec3::Y * (4.0 - ground.dist + RADIUS), Vec3::X);
+    }
+
+    /// 들린 서쪽을 세게 밟아야만 널이 눕고 쇠창살이 오른다. 어디에 서 있든 실려 갈 뿐 떨어지지 않고, 한 번 누우면 그대로다.
+    #[test]
+    fn only_a_slam_on_the_raised_end_lays_the_bridge() {
+        for (i, x, deed, lays) in [(0, -5.0, Deed::Pound, true), (1, -5.0, Deed::Land(18.0), true), (0, 4.0, Deed::Pound, false), (1, -5.0, Deed::Land(12.0), false), (0, -5.0, Deed::Land(18.0), false)] {
+            for z in [-2.6, 0.0, 2.6] {
+                let mut w = from_camp(&[0, 1], 0);
+                wait(&mut w, 400);
+                perch_on(&mut w, i, x, z);
+                perch_on(&mut w, 1 - i, 5.5, -z);
+                wait(&mut w, 20);
+                court::deed(&mut w, i, deed);
+                wait(&mut w, 200);
+                let floor = w.level.floor.as_ref().unwrap();
+                assert_eq!((w.level.group_on(LIST, w.tick), floor.sets[floor.heart.leaf.set].value == 1.0), (lays, lays), "{i} {x} {z} {deed:?}");
+                assert!(w.falls == 0 && w.players.iter().flatten().all(|p| p.active() && p.ground.is_some()), "{i} {x} {z} {}", at(&w));
+                assert_eq!(w.level.gates.iter().find(|g| g.group == LIST).unwrap().t >= 1.0, lays);
+            }
+        }
+    }
+
+    /// 아는 재주를 다 써도 널을 눕히지 않고는 문루를 지나지도, 회랑에 오르지도 못한다. 떨어지면 가까운 돌판으로 돌아온다.
+    #[test]
+    fn nothing_but_the_bridge_opens_the_first_gate() {
+        let seeds: Vec<u32> = (0..48).collect();
+        let laid: usize = each(&seeds, |&seed| {
+            let mut w = from_camp(&[0, 1], 0);
+            wait(&mut w, 400);
+            let [first, second, ..] = court::plates();
+            let mut next = dice(seed + 500);
+            let starts = [first.at, second.at, court::arc(-6.0, 4.0), court::arc(3.0, 3.0)];
+            (0..2).for_each(|i| w.players[i].as_mut().unwrap().seat(starts[(seed as usize + i) % 4] + Vec3::Y * RADIUS, Vec3::X));
+            let mut inputs = [Input::default(); 2];
+            for t in 0..60 * 45 {
+                if t % 8 == 0 {
+                    inputs = [0; 2].map(|_| mash(&mut next));
+                }
+                let before = w.players.each_ref().map(|p| p.as_ref().map(|p| p.pos));
+                w.step(inputs);
+                if w.level.group_on(LIST, w.tick) {
+                    return 1;
+                }
+                for (p, was) in w.players.iter().flatten().zip(before.into_iter().flatten()) {
+                    assert!(p.pos.x < court::GATE.x + 0.6 && p.pos.y < TERRACE, "{seed} {t} {}", at(&w));
+                    assert!(p.pos.distance(was) < 40.0 && w.room() == Some(0), "{seed} {t} {was} {}", at(&w));
+                }
+            }
+            0
+        })
+        .into_iter()
+        .sum();
+        println!("{laid} / {}", seeds.len());
+        assert!((1..seeds.len()).contains(&laid), "연 판과 못 연 판이 다 있어야 재는 것이 있다");
+    }
+
+    /// 자동 입력이 처음부터 동쪽 둑까지, 한 사람이 나갔다 와도 5초 넘게 가만히 서 있지 않는다.
+    #[test]
+    fn nobody_waits_long_on_the_listing_stones() {
+        let away = (0..2).flat_map(|i| [120, 240, 330, 480].map(|at| (&[0, 1][..], Some((i, at)))));
+        for (players, gone) in [(&[0][..], None), (&[1], None), (&[0, 1], None)].into_iter().chain(away) {
+            let mut w = from_camp(players, 0);
+            let mut idle = [0; 2];
+            while w.players.iter().flatten().any(|p| p.pos.x < COURT + 71.0) {
+                w.step([w.bot(0), w.bot(1)]);
+                if let Some((i, at)) = gone {
+                    match w.tick {
+                        t if t == at => w.leave(i),
+                        t if t == at + 240 => w.join(i),
+                        _ => {}
+                    }
+                }
+                for (n, p) in w.players.iter().enumerate().filter_map(|(n, p)| Some((n, p.as_ref()?))) {
+                    // 공을 탄 사람은 제 발은 멎어 있어도 가고 있다.
+                    idle[n] = if p.speed() < 0.5 && p.ride.is_none() { idle[n] + 1 } else { 0 };
+                    assert!(idle[n] < 300 && w.tick < 60 * 40, "{players:?} {gone:?} {n} {}", at(&w));
+                }
+            }
+            println!("{players:?} {gone:?} 돌판 길 {:.1}초, 떨어짐 {}", w.tick as f32 / 60.0, w.falls);
+        }
+    }
+
     /// 구르는 방은 어디에 서 있든 사람을 다치게 하거나 밖으로 흘리지 않고 다음 바닥에 내려놓는다. 두 번 굴러야 나가는 문이 열린다.
     #[test]
     fn the_rolling_room_sets_everyone_on_the_next_floor() {
@@ -1014,13 +1920,13 @@ mod tests {
     /// 남쪽으로 떨어져 나간 뜰의 길은 뛰기만으로 끝까지 이어진다.
     #[test]
     fn the_southern_yards_lead_back_to_the_main_way() {
-        let courts = [(30.0, 1.4, 14.0), (41.8, 3.4, 16.0), (52.0, 5.2, 16.0), (64.5, 5.2, 16.0), (91.0, 9.0, 9.0), (95.0, 8.4, -4.0)].map(|(x, y, z)| Vec3::new(COURT + x, y, z));
-        let gardens = [(8.0, 1.4, 14.0), (20.5, 3.6, 15.0), (31.0, 5.8, 14.0), (40.0, 2.6, 12.0), (40.0, 0.0, 3.0)].map(|(x, y, z)| Vec3::new(MEMORY + x, y, z));
-        for (from, path) in [(Vec3::new(COURT + 30.0, 0.5, 4.0), &courts[..]), (Vec3::new(MEMORY + 8.0, 0.5, 4.0), &gardens[..])] {
+        let courts = [(54.0, 4.0, 17.0), (62.0, 5.2, 16.0), (65.0, 5.2, 16.0), (73.0, layout::BANK, 6.0)].map(|(x, y, z)| Vec3::new(COURT + x, y, z));
+        {
+            let from = court::plates()[2].at + Vec3::Y * RADIUS;
             let mut w = heart(1);
             w.level.enemies.clear();
             w.players[0].as_mut().unwrap().pos = from;
-            for &goal in path {
+            for goal in courts {
                 let there = |w: &World| {
                     let p = w.players[0].as_ref().unwrap();
                     p.ground.is_some() && (p.pos.y - RADIUS - goal.y).abs() < 0.3 && (p.pos - goal).with_y(0.0).length() < 1.6
@@ -1031,10 +1937,10 @@ mod tests {
                     }
                     let feet = w.players[0].as_ref().unwrap().pos;
                     // 떠도는 조각은 다가왔을 때 올라타고, 건너편에 닿을 때까지 실려 간다.
-                    let stone = w.level.floor_mut().movers.iter().find(|m| m.from.x == COURT + 69.5).map(|m| m.block).map(|n| w.level.blocks[n].center);
-                    let input = match stone.filter(|_| goal.y == 9.0) {
-                        Some(at) if feet.x < COURT + 66.5 && at.x > COURT + 71.0 => Input { stick: walk(&w, 0, Vec3::new(COURT + 64.5, 5.2, 16.0)), ..Default::default() },
-                        Some(at) if at.x < COURT + 81.0 => leap(&w, 0, at + Vec3::Y * 0.35),
+                    let stone = w.level.floor_mut().movers.iter().find(|m| m.from.x == COURT + 69.8).map(|m| m.block).map(|n| w.level.blocks[n].center);
+                    let input = match stone.filter(|_| goal.y == layout::BANK) {
+                        Some(at) if feet.x < COURT + 67.0 && at.x > COURT + 70.5 => Input { stick: walk(&w, 0, Vec3::new(COURT + 64.5, 5.2, 16.0)), ..Default::default() },
+                        Some(at) if at.x < COURT + 72.5 => leap(&w, 0, at + Vec3::Y * 0.35),
                         _ => leap(&w, 0, goal),
                     };
                     w.step([input, Input::default()]);
@@ -1081,15 +1987,240 @@ mod tests {
         }
     }
 
-    /// 승강기가 내려올 때 밑에 있어도 바닥으로 빠지지 않는다.
+    /// 창 너머의 종을 쳐야 윗길의 창살이 내려가고, 두 번 굴러야 아랫문의 창살이 내려간다. 무엇을 세우든 그 앞에서는 지나지 못한다.
     #[test]
-    fn lift_does_not_bury_anyone() {
-        let mut w = heart(1);
-        for spot in [Vec3::new(54.8, 0.5, 0.6), Vec3::new(52.6, 0.5, -4.6), Vec3::new(56.0, 0.5, 0.0)] {
-            let spot = spot + Vec3::X * OLD;
-            w.players[0].as_mut().unwrap().pos = spot;
-            (0..900).for_each(|_| w.step([Input::default(); 2]));
-            assert!(w.falls == 0 && w.players[0].as_ref().unwrap().pos.y > 0.4, "{spot} {}", at(&w));
+    fn nothing_but_the_bell_and_the_drum_opens_the_upside_down_castle() {
+        let starts = [Vec3::new(94.0, layout::EAVES, 0.0), Vec3::new(drum::WEST - INVERT + 3.0, 0.0, 0.0)];
+        let plays: Vec<_> = (0..2).flat_map(|k| (0..32).map(move |seed| (k, seed))).collect();
+        each(&plays, |&(k, seed): &(usize, u32)| {
+            let mut w = from_camp(&[0, 1], 14);
+            (0..2).for_each(|i| w.players[i].as_mut().unwrap().seat(starts[k] + Vec3::new(INVERT, 0.6, i as f32 * 2.0 - 1.0), Vec3::X));
+            let (mut next, mut inputs) = (dice(seed + 700 + k as u32 * 50), [Input::default(); 2]);
+            for t in 0..60 * 50 {
+                if t % 8 == 0 {
+                    inputs = [0; 2].map(|_| mash(&mut next));
+                }
+                w.step(inputs);
+                if w.room() != Some(3) {
+                    assert_eq!(w.room(), Some(2), "종과 방을 거치지 않고 나갔다 {k} {seed} {t}");
+                    break;
+                }
+                let floor = w.level.floor.as_ref().unwrap();
+                let rolled = floor.drum.as_ref().is_some_and(|d| d.turned + 1 >= drum::TURNS);
+                for p in w.players.iter().flatten().filter(|p| p.active()) {
+                    let (x, y) = (p.pos.x - INVERT, p.pos.y);
+                    assert!(k == 1 || w.level.gates.iter().any(|g| g.group == layout::WINDOW && g.t > 0.0) || x < 100.6, "창살을 지났다 {seed} {t} {}", at(&w));
+                    assert!(k == 0 || rolled || x > drum::WEST - INVERT - 1.2 || y > 14.0, "아랫문을 지났다 {seed} {t} {}", at(&w));
+                }
+            }
+        });
+    }
+
+    /// 윗길의 어디에 서도 발이 닿고, 궁륭의 가운데로 흘러내려 골에 빠지지 않는다.
+    #[test]
+    fn the_vaults_carry_everyone() {
+        let mut w = from_camp(&[0], 12);
+        w.level.enemies.clear();
+        for ([a, b], _) in upside::VAULTS {
+            for t in [0.05, 0.3, 0.5, 0.7, 0.95] {
+                for z in [-4.4, -2.0, 0.0, 2.0, 4.4] {
+                    let x = a + (b - a) * t;
+                    if (x - 100.0).abs() < 1.2 {
+                        continue;
+                    }
+                    w.players[0].as_mut().unwrap().seat(Vec3::new(INVERT + x, upside::top(x) + 1.4, z), Vec3::X);
+                    wait(&mut w, 60);
+                    let p = w.players[0].as_ref().unwrap();
+                    assert!(p.ground.is_some() && (p.pos.y - RADIUS - upside::top(p.pos.x - INVERT)).abs() < 0.9, "{x} {z} {}", at(&w));
+                }
+            }
+        }
+    }
+
+    fn castle(w: &World) -> &model::Model {
+        &w.level.floor.as_ref().unwrap().heart.model
+    }
+
+    /// 두 사람이 아무렇게나 움직여도, 가구가 비킨 적 없는 문은 지나지 못하고 다 건너기 전에는 나가지 못한다.
+    #[test]
+    fn nothing_but_weight_opens_the_model_castle() {
+        let rooms = [Vec3::new(44.0, 0.6, 2.0), Vec3::new(56.5, 0.6, 1.0), Vec3::new(60.0, 0.6, -9.0), Vec3::new(75.0, 0.6, -4.0), Vec3::new(77.0, 0.6, 8.0)];
+        let plays: Vec<_> = (0..5).flat_map(|k| (0..24).map(move |seed| (k, seed))).collect();
+        let past: Vec<bool> = each(&plays, |&(k, seed)| {
+            let mut w = from_camp(&[0, 1], 18);
+            // 한 사람은 문 앞에, 다른 사람은 서재에 있다.
+            w.players[0].as_mut().unwrap().seat(rooms[k] + Vec3::X * MEMORY, Vec3::X);
+            let (mut next, mut inputs, mut open, mut past) = (dice(seed + 5000 + k as u32 * 97), [Input::default(); 2], [false; 5], false);
+            for t in 0..60 * 40 {
+                if t % 8 == 0 {
+                    inputs = [0; 2].map(|_| mash(&mut next));
+                }
+                w.step(inputs);
+                if w.room() != Some(5) {
+                    assert!(w.room() == Some(4) || w.level.group_on(model::ACROSS, w.tick), "건너지 않고 나갔다 {k} {seed} {t}");
+                    break;
+                }
+                (0..5).for_each(|n| open[n] |= w.level.floor.as_ref().unwrap().sets[castle(&w).sets[n]].value > 0.1);
+                let p = w.players[0].as_ref().unwrap();
+                let next = if p.pos.x > MEMORY + 88.6 { 5 } else { model::stop(p.pos).unwrap() };
+                past |= next > k;
+                assert!((k..next).all(|n| open[n]), "{k} {seed} {t} {next} {open:?} {}", at(&w));
+            }
+            past
+        });
+        println!("{} / {}", past.iter().filter(|&&p| p).count(), plays.len());
+        assert!(past.iter().any(|&p| p), "아무도 지나지 못했으면 잰 것이 없다");
+    }
+
+    /// 문틈과 가구 둘레의 어디에 서 있어도, 가구가 오가는 동안 끼거나 벽을 지나 밀려나지 않는다.
+    #[test]
+    fn the_sliding_furniture_buries_no_one() {
+        let spots: Vec<_> = (0..5).flat_map(|k| [-4.2, -2.0, 0.0, 2.0, 4.2].into_iter().flat_map(move |along| [-0.2, 0.9, 2.6].map(|off| (k, along, off)))).filter(|&(_, along, off): &(usize, f32, f32)| off > 0.0 || along == 0.0).collect();
+        each(&spots, |&(k, along, off)| {
+            let model::Slider { at: from, way, gap } = &model::SLIDERS[k];
+            let away = (*from - *gap).normalize();
+            let mut w = from_camp(&[0, 1], 18);
+            w.level.enemies.clear();
+            w.level.floor_mut().blades.clear();
+            w.players[0].as_mut().unwrap().seat(*gap + away * off + way.normalize() * along + Vec3::Y * 0.6, Vec3::X);
+            for n in 0..6 {
+                let side = way.normalize() * if n % 2 == 0 { 5.2 } else { -5.2 };
+                for _ in 0..180 {
+                    w.players[1].as_mut().unwrap().seat(model::STUDIES[0] + side + Vec3::Y * 0.6, Vec3::X);
+                    w.step([Input::default(); 2]);
+                }
+                let p = w.players[0].as_ref().unwrap();
+                assert!(w.falls == 0 && p.active() && p.ground.is_some() && (p.pos - model::HEART).abs().cmplt(Vec3::new(28.0, 2.0, 18.0)).all(), "{k} {along} {off} {n} {}", at(&w));
+            }
+        });
+    }
+
+    /// 짝이 탁자의 어디를 밟은 채 자리를 비워도, 성 속의 사람은 제 무게로 건너편까지 간다.
+    #[test]
+    fn an_idle_giant_strands_no_one() {
+        let spots: Vec<usize> = (0..9).collect();
+        each(&spots, |&n| {
+            let mut w = from_camp(&[0, 1], 18);
+            let off = if n == 8 { Vec3::Z * 9.0 } else { Quat::from_rotation_y(n as f32 * FRAC_PI_4) * Vec3::X * 5.2 };
+            w.players[1].as_mut().unwrap().seat(model::STUDIES[0] + off + Vec3::Y * 0.6, Vec3::X);
+            while w.players[0].as_ref().unwrap().pos.x < MEMORY + 98.0 {
+                w.step([w.bot(0), Input::default()]);
+                assert!(w.tick < 60 * 120, "{n} {}", at(&w));
+            }
+            println!("{n} {:.1}초", w.tick as f32 / 60.0);
+        });
+    }
+
+    /// 거꾸로, 모형 속의 어디에 가만히 서 있는 짝도 남은 사람의 문을 붙들지 않는다. 화면은 성을 따라 눈에 띄게 기운다.
+    #[test]
+    fn an_idle_partner_inside_the_model_strands_no_one() {
+        let spots = [(38.0, 1.0), (45.0, 0.0), (50.0, 14.0), (66.0, 14.0), (60.0, -12.0), (75.0, 10.0)];
+        let plays: Vec<_> = (0..2).flat_map(|i| spots.map(|s| (i, s))).collect();
+        each(&plays, |&(i, (x, z))| {
+            let mut w = from_camp(&[0, 1], 18);
+            w.players[1 - i].as_mut().unwrap().seat(Vec3::new(MEMORY + x, 0.6, z), Vec3::X);
+            let mut most = 0.0f32;
+            while w.players[i].as_ref().unwrap().pos.x < MEMORY + 98.0 {
+                let mut inputs = [Input::default(); 2];
+                inputs[i] = w.bot(i);
+                w.step(inputs);
+                most = most.max(w.level.floor_mut().bank[i].abs());
+                assert!(w.tick < 60 * 150, "{i} {x} {z} {}", at(&w));
+            }
+            assert!((0.03..0.1).contains(&most), "{i} {x} {z} 화면이 {most} 기울었다");
+        });
+    }
+
+    /// 예배당에서 쏟아진 사람이 비탈머리의 어느 끝으로 걸어 나가도 비탈 밑의 막힌 데로 떨어지지 않는다.
+    #[test]
+    fn nobody_walks_off_a_landing_into_a_dead_end() {
+        for n in 0..eye::COUNT - 1 {
+            for (i, z) in [(0, -4.8), (1, 0.0), (0, 6.8)] {
+                let mut w = from_camp(&[i], CAMPS[6] + n + 1);
+                w.level.enemies.clear();
+                wait(&mut w, 400);
+                let y = eye::step(n) - eye::LANDING;
+                w.players[i].as_mut().unwrap().seat(Vec3::new(eye::axle(n).x, y + RADIUS, z), Vec3::X);
+                for _ in 0..240 {
+                    let mut inputs = [Input::default(); 2];
+                    inputs[i].stick = walk(&w, i, Vec3::new(eye::head(n) + (eye::head(n) - eye::axle(n).x).signum() * 3.0, 0.0, z));
+                    w.step(inputs);
+                }
+                let p = w.players[i].as_ref().unwrap();
+                assert!((p.pos.y - RADIUS - y).abs() < 0.1 && (p.pos.x - eye::head(n)).abs() < 0.7, "{n} {i} {z} {}", at(&w));
+            }
+        }
+    }
+
+    /// 갱의 디딤돌 너머로 떨어진 사람은 벽 밑이 아니라 디딤돌 앞에서 되살아나고, 마지막 예배당 밑으로 떨어진 사람은 남쪽으로 걸어 나온다.
+    #[test]
+    fn a_fall_never_ends_under_a_wall() {
+        for (x, z) in [(18.6, -4.0), (18.6, 1.0), (19.6, -2.0)] {
+            let mut w = from_camp(&[0], 7);
+            wait(&mut w, 120);
+            // 되살아날 자리는 디딤돌 앞에서 밟은 땅이다.
+            w.players[0].as_mut().unwrap().pos = Vec3::new(SHAFT + x, 3.0, z);
+            wait(&mut w, 400);
+            let p = w.players[0].as_ref().unwrap();
+            assert!(p.ground.is_some() && p.pos.x < SHAFT + 17.8, "{x} {z} {}", at(&w));
+        }
+        let mut w = from_camp(&[0], 29);
+        let under = Vec3::new(eye::axle(5).x, RADIUS, 0.0);
+        w.players[0].as_mut().unwrap().seat(under, Vec3::Z);
+        for _ in 0..120 {
+            let stick = walk(&w, 0, under.with_z(5.0));
+            w.step([Input { stick, ..Default::default() }, Default::default()]);
+        }
+        assert!(w.players[0].as_ref().unwrap().pos.z > 4.0, "{}", at(&w));
+    }
+
+    /// 가라앉은 궁륭의 끝에서 살살 걸어도 턱에 걸려 멎지 않는다.
+    #[test]
+    fn nobody_stubs_a_toe_at_the_end_of_a_vault() {
+        for (from, to) in [(24.0f32, 31.5f32), (28.6, 31.5), (22.0, 16.0), (66.0, 75.5), (72.6, 75.5), (66.0, 58.5)] {
+            for stick in [0.3, 0.6, 1.0] {
+                let mut w = from_camp(&[0], 13);
+                w.level.enemies.clear();
+                w.players[0].as_mut().unwrap().seat(Vec3::new(INVERT + from, upside::top(from) + RADIUS + 0.02, 1.0), Vec3::X);
+                wait(&mut w, 30);
+                let mut inputs = [Input::default(); 2];
+                while w.players[0].as_ref().unwrap().pos.y > EAVES - 1.5 {
+                    inputs[0].stick = walk(&w, 0, Vec3::new(INVERT + to, 0.0, 1.0)).normalize_or_zero() * stick;
+                    w.step(inputs);
+                    assert!(w.tick < 900, "{from} {to} {stick} {}", at(&w));
+                }
+            }
+        }
+    }
+
+    /// 도개교가 내려오는 동안 판이 멈추거나 눈이 사람을 떠나지 않고, 길 끝에 선 사람의 화면 앞에서 다리가 눕는다.
+    #[test]
+    fn the_bridges_come_down_in_front_of_whoever_calls_them() {
+        for (players, side) in [(&[0][..], -1.0f32), (&[1], 1.0), (&[0, 1], -1.0)] {
+            let mut w = from_camp(players, 17);
+            wait(&mut w, 400);
+            for &i in players {
+                let side = if i == 0 { side } else { 1.0 };
+                w.players[i].as_mut().unwrap().seat(well::at(side, 140.0, 28.0) + Vec3::Y * 0.6, Vec3::NEG_Z);
+            }
+            w.cut_cameras();
+            let mut down = 0;
+            for _ in 0..60 * 4 {
+                w.step(Default::default());
+                if !w.level.group_on(MEET, w.tick) || down > 80 {
+                    continue;
+                }
+                down += 1;
+                assert!(w.reveal.is_none() && !w.one_screen, "{players:?} {down}");
+                for (p, camera) in w.players.iter().zip(&w.cameras).filter_map(|(p, c)| Some((p.as_ref()?, c))) {
+                    // 다리판의 아홉 자리 가운데 셋은 늘 그 사람의 화면에 든다.
+                    let (pose, (leaf, turn)) = (camera.pose(), well::leaf((p.pos.x - well::MID.x).signum()));
+                    let spots = (0..9).map(|k| leaf + turn * Vec3::new((k % 3 - 1) as f32 * 3.5, 0.0, (k / 3 - 1) as f32 * 4.5));
+                    let seen = spots.filter(|&s| crate::camera::report::sees([pose.eye, pose.target], pose.lens, if w.solo() { 16.0 / 9.0 } else { 637.0 / 720.0 }, s)).count();
+                    assert!(pose.eye.distance(p.pos) < 18.0 && seen >= 3, "{players:?} {down} 눈 {} 다리 {seen} {}", pose.eye, at(&w));
+                }
+            }
+            assert!(down > 80, "{players:?} {down} {}", at(&w));
         }
     }
 

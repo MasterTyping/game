@@ -3,10 +3,12 @@
 use glam::{Vec2, Vec3};
 
 use super::layout::*;
-use crate::castle::{Blade, Floor, Mover, sees_enemy, walk};
+use super::{eye, slam, tumble, well};
+use crate::castle::{Floor, sees_enemy, walk};
 use crate::level::Look;
 use crate::rooms::Bot;
 use crate::rpg::{BOULDER, Element, FLAME, GUST, TIDE};
+use crate::spell::Spell;
 use crate::{Input, RADIUS, World};
 
 /// 할 일 줄에 적을 다음 목표. 보스 무대에서는 없다.
@@ -15,24 +17,43 @@ pub(crate) fn goal(w: &World) -> Option<&'static str> {
     let high = |y: f32| w.players.iter().flatten().any(|p| p.pos.y > y);
     let east = |x: f32| w.players.iter().flatten().any(|p| p.pos.x > x);
     Some(match w.room()? {
-        0 if on(YARD) => "테라스 끝 쇠문 너머로",
-        0 if high(TERRACE - 1.0) => "테라스의 종을 치자",
-        0 if east(COURT + 46.0) => "탑 조각을 밟고 테라스로",
-        0 => "먹구름을 걷고 동쪽으로",
+        0 if on(YARD) && high(TERRACE - 1.0) => "테라스 끝 쇠문 너머로",
+        0 if on(YARD) => "들린 바닥을 타고 테라스로",
+        0 if east(STUMP[0]) && w.solo() => "바닥 끝을 세게 밟아 방을 굴리자",
+        0 if east(STUMP[0]) => "바닥을 내려찍고 덩굴로 방을 붙들자",
+        0 if on(LIST) => "둑길을 올라 매달린 방으로",
+        0 if east(COURT + 29.0) => "들린 다리 끝을 세게 밟아 쇠창살을 올리자",
+        0 => "기운 돌판을 밟고 동쪽으로",
         1 if on(LAMPS) => "홀 북쪽의 문으로",
+        1 if east(HALL + 88.0) && !w.level.floor.as_ref()?.heart.arms.lit(w, 1) => "기름과 불씨로 화덕을 돌리자",
+        1 if !east(HALL + 44.0) && !w.level.floor.as_ref()?.heart.arms.lit(w, 0) => "찍은 쪽으로 굴려 금빛 문을 내리자",
+        1 if w.players.iter().flatten().any(|p| p.pos.z < -12.0) && !w.level.floor.as_ref()?.heart.arms.lit(w, 2) => "그릇에 물을 부어 다리를 들자",
         1 => "세 팔 끝의 종을 모두 치자",
-        2 => "대시로 커튼을 뚫고 꼭대기로",
+        2 if on(TUMBLE) => "방을 타고 꼭대기의 문으로",
+        2 => "네 칸짜리 방을 굴리고 양쪽 톱니에 붙들자",
         3 if east(super::drum::WEST) => "두 닻을 함께 밟아 방을 굴리자",
-        3 if high(EAVES - 6.0) => "발코니 밑을 지나 동쪽으로",
+        3 if high(EAVES - 6.0) => "뒤집힌 천장을 밟고 동쪽으로",
         3 => "첨탑 밑을 지나 서쪽 문으로",
         4 if on(MEET) => "북쪽의 문으로",
-        4 if w.solo() => "빗장을 풀고 북쪽 두 발판을 밟자",
-        4 => "갈라져서 서로 빗장을 풀어 주자",
-        5 if east(OLD + 100.0) => "막 너머로 서로 문을 열어 주자",
-        5 if east(OLD + 73.0) => "두 탑의 발판을 함께 밟자",
-        5 => "기억의 방들을 지나 동쪽으로",
-        6 => "폭풍의 눈을 돌아 내려가자",
-        7 => "무너지는 길을 달려 동쪽 끝으로",
+        4 => "둘로 갈라져 우물 건너에서 만나자",
+        5 if on(super::model::ACROSS) => "북쪽의 문으로",
+        5 if w.solo() => "제 무게로 모형 성을 기울여 가구를 비키자",
+        5 => "한 사람은 탁자의 테를 밟아 짝이 걷는 모형 성을 기울이자",
+        6 => match (0..eye::COUNT).find(|n| !on(EYES + n)).map(|n| eye::KINDS[n]) {
+            Some(slam::Kind::Pour) => "트인 벽 쪽 바닥을 찍어 예배당을 쏟자",
+            Some(slam::Kind::Heavy) if w.solo() => "바닥을 세게 밟아 예배당을 쏟자",
+            Some(slam::Kind::Heavy) => "둘이 함께 찍어 무거운 예배당을 쏟자",
+            Some(slam::Kind::Catch { both: true }) => "예배당을 양쪽으로 한 번씩 붙들자",
+            Some(slam::Kind::Catch { .. }) => "구르는 예배당을 톱니에 붙들자",
+            _ => "눈의 밑바닥 문으로",
+        },
+        7 if east(WAY + 390.0) => "고요한 길의 끝으로",
+        7 if east(WAY + 303.0) || on(super::way::RELAY[1]) => "뒤집히는 본당을 달려 지나자",
+        7 if east(WAY + 274.0) && !w.solo() => "둘이 함께 찍어 무거운 탑을 굴리자",
+        7 if east(WAY + 236.0) && !east(WAY + 274.0) => "제멋대로 구르는 유리 등탑을 붙들자",
+        7 if east(WAY + 190.0) => "별이 박힌 탑의 옆면을 찍어 굴리자",
+        7 if east(WAY + 102.0) => "공을 타고 가시 둑길을 건너자",
+        7 => "흔들리는 돌판을 밟고 문루를 지나자",
         _ => return None,
     })
 }
@@ -60,7 +81,8 @@ pub(super) fn leap(w: &World, i: usize, goal: Vec3) -> Input {
     let climb = goal.y > feet + 0.2 && to.length() < 4.5;
     let (jump, special) = if p.ground.is_some() {
         let edge = below(0.6 + p.speed() * 0.08);
-        ((edge || climb) && !hook, (edge || climb) && hook && press)
+        // 누른 채로 내려섰으면 떼었다가 다시 누른다.
+        ((edge || climb) && !hook && !p.held.jump, (edge || climb) && hook && press)
     } else {
         let short = goal.y > feet || to.length() > 2.0 && below(0.0);
         (p.vel.y > 0.0 || p.air_jump && short && press, hook && p.vel.y < 6.0 && press || i == 1 && p.vel.y < 0.0 && below(0.0))
@@ -76,7 +98,7 @@ pub(super) fn line_up(w: &World, i: usize, from: Vec3, at: Vec3) -> (Vec2, bool)
     let Some(p) = &w.players[i] else { return (Vec2::ZERO, false) };
     let to = (at - p.pos).with_y(0.0).normalize_or(Vec3::X);
     // 등지고 왔으면 더 가까이 가서 돌아선다.
-    let near = (p.pos - from).with_y(0.0).length() < if p.facing.dot(to) > 0.0 { 1.0 } else { 0.5 };
+    let near = (p.pos - from).with_y(0.0).length() < if p.facing.dot(to) > 0.0 || p.vel.dot(to) > 0.0 { 1.0 } else { 0.5 };
     let aimed = near && p.facing.dot(to) > 0.97;
     let stick = if aimed { Vec2::ZERO } else { walk(w, i, if near { p.pos + to } else { from }) };
     (stick, aimed)
@@ -120,7 +142,7 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
         2 => b.shaft(),
         3 => b.invert(),
         4 => b.ring(),
-        5 => b.memory(),
+        5 => b.model(),
         6 => b.eye(),
         7 => b.way(),
         _ => {
@@ -134,18 +156,18 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
     Input { dash: input.dash || b.veiled(), ..input }
 }
 
-struct Heart<'a> {
-    b: Bot<'a>,
-    floor: &'a Floor,
+pub(super) struct Heart<'a> {
+    pub(super) b: Bot<'a>,
+    pub(super) floor: &'a Floor,
 }
 
 impl Heart<'_> {
     /// 둘이 서로 비켜서는 쪽.
-    fn lane(&self) -> f32 {
+    pub(super) fn lane(&self) -> f32 {
         if self.b.i == 0 { -1.0 } else { 1.0 }
     }
 
-    fn leap(&self, goal: Vec3) -> Input {
+    pub(super) fn leap(&self, goal: Vec3) -> Input {
         leap(self.b.w, self.b.i, goal)
     }
 
@@ -163,7 +185,7 @@ impl Heart<'_> {
         Input { stick: Vec2::new(camera.right().x, camera.heading.x) * out, jump: p.vel.y > 0.0 || p.air_jump && !p.held.jump, ..Default::default() }
     }
 
-    fn unseal(&self, element: Element, at: Vec3, from: Vec3) -> Option<Input> {
+    pub(super) fn unseal(&self, element: Element, at: Vec3, from: Vec3) -> Option<Input> {
         unseal(self.b.w, self.b.i, element, at, from)
     }
 
@@ -173,17 +195,13 @@ impl Heart<'_> {
     }
 
     /// `from`에 서서 `at`에 있는 종을 친다.
-    fn ring_bell(&self, from: Vec3, at: Vec3) -> Input {
+    pub(super) fn ring_bell(&self, from: Vec3, at: Vec3) -> Input {
         let (stick, aimed) = line_up(self.b.w, self.b.i, from, at);
         let near = (self.b.feet() - from).with_y(0.0).length() < 1.4;
         Input { attack: aimed, ..if near { Input { stick, ..Default::default() } } else { self.b.go(from.x, from.y, from.z) } }
     }
 
-    fn lit(&self, at: Vec3) -> bool {
-        self.b.w.level.switches.iter().any(|s| s.pos.distance(at) < 0.1 && s.on_until > 0)
-    }
-
-    fn open(&self, group: usize) -> bool {
+    pub(super) fn open(&self, group: usize) -> bool {
         self.b.w.level.gates.iter().any(|g| g.group == group && g.t >= 1.0)
     }
 
@@ -194,225 +212,174 @@ impl Heart<'_> {
         self.b.w.tick % 4 < 2 && self.b.w.level.blocks.iter().any(ahead)
     }
 
-    /// `x`에 놓인 톱니와 승강기.
-    fn blade(&self, x: f32) -> &Blade {
-        self.floor.blades.iter().find(|b| (b.from.x - x).abs() < 0.1).expect("톱니가 있다")
-    }
-
-    fn lift(&self, x: f32) -> &Mover {
-        self.floor.movers.iter().find(|m| (m.from.x - x).abs() < 0.1).expect("승강기가 있다")
-    }
-
-    /// 씨앗 둘을 차례로 키워 밟고 `top`에 오른다.
-    fn seeds(&self, [low, high]: [Vec3; 2], from: Vec3, top: Vec3) -> Input {
-        let p = self.b.p;
-        let feet = self.b.feet();
-        let middle = Vec3::Y * 0.35;
-        let on = |step: Vec3| (feet - step).with_y(0.0).abs().max_element() < 1.7 && feet.y > step.y - 0.2;
-        if on(high) && p.ground.is_some() && (p.speed() > 1.0 || (feet - high).with_y(0.0).length() > 0.9) {
-            return self.b.walk(high);
-        }
-        if on(high) || feet.y > high.y + 0.2 && (feet - low).dot(high - low) > 4.0 {
-            return self.leap(top);
-        }
-        if on(low) {
-            // 땅에서 뛰어온 것이면 한 번 내려선 다음에 다시 뛴다.
-            if p.ground.is_none() && p.vel.y <= 0.0 && feet.y < high.y - 0.2 {
-                return self.b.walk(low);
-            }
-            return self.unseal(Element::Water, high - middle, low).unwrap_or(self.leap(high));
-        }
-        // 발판 사이의 바닥에 떨어졌으면 옆으로 비켜 돌아 나온다.
-        let way = (high - low).with_y(0.0).normalize();
-        let past = (feet - low).dot(way);
-        if p.ground.is_some() && feet.y < 0.3 && past > -1.9 {
-            let aside = (feet - low).with_y(0.0) - way * past;
-            let out = if aside.length() < 2.2 { aside.normalize_or(way.cross(Vec3::Y)) } else { -way };
-            return self.b.walk(p.pos + out * 3.0);
-        }
-        if let Some(input) = self.unseal(Element::Water, low - middle, from) {
-            return input;
-        }
-        if p.ground.is_some() && ((feet - low) - way * past).with_y(0.0).length() > 1.4 {
-            return self.b.walk(from);
-        }
-        if past > 0.0 { self.leap(high) } else { self.b.go(low.x, low.y, low.z) }
-    }
-
     fn court(&self) -> Input {
         let (feet, side) = (self.b.feet(), self.lane());
         let v = |x: f32, y: f32, z: f32| Vec3::new(COURT + x, y, z);
         let (x, y) = (feet.x - COURT, feet.y);
         let go = |x: f32, y: f32, z: f32| self.b.go(COURT + x, y, z);
-        if y > TERRACE - 1.0 && x < 90.0 {
+        // 윗길에서 테라스로 들어서서 쇠창살을 지난다.
+        if y > TERRACE - 1.0 && x < 78.5 {
             return match x {
-                62.0.. if !self.b.on(YARD) => self.ring_bell(v(70.0, TERRACE, -4.5 + side), v(66.0, TERRACE + 2.2, -7.0)),
-                58.5.. => go(56.0, TERRACE + 1.0, -4.2 + side * 0.7),
-                50.5.. => go(48.0, TERRACE, -4.5 + side),
+                // 쇠창살을 열지 않고 테라스에 뛰어올랐으면 도로 내려간다.
+                ..68.0 if !self.b.on(YARD) => self.b.walk(v(x.max(63.0), 0.0, 4.0)),
+                72.0.. => go(70.5, TERRACE, 3.4),
+                68.0.. if feet.z > -1.0 => go(70.0, TERRACE, -4.5 + side),
+                59.6.. => go(57.0, TERRACE + 0.7, -4.2 + side * 0.7),
+                // 빠르게 건너왔으면 그대로 다음 틈에 빠지지 않게 조각 위에 내려선다.
+                55.0.. if self.b.p.ground.is_none() && self.b.p.vel.y < 0.0 => self.b.walk(v(56.6, 0.0, -4.2)),
+                50.6.. => go(48.0, TERRACE + 0.4, -4.5 + side),
                 _ => self.unseal(Element::Fire, v(36.0, TERRACE + 2.25, -4.5), v(39.4, TERRACE, -4.5 + side)).unwrap_or(go(if x > 33.0 { 32.0 } else { 29.0 }, TERRACE, if x > 33.0 { -4.5 } else { -5.4 })),
             };
         }
         match x {
-            ..22.0 => self.unseal(Element::Wind, v(22.0, 2.25, 0.0), v(17.0, 0.0, side)).unwrap_or(go(26.0, 0.0, side * 0.8)),
-            ..35.5 => self.leap(v(37.8, 0.7, 2.0 + side)),
-            ..40.0 if y > -1.0 => self.leap(v(43.2, 1.4, -2.0 + side)),
-            ..47.0 => self.leap(v(50.0, 0.0, side)),
-            _ if y > 8.0 => self.leap(v(86.6, TERRACE, -4.5 + side)),
-            _ if y > 3.9 && x < 110.0 => self.leap(v(95.5, 8.4, -4.5 + side)),
-            // 조각 밑에 있으면 남쪽으로 돌아 나온다.
-            ..101.5 => go(104.0, 0.0, 2.0),
-            _ if feet.z < 0.2 => self.leap(v(104.0, 4.2, -4.0 + side)),
-            _ => self.leap(v(104.0 + side, 4.2, -3.0)),
+            ..70.2 => self.listing(),
+            ..73.4 => go(74.2, BANK, 4.0 + side),
+            _ => self.stump(x),
         }
     }
 
-    fn hall(&self) -> Input {
-        let (feet, side, w, i) = (self.b.feet(), self.lane(), self.b.w, self.b.i);
-        let v = |x: f32, y: f32, z: f32| Vec3::new(HALL + x, y, z);
-        let (x, z) = (feet.x - HALL, feet.z);
-        let go = |x: f32, y: f32, z: f32| self.b.go(HALL + x, y, z);
-        // 문 옆의 벽에 걸리지 않게 문을 똑바로 지난다.
-        let pass = |door: f32, x: f32| {
-            let at = through(self.b.p.pos, HALL + door, 0.0, v(x, 0.0, side));
-            self.b.go(at.x, 0.0, at.z)
-        };
-        let next = LAMP.iter().position(|&at| !self.lit(at));
-        let hub = (50.0..74.0).contains(&x) && z > -10.5;
-        // 등불을 켠 팔에서 가운데로 돌아온다.
-        if !hub && z < -10.0 {
-            return if next == Some(2) { self.water() } else { go(65.0 + side * 0.6, if z < -44.0 { CLIFF } else { 0.0 }, z + 8.0) };
-        }
-        if x < 50.0 && next != Some(0) {
-            return if x > 37.5 { pass(46.0, 52.0) } else { self.leap(v(39.5, 0.0, side)) };
-        }
-        if x > 74.0 && next != Some(1) {
-            return if x < 92.0 { pass(78.0, 72.0) } else { self.leap(v(89.5, 0.0, side)) };
-        }
-        match next {
-            Some(0) => {
-                if let Some(input) = self.unseal(Element::Wind, v(46.0, 2.25, 0.0), v(51.0, 0.0, side)) {
-                    return input;
-                }
-                let lit = w.level.switches.iter().any(|s| s.group == RINGS && s.on_until > 0);
-                if x < 14.5 {
-                    let target = v(11.0, 2.2, -4.4);
-                    return if !lit { self.ring_bell(v(11.0, 0.0, -0.6), target) } else { self.ring_bell(v(10.5, 0.0, side), LAMP[0]) };
-                }
-                if x > 44.5 {
-                    return pass(46.0, 42.0);
-                }
-                if lit || i == 1 {
-                    return self.leap(v(12.4, 0.0, side));
-                }
-                // 혼자면 이쪽 과녁을 쏘고, 둘이면 1P는 기다린다.
-                let input = self.ring_bell(v(39.6, 0.0, -0.8), v(39.6, 3.6, -4.4));
-                Input { attack: input.attack && w.solo(), ..input }
-            }
-            Some(1) => {
-                if let Some(input) = self.unseal(Element::Fire, v(78.0, 2.25, 0.0), v(73.0, 0.0, side)) {
-                    return input;
-                }
-                match x {
-                    ..88.0 => pass(78.0, 89.5),
-                    ..104.0 => self.leap(v(105.6, 0.0, side)),
-                    _ => self.ring_bell(v(114.0, 0.0, side), LAMP[1]),
-                }
-            }
-            Some(_) => go(62.0, 0.0, -13.0),
-            None if z > -6.0 => go(53.5, 0.0, -7.0),
-            None => go(53.5, 0.0, -7.4),
-        }
-    }
-
-    /// 물의 팔: 씨앗으로 벼랑에 올라 끝의 등불까지.
-    fn water(&self) -> Input {
-        let (feet, side) = (self.b.feet(), self.lane());
-        let v = |x: f32, y: f32, z: f32| Vec3::new(HALL + x, y, z);
-        let z = feet.z;
-        if feet.y > CLIFF - 0.3 && z < -31.5 {
-            return match z {
-                -43.0.. => self.b.go(HALL + 62.0 + side, CLIFF, -45.0),
-                -49.4.. => self.leap(v(62.0 + side, if z > -44.4 { CLIFF + 0.8 } else { CLIFF }, if z > -44.4 { -47.4 } else { -52.0 })),
-                _ => self.ring_bell(v(62.0 + side, CLIFF, -55.0), LAMP[2]),
+    /// 매달린 방을 굴려 서쪽이 들린 톱니에 걸고 비탈을 오른다. 둘이면 1P가 찍고 2P가 다리에서 덩굴을 던진다.
+    fn stump(&self, x: f32) -> Input {
+        let (p, w, side) = (self.b.p, self.b.w, self.lane());
+        let c = &self.floor.heart.cradles[0];
+        let z = self.b.feet().z;
+        let inside = z < AXLE.z + slam::DEEP[1] + 0.2;
+        let v = |x: f32, z: f32| Vec3::new(COURT + x, 0.0, z);
+        let go = |x: f32, z: f32| self.b.go(COURT + x, self.b.feet().y, z);
+        let open = c.caught() && c.westward();
+        let flat = c.speed == 0.0 && !c.caught();
+        if open {
+            // 비탈의 끝에서 남쪽 윗길로 내려선다.
+            return match (inside, x) {
+                (true, ..79.8) => self.b.walk(v(76.5, 3.6)),
+                (true, _) => self.b.walk(v(78.6, 0.2)),
+                // 비탈이 다리와 만나는 데서 들어선다. 그 서쪽은 턱이 높다.
+                (_, ..88.6) => go(90.0, 3.4),
+                _ => self.b.walk(v(89.6, 0.0)),
             };
         }
-        self.seeds([v(61.0, 1.35, -26.4), v(61.0, 3.55, -29.4)], v(61.0 + side * 0.8, 0.0, -22.4), v(61.0, CLIFF, -33.0))
+        let slams = w.solo() || self.b.i == 0;
+        if !slams {
+            // 바닥이 어느 쪽으로 구르든 서쪽 끝이 들렸을 때 맨다.
+            let ready = c.speed.abs() > 0.004 && c.westward() && (c.angle.rem_euclid(std::f32::consts::FRAC_PI_2) - std::f32::consts::FRAC_PI_3).abs() < 0.35;
+            if inside {
+                return go(90.0, 4.0);
+            }
+            let ring = c.rings().map(|n| w.level.anchors[n].pos).filter(|r| r.x < AXLE.x - 5.0).min_by(|a, b| a.y.total_cmp(&b.y)).expect("고리는 네 모서리에 있다");
+            let (stick, aimed) = line_up(w, self.b.i, Vec3::new(COURT + 90.0, BANK, 4.2), ring);
+            return Input { stick, ..self.b.cast(Spell::Vine, aimed && ready) };
+        }
+        if !inside {
+            return if (84.0..98.0).contains(&x) { self.b.walk(v(x, -1.5)) } else { go(90.0, 3.4) };
+        }
+        // 동쪽 끝을 찍으면 서쪽이 먼저 들린다.
+        let stand = x - 97.5;
+        if !flat || stand.abs() > 1.0 {
+            return if c.speed == 0.0 && c.caught() && !p.pounding { self.thump(true) } else { go(97.5, -1.0 + side * 0.5) };
+        }
+        let mate = w.players[1].as_ref().filter(|_| !w.solo());
+        let waits = mate.is_some_and(|m| !m.active() || m.pos.x < COURT + 86.0 || m.pos.z < 1.0);
+        self.thump(!waits)
     }
 
-    fn shaft(&self) -> Input {
+    /// 그 자리에서 뛰어 바닥을 찍는다. 2P는 두 번 뛰어 무게로 밟는다.
+    pub(super) fn thump(&self, now: bool) -> Input {
         let p = self.b.p;
-        let feet = self.b.feet();
-        let (x, y) = (feet.x - SHAFT, feet.y);
-        let z = self.b.lane * 0.8;
-        let v = |x: f32, y: f32| Vec3::new(SHAFT + x, y, z);
-        let go = |x: f32, y: f32| self.b.go(SHAFT + x, y, z);
-        // 밑에 있는 고리를 잡지 않고 두 번 뛴다.
-        let bare = |goal: Vec3| Input { special: false, ..self.leap(goal) };
-        let gone = p.ground.is_none();
-        let floor = ((y + 0.3) / 12.0).floor() * 12.0;
-        match y {
-            47.7.. if x > 8.4 => match x {
-                ..57.0 => go(60.0, 48.0),
-                _ => go(60.0, 48.0),
-            },
-            35.7.. => match x {
-                ..8.6 => if gone || x < 6.8 { self.scale(1.0, 48.0, 1.0) } else { go(6.3, 36.0) },
-                ..32.6 => go(6.3, 36.0),
-                // 가운데 섬을 날아 넘으면 다음 섬에 못 미치므로 먼저 내려선다.
-                ..50.0 if !gone || x < 43.0 => bare(v(30.0, 36.0)),
-                67.6.. if gone => self.scale(-1.0, 36.0, -1.0),
-                _ => bare(v(45.0, 36.0)),
-            },
-            23.7.. => match x {
-                ..8.4 if gone => self.scale(1.0, 24.0, 1.0),
-                ..51.4 => self.leap(v(54.0, 24.0)),
-                67.4.. if gone || x > 69.2 => self.scale(1.0, 36.0, -1.0),
-                _ => go(69.8, 24.0),
-            },
-            11.7.. => match x {
-                ..8.6 => if gone || x < 6.8 { self.scale(1.0, 24.0, 1.0) } else { go(6.3, 12.0) },
-                ..30.6 => go(6.3, 12.0),
-                67.6.. if gone => self.scale(-1.0, 12.0, -1.0),
-                43.6.. => go(42.8, 12.0),
-                _ => bare(v(28.4, 12.0)),
-            },
-            _ if x > 67.4 && (gone || x > 69.2) => self.scale(1.0, 12.0, -1.0),
-            _ => go(69.8, floor.max(0.0)),
+        let press = self.b.w.tick % 4 < 2;
+        if p.ground.is_some() {
+            return Input { jump: now && press, ..Default::default() };
         }
+        if self.b.i == 0 { Input { jump: p.vel.y > 0.0, special: p.vel.y < 4.0 && press, ..Default::default() } } else { Input { jump: p.vel.y > 0.0 && p.air_jump || p.vel.y < 1.0 && p.air_jump && press || !p.air_jump && p.vel.y > 0.0, ..Default::default() } }
     }
 
-    fn invert(&self) -> Input {
-        let (feet, side) = (self.b.feet(), self.lane());
-        let v = |x: f32, y: f32, z: f32| Vec3::new(INVERT + x, y, z);
-        let (x, y) = (feet.x - INVERT, feet.y);
-        let go = |x: f32, y: f32| self.b.go(INVERT + x, y, side);
-        if x > 136.8 {
-            return self.drum();
+    /// 뒤집히는 방: 아래 칸을 동쪽이 들리게 걸어 동쪽 윗길로, 위 칸을 서쪽이 들리게 걸어 서쪽 윗길로 오른 다음 굴뚝을 차고 오른다.
+    fn shaft(&self) -> Input {
+        let (p, w, side) = (self.b.p, self.b.w, self.lane());
+        let feet = self.b.feet();
+        let (x, y, z) = (feet.x - SHAFT, feet.y, feet.z);
+        let v = |x: f32, y: f32, z: f32| Vec3::new(SHAFT + x, y, z);
+        let go = |x: f32, y: f32, z: f32| self.b.go(SHAFT + x, y, z);
+        let gone = p.ground.is_none();
+        let c = self.floor.heart.cradle(TUMBLE);
+        let inside = z < tumble::FACE - 0.1 && (tumble::AT - feet).with_z(0.0).length() < 23.0 && (17.0..58.5).contains(&x);
+        if y > tumble::PEAK - 1.0 && x > 22.0 || y > tumble::PEAK - 0.05 && !gone {
+            return go(66.0, tumble::PEAK, if x > 62.0 { -4.0 } else { side });
         }
-        if y > 14.0 {
-            // 골에 빠졌으면 앞의 턱으로 뛰어오른다.
-            let sunk = y < EAVES - 1.0 && self.b.p.ground.is_some();
-            return match x {
-                _ if sunk => self.leap(v([17.5, 33.5, 60.0, 86.0].into_iter().find(|&e| e > x).unwrap_or(86.0) + 1.5, EAVES, side)),
-                ..38.0 => go(39.0, EAVES),
-                ..60.4 => self.leap(v(62.0, EAVES, side)),
-                ..72.0 => go(73.0, EAVES),
-                ..86.4 => self.leap(v(88.0, EAVES, side)),
-                ..100.0 if !self.open(WINDOW) => self.ring_bell(v(94.0, EAVES, side), v(103.0, EAVES + 4.4, 0.0)),
-                _ => go(x + 6.0, EAVES),
+        if y > tumble::NEST - 0.3 && x > 7.0 {
+            return if x > 16.4 && y > 46.9 { self.leap(v(24.0, tumble::PEAK, side)) } else { self.leap(v(18.5, 47.0, side)) };
+        }
+        if y > tumble::WEST - 0.3 && x < 26.5 && !inside {
+            return if x < 8.6 && (gone || x < 6.6) { self.scale(1.0, tumble::NEST + 1.4, 1.0) } else { go(6.0, tumble::WEST, if x > 15.0 { 3.4 } else { side }) };
+        }
+        if x > 56.0 && !inside {
+            return match y {
+                y if y > tumble::MIDDLE - 0.3 => go(54.0, tumble::MIDDLE, 3.0),
+                y if y > 21.8 && (x > 69.4 || gone && y > 23.6 && x < 69.0) => self.leap(v(65.0, tumble::MIDDLE, side)),
+                _ if x < 66.0 => go(68.0, tumble::EAST, 3.4),
+                _ => self.leap(v(71.0, 22.0, side)),
             };
         }
-        match x {
-            // 문을 지날 때는 문설주에 걸리지 않게 가운데로 간다.
-            90.5.. => go(if x > 95.0 { x - 4.0 } else { 89.0 }, 0.0),
-            74.5.. => self.leap(v(72.4, 0.0, side)),
-            10.0.. => go(x - 4.0, 0.0),
-            _ => self.b.go(INVERT + 6.0, 0.0, -3.2),
+        // 방 앞의 난간길이거나 방 속이다. 위에 있으면 서쪽을, 밑에 있으면 동쪽을 든다.
+        let up = y > if inside && c.caught() { 22.5 } else { 22.0 };
+        if y < tumble::LOW - 0.4 && !inside {
+            return match x {
+                ..13.0 if y < 2.4 => self.leap(v(11.5, 2.7, side)),
+                ..14.0 => self.leap(v(16.0, 5.4, 3.4)),
+                ..17.6 if y < 7.6 => self.leap(v(19.0, 8.0, 3.4)),
+                _ => self.leap(v(23.0, tumble::LOW, 3.4)),
+            };
         }
+        let (rise, path) = (if up { -1.0 } else { 1.0 }, if up { tumble::MIDDLE } else { tumble::LOW });
+        let at = tumble::AT;
+        // 가라앉은 칸에서는 비탈을 거슬러 오르다가 난간길 높이에서 앞으로 나온다.
+        let out = || if y > path - 3.0 || gone && z > 0.0 { self.leap(Vec3::new(feet.x, path, 3.4)) } else { self.b.walk(Vec3::new(feet.x + rise * 3.0, 0.0, -0.6)) };
+        if c.caught() && c.westward() == up {
+            // 들린 바닥의 끝까지 올라 앞의 윗길로 내려선다.
+            let (foot, end) = if up { (3.0, 12.9) } else { (9.6, 20.4) };
+            let off = (feet.x - at.x) * rise;
+            return match inside {
+                true if off > end - 1.2 => self.b.walk(at + Vec3::new(rise * (end - 0.6), 0.0, 4.6)),
+                true if off > foot - 1.8 => self.b.walk(at + Vec3::new(rise * (off + 4.0), 0.0, 0.0)),
+                // 가라앉은 칸에서는 비탈을 거슬러 난간길로 나온다.
+                true => out(),
+                // 들린 바닥이 난간길에서 가장 낮은 안쪽 끝에서 뛰어오른다.
+                false if off < foot - 1.4 || off > foot + 1.0 && !gone => go(at.x - SHAFT + rise * (foot - 0.6), path, 2.6),
+                false => self.leap(at + Vec3::new(rise * (foot + 0.2), if up { 2.0 } else { -12.4 }, 0.0)),
+            };
+        }
+        let stand = v(if up { 46.0 } else { 28.5 }, path, 3.0);
+        if !w.solo() && self.b.i == 1 && w.players[0].as_ref().is_some_and(|m| (m.pos.y - p.pos.y).abs() < 7.0) {
+            // 2P는 난간길에서, 바라는 쪽이 들렸을 때 십자의 팔에 달린 고리를 맨다.
+            if inside {
+                return self.leap(Vec3::new(feet.x.clamp(SHAFT + 26.0, SHAFT + 49.0), path, 3.2));
+            }
+            let goal = if up { std::f32::consts::FRAC_PI_3 } else { std::f32::consts::FRAC_PI_6 };
+            let ready = c.speed.abs() > 0.002 && c.westward() == up && (c.angle.rem_euclid(std::f32::consts::FRAC_PI_2) - goal).abs() < 0.32;
+            let to = |r: &Vec3| (*r + Vec3::Y * 0.5 - p.pos).with_y(0.0).length();
+            let ring = c.rings().map(|n| w.level.anchors[n].pos).filter(|r| (r.x - p.pos.x) * rise > 4.0 && r.y > path - 1.0 && (r.y - path) < 0.62 * to(r) && to(r) < 16.0).min_by(|a, b| to(a).total_cmp(&to(b)));
+            let (stick, aimed) = line_up(w, self.b.i, stand, ring.unwrap_or(at.with_y(path)));
+            return Input { stick, ..self.b.cast(Spell::Vine, aimed && ready && ring.is_some()) };
+        }
+        if inside && c.caught() {
+            // 엉뚱한 톱니에 걸렸으면 기다리지 않고 그 자리를 찍는다.
+            return if (feet.x - at.x) * rise < -1.0 { self.thump(true) } else { out() };
+        }
+        // 찍는 쪽의 반대쪽이 먼저 들린다.
+        let spot = at.x - rise * tumble::STRIKE;
+        let across = inside && (feet.x - at.x) * rise > -1.0;
+        if !inside || y < path - 1.5 || across {
+            return if across { self.b.walk(Vec3::new(feet.x, 0.0, 3.4)) } else if (feet.x - spot).abs() > 3.0 || !inside && c.speed != 0.0 { if inside { self.leap(Vec3::new(spot, path, 3.2)) } else { go(spot - SHAFT, path, 3.2) } } else { self.b.walk(Vec3::new(spot, 0.0, -1.0)) };
+        }
+        if (feet.x - spot).abs() > if gone { 2.0 } else { 1.0 } || (z + 1.0).abs() > 1.4 {
+            return self.b.walk(Vec3::new(spot, 0.0, -1.0 + side * 0.4));
+        }
+        let mate = w.players[1].as_ref().filter(|m| self.b.i == 0 && m.active() && (m.pos.y - p.pos.y).abs() < 7.0);
+        let waits = mate.is_some_and(|m| m.pos.z < tumble::FACE || (m.pos.x - stand.x).abs() > 3.0);
+        self.thump(c.speed == 0.0 && !waits)
     }
 
     /// 구르는 방: 둘이면 하나씩, 혼자면 차례로 닻을 밟는다. 다 굴리면 아래쪽 문으로 나간다.
-    fn drum(&self) -> Input {
+    pub(super) fn drum(&self) -> Input {
         let drum = self.floor.drum.as_ref().expect("구르는 방이 있다");
         if drum.turned == super::drum::TURNS && drum.ticks == 0 {
             let at = through(self.b.p.pos, super::drum::WEST - 0.7, 0.0, Vec3::new(INVERT + 130.0, 0.0, self.lane()));
@@ -430,297 +397,113 @@ impl Heart<'_> {
             }
             goal += Vec3::new((middle - goal.x).signum() * 4.3, 1.9 - goal.y, 0.0);
         }
-        if feet.distance(goal) < 0.8 { self.b.walk(goal) } else { self.leap(goal) }
+        // 윗문에서 떨어질 때는 날개를 펴지 않고 곧장 내려간다.
+        if feet.distance(goal) < 0.8 || feet.y > goal.y + 4.0 { self.b.walk(goal) } else if (goal - feet).with_y(0.0).length() > 5.0 && feet.y < 1.0 { self.b.go(goal.x, goal.y, goal.z) } else { self.leap(goal) }
     }
 
-    /// 고리의 길을 따라 (`x`, `z`)로 간다. `x`는 서쪽 길이면 6, 동쪽 길이면 62쯤이다.
-    fn along(&self, x: f32, z: f32) -> Input {
-        let feet = self.b.feet();
-        let (here, at) = (feet.x - RING, feet.z);
-        let go = |x: f32, z: f32| self.b.go(RING + x, 0.0, z);
-        if (here - x).abs() < 4.0 {
-            return go(x, z);
-        }
-        // 다른 쪽 길에 있으면 가까운 복도를 지나 건너간다.
-        let hall = 28.0 * at.signum();
-        if at.abs() > 24.5 { go(x, hall) } else { go(here, hall) }
-    }
-
+    /// 저마다 제 쪽으로 반 바퀴를 돈다. 혼자면 서쪽으로 간다.
     fn ring(&self) -> Input {
-        let (b, w, side) = (&self.b, self.b.w, self.lane());
-        let feet = b.feet();
-        let (x, z) = (feet.x - RING, feet.z);
-        if b.on(MEET) {
-            return self.along_north(34.0, -30.4);
-        }
-        if z < -23.0 {
-            // 둘이면 하나씩, 혼자면 동쪽을 밟고 서쪽으로 달린다.
-            let pressed = |x: f32| w.level.switches.iter().any(|s| s.pos.distance(Vec3::new(RING + x, 0.0, -28.0)) < 0.1 && s.on_until >= w.tick);
-            let target = if w.solo() { if pressed(43.0) { 25.0 } else { 43.0 } } else if b.i == 0 { 25.0 } else { 43.0 };
-            return self.along_north(target, -28.0);
-        }
-        let gate = |n: usize, west: bool| self.open(if west { WEST[n] } else { EAST[n] });
-        let west = if w.solo() { x < 34.0 && gate(0, true) && gate(1, true) } else { b.i == 0 };
-        // 건너편 빗장을 여는 발판을 밟고 나서, 이쪽 빗장이 열리면 지난다.
-        let column = if west { 6.0 } else { 62.0 };
-        if w.solo() {
-            return match () {
-                _ if !gate(0, false) => self.along(6.0, 15.0),
-                _ if z > -9.0 && !gate(1, false) => self.along(62.0, -8.0),
-                _ if x > 50.0 || !gate(1, true) => self.along(62.0, -28.0),
-                _ => self.along(6.0, -28.0),
-            };
-        }
-        match () {
-            _ if !gate(0, !west) => self.along(column, 15.0),
-            _ if !gate(0, west) => self.along(column, 13.0),
-            _ if !gate(1, !west) => self.along(column, -3.0),
-            _ if !gate(1, west) => self.along(column, -5.0),
-            _ => self.along(column + side * 0.5, -28.0),
+        let off = self.b.feet() - well::MID;
+        let side = if self.b.i == 0 || self.b.w.solo() { -1.0 } else { 1.0 };
+        let turned = (off.x * side).atan2(off.z).to_degrees();
+        // 온 길과 반대쪽으로 조금 넘어가 있어도 제 쪽으로 돌아온다.
+        let turned = if turned < -90.0 { turned + 360.0 } else { turned };
+        match turned {
+            172.0.. => self.b.go(well::MID.x, well::LEVEL, -30.4),
+            // 다리가 다 내려올 때까지 끝에 서 있는다.
+            t if t > well::ARC[1] - 5.0 && t < well::ARC[2] && self.floor.heart.leaves.iter().any(|&n| self.floor.sets[n].value > 0.0) => Input::default(),
+            t => self.b.walk(well::at(side, t.max(0.0) + 8.0, 28.0 + self.lane())),
         }
     }
 
-    fn along_north(&self, x: f32, z: f32) -> Input {
-        self.b.go(RING + x, 0.0, z)
-    }
-
-    fn memory(&self) -> Input {
-        let (feet, side, w, i) = (self.b.feet(), self.lane(), self.b.w, self.b.i);
-        let p = self.b.p;
-        let at = p.pos - Vec3::X * OLD;
-        let v = |x: f32, y: f32, z: f32| Vec3::new(OLD + x, y, z);
-        let clear = |b: &Blade, p: Vec3| (0..30).step_by(5).all(|soon| b.at(w.tick + soon).distance(p) > b.radius + 1.2);
-        let old = 3.0;
-        match at.x {
-            ..28.0 if at.x < 25.4 => self.leap(v(26.4, 0.0, side)),
-            ..36.6 => if feet.y > 7.0 && at.x > 31.0 { self.b.go(OLD + 39.0, 0.0, side) } else { self.leap(v(old + 30.0, 7.6, side)) },
-            ..47.0 => self.b.walk(through(p.pos, OLD + 47.0, 0.0, v(50.0, 0.0, side))),
-            ..57.0 if feet.y < DAM - 0.1 => {
-                let lift = &w.level.blocks[self.lift(OLD + 54.8).block];
-                let top = lift.center + Vec3::Y * 0.35;
-                if (p.pos - top).with_y(0.0).abs().max_element() < 1.6 && feet.y > top.y - 0.3 {
-                    if top.y > 5.2 || p.ground.is_none() { self.leap(v(57.7, DAM, 0.6)) } else { self.shoot(top) }
-                } else if feet.y > 1.0 {
-                    self.leap(v(57.7, DAM, 0.6))
-                } else if at.x < 49.0 && !clear(self.blade(OLD + 50.6), v(50.6, 0.5, at.z)) {
-                    self.shoot(v(48.4, 0.0, side * 0.8))
-                } else if top.y < 0.9 {
-                    self.leap(top)
-                } else {
-                    self.shoot(v(52.3, 0.0, 0.6 + side))
-                }
-            }
-            // 탑 위에서 한 번 서야 다시 두 번 뛸 수 있다.
-            ..59.0 if p.ground.is_none() => self.leap(v(58.0, DAM, 0.6)),
-            ..68.5 => {
-                let waiting = feet.y > DAM - 0.1 && at.x < 58.2 && p.ground.is_some();
-                if waiting && !clear(self.blade(OLD + 59.0), v(59.0, DAM + 0.5, at.z)) { self.shoot(v(57.6, 0.0, 0.6)) } else { self.leap(v(69.5, 0.0, side)) }
-            }
-            ..73.0 => self.unseal(Element::Fire, v(73.0, 2.25, 0.0), v(69.6, 0.0, side)).unwrap_or(self.shoot(through(p.pos, OLD + 73.0, 0.0, v(76.0, 0.0, side)))),
-            ..100.0 if !self.open(TOWERS) => self.towers(),
-            ..100.5 => self.shoot(through(p.pos, OLD + 100.0, 0.0, v(103.0, 0.0, side))),
-            ..118.8 => lanes(w, i, self.open(SOUTH), self.open(NORTH)),
-            _ => self.b.go(OLD + 125.0, 0.0, -3.8),
-        }
-    }
-
-    /// 두 탑을 오르는 자동 입력.
-    fn towers(&self) -> Input {
-        let (w, i, p, floor) = (self.b.w, self.b.i, self.b.p, self.floor);
-        let v = |x: f32, y: f32, z: f32| Vec3::new(OLD + x, y, z);
-        let (at, feet, press) = (p.pos, p.pos.y - RADIUS, w.tick % 4 < 2);
-        let go = |goal: Vec3| Input { stick: walk(w, i, goal), attack: sees_enemy(w, i), ..Default::default() };
-        if i == 1 && !w.solo() {
-            let wind = floor.winds.iter().find(|w| w.group == Some(LIFT)).expect("바람이 있다");
-            let top = v(94.0, HIGH_TOWER, -5.0);
-            if feet > HIGH_TOWER - 0.1 && at.x > OLD + 91.5 {
-                return go(top);
-            }
-            let rising = floor.lifts(at) && p.ground.is_none();
-            let goal = if feet > HIGH_TOWER + 1.5 || p.ground.is_none() && feet > HIGH_TOWER && !floor.lifts(at) { top } else { wind.pos };
-            let ready = wind.on && goal.distance(at.with_y(0.0)) < 1.2;
-            return Input { jump: ready || rising, special: p.ground.is_none(), ..go(goal) };
-        }
-        let plate = w.level.switches.iter().find(|s| s.group == TOWERS).expect("발판이 있다");
-        let pressed = plate.on_until >= w.tick;
-        // 혼자면 탑의 발판을 밟고 10초 안에 바닥의 발판까지 달려간다.
-        if w.solo() && pressed {
-            return Input { attack: false, ..go(v(96.5, 0.0, 3.4)) };
-        }
-        let c = &w.level.crates[0];
-        let lift = v(77.0, 0.0, 3.6);
-        if !w.solo() && feet < 1.0 && !(c.pos.distance(lift) < 1.5 && !c.held) {
-            if c.held {
-                let goal = at + (lift - at).with_y(0.0).normalize_or_zero() * 2.0;
-                let aimed = p.facing.dot((goal - at).normalize_or_zero()) > 0.95;
-                return Input { special: press && aimed, ..go(goal) };
-            }
-            return Input { special: press && c.pos.distance(at) < 1.8, ..go(c.pos) };
-        }
-        if feet > LOW_TOWER - 0.1 {
-            return Input { jump: p.vel.y > 0.0, ..go(v(80.0, 0.0, -5.0)) };
-        }
-        let top = w.level.blocks[floor.sprouts[0].block].center + Vec3::Y * 0.35;
-        let on = (at - top).with_y(0.0).abs().max_element() < 1.4 && feet > top.y - 0.4;
-        if on || feet > 2.0 {
-            // 다 자란 새싹에서 탑으로 뛴다.
-            return if top.y > 4.8 && feet > 4.0 { leap(w, i, v(79.4, LOW_TOWER, -5.0)) } else { Input { attack: true, ..go(top) } };
-        }
-        if top.y < 0.8 { leap(w, i, top) } else { go(v(76.2, 0.0, -1.6)) }
-    }
-
+    /// 눈의 둘레: 단마다 예배당에 들어 할 일을 하고, 쏟아지거나 문간의 바닥문으로 내려간다.
     fn eye(&self) -> Input {
-        let feet = self.b.feet();
-        let (x, z) = (feet.x - EYE, feet.z + 26.0);
-        let side = match () {
-            _ if z >= 40.0 && x < 40.0 => 0,
-            _ if x >= 40.0 && z > 12.0 => 1,
-            _ if z <= 12.0 && x > 12.0 => 2,
-            _ => 3,
+        let (b, w, side) = (&self.b, self.b.w, self.lane());
+        let (feet, p) = (b.feet(), b.p);
+        let Some(n) = (0..eye::COUNT).find(|&n| feet.y > eye::step(n) - if n + 1 == eye::COUNT { 0.5 } else { eye::LID + 0.25 }) else {
+            // 마지막 예배당이 쏟아지기 전에 밑바닥으로 떨어졌으면, 그 앞의 트인 데로 나와 문간으로 뛰어오른다.
+            let clear = eye::porch(5)[1] + 1.6;
+            return if b.on(EYES + eye::COUNT - 1) {
+                b.go(EYE + 47.6, 0.0, -3.4)
+            } else if feet.y < 0.2 && (feet.x < clear - 0.6 || feet.z < 3.6) {
+                b.walk(Vec3::new(clear, 0.0, 5.0))
+            } else {
+                self.leap(Vec3::new(eye::well(5), eye::step(5), 5.0))
+            };
         };
-        // 같은 변을 두 바퀴째 지나는지는 높이로 안다.
-        let turn = if feet.y > ledge(side) - CATCH - 1.0 { side } else { side + 4 };
-        let s = [x, 52.0 - z, 52.0 - x, z][side];
-        let w = self.b.lane * 1.2;
-        if turn == TURNS {
-            return self.b.go(EYE + 6.0, 0.0, if z < 16.0 { -9.0 } else { -8.6 });
+        let (at, y, way, done) = (eye::axle(n), eye::step(n), eye::side(n), b.on(EYES + n));
+        let c = self.floor.heart.cradle(EYES + n);
+        let off = feet - at;
+        let go = |x: f32, z: f32| b.go(at.x + x, y, z);
+        let inside = off.x.abs() < eye::DOORSTEP[0] && off.z < slam::DEEP[1] + 0.15 && feet.y < at.y + eye::HALF;
+        let [near, far] = eye::porch(n);
+        let porch = (near..=far).contains(&feet.x);
+        // 예배당 너머의 허공에 내려섰으면 남쪽으로 돌아 문간으로 뛰어오른다.
+        if feet.y < y - 1.0 && !inside && !porch {
+            // 다리 끝 너머로 떨어졌으면 다리가 길을 막으므로 그 끝으로 뛰어오른다.
+            return if !eye::pours(n) && off.x * way < -7.0 {
+                self.leap(at.with_y(y) + Vec3::new(way * -6.2, 0.0, 5.0))
+            } else if off.z < 3.0 && (off.x * way) < 0.0 { b.walk(Vec3::new(feet.x, 0.0, 5.0)) } else { self.leap(Vec3::new(eye::well(n), y, 5.0)) };
         }
-        let to = |s: f32| round(turn, s, w, ledge(turn));
-        let go = |s: f32| {
-            let at = to(s);
-            self.b.go(at.x, at.y, at.z)
-        };
-        match (turn, s) {
-            (1, ..20.0) => go(23.0),
-            (1, ..32.0) => go(35.0),
-            (2, ..30.0) => self.leap(to(32.0)),
-            (4, ..34.0) => self.leap(to(36.0)),
-            (5, ..31.0) => self.leap(to(33.0)),
-            _ => go(46.0),
+        let well = Vec3::new(eye::well(n), y, -1.4);
+        if eye::pours(n) {
+            let hole = c.angle + c.open.unwrap_or(0) as f32 * std::f32::consts::FRAC_PI_2;
+            if done {
+                // 마지막 예배당은 뒤에 남은 사람도 문간 밑으로 내려서면 된다. 문턱에 선 사람은 돌아간 벽에 막히므로 남쪽으로 돌아 나간다.
+                return if n + 1 == eye::COUNT && off.x.abs() > 5.9 && feet.y > y - 0.5 && off.z < 4.0 { b.walk(Vec3::new(eye::well(n), y, 5.4)) } else if inside { b.walk(at) } else if n + 1 == eye::COUNT { b.walk(Vec3::new(at.x, 0.0, 5.4)) } else if porch { b.walk(well) } else { go(way * 8.0, 4.0) };
+            }
+            if !inside {
+                // 비탈에서 문간으로 올라서서, 트인 벽이 문간을 볼 때 든다.
+                let facing = c.speed == 0.0 && hole.sin() * way > 0.9;
+                return if porch && facing && (off.z + 1.0).abs() < 2.2 { b.go(at.x + way * 3.0, y, -1.0) } else { go(way * 8.4, if facing && porch { -1.0 + side * 0.6 } else { 4.0 }) };
+            }
+            let hit = if hole.sin().abs() > 0.5 { hole.sin().signum() } else { way };
+            let heavy = c.kind == slam::Kind::Heavy;
+            let slams = w.solo() || b.i == 0 || heavy;
+            let spot = if slams { hit * 3.6 } else { hit * 1.0 };
+            if (off.x - spot).abs() > if p.ground.is_some() { 0.8 } else { 1.4 } || (off.z + 1.0).abs() > 1.6 {
+                return b.walk(at + Vec3::new(spot, 0.0, -1.0 + side * 0.5));
+            }
+            let mate = w.players[1 - b.i].as_ref().filter(|m| m.active());
+            let waits = heavy && mate.is_some_and(|m| (m.pos.x - at.x).abs() > 5.0 || (m.pos.y - p.pos.y).abs() > 6.0);
+            return if slams { self.thump(c.speed == 0.0 && !waits) } else { Input::default() };
         }
+        // 톱니에 걸 예배당: 서쪽이 들린 톱니부터, 그다음은 동쪽이 들린 톱니
+        let lit = |k: usize| c.lamps[k].is_none_or(|s| w.level.switches[s].on_until > 0);
+        let want = if lit(0) { -1.0 } else { 1.0 };
+        // 걸려 기운 바닥은 들린 쪽에서 다리로 내려서고, 꺼진 쪽으로 들어온다.
+        let up = if c.speed == 0.0 && c.caught() { if c.westward() { -1.0 } else { 1.0 } } else { 0.0 };
+        let leave = || if inside && off.x * up < 1.7 && up != 0.0 { b.walk(at + Vec3::new(up * 3.0, 0.0, -1.0)) } else { b.walk(Vec3::new(feet.x, 0.0, 5.0)) };
+        if done {
+            // 꺼진 귀퉁이의 다리 틈으로 내려간다.
+            let low = eye::BREACH[0] * if c.westward() { 1.0 } else { -1.0 };
+            return if inside { b.walk(at + Vec3::new(low, 0.0, 4.0)) } else if porch && feet.z < 4.0 { b.walk(Vec3::new(feet.x, 0.0, 5.0)) } else { b.walk(at + Vec3::new(low, 0.0, 4.6)) };
+        }
+        if off.x * way > 7.4 && !inside {
+            return go(way * 7.0, 4.6);
+        }
+        let slams = w.solo() || b.i == 0;
+        if !slams {
+            if inside {
+                return leave();
+            }
+            // 바닥이 어느 쪽으로 구르든 바라는 쪽이 들렸을 때, 들린 쪽의 낮은 고리를 맨다.
+            let west = c.westward() == (want > 0.0);
+            let goal = if want > 0.0 { std::f32::consts::FRAC_PI_3 } else { std::f32::consts::FRAC_PI_6 };
+            let ready = c.speed.abs() > 0.004 && west && (c.angle.rem_euclid(std::f32::consts::FRAC_PI_2) - goal).abs() < 0.35;
+            let ring = c.rings().map(|r| w.level.anchors[r].pos).filter(|r| (r.x - at.x) * want < -2.0).min_by(|a, b| a.y.total_cmp(&b.y)).expect("고리는 네 모서리에 있다");
+            let (stick, aimed) = line_up(w, b.i, Vec3::new(at.x + want * 3.4, y, 4.6), ring);
+            return Input { stick, ..b.cast(Spell::Vine, aimed && ready) };
+        }
+        if !inside {
+            return if c.speed == 0.0 && (off.x + up * 2.0).abs() < 1.5 { b.walk(at + Vec3::new(-up * 2.0, 0.0, -1.0)) } else { go(-up * 2.0, 4.4) };
+        }
+        let spot = want * 3.7;
+        if (off.x - spot).abs() > if p.ground.is_some() { 0.8 } else { 1.4 } || (off.z + 1.0).abs() > 1.2 {
+            return b.walk(at + Vec3::new(spot, 0.0, -1.0));
+        }
+        let mate = w.players[1].as_ref().filter(|m| !w.solo() && m.active());
+        let waits = mate.is_some_and(|m| (m.pos.x - at.x).abs() > 6.0 || m.pos.z < 2.4 || (m.pos.y - y).abs() > 2.0);
+        self.thump(c.speed == 0.0 && !waits && !(c.caught() && c.westward() == (want > 0.0)))
     }
-
-    fn way(&self) -> Input {
-        let p = self.b.p;
-        let (feet, side) = (self.b.feet(), self.lane());
-        let v = |x: f32, y: f32, z: f32| Vec3::new(WAY + x, y, z);
-        let (x, y) = (feet.x - WAY, feet.y);
-        let go = |x: f32, y: f32| self.b.go(WAY + x, y, side);
-        match x {
-            ..68.0 => go(70.0, 0.0),
-            ..82.5 => self.leap(v(84.0, 0.0, side)),
-            ..108.0 => go(110.0, 0.0),
-            ..183.5 => self.b.ride([WAY + 110.0, WAY + 126.0], v(112.0, 0.0, 0.0), [WAY + 126.0, WAY + 184.0], 0.0),
-            ..206.0 => Input { jump: p.ride.is_some() || self.b.hop(false), ..go(x + 5.0, 0.0) },
-            ..216.6 => self.leap(v(218.4, ISLE, 0.0)),
-            ..220.0 => self.b.walk(v(224.0, ISLE, 0.0)),
-            ..230.4 => self.leap(v(232.0, 0.0, 0.0)),
-            ..247.0 if y < 5.0 => go(249.6, 0.0),
-            ..252.0 if y < RUIN - 0.2 => if p.ground.is_none() || x > 249.0 { self.scale(1.0, RUIN, 1.0) } else { go(249.8, 0.0) },
-            ..253.0 => Input { jump: self.b.hop(false), ..self.b.walk(v(256.0, 0.0, 0.0)) },
-            ..264.5 if y > 5.0 => go(273.0, RUIN - 2.5),
-            ..276.0 if y > 5.0 => go(284.0, RUIN - 5.5),
-            ..287.0 if y > 3.0 => go(295.0, RUIN - 9.0),
-            ..313.0 => go(x + 5.0, 0.0),
-            ..316.0 => self.sealed(316.0, Element::Fire),
-            ..338.0 => if x > 333.0 { self.sealed(338.0, Element::Wind) } else { go(x + 5.0, 0.0) },
-            ..350.0 => go(351.0, 0.0),
-            ..380.5 => self.leap(v(382.0, 0.0, side)),
-            ..424.0 => go(x + 6.0, 0.0),
-            _ => self.b.go(WAY + 426.4, 0.0, 0.0),
-        }
-    }
-
-    fn sealed(&self, x: f32, element: Element) -> Input {
-        let v = |x: f32, y: f32, z: f32| Vec3::new(WAY + x, y, z);
-        self.unseal(element, v(x, 2.25, 0.0), v(x - 4.5, 0.0, self.lane())).unwrap_or(self.b.walk(through(self.b.p.pos, WAY + x, 0.0, v(x + 4.0, 0.0, self.lane()))))
-    }
-}
-
-/// 막으로 나뉜 길을 지나는 자동 입력.
-fn lanes(w: &World, i: usize, south: bool, north: bool) -> Input {
-    let Some(p) = &w.players[i] else { return Input::default() };
-    let v = |x: f32, y: f32, z: f32| Vec3::new(OLD + x, y, z);
-    let (at, feet) = (p.pos, p.pos.y - RADIUS);
-    let go = |goal: Vec3| Input { stick: walk(w, i, goal), attack: sees_enemy(w, i), ..Default::default() };
-    let alone = w.solo();
-    // 북쪽 길: 먹구름을 걷고 씨앗을 키워 선반의 발판을 밟는다.
-    if !south {
-        if i == 1 && !alone {
-            return go(v(105.5, 0.0, 3.0));
-        }
-        let door = v(108.0, 2.25, -3.5);
-        // 막 남쪽에 있으면 서쪽 끝을 돌아 온다.
-        if at.x < OLD + 109.0 && at.z > -1.0 {
-            return go(v(102.6, 0.0, if at.x > OLD + 103.4 { at.z } else { -3.5 }));
-        }
-        if let Some(input) = unseal(w, i, Element::Wind, door, v(104.6, 0.0, -3.5)) {
-            return input;
-        }
-        if at.x < OLD + 109.0 {
-            return go(through(at, OLD + 108.0, -3.5, v(110.0, 0.0, -3.0)));
-        }
-        let (low, high) = (v(111.0, 1.35, -2.4), v(114.2, 3.55, -2.4));
-        let middle = Vec3::Y * 0.35;
-        if let Some(input) = unseal(w, i, Element::Water, low - middle, v(109.2, 0.0, -2.4)) {
-            return input;
-        }
-        // 바닥에 떨어졌으면 발판을 북쪽으로 돌아 나와 다시 오른다.
-        if p.ground.is_some() && feet < 0.3 && at.x > OLD + 109.6 {
-            return go(v(if at.z < -4.4 { 109.0 } else { at.x - OLD }, 0.0, -5.2));
-        }
-        let on = |top: Vec3| (at - top).with_y(0.0).abs().max_element() < 1.7 && feet > top.y - 0.2;
-        if feet > SHELF - 0.2 {
-            return Input { jump: p.vel.y > 0.0, ..go(v(114.6, 0.0, -5.8)) };
-        }
-        if on(high) && p.ground.is_some() && (p.speed() > 1.0 || (at - high).with_y(0.0).length() > 0.9) {
-            return go(high);
-        }
-        if on(high) || feet > 3.7 && at.x > OLD + 113.0 {
-            return leap(w, i, v(114.6, SHELF, -5.4));
-        }
-        if on(low) {
-            return unseal(w, i, Element::Water, high - middle, low).unwrap_or(leap(w, i, high));
-        }
-        return leap(w, i, if at.x > OLD + 112.6 { high } else { low });
-    }
-    // 남쪽 길: 발판을 밟아 북쪽 문을 열고 쇠문을 치운다.
-    if i == 1 && !alone || alone && !north {
-        // 북쪽 길에 있으면 막을 돌아 나온다.
-        if at.x < OLD + 104.6 && at.z < 1.5 {
-            return go(v(102.8, 0.0, 3.0));
-        }
-        // 낮은 씨앗 발판을 선반 밑으로 비켜 간다.
-        if at.z < 0.0 && at.x > OLD + 109.6 {
-            return go(v(if at.z > -4.7 { at.x - OLD } else { 109.0 }, 0.0, -5.3));
-        }
-        if at.z < 0.0 && at.x > OLD + 108.6 && (at.z + 3.5).abs() > 0.7 {
-            return go(v(109.0, 0.0, -3.5));
-        }
-        if at.z < 0.0 {
-            return go(through(at, OLD + 108.0, -3.5, v(103.0, 0.0, -3.5)));
-        }
-        if at.x < OLD + 109.0 {
-            return go(through(at, OLD + 108.0, 3.0, v(110.5, 0.0, 3.0)));
-        }
-        if !north {
-            return go(v(113.5, 0.0, 3.6));
-        }
-    }
-    if at.z > 0.0 && at.x > OLD + 104.0 {
-        let iron = v(118.0, 2.25, 3.0);
-        // 문 앞에 싸 둔 적이 있으면 가운데에서는 막히므로 비켜 선다.
-        return unseal(w, i, Element::Fire, iron, v(114.6, 0.0, 2.1)).unwrap_or(go(through(at, OLD + 118.0, 3.0, v(120.0, 0.0, 3.0))));
-    }
-    if at.x < OLD + 104.0 && at.z > -2.0 {
-        return go(v(102.6, 0.0, -3.5));
-    }
-    // 낮은 씨앗 발판이 길을 막으므로 선반 밑으로 지난다.
-    if at.x > OLD + 108.6 && at.x < OLD + 115.8 && feet < 1.0 {
-        return go(v(if at.z > -4.7 { at.x - OLD } else { 116.4 }, 0.0, -5.3));
-    }
-    if !north {
-        return go(v(116.4, 0.0, -3.5));
-    }
-    go(through(at, OLD + 108.0, -3.5, through(at, OLD + 118.0, -3.5, v(120.0, 0.0, -3.0))))
 }

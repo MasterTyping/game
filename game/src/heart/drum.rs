@@ -8,17 +8,18 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use super::{GOLD, THEME, rose};
 use crate::models::{Rig, hex, instance, prop};
 use crate::render::{BRICK, GLOW, Instance, PLAIN, STONE};
-use crate::shapes::Shape::*;
+use crate::shapes::Shape::{self, *};
+use crate::fx;
 
 /// 창살의 틀
 const IRON: u32 = 0x4a4650;
 
-/// 면마다 바닥의 두 빛깔과 융단, 돌관의 빛깔.
-const FACES: [([u32; 2], u32, u32); 4] = [
-    ([0x8a80a4, 0x7b7194], 0x2f6a68, 0x6a6478),
-    ([0x8e9a90, 0x7f8b82], 0x6a4a3c, 0x6c7068),
-    ([0xa09080, 0x8f8071], 0x4a3c78, 0x746a60),
-    ([0x7c8c9c, 0x6d7d8d], 0x5a3a60, 0x606a78),
+/// 면마다의 바닥과 거기 박힌 빛, 등의 빛깔, 돌관의 빛깔: 정원, 온실, 태엽 탑, 심장의 방.
+const FACES: [(Shape, Option<Shape>, u32, u32); 4] = [
+    (DrumMeadow, None, 0xd8f090, 0x8a9478),
+    (DrumHouse, Some(DrumHousePane), 0x80f0d0, 0x6c8078),
+    (DrumDial, None, 0xffc060, 0x8a7458),
+    (DrumVein, Some(DrumVeinGlow), 0xff6a70, 0x605a70),
 ];
 
 /// 막힌 홍예를 두른 돌관. 부딪히는 상자를 꼭 채우고 뚜껑의 돌띠만 조금 나온다.
@@ -82,20 +83,37 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
         return;
     }
     let rolled = Quat::from_rotation_x(drum.angle());
-    for (face, (floors, rug, stone)) in FACES.into_iter().enumerate() {
+    for (face, (floor, inlay, lamp, stone)) in FACES.into_iter().enumerate() {
         let mut rig = Rig { material: STONE, ..Rig::new(out, AXIS, rolled * lay(face)) };
-        for (n, x) in [LONG / 6.0, LONG / 2.0, LONG * 5.0 / 6.0].into_iter().enumerate() {
-            rig.part(Box, [x, -HALF - 0.5, 0.0], [LONG / 3.0, 1.0, HALF * 2.0 + 2.0], floors[n % 2]);
-        }
+        rig.part(Box, [LONG / 2.0, -HALF - 0.8, 0.0], [LONG, 1.0, HALF * 2.0 + 1.4], IRON);
         for side in [-1.0, 1.0] {
             // 모서리의 돌 기둥
             rig.part(Box, [LONG / 2.0, -HALF + 0.2, side * (HALF - 0.2)], [LONG, 0.4, 0.4], THEME.trim);
         }
         let turn = rolled * lay(face);
         let spot = |x: f32, y: f32, z: f32| AXIS + turn * Vec3::new(x, y - HALF, z);
-        // 무늬를 짠 융단
-        for n in 0..5 {
-            out.push(instance(WovenRug, spot(4.2 + n as f32 * 5.4, 0.0, 0.0), turn, Vec3::new(2.5, 0.05, 1.8), (hex(rug) * 2.0).extend(1.0), PLAIN));
+        let warm = hex(lamp);
+        for (n, x) in [LONG / 6.0, LONG / 2.0, LONG * 5.0 / 6.0].into_iter().enumerate() {
+            // 이웃한 토막은 반 바퀴 돌려 되풀이가 보이지 않게 한다.
+            let lie = turn * Quat::from_rotation_y(n as f32 * PI);
+            out.push(instance(floor, spot(x, 0.0, 0.0), lie, Vec3::ONE, Vec3::splat(1.35).extend(1.0), PLAIN));
+            if let Some(inlay) = inlay {
+                let beat = if face == 3 { 0.75 + 0.35 * (time * 2.2 - x * 0.12).sin().powi(4) } else { 0.8 };
+                out.push(instance(inlay, spot(x, 0.0, 0.0), lie, Vec3::ONE, Vec3::splat(beat).extend(1.0), GLOW));
+            }
+        }
+        // 모서리의 갈비와 거기 물린 등. 어느 면이 바닥이어도 네 모서리가 다 밝다.
+        for (n, x) in [0.4, 10.0, 20.0, LONG - 0.4].into_iter().enumerate() {
+            out.push(instance(DrumHaunch, spot(x, 0.0, -HALF), turn * Quat::from_rotation_y(-FRAC_PI_2), Vec3::ONE, Vec3::splat(1.4).extend(1.0), PLAIN));
+            if n < 3 {
+                let at = spot(x + 5.0, 0.55, 0.55 - HALF);
+                out.push(instance(Ball, at, turn, Vec3::splat(0.42), (warm * 1.5).extend(1.0), GLOW));
+                fx::sprite(out, at, 8.0, (warm, 0.5 + 0.05 * (time * 1.7 + x).sin()), (0, 0.0, 0.0));
+            }
+        }
+        // 심장의 방에만 융단이 남았다.
+        for n in 0..if face == 3 { 5 } else { 0 } {
+            out.push(instance(WovenRug, spot(4.2 + n as f32 * 5.4, 0.0, 0.0), turn, Vec3::new(2.5, 0.05, 1.8), (hex(0x5a3a60) * 2.0).extend(1.0), PLAIN));
         }
         for &(x, z, size) in FURNITURE[face] {
             tomb(out, spot(x, 0.0, z), turn, size, stone);

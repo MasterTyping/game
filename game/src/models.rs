@@ -1463,7 +1463,9 @@ pub fn actors(
     let players = || world.players.iter().enumerate().filter_map(|(i, p)| Some((i, p.as_ref()?)));
     let mut rings = [None; 2];
     for (i, p) in players() {
+        let first = out.len();
         rings[i] = Some(player(&mut out, &mut bones, world, (i, p), t, &casts[i], (&animators[i], &forms[i])));
+        crate::heart::model::echo(&mut out, first, world, p);
     }
     // 반투명한 것은 불투명한 것을 모두 그린 뒤에 그린다. 막은 버블보다 나중이다.
     bubbles(&mut out, world, rings, t);

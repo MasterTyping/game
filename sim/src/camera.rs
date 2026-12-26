@@ -461,11 +461,16 @@ impl View {
         (right * x + over * y + look * middle, middle - deep)
     }
 
-    /// 거리만 `far`로 바꾸고 몸을 화면의 가운데에 둔다.
-    fn from(mut self, far: f32) -> Self {
+    /// 둘을 함께 담을 때 몸보다 위를 보는 만큼. 여느 눈높이는 둘레의 여유가 대신하므로, 머리 위의 큰 것을 보라고 적은 화면만 올린다.
+    fn over(self) -> f32 {
+        self.shot().map_or(0.0, |s| if s.aim > 4.0 { s.aim } else { 0.0 })
+    }
+
+    /// 거리만 `far`로 바꾸고 몸보다 `aim`만큼 위를 화면의 가운데에 둔다.
+    fn from(mut self, far: f32, aim: f32) -> Self {
         if let Some(shot) = self.shot_mut() {
             let (up, back) = shot.pitch().sin_cos();
-            *shot = Shot { back: back * far, up: up * far, ahead: 0.0, aim: 0.0, solid: false, ..*shot };
+            *shot = Shot { back: back * far, up: up * far, ahead: 0.0, aim, solid: false, ..*shot };
         }
         self
     }
@@ -477,8 +482,8 @@ impl View {
         let right = look.cross(Vec3::Y).normalize();
         let half = (lens / 2.0).to_radians().tan();
         // 점프할 자리까지 둘레에 3m를 남긴다.
-        let need = |axis: Vec3, half: f32| ((apart.dot(axis) / 2.0).abs() + 3.0) / half;
-        let far = need(right, half * 1.6).max(need(right.cross(look), half)) + (apart.dot(look) / 2.0).abs();
+        let need = |axis: Vec3, half: f32, room: f32| ((apart.dot(axis) / 2.0).abs() + room) / half;
+        let far = need(right, half * 1.6, 3.0).max(need(right.cross(look), half, 3.0 + self.over())) + (apart.dot(look) / 2.0).abs();
         far.max(back.hypot(up))
     }
 }
@@ -561,6 +566,8 @@ pub struct Camera {
     veil: f32,
     /// 섞는 길이 벽을 지나지 않게 다가간 비율.
     clear: f32,
+    /// 셋을 함께 담는 화면의 가운데가 둘의 몸보다 밑으로 내려간 만큼. 바닥 밑에서 재면 바닥이 눈을 가린 것처럼 보인다.
+    sunk: f32,
     swing: Swing,
     /// 둘러본 쪽. 다시 맞추거나 문을 지나기 전에는 구역의 방향 대신 이쪽을 지킨다.
     free: Option<Vec3>,
@@ -583,7 +590,7 @@ pub struct Camera {
 impl Camera {
     pub(crate) fn new(focus: Vec3, dir: Vec3) -> Self {
         let pose = View::line(dir, STAGE).pose(focus, dir);
-        Self { focus, dir, heading: dir, held: false, grip: Vec2::ZERO, zone: None, view: None, pose, lead: Vec3::ZERO, lean: Vec3::ZERO, anchor: focus, near: 1.0, lift: 0.0, going: Vec3::ZERO, aside: Vec3::ZERO, inward: 0.0, veil: 0.0, clear: 1.0, swing: Swing::default(), free: None, tip: 0.0, still: 0, nudge: 0.0, leveling: false, peek: false, joint: false, reach: TOGETHER, center: focus, cut: true }
+        Self { focus, dir, heading: dir, held: false, grip: Vec2::ZERO, zone: None, view: None, pose, lead: Vec3::ZERO, lean: Vec3::ZERO, anchor: focus, near: 1.0, lift: 0.0, going: Vec3::ZERO, aside: Vec3::ZERO, inward: 0.0, veil: 0.0, clear: 1.0, sunk: 0.0, swing: Swing::default(), free: None, tip: 0.0, still: 0, nudge: 0.0, leveling: false, peek: false, joint: false, reach: TOGETHER, center: focus, cut: true }
     }
 
     pub fn pose(&self) -> Pose {
@@ -670,7 +677,8 @@ impl Camera {
         }
         let slide = Vec3::new(0.25, 0.1, 0.25);
         self.focus += (goal - self.focus) * if snap { Vec3::ONE } else { slide };
-        self.anchor += (head - self.anchor) * if self.cut { Vec3::ONE } else { slide };
+        // 둘이 보던 화면이 갈라질 때 옛 가운데에서 끌려오면, 도는 화면이 그만큼 튄다.
+        self.anchor += (head - self.anchor) * if snap { Vec3::ONE } else { slide };
         let mut pose = view.pose(self.focus, dir);
         if let View::Rail { .. } = view {
             pose = pose.hold(self.focus, wide);
@@ -749,6 +757,7 @@ impl Camera {
             self.clear = 1.0;
         }
         self.swing.left = if self.cut { 0 } else { self.swing.left.saturating_sub(1) };
+        let head = head + Vec3::Y * self.sunk;
         // 지나갈 길을 조금 앞서 살펴 벽에 닿기 전에 다가간다. 벽 너머에 서는 화면이면 끝에서는 그냥 지난다.
         let mut free = 1.0;
         if self.swing.left > 0 {
@@ -905,7 +914,8 @@ impl World {
             let mut camera = self.cameras[i];
             let turned = !camera.cut && (view != camera.view || joint != camera.joint);
             // 한 화면이 막 합쳐졌다. 그 뒤로는 무대가 옮겨 가도 미끄러져 간다.
-            let fresh = camera.cut || !camera.joint;
+            // 방의 첫인상을 비추는 동안에는 둘의 가운데를 재지 않았으므로, 끝나면 옛 방에 남은 값을 버린다.
+            let fresh = camera.cut || !camera.joint || !matches!(camera.view, Some(View::Chase { .. }) | None);
             let kept = |zone: Option<usize>| floor.zip(zone).and_then(|(f, n)| f.zones.get(n)).is_some_and(|z| z.act != Act::Near);
             let kept = [zones[i], camera.zone].map(kept);
             let merged = kept.contains(&true) && joint != camera.joint;
@@ -984,13 +994,14 @@ impl World {
                 // 한 사람이 돌아올 자리로 옮겨져도 화면은 미끄러져 간다.
                 camera.center = if fresh { center } else { camera.center + (center - camera.center).clamp_length_max(GLIDE) };
                 body = (camera.center, Vec3::ZERO, Vec3::ZERO);
-                shown = shown.from(camera.reach);
+                shown = shown.from(camera.reach, if joint && duo.is_none() { shown.over() } else { 0.0 });
             } else if view.is_none() {
                 body = (p.pos + lean, Vec3::ZERO, Vec3::ZERO);
             } else if let View::Rail { .. } = shown {
                 // 달리는 쪽을 앞서 비추면 눈이 몸보다 먼저 가 버린다.
                 body.1 = Vec3::ZERO;
             }
+            camera.sunk = duo.map_or(0.0, |[a, b]| (a.y.min(b.y) - body.0.y).max(0.0));
             // 비추던 몸이 둘의 가운데로 옮겨 가는 동안 도는 가운데까지 따라가면 화면이 튄다.
             if merged {
                 camera.anchor = body.0 + Vec3::Y * 0.5;

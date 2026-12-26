@@ -120,7 +120,9 @@ pub fn switch(out: &mut Vec<Instance>, world: &World, s: &sim::level::Switch, at
 pub fn draw(out: &mut Vec<Instance>, world: &World, t: f32, time: f32) {
     let Some(floor) = &world.level.floor else { return };
     let tick = world.tick;
-    for a in &world.level.anchors {
+    // 구르는 방과 국자의 쇠고리는 `heart`가 그린다.
+    let ladle = (floor.place == sim::castle::Place::Heart).then_some(floor.heart.arms.ring);
+    for (_, a) in world.level.anchors.iter().enumerate().filter(|(n, _)| Some(*n) != ladle && !floor.heart.cradles.iter().any(|c| c.rings().contains(n)) && !floor.heart.road.rolls.iter().any(|r| r.rings().contains(n))) {
         let ready = a.group.is_none_or(|g| world.level.group_on(g, tick));
         // 딛는 길을 막지 않게 다리 폭의 양옆에 하나씩 세운다.
         let mut rig = Rig::new(out, a.pos, Quat::IDENTITY);

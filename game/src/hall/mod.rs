@@ -773,6 +773,10 @@ pub fn lamps(scenery: &[Instance], tint: Vec3) -> Vec<Lamp> {
                 // 석수의 목에서 새는 바람빛과, 뚫린 천장에서 극장으로 내리는 달빛
                 s if s == StoneBeast as u32 => (v(0.0, 0.3, 1.2), 9.0, 7.0),
                 s if s == Orchestra as u32 => (v(0.0, 33.0, -5.0), 44.0, 420.0),
+                // 거꾸로 선 성의 샹들리에, 모형 성의 서재와 거인의 촛불
+                s if s == FlipTree as u32 => (v(0.0, 3.0, 0.0), 12.0, 9.0),
+                s if s == StudyBooks as u32 => (v(0.0, 9.5, 0.0), 22.0, 60.0),
+                s if s == GiantCandle as u32 => (v(0.0, 14.6, 0.0), 60.0, 420.0),
                 _ => return None,
             };
             let tint = match i.shape {

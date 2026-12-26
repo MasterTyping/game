@@ -516,6 +516,13 @@ impl Level {
         let [west, east] = self.floor.as_ref().map_or([0.0; 2], |f| f.span(room));
         let grounds = self.blocks.iter().filter(|b| b.look == Look::Floor && (west..=east).contains(&b.center.x));
         let ends = grounds.fold([f32::MAX, f32::MIN], |[n, s], b| [n.min(b.center.z - b.half.x), s.max(b.center.z + b.half.x)]);
+        if ends[0] < ends[1] {
+            return ends;
+        }
+        // 바닥을 층이 직접 그리는 방은 그 상자들의 끝에서 잰다.
+        let wide = |b: &Block| (b.rot * Vec3::X * b.half.x).z.abs() + (b.rot * Vec3::Y * b.half.y).z.abs() + (b.rot * Vec3::Z * b.half.z).z.abs();
+        let stages = self.blocks.iter().filter(|b| b.look == Look::Stage && (west..=east).contains(&b.center.x));
+        let ends = stages.fold([f32::MAX, f32::MIN], |[n, s], b| [n.min(b.center.z - wide(b)), s.max(b.center.z + wide(b))]);
         if ends[0] < ends[1] { ends } else { [-DEPTH, DEPTH] }
     }
 

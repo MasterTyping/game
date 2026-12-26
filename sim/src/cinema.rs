@@ -205,6 +205,10 @@ impl World {
     /// `group`이 여는 것이 누군가에게서 멀면 비출 차례에 넣는다.
     pub(crate) fn show_off(&mut self, group: usize) {
         let beat = self.level.floor.as_ref().and_then(|f| f.beats.iter().find(|b| b.0 == group)).copied();
+        // 0틱이라 적은 무리는 여는 일이 곧 눈앞에서 벌어지므로 따로 비추지 않는다.
+        if beat.is_some_and(|b| b.2 == 0) {
+            return;
+        }
         if let Some((_, view, ticks)) = beat.filter(|_| !self.cinema.shown.contains(&group)) && self.moment(view, ticks) {
             return self.cinema.shown.push(group);
         }
