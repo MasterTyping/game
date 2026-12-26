@@ -12,8 +12,8 @@ use super::arbor::{self, Arbor, COCKED, Turn};
 use super::halls::{HOOK, SHAFT, at, blade, camps, chaser, coins, fruits, hook};
 use crate::camera::{SECTION, Shot, View};
 use crate::castle::HEDGE;
-use crate::level::{Block, EnemyKind, Lesson, Level, Look, Sign, SwitchKind};
-use crate::rooms::{sign, slide};
+use crate::level::{Block, EnemyKind, Level, Look, SwitchKind};
+use crate::rooms::slide;
 use crate::rpg::{Event, Skill};
 use crate::turn::Motion;
 use crate::{RADIUS, World};
@@ -170,12 +170,6 @@ pub(super) fn build(l: &mut Level) {
     coins(l, SHAFT, &[(13.0, 0.9, 0.0, 3), (45.0, 3.0, 0.0, 2), (46.0, NICHE + 0.9, 0.0, 3), (15.0, 35.4, 0.0, 2), (44.0, 35.4, 0.0, 2), (46.0, 50.9, 0.0, 3)]);
     coins(l, SHAFT, &SAWS.map(|(pan, y, side, _)| (PANS[pan] - side * 1.4, y + 0.4, 0.0, 1)));
     fruits(l, SHAFT, &[(52.0, 3.4, 0.0, false), (50.0, NICHE, 0.0, false), (52.5, TOP, 0.0, true)]);
-    sign(l, Lesson::Wind, v(15.0, 4.6, -4.2));
-    sign(l, Lesson::Hook, v(13.0, TOP + 4.6, -4.2));
-    // 목 밑에 멎은 접시에 가리지 않도록 벽감과 맞은편 단 위에 건다. 저마다 제 접시 쪽에서 치는 법을 읽고, 혼자면 반대쪽에서 거는 법을 읽는다.
-    for (lesson, player, x) in [(Lesson::Strike, 1, 17.0), (Lesson::Strike, 0, 43.0), (Lesson::Latch, 0, 17.0), (Lesson::Latch, 1, 43.0)] {
-        l.signs.push(Sign { lesson, player, pos: v(x, NICHE + 2.1, -4.2), across: Vec3::X });
-    }
 
     // 둘이 늘 가까이 있으므로 한 화면에 담는다. 그래야 내 태엽에 짝이 오르는 것이 보인다. 혼자면 그 거리에서 따라간다.
     let view = View::Side { dir: Vec3::NEG_Z, at: Vec3::ZERO, shot: Shot { back: 13.5, up: 2.8, aim: 1.9, ..SECTION } };

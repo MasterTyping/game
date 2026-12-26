@@ -11,7 +11,7 @@ use super::arbor::{self, Arbor, COCKED, Turn};
 use super::halls::{DIAL, FACE, SPANS, at, blade, camps, chaser, coins, fruits};
 use crate::camera::View;
 use crate::castle::HEDGE;
-use crate::level::{Lesson, Level, Look, Sign, SwitchKind};
+use crate::level::{Level, Look, SwitchKind};
 use crate::rpg::Event;
 use crate::turn::Motion;
 use crate::{RADIUS, World};
@@ -107,9 +107,6 @@ pub(super) fn build(l: &mut Level) {
     l.floor_mut().coins.extend(row);
     coins(l, DIAL, &[(8.0, 0.9, 0.0, 2)]);
     fruits(l, DIAL, &[(12.0, 0.0, 0.0, false), (36.0, 0.0, 0.0, false), (45.0, 0.0, 0.0, true)]);
-    for (lesson, player, x, y) in [(Lesson::Turn, 0, 5.0, 3.8), (Lesson::Latch, 1, 5.0, 3.8), (Lesson::Turn, 1, 43.0, 3.8), (Lesson::Latch, 0, 43.0, 3.8), (Lesson::Strike, 0, 4.4, 17.4), (Lesson::Strike, 1, 43.6, 17.4)] {
-        l.signs.push(Sign { lesson, player, pos: v(x, y, -3.4), across: Vec3::X });
-    }
     // 시계 전체를 바로 앞에서 납작하게 본다. 혼자든 둘이든 같은 화면이라 바늘과 종이 늘 다 보인다.
     l.both(v(-1.0, -20.0, -30.0), v(49.0, 60.0, 30.0), View::fixed(v(24.0, 13.7, 28.5), v(24.0, 13.3, 0.0)));
     // 발판에서 물러나며 시계 전체가 드러난다.

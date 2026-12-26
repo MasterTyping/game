@@ -5,11 +5,11 @@
 use glam::{Quat, Vec2, Vec3};
 
 use super::{MEADOW, wheel};
-use super::tree::{post, spring};
+use super::tree::spring;
 use crate::camera::{BEHIND, Shot, View, Way};
 use crate::castle::{Blade, HEDGE, Wind};
 use crate::current::Current;
-use crate::level::{Block, EnemyKind, Lesson, Level, Look, Sign, Switch, SwitchKind};
+use crate::level::{Block, EnemyKind, Level, Look, Switch, SwitchKind};
 use crate::rooms::{Bot, bell, plate, slide};
 use crate::rpg::{Element, Skill};
 use crate::spell::Spell;
@@ -216,13 +216,6 @@ pub(super) fn build(l: &mut Level, at: f32) {
     for (spot, big) in [(v(22.0, 0.8, 3.0), false), (v(112.0, 6.0, 2.0), false), (v(250.0, 11.2, 2.0), false), (v(343.0, 21.6, -10.0), true), (v(294.0, 16.4, -9.0), false), (v(218.0, 9.0, 11.0), false), (v(112.0, 6.0, 9.5), false)] {
         l.add_fruit(spot, big);
     }
-    post(l, Lesson::Ride, v(148.0, 11.1, -3.5), Vec3::Z);
-    pair(l, [Element::Water; 2], v(226.0, 16.8, -3.5), Vec3::Z);
-    pair(l, [Element::Earth, Element::Fire], v(TWINS, 28.6, -3.7), Vec3::Z);
-    post(l, Lesson::WallKick, v(255.8, 15.2, -3.5), Vec3::Z);
-    for (pos, across) in [(HOP + Vec3::new(0.0, 6.0, -3.0), Vec3::X), (SOAR + Vec3::new(0.0, 6.0, 4.0), Vec3::NEG_X), (RISE + Vec3::new(0.0, 5.0, -2.5), Vec3::X)] {
-        l.signs.push(Sign { lesson: Lesson::Glide, player: 1, pos: pos + Vec3::X * at, across });
-    }
 
     let line = |dir: Vec3, shot: Shot| View::Chase { way: Way::Line(dir), shot };
     // 공을 타거나 굴러 내려갈 때는 낮고 넓게, 하늘길을 나는 새는 밑의 고양이가 함께 보이게 높이서 본다.
@@ -339,13 +332,6 @@ pub(super) fn hurdle(l: &mut Level, x: f32, y: f32, [from, to]: [f32; 2], south:
 fn lid(l: &mut Level, group: usize, from: Vec3, to: Vec3) {
     let block = l.wall(from, to, Look::Unseen);
     slide(l, group, block, Vec3::Y * 60.0, true);
-}
-
-/// 두 사람이 저마다 쓸 원소의 안내판.
-pub(super) fn pair(l: &mut Level, elements: [Element; 2], at: Vec3, across: Vec3) {
-    for (player, side) in [(0, -2.7), (1, 2.7)] {
-        l.signs.push(Sign { lesson: Lesson::Cast(elements[player]), player, pos: at + across * side, across });
-    }
 }
 
 /// 처음 풀밭의 북쪽. 언덕을 밟아 T1로 오르고, 나무 꼭대기를 건너 이랑의 끝에 내린다.
@@ -529,43 +515,6 @@ pub(super) fn overture(w: &mut World) -> bool {
     }
     let v = |x: f32, y: f32, z: f32| at + Vec3::new(x, y, z);
     w.moment(View::track([v(263.0, 19.0, 9.8), v(255.0, 21.5, 9.8)], [v(214.0, 10.0, 6.5), v(206.0, 13.0, 3.0)]), 60)
-}
-
-pub(super) fn goal(w: &World) -> &'static str {
-    let on = |group| w.level.group_on(group, w.tick);
-    let wheel = w.level.floor.as_ref().and_then(|f| f.wheel.as_ref());
-    let past = |x: f32| w.players.iter().flatten().any(|p| p.pos.x > w.level.floor.as_ref().map_or(0.0, |f| f.span(f.room(p.pos))[0]) + wheel::WIDE + x);
-    if !on(ORB) && !w.can(Skill::Fire) {
-        "불 구슬을 얻자"
-    } else if !on(ORB) && !past(wheel::WALL) {
-        "기름을 묻히고 불씨로 벽을 부수자"
-    } else if !on(ORB) && past(206.0) && !on(FILL) {
-        "물받이에 물을 채우자"
-    } else if !on(ORB) && past(206.0) && !past(SLUICE) {
-        "물을 얼려 건너자"
-    } else if on(ORB) && !on(LATCH) && past(298.0) && w.level.gates.iter().any(|g| g.group == TWIN && g.t < 1.0) {
-        "돌기둥으로 발판을 누르고 화로를 켜자"
-    } else if !on(ORB) && wheel.is_some_and(|w| w.aboard.contains(&true) && w.gone < wheel::ROLL) {
-        match wheel.map(|w| w.gone) {
-            _ if !on(wheel::KNOT) => "종을 쏴 빗장을 내리자",
-            _ if !on(wheel::KNOT + 1) => "앞의 화로와 뒤의 바람개비를 함께 켜자",
-            _ => "종을 쏴 빗장을 내리자",
-        }
-    } else if !on(ORB) && wheel.is_some_and(|w| w.gone == 0.0) {
-        "큰 물레바퀴에 올라타자"
-    } else if !on(ORB) {
-        "동쪽 끝의 구슬을 찾자"
-    } else if !on(LATCH) {
-        "변신해 울타리를 지나자"
-    } else if !on(ROOT) && w.players.iter().flatten().any(|p| p.stream.is_some()) {
-        "갈래마다 돌풍을 불고 종을 쏘아 지름길을 열자"
-    } else if !on(ROOT) {
-        "구르거나 날아서 내려가자"
-    } else if !on(STEPS) {
-        "벼랑 밑 발판을 밟자"
-    } else {
-        "벼랑 위의 바람개비로 가자"
-    }
 }
 
 /// 방 안에 있고 아직 끝내지 않았을 때의 자동 입력. 끝낸 뒤 나가는 것은 `garden::bot`이 한다.
@@ -1187,17 +1136,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    /// 두 사람의 문이 열렸으면 문을 지나지 않았어도 다음 할 일을 알려 준다.
-    #[test]
-    fn the_goal_moves_on_once_the_twin_gate_is_open() {
-        let mut w = from_camp(&[0], 8);
-        w.step([Input::default(); 2]);
-        let twins = goal(&w);
-        w.level.switches.iter_mut().filter(|s| s.group == TWIN).for_each(|s| s.on_until = w.tick + 90);
-        (0..200).for_each(|_| w.step([Input::default(); 2]));
-        assert!(twins.contains("돌기둥") && goal(&w) == "변신해 울타리를 지나자", "{twins} {}", goal(&w));
     }
 
     /// 한 스위치가 떨어진 것들을 열면 컷을 나눠 저마다 가까이서 비춘다.

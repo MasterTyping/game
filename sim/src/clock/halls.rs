@@ -7,8 +7,8 @@ use glam::{Quat, Vec2, Vec3};
 use super::{belfry, court, dial, echo, face, nave, sway, tune, well};
 use crate::camera::{FOLLOW, Shot, View, Way};
 use crate::castle::{Blade, Drop, HEDGE, Place};
-use crate::level::{Block, EnemyKind, Hook, Lesson, Level, Look, SwitchKind};
-use crate::rooms::{sign_to, slide};
+use crate::level::{Block, EnemyKind, Hook, Level, Look, SwitchKind};
+use crate::rooms::slide;
 use crate::rpg::{Element, Skill};
 
 /// 방마다 서쪽과 동쪽 끝. 장식도 이 자리를 본다.
@@ -290,10 +290,6 @@ fn hall(l: &mut Level) {
         (205.0, 0.9, 0.0, 3),
     ]);
     fruits(l, HALL, &[(3.0, 0.0, 12.0, false), (62.0, 0.0, 9.0, false), (179.0, 8.1, -6.6, true), (156.0, 0.0, 5.0, false), (208.0, GALLERY[3], -6.6, false), (221.0, 0.0, -5.5, true)]);
-    // 재우고 타는 차례대로 건다. 공으로 가는 사람의 앞을 가리지 않게 북쪽 벽에 붙인다.
-    for (lesson, x, y) in [(Lesson::Wrap, 73.0, 7.6), (Lesson::Ride, 73.0, 4.6), (Lesson::KickBall, 213.4, 5.0)] {
-        sign_to(l, lesson, v(x, y, if x < 100.0 { -4.6 } else { 1.5 }), Vec3::X);
-    }
     // 구덩이의 둥근 방은 도는 발판이 한 바퀴 다 보이게 물러나 굽어본다.
     zone(l, HALL, [152.5, 180.0], east(Shot { back: 13.5, up: 9.5, ahead: 6.0, aim: 0.0, solid: false, ..FOLLOW }));
     // 골을 비스듬히 굽어보다가, 톱니벽에서는 벽을 자른 옆모습으로 본다. 바퀴의 날개와 끼울 자리와 그 너머의 문이 한 화면에 든다.

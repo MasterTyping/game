@@ -13,9 +13,9 @@ use super::tree::spring;
 use crate::camera::{BEHIND, Shot, View, Way};
 use crate::castle::sees_enemy;
 use crate::current::Current;
-use crate::level::{EnemyKind, Lesson, Level, Look, Sign, Switch, SwitchKind};
+use crate::level::{EnemyKind, Level, Look, Switch, SwitchKind};
 use crate::rooms::{Bot, beasts, bell, plate, slide};
-use crate::rpg::{Element, STAR};
+use crate::rpg::STAR;
 use crate::spell::Spell;
 #[cfg(test)]
 use crate::RADIUS;
@@ -264,15 +264,6 @@ pub(super) fn build(l: &mut Level, at: f32) {
     for (spot, big) in [(on(0, 8.0, 3.4, 0.8), false), (on(2, 20.0, -3.4, 0.8), false), (v(206.0, 6.8, 4.6), false), (on(5, 19.0, -3.4, 0.8), false), (v(349.0, 24.8, -5.4), false), (v(514.0, 24.8, 5.0), true)] {
         l.add_fruit(spot, big);
     }
-    // 첫 틈과 탑과 벼랑에서만 무엇을 쓸지 알린다. 나머지 틈은 같은 규칙이다.
-    let along = spot(0, 21.0, 0.0, 0.0) - spot(0, 20.0, 0.0, 0.0);
-    for (player, element, pos, across) in [
-        (0, Element::Wind, here + spot(0, 17.6, -5.8, 4.4), along), (1, Element::Wind, here + spot(0, 23.4, -5.8, 4.4), along),
-        (0, Element::Wind, v(181.0, 11.4, -6.6), Vec3::X), (1, Element::Fire, v(185.4, 11.4, -6.6), Vec3::X),
-        (0, Element::Earth, v(331.0, 15.8, -8.6), Vec3::X), (1, Element::Earth, v(336.4, 15.8, -8.6), Vec3::X),
-    ] {
-        l.signs.push(Sign { lesson: Lesson::Cast(element), player, pos, across });
-    }
     views(l, at);
 }
 
@@ -326,24 +317,6 @@ fn past(p: Vec3) -> usize {
     let [x, z] = ARCS[arc].0;
     let a = (p.x - x).atan2(p.z - z);
     (0..GAPS.len()).filter(|&n| STATIONS[GAPS[n]].0 < arc || STATIONS[GAPS[n]].0 == arc && middle_angle(n) < a).count()
-}
-
-pub(super) fn goal(w: &World) -> &'static str {
-    let at = super::SPANS[5][0];
-    let on = |group| w.level.group_on(group, w.tick);
-    let open = |group| w.level.gates.iter().any(|g| g.group == group && g.t >= 1.0);
-    let mut spots: Vec<Vec3> = w.players.iter().flatten().map(|p| if p.active() { p.pos } else { p.safe } - Vec3::X * at).collect();
-    spots.sort_by(|a, b| a.x.total_cmp(&b.x));
-    let Some((&back, &front)) = spots.first().zip(spots.last()) else { return "" };
-    match past(back) {
-        _ if on(WALL) => "팔랑의 무대로 가자",
-        6 => "성벽 끝의 종을 울리자",
-        n if n < past(front) => "남은 짝의 바람길을 건너편에서 이어 주자",
-        2 if front.x < GATE && !open(VANE) && back.x > 160.0 => "화로를 켜고 떠올라 바람개비를 불자",
-        4 if back.x > 318.0 && back.x < 342.0 && back.y < 23.0 => "돌기둥에 올라 덩굴 다리를 놓자",
-        _ if w.solo() => "바람개비를 불거나 회오리를 세워, 바람길을 타고 건너자",
-        _ => "제 바람은 저를 싣지 못한다. 짝의 바람을 타고 건너자",
-    }
 }
 
 /// 성벽 길 위의 `p`가 있는 굽이와, 둘레로 잰 자리와, 가운데 선에서 벗어난 거리.
@@ -523,7 +496,7 @@ fn cliff(bot: &Bot, at: f32) -> Input {
 mod tests {
     use super::*;
     use crate::castle::Place;
-    use crate::rpg::{Skill, Ware};
+    use crate::rpg::{Element, Skill, Ware};
 
     const AT: f32 = super::super::SPANS[5][0];
     const IDLE: [Input; 2] = [Input::IDLE; 2];
@@ -731,7 +704,7 @@ mod tests {
             let (mut out, mut still, mut worst) = ([[0u32; 3]; 2], [[0u32; 2]; 2], [Vec3::ZERO; 2]);
             let mut risen = false;
             while w.room() == Some(5) {
-                assert!(w.tick < 60 * 200, "{who:?} {:?} {}", w.players.iter().flatten().map(|p| (p.pos - Vec3::X * AT, p.facing, p.vel, p.held.stick, p.stream)).collect::<Vec<_>>(), goal(&w));
+                assert!(w.tick < 60 * 200, "{who:?} {:?}", w.players.iter().flatten().map(|p| (p.pos - Vec3::X * AT, p.facing, p.vel, p.held.stick, p.stream)).collect::<Vec<_>>());
                 w.step([w.bot(0), w.bot(1)]);
                 risen |= w.level.floor_mut().garden.risen;
                 if w.paused() {

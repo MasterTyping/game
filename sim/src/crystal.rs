@@ -26,7 +26,7 @@ use crate::story::Speaker::{Boss as Golem, Keeper, One, Princess, Shadow, Two};
 use crate::story::{Line, blush, cry, ease, rave, say, shout, smile, tease, wonder};
 use crate::{DT, RADIUS, World};
 use ballroom::{CENTER, HALF, LEDGE, ground, reach};
-pub(crate) use floor::{bot, goal, level};
+pub(crate) use floor::{bot, level};
 
 pub(crate) const ENTER: &[Line] = &[
     wonder(One, "꽃이 모두 수정이 되었구나. 바람이 지나가도 흔들리지 않는다."),

@@ -11,8 +11,8 @@ use super::light::{self, Lamp};
 use super::works;
 use crate::camera::{BEHIND, Pose, Shot, View};
 use crate::castle::HEDGE;
-use crate::level::{EnemyKind, Hook, Lesson, Level, Look, SwitchKind};
-use crate::rooms::{Bot, sign_to, slide};
+use crate::level::{EnemyKind, Hook, Level, Look, SwitchKind};
+use crate::rooms::{Bot, slide};
 use crate::rpg::{Element, Skill};
 use crate::{Input, World};
 
@@ -73,8 +73,6 @@ fn beam(l: &mut Level) {
         l.wall(spot(foot) - Vec3::new(0.55, 0.0, 0.55), spot(foot) + Vec3::new(0.55, 2.2, 0.55), Look::Stage);
     }
     l.wall(spot(LANTERN) - Vec3::new(0.5, 3.9, 0.5), spot(LANTERN) + Vec3::new(0.5, 0.6, 0.5), Look::Stage);
-    // 거울 뒤에서 문을 보는 화면이라 문 곁에 건다.
-    sign_to(l, Lesson::Grip, v(40.3, 3.8, 8.6), Vec3::X);
 }
 
 /// 갈라진 틈의 북쪽과 남쪽 끝.
@@ -102,12 +100,6 @@ fn chain(l: &mut Level) {
         l.wall(spot(foot) - Vec3::new(0.55, 0.0, 0.55), spot(foot) + Vec3::new(0.55, 2.2, 0.55), Look::Stage);
     }
     l.wall(spot(FAR) - Vec3::new(0.5, 3.9, 0.5), spot(FAR) + Vec3::new(0.5, 0.6, 0.5), Look::Stage);
-}
-
-/// 대시를 배웠지만 아직 앞의 문이나 갱의 눈이 감겨 있는지.
-pub(crate) fn dark(w: &World) -> bool {
-    let near = |x: [f32; 2]| w.players.iter().flatten().any(|p| (x[0]..x[1]).contains(&(p.pos.x - SPANS[CURTAIN][0])) && p.pos.y < 11.0);
-    !w.level.group_on(EYE, w.tick) && near([23.0, 41.0]) || !w.level.group_on(LAST, w.tick) && near([78.0, 131.0])
 }
 
 /// 커튼이 깨져 빛이 다음 뭍에 닿을 때마다 한 번씩, 빛을 따라 낮게 나아가는 화면을 비춘다.
@@ -292,8 +284,6 @@ pub(crate) fn build(l: &mut Level) {
     for (x, y, big) in [(39.0, 0.8, false), (55.0, 0.8, false), (129.0, 0.8, true), (98.0, 12.8, false), (16.0, 12.8, true)] {
         l.add_fruit(v(x, y, 0.0), big);
     }
-    sign_to(l, Lesson::Dash, v(21.0, 5.9, 0.0), Vec3::X);
-    sign_to(l, Lesson::Hook, v(44.0, 17.4, 0.0), Vec3::NEG_X);
     l.floor_mut().camps.extend([(6.5, 0.0), (54.5, 0.0), (105.5, 0.0), (127.5, 12.0), (55.0, 12.0), (14.0, 12.0)].map(|(x, y)| v(x, y, 2.0)));
     l.lower(v(-0.5, 1.0, 0.0), HEDGE);
     // 갱만 옆에서 본다. 뒤에서 다가가면 갱의 벽이 앞을 막으므로 아래층에서는 미리 돈다.

@@ -12,7 +12,7 @@ use super::arbor::{self, Arbor, COCKED, Turn};
 use super::halls::{ORGEL, SONG, SPANS, at, camps, fruits};
 use crate::camera::{ORBIT, Shot, View, Way};
 use crate::castle::HEDGE;
-use crate::level::{Block, Lesson, Level, Look, Sign, SwitchKind};
+use crate::level::{Block, Level, Look, SwitchKind};
 use crate::rpg::Event;
 use crate::turn::Motion;
 use crate::{Input, Player, RADIUS, World};
@@ -174,9 +174,6 @@ pub(super) fn build(l: &mut Level) {
     floor.coins.extend(LEDGES.iter().flat_map(|&(a, n)| [-5.0, 5.0].map(|by| around(a + by, 18.0, height(n) + 0.8))));
     let [a, b] = [0, 1].map(ledge);
     fruits(l, ORGEL, &[(33.0, RIM.1, 12.0, true), (a.x + 1.5, a.y, a.z + 1.4, false), (b.x + 1.4, b.y, b.z + 1.5, false), (24.5, high, 2.0, false)]);
-    for (lesson, player, z) in [(Lesson::Turn, 0, -3.4), (Lesson::Latch, 1, -3.4), (Lesson::Turn, 1, 3.4), (Lesson::Latch, 0, 3.4), (Lesson::Strike, 0, -7.4), (Lesson::Strike, 1, 7.4)] {
-        l.signs.push(Sign { lesson, player, pos: at(ORGEL, 6.4, 5.4, z), across: Vec3::Z });
-    }
 
     // 꼭대기에서는 북쪽의 문과 열두 음을 함께 본다.
     let floor = l.floor_mut();

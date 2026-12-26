@@ -7,7 +7,7 @@ use crate::ball::BALL_RADIUS;
 use crate::camera::{FOLLOW, Shot, View, Way};
 use crate::castle::{Blade, Door, Drop, HEDGE, Lamp, Place, walk};
 use crate::current::Current;
-use crate::level::{Block, EnemyKind, Gate, Lesson, Level, Look, Sign, Switch, SwitchKind};
+use crate::level::{Block, EnemyKind, Gate, Level, Look, Switch, SwitchKind};
 use crate::rpg::{Element, Skill};
 use crate::spell::Spell;
 use crate::story::{Line, Speaker::{One, Two}, say};
@@ -297,13 +297,6 @@ fn terraces(l: &mut Level) {
     for (at, big) in [(v(75.0, 0.8, -17.0), false), (v(114.0, 0.8, -6.0), false), (v(134.0, 0.8, -6.0), false), (g(47.0, 170.0, 12.8), false), (g(47.0, 22.5, 12.8), true), (v(18.5, 6.3, -6.5), true)] {
         l.add_fruit(at, big);
     }
-    // 한 화면에 여럿이 줄지어 서지 않게 자리마다 떨어뜨리고 앞뒤로 어긋나게 건다.
-    for (lesson, x, y, z) in [(Lesson::Cast(Element::Wind), 112.0, 7.4, -9.0), (Lesson::Wrap, 133.5, 5.4, -11.4), (Lesson::KickBall, 147.5, 6.4, -9.0), (Lesson::Ride, 163.0, 5.9, -9.0)] {
-        sign_to(l, lesson, v(x, y, z), Vec3::NEG_Z);
-    }
-    // 극장에서는 첫 바람개비를 마주 보는 객석 위에, 넷째 물길보다 낮게 건다.
-    let board = round(30.4, 41.0, 5.4);
-    sign_to(l, Lesson::Cast(Element::Wind), board, (board - BOWL_AXIS).with_y(0.0).normalize());
 
     // 카메라가 뒤로 물러서는 서쪽 끝과 굴뚝의 바깥벽은 울타리로만 보인다.
     l.lower(v(-0.5, 1.0, 0.0), HEDGE);
@@ -786,12 +779,6 @@ fn well(l: &mut Level) {
     for (at, big) in [(v(24.0, 0.8, 0.0), false), (v(56.0, 12.8, 0.0), false), (v(18.0, 24.8, 0.0), true), (v(44.0, 36.8, 0.0), false)] {
         l.add_fruit(at, big);
     }
-    sign(l, Lesson::WallKick, v(19.5, 5.4, -4.2));
-    // 구덩이 앞: 채우고 얼린다. 둑 앞: 띄우고 뿌린다.
-    sign(l, Lesson::Cast(Element::Water), v(45.0, 5.4, -4.2));
-    for (player, element, x) in [(0, Element::Water, -2.7), (1, Element::Wind, 2.7)] {
-        l.signs.push(Sign { lesson: Lesson::Cast(element), player, pos: v(12.4 + x, 20.4, -4.2), across: Vec3::X });
-    }
     // 들어서면 굴을 내려다보고, 아무것도 없는 가운데 단은 등 뒤에서 달린다. 나머지는 우물의 단면이고, 장치도 모두 한 면에서 움직인다.
     l.zone(v(-1.0, 46.0, north), v(31.0, 60.0, south), View::Chase { way: Way::Line(Vec3::NEG_Z), shot: Shot { up: 14.0, ..FOLLOW } });
     l.zone(v(50.0, 11.5, north), v(67.0, 22.0, south), View::behind(Vec3::X));
@@ -882,55 +869,6 @@ pub(crate) const ENTER: &[Line] = &[
     say(Two, "우리는 이부자리에 누워 들었다."),
     say(One, "종은 맨 위에 있다. 방울은 그대로 불 수 있으니, 걸어서 올라가자."),
 ];
-
-/// 두 사람의 버튼을 나란히 보여 준다. 혼자면 하나만 보인다.
-pub(crate) fn sign(l: &mut Level, lesson: Lesson, at: Vec3) {
-    sign_to(l, lesson, at, Vec3::NEG_Z);
-}
-
-/// 화면이 `dir`을 향하는 사람에게 보이는 안내판.
-pub(crate) fn sign_to(l: &mut Level, lesson: Lesson, at: Vec3, dir: Vec3) {
-    let across = dir.cross(Vec3::Y);
-    for (player, side) in [(0, -2.7), (1, 2.7)] {
-        l.signs.push(Sign { lesson, player, pos: at + across * side, across });
-    }
-}
-
-/// 할 일 줄에 적을 다음 목표.
-pub fn goal(w: &World) -> &'static str {
-    let on = |group| w.level.group_on(group, w.tick);
-    // 한 사람이라도 거기를 지났거나 위 단에 올랐는지.
-    let past = |x: f32| w.players.iter().flatten().any(|p| p.pos.x > x || p.pos.y > 11.0);
-    match w.room() {
-        Some(0) if on(UP) => "굴뚝 위 끝의 종으로",
-        Some(0) if on(DOWN) => "문을 지나 우물로",
-        Some(0) if !w.can(Skill::Wind) => "바람의 구슬을 만지자",
-        Some(0) if !on(DELIVERED) && !w.players.iter().flatten().any(|p| p.pos.x > EXIT) => {
-            let stands = |x: f32, y: f32| move |p: &&Player| p.ground.is_some() && p.pos.x > x && p.pos.y > y;
-            // 한 사람만 위에 있으면 남은 짝이 탈 물길부터 돌려야 한다.
-            let all = |y: f32| w.players.iter().flatten().all(|p| stands(0.0, y)(&p));
-            if on(LAND_C) || all(9.0) {
-                "돌고 뜬 바람길로 닫힌 문을 넘자"
-            } else if on(LAND_B) || all(4.0) {
-                "바람구멍에 회오리를 세워 바람길을 띄우자"
-            } else if w.players.iter().flatten().any(|p| stands(60.0, 0.0)(&p)) {
-                "돌풍으로 바람개비를 돌려 바람길을 틀자"
-            } else {
-                "석수가 뿜는 바람길에 몸을 싣자"
-            }
-        }
-        Some(0) if !on(BANK) => "회오리에 떠서 바람개비를 돌리자",
-        Some(0) if !on(BACK) && !past(150.0) => "공을 불어 발판에 붙들자",
-        Some(0) if !w.level.gates.iter().any(|g| g.group == HURDLE && g.t >= 1.0) && !past(184.0) => "발판과 바람개비를 나눠 맡자",
-        Some(0) => "위 단의 종을 치자",
-        _ if !on(ORB) => "우물 바닥의 두 구슬로",
-        _ if !on(PIT) => "물받이를 채우고 물을 얼리자",
-        _ if !on(WHEEL) => "공으로 수차를 멈추자",
-        _ if !on(UP) => "위로 올라 종을 치자",
-        _ if !on(LAND_WELL) && !w.players.iter().flatten().any(|p| p.pos.y > 47.5) => "깨어난 바람길을 띄우고 감아 우물을 나서자",
-        _ => "우물 밖으로",
-    }
-}
 
 /// 방의 처음부터 끝까지 가는 자동 입력. 자리와 높이만 보고 정하므로 어느 이정표에서 시작해도 된다.
 pub(crate) fn bot(w: &World, i: usize) -> Input {

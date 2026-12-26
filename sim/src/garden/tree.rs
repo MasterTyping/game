@@ -6,11 +6,11 @@ use super::TREE;
 use crate::camera::{Shot, View, Way};
 use crate::castle::{HEDGE, Wind, sees_enemy};
 use crate::current::Current;
-use crate::level::{EnemyKind, Lesson, Level, Look, Sign, Switch, SwitchKind};
+use crate::level::{EnemyKind, Level, Look, Switch, SwitchKind};
 use crate::rooms::{Bot, bell, plate, slide};
-use crate::rpg::{BOULDER, Element, Skill};
+use crate::rpg::{BOULDER, Skill};
 use crate::spell::{Spell, Whirl};
-use crate::{Input, RADIUS, World};
+use crate::{Input, RADIUS};
 
 pub(super) const WIDE: f32 = 48.0;
 const DEEP: [f32; 2] = [-24.0, 24.0];
@@ -229,18 +229,6 @@ pub(super) fn build(l: &mut Level, at: f32) {
         let mote = l.wall(from, from + Vec3::splat(0.02), Look::Unseen);
         slide(l, group, mote, to - from, true);
     }
-    // 판은 저마다 자기 스킬을 적는다. 갈라지는 곳에서는 저마다의 길에 하나씩 둔다.
-    let [wind, water, earth] = [Element::Wind, Element::Water, Element::Earth].map(Lesson::Cast);
-    let (south, west, north, east) = (Vec3::X, Vec3::Z, Vec3::NEG_X, Vec3::NEG_Z);
-    post(l, earth, v(0.0, 5.0, 6.5), south);
-    for (player, lesson, pos, across) in [
-        (0, wind, v(6.5, 24.8, 2.7), east), (1, water, v(6.5, 24.8, -2.7), east),
-        (0, water, v(-6.5, 32.0, 0.3), west), (1, wind, v(-6.5, 32.0, 5.7), west),
-        (0, earth, v(1.0, 38.6, 6.5), south), (1, water, v(-6.5, 38.6, 0.0), west),
-        (0, water, v(6.5, 44.6, 0.0), east), (1, earth, v(0.0, 44.4, -6.5), north),
-    ] {
-        l.signs.push(Sign { lesson, player, pos, across });
-    }
 
     // 갱은 바깥에서 옆으로 본다. 나머지는 줄기를 가운데 두고 오르는 사람을 따라 돌고, 꼭대기에서는 물러나 하늘까지 담는다.
     l.zone(v(13.0, 11.9, 3.8), v(20.0, 22.0, 8.8), View::side(Vec3::NEG_X, v(16.5, 0.0, 0.0)));
@@ -252,34 +240,6 @@ pub(super) fn build(l: &mut Level, at: f32) {
     l.beat(CUP, 90, View::glide([v(-25.0, 36.0, 16.0), v(4.0, 38.0, 27.0)], [v(-10.0, 29.6, 5.0), v(6.0, 31.0, 6.0)]));
     l.beat(HELD, 90, View::glide([v(-27.0, 45.0, 22.0), v(-20.0, 47.0, 28.0)], [v(-9.0, 35.0, 6.0), v(-7.0, 35.0, 8.0)]));
     l.beat(TREE, 74, View::glide([v(6.0, 55.0, 17.0), v(14.0, 63.0, 25.0)], [v(0.0, 51.0, 0.0), v(0.0, 44.0, -3.0)]));
-}
-
-/// 두 사람의 버튼을 나란히 보여 준다. `across`는 읽는 쪽의 오른쪽이다.
-pub(super) fn post(l: &mut Level, lesson: Lesson, at: Vec3, across: Vec3) {
-    for (player, side) in [(0, -2.7), (1, 2.7)] {
-        l.signs.push(Sign { lesson, player, pos: at + across * side, across });
-    }
-}
-
-pub(super) fn goal(w: &World) -> &'static str {
-    let on = |group| w.level.group_on(group, w.tick);
-    if !on(ORB) {
-        "나무 밑의 흙 구슬을 얻자"
-    } else if !on(ROOTED) {
-        "발판에 세운 돌기둥 위에서 덩굴을 걸자"
-    } else if !on(LEAP) {
-        "바람개비로 웅덩이를 채우고 얼려서 건너자"
-    } else if !on(CUP) {
-        "회오리로 떠올라 물받이를 채우자"
-    } else if !on(HELD) {
-        "옹이 턱에 돌기둥을 세워 바람길을 붙들자"
-    } else if !on(HIGH) {
-        "남쪽 발판을 누르고 북쪽 웅덩이를 얼리자"
-    } else if !on(CROWN) {
-        "남쪽 끝의 물받이를 채우자"
-    } else {
-        "북쪽 끝에서 덩굴로 꼭대기에 오르자"
-    }
 }
 
 /// 다음에 디딜 가지. 갈라진 뒤에는 `goal`이 있는 계단으로, 아니면 갈림길로 돌아간다.
@@ -546,9 +506,9 @@ pub(super) fn spring(bot: &Bot, goal: Vec3, wide: Vec2) -> Input {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
-    use crate::State;
+    use crate::{State, World};
     use crate::castle::Place;
-    use crate::rpg::Ware;
+    use crate::rpg::{Element, Ware};
 
     /// 방 하나만 있는 층.
     pub(crate) fn alone(wide: f32, last: usize, build: fn(&mut Level, f32)) -> Level {

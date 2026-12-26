@@ -3,7 +3,7 @@
 use glam::Vec3;
 
 use super::arbor::{Arbor, COCKED};
-use super::belfry::{self, Great};
+use super::belfry;
 use super::court::{self, LANDING, TERRACE};
 use super::dial::{self, HOPS, HOURS, NOON};
 use super::echo::{self, ALTAR, HIGH, PIT, STEPS, TRAY};
@@ -27,48 +27,6 @@ const SPOKE_NEAR: f32 = 4.6;
 const GREAT_END: f32 = GREAT[1];
 /// 시계의 축이 선 자리.
 const HUB_X: f32 = dial::HUB.x;
-
-/// 할 일 줄에 적을 다음 목표.
-pub(crate) fn goal(w: &World) -> Option<&'static str> {
-    let on = |group| w.level.group_on(group, w.tick);
-    Some(match w.room()? {
-        YARD if on(FRONT) => "문을 지나 톱니 현관으로",
-        YARD if w.players.iter().flatten().all(|p| p.pos.y > TERRACE) => "두 태엽을 함께 조였다 놓아 문의 종을 울리자",
-        YARD => "계단을 접었다 펴며 모두 테라스에 오르자",
-        HALL if on(WHEEL) => "멈춘 톱니바퀴 너머로",
-        HALL if w.players.iter().flatten().any(|p| p.pos.x < SPANS[HALL][0] + SHORES[1]) => "두 톱니의 트인 곳을 맞추어 건너자",
-        HALL => "공을 끼워 톱니바퀴를 멈추자",
-        SHAFT if on(CHIME) => "종이 연 문으로",
-        SHAFT if on(PLUG) => "모두 우물 꼭대기에 올라 종을 울리자",
-        SHAFT if w.can(Skill::Hook) => "두 태엽을 함께 조였다 놓아 막힌 목을 뚫자",
-        SHAFT if w.solo() => "두 접시를 번갈아 건너뛰며 벽감의 구슬을 얻자",
-        SHAFT => "서로의 접시를 번갈아 올려 벽감의 구슬을 얻자",
-        DIAL if on(FACE) => "열두 시의 문으로",
-        DIAL if dial::rung(w)[..2] == [true; 2] => "모두 바늘에 올라 자정의 종을 울리자",
-        DIAL if w.solo() => "긴바늘을 타고 돌아 아홉 시와 세 시의 종을 울리자",
-        DIAL => "두 바늘에 하나씩 타고 아홉 시와 세 시의 종을 울리자",
-        PENDULUM if on(TOCK) => "추의 방을 나가자",
-        PENDULUM if sway::landed(w) => "추를 함께 당겼다 놓아 징을 치자",
-        PENDULUM => "추가 가는 쪽에 맞추어 번갈아 밀고 타고 건너자",
-        ORGEL if on(SONG) => "꼭대기의 문으로",
-        ORGEL if tune::gathered(w) => "제 빛깔의 음이 울릴 때 저마다 태엽을 두드리자",
-        ORGEL => "빗을 피해 통을 재촉하고 붙들며 꼭대기로 오르자",
-        BELT if on(HOUR) => "정각이 연 문으로",
-        BELT => match echo::part(w) {
-            0 => "저울에 제 분신을 남기고 창살문을 지나자",
-            1 => "턱 밑에 분신을 남기고 그 쟁반을 디뎌 오르자",
-            2 => "저울까지 달려가는 분신을 남겨 승강판을 타자",
-            _ => "제단의 세 저울을 함께 눌러 정각을 울리자",
-        },
-        BELFRY if on(TOLL) && belfry::lowest(w).is_some() => "흔들리는 종을 번갈아 들어 올리고 갈아타며 꼭대기에 모이자",
-        BELFRY if matches!(w.level.floor.as_ref()?.clock.peal.great, Great::Falling(_) | Great::Rolling(_)) => "굴러오는 종보다 먼저 지붕을 달려 내려가자",
-        BELFRY if on(TOLL) => "비탈을 달려 째깍의 문으로",
-        BELFRY if belfry::ready(w) => "두 태엽을 큰 종에 물려 끝까지 조였다 놓자",
-        BELFRY => "흔들리는 종을 번갈아 들어 올리고 갈아타며 꼭대기에 모이자",
-        STAGE if w.level.floor.as_ref()?.boss.as_ref().is_some_and(|b| b.hp > 0.0 && !b.awake) => "시계판 한가운데로 나가자",
-        _ => return None,
-    })
-}
 
 pub(crate) fn bot(w: &World, i: usize) -> Input {
     let (Some(p), Some(floor)) = (&w.players[i], &w.level.floor) else { return Input::default() };

@@ -9,7 +9,7 @@ use super::floor::{FALLS, SPANS, at, reach};
 use super::light::{self, Lamp};
 use super::works;
 use crate::camera::{BEHIND, Pose, Shot, View, Way};
-use crate::level::{Block, Lesson, Level, Look, Sign, SwitchKind};
+use crate::level::{Block, Level, Look, SwitchKind};
 use crate::rooms::{Bot, slide};
 use crate::rpg::{Element, Event};
 use crate::{DT, Input, RADIUS, World};
@@ -163,11 +163,6 @@ pub(crate) fn build(l: &mut Level) {
     let mut afloat = relay(middle + Vec3::Z * MIRRORS[4].z, 1, 3, -80.0);
     afloat.ride = Some((lily, MIRRORS[4]));
     l.floor_mut().crystal.lamps.extend([first, near, far, lily_side, afloat]);
-
-    // 두 사람의 판을 한자리에 세운다. 그리는 쪽이 둘 가운데 하나만 보인다.
-    for (lesson, pos) in [(Lesson::Freeze, v(23.0, 33.4, -56.0)), (Lesson::Grip, v(3.6, 30.6, -31.4))] {
-        l.signs.extend([0, 1].map(|player| Sign { lesson, player, pos, across: Vec3::NEG_X }));
-    }
 
     let (low, high) = (|y: f32, z: f32| Vec3::new(west - 1.0, y, z), |z: f32| Vec3::new(east + 1.0, 60.0, z));
     let behind = |back: f32, up: f32, ahead: f32, aim: f32| View::Chase { way: Way::Line(Vec3::Z), shot: Shot { back, up, ahead, aim, ..BEHIND } };
@@ -409,31 +404,6 @@ pub(crate) fn bot(b: &Bot) -> Option<Input> {
     }
     // 첫 문의 계단은 그냥 내려간다.
     (z < GATES[1].1 && (z > -12.4 || y < 20.6)).then(|| over_lily(b)).flatten()
-}
-
-/// 지금 할 일.
-pub(crate) fn goal(w: &World) -> Option<&'static str> {
-    let who = || w.players.iter().flatten().filter(|p| p.active());
-    let any = |z: std::ops::Range<f32>| who().any(|p| z.contains(&p.pos.z));
-    let lamps = lamps(w);
-    let sunk = |n: usize| w.level.switches.iter().any(|s| s.group == EYES[n] && s.on_until == u32::MAX);
-    // 빛이 비껴 가는데 아무도 앞의 거울 곁에 없으면 돌아갈 길을 알린다.
-    let lost = |feed: usize, bank: f32| !lamps[feed + 1].lit && lamps[feed].ice.is_none() && who().all(|p| p.pos.z > bank);
-    if any(-78.0..-56.0) && !any(-56.0..70.0) {
-        Some("빛을 얼려 골짜기를 건너자")
-    } else if any(-56.0..GATES[0].1) && !sunk(0) {
-        Some(if !any(-23.0..GATES[0].1) {
-            "거울로 빛을 돌리고, 얼려서 폭포를 건너자"
-        } else if lost(1, -23.0) {
-            "물에 뛰어들어 첫 거울로 돌아가자"
-        } else {
-            "거울을 비틀어 빛을 깨우고, 문의 눈을 비추자"
-        })
-    } else if any(GATES[0].1..GATES[1].1) && !sunk(1) {
-        Some(if lost(3, 6.0) { "물에 뛰어들어 첫 거울로 돌아가자" } else { "떠다니는 거울에 빛을 대고, 문의 눈을 비추자" })
-    } else {
-        None
-    }
 }
 
 #[cfg(test)]

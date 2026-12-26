@@ -118,11 +118,6 @@ impl Hall {
         (r > TIER[0] - 0.4 && within([EARSHOT, VEIL], s)).then_some(Ear::Niche)
     }
 
-    /// 누군가 고요에 멈춰야 할 때다. 촛불이 꺼지기 시작할 때부터이고, 문간에서는 늘이다.
-    pub(super) fn holds(&self, w: &World) -> bool {
-        (!self.taught || self.song + WARN >= SONG) && w.players.iter().flatten().any(|p| !self.taught || self.ear(p.pos) == Some(Ear::Niche))
-    }
-
     /// 노래가 멎어 벽감의 의자가 듣는지.
     pub fn hushed(&self) -> bool {
         self.song >= SONG

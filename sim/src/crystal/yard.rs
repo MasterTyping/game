@@ -10,8 +10,8 @@ use super::light::{self, Lamp};
 use super::works;
 use crate::camera::{Shot, View};
 use crate::castle::{HEDGE, Wind};
-use crate::level::{Block, EnemyKind, Hook, Lesson, Level, Look, Sign, SwitchKind};
-use crate::rooms::{Bot, bell, sign_to, slide};
+use crate::level::{Block, EnemyKind, Hook, Level, Look, SwitchKind};
+use crate::rooms::{Bot, bell, slide};
 use crate::rpg::Ware;
 use crate::{Input, World};
 
@@ -109,7 +109,6 @@ pub(crate) fn build(l: &mut Level) {
     stage(l, guide - v(0.55, 0.0, 0.55), guide + v(0.55, 2.2, 0.55));
     stage(l, lantern - v(0.5, 3.9, 0.5), lantern + v(0.5, 0.6, 0.5));
     coins(l, v(9.9, 0.8, guide.z), Vec3::X * 1.9, 3);
-    l.signs.extend([0, 1].map(|player| Sign { lesson: Lesson::Freeze, player, pos: v(11.8, 4.4, -7.4), across: Vec3::X }));
     // 달빛: 등 → 첫 거울 → 둘째 거울 → 문 위의 눈
     let [near, far] = MIRRORS;
     let mut first = Lamp::new(LANTERN, near, [20.0, 170.0], 40.0);
@@ -124,7 +123,6 @@ pub(crate) fn build(l: &mut Level) {
         stage(l, foot - v(0.55, 0.0, 0.55), foot + v(0.55, 2.2, 0.55));
     }
     stage(l, LANTERN - v(0.5, 3.9, 0.5), LANTERN + v(0.5, 0.6, 0.5));
-    l.signs.extend([0, 1].map(|player| Sign { lesson: Lesson::Grip, player, pos: v(53.2, 4.2, -6.4), across: Vec3::X }));
 
     // 무너진 회랑. 부러진 기둥 밑동이 줄지어 서고, 쓰러진 기둥과 담의 조각이 남쪽을 에워싼다. 거울과 문으로 가는 길은 비운다.
     for (x, z, tall) in [(26.6, 11.2, 3.4), (30.8, 11.2, 1.3), (35.0, 11.2, 2.3), (56.2, 12.4, 0.9), (60.4, 12.4, 1.5), (64.6, 12.4, 2.6), (71.4, 9.6, 3.0), (101.0, 11.6, 1.2), (105.4, 11.6, 3.6)] {
@@ -167,7 +165,6 @@ pub(crate) fn build(l: &mut Level) {
     for (x, y, z, big) in [(16.6, 0.8, 5.0, false), (49.0, DEEP + 0.8, 17.4, true), (74.0, 0.8, 5.0, false), (100.0, 0.8, 5.5, true)] {
         l.add_fruit(v(x, y, z), big);
     }
-    sign_to(l, Lesson::Shoot, v(19.6, 5.4, 0.0), Vec3::X);
     l.floor_mut().camps.extend([v(5.0, 0.0, 3.0), v(55.0, 0.0, -3.0), v(97.0, 12.0, -4.5), v(101.0, 0.0, 2.0)]);
     l.lower(v(-0.5, 1.0, 0.0), HEDGE);
 

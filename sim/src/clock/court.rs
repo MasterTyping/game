@@ -8,7 +8,7 @@ use glam::{Quat, Vec3};
 use super::arbor::{self, Arbor, COCKED, Turn};
 use super::halls::{FRONT, YARD, at};
 use crate::camera::{BEHIND, Shot, View, Way};
-use crate::level::{Block, Lesson, Level, Look, Sign, SwitchKind};
+use crate::level::{Block, Level, Look, SwitchKind};
 use crate::rpg::Event;
 use crate::turn::Motion;
 use crate::{RADIUS, World};
@@ -68,16 +68,6 @@ pub(super) fn build(l: &mut Level) {
         l.floor_mut().clock.court.flights[flight] = set;
     }
     l.switch(SwitchKind::Landing, FRONT, v(BELL.x, BELL.y, BELL.z));
-    for (lesson, player, x, y, z) in [
-        (Lesson::Turn, 0, 23.2, 4.6, -6.6),
-        (Lesson::Latch, 1, 23.2, 4.6, -6.6),
-        (Lesson::Turn, 1, 39.2, LANDING + 4.6, -6.6),
-        (Lesson::Latch, 0, 39.2, LANDING + 4.6, -6.6),
-        (Lesson::Strike, 0, 51.6, TERRACE + 4.0, -4.9),
-        (Lesson::Strike, 1, 56.6, TERRACE + 4.0, -4.9),
-    ] {
-        l.signs.push(Sign { lesson, player, pos: v(x, y, z), across: Vec3::X });
-    }
     // 계단은 남서쪽 낮은 데서 비껴 보아 두 토막과 테라스의 문이 한 화면에 든다. 둘이 한 화면을 보아야 제 태엽에 짝의 발밑이 솟는 것이 보인다.
     let aslant = Way::Line(Vec3::new(0.72, 0.0, -0.694).normalize());
     l.both(v(12.0, -20.0, -30.0), v(49.0, 60.0, 9.5), View::Chase { way: aslant, shot: Shot { back: 11.5, up: 4.0, ahead: 3.0, aim: 2.2, lens: 62.0, solid: true } });

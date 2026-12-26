@@ -14,8 +14,8 @@ use super::light::{self, Lamp, within};
 use super::works;
 use crate::camera::{BEHIND, Shot, View};
 use crate::castle::HEDGE;
-use crate::level::{Lesson, Level, Look, Sign, SwitchKind};
-use crate::rooms::{Bot, sign, slide};
+use crate::level::{Level, Look, SwitchKind};
+use crate::rooms::{Bot, slide};
 use crate::{Input, RADIUS, World};
 
 /// 서쪽과 동쪽 갱의 밑뚜껑과 윗뚜껑의 눈. 저마다 옆 갱의 거울이 깨운다. 모두 같은 빛깔이다.
@@ -133,8 +133,6 @@ pub(super) fn build(l: &mut Level) {
     }
     l.floor_mut().crystal.lamps.extend((0..TIERS).flat_map(|k| [k, k + TIERS]).map(|n| lamps[n].clone()));
     l.wall(v(15.0, 35.3, north), v(41.0, 36.0, south), Look::Stage);
-    l.signs.extend([0, 1].map(|player| Sign { lesson: Lesson::Grip, player, pos: v(23.0, 3.4, -4.4), across: Vec3::X }));
-    sign(l, Lesson::WallKick, v(5.0, 4.6, -4.2));
     // 유리 양쪽의 두 갱을 함께 자른 단면이다. 둘이 한 화면에서 서로의 길을 보고, 멀어지면 물러선다.
     l.both(v(-1.0, -20.0, north), v(57.0, 60.0, south), chase(Vec3::NEG_Z, Shot { back: 19.0, up: 4.6, ahead: 0.0, aim: 2.4, ..BEHIND }));
 }
@@ -203,22 +201,6 @@ pub(super) fn step(w: &mut World) {
     works::once(w, 13, low, View::track([v(28.0, 8.0, 25.0), v(28.0, 9.6, 29.0)], [v(28.0, 4.6, 0.0), v(28.0, 6.6, 0.0)]), 70);
     works::once(w, 14, high, View::track([v(28.0, 22.0, 27.0), v(28.0, 24.0, 31.0)], [v(28.0, 21.0, 0.0), v(28.0, 23.0, 0.0)]), 70);
     works::once(w, 6, lit, View::track([v(28.0, 22.0, 24.0), v(28.0, 21.0, 38.0)], [v(28.0, 18.5, 0.0), v(28.0, 17.5, 0.0)]), 66);
-}
-
-pub(super) fn goal(w: &World) -> &'static str {
-    let on = |k: usize| LIDS.iter().any(|l| w.level.group_on(l[k], w.tick));
-    let up = |y: f32| w.players.iter().flatten().any(|p| p.active() && p.pos.y > y);
-    if on(1) {
-        "유리 갱 위로 오르자"
-    } else if up(PERCH) {
-        "밟고 온 빛을 깨워, 유리 너머의 윗눈에 비추자"
-    } else if up(LEDGE) {
-        "유리 너머로 빛을 뻗고, 얼려서 길을 놓자"
-    } else if on(0) {
-        "열린 갱을 벽을 차며 오르자"
-    } else {
-        "빛은 유리를 지난다. 유리 너머의 눈을 비추자"
-    }
 }
 
 /// 저마다 제 갱의 거울로 짝을 돕고, 짝이 놓은 길로 오른다.

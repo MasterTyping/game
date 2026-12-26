@@ -9,9 +9,9 @@ use super::{HALVES, MAZE};
 use crate::camera::{Shot, View, Way};
 use crate::castle::{Mover, Wind};
 use crate::current::Current;
-use crate::level::{EnemyKind, Lesson, Level, Look, Sign, Switch, SwitchKind};
+use crate::level::{EnemyKind, Level, Look, Switch, SwitchKind};
 use crate::rooms::{Bot, bell, plate, slide};
-use crate::rpg::{Element, Event};
+use crate::rpg::Event;
 use crate::spell::Spell;
 use crate::{DT, Input, JUMP_SPEED, Player, RADIUS, World};
 
@@ -371,24 +371,6 @@ pub(super) fn build(l: &mut Level, at: f32) {
         l.add_fruit(spot, big);
     }
 
-    // 짝짓기마다 1P와 2P가 쓸 스킬을 나란히 알린다. 홀에서는 부는 사람의 것만 적는다.
-    // 남쪽 위에서 내려다보므로 섬의 북쪽 끝에 세운다. 가운데 두면 판이 사람과 문과 씨앗을 가린다.
-    let (y1, y2, y3, y4) = (ISLES[1].2 + 3.9, ISLES[2].2 + 3.9, ISLES[3].2 + 3.9, ISLES[4].2 + 3.9);
-    let signs = [
-        (Some(Lesson::Cast(Element::Earth)), Some(Lesson::Cast(Element::Wind)), v(39.0, y1, -27.4), Vec3::X),
-        (Some(Lesson::Cast(Element::Wind)), Some(Lesson::Cast(Element::Fire)), v(53.0, y2, 5.4), Vec3::X),
-        (Some(Lesson::Cast(Element::Fire)), Some(Lesson::Cast(Element::Fire)), v(90.4, y3, -27.4), Vec3::X),
-        (Some(Lesson::Cast(Element::Water)), Some(Lesson::Cast(Element::Water)), v(127.0, y4, 4.4), Vec3::X),
-        (Some(Lesson::Cast(Element::Wind)), None, v(7.0, 3.2, 3.4), Vec3::X),
-        (None, Some(Lesson::Cast(Element::Wind)), v(49.4, y1, -27.4), Vec3::X),
-        (Some(Lesson::Cast(Element::Wind)), None, v(72.6, y2, 5.4), Vec3::X),
-        (None, Some(Lesson::Cast(Element::Wind)), v(102.4, y3, -27.4), Vec3::X),
-    ];
-    for (one, two, at, across) in signs {
-        for (player, lesson, side) in [(0, one, -2.7), (1, two, 2.7)] {
-            l.signs.extend(lesson.map(|lesson| Sign { lesson, player, pos: if one.is_some() && two.is_some() { at + across * side } else { at }, across }));
-        }
-    }
     views(l, at);
 }
 
@@ -575,24 +557,6 @@ fn ground(n: usize) -> [f32; 4] {
 /// 지금 풀 홀이나 자물쇠. 넷을 다 지나면 4다.
 fn stage(w: &World) -> usize {
     LAMPS.iter().position(|&g| !w.level.group_on(g, w.tick)).unwrap_or(4)
-}
-
-pub(super) fn goal(w: &World) -> &'static str {
-    let on = |group| w.level.group_on(group, w.tick);
-    let n = stage(w);
-    match n {
-        4 if on(KEY) => "열린 문으로 나가자",
-        4 if on(HOME) => "반쪽 열쇠를 쥐자",
-        4 => "일어난 홀씨 바람에 몸을 싣자",
-        _ if !on(CUPS[n]) && w.solo() => "갓털에 매달려, 가려는 쪽을 등지고 돌풍을 불자",
-        0 | 2 if !on(CUPS[n]) => "씨앗이 된 짝을 돌풍으로 밀어 잔에 넣자",
-        _ if !on(CUPS[n]) => "씨앗이 된 짝을 회오리로 당겨 잔에 넣자",
-        0 if !on(PEN) => "우리 속 두 발판을 함께 누르자",
-        1 if !on(FIRES) => "불을 붙이고 바람으로 옮기자",
-        2 if !split(w) => "금 간 벽을 터뜨리자",
-        3 if !on(WATER) => "판을 멈추고 물받이를 채우자",
-        _ => "섬의 등불을 켜자",
-    }
 }
 
 /// 금 간 벽이 무너졌는지.
@@ -899,7 +863,7 @@ pub(super) fn trial(
     let mut walked = 0.0;
     while w.tick == 0 || !w.level.group_on(done, w.tick) || !w.level.group_on(HALVES, w.tick) {
         let at: Vec<_> = w.players.iter().flatten().map(|p| (p.pos, p.state)).collect();
-        assert!(w.tick < 60 * 240, "{players:?} {camp:?} {flip:?}: {at:?} {}", if done == MAZE { goal(&w) } else { super::mill::goal(&w) });
+        assert!(w.tick < 60 * 240, "{players:?} {camp:?} {flip:?}: {at:?}");
         if let Some((_, i)) = flip.filter(|f| f.0 == w.tick) {
             if w.players[i].is_some() { w.leave(i) } else { w.join(i) }
         }
@@ -915,6 +879,7 @@ pub(super) fn trial(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rpg::Element;
 
     const ROOM: (fn(&mut Level, f32), fn(&Bot, f32) -> Input, usize) = (build, bot, MAZE);
 

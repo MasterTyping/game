@@ -25,7 +25,7 @@ use crate::story::{Line, Speaker, blush, cry, ease, say, shout, smile, tease, wo
 use crate::{DT, World};
 
 pub use halls::*;
-pub(crate) use run::{bot, goal};
+pub(crate) use run::bot;
 
 const CLOCK: Speaker = Speaker::Boss(Place::Clock);
 

@@ -9,7 +9,7 @@ use super::arbor::{self, Arbor, COCKED, Turn};
 use super::halls::{PENDULUM, SPANS, at, blade, camps, chaser, coins, deck, east, entry, fruits, hook, ramp, spiky, wall, zone};
 use crate::camera::{CLIMB, FOLLOW, Shot, View, Way};
 use crate::castle::{Arm, HEDGE};
-use crate::level::{Lesson, Level, Look, Sign, SwitchKind};
+use crate::level::{Level, Look, SwitchKind};
 use crate::rpg::{Event, FAN, HOPPER, Ware};
 use crate::World;
 
@@ -151,16 +151,6 @@ pub(super) fn build(l: &mut Level) {
         (180.0, 0.7, 10.0, 3),
     ]);
     fruits(l, PENDULUM, &[(13.6, 7.0, -3.5, false), (46.6, 12.0, 5.0, false), (136.0, 0.0, 5.0, true), (170.0, 2.4, -4.5, false), (190.0, 0.0, -5.0, false)]);
-    for (lesson, player, x) in [(Lesson::Hook, 0, 75.0), (Lesson::Launch, 1, 75.0)] {
-        l.signs.push(Sign { lesson, player, pos: v(x, 7.0, player as f32 * 5.4 - 2.7), across: Vec3::Z });
-    }
-    // 옆에서 보는 큰 방의 양쪽 뭍. 서쪽에서는 미는 법을, 동쪽에서는 징을 치는 법을 읽는다.
-    for (lesson, player, x) in [(Lesson::Turn, 0, 91.5), (Lesson::Turn, 1, 96.3), (Lesson::Strike, 0, 131.8), (Lesson::Strike, 1, 136.6)] {
-        l.signs.push(Sign { lesson, player, pos: v(x, 8.4, -7.4), across: Vec3::X });
-        if lesson == Lesson::Turn {
-            l.signs.push(Sign { lesson: Lesson::Latch, player: 1 - player, pos: v(x, 11.4, -7.4), across: Vec3::X });
-        }
-    }
 
     entry(l, PENDULUM, 7.0);
     // 승강기 탑은 올려다보고, 구덩이는 물러나 발판이 다 보이게 한다.

@@ -227,7 +227,6 @@ mod tests {
         w.told = vec![Scene::Won(Place::Heart), Scene::Ending, Scene::Chat(Speaker::Princess, 0)];
         let mut again = reload(&w);
         assert!(again.told == [Scene::Won(Place::Heart)] && Place::Throne.open(&again.party));
-        assert_eq!(crate::hub::goal(&again), Some("심장 문 곁의 옥좌 문으로"));
         // 새 엔딩은 지우지 않는다.
         again.party.cleared.push(Place::Throne);
         again.told.push(Scene::Ending);

@@ -4,12 +4,13 @@ use glam::{Vec2, Vec2Swizzles, Vec3, Vec4};
 use sim::boss::Boss;
 use sim::camera::Pose;
 use sim::castle::{DEPTH, Floor, Place};
+use sim::crystal::light;
 use sim::sign::Prize;
 use sim::rpg::{ELEMENTS, Element, Event, Hero, Party, STATS, Skill, WEAPONS, Ware};
 use sim::shop::Bond;
 use sim::spell::Spell;
 use sim::story::{Mood, Speaker};
-use sim::{Choice, DT, World};
+use sim::{Choice, DT, GRAB_RADIUS, Special, World};
 
 use crate::{Device, door, forms, front, ring};
 use crate::pads::{Binds, Deed};
@@ -860,7 +861,23 @@ fn offer(ui: &mut Ui, world: &World, i: usize, device: Option<Device>, pad: &Bin
         match world.ball_near(p.pos, p.facing).filter(|_| ready) {
             Some((_, true)) if p.ride.is_some() => show(ui, &[], &[key, jump]),
             Some(_) => show(ui, &[], &[key]),
-            None => {}
+            None => {
+                let deeds = handy(world, i);
+                let b = buttons(device, pad);
+                let label = |d: &Deed| match d {
+                    Deed::Jump => b.jump.as_str(),
+                    Deed::Attack => &b.attack,
+                    Deed::Special => &b.special,
+                    Deed::Spell => &b.spell,
+                    Deed::Next => &b.next,
+                    _ => &b.other,
+                };
+                if !deeds.is_empty() {
+                    // 원소를 바꿀 때는 무엇으로 바꿀지도 보인다. 여기서 바꿀 것은 물뿐이다.
+                    let water = deeds.contains(&Deed::Next).then(|| emblem(Element::Water)).flatten().map(Mark::Sheet);
+                    show(ui, water.as_slice(), &deeds.iter().map(label).collect::<Vec<_>>());
+                }
+            }
         }
         return;
     };
@@ -875,6 +892,49 @@ fn offer(ui: &mut Ui, world: &World, i: usize, device: Option<Device>, pad: &Bin
     let enough = world.party.purse >= price;
     // 모자라면 버튼이 사라지고 값이 붉어진다.
     card(ui, name, about, (key, &fill("{0}냥", &[&price])), enough, at, size, k);
+}
+
+/// 층의 장치 앞에서 `i`가 누를 것. 태엽, 거울과 얼릴 빛, 상자, 고리, 첫 적의 차례로 먼저 맞는 것이다.
+fn handy(world: &World, i: usize) -> Vec<Deed> {
+    let (Some(floor), Some(p)) = (&world.level.floor, world.players[i].as_ref().filter(|p| p.active())) else { return vec![] };
+    if p.hook.is_some() {
+        return vec![Deed::Jump];
+    }
+    // 태엽은 바늘과 종에 탄 채 뛰면서도 감는다.
+    let springs = crate::clock::springs(world, i);
+    if springs != [false; 2] {
+        return [Deed::Spell, Deed::Other].into_iter().zip(springs).filter_map(|(d, on)| on.then_some(d)).collect();
+    }
+    if p.ground.is_none() {
+        return vec![];
+    }
+    // 거울 앞에서 바로 얼릴 수도 있다.
+    let grip = floor.crystal.lamps.iter().any(|l| light::within(l, p.pos));
+    let frost = light::freezable(world, i).map(|_| match world.spell(i) {
+        Some(Spell::Frost) => Deed::Spell,
+        Some(Spell::Jet) => Deed::Other,
+        _ => Deed::Next,
+    });
+    // 물의 그림이 앞에 붙으므로 원소를 바꾸는 버튼이 먼저다.
+    if frost == Some(Deed::Next) {
+        return frost.into_iter().chain(grip.then_some(Deed::Special)).collect();
+    }
+    if grip || frost.is_some() {
+        return grip.then_some(Deed::Special).into_iter().chain(frost).collect();
+    }
+    // 상자는 드는 사람에게만 뜨고, 들고 있는 동안에는 던지는 버튼이다.
+    if p.special == Special::Strength && world.level.crates.iter().any(|c| c.held || c.pos.distance(p.pos) < GRAB_RADIUS) {
+        return vec![Deed::Special];
+    }
+    if world.can(Skill::Hook) && world.pick_hook(p.pos, p.facing).is_some() {
+        return vec![Deed::Special];
+    }
+    // 아직 아무도 이긴 적이 없을 때만 쏘는 버튼을 알린다.
+    let fresh = world.party.level == 1 && world.party.xp == 0;
+    if fresh && world.level.enemies.iter().any(|e| e.alive && e.pos.distance(p.pos) < 10.0) {
+        return vec![Deed::Attack];
+    }
+    vec![]
 }
 
 /// `wide`에 들게 줄인 글자의 크기.
@@ -1177,6 +1237,101 @@ mod tests {
         let marks = missing(Place::Heart, &party);
         assert!(marks.len() == 3 && !marks.contains(&Mark::Sheet(Icon::WandFire)) && marks[0] == Mark::Lock);
         assert_eq!(missing(Place::Throne, &party), [Mark::Lock]);
+    }
+
+    /// 태엽과 거울과 고리 앞에서는 제 버튼이, 혼자면 짝의 버튼까지 뜬다.
+    #[test]
+    fn every_device_shows_its_button() {
+        use sim::clock::{BELFRY, BELT, DIAL, HALL, ORGEL, PENDULUM, SHAFT, SPANS, YARD};
+        let at = |room: usize, x: f32, y: f32| Vec3::new(SPANS[room][0] + x, y, 0.0);
+        let stand = |place: Place, who: &[usize], p: Vec3| {
+            let mut w = World::new(sim::level::Level::of(place));
+            w.party.skills = vec![Skill::Hook, Skill::Dash, Skill::Water];
+            for &i in who {
+                w.join(i);
+                w.heroes[i].element = Element::Water;
+                w.players[i].as_mut().unwrap().pos = p + Vec3::Y * sim::RADIUS;
+            }
+            (0..20).for_each(|_| w.step([sim::Input::IDLE; 2]));
+            w
+        };
+        // 사람마다 제 태엽이 있는 자리
+        let keys = [(YARD, [(18.4, 0.0), (33.6, 3.75)]), (HALL, [(4.0, 0.0), (32.25, 0.0)]), (HALL, [(50.0, 0.0), (14.0, 0.0)]), (DIAL, [(4.8, 0.0), (43.2, 0.0)]), (PENDULUM, [(90.8, 0.0), (95.2, 0.0)])];
+        let both = [(SHAFT, 26.5, 0.3), (SHAFT, 11.5, sim::clock::well::TOP), (ORGEL, 6.0, 1.2), (BELT, 14.0, 0.0), (BELFRY, 15.0, 0.0)];
+        for (room, spots) in keys.into_iter().chain(both.map(|(room, x, y)| (room, [(x, y); 2]))) {
+            for i in 0..2 {
+                let (x, y) = spots[i];
+                let duo = stand(Place::Clock, &[0, 1], at(room, x, y));
+                assert!(handy(&duo, i).contains(&Deed::Spell) && !handy(&duo, i).contains(&Deed::Other), "{room} {i} {:?}", handy(&duo, i));
+                let (x, y) = spots[1 - i];
+                let solo = stand(Place::Clock, &[i], at(room, x, y));
+                assert!(handy(&solo, i).contains(&Deed::Other), "{room} {i} {:?}", handy(&solo, i));
+            }
+        }
+        // 추의 방의 첫 고리와 온실 앞뜰의 상자
+        for i in 0..2 {
+            assert_eq!(handy(&stand(Place::Clock, &[i], at(PENDULUM, 67.0, 0.0)), i), [Deed::Special]);
+        }
+        let level = sim::level::Level::of(Place::Crystal);
+        assert_eq!(handy(&stand(Place::Crystal, &[0], level.crates[0].pos - Vec3::new(1.5, 0.6, 0.0)), 0), [Deed::Special]);
+        for lamp in level.floor.as_ref().unwrap().crystal.lamps.iter().filter(|l| !l.fixed() && l.ride.is_none()) {
+            for i in 0..2 {
+                let grips = |way: Vec3| handy(&stand(Place::Crystal, &[i], lamp.foot + way * 1.4), i).starts_with(&[Deed::Special]);
+                assert!([Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z].into_iter().any(grips), "{} {i}", lamp.foot);
+            }
+        }
+    }
+
+    /// 우물을 푸는 동안, 다 오른 접시에서는 태엽 대신 고리가, 꼭대기의 종 앞에서는 태엽이 뜬다.
+    #[test]
+    fn the_wells_top_shows_the_hook_then_the_springs() {
+        use sim::clock::{SHAFT, SPANS, well};
+        for who in [&[0, 1][..], &[0], &[1]] {
+            let mut w = World::new(sim::level::Level::of(Place::Clock));
+            assert!(w.start_in(SHAFT));
+            who.iter().for_each(|&i| w.join(i));
+            let (mut hook, mut bell) = ([false; 2], [false; 2]);
+            for _ in 0..90 * 60 {
+                w.step(std::array::from_fn(|i| if who.contains(&i) { w.bot(i) } else { sim::Input::IDLE }));
+                if w.players.iter().flatten().any(|p| p.pos.x > SPANS[SHAFT][1]) || w.level.group_on(well::CHIME, w.tick) {
+                    break;
+                }
+                let atop = w.players.iter().flatten().all(|p| p.pos.y > well::TOP - 0.5);
+                for &i in who {
+                    let deeds = handy(&w, i);
+                    // 둘이면 짝의 접시가, 혼자면 제 접시가 다 올랐을 때다.
+                    if (0..2).any(|n| w.aboard(n, i) && w.pans()[if w.solo() { n } else { 1 - n }] == well::REST + well::TRAVEL) {
+                        assert!(!deeds.contains(&Deed::Spell), "{who:?} {i} {deeds:?}");
+                        hook[i] |= deeds == [Deed::Special];
+                    }
+                    bell[i] |= atop && deeds.contains(&Deed::Spell) && deeds.contains(&Deed::Other) == (who.len() == 1);
+                }
+            }
+            // 둘이면 먼저 오른 쪽은 접시가 멎자마자 고리를 건다.
+            assert!(hook.contains(&true) && who.iter().all(|&i| bell[i]), "{who:?} {hook:?} {bell:?}");
+        }
+    }
+
+    /// 얼릴 빛 앞에서 다른 원소를 들었으면 바꾸는 버튼이, 물을 들면 얼리는 버튼이 뜬다. 둘이면 2P의 일이다.
+    #[test]
+    fn a_beam_asks_for_water_first() {
+        for (who, i, blow) in [(&[0, 1][..], 1, Deed::Spell), (&[0], 0, Deed::Other), (&[1], 1, Deed::Spell)] {
+            let mut w = World::new(sim::level::Level::of(Place::Crystal));
+            w.party.skills = vec![Skill::Wind, Skill::Water];
+            for &n in who {
+                w.join(n);
+                w.heroes[n].element = Element::Wind;
+                w.players[n].as_mut().unwrap().pos = Vec3::new(6.5, sim::RADIUS, -1.0 - n as f32);
+            }
+            (0..20).for_each(|_| w.step([sim::Input::IDLE; 2]));
+            assert_eq!(handy(&w, i).first(), Some(&Deed::Next), "{who:?}");
+            assert!(who.len() == 1 || !handy(&w, 0).contains(&Deed::Next));
+            w.heroes[i].element = Element::Water;
+            assert!(handy(&w, i).contains(&blow) && !handy(&w, i).contains(&Deed::Next), "{who:?} {:?}", handy(&w, i));
+            w.heroes[i].element = Element::Wind;
+            w.party.skills.pop();
+            assert!(!handy(&w, i).contains(&Deed::Next));
+        }
     }
 
     /// 표는 화면 안에 있으면 그 자리에, 밖이면 가장자리에서 그 사람이 있는 쪽을 가리킨다.

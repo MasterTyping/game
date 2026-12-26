@@ -9,12 +9,12 @@ use std::f32::consts::TAU;
 use glam::{Vec2, Vec3};
 
 use super::MEADOW;
-use super::meadow::{cast, hurdle, mine, pair, stand};
-use super::tree::{post, spring};
+use super::meadow::{cast, hurdle, mine, stand};
+use super::tree::spring;
 use crate::camera::{SECTION, Shot, View};
-use crate::level::{Lesson, Level, Look, Switch, SwitchKind};
+use crate::level::{Level, Look, Switch, SwitchKind};
 use crate::rooms::{Bot, bell, slide};
-use crate::rpg::{Element, Skill};
+use crate::rpg::Skill;
 use crate::spell::Spell;
 use crate::{BUBBLE_TICKS, DT, Input, NET_TICKS, Player, RADIUS, SOLO_BUBBLE_TICKS, State, World};
 
@@ -124,17 +124,12 @@ pub(super) fn build(l: &mut Level, east: f32) {
         }
         let hold = (bells.len() > 1).then_some(BOTH);
         l.switches.extend(bells.iter().map(|&(kind, [x, y])| Switch { kind, ..bell(KNOT + n, axle + Vec3::new(x, y, 0.0), hold) }));
-        if hold.is_some() {
-            pair(l, [Element::Wind, Element::Fire], axle + Vec3::new(0.0, 6.0, -6.0), Vec3::X);
-        }
     }
     // 불을 배우자마자 써야 바퀴에 탄다. 방을 끝내는 번호에 넣어 구슬 없이는 끝나지 않는다.
     l.switch(SwitchKind::Orb(Skill::Fire), MEADOW, v(FLAME.x, FLAME.y, FLAME.z));
     hurdle(l, east + WALL, 0.0, [-7.0, 0.0], 5.0, Look::Cracked);
-    pair(l, [Element::Fire; 2], v(WALL - 3.0, 7.0, -8.0), Vec3::X);
     // 널이 넘어가는 꼭대기를 따라 동전이 늘어선다.
     l.floor_mut().coins.extend((0..9).map(|n| from + Vec3::new(ROLL * (0.12 + n as f32 * 0.095), REACH + 1.4, 0.0)));
-    post(l, Lesson::Shoot, from + Vec3::new(4.0, 6.0, -6.0), Vec3::X);
     // 옆에서 바퀴 전체를 본다. 널이 어디로 도는지 한눈에 보인다.
     let shot = Shot { back: 25.0, up: 4.0, aim: 1.5, ..SECTION };
     l.zone(v(-WIDE - 1.0, -20.0, -13.0), v(5.0, 60.0, 4.6), View::Side { dir: Vec3::NEG_Z, at: v(0.0, 0.0, MIDDLE), shot });

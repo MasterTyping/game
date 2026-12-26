@@ -6,8 +6,8 @@ use super::floor::{NARROW, UNDER, at, base, blade, chase, coins, stone};
 use super::{whale, works};
 use crate::camera::{SECTION, Shot, View};
 use crate::castle::HEDGE;
-use crate::level::{Block, Lesson, Level, Look};
-use crate::rooms::{Bot, sign_to};
+use crate::level::{Block, Level, Look};
+use crate::rooms::Bot;
 use crate::{Input, World};
 
 /// 문간의 높이와, 갱의 동쪽 벽.
@@ -92,7 +92,6 @@ pub(super) fn build(l: &mut Level) {
     for (x, y, big) in [(43.4, plane(0, 43.0) + 0.8, false), (2.4, plane(1, 2.0) + 0.8, true), (43.4, plane(2, 43.0) + 0.8, false), (4.0, whale::LOW + 0.8, false), (138.0, 0.8, true)] {
         l.add_fruit(v(x, y, 0.0), big);
     }
-    sign_to(l, Lesson::Dash, v(27.0, plane(0, 27.0) + 5.8, 0.0), Vec3::X);
     l.floor_mut().camps.extend([v(3.0, TOP, 2.0), v(41.8, plane(0, 43.0), 2.0), v(2.2, plane(1, 2.0), 2.0), v(41.8, plane(2, 43.0), 2.0), v(11.0, whale::LOW, 2.0), v(133.0, 0.0, 2.0)]);
 
     // 갱은 물러나 단면으로 본다. 밟은 유리와 다음에 떨어질 유리가 함께 보인다.

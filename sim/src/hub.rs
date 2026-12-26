@@ -12,7 +12,6 @@ use crate::castle::{Door, Floor, HEDGE, Place, Wind};
 use crate::level::{Hook, Level, Look};
 use crate::rooms::Bot;
 use crate::rpg::{Element, Ware};
-use crate::story::Scene;
 use crate::{Input, World, chat};
 
 /// 마당의 서쪽과 동쪽 끝.
@@ -165,21 +164,6 @@ pub(crate) fn arrive(level: &mut Level, from: Place) {
     floor.camp = (0..floor.camps.len()).min_by(|&a, &b| floor.camps[a].distance(door).total_cmp(&floor.camps[b].distance(door)));
 }
 
-/// 할 일 줄에 적을 다음 목표.
-pub(crate) fn goal(w: &World) -> Option<&'static str> {
-    // 아리를 이기고도 엔딩을 보지 않고 돌아왔으면 옥좌가 아직 남았다.
-    let done = |p| w.party.cleared.contains(&p) && (p != Place::Throne || !w.story || w.told.contains(&Scene::Ending));
-    match [Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne].map(done) {
-        [false, ..] => Some("마당의 정원 문으로"),
-        [_, false, false, ..] => Some("서쪽 탑이나 동쪽 온실로"),
-        [_, false, ..] => Some("서쪽 위 태엽 탑으로"),
-        [_, _, false, ..] => Some("동쪽 위 수정 온실로"),
-        [.., false, _] => Some("꼭대기의 심장 문으로"),
-        [.., false] => Some("심장 문 곁의 옥좌 문으로"),
-        _ => None,
-    }
-}
-
 /// 아직 깨지 않은 층의 문으로 간다.
 pub(crate) fn bot(w: &World, i: usize) -> Input {
     let Some(floor) = &w.level.floor else { return Input::default() };
@@ -269,6 +253,7 @@ mod tests {
     use crate::RADIUS;
     use crate::rpg::FLAME;
     use crate::rpg::Skill::*;
+    use crate::story::Scene;
 
     const IDLE: Input = Input::IDLE;
 
@@ -461,24 +446,6 @@ mod tests {
             assert!(f.doors.iter().all(|d| d.pos.distance(at) > 4.0), "{n} {at}");
             assert!(l.ground_below(at + Vec3::Y * 0.5).is_some_and(|g| (g.dist - 0.5).abs() < 0.01), "{n} {at}");
         }
-    }
-
-    #[test]
-    fn next_goal_names_the_doors_left() {
-        let mut w = world(&[0], &[]);
-        let mut seen = vec![];
-        for place in FLOORS {
-            seen.push(goal(&w));
-            w.party.clear(place);
-        }
-        assert!(seen.iter().all(Option::is_some) && goal(&w).is_none());
-        // 엔딩을 보지 않고 돌아왔으면 아직 옥좌가 남았다.
-        w.story = true;
-        assert_eq!(goal(&w), seen.last().copied().flatten());
-        w.told.push(Scene::Ending);
-        assert!(goal(&w).is_none());
-        seen.dedup();
-        assert_eq!(seen.len(), 5);
     }
 
     /// 능력마다 하나씩의 비밀. 모두 합쳐 동전 15개다.

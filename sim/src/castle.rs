@@ -796,20 +796,6 @@ impl Level {
     }
 }
 
-/// 할 일 줄에 적을 다음 목표. 보스 방처럼 따로 적을 것이 없으면 `None`.
-pub fn goal(w: &World) -> Option<&'static str> {
-    match w.place() {
-        Place::Hub => hub::goal(w),
-        Place::Rooms => Some(rooms::goal(w)),
-        Place::Garden => garden::goal(w),
-        Place::Clock => clock::goal(w),
-        Place::Crystal => crystal::goal(w),
-        Place::Heart => heart::goal(w),
-        Place::Throne => throne::goal(w),
-        _ => None,
-    }
-}
-
 /// 층을 끝까지 푸는 자동 입력. 완주 시험과 시연에 쓴다.
 pub(crate) fn bot(w: &World, i: usize) -> Input {
     if let Some(talk) = &w.talk {

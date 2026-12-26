@@ -1,6 +1,6 @@
 //! 꼭대기 "성의 심장".
 //!
-//! 배치는 `layout`, 자동 입력과 할 일 줄은 `bot`에 있다.
+//! 배치는 `layout`, 자동 입력은 `bot`에 있다.
 
 use glam::{Quat, Vec3};
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
@@ -27,7 +27,7 @@ pub mod way;
 pub mod well;
 pub mod works;
 
-pub(crate) use bot::{bot, goal};
+pub(crate) use bot::bot;
 pub(crate) use layout::level;
 
 const THIEF: Speaker = Speaker::Boss(Place::Heart);
