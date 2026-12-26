@@ -207,7 +207,6 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         // 쥔 동안 머리 위의 열쇠가 감기고, 놓으면 고리가 퍼지며 분신의 쟁반이 나타난다.
         if holds {
             super::wind::key(rig.out, (feet + Vec3::Y * 3.2, Quat::IDENTITY, 0.6), i, [true, true], (time * 6.0, time));
-            
         } else {
             fx::light(rig.out, EchoPlate, feet + Vec3::Y * PLATE.0, Quat::IDENTITY, Vec3::ONE, (hex(GOLD), 0.5), (GLOW, 0));
             fx::ring(rig.out, feet + Vec3::Y * 0.3, 2.6, GOLD, Some((part - 0.57) * 6.0).filter(|p| *p < 1.0));
