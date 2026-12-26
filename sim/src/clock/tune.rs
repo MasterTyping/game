@@ -2,13 +2,14 @@
 //!
 //! 통은 이를 싣고 제 빠르기로 돈다. 1P의 태엽은 재촉하고, 2P의 태엽은 붙들어 세운다. 벽에서 뻗은 빗 셋은 이가 다섯씩 묶인 토막의 넷을 제자리에서 훑어, 거기 선 사람을 떨어뜨린다.
 //! 어느 자리에 세워 두어도 빗 하나는 길을 막으므로, 쉬는 이에서 통을 돌려 다음 토막을 튼 다음 붙들고 오른다. 둘을 함께 조였다 놓으면 빗이 튕겨 벽으로 물러났다가 천천히 돌아온다.
-//! 모두 꼭대기에 서면 곡이 멎고, 열두 박 동안 저마다의 빛깔이 켜질 때 제 태엽을 두드린다. 문은 그 열두 박만이 연다.
+//! 혼자면 태엽은 붙들기만 하고, 붙들었다 놓을 때마다 빗이 튕긴다.
+//! 모두 꼭대기에 서면 곡이 멎고, 열두 박 동안 저마다의 빛깔이 켜질 때 제 태엽을 두드린다. 문은 그 열두 박만이 연다. 혼자면 짝의 여섯은 쉬는 박이다.
 
 use std::f32::consts::TAU;
 
 use glam::{Quat, Vec3};
 
-use super::arbor::{self, Arbor, COCKED, Turn};
+use super::arbor::{self, Arbor, COCKED, Lone, Turn};
 use super::halls::{ORGEL, SONG, SPANS, at, camps, fruits};
 use crate::camera::{ORBIT, Shot, View, Way};
 use crate::castle::HEDGE;
@@ -51,6 +52,8 @@ pub const GRACE: u32 = 10;
 pub const READY: u32 = 100;
 /// 이만큼 맞히면 문이 열리고, 이만큼 해 보았으면 그냥 열린다.
 pub const ENOUGH: usize = 9;
+/// 혼자면 제 여섯 가운데 이만큼이다. 쉬는 박을 두드리면 하나씩 깎인다.
+pub const LONE: usize = 4;
 pub const TRIES: u32 = 3;
 /// 통의 돌기가 튕기는 음. `Event::Cue`의 차례로는 일곱 번째부터다.
 const TUNE: [u8; 16] = [0, 2, 4, 3, 1, 3, 2, 0, 1, 4, 3, 2, 4, 1, 2, 0];
@@ -231,7 +234,7 @@ pub(super) fn step(w: &mut World) {
     let (here, solo, up) = (w.room() == Some(ORGEL), w.solo(), gathered(w));
     let tune = &mut w.level.floor_mut().clock.tune;
     let taut = tune.arbor.taut;
-    let struck = tune.arbor.read(hands, solo, LAP) == Turn::Strike;
+    let struck = tune.arbor.read(hands, solo.then_some(Lone { slack: 0.0, cock: true }), LAP) == Turn::Strike;
     if !here {
         return;
     }
@@ -284,13 +287,19 @@ pub(super) fn step(w: &mut World) {
     }
 }
 
+/// 맞힌 박의 수에서, 두드린 쉬는 박의 수를 뺀 것.
+fn good(hits: &[Option<bool>; 12], rest: [bool; 12]) -> usize {
+    let count = |hit: bool, rests: bool| hits.iter().zip(rest).filter(|(h, r)| **h == Some(hit) && *r == rests).count();
+    count(true, false).saturating_sub(count(false, true))
+}
+
 /// 꼭대기의 열두 박. 켜지는 빛깔이 제 것일 때 태엽을 두드린다.
 fn beats(w: &mut World, hands: [Option<Input>; 2], up: bool) {
     let (open, solo, calm) = (w.level.group_on(SONG, w.tick), w.solo(), w.calm);
+    let rest = NOTES.map(|i| solo && w.players[i].is_none());
     let floor = w.level.floor_mut();
     let tune = &mut floor.clock.tune;
-    // 혼자면 짝의 태엽은 짝의 버튼으로 두드린다.
-    let down: [bool; 2] = std::array::from_fn(|i| hands[i].is_some_and(|h| h.spell) || solo && hands[1 - i].is_some_and(|h| h.other));
+    let down = hands.map(|h| h.is_some_and(|h| h.spell));
     let struck: [bool; 2] = std::array::from_fn(|i| down[i] && !tune.held[i]);
     tune.held = down;
     let mut cues = vec![];
@@ -299,24 +308,26 @@ fn beats(w: &mut World, hands: [Option<Input>; 2], up: bool) {
     } else {
         tune.beat += 1;
         let (n, left) = due(tune.beat);
-        if struck[NOTES[n]] && tune.hits[n].is_none() && left < BEAT as i32 / 2 {
-            tune.hits[n] = Some(left.unsigned_abs() <= GRACE);
+        let tap = if rest[n] { struck.contains(&true) } else { struck[NOTES[n]] };
+        if tap && tune.hits[n].is_none() && left < BEAT as i32 / 2 {
+            tune.hits[n] = Some(!rest[n] && left.unsigned_abs() <= GRACE);
             cues.push(if tune.hits[n] == Some(true) { PLUCK + TUNE[n] } else { WRONG });
         }
         for k in 0..12 {
-            if tune.hits[k].is_none() && tune.beat > READY + k as u32 * BEAT + GRACE {
+            // 지나간 쉬는 박은 짝이 막 들어와도 틀린 것이 되지 않는다.
+            if !rest[k] && tune.hits[k].is_none() && tune.beat == READY + k as u32 * BEAT + GRACE + 1 {
                 tune.hits[k] = Some(false);
                 cues.push(WRONG);
             }
         }
     }
     let done = tune.beat > READY + 11 * BEAT + GRACE + 20;
-    let good = tune.hits.iter().filter(|h| **h == Some(true)).count();
+    let good = good(&tune.hits, rest);
     if done {
         tune.tries += 1;
         (tune.beat, tune.hits) = (0, [None; 12]);
     }
-    let win = done && (good >= ENOUGH || tune.tries >= TRIES);
+    let win = done && (good >= if solo { LONE } else { ENOUGH } || tune.tries >= TRIES);
     let past = if tune.beat < READY { 0 } else { (tune.beat - READY) / BEAT + 1 };
     let back = if calm { FAR[2] } else { FAR[0] + (FAR[1] - FAR[0]) * past.min(12) as f32 / 12.0 };
     floor.zones[tune.zone].view = top(back);
@@ -408,13 +419,13 @@ mod tests {
                 let mut inputs = [Input::IDLE; 2];
                 inputs[i] = input;
                 w.heroes[i].hp = 100.0;
-                let good = w.level.floor_mut().clock.tune.hits.iter().filter(|h| **h == Some(true)).count();
+                let good = good(&w.level.floor_mut().clock.tune.hits, NOTES.map(|n| n != i));
                 w.step(inputs);
                 tried = tried.max(w.level.floor_mut().clock.tune.tries);
                 let p = w.players[i].as_ref().unwrap().pos;
                 assert!(w.room() == Some(ORGEL) && (p - at(ORGEL, AXIS.x, p.y, 0.0)).length() < WALL + 0.1, "{i} {seed} {t} {p}");
                 if w.level.group_on(SONG, w.tick) {
-                    assert!((good >= ENOUGH || tried >= TRIES) && gathered(&w), "{i} {seed} {t} {good} {tried}");
+                    assert!((good >= LONE || tried >= TRIES) && gathered(&w), "{i} {seed} {t} {good} {tried}");
                     break;
                 }
             }
@@ -441,6 +452,39 @@ mod tests {
                 assert!(w.tick < 60 * 60);
             }
             assert_eq!(w.level.floor_mut().clock.tune.tries, tries, "{skip}");
+        }
+    }
+
+    /// 혼자면 제 여섯 가운데 넷이면 열린다. 짝의 박은 두드리면 하나씩 깎이고, 손 놓고 있거나 아무 때나 두드려서는 세 번을 다 채워야 열린다.
+    #[test]
+    fn one_player_plays_only_the_own_six() {
+        // (맞히는 제 박, 두드리는 쉬는 박, 연 때까지 끝까지 간 곡)
+        for (i, (own, rests, tries)) in (0..2).flat_map(|i| [(6, 0, 1), (4, 0, 1), (6, 2, 1), (3, 0, 3), (6, 3, 3), (6, 6, 3), (0, 0, 3)].map(move |c| (i, c))) {
+            let mut w = world(ORGEL, &[i]);
+            put(&mut w, i, at(ORGEL, 20.0, DRUM.1, 1.0));
+            w.step([Input::IDLE; 2]);
+            while !w.level.group_on(SONG, w.tick) {
+                let (n, left) = due(w.level.floor_mut().clock.tune.beat + 1);
+                let before = NOTES[..n].iter().filter(|&&k| (k == i) == (NOTES[n] == i)).count();
+                let mut inputs = [Input::IDLE; 2];
+                if left == 6 && before < if NOTES[n] == i { own } else { rests } { inputs[i] = SPELL }
+                w.step(inputs);
+                assert!(w.tick < 60 * 60);
+            }
+            assert_eq!(w.level.floor_mut().clock.tune.tries, tries, "{i} {own} {rests}");
+        }
+        // 박자를 듣지 않고 두드리기만 하면 어떤 빠르기로도 한 번에 열리지 않는다.
+        for (i, every) in (0..2).flat_map(|i| [4, 7, 10, 15, 24, 30, 48].map(move |n| (i, n))) {
+            let mut w = world(ORGEL, &[i]);
+            put(&mut w, i, at(ORGEL, 20.0, DRUM.1, 1.0));
+            w.step([Input::IDLE; 2]);
+            while !w.level.group_on(SONG, w.tick) {
+                let mut inputs = [Input::IDLE; 2];
+                inputs[i].spell = w.tick % every < every / 2;
+                w.step(inputs);
+                assert!(w.tick < 60 * 60);
+            }
+            assert_eq!(w.level.floor_mut().clock.tune.tries, TRIES, "{i} {every}");
         }
     }
 

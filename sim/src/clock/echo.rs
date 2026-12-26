@@ -2,7 +2,7 @@
 //!
 //! 태엽을 쥐면 그때부터 디딘 자리가 적히고, 놓으면 그 끝에 쟁반을 인 분신이 남는다. 제자리에서 쥐었다 놓으면 그대로 선 석상이고, 달리며 적었으면 매 분의 앞 절반은 끝에 서고 뒤 절반은 처음 자리로 돌아간다.
 //! 분신은 저울을 누르고, 쟁반은 밟고 설 단이 된다. 저울 하나는 창살문을, 하나는 승강판을 들고, 꼭대기의 제단에 놓인 셋을 함께 누르면 정각이 울려 문이 열린다.
-//! 분신은 사람마다 하나뿐이고 언제든 다시 남긴다. 혼자면 짝의 분신도 짝의 버튼으로 남긴다. 어디에 갇히든 제 분신만으로 빠져나온다.
+//! 분신은 사람마다 하나뿐이고 언제든 다시 남긴다. 혼자면 마지막에 남긴 둘이 남는다. 어디에 갇히든 제 분신만으로 빠져나온다.
 
 use glam::Vec3;
 
@@ -99,10 +99,8 @@ pub struct Echo {
     pub plates: [usize; 2],
     pub gate: usize,
     pub tray: usize,
-    /// 혼자일 때 짝의 버튼으로 켜 둔 짝의 태엽.
-    latch: bool,
-    /// 사람마다 두 버튼을 놓고 있었는지. 막 들어선 사람은 다 쥐고 있는 것으로 치므로 놓았다 눌러야 듣는다.
-    open: [[bool; 2]; 2],
+    /// 사람마다 태엽을 놓고 있었는지. 막 들어선 사람은 쥐고 있는 것으로 치므로 놓았다 눌러야 듣는다.
+    open: [bool; 2],
 }
 
 /// 이 방의 자리에서 잰 저울의 윗면 가운데.
@@ -198,12 +196,6 @@ pub(super) fn build(l: &mut Level) {
     l.beat(HOUR, 80, View::track([v(103.0, HIGH + 8.4, 18.6), v(105.4, HIGH + 7.4, 17.0)], [v(103.0, HIGH + 6.0, 0.0), v(105.4, HIGH + 5.0, 0.0)]));
 }
 
-/// `n`번 분신을 남기는 사람. 혼자면 둘 다 그 사람이다.
-fn master(w: &World, n: usize) -> Option<(usize, &Player)> {
-    let i = if w.solo() { w.players.iter().position(Option::is_some)? } else { n };
-    Some((i, w.players[i].as_ref()?))
-}
-
 /// 승강판과 창살문이 지나는 자리에는 분신이 서지 않는다.
 fn clear(feet: Vec3) -> bool {
     let x = feet.x - SPANS[BELT][0];
@@ -239,24 +231,27 @@ pub(super) fn step(w: &mut World) {
 
 /// 태엽을 쥔 동안 발의 자리를 적고, 놓으면 분신을 세운다.
 fn record(w: &mut World, cues: &mut Vec<(u8, Vec3)>) {
+    let solo = w.solo();
     for n in 0..2 {
         let echo = &w.level.floor.as_ref().expect("층이다").clock.echo;
         let on = echo.notes[n].is_some();
-        let Some((i, p)) = master(w, n) else {
+        let Some(p) = &w.players[n] else {
             // 나간 사람이 적던 것은 버린다.
             w.level.floor_mut().clock.echo.notes[n] = None;
             continue;
         };
-        let (feet, mate, [spell, other]) = (p.pos - Vec3::Y * RADIUS, i != n, echo.open[i]);
-        let mut keeps = if mate { echo.latch ^ (p.held.other && other) } else { p.held.spell && (on || spell) };
+        let feet = p.pos - Vec3::Y * RADIUS;
+        let mut keeps = p.held.spell && (on || echo.open[n]);
         // 다치거나 문으로 옮겨진 사람이 적던 것은 버린다.
         let leaps = echo.notes[n].as_ref().and_then(|notes| notes.last()).is_some_and(|s| s.0.distance(feet) > 1.5);
         let here = p.active() && !leaps;
         let firm = p.ground.is_some() && clear(feet) && w.level.ground_below(p.pos).is_some_and(|g| matches!(g.look, Look::Floor | Look::Prop));
         keeps &= here && echo.notes[n].as_ref().is_none_or(|notes| notes.len() < LONG);
         let echo = &mut w.level.floor_mut().clock.echo;
-        if mate {
-            echo.latch = keeps;
+        // 혼자면 새로 적을 때 먼저 남긴 것을 짝의 자리로 넘긴다. 쟁반도 함께 넘어가 그 위에 선 사람은 그대로다.
+        if solo && keeps && !on && echo.figures[n].is_some() {
+            echo.figures.swap(0, 1);
+            echo.plates.swap(0, 1);
         }
         let plate = echo.plates[n];
         if keeps {
@@ -282,15 +277,18 @@ fn record(w: &mut World, cues: &mut Vec<(u8, Vec3)>) {
             }
             echo.figures[n] = Some(Figure { at: (path.len() - 1) as f32, path, way });
             echo.minute = 0;
+            // 승강판의 저울에 눌러앉은 것이 남아 있으면 승강판이 내려오지 않는다. 혼자면 거기 새로 남긴 것이 그 자리를 물려받는다.
+            let old = echo.plates[1 - n];
+            let rests = |f: &Figure| weighs(1, f.first()) && weighs(1, f.last());
+            if solo && weighs(1, last) && echo.figures[1 - n].take_if(|f| rests(f)).is_some() {
+                lay(w, old, None);
+            }
             lay(w, plate, Some([last; 2]));
             cues.push((CAST, last));
         }
     }
-    let open = [0, 1].map(|i| w.players[i].as_ref().map_or([false; 2], |p| [!p.held.spell, !p.held.other]));
-    let solo = w.solo();
-    let echo = &mut w.level.floor_mut().clock.echo;
-    echo.open = open;
-    echo.latch &= solo;
+    let open = [0, 1].map(|i| w.players[i].as_ref().is_some_and(|p| !p.held.spell));
+    w.level.floor_mut().clock.echo.open = open;
 }
 
 /// `n`번 쟁반을 발이 `way`의 처음에서 끝으로 가는 분신 위에 싣는다. 없으면 바닥 밑에 치운다.
@@ -375,7 +373,6 @@ mod tests {
 
     const TEAMS: [&[usize]; 3] = [&[0], &[1], &[0, 1]];
     const SPELL: Input = Input { spell: true, ..Input::IDLE };
-    const OTHER: Input = Input { other: true, ..Input::IDLE };
     const IDLE: [Input; 2] = [Input::IDLE; 2];
 
     fn out(w: &World) -> bool {
@@ -509,7 +506,7 @@ mod tests {
         (0..2).for_each(|_| w.step(IDLE));
     }
 
-    /// 제자리에서 누르면 석상, 달리며 쥐면 오가는 분신이 남고, 다시 누르면 먼저 것이 사라진다.
+    /// 제자리에서 누르면 석상, 달리며 쥐면 오가는 분신이 남는다. 혼자면 다시 누를 때 먼저 것이 짝의 자리로 넘어가고, 그 전 것이 사라진다.
     #[test]
     fn a_held_key_becomes_a_double() {
         let mut w = world(BELT, &[0]);
@@ -521,10 +518,10 @@ mod tests {
         put(&mut w, 0, at(BELT, 6.0, 0.0, 2.0));
         cast(&mut w, Input::IDLE, 120);
         assert!(echo(&w).pressed[0] && w.level.floor.as_ref().unwrap().sets[echo(&w).gate].value == 1.0);
-        // 달리며 적는다. 적는 동안 먼저 것은 사라진다.
+        // 달리며 적는다. 적는 동안에도 먼저 것은 짝의 자리에서 저울을 누르고 있다.
         let run = Input { stick: glam::Vec2::X, ..SPELL };
         (0..5).for_each(|_| w.step([run, Input::IDLE]));
-        assert!(echo(&w).figures[0].is_none() && !echo(&w).pressed[0]);
+        assert!(echo(&w).figures[0].is_none() && echo(&w).figures[1].as_ref().is_some_and(Figure::still) && echo(&w).pressed[0]);
         (0..50).for_each(|_| w.step([run, Input::IDLE]));
         cast(&mut w, Input::IDLE, 0);
         let f = echo(&w).figures[0].clone().expect("분신이 섰다");
@@ -543,11 +540,15 @@ mod tests {
             assert!(minute >= HELD || at.distance(f.last()) < 0.1, "{minute} {at}");
         }
         assert!(near < 0.1 && far < 0.1);
-        // 혼자면 짝의 버튼을 눌러 켜고 다시 눌러 끈다. 제 분신은 그대로다.
-        cast(&mut w, OTHER, 2);
-        assert!(echo(&w).notes[1].is_some());
-        cast(&mut w, OTHER, 2);
-        assert!(echo(&w).notes[1].is_none() && echo(&w).figures.iter().all(Option::is_some));
+        // 짝의 버튼은 혼자여도 듣지 않는다.
+        cast(&mut w, Input { other: true, ..Input::IDLE }, 5);
+        assert!(echo(&w).notes.iter().all(Option::is_none) && echo(&w).pressed[0]);
+        // 셋째를 남기면 가장 먼저 것이 사라진다.
+        put(&mut w, 0, at(BELT, 6.0, 0.0, 2.0));
+        cast(&mut w, Input::IDLE, 5);
+        cast(&mut w, SPELL, 3);
+        let e = echo(&w);
+        assert!(e.figures[0].as_ref().is_some_and(Figure::still) && e.figures[1].as_ref().is_some_and(|f| !f.still()) && !e.pressed[0]);
         // 나갔다 돌아온 사람이 쥐고 있던 버튼에 제 분신이 사라지지 않는다.
         w.join(1);
         (0..5).for_each(|_| w.step(IDLE));
@@ -559,6 +560,61 @@ mod tests {
         // 너무 오래 쥐면 저절로 남고, 쥔 채로는 다시 시작하지 않는다.
         (0..LONG + 40).for_each(|_| w.step([SPELL, Input::IDLE]));
         assert!(echo(&w).notes[0].is_none() && echo(&w).figures[0].is_some());
+    }
+
+    /// 혼자면 승강판의 저울에 새로 남긴 것이 거기 눌러앉은 것을 치운다. 석상을 두었다가 달리며 다시 남겨도 승강판이 오르내린다.
+    #[test]
+    fn one_player_never_locks_the_lift_up() {
+        for i in 0..2 {
+            let mut w = world(BELT, &[i]);
+            w.level.enemies.clear();
+            let leave = |w: &mut World, spot: Vec3| {
+                put(w, i, spot);
+                for (spell, ticks) in [(false, 5), (true, 3), (false, 90)] {
+                    let mut inputs = IDLE;
+                    inputs[i].spell = spell;
+                    (0..ticks).for_each(|_| w.step(inputs));
+                }
+                echo(w).figures.iter().flatten().filter(|f| weighs(1, f.last())).count()
+            };
+            assert_eq!(leave(&mut w, pan(1) + Vec3::Z), 1);
+            assert_eq!(leave(&mut w, pan(1) - Vec3::Z), 1);
+            assert_eq!(leave(&mut w, at(BELT, 74.0, STEPS[1].1, 0.0)), 1);
+            assert!(echo(&w).pressed[1]);
+            assert_eq!(leave(&mut w, at(BELT, 81.0, STEPS[1].1, 0.0)), 0);
+            assert!(!echo(&w).pressed[1]);
+            // 석상이거나 저울 안에서만 서성인 것이거나, 다음에 달려와 남긴 것만 남는다.
+            for (from, to) in [(63.0, 63.0), (61.7, 64.1)] {
+                let mut w = world(BELT, &[i]);
+                w.level.enemies.clear();
+                let run = |w: &mut World, from: f32, to: f32| {
+                    put(w, i, at(BELT, from, STEPS[1].1, 0.0));
+                    let mut inputs = IDLE;
+                    (0..5).for_each(|_| w.step(inputs));
+                    inputs[i].spell = true;
+                    (0..3).for_each(|_| w.step(inputs));
+                    inputs[i].stick.x = (to - from).signum() * f32::from(from != to);
+                    while (to - w.players[i].as_ref().unwrap().pos.x + SPANS[BELT][0]) * inputs[i].stick.x > 0.3 {
+                        w.step(inputs);
+                    }
+                    (0..5).for_each(|_| w.step(IDLE));
+                };
+                run(&mut w, from, to);
+                assert!(echo(&w).figures[i].as_ref().is_some_and(|f| weighs(1, f.first()) && weighs(1, f.last()) && f.still() == (from == to)), "{i} {from} {:?}", echo(&w).figures);
+                run(&mut w, 67.0, 63.0);
+                let old = echo(&w).plates[1 - i];
+                assert!(echo(&w).figures[1 - i].is_none() && w.level.floor_mut().sets[old].blocks[0].1.y < AWAY + PLATE.0);
+                put(&mut w, i, at(BELT, 74.0, STEPS[1].1, 0.0));
+                let tray = echo(&w).tray;
+                let (mut low, mut high) = (1f32, 0f32);
+                for _ in 0..MINUTE * 3 {
+                    w.step(IDLE);
+                    let value = w.level.floor_mut().sets[tray].value;
+                    (low, high) = (low.min(value), high.max(value));
+                }
+                assert!(low < 0.1 && high == 1.0, "{i} {from} {low} {high}");
+            }
+        }
     }
 
     /// 오가는 분신의 쟁반은 위에 선 사람을 싣고 간다.

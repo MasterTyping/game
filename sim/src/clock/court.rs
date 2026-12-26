@@ -2,10 +2,11 @@
 //!
 //! 계단은 두 토막이고 한 축에 걸려 있다. 1P의 태엽은 아래 토막을 세우며 위 토막을 접고, 2P의 태엽은 그 반대다. 둘이 번갈아 조여야 테라스에 오른다.
 //! 손을 떼도 계단은 그대로 있어, 누가 먼저 올라가거나 나가 버려도 갇히지 않는다. 테라스의 종은 모두 올라온 다음 둘을 함께 조였다 놓아야 울린다.
+//! 혼자면 쥐고 있는 동안 아래 토막이, 놓으면 위 토막이 선다. 테라스에서는 끝까지 감은 채 버티다 놓아 종을 친다.
 
 use glam::{Quat, Vec3};
 
-use super::arbor::{self, Arbor, COCKED, Turn};
+use super::arbor::{self, Arbor, BACK, COCKED, Lone, Turn};
 use super::halls::{FRONT, YARD, at};
 use crate::camera::{BEHIND, Shot, View, Way};
 use crate::level::{Block, Level, Look, SwitchKind};
@@ -81,9 +82,10 @@ pub(super) fn step(w: &mut World) {
     // 어디에 서 있든 태엽이 닿는다. 그래야 먼저 오른 사람이 짝을 두고 가지 못한다.
     let hands = arbor::hands(w, [v(-1.0, -4.0, -9.0), v(71.0, 60.0, 23.0)]);
     let (here, solo) = (w.room() == Some(YARD), w.solo());
+    let ready = w.players.iter().flatten().filter(|p| p.active()).all(|p| p.pos.y - RADIUS > TERRACE - 0.6) && !w.level.group_on(FRONT, w.tick);
     let court = &mut w.level.floor_mut().clock.court;
     let (taut, was) = (court.arbor.taut, court.fold);
-    let turn = court.arbor.read(hands, solo, FOLD);
+    let turn = court.arbor.read(hands, solo.then_some(Lone { slack: -BACK, cock: ready && was == 1.0 }), FOLD);
     if let Turn::By(by) = turn {
         court.fold = (was + by).clamp(0.0, 1.0);
     }
@@ -111,8 +113,7 @@ pub(super) fn step(w: &mut World) {
     if turn == Turn::Strike {
         let tick = w.tick;
         w.level.floor_mut().clock.court.struck = tick;
-        let up = w.players.iter().flatten().filter(|p| p.active()).all(|p| p.pos.y - RADIUS > TERRACE - 0.6);
-        if !up || w.level.group_on(FRONT, tick) {
+        if !ready {
             return w.notify(Event::Cue(3), bell);
         }
         w.level.switches.iter_mut().filter(|s| s.group == FRONT).for_each(|s| s.on_until = u32::MAX);
@@ -168,7 +169,8 @@ pub(super) mod tests {
             for (i, p) in w.players.iter().enumerate().filter_map(|(i, p)| Some((i, p.as_ref()?))) {
                 // 톱니에 실려 가는 것은 움직이는 것으로 치지 않는다.
                 let input = inputs[i];
-                let moves = input.stick.length() > 0.2 || input.jump || input.attack || input.special || input.spell || input.other || !p.active() || w.paused();
+                assert!(!input.other, "{note}: 태엽은 제 버튼 하나로 다 된다");
+                let moves = input.stick.length() > 0.2 || input.jump || input.attack || input.special || input.spell || !p.active() || w.paused();
                 idle[i] = if moves { 0 } else { idle[i] + 1 };
                 trip.idle = trip.idle.max(idle[i]);
             }
@@ -284,7 +286,7 @@ pub(super) mod tests {
             }
             put(&mut w, i, tread(0, 8, 0.0));
             let mut inputs = IDLE;
-            inputs[i] = if i == 0 { SPELL } else { Input { other: true, ..Input::IDLE } };
+            inputs[i] = SPELL;
             (0..200).for_each(|_| w.step(inputs));
             let p = w.players[i].as_ref().unwrap();
             assert!((p.pos.y - RADIUS - tread(0, 8, 1.0).y).abs() < 0.35 && w.falls == 0, "{}", p.pos);

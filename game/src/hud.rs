@@ -783,7 +783,7 @@ fn clock(tick: u32) -> String {
 /// 문, 이웃, 공, 가게의 놀이 앞에 서면 누를 버튼을 그림으로 알려 준다. 값을 치르는 물건과 계약만 글로 적는다.
 fn offer(ui: &mut Ui, world: &World, i: usize, device: Option<Device>, pad: &Binds, at: Vec2, size: Vec2, k: f32) {
     let (Some(floor), Some(p)) = (&world.level.floor, &world.players[i]) else { return };
-    let Buttons { special: key, attack, jump, spell, other, .. } = &buttons(device, pad);
+    let Buttons { special: key, attack, jump, spell, .. } = &buttons(device, pad);
     let show = |ui: &mut Ui, marks: &[Mark], keys: &[&str]| glyphs(ui, marks, keys, at + Vec2::new(size.x / 2.0, size.y - 64.0 * k), 24.0 * k, 1.0);
     if let Some(door) = world.level.door(p.pos) {
         if door.to.open(&world.party) {
@@ -824,7 +824,7 @@ fn offer(ui: &mut Ui, world: &World, i: usize, device: Option<Device>, pad: &Bin
         if floor.keep == Place::Clock && near(sim::shop::KEYS) < sim::shop::KEY_REACH {
             // 덧문이 닫혔거나 바늘을 잡고 있는 동안에는 누를 것이 없다.
             if trick.hand.shut == 0 && (trick.off > 0 || trick.hand.grip == 0) {
-                show(ui, &[], &[spell.as_str(), other][..if world.solo() && trick.off == 0 { 2 } else { 1 }]);
+                show(ui, &[], &[spell]);
             }
             return;
         }
@@ -1236,7 +1236,7 @@ mod tests {
         assert_eq!(missing(Place::Throne, &party), [Mark::Lock]);
     }
 
-    /// 태엽과 거울과 고리 앞에서는 제 버튼이, 혼자면 짝의 버튼까지 뜬다.
+    /// 태엽과 거울과 고리 앞에서는 제 버튼만 뜬다. 혼자면 1P의 태엽도 제 버튼으로 감는다.
     #[test]
     fn every_device_shows_its_button() {
         use sim::clock::{BELFRY, BELT, DIAL, HALL, ORGEL, PENDULUM, SHAFT, SPANS, YARD};
@@ -1260,9 +1260,11 @@ mod tests {
                 let (x, y) = spots[i];
                 let duo = stand(Place::Clock, &[0, 1], at(room, x, y));
                 assert!(handy(&duo, i).contains(&Deed::Spell) && !handy(&duo, i).contains(&Deed::Other), "{room} {i} {:?}", handy(&duo, i));
-                let (x, y) = spots[1 - i];
+                let (x, y) = spots[0];
                 let solo = stand(Place::Clock, &[i], at(room, x, y));
-                assert!(handy(&solo, i).contains(&Deed::Other), "{room} {i} {:?}", handy(&solo, i));
+                // 시계판의 바닥에서는 쥐면 바늘이 멎으니, 혼자면 뜨지 않는다.
+                let deeds: &[Deed] = if room == DIAL { &[] } else { &[Deed::Spell] };
+                assert_eq!(handy(&solo, i), deeds, "{room} {i}");
             }
         }
         // 추의 방의 첫 고리와 온실 앞뜰의 상자
@@ -1301,7 +1303,8 @@ mod tests {
                         assert!(!deeds.contains(&Deed::Spell), "{who:?} {i} {deeds:?}");
                         hook[i] |= deeds == [Deed::Special];
                     }
-                    bell[i] |= atop && deeds.contains(&Deed::Spell) && deeds.contains(&Deed::Other) == (who.len() == 1);
+                    bell[i] |= atop && deeds.contains(&Deed::Spell);
+                    assert!(!deeds.contains(&Deed::Other), "{who:?} {i} {deeds:?}");
                 }
             }
             // 둘이면 먼저 오른 쪽은 접시가 멎자마자 고리를 건다.

@@ -128,12 +128,12 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         }
     }
 
-    // 두 뭍의 열쇠. 지금 밀 사람의 것이 뛴다.
+    // 두 뭍의 열쇠. 지금 밀 사람의 것이 뛴다. 혼자면 제 쪽으로 가는 동안에만이다.
     let calls = [here && !done && (ready || !all && east || all && !wide && east), here && !done && (ready || !all && !east || all && !wide && !east)];
     for (side, spots) in KEYS.into_iter().enumerate() {
         for (i, x) in spots.into_iter().enumerate() {
             let near = v(x, 4.6, -6.7);
-            key(rig.out, (near, Quat::IDENTITY, 1.45), i, [sway.arbor.keys[i], calls[i]], (lean * 3.0, time));
+            key(rig.out, (near, Quat::IDENTITY, 1.45), i, [sway.arbor.keys[i], calls[i] && world.players[i].is_some()], (lean * 3.0, time));
             if let Some((by, right)) = sway.push.filter(|p| p.0 == i) && right && (car.x < west + MIDDLE) == (side == 0) {
                 flow(rig.out, near + Vec3::Z, car + Vec3::Y * 0.4, by, time);
             }

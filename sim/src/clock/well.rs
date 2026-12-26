@@ -2,13 +2,13 @@
 //!
 //! 태엽은 짝이 탄 접시를 올린다. 어느 쪽에 타든 되고, 제 태엽으로 제 접시를 올리지는 못한다. 빈 접시는 동쪽이 1P의, 서쪽이 2P의 것이다.
 //! 멈춤쇠 때문에 짝보다 `LEAD`만큼만 앞서 오를 수 있어, 한 사람만 먼저 가 버리거나 오래 기다리는 일이 없다.
-//! 혼자면 어느 태엽이든 딛고 선 접시를 올리지만 멈춤쇠는 그대로라, 걸릴 때마다 낮은 접시로 건너뛰며 두 접시를 번갈아 올린다.
+//! 혼자면 제 태엽이 딛고 선 접시를 올리지만 멈춤쇠는 그대로라, 걸릴 때마다 낮은 접시로 건너뛰며 두 접시를 번갈아 올린다.
 //! 오르는 길에는 톱날이 접시의 반쪽을 쓸어, 탄 사람은 빈 쪽으로 비키고 올리는 사람은 때를 맞춘다. 둘일 때 빈 접시는 탈 사람에게 저절로 돌아온다.
 //! 벽감의 구슬과 모래에 막힌 목이 차례로 두 접시를 멈춰 세우고, 꼭대기의 종은 모두 올라온 다음에만 울린다.
 
 use glam::{Quat, Vec2, Vec3};
 
-use super::arbor::{self, Arbor, COCKED, Turn};
+use super::arbor::{self, Arbor, COCKED, Lone, Turn};
 use super::halls::{HOOK, SHAFT, at, blade, camps, chaser, coins, fruits, hook};
 use crate::camera::{SECTION, Shot, View};
 use crate::castle::HEDGE;
@@ -225,9 +225,10 @@ pub(super) fn step(w: &mut World) {
     let v = |x, y, z| at(SHAFT, x, y, z);
     let hands = arbor::hands(w, [v(0.0, -2.0, -6.0), v(60.0, 60.0, 6.0)]);
     let solo = w.solo();
+    let lone = solo.then(|| Lone { slack: 0.0, cock: target(w).is_some() });
     let well = &mut w.level.floor_mut().clock.well;
     let taut = well.arbor.taut;
-    let turn = well.arbor.read(hands, solo, HOIST);
+    let turn = well.arbor.read(hands, lone, HOIST);
     let cocked = well.arbor.taut == COCKED && taut < COCKED;
     well.hauls = None;
     if !here {
@@ -243,7 +244,7 @@ pub(super) fn step(w: &mut World) {
     match turn {
         Turn::By(by) => {
             let own = usize::from(by < 0.0);
-            // 혼자면 두 태엽이 다 제 것이라, 어느 것이든 딛고 선 접시를 올린다.
+            // 혼자면 딛고 선 접시를 올린다.
             let n = (0..2).find(|&n| if solo { on[n] != [false; 2] } else { rider(w, n) == 1 - own }).unwrap_or(own);
             let most = w.most(n);
             // 멈춤쇠보다 높이 있던 접시도 끌어내리지는 않는다.
@@ -314,19 +315,18 @@ fn hammer(w: &World) -> Vec3 {
     if w.players.iter().flatten().any(|p| p.pos.y > TOP - 1.0) { at(SHAFT, 21.2, TOP + 4.0, -3.2) } else { at(SHAFT, MIDDLE, PLUG_AT, 0.0) }
 }
 
+/// 지금 망치를 놓으면 칠 것. 막힌 목이나 꼭대기의 종이고, 모두 그 앞에 올라야 한다.
+pub(super) fn target(w: &World) -> Option<usize> {
+    let shut = |group| !w.level.group_on(group, w.tick);
+    let up = |y: f32| w.players.iter().flatten().filter(|p| p.active()).all(|p| p.pos.y > y);
+    if shut(PLUG) && w.can(Skill::Hook) && up(UNDER) { Some(PLUG) } else { Some(CHIME).filter(|&n| shut(n) && up(TOP - 0.5)) }
+}
+
 fn strike(w: &mut World) {
     let spot = hammer(w);
     let tick = w.tick;
     w.level.floor_mut().clock.well.struck = tick;
-    let on = |w: &World, group| w.level.group_on(group, w.tick);
-    let up = |y: f32| w.players.iter().flatten().filter(|p| p.active()).all(|p| p.pos.y > y);
-    let group = if !on(w, PLUG) && w.can(Skill::Hook) && up(UNDER) {
-        PLUG
-    } else if !on(w, CHIME) && up(TOP - 0.5) {
-        CHIME
-    } else {
-        return w.notify(Event::Cue(3), spot);
-    };
+    let Some(group) = target(w) else { return w.notify(Event::Cue(3), spot) };
     w.level.switches.iter_mut().filter(|s| s.group == group).for_each(|s| s.on_until = u32::MAX);
     w.notify(Event::Cue(if group == PLUG { 4 } else { 5 }), spot);
 }

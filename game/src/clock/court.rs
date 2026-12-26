@@ -8,7 +8,7 @@ use sim::clock::{FRONT, SPANS, YARD, bays};
 use std::f32::consts::{FRAC_PI_4, PI};
 
 use super::wind::{GOLD, flow, key, lamp, laid, strip};
-use super::{THEME, at, gear};
+use super::{THEME, at, gear, lone};
 use crate::fx;
 use crate::hud::COLORS;
 use crate::models::{Rig, hex, instance, random};
@@ -52,6 +52,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     let stands = |low: f32, high: f32| world.players.iter().flatten().any(|p| (low..high).contains(&(p.pos.y - sim::RADIUS)));
     let up = !stands(-9.0, TERRACE - 0.5);
     let calls = [!done && (up || stands(-9.0, LANDING - 0.3) && fold < 1.0), !done && (up || !stands(-9.0, LANDING - 0.3) && fold > 0.0)];
+    let calls = if world.solo() { lone(world, calls[0]) } else { calls };
     let mut rig = Rig::new(out, Vec3::X * west, Quat::IDENTITY);
     for k in 0..8 {
         rig.turned(FoldShaft, SHAFT + Vec3::X * 4.0 * k as f32, Quat::from_rotation_x(fold * 9.0), Vec3::ONE, Vec3::ONE);
@@ -88,8 +89,10 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     let spots = [v(18.4, 3.6, -6.6), v(33.6, LANDING + 3.6, -6.6)];
     for i in 0..2 {
         key(rig.out, (spots[i], face, 1.0), i, [court.arbor.keys[i], calls[i]], (fold * 9.0, time));
-        if court.by != 0.0 && (court.by > 0.0) == (i == 0) {
-            flow(rig.out, spots[i], tread(i, TREADS / 2, part(i)), i, time);
+        if court.by != 0.0 && court.arbor.keys[i] {
+            // 혼자면 누구의 태엽이든 아래 토막을 세운다.
+            let n = usize::from(court.by < 0.0);
+            flow(rig.out, spots[i], tread(n, TREADS / 2, part(n)), i, time);
         }
     }
     // 종과 망치. 모두 올라온 다음에야 망치가 당겨진다.

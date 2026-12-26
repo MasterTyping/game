@@ -7,7 +7,7 @@ use sim::clock::{ORGEL, SONG};
 use std::f32::consts::{PI, TAU};
 
 use super::wind::{GOLD, cinder, heart, key, laid, strip, waiting};
-use super::{THEME, at};
+use super::{THEME, at, lone};
 use crate::fx;
 use crate::hud::COLORS;
 use crate::models::{Rig, hex};
@@ -131,7 +131,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     // 열쇠 한 쌍이 토막마다 통에 박혀 함께 돈다. 이에 선 사람의 바로 눈앞이다.
     let climbs = on.iter().any(|(_, n)| !rests(*n) && *n < TEETH - 1);
     let waits = on.iter().any(|(_, n)| *n < TEETH - 1 && blocked(world, *n));
-    let calls = [here && !up && waits && !climbs, here && !up && climbs];
+    let calls = if world.solo() { lone(world, here && !up && climbs) } else { [here && !up && waits && !climbs, here && !up && climbs] };
     let high = world.players.iter().flatten().map(|p| p.pos.y).fold(0.0, f32::max);
     for n in [0, 3, 5, 8, 10, 13] {
         for i in 0..2 {
@@ -142,30 +142,31 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     }
     // 재촉하면 통을 두른 빛이 앞으로 달리고, 붙들면 그 자리에 멈춰 선다.
     if here && !up && tune.arbor.keys != [false; 2] {
-        let i = usize::from(tune.arbor.keys[1]);
+        let i = usize::from(if world.solo() { world.players[0].is_none() } else { tune.arbor.keys[1] });
         for k in 0..16 {
             let degrees = k as f32 * 22.5 - value * 360.0;
             cinder(rig.out, around(degrees, DRUM.0 + 0.35, high + 2.6), 1.2, hex(COLORS[i]), 1.0);
         }
     }
 
-    // 열두 종. 두드릴 사람의 빛깔을 속에 켜고, 맞힌 것은 금빛으로, 놓친 것은 꺼진 채 남는다.
+    // 열두 종. 두드릴 사람의 빛깔을 속에 켜고, 맞힌 것은 금빛으로, 놓친 것과 혼자일 때의 쉬는 박은 꺼진 채 남는다.
     let beat = tune.beat as f32 + if up && !open { t } else { 0.0 };
     let (now, left) = due(tune.beat);
     for n in 0..12 {
         let spot = bell(n as f32);
         let own = hex(COLORS[NOTES[n]]);
         let hit = tune.hits[n];
+        let dark = hit == Some(false) || world.players[NOTES[n]].is_none();
         let since = beat - (READY + n as u32 * BEAT) as f32;
         let sway = if hit == Some(true) && since < 60.0 { (-since.max(0.0) / 18.0).exp() * (since * 0.5).sin() * 0.5 } else { 0.0 };
-        let next = up && !open && n == now && hit.is_none();
+        let next = up && !open && n == now && hit.is_none() && !dark;
         let size = 0.85 * if next { 1.25 } else { 1.0 };
-        rig.turned(ChimeNote, spot - mid, Quat::from_rotation_z(sway), Vec3::splat(size), if hit == Some(false) { Vec3::splat(0.35) } else { Vec3::ONE });
+        rig.turned(ChimeNote, spot - mid, Quat::from_rotation_z(sway), Vec3::splat(size), if dark { Vec3::splat(0.35) } else { Vec3::ONE });
         let (color, glow) = match hit {
             _ if open => (hex(GOLD), 0.7),
             Some(true) => (hex(GOLD), 0.9),
-            Some(false) => (own * 0.1, 0.0),
-            None => (own, if next { 1.0 } else if up { 0.5 } else { 0.3 }),
+            _ if dark => (own * 0.1, 0.0),
+            _ => (own, if next { 1.0 } else if up { 0.5 } else { 0.3 }),
         };
         let mouth = spot - Vec3::Y * 1.25 * size;
         heart(rig.out, mouth, 0.8 * size, color, if next || hit == Some(true) { 1.0 } else { 0.4 + glow }, time);
@@ -194,7 +195,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
             fx::sparks(rig.out, spot, along.fract() * BEAT as f32, (7, 3.0), along as u32);
         }
         // 발밑의 두 원이 지금 누구 차례인지 다시 알린다.
-        for p in world.players.iter().enumerate().filter_map(|(i, p)| Some((i, p.as_ref()?))).filter(|(i, p)| atop(p.pos) && (NOTES[now] == *i || world.solo()) && left.abs() < BEAT as i32 / 2) {
+        for p in world.players.iter().enumerate().filter_map(|(i, p)| Some((i, p.as_ref()?))).filter(|(i, p)| atop(p.pos) && NOTES[now] == *i && left.abs() < BEAT as i32 / 2) {
             let own = hex(COLORS[NOTES[now]]);
             fx::sprite(rig.out, p.1.prev_pos.lerp(p.1.pos, t) + Vec3::new(0.0, 1.9, 0.0), 1.5, (own, 1.0), (0, 0.0, 0.0));
         }

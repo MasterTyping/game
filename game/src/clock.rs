@@ -44,7 +44,12 @@ pub const THEME: Theme = Theme {
     green: false,
 };
 
-/// `i`가 지금 선 자리에서 감을 태엽. 제 것과, 혼자라 대신 감는 짝의 것이다.
+/// 혼자일 때 뛰는 열쇠. 태엽이 하나라, 지금 쥐어야 할 때만 제 것이 뛴다.
+fn lone(world: &World, on: bool) -> [bool; 2] {
+    std::array::from_fn(|i| on && world.players[i].is_some())
+}
+
+/// `i`가 지금 선 자리에서 감을 태엽. 짝의 것은 누구도 대신 감지 않아 뒤는 늘 꺼져 있다.
 pub fn springs(world: &World, i: usize) -> [bool; 2] {
     use sim::clock as rules;
     let (Some(floor), Some(p)) = (world.level.floor.as_ref().filter(|f| f.place == Place::Clock), &world.players[i]) else { return [false; 2] };
@@ -54,16 +59,16 @@ pub fn springs(world: &World, i: usize) -> [bool; 2] {
     let shut = |group| !world.level.group_on(group, world.tick);
     let along = |from: f32, to: f32| (from..to).contains(&x) && y.abs() < 3.0;
     let past = |edge: f32| world.players.iter().flatten().all(|p| p.pos.x - SPANS[room][0] > edge);
-    // 두 태엽을 함께 감는 자리에서는 둘 다 뜬다.
+    // 혼자면 어느 쪽의 태엽이든 제 버튼으로 감는다. 놓아야 할 자리에서는 뜨지 않는다.
     let (keys, alone) = match room {
         YARD => {
             let bell = near(rules::court::BELL.x, rules::court::TERRACE) && shut(rules::FRONT);
-            ([near(18.4, 0.0) || bell, near(33.6, rules::court::LANDING) || bell], world.solo())
+            ([near(18.4, 0.0) || bell, near(33.6, rules::court::LANDING) && !world.solo() || bell], world.solo())
         }
         // 짝이 뒤의 톱니나 뭍에 남았으면, 트인 곳을 짝에게서 멀리 돌리라고 하지 않는다.
         HALL => {
             use rules::nave::{PINCH, SHORES};
-            ([near(4.0, 0.0) || near(61.5, 0.0) || along(PINCH[1], SHORES[1]) && past(PINCH[1]), along(SHORES[0], PINCH[1] + 2.5) && past(SHORES[0])], works.nave.alone)
+            ([near(4.0, 0.0) || near(61.5, 0.0) || along(PINCH[1], SHORES[1]) && past(PINCH[1]), along(SHORES[0], PINCH[1] + 2.5) && past(SHORES[0]) && !works.nave.alone], works.nave.alone)
         }
         SHAFT => {
             use rules::well::{CHIME, MIDDLE, TOP, UNDER, stop};
@@ -74,8 +79,9 @@ pub fn springs(world: &World, i: usize) -> [bool; 2] {
             ([bell || (x - MIDDLE).abs() < 7.5 && left; 2], world.solo())
         }
         DIAL => {
+            // 혼자면 쥐는 것이 바늘을 세우므로 바닥에서는 뜨지 않는다.
             let bell = rules::dial::aligned(rules::dial::hour(world)).is_some_and(|n| !rules::dial::rung(world)[n] && rules::dial::manned(world, n));
-            ([near(4.8, 0.0) || bell, near(43.2, 0.0) || bell], world.solo())
+            ([near(4.8, 0.0) && !world.solo() || bell, near(43.2, 0.0) && !world.solo() || bell], world.solo())
         }
         PENDULUM => {
             let gong = rules::sway::landed(world) && shut(rules::sway::TOCK) && x < rules::sway::GATE;
@@ -89,7 +95,7 @@ pub fn springs(world: &World, i: usize) -> [bool; 2] {
         }
         _ => return [false; 2],
     };
-    [keys[i], alone && keys[1 - i]]
+    [keys[i] || alone && keys[1 - i], false]
 }
 
 /// 벽시계: 방, 서쪽 끝에서 잰 자리, 지름, 초침이 도는 빠르기, 남쪽에서 돌아선 각도. 시계판의 방은 `dial`이 그린다.
