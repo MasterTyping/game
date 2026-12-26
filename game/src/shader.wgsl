@@ -1683,6 +1683,40 @@ fn ribbon(p: vec3f, element: u32, strands: f32, part: f32, strength: f32) -> vec
     return solid + vec4f(vec3f(0.020, 0.018, 0.020) + dire(element, 0.30) * 0.35, 0.55) * halo * (1.0 - inside) * min(strength, 1.0) * ends;
 }
 
+// 휘두른 대롱이 가르고 간 자취의 한 토막. x가 나아간 쪽, y가 고리의 끝이고 `part`는 지나간 지 얼마나 됐는지다.
+fn slash(in: Varying, element: u32, part: f32, strength: f32) -> vec4f {
+    if (abs(in.side.z) < 0.5) {
+        return vec4f(0.0);
+    }
+    let v = in.local.y + 0.5;
+    // 색의 x는 손 쪽이 좁은 정도이고 y는 상자를 넓힌 배수다. 이웃한 토막과 만나는 선에서 자른다.
+    let x = in.local.x * in.color.y / max(1.0 - (1.0 - v) * in.color.x, 0.001);
+    if (abs(x) > 0.5) {
+        return vec4f(0.0);
+    }
+    // 원소가 없으면 흐린 쇳빛이다.
+    tint = srgb(185.0, 198.0, 214.0);
+    let age = clamp(part - (x - 0.5) / f32(in.form >> 8u & 255u), 0.0, 1.0);
+    // 결은 휘두른 쪽으로 길게 누워 있다.
+    let grain = noise(vec3f(v * 9.0, age * 3.5, 3.0)) * 0.6 + noise(vec3f(v * 26.0, age * 8.0, 9.0)) * 0.4;
+    // 뒤로 갈수록 손 쪽부터 걷혀, 끝은 가는 한 줄만 남는다.
+    let body = smoothstep(0.05 + age * 0.70, 1.0, v) * smoothstep(1.0, 0.94, v);
+    let lip = smoothstep(0.70, 0.90, v) * smoothstep(1.0, 0.92, v);
+    let fade = pow(1.0 - age, 1.6);
+    let torn = smoothstep(0.24 + age * 0.35, 0.60 + age * 0.25, grain);
+    var heat = 0.42 + lip * 0.30 - age * 0.35 + (grain - 0.5) * 0.5;
+    var shown = body * (0.25 + 0.75 * torn) * 0.62 + lip * 0.30;
+    var cover = 0.35;
+    switch (element) {
+        case FIRE: { let lick = noise(vec3f(v * 7.0, age * 9.0 - scene.eye.w * 6.0, 1.0)); shown = body * smoothstep(0.30 + age * 0.3, 0.62, lick * 0.6 + grain * 0.4) * 1.1 + lip * 0.35; heat += 0.12 + (lick - 0.5) * 0.7; cover = 0.55; }
+        case WATER: { let fold = 0.5 + 0.5 * sin(v * 22.0 + grain * 7.0 + age * 5.0); shown = body * (0.35 + 0.45 * fold) + lip * 0.6; heat = 0.34 + 0.30 * fold * fold + lip * 0.35 - age * 0.2; cover = 0.6; }
+        case WIND: { let strand = abs(fract(v * 4.0 + (grain - 0.5) * 0.8) - 0.5); shown = body * smoothstep(0.34, 0.12, strand) * 0.75 + lip * 0.35; cover = 0.25; }
+        case EARTH: { let grit = noise(vec3f(v * 34.0, age * 30.0, 5.0)); shown = body * smoothstep(0.30, 0.56, grit * 0.6 + grain * 0.4) * 1.3 + lip * 0.5; heat = 0.34 + lip * 0.22 + smoothstep(0.62, 0.85, grit) * 0.35 - age * 0.15; cover = 0.9; }
+        default: {}
+    }
+    return beam(dire(element, heat), shown * fade * strength, cover);
+}
+
 // ---- 부피가 있는 힘. 상자 안을 눈에서부터 걸어 들어가며, 빛을 흩고 제 그늘을 지는 알갱이로 그린다.
 
 // 0(빨강)에서 1(보라)까지 유리에 갈라진 빛. 이웃한 빛깔이 겹쳐 번지고 양 끝은 스러진다.
@@ -2666,6 +2700,9 @@ fn shine(in: Varying) -> vec4f {
             return beam(ramp(WIND, 0.34 + wisp * 0.30 + pulse * 0.25), light * strength * clear * shown, 0.22);
         }
         case TRAIL: {
+            if (kind == 1u) {
+                return slash(in, element, part, strength);
+            }
             if (in.side.y < -0.9) {
                 return vec4f(0.0);
             }

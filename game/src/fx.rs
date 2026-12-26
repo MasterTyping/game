@@ -7,6 +7,7 @@ use sim::rpg::{Element, Event};
 use sim::{DT, World};
 use std::f32::consts::{PI, TAU};
 
+use crate::anim;
 use crate::forms::{self, pack, tinted};
 use crate::golem;
 use crate::models::{hex, instance, random};
@@ -208,6 +209,79 @@ pub fn hall(out: &mut Vec<Instance>, at: Vec3, turn: Quat, color: Vec3) {
 pub fn trail(out: &mut Vec<Instance>, at: Vec3, way: Vec3, (wide, long): (f32, f32), glow: (Vec3, f32), seed: u32) {
     let turn = Quat::from_rotation_arc(Vec3::Y, -way.normalize_or(Vec3::NEG_Z));
     light(out, Cone, at + turn * Vec3::Y * long / 2.0, turn, Vec3::new(wide, long, wide), glow, (TRAIL, tinted(0, seed, 0.0)));
+}
+
+/// 휘두른 대롱이 가르고 간 자취. `path`는 `Animator::marks`의 것이고, 뒤에서 `skip`만큼은 아직 지나지 않았고 `life`틱 동안 남는다.
+pub fn slash(out: &mut Vec<Instance>, path: &[(Vec3, Vec3, f32)], (skip, life): (f32, f32), element: Option<Element>) {
+    let form = if element.is_some() { pack(element, 1, 0, 0.0) } else { tinted(1, 0, 0.0) };
+    let long = anim::PATH as f32 * life;
+    // 틱마다 꺾인 데를 둥글게 편다. 양 끝은 대롱에 붙어 있다.
+    let smooth = |n: usize| {
+        let r = n.min(path.len() - 1 - n).min(anim::PATH / 2);
+        let sum = path[n - r..=n + r].iter().fold((Vec3::ZERO, Vec3::ZERO), |sum, m| (sum.0 + m.0, sum.1 + m.1));
+        (sum.0 / (2 * r + 1) as f32, sum.1 / (2 * r + 1) as f32)
+    };
+    for (n, w) in path.windows(2).enumerate() {
+        let hot = w[1].2;
+        if hot < 0.02 {
+            continue;
+        }
+        let ((hand, tip), (near, end)) = (smooth(n), smooth(n + 1));
+        let age = ((path.len() - 2 - n) as f32 - skip) / long;
+        let along = end - tip;
+        let across = (tip - hand + end - near) / 2.0;
+        // 빠르게 지나간 데만 남는다.
+        let strength = hot * ((along.length() * anim::PATH as f32 - 0.05) / 0.25).clamp(0.0, 1.0);
+        if !(0.0..1.0).contains(&age) || strength < 0.02 {
+            continue;
+        }
+        let thin = along.cross(across).normalize_or(Vec3::Y) * 0.002;
+        let middle = (tip + end - across) / 2.0;
+        // 손 쪽이 고리 쪽보다 좁은 만큼을 셰이더가 잘라, 이웃한 토막과 겹치지도 벌어지지도 않게 한다.
+        let narrow = ((end - near - tip + hand).dot(along) / along.length_squared()).clamp(-3.0, 3.0);
+        let wide = 1.04 + (-narrow).max(0.0);
+        let model = Mat4::from_cols((along * wide).extend(0.0), across.extend(0.0), thin.extend(0.0), middle.extend(1.0));
+        let form = form | ((age * 65535.0) as u32) << 16 | (long as u32).min(255) << 8;
+        out.push(Instance { model, color: Vec4::new(narrow, wide, 0.0, strength), material: TRAIL, shape: Box as u32, bones: 0, form });
+        let (tip, earth) = (w[0].1, element == Some(Element::Earth));
+        // 고리에서 떨어져 나온 부스러기.
+        let pick = |k: u32| random((tip.x * 911.0 + tip.z * 577.0 + tip.y * 313.0) as i32 as u32 ^ k * 7919);
+        if element.is_none() || element == Some(Element::Wind) || pick(0) > if earth { 0.5 } else { 0.24 } {
+            continue;
+        }
+        let (shape, material, color, fall) = match element {
+            Some(Element::Fire) => (Box, GLOW, Vec3::new(3.6, 1.0, 0.12), 0.5),
+            Some(Element::Water) => (Ball, GLOW, hex(0x8fc8e8), -1.6),
+            _ => (Rock, PLAIN, hex(0x8f7657) * (0.7 + 0.6 * pick(7)), -1.6),
+        };
+        let s = age * life * DT;
+        let drift = along.normalize_or_zero() * 2.0 * pick(1) + Vec3::new(pick(2) - 0.5, pick(3) - 0.3, pick(4) - 0.5) * 2.0;
+        let at = tip + drift * s + Vec3::Y * fall * s * s * 6.0;
+        let size = (0.010 + 0.022 * pick(5)) * if earth { 2.2 } else { 1.0 } * (1.0 - age) * strength;
+        out.push(instance(shape, at, Quat::from_rotation_z(pick(6) * 6.0 + age * 4.0), Vec3::splat(size), color.extend(1.0), material));
+    }
+}
+
+/// 내리찍거나 떨어져 내린 자리에서 낮게 퍼지는 먼지와 튀는 불티.
+pub fn slam(out: &mut Vec<Instance>, at: Vec3, size: f32, age: f32) {
+    let seed = (at.x * 37.0 + at.z * 91.0) as i32 as u32;
+    let p = age / 24.0;
+    for k in 0..if p < 1.0 { 10 } else { 0 } {
+        let way = Quat::from_rotation_y((k as f32 + random(seed.wrapping_add(k)) * 0.6) * TAU / 10.0) * Vec3::X;
+        let far = size * (0.3 + 0.9 * (1.0 - (1.0 - p).powi(3)));
+        puff(out, at + way * far + Vec3::Y * (0.12 + 0.2 * p), size * 0.8, hex(0x9a958e), (seed.wrapping_add(k), p));
+    }
+    let first = out.len();
+    sparks(out, at + Vec3::Y * 0.05, age, ((16.0 * size) as u32, 4.0), seed);
+    // 발밑에서는 가까이 보이므로 꼬리를 가늘게 뽑고, 하얗게 튀어 검붉게 식힌다.
+    for (k, spark) in out[first..].iter_mut().enumerate() {
+        let pick = random(seed.wrapping_add(k as u32 * 5));
+        let cool = (age / (8.0 + 16.0 * pick)).min(1.0);
+        spark.shape = Cone as u32;
+        spark.model *= Mat4::from_quat(Quat::from_rotation_x(PI)) * Mat4::from_scale(Vec3::new(0.45, 0.6 + 1.6 * pick, 0.45));
+        spark.color = Vec3::new(4.0, 1.9, 0.5).lerp(Vec3::new(0.9, 0.09, 0.01), cool.sqrt()).extend(1.0);
+    }
+    rubble(out, at, age, (6, 0.10 * size), GRIT, seed);
 }
 
 /// 방울 속에서 타고 꼬리를 끄는 원소.

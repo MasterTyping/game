@@ -14,7 +14,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::{Device, clock, crystal, devices, dressing, forms, fx, garden, golem, hall, heart, hub, rooms, shops, spells, theatre, throne, works};
 use crate::fx::{Bulk, Style};
-use crate::anim::{Animator, Cast, FILM, FILM_RISE, RING};
+use crate::anim::{self, Animator, Cast, FILM, FILM_RISE, RING};
 use crate::critters::Critters;
 use crate::forms::{Body, Form};
 use crate::lang::{fill, tr};
@@ -1797,7 +1797,8 @@ fn player(
     shadow(out, world, pos, 1.1);
     let look = animator.look(cast, t);
     // 공을 밀 때는 스틱이 아니라 공을 본다.
-    let mut rot = facing(p.sliding.map_or(p.facing * (1.0 - look.push.length()) + look.push, |n| -n));
+    let face = facing(p.sliding.map_or(p.facing * (1.0 - look.push.length()) + look.push, |n| -n));
+    let mut rot = Quat::IDENTITY;
     if p.dash > 0 || p.launched > 0 {
         // 대시와 튀어 나가기가 끄는 빛.
         let color = hex(if p.dash > 0 { 0xffe14d } else { 0x6ff2ff });
@@ -1805,7 +1806,7 @@ fn player(
         // 카메라가 뒤에 있으므로 캐릭터를 가리지 않게 양옆에 그린다.
         for (n, side) in [-0.8, 0.8].into_iter().enumerate() {
             for (wide, long) in [(0.7, 4.4), (0.35, 3.2)] {
-                fx::trail(out, pos + rot * Vec3::X * side, -back, (wide, long), (color, 1.0), n as u32 * 90);
+                fx::trail(out, pos + face * Vec3::X * side, -back, (wide, long), (color, 1.0), n as u32 * 90);
             }
         }
         for i in 0..8 {
@@ -1818,8 +1819,7 @@ fn player(
     if cat {
         // 네 발로 달리므로 구르거나 기울지 않는다.
     } else if p.sliding.is_some() {
-        // 벽에 붙어 뒤로 조금 젖힌다.
-        rot *= Quat::from_rotation_x(0.2);
+        // 손과 발이 벽에 닿아 있다.
     } else if p.kicking() {
         rot *= Quat::from_rotation_x(-0.7);
     } else if p.ride.is_some() {
@@ -1828,7 +1828,9 @@ fn player(
     } else if p.rolling {
         rot *= Quat::from_rotation_x(-time * p.speed() / RADIUS);
     } else if p.flip > 0 {
-        rot *= Quat::from_rotation_x(-TAU * (1.0 - p.flip as f32 / FLIP_TICKS as f32));
+        // 웅크린 가운데가 가장 빠르고, 몸을 펴면서 느려진다.
+        let part = 1.0 - (p.flip as f32 - t).max(0.0) / FLIP_TICKS as f32;
+        rot *= Quat::from_rotation_x(-TAU * (1.0 - (1.0 - part).powf(1.9)));
     } else if p.gliding {
         // 배를 아래로 하고 바람에 흔들린다.
         rot *= Quat::from_rotation_z((time * 2.6).sin() * 0.10) * Quat::from_rotation_x(-1.05 + (time * 3.7).sin() * 0.05);
@@ -1837,7 +1839,6 @@ fn player(
     } else if p.dash > 0 {
         rot *= Quat::from_rotation_x(-0.45);
     }
-    // 발밑이 아니라 몸 가운데를 축으로 돌고, 발밑을 기준으로 늘어난다.
     let part = form.part(t);
     if let Some(part) = part {
         // 빛에 싸인 동안 살짝 떠오르고, 서 있으면 한 바퀴 돈다.
@@ -1848,14 +1849,7 @@ fn player(
             rot *= Quat::from_rotation_y(TAU * turn * turn * (3.0 - 2.0 * turn));
         }
     }
-    let middle = Vec3::Y * 0.30;
-    let feet = Vec3::NEG_Y * RADIUS;
-    let wide = look.size / (1.0 + look.stretch).sqrt();
-    let model = Mat4::from_translation(pos + middle)
-        * Mat4::from_quat(rot)
-        * Mat4::from_translation(feet - middle)
-        * Mat4::from_scale(Vec3::new(wide, look.size * (1.0 + look.stretch), wide))
-        * Mat4::from_translation(-feet);
+    let model = look.stand(pos, face, rot);
     let first = bones.len() as u32 + 1;
     bones.extend(&look.bones);
     let shape = [[One, Cat], [Two, Bird]][i][usize::from(look.beast)];
@@ -1868,7 +1862,7 @@ fn player(
     let held = (!busy).then(|| model * skeleton.wand(&look.bones));
     // 몸이 도는 동안에는 방울이 고리를 따라 돌지 않게 몸 가운데서 나온다.
     let spinning = p.rolling || p.flip > 0;
-    let ring = held.filter(|_| !spinning).map_or(pos, |held| held.transform_point3(RING));
+    let ring = held.filter(|_| !spinning).map_or(pos, |held| animator.mouth().map_or(held.transform_point3(RING), |at| pos + face * at));
     // 맞은 뒤 무적인 동안 깜박인다.
     let paused = world.paused();
     if p.active() && !paused && p.invulnerable / 4 % 2 == 1 {
@@ -1880,10 +1874,15 @@ fn player(
         wand(out, Vec3::ZERO, Quat::IDENTITY, world.heroes[i].weapon);
         out[first..].iter_mut().for_each(|part| part.model = held * part.model);
     }
+    let (path, life, slam) = animator.marks();
+    fx::slash(out, path, ((1.0 - t) * anim::PATH as f32, life), forms::worn(world, i));
+    if let Some((at, size, age)) = slam {
+        fx::slam(out, at, size, age + t);
+    }
     // 구른 발밑에서 퍼지는 먼지
     let dust = ((STOMP_TICKS - p.stomp) as f32 + t - STOMP_HIT as f32) / (STOMP_TICKS - STOMP_HIT) as f32;
     if p.stomp > 0 && p.ground.is_some() && (0.0..1.0).contains(&dust) {
-        let foot = pos + rot * Vec3::new(0.12, 0.08 - RADIUS, -0.12);
+        let foot = pos + face * Vec3::new(0.12, 0.08 - RADIUS, -0.12);
         for k in 0..8 {
             let way = Quat::from_rotation_y(k as f32 * TAU / 8.0) * Vec3::X;
             let at = foot + way * (0.2 + 0.6 * dust.sqrt()) + Vec3::Y * 0.15 * dust;
