@@ -1,11 +1,12 @@
 //! 추의 방: 계단 탑과 추가 쓰는 골을 지나, 큰 시계추를 번갈아 밀어 타고 건너 징을 치고, 굽은 회랑으로 나간다.
 //!
 //! 1P의 태엽은 추가 동쪽으로 가는 동안, 2P의 태엽은 서쪽으로 가는 동안 밀어 준다. 거꾸로 밀면 잦아든다. 크게 흔들리면 발판이 양쪽 뭍에 닿는다.
+//! 혼자면 제 쪽으로 가는 동안에만 밀고, 그만큼 세게 민다.
 //! 모두 건넌 다음 둘을 함께 조이면 추가 서쪽 끝까지 당겨지고, 놓으면 날아와 징을 친다. 끝의 문은 징만이 연다.
 
 use glam::{Vec2, Vec3};
 
-use super::arbor::{self, Arbor, COCKED, Turn};
+use super::arbor::{self, Arbor, COCKED, Lone, Turn};
 use super::halls::{PENDULUM, SPANS, at, blade, camps, chaser, coins, deck, east, entry, fruits, hook, ramp, spiky, wall, zone};
 use crate::camera::{CLIMB, FOLLOW, Shot, View, Way};
 use crate::castle::{Arm, HEDGE};
@@ -27,6 +28,8 @@ const PERIOD: u32 = 480;
 /// 멎다시피 흔들릴 때의 폭과, 제 방향에 맞추어 이만큼 밀면 끝까지 커지는 틱과, 아무도 밀지 않을 때 다 잦아드는 틱.
 const REST: f32 = 0.3;
 pub const PUMP: u32 = 540;
+/// 혼자면 오가는 절반만 밀 수 있어 더 빨리 커진다.
+const HEAVE: u32 = 300;
 const FADE: u32 = 1200;
 /// 징에 닿을 만큼 커진 폭.
 pub const WIDE: f32 = 0.7;
@@ -55,7 +58,7 @@ pub struct Sway {
     pub power: f32,
     /// 이번 틱에 민 사람과, 제 방향에 맞았는지.
     pub push: Option<(usize, bool)>,
-    /// 큰 방에 한 사람뿐이라 짝의 태엽을 걸 수 있다.
+    /// 큰 방에 한 사람뿐이라 태엽 하나로 밀고 당긴다.
     pub alone: bool,
     /// 놓인 추가 징으로 날아오는 틱.
     pub slam: Option<u32>,
@@ -230,19 +233,20 @@ pub fn ridden(w: &World) -> bool {
 
 pub(super) fn step(w: &mut World) {
     let v = |x, y, z| at(PENDULUM, x, y, z);
-    let hands = arbor::hands(w, [v(GREAT[0], -8.0, VAST[0] - 1.0), v(GREAT[1] + 1.0, 60.0, VAST[1] + 1.0)]);
+    let area = [v(GREAT[0], -8.0, VAST[0] - 1.0), v(GREAT[1] + 1.0, 60.0, VAST[1] + 1.0)];
+    let (hands, alone) = (arbor::hands(w, area), arbor::alone(w, area));
     let here = w.players.iter().flatten().any(|p| w.level.floor.as_ref().is_some_and(|f| f.room(p.pos) == PENDULUM));
     if !here {
         return;
     }
     let (all, rides, done, tick) = (landed(w), ridden(w), w.level.group_on(TOCK, w.tick), w.tick);
-    let alone = hands.iter().flatten().count() < 2;
     let frost = w.level.floor.as_ref().map(|f| f.movers[f.clock.sway.car].frost).expect("이 방에 있다");
     let sway = &mut w.level.floor_mut().clock.sway;
     let taut = sway.arbor.taut;
-    let turn = sway.arbor.read(hands, alone, PUMP);
+    let ready = all && !done && sway.power >= WIDE;
+    let turn = sway.arbor.read(hands, alone.then_some(Lone { slack: 0.0, cock: ready && sway.slam.is_none() }), PUMP);
     let was = sway.beat;
-    let drawn = sway.arbor.taut > 0 && all && !done && sway.power >= WIDE;
+    let drawn = sway.arbor.taut > 0 && ready;
     (sway.alone, sway.push) = (alone, None);
     let mut cues = vec![];
     if sway.arbor.taut == COCKED && taut < COCKED {
@@ -250,16 +254,17 @@ pub(super) fn step(w: &mut World) {
     }
     match turn {
         Turn::By(by) if !done => {
-            let i = usize::from(by < 0.0);
+            let i = if alone { usize::from(hands[0].is_none()) } else { usize::from(by < 0.0) };
+            let pump = 1.0 / if alone { HEAVE } else { PUMP } as f32;
             let right = eastward(was) == (i == 0);
             sway.push = Some((i, right));
             // 타고 있는 사람 밑에서 줄지는 않는다.
-            sway.power += if right { 1.0 / PUMP as f32 } else if rides { 0.0 } else { -1.0 / PUMP as f32 };
+            sway.power += if right { pump } else if rides { 0.0 } else { -pump };
             if tick.is_multiple_of(if right { 12 } else { 30 }) {
                 cues.push(if right { 0 } else { 6 });
             }
         }
-        Turn::Strike if all && !done && sway.power >= WIDE => (sway.slam, sway.struck) = (Some(0), tick),
+        Turn::Strike if ready => (sway.slam, sway.struck) = (Some(0), tick),
         Turn::Strike => cues.push(3),
         _ if !rides && !frost.holds(tick) && sway.arbor.taut == 0 && sway.slam.is_none() => sway.power -= 1.0 / FADE as f32,
         _ => {}
@@ -277,9 +282,8 @@ pub(super) fn step(w: &mut World) {
     if drawn {
         sway.power = 1.0;
     }
-    // 끝에 이를 때마다 걸어 둔 짝의 태엽이 튕겨 풀린다. 그래서 혼자서도 박자를 맞춘다.
+    // 끝에 이를 때마다 똑딱인다. 다음에 밀 박자다.
     if eastward(was) != eastward(sway.beat) && sway.slam.is_none() && !drawn {
-        sway.arbor.latch = None;
         cues.push(2);
     }
     let rung = sway.slam.is_some_and(|n| n + 1 >= SLAM);

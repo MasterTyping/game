@@ -1,13 +1,14 @@
 //! 시계판: 등 뒤에서 빛나는 큰 시계의 두 바늘에 매달려 도는 방.
 //!
 //! 값 하나가 두 바늘을 함께 돌린다. 1P의 태엽은 앞으로, 2P의 태엽은 두 배로 빨리 뒤로 돌리고, 둘을 함께 조였다 놓으면 바늘이 가리킨 종을 친다.
+//! 혼자면 바늘이 저절로 오가고 태엽은 그것을 붙든다. 종 앞에서 붙들었다 놓으면 친다.
 //! 아홉 시와 세 시의 종은 어느 쪽부터 쳐도 되고, 둘이 다 울린 다음 자정을 치면 열두 시의 문이 열린다. 문은 종만이 연다.
 
 use std::f32::consts::{PI, TAU};
 
 use glam::Vec3;
 
-use super::arbor::{self, Arbor, COCKED, Turn};
+use super::arbor::{self, Arbor, COCKED, Lone, Turn};
 use super::halls::{DIAL, FACE, SPANS, at, blade, camps, chaser, coins, fruits};
 use crate::camera::View;
 use crate::castle::HEDGE;
@@ -57,6 +58,8 @@ pub struct Dial {
     pub by: f32,
     /// 마지막으로 친 틱과, 울린 종. 헛쳤으면 종은 없다.
     pub struck: (u32, Option<usize>),
+    /// 혼자일 때 바늘이 되돌아가는 중인지. 끝에 닿을 때마다 바뀐다.
+    pub back: bool,
 }
 
 /// 값이 `value`일 때 `n`번 바늘의 발판 윗면 가운데. 여섯 시에서 시곗바늘 쪽으로 잰다.
@@ -180,9 +183,12 @@ pub(super) fn step(w: &mut World) {
     let v = |x, y, z| at(DIAL, x, y, z);
     let hands = arbor::hands(w, [v(-1.0, -4.0, -6.0), v(49.0, 60.0, 6.0)]);
     let (here, solo) = (w.room() == Some(DIAL), w.solo());
+    // 문이 열린 다음에는 탄 사람이 내릴 수 있게 자정에서 기다린다. 바닥에 있으면 태우러 온다.
+    let waits = rung(w)[2] && aligned(hour(w)) == Some(2) && manned(w, 2);
     let dial = &mut w.level.floor_mut().clock.dial;
     let taut = dial.arbor.taut;
-    let turn = dial.arbor.read(hands, solo, LAP);
+    let slack = if waits { 0.0 } else if dial.back { -1.0 } else { 1.0 };
+    let turn = dial.arbor.read(hands, solo.then_some(Lone { slack, cock: true }), LAP);
     let (sets, net, cocked) = (dial.hands, dial.net, dial.arbor.taut == COCKED && taut < COCKED);
     dial.by = 0.0;
     if !here {
@@ -198,7 +204,9 @@ pub(super) fn step(w: &mut World) {
                 w.turn(sets[0], was);
             }
             let now = hour(w);
-            w.level.floor_mut().clock.dial.by = now - was;
+            let dial = &mut w.level.floor_mut().clock.dial;
+            dial.by = now - was;
+            dial.back = now == 1.0 || dial.back && now > 0.0;
             if now == was {
                 if w.tick.is_multiple_of(30) {
                     w.notify(Event::Cue(6), hub);
@@ -331,7 +339,6 @@ let trip = solve(&mut w, out, None, &format!("{n} {value} {bells}"));
         put(&mut w, 0, tip(0, HOURS[2]));
         w.level.enemies.clear();
         let strike = |w: &mut World| {
-            w.step([Input { other: true, ..SPELL }, Input::IDLE]);
             (0..60).for_each(|_| w.step([SPELL, Input::IDLE]));
             (0..4).for_each(|_| w.step([Input::IDLE; 2]));
             rung(w)
@@ -362,7 +369,8 @@ let trip = solve(&mut w, out, None, &format!("{n} {value} {bells}"));
                 for n in (0..3).filter(|&n| now[n] && !was[n]) {
                     assert!((hour(&w) - HOURS[n]).abs() < NEAR + 0.01 && aboard(&w, i).is_some() | (n == 2), "{i} {seed} {t} {n}");
                 }
-                let p = w.players[i].as_ref().unwrap().pos;
+                // 방울은 벽을 지나 돌아온다.
+                let Some(p) = w.players[i].as_ref().filter(|p| p.active()).map(|p| p.pos) else { continue };
                 assert!(w.room() == Some(DIAL) && p.z.abs() < DEEP + 0.1 || p.y > NOON - 0.6 && p.z > -5.0 && p.z < DEEP, "{i} {seed} {t} {p}");
             }
         }

@@ -8,7 +8,7 @@ use sim::level::Level;
 use std::f32::consts::{FRAC_PI_2, PI};
 
 use super::wind::{GOLD, cinder, flow, key, lamp, strip};
-use super::{THEME, at};
+use super::{THEME, at, lone};
 use crate::fx;
 use crate::hud::COLORS;
 use crate::models::{Rig, hex, random};
@@ -150,7 +150,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
 
     // 뒷벽의 열쇠. 동쪽의 것이 동쪽 종을, 서쪽의 것이 서쪽 종을 들어 올린다. 층마다 되풀이해 늘 화면에 든다.
     let far = (swing - goal).abs() > 0.02;
-    let calls = [climbs.is_some() && east && far, climbs.is_some() && !east && far];
+    let calls = if peal.alone { lone(world, climbs.is_some() && east && far) } else { [climbs.is_some() && east && far, climbs.is_some() && !east && far] };
     let low = climbs.map_or(TOP, |c| c.0);
     for k in 0..BELLS {
         let y = FOOT + 5.0 + LIFT * k as f32;
@@ -159,7 +159,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
             key(rig.out, (spot, Quat::IDENTITY, 1.35), i, [peal.arbor.keys[i], calls[i]], (swing * 24.0, time));
             // 열쇠에서 제가 드는 종의 축으로 빛이 흐른다.
             if here && peal.arbor.keys[i] && (y - low - 3.0).abs() < 5.0 {
-                flow(rig.out, spot + Vec3::Z * 1.4, pivot(k / 2 * 2 + i).with_z(LEVER + 0.6), i, time);
+                flow(rig.out, spot + Vec3::Z * 1.4, pivot(k / 2 * 2 + if peal.alone { 0 } else { i }).with_z(LEVER + 0.6), i, time);
             }
         }
     }
@@ -168,7 +168,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     for i in 0..2 {
         let spot = v(34.6 + 6.4 * i as f32, TOP + 3.0, -7.4);
         rig.turned(CogJamb, spot - Vec3::Y * 3.0, Quat::IDENTITY, Vec3::new(1.0, 0.36, 1.0), Vec3::ONE);
-        key(rig.out, (spot + Vec3::Z * 0.7, Quat::IDENTITY, 1.2), i, [peal.arbor.keys[i], all && !tolled], (drawn * 14.0, time));
+        key(rig.out, (spot + Vec3::Z * 0.7, Quat::IDENTITY, 1.2), i, [peal.arbor.keys[i], all && !tolled && world.players[i].is_some()], (drawn * 14.0, time));
         if all && !tolled && peal.arbor.keys[i] {
             flow(rig.out, spot + Vec3::Z * 1.4, v(GREAT.x + 1.0, GREAT.y + 1.0, GREAT.z + 1.0), i, time);
         }

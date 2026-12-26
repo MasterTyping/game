@@ -8,7 +8,7 @@ use sim::clock::{DIAL, SPANS};
 use std::f32::consts::{PI, TAU};
 
 use super::wind::{GOLD, cinder, flow, key, lamp, strip, waiting};
-use super::{THEME, at};
+use super::{THEME, at, lone};
 use crate::{devices, fx};
 use crate::hud::COLORS;
 use crate::models::{DARK, Rig, hex};
@@ -116,11 +116,11 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
 
     // 두 열쇠. 1P의 것은 서쪽, 2P의 것은 동쪽 벽에 있다.
     let strike = now.is_some_and(|n| manned(world, n));
-    let calls = [!done && (strike || off > 0.012), !done && (strike || off < -0.012)];
+    let calls = if world.solo() { lone(world, !done && strike) } else { [!done && (strike || off > 0.012), !done && (strike || off < -0.012)] };
     let spots = [v(4.8, 8.1, -3.6), v(43.2, 8.1, -3.6)];
     for i in 0..2 {
         key(rig.out, (spots[i], Quat::IDENTITY, 1.75), i, [dial.arbor.keys[i], calls[i]], (value * 24.0, time));
-        if dial.by != 0.0 && (dial.by > 0.0) == (i == 0) {
+        if dial.by != 0.0 && dial.arbor.keys[i] {
             flow(rig.out, spots[i] + Vec3::Z, v(HUB.x, HUB.y, HANDS + 0.6), i, time);
         }
     }

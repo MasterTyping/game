@@ -1,13 +1,13 @@
 //! 톱니 현관의 앞쪽: 맞물려 도는 두 큰 톱니.
 //!
 //! 톱니마다 놋쇠 울타리가 서 있고 한 군데만 트였다. 한 축에 걸려 서로 반대로 돌아, 1P의 태엽은 트인 곳을 서쪽과 동쪽의 뭍에, 2P의 태엽은 두 톱니가 맞물린 가운데에 맞춘다.
-//! 그래서 타고, 건너고, 내리는 데 두 태엽이 번갈아 든다. 울타리가 길을 막으므로 멀리 뛰는 재주로는 지나지 못한다.
+//! 그래서 타고, 건너고, 내리는 데 두 태엽이 번갈아 든다. 혼자면 쥐고 있는 동안 뭍에, 놓으면 가운데에 맞는다. 울타리가 길을 막으므로 멀리 뛰는 재주로는 지나지 못한다.
 
 use std::f32::consts::{PI, TAU};
 
 use glam::{Quat, Vec2, Vec3};
 
-use super::arbor::{self, Arbor, Turn};
+use super::arbor::{self, Arbor, BACK, Lone, Turn};
 use super::halls::{HALL, SPANS, at, blade};
 use crate::camera::{Shot, View, Way};
 use crate::level::{Block, Level, Look};
@@ -54,7 +54,7 @@ pub struct Nave {
     pub blades: usize,
     /// 이번 틱에 돈 만큼.
     pub by: f32,
-    /// 태엽이 닿는 데에 한 사람뿐이다. 짝이 멀리 앞서 갔으면 둘이라도 짝의 태엽을 걸 수 있다.
+    /// 태엽이 닿는 데에 한 사람뿐이다. 짝이 멀리 앞서 갔으면 둘이라도 태엽 하나로 건넌다.
     pub alone: bool,
     /// 두 사람이 마지막으로 탄 톱니. 다른 데 내려서면 잊는다.
     seats: [Option<usize>; 2],
@@ -146,11 +146,11 @@ pub fn aboard(p: Vec3) -> Option<usize> {
 
 pub(super) fn step(w: &mut World) {
     let v = |x, y, z| at(HALL, x, y, z);
-    let hands = arbor::hands(w, [v(-1.0, -8.0, -9.0), v(REACH, 60.0, 23.0)]);
+    let area = [v(-1.0, -8.0, -9.0), v(REACH, 60.0, 23.0)];
+    let (hands, alone) = (arbor::hands(w, area), arbor::alone(w, area));
     let here = w.players.iter().flatten().any(|p| w.level.floor.as_ref().is_some_and(|f| f.room(p.pos) == HALL));
-    let alone = hands.iter().flatten().count() < 2;
     let nave = &mut w.level.floor_mut().clock.nave;
-    let (turn, cogs, ferry) = (nave.arbor.read(hands, alone, SPIN), nave.cogs, nave.ferry);
+    let (turn, cogs, ferry) = (nave.arbor.read(hands, alone.then_some(Lone { slack: -BACK, cock: false }), SPIN), nave.cogs, nave.ferry);
     (nave.alone, nave.by) = (alone, 0.0);
     if !here {
         return;
@@ -290,7 +290,8 @@ mod tests {
                         if dice >> 16 & 3 != 0 { input.stick = crate::castle::walk(&w, i, at(HALL, 60.0, 0.0, 7.0 + (dice >> 20 & 15) as f32 - 7.5)) }
                     }
                     let mut inputs = [Input::IDLE; 2];
-                    inputs[i] = input;
+                    // 혼자면 놓는 순간 풀리므로, 뭍 쪽으로 트여 있게 하려면 쥐고 있는다.
+                    inputs[i] = Input { spell: spin == 1.0, ..input };
                     w.heroes[i].hp = 100.0;
                     w.step(inputs);
                     far[n] = far[n].max(x(&w, i));
@@ -308,7 +309,8 @@ mod tests {
         for (i, n) in (0..2).flat_map(|i| (0..2).map(move |n| (i, n))) {
             let mut w = world(HALL, &[i]);
             w.party.skills.push(crate::rpg::Skill::Pound);
-            set(&mut w, 0.5);
+            // 혼자면 놓는 순간 되돌아가므로, 감아 트인 데가 앞을 지나는 동안 걸어 나간다.
+            set(&mut w, 0.4);
             put(&mut w, i, middle(n) + Vec3::new(2.5, 0.0, 6.0));
             (0..5).for_each(|_| w.step([Input::IDLE; 2]));
             let mut low: f32 = 0.0;
@@ -317,6 +319,7 @@ mod tests {
                 let p = w.players[i].as_ref().unwrap();
                 low = low.min(p.pos.y);
                 if low > -1.0 { inputs[i].stick = crate::castle::walk(&w, i, middle(n) + Vec3::Z * 20.0) }
+                inputs[i].spell = low > -1.0;
                 w.step(inputs);
             }
             let p = w.players[i].as_ref().unwrap();

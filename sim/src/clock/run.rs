@@ -189,18 +189,17 @@ impl Run<'_> {
         Input { jump: self.b.hop(false) || self.again(need), ..self.b.walk(goal) }
     }
 
-    /// 축에 할 일을 이 사람의 버튼으로 옮긴다. `alone`이면 짝의 태엽은 걸쇠로 건다.
+    /// 축에 할 일을 이 사람의 버튼으로 옮긴다. `alone`이면 태엽은 하나라, 쥐거나 놓는 것이 전부다.
     fn keys(&self, arbor: &Arbor, key: Key, alone: bool) -> Input {
-        let want = match key {
-            Key::Rest => [false; 2],
-            Key::Wind => [true, false],
-            Key::Back => [false, true],
-            Key::Hold => [true; 2],
+        let spell = match key {
+            Key::Rest => false,
+            Key::Wind => alone || self.b.i == 0,
+            Key::Back => !alone && self.b.i == 1,
+            Key::Hold => true,
             // 다 젖혔으면 놓는다.
-            Key::Strike => [arbor.taut < COCKED; 2],
+            Key::Strike => arbor.taut < COCKED,
         };
-        let latch = arbor.latch.is_some() != (want[1 - self.b.i] || key == Key::Strike);
-        Input { spell: want[self.b.i], other: alone && latch && !self.p().held.other, ..Default::default() }
+        Input { spell, ..Default::default() }
     }
 
     /// 계단에 할 일. 밑에 남은 사람부터 층계참에 올리고, 위 토막을 오르는 사람이 있으면 그것부터 마친다.
@@ -212,7 +211,8 @@ impl Run<'_> {
         }
         let climbing = w.players.iter().flatten().any(|p| p.pos.x > at(YARD, court::FLIGHTS[1] + 0.6, 0.0, 0.0).x && p.stood < TERRACE - 0.1 && p.stood > LANDING - 0.2 && p.pos.z < court::LANE.0 + court::LANE.1);
         match up(-1.0, LANDING - 0.03) && !climbing {
-            true if court.fold < 1.0 => Key::Wind,
+            // 혼자면 놓는 순간 도로 접히므로 오르는 동안 쥐고 있는다.
+            true if court.fold < 1.0 || w.solo() => Key::Wind,
             false if court.fold > 0.0 => Key::Back,
             _ => Key::Rest,
         }
@@ -239,7 +239,7 @@ impl Run<'_> {
             _ if self.b.on(FRONT) => self.go(67.0, TERRACE, lane * 0.3),
             _ => self.go(57.0, TERRACE, -1.0 + lane * 1.5),
         };
-        Input { spell: hands.spell, other: hands.other, ..go }
+        Input { spell: hands.spell, ..go }
     }
 
     /// 두 톱니에 할 일. 서쪽 뭍에 남은 사람부터 태우고, 다음에 가운데를 건네고, 마지막에 내린다.
@@ -249,7 +249,7 @@ impl Run<'_> {
         let any = |low: f32, high: f32| w.players.iter().flatten().any(|p| (low..high).contains(&x(p)));
         let mid = (PINCH[0] + PINCH[1]) / 2.0;
         match (any(-1.0, SHORES[0] + 2.4), any(SHORES[0] + 2.4, mid + 1.6), any(mid + 1.6, SHORES[1])) {
-            (true, ..) | (false, false, true) if spun < 1.0 => Key::Wind,
+            (true, ..) | (false, false, true) if spun < 1.0 || self.floor.clock.nave.alone => Key::Wind,
             (false, true, _) if spun > 0.0 => Key::Back,
             _ => Key::Rest,
         }
@@ -283,7 +283,7 @@ impl Run<'_> {
                 if (spot - self.p().pos).with_y(0.0).length() > 0.9 { self.b.walk(spot) } else { Input::default() }
             }
         };
-        Input { spell: hands.spell, other: hands.other, ..go }
+        Input { spell: hands.spell, ..go }
     }
 
     fn hall(&self) -> Input {
@@ -351,6 +351,10 @@ impl Run<'_> {
         if w.players.iter().flatten().all(|p| p.pos.y > TOP - 0.2) {
             return if self.b.on(CHIME) { Key::Rest } else { Key::Strike };
         }
+        // 혼자면 칠 것 앞에서 태엽이 망치를 젖힌다.
+        if w.solo() && target(w).is_some() {
+            return Key::Strike;
+        }
         // 이대로 오르면 곧 톱날에 닿을 때는, 톱날이 지나거나 탄 사람이 비킬 때까지 멈춘다.
         let sawn = |n: usize| who(n).is_some_and(|p| self.b.struck(p.pos, Vec3::Y * (TRAVEL * 60.0 / HOIST as f32), [0, 20], false));
         // 접시의 가운데에 바로 선 다음에 올린다.
@@ -359,7 +363,7 @@ impl Run<'_> {
         let low = usize::from(pans[1] < pans[0]);
         match was.into_iter().chain([low, 1 - low]).find(|&n| ready(n)) {
             // 혼자면 제 태엽으로, 둘이면 짝의 태엽으로 오른다.
-            Some(n) if (rider(w, n) == 0) == w.solo() => Key::Wind,
+            Some(n) if w.solo() || rider(w, n) == 1 => Key::Wind,
             Some(_) => Key::Back,
             None if !self.b.on(PLUG) && w.can(Skill::Hook) && w.players.iter().flatten().all(|p| p.pos.y > UNDER) => Key::Strike,
             None => Key::Rest,
@@ -370,7 +374,7 @@ impl Run<'_> {
         let (x, y) = (self.x, self.y);
         let hands = self.keys(&self.floor.clock.well.arbor, self.weigh(), self.b.w.solo());
         let go = self.climb_well(x, y);
-        Input { spell: hands.spell, other: hands.other, ..go }
+        Input { spell: hands.spell, ..go }
     }
 
     /// 태엽을 뺀 몸놀림.
@@ -461,14 +465,16 @@ impl Run<'_> {
     /// 두 바늘에 할 일. 갈 데는 `dial::next`가 정한다.
     fn hour(&self) -> Key {
         let (w, value) = (self.b.w, dial::hour(self.b.w));
-        let Some(goal) = dial::next(w) else { return Key::Rest };
+        // 혼자면 바늘이 저절로 가므로 멈추려면 붙든다.
+        let (stay, solo) = (if w.solo() { Key::Hold } else { Key::Rest }, w.solo());
+        let Some(goal) = dial::next(w) else { return stay };
         let off = goal - value;
         if off.abs() < 0.008 {
             let bell = dial::aligned(value).filter(|&n| !dial::rung(w)[n] && dial::manned(w, n));
-            return if bell.is_some() { Key::Strike } else { Key::Rest };
+            return if bell.is_some() { Key::Strike } else { stay };
         }
         // 이대로 돌면 톱날에 닿고 그대로 있으면 안 닿을 때는 기다린다.
-        let pace = if off > 0.0 { 1.0 } else { -2.0 } / dial::LAP as f32;
+        let pace = if solo { if self.floor.clock.dial.back { -1.0 } else { 1.0 } } else if off > 0.0 { 1.0 } else { -2.0 } / dial::LAP as f32;
         let hit = |pace: f32| (0..2).filter(|&i| dial::aboard(w, i) == Some(0)).any(|i| {
             let off = w.players[i].as_ref().map_or(Vec3::ZERO, |p| p.pos - dial::tip(0, value));
             (0..42).step_by(2).any(|t| {
@@ -476,7 +482,7 @@ impl Run<'_> {
                 self.floor.sharp(w.tick + t).any(|(b, radius)| b.distance(at) < radius + RADIUS + 0.2)
             })
         });
-        if hit(pace) && !hit(0.0) { Key::Rest } else if off > 0.0 { Key::Wind } else { Key::Back }
+        if hit(pace) && !hit(0.0) { stay } else if solo { Key::Rest } else if off > 0.0 { Key::Wind } else { Key::Back }
     }
 
     fn dial(&self) -> Input {
@@ -508,7 +514,7 @@ impl Run<'_> {
             None if value > 0.012 && value < 0.988 => self.go(HUB_X + if value > 0.5 { -4.5 } else { 4.5 } + lane, 0.0, 0.0),
             None => self.go(HUB_X + lane * 0.7, 0.35, 0.0),
         };
-        Input { spell: hands.spell, other: hands.other, ..go }
+        Input { spell: hands.spell, ..go }
     }
 
     fn pendulum(&self) -> Input {
@@ -525,7 +531,7 @@ impl Run<'_> {
             }
             ..GREAT_END => {
                 let hands = self.keys(&self.floor.clock.sway.arbor, self.push(), self.floor.clock.sway.alone);
-                Input { spell: hands.spell, other: hands.other, ..self.great() }
+                Input { spell: hands.spell, ..self.great() }
             }
             ..195.0 => self.go((self.x + 8.0).min(195.0), self.y, lane * 0.4),
             _ => self.go(195.0, 0.0, lane * 0.4),
@@ -539,6 +545,8 @@ impl Run<'_> {
         match () {
             _ if self.b.on(TOCK) || sway.slam.is_some() => Key::Rest,
             _ if sway.power >= sway::WIDE && sway::landed(self.b.w) => Key::Strike,
+            // 혼자면 제 쪽으로 가는 동안에만 민다.
+            _ if sway.alone => if sway::eastward(sway.beat) == (self.b.i == 0) { Key::Wind } else { Key::Rest },
             _ if turning => Key::Rest,
             _ if sway::eastward(sway.beat) => Key::Wind,
             _ => Key::Back,
@@ -576,13 +584,13 @@ impl Run<'_> {
         let climbs = who.iter().filter_map(|w| w.1).find(|&n| !tune::rests(n) && n < tune::TEETH - 1);
         match climbs {
             // 오르던 토막을 빗이 막고 있으면 지나갈 때까지 둔다.
-            Some(n) if tune::blocked(w, n) => Key::Wind,
-            // 둘이면 붙드는 김에 함께 조였다 놓아 빗을 튕겨 낸다.
-            Some(_) if !w.solo() => Key::Strike,
-            Some(_) => Key::Back,
+            Some(n) if tune::blocked(w, n) => if w.solo() { Key::Rest } else { Key::Wind },
+            // 붙드는 김에 조였다 놓아 빗을 튕겨 낸다.
+            Some(_) => Key::Strike,
             None if tune::gathered(w) || who.iter().any(|(p, _)| p.ground.is_none()) => Key::Rest,
             // 길이 트인 사람부터 보낸다.
             None if who.iter().any(|(_, n)| n.is_some_and(|n| n < tune::TEETH - 1 && !tune::blocked(w, n) && !self.ahead(n))) => Key::Rest,
+            None if w.solo() => if who.iter().any(|(_, n)| n.is_some_and(|n| tune::blocked(w, n))) { Key::Strike } else { Key::Rest },
             None if who.iter().any(|(p, n)| !tune::atop(p.pos) && n.is_none_or(|n| tune::blocked(w, n))) => Key::Wind,
             None => Key::Rest,
         }
@@ -609,7 +617,7 @@ impl Run<'_> {
             let now = (-2..=0).contains(&left) && tune.beat > 60;
             let own = tune::NOTES[n] == self.b.i;
             let stand = self.b.walk(self.at(tune::AXIS.x + self.b.lane * 2.0, tune::DRUM.1, 1.5));
-            return Input { spell: now && own, other: now && !own && w.solo(), ..stand };
+            return Input { spell: now && own, ..stand };
         }
         // `n`번 이가 `later`틱 뒤에 있을 자리.
         let foot = |n: usize, later: f32| tune::around(tune::angle(n, tune.turn + tune.pace * later / tune::LAP as f32), 10.9 + self.b.lane * 0.7, tune::height(n));
@@ -642,7 +650,7 @@ impl Run<'_> {
                 }
             }
         };
-        Input { spell: hands.spell, other: hands.other, ..go }
+        Input { spell: hands.spell, ..go }
     }
 
     /// 끝자리가 `spot`인 분신의 번호.
@@ -650,21 +658,18 @@ impl Run<'_> {
         (0..2).find(|&n| self.floor.clock.echo.figures[n].as_ref().is_some_and(|f| f.last().distance(spot) < 1.4))
     }
 
-    /// `spot`까지 달려가 거기에 `n`번 분신을 남긴다. `from`이 있으면 거기서부터 태엽을 쥐고 달린다.
-    fn leave(&self, n: usize, from: Option<Vec3>, spot: Vec3) -> Input {
-        let (p, own) = (self.p(), n == self.b.i);
-        let on = self.floor.clock.echo.notes[n].is_some();
+    /// `spot`까지 달려가 거기에 분신을 남긴다. `from`이 있으면 거기서부터 태엽을 쥐고 달린다.
+    fn leave(&self, from: Option<Vec3>, spot: Vec3) -> Input {
+        let on = self.floor.clock.echo.notes[self.b.i].is_some();
         let near = |at: Vec3| (at - self.b.feet()).with_y(0.0).length() < 0.6 && !self.air;
-        // 짝의 태엽은 한 번 눌러 켜고 다시 눌러 끈다.
-        let press = |now: bool| if own { Input { spell: now, ..Input::default() } } else { Input { other: now != on && !p.held.other, ..Input::default() } };
         let ends = near(spot);
-        let hand = press(if on { !ends } else { ends && from.is_none() || from.is_some_and(near) });
+        let spell = if on { !ends } else { ends && from.is_none() || from.is_some_and(near) };
         let go = match from {
             Some(from) if !on && !near(from) => self.to(from),
             _ if ends => Input::default(),
             _ => self.to(spot),
         };
-        Input { spell: hand.spell, other: hand.other, ..go }
+        Input { spell, ..go }
     }
 
     /// `spot`에 선 분신의 쟁반을 디디고 `goal`의 턱 위로 오른다.
@@ -708,15 +713,15 @@ impl Run<'_> {
             let tray = self.floor.sets[echo.tray].value;
             let walks = (0..2).find(|&n| echo.figures[n].as_ref().is_some_and(|f| echo::weighs(1, f.last()) && f.first().distance(f.last()) > 2.6));
             let aboard = (x - TRAY.0).abs() < TRAY.1;
-            // 저울에 눌러앉은 석상이 있으면 승강판이 내려오지 않으므로 남긴 사람이 다른 데로 옮긴다.
-            let stuck = (0..2).find(|&n| (n == i || w.solo()) && echo.figures[n].as_ref().is_some_and(|f| echo::weighs(1, f.last()) && Some(n) != walks));
+            // 저울에 눌러앉은 석상이 있으면 승강판이 내려오지 않으므로 남긴 사람이 다른 데로 옮긴다. 혼자면 다른 데 남겨 밀어낸다.
+            let stuck = (0..2).any(|n| (n == i || w.solo()) && echo.figures[n].as_ref().is_some_and(|f| echo::weighs(1, f.last()) && Some(n) != walks));
             return match () {
                 // 떠난 승강판 밑에 들어섰으면 우묵한 자리에서 뛰어 나온다.
                 _ if (x - TRAY.0).abs() < TRAY.1 + 0.9 && self.y < base + tray * (HIGH - base) - 0.3 => Input { jump: self.b.hop(true), ..self.b.walk(at(81.0, base)) },
-                _ if !aboard && !self.air && walks.is_some() && stuck.is_some() => self.leave(stuck.expect("방금 보았다"), None, self.b.feet()),
+                _ if !aboard && !self.air && walks.is_some() && stuck => self.leave(None, if w.solo() { at(81.0, base) } else { self.b.feet() }),
                 _ if aboard && self.y > HIGH - 0.8 => self.b.walk(at(92.0, HIGH)),
                 _ if aboard => self.b.walk(at(TRAY.0 + lane * 0.8, base)),
-                _ if walks.is_none() && lead(base, STEPS[1].0, TRAY.0) => self.leave(i, Some(at(67.0, base)), at(echo::PANS[1].0, base)),
+                _ if walks.is_none() && lead(base, STEPS[1].0, TRAY.0) => self.leave(Some(at(67.0, base)), at(echo::PANS[1].0, base)),
                 _ if walks.is_none() => self.go(68.4, base, lane),
                 _ if tray < 0.02 && x > 80.0 => self.b.walk(at(TRAY.0 + lane * 0.8, base)),
                 _ => self.go(82.4, base, lane),
@@ -731,7 +736,7 @@ impl Run<'_> {
             }
             return match self.figure(spot) {
                 Some(_) => self.step_up(spot, at(edge + 2.0, top)),
-                None if lead(low, edge - 11.0, edge) => self.leave(i, None, spot),
+                None if lead(low, edge - 11.0, edge) => self.leave(None, spot),
                 None => self.go(edge - 4.4, low, 0.0),
             };
         }
@@ -739,7 +744,7 @@ impl Run<'_> {
             return self.go(45.0, 0.0, lane * 0.4);
         }
         match self.figure(at(echo::PANS[0].0, 0.0)) {
-            None if lead(0.0, -1.0, echo::GATE) => self.leave(i, None, at(echo::PANS[0].0, 0.0)),
+            None if lead(0.0, -1.0, echo::GATE) => self.leave(None, at(echo::PANS[0].0, 0.0)),
             _ if self.floor.sets[echo.gate].value > 0.6 => self.go(27.0, 0.0, lane * 0.4),
             _ => self.go(21.0, 0.0, lane * 0.4),
         }
@@ -749,7 +754,7 @@ impl Run<'_> {
     fn up_altar(&self, side: usize, edge: f32) -> Input {
         let pan = echo::pan([2, 4][side]);
         if self.figure(pan).is_none() {
-            return self.leave(self.b.i, None, pan);
+            return self.leave(None, pan);
         }
         self.step_up(pan, self.at(edge + if side == 0 { 1.4 } else { -1.4 }, ALTAR.1, 0.0))
     }
@@ -757,8 +762,8 @@ impl Run<'_> {
     /// 제단의 세 저울. 서쪽에 분신 하나를 남기고 넘어가, 동쪽에 하나를 더 남기고 다시 올라 꼭대기를 누른다.
     fn altar(&self, both: bool) -> Input {
         let (w, x, i) = (self.b.w, self.x, self.b.i);
-        // 혼자면 제 분신이 서쪽, 짝의 분신이 동쪽이다. 둘이면 1P가 서쪽, 2P가 동쪽을 맡는다.
-        let (west, east) = if w.solo() { (i, 1 - i) } else { (0, 1) };
+        // 둘이면 1P가 서쪽, 2P가 동쪽을 맡는다.
+        let (west, east) = (0, 1);
         let [low, high] = ALTAR.0;
         let set = [2, 4].map(|n| self.figure(echo::pan(n)).is_some());
         let mine = |n: usize| w.solo() || n == i;
@@ -775,12 +780,11 @@ impl Run<'_> {
         }
         match x < (low + high) / 2.0 {
             true if set[0] => self.up_altar(0, low),
-            true if mine(west) => self.leave(west, None, echo::pan(2)),
+            true if mine(west) => self.leave(None, echo::pan(2)),
             true => self.go(91.6, HIGH, 0.0),
             false if set[1] => self.up_altar(1, high),
             // 서쪽을 맡은 사람이 동쪽에 있어도 여기서 디딜 분신부터 남긴다.
-            false if mine(east) => self.leave(east, None, echo::pan(4)),
-            false if !with_mate(w, i, high) => self.leave(i, None, echo::pan(4)),
+            false if mine(east) || !with_mate(w, i, high) => self.leave(None, echo::pan(4)),
             false => self.go(106.4, HIGH, 0.0),
         }
     }
@@ -807,7 +811,10 @@ impl Run<'_> {
                 self.floor.sharp(w.tick + t).any(|(b, radius)| b.distance(at) < radius + RADIUS + 0.2)
             })
         });
+        // 혼자면 멈춰 세울 수 없어, 톱날이 지날 때까지 되돌린다.
+        let away = if up { -2.0 } else { 1.0 } / belfry::SWING as f32;
         match up {
+            _ if peal.alone => if up != (peal.swing != goal && hit(pace) && !hit(away)) { Key::Wind } else { Key::Back },
             _ if peal.swing != goal && hit(pace) && !hit(0.0) => Key::Hold,
             true => Key::Wind,
             false => Key::Back,
@@ -839,6 +846,8 @@ impl Run<'_> {
                 }
                 None => (deck(0), peal.swing < 0.04),
             };
+            // 아직 옮겨 탈 수 없으면 먼저 탄 종에 내려선다.
+            let goal = on.filter(|_| self.air && !meets).map_or(goal, deck);
             match on {
                 _ if self.air => Input { jump: self.b.hop(false) || self.again(self.y < goal.y + 0.2), ..self.b.walk(goal) },
                 // 톱날이 드나드는 쪽의 반대편에 선다.
@@ -852,7 +861,7 @@ impl Run<'_> {
                 }
             }
         };
-        Input { spell: hands.spell, other: hands.other, ..go }
+        Input { spell: hands.spell, ..go }
     }
 
     /// 지붕을 달려 내려간다. 틈과 돌턱은 뛰어넘고, 다음 톱니가 갈 쪽의 반대로 비킨다.
@@ -894,6 +903,9 @@ fn with_mate(w: &World, i: usize, east: f32) -> bool {
 const PLANE_Z: f32 = belfry::PLANE;
 /// 셋째 지붕에서 두 홈으로 갈라서기 시작하는 자리.
 const FORK: f32 = belfry::SPINE.0[0] - 12.0;
+
+#[cfg(test)]
+mod spoils;
 
 #[cfg(test)]
 mod tests {

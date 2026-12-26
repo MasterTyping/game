@@ -1,13 +1,14 @@
 //! 종탑과 강하: 흔들리는 종 다섯을 갈아타며 48m를 오르고, 큰 종을 떨어뜨린 다음, 구르는 종에 쫓기며 지붕의 등과 홈을 달려 내려온다.
 //!
 //! 종 다섯은 한 축에 걸려 있다. 1P의 태엽은 동쪽 종 셋을 들어 올리며 서쪽 종 둘을 내리고, 2P의 태엽은 그 반대다. 손을 놓으면 저 혼자 가운데에서 흔들리고, 둘을 함께 조이면 멎는다.
+//! 혼자면 쥐고 있는 동안 동쪽 종이, 놓으면 서쪽 종이 끝까지 오른다.
 //! 꼭대기에서 모두 두 태엽을 끝까지 조였다 놓으면 큰 종이 한 번 울리고 멍에가 부러진다. 그 뒤에도 작은 종들은 태엽을 들어, 탑으로 내려간 사람이 다시 올라온다. 떨어진 종은 뒤처진 사람을 18m 뒤에서 쫓되, 계속 달리는 사람은 잡지 못한다.
 
 use std::f32::consts::{PI, TAU};
 
 use glam::{Quat, Vec3};
 
-use super::arbor::{self, Arbor, Turn};
+use super::arbor::{self, Arbor, BACK, Lone, Turn};
 use super::halls::{BELFRY, BROAD, SLOPES, SPANS, TOLL, at, blade, camps, coins, fruits};
 use super::tune::dropped;
 use crate::camera::{BEHIND, FRONT, Shot, View, Way};
@@ -92,7 +93,7 @@ pub enum Great {
 #[derive(Clone, Default, Debug)]
 pub struct Peal {
     pub arbor: Arbor,
-    /// 짝이 탑을 벗어났거나 없어 두 태엽을 다 맡았는지.
+    /// 짝이 탑을 벗어났거나 없어 태엽 하나로 오르는지.
     pub alone: bool,
     pub sets: [usize; BELLS],
     /// 축이 간 만큼. 1이면 동쪽 종이, 0이면 서쪽 종이 다 올라와 있다.
@@ -273,8 +274,8 @@ pub(super) fn build(l: &mut Level) {
     for (x, count, z, up) in [(56.0, 4, 0.0, 0.0), (72.0, 3, -6.0, 1.4), (72.0, 3, 6.0, 1.4), (108.0, 4, 0.0, 0.0), (126.0, 3, -1.8, 0.0), (141.0, 2, 1.8, 0.0), (180.0, 3, 4.6, 0.0), (180.0, 3, -4.6, 0.0), (225.0, 4, 0.0, 0.0), (240.0, 3, -4.0, 0.0), (255.0, 3, 0.0, 0.0)] {
         line(l, x, count, z, up);
     }
-    coins(l, BELFRY, &[(1.6, LEDGES[0] + 0.9, 1.0, 2), (1.6, LEDGES[1] + 0.9, -3.0, 2)]);
-    fruits(l, BELFRY, &[(12.0, 0.0, 5.0, false), (2.2, LEDGES[1], 0.0, false), (43.0, TOP, 6.5, true), (153.0, 24.0, -5.5, false), (272.0, 0.0, -5.5, true), (280.0, 0.0, 5.5, false)]);
+    coins(l, BELFRY, &[(1.6, LEDGES[0] + 0.9, PLANE, 2), (1.6, LEDGES[1] + 0.9, -3.0, 2)]);
+    fruits(l, BELFRY, &[(12.0, 0.0, PLANE, false), (2.2, LEDGES[1], PLANE, false), (43.0, TOP, 6.5, true), (153.0, 24.0, -5.5, false), (272.0, 0.0, -5.5, true), (280.0, 0.0, 5.5, false)]);
 
     l.floor_mut().clock.peal.yard = l.floor_mut().zones.len();
     l.both(v(YARD[0] - 0.6, TOP - 0.7, -30.0), v(YARD[1] + 0.6, 80.0, 30.0), yard(true));
@@ -333,7 +334,8 @@ pub fn ready(w: &World) -> bool {
 
 pub(super) fn step(w: &mut World) {
     let v = |x, y, z| at(BELFRY, x, y, z);
-    let hands = arbor::hands(w, [v(-1.0, -4.0, -16.0), v(YARD[1], 80.0, 16.0)]);
+    let area = [v(-1.0, -4.0, -16.0), v(YARD[1], 80.0, 16.0)];
+    let (hands, alone) = (arbor::hands(w, area), arbor::alone(w, area));
     let (here, solo, tolled) = (w.room() == Some(BELFRY), w.solo(), w.level.group_on(TOLL, w.tick));
     if !here {
         return;
@@ -341,13 +343,14 @@ pub(super) fn step(w: &mut World) {
     let all = ready(w);
     let tick = w.tick;
     let peal = &mut w.level.floor_mut().clock.peal;
-    // 짝이 지붕을 내려갔으면 탑에 남은 사람이 두 태엽을 다 맡는다. 큰 종을 친 다음에도 작은 종들은 든다.
-    peal.alone = hands.iter().flatten().count() < 2;
-    let turn = peal.arbor.read(hands, peal.alone, SWING);
+    // 짝이 지붕을 내려갔으면 탑에 남은 사람은 태엽 하나로 오른다. 큰 종을 친 다음에도 작은 종들은 든다.
+    peal.alone = alone;
+    let turn = peal.arbor.read(hands, alone.then_some(Lone { slack: -BACK, cock: all && !tolled }), SWING);
     let (sets, was, keys) = (peal.sets, peal.swing, peal.arbor.keys);
     let goal = match turn {
         Turn::By(by) => was + by,
-        _ if keys == [true; 2] => was,
+        // 혼자 방울에 든 동안에도 멎어 있어야, 돌아온 사람의 발밑에서 종이 달아나지 않는다.
+        _ if alone || keys == [true; 2] => was,
         _ => was + (0.5 + 0.13 * (tick as f32 * TAU / ROCK as f32).sin() - was).clamp(-0.004, 0.004),
     }
     .clamp(0.0, 1.0);
@@ -613,23 +616,25 @@ mod tests {
     /// 발판을 놓친 사람은 바닥까지 떨어지지 않고 타고 있던 종으로 돌아온다.
     #[test]
     fn whoever_falls_comes_back_to_the_bell() {
-        for (i, k) in (0..2).flat_map(|i| (1..BELLS).map(move |k| (i, k))) {
+        // 혼자면 놓을 때 서쪽 끝에, 쥐고 있을 때 동쪽 끝에 멎는다.
+        for (i, k, spell) in (0..2).flat_map(|i| (1..BELLS).flat_map(move |k| [false, true].map(|on| (i, k, on)))) {
             let mut w = world(&[i]);
             w.party.skills.clear();
             w.level.floor_mut().blades.clear();
-            set(&mut w, 0.5);
-            put(&mut w, i, deck(k, 0.5));
-            (0..10).for_each(|_| w.step([Input::IDLE; 2]));
+            let (swing, stay) = (f32::from(u8::from(spell)), Input { spell, ..Input::IDLE });
+            set(&mut w, swing);
+            put(&mut w, i, deck(k, swing));
+            (0..10).for_each(|_| w.step([stay; 2]));
             // 탑의 가장자리 쪽으로 걸어 내린다.
-            let (mut low, off) = (f32::MAX, Input { stick: glam::Vec2::new(if k.is_multiple_of(2) { 1.0 } else { -1.0 }, 0.0), ..Input::IDLE });
+            let (mut low, off) = (f32::MAX, Input { stick: glam::Vec2::new(if k.is_multiple_of(2) { 1.0 } else { -1.0 }, 0.0), ..stay });
             for t in 0..600 {
                 let mut inputs = [Input::IDLE; 2];
-                inputs[i] = if t < 60 { off } else { Input::IDLE };
+                inputs[i] = if t < 60 { off } else { stay };
                 w.step(inputs);
                 low = low.min(w.players[i].as_ref().unwrap().pos.y);
             }
             let p = w.players[i].as_ref().unwrap();
-            assert!(low < deck(k, 0.5).y - 3.0 && low > deck(k, 0.5).y - 12.0 && aboard(&w, i) == Some(k) && w.falls == 0, "{i} {k} {low} {}", p.pos);
+            assert!(low < deck(k, swing).y - 3.0 && low > deck(k, swing).y - 12.0 && aboard(&w, i).is_some() && p.pos.distance(deck(k, swing)) < 1.2 && w.falls == 0, "{i} {k} {spell} {low} {}", p.pos);
         }
     }
 

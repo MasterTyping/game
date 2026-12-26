@@ -7,7 +7,7 @@ use sim::clock::{GALLERY, HALL, SPANS, WHEEL};
 use std::f32::consts::{PI, TAU};
 
 use super::wind::{GOLD, cinder, heart, key, laid, strip, waiting};
-use super::{THEME, at};
+use super::{THEME, at, lone};
 use crate::{devices, fx};
 use crate::hud::COLORS;
 use crate::models::{Rig, hex};
@@ -52,6 +52,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     let ashore = near.iter().any(|p| p.pos.x < west + SHORES[0] + 1.0);
     let first = near.iter().any(|p| aboard(p.pos) == Some(0));
     let calls = [!near.is_empty() && (ashore || !first) && spun < 1.0, !ashore && first && spun > 0.0];
+    let calls = if nave.alone { lone(world, calls[0]) } else { calls };
     let turning = if nave.by > 0.0 { Some(0) } else if nave.by < 0.0 { Some(1) } else { None };
 
     for n in 0..2 {
