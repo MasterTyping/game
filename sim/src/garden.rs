@@ -596,6 +596,8 @@ mod tests {
     use crate::level::{Block, Look};
     use crate::rpg::{BOULDER, Element, FAN, FLAME, GUST, HOPPER, STAR, Ware};
     use crate::boss::{Hazard, Layer};
+    use crate::solo::Route;
+    use crate::spell::Spell;
     use crate::story::Scene;
 
     /// 무대의 서쪽 끝.
@@ -766,6 +768,148 @@ mod tests {
             let found: Vec<_> = (0..9).step_by(2).filter(|&n| w.passable(&ways[n])).collect();
             assert_eq!(found, open, "{on:?} {beast}");
         }
+    }
+
+    /// `room`번 방의 서쪽 끝부터 잰 자리.
+    const fn spot(room: usize, x: f32, y: f32, z: f32) -> Vec3 {
+        Vec3::new(SPANS[room][0] + x, y, z)
+    }
+
+    fn hero(w: &World, i: usize) -> Bot<'_> {
+        Bot::new(w, i, w.players[i].as_ref().unwrap())
+    }
+
+    /// 아직 줍지 않은 첫 동전 밑으로 뛰어 간다. 다 주웠으면 `then`으로 간다.
+    fn pick(w: &World, i: usize, room: usize, coins: &[[f32; 3]], then: [f32; 3]) -> Input {
+        let left = coins.iter().map(|&[x, y, z]| spot(room, x, y, z)).find(|at| state(w).coins.iter().any(|c| c.distance(*at) < 0.1));
+        let [x, y, z] = then;
+        let bot = hero(w, i);
+        tree::spring(&bot, left.map_or(spot(room, x, y, z), |c| c - Vec3::Y * 1.2), Vec2::splat(6.0))
+    }
+
+    /// 한 사람이 정원의 모든 것을 얻는다. 완주하며 지나친 것은 그 둘레에서 짧게 다녀온다.
+    #[test]
+    fn one_player_unlocks_everything() {
+        const GROWN: &[usize] = &[TREE + 6, TREE + 8, TREE + 11];
+        let on = |name, from, lit, play, ticks| Route { name, from, needs: &[], wand: None, lit, play, ticks };
+        let routes = [
+            // 앞마당
+            on("숨은 문", spot(0, 10.3, 0.0, -0.1), &[], |w, i, t| if t < 30 { Input { attack: t % 20 == 5, ..Default::default() } } else { pick(w, i, 0, &[[10.0, 0.7, 1.2], [10.0, 0.7, 2.6]], [10.0, 0.0, 3.0]) }, 120),
+            on("바람의 봉인", spot(0, 22.9, 0.0, 1.5), &[], |w, i, t| if t < 60 { hero(w, i).cast(Spell::Gust, true) } else { pick(w, i, 0, &[[22.9, 1.0, -5.0], [24.5, 1.0, -5.0]], [23.7, 0.0, -5.0]) }, 200),
+            on("성 위", spot(0, 43.8, 12.0, -3.5), &[], |w, i, _| pick(w, i, 0, &[[44.0, 13.0, -5.0], [45.6, 13.0, -5.0], [47.2, 13.0, -5.0]], [47.0, 12.0, -4.0]), 120),
+            Route { needs: &[Skill::Hook], ..on("종루", spot(0, 58.0, 12.0, -5.0), &[], |w, i, t| {
+                let bot = hero(w, i);
+                let up = bot.feet().y > 30.0;
+                let stand = if up { spot(0, 48.0, 31.0, -5.0) } else { spot(0, 56.0, 12.0, -5.0) };
+                if up && bot.p.ground.is_some() { return pick(w, i, 0, &[[48.7, 32.0, -5.0], [47.1, 32.0, -5.0], [45.5, 32.0, -5.0]], [47.0, 31.0, -5.0]) }
+                Input { jump: (10..28).contains(&t) || (30..50).contains(&t), special: t == 48, ..bot.walk(if t < 6 || up { stand } else { bot.p.pos }) }
+            }, 300) },
+            on("동쪽 탑", spot(0, 81.9, 24.0, -5.0), &[], |w, i, _| { let bot = hero(w, i); Input { jump: bot.hop(true), ..bot.walk(spot(0, 84.0, 24.0, -5.0)) } }, 60),
+            on("불의 봉인", spot(0, 80.9, 0.0, 4.4), &[], |w, i, t| {
+                let bot = hero(w, i);
+                let sealed = w.level.blocks.iter().any(|b| b.look == Look::Sealed(Element::Fire) && b.half.y > 0.0);
+                match t {
+                    _ if sealed => meadow::stand(&bot, spot(0, 89.8, 0.0, -0.8), |b| meadow::cast(b, Spell::Ember, spot(0, 89.8, 0.0, -4.0))),
+                    ..420 => pick(w, i, 0, &[[88.4, 1.0, -5.0], [90.0, 1.0, -5.0]], [89.8, 0.0, -1.5]),
+                    _ => tree::spring(&bot, if bot.feet().y > 3.7 { spot(0, 90.0, 3.8, -5.6) } else { spot(0, 89.8, 3.8, -5.2) }, Vec2::new(7.6, 3.6)),
+                }
+            }, 600),
+            on("화단과 물터", spot(0, 30.9, 0.0, 2.5), &[], |w, i, _| pick(w, i, 0, &[[29.0, 2.7, 17.0], [44.0, -0.8, 15.0], [45.6, -0.8, 15.0], [67.0, 2.7, 17.0]], [67.0, 1.7, 17.0]), 900),
+            // 나무
+            on("나무 밑", spot(1, tree::ENTER.0.x, tree::ENTER.0.y, tree::ENTER.0.z), &[], |w, i, _| pick(w, i, 1, &[[34.0, 1.5, 0.0], [24.0, 1.5, -11.0], [14.0, 1.5, 0.0]], [10.0, 0.0, 6.0]), 600),
+            on("나무 구멍", spot(1, tree::ENTER.0.x, tree::ENTER.0.y, tree::ENTER.0.z), &[TREE + 6], |w, i, _| {
+                let bot = hero(w, i);
+                if bot.feet().y > 23.9 { pick(w, i, 1, &[[4.1, 25.0, 17.0], [3.3, 25.0, 17.0], [2.5, 25.0, 17.0], [1.7, 25.0, 17.0], [0.9, 25.0, 17.0]], [2.5, 24.0, 17.0]) } else { bot.walk(spot(1, 7.5, 0.0, 12.0)) }
+            }, 600),
+            on("뿌리의 이정표", spot(1, 16.9, 12.4, 13.0), &[TREE + 3], |w, i, _| pick(w, i, 1, &[], [14.5, 12.4, 11.5]), 60),
+            on("서쪽 가지", spot(1, 8.8, 35.0, 11.1), GROWN, |w, i, _| pick(w, i, 1, &[[7.0, 36.0, 11.0]], [7.0, 35.0, 11.0]), 60),
+            on("남쪽 가지", spot(1, 39.1, 42.0, 1.8), GROWN, |w, i, _| pick(w, i, 1, &[[41.0, 43.0, 2.0]], [41.0, 42.0, 2.0]), 60),
+            on("흙의 대롱", spot(1, 36.2, 38.5, 11.9), GROWN, |w, i, t| hero(w, i).walk(if t < 40 { spot(1, 37.0, 38.5, 14.3) } else if t < 150 { spot(1, 40.2, 31.6, 14.3) } else { spot(1, 45.0, 31.6, 14.0) }), 240),
+            // 풀밭. 여기서부터 x는 바퀴의 골짜기를 지난 자리에서 잰다.
+            on("바퀴의 꼭대기", spot(2, 15.0, 0.0, -3.5), &[MEADOW + 7, MEADOW + 8, MEADOW + 9], |w, i, _| {
+                let bot = hero(w, i);
+                let wheel = state(w).wheel.as_ref().unwrap();
+                // 꼭대기를 막 넘으려는 널로 옮겨 탄다. 처음에는 서쪽에서 올라오는 널에 탄다.
+                let top = wheel.axle().x - 1.5;
+                let low = bot.feet().y < 6.0;
+                let plank = (0..wheel::PLANKS).map(|n| wheel.plank(n)).filter(|p| if low { p.x < top && p.y > -2.5 } else { p.y > 6.0 }).min_by(|a, b| if low { a.y.total_cmp(&b.y) } else { (a.x - top).abs().total_cmp(&(b.x - top).abs()) }).unwrap();
+                let input = tree::spring(&bot, plank, wheel::PLANK - 1.0);
+                Input { jump: input.jump && (low || bot.p.ground.is_some()), ..input }
+            }, 1500),
+            on("북쪽 길", spot(2, wheel::WIDE + 56.0, 3.4, -3.5), &[], |w, i, _| {
+                let bot = hero(w, i);
+                let x = bot.p.pos.x - SPANS[2][0] - wheel::WIDE;
+                if x < 92.0 { return pick(w, i, 2, &[[wheel::WIDE + 59.0, meadow::swell(59.0, -24.0) + 1.0, -24.0], [wheel::WIDE + 77.0, meadow::swell(77.0, -24.0) + 1.0, -24.0]], [wheel::WIDE + 93.0, 5.2, -21.0]); }
+                let [x, y, z] = [[93.0, 5.2, -21.0], [102.0, 5.2, -15.0], [116.0, 5.2, -16.0]].into_iter().chain(meadow::CROWNS).find(|c| if c[0] > 137.0 { c[0] > bot.p.safe.x - SPANS[2][0] - wheel::WIDE + 3.5 } else { c[0] > x + 0.5 }).unwrap_or([204.0, 5.2, -9.0]);
+                tree::spring(&bot, spot(2, wheel::WIDE + x, y, z), Vec2::splat(meadow::CROWN))
+            }, 1800),
+            on("도랑", spot(2, wheel::WIDE + 113.0, 5.2, -3.5), &[], |w, i, t| {
+                let bot = hero(w, i);
+                Input { jump: (33..52).contains(&t) || t > 54, ..bot.walk(spot(2, wheel::WIDE + 140.0, 5.2, -3.5)) }
+            }, 150),
+            on("가시 이랑의 남쪽", spot(2, wheel::WIDE + 136.0, 5.2, -0.5), &[], |w, i, _| thorns(w, i, 4.0), 400),
+            on("가시 이랑의 북쪽", spot(2, wheel::WIDE + 136.0, 5.2, -0.5), &[], |w, i, _| thorns(w, i, -8.0), 600),
+            on("내리막 끝의 이정표", spot(2, wheel::WIDE + 222.0, 8.4, 8.5), &[], |w, i, _| pick(w, i, 2, &[], [wheel::WIDE + 214.0, 8.2, 10.8]), 120),
+            on("벼랑의 디딤돌", Vec3::new(364.4, 0.0, -5.4), &[MEADOW + 4, MEADOW + 6], |w, i, _| w.bot(i), 400),
+            on("내리막", spot(2, wheel::WIDE + 270.6, 14.0, 8.5), &[], |w, i, _| hero(w, i).go(SPANS[2][0] + wheel::WIDE + 262.0, 14.0, 8.5), 300),
+            on("성채의 담 위", spot(2, wheel::WIDE + 301.3, 20.8, -5.2), &[MEADOW + 1], |w, i, _| {
+                let bot = hero(w, i);
+                let input = bot.hoist(spot(2, wheel::WIDE + 299.0, 20.8, 1.0), Vec3::NEG_X);
+                Input { jump: bot.p.ground.is_none() && bot.feet().y > 25.0 && (bot.p.held.jump || bot.p.vel.y < 4.0), ..input }
+            }, 500),
+            // 엉겅퀴밭
+            on("들머리", spot(3, 3.0, 0.0, 11.1), &[], |w, i, _| pick(w, i, 3, &[[3.0, 1.0, 17.0]], [3.0, 0.0, 17.0]), 120),
+            on("첫 홀", spot(3, 11.0, 0.0, 9.0), &[], |w, i, _| seeds(w, i, 0), 1500),
+            on("둘째 홀", spot(3, 48.5, 1.0, -21.0), &[maze::CUPS[0], maze::LAMPS[0]], |w, i, _| seeds(w, i, 1), 2400),
+            on("셋째 홀", spot(3, 72.3, 2.5, 13.0), &[maze::CUPS[1], maze::LAMPS[1]], |w, i, _| seeds(w, i, 2), 2400),
+            on("넷째 홀", spot(3, 103.0, 1.5, -21.8), &[maze::CUPS[2], maze::LAMPS[2]], |w, i, _| seeds(w, i, 3), 2400),
+            on("우리 속", spot(3, 39.4, 1.0, -9.2), &[maze::CAGE], |w, i, _| { let bot = hero(w, i); Input { jump: bot.hop(bot.p.pos.x < SPANS[3][0] + 45.0), ..bot.walk(spot(3, 52.0, 1.0, -12.0)) } }, 400),
+            on("셋째 섬", spot(3, 96.9, 1.5, -11.8), &[], |w, i, _| pick(w, i, 3, &[[104.0, 2.5, -9.0]], [104.0, 1.5, -9.0]), 200),
+            on("둘째 섬", spot(3, 68.0, 2.5, 23.7), &[], |w, i, _| pick(w, i, 3, &[[67.0, 3.5, 26.0]], [67.0, 2.5, 26.0]), 120),
+            // 풍차
+            on("풍차의 턱", spot(4, 26.0, 0.0, 0.0), &[], |w, i, _| {
+                let bot = hero(w, i);
+                if bot.p.stood < 3.0 { tree::spring(&bot, spot(4, 32.4, 3.8, 0.0), Vec2::new(7.2, 4.0)) } else { tree::spring(&bot, spot(4, 42.0, 6.0, 0.0) + Vec3::X * if bot.p.stood > 5.0 { 5.0 } else { 0.0 }, Vec2::new(12.0, 4.0)) }
+            }, 400),
+            on("풍차의 이정표", spot(4, 11.2, 5.5, 0.0), &[], |w, i, _| pick(w, i, 4, &[], [6.5, 5.5, 1.0]), 90),
+            // 성벽
+            on("성벽의 들머리", spot(5, 12.85, 0.0, -3.4), &[], |w, i, _| pick(w, i, 5, &[[24.0, 1.0, 3.0], [27.0, 1.0, 3.0]], [6.5, 0.0, 3.0]), 400),
+            on("꼬마별", spot(5, 172.0, 6.0, -0.7), &[], |w, i, _| {
+                let bot = hero(w, i);
+                if state(w).coins.contains(&spot(5, 172.0, 7.0, -4.0)) { return bot.walk(spot(5, 172.0, 6.0, -4.0)) }
+                tree::spring(&bot, spot(5, 176.0, 11.6, -7.2), Vec2::new(4.0, 1.0))
+            }, 400),
+            on("벼랑 위의 이정표", spot(5, 342.2, 24.0, 0.0), &[], |w, i, _| pick(w, i, 5, &[], [345.0, 24.0, -3.0]), 90),
+        ];
+        crate::solo::everything(Place::Garden, 0, &routes);
+    }
+
+    /// `n`번째 홀에서 씨앗이 되어, 갈 쪽을 등지고 돌풍을 불어 남은 동전으로 날아간다.
+    fn seeds(w: &World, i: usize, n: usize) -> Input {
+        let (bot, floor) = (hero(w, i), state(w));
+        let (p, tee) = (bot.p, maze::ends(n)[0] + Vec3::X * SPANS[3][0]);
+        let Some(seed) = floor.garden.seeds[i] else { return bot.walk(tee) };
+        let near = |c: &&Vec3| maze::LINES[n].windows(2).any(|l| {
+            let (q, way) = (Vec2::new(c.x - SPANS[3][0], c.z) - l[0], l[1] - l[0]);
+            q.dot(way) > 0.0 && q.dot(way) < way.length_squared() && q.perp_dot(way).abs() < 0.1 * way.length()
+        });
+        let Some(coin) = floor.coins.iter().filter(near).min_by(|a, b| a.distance(tee).total_cmp(&b.distance(tee))) else { return Input::default() };
+        let (to, vel) = ((coin - p.pos).with_y(0.0), seed.vel.with_y(0.0));
+        // 한 번 불면 늘 11만큼 밀린다. 그보다 모자라게 밀릴 때는 비스듬히 두 번 불어 맞춘다.
+        let off = to.clamp_length_max(9.0) * 0.9 - vel;
+        let exact = (8.0..14.0).contains(&off.length());
+        let turn = if exact { 0.0 } else { (off.length() / 22.0).min(1.0).acos() };
+        let back = Quat::from_rotation_y(turn) * -off.normalize_or(p.facing);
+        let camera = w.cameras[i];
+        let low = p.pos.y < coin.y + 0.2 && seed.vel.y < 0.4;
+        let now = p.facing.dot(back) > 0.99 && (exact || low || floor.lifts(p.pos));
+        Input { stick: Vec2::new(back.dot(camera.right()), back.dot(camera.heading)), ..bot.cast(Spell::Gust, now) }
+    }
+
+    /// 둥지의 공을 타고 `z`를 지나간다.
+    fn thorns(w: &World, i: usize, z: f32) -> Input {
+        let at = SPANS[2][0] + wheel::WIDE;
+        hero(w, i).ride([at + 134.0, at + 142.0], Vec3::new(at + 136.0, 5.2, 0.0), [at + 141.0, at + 198.6], z)
     }
 
     /// 있는 능력을 다 써도 닫힌 문의 방에 들지 못하고, 그 원소를 모르면 봉인된 두 벽감에도 들지 못한다.

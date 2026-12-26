@@ -11,7 +11,7 @@ use glam::{Quat, Vec2, Vec3};
 use super::WALL;
 use super::tree::spring;
 use crate::camera::{BEHIND, Shot, View, Way};
-use crate::castle::sees_enemy;
+use crate::castle::{Swap, sees_enemy};
 use crate::current::Current;
 use crate::level::{EnemyKind, Level, Look, Switch, SwitchKind};
 use crate::rooms::{Bot, beasts, bell, plate, slide};
@@ -251,10 +251,17 @@ pub(super) fn build(l: &mut Level, at: f32) {
         let (arc, [from, _], _) = STATIONS[station];
         here + spot(arc, from + s, out, top(station, from + s) + y)
     };
-    // 바람길의 가운데마다 놓인 동전이 어디로 가는 길인지 알린다.
+    // 바람길의 가운데마다 놓인 동전이 어디로 가는 길인지 알린다. 혼자면 한 번에 한 길로만 건너므로 넷을 한 길에 모으고, 틈마다 길을 바꾼다.
     for n in 0..GAPS.len() {
-        let coins: Vec<Vec3> = [1, 2].into_iter().flat_map(|line| { let c = &l.floor_mut().currents[first + n]; [0.42, 0.62].map(|t| c.at(line, c.length(line) * t)) }).collect();
-        l.floor_mut().coins.extend(coins);
+        let floor = l.floor_mut();
+        let c = &floor.currents[first + n];
+        let spot = |line: usize, t: f32| c.at(line, c.length(line) * t);
+        let duo = [1, 2].into_iter().flat_map(|line| [0.42, 0.62].map(|t| spot(line, t)));
+        let pairs: Vec<_> = duo.zip([0.34, 0.46, 0.58, 0.7].map(|t| spot(1 + n % 2, t))).collect();
+        for (duo, solo) in pairs {
+            floor.coins.push(duo);
+            floor.swaps.push(Swap::Coin(duo, solo));
+        }
     }
     let floor = l.floor_mut();
     floor.coins.extend([v(24.0, 1.0, 3.0), v(27.0, 1.0, 3.0), v(172.0, 7.0, -4.0), v(334.0, 20.0, 0.0), v(470.0, 25.0, 23.4), v(480.0, 25.0, 16.4)]);
