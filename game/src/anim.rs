@@ -2,7 +2,7 @@
 
 use glam::{Mat3, Mat4, Quat, Vec2, Vec3};
 use gltf::animation::util::ReadOutputs;
-use sim::{DT, Player, STOMP_HIT, STOMP_TICKS, Special};
+use sim::{DT, Player, RADIUS, STOMP_HIT, STOMP_TICKS, Special};
 use std::f32::consts::{PI, TAU};
 
 /// GLB에 담긴 동작의 이름과 같다.
@@ -21,9 +21,29 @@ enum Clip {
     Glide,
     Hang,
     Curl,
+    /// 낮게 감았다 왼쪽 위로 올려 베기.
+    Rise,
+    /// 왼쪽에서 오른쪽 위로 되받아 베기.
+    Back,
+    /// 한 바퀴 돌아 낮게 가르기.
+    Whirl,
+    /// 머리 위에서 내리찍기.
+    Chop,
+    /// 몸을 실어 오른쪽에서 크게 휘두르기.
+    Hook,
+    /// 무기를 겨누고 선 자세.
+    Guard,
+    /// 맞고 날아가는 순간.
+    Struck,
+    /// 한 발을 내밀어 미끄러지며 버티기.
+    Skid,
+    /// 웅크렸다 뛰어오르기.
+    Spring,
+    /// 몸을 던져 내리던지기. 끝은 한 무릎을 꿇은 자세다.
+    Throw,
 }
 
-const CLIPS: [Clip; 11] = [
+const CLIPS: [Clip; 21] = [
     Clip::Idle,
     Clip::Walk,
     Clip::Jog,
@@ -35,7 +55,75 @@ const CLIPS: [Clip; 11] = [
     Clip::Glide,
     Clip::Hang,
     Clip::Curl,
+    Clip::Rise,
+    Clip::Back,
+    Clip::Whirl,
+    Clip::Chop,
+    Clip::Hook,
+    Clip::Guard,
+    Clip::Struck,
+    Clip::Skid,
+    Clip::Spring,
+    Clip::Throw,
 ];
+
+/// 한 번 휘두르는 동작. 숫자는 동작 안의 장면(1초에 30장)이다.
+struct Strike {
+    clip: Clip,
+    /// 앞의 동작이 끝날 무렵 `from`에서 감기 시작해 `coil`에서 멈춘다.
+    from: f32,
+    coil: f32,
+    /// 방울이 떠나는 장면과, 휘두른 힘이 다하는 장면.
+    hit: f32,
+    end: f32,
+    /// 휘두른 힘으로 온몸이 도는 바퀴 수. x는 앞뒤, y는 좌우다.
+    spin: Vec2,
+    /// 솟는 높이와 내딛는 거리. 그림만 움직인다.
+    hop: f32,
+    lunge: f32,
+    /// 두 손으로 쥐고 내리찍는다. 받은 동작 대신 `Skeleton::heaving`을 쓴다.
+    both: bool,
+    /// 땅을 내리찍는다.
+    slam: bool,
+}
+
+const STRIKE: Strike = Strike { clip: Clip::Hook, from: 2.0, coil: 6.0, hit: 7.7, end: 10.5, spin: Vec2::ZERO, hop: 0.0, lunge: 0.0, both: false, slam: false };
+
+/// 1P는 땅을 딛고 온몸의 무게를 싣고, 2P는 떠올라 돌며 가볍게 잇는다.
+const COMBO: [[Strike; 4]; 2] = [
+    [
+        Strike { lunge: 0.16, ..STRIKE },
+        Strike { clip: Clip::Back, from: 2.0, coil: 6.2, hit: 7.55, end: 13.0, lunge: 0.12, ..STRIKE },
+        Strike { clip: Clip::Whirl, from: 2.0, coil: 18.6, hit: 20.2, end: 27.0, lunge: 0.16, ..STRIKE },
+        Strike { clip: Clip::Chop, from: 5.0, coil: 10.5, hit: 12.9, end: 18.0, hop: 0.14, lunge: 0.2, both: true, slam: true, ..STRIKE },
+    ],
+    [
+        Strike { clip: Clip::Rise, from: 2.0, coil: 5.6, hit: 7.15, end: 12.0, hop: 0.08, lunge: 0.1, ..STRIKE },
+        Strike { clip: Clip::Back, from: 2.0, coil: 6.2, hit: 7.55, end: 13.0, spin: Vec2::new(0.0, -1.0), hop: 0.3, lunge: 0.1, ..STRIKE },
+        Strike { clip: Clip::Whirl, from: 14.0, coil: 18.6, hit: 20.2, end: 25.0, spin: Vec2::new(0.0, 1.0), hop: 0.18, lunge: 0.14, ..STRIKE },
+        Strike { clip: Clip::Chop, from: 5.0, coil: 10.5, hit: 12.9, end: 18.0, spin: Vec2::new(-1.0, 0.0), hop: 0.55, lunge: 0.12, slam: true, ..STRIKE },
+    ],
+];
+
+/// 규칙의 방울은 누른 틱에 떠난다. 고리는 이만큼 뒤에 앞을 가른다.
+const WHIP: f32 = 2.0;
+/// 쿨타임이 끝나고도 이만큼 쉬면 처음부터 다시 잇는다.
+const LAPSE: f32 = 36.0;
+/// 싸울 자세로 버티는 틱.
+const READY: f32 = 130.0;
+/// 이보다 빠르게 떨어지면 한 손을 짚고 내려선다.
+const HEAVY: f32 = 19.0;
+const CRASH_TICKS: f32 = 30.0;
+const TUMBLE_TICKS: u32 = 20;
+const HURT_TICKS: u32 = 20;
+/// 고리의 자취를 한 틱에 나누는 수.
+pub const PATH: usize = 8;
+
+/// 0에서 1로 부드럽게 오른다.
+fn ease(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
 
 struct Joint {
     name: String,
@@ -180,15 +268,145 @@ impl Skeleton {
         world
     }
 
-    /// 대롱을 쥔 오른팔을 들어 고리를 입 앞에 댄 자세. 머리를 따라 움직인다.
-    fn blowing(&self, pose: &Pose) -> Pose {
-        let head = self.joint("Head");
-        let face = self.world(pose)[head] * self.joints[head].inverse_bind;
-        // 기본 자세의 팔은 +x로 뻗어 있다. 엄지 쪽(-z)이 대롱의 끝, 손끝(+x)이 부는 쪽이 된다.
-        let tip = Vec3::new(-0.3, 0.9, -0.3).normalize();
-        let ahead = Vec3::NEG_Z.reject_from_normalized(tip).normalize();
-        let grip = Quat::from_mat4(&face) * Quat::from_mat3(&Mat3::from_cols(ahead, ahead.cross(tip), -tip));
-        self.reach(pose, "R", face.transform_point3(WRIST), grip)
+    /// 동작의 `at`번째 장면.
+    fn still(&self, clip: Clip, at: f32) -> Pose {
+        self.sample(clip, at / 30.0)
+    }
+
+    /// 휘두르는 몸 `act`를 지금의 자세에 얹는다. 다리가 달리고 있어도 가슴은 휘두르는 쪽을 본다.
+    fn over(&self, base: &Pose, act: &Pose, [body, hips, legs]: [f32; 3]) -> Pose {
+        let mut pose = base.mix_by(act, |i| match self.joints[i].name.as_str() {
+            "Hips" => body * hips,
+            name if ["Thigh", "Shin", "Foot"].iter().any(|part| name.starts_with(part)) => body * legs,
+            _ => body,
+        });
+        pose.hips = base.hips.lerp(act.hips, body * legs);
+        let spine = self.joint("Spine");
+        let aim = (base.turns[0] * base.turns[spine]).slerp(act.turns[0] * act.turns[spine], body);
+        let twist = pose.turns[0].inverse() * aim;
+        // 허리는 이만큼까지만 비튼다.
+        let angle = twist.to_axis_angle().1;
+        let angle = angle.min(TAU - angle);
+        pose.turns[spine] = Quat::IDENTITY.slerp(twist, (1.0 / angle.max(0.01)).min(1.0));
+        pose
+    }
+
+    /// 휘두르는 동작의 `at`번째 장면.
+    fn play(&self, strike: &Strike, at: f32) -> Pose {
+        if !strike.both {
+            return self.still(strike.clip, at);
+        }
+        let part = if at < strike.hit { (at - strike.coil) / (strike.hit - strike.coil) } else { 1.0 + (at - strike.hit) / (strike.end - strike.hit) };
+        self.heaving(part.clamp(0.0, 2.0))
+    }
+
+    /// 두 손으로 대롱을 치켜들어(0) 앞으로 넘기고(1) 땅까지 내리찍은(2) 자세.
+    fn heaving(&self, part: f32) -> Pose {
+        let key = |a: Vec3, b: Vec3, c: Vec3| if part < 1.0 { a.lerp(b, part) } else { b.lerp(c, part - 1.0) };
+        let v = Vec3::new;
+        let mut pose = self.still(Clip::Guard, 0.0);
+        pose.hips = key(v(0.0, 0.17, 0.06), v(0.0, 0.12, -0.04), v(0.0, -0.04, -0.08));
+        // 엉덩이, 허리, 가슴, 머리를 앞뒤로 젖힌 정도와, 허리를 튼 정도.
+        let bend = key(v(0.10, 0.30, 0.0), v(-0.14, -0.10, 0.0), v(-0.30, -0.42, 0.0));
+        let twist = key(Vec3::X * -0.25, Vec3::ZERO, Vec3::X * 0.2).x;
+        for (name, turn) in [("Hips", bend.x), ("Spine", bend.y * 0.8), ("Chest", bend.y * 0.6), ("Head", -(bend.x + bend.y) * 0.9)] {
+            let i = self.joint(name);
+            pose.turns[i] = Quat::from_rotation_y(if name == "Spine" { twist } else { 0.0 }) * Quat::from_rotation_x(turn) * self.joints[i].turn;
+        }
+        self.step(&mut pose, "L", key(v(-0.13, -0.41, -0.06), v(-0.13, -0.34, -0.24), v(-0.14, -0.41, -0.30)));
+        self.step(&mut pose, "R", key(v(0.14, -0.41, 0.16), v(0.14, -0.40, 0.20), v(0.15, -0.36, 0.28)));
+        // 손은 가슴을 따라 움직인다.
+        let chest = self.matrices(&pose)[self.joint("Chest")];
+        let turn = Quat::from_mat4(&chest);
+        let wrist = key(v(0.05, 0.90, -0.20), v(0.04, 0.60, -0.33), v(0.03, 0.40, -0.31));
+        let tip = key(v(0.20, 0.95, 0.10), v(0.0, 0.45, -0.90), v(0.0, -0.15, -1.0)).normalize();
+        let ahead = (wrist - v(0.0, 0.62, 0.0) - Vec3::Y * 0.2).reject_from_normalized(tip).normalize();
+        let grip = turn * Quat::from_mat3(&Mat3::from_cols(ahead, ahead.cross(tip), -tip));
+        let pose = self.reach(&pose, "R", chest.transform_point3(wrist), grip);
+        // 왼손은 바로 밑을 쥔다. 왼손의 손끝은 -x다.
+        let left = turn * Quat::from_mat3(&Mat3::from_cols(-ahead, tip.cross(ahead), -tip));
+        self.reach(&pose, "L", chest.transform_point3(wrist - tip * 0.085 - v(0.02, 0.0, 0.0)), left)
+    }
+
+    /// 두 발목의 자리.
+    fn ankles(&self, pose: &Pose) -> [Vec3; 2] {
+        let world = self.world(pose);
+        ["FootL", "FootR"].map(|name| world[self.joint(name)].w_axis.truncate())
+    }
+
+    /// 가장 낮은 발이 땅에 닿게 몸을 올리거나 내린다.
+    fn settle(&self, pose: &mut Pose, hold: f32) {
+        let bones = self.matrices(pose);
+        let low = [("FootL", -0.066), ("FootR", 0.066)]
+            .iter()
+            .flat_map(|&(name, x)| [-0.13, 0.05].map(|z| bones[self.joint(name)].transform_point3(Vec3::new(x, -0.49, z)).y))
+            .fold(f32::MAX, f32::min);
+        pose.hips.y += (-0.5 - low) * hold;
+    }
+
+    /// 발목을 `to`에 둔다. 무릎은 굽던 쪽으로 굽고 발바닥의 기울기는 그대로다.
+    fn step(&self, pose: &mut Pose, side: &str, to: Vec3) {
+        let [thigh, shin, foot] = ["Thigh", "Shin", "Foot"].map(|part| self.joint(&format!("{part}{side}")));
+        let world = self.world(pose);
+        let at = |i: usize| world[i].w_axis.truncate();
+        let turn = |i: usize| Quat::from_mat4(&world[i]);
+        let (upper, lower) = (at(shin).distance(at(thigh)), at(foot).distance(at(shin)));
+        let way = to - at(thigh);
+        let far = way.length().clamp(0.1, (upper + lower) * 0.995);
+        let way = way.normalize_or(Vec3::NEG_Y);
+        let bend = (at(shin) - at(thigh)).reject_from_normalized(way) + turn(0) * Vec3::NEG_Z * 0.02;
+        let bend = bend.reject_from_normalized(way).normalize_or(Vec3::NEG_Z);
+        let along = ((upper * upper + far * far - lower * lower) / (2.0 * upper * far)).clamp(-1.0, 1.0);
+        let knee = way * along + bend * (1.0 - along * along).sqrt();
+        let calf = (way * far - knee * upper).normalize();
+        let thigh_turn = Quat::from_rotation_arc((at(shin) - at(thigh)).normalize(), knee) * turn(thigh);
+        let shin_turn = Quat::from_rotation_arc((at(foot) - at(shin)).normalize(), calf) * turn(shin);
+        pose.turns[thigh] = turn(self.joints[thigh].parent.expect("엉덩이")).inverse() * thigh_turn;
+        pose.turns[shin] = thigh_turn.inverse() * shin_turn;
+        pose.turns[foot] = shin_turn.inverse() * turn(foot);
+    }
+
+    /// 한 주먹으로 땅을 짚고 무릎을 꿇은 자세. 대롱은 뒤로 치켜든다.
+    fn kneeling(&self) -> Pose {
+        let mut pose = self.still(Clip::Throw, 15.0);
+        for (name, turn) in [("Hips", Quat::from_rotation_x(-0.25)), ("Spine", Quat::from_rotation_x(-0.3)), ("Head", Quat::from_rotation_x(0.35))] {
+            let i = self.joint(name);
+            pose.turns[i] = turn * if name == "Head" { pose.turns[i] } else { self.joints[i].turn };
+        }
+        let chest = self.joint("Chest");
+        pose.turns[chest] = Quat::from_rotation_y(-0.5) * Quat::from_rotation_x(-0.25);
+        pose.hips = Vec3::new(0.0, -0.18, 0.06);
+        self.step(&mut pose, "L", Vec3::new(-0.13, -0.41, -0.16));
+        self.step(&mut pose, "R", Vec3::new(0.16, -0.36, 0.30));
+        let fist = Quat::from_mat3(&Mat3::from_cols(Vec3::Y, Vec3::NEG_X, Vec3::Z));
+        let pose = self.reach(&pose, "L", Vec3::new(-0.10, -0.40, -0.36), fist);
+        let up = Quat::from_mat3(&Mat3::from_cols(Vec3::new(0.6, 0.5, 0.6).normalize(), Vec3::Y, Vec3::Z));
+        self.reach(&pose, "R", Vec3::new(0.42, 0.36, 0.22), Quat::from_rotation_arc(Vec3::X, up * Vec3::X))
+    }
+
+    /// 한 다리로 땅을 박차고 몸을 던진 자세. 대롱은 뒤로 끈다.
+    fn darting(&self) -> Pose {
+        let pose = self.still(Clip::Whirl, 22.0);
+        let back = Quat::from_rotation_y(-0.9);
+        self.reach(&pose, "R", Vec3::new(0.34, 0.36, 0.30), back)
+    }
+
+    /// 거친 벽(-z)에 왼손과 두 발을 붙이고 미끄러지는 자세.
+    fn clinging(&self) -> Pose {
+        let mut pose = self.still(Clip::Tuck, 0.0);
+        pose.turns[0] = Quat::from_rotation_y(-0.35) * Quat::from_rotation_x(0.12);
+        pose.hips = Vec3::new(0.0, 0.16, -0.06);
+        self.step(&mut pose, "L", Vec3::new(-0.10, -0.32, -0.40));
+        self.step(&mut pose, "R", Vec3::new(0.14, -0.02, -0.40));
+        for side in ["L", "R"] {
+            // 발바닥이 벽을 딛는다.
+            let [shin, foot] = ["Shin", "Foot"].map(|part| self.joint(&format!("{part}{side}")));
+            let parent = Quat::from_mat4(&self.world(&pose)[shin]);
+            pose.turns[foot] = parent.inverse() * Quat::from_rotation_x(1.05) * self.joints[foot].turn;
+        }
+        let flat = Quat::from_mat3(&Mat3::from_cols(Vec3::NEG_Y, Vec3::NEG_Z, Vec3::X));
+        let pose = self.reach(&pose, "L", Vec3::new(-0.14, 0.78, -0.40), flat);
+        self.reach(&pose, "R", Vec3::new(0.44, 0.42, 0.10), Quat::from_rotation_z(-0.5) * Quat::from_rotation_y(-0.5))
     }
 
     /// 몸을 숙이고 두 손바닥을 공에 댄 자세. `ball`은 앞(-z)을 보고 선 몸에서 공의 가운데까지다.
@@ -270,9 +488,6 @@ fn palm(ball: Vec3, s: f32) -> Vec3 {
 pub const FILM: f32 = 0.78;
 /// 막이 바닥에 묻히지 않게 공의 가운데보다 올린 높이.
 pub const FILM_RISE: f32 = 0.06;
-/// 불 때 손목의 자리. 기본 자세에서 잰 좌표다.
-const WRIST: Vec3 = Vec3::new(0.076, 0.512, -0.144);
-/// 바꾸면 고리가 입에 닿게 `WRIST`도 옮긴다.
 const WAND_SIZE: f32 = 0.35;
 /// 대롱의 고리 한가운데. `Skeleton::wand`의 좌표다.
 pub const RING: Vec3 = Vec3::new(0.0, 0.45, 0.0);
@@ -282,6 +497,15 @@ enum State {
     Move,
     Air,
     Land,
+    /// 높은 곳에서 떨어져 한 손을 짚었다.
+    Crash,
+    /// 달리던 쪽을 거슬러 발을 버틴다.
+    Skid,
+    Dash,
+    /// 맞고 날아간다.
+    Hurt,
+    /// 내려찍는다.
+    Pound,
     Curl,
     Glide,
     Hang,
@@ -316,6 +540,9 @@ struct Frame {
     change: f32,
     stretch: f32,
     push: Vec3,
+    lean: Vec2,
+    spin: Vec2,
+    hop: Vec3,
 }
 
 /// 한 캐릭터의 두 모습.
@@ -339,6 +566,32 @@ pub struct Look {
     pub push: Vec3,
     /// 두 손으로 공을 짚어 대롱을 쥘 수 없다.
     pub palms: bool,
+    /// 발을 축으로 기운 정도와, 몸 가운데를 축으로 돈 정도와, 제자리에서 벗어난 만큼.
+    pub lean: Quat,
+    pub spin: Quat,
+    pub hop: Vec3,
+}
+
+impl Look {
+    /// 몸을 세우는 행렬. `face`는 보는 쪽이고 `tilt`만큼 더 돈다. 발밑을 기준으로 늘어난다.
+    pub fn stand(&self, pos: Vec3, face: Quat, tilt: Quat) -> Mat4 {
+        let (middle, feet) = (Vec3::Y * 0.30, Vec3::NEG_Y * RADIUS);
+        let wide = self.size / (1.0 + self.stretch).sqrt();
+        Mat4::from_rotation_translation(face * self.lean, pos + feet)
+            * Mat4::from_rotation_translation(tilt * self.spin, self.hop + middle - feet)
+            * Mat4::from_translation(feet - middle)
+            * Mat4::from_scale(Vec3::new(wide, self.size * (1.0 + self.stretch), wide))
+            * Mat4::from_translation(-feet)
+    }
+}
+
+/// 딛고 선 발. 자세가 바뀌면 끌리지 않고 들어서 옮긴다.
+#[derive(Clone, Copy)]
+struct Foot {
+    at: Vec3,
+    from: Vec3,
+    /// 옮기는 정도. 1이면 딛고 있다.
+    part: f32,
 }
 
 /// 캐릭터 하나의 동작 상태. 규칙(sim)에는 영향을 주지 않는다.
@@ -351,10 +604,37 @@ pub struct Animator {
     /// 바뀌기 전의 자세와, 거기서 넘어오는 남은 틱.
     from: Pose,
     fade: u32,
-    /// 마지막으로 방울을 분 뒤 흐른 시간.
+    span: u32,
+    /// 이어 휘두르는 차례와, 마지막으로 휘두른 뒤 흐른 틱과, 그때의 쿨타임.
+    step: usize,
     blown: f32,
-    /// 대롱을 입 앞으로 올린 정도.
+    beat: f32,
+    /// 휘두르기 시작할 때의 자세와, 공중이었는지.
+    old: Pose,
+    aloft: bool,
+    /// 휘두르는 몸을 얹은 정도.
     raise: f32,
+    feet: [Foot; 2],
+    /// 대롱이 지나온 자리. 뒤가 지금이고, 손 쪽과 고리 끝과 진하기다.
+    path: Vec<(Vec3, Vec3, f32)>,
+    /// 방울이 떠난 자리. 몸이 보는 쪽(-z)을 기준으로 잰다.
+    mouth: Vec3,
+    /// 땅을 세게 친 자리와 세기와 그 뒤 흐른 틱.
+    slam: Option<(Vec3, f32, f32)>,
+    /// 맞은 뒤와, 고리를 놓고 공중제비를 도는 남은 틱.
+    hurt: u32,
+    blow: Vec3,
+    tumble: u32,
+    hooked: bool,
+    safe: u32,
+    /// 발을 굴러 뛰어올랐다.
+    sprung: bool,
+    pounded: bool,
+    /// 홱 돌아선 몸이 따라오는 각도.
+    heading: f32,
+    vel: Vec3,
+    /// x는 앞뒤, y는 좌우로 기운 정도.
+    lean: Spring,
     /// 상자를 들어 팔을 올린 정도.
     lift: f32,
     /// 공을 짚고 버티는 정도와, 마지막으로 짚은 공의 가운데까지.
@@ -385,15 +665,35 @@ const CHANGE_TICKS: f32 = 10.0;
 impl Animator {
     pub fn new(cast: &Cast) -> Self {
         let pose = cast.kid.sample(Clip::Idle, 0.0);
-        let frame = Frame { pose: pose.clone(), beast: cast.beast.sample(Clip::Idle, 0.0), change: 0.0, stretch: 0.0, push: Vec3::ZERO };
+        let frame = Frame { pose: pose.clone(), beast: cast.beast.sample(Clip::Idle, 0.0), change: 0.0, stretch: 0.0, push: Vec3::ZERO, lean: Vec2::ZERO, spin: Vec2::ZERO, hop: Vec3::ZERO };
+        let feet = cast.kid.ankles(&pose).map(|at| Foot { at, from: at, part: 1.0 });
         Self {
             state: State::Move,
             clock: 0.0,
             stride: 0.0,
-            from: pose,
+            from: pose.clone(),
             fade: 0,
-            blown: f32::MAX,
+            span: FADE,
+            step: 0,
+            blown: 1e6,
+            beat: 15.0,
+            old: pose,
+            aloft: false,
             raise: 0.0,
+            feet,
+            path: vec![],
+            mouth: Vec3::NEG_Z * 0.5,
+            slam: None,
+            hurt: 0,
+            blow: Vec3::ZERO,
+            tumble: 0,
+            hooked: false,
+            safe: 0,
+            sprung: false,
+            pounded: false,
+            heading: 0.0,
+            vel: Vec3::ZERO,
+            lean: Spring::default(),
             lift: 0.0,
             brace: 0.0,
             ball: Vec3::NEG_Z,
@@ -415,21 +715,52 @@ impl Animator {
         let skeleton = &cast.kid;
         // 공을 미는 사람은 공에 막혀 속도가 0이고, 공이 몸을 옮긴다.
         let speed = if p.push.is_some() { (p.pos - p.prev_pos).with_y(0.0).length() / DT } else { p.speed() };
+        let mut crash = false;
         if p.ground.is_some() {
             if self.airborne > GRACE {
                 // 세게 떨어질수록 납작해진다.
                 self.stretch.speed.x -= (self.fall * 0.45).min(7.0);
+                if self.fall > HEAVY || self.pounded {
+                    crash = speed < 5.0;
+                    self.slam = Some((p.pos - Vec3::Y * RADIUS, 1.0, 0.0));
+                }
             }
             self.airborne = 0;
+            self.pounded = false;
+            (self.hurt, self.tumble) = (0, 0);
         } else {
-            if self.airborne == 0 && p.vel.y > 4.0 {
-                self.stretch.speed.x += 3.5;
+            if self.airborne == 0 {
+                self.sprung = p.vel.y > 4.0;
+                self.stretch.speed.x += if self.sprung { 3.5 } else { 0.0 };
             }
+            self.pounded |= p.pounding;
             self.airborne += 1;
             self.fall = -p.vel.y;
         }
         let flying = self.airborne > GRACE || (self.airborne > 0 && p.vel.y > 2.0);
-        let landing = (self.state == State::Air && !flying) || (self.state == State::Land && self.clock < 0.45);
+        // 가볍게 내리면 곧 일어선다.
+        let rest = 0.24 + (self.fall * 0.012).clamp(0.0, 0.2);
+        let landing = (matches!(self.state, State::Air | State::Curl | State::Hurt) && !flying) || (self.state == State::Land && self.clock < rest);
+        let crash = crash || self.state == State::Crash && self.clock < CRASH_TICKS * DT && speed < 2.0;
+        // 지난 틱에서 바뀐 속도. 무엇에 부딪히거나 자리를 옮긴 틱은 세지 않는다.
+        let flat = p.vel.with_y(0.0);
+        let pull = (flat - self.vel) / DT;
+        let pull = if pull.length() < 200.0 { pull } else { Vec3::ZERO };
+        self.vel = flat;
+        let brake = -pull.dot(flat.normalize_or_zero());
+        let skidding = p.push.is_none() && speed > if self.state == State::Skid { 1.0 } else { 4.0 } && brake > 22.0 && brake > pull.length() * 0.97;
+
+        // 맞으면 무적이 새로 차고 맞은 쪽에서 튕겨 난다.
+        if p.invulnerable > self.safe && p.active() && p.vel.y > 2.0 && speed > 3.0 {
+            (self.hurt, self.blow) = (HURT_TICKS, flat.normalize());
+        }
+        self.safe = p.invulnerable;
+        if self.hooked && p.hook.is_none() && p.active() && p.vel.y > 0.0 {
+            self.tumble = TUMBLE_TICKS;
+        }
+        self.hooked = p.hook.is_some();
+        self.hurt = self.hurt.saturating_sub(1);
+        self.tumble = if p.pounding || p.gliding || self.hooked || p.dash > 0 { 0 } else { self.tumble.saturating_sub(1) };
 
         let state = if p.sliding.is_some() {
             State::Slide
@@ -437,14 +768,24 @@ impl Animator {
             State::Kick
         } else if p.ride.is_some() {
             State::Ride
-        } else if p.rolling || p.pounding || p.flip > 0 {
-            State::Curl
+        } else if self.hurt > 0 {
+            State::Hurt
+        } else if p.pounding {
+            State::Pound
         } else if p.hook.is_some() {
             State::Hang
+        } else if p.dash > 0 && !p.rolling {
+            State::Dash
+        } else if p.rolling || p.flip > 0 || self.tumble > 0 {
+            State::Curl
         } else if p.gliding {
             State::Glide
         } else if flying {
             State::Air
+        } else if crash {
+            State::Crash
+        } else if skidding {
+            State::Skid
         } else if speed < 1.0 && landing {
             State::Land
         } else if speed < 1.0 && won {
@@ -457,7 +798,13 @@ impl Animator {
             self.state = state;
             self.clock = 0.0;
             self.from = self.now.pose.clone();
-            self.fade = FADE;
+            // 튀어 나가고 부딪는 자세는 한순간에 잡고, 푸는 쪽은 천천히 푼다.
+            self.fade = match state {
+                State::Crash | State::Kick | State::Hurt | State::Dash => 2,
+                State::Air | State::Land | State::Pound | State::Skid | State::Slide => 4,
+                _ => FADE,
+            };
+            self.span = self.fade;
         }
 
         let name = |i: usize| skeleton.joints[i].name.as_str();
@@ -469,25 +816,50 @@ impl Animator {
             // 올라갈 때는 한쪽 무릎을 들고, 떨어질 때는 두 무릎을 모은다.
             State::Air => {
                 let falling = ((4.0 - p.vel.y) / 10.0).clamp(0.0, 1.0);
-                skeleton.looped(Clip::Air, self.clock).mix(&skeleton.looped(Clip::Tuck, self.clock), falling)
+                let air = skeleton.looped(Clip::Air, self.clock).mix(&skeleton.looped(Clip::Tuck, self.clock), falling);
+                // 웅크린 몸이 발끝까지 펴지며 솟는다.
+                let spring = if self.sprung { 1.0 - ease((self.clock - 0.10) / 0.16) } else { 0.0 };
+                air.mix(&skeleton.still(Clip::Spring, self.clock * 40.0), spring)
             }
             // 앞부분의 웅크린 순간부터 쓴다.
-            State::Land => skeleton.sample(Clip::Land, 0.12 + self.clock * 1.6),
-            State::Curl => skeleton.sample(Clip::Curl, 0.0),
+            State::Land => skeleton.sample(Clip::Land, 0.12 + self.clock * if self.fall > 15.0 { 1.6 } else { 2.4 }),
+            // 짚은 채 잠깐 버티다 일어선다.
+            State::Crash => {
+                let up = ease((self.clock * 60.0 - 11.0) / (CRASH_TICKS - 11.0));
+                skeleton.kneeling().mix(&skeleton.looped(Clip::Idle, 0.0), up)
+            }
+            State::Skid => skeleton.still(Clip::Skid, 1.0 + (self.clock * 14.0).min(3.0)),
+            State::Dash => skeleton.darting(),
+            // 앞에서 맞으면 뒤로 젖혀지고, 뒤에서 맞으면 앞으로 엎어진다.
+            State::Hurt if self.blow.dot(p.facing) > 0.3 => skeleton.still(Clip::Whirl, 21.0),
+            State::Hurt => skeleton.still(Clip::Struck, 2.5 + (self.clock * 12.0).min(2.0)),
+            // 팔을 치켜들고 웅크렸다가 두 발로 내리꽂힌다.
+            State::Pound => {
+                let coil = skeleton.sample(Clip::Curl, 0.0).mix_by(&skeleton.sample(Clip::Hang, 0.0), |i| if is_arm(i) { 1.0 } else { 0.0 });
+                coil.mix(&skeleton.still(Clip::Chop, 15.0).mix_by(&skeleton.sample(Clip::Tuck, 0.0), |i| if is_arm(i) { 0.0 } else { 0.8 }), ease((self.clock * 60.0 - 3.0) / 4.0))
+            }
+            // 공중제비의 끝에서는 몸을 편다.
+            State::Curl => {
+                let left = if p.flip > 0 { p.flip } else { self.tumble };
+                let open = if p.rolling { 0.0 } else { 1.0 - ease(left as f32 / 8.0) };
+                skeleton.sample(Clip::Curl, 0.0).mix(&skeleton.still(Clip::Spring, 3.0), open)
+            }
             State::Glide => skeleton.sample(Clip::Glide, 0.0),
-            State::Hang => skeleton.sample(Clip::Hang, 0.0),
-            // 팔로 벽을 짚고 무릎을 모은다.
-            State::Slide => skeleton.sample(Clip::Tuck, 0.0).mix(&skeleton.sample(Clip::Hang, 0.0), 0.5),
-            // 다리를 가장 크게 벌린 순간
-            State::Kick => skeleton.looped(Clip::Sprint, 0.25),
+            // 한 손을 뻗어 몸을 던지고, 줄이 당기면 두 손으로 매달린다.
+            State::Hang => {
+                let thrown = 1.0 - ease((self.clock - 0.08) / 0.15);
+                skeleton.sample(Clip::Hang, 0.0).mix_by(&skeleton.still(Clip::Whirl, 22.0), |i| if ["ArmR", "ForeR", "HandR"].contains(&name(i)) { 0.0 } else { thrown })
+            }
+            State::Slide => skeleton.clinging(),
+            // 벽을 민 다리는 뒤로 곧게 뻗고 앞 무릎을 끌어 올린다.
+            State::Kick => skeleton.still(Clip::Whirl, 21.0),
             // 공의 윗면은 앞으로 구르므로 뒤로 걷는다. 두 팔은 벌려 균형을 잡는다.
             State::Ride => skeleton.looped(Clip::Jog, -self.clock * 2.4).mix_by(&skeleton.sample(Clip::Glide, 0.0), |i| if is_arm(i) { 1.0 } else { 0.0 }),
             State::Dance => skeleton.looped(Clip::Dance, self.clock / skeleton.length(Clip::Dance)),
         };
         if self.fade > 0 {
             self.fade -= 1;
-            let t = 1.0 - self.fade as f32 / FADE as f32;
-            pose = self.from.mix(&pose, t * t * (3.0 - 2.0 * t));
+            pose = self.from.mix(&pose, ease(1.0 - self.fade as f32 / (self.span + 1) as f32));
         }
 
         // 다리는 그대로 두고 팔만 바꾼다.
@@ -516,25 +888,80 @@ impl Animator {
                 self.stretch.speed.x -= 4.0;
             }
         }
-        self.blown += DT;
+        let who = usize::from(p.special == Special::Glide);
+        let still = 1.0 - ease((speed - 0.8) / 3.0);
+        self.blown += 1.0;
         if p.cooldown > self.cooldown {
-            self.blown = 0.0;
+            // 오래 쉬었거나 땅과 공중을 오갔으면 처음부터 잇는다.
+            let anew = self.blown > self.beat + LAPSE || self.aloft != flying;
+            self.step = if anew { 0 } else { (self.step + 1) % 4 };
+            (self.blown, self.beat, self.aloft) = (0.0, p.cooldown as f32, flying);
+            self.old = self.now.pose.clone();
+            self.raise = 1.0;
         }
         self.cooldown = p.cooldown;
-        // 이어서 부는 동안에는 대롱을 내리지 않는다. 두 손을 쓰는 동안에는 대롱이 없다.
-        self.raise += if self.blown < 0.45 && !carrying && p.hook.is_none() { (1.0 - self.raise) * 0.5 } else { -self.raise * 0.15 };
-        if self.raise > 0.01 {
-            // 훅 부는 순간 고개를 내민다.
-            const PUFF: f32 = 0.2;
-            let puff = ((self.blown / PUFF).min(1.0) * PI).sin();
-            let head = skeleton.joint("Head");
-            pose.turns[head] = Quat::from_rotation_x(-0.22 * puff) * pose.turns[head];
-            pose = pose.mix_by(&skeleton.blowing(&pose), |i| if is_arm(i) && name(i).ends_with('R') { self.raise } else { 0.0 });
+        let strike = &COMBO[who][self.step];
+        // 땅에 선 채로는 한동안 겨누고 있고, 달리거나 다른 일을 하면 곧 거둔다.
+        let ready = matches!(state, State::Move | State::Land) && still > 0.5 && !won;
+        let busy = carrying || p.hook.is_some() || matches!(state, State::Slide | State::Kick | State::Glide | State::Hurt | State::Pound | State::Crash | State::Dash);
+        if busy || self.blown > self.beat + if ready && self.brace < 0.1 { READY } else { 8.0 } {
+            self.raise *= if ready && !busy { 0.94 } else { 0.75 };
+            // 다른 몸짓이 끼어들면 이어지지 않는다.
+            self.blown = if busy && self.raise < 0.1 { 1e6 } else { self.blown };
         }
+        let mut spin = Vec2::ZERO;
+        let mut hop = Vec3::ZERO;
+        let grounded = matches!(state, State::Move | State::Land);
+        let stance = if grounded { still * (1.0 - self.brace) } else { 0.0 };
+        if self.raise > 0.01 {
+            let mut act = self.swing(skeleton, who);
+            if self.blown < WHIP {
+                act = self.old.mix(&act, [0.6, 0.9][self.blown as usize]);
+            }
+            let hips = if grounded { 0.3 + 0.7 * stance } else if state == State::Air { 0.7 } else { 0.0 };
+            pose = skeleton.over(&pose, &act, [self.raise, hips, stance]);
+            let gone = ((self.blown - WHIP) / (self.beat * 0.6)).clamp(0.0, 1.0);
+            let whole = if state == State::Air { 1.0 } else { stance };
+            spin = strike.spin * TAU * (1.0 - (1.0 - gone).powf(1.8)) * whole;
+            let up = (self.blown / (self.beat * 0.6 + 1.0)).min(1.0);
+            let back = ease((self.blown / self.beat - 0.5) * 2.0);
+            hop = Vec3::new(0.0, strike.hop * 4.0 * up * (1.0 - up), -strike.lunge * ease((self.blown + 1.0) / 4.0) * (1.0 - back)) * stance * self.raise;
+        }
+        // 뛰어 내리찍는 동작은 발이 땅에 닿는 순간에 친다.
+        if strike.slam && stance > 0.5 && self.blown == (self.beat * if strike.hop > 0.3 { 0.6 } else { 0.25 } + 1.0).round() {
+            self.stretch.speed.x -= 3.0;
+            self.slam = Some((p.pos + p.facing * 0.6 - Vec3::Y * RADIUS, 0.6, 0.0));
+        }
+        self.slam = self.slam.map(|(at, size, age)| (at, size, age + 1.0)).filter(|s| s.2 < 60.0);
+        let standing = if matches!(state, State::Crash | State::Skid) { 1.0 } else { stance * self.raise };
+        if hop.y < 0.01 {
+            skeleton.settle(&mut pose, standing);
+        }
+        self.plant(skeleton, &mut pose, hop, if hop.y < 0.02 && spin == Vec2::ZERO && speed < 0.8 { standing } else { 0.0 });
 
         // 꼬리와 귀는 몸을 뒤늦게 따라간다.
         let turning = self.facing.cross(p.facing).y / DT;
+        let about = self.facing.cross(p.facing).y.atan2(self.facing.dot(p.facing));
         self.facing = p.facing;
+        // 뒤로 홱 돌아서도 몸은 발을 축으로 돌아 따라온다.
+        let left = self.heading - if about.abs() > 0.7 && p.active() { about } else { 0.0 };
+        let left = left - (left / TAU).round() * TAU;
+        // 버티는 동안 미리 돌아서서, 뒤로 뻗은 발로 미끄러진다.
+        self.heading = if state == State::Skid { left + (PI - left) * 0.4 } else { left * if speed < 0.7 { 0.94 } else { 0.72 } };
+        // 도는 안쪽으로, 빨라지는 앞쪽으로 기운다. 맞은 몸은 밀린 쪽으로 꺾인다.
+        let bank = match state {
+            State::Move | State::Skid | State::Dash => Vec2::new((-pull.dot(p.facing) * 0.009).clamp(-0.16, 0.24), (turning * speed * 0.010).clamp(-0.34, 0.34)),
+            State::Hurt => {
+                let side = p.facing.cross(Vec3::Y);
+                Vec2::new(-self.blow.dot(p.facing), -self.blow.dot(side)) * 0.6 * (self.hurt as f32 / HURT_TICKS as f32)
+            }
+            _ => Vec2::ZERO,
+        };
+        self.lean.tick(bank * (1.0 - self.brace), 260.0, 24.0);
+        if self.tumble > 0 && p.flip == 0 {
+            spin.x -= TAU * ease(1.0 - self.tumble as f32 / TUMBLE_TICKS as f32);
+        }
+        spin.y += self.heading;
         let wag = if state == State::Move { (self.stride * TAU).sin() * 0.22 } else { 0.0 };
         let target = Vec2::new((speed * 0.035).min(0.6) + (p.vel.y * 0.035).clamp(-0.7, 0.5), wag - (turning * 0.12).clamp(-0.9, 0.9));
         self.tail.tick(target, 90.0, 9.0);
@@ -565,8 +992,96 @@ impl Animator {
             Special::Glide => cast.beast.looped(Clip::Glide, self.clock / cast.beast.length(Clip::Glide)),
         };
         trail(&cast.beast, &mut beast, self.tail.value * 0.6);
-        let frame = Frame { pose, beast, change, stretch: self.stretch.value.x.clamp(-0.35, 0.3), push: self.ball.with_y(0.0).normalize_or_zero() * self.brace };
+        let frame = Frame { pose, beast, change, stretch: self.stretch.value.x.clamp(-0.35, 0.3), push: self.ball.with_y(0.0).normalize_or_zero() * self.brace, lean: self.lean.value, spin, hop };
         self.before = std::mem::replace(&mut self.now, frame);
+        // 한 바퀴를 다 돈 각도는 0과 같다. 두 틱 사이에서 거꾸로 풀리지 않게 한다.
+        let turned = (self.before.spin - self.now.spin) / TAU;
+        self.before.spin -= turned.round() * TAU;
+
+        // 고리가 지나온 자리를 남긴다. 한 틱에 크게 돌므로 잘게 나눈다.
+        let hot = if self.raise > 0.5 && !busy && p.flip == 0 && !p.rolling && !p.pounding { ease(1.5 - self.blown / (self.beat * 0.45)) } else { 0.0 };
+        if self.path.last().is_some_and(|l| l.0.distance(p.pos) > 4.0) {
+            self.path.clear();
+        }
+        let face = Quat::from_rotation_y((-p.facing.x).atan2(-p.facing.z));
+        for n in 1..=PATH {
+            let t = n as f32 / PATH as f32;
+            let look = self.look(cast, t);
+            if look.beast {
+                self.path.clear();
+                break;
+            }
+            let wand = look.stand(p.prev_pos.lerp(p.pos, t), face, Quat::IDENTITY) * skeleton.wand(&look.bones);
+            self.path.push((wand.transform_point3(Vec3::Y * -0.15), wand.transform_point3(Vec3::Y * 0.78), hot));
+        }
+        if self.blown <= WHIP {
+            let wand = self.look(cast, 1.0).stand(Vec3::ZERO, Quat::IDENTITY, Quat::IDENTITY) * skeleton.wand(&skeleton.matrices(&self.now.pose));
+            self.mouth = wand.transform_point3(RING);
+        }
+        let old = self.path.len().saturating_sub(PATH * 8 + 1);
+        self.path.drain(..old);
+    }
+
+    /// 지금 휘두르고 있는 온몸의 자세. 휘두른 뒤에는 잠깐 버티다 다음 동작을 감고, 더 잇지 않으면 겨눈 자세로 돌아온다.
+    fn swing(&self, skeleton: &Skeleton, who: usize) -> Pose {
+        let (now, next) = (&COMBO[who][self.step], &COMBO[who][(self.step + 1) % 4]);
+        let (age, beat) = (self.blown, self.beat);
+        let at = if age < WHIP {
+            now.coil + (now.hit - now.coil) * (age + 1.0) / (WHIP + 1.0)
+        } else {
+            // 느린 무기일수록 휘두른 힘이 오래 남는다.
+            now.hit + (now.end - now.hit) * (1.0 - (-(age - WHIP) / (1.4 + beat * 0.06)).exp())
+        };
+        let mut pose = skeleton.play(now, at);
+        let wind = ((age / beat - 0.5) * 2.0).clamp(0.0, 1.0);
+        if wind > 0.0 {
+            pose = pose.mix(&skeleton.play(next, next.from + (next.coil - next.from) * ease(wind)), ease(wind * 2.0));
+        }
+        let calm = ease((age - beat - 6.0) / 16.0);
+        if calm > 0.0 {
+            let guard = skeleton.looped(Clip::Guard, age * DT / skeleton.length(Clip::Guard));
+            // 2P는 발끝으로 가볍게 선다.
+            let guard = guard.mix(&skeleton.looped(Clip::Idle, 0.0), [0.0, 0.45][who]);
+            pose = pose.mix(&guard, calm);
+        }
+        pose
+    }
+
+    /// 딛고 선 발을 제자리에 두고, 자세가 멀리 바꾼 발은 들어서 옮긴다. `hold`가 0이면 자세를 그대로 따른다.
+    fn plant(&mut self, skeleton: &Skeleton, pose: &mut Pose, hop: Vec3, hold: f32) {
+        // 발은 내디딘 몸이 아니라 땅에 붙어 있다.
+        let goals = skeleton.ankles(pose).map(|at| at + hop);
+        let swift = self.blown < 5.0;
+        for (n, side) in ["L", "R"].into_iter().enumerate() {
+            let (goal, other) = (goals[n], self.feet[1 - n].part);
+            let foot = &mut self.feet[n];
+            // 처음부터 높이 든 발은 차거나 도는 발이다.
+            if hold < 0.3 || goal.y > -0.2 {
+                *foot = Foot { at: goal, from: goal, part: 1.0 };
+                continue;
+            }
+            if foot.part < 1.0 {
+                foot.part = (foot.part + if swift { 0.34 } else { 0.2 }).min(1.0);
+                let t = ease(foot.part);
+                foot.at = foot.from.lerp(goal, t) + Vec3::Y * (foot.part * PI).sin() * foot.from.distance(goal) * 0.3;
+            } else if foot.at.with_y(0.0).distance(goal.with_y(0.0)) > 0.07 && (swift || other >= 1.0) {
+                (foot.from, foot.part) = (foot.at, 0.0);
+            } else {
+                foot.at.y = goal.y;
+            }
+            skeleton.step(pose, side, goal.lerp(foot.at, hold) - hop);
+        }
+    }
+
+    /// 방울이 떠난 자리. 고리가 지나간 뒤에도 방울은 거기서 앞으로 간다.
+    pub fn mouth(&self) -> Option<Vec3> {
+        (self.blown > WHIP && self.blown < 12.0).then_some(self.mouth)
+    }
+
+    /// 대롱이 지나온 자리와, 땅을 친 자리.
+    #[allow(clippy::type_complexity)]
+    pub fn marks(&self) -> (&[(Vec3, Vec3, f32)], Option<(Vec3, f32, f32)>) {
+        (&self.path, self.slam)
     }
 
     /// 서기, 걷기, 조깅, 질주를 속도에 맞춰 섞는다. 걸음의 위치가 같아서 섞어도 발이 꼬이지 않는다.
@@ -586,6 +1101,7 @@ impl Animator {
         let (a, b) = (&self.before, &self.now);
         let change = a.change + (b.change - a.change) * t;
         let beast = change >= 0.5;
+        let (lean, spin) = (a.lean.lerp(b.lean, t), a.spin.lerp(b.spin, t));
         let bones = if beast { cast.beast.matrices(&a.beast.mix(&b.beast, t)) } else { cast.kid.matrices(&a.pose.mix(&b.pose, t)) };
         Look {
             beast,
@@ -595,6 +1111,9 @@ impl Animator {
             change,
             push: a.push.lerp(b.push, t),
             palms: self.brace > 0.5 && self.raise < 0.1,
+            lean: Quat::from_rotation_z(lean.y) * Quat::from_rotation_x(lean.x),
+            spin: Quat::from_rotation_y(spin.y) * Quat::from_rotation_x(spin.x),
+            hop: a.hop.lerp(b.hop, t),
         }
     }
 }
@@ -617,17 +1136,71 @@ mod tests {
     use super::*;
     use crate::shapes::{BIRD, CAT, ONE, TWO};
 
+    /// 가만히 선 사람과 그의 뼈대. 0은 1P, 1은 2P다.
+    fn stage(who: usize) -> (Player, Cast, Animator) {
+        let mut world = sim::World::new(sim::level::Level::greybox());
+        world.join(0);
+        world.join(1);
+        let mut p = world.players[who].clone().unwrap();
+        (p.pos, p.prev_pos, p.vel, p.facing) = (Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, Vec3::NEG_Z);
+        (p.ground, p.cooldown, p.invulnerable) = (Some(Vec3::Y), 0, 0);
+        let [kid, beast] = [[ONE, CAT], [TWO, BIRD]][who].map(Skeleton::load);
+        let cast = Cast { kid, beast };
+        let animator = Animator::new(&cast);
+        (p, cast, animator)
+    }
+
+    fn go(p: &mut Player, cast: &Cast, animator: &mut Animator) {
+        animator.tick(cast, p, false, false);
+        p.cooldown = p.cooldown.saturating_sub(1);
+        let look = animator.look(cast, 0.5);
+        assert!(look.bones.iter().all(|b| b.is_finite()), "뼈가 깨졌다");
+        assert!(animator.marks().0.iter().all(|m| m.0.is_finite() && m.1.is_finite()), "자취가 깨졌다");
+    }
+
     #[test]
-    fn blowing_holds_the_ring_at_the_mouth() {
-        for glb in [ONE, TWO] {
-            let skeleton = Skeleton::load(glb);
-            for clip in [Clip::Idle, Clip::Jog, Clip::Sprint, Clip::Air] {
-                for i in 0..=10 {
-                    let bones = skeleton.matrices(&skeleton.blowing(&skeleton.looped(clip, i as f32 / 10.0)));
-                    let ring = skeleton.wand(&bones).transform_point3(RING);
-                    // 머리가 움직인 만큼 되돌려 얼굴을 기준으로 잰다.
-                    let ring = bones[skeleton.joint("Head")].inverse().transform_point3(ring);
-                    assert!(ring.distance(Vec3::new(0.0, 0.72, -0.27)) < 0.12, "{clip:?} {i}: 고리가 {ring}에 있다");
+    fn strikes_follow_one_another_and_start_over() {
+        for who in 0..2 {
+            let (mut p, cast, mut animator) = stage(who);
+            let mut strike = |p: &mut Player, rest: u32| {
+                p.cooldown = 15;
+                (0..15 + rest).for_each(|_| go(p, &cast, &mut animator));
+                animator.step
+            };
+            assert_eq!([0; 5].map(|_| strike(&mut p, 0)), [0, 1, 2, 3, 0]);
+            assert_eq!(strike(&mut p, 20), 1);
+            // 조금 쉰 것은 이어지고, 오래 쉬면 처음부터 한다.
+            assert_eq!(strike(&mut p, LAPSE as u32 + 4), 2);
+            assert_eq!(strike(&mut p, 0), 0);
+            // 뛰어오르면 처음부터 한다.
+            (p.ground, p.vel) = (None, Vec3::Y * 9.0);
+            assert_eq!([strike(&mut p, 0), strike(&mut p, 0)], [0, 1]);
+        }
+    }
+
+    #[test]
+    fn the_ring_is_ahead_when_the_bubble_leaves() {
+        // 가장 빠른 무기부터 가장 느린 무기까지
+        let mut beats: Vec<u32> = sim::rpg::WEAPONS.iter().map(|w| w.cooldown).collect();
+        beats.push(8);
+        for (who, beat, how) in (0..2).flat_map(|who| beats.iter().flat_map(move |&beat| (0..3).map(move |how| (who, beat, how)))) {
+            let (mut p, cast, mut animator) = stage(who);
+            match how {
+                0 => {}
+                1 => p.vel = Vec3::NEG_Z * 12.0,
+                _ => p.ground = None,
+            }
+            (0..20).for_each(|_| go(&mut p, &cast, &mut animator));
+            for step in 0..4 {
+                p.cooldown = beat;
+                for tick in 0..beat {
+                    go(&mut p, &cast, &mut animator);
+                    if tick == WHIP as u32 {
+                        let look = animator.look(&cast, 1.0);
+                        let ring = (look.stand(Vec3::ZERO, Quat::IDENTITY, Quat::IDENTITY) * cast.kid.wand(&look.bones)).transform_point3(RING);
+                        assert_eq!(animator.step, step);
+                        assert!(ring.z < -0.35 && ring.x.abs() < 0.75 && ring.y > -0.45, "{who} {beat} {how} {step}: 고리가 {ring}에 있다");
+                    }
                 }
             }
         }

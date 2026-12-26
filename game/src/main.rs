@@ -731,6 +731,8 @@ impl App {
                 if paused && (talk || glad) && self.world.menu.is_none() && p.active() && p.ground.is_some() && p.ride.is_none() {
                     let mut still = p.clone();
                     still.vel = Vec3::ZERO;
+                    // 말하는 동안 막아 둔 쿨타임을 휘두른 것으로 세지 않는다.
+                    animator.cooldown = p.cooldown;
                     animator.tick(&self.casts[i], &still, false, glad);
                     continue;
                 }
