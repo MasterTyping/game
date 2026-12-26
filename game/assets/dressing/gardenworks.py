@@ -259,15 +259,15 @@ def deck(m):
     x, z = 2.25, 2.25
     m.add(lathe([(0.24, 0), (0.2, 0.2), (0.09, 0.3)], 8, wear=0), RUST, (x, 0, z))
     m.add(tube([(x, 0.2, z), (x, 1.9, z), (x + 0.05, 3.5, z)], [0.07, 0.06, 0.04], 6, 2), RUST)
-    m.add(tube([(x + 0.1, 3.1, z), (x - 1.5, 3.05, z)], [0.04, 0.03], 5, 1), RUST)
+    m.add(tube([(x + 0.1, 3.1, z), (x - 1.2, 3.05, z)], [0.04, 0.03], 5, 1), RUST)
     m.add(lathe([(0.03, 0), (0.09, 0.12), (0, 0.42)], 6, wear=0), BRASS, (x + 0.05, 3.5, z))
 
 
 def pennon(m):
     """HillDeck의 깃대에 걸린 해진 깃발. 게임이 천의 색을 준다."""
     cols, rows = 6, 5
-    drop = [1.7, 2.1, 1.75, 2.3, 1.9, 2.15, 1.6]
-    at = lambda i, j: (2.2 - 1.6 * i / cols, 3.05 - drop[i] * j / rows, 2.25 + 0.09 * math.sin(i * 1.6 + j * 0.7) * j / rows)
+    drop = [0.62, 0.85, 0.6, 0.95, 0.7, 0.8, 0.5]
+    at = lambda i, j: (2.2 - 1.2 * i / cols, 3.05 - drop[i] * j / rows, 2.25 + 0.09 * math.sin(i * 1.6 + j * 0.7) * j / rows)
     points = [at(i, j) for i in range(cols + 1) for j in range(rows + 1)]
     n = rows + 1
     faces = [(i * n + j, i * n + j + 1, (i + 1) * n + j + 1, (i + 1) * n + j) for i in range(cols) for j in range(rows) if (i, j) not in ((1, 4), (4, 4))]

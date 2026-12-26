@@ -29,7 +29,7 @@ pub mod works;
 
 /// 제 색을 가진 잎에 곱하는, 볕에 바랜 정도.
 const LEAVES: [u32; 3] = [0xffffff, 0xe4e8da, 0xf4f0d8];
-const PETALS: [u32; 3] = [0xa8506a, 0xb8b4b8, 0xb08c40];
+const PETALS: [u32; 3] = [0x5c2430, 0x33404c, 0x5a4420];
 
 pub const THEME: Theme = Theme {
     floor: (STONE, 0xa4aaa8),
@@ -64,7 +64,6 @@ pub(crate) fn turf(rig: &mut Rig, top: Vec3, wide: f32, deep: f32) {
 
 /// 다가가면 켜지는 것의 모습. 번호는 `sim::garden`의 엉겅퀴밭(60부터)와 풍차(80부터)의 것이다.
 pub fn lock(out: &mut Vec<Instance>, group: usize, at: Vec3, on: bool, time: f32) {
-    let spin = Quat::from_rotation_y(time * 1.6);
     match group {
         // 반쪽 열쇠. 손이 닿는 높이보다 조금 위에 띄운다.
         61 | 81 => {
@@ -79,10 +78,16 @@ pub fn lock(out: &mut Vec<Instance>, group: usize, at: Vec3, on: bool, time: f32
             fx::sprite(out, at, 3.4, (warm, 0.4), (0, 0.0, 0.0));
             devices::motes(out, at - Vec3::Y * 0.8, 0.8, warm, time, group as u32, 8);
             // 머리는 엉겅퀴밭에, 이는 풍차에 있어 부러진 자리가 서로 맞는다.
-            let mut rig = Rig::new(out, at + Vec3::Y * if group == 61 { -0.9 } else { 0.8 }, spin);
+            // 얇은 옆모습은 열쇠로 읽히지 않아서, 다 돌지 않고 앞을 보며 흔들린다.
+            let sway = Quat::from_rotation_y((time * 1.2).sin() * 0.6);
+            let mut rig = Rig::new(out, at + Vec3::Y * if group == 61 { -0.9 } else { 0.8 }, sway);
             rig.lucent(if group == 61 { KeyBow } else { KeyBit }, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(1.5), Vec3::splat(1.5));
             if group == 61 {
                 devices::inlay(&mut rig, KeyGlass, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(1.5), warm, 1.0);
+            } else {
+                // 이의 목에도 머리와 같은 네 잎 유리가 박혀 있어 한 벌로 보인다.
+                let size = Vec3::new(1.0, 1.0, 3.6);
+                devices::inlay(&mut rig, KeyGlass, Vec3::Y * (-0.51 - 0.72 * size.y), Quat::IDENTITY, size, warm, 1.0);
             }
         }
         // 섬의 등불. 위에서 보므로 지붕을 덮지 않는다.
@@ -171,7 +176,8 @@ pub(crate) fn gale(out: &mut Vec<Instance>, b: &Boss, time: f32) {
         let seed = n as f32 * 0.618;
         let along = (time * if strong { 0.42 } else { 0.2 } + seed).fract() - 0.5;
         let at = Vec3::new(along * LONG, 0.3 + (seed * 7.3).fract() * 3.0, (seed * 3.7).fract() * 40.0 - 20.0);
-        if at.x > 0.0 && at.x < LEE && at.z.abs() < sim::garden::hill::TOWER[0] || at.length() > sim::garden::hill::RIM {
+        // 꼬리까지 풍차의 뒤를 비켜 간다.
+        if at.x > 0.0 && at.x < LEE + 4.6 && at.z.abs() < sim::garden::hill::TOWER[0] + 0.8 || at.length() > sim::garden::hill::RIM {
             continue;
         }
         if n % 2 == 0 {
