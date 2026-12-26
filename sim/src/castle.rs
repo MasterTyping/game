@@ -584,7 +584,7 @@ impl Level {
 
     /// 둘이 다 이 안에 있는 동안 한 화면을 함께 보는 구역. 6m 벗어나면 나눈다. 혼자면 `shot`과 같다. 보스방에는 두지 않는다.
     pub fn both(&mut self, low: Vec3, high: Vec3, view: View) {
-        assert!(matches!(view, View::Chase { .. } | View::Fixed(_)), "둘을 함께 담을 수 없는 화면이다: {view:?}");
+        assert!(!matches!(view, View::Rail { .. }), "둘을 함께 담을 수 없는 화면이다: {view:?}");
         self.floor_mut().zones.push(Zone { low, high, view, act: Act::Both });
     }
 

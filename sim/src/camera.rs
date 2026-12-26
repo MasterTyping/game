@@ -463,14 +463,20 @@ impl View {
 
     /// 둘을 함께 담을 때 몸보다 위를 보는 만큼. 여느 눈높이는 둘레의 여유가 대신하므로, 머리 위의 큰 것을 보라고 적은 화면만 올린다.
     fn over(self) -> f32 {
-        self.shot().map_or(0.0, |s| if s.aim > 4.0 { s.aim } else { 0.0 })
+        match self {
+            View::Chase { shot, .. } if shot.aim > 4.0 && shot.ahead >= 0.0 => shot.aim,
+            _ => 0.0,
+        }
     }
 
-    /// 거리만 `far`로 바꾸고 몸보다 `aim`만큼 위를 화면의 가운데에 둔다.
+    /// 거리만 `far`로 바꾸고 몸보다 `aim`만큼 위를 화면의 가운데에 둔다. 옆에서 보는 화면은 적은 만큼 위를 비춰, 위의 사람이 상태판에 가리지 않는다.
     fn from(mut self, far: f32, aim: f32) -> Self {
+        let aside = matches!(self, View::Side { .. });
         if let Some(shot) = self.shot_mut() {
             let (up, back) = shot.pitch().sin_cos();
-            *shot = Shot { back: back * far, up: up * far, ahead: 0.0, aim, solid: false, ..*shot };
+            // 앞에서 보는 화면도 뒤쫓는 것이 상태판 밑으로 내려오게 적은 만큼 위를 비춘다.
+            let aim = if aside || shot.ahead < 0.0 { shot.aim } else { aim };
+            *shot = Shot { back: back * far, up: if aside { shot.up } else { up * far }, ahead: 0.0, aim, solid: false, ..*shot };
         }
         self
     }
@@ -914,8 +920,8 @@ impl World {
             let mut camera = self.cameras[i];
             let turned = !camera.cut && (view != camera.view || joint != camera.joint);
             // 한 화면이 막 합쳐졌다. 그 뒤로는 무대가 옮겨 가도 미끄러져 간다.
-            // 방의 첫인상을 비추는 동안에는 둘의 가운데를 재지 않았으므로, 끝나면 옛 방에 남은 값을 버린다.
-            let fresh = camera.cut || !camera.joint || !matches!(camera.view, Some(View::Chase { .. }) | None);
+            // 여는 화면이나 비추던 순간이나 멈춘 화면이 끝나도 새로 합친 것과 같다. 그동안 둘의 가운데를 따라가지 않았다.
+            let fresh = camera.cut || !camera.joint || camera.view.is_some_and(|v| v.middle().is_some());
             let kept = |zone: Option<usize>| floor.zip(zone).and_then(|(f, n)| f.zones.get(n)).is_some_and(|z| z.act != Act::Near);
             let kept = [zones[i], camera.zone].map(kept);
             let merged = kept.contains(&true) && joint != camera.joint;
@@ -983,7 +989,7 @@ impl World {
                 camera.lean = if fresh { goal } else { was_lean + (goal - was_lean) * 0.07 };
                 let foe = middle + camera.lean;
                 Some(shown.embrace(around(&camera, middle), &[a, b, foe]))
-            } else if let ([Some(a), Some(b)], true, View::Chase { .. }) = (pair, joint, shown) {
+            } else if let ([Some(a), Some(b)], true, View::Chase { .. } | View::Side { .. }) = (pair, joint, shown) {
                 let middle = a.midpoint(b);
                 Some((middle, shown.wide(around(&camera, middle), b - a)))
             } else {

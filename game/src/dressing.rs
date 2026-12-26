@@ -302,7 +302,7 @@ fn busy(level: &Level, floor: &Floor, snug: bool) -> Vec<Bounds> {
     }
     level.brambles.iter().for_each(|b| out.push(Bounds { low: b.low, high: b.high }.wide(Vec3::splat(0.5))));
     // 쏘거나 부딪혀야 하는 벽과 숨은 것은 눈에 띄어야 한다.
-    let shown = |b: &&Block| !matches!(b.look, Look::Floor | Look::Prop | Look::Hedge | Look::Low(_) | Look::Unseen | Look::Stage | Look::Slope);
+    let shown = |b: &&Block| !matches!(b.look, Look::Floor | Look::Prop | Look::Hedge | Look::Low(_) | Look::Unseen | Look::Stage | Look::Tray | Look::Slope);
     level.blocks.iter().filter(shown).for_each(|b| out.push(bounds(b).wide(Vec3::splat(0.9))));
     out
 }

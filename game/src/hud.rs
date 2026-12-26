@@ -245,6 +245,13 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t:
             }
         }
     }
+    if let Some(sim::clock::belfry::Great::Rolling(_)) = world.level.floor.as_ref().filter(|_| world.room() == Some(sim::clock::BELFRY) && world.place() == Place::Clock).map(|f| f.clock.peal.great)
+        && !world.paused()
+    {
+        for (n, &(pose, rect)) in views.iter().enumerate() {
+            chaser(ui, world, pose, rect, players.get(n).copied().filter(|_| views.len() > 1), k);
+        }
+    }
     if let [(_, (_, first)), (_, (at, _))] = views {
         let axis = if split.stacked { Vec2::Y } else { Vec2::X };
         let middle = (*first + *at).dot(axis) / 2.0;
@@ -329,6 +336,28 @@ fn partner(ui: &mut Ui, i: usize, worn: Option<Element>, (at, far): (Vec3, f32),
     let under = out.is_none_or(|angle| angle.sin() > 0.5);
     let label = middle + Vec2::Y * if under { -size * 1.25 - 20.0 * k } else { size * 1.25 };
     outlined(ui, &format!("{far:.0}m"), label, 18.0 * k, rgba(CREAM, 1.0), Align::Center);
+}
+
+/// 뒤쫓는 큰 종이 화면 밖이면 가장자리에서 그쪽과 남은 거리를 알린다. `who`가 없으면 가장 뒤처진 사람에게서 잰다.
+fn chaser(ui: &mut Ui, world: &World, pose: Pose, rect: Rect, who: Option<usize>, k: f32) {
+    let Some(floor) = &world.level.floor else { return };
+    let bell = sim::clock::belfry::center(floor.clock.peal.great);
+    let near = world.players.iter().enumerate().filter(|(i, _)| who.is_none_or(|w| w == *i)).filter_map(|(_, p)| p.as_ref().filter(|p| p.active()));
+    let Some(far) = near.map(|p| p.pos.x - bell.x - sim::clock::belfry::ROUND).filter(|far| *far > 0.0).min_by(f32::total_cmp) else { return };
+    let (spot, Some(angle)) = beacon(pose, rect, bell, (rect.0 + Vec2::new(60.0, 212.0) * k, rect.0 + rect.1 - Vec2::new(60.0, 62.0) * k)) else { return };
+    // 가까울수록 크고 밝다.
+    let near = 1.0 - (far / 16.0).clamp(0.0, 1.0);
+    let size = (30.0 + 10.0 * near) * k;
+    ui.pin(spot, size, angle, rgba(INK, 1.0), rgba(RED, 1.0));
+    let (gold, unit) = (rgba(0xe2ae52, 1.0), size / 30.0);
+    let mut part = |x: f32, y: f32, w: f32, h: f32, round: f32| ui.rect(spot + Vec2::new(x - w / 2.0, y - h / 2.0) * unit, Vec2::new(w, h) * unit, gold, round * unit);
+    part(0.0, -14.0, 7.0, 7.0, 3.5);
+    part(0.0, -3.0, 18.0, 20.0, 8.0);
+    part(0.0, 7.0, 28.0, 5.0, 2.5);
+    part(0.0, 12.5, 7.0, 7.0, 3.5);
+    // 오른쪽 가장자리에서는 글자가 잘리지 않게 왼쪽에 적는다.
+    let (side, align) = if spot.x > rect.0.x + rect.1.x * 0.8 { (-1.3, Align::Right) } else { (1.3, Align::Left) };
+    outlined(ui, &format!("{far:.0}m"), spot + Vec2::new(size * side, -12.0 * k), 20.0 * k, rgba(CREAM, 1.0), align);
 }
 
 /// 월드의 점을 `low`와 `high` 사이에 가둔 자리와, 거기에 담기지 않으면 그 점이 있는 쪽(화면의 각).
@@ -806,6 +835,9 @@ fn offer(ui: &mut Ui, world: &World, i: usize, device: Option<Device>, pad: &Bin
         match door.skill.filter(|&s| !world.can(s)) {
             _ if world.passable(door) => line(ui, &[(&key, if world.solo() { "들어가기" } else { "함께 들어가기" })]),
             Some(skill) => line(ui, &[("", &fill("잠긴 문  필요한 능력: {0}", &[&skill.name()]))]),
+            // 저울 우물의 문은 스위치가 아니라 종이 연다.
+            None if floor.place == Place::Clock && [sim::clock::well::CHIME, sim::clock::FRONT, sim::clock::FACE, sim::clock::HOUR].map(Some).contains(&door.group) => line(ui, &[("", "잠긴 문  모두 모여 종을 울리면 열린다")]),
+            None if floor.place == Place::Clock && door.group == Some(sim::clock::SONG) => line(ui, &[("", "잠긴 문  제 빛깔의 박마다 태엽을 두드리면 열린다")]),
             None => line(ui, &[("", "잠긴 문  같은 색 스위치를 켜면 열린다")]),
         }
         return;

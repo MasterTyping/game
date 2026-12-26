@@ -1,10 +1,19 @@
 //! 성 2층 "태엽 탑". 배치는 `halls`, 자동 입력은 `run`에 있고 여기에는 이야기와 보스가 있다.
 //!
-//! 앞마당 | 톱니 현관 | 사슬 수직갱 | 시계판 | 추의 방 | 오르골 | 조립 벨트 | 종탑과 강하 | 째깍의 무대(`face`)
+//! 앞마당 | 톱니 현관 | 저울 우물 | 시계판 | 추의 방 | 오르골 | 되풀이되는 일 분 | 종탑과 강하 | 째깍의 무대(`face`)
 
+pub mod arbor;
+pub mod belfry;
+pub mod court;
+pub mod dial;
+pub mod echo;
 pub mod face;
 pub(crate) mod halls;
+pub mod nave;
 mod run;
+pub mod sway;
+pub mod tune;
+pub mod well;
 pub mod works;
 
 use glam::{Quat, Vec3};
@@ -27,7 +36,7 @@ pub(crate) const ENTER: &[Line] = &[
     say(Speaker::One, "종이 몇 번 울렸지?"),
     blush(Speaker::Shadow, "...서른여섯 번. 올 때까지 다 셌어."),
     tease(Speaker::Two, "종만 센 것은 아니었군."),
-    say(Speaker::One, "발판은 가까이 올 때까지 기다렸다가 타자. 톱니에는 닿지 말자."),
+    say(Speaker::One, "움직이는 것은 박자를 보고 타자. 톱니에는 닿지 말자."),
 ];
 pub(crate) const BOSS: &[Line] = &[
     shout(CLOCK, "손님. 약속보다 삼 초 늦었다."),

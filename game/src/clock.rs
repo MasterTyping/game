@@ -1,7 +1,14 @@
 //! 태엽 탑의 장식과 보스 째깍.
 
+pub mod court;
+pub mod dial;
+pub mod echo;
 pub mod face;
+pub mod nave;
+pub mod peal;
 pub mod sway;
+pub mod tune;
+pub mod well;
 pub mod works;
 
 use glam::{Quat, Vec3};
@@ -9,8 +16,8 @@ use sim::DT;
 use sim::boss::{Boss, Prop, PropKind, RING_WIDTH};
 use sim::arena::Stage;
 use sim::castle::{Blade, Floor, Place};
-use sim::clock::{BELFRY, BELT, BURST, DIAL, DRUM, FUSE, HALL, LASH, LASH_ARC, ORGEL, PENDULUM, REV, SHAFT, SLOPES, SPANS, TRACK, YARD, act, charge, lane, licking, swing, tooth, waits};
-use sim::level::{Block, Level, Look};
+use sim::clock::{BELFRY, BELT, BURST, DIAL, FUSE, HALL, LASH, LASH_ARC, ORGEL, PENDULUM, REV, SHAFT, SPANS, TRACK, YARD, act, charge, lane, licking, swing, waits};
+use sim::level::Level;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::dressing::gothic;
@@ -27,8 +34,6 @@ const AGED: [u32; 3] = [0x9a8050, 0x665a50, 0x5a5e68];
 const IRON: u32 = 0x5b5561;
 /// 붉은 구리 기둥을 그을린 쇠빛으로 누르는 곱수.
 const SOOT: Vec3 = Vec3::new(0.40, 0.52, 0.68);
-/// 오르골의 놋쇠 띠와 돌기가 장난감처럼 반짝이지 않게 누르는 곱수.
-const DULL: Vec3 = Vec3::new(0.36, 0.38, 0.42);
 const WARN: u32 = fx::DANGER;
 
 pub const THEME: Theme = Theme {
@@ -41,163 +46,137 @@ pub const THEME: Theme = Theme {
 };
 
 
-/// 벽시계: 방, 서쪽 끝에서 잰 자리, 지름, 초침이 도는 빠르기, 남쪽에서 돌아선 각도. 시계판 방에서는 벽 전체가 시계다.
-const FACES: [(usize, [f32; 3], f32, f32, f32); 15] = [
+/// 벽시계: 방, 서쪽 끝에서 잰 자리, 지름, 초침이 도는 빠르기, 남쪽에서 돌아선 각도. 시계판의 방은 `dial`이 그린다.
+const FACES: [(usize, [f32; 3], f32, f32, f32); 6] = [
     // 방마다 가는 길의 끝을 막는 큰 시계
     (YARD, [69.4, 18.6, 0.0], 11.0, 0.5, -FRAC_PI_2),
-    (PENDULUM, [187.4, 16.6, -2.5], 8.5, 0.7, -FRAC_PI_2),
-    (BELFRY, [296.0, 12.6, 0.0], 11.0, 0.4, -FRAC_PI_2),
-    // 종탑의 천장이 낮아지는 턱마다 하나씩. 비탈을 달려 내려가는 내내 앞에 보인다.
-    (BELFRY, [98.5, 56.8, 0.0], 8.4, 0.5, -FRAC_PI_2),
-    (BELFRY, [154.5, 44.8, 0.0], 8.4, 0.6, -FRAC_PI_2),
-    (BELFRY, [210.5, 32.8, 0.0], 8.4, 0.7, -FRAC_PI_2),
-    (HALL, [9.0, 7.0, -7.5], 4.6, 0.8, 0.0),
+    (PENDULUM, [197.4, 13.4, 1.0], 9.0, 0.7, -FRAC_PI_2),
+    (HALL, [62.5, 7.4, -7.5], 4.6, 0.8, 0.0),
     (HALL, [222.5, 7.2, -7.5], 5.0, 1.0, 0.0),
     // 신자석의 끝을 막는 큰 시계. 높이 12m의 톱니벽 위로 온전히 보이게 건다.
     (HALL, [229.4, 19.9, 0.0], 10.0, 0.3, -FRAC_PI_2),
-    (SHAFT, [16.0, 6.5, -4.5], 5.0, 0.7, 0.0),
-    (SHAFT, [40.0, 32.2, -4.5], 13.0, 0.4, 0.0),
-    (DIAL, [24.0, 15.0, -4.5], 29.0, 0.12, 0.0),
     (PENDULUM, [6.0, 10.0, -6.5], 5.0, 0.8, 0.0),
-    (PENDULUM, [143.0, 12.0, -6.5], 7.0, 0.5, 0.0),
-    (BELFRY, [15.0, 43.0, -7.5], 9.0, 0.6, 0.0),
 ];
 
 /// 벽에 붙어 도는 톱니의 줄: 방, 처음과 끝의 x, 낮은 쪽과 높은 쪽의 y, 벽의 z, 사이.
 const TRAINS: [(usize, [f32; 2], [f32; 2], f32, f32); 8] = [
-    (HALL, [16.0, 54.0], [6.6, 8.0], -7.75, 5.0),
+    (HALL, [12.0, 28.0], [3.0, 8.0], -7.75, 5.0),
+    (HALL, [38.0, 54.0], [3.0, 8.0], -7.75, 5.0),
     (HALL, [82.0, 156.0], [5.0, 7.1], -7.75, 6.4),
     (HALL, [180.0, 197.0], [5.0, 7.4], -7.75, 6.0),
     (PENDULUM, [14.0, 85.0], [15.0, 18.4], -6.75, 5.4),
-    (PENDULUM, [150.0, 196.0], [12.0, 18.0], -6.75, 5.6),
-    (BELT, [6.0, 116.0], [8.0, 11.0], -4.75, 7.4),
-    (BELT, [12.0, 116.0], [19.5, 22.6], -4.75, 7.0),
-    (BELT, [12.0, 116.0], [34.0, 37.0], -4.75, 6.6),
+    (BELT, [28.0, 46.0], [8.0, 12.0], -4.75, 6.6),
+    (BELT, [75.6, 82.0], [21.0, 25.0], -4.75, 6.4),
+    (BELT, [110.0, 117.0], [35.0, 38.0], -4.75, 6.0),
 ];
 
 /// 구덩이 밑에 누워 도는 톱니: 방, x와 z, 지름, `AGED`의 차례.
-const DEEP_GEARS: [(usize, f32, f32, f32, usize); 6] = [
-    (HALL, 164.0, -1.5, 8.5, 1),
-    (HALL, 172.4, 1.8, 8.5, 0),
+const DEEP_GEARS: [(usize, f32, f32, f32, usize); 5] = [
+    (HALL, 164.0, -4.5, 8.5, 1),
+    (HALL, 171.4, 12.8, 8.5, 0),
     (PENDULUM, 72.6, 1.5, 8.5, 0),
     (PENDULUM, 80.6, -1.5, 8.5, 1),
     (PENDULUM, 86.6, 3.8, 4.4, 2),
-    (PENDULUM, 165.5, -2.5, 5.0, 0),
 ];
 
 /// 북쪽 벽에 기대선 괘종시계: 방, 바닥의 자리.
-const CASES: [(usize, [f32; 3]); 11] = [
+const CASES: [(usize, [f32; 3]); 9] = [
     (YARD, [10.0, 0.0, -7.2]),
     (YARD, [50.5, 7.5, -7.2]),
-    (HALL, [5.0, 0.0, -7.2]),
-    (HALL, [66.0, 0.0, -7.2]),
-    (HALL, [199.0, 0.0, -7.2]),
-    (SHAFT, [9.0, 0.0, -4.2]),
+    (HALL, [5.4, 0.0, -7.2]),
+    (HALL, [71.0, 0.0, -7.2]),
+    (HALL, [199.0, 2.4, -7.2]),
     (PENDULUM, [4.0, 0.0, -6.2]),
     (PENDULUM, [64.0, 0.0, -6.2]),
-    (PENDULUM, [152.0, 0.0, -6.2]),
-    (BELT, [6.0, 0.0, -4.2]),
-    (BELFRY, [270.0, 0.0, -7.2]),
+    (PENDULUM, [150.0, 0.0, -6.2]),
+    (BELT, [5.4, 0.0, -4.2]),
 ];
 
-/// 갱의 북쪽 벽을 뚫은 큰 창: 가운데의 x, 턱의 높이, 폭과 높이의 배율. 턱은 앞에 선 사람의 머리보다 높다.
-const LIGHTS: [[f32; 4]; 7] = [
-    [31.5, 3.0, 1.5, 2.0],
-    [9.5, 26.0, 1.45, 1.6],
-    [17.5, 26.0, 1.45, 1.6],
-    [50.3, 17.0, 1.1, 1.5],
-    [35.2, 43.8, 1.3, 1.25],
-    [42.2, 43.8, 1.3, 1.25],
-    [49.2, 43.8, 1.3, 1.25],
-];
+/// 저울 우물의 유리 밖, 잘록한 목 양옆의 벽을 뚫은 큰 창: 가운데의 x, 턱의 높이, 폭과 높이의 배율.
+const LIGHTS: [[f32; 4]; 2] = [[10.6, 20.0, 1.3, 1.4], [49.4, 20.0, 1.3, 1.4]];
 
 /// 길가의 촛대: 방, 바닥의 자리.
-const CANDLES: [(usize, [f32; 3]); 87] = [
+const CANDLES: [(usize, [f32; 3]); 82] = [
     (YARD, [14.0, 0.0, -6.6]),
-    (YARD, [30.0, 0.0, -6.6]),
-    (YARD, [14.0, 0.0, 8.0]),
+    (YARD, [14.0, 0.0, 6.6]),
+    (YARD, [46.0, 3.75, 1.2]),
+    (YARD, [24.0, 0.0, 17.6]),
     (YARD, [55.0, 7.5, -6.6]),
     (YARD, [64.0, 7.5, -6.4]),
-    (YARD, [56.0, 7.5, 9.0]),
-    (YARD, [66.0, 7.5, 9.0]),
-    (HALL, [38.0, 0.0, -6.2]),
-    (HALL, [38.0, 0.0, 7.0]),
-    (HALL, [52.0, 0.0, 7.0]),
-    (HALL, [66.0, 0.0, 7.0]),
+    (YARD, [56.6, 7.5, 6.8]),
+    (YARD, [66.0, 7.5, 6.8]),
+    (HALL, [1.6, 0.0, -6.6]),
+    (HALL, [1.6, 0.0, 19.6]),
+    (HALL, [6.6, 0.0, 19.6]),
+    (HALL, [58.4, 0.0, 19.0]),
+    (HALL, [66.0, 0.0, 14.6]),
     (HALL, [74.0, 0.0, -6.2]),
     (HALL, [157.0, 0.0, 5.6]),
-    (HALL, [180.0, 0.0, 5.6]),
+    (HALL, [179.0, 0.0, 10.0]),
     (HALL, [180.0, 0.0, -5.8]),
-    (HALL, [190.0, 0.0, 5.6]),
-    (HALL, [200.0, 0.0, -5.8]),
-    (HALL, [200.0, 0.0, 5.6]),
-    (HALL, [210.0, 0.0, 5.6]),
-    (HALL, [224.0, 0.0, 5.4]),
-    (SHAFT, [25.0, 14.0, -4.2]),
-    (SHAFT, [50.0, 14.0, -4.2]),
-    (SHAFT, [27.0, 23.5, -4.2]),
-    (SHAFT, [44.5, 23.5, -4.2]),
-    (SHAFT, [26.0, 41.0, -4.2]),
-    (SHAFT, [51.5, 41.0, -4.2]),
-    (SHAFT, [12.5, 50.0, -4.2]),
-    (SHAFT, [19.0, 50.0, -4.2]),
+    (HALL, [189.8, 2.4, -7.0]),
+    (HALL, [202.0, 2.4, -7.0]),
+    (HALL, [211.0, 2.4, -7.0]),
+    (HALL, [189.0, 2.2, 12.6]),
+    (HALL, [201.0, 2.2, 14.0]),
+    (HALL, [220.0, 0.0, -6.6]),
+    (SHAFT, [13.0, 0.0, -4.2]),
+    (SHAFT, [37.6, 0.0, -4.2]),
+    (SHAFT, [10.0, 14.0, -4.2]),
+    (SHAFT, [19.8, 14.0, -4.2]),
+    (SHAFT, [6.6, 50.0, -4.2]),
+    (SHAFT, [11.0, 50.0, -4.2]),
+    (SHAFT, [44.0, 50.0, -4.2]),
+    (SHAFT, [53.6, 50.0, -4.2]),
     (DIAL, [7.0, 0.0, -4.2]),
     (DIAL, [41.0, 0.0, -4.2]),
-    (DIAL, [2.4, 15.0, -4.2]),
-    (DIAL, [45.6, 15.0, -4.2]),
-    (PENDULUM, [31.0, 12.0, -6.3]),
-    (PENDULUM, [38.0, 12.0, -6.3]),
-    (PENDULUM, [46.0, 12.0, -6.3]),
+    (DIAL, [2.4, 0.0, -4.2]),
+    (DIAL, [45.6, 0.0, -4.2]),
+    (PENDULUM, [21.6, 12.0, -6.3]),
+    (PENDULUM, [50.6, 0.0, -6.3]),
     (PENDULUM, [56.0, 0.0, -6.2]),
     (PENDULUM, [66.0, 0.0, 6.2]),
     (PENDULUM, [95.0, 0.0, -15.0]),
-    (PENDULUM, [95.0, 0.0, 15.0]),
     (PENDULUM, [133.0, 0.0, -15.0]),
-    (PENDULUM, [133.0, 0.0, 15.0]),
-    (PENDULUM, [147.0, 0.0, 6.2]),
-    (PENDULUM, [157.0, 0.0, -6.2]),
-    (PENDULUM, [175.0, 0.0, 6.2]),
-    (PENDULUM, [187.0, 0.0, 6.2]),
-    (ORGEL, [2.0, 0.0, 6.0]),
-    (ORGEL, [2.0, 0.0, 18.0]),
-    (ORGEL, [2.0, 0.0, -12.0]),
-    (ORGEL, [16.0, 0.0, -18.5]),
-    (ORGEL, [38.0, 0.0, -12.0]),
-    (ORGEL, [38.0, 0.0, 8.0]),
-    (ORGEL, [13.8, 40.0, 0.0]),
-    (ORGEL, [13.8, 40.0, 6.3]),
-    (ORGEL, [26.2, 40.0, -1.5]),
-    (BELT, [12.0, 0.0, -4.2]),
-    (BELT, [32.0, 0.0, -4.2]),
-    (BELT, [47.0, 0.0, -4.2]),
-    (BELT, [68.0, 0.0, -4.2]),
-    (BELT, [93.0, 0.0, -4.2]),
-    (BELT, [110.0, 0.0, -4.2]),
-    (BELT, [33.0, 13.0, -4.2]),
-    (BELT, [46.0, 13.0, -4.2]),
-    (BELT, [58.5, 13.0, -4.2]),
-    (BELT, [90.0, 13.0, -4.2]),
-    (BELT, [108.0, 13.0, -4.2]),
-    (BELT, [15.0, 26.0, -4.2]),
-    (BELT, [28.0, 26.0, -4.2]),
-    (BELT, [83.0, 26.0, -4.2]),
-    (BELT, [94.0, 26.0, -4.2]),
+    (PENDULUM, [147.0, 0.0, -6.2]),
+    (PENDULUM, [159.6, 2.4, -6.2]),
+    (PENDULUM, [176.4, 2.4, -6.2]),
+    (PENDULUM, [159.6, 2.4, 6.2]),
+    (PENDULUM, [176.4, 2.4, 6.2]),
+    (PENDULUM, [194.0, 0.0, -6.2]),
+    (BELT, [2.6, 0.0, -4.2]),
+    (BELT, [21.0, 0.0, -4.2]),
+    (BELT, [27.0, 0.0, -4.2]),
+    (BELT, [37.0, 0.0, -4.2]),
+    (BELT, [50.4, 7.2, -4.2]),
+    (BELT, [60.4, 14.4, -4.2]),
+    (BELT, [81.6, 14.4, -4.2]),
+    (BELT, [91.0, 26.0, -4.2]),
+    (BELT, [109.2, 26.0, -4.2]),
+    (BELT, [117.0, 26.0, -4.2]),
     (BELT, [109.0, 26.0, -4.2]),
-    (BELFRY, [13.0, 0.0, -6.8]),
+    (ORGEL, [3.2, 1.2, 8.0]),
+    (ORGEL, [3.2, 1.2, -8.0]),
+    (ORGEL, [20.0, 1.2, 18.6]),
+    (ORGEL, [33.0, 1.2, -13.0]),
+    (ORGEL, [15.4, 40.0, -4.0]),
+    (ORGEL, [24.6, 40.0, -4.0]),
+    (ORGEL, [25.5, 40.0, 2.4]),
+    (BELFRY, [3.0, 0.0, -6.8]),
     (BELFRY, [27.0, 0.0, -6.8]),
-    (BELFRY, [31.5, 48.0, -13.0]),
-    (BELFRY, [45.0, 48.0, -9.5]),
-    (BELFRY, [45.0, 48.0, 9.5]),
-    (BELFRY, [92.5, 36.0, -13.4]),
-    (BELFRY, [92.5, 36.0, 13.4]),
-    (BELFRY, [151.0, 24.0, -13.4]),
-    (BELFRY, [151.0, 24.0, 13.4]),
-    (BELFRY, [209.0, 12.0, -13.4]),
-    (BELFRY, [209.0, 12.0, 13.4]),
-    (BELFRY, [268.0, 0.0, -13.5]),
-    (BELFRY, [268.0, 0.0, 13.5]),
-    (BELFRY, [281.0, 0.0, -13.5]),
-    (BELFRY, [281.0, 0.0, 13.5]),
+    (BELFRY, [31.5, 48.0, -7.6]),
+    (BELFRY, [44.0, 48.0, -7.6]),
+    (BELFRY, [44.0, 48.0, 7.6]),
+    (BELFRY, [91.0, 36.0, -7.8]),
+    (BELFRY, [91.0, 36.0, 7.8]),
+    (BELFRY, [151.0, 24.0, -7.8]),
+    (BELFRY, [151.0, 24.0, 7.8]),
+    (BELFRY, [209.0, 12.0, -7.8]),
+    (BELFRY, [209.0, 12.0, 7.8]),
+    (BELFRY, [270.0, 0.0, -6.6]),
+    (BELFRY, [270.0, 0.0, 6.6]),
+    (BELFRY, [283.0, 0.0, -12.0]),
+    (BELFRY, [283.0, 0.0, 12.0]),
     (BELFRY, [293.5, 0.0, -6.8]),
     (BELFRY, [293.5, 0.0, 6.8]),
 ];
@@ -303,18 +282,23 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     let mut rig = Rig::new(out, Vec3::ZERO, Quat::IDENTITY);
     // 북쪽 벽을 두르는 나무판: 방, 처음과 끝, 바닥, 벽의 z
     for (room, [from, to], base, z) in [
-        (YARD, [0.0, 46.0], 0.0, -8.0),
-        (YARD, [46.0, 70.0], 7.5, -8.0),
-        (HALL, [0.0, 160.0], 0.0, -8.0),
-        (HALL, [176.5, 230.0], 0.0, -8.0),
-        (SHAFT, [0.0, 58.0], 0.0, -5.0),
+        (YARD, [0.0, 31.0], 0.0, -8.0),
+        (YARD, [47.0, 70.0], 7.5, -8.0),
+        (HALL, [0.0, 8.0], 0.0, -8.0),
+        (HALL, [68.0, 160.0], 0.0, -8.0),
+        (HALL, [176.5, 185.0], 0.0, -8.0),
+        (HALL, [189.0, 212.0], 2.4, -8.0),
+        (HALL, [217.0, 230.0], 0.0, -8.0),
         (PENDULUM, [0.0, 20.0], 0.0, -7.0),
         (PENDULUM, [48.0, 69.0], 0.0, -7.0),
-        (PENDULUM, [139.0, 163.0], 0.0, -7.0),
-        (PENDULUM, [168.0, 198.0], 0.0, -7.0),
-        (BELT, [0.0, 34.0], 0.0, -5.0),
-        (BELT, [42.0, 70.0], 0.0, -5.0),
-        (BELT, [90.0, 118.0], 0.0, -5.0),
+        (PENDULUM, [140.0, 153.0], 0.0, -7.0),
+        (PENDULUM, [159.0, 177.0], 2.4, -7.0),
+        (PENDULUM, [183.0, 198.0], 0.0, -7.0),
+        (BELT, [0.0, 23.0], 0.0, -5.0),
+        (BELT, [25.0, 38.0], 0.0, -5.0),
+        (BELT, [49.0, 58.0], 7.2, -5.0),
+        (BELT, [59.0, 84.0], 14.4, -5.0),
+        (BELT, [90.0, 118.0], 26.0, -5.0),
     ] {
         let (west, long) = (SPANS[room][0] + from + 0.5, to - from - 1.0);
         let row = |out: &mut Rig, shape, y, z, step: f32, half: Vec3, color| {
@@ -378,9 +362,9 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     for b in floor.blades.iter().filter(hung) {
         let pivot = b.from.midpoint(b.to) + Vec3::Y * PIVOT;
         let broad = b.from.x > SPANS[BELFRY][0] + 40.0;
-        rig.turned(SwingAxle, pivot, Quat::IDENTITY, v(0.5, 0.5, if broad { 14.8 } else { 7.8 }), Vec3::ONE);
+        rig.turned(SwingAxle, if broad { pivot.with_z(0.0) } else { pivot }, Quat::IDENTITY, v(0.5, 0.5, if broad { 9.0 } else { 7.8 }), Vec3::ONE);
         if broad {
-            for z in [-14.7, 14.7] {
+            for z in [-8.8, 8.8] {
                 let foot = pivot.with_z(z) - Vec3::Y * (PIVOT + 1.5);
                 for i in 0..4 {
                     rig.turned(DrumShaft, foot + Vec3::Y * i as f32 * 2.65, Quat::IDENTITY, v(0.47, 2.65, 0.47), SOOT);
@@ -390,47 +374,40 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
         }
     }
     clutter(&mut rig);
-    orgel(&mut rig, level);
-    pipes(rig.out);
-    belt(&mut rig, level);
-    belfry(&mut rig);
     face::decor(out, level);
     sway::decor(out);
+    well::decor(out);
+    court::decor(out);
+    nave::decor(out);
+    dial::decor(out);
+    tune::decor(out);
+    echo::decor(out);
+    peal::decor(out, level);
 }
 
 /// 방 가장자리의 부품 상자와 태엽 더미, 벽등.
 fn clutter(rig: &mut Rig) {
     for (i, (room, spot)) in [
         (YARD, [7.0, 0.0, 6.8]),
-        (YARD, [38.0, 0.0, -6.6]),
+        (YARD, [44.4, 3.75, -6.9]),
         (YARD, [57.0, 7.5, 6.8]),
-        (HALL, [12.0, 0.0, 6.8]),
-        (HALL, [63.0, 0.0, 6.9]),
+        (HALL, [2.2, 0.0, 17.0]),
+        (HALL, [59.4, 0.0, 17.4]),
         (HALL, [74.0, 0.0, -6.8]),
         (HALL, [156.0, 0.0, -6.8]),
-        (HALL, [186.0, 0.0, -6.8]),
-        (HALL, [211.0, 0.0, 6.8]),
-        (SHAFT, [14.0, 0.0, -4.0]),
-        (SHAFT, [5.0, 14.0, -4.0]),
-        (SHAFT, [48.0, 41.0, -4.0]),
+        (HALL, [183.6, 0.0, -6.8]),
+        (HALL, [219.0, 0.0, 6.8]),
         (DIAL, [2.0, 0.0, -3.8]),
         (DIAL, [46.0, 0.0, -3.8]),
         (PENDULUM, [2.0, 0.0, 5.8]),
         (PENDULUM, [24.0, 12.0, -6.0]),
         (PENDULUM, [62.0, 0.0, 5.8]),
-        (PENDULUM, [136.0, 0.0, -6.0]),
-        (PENDULUM, [149.0, 0.0, 5.8]),
+        (PENDULUM, [142.4, 0.0, 9.0]),
         (PENDULUM, [193.0, 0.0, -5.8]),
-        (ORGEL, [3.0, 0.0, -3.0]),
-        (ORGEL, [36.5, 0.0, 17.0]),
-        (ORGEL, [30.0, 0.0, -17.5]),
-        (BELT, [10.0, 0.0, -4.0]),
-        (BELT, [45.0, 0.0, -4.0]),
-        (BELT, [30.0, 13.0, -4.0]),
-        (BELT, [68.0, 26.0, -4.0]),
-        (BELFRY, [27.0, 0.0, 6.8]),
-        (BELFRY, [44.0, 48.0, -6.6]),
-        (BELFRY, [276.0, 0.0, 6.8]),
+        (BELT, [32.6, 0.0, -4.0]),
+        (BELT, [50.0, 7.2, -4.0]),
+        (BELT, [79.6, 14.4, -4.0]),
+        (BELT, [115.4, 26.0, -4.0]),
     ]
     .into_iter()
     .enumerate()
@@ -445,15 +422,14 @@ fn clutter(rig: &mut Rig) {
         (HALL, [2.0, 158.0], 2.6, -8.0, 13.0),
         (HALL, [180.0, 226.0], 2.6, -8.0, 11.0),
         (PENDULUM, [8.0, 18.0], 2.6, -7.0, 9.0),
-        (PENDULUM, [22.0, 48.0], 14.6, -7.0, 8.0),
+        (PENDULUM, [23.0, 48.0], 14.6, -7.0, 8.0),
         (PENDULUM, [50.0, 68.0], 2.6, -7.0, 8.0),
-        (PENDULUM, [142.0, 162.0], 2.6, -7.0, 9.0),
-        (PENDULUM, [170.0, 196.0], 2.6, -7.0, 8.0),
-        (BELT, [4.0, 116.0], 2.6, -5.0, 14.0),
-        (BELT, [6.0, 112.0], 15.6, -5.0, 14.0),
-        (BELT, [12.0, 116.0], 28.6, -5.0, 14.0),
-        (BELFRY, [4.0, 28.0], 3.0, -8.0, 11.0),
-        (BELFRY, [4.0, 28.0], 25.0, -8.0, 11.0),
+        (PENDULUM, [146.0, 154.0], 3.0, -7.0, 7.0),
+        (PENDULUM, [185.0, 196.0], 3.0, -7.0, 8.0),
+        (BELT, [4.0, 37.0], 3.2, -5.0, 8.0),
+        (BELT, [55.0, 56.0], 10.4, -5.0, 8.0),
+        (BELT, [59.6, 80.0], 17.6, -5.0, 9.0),
+        (BELT, [91.0, 118.0], 29.2, -5.0, 8.6),
     ] {
         for i in 0..=((to - from) / step) as u32 {
             let [x, y, z] = at(room, [from + i as f32 * step, base, wall]).to_array();
@@ -461,113 +437,6 @@ fn clutter(rig: &mut Rig) {
         }
     }
     rig.material = PLAIN;
-}
-
-/// 오르골을 둘러싼 벽의 관. 벽과 함께 바깥에서는 보이지 않는 도형으로 세운다.
-fn pipes(out: &mut Vec<Instance>) {
-    let mut rig = Rig::new(out, at(ORGEL, [20.0, 0.0, 0.0]), Quat::IDENTITY);
-    for side in 0..4 {
-        let turn = Quat::from_rotation_y(side as f32 * FRAC_PI_2);
-        for i in 0..20 {
-            let x = i as f32 - 9.5;
-            let tall = 38.0 - x.abs() * 2.2;
-            let foot = turn * Vec3::new(x * 0.78, -2.0, -26.9);
-            rig.turned(HallShaft, foot, turn, Vec3::new(0.65, tall / 3.0, 1.0), hex(0xc0c4cc));
-            rig.turned(HallLunette, foot + turn * Vec3::new(0.0, 5.0, 0.6), turn, Vec3::new(0.07, 0.2, 1.0), hex(DARK));
-        }
-    }
-}
-
-/// 오르골의 통. 놋쇠 띠를 두르고 네 면에 음을 튕기는 돌기를 박는다.
-fn orgel(rig: &mut Rig, level: &Level) {
-    let middle = at(ORGEL, [20.0, 0.0, 0.0]);
-    let (half, high) = DRUM;
-    let v = Vec3::new;
-    for side in 0..4 {
-        let turn = Quat::from_rotation_y(side as f32 * FRAC_PI_2);
-        for i in 0..=(high / 5.0) as u32 {
-            let y = (i as f32 * 5.0).clamp(0.3, high - 0.45);
-            for k in 0..7 {
-                rig.turned(DrumBand, middle + turn * v((k as f32 - 3.0) * half / 3.5, y, half), turn, v(half / 7.0, 0.25, 0.15), DULL);
-            }
-        }
-        for n in 0..70 {
-            let seed = side * 131 + n;
-            let spot = v((random(seed) - 0.5) * (half * 2.0 - 1.6), 1.6 + random(seed + 57) * (high - 3.2), half);
-            rig.turned(DrumPin, middle + turn * spot, turn, v(0.2, 0.2, 0.3), DULL);
-        }
-        // 귀퉁이의 꼬인 기둥
-        for i in 0..13 {
-            rig.turned(DrumShaft, middle + turn * v(half, i as f32 * high / 13.0, half), Quat::IDENTITY, v(0.47, high / 13.0, 0.47), SOOT * v(0.32, 0.45, 0.55));
-        }
-    }
-    // 계단마다 통에서 뻗은 까치발
-    for n in 0..15 {
-        let foot = tooth(n) - Vec3::Y * 0.95;
-        let inward = (middle - foot).with_y(0.0).normalize();
-        rig.turned(DrumBracket, foot + inward * 1.5, Quat::from_rotation_arc(Vec3::Z, inward), v(0.25, 0.65, 2.7), Vec3::ONE);
-        // 움직이지 않는 계단에만 판돌을 깐다.
-        if let Some(b) = level.blocks.iter().find(|b| b.look == Look::Prop && (b.center + Vec3::Y * b.half.y).distance(tooth(n)) < 0.1) {
-            rig.material = STONE;
-            rig.turned(Box, tooth(n) - Vec3::Y * 0.1, Quat::IDENTITY, Vec3::new(b.half.x * 2.0 + 0.1, 0.24, b.half.z * 2.0 + 0.1), hex(THEME.floor.1));
-            rig.material = PLAIN;
-        }
-    }
-    // 바닥에 새긴 다섯 줄 악보
-    for i in 0..5 {
-        rig.part(Box, [middle.x, 0.02, 12.6 + i as f32 * 1.5], [38.0, 0.04, 0.12], 0x8c8e92);
-    }
-    rig.turned(InlaidClef, v(middle.x - 11.0, 0.0, 16.2), Quat::IDENTITY, v(0.8, 0.05, 0.8), Vec3::splat(0.5));
-    for i in 3..11 {
-        let spot = Vec3::new(middle.x - 17.0 + i as f32 * 3.4, 0.01, 12.6 + (random(i + 300) * 5.0).floor() * 1.5);
-        rig.turned(InlaidNote, spot, Quat::IDENTITY, v(1.0, 0.05, 1.0), Vec3::splat(0.5));
-    }
-}
-
-/// 단마다 남쪽 옆면에 벨트를 굴리는 바퀴를 단다.
-fn belt(rig: &mut Rig, level: &Level) {
-    let [west, east] = SPANS[BELT];
-    let deck = |b: &&Block| (west..east).contains(&b.center.x) && b.half.x > 5.0 && b.half.y < 0.5 && b.half.z > 4.0;
-    for b in level.blocks.iter().filter(deck) {
-        let face = Vec3::new(b.center.x, b.center.y - 0.15, b.center.z + b.half.z + 0.06);
-        let count = (b.half.x * 2.0 / 1.5).round();
-        let step = b.half.x * 2.0 / count;
-        for i in 0..count as u32 {
-            let x = b.center.x - b.half.x + (i as f32 + 0.5) * step;
-            rig.turned(BeltFrame, face.with_x(x) - Vec3::Z * 0.06, Quat::IDENTITY, Vec3::new(step / 2.0, 0.42, 0.15), Vec3::ONE);
-        }
-        // 벨트 위의 이음매. 발밑이 흐르는 쪽을 보여 준다.
-        for i in 0..(b.half.x * 2.0 / 2.5) as u32 {
-            let x = b.center.x - b.half.x + 1.2 + i as f32 * 2.5;
-            rig.turned(Box, Vec3::new(x, b.center.y + b.half.y + 0.03, 0.0), Quat::IDENTITY, Vec3::new(0.16, 0.05, b.half.z * 1.9), hex(IRON));
-        }
-    }
-}
-
-/// 종탑의 큰 종과, 비탈 가장자리의 난간.
-fn belfry(rig: &mut Rig) {
-    let bell = at(BELFRY, [38.0, 54.5, -6.6]);
-    rig.turned(GreatBell, bell, Quat::IDENTITY, Vec3::new(2.05, 2.3, 2.05), Vec3::ONE);
-    rig.turned(BellFrame, bell, Quat::IDENTITY, Vec3::new(3.8, 6.6, 0.4), Vec3::ONE);
-    for (from, to) in SLOPES.into_iter().map(|[a, b, _]| (a, b)) {
-        let (from, to) = (at(BELFRY, [from.0, from.1, 0.0]), at(BELFRY, [to.0, to.1, 0.0]));
-        let turn = Quat::from_rotation_arc(Vec3::X, (to - from).normalize());
-        for z in [-14.8, 14.8] {
-            for i in 0..=11 {
-                let foot = |i: u32| from.lerp(to, i as f32 / 11.0).with_z(z);
-                rig.turned(RailPost, foot(i), Quat::IDENTITY, Vec3::new(0.18, 1.56, 0.18), Vec3::ONE);
-                if i < 11 {
-                    rig.turned(SlopeRail, foot(i).midpoint(foot(i + 1)), turn, Vec3::new((to - from).length() / 22.0, 1.12, 0.1), Vec3::ONE);
-                }
-            }
-        }
-        // 비탈에 가로지른 디딤돌
-        for i in 1..15 {
-            rig.material = STONE;
-            rig.turned(Box, from.lerp(to, i as f32 / 15.0) + Vec3::Y * 0.02, turn, Vec3::new(0.35, 0.06, 29.0), hex(THEME.trim));
-            rig.material = PLAIN;
-        }
-    }
 }
 
 /// 보스가 만든 물건.

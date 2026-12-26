@@ -16,6 +16,8 @@ pub enum Motion {
     /// 값이 1이 될 때까지 `at`을 지나는 `axis`를 `angle`(라디안)만큼 돈다.
     Turn { at: Vec3, axis: Vec3, angle: f32 },
     Slide(Vec3),
+    /// `Turn`과 같은 길을 돌지만 상자는 기울지 않는다. 축에 매단 발판이다.
+    Orbit { at: Vec3, axis: Vec3, angle: f32 },
 }
 
 #[derive(Clone, Debug)]
@@ -41,6 +43,7 @@ impl Set {
                 (pivot + turn * (at - pivot), turn * rot)
             }
             Motion::Slide(way) => (at + way * value, rot),
+            Motion::Orbit { at: pivot, axis, angle } => (pivot + Quat::from_axis_angle(axis, angle * value) * (at - pivot), rot),
         }
     }
 
@@ -55,11 +58,15 @@ impl Level {
     pub fn turning(&mut self, blocks: &[usize], motion: Motion, refuge: Vec3) -> usize {
         let spot = |&n: &usize| {
             let b = &self.blocks[n];
-            assert!(matches!(b.look, Look::Stage | Look::Unseen), "움직이는 상자는 층이 직접 그리는 모습이어야 한다: {:?}", b.look);
+            assert!(matches!(b.look, Look::Stage | Look::Unseen | Look::Tray), "움직이는 상자는 층이 직접 그리는 모습이어야 한다: {:?}", b.look);
             (n, b.center, b.rot)
         };
         let blocks = blocks.iter().map(spot).collect();
-        let motion = if let Motion::Turn { at, axis, angle } = motion { Motion::Turn { at, axis: axis.normalize(), angle } } else { motion };
+        let motion = match motion {
+            Motion::Turn { at, axis, angle } => Motion::Turn { at, axis: axis.normalize(), angle },
+            Motion::Orbit { at, axis, angle } => Motion::Orbit { at, axis: axis.normalize(), angle },
+            slide => slide,
+        };
         let sets = &mut self.floor_mut().sets;
         sets.push(Set { motion, blocks, value: 0.0, was: 0.0, steady: false, refuge });
         sets.len() - 1
@@ -129,7 +136,10 @@ impl World {
             return true;
         }
         // 지금 자리에 있는 것이 새 값에서 갈 자리.
+        let hung = set.blocks.first().map_or(Vec3::ZERO, |b| set.at(value, (b.1, b.2)).0 - set.at(set.value, (b.1, b.2)).0);
         let carried = |p: Vec3| match set.motion {
+            // 기울지 않으므로 상자가 간 만큼만 간다. 그래서 한 벌에 상자는 하나다.
+            Motion::Orbit { .. } => p + hung,
             Motion::Turn { at, axis, angle } => at + Quat::from_axis_angle(axis, angle * (value - set.value)) * (p - at),
             Motion::Slide(way) => p + way * (value - set.value),
         };

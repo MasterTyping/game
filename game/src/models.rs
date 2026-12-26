@@ -99,9 +99,9 @@ pub(crate) fn symbol(order: usize) -> (Shape, Vec3, Vec3) {
 
 /// 안내판에 적을 동작과 버튼.
 fn lesson_text(lesson: Lesson, player: usize, device: Option<Device>, pad: &Binds) -> (&'static str, String) {
-    let Buttons { jump, special, dash, attack, spell, .. } = match device {
+    let Buttons { jump, special, dash, attack, spell, other, .. } = match device {
         // 도트로 찍으면 알아보기 어려운 기호는 말로 적는다.
-        Some(Device::Keyboard(1)) => Buttons { special: "/ 키".into(), dash: "쉼표".into(), attack: "마침표".into(), spell: "따옴표".into(), ..buttons(device, pad) },
+        Some(Device::Keyboard(1)) => Buttons { special: "/ 키".into(), dash: "쉼표".into(), attack: "마침표".into(), spell: "따옴표".into(), other: "\\ 키".into(), ..buttons(device, pad) },
         _ => buttons(device, pad),
     };
     match lesson {
@@ -118,6 +118,13 @@ fn lesson_text(lesson: Lesson, player: usize, device: Option<Device>, pad: &Bind
         Lesson::Ride => ("공 타기", special),
         Lesson::WallKick => ("벽 차기", jump),
         Lesson::Cast(element) => (Spell::of(element, player).name(), spell),
+        Lesson::Wind => ("접시 올리기", spell),
+        Lesson::Latch => ("짝의 태엽 걸기", other),
+        Lesson::Strike => ("함께 조였다 놓기", spell),
+        Lesson::Turn => ("태엽 조이기", spell),
+        Lesson::Echo => ("분신 남기기", spell),
+        Lesson::Trace => ("쥐고 달리다 놓기", spell),
+        Lesson::Mate => ("짝의 분신 남기기", other),
     }
 }
 
@@ -1113,7 +1120,7 @@ fn signs(out: &mut Vec<Instance>, world: &World, devices: [Option<Device>; 2], p
     let known = || world.level.signs.iter().filter(|s| s.lesson.skill().is_none_or(|skill| world.can(skill)));
     for sign in known() {
         // 혼자면 비어 있는 자리의 안내는 필요 없다.
-        let Some(reader) = &world.players[sign.player] else { continue };
+        let Some(reader) = world.players[sign.player].as_ref().filter(|_| !matches!(sign.lesson, Lesson::Latch | Lesson::Mate) || world.solo()) else { continue };
         let open = unveiled(sign, known(), reader.prev_pos.lerp(reader.pos, t));
         if open == 0.0 {
             continue;
@@ -1309,7 +1316,6 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
         }
         Place::Clock => {
             clock::face::scene(out, world, time);
-            clock::sway::scene(out, floor, &world.level, time);
         }
         Place::Crystal => crystal::ballroom::scene(out, world, time),
         Place::Heart => {
@@ -1616,7 +1622,7 @@ pub(crate) fn blocks(out: &mut Vec<Instance>, world: &World) {
                 drop(&mut rig, Vec3::Y * (1.0 + bob), Quat::IDENTITY, Vec3::new(0.4, 0.44, 0.4), hex(forms::color(Some(Element::Water))) * 0.85);
             }
             Look::Barrier if world.level.gates.iter().any(|g| g.block == n) => rooms::lattice(out, b.center, b.half),
-            Look::Sealed(Element::Earth) | Look::Barrier | Look::Unseen | Look::Stage | Look::Ghost | Look::Ball(_) => {}
+            Look::Sealed(Element::Earth) | Look::Barrier | Look::Unseen | Look::Stage | Look::Tray | Look::Ghost | Look::Ball(_) => {}
         }
         if outer(b) {
             out[from..].iter_mut().filter(|i| i.material == STONE).for_each(|i| i.form = UNCAST);

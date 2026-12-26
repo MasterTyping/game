@@ -175,7 +175,7 @@ impl Frost {
         if self.holds(tick) { self.until - tick } else { 0 }
     }
 
-    fn freeze(&mut self, now: u32, ticks: u32) {
+    pub(crate) fn freeze(&mut self, now: u32, ticks: u32) {
         self.lag += now.saturating_sub(self.from).min(self.until - self.from);
         (self.from, self.until) = (now, now + ticks);
     }

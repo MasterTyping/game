@@ -234,7 +234,9 @@ impl Body<'_> {
         };
         // 0은 연출이 없다는 뜻이다.
         let part = self.part.map_or(0.0, |p| p.max(0.001));
-        let form = pack(element, kind, code(self.form.now), part);
+        // 멀리서 두르는 윤곽의 빛깔은 누구인지를 따른다.
+        let second = u32::from(matches!(self.shape, Two | Bird)) << 4;
+        let form = pack(element, kind, code(self.form.now) | second, part);
         out.push(Instance { model: self.model, color: Vec4::ONE, material: HERO, shape: self.shape as u32, bones: self.bones, form });
         if self.grow() < 0.01 {
             return;

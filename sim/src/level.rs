@@ -63,6 +63,8 @@ pub enum Look {
     Vine,
     /// 언 웅덩이. 위에서만 단단하다.
     Ice,
+    /// 층이 직접 그리는, 위에서만 단단한 판.
+    Tray,
 }
 
 impl Look {
@@ -97,7 +99,7 @@ impl Block {
 
     /// 위에서만 단단한 것을 옆이나 밑에서 만났는지. 이 규칙이 없으면 머리에 떨어진 공이 사람을 바닥 속으로 민다.
     fn passes(&self, center: Vec3, radius: f32) -> bool {
-        let thin = matches!(self.look, Look::Ball(true) | Look::Pillar(true) | Look::Vine | Look::Ice);
+        let thin = matches!(self.look, Look::Ball(true) | Look::Pillar(true) | Look::Vine | Look::Ice | Look::Tray);
         thin && (self.rot.inverse() * (center - self.center)).y - radius < self.half.y - 0.3
     }
 
@@ -265,6 +267,20 @@ pub enum Lesson {
     WallKick,
     /// 그 원소로 쓰는 스킬.
     Cast(Element),
+    /// 제 태엽을 조인다. 1P는 감고 2P는 푼다.
+    Wind,
+    /// 혼자일 때 짝의 태엽을 걸어 둔다.
+    Latch,
+    /// 둘을 함께 조였다 놓아 망치를 친다.
+    Strike,
+    /// 제 태엽으로 계단이나 톱니를 움직인다.
+    Turn,
+    /// 태엽을 쥐고 움직인 대로 되풀이할 놋쇠 분신을 남긴다.
+    Echo,
+    /// 태엽을 쥔 채 달리다 놓아, 그 길을 오가는 분신을 남긴다.
+    Trace,
+    /// 혼자일 때 짝의 분신을 남긴다.
+    Mate,
 }
 
 impl Lesson {

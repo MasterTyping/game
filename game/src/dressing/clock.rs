@@ -79,14 +79,12 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots) {
     for edge in walls(&spots.brinks) {
         // 끝을 놋쇠로 둘러 어디까지 디딜 수 있는지 보이고, 옆면에는 마루를 받친 들보의 끝을 낸다.
         let long = edge.len() as f32;
-        // 벨트의 옆판에는 바퀴가 있어 들보를 내지 않는다.
-        let belted = out.iter().any(|i| i.shape == BeltFrame as u32 && i.model.w_axis.truncate().distance(edge[0].at) < 2.0);
         let mut rig = Rig::new(out, edge[0].at, edge[0].turn());
         let count = (long / 2.0).ceil();
         for i in 0..count as u32 {
             rig.turned(BrassNosing, Vec3::X * ((i as f32 + 0.5) * long / count - 0.5), Quat::IDENTITY, Vec3::new(long / count / 2.0, 1.0, 1.0), Vec3::ONE);
         }
-        for i in (0..if belted { 0 } else { edge.len() }).step_by(4) {
+        for i in (0..edge.len()).step_by(4) {
             rig.turned(JoistEnd, Vec3::new(i as f32, -0.22, -0.08), Quat::IDENTITY, Vec3::ONE, SOOT);
         }
     }
@@ -265,7 +263,7 @@ const BROAD: [([f32; 2], Maker); 2] = [([7.0, 5.0], inlay), ([5.0, 3.0], rug)];
 
 /// 넓은 마루의 가운데를 채운다. 큰 것을 띄엄띄엄 놓는다.
 fn floors(out: &mut Vec<Instance>, ground: &[Spot]) {
-    // 층의 장식이 이미 바닥에 그린 것(악보, 톱니의 홈, 벨트의 이음매)은 덮지 않는다.
+    // 층의 장식이 이미 바닥에 그린 것(악보, 톱니의 홈)은 덮지 않는다.
     let drawn = |i: &Instance| {
         let half = (0..3).map(|n| i.model.col(n).truncate().abs() / 2.0).sum::<Vec3>();
         // 태엽 탑의 모형은 가운데에서 끝까지가 1이다.
