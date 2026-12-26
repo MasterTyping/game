@@ -173,7 +173,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     for (first, pivot, size) in [(true, Vec3::new(MIDDLE - 1.0, PLUG_AT + 6.3, -3.9), 0.95), (false, Vec3::new(23.7, 57.6, -3.2), 0.8)] {
         let mine = first != on;
         let back = if !mine { 0.0 } else if drawn > 0.0 { drawn * 1.25 } else if well.struck > 0 && since < 30.0 { 1.25 * (1.0 - since / 5.0).max(0.0) - 0.12 * (since * 0.6).sin().max(0.0) * (1.0 - since / 30.0) } else { 0.0 };
-        // 꼭대기의 것은 안내판을 가리지 않게 종의 동쪽에서 친다.
+        // 꼭대기의 것은 종의 동쪽에서 친다.
         let turn = Quat::from_rotation_y(if first { 0.0 } else { PI }) * Quat::from_rotation_z(-back);
         rig.turned(WellHammer, pivot, turn, Vec3::splat(size), Vec3::ONE);
         // 두 사람의 등. 때릴 자리 바로 곁에 있어 접시에서도 보인다. 둘 다 켜져 있는 동안 망치가 당겨진다.

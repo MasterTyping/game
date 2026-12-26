@@ -96,7 +96,7 @@ const ENEMY_SIGHT: f32 = 10.0;
 const ENEMY_LEASH: f32 = 3.0;
 
 // 특수 동작 조절값.
-const GRAB_RADIUS: f32 = 2.2;
+pub const GRAB_RADIUS: f32 = 2.2;
 pub(crate) const CRATE_RADIUS: f32 = 0.6;
 const CRATE_RETURN_TICKS: u32 = 240;
 const THROW_RANGE: f32 = 22.0;

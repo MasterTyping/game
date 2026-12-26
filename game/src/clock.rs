@@ -12,7 +12,7 @@ pub mod well;
 pub mod works;
 
 use glam::{Quat, Vec3};
-use sim::DT;
+use sim::{DT, RADIUS, World};
 use sim::boss::{Boss, Prop, PropKind, RING_WIDTH};
 use sim::arena::Stage;
 use sim::castle::{Blade, Floor, Place};
@@ -45,6 +45,40 @@ pub const THEME: Theme = Theme {
     green: false,
 };
 
+/// `i`가 지금 선 자리에서 감을 태엽. 제 것과, 혼자라 대신 감는 짝의 것이다.
+pub fn springs(world: &World, i: usize) -> [bool; 2] {
+    use sim::clock as rules;
+    let (Some(floor), Some(p)) = (world.level.floor.as_ref().filter(|f| f.place == Place::Clock), &world.players[i]) else { return [false; 2] };
+    let room = floor.room(p.pos);
+    let (works, x, y) = (&floor.clock, p.pos.x - SPANS[room][0], p.pos.y - RADIUS);
+    let near = |at: f32, low: f32| (x - at).abs() < 3.5 && (y - low).abs() < 3.0;
+    let shut = |group| !world.level.group_on(group, world.tick);
+    // 두 태엽을 함께 감는 자리에서는 둘 다 뜬다.
+    let (keys, alone) = match room {
+        YARD => {
+            let bell = near(rules::court::BELL.x, rules::court::TERRACE) && shut(rules::FRONT);
+            ([near(18.4, 0.0) || bell, near(33.6, rules::court::LANDING) || bell], world.solo())
+        }
+        HALL => ([near(4.0, 0.0) || near(61.5, 0.0), near(32.25, 0.0)], works.nave.alone),
+        SHAFT => ([(x - rules::well::MIDDLE).abs() < 7.5; 2], world.solo()),
+        DIAL => {
+            let bell = rules::dial::aligned(rules::dial::hour(world)).is_some_and(|n| !rules::dial::rung(world)[n] && rules::dial::manned(world, n));
+            ([near(4.8, 0.0) || bell, near(43.2, 0.0) || bell], world.solo())
+        }
+        PENDULUM => {
+            let gong = rules::sway::landed(world) && shut(rules::sway::TOCK) && x < rules::sway::GATE;
+            (std::array::from_fn(|n| gong || sway::KEYS.iter().any(|shore| near(shore[n], 0.0))), works.sway.alone)
+        }
+        ORGEL => ([x < 12.0 && y < 4.0 || rules::tune::gathered(world) && shut(rules::SONG); 2], world.solo()),
+        BELT => ([rules::echo::PANS.iter().any(|&(at, low)| near(at, low)); 2], world.solo()),
+        BELFRY => {
+            let top = rules::belfry::ready(world) && shut(rules::TOLL);
+            ([top || y < rules::belfry::TOP - 1.0 && (8.0..22.0).contains(&x); 2], works.peal.alone)
+        }
+        _ => return [false; 2],
+    };
+    [keys[i], alone && keys[1 - i]]
+}
 
 /// 벽시계: 방, 서쪽 끝에서 잰 자리, 지름, 초침이 도는 빠르기, 남쪽에서 돌아선 각도. 시계판의 방은 `dial`이 그린다.
 const FACES: [(usize, [f32; 3], f32, f32, f32); 6] = [
