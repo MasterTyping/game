@@ -60,6 +60,8 @@ const EYES = 5u;
 const FAR = 1u;
 // PLAIN의 form. 어느 벽 앞에서나 읽히게 제 빛을 조금 내는 동전과 값표.
 const LUCENT = 6u;
+// 사람 곁에 서도 비우지 않는 가게의 값표.
+const PRICED = 7u;
 // CRYSTAL의 form. 대시로 깨는 얼음.
 const FROZEN = 1u;
 // 골렘의 수정. 빛 띠가 조각에 붙어 다닌다.
@@ -2811,7 +2813,7 @@ fn opened(in: Varying) -> bool {
     let above = in.world.y > max(scene.heroes[0].y, scene.heroes[1].y) + 1.0;
     // 두 사람의 발밑에 깔린 발판과 새김돌은 아무것도 가리지 않는다. 비우면 속의 빛만 둥근 판으로 남는다.
     let feet = min(select(1e9, scene.heroes[0].y, scene.heroes[0].w != 0.0), select(1e9, scene.heroes[1].y, scene.heroes[1].w != 0.0));
-    if (in.material == PLAIN && in.form == LUCENT && in.world.y < feet - 0.35) {
+    if (in.material == PLAIN && (in.form == PRICED || in.form == LUCENT && in.world.y < feet - 0.35)) {
         return false;
     }
     if (whole || in.normal.y < 0.5 || in.world.y > scene.eye.y - 0.7 || (small && (in.form == LUCENT || above))) {
@@ -3046,7 +3048,7 @@ fn paint(in: Varying, at: Slopes) -> vec4f {
         color += (base * 0.8 + 0.2) * spark * ground.gloss * 1.6;
         color *= 1.0 + shine * mix(-0.30, 0.35, smoothstep(-0.25, 0.45, mirror.y));
     }
-    if (in.material == PLAIN && in.form == LUCENT) {
+    if (in.material == PLAIN && (in.form == LUCENT || in.form == PRICED)) {
         color += base * 0.7;
     }
     var cover = in.color.a;

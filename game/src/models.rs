@@ -21,7 +21,7 @@ use crate::links::Links;
 use crate::hud::COLORS;
 use crate::puppet::{Puppet, Stage, Troupe};
 use crate::outside;
-use crate::render::{BUBBLE, CRYSTAL, ENERGY, FACET, GLOW, GRASS, Instance, LUCENT, PILLAR, PLAIN, RUNE, SKY, Sky, SOFT, SPRITE, STONE, TERRAIN, UNCAST, WHOLE};
+use crate::render::{BUBBLE, CRYSTAL, ENERGY, FACET, GLOW, GRASS, Instance, LUCENT, PILLAR, PLAIN, PRICED, RUNE, SKY, Sky, SOFT, SPRITE, STONE, TERRAIN, UNCAST, WHOLE};
 use crate::shapes::Shape::{self, *};
 
 pub(crate) const WHITE: u32 = 0xfff8ea;
@@ -1213,6 +1213,7 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
         // 말뚝을 가판대의 뒤쪽에 꽂는다.
         let at = good.pos + Vec3::new(0.0, -0.5 + 2.05 * tall, -0.7);
         let size = tall / 1.4;
+        let first = out.len();
         out.push(Instance { form: LUCENT, ..instance(board, at, Quat::IDENTITY, Vec3::splat(tall), Vec4::ONE, PLAIN) });
         text(out, &price.to_string(), at + Vec3::new(0.4, 0.0, 0.05) * size, Vec3::X, 0.7 * size, color);
         coin(out, at + Vec3::new(-0.6, 0.0, 0.3) * size, 0.6 * size);
@@ -1222,6 +1223,8 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
             let wide = text(out, &good.price.to_string(), old, Vec3::X, 0.42 * size, 0x9a948a);
             out.push(instance(Box, old + Vec3::Z * 0.03, Quat::from_rotation_z(0.12), Vec3::new(wide + 0.12, 0.05, 0.05), hex(0xc8553a).extend(1.0), PLAIN));
         }
+        // 문가에 서면 값표가 눈과 사람 사이에 걸려 반쯤 지워졌다.
+        out[first..].iter_mut().filter(|i| i.material == PLAIN).for_each(|i| i.form = PRICED);
     }
     // 가게를 보는 두더지들. 몸은 같고 옷과 짐이 다르다.
     for folk in floor.folks.iter().filter(|f| matches!(f.who, Speaker::Keeper | Speaker::Peddler(_))) {
