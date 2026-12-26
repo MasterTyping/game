@@ -313,6 +313,8 @@ pub struct Player {
     pub swapping: u32,
     /// 고리를 돌리는 스틱이 기운 쪽.
     tilt: i32,
+    /// 이번 틱에 움직이는 상자가 싣고 간 만큼. 그림이 상자와 함께 움직이게 `prev_pos`에서 뺀다.
+    borne: Vec3,
     /// 떨어지면 돌아올 자리.
     safe: Vec3,
     /// 마지막으로 디딘 땅의 높이.
@@ -376,6 +378,7 @@ impl Player {
             spin: 0.0,
             swapping: 0,
             tilt: 0,
+            borne: Vec3::ZERO,
             safe: pos,
             stood: pos.y - RADIUS,
             spell_wait: 0,
@@ -1358,7 +1361,7 @@ impl World {
         p.spell_wait = p.spell_wait.saturating_sub(1);
         p.jet = None;
         let before = p.held;
-        p.prev_pos = p.pos;
+        p.prev_pos = p.pos - p.borne;
         p.invulnerable = p.invulnerable.saturating_sub(1);
         p.cooldown = p.cooldown.saturating_sub(1);
         if let State::Bubble { ticks } = &mut p.state {
@@ -1732,7 +1735,7 @@ impl World {
         let level = &mut self.level;
         let mut struck = vec![];
         for c in &mut level.crates {
-            c.prev_pos = c.pos;
+            c.prev_pos = c.pos - c.borne;
             if c.held {
                 let holder = self.players.iter().flatten().find(|p| p.special == Special::Strength);
                 if let Some(p) = holder.filter(|p| p.active() && p.stun == 0) {

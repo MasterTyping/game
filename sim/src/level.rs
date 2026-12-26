@@ -309,6 +309,8 @@ pub struct Crate {
     pub held: bool,
     /// 발판이 아닌 곳에 놓여 있던 시간.
     pub idle: u32,
+    /// `Player::borne`과 같다.
+    pub(crate) borne: Vec3,
 }
 
 /// 묶음의 스위치가 모두 켜지면 `closed`에서 `open`으로 움직이는 상자.
@@ -363,6 +365,8 @@ pub struct Enemy {
     pub gone: u32,
     /// 얼어 있는 틱의 끝.
     pub frozen: u32,
+    /// `Player::borne`과 같다.
+    pub(crate) borne: Vec3,
 }
 
 /// 밀고 차고 타는 공. 몸은 구처럼 움직이고, 사람은 윗면이 납작한 상자에 닿는다.
@@ -612,7 +616,7 @@ impl Level {
 
     pub(crate) fn add_enemy(&mut self, kind: EnemyKind, home: Vec3, across: Vec3) {
         let hp = rpg::enemy(kind).0;
-        self.enemies.push(Enemy { kind, home, across, pos: home, prev_pos: home, alive: true, hp, ball: None, paid: false, nest: false, gone: 0, frozen: 0 });
+        self.enemies.push(Enemy { kind, home, across, pos: home, prev_pos: home, alive: true, hp, ball: None, paid: false, nest: false, gone: 0, frozen: 0, borne: Vec3::ZERO });
     }
 
     /// 없어져도 다시 나오는 적. 공이 꼭 필요한 곳에 둔다.
@@ -632,7 +636,7 @@ impl Level {
 
     pub(crate) fn add_crate(&mut self, group: usize, home: Vec3) {
         let (pos, prev_pos) = (home, home);
-        self.crates.push(Crate { group, home, pos, prev_pos, vel: Vec3::ZERO, held: false, idle: 0 });
+        self.crates.push(Crate { group, home, pos, prev_pos, vel: Vec3::ZERO, held: false, idle: 0, borne: Vec3::ZERO });
     }
 
     pub fn group_on(&self, group: usize, tick: u32) -> bool {

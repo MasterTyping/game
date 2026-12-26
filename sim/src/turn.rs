@@ -28,7 +28,7 @@ pub struct Set {
     pub was: f32,
     /// 사람이 선 채로는 내려앉지 않는다.
     pub steady: bool,
-    /// 방울에 든 사람이 돌아갈 자리를 상자가 덮으면 대신 내려설 자리.
+    /// 누가 돌아올 자리를 상자가 덮으면 대신 내려설 자리. 어느 벌도 지나지 않는 단단한 바닥이다.
     refuge: Vec3,
 }
 
@@ -44,7 +44,7 @@ impl Set {
         }
     }
 
-    /// 틱 사이 `t`의 그림에 쓰는 자리. 값이 0일 때의 자리로 적은 것을 옮긴다.
+    /// 틱 사이 `t`의 그림에 쓰는 자리. 값이 0일 때의 자리로 적은 것을 옮긴다. 위에 실린 것의 `prev_pos`와 `pos` 사이도 이와 함께 움직인다.
     pub fn place(&self, t: f32, spot: (Vec3, Quat)) -> (Vec3, Quat) {
         self.at(self.was + (self.value - self.was) * t, spot)
     }
@@ -95,9 +95,18 @@ impl Level {
 }
 
 impl World {
-    /// 틱의 처음에 지난 값을 적어 둔다.
+    /// 틱의 처음에 지난 값을 적어 두고, 지난 틱에 싣고 간 만큼을 지운다.
     pub(crate) fn settle_sets(&mut self) {
         self.level.floor.iter_mut().flat_map(|f| &mut f.sets).for_each(|s| s.was = s.value);
+        self.players.iter_mut().flatten().for_each(|p| p.borne = Vec3::ZERO);
+        self.level.crates.iter_mut().for_each(|c| c.borne = Vec3::ZERO);
+        self.level.enemies.iter_mut().for_each(|e| e.borne = Vec3::ZERO);
+    }
+
+    fn bear(&mut self, sign: f32) {
+        self.players.iter_mut().flatten().for_each(|p| p.borne += p.pos * sign);
+        self.level.crates.iter_mut().for_each(|c| c.borne += c.pos * sign);
+        self.level.enemies.iter_mut().for_each(|e| e.borne += e.pos * sign);
     }
 
     /// `n`번 벌에 사람이 서 있는지. 내린 다음에 되돌릴 장치가 쓴다.
@@ -147,12 +156,16 @@ impl World {
             lay(&mut self.level, set.value);
             return false;
         }
+        // 옮긴 앞뒤의 자리를 빼고 더해, 공 위에 선 사람까지 실려 간 만큼을 적는다.
+        self.bear(-1.0);
         for (i, at, _) in riders.into_iter().filter(|r| r.2) {
             self.players[i].iter_mut().for_each(|p| p.pos = carried(at));
         }
         crates.into_iter().for_each(|(n, at)| self.level.crates[n].pos = at);
         balls.into_iter().for_each(|(block, at)| self.carry(block, at));
-        for p in self.players.iter_mut().flatten().filter(|p| !p.active()) {
+        self.bear(1.0);
+        // 멈춘 뒤에 쓰러지는 사람과 곁으로 들어오는 동료도 이 자리에 선다. 그래서 방울에 들기 전부터 옮겨 둔다.
+        for p in self.players.iter_mut().flatten() {
             if set.blocks.iter().any(|b| self.level.blocks[b.0].push_out(p.safe, RADIUS - CRUSH).is_some()) {
                 p.safe = set.refuge + Vec3::Y * RADIUS;
             }
@@ -291,13 +304,93 @@ mod tests {
         assert!(value(&w) == 1.0 && (at(&w) - DOOR).length() < 1.5 && w.players[0].as_ref().unwrap().active(), "{}", at(&w));
     }
 
+    /// 벌이 멈춘 뒤에 쓰러져도, 곁으로 동료가 들어와도 벌 속에 서지 않는다.
+    #[test]
+    fn nobody_returns_inside_a_set_that_has_stopped() {
+        let (from, half) = (Vec3::new(10.0, 0.5, 0.0), Vec3::new(3.0, 0.5, 3.0));
+        for joins in [false, true] {
+            let mut w = world(from, half, Motion::Slide(Vec3::X * 12.0), Vec3::ZERO);
+            // 바닥에 섰다가 판에 올라타, 섰던 자리를 판이 덮을 때까지 간다.
+            seat(&mut w, Vec3::new(22.0, 0.0, 0.0));
+            w.players[0].as_mut().unwrap().pos = from + Vec3::Y;
+            run(&mut w, 1.0, 60, 100);
+            assert!(value(&w) == 1.0 && w.riding(0));
+            if joins {
+                w.join(1);
+            } else {
+                w.heroes[0].hp = 0.0;
+            }
+            run(&mut w, 1.0, 60, 400);
+            let p = w.players[usize::from(joins)].as_ref().unwrap();
+            assert!(p.active() && (p.pos - DOOR).length() < 2.5, "{joins} {}", p.pos);
+        }
+    }
+
+    /// 틱 사이의 그림에서도 사람과 상자와 공과 공을 탄 사람이 벌 위의 제자리에 있다.
+    #[test]
+    fn riders_are_drawn_where_the_set_is_drawn() {
+        let (mid, half) = (Vec3::new(10.0, 2.0, 0.0), Vec3::new(8.0, 0.5, 8.0));
+        let top = mid + Vec3::Y * 0.5;
+        for motion in [Motion::Slide(Vec3::new(12.0, 0.0, -4.0)), Motion::Slide(Vec3::Y * 12.0), Motion::Slide(Vec3::NEG_Y * 1.4), Motion::Turn { at: mid, axis: Vec3::Y, angle: FRAC_PI_2 }] {
+            let mut w = world(mid, half, motion, Vec3::ZERO);
+            w.level.crates.push(crate::level::Crate { group: 0, home: DOOR, pos: top + Vec3::new(5.0, CRATE_RADIUS, 0.0), prev_pos: top, vel: Vec3::ZERO, held: false, idle: 0, borne: Vec3::ZERO });
+            w.level.add_enemy(EnemyKind::Spiky, top + Vec3::new(0.0, BALL_RADIUS, 5.0), Vec3::ZERO);
+            w.lull(0);
+            w.level.enemies[0].alive = false;
+            (0..60).for_each(|_| w.step([IDLE; 2]));
+            w.join(1);
+            let ball = w.level.enemies[0].pos;
+            w.players[1].as_mut().unwrap().seat(ball + Vec3::Y * (BALL_RADIUS + RADIUS), Vec3::X);
+            (0..5).for_each(|_| w.step([IDLE; 2]));
+            let spots = |w: &World, t: f32| {
+                let (at, rot) = w.level.floor.as_ref().unwrap().sets[0].place(t, (mid, Quat::IDENTITY));
+                let people = w.players.iter().flatten().map(|p| (p.prev_pos, p.pos));
+                let things = [(w.level.crates[0].prev_pos, w.level.crates[0].pos), (w.level.enemies[0].prev_pos, w.level.enemies[0].pos)];
+                people.chain(things).map(|(was, now)| rot.inverse() * (was.lerp(now, t) - at)).collect::<Vec<_>>()
+            };
+            for _ in 0..50 {
+                // `step`은 벌을 먼저 움직이고 사람을 움직인다.
+                w.settle_sets();
+                assert!(w.turn_to(0, 1.0, 50) == (value(&w) == 1.0));
+                (0..2).for_each(|i| w.step_player(i, IDLE));
+                w.step_crates();
+                w.step_balls();
+                let ends = spots(&w, 1.0);
+                assert!(ends.iter().all(|p| p.y > 0.8), "{ends:?}");
+                for t in [0.0, 0.3, 0.7] {
+                    let gap = spots(&w, t).iter().zip(&ends).map(|(a, b)| a.distance(*b)).fold(0.0, f32::max);
+                    assert!(gap < 0.03, "{motion:?} {t} {gap}");
+                }
+            }
+        }
+    }
+
+    /// 대신 내려설 자리와 이정표를 벌이 덮으면 거기로 돌아오는 사람이 묻힌다. 층마다의 벌을 여기서 본다.
+    #[test]
+    fn no_set_passes_a_refuge_or_a_camp() {
+        let places = crate::castle::PLACES;
+        let shops = places.map(|keep| (keep, crate::shop::level(keep, &[])));
+        for (place, l) in places.into_iter().chain([Place::Rooms]).map(|p| (p, Level::of(p))).chain(shops) {
+            let floor = l.floor.as_ref().unwrap();
+            for spot in floor.sets.iter().map(|s| s.refuge).chain(floor.camps.iter().map(|c| *c + Vec3::new(1.4, 0.0, 1.0))) {
+                for (set, n) in floor.sets.iter().flat_map(|s| (0..=100).map(move |n| (s, n))) {
+                    for &(b, at, rot) in &set.blocks {
+                        let (center, rot) = set.at(n as f32 / 100.0, (at, rot));
+                        let block = crate::level::Block { center, rot, ..l.blocks[b].clone() };
+                        assert!(block.push_out(spot + Vec3::Y * RADIUS, RADIUS - CRUSH).is_none(), "{place:?} {spot} {n}");
+                    }
+                }
+            }
+        }
+    }
+
     /// 공과 상자도 함께 간다.
     #[test]
     fn a_set_carries_balls_and_crates() {
         let (mid, half) = (Vec3::new(10.0, 2.0, 0.0), Vec3::new(8.0, 0.5, 8.0));
         let mut w = world(mid, half, Motion::Turn { at: mid, axis: Vec3::Y, angle: FRAC_PI_2 }, Vec3::ZERO);
         let top = mid + Vec3::Y * 0.5;
-        w.level.crates.push(crate::level::Crate { group: 0, home: DOOR, pos: top + Vec3::new(5.0, CRATE_RADIUS, 0.0), prev_pos: top, vel: Vec3::ZERO, held: false, idle: 0 });
+        w.level.crates.push(crate::level::Crate { group: 0, home: DOOR, pos: top + Vec3::new(5.0, CRATE_RADIUS, 0.0), prev_pos: top, vel: Vec3::ZERO, held: false, idle: 0, borne: Vec3::ZERO });
         w.level.add_enemy(EnemyKind::Spiky, top + Vec3::new(0.0, BALL_RADIUS, 5.0), Vec3::Z);
         w.lull(0);
         w.level.enemies[0].alive = false;
