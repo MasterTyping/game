@@ -15,7 +15,7 @@ use crate::dressing::gothic;
 use crate::forms::tinted;
 use crate::fx;
 use crate::models::{Rig, hex, instance, random};
-use crate::render::{BRICK, GLOW, Instance, LUCENT, PILLAR, PLAIN};
+use crate::render::{CRYSTAL, BRICK, GLOW, Instance, LUCENT, PILLAR, PLAIN};
 use crate::shapes::Shape::{self, *};
 
 /// 물빛. 단단한 돌보다 어둡고 푸르다.
@@ -256,7 +256,8 @@ pub fn bloom(out: &mut Vec<Instance>, at: Vec3, n: u8, age: f32, seed: u32) {
             for k in 0..10 {
                 let turn = Quat::from_rotation_y(k as f32 * TAU / 10.0 + random(seed + k));
                 let to = turn * Vec3::X * (0.8 + 2.4 * random(seed + k * 3)) * p.sqrt() + Vec3::Y * (1.2 * p - 5.0 * p * p);
-                out.push(instance(Gem, at + to, turn * Quat::from_rotation_z(p * 7.0 + k as f32), Vec3::new(0.16, 0.5, 0.16) * (1.0 - p), (hex(FROST) * 1.1).extend(1.0), GLOW));
+                out.push(instance(Gem, at + to, turn * Quat::from_rotation_z(p * 7.0 + k as f32), Vec3::new(0.16, 0.5, 0.16) * (1.0 - p), hex(FROST).extend(1.0), CRYSTAL));
+                fx::sprite(out, at + to, 0.35, (hex(FROST), 1.0 - p), (1, random(seed + k), 0.0));
             }
         }
         cue::EYE => {

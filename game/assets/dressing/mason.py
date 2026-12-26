@@ -318,40 +318,35 @@ OPEN = {"wall": False, "deep": 0.9}
 
 # ---- 눈이 박힌 얼굴
 
-def watcher(m, stands=True):
-    """벽 앞에 선 외눈의 돌얼굴. +z를 보고 원점은 눈동자다. 서 있는 것은 밑이 어깨까지 이어져 단에 묻히고, 벽에 건 것은 얼굴만 있다."""
-    g = lambda t: math.exp(-t * t)
+def mandorla(wide, high, n=9):
+    """위아래가 뾰족한 아몬드꼴 윤곽을 시계 방향으로 돈다."""
+    r = (high * high + wide * wide) / (2 * wide)
+    top = math.degrees(math.asin(high / r))
+    right = arc(wide - r, 0, r, top, -top, 2 * n)
+    return right + [(-x, y) for x, y in right[-2:0:-1]]
 
-    def deep(x, y):
-        dome = math.sqrt(max(0.0, 1 - (x / 1.35) ** 2 - ((y + 0.1) / 1.75) ** 2))
-        z = 0.72 * dome ** 0.75
-        z -= 0.62 * math.exp(-((x / 0.80) ** 2 + (y / 0.52) ** 2) ** 2)
-        z += 0.30 * g((y - 0.66 + 0.18 * x * x) / 0.17) * math.exp(-(x / 1.1) ** 4)
-        z += 0.16 * g((y + 0.60 - 0.1 * x * x) / 0.12) * math.exp(-(x / 0.8) ** 4)
-        z += 0.10 * g((y + 1.10) / 0.12) * math.exp(-(x / 0.55) ** 4) - 0.12 * g((y + 1.24) / 0.05) * math.exp(-(x / 0.6) ** 4)
-        z += 0.05 * noise.noise(Vector((x * 2.4, y * 2.4, 3)))
-        return max(z, 0.0)
-    nx, ny = 46, 58
-    points = [(x, y, deep(x, y) - 0.35) for y in (-1.95 + 3.7 * j / ny for j in range(ny + 1)) for x in (-1.45 + 2.9 * i / nx for i in range(nx + 1))]
-    s = nx + 1
-    first = len(m.bm.faces)
-    keep = lambda i, j: max(points[(j + b) * s + i + a][2] for a in (0, 1) for b in (0, 1)) > -0.34
-    m.add(bent(points, [(j * s + i, j * s + i + 1, (j + 1) * s + i + 1, (j + 1) * s + i) for j in range(ny) for i in range(nx) if keep(i, j)]), (0x8E948E,))
-    m.bm.faces.ensure_lookup_table()
-    for f in m.bm.faces[first:]:
-        for l in f.loops:
-            x, y = l.vert.co.x, l.vert.co.y
-            around = sum(deep(x + 0.2 * math.cos(a), y + 0.2 * math.sin(a)) for a in (math.tau * k / 6 for k in range(6))) / 6
-            high = max(0.25, min(1.5, 1.0 + 4.5 * (deep(x, y) - around)))
-            l[m.paint] = tuple(c * high for c in l[m.paint][:3]) + (1.0,)
+
+def watcher(m, stands=True):
+    """눈을 모신 돌 감실. +z를 보고 원점은 눈동자다. 서 있는 것은 받침 돌이 단에 묻히고, 벽에 건 것은 감실만 있다. 눈과 쇠가시는 게임이 끼운다."""
+    outer, face = mandorla(1.42, 1.95), -0.36
+    m.add(solid([(x, y, z) for z in (-1.03, face) for x, y in outer], [tuple(range(len(outer))), tuple(range(len(outer), 2 * len(outer)))] + [(k, (k + 1) % len(outer), len(outer) + (k + 1) % len(outer), len(outer) + k) for k in range(len(outer))]), OLD, shade=0.45)
+    # 눈에서 사방으로 뻗는 돌의 결. 새긴 골이 깊어 멀리서도 눈으로 시선을 모은다.
+    for k in range(24):
+        a = math.tau * (k + 0.5) / 24
+        x, y = math.cos(a), math.sin(a)
+        far = 1 / ((abs(x) / 1.36) ** 1.5 + (abs(y) / 1.84) ** 1.5) ** (1 / 1.5)
+        near = 0.80
+        side = Vector((-y, x, 0))
+        rows = [[Vector((x * r, y * r, face - 0.02)) - side * w, Vector((x * r, y * r, face + h)), Vector((x * r, y * r, face - 0.02)) + side * w] for r, w, h in ((near, 0.07, 0.10), ((near + far) / 2, 0.11, 0.17), (far, 0.05, 0.05))]
+        m.add(bent([p for row in rows for p in row], [(3 * i + q, 3 * i + q + 1, 3 * i + q + 4, 3 * i + q + 3) for i in range(2) for q in range(2)]), TRIM, shade=random.uniform(0.75, 0.95))
+    # 홍예돌로 두른 테와 그 바깥의 쇠시리
+    path = mandorla(1.40, 1.92, 5)
+    for piece in stones(path + path[:1], 0.0, 0.34, 0.50, 0.03):
+        m.add(worn(piece, 0.015, 5), random.choice((TRIM, OLD)), (0, 0, face - 0.06), shade=random.uniform(0.85, 1.1))
+    m.add(mould(outer, [(-0.10, 0.05), (-0.07, 0.24), (0.0, 0.30), (0.06, 0.20), (0.06, 0.05)], True), BRASS, (0, 0, face), shade=0.8)
+    finial(m, (0, 2.05, -0.45), 1.3)
     for y, w, d in () if not stands else ((-3.2, 2.5, 1.1), (-2.55, 2.2, 0.95), (-1.95, 1.9, 0.8)):
         m.add(worn(cube(w, 0.66, d, 0.05), 0.03, 4), OLD, (random.uniform(-0.04, 0.04), y, -0.42), (0, random.uniform(-2, 2), 0), shade=random.uniform(0.85, 1.05))
-    for j in range(7):
-        y = -1.3 + 0.46 * j
-        w = 1.5 * math.sqrt(max(0.1, 1 - (y / 2.3) ** 2))
-        m.add(worn(cube(2 * w, 0.45, 0.7, 0.05), 0.03, 4), OLD, (0, y, -0.68), (0, random.uniform(-2, 2), 0), shade=random.uniform(0.8, 1.0))
-    # 이마에 얹은 초승달
-    crescent(m, (0, 1.75, -0.2), 0.42, 0, BRASS, 90)
 
 
 # ---- 호수의 고래

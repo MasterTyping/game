@@ -6,8 +6,10 @@ use sim::castle::Place;
 use sim::crystal::ballroom::{CENTER, DEEP, FLOOD, HALF, HIGH, JETS, LEDGE, LONG, PAD, WALL, full};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
+use super::falls::sheet;
 use super::{PANES, THEME, WATER, gems};
 use crate::dressing::gothic;
+use crate::fx;
 use crate::models::{Rig, hex, instance, random};
 use crate::render::{BRICK, GLOW, Instance, PLAIN, RUNNING, STONE};
 use crate::shapes::Shape::*;
@@ -99,9 +101,8 @@ pub fn decor(out: &mut Vec<Instance>) {
         gems(&mut rig, CENTER + Vec3::new(x, 0.0, z), 1.6, n as u32);
     }
     for [x, z] in JETS {
-        let mut rig = Rig { material: STONE, ..Rig::new(rig.out, CENTER + Vec3::new(x, 0.0, z), Quat::IDENTITY) };
-        rig.turned(Ring, Vec3::Y * 0.1, Quat::IDENTITY, Vec3::new(4.0, 1.6, 4.0), hex(MARBLE));
-        rig.turned(Ring, Vec3::Y * 0.2, Quat::IDENTITY, Vec3::new(3.7, 0.8, 3.7), hex(GOLD));
+        // 모형의 바깥 반지름은 2.24다.
+        rig.lucent(JetBasin, Vec3::new(x, 0.0, z), Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
     }
 }
 
@@ -151,18 +152,14 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
             continue;
         }
         let mut rig = Rig::new(out, block.center.with_y(top.max(0.06)), Quat::from_rotation_y(n as f32 * 1.9));
-        let wide = PAD * 2.35;
-        let color = hex(if top < 0.0 { 0x7a8a4c } else { [0x2f6e50, 0x2a6a5a][n % 2] });
-        rig.turned(Cylinder, Vec3::NEG_Y * 0.07, Quat::IDENTITY, Vec3::new(wide, 0.14, wide), color);
-        rig.turned(Ring, Vec3::NEG_Y * 0.04, Quat::IDENTITY, Vec3::new(wide * 1.06, 1.1, wide * 1.06), color * 0.75);
-        for i in 0..9 {
-            let turn = Quat::from_rotation_y(i as f32 * TAU / 9.0);
-            rig.turned(Box, turn * Vec3::X * wide * 0.25 + Vec3::Y * 0.01, turn, Vec3::new(wide * 0.42, 0.02, 0.07), color * 1.35);
-        }
-        if top > 0.0 && n % 3 == 0 {
-            for i in 0..6 {
-                let turn = Quat::from_rotation_y(i as f32 * TAU / 6.0);
-                rig.turned(Petal, Vec3::new(wide * 0.4, 0.3, 0.0) + turn * Vec3::Z * 0.22, turn * Quat::from_rotation_x(0.5), Vec3::new(0.5, 0.8, 0.4), hex([0x8ab8c0, 0xb8ccd0][i % 2]));
+        // `PadLeaf`의 윗면은 0.35, 반지름은 1.2다. 딛는 원보다 조금 넓게 편다. 잠긴 홀에 맞게 푸르고 어둡게 물들인다.
+        let wide = PAD * 1.1 / 1.2;
+        rig.lucent(PadLeaf, Vec3::NEG_Y * 0.35, Quat::IDENTITY, Vec3::new(wide, 1.0, wide), if top < 0.0 { Vec3::new(0.95, 0.62, 0.42) } else { Vec3::new(0.16, 0.20, 0.36) * (1.0 + 0.2 * (n % 2) as f32) });
+        if top > 0.0 {
+            // 잎 둘레에 이는 잔물결. 솟은 물에서도 어디까지 딛을지 갈린다.
+            fx::floor(rig.out, rig.at.with_y(water + 0.03), PAD * 3.2, (hex(0xa8d4da), 0.35), (3, 0.0));
+            if n % 3 == 0 {
+                super::piece(&mut rig, LilyPads, Vec3::new(PAD * 0.8, 0.0, 0.0), Quat::IDENTITY, Vec3::splat(0.8), Vec3::ONE);
             }
         }
     }
@@ -170,14 +167,22 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
     for [x, z] in JETS {
         let foot = CENTER + Vec3::new(x, water.max(0.0), z);
         let tall = HIGH + 1.2 - foot.y;
-        stream(out, Cylinder, foot + Vec3::Y * 0.12, Vec3::new(3.4, 0.1, 3.4), 0.9);
-        stream(out, Cylinder, foot + Vec3::Y * tall / 2.0, Vec3::new(1.3, tall, 1.3), 0.55);
-        let mut rig = Rig { material: GLOW, ..Rig::new(out, foot, Quat::IDENTITY) };
+        // 쇠살 사이로 솟아 꼭대기에서 갈라지는 물기둥. 어느 쪽에서 보아도 두께가 있게 자락을 엇갈려 세운다.
+        for k in 0..5 {
+            let turn = Quat::from_rotation_y(k as f32 * TAU / 5.0 + time * 0.3);
+            sheet(out, foot + Vec3::Y * tall * (0.88 + 0.12 * random(k)) + turn * Vec3::Z * 0.28, turn, [0.95, tall * 0.9], 0.6, k + x.abs() as u32 * 7);
+        }
+        fx::beam(out, foot, foot + Vec3::Y * tall, 0.42, fx::Style::Of(sim::rpg::Element::Water), 0.55);
+        fx::floor(out, foot + Vec3::Y * 0.14, 5.4, (hex(0x8fc4d0), 0.5), (3, 0.0));
         for i in 0..14 {
             // 꼭대기에서 갈라져 둘레로 떨어지는 물방울
             let t = (time * 0.9 + random(i) * 3.0).fract();
-            let way = Quat::from_rotation_y(i as f32 * 2.4) * Vec3::X * (0.5 + t * 1.7);
-            rig.turned(Ball, way + Vec3::Y * (tall + (t * 1.2 - t * t * 4.0)).max(0.0), Quat::IDENTITY, Vec3::splat(0.26 * (1.0 - t * 0.6)), hex(0xe8fbff));
+            let way = Quat::from_rotation_y(i as f32 * 2.4) * Vec3::X * (0.4 + t * 1.8);
+            let at = foot + way + Vec3::Y * (tall + (t * 1.2 - t * t * 4.0)).max(0.0);
+            fx::sprite(out, at, 0.5 * (1.0 - t * 0.5), (Vec3::ONE, 1.0 - t * 0.4), (5, random(i), 0.0));
+            if i % 3 == 0 {
+                fx::puff(out, at, 1.3 + t, hex(0xb8d8e0) * 0.55, (i * 7, t));
+            }
         }
     }
     if water > 0.0 {
@@ -193,11 +198,11 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
                 stream(out, Box, CENTER + Vec3::new(x, top / 2.0, side * (LEDGE - 0.1)), Vec3::new(2.4, top.max(0.1), 0.2), 0.9);
             }
         }
-        let mut rig = Rig { material: GLOW, ..Rig::new(out, CENTER.with_y(water.max(0.0)), Quat::IDENTITY) };
-        for i in 0..70 {
+        // 뒤집히는 물낯의 거품과 물보라
+        for i in 0..50 {
             let (a, b) = (random(i + 40), random(i + 140));
-            let bob = (time * 5.0 + i as f32).sin() * 0.12;
-            rig.turned(Ball, Vec3::new((a - 0.5) * HALF[0] * 2.0, bob, (b - 0.5) * 17.0), Quat::IDENTITY, Vec3::new(0.7, 0.28, 0.7) * (0.6 + b), hex(0xe8fbff));
+            let p = (time * 0.7 + random(i + 240)).fract();
+            fx::puff(out, CENTER.with_y(water.max(0.0) + 0.25) + Vec3::new((a - 0.5) * HALF[0] * 2.0, 0.0, (b - 0.5) * 17.0), 1.6 + b, hex(0xb8dce4) * 0.7, (i * 13, p));
         }
     }
     let mut rig = Rig::new(out, CENTER, Quat::IDENTITY);

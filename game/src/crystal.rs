@@ -20,7 +20,7 @@ use sim::level::Level;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::dressing::gothic;
-use crate::{fx, golem};
+use crate::{devices, fx, golem};
 use crate::models::{Rig, Theme, hex, instance, random};
 use crate::rooms::dress;
 use crate::render::{BRICK, CRYSTAL, GLOW, Instance, LUCENT, PLAIN, STONE, WOOD};
@@ -270,26 +270,80 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     ballroom::decor(rig.out);
 }
 
+/// 장미 다리의 꽃잎이면 그리고 참을 돌려준다. 물 위에 오므려 있다가 발판을 밟으면 솟으며 벌어지고, 질 때가 되면 떨며 잎맥의 불이 꺼져 간다.
+pub fn petal(rig: &mut Rig, world: &sim::World, block: usize, group: usize) -> bool {
+    let b = &world.level.blocks[block];
+    let on = world.level.floor.as_ref().is_some_and(|f| f.place == Place::Crystal) && (rose::PETALS..rose::PETALS + rose::RUN).contains(&group) && (SPANS[ROSE][0]..SPANS[ROSE][1]).contains(&b.center.x);
+    if !on {
+        return false;
+    }
+    let (time, seed) = (world.tick as f32 * sim::DT, group as u32 * 40);
+    let bloom = world.level.gates.iter().find(|g| g.block == block).map_or(0.0, |g| g.t);
+    let left = world.level.switches.iter().find(|s| s.group == group).map_or(0, |s| s.on_until.saturating_sub(world.tick));
+    let fading = left > 0 && left < 80;
+    // 다 피어 딛을 수 있을 때는 규칙의 상자와 꼭 맞는다.
+    let open = bloom * bloom * (3.0 - 2.0 * bloom);
+    let shiver = if fading { (time * 41.0).sin() * 0.006 } else { 0.0 };
+    let turn = Quat::from_rotation_x((1.0 - open) * 0.9 + shiver) * Quat::from_rotation_z((1.0 - open) * 0.5);
+    let size = Vec3::new(0.45 + 0.55 * open, 1.0, 0.35 + 0.65 * open);
+    rig.lucent(RosePetal, Vec3::ZERO, turn, size, Vec3::splat(0.55 + 0.45 * open));
+    let color = crate::models::group_color(group);
+    let heat = if fading { 0.45 + 0.45 * (time * 14.0).sin().abs() } else { 0.35 + 0.5 * open };
+    devices::inlay(rig, RosePetalVein, Vec3::ZERO, turn, size, color, heat);
+    let at = rig.at;
+    for k in 0..if fading || (0.02..0.98).contains(&bloom) { 12 } else { 3 } {
+        // 떨어져 날리는 잔꽃잎
+        let p = (time * 0.4 + random(seed + k)).fract();
+        let spot = at + Vec3::new((random(seed + k + 50) - 0.5) * 7.0 + p, 0.3 - 3.5 * p * p, (random(seed + k + 90) - 0.5) * 6.0);
+        let spin = Quat::from_rotation_y(time * 2.0 + k as f32) * Quat::from_rotation_x(time * 3.0 + k as f32 * 2.0);
+        rig.out.push(instance(Petal, spot, spin, Vec3::new(0.22, 0.32, 0.12) * (p * PI).sin(), hex(0x8a2c44).extend(1.0), PLAIN));
+    }
+    devices::motes(rig.out, at + Vec3::Y * 0.4, 2.4, color, time, seed, if fading { 9 } else { 3 });
+    true
+}
+
 /// 얼어붙은 커튼의 자락. 위에는 고드름이 주름지고 밑에는 수정이 돋아, 평평한 판으로 보이지 않는다. 깨지면 함께 사라진다.
-pub fn curtain_ice(out: &mut Vec<Instance>, world: &sim::World) {
+pub fn curtain_ice(out: &mut Vec<Instance>, world: &sim::World, room: usize) {
     let mut rig = Rig::new(out, Vec3::ZERO, Quat::IDENTITY);
-    let [west, east] = SPANS[CURTAIN];
+    let [west, east] = SPANS[room];
     let near = |b: &sim::level::Block| world.players.iter().flatten().any(|p| (p.pos.x - b.center.x).abs() < 40.0);
     for b in world.level.blocks.iter().filter(|b| b.look == sim::level::Look::Crystal && (west..east).contains(&b.center.x) && b.half.y > 0.0 && near(b)) {
-        let (top, foot) = (b.center.y + b.half.y, (b.center.y - b.half.y).max(0.0));
-        let count = (b.half.x / 1.1).round() as u32;
+        let (top, foot) = (b.center.y + b.half.y, if room == CURTAIN { (b.center.y - b.half.y).max(0.0) } else { b.center.y - b.half.y + 0.2 });
+        // 넓은 쪽을 따라 늘어놓는다.
+        let (wide, along, face) = if b.half.x > b.half.z { (b.half.x, b.rot * Vec3::X, b.rot * Vec3::Z) } else { (b.half.z, b.rot * Vec3::Z, b.rot * Vec3::X) };
+        let heading = f32::atan2(face.x, face.z);
+        let count = (wide / 1.1).round() as u32;
         for k in 0..count * 2 {
             let (side, n) = (if k % 2 == 0 { -1.0 } else { 1.0 }, k / 2);
             let seed = k + b.center.x.abs() as u32;
-            let z = b.center.z + ((n as f32 + 0.5) / count as f32 * 2.0 - 1.0 + (random(seed) - 0.5) * 0.12) * b.half.x;
-            let turn = Quat::from_rotation_y(side * FRAC_PI_2 + (random(seed + 3) - 0.5) * 0.5);
+            let spot = |out: f32, y: f32| b.center.with_y(y) + along * ((n as f32 + 0.5) / count as f32 * 2.0 - 1.0 + (random(seed) - 0.5) * 0.12) * wide + face * side * out;
+            let turn = Quat::from_rotation_y(heading + if side > 0.0 { 0.0 } else { PI } + (random(seed + 3) - 0.5) * 0.5);
             // 주름은 위가 굵고 저마다 다른 데까지 흘러내린다.
             let long = (top - foot) * (0.35 + 0.5 * random(seed + 5));
-            rig.out.push(Instance { form: LUCENT, ..instance(IceCrest, Vec3::new(b.center.x + side * 0.42, top, z), turn, Vec3::new(1.5, long / 0.73, 0.9), hex(0xa8d4e4).extend(1.0), PLAIN) });
+            rig.out.push(Instance { form: LUCENT, ..instance(IceCrest, spot(0.42, top), turn, Vec3::new(1.5, long / 0.73, 0.9), hex(0xa8d4e4).extend(1.0), PLAIN) });
             if random(seed + 7) < 0.6 {
-                piece(&mut rig, Geode, Vec3::new(b.center.x + side * 0.75, foot, z), turn, Vec3::splat(0.6 + 0.8 * random(seed + 9)), hex(0x8fd0ee));
+                piece(&mut rig, Geode, spot(0.75, foot), turn, Vec3::splat(0.6 + 0.8 * random(seed + 9)), hex(0x8fd0ee));
                 rig.out.last_mut().expect("방금 넣었다").form = LUCENT;
             }
+        }
+        // 옆 폭이 깨져 드러난 마구리도 겹겹이 흘러내린 얼음이 감싼다.
+        for side in [-1.0f32, 1.0] {
+            let end = b.center + along * side * (wide + 0.1);
+            if world.level.blocks.iter().any(|o| o.look == sim::level::Look::Crystal && o.half.y > 0.0 && (o.rot.inverse() * (end - o.center)).abs().cmple(o.half).all()) {
+                continue;
+            }
+            let count = ((top - foot) / 0.9).ceil();
+            let turn = |seed: u32| Quat::from_rotation_y(f32::atan2(along.x * side, along.z * side) + (random(seed) - 0.5) * 0.5);
+            for k in 0..count as u32 {
+                let seed = k * 3 + (b.center.z + side * 50.0).abs() as u32;
+                let high = foot + (k as f32 + 0.6 + 0.4 * random(seed + 6)) / count * (top - foot);
+                let spot = b.center.with_y(high) + along * side * (wide - 0.40 + 0.30 * random(seed + 1));
+                // 모서리를 넘겨 감싸고, 위아래로 겹쳐 평평한 면이 비치지 않는다.
+                let size = Vec3::new(0.56 + 0.12 * random(seed + 3), 4.5 + 4.0 * random(seed + 2), 0.9);
+                rig.out.push(Instance { form: LUCENT, ..instance(IceCrest, spot, turn(seed + 5), size, hex(0xa8d4e4).extend(1.0), PLAIN) });
+            }
+            piece(&mut rig, Geode, b.center.with_y(foot) + along * side * (wide + 0.1), turn(2), Vec3::splat(1.0), hex(0x8fd0ee));
+            rig.out.last_mut().expect("방금 넣었다").form = LUCENT;
         }
     }
 }
@@ -369,7 +423,6 @@ fn yard_pond(out: &mut Vec<Instance>, x: f32, n: usize) {
 
 /// 떠다니는 빛가루.
 pub fn alive(out: &mut Vec<Instance>, time: f32) {
-    let mut rig = Rig { material: GLOW, ..Rig::new(out, Vec3::ZERO, Quat::IDENTITY) };
     // 방마다 먼지처럼 드문드문. 끝이 -3.6인 방은 옆에서 보아 길이 좁다.
     for (room, [west, east]) in SPANS.into_iter().enumerate() {
         let (high, low, count) = match room {
@@ -388,7 +441,7 @@ pub fn alive(out: &mut Vec<Instance>, time: f32) {
             let z = if room == FALLS { low + random(seed + 200) * -2.0 * low } else { low + random(seed + 200) * 4.0 };
             let at = Vec3::new(x((i as f32 + 0.5) / count as f32) + (time * 0.6 + i as f32).sin() * 0.8, rise * high, z);
             let size = (rise * PI).sin() * (0.07 + random(seed + 300) * 0.09);
-            rig.turned(Rock, at, Quat::from_rotation_y(time + i as f32), Vec3::splat(size), hex(GEMS[i as usize % 2 * 3]) * 0.9);
+            fx::sprite(out, at, size * 2.4, (hex(GEMS[i as usize % 2 * 3]), 0.9), (1, random(seed + 500), 0.0));
         }
     }
 }

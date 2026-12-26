@@ -157,7 +157,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, part: f32) {
         out.push(instance(WhaleFin, at + Vec3::new(4.8, -2.6, side * 4.0), fin, Vec3::new(1.0, 1.0, side), (hex(THEME.trim) * 2.0).extend(1.0), BRICK));
         // 반쯤 감은 눈에 달빛이 고였다.
         fx::sprite(out, at + Vec3::new(10.45, -0.95, side * 3.12), 0.9, (hex(0x8fd8ff), 0.7 + 0.2 * (time * 0.9).sin()), (0, 0.0, 0.0));
-        out.push(instance(Ball, at + Vec3::new(10.4, -0.95, side * 2.95), Quat::IDENTITY, Vec3::new(0.62, 0.36, 0.4), hex(0x9fdcf4).extend(1.0), GLOW));
+        out.push(instance(FallIris, at + Vec3::new(10.4, -0.95, side * 2.88), Quat::from_rotation_y(if side > 0.0 { 0.0 } else { PI }), Vec3::new(0.42, 0.30, 0.36), hex(0x9fdcf4).extend(1.0), GLOW));
     }
     let rig = Rig::new(out, at, Quat::IDENTITY);
     // 등에 진 두 등롱의 기둥. 거울과 빛은 `light`가 그린다.

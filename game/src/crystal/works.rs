@@ -22,7 +22,7 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         Some(CURTAIN) => {
             light::scene(out, world, CURTAIN, time);
             super::curtain_water(out);
-            super::curtain_ice(out, world);
+            super::curtain_ice(out, world, CURTAIN);
         }
         Some(ROSE) => {
             light::scene(out, world, ROSE, time);
@@ -32,7 +32,10 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
             light::scene(out, world, GLASS, time);
             super::glass_light(out, world, time);
         }
-        Some(RAIN) => super::rain::scene(out, world, time),
+        Some(RAIN) => {
+            super::rain::scene(out, world, time);
+            super::curtain_ice(out, world, RAIN);
+        }
         Some(UNDER) => {
             light::scene(out, world, UNDER, time);
             super::well::scene(out, time);
@@ -66,6 +69,11 @@ pub const WORKS: Works = Works {
             (Shape::FallMirrorBase, "FallMirrorBase"),
             (Shape::FallMirror, "FallMirror"),
             (Shape::FallGlass, "FallGlass"),
+            (Shape::EyeSetting, "EyeSetting"),
+            (Shape::LampMoon, "LampMoon"),
+            (Shape::RosePetal, "RosePetal"),
+            (Shape::RosePetalVein, "RosePetalVein"),
+            (Shape::JetBasin, "JetBasin"),
             (Shape::FallIcicles, "FallIcicles"),
         ],
     ), (
