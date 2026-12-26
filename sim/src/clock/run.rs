@@ -896,4 +896,11 @@ mod tests {
             assert!(w.falls > 0 || left.is_some(), "뛰지도 못했다");
         }
     }
+
+    /// 한 스위치가 떨어진 것들을 열면 컷을 나눠 저마다 가까이서 비춘다.
+    #[test]
+    fn far_apart_gates_get_their_own_shots() {
+        use crate::cinema::tests::{each_part_gets_a_shot, visit};
+        each_part_gets_a_shot(visit(Place::Clock), 1, 330.0, 2);
+    }
 }

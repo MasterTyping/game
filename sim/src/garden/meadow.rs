@@ -842,4 +842,11 @@ mod tests {
         (0..200).for_each(|_| w.step([Input::default(); 2]));
         assert!(twins.contains("돌기둥") && goal(&w) == "변신해 울타리를 지나자", "{twins} {}", goal(&w));
     }
+
+    /// 한 스위치가 떨어진 것들을 열면 컷을 나눠 저마다 가까이서 비춘다.
+    #[test]
+    fn far_apart_gates_get_their_own_shots() {
+        use crate::cinema::tests::{each_part_gets_a_shot, visit};
+        each_part_gets_a_shot(visit(Place::Garden), 81, 930.0, 3);
+    }
 }

@@ -601,7 +601,7 @@ impl Level {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use glam::Vec2;
 
     use super::*;
@@ -717,23 +717,35 @@ mod tests {
         assert!(!w.paused() && w.level.gates[0].t > 0.0);
     }
 
+    /// `x`에 선 사람이 `group`을 켜면 `count`컷으로 나눠 저마다 가까이서 비추는지 본다. 방마다의 자리는 그 층의 시험에 적는다.
+    pub(crate) fn each_part_gets_a_shot(mut w: World, group: usize, x: f32, count: usize) {
+        let place = w.place();
+        seat(&mut w, Vec3::X * x, Vec3::X);
+        let parts = w.parts(group);
+        assert_eq!(parts.len(), count, "{place:?}");
+        (0..count).for_each(|n| w.cue(Cue::Gate(group, n)));
+        let mut ticks = 0;
+        while w.step_reel([IDLE; 2]) {
+            let (Some((Cue::Gate(_, n), ..)), Some(pose)) = (w.cinema.reel, w.cinema(1.0)) else { continue };
+            assert!(pose.eye.distance(parts[n][0].0) < 28.0, "{place:?} {n} {pose:?}");
+            ticks += 1;
+        }
+        assert!(ticks > 0 && ticks <= 180, "{ticks}");
+    }
+
+    pub(crate) fn visit(place: Place) -> World {
+        let mut w = World::new(Level::of(place));
+        w.join(0);
+        w
+    }
+
     /// 한 스위치가 떨어진 둘을 열면 컷을 나눠 저마다 가까이서 비춘다.
     #[test]
     fn far_apart_parts_get_their_own_shots() {
-        for (place, group, x, count) in [(Place::Clock, 1, 330.0, 2), (Place::Crystal, 1, 80.0, 2), (Place::Garden, 81, 930.0, 3)] {
-            let mut w = World::new(Level::of(place));
-            w.join(0);
-            seat(&mut w, Vec3::X * x, Vec3::X);
-            let parts = w.parts(group);
-            assert_eq!(parts.len(), count, "{place:?}");
-            (0..count).for_each(|n| w.cue(Cue::Gate(group, n)));
-            let mut ticks = 0;
-            while w.step_reel([IDLE; 2]) {
-                let (Some((Cue::Gate(_, n), ..)), Some(pose)) = (w.cinema.reel, w.cinema(1.0)) else { continue };
-                assert!(pose.eye.distance(parts[n][0].0) < 28.0, "{place:?} {n} {pose:?}");
-                ticks += 1;
-            }
-            assert!(ticks <= 180, "{ticks}");
+        for gates in [&[20.0, 60.0][..], &[-20.0, 20.0, 60.0]] {
+            let mut w = hall(gates);
+            w.level.gates.iter_mut().for_each(|g| g.group = 5);
+            each_part_gets_a_shot(w, 5, 0.0, gates.len());
         }
     }
 
