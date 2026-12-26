@@ -1250,7 +1250,7 @@ impl World {
         let solo = self.solo();
         let Some(Trick { mut off, mut hand, .. }) = self.level.floor_mut().trick else { return };
         let before = hand;
-        let mut near = false;
+        let (mut near, mut grabbed) = (false, false);
         hand.keys = [false; 2];
         for i in 0..2 {
             let here = self.players[i].as_ref().filter(|p| p.active() && (p.pos - KEYS).with_y(0.0).length() < KEY_REACH);
@@ -1258,8 +1258,9 @@ impl World {
             let held = here.is_some_and(|p| p.held.spell);
             hand.keys[i] |= held;
             hand.keys[1 - i] |= held && solo;
+            // 짝이 떠나 함께 잡히게 된 열쇠는 새로 잡은 것이 아니다.
+            grabbed |= held && !before.keys[i];
         }
-        let grabbed = (0..2).any(|i| hand.keys[i] && !before.keys[i]);
         let mut cues = vec![];
         if hand.shut > 0 {
             hand.shut -= 1;
@@ -2249,6 +2250,27 @@ mod tests {
             assert_eq!(asked, (30 * (100 - off)).div_ceil(100));
             take(&mut w, Ware::Cake);
             assert!(w.party.wares.contains(&Ware::Cake) && w.party.purse == 60 - asked && cost(&w, Ware::Cake) == 30, "{asked}");
+        }
+    }
+
+    /// 값을 새긴 뒤 한 사람이 열쇠를 쥔 채 짝이 떠나도 새긴 값은 남고, 새로 잡아야 풀린다.
+    #[test]
+    fn a_partner_leaving_keeps_the_engraved_price() {
+        for stays in 0..2 {
+            let mut w = at_keys(2, 0);
+            run(&mut w, 200, [IDLE; 2]);
+            hold(&mut w, [true; 2], TIGHT + 8);
+            let own = [stays == 0, stays == 1];
+            hold(&mut w, own, 4);
+            let off = trick(&w).off;
+            assert!(off > 0);
+            w.leave(1 - stays);
+            hold(&mut w, own, 10);
+            assert_eq!(trick(&w).off, off, "{stays}");
+            hold(&mut w, [false; 2], 60);
+            assert_eq!(trick(&w).off, off, "{stays}");
+            hold(&mut w, own, 1);
+            assert!(trick(&w).off == 0 && trick(&w).hand.keys == [true; 2]);
         }
     }
 
