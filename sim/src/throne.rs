@@ -6,14 +6,14 @@ use glam::{Quat, Vec3};
 
 use crate::arena::{Shape, Stage};
 use crate::boss::{Arena, Beat, Boss, HazardKind, Prop, PropKind, Touch};
-use crate::camera::View;
-use crate::castle::{DEPTH, Floor, HEDGE, Place, WALL_HEIGHT};
+use crate::castle::{Floor, Place};
 use crate::level::Level;
 use crate::rooms::Bot;
 use crate::rpg::Element;
 use crate::{Input, World, clock, crystal, garden, heart};
 
 pub mod spire;
+pub mod steps;
 mod words;
 pub mod works;
 
@@ -62,28 +62,18 @@ pub mod act {
 
 /// 들어서는 자리와 무대의 서쪽 끝.
 pub const PORCH: f32 = 0.0;
-pub const ARENA: f32 = 82.0;
-pub const SPANS: [[f32; 2]; 2] = [[PORCH, PORCH + 40.0], [ARENA, ARENA + spire::WIDE]];
+pub const ARENA: f32 = 105.0;
+pub const SPANS: [[f32; 2]; 2] = [[PORCH, PORCH + 63.0], [ARENA, ARENA + spire::WIDE]];
 
 pub(crate) fn level() -> Level {
     let mut l = Level::rooms(Place::Throne, &SPANS, spire::EXIT);
     let v = Vec3::new;
-    let depth = [-DEPTH, DEPTH];
-    // 북쪽 벽을 헐어 하늘이 보인다.
-    l.ground(SPANS[0], depth);
-    l.fence(SPANS[0], depth, [WALL_HEIGHT, WALL_HEIGHT, HEDGE, HEDGE]);
+    steps::banquet(&mut l);
     spire::build(&mut l);
-    for (at, big) in [(v(18.0, 0.8, -4.0), true), (v(24.0, 0.8, 4.0), true)] {
-        l.add_fruit(at, big);
-    }
-    l.passage([(v(PORCH + 37.6, 0.0, 0.0), Vec3::NEG_X), (spire::DOOR, Vec3::Z)], None, None);
-    l.zone(v(PORCH - 1.0, -20.0, -DEPTH), v(PORCH + 41.0, 60.0, DEPTH), View::behind(Vec3::X));
-    // 무지개다리의 옆모습을 먼저 보여 준다.
-    l.floor_mut().reveals.push((0, View::fixed(v(-4.0, 7.0, 24.0), v(24.0, 5.0, -6.0))));
-    l.sides_low(SPANS[0]);
+    l.passage([(steps::DOOR, Vec3::NEG_X), (spire::DOOR, Vec3::Z)], None, Some(steps::WALKED));
     let floor = l.floor_mut();
     *floor = Floor {
-        camps: vec![v(5.0, 0.0, -3.0), v(31.0, 0.0, 3.0), spire::DOOR + v(1.0, 0.0, 1.0)],
+        camps: vec![v(PORCH + 3.5, 0.0, 3.0), v(steps::LAST + 1.6, 0.0, 6.0), spire::DOOR + v(1.0, 0.0, 1.0)],
         ..floor.clone()
     };
     l
@@ -454,7 +444,8 @@ pub(crate) fn hint(b: &Boss, props: &[Prop]) -> Option<&'static str> {
 
 /// 할 일 줄에 적을 다음 목표. 무대에서는 없다.
 pub(crate) fn goal(w: &World) -> Option<&'static str> {
-    (w.room()? == 0).then_some("옥좌로 가는 문으로")
+    let ready = w.level.group_on(steps::WALKED, w.tick);
+    (w.room()? == 0).then_some(if ready { "옥좌로 가는 문으로" } else { "발자국을 끝까지 밟아 짝의 바닥을 놓자" })
 }
 
 pub(crate) fn bot(w: &World, i: usize) -> Input {
@@ -470,7 +461,7 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
     if p.ground.is_some() && (i == 0 || w.solo()) && floor.passage(p.pos).is_some() {
         return Input { special: !p.held.special, ..Default::default() };
     }
-    b.walk(Vec3::new(PORCH + 36.4, 0.0, b.lane))
+    steps::bot(&b)
 }
 
 #[cfg(test)]

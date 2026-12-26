@@ -1216,6 +1216,8 @@ mod tests {
             for room in 0..Level::of(place).floor_mut().edges.len() - 1 {
                 let mut w = World::new(Level::of(place));
                 (0..2).for_each(|i| w.join(i));
+                // 첫 방을 여는 화면은 다른 방으로 옮겨 놓은 사람을 비추지 않는다.
+                w.reveal = None;
                 let [west, east] = w.level.floor_mut().span(room);
                 let floor = w.level.floor_mut();
                 let one = floor.shared.iter().any(|s| s.0 == room);
