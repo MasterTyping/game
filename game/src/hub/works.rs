@@ -55,10 +55,10 @@ pub const WORKS: Works = Works {
 };
 
 const CHAIRS: [Shape; 5] = [Shape::ChairGarden, Shape::ChairClock, Shape::ChairCrystal, Shape::ChairHeart, Shape::ChairThrone];
-/// 층마다의 빛. 빈자리의 고리와 의자가 내려앉을 때의 빛이 띤다.
-const LIGHT: [u32; 5] = [0x74b06a, 0xd08a48, 0x6cb4d0, 0xd0584a, 0xa884d8];
+/// 층마다의 빛. 빈자리의 넋과 의자가 내려앉을 때의 빛이 띤다.
+const LIGHT: [u32; 5] = [0x74c06a, 0xe0b440, 0x6cb4d0, 0xd0584a, 0xa884d8];
 
-/// 샘가에 둘러앉은 다섯 자리. 아직 이기지 못한 층의 자리는 비었고, 받침에 패인 고리만 그 층의 빛으로 숨 쉰다.
+/// 샘가에 둘러앉은 다섯 자리. 아직 이기지 못한 층의 자리는 비었고, 그 층의 빛깔로 의자의 넋이 숨 쉰다.
 fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     let landing = world.level.floor.as_ref().and_then(|f| f.hub.landing);
     let done = |n: usize| world.party.cleared.contains(&FLOORS[n]);
@@ -70,8 +70,9 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
             // 아직 돌아오지 않은 의자는 제 층의 빛깔로 어른거리는 넋이다.
             let breath = 0.75 + 0.25 * (time * 1.3 + n as f32 * 1.1).sin();
             let (at, size) = (at + Vec3::Y * 0.11, Vec3::splat(1.08));
-            out.push(instance(CHAIRS[n], at, turn, size, (own * 0.7).extend(0.24 * breath), GLOW));
-            fx::light(out, CHAIRS[n], at, turn, size, (own, 0.9 * breath), (AURA, tinted(0, 40, (time * 0.03 + n as f32 * 0.2).fract())));
+            out.push(instance(CHAIRS[n], at, turn, size, (own * 1.3).extend(0.62 * breath), GLOW));
+            fx::light(out, CHAIRS[n], at, turn, size, (own, 1.1 * breath), (AURA, tinted(0, 40, (time * 0.03 + n as f32 * 0.2).fract())));
+            fx::floor(out, at + Vec3::Y * 0.02, 3.6, (own, 0.55 * breath), (3, 0.0));
             motes(out, at, 1.0, own, time, n as u32 + 70, 3);
             continue;
         }
