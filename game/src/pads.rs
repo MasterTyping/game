@@ -352,14 +352,31 @@ fn short(ui: &Ui, text: &str, size: f32, wide: f32) -> String {
 /// 한 번에 보이는 컨트롤러의 수. 자리는 둘뿐이다.
 const SEEN: usize = 3;
 
-/// 표의 칸: 키보드 1P, 키보드 2P, 컨트롤러. 글자가 끝나는 자리다.
-const COLUMNS: [f32; 3] = [320.0, 455.0, 620.0];
-/// 늘 같은 것이 하는 일.
-const FIXED: [(&str, [&str; 3]); 2] = [("움직이기", ["W A S D", "방향키", "왼쪽 막대"]), ("둘러보기", ["마우스", "", "오른쪽 막대"])];
+/// 표의 칸마다 글자가 끝나는 자리와 그 머리글.
+const COLUMNS: [f32; 4] = [325.0, 450.0, 540.0, 713.0];
+const HEADS: [(&str, u32); 4] = [("키보드 1P", COLORS[0]), ("키보드 2P", COLORS[1]), ("2P 키패드", COLORS[1]), ("컨트롤러", GREEN)];
+/// 2P가 대신 쓸 수 있는 숫자 키패드. `DEEDS`의 차례다.
+const NUMPAD: [&str; DEEDS.len()] = ["0", "1", "2", "3", "+", "7", "-", "9", "*", "/"];
 
-/// 그 키보드 자리의 키를 `DEEDS`의 차례로 늘어놓는다.
+/// 바꿀 수 없는 것이 하는 일.
+fn fixed(binds: &Binds) -> [(&'static str, [String; 4]); 4] {
+    let center = if binds.free(Button::RightThumb) { "R3" } else { "" };
+    [
+        ("움직이기", ["W A S D", "방향키", "8 4 5 6", "왼쪽 막대"].map(str::to_owned)),
+        ("둘러보기", ["마우스", "", "", "오른쪽 막대"].map(str::to_owned)),
+        ("시점 되돌리기", ["C, 마우스 가운데", "", "", center].map(str::to_owned)),
+        // `FACES`의 차례다.
+        ("바람, 물, 흙, 불 고르기", ["1 2 3 4".to_owned(), "7 8 9 0".to_owned(), String::new(), format!("{} + Y X A B", binds.label(Deed::Next))]),
+    ]
+}
+
+/// 그 키보드 자리의 키를 `DEEDS`의 차례로 늘어놓는다. 1P는 마우스로도 공격한다.
 fn keyboard(set: usize) -> [String; DEEDS.len()] {
-    let Buttons { jump, attack, special, dash, roll, swap, menu, spell, next, other } = buttons(Some(Device::Keyboard(set)), &Binds::default());
+    let Buttons { jump, mut attack, mut special, dash, roll, swap, menu, spell, next, other } = buttons(Some(Device::Keyboard(set)), &Binds::default());
+    if set == 0 {
+        attack = fill("{0}, 마우스 왼쪽", &[&attack]);
+        special = fill("{0}, 마우스 오른쪽", &[&special]);
+    }
     [jump, attack, special, dash, roll, swap, menu, spell, next, other]
 }
 
@@ -367,62 +384,62 @@ fn keyboard(set: usize) -> [String; DEEDS.len()] {
 pub fn draw(ui: &mut Ui, console: &Console, binds: &Binds, pads: &[Pad], playing: bool, time: f32) {
     let k = scale(ui);
     ui.frame(Style::Gloom, Vec2::ZERO, ui.size, k, Vec4::ONE.with_w(0.88));
-    let size = Vec2::new(720.0, 684.0) * k;
+    let size = Vec2::new(800.0, 684.0) * k;
     let at = (ui.size - size) / 2.0;
     ui.frame(Style::Slab, at, size, 1.4 * k, Vec4::ONE);
-    title(ui, "조작", at + Vec2::new(360.0, 14.0) * k, 26.0 * k, 420.0 * k, k);
+    title(ui, "조작", at + Vec2::new(400.0, 14.0) * k, 26.0 * k, 420.0 * k, k);
 
     let line = |n: f32| at + Vec2::new(40.0, 64.0 + n * 38.0) * k;
     if pads.is_empty() {
-        ui.text("연결된 컨트롤러가 없다", at + Vec2::new(360.0, 84.0) * k, 24.0 * k, rgba(EMBER, 1.0), Align::Center);
-        ui.text("USB나 블루투스로 이 컴퓨터에 연결하면 여기에 바로 나타난다", at + Vec2::new(360.0, 124.0) * k, 18.0 * k, rgba(CREAM, 0.92), Align::Center);
+        ui.text("연결된 컨트롤러가 없다", at + Vec2::new(400.0, 84.0) * k, 24.0 * k, rgba(EMBER, 1.0), Align::Center);
+        ui.text("USB나 블루투스로 이 컴퓨터에 연결하면 여기에 바로 나타난다", at + Vec2::new(400.0, 124.0) * k, 18.0 * k, rgba(CREAM, 0.92), Align::Center);
     }
     for (n, pad) in pads.iter().take(SEEN).enumerate() {
         let at = line(n as f32);
-        ui.frame(Style::Row, at, Vec2::new(640.0, 36.0) * k, k, Vec4::ONE);
+        ui.frame(Style::Row, at, Vec2::new(720.0, 36.0) * k, k, Vec4::ONE);
         let (seat, color) = match pad.seat {
             Some(0) => ("1P", GREEN),
             Some(_) => ("2P", GREEN),
             None => ("대기", EMBER),
         };
         ui.text(seat, at + Vec2::new(16.0, 8.0) * k, 19.0 * k, rgba(color, 1.0), Align::Left);
-        let name = short(ui, &pad.name, 19.0 * k, 370.0 * k);
+        let name = short(ui, &pad.name, 19.0 * k, 450.0 * k);
         ui.text(&name, at + Vec2::new(70.0, 8.0) * k, 19.0 * k, rgba(CREAM, 1.0), Align::Left);
-        ui.text(&power(pad.power), at + Vec2::new(584.0, 9.0) * k, 17.0 * k, rgba(CREAM, 0.92), Align::Right);
+        ui.text(&power(pad.power), at + Vec2::new(664.0, 9.0) * k, 17.0 * k, rgba(CREAM, 0.92), Align::Right);
         // 왼쪽 막대가 기운 쪽
-        let middle = at + Vec2::new(612.0, 18.0) * k;
+        let middle = at + Vec2::new(692.0, 18.0) * k;
         ui.rect(middle - 13.0 * k, Vec2::splat(26.0 * k), rgba(0x000000, 0.6), 13.0 * k);
         let lean = pad.stick.clamp_length_max(1.0) * Vec2::new(1.0, -1.0) * 8.0 * k;
         ui.rect(middle + lean - 5.0 * k, Vec2::splat(10.0 * k), rgba(EMBER, 1.0), 5.0 * k);
     }
 
     let cell = |ui: &mut Ui, at: Vec2, column: usize, text: &str, ink: Vec4| {
-        ui.text(text, at + Vec2::new(COLUMNS[column], 4.0) * k, 17.0 * k, ink, Align::Right);
+        ui.text(text, at + Vec2::new(COLUMNS[column], 2.0) * k, 17.0 * k, ink, Align::Right);
     };
-    let place = |n: usize| at + Vec2::new(40.0, 176.0 + n as f32 * 28.0) * k;
-    for (n, (name, cells)) in FIXED.into_iter().enumerate() {
-        let at = place(FIRST + n);
-        ui.frame(Style::Row, at, Vec2::new(640.0, 25.0) * k, k, Vec4::ONE);
-        ui.text(name, at + Vec2::new(20.0, 4.0) * k, 17.0 * k, rgba(CREAM, 1.0), Align::Left);
-        cells.into_iter().enumerate().for_each(|(column, text)| cell(ui, at, column, text, rgba(CREAM, 1.0)));
+    let place = |n: usize| at + Vec2::new(40.0, 176.0 + n as f32 * 24.0) * k;
+    // 고를 수 있는 줄은 눌러 보는 줄, 표의 머리, 늘 같은 것, 바꿀 수 있는 것의 차례로 놓인다.
+    HEADS.into_iter().enumerate().for_each(|(column, (text, color))| cell(ui, place(FIRST), column, text, rgba(color, 1.0)));
+    let fixed = fixed(binds);
+    for (n, (name, cells)) in fixed.iter().enumerate() {
+        let at = place(FIRST + 1 + n);
+        ui.frame(Style::Row, at, Vec2::new(720.0, 22.0) * k, k, Vec4::ONE);
+        ui.text(name, at + Vec2::new(20.0, 2.0) * k, 17.0 * k, rgba(CREAM, 1.0), Align::Left);
+        cells.iter().enumerate().for_each(|(column, text)| cell(ui, at, column, text, rgba(CREAM, 1.0)));
     }
-    let boards = [keyboard(0), keyboard(1)];
+    let boards = [keyboard(0), keyboard(1), NUMPAD.map(str::to_owned)];
     let rows = ["버튼 눌러 보기"].into_iter().chain(DEEDS.iter().map(|d| d.1)).chain(["처음 값으로 되돌리기", "닫기"]);
     for (n, name) in rows.enumerate() {
         // 바꿀 수 없는 줄은 고르지 않고 지나간다.
-        let at = place(if n < FIRST { n } else { n + FIXED.len() });
+        let at = place(if n < FIRST { n } else { n + 1 + fixed.len() });
         let chosen = console.row == n;
-        ui.frame(if chosen { Style::Chosen } else { Style::Row }, at, Vec2::new(640.0, 25.0) * k, k, Vec4::ONE);
+        ui.frame(if chosen { Style::Chosen } else { Style::Row }, at, Vec2::new(720.0, 22.0) * k, k, Vec4::ONE);
         let deed = (FIRST..RESET).contains(&n).then(|| n - FIRST);
         let down = deed.is_some_and(|d| pads.iter().any(|p| p.down[d]));
         if down {
-            ui.rect(at + Vec2::new(6.0, 4.0) * k, Vec2::new(628.0, 17.0) * k, rgba(GREEN, 0.9), 2.0 * k);
+            ui.rect(at + Vec2::new(6.0, 3.0) * k, Vec2::new(708.0, 16.0) * k, rgba(GREEN, 0.9), 2.0 * k);
         }
         let ink = rgba(if down { INK } else { CREAM }, 1.0);
-        ui.text(name, at + Vec2::new(20.0, 4.0) * k, 17.0 * k, ink, Align::Left);
-        if n == TEST {
-            [(0, "키보드 1P", COLORS[0]), (1, "키보드 2P", COLORS[1]), (2, "컨트롤러", GREEN)].into_iter().for_each(|(column, text, color)| cell(ui, at, column, text, rgba(color, 1.0)));
-        }
+        ui.text(name, at + Vec2::new(20.0, 2.0) * k, 17.0 * k, ink, Align::Left);
         if let Some(deed) = deed {
             boards.iter().enumerate().for_each(|(column, keys)| cell(ui, at, column, &keys[deed], ink));
         }
@@ -432,7 +449,7 @@ pub fn draw(ui: &mut Ui, console: &Console, binds: &Binds, pads: &[Pad], playing
             None => String::new(),
         };
         let ink = if chosen && console.waiting { rgba(EMBER, 0.75 + 0.25 * (time * 5.0).sin()) } else { ink };
-        cell(ui, at, 2, &value, ink);
+        cell(ui, at, 3, &value, ink);
     }
 
     let note = match () {
@@ -443,13 +460,13 @@ pub fn draw(ui: &mut Ui, console: &Console, binds: &Binds, pads: &[Pad], playing
         _ if console.testing() => "아무 버튼이나 누르면 그 버튼이 하는 일이 켜진다",
         _ => "바꿀 동작을 고르고 누른 뒤 새 버튼을 누른다",
     };
-    ui.text(note, at + Vec2::new(360.0, 602.0) * k, 18.0 * k, rgba(EMBER, 1.0), Align::Center);
+    ui.text(note, at + Vec2::new(400.0, 610.0) * k, 18.0 * k, rgba(EMBER, 1.0), Align::Center);
     let help: &[(&str, &str)] = match () {
         _ if console.waiting => &[("Esc", ""), ("패드 Select", "그만두기")],
         _ if console.testing() => &[("위아래", "바꿀 동작 고르기"), ("Esc", "닫기")],
         _ => &[("위아래", "고르기"), ("Space", ""), ("Enter", ""), ("패드 A", "누르기"), ("Esc", ""), ("패드 B", "닫기")],
     };
-    prompts(ui, help, at + Vec2::new(360.0, 636.0) * k, 15.0 * k, 640.0 * k, rgba(ASH, 1.0), Align::Center);
+    prompts(ui, help, at + Vec2::new(400.0, 640.0) * k, 15.0 * k, 720.0 * k, rgba(ASH, 1.0), Align::Center);
 }
 
 #[cfg(test)]
@@ -571,13 +588,19 @@ mod tests {
                     }
                 }
             }
-            // 이름과 두 키보드의 키가 서로 닿지 않는다.
-            for (n, (_, name)) in DEEDS.iter().enumerate() {
-                let [one, two] = [0, 1].map(|set| ui.width(&keyboard(set)[n], 17.0));
-                assert!(20.0 + ui.width(name, 17.0) + one + 10.0 < COLUMNS[0] && COLUMNS[0] + two + 10.0 < COLUMNS[1], "{name}");
+            // 이름과 칸의 글이 서로 닿지 않는다.
+            let binds = Binds::default();
+            let deeds = DEEDS.iter().enumerate().map(|(n, d)| (d.1, [keyboard(0)[n].clone(), keyboard(1)[n].clone(), NUMPAD[n].to_owned(), "새 버튼을 누르세요".to_owned()]));
+            let heads = ("", HEADS.map(|h| h.0.to_owned()));
+            for (name, cells) in deeds.chain(fixed(&binds)).chain([heads]) {
+                let mut end = 20.0 + ui.width(name, 17.0);
+                for (cell, column) in cells.iter().zip(COLUMNS).filter(|(cell, _)| !cell.is_empty()) {
+                    assert!(end + 8.0 < column - ui.width(cell, 17.0), "{name}: {cell}");
+                    end = column;
+                }
             }
         }
-        let name = short(&ui, &"Wireless ".repeat(20), 19.0, 370.0);
-        assert!(name.ends_with("...") && ui.width(&name, 19.0) <= 370.0);
+        let name = short(&ui, &"Wireless ".repeat(20), 19.0, 450.0);
+        assert!(name.ends_with("...") && ui.width(&name, 19.0) <= 450.0);
     }
 }
