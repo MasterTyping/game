@@ -4,7 +4,7 @@ use glam::{Vec2, Vec3};
 
 use super::TREE;
 use crate::camera::{Shot, View, Way};
-use crate::castle::{HEDGE, Wind, sees_enemy};
+use crate::castle::{HEDGE, Swap, Wind, sees_enemy};
 use crate::current::Current;
 use crate::level::{EnemyKind, Level, Look, Switch, SwitchKind};
 use crate::rooms::{Bot, bell, plate, slide};
@@ -195,8 +195,9 @@ pub(super) fn build(l: &mut Level, at: f32) {
     }
 
     let floor = l.floor_mut();
-    // 마른 그루터기: 변신을 배운 뒤 다시 오면 날아올라 구멍에 든다.
+    // 마른 그루터기: 변신을 배운 뒤 다시 오면 날아올라 구멍에 든다. 혼자면 누구든 태운다.
     floor.winds.push(Wind { pos: v(-16.5, 0.0, 12.0), radius: 2.2, height: 26.0, group: None, on: true, anyone: false });
+    floor.swaps.push(Swap::Wind(floor.winds.len() - 1, true));
     let hollow = v(-21.5, 24.0, 17.0);
     floor.coins.extend([(-10.0, 1.5, 0.0), (0.0, 1.5, -11.0), (10.0, 1.5, 0.0), (4.7, 9.4, 16.8), (-0.6, 13.0, 15.0), (10.0, 13.4, 11.0), (1.0, 24.9, -12.5), (3.0, 24.9, -12.5), (-17.0, 36.0, 11.0), (17.0, 43.0, 2.0), (0.0, 47.0, -12.5), (15.8, 37.0, 14.5), (17.6, 34.8, 14.2), (19.0, 32.9, 14.0)].map(|(x, y, z)| v(x, y, z)));
     floor.coins.extend([-1.6, -0.8, 0.0, 0.8, 1.6].map(|x| hollow + Vec3::new(x, 1.0, 0.0)));
@@ -958,5 +959,45 @@ pub(super) mod tests {
             ("북쪽 끝의 돌기둥", 5, &[CROWN], 0, (SPOTS[NORTH[2]].0 - Vec3::Z * 0.6, Vec2::ONE), v(0.0, 1.0), None, SPOTS[TOP], LAST, 300),
             ("북쪽 둘째 가지의 돌기둥", 5, &[CROWN], 0, at(-9.8, 38.0, -9.4), v(1.0, 1.0), None, SPOTS[TOP], LAST, 500),
         ]);
+    }
+
+    /// 혼자인 1P를 태우는 그루터기의 바람도, 장치를 하나도 풀지 않았으면 위의 가지로 질러 주지 않는다.
+    #[test]
+    fn the_stump_wind_is_no_shortcut_for_one() {
+        let shift = Vec3::X * AXIS;
+        let mut w = from_camp(&[0], Some(0));
+        w.party.wares.push(Ware::Boots);
+        w.level.enemies.clear();
+        w.drain = false;
+        let mut top = 0.0f32;
+        for (spot, wide) in [SPOTS[WEST], (PRESS_SPOT, Vec2::splat(3.0)), (SHELF, Vec2::new(6.0, 5.0))] {
+            for (high, x, z) in [12.0, 16.0, 19.0, 21.0, 22.0].iter().flat_map(|&h| [-0.4, 0.0, 0.4].map(|x| (h, x))).flat_map(|(h, x)| [-0.4, 0.0, 0.4].map(|z| (h, x, z))) {
+                for (first, second) in [(0, 20), (0, 32), (12, 40), (24, 60)] {
+                    let at = Vec3::new(-16.5, RADIUS, 12.0) + shift;
+                    let p = w.players[0].as_mut().unwrap();
+                    (p.pos, p.prev_pos, p.safe, p.vel, p.state, p.air_jump, p.held) = (at, at, at, Vec3::ZERO, State::Active, true, Input::IDLE);
+                    let mut left = None;
+                    for t in 0..360 {
+                        let p = w.players[0].as_ref().unwrap();
+                        top = top.max(p.pos.y);
+                        if left.is_none() && (p.pos.y > high || t == 200) {
+                            left = Some(t);
+                        }
+                        let goal = if left.is_some() { spot + shift + Vec3::new(x * wide.x, 0.0, z * wide.y) } else { at };
+                        let since = left.map_or(-1, |l| t - l);
+                        let jump = since >= first && since < second - 2 || since >= second;
+                        let input = Input { jump, ..Bot::new(&w, 0, p).walk(goal) };
+                        w.step([input, Input::IDLE]);
+                        let p = w.players[0].as_ref().unwrap();
+                        let off = p.pos - shift - Vec3::Y * RADIUS - spot;
+                        assert!(!(p.ground.is_some() && off.y.abs() < 0.3 && off.x.abs() < wide.x / 2.0 + 0.5 && off.z.abs() < wide.y / 2.0 + 0.5), "{spot} {high} {first} {second}");
+                        if since > 0 && (p.ground.is_some() || p.state != State::Active) {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(top > 20.0, "바람이 태우지 않았다: {top}");
     }
 }

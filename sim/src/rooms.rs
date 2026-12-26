@@ -5,7 +5,7 @@ use glam::{Quat, Vec2, Vec3};
 
 use crate::ball::BALL_RADIUS;
 use crate::camera::{FOLLOW, Shot, View, Way};
-use crate::castle::{Blade, Door, Drop, HEDGE, Lamp, Place, walk};
+use crate::castle::{Blade, Door, Drop, HEDGE, Lamp, Place, Swap, walk};
 use crate::current::Current;
 use crate::level::{Block, EnemyKind, Gate, Level, Look, Switch, SwitchKind};
 use crate::rpg::{Element, Skill};
@@ -744,9 +744,11 @@ fn well(l: &mut Level) {
     wall(l, [11.6, 12.4], [29.6, 35.3]);
     l.slab(v(10.4, 27.4, 0.0), Vec2::new(2.0, 2.4), Look::Prop);
     l.switches.push(Switch { kind: SwitchKind::Basin, ..bell(WINDOW, v(10.4, 28.4, 0.0), Some(5)) });
-    // 발판에서는 물줄기가 닿지 않는다. 혼자면 닿는 자리에도 하나가 더 있다.
+    // 발판에서는 물줄기가 닿지 않는다. 혼자면 발판이 4초 동안 눌려 있어, 밟고 달려가 채운다.
     let far = v(25.8, 24.0, 0.0);
-    l.switches.push(Switch { kind: SwitchKind::Plate, solo_pos: v(21.0, 24.0, 0.0), ..bell(WINDOW, far, Some(1)) });
+    plate(l, WINDOW, far, Some(1));
+    let n = l.switches.len() - 1;
+    l.floor_mut().swaps.push(Swap::Hold(n, Some(240)));
     stubs(l, far);
     // 12 톱니 갱
     wall(l, [8.8, 9.4], [27.0, 35.3]);
@@ -1433,9 +1435,10 @@ impl<'a> Bot<'a> {
         if open {
             return step(9.0);
         }
-        // 둘이면 1P가 뿜고 2P가 밟고, 혼자면 가까운 발판을 밟고 서서 뿜는다.
-        if self.casts(Spell::Jet) {
-            self.stance(Vec3::new(WELL + if self.w.solo() { 21.0 } else { 18.0 }, 24.0, 0.0), Vec3::NEG_X, Spell::Jet)
+        // 둘이면 1P가 뿜고 2P가 밟고, 혼자면 밟은 발판이 눌려 있는 동안 뿜는다.
+        let held = self.w.level.switches.iter().any(|s| s.group == WINDOW && s.kind == SwitchKind::Plate && s.on_until >= self.w.tick);
+        if self.casts(Spell::Jet) && (held || !self.w.solo()) {
+            self.stance(Vec3::new(WELL + 18.0, 24.0, 0.0), Vec3::NEG_X, Spell::Jet)
         } else {
             step(25.8)
         }
@@ -2362,6 +2365,62 @@ mod tests {
     }
 
     /// 둘이 있으면 1P 혼자 발판과 물받이 사이를 오가며 창 너머의 문을 열지 못한다.
+    /// 혼자면 발판이 눌려 있는 동안 달려가 채운다. 밟지 않고는 열리지 않는다.
+    #[test]
+    fn the_window_needs_the_plate_even_for_one() {
+        let run = |x: f32, plate: bool| {
+            let mut w = world(level(), 1, &[Skill::Wind, Skill::WallKick, Skill::Water, Skill::DoubleJump, Skill::Dash]);
+            if plate {
+                put(&mut w, 0, Vec3::new(WELL + 25.8, 24.0, 0.0));
+                (0..10).for_each(|_| w.step([IDLE; 2]));
+            }
+            put(&mut w, 0, Vec3::new(WELL + x, 24.0, 0.0));
+            w.step([Input { pick: Some(Element::Water), ..IDLE }, IDLE]);
+            (0..400).any(|_| {
+                w.players[0].as_mut().unwrap().facing = Vec3::NEG_X;
+                w.step([Input { spell: true, ..IDLE }, IDLE]);
+                w.level.group_on(WINDOW, w.tick)
+            })
+        };
+        assert!(run(18.0, true));
+        for x in (0..=16).map(|n| 16.0 + n as f32 * 0.5) {
+            assert!(!run(x, false), "{x}");
+        }
+    }
+
+    /// 한 사람이 이 층의 모든 것을 얻는다. 완주하며 지나친 것은 그 둘레에서 짧게 다녀온다.
+    #[test]
+    fn one_player_unlocks_everything() {
+        use crate::solo::Route;
+        let on = |name, from, play, ticks| Route { name, from, needs: &[], wand: None, lit: &[6, 7, 14, 15, 8], play, ticks };
+        let v = Vec3::new;
+        fn hero(w: &World, i: usize) -> Bot<'_> {
+            Bot::new(w, i, w.players[i].as_ref().unwrap())
+        }
+        crate::solo::everything(Place::Rooms, 0, &[
+            on("굴뚝", v(4.97, 0.0, -0.91), |w, i, t| {
+                let bot = hero(w, i);
+                let f = bot.feet();
+                match () {
+                    _ if (f.y > 8.8 || f.x > 5.8) && t < 260 => bot.go(6.8, 9.0, -6.5),
+                    _ if f.y > 8.8 || f.x > 5.8 => bot.go(17.0, 5.5, -6.5),
+                    _ if f.z > -6.0 && f.y < 0.5 => bot.go(2.7, 0.0, -6.5),
+                    _ => bot.climb(1.0),
+                }
+            }, 420),
+            on("객석", v(16.65, 0.0, -2.1), |w, i, _| hero(w, i).go(20.5, 1.6, -10.5), 240),
+            on("탁자", v(94.2, 12.0, -4.07), |w, i, t| hero(w, i).go(if t < 120 { 97.0 } else { 98.6 }, 12.0, 4.4), 240),
+            on("계단", v(93.0, 0.0, 0.0), |w, i, _| hero(w, i).go(88.3, 1.6, -17.0), 300),
+            on("넷째 이정표", v(178.5, 12.0, -39.0), |w, i, _| hero(w, i).go(185.1, 12.0, -25.5), 240),
+            on("일곱째 이정표", v(118.2, 24.0, -51.5), |w, i, _| hero(w, i).go(122.0, 24.0, -54.9), 120),
+            on("두레박", v(WELL + 38.5, 24.0, 0.0), |w, i, _| {
+                let bot = hero(w, i);
+                if bot.p.pos.x > WELL + 35.6 { return w.bot(i) }
+                Input { jump: bot.hop(bot.feet().y > 25.9), ..bot.walk(Vec3::new(WELL + 32.0, 0.0, 0.0)) }
+            }, 900),
+        ]);
+    }
+
     #[test]
     fn the_window_needs_someone_else_on_the_plate() {
         let set = |x: f32| {

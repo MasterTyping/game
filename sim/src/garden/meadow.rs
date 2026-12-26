@@ -7,7 +7,7 @@ use glam::{Quat, Vec2, Vec3};
 use super::{MEADOW, wheel};
 use super::tree::spring;
 use crate::camera::{BEHIND, Shot, View, Way};
-use crate::castle::{Blade, HEDGE, Wind};
+use crate::castle::{Blade, HEDGE, Swap, Wind};
 use crate::current::Current;
 use crate::level::{Block, EnemyKind, Level, Look, Switch, SwitchKind};
 use crate::rooms::{Bot, bell, plate, slide};
@@ -198,6 +198,11 @@ pub(super) fn build(l: &mut Level, at: f32) {
     // 구슬을 얻으면 바람 둘이 울타리를 넘겨 주고, 내리막의 빈틈에서는 새를 하늘길로 올린다.
     for (pos, radius, height, group) in [(HOP, 2.2, 16.0, Some(ORB)), (SOAR, 2.2, 17.0, Some(ORB)), (RISE, 2.4, 15.0, Some(GUST)), (Vec3::new(287.0, 9.0, LANE), 3.2, 25.0, None)] {
         l.floor_mut().winds.push(Wind { pos: pos + Vec3::X * at, radius, height, group, on: false, anyone: false });
+        // 혼자면 벼랑의 바람은 구멍에서 나온 고양이도 태운다.
+        if pos == RISE {
+            let n = l.floor_mut().winds.len() - 1;
+            l.floor_mut().swaps.push(Swap::Wind(n, true));
+        }
     }
     blade(l, 244.0, 12.8, [6.4, 10.6], 0.9, 0.0);
 
@@ -211,6 +216,9 @@ pub(super) fn build(l: &mut Level, at: f32) {
     let sky = |[from, to]: [f32; 2], y: f32| (0..6).map(move |n| Vec3::new(from + (to - from) * n as f32 / 5.0, y - 6.0 * n as f32 / 5.0, LANE));
     let coins = [(58.0, 6.3, -3.0), (82.0, 7.5, -3.0), (127.0, 9.5, -3.5), (148.0, 7.8, 2.0), (174.0, 7.8, -8.0), (232.0, 11.6, -3.5), (226.0, 11.6, -3.5), (238.0, 11.6, -3.5), (259.6, 15.0, -3.5), (289.0, 30.0, 1.0), (314.0, 19.6, LANE), (308.0, 18.0, LANE), (230.0, 11.4, LANE), (40.0, 9.4, -9.0)];
     floor.coins.extend(coins.map(|(x, y, z)| Vec3::new(x, y, z)).into_iter().chain(sky([276.0, 244.0], 31.0)).map(|c| c + Vec3::X * at));
+    // 혼자면 하늘길의 동전은 밑의 내리막에 놓인다. 울타리와 밀대는 비켜 간다.
+    let low = [(273.0, 15.5), (262.0, 15.5), (258.0, 15.1), (254.0, 14.7), (250.0, 14.3), (247.0, 14.3)];
+    floor.swaps.extend(sky([276.0, 244.0], 31.0).zip(low).map(|(duo, (x, y))| Swap::Coin(duo + Vec3::X * at, Vec3::new(at + x, y, LANE))));
     // 문서의 자리에서 조금씩 옮겼다. 넓은 방의 이정표는 깊이를 보지 않으므로 나란한 두 길의 것이 서로 닿지 않아야 한다.
     floor.camps.extend([(8.0 - wheel::WIDE, 0.0, -1.0), (8.0, 0.0, 0.0), (18.0, 0.0, -1.0), (106.0, 5.2, 0.0), (136.5, 5.2, 1.0), (208.0, 10.4, 0.0), (249.0, 10.4, -3.0), (281.0, 15.6, -8.0), (301.5, 20.8, 0.0), (214.0, 8.2, 10.8), (27.0, 12.4, -10.6)].map(|(x, y, z)| v(x, y, z)));
     for (spot, big) in [(v(22.0, 0.8, 3.0), false), (v(112.0, 6.0, 2.0), false), (v(250.0, 11.2, 2.0), false), (v(343.0, 21.6, -10.0), true), (v(294.0, 16.4, -9.0), false), (v(218.0, 9.0, 11.0), false), (v(112.0, 6.0, 9.5), false)] {
@@ -477,7 +485,7 @@ fn flight(l: &mut Level, at: f32) {
     }
 }
 
-/// 13, 14 벼랑: 고양이가 밑에서 바람을 켜면, 새가 날아올라 디딤돌을 내보낸다. 혼자면 밑의 발판이 둘 다 한다.
+/// 13, 14 벼랑: 고양이가 밑에서 바람을 켜면, 새가 날아올라 디딤돌을 내보낸다. 혼자면 밑의 발판을 밟고 나와, 바람이 남아 있는 동안 제가 타고 오른다.
 fn cliff(l: &mut Level, at: f32) {
     let v = |x: f32, y: f32, z: f32| Vec3::new(at + x, y, z);
     l.wall(v(24.0, 0.0, -12.0), v(36.0, 11.7, -9.6), Look::Prop);
@@ -488,9 +496,8 @@ fn cliff(l: &mut Level, at: f32) {
     // 구멍은 돌아온 뒤에 열린다. 먼저 열리면 풀밭을 건너뛸 수 있다.
     let door = l.wall(v(28.4, 0.0, -6.5), v(31.6, 2.4, -6.1), Look::Gate(ROOT));
     slide(l, ROOT, door, Vec3::NEG_Y * 2.6, true);
-    let den = v(30.0, 0.0, -8.0);
-    plate(l, GUST, den, None);
-    l.switches.push(Switch { kind: SwitchKind::Plate, solo_pos: den, ..bell(STEPS, v(28.0, 12.4, -7.8), None) });
+    plate(l, GUST, v(30.0, 0.0, -8.0), None);
+    plate(l, STEPS, v(28.0, 12.4, -7.8), None);
     for (x, y) in [(46.0, 4.4), (40.0, 8.4)] {
         // 벼랑 속에서 미끄러져 나온다.
         let block = l.slab(v(33.4, y, -9.0), Vec2::new(5.0, 4.0), Look::Floor);
@@ -703,13 +710,13 @@ fn soaring(bot: &Bot, at: f32) -> Input {
     }
 }
 
-/// 벼랑으로 오른다. 둘이면 1P가 구멍에 남고, 혼자인 새는 바람이 남아 있는 동안 난다.
+/// 벼랑으로 오른다. 둘이면 1P가 구멍에 남고, 혼자면 누구든 바람이 남아 있는 동안 난다.
 fn cliffs(bot: &Bot, at: f32) -> Input {
     let v = |x: f32, y: f32, z: f32| Vec3::new(at + x, y, z);
     let p = bot.p;
     let (x, y, z) = (p.pos.x - at, bot.feet().y, p.pos.z);
     let on = |group| bot.on(group);
-    let bird = bot.i == 1;
+    let bird = bot.i == 1 || bot.w.solo();
     if y > 11.5 && (23.5..36.5).contains(&x) && z < -5.5 {
         if !on(STEPS) {
             return bot.walk(v(28.0, 0.0, -7.8));
@@ -726,6 +733,9 @@ fn cliffs(bot: &Bot, at: f32) -> Input {
     }
     // 구멍에서 나온다.
     let den = (28.3..31.7).contains(&x) && z < -5.8 && y < 1.0;
+    if den && on(GUST) && bot.w.solo() {
+        return bot.walk(v(30.0, 0.0, -4.0));
+    }
     let out = bot.w.level.gates.iter().any(|g| g.group == STEPS && g.t >= 1.0);
     if out {
         return match y {
@@ -1111,31 +1121,50 @@ mod tests {
     /// 비행을 마치지 않고는 벼랑 밑이 열리지 않는다. 처음 풀밭의 어디에서 뛰어도 벼랑 위에 오르지 못한다.
     #[test]
     fn the_cliff_waits_for_the_flight() {
-        let mut w = from_camp(&[0, 1], 9);
-        w.party.wares.push(Ware::Boots);
-        w.level.enemies.clear();
-        for skill in [Element::Wind, Element::Earth, Element::Fire, Element::Water] {
-            for (n, x) in (20..46).step_by(2).enumerate() {
-                for z in [-10.0, -4.4, -2.0] {
-                    let at = Vec3::new(wheel::WIDE + x as f32, RADIUS, z);
-                    if (23.0..37.0).contains(&(x as f32)) && z < -5.0 {
-                        continue;
-                    }
-                    let face = Vec3::new(wheel::WIDE + 30.0, 0.0, -9.0) - at;
-                    for i in 0..2 {
-                        let p = w.players[i].as_mut().unwrap();
-                        (p.pos, p.prev_pos, p.safe, p.vel, p.spell_wait, p.facing) = (at, at, at, Vec3::ZERO, 0, face.with_y(0.0).normalize());
-                    }
-                    for t in 0..150 {
-                        let input = |i: usize| Input { pick: (t == 0).then_some(skill), spell: t % 40 == 5, special: t > 60 && n % 2 == 0, jump: t % 60 > 12 && t % 60 < 40 || t % 60 > 42, ..Bot::new(&w, i, w.players[i].as_ref().unwrap()).walk(Vec3::new(wheel::WIDE + 30.0, 0.0, -9.0)) };
-                        let inputs = [input(0), input(1)];
-                        w.step(inputs);
-                        let up = w.players.iter().flatten().any(|p| p.pos.y > 12.4 && (24.0..36.0).contains(&(p.pos.x - wheel::WIDE)) && p.pos.z < -6.0);
-                        assert!(!up && !w.level.group_on(ROOT, w.tick), "{skill:?} {x} {z}");
+        for players in [&[0, 1][..], &[0]] {
+            let mut w = from_camp(players, 9);
+            w.party.wares.push(Ware::Boots);
+            w.level.enemies.clear();
+            for skill in [Element::Wind, Element::Earth, Element::Fire, Element::Water] {
+                for (n, x) in (20..46).step_by(2).enumerate() {
+                    for z in [-10.0, -4.4, -2.0] {
+                        let at = Vec3::new(wheel::WIDE + x as f32, RADIUS, z);
+                        if (23.0..37.0).contains(&(x as f32)) && z < -5.0 {
+                            continue;
+                        }
+                        let face = Vec3::new(wheel::WIDE + 30.0, 0.0, -9.0) - at;
+                        for &i in players {
+                            let p = w.players[i].as_mut().unwrap();
+                            (p.pos, p.prev_pos, p.safe, p.vel, p.spell_wait, p.facing) = (at, at, at, Vec3::ZERO, 0, face.with_y(0.0).normalize());
+                        }
+                        for t in 0..150 {
+                            let input = |i: usize| w.players[i].as_ref().map_or(Input::default(), |p| Input { pick: (t == 0).then_some(skill), spell: t % 40 == 5, special: t > 60 && n % 2 == 0, jump: t % 60 > 12 && t % 60 < 40 || t % 60 > 42, ..Bot::new(&w, i, p).walk(Vec3::new(wheel::WIDE + 30.0, 0.0, -9.0)) });
+                            let inputs = [input(0), input(1)];
+                            w.step(inputs);
+                            let up = w.players.iter().flatten().any(|p| p.pos.y > 12.4 && (24.0..36.0).contains(&(p.pos.x - wheel::WIDE)) && p.pos.z < -6.0);
+                            assert!(!up && !w.level.group_on(ROOT, w.tick), "{players:?} {skill:?} {x} {z}");
+                        }
                     }
                 }
             }
         }
+    }
+
+    /// 혼자여도 구멍의 발판은 바람만 켠다. 디딤돌은 벼랑 위의 발판까지 밟아야 나온다.
+    #[test]
+    fn the_den_plate_alone_brings_no_steps() {
+        let mut w = from_camp(&[0], 9);
+        w.level.enemies.clear();
+        w.level.switches.iter_mut().filter(|s| s.group == ROOT).for_each(|s| s.on_until = u32::MAX);
+        let at = Vec3::new(wheel::WIDE + 30.0, RADIUS, -8.0);
+        let p = w.players[0].as_mut().unwrap();
+        (p.pos, p.prev_pos, p.safe) = (at, at, at);
+        for t in 0..900 {
+            w.step([Input::default(); 2]);
+            assert!(!w.level.group_on(STEPS, w.tick), "{t}");
+        }
+        assert!(w.level.group_on(GUST, w.tick));
+        assert!(w.level.gates.iter().filter(|g| g.group == STEPS).all(|g| g.t == 0.0));
     }
 
     /// 한 스위치가 떨어진 것들을 열면 컷을 나눠 저마다 가까이서 비춘다.
