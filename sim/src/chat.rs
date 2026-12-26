@@ -27,6 +27,9 @@ const SEORI: Speaker = Peddler(Place::Crystal);
 /// 심장부의 외상 장수. 무엇이든 조건을 달아 말한다.
 const GEUMEUM: Speaker = Peddler(Place::Heart);
 
+/// 옥좌 곁의 외투지기. 사람과 자리를 세고, 슬프다는 말은 하지 않는다.
+const MARU: Speaker = Peddler(Place::Throne);
+
 /// 모리 이야기 가운데 빵 이야기의 번호. 꼬마 구름이 나중에 이어서 말한다.
 const BREAD: usize = 5;
 
@@ -90,6 +93,7 @@ pub(crate) fn chats(who: Speaker) -> &'static [Chat] {
         HANGYEOL => LEDGER,
         SEORI => ECHO,
         GEUMEUM => TERMS,
+        MARU => VIGIL,
         _ => &[],
     }
 }
@@ -568,6 +572,42 @@ const TERMS: &[Chat] = &[
     },
 ];
 
+const VIGIL: &[Chat] = &[
+    Chat {
+        when: |t| !ended(t),
+        lines: &[
+            say(MARU, "노래가 밤마다 들리던 때에는 이 못에 외투 일흔 벌이 걸렸습니다."),
+            say(One, "왜 발길이 끊겼습니까?"),
+            cry(MARU, "한 분이 빠지시면 그 옆자리가 넓어 보입니다. 그러면 다음 날은 두 분이 빠지시지요."),
+        ],
+    },
+    Chat {
+        when: |_| true,
+        lines: &[
+            say(One, "어깨에 메신 외투들은 누구의 것입니까?"),
+            say(MARU, "돌아올 날을 말씀하고 가신 네 분의 것입니다. 부르시면 바로 내어 드리려고 메고 있습니다."),
+            wonder(One, "그날이 언제입니까?"),
+            blush(MARU, "지났습니다. 네 분 모두. ...그래도 내려놓으면 구겨질 것 같아서요."),
+        ],
+    },
+    Chat {
+        when: |_| true,
+        lines: &[
+            say(MARU, "심장부의 그믐은 돌아오는 발소리를 기다린다지요. 저는 한마디를 기다립니다."),
+            say(One, "어떤 말입니까?"),
+            ease(MARU, "'여기 자리 있습니까.' 네 마디도 안 되는 말인데, 들은 지 오래되었습니다."),
+        ],
+    },
+    Chat {
+        when: |t| ended(t),
+        lines: &[
+            wonder(MARU, "어제저녁 자리가 있느냐고 물으신 분이 서른한 분입니다."),
+            say(One, "뭐라고 답하셨습니까?"),
+            blush(MARU, "서른한 번 모두, 있다고 했습니다. 목이 조금 쉬었습니다."),
+        ],
+    },
+];
+
 /// 달래의 물음에 맞게 답했는지.
 fn solved(told: &[Scene]) -> bool {
     [Gale::Lift as usize, GALES.len()].iter().any(|&n| told.contains(&Scene::Deal(Place::Garden, n)))
@@ -632,6 +672,16 @@ pub(crate) fn meet(place: Place) -> &'static [Line] {
             say(GEUMEUM, "조건은 제단 앞에서 다 읽어 주겠네. 내 장사는 속이는 장사가 아닐세."),
             ease(GEUMEUM, "제값에 사겠다면 계약서는 쳐다보지 않아도 되네. 그러면 아무 조건도 없지."),
         ] },
+        Place::Throne => const { &[
+            say(MARU, "어서 오십시오. 한 분, 두 분. ...오랜만에 둘까지 세었습니다. 외투를 맡아 두는 마루입니다."),
+            say(One, "천장에 걸린 것이 모두 맡긴 외투입니까?"),
+            cry(MARU, "한 곡만 듣고 찾아가겠다고 하셨습니다. 그 밤에 채워진 자리가 일흔이었지요."),
+            wonder(One, "찾으러 오신 분은 계셨습니까?"),
+            say(MARU, "아직은 안 계십니다. 그래서 이 문은 잠그지 않습니다."),
+            say(MARU, "다섯 벌은 주인의 자리를 잊었습니다. 등불에 비추면 그 자락에 남은 흔적이 보입니다."),
+            say(MARU, "한 분이 등불의 줄을 잡고, 한 분이 외투를 비추어 맞는 문장 밑에 걸어 주십시오."),
+            ease(MARU, "모두 제자리를 찾으면 열다섯 닢을 넘지 않는 물건 하나를 드리겠습니다. 제값에 사셔도 고맙습니다."),
+        ] },
         _ => &[],
     }
 }
@@ -669,6 +719,14 @@ pub(crate) fn late(place: Place) -> &'static [Line] {
             say(GEUMEUM, "외상을 파는 그믐의 가게일세. 물건 하나를 절반 값에 내주지. 단, 조건이 있네."),
             say(GEUMEUM, "조건은 제단 앞에서 다 읽어 주겠네. 내 장사는 속이는 장사가 아닐세."),
             ease(GEUMEUM, "제값에 사겠다면 계약서는 쳐다보지 않아도 되네. 그러면 아무 조건도 없지."),
+        ] },
+        Place::Throne => const { &[
+            wonder(MARU, "그 밤의 노래가 이 문까지 닿았습니다. 두 분이 부르셨지요. 외투를 맡아 두는 마루입니다."),
+            say(One, "외투의 주인들이 돌아오셨습니까?"),
+            ease(MARU, "여섯 분이 다녀가셨습니다. 여섯 벌을 제 손으로 내어 드렸습니다."),
+            say(MARU, "다섯 벌은 주인의 자리를 잊었습니다. 등불에 비추면 그 자락에 남은 흔적이 보입니다."),
+            say(MARU, "한 분이 등불의 줄을 잡고, 한 분이 외투를 비추어 맞는 문장 밑에 걸어 주십시오."),
+            ease(MARU, "모두 제자리를 찾으면 열다섯 닢을 넘지 않는 물건 하나를 드리겠습니다. 제값에 사셔도 고맙습니다."),
         ] },
         _ => &[],
     }
@@ -743,6 +801,45 @@ pub(crate) fn deal(place: Place, n: usize) -> &'static [Line] {
         ] },
         (Place::Heart, 5) => const { &[
             say(GEUMEUM, "동전이 모자라네. 재촉하지는 않겠네. 단, 그동안 과일은 절반만 듣네."),
+        ] },
+        (Place::Throne, 0) => const { &[
+            ease(MARU, "꽃잎이 아직 떨어지지 않았군요. 정원에서 오신 분입니다. 늘 셋째 줄에 앉으셨습니다."),
+        ] },
+        (Place::Throne, 1) => const { &[
+            say(MARU, "소매의 기름이 마르지 않았습니다. 맨 뒷자리에서 발끝으로 박자를 세시던 분이지요."),
+        ] },
+        (Place::Throne, 2) => const { &[
+            ease(MARU, "수정 가루가 별처럼 앉았습니다. 창가의 한 자리를 좋아하셨습니다."),
+        ] },
+        (Place::Throne, 3) => const { &[
+            blush(MARU, "재가 아직 따뜻합니다. 불을 비우고 한 곡만 듣고 뛰어 내려가시던 분입니다."),
+        ] },
+        (Place::Throne, 4) => const { &[
+            cry(MARU, "이 리본은 제가 매어 둔 것입니다. 맨 앞의 한 자리였지요. ...다음 외투를 보시겠습니까."),
+        ] },
+        (Place::Throne, 5) => const { &[
+            ease(MARU, "다섯 분이 모두 자리에 앉으셨습니다. 빈자리를 세지 않는 밤은 오랜만입니다."),
+            say(One, "저희가 찾아뵙고, 외투가 여기 있다고 전하겠습니다."),
+            smile(MARU, "그 말씀이면 됩니다. 열다섯 닢을 넘지 않는 물건 하나를 골라 주십시오. 값은 이미 받았습니다."),
+        ] },
+        (Place::Throne, 6) => const { &[
+            ease(MARU, "다섯 분이 모두 자리에 앉으셨습니다. 빈자리를 세지 않는 밤은 오랜만입니다."),
+            blush(MARU, "그런데 드릴 물건이 남지 않았습니다. 열다섯 닢을 외투 주머니에 넣어 두었습니다. 받아 주십시오."),
+        ] },
+        (Place::Throne, 7) => const { &[
+            say(MARU, "그 자리는 아니라 하십니다. 꽃잎이 붙은 외투입니다. 바람이 도는 뜰에서 오신 분이지요."),
+        ] },
+        (Place::Throne, 8) => const { &[
+            say(MARU, "그 자리는 아니라 하십니다. 소매가 기름에 절었습니다. 톱니를 돌보시던 분이지요."),
+        ] },
+        (Place::Throne, 9) => const { &[
+            say(MARU, "그 자리는 아니라 하십니다. 어깨에 수정 가루가 앉았습니다. 유리 지붕 밑에서 오신 분이지요."),
+        ] },
+        (Place::Throne, 10) => const { &[
+            say(MARU, "그 자리는 아니라 하십니다. 자락에서 재가 떨어집니다. 큰 불 곁을 지키시던 분이지요."),
+        ] },
+        (Place::Throne, 11) => const { &[
+            say(MARU, "그 자리는 아니라 하십니다. 깃에 무지개 리본이 있습니다. 가장 가까이에 계시던 분이지요."),
         ] },
         _ => &[],
     }

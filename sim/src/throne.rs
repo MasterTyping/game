@@ -7,9 +7,10 @@ use glam::{Quat, Vec3};
 use crate::arena::{Shape, Stage};
 use crate::boss::{Arena, Beat, Boss, HazardKind, Prop, PropKind, Touch};
 use crate::camera::View;
-use crate::castle::{DEPTH, Floor, HEDGE, Place, WALL_HEIGHT};
+use crate::castle::{DEPTH, Door, Floor, HEDGE, Place, WALL_HEIGHT};
 use crate::level::Level;
 use crate::rooms::Bot;
+use crate::rpg::Ware;
 use crate::rpg::Element;
 use crate::{Input, World, clock, crystal, garden, heart};
 
@@ -84,6 +85,9 @@ pub(crate) fn level() -> Level {
     let floor = l.floor_mut();
     *floor = Floor {
         camps: vec![v(5.0, 0.0, -3.0), v(31.0, 0.0, 3.0), spire::DOOR + v(1.0, 0.0, 1.0)],
+        // 마루의 문은 숨기지 않는다. 블록이 늘지 않아 층의 배치도 그대로다.
+        doors: vec![Door { to: Place::Shop, pos: v(9.0, 0.0, -5.6), hidden: None }],
+        wares: vec![(Ware::Basket, 15), (Ware::Lens, 5), (Ware::Boots, 10), (Ware::Cake, 30)],
         ..floor.clone()
     };
     l

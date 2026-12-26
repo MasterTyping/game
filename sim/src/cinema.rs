@@ -917,7 +917,7 @@ pub(crate) mod tests {
         let folks = hub.level.floor.as_ref().unwrap().folks.clone();
         assert!(folks.len() > 1);
         worlds.push((Place::Hub, hub, folks.iter().map(|f| (Scene::Chat(f.who, 0), f.pos + Vec3::Z * 1.6)).collect()));
-        for keep in [Place::Hub, Place::Garden, Place::Clock, Place::Crystal, Place::Heart] {
+        for keep in [Place::Hub, Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne] {
             let mut w = World::new(Level::shop(keep));
             w.join(0);
             let floor = w.level.floor.as_ref().unwrap();
