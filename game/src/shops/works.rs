@@ -6,6 +6,7 @@ use sim::castle::Place;
 use sim::shop::{ALTAR, BEAM, CHESTS, DEED, DIAL, DIE, Dice, Errand, GLASS, Glass, KEY_REACH, KEYS, MIXED, HOIST, LIT, LOWER, NICHE, PEGS, PIT, PLEDGE, PULL, Pact, RATTLE, RING, Robes, SHUTTER, SLIP, TIGHT, Trick, apse, around, die, side};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
+use crate::dressing::gothic;
 use crate::fx;
 use crate::hud::COLORS;
 use crate::models::{Rig, hex, random, text};
@@ -134,8 +135,12 @@ fn dice(out: &mut Vec<Instance>, world: &World, dice: &Dice, time: f32, t: f32) 
         Rig::new(out, candle, Quat::from_rotation_y(k as f32 * 2.0)).turned(Candles, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(0.85), Vec3::ONE);
         if throw.is_none() {
             let own = hex(COLORS[own]);
-            let waver = 1.0 + 0.12 * (time * 8.0 + k as f32).sin();
-            fx::sprite(out, candle + Vec3::Y * 0.42, 0.95 * waver, (own, 0.95), (0, 0.0, 0.0));
+            let (waver, turn) = (1.0 + 0.12 * (time * 8.0 + k as f32).sin(), Quat::from_rotation_y(k as f32 * 2.0));
+            // 초 끝의 자리는 assets/dressing/ruins.py의 candles와 같다.
+            for stub in [[-0.07, 0.34, -0.05], [0.09, 0.24, -0.03], [0.0, 0.16, 0.09]] {
+                gothic::flames(out, Ball, candle + turn * Vec3::from(stub) * 0.85 + Vec3::Y * 0.10, turn, Vec3::new(0.09, 0.24 * waver, 0.09), own * 1.5);
+            }
+            fx::sprite(out, candle + Vec3::Y * 0.40, 0.95 * waver, (own, 0.45), (0, 0.0, 0.0));
             fx::floor(out, candle + Vec3::Y * 0.06, 1.3, (own, 0.35), (3, 0.0));
         }
     }
@@ -244,8 +249,13 @@ fn glass(out: &mut Vec<Instance>, world: &World, glass: &Glass, time: f32) {
     }
     let open = glass.open > 0;
     if near && !open {
-        for (from, to) in [(glass.at + 0.10, glass.at + 0.26), (glass.at - 0.10, glass.at - 0.26)] {
-            fx::floor(out, around((from + to) / 2.0, 9.0) + Vec3::Y * 0.06, 1.2, (gold, 0.5), (3, 0.0));
+        // 손잡이에서 두 쪽으로 불씨가 레일을 따라 흘러 끌고 갈 길을 보인다.
+        for k in 0..8 {
+            let way = [-1.0, 1.0][k % 2];
+            let p = (time * 0.7 + (k / 2) as f32 / 4.0).fract();
+            let along = |p: f32| around(glass.at + way * (0.10 + 0.26 * p), 9.0) + Vec3::Y * 0.16;
+            fx::trail(out, along(p), along(p + 0.02) - along(p), (0.14, 0.9), (gold, 1.2 * (p * PI).sin()), k as u32);
+            fx::sprite(out, along(p), 0.24, (gold, (p * PI).sin()), (1, k as f32 / 8.0, 0.0));
         }
     }
     for n in 0..4 {
@@ -302,23 +312,22 @@ fn pact(out: &mut Vec<Instance>, world: &World, pact: &Pact, time: f32) {
         }
     } else {
         Rig::new(out, top, sway).lucent(DeedRod, Vec3::Y * -4.45, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
-        // 읽을 수 없는 옛 글줄. 조건은 화면 아래의 계약 카드에 적는다.
-        let ink = if signed.is_some() { 0x7a100c } else { 0x24140e };
-        for (n, wide) in [0.62_f32, 0.0, 0.94, 0.86, 0.98, 0.72, 0.0, 0.90, 0.55].into_iter().enumerate() {
-            for word in 0..(wide * 7.0) as u32 {
-                let long = 0.13 + 0.17 * random(n as u32 * 13 + word + 7300);
-                let spot = at(word as f32 * 0.37 - wide * 1.12, -0.55 - n as f32 * 0.31, 0.10);
-                Rig::new(out, spot, sway).turned(Box, Vec3::ZERO, Quat::IDENTITY, Vec3::new(long, 0.055, 0.02), hex(ink));
-            }
-        }
+        // 글 대신 심장부의 문장이 그을려 찍혀 있다. 조건은 화면 아래의 계약 카드에 적는다.
+        let ink = if signed.is_some() { hex(0xb02414) } else { hex(0x6a3422) };
+        Rig::new(out, at(0.0, -1.75, 0.07), sway).lucent(CrestFlame, Vec3::ZERO, Quat::IDENTITY, Vec3::new(1.5, 1.5, 0.35), ink);
     }
     let solo = world.solo();
     let hands = |k: usize| if solo { world.players[k].is_some() } else { true };
-    // 서명한 사람 수만큼 인장이 찍혀 있다.
-    if signed.is_some() && !done {
+    // 서명할 사람 수만큼 손자국이 그을려 있다. 제단에 손을 얹으면 달아오르고, 맺으면 붉은 밀랍으로 굳는다.
+    if !done {
         for k in (0..2).filter(|&k| hands(k)) {
             let seat = at(if solo { 0.0 } else { [-0.62, 0.62][k] }, -3.68, 0.12);
-            Rig::new(out, seat, sway).lucent(WaxHand, Vec3::ZERO, Quat::from_rotation_z([0.12, -0.14][k]), Vec3::splat(1.35), hex(0xe03020));
+            let heat = if signed.is_some() || pact.seals[k] > 0 { 1.0 } else { pact.holds[k] as f32 / PLEDGE as f32 };
+            Rig::new(out, seat, sway).lucent(WaxHand, Vec3::ZERO, Quat::from_rotation_z([0.12, -0.14][k]), Vec3::splat(1.35), hex(0x3a2016).lerp(hex(0xe03020), heat));
+            if signed.is_none() {
+                fx::sprite(out, seat + Vec3::Z * 0.1, 1.5, (hex(COLORS[k]), 0.6 * heat), (0, 0.0, 0.0));
+                continue;
+            }
             fx::sprite(out, seat + Vec3::Z * 0.1, 1.5, (if owed { violet } else { ember }, 0.45 + 0.1 * (time * 3.0 + k as f32).sin()), (0, 0.0, 0.0));
         }
     }
