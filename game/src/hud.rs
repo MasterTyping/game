@@ -302,6 +302,10 @@ const BESIDE: f32 = 5.0;
 /// 떨어진 동료가 어디에 얼마나 멀리 있는지. 화면 밖이면 가장자리에서 그쪽을 가리킨다.
 #[allow(clippy::too_many_arguments)]
 fn partner(ui: &mut Ui, i: usize, worn: Option<Element>, (at, far): (Vec3, f32), pose: Pose, rect: Rect, shared: bool, k: f32) {
+    // 함께 보는 화면에서 지도의 밑으로 몸이 보이면, 상태판의 높이에 있어도 밖으로 나간 것이 아니다.
+    if shared && project(pose, rect, at).is_some_and(|p| p.cmpge(rect.0 + Vec2::Y * 138.0 * k).all() && p.cmple(rect.0 + rect.1).all()) {
+        return;
+    }
     // 위에는 상태판과 지도가 있다.
     let (low, high) = (rect.0 + Vec2::new(52.0, 212.0) * k, rect.0 + rect.1 - Vec2::new(52.0, 84.0) * k);
     let (spot, out) = beacon(pose, rect, at + Vec3::Y * 1.9, (low, high));
