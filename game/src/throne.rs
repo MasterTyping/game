@@ -6,7 +6,7 @@ use glam::{Quat, Vec3};
 use sim::boss::Boss;
 use sim::level::Level;
 use sim::throne::spire::{BOW, CENTER, ROOF};
-use sim::throne::{GLINT, SPANS, act, mirrors};
+use sim::throne::{GLINT, act, mirrors};
 use sim::arena::Stage;
 use std::f32::consts::{FRAC_PI_2, PI};
 
@@ -14,11 +14,12 @@ use crate::dressing::gothic;
 use crate::forms;
 use crate::fx;
 use crate::heart;
-use crate::models::{Rig, Theme, hex, prop, random};
+use crate::models::{Rig, Theme, hex, random};
 use crate::render::{BRICK, CRYSTAL, GLOW, Instance, PLAIN, STONE};
 use crate::rooms::dress;
 use crate::shapes::Shape::*;
 
+pub mod banquet;
 pub mod spire;
 pub mod works;
 
@@ -43,35 +44,13 @@ const LEAD: u32 = 0x1c1822;
 const GOLD: u32 = 0xf2b632;
 /// 오래된 놋쇠와, 바닥에 까는 잿빛 보라 천.
 const BRASS: u32 = 0x8a6a34;
-const CLOTH: u32 = 0x4e4658;
 /// 왕관 지붕의 북쪽 발코니에 놓인 옥좌.
 const SEAT: Vec3 = Vec3::new(CENTER.x, ROOF + 2.0, CENTER.z - BOW - 24.0);
 
 pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     dress(out, level, &THEME);
-    let [west, east] = SPANS[0];
-    edges(out, [west, east]);
-    // 무대로 가는 문까지 천을 깔아 길을 보인다.
-    carpet(out, Vec3::new((west + east) / 2.0, 0.0, 0.0), [east - west - 5.0, 2.6]);
-    chairs(out);
+    banquet::decor(out);
     spire::decor(out);
-}
-
-/// 놋쇠 실로 가를 두른 천. x를 따라 깐다.
-fn carpet(out: &mut Vec<Instance>, at: Vec3, [long, wide]: [f32; 2]) {
-    let mut rig = Rig::new(out, at, Quat::IDENTITY);
-    rig.part(Box, [0.0, 0.02, 0.0], [long, 0.03, wide], CLOTH);
-    for (side, far, broad) in [-1.0, 1.0].into_iter().flat_map(|s| [(s, 0.17, 0.09), (s, 0.34, 0.03)]) {
-        rig.part(Box, [0.0, 0.025, side * (wide / 2.0 - far)], [long - far * 2.0, 0.03, broad], BRASS);
-        rig.part(Box, [side * (long / 2.0 - far), 0.025, 0.0], [broad, 0.03, wide - far * 2.0], BRASS);
-    }
-}
-
-/// 오지 않은 손님의 자리. 벽 밑에 가지런히 놓였고, 아무도 앉은 적이 없다.
-fn chairs(out: &mut Vec<Instance>) {
-    for (n, x) in [8.6, 9.8, 11.0, 17.6, 18.8, 20.0, 27.0, 28.2].into_iter().enumerate() {
-        prop(out, HighChair, Vec3::new(x, 0.0, -6.35), Quat::from_rotation_y((random(n as u32 + 12_100) - 0.5) * 0.24), 1.05);
-    }
 }
 
 /// 구름에서 솟아 구름으로 지는 무지개. `wide`는 한 빛깔의 폭이다.
@@ -84,13 +63,6 @@ pub fn rainbow(out: &mut Vec<Instance>, at: Vec3, inside: f32, wide: f32) {
             let turn = Quat::from_rotation_z(((i as f32 + 0.5) / PARTS as f32 - 0.5) * PI);
             rig.turned(Box, turn * Vec3::Y * far, turn, Vec3::new(far * PI / PARTS as f32 * 1.06, wide * 1.02, 0.1), hex(color) * 0.9);
         }
-    }
-}
-
-/// 양쪽 담의 난간.
-fn edges(out: &mut Vec<Instance>, [west, east]: [f32; 2]) {
-    for z in [-7.5, 7.5] {
-        gothic::row(out, Balustrade, Vec3::new(west, 0.8, z + 0.5), Vec3::new(east, 0.8, z + 0.5), Quat::IDENTITY, THEME.trim);
     }
 }
 

@@ -500,6 +500,20 @@ pub enum Shape {
     // ---- 수정 온실 ----
     // ---- 성의 심장 ----
     // ---- 옥좌 ----
+    // 긴 만찬장. 원점과 크기는 `assets/dressing/banquet.py`에 있다.
+    BanquetTable,
+    BanquetBreak,
+    BanquetLeg,
+    BanquetLinen,
+    StoneLeaf,
+    SwingChair,
+    HangingChain,
+    PrintTile,
+    PrintBoot,
+    PrintSlipper,
+    Trencher,
+    FallenGoblet,
+    Tapers,
     // ---- 안뜰 ----
     // ---- 가게 ----
     // 칸은 여기까지다.

@@ -2,8 +2,8 @@
 
 use super::*;
 
-/// 회랑, 첨탑. 회랑의 북쪽 벽은 아치 기둥의 뒤로 물러나고, 칸은 아치의 간격을 따른다. 첨탑의 달은 뜰에 반쯤 걸치고 오르는 길을 모두 비춘다.
+/// 긴 만찬장, 첨탑. 만찬장의 벽은 식탁 밑의 어둠까지 내려가고, 의자를 매단 사슬이 높은 궁륭에서 내려온다. 첨탑의 달은 뜰에 반쯤 걸치고 오르는 길을 모두 비춘다.
 pub const HALLS: [Hall; 2] = [
-    Hall { sections: &[section(0.0, END, 9.0, 14.0, 1, Kind::Vault)], step: 10.0, out: [0.0, 0.0, 1.2, 0.0], ..HALL },
+    Hall { sections: &[section(0.0, END, 14.0, 22.5, 1, Kind::Vault)], step: 14.0, pit: -16.0, lights: 20.0, ..HALL },
     Hall { plan: Plan::Round { center: Vec3::new(0.0, 0.0, -40.0), radius: 92.0, sides: 24 }, sections: &[section(0.0, END, 50.0, 80.0, 1, Kind::Ribs)], step: 16.0, moon: Moon::Oculus { at: Vec2::new(36.0, -2.0), radius: 52.0 }, pit: -30.0, lights: 0.0, ..HALL },
 ];
