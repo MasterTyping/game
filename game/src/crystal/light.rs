@@ -24,6 +24,8 @@ pub const SIGHT: u32 = 0x2fb5d8;
 pub const FROST: u32 = 0xbfe8ff;
 /// 달빛 줄기의 가장자리와 등불의 빛무리.
 const HALO: u32 = 0x78b0ea;
+/// 줄기를 감싼 안개. 셰이더가 따뜻한 빛을 섞으므로 더 푸르게 준다.
+const HAZE: u32 = 0x58c0ec;
 
 /// `room`번 방의 거울과 빛. `over`는 다 쓴 거울이고, `source`가 옆에 있으면 돌등이 서 있다.
 pub fn draw(out: &mut Vec<Instance>, world: &World, room: usize, over: impl Fn(usize) -> bool, time: f32) {
@@ -135,6 +137,12 @@ pub fn mirror(out: &mut Vec<Instance>, world: &World, lamp: &Lamp, fed: Option<V
         out.push(Instance { form: WHOLE, ..instance(LampMoon, lamp.source, Quat::from_rotation_y(time * 0.12), Vec3::splat(0.42), (MOONLIGHT * 1.15).extend(1.0), GLOW) });
         ray(out, lamp.source, glass, 0.11, 0.75 * breath, time);
     }
+    if let Some(ice) = &lamp.ice {
+        // 언 빛은 얼음 속에 갇혀 더 나아가지 못한다. 앞의 거울이 얼어 빛이 끊겨도 얼음은 남는다.
+        let shake = ice.trembles(world.tick);
+        fx::beam(out, ice.from - Vec3::Y * 0.12, ice.to - Vec3::Y * 0.12, 0.34, Style::Tint(hex(FROST)), 0.5 * (1.0 - shake * (0.5 + 0.5 * (time * 26.0).sin())));
+        rime(out, world, ice, time);
+    }
     if !lamp.lit {
         return;
     }
@@ -152,13 +160,7 @@ pub fn mirror(out: &mut Vec<Instance>, world: &World, lamp: &Lamp, fed: Option<V
                 fx::sprite(out, hit + off, 0.14, (MOONLIGHT, 1.0 - p), (1, random(k), 0.0));
             }
         }
-        Some(ice) => {
-            // 언 빛은 얼음 속에 갇혀 더 나아가지 못한다.
-            let shake = ice.trembles(world.tick);
-            ray(out, glass, ice.from + Vec3::Y * 0.3, 0.17, breath, time);
-            fx::beam(out, ice.from - Vec3::Y * 0.12, ice.to - Vec3::Y * 0.12, 0.34, Style::Tint(hex(FROST)), 0.5 * (1.0 - shake * (0.5 + 0.5 * (time * 26.0).sin())));
-            rime(out, world, ice, time);
-        }
+        Some(ice) => ray(out, glass, ice.from + Vec3::Y * 0.3, 0.17, breath, time),
     }
 }
 
@@ -176,7 +178,7 @@ fn rime(out: &mut Vec<Instance>, world: &World, ice: &light::Ice, time: f32) {
         if grown > 0.0 {
             let flip = if random(k + 60) < 0.5 { -1.0 } else { 1.0 };
             let size = Vec3::new(long / count / 2.0 * flip, (0.9 + 1.1 * random(k + 11)) * grown, light::ICE[1] * 2.0);
-            out.push(Instance { form: LUCENT, ..instance(IceCrest, at - turn * Vec3::Y * (0.035 * size.y + 0.02), turn, size, (hex(FROST) * 0.9).extend(1.0), PLAIN) });
+            out.push(Instance { form: LUCENT, ..instance(IceCrest, at - turn * Vec3::Y * (0.048 * size.y + 0.02), turn, size, (hex(FROST) * 0.9).extend(1.0), PLAIN) });
         }
         // 어는 앞머리가 하얗게 달려가고, 그 뒤로는 찬 김이 가라앉는다.
         let burst = (age - far * 16.0) / 26.0;
@@ -198,20 +200,21 @@ fn rime(out: &mut Vec<Instance>, world: &World, ice: &light::Ice, time: f32) {
 fn ray(out: &mut Vec<Instance>, from: Vec3, to: Vec3, radius: f32, strength: f32, time: f32) {
     let long = from.distance(to);
     let turn = Quat::from_rotation_arc(Vec3::X, (to - from).normalize_or(Vec3::X));
-    fx::beam(out, from, to, radius * 2.6, Style::Tint(hex(HALO)), 0.42 * strength);
-    fx::beam(out, from, to, radius * 0.55, Style::Tint(MOONLIGHT), 0.75 * strength);
+    // 겹친 심지가 흰 막대로 뭉치지 않게 넓은 안개는 옅게, 심지는 가늘게 둔다.
+    fx::beam(out, from, to, radius * 4.5, Style::Tint(hex(HAZE)), 0.22 * strength);
+    fx::beam(out, from, to, radius * 0.6, Style::Tint(hex(HAZE)), 0.28 * strength);
     // 빛을 타고 달리는 물결
     for k in 0..(long / 9.0).ceil() as u32 {
         let run = (time * 6.0 / long + k as f32 / (long / 9.0).ceil()).fract();
-        fx::sprite(out, from.lerp(to, run), radius * 6.5, (MOONLIGHT, 0.45 * strength * (run * PI).sin().sqrt()), (0, 0.0, 0.0));
+        fx::sprite(out, from.lerp(to, run), radius * 6.5, (hex(HALO), 0.40 * strength * (run * PI).sin().sqrt()), (0, 0.0, 0.0));
     }
     // 줄기를 천천히 감아 도는 먼지. 빛에 든 것만 반짝인다.
     for k in 0..(long / 0.7) as u32 {
-        let run = (random(k + 3) + time * (0.5 + 1.2 * random(k + 90)) / long).fract();
-        let far = radius * (0.5 + 3.0 * random(k + 41));
+        let run = (random(k + 3) + time * (0.25 + 0.6 * random(k + 90)) / long).fract();
+        let far = radius * (0.5 + 4.0 * random(k + 41));
         let off = turn * Quat::from_rotation_x(k as f32 * 2.4 + time * (0.3 + random(k + 7) * 0.6)) * Vec3::Y * far;
         let glint = 0.35 + 0.65 * (time * 1.7 + k as f32 * 1.3).sin().max(0.0);
-        fx::sprite(out, from.lerp(to, run) + off, 0.07 + 0.09 * random(k + 23), (MOONLIGHT, strength * glint * (run * PI).sin().sqrt()), (1, random(k), 0.0));
+        fx::sprite(out, from.lerp(to, run) + off, 0.16 + 0.24 * random(k + 23) * random(k + 23), (MOONLIGHT, strength * glint * (run * PI).sin().sqrt()), (1, random(k), 0.0));
     }
 }
 
@@ -223,8 +226,8 @@ pub fn eyeball(out: &mut Vec<Instance>, at: Vec3, turn: Quat, size: f32, left: f
     // 감긴 눈도 틈으로 옅게 숨 쉬어, 빛을 기다리는 것임을 알린다.
     let doze = 0.42 + 0.14 * (time * 1.6).sin();
     let metal = |shape, turn: Quat, size: Vec3, tint: f32| Instance { form: LUCENT, ..instance(shape, at, turn, size, Vec3::splat(tint).extend(1.0), PLAIN) };
-    // 뜨이면 가시가 벌어지고 쇠가 빛을 받는다.
-    out.push(metal(EyeSetting, turn, Vec3::new(size, size, size) * (1.0 + 0.10 * wake), 0.9 + 0.35 * wake));
+    // 뜨이면 가시가 벌어지고, 검게 그을었던 쇠가 빛을 받는다.
+    out.push(metal(EyeSetting, turn, Vec3::new(size, size, size) * (1.0 + 0.10 * wake), 0.45 + 0.75 * wake));
     // 깨어난 눈동자는 좌우로 천천히 살핀다.
     let gaze = turn * Quat::from_rotation_y((time * 0.7 + at.x).sin() * 0.14 * wake);
     out.push(instance(FallIris, at, gaze, Vec3::splat(size), (sight * (1.0 + doze)).lerp(sight * 2.6 + 0.12, wake).extend(1.0), GLOW));
@@ -237,7 +240,7 @@ pub fn eyeball(out: &mut Vec<Instance>, at: Vec3, turn: Quat, size: f32, left: f
     for flip in [0.0, PI] {
         // 다 떠도 눈꺼풀의 가장자리는 남는다.
         let lid = turn * Quat::from_rotation_z(flip) * Quat::from_rotation_x(-open * 0.95);
-        out.push(metal(FallLid, lid, Vec3::splat(size), 0.95));
+        out.push(metal(FallLid, lid, Vec3::splat(size), 0.5 + 0.5 * wake));
     }
     fx::sprite(out, at + ahead * 0.8 * size, (2.4 + 1.9 * wake) * size, (sight, (doze * 0.8).max(0.6 * wake)), (0, 0.0, 0.0));
     if wake > 0.0 {
