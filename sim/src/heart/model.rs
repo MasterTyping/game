@@ -236,8 +236,8 @@ pub fn door(n: usize, at: Vec3) -> bool {
 fn cameras(l: &mut Level) {
     let v = |x: f32, y: f32, z: f32| Vec3::new(MEMORY + x, y, z);
     let inside = View::Chase { way: Way::Line(Vec3::NEG_Z), shot: Shot { back: 13.0, up: 12.0, ahead: 0.0, aim: 1.4, lens: 66.0, solid: false } };
-    // 동쪽 문턱길은 둥근 서재의 옆구리로 들어가므로 그 끝까지는 모형 속의 화면이다.
-    l.both(v(88.0, -20.0, 5.0), v(99.6, SKY, 12.0), inside);
+    // 동쪽 문턱길은 둥근 서재의 옆구리로 들어간다. 남쪽에서 보면 서재의 벽이 화면을 가리므로 길을 따라 뒤에서 본다.
+    l.both(v(88.0, -20.0, 5.0), v(99.6, SKY, 12.0), View::Chase { way: Way::Line(Vec3::new(1.0, 0.0, -0.2).normalize()), shot: Shot { back: 9.0, up: 5.0, ahead: 1.0, aim: 1.4, lens: 66.0, solid: false } });
     // 서재에서는 탁자와 모형과 문을 한 화면에 붙박아 둔다. 탁자의 테 어디에 서 있는지가 곧 조작이다.
     for (n, mid) in STUDIES.into_iter().enumerate() {
         let [low, high] = [[1.0, 31.0], [95.6, 125.0]][n];
