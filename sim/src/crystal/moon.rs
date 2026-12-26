@@ -11,7 +11,7 @@ use super::falls::swing;
 use super::floor::{MOON, SPANS, at};
 use super::light::{self, Lamp};
 use crate::camera::View;
-use crate::level::{Block, EnemyKind, Lesson, Level, Look, Sign, SwitchKind};
+use crate::level::{Block, EnemyKind, Level, Look, SwitchKind};
 use crate::rooms::Bot;
 use crate::turn::Motion;
 use crate::{Input, RADIUS, World};
@@ -118,7 +118,6 @@ pub(crate) fn build(l: &mut Level) {
         l.floor_mut().coins.extend([-7.0, 0.0, 7.0].map(|d| round(12.9, a + d, 0.8)));
     }
     l.floor_mut().camps.push(round(12.95, 175.6, 0.0));
-    l.signs.extend([0, 1].map(|player| Sign { lesson: Lesson::Grip, player, pos: round(15.2, 214.0, 3.6), across: Vec3::X }));
 
     // 한 화면으로 판을 통째로 내려다본다. 북쪽의 두 눈과 거기 닿는 빛이 상태판 밑으로 들어가지 않게 조금 북쪽을 본다. 들어설 때 눈이 문 앞에서 천장까지 오른다.
     let c = |x: f32, y: f32, z: f32| at(MOON, MIDDLE + x, y, z);

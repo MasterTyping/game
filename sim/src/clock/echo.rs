@@ -9,7 +9,7 @@ use glam::Vec3;
 use super::halls::{BELT, HOUR, NARROW, SPANS, at, camps, chaser, coins, deck, fruits, hammer, wall};
 use crate::camera::{SECTION, Shot, View};
 use crate::castle::HEDGE;
-use crate::level::{Lesson, Level, Look, Sign, SwitchKind};
+use crate::level::{Level, Look, SwitchKind};
 use crate::rpg::Event;
 use crate::turn::Motion;
 use crate::{Player, RADIUS, World};
@@ -182,15 +182,6 @@ pub(super) fn build(l: &mut Level) {
         (106.8, 26.9, 0.0, 3),
     ]);
     fruits(l, BELT, &[(8.0, 0.0, 0.0, false), (45.5, 0.0, 0.0, false), (55.0, STEPS[0].1, 0.0, false), (91.5, HIGH, 0.0, true), (111.0, HIGH, 0.0, false)]);
-    // 저울 옆마다 제 분신을 남기는 법을 건다. 승강판의 저울에서는 두드리는 대신 쥐고 달려야 한다. 혼자면 제단에서 짝의 분신을 남기는 버튼도 보인다.
-    for (lesson, x, y) in [(Lesson::Echo, 9.6, 0.0), (Lesson::Echo, 52.6, STEPS[0].1), (Lesson::Trace, 68.4, base), (Lesson::Echo, 91.4, HIGH)] {
-        for player in 0..2 {
-            l.signs.push(Sign { lesson, player, pos: v(x, y + 5.0 + 2.9 * player as f32, -4.4), across: Vec3::X });
-        }
-    }
-    for player in 0..2 {
-        l.signs.push(Sign { lesson: Lesson::Mate, player, pos: v(109.4, HIGH + 5.0, -4.4), across: Vec3::X });
-    }
 
     // 꼭대기는 제단을 바로 앞에서 보는 멈춘 화면이다. 옆으로 비키면 제단이 한쪽 저울을 가린다. 위아래로 나뉜 납작한 화면에도 바닥과 제단 위가 다 든다. 구역은 6m 벗어날 때까지 이어지므로 승강판의 길에서 위아래를 나눈다.
     let shaft = TRAY.0 - TRAY.1;
@@ -374,15 +365,6 @@ fn weigh(w: &mut World, cues: &mut Vec<(u8, Vec3)>) {
         w.level.switches.iter_mut().filter(|s| s.group == HOUR).for_each(|s| s.on_until = u32::MAX);
         cues.push((5, at(BELT, 112.0, HIGH + 7.0, -4.0)));
     }
-}
-
-/// 할 일 줄이 적을 데까지 온 만큼. 가장 뒤처진 사람을 따른다.
-pub fn part(w: &World) -> usize {
-    let behind = |p: &Player| {
-        let (x, y) = (p.pos.x - SPANS[BELT][0], p.pos.y);
-        if y > HIGH - 0.5 { 3 } else if y > STEPS[1].1 - 0.5 { 2 } else if x > GATE { 1 } else { 0 }
-    };
-    w.players.iter().flatten().map(behind).min().unwrap_or(0)
 }
 
 #[cfg(test)]

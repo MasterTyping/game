@@ -6,11 +6,10 @@ use glam::{Vec2, Vec3};
 use super::{HALVES, MILL};
 use crate::camera::{CLIMB, SECTION, Shot, View, Way};
 use crate::castle::{Blade, Drop, Lamp, Mover};
-use crate::level::{EnemyKind, Lesson, Level, Look, Sign, Switch, SwitchKind};
+use crate::level::{EnemyKind, Level, Look, Switch, SwitchKind};
 use crate::rooms::{Bot, bell, plate, slide};
-use crate::rpg::Element;
 use crate::spell::Spell;
-use crate::{Input, World};
+use crate::Input;
 
 pub(super) const WIDE: f32 = 48.0;
 /// 옆에서 보는 방이라 깊이는 우물처럼 얕다.
@@ -180,13 +179,6 @@ pub(super) fn build(l: &mut Level, at: f32) {
     for (x, y, big) in [(22.0, 0.0, false), (24.0, 11.0, false), (40.0, 23.0, true), (10.5, 23.0, false), (30.0, 42.5, false), (15.0, 47.0, true)] {
         l.add_fruit(v(x, y + 0.8, 0.0), big);
     }
-    // 두 사람의 원소가 다르면 판마다 따로 적는다.
-    let pairs = [([Element::Wind; 2], 19.0, 7.8), ([Element::Water, Element::Fire], 20.4, 16.7), ([Element::Wind, Element::Water], 35.6, 28.4), ([Element::Fire; 2], 8.4, 28.4), ([Element::Earth; 2], 18.9, 39.8)];
-    for (pair, x, y) in pairs {
-        for ((player, element), side) in pair.into_iter().enumerate().zip([-2.7, 2.7]) {
-            l.signs.push(Sign { lesson: Lesson::Cast(element), player, pos: v(x + side, y, -5.2), across: Vec3::X });
-        }
-    }
 
     // 안을 드러낸 풍차라 옆에서 본다. 날개에 타면 낮은 데서 올려다보고, 뛰어내릴 때는 위에서 내려다본다.
     let sail = Shot { back: 15.0, ahead: 0.0, ..CLIMB };
@@ -201,19 +193,6 @@ pub(super) fn build(l: &mut Level, at: f32) {
     for (west, low, high, back) in [(0.0, -20.0, 10.0, 15.0), (39.0, 16.8, 33.0, 21.0), (0.0, 33.0, 60.0, 20.0), (0.0, 10.0, 33.0, SECTION.back)] {
         // 둘이 같은 높이에 있으면 똑같은 반쪽을 둘 보여 주지 않고 한 화면에 담는다.
         l.both(v(west - 1.0, low, north), v(WIDE + 1.0, high, south), View::Side { dir: Vec3::NEG_Z, at: Vec3::ZERO, shot: Shot { back: back * 0.85, up: 2.0, ..SECTION } });
-    }
-}
-
-pub(super) fn goal(w: &World) -> &'static str {
-    let on = |group| w.level.group_on(group, w.tick);
-    match () {
-        _ if on(KEY) => "빈 통으로 뛰어내려 동쪽 문으로",
-        _ if on(BEAM) => "꼭대기의 반쪽 열쇠를 쥐자",
-        _ if on(BRAKE) => "저울에 돌기둥을 세우고 덩굴로 건너자",
-        _ if on(SAILS) => "들보를 건너 녹슨 제동 장치를 터뜨리자",
-        _ if on(STEAM) => "날개 하나를 얼리고 바람개비를 돌리자",
-        _ if on(STONE) => "솥에 물을 채우고 화덕에 불을 지피자",
-        _ => "공을 접시에 끌어다 놓고 바람개비를 돌리자",
     }
 }
 
@@ -394,9 +373,10 @@ fn scale(bot: &Bot, at: f32) -> Input {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::World;
     use crate::castle::Place;
     use crate::garden::maze::{never_waits, trial};
-    use crate::rpg::Skill;
+    use crate::rpg::{Element, Skill};
 
     const ROOM: (fn(&mut Level, f32), fn(&Bot, f32) -> Input, usize) = (build, bot, MILL);
 

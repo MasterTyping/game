@@ -537,7 +537,7 @@ impl World {
         parts.map(|part| place.closer(part)).into_iter().find(|k| self.fit(k, skip, &veils) >= 1.0).unwrap_or(Take { eye: [Vec3::new(0.0, 0.3, 0.3); 2], ..place })
     }
 
-    /// 벽이 아니지만 앞을 가리는 것. 등불과 바람개비와 팻말, 안내판과 문틀, 적과 보스, 떠 있는 바닥에 달린 부서진 밑면이다. `folks`면 사람과 이웃도 든다. 비추는 것 자신은 뺀다.
+    /// 벽이 아니지만 앞을 가리는 것. 등불과 바람개비와 문틀, 적과 보스, 떠 있는 바닥에 달린 부서진 밑면이다. `folks`면 사람과 이웃도 든다. 비추는 것 자신은 뺀다.
     fn veils(&self, pivot: Vec3, folks: bool) -> Vec<Block> {
         let body = |center: Vec3, half: Vec3| Block { center, half, rot: Quat::IDENTITY, look: Look::Prop };
         let floor = self.level.floor.as_ref();
@@ -554,7 +554,6 @@ impl World {
             let at = if matches!(s.group, MAZE | MILL) { s.pos.with_z(-3.5) } else { s.pos };
             body(at + Vec3::Y * 0.9, Vec3::new(1.2, 1.9, 0.7))
         });
-        let boards = self.level.signs.iter().map(|s| Block { rot: Quat::from_rotation_arc(Vec3::X, s.across), ..body(s.pos, Vec3::new(2.8, 1.4, 0.2)) });
         // 풍차의 단은 널이라 밑이 반듯하다.
         let planks = |b: &Block| floor.is_some_and(|f| f.place == Place::Garden && f.room(b.center) == 4);
         let aloft = self.level.blocks.iter().filter(|b| b.solid() && !planks(b) && matches!(b.look, Look::Floor | Look::Stage) && (b.center - pivot).length() < b.half.length() + LEAP * 2.0);
@@ -564,7 +563,7 @@ impl World {
             let half = Vec3::new(b.half.x, (b.half.x.min(b.half.z) * 0.42).min(1.8).min(gap * 0.25), b.half.z);
             (half.y > 0.2).then(|| Block { center: foot - Vec3::Y * half.y, half, ..*b })
         });
-        lamps.chain(arches).chain(heroes).chain(others).chain(vanes).chain(boards).chain(foes).chain(boss).chain(bellies).chain(self.clutter.iter().cloned()).filter(|b| b.overlap(pivot, 0.01).is_none()).collect()
+        lamps.chain(arches).chain(heroes).chain(others).chain(vanes).chain(foes).chain(boss).chain(bellies).chain(self.clutter.iter().cloned()).filter(|b| b.overlap(pivot, 0.01).is_none()).collect()
     }
 
     /// 눈이 지나는 길이 트인 정도. 1이면 비추는 것이 내내 보이고 눈이 벽에 닿지 않는다.

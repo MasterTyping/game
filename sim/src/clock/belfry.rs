@@ -12,7 +12,7 @@ use super::halls::{BELFRY, BROAD, SLOPES, SPANS, TOLL, at, blade, camps, coins, 
 use super::tune::dropped;
 use crate::camera::{BEHIND, FRONT, Shot, View, Way};
 use crate::castle::HEDGE;
-use crate::level::{Block, Lesson, Level, Look, Sign, SwitchKind};
+use crate::level::{Block, Level, Look, SwitchKind};
 use crate::rooms::slide;
 use crate::rpg::Event;
 use crate::turn::Motion;
@@ -275,9 +275,6 @@ pub(super) fn build(l: &mut Level) {
     }
     coins(l, BELFRY, &[(1.6, LEDGES[0] + 0.9, 1.0, 2), (1.6, LEDGES[1] + 0.9, -3.0, 2)]);
     fruits(l, BELFRY, &[(12.0, 0.0, 5.0, false), (2.2, LEDGES[1], 0.0, false), (43.0, TOP, 6.5, true), (153.0, 24.0, -5.5, false), (272.0, 0.0, -5.5, true), (280.0, 0.0, 5.5, false)]);
-    for (lesson, player, x, y) in [(Lesson::Turn, 1, 8.0, 5.4), (Lesson::Latch, 0, 8.0, 5.4), (Lesson::Turn, 0, 20.4, 5.4), (Lesson::Latch, 1, 20.4, 5.4), (Lesson::Strike, 0, 34.6, TOP + 6.4), (Lesson::Strike, 1, 41.0, TOP + 6.4)] {
-        l.signs.push(Sign { lesson, player, pos: v(x, y, -7.0), across: Vec3::X });
-    }
 
     l.floor_mut().clock.peal.yard = l.floor_mut().zones.len();
     l.both(v(YARD[0] - 0.6, TOP - 0.7, -30.0), v(YARD[1] + 0.6, 80.0, 30.0), yard(true));

@@ -431,19 +431,6 @@ pub(crate) fn aid(w: &World, i: usize, boss: &Boss) -> Option<(Vec3, bool)> {
     heart::aid(w, i, boss)
 }
 
-/// 할 일 줄에 적을 다음 목표. 무대에서는 없다.
-pub(crate) fn goal(w: &World) -> Option<&'static str> {
-    match w.room()? {
-        0 if !w.level.group_on(steps::WALKED, w.tick) => Some("발자국을 끝까지 밟아 짝의 바닥을 놓자"),
-        1 if !w.level.group_on(organ::SUNG, w.tick) => Some("서로의 걸음으로 오르간의 계단을 깨워 오르자"),
-        2 if !w.level.group_on(listen::PASSED, w.tick) && w.level.floor.as_ref()?.throne.hall.holds(w) => Some("노래가 멎으면 다시 울릴 때까지 가만히 서자"),
-        2 if !w.level.group_on(listen::PASSED, w.tick) => Some("발을 굴러 의자의 귀를 돌리고, 그 사이에 짝을 보내자"),
-        0..=2 => Some("옥좌로 가는 문으로"),
-        _ if w.level.floor.as_ref().is_some_and(|f| f.signed) && w.players.iter().flatten().any(|p| w.level.progress(p.pos) > w.level.length() - 14.0) => Some("문 앞에 나란히 서서 숨을 죽이자"),
-        _ => None,
-    }
-}
-
 pub(crate) fn bot(w: &World, i: usize) -> Input {
     let (Some(p), Some(floor)) = (&w.players[i], &w.level.floor) else { return Input::default() };
     let b = Bot::new(w, i, p);

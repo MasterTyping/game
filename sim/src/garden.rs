@@ -74,46 +74,6 @@ pub fn holds_key(w: &World) -> bool {
     w.level.group_on(HALVES, w.tick) && w.level.floor.as_ref().is_some_and(|f| !f.visited[5])
 }
 
-/// 문 너머의 이름과, 잠겨 있을 때 할 일. 번호와 쪽은 `passages`의 것이다.
-pub fn door(w: &World, n: usize, side: usize) -> (&'static str, &'static str) {
-    let beast = !w.can(Skill::Beast);
-    match n {
-        // 되돌아 나가는 쪽
-        0..9 if n.is_multiple_of(2) == (side == 1) => ("앞마당", "이 방을 끝내면 열린다"),
-        1 => ("쌍둥이 나선 나무의 뒷문", "안에서 종을 울리면 열린다"),
-        3 => ("긴 풀밭의 뒷문", "안에서 종을 울리면 열린다"),
-        5 => ("엉겅퀴밭의 뒷문", "안에서 종을 울리면 열린다"),
-        7 => ("바람 풍차의 뒷문", "안에서 종을 울리면 열린다"),
-        0 => ("쌍둥이 나선 나무", "돌문 너머에서 바람을 되찾아야 열린다"),
-        2 => ("긴 풀밭", "나선 나무의 종을 울려야 열린다"),
-        4 => ("엉겅퀴밭", "긴 풀밭의 종을 울려야 열린다"),
-        6 => ("바람 풍차", "긴 풀밭의 종을 울려야 열린다"),
-        8 if beast => ("성벽", "긴 풀밭에서 변신을 배워야 열린다"),
-        8 => ("성벽", "엉겅퀴밭과 풍차의 반쪽 열쇠가 모두 있어야 열린다"),
-        _ if side == 1 => ("성벽", ""),
-        _ => ("팔랑의 무대", "성벽 끝의 종을 울려야 열린다"),
-    }
-}
-
-/// 할 일 줄에 적을 것. 무대에서는 보스의 것을 쓴다.
-pub(crate) fn goal(w: &World) -> Option<&'static str> {
-    let on = |group| w.level.group_on(group, w.tick);
-    Some(match w.room()? {
-        0 if !w.can(Skill::DoubleJump) => "돌문으로 들어가자",
-        0 if !on(TREE) => "나선 나무로 가자",
-        0 if !on(MEADOW) => "긴 풀밭으로 가자",
-        0 if !on(HALVES) => "반쪽 열쇠 둘을 찾자",
-        0 => "성벽으로 오르자",
-        1 if !on(TREE) => tree::goal(w),
-        2 if !on(MEADOW) => meadow::goal(w),
-        3 if !on(MAZE) => maze::goal(w),
-        4 if !on(MILL) => mill::goal(w),
-        5 => wall::goal(w),
-        6 => return None,
-        _ => "열린 문으로 나가자",
-    })
-}
-
 /// 팔랑의 동작. 그림도 이 번호를 본다.
 pub mod act {
     pub const DRIFT: u32 = 0;
@@ -805,7 +765,6 @@ mod tests {
             let ways = &state(&w).passages;
             let found: Vec<_> = (0..9).step_by(2).filter(|&n| w.passable(&ways[n])).collect();
             assert_eq!(found, open, "{on:?} {beast}");
-            assert!((0..9).step_by(2).all(|n| open.contains(&n) || !door(&w, n, 0).1.is_empty()));
         }
     }
 

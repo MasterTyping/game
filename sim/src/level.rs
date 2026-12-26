@@ -246,70 +246,6 @@ pub struct Board {
     pub across: Vec3,
 }
 
-/// 그 자리에서 처음 필요한 동작.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Lesson {
-    DoubleJump,
-    Dash,
-    Hook,
-    /// 갈고리로 날아가는 중의 점프.
-    Launch,
-    Throw,
-    Glide,
-    /// 숨은 것을 쏴서 찾는다.
-    Shoot,
-    /// 적을 방울로 재운다.
-    Wrap,
-    /// 공 위에 올라선다.
-    Stand,
-    KickBall,
-    Ride,
-    WallKick,
-    /// 그 원소로 쓰는 스킬.
-    Cast(Element),
-    /// 제 태엽을 조인다. 1P는 감고 2P는 푼다.
-    Wind,
-    /// 혼자일 때 짝의 태엽을 걸어 둔다.
-    Latch,
-    /// 둘을 함께 조였다 놓아 망치를 친다.
-    Strike,
-    /// 제 태엽으로 계단이나 톱니를 움직인다.
-    Turn,
-    /// 태엽을 쥐고 움직인 대로 되풀이할 놋쇠 분신을 남긴다.
-    Echo,
-    /// 태엽을 쥔 채 달리다 놓아, 그 길을 오가는 분신을 남긴다.
-    Trace,
-    /// 혼자일 때 짝의 분신을 남긴다.
-    Mate,
-    /// 거울의 손잡이를 잡고 돌린다.
-    Grip,
-    /// 빛을 얼린다. 2P의 스킬이라, 혼자인 1P는 짝의 스킬 버튼으로 쓴다.
-    Freeze,
-}
-
-impl Lesson {
-    /// 배워야 할 수 있는 동작이면 그 능력.
-    pub fn skill(self) -> Option<Skill> {
-        match self {
-            Lesson::DoubleJump => Some(Skill::DoubleJump),
-            Lesson::Dash => Some(Skill::Dash),
-            Lesson::Hook | Lesson::Launch => Some(Skill::Hook),
-            Lesson::Glide => Some(Skill::Beast),
-            Lesson::Cast(element) => Some(element.skill()),
-            _ => None,
-        }
-    }
-}
-
-/// 새 동작이 처음 필요한 자리. 화면에는 그리지 않는다.
-#[derive(Clone, Debug)]
-pub struct Sign {
-    pub lesson: Lesson,
-    pub player: usize,
-    pub pos: Vec3,
-    pub across: Vec3,
-}
-
 /// 갈고리가 걸리는 고리. 번호가 있으면 그 스위치가 켜진 동안만 걸 수 있다.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Hook {
@@ -443,7 +379,6 @@ pub struct Level {
     pub hooks: Vec<Hook>,
     /// 덩굴이 붙는 말뚝. 자리는 다리가 닿을 바닥이다.
     pub anchors: Vec<Hook>,
-    pub signs: Vec<Sign>,
     pub fruits: Vec<Fruit>,
     pub brambles: Vec<Bramble>,
     /// 성의 층이면 방과 숨은 것과 보스가 있다.
@@ -678,15 +613,11 @@ impl Level {
         // 한 번 점프로는 못 건너고 2단 점프로 닿는 거리
         c.gap(13.5, 0.0);
         c.run(20.0, 0.0);
-        for lane in [left, right] {
-            c.sign(Lesson::DoubleJump, 26.0, lane);
-        }
 
         // 응용: 표적을 쏴서 상대의 문을 연다
         c.split = true;
         c.run(60.0, 0.0);
         for lane in [left, right] {
-            c.sign(Lesson::Dash, 50.0, lane);
             c.block(54.0, lane * LANE, 0.0, Vec3::new(LANE_WIDTH / 2.0, 4.5, 0.4), Look::Crystal);
         }
         c.enemy(Chaser, 45.0, -LANE);
@@ -738,7 +669,6 @@ impl Level {
         c.split = true;
         c.run(60.0, 0.0);
         c.crate_at(5, 52.0, -LANE);
-        c.sign(Lesson::Throw, 44.0, left);
         c.switch(Plate, 5, 42.0, right);
         c.door(5, 30.0, left, false);
         c.door(5, 16.0, right, false);
@@ -750,10 +680,6 @@ impl Level {
             c.hook(Some(6), back, -LANE, 6.0);
         }
         c.run(25.0, 0.0);
-        for lane in [left, right] {
-            c.sign(Lesson::Hook, 25.0 + LONG_GAP, lane);
-            c.sign(Lesson::Launch, 57.0, lane);
-        }
         c.switch(Target, 6, 14.0, right);
         c.solo_spot(31.0 + LONG_GAP);
         c.switch(Target, 8, 10.0, left);
@@ -763,7 +689,6 @@ impl Level {
             c.hook(Some(9), back, -LANE, 6.0);
         }
         c.run(30.0, 0.0);
-        c.sign(Lesson::Glide, 34.0, right);
         c.switch(Target, 9, 16.0, right);
         c.solo_spot(36.0 + LONG_GAP);
         // 퍼즐 3 순서: 1P 쪽 판에 적힌 순서대로 2P가 쏜다
@@ -840,7 +765,6 @@ impl Course {
                 boards: vec![],
                 hooks: vec![],
             anchors: vec![],
-                signs: vec![],
                 fruits: vec![],
                 brambles: vec![],
                 floor: None,
@@ -939,14 +863,6 @@ impl Course {
             hold: None,
             order: None, fill: 0,
         });
-    }
-
-    /// 왼쪽 길에는 1P, 오른쪽 길에는 2P의 버튼을 보여 준다.
-    fn sign(&mut self, lesson: Lesson, back: f32, lane: f32) {
-        // 카메라보다 높아 지나갈 때 플레이어를 가리지 않는다.
-        let pos = self.spot(back, lane * LANE, 9.5);
-        let across = self.heading() * Vec3::X;
-        self.level.signs.push(Sign { lesson, player: usize::from(lane > 0.0), pos, across });
     }
 
     fn hook(&mut self, group: Option<usize>, back: f32, side: f32, lift: f32) {

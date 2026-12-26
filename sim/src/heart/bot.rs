@@ -11,53 +11,6 @@ use crate::rpg::{BOULDER, Element, FLAME, GUST, TIDE};
 use crate::spell::Spell;
 use crate::{Input, RADIUS, World};
 
-/// 할 일 줄에 적을 다음 목표. 보스 무대에서는 없다.
-pub(crate) fn goal(w: &World) -> Option<&'static str> {
-    let on = |group| w.level.group_on(group, w.tick);
-    let high = |y: f32| w.players.iter().flatten().any(|p| p.pos.y > y);
-    let east = |x: f32| w.players.iter().flatten().any(|p| p.pos.x > x);
-    Some(match w.room()? {
-        0 if on(YARD) && high(TERRACE - 1.0) => "테라스 끝 쇠문 너머로",
-        0 if on(YARD) => "들린 바닥을 타고 테라스로",
-        0 if east(STUMP[0]) && w.solo() => "바닥 끝을 세게 밟아 방을 굴리자",
-        0 if east(STUMP[0]) => "바닥을 내려찍고 덩굴로 방을 붙들자",
-        0 if on(LIST) => "둑길을 올라 매달린 방으로",
-        0 if east(COURT + 29.0) => "들린 다리 끝을 세게 밟아 쇠창살을 올리자",
-        0 => "기운 돌판을 밟고 동쪽으로",
-        1 if on(LAMPS) => "홀 북쪽의 문으로",
-        1 if east(HALL + 88.0) && !w.level.floor.as_ref()?.heart.arms.lit(w, 1) => "기름과 불씨로 화덕을 돌리자",
-        1 if !east(HALL + 44.0) && !w.level.floor.as_ref()?.heart.arms.lit(w, 0) => "찍은 쪽으로 굴려 금빛 문을 내리자",
-        1 if w.players.iter().flatten().any(|p| p.pos.z < -12.0) && !w.level.floor.as_ref()?.heart.arms.lit(w, 2) => "그릇에 물을 부어 다리를 들자",
-        1 => "세 팔 끝의 종을 모두 치자",
-        2 if on(TUMBLE) => "방을 타고 꼭대기의 문으로",
-        2 => "네 칸짜리 방을 굴리고 양쪽 톱니에 붙들자",
-        3 if east(super::drum::WEST) => "두 닻을 함께 밟아 방을 굴리자",
-        3 if high(EAVES - 6.0) => "뒤집힌 천장을 밟고 동쪽으로",
-        3 => "첨탑 밑을 지나 서쪽 문으로",
-        4 if on(MEET) => "북쪽의 문으로",
-        4 => "둘로 갈라져 우물 건너에서 만나자",
-        5 if on(super::model::ACROSS) => "북쪽의 문으로",
-        5 if w.solo() => "제 무게로 모형 성을 기울여 가구를 비키자",
-        5 => "한 사람은 탁자의 테를 밟아 짝이 걷는 모형 성을 기울이자",
-        6 => match (0..eye::COUNT).find(|n| !on(EYES + n)).map(|n| eye::KINDS[n]) {
-            Some(slam::Kind::Pour) => "트인 벽 쪽 바닥을 찍어 예배당을 쏟자",
-            Some(slam::Kind::Heavy) if w.solo() => "바닥을 세게 밟아 예배당을 쏟자",
-            Some(slam::Kind::Heavy) => "둘이 함께 찍어 무거운 예배당을 쏟자",
-            Some(slam::Kind::Catch { both: true }) => "예배당을 양쪽으로 한 번씩 붙들자",
-            Some(slam::Kind::Catch { .. }) => "구르는 예배당을 톱니에 붙들자",
-            _ => "눈의 밑바닥 문으로",
-        },
-        7 if east(WAY + 390.0) => "고요한 길의 끝으로",
-        7 if east(WAY + 303.0) || on(super::way::RELAY[1]) => "뒤집히는 본당을 달려 지나자",
-        7 if east(WAY + 274.0) && !w.solo() => "둘이 함께 찍어 무거운 탑을 굴리자",
-        7 if east(WAY + 236.0) && !east(WAY + 274.0) => "제멋대로 구르는 유리 등탑을 붙들자",
-        7 if east(WAY + 190.0) => "별이 박힌 탑의 옆면을 찍어 굴리자",
-        7 if east(WAY + 102.0) => "공을 타고 가시 둑길을 건너자",
-        7 => "흔들리는 돌판을 밟고 문루를 지나자",
-        _ => return None,
-    })
-}
-
 /// `x`의 벽에 난 문이 `goal`과의 사이에 있으면 그 문을 똑바로 지난다.
 fn through(p: Vec3, x: f32, z: f32, goal: Vec3) -> Vec3 {
     if (p.x > x) == (goal.x > x) {

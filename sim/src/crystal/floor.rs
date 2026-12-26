@@ -213,38 +213,6 @@ pub(super) fn ragged(l: &mut Level, x: f32, way: f32, [north, south]: [f32; 2], 
     }
 }
 
-/// 할 일 줄에 적을 다음 목표. 무대에서는 없다.
-pub(crate) fn goal(w: &World) -> Option<&'static str> {
-    let on = |group| w.level.group_on(group, w.tick);
-    let floor = w.level.floor.as_ref()?;
-    let been = |room: usize| floor.visited[room];
-    Some(match w.room()? {
-        YARD if on(CROWN) => "골렘의 문으로",
-        YARD if been(ROSE) => "테라스의 종을 치자",
-        YARD if on(yard::EYE) => "눈이 연 문으로",
-        YARD if w.players.iter().flatten().any(|p| p.pos.x > 24.5) => "두 거울로 달빛을 이어, 문 위의 눈을 깨우자",
-        YARD if yard::moated(w) => "빛을 얼려 골짜기를 건너자",
-        YARD => "새싹을 타고 담을 넘자",
-        FALLS => falls::goal(w).unwrap_or("폭포를 따라 내려가자"),
-        CURTAIN if !w.can(Skill::Dash) => "빛나는 구슬을 잡자",
-        CURTAIN if curtain::dark(w) => "빛을 가린 커튼을 깨고, 거울로 문의 눈을 비추자",
-        CURTAIN => "커튼을 대시로 뚫자",
-        GLASS => glass::goal(w),
-        MOON if on(moon::KEY) => "달이 연 문으로",
-        MOON => "가운데의 달빛을 도는 거울에 대고, 네 눈을 깨우자",
-        UNDER if w.players.iter().flatten().any(|p| p.active() && p.pos.y < 4.0) => "고래의 등에서 거울을 돌려, 문을 지키는 두 눈을 깨우자",
-        UNDER => "금 간 유리를 대시로 깨고 내려가자",
-        RAIN if rain::flood(w).is_some() => "쏟아진 물을 타고 내려가자",
-        RAIN if w.players.iter().flatten().any(|p| p.pos.x > at(RAIN, 78.0, 0.0, 0.0).x) => "물을 막은 수정을 대시로 깨자",
-        RAIN => "공을 타고 수로를 건너자",
-        ROSE if on(rose::EYE) => "장미창이 연 문으로",
-        ROSE if w.players.iter().flatten().any(|p| p.pos.x > at(ROSE, 101.0, 0.0, 0.0).x) => "빛을 얼려 건너고, 등 뒤의 얼음을 깨 장미창까지 잇자",
-        ROSE if w.players.iter().flatten().any(|p| p.pos.y > rose::TOPS[0]) => "꽃잎이 지기 전에 달리자",
-        ROSE => "새싹을 키워 부러진 기둥을 오르자",
-        _ => return None,
-    })
-}
-
 /// 온실을 끝까지 푸는 자동 입력. 자리와 높이만 보고 정하므로 어느 이정표에서 시작해도 된다.
 pub(crate) fn bot(w: &World, i: usize) -> Input {
     let (Some(p), Some(floor)) = (&w.players[i], &w.level.floor) else { return Input::default() };

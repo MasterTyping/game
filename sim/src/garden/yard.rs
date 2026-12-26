@@ -7,8 +7,8 @@ use glam::{Quat, Vec2, Vec3};
 use super::TREE;
 use crate::camera::{FOLLOW, Shot, View, Way};
 use crate::castle::{Door, HEDGE, Place, Wind};
-use crate::level::{Block, EnemyKind, Hook, Lesson, Level, Look, Sign};
-use crate::rooms::{Bot, sign_to};
+use crate::level::{Block, EnemyKind, Hook, Level, Look};
+use crate::rooms::Bot;
 use crate::rpg::{Element, FAN, HOPPER, Ware};
 use crate::{Input, RADIUS};
 
@@ -90,11 +90,6 @@ pub(super) fn build(l: &mut Level) {
     for at in [v(52.0, 0.6, 2.2), v(63.0, 0.6, 5.5)] {
         l.add_enemy(EnemyKind::Chaser, at, Vec3::Z);
     }
-    let ahead = v(1.0, 0.0, -1.0).normalize();
-    sign_to(l, Lesson::Shoot, v(9.0, 5.6, 1.5), ahead);
-    sign_to(l, Lesson::WallKick, v(60.8, 17.6, -5.0), Vec3::X);
-    sign_to(l, Lesson::DoubleJump, v(75.5, 29.5, -8.5), ahead);
-    l.signs.push(Sign { lesson: Lesson::Glide, player: 1, pos: v(2.7, 5.6, -6.8), across: Vec3::X });
 
     // 갱에서는 옆에서 보며 깊이를 맞춰 준다. 화면은 갱 앞의 바닥에서 먼저 돈다.
     for [west, east] in [[21.4, 29.0], [56.0, 66.6]] {
@@ -102,7 +97,7 @@ pub(super) fn build(l: &mut Level) {
     }
     // 성 위의 길은 등 뒤에서, 두 탑의 위는 문과 다음 단이 함께 보이게 비스듬히 본다.
     l.zone(v(41.0, 11.5, north), v(56.0, 23.0, FRONT + 0.5), View::behind(Vec3::X));
-    l.zone(v(66.6, 23.5, north), v(WIDE + 1.0, 60.0, FRONT + 0.5), View::follow(ahead));
+    l.zone(v(66.6, 23.5, north), v(WIDE + 1.0, 60.0, FRONT + 0.5), View::follow(v(1.0, 0.0, -1.0).normalize()));
     l.zone(v(-1.0, 23.5, north), v(21.4, 60.0, FRONT + 0.5), View::follow(v(-1.0, 0.0, -1.0).normalize()));
     // 테라스에서 뜰로 뛰어내릴 때는 내려설 자리를 본다.
     l.zone(v(83.0, 9.0, FRONT + 0.5), v(WIDE + 1.0, 29.0, south), View::fall(Vec3::NEG_Z));

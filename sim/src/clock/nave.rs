@@ -10,7 +10,7 @@ use glam::{Quat, Vec2, Vec3};
 use super::arbor::{self, Arbor, Turn};
 use super::halls::{HALL, SPANS, at, blade};
 use crate::camera::{Shot, View, Way};
-use crate::level::{Block, Lesson, Level, Look, Sign};
+use crate::level::{Block, Level, Look};
 use crate::rpg::Event;
 use crate::turn::Motion;
 use crate::{RADIUS, World};
@@ -122,9 +122,6 @@ pub(super) fn build(l: &mut Level) {
     l.floor_mut().clock.nave.ferry = l.turning(&plates, Motion::Turn { at: hub, axis: Vec3::Y, angle: TAU * LAPS as f32 }, v(156.5, 0.0, HUB.z));
     l.wall(hub + Vec3::new(-1.3, -14.0, -1.3), hub + Vec3::new(1.3, 5.0, 1.3), Look::Stage);
 
-    for (lesson, player, x, z) in [(Lesson::Turn, 0, 4.0, 0.4), (Lesson::Turn, 1, 26.0, -7.2), (Lesson::Latch, 1, 4.0, 0.4), (Lesson::Latch, 0, 26.0, -7.2)] {
-        l.signs.push(Sign { lesson, player, pos: v(x, if x < 8.0 { 3.6 } else { 8.6 }, z), across: Vec3::X });
-    }
     // 높은 데서 북동쪽을 비껴 본다. 두 톱니와 양쪽 뭍이 화면을 가로질러, 어디가 트였고 어디로 가는지 한눈에 든다. 타는 뭍에서는 눈이 서쪽 벽 너머에 있어야 벽이 화면을 덮지 않는다.
     // 뭍과 톱니에 갈라져 있어도 화면이 나뉘지 않게 한 구역으로 둔다.
     let aslant = Way::Line(Vec3::new(0.78, 0.0, -0.626).normalize());

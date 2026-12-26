@@ -8,7 +8,7 @@ use super::floor::{RAIN, SPANS, along, at, base, coins, drape, fan, reach};
 use super::works;
 use crate::camera::{Shot, View, Way, smooth};
 use crate::castle::HEDGE;
-use crate::level::{Block, EnemyKind, Lesson, Level, Look, Sign};
+use crate::level::{Block, EnemyKind, Level, Look};
 use crate::rooms::Bot;
 use crate::{DT, Input, World};
 use std::f32::consts::TAU;
@@ -138,12 +138,6 @@ pub(super) fn build(l: &mut Level) {
     }
     for (p, big) in [(Vec3::new(3.6, TOP, 5.0), false), (Vec3::new(84.0, CISTERN.0.y, 5.4), true), (Vec3::new(93.0, CISTERN.0.y, -5.6), false), (Vec3::new(219.0, 0.0, 6.0), true)] {
         l.add_fruit(spot(p) + Vec3::Y * 0.8, big);
-    }
-    for (lesson, x) in [(Lesson::Wrap, 20.0), (Lesson::Stand, 28.0), (Lesson::Ride, 36.0)] {
-        for (player, z) in [(0, -4.5), (1, 4.5)] {
-            // 한 줄로 걸어야 앞의 판을 지난 뒤에 다음 판이 펴진다.
-            l.signs.push(Sign { lesson, player, pos: v(x, course(x).y + 4.6, course(28.0).z + z), across: Vec3::Z });
-        }
     }
     l.floor_mut().camps.extend([v(4.0, TOP, 3.0), v(85.0, CISTERN.0.y, -3.4), v(212.0, 0.0, -4.0)]);
     l.lower(v(-0.5, 1.0, 0.0), TOP + HEDGE);
