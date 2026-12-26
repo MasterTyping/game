@@ -10,11 +10,11 @@ use sim::throne::steps::PART;
 use sim::{RADIUS, World};
 use std::f32::consts::PI;
 
-use super::banquet::{masonry, thread, wicks, wood};
+use super::banquet::{ghost, masonry, print, thread, wicks, wood};
 use crate::dressing::gothic;
 use crate::fx;
 use crate::hud::COLORS;
-use crate::models::{hex, instance};
+use crate::models::{hex, instance, prop};
 use crate::render::{BRICK, GLOW, Instance, PLAIN};
 use crate::shapes::Shape::*;
 
@@ -142,7 +142,7 @@ pub fn alive(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
             } else {
                 wood(out, SwingChair, at + Vec3::Y * lift - turn * Vec3::Z * 0.35, turn, Vec3::new(1.06, 1.0, 0.98));
             }
-            if !done[g] { missing(out, at, turn, hex(COLORS[owner]), time) }
+            if !done[g] { ghost(out, [PhantomLeaf, PhantomChair][owner], owner, at, turn, Vec3::new(1.0, 1.0, 0.86), time) }
         }
         if !done[g] { thread(out, world, lane(world, g), hex(COLORS[LANES[g].1]), time, t) }
     }
@@ -174,26 +174,24 @@ pub fn alive(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
 
 /// 가만히 설 자리. 멈춰 선 두 발을 따라 고리가 조여들고, 다 조이면 노래가 돌아온다.
 fn still(out: &mut Vec<Instance>, foot: Vec3, i: usize, part: f32) {
-    let own = hex(COLORS[i]);
     for side in [-1.0, 1.0] {
         // 창 쪽에서 똑바로 읽히게 발끝을 북쪽으로 둔다.
-        out.push(instance([PrintBoot, PrintSlipper][i], foot + Vec3::new(side * 0.55, 0.02, 0.1), Quat::from_rotation_y(PI / 2.0), Vec3::new(1.7, 1.0, 1.7), (own * 2.0).extend(1.0), GLOW));
+        print(out, i, foot + Vec3::new(side * 0.55, 0.02, 0.1), Quat::from_rotation_y(PI / 2.0), 1.7, 1.0);
     }
     fx::floor(out, foot + Vec3::Y * 0.03, 2.6 + 3.0 * (1.0 - part), (hex(0xdfe8ff), 0.9), (1, 0.55));
 }
 
-/// 문간의 휘장. 막대로 걷혀 올라간다.
+/// 문간의 휘장. 구덩이와 단에 네 폭과 세 폭이 걸려, 막대로 주름째 걷혀 올라간다.
 fn veil(out: &mut Vec<Instance>, drawn: f32) {
     let ease = drawn * drawn * (3.0 - 2.0 * drawn);
-    let turn = facing(VEIL);
-    for n in 0..30 {
-        // 굵은 주름과 가는 주름이 번갈아 늘어진다.
-        let (r, deep) = (PIT[0] + 0.2 + n as f32 * 0.383, n % 2 == 1);
-        let foot = if r < TIER[0] { LOW } else { 0.0 } + 0.06;
-        let tall = (ROD - foot) * (1.0 - 0.88 * ease);
-        let at = spot(VEIL, r, ROD - tall / 2.0) + turn * Vec3::X * if deep { 0.12 } else { -0.06 };
-        out.push(instance(Cylinder, at, turn, Vec3::new(0.34, tall, 0.56), (hex(if deep { 0x4a1220 } else { 0x7c2030 }) * 1.3).extend(1.0), PLAIN));
-        out.push(instance(Cylinder, at - Vec3::Y * (tall / 2.0 - 0.14), turn, Vec3::new(0.38, 0.2, 0.6), hex(0x9a7434).extend(1.0), PLAIN));
+    for (from, to, foot, count) in [(PIT[0], PIT[1], LOW, 4), (TIER[0], TIER[1], 0.0, 3)] {
+        let wide = (to - from) / count as f32;
+        for n in 0..count {
+            let at = spot(VEIL, from + (n as f32 + 0.5) * wide, ROD);
+            // 걷힌 천은 짧아진 만큼 두툼해진다.
+            let size = Vec3::new(wide / 1.75, (ROD - foot - 0.05) * (1.0 - 0.86 * ease), 1.0 + 0.6 * ease);
+            wood(out, HallDrape, at, facing(VEIL) * Quat::from_rotation_y(PI / 2.0), size);
+        }
     }
 }
 
@@ -223,18 +221,23 @@ fn song(out: &mut Vec<Instance>, hall: &Hall, time: f32) {
     let swell = if sings { 0.6 + 0.4 * (hall.song as f32 * PI / 15.0).sin().abs() } else { 0.08 };
     fx::sprite(out, BOWL + Vec3::Y * 1.6, 5.5, (hex(0xa8c4ff), 0.5 * swell), (0, 0.0, 0.0));
     fx::floor(out, BOWL + Vec3::Y * 1.3, 3.3, (hex(0xbcd0ff), 0.9 * swell), (3, 0.0));
-    // 그릇에서 창으로 떠오르는 음
+    // 그릇에서 창으로 노래가 불씨의 자취로 감겨 오른다.
     for k in 0..if sings { 7 } else { 0 } {
         let rise = (time * 0.16 + k as f32 / 7.0).fract();
-        let turn = Quat::from_rotation_y(k as f32 * 2.1 + rise * 2.0);
-        super::note(out, BOWL + Vec3::Y * (1.8 + rise * 5.0) + turn * Vec3::X * (0.5 + rise * 1.6), 0.34 * (rise * PI).sin().max(0.05), hex(super::RAINBOW[k]));
+        let turn = Quat::from_rotation_y(k as f32 * 2.1);
+        let along = |rise: f32| BOWL + Vec3::Y * (1.8 + rise * 5.0) + Quat::from_rotation_y(rise * 2.0) * turn * Vec3::X * (0.5 + rise * 1.6);
+        let (at, own) = (along(rise), hex(super::RAINBOW[k]));
+        fx::trail(out, at, along(rise + 0.02) - at, (0.10, 1.1), (own, 0.45 * (rise * PI).sin()), k as u32);
+        fx::sprite(out, at, 0.9, (own, (rise * PI).sin()), (1, k as f32 / 7.0, 0.0));
+        fx::sprite(out, at, 1.6, (own, 0.35 * (rise * PI).sin()), (0, 0.0, 0.0));
     }
     for k in 0..9 {
         let a = k as f32 * 0.7 + 0.2;
         let far = 3.6 + (k * 5 % 7) as f32 * 0.62;
         let at = BOWL.with_y(WATER) + Vec3::new((a + time * 0.02).cos() * far, 0.04 * (time + a).sin(), (a + time * 0.02).sin() * far * 0.8);
-        out.push(instance(Cylinder, at + Vec3::Y * 0.09, Quat::IDENTITY, Vec3::new(0.34, 0.18, 0.34), hex(0xc9b98e).extend(1.0), PLAIN));
-        fx::flame(out, at + Vec3::Y * 0.2, 0.42, 1.0, k * 11);
+        prop(out, Candles, at, Quat::from_rotation_y(a), 1.3);
+        fx::flame(out, at + Quat::from_rotation_y(a) * Vec3::new(-0.09, 0.42, -0.06), 0.42, 1.0, k * 11);
+        fx::floor(out, at.with_y(WATER + 0.05), 1.7, (hex(0xffa84a), 0.35), (3, 0.0));
     }
 }
 
@@ -274,7 +277,7 @@ fn rows(out: &mut Vec<Instance>, hall: &Hall, g: usize, done: bool, over: bool, 
 /// 발자국. 걸은 데까지 주인의 색으로 켜지고, 의자가 돌아앉은 동안에는 걸을 쪽으로 물결이 지나간다.
 fn prints(out: &mut Vec<Instance>, world: &World, g: usize, time: f32) {
     let (lane, hall) = (lane(world, g), &world.level.floor.as_ref().expect("옥좌다").throne.hall);
-    let (shape, own, done) = ([PrintBoot, PrintSlipper][lane.owner], hex(COLORS[lane.owner]), lane.done(world));
+    let done = lane.done(world);
     let ready = hall.turned[g] > 0.0;
     for part in 0..(lane.long / PART) as usize {
         let (at, turn) = lane.at((part as f32 + 0.5) * PART);
@@ -285,21 +288,7 @@ fn prints(out: &mut Vec<Instance>, world: &World, g: usize, time: f32) {
             let side = if foot == 0 { -APART } else { APART };
             let lit = if done { 0.55 } else { ((lane.lit - far) / 0.4 + 0.5).clamp(0.0, 1.0) };
             let wave = if done || !ready { 0.0 } else { (1.0 - ((time * 6.0 - far).rem_euclid(lane.long + 4.0) / 2.4)).clamp(0.0, 1.0) };
-            let color = (hex(0x9a7434) * 0.6).lerp(own * 1.9, lit.max(wave * 0.8).max(0.28));
-            out.push(instance(shape, at + turn * Vec3::new(0.0, INLAY, side), turn, Vec3::new(1.35, 1.0, 1.35), color.extend(1.0), GLOW));
-        }
-    }
-}
-
-/// 걸으면 올 조각의 네 귀. 놓아 줄 사람의 색으로 떠 있다.
-fn missing(out: &mut Vec<Instance>, at: Vec3, turn: Quat, own: Vec3, time: f32) {
-    let glow = own * (0.6 + 0.12 * (time * 1.6 + at.x).sin());
-    let half = (TIER[1] - TIER[0]) / 2.0 - 0.1;
-    for (sx, sz) in [(-1.0f32, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0f32)] {
-        let corner = Vec3::new(sx * (0.94 - sz * 0.10), 0.0, sz * half);
-        for size in [Vec3::new(0.5, 0.05, 0.05), Vec3::new(0.05, 0.05, 0.7)] {
-            let inward = if size.x > size.z { Vec3::X * -sx * 0.25 } else { Vec3::Z * -sz * 0.35 };
-            out.push(instance(Box, at + turn * (corner + inward), turn, size, glow.extend(1.0), GLOW));
+            print(out, lane.owner, at + turn * Vec3::new(0.0, INLAY, side), turn, 1.35, lit.max(wave * 0.8).max(0.12));
         }
     }
 }

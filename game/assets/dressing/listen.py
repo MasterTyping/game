@@ -14,7 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parents[1]))
 from gothic import *
 import theatre
-from kit import box, cloth, hoop, rivets, solid, tube, worn
+from kit import box, cloth, hoop, loft, rivets, solid, tube, worn
 from theatre import at, courses, curb, split, sweep
 
 TIER, PIT, LOW = (17.3, 21.7), (10.3, 17.3), -2.4
@@ -163,6 +163,24 @@ def veil(m):
     m.add(lathe([(0.0, 3.0), (0.14, 3.06), (0.08, 3.22), (0.0, 3.3)], 8, wear=0), OLDGOLD)
 
 
+def drape(m):
+    """문간을 막은 휘장 한 폭. 막대에 걸린 위 끝이 원점이고 폭 1.75, 길이 1이라 게임이 높이만큼 늘인다. 걷히면 주름째 접혀 올라간다."""
+    n = 27
+
+    def ring(y, deep, thick):
+        wave = lambda u: deep * math.sin(u * 4 * math.tau + 0.5 * math.sin(u * 9 + y * 2)) * (0.75 + 0.25 * math.sin(u * 13))
+        edge = [(u, wave(u)) for u in (k / n for k in range(n + 1))]
+        return [((u - 0.5) * 1.78, y, z + thick) for u, z in edge] + [((u - 0.5) * 1.78, y, z - thick) for u, z in edge[::-1]]
+
+    rows = ((-0.985, 0.17), (-0.80, 0.16), (-0.45, 0.135), (-0.12, 0.10), (-0.03, 0.05), (0.0, 0.07))
+    m.add(loft([ring(y, d, 0.035) for y, d in rows], 0.0), DRAPE, shade=1.7)
+    # 무거운 금실 단
+    for low, high in ((-1.0, -0.965), (-0.94, -0.93)):
+        m.add(loft([ring(low, 0.172, 0.05), ring(high, 0.170, 0.05)], 0.0), OLDGOLD, shade=1.2)
+    for k in range(7):
+        m.add(hoop(0.07, 0.05, 0.02, 8, 0), OLDGOLD, ((k + 0.5 - 3.5) * 0.25, 0.004, 0.0), (0, 0, 90))
+
+
 # ---- 벽
 
 def bay(m):
@@ -239,7 +257,7 @@ GLOWING = {"glow": True}
 BUILD = [
     ("HallTier", tier, ROUNDED), ("HallWell", well, ROUNDED), ("HallFlight", flight, FLAT),
     ("Listener", listener, ROUNDED), ("ListenerSlot", listener_slot, GLOWING), ("DroppedVeil", veil, ROUNDED),
-    ("HallBay", bay, ROUNDED), ("HallGrate", grate, FLAT), ("SingingBowl", bowl, ROUNDED),
+    ("HallBay", bay, ROUNDED), ("HallGrate", grate, FLAT), ("SingingBowl", bowl, ROUNDED), ("HallDrape", drape, FLAT),
 ]
 
 if __name__ == "__main__":

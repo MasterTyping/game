@@ -13,7 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
 from gothic import *
-from kit import box, chain, cloth, hoop, plank, rivets, rock, worn
+from kit import box, chain, cloth, hoop, loft, plank, rivets, rock, worn
 
 OAK = (0x5A3C26, 0x4C3220, 0x664630, 0x54402E)
 EDGE = (0x6E4C32, 0x7A5638)
@@ -310,6 +310,32 @@ def linen(m):
     m.add(bent([(-2, 0.012, -0.72), (2, 0.012, -0.55), (2, 0.015, 0.08), (-2, 0.015, 0.08)], [(3, 2, 1, 0)]), LINEN, shade=1.15)
 
 
+# ---- 아직 오지 않은 바닥의 넋. 게임이 연기 같은 빛으로만 그리므로 결이 없고, 가볍게 짓는다.
+
+def phantom_leaf(m):
+    """반쯤 쌓이다 만 돌판. 귀가 떨어지고 돌 사이가 벌어져, 디딜 수 있는 판으로 보이지 않는다."""
+    z = -2.5
+    for d, wide, x, tilt in ((0.95, 1.5, 0.12, 5), (0.80, 1.8, -0.04, -3), (1.05, 1.35, 0.2, 7), (0.75, 1.75, 0.0, -6), (0.85, 1.4, -0.18, 4)):
+        m.add(box(wide, 0.16, d, 0.05, 0.03, 3), (0xFFFFFF,), (x, -0.20, z + d / 2), (tilt * 0.5, tilt, 0))
+        z += d + 0.12
+    for x, y, at, size in ((0.5, -0.62, -1.7, 0.32), (-0.55, -0.80, -0.3, 0.26), (0.35, -1.05, 0.8, 0.22), (-0.3, -0.70, 1.9, 0.30)):
+        m.add(worn(cube(size * 1.4, size * 0.7, size, 0.03), 0.03), (0xFFFFFF,), (x, y, at), (14, 40 * size * 9, 20))
+
+
+def phantom_chair(m):
+    """사슬에 매달려 올 의자. 앉는 자리와 뾰족한 등받이만 어렴풋하다. 놓이는 자리는 SwingChair와 같다."""
+    back = NORTH - 0.15
+    m.add(box(1.7, 0.14, 1.9, 0.05, 0.02, 3), (0xFFFFFF,), (0, -0.16, NORTH + 1.1))
+    for k in range(5):
+        m.add(box(1.75 - 0.2 * (k % 2), 0.10, 0.36, 0.03, 0.015, 2), (0xFFFFFF,), (0.08 * (-1) ** k, -0.14, NORTH + 2.55 + 0.46 * k), (0, 3 * (-1) ** k, 0))
+    path = arch(0.72, 0.0, 1.75, 1.10, 4)
+    for turn in (0, 180):
+        m.add(mould(path, [(-0.09, 0.02), (0.0, 0.14), (0.09, 0.0)]), (0xFFFFFF,), (0, 0, back), (0, turn, 0))
+    m.add(loft([[(x, y, z) for x, y in path] for z in (-0.05, 0.05)]), (0xFFFFFF,), (0, 0, back))
+    for x in (-0.86, 0.86):
+        m.add(cube(0.18, 2.6, 0.18, 0.03), (0xFFFFFF,), (x, -0.4, back))
+
+
 OPEN = {"wall": False, "deep": 0.9}
 FLAT = {"wall": False, "deep": 0.2}
 BUILD = [
@@ -318,6 +344,7 @@ BUILD = [
     ("StoneSled", sled, OPEN), ("GulfRail", rail, FLAT),
     ("PrintTile", tile, FLAT), ("PrintBoot", boot, {"glow": True}), ("PrintSlipper", slipper, {"glow": True}),
     ("Trencher", trencher, FLAT), ("FallenGoblet", goblet, FLAT), ("Tapers", tapers, FLAT),
+    ("PhantomLeaf", phantom_leaf, {"glow": True}), ("PhantomChair", phantom_chair, {"glow": True}),
 ]
 
 if __name__ == "__main__":

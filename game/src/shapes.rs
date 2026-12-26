@@ -930,6 +930,8 @@ pub enum Shape {
     Trencher,
     FallenGoblet,
     Tapers,
+    PhantomLeaf,
+    PhantomChair,
     // 오르간 계단. 원점과 크기는 `assets/dressing/organ.py`에 있다.
     OrganStep,
     StoneTongue,
@@ -955,6 +957,7 @@ pub enum Shape {
     HallBay,
     HallGrate,
     SingingBowl,
+    HallDrape,
     // ---- 안뜰 ----
     // 원점과 크기는 `assets/dressing/hub.py`에 있다.
     StairWest,
