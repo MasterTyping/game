@@ -549,6 +549,22 @@ pub enum Shape {
     VowNiche,
     Seori,
     Geumeum,
+    TrunkStand,
+    ClaimTag,
+    RobeFloor,
+    ApseBay,
+    ApseRib,
+    RobeWall,
+    LostCoat,
+    CrestWind,
+    CrestGear,
+    CrestCrystal,
+    CrestFlame,
+    CrestCrown,
+    LampCrane,
+    PullCord,
+    TagBunch,
+    Maru,
     // 칸은 여기까지다.
 }
 
