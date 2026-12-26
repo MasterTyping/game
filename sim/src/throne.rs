@@ -770,6 +770,32 @@ mod tests {
         }
     }
 
+    /// 한 사람이 옥좌의 동전과 이정표를 모두 얻는다.
+    #[test]
+    fn one_player_unlocks_everything() {
+        use crate::solo::{Route, everything};
+        fn who(w: &World, i: usize) -> Bot<'_> {
+            Bot::new(w, i, w.players[i].as_ref().unwrap())
+        }
+        let route = |name, from, lit, play, ticks| Route { name, from, needs: &[], wand: None, lit, play, ticks };
+        let routes = [
+            route("두 식탁", Vec3::new(steps::FIRST - 2.1, 0.0, -3.0), &[steps::WALKED], |w, i, t| {
+                // 두 식탁을 오가며 네 번 낮게 뛰어 건넌다. 자리마다 3초씩이다.
+                const STOPS: [(f32, f32); 11] = [(4.0, -1.0), (11.0, -1.0), (11.0, 1.0), (19.0, 1.0), (19.0, -1.0), (27.0, -1.0), (27.0, 1.0), (25.0, 1.0), (45.0, 1.0), (45.0, -1.0), (52.0, -1.0)];
+                let b = who(w, i);
+                let (x, side) = STOPS[(t as usize / 180).min(STOPS.len() - 1)];
+                Input { jump: b.p.ground.is_some() && b.p.pos.z.abs() < 2.4 && !b.p.held.jump, ..b.walk(Vec3::new(x, 0.0, side * steps::TABLE)) }
+            }, 180 * 11),
+            route("짝의 계단", organ::DOOR + Vec3::X * 2.0, &[steps::WALKED, organ::SUNG], |w, i, _| organ::tests::climb(w, i, 1 - i), 60 * 40),
+            route("심장을 건너 제 계단", organ::stair(1, steps::CELL * 8.5).0, &[steps::WALKED, organ::SUNG], |w, i, _| organ::tests::climb(w, i, i), 60 * 40),
+            route("윗길", listen::spot(-51.0, listen::UPPER, 0.0), &[steps::WALKED, organ::SUNG, listen::PASSED], |w, i, _| {
+                let b = who(w, i);
+                b.walk(listen::spot((listen::polar(b.p.pos).0 + 9.0).min(50.0), listen::UPPER, 0.0))
+            }, 600),
+        ];
+        everything(Place::Throne, 0, &routes);
+    }
+
     /// 마지막 문은 모두가 그 앞에 가만히 서야 열린다. 서성이거나 하나가 뒤에 남으면 열리지 않고, 둘째가 나가면 남은 사람만으로 열린다.
     #[test]
     fn the_last_door_opens_to_stillness() {

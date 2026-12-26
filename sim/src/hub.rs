@@ -8,7 +8,7 @@ use glam::{Quat, Vec2, Vec3};
 use std::f32::consts::PI;
 
 use crate::camera::{FOLLOW, Pose, Shot, View, Way};
-use crate::castle::{Door, Floor, HEDGE, Place, Wind};
+use crate::castle::{Door, Floor, HEDGE, Place, Swap, Wind};
 use crate::level::{Hook, Level, Look};
 use crate::rooms::Bot;
 use crate::rpg::{Element, Ware};
@@ -146,6 +146,8 @@ pub(crate) fn level() -> Level {
         ],
         wares: vec![(Ware::Lens, 5), (Ware::Boots, 10), (Ware::Basket, 15), (Ware::Cake, 30)],
         winds: vec![Wind { pos: well, radius: 2.4, height: 16.0, group: None, on: true, anyone: false }],
+        // 혼자면 날개가 없는 1P도 띄운다.
+        swaps: vec![Swap::Wind(0, true)],
         camps: vec![v(5.0, 0.0, 3.0), v(47.5, 0.0, 3.6), v(14.0, TOWER, -10.5), v(126.0, TOWER, -10.5), v(76.0, THIRD, -16.5), v(79.5, PEAK, -22.0), v(65.2, PEAK, -21.0)],
         folks: chat::keeper(v(29.0, 0.0, -5.0)),
         coins,
@@ -253,6 +255,7 @@ mod tests {
     use crate::RADIUS;
     use crate::rpg::FLAME;
     use crate::rpg::Skill::*;
+    use crate::solo::{Route, everything};
     use crate::story::Scene;
 
     const IDLE: Input = Input::IDLE;
@@ -498,6 +501,99 @@ mod tests {
         [Hook, Dash].into_iter().for_each(|s| w.party.learn(s));
         w.party.own(FLAME);
         assert_eq!((hook(&mut w), dash(&mut w), melt(&mut w)), (4, 2, 0));
+    }
+
+    /// 우물의 바람은 혼자일 때만 1P를 띄운다. 걸어 지나가다 떠올라도 마당에 도로 선다.
+    #[test]
+    fn the_well_lifts_the_cat_only_when_alone() {
+        let well = Vec3::new(110.0, 0.0, 6.0);
+        for (players, lifted) in [(&[0][..], true), (&[0, 1], false)] {
+            let mut w = world(players, &[]);
+            put(&mut w, 0, well - Vec3::X * 6.0, Vec3::X);
+            let mut top = 0.0f32;
+            for _ in 0..300 {
+                w.step([Bot::new(&w, 0, w.players[0].as_ref().unwrap()).walk(well + Vec3::X * 6.0), IDLE]);
+                top = top.max(w.players[0].as_ref().unwrap().pos.y);
+            }
+            let end = w.players[0].as_ref().unwrap().pos;
+            assert!((top > 3.0) == lifted && end.distance(well + Vec3::new(6.0, RADIUS, 0.0)) < 1.0 && w.falls == 0, "{players:?} {top} {end}");
+        }
+        // 바람을 타다 짝이 들어오면 내려앉고, 떠나면 다시 뜬다.
+        let mut w = world(&[0], &[]);
+        put(&mut w, 0, well, Vec3::X);
+        let high = |w: &World| w.players[0].as_ref().unwrap().pos.y > 3.0;
+        (0..120).for_each(|_| w.step([IDLE; 2]));
+        assert!(high(&w));
+        w.join(1);
+        (0..180).for_each(|_| w.step([IDLE; 2]));
+        assert!(!high(&w) && w.falls == 0);
+        w.leave(1);
+        (0..120).for_each(|_| w.step([IDLE; 2]));
+        assert!(high(&w));
+    }
+
+    /// `stops`를 차례로 걷는다. 저마다 5초씩이다.
+    fn stroll(w: &World, i: usize, t: u32, stops: &[Vec3]) -> Input {
+        Bot::new(w, i, w.players[i].as_ref().unwrap()).walk(stops[(t as usize / 300).min(stops.len() - 1)])
+    }
+
+    /// 이정표까지 계단으로 걷는다. 문은 열지 않는다.
+    fn visit_camp(w: &World, i: usize, n: usize) -> Input {
+        Input { special: false, ..toward(w, i, w.level.floor.as_ref().unwrap().camps[n] - Vec3::Z) }
+    }
+
+    const fn route(name: &'static str, from: Vec3, play: fn(&World, usize, u32) -> Input, ticks: u32) -> Route {
+        Route { name, from, needs: &[], wand: None, lit: &[], play, ticks }
+    }
+
+    /// 한 사람이 안뜰의 동전 15개와 이정표 일곱을 모두 얻는다.
+    #[test]
+    fn one_player_unlocks_everything() {
+        const YARD: Vec3 = Vec3::new(47.3, 0.0, 2.0);
+        const DECK: Vec3 = Vec3::new(14.0, TOWER, -10.5);
+        const HALL: Vec3 = Vec3::new(76.0, THIRD, -17.5);
+        let routes = [
+            route("동쪽 탑", YARD, |w, i, _| visit_camp(w, i, 3), 60 * 40),
+            route("3층", YARD, |w, i, _| visit_camp(w, i, 4), 60 * 40),
+            route("심장 앞", YARD, |w, i, _| visit_camp(w, i, 5), 60 * 60),
+            route("굴뚝", YARD, |w, i, t| {
+                let (p, foot) = (w.players[i].as_ref().unwrap(), Vec3::new(13.0, 0.0, -6.5));
+                if p.pos.y > 9.4 { return stroll(w, i, t % 300, &[Vec3::new(if t / 120 % 2 == 0 { 19.0 } else { 16.4 }, 9.0, -6.5)]) }
+                if t < 420 { stroll(w, i, t, &[Vec3::new(13.0, 0.0, 3.6), foot]) } else { Bot::new(w, i, p).climb(-1.0) }
+            }, 60 * 22),
+            route("처마", YARD, |w, i, t| {
+                let p = w.players[i].as_ref().unwrap();
+                let stops = [Vec3::new(58.0, 0.0, 13.0), Vec3::new(88.0, 0.0, 13.0), Vec3::new(100.0, 0.0, 10.0), Vec3::new(100.0, 0.0, -5.0), Vec3::new(80.0, 0.0, -6.5)];
+                if t < 1500 { return stroll(w, i, t, &stops) }
+                let t = t - 1500;
+                Input { jump: t < 20 || t > 24 && p.vel.y > -1.0, ..stroll(w, i, 0, &[Vec3::new(if t < 20 { 80.0 } else { 85.0 }, 5.6, -6.5)]) }
+            }, 1500 + 200),
+            route("우물", YARD, |w, i, t| {
+                let stops = [Vec3::new(58.0, 0.0, 13.0), Vec3::new(88.0, 0.0, 13.0), Vec3::new(110.0, 0.0, 12.0), Vec3::new(110.0, 0.0, 6.0)];
+                if t < 1200 { stroll(w, i, t, &stops) } else { Input { jump: t % 40 < 20, ..stroll(w, i, t, &stops) } }
+            }, 1200 + 400),
+            Route { needs: &[Hook], ..route("시계탑의 발코니", DECK, |w, i, t| {
+                let p = w.players[i].as_ref().unwrap();
+                // 고리를 보고 선다.
+                if t < 120 { return stroll(w, i, 0, &[Vec3::new(if t < 80 { 18.4 } else { 17.0 }, TOWER, -10.5)]) }
+                let t = t - 120;
+                // 발코니의 턱에 걸리지 않게 다 오른 뒤에 들어선다.
+                let x = if p.pos.y < 26.3 { 9.5 } else if t < 170 { 5.0 } else { 1.8 };
+                let input = if p.hook.is_none() && t > 1 { stroll(w, i, 0, &[Vec3::new(x, 26.0, -12.5)]) } else { IDLE };
+                // 고리에 닿을 때 튀어 오르고, 다 오르면 놓았다가 한 번 더 뛴다.
+                let jump = if p.hook.is_some() { t % 4 < 2 } else if p.vel.y > 2.5 { p.held.jump } else { t > 1 && p.pos.y < 26.3 && p.ground.is_none() && !p.held.jump };
+                Input { special: t == 1, jump, ..input }
+            }, 360) },
+            Route { needs: &[Dash], ..route("수정 벽감", HALL, |w, i, t| {
+                let stops = [Vec3::new(46.0, THIRD, -17.0), Vec3::new(46.0, THIRD, -17.0), Vec3::new(45.2, THIRD, -22.0), Vec3::new(46.8, THIRD, -22.0)];
+                Input { dash: t == 610, ..stroll(w, i, t, &stops) }
+            }, 1200) },
+            Route { wand: Some(FLAME), ..route("쇠문", YARD, |w, i, t| {
+                let stops = [Vec3::new(58.0, 0.0, 13.0), Vec3::new(88.0, 0.0, 13.0), Vec3::new(98.0, 0.0, 10.0), Vec3::new(98.0, 0.0, -4.0), Vec3::new(98.0, 0.0, -5.0), Vec3::new(97.2, 0.0, -10.0), Vec3::new(98.8, 0.0, -10.0)];
+                Input { attack: t == 1440, ..stroll(w, i, t, &stops) }
+            }, 2100) },
+        ];
+        everything(Place::Hub, 0, &routes);
     }
 
     /// 시계탑의 고리로 발코니까지 간 뒤에 남은 동전.
