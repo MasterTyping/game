@@ -326,6 +326,25 @@ pub fn curtain_ice(out: &mut Vec<Instance>, world: &sim::World, room: usize) {
                 rig.out.last_mut().expect("방금 넣었다").form = LUCENT;
             }
         }
+        // 옆 폭이 깨져 드러난 마구리도 겹겹이 흘러내린 얼음이 감싼다.
+        for side in [-1.0f32, 1.0] {
+            let end = b.center + along * side * (wide + 0.1);
+            if world.level.blocks.iter().any(|o| o.look == sim::level::Look::Crystal && o.half.y > 0.0 && (o.rot.inverse() * (end - o.center)).abs().cmple(o.half).all()) {
+                continue;
+            }
+            let count = ((top - foot) / 0.9).ceil();
+            let turn = |seed: u32| Quat::from_rotation_y(f32::atan2(along.x * side, along.z * side) + (random(seed) - 0.5) * 0.5);
+            for k in 0..count as u32 {
+                let seed = k * 3 + (b.center.z + side * 50.0).abs() as u32;
+                let high = foot + (k as f32 + 0.6 + 0.4 * random(seed + 6)) / count * (top - foot);
+                let spot = b.center.with_y(high) + along * side * (wide - 0.40 + 0.30 * random(seed + 1));
+                // 모서리를 넘겨 감싸고, 위아래로 겹쳐 평평한 면이 비치지 않는다.
+                let size = Vec3::new(0.56 + 0.12 * random(seed + 3), 4.5 + 4.0 * random(seed + 2), 0.9);
+                rig.out.push(Instance { form: LUCENT, ..instance(IceCrest, spot, turn(seed + 5), size, hex(0xa8d4e4).extend(1.0), PLAIN) });
+            }
+            piece(&mut rig, Geode, b.center.with_y(foot) + along * side * (wide + 0.1), turn(2), Vec3::splat(1.0), hex(0x8fd0ee));
+            rig.out.last_mut().expect("방금 넣었다").form = LUCENT;
+        }
     }
 }
 

@@ -152,9 +152,9 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
             continue;
         }
         let mut rig = Rig::new(out, block.center.with_y(top.max(0.06)), Quat::from_rotation_y(n as f32 * 1.9));
-        // `PadLeaf`의 윗면은 0.35, 반지름은 1.2다. 딛는 원보다 조금 넓게 편다.
+        // `PadLeaf`의 윗면은 0.35, 반지름은 1.2다. 딛는 원보다 조금 넓게 편다. 잠긴 홀에 맞게 푸르고 어둡게 물들인다.
         let wide = PAD * 1.1 / 1.2;
-        rig.lucent(PadLeaf, Vec3::NEG_Y * 0.35, Quat::IDENTITY, Vec3::new(wide, 1.0, wide), if top < 0.0 { Vec3::new(0.95, 0.62, 0.42) } else { Vec3::splat(0.75 + 0.12 * (n % 2) as f32) });
+        rig.lucent(PadLeaf, Vec3::NEG_Y * 0.35, Quat::IDENTITY, Vec3::new(wide, 1.0, wide), if top < 0.0 { Vec3::new(0.95, 0.62, 0.42) } else { Vec3::new(0.16, 0.20, 0.36) * (1.0 + 0.2 * (n % 2) as f32) });
         if top > 0.0 {
             // 잎 둘레에 이는 잔물결. 솟은 물에서도 어디까지 딛을지 갈린다.
             fx::floor(rig.out, rig.at.with_y(water + 0.03), PAD * 3.2, (hex(0xa8d4da), 0.35), (3, 0.0));
