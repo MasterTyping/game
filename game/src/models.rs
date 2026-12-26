@@ -1088,22 +1088,27 @@ fn relic(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t: f3
     let fresh = if sign.hits > 0 { (1.0 - since / 24.0).max(0.0) } else { 0.0 };
     let turn = Quat::from_rotation_y(TAU * fresh.powi(2)) * Quat::from_rotation_y((-across.z).atan2(across.x));
     if !floor.signed {
-        fx::landing(out, at.with_y(sign.foot), at.y - sign.foot);
+        // 빛기둥은 등롱의 밑바닥에서 끝난다.
+        fx::landing(out, at.with_y(sign.foot), at.y - sign.foot - 0.7);
         // 매달려 있던 사슬이 끊긴 채 따라온다.
         devices::cord(out, CordChain, at + Vec3::Y * 1.6, at + Vec3::new((time * 5.0).sin() * 0.25, 3.0, 0.0), 1.4);
     }
     lucent(out, CageLamp, at, turn, Vec3::ONE);
     let hoard = hoard(sign.prize);
-    let (shape, color) = hoard[0];
+    // 별은 불빛과 색이 겹치지 않게 희게 빛내고, 앞을 가리는 빛을 줄인다.
+    let (shape, color, size, glow) = match hoard[0] {
+        (Star, _) => (Star, hex(0xfff0c0) * 1.8, 1.15, 0.2),
+        (shape, color) => (shape, color, 1.25, 0.55),
+    };
     let mut rig = Rig::new(out, at, turn);
-    rig.lucent(shape, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(1.25), color);
+    rig.lucent(shape, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(size), color);
     // 치면 둘레의 것이 모였다가 다음 상으로 퍼진다.
     let far = 1.55 - 0.8 * fresh;
     for (n, &(shape, color)) in hoard.iter().enumerate() {
         let round = Quat::from_rotation_z(n as f32 / hoard.len() as f32 * TAU);
         rig.lucent(shape, round * Vec3::X * far + Vec3::Y * 0.35, Quat::IDENTITY, Vec3::splat(0.62), color);
     }
-    fx::sprite(out, at, 3.4 + 2.0 * fresh, (color * hex(0xffc46b), 0.55 + 0.45 * fresh), (0, 0.0, 0.0));
+    fx::sprite(out, at, 3.4 + 2.0 * fresh, (color * hex(0xffc46b), glow + 0.45 * fresh), (0, 0.0, 0.0));
 }
 
 /// 안뜰에 놀러 온 친구들. 싸울 때보다 작게 그린다. 모리는 상점과 함께 그린다.

@@ -456,15 +456,24 @@ fn button(skill: Skill, i: usize, b: &Buttons) -> Option<&str> {
 
 /// 그림과 버튼을 글 없이 한 줄로 늘어놓는다. `at`은 위쪽 가운데다.
 fn glyphs(ui: &mut Ui, marks: &[Mark], keys: &[&str], at: Vec2, size: f32, shown: f32) {
-    let (side, gap) = (size * 1.7, size * 0.5);
-    let wide = marks.len() as f32 * (side + gap) + keys.iter().map(|key| ui.key_width(key, size) + gap).sum::<f32>() - gap;
+    let gap = size * 0.5;
+    // 얼굴은 받침까지 있어 더 크다.
+    let side = |mark: &Mark| size * if *mark == Mark::Beast { 2.5 } else { 1.7 };
+    let wide = marks.iter().map(|mark| side(mark) + gap).sum::<f32>() + keys.iter().map(|key| ui.key_width(key, size) + gap).sum::<f32>() - gap;
     let mut x = at.x - wide / 2.0;
     let tint = Vec4::ONE.with_w(shown);
     for mark in marks {
+        let side = side(mark);
         let corner = Vec2::new(x, at.y + (size * 1.2 - side) / 2.0);
         match mark {
             Mark::Sheet(icon) => ui.icon(*icon, corner, side, tint),
-            Mark::Beast => ui.picture(CAT, corner, Vec2::splat(side), side, tint),
+            Mark::Beast => {
+                // 검은 털이 어두운 바닥에 묻히지 않게 밝은 받침에 얼굴만 올린다.
+                ui.medal(corner + side / 2.0, side, size / 24.0, tint);
+                let (at, wide) = (corner + side * 0.13, Vec2::splat(side * 0.74));
+                ui.rect(at, wide, rgba(0xd8b27a, shown), side);
+                ui.crop(CAT, Vec4::new(0.09, 0.0, 0.88, 0.79), at, wide, side, tint);
+            }
             Mark::Lock => {
                 let part = |x: f32, y: f32| corner + Vec2::new(x, y) * side;
                 ui.panel(part(0.27, 0.05), Vec2::new(0.46, 0.7) * side, Vec4::ZERO, rgba(INK, shown), 0.17 * side, 0.23 * side);
@@ -483,20 +492,20 @@ fn glyphs(ui: &mut Ui, marks: &[Mark], keys: &[&str], at: Vec2, size: f32, shown
 /// 배운 능력은 둘이 함께 얻으므로, 구슬에서 멀리 있는 사람의 화면에도 띄운다.
 fn learned(ui: &mut Ui, world: &World, mine: &[usize], devices: [Option<Device>; 2], pad: &Binds, at: Vec2, size: Vec2, t: f32, k: f32) {
     let mut p = at + Vec2::new(size.x / 2.0, size.y * 0.3);
-    let lines = mine.len() as f32;
     for n in &world.notices {
         let Event::Learned(skill) = n.event else { continue };
         let part = ((world.tick - n.tick) as f32 + t) / n.event.ticks() as f32;
         let fade = (3.0 - part * 3.0).min(1.0);
-        let wide = Vec2::new((720.0 * k).min(size.x), (84.0 + 34.0 * lines) * k);
+        // 버튼이 없는 사람의 줄은 비워 두지 않는다.
+        let keys: Vec<_> = mine.iter().filter_map(|&i| Some((i, button(skill, i, &buttons(devices[i], pad))?.to_owned()))).collect();
+        let wide = Vec2::new((720.0 * k).min(size.x), (84.0 + 34.0 * keys.len() as f32) * k);
         ui.frame(Style::Band, p - Vec2::new(wide.x / 2.0, 18.0 * k), wide, k, Vec4::ONE.with_w(fade));
         gilded(ui, skill.name(), p, 34.0 * k, fade, Align::Center);
         p.y += 52.0 * k;
-        for &i in mine {
-            let b = buttons(devices[i], pad);
-            let Some(key) = button(skill, i, &b) else { continue };
+        for (i, key) in &keys {
+            let i = *i;
             let who = if mine.len() > 1 { ["1P", "2P"][i] } else { "" };
-            prompts(ui, &[("", who), (key, "")], p, 20.0 * k, wide.x, rgba(COLORS[i], fade), Align::Center);
+            prompts(ui, &[("", who), (key.as_str(), "")], p, 20.0 * k, wide.x, rgba(COLORS[i], fade), Align::Center);
             p.y += 34.0 * k;
         }
         p.y += 48.0 * k;
@@ -768,8 +777,12 @@ fn offer(ui: &mut Ui, world: &World, i: usize, device: Option<Device>, pad: &Bin
         if world.passable(door) {
             show(ui, &[Mark::Sheet(Icon::Door)], &[key]);
         } else {
-            let marks: Vec<Mark> = [Mark::Lock].into_iter().chain(door.skill.filter(|&s| !world.can(s)).and_then(need)).collect();
-            show(ui, &marks, &[]);
+            // 그림이 없는 능력은 그 능력을 쓰는 버튼으로 알린다.
+            let skill = door.skill.filter(|&s| !world.can(s));
+            let marks: Vec<Mark> = [Mark::Lock].into_iter().chain(skill.and_then(need)).collect();
+            let b = buttons(device, pad);
+            let hint = skill.filter(|_| marks.len() == 1).and_then(|s| button(s, i, &b));
+            show(ui, &marks, hint.as_slice());
         }
         return;
     }
@@ -843,12 +856,14 @@ fn within(ui: &Ui, text: &str, size: f32, wide: f32) -> f32 {
 /// 화면 아래에 뜨는 물건과 계약의 카드. `at`과 `size`는 그 사람의 화면이다. 버튼은 `good`일 때만 그린다.
 #[allow(clippy::too_many_arguments)]
 fn card(ui: &mut Ui, name: &str, about: &str, (key, call): (&str, &str), good: bool, at: Vec2, size: Vec2, k: f32) {
-    let wide = Vec2::new(480.0, 102.0) * k;
+    // 긴 글은 줄이지 않고 두 줄로 쓴다.
+    let long = ui.width(about, 18.0) > 424.0;
+    let wide = Vec2::new(480.0, if long { 124.0 } else { 102.0 }) * k;
     let at = at + Vec2::new((size.x - wide.x) / 2.0, size.y - wide.y - 20.0 * k);
     ui.frame(Style::Slab, at, wide, k, Vec4::ONE);
     let used = gilded(ui, name, at + Vec2::new(28.0, 18.0) * k, 24.0 * k, 1.0, Align::Left);
     ui.frame(Style::Rule, at + Vec2::new(20.0, 48.0) * k, Vec2::new(440.0, 10.0) * k, k, Vec4::ONE.with_w(0.7));
-    ui.text(about, at + Vec2::new(28.0, 63.0) * k, within(ui, about, 18.0 * k, 424.0 * k), rgba(CREAM, 0.92), Align::Left);
+    ui.wrapped(about, at + Vec2::new(28.0, 63.0) * k, 424.0 * k, 18.0 * k, rgba(CREAM, 0.92), usize::MAX);
     let call = (if good { key } else { "" }, call);
     prompts(ui, &[call], at + Vec2::new(452.0, 22.0) * k, 18.0 * k, 404.0 * k - used, rgba(if good { CREAM } else { RED }, 1.0), Align::Right);
 }
