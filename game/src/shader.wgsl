@@ -1688,7 +1688,14 @@ fn slash(in: Varying, element: u32, part: f32, strength: f32) -> vec4f {
         return vec4f(0.0);
     }
     let v = in.local.y + 0.5;
-    let age = clamp(part - (in.local.x - 0.5) * f32(in.form >> 8u & 255u) / 255.0, 0.0, 1.0);
+    // 색의 x는 손 쪽이 좁은 정도이고 y는 상자를 넓힌 배수다. 이웃한 토막과 만나는 선에서 자른다.
+    let x = in.local.x * in.color.y / max(1.0 - (1.0 - v) * in.color.x, 0.001);
+    if (abs(x) > 0.5) {
+        return vec4f(0.0);
+    }
+    // 원소가 없으면 흐린 쇳빛이다.
+    tint = srgb(185.0, 198.0, 214.0);
+    let age = clamp(part - (x - 0.5) / f32(in.form >> 8u & 255u), 0.0, 1.0);
     // 결은 휘두른 쪽으로 길게 누워 있다.
     let grain = noise(vec3f(v * 9.0, age * 3.5, 3.0)) * 0.6 + noise(vec3f(v * 26.0, age * 8.0, 9.0)) * 0.4;
     // 뒤로 갈수록 손 쪽부터 걷혀, 끝은 가는 한 줄만 남는다.
@@ -1703,7 +1710,7 @@ fn slash(in: Varying, element: u32, part: f32, strength: f32) -> vec4f {
         case FIRE: { let lick = noise(vec3f(v * 7.0, age * 9.0 - scene.eye.w * 6.0, 1.0)); shown = body * smoothstep(0.30 + age * 0.3, 0.62, lick * 0.6 + grain * 0.4) * 1.1 + lip * 0.35; heat += 0.12 + (lick - 0.5) * 0.7; cover = 0.55; }
         case WATER: { let fold = 0.5 + 0.5 * sin(v * 22.0 + grain * 7.0 + age * 5.0); shown = body * (0.35 + 0.45 * fold) + lip * 0.6; heat = 0.34 + 0.30 * fold * fold + lip * 0.35 - age * 0.2; cover = 0.6; }
         case WIND: { let strand = abs(fract(v * 4.0 + (grain - 0.5) * 0.8) - 0.5); shown = body * smoothstep(0.34, 0.12, strand) * 0.75 + lip * 0.35; cover = 0.25; }
-        case EARTH: { let grit = noise(vec3f(v * 34.0, age * 30.0, 5.0)); shown = body * smoothstep(0.42, 0.66, grit * 0.6 + grain * 0.4) * 1.1 + lip * 0.3; heat = 0.10 + lip * 0.12 + smoothstep(0.80, 0.92, grit) * 0.35; cover = 0.85; }
+        case EARTH: { let grit = noise(vec3f(v * 34.0, age * 30.0, 5.0)); shown = body * smoothstep(0.30, 0.56, grit * 0.6 + grain * 0.4) * 1.3 + lip * 0.5; heat = 0.34 + lip * 0.22 + smoothstep(0.62, 0.85, grit) * 0.35 - age * 0.15; cover = 0.9; }
         default: {}
     }
     return beam(dire(element, heat), shown * fade * strength, cover);

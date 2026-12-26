@@ -728,17 +728,17 @@ impl App {
         let glad = self.world.cheering();
         for (i, animator) in self.animators.iter_mut().enumerate() {
             if let Some(p) = &self.world.players[i] {
+                if self.world.paused() {
+                    // 멈추는 동안 막아 둔 쿨타임을 휘두른 것으로 세지 않는다. 문을 지나 걷는 동안에도 막혀 있다.
+                    animator.cooldown = p.cooldown;
+                }
                 if paused && (talk || glad) && self.world.menu.is_none() && p.active() && p.ground.is_some() && p.ride.is_none() {
                     let mut still = p.clone();
                     still.vel = Vec3::ZERO;
-                    // 말하는 동안 막아 둔 쿨타임을 휘두른 것으로 세지 않는다.
-                    animator.cooldown = p.cooldown;
                     animator.tick(&self.casts[i], &still, false, glad);
                     continue;
                 }
                 if paused {
-                    // 멈추는 동안 바뀐 값을 공격으로 잘못 보지 않게 한다.
-                    animator.cooldown = p.cooldown;
                     continue;
                 }
                 // 상자는 1P만 든다.

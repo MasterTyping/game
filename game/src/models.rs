@@ -1854,8 +1854,8 @@ fn player(
         wand(out, Vec3::ZERO, Quat::IDENTITY, world.heroes[i].weapon);
         out[first..].iter_mut().for_each(|part| part.model = held * part.model);
     }
-    let (path, slam) = animator.marks();
-    fx::slash(out, path, (1.0 - t) * anim::PATH as f32, sim::rpg::WEAPONS[world.heroes[i].weapon].bubble.element);
+    let (path, life, slam) = animator.marks();
+    fx::slash(out, path, ((1.0 - t) * anim::PATH as f32, life), forms::worn(world, i));
     if let Some((at, size, age)) = slam {
         fx::slam(out, at, size, age + t);
     }
