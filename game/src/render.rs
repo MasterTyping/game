@@ -306,7 +306,9 @@ impl Renderer {
         }))
         .expect("사용할 수 있는 GPU가 없습니다");
         println!("GPU: {}", adapter.get_info().name);
-        let (device, queue) = pollster::block_on(adapter.request_device(&DeviceDescriptor::default()))
+        // shortcut: 모든 층의 모형을 한 버퍼에 담아 기본 한도(256MB)를 넘는다, 그래픽 메모리가 모자라면 층마다 나눠 올린다
+        let required_limits = Limits { max_buffer_size: adapter.limits().max_buffer_size, ..Limits::default() };
+        let (device, queue) = pollster::block_on(adapter.request_device(&DeviceDescriptor { required_limits, ..Default::default() }))
             .expect("GPU 장치를 열 수 없습니다");
         let (width, height) = (width.max(1), height.max(1));
         let config = match &surface {
