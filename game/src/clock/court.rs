@@ -2,11 +2,12 @@
 
 use glam::{Quat, Vec3};
 use sim::World;
-use sim::clock::arbor::{Arbor, COCKED};
+use sim::clock::arbor::COCKED;
 use sim::clock::court::{BELL, LANDING, LANE, TERRACE, TREAD, TREADS, tread};
 use sim::clock::{FRONT, SPANS, YARD, bays};
 use std::f32::consts::{FRAC_PI_4, PI};
 
+use super::wind::{GOLD, flow, key, lamp, laid, strip};
 use super::{THEME, at, gear};
 use crate::fx;
 use crate::hud::COLORS;
@@ -36,25 +37,6 @@ pub fn decor(out: &mut Vec<Instance>) {
     }
 }
 
-/// 태엽 하나의 열쇠. 쥐고 있거나 지금 조일 차례면 환하다. `calls`는 다음에 조일 태엽이다.
-pub fn key(out: &mut Vec<Instance>, (spot, face, size): (Vec3, Quat, f32), i: usize, arbor: &Arbor, calls: bool, (turn, time): (f32, f32)) {
-    let own = hex(COLORS[i]);
-    let lit = if arbor.keys[i] { 1.0 } else if calls { 0.65 + 0.3 * (time * 7.0).sin() } else { 0.22 };
-    let mut rig = Rig::new(out, spot, face);
-    rig.turned(KeySeat, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(0.6 * size), Vec3::ONE);
-    rig.turned(ArborKey, Vec3::Z * 0.75 * size, Quat::from_rotation_z(-turn), Vec3::splat(0.86 * size), own * 1.5);
-    fx::sprite(rig.out, spot + face * Vec3::Z * 0.5 * size, 4.0 * size, (own, 0.6 * lit), (0, 0.0, 0.0));
-}
-
-/// `from`에서 `to`로 흐르는 빛. 태엽이 무엇을 움직이는지 잇는다.
-pub fn flow(out: &mut Vec<Instance>, from: Vec3, to: Vec3, i: usize, time: f32) {
-    let count = ((from.distance(to) / 1.6) as u32).clamp(4, 12);
-    for k in 0..count {
-        let part = (k as f32 / count as f32 + time * 0.8).fract();
-        fx::sprite(out, from.lerp(to, part) + Vec3::Y * (part * PI).sin(), 0.8, (hex(COLORS[i]), 0.95), (0, 0.0, 0.0));
-    }
-}
-
 pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     let Some(floor) = &world.level.floor else { return };
     let court = &floor.clock.court;
@@ -80,12 +62,18 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         for n in 0..TREADS {
             let top = tread(flight, n, up);
             rig.turned(FoldTread, top - Vec3::X * west + Vec3::Y * 0.02, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
-            // 접혀 있어도 바닥의 빛 줄이 어디에 누구의 계단이 솟을지 알린다. 솟는 동안에는 밑에서 위로 빛이 달린다.
+            // 접혀 있어도 바닥의 색유리가 어디에 누구의 계단이 솟을지 알린다. 솟는 동안에는 밑에서 위로 빛이 달린다.
             let run = if moves { (1.0 - (time * 2.2 - n as f32 * 0.12).rem_euclid(1.0)) * 1.3 } else { 0.0 };
-            let glow = own * (0.42 + 0.5 * up + run);
-            fx::light(rig.out, Box, top + Vec3::new(-TREAD / 2.0 + 0.10, 0.04, 0.0), Quat::IDENTITY, Vec3::new(0.12, 0.05, LANE.1 * 2.0 - 0.5), (glow, 1.0), (GLOW, 0));
-            for z in [-LANE.1 - 0.02, LANE.1 + 0.02] {
-                fx::light(rig.out, Box, top + Vec3::new(0.0, -0.16, z), Quat::IDENTITY, Vec3::new(0.9, 0.10, 0.05), (glow * 0.8, 1.0), (GLOW, 0));
+            let heat = (0.42 + 0.4 * up + run * 0.7).min(1.0);
+            strip(rig.out, top + Vec3::new(-TREAD / 2.0 + 0.13, 0.0, 0.0), laid(true), [LANE.1 * 2.0 - 0.5, 0.18], own, heat);
+            for (z, turn) in [(-LANE.1, PI), (LANE.1, 0.0)] {
+                strip(rig.out, top + Vec3::new(0.0, -0.16, z), Quat::from_rotation_y(turn), [0.9, 0.14], own, heat * 0.8);
+            }
+            if moves && run > 1.0 {
+                // 솟거나 꺼지는 돌의 틈에서 가루가 인다.
+                for side in [-1.0, 1.0] {
+                    fx::puff(rig.out, top + Vec3::new(0.0, -0.3, side * LANE.1), 0.9, hex(0x6e685f), (n as u32, (1.3 - run) * 2.0));
+                }
             }
         }
     }
@@ -99,7 +87,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     let face = Quat::from_rotation_y(-FRAC_PI_4);
     let spots = [v(18.4, 3.6, -6.6), v(33.6, LANDING + 3.6, -6.6)];
     for i in 0..2 {
-        key(rig.out, (spots[i], face, 1.0), i, &court.arbor, calls[i], (fold * 9.0, time));
+        key(rig.out, (spots[i], face, 1.0), i, [court.arbor.keys[i], calls[i]], (fold * 9.0, time));
         if court.by != 0.0 && (court.by > 0.0) == (i == 0) {
             flow(rig.out, spots[i], tread(i, TREADS / 2, part(i)), i, time);
         }
@@ -115,11 +103,13 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     let back = if drawn > 0.0 { drawn * 1.2 } else if court.struck > 0 && since < 30.0 { 1.2 * (1.0 - since / 5.0).max(0.0) } else { 0.0 };
     rig.turned(WellHammer, bell + Vec3::new(-3.2, 2.2, 0.0), Quat::from_rotation_z(-back), Vec3::splat(0.62), Vec3::ONE);
     for i in 0..2 {
-        let lamp = bell + Vec3::new(if i == 0 { -1.1 } else { 1.1 }, -2.6, 0.8);
+        let spot = bell + Vec3::new(if i == 0 { -1.1 } else { 1.1 }, -2.6, 0.8);
         let own = hex(COLORS[i]);
         let lit = court.arbor.keys[i] && up;
-        rig.turned(KeySeat, lamp - Vec3::Z * 0.25, Quat::IDENTITY, Vec3::splat(0.32), Vec3::ONE);
-        fx::light(rig.out, Ball, lamp, Quat::IDENTITY, Vec3::splat(0.75), (own * if lit { 1.8 } else if up && !done { 0.6 + 0.3 * (time * 6.0).sin() } else { 0.3 }, 1.0), (GLOW, 0));
-        fx::sprite(rig.out, lamp + Vec3::Z * 0.3, 3.0, (own, if lit { 0.9 } else { 0.0 }), (0, 0.0, 0.0));
+        lamp(rig.out, spot, 0.95, own, if lit { 1.0 } else if up && !done { 0.65 + 0.3 * (time * 6.0).sin() } else { 0.4 }, time);
+    }
+    if done && court.struck > 0 && since < 40.0 {
+        fx::sparks(rig.out, bell, since, (20, 7.0), court.struck);
+        fx::sprite(rig.out, bell, 7.0, (hex(GOLD), 1.0 - since / 40.0), (0, 0.0, 0.0));
     }
 }

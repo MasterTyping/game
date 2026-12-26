@@ -770,7 +770,7 @@ pub fn draw(s: &mut Stage, b: &Boss, look: &Look, time: f32) {
             }
         });
     }
-    clock::chain(s.out, b, look.model.w_axis.truncate());
+    clock::chain(s.out, b, look.model.w_axis.truncate(), time);
 }
 
 /// 태엽 갑옷. 시계를 두른 톱니 테, 가슴받이, 어깨와 손목이 저마다의 뼈를 따른다. 입는 동안에는 사방에서 날아와 붙는다.

@@ -1,11 +1,11 @@
-"""태엽 탑의 저울 우물. 반으로 가른 모래시계의 돌테와 유리와 살, 저울 접시와 사슬, 태엽 열쇠, 망치, 모래 언덕을 만든다.
+"""태엽 탑의 저울 우물. 반으로 가른 모래시계의 돌테와 유리와 살, 저울 접시와 사슬, 열쇠판, 망치, 모래 언덕을 만든다.
 
 blender -t 4 --background --factory-startup --python-exit-code 1 --python game/assets/dressing/well.py -- \\
     game/assets/dressing/well.glb [미리보기.png] [만들 모형 이름 ...]
 
 도구와 빛깔은 gothic.py의 것이라 텍스처가 없다. 좌표도 같다: y가 위다.
 - 모래시계의 원점은 방의 한가운데(x 30)의 바닥이다. 서쪽 반만 만들고 게임이 돌려 동쪽에도 쓰므로 앞뒤가 같다. 꺾이는 자리는 sim/src/clock/well.rs의 GLASS와 같아야 한다.
-- 접시와 단의 원점은 윗면의 가운데, 열쇠와 망치의 원점은 도는 축이다.
+- 접시와 단의 원점은 윗면의 가운데, 망치의 원점은 도는 축이다.
 """
 
 import sys
@@ -212,15 +212,6 @@ def rail(m):
     m.add(cube(1.5, 0.3, 0.16, 0.03), BRASS, (0, 1.85, 0.08))
 
 
-def key(m):
-    """나비 모양의 태엽 열쇠. 축이 +z이고 폭이 3이다. 게임이 돌리고 주인의 빛깔을 곱한다."""
-    for s in (-1, 1):
-        m.add(tube([(s * 0.22, 0.16, 0), (s * 0.70, 0.62, 0), (s * 1.30, 0.66, 0), (s * 1.52, 0.0, 0), (s * 1.30, -0.66, 0), (s * 0.70, -0.62, 0), (s * 0.22, -0.16, 0)], [0.12, 0.17, 0.19, 0.17, 0.19, 0.17, 0.12], 8, 5), PALE)
-        m.add(tube([(s * 0.3, 0, 0), (s * 1.45, 0, 0)], [0.13, 0.07], 6, 1), IRON)
-        m.add(lathe([(0, -0.18), (0.17, -0.10), (0.20, 0), (0.17, 0.10), (0, 0.18)], 8, wear=0), PALE, (s * 0.92, 0, 0))
-    m.add(lathe([(0.26, -0.9), (0.26, -0.7), (0.20, -0.62), (0.20, -0.3), (0.40, -0.22), (0.42, 0.16), (0.30, 0.24), (0, 0.26)], 14, wear=0), PALE, tilt=(90, 0, 0))
-
-
 def seat(m):
     """열쇠가 꽂히는 판. 뒤가 z=0이고 지름이 4.2다."""
     m.add(lathe([(2.1, 0), (2.1, 0.14), (1.96, 0.24), (1.80, 0.20), (1.74, 0.12), (0, 0.12)], 36, wear=0), BRONZE, tilt=(90, 0, 0))
@@ -311,7 +302,7 @@ BUILD = [
     ("WellSide", raised(side), OPEN), ("WellFoot", foot, OPEN), ("WellPorch", porch, OPEN),
     ("WellBack", raised(back), {"wall": True, "deep": 0.6}), ("GlassBowl", raised(glass, 0, 21), {"glow": True}), ("GlassNeck", raised(glass, 21, 34), {"glow": True}), ("GlassCrown", raised(glass, 34, 60), {"glow": True}),
     ("WellShelf", shelf, OPEN),
-    ("ScalePan", pan, OPEN), ("ScaleChain", links, {"wall": False, "deep": 0.2}), ("ScaleRail", rail, {"wall": True, "deep": 0.3}), ("ArborKey", key, {"wall": False, "deep": 0.3}), ("KeySeat", seat, {"wall": True, "deep": 0.3}),
+    ("ScalePan", pan, OPEN), ("ScaleChain", links, {"wall": False, "deep": 0.2}), ("ScaleRail", rail, {"wall": True, "deep": 0.3}), ("KeySeat", seat, {"wall": True, "deep": 0.3}),
     ("WellHammer", hammer, OPEN), ("SandPlug", leaf_, OPEN), ("SandHeap", heap(16, 1.0, 1.0, 1.0, 5), {"wall": False, "deep": 0.3, "smooth": 180}), ("SandDune", dune, {"wall": False, "deep": 0.9, "smooth": 60}),
 ]
 

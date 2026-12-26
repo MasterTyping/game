@@ -4,35 +4,27 @@ use glam::{Quat, Vec3};
 use sim::World;
 use sim::arena::Piece;
 use sim::castle::Place;
-use sim::clock::face::{BRIDGE, GROOVE, HUB, INNER, LAP, PILLAR, PORCH, RIM};
+use sim::clock::face::{GROOVE, HUB, INNER, LAP, PILLAR, PORCH, RIM};
 use sim::garden::hill::spot;
 use sim::level::Level;
-use std::f32::consts::{FRAC_PI_2, PI, TAU};
+use std::f32::consts::{FRAC_PI_2, TAU};
 
 use super::IRON;
 use crate::fx;
 use crate::dressing::gothic;
-use crate::models::{Rig, hex, random};
-use crate::render::{BRICK, Instance, PLAIN, STONE};
+use crate::models::{Rig, hex};
+use crate::render::{Instance, PLAIN, STONE};
 use crate::shapes::Shape::*;
 
-/// 달빛이 센 무대에서 테가 예고보다 눈에 띄지 않게 묵은 놋쇠와 구리로 둔다.
+/// 달빛이 센 무대에서 테가 예고보다 눈에 띄지 않게 묵은 놋쇠로 둔다.
 const BRASS: u32 = 0x8a6c34;
-const COPPER: u32 = 0x5e5450;
-/// 푸른 달빛 아래에서 잿빛으로 보이도록 따뜻한 쪽으로 기울인 판석의 빛.
-const FACE: u32 = 0x736c62;
 
 /// 물결이 나올 쪽을 알리는 테의 반지름.
 pub const EDGE: f32 = RIM - 0.6;
 const WALL: u32 = 0x82868c;
 const TRIM: u32 = 0xaeb0b4;
-/// 가운데 판의 푸른 칠과 별.
-const ENAMEL: u32 = 0x2b343a;
-const STAR: u32 = 0xb89a5c;
 /// 안쪽 고리의 두 돌빛.
 const INLAY: [u32; 2] = [0x665f56, 0x5b554d];
-/// 판석 사이의 줄눈.
-const JOINT: u32 = 0x24221f;
 
 const WALL_DIAL: f32 = 19.0;
 
@@ -46,20 +38,10 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     let Some(center) = level.floor.as_ref().and_then(|f| f.stage.center) else { return };
     let mut rig = Rig::new(out, center, Quat::IDENTITY);
     let wide = HUB * 2.02;
-    rig.part(Cylinder, [0.0, -0.3, 0.0], [wide, 0.6, wide], ENAMEL);
-    // 겹친 원판으로 띠를 만든다. 둥근 고리는 판과 같은 높이에서 얼룩진다. 멀리서도 겹치지 않게 4 cm씩 띄운다.
-    rig.part(Cylinder, [0.0, -0.06, 0.0], [wide * 0.9, 0.2, wide * 0.9], BRASS);
-    rig.part(Cylinder, [0.0, -0.02, 0.0], [wide * 0.76, 0.2, wide * 0.76], ENAMEL);
-    rig.part(Cylinder, [0.0, 0.1, 0.0], [3.4, 0.1, 3.4], BRASS);
-    for n in 0..12 {
-        let turn = Quat::from_rotation_y(n as f32 * TAU / 12.0);
-        let long = if n % 3 == 0 { 3.6 } else { 2.0 };
-        rig.turned(Box, turn * Vec3::X * (2.0 + long / 2.0) + Vec3::Y * 0.1, turn, Vec3::new(long, 0.05, if n % 3 == 0 { 0.5 } else { 0.22 }), hex(STAR));
-    }
+    rig.part(FaceHub, [0.0; 3], [1.0; 3], 0xffffff);
     // 판을 받친 탑. 홈과 떨어진 자리로 내려다보인다.
     rig.material = STONE;
     rig.part(Cylinder, [0.0, -24.6, 0.0], [wide * 0.8, 45.0, wide * 0.8], WALL);
-    rig.material = STONE;
     for y in [-2.2, -9.0, -18.0] {
         rig.part(Cylinder, [0.0, y, 0.0], [wide * 0.9, 1.0, wide * 0.9], TRIM);
     }
@@ -145,7 +127,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
     }
     let shake = |p: &Piece, n: usize| if p.shakes() { Vec3::new((time * 71.0 + n as f32).sin(), (time * 93.0).sin(), (time * 83.0).cos()) * 0.07 } else { Vec3::ZERO };
     for (n, piece) in floor.stage.pieces.iter().enumerate().filter(|(_, p)| p.part < 1.0) {
-        for (k, mut b) in piece.boxes(&world.level).enumerate() {
+        for mut b in piece.boxes(&world.level) {
             if piece.post.is_none() && piece.phases.start == 0 {
                 // 안으로 뻗어 둔 몫은 밟히기만 하고, 보이기로는 홈을 남긴다.
                 let cut = (if n == 0 { HUB } else { INNER }) * (1.0 - LAP) + GROOVE;
@@ -153,13 +135,18 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
                 b.center += b.rot * Vec3::X * cut / 2.0;
             }
             let mut rig = Rig::new(out, b.center + Vec3::Y * b.half.y + shake(piece, n), b.rot * Quat::from_rotation_z(piece.part * 0.4));
-            // 이웃한 상자의 윗면이 겹쳐도 번쩍이지 않게 조금 엇갈린다.
-            let lift = (k % 2) as f32 * 0.012;
             match () {
-                _ if piece.post.is_some() => pillar(&mut rig, time),
-                _ if n == 0 => inner(&mut rig, b.half, k, lift),
-                _ if piece.phases.start > 0 => hand(&mut rig, b.half),
-                _ => outer(&mut rig, b.half, k, lift),
+                _ if piece.post.is_some() => {
+                    rig.lucent(FacePost, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
+                    // 박힌 기둥의 윗면은 바닥이 되므로 지붕은 내려가는 만큼 접힌다.
+                    let stands = ((rig.at.y - center.y) / PILLAR[2]).clamp(0.0, 1.0);
+                    if stands > 0.1 {
+                        rig.lucent(FaceCrown, Vec3::ZERO, Quat::IDENTITY, Vec3::new(1.0, stands, 1.0), Vec3::ONE);
+                    }
+                }
+                _ if n == 0 => rig.lucent(FaceInner, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::ONE),
+                _ if piece.phases.start > 0 => rig.lucent(FaceHand, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::ONE),
+                _ => rig.lucent(FaceOuter, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::ONE),
             }
             if piece.shakes() {
                 // 떨어질 시각은 붉은 금으로 미리 알린다.
@@ -169,86 +156,29 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
     }
 }
 
-/// 고리의 한 칸에 까는 부채꼴 줄의 판석. 긴 널로 보이지 않게 한 장씩 놓는다. `middle`은 칸의 가운데의 반지름이다.
-fn flags(rig: &mut Rig, middle: f32, half: f32, [rows, columns]: [u32; 2], color: u32, lift: f32) {
-    let (long, slope) = (half * 2.0 / rows as f32, (PI / 16.0).tan());
-    rig.material = BRICK;
-    for n in 0..rows * columns {
-        let x = (n / columns) as f32 * long - half + long / 2.0;
-        // 줄의 바깥 끝까지 채우고, 이웃한 칸과 겹치는 몫은 높이를 엇갈려 가린다.
-        let wide = (middle + x + long / 2.0) * slope * 2.0 / columns as f32;
-        let z = ((n % columns) as f32 + 0.5 - columns as f32 / 2.0) * wide;
-        rig.turned(Box, Vec3::new(x, lift - 0.14, z), Quat::IDENTITY, Vec3::new(long - 0.08, 0.3, wide - 0.08), hex(color) * (0.86 + random(n * 7 + color % 97) * 0.28));
-    }
-    rig.material = STONE;
-    // 이웃한 칸과 만나는 줄눈
-    let turn = Quat::from_rotation_y(PI / 16.0);
-    rig.turned(Box, Vec3::NEG_X * middle + turn * Vec3::X * middle / (PI / 16.0).cos() + Vec3::Y * 0.02, turn, Vec3::new(half * 2.0, 0.03, 0.09), hex(JOINT));
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sim::clock::face::BRIDGE;
+    use std::f32::consts::PI;
 
-/// 안쪽 고리의 한 칸. 솟으면 놋쇠 이를 두른 옆면이 드러난다.
-fn inner(rig: &mut Rig, half: Vec3, k: usize, lift: f32) {
-    rig.material = STONE;
-    rig.part(Box, [0.0, lift - 0.21, 0.0], [half.x * 2.0, 0.3, half.z * 2.0], JOINT);
-    flags(rig, (INNER + HUB) / 2.0, half.x, [3, 2], INLAY[k % 2], lift);
-    rig.material = PLAIN;
-    for side in [-1.0, 1.0] {
-        // 안쪽 모서리는 이웃과 겹치므로 제 폭만큼만 두른다.
-        let wide = (INNER + HUB) / 2.0 + side * half.x;
-        let wide = wide * (PI / 16.0).tan() * 2.0;
-        rig.part(Box, [side * (half.x - 0.2), lift + 0.02, 0.0], [0.4, 0.08, wide], BRASS);
-        rig.part(Box, [side * (half.x - 0.12), -1.0, 0.0], [0.2, 1.7, wide], COPPER);
-        for i in 0..3 {
-            rig.part(Box, [side * half.x, -1.1, (i as f32 - 1.0) * wide / 3.0], [0.24, 1.1, wide / 7.0], IRON);
+    /// 구운 칸의 치수가 밟는 치수와 같고, 윗면 위로 3cm를 넘는 것은 기둥뿐이다.
+    #[test]
+    fn the_baked_dial_is_the_one_you_walk_on() {
+        let meshes = crate::shapes::build();
+        let bounds = |shape: crate::shapes::Shape| {
+            let points = meshes.ranges[shape as usize].clone().map(|v| meshes.vertices[v as usize].position);
+            points.fold((Vec3::MAX, Vec3::MIN), |(low, high), p| (low.min(p), high.max(p)))
+        };
+        let slope = (PI / 16.0).tan();
+        for (shape, half) in [(FaceInner, Vec3::new((INNER - HUB - GROOVE) / 2.0, 0.0, INNER * slope)), (FaceOuter, Vec3::new((RIM - INNER - GROOVE) / 2.0, 0.0, RIM * slope))] {
+            let (low, high) = bounds(shape);
+            assert!((high.x - half.x).abs() < 0.05 && (low.x + half.x).abs() < 0.05 && (high.z - half.z).abs() < 0.05, "{low} {high}");
         }
+        let (_, hand) = bounds(FaceHand);
+        assert!((hand.x - (BRIDGE[1] - BRIDGE[0]) / 2.0).abs() < 0.05 && (hand.z - BRIDGE[2]).abs() < 0.05);
+        let (post, _) = bounds(FacePost);
+        assert!((post.y + PILLAR[2]).abs() < 0.05 && post.x > -PILLAR[1] * 1.2);
+        assert!([FaceHub, FaceInner, FaceOuter, FaceHand].into_iter().all(|s| bounds(s).1.y <= 0.035));
     }
-    rig.part(Box, [0.6, lift + 0.02, 0.0], [half.x * 0.9, 0.05, 0.16], BRASS);
-}
-
-/// 바깥 고리의 한 칸. 잿빛 돌판에 시각의 막대와 분의 눈금이 있다.
-fn outer(rig: &mut Rig, half: Vec3, k: usize, lift: f32) {
-    rig.material = STONE;
-    rig.part(Box, [0.0, lift - 0.31, 0.0], [half.x * 2.0, 0.5, half.z * 2.0], JOINT);
-    flags(rig, RIM - half.x, half.x, [4, 3], FACE, lift);
-    rig.part(Box, [0.0, -1.0, 0.0], [half.x * 1.94, 1.1, half.z * 1.7], INLAY[1]);
-    rig.material = PLAIN;
-    let near = (INNER + GROOVE) * (PI / 16.0).tan() * 2.0;
-    rig.part(Box, [half.x - 0.35, lift + 0.02, 0.0], [0.7, 0.08, half.z * 2.0], BRASS);
-    rig.part(Box, [0.2 - half.x, lift + 0.02, 0.0], [0.4, 0.08, near], BRASS);
-    for i in 0..4 {
-        let z = (i as f32 - 1.5) * half.z / 2.0;
-        rig.part(Box, [half.x - 1.3, lift + 0.02, z], [1.0, 0.05, 0.14], INLAY[1]);
-    }
-    rig.part(Box, [0.4, lift + 0.02, 0.0], [half.x * 0.9, 0.06, if k == 0 { 0.8 } else { 0.35 }], TRIM);
-}
-
-/// 들이받으면 울리며 박히는 종 기둥. 원점은 윗면이다.
-fn pillar(rig: &mut Rig, time: f32) {
-    let [_, wide, high] = PILLAR;
-    let wide = wide * 2.0;
-    rig.part(Cylinder, [0.0, 0.3 - high, 0.0], [wide * 1.35, 0.6, wide * 1.35], IRON);
-    rig.material = STONE;
-    rig.part(Cylinder, [0.0, -high / 2.0, 0.0], [wide * 0.8, high, wide * 0.8], TRIM);
-    rig.material = PLAIN;
-    for (y, grow) in [(1.3, 1.02), (2.5, 0.95), (3.7, 1.02)] {
-        rig.part(Cylinder, [0.0, y - high, 0.0], [wide * grow, 0.34, wide * grow], BRASS);
-    }
-    // 머리의 종. 밑이 벌어지고 추가 흔들린다.
-    rig.part(Cylinder, [0.0, 0.15, 0.0], [wide * 1.3, 0.4, wide * 1.3], BRASS);
-    rig.part(Cylinder, [0.0, 0.75, 0.0], [wide * 0.95, 1.0, wide * 0.95], 0xc89a44);
-    rig.part(Ball, [0.0, 1.25, 0.0], [wide * 0.95, 1.0, wide * 0.95], 0xc89a44);
-    rig.turned(Gear, Vec3::Y * 1.95, Quat::from_rotation_y(time) * Quat::from_rotation_x(FRAC_PI_2), Vec3::new(0.7, 0.7, 0.5), hex(COPPER));
-}
-
-/// 다리가 되는 시곗바늘. 가운데의 축부터 끝까지 이어 보인다.
-fn hand(rig: &mut Rig, half: Vec3) {
-    let [from, to, wide, _] = BRIDGE;
-    let middle = (from + to) / 2.0;
-    rig.part(Box, [0.0, -0.2, 0.0], [half.x * 2.0, 0.4, wide * 2.0], 0x2c3f63);
-    for side in [-1.0, 1.0] {
-        rig.part(Box, [0.0, -0.1, side * (wide - 0.12)], [half.x * 2.0, 0.26, 0.24], BRASS);
-    }
-    // 판 위에서는 바닥에 붙은 얇은 살이다.
-    rig.part(Box, [-middle + from / 2.0, -0.09, 0.0], [from, 0.06, 0.7], 0x2c3f63);
-    rig.turned(Cylinder, Vec3::new(half.x - 2.2, 0.02, 0.0), Quat::IDENTITY, Vec3::new(2.4, 0.05, 2.4), hex(BRASS));
 }

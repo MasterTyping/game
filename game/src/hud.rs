@@ -339,7 +339,7 @@ fn partner(ui: &mut Ui, i: usize, worn: Option<Element>, (at, far): (Vec3, f32),
     outlined(ui, &format!("{far:.0}m"), label, 18.0 * k, rgba(CREAM, 1.0), Align::Center);
 }
 
-/// 뒤쫓는 큰 종이 화면 밖이면 가장자리에서 그쪽과 남은 거리를 알린다. `who`가 없으면 가장 뒤처진 사람에게서 잰다.
+/// 뒤쫓는 큰 종이 화면 밖이면 가장자리에서 그쪽을 가리키고, 가까울수록 커진다. `who`가 없으면 가장 뒤처진 사람에게서 잰다.
 fn chaser(ui: &mut Ui, world: &World, pose: Pose, rect: Rect, who: Option<usize>, k: f32) {
     let Some(floor) = &world.level.floor else { return };
     let bell = sim::clock::belfry::center(floor.clock.peal.great);
@@ -348,7 +348,7 @@ fn chaser(ui: &mut Ui, world: &World, pose: Pose, rect: Rect, who: Option<usize>
     let (spot, Some(angle)) = beacon(pose, rect, bell, (rect.0 + Vec2::new(60.0, 212.0) * k, rect.0 + rect.1 - Vec2::new(60.0, 62.0) * k)) else { return };
     // 가까울수록 크고 밝다.
     let near = 1.0 - (far / 16.0).clamp(0.0, 1.0);
-    let size = (30.0 + 10.0 * near) * k;
+    let size = (26.0 + 18.0 * near) * k;
     ui.pin(spot, size, angle, rgba(INK, 1.0), rgba(RED, 1.0));
     let (gold, unit) = (rgba(0xe2ae52, 1.0), size / 30.0);
     let mut part = |x: f32, y: f32, w: f32, h: f32, round: f32| ui.rect(spot + Vec2::new(x - w / 2.0, y - h / 2.0) * unit, Vec2::new(w, h) * unit, gold, round * unit);
@@ -356,9 +356,6 @@ fn chaser(ui: &mut Ui, world: &World, pose: Pose, rect: Rect, who: Option<usize>
     part(0.0, -3.0, 18.0, 20.0, 8.0);
     part(0.0, 7.0, 28.0, 5.0, 2.5);
     part(0.0, 12.5, 7.0, 7.0, 3.5);
-    // 오른쪽 가장자리에서는 글자가 잘리지 않게 왼쪽에 적는다.
-    let (side, align) = if spot.x > rect.0.x + rect.1.x * 0.8 { (-1.3, Align::Right) } else { (1.3, Align::Left) };
-    outlined(ui, &format!("{far:.0}m"), spot + Vec2::new(size * side, -12.0 * k), 20.0 * k, rgba(CREAM, 1.0), align);
 }
 
 /// 월드의 점을 `low`와 `high` 사이에 가둔 자리와, 거기에 담기지 않으면 그 점이 있는 쪽(화면의 각).

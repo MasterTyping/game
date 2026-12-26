@@ -129,8 +129,6 @@ pub enum Shape {
     ThiefWheel,
     /// 이를 뺀 반지름이 1인 흰 톱니바퀴. z축으로 돈다.
     Gear,
-    /// 이의 끝이 반지름 1.06인 톱니. z축으로 돈다.
-    Saw,
     /// 지름이 1쯤인 흰 잎 뭉치와 꽃. 꽃은 +z를 본다.
     Bush,
     Flower,
@@ -691,7 +689,6 @@ pub enum Shape {
     ScalePan,
     ScaleChain,
     ScaleRail,
-    ArborKey,
     KeySeat,
     WellHammer,
     SandPlug,
@@ -768,6 +765,27 @@ pub enum Shape {
     EchoHand,
     EchoAltar,
     EchoYoke,
+    /// 여러 방과 째깍의 무대가 함께 쓰는 장치. Glass와 Heart와 Core는 흰 유리다.
+    KeyIron,
+    KeyGlass,
+    KeyEars,
+    KeyHorns,
+    StripIron,
+    StripGlass,
+    CageIron,
+    CageHeart,
+    BarbIron,
+    BarbGlass,
+    SawIron,
+    SandVeil,
+    BombShell,
+    BombCore,
+    FaceOuter,
+    FaceInner,
+    FaceHub,
+    FacePost,
+    FaceCrown,
+    FaceHand,
     // ---- 수정 온실 ----
     // falls.glb: 단과 벽의 원점은 단의 윗면이고, 눈은 +z를 본다.
     FallBasin,
@@ -1145,7 +1163,7 @@ pub const CRITTERS: [(&[u8], [(Shape, &str); 4]); 4] = [
     (include_bytes!("../assets/critters/crystal.glb"), [(Shape::SeaWater, "SeaWater"), (Shape::Sand, "Sand"), (Shape::Ice, "Ice"), (Shape::Mineral, "Mineral")]),
     (include_bytes!("../assets/critters/heart.glb"), [(Shape::Air, "Air"), (Shape::Earth, "Earth"), (Shape::Storm, "Storm"), (Shape::Fog, "Fog")]),
 ];
-const BOSSES: [(Shape, &str); 14] = [
+const BOSSES: [(Shape, &str); 13] = [
     (Shape::Pinwheel, "Pinwheel"),
     (Shape::WindKey, "WindKey"),
     (Shape::Petal, "Petal"),
@@ -1153,7 +1171,6 @@ const BOSSES: [(Shape, &str); 14] = [
     (Shape::HandMirror, "HandMirror"),
     (Shape::ThiefWheel, "ThiefWheel"),
     (Shape::Gear, "Gear"),
-    (Shape::Saw, "Saw"),
     (Shape::Bush, "Bush"),
     (Shape::Flower, "Flower"),
     (Shape::Strawberry, "Strawberry"),

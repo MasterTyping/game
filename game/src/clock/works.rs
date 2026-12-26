@@ -9,7 +9,7 @@ use crate::shapes::Shape::{self, *};
 use crate::sound::{BELL, HISS, IRON, Note, TAIKO, TOLL, WOOD};
 use crate::works::Works;
 
-pub const WORKS: Works = Works { kits: &[WELL, NAVE, DIAL, CHIME, PEAL, ECHO], standing: STANDING, plain: &[ScaleRail, ScaleChain, ArcWindow, ArcNiche, FoldTread, FoldShaft, CogFence, ChimeRim, RoofGutter, RoofRidge, RoofBroad, RoofSpine, RoofSill, RoofParapet, EchoLeg, EchoPier, EchoAltar], jutting: &[], scene, cue, sounds: SOUNDS };
+pub const WORKS: Works = Works { kits: &[WELL, NAVE, DIAL, CHIME, PEAL, ECHO, WIND], standing: STANDING, plain: &[ScaleRail, ScaleChain, ArcWindow, ArcNiche, FoldTread, FoldShaft, CogFence, ChimeRim, RoofGutter, RoofRidge, RoofBroad, RoofSpine, RoofSill, RoofParapet, EchoLeg, EchoPier, EchoAltar], jutting: &[], scene, cue, sounds: SOUNDS };
 
 const WELL: (&[u8], &[(Shape, &str)]) = (
     include_bytes!("../../assets/dressing/well.glb"),
@@ -25,7 +25,6 @@ const WELL: (&[u8], &[(Shape, &str)]) = (
         (ScalePan, "ScalePan"),
         (ScaleChain, "ScaleChain"),
         (ScaleRail, "ScaleRail"),
-        (ArborKey, "ArborKey"),
         (KeySeat, "KeySeat"),
         (WellHammer, "WellHammer"),
         (SandPlug, "SandPlug"),
@@ -131,6 +130,32 @@ const ECHO: (&[u8], &[(Shape, &str)]) = (
         (EchoHand, "EchoHand"),
         (EchoAltar, "EchoAltar"),
         (EchoYoke, "EchoYoke"),
+    ],
+);
+
+const WIND: (&[u8], &[(Shape, &str)]) = (
+    include_bytes!("../../assets/dressing/wind.glb"),
+    &[
+        (KeyIron, "KeyIron"),
+        (KeyGlass, "KeyGlass"),
+        (KeyEars, "KeyEars"),
+        (KeyHorns, "KeyHorns"),
+        (StripIron, "StripIron"),
+        (StripGlass, "StripGlass"),
+        (CageIron, "CageIron"),
+        (CageHeart, "CageHeart"),
+        (BarbIron, "BarbIron"),
+        (BarbGlass, "BarbGlass"),
+        (SawIron, "SawIron"),
+        (SandVeil, "SandVeil"),
+        (BombShell, "BombShell"),
+        (BombCore, "BombCore"),
+        (FaceOuter, "FaceOuter"),
+        (FaceInner, "FaceInner"),
+        (FaceHub, "FaceHub"),
+        (FacePost, "FacePost"),
+        (FaceCrown, "FaceCrown"),
+        (FaceHand, "FaceHand"),
     ],
 );
 
