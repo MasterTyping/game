@@ -2,6 +2,8 @@
 //!
 //! 방의 배치와 자동 입력은 `floor`에, 여기에는 이야기와 보스 반짝이 있다.
 
+#[cfg(test)]
+mod alone;
 pub mod ballroom;
 pub mod curtain;
 pub mod falls;

@@ -9,7 +9,7 @@ use super::floor::{CROWN, SPANS, WIND, YARD, base, chase, coins, fan, ragged, re
 use super::light::{self, Lamp};
 use super::works;
 use crate::camera::{Shot, View};
-use crate::castle::{HEDGE, Wind};
+use crate::castle::{HEDGE, Swap, Wind};
 use crate::level::{Block, EnemyKind, Hook, Level, Look, SwitchKind};
 use crate::rooms::{Bot, bell, slide};
 use crate::rpg::Ware;
@@ -98,6 +98,9 @@ pub(crate) fn build(l: &mut Level) {
     l.switch(SwitchKind::Plate, WIND, case);
     l.add_crate(WIND, v(38.5, 0.6, 4.5));
     l.floor_mut().winds.push(Wind { pos: v(43.5, 0.0, 1.5), radius: 2.0, height: 14.0, group: Some(WIND), on: false, anyone: false });
+    // 혼자면 짝이 타 줄 수 없으므로 누구나 오르는 바람이다.
+    let n = l.floor_mut().winds.len() - 1;
+    l.floor_mut().swaps.push(Swap::Wind(n, true));
     stage(l, v(47.0, 9.3, north), v(54.5, 10.0, -4.5));
     l.hooks.push(Hook { pos: v(50.5, 14.0, -3.0), group: None });
     coins(l, v(48.5, 10.8, -6.0), Vec3::X * 1.5, 4);
