@@ -349,12 +349,21 @@ impl Skeleton {
 
     /// 가장 낮은 발이 땅에 닿게 몸을 올리거나 내린다.
     fn settle(&self, pose: &mut Pose, hold: f32) {
+        pose.hips.y += (-0.5 - self.low(pose)) * hold;
+    }
+
+    /// 땅속으로 들어간 발만 땅 위로 올린다. 달리며 떠 있는 발은 그대로 둔다.
+    fn lift(&self, pose: &mut Pose) {
+        pose.hips.y += (-0.5 - self.low(pose)).max(0.0);
+    }
+
+    /// 두 발바닥에서 가장 낮은 곳.
+    fn low(&self, pose: &Pose) -> f32 {
         let bones = self.matrices(pose);
-        let low = [("FootL", -0.066), ("FootR", 0.066)]
+        [("FootL", -0.066), ("FootR", 0.066)]
             .iter()
             .flat_map(|&(name, x)| [-0.13, 0.05].map(|z| bones[self.joint(name)].transform_point3(Vec3::new(x, -0.49, z)).y))
-            .fold(f32::MAX, f32::min);
-        pose.hips.y += (-0.5 - low) * hold;
+            .fold(f32::MAX, f32::min)
     }
 
     /// 발목을 `to`에 둔다. 무릎은 굽던 쪽으로 굽고 발바닥의 기울기는 그대로다.
@@ -835,10 +844,13 @@ impl Animator {
 
         let name = |i: usize| skeleton.joints[i].name.as_str();
         let is_arm = |i: usize| ["Arm", "Fore", "Hand"].iter().any(|part| name(i).starts_with(part));
-        // 빠를수록 자주 딛지만, 다리가 헛돌아 보이지 않게 한계를 둔다.
-        self.stride += (0.6 + speed * 0.125).min(2.5) * DT;
+        self.stride += gait(speed).3 * DT;
         let mut pose = match state {
-            State::Move => self.locomotion(skeleton, speed),
+            State::Move => {
+                let mut pose = running(skeleton, speed, self.clock, self.stride);
+                skeleton.lift(&mut pose);
+                pose
+            }
             // 올라갈 때는 한쪽 무릎을 들고, 떨어질 때는 두 무릎을 모은다.
             State::Air => {
                 let falling = ((4.0 - p.vel.y) / 10.0).clamp(0.0, 1.0);
@@ -1148,18 +1160,6 @@ impl Animator {
         (&self.path, self.life(), self.slam)
     }
 
-    /// 서기, 걷기, 조깅, 질주를 속도에 맞춰 섞는다. 걸음의 위치가 같아서 섞어도 발이 꼬이지 않는다.
-    fn locomotion(&self, skeleton: &Skeleton, speed: f32) -> Pose {
-        let gaits = [(0.0, Clip::Idle), (3.0, Clip::Walk), (7.5, Clip::Jog), (14.0, Clip::Sprint)];
-        let pose = |clip| match clip {
-            Clip::Idle => skeleton.looped(clip, self.clock / skeleton.length(clip)),
-            _ => skeleton.looped(clip, self.stride),
-        };
-        let faster = gaits.iter().position(|g| g.0 > speed).unwrap_or(gaits.len() - 1);
-        let ((low, slow), (high, fast)) = (gaits[faster - 1], gaits[faster]);
-        pose(slow).mix(&pose(fast), ((speed - low) / (high - low)).min(1.0))
-    }
-
     /// 두 틱 사이의 `t`에서 그릴 모습.
     pub fn look(&self, cast: &Cast, t: f32) -> Look {
         let (a, b) = (&self.before, &self.now);
@@ -1180,6 +1180,32 @@ impl Animator {
             hop: a.hop.lerp(b.hop, t),
         }
     }
+}
+
+/// 걸음마다 제 발이 땅을 미는 속도(m/s)와, 한 바퀴(두 걸음)에 나아가는 거리(m).
+const GAITS: [(f32, Clip, f32); 4] = [(0.0, Clip::Idle, 0.0), (1.3, Clip::Walk, 1.09), (5.0, Clip::Jog, 4.2), (16.0, Clip::Sprint, 3.5)];
+/// 이보다 자주 딛으면 다리가 헛돌아 보인다.
+const PACE: f32 = 2.8;
+
+/// `speed`에서 섞을 두 걸음과 섞는 정도와, 발이 끌리지 않게 1초에 도는 바퀴 수.
+fn gait(speed: f32) -> (Clip, Clip, f32, f32) {
+    let faster = GAITS.iter().position(|g| g.0 > speed).unwrap_or(GAITS.len() - 1);
+    let ((low, slow, short), (high, fast, long)) = (GAITS[faster - 1], GAITS[faster]);
+    let part = ((speed - low) / (high - low)).clamp(0.0, 1.0);
+    // 선 자세와 섞은 걸음은 섞은 만큼 짧아져 느려도 같은 박자로 딛고, 걷다 달리기로 넘어갈 때는 보폭이 늦게 는다.
+    let reach = if slow == Clip::Idle { part.max(0.01 / high) } else { ease(part) };
+    let pace = speed.max(0.01) / (short + (long - short) * reach);
+    (slow, fast, part, pace.min(PACE))
+}
+
+/// 서기, 걷기, 조깅, 질주를 속도에 맞춰 섞는다. 걸음의 위치가 같아서 섞어도 발이 꼬이지 않는다.
+fn running(skeleton: &Skeleton, speed: f32, clock: f32, stride: f32) -> Pose {
+    let pose = |clip| match clip {
+        Clip::Idle => skeleton.looped(clip, clock / skeleton.length(clip)),
+        _ => skeleton.looped(clip, stride),
+    };
+    let (slow, fast, part, _) = gait(speed);
+    pose(slow).mix(&pose(fast), part)
 }
 
 /// 꼬리와 귀가 몸을 뒤늦게 따라가게 한다. x는 위아래, y는 좌우다.
@@ -1351,6 +1377,35 @@ mod tests {
                         assert!(gap < 0.2, "{far} {clip:?} {i} {side}: 손이 공에서 {gap} 떨어졌다");
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn feet_keep_up_with_the_ground() {
+        for glb in [ONE, TWO] {
+            let skeleton = Skeleton::load(glb);
+            for speed in [0.8, 1.3, 2.0, 3.0, 4.0, 5.0, 6.5, 8.0, 10.0, 12.0] {
+                let (_, _, _, pace) = gait(speed);
+                // 발바닥 넷(두 발의 앞과 뒤)의 자리.
+                let soles = |stride: f32| {
+                    let mut pose = running(&skeleton, speed, 0.0, stride);
+                    skeleton.lift(&mut pose);
+                    let bones = skeleton.matrices(&pose);
+                    [("FootL", -0.066), ("FootR", 0.066)].map(|(name, x)| [-0.13, 0.05].map(|z| bones[skeleton.joint(name)].transform_point3(Vec3::new(x, -0.49, z))))
+                };
+                let mut slips = vec![];
+                for i in 0..60 {
+                    let (now, next) = (soles(i as f32 / 60.0), soles(i as f32 / 60.0 + 0.01));
+                    let (at, to) = now.iter().flatten().zip(next.iter().flatten()).min_by(|a, b| a.0.y.total_cmp(&b.0.y)).unwrap();
+                    assert!(at.y > -0.505, "{speed}: 발이 땅속 {}에 있다", at.y);
+                    if at.y < -0.46 {
+                        slips.push(1.0 - (to.z - at.z) / 0.01 * pace / speed);
+                    }
+                }
+                slips.sort_by(f32::total_cmp);
+                let slip = slips[slips.len() / 2];
+                assert!(slip.abs() < 0.25, "{speed}: 발이 땅에서 {slip}만큼 미끄러진다");
             }
         }
     }
