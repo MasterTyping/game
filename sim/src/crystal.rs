@@ -3,9 +3,18 @@
 //! 방의 배치와 자동 입력은 `floor`에, 여기에는 이야기와 보스 반짝이 있다.
 
 pub mod ballroom;
+pub mod curtain;
+pub mod falls;
 pub mod floor;
+pub mod glass;
+pub mod light;
+pub mod moon;
+pub mod rain;
+pub mod rose;
+pub mod well;
 pub mod whale;
 pub mod works;
+pub mod yard;
 use std::f32::consts::{PI, TAU};
 
 use glam::{Quat, Vec3};

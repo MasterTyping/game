@@ -107,7 +107,7 @@ pub(crate) struct Cinema {
     /// 규칙을 멈추고 비추는 일과 흐른 틱, 서두르는지.
     reel: Option<(Cue, u32, bool)>,
     /// 이 층에서 이미 비춘 문. 다시 건드려도 되풀이하지 않는다.
-    shown: Vec<usize>,
+    pub(crate) shown: Vec<usize>,
     take: Option<Take>,
     /// 이 컷이 시작된 뒤 흐른 틱과 지난 틱의 값.
     ticks: [u32; 2],

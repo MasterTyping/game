@@ -806,8 +806,9 @@ impl World {
         if let Some(at) = floor.and_then(|f| f.camp.map(|c| f.camps[c] + Vec3::new(1.4, RADIUS, 1.0)).or_else(|| door(f))) {
             (p.pos, p.prev_pos, p.safe) = (at, at, at);
         }
-        // 높은 층에서는 동료가 마지막으로 디딘 단에 선다.
-        if let Some(other) = self.players[1 - i].as_ref().filter(|_| self.level.tall()) {
+        // 높은 층에서는 동료가 마지막으로 디딘 단에, 고래를 탄 동료에게는 그 등에 선다. 나루에 서면 고래가 되돌아온다.
+        let whale = self.level.floor.as_ref().and_then(|f| f.whale);
+        if let Some(other) = self.players[1 - i].as_ref().filter(|o| self.level.tall() || whale.is_some_and(|k| k.bears(o.safe))) {
             let up = Vec3::Y * RADIUS;
             let at = self.level.beside(other.safe - up) + up;
             (p.pos, p.prev_pos, p.safe) = (at, at, at);

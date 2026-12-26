@@ -1,12 +1,13 @@
-//! 바닥 밑의 호수를 건네주는 유리 고래. 모두 등에 타면 가고, 수정 문 앞에서는 양옆의 종이 다 울리기를 기다린다.
+//! 바닥 밑의 호수를 건네주는 유리 고래. 모두 등에 타면 가고, 수정 문 앞에서는 양옆의 눈이 다 뜨기를 기다린다.
 
 use glam::{Vec2, Vec3};
 
 use super::floor::{UNDER, at};
+use super::light::{self, Lamp};
 use crate::DT;
 use crate::castle::Blade;
-use crate::level::{Level, Look};
-use crate::rooms::{bell, slide};
+use crate::level::{Level, Look, SwitchKind};
+use crate::rooms::slide;
 use crate::{RADIUS, World};
 
 /// 호수의 폭의 반, 물의 높이, 나루와 고래 등의 높이.
@@ -16,13 +17,17 @@ pub const LOW: f32 = -9.0;
 /// 나루의 동쪽 끝과, 나가는 문이 있는 높은 둑의 서쪽 끝.
 pub const PIER: f32 = 14.0;
 pub const LEDGE: f32 = 131.0;
-/// 앞에서 기다리는 문의 x와 번호.
-pub const GATES: [(f32, usize); 2] = [(52.0, 11), (84.0, 12)];
+/// 앞에서 기다리는 문의 x와 번호. 눈과 같은 물빛이 되는 번호다.
+pub const GATES: [(f32, usize); 2] = [(52.0, 14), (84.0, 25)];
 /// 고래의 가운데가 출발하는 곳과 물기둥을 타고 솟는 곳.
 pub(super) const FROM: f32 = 22.0;
 const TO: f32 = 123.5;
 /// 등의 반쪽 크기.
 pub const BACK: Vec2 = Vec2::new(7.0, 3.2);
+/// 등 앞쪽의 두 거울. 등의 윗면 가운데에서 잰다.
+const LAMP: Vec3 = Vec3::new(3.4, 0.0, 2.0);
+/// 북쪽과 남쪽 눈의 자리. 앞의 것은 문기둥에서 마주 보고, 뒤의 것은 지나가는 양옆의 벽에 어긋나게 박혔다. 달리면서 비추면 고래가 멈추지 않는다.
+pub const EYES: [[Vec3; 2]; 2] = [[Vec3::new(50.85, LOW + 4.6, -8.4), Vec3::new(50.85, LOW + 4.6, 8.4)], [Vec3::new(75.0, LOW + 5.0, -14.3), Vec3::new(79.0, LOW + 5.0, 14.3)]];
 /// 문 앞에서 멈추는 거리.
 const NOSE: f32 = 12.0;
 const SPEED: f32 = 9.0;
@@ -40,7 +45,7 @@ pub struct Whale {
 
 impl Whale {
     /// 등에 탔거나 등 위로 뛰어오른 자리인지.
-    pub(super) fn bears(&self, p: Vec3) -> bool {
+    pub(crate) fn bears(&self, p: Vec3) -> bool {
         let to = p - self.pos;
         to.x.abs() < BACK.x + 0.3 && to.z.abs() < BACK.y + 0.3 && (0.0..AIR).contains(&to.y)
     }
@@ -58,11 +63,13 @@ impl Whale {
 
 pub(super) fn build(l: &mut Level) {
     let v = |x: f32, y: f32, z: f32| at(UNDER, x, y, z);
-    // 위의 여섯 층은 좁고, 그 밑에 넓은 호수가 있다.
+    // 위의 갱은 좁고, 그 밑에 넓은 호수가 있다.
     for (from, to) in [
         (v(-1.0, -13.0, -WIDE), v(0.0, 5.3, WIDE)),
         (v(140.0, -13.0, -WIDE), v(141.0, 34.0, WIDE)),
-        (v(80.0, 5.3, -WIDE), v(81.0, 46.0, WIDE)),
+        (v(80.0, 5.3, -WIDE), v(81.0, 34.0, WIDE)),
+        // 갱이 끝난 데부터는 굴의 천장이 막혔다.
+        (v(47.0, 5.3, -5.0), v(80.0, 6.3, 5.0)),
     ] {
         l.wall(from, to, Look::Prop);
     }
@@ -76,22 +83,27 @@ pub(super) fn build(l: &mut Level) {
         wall(l, [81.0, 141.0], [-13.0, 34.0], [WIDE, WIDE + 1.0], Look::Prop);
         wall(l, [81.0, 141.0], [34.0, 60.0], [WIDE, WIDE + 1.0], Look::Unseen);
         wall(l, [0.0, 80.0], [5.3, 6.0], [5.0, WIDE], Look::Prop);
+        // 나가는 둑의 양옆. 여기를 넘은 물이 돌벽을 타고 호수로 떨어진다.
+        wall(l, [LEDGE + 0.4, 140.0], [-13.0, -0.6], [8.0, WIDE], Look::Stage);
         for (x, _) in GATES {
-            wall(l, [x - 0.8, x + 0.8], [-13.0, 5.3], [6.0, WIDE], Look::Prop);
+            wall(l, [x - 0.8, x + 0.8], [-13.0, 5.3], [6.0, WIDE], Look::Stage);
         }
     }
-    l.wall(v(0.0, -13.0, -8.0), v(PIER, LOW, 8.0), Look::Prop);
-    l.wall(v(LEDGE, -13.0, -8.0), v(140.0, 0.0, 8.0), Look::Prop);
-    for (x, group) in GATES {
+    l.wall(v(0.0, -13.0, -8.0), v(PIER, LOW, 8.0), Look::Stage);
+    l.wall(v(LEDGE, -13.0, -8.0), v(140.0, 0.0, 8.0), Look::Stage);
+    let mut eyes = vec![];
+    for ((x, group), looks) in GATES.into_iter().zip(EYES) {
         // 앞의 문은 낮은 굴의 천장까지, 뒤의 문은 큰 방의 문이다.
         let gate = l.wall(v(x - 0.4, -13.0, -6.0), v(x + 0.4, 5.3, 6.0), Look::Gate(group));
         slide(l, group, gate, Vec3::NEG_Y * 19.0, true);
         l.wall(v(x - 0.8, 5.3, -6.0), v(x + 0.8, if x > 80.0 { 12.0 } else { 6.0 }, 6.0), if x > 80.0 { Look::Prop } else { Look::Unseen });
-        for side in [-1.0, 1.0] {
-            l.switches.push(bell(group, v(x - NOSE + 1.0, LOW + 0.8, side * 10.0), None));
+        for eye in looks {
+            let eye = v(eye.x, eye.y, eye.z);
+            l.switch(SwitchKind::Landing, group, eye);
+            eyes.push((group, eye));
         }
-        // 문을 지나면 좌우로 오가는 톱니를 뛰어넘는다.
-        for (n, far) in [9.0, 17.0].into_iter().enumerate() {
+        // 문을 지나면 좌우로 오가는 톱니를 뛰어넘는다. 뒤의 문 앞에 멈춘 등에는 닿지 않는다.
+        for (n, far) in if x < 80.0 { [6.0, 11.5] } else { [9.0, 17.0] }.into_iter().enumerate() {
             let y = LOW + 0.8;
             l.floor_mut().blades.push(Blade { from: v(x + far, y, -5.0), to: v(x + far, y, 5.0), period: 200, phase: n as f32 * 0.5, radius: 0.8, lamp: None, frost: Default::default() });
         }
@@ -99,6 +111,15 @@ pub(super) fn build(l: &mut Level) {
     let pos = v(FROM, LOW, 0.0);
     let block = l.wall(pos - Vec3::new(BACK.x, 0.6, BACK.y), pos + Vec3::new(BACK.x, 0.0, BACK.y), Look::Unseen);
     l.floor_mut().whale = Some(Whale { block, pos, speed: 0.0 });
+    // 등을 이고 가는 고래. 좌우의 거울이 저마다 제 쪽 문기둥의 눈을 깨운다.
+    for side in [-1.0f32, 1.0] {
+        let foot = LAMP.with_z(side * LAMP.z);
+        let mut lamp = Lamp::new(pos + foot + Vec3::new(2.4, 3.2, 0.0), pos + foot, [-180.0, 180.0], 90.0 + side * 60.0);
+        (lamp.tilts, lamp.road, lamp.keeps) = (true, false, light::DWELL);
+        lamp.eyes = eyes.iter().filter(|e| e.1.z * side > 0.0).copied().collect();
+        (lamp.rests, lamp.ride) = (lamp.eyes.iter().map(|e| e.1).collect(), Some((block, foot + Vec3::Y * 0.3)));
+        l.floor_mut().crystal.lamps.push(lamp);
+    }
 }
 
 impl World {
@@ -111,7 +132,7 @@ impl World {
         if here.is_empty() || old.done() {
             return;
         }
-        // 공기방울에 든 사람은 등으로 돌아올 사람이다.
+        // 공기방울에 든 사람은 등으로 돌아올 사람이다. 뛰어올랐다 등을 놓친 사람도 곧 그리된다.
         let aboard = |p: &&crate::Player| old.bears(if p.active() { p.pos } else { p.safe });
         // 등을 비우고 떠났는데 나루에 사람이 남았으면 데리러 돌아간다.
         let left = here.iter().any(|p| !aboard(p) && p.pos.x < old.pos.x - BACK.x - 3.0);
@@ -130,11 +151,12 @@ impl World {
         for p in self.players.iter_mut().flatten() {
             if p.active() && old.bears(p.pos) {
                 p.pos += by;
-                if p.ground.is_some() {
-                    p.safe = p.pos.with_y(whale.pos.y + RADIUS);
-                }
-            } else if old.bears(p.safe) {
-                p.safe += by;
+            }
+            // 호수에서 돌아올 자리는 고래의 등뿐이다. 등의 끝을 딛다가, 또는 뛰어오른 사이에 떨어져도 빈 물 위로 돌아오지 않는다.
+            let rides = p.active() && p.ground.is_some() && old.bears(p.pos - by);
+            if rides || (at(UNDER, PIER, 0.0, 0.0).x..at(UNDER, LEDGE, 0.0, 0.0).x).contains(&p.safe.x) && p.safe.y < 3.0 {
+                let on = if rides { p.pos } else { p.safe + by } - whale.pos;
+                p.safe = whale.pos + Vec3::new(on.x.clamp(1.0 - BACK.x, BACK.x - 1.0), RADIUS, on.z.clamp(1.0 - BACK.y, BACK.y - 1.0));
             }
         }
         self.level.blocks[whale.block].center += by;
@@ -174,7 +196,7 @@ mod tests {
                 let mut w = lake(who);
                 (0..late).for_each(|_| w.step([Input::default(); 2]));
                 let there = |w: &World| who.iter().all(|&i| w.players[i].as_ref().unwrap().pos.x > at(UNDER, LEDGE, 0.0, 0.0).x);
-                let took = (0..60 * 60).take_while(|_| { w.step([floor::bot(&w, 0), if who.contains(&1) { floor::bot(&w, 1) } else { Input::default() }].map(|i| Input { special: false, ..i })); !there(&w) }).count();
+                let took = (0..60 * 60).take_while(|_| { w.step([floor::bot(&w, 0), if who.contains(&1) { floor::bot(&w, 1) } else { Input::default() }]); !there(&w) }).count();
                 println!("고래 {who:?} {late}: {:.1}초, 떨어짐 {}", took as f32 / 60.0, w.falls);
                 assert!(took < 60 * 40, "{who:?} {late} {:?}", whale(&w));
             }
@@ -211,5 +233,41 @@ mod tests {
         w.level.blocks[block].center.x += 15.0;
         (0..60 * 5).for_each(|_| w.step([Input::default(); 2]));
         assert_eq!(whale(&w).along(), FROM);
+    }
+
+    /// 달리는 고래에서 뛰어 등을 놓쳐도 등으로 돌아오고, 그대로 끝까지 간다. 돌아올 자리가 빈 물 위에 남으면 끝없이 빠진다.
+    #[test]
+    fn whoever_leaps_off_the_moving_whale_comes_back_aboard() {
+        for (i, x, side) in (0..2).flat_map(|i| [-6.6f32, -3.0, 3.0].into_iter().flat_map(move |x| [-1.0f32, 1.0].map(move |s| (i, x, s)))) {
+            let mut w = lake(&[i]);
+            w.drain = false;
+            w.level.switches.iter_mut().filter(|s| s.group == GATES[0].1).for_each(|s| s.on_until = u32::MAX);
+            w.level.floor_mut().blades.clear();
+            let back = whale(&w).pos;
+            put(&mut w, i, back + Vec3::new(x, RADIUS, side));
+            // 문이 열리는 장면이 끝나고 고래가 달릴 때까지 기다린다.
+            assert!((0..600).any(|_| { w.step([Input::default(); 2]); whale(&w).speed > 8.0 }));
+            for t in 0..50 {
+                let p = w.players[i].as_ref().unwrap();
+                let input = Input { jump: t < 20, ..crate::rooms::Bot::new(&w, i, p).walk(p.pos + Vec3::Z * side * 5.0) };
+                w.step([input; 2]);
+            }
+            (0..60 * 6).for_each(|_| w.step([Input::default(); 2]));
+            let p = w.players[i].as_ref().unwrap();
+            assert!(w.falls == 1 && p.ground.is_some() && whale(&w).bears(p.pos), "{i} {x} {side} {} {} {:?}", w.falls, p.pos - whale(&w).pos, whale(&w));
+            let there = (0..60 * 40).any(|_| { w.step([floor::bot(&w, 0), floor::bot(&w, 1)]); w.players[i].as_ref().unwrap().pos.x > at(UNDER, LEDGE, 0.0, 0.0).x });
+            assert!(there, "{i} {x} {side} {:?}", whale(&w));
+        }
+    }
+
+    /// 고래가 떠난 뒤에 들어온 사람은 짝이 탄 등에 선다. 나루에 서면 고래가 되돌아와, 들락거리는 짝 때문에 끝내 건너지 못한다.
+    #[test]
+    fn whoever_joins_late_stands_on_the_whale() {
+        for i in 0..2 {
+            let mut w = lake(&[1 - i]);
+            assert!((0..60 * 30).any(|_| { w.step([floor::bot(&w, 0), floor::bot(&w, 1)]); whale(&w).along() > FROM + 10.0 }));
+            w.join(i);
+            assert!(whale(&w).bears(w.players[i].as_ref().unwrap().pos), "{:?} {:?}", whale(&w).pos, w.players.iter().flatten().map(|p| (p.pos, p.safe)).collect::<Vec<_>>());
+        }
     }
 }

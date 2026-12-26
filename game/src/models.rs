@@ -125,6 +125,8 @@ fn lesson_text(lesson: Lesson, player: usize, device: Option<Device>, pad: &Bind
         Lesson::Echo => ("분신 남기기", spell),
         Lesson::Trace => ("쥐고 달리다 놓기", spell),
         Lesson::Mate => ("짝의 분신 남기기", other),
+        Lesson::Grip => ("거울 잡기", special),
+        Lesson::Freeze => ("빛 얼리기", if player == 0 { other } else { spell }),
     }
 }
 
@@ -1126,11 +1128,18 @@ fn signs(out: &mut Vec<Instance>, world: &World, devices: [Option<Device>; 2], p
         // 혼자면 비어 있는 자리의 안내는 필요 없다.
         // 바람길에 실려 가는 동안에는 읽을 것이 없고, 판이 사람을 가리기만 한다.
         let Some(reader) = world.players[sign.player].as_ref().filter(|p| p.stream.is_none() && (!matches!(sign.lesson, Lesson::Latch | Lesson::Mate) || world.solo())) else { continue };
+        // 둘이면 얼리기는 2P의 일이고, 손잡이는 판 하나에 두 사람의 버튼을 함께 적는다.
+        if matches!(sign.lesson, Lesson::Freeze | Lesson::Grip) && sign.player == 0 && !world.solo() {
+            continue;
+        }
         let open = unveiled(sign, known(), reader.prev_pos.lerp(reader.pos, t));
         if open == 0.0 {
             continue;
         }
-        let (action, button) = lesson_text(sign.lesson, sign.player, devices[sign.player], pad);
+        let (action, mut button) = lesson_text(sign.lesson, sign.player, devices[sign.player], pad);
+        if sign.lesson == Lesson::Grip && !world.solo() {
+            button = format!("{} · {button}", lesson_text(sign.lesson, 0, devices[0], pad).1);
+        }
         let first = out.len();
         let upper = text(out, action, sign.pos + Vec3::Y * 0.6, sign.across, 1.15, DARK);
         let lower = text(out, &button, sign.pos - Vec3::Y * 0.65, sign.across, 1.05, 0xd9461a);

@@ -281,6 +281,10 @@ pub enum Lesson {
     Trace,
     /// 혼자일 때 짝의 분신을 남긴다.
     Mate,
+    /// 거울의 손잡이를 잡고 돌린다.
+    Grip,
+    /// 빛을 얼린다. 2P의 스킬이라, 혼자인 1P는 짝의 스킬 버튼으로 쓴다.
+    Freeze,
 }
 
 impl Lesson {

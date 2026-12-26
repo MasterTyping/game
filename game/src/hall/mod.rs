@@ -1031,13 +1031,18 @@ mod tests {
     fn no_sheet_cuts_a_block() {
         let mut wrong = vec![];
         rooms(|level, floor, room, hall| {
-            let solid: Vec<Bounds> = level.blocks.iter().filter(|b| b.half.y > 0.0 && floor.room(b.center) == room && !matches!(b.look, Look::Unseen | Look::Ghost | Look::Barrier)).map(|b| bounds(b).wide(Vec3::new(-0.55, -0.1, -0.55))).collect();
+            let solid: Vec<&sim::level::Block> = level.blocks.iter().filter(|b| b.half.y > 0.0 && floor.room(b.center) == room && !matches!(b.look, Look::Unseen | Look::Ghost | Look::Barrier)).collect();
+            // 둥근 방의 비스듬한 상자는 제 축으로 재야 닿지 않은 벽을 가른 것으로 치지 않는다.
+            let inside = |b: &sim::level::Block, p: Vec3| {
+                let around = bounds(b).wide(Vec3::new(-0.55, -0.1, -0.55));
+                p.cmpgt(around.low).all() && p.cmplt(around.high).all() && ((b.rot * Vec3::Y).y < 0.999 || (b.rot.inverse() * (p - b.center)).abs().cmplt(b.half - Vec3::new(0.55, 0.1, 0.55)).all())
+            };
             for i in made(level, room, hall).iter().filter(|i| i.shape == HallSheet as u32) {
                 let size = i.model.to_scale_rotation_translation().0;
                 let [across, up] = [size.x, size.y].map(|s| s.ceil() as i32);
                 let mut points = (0..=across).flat_map(|x| (0..=up).map(move |y| Vec3::new(x as f32 / across as f32 - 0.5, y as f32 / up as f32 - 0.5, 0.0))).map(|p| i.model.transform_point3(p));
-                if let Some((p, b)) = points.find_map(|p| Some((p, solid.iter().find(|b| p.cmpgt(b.low).all() && p.cmplt(b.high).all())?))) {
-                    wrong.push(format!("{:?} {room} {p} {b:?}", floor.place));
+                if let Some((p, b)) = points.find_map(|p| Some((p, *solid.iter().find(|b| inside(b, p))?))) {
+                    wrong.push(format!("{:?} {room} {p} {} {}", floor.place, b.center, b.half));
                 }
             }
         });

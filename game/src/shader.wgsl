@@ -2412,6 +2412,47 @@ fn fs_light(in: Varying) -> Glow {
     return Glow(color, clamp(at.z / at.w, 0.0, 1.0));
 }
 
+// 얇은 상자의 앞면에 그리는 넓은 물. 4는 떨어지는 장막, 5는 덮고 흐르는 물, 6은 둥글게 고인 물이다. 상자의 y를 거슬러 내려가고 `part`가 빠르기다.
+fn cascade(in: Varying, kind: u32, seed: f32, part: f32, strength: f32, view: vec3f) -> vec4f {
+    if (abs(in.side.z) < 0.5 || dot(in.normal, view) > 0.0) {
+        return vec4f(0.0);
+    }
+    let p = in.local;
+    let size = in.half.xy * 2.0;
+    let q = vec2f(p.x * size.x + seed * 60.0, (0.5 - p.y) * size.y);
+    let side = (0.5 - abs(p.x)) * size.x;
+    let time = scene.eye.w;
+    if (kind == 4u) {
+        // 떨어질수록 빨라져 결이 길게 늘어난다.
+        let run = sqrt(q.y + 0.6) * 3.4 - time * part * 9.0;
+        let sway = noise(vec3f(q.x * 0.6, run * 0.30, 2.0)) - 0.5;
+        let x = q.x + sway * 0.7;
+        let thread = noise(vec3f(x * 3.2, run * 0.45, seed * 90.0)) * 0.6 + noise(vec3f(x * 9.0, run * 0.9, 7.0)) * 0.4;
+        let body = smoothstep(0.34, 0.74, thread);
+        let rag = noise(vec3f(run * 0.35, seed * 70.0, sign(p.x) * 3.0));
+        // 밑으로 갈수록 물줄기가 풀려 가장자리가 헤진다.
+        let loose = 0.25 + 0.6 * smoothstep(0.0, 12.0, q.y);
+        let edge = smoothstep(rag * loose, rag * loose + 0.45, side);
+        let foam = smoothstep(3.0, 0.0, size.y - q.y) * 0.5 + smoothstep(0.7, 0.0, q.y) * 0.4;
+        let alpha = edge * (0.16 + 0.70 * body + foam * 0.4) * smoothstep(0.0, 1.0, size.y - q.y) * smoothstep(0.0, 0.25, q.y + rag * 0.2) * strength;
+        let color = mix(tint * 0.45, vec3f(0.62, 0.76, 0.80), clamp(body * body * 0.75 + foam, 0.0, 1.0));
+        return vec4f(color, 1.0) * clamp(alpha, 0.0, 1.0);
+    }
+    let run = q.y - time * part * 6.0;
+    let sway = noise(vec3f(q.x * 0.35, run * 0.18, 4.0)) - 0.5;
+    let x = q.x + sway * 1.6;
+    let ripple = noise(vec3f(x * 1.7, run * 0.45, 1.0)) * 0.45 + noise(vec3f(x * 4.6, run * 1.4, 9.0)) * 0.35 + noise(vec3f(x * 11.0, run * 4.0, 5.0)) * 0.2;
+    let crest = smoothstep(0.62, 0.86, ripple);
+    // 가까운 둑에서는 물이 얕아 돌이 비친다.
+    let rim = select(side, (1.0 - length(p.xy * 2.0)) * min(size.x, size.y) * 0.5, kind == 6u);
+    let shore = noise(vec3f(in.world.xz * 0.9, 3.0)) * 0.7;
+    let deep = smoothstep(shore * 0.4, shore + 0.5, rim);
+    let lap = smoothstep(0.35, 0.0, abs(rim - shore - 0.25 - ripple * 0.2)) * 0.35;
+    let gleam = pow(1.0 - abs(dot(normalize(in.normal), view)), 3.0) * 0.5;
+    let color = tint * (0.30 + 0.5 * ripple) + vec3f(0.50, 0.66, 0.70) * (crest * 0.38 + lap + gleam * 0.3);
+    return vec4f(color, 1.0) * deep * clamp(0.62 + 0.3 * crest + lap, 0.0, 0.95) * min(strength, 1.0);
+}
+
 fn shine(in: Varying) -> vec4f {
     tint = in.color.rgb;
     let element = in.form & 15u;
@@ -2468,6 +2509,9 @@ fn shine(in: Varying) -> vec4f {
         }
         case RIBBON: { return ribbon(p, element, f32(kind), part, strength * select(1.0, away, part == 0.0)); }
         case PILLAR: {
+            if (kind >= 4u) {
+                return cascade(in, kind, seed, part, strength, view);
+            }
             if (abs(in.side.y) > 0.5) {
                 return vec4f(0.0);
             }

@@ -888,7 +888,8 @@ impl World {
             (Some(f), [Some(a), Some(b)]) if shared.is_none() && duo.is_none() => {
                 let within = |z: &Zone| [a, b].iter().all(|p| p.cmpge(z.low - APART).all() && p.cmple(z.high + APART).all());
                 let joint = |n: &usize| f.zones.get(*n).is_some_and(|z| z.act == Act::Both);
-                now.filter(joint).filter(|&n| within(&f.zones[n])).or(zones[0].filter(joint).filter(|_| zones[0] == zones[1]))
+                // 둘 다 다음 함께 보는 구역에 들어섰으면, 앞 구역의 둘레에 남아 있어도 바로 그리로 옮긴다.
+                zones[0].filter(joint).filter(|_| zones[0] == zones[1]).or(now.filter(joint).filter(|&n| within(&f.zones[n])))
             }
             _ => None,
         };
