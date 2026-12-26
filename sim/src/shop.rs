@@ -93,6 +93,35 @@ pub const DIAL: Vec3 = v(10.0, 7.85, -6.4);
 const HALL_EYE: [Vec3; 2] = [v(10.0, 6.8, -0.6), v(10.0, 7.0, 13.7)];
 const HALL_LOOK: [Vec3; 2] = [DIAL, v(10.0, 3.1, -4.0)];
 
+/// 서리의 둥근 방 한가운데. 화면의 남쪽 끝에 걸려 북쪽 반만 보인다. 얼어붙은 못의 반지름과, 못이 꺼진 깊이.
+pub const RING: Vec3 = v(10.0, 0.0, 4.2);
+pub const POOL: f32 = 4.4;
+pub const ICE: f32 = 0.12;
+/// 가운데에서 궤짝까지, 거울을 잡을 수 있는 가장 가까운 곳까지, 걸을 수 있는 끝까지, 거울의 유리까지의 거리.
+pub const CHESTS: f32 = 7.0;
+const BEHIND: f32 = 8.1;
+pub const WALK: f32 = 9.8;
+pub const GLASS: f32 = 10.3;
+/// 궤짝 넷이 놓이는 각. 동쪽이 0이고 북쪽이 반의 반 바퀴다.
+pub const SEATS: [f32; 4] = [1.309, 1.03, 0.75, 0.471];
+/// 거울이 서는 양 끝.
+pub const RAIL: [f32; 2] = [SEATS[3] - 0.06, SEATS[0] + 0.06];
+/// 얼음 위에 낮게 떠서 거울을 들여다보던 눈이 못의 남쪽으로 물러난다.
+const RING_EYE: [Vec3; 2] = [v(10.6, 1.5, 3.2), v(10.0, 8.6, 14.8)];
+const RING_LOOK: [Vec3; 2] = [v(14.2, 2.0, -4.0), v(10.0, 0.6, -1.4)];
+
+/// 그믐의 세모난 방. 북쪽 꼭짓점과, 서쪽 벽과 동쪽 벽이 남쪽에서 끝나는 자리.
+pub const PROW: Vec3 = v(10.0, 0.0, -7.5);
+pub const WINGS: [Vec3; 2] = [v(5.2, 0.0, 1.0), v(19.6, 0.0, 5.0)];
+/// 계약서를 놓는 제단과 그 반.
+pub const ALTAR: Vec3 = v(10.0, 0.14, 0.3);
+const ALTAR_HALF: Vec3 = v(1.7, 1.0, 0.45);
+/// 꼭짓점에 걸린 계약서.
+pub const DEED: Vec3 = v(10.0, 5.1, -4.3);
+/// 계약서의 글을 읽던 눈이 제단 너머로 물러난다.
+const PROW_EYE: [Vec3; 2] = [v(10.6, 6.3, 3.4), v(10.0, 7.2, 14.0)];
+const PROW_LOOK: [Vec3; 2] = [DEED, v(10.0, 2.2, -1.6)];
+
 static SHOPS: &[Shop] = &[
     Shop {
         keep: Place::Hub,
@@ -133,6 +162,32 @@ static SHOPS: &[Shop] = &[
         trick: Some(Trick::NEW),
         build: narrows,
     },
+    Shop {
+        keep: Place::Crystal,
+        name: "서리의 거울 가게",
+        who: Speaker::Peddler(Place::Crystal),
+        stand: v(10.3, 0.0, -4.2),
+        exit: v(6.9, 0.0, -4.0),
+        view: View::fixed(RING_EYE[1], RING_LOOK[1]),
+        entry: Some(View::glide(RING_EYE, RING_LOOK)),
+        goods: [v(1.8, 0.5, 2.3), v(2.5, 0.5, -0.3), v(4.1, 0.5, -2.4), v(18.3, 0.5, 2.5)],
+        gift: None,
+        trick: Some(Trick::NEW),
+        build: ring,
+    },
+    Shop {
+        keep: Place::Heart,
+        name: "그믐의 외상 가게",
+        who: Speaker::Peddler(Place::Heart),
+        stand: v(10.0, 0.14, -1.3),
+        exit: v(2.9, 0.0, 2.0),
+        view: View::fixed(PROW_EYE[1], PROW_LOOK[1]),
+        entry: Some(View::glide(PROW_EYE, PROW_LOOK)),
+        goods: [v(6.95, 0.5, -0.1), v(13.05, 0.5, -1.7), v(14.6, 0.5, 0.4), v(16.4, 0.5, 2.6)],
+        gift: None,
+        trick: Some(Trick::NEW),
+        build: prow,
+    },
 ];
 
 pub fn row(keep: Place) -> &'static Shop {
@@ -143,7 +198,8 @@ pub fn row(keep: Place) -> &'static Shop {
 pub(crate) fn price(floor: &Floor, good: &Good, party: &Party) -> u32 {
     let won = row(floor.keep).gift.is_some_and(|most| good.price <= most) && party.deals.contains(&(floor.keep, false));
     // 깎은 값은 1닢 밑으로 내려가지 않는다.
-    let off = floor.trick.map_or(0, |t| t.off);
+    let signed = floor.keep == Place::Heart && party.deals.contains(&(Place::Heart, false));
+    let off = if signed { HALF } else { floor.trick.map_or(0, |t| t.off) };
     if won { 0 } else { (good.price * (100 - off)).div_ceil(100).max(1) }
 }
 
@@ -212,6 +268,49 @@ fn well(l: &mut Level) {
     furnish(l, Place::Garden);
 }
 
+/// 가운데에서 `far`만큼 떨어진, 각 `angle`의 자리.
+pub fn around(angle: f32, far: f32) -> Vec3 {
+    RING + v(angle.cos(), 0.0, -angle.sin()) * far
+}
+
+/// 얼어붙은 못을 반 바퀴 두른 온실. 바닥과 벽은 그림이 세운다.
+fn ring(l: &mut Level) {
+    l.wall(v(RING.x - 6.0, -1.4, RING.z - 6.0), v(RING.x + 6.0, -ICE, 6.0), Look::Floor);
+    for n in 0..=10 {
+        let angle = (n as f32 * 20.0 - 10.0).to_radians();
+        let mut block = |at: Vec3, half: Vec3, look: Look| l.blocks.push(Block { center: around(angle, at.z) + Vec3::Y * at.y, half, rot: Quat::from_rotation_y(angle - std::f32::consts::FRAC_PI_2), look });
+        block(v(0.0, -0.7, (POOL + WALK) / 2.0), v(1.9, 0.7, (WALK - POOL) / 2.0 + 0.1), Look::Floor);
+        block(v(0.0, 28.0, WALK + 0.5), v(1.9, 30.0, 0.5), Look::Unseen);
+    }
+    // 카메라 쪽에는 그린 벽이 없다. 이야기하는 눈이 넘어 다니게 `Level::seen`이 벽으로 치는 높이보다 낮춘다.
+    l.wall(v(-1.0, -2.0, 4.6), v(21.0, 36.0, 6.0), Look::Unseen);
+    // 문을 품은 돌 현관
+    l.wall(v(4.7, -2.0, -8.0), v(9.1, 58.0, -4.6), Look::Unseen);
+    for angle in SEATS {
+        let at = around(angle, CHESTS) + Vec3::Y * CHEST.y;
+        l.blocks.push(Block { center: at, half: CHEST, rot: Quat::from_rotation_y(angle - std::f32::consts::FRAC_PI_2), look: Look::Unseen });
+    }
+    furnish(l, Place::Crystal);
+}
+
+/// 뱃머리처럼 북쪽으로 모이는 세모난 방. 남서쪽에 문간이 붙었다. 바닥과 벽은 그림이 세운다.
+fn prow(l: &mut Level) {
+    l.wall(v(0.0, -1.4, -8.0), v(21.0, 0.0, 6.0), Look::Floor);
+    // 카메라 쪽에는 그린 벽이 없다. 이야기하는 눈이 넘어 다니게 `Level::seen`이 벽으로 치는 높이보다 낮춘다.
+    l.wall(v(-1.0, -2.0, 4.6), v(21.0, 36.0, 6.0), Look::Unseen);
+    // 문간의 북쪽과 서쪽 벽
+    l.wall(v(0.0, -2.0, -0.8), v(5.6, 58.0, 0.4), Look::Unseen);
+    l.wall(v(-0.8, -2.0, 0.0), v(0.4, 58.0, 6.0), Look::Unseen);
+    for (end, side) in WINGS.into_iter().zip([-1.0, 1.0]) {
+        let way = end - PROW;
+        let out = v(way.z * side, 0.0, -way.x * side).normalize();
+        l.blocks.push(Block { center: (PROW + end) / 2.0 + out * 0.5 + Vec3::Y * 28.0, half: v(0.5, 30.0, way.length() / 2.0), rot: Quat::from_rotation_y(way.x.atan2(way.z)), look: Look::Unseen });
+    }
+    l.wall(ALTAR - v(2.3, 0.6, 2.9), ALTAR + v(2.3, 0.0, 1.7), Look::Floor);
+    l.wall(ALTAR - ALTAR_HALF.with_y(0.0), ALTAR + ALTAR_HALF, Look::Unseen);
+    furnish(l, Place::Heart);
+}
+
 /// 단지에 담긴 바람. 성을 띄우던 것은 `Lift`다.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Gale {
@@ -238,10 +337,12 @@ pub struct Trick {
     pub off: u32,
     pub dice: Dice,
     pub hand: Hand,
+    pub glass: Glass,
+    pub pact: Pact,
 }
 
 impl Trick {
-    const NEW: Self = Self { gale: None, left: 0, off: 0, dice: Dice::NEW, hand: Hand::NEW };
+    const NEW: Self = Self { gale: None, left: 0, off: 0, dice: Dice::NEW, hand: Hand::NEW, glass: Glass::NEW, pact: Pact::NEW };
 }
 
 /// 모리의 주사위. 두 번까지 던지고 좋은 쪽을 친다. 둘이면 한 번씩, 혼자면 두 번 던진다.
@@ -298,6 +399,92 @@ impl Hand {
     }
 }
 
+/// 서리의 거울과 궤짝 넷. 0번 궤짝만 진짜이고, 거울은 거짓된 것만 비추므로 진짜는 비치지 않는다.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Glass {
+    /// 거울이 선 각과, 지금 끌려가는 중인지.
+    pub at: f32,
+    pub swung: bool,
+    /// 궤짝마다 놓인 자리와, 자리를 바꾸기 전의 자리.
+    pub seats: [usize; 4],
+    pub was: [usize; 4],
+    /// 잘못 건드린 궤짝과 그 뒤의 틱. `MIXED`면 모두 멎었다.
+    pub tried: usize,
+    pub age: u32,
+    /// 진짜를 연 뒤의 틱. 0이면 아직 닫혀 있다.
+    pub open: u32,
+}
+
+impl Glass {
+    const NEW: Self = Self::deal(0);
+
+    /// 자리를 `seed`만큼 돌려 놓는다. 거울은 비치는 궤짝 앞에서 시작해, 비친 모습이 무엇인지부터 보인다.
+    const fn deal(seed: usize) -> Self {
+        let seats = [seed % 4, (seed + 1) % 4, (seed + 2) % 4, (seed + 3) % 4];
+        Self { at: SEATS[seats[1]], swung: false, seats, was: seats, tried: 0, age: MIXED, open: 0 }
+    }
+
+    /// 거울이 마주한 궤짝.
+    pub fn faces(&self) -> Option<usize> {
+        (0..4).find(|&n| self.age >= MIXED && (SEATS[self.seats[n]] - self.at).abs() < 0.12)
+    }
+
+    /// `n`번 궤짝의 자리와 각. 자리를 바꾸는 동안은 번갈아 안팎으로 비켜 미끄러진다.
+    pub fn chest(&self, n: usize) -> (Vec3, f32) {
+        let s = (self.age.saturating_sub(RATTLE) as f32 / (MIXED - RATTLE) as f32).min(1.0);
+        let near = s * s * (3.0 - 2.0 * s);
+        let angle = SEATS[self.was[n]] + (SEATS[self.seats[n]] - SEATS[self.was[n]]) * near;
+        let wave = (std::f32::consts::PI * s).sin();
+        (around(angle, CHESTS + if n % 2 == 0 { 1.1 } else { -1.1 } * wave) + Vec3::Y * 0.3 * (std::f32::consts::PI * 5.0 * s).sin().abs() * wave, angle)
+    }
+
+    /// 거울을 잡을 수 있는 자리면 그 사람이 선 각.
+    fn grip(&self, pos: Vec3) -> Option<f32> {
+        let out = pos - RING;
+        let angle = (-out.z).atan2(out.x);
+        (out.with_y(0.0).length() > BEHIND && (angle - self.at).abs() < 0.24 && pos.y < 1.5).then_some(angle)
+    }
+}
+
+/// 그믐의 외상 계약. 맺은 것은 `Party::deals`와 `Party::debt`에 남고, 여기에는 손을 얹은 틱만 있다.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Pact {
+    /// 이번에 들어와 조건을 다 읽었다. 그 전에는 맺을 수 없다.
+    pub read: bool,
+    /// 사람마다 손을 얹고 있는 틱과, 다 얹은 인장이 식기까지 남은 틱.
+    pub holds: [u32; 2],
+    pub seals: [u32; 2],
+    before: [bool; 2],
+}
+
+impl Pact {
+    const NEW: Self = Self { read: false, holds: [0; 2], seals: [0; 2], before: [true; 2] };
+}
+
+/// 제단에 손을 얹으면 일어나는 일.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Bond {
+    /// 조건을 읽는다.
+    Read,
+    Sign,
+    /// 외상으로 사기 전에 물린다.
+    Void,
+    /// 남은 값을 갚는다.
+    Pay,
+}
+
+/// 궤짝의 반. 잘못 연 궤짝이 덜컹거리는 틱과, 자리를 다 바꾸기까지의 틱.
+const CHEST: Vec3 = v(0.72, 0.5, 0.45);
+pub const RATTLE: u32 = 34;
+pub const MIXED: u32 = 110;
+/// 거울이 1초에 따라오는 각과, 진짜를 열면 깎아 주는 백분율.
+const SWING: f32 = 1.0;
+const TRUTH: u32 = 30;
+/// 인장이 찍히기까지 손을 얹는 틱, 찍힌 인장이 짝을 기다리는 틱, 외상으로 깎이는 백분율.
+pub const PLEDGE: u32 = 60;
+pub const WAIT: u32 = 90;
+const HALF: u32 = 50;
+
 /// 주사위가 구르는 틱과, 놓인 주사위의 반. 면까지의 거리다.
 pub const ROLL: u32 = 90;
 pub const DIE: f32 = 0.6;
@@ -318,6 +505,14 @@ pub mod cue {
     pub const TIGHT: u8 = 5;
     pub const SEAL: u8 = 6;
     pub const SLAM: u8 = 7;
+    pub const ROLL: u8 = 8;
+    pub const RATTLE: u8 = 9;
+    pub const SLIDE: u8 = 10;
+    pub const TRUE: u8 = 11;
+    pub const STAMP: u8 = 12;
+    pub const SIGN: u8 = 13;
+    pub const VOID: u8 = 14;
+    pub const PAID: u8 = 15;
 }
 
 /// 스무 면의 바깥쪽과, 그 면에 새긴 수의 위쪽. 마주 보는 두 면의 합은 21이다.
@@ -615,6 +810,8 @@ impl World {
         // 주인과 인사한 뒤에는 방을 다시 둘러보이지 않는다.
         floor.visited[0] = [Scene::Meet(floor.keep), Scene::Late(floor.keep)].iter().any(|s| self.told.contains(s));
         let exit = floor.doors[0].pos;
+        // 들어올 때마다 진짜 궤짝의 자리가 다르다.
+        floor.trick = floor.trick.map(|t| Trick { glass: Glass::deal(self.tick as usize / 7), ..t });
         for (p, side) in self.players.iter_mut().zip([-0.9, 0.9]) {
             if let Some(p) = p {
                 p.seat(exit + Vec3::new(side, RADIUS, 1.6), Vec3::Z);
@@ -698,7 +895,69 @@ impl World {
 
     /// 주인에게 말을 걸기 전에 가게의 놀이에 먼저 답한다. 놀이가 받았으면 `true`.
     pub(crate) fn haggle(&mut self, pos: Vec3) -> bool {
-        self.answer(pos) || self.uncork(pos)
+        self.answer(pos) || self.uncork(pos) || self.unlock(pos) || self.pledge(pos)
+    }
+
+    fn trick(&mut self, keep: Place) -> Option<&mut Trick> {
+        self.level.floor.as_mut().filter(|f| f.keep == keep).and_then(|f| f.trick.as_mut())
+    }
+
+    /// 거울을 잡고 끌 수 있는 자리인지.
+    pub fn at_glass(&self, pos: Vec3) -> bool {
+        self.level.floor.as_ref().filter(|f| f.keep == Place::Crystal && f.offer(pos, &self.party).is_none()).and_then(|f| f.trick).is_some_and(|t| t.glass.grip(pos).is_some())
+    }
+
+    /// 지금 열어 볼 수 있는 궤짝. 진짜를 연 다음에는 없다.
+    pub fn at_chest(&self, pos: Vec3) -> Option<usize> {
+        let floor = self.level.floor.as_ref().filter(|f| f.keep == Place::Crystal && f.offer(pos, &self.party).is_none())?;
+        let glass = floor.trick?.glass;
+        let near = |at: Vec3| (at - pos).with_y(0.0).length();
+        let free = glass.open == 0 && glass.age >= MIXED && glass.grip(pos).is_none() && pos.y < 1.6;
+        (0..4).map(|n| (n, near(glass.chest(n).0))).filter(|c| free && c.1 < 1.5 && floor.folks.iter().all(|f| near(f.pos) > c.1)).min_by(|a, b| a.1.total_cmp(&b.1)).map(|c| c.0)
+    }
+
+    /// 거울을 잡거나 궤짝을 열었으면 `true`. 진짜면 물건 하나를 깎아 주고, 아니면 덜컹거리다 모두 자리를 바꾼다.
+    fn unlock(&mut self, pos: Vec3) -> bool {
+        if self.at_glass(pos) {
+            return true;
+        }
+        let Some(n) = self.at_chest(pos) else { return false };
+        let Some(trick) = self.trick(Place::Crystal) else { return false };
+        let at = trick.glass.chest(n).0 + Vec3::Y;
+        if n == 0 {
+            (trick.glass.open, trick.off) = (1, TRUTH);
+            self.notify(Event::Cue(cue::TRUE), at);
+            self.tell(Scene::Deal(Place::Crystal, 0));
+        } else {
+            (trick.glass.tried, trick.glass.age, trick.glass.was) = (n, 0, trick.glass.seats);
+            self.notify(Event::Cue(cue::RATTLE), at);
+        }
+        true
+    }
+
+    /// 제단 앞에서 할 수 있는 일. 다 갚은 뒤에는 없다.
+    pub fn at_altar(&self, pos: Vec3) -> Option<Bond> {
+        let floor = self.level.floor.as_ref().filter(|f| f.keep == Place::Heart && f.offer(pos, &self.party).is_none())?;
+        let to = pos - ALTAR;
+        let near = to.x.abs() < 2.2 && (0.0..2.2).contains(&to.z) && pos.y < 1.6;
+        let pact = floor.trick.filter(|_| near)?.pact;
+        match self.party.deals.iter().find(|d| d.0 == Place::Heart) {
+            None if pact.read => Some(Bond::Sign),
+            None => Some(Bond::Read),
+            Some((_, false)) => Some(Bond::Void),
+            _ => (self.party.debt > 0).then_some(Bond::Pay),
+        }
+    }
+
+    /// 제단 앞에서 누르면 먼저 조건을 다 읽어 준다. 그다음부터 손을 얹는 것은 `step_pact`가 본다.
+    fn pledge(&mut self, pos: Vec3) -> bool {
+        let Some(bond) = self.at_altar(pos) else { return false };
+        if bond == Bond::Read && let Some(trick) = self.trick(Place::Heart) {
+            // 읽느라 누른 버튼으로 맺어지지 않게, 놓았다가 다시 눌러야 한다.
+            trick.pact = Pact { read: true, ..Pact::NEW };
+            self.again(Scene::Deal(Place::Heart, 0));
+        }
+        true
     }
 
     /// 가게에서 살 것도 말 걸 사람도 앞에 없을 때의 몸짓. 주사위 위로 뛰어내리거나 판을 내려찍으면 던진다. 열쇠는 `step_hand`가 누르는 동안을 본다.
@@ -733,6 +992,10 @@ impl World {
             let keep = floor.keep;
             floor.trick = floor.trick.map(|t| Trick { off: 0, dice: Dice { was: t.dice.face(), ..Dice::NEW }, hand: Hand { latch: t.hand.latch, ..Hand::NEW }, ..t });
             self.party.deals.iter_mut().for_each(|d| d.1 |= d.0 == keep);
+            if keep == Place::Heart {
+                self.party.debt = list - price;
+                self.again(Scene::Deal(keep, 2));
+            }
         }
     }
 
@@ -781,6 +1044,8 @@ impl World {
         match self.level.floor.as_ref().filter(|f| f.trick.is_some()).map(|f| f.keep) {
             Some(Place::Hub) => self.step_dice(),
             Some(Place::Clock) => self.step_hand(),
+            Some(Place::Crystal) => self.step_glass(),
+            Some(Place::Heart) => self.step_pact(),
             Some(_) => self.step_gale(),
             None => {}
         }
@@ -913,6 +1178,93 @@ impl World {
                 _ => {}
             }
         }
+    }
+
+    /// 거울은 잡고 걷는 사람을 따라 레일을 돌고, 놓으면 그 자리에 선다. 덜컹거린 궤짝들은 자리를 바꾼다.
+    fn step_glass(&mut self) {
+        let Some(mut glass) = self.trick(Place::Crystal).map(|t| t.glass) else { return };
+        let was = glass;
+        let pull = self.players.iter().flatten().filter(|p| p.active() && p.held.special).find_map(|p| glass.grip(p.pos));
+        if let Some(to) = pull {
+            glass.at = (glass.at + (to - glass.at).clamp(-SWING * DT, SWING * DT)).clamp(RAIL[0], RAIL[1]);
+        }
+        glass.swung = (glass.at - was.at).abs() > 1e-4;
+        glass.age = (was.age + 1).min(MIXED);
+        glass.open += u32::from(was.open > 0);
+        let slide = was.age < RATTLE && glass.age == RATTLE;
+        if slide {
+            let by = 1 + self.tick as usize / 7 % 3;
+            glass.seats = was.seats.map(|s| (s + by) % 4);
+        }
+        if let Some(t) = self.trick(Place::Crystal) {
+            t.glass = glass;
+        }
+        // 끌리는 동안 바퀴 소리가 이어진다.
+        if glass.swung && (!was.swung || self.tick % 24 == 0) {
+            self.notify(Event::Cue(cue::ROLL), around(glass.at, GLASS));
+        }
+        if slide {
+            self.notify(Event::Cue(cue::SLIDE), around(SEATS[1], CHESTS));
+        }
+        if was.age < MIXED && glass.age == MIXED {
+            self.tell(Scene::Deal(Place::Crystal, 1));
+        }
+    }
+
+    /// 제단에 손을 얹은 틱을 세고, 있는 사람의 인장이 모두 찍히면 계약을 맺거나 물리거나 갚는다.
+    fn step_pact(&mut self) {
+        let Some(mut pact) = self.trick(Place::Heart).map(|t| t.pact) else { return };
+        let mut stamps = vec![];
+        for i in 0..2 {
+            let p = self.players[i].as_ref().filter(|p| p.active());
+            let bond = p.and_then(|p| self.at_altar(p.pos)).filter(|&b| b != Bond::Read);
+            let held = p.is_some_and(|p| p.held.special);
+            let on = held && bond.is_some() && (pact.holds[i] > 0 || !pact.before[i]);
+            pact.before[i] = held;
+            pact.holds[i] = if on { (pact.holds[i] + 1).min(PLEDGE) } else { 0 };
+            if pact.holds[i] < PLEDGE {
+                pact.seals[i] = pact.seals[i].saturating_sub(1);
+            } else {
+                stamps.extend((pact.seals[i] == 0).then_some(i));
+                pact.seals[i] = WAIT;
+            }
+        }
+        // 버블에 싸였거나 떠난 짝을 기다리지 않는다.
+        let agreed = (0..2).any(|i| pact.seals[i] > 0) && (0..2).all(|i| pact.seals[i] > 0 || self.players[i].as_ref().is_none_or(|p| !p.active()));
+        if agreed {
+            // 얹은 손을 떼었다가 다시 얹어야 다음 일이 된다.
+            pact = Pact { read: true, ..Pact::NEW };
+        }
+        if let Some(t) = self.trick(Place::Heart) {
+            t.pact = pact;
+        }
+        for i in stamps {
+            self.notify(Event::Cue(cue::STAMP), ALTAR + v([-0.8, 0.8][i], 1.2, 0.0));
+        }
+        if agreed {
+            self.strike_deal();
+        }
+    }
+
+    /// 외상을 맺고, 사기 전이면 물리고, 산 뒤면 갚는다. 동전은 여기서 스스로 갚을 때만 받는다.
+    fn strike_deal(&mut self) {
+        let (n, line) = match self.party.deals.iter().position(|d| d.0 == Place::Heart) {
+            None => {
+                self.party.deals.push((Place::Heart, false));
+                (cue::SIGN, 1)
+            }
+            Some(n) if !self.party.deals[n].1 => {
+                self.party.deals.remove(n);
+                (cue::VOID, 3)
+            }
+            _ if self.party.purse < self.party.debt => (cue::LOW, 5),
+            _ => {
+                self.party.purse -= std::mem::take(&mut self.party.debt);
+                (cue::PAID, 4)
+            }
+        };
+        self.notify(Event::Cue(n), ALTAR + Vec3::Y * 1.4);
+        self.again(Scene::Deal(Place::Heart, line));
     }
 
     /// 단지에서 나온 바람이 몸을 옮긴다. 벽은 다음 틱에 `step_player`가 막는다.
@@ -1227,7 +1579,7 @@ mod tests {
     /// 들어서는 화면은 저마다 다른 곳에서 시작해, 놀던 화면의 자리에서 끝난다.
     #[test]
     fn the_entry_shot_ends_on_the_resting_view() {
-        for (keep, from, near) in [(Place::Garden, WELL, 2.0), (Place::Hub, PIT, 6.0), (Place::Clock, DIAL, 6.0)] {
+        for (keep, from, near) in [(Place::Garden, WELL, 2.0), (Place::Hub, PIT, 6.0), (Place::Clock, DIAL, 6.0), (Place::Crystal, RING, 2.0), (Place::Heart, ALTAR, 3.5)] {
             let shop = row(keep);
             let (Some(View::Rail { eye, look, .. }), View::Fixed(rest)) = (shop.entry, shop.view) else { panic!("움직이는 화면과 멎은 화면이어야 한다") };
             assert!((eye[1], look[1]) == (rest.eye, rest.target) && (eye[0] - from).with_y(0.0).length() < near, "{keep:?}");
@@ -1245,6 +1597,8 @@ mod tests {
             let (keep, who, title) = match place {
                 Place::Garden => (place, Speaker::Peddler(place), "달래의 바람 가게"),
                 Place::Clock => (place, Speaker::Peddler(place), "한결의 태엽 가게"),
+                Place::Crystal => (place, Speaker::Peddler(place), "서리의 거울 가게"),
+                Place::Heart => (place, Speaker::Peddler(place), "그믐의 외상 가게"),
                 _ => (Place::Hub, Speaker::Keeper, "모리의 상점"),
             };
             let floor = w.level.floor.as_ref().unwrap();
@@ -1683,7 +2037,7 @@ mod tests {
     /// 둘 다 나갔다가 가게 안에서 다시 들어와도 벽 뒤가 아니라 문 앞에 서고, 짝도 그 곁에 선다.
     #[test]
     fn coming_back_inside_a_shop_starts_at_its_door() {
-        for place in [Place::Hub, Place::Garden, Place::Clock] {
+        for place in [Place::Hub, Place::Garden, Place::Clock, Place::Crystal, Place::Heart] {
             for first in 0..2 {
                 let mut w = visit(place, 2, 0);
                 w.leave(0);
@@ -1703,7 +2057,7 @@ mod tests {
     /// 문으로 막 들어서서 인사하는 동안, 말하는 이마다 얼굴이 알아볼 만한 거리에서 보인다.
     #[test]
     fn a_greeting_shows_every_speaker_from_a_fair_distance() {
-        for place in [Place::Hub, Place::Garden, Place::Clock] {
+        for place in [Place::Hub, Place::Garden, Place::Clock, Place::Crystal, Place::Heart] {
             for players in [1, 2] {
                 let mut w = visit(place, players, 0);
                 w.told = vec![Scene::Start];
@@ -1730,7 +2084,7 @@ mod tests {
     /// 새 가게에서도 놀지 않고 제값에 모두 살 수 있고, 물건과 문과 주인의 자리가 겹치지 않는다.
     #[test]
     fn list_price_and_every_spot_work_in_the_new_shops() {
-        for (place, wares) in [(Place::Hub, [(Ware::Lens, 5), (Ware::Boots, 10), (Ware::Basket, 15), (Ware::Cake, 30)]), (Place::Clock, [(Ware::Basket, 15), (Ware::Cake, 30), (Ware::Weapon(FAN), 6), (Ware::Weapon(HOPPER), 8)])] {
+        for (place, wares) in [(Place::Hub, [(Ware::Lens, 5), (Ware::Boots, 10), (Ware::Basket, 15), (Ware::Cake, 30)]), (Place::Clock, [(Ware::Basket, 15), (Ware::Cake, 30), (Ware::Weapon(FAN), 6), (Ware::Weapon(HOPPER), 8)]), (Place::Crystal, [(Ware::Lens, 5), (Ware::Boots, 10), (Ware::Basket, 15), (Ware::Cake, 30)]), (Place::Heart, [(Ware::Lens, 5), (Ware::Boots, 10), (Ware::Basket, 15), (Ware::Cake, 30)])] {
             let mut w = visit(place, 1, 0);
             let floor = w.level.floor.clone().unwrap();
             for (ware, price) in wares {
@@ -1759,5 +2113,266 @@ mod tests {
         run(&mut w, LIGHT.done + 5, [IDLE; 2]);
         assert_eq!(w.place(), Place::Garden);
         assert!(w.players.iter().flatten().filter(|p| p.active()).count() == 2);
+    }
+
+    fn glass(w: &World) -> Glass {
+        trick(w).glass
+    }
+
+    /// `i`가 거울을 잡고 걸어 `n`번 자리 앞까지 끈다. 버튼을 놓으면 거울은 그 자리에 선다.
+    fn swing(w: &mut World, i: usize, n: usize) {
+        let at = around(glass(w).at, 9.0) + Vec3::Y * RADIUS;
+        w.players[i].as_mut().unwrap().seat(at, Vec3::NEG_Z);
+        w.step([IDLE; 2]);
+        for t in 0.. {
+            assert!(t < 400, "거울이 {n}번 자리까지 오지 않는다: {}", glass(w).at);
+            if (glass(w).at - SEATS[n]).abs() < 0.04 {
+                break;
+            }
+            let mut inputs = [IDLE; 2];
+            inputs[i] = Input { stick: crate::castle::walk(w, i, around(SEATS[n], 9.0)), ..PRESS };
+            w.step(inputs);
+        }
+        w.step([IDLE; 2]);
+    }
+
+    fn open_chest(w: &mut World, i: usize, n: usize) {
+        let at = around(SEATS[glass(w).seats[n]], CHESTS - 1.2);
+        w.players[i].as_mut().unwrap().seat(at + Vec3::Y * RADIUS, Vec3::NEG_Z);
+        run(w, 2, [IDLE; 2]);
+        let mut inputs = [IDLE; 2];
+        inputs[i] = PRESS;
+        w.step(inputs);
+        w.step([IDLE; 2]);
+    }
+
+    /// 거울에 비치지 않는 자리를 끝까지 살펴 찾는다.
+    fn unmirrored(w: &mut World, i: usize) -> usize {
+        let blank: Vec<usize> = (0..4).filter(|&seat| {
+            swing(w, i, seat);
+            glass(w).faces() == Some(0)
+        }).collect();
+        assert_eq!(blank.len(), 1);
+        blank[0]
+    }
+
+    /// 누구 혼자서도, 한 사람이 거울을 끌고 한 사람이 열어도 이긴다. 깎은 값은 물건 하나에만 듣고, 나갔다 오면 다시 할 수 있다.
+    #[test]
+    fn the_chest_without_a_reflection_is_found_alone_and_together() {
+        for (players, i, who) in [(1, 0, 0), (1, 1, 1), (2, 0, 1), (2, 1, 0)] {
+            let mut w = visit(Place::Crystal, players, i);
+            // 처음에는 비치는 궤짝 앞에 서서 무엇을 보여 주는 거울인지 알린다.
+            assert!(glass(&w).faces().is_some_and(|n| n != 0));
+            for _ in 0..2 {
+                w.party.purse = 60;
+                let seat = unmirrored(&mut w, i);
+                assert_eq!(glass(&w).seats[0], seat);
+                open_chest(&mut w, who, 0);
+                assert!(glass(&w).open > 0 && cost(&w, Ware::Cake) == 21, "{players} {i} {who}");
+                take(&mut w, Ware::Cake);
+                assert!(w.party.purse == 39 && cost(&w, Ware::Cake) == 30 && w.party.deals.is_empty());
+                // 연 궤짝은 다시 열리지 않는다.
+                open_chest(&mut w, who, 0);
+                assert_eq!(trick(&w).off, 0);
+                for _ in 0..2 {
+                    w.depart(Place::Shop, 0);
+                    run(&mut w, LIGHT.done + 2, [IDLE; 2]);
+                }
+                look_round(&mut w);
+                assert_eq!(glass(&w).open, 0);
+            }
+        }
+    }
+
+    /// 잘못 연 궤짝은 덜컹거리다 모두 자리를 바꿀 뿐 잃는 것이 없고, 몇 번을 틀려도 이길 수 있다. 궤짝은 다니는 길에서 벗어나지 않는다.
+    #[test]
+    fn a_wrong_chest_costs_nothing_and_moves_the_true_one() {
+        let mut w = visit(Place::Crystal, 2, 0);
+        w.party.purse = 7;
+        let before = (w.party.clone(), w.heroes.each_ref().map(|h| h.hp));
+        for n in [1, 2, 3, 1, 2] {
+            let was = glass(&w).seats;
+            open_chest(&mut w, 0, n);
+            assert!(glass(&w).tried == n && glass(&w).faces().is_none() && trick(&w).off == 0);
+            for _ in 0..MIXED {
+                let ats = [0, 1, 2, 3].map(|n| glass(&w).chest(n).0);
+                assert!(ats.iter().all(|a| ((*a - RING).with_y(0.0).length() - CHESTS).abs() < 1.2 && a.y < 0.5));
+                w.step([IDLE; 2]);
+            }
+            let now = glass(&w).seats;
+            let mut sorted = now;
+            sorted.sort();
+            assert!(now[0] != was[0] && sorted == [0, 1, 2, 3], "{was:?} {now:?}");
+        }
+        assert!((&w.party, w.heroes.each_ref().map(|h| h.hp)) == (&before.0, before.1));
+        open_chest(&mut w, 1, 0);
+        assert_eq!(trick(&w).off, 30);
+    }
+
+    /// 거울은 잡은 사람만 따라가고, 놓거나 멀어지면 그 자리에 선다. 레일 끝을 넘지 않는다.
+    #[test]
+    fn the_mirror_follows_only_the_hand_that_holds_it() {
+        let mut w = visit(Place::Crystal, 1, 0);
+        swing(&mut w, 0, 0);
+        let at = glass(&w).at;
+        w.players[0].as_mut().unwrap().seat(around(SEATS[2], 9.0) + Vec3::Y * RADIUS, Vec3::NEG_Z);
+        run(&mut w, 60, [PRESS, IDLE]);
+        assert_eq!(glass(&w).at, at);
+        for (from, to) in [(0, 3), (3, 0)] {
+            swing(&mut w, 0, from);
+            swing(&mut w, 0, to);
+            let far = around(if to == 3 { 0.2 } else { 1.7 }, 9.0);
+            for _ in 0..120 {
+                let stick = crate::castle::walk(&w, 0, far);
+                w.step([Input { stick, ..PRESS }, IDLE]);
+            }
+            assert!((RAIL[0]..=RAIL[1]).contains(&glass(&w).at), "{}", glass(&w).at);
+        }
+    }
+
+    /// 제단 앞에 나란히 선다.
+    fn at_altar(players: usize, alone: usize) -> World {
+        let mut w = visit(Place::Heart, players, alone);
+        // 심장부는 앞의 세 층을 깨야 열린다.
+        [Place::Garden, Place::Clock, Place::Crystal].into_iter().for_each(|p| w.party.clear(p));
+        kneel(&mut w);
+        w
+    }
+
+    fn kneel(w: &mut World) {
+        for (p, side) in w.players.iter_mut().zip([-0.8, 0.8]) {
+            p.iter_mut().for_each(|p| p.seat(ALTAR + v(side, RADIUS, 1.1), Vec3::NEG_Z));
+        }
+        run(w, 3, [IDLE; 2]);
+    }
+
+    /// 있는 사람이 모두 `ticks`동안 손을 얹었다가 뗀다.
+    fn press(w: &mut World, ticks: u32) {
+        let inputs = w.players.each_ref().map(|p| if p.is_some() { PRESS } else { IDLE });
+        run(w, ticks, inputs);
+        run(w, 2, [IDLE; 2]);
+    }
+
+    const HEART: Place = Place::Heart;
+
+    /// 조건을 다 듣기 전에는 아무리 오래 눌러도 맺어지지 않는다. 이야기를 켜면 그 조건이 실제로 나온다.
+    #[test]
+    fn full_terms_come_before_any_signature() {
+        for (players, alone) in [(1, 0), (1, 1), (2, 0)] {
+            let mut w = at_altar(players, alone);
+            let first = w.players.iter().flatten().next().unwrap().pos;
+            assert_eq!(w.at_altar(first), Some(Bond::Read));
+            press(&mut w, PLEDGE * 4);
+            assert!(w.party.deals.is_empty() && w.at_altar(first) == Some(Bond::Sign));
+            press(&mut w, PLEDGE + 3);
+            assert_eq!(w.party.deals, [(HEART, false)]);
+        }
+        let mut w = at_altar(1, 0);
+        (w.story, w.told) = (true, vec![Scene::Start, Scene::Meet(HEART)]);
+        w.step([PRESS, IDLE]);
+        assert_eq!(w.talk.as_ref().map(|t| t.scene), Some(Scene::Deal(HEART, 0)));
+        let terms: String = crate::chat::deal(HEART, 0).iter().map(|l| l.text).collect();
+        for word in ["절반 값", "한 번뿐", "나머지 절반을 갚거나 보스가 하나 쓰러질 때까지", "과일은 체력을 절반만", "물릴 수 있네", "둘 다 얹어야"] {
+            assert!(terms.contains(word), "{word}");
+        }
+    }
+
+    /// 둘이면 90틱 안에 함께 손을 얹어야 하고, 도중에 떼면 아무 일도 없다. 짝이 떠나거나 쓰러지면 혼자 맺는다.
+    #[test]
+    fn the_pact_needs_every_hand_that_is_there() {
+        for (late, signed) in [(WAIT - PLEDGE, true), (WAIT - 5, true), (WAIT + 5, false)] {
+            let mut w = at_altar(2, 0);
+            press(&mut w, 1);
+            // 앞사람은 인장이 찍히자마자 손을 뗀다.
+            for t in 0..late + PLEDGE + 5 {
+                w.step([if t < PLEDGE { PRESS } else { IDLE }, if t >= late { PRESS } else { IDLE }]);
+            }
+            assert_eq!(!w.party.deals.is_empty(), signed, "{late}");
+        }
+        let mut w = at_altar(2, 0);
+        press(&mut w, 1);
+        for _ in 0..4 {
+            press(&mut w, PLEDGE - 5);
+        }
+        run(&mut w, PLEDGE * 3, [PRESS, IDLE]);
+        assert!(w.party.deals.is_empty());
+        w.leave(1);
+        run(&mut w, 2, [PRESS, IDLE]);
+        assert_eq!(w.party.deals, [(HEART, false)]);
+    }
+
+    fn reload(w: &World) -> World {
+        let mut again = World::new(Level::of(HEART));
+        assert!(again.restore(&serde_json::from_str(&serde_json::to_string(&w.save()).unwrap()).unwrap()));
+        again
+    }
+
+    fn reenter(w: &mut World) {
+        for _ in 0..2 {
+            w.depart(Place::Shop, 0);
+            run(w, LIGHT.done + 2, [IDLE; 2]);
+        }
+        look_round(w);
+        kneel(w);
+    }
+
+    /// 맺으면 절반 값, 물리면 제값, 하나를 사면 나머지가 빚이 된다. 어느 때 저장해도 그대로고, 갚으면 다시 맺지 못한다.
+    #[test]
+    fn the_bargain_is_kept_voided_owed_and_paid_and_happens_once() {
+        for (players, alone) in [(1, 0), (1, 1), (2, 0)] {
+            let mut w = at_altar(players, alone);
+            press(&mut w, 1);
+            press(&mut w, PLEDGE + 3);
+            assert_eq!([Ware::Lens, Ware::Boots, Ware::Basket, Ware::Cake].map(|g| cost(&w, g)), [3, 5, 8, 15]);
+            // 오래 누르고 있어도 곧바로 물려지지 않는다.
+            press(&mut w, PLEDGE + 3);
+            assert!(w.party.deals.is_empty() && cost(&w, Ware::Cake) == 30, "물리면 제값");
+            press(&mut w, PLEDGE * 3);
+            assert_eq!(w.party.deals, [(HEART, false)], "한 번 누르는 동안 한 가지 일만 한다");
+            assert_eq!(reload(&w).party.deals, w.party.deals);
+            reenter(&mut w);
+            assert_eq!(cost(&w, Ware::Cake), 15, "나갔다 와도 서명은 남는다");
+            w.party.purse = 15;
+            take(&mut w, Ware::Cake);
+            assert!(w.party.purse == 0 && w.party.debt == 15 && w.party.deals == [(HEART, true)]);
+            assert!(cost(&w, Ware::Basket) == 15 && reload(&w).party.debt == 15 && reload(&w).party.deals == [(HEART, true)]);
+            kneel(&mut w);
+            press(&mut w, PLEDGE + 3);
+            assert_eq!(w.party.debt, 15, "모자라면 받지 않는다");
+            w.party.purse = 20;
+            run(&mut w, 300, [IDLE; 2]);
+            assert_eq!((w.party.purse, w.party.debt), (20, 15), "동전을 스스로 가져가지 않는다");
+            press(&mut w, PLEDGE + 3);
+            assert_eq!((w.party.purse, w.party.debt), (5, 0));
+            reenter(&mut w);
+            assert_eq!(w.at_altar(ALTAR + v(0.0, RADIUS, 1.1)), None);
+            press(&mut w, 1);
+            press(&mut w, PLEDGE * 2);
+            assert!(w.party.deals == [(HEART, true)] && w.party.debt == 0);
+        }
+    }
+
+    /// 빚진 채로도 물건은 모두 제값에 살 수 있고, 쓰러져도 다시 일어나며, 나가는 문은 늘 열린다.
+    #[test]
+    fn a_debt_never_strands_anyone() {
+        for (players, alone) in [(1, 0), (1, 1), (2, 0)] {
+            let mut w = at_altar(players, alone);
+            press(&mut w, 1);
+            press(&mut w, PLEDGE + 3);
+            w.party.purse = 30;
+            take(&mut w, Ware::Cake);
+            assert!(w.party.debt == 15);
+            take(&mut w, Ware::Boots);
+            assert!(w.party.has(Ware::Boots) && w.party.purse == 5);
+            w.depart(Place::Shop, 0);
+            run(&mut w, LIGHT.done + 2, [IDLE; 2]);
+            assert_eq!(w.place(), HEART);
+            w.drain = true;
+            w.heroes.iter_mut().for_each(|h| h.hp = 0.01);
+            run(&mut w, 3, [IDLE; 2]);
+            assert!(w.players.iter().flatten().all(|p| !p.active()));
+            run(&mut w, 60 * 12, [IDLE; 2]);
+            assert!(w.players.iter().flatten().all(|p| p.active()) && w.heroes[if players == 2 { 0 } else { alone }].hp > 10.0);
+        }
     }
 }
