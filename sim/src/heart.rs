@@ -727,30 +727,6 @@ fn dodge(w: &World, i: usize, boss: &Boss) -> Option<Vec3> {
     (still < 2.0 && safe(best) > still).then_some(p.pos + best)
 }
 
-/// 지금 해야 할 일. 화면 아래에 뜬다.
-pub(crate) fn hint(b: &Boss, props: &[Prop]) -> Option<&'static str> {
-    let guards = || props.iter().filter(|p| p.kind.guards());
-    if guards().count() == 2 {
-        return Some(if guards().any(|p| p.down > 0) { "남은 하나도 어서 멈춰라!" } else { "거울과 바람개비를 함께 멈춰라" });
-    }
-    let marbles = props.iter().any(|p| matches!(p.kind, PropKind::Orbit(_)) && p.flung.is_none());
-    match b.act {
-        act::KITE => Some("바람을 탔다! 쏴서 떨어뜨려라"),
-        act::STORM if marbles => Some("구슬을 굴려 쳐 먹구름을 맞혀라"),
-        act::STORM => Some("비를 피하며 먹구름을 쏴라"),
-        act::BLINK => Some("사라졌다! 소용돌이를 조심해라"),
-        act::RUSH if b.ticks <= wind_up(b) => Some("움찔은 속임수다. 기다려라"),
-        act::RUSH => Some("옆으로 비켜 벽에 박게 해라"),
-        act::BOLT => Some("빛나는 줄 사이에 서라"),
-        act::SOB => Some("눈물이 없는 줄로 피해라"),
-        act::FLOOD => Some("밀려오는 물결을 뛰어넘어라"),
-        _ if marbles => Some("구슬을 쏴 깨거나 굴러 쳐라"),
-        // 다른 층의 도움말은 그 층의 동작 번호도 보므로 물건이 섞이는 마무리에서만 묻는다.
-        _ if b.form() == 3 => crystal::hint(b, props).or_else(|| clock::hint(b, props)).or_else(|| garden::hint(b, props)),
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::bot::{leap, line_up};
@@ -2452,7 +2428,7 @@ mod tests {
         }
     }
 
-    /// 장치를 하나도 풀지 않고 보스만 맞혀도 끝난다. 장치 둘을 멈추는 것은 마무리뿐이고, 도움말은 늘 화면에 들어간다.
+    /// 장치를 하나도 풀지 않고 보스만 맞혀도 끝난다. 장치 둘을 멈추는 것은 마무리뿐이다.
     #[test]
     fn plain_bubbles_always_win_in_the_end() {
         let mut w = stage(0, (act::DRIFT, 1), &[0]);
@@ -2473,7 +2449,6 @@ mod tests {
             }
             seen.insert(b.phase);
             assert!(b.phase >= 8 || !b.guard);
-            assert!(b.hint(&floor.props).is_none_or(|h| h.chars().count() <= 22));
         }
         panic!("이기지 못했다 {}", at(&w));
     }

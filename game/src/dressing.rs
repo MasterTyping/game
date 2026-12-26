@@ -28,7 +28,7 @@ pub struct Spot {
     pub at: Vec3,
     /// 벽에서 방 쪽으로, 단의 끝에서 바깥으로 향하는 수평 방향. 바닥 자리는 남쪽이다.
     pub out: Vec3,
-    /// 놓아도 사람과 길을 가리지 않는 높이. 천장 자리는 늘어뜨려도 되는 길이다. 안내판, 과녁, 문, 벽시계처럼 보여야 하는 것의 앞에서는 화면에서 그것에 닿기 전까지다.
+    /// 놓아도 사람과 길을 가리지 않는 높이. 천장 자리는 늘어뜨려도 되는 길이다. 과녁, 문, 벽시계처럼 보여야 하는 것의 앞에서는 화면에서 그것에 닿기 전까지다.
     pub high: f32,
     /// 자리마다 다른 0~1의 값. 배치가 같으면 늘 같다.
     pub luck: f32,
@@ -226,11 +226,10 @@ impl Shown {
     }
 }
 
-/// 안내판, 과녁, 고리, 문처럼 눈으로 찾아야 하는 것들.
+/// 과녁, 고리, 문처럼 눈으로 찾아야 하는 것들.
 fn shown(level: &Level, floor: &Floor) -> Vec<Shown> {
     let v = Vec3::new;
     let flat = |across: Vec3, wide: f32, tall: f32| across.abs() * wide + v(0.1, tall, 0.1);
-    let signs = level.signs.iter().map(|s| Bounds::of(s.pos, flat(s.across, 2.4, 1.3)));
     let boards = level.boards.iter().map(|b| Bounds::of(b.pos, flat(b.across, 3.9, 1.6)));
     let hooks = level.hooks.iter().map(|h| Bounds::of(h.pos, Vec3::splat(1.3)));
     let targets = level.switches.iter().filter(|s| s.kind != SwitchKind::Plate).flat_map(|s| [s.pos, s.solo_pos]).map(|p| Bounds::of(p, Vec3::splat(1.0)));
@@ -241,7 +240,7 @@ fn shown(level: &Level, floor: &Floor) -> Vec<Shown> {
     // 동전과 과일은 바로 뒤가 비어야 윤곽이 보인다. 많아서 멀리까지 비우면 방이 휑해진다.
     let prizes = floor.coins.iter().copied().chain(level.fruits.iter().map(|f| f.pos)).map(|p| (Bounds::of(p, Vec3::splat(0.4)), Some([1.5, 2.0])));
     // 문은 벽에서 떨어져 서 있어 뒤의 벽은 비우지 않는다. 바닥까지 닿아서, 멀리까지 비우면 옆벽 밑이 통째로 빈다.
-    let all = signs.chain(boards).chain(hooks).chain(targets).chain(walls).map(|b| (b, None)).chain(doors.map(|b| (b, Some([0.0, 4.0])))).chain(prizes);
+    let all = boards.chain(hooks).chain(targets).chain(walls).map(|b| (b, None)).chain(doors.map(|b| (b, Some([0.0, 4.0])))).chain(prizes);
     all.map(|(body, clear)| {
         let at = body.low.midpoint(body.high);
         let view = floor.zones.iter().find(|z| Bounds { low: z.low, high: z.high }.holds(at, 1.0)).map(|z| z.view);
@@ -272,7 +271,6 @@ fn busy(level: &Level, floor: &Floor, snug: bool) -> Vec<Bounds> {
     level.switches.iter().for_each(|s| [s.pos, s.solo_pos].into_iter().for_each(|p| point(p, 1.8)));
     level.crates.iter().for_each(|c| point(c.home, 1.4));
     level.boards.iter().for_each(|b| point(b.pos, 2.4));
-    level.signs.iter().for_each(|s| point(s.pos, 2.4));
     level.hooks.iter().for_each(|h| point(h.pos, 1.2));
     level.enemies.iter().for_each(|e| point(e.home, 1.2));
     level.fruits.iter().for_each(|f| point(f.pos, 0.9));
@@ -361,7 +359,7 @@ impl Near {
         let side = out.cross(Vec3::Y);
         // 가림은 한 점씩 재므로 폭이 넓으면 여러 점을 본다.
         let points: Vec<Vec3> = (-2..=2).map(|k| foot + out * 0.4 + side * wide * k as f32 / 2.0).collect();
-        // 옆벽에 붙은 것은 그 벽에 닿지 않은 안내판을 가리지 않는다.
+        // 옆벽에 붙은 것은 그 벽에 닿지 않은 것을 가리지 않는다.
         let beside = |s: &&Shown| out.dot(s.toward).abs() > 0.5 || s.body.wide(Vec3::ONE).over(&front);
         let shown = self.shown.iter().filter(beside).flat_map(|s| points.iter().filter_map(|p| s.hidden(*p)));
         gaps(&solid, &busy, &decor, shown, span, head)
@@ -622,38 +620,6 @@ mod tests {
             }
         }
         assert!(tallest > 12.0 && pits > 0, "{tallest} {pits}");
-    }
-
-    /// 눈에서 안내판까지의 선에 소품이 걸리지 않는다.
-    #[test]
-    fn props_never_cover_a_sign() {
-        let mut seen = 0;
-        for (place, level, n) in rooms() {
-            let floor = level.floor.as_ref().unwrap();
-            let spots = Spots::of(&level, floor, n, &[]);
-            let tall = |s: &Spot, low: f32, high: f32| {
-                let front = column(s.at, s.out, 0.5);
-                Bounds { low: front.low.with_y(s.at.y + low), high: front.high.with_y(s.at.y + high) }
-            };
-            let mut props: Vec<Bounds> = spots.feet.iter().chain(&spots.walls).map(|s| tall(s, 0.0, s.high)).collect();
-            props.extend(spots.brinks.iter().map(|s| tall(s, -2.0, s.high)));
-            props.extend(spots.roofs.iter().map(|s| tall(s, -s.high, 0.0)));
-            for s in shown(&level, floor).iter().take(level.signs.len()) {
-                let sign = s.body.low.midpoint(s.body.high);
-                seen += 1;
-                let across = s.toward.cross(Vec3::Y);
-                for (far, aside) in [(2.0, -2.0), (2.0, 2.0), (6.0, 0.0)] {
-                    let eye = (sign + s.toward * (s.back + far) + across * aside).with_y(s.eye);
-                    for corner in [(-2.0, -1.2), (2.0, -1.2), (0.0, 0.0), (-2.0, 1.2), (2.0, 1.2)] {
-                        let to = sign + across * corner.0 + Vec3::Y * corner.1;
-                        let on = |k: usize| to.lerp(eye, k as f32 / 100.0);
-                        let hit = props.iter().find(|p| (1..40).any(|k| p.holds(on(k), 0.0)));
-                        assert!(hit.is_none(), "{place:?} {n} 안내판 {sign} 앞 {hit:?}");
-                    }
-                }
-            }
-        }
-        assert!(seen > 0);
     }
 
     #[test]

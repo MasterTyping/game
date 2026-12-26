@@ -18,7 +18,7 @@ const AXIS: f32 = 24.0;
 const TRUNK: f32 = 5.0;
 /// 말라 죽은 참나무의 잿빛. 모형도 바위 그림도 적갈색이라 붉은 쪽보다 푸른 쪽을 크게 올려야 잿빛이 된다.
 const DEAD: Vec3 = Vec3::new(3.5, 8.0, 18.0);
-/// 줄기에서 뻗은 가지 끝의 촛대. 안내판과 오르내리는 길을 비킨다.
+/// 줄기에서 뻗은 가지 끝의 촛대. 오르내리는 길을 비킨다.
 const PERCHES: [[f32; 3]; 9] = [[-6.2, 7.0, -1.0], [-1.5, 25.0, -6.4], [-6.2, 31.0, -4.4], [-3.4, 32.6, 6.4], [-10.8, 35.6, 4.2], [3.2, 36.0, 11.6], [8.0, 39.6, 8.4], [12.6, 43.0, -4.2], [-6.6, 39.2, -5.6]];
 
 pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
@@ -56,10 +56,6 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
         // 네모난 둘레를 따라 돈다.
         let round = Vec3::new(turn.sin(), 0.0, turn.cos());
         let spot = round * (TRUNK + 0.35) / round.x.abs().max(round.z.abs()) + Vec3::Y * (1.0 + up * 46.0);
-        // 안내판의 글자를 덩굴이 가리지 않게 비워 둔다.
-        if level.signs.iter().any(|s| (axis + spot - s.pos).y.abs() < 3.2 && (axis + spot - s.pos).with_y(0.0).length() < 4.5) {
-            continue;
-        }
         let size = 0.9 + random(i) * 0.5;
         // 네모난 줄기의 어느 면인지에 따라 그 바깥을 본다.
         let face = Quat::from_rotation_y((turn / FRAC_PI_2).round() * FRAC_PI_2);

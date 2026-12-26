@@ -1,4 +1,4 @@
-//! 보스를 이기면 하늘에서 떨어지는 팻말. 밑에서 뛰어 치면 튀어 오르고, 박힐 때 보이는 상을 받는다.
+//! 보스를 이기면 하늘에서 떨어지는, 상이 든 등롱. 밑에서 뛰어 치면 튀어 오르고, 박힐 때 보이는 상을 받는다.
 
 use glam::Vec3;
 
@@ -51,7 +51,7 @@ pub struct Sign {
 }
 
 impl World {
-    /// 팻말의 앞면. 성장 점수를 이미 받은 층에서는 동전이 대신 나온다.
+    /// 속에 보이는 상. 성장 점수를 이미 받은 층에서는 동전이 대신 나온다.
     fn prize(&self, hits: u32) -> Prize {
         let n = hits as usize;
         match PRIZES[if n < PRIZES.len() { n } else { 6 + n % 3 }] {
@@ -157,7 +157,7 @@ mod tests {
         w
     }
 
-    /// `most`번 칠 때까지 팻말 밑으로 가서 뛴다. 번갈아 치면 홀수 번은 2P가 친다.
+    /// `most`번 칠 때까지 등롱 밑으로 가서 뛴다. 번갈아 치면 홀수 번은 2P가 친다.
     fn play(w: &mut World, most: u32, turns: bool) -> Sign {
         for _ in 0..60 * 25 {
             let sign = w.level.floor.as_ref().unwrap().sign.clone();
@@ -174,7 +174,7 @@ mod tests {
                 return w.level.floor.as_ref().unwrap().sign.clone().unwrap();
             }
         }
-        panic!("팻말이 박히지 않는다");
+        panic!("등롱이 박히지 않는다");
     }
 
     #[test]

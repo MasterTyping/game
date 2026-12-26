@@ -811,7 +811,7 @@ impl App {
         let idle = (self.idle as f32 + if self.world.menu.is_none() { between - t } else { 0.0 }) * DT;
         let time = (self.world.tick as f32 + t) * DT + idle;
         let mut instances = self.scenery.clone();
-        let (actors, mut bones) = models::actors(&self.world, t, self.devices, &self.settings.pad, &self.casts, &self.animators, &self.forms, (&self.troupe, &self.puppet), &self.critters, (self.held, idle));
+        let (actors, mut bones) = models::actors(&self.world, t, &self.casts, &self.animators, &self.forms, (&self.troupe, &self.puppet), &self.critters, (self.held, idle));
         instances.extend(actors);
         if self.rescued() {
             // 대화로 규칙이 멈춰도 둘은 움직인다. 웃는 말이 오갈 때와 대화가 끝난 뒤에만 웃으며 손을 흔든다.
@@ -988,8 +988,8 @@ impl App {
             return;
         }
         let mut title = match self.world.finished {
-            Some(tick) => fill("완주 {0}초! R 또는 Start로 다시", &[&format!("{:.1}", tick as f32 * DT)]),
-            None if self.world.players[0].is_none() => tr("점프를 눌러 시작 (Space / Enter / 패드 A)").into(),
+            Some(tick) => fill("완주! {0}초", &[&format!("{:.1}", tick as f32 * DT)]),
+            None if self.world.players[0].is_none() => tr(hud::TITLE).into(),
             None => fill("{0}초", &[&format!("{:.1}", self.world.time() as f32 * DT)]),
         };
         for (i, p) in self.world.players.iter().enumerate() {
@@ -1403,7 +1403,7 @@ fn main() {
     if demo {
         app.world.join(0);
         app.world.join(1);
-        // 안내판에 키보드 버튼을 보여 준다. 입력은 자동이라 쓰이지 않는다.
+        // 화면에 키보드 버튼을 보여 준다. 입력은 자동이라 쓰이지 않는다.
         app.devices = [Some(Device::Keyboard(0)), Some(Device::Keyboard(1))];
     }
     // 확인용. `--at=x,y,z`: 발을 그 자리에 두고 가만히 선다. `--press=s60,a90`: 그 틱에 특수 동작(s), 공격(a), 점프(j), 원소 스킬(q), 짝의 스킬(w)을 누르고 1~4로 원소를 고른다.

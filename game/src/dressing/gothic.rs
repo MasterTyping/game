@@ -268,12 +268,12 @@ fn bays(out: &mut Vec<Instance>, style: &Style, near: &mut Near, foot: Vec3, way
     let [_, step] = grid(long, style.step);
     let count = ((long - 2.0) / step).round();
     let clear = |near: &Near, x: f32, wide: f32, [low, high]: [f32; 2]| near.gaps(at(x, 0.0), way, wide, [low, high], 0.0).iter().any(|g| g[0] <= low + 0.01 && g[1] >= high - 0.01);
-    // 바닥에 선 기둥, 창, 까치발에 얹혀 문이나 안내판 위에서 시작하는 기둥의 차례다. 뒤의 것은 남은 자리에만 놓는다.
+    // 바닥에 선 기둥, 창, 까치발에 얹혀 문 위에서 시작하는 기둥의 차례다. 뒤의 것은 남은 자리에만 놓는다.
     for hung in [false, true] {
         let first = out.len();
         for n in 0..=count as u32 {
             let x = 1.0 + n as f32 * step;
-            // 안내판이나 과녁 뒤에 서면 윤곽이 섞인다. 조금 비켜서도 안 되면 빈 높이에만 세운다.
+            // 과녁 뒤에 서면 윤곽이 섞인다. 조금 비켜서도 안 되면 빈 높이에만 세운다.
             let runs = |x: f32| near.runs(at(x, 0.0), way, [base, top]);
             let whole = |x: f32| runs(x).iter().any(|g| g[1] == top && near.stands(at(x, g[0]), way));
             let x = [0.0, 0.7, -0.7, 1.4, -1.4].map(|by| x + by).into_iter().filter(|x| (0.7..long - 0.7).contains(x)).find(|x| whole(*x)).unwrap_or(x);
@@ -448,7 +448,7 @@ fn ruins(out: &mut Vec<Instance>, feet: &[Spot]) {
 mod tests {
     use super::*;
 
-    /// 자리를 재는 표가 모형과 다르면 창이 안내판이나 발판을 뚫고 나온다.
+    /// 자리를 재는 표가 모형과 다르면 창이 발판을 뚫고 나온다.
     #[test]
     fn the_table_holds_every_model() {
         let meshes = crate::shapes::build();

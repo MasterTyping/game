@@ -8,7 +8,7 @@ use sim::{RING_HOLD, World};
 
 use crate::forms;
 use crate::lang::tr;
-use crate::hud::{ASH, CREAM, GOLD, outlined, rgba, wand};
+use crate::hud::{CREAM, GOLD, outlined, rgba, wand};
 use crate::ui::{Align, Style, Ui};
 
 /// 몸을 가리지 않게 앞뒤로 벌린 타원의 반지름.
@@ -17,7 +17,7 @@ const REACH: Vec2 = Vec2::new(150.0, 93.0);
 const MEDAL: f32 = 72.0;
 /// 고리의 가운데에서 이름표까지.
 const LABEL: f32 = 146.0;
-const LABEL_HEIGHT: f32 = 66.0;
+const LABEL_HEIGHT: f32 = 46.0;
 /// 위에는 상태판과 지도가 있다.
 const TOP: f32 = 146.0;
 /// 화면의 아래쪽과, 보스의 이름과 막대가 차지한 높이.
@@ -82,8 +82,8 @@ pub fn draw(ui: &mut Ui, world: &World, i: usize, body: Vec2, view: (Vec2, Vec2)
     }
 
     let weapon = &WEAPONS[chosen];
-    let (big, small) = (20.0 * k, 15.0 * k);
-    let wide = ui.width(weapon.name, big).max(ui.width(weapon.about, small)) + 40.0 * k;
+    let big = 20.0 * k;
+    let wide = ui.width(weapon.name, big) + 40.0 * k;
     // 버튼을 누르고 있으면 양옆에 화살표가 붙는다.
     let half = wide / 2.0 + 28.0 * k;
     let label = Vec2::new(middle.x.min(to.x - half).max(from.x + half), middle.y + LABEL * k);
@@ -94,10 +94,9 @@ pub fn draw(ui: &mut Ui, world: &World, i: usize, body: Vec2, view: (Vec2, Vec2)
     let at = label + Vec2::new(-ui.width(weapon.name, big) / 2.0, 12.0 * k);
     let used = ui.text(title, at, big, rgba(forms::color(element), alpha), Align::Left);
     ui.text(rest, at + Vec2::X * used, big, rgba(CREAM, alpha), Align::Left);
-    ui.text(weapon.about, label + Vec2::Y * 37.0 * k, small, rgba(ASH, alpha), Align::Center);
     if p.swapping > RING_HOLD {
         for (arrow, way) in [("◀", -1.0), ("▶", 1.0)] {
-            let at = label + Vec2::new(way * (wide / 2.0 + (14.0 + 3.0 * beat) * k), 23.0 * k);
+            let at = label + Vec2::new(way * (wide / 2.0 + (14.0 + 3.0 * beat) * k), 13.0 * k);
             outlined(ui, arrow, at, 20.0 * k, rgba(GOLD, alpha), Align::Center);
         }
     }

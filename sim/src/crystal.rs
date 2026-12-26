@@ -784,37 +784,6 @@ pub(crate) fn aid(w: &World, i: usize, boss: &Boss) -> Option<(Vec3, bool)> {
     (mirror.down == 0).then_some((mirror.pos, true))
 }
 
-/// 지금 해야 할 일. 화면 아래에 뜬다.
-pub(crate) fn hint(b: &Boss, props: &[Prop]) -> Option<&'static str> {
-    let any = |kind, is: fn(&Prop) -> bool| props.iter().any(|p| p.kind == kind && is(p));
-    let held = |p: &&Prop| p.kind == PropKind::Bud && p.holds.is_some();
-    if props.iter().filter(held).count() == 1 && props.iter().any(|p| held(&p) && p.hp > 0.0) {
-        Some("수정 덫을 쏴 동료를 구하라")
-    } else if any(PropKind::Bud, |p| p.holds.is_some()) {
-        Some("물렸다! 곧 저절로 열린다")
-    } else if any(PropKind::Bud, |p| p.holds.is_none()) {
-        Some("덫이 다물기 전에 비켜라")
-    } else if any(PropKind::Mirror, |p| p.down > 0) {
-        Some("남은 거울도 어서 멈춰라")
-    } else if any(PropKind::Mirror, |_| true) {
-        Some("양쪽 끝의 빛나는 거울을 멈춰라")
-    } else if b.act == act::TRICK {
-        Some(if b.level < 2 { "금빛 뿔이 빛나면 진짜다" } else { "바뀌는 자리를 쫓아 진짜를 쳐라" })
-    } else if b.kind == Place::Crystal && b.grip > 0.0 {
-        Some("떠오른 골렘을 쏴 떨어뜨려라")
-    } else if b.kind == Place::Crystal && b.act == act::BEAM && any(PropKind::Pillar, |p| p.flung.is_none()) {
-        Some("기둥 뒤로 가 광선을 꾀어라")
-    } else if b.kind == Place::Crystal && b.act == act::CAROUSEL {
-        Some(if ground(b) > 1.0 { "물에 들어가 도는 빛을 피해라" } else { "도는 빛을 넘거나 기둥 뒤로" })
-    } else if b.kind == Place::Crystal && b.act == act::PRISM {
-        Some("빛줄기 사이의 빈칸에 서라")
-    } else if b.kind == Place::Crystal && b.act == act::SPEAR {
-        Some("창이 솟지 않는 줄로 피해라")
-    } else {
-        any(PropKind::Pillar, |p| p.flung.is_none()).then_some("수정 기둥을 대시로 깨라")
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1063,9 +1032,9 @@ mod tests {
         }
     }
 
-    /// 열 단계가 저마다 정해 둔 첫 동작부터 보이고, 도움말은 화면에 들어간다.
+    /// 열 단계가 저마다 정해 둔 첫 동작부터 보인다.
     #[test]
-    fn hints_fit_the_screen_and_every_phase_starts_with_its_own_trick() {
+    fn every_phase_starts_with_its_own_trick() {
         for (phase, beats) in PHASES.iter().enumerate() {
             let mut w = stage(phase, &[0], act::VANISH);
             let mut seen = vec![];
@@ -1075,7 +1044,6 @@ mod tests {
                 w.step(STILL);
                 let floor = w.level.floor_mut();
                 let b = floor.boss.as_ref().unwrap();
-                assert!(hint(b, &floor.props).is_none_or(|h| h.chars().count() <= 22));
                 if b.act != act::VANISH && b.ticks == 1 {
                     let over = b.over.iter().map(|l| (l.act, l.level));
                     seen.push([(b.act, b.level)].into_iter().chain(over).collect::<Vec<_>>());

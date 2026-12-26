@@ -24,7 +24,7 @@ enum Row {
     Open(Page),
     Set(Choice),
     Turn(Knob),
-    /// 컨트롤러 화면을 연다.
+    /// 조작 화면을 연다.
     Pads,
     Lang,
     Back,
@@ -123,7 +123,7 @@ fn about(row: Row, settings: &Settings, saved: bool, sure: bool) -> (&'static st
         Row::Over => ("새로 시작", none(), if sure { "한 번 더 누르면 지금까지의 기록을 치운다" } else { "처음부터 다시 한다" }),
         Row::Open(Page::Graphics) => ("그래픽", none(), "화면의 품질과 빠르기를 고른다"),
         Row::Open(_) => ("설정", none(), "소리 크기와 화면의 흔들림을 고른다"),
-        Row::Pads => ("컨트롤러", none(), "연결을 확인하고 버튼을 바꾼다"),
+        Row::Pads => ("조작", none(), "키와 버튼을 보고, 컨트롤러의 버튼을 바꾼다"),
         // 지금 언어를 못 읽어도 찾을 수 있게 영어를 함께 적는다.
         Row::Lang => ("언어 / Language", LANGS[settings.lang].name.to_owned(), "화면에 나오는 글의 언어를 바꾼다"),
         Row::Quit => ("끝내기", none(), "게임을 닫는다"),

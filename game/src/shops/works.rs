@@ -302,10 +302,14 @@ fn pact(out: &mut Vec<Instance>, world: &World, pact: &Pact, time: f32) {
         }
     } else {
         Rig::new(out, top, sway).lucent(DeedRod, Vec3::Y * -4.45, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
-        // 조건은 처음부터 모두 적혀 있다.
+        // 읽을 수 없는 옛 글줄. 조건은 화면 아래의 계약 카드에 적는다.
         let ink = if signed.is_some() { 0x7a100c } else { 0x24140e };
-        for (words, y, tall) in [("외상 계약", -0.55, 0.46), ("물건 하나를 절반 값에", -1.12, 0.245), ("나머지를 갚거나", -1.62, 0.245), ("보스가 쓰러질 때까지", -1.99, 0.245), ("과일은 절반만 듣는다", -2.36, 0.245), ("오직 한 번", -2.86, 0.245)] {
-            carve(out, words, at(0.0, y, 0.10), sway, tall, ink);
+        for (n, wide) in [0.62_f32, 0.0, 0.94, 0.86, 0.98, 0.72, 0.0, 0.90, 0.55].into_iter().enumerate() {
+            for word in 0..(wide * 7.0) as u32 {
+                let long = 0.13 + 0.17 * random(n as u32 * 13 + word + 7300);
+                let spot = at(word as f32 * 0.37 - wide * 1.12, -0.55 - n as f32 * 0.31, 0.10);
+                Rig::new(out, spot, sway).turned(Box, Vec3::ZERO, Quat::IDENTITY, Vec3::new(long, 0.055, 0.02), hex(ink));
+            }
         }
     }
     let solo = world.solo();

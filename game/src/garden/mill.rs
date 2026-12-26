@@ -9,7 +9,7 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use super::SPANS;
 
 use crate::rooms::candles;
-use crate::models::{Rig, guidepost, instance};
+use crate::models::{Rig, instance};
 use crate::render::{BRICK, Instance, PLAIN, WOOD};
 use crate::shapes::Shape::{self, *};
 use crate::theatre::{PROUD, stone};
@@ -86,10 +86,6 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
     // 뛰어내리는 통의 바닥에 쌓인 밀짚
     for z in [-2.4, 0.0, 2.4] {
         rig.turned(Litter, Vec3::new(1.9, 0.06, z), Quat::from_rotation_y(z), Vec3::new(1.5, 0.5, 1.5), Vec3::new(0.55, 0.53, 0.48));
-    }
-    // 가는 쪽: 1층은 서쪽 단으로, 나머지는 다음 단으로
-    for (x, y, west) in [(17.0, 0.0, true), (10.8, 5.5, false), (24.0, 11.0, false), (15.0, 23.0, true), (17.6, 35.5, false), (42.8, 35.5, false), (30.0, 42.5, true), (27.0, 0.0, false)] {
-        guidepost(out, Vec3::new(at + x, y, -4.0), Quat::from_rotation_y(if west { PI } else { 0.0 }), 1.2);
     }
     candles(out, at, &[
         [9.0, 0.0, -12.0], [17.0, 0.0, -14.0], [33.0, 0.0, -14.0], [41.0, 0.0, -11.0],

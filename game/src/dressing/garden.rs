@@ -370,7 +370,7 @@ fn ledge(out: &mut Vec<Instance>, s: &Spot, at: Vec3) {
     put(out, FernClump, s, at + Vec3::Y * 0.4 - side * 0.6, lean, 0.8);
 }
 
-/// 거대한 나무의 줄기에 붙은 이끼와 옹이, 고사리. 안내판과 종은 줄기에서 더 떨어져 있으므로 이보다 납작하면 가려지지 않는다.
+/// 거대한 나무의 줄기에 붙은 이끼와 옹이, 고사리. 종은 줄기에서 더 떨어져 있으므로 이보다 납작하면 가려지지 않는다.
 fn trunks(out: &mut Vec<Instance>, old: &Old) {
     let tall: Vec<&Bounds> = old.wood.iter().filter(|b| b.high.y - b.low.y > 12.0).collect();
     let middle = tall.iter().map(|b| b.low.midpoint(b.high)).sum::<Vec3>() / tall.len().max(1) as f32;
