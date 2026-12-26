@@ -577,7 +577,7 @@ pub struct Camera {
     reach: f32,
     center: Vec3,
     /// 섞지 않고 곧바로 옮긴다.
-    cut: bool,
+    pub(crate) cut: bool,
 }
 
 impl Camera {

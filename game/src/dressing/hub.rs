@@ -13,5 +13,8 @@ const STORE: &[Piece] = &[(Barrels, 0.0, 0.5, 1.0, 1.8), (Sacks, 1.7, 0.6, 0.9, 
 const WRECK: &[Piece] = &[(FallenChandelier, 0.0, 0.95, 0.9, 0.84), (CrackedPillar, 1.8, 0.55, 0.85, 3.13), (Rubble, -1.2, 0.7, 1.0, 0.2)];
 
 pub fn dress(out: &mut Vec<Instance>, spots: &Spots) {
-    garden::dress(out, spots, &[GUARD, SHRINE, STORE, GUARD, ARCHIVE, WRECK], false);
+    // 꼭대기로 가는 계단의 발치는 벽과의 사이로 돌아 드는 길이라 비운다.
+    let mut spots = spots.clone();
+    spots.feet.retain(|s| !((94.0..102.5).contains(&s.at.x) && (s.at.y - 24.0).abs() < 0.5));
+    garden::dress(out, &spots, &[GUARD, SHRINE, STORE, GUARD, ARCHIVE, WRECK], false);
 }

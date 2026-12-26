@@ -125,6 +125,9 @@ pub(crate) fn level() -> Level {
     for (low, high) in CLIMBS {
         l.shot(low, high, View::Chase { way: axis, shot: climb });
     }
+    // 꼭대기로 가는 계단의 뒤를 지날 때는 계단 너머 위에서 내려다본다. 등 뒤에서 보면 계단이 앞을 막고 돌아 들 발치도 안 보인다.
+    let over = Shot { back: 6.0, up: 14.0, ahead: 0.0, aim: 0.0, lens: 58.0, solid: false };
+    l.shot(v(75.5, 23.5, -20.0), v(92.0, 25.2, -16.2), View::Chase { way: Way::Line(Vec3::NEG_Z), shot: over });
     let around = Shot { back: 14.0, up: 5.5, ahead: 2.0, aim: 3.0, lens: 60.0, ..FOLLOW };
     l.zone(v(-1.0, -5.0, back - 1.0), v(141.0, 62.0, SOUTH + 1.0), View::Chase { way: axis, shot: around });
     // 빈 의자의 등 너머에서 시작해, 두 날개가 갈라져 오르는 성 전체로 물러난다. 끝은 처음 서는 사람의 눈길에 가깝다.
@@ -156,6 +159,8 @@ pub(crate) fn level() -> Level {
 pub(crate) fn arrive(level: &mut Level, from: Place) {
     let floor = level.floor_mut();
     floor.hub.from = Some(from);
+    // 성을 한눈에 보여 주는 첫 화면은 처음 올 때뿐이다. 돌아온 사람에게는 되풀이하지 않는다.
+    floor.visited[0] = true;
     let Some(door) = floor.doors.iter().find(|d| d.to == from).map(|d| d.pos) else { return };
     floor.camp = (0..floor.camps.len()).min_by(|&a, &b| floor.camps[a].distance(door).total_cmp(&floor.camps[b].distance(door)));
 }
@@ -235,7 +240,8 @@ fn toward(w: &World, i: usize, door: Vec3) -> Input {
     let heights = &[p.stood, bot.feet().y];
     // 닿을 만한 자리들. 계단은 다섯 걸음에 두 걸음쯤 오르내린다.
     let clear = &|n: usize| {
-        let (from, to) = (p.pos + Vec3::Y * 0.7, nodes[n].0 + Vec3::Y * 1.2);
+        // 난간 너머로 보이는 자리로 곧장 가려 들지 않게 난간의 높이에서 본다.
+        let (from, to) = (p.pos + Vec3::Y * 0.1, nodes[n].0 + Vec3::Y * 0.7);
         !w.level.blocks.iter().any(|b| b.solid() && b.ray(from, to - from).is_some_and(|hit| hit.0 < 1.0))
     };
     let at_hand = |reach: f32| (0..nodes.len()).filter(move |&n| near(n) < reach && heights.iter().any(|y| (nodes[n].0.y - y).abs() < 0.3 + 0.45 * near(n)) && clear(n));
@@ -420,12 +426,19 @@ mod tests {
                 assert_eq!(w.level.floor.as_ref().unwrap().hub.landing.map(|l| l.0), Some(n));
                 assert_eq!(w.reveal.is_some(), !calm, "{from:?}");
                 assert_eq!(standing(&w), n + 1);
-                // 다른 층을 다녀오면 다시 내려앉지 않는다.
-                w.open(Place::Garden, None, false);
-                w.enter(Place::Hub);
-                w.step([IDLE; 2]);
-                assert_eq!(w.level.floor.as_ref().unwrap().hub.landing.is_some(), from == Place::Garden);
-                assert_eq!(standing(&w), n + 1);
+                // 꼭대기의 두 문에서는 마당에서 날아오지 않고 바로 사람에게 돌아온다.
+                while w.reveal.is_some() { w.step([IDLE; 2]) }
+                (0..3).for_each(|_| w.step([IDLE; 2]));
+                let far = w.cameras[0].eye().distance(w.players[0].as_ref().unwrap().pos);
+                assert!(n < 3 || far < 20.0, "{from:?} {far}");
+                // 어느 층을 다녀와도, 방금 깬 층을 다시 다녀와도 또 내려앉지 않는다.
+                for again in [Place::Garden, from] {
+                    w.open(again, None, false);
+                    w.enter(Place::Hub);
+                    w.step([IDLE; 2]);
+                    assert!(w.level.floor.as_ref().unwrap().hub.landing.is_none() && w.reveal.is_none(), "{again:?}");
+                    assert_eq!(standing(&w), n + 1);
+                }
             }
         }
         let mut w = world(&[0], &[]);
