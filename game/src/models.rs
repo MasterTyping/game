@@ -1531,7 +1531,8 @@ pub(crate) fn blocks(out: &mut Vec<Instance>, world: &World) {
         let from = out.len();
         let mut rig = Rig::new(out, b.center, b.rot);
         match b.look {
-            Look::Floor if world.level.floor.as_ref().is_some_and(|f| shops::floored(f.keep)) => {}
+            // 가게의 바닥은 `shops`가 저마다 판석을 통째로 빚어 그린다.
+            Look::Floor if world.level.floor.as_ref().is_some_and(|f| f.place == Place::Shop) => {}
             Look::Floor | Look::Slope => {
                 let grass = if b.look == Look::Floor { 0x8ccf55 } else { 0xb5d154 };
                 let (material, grass) = theme.map_or((TERRAIN, grass), |t| t.floor);
