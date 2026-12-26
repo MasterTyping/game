@@ -122,7 +122,7 @@ fn lesson_text(lesson: Lesson, player: usize, device: Option<Device>, pad: &Bind
 }
 
 /// 글자를 가는 상자로 쌓아 세운다. `tall`은 글자의 높이다. 그린 너비를 돌려준다.
-fn text(out: &mut Vec<Instance>, text: &str, center: Vec3, across: Vec3, tall: f32, color: u32) -> f32 {
+pub(crate) fn text(out: &mut Vec<Instance>, text: &str, center: Vec3, across: Vec3, tall: f32, color: u32) -> f32 {
     let text = tr(text);
     // 매 틱 다시 그리므로 한 번 나눈 글자는 기억해 둔다. 팻말의 글은 몇십 가지뿐이다.
     thread_local!(static CUT: std::cell::RefCell<std::collections::HashMap<String, (Vec<[f32; 4]>, f32)>> = Default::default());
@@ -1264,9 +1264,9 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
             beacon(out, foot, time);
         }
     }
-    let shops::Counter { cloth, tag, tall, purse } = shops::counter(floor.keep);
+    let shops::Counter { stand, board, tall, ink, cloth, purse } = shops::counter(floor.keep);
     for good in &floor.goods {
-        out.push(instance(Stand, good.pos, Quat::IDENTITY, Vec3::ONE, cloth.extend(1.0), PLAIN));
+        out.push(instance(stand, good.pos, Quat::IDENTITY, Vec3::ONE, Vec4::ONE, PLAIN));
         if world.party.has(good.ware) {
             continue;
         }
@@ -1283,15 +1283,20 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
             Ware::Cake => prop(out, Cake, good.pos, turn, 1.0),
             _ => prop(out, Boots, good.pos, turn, 1.0),
         }
-        // 살 수 있으면 초록, 모자라면 빨강
         let price = floor.price(good, &world.party);
-        let color = if world.party.purse >= price { 0x2f9e44 } else { 0xe8433f };
+        let color = ink[usize::from(world.party.purse < price)];
         // 말뚝을 가판대의 뒤쪽에 꽂는다.
-        let at = good.pos + Vec3::new(0.0, 0.41 + 1.457 * tall, -0.7);
+        let at = good.pos + Vec3::new(0.0, -0.5 + 2.05 * tall, -0.7);
         let size = tall / 1.4;
-        out.push(Instance { form: LUCENT, ..instance(PriceTag, at, Quat::IDENTITY, Vec3::splat(tall), tag.extend(1.0), PLAIN) });
+        out.push(Instance { form: LUCENT, ..instance(board, at, Quat::IDENTITY, Vec3::splat(tall), Vec4::ONE, PLAIN) });
         text(out, &price.to_string(), at + Vec3::new(0.4, 0.0, 0.05) * size, Vec3::X, 0.7 * size, color);
         coin(out, at + Vec3::new(-0.6, 0.0, 0.3) * size, 0.6 * size);
+        // 깎인 값이면 제값을 작게 적고 줄을 긋는다.
+        if price < good.price {
+            let old = at + Vec3::new(0.94, 0.30, 0.05) * size;
+            let wide = text(out, &good.price.to_string(), old, Vec3::X, 0.42 * size, 0x9a948a);
+            out.push(instance(Box, old + Vec3::Z * 0.03, Quat::from_rotation_z(0.12), Vec3::new(wide + 0.12, 0.05, 0.05), hex(0xc8553a).extend(1.0), PLAIN));
+        }
     }
     // 가게를 보는 두더지들. 몸은 같고 옷과 짐이 다르다.
     for folk in floor.folks.iter().filter(|f| matches!(f.who, Speaker::Keeper | Speaker::Peddler(_))) {

@@ -1196,6 +1196,7 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
             Speaker::Shadow | Speaker::Boss(Place::Heart) => 3,
             Speaker::Princess | Speaker::Boss(Place::Throne) => 5,
             Speaker::Boss(_) => 4,
+            Speaker::Peddler(Place::Clock) => 7,
             Speaker::Peddler(_) => 6,
         }));
     }

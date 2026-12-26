@@ -28,11 +28,11 @@ macro_rules! faces {
 
 /// 머그샷. 앞의 백 장은 사람마다 원소 다섯(없음, 흙, 바람, 불, 물)에 표정 열(`Mood`와 아픔)이고,
 /// 동물 둘은 저마다 보통 얼굴과 아픈 얼굴, 그 뒤로는 사람마다 `Mood`의 차례다.
-const FACES: [&[&[u8]]; 21] = faces!(
+const FACES: [&[&[u8]]; 22] = faces!(
     "one" "one_earth" "one_wind" "one_fire" "one_water"
     "two" "two_earth" "two_wind" "two_fire" "two_water";
     "cat" "bird";
-    "shadow" "princess" "keeper" "palang" "jekkak" "golem" "cloud" "ari" "dallae"
+    "shadow" "princess" "keeper" "palang" "jekkak" "golem" "cloud" "ari" "dallae" "hangyeol"
 );
 
 pub fn pictures() -> Vec<&'static [u8]> {
@@ -53,6 +53,7 @@ const CLOUD: usize = GOLEM + MOODS;
 /// 수정 왕관과 톱니바퀴 달린 보라 망토를 걸친 공주. 눈의 자리는 `PRINCESS`와 같다.
 const ARI: usize = CLOUD + MOODS;
 const DALLAE: usize = ARI + MOODS;
+const HANGYEOL: usize = DALLAE + MOODS;
 
 /// 감정 색상환. 대화할 때 머그샷 뒤에 깔리는 색이고, 차분하면 그 사람의 색이다.
 fn tint(mood: Mood, own: u32) -> u32 {
@@ -137,7 +138,8 @@ fn eyes(picture: usize) -> ([f32; 4], f32) {
         SHADOW..PRINCESS => ([0.388, 0.545, 0.556, 0.547], 0.31),
         PRINCESS..KEEPER | ARI..DALLAE => ([0.416, 0.533, 0.646, 0.578], 0.208),
         KEEPER..PALANG => ([0.298, 0.450, 0.479, 0.454], 0.23),
-        DALLAE.. => ([0.252, 0.543, 0.392, 0.545], 0.3),
+        DALLAE..HANGYEOL => ([0.252, 0.543, 0.392, 0.545], 0.3),
+        HANGYEOL.. => ([0.203, 0.547, 0.375, 0.545], 0.3),
         PALANG..JEKKAK => ([0.433, 0.6, 0.642, 0.603], 0.45),
         JEKKAK..GOLEM => ([0.388, 0.505, 0.56, 0.505], 0.2),
         // 외눈이라 두 번째 눈은 빈 눈구멍의 끝에 둔다.
@@ -796,6 +798,34 @@ fn offer(ui: &mut Ui, world: &World, i: usize, device: Option<Device>, pad: &Bin
         }
         return;
     }
+    // 가게의 놀이는 자리에 서면 무엇을 누를지 한 줄로 알려 준다.
+    if let Some(trick) = floor.trick.filter(|_| p.active() && floor.offer(p.pos, &world.party).is_none()) {
+        let near = |at: Vec3| (p.pos - at).with_y(0.0).length();
+        let Buttons { attack, jump, spell, .. } = buttons(device, pad);
+        if floor.keep == Place::Hub && near(sim::shop::PIT) < 4.6 {
+            match trick.dice {
+                d if d.free(i, world.solo()) => line(ui, &[(&attack, "주사위를 맞혀 던지기"), (&jump, "뛰어내려 던지기")]),
+                d if d.free(1 - i, world.solo()) => line(ui, &[("", "짝이 던질 차례다")]),
+                _ => {}
+            }
+            return;
+        }
+        if floor.keep == Place::Clock && near(sim::shop::KEYS) < sim::shop::KEY_REACH {
+            if trick.hand.shut > 0 {
+                line(ui, &[("", "덧문이 열리면 제값에서 다시 시작한다")]);
+                return;
+            }
+            let push = ["바늘을 재촉하기", "바늘을 되돌리기"];
+            match trick {
+                t if t.off > 0 => line(ui, &[(&spell, "값을 다시 재기")]),
+                t if t.hand.grip >= sim::shop::TIGHT => line(ui, &[("", "꽉 물렸다. 놓으면 이 값을 새긴다")]),
+                t if t.hand.grip > 0 => line(ui, &[("", "둘을 함께 잡고 있다")]),
+                _ if world.solo() => line(ui, &[(&spell, push[i]), (&buttons(device, pad).other, push[1 - i])]),
+                _ => line(ui, &[(&spell, push[i]), ("", "짝과 함께 잡으면 멎는다")]),
+            }
+            return;
+        }
+    }
     let Some(good) = floor.offer(p.pos, &world.party) else {
         // 공으로 할 수 있는 일을 한 줄로 알려 준다.
         let Some((_, on)) = world.ball_near(p.pos, p.facing).filter(|_| p.active() && p.ground.is_some()) else { return };
@@ -871,6 +901,7 @@ fn person(world: &World, worn: [Option<Element>; 2], who: Speaker, mood: usize) 
         Speaker::One => ("1P", face(worn[0], 0, mood)),
         Speaker::Two => ("2P", face(worn[1], 1, mood)),
         Speaker::Keeper => ("모리", (KEEPER + mood, 0xf0a878)),
+        Speaker::Peddler(Place::Clock) => ("한결", (HANGYEOL + mood, 0xc8a45c)),
         Speaker::Peddler(_) => ("달래", (DALLAE + mood, 0x9cc07a)),
         Speaker::Shadow => ("???", (SHADOW + mood, 0x8f86c8)),
         Speaker::Princess => ("아리 공주", (PRINCESS + mood, 0xa8dcff)),
@@ -1096,7 +1127,7 @@ mod tests {
                 (0..=HURT).for_each(|mood| assert!(seen.insert(face(WEAPONS[weapon].bubble.element, i, mood).0)));
             }
         }
-        assert_eq!((seen.len(), seen.iter().max(), pictures().len()), (CAT, Some(&(CAT - 1)), DALLAE + MOODS));
+        assert_eq!((seen.len(), seen.iter().max(), pictures().len()), (CAT, Some(&(CAT - 1)), HANGYEOL + MOODS));
         for png in pictures() {
             assert_eq!(image::load_from_memory(png).unwrap().into_rgba8().dimensions(), (384, 384));
         }

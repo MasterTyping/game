@@ -502,6 +502,29 @@ pub enum Shape {
     // ---- 옥좌 ----
     // ---- 안뜰 ----
     // ---- 가게 ----
+    // shops.glb. 상의 자리는 `Stand`와 같고, 값표는 판의 가운데가 원점이며 말뚝이 2.05 밑까지 온다.
+    CaskStand,
+    RootStand,
+    GearStand,
+    SlateTag,
+    FlipTag,
+    CellarFloor,
+    ClockFloor,
+    DicePit,
+    HaggleDie,
+    CellarPier,
+    Tun,
+    ShopRib,
+    ShopWeb,
+    CellarWall,
+    CellarNiche,
+    PriceDial,
+    PriceHand,
+    DialLeaf,
+    KeyPost,
+    KeyRing,
+    Bob,
+    Hangyeol,
     // 칸은 여기까지다.
 }
 

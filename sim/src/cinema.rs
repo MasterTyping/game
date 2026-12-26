@@ -583,9 +583,11 @@ fn stature(kind: Place, beaten: bool) -> (f32, f32) {
 }
 
 impl Level {
-    /// 화면에 보이는 단단한 것.
+    /// 화면에 보이는 단단한 것. 가게의 높은 벽은 보이지 않는 상자지만 그림이 그 자리에 벽을 세운다.
     fn seen(&self, skip: Option<usize>) -> impl Iterator<Item = &Block> {
-        self.blocks.iter().filter(move |b| b.solid() && b.half.y > 0.0 && !matches!(b.look, Look::Unseen | Look::Low(_) | Look::Barrier | Look::Ball(_)) && skip.is_none_or(|n| b.look != Look::Gate(n)))
+        let shop = self.floor.as_ref().is_some_and(|f| f.place == Place::Shop);
+        let drawn = move |b: &Block| b.look != Look::Unseen || shop && b.half.y > 20.0;
+        self.blocks.iter().filter(move |b| b.solid() && b.half.y > 0.0 && drawn(b) && !matches!(b.look, Look::Low(_) | Look::Barrier | Look::Ball(_)) && skip.is_none_or(|n| b.look != Look::Gate(n)))
     }
 
     /// `from`에서 `to`까지 막히지 않은 비율.
@@ -915,6 +917,13 @@ pub(crate) mod tests {
         let folks = hub.level.floor.as_ref().unwrap().folks.clone();
         assert!(folks.len() > 1);
         worlds.push((Place::Hub, hub, folks.iter().map(|f| (Scene::Chat(f.who, 0), f.pos + Vec3::Z * 1.6)).collect()));
+        for keep in [Place::Hub, Place::Garden, Place::Clock] {
+            let mut w = World::new(Level::shop(keep));
+            w.join(0);
+            let floor = w.level.floor.as_ref().unwrap();
+            let (door, keeper) = (floor.doors[0].pos + Vec3::Z * 1.6, floor.folks[0].pos + Vec3::Z * 1.7);
+            worlds.push((Place::Shop, w, vec![(Scene::Meet(keep), door), (Scene::Meet(keep), keeper)]));
+        }
         for (place, mut w, scenes) in worlds {
             for (scene, foot) in scenes {
                 seat(&mut w, foot, Vec3::NEG_Z);

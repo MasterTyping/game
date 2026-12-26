@@ -60,7 +60,7 @@ pub enum Effect {
     Creak,
     /// 시작 화면에서 성으로 날아갈 때의 번개.
     Thunder,
-    /// 말소리 한 음절. 1P, 2P, 모리, 원소 도둑, 보스, 공주, 달래 순서다.
+    /// 말소리 한 음절. 1P, 2P, 모리, 원소 도둑, 보스, 공주, 달래, 한결 순서다.
     Talk(usize),
     Select,
     BossAppear,
@@ -91,12 +91,12 @@ use sim::spell::Spell;
 
 use crate::works::LANES;
 
-const EFFECTS: [Effect; 78] = [
+const EFFECTS: [Effect; 79] = [
     Cast(Spell::Gust), Cast(Spell::Whirl), Cast(Spell::Pillar), Cast(Spell::Vine), Cast(Spell::Jet), Cast(Spell::Frost), Cast(Spell::Oil), Cast(Spell::Ember),
     Fizzle, Blast, Spray, Pick(None), Pick(Some(Wind)), Pick(Some(Water)), Pick(Some(Earth)), Pick(Some(Fire)),
     Jump, DoubleJump, Kick, Slip, Locked, Lull, Boot, Rumble, Wobble, Dash, Shoot(0), Shoot(1), Shoot(2), Shoot(3), Shoot(4), Shoot(5), Shoot(6), Shoot(7), Pop, Hit,
     Weak, Hurt, Heal, Coin, Key, Buy, Save, LevelUp, Switch, Gate, Hook, Transform, Land, Creak, Thunder, Talk(0), Talk(1), Talk(2),
-    Talk(3), Talk(4), Talk(5), Talk(6), Select, BossAppear, Fanfare, Faint, Portal, Element(None), Element(Some(Earth)),
+    Talk(3), Talk(4), Talk(5), Talk(6), Talk(7), Select, BossAppear, Fanfare, Faint, Portal, Element(None), Element(Some(Earth)),
     Element(Some(Wind)), Element(Some(Fire)), Element(Some(Water)), Whistle,
     Knock(0), Knock(1), Knock(2), Knock(3), Knock(4), Knock(5), Knock(6), Knock(7), Knock(8),
 ];
@@ -989,6 +989,8 @@ fn recipe(effect: Effect) -> (f32, Vec<Note>) {
                 5 => vec![n(&PRINCESS, 0.0, 0.08, 523.0, 587.0, 1.0)],
                 // 단지 주둥이를 스치는 바람처럼 끝이 올라간다.
                 6 => vec![n(&FLUTE, 0.0, 0.07, 208.0, 262.0, 0.8), n(&HUSH, 0.0, 0.05, 1500.0, 2100.0, 0.7)],
+                // 태엽이 물리듯 또박또박 끊는다.
+                7 => vec![n(&SPEAK, 0.0, 0.05, 156.0, 156.0, 0.9), n(&WOOD, 0.0, 0.025, 780.0, 740.0, 0.5)],
                 _ => vec![n(&GROWL, 0.0, 0.09, 82.0, 66.0, 1.2)],
             };
             (0.3, notes)

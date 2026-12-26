@@ -5,7 +5,7 @@ use sim::World;
 use sim::castle::{Floor, Place};
 use sim::chat::Folk;
 use sim::story::Speaker;
-use sim::shop::{BLOW, DRIFT_WAY, GALES, Gale, WELL, WELL_WIDE};
+use sim::shop::{AXIS, BLOW, DIAL, DRIFT_WAY, FLARE, GALES, Gale, KEYS, NARROW, NORTH, PIT, WELL, WELL_WIDE};
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
 pub mod works;
@@ -13,22 +13,27 @@ pub mod works;
 use crate::dressing::gothic;
 use crate::fx;
 use crate::models::{Rig, hex, instance, random};
-use crate::render::{BRICK, GLOW, Instance, PLAIN, STONE, WOOD};
-use crate::shapes::Shape::*;
+use crate::render::{GLOW, Instance, PLAIN, STONE, WOOD};
+use crate::shapes::Shape::{self, *};
 
-/// 물건을 얹은 상의 상보와 값표에 곱하는 빛깔, 값표의 크기, 지갑 깃발의 자리와 도는 각과 크기.
+/// 물건을 얹는 상과 값표의 모형, 값표의 크기와 거기 적는 수의 빛깔(살 수 있을 때와 모자랄 때), 지갑 깃발의 천과 자리와 도는 각과 크기.
 pub struct Counter {
-    pub cloth: Vec3,
-    pub tag: Vec3,
+    pub stand: Shape,
+    pub board: Shape,
     pub tall: f32,
+    pub ink: [u32; 2],
+    pub cloth: Vec3,
     pub purse: (Vec3, f32, f32),
 }
 
 pub fn counter(keep: Place) -> Counter {
+    // 분필로 적은 수. 어두운 성에서 튀지 않되 살 수 있는지는 한눈에 갈린다.
+    let ink = [0xa8d088, 0xe87a5c];
     match keep {
-        // 달래의 가게는 상과 값표가 방을 둘러 놓여 눈에 가까우므로, 낡고 작은 것을 쓴다. 지갑은 북서쪽 벽에 건다.
-        Place::Garden => Counter { cloth: Vec3::new(0.12, 0.17, 0.16), tag: Vec3::new(0.20, 0.155, 0.10), tall: 0.8, purse: (Vec3::new(5.75, 4.3, -4.25), FRAC_PI_4, 0.8) },
-        _ => Counter { cloth: Vec3::ONE, tag: Vec3::ONE, tall: 1.4, purse: (Vec3::new(12.15, 4.9, -6.2), 0.0, 1.2) },
+        // 달래의 가게는 상과 값표가 방을 둘러 놓여 눈에 가까우므로 작은 것을 쓴다. 지갑은 북서쪽 벽에 건다.
+        Place::Garden => Counter { stand: RootStand, board: SlateTag, tall: 1.05, ink, cloth: Vec3::new(0.12, 0.17, 0.16), purse: (Vec3::new(5.75, 4.3, -4.25), FRAC_PI_4, 0.8) },
+        Place::Clock => Counter { stand: GearStand, board: FlipTag, tall: 1.15, ink, cloth: Vec3::new(0.10, 0.13, 0.20), purse: (Vec3::new(14.6, 5.5, -3.8), -0.55, 0.85) },
+        _ => Counter { stand: CaskStand, board: SlateTag, tall: 1.3, ink, cloth: Vec3::new(0.26, 0.10, 0.08), purse: (Vec3::new(17.95, 5.2, -5.95), -FRAC_PI_4, 0.9) },
     }
 }
 
@@ -36,44 +41,48 @@ pub fn counter(keep: Place) -> Counter {
 pub fn decor(out: &mut Vec<Instance>, keep: Place) {
     match keep {
         Place::Garden => well(out),
+        Place::Clock => bellows(out),
         _ => cellar(out),
     }
 }
 
-/// 바닥을 `decor`가 따로 그리는 가게인지. 달래의 가게는 우물이 뚫려 있다.
+/// 바닥을 `decor`가 따로 그리는 가게인지. 우물이나 주사위 판이 뚫려 있거나, 판석을 통째로 빚었다.
 pub fn floored(keep: Place) -> bool {
-    keep == Place::Garden
+    matches!(keep, Place::Garden | Place::Hub | Place::Clock)
 }
 
 /// 가게를 보는 두더지. 몸은 같고 옷과 짐이 다르다.
 pub fn keeper(out: &mut Vec<Instance>, world: &World, floor: &Floor, folk: &Folk, time: f32) {
-    let mori = folk.who == Speaker::Keeper;
-    // 늙은 숨을 쉬느라 천천히 부푼다. 발은 바닥에 붙어 있다.
+    // 모형, 바라보는 쪽, 눈빛, 털과 옷에 곱하는 밝기. 달래의 털과 누더기, 한결의 짙은 외투는 어두워 구석에서도 먼저 눈에 띄게 밝힌다.
+    let (body, front, eyes, light) = match folk.who {
+        // 달래는 우물을 내려다보며 비스듬히 서고, 모리는 주사위 판을, 한결은 태엽 기둥을 본다.
+        Speaker::Peddler(Place::Clock) => (Hangyeol, Vec3::new(-0.45, 0.0, 1.0), 0xffe0a0, 1.6),
+        Speaker::Peddler(_) => (Dallae, Vec3::new(-0.75, 0.0, 0.85), 0xa8e070, 1.7),
+        _ => (Mole, Vec3::new(0.35, 0.0, 1.0), 0xffa040, 1.0),
+    };
     // 이야기하는 동안은 두 사람 쪽으로 돌아선다.
     let near: Vec<Vec3> = world.players.iter().flatten().map(|p| p.pos - folk.pos).collect();
-    let yaw = if world.talk.is_some() && !near.is_empty() { near.iter().sum::<Vec3>() } else if mori { Vec3::new(0.35, 0.0, 1.0) } else { DALLAE_FRONT };
+    let yaw = if world.talk.is_some() && !near.is_empty() { near.iter().sum::<Vec3>() } else { front };
+    // 늙은 숨을 쉬느라 천천히 부푼다. 발은 바닥에 붙어 있다.
     let (turn, tall) = (Quat::from_rotation_y((-yaw.x).atan2(-yaw.z)), 1.3 * (1.0 + (time * 1.3).sin() * 0.006));
     let at = folk.pos + Vec3::Y * 1.22 * tall;
-    // 달래의 털과 누더기는 어두워, 구석에서도 먼저 눈에 띄게 밝힌다.
-    let (body, light) = if mori { (Mole, 1.0) } else { (Dallae, 1.7) };
     out.push(instance(body, at, turn, Vec3::splat(tall), Vec3::splat(light).extend(1.0), PLAIN));
     // 안경이나 두건 속에서 타는 눈
     for side in [-0.165, 0.165] {
-        out.push(instance(Ball, at + turn * Vec3::new(side, 0.553, -0.625) * tall, Quat::IDENTITY, Vec3::splat(0.05), hex(if mori { 0xffa040 } else { 0xa8e070 }).extend(1.0), GLOW));
+        out.push(instance(Ball, at + turn * Vec3::new(side, 0.553, -0.625) * tall, Quat::IDENTITY, Vec3::splat(0.05), hex(eyes).extend(1.0), GLOW));
     }
-    if !mori {
-        pinwheel(out, floor, at + turn * Vec3::new(1.07, 0.94, -0.76) * tall, turn, tall, time);
-        return;
+    match body {
+        Hangyeol => works::pendulum(out, at + turn * Vec3::new(1.07, 0.88, -0.54) * tall, turn, tall, time),
+        Dallae => pinwheel(out, floor, at + turn * Vec3::new(1.07, 0.94, -0.76) * tall, turn, tall, time),
+        _ => {
+            // 지팡이에 건 등불. 자리는 `bosses.py`의 등과 같다.
+            let lamp = at + turn * Vec3::new(1.07, 0.58, -0.54) * tall;
+            let waver = 1.0 + 0.10 * (time * 7.3).sin() * (time * 3.1).sin();
+            out.push(instance(Ball, lamp, Quat::IDENTITY, Vec3::new(0.10, 0.19, 0.10) * waver, hex(0xffa040).extend(1.0), GLOW));
+            fx::sprite(out, lamp, 1.7 * waver, (hex(0xff8a30), 0.55), (0, 0.0, 0.0));
+        }
     }
-    // 지팡이에 건 등불. 자리는 `bosses.py`의 등과 같다.
-    let lamp = at + turn * Vec3::new(1.07, 0.58, -0.54) * tall;
-    let waver = 1.0 + 0.10 * (time * 7.3).sin() * (time * 3.1).sin();
-    out.push(instance(Ball, lamp, Quat::IDENTITY, Vec3::new(0.10, 0.19, 0.10) * waver, hex(0xffa040).extend(1.0), GLOW));
-    fx::sprite(out, lamp, 1.7 * waver, (hex(0xff8a30), 0.55), (0, 0.0, 0.0));
 }
-
-/// 달래는 우물을 내려다보며 비스듬히 선다.
-const DALLAE_FRONT: Vec3 = Vec3::new(-0.75, 0.0, 0.85);
 
 /// `n`번째 벽의 앞에 놓는 자리. 0이 북쪽이고 서쪽으로 돈다. `side`는 벽을 따라 오른쪽, `out`은 벽에서 떨어진 거리다.
 fn wall(n: u32, side: f32, y: f32, out: f32) -> (Vec3, Quat) {
@@ -190,51 +199,135 @@ fn well(out: &mut Vec<Instance>) {
     }
 }
 
-/// 모리의 상점. 홀 밑의 둥근 천장 지하실에 책장과 짐과 화로를 벽으로 붙여 놓는다.
+/// `from`에서 `to`까지 벽의 칸을 잇는다. 벽은 `from`에서 `to`를 볼 때 오른쪽을 본다. 칸의 폭은 4다.
+fn walls(rig: &mut Rig, from: Vec3, to: Vec3, tall: f32, tint: Vec3, bays: &[Shape]) {
+    let way = to - from;
+    let turn = Quat::from_rotation_y((-way.z).atan2(way.x));
+    let wide = way.length() / bays.len() as f32;
+    for (n, &bay) in bays.iter().enumerate() {
+        let at = from.lerp(to, (n as f32 + 0.5) / bays.len() as f32);
+        rig.turned(bay, at, turn, Vec3::new(wide / 4.0, tall, 1.0), tint * (0.94 + 0.12 * random(n as u32 + from.x as u32 * 7)));
+    }
+}
+
+/// 불을 켠 촛불 한 무더기.
+fn candles(out: &mut Vec<Instance>, at: Vec3, size: f32, lamp: Vec3) {
+    out.push(instance(Candles, at, Quat::from_rotation_y(at.x * 3.0 + at.z), Vec3::splat(size), Vec3::ONE.extend(1.0), PLAIN));
+    fx::sprite(out, at + Vec3::Y * 0.5 * size, 0.85 * size, (lamp, 0.7), (0, 0.0, 0.0));
+}
+
+/// 모리의 상점. 안뜰 밑의 술 창고가 ㄱ자로 꺾이고, 꺾인 너머의 바닥에 주사위 판이 꺼져 있다. 자리는 규칙의 `cellar`와 같다.
 fn cellar(out: &mut Vec<Instance>) {
     let lamp = hex(gothic::style(Place::Shop).lamp);
+    let v = Vec3::new;
     let (east, west) = (Quat::from_rotation_y(FRAC_PI_2), Quat::from_rotation_y(-FRAC_PI_2));
-    let mut rig = Rig { material: BRICK, ..Rig::new(out, Vec3::ZERO, Quat::IDENTITY) };
-    // 물건 뒤의 막힌 홍예와, 천장의 갈비뼈를 받치는 받침돌
-    rig.turned(HallArcade, Vec3::new(12.0, 0.0, -7.0), Quat::IDENTITY, Vec3::new(1.15, 1.0, 1.0), Vec3::ONE);
-    for x in [7.0, 13.0] {
-        rig.turned(HallCorbel, Vec3::new(x, 6.0, -7.0), Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
+    let mut rig = Rig { material: PLAIN, ..Rig::new(out, Vec3::ZERO, Quat::IDENTITY) };
+    rig.turned(CellarFloor, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
+    rig.turned(DicePit, PIT - Vec3::Y * 0.02, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
+    let tint = v(1.12, 1.0, 0.88);
+    walls(&mut rig, v(0.0, 0.0, 7.6), v(0.0, 0.0, -2.6), 1.0, tint, &[CellarWall, CellarWall, CellarNiche]);
+    walls(&mut rig, v(0.0, 0.0, -2.6), v(9.0, 0.0, -2.6), 1.0, tint, &[CellarWall, CellarWall, CellarNiche]);
+    walls(&mut rig, v(9.0, 0.0, -2.6), v(9.0, 0.0, -8.0), 1.0, tint, &[CellarWall, CellarWall]);
+    walls(&mut rig, v(9.0, 0.0, -8.0), v(16.5, 0.0, -8.0), 1.0, tint, &[CellarNiche, CellarNiche]);
+    walls(&mut rig, v(16.5, 0.0, -8.0), v(20.0, 0.0, -4.5), 1.0, tint, &[CellarWall]);
+    walls(&mut rig, v(20.0, 0.0, -4.5), v(20.0, 0.0, 7.6), 1.0, tint, &[CellarNiche, CellarWall, CellarWall]);
+    // 꺾이는 모서리의 굵은 기둥과, 벽이 만나는 구석의 가는 기둥
+    rig.turned(CellarPier, v(9.0, 0.0, -2.6), Quat::IDENTITY, v(1.0, 1.6, 1.0), Vec3::ONE);
+    rig.turned(Rug, v(5.6, 0.0, 2.3), Quat::from_rotation_y(0.06), v(2.6, 1.0, 1.7), hex(0x6a5c58));
+    for (at, tall) in [(v(9.1, 0.0, -7.9), 1.15), (v(12.75, 0.0, -8.0), 1.15), (v(16.5, 0.0, -7.9), 1.15), (v(19.9, 0.0, -4.5), 1.15), (v(0.1, 0.0, -2.5), 1.15)] {
+        rig.turned(CellarPier, at, Quat::from_rotation_y(at.x), v(0.45, tall, 0.45), Vec3::splat(0.95));
     }
-    rig.material = PLAIN;
+    // 큰 술통과 짐
+    for (x, turn) in [(10.75, 0.03), (14.65, -0.04)] {
+        rig.turned(Tun, v(x, 0.0, -8.15), Quat::from_rotation_y(turn), Vec3::splat(1.05), Vec3::ONE);
+    }
     for (shape, at, turn, size) in [
-        (Bookcase, Vec3::new(6.0, 0.0, -7.0), Quat::IDENTITY, 1.0),
-        (Bookcase, Vec3::new(0.0, 0.0, 0.6), east, 1.0),
-        (Barrels, Vec3::new(18.7, 0.0, -1.6), west, 1.0),
-        (CrateStack, Vec3::new(19.95, 0.0, 1.2), west, 1.0),
-        (Sacks, Vec3::new(18.6, 0.0, 2.9), west, 1.0),
-        (Shelf, Vec3::new(18.4, 5.07, -6.6), Quat::IDENTITY, 1.0),
+        (Bookcase, v(6.75, 0.0, -2.45), Quat::IDENTITY, 0.9),
+        (Shelf, v(12.75, 3.9, -7.5), Quat::IDENTITY, 0.8),
+        (Barrels, v(18.95, 0.0, 0.2), west, 0.95),
+        (CrateStack, v(19.7, 0.0, 2.6), west, 0.95),
+        (Sacks, v(0.85, 0.0, 3.4), east, 1.0),
+        (Barrels, v(1.0, 0.0, 1.2), east, 0.85),
+        (HighChair, v(0.75, 0.0, -1.2), Quat::from_rotation_y(0.9), 1.0),
+        (ClayPots, v(18.6, 0.0, -4.9), Quat::from_rotation_y(-0.8), 0.9),
+        (Sacks, v(16.6, 0.0, -7.0), Quat::from_rotation_y(-0.4), 0.8),
     ] {
-        rig.turned(shape, at, turn, Vec3::splat(size), Vec3::ONE);
+        rig.turned(shape, at, turn, Vec3::splat(size), Vec3::splat(0.85));
     }
-    rig.turned(Suitcase, Vec3::new(6.2, 0.0, -4.6), Quat::from_rotation_y(0.5), Vec3::splat(1.4), hex(0x8a8078));
-    // 깔개의 붉은 무늬를 식힌다.
-    rig.turned(Rug, Vec3::new(11.0, 0.02, 1.0), Quat::IDENTITY, Vec3::new(5.1, 1.0, 3.2), hex(0x7f8aa6));
     // 지갑 깃발을 드리운 쇠막대
-    for x in [10.6, 13.7] {
-        rig.turned(Cylinder, Vec3::new(x, 6.9, -6.2), Quat::IDENTITY, Vec3::new(0.05, 4.2, 0.05), hex(0x14161a));
+    rig.turned(Cylinder, v(18.0, 6.35, -6.05), Quat::from_rotation_y(-FRAC_PI_4) * Quat::from_rotation_z(FRAC_PI_2), v(0.07, 2.9, 0.07), hex(0x14161a));
+    // 판 위의 등. 주사위에 내리는 불빛이 방에서 가장 밝다.
+    let hook = PIT + v(0.0, 6.6, -0.8);
+    rig.turned(Chandelier, hook, Quat::from_rotation_y(0.4), Vec3::splat(0.8), Vec3::ONE);
+    gothic::flames(rig.out, Flames, hook, Quat::from_rotation_y(0.4), Vec3::splat(0.8), lamp);
+    let fire = v(19.0, 0.0, -1.6);
+    rig.turned(Brazier, fire, Quat::IDENTITY, Vec3::splat(0.9), Vec3::ONE);
+    fx::sprite(rig.out, fire + Vec3::Y * 1.2, 1.5, (lamp, 0.7), (0, 0.0, 0.0));
+    for at in [v(8.55, 0.0, 0.35), v(1.0, 0.0, -0.1), v(12.1, 0.0, -6.7)] {
+        gothic::candelabrum(rig.out, at, Quat::from_rotation_y(at.x), lamp);
     }
-    for x in [2.98, 10.0, 17.02] {
-        let hook = Vec3::new(x, 9.5, -0.73);
-        rig.turned(Chandelier, hook, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
-        gothic::flames(rig.out, Flames, hook, Quat::IDENTITY, Vec3::ONE, lamp);
+    for at in [v(9.75, 0.42, -2.0), v(16.95, 0.0, -6.3), v(6.1, 0.0, -2.0)] {
+        candles(rig.out, at, 0.9, lamp);
     }
-    for at in [Vec3::new(7.4, 0.0, -6.2), Vec3::new(16.9, 0.0, -6.2)] {
-        rig.turned(Candles, at, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
-        fx::sprite(rig.out, at + Vec3::Y * 0.5, 0.8, (lamp, 0.7), (0, 0.0, 0.0));
+    for (at, turn) in [(v(9.0, 3.4, -5.4), east), (v(20.0, 3.4, 1.4), west), (v(0.0, 3.4, 2.0), east), (v(18.25, 3.1, -6.25), Quat::from_rotation_y(-FRAC_PI_4))] {
+        gothic::lamp(rig.out, at, turn, 0.0, gothic::style(Place::Shop).lamp);
     }
-    let fire = Vec3::new(18.3, 0.0, -5.7);
-    rig.turned(Brazier, fire, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
-    fx::sprite(rig.out, fire + Vec3::Y * 1.3, 1.5, (lamp, 0.7), (0, 0.0, 0.0));
-    for at in [Vec3::new(4.5, 0.0, -6.2), Vec3::new(0.8, 0.0, -2.6)] {
-        gothic::candelabrum(rig.out, at, Quat::IDENTITY, lamp);
+}
+
+/// 한결의 홀. 홍예가 문 쪽으로 갈수록 낮고 좁아져 접은 풀무 속에 선 것 같다. 자리는 규칙의 `narrows`와 같다.
+fn bellows(out: &mut Vec<Instance>) {
+    let lamp = hex(gothic::style(Place::Shop).lamp);
+    let v = Vec3::new;
+    let mut rig = Rig { material: PLAIN, ..Rig::new(out, Vec3::ZERO, Quat::IDENTITY) };
+    rig.turned(ClockFloor, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
+    // 북쪽 끝에서 `z`까지 왔을 때의 벽의 자리와 키
+    let wide = |far: f32| NARROW + FLARE * far;
+    let tall = |far: f32| 1.02 + 0.018 * far;
+    for n in 0..10 {
+        let far = n as f32 * 1.25;
+        rig.turned(ShopWeb, v(AXIS, 0.0, NORTH + far + 0.625), Quat::IDENTITY, v((wide(far + 1.25) + 0.1) / 5.3, tall(far) + 0.04, 1.0), Vec3::splat(0.95 + 0.1 * random(n)));
     }
-    gothic::lamp(rig.out, Vec3::new(0.0, 3.6, 2.6), east, 0.0, gothic::style(Place::Shop).lamp);
-    gothic::lamp(rig.out, Vec3::new(20.0, 3.6, -3.6), west, 0.0, gothic::style(Place::Shop).lamp);
+    for n in 0..6 {
+        let far = n as f32 * 2.5;
+        rig.turned(ShopRib, v(AXIS, 0.0, NORTH + far), Quat::IDENTITY, v((wide(far) + 0.35) / 5.0, tall(far), 1.0), Vec3::ONE);
+    }
+    walls(&mut rig, v(AXIS - 6.0, 0.0, NORTH - 0.2), v(AXIS + 6.0, 0.0, NORTH - 0.2), 1.15, v(0.80, 0.90, 1.08), &[CellarWall; 3]);
+    // 문 위에 걸린 값의 문자판과 태엽 기둥
+    rig.turned(PriceDial, DIAL, Quat::IDENTITY, Vec3::splat(works::BIG), Vec3::splat(1.15));
+    rig.turned(KeyRing, KEYS + Vec3::Y * 0.01, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
+    rig.turned(KeyPost, KEYS, Quat::IDENTITY, Vec3::ONE, Vec3::splat(1.1));
+    let side = |west: bool, z: f32, off: f32| v(AXIS + if west { -1.0 } else { 1.0 } * (wide(z - NORTH) - off), 0.0, z);
+    let lean = |west: bool| Quat::from_rotation_y(if west { FRAC_PI_2 - 0.38 } else { 0.38 - FRAC_PI_2 });
+    for (shape, west, z, off, size) in [
+        (ClockCase, true, -4.2, 0.55, 0.95),
+        (PartsShelf, true, -1.9, 0.35, 1.0),
+        (PartsShelf, false, -1.0, 0.35, 0.95),
+        (WorkBench, false, 1.35, 0.55, 0.95),
+        (HighChair, true, 4.0, 0.7, 1.0),
+        (CrateStack, false, 4.3, 0.45, 0.85),
+    ] {
+        rig.turned(shape, side(west, z, off), lean(west), Vec3::splat(size), Vec3::splat(0.95));
+    }
+    // 벽에 걸린 멎은 톱니바퀴들
+    for (west, z, y, size) in [(true, -0.4, 4.2, 0.9), (true, -1.5, 5.0, 0.55), (false, 2.0, 4.6, 1.0), (false, 0.9, 5.6, 0.5), (true, 2.6, 5.0, 0.8)] {
+        rig.turned(Gear, side(west, z, 0.12).with_y(y), lean(west) * Quat::from_rotation_z(z * 3.0), Vec3::splat(size), hex(0x8a6c3c));
+    }
+    for at in [v(6.6, 9.2, -3.4), v(13.6, 9.2, -2.4)] {
+        rig.turned(HangingChains, at, Quat::from_rotation_y(at.x), Vec3::splat(0.9), Vec3::splat(0.7));
+    }
+    // 지갑 깃발을 드리운 쇠막대
+    rig.turned(Cylinder, v(14.6, 6.62, -3.8), Quat::from_rotation_y(-0.55) * Quat::from_rotation_z(FRAC_PI_2), v(0.06, 2.4, 0.06), hex(0x14161a));
+    for hook in [v(10.0, 11.6, 1.6)] {
+        rig.turned(Chandelier, hook, Quat::IDENTITY, Vec3::splat(0.9), Vec3::ONE);
+        gothic::flames(rig.out, Flames, hook, Quat::IDENTITY, Vec3::splat(0.9), lamp);
+    }
+    for (west, z, off) in [(true, -5.6, 0.6), (false, -5.6, 0.6), (true, 1.4, 0.7), (false, 3.6, 0.9), (false, -2.2, 0.7)] {
+        gothic::candelabrum(rig.out, side(west, z, off), lean(west), lamp);
+    }
+    for (west, z) in [(true, -3.0), (false, 0.2), (true, 3.0)] {
+        gothic::lamp(rig.out, side(west, z, 0.0) + Vec3::Y * 3.6, lean(west), 0.0, gothic::style(Place::Shop).lamp);
+    }
+    candles(rig.out, v(8.9, 0.0, -0.95), 0.8, lamp);
 }
 
 /// 부는 바람과, 얼마나 세게 부는지(0~1). 일고 잦아드는 동안 부드럽게 바뀐다.
