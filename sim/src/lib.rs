@@ -20,6 +20,8 @@ pub mod rpg;
 pub mod save;
 pub mod shop;
 pub mod sign;
+#[cfg(test)]
+mod solo;
 pub mod spell;
 pub mod story;
 pub mod turn;
@@ -826,6 +828,16 @@ impl World {
         if !self.solo() && self.talk.as_ref().is_some_and(|t| t.scene == Scene::Start) {
             self.talk = Some(Talk::new(Scene::Start, false));
         }
+        self.recrew();
+    }
+
+    /// 사람 수에 맞는 판으로 바꾼다. 상점에 있으면 멈춰 있는 바깥도 바꾼다.
+    fn recrew(&mut self) {
+        let solo = self.solo();
+        self.level.recrew(solo);
+        if let Some(outside) = &mut self.outside {
+            outside.level.recrew(solo);
+        }
     }
 
     /// 지금 있는 층. 시험 코스는 층이 아니다.
@@ -918,6 +930,7 @@ impl World {
 
     pub fn leave(&mut self, i: usize) {
         self.players[i] = None;
+        self.recrew();
     }
 
     pub fn step(&mut self, inputs: [Input; 2]) {

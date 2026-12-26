@@ -1,9 +1,10 @@
 //! 저장할 것과, 저장한 것을 되살리는 방법. 파일은 `game`이 다룬다.
 
+use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
-use crate::{World, chat, rooms};
-use crate::castle::Place;
+use crate::{World, castle, chat, rooms};
+use crate::castle::{Place, Swap};
 use crate::level::{Level, Look, Switch, SwitchKind};
 use crate::rpg::{Hero, Party, WEAPONS, Ware};
 use crate::story::{Scene, Speaker};
@@ -121,10 +122,17 @@ impl World {
 }
 
 impl Floor {
+    /// 1인용이어도 2인용의 자리로 적는다. 혼자 하던 기록을 둘이, 둘이 하던 기록을 혼자 이어 한다.
     pub(crate) fn of(level: &Level) -> Option<Self> {
+        let duo = |f: &castle::Floor, c: Vec3| {
+            f.swaps.iter().filter(|_| f.solo).find_map(|s| match s {
+                Swap::Coin(here, there) if *here == c => Some(*there),
+                _ => None,
+            }).unwrap_or(c)
+        };
         level.floor.as_ref().map(|f| Self {
             stamp: f.stamp,
-            coins: f.coins.iter().map(|c| c.to_array()).collect(),
+            coins: f.coins.iter().map(|&c| duo(f, c).to_array()).collect(),
             key: f.key.is_some(),
             finds: f.finds.iter().map(|f| f.1).collect(),
             visited: f.visited.clone(),
@@ -201,6 +209,7 @@ fn floor_ready(level: &mut Level, party: &Party, told: &[Scene]) {
 mod tests {
     use super::*;
     use crate::Input;
+    use crate::castle::PLACES;
     use crate::level::Level;
 
     fn garden() -> World {
@@ -410,6 +419,31 @@ mod tests {
         again.join(1);
         for p in again.players.iter().flatten() {
             assert!(p.pos.distance(camp) < 6.0, "{}", p.pos);
+        }
+    }
+
+    /// 혼자 하던 기록을 둘이, 둘이 하던 기록을 혼자 이어 해도 남은 동전과 지갑이 같다.
+    #[test]
+    fn a_save_fits_any_crew() {
+        for place in PLACES.into_iter().chain([Place::Rooms]) {
+            for (before, after) in [(1, 1), (1, 2), (2, 1), (2, 2)] {
+                let half = |level: &mut Level| {
+                    let mut n = 0;
+                    level.floor_mut().coins.retain(|_| (n += 1, n % 2 == 0).1);
+                };
+                let mut w = World::new(Level::of(place));
+                [Place::Garden, Place::Clock, Place::Crystal, Place::Heart].into_iter().for_each(|p| w.party.clear(p));
+                (0..before).for_each(|i| w.join(i));
+                half(&mut w.level);
+                w.party.purse = 7;
+                let mut again = reload(&w);
+                (0..after).for_each(|i| again.join(i));
+                let mut whole = Level::of(place);
+                half(&mut whole);
+                whole.recrew(after == 1);
+                assert_eq!(again.level.floor_mut().coins, whole.floor_mut().coins, "{place:?} {before} {after}");
+                assert!(again.place() == place && again.party.purse == 7 && again.level.floor_mut().solo == (after == 1));
+            }
         }
     }
 }
