@@ -734,7 +734,9 @@ mod tests {
     use super::*;
     use crate::castle::walk;
     use crate::level::Look;
+    use crate::rooms::Bot;
     use crate::rpg::{FLAME, GUST, TIDE};
+    use crate::solo::{Route, everything};
     use crate::works::Deed;
     use crate::{DT, Input, RADIUS};
 
@@ -1927,6 +1929,30 @@ mod tests {
         }
     }
 
+    /// 씨앗 둘을 키워 밟고 숨은 다락에 올라 동쪽 끝까지 걷는다.
+    fn loft(w: &World, i: usize) -> Input {
+        let (low, high) = (Vec3::new(4.8, 1.35, -4.8), Vec3::new(7.6, 3.55, -4.8));
+        let p = w.players[i].as_ref().unwrap();
+        let (at, feet) = (p.pos, p.pos.y - RADIUS);
+        let on = |step: Vec3| feet > step.y - 0.1 && (at - step).with_y(0.0).length() < 1.7;
+        let middle = Vec3::Y * 0.35;
+        let grown = |step: Vec3| w.level.blocks.iter().any(|b| b.look == Look::Found && b.center.distance(step - middle) < 0.1);
+        if feet > LOFT - 0.1 {
+            Input { jump: p.vel.y > 0.0, stick: walk(w, i, Vec3::new(14.0, 0.0, -5.4)), ..Default::default() }
+        } else if !grown(low) || on(low) && !grown(high) {
+            let from = if grown(low) { low } else { Vec3::new(2.4, 0.0, -4.8) };
+            let target = if grown(low) { high - middle } else { low - middle };
+            let (stick, aimed) = line_up(w, i, from, target);
+            Input { stick, attack: aimed, jump: aimed && grown(low), ..Default::default() }
+        } else if on(low) || p.ground.is_none() && at.x > 5.0 && at.x < 7.0 {
+            leap(w, i, high)
+        } else if on(high) || feet > 3.0 {
+            leap(w, i, Vec3::new(11.0, LOFT, -5.0))
+        } else {
+            leap(w, i, low)
+        }
+    }
+
     /// 숨은 다락은 물의 대롱이 있어야만 오른다.
     #[test]
     fn loft_needs_the_tide_wand() {
@@ -1934,30 +1960,12 @@ mod tests {
             let mut w = heart(1);
             w.level.enemies.clear();
             w.heroes[0].weapon = weapon;
-            let (low, high) = (Vec3::new(4.8, 1.35, -4.8), Vec3::new(7.6, 3.55, -4.8));
             let mut top: f32 = 0.0;
             for _ in 0..60 * 20 {
-                let p = w.players[0].as_ref().unwrap();
-                let (at, feet) = (p.pos, p.pos.y - RADIUS);
-                let on = |step: Vec3| feet > step.y - 0.1 && (at - step).with_y(0.0).length() < 1.7;
-                let middle = Vec3::Y * 0.35;
-                let grown = |step: Vec3| w.level.blocks.iter().any(|b| b.look == Look::Found && b.center.distance(step - middle) < 0.1);
-                let input = if feet > LOFT - 0.1 {
-                    Input { jump: p.vel.y > 0.0, stick: walk(&w, 0, Vec3::new(14.0, 0.0, -5.4)), ..Default::default() }
-                } else if !grown(low) || on(low) && !grown(high) {
-                    let from = if grown(low) { low } else { Vec3::new(2.4, 0.0, -4.8) };
-                    let target = if grown(low) { high - middle } else { low - middle };
-                    let (stick, aimed) = line_up(&w, 0, from, target);
-                    Input { stick, attack: aimed, jump: aimed && grown(low), ..Default::default() }
-                } else if on(low) || p.ground.is_none() && at.x > 5.0 && at.x < 7.0 {
-                    leap(&w, 0, high)
-                } else if on(high) || feet > 3.0 {
-                    leap(&w, 0, Vec3::new(11.0, LOFT, -5.0))
-                } else {
-                    leap(&w, 0, low)
-                };
+                let input = loft(&w, 0);
                 w.step([input, Input::default()]);
-                top = top.max(if w.players[0].as_ref().unwrap().ground.is_some() { feet } else { 0.0 });
+                let p = w.players[0].as_ref().unwrap();
+                top = top.max(if p.ground.is_some() { p.pos.y - RADIUS } else { 0.0 });
             }
             assert_eq!(top > LOFT - 0.2, reached, "{top} {}", at(&w));
         }
@@ -2574,5 +2582,125 @@ mod tests {
             assert!(b.pos.y - last < 0.2, "{last} -> {}", b.pos.y);
             last = b.pos.y;
         }
+    }
+
+    /// 가까이에 남은 동전부터 줍고, 없으면 완주하는 길을 이어 간다. 이따금은 동전을 두고 앞으로 가서 한자리에 매이지 않는다.
+    fn gather(b: Bot, _: u32) -> Input {
+        let feet = b.feet();
+        let coins = &b.w.level.floor.as_ref().unwrap().coins;
+        let far = |c: &&Vec3| (**c - feet).with_y(0.0).length();
+        let near = coins.iter().filter(|c| far(c) < 8.0 && (c.y - 0.7 - feet.y).abs() < 2.5).min_by(|x, y| far(x).total_cmp(&far(y)));
+        match near.filter(|_| b.w.tick % 1200 < 700) {
+            Some(c) => b.go(c.x, c.y - 0.7, c.z),
+            None => b.w.bot(b.i),
+        }
+    }
+
+    /// 남쪽 뜰의 두 조각을 차례로 밟는다.
+    fn yards(b: Bot, _: u32) -> Input {
+        let next = b.w.level.floor.as_ref().unwrap().coins.iter().find(|c| c.z > 15.0).copied().unwrap_or(b.feet());
+        let goal = if next.y > 5.0 && b.feet().x < COURT + 60.0 { Vec3::new(COURT + 62.0, 5.2, 16.0) } else { next - Vec3::Y * 0.7 };
+        leap(b.w, b.i, goal)
+    }
+
+    /// 매달린 방의 서쪽을 찍어 동쪽이 들린 톱니에 걸고 막다른 발코니로 오른다.
+    fn balcony(b: Bot, _: u32) -> Input {
+        let (c, x) = (stump(b.w), b.feet().x - COURT);
+        if c.caught() && !c.westward() {
+            return if x > 103.0 { leap(b.w, b.i, Vec3::new(COURT + 106.4, TERRACE, 3.4)) } else { b.walk(Vec3::new(COURT + 104.0, 0.0, -0.5)) };
+        }
+        let there = (x - 84.0).abs() < 1.0;
+        let floor = b.w.level.floor.as_ref().unwrap();
+        if there || b.p.ground.is_none() { super::bot::Heart { b, floor }.thump(c.speed == 0.0) } else { b.walk(Vec3::new(COURT + 84.0, 0.0, -1.0)) }
+    }
+
+    /// 고리를 `side` 쪽으로 돈다.
+    fn round(b: Bot, side: f32) -> Input {
+        let off = b.p.pos - well::MID;
+        b.walk(well::at(side, (off.x * side).atan2(off.z).to_degrees().max(0.0) + 8.0, 28.0))
+    }
+
+    /// 고리를 쓰지 않고 두 번 뛰어 건너며 허공의 동전 셋을 꿴다.
+    fn chasm(b: Bot, _: u32) -> Input {
+        let x = b.feet().x - INVERT;
+        if x > 60.5 {
+            return Input::default();
+        }
+        let again = x > 48.9 && b.p.air_jump && !b.p.held.jump;
+        Input { jump: if b.p.ground.is_some() { x > 39.8 } else { b.p.vel.y > 0.0 || again }, ..b.walk(Vec3::new(b.feet().x + 8.0, 0.0, 0.0)) }
+    }
+
+    /// 본당을 달리다가 둘째 홍예에 내려서서 두 동전을 줍는다.
+    fn arch(b: Bot, _: u32) -> Input {
+        let left = b.w.level.floor.as_ref().unwrap().coins.iter().find(|c| (c.x - WAY - 365.9).abs() < 0.1);
+        left.filter(|_| b.feet().x > WAY + 361.0).map_or(b.w.bot(b.i), |&c| b.walk(c))
+    }
+
+    /// 창으로 천천히 걸어 나가 바로 밑의 동전 줄을 따라 떨어진다.
+    fn window(b: Bot, t: u32) -> Input {
+        if b.feet().y > 9.0 { b.walk(Vec3::new(INVERT + 139.0, 0.0, 0.0)) } else { gather(b, t) }
+    }
+
+    /// 벽 앞의 동전을 줍고 그 벽을 쏜다.
+    fn shop(b: Bot, t: u32) -> Input {
+        if t < 60 { b.walk(Vec3::new(INVERT + 21.0, 0.0, -2.6)) } else { Input { attack: true, ..Default::default() } }
+    }
+
+    /// 서재의 탁자를 서쪽으로 돌아 이정표를 켜고, 탁자의 테에 놓인 동전을 줍는다.
+    fn study(b: Bot, t: u32) -> Input {
+        if t < 120 { b.go(MEMORY + 6.0, 0.0, -5.0) } else if t < 240 { b.go(MEMORY + 8.0, 0.0, 6.0) } else { b.go(MEMORY + 16.0, 0.0, 5.2) }
+    }
+
+    /// 이름, 떠나는 자리, 이미 푼 묶음, 걸리는 초, 하는 일.
+    macro_rules! route {
+        ($name:literal, [$x:expr, $y:expr, $z:expr], $lit:expr, $seconds:expr, $play:expr) => {
+            Route { name: $name, from: Vec3::new($x, $y, $z), needs: &[], wand: None, lit: $lit, play: |w, i, t| $play(Bot::new(w, i, w.players[i].as_ref().unwrap()), t), ticks: 60 * $seconds }
+        };
+    }
+
+    /// 완주하는 길에서 벗어난 것들. 앞에서부터 방의 차례다.
+    const ROUTES: &[Route] = &[
+        route!("앞마당", [COURT + 4.0, 0.0, -1.0], &[], 60, gather),
+        route!("둘째 돌판", [COURT + 25.9, 1.1, 4.3], &[], 3, |b: Bot, _| b.walk(Vec3::new(COURT + 30.0, 0.0, 6.0))),
+        route!("다락", [COURT + 4.0, 0.0, -1.0], &[], 20, |b: Bot, _| loft(b.w, b.i)),
+        route!("떨어져 나간 뜰", [COURT + 54.0, 2.8, 6.0], &[], 15, yards),
+        route!("막다른 발코니", [COURT + 90.0, BANK, 4.6], &[], 30, balcony),
+        route!("회랑", [COURT + 55.7, 13.3, -5.4], &[YARD], 5, gather),
+        route!("화덕", [HALL + 98.4, 0.0, -4.2], &[], 5, gather),
+        route!("화덕 너머", [HALL + 112.3, 0.0, 0.0], &[], 3, |b: Bot, _| b.go(HALL + 116.0, 0.0, 2.6)),
+        route!("국자", [HALL + 62.0, 0.0, -14.1], &[], 3, gather),
+        route!("갱과 거꾸로 선 성", [SHAFT + 6.7, 0.0, -3.8], &[], 120, gather),
+        route!("고리로 건너는 골", [INVERT + 34.8, EAVES, -1.2], &[], 5, chasm),
+        route!("창", [INVERT + 131.1, 21.1, -1.0], &[], 15, window),
+        route!("숨은 가게", [INVERT + 21.2, 0.0, -1.0], &[], 5, shop),
+        route!("서쪽 고리", [RING + 34.9, 6.0, 23.3], &[], 12, |b, _| round(b, -1.0)),
+        route!("동쪽 고리", [RING + 34.9, 6.0, 23.3], &[], 12, |b, _| round(b, 1.0)),
+        route!("서재", [MEMORY + 18.3, 0.0, -10.8], &[], 8, study),
+        route!("책장 앞", [MEMORY + 62.0, 0.0, -8.8], &[], 3, |b: Bot, _| b.go(MEMORY + 60.0, 0.0, -10.0)),
+        route!("화분 너머", [MEMORY + 77.3, 0.0, 7.0], &[], 5, gather),
+        route!("모형", [MEMORY + 25.7, 0.0, -0.9], &[], 60, gather),
+        route!("예배당과 돌아가는 길", [EYE + 3.3, 56.0, -3.4], &[], 150, gather),
+        route!("탑 앞", [WAY + 195.7, 0.0, -0.8], &[], 3, |b: Bot, _| b.go(WAY + 192.0, 0.0, 2.6)),
+        route!("둘째 홍예", [WAY + 305.9, 4.8, 0.0], &[], 15, arch),
+    ];
+
+    /// 혼자 온 1P가 동전과 이정표와 숨은 가게를 하나도 빠짐없이 얻는다.
+    #[test]
+    fn one_player_unlocks_everything() {
+        everything(Place::Heart, 0, ROUTES);
+    }
+
+    /// 갱의 동쪽 윗길에 놓인 과일은 돌 속에 묻혀 있지 않아 걸어가 먹을 수 있다.
+    #[test]
+    fn the_fruit_on_the_east_ledge_can_be_eaten() {
+        let mut w = from_camp(&[0], 9);
+        w.heroes[0].hp = 1.0;
+        let n = w.level.fruits.iter().position(|f| f.pos.x > SHAFT && f.pos.y == tumble::EAST + 0.8).unwrap();
+        let fruit = w.level.fruits[n].pos;
+        for _ in 0..60 * 5 {
+            let input = Input { stick: walk(&w, 0, fruit), ..Default::default() };
+            w.step([input, Input::default()]);
+        }
+        assert!(w.level.fruits[n].ripe_at > w.tick, "{fruit} {}", at(&w));
     }
 }
