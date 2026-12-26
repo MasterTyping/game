@@ -9,8 +9,8 @@ use crate::{Input, RADIUS, World};
 
 /// 층 하나를 끝내는 데 넉넉한 틱.
 const LIMIT: u32 = 60 * 900;
-/// 길은 사람이 디뎌 본 땅에서 이만큼 안에서 시작한다.
-const NEAR: f32 = 2.0;
+/// 길은 사람이 디뎌 본 땅에서 이만큼 안에서 시작한다. 몸의 지름이라 닫힌 문이나 벽 너머는 언제나 이보다 멀다.
+const NEAR: f32 = 2.0 * RADIUS;
 
 /// 완주하는 자동 입력이 지나치는 것을 얻으러 가는 짧은 길.
 pub(crate) struct Route {
@@ -198,7 +198,8 @@ mod tests {
         tour.walk(&route(TOP, &[], |w, i, _| Bot::new(w, i, w.players[i].as_ref().unwrap()).walk(POST)));
         assert!(tour.left.len() == left - 1 && !tour.left.iter().any(post));
         tour.left = Thing::all(&Level::of(Place::Rooms));
-        tour.walk(&route(POST, &[], |_, _, _| Input::IDLE));
+        let there = *tour.trod.last().unwrap();
+        tour.walk(&route(there, &[], |_, _, _| Input::IDLE));
         assert!(tour.left.iter().any(post));
     }
 
@@ -211,7 +212,8 @@ mod tests {
     #[test]
     #[should_panic(expected = "디딘 적이 없는")]
     fn a_route_starts_where_someone_stood() {
-        everything(Place::Rooms, 0, &[route(TOP + Vec3::Y * 9.0, &[], |_, _, _| Input::IDLE)]);
+        // 닫힌 문의 바로 너머다. 문 앞까지는 완주하며 디뎠다.
+        everything(Place::Rooms, 0, &[route(Vec3::new(83.79, 0.0, -0.84), &[], |_, _, _| Input::IDLE)]);
     }
 
     #[test]
