@@ -49,7 +49,7 @@ const SEAT: Vec3 = Vec3::new(CENTER.x, ROOF + 2.0, CENTER.z - BOW - 24.0);
 
 pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     dress(out, level, &THEME);
-    banquet::decor(out);
+    banquet::decor(out, level);
     spire::decor(out);
 }
 

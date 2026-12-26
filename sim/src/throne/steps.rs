@@ -1,7 +1,8 @@
 //! 짝의 바닥을 놓는 발걸음. 놋쇠로 발자국을 박은 길을 걸으면 걸은 만큼 짝의 앞에 바닥이 이어지고, 되돌아 걸으면 물러난다.
-//! 1P의 무거운 걸음은 돌판을 들어 올리고, 2P의 가벼운 걸음은 사슬에 매달린 의자를 줄 세운다. 끝까지 걸은 길이 놓은 바닥은 그대로 굳는다.
+//! 1P의 무거운 걸음은 돌판을 움직이고, 2P의 가벼운 걸음은 사슬에 매달린 의자를 움직인다. 끝까지 걸은 길이 놓은 바닥은 그대로 굳는다.
 //!
-//! 0번 방인 긴 만찬장도 여기에 있다. 두 식탁이 어둠 위로 나란히 놓이고, 한쪽의 성한 자리 옆이 다른 쪽의 끊긴 자리다.
+//! 0번 방인 긴 만찬장도 여기에 있다. 두 식탁이 어둠 위로 나란히 놓인다. 첫 칸만 성하고, 그 뒤의 발자국은 짝이 놓아 준 바닥에 박혀 있다.
+//! 끝의 두 골은 짝이 판에 태워 건네준다. 앞의 것은 태우고 앞으로 걷고, 뒤의 것은 판을 데려왔다가 되돌아 걸어야 건너간다.
 
 use glam::{Quat, Vec3};
 
@@ -12,25 +13,28 @@ use crate::rooms::Bot;
 use crate::turn::Motion;
 use crate::{Event, Input, Player, RADIUS, World};
 
-/// 식탁 하나를 나눈 칸의 수와 길이. 짝수 칸은 북쪽 식탁이, 홀수 칸은 남쪽 식탁이 성하다.
-pub const CELLS: usize = 6;
-pub const CELL: f32 = 8.0;
-/// 첫 칸이 시작하는 x. 그 앞과 마지막 칸의 뒤는 온전한 바닥이다.
-pub const FIRST: f32 = PORCH + 7.0;
-pub const LAST: f32 = FIRST + CELLS as f32 * CELL;
+/// 식탁이 시작하고 끝나는 x. 그 앞과 뒤는 온전한 바닥이다.
+pub const FIRST: f32 = PORCH + 6.0;
+pub const LAST: f32 = FIRST + 52.0;
 /// 식탁의 가운데 z(북쪽은 음수)와 폭. 두 식탁 사이는 한 번에 뛰어 건넌다.
 pub const TABLE: f32 = 4.3;
 pub const WIDE: f32 = 5.2;
+/// 처음부터 성한 식탁. 어느 쪽인지와, `FIRST`에서 잰 서쪽 끝과 동쪽 끝이다.
+pub const WHOLE: [(f32, f32, f32); 5] = [(-TABLE, 0.0, CELL), (TABLE, 0.0, CELL), (-TABLE, 24.0, 40.0), (TABLE, 24.0, 26.0), (TABLE, 38.0, 52.0)];
+/// 한 길이 놓는 바닥의 길이와, 조각 하나의 길이.
+pub const CELL: f32 = 8.0;
+pub const PART: f32 = 2.0;
+/// 판이 오가는 골의 길이와 판의 길이. 남쪽 골은 돌판이, 북쪽 골은 의자가 건넌다.
+pub const GULF: f32 = 12.0;
+pub const RAFT: f32 = PART * 2.0;
+pub const GULFS: [(f32, f32); 2] = [(TABLE, 26.0), (-TABLE, 40.0)];
 /// 앞뒤 바닥과 방의 남북 끝.
 pub const FLOOR: f32 = 9.0;
 pub const DEEP: [f32; 2] = [-17.0, 13.0];
-/// 끊긴 칸 하나를 잇는 조각의 수와 길이.
-pub const PARTS: usize = 4;
-pub const PART: f32 = CELL / PARTS as f32;
 /// 돌판이 잠겨 있는 깊이. 그물에서 4m보다 밑이라야 그물이 떨어진 사람을 받는다. 의자는 이 높이에 매달려 이 각만큼 북쪽으로 물러나 있다.
 pub const SUNK: f32 = 8.2;
 pub const PIVOT: f32 = 14.0;
-pub const SWING: f32 = 0.62;
+pub const SWING: f32 = 0.6;
 /// 의자 줄의 남북 끝(식탁의 가운데에서)과, 등받이의 높이.
 pub const SEATS: [f32; 2] = [-1.9, 2.6];
 pub const BACK: f32 = 1.7;
@@ -41,15 +45,20 @@ pub const DOOR: Vec3 = Vec3::new(SPANS[0][1] - 2.4, 0.0, 0.0);
 
 /// 발자국을 박은 길의 폭. 그 옆은 걸어도 아무 일이 없어 되돌아올 수 있다.
 pub const LANE: f32 = 2.6;
-/// 바닥이 발걸음을 쫓아가는 거리(m/틱). 가장 빠른 달리기보다 조금 빠르다.
-const PACE: f32 = 0.25;
+/// 빛이 발걸음을 쫓아가는 거리(m/틱). 판도 이 빠르기로 가서 한 틱에 0.3m를 넘지 않는다.
+const PACE: f32 = 0.29;
+/// 발이 빛의 끝에서 이만큼 안에 있어야 빛이 따라온다. 길의 끝에 내려서기만 해서는 아무것도 켜지지 않는다.
+const NEAR: f32 = 2.0;
 /// 길의 끝에서 이만큼 앞까지만 걸으면 다 걸은 것이다.
 const END: f32 = 1.0;
 /// 길을 떠난 뒤 그대로 있는 틱: 둘일 때와 혼자일 때. 그 뒤에는 이만큼(m/틱)씩 풀린다.
 const HOLD: [u32; 2] = [120, 600];
 const EBB: f32 = CELL / 180.0;
-/// 한 조각이 다 오는 틱. 돌판과 의자다.
-const COME: [u32; 2] = [34, 38];
+/// 짝이 떠나 판 위에 혼자 남은 사람은 기다리지 않고 이 빠르기로 뭍에 닿는다.
+const HOME: f32 = 0.1;
+/// 조각 하나가 다 오는 틱과, 골의 끝에서 끝까지 판이 가는 가장 짧은 틱.
+const COME: u32 = 30;
+const CROSS: u32 = 28;
 
 /// `Event::Cue`의 번호. 그림과 소리가 이 차례를 본다. 앞의 둘은 조각이 제자리에 닿은 것이다.
 pub const SET: [u8; 2] = [0, 1];
@@ -57,7 +66,7 @@ pub const DONE: u8 = 2;
 /// 걷는 사람의 발밑에서 길이 켜진다.
 pub const TREAD: [u8; 2] = [3, 4];
 
-/// 발자국을 박은 길 하나와, 그 길이 놓는 조각들.
+/// 발자국을 박은 길 하나와, 그 길이 움직이는 바닥.
 #[derive(Clone, Debug)]
 pub struct Lane {
     /// 둘일 때 이 길이 듣는 사람. 혼자면 누구의 걸음이든 듣는다.
@@ -65,13 +74,29 @@ pub struct Lane {
     pub from: Vec3,
     pub way: Vec3,
     pub long: f32,
-    /// 조각의 벌 번호. 길의 처음부터 차례로 온다.
-    pub sets: Vec<usize>,
+    /// 발자국이 박힌 조각들. 비었으면 성한 식탁에 박혀 있다.
+    pub under: Vec<usize>,
+    /// 놓는 조각의 벌 번호와, 다 왔을 때 윗면의 가운데. 길의 처음부터 차례로 온다. 판이 있으면 판이 짝을 건네준 뒤에 온다.
+    pub parts: Vec<(usize, Vec3)>,
+    pub raft: Option<Raft>,
     /// 다 걸으면 켜지는 스위치의 자리.
     pub switch: usize,
     /// 켜진 데까지의 거리와, 걷는 사람이 떠난 뒤 흐른 틱.
     pub lit: f32,
     idle: u32,
+}
+
+/// 걷는 만큼 골을 건너는 판. 짝을 태우고 골의 동쪽 끝에 닿아야 길이 끝난다.
+#[derive(Clone, Debug)]
+pub struct Raft {
+    pub set: usize,
+    /// 값이 0일 때 윗면의 가운데.
+    pub at: Vec3,
+    /// 짝이 타는 서쪽 끝에 판이 있을 때의 `lit`과, 다 건넜을 때의 벌의 값.
+    board: f32,
+    end: f32,
+    /// 서쪽 끝에서 탄 짝이 아직 타고 있는지.
+    pub aboard: bool,
 }
 
 impl Lane {
@@ -100,43 +125,49 @@ pub(super) fn step(w: &mut World) {
     for lane in &mut lanes {
         if lane.done(w) {
             lane.lit = lane.long;
-            for &n in &lane.sets {
-                // 이어서 할 때는 처음부터 놓여 있다.
-                if first { w.turn(n, 1.0); } else { w.turn_to(n, 1.0, COME[lane.owner]); }
-            }
+            settle(w, lane, first);
             continue;
         }
         let foot = w.players.iter().enumerate().filter(|(i, _)| solo || *i == lane.owner).find_map(|(_, p)| lane.foot(p.as_ref()?));
+        let foot = foot.map(|f| if f > lane.long - END { lane.long } else if f < END && lane.raft.is_some() { 0.0 } else { f }).filter(|f| (f - lane.lit).abs() < NEAR);
         let was = lane.lit;
         lane.idle = if foot.is_some() || left { 0 } else { lane.idle + 1 };
+        // 짝이 떠난 판에 혼자 탄 사람은 곧바로 뭍으로 간다. 누가 선 조각이 있으면 풀리지 않는다.
+        let adrift = solo && lane.raft.as_ref().is_some_and(|r| w.riding(r.set));
+        let held = lane.idle <= if adrift { 0 } else { HOLD[usize::from(solo)] } || lane.parts.iter().any(|p| w.riding(p.0));
         match foot {
-            Some(foot) => lane.lit += (foot - lane.lit).clamp(-PACE, PACE),
-            // 누가 선 조각이 있으면 풀리지 않는다.
-            None if lane.idle > HOLD[usize::from(solo)] && !lane.sets.iter().any(|&n| w.riding(n)) => lane.lit = (lane.lit - EBB).max(0.0),
+            Some(foot) if (foot - lane.lit).abs() <= PACE => lane.lit = foot,
+            Some(foot) => lane.lit += PACE * (foot - lane.lit).signum(),
+            None if !held => lane.lit = (lane.lit - if adrift { HOME } else { EBB }).max(0.0),
             None => {}
         }
-        let part = lane.long / lane.sets.len() as f32;
-        let mut full = true;
-        for (k, &n) in lane.sets.iter().enumerate() {
-            // 조각은 걷는 사람이 그 반을 지날 때 다 온다. 그래서 짝은 한 걸음 뒤에서 나란히 걷는다.
-            let goal = (lane.lit / part - k as f32 + 0.5).clamp(0.0, 1.0) * f32::from(lane.lit > 0.0);
-            // 떨어지다 올라선 사람도 끝까지 데려다준다. 덜 온 조각에 갇히지 않는다.
-            let goal = if w.riding(n) { 1.0 } else { goal };
-            let value = w.level.floor_mut().sets[n].value;
-            let there = w.turn_to(n, goal, COME[lane.owner]);
-            full &= there && goal == 1.0;
-            if there && goal == 1.0 && value < 1.0 {
-                w.notify(Event::Cue(SET[lane.owner]), spot(w, n));
+        let walked = if let Some(raft) = &mut lane.raft {
+            let there = w.turn_to(raft.set, lane.lit / lane.long, CROSS);
+            let blocks = &w.level.floor.as_ref().expect("옥좌다").sets[raft.set].blocks;
+            let mate = w.players[1 - lane.owner].as_ref().filter(|p| p.active());
+            let rides = mate.is_some_and(|p| p.ground.is_some() && blocks.iter().any(|b| w.level.blocks[b.0].holds(p.pos)));
+            // 판 위에서 뛰어도 탄 것이고, 다른 바닥에 서면 내린 것이다.
+            raft.aboard = rides && there && lane.lit == raft.board || raft.aboard && mate.is_some_and(|p| rides || p.ground.is_none());
+            there && if solo { lane.lit == lane.long } else { rides && raft.aboard && lane.lit == lane.long - raft.board }
+        } else {
+            let mut full = true;
+            for (k, &(n, _)) in lane.parts.iter().enumerate() {
+                // 조각은 한 조각 앞서 온다. 그래서 둘이 나란히 달려도 바닥이 먼저 놓인다.
+                let goal = (lane.lit / PART - k as f32 + 1.0).clamp(0.0, 1.0) * f32::from(lane.lit > 0.0);
+                // 떨어지다 올라선 사람도 끝까지 데려다준다. 덜 온 조각에 갇히지 않는다.
+                full &= bring(w, lane.owner, n, if w.riding(n) { 1.0 } else { goal }, COME);
             }
-        }
-        if foot.is_some() && lane.lit > was && (lane.lit / STRIDE) as u32 > (was / STRIDE) as u32 {
+            full && lane.lit == lane.long
+        };
+        if foot.is_some() && (lane.lit / STRIDE) as u32 != (was / STRIDE) as u32 {
             w.notify(Event::Cue(TREAD[lane.owner]), lane.from + lane.way * lane.lit);
         }
-        if full && lane.lit >= lane.long - END {
+        if walked {
             w.level.switches[lane.switch].on_until = u32::MAX;
-            w.notify(Event::Cue(DONE), lane.from + lane.way * (lane.long - END));
-            if w.level.group_on(WALKED, w.tick) {
-                w.show_off(WALKED);
+            w.notify(Event::Cue(DONE), w.level.switches[lane.switch].pos);
+            let group = w.level.switches[lane.switch].group;
+            if w.level.group_on(group, w.tick) {
+                w.show_off(group);
             }
         }
     }
@@ -146,16 +177,34 @@ pub(super) fn step(w: &mut World) {
 /// 켜지는 소리가 나는 걸음의 폭.
 pub const STRIDE: f32 = 1.6;
 
-/// 벌의 첫 상자의 윗면.
-fn spot(w: &World, n: usize) -> Vec3 {
-    let b = &w.level.blocks[w.level.floor.as_ref().expect("옥좌다").sets[n].blocks[0].0];
-    b.center + Vec3::Y * b.half.y
+/// 조각을 `goal`로 옮기고, 제자리에 닿으면 알린다. 제자리에 다 와 있으면 `true`.
+fn bring(w: &mut World, owner: usize, n: usize, goal: f32, ticks: u32) -> bool {
+    let value = w.level.floor_mut().sets[n].value;
+    let there = w.turn_to(n, goal, ticks) && goal == 1.0;
+    if there && value < 1.0 && ticks > 1 {
+        let b = &w.level.blocks[w.level.floor.as_ref().expect("옥좌다").sets[n].blocks[0].0];
+        w.notify(Event::Cue(SET[owner]), b.center + Vec3::Y * b.half.y);
+    }
+    there
 }
 
-/// 칸 `k`의 서쪽 끝 x와, 성한 식탁과 끊긴 식탁의 가운데 z.
-pub fn cell(k: usize) -> (f32, [f32; 2]) {
-    let side = if k.is_multiple_of(2) { -TABLE } else { TABLE };
-    (FIRST + k as f32 * CELL, [side, -side])
+/// 다 걸은 길. 판은 건너편에 서고 남은 골도 조각이 메운다. 이어서 할 때(`first`)는 처음부터 놓여 있다.
+fn settle(w: &mut World, lane: &Lane, first: bool) {
+    let speed = |ticks: u32| if first { 1 } else { ticks };
+    if lane.raft.as_ref().is_some_and(|r| !w.turn_to(r.set, r.end, speed(CROSS * 2))) {
+        return;
+    }
+    let mut there = true;
+    for &(n, _) in &lane.parts {
+        there &= bring(w, lane.owner, n, 1.0, speed(COME));
+    }
+    // 다시는 움직이지 않으니 벌에서 푼다. 그래야 떨어진 사람이 돌아올 단단한 바닥이 된다.
+    for n in lane.parts.iter().map(|p| p.0).chain(lane.raft.as_ref().map(|r| r.set)) {
+        let set = &mut w.level.floor_mut().sets[n];
+        if there && set.value == set.was {
+            set.blocks.clear();
+        }
+    }
 }
 
 /// 긴 만찬장. 앞뒤의 바닥과 두 식탁, 걸으면 오는 조각들이다.
@@ -169,95 +218,188 @@ pub(super) fn banquet(l: &mut Level) {
     for (from, to) in [(v(west - 1.0, -12.0, north), v(west, 60.0, south)), (v(east, -12.0, north), v(east + 1.0, 60.0, south)), (v(west - 1.0, -12.0, north - 1.0), v(east + 1.0, 60.0, north)), (v(west - 1.0, -12.0, south), v(east + 1.0, 60.0, south + 1.0))] {
         l.wall(from, to, Look::Unseen);
     }
-    let mut lanes = vec![];
-    for k in 0..CELLS {
-        let (x, [whole, torn]) = cell(k);
-        l.wall(v(x, -1.0, whole - WIDE / 2.0), v(x + CELL, 0.0, whole + WIDE / 2.0), Look::Stage);
-        let owner = k % 2;
+    for (z, a, b) in WHOLE {
+        l.wall(v(FIRST + a, -1.0, z - WIDE / 2.0), v(FIRST + b, 0.0, z + WIDE / 2.0), Look::Stage);
+    }
+    // 두 식탁의 첫 칸이 서로의 다음 칸을 놓고, 놓인 칸을 걸으면 그다음 칸이 놓인다.
+    let mut lanes: Vec<Lane> = vec![];
+    for (k, owner) in (0..2).flat_map(|k| [(k, 0), (k, 1)]) {
+        let (x, z) = (FIRST + k as f32 * CELL, [-TABLE, TABLE][owner]);
         // 조각이 지나지 않는, 같은 식탁의 바로 앞 자리.
-        let refuge = v(x - 1.5, 0.0, torn);
-        let mut sets = vec![];
-        for part in 0..PARTS {
-            let [a, b] = [0.0, 1.0].map(|n| x + (part as f32 + n) * PART);
-            let (blocks, motion) = if owner == 0 {
-                let slab = l.wall(v(a, -0.8 - SUNK, torn - WIDE / 2.0), v(b, -SUNK, torn + WIDE / 2.0), Look::Stage);
-                (vec![slab], Motion::Slide(Vec3::Y * SUNK))
-            } else {
-                // 다 왔을 때의 자리로 짓고 거꾸로 돌려 매단다.
-                let seat = l.wall(v(a, -0.5, torn + SEATS[0]), v(b, 0.0, torn + SEATS[1]), Look::Stage);
-                let back = l.wall(v(a, -0.5, torn + SEATS[0] - 0.3), v(b, BACK, torn + SEATS[0]), Look::Stage);
-                let pivot = v(a.midpoint(b), PIVOT, torn);
-                let away = Quat::from_rotation_x(SWING);
-                for n in [seat, back] {
-                    let block = &mut l.blocks[n];
-                    (block.center, block.rot) = (pivot + away * (block.center - pivot), away);
-                }
-                (vec![seat, back], Motion::Turn { at: pivot, axis: Vec3::X, angle: -SWING })
-            };
-            let set = l.turning(&blocks, motion, refuge);
-            l.floor_mut().sets[set].steady = true;
-            sets.push(set);
-        }
-        let from = v(x, 0.0, whole);
-        l.switch(SwitchKind::Landing, WALKED, from + Vec3::X * (CELL - END));
-        lanes.push(Lane { owner, from, way: Vec3::X, long: CELL, sets, switch: l.switches.len() - 1, lit: 0.0, idle: 0 });
+        let refuge = v(FIRST + CELL - 1.5, 0.0, -z);
+        let parts = (0..(CELL / PART) as usize).map(|n| part(l, owner, v(x + CELL + (n as f32 + 0.5) * PART, 0.0, -z), refuge)).collect();
+        let under = if k == 0 { vec![] } else { lanes[1 - owner].parts.iter().map(|p| p.0).collect() };
+        l.switch(SwitchKind::Landing, WALKED, v(x + CELL - END, 0.0, z));
+        lanes.push(Lane { owner, from: v(x, 0.0, z), way: Vec3::X, long: CELL, under, parts, raft: None, switch: l.switches.len() - 1, lit: 0.0, idle: 0 });
         // 짝이 놓아 준 바닥 위의 동전이 갈 길을 보인다.
-        l.floor_mut().coins.push(v(x + CELL / 2.0, 0.8, torn));
+        l.floor_mut().coins.push(v(x + CELL * 1.5, 0.8, -z));
+    }
+    for (owner, (z, gulf)) in GULFS.into_iter().enumerate() {
+        let x = FIRST + gulf;
+        let refuge = v(x - 1.0, 0.0, z);
+        // 돌판은 짝의 곁에서 떠나고, 의자는 건너편에 있어 먼저 데려와야 한다.
+        let far = GULF - RAFT;
+        let at = v(x + RAFT / 2.0 + far * owner as f32, 0.0, z);
+        let blocks: Vec<_> = [-0.5, 0.5].into_iter().flat_map(|n| tread_of(l, owner, at + Vec3::X * n * PART)).collect();
+        let set = l.turning(&blocks, Motion::Slide(Vec3::X * far * [1.0, -1.0][owner]), refuge);
+        let parts = (0..(far / PART) as usize).map(|n| part(l, owner, v(x + (n as f32 + 0.5) * PART, 0.0, z), refuge)).collect();
+        let (from, way) = [(v(x, 0.0, -z), Vec3::X), (v(x + GULF, 0.0, -z), Vec3::NEG_X)][owner];
+        l.switch(SwitchKind::Landing, WALKED, v(x + GULF - END, 0.0, -z));
+        let raft = Raft { set, at, board: GULF * owner as f32, end: 1.0 - owner as f32, aboard: false };
+        lanes.push(Lane { owner, from, way, long: GULF, under: vec![], parts, raft: Some(raft), switch: l.switches.len() - 1, lit: 0.0, idle: 0 });
+        l.floor_mut().coins.push(v(x + GULF / 2.0, 0.8, z));
     }
     l.floor_mut().throne.lanes = lanes;
     // 두 식탁 사이를 뛰어야 닿는 동전.
-    l.floor_mut().coins.extend([1, 2, 4, 5].map(|k| v(cell(k).0, 1.2, 0.0)));
+    l.floor_mut().coins.extend([5.0, 13.0, 21.0, 39.0].map(|x| v(FIRST + x, 1.2, 0.0)));
     l.net(SPANS[0], DEEP, -3.9);
     for z in [-7.4, 7.4] {
-        l.add_fruit(v(if z < 0.0 { west + 3.0 } else { east - 3.0 }, 0.8, z), true);
+        l.add_fruit(v(if z < 0.0 { west + 3.0 } else { LAST + 1.4 }, 0.8, z), true);
     }
     // 내 발밑과 짝의 빈자리가 함께 보여야 무엇이 무엇을 움직이는지 안다. 그래서 둘이 한 화면을 본다.
     let shot = Shot { back: 11.5, up: 6.6, ahead: 6.5, aim: 0.4, lens: 60.0, solid: false };
     l.both(v(west - 1.0, -20.0, north), v(east + 1.0, 60.0, south), View::Chase { way: Way::Line(Vec3::X), shot });
     // 빈 의자 하나에서 시작해 만찬장 전체로 물러난다.
-    let chair = v(cell(1).0 + 1.0, 3.6, -TABLE - 8.0);
+    let chair = v(FIRST + CELL + 1.0, 3.6, -TABLE - 8.0);
     l.floor_mut().reveals.push((0, View::glide([chair + v(-2.6, 1.0, 4.2), v(west - 3.0, 9.5, 2.5)], [chair, v(west + 24.0, 0.0, -2.0)])));
-    l.beat(WALKED, 90, View::glide([v(LAST - 13.0, 7.0, 5.0), v(LAST - 9.0, 5.4, 3.0)], [DOOR + Vec3::Y * 1.0, DOOR + Vec3::Y * 1.6]));
+    // 마지막 길을 걸은 사람과 건너온 짝의 등 너머로 문이 열린다.
+    l.beat(WALKED, 90, View::glide([v(LAST - 29.0, 10.0, 0.0), v(LAST - 24.5, 8.6, 0.0)], [v(LAST - 4.0, 0.0, 0.0), DOOR + Vec3::Y * 1.0]));
 }
 
-/// 제 길을 끝까지 걷고, 짝이 놓아 준 바닥을 건너 문으로 간다. 혼자면 두 식탁을 오간다.
-pub(super) fn bot(b: &Bot) -> Input {
-    let (w, p) = (b.w, b.p);
-    let lanes = &w.level.floor.as_ref().expect("옥좌다").throne.lanes;
-    let next = lanes.iter().find(|l| !l.done(w) && (w.solo() || l.owner == b.i));
-    let feet = b.feet();
-    // 둘 다 다 걸었으면 문 앞의 바닥으로 모인다.
-    let Some(next) = next else {
-        let z = if feet.x < LAST { feet.z.signum() * TABLE } else { DOOR.z + b.lane };
-        return tread(b, Vec3::new(if feet.x < LAST { LAST + 1.0 } else { DOOR.x - 1.2 }, 0.0, z));
+/// 제자리에서 윗면의 가운데가 `at`인 돌판이나 의자 하나의 상자들.
+fn tread_of(l: &mut Level, owner: usize, at: Vec3) -> Vec<usize> {
+    let v = Vec3::new;
+    let half = PART / 2.0;
+    if owner == 0 {
+        return vec![l.wall(at + v(-half, -0.8, -WIDE / 2.0), at + v(half, 0.0, WIDE / 2.0), Look::Stage)];
+    }
+    let seat = l.wall(at + v(-half, -0.5, SEATS[0]), at + v(half, 0.0, SEATS[1]), Look::Stage);
+    let back = l.wall(at + v(-half, -0.5, SEATS[0] - 0.3), at + v(half, BACK, SEATS[0]), Look::Stage);
+    vec![seat, back]
+}
+
+/// 걸으면 `at`으로 오는 조각 하나. 돌판은 잠겨 있고 의자는 북쪽 위로 물러나 있다.
+fn part(l: &mut Level, owner: usize, at: Vec3, refuge: Vec3) -> (usize, Vec3) {
+    let blocks = tread_of(l, owner, at);
+    let motion = if owner == 0 {
+        l.blocks[blocks[0]].center.y -= SUNK;
+        Motion::Slide(Vec3::Y * SUNK)
+    } else {
+        // 다 왔을 때의 자리로 짓고 거꾸로 돌려 매단다.
+        let (pivot, away) = (at.with_y(PIVOT), Quat::from_rotation_x(SWING));
+        for &n in &blocks {
+            let block = &mut l.blocks[n];
+            (block.center, block.rot) = (pivot + away * (block.center - pivot), away);
+        }
+        Motion::Turn { at: pivot, axis: Vec3::X, angle: -SWING }
     };
-    let x = next.from.x;
-    if p.ground.is_none() {
-        return Input { jump: b.hop(false), ..b.walk(feet.with_z(next.from.z)) };
+    let set = l.turning(&blocks, motion, refuge);
+    l.floor_mut().sets[set].steady = true;
+    (set, at)
+}
+
+/// 제 길을 걷고, 짝의 판을 타고, 문으로 간다. 혼자면 두 식탁을 오가며 모두 걷는다.
+pub(super) fn bot(b: &Bot) -> Input {
+    guide(b, false)
+}
+
+/// `shun`이면 걸음이 놓은 바닥을 없는 것으로 친다.
+fn guide(b: &Bot, shun: bool) -> Input {
+    let (w, feet) = (b.w, b.feet());
+    let floor = w.level.floor.as_ref().expect("옥좌다");
+    let next = floor.throne.lanes.iter().find(|l| !l.done(w) && (w.solo() || l.owner == b.i || l.raft.is_some()));
+    // 둘 다 다 걸었으면 문 앞의 바닥으로 모인다.
+    let Some(lane) = next else {
+        let goal = Vec3::new(DOOR.x - 1.2, 0.0, DOOR.z + b.lane);
+        return if feet.x < LAST + 0.6 { path(b, Vec3::new(LAST + 1.0, 0.0, TABLE.copysign(feet.z)), shun) } else { b.walk(goal) };
+    };
+    if let Some(raft) = lane.raft.as_ref().filter(|_| !w.solo() && lane.owner != b.i) {
+        let set = &floor.sets[raft.set];
+        let at = set.place(1.0, (raft.at, Quat::IDENTITY)).0;
+        // 서쪽 끝에 온 판에 타고, 탄 뒤에는 가만히 선다.
+        return if raft.aboard { b.walk(b.p.pos) } else if lane.lit == raft.board { path(b, at, shun) } else { path(b, Vec3::new(lane.from.x.min(lane.from.x + lane.way.x * GULF) - 1.0, 0.0, at.z), shun) };
     }
-    let same = feet.z.signum() == next.from.z.signum();
-    if feet.x < FIRST {
-        // 처음에는 바닥에서 제 식탁 앞에 선다.
-        let there = (feet.z - next.from.z).abs() < 1.0;
-        return tread(b, if there { next.from + next.way * (next.long - 0.5) } else { Vec3::new(FIRST - 1.5, 0.0, next.from.z) });
+    let (a, z) = (lane.from + lane.way * 0.4, lane.from + lane.way * (lane.long - 0.4));
+    if lane.foot(b.p).is_none_or(|f| (f - lane.lit).abs() > NEAR * 0.8) {
+        // 빛이 멈춘 데부터 이어 걷는다.
+        return path(b, lane.from + lane.way * lane.lit.clamp(0.4, lane.long - 0.4), shun);
     }
-    if same || (feet.z - next.from.z).abs() < 2.0 {
-        return tread(b, next.from + next.way * (next.long - 0.5));
+    let back = lane.raft.as_ref().is_some_and(|r| !w.solo() && r.aboard == (r.board > 0.0));
+    path(b, if back { a } else { z }, shun)
+}
+
+/// 두 식탁을 1m씩 나눈 칸을 이어 `goal`로 간다. 끊긴 데는 돌아가고, 돌 데가 없으면 그 앞에서 기다린다.
+fn path(b: &Bot, goal: Vec3, shun: bool) -> Input {
+    const LONG: usize = SPANS[0][1] as usize;
+    let (level, feet) = (&b.w.level, b.feet());
+    let solid = |x: f32, z: f32| {
+        let p = Vec3::new(x, RADIUS, z);
+        level.ground_below(p).is_some_and(|g| g.dist < RADIUS + 0.4) && !(shun && built(b.w, p))
+    };
+    let on = [-TABLE, TABLE].map(|z| std::array::from_fn::<bool, LONG, _>(|x| solid(x as f32 + 0.5, z)));
+    let cell = |p: Vec3| (usize::from(p.z > 0.0), (p.x.max(0.0) as usize).min(LONG - 1));
+    let mut cost = [[1e6f32; LONG]; 2];
+    let (to, at) = (cell(goal), cell(feet));
+    cost[to.0][to.1] = 0.0;
+    let along = |s: usize, x: usize| if on[s][x] { 1.0 } else { 60.0 };
+    // 한 번 뛰어 건너는 데마다 한 바퀴면 되고, 건너는 자리는 몇 없다.
+    for _ in 0..6 {
+        for s in 0..2 {
+            (1..LONG).for_each(|x| cost[s][x] = cost[s][x].min(cost[s][x - 1] + along(s, x - 1)));
+            (0..LONG - 1).rev().for_each(|x| cost[s][x] = cost[s][x].min(cost[s][x + 1] + along(s, x + 1)));
+        }
+        for x in (0..LONG).filter(|&x| on[0][x] && on[1][x]) {
+            let [n, s] = [cost[0][x], cost[1][x]];
+            (cost[0][x], cost[1][x]) = (n.min(s + 6.0), s.min(n + 6.0));
+        }
     }
-    // 다른 식탁으로 건너뛴다. 방금 놓인 바닥이 있는 앞 칸의 가운데에서 뛴다.
-    let goal = Vec3::new(x - CELL / 2.0 + 1.0, 0.0, next.from.z);
-    let edge = feet.z.abs() < 2.4;
-    if (feet.x - goal.x).abs() > 1.0 {
-        return tread(b, goal.with_z(feet.z.signum() * TABLE));
+    let side = |s: usize| [-TABLE, TABLE][s];
+    if b.p.ground.is_none() {
+        // 뛰어 건너는 중이면 가던 쪽으로 내려선다.
+        let z = if b.p.vel.z.abs() > 0.5 { b.p.vel.z.signum() * TABLE } else { side(at.0) };
+        let x = if b.p.vel.x < -6.0 { feet.x - 6.0 } else { feet.x };
+        return Input { jump: b.hop(false), ..b.walk(Vec3::new(x, 0.0, z)) };
     }
-    Input { jump: b.hop(edge), ..b.walk(goal) }
+    if at == to {
+        return tread(b, goal, shun);
+    }
+    let (s, x) = at;
+    let over = on[0][x] && on[1][x] && cost[1 - s][x] + 6.0 <= cost[s][x] + 0.01;
+    if over {
+        let gap = !solid(feet.x, 0.0);
+        let there = Vec3::new(x as f32 + 0.5, 0.0, side(1 - s));
+        return if gap { Input { jump: b.hop(feet.z.abs() < 2.4), ..b.walk(there) } } else { tread(b, there, shun) };
+    }
+    // 앞뒤 바닥에서는 식탁의 줄에 먼저 선다. 비스듬히 가면 식탁 사이로 떨어진다.
+    if (feet.z - side(s)).abs() > 2.0 {
+        return tread(b, Vec3::new(feet.x, 0.0, side(s)), shun);
+    }
+    // 곧은 길은 끝까지 내다보고 달린다.
+    let step = |x: usize| [x.wrapping_sub(1), x + 1].into_iter().filter(|&n| n < LONG).find(|&n| (cost[s][n] + along(s, n) - cost[s][x]).abs() < 0.01);
+    let mut end = x;
+    for _ in 0..8 {
+        let Some(n) = step(end).filter(|&n| on[s][n] || end == x) else { break };
+        end = n;
+    }
+    // 앞질러 온 사람은 되돌아 뛰어넘는다. 앞의 빈자리는 짝이 메워 준다.
+    if end < x && !shun && (end.saturating_sub(2)..end + 1).any(|n| !on[s][n]) {
+        return Input { jump: b.hop(!solid(feet.x - 0.8, feet.z)), ..b.walk(Vec3::new(feet.x - 6.0, 0.0, side(s))) };
+    }
+    tread(b, if (s, end) == to { goal } else { Vec3::new(end as f32 + 0.5, 0.0, side(s)) }, shun)
+}
+
+/// `p`가 걸음이 놓은 바닥 위인지. 굳은 조각은 벌에서 풀려 있어 자리로 본다.
+fn built(w: &World, p: Vec3) -> bool {
+    let whole = WHOLE.iter().any(|&(z, a, b)| (p.z - z).abs() <= WIDE / 2.0 && (FIRST + a..=FIRST + b).contains(&p.x));
+    (FIRST..LAST).contains(&p.x) && !whole && w.level.ground_below(p).is_some_and(|g| g.dist < RADIUS + 0.4)
 }
 
 /// 앞이 비었으면 멈춰 기다리며 걷는다.
-fn tread(b: &Bot, goal: Vec3) -> Input {
+fn tread(b: &Bot, goal: Vec3, shun: bool) -> Input {
     let to = (goal - b.p.pos).with_y(0.0);
     let ahead = b.p.pos + to.normalize_or_zero() * to.length().min(0.9 + b.p.vel.with_y(0.0).length() * 0.12);
-    if b.w.level.ground_below(ahead).is_none_or(|g| g.dist > RADIUS + 0.4) { b.walk(b.p.pos) } else { b.walk(goal) }
+    let hole = b.w.level.ground_below(ahead).is_none_or(|g| g.dist > RADIUS + 0.4) || shun && built(b.w, ahead);
+    if hole { b.walk(b.p.pos) } else { b.walk(goal) }
 }
 
 #[cfg(test)]
@@ -270,6 +412,7 @@ mod tests {
     use crate::rpg::{Element, Skill, Ware};
 
     const IDLE: Input = Input::IDLE;
+    const LANES: usize = 6;
 
     fn world(players: &[usize]) -> World {
         let mut w = World::new(Level::of(Place::Throne));
@@ -283,48 +426,88 @@ mod tests {
         w.level.floor.as_ref().unwrap()
     }
 
+    fn lane(w: &World, k: usize) -> &Lane {
+        &floor(w).throne.lanes[k]
+    }
+
+    fn who(w: &World, i: usize) -> &Player {
+        w.players[i].as_ref().unwrap()
+    }
+
     fn put(w: &mut World, i: usize, feet: Vec3) {
         w.players[i].as_mut().unwrap().seat(feet + Vec3::Y * RADIUS, Vec3::X);
         w.step([IDLE; 2]);
     }
 
-    fn values(w: &World, lane: usize) -> Vec<f32> {
-        let f = floor(w);
-        f.throne.lanes[lane].sets.iter().map(|&n| f.sets[n].value).collect()
+    fn wait(w: &mut World, ticks: u32) {
+        (0..ticks).for_each(|_| w.step([IDLE; 2]));
+    }
+
+    fn values(w: &World, k: usize) -> Vec<f32> {
+        lane(w, k).parts.iter().map(|p| floor(w).sets[p.0].value).collect()
+    }
+
+    fn finish(w: &mut World, k: impl IntoIterator<Item = usize>) {
+        for k in k {
+            let n = lane(w, k).switch;
+            w.level.switches[n].on_until = u32::MAX;
+        }
+        wait(w, 200);
+    }
+
+    /// `way`로 스틱을 기울인다.
+    fn lean(w: &World, i: usize, way: Vec3) -> Input {
+        let c = &w.cameras[i];
+        Input { stick: Vec2::new(way.dot(c.right()), way.dot(c.heading)), ..IDLE }
     }
 
     /// `x`까지 스틱을 `speed`만큼 기울여 간다.
     fn stroll(w: &mut World, i: usize, x: f32, speed: f32) {
-        let way = (x - w.players[i].as_ref().unwrap().pos.x).signum();
-        while (x - w.players[i].as_ref().unwrap().pos.x) * way > 0.0 {
-            let c = w.cameras[i];
-            let stick = Vec2::new(c.right().x, c.heading.x) * way * speed;
+        let way = (x - who(w, i).pos.x).signum();
+        for _ in 0..1200 {
+            if (x - who(w, i).pos.x) * way <= 0.0 { return }
             let mut inputs = [IDLE; 2];
-            inputs[i] = Input { stick, ..IDLE };
+            inputs[i] = lean(w, i, Vec3::X * way * speed);
             w.step(inputs);
         }
+        panic!("{x}에 닿지 못했다: {}", who(w, i).pos);
     }
 
-    /// 1P만, 2P만, 둘이, 그리고 한 사람이 떠났다 돌아와도 만찬장을 지난다. 멈춰 기다리는 시간은 짧고, 몸은 늘 화면 안에 있다.
+    /// 씨앗 하나로 굴리는 주사위.
+    fn dice(seed: u32) -> impl FnMut(u32) -> u32 {
+        let mut n = seed * 7919 + 1;
+        move |sides| { n ^= n << 13; n ^= n >> 17; n ^= n << 5; n % sides }
+    }
+
+    /// 가진 능력을 아무렇게나 쓰며 `way`쪽으로 치우쳐 뛰어다니는 입력.
+    fn wild(w: &World, i: usize, roll: &mut impl FnMut(u32) -> u32, way: Vec3) -> Input {
+        let a = roll(63) as f32 * 0.1;
+        let pick = [Element::Wind, Element::Water, Element::Earth, Element::Fire][roll(4) as usize];
+        Input { jump: roll(2) == 0, dash: roll(4) == 0, special: roll(3) == 0, roll: roll(9) == 0, spell: roll(4) == 0, other: roll(4) == 0, attack: roll(5) == 0, pick: Some(pick), ..lean(w, i, (Vec3::new(a.cos(), 0.0, a.sin()) + way).normalize()) }
+    }
+
+    /// 1P만, 2P만, 둘이, 그리고 한 사람이 떠났다 돌아와도 만찬장을 지난다. 멈춰 기다리는 시간은 짧고, 몸은 늘 화면 안에 있고, 문이 열리는 것을 본다.
     #[test]
     fn the_banquet_is_crossed_by_anyone() {
         // 떠나는 사람과 그 틱. 돌아오는 것은 8초 뒤다.
-        let runs = [(&[0][..], None), (&[1], None), (&[0, 1], None)].into_iter().chain([0, 1].into_iter().flat_map(|i| [60, 120, 180, 240, 300, 420].map(|t| (&[0, 1][..], Some((i, t))))));
+        let runs = [(&[0][..], None), (&[1], None), (&[0, 1], None)].into_iter().chain([0, 1].into_iter().flat_map(|i| [60, 120, 180, 240, 300, 360, 420, 480, 540, 600, 660].map(|t| (&[0, 1][..], Some((i, t))))));
         for (who, gone) in runs {
             let mut w = world(who);
             let (mut still, mut longest) = ([0u32; 2], 0);
             let mut hidden = [[0u32; 4]; 2];
+            let mut seen = false;
             while w.room() == Some(0) {
                 if let Some((i, t)) = gone {
                     if w.time() == t { w.leave(i) }
                     if w.time() == t + 480 { w.join(i) }
                 }
                 w.step([w.bot(0), w.bot(1)]);
+                seen |= w.level.group_on(WALKED, w.tick) && w.reveal.is_some() && !w.paused();
                 let at: Vec<_> = w.players.iter().flatten().map(|p| p.pos).collect();
-                assert!(w.time() < 60 * 90, "{who:?} {gone:?} {at:.1?} {:?}", (0..CELLS).map(|k| values(&w, k)).collect::<Vec<_>>());
+                assert!(w.time() < 60 * 90, "{who:?} {gone:?} {at:.1?} {:?}", (0..LANES).map(|k| (lane(&w, k).lit, lane(&w, k).done(&w))).collect::<Vec<_>>());
                 for (i, p) in w.players.iter().enumerate().filter_map(|(i, p)| Some((i, p.as_ref()?))) {
                     if w.paused() || w.room() != Some(0) { continue }
-                    still[i] = if p.vel.with_y(0.0).length() < 1.0 { still[i] + 1 } else { 0 };
+                    still[i] = if (p.pos - p.prev_pos).with_y(0.0).length() < 0.02 { still[i] + 1 } else { 0 };
                     longest = longest.max(still[i]);
                     // 들어서는 바닥에서는 사람이 아니라 방을 먼저 비춘다.
                     if p.pos.x < FIRST { continue }
@@ -336,9 +519,60 @@ mod tests {
                     *most = (*run).max(*most);
                 }
             }
-            println!("{who:?} {gone:?} {:.1}초, 가장 오래 선 틱 {longest}, 떨어진 수 {}, 가림 {hidden:?}", w.time() as f32 / 60.0, w.falls);
-            assert!(w.falls == 0 && longest < 300, "{who:?} {gone:?} {longest} {}", w.falls);
+            println!("{who:?} {gone:?} {:.1}초, 가장 오래 선 틱 {longest}, 떨어진 수 {}, 가림 {hidden:?}, 문이 열리는 화면 {seen}", w.time() as f32 / 60.0, w.falls);
+            assert!(w.falls == 0 && longest < 300 && seen, "{who:?} {gone:?} {longest} {} {seen}", w.falls);
             assert!(hidden.iter().all(|[all, bad, _, most]| bad * 100 <= *all && *most <= 20), "{who:?} {gone:?} {hidden:?}");
+        }
+    }
+
+    /// 놓인 바닥을 밟지 않으면, 두 식탁 사이를 마음껏 뛰어도 문이 열리지 않는다.
+    #[test]
+    fn nobody_gets_through_without_the_floor_the_steps_bring() {
+        for who in [&[0][..], &[1], &[0, 1]] {
+            let mut w = world(who);
+            for _ in 0..60 * 40 {
+                let play = |i: usize| w.players[i].as_ref().map_or(IDLE, |p| guide(&Bot::new(&w, i, p), true));
+                w.step([play(0), play(1)]);
+                assert!(w.players.iter().flatten().all(|p| p.ground.is_none() || !built(&w, p.pos)));
+            }
+            let done: Vec<_> = (0..LANES).map(|k| lane(&w, k).done(&w)).collect();
+            assert!(done[..2] == [true; 2] && !done[2] && !done[3] && !w.level.group_on(WALKED, w.tick), "{who:?} {done:?}");
+        }
+        // 놓인 칸의 발자국 밑에는 다른 바닥이 없다.
+        let l = Level::of(Place::Throne);
+        let lanes = &l.floor.as_ref().unwrap().throne.lanes;
+        for (at, long) in [2, 3].map(|k| (lanes[k].from, lanes[k].long)) {
+            assert!((1..long as i32).all(|x| l.ground_below(at + Vec3::new(x as f32, RADIUS, 0.0)).is_none_or(|g| g.dist > 2.0)));
+        }
+    }
+
+    /// 둘이 처음부터 나란히 온 힘으로 달려도 바닥이 먼저 놓인다. 식탁의 섬에서 둘째 칸까지다.
+    #[test]
+    fn the_floor_is_there_for_two_who_run_side_by_side() {
+        for late in [0, 8, 16] {
+            for (first, speed) in [(0, 1.0), (1, 1.0), (0, 0.6)] {
+                let mut w = world(&[0, 1]);
+                for i in 0..2 { put(&mut w, i, Vec3::new(FIRST - 3.0, 0.0, [-TABLE, TABLE][i])) }
+                let from = w.tick;
+                while w.players.iter().flatten().any(|p| p.pos.x < FIRST + 25.0) {
+                    let go = |i: usize| if who(&w, i).pos.x < FIRST + 25.0 && (i == first || w.tick - from >= late) { lean(&w, i, Vec3::X * speed) } else { IDLE };
+                    w.step([go(0), go(1)]);
+                    assert!(w.falls == 0 && w.tick - from < 60 * 12, "{late} {first} {speed} {:?}", w.players.iter().flatten().map(|p| p.pos).collect::<Vec<_>>());
+                }
+            }
+        }
+    }
+
+    /// 길의 끝이나 가운데에 내려서서 기다리기만 해서는 켜지지 않는다.
+    #[test]
+    fn standing_on_a_lane_does_not_walk_it() {
+        for (k, far) in (0..2).flat_map(|k| [2.5, 5.0, 7.4].map(|far| (k, far))).chain([(4, 11.4), (5, 11.4)]) {
+            let mut w = world(&[k % 2]);
+            finish(&mut w, 0..if k > 3 { 4 } else { 0 });
+            let at = lane(&w, k).from + lane(&w, k).way * far;
+            put(&mut w, k % 2, at);
+            wait(&mut w, 300);
+            assert_eq!(lane(&w, k).lit, 0.0, "{k} {far}");
         }
     }
 
@@ -347,18 +581,18 @@ mod tests {
     fn walking_back_undoes_the_walk() {
         for i in 0..2 {
             let mut w = world(&[0, 1]);
-            let (x, [z, _]) = cell(i);
-            put(&mut w, 1 - i, Vec3::new(x + 1.0, 0.0, z));
-            stroll(&mut w, 1 - i, x + 5.0, 0.5);
-            assert_eq!(values(&w, i), [0.0; PARTS], "남의 길 {i}");
+            let at = lane(&w, i).from;
+            put(&mut w, 1 - i, at + Vec3::X * 0.2);
+            stroll(&mut w, 1 - i, at.x + 5.0, 0.5);
+            assert_eq!(values(&w, i), [0.0; 4], "남의 길 {i}");
             put(&mut w, 1 - i, Vec3::new(PORCH + 3.0, 0.0, 0.0));
-            put(&mut w, i, Vec3::new(x + 0.2, 0.0, z));
-            stroll(&mut w, i, x + 4.0, 0.4);
+            put(&mut w, i, at + Vec3::X * 0.2);
+            stroll(&mut w, i, at.x + 4.0, 0.4);
             let half = values(&w, i);
-            assert!(half[0] == 1.0 && half[1] > 0.5 && half[3] == 0.0, "{half:?}");
-            stroll(&mut w, i, x + 0.4, 0.4);
-            (0..60).for_each(|_| w.step([IDLE; 2]));
-            assert!(values(&w, i)[1..].iter().all(|&v| v == 0.0) && !floor(&w).throne.lanes[i].done(&w), "{:?}", values(&w, i));
+            assert!(half[..2] == [1.0; 2] && half[3] == 0.0, "{half:?}");
+            stroll(&mut w, i, at.x + 0.4, 0.4);
+            wait(&mut w, 60);
+            assert!(values(&w, i)[2..].iter().all(|&v| v == 0.0) && !lane(&w, i).done(&w), "{:?}", values(&w, i));
         }
     }
 
@@ -368,14 +602,14 @@ mod tests {
         let held = |who: &[usize], leaves: bool, k: usize| {
             let mut w = world(who);
             let i = if who.len() > 1 { k % 2 } else { who[0] };
-            let (x, [z, _]) = cell(k);
-            put(&mut w, i, Vec3::new(x + 0.2, 0.0, z));
-            stroll(&mut w, i, x + 4.5, 0.5);
-            (0..40).for_each(|_| w.step([IDLE; 2]));
+            let at = lane(&w, k).from;
+            put(&mut w, i, at + Vec3::X * 0.2);
+            stroll(&mut w, i, at.x + 4.5, 0.5);
+            wait(&mut w, 40);
             put(&mut w, i, Vec3::new(PORCH + 3.0, 0.0, 0.0));
-            let (from, lit) = (w.tick, floor(&w).throne.lanes[k].lit);
+            let (from, lit) = (w.tick, lane(&w, k).lit);
             let mut ticks = 0;
-            while floor(&w).throne.lanes[k].lit == lit {
+            while lane(&w, k).lit == lit {
                 if leaves && ticks == 100 { w.leave(1 - i) }
                 w.step([IDLE; 2]);
                 ticks = w.tick - from;
@@ -390,87 +624,211 @@ mod tests {
                 assert!((598..=603).contains(&held(&[i], false, k)));
             }
         }
-        for (i, k) in [(0, 0), (1, 1)] {
+        for i in 0..2 {
             let mut w = world(&[0, 1]);
-            let (x, [z, torn]) = cell(k);
-            put(&mut w, i, Vec3::new(x + 0.2, 0.0, z));
-            stroll(&mut w, i, x + 4.5, 0.5);
-            (0..40).for_each(|_| w.step([IDLE; 2]));
-            put(&mut w, 1 - i, Vec3::new(x + 1.0, 0.0, torn));
+            let (at, on) = (lane(&w, i).from, lane(&w, i).parts[0].1);
+            put(&mut w, i, at + Vec3::X * 0.2);
+            stroll(&mut w, i, at.x + 4.5, 0.5);
+            wait(&mut w, 40);
+            put(&mut w, 1 - i, on);
             put(&mut w, i, Vec3::new(PORCH + 3.0, 0.0, 0.0));
             for _ in 0..1200 {
                 w.step([IDLE; 2]);
-                assert!(w.players[1 - i].as_ref().unwrap().pos.y > RADIUS - 0.1 && values(&w, k)[0] == 1.0);
+                assert!(who(&w, 1 - i).pos.y > RADIUS - 0.1 && values(&w, i)[0] == 1.0);
             }
             put(&mut w, 1 - i, Vec3::new(PORCH + 3.0, 0.0, 2.0));
-            (0..400).for_each(|_| w.step([IDLE; 2]));
-            assert_eq!(values(&w, k), [0.0; PARTS]);
+            wait(&mut w, 400);
+            assert_eq!(values(&w, i), [0.0; 4]);
+        }
+    }
+
+    /// 짝을 태우지 않고 걸은 판은 길을 끝내지 않는다. 데려와 태우고 건네야 끝나고, 그러면 골이 메워진다.
+    #[test]
+    fn a_gulf_is_crossed_only_on_the_partners_steps() {
+        for k in [4, 5] {
+            let (walker, mate) = (k % 2, 1 - k % 2);
+            let mut w = world(&[0, 1]);
+            finish(&mut w, 0..k);
+            let (from, way, raft) = (lane(&w, k).from, lane(&w, k).way, lane(&w, k).raft.clone().unwrap());
+            let west = Vec3::new(FIRST + GULFS[walker].1, 0.0, GULFS[walker].0);
+            let [board, end] = [raft.board, GULF - raft.board].map(|far| from.x + way.x * far.clamp(0.4, GULF - 0.4));
+            let start = |w: &mut World| put(w, walker, from + way * 0.3);
+            // 태우지 않고 두 번 오간다.
+            put(&mut w, mate, west - Vec3::X * 1.0);
+            start(&mut w);
+            for x in [from.x + way.x * 11.6, from.x + way.x * 0.4, from.x + way.x * 11.6, from.x + way.x * 0.4] { stroll(&mut w, walker, x, 0.8) }
+            wait(&mut w, 60);
+            assert!(!lane(&w, k).done(&w), "빈 판 {k}");
+            // 건너편에서 올라타기만 해도 끝나지 않는다.
+            stroll(&mut w, walker, end, 0.8);
+            wait(&mut w, 60);
+            put(&mut w, mate, west + Vec3::X * (GULF - RAFT / 2.0));
+            wait(&mut w, 60);
+            assert!(w.riding(raft.set) && !lane(&w, k).done(&w), "동쪽에서 탐 {k}");
+            put(&mut w, mate, west - Vec3::X * 1.0);
+            stroll(&mut w, walker, board, 0.8);
+            wait(&mut w, 60);
+            // 태우고 걸으면 실려 간다. 가운데서 멈추면 함께 멈추고, 뛰어도 탄 것이다.
+            stroll(&mut w, mate, west.x + RAFT / 2.0, 0.6);
+            wait(&mut w, 30);
+            assert!(w.riding(raft.set) && lane(&w, k).raft.as_ref().unwrap().aboard);
+            stroll(&mut w, walker, from.x + way.x * 6.0, 0.6);
+            wait(&mut w, 30);
+            let rest = who(&w, mate).pos;
+            assert!(rest.x - west.x > 4.0 && rest.y > RADIUS - 0.1 && !lane(&w, k).done(&w), "{k} {rest}");
+            let mut hop = [IDLE; 2];
+            hop[mate] = Input { jump: true, ..IDLE };
+            w.step(hop);
+            stroll(&mut w, walker, end, 0.6);
+            wait(&mut w, 200);
+            assert!(lane(&w, k).done(&w) && who(&w, mate).pos.x > west.x + GULF - RAFT && w.falls == 0, "{k} {}", who(&w, mate).pos);
+            assert!((0..12).all(|x| w.level.firm(west + Vec3::X * (x as f32 + 0.5)) || x == 0 || x == 11), "메워지지 않은 골 {k}");
+        }
+    }
+
+    /// 짝이 떠나거나 길을 버려도 판에 탄 사람은 5초 안에 뭍에 닿고, 혼자서 끝까지 간다.
+    #[test]
+    fn nobody_is_left_on_a_raft() {
+        for (k, leaves) in [(4, true), (5, true), (4, false), (5, false)] {
+            let (walker, mate) = (k % 2, 1 - k % 2);
+            let mut w = world(&[0, 1]);
+            finish(&mut w, 0..k);
+            let (from, way, board) = (lane(&w, k).from, lane(&w, k).way, lane(&w, k).raft.as_ref().unwrap().board);
+            put(&mut w, walker, from + way * 0.3);
+            stroll(&mut w, walker, from.x + way.x * (GULF - 0.6), 0.8);
+            stroll(&mut w, walker, from.x + way.x * board.clamp(0.4, GULF - 0.4), 0.8);
+            wait(&mut w, 40);
+            put(&mut w, mate, Vec3::new(FIRST + GULFS[walker].1 + 2.0, 0.0, GULFS[walker].0));
+            wait(&mut w, 5);
+            stroll(&mut w, walker, from.x + way.x * 6.0, 0.6);
+            if leaves { w.leave(walker) } else { put(&mut w, walker, Vec3::new(FIRST + 25.0, 0.0, from.z)) }
+            let mut ticks = 0;
+            while lane(&w, k).lit > 0.0 && !lane(&w, k).done(&w) {
+                w.step([IDLE; 2]);
+                ticks += 1;
+                assert!(ticks < if leaves { 150 } else { 420 }, "{k} {leaves} {}", lane(&w, k).lit);
+            }
+            wait(&mut w, 30);
+            let p = who(&w, mate).pos;
+            assert!(p.y > RADIUS - 0.1 && w.falls == 0, "{p}");
+            while w.room() == Some(0) {
+                w.step([w.bot(0), w.bot(1)]);
+                ticks += 1;
+                assert!(ticks < 60 * 30, "{k} {leaves}");
+            }
         }
     }
 
     /// 다 걸은 길은 저장했다 이어도 놓여 있다.
     #[test]
     fn finished_lanes_are_there_when_the_castle_is_opened_again() {
-        let mut w = world(&[0]);
-        w.level.switches.iter_mut().take(3).for_each(|s| s.on_until = u32::MAX);
-        w.level.floor_mut().throne.ready = false;
-        w.step([IDLE; 2]);
-        assert!((0..CELLS).all(|k| values(&w, k) == [if k < 3 { 1.0 } else { 0.0 }; PARTS]));
+        for n in 0..=LANES {
+            let mut w = world(&[0]);
+            w.level.switches.iter_mut().take(n).for_each(|s| s.on_until = u32::MAX);
+            w.level.floor_mut().throne.ready = false;
+            // 모두 걸었으면 문이 열리는 화면 동안 멈춘다.
+            wait(&mut w, 300);
+            for k in 0..LANES {
+                assert!(values(&w, k).iter().all(|&v| v == f32::from(k < n)), "{n} {k}");
+                assert!(k >= n || lane(&w, k).parts.iter().all(|p| w.level.firm(p.1)), "{n} {k} {:?}", lane(&w, k).parts.iter().map(|p| w.level.firm(p.1)).collect::<Vec<_>>());
+            }
+        }
     }
 
     /// 어디서 떨어져도 가까운 식탁이나 바닥으로 돌아온다.
     #[test]
     fn a_fall_returns_nearby() {
-        for (i, k) in (0..2).flat_map(|i| (0..CELLS).map(move |k| (i, k))) {
-            for middle in [false, true] {
-                let mut w = world(&[i, 1 - i]);
-                let (x, [whole, torn]) = cell(k);
-                put(&mut w, i, Vec3::new(x + 1.0, 0.0, whole));
-                (0..10).for_each(|_| w.step([IDLE; 2]));
+        // 서 있던 자리와, 거기서 떨어지는 자리.
+        let falls = [(0, 7.0, -1.0), (0, 7.0, 1.0), (2, 15.0, -1.0), (2, 15.0, 1.0), (4, 25.0, -1.0), (4, 25.0, 1.0), (5, 39.0, -1.0), (5, 39.0, 1.0)];
+        for (i, (done, x, side)) in (0..2).flat_map(|i| falls.map(|f| (i, f))) {
+            for (dx, dz) in [(3.0, 0.0), (0.0, -side * TABLE)] {
+                let mut w = world(&[0, 1]);
+                finish(&mut w, 0..done);
+                put(&mut w, i, Vec3::new(FIRST + x, 0.0, side * TABLE));
+                wait(&mut w, 10);
                 let p = w.players[i].as_mut().unwrap();
-                p.pos = Vec3::new(x + 4.0, 1.0, if middle { 0.0 } else { torn });
+                p.pos += Vec3::new(dx, 0.5, dz);
                 p.ground = None;
                 let from = p.pos;
+                // 성한 데가 있으면 떨어지지 않는다.
+                if w.level.ground_below(from).is_some_and(|g| g.dist < 3.0) { continue }
                 let mut ticks = 0;
-                while { let p = w.players[i].as_ref().unwrap(); !p.active() || p.ground.is_none() } {
+                while { let p = who(&w, i); !p.active() || p.ground.is_none() } {
                     w.step([IDLE; 2]);
                     ticks += 1;
                     assert!(ticks < 60 * 6);
                 }
-                let at = w.players[i].as_ref().unwrap().pos;
-                assert!(at.distance(from) < 10.0 && at.y > 0.0, "{i} {k} {at}");
+                let at = who(&w, i).pos;
+                assert!(at.distance(from) < 6.0 && at.y > 0.0, "{i} {done} {from} {at}");
             }
         }
     }
 
-    /// 모든 능력과 장화가 있어도 한 줄이라도 덜 걸으면 문이 열리지 않는다.
+    /// 모든 능력과 장화가 있어도 한 줄이라도 덜 걸으면 문이 열리지 않는다. 혼자서도, 둘이 함께 꾀를 내도 그렇다.
     #[test]
     fn nothing_opens_the_door_but_walking_every_lane() {
-        for skipped in 0..CELLS {
-            for (i, seed) in (0..2).flat_map(|i| (0..18u32).map(move |s| (i, s))) {
-                let mut w = world(&[i]);
+        for skipped in 0..LANES {
+            for (who, seed) in [&[0][..], &[1], &[0, 1]].into_iter().flat_map(|who| (0..12u32).map(move |s| (who, s))) {
+                let mut w = world(who);
                 w.party.wares.push(Ware::Boots);
-                w.level.switches.iter_mut().enumerate().filter(|(n, _)| *n != skipped).for_each(|(_, s)| s.on_until = u32::MAX);
-                let (x, [whole, torn]) = cell(skipped);
-                put(&mut w, i, [Vec3::new(LAST + 1.0, 0.0, 0.0), Vec3::new(x + 4.0, 0.0, whole + 2.0), Vec3::new(x - 1.0, 0.0, torn)][seed as usize % 3]);
-                let mut dice = seed * 7919 + i as u32 * 31 + skipped as u32 * 101 + 1;
-                let mut roll = |n: u32| { dice ^= dice << 13; dice ^= dice >> 17; dice ^= dice << 5; dice % n };
-                let mut input = IDLE;
+                let n = lane(&w, skipped).switch;
+                w.level.switches.iter_mut().enumerate().filter(|(k, _)| *k != n).for_each(|(_, s)| s.on_until = u32::MAX);
+                wait(&mut w, 100);
+                let l = lane(&w, skipped).clone();
+                for &i in who {
+                    let at = [Vec3::new(LAST + 1.0, 0.0, 2.0), l.from + l.way * 4.5 + Vec3::Z * 2.0, l.from - Vec3::X * 0.5][(seed as usize + i) % 3];
+                    put(&mut w, i, at);
+                }
+                let mut roll = dice(seed + skipped as u32 * 101 + 1);
+                let mut inputs = [IDLE; 2];
+                // 빛이 지나간 데와, 짝이 판에 실려 간 거리.
+                let (mut lit, mut borne) = (0.0f32, 0.0);
                 for t in 0..60 * 20 {
                     if t % 12 == 0 {
-                        let to = Vec2::from_angle(roll(9) as f32 * 0.35 - 1.4) * if roll(3) == 0 { -1.0 } else { 1.0 };
-                        let c = w.cameras[i];
-                        let wish = Vec3::new(to.x, 0.0, to.y);
-                        let pick = [Element::Wind, Element::Water, Element::Earth, Element::Fire][roll(4) as usize];
-                        input = Input { stick: Vec2::new(wish.dot(c.right()), wish.dot(c.heading)), jump: roll(3) > 0, dash: roll(4) == 0, special: roll(3) == 0, roll: roll(9) == 0, spell: roll(4) == 0, other: roll(4) == 0, attack: roll(5) == 0, pick: Some(pick), ..IDLE };
+                        for &i in who {
+                            let way = Vec3::X * if roll(3) == 0 { -0.6 } else { 0.6 };
+                            inputs[i] = wild(&w, i, &mut roll, way);
+                        }
                     }
-                    let mut inputs = [IDLE; 2];
-                    inputs[i] = input;
+                    let was = lane(&w, skipped).lit;
                     w.step(inputs);
-                    if floor(&w).throne.lanes[skipped].lit >= CELL - END { break }
-                    assert!(w.room() == Some(0) && !w.level.group_on(WALKED, w.tick), "{skipped} {i} {seed}");
+                    let now = lane(&w, skipped);
+                    if now.done(&w) {
+                        assert!(l.long - lit < 0.6 || l.raft.is_some(), "{skipped} {who:?} {seed} {lit}");
+                        assert!(l.raft.is_none() || who.len() < 2 || borne > 6.0, "{skipped} {seed} 실려 간 거리 {borne}");
+                        break;
+                    }
+                    assert!((now.lit - was).abs() <= PACE + 1e-3 && w.room() == Some(0) && !w.level.group_on(WALKED, w.tick), "{skipped} {who:?} {seed}");
+                    lit = lit.max(now.lit);
+                    let aboard = now.raft.as_ref().is_some_and(|r| r.aboard);
+                    borne = if aboard { borne + (now.lit - was).abs() } else { 0.0 };
                 }
             }
         }
+    }
+
+    /// 아무렇게나 뛰어다닌 뒤에도, 짝이 떠난 뒤에도 끝까지 갈 수 있다.
+    #[test]
+    fn no_mess_ever_locks_the_room() {
+        let mut worst = 0;
+        for seed in 1..60u32 {
+            let mut w = world(&[0, 1]);
+            let mut roll = dice(seed);
+            let mut inputs = [IDLE; 2];
+            for t in 0..60 * 25 {
+                if t % 12 == 0 {
+                    inputs = [0, 1].map(|i| wild(&w, i, &mut roll, Vec3::X * 0.5));
+                }
+                w.step(inputs);
+            }
+            if seed.is_multiple_of(3) { w.leave(seed as usize % 2) }
+            let from = w.tick;
+            while w.room() == Some(0) {
+                w.step([w.bot(0), w.bot(1)]);
+                assert!(w.tick - from < 60 * 60, "{seed} {:.1?} {:?}", w.players.iter().flatten().map(|p| p.pos).collect::<Vec<_>>(), (0..LANES).map(|k| (lane(&w, k).lit, lane(&w, k).done(&w))).collect::<Vec<_>>());
+            }
+            worst = worst.max(w.tick - from);
+        }
+        println!("가장 오래 걸린 마무리 {:.1}초", worst as f32 / 60.0);
     }
 }

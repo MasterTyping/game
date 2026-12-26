@@ -1,9 +1,11 @@
-//! 긴 만찬장과, 짝의 바닥을 놓는 발자국의 그림. 모형은 `assets/dressing/banquet.py`가 굽고, 자리는 모두 `sim::throne::steps`의 수에서 잰다.
+//! 긴 만찬장과, 짝의 바닥을 놓는 발자국의 그림. 모형은 `assets/dressing/banquet.py`가 굽고, 자리는 모두 `sim::throne::steps`의 수와 길에서 잰다.
 
 use glam::{Quat, Vec3};
 use sim::World;
-use sim::throne::steps::{CELL, CELLS, DOOR, FIRST, FLOOR, LAST, Lane, PART, PARTS, PIVOT, SWING, TABLE, WIDE, cell};
+use sim::level::Level;
+use sim::throne::steps::{CELL, DEEP, DOOR, FIRST, FLOOR, GULF, GULFS, LAST, Lane, PART, PIVOT, RAFT, SUNK, SWING, TABLE, WHOLE, WIDE};
 use sim::throne::SPANS;
+use sim::turn::Set;
 use std::f32::consts::{FRAC_PI_2, PI};
 
 use super::THEME;
@@ -14,15 +16,17 @@ use crate::models::{hex, instance, prop, random};
 use crate::render::{BRICK, GLOW, Instance, PLAIN};
 use crate::shapes::Shape::{self, *};
 
-/// 판 하나에 발자국 한 켤레다.
-const TILE: f32 = 1.6;
-const PAIRS: usize = (CELL / TILE) as usize;
-/// 발자국이 놓이는 높이와, 켤레 안에서 앞뒤로 어긋나는 거리와 벌어지는 거리.
+/// 발자국이 놓이는 높이와, 켤레 안에서 앞뒤로 어긋나는 거리와 벌어지는 거리. 판 하나(`PART`)에 한 켤레다.
 const INLAY: f32 = 0.034;
 const GAIT: f32 = 0.34;
 const APART: f32 = 0.34;
 /// 닳은 놋쇠. 불이 들지 않은 발자국의 빛깔이다.
 const BRASS: u32 = 0x9a7434;
+/// 바랜 걸개의 빛깔.
+const FADED: [u32; 3] = [0x5a2430, 0x3c3460, 0x5c4a2c];
+/// 판이 타는 쇠길이 골의 가운데에서 떨어진 거리와, 의자를 매단 쇠길의 높이.
+const TRACK: f32 = 2.8;
+const BEAM: f32 = PIVOT + 0.45;
 /// `banquet.py`의 TAPERS에서 심지의 자리.
 const WICKS: [[f32; 3]; 5] = [[0.0, 0.92, 0.0], [0.26, 0.56, 0.10], [-0.24, 0.70, 0.13], [0.08, 0.38, -0.26], [-0.15, 0.48, -0.21]];
 
@@ -30,59 +34,94 @@ fn wood(out: &mut Vec<Instance>, shape: Shape, at: Vec3, turn: Quat, size: Vec3)
     out.push(instance(shape, at, turn, size, Vec3::splat(1.5).extend(1.0), PLAIN));
 }
 
-/// 촛불이 켜지는 촛대. 1P의 길은 문의 북쪽, 2P의 길은 남쪽이다.
+/// 길을 다 걸으면 촛불이 켜지는 촛대. 1P의 길은 문의 북쪽, 2P의 길은 남쪽이다.
 fn candle(k: usize) -> Vec3 {
     let side = if k.is_multiple_of(2) { -1.0 } else { 1.0 };
-    DOOR + Vec3::new(-0.4 - (k / 2) as f32 * 1.5, 0.0, side * (2.7 + (k / 2) as f32 * 0.5))
+    DOOR + Vec3::new(1.2 - (k / 2) as f32 * 0.4, 0.0, side * (2.7 + (k / 2) as f32 * 1.4))
+}
+
+/// 식탁의 토막들. 서쪽 끝 x와 길이, 가운데 z다.
+fn boards() -> impl Iterator<Item = (f32, f32, f32)> {
+    WHOLE.into_iter().flat_map(|(z, a, b)| {
+        let count = ((b - a) / CELL).round().max(1.0);
+        (0..count as u32).map(move |n| (FIRST + a + n as f32 * (b - a) / count, (b - a) / count, z))
+    })
 }
 
 /// 식탁의 바깥쪽 가에 놓인 굵은 초들.
 fn tapers() -> impl Iterator<Item = Vec3> {
-    (0..CELLS).map(|k| (cell(k), k)).map(|((x, [whole, _]), k)| Vec3::new(x + [2.1, 5.7, 3.9][k % 3], 0.0, whole + whole.signum() * 1.95))
+    boards().enumerate().map(|(n, (x, long, z))| Vec3::new(x + if long < PART + 0.1 { 1.0 } else { [2.1, 5.7, 3.9][n % 3] }, 0.0, z + z.signum() * 1.95))
 }
 
-pub fn decor(out: &mut Vec<Instance>) {
+pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     let [west, east] = SPANS[0];
     let flip = |back: bool| Quat::from_rotation_y(if back { PI } else { 0.0 });
-    for k in 0..CELLS {
-        let (x, [whole, torn]) = cell(k);
-        let middle = Vec3::new(x + CELL / 2.0, 0.0, whole);
-        wood(out, BanquetTable, middle, flip(k % 4 > 1), Vec3::ONE);
-        for far in [1.1, CELL - 1.1] {
-            wood(out, BanquetLeg, Vec3::new(x + far, -0.9, whole), Quat::from_rotation_y(far + k as f32), Vec3::ONE);
+    for (k, (x, long, z)) in boards().enumerate() {
+        let short = long < PART + 0.1;
+        let middle = Vec3::new(x + long / 2.0, 0.0, z);
+        wood(out, if short { BanquetStub } else { BanquetTable }, middle, flip(k % 3 == 1), Vec3::new(if short { 1.0 } else { long / CELL }, 1.0, 1.0));
+        for far in if short { vec![1.0] } else { vec![1.1, long - 1.1] } {
+            wood(out, BanquetLeg, Vec3::new(x + far, -0.9, z), Quat::from_rotation_y(far + k as f32), Vec3::ONE);
         }
-        // 부러진 끝은 짝의 바닥이 올 빈자리를 본다.
-        for (at, back) in [(x, true), (x + CELL, false)] {
-            if (FIRST + 0.1..LAST - 0.1).contains(&at) {
-                wood(out, BanquetBreak, Vec3::new(at, 0.0, whole), flip(back), Vec3::ONE);
-            }
-        }
-        let out_ = whole.signum();
-        for (far, side) in [([2.4, 5.2, 3.0][k % 3], out_), ([5.6, 2.2, 4.6][k % 3], -out_)] {
-            wood(out, BanquetLinen, Vec3::new(x + far, 0.0, whole + side * WIDE / 2.0), flip(side < 0.0), Vec3::new(1.0, 1.0 + 0.25 * random(k as u32 + 12_300), 1.0));
-        }
-        for n in 0..PAIRS {
-            out.push(instance(PrintTile, Vec3::new(x + (n as f32 + 0.5) * TILE, 0.0, whole), Quat::IDENTITY, Vec3::ONE, Vec3::splat(1.4).extend(1.0), BRICK));
+        if short { continue }
+        let side = z.signum();
+        for (far, side) in [([2.4, 5.2, 3.0][k % 3], side), ([4.9, 2.2, 4.6][k % 3], -side)] {
+            wood(out, BanquetLinen, Vec3::new(x + far, 0.0, z + side * WIDE / 2.0), flip(side < 0.0), Vec3::new(1.0, 1.0 + 0.25 * random(k as u32 + 12_300), 1.0));
         }
         // 거인이 두고 간 상차림. 뛰어 건너는 안쪽은 비운다.
-        let edge = whole + out_ * 1.95;
-        for (n, far) in [0.9f32, 3.2, 4.9, 7.0].into_iter().enumerate() {
+        for (n, far) in [0.9f32, 3.2, 4.9, long - 1.0].into_iter().enumerate() {
             if (far - [2.1, 5.7, 3.9][k % 3]).abs() > 1.0 {
                 let spin = flip(random((k * 9 + n) as u32 + 12_400) > 0.5) * Quat::from_rotation_y((random((k * 9 + n) as u32 + 12_500) - 0.5) * 0.3);
-                wood(out, if (k + n) % 3 == 1 { FallenGoblet } else { Trencher }, Vec3::new(x + far, 0.02, edge), spin, Vec3::splat(0.9));
+                wood(out, if (k + n) % 3 == 1 { FallenGoblet } else { Trencher }, Vec3::new(x + far, 0.02, z + side * 1.95), spin, Vec3::splat(0.9));
             }
         }
+    }
+    // 부러진 끝은 짝의 바닥이 올 빈자리를 본다.
+    for (z, a, b) in WHOLE {
+        for (at, back) in [(FIRST + a, true), (FIRST + b, false)] {
+            if (FIRST + 0.1..LAST - 0.1).contains(&at) {
+                wood(out, BanquetBreak, Vec3::new(at, 0.0, z), flip(back), Vec3::ONE);
+            }
+        }
+    }
+    for lane in &level.floor.as_ref().expect("옥좌다").throne.lanes {
+        // 놓이는 칸에 박힌 것은 조각과 함께 움직여 `alive`가 그린다.
+        for n in 0..if lane.under.is_empty() { (lane.long / PART) as usize } else { 0 } {
+            tile(out, lane.from + lane.way * (n as f32 + 0.5) * PART, Quat::IDENTITY);
+        }
         // 의자를 매단 축은 궁륭에서 내려온 사슬에 걸려 있다.
-        if k % 2 == 1 {
-            for part in 0..PARTS {
-                for n in 0..9 {
-                    wood(out, HangingChain, Vec3::new(x + (part as f32 + 0.5) * PART, PIVOT + n as f32, torn), Quat::IDENTITY, Vec3::ONE);
-                }
+        if lane.owner == 1 && lane.raft.is_none() {
+            for at in lane.parts.iter().map(|p| p.1) {
+                (0..9).for_each(|n| wood(out, HangingChain, at.with_y(PIVOT + n as f32), Quat::IDENTITY, Vec3::ONE));
+            }
+        }
+    }
+    // 판이 골을 건너는 쇠길. 의자는 위의 쇠길에도 걸려 있다.
+    for (owner, (z, gulf)) in GULFS.into_iter().enumerate() {
+        for x in (0..(GULF / PART) as usize).map(|n| FIRST + gulf + (n as f32 + 0.5) * PART) {
+            for side in [-TRACK, TRACK] {
+                wood(out, GulfRail, Vec3::new(x, -0.62, z + side), Quat::IDENTITY, Vec3::ONE);
+            }
+            if owner == 1 {
+                wood(out, GulfRail, Vec3::new(x, BEAM, z), Quat::IDENTITY, Vec3::new(1.0, 1.6, 2.0));
+                (0..9).for_each(|n| wood(out, HangingChain, Vec3::new(x, BEAM + n as f32, z), Quat::IDENTITY, Vec3::ONE));
             }
         }
     }
     for at in tapers() {
         wood(out, Tapers, at, Quat::from_rotation_y(at.x), Vec3::ONE);
+    }
+    // 두 벽에는 바랜 걸개와 벽등이 번갈아 걸려 있다. 어둠 속의 벽도 돌로 읽힌다.
+    let lamp = hex(gothic::style(sim::castle::Place::Throne).lamp);
+    for (z, turn, up) in [(DEEP[1], flip(true), 0.0), (DEEP[0], flip(false), 1.5)] {
+        for n in 0..14 {
+            let at = Vec3::new(west + 3.5 + n as f32 * 4.3, up, z);
+            if n % 2 == 0 {
+                out.push(instance(Tapestry, at + Vec3::Y * 2.6, turn, Vec3::new(1.7, 1.9, 1.7), (hex(FADED[n / 2 % 3]) * 1.6).extend(1.0), PLAIN));
+            } else {
+                gothic::lamp(out, at + Vec3::Y * 1.2, turn, 0.0, gothic::style(sim::castle::Place::Throne).lamp);
+            }
+        }
     }
     // 앞뒤의 바닥은 어둠에서 솟은 기둥 위에 있다.
     for (x, way) in [(FIRST, FRAC_PI_2), (LAST, -FRAC_PI_2)] {
@@ -97,31 +136,44 @@ pub fn decor(out: &mut Vec<Instance>) {
             }
         }
     }
-    for k in 0..CELLS {
+    for k in 0..6 {
         prop(out, IronCandelabrum, candle(k), Quat::from_rotation_y(k as f32), 1.0);
     }
-    let lamp = hex(gothic::style(sim::castle::Place::Throne).lamp);
     for (x, z) in [(west + 1.6, -FLOOR + 1.3), (west + 1.6, FLOOR - 1.3), (east - 1.6, -FLOOR + 1.3), (east - 1.6, FLOOR - 1.3)] {
         gothic::candelabrum(out, Vec3::new(x, 0.0, z), Quat::IDENTITY, lamp);
     }
     // 문 곁에는 끝내 앉지 못한 손님의 의자가 남았다.
-    for (x, z, turn) in [(west + 2.6, -6.2, 0.4), (west + 3.9, -7.2, -0.2), (LAST + 3.0, 7.0, 2.8), (LAST + 4.4, 6.6, 3.4)] {
+    for (x, z, turn) in [(west + 2.6, -6.2, 0.4), (west + 3.9, -7.2, -0.2), (LAST + 0.9, -7.6, 1.2)] {
         prop(out, HighChair, Vec3::new(x, 0.0, z), Quat::from_rotation_y(turn), 1.05);
     }
 }
 
+/// 발자국 한 켤레를 받치는 판.
+fn tile(out: &mut Vec<Instance>, at: Vec3, turn: Quat) {
+    out.push(instance(PrintTile, at, turn, Vec3::new(PART / 1.6, 1.0, 1.0), Vec3::splat(1.4).extend(1.0), BRICK));
+}
+
+/// 다 왔을 때 `at`에 있는 것이 조각이 오는 동안 있는 자리.
+fn posed(set: &Set, owner: usize, part: Vec3, at: Vec3, t: f32) -> (Vec3, Quat) {
+    if owner == 0 {
+        return set.place(t, (at - Vec3::Y * SUNK, Quat::IDENTITY));
+    }
+    let (pivot, away) = (part.with_y(PIVOT), Quat::from_rotation_x(SWING));
+    set.place(t, (pivot + away * (at - pivot), away))
+}
+
 pub fn alive(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
-    let floor = world.level.floor.as_ref().expect("옥좌다");
-    for (k, lane) in floor.throne.lanes.iter().enumerate() {
+    let lanes = &world.level.floor.as_ref().expect("옥좌다").throne.lanes;
+    for (k, lane) in lanes.iter().enumerate() {
         let done = lane.done(world);
         let own = hex(COLORS[lane.owner]);
-        parts(out, world, lane, k, t);
-        prints(out, lane, done, own, time);
+        parts(out, world, lane, t);
+        prints(out, world, lane, lanes, time, t);
         if done {
             gothic::flames(out, CandelabrumFlames, candle(k), Quat::from_rotation_y(k as f32), Vec3::ONE, own * 1.4);
             fx::sprite(out, candle(k) + Vec3::Y * 2.0, 2.4, (own, 0.5), (0, 0.0, 0.0));
         } else {
-            missing(out, k, own, time);
+            missing(out, lane, own, time);
         }
         thread(out, world, lane, own, time, t);
     }
@@ -132,47 +184,80 @@ pub fn alive(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     }
 }
 
-/// 걸음이 옮기는 조각들. 자리는 규칙의 벌이 정한다.
-fn parts(out: &mut Vec<Instance>, world: &World, lane: &Lane, k: usize, t: f32) {
-    let floor = world.level.floor.as_ref().expect("옥좌다");
-    let (x, [_, torn]) = cell(k);
-    for (part, &n) in lane.sets.iter().enumerate() {
-        let set = &floor.sets[n];
-        let at = Vec3::new(x + (part as f32 + 0.5) * PART, 0.0, torn);
+/// 걸음이 옮기는 조각과 판. 자리는 규칙의 벌이 정한다.
+fn parts(out: &mut Vec<Instance>, world: &World, lane: &Lane, t: f32) {
+    let sets = &world.level.floor.as_ref().expect("옥좌다").sets;
+    let chair = |out: &mut Vec<Instance>, n: usize, at, turn| wood(out, SwingChair, at, turn, Vec3::new(if n.is_multiple_of(2) { 1.0 } else { 0.985 }, 1.0, 1.0));
+    for (n, &(set, rest)) in lane.parts.iter().enumerate() {
+        let (at, turn) = posed(&sets[set], lane.owner, rest, rest, t);
         if lane.owner == 0 {
-            let (at, turn) = set.place(t, (Vec3::new(at.x, set.blocks[0].1.y + 0.4, at.z), Quat::IDENTITY));
             out.push(instance(StoneLeaf, at, turn, Vec3::ONE, Vec3::splat(1.35).extend(1.0), BRICK));
         } else {
-            let (pivot, away) = (at.with_y(PIVOT), Quat::from_rotation_x(SWING));
-            let (at, turn) = set.place(t, (pivot + away * (at - pivot), away));
-            wood(out, SwingChair, at, turn, Vec3::new(if part % 2 == 0 { 1.0 } else { 0.985 }, 1.0, 1.0));
+            chair(out, n, at, turn);
         }
     }
-}
-
-/// 발자국. 걸은 데까지 주인의 색으로 켜지고, 아직 걷지 않은 길에는 걸을 쪽으로 물결이 지나간다.
-fn prints(out: &mut Vec<Instance>, lane: &Lane, done: bool, own: Vec3, time: f32) {
-    let shape = [PrintBoot, PrintSlipper][lane.owner];
-    for n in 0..PAIRS * 2 {
-        let far = (n as f32 + 0.5) * TILE / 2.0;
-        let side = if n % 2 == 0 { -APART } else { APART };
-        let at = lane.from + lane.way * (far + if n % 2 == 0 { GAIT * 0.2 } else { -GAIT * 0.2 }) + Vec3::new(0.0, INLAY, side);
-        let lit = if done { 0.55 } else { ((lane.lit - far) / 0.4 + 0.5).clamp(0.0, 1.0) };
-        let wave = if done { 0.0 } else { (1.0 - ((time * 4.0 - far).rem_euclid(CELL + 5.0) / 1.8)).clamp(0.0, 1.0) };
-        let color = (hex(BRASS) * 0.55).lerp(own * 1.9, lit.max(wave * 0.45));
-        out.push(instance(shape, at, Quat::IDENTITY, Vec3::new(1.12, 1.0, 1.12), color.extend(1.0), GLOW));
+    let Some(raft) = &lane.raft else { return };
+    let (at, turn) = sets[raft.set].place(t, (raft.at, Quat::IDENTITY));
+    if lane.owner == 0 {
+        out.push(instance(StoneSled, at, turn, Vec3::ONE, Vec3::splat(1.35).extend(1.0), BRICK));
+    } else {
+        (0..2).for_each(|n| chair(out, n, at + Vec3::X * (n as f32 - 0.5) * PART, turn));
+    }
+    if world.solo() || lane.done(world) { return }
+    // 짝이 설 자리에는 짝의 두 발이 나란히 박혀 있다. 여기서는 걷지 않고 선다.
+    let mate = 1 - lane.owner;
+    let glow = if raft.aboard { 1.5 } else { 0.75 + 0.45 * (world.tick as f32 * 0.1).sin() };
+    tile(out, at, turn);
+    for side in [-0.24, 0.24] {
+        out.push(instance([PrintBoot, PrintSlipper][mate], at + Vec3::new(0.0, INLAY, side), Quat::IDENTITY, Vec3::new(1.3, 1.0, 1.3), (hex(COLORS[mate]) * glow).extend(1.0), GLOW));
     }
 }
 
-/// 아직 없는 바닥의 테두리. 놓아 줄 사람의 색으로 옅게 떠 있다.
-fn missing(out: &mut Vec<Instance>, k: usize, own: Vec3, time: f32) {
-    let (x, [_, torn]) = cell(k);
-    let glow = own * (0.5 + 0.12 * (time * 1.6 + k as f32).sin());
-    for part in 0..PARTS {
-        let from = x + part as f32 * PART;
+/// 발자국. 걸은 데까지 주인의 색으로 켜지고, 아직 걷지 않은 길에는 걸을 쪽으로 물결이 지나간다. 멈춘 데에서는 다음 발자국이 숨 쉰다.
+fn prints(out: &mut Vec<Instance>, world: &World, lane: &Lane, lanes: &[Lane], time: f32, t: f32) {
+    let (shape, own, done) = ([PrintBoot, PrintSlipper][lane.owner], hex(COLORS[lane.owner]), lane.done(world));
+    // 짝이 서쪽 끝에서 판에 탔으면 되돌아 걷는 길이다.
+    let back = !done && lane.way.x < 0.0 && lane.raft.as_ref().is_some_and(|r| r.aboard);
+    let ahead = Quat::from_rotation_y(if (lane.way.x < 0.0) != back { PI } else { 0.0 });
+    // 이 발자국이 박힌 조각들. 짝의 길이 놓는다.
+    let under = lanes.iter().find(|l| !lane.under.is_empty() && l.parts.first().map(|p| p.0) == lane.under.first().copied());
+    let put = |out: &mut Vec<Instance>, part: usize, make: &mut dyn FnMut(&mut Vec<Instance>, &dyn Fn(Vec3) -> (Vec3, Quat))| match under {
+        Some(maker) => {
+            let (set, rest) = maker.parts[part];
+            let set = &world.level.floor.as_ref().expect("옥좌다").sets[set];
+            make(out, &|at| posed(set, maker.owner, rest, at, t));
+        }
+        None => make(out, &|at| (at, Quat::IDENTITY)),
+    };
+    for part in 0..(lane.long / PART) as usize {
+        put(out, part, &mut |out, pose| {
+            if under.is_some() {
+                let (at, turn) = pose(lane.from + lane.way * (part as f32 + 0.5) * PART);
+                tile(out, at, turn);
+            }
+            for foot in 0..2 {
+                let far = (part as f32 + 0.25 + foot as f32 * 0.5) * PART;
+                let side = if foot == 0 { -1.0 } else { 1.0 };
+                let (at, turn) = pose(lane.from + lane.way * (far - side * GAIT * 0.2) + Vec3::new(0.0, INLAY, side * APART));
+                let lit = if done { 0.55 } else { ((lane.lit - far) / 0.4 + 0.5).clamp(0.0, 1.0) };
+                let run = if back { lane.long - far } else { far };
+                let wave = if done { 0.0 } else { (1.0 - ((time * 4.0 - run).rem_euclid(lane.long + 5.0) / 1.8)).clamp(0.0, 1.0) };
+                let next = lane.lit > 0.0 && !done && (far - lane.lit - 0.5).abs() < 0.5;
+                let color = (hex(BRASS) * 0.55).lerp(own * 1.9, lit.max(wave * 0.45).max(if next { 0.45 + 0.35 * (time * 6.0).sin() } else { 0.0 }));
+                out.push(instance(shape, at, turn * ahead, Vec3::new(1.12, 1.0, 1.12), color.extend(1.0), GLOW));
+            }
+        });
+    }
+}
+
+/// 아직 없는 바닥의 테두리. 놓아 줄 사람의 색으로 옅게 떠 있다. 골에서는 판이 가 닿을 자리까지 긋는다.
+fn missing(out: &mut Vec<Instance>, lane: &Lane, own: Vec3, time: f32) {
+    let goal = lane.raft.as_ref().and_then(|_| lane.parts.last()).into_iter().flat_map(|p| [1.0, 2.0].map(|n| p.1 + Vec3::X * n * PART));
+    for at in lane.parts.iter().map(|p| p.1).chain(goal.take((RAFT / PART) as usize)) {
+        let glow = own * (0.5 + 0.12 * (time * 1.6 + at.x / CELL).sin());
         // 조각마다 네 귀만 그어, 디딜 수 있는 판으로 보이지 않는다.
         for (cx, cz) in [(0.0, -1.0), (1.0, -1.0), (0.0, 1.0), (1.0, 1.0)] {
-            let at = Vec3::new(from + 0.08 + cx * (PART - 0.16), -0.02, torn + cz * (WIDE / 2.0 - 0.08));
+            let at = at + Vec3::new(0.08 + cx * (PART - 0.16) - PART / 2.0, -0.02, cz * (WIDE / 2.0 - 0.08));
             for size in [Vec3::new(0.5, 0.035, 0.035), Vec3::new(0.035, 0.035, 0.7)] {
                 let inward = Vec3::new(0.5 - cx, 0.0, -cz * 0.5) * size;
                 let inward = if size.x > size.z { inward.with_z(0.0) } else { inward.with_x(0.0) };
@@ -182,10 +267,10 @@ fn missing(out: &mut Vec<Instance>, k: usize, own: Vec3, time: f32) {
     }
 }
 
-/// 걷는 발에서 지금 오는 조각으로 건너가는 빛. 무엇이 무엇을 움직이는지 보인다.
+/// 걷는 발에서 지금 오는 조각이나 판으로 건너가는 빛. 무엇이 무엇을 움직이는지 보인다.
 fn thread(out: &mut Vec<Instance>, world: &World, lane: &Lane, own: Vec3, time: f32, t: f32) {
     let floor = world.level.floor.as_ref().expect("옥좌다");
-    let coming = lane.sets.iter().map(|&n| &floor.sets[n]).enumerate().filter(|(_, s)| (s.value - s.was).abs() > 1e-4);
+    let coming = lane.parts.iter().map(|p| p.0).chain(lane.raft.as_ref().map(|r| r.set)).map(|n| &floor.sets[n]).enumerate().filter(|(_, s)| (s.value - s.was).abs() > 1e-4);
     let from = lane.from + lane.way * lane.lit + Vec3::Y * 0.1;
     for (part, set) in coming {
         let (_, start, rot) = set.blocks[0];

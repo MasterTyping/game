@@ -4,7 +4,7 @@ blender -t 4 --background --factory-startup --python-exit-code 1 --python game/a
     game/assets/dressing/banquet.glb [미리보기.png] [만들 모형 이름 ...]
 
 도구와 빛깔은 gothic.py의 것이라 텍스처가 없다. 좌표도 같다: y가 위다. 길이는 sim/src/throne/steps.rs의 수와 같아야 한다.
-- 밟는 것은 모두 원점이 밟는 면의 가운데이고 길은 +x로 간다. 식탁은 8 × 5.2, 돌판과 의자는 길이가 2다.
+- 밟는 것은 모두 원점이 밟는 면의 가운데이고 길은 +x로 간다. 식탁은 8 × 5.2와 2 × 5.2, 돌판과 의자는 길이가 2, 골을 건너는 돌수레는 4다.
 - 의자의 앞은 +z이고, 매단 사슬은 y 14의 축까지 닿는다. HangingChain은 원점에서 위로 1m씩 되풀이된다.
 """
 
@@ -38,29 +38,35 @@ def across(length, wide, thick, **how):
 
 # ---- 식탁
 
-def table(m):
+def stub(m):
+    """골 사이에 섬처럼 남은 짧은 토막."""
+    table(m, 2.0)
+
+
+def table(m, long=8.0):
     """여덟 걸음을 받치는 식탁의 한 토막. 두꺼운 참나무 판을 쇠띠로 묶었다."""
+    half = long / 2
     z, n = -2.36, 0
     while z < 2.3:
         wide = min(random.uniform(0.40, 0.62), 2.36 - z)
-        cut = random.uniform(-2.4, 2.4)
-        for a, b in ((-4.0, cut), (cut, 4.0)):
+        cut = random.uniform(-0.6, 0.6) * half
+        for a, b in ((-half, cut), (cut, half)):
             m.add(plank(b - a - 0.02, wide - 0.018, 0.26, 0.018, 0.010, 7), OAK, (a + 0.01, -0.262 + random.uniform(-0.006, 0.004), z + wide / 2), shade=random.uniform(0.86, 1.2))
         z += wide
-    m.add(cube(7.96, 0.66, 4.7, 0), OAK, (0, -0.96, 0), shade=0.5)
+    m.add(cube(long - 0.04, 0.66, 4.7, 0), OAK, (0, -0.96, 0), shade=0.5)
     for side in (-1, 1):
         # 닳은 턱과 그 밑의 깊은 쇠시리, 매달린 홍예 장식
-        for k in range(4):
-            m.add(box(1.985, 0.34, 0.27, 0.05, 0.014, 5), EDGE, (-3 + 2 * k, -0.345, side * 2.465), shade=random.uniform(0.9, 1.15))
+        for k in range(int(half)):
+            m.add(box(1.985, 0.34, 0.27, 0.05, 0.014, 5), EDGE, (1 - half + 2 * k, -0.345, side * 2.465), shade=random.uniform(0.9, 1.15))
         for y, d, out, tone in ((-0.46, 0.12, 2.52, 1.0), (-0.86, 0.40, 2.40, 0.8), (-1.02, 0.14, 2.50, 1.1)):
-            m.add(cube(7.98, d, 0.16, 0.025), EDGE, (0, y, side * (out - 0.06)), shade=tone)
-        for k in range(8):
-            x = -3.5 + k
+            m.add(cube(long - 0.02, d, 0.16, 0.025), EDGE, (0, y, side * (out - 0.06)), shade=tone)
+        for k in range(int(long)):
+            x = 0.5 - half + k
             m.add(mould([(px + x, y) for px, y in arch(0.40, -0.86, -0.72, 0.50, 4)], [(-0.02, 0.0), (-0.02, 0.07), (0.05, 0.07), (0.05, 0.0)]), OLDGOLD, (0, 0, side * 2.42), (0, 0 if side > 0 else 180, 0), shade=0.85)
-        for x in (-3.96, 0.0, 3.96):
+        for x in ((0.04 - half, 0.0, half - 0.04) if long > 4 else (0.04 - half, half - 0.04)):
             m.add(cube(0.20, 0.74, 0.05, 0.012), RUST, (x, -0.80, side * 2.60))
             m.add(rivets([(x, y, side * 2.625) for y in (-0.68, -0.44, -0.2)], 0.035, (0, 0, side)), RUST)
-    for x in (-3.96, 0.0, 3.96):
+    for x in ((0.04 - half, 0.0, half - 0.04) if long > 4 else (0.04 - half, half - 0.04)):
         for side in (-1, 1):
             m.add(cube(0.18, 0.035, 1.05, 0.01), RUST, (x, -0.012, side * 2.06))
             m.add(rivets([(x, 0.022, side * z) for z in (1.66, 2.0, 2.4)], 0.035, (0, 1, 0)), RUST)
@@ -118,6 +124,36 @@ def leaf_stone(m):
     for k in range(4):
         a = math.radians(45 + 90 * k)
         m.add(lathe([(0.17, -14), (0.17, -3.1), (0.26, -3.0), (0.18, -2.9), (0.32, -2.6)], 7, wear=0), MARBLE, (0.62 * math.cos(a), 0, 0.62 * math.sin(a)))
+
+
+# ---- 골을 건너는 돌수레와, 판이 가는 길을 보이는 쇠길
+
+def sled(m):
+    """길이 4의 돌판. 밑의 쇠바퀴가 양옆의 쇠길을 탄다."""
+    m.add(cube(3.88, 0.42, 4.9, 0), PALE, (0, -0.52, 0), shade=0.6)
+    for x in (-1.24, 0.0, 1.24):
+        for z, d in ((-1.62, 1.50), (0.0, 1.66), (1.62, 1.50)):
+            m.add(box(1.20, 0.22, d - 0.02, 0.03, 0.010, 4), MARBLE, (x, -0.235 + random.uniform(-0.006, 0.004), z), shade=random.uniform(0.86, 1.1))
+    for side in (-1, 1):
+        m.add(box(0.13, 0.34, 5.18, 0.03, 0.008, 8), PALE, (side * 1.93, -0.34, 0), shade=1.15)
+        m.add(box(3.72, 0.34, 0.16, 0.03, 0.006, 6), PALE, (0, -0.34, side * 2.51), shade=1.15)
+        m.add(cube(3.96, 0.13, 0.14, 0.03), PALE, (0, -0.76, side * 2.51))
+        # 앞뒤에는 놋쇠 갈고리, 옆에는 바퀴
+        for z in (-1.7, 1.7):
+            m.add(tube([(side * 1.96, -0.2, z), (side * 2.12, -0.45, z), (side * 1.96, -0.72, z)], 0.05, 6, 3), OLDGOLD)
+        for x in (-1.45, 1.45):
+            m.add(lathe([(0, 0), (0.34, 0.0), (0.42, 0.03), (0.42, 0.13), (0.34, 0.16), (0.12, 0.18), (0.10, 0.26), (0, 0.27)], 16, wear=0.004), RUST, (x, -0.42, side * 2.62), (90 * side, 0, 0), shade=1.3)
+        for x in (-0.55, 0.0, 0.55):
+            m.add(bar(foils(x, -0.52, 0.17, 4, 0.44, 3, 45), 0.04, 0.0, 0.05, True), OLDGOLD, (0, 0, side * 2.60), (0, 0 if side > 0 else 180, 0))
+
+
+def rail(m):
+    """쇠길 2m. 원점은 길의 윗면이고 +x로 이어진다."""
+    m.add(cube(1.99, 0.09, 0.16, 0.015), RUST, (0, -0.09, 0), shade=1.5)
+    m.add(cube(1.99, 0.20, 0.06, 0), RUST, (0, -0.27, 0))
+    m.add(cube(1.99, 0.06, 0.20, 0.01), RUST, (0, -0.32, 0), shade=1.2)
+    for x in (-0.5, 0.5):
+        m.add(lathe([(0.05, 0), (0.04, 0.03), (0, 0.045)], 6, wear=0), OLDGOLD, (x, 0.0, 0))
 
 
 # ---- 2P의 걸음이 줄 세우는 의자
@@ -182,7 +218,7 @@ def hanging_chain(m):
     m.add(chain([(0, 0, 0), (0, 0.98, 0)], 0.52, 0.055, 3), RUST, shade=1.3)
 
 
-# ---- 발자국을 박은 길. 한 칸은 1.6 × 2.6이고 다섯이 한 길이다.
+# ---- 발자국을 박은 길. 한 칸은 1.6 × 2.6이고, 게임이 조각의 길이 2에 맞춰 늘인다.
 
 def tile(m):
     """어두운 돌에 놋쇠 테를 두른 판. 발자국은 따로 얹는다."""
@@ -228,7 +264,11 @@ def slipper(m):
 
 def trencher(m):
     """백랍 접시와 뼈, 나이프. 길이가 1.9쯤이고 +x로 늘어놓았다."""
-    m.add(lathe([(0.30, 0.0), (0.36, 0.03), (0.58, 0.07), (0.60, 0.10), (0.56, 0.10), (0.36, 0.055), (0, 0.05)], 20, wear=0.004), PEWTER, shade=1.2)
+    m.add(worn(lathe([(0.30, 0.0), (0.36, 0.03), (0.50, 0.07), (0.52, 0.10), (0.48, 0.10), (0.36, 0.055), (0.33, 0.06), (0.31, 0.05), (0, 0.05)], 20, wear=0.004), 0.02), PEWTER, shade=0.62)
+    m.add(hoop(0.475, 0.035, 0.03, 20, 0), OLDGOLD, (0, 0.105, 0), shade=0.8)
+    # 말라붙은 것들
+    for x, z, size in ((0.05, 0.12, 0.16), (-0.16, -0.12, 0.12), (0.18, -0.14, 0.10)):
+        m.add(worn(lathe([(size, 0.0), (size * 0.8, size * 0.35), (0, size * 0.5)], 8, wear=0), 0.03, 3.0), (0x3A2620, 0x4A3028), (x, 0.045, z))
     m.add(tube([(-0.24, 0.13, -0.1), (0.0, 0.15, 0.0), (0.22, 0.12, 0.13)], [0.06, 0.035, 0.05], 6, 3), BONE)
     m.add(tube([(-0.1, 0.10, 0.2), (0.05, 0.11, 0.05), (0.14, 0.10, -0.2)], [0.05, 0.03, 0.045], 6, 3), BONE)
     m.add(plank(0.62, 0.10, 0.02, 0.006, 0.0, 2), PEWTER, (0.74, 0.0, 0.05), (0, 84, 0), shade=1.4)
@@ -273,8 +313,9 @@ def linen(m):
 OPEN = {"wall": False, "deep": 0.9}
 FLAT = {"wall": False, "deep": 0.2}
 BUILD = [
-    ("BanquetTable", table, OPEN), ("BanquetBreak", splinters, OPEN), ("BanquetLeg", leg, OPEN), ("BanquetLinen", linen, OPEN),
+    ("BanquetTable", table, OPEN), ("BanquetBreak", splinters, OPEN), ("BanquetStub", stub, OPEN), ("BanquetLeg", leg, OPEN), ("BanquetLinen", linen, OPEN),
     ("StoneLeaf", leaf_stone, OPEN), ("SwingChair", swing_chair, {"wall": False, "deep": 0.5}), ("HangingChain", hanging_chain, FLAT),
+    ("StoneSled", sled, OPEN), ("GulfRail", rail, FLAT),
     ("PrintTile", tile, FLAT), ("PrintBoot", boot, {"glow": True}), ("PrintSlipper", slipper, {"glow": True}),
     ("Trencher", trencher, FLAT), ("FallenGoblet", goblet, FLAT), ("Tapers", tapers, FLAT),
 ]
