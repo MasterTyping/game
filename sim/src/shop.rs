@@ -75,9 +75,9 @@ const WELL_LOOK: [Vec3; 2] = [v(10.0, -6.0, 0.0), v(10.0, 0.6, -1.7)];
 pub const PIT: Vec3 = v(14.2, 0.0, 0.6);
 const PIT_WIDE: f32 = 2.1;
 const SUNK: f32 = 0.45;
-/// 판 바닥에 낮게 앉아 주사위를 올려다보던 눈이 물러나 지하실을 다 담는다.
-const CELLAR_EYE: [Vec3; 2] = [v(12.4, 1.1, 5.4), v(10.4, 7.5, 13.2)];
-const CELLAR_LOOK: [Vec3; 2] = [v(14.4, 1.3, -0.4), v(10.4, 1.4, -2.2)];
+/// 남쪽 끝에 낮게 앉아 문과 주사위를 함께 보던 눈이 떠오르며 지하실을 다 담는다. 들어선 사람은 처음부터 움직일 수 있으므로 가게마다 첫 화면에 문 앞이 담겨야 한다.
+const CELLAR_EYE: [Vec3; 2] = [v(9.0, 2.0, 10.2), v(10.4, 7.5, 13.2)];
+const CELLAR_LOOK: [Vec3; 2] = [v(8.4, 0.9, -2.0), v(10.4, 1.4, -2.2)];
 
 /// 한결의 홀이 좁아지는 모습. 남북으로 뻗은 축에서 옆벽까지의 거리는 북쪽 끝 `NORTH`에서 `NARROW`이고, 1m 남쪽으로 올 때마다 `FLARE`만큼 넓어진다.
 pub const AXIS: f32 = 10.0;
@@ -89,9 +89,9 @@ pub const KEYS: Vec3 = v(10.0, 0.0, 0.2);
 pub const KEY_REACH: f32 = 2.3;
 /// 문 위에 걸린 값의 문자판.
 pub const DIAL: Vec3 = v(10.0, 7.85, -6.4);
-/// 문자판 앞에 붙어 있던 눈이 물러나며 홀이 접은 풀무처럼 늘어난다.
-const HALL_EYE: [Vec3; 2] = [v(10.0, 6.8, -0.6), v(10.0, 7.0, 13.7)];
-const HALL_LOOK: [Vec3; 2] = [DIAL, v(10.0, 3.1, -4.0)];
+/// 문 앞의 사람 너머로 문자판을 올려다보던 눈이 물러나며 홀이 접은 풀무처럼 늘어난다.
+const HALL_EYE: [Vec3; 2] = [v(11.4, 2.4, 7.6), v(10.0, 7.0, 13.7)];
+const HALL_LOOK: [Vec3; 2] = [v(10.0, 3.9, -6.0), v(10.0, 3.1, -4.0)];
 
 /// 서리의 둥근 방 한가운데. 화면의 남쪽 끝에 걸려 북쪽 반만 보인다. 얼어붙은 못의 반지름과, 못이 꺼진 깊이.
 pub const RING: Vec3 = v(10.0, 0.0, 4.2);
@@ -103,24 +103,25 @@ const BEHIND: f32 = 8.1;
 pub const WALK: f32 = 9.8;
 pub const GLASS: f32 = 10.3;
 /// 궤짝 넷이 놓이는 각. 동쪽이 0이고 북쪽이 반의 반 바퀴다.
-pub const SEATS: [f32; 4] = [1.309, 1.03, 0.75, 0.471];
+/// 양 끝으로는 거울 쪽으로 걸어 들어갈 길이 남는다.
+pub const SEATS: [f32; 4] = [1.2, 0.94, 0.68, 0.42];
 /// 거울이 서는 양 끝.
 pub const RAIL: [f32; 2] = [SEATS[3] - 0.06, SEATS[0] + 0.06];
-/// 얼음 위에 낮게 떠서 거울을 들여다보던 눈이 못의 남쪽으로 물러난다.
-const RING_EYE: [Vec3; 2] = [v(10.6, 1.5, 3.2), v(10.0, 8.6, 14.8)];
-const RING_LOOK: [Vec3; 2] = [v(14.2, 2.0, -4.0), v(10.0, 0.6, -1.4)];
+/// 얼음 위를 낮게 건너다보며 문과 거울을 함께 담던 눈이 떠올라 물러난다.
+const RING_EYE: [Vec3; 2] = [v(10.5, 1.8, 10.0), v(10.0, 8.6, 14.8)];
+const RING_LOOK: [Vec3; 2] = [v(12.2, 1.8, -2.0), v(10.0, 0.6, -1.4)];
 
 /// 그믐의 세모난 방. 북쪽 꼭짓점과, 서쪽 벽과 동쪽 벽이 남쪽에서 끝나는 자리.
 pub const PROW: Vec3 = v(10.0, 0.0, -7.5);
 pub const WINGS: [Vec3; 2] = [v(5.2, 0.0, 1.0), v(19.6, 0.0, 5.0)];
 /// 계약서를 놓는 제단과 그 반.
-pub const ALTAR: Vec3 = v(10.0, 0.14, 0.3);
+pub const ALTAR: Vec3 = v(10.0, 0.0, 0.3);
 const ALTAR_HALF: Vec3 = v(1.7, 1.0, 0.45);
 /// 꼭짓점에 걸린 계약서.
 pub const DEED: Vec3 = v(10.0, 5.1, -4.3);
-/// 계약서의 글을 읽던 눈이 제단 너머로 물러난다.
-const PROW_EYE: [Vec3; 2] = [v(10.6, 6.3, 3.4), v(10.0, 7.2, 14.0)];
-const PROW_LOOK: [Vec3; 2] = [DEED, v(10.0, 2.2, -1.6)];
+/// 들어선 사람의 어깨 너머로 계약서를 올려다보던 눈이 제단 앞으로 돌아 물러난다.
+const PROW_EYE: [Vec3; 2] = [v(11.5, 2.2, 8.0), v(10.0, 7.2, 14.0)];
+const PROW_LOOK: [Vec3; 2] = [v(5.8, 2.7, -1.0), v(10.0, 2.2, -1.6)];
 
 /// 마루의 외투 보관소 북쪽을 두른 반원 벽의 한가운데와, 거기서 벽까지의 거리. 바닥은 두 단 올라 `DAIS`만큼 높다.
 pub const APSE: Vec3 = v(12.6, 0.0, -0.6);
@@ -135,9 +136,9 @@ pub const LIT: f32 = 1.7;
 pub const PULL: Vec3 = v(15.0, DAIS, -1.5);
 /// 반원의 동쪽 끝에서 비스듬히 온 벽이 곧게 펴지는 모서리.
 pub const EAST: Vec3 = v(20.0, 0.0, 0.6);
-/// 천장에 걸린 외투들 사이를 지나온 눈이 내려오며 물러난다.
-const ROBE_EYE: [Vec3; 2] = [v(16.3, 8.0, 0.4), v(10.3, 6.9, 13.1)];
-const ROBE_LOOK: [Vec3; 2] = [v(8.6, 5.2, -4.6), v(10.3, 2.0, -2.6)];
+/// 천장에 걸린 외투들 곁에서 문을 내려다보던 눈이 내려오며 물러난다.
+const ROBE_EYE: [Vec3; 2] = [v(14.0, 7.6, 5.0), v(10.3, 6.9, 13.1)];
+const ROBE_LOOK: [Vec3; 2] = [v(8.0, 3.0, -2.0), v(10.3, 2.0, -2.6)];
 
 static SHOPS: &[Shop] = &[
     Shop {
@@ -183,11 +184,11 @@ static SHOPS: &[Shop] = &[
         keep: Place::Crystal,
         name: "서리의 거울 가게",
         who: Speaker::Peddler(Place::Crystal),
-        stand: v(10.3, 0.0, -4.2),
+        stand: v(9.9, 0.0, -4.2),
         exit: v(6.9, 0.0, -4.0),
         view: View::fixed(RING_EYE[1], RING_LOOK[1]),
         entry: Some(View::glide(RING_EYE, RING_LOOK)),
-        goods: [v(1.8, 0.5, 2.3), v(2.5, 0.5, -0.3), v(4.1, 0.5, -2.4), v(18.3, 0.5, 2.5)],
+        goods: [v(1.8, 0.5, 2.3), v(2.5, 0.5, -0.3), v(4.1, 0.5, -2.4), v(18.9, 0.5, 3.7)],
         gift: None,
         trick: Some(Trick::NEW),
         build: ring,
@@ -196,7 +197,7 @@ static SHOPS: &[Shop] = &[
         keep: Place::Heart,
         name: "그믐의 외상 가게",
         who: Speaker::Peddler(Place::Heart),
-        stand: v(10.0, 0.14, -1.3),
+        stand: v(10.0, 0.0, -1.3),
         exit: v(2.9, 0.0, 2.0),
         view: View::fixed(PROW_EYE[1], PROW_LOOK[1]),
         entry: Some(View::glide(PROW_EYE, PROW_LOOK)),
@@ -213,7 +214,7 @@ static SHOPS: &[Shop] = &[
         exit: v(2.5, 0.0, 0.3),
         view: View::fixed(ROBE_EYE[1], ROBE_LOOK[1]),
         entry: Some(View::glide(ROBE_EYE, ROBE_LOOK)),
-        goods: [v(19.2, 0.5, 3.0), v(18.5, 0.5, 0.9), v(17.9, 0.78, -1.5), v(1.3, 0.5, 3.3)],
+        goods: [v(18.3, 0.5, 3.0), v(17.7, 0.5, 0.9), v(17.0, 0.78, -1.5), v(1.7, 0.5, 3.8)],
         gift: Some(15),
         trick: Some(Trick::NEW),
         build: robery,
@@ -254,7 +255,8 @@ fn cellar(l: &mut Level) {
     for (w, n, e, s) in [(-1.0, -3.6, 0.0, 6.0), (-1.0, -3.6, 9.0, -2.6), (8.0, -9.0, 9.0, -2.6), (8.0, -9.0, 21.0, -8.0), (20.0, -9.0, 21.0, 6.0), (8.2, -3.4, 9.8, -1.8)] {
         l.wall(v(w, -2.0, n), v(e, 58.0, s), Look::Unseen);
     }
-    l.wall(v(-1.0, -2.0, 4.6), v(21.0, 58.0, 6.0), Look::Unseen);
+    // 카메라 쪽에는 그린 벽이 없다. 이야기하는 눈이 넘어 다니게 `Level::seen`이 벽으로 치는 높이보다 낮춘다.
+    l.wall(v(-1.0, -2.0, 4.6), v(21.0, 36.0, 6.0), Look::Unseen);
     // 북쪽 벽 앞에 누운 큰 술통
     l.wall(v(9.0, 0.0, -8.0), v(17.0, 2.6, -6.2), Look::Unseen);
     // 북동쪽 모서리는 비스듬히 잘렸다.
@@ -268,7 +270,8 @@ fn cellar(l: &mut Level) {
 fn narrows(l: &mut Level) {
     l.wall(v(0.0, -1.4, -8.0), v(20.0, 0.0, 6.0), Look::Floor);
     l.wall(v(0.0, -2.0, -8.0), v(20.0, 58.0, NORTH), Look::Unseen);
-    l.wall(v(0.0, -2.0, 4.6), v(20.0, 58.0, 6.0), Look::Unseen);
+    // 카메라 쪽에는 그린 벽이 없다. 이야기하는 눈이 넘어 다니게 `Level::seen`이 벽으로 치는 높이보다 낮춘다.
+    l.wall(v(0.0, -2.0, 4.6), v(20.0, 36.0, 6.0), Look::Unseen);
     let turn = FLARE.atan();
     for side in [-1.0, 1.0] {
         let rot = Quat::from_rotation_y(side * turn);
@@ -311,6 +314,7 @@ fn ring(l: &mut Level) {
         let mut block = |at: Vec3, half: Vec3, look: Look| l.blocks.push(Block { center: around(angle, at.z) + Vec3::Y * at.y, half, rot: Quat::from_rotation_y(angle - std::f32::consts::FRAC_PI_2), look });
         block(v(0.0, -0.7, (POOL + WALK) / 2.0), v(1.9, 0.7, (WALK - POOL) / 2.0 + 0.1), Look::Floor);
         block(v(0.0, 28.0, WALK + 0.5), v(1.9, 30.0, 0.5), Look::Unseen);
+        slope(l, around(angle, POOL - 0.9) - Vec3::Y * ICE, around(angle, POOL - 0.08), 0.9);
     }
     // 카메라 쪽에는 그린 벽이 없다. 이야기하는 눈이 넘어 다니게 `Level::seen`이 벽으로 치는 높이보다 낮춘다.
     l.wall(v(-1.0, -2.0, 4.6), v(21.0, 36.0, 6.0), Look::Unseen);
@@ -333,9 +337,15 @@ fn prow(l: &mut Level) {
     l.wall(v(-0.8, -2.0, 0.0), v(0.4, 58.0, 6.0), Look::Unseen);
     side_wall(l, WINGS[0], PROW);
     side_wall(l, PROW, WINGS[1]);
-    l.wall(ALTAR - v(2.3, 0.6, 2.9), ALTAR + v(2.3, 0.0, 1.7), Look::Floor);
     l.wall(ALTAR - ALTAR_HALF.with_y(0.0), ALTAR + ALTAR_HALF, Look::Unseen);
     furnish(l, Place::Heart);
+}
+
+/// `low`에서 `top`으로 오르는, 폭의 반이 `wide`인 보이지 않는 비탈. 낮은 턱도 걷는 발을 세우므로 턱마다 깐다.
+fn slope(l: &mut Level, low: Vec3, top: Vec3, wide: f32) {
+    let way = top - low;
+    let rot = Quat::from_rotation_y((-way.x).atan2(-way.z)) * Quat::from_rotation_x((way.y / way.with_y(0.0).length()).atan());
+    l.blocks.push(Block { center: low.midpoint(top) - rot * Vec3::Y * 0.5, half: v(wide, 0.5, way.length() / 2.0), rot, look: Look::Unseen });
 }
 
 /// `from`에서 `to`까지의 비스듬한 벽. 방은 `from`에서 `to`를 볼 때 오른쪽에 있다.
@@ -361,10 +371,7 @@ fn robery(l: &mut Level) {
     l.wall(v(6.8, -1.4, -8.0), v(20.4, DAIS, 0.22), Look::Floor);
     // 그림의 디딤단은 두 단이지만 발이 걸리지 않게 비탈로 오른다. 다른 물건 밑에 묻히는 동쪽 끝에는 두지 않는다.
     for (low, wide) in [(v(12.1, 0.0, 1.1), 5.9), (v(6.1, 0.0, -3.5), 3.8)] {
-        let top = if low.z > 0.0 { low.with_z(0.2) } else { low.with_x(6.82) } + Vec3::Y * DAIS;
-        let way = top - low;
-        let rot = Quat::from_rotation_y((-way.x).atan2(-way.z)) * Quat::from_rotation_x((way.y / way.with_y(0.0).length()).atan());
-        l.blocks.push(Block { center: low.midpoint(top) - rot * Vec3::Y * 0.5, half: v(wide, 0.5, way.length() / 2.0), rot, look: Look::Unseen });
+        slope(l, low, if low.z > 0.0 { low.with_z(0.2) } else { low.with_x(6.82) } + Vec3::Y * DAIS, wide);
     }
     // 카메라 쪽에는 그린 벽이 없다. 이야기하는 눈이 넘어 다니게 `Level::seen`이 벽으로 치는 높이보다 낮춘다.
     l.wall(v(-1.0, -2.0, 4.6), v(21.4, 36.0, 6.0), Look::Unseen);
@@ -1454,7 +1461,8 @@ impl World {
                 said = Some(match right {
                     _ if robes.now().is_none() => 5,
                     true => peg,
-                    false => 7,
+                    // 외투마다 제 흔적을 말해 준다.
+                    false => 7 + robes.slip.1,
                 });
                 (if !right { cue::SLIP } else if robes.now().is_none() { cue::HOME } else { cue::HANG }, apse(PEGS[peg], NICHE - 0.6) + Vec3::Y * 2.6)
             }
@@ -1548,6 +1556,7 @@ mod tests {
     use crate::castle::{BOUNTY, PLACES};
     use crate::rpg::{Event, FAN, HOPPER};
 
+    const KEEPS: [Place; 6] = [Place::Hub, Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne];
     const IDLE: Input = Input::IDLE;
     const PRESS: Input = Input { special: true, ..IDLE };
 
@@ -1808,13 +1817,34 @@ mod tests {
         assert!(w.place() == Place::Shop && w.reveal.is_none() && w.talk.is_none());
     }
 
-    /// 들어서는 화면은 저마다 다른 곳에서 시작해, 놀던 화면의 자리에서 끝난다.
+    /// `at`이 16:9 화면의 가장자리 안에 담기는지.
+    fn on_screen(pose: crate::camera::Pose, at: Vec3) -> bool {
+        let (look, to) = ((pose.target - pose.eye).normalize(), at - pose.eye);
+        let right = look.cross(Vec3::Y).normalize();
+        let edge = to.dot(look) * (pose.lens / 2.0).to_radians().tan() * 0.95;
+        to.dot(right).abs() < edge * 16.0 / 9.0 && to.dot(right.cross(look)).abs() < edge
+    }
+
+    /// 들어서는 화면은 멀리 움직여 놀던 화면의 자리에서 끝난다. 그동안에도 움직일 수 있으므로 문 앞의 사람이 늘 화면에 담긴다.
     #[test]
     fn the_entry_shot_ends_on_the_resting_view() {
-        for (keep, from, near) in [(Place::Garden, WELL, 2.0), (Place::Hub, PIT, 6.0), (Place::Clock, DIAL, 6.0), (Place::Crystal, RING, 2.0), (Place::Heart, ALTAR, 3.5), (Place::Throne, BEAM, 4.5)] {
+        for keep in KEEPS {
             let shop = row(keep);
             let (Some(View::Rail { eye, look, .. }), View::Fixed(rest)) = (shop.entry, shop.view) else { panic!("움직이는 화면과 멎은 화면이어야 한다") };
-            assert!((eye[1], look[1]) == (rest.eye, rest.target) && (eye[0] - from).with_y(0.0).length() < near, "{keep:?}");
+            assert!((eye[1], look[1]) == (rest.eye, rest.target) && eye[0].distance(eye[1]) > 5.0, "{keep:?}");
+            for players in [1, 2] {
+                let mut w = at_door(keep, players);
+                w.step([PRESS, IDLE]);
+                run(&mut w, LIGHT.done + 1, [IDLE; 2]);
+                let mut shown = 0;
+                while w.reveal.is_some() {
+                    let pose = w.cameras[0].pose();
+                    assert!(w.players.iter().flatten().all(|p| on_screen(pose, p.pos)), "{keep:?} {players} {shown} {}", pose.eye);
+                    w.step([IDLE; 2]);
+                    shown += 1;
+                }
+                assert!(shown > 80, "{keep:?} {shown}");
+            }
         }
     }
 
@@ -2270,7 +2300,7 @@ mod tests {
     /// 둘 다 나갔다가 가게 안에서 다시 들어와도 벽 뒤가 아니라 문 앞에 서고, 짝도 그 곁에 선다.
     #[test]
     fn coming_back_inside_a_shop_starts_at_its_door() {
-        for place in [Place::Hub, Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne] {
+        for place in KEEPS {
             for first in 0..2 {
                 let mut w = visit(place, 2, 0);
                 w.leave(0);
@@ -2290,7 +2320,7 @@ mod tests {
     /// 문으로 막 들어서서 인사하는 동안, 말하는 이마다 얼굴이 알아볼 만한 거리에서 보인다.
     #[test]
     fn a_greeting_shows_every_speaker_from_a_fair_distance() {
-        for place in [Place::Hub, Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne] {
+        for place in KEEPS {
             for players in [1, 2] {
                 let mut w = visit(place, players, 0);
                 w.told = vec![Scene::Start];
@@ -2571,21 +2601,64 @@ mod tests {
         assert!(w.party.purse == 15 && w.party.deals == [(Place::Throne, true)]);
     }
 
+    /// 뛰지 않고 `at`들을 차례로 걸어간다.
+    fn stroll(w: &mut World, spots: &[Vec3]) {
+        for &at in spots {
+            for t in 0.. {
+                let pos = w.players[0].as_ref().unwrap().pos;
+                assert!(t < 400, "{at} {pos}");
+                if (pos - at).with_y(0.0).length() < 0.5 {
+                    break;
+                }
+                w.step([Input { stick: crate::castle::walk(w, 0, at), ..IDLE }, IDLE]);
+            }
+        }
+    }
+
+    /// 얼어붙은 못의 어느 쪽으로든 걸어 나오고, 궤짝 줄의 양 끝을 돌아 거울을 잡으러 간다.
+    #[test]
+    fn the_ice_and_the_mirror_are_crossed_on_foot() {
+        let mut w = visit(Place::Crystal, 1, 0);
+        for n in 0..12 {
+            stroll(&mut w, &[RING - Vec3::Z * 1.0, around(0.1 + n as f32 * 0.26, 5.4)]);
+        }
+        let ends = [around(1.42, 6.2), around(1.45, 8.9), around(1.2, 9.0), around(0.42, 9.0), around(0.24, 8.9), around(0.16, 6.2)];
+        stroll(&mut w, &ends);
+        w.players[0].as_mut().unwrap().seat(row(Place::Crystal).exit + v(0.9, RADIUS, 1.6), Vec3::Z);
+        // 거울이 어디에 서 있든 잡을 자리까지 걸어간다.
+        let hold = around(glass(&w).at, 9.0);
+        stroll(&mut w, &[ends[0], ends[1], hold]);
+        assert!(w.at_glass(w.players[0].as_ref().unwrap().pos));
+    }
+
+    /// 제단에는 앞에서도 옆에서도 걸어서 닿는다.
+    #[test]
+    fn the_altar_is_reached_on_foot() {
+        let mut w = visit(Place::Heart, 1, 0);
+        for x in [6.0, 8.0, 10.0, 12.0, 14.0] {
+            stroll(&mut w, &[v(x, 0.0, 3.8), ALTAR + v(0.0, 0.0, 1.1)]);
+            assert!(w.at_altar(w.players[0].as_ref().unwrap().pos).is_some());
+        }
+    }
+
+    /// 틀린 문장에 건 외투는 저마다 제 흔적을 말한다.
+    #[test]
+    fn a_misplaced_coat_names_its_own_trace() {
+        let mut w = visit(Place::Throne, 1, 0);
+        (w.story, w.told) = (true, vec![Scene::Start, Scene::Meet(Place::Throne)]);
+        for _ in 0..5 {
+            take_robe(&mut w, 0);
+            let was = robes(&w).now().unwrap();
+            attend(&mut w, 0, peg((was + 2) % 5));
+            assert_eq!(w.talk.take().map(|t| t.scene), Some(Scene::Deal(Place::Throne, 7 + was)));
+        }
+    }
+
     /// 문에서 걸어 단에 오르고, 줄과 사슬과 문장마다 닿는다.
     #[test]
     fn every_spot_of_the_cloakroom_is_reached_on_foot() {
         let mut w = visit(Place::Throne, 1, 0);
-        look_round(&mut w);
-        for at in [HOIST, PULL + v(0.0, 0.0, 1.0), BEAM, peg(4), peg(3), peg(2), peg(1), peg(0), HOIST, row(Place::Throne).goods[3] + v(1.6, 0.0, 0.8), BEAM] {
-            for t in 0.. {
-                assert!(t < 400, "{at} {}", w.players[0].as_ref().unwrap().pos);
-                if (w.players[0].as_ref().unwrap().pos - at).with_y(0.0).length() < 0.8 {
-                    break;
-                }
-                let stick = crate::castle::walk(&w, 0, at);
-                w.step([Input { stick, ..IDLE }, IDLE]);
-            }
-        }
+        stroll(&mut w, &[HOIST, PULL + v(0.0, 0.0, 1.0), BEAM, peg(4), peg(3), peg(2), peg(1), peg(0), HOIST, row(Place::Throne).goods[3] + v(1.6, 0.0, 0.4), BEAM]);
         assert!((w.players[0].as_ref().unwrap().pos.y - DAIS - RADIUS).abs() < 0.1);
     }
 

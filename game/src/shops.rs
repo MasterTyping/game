@@ -415,7 +415,8 @@ fn chapel(out: &mut Vec<Instance>) {
     let v = Vec3::new;
     let mut rig = Rig { material: PLAIN, ..Rig::new(out, Vec3::ZERO, Quat::IDENTITY) };
     rig.turned(ProwFloor, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
-    rig.turned(PactDais, ALTAR - Vec3::Z * 0.6, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
+    // 낮은 턱도 걷는 발을 세우므로 바닥에 묻고 윗면만 내놓는다.
+    rig.turned(PactDais, ALTAR + v(0.0, 0.035, -0.6), Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
     rig.turned(PactAltar, ALTAR, Quat::IDENTITY, Vec3::ONE, Vec3::splat(1.25));
     let tint = Vec3::splat(1.15);
     let [west, east] = WINGS;
@@ -449,7 +450,7 @@ fn chapel(out: &mut Vec<Instance>) {
     for at in [v(8.75, 0.0, -4.0), v(11.75, 0.0, -4.2), v(5.95, 0.0, 1.75), along(9.3, 0.6, 0.0), along(13.2, 0.7, 0.0)] {
         gothic::candelabrum(rig.out, at, Quat::from_rotation_y(at.x), lamp);
     }
-    for (at, size) in [(v(7.95, 0.14, -2.3), 0.9), (v(12.05, 0.14, -2.3), 0.9), (v(8.0, 0.14, 1.75), 0.7), (v(12.0, 0.14, 1.75), 0.7), (v(9.3, 0.0, -5.0), 0.8), (v(5.0, 0.0, 0.95), 0.8)] {
+    for (at, size) in [(v(7.95, 0.04, -2.3), 0.9), (v(12.05, 0.04, -2.3), 0.9), (v(8.0, 0.04, 1.75), 0.7), (v(12.0, 0.04, 1.75), 0.7), (v(9.3, 0.0, -5.0), 0.8), (v(5.0, 0.0, 0.95), 0.8)] {
         candles(rig.out, at, size, lamp);
     }
     for (at, turn) in [(v(0.4, 3.3, 2.6), Quat::from_rotation_y(FRAC_PI_2)), (along(11.4, 0.0, 3.4), lean)] {
@@ -478,7 +479,7 @@ fn cloakroom(out: &mut Vec<Instance>) {
             let luck = 12_400 + n + (from.x * 13.0 + from.z * 7.0) as i32 as u32 % 97 * 40;
             let at = from + way * ((n as f32 + 0.5) / count as f32 * long) + turn * Vec3::Z * 0.44;
             // 문이 열리는 자리와, 값표를 가리는 상 옆은 비운다.
-            if random(luck) < 0.30 || (at - v(2.5, 0.0, -1.0)).length() < 1.7 || row(Place::Throne).goods.iter().any(|g| (at.x - g.x).abs() < 2.4 && (-0.5..2.2).contains(&(at.z - g.z))) {
+            if random(luck) < 0.30 || (at - v(2.5, 0.0, -1.0)).length() < 1.7 || row(Place::Throne).goods.iter().any(|g| (at.x - g.x).abs() < 2.4 && (-1.5..2.2).contains(&(at.z - g.z))) {
                 continue;
             }
             let lean = Quat::from_rotation_y((random(luck + 9) - 0.5) * 1.1);

@@ -838,7 +838,7 @@ fn offer(ui: &mut Ui, world: &World, i: usize, device: Option<Device>, pad: &Bin
             return;
         }
         if world.at_chest(p.pos).is_some() {
-            line(ui, &[(&key, "궤짝 열기")]);
+            line(ui, &[(&key, "궤짝 열기"), ("", "비치지 않는 궤짝이 진짜다")]);
             return;
         }
         if let Some(bond) = world.at_altar(p.pos) {
