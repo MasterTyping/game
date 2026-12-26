@@ -513,7 +513,9 @@ fn bubbles(out: &mut Vec<Instance>, world: &World, rings: [Option<Vec3>; 2], t: 
             at = mouth.lerp(at, (age / BLOW_TICKS).min(1.0).powi(2));
         }
         if let Some(element) = shot.bubble.element {
-            essence(out, element, at, shot.pos - shot.prev_pos, size, age);
+            if element == Element::Earth {
+                essence(out, at, shot.pos - shot.prev_pos, size, age);
+            }
             fx::comet(out, element, at, shot.pos - shot.prev_pos, size, age);
         }
         let size = Vec3::new(1.0 + wobble, 1.0 - wobble, 1.0 + wobble) * size;
@@ -521,46 +523,16 @@ fn bubbles(out: &mut Vec<Instance>, world: &World, rings: [Option<Vec3>; 2], t: 
     }
 }
 
-/// 방울 속에 든 원소. 날아가는 쪽이 -Z다.
-fn essence(out: &mut Vec<Instance>, element: Element, at: Vec3, way: Vec3, size: f32, age: f32) {
-    let color = hex(forms::color(Some(element)));
-    let mut rig = Rig { material: GLOW, ..Rig::new(out, at, facing(way)) };
-    // 꼬리는 뒤로 눕힌 방울이다.
-    let back = Quat::from_rotation_x(FRAC_PI_2);
-    match element {
-        Element::Earth => {
-            rig.material = PLAIN;
-            let roll = Quat::from_rotation_x(-age * 0.16);
-            rig.turned(Rock, Vec3::ZERO, roll, Vec3::new(0.66, 0.6, 0.66) * size, hex(0x8c6c54));
-            for i in 0..6 {
-                let turn = roll * Quat::from_rotation_z(i as f32 * 2.4) * Quat::from_rotation_x(i as f32 * 1.1);
-                rig.turned(Rock, turn * Vec3::Y * size * 0.36, turn, Vec3::splat(size * (0.14 + (i % 3) as f32 * 0.05)), hex([0x4e362c, 0xffb428, 0x6fae4a][i % 3]));
-            }
-        }
-        Element::Wind => {
-            for i in 0..14 {
-                let t = i as f32 / 14.0;
-                let turn = Quat::from_rotation_z(-age * 0.5 + t * TAU * 1.5);
-                rig.turned(Ball, turn * Vec3::Y * size * (0.1 + t * 0.3) + Vec3::Z * t * size * 0.7, turn, Vec3::new(0.34, 0.11, 0.16) * size, if i % 3 == 0 { hex(WHITE) } else { color });
-            }
-        }
-        Element::Fire => {
-            let lick = 1.0 + (age * 1.3).sin() * 0.18;
-            drop(&mut rig, Vec3::ZERO, back, Vec3::new(0.7, 0.92 * lick, 0.7) * size, color);
-            drop(&mut rig, Vec3::Y * size * 0.12, back, Vec3::new(0.5, 0.75, 0.6) * size, hex(0xffe27a));
-            for i in 0..3 {
-                let far = (age * 0.09 + i as f32 / 3.0).fract();
-                rig.turned(Rock, Vec3::new((i as f32 - 1.0) * 0.25, far * 0.4, 0.8 + far * 1.2) * size, back, Vec3::splat(size * 0.3 * (1.0 - far)), hex(0xffa02e));
-            }
-        }
-        Element::Water => {
-            drop(&mut rig, Vec3::ZERO, back, Vec3::new(0.64, 0.8, 0.64) * size, color);
-            rig.turned(Ball, Vec3::new(-0.14, 0.2, -0.1) * size, Quat::IDENTITY, Vec3::splat(size * 0.24), hex(0xe6f7ff));
-            for i in 0..3 {
-                let far = (age * 0.07 + i as f32 / 3.0).fract();
-                rig.turned(Ball, Vec3::new((i as f32 - 1.0) * 0.22, -far * far * 0.7, 0.7 + far) * size, Quat::IDENTITY, Vec3::splat(size * 0.2 * (1.2 - far)), hex(0x8fd4ff));
-            }
-        }
+/// 흙의 방울 속에 든 돌. 나머지 원소는 `fx::comet`이 그린다. 날아가는 쪽이 -Z다.
+fn essence(out: &mut Vec<Instance>, at: Vec3, way: Vec3, size: f32, age: f32) {
+    let mut rig = Rig::new(out, at, facing(way));
+    let roll = Quat::from_rotation_x(-age * 0.16);
+    rig.turned(Rock, Vec3::ZERO, roll, Vec3::new(0.66, 0.6, 0.66) * size, hex(0x5a4a40));
+    for i in 0..6 {
+        let turn = roll * Quat::from_rotation_z(i as f32 * 2.4) * Quat::from_rotation_x(i as f32 * 1.1);
+        // 셋에 하나는 속이 달아오른 조각이다.
+        rig.material = if i % 3 == 1 { GLOW } else { PLAIN };
+        rig.turned(Rock, turn * Vec3::Y * size * 0.36, turn, Vec3::splat(size * (0.14 + (i % 3) as f32 * 0.05)), hex([0x332822, 0xd8701c, 0x6a5a4c][i % 3]));
     }
 }
 

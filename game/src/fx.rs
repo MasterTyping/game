@@ -83,7 +83,7 @@ pub fn beam(out: &mut Vec<Instance>, from: Vec3, to: Vec3, radius: f32, style: S
     streak(out, (Bulk::Beam, style), from, to, radius, (strength, 0.0));
 }
 
-/// 두 점을 잇는 빛줄기나 번개. `part`는 번개의 모습이다. 0은 내리친 것, 0.5는 치기 전의 잔불꽃, 1은 끝이 스러지는 것이다. 빛줄기는 0이 맑은 빛, 1이 검은 연기가 감싼 빛이다.
+/// 두 점을 잇는 빛줄기나 번개. `part`는 번개의 모습이다. 0은 내리친 것, 0.5는 치기 전의 잔불꽃, 1은 끝이 스러지는 것이다. 빛줄기는 1이 검은 연기가 감싼 빛, 0이 맑은 빛이다. 물이면 0.5까지가 물줄기이고, 앞 토막들의 길이를 32m로 나눈 값이다.
 pub fn streak(out: &mut Vec<Instance>, kind: (Bulk, Style), from: Vec3, to: Vec3, radius: f32, (strength, part): (f32, f32)) {
     let way = to - from;
     let wide = radius * 3.4;
@@ -210,26 +210,22 @@ pub fn trail(out: &mut Vec<Instance>, at: Vec3, way: Vec3, (wide, long): (f32, f
     light(out, Cone, at + turn * Vec3::Y * long / 2.0, turn, Vec3::new(wide, long, wide), glow, (TRAIL, tinted(0, seed, 0.0)));
 }
 
-/// 원소 방울을 감싼 빛과 꼬리.
+/// 방울 속에서 타고 꼬리를 끄는 원소.
 pub fn comet(out: &mut Vec<Instance>, element: Element, at: Vec3, way: Vec3, size: f32, age: f32) {
-    let form = |kind, seed| pack(Some(element), kind, seed, 0.0);
     let grown = (age / 10.0).min(1.0);
-    light(out, Box, at, Quat::IDENTITY, Vec3::splat((size * 3.0).min(2.8)), (Vec3::ONE, 0.75), (SPRITE, form(0, 0)));
-    let turn = Quat::from_rotation_arc(Vec3::Y, -way.normalize_or(Vec3::NEG_Z));
-    for (wide, long, strength) in [(1.15, 4.2, 0.7), (0.6, 3.0, 1.0)] {
-        // 큰 방울의 꼬리가 화면을 가리지 않게 한다.
-        let (wide, long) = (wide * size.min(1.0), (long * size).min(3.0) * grown);
-        light(out, Cone, at + turn * Vec3::Y * long / 2.0, turn, Vec3::new(wide, long, wide), (Vec3::ONE, strength / size.max(1.0)), (TRAIL, form(0, (strength * 90.0) as u32)));
-    }
+    light(out, Box, at, Quat::IDENTITY, Vec3::splat((size * 2.6).min(2.6)), (Vec3::ONE, 0.45), (SPRITE, pack(Some(element), 0, 0, 0.0)));
+    let turn = Quat::from_rotation_arc(Vec3::NEG_Z, way.normalize_or(Vec3::NEG_Z));
+    let wide = size * 1.25;
+    // 큰 방울의 꼬리가 화면을 가리지 않게 한다.
+    let long = wide + (size * 1.5).min(1.6) * grown;
+    // 돌은 속이 보이게 가운데를 비운다.
+    let hollow = if element == Element::Earth { 0.9 } else { 0.0 };
+    bulk(out, (Bulk::Missile, Style::Of(element)), at + turn * Vec3::Z * (long - wide) / 2.0, turn, Vec3::new(wide, wide, long), 1.0, (0, hollow));
 }
 
-/// 겨눈 자리의 고리. 어느 쪽에서 보아도 둥글다.
+/// 겨눈 자리의 낙인. 어느 쪽에서 보아도 둥글다.
 pub fn ringed(out: &mut Vec<Instance>, at: Vec3, size: f32, color: Vec3) {
-    sprite(out, at, size, (color, 0.9), (1, 0.0, 0.0));
-    for i in 0..3 {
-        let turn = Quat::from_rotation_y(i as f32 * PI / 3.0);
-        light(out, Ring, at, turn * Quat::from_rotation_x(PI / 2.0), Vec3::new(size, size * 0.5, size), (color, 0.4), (GLOW, 0));
-    }
+    sprite(out, at, size, (color, 1.0), (8, 0.0, 0.0));
 }
 
 /// `turn`의 위쪽을 축으로 감아 도는 바람 자락.
@@ -352,7 +348,10 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: Option<(u32, u32)>,
                 let form = floor.and_then(|f| f.boss.as_ref()).map_or(0, |b| b.form());
                 crash(out, at, size, (floor.map_or(Place::Hub, |f| f.place), form), age, seed);
             }
-            Event::Damage(_) => impact(out, at, 2.5, 0xffb84a, run(14.0), seed),
+            Event::Damage(_) => {
+                impact(out, at, 2.5, 0xffb84a, run(14.0), seed);
+                sparks(out, at, age, (6, 4.0), seed);
+            }
             Event::Guarded => ring(out, at, 1.8, 0xcdb8ff, run(16.0)),
             Event::Broken | Event::Downed => {
                 impact(out, at, 5.0, 0xffd76a, run(36.0), seed);
@@ -360,6 +359,7 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: Option<(u32, u32)>,
             }
             Event::Weak(_) => {
                 impact(out, at, 3.4, 0xff9a3c, run(22.0), seed);
+                sparks(out, at, age, (16, 6.5), seed);
                 ring(out, at, 3.6, 0xffc65a, run(26.0));
             }
             Event::Hurt(_) => impact(out, at, 2.4, 0xff4a4a, run(18.0), seed),
@@ -368,7 +368,7 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: Option<(u32, u32)>,
                     for i in 0..7 {
                         let turn = Quat::from_rotation_y(i as f32 * TAU / 7.0 + random(seed));
                         let way = turn * Vec3::X * (0.25 + 0.7 * p.sqrt()) + Vec3::Y * (0.1 + 0.5 * p * random(seed + i));
-                        puff(out, at + way, 0.65, hex(0xe2d2b0), (seed + i, p));
+                        puff(out, at + way, 0.65, hex(0x8c8074), (seed + i, p));
                     }
                 }
             }
@@ -400,7 +400,7 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: Option<(u32, u32)>,
                 for i in 0..14 {
                     let side = Vec3::new(random(seed + i) - 0.5, random(seed + i + 40) - 0.5, 0.4) * Vec3::new(3.6, 4.0, 1.0);
                     if let Some(p) = run(40.0) {
-                        puff(out, at + side * (1.0 + p * 0.5), 1.5, hex(0xfff0d8), (seed + i, p));
+                        puff(out, at + side * (1.0 + p * 0.5), 1.5, hex(0x857b72), (seed + i, p));
                     }
                 }
                 glory(out, at - Vec3::Y * 1.9, 0xffdf8a, run(70.0), seed);
@@ -410,9 +410,10 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: Option<(u32, u32)>,
                 ring(out, at, 7.0, 0xfff0a8, run(36.0));
             }
             Event::Fanfare => {
-                impact(out, at, 9.0, GOLD, run(34.0), seed);
-                for (n, element) in [Element::Fire, Element::Wind, Element::Water].into_iter().enumerate() {
-                    ring(out, at - Vec3::Y * n as f32 * 0.7, 9.0 + n as f32 * 3.0, forms::color(Some(element)), run(36.0 + n as f32 * 10.0));
+                impact(out, at, 9.0, 0xff9a3c, run(34.0), seed);
+                sparks(out, at, age, (44, 10.0), seed);
+                for n in 0..3 {
+                    ring(out, at - Vec3::Y * n as f32 * 0.7, 9.0 + n as f32 * 3.0, [0xff8a3c, GOLD, 0xc9b79a][n], run(36.0 + n as f32 * 10.0));
                 }
                 rising(out, at - Vec3::Y, 0xffe9a0, run(60.0), (28, 2.6), seed);
             }

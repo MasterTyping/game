@@ -253,7 +253,7 @@ impl Body<'_> {
         let Spots { head, back, waist, arms } = spots(self.shape);
         let (look, lit) = ((PLAIN, 0), (GLOW, 0));
         // 풀과 돌벽 앞에서 묻히지 않게 바탕은 아주 어둡고 수정은 아주 밝다.
-        let (rock, dark, amber, leaf) = (hex(0x5e4032), hex(0x38241e), hex(0xffb428), hex(0x8fd04a));
+        let (rock, dark, amber, leaf) = (hex(0x5e4032), hex(0x38241e), hex(0xc8741c), hex(0x5f7034));
         for (arm, side) in arms.iter().zip([-1.0, 1.0]) {
             let mut pin = self.pin(out, arm);
             let lean = Quat::from_rotation_z(-side * 0.5);
@@ -302,7 +302,7 @@ impl Body<'_> {
     fn wind(&self, out: &mut Vec<Instance>) {
         let Spots { head, back, .. } = spots(self.shape);
         let grow = self.grow();
-        let (white, mint, deep) = (hex(0xf7fffb), hex(0xb4f5df), hex(0x5fd6bb));
+        let (white, mint, deep) = (hex(0xa9bdb8), hex(0x6da398), hex(0x2c6a62));
         // 새는 제 날개가 있으므로 작게 단다.
         let wide = if self.shape == Bird { 0.6 } else { 1.0 };
         let mut pin = self.pin(out, &back);
@@ -418,8 +418,8 @@ impl Body<'_> {
             let tall = [0.15, 0.20, 0.25, 0.34, 0.25, 0.20, 0.15][i as usize];
             let bob = (self.time * 3.0 + i as f32 * 0.9).sin() * 0.02;
             let at = around * Vec3::new(0.0, 0.40 + bob, -0.30);
-            pin.put(Ball, at, around, Vec3::new(tall * 0.55, tall * 0.55, tall * 0.45), hex(0x8fe3ff), (GLOW, 0));
-            pin.put(Cone, at + Vec3::Y * tall * 0.42, around, Vec3::new(tall * 0.47, tall * 0.75, tall * 0.38), hex(0xc9f4ff), (GLOW, 0));
+            pin.put(Ball, at, around, Vec3::new(tall * 0.55, tall * 0.55, tall * 0.45), hex(0x4a90b0), (GLOW, 0));
+            pin.put(Cone, at + Vec3::Y * tall * 0.42, around, Vec3::new(tall * 0.47, tall * 0.75, tall * 0.38), hex(0x86bcd0), (GLOW, 0));
         }
         let mut pin = self.pin(out, &back);
         for (lean, long) in [(-0.95, 0.62), (-0.50, 0.84), (0.0, 0.94), (0.50, 0.84), (0.95, 0.62)] {
@@ -521,7 +521,7 @@ impl Body<'_> {
             Some(Element::Water) => [(5, 0.32, false), (8, 0.36, false), (5, 0.20, false)],
         };
         let bubble = |out: &mut Vec<Instance>, at, size, light: f32| {
-            let color = hex(0x9fe6ff).extend(0.22 * light);
+            let color = hex(0x5c8ea4).extend(0.22 * light);
             out.push(crate::models::instance(Ball, at, Quat::IDENTITY, Vec3::splat(size), color, crate::render::BUBBLE));
         };
         let mut draw = |at: Vec3, n: u32, turn: f32, light: f32| {
@@ -532,7 +532,7 @@ impl Body<'_> {
             } else if kind == 6 {
                 // 빛에 녹지 않는 진짜 돌이라야 불과 헷갈리지 않는다.
                 let spin = Quat::from_euler(EulerRot::YXZ, turn, n as f32, 0.0);
-                out.push(crate::models::instance(Rock, at, spin, Vec3::new(0.8, 1.2, 0.8) * size * light, hex(0x4a3026).extend(1.0), PLAIN));
+                out.push(crate::models::instance(Rock, at, spin, Vec3::new(0.8, 1.2, 0.8) * size * light, hex(0x3a302a).extend(1.0), PLAIN));
             } else {
                 // 불꽃은 조금씩만 기운다.
                 self.sprite(out, element, at, size, (kind, if spins { turn } else { (turn * 3.0).sin() * 0.35 }), light);
