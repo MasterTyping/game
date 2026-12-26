@@ -458,8 +458,8 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
             _ => b.walk(Vec3::new(spire::EXIT + 1.0, 0.0, spire::CENTER.z + b.lane)),
         };
     }
-    // 문은 둘을 함께 옮기므로 한 사람만 누른다.
-    if p.ground.is_some() && (i == 0 || w.solo()) && floor.passage(p.pos).is_some() {
+    // 문은 둘을 함께 옮기므로 한 사람만 누른다. 잠긴 문은 지나친다.
+    if p.ground.is_some() && (i == 0 || w.solo()) && floor.passage(p.pos).is_some_and(|(n, _)| floor.passages[n].group.is_none_or(|g| w.level.group_on(g, w.tick))) {
         return Input { special: !p.held.special, ..Default::default() };
     }
     steps::bot(&b)

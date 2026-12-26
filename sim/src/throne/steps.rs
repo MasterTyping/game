@@ -10,7 +10,7 @@ use super::{PORCH, SPANS};
 use crate::camera::{Shot, View, Way};
 use crate::level::{Level, Look, SwitchKind};
 use crate::rooms::Bot;
-use crate::turn::Motion;
+use crate::turn::{Motion, Set};
 use crate::{Event, Input, Player, RADIUS, World};
 
 /// 식탁이 시작하고 끝나는 x. 그 앞과 뒤는 온전한 바닥이다.
@@ -47,8 +47,10 @@ pub const DOOR: Vec3 = Vec3::new(SPANS[0][1] - 2.4, 0.0, 0.0);
 pub const LANE: f32 = 2.6;
 /// 빛이 발걸음을 쫓아가는 거리(m/틱). 판도 이 빠르기로 가서 한 틱에 0.3m를 넘지 않는다.
 const PACE: f32 = 0.29;
-/// 발이 빛의 끝에서 이만큼 안에 있어야 빛이 따라온다. 길의 끝에 내려서기만 해서는 아무것도 켜지지 않는다.
+/// 발이 빛의 끝에서 이만큼 안에 있어야 빛을 이끌기 시작한다. 길의 끝에 내려서기만 해서는 아무것도 켜지지 않는다.
 const NEAR: f32 = 2.0;
+/// 이끄는 사람이 길의 앞뒤로 이만큼 지나쳐도 그 끝에 선 것으로 친다. 달려들며 뛰어도, 돌진해 끝을 넘어도 빛이 마저 따라온다.
+const SPILL: f32 = 6.0;
 /// 길의 끝에서 이만큼 앞까지만 걸으면 다 걸은 것이다.
 const END: f32 = 1.0;
 /// 길을 떠난 뒤 그대로 있는 틱: 둘일 때와 혼자일 때. 그 뒤에는 이만큼(m/틱)씩 풀린다.
@@ -84,6 +86,8 @@ pub struct Lane {
     /// 켜진 데까지의 거리와, 걷는 사람이 떠난 뒤 흐른 틱.
     pub lit: f32,
     idle: u32,
+    /// 빛을 이끄는 사람. 빛의 끝에 발을 디뎌 얻고, 길에서 벗어나면 잃는다. 그 사이에는 뛰든 돌진하든 빛이 쫓아간다.
+    lead: Option<usize>,
 }
 
 /// 걷는 만큼 골을 건너는 판. 짝을 태우고 골의 동쪽 끝에 닿아야 길이 끝난다.
@@ -100,12 +104,15 @@ pub struct Raft {
 }
 
 impl Lane {
-    /// 길 위에 선 사람이 온 거리.
-    fn foot(&self, p: &Player) -> Option<f32> {
+    /// 길 위에 있는 사람이 온 거리. 뛰는 동안은 식탁의 폭 안이면 된다. 짝의 바닥이 아직 오지 않은 데를 뛰어넘는 것은 걸은 것이 아니다.
+    fn foot(&self, p: &Player, sets: &[Set]) -> Option<f32> {
         let off = p.pos - Vec3::Y * RADIUS - self.from;
         let far = off.dot(self.way);
         let side = (off - self.way * far).with_y(0.0).length();
-        (p.active() && p.ground.is_some() && off.y.abs() < 0.4 && side < LANE / 2.0 && (0.0..=self.long).contains(&far)).then_some(far)
+        let on = if p.ground.is_some() { off.y.abs() < 0.4 && side < LANE / 2.0 } else { off.y > -0.4 && side < WIDE / 2.0 };
+        let laid = far < 0.0 || self.under.get((far / PART) as usize).is_none_or(|&n| sets[n].value > 0.0);
+        let at = if far > self.long - END { self.long } else if far < END && self.raft.is_some() { 0.0 } else { far.max(0.0) };
+        (p.active() && on && laid && (-SPILL..=self.long + SPILL).contains(&far)).then_some(at)
     }
 
     pub fn done(&self, w: &World) -> bool {
@@ -128,8 +135,12 @@ pub(super) fn step(w: &mut World) {
             settle(w, lane, first);
             continue;
         }
-        let foot = w.players.iter().enumerate().filter(|(i, _)| solo || *i == lane.owner).find_map(|(_, p)| lane.foot(p.as_ref()?));
-        let foot = foot.map(|f| if f > lane.long - END { lane.long } else if f < END && lane.raft.is_some() { 0.0 } else { f }).filter(|f| (f - lane.lit).abs() < NEAR);
+        let sets = &w.level.floor.as_ref().expect("옥좌다").sets;
+        let foot = |i: usize| w.players[i].as_ref().filter(|_| solo || i == lane.owner).and_then(|p| lane.foot(p, sets));
+        let fresh = |&i: &usize| w.players[i].as_ref().is_some_and(|p| p.ground.is_some()) && foot(i).is_some_and(|f| (f - lane.lit).abs() < NEAR);
+        let lead = lane.lead.filter(|&i| foot(i).is_some()).or_else(|| (0..2).find(fresh));
+        let foot = lead.and_then(foot);
+        lane.lead = lead;
         let was = lane.lit;
         lane.idle = if foot.is_some() || left { 0 } else { lane.idle + 1 };
         // 짝이 떠난 판에 혼자 탄 사람은 곧바로 뭍으로 간다. 누가 선 조각이 있으면 풀리지 않는다.
@@ -230,7 +241,7 @@ pub(super) fn banquet(l: &mut Level) {
         let parts = (0..(CELL / PART) as usize).map(|n| part(l, owner, v(x + CELL + (n as f32 + 0.5) * PART, 0.0, -z), refuge)).collect();
         let under = if k == 0 { vec![] } else { lanes[1 - owner].parts.iter().map(|p| p.0).collect() };
         l.switch(SwitchKind::Landing, WALKED, v(x + CELL - END, 0.0, z));
-        lanes.push(Lane { owner, from: v(x, 0.0, z), way: Vec3::X, long: CELL, under, parts, raft: None, switch: l.switches.len() - 1, lit: 0.0, idle: 0 });
+        lanes.push(Lane { owner, from: v(x, 0.0, z), way: Vec3::X, long: CELL, under, parts, raft: None, switch: l.switches.len() - 1, lit: 0.0, idle: 0, lead: None });
         // 짝이 놓아 준 바닥 위의 동전이 갈 길을 보인다.
         l.floor_mut().coins.push(v(x + CELL * 1.5, 0.8, -z));
     }
@@ -246,7 +257,7 @@ pub(super) fn banquet(l: &mut Level) {
         let (from, way) = [(v(x, 0.0, -z), Vec3::X), (v(x + GULF, 0.0, -z), Vec3::NEG_X)][owner];
         l.switch(SwitchKind::Landing, WALKED, v(x + GULF - END, 0.0, -z));
         let raft = Raft { set, at, board: GULF * owner as f32, end: 1.0 - owner as f32, aboard: false };
-        lanes.push(Lane { owner, from, way, long: GULF, under: vec![], parts, raft: Some(raft), switch: l.switches.len() - 1, lit: 0.0, idle: 0 });
+        lanes.push(Lane { owner, from, way, long: GULF, under: vec![], parts, raft: Some(raft), switch: l.switches.len() - 1, lit: 0.0, idle: 0, lead: None });
         l.floor_mut().coins.push(v(x + GULF / 2.0, 0.8, z));
     }
     l.floor_mut().throne.lanes = lanes;
@@ -320,7 +331,7 @@ fn guide(b: &Bot, shun: bool) -> Input {
         return if raft.aboard { b.walk(b.p.pos) } else if lane.lit == raft.board { path(b, at, shun) } else { path(b, Vec3::new(lane.from.x.min(lane.from.x + lane.way.x * GULF) - 1.0, 0.0, at.z), shun) };
     }
     let (a, z) = (lane.from + lane.way * 0.4, lane.from + lane.way * (lane.long - 0.4));
-    if lane.foot(b.p).is_none_or(|f| (f - lane.lit).abs() > NEAR * 0.8) {
+    if lane.lead != Some(b.i) {
         // 빛이 멈춘 데부터 이어 걷는다.
         return path(b, lane.from + lane.way * lane.lit.clamp(0.4, lane.long - 0.4), shun);
     }
@@ -356,7 +367,7 @@ fn path(b: &Bot, goal: Vec3, shun: bool) -> Input {
     let side = |s: usize| [-TABLE, TABLE][s];
     if b.p.ground.is_none() {
         // 뛰어 건너는 중이면 가던 쪽으로 내려선다.
-        let z = if b.p.vel.z.abs() > 0.5 { b.p.vel.z.signum() * TABLE } else { side(at.0) };
+        let z = if b.p.vel.z.abs() > 3.0 { b.p.vel.z.signum() * TABLE } else { side(at.0) };
         let x = if b.p.vel.x < -6.0 { feet.x - 6.0 } else { feet.x };
         return Input { jump: b.hop(false), ..b.walk(Vec3::new(x, 0.0, z)) };
     }
@@ -560,6 +571,116 @@ mod tests {
                     assert!(w.falls == 0 && w.tick - from < 60 * 12, "{late} {first} {speed} {:?}", w.players.iter().flatten().map(|p| p.pos).collect::<Vec<_>>());
                 }
             }
+        }
+    }
+
+    /// 길의 어디에서든, 달려들기 전에도, 한 번 뛰거나 돌진하며 달리면 빛이 끝까지 따라온다.
+    #[test]
+    fn one_jump_or_one_dash_never_stops_the_light() {
+        for (k, act) in (0..LANES).flat_map(|k| (0..3).map(move |act| (k, act))) {
+            for at in [-3.0f32, -1.0, 0.5, 1.0, 3.0, 5.0, 7.0] {
+                // 혼자서 앞의 길을 다 걸어 둔다. 의자는 짝 없이도 온다.
+                let mut w = world(&[k % 2]);
+                finish(&mut w, 0..k);
+                let (i, from, way, long) = (k % 2, lane(&w, k).from, lane(&w, k).way, lane(&w, k).long);
+                put(&mut w, i, from - way * 4.5);
+                let far = |w: &World| (who(w, i).pos - from).dot(way);
+                let mut began = None;
+                while far(&w) < long + 1.0 {
+                    if far(&w) >= at && began.is_none() { began = Some(w.tick) }
+                    let since = began.map_or(u32::MAX, |t| w.tick - t);
+                    let mut inputs = [IDLE; 2];
+                    inputs[i] = Input { jump: act < 2 && since < [2, 30][act.min(1)], dash: act == 2 && since < 2, ..lean(&w, i, way) };
+                    w.step(inputs);
+                    assert!(w.tick < 60 * 30, "{k} {act} {at}");
+                }
+                wait(&mut w, 40);
+                assert!(lane(&w, k).done(&w) && w.falls == 0, "{k} {act} {at} {}", lane(&w, k).lit);
+            }
+        }
+    }
+
+    /// 옆에서 뛰어들거나, 짝의 바닥이 없는 데를 두 번 뛰어 건너거나, 길을 벗어났다 앞질러 돌아온 것은 걸은 것이 아니다.
+    #[test]
+    fn leaping_past_the_light_does_not_walk_the_lane() {
+        for i in 0..2 {
+            for far in [3.0, 5.0, 7.5] {
+                let mut w = world(&[i]);
+                let (from, across) = (lane(&w, i).from, Vec3::NEG_Z * lane(&w, i).from.z.signum());
+                put(&mut w, i, from + across * 6.0 + Vec3::X * far);
+                for t in 0..90 {
+                    let mut inputs = [IDLE; 2];
+                    let off = from.z - who(&w, i).pos.z;
+                    inputs[i] = Input { jump: t < 30, ..lean(&w, i, Vec3::Z * (off * 0.25).clamp(-1.0, 1.0)) };
+                    w.step(inputs);
+                }
+                let p = who(&w, i);
+                assert!(p.ground.is_some() && (p.pos.z - from.z).abs() < 1.3 && lane(&w, i).lit == 0.0, "{i} {far} {} {}", p.pos, lane(&w, i).lit);
+            }
+            // 켜던 길에서 옆으로 벗어나 앞질러 와도 빛은 멈춘 데에 있다.
+            let mut w = world(&[i]);
+            let from = lane(&w, i).from;
+            put(&mut w, i, from + Vec3::X * 0.2);
+            stroll(&mut w, i, from.x + 2.0, 0.5);
+            let lit = lane(&w, i).lit;
+            for spot in [Vec3::new(2.0, 0.0, 2.0), Vec3::new(6.0, 0.0, 2.0), Vec3::X * 6.0] {
+                for _ in 0..60 {
+                    let mut inputs = [IDLE; 2];
+                    inputs[i] = Bot::new(&w, i, who(&w, i)).walk(from + spot);
+                    w.step(inputs);
+                }
+            }
+            assert!((who(&w, i).pos - from).with_y(0.0).distance(Vec3::X * 6.0) < 0.6);
+            assert!((lane(&w, i).lit - lit).abs() < 0.4, "{i} {lit} {}", lane(&w, i).lit);
+            // 놓이지 않은 바닥 위를 온 힘으로 뛰어 지난다.
+            let k = i + 2;
+            for dash in [false, true] {
+                let mut w = world(&[0, 1]);
+                let from = lane(&w, k).from;
+                put(&mut w, i, from - Vec3::X * 5.0);
+                let mut most = 0.0f32;
+                for _ in 0..180 {
+                    let p = who(&w, i);
+                    let edge = p.pos.x > from.x - 0.2 && p.ground.is_some();
+                    let mut inputs = [IDLE; 2];
+                    inputs[i] = Input { jump: edge || p.ground.is_none() && p.vel.y > 0.5, dash: dash && p.pos.x > from.x + 1.0, ..lean(&w, i, Vec3::X) };
+                    w.step(inputs);
+                    most = most.max(lane(&w, k).lit);
+                }
+                assert!(most < 1.0, "{k} {dash} {most}");
+            }
+        }
+    }
+
+    /// 사람처럼 달리다 말고 뛰고 돌진해도, 곧게만 달릴 때보다 조금 더 걸릴 뿐이다.
+    #[test]
+    fn hops_and_dashes_on_the_way_cost_little() {
+        for who in [&[0][..], &[1], &[0, 1]] {
+            let mut took = vec![];
+            for seed in 0..18u32 {
+                let mut w = world(who);
+                let mut roll = dice(seed);
+                let mut held = [(0u32, false, Vec2::ZERO); 2];
+                while w.room() == Some(0) {
+                    let mut inputs = [w.bot(0), w.bot(1)];
+                    // 첫 씨앗은 곧게만 달린다.
+                    for (i, p) in w.players.iter().enumerate().filter_map(|(i, p)| Some((i, p.as_ref()?))).filter(|_| seed > 0) {
+                        let runs = p.ground.is_some() && p.vel.with_y(0.0).length() > 6.0;
+                        if held[i].0 == 0 && runs && roll(70) == 0 { held[i] = (1 + roll(20), roll(2) == 0, inputs[i].stick) }
+                        if held[i].0 > 0 {
+                            held[i].0 -= 1;
+                            if held[i].1 { inputs[i].dash = true } else { inputs[i].jump = true }
+                        }
+                        // 사람은 뛴 뒤에도 가던 쪽으로 스틱을 민다.
+                        if p.ground.is_none() && held[i].2 != Vec2::ZERO { inputs[i].stick = held[i].2 } else if held[i].0 == 0 { held[i].2 = Vec2::ZERO }
+                    }
+                    w.step(inputs);
+                    assert!(w.time() < 60 * 90, "{who:?} {seed} {:?}", (0..LANES).map(|k| (lane(&w, k).lit, lane(&w, k).done(&w))).collect::<Vec<_>>());
+                }
+                took.push(w.time() as f32 / 60.0);
+            }
+            println!("{who:?} {took:.1?}");
+            assert!(took.iter().all(|t| *t < took[0] * 1.5), "{who:?} {took:.1?}");
         }
     }
 
