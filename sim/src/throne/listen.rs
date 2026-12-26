@@ -245,7 +245,7 @@ pub(super) fn build(l: &mut Level) {
 
     // 두 길을 함께 막는 휘장. 매단 자리의 위로도 넘지 못한다.
     let veil = l.blocks.len();
-    l.blocks.push(Block { center: spot(VEIL, 16.0, 24.0), half: v(0.2, 36.0, 7.5), rot: facing(VEIL), look: Look::Stage });
+    l.blocks.push(Block { center: spot(VEIL, 16.0, 24.0), half: v(0.2, 36.0, 7.5), rot: facing(VEIL), look: Look::Unseen });
 
     // 두 길의 동전. 아랫길의 것은 의자가 듣는 데 있다.
     let up = [-46.0, -26.0, -20.0, -14.0, -3.0, 3.0, 20.0, 26.0, 32.0, 44.0].map(|s| spot(s, UPPER, 0.8));
