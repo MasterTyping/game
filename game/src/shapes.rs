@@ -276,8 +276,6 @@ pub enum Shape {
     PadLeaf,
     VineStem,
     GemRound,
-    GemSpire,
-    GemBar,
     GemBezel,
     SongBoard,
     SongBell,
@@ -442,6 +440,23 @@ pub enum Shape {
     VineDeck,
     /// 2 x 2의 금. 벽의 겉면에 붙인다.
     Crack,
+    /// 순서의 성물: 해, 첨탑, 초승달. 뒤의 셋은 같은 차례로 그 홈의 빛이다. 반지름은 0.9쯤이다.
+    RelicSun,
+    RelicSpire,
+    RelicMoon,
+    RelicSunGlow,
+    RelicSpireGlow,
+    RelicMoonGlow,
+    /// 장치의 발치를 두른 새김돌과 그 글자. 바깥 반지름은 1.24다.
+    SealRing,
+    SealRune,
+    /// 문에 박은 둥근 돌과 그 홈의 빛. 반지름은 1.1이고 +z를 본다.
+    SigilWind,
+    SigilWindGlow,
+    SigilFire,
+    SigilFireGlow,
+    HookGlow,
+    Nest,
     // 성 안의 벽과 천장. 원점과 크기는 `assets/dressing/hall.py`에 있다.
     /// 1 x 1의 벽. 원점은 가운데고 +z를 본다. `HallGreatFlames`까지는 앞에서만 보인다.
     HallSheet,
@@ -1298,7 +1313,7 @@ const COURTYARD: [(Shape, &str); 29] = [
     (Shape::Alcove, "Alcove"),
 ];
 
-const DEVICES: [(Shape, &str); 39] = [
+const DEVICES: [(Shape, &str); 37] = [
     (Shape::PlateStone, "PlateStone"),
     (Shape::PlateTracery, "PlateTracery"),
     (Shape::PlateGem, "PlateGem"),
@@ -1317,8 +1332,6 @@ const DEVICES: [(Shape, &str); 39] = [
     (Shape::PadLeaf, "PadLeaf"),
     (Shape::VineStem, "VineStem"),
     (Shape::GemRound, "GemRound"),
-    (Shape::GemSpire, "GemSpire"),
-    (Shape::GemBar, "GemBar"),
     (Shape::GemBezel, "GemBezel"),
     (Shape::SongBoard, "SongBoard"),
     (Shape::SongBell, "SongBell"),
@@ -1432,7 +1445,7 @@ const LATER: [(Shape, &str); 5] = [
     (Shape::WindLeaf, "WindLeaf"),
 ];
 
-const ARTS: [(Shape, &str); 8] = [
+const ARTS: [(Shape, &str); 22] = [
     (Shape::FireBowl, "FireBowl"),
     (Shape::WaterBasin, "WaterBasin"),
     (Shape::VanePost, "VanePost"),
@@ -1441,6 +1454,20 @@ const ARTS: [(Shape, &str); 8] = [
     (Shape::MenhirRune, "MenhirRune"),
     (Shape::VineDeck, "VineDeck"),
     (Shape::Crack, "Crack"),
+    (Shape::RelicSun, "RelicSun"),
+    (Shape::RelicSpire, "RelicSpire"),
+    (Shape::RelicMoon, "RelicMoon"),
+    (Shape::RelicSunGlow, "RelicSunGlow"),
+    (Shape::RelicSpireGlow, "RelicSpireGlow"),
+    (Shape::RelicMoonGlow, "RelicMoonGlow"),
+    (Shape::SealRing, "SealRing"),
+    (Shape::SealRune, "SealRune"),
+    (Shape::SigilWind, "SigilWind"),
+    (Shape::SigilWindGlow, "SigilWindGlow"),
+    (Shape::SigilFire, "SigilFire"),
+    (Shape::SigilFireGlow, "SigilFireGlow"),
+    (Shape::HookGlow, "HookGlow"),
+    (Shape::Nest, "Nest"),
 ];
 
 const PEDDLERS: [(Shape, &str); 5] = [(Shape::Dallae, "Dallae"), (Shape::WindJar, "WindJar"), (Shape::JarCap, "JarCap"), (Shape::WellHead, "WellHead"), (Shape::WellPaving, "WellPaving")];

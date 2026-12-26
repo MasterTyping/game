@@ -9,12 +9,12 @@ use sim::boss::{Boss, Hazard, Prop, PropKind, TWISTER_HEIGHT};
 use sim::garden::{BLOW, FAN_GAP, LANE_HALF, SPANS, aimed, fan, lane, rushed};
 use sim::arena::LEE;
 use sim::level::Level;
-use std::f32::consts::{FRAC_PI_2, TAU};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::models::{Rig, Theme, hex, random};
+use crate::models::{Rig, Theme, hex, instance, random};
 use crate::fx::{self, Bulk, DANGER, Style};
-use crate::render::{GLOW, Instance, PLAIN, STONE};
-use crate::rooms;
+use crate::render::{BUBBLE, GLOW, Instance, PLAIN, STONE};
+use crate::{devices, rooms};
 use crate::shapes::Shape::*;
 
 mod flight;
@@ -76,11 +76,18 @@ pub fn lock(out: &mut Vec<Instance>, group: usize, at: Vec3, on: bool, time: f32
         63..=66 => {
             let mut rig = Rig::new(out, at - Vec3::Y * 1.2, Quat::IDENTITY);
             rig.part(YardLamp, [0.0; 3], [1.0; 3], WARM);
+            let color = hex(0xe8a040);
+            rig.lucent(SealRing, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::splat(0.75));
+            devices::inlay(&mut rig, SealRune, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, color, if on { 1.0 } else { 0.4 });
+            let heart = rig.at + Vec3::Y * 2.8;
             if on {
-                rig.material = GLOW;
-                rig.part(Ring, [0.0, 0.1, 0.0], [2.6, 0.5, 2.6], 0xffd98a);
+                fx::flame(rig.out, heart - Vec3::Y * 0.5, 1.5, 1.0, group as u32);
+                fx::sprite(rig.out, heart, 5.0, (color, 0.7), (0, 0.0, 0.0));
+            } else {
+                // 식은 유리 속에 불씨 하나만 남았다.
+                fx::sprite(rig.out, heart, 1.5, (color, 0.35 + 0.1 * (time * 2.0).sin()), (0, 0.0, 0.0));
             }
-            rig.part(Ball, [0.0, 2.8, 0.0], [1.3; 3], if on { 0xffd98a } else { 0x6f7a88 });
+            rig.out.push(instance(Ball, heart, Quat::IDENTITY, Vec3::splat(1.24), hex(0x9a8a70).extend(0.22), BUBBLE));
         }
         // 두 반쪽을 모으는 자리는 엉겅퀴밭과 풍차의 끝이라, 거기에 이미 바람개비가 있다.
         9 => {}
@@ -90,8 +97,11 @@ pub fn lock(out: &mut Vec<Instance>, group: usize, at: Vec3, on: bool, time: f32
         _ => {
             let foot = if matches!(group, 60 | 80) { Vec3::new(at.x, 0.0, -3.5) } else { at - Vec3::Y };
             let mut rig = Rig::new(out, foot, Quat::IDENTITY);
-            rig.part(Pole, [0.0; 3], [1.0, 0.66, 1.0], WARM);
-            rig.turned(Pinwheel, Vec3::new(0.0, 2.7, 0.15), Quat::from_rotation_z(if on { time * 9.0 } else { 0.0 }), Vec3::splat(1.1), Vec3::ONE);
+            rig.lucent(VanePost, Vec3::ZERO, Quat::IDENTITY, Vec3::new(1.3, 1.54, 1.3), Vec3::ONE);
+            for face in [0.0, PI] {
+                let side = Quat::from_rotation_y(face);
+                rig.lucent(WindWheel, Vec3::Y * 2.7 + side * Vec3::Z * 0.26, side * Quat::from_rotation_z(if on { time * 9.0 } else { 0.0 }), Vec3::splat(1.25), Vec3::ONE);
+            }
         }
     }
 }

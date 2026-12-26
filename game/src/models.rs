@@ -6,7 +6,7 @@ use sim::boss::{Boss, Hazard, HazardKind, Prop, PropKind, RING_WIDTH};
 use sim::castle::{self, Blade, Floor, Place};
 use sim::story::{Scene, Speaker};
 use sim::sign::Prize;
-use sim::rpg::{Element, FAN, HOPPER, Skill, Ware};
+use sim::rpg::{ELEMENTS, Element, FAN, HOPPER, Skill, Ware};
 use sim::spell::Spell;
 use sim::level::{Ball as Orb, Block, Bramble, Enemy, Hook, Lesson, Level, Look, Sign, SwitchKind};
 use sim::{DT, FLIP_TICKS, Player, RADIUS, STOMP_HIT, STOMP_TICKS, World};
@@ -18,6 +18,7 @@ use crate::anim::{self, Animator, Cast, FILM, FILM_RISE, RING};
 use crate::critters::Critters;
 use crate::forms::{Body, Form};
 use crate::lang::{fill, tr};
+use crate::links::Links;
 use crate::hud::{Buttons, buttons};
 use crate::pads::Binds;
 use crate::puppet::{Puppet, Stage, Troupe};
@@ -81,20 +82,34 @@ fn heading(level: &Level, at: Vec3) -> Quat {
 }
 
 /// 스위치와 그것이 움직이는 문, 고리, 상자는 같은 색이다.
-fn group_color(group: usize) -> Vec3 {
+pub(crate) fn group_color(group: usize) -> Vec3 {
+    // 석류석, 공작석, 자수정, 월장석, 호박, 장미석영, 청금석, 뼈, 이끼, 불씨, 녹청. 색을 가리기 어려운 눈에도 갈리게 이웃한 것은 밝기를 달리한다.
     const COLORS: [u32; 11] = [
-        0xe8505b, 0x3fbf6b, 0xa566e0, 0x2fb5d8, 0xf2b632, 0xf0709e, 0x5b7cf0, 0x9a7b63, 0xa8cf3a, 0xf08a5d, 0x3aa99f,
+        0x921415, 0x3e6e4f, 0x615ebc, 0x7da2df, 0xd49c1c, 0xce6da1, 0x3c43d1, 0xd0bc9f, 0x709d4a, 0xdd3714, 0x33637b,
     ];
     hex(COLORS[group % COLORS.len()])
 }
 
-/// 순서 퍼즐의 기호. 색을 구별하기 어려워도 모양으로 알 수 있다.
-pub(crate) fn symbol(order: usize) -> (Shape, Vec3, Vec3) {
-    [
-        (GemRound, hex(0xe8433f), Vec3::splat(1.3)),
-        (GemSpire, hex(0xffc928), Vec3::new(1.3, 1.6, 1.3)),
-        (GemBar, hex(0x3d7df0), Vec3::new(1.9, 0.6, 0.6)),
-    ][order % 3]
+/// 순서 퍼즐의 성물과 그 홈의 빛과 빛깔. 색을 구별하기 어려워도 해와 첨탑과 초승달의 윤곽으로 안다.
+fn relic(order: usize) -> (Shape, Shape, Vec3) {
+    [(RelicSun, RelicSunGlow, hex(0xc8381c)), (RelicSpire, RelicSpireGlow, hex(0xe0a030)), (RelicMoon, RelicMoonGlow, hex(0x5a8cd8))][order % 3]
+}
+
+/// 쇠로 벼린 성물 하나. 맞으면 홈이 끓고 둘레로 불길이 샌다.
+fn relics(rig: &mut Rig, order: usize, at: Vec3, lit: bool, time: f32) {
+    let (shape, glow, color) = relic(order);
+    rig.lucent(shape, at, Quat::IDENTITY, Vec3::splat(1.08), Vec3::ONE);
+    devices::inlay(rig, glow, at, Quat::IDENTITY, Vec3::splat(1.08), color, if lit { 1.0 } else { 0.42 + 0.08 * (time * 1.7 + order as f32 * 2.0).sin() });
+    let spot = rig.at + rig.rot * at;
+    fx::sprite(rig.out, spot, if lit { 4.2 } else { 2.8 }, (color, if lit { 0.75 } else { 0.22 }), (0, 0.0, 0.0));
+    if lit {
+        // 초승달은 빈 품이 윤곽이므로 불이 등을 따라서만 핥는다.
+        let fires: &[(f32, f32, f32)] = if order % 3 == 2 { &[(-0.50, -0.85, 0.75), (-0.88, -0.40, 0.70), (-0.80, 0.15, 0.55)] } else { &[(0.0, -0.55, 1.7)] };
+        for (n, &(x, y, size)) in fires.iter().enumerate() {
+            fx::flame(rig.out, spot + rig.rot * Vec3::new(x, y, 0.0), size, 0.55, order as u32 * 5 + n as u32);
+        }
+        devices::motes(rig.out, spot, 0.7, color, time, order as u32 * 17, 7);
+    }
 }
 
 /// 안내판에 적을 동작과 버튼.
@@ -705,7 +720,7 @@ fn rail(out: &mut Vec<Instance>, world: &World, blade: &Blade, way: Vec3) {
 fn gate_dust(out: &mut Vec<Instance>, world: &World) {
     for g in world.level.gates.iter().filter(|g| g.t > 0.0 && g.t < 1.0) {
         let half = world.level.blocks[g.block].half;
-        let color = group_color(g.group);
+        let color = group_color(g.group) * 0.8;
         let burst = (g.t * PI).sin();
         // 문이 있던 자리의 테두리가 같은 색으로 빛난다. 넓은 바닥에는 두르지 않는다.
         if half.x < 1.0 {
@@ -1343,7 +1358,10 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
     for wind in &floor.winds {
         prop(out, Vent, wind.pos, Quat::IDENTITY, wind.radius / 2.0);
         let mut rig = Rig::new(out, wind.pos, Quat::IDENTITY);
-        rig.turned(Ring, Vec3::Y * 0.07, Quat::IDENTITY, Vec3::new(3.1, 0.5, 3.1), wind.group.map_or(hex(0xe8fbff), group_color));
+        devices::inlay(&mut rig, SealRune, Vec3::Y * 0.05, Quat::IDENTITY, Vec3::new(1.2, 1.0, 1.2), wind.group.map_or(hex(0x76ccba), group_color), if wind.on { 1.0 } else { 0.9 });
+        if !wind.on {
+            fx::sprite(rig.out, wind.pos + Vec3::Y * 0.3, wind.radius * 1.8, (devices::kindled(wind.group.map_or(hex(0x76ccba), group_color)), 0.30), (0, 0.0, 0.0));
+        }
         if wind.on {
             fx::gale(rig.out, wind.pos, wind.radius, wind.height);
             for i in 0..12 {
@@ -1351,7 +1369,7 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
                 let rise = (time * (0.5 + b * 0.4) + a).fract();
                 let turn = Quat::from_rotation_y(a * TAU + rise * 4.0);
                 let at = turn * Vec3::X * wind.radius * (0.3 + 0.65 * b) + Vec3::Y * rise * wind.height;
-                rig.turned(Petal, at, turn * Quat::from_rotation_x(time * 3.0 + b * TAU), Vec3::splat(0.12), hex(0xffb3cf));
+                rig.turned(Petal, at, turn * Quat::from_rotation_x(time * 3.0 + b * TAU), Vec3::splat(0.16), hex([0x57503a, 0x3a443c][i as usize % 2]));
             }
         }
     }
@@ -1382,14 +1400,14 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
 /// 숨은 발판과 숨은 문의 단서. 가끔 반짝이고, 상점의 돋보기를 사면 윤곽이 보인다.
 fn hints(out: &mut Vec<Instance>, world: &World, lens: bool, time: f32) {
     for (n, b) in world.level.blocks.iter().filter(|b| matches!(b.look, Look::Ghost | Look::Secret) && b.half.y > 0.0).enumerate() {
-        let mut rig = Rig { material: GLOW, ..Rig::new(out, b.center, Quat::from_rotation_y(time)) };
         for i in 0..3 {
             let beat = (time * 0.45 + n as f32 * 0.37 + i as f32 * 0.09).fract();
             let size = (1.0 - (beat - 0.1).abs() * 10.0).max(0.0) * 0.38;
             if size > 0.0 {
                 let seed = (n * 8 + i) as u32 + 700;
                 let at = Vec3::new(random(seed) - 0.5, random(seed + 100) - 0.5, random(seed + 200) - 0.5) * b.half * 1.6;
-                rig.turned(Star, at + Vec3::X * if b.look == Look::Secret { 0.0 } else { b.half.x.min(0.5) }, Quat::IDENTITY, Vec3::new(size, size * 1.6, size), hex(0xfff6c0));
+                let at = b.center + at + Vec3::X * if b.look == Look::Secret { 0.0 } else { b.half.x.min(0.5) };
+                fx::sprite(out, at, size * 2.6, (hex(0xffd68a), 1.0), (1, random(seed), 0.0));
             }
         }
     }
@@ -1433,7 +1451,7 @@ pub fn actors(
     animators: &[Animator; 2],
     forms: &[Form; 2],
     (troupe, puppet): (&Troupe, &Puppet),
-    critters: &Critters,
+    (critters, links): (&Critters, &Links),
     (held, idle): (Option<(u32, u32)>, f32),
 ) -> (Vec<Instance>, Vec<Mat4>) {
     let mut out = vec![];
@@ -1443,8 +1461,8 @@ pub fn actors(
     let alive = time + idle;
     blocks(&mut out, world);
     signs(&mut out, world, devices, pad, t);
-    switches(&mut out, world, time);
-    puzzles(&mut out, world, t);
+    switches(&mut out, world, links, (t, time));
+    puzzles(&mut out, world, (t, time));
     if let Some(floor) = &world.level.floor {
         treasures(&mut out, world, floor, alive, t);
         friends(&mut out, &mut bones, troupe, world, floor, alive);
@@ -1472,12 +1490,8 @@ pub fn actors(
     fruits(&mut out, world, time);
     critters.draw(&mut Stage { out: &mut out, bones: &mut bones }, world, t);
     for e in world.level.enemies.iter().filter(|e| e.nest) {
-        // 다시 나오는 적의 바구니
-        let mut rig = Rig::new(&mut out, e.home - Vec3::Y * 0.6, Quat::IDENTITY);
-        rig.part(Cylinder, [0.0, 0.05, 0.0], [1.9, 0.1, 1.9], 0xf0d9a0);
-        for (y, wide) in [(0.1, 2.3), (0.22, 2.45), (0.34, 2.55)] {
-            rig.turned(Ring, Vec3::Y * y, Quat::IDENTITY, Vec3::new(wide, 1.6, wide), hex(if y > 0.3 { 0xa06a34 } else { 0xc98f4e }));
-        }
+        // 다시 나오는 적의 둥지
+        Rig::new(&mut out, e.home - Vec3::Y * 0.6, Quat::from_rotation_y(e.home.x)).lucent(Nest, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
     }
     let balls = || world.level.enemies.iter().enumerate().filter_map(|(n, e)| Some((n, e, e.ball.as_ref()?)));
     let players = || world.players.iter().enumerate().filter_map(|(i, p)| Some((i, p.as_ref()?)));
@@ -1490,6 +1504,7 @@ pub fn actors(
     // 반투명한 것은 불투명한 것을 모두 그린 뒤에 그린다. 막은 버블보다 나중이다.
     bubbles(&mut out, world, rings, t);
     fx::notices(&mut out, world, held, t);
+    links.draw(&mut out, world, t);
     spells::draw(&mut out, world, t, time);
     spells::dust(&mut out, world, t);
     spells::aim(&mut out, world, time);
@@ -1540,13 +1555,8 @@ pub(crate) fn blocks(out: &mut Vec<Instance>, world: &World) {
             }
             Look::Goal => {
                 rig.material = STONE;
-                rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, size, hex(0xffe08a));
-                rig.material = PLAIN;
-                for i in -5..=5 {
-                    let x = i as f32 * 2.0;
-                    let color = if i % 2 == 0 { 0xf0596a } else { WHITE };
-                    rig.turned(Cone, Vec3::new(x, -1.2, 0.0), Quat::from_rotation_x(PI), Vec3::new(1.5, 1.5, 0.3), hex(color));
-                }
+                rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, size, hex(0x6e7276));
+                (-2..=2).for_each(|i| rooms::lamp(rig.out, b.center + b.rot * Vec3::new(i as f32 * 4.0, -1.5, 0.0), b.rot, 0.5));
             }
             Look::Crystal => devices::ice(&mut rig, b.half),
             // 언 회오리도 돌기둥처럼 솟지만 얼음이다.
@@ -1555,7 +1565,12 @@ pub(crate) fn blocks(out: &mut Vec<Instance>, world: &World) {
             Look::Vine => spells::vine(&mut rig, b.half, world),
             Look::Ice => devices::ice(&mut rig, b.half),
             Look::Cracked => spells::cracked(&mut rig, b.half, theme.map_or((STONE, Vec3::ONE), |t| (t.wall.0, hex(t.wall.1)))),
-            Look::Gate(group) => devices::gate(&mut rig, b.half, group_color(group)),
+            Look::Gate(group) => {
+                // 움직이기 시작할 때 무거운 몸이 덜컥거린다.
+                let stir = world.level.gates.iter().find(|g| g.block == n).map_or(0.0, |g| (g.t * PI).sin() * 0.022);
+                rig.at += Vec3::new((world.tick as f32 * 2.1).sin(), 0.0, (world.tick as f32 * 2.7).cos()) * stir;
+                devices::gate(&mut rig, b.half, group_color(group));
+            }
             Look::Rough => devices::rough(&mut rig, b.half),
             Look::Wheel(group) => {
                 // 멈추면 공이 끼던 순간의 각도 대신 날개가 반듯한 자리에 선다.
@@ -1596,45 +1611,10 @@ pub(crate) fn blocks(out: &mut Vec<Instance>, world: &World) {
                 let side = size.x < size.z;
                 let (wide, thick) = if side { (size.z, size.x) } else { (size.x, size.z) };
                 rig.rot = Quat::from_rotation_y(if side { FRAC_PI_2 } else { 0.0 });
-                if element == Element::Wind {
-                    devices::storm(&mut rig, [wide, size.y, thick]);
-                    // 바람으로 연다는 표시
-                    rig.material = GLOW;
-                    let s = (wide.min(size.y) * 0.3).min(1.4);
-                    for face in [-1.0, 1.0] {
-                        // 가운데로 말려 드는 소용돌이
-                        for i in 0..34 {
-                            let far = 1.0 - i as f32 / 34.0;
-                            let turn = Quat::from_rotation_z(far * TAU * 2.1);
-                            let at = turn * Vec3::Y * far * s + Vec3::Z * face * (thick / 2.0 + 0.7);
-                            let size = Vec3::new(0.34, 0.1 + far * 0.1, 0.14) * s;
-                            rig.turned(Ball, at, turn, size, hex(forms::color(Some(element))));
-                        }
-                    }
-                } else {
-                    let heat = 0.8 + (world.tick as f32 * DT * 3.0).sin() * 0.2;
-                    devices::gate(&mut rig, Vec3::new(wide, size.y, thick) / 2.0, hex(0xa8381c) * heat);
-                    for face in [-1.0, 1.0] {
-                        let z = face * thick / 2.0;
-                        // 불로 녹인다는 표시. 둘레의 쇠는 벌써 달아올라 있다.
-                        rig.material = GLOW;
-                        let s = (wide.min(size.y) * 0.3).min(1.4);
-                        rig.turned(Cylinder, Vec3::new(0.0, -s * 0.1, z), Quat::from_rotation_x(FRAC_PI_2), Vec3::new(s * 1.9, 0.08, s * 1.9), hex(0x8f2f1c) * heat);
-                        for (x, y, wide, tall, thick, color) in [(-0.38, -0.3, 0.6, 0.7, 0.26, 0xff6a2a), (0.38, -0.3, 0.6, 0.7, 0.26, 0xff6a2a), (0.0, -0.2, 0.95, 1.0, 0.3, 0xff6a2a), (0.0, -0.35, 0.52, 0.58, 0.4, 0xffe27a)] {
-                            drop(&mut rig, Vec3::new(x * s, y * s, z), Quat::from_rotation_z(-x * 0.6), Vec3::new(wide * s, tall * s, thick), hex(color));
-                        }
-                        rig.material = PLAIN;
-                    }
-                }
+                let wide = [wide, size.y, thick];
+                if element == Element::Wind { devices::storm(&mut rig, wide, world.tick as f32 * DT) } else { devices::furnace(&mut rig, wide, world.tick as f32 * DT) }
             }
-            Look::Sealed(Element::Water) => {
-                // 발판이 될 자리에 떠 있는 연꽃 봉오리
-                rig.lucent(SeedBowl, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
-                // 물로 키운다는 표시
-                let bob = (world.tick as f32 * DT * 2.5 + b.center.x).sin() * 0.08;
-                rig.material = CRYSTAL;
-                drop(&mut rig, Vec3::Y * (1.0 + bob), Quat::IDENTITY, Vec3::new(0.4, 0.44, 0.4), hex(forms::color(Some(Element::Water))) * 0.85);
-            }
+            Look::Sealed(Element::Water) => devices::lotus(&mut rig, world.tick as f32 * DT),
             Look::Barrier if world.level.gates.iter().any(|g| g.block == n) => rooms::lattice(out, b),
             Look::Sealed(Element::Earth) | Look::Barrier | Look::Unseen | Look::Stage | Look::Tray | Look::Ghost | Look::Ball(_) => {}
         }
@@ -1644,44 +1624,28 @@ pub(crate) fn blocks(out: &mut Vec<Instance>, world: &World) {
     }
 }
 
-fn switches(out: &mut Vec<Instance>, world: &World, time: f32) {
-    for s in &world.level.switches {
+fn switches(out: &mut Vec<Instance>, world: &World, links: &Links, (t, time): (f32, f32)) {
+    for (n, s) in world.level.switches.iter().enumerate() {
         let on = s.on_until >= world.tick.max(1);
         let color = group_color(s.group);
         for at in sim::spots(s, world.solo()) {
-            let mut rig = Rig { material: GLOW, ..Rig::new(out, at, heading(&world.level, at)) };
+            let mut rig = Rig::new(out, at, heading(&world.level, at));
             if let Some(order) = s.order {
-                let (shape, color, size) = symbol(order);
-                // 순서를 적은 판과 같은 쪽을 보아야 옆에서 본 막대가 공으로 보이지 않는다.
+                // 순서를 적은 판과 같은 쪽을 보아야 윤곽이 읽힌다.
                 if let Some(board) = world.level.boards.iter().find(|b| b.group == s.group) {
                     rig.rot = Quat::from_rotation_arc(Vec3::X, board.across);
                 }
-                if s.on_until > 0 {
-                    rig.turned(shape, Vec3::ZERO, Quat::IDENTITY, size, Vec3::ONE);
-                } else {
-                    rig.lucent(shape, Vec3::ZERO, Quat::IDENTITY, size, color);
-                }
+                relics(&mut rig, order, Vec3::ZERO, s.on_until > 0, time);
                 rig.lucent(GemBezel, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
                 continue;
             }
             match s.kind {
-                SwitchKind::Target if world.level.floor.as_ref().is_some_and(|f| f.tall) => rooms::bell(rig.out, at, on, color, time),
-                SwitchKind::Target => {
-                    // 정면을 보는 과녁. 맞으면 하얗게 켜진다.
-                    let face = Quat::from_rotation_x(FRAC_PI_2);
-                    let bob = Vec3::Y * (time * 2.0).sin() * 0.12;
-                    let rings = [(1.7, color), (1.2, hex(WHITE)), (0.7, color)];
-                    for (i, (wide, ring)) in rings.into_iter().enumerate() {
-                        let ring = if on { Vec3::ONE } else { ring };
-                        let size = Vec3::new(wide, 0.25 + i as f32 * 0.08, wide);
-                        rig.turned(Cylinder, bob, face, size, ring);
-                    }
-                }
+                SwitchKind::Target => rooms::bell(rig.out, at, on, color, time),
                 SwitchKind::Touch => garden::lock(rig.out, s.group, at, on, time),
-                SwitchKind::Orb(_) => {
+                SwitchKind::Orb(skill) => {
                     if !on {
                         beacon(rig.out, at.with_y(at.y - 1.4), time);
-                        rooms::orb(rig.out, at, time);
+                        rooms::orb(rig.out, at, ELEMENTS.into_iter().find(|e| e.skill() == skill), time);
                     }
                 }
                 // 착지 자리의 빛은 바람길을 그릴 때 함께 그린다.
@@ -1689,33 +1653,23 @@ fn switches(out: &mut Vec<Instance>, world: &World, time: f32) {
                 SwitchKind::Vane | SwitchKind::Basin | SwitchKind::Brazier => spells::switch(rig.out, world, s, at, heading(&world.level, at), color, time),
                 // 아직 나오지 않은 바닥 위의 발판은 그리지 않는다.
                 SwitchKind::Plate if world.level.ground_below(at + Vec3::Y).is_none_or(|g| g.dist > 2.0) => {}
-                SwitchKind::Plate => {
-                    let lift = Vec3::Y * if on { 0.03 } else { 0.13 };
-                    let top = if on { color.lerp(Vec3::ONE, 0.75) } else { color };
-                    rig.turned(PlateGem, lift, Quat::IDENTITY, Vec3::ONE, top);
-                    rig.material = PLAIN;
-                    rig.turned(PlateStone, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
-                    rig.turned(PlateTracery, lift, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
-                }
+                SwitchKind::Plate => devices::plate(&mut rig, links.eased(n, on, t), color, time),
             }
         }
     }
 }
 
-fn puzzles(out: &mut Vec<Instance>, world: &World, t: f32) {
+fn puzzles(out: &mut Vec<Instance>, world: &World, (t, time): (f32, f32)) {
     for board in &world.level.boards {
         let mut rig = Rig::new(out, board.pos, Quat::from_rotation_arc(Vec3::X, board.across));
         rig.lucent(SongBoard, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
-        rig.material = GLOW;
-        // 왼쪽부터 쏠 순서다. 맞힌 것은 하얗게 바뀐다.
+        // 왼쪽부터 쏠 순서다. 맞힌 것은 타오른다.
         for order in 0..3 {
-            let (shape, color, size) = symbol(order);
-            let at = Vec3::X * (order as f32 - 1.0) * 2.4;
-            if order < world.sequence_done(board.group) {
-                rig.turned(shape, at, Quat::IDENTITY, size, Vec3::ONE);
-            } else {
-                rig.lucent(shape, at, Quat::IDENTITY, size, color);
-            }
+            relics(&mut rig, order, Vec3::new((order as f32 - 1.0) * 2.4, 0.0, -0.28), order < world.sequence_done(board.group), time);
+        }
+        for (x, y) in [(-3.6, -1.24), (-3.4, -1.36), (-1.25, -1.32), (1.15, -1.24), (1.35, -1.38), (3.5, -1.28)] {
+            let at = rig.at + rig.rot * Vec3::new(x, y, -0.2);
+            fx::flame(rig.out, at, 0.22, 0.9, (x * 10.0) as i32 as u32);
         }
     }
     for c in &world.level.crates {
@@ -1728,19 +1682,16 @@ fn puzzles(out: &mut Vec<Instance>, world: &World, t: f32) {
         }
         let mut rig = Rig::new(out, pos, heading(&world.level, pos));
         rig.turned(IronCrate, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
-        rig.lucent(CrateEnamel, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, group_color(c.group));
+        devices::inlay(&mut rig, CrateEnamel, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, group_color(c.group), 0.75);
     }
     let aimed = world.players.each_ref().map(|p| p.as_ref().filter(|_| world.can(Skill::Hook)).and_then(|p| world.pick_hook(p.pos, p.facing)));
     for &Hook { pos, group } in &world.level.hooks {
-        // 꺼진 고리는 스위치와 같은 색으로 작게, 지금 걸 수 있는 고리는 크고 밝게 그린다.
-        let (size, color) = match group {
-            _ if aimed.contains(&Some(pos)) => (2.6, hex(0xfff27a)),
-            Some(g) if !world.level.group_on(g, world.tick) => (1.0, group_color(g) * 0.6),
-            _ => (1.8, hex(0xf0a93a)),
+        let state = match group {
+            _ if aimed.contains(&Some(pos)) => devices::Hold::Aimed,
+            Some(g) if !world.level.group_on(g, world.tick) => devices::Hold::Shut(group_color(g)),
+            _ => devices::Hold::Ready,
         };
-        let mut rig = Rig { material: GLOW, ..Rig::new(out, pos, heading(&world.level, pos)) };
-        rig.turned(Ring, Vec3::ZERO, Quat::from_rotation_x(FRAC_PI_2), Vec3::new(size, size * 1.1, size) * 0.86, color);
-        rig.lucent(HookRing, Vec3::ZERO, Quat::IDENTITY, Vec3::new(size, size, size.min(1.8)), Vec3::ONE);
+        devices::hook(&mut Rig::new(out, pos, heading(&world.level, pos)), state, time);
     }
     for p in world.players.iter().flatten() {
         let Some((hook, _)) = p.hook else { continue };
@@ -1907,6 +1858,24 @@ fn player(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 한 방에서 함께 보이는 장치의 색은 적록을 가리기 어려운 눈에도 갈린다.
+    #[test]
+    fn groups_sharing_a_room_look_apart() {
+        // 녹색약의 눈에 비치는 빛깔(Machado 2009)
+        let seen = |c: Vec3| Vec3::new(c.dot(Vec3::new(0.367, 0.861, -0.228)), c.dot(Vec3::new(0.280, 0.673, 0.047)), c.dot(Vec3::new(-0.012, 0.043, 0.969)));
+        for place in [Place::Garden, Place::Rooms, Place::Clock, Place::Heart, Place::Throne, Place::Crystal] {
+            let level = sim::level::Level::of(place);
+            let floor = level.floor.as_ref().expect("층");
+            let shown: Vec<(usize, usize)> = level.switches.iter().filter(|s| s.order.is_none() && !matches!(s.kind, SwitchKind::Orb(_) | SwitchKind::Landing | SwitchKind::Wedge | SwitchKind::Touch)).map(|s| (floor.room(s.pos), s.group % 11)).collect();
+            for (n, &(room, a)) in shown.iter().enumerate() {
+                for &(_, b) in shown[..n].iter().filter(|o| o.0 == room && o.1 != a) {
+                    let (a, b) = (group_color(a), group_color(b));
+                    assert!(a.distance(b) > 0.08 && seen(a).distance(seen(b)) > 0.08, "{place:?} {room} {a} {b}");
+                }
+            }
+        }
+    }
 
     /// 둥근 방의 벽에 붙은 것은 남고, 다른 방의 것은 보이지 않는다.
     #[test]

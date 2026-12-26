@@ -5,7 +5,7 @@ use sim::level::SwitchKind;
 use sim::rpg::Element;
 use sim::spell::{BASIN, OIL_FLIGHT, OIL_RADIUS, PILLAR_HALF, Spell, TREMBLE, Trail, WHIRL_HEIGHT, WHIRL_RADIUS};
 use sim::{DT, World};
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::devices;
 use crate::forms;
@@ -14,7 +14,6 @@ use crate::models::{Rig, hex, instance, random};
 use crate::render::{BUBBLE, CRYSTAL, GLOW, Instance, PLAIN, RUNE, RUNNING, SOFT, STONE};
 use crate::shapes::Shape::*;
 
-const WATER: u32 = 0x2f86ad;
 /// 땅속에서 막 솟은 돌에 밴 흙과 습기.
 const STAIN: u32 = 0xa39c98;
 
@@ -68,42 +67,80 @@ pub fn switch(out: &mut Vec<Instance>, world: &World, s: &sim::level::Switch, at
         SwitchKind::Vane => 1.75,
         _ => 1.0,
     };
-    let foot = world.level.ground_below(at).filter(|g| g.dist < tall + 1.4).map_or(at - Vec3::Y * tall, |g| at - Vec3::Y * g.dist);
+    let ground = world.level.ground_below(at).filter(|g| g.dist < tall + 1.4);
+    let foot = at - Vec3::Y * ground.as_ref().map_or(tall, |g| g.dist);
+    // 다닥다닥 붙은 것은 새김돌과 사슬이 서로 뚫으므로 그릇만 나란히 세운다.
+    let packed = world.level.switches.iter().any(|o| matches!(o.kind, SwitchKind::Vane | SwitchKind::Basin | SwitchKind::Brazier) && (0.01..2.5).contains(&o.pos.distance(at)));
     let mut rig = Rig::new(out, foot, turn);
     let shape = match s.kind {
         SwitchKind::Vane => VanePost,
         SwitchKind::Basin => WaterBasin,
         _ => FireBowl,
     };
-    rig.lucent(shape, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
-    // 극장의 바람개비는 쇠로 벼린 바람바퀴다. 문이 아니라 물길을 트니 고리도 바람빛이다.
-    let iron = world.level.floor.as_ref().is_some_and(|f| f.steers(s.group));
-    let color = if iron { hex(forms::color(Some(Element::Wind))) * 0.7 } else { color };
-    // 같은 색의 고리가 어느 문을 여는지 알려 준다.
-    rig.material = GLOW;
-    rig.turned(Ring, Vec3::Y * 0.05, Quat::IDENTITY, Vec3::new(2.5, 0.7, 2.5), if on { color.lerp(Vec3::ONE, 0.6) } else { color * 0.8 });
-    rig.material = PLAIN;
+    rig.lucent(shape, Vec3::ZERO, Quat::IDENTITY, if packed { Vec3::new(0.84, 1.0, 0.84) } else { Vec3::ONE }, Vec3::splat(0.75));
+    // 문이 아니라 물길을 트는 바람개비는 글자도 바람빛이다.
+    let color = if world.level.floor.as_ref().is_some_and(|f| f.steers(s.group)) { hex(0x76ccba) } else { color };
+    let element = match s.kind {
+        SwitchKind::Vane => Element::Wind,
+        SwitchKind::Basin => Element::Water,
+        _ => Element::Fire,
+    };
+    // 같은 색의 글자가 어느 문을 여는지, 가운데의 진이 어느 원소를 기다리는지 알려 준다.
+    if !packed {
+        rig.lucent(SealRing, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::splat(0.75));
+        devices::inlay(&mut rig, SealRune, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, color, if on { 1.0 } else { 0.85 + 0.1 * (time * 1.8 + at.x).sin() });
+    }
+    fx::sigil(rig.out, foot + Vec3::Y * 0.04, if packed { 1.1 } else { 1.9 }, element, if on { 0.95 } else { 0.4 });
+    fx::sprite(rig.out, foot + Vec3::Y * 0.3, 3.4, (color, if on { 0.5 } else { 0.22 }), (0, 0.0, 0.0));
+    if ground.is_none() && !packed {
+        // 허공의 것은 향로처럼 사슬에 매단다.
+        let top = foot + Vec3::Y * 4.6;
+        for n in 0..3 {
+            let side = turn * Quat::from_rotation_y((n as f32 + 0.5) * TAU / 3.0) * Vec3::Z * 1.12;
+            devices::cord(rig.out, CordChain, foot + side, top, 0.8);
+        }
+        devices::cord(rig.out, CordChain, top, top + Vec3::Y * 9.0, 1.4);
+    }
     let seed = (at.x * 7.0 + at.z * 13.0) as i32 as u32;
     match s.kind {
         SwitchKind::Vane => {
             let spin = Quat::from_rotation_z(if on { time * 14.0 } else { (time * 0.8 + at.x).sin() * 0.12 });
             for face in [0.0, PI] {
                 let side = Quat::from_rotation_y(face);
-                rig.lucent(if iron { WindWheel } else { Pinwheel }, Vec3::Y * 1.75 + side * Vec3::Z * 0.22, side * spin, Vec3::splat(1.15), Vec3::ONE);
+                rig.lucent(WindWheel, Vec3::Y * 1.75 + side * Vec3::Z * 0.22, side * spin, Vec3::splat(1.15), Vec3::ONE);
             }
             if on {
-                fx::sprite(rig.out, foot + Vec3::Y * 1.75, 3.0, (hex(forms::color(Some(Element::Wind))), 0.5), (0, 0.0, 0.0));
+                let hub = foot + Vec3::Y * 1.75;
+                fx::swirl(rig.out, hub, turn * Quat::from_rotation_x(FRAC_PI_2), 1.3, 1.3, 0.7);
+                for n in 0..4u32 {
+                    // 날 끝에서 뜯겨 나가는 바람 자락
+                    let spin = turn * Quat::from_rotation_z(time * 9.0 + n as f32 * TAU / 4.0);
+                    fx::trail(rig.out, hub + spin * Vec3::X * 1.2, spin * Vec3::Y, (0.12, 1.5), (hex(0x76ccba), 0.5), n * 23);
+                }
             }
         }
         SwitchKind::Basin => {
             let full = if on { 1.0 } else { s.fill as f32 / BASIN as f32 };
+            let top = Vec3::Y * (0.62 + 0.40 * full);
             if full > 0.02 {
                 rig.material = GLOW;
                 let wide = (0.76 + 0.08 * full) * 2.0;
-                rig.turned(Cylinder, Vec3::Y * (0.62 + 0.40 * full), Quat::IDENTITY, Vec3::new(wide, 0.02, wide), hex(if on { 0x6fd0ff } else { WATER }));
+                rig.turned(Cylinder, top, Quat::IDENTITY, Vec3::new(wide, 0.02, wide), hex(0x2c5866));
+                rig.out.last_mut().expect("방금 놓았다").form = RUNNING;
+            }
+            if !on && s.fill > 0 {
+                // 차오르는 동안 물이 튄다.
+                (0..2).for_each(|n| fx::splash(rig.out, foot + top, 0.9, (seed + n, (time * 1.9 + n as f32 / 2.0).fract())));
+            }
+            for n in 0..if on { 7 } else { 0 } {
+                // 넘친 물이 입술에서 방울져 떨어진다.
+                let p = (time * 1.1 + random(seed + n)).fract();
+                let way = Quat::from_rotation_y((n as f32 + 0.3 * random(n)) * TAU / 7.0) * Vec3::X;
+                fx::sprite(rig.out, foot + way * (1.02 + 0.08 * p) + Vec3::Y * (1.08 - 1.0 * p * p), 0.08, (Vec3::ONE, (1.0 - p) * 3.0), (5, random(n), 0.0));
             }
             if on {
-                fx::sprite(rig.out, foot + Vec3::Y * 1.2, 2.6, (hex(forms::color(Some(Element::Water))), 0.45), (0, 0.0, 0.0));
+                fx::sprite(rig.out, foot + Vec3::Y * 1.15, 2.6, (hex(0x52a4d4), 0.42), (0, 0.0, 0.0));
+                fx::puff(rig.out, foot + Vec3::Y * 1.25, 1.5, hex(COLD) * 0.5, (seed, (time * 0.25).fract()));
             }
         }
         _ if on => {
@@ -130,7 +167,7 @@ pub fn draw(out: &mut Vec<Instance>, world: &World, t: f32, time: f32) {
             rig.lucent(Stake, Vec3::Z * z, Quat::from_rotation_y(n as f32 * 2.0), Vec3::ONE, if ready { Vec3::ONE } else { Vec3::splat(0.45) });
         }
         if ready {
-            fx::floor(out, a.pos + Vec3::Y * 0.06, 3.0, (hex(forms::color(Some(Element::Earth))), 0.5 + 0.2 * (time * 2.0).sin()), (3, 0.0));
+            fx::sigil(out, a.pos + Vec3::Y * 0.06, 2.6, Element::Earth, 0.8 + 0.15 * (time * 2.0).sin());
         }
     }
     for p in &floor.pools {
@@ -138,8 +175,8 @@ pub fn draw(out: &mut Vec<Instance>, world: &World, t: f32, time: f32) {
         let mut rig = Rig { material: STONE, ..Rig::new(out, p.top, Quat::IDENTITY) };
         // 물이 찰 자리를 두른 갓돌
         for side in [-1.0, 1.0] {
-            rig.turned(Box, Vec3::new(0.0, 0.02, side * (size.z / 2.0 + 0.14)), Quat::IDENTITY, Vec3::new(size.x + 0.56, 0.16, 0.28), hex(0xa9c2d2));
-            rig.turned(Box, Vec3::new(side * (size.x / 2.0 + 0.14), 0.02, 0.0), Quat::IDENTITY, Vec3::new(0.28, 0.16, size.z), hex(0xa9c2d2));
+            rig.turned(Box, Vec3::new(0.0, 0.02, side * (size.z / 2.0 + 0.14)), Quat::IDENTITY, Vec3::new(size.x + 0.56, 0.16, 0.28), hex(0x7c868c));
+            rig.turned(Box, Vec3::new(side * (size.x / 2.0 + 0.14), 0.02, 0.0), Quat::IDENTITY, Vec3::new(0.28, 0.16, size.z), hex(0x7c868c));
         }
         if p.level > 0.02 && !p.frozen(tick) {
             rig.material = GLOW;
