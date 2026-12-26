@@ -27,7 +27,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
     let stood = STANDS.map(|[x, y, z]| [x, if (40.0..101.0).contains(&x) { swell(x, z) } else { y }, z]);
     stands(rig.out, at, &stood);
     super::flight::decor(rig.out, level, at);
-    // 길의 끝에 처음부터 보이는 큰 장미창. 바람을 타고 넘는 높은 벽에, 앞에 걸린 안내판을 비켜 났다.
+    // 길의 끝에 처음부터 보이는 큰 장미창. 바람을 타고 넘는 높은 벽에 났다.
     rose(rig.out, Vec3::new(at + 287.98, 23.4, -7.2), 1.8);
     // 무너진 천장 조각의 발치에 흩어진 돌과 부러진 기둥
     for (x, y, z, size) in [(50.8, 0.0, -20.0, 1.0), (51.0, 0.0, -28.0, 1.1), (68.8, 0.0, -31.0, 1.2), (85.0, 0.0, -17.0, 1.0), (84.8, 0.0, -25.4, 1.2), (99.0, 0.0, -13.4, 1.1), (137.0, 5.2, -10.8, 0.8)] {

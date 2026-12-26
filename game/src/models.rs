@@ -7,23 +7,21 @@ use sim::castle::{self, Blade, Floor, Place};
 use sim::story::{Scene, Speaker};
 use sim::sign::Prize;
 use sim::rpg::{ELEMENTS, Element, FAN, HOPPER, Skill, Ware};
-use sim::spell::Spell;
-use sim::level::{Ball as Orb, Block, Bramble, Enemy, Hook, Lesson, Level, Look, Sign, SwitchKind};
+use sim::level::{Ball as Orb, Block, Bramble, Enemy, Hook, Level, Look, SwitchKind};
 use sim::{DT, FLIP_TICKS, Player, RADIUS, STOMP_HIT, STOMP_TICKS, World};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::{Device, clock, crystal, devices, dressing, forms, fx, garden, golem, hall, heart, hub, rooms, shops, spells, theatre, throne, works};
+use crate::{clock, crystal, devices, dressing, forms, fx, garden, golem, hall, heart, hub, rooms, shops, spells, theatre, throne, works};
 use crate::fx::{Bulk, Style};
 use crate::anim::{self, Animator, Cast, FILM, FILM_RISE, RING};
 use crate::critters::Critters;
 use crate::forms::{Body, Form};
-use crate::lang::{fill, tr};
+use crate::lang::tr;
 use crate::links::Links;
-use crate::hud::{Buttons, buttons};
-use crate::pads::Binds;
+use crate::hud::COLORS;
 use crate::puppet::{Puppet, Stage, Troupe};
 use crate::outside;
-use crate::render::{BOARD, BUBBLE, CRYSTAL, ENERGY, FACET, GLOW, GRASS, Instance, LUCENT, PILLAR, PLAIN, RUNE, SKY, Sky, SOFT, SPRITE, STONE, TERRAIN, UNCAST, WHOLE};
+use crate::render::{BUBBLE, CRYSTAL, ENERGY, FACET, GLOW, GRASS, Instance, LUCENT, PILLAR, PLAIN, RUNE, SKY, Sky, SOFT, SPRITE, STONE, TERRAIN, UNCAST, WHOLE};
 use crate::shapes::Shape::{self, *};
 
 pub(crate) const WHITE: u32 = 0xfff8ea;
@@ -112,43 +110,10 @@ fn relics(rig: &mut Rig, order: usize, at: Vec3, lit: bool, time: f32) {
     }
 }
 
-/// 안내판에 적을 동작과 버튼.
-fn lesson_text(lesson: Lesson, player: usize, device: Option<Device>, pad: &Binds) -> (&'static str, String) {
-    let Buttons { jump, special, dash, attack, spell, other, .. } = match device {
-        // 도트로 찍으면 알아보기 어려운 기호는 말로 적는다.
-        Some(Device::Keyboard(1)) => Buttons { special: "/ 키".into(), dash: "쉼표".into(), attack: "마침표".into(), spell: "따옴표".into(), other: "\\ 키".into(), ..buttons(device, pad) },
-        _ => buttons(device, pad),
-    };
-    match lesson {
-        Lesson::DoubleJump => ("두 번 점프", jump),
-        Lesson::Dash => ("대시", dash),
-        Lesson::Hook => ("걸기", special),
-        Lesson::Launch => ("점프", jump),
-        Lesson::Throw => ("던지기", special),
-        Lesson::Glide => ("날기", special),
-        Lesson::Shoot => ("쏘기", attack),
-        Lesson::Wrap => ("재우기", attack),
-        Lesson::Stand => ("밟고 점프", jump),
-        Lesson::KickBall => ("공 차기", special),
-        Lesson::Ride => ("공 타기", special),
-        Lesson::WallKick => ("벽 차기", jump),
-        Lesson::Cast(element) => (Spell::of(element, player).name(), spell),
-        Lesson::Wind => ("접시 올리기", spell),
-        Lesson::Latch => ("짝의 태엽 걸기", other),
-        Lesson::Strike => ("함께 조였다 놓기", spell),
-        Lesson::Turn => ("태엽 조이기", spell),
-        Lesson::Echo => ("분신 남기기", spell),
-        Lesson::Trace => ("쥐고 달리다 놓기", spell),
-        Lesson::Mate => ("짝의 분신 남기기", other),
-        Lesson::Grip => ("거울 잡기", special),
-        Lesson::Freeze => ("빛 얼리기", if player == 0 { other } else { spell }),
-    }
-}
-
 /// 글자를 가는 상자로 쌓아 세운다. `tall`은 글자의 높이다. 그린 너비를 돌려준다.
 pub(crate) fn text(out: &mut Vec<Instance>, text: &str, center: Vec3, across: Vec3, tall: f32, color: u32) -> f32 {
     let text = tr(text);
-    // 매 틱 다시 그리므로 한 번 나눈 글자는 기억해 둔다. 팻말의 글은 몇십 가지뿐이다.
+    // 매 틱 다시 그리므로 한 번 나눈 글자는 기억해 둔다. 값표의 수는 몇십 가지뿐이다.
     thread_local!(static CUT: std::cell::RefCell<std::collections::HashMap<String, (Vec<[f32; 4]>, f32)>> = Default::default());
     let (runs, wide) = CUT.with_borrow_mut(|cut| match cut.get(text) {
         Some(known) => known.clone(),
@@ -408,11 +373,6 @@ fn castle(out: &mut Vec<Instance>, floor: &Floor) {
         let at = Vec3::new(floor.west() + 0.5 + i as f32, 0.85, 7.2 + next() * 0.6);
         rig.turned(shape, at, Quat::from_rotation_x(-0.9) * Quat::from_rotation_z(i as f32), Vec3::splat(0.5), hex(color));
     }
-    // 다음 방으로 가는 문 옆의 길잡이
-    rig.material = PLAIN;
-    for wall in floor.walls() {
-        guidepost(rig.out, Vec3::new(wall - 2.2, 0.0, -3.6), Quat::IDENTITY, 1.3);
-    }
 }
 
 /// 들고 부는 대롱. 끝의 고리가 무기마다 다르다.
@@ -573,14 +533,9 @@ fn lucent(out: &mut Vec<Instance>, shape: Shape, at: Vec3, rot: Quat, size: Vec3
     out.push(Instance { form: LUCENT, ..instance(shape, at, rot, size, Vec4::ONE, PLAIN) });
 }
 
-/// 길을 가리키는 팻말.
-pub(crate) fn guidepost(out: &mut Vec<Instance>, at: Vec3, rot: Quat, size: f32) {
-    lucent(out, Guidepost, at, rot, Vec3::splat(size));
-}
-
-/// 연출의 눈이 비켜 갈 배경. 홀로 서서 뒤의 것을 가리는 팻말과 바람개비다.
+/// 연출의 눈이 비켜 갈 배경. 홀로 서서 뒤의 것을 가리는 바람개비다.
 pub fn clutter(scenery: &[Instance]) -> Vec<Block> {
-    let kinds = [(Guidepost, Vec3::Y, Vec3::new(0.9, 1.1, 0.2)), (Pinwheel, Vec3::ZERO, Vec3::new(1.0, 1.0, 0.2))];
+    let kinds = [(Pinwheel, Vec3::ZERO, Vec3::new(1.0, 1.0, 0.2))];
     let block = |i: &Instance| {
         let (_, at, half) = kinds.into_iter().find(|k| k.0 as u32 == i.shape)?;
         let (size, rot, _) = i.model.to_scale_rotation_translation();
@@ -1132,85 +1087,47 @@ fn swell(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, look: Danger, color: u32
     }
 }
 
-/// 나란한 두 안내판의 간격이 5.4라, 판은 이보다 넓지 않다.
-const SIGN_WIDE: f32 = 5.15;
-
-/// 두 사람의 버튼을 보여 주는 안내판.
-fn signs(out: &mut Vec<Instance>, world: &World, devices: [Option<Device>; 2], pad: &Binds, t: f32) {
-    // 아직 못 하는 동작의 안내판은 배운 뒤에 나타난다.
-    let known = || world.level.signs.iter().filter(|s| s.lesson.skill().is_none_or(|skill| world.can(skill)));
-    for sign in known() {
-        // 혼자면 비어 있는 자리의 안내는 필요 없다.
-        // 바람길에 실려 가는 동안에는 읽을 것이 없고, 판이 사람을 가리기만 한다.
-        let Some(reader) = world.players[sign.player].as_ref().filter(|p| p.stream.is_none() && (!matches!(sign.lesson, Lesson::Latch | Lesson::Mate) || world.solo())) else { continue };
-        // 둘이면 얼리기는 2P의 일이고, 손잡이는 판 하나에 두 사람의 버튼을 함께 적는다.
-        if matches!(sign.lesson, Lesson::Freeze | Lesson::Grip) && sign.player == 0 && !world.solo() {
-            continue;
-        }
-        let open = unveiled(sign, known(), reader.prev_pos.lerp(reader.pos, t));
-        if open == 0.0 {
-            continue;
-        }
-        let (action, mut button) = lesson_text(sign.lesson, sign.player, devices[sign.player], pad);
-        if sign.lesson == Lesson::Grip && !world.solo() {
-            button = format!("{} · {button}", lesson_text(sign.lesson, 0, devices[0], pad).1);
-        }
-        let first = out.len();
-        let upper = text(out, action, sign.pos + Vec3::Y * 0.6, sign.across, 1.15, DARK);
-        let lower = text(out, &button, sign.pos - Vec3::Y * 0.65, sign.across, 1.05, 0xd9461a);
-        let letters = upper.max(lower);
-        // 긴 말은 틀 안에 들게 줄인다.
-        let (wide, fit) = (((letters + 1.0) / 4.86 * 5.5).min(SIGN_WIDE), ((SIGN_WIDE - 0.75) / letters).min(1.0));
-        let around = |size: Vec3, lean: Quat| Mat4::from_translation(sign.pos) * Mat4::from_quat(lean) * Mat4::from_scale(size) * Mat4::from_translation(-sign.pos);
-        out[first..].iter_mut().for_each(|part| part.model = around(Vec3::splat(fit), Quat::IDENTITY) * part.model);
-        let turn = Quat::from_rotation_arc(Vec3::X, sign.across);
-        out.push(instance(SignBoard, sign.pos - turn * Vec3::Z * 0.1, turn, Vec3::new(wide / 5.5, 1.25, 1.0), Vec4::ONE, PLAIN));
-        // 미로처럼 위에서 내려다보면 판을 눕혀야 글자가 읽힌다.
-        let camera = &world.cameras[sign.player];
-        let dive = (camera.eye() - camera.target()).normalize().y;
-        let above = ((dive - 0.6) / 0.2).clamp(0.0, 1.0);
-        let lean = Quat::from_axis_angle(sign.across, -dive.asin() * above);
-        // 눕힌 판은 눈에 가까워 위쪽 정보를 덮으므로 줄인다.
-        let size = 1.0 - 0.45 * above;
-        for part in &mut out[first..] {
-            part.form = BOARD;
-            part.model = around(Vec3::new(size, open * size, size), lean) * part.model;
-        }
+/// 상이 몇이나 되는지 늘어놓는 수와, 그 하나의 모형과 색. 글 대신 센다.
+fn hoard(prize: Prize) -> Vec<(Shape, Vec3)> {
+    match prize {
+        Prize::Coins(coins) => vec![(Coin, Vec3::ONE); coins as usize],
+        Prize::Xp(xp) => vec![(Flower, hex(0xc9a4ff)); (xp / 5) as usize],
+        // 두 사람이 하나씩 받는다.
+        Prize::Point => COLORS.map(|own| (Star, hex(own))).to_vec(),
     }
 }
 
-/// 펼쳐진 만큼. 같은 줄의 앞 안내판을 지나 그것이 화면에서 사라질 때까지는 접혀 있다. 겹쳐 보이면 둘 다 읽을 수 없다.
-fn unveiled<'a>(sign: &Sign, all: impl Iterator<Item = &'a Sign>, reader: Vec3) -> f32 {
-    let ahead = Vec3::Y.cross(sign.across);
-    let covers = |s: &&Sign| {
-        let gap = sign.pos - s.pos;
-        s.player == sign.player && s.across.dot(sign.across) > 0.99 && (5.0..25.0).contains(&gap.dot(ahead)) && gap.dot(sign.across).abs() < 2.0 && gap.y.abs() < 2.0
-    };
-    all.filter(covers).map(|s| (((reader - s.pos).dot(ahead) - 3.5) / 1.0).clamp(0.0, 1.0)).fold(1.0, f32::min)
-}
-
-/// 보스를 이기면 떨어지는 팻말. 치면 판이 돌고 다음 상이 보인다.
-fn prize_sign(out: &mut Vec<Instance>, world: &World, floor: &Floor, t: f32) {
+/// 보스를 이기면 떨어지는 쇠 등롱. 속에서 빛나는 것과 둘레의 수가 박힐 때 받을 상이고, 치면 통째로 돌며 다음 상으로 바뀐다.
+fn spoils(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t: f32) {
     let Some(sign) = &floor.sign else { return };
     let at = sign.prev_pos.lerp(sign.pos, t);
-    if !floor.signed {
-        fx::landing(out, at.with_y(sign.foot), at.y - sign.foot);
-    }
-    // 보는 사람 쪽으로 세운다. 둘이면 앞뒤 모두 글자가 있다.
+    // 상의 고리는 보는 사람 쪽을 향한다.
     let across = world.players.iter().position(Option::is_some).map_or(Vec3::X, |i| world.cameras[i].right());
     let since = (sign.ticks - sign.hit_at) as f32 + if floor.signed { 0.0 } else { t };
-    let spin = if sign.hits > 0 { TAU * (1.0 - since / 24.0).max(0.0).powi(2) } else { 0.0 };
-    let turn = Quat::from_rotation_y(spin) * Quat::from_rotation_y((-across.z).atan2(across.x));
-    let (word, icon) = match sign.prize {
-        Prize::Coins(coins) => (fill("{0}냥", &[&coins]), Coin),
-        Prize::Xp(xp) => (fill("경험 {0}", &[&xp]), Flower),
-        Prize::Point => ("성장 +1".to_owned(), Pinwheel),
-    };
-    prop(out, icon, at + Vec3::Y * 1.4, turn, 1.0);
-    lucent(out, PriceTag, at, turn, Vec3::splat(1.42));
-    for face in [turn, turn * Quat::from_rotation_y(PI)] {
-        text(out, &word, at + face * Vec3::Z * 0.1, face * Vec3::X, 0.75, DARK);
+    let fresh = if sign.hits > 0 { (1.0 - since / 24.0).max(0.0) } else { 0.0 };
+    let turn = Quat::from_rotation_y(TAU * fresh.powi(2)) * Quat::from_rotation_y((-across.z).atan2(across.x));
+    if !floor.signed {
+        // 빛기둥은 등롱의 밑바닥에서 끝난다.
+        fx::landing(out, at.with_y(sign.foot), at.y - sign.foot - 0.7);
+        // 매달려 있던 사슬이 끊긴 채 따라온다.
+        devices::cord(out, CordChain, at + Vec3::Y * 1.6, at + Vec3::new((time * 5.0).sin() * 0.25, 3.0, 0.0), 1.4);
     }
+    lucent(out, CageLamp, at, turn, Vec3::ONE);
+    let hoard = hoard(sign.prize);
+    // 별은 불빛과 색이 겹치지 않게 희게 빛내고, 앞을 가리는 빛을 줄인다.
+    let (shape, color, size, glow) = match hoard[0] {
+        (Star, _) => (Star, hex(0xfff0c0) * 1.8, 1.15, 0.2),
+        (shape, color) => (shape, color, 1.25, 0.55),
+    };
+    let mut rig = Rig::new(out, at, turn);
+    rig.lucent(shape, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(size), color);
+    // 치면 둘레의 것이 모였다가 다음 상으로 퍼진다.
+    let far = 1.55 - 0.8 * fresh;
+    for (n, &(shape, color)) in hoard.iter().enumerate() {
+        let round = Quat::from_rotation_z(n as f32 / hoard.len() as f32 * TAU);
+        rig.lucent(shape, round * Vec3::X * far + Vec3::Y * 0.35, Quat::IDENTITY, Vec3::splat(0.62), color);
+    }
+    fx::sprite(out, at, 3.4 + 2.0 * fresh, (color * hex(0xffc46b), glow + 0.45 * fresh), (0, 0.0, 0.0));
 }
 
 /// 안뜰에 놀러 온 친구들. 싸울 때보다 작게 그린다. 모리는 상점과 함께 그린다.
@@ -1445,8 +1362,6 @@ fn camp(out: &mut Vec<Instance>, level: &Level) {
 pub fn actors(
     world: &World,
     t: f32,
-    devices: [Option<Device>; 2],
-    pad: &Binds,
     casts: &[Cast; 2],
     animators: &[Animator; 2],
     forms: &[Form; 2],
@@ -1460,14 +1375,13 @@ pub fn actors(
     // 규칙이 멈춘 연출에서도 숨 쉬고 일렁이는 것의 시각
     let alive = time + idle;
     blocks(&mut out, world);
-    signs(&mut out, world, devices, pad, t);
     switches(&mut out, world, links, (t, time));
     puzzles(&mut out, world, (t, time));
     if let Some(floor) = &world.level.floor {
         treasures(&mut out, world, floor, alive, t);
         friends(&mut out, &mut bones, troupe, world, floor, alive);
         gate_dust(&mut out, world);
-        prize_sign(&mut out, world, floor, t);
+        spoils(&mut out, world, floor, alive, t);
         dangers(&mut out, &mut bones, (troupe, puppet), world, floor, t, time);
         passages(&mut out, world, floor, alive, t);
         nets(&mut out, world, floor, alive);
@@ -1906,17 +1820,5 @@ mod tests {
             assert!(ring(12.0) > 11.0, "{place:?} {}", ring(12.0));
             assert_eq!(ring(60.0), 0.0, "{place:?}");
         }
-    }
-
-    /// 겹쳐 보이는 안내판은 앞의 것을 지난 뒤에 펴지고, 나란한 판은 늘 서로 닿지 않는다.
-    #[test]
-    fn signs_never_cover_each_other() {
-        assert!(SIGN_WIDE * 5.58 / 5.5 < 5.4);
-        let level = Level::of(Place::Crystal);
-        let hall: Vec<&Sign> = level.signs.iter().filter(|s| s.player == 0 && s.pos.x < -700.0).collect();
-        let open = |x: f32| hall.iter().map(|s| unveiled(s, level.signs.iter(), s.pos.with_x(x))).collect::<Vec<_>>();
-        assert_eq!(open(hall[0].pos.x - 5.0), [1.0, 0.0, 0.0]);
-        assert_eq!(open(hall[0].pos.x + 4.5), [1.0, 1.0, 0.0]);
-        assert_eq!(open(hall[1].pos.x + 4.5), [1.0; 3]);
     }
 }

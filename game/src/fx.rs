@@ -343,7 +343,7 @@ pub fn falling(out: &mut Vec<Instance>, spot: Vec3, wide: f32, height: f32, near
     light(out, Cylinder, spot + Vec3::Y * height / 2.0, Quat::IDENTITY, Vec3::new(wide * 0.8, height, wide * 0.8), (color, 0.22 + 0.30 * near), (PILLAR, tinted(2, 0, 0.0)));
 }
 
-/// 팻말이 박힐 자리와 거기까지의 길.
+/// 상이 든 등롱이 떨어질 자리와 거기까지의 길.
 pub fn landing(out: &mut Vec<Instance>, spot: Vec3, height: f32) {
     let color = hex(GOLD);
     floor(out, spot + Vec3::Y * 0.06, 2.6, (color, 1.0), (3, 0.0));

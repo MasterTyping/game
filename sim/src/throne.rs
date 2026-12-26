@@ -5,7 +5,7 @@
 use glam::{Quat, Vec3};
 
 use crate::arena::{Shape, Stage};
-use crate::boss::{Arena, Beat, Boss, HazardKind, Prop, PropKind, Touch};
+use crate::boss::{Arena, Beat, Boss, HazardKind, PropKind, Touch};
 use crate::castle::{Door, Floor, Place};
 use crate::level::Level;
 use crate::rooms::Bot;
@@ -431,29 +431,6 @@ pub(crate) fn aid(w: &World, i: usize, boss: &Boss) -> Option<(Vec3, bool)> {
     heart::aid(w, i, boss)
 }
 
-/// 지금 해야 할 일. 화면 아래에 뜬다.
-pub(crate) fn hint(b: &Boss, props: &[Prop]) -> Option<&'static str> {
-    let guards = || props.iter().filter(|p| p.kind.guards());
-    if guards().next().is_some() {
-        return Some(if guards().any(|p| p.down > 0) { "남은 하나도 어서 멈춰라!" } else { "거울과 바람개비를 함께 멈춰라" });
-    }
-    match b.act {
-        _ if b.dazed > 0 => Some("비틀거린다! 지금 몰아쳐라"),
-        act::CHANGE if b.phase > 0 => Some("공주를 따라 올라가라"),
-        act::WHIRL => Some("회오리가 가는 길에서 비켜라"),
-        act::GUST => Some("바람 칼을 뛰어넘어라"),
-        act::HAMMER => Some("열쇠를 피하고 박히면 때려라"),
-        act::WIND => Some("도는 시곗바늘을 뛰어넘어라"),
-        act::MIRROR => Some("거울 빛이 만나는 곳을 벗어나라"),
-        act::BLOOM => Some("수정이 솟지 않는 줄로 피해라"),
-        act::CLOAK => Some("사라졌다! 반대쪽을 조심해라"),
-        act::ARIA => Some("음표가 없는 줄로 피해라"),
-        act::SOAR => Some("방울을 탔다! 쏴서 떨어뜨려라"),
-        act::RAINBOW => Some("굴러오는 무지개를 뛰어넘어라"),
-        _ => None,
-    }
-}
-
 /// 할 일 줄에 적을 다음 목표. 무대에서는 없다.
 pub(crate) fn goal(w: &World) -> Option<&'static str> {
     match w.room()? {
@@ -706,7 +683,7 @@ mod tests {
         }
     }
 
-    /// 장치를 하나도 풀지 않고 맞히기만 해도 끝난다. 무지개 모습의 약점은 넷을 모두 돌고, 도움말은 늘 화면에 들어간다.
+    /// 장치를 하나도 풀지 않고 맞히기만 해도 끝난다. 무지개 모습의 약점은 넷을 모두 돈다.
     #[test]
     fn plain_bubbles_always_win_in_the_end() {
         let mut w = stage(0, (act::DRIFT, 1), &[0]);
@@ -731,7 +708,6 @@ mod tests {
                 weak.push(b.weakness());
             }
             assert!(b.phase >= 8 || !b.guard);
-            assert!(b.hint(&floor.props).is_none_or(|h| h.chars().count() <= 22));
         }
         panic!("이기지 못했다");
     }

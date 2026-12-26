@@ -129,20 +129,6 @@ impl Spell {
             Spell::Ember => "불씨",
         }
     }
-
-    /// 처음 배울 때 보여 주는 한 줄.
-    pub fn about(self) -> &'static str {
-        match self {
-            Spell::Gust => "공과 바람개비와 동료를 밀어낸다",
-            Spell::Whirl => "누구든 띄우고 공을 끌어모은다",
-            Spell::Pillar => "딛고, 막고, 발판을 누른다",
-            Spell::Vine => "말뚝이나 돌기둥까지 다리를 놓는다",
-            Spell::Jet => "누르는 동안 물받이를 채운다",
-            Spell::Frost => "움직이는 것과 고인 물을 얼린다",
-            Spell::Oil => "바닥이나 금 간 벽에 묻힌다",
-            Spell::Ember => "화로를 켜고 기름을 터뜨린다",
-        }
-    }
 }
 
 /// 언 동안 제 시계만 멈춘다. 녹으면 멈춘 데서 이어 간다.

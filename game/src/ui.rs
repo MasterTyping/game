@@ -106,7 +106,7 @@ pub enum Style {
 }
 
 /// `skin.png`에 있는 순서.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Icon {
     Coin,
     Key,
@@ -157,8 +157,13 @@ impl Ui {
 
     /// `radius`를 크게 주면 동그랗게 잘린다.
     pub fn picture(&mut self, picture: usize, at: Vec2, size: Vec2, radius: f32, tint: Vec4) {
+        self.crop(picture, Vec4::new(0.0, 0.0, 1.0, 1.0), at, size, radius, tint);
+    }
+
+    /// 그림의 `part`(왼쪽, 위, 오른쪽, 아래. 0~1)만 그린다.
+    pub fn crop(&mut self, picture: usize, part: Vec4, at: Vec2, size: Vec2, radius: f32, tint: Vec4) {
         // 픽셀에 맞추지 않으면 도트가 번진다.
-        self.push(at.round(), size.round(), tint, Vec4::ZERO, 0.0, radius, PICTURE + picture as u32);
+        self.quads.push(Quad { at: at.round(), size: size.round(), uv: part, color: tint, border: Vec4::ZERO, radius, width: 0.0, kind: PICTURE + picture as u32, from: 0 });
     }
 
     /// `from`에서 `to`로 표정이 바뀌는 네모난 얼굴. `eyes`는 그림에서 두 눈의 자리(0~1)와 눈꺼풀의 높이다.
@@ -313,7 +318,7 @@ impl Ui {
     }
 }
 
-/// 안내판에 쓰는 글자를 나눌 줄의 수.
+/// 값표에 쓰는 글자를 나눌 줄의 수.
 pub const DOTS: f32 = 36.0;
 
 /// 글자를 네모로 나눈다. 이어진 점을 [왼쪽, 위, 너비, 높이]로 묶고 전체 너비와 함께 돌려준다.

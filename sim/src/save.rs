@@ -58,7 +58,7 @@ pub(crate) struct Floor {
     /// 열린 채로 남는 문.
     gates: Vec<bool>,
     boss: bool,
-    /// 팻말의 상을 받았다.
+    /// 보스 뒤의 등롱에서 상을 받았다.
     #[serde(default)]
     signed: bool,
 }
@@ -85,7 +85,7 @@ impl World {
     pub fn restore(&mut self, save: &Save) -> bool {
         let Progress { party, heroes, drain, faints, told, place, floor: saved, away } = &save.progress;
         let owned = |w: &usize| *w < WEAPONS.len() && party.weapons.contains(w);
-        // 케이크와 팻말에서 얻은 만큼은 레벨보다 더 자랄 수 있다.
+        // 케이크와 등롱에서 얻은 만큼은 레벨보다 더 자랄 수 있다.
         let most = party.level as usize + 1 + party.wares.iter().filter(|w| **w == Ware::Cake).count() + party.signs.len();
         // 레벨이 지나치게 크면 다음 경험치를 셈하다 넘친다.
         let fits = save.version == VERSION

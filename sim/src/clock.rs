@@ -653,27 +653,6 @@ pub(crate) fn aid(w: &World, i: usize, boss: &Boss) -> Option<(Vec3, bool)> {
     near(PropKind::Bomb).filter(clear).map(|q| (q.pos, true)).or(astray)
 }
 
-/// 지금 해야 할 일. 화면 아래에 뜬다.
-pub(crate) fn hint(b: &Boss, props: &[Prop]) -> Option<&'static str> {
-    // 도둑도 이 함수를 쓰는데 동작의 번호가 다르다.
-    let doing = |act| b.kind == Place::Clock && (b.act == act || b.over.iter().any(|l| l.act == act));
-    let any = |kind| props.iter().any(|p| p.kind == kind && p.flung.is_none());
-    match () {
-        _ if b.kind == Place::Clock && b.phase == face::LOST && b.beat == 0 => Some("바깥 시각이 떨어진다! 안쪽으로!"),
-        _ if b.act == act::DIZZY => Some("태엽이 풀렸다! 몰아쳐라"),
-        _ if b.chain.is_some() => Some("묶였다! 지금 때려라"),
-        _ if doing(act::CHARGE) => Some("종 기둥 뒤로 꾀어내라"),
-        _ if doing(act::TONGUE) => Some("훑는 바늘을 뛰어넘어라"),
-        _ if b.guard && doing(act::CHIME) => Some("발판을 밟아 사슬로 묶어라"),
-        _ if doing(act::CHIME) => Some("도는 시곗바늘을 뛰어넘어라"),
-        _ if doing(act::PENDULUM) => Some("똑딱! 양쪽 물결을 뛰어넘어라"),
-        _ if any(PropKind::Gear) => Some("톱니를 뛰어넘거나 부숴라"),
-        _ if any(PropKind::Plate) => Some("발판을 밟아 사슬로 묶어라"),
-        _ if any(PropKind::Bomb) => Some("내려찍기나 갈고리로 폭탄을 날려라"),
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     /// 확인용 명령이 적어 둔 방: 시계판에서 시작한 두 사람이 스스로 끝까지 푼다.
@@ -756,8 +735,6 @@ mod tests {
                 hits[phase] += (0..2).filter(|&i| w.heroes[i].hp < hp[i] - 5.0).count();
                 broken += u32::from(boss(&mut w).dazed == BROKEN);
                 crashed += u32::from(b.act == act::CHARGE && boss(&mut w).dazed == CRASH);
-                let floor = w.level.floor.as_ref().unwrap();
-                assert!(hint(floor.boss.as_ref().unwrap(), &floor.props).is_none_or(|h| h.chars().count() <= 22));
                 assert!(w.tick < 60 * 400);
             }
             println!("{who:?} 단계마다 {:?}초, 맞음 {hits:?}, 부순 갑옷 {broken}, 벽에 박은 {crashed}", ticks.map(|t| t / 60));

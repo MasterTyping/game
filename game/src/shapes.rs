@@ -58,10 +58,6 @@ pub enum Shape {
     Suitcase,
     Armchair,
     Woodlog,
-    /// 앞면이 +z를 보고, 원점은 양피지 한가운데다.
-    SignBoard,
-    /// 앞뒤가 같은 판. 말뚝이 1.55 아래까지 내려간다.
-    PriceTag,
     /// 물건을 놓는 면이 0.35, 바닥이 -0.5다.
     Stand,
     Banner,
@@ -71,8 +67,6 @@ pub enum Shape {
     SavePost,
     /// 원점은 기둥에 매인 자리다. 흰 천이라 게임에서 색을 입힌다.
     SaveFlag,
-    /// 원점은 바닥이고 +x를 가리킨다.
-    Guidepost,
     /// 뾰족한 홍예의 돌문틀. 안쪽 반너비가 1.2이고 뒤는 막혀 있다. 원점은 바닥에서 1.95 위다.
     Portal,
     /// 보스의 몸. 저마다의 뼈대를 따르고, 눈과 손에 든 것은 게임이 뼈에 붙인다.
@@ -241,7 +235,7 @@ pub enum Shape {
     Ruin,
     Spire,
     Arcade,
-    // 함께 쓰는 가구의 나머지. `assets/props.py`가 `SignBoard`부터의 것과 한 파일에 담는다.
+    // 함께 쓰는 가구의 나머지. `assets/props.py`가 `Stand`부터의 것과 한 파일에 담는다.
     /// 왼쪽 문짝. 원점이 경첩이고 +x로 뻗는다. 오른쪽은 뒤집어 쓴다.
     DoorLeaf,
     /// `Portal`과 같은 자리에 놓는 잠긴 문의 빗장과 사슬, 문의 색을 입는 글자.
@@ -1074,16 +1068,13 @@ const CAMP: [(Shape, &str); 5] = [
     (Shape::Armchair, "SM_Armchair"),
     (Shape::Woodlog, "SM_Woodlog_02"),
 ];
-const PROPS: [(Shape, &str); 10] = [
-    (Shape::SignBoard, "SignBoard"),
-    (Shape::PriceTag, "PriceTag"),
+const PROPS: [(Shape, &str); 7] = [
     (Shape::Stand, "Stand"),
     (Shape::Banner, "Banner"),
     (Shape::Coin, "Coin"),
     (Shape::Key, "Key"),
     (Shape::SavePost, "SavePost"),
     (Shape::SaveFlag, "SaveFlag"),
-    (Shape::Guidepost, "Guidepost"),
     (Shape::Portal, "Portal"),
 ];
 const FITTINGS: [(Shape, &str); 10] = [
@@ -1768,7 +1759,7 @@ mod tests {
             let part = &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize];
             assert!(!part.is_empty() && part.len() % 3 == 0);
             // 단위나 축이 틀리면 크기를 벗어난다. 극장의 조각은 극장의 축에서 잰 자리째 짜여 있다.
-            let reach = if shape >= Shape::TierA { 33.0 } else if matches!(shape, Shape::HighSeat | Shape::HallWindow | Shape::HallGlass) { 10.0 } else if shape >= Shape::OakTree { 7.0 } else if matches!(shape, Shape::SignBoard | Shape::Banner | Shape::SavePost | Shape::Portal | Shape::Thief | Shape::ThiefRunes) { 3.6 } else if matches!(shape, Shape::Palang | Shape::Jekkak | Shape::GolemHorn) { 3.0 } else { 2.5 };
+            let reach = if shape >= Shape::TierA { 33.0 } else if matches!(shape, Shape::HighSeat | Shape::HallWindow | Shape::HallGlass) { 10.0 } else if shape >= Shape::OakTree { 7.0 } else if matches!(shape, Shape::Banner | Shape::SavePost | Shape::Portal | Shape::Thief | Shape::ThiefRunes) { 3.6 } else if matches!(shape, Shape::Palang | Shape::Jekkak | Shape::GolemHorn) { 3.0 } else { 2.5 };
             assert!(part.iter().all(|v| v.position.abs().max_element() < reach && (v.normal.length() - 1.0).abs() < 1e-2));
             // 보스와 적은 재질 색만 쓴다. 째깍과 도둑의 옷에는 원단이, 팔랑의 옷과 머리카락에는 무늬가 있고, 아리 공주와 팔랑의 얼굴은 텍스처에 눈꺼풀과 입속을 색으로 덧댄 것이다.
             assert!(matches!(shape, Shape::Jekkak | Shape::Thief | Shape::ThiefHood | Shape::Ari | Shape::AriHead | Shape::Palang | Shape::PalangFace | Shape::PalangHair | Shape::PalangArms) || shape >= Shape::OakTree || part.iter().all(|v| (v.layer > 0) == (shape < Shape::Palang)), "{shape:?} 텍스처");
