@@ -322,8 +322,9 @@ fn perform(b: &Boss, a: &mut Arena, act: u32, level: u32, t: u32) -> bool {
         act::WIND => {
             // 째깍의 시곗바늘을 자리의 크기에 맞춘다. 긴 바늘은 땅의 끝까지 닿는다.
             let (mut long, short, life) = clock::HANDS[level as usize - 1];
-            // 마주 오는 두 바늘 사이에서 뛰지 않고도 빠져나올 틈이 있게 느리게 돈다.
+            // 마주 오는 두 바늘은 축 가까이 선 사람을 가둔다. 같은 쪽으로 돌려 뛰지 않고도 빠져나올 틈을 남긴다.
             long *= 0.8;
+            let short = short.abs();
             if t == 1 {
                 let deep = a.east.min(18.0) - 1.0;
                 a.beam(Vec3::Y * 0.5, Vec3::X * deep, long, clock::HAND_WAIT, life);
