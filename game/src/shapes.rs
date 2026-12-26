@@ -532,6 +532,16 @@ pub enum Shape {
     OrganConsole,
     HeartBellows,
     FallenPipe,
+    // 듣는 방. 원점과 크기는 `assets/dressing/listen.py`에 있다.
+    HallTier,
+    HallWell,
+    HallFlight,
+    Listener,
+    ListenerSlot,
+    DroppedVeil,
+    HallBay,
+    HallGrate,
+    SingingBowl,
     // ---- 안뜰 ----
     // ---- 가게 ----
     // 칸은 여기까지다.

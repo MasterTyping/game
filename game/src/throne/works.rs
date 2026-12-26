@@ -1,21 +1,30 @@
 //! 무지개 옥좌에 새로 짓는 장치의 모형과 그림과 소리. 칸마다의 뜻은 `crate::works::Works`에 있다.
 
-use glam::Vec3;
+use glam::{Quat, Vec3};
+use sim::throne::listen::{CAUGHT, HOME, STAMP};
 use sim::throne::steps::{DONE, PIPES, SCALE, SET, TREAD};
 use sim::{NOTICE_TICKS, World};
 
-use super::{banquet, organ};
+use super::{banquet, listen, organ};
 use crate::fx;
 use crate::hud::COLORS;
-use crate::render::Instance;
+use crate::models::instance;
+use crate::render::{Instance, PLAIN};
 use crate::shapes::Shape;
-use crate::sound::{BELL, HISS, IRON, Note, ORGAN, TAIKO, TOLL, WOOD};
+use crate::sound::{BELL, CELLO, CHOIR, FLUTE, HARP, HISS, IRON, Note, ORGAN, TAIKO, TOLL, WIND, WOOD};
 use crate::works::Works;
 
 /// 오르간의 관 하나. 바람이 새는 소리가 먼저 난다.
 macro_rules! pipe {
     ($high:expr) => {
         (0.3, &[Note::new(&ORGAN, 0.0, 0.26, $high, $high, 1.0), Note::new(&HISS, 0.0, 0.03, 1800.0, 1200.0, 0.12)])
+    };
+}
+
+/// 창에서 내려오는 노래의 한 음.
+macro_rules! sung {
+    ($high:expr, $loud:expr) => {
+        (0.3, &[Note::new(&CHOIR, 0.0, 0.5, $high, $high, $loud), Note::new(&FLUTE, 0.02, 0.4, $high, $high, 0.4), Note::new(&HARP, 0.0, 0.2, $high / 2.0, $high / 2.0, 0.5)])
     };
 }
 
@@ -58,9 +67,22 @@ pub const WORKS: Works = Works {
             (Shape::HeartBellows, "HeartBellows"),
             (Shape::FallenPipe, "FallenPipe"),
         ],
+    ), (
+        include_bytes!("../../assets/dressing/listen.glb"),
+        &[
+            (Shape::HallTier, "HallTier"),
+            (Shape::HallWell, "HallWell"),
+            (Shape::HallFlight, "HallFlight"),
+            (Shape::Listener, "Listener"),
+            (Shape::ListenerSlot, "ListenerSlot"),
+            (Shape::DroppedVeil, "DroppedVeil"),
+            (Shape::HallBay, "HallBay"),
+            (Shape::HallGrate, "HallGrate"),
+            (Shape::SingingBowl, "SingingBowl"),
+        ],
     )],
     standing: &[],
-    plain: &[Shape::HangingChain, Shape::PrintTile, Shape::BanquetTable, Shape::BanquetLeg, Shape::GulfRail, Shape::OrganStep, Shape::OrganCase, Shape::OrganPipes, Shape::OrganFoot, Shape::OrganCrown],
+    plain: &[Shape::HangingChain, Shape::PrintTile, Shape::BanquetTable, Shape::BanquetLeg, Shape::GulfRail, Shape::OrganStep, Shape::OrganCase, Shape::OrganPipes, Shape::OrganFoot, Shape::OrganCrown, Shape::HallTier, Shape::HallWell, Shape::HallBay],
     jutting: &[],
     scene,
     cue,
@@ -107,6 +129,21 @@ pub const WORKS: Works = Works {
         pipe!(1174.7),
         pipe!(1397.0),
         pipe!(1568.0),
+        // 듣는 방: 휘장이 떨어져 덮는 소리, 쇠판의 울림, 노래가 멎고 의자들이 숨을 들이쉬는 소리, 의자가 돌아앉는 소리.
+        (0.6, &[Note::new(&HISS, 0.0, 0.25, 1400.0, 260.0, 0.8), Note::new(&TAIKO, 0.10, 0.2, 82.0, 44.0, 1.0), Note::new(&WOOD, 0.02, 0.06, 240.0, 150.0, 0.5)]),
+        (0.6, &[Note::new(&IRON, 0.0, 0.3, 196.0, 190.0, 1.0), Note::new(&TAIKO, 0.0, 0.12, 96.0, 58.0, 0.9), Note::new(&TOLL, 0.02, 0.6, 294.0, 294.0, 0.5)]),
+        (0.5, &[Note::new(&WIND, 0.0, 0.5, 300.0, 900.0, 0.8), Note::new(&WOOD, 0.08, 0.05, 160.0, 120.0, 0.7), Note::new(&WOOD, 0.2, 0.05, 130.0, 100.0, 0.7), Note::new(&CELLO, 0.0, 0.7, 98.0, 92.5, 0.5)]),
+        (0.45, &[Note::new(&WOOD, 0.0, 0.07, 170.0, 120.0, 1.0), Note::new(&IRON, 0.05, 0.08, 330.0, 300.0, 0.4)]),
+        // 창에서 내려오는 말 없는 노래 아홉 음. 마지막 음은 맺지 못하고 늘어진다.
+        sung!(440.0, 1.0),
+        sung!(523.2, 1.0),
+        sung!(659.3, 1.0),
+        sung!(587.4, 1.0),
+        sung!(523.2, 1.0),
+        sung!(440.0, 1.0),
+        sung!(493.9, 1.0),
+        sung!(392.0, 1.0),
+        sung!(370.0, 0.7),
     ],
 };
 
@@ -114,6 +151,7 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     let here = |n: usize| world.room().is_none_or(|r| r == n);
     if here(0) { banquet::alive(out, world, time, t) }
     if here(1) { organ::alive(out, world, time, t) }
+    if here(2) { listen::alive(out, world, time, t) }
 }
 
 fn cue(out: &mut Vec<Instance>, at: Vec3, n: u8, age: f32, seed: u32) {
@@ -136,6 +174,20 @@ fn cue(out: &mut Vec<Instance>, at: Vec3, n: u8, age: f32, seed: u32) {
         }
         _ if (PIPES[0]..PIPES[1] + SCALE).contains(&n) => fx::ring(out, at + Vec3::Y * 0.07, 2.2, COLORS[usize::from(n >= PIPES[1])], run(24.0)),
         _ if TREAD.contains(&n) => fx::ring(out, at + Vec3::Y * 0.07, 2.2, COLORS[usize::from(n == TREAD[1])], run(24.0)),
+        CAUGHT => {
+            // 휘장이 머리 위로 떨어졌다가 바닥으로 스민다.
+            if let Some(p) = run(52.0) {
+                let (drop, sink) = ((1.0 - p * 3.0).max(0.0), ((p - 0.6) / 0.4).max(0.0));
+                let size = Vec3::new(1.0 + sink * 0.5, (1.0 - sink).max(0.02), 1.0 + sink * 0.5);
+                out.push(instance(Shape::DroppedVeil, at + Vec3::Y * (drop * drop * 5.0 - 0.5), Quat::from_rotation_y(seed as f32), size, Vec3::splat(1.3).extend(1.0), PLAIN));
+            }
+            fx::ring(out, at - Vec3::Y * 0.42, 6.0, fx::DANGER, run(30.0));
+        }
+        STAMP => {
+            fx::ring(out, at + Vec3::Y * 0.1, 9.0, 0xffc860, run(40.0));
+            fx::burst(out, at, 2.4, 0x8c867c, (seed, age / 34.0));
+        }
+        HOME => fx::ring(out, at, 6.0, fx::DANGER, run(26.0)),
         _ => {}
     }
 }

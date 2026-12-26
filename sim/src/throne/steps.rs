@@ -73,7 +73,7 @@ pub const TREAD: [u8; 2] = [3, 4];
 pub const PIPES: [u8; 2] = [5, 5 + SCALE];
 pub const SCALE: u8 = 18;
 
-/// 감아 오르는 길의 반지름. 한 바퀴가 여덟 칸이다.
+/// 오르간을 감아 오르는 길의 반지름. 한 바퀴가 여덟 칸이다.
 pub const ROUND: f32 = CELL * 8.0 / TAU;
 /// 감아 오르는 길에서 한 층으로 치는 높이.
 const STOREY: f32 = 4.0;
@@ -112,9 +112,10 @@ pub struct Lane {
 pub struct Coil {
     /// 길의 처음 높이에서 축의 자리.
     pub axis: Vec3,
-    /// 처음의 각도(동쪽이 0이고 남쪽이 π/2)와 1m마다 오르는 높이.
+    /// 처음의 각도(동쪽이 0이고 남쪽이 π/2)와 1m마다 오르는 높이와, 길의 가운데의 반지름.
     pub start: f32,
     pub rise: f32,
+    pub round: f32,
 }
 
 /// 걷는 만큼 골을 건너는 판. 짝을 태우고 골의 동쪽 끝에 닿아야 길이 끝난다.
@@ -133,10 +134,10 @@ pub struct Raft {
 impl Coil {
     /// 처음에서 `far`만큼 간 자리와, 그쪽을 보는 각도. 놓인 것의 +x는 갈 쪽이고 +z는 축 쪽이다.
     pub fn at(&self, far: f32) -> (Vec3, Quat) {
-        let angle = self.start + far / ROUND;
+        let angle = self.start + far / self.round;
         let (sin, cos) = angle.sin_cos();
         let turn = Quat::from_rotation_y(-angle - FRAC_PI_2) * Quat::from_rotation_z(self.rise.atan());
-        (self.axis + Vec3::new(cos * ROUND, self.rise * far, sin * ROUND), turn)
+        (self.axis + Vec3::new(cos * self.round, self.rise * far, sin * self.round), turn)
     }
 }
 
@@ -161,9 +162,9 @@ impl Lane {
         };
         let off = feet - c.axis;
         // 길의 한가운데에서 재어 반 바퀴 안쪽의 각도로 본다.
-        let turned = (off.z.atan2(off.x) - c.start - self.long / 2.0 / ROUND + PI).rem_euclid(TAU) - PI;
-        let far = turned * ROUND + self.long / 2.0;
-        (far, (off.with_y(0.0).length() - ROUND).abs(), off.y - c.rise * far.max(0.0))
+        let turned = (off.z.atan2(off.x) - c.start - self.long / 2.0 / c.round + PI).rem_euclid(TAU) - PI;
+        let far = turned * c.round + self.long / 2.0;
+        (far, (off.with_y(0.0).length() - c.round).abs(), off.y - c.rise * far.max(0.0))
     }
 
     /// 짝의 바닥이 `far`에 오고 있거나 와 있는지.
@@ -179,6 +180,11 @@ impl Lane {
         let on = if p.ground.is_some() { up.abs() < 0.4 && side < LANE / 2.0 } else { (-0.4..sky).contains(&up) && side < WIDE / 2.0 };
         let at = if far > self.long - END { self.long } else if far < END && self.raft.is_some() { 0.0 } else { far.max(0.0) };
         (p.active() && on && self.laid(far, sets) && (-SPILL..=self.long + SPILL).contains(&far)).then_some(at)
+    }
+
+    /// 만찬장의 곧은 길인지.
+    pub fn straight(&self) -> bool {
+        self.rank.is_none() && self.coil.is_none()
     }
 
     pub fn done(&self, w: &World) -> bool {
@@ -407,7 +413,7 @@ pub(super) fn bot(b: &Bot) -> Input {
 fn guide(b: &Bot, shun: bool) -> Input {
     let (w, feet) = (b.w, b.feet());
     let floor = w.level.floor.as_ref().expect("옥좌다");
-    let next = floor.throne.lanes.iter().filter(|l| l.rank.is_none()).find(|l| !l.done(w) && (w.solo() || l.owner == b.i || l.raft.is_some()));
+    let next = floor.throne.lanes.iter().filter(|l| l.straight()).find(|l| !l.done(w) && (w.solo() || l.owner == b.i || l.raft.is_some()));
     // 둘 다 다 걸었으면 문 앞의 바닥으로 모인다.
     let Some(lane) = next else {
         let goal = Vec3::new(DOOR.x - 1.2, 0.0, DOOR.z + b.lane);

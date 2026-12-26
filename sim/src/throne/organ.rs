@@ -63,7 +63,7 @@ pub fn stair(side: usize, s: f32) -> (Vec3, Quat) {
         s if s < turn * 2.0 + CELL => (turn + CELL, HEART, HEART / turn),
         _ => (turn * 2.0 + CELL, CROWN, 0.0),
     };
-    Coil { axis: CENTER + Vec3::Y * high, start: START[side] + from / ROUND, rise }.at(s - from)
+    Coil { axis: CENTER + Vec3::Y * high, start: START[side] + from / ROUND, rise, round: ROUND }.at(s - from)
 }
 
 /// `owner`의 `rank`째 길이 시작하는 계단과 거리. 심장을 건너는 길은 `None`이다. 심장을 건너면 짝이 오르던 쪽의 계단이다.
@@ -159,7 +159,7 @@ pub(super) fn build(l: &mut Level) {
         let mut lane = match place(owner, rank) {
             Some((side, s)) => {
                 let (from, _) = stair(side, s);
-                let climbs = Coil { axis: c.with_y(from.y), start: START[side] + s / ROUND, rise: HEART / turn };
+                let climbs = Coil { axis: c.with_y(from.y), start: START[side] + s / ROUND, rise: HEART / turn, round: ROUND };
                 let mut lane = Lane::new(owner, from, Vec3::ZERO, CELL, base);
                 lane.coil = Some(climbs);
                 lane

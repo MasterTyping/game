@@ -20,6 +20,7 @@ use crate::rooms::dress;
 use crate::shapes::Shape::*;
 
 pub mod banquet;
+pub mod listen;
 pub mod organ;
 pub mod spire;
 pub mod works;
@@ -52,6 +53,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     dress(out, level, &THEME);
     banquet::decor(out, level);
     organ::decor(out, level);
+    listen::decor(out, level);
     spire::decor(out);
 }
 

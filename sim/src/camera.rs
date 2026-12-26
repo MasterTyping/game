@@ -900,7 +900,8 @@ impl World {
             let here = duo.map_or(p.pos, |[a, b]| a.midpoint(b));
             let field = || floor.filter(|f| !self.calm && f.boss.as_ref().is_some_and(|b| f.room(b.home) == f.room(p.pos))).and_then(|f| f.stage.field(f.stage.phase).filter(|f| f.holds(here))?.view);
             let own = shared.or_else(|| zones[i].filter(|_| duo.is_none()).and_then(|n| self.view(n))).or_else(field);
-            let view = own.map(|own| self.reveal.map_or(own, |r| r.0));
+            // 제 화면이 없는 자리에서도 놀이 중에 비추는 화면은 보인다.
+            let view = own.map(|own| self.reveal.map_or(own, |r| r.0)).or(self.reveal.filter(|r| r.2[0] == r.2[1]).map(|r| r.0));
             let mut camera = self.cameras[i];
             let turned = !camera.cut && (view != camera.view || joint != camera.joint);
             // 한 화면이 막 합쳐졌다. 그 뒤로는 무대가 옮겨 가도 미끄러져 간다.

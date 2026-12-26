@@ -14,6 +14,7 @@ use crate::boss::Boss;
 use crate::camera::{Shot, View, Way};
 use crate::castle::Place;
 use crate::level::{Block, Level, Look};
+use crate::{Player, World};
 
 pub const WIDE: f32 = 64.0;
 /// 첨탑의 축.
@@ -129,5 +130,23 @@ pub(super) fn build(l: &mut Level) {
     (floor.stage.hover, floor.stage.rest, floor.stage.center) = (1.7, 9, Some(c + COURT));
     floor.stage.gate = Some(c + v(22.0, ROOF, 0.0));
     // 들어서면 방의 안쪽에서 뜰과 첨탑과 둥근 벽을 올려다본다.
-    floor.reveals.push((2, View::fixed(c + v(-30.0, 6.0, 74.0), c + v(0.0, 20.0, 0.0))));
+    floor.reveals.push((super::SPIRE, View::fixed(c + v(-30.0, 6.0, 74.0), c + v(0.0, 20.0, 0.0))));
+}
+
+/// 마지막 문은 모두가 그 앞에 이만큼(틱) 가만히 서야 열린다. 발소리를 듣던 성이 마지막으로 고요를 듣는다.
+pub const HUSH: u32 = 120;
+
+pub(super) fn step(w: &mut World) {
+    let end = w.level.length() - 2.0;
+    let won = w.level.floor.as_ref().is_some_and(|f| f.signed && f.boss.as_ref().is_some_and(|b| b.hp <= 0.0));
+    // 떠밀리거나 미끄러지는 동안은 서 있는 것이 아니다.
+    let rests = |p: &Player| p.active() && w.level.progress(p.pos) >= end && p.ground.is_some() && p.vel.with_y(0.0).length() < 0.5;
+    let still = won && w.players.iter().flatten().all(rests) && w.players.iter().flatten().next().is_some();
+    let works = &mut w.level.floor_mut().throne;
+    works.still = if still { works.still + 1 } else { 0 };
+    if works.still == HUSH / 4 {
+        // 지붕 위의 화면은 문을 등 뒤에서 본다. 첫 고요에 옆으로 돌아 솟으며 문 앞의 사람과 스러지는 빛을 담는다.
+        let gate = CENTER + Vec3::new(22.0, ROOF, 0.0);
+        w.moment(View::glide([gate + Vec3::new(-7.0, 4.0, 10.0), gate + Vec3::new(-9.0, 12.0, 11.0)], [gate + Vec3::new(-1.5, 1.2, 0.0); 2]), HUSH);
+    }
 }

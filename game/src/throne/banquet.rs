@@ -86,7 +86,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
             }
         }
     }
-    for lane in level.floor.as_ref().expect("옥좌다").throne.lanes.iter().filter(|l| l.rank.is_none()) {
+    for lane in level.floor.as_ref().expect("옥좌다").throne.lanes.iter().filter(|l| l.straight()) {
         // 놓이는 칸에 박힌 것은 조각과 함께 움직여 `alive`가 그린다.
         for n in 0..if lane.under.is_empty() { (lane.long / PART) as usize } else { 0 } {
             tile(out, lane.from + lane.way * (n as f32 + 0.5) * PART, Quat::IDENTITY);
@@ -225,7 +225,7 @@ fn posed(set: &Set, owner: usize, part: Vec3, at: Vec3, t: f32) -> (Vec3, Quat) 
 
 pub fn alive(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     let lanes = &world.level.floor.as_ref().expect("옥좌다").throne.lanes;
-    for (k, lane) in lanes.iter().filter(|l| l.rank.is_none()).enumerate() {
+    for (k, lane) in lanes.iter().filter(|l| l.straight()).enumerate() {
         let done = lane.done(world);
         let own = hex(COLORS[lane.owner]);
         parts(out, world, lane, t);

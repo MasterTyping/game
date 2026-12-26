@@ -273,6 +273,14 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
     for (_, b, off) in boxes(13, 17) {
         slab(&mut rig, b.center + off + Vec3::Y * b.half.y, b.half);
     }
+    // 마지막 문 앞의 일곱 고리. 가만히 서면 바깥부터 하나씩 스러져 한 빛만 남는다.
+    if let (Some(gate), Some(b)) = (floor.stage.gate, &floor.boss) && b.hp <= 0.0 && floor.signed {
+        let left = 7.0 - 6.2 * (floor.throne.still as f32 / HUSH as f32).min(1.0);
+        for k in 0..7 {
+            let glow = (left - k as f32).clamp(0.0, 1.0);
+            fx::floor(rig.out, gate + Vec3::new(-1.8, 0.07 + k as f32 * 0.01, 0.0), 3.0 + k as f32 * 1.1, (hex(super::RAINBOW[6 - k]), glow * 0.9), (1, 0.5));
+        }
+    }
     // 뜰에서 피어오르는 꽃잎
     for i in 0..10 {
         let rise = (time * 0.05 + random(i + 32_000)).fract();
