@@ -2,6 +2,9 @@
 
 use glam::{Quat, Vec3};
 use sim::World;
+use sim::castle::Place;
+use sim::heart::drum;
+use sim::heart::layout::{LADLE, SPIN};
 use sim::level::{Look, Switch, SwitchKind};
 use std::f32::consts::{PI, TAU};
 
@@ -59,12 +62,14 @@ impl Links {
     pub fn draw(&self, out: &mut Vec<Instance>, world: &World, t: f32) {
         for (n, s) in world.level.switches.iter().enumerate() {
             let Some(age) = self.age(n, t).filter(|&age| self.seen[n].0 && age < LIFE) else { continue };
-            if matches!(s.kind, SwitchKind::Landing | SwitchKind::Wedge | SwitchKind::Orb(_)) {
-                continue;
-            }
             let near = |p: &Vec3| world.players.iter().flatten().map(|b| b.pos.distance(*p)).fold(f32::MAX, f32::min);
             let from = sim::spots(s, world.solo()).min_by(|a, b| near(a).total_cmp(&near(b))).unwrap_or(s.pos);
             let (color, seed) = (group_color(s.group), n as u32 * 31 + 7);
+            let goals = aims(world, s.group, from);
+            // 닿아서 켜지는 것은 저마다 터지는 모습이 따로 있으니, 움직일 것이 있을 때만 잇는다.
+            if goals.is_empty() && matches!(s.kind, SwitchKind::Landing | SwitchKind::Wedge | SwitchKind::Orb(_)) {
+                continue;
+            }
             if s.kind == SwitchKind::Basin {
                 // 물은 불티 대신 튀어 오르고, 방울이 둘레로 떨어진다.
                 fx::splash(out, from, 2.0, (seed, age / 34.0));
@@ -88,7 +93,7 @@ impl Links {
             }
             // 함께 켜야 할 것이 남았으면 반도 못 가서 꺼진다.
             let whole = world.level.group_on(s.group, world.tick);
-            for to in aims(world, s.group, from) {
+            for to in goals {
                 stream(out, from, to, age, whole, color, seed);
             }
         }
@@ -108,11 +113,18 @@ fn aims(world: &World, group: usize, from: Vec3) -> Vec<Vec3> {
         all.extend(floor.passages.iter().filter(|p| p.group == Some(group)).flat_map(|p| p.ends).map(|e| e.0 + Vec3::Y * 2.0));
         all.extend(floor.pools.iter().filter(|p| p.group == Some(group)).map(|p| p.top));
         all.extend(floor.movers.iter().filter(|m| m.arm.as_ref().is_some_and(|a| a.groups.contains(&group))).map(|m| level.blocks[m.block].center));
-        // 물길은 갈라지는 곳에서 답한다.
-        all.extend(floor.currents.iter().filter(|c| c.turn == Some(group)).filter_map(|c| {
-            let (one, other) = (c.lines.first()?, c.lines.last()?);
-            one.iter().zip(other).take_while(|(a, b)| a == b).last().map(|(a, _)| *a)
-        }));
+        // 물길은 갈라지는 곳에서 답하고, 막 깨어난 것은 입에서 분다.
+        all.extend(floor.currents.iter().filter(|c| c.turn == Some(group) || c.relay.is_some_and(|r| r.0 == group)).map(|c| c.at(0, c.fork)));
+        all.extend(floor.currents.iter().filter(|c| c.wakes == Some(group)).map(|c| c.at(0, 0.0)));
+        // 그물은 켠 사람에게서 가장 가까운 자리, 떨어지는 것은 매달린 자리다.
+        all.extend(floor.nets.iter().filter(|n| n.group == Some(group)).map(|n| Vec3::new(from.x.clamp(n.low.x, n.high.x), n.top, from.z.clamp(n.low.y, n.high.y))));
+        all.extend(floor.drops.iter().filter(|d| d.when.is_some_and(|w| w.0 == group)).map(|d| d.top));
+        all.extend(floor.blades.iter().filter(|b| b.lamp.is_some_and(|l| l.from == group || l.until == group)).map(|b| b.from.midpoint(b.to)));
+        if floor.place == Place::Heart {
+            // 국자와 통째로 구르는 방은 저마다의 규칙으로 돈다.
+            all.extend((group == LADLE).then(|| level.anchors[floor.heart.arms.ring].pos));
+            all.extend((group == SPIN).then_some(drum::AXIS));
+        }
         all.retain(|&p| floor.room(p) == floor.room(from));
     }
     all.retain(|p| p.distance(from) < FAR);
@@ -172,7 +184,6 @@ fn stream(out: &mut Vec<Instance>, from: Vec3, to: Vec3, age: f32, whole: bool, 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sim::castle::Place;
     use sim::level::Level;
 
     /// 켜진 순간에만 문으로 빛이 흐르고 저절로 사라진다. 이어 하는 판에 이미 켜져 있던 것은 조용하다.
@@ -180,8 +191,12 @@ mod tests {
     fn a_struck_switch_reaches_its_gate_once() {
         let mut world = World::new(Level::of(Place::Garden));
         world.tick = 100;
-        let n = world.level.switches.iter().position(|s| s.group == 44).unwrap();
-        world.level.switches[0].on_until = u32::MAX;
+        let switches = &world.level.switches;
+        // 혼자서 제 문을 여는 것 하나와, 처음부터 켜져 있던 다른 것 하나
+        let alone = |s: &Switch| s.kind == SwitchKind::Target && switches.iter().filter(|o| o.group == s.group).count() == 1 && world.level.gates.iter().any(|g| g.group == s.group);
+        let n = switches.iter().position(alone).unwrap();
+        let other = switches.iter().position(|s| s.group != switches[n].group).unwrap();
+        world.level.switches[other].on_until = u32::MAX;
         let mut links = Links::default();
         links.tick(&world);
         let drawn = |links: &Links, world: &World| {
@@ -194,7 +209,8 @@ mod tests {
         world.level.switches[n].on_until = u32::MAX;
         links.tick(&world);
         assert!(links.eased(n, true, 0.0) < 0.1);
-        let goals = aims(&world, 44, world.level.switches[n].pos);
+        let s = &world.level.switches[n];
+        let goals = aims(&world, s.group, s.pos);
         assert!(!goals.is_empty());
         for age in 1..LIFE as u32 {
             links.tick(&world);
@@ -208,23 +224,30 @@ mod tests {
         assert!(drawn(&links, &world).is_empty() && links.eased(n, true, 0.0) == 1.0);
     }
 
-    /// 물을 채우고 물길을 돌리고 팔을 흔드는 스위치에도 답하는 것이 있다.
+    /// 문이 아닌 것을 움직이는 스위치에도 어느 층에서나 답하는 것이 있다.
     #[test]
-    fn pools_currents_and_arms_answer_too() {
-        let mut met = [false; 3];
-        for place in [Place::Garden, Place::Rooms, Place::Clock] {
+    fn everything_a_switch_moves_answers() {
+        const NAMES: [&str; 8] = ["못", "돌릴 물길", "이어달리기", "깨울 물길", "팔", "떨어지는 것", "국자", "구르는 방"];
+        let mut met = [false; NAMES.len()];
+        for place in [Place::Hub, Place::Garden, Place::Rooms, Place::Clock, Place::Crystal, Place::Heart, Place::Throne] {
             let world = World::new(Level::of(place));
             let floor = world.level.floor.as_ref().unwrap();
             for s in &world.level.switches {
+                let (group, heart) = (s.group, place == Place::Heart);
                 let moves = [
-                    floor.pools.iter().any(|p| p.group == Some(s.group)),
-                    floor.steers(s.group),
-                    floor.movers.iter().any(|m| m.arm.as_ref().is_some_and(|a| a.groups.contains(&s.group))),
+                    floor.pools.iter().any(|p| p.group == Some(group)),
+                    floor.currents.iter().any(|c| c.turn == Some(group)),
+                    floor.currents.iter().any(|c| c.relay.is_some_and(|r| r.0 == group)),
+                    floor.currents.iter().any(|c| c.wakes == Some(group) && c.at(0, 0.0).distance(s.pos) < FAR),
+                    floor.movers.iter().any(|m| m.arm.as_ref().is_some_and(|a| a.groups.contains(&group))),
+                    floor.drops.iter().any(|d| d.when.is_some_and(|w| w.0 == group) && d.top.distance(s.pos) < FAR),
+                    heart && group == LADLE,
+                    heart && group == SPIN,
                 ];
-                assert!(moves == [false; 3] || !aims(&world, s.group, s.pos).is_empty(), "{place:?} {}", s.group);
-                (0..3).for_each(|n| met[n] |= moves[n]);
+                assert!(moves == [false; NAMES.len()] || !aims(&world, group, s.pos).is_empty(), "{place:?} {group}");
+                (0..NAMES.len()).for_each(|n| met[n] |= moves[n]);
             }
         }
-        assert_eq!(met, [true; 3]);
+        (0..NAMES.len()).for_each(|n| assert!(met[n], "{}", NAMES[n]));
     }
 }
