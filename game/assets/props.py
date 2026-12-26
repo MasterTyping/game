@@ -1,4 +1,4 @@
-"""층마다 함께 쓰는 가구를 만든다. 문틀과 문짝, 안내판, 값패, 가판대, 휘장, 동전, 열쇠, 저장 등불과 깃발, 이정표, 바람구멍, 상점의 물건.
+"""층마다 함께 쓰는 가구를 만든다. 문틀과 문짝, 가판대, 휘장, 동전, 열쇠, 저장 등불과 깃발, 바람구멍, 상점의 물건.
 
 blender -t 4 --background --factory-startup --python-exit-code 1 --python game/assets/props.py -- \\
     game/assets/props.glb [미리보기.png] [만들 모형 이름 ...]
@@ -239,67 +239,6 @@ def star(m):
 
 # ---- 판
 
-def torn(w, h, bite=0.03, steps=(16, 8)):
-    """가장자리가 해진 양피지의 윤곽."""
-    x, y = w / 2, h / 2
-    sides = [((-x, -y), (x, -y), steps[0]), ((x, -y), (x, y), steps[1]), ((x, y), (-x, y), steps[0]), ((-x, y), (-x, -y), steps[1])]
-    return [(a[0] + (b[0] - a[0]) * k / n + random.uniform(-bite, bite), a[1] + (b[1] - a[1]) * k / n + random.uniform(-bite, bite)) for a, b, n in sides for k in range(n)]
-
-
-def panel(m, w, h, rim, face, front, back, sheet=PARCHMENT):
-    """참나무 틀에 끼운 양피지. 양피지 앞면은 z=face, 틀의 앞면은 front다."""
-    m.add(prism([(-w / 2 + 0.03, 0.03 - h / 2), (w / 2 - 0.03, 0.03 - h / 2), (w / 2 - 0.03, h / 2 - 0.03), (0.03 - w / 2, h / 2 - 0.03)], back, face - 0.03, 0, 0), OAK)
-    m.add(prism(torn(w - 2.1 * rim, h - 2.1 * rim, rim * 0.10), face - 0.03, face, 0, 0), sheet)
-    for s in (-1, 1):
-        m.add(plank(w - rim * 1.2, rim, front - back, rim * 0.16, rim * 0.03, 8), OAK, (-w / 2 + rim * 0.6, s * (h - rim) / 2 - rim / 2, (front + back) / 2), (0, 0, 0), (1, rim / (front - back), (front - back) / rim))
-        side = box(rim, h, front - back, rim * 0.16, rim * 0.03, 4, 1)
-        m.add(side, OAK, (s * (w - rim) / 2, -h / 2, (front + back) / 2))
-
-
-def corner(m, x, y, sx, sy, size, front):
-    """귀퉁이를 감싼 쇠. 두 갈래의 끝이 꽃으로 벌어진다."""
-    w = size * 0.15
-    for turn in (0, 1):
-        outline = strap(size, w)
-        outline = [(-sx * a, -sy * (b + w)) if turn == 0 else (-sx * (b + w), -sy * a) for a, b in outline]
-        if sx * sy * (1 if turn == 0 else -1) < 0:
-            outline.reverse()
-        m.add(prism([(x + a, y + b) for a, b in outline], front - 0.03, front + 0.03, 0.01, 0.001), IRON)
-    m.add(rivets([(x - sx * a, y - sy * b, front + 0.03) for a, b in ((w, w), (size * 0.5, w), (w, size * 0.5))], size * 0.055), BRASS)
-
-
-def sign_board(m):
-    """앞면이 +z를 보고, 원점은 양피지 한가운데다. 쇠막대에 사슬로 매달렸다."""
-    panel(m, 5.5, 2.6, 0.24, 0, 0.09, -0.13)
-    # 위아래로 겹쳐 단 판의 글자를 가르지 않게 막대와 사슬은 판의 뒤로 물린다.
-    for sx in (-1, 1):
-        for sy in (-1, 1):
-            corner(m, sx * 2.79, sy * 1.34, sx, sy, 0.62, 0.10)
-        m.add(chain([(sx * 1.9, 1.40, -0.34), (sx * 1.9, 1.95, -0.34)], 0.19, 0.03, 6), IRON)
-        m.add(prism([(sx * 1.9 + x, y) for x, y in ((-0.12, 1.02), (0.12, 1.02), (0.12, 1.34), (0.05, 1.42), (-0.05, 1.42), (-0.12, 1.34))], -0.38, 0.115, 0.015, 0.002), IRON)
-        m.add(rivets([(sx * 1.9, 1.12, 0.115), (sx * 1.9, 1.27, 0.115)], 0.032), BRASS)
-        # 막대 끝의 소용돌이
-        m.add(tube([(sx * 2.15, 1.98, -0.34), (sx * 2.5, 1.98, -0.34), (sx * 2.72, 1.88, -0.34), (sx * 2.70, 1.70, -0.34), (sx * 2.54, 1.68, -0.34), (sx * 2.52, 1.80, -0.34)], [0.045, 0.045, 0.04, 0.035, 0.03, 0.022], 7, 4), IRON)
-        m.add(lathe([(0.05, 0), (0.09, 0.04), (0.05, 0.08)], 10, 0, 0), BRASS, (sx * 2.15, 1.98, -0.34), (0, 0, 90))
-    m.add(tube([(-2.2, 1.98, -0.34), (2.2, 1.98, -0.34)], 0.045, 8, 1), IRON)
-    # 틀 위에 새긴 뾰족한 머리 장식
-    m.add(prism([(-0.55, 1.28), (0.55, 1.28), (0.42, 1.40), (0.20, 1.50), (0, 1.74), (-0.20, 1.50), (-0.42, 1.40)], -0.10, 0.07, 0.02, 0.003), OAK)
-    m.add(loop(foil(3, 0.055, 0.058, 4), 0.02), BRASS, (0, 1.46, 0.08))
-
-
-def price_tag(m):
-    """앞뒤가 같은 판과 그것을 꿰뚫은 말뚝. 가판대 뒤나 바닥에 박는다."""
-    m.add(prism([(-0.90, -0.42), (0.90, -0.42), (0.90, 0.42), (-0.90, 0.42)], -0.025, 0.025, 0, 0), OAK)
-    for turn in (0, 180):
-        m.add(prism(torn(1.68, 0.76, 0.012, (12, 6)), 0.02, 0.035, 0, 0), PARCHMENT, tilt=(0, turn, 0))
-        m.add(rivets([(x, y, 0.05) for x in (-0.86, 0.86) for y in (-0.39, 0.39)], 0.03), BRASS, tilt=(0, turn, 0))
-    for s in (-1, 1):
-        m.add(plank(1.86, 0.10, 0.10, 0.015, 0.003, 6), IRON, (-0.93, s * 0.425 - 0.05, 0))
-        m.add(box(0.10, 0.94, 0.10, 0.015, 0.003, 3, 1), IRON, (s * 0.90, -0.47, 0))
-    m.add(lathe([(0.02, -1.55), (0.06, -1.38), (0.055, -0.5), (0.075, -0.49), (0.075, -0.42)], 8, 0.0, 0.003), OAK)
-    m.add(prism([(-0.26, 0.45), (0.26, 0.45), (0.12, 0.54), (0, 0.72), (-0.12, 0.54)], -0.045, 0.045, 0.012, 0.001), IRON)
-
-
 def banner(m):
     """상점의 휘장. 앞면의 한가운데가 원점이고 천은 그 뒤로 접힌다."""
     sheet = cloth(5.0, 1.36, 7, 0.035, (42, 4), 0.02)
@@ -428,25 +367,6 @@ def save_flag(m):
         m.add(tube([(x, 0.84 * s * (0.36 - 0.10 * x), wave(x)) for x in (0.02, 0.2, 0.4, 0.6, 0.8, 0.98)], 0.016, 5, 2), BRASS)
 
 
-def guidepost(m):
-    """원점은 바닥이고 +x를 가리킨다."""
-    for a, r, s in ((20, 0.17, 0.26), (110, 0.18, 0.32), (200, 0.17, 0.28), (290, 0.18, 0.30)):
-        t = math.radians(a)
-        m.add(rock(s, s * 0.8, s * 0.9, 2, 9), PALE_STONE, (r * math.cos(t), 0, r * math.sin(t)))
-    m.add(hexed([(0.10, 0), (0.095, 0.5), (0.09, 1.62), (0.12, 1.66), (0.12, 1.71), (0.0, 1.90)], 4, 0.015, 0.008), OAK)
-    for y in (0.42, 1.60):
-        m.add(hexed([(0.108, y), (0.112, y + 0.07)], 4, 0.008, 0), IRON)
-    arrow = [(-0.56, -0.24), (0.38, -0.24), (0.36, -0.38), (0.88, 0), (0.36, 0.38), (0.38, 0.24), (-0.56, 0.24), (-0.44, 0)]
-    m.add(prism([(x, 1.24 + y) for x, y in arrow], 0.08, 0.17, 0.02, 0.008), WEATHERED)
-    # 어두운 돌벽 앞에서 윤곽이 서게 쇠테를 두른다.
-    m.add(prism([(x * 1.06 + 0.005, 1.24 + y * 1.13) for x, y in arrow], 0.06, 0.12, 0.012, 0.002), IRON)
-    for x in (-0.20, 0.16):
-        m.add(prism([(x - 0.04, 0.98), (x + 0.04, 0.98), (x + 0.04, 1.50), (x - 0.04, 1.50)], 0.14, 0.188, 0.008, 0.001), IRON)
-        m.add(rivets([(x, 1.24 + y, 0.188) for y in (-0.17, 0.17)], 0.028), BRASS)
-    for y in (-1, 1):
-        m.add(prism([(0.47, 1.24 + y * 0.16), (0.51, 1.24 + y * 0.20), (0.74, 1.24), (0.66, 1.24)][::y], 0.15, 0.18, 0, 0), OAK)
-
-
 def vent(m):
     """바람이 솟는 쇠살 덮개. 반지름 2m이고 가운데의 고리는 게임이 색을 입힌다."""
     m.add(lathe([(1.76, 0.0), (0, 0.012)], 24, 0, 0), SOOT)
@@ -512,11 +432,11 @@ def boots(m):
 
 
 ATLAS = [
-    "Portal", "SignBoard",
-    [["DoorLeaf", "DoorSeal"], "SavePost", "Guidepost", "Stand"],
-    ["Banner", "Vent", ["Coin", "Key", "SaveFlag", "PriceTag"], ["Spyglass", "Basket", "Cake", "Boots"]],
+    "Portal", "DoorLeaf",
+    ["DoorSeal", "SavePost", "Stand", "Vent"],
+    ["Banner", ["Coin", "Key", "SaveFlag"], ["Spyglass", "Basket", "Cake", "Boots"]],
 ]
 build({
-    "Portal": portal, "Runes": runes, "DoorLeaf": door_leaf, "DoorSeal": door_seal, "Gem": gem, "Star": star, "SignBoard": sign_board, "PriceTag": price_tag, "Banner": banner, "Stand": stand,
-    "Coin": coin, "Key": key, "SavePost": save_post, "SaveFlag": save_flag, "Guidepost": guidepost, "Vent": vent, "Spyglass": spyglass, "Basket": basket, "Cake": cake, "Boots": boots,
-}, [ATLAS], {"Portal", "SignBoard", "DoorLeaf", "DoorSeal", "PriceTag", "Banner", "Stand", "Coin", "Key", "SaveFlag", "Spyglass", "Basket", "Cake", "Boots"}, ("Runes", "Gem", "Star"), 0.0015)
+    "Portal": portal, "Runes": runes, "DoorLeaf": door_leaf, "DoorSeal": door_seal, "Gem": gem, "Star": star, "Banner": banner, "Stand": stand,
+    "Coin": coin, "Key": key, "SavePost": save_post, "SaveFlag": save_flag, "Vent": vent, "Spyglass": spyglass, "Basket": basket, "Cake": cake, "Boots": boots,
+}, [ATLAS], {"Portal", "DoorLeaf", "DoorSeal", "Banner", "Stand", "Coin", "Key", "SaveFlag", "Spyglass", "Basket", "Cake", "Boots"}, ("Runes", "Gem", "Star"), 0.0015)
