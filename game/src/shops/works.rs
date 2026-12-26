@@ -3,7 +3,7 @@
 use glam::{Mat3, Mat4, Quat, Vec3};
 use sim::World;
 use sim::castle::Place;
-use sim::shop::{ALTAR, CHESTS, DEED, DIAL, DIE, Dice, GLASS, Glass, KEY_REACH, KEYS, MIXED, PIT, PLEDGE, Pact, RATTLE, RING, SHUTTER, TIGHT, Trick, around, die, side};
+use sim::shop::{ALTAR, BEAM, CHESTS, DEED, DIAL, DIE, Dice, Errand, GLASS, Glass, KEY_REACH, KEYS, MIXED, HOIST, LIT, LOWER, NICHE, PEGS, PIT, PLEDGE, PULL, Pact, RATTLE, RING, Robes, SHUTTER, SLIP, TIGHT, Trick, apse, around, die, side};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::fx;
@@ -61,6 +61,22 @@ const KIT: &[(Shape, &str)] = &[
     (VowNiche, "VowNiche"),
     (Seori, "Seori"),
     (Geumeum, "Geumeum"),
+    (TrunkStand, "TrunkStand"),
+    (ClaimTag, "ClaimTag"),
+    (RobeFloor, "RobeFloor"),
+    (ApseBay, "ApseBay"),
+    (ApseRib, "ApseRib"),
+    (RobeWall, "RobeWall"),
+    (LostCoat, "LostCoat"),
+    (CrestWind, "CrestWind"),
+    (CrestGear, "CrestGear"),
+    (CrestCrystal, "CrestCrystal"),
+    (CrestFlame, "CrestFlame"),
+    (CrestCrown, "CrestCrown"),
+    (LampCrane, "LampCrane"),
+    (PullCord, "PullCord"),
+    (TagBunch, "TagBunch"),
+    (Maru, "Maru"),
 ];
 
 pub const WORKS: Works = Works { kits: &[(include_bytes!("../../assets/dressing/shops.glb"), KIT)], standing: &[], plain: &[], jutting: &[], scene, cue, sounds: SOUNDS };
@@ -72,6 +88,7 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         Place::Clock => hand(out, world, &trick, time, t),
         Place::Crystal => glass(out, world, &trick.glass, time),
         Place::Heart => pact(out, world, &trick.pact, time),
+        Place::Throne => robes(out, world, &trick.robes, time, t),
         _ => {}
     }
 }
@@ -339,6 +356,183 @@ fn pact(out: &mut Vec<Instance>, world: &World, pact: &Pact, time: f32) {
     }
 }
 
+/// 문장의 모형과, 그 자리의 외투가 띠는 빛깔.
+pub const CRESTS: [(Shape, u32); 5] = [(CrestWind, 0xb48cd0), (CrestGear, 0xd89a40), (CrestCrystal, 0x70c4f0), (CrestFlame, 0xf06030), (CrestCrown, 0xf0c860)];
+
+/// 흔적이 밴 외투의 천. 심장부의 것은 그을렸다.
+const CLOTH: [u32; 5] = [0xa898b0, 0xa88858, 0x9cb8c8, 0x5c443c, 0xc0b498];
+
+/// 문장 밑의 고리에 걸린 외투의 꼭대기와 바라보는 쪽.
+fn hook(n: usize) -> (Vec3, Quat) {
+    (apse(PEGS[n], NICHE - 0.26).with_y(3.34), Quat::from_rotation_y(PEGS[n] - FRAC_PI_2))
+}
+
+/// 외투에 남은 흔적. 떨어지고 떠오르는 모양이 저마다 달라 빛깔을 몰라도 가려진다. `at`은 옷걸이의 꼭대기다.
+fn trace(out: &mut Vec<Instance>, kind: usize, (at, turn, size): (Vec3, Quat, f32), time: f32, strength: f32) {
+    let spot = |x: f32, y: f32, z: f32| at + turn * Vec3::new(x, y, z) * size;
+    let own = hex(CRESTS[kind].1);
+    for n in 0..18u32 {
+        let [a, b, c] = [10_100, 10_200, 10_300].map(|s| random(s + n + kind as u32 * 40));
+        let (x, y) = ((a - 0.5) * 0.84, -0.34 - 1.25 * b);
+        let part = (time * (0.22 + 0.16 * c) + a).fract();
+        match kind {
+            // 자락에 붙은 꽃잎과, 둘레를 맴도는 꽃잎
+            0 => {
+                let (at, spin) = if n < 11 { (spot(x, y, 0.30), a * TAU) } else { (spot(0.0, -1.7 * part, 0.0) + Quat::from_rotation_y(a * TAU + time * 1.4) * Vec3::X * (0.55 + 0.25 * c) * size, time * 3.0 + b * TAU) };
+                let (shape, wide) = if n % 4 == 0 { (WindLeaf, 0.5) } else { (Petal, 0.26) };
+                let color = if n % 4 == 0 { 0x8ab050 } else { [0xe4c4f4, 0xfff0e0, 0xc8a0e0][n as usize % 3] };
+                Rig::new(out, at, turn).lucent(shape, Vec3::ZERO, Quat::from_rotation_z(spin) * Quat::from_rotation_x(1.2), Vec3::splat(wide * size * strength), hex(color));
+            }
+            // 검은 기름이 흘러 방울져 떨어지고, 톱니가 박혀 있다.
+            1 => {
+                if n < 9 {
+                    let long = 0.24 + 0.30 * c;
+                    Rig::new(out, spot(x, y * 0.75 - 0.1, 0.31), turn).lucent(Ball, Vec3::ZERO, Quat::IDENTITY, Vec3::new(0.10, long, 0.05) * size * strength, hex(0x0a0806));
+                    let fall = spot(x, -1.55 - 0.75 * part * part, 0.25);
+                    Rig::new(out, fall, turn).lucent(Ball, Vec3::ZERO, Quat::IDENTITY, Vec3::new(0.07, 0.11, 0.07) * size * strength, hex(0x0c0a08));
+                } else if n < 12 {
+                    let (x, y) = [(-0.24, -0.62), (0.26, -0.98), (-0.16, -1.36)][n as usize - 9];
+                    Rig::new(out, spot(x, y, 0.33), turn).lucent(Gear, Vec3::ZERO, Quat::from_rotation_z(time * 0.8 * (a - 0.5)), Vec3::splat(0.17 * size * strength), own * 1.3);
+                }
+            }
+            // 수정 가루가 어깨에 앉아 반짝인다.
+            2 => {
+                if n < 5 {
+                    let (x, y, lean) = [(-0.38, -0.36, 0.5), (0.38, -0.36, -0.5), (-0.20, -0.95, 0.3), (0.24, -1.25, -0.2), (0.0, -1.55, 0.1)][n as usize];
+                    Rig::new(out, spot(x, y, 0.22), turn).lucent(CrystalCluster, Vec3::ZERO, Quat::from_rotation_z(lean) * Quat::from_rotation_x(0.9), Vec3::splat(0.32 * size * strength), hex(0x9ce4ff) * 1.4);
+                }
+                let blink = (time * 2.6 + a * TAU).sin().max(0.0);
+                fx::sprite(out, spot(x * 1.2, y + 0.1, 0.36), (0.10 + 0.20 * blink) * size, (hex(0xc8f4ff), strength * (0.4 + 0.6 * blink)), (0, 0.0, 0.0));
+            }
+            // 재가 부스러져 내리고 불티가 오른다. 단은 아직 붉다.
+            3 => {
+                Rig::new(out, spot(x * 1.1, -1.5 - 0.7 * part, 0.24), turn).lucent(Box, Vec3::ZERO, Quat::from_rotation_z(time + a * TAU), Vec3::splat(0.05 * size * strength), hex(0x8a847c));
+                fx::sprite(out, spot(x * 1.1 + 0.06 * (time * 2.0 + b * TAU).sin(), -1.60 + 1.7 * part, 0.34), 0.26 * size, (own, strength * (1.0 - part)), (0, 0.0, 0.0));
+                if n < 8 {
+                    let glow = 0.55 + 0.35 * (time * 2.2 + a * TAU).sin();
+                    fx::sprite(out, spot((n as f32 / 7.0 - 0.5) * 0.86, -1.60, 0.30), 0.55 * size, (hex(0xff4a18), strength * glow), (0, 0.0, 0.0));
+                }
+            }
+            // 깃에 맨 일곱 빛 리본. 두 갈래가 앞으로 늘어져 살랑인다.
+            _ => {
+                let (tail, row) = (n / 9, n % 9);
+                let side = [-1.0, 1.0][tail as usize];
+                let sway = 0.05 * (time * 1.8 + row as f32 * 0.7 + tail as f32).sin();
+                for (k, color) in crate::throne::RAINBOW.into_iter().enumerate() {
+                    let off = (k as f32 - 3.0) * 0.032;
+                    Rig::new(out, spot(side * (0.05 + 0.030 * row as f32) + off + sway, -0.42 - 0.125 * row as f32, 0.34), turn).lucent(Box, Vec3::ZERO, Quat::from_rotation_z(side * 0.23), Vec3::new(0.033, 0.135, 0.02) * size * strength, hex(color) * 1.15);
+                    if row < 5 {
+                        // 매듭의 고리
+                        let bend = row as f32 / 4.0 * PI;
+                        let far = 0.13 + 0.014 * (k as f32 - 3.0);
+                        Rig::new(out, spot(side * (0.15 - far * bend.cos()), -0.36 + far * 0.75 * bend.sin(), 0.35), turn).lucent(Box, Vec3::ZERO, Quat::from_rotation_z(-side * (bend - FRAC_PI_2)), Vec3::new(0.11, 0.018, 0.02) * size * strength, hex(color) * 1.15);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// 마루의 외투 다섯과 흔적을 비추는 등.
+fn robes(out: &mut Vec<Instance>, world: &World, robes: &Robes, time: f32, t: f32) {
+    let (gold, warm) = (hex(0xffc060), hex(0xffd898));
+    let lit = robes.lamp > 0;
+    // 꺼지기 전 두 숨은 깜박여 알린다.
+    let bright = if !lit { 0.0 } else if world.solo() && robes.lamp < 120 { 0.55 + 0.45 * (time * 11.0).sin() } else { 1.0 };
+    Rig::new(out, PULL, Quat::IDENTITY).lucent(LampCrane, Vec3::ZERO, Quat::IDENTITY, Vec3::new(1.0, 1.12, 1.0), Vec3::splat(1.2));
+    let bulb = BEAM + Vec3::Y * 3.68;
+    if lit {
+        fx::beam(out, bulb - Vec3::Y * 0.1, BEAM + Vec3::Y * 0.05, LIT * 0.62, fx::Style::Tint(warm), if world.traced() { 0.09 } else { 0.30 } * bright);
+        fx::sprite(out, bulb, 1.5, (warm, 0.95 * bright), (0, 0.0, 0.0));
+        fx::floor(out, BEAM + Vec3::Y * 0.05, LIT * 2.1, (warm, 0.75 * bright), (0, 0.0));
+    }
+    fx::floor(out, BEAM + Vec3::Y * 0.06, LIT * 2.0, (gold, if lit { 0.55 } else { 0.10 }), (3, 0.0));
+    let done = robes.now().is_none();
+    // 줄은 붙든 동안 내려와 있다. 붉은 줄과 놋쇠 고리는 이 방에서 여기뿐이다.
+    let cord = PULL + Vec3::new(-0.36, 3.84 - if robes.pulled { 0.28 } else { 0.0 }, 0.06);
+    Rig::new(out, cord, Quat::from_rotation_z(0.05 * (time * 1.1).sin())).lucent(PullCord, Vec3::ZERO, Quat::IDENTITY, Vec3::new(1.2, 1.5, 1.2), Vec3::splat(1.3));
+    if !done {
+        fx::sprite(out, cord - Vec3::Y * 1.59, 0.8, (gold, if lit { 0.75 } else { 0.35 + 0.15 * (time * 2.6).sin() }), (0, 0.0, 0.0));
+    }
+
+    let faded = Vec3::new(0.62, 0.60, 0.58);
+    for n in 0..5 {
+        let ((at, turn), color) = (hook(n), hex(CRESTS[n].1));
+        let crest = at + turn * Vec3::new(0.0, 1.08, 0.36);
+        if robes.full(n) {
+            Rig::new(out, at, turn).lucent(LostCoat, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(1.18), hex(CLOTH[n]) * 1.5);
+            trace(out, n, (at, turn, 1.18), time, 0.85);
+            fx::sprite(out, crest, 1.9, (color, 0.50 + 0.08 * (time * 1.7 + n as f32).sin()), (0, 0.0, 0.0));
+        }
+    }
+    // 사슬. 지금 외투가 빈 갈고리로 돌아오기까지 한 숨 걸린다.
+    let drop = 1.0 - (1.0 - robes.age as f32 / LOWER as f32).powi(3);
+    let hung = robes.held.is_none() && !done;
+    let top = HOIST + Vec3::Y * (2.75 + if hung { 5.0 * (1.0 - drop) } else { 0.6 });
+    Rig::new(out, top + Vec3::Y * 0.06, Quat::IDENTITY).turned(CordChain, Vec3::ZERO, Quat::IDENTITY, Vec3::new(1.0, 7.5, 1.0), Vec3::splat(0.8));
+    if hung {
+        let swing = Quat::from_rotation_z(0.05 * (time * 1.5).sin() + 0.25 * (1.0 - drop) * (time * 5.0).sin());
+        Rig::new(out, top, swing).lucent(LostCoat, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(1.18), faded * 1.15);
+        if robes.age >= LOWER {
+            let ask = 0.45 + 0.18 * (time * 3.0).sin();
+            fx::floor(out, HOIST + Vec3::Y * 0.06, 2.1, (gold, ask), (0, 0.0));
+            fx::sprite(out, top - Vec3::Y * 0.9, 2.4, (gold, 0.16), (0, 0.0, 0.0));
+        }
+    }
+    if let Some((i, now)) = robes.held.zip(robes.now())
+        && let Some(p) = &world.players[i]
+    {
+        // 든 외투는 머리 옆으로 높이 들어 앞면이 화면을 본다. 등불 밑에 들면 사람 뒤로 떠올라 흔적이 가리지 않고 크게 드러난다.
+        let body = p.prev_pos.lerp(p.pos, t);
+        let deep = if lit { ((LIT - (body - BEAM).with_y(0.0).length()) / 0.7).clamp(0.0, 1.0) } else { 0.0 };
+        let deep = deep * deep * (3.0 - 2.0 * deep);
+        let at = (body + Vec3::new(0.62, 1.42, 0.05)).lerp(BEAM + Vec3::new(0.0, 3.4, -0.95), deep);
+        let (turn, size) = (Quat::from_rotation_z(-0.06 + 0.05 * (time * 2.2).sin()), 1.05 + 0.30 * deep);
+        let shown = world.traced();
+        Rig::new(out, at, turn).lucent(LostCoat, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(size), faded.lerp(hex(CLOTH[now]) * 1.9, deep));
+        if shown {
+            trace(out, now, (at, turn, size), time, deep.max(0.3));
+        }
+        // 빈 문장마다 걸 자리가 든 사람의 빛깔로 뜬다. 등불의 자리도 부른다.
+        let own = hex(COLORS[i]);
+        let pulse = 0.50 + 0.20 * (time * 3.4).sin();
+        for n in (0..5).filter(|&n| !robes.full(n)) {
+            let near = world.errand(i) == Some(Errand::Hang(n));
+            fx::floor(out, apse(PEGS[n], NICHE - 1.2) + Vec3::Y * 0.06, if near { 2.0 } else { 1.6 }, (own, if near { 1.0 } else { pulse + 0.2 }), (0, 0.0));
+            fx::sprite(out, hook(n).0 + hook(n).1 * Vec3::new(0.0, 1.08, 0.36), 1.7, (own, if near { 0.55 } else { 0.16 }), (0, 0.0, 0.0));
+        }
+        if !shown {
+            fx::floor(out, BEAM + Vec3::Y * 0.07, LIT * 2.1, (own, pulse + 0.2), (0, 0.0));
+        }
+    }
+    // 제 문장이 아니면 외투가 미끄러져 천장으로 걷힌다.
+    let (peg, coat, age) = robes.slip;
+    if age < SLIP {
+        let part = (age as f32 + t) / SLIP as f32;
+        let (at, turn) = hook(peg);
+        let up = ((part - 0.35) / 0.65).max(0.0).powi(2);
+        let shake = if part < 0.35 { 0.18 * (time * 38.0).sin() } else { 0.0 };
+        let at = at + turn * Vec3::new(0.0, 6.5 * up, 0.25 + 0.5 * up);
+        Rig::new(out, at, turn * Quat::from_rotation_z(shake)).lucent(LostCoat, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(1.18), faded);
+        trace(out, coat, (at, turn, 1.18), time, 0.6 * (1.0 - up));
+    }
+    // 등불과 어둠 사이를 떠도는 먼지
+    for n in 0..44 {
+        let [a, b, c] = [10_600, 10_700, 10_800].map(|s| random(s + n));
+        let near = n % 2 == 0;
+        let middle = if near { BEAM } else { Vec3::new(10.0, 0.0, -0.5) };
+        let far = if near { LIT } else { 6.0 };
+        let at = middle + Quat::from_rotation_y(a * TAU + time * 0.06) * Vec3::X * far * b.sqrt() + Vec3::Y * (5.0 - (time * 0.12 + c * 5.0) % 4.8);
+        fx::sprite(out, at, 0.05 + 0.04 * c, (warm, if near { 0.15 + 0.7 * bright } else { 0.28 }), (0, 0.0, 0.0));
+    }
+}
+
+/// 마루의 지팡이에 매단 보관표 다발. 걸음 없이도 천장에서 내려온 바람에 흔들린다.
+pub fn tags(out: &mut Vec<Instance>, at: Vec3, turn: Quat, tall: f32, time: f32) {
+    let swing = Quat::from_rotation_z(0.10 * (time * 1.2).sin() + 0.03 * (time * 3.7).sin());
+    Rig::new(out, at, turn).lucent(TagBunch, Vec3::ZERO, swing, Vec3::splat(tall * 0.95), Vec3::splat(1.3));
+}
+
 /// 차례는 `sim::shop::cue`의 번호다.
 const SOUNDS: &[(f32, &[Note])] = &[
     // 돌을 떠밀어 구른다.
@@ -373,6 +567,16 @@ const SOUNDS: &[(f32, &[Note])] = &[
     (0.45, &[Note::new(&HISS, 0.0, 0.5, 2400.0, 700.0, 0.8), Note::new(&CELLO, 0.05, 0.6, 131.0, 147.0, 0.7)]),
     // 빚이 재가 된다.
     (0.55, &[Note::new(&IRON, 0.0, 0.12, 420.0, 380.0, 0.9), Note::new(&HISS, 0.05, 0.8, 1800.0, 500.0, 0.6), Note::new(&TOLL, 0.15, 1.4, 294.0, 294.0, 0.8), Note::new(&TOLL, 0.35, 1.6, 440.0, 440.0, 0.7)]),
+    // 등불이 켜진다.
+    (0.45, &[Note::new(&IRON, 0.0, 0.06, 520.0, 480.0, 0.7), Note::new(&HISS, 0.04, 0.35, 2600.0, 1400.0, 0.5), Note::new(&TOLL, 0.06, 0.8, 392.0, 392.0, 0.4)]),
+    // 옷자락이 사슬에서 미끄러진다.
+    (0.45, &[Note::new(&HISS, 0.0, 0.30, 1100.0, 1900.0, 0.9), Note::new(&IRON, 0.02, 0.10, 760.0, 700.0, 0.5)]),
+    // 제 고리에 걸린다.
+    (0.60, &[Note::new(&WOOD, 0.0, 0.07, 280.0, 210.0, 0.9), Note::new(&HISS, 0.02, 0.25, 1500.0, 800.0, 0.5), Note::new(&TOLL, 0.10, 1.4, 330.0, 330.0, 0.8), Note::new(&TOLL, 0.28, 1.4, 494.0, 494.0, 0.5)]),
+    // 고리에서 미끄러져 걷힌다.
+    (0.45, &[Note::new(&HISS, 0.0, 0.45, 1700.0, 600.0, 0.9), Note::new(&CELLO, 0.08, 0.5, 156.0, 139.0, 0.7), Note::new(&IRON, 0.35, 0.4, 300.0, 380.0, 0.4)]),
+    // 다섯 벌이 모두 제자리에 걸렸다.
+    (0.70, &[Note::new(&WOOD, 0.0, 0.07, 280.0, 210.0, 0.9), Note::new(&TOLL, 0.10, 1.8, 247.0, 247.0, 0.9), Note::new(&TOLL, 0.35, 1.8, 330.0, 330.0, 0.8), Note::new(&TOLL, 0.60, 2.0, 494.0, 494.0, 0.8), Note::new(&CELLO, 0.2, 1.8, 123.0, 123.0, 0.7)]),
 ];
 
 /// 서리의 지팡이에 매단 소리굽쇠. 가끔 저 혼자 떨며 운다.
@@ -402,7 +606,7 @@ fn cue(out: &mut Vec<Instance>, at: Vec3, n: u8, age: f32, seed: u32) {
                 }
             }
         }
-        GRAB => {
+        GRAB | LAMP => {
             if let Some(p) = run(20.0) {
                 fx::sprite(out, at, 1.5 * p + 0.3, (gold, 0.5 * (1.0 - p)), (0, 0.0, 0.0));
             }
@@ -428,7 +632,7 @@ fn cue(out: &mut Vec<Instance>, at: Vec3, n: u8, age: f32, seed: u32) {
                 }
             }
         }
-        TRUE | PAID => {
+        TRUE | PAID | HANG | HOME => {
             if let Some(p) = run(60.0) {
                 fx::sprite(out, at, 1.5 + 3.5 * p, (gold, 0.8 * (1.0 - p)), (0, 0.0, 0.0));
                 fx::sparks(out, at, age, (18, 3.4), seed);
@@ -441,7 +645,7 @@ fn cue(out: &mut Vec<Instance>, at: Vec3, n: u8, age: f32, seed: u32) {
                 fx::sparks(out, at, age, (if n == SIGN { 22 } else { 8 }, 2.6), seed);
             }
         }
-        VOID | RATTLE => {
+        VOID | RATTLE | SLIP | TAKE => {
             if let Some(p) = run(36.0) {
                 for k in 0..4 {
                     let way = Quat::from_rotation_y(k as f32 * FRAC_PI_2 + seed as f32) * Vec3::X;

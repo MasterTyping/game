@@ -793,7 +793,7 @@ mod tests {
     /// 층의 모든 방을 `see`에 차례로 보여 준다.
     fn rooms(mut see: impl FnMut(&Level, &Floor, usize, &Hall)) {
         let floors = [Place::Hub, Place::Shop, Place::Garden, Place::Rooms, Place::Clock, Place::Crystal, Place::Heart, Place::Throne].map(Level::of);
-        for level in floors.into_iter().chain([Place::Garden, Place::Clock, Place::Crystal, Place::Heart].map(Level::shop)) {
+        for level in floors.into_iter().chain([Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne].map(Level::shop)) {
             let floor = level.floor.as_ref().unwrap();
             assert_eq!(halls(floor).len(), floor.visited.len(), "{:?}의 방마다 모양이 있어야 한다", floor.place);
             for (room, hall) in halls(floor).iter().enumerate() {

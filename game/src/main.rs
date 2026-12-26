@@ -1199,6 +1199,7 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
             Speaker::Peddler(Place::Clock) => 7,
             Speaker::Peddler(Place::Crystal) => 8,
             Speaker::Peddler(Place::Heart) => 9,
+            Speaker::Peddler(Place::Throne) => 10,
             Speaker::Peddler(_) => 6,
         }));
     }

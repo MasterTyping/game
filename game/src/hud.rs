@@ -6,7 +6,7 @@ use sim::camera::Pose;
 use sim::castle::{DEPTH, Floor, Place};
 use sim::sign::Prize;
 use sim::rpg::{ELEMENTS, Element, Event, Hero, STATS, Skill, WEAPONS, Ware};
-use sim::shop::Bond;
+use sim::shop::{Bond, Errand};
 use sim::spell::Spell;
 use sim::story::{Mood, Speaker};
 use sim::{Choice, DT, World};
@@ -29,11 +29,11 @@ macro_rules! faces {
 
 /// 머그샷. 앞의 백 장은 사람마다 원소 다섯(없음, 흙, 바람, 불, 물)에 표정 열(`Mood`와 아픔)이고,
 /// 동물 둘은 저마다 보통 얼굴과 아픈 얼굴, 그 뒤로는 사람마다 `Mood`의 차례다.
-const FACES: [&[&[u8]]; 24] = faces!(
+const FACES: [&[&[u8]]; 25] = faces!(
     "one" "one_earth" "one_wind" "one_fire" "one_water"
     "two" "two_earth" "two_wind" "two_fire" "two_water";
     "cat" "bird";
-    "shadow" "princess" "keeper" "palang" "jekkak" "golem" "cloud" "ari" "dallae" "hangyeol" "seori" "geumeum"
+    "shadow" "princess" "keeper" "palang" "jekkak" "golem" "cloud" "ari" "dallae" "hangyeol" "seori" "geumeum" "maru"
 );
 
 pub fn pictures() -> Vec<&'static [u8]> {
@@ -57,6 +57,7 @@ const DALLAE: usize = ARI + MOODS;
 const HANGYEOL: usize = DALLAE + MOODS;
 const SEORI: usize = HANGYEOL + MOODS;
 const GEUMEUM: usize = SEORI + MOODS;
+const MARU: usize = GEUMEUM + MOODS;
 
 /// 감정 색상환. 대화할 때 머그샷 뒤에 깔리는 색이고, 차분하면 그 사람의 색이다.
 fn tint(mood: Mood, own: u32) -> u32 {
@@ -855,6 +856,22 @@ fn offer(ui: &mut Ui, world: &World, i: usize, device: Option<Device>, pad: &Bin
             card(ui, "그믐의 외상 계약", about, (if waits { "" } else { &key }, &call), able, at, size, k);
             return;
         }
+        let robes = trick.robes;
+        if floor.keep == Place::Throne && robes.now().is_some() {
+            let holds = robes.held == Some(i);
+            let shown = holds && world.traced();
+            let hint = if shown { "흔적과 닮은 문장을 찾는다" } else { "등불 밑에서 흔적을 비춘다" };
+            match world.errand(i) {
+                Some(Errand::Light) if world.solo() => line(ui, &[(&key, "등불 켜기")]),
+                Some(Errand::Light) => line(ui, &[(&key, "누른 채 등불 밝히기")]),
+                Some(Errand::Take) => line(ui, &[(&key, "외투 들기")]),
+                Some(Errand::Back) => line(ui, &[(&key, "외투 돌려 걸기"), ("", hint)]),
+                Some(Errand::Hang(_)) => line(ui, &[(&key, "이 문장 밑에 걸기")]),
+                None if holds => line(ui, &[("", hint)]),
+                None => return,
+            }
+            return;
+        }
     }
     let Some(good) = floor.offer(p.pos, &world.party) else {
         // 공으로 할 수 있는 일을 한 줄로 알려 준다.
@@ -934,6 +951,7 @@ fn person(world: &World, worn: [Option<Element>; 2], who: Speaker, mood: usize) 
         Speaker::Peddler(Place::Clock) => ("한결", (HANGYEOL + mood, 0xc8a45c)),
         Speaker::Peddler(Place::Crystal) => ("서리", (SEORI + mood, 0x8cc4e0)),
         Speaker::Peddler(Place::Heart) => ("그믐", (GEUMEUM + mood, 0xa884c8)),
+        Speaker::Peddler(Place::Throne) => ("마루", (MARU + mood, 0xd08890)),
         Speaker::Peddler(_) => ("달래", (DALLAE + mood, 0x9cc07a)),
         Speaker::Shadow => ("???", (SHADOW + mood, 0x8f86c8)),
         Speaker::Princess => ("아리 공주", (PRINCESS + mood, 0xa8dcff)),
@@ -1159,7 +1177,7 @@ mod tests {
                 (0..=HURT).for_each(|mood| assert!(seen.insert(face(WEAPONS[weapon].bubble.element, i, mood).0)));
             }
         }
-        assert_eq!((seen.len(), seen.iter().max(), pictures().len()), (CAT, Some(&(CAT - 1)), GEUMEUM + MOODS));
+        assert_eq!((seen.len(), seen.iter().max(), pictures().len()), (CAT, Some(&(CAT - 1)), MARU + MOODS));
         for png in pictures() {
             assert_eq!(image::load_from_memory(png).unwrap().into_rgba8().dimensions(), (384, 384));
         }

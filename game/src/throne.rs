@@ -69,7 +69,7 @@ fn carpet(out: &mut Vec<Instance>, at: Vec3, [long, wide]: [f32; 2]) {
 
 /// 오지 않은 손님의 자리. 벽 밑에 가지런히 놓였고, 아무도 앉은 적이 없다.
 fn chairs(out: &mut Vec<Instance>) {
-    for (n, x) in [8.6, 9.8, 11.0, 17.6, 18.8, 20.0, 27.0, 28.2].into_iter().enumerate() {
+    for (n, x) in [13.2, 14.4, 15.6, 17.6, 18.8, 20.0, 27.0, 28.2].into_iter().enumerate() {
         prop(out, HighChair, Vec3::new(x, 0.0, -6.35), Quat::from_rotation_y((random(n as u32 + 12_100) - 0.5) * 0.24), 1.05);
     }
 }
