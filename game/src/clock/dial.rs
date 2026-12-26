@@ -7,9 +7,9 @@ use sim::clock::dial::{DECK, HOPS, HOURS, HUB, LONG, NOON, aboard, aligned, mann
 use sim::clock::{DIAL, SPANS};
 use std::f32::consts::{PI, TAU};
 
-use super::court::{flow, key};
+use super::wind::{GOLD, WAX, cinder, flow, key, lamp, strip};
 use super::{THEME, at};
-use crate::fx;
+use crate::{devices, fx};
 use crate::hud::COLORS;
 use crate::models::{DARK, Rig, hex};
 use crate::render::{BRICK, GLOW, Instance, PLAIN};
@@ -20,8 +20,6 @@ const GLASS: f32 = -4.85;
 const HANDS: f32 = -1.62;
 /// 모형은 분침의 길이를 11.6으로 만들었다.
 const SIZE: Vec3 = Vec3::splat(LONG[0] / 11.6);
-/// 불꽃과 종의 금빛.
-const GOLD: u32 = 0xffc865;
 
 pub fn decor(out: &mut Vec<Instance>) {
     let mut rig = Rig::new(out, at(DIAL, [HUB.x, HUB.y, 0.0]), Quat::IDENTITY);
@@ -63,23 +61,19 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         let arm = foot - v(HUB.x, HUB.y, 0.0);
         rig.turned(hand, Vec3::Z * (HANDS - n as f32 * 0.35), Quat::from_rotation_arc(Vec3::Y, arm.normalize()), SIZE, Vec3::splat(0.75));
         rig.turned(deck, arm, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
-        // 윗면 앞의 빛 줄이 어두운 윤곽 속에서 딛고 설 데를 알린다.
-        let edge = if now.is_some() { hex(GOLD) * (1.3 + 0.4 * (time * 7.0).sin()) } else { Vec3::new(0.75, 0.86, 1.0) * 1.15 };
-        fx::light(rig.out, Box, foot + Vec3::new(0.0, -0.05, 1.33), Quat::IDENTITY, Vec3::new(DECK[n] * 2.0, 0.12, 0.06), (edge, 1.0), (GLOW, 0));
+        // 윗면 앞의 색유리 띠가 어두운 윤곽 속에서 딛고 설 데를 알린다.
+        let (edge, heat) = if now.is_some() { (hex(GOLD), 1.0) } else { (hex(WAX) * 1.3, 0.95) };
+        strip(rig.out, foot + Vec3::new(0.0, -0.05, 1.31), Quat::IDENTITY, [DECK[n] * 2.0, 0.22], edge, heat);
         for side in [-1.0, 1.0] {
-            let lamp = foot + Vec3::new(side * DECK[n], 0.36, 1.24);
-            fx::light(rig.out, Ball, lamp, Quat::IDENTITY, Vec3::splat(0.26), (edge * 1.3, 1.0), (GLOW, 0));
-            fx::sprite(rig.out, lamp, 1.5, (edge, 0.5), (0, 0.0, 0.0));
+            lamp(rig.out, foot + Vec3::new(side * DECK[n], 0.42, 1.24), 0.42, edge, heat, time);
         }
     }
-    // 아직 치지 않은 시각에 발판이 멎을 자리. 네 귀의 금빛 꺾쇠가 기다린다.
+    // 아직 치지 않은 시각에 발판이 멎을 자리. 발판의 금빛 허깨비가 기다린다.
     let hint = |out: &mut Vec<Instance>, n: usize, hour: f32, color: Vec3| {
         let spot = tip(n, hour);
-        for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
-            let corner = spot + Vec3::new(x * (DECK[n] + 0.45), 0.9 + y * 1.5, -1.0);
-            fx::light(out, Box, corner - Vec3::X * x * 0.35, Quat::IDENTITY, Vec3::new(0.8, 0.12, 0.08), (color, 1.0), (GLOW, 0));
-            fx::light(out, Box, corner - Vec3::Y * y * 0.35, Quat::IDENTITY, Vec3::new(0.12, 0.8, 0.08), (color, 1.0), (GLOW, 0));
-        }
+        fx::light(out, [DialCradle, DialPerch][n], spot, Quat::IDENTITY, Vec3::ONE, (color, 0.55), (GLOW, 0));
+        fx::sprite(out, spot + Vec3::Z * 0.4, 5.5, (color, 0.35), (0, 0.0, 0.0));
+        devices::motes(out, spot + Vec3::Y * 0.2, DECK[n], color, time, n as u32 * 40 + (hour * 100.0) as u32, 7);
     };
     let pulse = 0.8 + 0.35 * (time * 4.0).sin();
     for n in (0..3).filter(|&n| !bells[n] && (n < 2 || bells[0] && bells[1])) {
@@ -90,7 +84,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
             hint(rig.out, 1, HOURS[n], color * 0.8);
         }
     }
-    // 다음에 감을 쪽으로 테를 따라 빛의 점이 흐른다. 빛깔이 누구의 태엽인지 알린다.
+    // 다음에 감을 쪽으로 테를 따라 불씨가 흐른다. 빛깔이 누구의 태엽인지 알린다.
     let (done, off) = (bells[2], goal.map_or(0.0, |g| g - value));
     if off.abs() > 0.012 {
         let i = usize::from(off < 0.0);
@@ -100,7 +94,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
             let turn = TAU * (value + off * part);
             let spot = v(HUB.x, HUB.y, -3.6) - Vec3::new(turn.sin(), turn.cos(), 0.0) * (LONG[0] + 2.3);
             if spot.y > 0.4 {
-                fx::sprite(rig.out, spot, 1.15, (hex(COLORS[i]), 1.0 - part * 0.35), (0, 0.0, 0.0));
+                cinder(rig.out, spot, 1.3, hex(COLORS[i]), 1.0 - part * 0.35);
             }
         }
     }
@@ -112,7 +106,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         for k in 0..8 {
             let part = (k as f32 / 8.0 + time * 0.7).fract();
             let spot = from.lerp(to, part) + Vec3::Y * (1.0 + 2.2 * (part * PI).sin());
-            fx::sprite(rig.out, spot, 0.8, (hex(GOLD), 0.95), (0, 0.0, 0.0));
+            cinder(rig.out, spot, 1.0, hex(GOLD), 1.0);
         }
     }
 
@@ -121,7 +115,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     let calls = [!done && (strike || off > 0.012), !done && (strike || off < -0.012)];
     let spots = [v(4.8, 8.1, -3.6), v(43.2, 8.1, -3.6)];
     for i in 0..2 {
-        key(rig.out, (spots[i], Quat::IDENTITY, 1.75), i, &dial.arbor, calls[i], (value * 24.0, time));
+        key(rig.out, (spots[i], Quat::IDENTITY, 1.75), i, [dial.arbor.keys[i], calls[i]], (value * 24.0, time));
         if dial.by != 0.0 && (dial.by > 0.0) == (i == 0) {
             flow(rig.out, spots[i] + Vec3::Z, v(HUB.x, HUB.y, HANDS + 0.6), i, time);
         }

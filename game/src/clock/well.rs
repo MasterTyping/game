@@ -7,11 +7,12 @@ use sim::clock::well::{HOOP, LEAD, MIDDLE, NICHE, PANS, PLUG, PLUG_AT, REST, SAW
 use sim::clock::{SHAFT, SPANS};
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use super::{AGED, THEME, at, gear};
+use super::wind::{cinder, flow, key as wound, lamp, laid, sand, strip};
+use super::{THEME, at, gear};
 use crate::fx;
 use crate::hud::COLORS;
 use crate::models::{Rig, hex, instance, random};
-use crate::render::{BRICK, GLOW, Instance, PLAIN, STONE};
+use crate::render::{BRICK, GLOW, Instance, PLAIN};
 use crate::shapes::Shape::*;
 
 const SAND: u32 = 0xc9a468;
@@ -52,10 +53,8 @@ pub fn decor(out: &mut Vec<Instance>) {
     }
     rig.turned(SandHeap, Vec3::new(-13.0, NICHE, -3.9), Quat::IDENTITY, Vec3::new(4.0, 0.9, 2.0), Vec3::ONE);
     // 톱날이 오가는 홈
-    rig.material = STONE;
     for (pan, y, side, _) in SAWS {
-        rig.part(Box, [PANS[pan] - MIDDLE + side * 2.25, y, -4.5], [3.0, 0.5, 0.7], AGED[2]);
-        rig.part(Box, [PANS[pan] - MIDDLE + side * 2.25, y, -4.12], [2.6, 0.2, 0.1], super::DARK);
+        rig.turned(StripIron, Vec3::new(PANS[pan] - MIDDLE + side * 2.25, y, -4.86), Quat::IDENTITY, Vec3::new(1.5, 3.4, 6.0), Vec3::ONE);
     }
     rig.material = GLOW;
     for (shape, dim) in [(GlassBowl, 0.15), (GlassNeck, 0.10), (GlassCrown, 0.17)] {
@@ -114,20 +113,18 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         // 쥐고 있는 동안 환해지고, 짝의 접시가 오르는 만큼 돈다.
         let held = if solo { keys != [false; 2] && world.aboard(n, i) } else { keys[i] };
         let lit = if held { 1.0 } else if calls { 0.75 + 0.25 * (time * 8.0).sin() } else { 0.35 + 0.1 * (time * 3.0).sin() };
-        rig.turned(KeySeat, key(n) - Vec3::Z * 0.45, Quat::IDENTITY, Vec3::splat(0.52), Vec3::ONE);
-        rig.turned(ArborKey, key(n) + Vec3::Z * 0.35, Quat::from_rotation_z(-highs[if solo { n } else { 1 - n }] * 1.4 * way), Vec3::splat(0.72), own * 1.5);
+        wound(rig.out, (Vec3::X * west + key(n) - Vec3::Z * 0.45, Quat::IDENTITY, 0.87), i, [held, calls], (highs[if solo { n } else { 1 - n }] * 1.4 * way, time));
         let spot = Vec3::X * west + top;
-        fx::sprite(rig.out, Vec3::X * west + key(n) + Vec3::Z * 0.2, 3.0, (own, 0.55 * lit), (0, 0.0, 0.0));
         fx::floor(rig.out, spot + Vec3::Y * 0.10, 4.2, (own, 0.9 * lit), (3, 0.0));
         // 접시의 앞 가장자리에도 같은 빛깔의 띠를 둘러 옆에서도 누구의 것인지 보인다.
-        fx::light(rig.out, Box, spot + Vec3::new(0.0, -0.18, 3.03), Quat::IDENTITY, Vec3::new(4.6, 0.16, 0.03), (own * (0.3 + 1.6 * lit), 1.0), (GLOW, 0));
+        strip(rig.out, spot + Vec3::new(0.0, -0.18, 3.0), Quat::IDENTITY, [4.6, 0.24], own, lit.max(0.5));
         // 홈을 오가는 톱니. 솟는 동안에는 아직 맞지 않는다.
         let cog = &well.cogs[n];
-        rig.part(Box, [x, top.y + 0.05, 0.0], [5.0, 0.06, 0.55], super::DARK);
+        rig.turned(StripIron, top + Vec3::Y * 0.02, laid(false), Vec3::new(2.4, 3.4, 0.2), Vec3::ONE);
         if cog.up > 0.0 {
             let run = cog.x(if cog.up == 1.0 { t - 1.0 } else { 0.0 });
             let at = top + Vec3::new(run, 0.1 - 1.1 * (1.0 - cog.up), 0.0);
-            rig.turned(Saw, at, Quat::from_rotation_z(-run / HOOP), Vec3::new(HOOP, HOOP, 1.0), Vec3::ONE);
+            rig.turned(SawIron, at, Quat::from_rotation_z(-run / HOOP), Vec3::new(HOOP, HOOP, 1.0), Vec3::ONE);
             fx::sprite(rig.out, Vec3::X * west + at + Vec3::Z * 0.5, 1.7, (hex(fx::DANGER), 0.45 * cog.up), (0, 0.0, 0.0));
         }
     }
@@ -136,13 +133,13 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     let hop = (0..2).find(|&n| solo && caught(1 - n) && world.aboard(1 - n, rider(world, n)));
     if let Some(n) = well.hauls.or(hop) {
         let (i, from) = (if solo { rider(world, n) } else { rider(world, 1 - n) }, if solo && hop.is_none() { n } else { 1 - n });
-        let to = Vec3::new(PANS[n], REST + highs[n] + if hop.is_some() { 0.6 } else { -0.7 }, 0.8);
-        for k in 0..7 {
-            let part = ((k as f32 + time * 5.0) / 7.0).fract();
-            let at = key(from).lerp(to, part) + Vec3::new(0.0, (part * PI).sin() * 0.8, 0.6);
-            fx::sprite(rig.out, Vec3::X * west + at, 0.75, (hex(COLORS[i]), 1.0), (0, 0.0, 0.0));
+        let to = Vec3::new(PANS[n], REST + highs[n] + if hop.is_some() { 0.6 } else { -0.7 }, 1.4);
+        flow(rig.out, Vec3::X * west + key(from) + Vec3::Z * 0.6, Vec3::X * west + to, i, time);
+        // 끌려 오르는 접시의 네 귀에서도 불씨가 진다.
+        for k in 0..if hop.is_none() { 6 } else { 0 } {
+            let p = (time * 0.9 + k as f32 / 6.0).fract();
+            cinder(rig.out, Vec3::X * west + Vec3::new(PANS[n] - 2.2 + k as f32 * 0.88, to.y - p * 1.6, 2.9), 0.5, hex(COLORS[i]), 1.0 - p);
         }
-        fx::sprite(rig.out, Vec3::X * west + to, 5.0, (hex(COLORS[i]), 0.7), (0, 0.0, 0.0));
     }
     rig.turned(SwingAxle, Vec3::new(MIDDLE, AXLE, 0.0), Quat::from_rotation_y(FRAC_PI_2), Vec3::new(0.45, 0.45, 12.0), Vec3::ONE);
 
@@ -153,19 +150,15 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         let turn = Quat::from_rotation_y(if b.center.x > west + MIDDLE { PI } else { 0.0 });
         rig.turned(SandPlug, b.center + Vec3::Y * 0.3 - Vec3::X * west, turn, Vec3::ONE, Vec3::ONE);
     }
-    let sand = |rig: &mut Rig, x: f32, z: f32, [from, to]: [f32; 2], wide: f32| {
-        let sway = (time * 7.0 + x).sin() * 0.02;
-        rig.turned(Cylinder, Vec3::new(x + sway, from.midpoint(to), z), Quat::IDENTITY, Vec3::new(wide, to - from, wide), hex(SAND));
-    };
     if !on {
         // 막힌 목에 고인 모래와, 틈으로 새는 가는 줄기
         for (x, z, wide, tall) in [(MIDDLE, -1.0, 4.4, 1.1), (24.4, 2.4, 4.0, 0.9), (36.0, -2.6, 4.4, 1.3), (MIDDLE, 3.4, 3.0, 0.7)] {
             rig.turned(SandHeap, Vec3::new(x, PLUG_AT + 0.3, z), Quat::from_rotation_y(x), Vec3::new(wide, tall, wide * 0.7), Vec3::ONE);
         }
-        sand(&mut rig, MIDDLE, -1.2, [0.3, PLUG_AT - 0.3], 0.09);
-        sand(&mut rig, MIDDLE, -4.0, [1.2, PLUG_AT - 0.3], 0.16);
+        sand(&mut rig, Vec3::new(MIDDLE, 0.3, -1.2), PLUG_AT - 0.6, 0.18, time);
+        sand(&mut rig, Vec3::new(MIDDLE, 1.2, -4.0), PLUG_AT - 1.5, 0.34, time);
     } else {
-        sand(&mut rig, MIDDLE, -4.2, [1.2, 28.0], 0.22);
+        sand(&mut rig, Vec3::new(MIDDLE, 1.2, -4.2), 26.8, 0.5, time);
     }
     let since = world.tick.saturating_sub(well.struck) as f32 + t;
     let drawn = well.arbor.taut as f32 / COCKED as f32;
@@ -181,12 +174,8 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         for n in (0..2).filter(|_| mine) {
             // 목의 것은 저마다 탄 접시 쪽에 있다.
             let left = if first && !solo { rider(world, 0) == n } else { n == 0 };
-            let lamp = lamps + Vec3::X * if left { -0.75 } else { 0.75 };
-            let lit = keys[n];
-            rig.turned(KeySeat, lamp - Vec3::Z * 0.25, Quat::IDENTITY, Vec3::splat(0.26), Vec3::ONE);
-            let own = hex(COLORS[n]);
-            fx::light(rig.out, Ball, Vec3::X * west + lamp, Quat::IDENTITY, Vec3::splat(0.6), (own * if lit { 1.8 } else { 0.35 }, 1.0), (GLOW, 0));
-            fx::sprite(rig.out, Vec3::X * west + lamp + Vec3::Z * 0.3, 2.6, (own, if lit { 0.9 } else { 0.0 }), (0, 0.0, 0.0));
+            let spot = lamps + Vec3::X * if left { -0.75 } else { 0.75 };
+            lamp(rig.out, Vec3::X * west + spot, 0.8, hex(COLORS[n]), if keys[n] { 1.0 } else { 0.5 }, time);
         }
         if mine && drawn > 0.0 {
             let head = Vec3::X * west + pivot + turn * Vec3::NEG_Y * 5.9 * size;
@@ -199,7 +188,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     }
     // 목의 빗장
     if !on {
-        rig.part(Box, [MIDDLE, PLUG_AT + 0.75, -3.9], [0.9, 1.1, 0.9], AGED[0]);
+        rig.turned(IronCrate, Vec3::new(MIDDLE, PLUG_AT + 0.75, -3.9), Quat::IDENTITY, Vec3::new(0.7, 0.85, 0.7), Vec3::ONE);
     }
     // 꼭대기의 종. 울린 뒤에는 잦아들며 흔들린다.
     let rung = if on && world.level.group_on(sim::clock::well::CHIME, world.tick) { (-since / 70.0).exp() * (since * 0.12).sin() * 0.5 } else { 0.0 };
@@ -224,14 +213,18 @@ pub fn cue(out: &mut Vec<Instance>, at: Vec3, n: u8, age: f32, seed: u32) {
         4 => {
             ring(out, 12.0, 0xffe2a0, 30.0);
             fx::sparks(out, at, age, (16, 7.0), seed);
-            // 쏟아지는 모래 줄기. 머리가 먼저 떨어지고 꼬리가 뒤따른다.
+            // 쏟아지는 모래 줄기. 머리가 먼저 떨어지고 꼬리가 뒤따르며 가루를 날린다.
             for i in 0..15 {
                 let pick = |n: u32| random(seed.wrapping_mul(31).wrapping_add(i * 7 + n));
                 let fell = |late: f32| -14.0 * ((age - pick(0) * 10.0 - late).max(0.0) / 34.0).powi(2);
                 let (head, tail) = (fell(0.0).max(-22.0), fell(12.0).max(-22.0));
                 if tail - head > 0.1 && age < 52.0 {
                     let (wide, drop) = (0.12 + 0.3 * pick(1), Vec3::new((i as f32 - 7.0) * 0.6, head.midpoint(tail) - 0.4, (pick(2) - 0.5) * 7.0));
-                    out.push(instance(Ball, at + drop, Quat::IDENTITY, Vec3::new(wide, tail - head, wide), hex(SAND).extend(1.0), PLAIN));
+                    let long = tail - head;
+                    out.push(instance(SandVeil, at + drop - Vec3::Y * long / 2.0, Quat::from_rotation_y(i as f32), Vec3::new(wide * 2.0, long, wide * 2.0), Vec3::ONE.extend(1.0), PLAIN));
+                    for k in 0..3 {
+                        fx::puff(out, at + drop + Vec3::new(pick(k + 3) - 0.5, (k as f32 - 1.0) * long / 2.5, 0.3), 1.0 + 1.2 * pick(k + 4), hex(SAND) * 0.8, (i * 3 + k, (age / 52.0).max(0.25)));
+                    }
                 }
             }
         }

@@ -4,17 +4,16 @@ use glam::{Quat, Vec3};
 use sim::World;
 use sim::clock::tune::{AXIS, BEAT, COMBS, DRUM, LEDGES, NOTES, READY, RECOIL, RIM, TEETH, TINE, angle, around, atop, blocked, due, gathered, height, rests, tooth};
 use sim::clock::{ORGEL, SONG};
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use super::court::key;
+use super::wind::{GOLD, WAX, cinder, heart, key, laid, strip};
 use super::{THEME, at};
 use crate::fx;
 use crate::hud::COLORS;
 use crate::models::{Rig, hex};
-use crate::render::{GLOW, Instance, PLAIN, STONE};
+use crate::render::{Instance, PLAIN, STONE};
 use crate::shapes::Shape::*;
 
-const GOLD: u32 = 0xffc865;
 /// 열두 종이 걸린 활의 가운데와 반지름.
 const ARCH: (Vec3, f32) = (Vec3::new(20.0, DRUM.1 + 1.5, -6.2), 4.5);
 
@@ -56,7 +55,7 @@ pub fn decor(out: &mut Vec<Instance>) {
     // 종을 거는 활
     for k in 0..22 {
         let [a, b] = [k, k + 1].map(|k| bell(k as f32 / 2.0) + Vec3::Y * 0.12 - mid);
-        rig.turned(Box, a.midpoint(b), Quat::from_rotation_arc(Vec3::X, (b - a).normalize()), Vec3::new(a.distance(b) + 0.06, 0.2, 0.2), hex(0x6a5a38));
+        rig.turned(RackBar, a, Quat::from_rotation_arc(Vec3::Y, (b - a).normalize()), Vec3::new(0.2, a.distance(b) + 0.03, 0.2), Vec3::ONE);
     }
 }
 
@@ -89,14 +88,17 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         let (rest, turn) = (rests(n), spin(angle(n, value)));
         let top = turn * Vec3::X * 9.85 + Vec3::Y * height(n);
         rig.turned(if rest { ChimeRest } else { ChimeTread }, top, turn, Vec3::ONE, Vec3::ONE);
-        let next = on.iter().find(|(_, m)| m + 1 == n).map(|(i, _)| hex(COLORS[*i]) * (1.5 + 0.6 * (time * 6.0).sin()));
-        // 이는 저마다 은은한 코를 달고, 쉬는 이는 금빛 테를 두른다.
-        let (nose, wide) = (next.unwrap_or(if rest { hex(GOLD) * 1.1 } else { Vec3::new(0.62, 0.72, 0.9) * 0.55 }), if rest { 2.3 } else { 1.7 });
-        fx::light(rig.out, Box, mid + top + turn * Vec3::new(3.18, -0.1, 0.0), turn, Vec3::new(0.06, 0.12, wide * 2.0), (nose, 1.0), (GLOW, 0));
+        let next = on.iter().find(|(_, m)| m + 1 == n).map(|(i, _)| (hex(COLORS[*i]), if (time * 1.6).fract() < 0.6 { 1.0 } else { 0.8 }));
+        // 이는 저마다 은은한 색유리의 코를 달고, 쉬는 이는 금빛 테를 두른다.
+        let ((nose, heat), wide) = (next.unwrap_or(if rest { (hex(GOLD), 0.8) } else { (hex(WAX), 0.55) }), if rest { 2.3 } else { 1.7 });
+        strip(rig.out, mid + top + turn * Vec3::new(3.16, -0.1, 0.0), turn * Quat::from_rotation_y(PI / 2.0), [wide * 2.0, 0.2], nose, heat);
         if rest || next.is_some() {
             for s in [-1.0, 1.0] {
-                fx::light(rig.out, Box, mid + top + turn * Vec3::new(0.0, 0.02, s * (wide - 0.06)), turn, Vec3::new(6.2, 0.05, 0.08), (nose * 0.8, 1.0), (GLOW, 0));
+                strip(rig.out, mid + top + turn * Vec3::new(0.0, 0.0, s * (wide - 0.1)), turn * laid(false), [6.2, 0.18], nose, heat);
             }
+        }
+        if let Some((own, _)) = next {
+            crate::devices::motes(rig.out, mid + top + turn * Vec3::X * 1.2 + Vec3::Y * 0.1, 1.6, own, time, n as u32 * 9, 6);
         }
     }
 
@@ -110,10 +112,15 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         for n in first..first + 4 {
             let danger = on.iter().any(|(_, m)| *m + 1 >= n && *m <= n) && blocked(world, n);
             let low = around(degrees, 7.3 + back, height(n) + TINE.0 + 0.12);
-            let color = if danger { hex(fx::DANGER) * (1.3 + 0.5 * (time * 8.0).sin()) } else { hex(fx::DANGER) * 0.45 };
-            fx::light(rig.out, Box, low + turn * Vec3::X * 3.3, turn, Vec3::new(6.2, 0.07, 0.5), (color, 1.0), (GLOW, 0));
+            // 빗의 이는 밑과 앞날에 붉은 유리를 물었다. 위험하면 끓으며 불티를 떨군다.
+            let (red, heat) = (hex(fx::DANGER), if danger { 1.0 } else { 0.5 });
+            strip(rig.out, low + turn * Vec3::X * 3.3, turn * Quat::from_rotation_x(PI / 2.0), [6.2, 0.5], red, heat);
             if danger {
-                fx::sprite(rig.out, low + turn * Vec3::X * 2.0, 3.6, (hex(fx::DANGER), 0.55), (0, 0.0, 0.0));
+                fx::sprite(rig.out, low + turn * Vec3::X * 2.0, 3.6, (red, 0.55), (0, 0.0, 0.0));
+                for k in 0..8 {
+                    let p = (time * 1.1 + k as f32 * 0.37).fract();
+                    cinder(rig.out, low + turn * Vec3::X * (0.4 + k as f32 * 0.75) - Vec3::Y * p * p * 1.8, 0.45, red, 1.0 - p);
+                }
             }
         }
     }
@@ -127,7 +134,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         for i in 0..2 {
             let turn = angle(n, value) + if i == 0 { 12.5 } else { -12.5 };
             let spot = around(turn, DRUM.0 + 0.1, height(n) + 3.5);
-            key(rig.out, (spot, spin(turn) * Quat::from_rotation_y(PI / 2.0), 0.95), i, &tune.arbor, calls[i], (value * 40.0, time));
+            key(rig.out, (spot, spin(turn) * Quat::from_rotation_y(PI / 2.0), 0.95), i, [tune.arbor.keys[i], calls[i]], (value * 40.0, time));
         }
     }
     // 재촉하면 통을 두른 빛이 앞으로 달리고, 붙들면 그 자리에 멈춰 선다.
@@ -135,7 +142,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         let i = usize::from(tune.arbor.keys[1]);
         for k in 0..16 {
             let degrees = k as f32 * 22.5 - value * 360.0;
-            fx::sprite(rig.out, around(degrees, DRUM.0 + 0.35, high + 2.6), 0.9, (hex(COLORS[i]), 0.9), (0, 0.0, 0.0));
+            cinder(rig.out, around(degrees, DRUM.0 + 0.35, high + 2.6), 1.2, hex(COLORS[i]), 1.0);
         }
     }
 
@@ -158,20 +165,24 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
             None => (own, if next { 1.0 } else if up { 0.5 } else { 0.3 }),
         };
         let mouth = spot - Vec3::Y * 1.25 * size;
-        fx::light(rig.out, Ball, mouth, Quat::IDENTITY, Vec3::splat(0.62 * size), (color * (0.5 + glow), 1.0), (GLOW, 0));
-        fx::sprite(rig.out, mouth + Vec3::Z * 0.6, 1.6 + glow * 1.6, (color, glow * 0.7), (0, 0.0, 0.0));
+        heart(rig.out, mouth, 0.8 * size, color, if next || hit == Some(true) { 1.0 } else { 0.4 + glow }, time);
         // 칠 때가 되면 조여 오는 고리가 종과 겹친다.
         if next && left > -12 {
             let wide = 1.7 + (left as f32 - t).max(0.0) * 0.075;
-            fx::sprite(rig.out, mouth + Vec3::Z * 0.8, wide * 1.4, (own, 1.0), (1, 0.0, 0.0));
+            fx::ringed(rig.out, mouth + Vec3::Z * 0.8, wide * 1.4, own);
         }
     }
-    // 활을 따라 미끄러지는 추. 종에 닿는 순간이 박이다.
+    // 활을 따라 미끄러지는 망치. 종을 치는 순간이 박이다.
     if up && !open {
         let along = ((beat - READY as f32) / BEAT as f32).clamp(-1.0, 11.4);
         let spot = bell(along) + Vec3::new(0.0, 0.62, 0.3);
-        rig.turned(Ball, spot - mid, Quat::IDENTITY, Vec3::splat(0.42), hex(GOLD));
-        fx::sprite(rig.out, spot + Vec3::Z * 0.2, 1.8, (hex(GOLD), 0.95), (0, 0.0, 0.0));
+        // 박과 박 사이에서 들렸다가 박마다 떨어진다.
+        let lift = (along.rem_euclid(1.0) * PI).sin();
+        rig.turned(WellHammer, spot - mid + Vec3::new(-1.0, 0.75 * lift, 0.2), Quat::from_rotation_z(FRAC_PI_2 + 0.7 * lift), Vec3::splat(0.17), Vec3::ONE);
+        fx::sprite(rig.out, spot + Vec3::new(0.0, 0.75 * lift, 0.4), 2.0, (hex(GOLD), 0.95 - 0.5 * lift), (0, 0.0, 0.0));
+        if along >= 0.0 && along.fract() < 0.5 {
+            fx::sparks(rig.out, spot, along.fract() * BEAT as f32, (7, 3.0), along as u32);
+        }
         // 발밑의 두 원이 지금 누구 차례인지 다시 알린다.
         for p in world.players.iter().enumerate().filter_map(|(i, p)| Some((i, p.as_ref()?))).filter(|(i, p)| atop(p.pos) && (NOTES[now] == *i || world.solo()) && left.abs() < BEAT as i32 / 2) {
             let own = hex(COLORS[NOTES[now]]);

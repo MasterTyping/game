@@ -9,6 +9,7 @@ pub mod peal;
 pub mod sway;
 pub mod tune;
 pub mod well;
+pub mod wind;
 pub mod works;
 
 use glam::{Quat, Vec3};
@@ -21,14 +22,12 @@ use sim::level::Level;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::dressing::gothic;
-use crate::models::{DARK, Rig, Theme, hex, prop as model, random};
-use crate::fx;
+use crate::models::{Rig, Theme, hex, prop as model, random};
+use crate::{devices, fx};
 use crate::render::{BRICK, GLOW, Instance, PLAIN, STONE};
 use crate::rooms;
 use crate::shapes::Shape::*;
 
-const BRASS: u32 = 0xe2a93b;
-const COPPER: u32 = 0xc8703f;
 /// 톱니와 관에 입히는 낡은 쇠붙이. 놋쇠, 구리, 무쇠.
 const AGED: [u32; 3] = [0x9a8050, 0x665a50, 0x5a5e68];
 const IRON: u32 = 0x5b5561;
@@ -353,9 +352,8 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
         // 톱니가 지나는 바닥의 홈
         if b.from.y < 1.0 && b.from.x == b.to.x && b.radius < 2.0 {
             let long = (b.to.z - b.from.z).abs() + 2.4;
-            let middle = b.from.midpoint(b.to).with_y(0.02);
-            rig.turned(Box, middle, Quat::IDENTITY, v(1.3, 0.05, long), hex(AGED[0]));
-            rig.turned(Box, middle + Vec3::Y * 0.01, Quat::IDENTITY, v(0.5, 0.06, long - 0.4), hex(DARK));
+            let middle = b.from.midpoint(b.to).with_y(0.005);
+            rig.turned(StripIron, middle, wind::laid(true), v(long / 2.0, 5.0, 0.2), Vec3::ONE);
         }
     }
     // 흔들리는 톱니를 매단 틀. 길 양쪽 끝에 다리를 세운다.
@@ -456,18 +454,20 @@ fn bomb(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32) {
     // 1초에 두 번만 깜박인다.
     let hot = !flying && left < 0.3 && (left * FUSE as f32 / 60.0 * 2.0).fract() > 0.5;
     let mut rig = Rig::new(out, at, turn);
-    let wide = if left < 0.3 { 1.5 } else { 1.35 };
-    rig.material = if hot { GLOW } else { PLAIN };
-    rig.part(Ball, [0.0; 3], [wide; 3], if hot { 0xff6a4a } else { 0x3f3a55 });
-    rig.material = PLAIN;
-    rig.turned(Ring, Vec3::ZERO, Quat::from_rotation_x(FRAC_PI_2), Vec3::new(1.55, 1.6, 1.55), hex(BRASS));
-    rig.part(Ring, [0.0; 3], [1.55, 1.6, 1.55], BRASS);
-    rig.part(Cylinder, [0.0, 0.72, 0.0], [0.5, 0.2, 0.5], COPPER);
+    let size = Vec3::splat(if left < 0.3 { 1.1 } else { 1.0 });
+    rig.lucent(BombShell, Vec3::ZERO, Quat::IDENTITY, size, Vec3::ONE);
+    // 태엽이 풀릴수록 갈비 사이의 불이 달아오른다.
+    let heat = if hot || flying { 1.0 } else { 0.35 + 0.5 * (1.0 - left) };
+    devices::inlay(&mut rig, BombCore, Vec3::ZERO, Quat::IDENTITY, size, hex(0xff5a1e), heat);
     // 앞뒤의 시계판. 바늘이 한 바퀴 돌면 터진다.
     for side in [-1.0, 1.0] {
-        let hand = Quat::from_rotation_z(-side * (1.0 - left) * TAU);
-        rig.turned(ClockDial, Vec3::Z * side * 0.6, Quat::from_rotation_y(if side < 0.0 { PI } else { 0.0 }), Vec3::new(0.44, 0.44, 0.1), Vec3::ONE);
-        rig.turned(Box, Vec3::Z * side * 0.73 + hand * Vec3::Y * 0.15, hand, Vec3::new(0.09, 0.34, 0.05), hex(0xd9303c));
+        let face = Quat::from_rotation_y(if side < 0.0 { PI } else { 0.0 });
+        rig.turned(ClockDial, Vec3::Z * side * 0.66, face, Vec3::new(0.40, 0.40, 0.1), Vec3::ONE);
+        hand(&mut rig, DialMinute, Vec3::Z * side * 0.76, face, (1.0 - left) * TAU, 0.34);
+    }
+    fx::sprite(rig.out, at, 3.4, (hex(0xff5a1e), 0.15 + 0.6 * (1.0 - left) + if hot { 0.25 } else { 0.0 }), (0, 0.0, 0.0));
+    if !flying {
+        fx::embers(rig.out, at + Vec3::Y * 0.5, 0.7, 1.0 - left * 0.8, true);
     }
     if !flying && left < 0.3 {
         // 터지면 네 쪽으로 가는 물결이 닿을 자리. 대각선은 비어 있다.
@@ -484,15 +484,18 @@ fn plate(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32) {
     let rise = (p.ticks as f32 / 30.0).min(1.0);
     let held = p.down > 0;
     let mut rig = Rig::new(out, at + Vec3::Y * (if held { -0.16 } else { -0.04 } - (1.0 - rise) * 0.4), Quat::IDENTITY);
-    let lying = Quat::from_rotation_x(-FRAC_PI_2);
-    rig.part(Cylinder, [0.0, -0.04, 0.0], [3.3, 0.08, 3.3], DARK);
-    rig.turned(CogFine, Vec3::ZERO, lying, Vec3::new(1.8, 1.8, 0.08), hex(AGED[2]) * 1.6);
-    rig.turned(CogArched, Vec3::Y * 0.1, Quat::from_rotation_y(time * if held { 3.0 } else { 0.5 }) * lying, Vec3::new(1.25, 1.25, 0.08), hex(BRASS) * 1.2);
-    rig.part(Cylinder, [0.0, 0.12, 0.0], [0.8, 0.12, 0.8], if held { 0xffe9a8 } else { COPPER });
-    rig.material = GLOW;
-    // 눌린 채 남은 시간만큼 줄어드는 고리. 비어 있으면 눈에 띄게 숨 쉰다.
-    let wide = if held { 1.2 + 2.6 * (p.down as f32 / 60.0).min(1.0) } else { 3.7 + (time * 4.0).sin() * 0.12 };
-    rig.part(Ring, [0.0, 0.14, 0.0], [wide, 1.0, wide], if held { 0xffd84a } else { 0x7fe0d0 });
+    // 눌린 채 남은 시간만큼 둘레의 불 고리가 줄어든다. 비어 있으면 틈의 빛이 숨 쉰다.
+    devices::plate(&mut rig, if held { 1.0 } else { 0.0 }, hex(0xffc23a), time);
+    if held {
+        let left = (p.down as f32 / 60.0).min(1.0);
+        fx::floor(rig.out, at + Vec3::Y * 0.3, 2.0 + 4.0 * left, (hex(0xffd84a), 1.0), (3, 0.0));
+    }
+    if rise < 1.0 {
+        for k in 0..6u32 {
+            let way = Quat::from_rotation_y(k as f32 * TAU / 6.0) * Vec3::X;
+            fx::puff(rig.out, at + way * (1.3 + rise), 1.3, hex(0x6e685f), (k, rise));
+        }
+    }
 }
 
 /// 길을 따라 구르는 톱니. 구르기 전에는 제자리에서 돌며 지나갈 길을 비춘다.
@@ -507,10 +510,17 @@ fn rolling(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32, middle: f32) 
     }
     let spin = Quat::from_rotation_z(if waiting { -time * 14.0 } else { -at.dot(way) / p.size });
     let grown = (p.ticks as f32 / 12.0).min(1.0);
-    rig.turned(Gear, Vec3::ZERO, spin, Vec3::new(0.86, 0.86, 1.6) * grown, hex(COPPER));
-    let front = spin * Quat::from_rotation_x(FRAC_PI_2);
-    rig.turned(Ring, Vec3::ZERO, front, Vec3::new(1.3, 5.0, 1.3) * grown, hex(BRASS));
-    rig.turned(Cylinder, Vec3::ZERO, front, Vec3::new(0.5, 0.8, 0.5) * grown, hex(IRON));
+    // 벼린 톱날 둘이 놋쇠 톱니를 물었다. 닿으면 베이는 것으로 읽힌다.
+    rig.turned(CogFine, Vec3::ZERO, spin, Vec3::new(0.66, 0.66, 0.34) * grown, hex(AGED[0]) * 1.3);
+    for side in [-1.0, 1.0] {
+        rig.turned(SawIron, Vec3::Z * side * 0.26 * grown, spin * Quat::from_rotation_z(side * 0.2), Vec3::new(0.80, 0.80, 0.8) * grown, Vec3::ONE);
+    }
+    fx::sprite(rig.out, at, 2.4, (hex(WARN), 0.35), (0, 0.0, 0.0));
+    if grown >= 1.0 {
+        // 바닥을 긁는 데서 불꽃이 튄다.
+        let beat = (time * 60.0) as u32;
+        fx::sparks(rig.out, at - Vec3::Y * p.size * 0.9 - way * 0.3, (beat % 16) as f32, (6, 4.0), beat / 16);
+    }
 }
 
 /// 째깍이 곧 할 일을 바닥에 알린다. 그은 자리가 맞는 자리다.
@@ -553,21 +563,13 @@ pub fn omen(out: &mut Vec<Instance>, b: &Boss, stage: &Stage, at: Vec3) {
 }
 
 /// 발판에서 보스까지 팽팽하게 이어진 사슬.
-pub fn chain(out: &mut Vec<Instance>, b: &Boss, at: Vec3) {
+pub fn chain(out: &mut Vec<Instance>, b: &Boss, at: Vec3, time: f32) {
     if let Some(from) = b.chain.filter(|_| b.hp > 0.0) {
         let (from, to) = (from + Vec3::Y * 0.3, at - Vec3::Y * 0.4);
-        let along = to - from;
-        let turn = Quat::from_rotation_arc(Vec3::X, along.normalize_or(Vec3::X));
-        let mut rig = Rig::new(out, from, turn);
-        let links = (along.length() / 0.5) as u32;
-        for i in 0..links {
-            // 이웃한 고리는 서로 직각으로 꿰인다.
-            let roll = Quat::from_rotation_x(if i % 2 == 0 { 0.0 } else { FRAC_PI_2 });
-            rig.turned(Ring, Vec3::X * (i as f32 * 0.5), roll, Vec3::new(0.75, 1.6, 0.5), hex(if i % 2 == 0 { 0xffd36b } else { BRASS }));
-        }
-        rig.at = at;
-        rig.rot = Quat::IDENTITY;
-        rig.part(Ring, [0.0, -0.5, 0.0], [1.5, 2.6, 1.5], IRON);
+        devices::cord(out, CordChain, from, to, 2.4);
+        // 팽팽한 고리를 따라 달궈진 빛이 판에서 째깍에게로 달린다.
+        wind::stream(out, from, to, hex(wind::GOLD), time);
+        out.push(crate::models::instance(CogFine, at - Vec3::Y * 0.5, Quat::from_rotation_x(FRAC_PI_2), Vec3::new(0.8, 0.8, 0.5), (hex(AGED[2]) * 1.3).extend(1.0), PLAIN));
     }
 }
 

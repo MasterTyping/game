@@ -7,13 +7,13 @@ use sim::clock::sway::{ARM, CAR_HALF, DAIS, GAP, GONG, GREAT, TOCK, VAST, WIDE, 
 use sim::clock::{PENDULUM, SPANS};
 use std::f32::consts::{PI, TAU};
 
-use super::court::{flow, key};
+use super::wind::{GOLD, WAX, cinder, flow, heart, key, lamp, strip};
 use super::{THEME, at, dial, hand};
 use crate::dressing::gothic;
 use crate::fx;
 use crate::hud::COLORS;
 use crate::models::{Rig, hex};
-use crate::render::{BRICK, GLOW, Instance, PLAIN};
+use crate::render::{BRICK, Instance, PLAIN};
 use crate::shapes::Shape::*;
 
 const MIDDLE: f32 = (GAP[0] + GAP[1]) / 2.0;
@@ -23,7 +23,6 @@ const FACE: (f32, f32) = (13.5, 25.0);
 const GAUGE: (f32, f32) = (-4.6, 19.8);
 /// 두 뭍에서 두 사람의 열쇠가 선 자리. 추를 붙드는 것은 하나이고 어느 쪽 뭍에서나 닿는다.
 const KEYS: [[f32; 2]; 2] = [[90.8, 95.2], [132.8, 137.2]];
-const GOLD: u32 = 0xffc865;
 /// 회랑의 큰 톱니의 가운데.
 const ESCAPE: Vec3 = Vec3::new(DAIS[1].0 + 9.0, 10.6, -6.3);
 
@@ -90,15 +89,15 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     let clamp = turn * Vec3::NEG_Y * ARM * 0.87;
     for (x, z) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
         let (foot, head) = (rod + Vec3::new(x * 3.25, 0.4, z * 3.25), clamp + Vec3::Z * z * 1.7);
-        rig.turned(Cylinder, head.midpoint(foot), Quat::from_rotation_arc(Vec3::Y, (head - foot).normalize()), Vec3::new(0.13, head.distance(foot), 0.13), hex(super::IRON));
+        rig.turned(SwingRod, head.midpoint(foot), Quat::from_rotation_arc(Vec3::Y, (head - foot).normalize()), Vec3::new(0.7, head.distance(foot) / 2.0, 0.7), Vec3::ONE);
     }
     rig.turned(SwayCar, rod, Quat::IDENTITY, Vec3::ONE, Vec3::splat(1.25));
     rig.turned(SwayBob, rod - Vec3::Y * 3.55, turn, Vec3::splat(0.92), Vec3::ONE);
     // 딛고 설 앞머리의 빛 줄. 뭍에 닿을 만큼 흔들리면 금빛이 된다.
     let wide = sway.power >= WIDE;
-    let edge = if wide { hex(GOLD) * (1.2 + 0.3 * (time * 6.0).sin()) } else { Vec3::new(0.75, 0.86, 1.0) * 0.9 };
-    for z in [-3.45, 3.45] {
-        fx::light(rig.out, Box, car + Vec3::new(0.0, 0.03, z), Quat::IDENTITY, Vec3::new(6.4, 0.1, 0.08), (edge, 1.0), (GLOW, 0));
+    let (edge, heat) = if wide { (hex(GOLD), 1.0) } else { (hex(WAX), 0.9) };
+    for (z, turn) in [(-3.42, PI), (3.42, 0.0)] {
+        strip(rig.out, car + Vec3::new(0.0, -0.12, z), Quat::from_rotation_y(turn), [6.4, 0.24], edge, heat);
     }
 
     // 눈금 활의 등: 지금 폭까지 켜지고, 뭍에 닿는 폭의 끝은 금빛으로 기다린다. 추의 빛이 활을 따라 미끄러진다.
@@ -111,21 +110,21 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         let last = k.abs() == 12;
         // 흔들림이 가는 쪽의 등은 그쪽을 미는 사람의 빛깔이다.
         let lit = angle.abs() <= far + 0.01;
-        let color = if last { hex(GOLD) * if wide { 1.7 } else { 0.7 + 0.25 * (time * 4.0).sin() } } else if lit { own(k > 0) * 1.3 } else { Vec3::splat(0.14) };
-        fx::light(rig.out, Ball, spot(angle), Quat::IDENTITY, Vec3::splat(if last { 0.8 } else { 0.42 }), (color, 1.0), (GLOW, 0));
-        if last || lit {
-            fx::sprite(rig.out, spot(angle) + Vec3::Z * 0.2, if last { 2.6 } else { 1.2 }, (color, 0.45), (0, 0.0, 0.0));
+        if last {
+            lamp(rig.out, spot(angle), 1.2, hex(GOLD), if wide { 1.0 } else { 0.7 + 0.25 * (time * 4.0).sin() }, time);
+        } else {
+            heart(rig.out, spot(angle), 0.62, if lit { own(k > 0) } else { hex(WAX) }, if lit { 0.99 } else { 0.18 }, time);
         }
     }
     let lean = rod.x.atan2(-rod.y);
     let east = eastward(sway.beat);
     if here && !done && !ready && sway.arbor.taut == 0 {
-        // 추에서 가는 쪽으로 화살이 흐른다. 빛깔이 지금 밀 사람을 알린다.
+        // 추에서 가는 쪽으로 불씨가 흐른다. 빛깔이 지금 밀 사람을 알린다.
         let way = if east { 1.0 } else { -1.0 };
-        for k in 0..5 {
-            let part = (k as f32 / 5.0 + time * 1.3).fract();
+        for k in 0..9 {
+            let part = (k as f32 / 9.0 + time * 1.3).fract();
             let a = lean + way * (0.05 + part * 0.16);
-            fx::sprite(rig.out, spot(a) + Vec3::Z * 0.5, 1.5 - part * 0.7, (own(east), 0.95 * (1.0 - part * 0.6)), (0, 0.0, 0.0));
+            cinder(rig.out, spot(a) + Vec3::Z * 0.5, 1.8 - part * 0.9, own(east), 1.0 - part * 0.6);
         }
     }
 
@@ -134,7 +133,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     for (side, spots) in KEYS.into_iter().enumerate() {
         for (i, x) in spots.into_iter().enumerate() {
             let near = v(x, 4.6, -6.7);
-            key(rig.out, (near, Quat::IDENTITY, 1.45), i, &sway.arbor, calls[i], (lean * 3.0, time));
+            key(rig.out, (near, Quat::IDENTITY, 1.45), i, [sway.arbor.keys[i], calls[i]], (lean * 3.0, time));
             if let Some((by, right)) = sway.push.filter(|p| p.0 == i) && right && (car.x < west + MIDDLE) == (side == 0) {
                 flow(rig.out, near + Vec3::Z, car + Vec3::Y * 0.4, by, time);
             }
@@ -143,7 +142,10 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     if let Some((i, false)) = sway.push {
         // 거꾸로 밀면 추가 김을 뿜으며 버틴다.
         let part = (time * 2.2).fract();
-        fx::sprite(rig.out, car + Vec3::new(if i == 0 { 3.6 } else { -3.6 }, 0.4 + part * 1.4, 1.0), 1.6 + part * 2.2, (Vec3::splat(0.75), 0.8 * (1.0 - part)), (4, 0.0, 0.0));
+        for k in 0..4u32 {
+            let p = (part + k as f32 * 0.25).fract();
+            fx::puff(rig.out, car + Vec3::new(if i == 0 { 3.6 } else { -3.6 } * (1.0 + p * 0.4), 0.2 + p * 1.6, k as f32 - 1.5), 1.6, Vec3::splat(0.55), (k, p));
+        }
     }
 
     // 징: 모두 건너면 금빛 고리가 부르고, 맞으면 번쩍이고 울린다.
@@ -153,7 +155,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         fx::sprite(rig.out, gong + Vec3::Z * 3.0, 6.0 + 1.0 * (time * 5.0).sin(), (hex(GOLD), 0.55 + 0.4 * drawn), (0, 0.0, 0.0));
         for k in 0..8 {
             let part = (k as f32 / 8.0 + time * 0.6).fract();
-            fx::sprite(rig.out, spot(most * (1.0 - 2.0 * part)) + Vec3::Z * 0.6, 1.0, (hex(GOLD), 0.9), (0, 0.0, 0.0));
+            cinder(rig.out, spot(most * (1.0 - 2.0 * part)) + Vec3::Z * 0.6, 1.4, hex(GOLD), 1.0);
         }
     }
     let rung = since - sim::clock::sway::SLAM as f32;

@@ -6,6 +6,7 @@ use sim::clock::echo::{ALTAR, CAST, GATE, HIGH, LIFT, MINUTE, PANS, PIT, PLATE, 
 use sim::clock::{BELT, HOUR};
 use std::f32::consts::{PI, TAU};
 
+use super::wind::{GOLD, WAX, lamp, laid, stream, strip, tracks};
 use super::{THEME, at, gear};
 use crate::fx;
 use crate::hud::COLORS;
@@ -13,7 +14,6 @@ use crate::models::{Rig, hex, random};
 use crate::render::{BRICK, GLOW, Instance, PLAIN};
 use crate::shapes::Shape::*;
 
-const GOLD: u32 = 0xffc865;
 /// 분을 재는 시계: 가운데의 x와 y, 벽에서 나온 z, 크기. 앞의 둘은 저울 뒤의 벽에, 셋째는 제단의 앞면에 걸렸다.
 const DIALS: [([f32; 3], f32); 3] = [([PANS[0].0, 7.6, -4.9], 1.15), ([PANS[1].0, STEPS[1].1 + 7.2, -4.9], 1.15), ([PANS[3].0, HIGH + 3.2, 5.0], 0.8)];
 /// 단 밑에서 도는 큰 톱니: x, y, z, 지름, 쇠붙이.
@@ -99,7 +99,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         }
     }
 
-    // 저울. 비어 있으면 푸른 테로 기다리고, 눌리면 금빛이 되어 제가 움직이는 데로 빛을 흘린다.
+    // 저울. 비어 있으면 밀랍빛 테로 숨 쉬며 기다리고, 눌리면 금빛으로 끓으며 제가 움직이는 데로 불씨를 흘린다.
     let lifted = Vec3::new(TRAY.0, STEPS[1].1 + tray * (HIGH - STEPS[1].1), 2.0);
     let ends = [Vec3::new(GATE, 2.4 + gate * LIFT, 3.0), lifted, Vec3::new(PANS[3].0, ALTAR.1 + 3.6, 0.2), Vec3::new(PANS[3].0, ALTAR.1 + 3.6, 0.2), Vec3::new(PANS[3].0, ALTAR.1 + 3.6, 0.2)];
     for n in 0..5 {
@@ -108,19 +108,16 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         if n != 3 {
             rig.turned(EchoEdge, top.with_z(5.02), Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
         }
-        let color = if on { hex(GOLD) * 1.5 } else { Vec3::new(0.45, 0.72, 1.0) * (0.75 + 0.3 * (time * 3.0 + n as f32).sin()) };
+        let (color, heat) = if on { (hex(GOLD), 1.0) } else { (hex(WAX), 0.75 + 0.24 * (time * 3.0 + n as f32).sin()) };
         for side in [-1.0, 1.0] {
-            fx::light(rig.out, Box, west + top + Vec3::new(side * 1.62, 0.12, 0.0), Quat::IDENTITY, Vec3::new(0.1, 0.1, 9.3), (color, 1.0), (GLOW, 0));
+            strip(rig.out, west + top + Vec3::new(side * 1.62, 0.12, 0.0), laid(true), [9.3, 0.2], color, heat);
         }
-        fx::light(rig.out, Box, west + top + Vec3::new(0.0, 0.12, 4.7), Quat::IDENTITY, Vec3::new(3.3, 0.1, 0.1), (color, 1.0), (GLOW, 0));
-        fx::floor(rig.out, west + top + Vec3::Y * 0.2, 4.2, (color, if on { 0.8 } else { 0.35 }), (0, 0.0));
+        strip(rig.out, west + top + Vec3::new(0.0, 0.12, 4.6), laid(false), [3.3, 0.2], color, heat);
+        fx::floor(rig.out, west + top + Vec3::Y * 0.2, 4.2, (color, if on { 0.8 } else { 0.35 }), (3, 0.0));
+        crate::devices::motes(rig.out, west + top + Vec3::Y * 0.2, 1.2, color, time, n as u32 * 50, if on { 10 } else { 3 });
         if on && !done {
             let from = west + top + Vec3::new(0.0, 0.4, 3.0);
-            let count = (from.distance(west + ends[n]) / 1.4).clamp(4.0, 16.0) as u32;
-            for k in 0..count {
-                let part = (k as f32 / count as f32 + time * 0.7).fract();
-                fx::sprite(rig.out, from.lerp(west + ends[n], part) + Vec3::Y * 1.4 * (part * PI).sin(), 0.7, (hex(GOLD), 0.9), (0, 0.0, 0.0));
-            }
+            stream(rig.out, from, west + ends[n], hex(GOLD), time);
         }
     }
 
@@ -128,13 +125,13 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     rig.turned(EchoGate, Vec3::new(GATE, gate * LIFT, 0.0), Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
     rig.turned(CogFine, Vec3::new(GATE, LIFT + 7.05, 5.5), Quat::from_rotation_z(gate * 5.0), Vec3::new(0.62, 0.62, 0.14), hex(0xc79a48));
     rig.turned(EchoLift, lifted.with_z(0.0), Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
-    let edge = if echo.pressed[1] { hex(GOLD) * 1.3 } else { Vec3::new(0.62, 0.78, 1.0) * 0.9 };
-    fx::light(rig.out, Box, west + lifted.with_z(5.06) - Vec3::Y * 0.06, Quat::IDENTITY, Vec3::new(4.9, 0.12, 0.06), (edge, 1.0), (GLOW, 0));
+    let (edge, heat) = if echo.pressed[1] { (hex(GOLD), 1.0) } else { (hex(WAX), 0.9) };
+    strip(rig.out, west + lifted.with_z(5.04) - Vec3::Y * 0.08, Quat::IDENTITY, [4.9, 0.22], edge, heat);
     // 승강판이 오르내리는 길 끝의 자리표
     for (y, up) in [(STEPS[1].1, 0.0), (HIGH, 1.0)] {
         let near = 1.0 - (tray - up).abs();
         for x in [-1.0, 1.0] {
-            fx::light(rig.out, Box, west + Vec3::new(TRAY.0 + x * (TRAY.1 - 0.05), y - 0.08, 5.08), Quat::IDENTITY, Vec3::new(0.36, 0.16, 0.08), (hex(GOLD) * (0.4 + near), 1.0), (GLOW, 0));
+            lamp(rig.out, west + Vec3::new(TRAY.0 + x * (TRAY.1 + 0.25), y - 0.3, 5.3), 0.42, hex(GOLD), if near > 0.97 { 1.0 } else { 0.4 + 0.5 * near.max(0.0) }, time);
         }
     }
 
@@ -149,10 +146,9 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     rig.turned(WellHammer, bell + Vec3::new(-3.3, 1.2, 0.0), Quat::from_rotation_z(-back), Vec3::splat(0.6), Vec3::ONE);
     // 종 밑의 세 등이 세 저울을 하나씩 가리킨다.
     for k in 0..3 {
-        let lamp = west + bell + Vec3::new((k as f32 - 1.0) * 1.1, 1.0 + if k == 1 { 0.5 } else { 0.0 }, 0.7);
+        let spot = west + bell + Vec3::new((k as f32 - 1.0) * 1.1, 1.0 + if k == 1 { 0.5 } else { 0.0 }, 0.9);
         let on = done || echo.pressed[k + 2];
-        fx::light(rig.out, Ball, lamp, Quat::IDENTITY, Vec3::splat(0.5), (if on { hex(GOLD) * 1.8 } else { Vec3::new(0.2, 0.3, 0.42) }, 1.0), (GLOW, 0));
-        fx::sprite(rig.out, lamp + Vec3::Z * 0.3, 2.2, (hex(GOLD), if on { 0.8 } else { 0.0 }), (0, 0.0, 0.0));
+        lamp(rig.out, spot, 0.75, hex(if on { GOLD } else { WAX }), if on { 1.0 } else { 0.35 }, time);
     }
     if hit {
         fx::sprite(rig.out, west + bell + Vec3::Z * 1.4, 5.0 + since * 0.5, (hex(GOLD), 1.0 - since / 30.0), (1, 0.0, since / 30.0));
@@ -161,11 +157,9 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
 
     for n in 0..2 {
         let own = hex(COLORS[n]);
-        // 적고 있는 길은 제 빛깔의 점으로 남는다.
+        // 적고 있는 길은 제 빛깔의 달군 발자국으로 남는다.
         if let Some(notes) = &echo.notes[n] {
-            for (feet, firm) in notes.iter().step_by(5) {
-                fx::sprite(rig.out, *feet + Vec3::Y * 0.3, 0.9, (own, if *firm { 0.95 } else { 0.35 }), (0, 0.0, 0.0));
-            }
+            tracks(rig.out, notes.iter().step_by(6).copied(), own, 1.0);
             if let Some((feet, _)) = notes.first() {
                 fx::floor(rig.out, *feet + Vec3::Y * 0.2, 2.4, (own, 0.9), (1, 0.0));
             }
@@ -173,9 +167,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         let Some(f) = &echo.figures[n] else { continue };
         // 분신이 오가는 길. 끝마다 고리가 있어 어디로 가서 설지 알린다.
         if !f.still() {
-            for k in (0..f.path.len()).step_by(4) {
-                fx::sprite(rig.out, f.path[k] + Vec3::new(0.0, 0.2, 0.9), 0.55, (own, 0.7), (0, 0.0, 0.0));
-            }
+            tracks(rig.out, f.path.iter().step_by(6).map(|p| (*p, true)), own, 0.75);
             for (spot, wide) in [(f.first(), 1.9), (f.last(), 2.5)] {
                 fx::floor(rig.out, spot + Vec3::Y * 0.2, wide, (own, 0.9), (1, 0.0));
             }
@@ -186,14 +178,15 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         let roll = if f.still() { 0.0 } else { (f.at * 0.35).sin() * 0.04 };
         let mut rig = Rig::new(rig.out, feet, turn);
         rig.turned([EchoCat, EchoBird][n], Vec3::ZERO, Quat::from_rotation_z(roll), Vec3::ONE, Vec3::splat(1.35));
-        rig.turned(ArborKey, Vec3::new(0.0, 1.15, -0.42), Quat::from_rotation_z(time * 3.0), Vec3::splat(0.3), own * 1.5);
+        rig.lucent(KeyIron, Vec3::new(0.0, 1.15, -0.42), Quat::from_rotation_z(time * 3.0), Vec3::splat(0.32), Vec3::ONE);
+        crate::devices::inlay(&mut rig, KeyGlass, Vec3::new(0.0, 1.15, -0.42), Quat::from_rotation_z(time * 3.0), Vec3::splat(0.32), own, 1.0);
         for side in [-1.0, 1.0] {
             fx::light(rig.out, Ball, feet + turn * Vec3::new(side * 0.12, 1.675, 0.25), turn, Vec3::splat(0.12), (own * 2.0, 1.0), (GLOW, 0));
         }
         rig.turned(EchoPlate, Vec3::Y * PLATE.0, turn.inverse(), Vec3::ONE, Vec3::splat(1.2));
         // 딛고 설 윗면의 앞뒤 모서리가 주인의 빛깔로 빛난다.
-        for z in [-1.0, 1.0] {
-            fx::light(rig.out, Box, feet + Vec3::new(0.0, PLATE.0 + 0.01, z * (PLATE.1 - 0.05)), Quat::IDENTITY, Vec3::new(PLATE.1 * 1.7, 0.08, 0.08), (own * 1.5, 1.0), (GLOW, 0));
+        for (z, turn) in [(-1.0, PI), (1.0, 0.0)] {
+            strip(rig.out, feet + Vec3::new(0.0, PLATE.0 - 0.09, z * PLATE.1), Quat::from_rotation_y(turn), [PLATE.1 * 1.7, 0.18], own, 1.0);
         }
         fx::sprite(rig.out, feet + Vec3::new(0.0, 1.2, -0.8), 3.4, (own, 0.45), (0, 0.0, 0.0));
     }
@@ -208,15 +201,13 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         let run = ((part - 0.12) / 0.45).clamp(0.0, 1.0);
         let (from, to) = (at(BELT, [72.0, STEPS[1].1, 3.2]), pan(1) + Vec3::Z * 3.2);
         let (feet, holds) = (from.lerp(to, run), run < 1.0);
-        for k in 0..=(run * 12.0) as u32 {
-            fx::sprite(rig.out, from.lerp(to, k as f32 / 12.0) + Vec3::Y * 0.3, 0.9, (own, 0.95), (0, 0.0, 0.0));
-        }
+        tracks(rig.out, (0..=(run * 14.0) as u32 + 1).map(|k| (from.lerp(to, k as f32 / 14.0), true)), own, 1.0);
         fx::floor(rig.out, from + Vec3::Y * 0.2, 2.4, (own, 0.9), (1, 0.0));
         fx::light(rig.out, [EchoCat, EchoBird][i], feet, Quat::from_rotation_y(if holds { -PI / 2.0 } else { 0.0 }), Vec3::ONE, (own, 0.42), (GLOW, 0));
         // 쥔 동안 머리 위의 열쇠가 감기고, 놓으면 고리가 퍼지며 분신의 쟁반이 나타난다.
         if holds {
-            rig.turned(ArborKey, feet - west + Vec3::Y * 3.0, Quat::from_rotation_z(-time * 6.0), Vec3::splat(0.62), own * 1.7);
-            fx::sprite(rig.out, feet + Vec3::Y * 3.0, 2.8, (own, 0.7), (0, 0.0, 0.0));
+            super::wind::key(rig.out, (feet + Vec3::Y * 3.2, Quat::IDENTITY, 0.6), i, [true, true], (time * 6.0, time));
+            
         } else {
             fx::light(rig.out, EchoPlate, feet + Vec3::Y * PLATE.0, Quat::IDENTITY, Vec3::ONE, (hex(GOLD), 0.5), (GLOW, 0));
             fx::ring(rig.out, feet + Vec3::Y * 0.3, 2.6, GOLD, Some((part - 0.57) * 6.0).filter(|p| *p < 1.0));
@@ -227,7 +218,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     }
     // 구덩이의 두 턱
     for x in PIT {
-        fx::light(rig.out, Box, west + Vec3::new(x, 0.03, 0.0), Quat::IDENTITY, Vec3::new(0.1, 0.05, 9.6), (hex(fx::DANGER) * 0.7, 1.0), (GLOW, 0));
+        strip(rig.out, west + Vec3::X * x, laid(true), [9.6, 0.24], hex(fx::DANGER), 0.7);
     }
 }
 

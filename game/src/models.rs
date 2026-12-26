@@ -715,7 +715,7 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
         let turn = Quat::from_rotation_y(if way.z.abs() > way.x.abs() { -way.z.signum() * FRAC_PI_2 } else { 0.0 });
         let ahead = if way.x < 0.0 { -1.0 } else { 1.0 };
         let roll = Quat::from_rotation_z(-(at - blade.from).dot(way) * ahead / blade.radius);
-        out.push(instance(Saw, at, turn * roll, size, Vec4::ONE, PLAIN));
+        out.push(instance(SawIron, at, turn * roll, size, Vec4::ONE, PLAIN));
         rail(out, world, blade, way);
     }
     let look = match (floor.place, floor.boss.as_ref().map_or(0, |b| b.form())) {

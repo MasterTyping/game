@@ -764,7 +764,7 @@ fn aura(s: &mut Stage, b: &Boss, at: Vec3, swirl: f32, burst: f32, time: f32) {
             fx::bulk(s.out, (Bulk::Swirl, Style::Of(element)), at, tilt, Vec3::new(4.4, 4.4, 4.4) * (0.6 + 0.4 * swirl), swirl, (n as u32 * 64, 0.0));
         }
     }
-    clock::chain(s.out, b, at);
+    clock::chain(s.out, b, at, time);
 }
 
 /// 사라지는 몸이 나비로 흩어지고, 나타나는 몸으로 모여든다. `gone`은 몸이 사라진 정도다.
