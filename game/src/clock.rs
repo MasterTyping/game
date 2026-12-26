@@ -79,8 +79,9 @@ pub fn springs(world: &World, i: usize) -> [bool; 2] {
             ([bell || (x - MIDDLE).abs() < 7.5 && left; 2], world.solo())
         }
         DIAL => {
+            // 혼자면 쥐는 것이 바늘을 세우므로 바닥에서는 뜨지 않는다.
             let bell = rules::dial::aligned(rules::dial::hour(world)).is_some_and(|n| !rules::dial::rung(world)[n] && rules::dial::manned(world, n));
-            ([near(4.8, 0.0) || bell, near(43.2, 0.0) || bell], world.solo())
+            ([near(4.8, 0.0) && !world.solo() || bell, near(43.2, 0.0) && !world.solo() || bell], world.solo())
         }
         PENDULUM => {
             let gong = rules::sway::landed(world) && shut(rules::sway::TOCK) && x < rules::sway::GATE;

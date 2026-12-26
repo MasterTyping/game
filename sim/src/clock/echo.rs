@@ -275,14 +275,14 @@ fn record(w: &mut World, cues: &mut Vec<(u8, Vec3)>) {
             if path.iter().all(|p| p.distance(last) < STILL) {
                 path = vec![last];
             }
-            // 승강판의 저울에 석상 둘을 겹쳐 두면 하나를 물려도 승강판이 내려오지 않는다.
-            let rests = |f: &Figure| f.still() && weighs(1, f.last());
-            if solo && path.len() == 1 && weighs(1, last) && echo.figures[1 - n].as_ref().is_some_and(rests) {
-                cues.push((3, feet));
-                continue;
-            }
             echo.figures[n] = Some(Figure { at: (path.len() - 1) as f32, path, way });
             echo.minute = 0;
+            // 승강판의 저울에 눌러앉은 것이 남아 있으면 승강판이 내려오지 않는다. 혼자면 거기 새로 남긴 것이 그 자리를 물려받는다.
+            let old = echo.plates[1 - n];
+            let rests = |f: &Figure| weighs(1, f.first()) && weighs(1, f.last());
+            if solo && weighs(1, last) && echo.figures[1 - n].take_if(|f| rests(f)).is_some() {
+                lay(w, old, None);
+            }
             lay(w, plate, Some([last; 2]));
             cues.push((CAST, last));
         }
@@ -562,7 +562,7 @@ mod tests {
         assert!(echo(&w).notes[0].is_none() && echo(&w).figures[0].is_some());
     }
 
-    /// 혼자서 승강판의 저울에 석상 둘을 겹쳐 두지는 못한다. 다른 데 둘을 남기면 저울이 비어 승강판이 내려온다.
+    /// 혼자면 승강판의 저울에 새로 남긴 것이 거기 눌러앉은 것을 치운다. 석상을 두었다가 달리며 다시 남겨도 승강판이 오르내린다.
     #[test]
     fn one_player_never_locks_the_lift_up() {
         for i in 0..2 {
@@ -583,6 +583,37 @@ mod tests {
             assert!(echo(&w).pressed[1]);
             assert_eq!(leave(&mut w, at(BELT, 81.0, STEPS[1].1, 0.0)), 0);
             assert!(!echo(&w).pressed[1]);
+            // 석상이거나 저울 안에서만 서성인 것이거나, 다음에 달려와 남긴 것만 남는다.
+            for (from, to) in [(63.0, 63.0), (61.7, 64.1)] {
+                let mut w = world(BELT, &[i]);
+                w.level.enemies.clear();
+                let run = |w: &mut World, from: f32, to: f32| {
+                    put(w, i, at(BELT, from, STEPS[1].1, 0.0));
+                    let mut inputs = IDLE;
+                    (0..5).for_each(|_| w.step(inputs));
+                    inputs[i].spell = true;
+                    (0..3).for_each(|_| w.step(inputs));
+                    inputs[i].stick.x = (to - from).signum() * f32::from(from != to);
+                    while (to - w.players[i].as_ref().unwrap().pos.x + SPANS[BELT][0]) * inputs[i].stick.x > 0.3 {
+                        w.step(inputs);
+                    }
+                    (0..5).for_each(|_| w.step(IDLE));
+                };
+                run(&mut w, from, to);
+                assert!(echo(&w).figures[i].as_ref().is_some_and(|f| weighs(1, f.first()) && weighs(1, f.last()) && f.still() == (from == to)), "{i} {from} {:?}", echo(&w).figures);
+                run(&mut w, 67.0, 63.0);
+                let old = echo(&w).plates[1 - i];
+                assert!(echo(&w).figures[1 - i].is_none() && w.level.floor_mut().sets[old].blocks[0].1.y < AWAY + PLATE.0);
+                put(&mut w, i, at(BELT, 74.0, STEPS[1].1, 0.0));
+                let tray = echo(&w).tray;
+                let (mut low, mut high) = (1f32, 0f32);
+                for _ in 0..MINUTE * 3 {
+                    w.step(IDLE);
+                    let value = w.level.floor_mut().sets[tray].value;
+                    (low, high) = (low.min(value), high.max(value));
+                }
+                assert!(low < 0.1 && high == 1.0, "{i} {from} {low} {high}");
+            }
         }
     }
 

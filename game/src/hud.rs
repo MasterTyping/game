@@ -1262,7 +1262,9 @@ mod tests {
                 assert!(handy(&duo, i).contains(&Deed::Spell) && !handy(&duo, i).contains(&Deed::Other), "{room} {i} {:?}", handy(&duo, i));
                 let (x, y) = spots[0];
                 let solo = stand(Place::Clock, &[i], at(room, x, y));
-                assert_eq!(handy(&solo, i), [Deed::Spell], "{room} {i} {:?}", handy(&solo, i));
+                // 시계판의 바닥에서는 쥐면 바늘이 멎으니, 혼자면 뜨지 않는다.
+                let deeds: &[Deed] = if room == DIAL { &[] } else { &[Deed::Spell] };
+                assert_eq!(handy(&solo, i), deeds, "{room} {i}");
             }
         }
         // 추의 방의 첫 고리와 온실 앞뜰의 상자
