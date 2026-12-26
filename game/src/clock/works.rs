@@ -25,7 +25,6 @@ const WELL: (&[u8], &[(Shape, &str)]) = (
         (ScalePan, "ScalePan"),
         (ScaleChain, "ScaleChain"),
         (ScaleRail, "ScaleRail"),
-        (ArborKey, "ArborKey"),
         (KeySeat, "KeySeat"),
         (WellHammer, "WellHammer"),
         (SandPlug, "SandPlug"),
