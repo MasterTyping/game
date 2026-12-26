@@ -91,6 +91,8 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
         ORGEL => run.orgel(),
         BELT => run.belt(),
         BELFRY => run.belfry(),
+        // 판의 둘레는 막혀 있고 문 앞만 트였다. 옆에서 곧장 가면 벽에 붙은 채 도는 판에 실려 돌아온다.
+        _ if p.pos.z.abs() > 3.0 => run.b.walk(Vec3::new(EXIT - 14.0, 0.0, 0.0)),
         _ => run.b.walk(Vec3::new(EXIT + 1.0, 0.0, run.b.lane)),
     }
 }
