@@ -1227,10 +1227,10 @@ mod tests {
     /// 들어서는 화면은 저마다 다른 곳에서 시작해, 놀던 화면의 자리에서 끝난다.
     #[test]
     fn the_entry_shot_ends_on_the_resting_view() {
-        for (keep, from) in [(Place::Garden, WELL), (Place::Hub, PIT), (Place::Clock, DIAL)] {
+        for (keep, from, near) in [(Place::Garden, WELL, 2.0), (Place::Hub, PIT, 6.0), (Place::Clock, DIAL, 6.0)] {
             let shop = row(keep);
             let (Some(View::Rail { eye, look, .. }), View::Fixed(rest)) = (shop.entry, shop.view) else { panic!("움직이는 화면과 멎은 화면이어야 한다") };
-            assert!((eye[1], look[1]) == (rest.eye, rest.target) && (eye[0] - from).with_y(0.0).length() < 6.0, "{keep:?}");
+            assert!((eye[1], look[1]) == (rest.eye, rest.target) && (eye[0] - from).with_y(0.0).length() < near, "{keep:?}");
         }
     }
 
