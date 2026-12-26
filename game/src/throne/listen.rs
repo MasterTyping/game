@@ -1,10 +1,11 @@
 //! 듣는 방의 그림. 모형은 `assets/dressing/listen.py`가 굽고, 자리는 모두 `sim::throne::listen`의 수와 길에서 잰다.
 //!
-//! 붉은 바닥은 지금 의자가 듣는 데다. 노래는 물 위의 그릇에서 물결로 번지고, 고요가 오기 전에 벽감의 촛불이 양 끝에서부터 꺼진다.
+//! 아랫길의 붉은 바닥은 늘 듣는 의자의 앞이라 벗어나야 하는 데다. 윗길의 고요에는 바닥이 아니라 사람의 발밑에 멈춰 선 두 발과 노래가 돌아올 때까지 조여드는 고리를 그려, 서 있으라고 알린다.
+//! 노래는 물 위의 그릇에서 물결로 번지고, 고요가 오기 전에 벽감의 촛불이 양 끝에서부터 꺼진다.
 
 use glam::{Quat, Vec3};
 use sim::level::Level;
-use sim::throne::listen::{AWAY, CENTER, CHAIRS, DOOR, Ear, GAPS, GRATES, Hall, LANES, LOUD, LOW, NICHE, ROW, SLEEPERS, SONG, STAIRS, TIER, TREAD, UPPER, WARN, ear, facing, lane, polar, reach, spot};
+use sim::throne::listen::{AWAY, CENTER, CHAIRS, DOOR, Ear, GAPS, GRATES, Hall, HUSH, LANES, LOUD, LOW, NICHE, PIT, ROW, SLEEPERS, SONG, STAIRS, TEACHER, TIER, TREAD, UPPER, VEIL, WARN, facing, lane, polar, reach, spot};
 use sim::throne::steps::PART;
 use sim::{RADIUS, World};
 use std::f32::consts::PI;
@@ -23,6 +24,8 @@ const APART: f32 = 0.34;
 /// 벽감 한 칸의 각도와, 가운데에서 한쪽 끝까지의 칸.
 const BAY: f32 = 6.1;
 const BAYS: i32 = 10;
+/// 휘장을 건 막대의 높이.
+const ROD: f32 = 5.2;
 /// 물의 높이와 노래하는 그릇의 자리.
 pub const WATER: f32 = -5.3;
 const BOWL: Vec3 = Vec3::new(CENTER.x, WATER + 0.3, CENTER.z - 5.6);
@@ -80,6 +83,12 @@ pub fn decor(out: &mut Vec<Instance>, _level: &Level) {
             wood(out, Listener, spot(s, NICHE, 0.02), facing(s), Vec3::new(1.05, 1.18, 1.0));
         }
     }
+    wood(out, Listener, spot(TEACHER, NICHE, 0.02), facing(TEACHER), Vec3::new(1.05, 1.18, 1.0));
+    // 휘장을 건 막대는 걷힌 뒤에도 남는다.
+    wood(out, CurtainRod, spot(VEIL, 16.0, ROD), facing(VEIL) * Quat::from_rotation_y(PI / 2.0), Vec3::new(1.42, 1.0, 1.0));
+    for r in [10.8, 14.0, 17.4, 21.2] {
+        (0..14).for_each(|n| wood(out, HangingChain, spot(VEIL, r, ROD + 0.6 + n as f32), Quat::IDENTITY, Vec3::ONE));
+    }
     // 난간 뒤의 벽에는 등이 드문드문 걸렸다.
     for s in bays().step_by(4) {
         gothic::lamp(out, spot(s, 24.0, 7.0), facing(s), 0.0, glow);
@@ -109,20 +118,17 @@ pub fn alive(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     song(out, hall, time);
     // 벽감의 의자. 고요가 다가오면 촛불이 양 끝에서부터 가운데로 꺼진다.
     let left = SONG.saturating_sub(hall.song) as f32 / WARN as f32;
-    for (n, s) in sleepers().enumerate() {
-        let lit = if over { 1.0 } else { (left * 1.3 - (1.0 - s.abs() / SLEEPERS)).clamp(0.0, 1.0) };
-        let wake = !over && hall.hushed();
+    for (n, s) in sleepers().chain([TEACHER]).enumerate() {
+        // 배우는 동안에는 문간의 의자만, 그 뒤로는 나머지만 노래에 귀를 연다.
+        let mine = (s == TEACHER) != hall.taught;
+        let lit = if over || !mine { 1.0 } else { (left * 1.3 - (1.0 - s.abs() / SLEEPERS).max(0.0)).clamp(0.0, 1.0) };
+        let wake = !over && mine && hall.hushed();
         slot(out, spot(s, NICHE, 0.02), facing(s), Vec3::new(1.05, 1.18, 1.0), wake, time + n as f32);
         for side in [-1.0, 1.0] {
             fx::flame(out, spot(s, NICHE - 0.9, 0.05) + facing(s) * Vec3::X * side * 0.86, 0.55 * lit, lit, n as u32 * 2 + u32::from(side > 0.0));
         }
     }
-    if !over && hall.hushed() {
-        // 듣는 데와 듣지 않는 데의 경계가 규칙과 같다.
-        for [a, b] in [[-SLEEPERS, GRATES[0][0]], [GRATES[0][1], -7.0], [GRATES[1][1], SLEEPERS]] {
-            hears(out, 0.0, UPPER, 1.9, [a, b]);
-        }
-    }
+    veil(out, hall.drawn);
     for g in 0..2 {
         rows(out, hall, g, done[g], over, time);
         prints(out, world, g, time);
@@ -150,16 +156,44 @@ pub fn alive(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         let foot = at.with_y(at.y - g.dist + 0.05);
         let heard = (hall.heard[i] / LOUD).clamp(0.0, 1.0);
         fx::floor(out, foot, 2.3, (hex(COLORS[i]), 0.85), (1, 0.55));
+        if !over && hall.hushed() && hall.ear(at) == Some(Ear::Niche) {
+            still(out, foot, i, (hall.song - SONG) as f32 / HUSH as f32);
+        }
         if heard > 0.02 {
             fx::floor(out, foot + Vec3::Y * 0.02, 2.4 + 2.4 * heard, (hex(fx::DANGER), 0.6 + heard), (1, 0.5));
         }
         // 듣는 의자 앞에 선 사람에게는 가장 가까운 의자가 귀를 기울인 빛이 닿는다.
-        if heard > 0.02 && let Some(ear) = ear(at) {
+        if heard > 0.02 && let Some(ear) = hall.ear(at) {
             let s = polar(at).0;
             let near = |mut all: Vec<f32>| { all.sort_by(|a, b| (a - s).abs().total_cmp(&(b - s).abs())); all[0] };
-            let from = match ear { Ear::Niche => spot(near(sleepers().collect()), NICHE - 0.5, 1.8), Ear::Row(g) => spot(near(row(g).collect()), ROW - 0.5, LOW + 1.5) };
+            let from = match ear { Ear::Niche => spot(near(if hall.taught { sleepers().collect() } else { vec![TEACHER] }), NICHE - 0.5, 1.8), Ear::Row(g) => spot(near(row(g).collect()), ROW - 0.5, LOW + 1.5) };
             fx::beam(out, from, at + Vec3::Y * (0.4 - RADIUS), 0.05 + 0.08 * heard, fx::Style::Tint(hex(WAKE)), 0.35 + heard * 0.6);
         }
+    }
+}
+
+/// 가만히 설 자리. 멈춰 선 두 발을 따라 고리가 조여들고, 다 조이면 노래가 돌아온다.
+fn still(out: &mut Vec<Instance>, foot: Vec3, i: usize, part: f32) {
+    let own = hex(COLORS[i]);
+    for side in [-1.0, 1.0] {
+        // 창 쪽에서 똑바로 읽히게 발끝을 북쪽으로 둔다.
+        out.push(instance([PrintBoot, PrintSlipper][i], foot + Vec3::new(side * 0.55, 0.02, 0.1), Quat::from_rotation_y(PI / 2.0), Vec3::new(1.7, 1.0, 1.7), (own * 2.0).extend(1.0), GLOW));
+    }
+    fx::floor(out, foot + Vec3::Y * 0.03, 2.6 + 3.0 * (1.0 - part), (hex(0xdfe8ff), 0.9), (1, 0.55));
+}
+
+/// 문간의 휘장. 막대로 걷혀 올라간다.
+fn veil(out: &mut Vec<Instance>, drawn: f32) {
+    let ease = drawn * drawn * (3.0 - 2.0 * drawn);
+    let turn = facing(VEIL);
+    for n in 0..30 {
+        // 굵은 주름과 가는 주름이 번갈아 늘어진다.
+        let (r, deep) = (PIT[0] + 0.2 + n as f32 * 0.383, n % 2 == 1);
+        let foot = if r < TIER[0] { LOW } else { 0.0 } + 0.06;
+        let tall = (ROD - foot) * (1.0 - 0.88 * ease);
+        let at = spot(VEIL, r, ROD - tall / 2.0) + turn * Vec3::X * if deep { 0.12 } else { -0.06 };
+        out.push(instance(Cylinder, at, turn, Vec3::new(0.34, tall, 0.56), (hex(if deep { 0x4a1220 } else { 0x7c2030 }) * 1.3).extend(1.0), PLAIN));
+        out.push(instance(Cylinder, at - Vec3::Y * (tall / 2.0 - 0.14), turn, Vec3::new(0.38, 0.2, 0.6), hex(0x9a7434).extend(1.0), PLAIN));
     }
 }
 
@@ -214,7 +248,7 @@ fn rows(out: &mut Vec<Instance>, hall: &Hall, g: usize, done: bool, over: bool, 
         // 걸은 줄은 다시 듣지 않는다. 마지막에는 모두 나가는 문을 본다.
         let turn = if over { toward(spot(DOOR, UPPER, 0.0)) } else if done { facing(s) * Quat::from_rotation_y(0.5) } else { facing(s).slerp(toward(middle), ease) };
         wood(out, Listener, at, turn, Vec3::ONE);
-        slot(out, at, turn, Vec3::ONE, !done && hall.turned[g] == 0.0, time + n as f32);
+        slot(out, at, turn, Vec3::ONE, hall.taught && !done && hall.turned[g] == 0.0, time + n as f32);
         if hall.call[g] > 0 {
             // 쇠판의 울림이 의자의 귀로 간다.
             for k in 0..4 {
@@ -226,7 +260,8 @@ fn rows(out: &mut Vec<Instance>, hall: &Hall, g: usize, done: bool, over: bool, 
     }
     let own = hex(COLORS[1 - LANES[g].1]);
     let ring = if hall.call[g] > 0 { 1.0 } else { 0.0 };
-    if !done {
+    // 휘장이 걷히기 전에는 깨어 있는 것이 없다.
+    if !done && hall.taught {
         if hall.turned[g] == 0.0 { hears(out, LOW, TREAD, 1.5, reach(g)) }
         // 구를 사람의 빛이 쇠판 밑에서 새어 나온다.
         let pulse = 0.45 + 0.25 * (time * 2.5).sin() + ring;

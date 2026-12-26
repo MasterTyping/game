@@ -1,6 +1,7 @@
 //! 2번 방인 듣는 방. 빌려 온 의자들이 객석처럼 둘러앉아 공주의 창을 바라보고, 둘은 그 창에서 내려다본 한 장의 그림 속을 살금살금 지난다.
 //! 여기서는 발소리가 배신한다. 의자가 들으면 휘장을 떨어뜨려 듣지 않는 자리로 돌려보낸다.
 //!
+//! 문간은 휘장으로 막혀 있고 의자 하나만 깨어 있다. 그 앞에서 고요를 한 번 넘기면 휘장이 걷히고 나머지가 보인다.
 //! 윗길의 벽감에 앉은 의자는 노래가 멎은 동안에만 듣는다. 그때는 가만히 선다.
 //! 아랫길의 의자는 늘 듣는다. 한 사람이 윗길의 울리는 쇠판을 구르는 동안만 그쪽으로 귀를 돌리고, 짝은 그 등 뒤로 제 발자국을 걷는다.
 //! 걸은 길은 언제나처럼 짝의 바닥을 놓는다. 그래서 서로 한 번씩 귀를 돌려 주고 길을 바꾼다. 혼자면 구른 소리가 오래 울려 스스로 지나갈 수 있다.
@@ -50,8 +51,22 @@ pub const SLEEPERS: f32 = 47.0;
 pub const AWAY: [f32; 2] = [-8.9, 7.0];
 /// 두 길을 모두 걸으면 켜진다.
 pub const PASSED: usize = 2;
-/// 공주의 창.
-pub const WINDOW: Pose = Pose::new(Vec3::new(CENTER.x, 16.0, CENTER.z + 9.0), Vec3::new(CENTER.x, -1.0, CENTER.z - 12.6));
+/// 공주의 창에서 내려다본 서쪽 반과 온 방과 동쪽 반. 모두가 한쪽 반에 있으면 그쪽으로 몸을 기울여, 사람이 반 넘게 더 크게 보인다.
+pub const WINDOWS: [Pose; 3] = [half(-1.0), Pose::new(Vec3::new(CENTER.x, 16.0, CENTER.z + 9.0), Vec3::new(CENTER.x, -1.0, CENTER.z - 12.6)), half(1.0)];
+/// 한쪽 반의 그림에 넉넉히 담기는, 축을 넘어선 거리.
+const OVER: f32 = 4.5;
+/// 문간을 가르는 휘장과, 문간에서 홀로 깨어 있는 의자의 각도와, 그 의자가 듣기 시작하는 각도.
+pub const VEIL: f32 = -46.5;
+pub const TEACHER: f32 = -54.9;
+const EARSHOT: f32 = -58.5;
+/// 휘장이 걷히는 틱. 반쯤 걷히면 지나간다.
+const DRAWN: f32 = 50.0;
+/// 문간에서 부르는 노래의 틱. 배우는 동안은 짧게 부른다.
+const VERSE: u32 = 120;
+
+const fn half(side: f32) -> Pose {
+    Pose { lens: 40.0, ..Pose::new(Vec3::new(CENTER.x + side * 4.0, 12.0, CENTER.z + 8.0), Vec3::new(CENTER.x + side * 8.6, -1.0, CENTER.z - 12.0)) }
+}
 
 /// 노래와 고요의 틱과, 고요의 앞에서 촛불이 꺼지며 알리는 틱.
 pub const SONG: u32 = 270;
@@ -71,6 +86,7 @@ pub const STAMP: u8 = 42;
 pub const HUSHED: u8 = 43;
 pub const HOME: u8 = 44;
 pub const NOTES: u8 = 45;
+pub const UNVEIL: u8 = 54;
 
 /// 듣는 방에서 기억할 것. 저장하지 않는다.
 #[derive(Clone, Default, Debug)]
@@ -84,9 +100,29 @@ pub struct Hall {
     pub call: [u32; 2],
     pub turned: [f32; 2],
     alone: bool,
+    /// 문간의 고요를 넘겼는지와, 이번 고요에 들켰는지와, 휘장이 걷힌 만큼과, 휘장의 상자들.
+    pub taught: bool,
+    slipped: bool,
+    pub drawn: f32,
+    veil: Vec<usize>,
+    /// 화면의 구역과 지금 보는 `WINDOWS`의 번호.
+    zone: usize,
+    frame: usize,
 }
 
 impl Hall {
+    /// `p`를 듣는 의자. 문간에서는 홀로 깨어 있는 의자뿐이다.
+    pub fn ear(&self, p: Vec3) -> Option<Ear> {
+        if self.taught { return ear(p) }
+        let (s, r) = polar(p);
+        (r > TIER[0] - 0.4 && within([EARSHOT, VEIL], s)).then_some(Ear::Niche)
+    }
+
+    /// 누군가 고요에 멈춰야 할 때다. 촛불이 꺼지기 시작할 때부터이고, 문간에서는 늘이다.
+    pub(super) fn holds(&self, w: &World) -> bool {
+        (!self.taught || self.song + WARN >= SONG) && w.players.iter().flatten().any(|p| !self.taught || self.ear(p.pos) == Some(Ear::Niche))
+    }
+
     /// 노래가 멎어 벽감의 의자가 듣는지.
     pub fn hushed(&self) -> bool {
         self.song >= SONG
@@ -207,6 +243,10 @@ pub(super) fn build(l: &mut Level) {
         l.floor_mut().throne.lanes.push(lane);
     }
 
+    // 두 길을 함께 막는 휘장. 매단 자리의 위로도 넘지 못한다.
+    let veil = l.blocks.len();
+    l.blocks.push(Block { center: spot(VEIL, 16.0, 24.0), half: v(0.2, 36.0, 7.5), rot: facing(VEIL), look: Look::Stage });
+
     // 두 길의 동전. 아랫길의 것은 의자가 듣는 데 있다.
     let up = [-46.0, -26.0, -20.0, -14.0, -3.0, 3.0, 20.0, 26.0, 32.0, 44.0].map(|s| spot(s, UPPER, 0.8));
     let down = [-36.0, -27.0, -18.0, 18.0, 27.0, 36.0].map(|s| spot(s, TREAD, LOW + 0.8));
@@ -216,12 +256,14 @@ pub(super) fn build(l: &mut Level) {
     l.net([west, east], [c.z - 24.0, c.z + 3.0], LOW - 1.8);
 
     // 창에서 내려다본 한 장의 그림. 둘 다 언제나 이 안에 있다.
-    l.both(v(west - 1.0, -20.0, c.z - 24.0), v(east + 1.0, 60.0, c.z + 4.0), View::Fixed(WINDOW));
-    // 귀를 돌리지 않는 의자 하나에서 시작해 창가로 물러난다.
-    let chair = spot(CHAIRS[3], ROW, LOW + 1.9);
-    l.floor_mut().reveals.push((2, View::glide([chair + v(1.8, 1.6, 6.5), WINDOW.eye], [chair, WINDOW.target])));
+    l.both(v(west - 1.0, -20.0, c.z - 24.0), v(east + 1.0, 60.0, c.z + 4.0), View::Fixed(WINDOWS[0]));
+    let zone = l.floor_mut().zones.len() - 1;
+    l.floor_mut().throne.hall = Hall { zone, veil: vec![veil], ..Hall::default() };
+    // 문간에서 홀로 깨어 있는 의자에서 시작해 창가로 물러난다.
+    let chair = spot(TEACHER, NICHE, 1.9);
+    l.floor_mut().reveals.push((2, View::glide([chair + inward(TEACHER) * 7.0 + Vec3::Y * 1.6, WINDOWS[1].eye], [chair, WINDOWS[1].target])));
     // 의자들이 모두 나가는 문을 돌아본다. 창에서 몸을 내밀어 함께 본다.
-    l.beat(PASSED, 90, View::glide([WINDOW.eye, WINDOW.eye + v(3.0, -1.5, -2.5)], [WINDOW.target, WINDOW.target + v(4.5, 0.0, 0.5)]));
+    l.beat(PASSED, 90, View::glide([WINDOWS[2].eye, WINDOWS[2].eye + v(1.0, -1.0, -1.5)], [WINDOWS[2].target, WINDOWS[2].target + v(2.5, 0.0, 0.5)]));
 }
 
 pub(super) fn step(w: &mut World) {
@@ -233,7 +275,21 @@ pub(super) fn step(w: &mut World) {
     // 다 지나면 의자들이 저마다 노래에 빠져 더는 듣지 않는다.
     let over = done == [true; 2];
     hall.song = if over && hall.song >= SONG - WARN { 0 } else { (hall.song + 1) % (SONG + HUSH) };
-    let window = WINDOW.eye;
+    let window = WINDOWS[1].eye;
+    if !hall.taught {
+        // 고요를 들키지 않고 넘기면 배운 것이다. 이어서 하거나 되살아나 이미 휘장을 지난 사람은 다시 배우지 않는다.
+        let past = w.players.iter().flatten().any(|p| p.active() && polar(p.pos).0 > VEIL + 1.0);
+        hall.taught = done.contains(&true) || past || hall.song == 0 && !hall.slipped;
+        if hall.taught {
+            w.notify(Event::Cue(UNVEIL), spot(VEIL, UPPER, 1.0));
+        } else {
+            // 방을 처음 보여 주는 동안에는 노래를 시작하지 않는다.
+            hall.song = if w.reveal.is_some() { SONG - VERSE } else { hall.song.max(SONG - VERSE) };
+        }
+        hall.slipped &= hall.song != SONG;
+    }
+    hall.drawn = if hall.taught { (hall.drawn + 1.0 / DRAWN).min(1.0) } else { 0.0 };
+    if hall.drawn > 0.5 { hall.veil.drain(..).for_each(|n| w.level.blocks[n].center.y += 200.0) }
     if hall.song == SONG {
         w.notify(Event::Cue(HUSHED), window);
     } else if hall.song < SONG && hall.song.is_multiple_of(NOTE) {
@@ -259,7 +315,7 @@ pub(super) fn step(w: &mut World) {
     }
     for (i, p) in w.players.iter_mut().enumerate() {
         let Some(p) = p.as_mut().filter(|p| p.active()) else { hall.heard[i] = 0.0; continue };
-        let ear = ear(p.pos);
+        let ear = hall.ear(p.pos);
         if ear.is_none() && p.ground.is_some() && w.level.firm(p.pos - Vec3::Y * RADIUS) { hall.rest[i] = Some(p.pos) }
         let open = match ear {
             Some(Ear::Niche) => hall.hushed() && !over,
@@ -271,13 +327,24 @@ pub(super) fn step(w: &mut World) {
         hall.heard[i] = if open { hall.heard[i] + if moved < 1.0 { moved } else { 0.0 } } else if ear.is_some() { 0.0 } else { (hall.heard[i] - 0.05).max(0.0) };
         if hall.heard[i] > LOUD {
             hall.heard[i] = 0.0;
+            hall.slipped = true;
             if let Some(rest) = hall.rest[i] { p.safe = rest }
             p.catch(solo);
             let at = p.pos;
             w.notices.push(crate::rpg::Notice { tick: w.tick, event: Event::Cue(CAUGHT), pos: at });
         }
     }
-    w.level.floor_mut().throne.hall = hall;
+    let off = |p: &Player| if p.active() { p.pos } else { p.safe }.x - CENTER.x;
+    let [low, high] = [f32::min as fn(f32, f32) -> f32, f32::max].map(|pick| w.players.iter().flatten().map(off).reduce(pick).unwrap_or(0.0));
+    // 축을 오가는 사람 때문에 화면이 흔들리지 않게, 한 번 고른 그림은 2m를 더 견딘다.
+    let fits = |edge: f32| [high < edge, true, low > -edge];
+    if hall.frame == 1 || !fits(OVER)[hall.frame] {
+        let near = fits(OVER - 2.0);
+        hall.frame = if near[0] { 0 } else if near[2] { 2 } else { 1 };
+    }
+    let floor = w.level.floor_mut();
+    floor.zones[hall.zone].view = View::Fixed(WINDOWS[hall.frame]);
+    floor.throne.hall = hall;
 }
 
 /// `g`번 줄의 발자국.
@@ -290,6 +357,8 @@ pub fn lane(w: &World, g: usize) -> &Lane {
 pub(super) fn bot(b: &Bot) -> Input {
     let w = b.w;
     let hall = &w.level.floor.as_ref().expect("옥좌다").throne.hall;
+    // 문간에서는 의자 앞에서 고요를 기다린다.
+    if !hall.taught || hall.drawn < 0.6 && polar(b.p.pos).0 < VEIL { return go(b, true, -51.0 - b.lane, false) }
     let Some(g) = (0..2).find(|&g| !lane(w, g).done(w)) else { return go(b, true, if polar(b.p.pos).0 > DOOR - 3.0 { DOOR } else { DOOR - 1.0 }, true) };
     let owner = LANES[g].1;
     let calls = |needed: u32| {
@@ -321,7 +390,7 @@ fn go(b: &Bot, up: bool, s: f32, sway: bool) -> Input {
     let feet = b.feet();
     let hall = &b.w.level.floor.as_ref().expect("옥좌다").throne.hall;
     // 고요가 오기 전에 멈춘다.
-    let hush = hall.song + 20 > SONG && ear(b.p.pos) == Some(Ear::Niche) && !(0..2).all(|g| lane(b.w, g).done(b.w));
+    let hush = hall.song + 20 > SONG && hall.ear(b.p.pos) == Some(Ear::Niche) && !(0..2).all(|g| lane(b.w, g).done(b.w));
     if hush && b.p.ground.is_some() { return b.walk(b.p.pos) }
     let round = |to: f32, r: f32| {
         let next = at + (to - at).clamp(-9.0, 9.0);
@@ -342,12 +411,14 @@ fn go(b: &Bot, up: bool, s: f32, sway: bool) -> Input {
         Input { jump: b.hop(left < 0.5), ..b.walk(spot(at + if back { -10.0 } else { 10.0 } * way, UPPER, 0.0)) }
     };
     if up && !low && r > TIER[0] - 0.5 && (high || open(at, s).is_some()) { return cross(s, mid) }
+    let heard = |from: f32, to: f32| (0..2).any(|g| !lane(b.w, g).done(b.w) && hall.turned[g] == 0.0 && (from.min(to)..from.max(to)).contains(&reach(g)[0].midpoint(reach(g)[1])));
+    // 듣는 의자의 줄 너머로 떨어졌으면, 윗길로 돌아 가운데 계단으로 내려온다.
+    if !up && r < TIER[0] && heard(at, s) && !(0..2).any(|g| within(reach(g), at)) { return go(b, true, 0.0, false) }
     if low && !up && r < PIT[1] {
         // 줄지은 의자 사이에서는 먼저 길로 나오고, 가운데 계단은 안쪽으로 돈다.
         return if r > TREAD + 1.4 { tread(b, spot(at, TREAD, 0.0)) } else { round(s, if at.abs() < 15.0 && at * s < 0.0 { FOOT - 0.8 } else { TREAD }) };
     }
     // 가장 가까이 돌아가는 계단. 듣는 의자 앞은 지나지 않고, 뛰어넘어야 하는 길은 돌아갈 데가 없을 때만 간다.
-    let heard = |from: f32, to: f32| (0..2).any(|g| !lane(b.w, g).done(b.w) && hall.turned[g] == 0.0 && (from.min(to)..from.max(to)).contains(&reach(g)[0].midpoint(reach(g)[1])));
     let leap = |from: f32, to: f32| if open(from, to).is_some() { 60.0 } else { 0.0 };
     let far = |to: f32| (to - at).abs() + (to - s).abs() + if high { leap(at, to) } else if heard(at, to) { 500.0 } else { 0.0 } + if up { leap(to, s) } else if heard(to, s) { 500.0 } else { 0.0 };
     let stair = STAIRS.into_iter().min_by(|a, b| far(*a).total_cmp(&far(*b))).expect("계단이 있다");
@@ -418,6 +489,8 @@ mod tests {
             let n = lane(w, g).switch;
             w.level.switches[n].on_until = u32::MAX;
         }
+        // 문간은 `the_porch_teaches_the_hush`가 본다.
+        w.level.floor_mut().throne.hall.taught = true;
         wait(w, 150);
     }
 
@@ -527,6 +600,38 @@ mod tests {
                     assert!(who(&w, 0).active() || (r, true) == (UPPER, within(GAPS[1], s)), "{s} {r}");
                 }
             }
+        }
+    }
+
+    /// 문간의 고요를 가만히 넘겨야 휘장이 걷힌다. 움직이면 들키고 다시 배운다. 휘장은 뛰어도 넘지 못한다.
+    #[test]
+    fn the_porch_teaches_the_hush() {
+        for people in [&[0][..], &[1], &[0, 1]] {
+            let mut w = world(people);
+            let mut caught = 0;
+            let mut roll = dice(people.len() as u32 + 3);
+            for t in 0..(VERSE + HUSH) * 3 {
+                let i = people[0];
+                if hall(&w).song == SONG - 1 { put(&mut w, i, spot(-57.0, UPPER, 0.0)) }
+                let mut inputs = [IDLE; 2];
+                if hall(&w).hushed() {
+                    // 의자 앞을 끝에서 끝까지 두 번 걸으면 들킨다.
+                    inputs[i] = Bot::new(&w, i, who(&w, i)).walk(spot(if hall(&w).song - SONG < 50 { -48.0 } else { -57.0 }, UPPER, 0.0));
+                } else {
+                    inputs[i] = wild(&w, i, &mut roll, facing(VEIL) * Vec3::X);
+                }
+                w.step(inputs);
+                caught += w.notices.iter().filter(|n| n.tick == w.tick && n.event == Event::Cue(CAUGHT)).count();
+                assert!(!hall(&w).taught && at(&w).iter().all(|p| p.0 < VEIL), "{people:?} {t} {:.1?}", at(&w));
+            }
+            assert!(caught >= 2, "{caught}");
+            let from = w.tick;
+            while !hall(&w).taught {
+                w.step([IDLE; 2]);
+                assert!(w.tick - from < (VERSE + HUSH) * 2, "{people:?} {:?}", hall(&w));
+            }
+            wait(&mut w, DRAWN as u32);
+            assert!(hall(&w).veil.is_empty() && hall(&w).drawn == 1.0);
         }
     }
 

@@ -63,7 +63,7 @@ pub mod act {
 }
 
 /// 들어서는 자리와 무대의 서쪽 끝.
-/// 무대의 자리가 달라지면 소수점이 달라져 `overlaps_always_leave_a_way_out`의 드문 겹침 하나(300여 길에 하나)가 나타났다 사라진다. 옮기면 그 시험부터 돌린다.
+/// 무대의 자리나 첫 자리가 달라지면 소수점이 달라져 `overlaps_always_leave_a_way_out`에 뛰어넘을 수 있는 드문 겹침이 나타났다 사라진다. 옮기면 그 시험부터 돌린다.
 pub const PORCH: f32 = 0.0;
 pub const ARENA: f32 = 275.0;
 pub const SPANS: [[f32; 2]; 4] = [[PORCH, PORCH + 63.0], [PORCH + 105.0, PORCH + 148.0], [PORCH + 190.0, ARENA - 42.0], [ARENA, ARENA + spire::WIDE]];
@@ -457,6 +457,7 @@ pub(crate) fn goal(w: &World) -> Option<&'static str> {
     match w.room()? {
         0 if !w.level.group_on(steps::WALKED, w.tick) => Some("발자국을 끝까지 밟아 짝의 바닥을 놓자"),
         1 if !w.level.group_on(organ::SUNG, w.tick) => Some("서로의 걸음으로 오르간의 계단을 깨워 오르자"),
+        2 if !w.level.group_on(listen::PASSED, w.tick) && w.level.floor.as_ref()?.throne.hall.holds(w) => Some("노래가 멎으면 다시 울릴 때까지 가만히 서자"),
         2 if !w.level.group_on(listen::PASSED, w.tick) => Some("발을 굴러 의자의 귀를 돌리고, 그 사이에 짝을 보내자"),
         0..=2 => Some("옥좌로 가는 문으로"),
         _ if w.level.floor.as_ref().is_some_and(|f| f.signed) && w.players.iter().flatten().any(|p| w.level.progress(p.pos) > w.level.length() - 14.0) => Some("문 앞에 나란히 서서 숨을 죽이자"),
