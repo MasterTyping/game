@@ -10,7 +10,7 @@ use sim::heart::slam::{Cradle, DEEP, Kind, TOGETHER};
 use sim::level::Look;
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_6, PI};
 
-use super::stump::{EMBER, arc_lamp, beckon, calls, candle, near, path as stone};
+use super::stump::{EMBER, arc_lamp, awaits, beckon, calls, candle, near, path as stone};
 use crate::dressing::heart as relics;
 use crate::models::{Rig, hex, instance};
 use crate::render::{GLOW, Instance, PLAIN, RUNE};
@@ -240,23 +240,28 @@ fn discs(rig: &mut Rig, c: &Cradle, world: &World, side: Quat, done: bool, time:
     let pulse = if done { 0.15 } else { 0.55 + 0.25 * (time * 3.0).sin() };
     let turn = rig.rot * side;
     let hole = c.open.map(|face| (turn.inverse() * rig.rot * Quat::from_rotation_z(face as f32 * FRAC_PI_2) * Vec3::NEG_Y).x);
-    let mut put = |x: f32, z: f32, size: f32, color: u32, power: f32| {
+    let mut put = |x: f32, z: f32, size: f32, color: u32, hot: bool| {
         rig.lucent(StrikeDisc, side * v(x, -HALF, z), side, v(size, 1.0, size), Vec3::splat(1.1));
-        beckon(rig.out, world, (c.at + turn * v(x, -HALF, z), turn, size), color, power, time);
+        let spot = (c.at + turn * v(x, -HALF, z), turn, size);
+        if hot {
+            awaits(rig.out, spot, color, time);
+        } else {
+            beckon(rig.out, world, spot, color, pulse, time);
+        }
     };
     match (c.kind, hole) {
         (Kind::Heavy, Some(hole)) => {
-            // 먼저 찍은 사람의 바닥쇠는 짝을 기다리는 동안 환하게 탄다.
+            // 먼저 찍은 사람의 바닥쇠는 짝을 기다리는 동안 제 빛깔로 탄다.
             let x = if hole.abs() > 0.5 { hole.signum() * 3.4 } else { 3.4 };
             for (i, (z, color)) in [(-2.6, PAW), (0.5, FEATHER)].into_iter().enumerate() {
                 let hot = c.hits[i].is_some_and(|h| world.tick - h < TOGETHER);
-                put(x, z, 0.85, color, if hot { 1.6 } else { pulse });
+                put(x, z, 0.85, color, hot);
             }
         }
-        (_, Some(hole)) if hole.abs() > 0.5 => put(hole.signum() * 3.6, -1.0, 1.0, EMBER, pulse),
+        (_, Some(hole)) if hole.abs() > 0.5 => put(hole.signum() * 3.6, -1.0, 1.0, EMBER, false),
         _ => {
             for x in [-3.8, 3.8] {
-                put(x, -1.0, 0.9, EMBER, pulse);
+                put(x, -1.0, 0.9, EMBER, false);
             }
         }
     }

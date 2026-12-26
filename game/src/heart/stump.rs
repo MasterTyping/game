@@ -203,17 +203,28 @@ fn room(out: &mut Vec<Instance>, c: &Cradle, world: &World, turn: Quat, time: f3
     }
 }
 
-/// 내려찍을 바닥쇠의 빛. `heat`가 1을 넘으면 짝을 기다리며 타고, 그 밑이면 가까이 선 사람에게 위에서 불덩이가 떨어져 박히는 것을 보여 준다.
-pub(super) fn beckon(out: &mut Vec<Instance>, world: &World, (at, turn, size): (Vec3, Quat, f32), color: u32, heat: f32, time: f32) {
+/// 바닥쇠에 어린 빛.
+fn heated(out: &mut Vec<Instance>, (at, turn, size): (Vec3, Quat, f32), color: u32, heat: f32) {
     fx::light(out, Box, at + turn * Vec3::Y * 0.09, turn, Vec3::new(4.4, 0.01, 4.4) * size, (hex(color), heat), (RUNE, tinted(3, 0, 0.0)));
+}
+
+/// 먼저 찍은 바닥쇠. 짝을 기다리는 동안 테를 따라 찍은 사람의 빛깔로 탄다.
+pub(super) fn awaits(out: &mut Vec<Instance>, (at, turn, size): (Vec3, Quat, f32), color: u32, time: f32) {
+    heated(out, (at, turn, size), color, 1.6);
     let seed = (at.x * 7.0 + at.z * 3.0) as i32 as u32;
-    if heat > 1.0 {
-        for k in 0..5 {
-            let round = turn * Quat::from_rotation_y(k as f32 * TAU / 5.0) * Vec3::X * 1.1 * size;
-            fx::flame(out, at + round, 0.9 * size, 0.9, seed.wrapping_add(k));
-        }
-        return devices::motes(out, at, 1.3 * size, hex(color), time, seed, 6);
+    for k in 0..7 {
+        let round = turn * Quat::from_rotation_y(k as f32 * TAU / 7.0) * Vec3::X * 1.15 * size;
+        let lick = 0.28 + 0.05 * (time * 9.0 + k as f32 * 2.3).sin();
+        fx::sprite(out, at + round + Vec3::Y * 0.3, 1.3 * size, (hex(color), 0.5), (0, 0.0, 0.0));
+        fx::missile(out, fx::Style::Tint(hex(color)), at + round + Vec3::Y * 0.2, Vec3::NEG_Y, lick * size, (seed.wrapping_add(k * 37), 0.0));
     }
+    devices::motes(out, at, 1.3 * size, hex(color), time, seed, 6);
+}
+
+/// 내려찍을 바닥쇠의 빛. 가까이 선 사람에게 위에서 불덩이가 떨어져 박히는 것을 보여 준다.
+pub(super) fn beckon(out: &mut Vec<Instance>, world: &World, (at, turn, size): (Vec3, Quat, f32), color: u32, heat: f32, time: f32) {
+    heated(out, (at, turn, size), color, heat);
+    let seed = (at.x * 7.0 + at.z * 3.0) as i32 as u32;
     let up = (turn * Vec3::Y).y;
     if heat < 0.3 || up < 0.8 || world.players.iter().any(Option::is_some) && !world.players.iter().flatten().any(|p| p.active() && p.pos.distance(at) < 9.0) {
         return;

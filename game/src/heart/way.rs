@@ -9,7 +9,7 @@ use sim::heart::way::{ARCHES, BASE, BAY, GAPS, GATES, HALF, HOLES, HUB, Kind, LA
 use sim::rpg::Element;
 use std::f32::consts::{FRAC_1_SQRT_2, FRAC_PI_2, FRAC_PI_3, FRAC_PI_6, PI};
 
-use super::stump::{EMBER, beckon, caged, candle, path, stone, summon};
+use super::stump::{EMBER, awaits, beckon, caged, candle, path, stone, summon};
 use super::THEME;
 use crate::dressing::heart as relics;
 use crate::models::{hex, instance};
@@ -224,25 +224,21 @@ fn tower(out: &mut Vec<Instance>, world: &World, (n, r): (usize, &Roll), turn: Q
             fx::floor(out, foot + Vec3::new(ahead, 0.1, 0.0), 3.0, (hex(GOLD), 0.5 + 0.15 * (time * 3.0).sin()), (3, 0.0));
         }
     }
-    if done {
+    // 찍을 자리의 바닥쇠. 탑과 함께 돌지 않도록 멎어 있을 때만 드러난다.
+    if done || !r.still() {
         return;
     }
-    // 찍을 자리의 바닥쇠. 탑과 함께 돌지 않도록 멎어 있을 때만 드러난다.
-    let still = if r.still() { 1.0 } else { 0.25 };
-    let pulse = (1.0 + 0.35 * (time * 3.0).sin()) * still;
+    let pulse = 0.6 + 0.25 * (time * 3.0).sin();
     for (i, side) in [-1.0f32, 1.0].into_iter().enumerate() {
         let at = foot + Vec3::new(-6.0, 0.02, side * 1.6);
-        let (color, power) = if r.kind == Kind::Heavy {
-            // 먼저 찍은 사람의 바닥쇠가 짝을 기다리는 동안 환하게 탄다.
-            let hot = r.hits[i].is_some_and(|h| world.tick - h < sim::heart::slam::TOGETHER);
-            ([0xffa24a, 0x7ec8ff][i], if hot { 1.6 } else { pulse })
+        let spot = (at, Quat::IDENTITY, 0.66);
+        out.push(instance(StrikeDisc, at, Quat::IDENTITY, Vec3::new(0.66, 1.0, 0.66), Vec3::splat(1.2).extend(1.0), PLAIN));
+        let color = if r.kind == Kind::Heavy { [0xffa24a, 0x7ec8ff][i] } else { EMBER };
+        if r.kind == Kind::Heavy && r.hits[i].is_some_and(|h| world.tick - h < sim::heart::slam::TOGETHER) {
+            awaits(out, spot, color, time);
         } else {
-            (EMBER, pulse)
-        };
-        if r.still() {
-            out.push(instance(StrikeDisc, at, Quat::IDENTITY, Vec3::new(0.66, 1.0, 0.66), Vec3::splat(1.2).extend(1.0), PLAIN));
+            beckon(out, world, spot, color, pulse, time);
         }
-        beckon(out, world, (at, Quat::IDENTITY, 0.66), color, power, time);
     }
 }
 
