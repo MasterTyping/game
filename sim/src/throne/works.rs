@@ -20,6 +20,8 @@ pub struct Works {
     pub hall: Hall,
     /// 싸움이 끝난 뒤 모두가 마지막 문 앞에 가만히 선 틱.
     pub still: u32,
+    /// 싸움에서 이겨 화면이 나가는 문 쪽으로 돌아섰는지.
+    pub(super) leaving: bool,
 }
 
 pub(crate) fn step(w: &mut World) {

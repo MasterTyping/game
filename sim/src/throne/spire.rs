@@ -138,14 +138,21 @@ pub const HUSH: u32 = 120;
 
 pub(super) fn step(w: &mut World) {
     let end = w.level.length() - 2.0;
-    let won = w.level.floor.as_ref().is_some_and(|f| f.signed && f.boss.as_ref().is_some_and(|b| b.hp <= 0.0));
+    let floor = w.level.floor.as_ref().expect("옥좌다");
+    let beaten = floor.boss.as_ref().is_some_and(|b| b.hp <= 0.0);
+    let won = beaten && floor.signed;
     // 떠밀리거나 미끄러지는 동안은 서 있는 것이 아니다.
     let rests = |p: &Player| p.active() && w.level.progress(p.pos) >= end && p.ground.is_some() && p.vel.with_y(0.0).length() < 0.5;
     let still = won && w.players.iter().flatten().all(rests) && w.players.iter().flatten().next().is_some();
+    if beaten && !std::mem::replace(&mut w.level.floor_mut().throne.leaving, true) {
+        // 싸우던 화면은 무대의 끝에 선 사람을 문의 뒤에서 본다. 이기고 나면 지붕 어디서든 나가는 문을 마주 본다. 문까지 걷는 동안 돌아선다.
+        let out = Shot { back: 13.0, up: 6.5, ahead: 5.0, aim: 1.8, lens: 62.0, solid: false };
+        w.level.both(CENTER + Vec3::new(-30.0, ROOF - 3.0, -30.0), CENTER + Vec3::new(30.0, ROOF + 30.0, 30.0), View::Chase { way: Way::Line(Vec3::X), shot: out });
+    }
     let works = &mut w.level.floor_mut().throne;
     works.still = if still { works.still + 1 } else { 0 };
     if works.still == HUSH / 4 {
-        // 지붕 위의 화면은 문을 등 뒤에서 본다. 첫 고요에 옆으로 돌아 솟으며 문 앞의 사람과 스러지는 빛을 담는다.
+        // 첫 고요에 옆으로 돌아 솟으며 문 앞의 사람과 스러지는 빛을 담는다.
         let gate = CENTER + Vec3::new(22.0, ROOF, 0.0);
         w.moment(View::glide([gate + Vec3::new(-7.0, 4.0, 10.0), gate + Vec3::new(-9.0, 12.0, 11.0)], [gate + Vec3::new(-1.5, 1.2, 0.0); 2]), HUSH);
     }
