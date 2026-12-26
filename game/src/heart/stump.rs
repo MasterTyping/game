@@ -7,7 +7,7 @@ use sim::World;
 use sim::heart::layout::{AXLE, BANK, STUMP, TERRACE, YARD};
 use sim::heart::slam::{CATCH, CREAK, Cradle, DEEP, HALF, LOOSE, SLAM, SNAG};
 use sim::rpg::Element;
-use std::f32::consts::{FRAC_PI_2, FRAC_PI_6, PI};
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_6, PI, TAU};
 
 use super::{THEME, VEIL};
 use crate::dressing::{gothic, heart as relics};
@@ -175,8 +175,7 @@ fn room(out: &mut Vec<Instance>, c: &Cradle, world: &World, turn: Quat, time: f3
     for face in (0..4).filter(|&f| up(f) > 0.8) {
         let lie = turn * Quat::from_rotation_z(face as f32 * FRAC_PI_2);
         for x in [-7.2, 7.2] {
-            let at = c.at + lie * v(x, -HALF + 0.09, -1.0);
-            fx::light(rig.out, Box, at, lie, v(4.4, 0.01, 4.4), (warm, if c.pawled() { 0.2 } else { pulse }), (RUNE, tinted(3, 0, 0.0)));
+            beckon(rig.out, world, (c.at + lie * v(x, -HALF, -1.0), lie, 1.0), EMBER, if c.pawled() { 0.2 } else { pulse }, time);
         }
     }
     calls(rig.out, c, world, time);
@@ -184,7 +183,7 @@ fn room(out: &mut Vec<Instance>, c: &Cradle, world: &World, turn: Quat, time: f3
     for side in [-1.0, 1.0] {
         let at = c.at + Quat::from_rotation_z(-side * FRAC_PI_6) * Vec3::Y * 17.3 + Vec3::Z * 1.6;
         let lit = c.caught() && c.westward() == (side > 0.0);
-        rig.out.push(instance(Ball, at, Quat::IDENTITY, Vec3::splat(0.9), (if lit { warm * 3.0 } else { hex(0x6a5a48) }).extend(1.0), if lit { GLOW } else { PLAIN }));
+        arc_lamp(rig.out, at, 1.0, lit, time);
         fx::sprite(rig.out, at, if lit { 7.0 } else { 2.4 }, (warm, if lit { 0.9 } else { 0.25 }), (0, 0.0, 0.0));
     }
     // 걸린 비탈 위로 불씨가 줄지어 올라 발코니를 가리킨다.
@@ -204,6 +203,67 @@ fn room(out: &mut Vec<Instance>, c: &Cradle, world: &World, turn: Quat, time: f3
     }
 }
 
+/// 내려찍을 바닥쇠의 빛. `heat`가 1을 넘으면 짝을 기다리며 타고, 그 밑이면 가까이 선 사람에게 위에서 불덩이가 떨어져 박히는 것을 보여 준다.
+pub(super) fn beckon(out: &mut Vec<Instance>, world: &World, (at, turn, size): (Vec3, Quat, f32), color: u32, heat: f32, time: f32) {
+    fx::light(out, Box, at + turn * Vec3::Y * 0.09, turn, Vec3::new(4.4, 0.01, 4.4) * size, (hex(color), heat), (RUNE, tinted(3, 0, 0.0)));
+    let seed = (at.x * 7.0 + at.z * 3.0) as i32 as u32;
+    if heat > 1.0 {
+        for k in 0..5 {
+            let round = turn * Quat::from_rotation_y(k as f32 * TAU / 5.0) * Vec3::X * 1.1 * size;
+            fx::flame(out, at + round, 0.9 * size, 0.9, seed.wrapping_add(k));
+        }
+        return devices::motes(out, at, 1.3 * size, hex(color), time, seed, 6);
+    }
+    let up = (turn * Vec3::Y).y;
+    if heat < 0.3 || up < 0.8 || world.players.iter().any(Option::is_some) && !world.players.iter().flatten().any(|p| p.active() && p.pos.distance(at) < 9.0) {
+        return;
+    }
+    let p = (time * 0.5 + at.x * 0.37).fract();
+    if p < 0.35 {
+        let fall = (p / 0.35).powi(2);
+        fx::missile(out, fx::Style::Tint(hex(color)), at + Vec3::Y * (0.2 + 3.0 * (1.0 - fall)), Vec3::NEG_Y, 0.16 * size, (seed, 0.0));
+    } else if p < 0.75 {
+        let p = (p - 0.35) / 0.4;
+        fx::ring(out, at + Vec3::Y * 0.12, 4.6 * size, color, Some(p));
+        fx::sparks(out, at + Vec3::Y * 0.1, p * 48.0, (7, 3.2), seed);
+    }
+}
+
+/// 톱니에 걸렸는지 알리는 등. 쇠테에 물린 유리이고, 걸리면 속에 불이 들어와 위로 핥아 오른다.
+pub(super) fn arc_lamp(out: &mut Vec<Instance>, at: Vec3, size: f32, lit: bool, time: f32) {
+    let mut rig = Rig::new(out, at, Quat::IDENTITY);
+    rig.turned(GemBezel, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(0.5 * size), Vec3::splat(1.3));
+    if lit {
+        devices::inlay(&mut rig, GemRound, Vec3::ZERO, Quat::IDENTITY, Vec3::new(1.0, 1.0, 0.5) * size, hex(EMBER), 1.0);
+        fx::flame(rig.out, at + Vec3::new(0.0, 0.1, 0.35) * size, 1.9 * size, 1.0, (at.x * 5.0) as i32 as u32);
+        devices::motes(rig.out, at, 0.8 * size, hex(EMBER), time, (at.x * 3.0) as i32 as u32, 5);
+    } else {
+        rig.lucent(GemRound, Vec3::ZERO, Quat::IDENTITY, Vec3::new(1.0, 1.0, 0.5) * size, hex(0x4a2814));
+    }
+}
+
+/// 구르는 벽에 박은 쇠우리 등. `up`은 벽에서 나온 쪽이다.
+pub(super) fn caged(out: &mut Vec<Instance>, at: Vec3, up: Vec3, size: f32, color: Vec3) {
+    let turn = Quat::from_rotation_arc(Vec3::Y, up);
+    out.push(instance(CagedEmber, at, turn, Vec3::splat(size), Vec3::splat(1.3).extend(1.0), PLAIN));
+    out.push(instance(Ball, at, turn, Vec3::splat(0.36 * size), color.extend(1.0), GLOW));
+}
+
+/// 덩굴을 부르는 고리. 비어 있으면 마른 잎이 말려 들고, 매이면 잎이 멎고 풀빛이 차오른다.
+pub(super) fn summon(out: &mut Vec<Instance>, at: Vec3, call: f32, held: bool, time: f32) {
+    let earth = hex(forms::color(Some(Element::Earth)));
+    let seed = (at.x + at.y * 3.0) as i32 as u32;
+    if held {
+        return devices::motes(out, at, 1.0, earth, time, seed, 8);
+    }
+    for k in 0..if call > 0.2 { 6 } else { 0 } {
+        let p = (time * 0.45 + k as f32 / 6.0).fract();
+        let spin = Quat::from_rotation_z(k as f32 * 2.4 - p * 4.0);
+        let spot = at + spin * Vec3::X * (2.3 - 1.5 * p) + Vec3::Z * 0.25;
+        out.push(instance(WindLeaf, spot, spin * Quat::from_rotation_x(time * 3.0 + k as f32), Vec3::splat(0.55 * (p * PI).sin()), (hex(0x6f9a48) * 1.4).extend(1.0), PLAIN));
+    }
+}
+
 /// 덩굴을 맬 고리의 빛. 구르는 동안에는 더 크게 숨 쉰다.
 pub(super) fn calls(out: &mut Vec<Instance>, c: &Cradle, world: &World, time: f32) {
     let earth = hex(forms::color(Some(Element::Earth)));
@@ -213,7 +273,7 @@ pub(super) fn calls(out: &mut Vec<Instance>, c: &Cradle, world: &World, time: f3
         let held = tied.is_some_and(|tip| tip.distance(at) < 0.1);
         let call = if held { 1.0 } else if c.pawled() { 0.15 } else { 0.42 + if c.speed == 0.0 { 0.10 } else { 0.35 } * (time * 6.0).sin().abs() };
         fx::sprite(out, at + Vec3::Z * 0.2, 3.4, (earth, call), (0, 0.0, 0.0));
-        fx::sprite(out, at + Vec3::Z * 0.3, 2.3, (earth, call * 0.8), (1, 0.0, 0.0));
+        summon(out, at, call, held, time);
     }
 }
 

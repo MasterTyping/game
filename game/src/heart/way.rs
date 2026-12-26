@@ -7,15 +7,15 @@ use sim::World;
 use sim::heart::layout::WAY;
 use sim::heart::way::{ARCHES, BASE, BAY, GAPS, GATES, HALF, HOLES, HUB, Kind, LANDINGS, LEDGE, LONG, NAVES, PIERS, RAFTS, REACH, Roll, SHELVES, TOWERS, tipped};
 use sim::rpg::Element;
-use std::f32::consts::{FRAC_PI_2, FRAC_PI_3, FRAC_PI_6, PI};
+use std::f32::consts::{FRAC_1_SQRT_2, FRAC_PI_2, FRAC_PI_3, FRAC_PI_6, PI};
 
-use super::stump::{EMBER, candle, path, stone};
+use super::stump::{EMBER, beckon, caged, candle, path, stone, summon};
 use super::THEME;
 use crate::dressing::heart as relics;
 use crate::models::{hex, instance};
-use crate::render::{BRICK, GLOW, Instance, PLAIN, RUNE};
+use crate::render::{BRICK, GLOW, Instance, PLAIN};
 use crate::shapes::Shape::{self, *};
-use crate::{devices, forms::{self, tinted}, fx};
+use crate::{devices, forms, fx};
 
 /// 돌판을 매단 사슬이 사라지는 높이.
 const VAULT: f32 = 46.0;
@@ -119,7 +119,7 @@ pub fn decor(out: &mut Vec<Instance>) {
         // 구르는 탑을 받친 돌 굴림대. 탑은 여기에 얹혀 돈다.
         for x in [west.x + 4.0, end - 5.0] {
             for z in [-1.0f32, 1.0] {
-                out.push(instance(Cylinder, v(x, west.y + REACH - 7.6, z * 5.0), Quat::from_rotation_z(FRAC_PI_2), Vec3::new(2.6, 1.6, 2.6), hex(0x8a7a5a).extend(1.0), PLAIN));
+                out.push(instance(DrumShaft, v(x + 0.8, west.y + REACH - 7.6, z * 5.0), Quat::from_rotation_z(FRAC_PI_2), Vec3::new(1.3, 1.6, 1.3), Vec3::ONE.extend(1.0), PLAIN));
                 footing(out, v(x, west.y + REACH - 8.2, z * 6.0), 2.4, 1.8);
             }
         }
@@ -185,7 +185,6 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
 }
 
 fn tower(out: &mut Vec<Instance>, world: &World, (n, r): (usize, &Roll), turn: Quat, (time, near): (f32, bool)) {
-    let warm = hex(EMBER);
     let done = r.done(world);
     // 탑마다 속이 다르다: 별을 박은 모자이크, 폭풍이 비치는 유리 등탑, 쇠를 두른 돌탑.
     let (shape, tint) = [(RollMosaic, Vec3::splat(1.35)), (RollLantern, Vec3::splat(1.5)), (RollTower, Vec3::new(1.2, 1.16, 1.4))][n];
@@ -201,7 +200,7 @@ fn tower(out: &mut Vec<Instance>, world: &World, (n, r): (usize, &Roll), turn: Q
         for side in [1.0, 3.0, 5.0] {
             let at = r.at + Vec3::X * (k * LONG / 3.0 - 2.6) + turn * Quat::from_rotation_x((side + 0.5) * FRAC_PI_3) * Vec3::NEG_Y * (REACH + 0.25);
             fx::sprite(out, at, 3.6, (lamp, 0.42), (0, 0.0, 0.0));
-            out.push(instance(Ball, at, Quat::IDENTITY, Vec3::splat(0.26), hex(0xffd9a0).extend(1.0), GLOW));
+            caged(out, at, turn * Quat::from_rotation_x((side + 0.5) * FRAC_PI_3) * Vec3::Y, 1.0, lamp.lerp(hex(0xffd9a0), 0.5));
         }
     }
     // 끝의 여섯 면. 뚫린 면에는 금빛 문틀이 서고, 밑으로 올수록 밝아진다.
@@ -236,14 +235,14 @@ fn tower(out: &mut Vec<Instance>, world: &World, (n, r): (usize, &Roll), turn: Q
         let (color, power) = if r.kind == Kind::Heavy {
             // 먼저 찍은 사람의 바닥쇠가 짝을 기다리는 동안 환하게 탄다.
             let hot = r.hits[i].is_some_and(|h| world.tick - h < sim::heart::slam::TOGETHER);
-            (hex([0xffa24a, 0x7ec8ff][i]), if hot { 1.6 } else { pulse })
+            ([0xffa24a, 0x7ec8ff][i], if hot { 1.6 } else { pulse })
         } else {
-            (warm, pulse)
+            (EMBER, pulse)
         };
         if r.still() {
             out.push(instance(StrikeDisc, at, Quat::IDENTITY, Vec3::new(0.66, 1.0, 0.66), Vec3::splat(1.2).extend(1.0), PLAIN));
         }
-        fx::light(out, Box, at + Vec3::Y * 0.1, Quat::IDENTITY, Vec3::new(3.0, 0.01, 3.0), (color, power), (RUNE, tinted(3, 0, 0.0)));
+        beckon(out, world, (at, Quat::IDENTITY, 0.66), color, power, time);
     }
 }
 
@@ -279,7 +278,7 @@ fn nave(out: &mut Vec<Instance>, r: &Roll, turn: Quat, time: f32) {
         for x in [BAY, BAY * 3.0] {
             for k in 0..4 {
                 let at = r.at + Vec3::X * off(x) + turn * Quat::from_rotation_x(k as f32 * FRAC_PI_2) * Vec3::new(0.0, 0.9 - HALF, 0.9 - HALF);
-                out.push(instance(Ball, at, Quat::IDENTITY, Vec3::splat(0.36), hex(0xffd9a0).extend(1.0), GLOW));
+                caged(out, at, turn * Quat::from_rotation_x(k as f32 * FRAC_PI_2) * Vec3::new(0.0, FRAC_1_SQRT_2, FRAC_1_SQRT_2), 1.4, hex(0xffd9a0));
                 fx::sprite(out, at, 4.2, (hex(EMBER), 0.42), (0, 0.0, 0.0));
             }
         }
@@ -296,5 +295,6 @@ fn hooks(out: &mut Vec<Instance>, world: &World, r: &Roll, turn: Quat, time: f32
         let held = tied.is_some_and(|tip| tip.distance(at) < 0.1);
         let call = if held { 1.0 } else { 0.35 + 0.25 * (time * 5.0).sin().abs() };
         fx::sprite(out, at, 3.0, (earth, call), (0, 0.0, 0.0));
+        summon(out, at, call, held, time);
     }
 }

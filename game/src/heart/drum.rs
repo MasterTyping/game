@@ -3,13 +3,13 @@
 use glam::{Quat, Vec3};
 use sim::World;
 use sim::heart::drum::*;
-use std::f32::consts::{FRAC_PI_2, PI, TAU};
+use std::f32::consts::{FRAC_1_SQRT_2, FRAC_PI_2, PI, TAU};
 
 use super::{GOLD, THEME, rose};
 use crate::models::{Rig, hex, instance, prop};
 use crate::render::{BRICK, GLOW, Instance, PLAIN, STONE};
 use crate::shapes::Shape::{self, *};
-use crate::fx;
+use crate::{devices, fx};
 
 /// 창살의 틀
 const IRON: u32 = 0x4a4650;
@@ -107,7 +107,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
             out.push(instance(DrumHaunch, spot(x, 0.0, -HALF), turn * Quat::from_rotation_y(-FRAC_PI_2), Vec3::ONE, Vec3::splat(1.4).extend(1.0), PLAIN));
             if n < 3 {
                 let at = spot(x + 5.0, 0.55, 0.55 - HALF);
-                out.push(instance(Ball, at, turn, Vec3::splat(0.42), (warm * 1.5).extend(1.0), GLOW));
+                super::stump::caged(out, at, turn * Vec3::new(0.0, FRAC_1_SQRT_2, FRAC_1_SQRT_2), 1.4, warm * 1.5);
                 fx::sprite(out, at, 8.0, (warm, 0.5 + 0.05 * (time * 1.7 + x).sin()), (0, 0.0, 0.0));
             }
         }
@@ -125,10 +125,13 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
         }
     }
     // 구르는 동안에만 축을 도는 빛
-    let mut rig = Rig { material: GLOW, ..Rig::new(out, AXIS, Quat::IDENTITY) };
     for n in 0..if drum.ticks > 0 { 16 } else { 0 } {
         let turn = Quat::from_rotation_x(time * 5.0 + n as f32 * TAU / 16.0);
-        rig.turned(Rock, Vec3::X * (3.0 + n as f32 * 1.6) + turn * Vec3::Y * 3.0, turn, Vec3::splat(0.35), hex([0x7fe9f5, 0xffd66b][n % 2]));
+        let color = hex([0x5ab8c8, 0xe08a30][n % 2]);
+        fx::trail(out, AXIS + Vec3::X * (3.0 + n as f32 * 1.6) + turn * Vec3::Y * 3.0, turn * Vec3::Z, (0.3, 2.6), (color, 0.8), n as u32 * 31);
+        // 벽에서는 돌가루가 떨어진다.
+        let p = (time * 0.9 + n as f32 * 0.37).fract();
+        fx::puff(out, AXIS + Vec3::new(2.0 + n as f32 * 1.7, HALF - 2.0 - 9.0 * p * p, (n * 5 % 16) as f32 - 8.0), 2.4, Vec3::splat(0.34), (n as u32 * 7, p));
     }
     // 나가는 문 위의 등. 구를 때마다 하나씩 켜지고, 다 켜지면 창살이 내려간다.
     let [door, high] = DOOR;
@@ -142,16 +145,25 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
             let (at, turn) = (Vec3::new(side * 0.5 - 0.5, 0.0, (n as f32 - (TURNS - 1) as f32 / 2.0) * 2.4), Quat::from_rotation_y(side * FRAC_PI_2));
             rig.material = PLAIN;
             rig.turned(GemBezel, at, turn, Vec3::splat(0.36), Vec3::ONE);
-            rig.lucent(GemRound, at, turn, Vec3::new(0.72, 0.72, 0.3), hex(if lit { 0x7fe9f5 } else { 0x2c2434 }));
+            if lit {
+                devices::inlay(&mut rig, GemRound, at, turn, Vec3::new(0.72, 0.72, 0.3), hex(0xe08a30), 1.0);
+                fx::flame(rig.out, rig.at + at + Vec3::X * side * 0.3, 0.9, 1.0, n * 7);
+            } else {
+                rig.lucent(GemRound, at, turn, Vec3::new(0.72, 0.72, 0.3), hex(0x2c2434));
+            }
         }
     }
     // 창살은 마지막에 구를 때 내려간다.
     let bars = &world.level.blocks[drum.bars.0];
     let mut rig = Rig { material: PLAIN, ..Rig::new(out, bars.center, Quat::IDENTITY) };
     for n in 0..9 {
-        rig.part(Cylinder, [0.0, 0.0, (n as f32 - 4.0) * 0.75], [0.2, bars.half.y * 2.0, 0.2], GOLD);
+        rig.part(Cylinder, [0.0, 0.0, (n as f32 - 4.0) * 0.75], [0.16, bars.half.y * 2.0, 0.16], IRON);
     }
-    for y in [-0.6, 0.6] {
-        rig.part(Box, [0.0, y * bars.half.y, 0.0], [0.26, 0.24, bars.half.z * 2.0], IRON);
+    // 두 겹의 무쇠 격자. 층계참에서도 안에서도 앞면이 보인다.
+    for face in [-1.0, 1.0] {
+        let turn = Quat::from_rotation_y(face * FRAC_PI_2);
+        for (at, size) in devices::cells([bars.half.z * 2.0, bars.half.y * 2.0], [2.0, 2.0]) {
+            rig.turned(GateScreen, turn * at + Vec3::X * face * 0.08, turn, size, Vec3::ONE);
+        }
     }
 }

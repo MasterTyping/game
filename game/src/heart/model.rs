@@ -12,7 +12,7 @@ use super::candle;
 use super::stump::{EMBER, stone};
 use crate::dressing::heart as relics;
 use crate::models::{hex, instance};
-use crate::render::{GLOW, Instance, PLAIN};
+use crate::render::{Instance, LUCENT, PLAIN};
 use crate::shapes::Shape::*;
 use crate::fx;
 
@@ -70,6 +70,15 @@ pub fn decor(out: &mut Vec<Instance>) {
         for side in [-1.0, 1.0] {
             stone(out, FlipColumn, mid + v(side * 2.7, 0.0, -13.3), still, v(0.7, 0.9, 0.7));
         }
+    }
+}
+
+/// 무게를 실을 자리. 놋쇠 발자국 두 짝과 그 둘레의 빛이다.
+fn tread(out: &mut Vec<Instance>, at: Vec3, wide: f32, pulse: f32) {
+    fx::floor(out, at, wide, (hex(EMBER), pulse), (3, 0.0));
+    for side in [-1.0, 1.0] {
+        let foot = instance(Footmark, at + Vec3::new(side * 0.34, 0.0, side * 0.12), Quat::from_rotation_x(-FRAC_PI_2), Vec3::new(-side * 1.5, 1.5, 0.6), Vec3::splat(1.6).extend(1.0), PLAIN);
+        out.push(Instance { form: LUCENT, ..foot });
     }
 }
 
@@ -151,7 +160,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     let pulse = 0.6 + 0.25 * (time * 3.0).sin();
     let helped = world.players.iter().flatten().any(|p| p.active() && STUDIES.into_iter().any(|s| s.distance(p.pos) < ROUND + 1.0));
     if let Some(k) = next.filter(|_| !helped) {
-        fx::floor(out, HEART + LEVERS[k] + Vec3::Y * 0.07, 4.2, (warm, pulse), (3, 0.0));
+        tread(out, HEART + LEVERS[k] + Vec3::Y * 0.07, 4.2, pulse);
     }
     for mid in STUDIES {
         let foot = mid + Vec3::Y * PLINTH;
@@ -167,10 +176,10 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
             let Some(p) = p.as_ref().filter(|p| p.active() && tiny(p.pos)) else { continue };
             let at = foot + small(p.prev_pos.lerp(p.pos, t));
             fx::sprite(out, at + Vec3::Y * 0.16, 1.9, (hex(color), 1.0), (0, 0.0, 0.0));
-            out.push(instance(Ball, at + Vec3::Y * 0.34, Quat::IDENTITY, Vec3::splat(0.17), (hex(color) * 1.4).extend(1.0), GLOW));
+            fx::missile(out, fx::Style::Tint(hex(color)), at + Vec3::Y * 0.4, Vec3::NEG_Y, 0.12, (color % 97, 0.0));
         }
         if let Some(k) = next {
-            fx::floor(out, mid + SLIDERS[k].way.normalize() * 5.2 + Vec3::Y * 0.09, 3.6, (warm, pulse), (3, 0.0));
+            tread(out, mid + SLIDERS[k].way.normalize() * 5.2 + Vec3::Y * 0.09, 3.6, pulse);
         }
     }
     for (at, size) in [(v(-6.5, 5.1, -30.5), 4.2), (v(38.0, 2.4, -27.0), 3.4)] {

@@ -9,7 +9,7 @@ use sim::heart::slam::{Cradle, DEEP, SLAB};
 use sim::heart::tumble::{self, AT, EAST, FACE, HALF, NEST, STONES, STRIKE, WALKS, WEST};
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_6, PI};
 
-use super::stump::{EMBER, calls, candle, near, path, stone};
+use super::stump::{EMBER, arc_lamp, beckon, calls, candle, near, path, stone};
 use super::THEME;
 use crate::dressing::{gothic, heart as relics};
 use crate::models::{Rig, hex, instance};
@@ -189,7 +189,7 @@ fn manor(out: &mut Vec<Instance>, c: &Cradle, world: &World, turn: Quat, time: f
             for x in [-STRIKE, STRIKE] {
                 let local = spin(face) * v(x, y, -1.0);
                 rig.lucent(StrikeDisc, local, spin(face), Vec3::ONE, Vec3::splat(1.1));
-                fx::light(rig.out, Box, c.at + turn * (local + spin(face) * Vec3::Y * 0.09), turn * spin(face), v(4.4, 0.01, 4.4), (warm, pulse), (RUNE, tinted(3, 0, 0.0)));
+                beckon(rig.out, world, (c.at + turn * local, turn * spin(face), 1.0), EMBER, pulse, time);
             }
         }
     }
@@ -212,7 +212,7 @@ fn manor(out: &mut Vec<Instance>, c: &Cradle, world: &World, turn: Quat, time: f
     for (n, side) in [1.0, -1.0].into_iter().enumerate() {
         let lit = c.lamps[n].is_some_and(|s| world.level.switches[s].on_until > 0);
         let at = c.at + Quat::from_rotation_z(-side * FRAC_PI_6) * Vec3::Y * 17.3 * RAIL + Vec3::Z * 1.7;
-        rig.out.push(instance(Ball, at, still, Vec3::splat(1.1), (if lit { warm * 3.0 } else { hex(0x6a5a48) }).extend(1.0), if lit { GLOW } else { PLAIN }));
+        arc_lamp(rig.out, at, 1.3, lit, time);
         fx::sprite(rig.out, at, if lit { 8.0 } else { 3.4 }, (warm, if lit { 0.9 } else { 0.22 + 0.12 * (time * 3.0).sin() }), (0, 0.0, 0.0));
         let foot = LANTERNS[n];
         if lit {
