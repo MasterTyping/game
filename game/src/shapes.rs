@@ -517,6 +517,21 @@ pub enum Shape {
     Trencher,
     FallenGoblet,
     Tapers,
+    // 오르간 계단. 원점과 크기는 `assets/dressing/organ.py`에 있다.
+    OrganStep,
+    StoneTongue,
+    OrganKey,
+    HeartSlate,
+    HeartBoard,
+    OrganCase,
+    OrganPipes,
+    OrganDoor,
+    OrganCrown,
+    OrganCrest,
+    OrganFoot,
+    OrganConsole,
+    HeartBellows,
+    FallenPipe,
     // ---- 안뜰 ----
     // ---- 가게 ----
     // 칸은 여기까지다.

@@ -239,9 +239,14 @@ pub fn alive(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         thread(out, world, lane, own, time, t);
     }
     for (n, at) in tapers().enumerate() {
-        for (i, [x, y, z]) in WICKS.into_iter().enumerate() {
-            fx::flame(out, at + Quat::from_rotation_y(at.x) * Vec3::new(x, y - 0.06, z), 0.34, 1.0, (n * 7 + i) as u32);
-        }
+        wicks(out, at, Quat::from_rotation_y(at.x), 1.0, n as u32);
+    }
+}
+
+/// 녹아 붙은 초 한 무더기의 불꽃.
+pub(super) fn wicks(out: &mut Vec<Instance>, at: Vec3, turn: Quat, size: f32, seed: u32) {
+    for (i, [x, y, z]) in WICKS.into_iter().enumerate() {
+        fx::flame(out, at + turn * Vec3::new(x, y - 0.06, z) * size, 0.34 * size, 1.0, seed * 7 + i as u32);
     }
 }
 

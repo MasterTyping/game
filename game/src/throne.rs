@@ -20,6 +20,7 @@ use crate::rooms::dress;
 use crate::shapes::Shape::*;
 
 pub mod banquet;
+pub mod organ;
 pub mod spire;
 pub mod works;
 
@@ -50,6 +51,7 @@ const SEAT: Vec3 = Vec3::new(CENTER.x, ROOF + 2.0, CENTER.z - BOW - 24.0);
 pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     dress(out, level, &THEME);
     banquet::decor(out, level);
+    organ::decor(out, level);
     spire::decor(out);
 }
 
