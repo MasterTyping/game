@@ -4,9 +4,9 @@ use glam::{Quat, Vec3};
 use sim::World;
 use sim::clock::tune::{AXIS, BEAT, COMBS, DRUM, LEDGES, NOTES, READY, RECOIL, RIM, TEETH, TINE, angle, around, atop, blocked, due, gathered, height, rests, tooth};
 use sim::clock::{ORGEL, SONG};
-use std::f32::consts::{FRAC_PI_2, PI, TAU};
+use std::f32::consts::{PI, TAU};
 
-use super::wind::{GOLD, WAX, cinder, heart, key, laid, strip};
+use super::wind::{GOLD, cinder, heart, key, laid, strip, waiting};
 use super::{THEME, at};
 use crate::fx;
 use crate::hud::COLORS;
@@ -84,13 +84,16 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
 
     // 지금 사람이 선 이와 그다음 이. 다음 이의 코가 제 빛깔로 숨 쉰다.
     let on: Vec<(usize, usize)> = (0..2).filter_map(|i| Some((i, tooth(world, world.players[i].as_ref().filter(|p| p.active())?.pos)?))).collect();
+    // 다음 이보다 눈에 띄지 않게 낮춘 달빛
+    let (moon, still) = waiting(time);
+    let calm = (moon * 0.55, still);
     for n in 0..TEETH {
         let (rest, turn) = (rests(n), spin(angle(n, value)));
         let top = turn * Vec3::X * 9.85 + Vec3::Y * height(n);
         rig.turned(if rest { ChimeRest } else { ChimeTread }, top, turn, Vec3::ONE, Vec3::ONE);
         let next = on.iter().find(|(_, m)| m + 1 == n).map(|(i, _)| (hex(COLORS[*i]), if (time * 1.6).fract() < 0.6 { 1.0 } else { 0.8 }));
         // 이는 저마다 은은한 색유리의 코를 달고, 쉬는 이는 금빛 테를 두른다.
-        let ((nose, heat), wide) = (next.unwrap_or(if rest { (hex(GOLD), 0.8) } else { (hex(WAX), 0.55) }), if rest { 2.3 } else { 1.7 });
+        let ((nose, heat), wide) = (next.unwrap_or(if rest { (hex(GOLD), 0.8) } else { calm }), if rest { 2.3 } else { 1.7 });
         strip(rig.out, mid + top + turn * Vec3::new(3.16, -0.1, 0.0), turn * Quat::from_rotation_y(PI / 2.0), [wide * 2.0, 0.2], nose, heat);
         if rest || next.is_some() {
             for s in [-1.0, 1.0] {
@@ -175,11 +178,18 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     // 활을 따라 미끄러지는 망치. 종을 치는 순간이 박이다.
     if up && !open {
         let along = ((beat - READY as f32) / BEAT as f32).clamp(-1.0, 11.4);
-        let spot = bell(along) + Vec3::new(0.0, 0.62, 0.3);
-        // 박과 박 사이에서 들렸다가 박마다 떨어진다.
+        let rail = bell(along) + Vec3::new(0.0, 0.12, 0.35);
+        let turn = Quat::from_rotation_arc(Vec3::Y, (bell(along) - at(ORGEL, ARCH.0.to_array())).normalize());
+        // 활을 문 톱니 수레의 두 기둥 사이에서 들렸다가 박마다 떨어진다. 머리는 떨어질수록 달아오른다.
         let lift = (along.rem_euclid(1.0) * PI).sin();
-        rig.turned(WellHammer, spot - mid + Vec3::new(-1.0, 0.75 * lift, 0.2), Quat::from_rotation_z(FRAC_PI_2 + 0.7 * lift), Vec3::splat(0.17), Vec3::ONE);
-        fx::sprite(rig.out, spot + Vec3::new(0.0, 0.75 * lift, 0.4), 2.0, (hex(GOLD), 0.95 - 0.5 * lift), (0, 0.0, 0.0));
+        let spot = rail + turn * Vec3::Y * (0.55 + 1.0 * lift);
+        rig.turned(CogFine, rail - mid, Quat::from_rotation_z(-along * 3.2), Vec3::new(0.46, 0.46, 0.2), hex(0xc79a48));
+        for side in [-0.5, 0.5] {
+            rig.turned(RackBar, rail - mid + turn * Vec3::X * side, turn, Vec3::new(0.12, 2.0, 0.12), Vec3::ONE);
+        }
+        rig.turned(WellHammer, spot - mid + turn * Vec3::Y * 1.77, turn, Vec3::splat(0.3), Vec3::new(2.2, 1.5, 0.9).lerp(Vec3::ONE, lift));
+        heart(rig.out, spot + Vec3::Z * 0.3, 0.45, hex(GOLD), if lift < 0.6 { 1.0 } else { 0.9 }, time);
+        fx::sprite(rig.out, spot + Vec3::Z * 0.4, 2.8, (hex(GOLD), 0.95 - 0.4 * lift), (0, 0.0, 0.0));
         if along >= 0.0 && along.fract() < 0.5 {
             fx::sparks(rig.out, spot, along.fract() * BEAT as f32, (7, 3.0), along as u32);
         }

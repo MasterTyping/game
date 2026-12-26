@@ -14,6 +14,11 @@ pub const WAX: u32 = 0xc4ac84;
 /// 때가 되었거나 다 된 장치의 금빛.
 pub const GOLD: u32 = 0xffc865;
 
+/// 딛고 설 것이 기다리는 빛과 그 열. 나무와 놋쇠와 밀랍빛보다 밝은 달빛으로 느리게 숨 쉰다.
+pub fn waiting(time: f32) -> (Vec3, f32) {
+    (hex(0xf2f3f6) * (1.7 + 0.35 * (time * 2.4).sin()), 0.99)
+}
+
 /// 앞(+z)을 보는 띠를 바닥에 눕힌다. `z`면 길이가 z를 따른다.
 pub fn laid(z: bool) -> Quat {
     Quat::from_rotation_y(if z { FRAC_PI_2 } else { 0.0 }) * Quat::from_rotation_x(-FRAC_PI_2)

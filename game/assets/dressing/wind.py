@@ -103,16 +103,15 @@ def strip_iron(m):
     m.add(bent([(-1, -0.075, 0.004), (1, -0.075, 0.004), (1, 0.075, 0.004), (-1, 0.075, 0.004)], [(0, 1, 2, 3)]), DARK)
     for s in (-1, 1):
         m.add(mould([(-1, s * 0.066), (1, s * 0.066)], [(0.016, 0.0), (0.012, 0.042), (-0.012, 0.042), (-0.016, 0.0)][::-1]), BRASS)
-    for k in range(9):
-        x = -1 + k * 0.25
-        m.add(cube(0.032, 0.13, 0.04, 0.0), FORGED if k % 4 else BRASS, (x, -0.065, 0.02))
+    for k in range(5):
+        m.add(cube(0.024, 0.13, 0.04, 0.0), FORGED if k % 4 else BRASS, (-1 + k * 0.5, -0.065, 0.02))
 
 
 def strip_glass(m):
-    for k in range(8):
-        x, a, h = -0.875 + k * 0.25, 0.112, 0.056
-        points = [(x - a, -h, 0.012), (x + a, -h, 0.012), (x + a, h, 0.012), (x - a, h, 0.012), (x + random.uniform(-0.04, 0.04), random.uniform(-0.015, 0.015), 0.036)]
-        m.add(bent(points, [(0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4)]), WHITE, shade=random.uniform(0.62, 1.15))
+    for k in range(4):
+        x, a, h = -0.75 + k * 0.5, 0.24, 0.056
+        points = [(x - a, -h, 0.012), (x + a, -h, 0.012), (x + a, h, 0.012), (x - a, h, 0.012), (x + random.uniform(-0.10, 0.10), random.uniform(-0.015, 0.015), 0.036)]
+        m.add(bent(points, [(0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4)]), WHITE, shade=random.uniform(0.85, 1.15))
 
 
 def lamp_iron(m):

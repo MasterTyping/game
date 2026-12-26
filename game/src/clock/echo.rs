@@ -6,7 +6,7 @@ use sim::clock::echo::{ALTAR, CAST, GATE, HIGH, LIFT, MINUTE, PANS, PIT, PLATE, 
 use sim::clock::{BELT, HOUR};
 use std::f32::consts::{PI, TAU};
 
-use super::wind::{GOLD, WAX, lamp, laid, stream, strip, tracks};
+use super::wind::{GOLD, WAX, lamp, laid, stream, strip, tracks, waiting};
 use super::{THEME, at, gear};
 use crate::fx;
 use crate::hud::COLORS;
@@ -99,7 +99,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         }
     }
 
-    // 저울. 비어 있으면 밀랍빛 테로 숨 쉬며 기다리고, 눌리면 금빛으로 끓으며 제가 움직이는 데로 불씨를 흘린다.
+    // 저울. 비어 있으면 달빛 테로 숨 쉬며 기다리고, 눌리면 금빛으로 끓으며 제가 움직이는 데로 불씨를 흘린다.
     let lifted = Vec3::new(TRAY.0, STEPS[1].1 + tray * (HIGH - STEPS[1].1), 2.0);
     let ends = [Vec3::new(GATE, 2.4 + gate * LIFT, 3.0), lifted, Vec3::new(PANS[3].0, ALTAR.1 + 3.6, 0.2), Vec3::new(PANS[3].0, ALTAR.1 + 3.6, 0.2), Vec3::new(PANS[3].0, ALTAR.1 + 3.6, 0.2)];
     for n in 0..5 {
@@ -108,11 +108,11 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         if n != 3 {
             rig.turned(EchoEdge, top.with_z(5.02), Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
         }
-        let (color, heat) = if on { (hex(GOLD), 1.0) } else { (hex(WAX), 0.75 + 0.24 * (time * 3.0 + n as f32).sin()) };
+        let (color, heat) = if on { (hex(GOLD), 1.0) } else { waiting(time + n as f32) };
         for side in [-1.0, 1.0] {
             strip(rig.out, west + top + Vec3::new(side * 1.62, 0.12, 0.0), laid(true), [9.3, 0.2], color, heat);
         }
-        strip(rig.out, west + top + Vec3::new(0.0, 0.12, 4.6), laid(false), [3.3, 0.2], color, heat);
+        strip(rig.out, west + top + Vec3::new(0.0, 0.12, 4.74), laid(false), [3.3, 0.2], color, heat);
         fx::floor(rig.out, west + top + Vec3::Y * 0.2, 4.2, (color, if on { 0.8 } else { 0.35 }), (3, 0.0));
         crate::devices::motes(rig.out, west + top + Vec3::Y * 0.2, 1.2, color, time, n as u32 * 50, if on { 10 } else { 3 });
         if on && !done {
@@ -125,7 +125,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     rig.turned(EchoGate, Vec3::new(GATE, gate * LIFT, 0.0), Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
     rig.turned(CogFine, Vec3::new(GATE, LIFT + 7.05, 5.5), Quat::from_rotation_z(gate * 5.0), Vec3::new(0.62, 0.62, 0.14), hex(0xc79a48));
     rig.turned(EchoLift, lifted.with_z(0.0), Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
-    let (edge, heat) = if echo.pressed[1] { (hex(GOLD), 1.0) } else { (hex(WAX), 0.9) };
+    let (edge, heat) = if echo.pressed[1] { (hex(GOLD), 1.0) } else { waiting(time) };
     strip(rig.out, west + lifted.with_z(5.04) - Vec3::Y * 0.08, Quat::IDENTITY, [4.9, 0.22], edge, heat);
     // 승강판이 오르내리는 길 끝의 자리표
     for (y, up) in [(STEPS[1].1, 0.0), (HIGH, 1.0)] {

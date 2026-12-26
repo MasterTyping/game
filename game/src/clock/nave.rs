@@ -6,7 +6,7 @@ use sim::clock::nave::{AXIS, COGS, CROWN, HUB, OPEN, PANELS, PINCH, PLATE, SHORE
 use sim::clock::{GALLERY, HALL, SPANS, WHEEL};
 use std::f32::consts::{PI, TAU};
 
-use super::wind::{GOLD, WAX, cinder, heart, key, laid, strip};
+use super::wind::{GOLD, cinder, heart, key, laid, strip, waiting};
 use super::{THEME, at};
 use crate::{devices, fx};
 use crate::hud::COLORS;
@@ -134,12 +134,13 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     let place = |off: Vec3, rot: Quat| if ferry.was > ferry.value { ferry.at(ferry.value, (hub + off, rot)) } else { ferry.place(t, (hub + off, rot)) };
     let (at, turn) = place(Vec3::ZERO, Quat::IDENTITY);
     rig.turned(FerryArms, at, turn, Vec3::ONE, Vec3::ONE);
+    let (pale, heat) = waiting(time);
     for k in 0..3 {
         let rot = Quat::from_rotation_y(TAU * k as f32 / 3.0);
         let (at, turn) = place(rot * Vec3::X * SPOKE, rot);
         rig.turned(FerryPlate, at + Vec3::Y * 0.01, turn, Vec3::ONE, Vec3::ONE);
         for side in [-1.0, 1.0] {
-            strip(rig.out, at + turn * Vec3::new(side * PLATE, -0.12, 0.0), turn * Quat::from_rotation_y(side * PI / 2.0), [3.4, 0.16], hex(WAX), 0.8);
+            strip(rig.out, at + turn * Vec3::new(side * PLATE, -0.12, 0.0), turn * Quat::from_rotation_y(side * PI / 2.0), [3.4, 0.16], pale, heat);
         }
     }
 }

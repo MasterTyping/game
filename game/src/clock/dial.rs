@@ -7,7 +7,7 @@ use sim::clock::dial::{DECK, HOPS, HOURS, HUB, LONG, NOON, aboard, aligned, mann
 use sim::clock::{DIAL, SPANS};
 use std::f32::consts::{PI, TAU};
 
-use super::wind::{GOLD, WAX, cinder, flow, key, lamp, strip};
+use super::wind::{GOLD, cinder, flow, key, lamp, strip, waiting};
 use super::{THEME, at};
 use crate::{devices, fx};
 use crate::hud::COLORS;
@@ -62,23 +62,27 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         rig.turned(hand, Vec3::Z * (HANDS - n as f32 * 0.35), Quat::from_rotation_arc(Vec3::Y, arm.normalize()), SIZE, Vec3::splat(0.75));
         rig.turned(deck, arm, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
         // 윗면 앞의 색유리 띠가 어두운 윤곽 속에서 딛고 설 데를 알린다.
-        let (edge, heat) = if now.is_some() { (hex(GOLD), 1.0) } else { (hex(WAX) * 1.3, 0.95) };
+        let (edge, heat) = if now.is_some() { (hex(GOLD), 1.0) } else { waiting(time) };
         strip(rig.out, foot + Vec3::new(0.0, -0.05, 1.31), Quat::IDENTITY, [DECK[n] * 2.0, 0.22], edge, heat);
         for side in [-1.0, 1.0] {
             lamp(rig.out, foot + Vec3::new(side * DECK[n], 0.42, 1.24), 0.42, edge, heat, time);
         }
     }
-    // 아직 치지 않은 시각에 발판이 멎을 자리. 발판의 금빛 허깨비가 기다린다.
+    // 아직 치지 않은 시각에 발판이 멎을 자리. 옅은 허깨비의 윗줄과 두 등이 금빛으로 기다린다.
     let hint = |out: &mut Vec<Instance>, n: usize, hour: f32, color: Vec3| {
         let spot = tip(n, hour);
-        fx::light(out, [DialCradle, DialPerch][n], spot, Quat::IDENTITY, Vec3::ONE, (color, 0.55), (GLOW, 0));
-        fx::sprite(out, spot + Vec3::Z * 0.4, 5.5, (color, 0.35), (0, 0.0, 0.0));
+        fx::light(out, [DialCradle, DialPerch][n], spot, Quat::IDENTITY, Vec3::ONE, (color, 0.3), (GLOW, 0));
+        strip(out, spot + Vec3::new(0.0, -0.05, 1.31), Quat::IDENTITY, [DECK[n] * 2.0, 0.26], color * 1.5, 0.99);
+        for side in [-1.0, 1.0] {
+            lamp(out, spot + Vec3::new(side * DECK[n], 0.42, 1.24), 0.55, color * 1.5, 0.99, time);
+        }
         devices::motes(out, spot + Vec3::Y * 0.2, DECK[n], color, time, n as u32 * 40 + (hour * 100.0) as u32, 7);
     };
     let pulse = 0.8 + 0.35 * (time * 4.0).sin();
-    for n in (0..3).filter(|&n| !bells[n] && (n < 2 || bells[0] && bells[1])) {
+    // 발판이 제자리에 오면 허깨비는 사라지고 발판이 금빛을 받는다.
+    for n in (0..3).filter(|&n| !bells[n] && now != Some(n) && (n < 2 || bells[0] && bells[1])) {
         let near = goal.is_some_and(|g| (g - HOURS[n]).abs() < 0.01);
-        let color = hex(GOLD) * if near { 1.1 * pulse } else { 0.55 };
+        let color = hex(GOLD) * if near { 1.1 * pulse } else { 0.6 };
         hint(rig.out, 0, HOURS[n], color);
         if !world.solo() && n < 2 {
             hint(rig.out, 1, HOURS[n], color * 0.8);

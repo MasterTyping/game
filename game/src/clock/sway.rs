@@ -7,7 +7,7 @@ use sim::clock::sway::{ARM, CAR_HALF, DAIS, GAP, GONG, GREAT, TOCK, VAST, WIDE, 
 use sim::clock::{PENDULUM, SPANS};
 use std::f32::consts::{PI, TAU};
 
-use super::wind::{GOLD, WAX, cinder, flow, heart, key, lamp, strip};
+use super::wind::{GOLD, WAX, cinder, flow, heart, key, lamp, strip, waiting};
 use super::{THEME, at, dial, hand};
 use crate::dressing::gothic;
 use crate::fx;
@@ -93,9 +93,9 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     }
     rig.turned(SwayCar, rod, Quat::IDENTITY, Vec3::ONE, Vec3::splat(1.25));
     rig.turned(SwayBob, rod - Vec3::Y * 3.55, turn, Vec3::splat(0.92), Vec3::ONE);
-    // 딛고 설 앞머리의 빛 줄. 뭍에 닿을 만큼 흔들리면 금빛이 된다.
+    // 딛고 설 앞머리의 빛 줄. 달빛으로 기다리다 뭍에 닿을 만큼 흔들리면 금빛이 된다.
     let wide = sway.power >= WIDE;
-    let (edge, heat) = if wide { (hex(GOLD), 1.0) } else { (hex(WAX), 0.9) };
+    let (edge, heat) = if wide { (hex(GOLD), 1.0) } else { waiting(time) };
     for (z, turn) in [(-3.42, PI), (3.42, 0.0)] {
         strip(rig.out, car + Vec3::new(0.0, -0.12, z), Quat::from_rotation_y(turn), [6.4, 0.24], edge, heat);
     }

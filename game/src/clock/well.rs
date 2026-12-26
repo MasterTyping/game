@@ -117,7 +117,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         let spot = Vec3::X * west + top;
         fx::floor(rig.out, spot + Vec3::Y * 0.10, 4.2, (own, 0.9 * lit), (3, 0.0));
         // 접시의 앞 가장자리에도 같은 빛깔의 띠를 둘러 옆에서도 누구의 것인지 보인다.
-        strip(rig.out, spot + Vec3::new(0.0, -0.18, 3.0), Quat::IDENTITY, [4.6, 0.24], own, lit.max(0.5));
+        strip(rig.out, spot + Vec3::new(0.0, -0.18, 3.0), Quat::IDENTITY, [4.6, 0.24], own, lit.max(0.7));
         // 홈을 오가는 톱니. 솟는 동안에는 아직 맞지 않는다.
         let cog = &well.cogs[n];
         rig.turned(StripIron, top + Vec3::Y * 0.02, laid(false), Vec3::new(2.4, 3.4, 0.2), Vec3::ONE);
