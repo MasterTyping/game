@@ -202,7 +202,7 @@ const DEVICES: [(Shape, &str); 15] = [
     (Shape::ValleyWheel, "ValleyWheel"),
     (Shape::ValleyPier, "ValleyPier"),
     (Shape::KeyBow, "KeyBow"),
-    (Shape::KeyGlass, "KeyGlass"),
+    (Shape::KeyBowGlass, "KeyGlass"),
     (Shape::KeyBit, "KeyBit"),
     (Shape::MillCradle, "MillCradle"),
     (Shape::CrestTree, "CrestTree"),

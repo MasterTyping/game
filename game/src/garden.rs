@@ -83,11 +83,11 @@ pub fn lock(out: &mut Vec<Instance>, group: usize, at: Vec3, on: bool, time: f32
             let mut rig = Rig::new(out, at + Vec3::Y * if group == 61 { -0.9 } else { 0.8 }, sway);
             rig.lucent(if group == 61 { KeyBow } else { KeyBit }, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(1.5), Vec3::splat(1.5));
             if group == 61 {
-                devices::inlay(&mut rig, KeyGlass, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(1.5), warm, 1.0);
+                devices::inlay(&mut rig, KeyBowGlass, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(1.5), warm, 1.0);
             } else {
                 // 이의 목에도 머리와 같은 네 잎 유리가 박혀 있어 한 벌로 보인다.
                 let size = Vec3::new(1.0, 1.0, 3.6);
-                devices::inlay(&mut rig, KeyGlass, Vec3::Y * (-0.51 - 0.72 * size.y), Quat::IDENTITY, size, warm, 1.0);
+                devices::inlay(&mut rig, KeyBowGlass, Vec3::Y * (-0.51 - 0.72 * size.y), Quat::IDENTITY, size, warm, 1.0);
             }
         }
         // 섬의 등불. 위에서 보므로 지붕을 덮지 않는다.

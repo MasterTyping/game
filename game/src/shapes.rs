@@ -664,7 +664,7 @@ pub enum Shape {
     ValleyWheel,
     ValleyPier,
     KeyBow,
-    KeyGlass,
+    KeyBowGlass,
     KeyBit,
     MillCradle,
     CrestTree,
