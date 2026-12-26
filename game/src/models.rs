@@ -81,9 +81,10 @@ fn heading(level: &Level, at: Vec3) -> Quat {
 }
 
 /// 스위치와 그것이 움직이는 문, 고리, 상자는 같은 색이다.
-fn group_color(group: usize) -> Vec3 {
+pub(crate) fn group_color(group: usize) -> Vec3 {
+    // 석류석, 공작석, 자수정, 월장석, 호박, 장미석영, 청금석, 뼈, 이끼, 불씨, 녹청. 색을 가리기 어려운 눈에도 갈리게 이웃한 것은 밝기를 달리한다.
     const COLORS: [u32; 11] = [
-        0xe8505b, 0x3fbf6b, 0xa566e0, 0x2fb5d8, 0xf2b632, 0xf0709e, 0x5b7cf0, 0x9a7b63, 0xa8cf3a, 0xf08a5d, 0x3aa99f,
+        0x921415, 0x3e6e4f, 0x615ebc, 0x7da2df, 0xd49c1c, 0xce6da1, 0x3c43d1, 0xd0bc9f, 0x709d4a, 0xdd3714, 0x33637b,
     ];
     hex(COLORS[group % COLORS.len()])
 }
@@ -1888,6 +1889,24 @@ fn player(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 한 방에서 함께 보이는 장치의 색은 적록을 가리기 어려운 눈에도 갈린다.
+    #[test]
+    fn groups_sharing_a_room_look_apart() {
+        // 녹색약의 눈에 비치는 빛깔(Machado 2009)
+        let seen = |c: Vec3| Vec3::new(c.dot(Vec3::new(0.367, 0.861, -0.228)), c.dot(Vec3::new(0.280, 0.673, 0.047)), c.dot(Vec3::new(-0.012, 0.043, 0.969)));
+        for place in [Place::Garden, Place::Rooms, Place::Clock, Place::Heart, Place::Throne] {
+            let level = sim::level::Level::of(place);
+            let floor = level.floor.as_ref().expect("층");
+            let shown: Vec<(usize, usize)> = level.switches.iter().filter(|s| s.order.is_none() && !matches!(s.kind, SwitchKind::Orb(_) | SwitchKind::Landing | SwitchKind::Wedge | SwitchKind::Touch)).map(|s| (floor.room(s.pos), s.group % 11)).collect();
+            for (n, &(room, a)) in shown.iter().enumerate() {
+                for &(_, b) in shown[..n].iter().filter(|o| o.0 == room && o.1 != a) {
+                    let (a, b) = (group_color(a), group_color(b));
+                    assert!(a.distance(b) > 0.08 && seen(a).distance(seen(b)) > 0.08, "{place:?} {room} {a} {b}");
+                }
+            }
+        }
+    }
 
     /// 둥근 방의 벽에 붙은 것은 남고, 다른 방의 것은 보이지 않는다.
     #[test]
