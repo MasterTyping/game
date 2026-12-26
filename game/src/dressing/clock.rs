@@ -266,9 +266,9 @@ fn floors(out: &mut Vec<Instance>, ground: &[Spot]) {
     // 층의 장식이 이미 바닥에 그린 것(악보, 톱니의 홈)은 덮지 않는다.
     let drawn = |i: &Instance| {
         let half = (0..3).map(|n| i.model.col(n).truncate().abs() / 2.0).sum::<Vec3>();
-        // 태엽 탑의 모형은 가운데에서 끝까지가 1이다.
+        // 태엽 탑의 모형은 가운데에서 끝까지가 1이다. 쇠 홈만은 제 크기보다 훨씬 얇다.
         let half = if i.shape >= ClockDial as u32 { half * 2.0 } else { half };
-        ((i.shape <= 4 || i.shape >= ClockDial as u32) && half.y < 0.06 && half.x.max(half.z) > 0.4).then(|| (i.model.w_axis.truncate(), half))
+        ((i.shape <= 4 || i.shape >= ClockDial as u32) && (half.y < 0.06 || i.shape == StripIron as u32) && half.x.max(half.z) > 0.4).then(|| (i.model.w_axis.truncate(), half))
     };
     let drawn: Vec<(Vec3, Vec3)> = out.iter().filter_map(drawn).collect();
     let bare = |s: &&Spot| !drawn.iter().any(|(at, half)| (s.at - *at).abs().cmplt(*half + Vec3::new(0.6, 0.15, 0.6)).all());

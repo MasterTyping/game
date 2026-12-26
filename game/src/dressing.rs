@@ -178,7 +178,7 @@ fn bulk(i: &Instance) -> Option<Bounds> {
     sides.sort_by(f32::total_cmp);
     // 긴 상자와 널판, 놋쇠 띠는 벽에 두른 것이라 그 앞에 놓는다.
     let skin = i.shape == Shape::Box as u32 && size.x.max(size.z) > 4.0;
-    let leaf = [Shape::Bush, Shape::Flower, Shape::HedgeRow, Shape::HedgeThin, Shape::Wainscot, Shape::DrumBand, Shape::Balustrade, Shape::GemMount, Shape::Cornice, Shape::Medallion, Shape::Runner].iter().any(|&s| s as u32 == i.shape);
+    let leaf = [Shape::Bush, Shape::Flower, Shape::HedgeRow, Shape::HedgeThin, Shape::Wainscot, Shape::DrumBand, Shape::Balustrade, Shape::GemMount, Shape::Cornice, Shape::Medallion, Shape::Runner, Shape::StripIron, Shape::StripGlass].iter().any(|&s| s as u32 == i.shape);
     // 방을 통째로 두르는 하늘의 띠, 바닥 밑의 바위, 벽과 바닥에 고인 빛은 자리를 막지 않는다.
     let around = size.x.min(size.z) > 15.0;
     (!skin && !leaf && !around && i.shape < Shape::Footing as u32 && !matches!(i.material, SKY | GRASS | CLIFF | RUNE) && sides[2] > 1.2 && sides[1] > 0.3).then(|| Bounds::of(i.model.w_axis.truncate(), size.max(Vec3::splat(0.1))))
@@ -649,6 +649,30 @@ mod tests {
             let i = crate::models::instance(shape, Vec3::new(3.0, 1.0, -2.0), Quat::from_rotation_y(0.5), Vec3::ONE, glam::Vec4::ONE, crate::render::PLAIN);
             let body = bulk(&i).unwrap();
             assert!(meshes.ranges[shape as usize].clone().all(|v| body.holds(i.model.transform_point3(meshes.vertices[v as usize].position), 0.001)));
+        }
+    }
+
+    /// 얇은 쇠 홈은 창을 밀어내지 않고, 깔개는 바닥의 홈을 덮지 않는다. 밀려난 창은 열쇠와 톱날 뒤에 끼어든다.
+    #[test]
+    fn thin_channels_keep_the_windows_and_stay_bare() {
+        let level = Level::of(Place::Clock);
+        let thin = |i: &Instance| [Shape::StripIron, Shape::StripGlass].iter().any(|&s| s as u32 == i.shape);
+        let mut all = vec![];
+        crate::clock::decor(&mut all, &level);
+        let bare: Vec<Instance> = all.iter().copied().filter(|i| !thin(i)).collect();
+        assert!(bare.len() < all.len());
+        for n in 0..level.floor.as_ref().unwrap().visited.len() {
+            let [with, without] = [&all, &bare].map(|decor| {
+                let mut out = decor.clone();
+                dress(&mut out, &level, Some(n));
+                out.split_off(decor.len())
+            });
+            let windows = |list: &[Instance]| list.iter().filter(|i| [Shape::Lancet, Shape::Rose, Shape::Niche].iter().any(|&s| s as u32 == i.shape)).map(|i| i.model).collect::<Vec<_>>();
+            assert!(windows(&with) == windows(&without), "{n}");
+            let flat = |i: &Instance| Bounds::of(i.model.w_axis.truncate(), (0..3).map(|k| i.model.col(k).truncate().abs()).sum::<Vec3>() * 0.9);
+            for rug in with.iter().filter(|i| [Shape::WovenRug, Shape::Parquet].iter().any(|&s| s as u32 == i.shape)).map(flat) {
+                assert!(!all.iter().filter(|i| thin(i)).map(flat).any(|s| s.over(&rug) && (s.low.y..s.high.y).contains(&rug.low.y)), "{n} {rug:?}");
+            }
         }
     }
 

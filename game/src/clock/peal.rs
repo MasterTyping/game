@@ -103,7 +103,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
         let (a, z) = (b.from.with_x(far), LEVER + 0.75);
         rig.turned(StripIron, a.midpoint(b.to).with_z(z), Quat::IDENTITY, Vec3::new(((a.x - b.to.x).abs() + 0.8) / 2.0, 2.0, 2.0), Vec3::ONE);
         for x in [a.x, b.to.x] {
-            rig.turned(RackBar, Vec3::new(x, a.y, -8.0), Quat::from_rotation_x(FRAC_PI_2), Vec3::new(0.2, z + 8.0, 0.2), Vec3::ONE);
+            rig.turned(StripIron, Vec3::new(x - 0.12, a.y, (z - 8.0) / 2.0), Quat::from_rotation_y(FRAC_PI_2), Vec3::new((z + 8.0) / 2.0, 1.5, 4.8), Vec3::ONE);
         }
     }
 }
