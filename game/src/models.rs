@@ -377,8 +377,7 @@ fn castle(out: &mut Vec<Instance>, floor: &Floor) {
 
 /// 들고 부는 대롱. 끝의 고리가 무기마다 다르다.
 fn wand(out: &mut Vec<Instance>, at: Vec3, rot: Quat, weapon: usize) {
-    let mut rig = Rig { material: GLOW, ..Rig::new(out, at, rot) };
-    let upright = Quat::from_rotation_x(FRAC_PI_2);
+    let mut rig = Rig::new(out, at, rot);
     let element = sim::rpg::WEAPONS[weapon].bubble.element;
     let (color, rings): (u32, &[(f32, f32, f32)]) = match weapon {
         _ if element.is_some() => (forms::color(element), &[(0.0, 0.5, 0.72)]),
@@ -386,10 +385,14 @@ fn wand(out: &mut Vec<Instance>, at: Vec3, rot: Quat, weapon: usize) {
         HOPPER => (0x2fc46b, &[(0.0, 0.38, 0.5), (0.0, 0.78, 0.36)]),
         _ => (0xffd23d, &[(0.0, 0.45, 0.55)]),
     };
-    rig.part(Cylinder, [0.0, -0.2, 0.0], [0.1, 0.8, 0.1], WHITE);
+    // 손에 들거나 상에 놓은 것이라, 눈앞에 와도 값표처럼 비우지 않는다.
+    let mut put = |shape, at: Vec3, size: f32, color: Vec3| rig.out.push(Instance { form: PRICED, ..instance(shape, rig.at + rig.rot * at, rig.rot, Vec3::splat(size), color.extend(1.0), PLAIN) });
+    put(WandStem, Vec3::ZERO, 1.0, Vec3::ONE);
     for &(x, y, size) in rings {
-        rig.turned(Ring, Vec3::new(x, y, 0.0), upright, Vec3::splat(size), hex(color));
+        put(WandLoop, Vec3::new(x, y, 0.0), size, Vec3::ONE);
+        put(WandBeads, Vec3::new(x, y, 0.0), size, hex(color));
     }
+    rig.material = GLOW;
     if weapon == sim::rpg::STAR {
         for i in 0..5 {
             let turn = Quat::from_rotation_z(i as f32 * TAU / 5.0);

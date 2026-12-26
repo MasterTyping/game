@@ -1043,6 +1043,9 @@ pub enum Shape {
     PullCord,
     TagBunch,
     Maru,
+    WandStem,
+    WandLoop,
+    WandBeads,
     // 칸은 여기까지다.
 }
 
