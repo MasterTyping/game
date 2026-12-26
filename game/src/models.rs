@@ -1897,7 +1897,7 @@ mod tests {
             only(&mut out, &level, Some(room));
             out.len() == 1
         };
-        assert!(kept(Place::Throne, 1, 25.0) && !kept(Place::Throne, 1, 40.0) && !kept(Place::Clock, 1, 2.0));
+        assert!(kept(Place::Throne, 3, 25.0) && !kept(Place::Throne, 3, 40.0) && !kept(Place::Clock, 1, 2.0));
     }
 
     /// 바닥을 훑는 고리는 맞는 곳이면 어디서나 보이고, 땅이 없는 곳에는 그리지 않는다.

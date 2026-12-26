@@ -306,11 +306,14 @@ pub struct Party {
     /// 외상으로 가져가고 아직 갚지 않은 동전. 보스를 이기면 잊는다.
     #[serde(default)]
     pub debt: u32,
+    /// 안뜰로 돌아와 앉는 것을 본 의자의 수. 한 번 앉은 의자는 다시 내려오지 않는다.
+    #[serde(default)]
+    pub chairs: usize,
 }
 
 impl Default for Party {
     fn default() -> Self {
-        Self { level: 1, xp: 0, weapons: vec![0], purse: 0, wares: vec![], cleared: vec![], skills: vec![], signs: vec![], trove: vec![], deals: vec![], debt: 0 }
+        Self { level: 1, xp: 0, weapons: vec![0], purse: 0, wares: vec![], cleared: vec![], skills: vec![], signs: vec![], trove: vec![], deals: vec![], debt: 0, chairs: 0 }
     }
 }
 

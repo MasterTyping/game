@@ -598,6 +598,7 @@ impl Level {
     }
 
     /// 양 끝의 벽을 낮게 보인다. 사람의 등 뒤가 벽 너머일 때도 카메라가 물러설 수 있다.
+    #[allow(dead_code, reason = "양 끝이 막힌 방이 쓴다")]
     pub(crate) fn sides_low(&mut self, [west, east]: [f32; 2]) {
         [west - 0.5, east + 0.5].into_iter().for_each(|x| self.lower(Vec3::new(x, 1.0, 0.0), HEDGE));
     }

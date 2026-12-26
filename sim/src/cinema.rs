@@ -812,7 +812,8 @@ pub(crate) mod tests {
     fn watch(w: &mut World, most: u32, what: &dyn Fn() -> String) {
         let mut ticks = 0;
         while w.paused() {
-            clear(w, what);
+            // 방을 바꾸는 틱에는 화면이 다 어둡고, 새 자리의 눈은 다음 틱에 고른다.
+            if w.curtain().is_none_or(|c| c.ticks != c.beats.swap) { clear(w, what) }
             w.step([IDLE; 2]);
             ticks += 1;
             assert!(ticks <= most, "{} {ticks}틱이 지나도 끝나지 않는다", what());

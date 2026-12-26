@@ -6,15 +6,16 @@ use glam::{Quat, Vec3};
 
 use crate::arena::{Shape, Stage};
 use crate::boss::{Arena, Beat, Boss, HazardKind, Prop, PropKind, Touch};
-use crate::camera::View;
-use crate::castle::{DEPTH, Door, Floor, HEDGE, Place, WALL_HEIGHT};
+use crate::castle::{Door, Floor, Place};
 use crate::level::Level;
 use crate::rooms::Bot;
-use crate::rpg::Ware;
-use crate::rpg::Element;
+use crate::rpg::{Element, Ware};
 use crate::{Input, World, clock, crystal, garden, heart};
 
+pub mod listen;
+pub mod organ;
 pub mod spire;
+pub mod steps;
 mod words;
 pub mod works;
 
@@ -62,31 +63,27 @@ pub mod act {
 }
 
 /// 들어서는 자리와 무대의 서쪽 끝.
+/// 무대의 자리나 첫 자리가 달라지면 소수점이 달라져 `overlaps_always_leave_a_way_out`에 뛰어넘을 수 있는 드문 겹침이 나타났다 사라진다. 옮기면 그 시험부터 돌린다.
 pub const PORCH: f32 = 0.0;
-pub const ARENA: f32 = 82.0;
-pub const SPANS: [[f32; 2]; 2] = [[PORCH, PORCH + 40.0], [ARENA, ARENA + spire::WIDE]];
+pub const ARENA: f32 = 275.0;
+pub const SPANS: [[f32; 2]; 4] = [[PORCH, PORCH + 63.0], [PORCH + 105.0, PORCH + 148.0], [PORCH + 190.0, ARENA - 42.0], [ARENA, ARENA + spire::WIDE]];
+/// 공주와 싸우는 방.
+pub const SPIRE: usize = 3;
 
 pub(crate) fn level() -> Level {
     let mut l = Level::rooms(Place::Throne, &SPANS, spire::EXIT);
     let v = Vec3::new;
-    let depth = [-DEPTH, DEPTH];
-    // 북쪽 벽을 헐어 하늘이 보인다.
-    l.ground(SPANS[0], depth);
-    l.fence(SPANS[0], depth, [WALL_HEIGHT, WALL_HEIGHT, HEDGE, HEDGE]);
+    steps::banquet(&mut l);
+    organ::build(&mut l);
+    listen::build(&mut l);
     spire::build(&mut l);
-    for (at, big) in [(v(18.0, 0.8, -4.0), true), (v(24.0, 0.8, 4.0), true)] {
-        l.add_fruit(at, big);
-    }
-    l.passage([(v(PORCH + 37.6, 0.0, 0.0), Vec3::NEG_X), (spire::DOOR, Vec3::Z)], None, None);
-    l.zone(v(PORCH - 1.0, -20.0, -DEPTH), v(PORCH + 41.0, 60.0, DEPTH), View::behind(Vec3::X));
-    // 무지개다리의 옆모습을 먼저 보여 준다.
-    l.floor_mut().reveals.push((0, View::fixed(v(-4.0, 7.0, 24.0), v(24.0, 5.0, -6.0))));
-    l.sides_low(SPANS[0]);
+    l.passage([(steps::DOOR, Vec3::NEG_X), (organ::DOOR, Vec3::X)], None, Some(steps::WALKED));
+    l.passage([(organ::TOP, Vec3::NEG_X), (listen::doors()[0], listen::inward(-listen::DOOR))], None, Some(organ::SUNG));
+    l.passage([(listen::doors()[1], listen::inward(listen::DOOR)), (spire::DOOR, Vec3::Z)], None, Some(listen::PASSED));
     let floor = l.floor_mut();
     *floor = Floor {
-        camps: vec![v(5.0, 0.0, -3.0), v(31.0, 0.0, 3.0), spire::DOOR + v(1.0, 0.0, 1.0)],
-        // 마루의 문은 숨기지 않는다. 블록이 늘지 않아 층의 배치도 그대로다.
-        doors: vec![Door { to: Place::Shop, pos: v(9.0, 0.0, -5.6), hidden: None }],
+        camps: vec![v(PORCH + 3.5, 0.0, 3.0), v(steps::LAST + 1.6, 0.0, 6.0), organ::DOOR + v(2.2, 0.0, 1.6), organ::CENTER + v(-1.2, organ::HEART, -6.6), organ::CENTER + v(-2.6, organ::CROWN, -2.4), listen::spot(-57.0, listen::UPPER, 0.0), listen::spot(57.0, listen::UPPER, 0.0), spire::DOOR + v(1.0, 0.0, 1.0)],
+        doors: vec![Door { to: Place::Shop, pos: v(PORCH + 3.0, 0.0, -6.4), hidden: None }],
         wares: vec![(Ware::Basket, 15), (Ware::Lens, 5), (Ware::Boots, 10), (Ware::Cake, 30)],
         ..floor.clone()
     };
@@ -327,8 +324,9 @@ fn perform(b: &Boss, a: &mut Arena, act: u32, level: u32, t: u32) -> bool {
         act::WIND => {
             // 째깍의 시곗바늘을 자리의 크기에 맞춘다. 긴 바늘은 땅의 끝까지 닿는다.
             let (mut long, short, life) = clock::HANDS[level as usize - 1];
-            // 마주 오는 두 바늘 사이에서 뛰지 않고도 빠져나올 틈이 있게 느리게 돈다.
+            // 마주 오는 두 바늘은 축 가까이 선 사람을 가둔다. 같은 쪽으로 돌려 뛰지 않고도 빠져나올 틈을 남긴다.
             long *= 0.8;
+            let short = short.abs();
             if t == 1 {
                 let deep = a.east.min(18.0) - 1.0;
                 a.beam(Vec3::Y * 0.5, Vec3::X * deep, long, clock::HAND_WAIT, life);
@@ -458,23 +456,31 @@ pub(crate) fn hint(b: &Boss, props: &[Prop]) -> Option<&'static str> {
 
 /// 할 일 줄에 적을 다음 목표. 무대에서는 없다.
 pub(crate) fn goal(w: &World) -> Option<&'static str> {
-    (w.room()? == 0).then_some("옥좌로 가는 문으로")
+    match w.room()? {
+        0 if !w.level.group_on(steps::WALKED, w.tick) => Some("발자국을 끝까지 밟아 짝의 바닥을 놓자"),
+        1 if !w.level.group_on(organ::SUNG, w.tick) => Some("서로의 걸음으로 오르간의 계단을 깨워 오르자"),
+        2 if !w.level.group_on(listen::PASSED, w.tick) && w.level.floor.as_ref()?.throne.hall.holds(w) => Some("노래가 멎으면 다시 울릴 때까지 가만히 서자"),
+        2 if !w.level.group_on(listen::PASSED, w.tick) => Some("발을 굴러 의자의 귀를 돌리고, 그 사이에 짝을 보내자"),
+        0..=2 => Some("옥좌로 가는 문으로"),
+        _ if w.level.floor.as_ref().is_some_and(|f| f.signed) && w.players.iter().flatten().any(|p| w.level.progress(p.pos) > w.level.length() - 14.0) => Some("문 앞에 나란히 서서 숨을 죽이자"),
+        _ => None,
+    }
 }
 
 pub(crate) fn bot(w: &World, i: usize) -> Input {
     let (Some(p), Some(floor)) = (&w.players[i], &w.level.floor) else { return Input::default() };
     let b = Bot::new(w, i, p);
-    if floor.room(p.pos) > 0 {
+    if floor.room(p.pos) == SPIRE {
         return match floor.stage.guide(p.pos) {
             Some(at) => crate::boss::travel(w, i, at),
             _ => b.walk(Vec3::new(spire::EXIT + 1.0, 0.0, spire::CENTER.z + b.lane)),
         };
     }
-    // 문은 둘을 함께 옮기므로 한 사람만 누른다.
-    if p.ground.is_some() && (i == 0 || w.solo()) && floor.passage(p.pos).is_some() {
+    // 문은 둘을 함께 옮기므로 한 사람만 누른다. 잠긴 문과 들어온 문은 지나친다.
+    if p.ground.is_some() && (i == 0 || w.solo()) && floor.passage(p.pos).is_some_and(|(n, side)| side == 0 && floor.passages[n].group.is_none_or(|g| w.level.group_on(g, w.tick))) {
         return Input { special: !p.held.special, ..Default::default() };
     }
-    b.walk(Vec3::new(PORCH + 36.4, 0.0, b.lane))
+    [steps::bot, organ::bot, listen::bot][floor.room(p.pos)](&b)
 }
 
 #[cfg(test)]
@@ -744,6 +750,13 @@ mod tests {
                     let at = b.pos;
                     w.strike_boss(1e6, None, at);
                 }
+                // 오르간과 듣는 방을 지나는 것은 제 시험이 본다. 여기서는 다 지난 것으로 친다.
+                for (room, group, door) in [(1, organ::SUNG, organ::TOP + Vec3::X * -2.0), (2, listen::PASSED, listen::doors()[1])] {
+                    if w.place() == Place::Throne && w.room() == Some(room) && !w.level.group_on(group, w.tick) {
+                        w.level.switches.iter_mut().filter(|s| s.group == group).for_each(|s| s.on_until = u32::MAX);
+                        w.players.iter_mut().flatten().for_each(|p| p.seat(door + Vec3::Y * crate::RADIUS, Vec3::X));
+                    }
+                }
                 w.step([w.bot(0), w.bot(1)]);
                 if last.last() != Some(&w.place()) {
                     last.push(w.place());
@@ -756,5 +769,73 @@ mod tests {
             assert_eq!(last, [Place::Heart, Place::Throne, Place::Hub], "{who:?}");
             assert_eq!(w.party.cleared[3..], [Place::Heart, Place::Throne]);
         }
+    }
+
+    /// 첫 문에서 엔딩까지를 한 여정으로, 아무 데도 건너뛰지 않고 지난다. 혼자든 둘이든, 도중에 나갔다 와도 같다. 싸움은 제 시험이 있어 바로 끝낸다.
+    #[test]
+    fn the_stage_is_one_journey() {
+        // 나갔다 오는 사람과 나가 있는 방이다. 나간 동안 남은 사람이 그 방을 혼자 넘는다.
+        for (who, away) in [(&[0][..], None), (&[1], None), (&[0, 1], None), (&[0, 1], Some((0, 1))), (&[0, 1], Some((1, 2))), (&[0, 1], Some((1, 0)))] {
+            let mut w = World::new(Level::of(Place::Throne));
+            w.story = true;
+            w.party.cleared = vec![Place::Garden, Place::Clock, Place::Crystal, Place::Heart];
+            who.iter().for_each(|&i| w.join(i));
+            let (mut rooms, mut still) = (vec![], 0);
+            while w.place() == Place::Throne {
+                if let Some(b) = &mut w.level.floor_mut().boss && b.awake && b.hp > 0.0 {
+                    b.shield = 0;
+                    let at = b.pos;
+                    w.strike_boss(1e6, None, at);
+                }
+                if let Some((i, room)) = away {
+                    match (w.room() == Some(room), w.players[i].is_some()) {
+                        (true, true) if w.players.iter().flatten().count() == 2 => w.leave(i),
+                        (false, false) if w.room().is_some() => w.join(i),
+                        _ => {}
+                    }
+                }
+                w.step([w.bot(0), w.bot(1)]);
+                if let Some(room) = w.room().filter(|r| w.place() == Place::Throne && rooms.last() != Some(r)) {
+                    rooms.push(room);
+                }
+                still = still.max(w.level.floor.as_ref().map_or(0, |f| f.throne.still));
+                assert!(w.tick < 60 * 360, "{who:?} {away:?} {rooms:?} {:?}", w.players.each_ref().map(|p| p.as_ref().map(|p| p.pos)));
+            }
+            println!("{who:?} {away:?} {:.0}초", w.tick as f32 / 60.0);
+            assert_eq!(rooms, [0, 1, 2, SPIRE], "{who:?} {away:?}");
+            assert!(w.told.contains(&Scene::Ending) && still >= spire::HUSH, "{who:?} {away:?}");
+        }
+    }
+
+    /// 마지막 문은 모두가 그 앞에 가만히 서야 열린다. 서성이거나 하나가 뒤에 남으면 열리지 않고, 둘째가 나가면 남은 사람만으로 열린다.
+    #[test]
+    fn the_last_door_opens_to_stillness() {
+        let mut w = arena(Place::Throne, 9, &[0, 1]);
+        for _ in 0..60 * 60 {
+            if let Some(b) = &mut w.level.floor_mut().boss && b.awake && b.hp > 0.0 {
+                b.shield = 0;
+                let at = b.pos;
+                w.strike_boss(1e6, None, at);
+            }
+            if w.level.floor.as_ref().unwrap().signed { break }
+            w.step([w.bot(0), w.bot(1)]);
+        }
+        assert!(w.level.floor.as_ref().unwrap().signed);
+        let gate = w.level.floor_mut().stage.gate.unwrap() + Vec3::Y * crate::RADIUS;
+        let back = gate - Vec3::X * 12.0;
+        let seat = |w: &mut World, i: usize, at: Vec3| w.players[i].as_mut().unwrap().seat(at, Vec3::X);
+        seat(&mut w, 0, gate);
+        seat(&mut w, 1, back);
+        wait(&mut w, 400);
+        assert!(w.finished.is_none(), "하나가 뒤에 남았는데 열렸다");
+        seat(&mut w, 1, gate - Vec3::X * 0.5 + Vec3::Z);
+        for t in 0..400 {
+            let stick = glam::Vec2::new(0.0, if t / 12 % 2 == 0 { 0.6 } else { -0.6 });
+            w.step([Input::default(), Input { stick, ..Input::default() }]);
+        }
+        assert!(w.finished.is_none(), "서성이는데 열렸다");
+        w.leave(1);
+        let left = (0..400).find(|_| { w.step([Input::default(); 2]); w.finished.is_some() });
+        assert!(left.is_some_and(|t| t + 2 >= spire::HUSH), "{left:?}");
     }
 }

@@ -233,7 +233,7 @@ pub(super) fn build(out: &mut Vec<Instance>, level: &Level, floor: &Floor, room:
         if top >= 6.0 {
             faces.push((Vec3::new(west, 0.0, z), Vec3::Z, east - west, top, true));
         }
-    } else if floor.place == Place::Throne || arena {
+    } else if arena {
         arcade(out, style, [west, east]);
     }
     for (face, _) in near.solid.iter().filter(|(b, still)| *still && b.high.y - b.low.y > 6.0) {

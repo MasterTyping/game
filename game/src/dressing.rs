@@ -51,7 +51,7 @@ impl Spot {
 }
 
 /// 한 방의 자리. 모두 서로 1m쯤 떨어져 있고 차례는 서쪽에서 동쪽이다.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Spots {
     /// 벽 밑. 벽은 `out`의 반대쪽이다.
     pub feet: Vec<Spot>,
