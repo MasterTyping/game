@@ -14,19 +14,29 @@ pub struct Lang {
     pub code: &'static str,
     /// 그 언어로 적은 이름.
     pub name: &'static str,
-    texts: &'static str,
+    /// 번역 파일들. 층을 짓는 사람마다 제 파일에 적어 서로 부딪히지 않는다. 같은 글은 한 곳에만 적는다.
+    texts: &'static [&'static str],
 }
 
 /// 첫 번째는 코드에 적힌 언어라서 번역이 없다.
 // shortcut: 모든 언어가 나눔스퀘어라운드 하나를 쓴다, 일본어나 중국어처럼 없는 글자가 있으면 언어마다 글꼴을 둔다
 pub const LANGS: &[Lang] = &[
-    Lang { code: "ko", name: "한국어", texts: "{}" }, // 번역 안 함
-    Lang { code: "en", name: "English", texts: include_str!("../assets/lang/en.json") },
+    Lang { code: "ko", name: "한국어", texts: &[] }, // 번역 안 함
+    Lang { code: "en", name: "English", texts: &[
+        include_str!("../assets/lang/en.json"),
+        include_str!("../assets/lang/en/garden.json"),
+        include_str!("../assets/lang/en/clock.json"),
+        include_str!("../assets/lang/en/crystal.json"),
+        include_str!("../assets/lang/en/heart.json"),
+        include_str!("../assets/lang/en/throne.json"),
+        include_str!("../assets/lang/en/hub.json"),
+        include_str!("../assets/lang/en/shops.json"),
+    ] },
 ];
 
 // 글은 모두 창을 다루는 스레드에서 그린다. 스레드마다 두어야 시험끼리 언어를 바꾸지 않는다.
 thread_local!(static NOW: Cell<usize> = const { Cell::new(0) });
-static TEXTS: LazyLock<Vec<HashMap<String, String>>> = LazyLock::new(|| LANGS.iter().map(|l| serde_json::from_str(l.texts).expect("번역 파일을 읽을 수 없습니다")).collect());
+static TEXTS: LazyLock<Vec<HashMap<String, String>>> = LazyLock::new(|| LANGS.iter().map(|l| l.texts.iter().flat_map(|t| serde_json::from_str::<HashMap<_, _>>(t).expect("번역 파일을 읽을 수 없습니다")).collect()).collect());
 
 /// `LANGS`의 번호로 언어를 바꾼다.
 pub fn set(lang: usize) {
@@ -136,6 +146,8 @@ mod tests {
         for (lang, texts) in LANGS.iter().zip(TEXTS.iter()).skip(1) {
             let faults = faults(&written, texts);
             assert!(faults.is_empty(), "{} {}건\n{}", lang.code, faults.len(), faults.join("\n"));
+            let counts = lang.texts.iter().map(|t| serde_json::from_str::<HashMap<String, String>>(t).unwrap().len());
+            assert_eq!(counts.sum::<usize>(), texts.len(), "{}: 두 파일에 같은 글이 있다", lang.code);
         }
     }
 

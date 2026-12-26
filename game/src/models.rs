@@ -12,7 +12,7 @@ use sim::level::{Ball as Orb, Block, Bramble, Enemy, Hook, Lesson, Level, Look, 
 use sim::{DT, FLIP_TICKS, Player, RADIUS, STOMP_HIT, STOMP_TICKS, World};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::{Device, clock, crystal, devices, dressing, forms, fx, garden, golem, hall, heart, rooms, shops, spells, theatre, throne};
+use crate::{Device, clock, crystal, devices, dressing, forms, fx, garden, golem, hall, heart, hub, rooms, shops, spells, theatre, throne, works};
 use crate::fx::{Bulk, Style};
 use crate::anim::{Animator, Cast, FILM, FILM_RISE, RING};
 use crate::critters::Critters;
@@ -122,7 +122,7 @@ fn lesson_text(lesson: Lesson, player: usize, device: Option<Device>, pad: &Bind
 }
 
 /// 글자를 가는 상자로 쌓아 세운다. `tall`은 글자의 높이다. 그린 너비를 돌려준다.
-fn text(out: &mut Vec<Instance>, text: &str, center: Vec3, across: Vec3, tall: f32, color: u32) -> f32 {
+pub(crate) fn text(out: &mut Vec<Instance>, text: &str, center: Vec3, across: Vec3, tall: f32, color: u32) -> f32 {
     let text = tr(text);
     // 매 틱 다시 그리므로 한 번 나눈 글자는 기억해 둔다. 팻말의 글은 몇십 가지뿐이다.
     thread_local!(static CUT: std::cell::RefCell<std::collections::HashMap<String, (Vec<[f32; 4]>, f32)>> = Default::default());
@@ -258,15 +258,14 @@ pub fn scenery(level: &Level, room: Option<usize>) -> Vec<Instance> {
             castle(&mut out, floor);
         }
         match floor.place {
-            Place::Hub => garden::hub(&mut out, level),
+            Place::Hub => hub::decor(&mut out, level),
             Place::Garden => garden::decor(&mut out, level),
             Place::Clock => clock::decor(&mut out, level),
             Place::Crystal => crystal::decor(&mut out, level),
             Place::Heart => heart::decor(&mut out, level),
             Place::Throne => throne::decor(&mut out, level),
             Place::Rooms => rooms::decor(&mut out, level),
-            Place::Shop if floor.keep == Place::Garden => shops::well(&mut out),
-            Place::Shop => garden::shop(&mut out),
+            Place::Shop => shops::decor(&mut out, floor.keep),
         }
     } else {
         camp(&mut out, level);
@@ -1237,10 +1236,9 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
             beacon(out, foot, time);
         }
     }
-    // 달래의 가게는 상과 값표가 방을 둘러 놓여 눈에 가까우므로, 낡고 작은 것을 쓴다.
-    let (cloth, tag, tall) = if floor.keep == Place::Garden { shops::WORN } else { (Vec3::ONE, Vec3::ONE, 1.4) };
+    let shops::Counter { stand, board, tall, ink, cloth, purse } = shops::counter(floor.keep);
     for good in &floor.goods {
-        out.push(instance(Stand, good.pos, Quat::IDENTITY, Vec3::ONE, cloth.extend(1.0), PLAIN));
+        out.push(instance(stand, good.pos, Quat::IDENTITY, Vec3::ONE, Vec4::ONE, PLAIN));
         if world.party.has(good.ware) {
             continue;
         }
@@ -1257,45 +1255,28 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
             Ware::Cake => prop(out, Cake, good.pos, turn, 1.0),
             _ => prop(out, Boots, good.pos, turn, 1.0),
         }
-        // 살 수 있으면 초록, 모자라면 빨강
         let price = floor.price(good, &world.party);
-        let color = if world.party.purse >= price { 0x2f9e44 } else { 0xe8433f };
+        let color = ink[usize::from(world.party.purse < price)];
         // 말뚝을 가판대의 뒤쪽에 꽂는다.
-        let at = good.pos + Vec3::new(0.0, 0.41 + 1.457 * tall, -0.7);
+        let at = good.pos + Vec3::new(0.0, -0.5 + 2.05 * tall, -0.7);
         let size = tall / 1.4;
-        out.push(Instance { form: LUCENT, ..instance(PriceTag, at, Quat::IDENTITY, Vec3::splat(tall), tag.extend(1.0), PLAIN) });
+        out.push(Instance { form: LUCENT, ..instance(board, at, Quat::IDENTITY, Vec3::splat(tall), Vec4::ONE, PLAIN) });
         text(out, &price.to_string(), at + Vec3::new(0.4, 0.0, 0.05) * size, Vec3::X, 0.7 * size, color);
         coin(out, at + Vec3::new(-0.6, 0.0, 0.3) * size, 0.6 * size);
+        // 깎인 값이면 제값을 작게 적고 줄을 긋는다.
+        if price < good.price {
+            let old = at + Vec3::new(0.94, 0.30, 0.05) * size;
+            let wide = text(out, &good.price.to_string(), old, Vec3::X, 0.42 * size, 0x9a948a);
+            out.push(instance(Box, old + Vec3::Z * 0.03, Quat::from_rotation_z(0.12), Vec3::new(wide + 0.12, 0.05, 0.05), hex(0xc8553a).extend(1.0), PLAIN));
+        }
     }
     // 가게를 보는 두더지들. 몸은 같고 옷과 짐이 다르다.
     for folk in floor.folks.iter().filter(|f| matches!(f.who, Speaker::Keeper | Speaker::Peddler(_))) {
-        let mori = folk.who == Speaker::Keeper;
-        // 늙은 숨을 쉬느라 천천히 부푼다. 발은 바닥에 붙어 있다.
-        // 이야기하는 동안은 두 사람 쪽으로 돌아선다.
-        let near: Vec<Vec3> = world.players.iter().flatten().map(|p| p.pos - folk.pos).collect();
-        let yaw = if world.talk.is_some() && !near.is_empty() { near.iter().sum::<Vec3>() } else if mori { Vec3::new(0.35, 0.0, 1.0) } else { shops::DALLAE_FRONT };
-        let (turn, tall) = (Quat::from_rotation_y((-yaw.x).atan2(-yaw.z)), 1.3 * (1.0 + (time * 1.3).sin() * 0.006));
-        let at = folk.pos + Vec3::Y * 1.22 * tall;
-        // 달래의 털과 누더기는 어두워, 구석에서도 먼저 눈에 띄게 밝힌다.
-        let (body, light) = if mori { (Mole, 1.0) } else { (Dallae, 1.7) };
-        out.push(instance(body, at, turn, Vec3::splat(tall), Vec3::splat(light).extend(1.0), PLAIN));
-        // 안경이나 두건 속에서 타는 눈
-        for side in [-0.165, 0.165] {
-            out.push(instance(Ball, at + turn * Vec3::new(side, 0.553, -0.625) * tall, Quat::IDENTITY, Vec3::splat(0.05), hex(if mori { 0xffa040 } else { 0xa8e070 }).extend(1.0), GLOW));
-        }
-        if !mori {
-            shops::pinwheel(out, floor, at + turn * Vec3::new(1.07, 0.94, -0.76) * tall, turn, tall, time);
-            continue;
-        }
-        // 지팡이에 건 등불. 자리는 `bosses.py`의 등과 같다.
-        let lamp = at + turn * Vec3::new(1.07, 0.58, -0.54) * tall;
-        let waver = 1.0 + 0.10 * (time * 7.3).sin() * (time * 3.1).sin();
-        out.push(instance(Ball, lamp, Quat::IDENTITY, Vec3::new(0.10, 0.19, 0.10) * waver, hex(0xffa040).extend(1.0), GLOW));
-        fx::sprite(out, lamp, 1.7 * waver, (hex(0xff8a30), 0.55), (0, 0.0, 0.0));
+        shops::keeper(out, world, floor, folk, time);
     }
     if floor.place == Place::Shop {
         // 가진 동전
-        let (mine, turn, size) = if floor.keep == Place::Garden { shops::PURSE } else { (Vec3::new(12.15, 4.9, -6.2), 0.0, 1.2) };
+        let (mine, turn, size) = purse;
         let turn = Quat::from_rotation_y(turn);
         out.push(instance(Banner, mine, turn, Vec3::splat(size), cloth.extend(1.0), PLAIN));
         let size = size / 1.2;
@@ -1336,7 +1317,7 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
             heart::drum::scene(out, world, time);
         }
         Place::Throne => throne::spire::scene(out, world, time),
-        Place::Shop if floor.keep == Place::Garden => shops::scene(out, floor, time),
+        Place::Shop => shops::scene(out, floor, time),
         _ => {}
     }
     for wind in &floor.winds {
@@ -1453,7 +1434,7 @@ pub fn actors(
         passages(&mut out, world, floor, alive, t);
         nets(&mut out, world, floor, alive);
         match floor.place {
-            Place::Hub => garden::awake(&mut out, world, alive),
+            Place::Hub => hub::awake(&mut out, world, alive),
             Place::Clock => clock::alive(&mut out, floor, time),
             Place::Crystal => crystal::alive(&mut out, time),
             Place::Heart => {
@@ -1465,6 +1446,7 @@ pub fn actors(
             Place::Throne => throne::alive(&mut out, time, floor.boss.as_ref().is_some_and(|b| b.hp <= 0.0)),
             _ => {}
         }
+        (works::LANES[works::lane(floor.place)].scene)(&mut out, world, alive, t);
         hints(&mut out, world, world.party.has(Ware::Lens), time);
     }
     fruits(&mut out, world, time);
@@ -1521,8 +1503,8 @@ pub(crate) fn blocks(out: &mut Vec<Instance>, world: &World) {
         let from = out.len();
         let mut rig = Rig::new(out, b.center, b.rot);
         match b.look {
-            // 달래의 가게는 우물이 뚫린 바닥을 `shops`가 따로 그린다.
-            Look::Floor if world.level.floor.as_ref().is_some_and(|f| f.keep == Place::Garden) => {}
+            // 가게의 바닥은 `shops`가 저마다 판석을 통째로 빚어 그린다.
+            Look::Floor if world.level.floor.as_ref().is_some_and(|f| f.place == Place::Shop) => {}
             Look::Floor | Look::Slope => {
                 let grass = if b.look == Look::Floor { 0x8ccf55 } else { 0xb5d154 };
                 let (material, grass) = theme.map_or((TERRAIN, grass), |t| t.floor);

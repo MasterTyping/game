@@ -2,7 +2,7 @@
 
 use glam::{Mat4, Quat, Vec3};
 use sim::boss::{Boss, Prop};
-use sim::camera::{LENS, Pose};
+use sim::camera::Pose;
 use sim::arena::Stage as Ground;
 use sim::castle::{DOOR_HEIGHT, Place};
 use sim::heart::isles::CENTER;
@@ -23,6 +23,7 @@ use crate::shapes::Shape::*;
 
 pub mod drum;
 pub mod isles;
+pub mod works;
 
 pub const THEME: Theme = Theme {
     floor: (STONE, 0x9c9aa8),
@@ -413,7 +414,7 @@ pub fn alive(s: &mut Stage, troupe: &Troupe, time: f32, beaten: bool, free: bool
 }
 
 /// 구한 뒤의 눈과 바라보는 곳. 대화 상자 위로 둘의 얼굴이 보이게 낮은 곳을 본다.
-pub const ENDING_VIEW: Pose = Pose { eye: Vec3::new(STEP.x, STEP.y + 2.1, STEP.z + 7.7), target: Vec3::new(STEP.x, STEP.y + 0.4, STEP.z), lens: LENS };
+pub const ENDING_VIEW: Pose = Pose::new(Vec3::new(STEP.x, STEP.y + 2.1, STEP.z + 7.7), Vec3::new(STEP.x, STEP.y + 0.4, STEP.z));
 
 /// 맑게 갠 하늘 앞의 공주와 꼬마 구름. `glad`가 아니면 둘 다 웃음을 거두고 손을 모은다.
 pub fn ending(s: &mut Stage, troupe: &Troupe, time: f32, glad: bool) {

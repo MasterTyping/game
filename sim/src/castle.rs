@@ -182,6 +182,19 @@ pub struct Floor {
     pub spells: Spells,
     /// 채우고 얼려서 건너는 웅덩이.
     pub pools: Vec<Pool>,
+    /// 원소 스킬이 듣는 방. 옛 층의 방은 스킬 없이 푸는 것이라 새로 지을 때 `Level::casting`으로 켠다. 보스방은 켜지 않는다.
+    pub casts: Vec<usize>,
+    /// 값 하나로 함께 움직이는 상자들.
+    pub sets: Vec<crate::turn::Set>,
+    /// 사람마다 화면을 옆으로 기울일 각도(라디안). 12도를 넘지 않고, 흔들림이 적은 설정에서는 기울지 않는다.
+    pub bank: [f32; 2],
+    /// 층마다의 장치. 제 층의 것만 쓴다. 새 방은 정원의 것을 쓴다.
+    pub garden: garden::works::Works,
+    pub clock: clock::works::Works,
+    pub crystal: crystal::works::Works,
+    pub heart: heart::works::Works,
+    pub throne: throne::works::Works,
+    pub hub: hub::works::Works,
 }
 
 #[derive(Clone, Debug)]
@@ -434,10 +447,8 @@ impl Floor {
         near.min_by(|a, b| a.pos.distance(p).total_cmp(&b.pos.distance(p)))
     }
 
-    /// 이 물건의 값. 값표와 안내와 실제로 받는 돈이 모두 이 값이다. 놀이로 딴 물건은 거저다.
     pub fn price(&self, good: &Good, party: &Party) -> u32 {
-        let won = shop::row(self.keep).gift.is_some_and(|most| good.price <= most) && party.deals.contains(&(self.keep, false));
-        if won { 0 } else { good.price }
+        shop::price(self, good, party)
     }
 
     /// 손이 닿는 방 문의 번호와 이쪽 끝.
@@ -575,6 +586,11 @@ impl Level {
         self.floor_mut().beats.push((group, view, ticks));
     }
 
+    /// `room`번 방에서 원소 스킬이 듣게 한다.
+    pub fn casting(&mut self, room: usize) {
+        self.floor_mut().casts.push(room);
+    }
+
     /// `inside`를 품은 벽을 `top`까지만 보이는 울타리로 바꾼다. 카메라가 그 너머에 서는 벽에 쓴다. 자리는 그대로라 저장한 층도 이어진다.
     pub(crate) fn lower(&mut self, inside: Vec3, top: f32) {
         let wall = self.blocks.iter_mut().find(|b| b.look == Look::Prop && ((inside - b.center).abs() - b.half).max_element() < 0.0);
@@ -695,6 +711,15 @@ impl Level {
             signed: false,
             spells: Spells::default(),
             pools: vec![],
+            casts: if matches!(place, Place::Garden | Place::Rooms) { (0..edges.len() - 1).collect() } else { vec![] },
+            sets: vec![],
+            bank: [0.0; 2],
+            garden: Default::default(),
+            clock: Default::default(),
+            crystal: Default::default(),
+            heart: Default::default(),
+            throne: Default::default(),
+            hub: Default::default(),
         });
         l
     }
@@ -798,11 +823,7 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
         Place::Heart => heart::bot(w, i),
         Place::Throne => throne::bot(w, i),
         Place::Rooms => rooms::bot(w, i),
-        // 살 것을 정해 두지 않으므로 바로 나간다.
-        Place::Shop => {
-            let goal = floor.doors[0].pos + Vec3::Z;
-            Input { stick: walk(w, i, goal), special: w.tick % 30 < 2 && goal.distance(p.pos) < 1.4, ..Default::default() }
-        }
+        Place::Shop => crate::shop::bot(w, i),
     }
 }
 

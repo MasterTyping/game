@@ -15,6 +15,7 @@ mod garden;
 mod golem;
 mod hall;
 mod heart;
+mod hub;
 mod hud;
 mod lang;
 mod models;
@@ -38,6 +39,7 @@ mod thief;
 mod throne;
 mod title;
 mod ui;
+mod works;
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -844,7 +846,7 @@ impl App {
         self.scenery = models::scenery(&self.world.level, room);
         self.world.clutter = models::clutter(&self.scenery);
         self.mood = hall::mood(&self.world.level, room);
-        self.lamps = hall::lamps(&self.scenery, models::hex(self.world.level.floor.as_ref().map_or(0xffb052, |f| hall::candle(f.place))));
+        self.lamps = hall::lamps(&self.scenery, models::hex(self.world.level.floor.as_ref().map_or(0xffb052, |f| hall::candle(f))));
     }
 
     /// 장면을 바꾸는 동안 화면을 덮는 것.
@@ -1194,6 +1196,10 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
             Speaker::Shadow | Speaker::Boss(Place::Heart) => 3,
             Speaker::Princess | Speaker::Boss(Place::Throne) => 5,
             Speaker::Boss(_) => 4,
+            Speaker::Peddler(Place::Clock) => 7,
+            Speaker::Peddler(Place::Crystal) => 8,
+            Speaker::Peddler(Place::Heart) => 9,
+            Speaker::Peddler(Place::Throne) => 10,
             Speaker::Peddler(_) => 6,
         }));
     }
@@ -1236,6 +1242,7 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
         Event::Fizzle => Effect::Fizzle,
         Event::Blast => Effect::Blast,
         Event::Uncork => Effect::Cast(sim::spell::Spell::Whirl),
+        Event::Cue(n) => Effect::Cue(works::lane(world.place()), n as usize),
     }));
     // 멀리서 구르는 공은 들리지 않는다.
     let near = |at: Vec3| world.players.iter().flatten().any(|p| p.pos.distance(at) < 25.0);

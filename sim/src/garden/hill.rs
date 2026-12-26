@@ -221,7 +221,7 @@ pub(crate) fn conjure(w: &World, i: usize, boss: &Boss, mut input: Input) -> Inp
     ];
     let own = |spell: Spell| Spell::of(spell.element(), i) == spell;
     let Some((spell, _)) = wants.into_iter().find(|&(spell, now)| now && (own(spell) || w.solo())) else { return input };
-    let Some(element) = w.element(i).filter(|_| w.elements().any(|e| e == spell.element())) else { return input };
+    let Some(element) = w.element(i).filter(|_| w.elements(i).any(|e| e == spell.element())) else { return input };
     if element != spell.element() {
         input.pick = Some(spell.element());
         return input;

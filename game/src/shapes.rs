@@ -494,6 +494,78 @@ pub enum Shape {
     ScreenBay,
     ScreenPortal,
     StreamTube,
+    // 여기부터는 층마다의 칸이다. 제 칸의 끝에만 더하고, 차례는 제 `works.rs`의 `kits`와 같게 한다.
+    // ---- 정원 ----
+    // ---- 태엽 탑 ----
+    // ---- 수정 온실 ----
+    // ---- 성의 심장 ----
+    // ---- 옥좌 ----
+    // ---- 안뜰 ----
+    // ---- 가게 ----
+    // shops.glb. 상의 자리는 `Stand`와 같고, 값표는 판의 가운데가 원점이며 말뚝이 2.05 밑까지 온다.
+    CaskStand,
+    RootStand,
+    GearStand,
+    SlateTag,
+    FlipTag,
+    CellarFloor,
+    ClockFloor,
+    DicePit,
+    HaggleDie,
+    CellarPier,
+    Tun,
+    ShopRib,
+    ShopWeb,
+    CellarWall,
+    CellarNiche,
+    PriceDial,
+    PriceHand,
+    DialLeaf,
+    KeyPost,
+    KeyRing,
+    Bob,
+    Hangyeol,
+    FrostStand,
+    FrostTag,
+    RingFloor,
+    FrostBay,
+    FrostPane,
+    FrostRib,
+    LyingMirror,
+    Shroud,
+    OddChest,
+    OddLid,
+    OddTeeth,
+    FrostFork,
+    DebtStand,
+    DebtTag,
+    ProwFloor,
+    PactDais,
+    PactAltar,
+    WaxHand,
+    DeedSheet,
+    DeedRod,
+    VowWall,
+    VowNiche,
+    Seori,
+    Geumeum,
+    TrunkStand,
+    ClaimTag,
+    RobeFloor,
+    ApseBay,
+    ApseRib,
+    RobeWall,
+    LostCoat,
+    CrestWind,
+    CrestGear,
+    CrestCrystal,
+    CrestFlame,
+    CrestCrown,
+    LampCrane,
+    PullCord,
+    TagBunch,
+    Maru,
+    // 칸은 여기까지다.
 }
 
 /// 앞에서만 보이는 벽과 천장. `ROOF`는 그 가운데 천장이다.
@@ -1032,6 +1104,9 @@ pub fn build() -> Meshes {
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/dressing/hall.glb"), &HALL));
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/peddlers.glb"), &PEDDLERS));
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/dressing/theatre.glb"), &THEATRE));
+    for (glb, parts) in crate::works::LANES.iter().flat_map(|w| w.kits) {
+        ranges.extend(load(&mut vertices, &mut textures, glb, parts));
+    }
     textures.extend(film(include_bytes!("../assets/fire.jpg")));
     textures.extend(film(include_bytes!("../assets/dust.jpg")));
     Meshes { vertices, ranges, textures }
@@ -1194,9 +1269,9 @@ mod tests {
     #[test]
     fn shapes_fit_the_unit_box_and_face_outward() {
         let Meshes { vertices, ranges, textures } = build();
-        assert_eq!(ranges.len(), Shape::StreamTube as usize + 1);
+        assert_eq!(ranges.len(), Shape::StreamTube as usize + 1 + crate::works::LANES.iter().flat_map(|w| w.kits).map(|k| k.1.len()).sum::<usize>());
         assert!(vertices.iter().all(|v| (v.layer as usize) < textures.len()));
-        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).chain(GOTHIC).chain(FITTINGS).chain(DEVICES).chain(COURTYARD).chain(CLOCKWORK).chain(CONSERVATORY).chain(RUINS).chain(LATER).chain(TURF).chain(OUTSIDE).chain([(Shape::HedgeThin, "HedgeThin")]).chain(ARTS).chain(HALL).chain(PEDDLERS).chain(THEATRE).enumerate() {
+        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).chain(GOTHIC).chain(FITTINGS).chain(DEVICES).chain(COURTYARD).chain(CLOCKWORK).chain(CONSERVATORY).chain(RUINS).chain(LATER).chain(TURF).chain(OUTSIDE).chain([(Shape::HedgeThin, "HedgeThin")]).chain(ARTS).chain(HALL).chain(PEDDLERS).chain(THEATRE).chain(crate::works::LANES.iter().flat_map(|w| w.kits).flat_map(|k| k.1).copied()).enumerate() {
             assert_eq!(shape as usize, ALL.len() + i);
             let part = &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize];
             assert!(!part.is_empty() && part.len() % 3 == 0);

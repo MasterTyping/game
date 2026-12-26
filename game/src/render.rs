@@ -1063,11 +1063,12 @@ pub fn half(lens: f32) -> f32 {
 }
 
 /// `size` 크기의 화면에 월드를 비추는 행렬.
-pub fn view_proj(Pose { eye, target, lens }: Pose, size: Vec2) -> Mat4 {
+pub fn view_proj(pose: Pose, size: Vec2) -> Mat4 {
+    let Pose { eye, target, lens, .. } = pose;
     let aspect = size.x / size.y;
     let half = half(lens) * (MIN_ASPECT / aspect).max(1.0);
     let projection = glam::camera::rh::proj::directx::perspective(half.atan() * 2.0, aspect, 0.1, 8000.0);
-    projection * glam::camera::rh::view::look_at_mat4(eye, target, Vec3::Y)
+    projection * glam::camera::rh::view::look_at_mat4(eye, target, pose.up())
 }
 
 /// 해에서 내려다본 시점. 카메라 앞쪽을 담는다.

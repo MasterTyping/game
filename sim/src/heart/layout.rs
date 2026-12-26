@@ -347,7 +347,7 @@ fn hall(l: &mut Level) {
     north_arm(l, v(50.0, 7.0, -65.0), v(74.0, SKY, -31.0), Shot { back: 12.0, up: 6.0, ..FOLLOW });
     l.zone(v(50.0, -20.0, -65.0), v(74.0, SKY, -17.0), View::climb(Vec3::NEG_Z));
     north_arm(l, v(50.0, -20.0, -17.0), v(74.0, SKY, 12.0), Shot { back: 16.0, up: 8.0, lens: 60.0, ..FOLLOW });
-    l.floor_mut().reveals.push((1, View::Fixed(Pose { eye: v(62.0, 38.0, 34.0), target: v(62.0, 0.0, -20.0), lens: 75.0 })));
+    l.floor_mut().reveals.push((1, View::Fixed(Pose { lens: 75.0, ..Pose::new(v(62.0, 38.0, 34.0), v(62.0, 0.0, -20.0)) })));
 }
 
 /// 구슬 갱: 48m를 갈지자로 오른다. 틈마다 수정 커튼이 있어 뛰면서 대시로 뚫는다.

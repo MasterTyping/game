@@ -158,7 +158,7 @@ impl World {
             ball.vel = vel;
             ball.prev_turn = ball.turn;
             ball.turn = (Quat::from_scaled_axis(Vec3::Y.cross(pos - from) / BALL_RADIUS) * ball.turn).normalize();
-            self.level.enemies[n].prev_pos = from;
+            self.level.enemies[n].prev_pos = from - self.level.enemies[n].borne;
             self.level.enemies[n].pos = pos;
             self.carry(ball.block, pos);
             // 둘이 타면 몸이 겹치지 않게 좌우로 나눠 선다.

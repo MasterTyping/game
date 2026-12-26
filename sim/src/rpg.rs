@@ -303,11 +303,14 @@ pub struct Party {
     /// 놀이로 물건을 거저 얻은 가게와, 그 물건을 벌써 골랐는지. 가게마다 한 번뿐이다.
     #[serde(default)]
     pub deals: Vec<(Place, bool)>,
+    /// 외상으로 가져가고 아직 갚지 않은 동전. 보스를 이기면 잊는다.
+    #[serde(default)]
+    pub debt: u32,
 }
 
 impl Default for Party {
     fn default() -> Self {
-        Self { level: 1, xp: 0, weapons: vec![0], purse: 0, wares: vec![], cleared: vec![], skills: vec![], signs: vec![], trove: vec![], deals: vec![] }
+        Self { level: 1, xp: 0, weapons: vec![0], purse: 0, wares: vec![], cleared: vec![], skills: vec![], signs: vec![], trove: vec![], deals: vec![], debt: 0 }
     }
 }
 
@@ -440,6 +443,8 @@ pub enum Event {
     Blast,
     /// 바람 단지를 열었다.
     Uncork,
+    /// 층의 장치에서 일어난 일. 번호의 뜻과 그림과 소리는 층마다 제 `cues.rs`에 적는다.
+    Cue(u8),
 }
 
 impl Event {

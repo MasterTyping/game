@@ -1,7 +1,6 @@
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 use glam::{Mat4, Quat, Vec3};
-use sim::castle::Place;
 
 use super::{Bounds, Spot, Spots, alike};
 use crate::models::{Rig, hex, instance, random};
@@ -12,7 +11,7 @@ use crate::shapes::Shape::{self, *};
 const BIG: f32 = 1.2;
 
 /// 함께 놓는 소품 하나: 모형, 벽을 따라 떨어진 거리, 벽에서 나온 거리, 크기, 모형의 높이.
-type Piece = (Shape, f32, f32, f32, f32);
+pub type Piece = (Shape, f32, f32, f32, f32);
 
 const RUIN: &[Piece] = &[
     (BrokenColumn, 0.0, 0.5, 1.15, 1.85),
@@ -70,13 +69,6 @@ const LANTERN: &[Piece] = &[
     (FernClump, 0.45, 0.85, 0.7, 0.65),
 ];
 
-// 큰 홀의 무리. 높이는 GLB에서 잰 것이다.
-const GUARD: &[Piece] = &[(HoodedStatue, 0.0, 0.55, 1.05, 2.53), (Rubble, 1.1, 0.7, 0.8, 0.2)];
-const SHRINE: &[Piece] = &[(KnightBust, 0.0, 0.5, 1.0, 2.2), (Candles, 0.8, 0.5, 1.0, 0.37), (Candles, -0.75, 0.6, 0.8, 0.37), (Rubble, -1.3, 0.7, 0.9, 0.2)];
-const ARCHIVE: &[Piece] = &[(Bookcase, 0.0, 0.05, 0.85, 4.07), (BookStacks, 1.9, 0.5, 0.9, 1.3), (Candles, -1.6, 0.5, 1.0, 0.37)];
-const STORE: &[Piece] = &[(Barrels, 0.0, 0.5, 1.0, 1.8), (Sacks, 1.7, 0.6, 0.9, 1.4), (CrateStack, -1.9, 0.05, 0.9, 1.74)];
-const WRECK: &[Piece] = &[(FallenChandelier, 0.0, 0.95, 0.9, 0.84), (CrackedPillar, 1.8, 0.55, 0.85, 3.13), (Rubble, -1.2, 0.7, 1.0, 0.2)];
-
 fn put(out: &mut Vec<Instance>, shape: Shape, s: &Spot, at: Vec3, turn: Quat, size: f32) {
     // Rubble 모형에는 붉은 벽돌이 섞여 있어 바닥과 같은 돌로 깨진 조각을 놓는다.
     if shape == Rubble {
@@ -107,18 +99,14 @@ fn beside<'a>(feet: &'a [Spot], s: &Spot, along: f32) -> Option<&'a Spot> {
     feet.iter().find(|f| f.out == s.out && f.at.distance_squared(at) < 0.36)
 }
 
-pub fn dress(out: &mut Vec<Instance>, spots: &Spots, place: Place) {
-    // 가게는 `garden::shop`이 손으로 다 놓는다.
-    if place == Place::Shop {
-        return;
-    }
+/// 정원과, 극장이 있는 층계에 돌아가며 세우는 무리들.
+pub const GARDEN: &[&[Piece]] = &[SHED, RUIN, STATUE, FALLEN, ARCH, LANTERN, PLANTER, PILLAR];
+pub const ROOMS: &[&[Piece]] = &[RUIN, STATUE, FALLEN, ARCH, LANTERN, PLANTER, PILLAR];
+
+/// `sets`를 벽 밑에 돌아가며 세우고 벽과 바닥을 채운다. `wild`가 아니면 덤불과 덩굴을 두지 않는다.
+pub fn dress(out: &mut Vec<Instance>, spots: &Spots, sets: &[&[Piece]], wild: bool) {
     forest(out);
     let old = Old::of(out);
-    let sets: &[&[Piece]] = match place {
-        Place::Hub => &[GUARD, SHRINE, STORE, GUARD, ARCHIVE, WRECK],
-        Place::Rooms => &[RUIN, STATUE, FALLEN, ARCH, LANTERN, PLANTER, PILLAR],
-        _ => &[SHED, RUIN, STATUE, FALLEN, ARCH, LANTERN, PLANTER, PILLAR],
-    };
     // 아주 넓은 방에서는 같은 양을 더 넓게 편다. 그대로 두면 방 하나가 삼각형 예산을 넘는다.
     let vast = (spots.feet.len() as f32 / 185.0).max(1.0);
     let mut centers: Vec<Vec3> = vec![];
@@ -186,7 +174,7 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots, place: Place) {
                 _ => continue,
             };
             // 큰 홀의 벽 밑에는 마른 풀만 드문드문 돋는다.
-            if place == Place::Hub && shape != GrassTuft {
+            if !wild && shape != GrassTuft {
                 continue;
             }
             let size = (size * (0.75 + s.roll(30 + n) * 0.5)).min(s.high / tall);
@@ -198,14 +186,14 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots, place: Place) {
         }
     }
 
-    ground(out, spots, &old, place);
+    ground(out, spots, &old, wild);
     edges(out, spots, &old);
     trunks(out, &old);
-    walls(out, spots, vast, place);
+    walls(out, spots, vast, wild);
 
     // 단의 끝이 아주 길면 덩굴을 줄인다. 큰 홀의 단은 끝이 또렷하게 비워 둔다.
     let long = (350.0 / spots.brinks.len() as f32).min(1.0).powi(2);
-    for s in spots.brinks.iter().filter(|_| place != Place::Hub) {
+    for s in spots.brinks.iter().filter(|_| wild) {
         if s.luck < 0.34 * long / (vast * vast) {
             vine(out, s, s.at + s.out * 0.02, 0.42 + s.roll(2) * 0.14);
         }
@@ -270,13 +258,13 @@ impl Old {
 }
 
 /// 판석 틈에 성기게 돋은 풀과 흩어진 돌조각.
-fn ground(out: &mut Vec<Instance>, spots: &Spots, old: &Old, place: Place) {
+fn ground(out: &mut Vec<Instance>, spots: &Spots, old: &Old, wild: bool) {
     let stone: Vec<&Spot> = spots.ground.iter().filter(|s| !old.wooden(s.at)).collect();
     // 아주 넓은 방에서는 더 드물게 둔다.
     let many = 0.05 * (1150.0 / stone.len() as f32).min(1.0);
     for s in stone {
         let shape = match s.roll(20) / many {
-            r if r < 1.0 && place != Place::Hub => GrassTuft,
+            r if r < 1.0 && wild => GrassTuft,
             r if (1.0..1.33).contains(&r) => Rubble,
             _ => continue,
         };
@@ -309,7 +297,7 @@ fn edges(out: &mut Vec<Instance>, spots: &Spots, old: &Old) {
 }
 
 /// 높은 벽의 덩굴과 옛 흔적. 드문드문 두고, 이어진 덩굴이 사이를 잇는다.
-fn walls(out: &mut Vec<Instance>, spots: &Spots, vast: f32, place: Place) {
+fn walls(out: &mut Vec<Instance>, spots: &Spots, vast: f32, wild: bool) {
     let walls = &spots.walls;
     let mut marks: Vec<Vec3> = vec![];
     for s in walls {
@@ -320,17 +308,17 @@ fn walls(out: &mut Vec<Instance>, spots: &Spots, vast: f32, place: Place) {
         }
         match s.roll(5) {
             // 벽감이 단의 끝까지 닿으면 디딜 턱으로 보인다.
-            r if place == Place::Hub && (r < 0.30 || s.high < 3.6) => continue,
+            r if !wild && (r < 0.30 || s.high < 3.6) => continue,
             // 벽돌 틈에 뿌리내린 고사리
             r if r < 0.30 && spots.doors.iter().all(|d| d.distance(foot) > 5.0) => put(out, FernClump, s, foot + s.out * 0.08 + Vec3::Y * 0.1, s.turn() * Quat::from_rotation_x(0.9), 0.75),
             r if r < 0.44 && s.high > 2.9 => niche(out, s, foot),
             r if r < 0.66 && s.high > 3.7 => rag(out, s, foot + Vec3::Y * 2.9),
-            _ if place == Place::Hub => niche(out, s, foot),
+            _ if !wild => niche(out, s, foot),
             _ => ledge(out, s, foot),
         }
         marks.push(foot);
     }
-    if place == Place::Hub {
+    if !wild {
         return;
     }
     for s in walls {
@@ -427,6 +415,7 @@ fn knot(out: &mut Vec<Instance>, s: &Spot, at: Vec3) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sim::castle::Place;
     use crate::render::TERRAIN;
     use sim::level::Level;
 

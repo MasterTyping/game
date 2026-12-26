@@ -9,6 +9,7 @@ mod garden;
 mod heart;
 mod hub;
 mod ramparts;
+mod shops;
 mod throne;
 
 use glam::{Quat, Vec2, Vec3, Vec4};
@@ -190,16 +191,15 @@ fn tone(place: Place) -> &'static Tone {
 }
 
 /// 촛불의 빛깔.
-pub fn candle(place: Place) -> u32 {
-    gothic::style(place).lamp
+pub fn candle(floor: &Floor) -> u32 {
+    if floor.place == Place::Shop { crate::shops::flame(floor.keep) } else { gothic::style(floor.place).lamp }
 }
 
 /// 층의 방마다의 모양. 순서는 층의 `SPANS`와 같다.
 fn halls(floor: &Floor) -> &'static [Hall] {
     match floor.place {
         Place::Hub => &hub::HUB,
-        Place::Shop if floor.keep == Place::Garden => &hub::WELL,
-        Place::Shop => &hub::SHOP,
+        Place::Shop => shops::of(floor.keep),
         Place::Garden => &garden::HALLS,
         Place::Rooms => &garden::ROOMS,
         Place::Clock => &clock::HALLS,
@@ -652,7 +652,7 @@ pub fn build(out: &mut Vec<Instance>, level: &Level, room: usize, hall: &Hall) {
         wall: hex(theme(floor.place).wall.1),
         stone: hex(style.stone),
         panes: style.panes.map(hex),
-        candle: hex(candle(floor.place)),
+        candle: hex(candle(floor)),
     };
     if let Plan::Round { center, radius, sides } = hall.plan {
         mason.round(hall, origin(level, room) + center, radius, sides);
@@ -691,7 +691,8 @@ pub fn mood(level: &Level, room: Option<usize>) -> Mood {
 }
 
 fn shine(level: &Level, floor: &Floor, room: usize, hall: &Hall) -> Mood {
-    let tone = tone(floor.place);
+    // 서리와 그믐의 가게에는 제 층의 빛이 든다.
+    let tone = tone(if matches!(floor.keep, Place::Crystal | Place::Heart) { floor.keep } else { floor.place });
     let [low, _] = edges(level, room);
     let spring = hall.sections.iter().map(|s| s.spring).fold(0.0, f32::max);
     let sides = sides(hall, edges(level, room));
@@ -792,7 +793,7 @@ mod tests {
     /// 층의 모든 방을 `see`에 차례로 보여 준다.
     fn rooms(mut see: impl FnMut(&Level, &Floor, usize, &Hall)) {
         let floors = [Place::Hub, Place::Shop, Place::Garden, Place::Rooms, Place::Clock, Place::Crystal, Place::Heart, Place::Throne].map(Level::of);
-        for level in floors.into_iter().chain([Level::shop(Place::Garden)]) {
+        for level in floors.into_iter().chain([Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne].map(Level::shop)) {
             let floor = level.floor.as_ref().unwrap();
             assert_eq!(halls(floor).len(), floor.visited.len(), "{:?}의 방마다 모양이 있어야 한다", floor.place);
             for (room, hall) in halls(floor).iter().enumerate() {

@@ -2,6 +2,7 @@
 
 pub mod ballroom;
 pub mod whale;
+pub mod works;
 
 use glam::{Mat4, Quat, Vec3};
 use sim::castle::Place;

@@ -7,6 +7,7 @@ mod crystal;
 mod garden;
 pub mod gothic;
 pub mod heart;
+mod hub;
 mod throne;
 
 use glam::{Quat, Vec3};
@@ -18,6 +19,7 @@ use std::f32::consts::TAU;
 use crate::models::random;
 use crate::render::{CLIFF, GRASS, Instance, RUNE, SKY};
 use crate::shapes::Shape;
+use crate::works::LANES;
 
 /// 소품 하나가 설 자리.
 #[derive(Clone, Copy, Debug)]
@@ -92,7 +94,11 @@ pub fn dress(out: &mut Vec<Instance>, level: &Level, room: Option<usize>) {
         }
         let spots = Spots::of(level, floor, n, &bulks(out));
         match floor.place {
-            Place::Hub | Place::Garden | Place::Rooms | Place::Shop => garden::dress(out, &spots, floor.place),
+            Place::Hub => hub::dress(out, &spots),
+            Place::Garden => garden::dress(out, &spots, garden::GARDEN, true),
+            Place::Rooms => garden::dress(out, &spots, garden::ROOMS, true),
+            // 가게는 `shops::decor`가 손으로 다 놓는다.
+            Place::Shop => {}
             Place::Clock => clock::dress(out, &spots),
             Place::Crystal => crystal::dress(out, &spots),
             Place::Heart => heart::dress(out, &spots),
@@ -155,7 +161,7 @@ fn standing(shape: u32) -> Option<[Vec3; 2]> {
         s if s == Shape::Bookcase as u32 => Some([v(-1.21, 0.0, -0.05), v(1.21, 4.1, 0.6)]),
         s if s == Shape::HallWindow as u32 => Some([v(-2.3, 0.0, 0.0), v(2.3, 9.0, 0.6)]),
         s if s == Shape::IronCandelabrum as u32 => Some([v(-0.45, -0.01, -0.4), v(0.4, 1.95, 0.45)]),
-        _ => None,
+        _ => LANES.iter().flat_map(|w| w.standing).find(|(s, _)| *s as u32 == shape).map(|s| s.1),
     }
 }
 
@@ -535,6 +541,7 @@ const ALIKE: f32 = 15.0;
 fn alike(out: &[Instance], shape: Shape, at: Vec3) -> bool {
     use Shape::*;
     !matches!(shape, GrassTuft | Wildflowers | FernClump | Shrub | VineCurtain | GiantFern | VineSwag | Rubble | Pages | Candles)
+        && !LANES.iter().any(|w| w.plain.contains(&shape))
         && out.iter().any(|i| i.shape == shape as u32 && ((i.model.w_axis.truncate() - at) * Vec3::new(1.0, 2.5, 1.0)).length() < ALIKE)
 }
 
@@ -574,7 +581,7 @@ mod tests {
             let level = Level::of(place);
             let count = level.floor.as_ref().unwrap().visited.len();
             (0..count).map(move |n| (place, Level::of(place), n))
-        }).chain([(Place::Shop, Level::shop(Place::Garden), 0)])
+        }).chain([Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne].map(|keep| (Place::Shop, Level::shop(keep), 0)))
     }
 
     #[test]
@@ -672,7 +679,7 @@ mod tests {
     #[test]
     fn big_props_hold_their_whole_model() {
         let meshes = crate::shapes::build();
-        for shape in [Shape::HoodedStatue, Shape::Bookcase, Shape::IronCandelabrum] {
+        for shape in [Shape::HoodedStatue, Shape::Bookcase, Shape::IronCandelabrum].into_iter().chain(LANES.iter().flat_map(|w| w.standing).map(|s| s.0)) {
             let i = crate::models::instance(shape, Vec3::new(3.0, 1.0, -2.0), Quat::from_rotation_y(0.5), Vec3::ONE, glam::Vec4::ONE, crate::render::PLAIN);
             let body = bulk(&i).unwrap();
             assert!(meshes.ranges[shape as usize].clone().all(|v| body.holds(i.model.transform_point3(meshes.vertices[v as usize].position), 0.001)));
@@ -714,7 +721,15 @@ mod tests {
                 (0..parts.len()).map(|n| parts[n..].iter().take_while(|p| p.0 < parts[n].0 + 100.0).map(|p| p.1).sum::<usize>()).max().unwrap_or(0)
             };
             let mut moving = vec![];
-            crate::models::blocks(&mut moving, &sim::World::new(Level::of(place)));
+            let world = sim::World::new(if floor.keep == Place::Hub { Level::of(place) } else { Level::shop(floor.keep) });
+            crate::models::blocks(&mut moving, &world);
+            // 층마다의 장치와, 돌거나 미끄러지는 세트
+            (LANES[crate::works::lane(place)].scene)(&mut moving, &world, 0.0, 1.0);
+            match place {
+                Place::Heart => crate::heart::drum::scene(&mut moving, &world, 0.0),
+                Place::Rooms => crate::theatre::alive(&mut moving, &world, floor, 0.0, 1.0),
+                _ => {}
+            }
             let [west, east] = floor.span(n);
             moving.retain(|i| (west - 1.5..east + 1.5).contains(&i.model.w_axis.x));
             let (dense, devices) = (dense(&out), dense(&moving));
@@ -781,7 +796,7 @@ mod tests {
             // 방을 두른 난간의 바깥은 허공이라 디딜 곳을 찾지 않는다. 얇은 칸막이의 위에는 설 수 없다.
             let rail = |b: &Bounds| level.blocks.iter().any(|r| matches!(r.look, Look::Hedge | Look::Low(_)) && r.center.y - r.half.y < -1.0 && bounds(r).high == b.high && bounds(r).low == b.low);
             let tops: Vec<Bounds> = near.solid.iter().map(|s| s.0).filter(|b| !rail(b) && (b.high.x - b.low.x).min(b.high.z - b.low.z) > 0.7 && inside(b) && !crenels.iter().any(|c| c.over(b) && (c.low.y - b.high.y).abs() < 0.3)).collect();
-            for i in out.iter().filter(|i| (Shape::Lancet as u32..=Shape::Arcade as u32).contains(&i.shape) || JUTTING.contains(&i.shape)) {
+            for i in out.iter().filter(|i| (Shape::Lancet as u32..=Shape::Arcade as u32).contains(&i.shape) || JUTTING.contains(&i.shape) || LANES.iter().any(|w| w.jutting.iter().any(|&s| s as u32 == i.shape))) {
                 // 표에 없는 모형은 정점으로 잰다.
                 let corners = meshes.ranges[i.shape as usize].clone().map(|v| i.model.transform_point3(meshes.vertices[v as usize].position));
                 let exact = || corners.fold(Bounds { low: Vec3::INFINITY, high: Vec3::NEG_INFINITY }, |b, p| Bounds { low: b.low.min(p), high: b.high.max(p) });

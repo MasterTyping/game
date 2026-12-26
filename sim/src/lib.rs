@@ -22,6 +22,8 @@ pub mod shop;
 pub mod sign;
 pub mod spell;
 pub mod story;
+pub mod turn;
+pub mod works;
 
 use glam::{Quat, Vec2, Vec3};
 use ball::{BALL_RADIUS, BALL_TICKS};
@@ -33,6 +35,7 @@ use spell::Spell;
 use story::{Scene, Talk};
 use level::{EnemyKind, Gate, Level, Look, Switch, SwitchKind};
 use shop::Way;
+use works::Deed;
 
 pub const DT: f32 = 1.0 / 60.0;
 pub const RADIUS: f32 = 0.5;
@@ -94,7 +97,7 @@ const ENEMY_LEASH: f32 = 3.0;
 
 // 특수 동작 조절값.
 const GRAB_RADIUS: f32 = 2.2;
-const CRATE_RADIUS: f32 = 0.6;
+pub(crate) const CRATE_RADIUS: f32 = 0.6;
 const CRATE_RETURN_TICKS: u32 = 240;
 const THROW_RANGE: f32 = 22.0;
 const THROW_TIME: f32 = 0.9;
@@ -310,6 +313,8 @@ pub struct Player {
     pub swapping: u32,
     /// 고리를 돌리는 스틱이 기운 쪽.
     tilt: i32,
+    /// 이번 틱에 움직이는 상자가 싣고 간 만큼. 그림이 상자와 함께 움직이게 `prev_pos`에서 뺀다.
+    borne: Vec3,
     /// 떨어지면 돌아올 자리.
     safe: Vec3,
     /// 마지막으로 디딘 땅의 높이.
@@ -373,6 +378,7 @@ impl Player {
             spin: 0.0,
             swapping: 0,
             tilt: 0,
+            borne: Vec3::ZERO,
             safe: pos,
             stood: pos.y - RADIUS,
             spell_wait: 0,
@@ -794,9 +800,10 @@ impl World {
         };
         let special = if i == 0 { Special::Strength } else { Special::Glide };
         let mut p = Player::new(self.level.firm_spot(s, lane), self.level.dir(s), special);
-        // 저장한 이정표가 있으면 그 옆에서 시작한다.
+        // 저장한 이정표가 있으면 그 옆에서, 가게라면 문 앞에서 시작한다. 벽이 비스듬한 가게도 있다.
         let floor = self.level.floor.as_ref().filter(|_| self.players[1 - i].is_none());
-        if let Some(at) = floor.and_then(|f| Some(f.camps[f.camp?] + Vec3::new(1.4, RADIUS, 1.0))) {
+        let door = |f: &castle::Floor| f.doors.first().filter(|_| self.place() == Place::Shop).map(|d| d.pos + Vec3::new(0.0, RADIUS, 1.6));
+        if let Some(at) = floor.and_then(|f| f.camp.map(|c| f.camps[c] + Vec3::new(1.4, RADIUS, 1.0)).or_else(|| door(f))) {
             (p.pos, p.prev_pos, p.safe) = (at, at, at);
         }
         // 높은 층에서는 동료가 마지막으로 디딘 단에 선다.
@@ -1190,6 +1197,8 @@ impl World {
         let tick = self.tick;
         let drain = if self.level.tall() { ROOMS_DRAIN } else { DRAIN };
         let basket = if self.party.has(Ware::Basket) { 1.5 } else { 1.0 };
+        // 외상을 갚을 때까지 과일은 반만 듣는다.
+        let owed = if self.party.debt > 0 { 0.5 } else { 1.0 };
         for i in 0..2 {
             let Some(p) = self.players[i].as_mut().filter(|p| p.active()) else { continue };
             let pos = p.pos;
@@ -1214,7 +1223,7 @@ impl World {
             let ripe = |f: &&mut level::Fruit| !full && f.ripe_at <= tick && f.pos.distance(pos) < FRUIT_REACH;
             if let Some(fruit) = self.level.fruits.iter_mut().find(ripe) {
                 fruit.ripe_at = tick + FRUIT_TICKS;
-                let healed = hero.heal(if fruit.big { BIG_FRUIT } else { FRUIT } * basket);
+                let healed = hero.heal(if fruit.big { BIG_FRUIT } else { FRUIT } * basket * owed);
                 self.notify(Event::Heal(healed), pos);
             }
         }
@@ -1273,6 +1282,7 @@ impl World {
         self.step_stage();
         self.step_drum();
         self.step_wheel();
+        self.step_works();
         // 구르거나 떠 있거나 사람과 겹친 공은 위에서만 단단하다.
         for e in &self.level.enemies {
             let Some(ball) = &e.ball else { continue };
@@ -1352,7 +1362,7 @@ impl World {
         p.spell_wait = p.spell_wait.saturating_sub(1);
         p.jet = None;
         let before = p.held;
-        p.prev_pos = p.pos;
+        p.prev_pos = p.pos - p.borne;
         p.invulnerable = p.invulnerable.saturating_sub(1);
         p.cooldown = p.cooldown.saturating_sub(1);
         if let State::Bubble { ticks } = &mut p.state {
@@ -1433,14 +1443,15 @@ impl World {
                 return;
             }
             // 화면 안내와 같은 차례로 하나만 한다.
-            let talked = !bought && grounded && (self.answer(pos) || self.uncork(pos) || self.chat(pos));
+            let talked = !bought && grounded && (self.haggle(pos) || self.chat(pos));
             let door = !bought && !talked && grounded && self.knock_passage(pos);
+            let used = !bought && !talked && !door && self.deed(i, Deed::Special);
             let ahead = self.ball_near(pos, facing).is_some_and(|b| !b.1);
-            let kicked = !bought && !talked && !door && grounded && self.kick_ball(pos, facing);
+            let kicked = !bought && !talked && !door && !used && grounded && self.kick_ball(pos, facing);
             if kicked && ahead && let Some(p) = &mut self.players[i] {
                 p.stomp = STOMP_TICKS;
             }
-            if bought || talked || door || kicked || strong && self.lift_or_throw(pos, facing, grounded) {
+            if bought || talked || door || used || kicked || strong && self.lift_or_throw(pos, facing, grounded) {
                 control.special = false;
             } else if free && hooks && let Some(hook) = self.pick_hook(pos, facing) {
                 control.special = false;
@@ -1470,6 +1481,7 @@ impl World {
         control.special &= if p.special == Special::Strength { pounds } else { beast };
         let riding = self.step_ride(i, control, wish);
         let Some(p) = &mut self.players[i] else { return };
+        let fall = p.ground.is_none().then_some(-p.vel.y);
         let landed = !riding && p.step(control, wish, &self.level, kicks && !carrying);
         if p.dash > 0 {
             let reach = RADIUS + 0.4;
@@ -1479,6 +1491,7 @@ impl World {
                 }
             }
         }
+        let fall = fall.filter(|_| p.ground.is_some());
         p.held = input;
         // 쓰이지 못하고 사라지는 점프만 알린다. 땅이나 벽에 닿기 직전에 누른 것은 기다렸다 쓴다.
         let wasted = p.jump_buffer == 1 && p.ground.is_none() && p.hook.is_none() && p.kick == 0;
@@ -1522,7 +1535,11 @@ impl World {
         if let Some((event, at)) = refusal {
             self.notify(event, at);
         }
+        if let Some(speed) = fall {
+            self.deed(i, Deed::Land(speed));
+        }
         if landed {
+            self.deed(i, Deed::Pound);
             self.pound_props(pos, POUND_RADIUS, i);
             for e in 0..self.level.enemies.len() {
                 if self.level.enemies[e].pos.distance(pos) < POUND_RADIUS {
@@ -1555,7 +1572,7 @@ impl World {
                 });
             }
         }
-        if !carrying {
+        if !carrying && !(control.spell && !before.spell && self.deed(i, Deed::Spell)) {
             self.step_cast(i, control, before);
         }
     }
@@ -1567,9 +1584,7 @@ impl World {
         if !self.party.buy(ware, price) {
             return false;
         }
-        if price < list {
-            self.party.deals.iter_mut().for_each(|d| d.1 |= Some(d.0) == self.level.floor.as_ref().map(|f| f.keep));
-        }
+        self.sold(list, price);
         match ware {
             Ware::Weapon(weapon) => self.heroes[i].weapon = weapon,
             Ware::Cake => self.heroes.iter_mut().for_each(|h| h.points += 1),
@@ -1721,7 +1736,7 @@ impl World {
         let level = &mut self.level;
         let mut struck = vec![];
         for c in &mut level.crates {
-            c.prev_pos = c.pos;
+            c.prev_pos = c.pos - c.borne;
             if c.held {
                 let holder = self.players.iter().flatten().find(|p| p.special == Special::Strength);
                 if let Some(p) = holder.filter(|p| p.active() && p.stun == 0) {

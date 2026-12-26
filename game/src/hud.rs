@@ -6,6 +6,7 @@ use sim::camera::Pose;
 use sim::castle::{DEPTH, Floor, Place};
 use sim::sign::Prize;
 use sim::rpg::{ELEMENTS, Element, Event, Hero, STATS, Skill, WEAPONS, Ware};
+use sim::shop::{Bond, Errand};
 use sim::spell::Spell;
 use sim::story::{Mood, Speaker};
 use sim::{Choice, DT, World};
@@ -28,11 +29,11 @@ macro_rules! faces {
 
 /// 머그샷. 앞의 백 장은 사람마다 원소 다섯(없음, 흙, 바람, 불, 물)에 표정 열(`Mood`와 아픔)이고,
 /// 동물 둘은 저마다 보통 얼굴과 아픈 얼굴, 그 뒤로는 사람마다 `Mood`의 차례다.
-const FACES: [&[&[u8]]; 21] = faces!(
+const FACES: [&[&[u8]]; 25] = faces!(
     "one" "one_earth" "one_wind" "one_fire" "one_water"
     "two" "two_earth" "two_wind" "two_fire" "two_water";
     "cat" "bird";
-    "shadow" "princess" "keeper" "palang" "jekkak" "golem" "cloud" "ari" "dallae"
+    "shadow" "princess" "keeper" "palang" "jekkak" "golem" "cloud" "ari" "dallae" "hangyeol" "seori" "geumeum" "maru"
 );
 
 pub fn pictures() -> Vec<&'static [u8]> {
@@ -53,6 +54,10 @@ const CLOUD: usize = GOLEM + MOODS;
 /// 수정 왕관과 톱니바퀴 달린 보라 망토를 걸친 공주. 눈의 자리는 `PRINCESS`와 같다.
 const ARI: usize = CLOUD + MOODS;
 const DALLAE: usize = ARI + MOODS;
+const HANGYEOL: usize = DALLAE + MOODS;
+const SEORI: usize = HANGYEOL + MOODS;
+const GEUMEUM: usize = SEORI + MOODS;
+const MARU: usize = GEUMEUM + MOODS;
 
 /// 감정 색상환. 대화할 때 머그샷 뒤에 깔리는 색이고, 차분하면 그 사람의 색이다.
 fn tint(mood: Mood, own: u32) -> u32 {
@@ -137,7 +142,9 @@ fn eyes(picture: usize) -> ([f32; 4], f32) {
         SHADOW..PRINCESS => ([0.388, 0.545, 0.556, 0.547], 0.31),
         PRINCESS..KEEPER | ARI..DALLAE => ([0.416, 0.533, 0.646, 0.578], 0.208),
         KEEPER..PALANG => ([0.298, 0.450, 0.479, 0.454], 0.23),
-        DALLAE.. => ([0.252, 0.543, 0.392, 0.545], 0.3),
+        DALLAE..HANGYEOL => ([0.252, 0.543, 0.392, 0.545], 0.3),
+        HANGYEOL..SEORI => ([0.203, 0.547, 0.375, 0.545], 0.3),
+        SEORI.. => ([0.300, 0.536, 0.431, 0.540], 0.3),
         PALANG..JEKKAK => ([0.433, 0.6, 0.642, 0.603], 0.45),
         JEKKAK..GOLEM => ([0.388, 0.505, 0.56, 0.505], 0.2),
         // 외눈이라 두 번째 눈은 빈 눈구멍의 끝에 둔다.
@@ -366,7 +373,7 @@ fn over_folks(ui: &mut Ui, world: &World, k: f32, spot: impl Fn(Vec3) -> Option<
 fn notices(ui: &mut Ui, world: &World, t: f32, k: f32, spot: impl Fn(Vec3) -> Option<Vec2>) {
     for n in &world.notices {
         let (text, color, size) = match n.event {
-            Event::Pop(_) | Event::Crash(_) | Event::Pick | Event::Fanfare | Event::Slip | Event::Sleep | Event::Kick | Event::Learned(_) | Event::Whistle | Event::Secret | Event::Cast(_) | Event::Blast | Event::Uncork => continue,
+            Event::Pop(_) | Event::Crash(_) | Event::Pick | Event::Fanfare | Event::Slip | Event::Sleep | Event::Kick | Event::Learned(_) | Event::Whistle | Event::Secret | Event::Cast(_) | Event::Blast | Event::Uncork | Event::Cue(_) => continue,
             Event::Fizzle => ("듣지 않는다".into(), ASH, 18.0),
             Event::Bought => ("잘 쓰게.".into(), CREAM, 26.0),
             Event::Weak(d) => (fill("약점! {0}", &[&format!("{d:.0}")]), EMBER, 32.0),
@@ -519,7 +526,7 @@ fn status(ui: &mut Ui, world: &World, i: usize, worn: Option<Element>, beast: bo
 #[allow(clippy::too_many_arguments)]
 fn arts(ui: &mut Ui, world: &World, i: usize, element: Element, b: &Buttons, at: Vec2, wide: f32, k: f32) {
     let mut x = 10.0;
-    let known: Vec<Element> = world.elements().collect();
+    let known: Vec<Element> = world.elements(i).collect();
     for &e in &known {
         let chosen = e == element;
         let size = if chosen { 19.0 } else { 11.0 };
@@ -637,6 +644,9 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, aside: bool, k: f32) {
     let line = at + Vec2::new(0.0, 73.0) * k;
     ui.icon(Icon::Coin, line - Vec2::new(0.0, 2.0) * k, 24.0 * k, Vec4::ONE);
     let purse = ui.text(&world.party.purse.to_string(), line + Vec2::new(30.0, 0.0) * k, 18.0 * k, rgba(CREAM, 1.0), Align::Left);
+    // 빚을 진 동안에는 어디서든 남은 빚이 보인다.
+    let debt = world.party.debt;
+    let purse = purse + if debt > 0 { ui.text(&fill("빚 {0}", &[&debt]), line + Vec2::new(42.0 * k + purse, 0.0), 18.0 * k, rgba(EMBER, 1.0), Align::Left) + 12.0 * k } else { 0.0 };
     let time = ui.text(&clock(world.time()), line + Vec2::new(358.0, 0.0) * k, 18.0 * k, rgba(ASH, 1.0), Align::Right);
     let quest = match &floor.boss {
         _ if let Some(goal) = sim::castle::goal(world) => goal,
@@ -796,6 +806,73 @@ fn offer(ui: &mut Ui, world: &World, i: usize, device: Option<Device>, pad: &Bin
         }
         return;
     }
+    // 가게의 놀이는 자리에 서면 무엇을 누를지 한 줄로 알려 준다.
+    if let Some(trick) = floor.trick.filter(|_| p.active() && floor.offer(p.pos, &world.party).is_none()) {
+        let near = |at: Vec3| (p.pos - at).with_y(0.0).length();
+        let Buttons { attack, jump, spell, .. } = buttons(device, pad);
+        if floor.keep == Place::Hub && near(sim::shop::PIT) < 4.6 {
+            match trick.dice {
+                d if d.free(i, world.solo()) => line(ui, &[(&attack, "주사위를 맞혀 던지기"), (&jump, "뛰어내려 던지기")]),
+                d if d.free(1 - i, world.solo()) => line(ui, &[("", "짝이 던질 차례다")]),
+                _ => {}
+            }
+            return;
+        }
+        if floor.keep == Place::Clock && near(sim::shop::KEYS) < sim::shop::KEY_REACH {
+            if trick.hand.shut > 0 {
+                line(ui, &[("", "덧문이 열리면 제값에서 다시 시작한다")]);
+                return;
+            }
+            let push = ["바늘을 재촉하기", "바늘을 되돌리기"];
+            match trick {
+                t if t.off > 0 => line(ui, &[(&spell, "값을 다시 재기")]),
+                t if t.hand.grip >= sim::shop::TIGHT => line(ui, &[("", "꽉 물렸다. 놓으면 이 값을 새긴다")]),
+                t if t.hand.grip > 0 => line(ui, &[("", "둘을 함께 잡고 있다")]),
+                _ if world.solo() => line(ui, &[(&spell, push[i]), (&buttons(device, pad).other, push[1 - i])]),
+                _ => line(ui, &[(&spell, push[i]), ("", "짝과 함께 잡으면 멎는다")]),
+            }
+            return;
+        }
+        if world.at_glass(p.pos) {
+            line(ui, &[(&key, "누른 채 걸어 거울 끌기"), ("", "비치지 않는 궤짝이 진짜다")]);
+            return;
+        }
+        if world.at_chest(p.pos).is_some() {
+            line(ui, &[(&key, "궤짝 열기"), ("", "비치지 않는 궤짝이 진짜다")]);
+            return;
+        }
+        if let Some(bond) = world.at_altar(p.pos) {
+            let about = "한 번뿐인 절반 값. 빚을 갚거나 보스를 이길 때까지 과일은 절반만 듣는다";
+            let waits = trick.pact.seals[i] > 0;
+            let call = match bond {
+                Bond::Read => "조건 듣기",
+                _ if waits => "짝의 손을 기다린다",
+                Bond::Sign => "누른 채 서명하기",
+                Bond::Void => "누른 채 계약 물리기",
+                Bond::Pay => &fill("누른 채 {0}냥 갚기", &[&world.party.debt]),
+            };
+            let able = bond != Bond::Pay || world.party.purse >= world.party.debt;
+            let call = if able { call.to_owned() } else { fill("{0}냥 모자라요", &[&(world.party.debt - world.party.purse)]) };
+            card(ui, "그믐의 외상 계약", about, (if waits { "" } else { &key }, &call), able, at, size, k);
+            return;
+        }
+        let robes = trick.robes;
+        if floor.keep == Place::Throne && robes.now().is_some() {
+            let holds = robes.held == Some(i);
+            let shown = holds && world.traced();
+            let hint = if shown { "흔적과 닮은 문장을 찾는다" } else { "등불 밑에서 흔적을 비춘다" };
+            match world.errand(i) {
+                Some(Errand::Light) if world.solo() => line(ui, &[(&key, "등불 켜기")]),
+                Some(Errand::Light) => line(ui, &[(&key, "누른 채 등불 밝히기")]),
+                Some(Errand::Take) => line(ui, &[(&key, "외투 들기")]),
+                Some(Errand::Back) => line(ui, &[(&key, "외투 돌려 걸기"), ("", hint)]),
+                Some(Errand::Hang(_)) => line(ui, &[(&key, "이 문장 밑에 걸기")]),
+                None if holds => line(ui, &[("", hint)]),
+                None => return,
+            }
+            return;
+        }
+    }
     let Some(good) = floor.offer(p.pos, &world.party) else {
         // 공으로 할 수 있는 일을 한 줄로 알려 준다.
         let Some((_, on)) = world.ball_near(p.pos, p.facing).filter(|_| p.active() && p.ground.is_some()) else { return };
@@ -871,6 +948,10 @@ fn person(world: &World, worn: [Option<Element>; 2], who: Speaker, mood: usize) 
         Speaker::One => ("1P", face(worn[0], 0, mood)),
         Speaker::Two => ("2P", face(worn[1], 1, mood)),
         Speaker::Keeper => ("모리", (KEEPER + mood, 0xf0a878)),
+        Speaker::Peddler(Place::Clock) => ("한결", (HANGYEOL + mood, 0xc8a45c)),
+        Speaker::Peddler(Place::Crystal) => ("서리", (SEORI + mood, 0x8cc4e0)),
+        Speaker::Peddler(Place::Heart) => ("그믐", (GEUMEUM + mood, 0xa884c8)),
+        Speaker::Peddler(Place::Throne) => ("마루", (MARU + mood, 0xd08890)),
         Speaker::Peddler(_) => ("달래", (DALLAE + mood, 0x9cc07a)),
         Speaker::Shadow => ("???", (SHADOW + mood, 0x8f86c8)),
         Speaker::Princess => ("아리 공주", (PRINCESS + mood, 0xa8dcff)),
@@ -1096,7 +1177,7 @@ mod tests {
                 (0..=HURT).for_each(|mood| assert!(seen.insert(face(WEAPONS[weapon].bubble.element, i, mood).0)));
             }
         }
-        assert_eq!((seen.len(), seen.iter().max(), pictures().len()), (CAT, Some(&(CAT - 1)), DALLAE + MOODS));
+        assert_eq!((seen.len(), seen.iter().max(), pictures().len()), (CAT, Some(&(CAT - 1)), MARU + MOODS));
         for png in pictures() {
             assert_eq!(image::load_from_memory(png).unwrap().into_rgba8().dimensions(), (384, 384));
         }

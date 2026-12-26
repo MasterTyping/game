@@ -5,6 +5,7 @@
 pub mod face;
 pub(crate) mod halls;
 mod run;
+pub mod works;
 
 use glam::{Quat, Vec3};
 

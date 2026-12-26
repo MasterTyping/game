@@ -16,6 +16,7 @@ mod bot;
 pub mod drum;
 pub mod isles;
 pub mod layout;
+pub mod works;
 
 pub(crate) use bot::{bot, goal};
 pub(crate) use layout::level;

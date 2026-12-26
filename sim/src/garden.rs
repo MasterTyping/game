@@ -19,6 +19,7 @@ mod mill;
 mod tree;
 pub mod wall;
 pub mod wheel;
+pub mod works;
 pub mod yard;
 
 // 방마다 스무 개씩 쓰는 스위치 번호. 첫 번호는 방을 끝내면 켜진다.
