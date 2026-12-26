@@ -7,7 +7,7 @@ pub mod works;
 use glam::{Quat, Vec2, Vec3};
 use std::f32::consts::PI;
 
-use crate::camera::{FOLLOW, Shot, View, Way};
+use crate::camera::{FOLLOW, Pose, Shot, View, Way};
 use crate::castle::{Door, Floor, HEDGE, Place, Wind};
 use crate::level::{Hook, Level, Look};
 use crate::rooms::Bot;
@@ -18,7 +18,7 @@ use crate::{Input, World, chat};
 /// 마당의 서쪽과 동쪽 끝.
 const YARD: [f32; 2] = [0.0, 140.0];
 /// 마당의 남쪽 끝.
-const SOUTH: f32 = 26.0;
+pub const SOUTH: f32 = 26.0;
 /// 두 탑의 테라스, 2층, 3층, 꼭대기의 높이.
 const TOWER: f32 = 16.5;
 const SECOND: f32 = 12.0;
@@ -114,8 +114,8 @@ pub(crate) fn level() -> Level {
     l.add_fruit(v(6.0, 0.8, 8.0), true);
     // 전망대에서는 성을 등지고 지나온 마당과 계단을 내려다본다.
     l.both(v(56.0, PEAK - 0.5, back), v(60.6, 48.0, third + 0.5), View::fixed(v(60.0, 52.0, -29.0), v(57.0, 23.0, -5.0)));
-    // 분수 남쪽의 의자들 뒤에서는 성 전체를 멀리서 올려다본다.
-    l.both(v(63.0, -1.0, 10.6), v(77.0, 5.0, 16.0), View::far(Vec3::NEG_Z, 26.0, 6.5, 12.0));
+    // 분수 남쪽의 의자들 뒤에서는 남쪽 벽에 등을 대고 의자 너머의 성 전체를 올려다본다.
+    l.both(v(63.0, -1.0, 10.6), v(77.0, 5.0, 16.0), View::Fixed(Pose { lens: 64.0, ..Pose::new(v(70.0, 3.6, 25.4), v(70.0, 10.5, -14.0)) }));
     // 가게 옆의 굴뚝은 두 벽 사이를 차고 오르므로 마주 본다.
     l.zone(v(9.0, -1.0, first), v(20.5, 16.5, -4.6), View::follow(Vec3::NEG_Z));
     // 성을 가운데 두고 돈다. 마당 끝에서는 성과 갈 길이 앞에 놓이고, 가운데에서는 문이 마주 보인다.
@@ -127,8 +127,8 @@ pub(crate) fn level() -> Level {
     }
     let around = Shot { back: 14.0, up: 5.5, ahead: 2.0, aim: 3.0, lens: 60.0, ..FOLLOW };
     l.zone(v(-1.0, -5.0, back - 1.0), v(141.0, 62.0, SOUTH + 1.0), View::Chase { way: axis, shot: around });
-    // 빈 의자의 등 너머에서 시작해, 두 날개가 갈라져 오르는 성 전체로 물러난다.
-    l.floor_mut().reveals.push((0, View::glide([v(66.5, 2.2, 14.0), v(58.0, 13.0, 30.0)], [v(70.0, 3.0, -4.0), v(70.0, 14.0, -14.0)])));
+    // 빈 의자의 등 너머에서 시작해, 두 날개가 갈라져 오르는 성 전체로 물러난다. 끝은 처음 서는 사람의 눈길에 가깝다.
+    l.floor_mut().reveals.push((0, View::glide([v(64.5, 2.4, 12.4), v(36.0, 10.0, 9.5)], [v(70.0, 3.0, -4.0), v(74.0, 11.0, -12.0)])));
 
     let door = |to, x, y, wall: f32| Door { to, pos: v(x, y, wall + 1.4), hidden: None };
     let floor = l.floor_mut();
@@ -243,8 +243,11 @@ fn toward(w: &World, i: usize, door: Vec3) -> Input {
     let Some(next) = next.or_else(|| at_hand(9.0).min_by(|&a, &b| near(a).total_cmp(&near(b)))) else {
         // 지붕이나 객석에서는 길이 있는 쪽으로 내려온다. 난간과 턱은 뛰어넘는다.
         let z = if p.pos.z > 10.0 { 0.0 } else { p.pos.z + 6.0 };
-        // 매달린 탑이 앞을 막은 지붕에서는 바깥쪽으로 비켜 간다.
-        let x = if p.pos.y > 20.0 { p.pos.x + if p.speed() < 2.0 { 6.0_f32.copysign(p.pos.x - 70.0) } else { 0.0 } } else { p.pos.x.clamp(24.0, 116.0) };
+        let (x, y) = (p.pos.x, p.pos.y);
+        // 두 탑의 뒤에서는 가운데로 돌아 나오고, 매달린 탑이 앞을 막아도 가운데 쪽으로 비켜 간다.
+        let behind = p.pos.z < -19.0 && (x - 70.0).abs() > 48.0;
+        let x = if y < 20.0 { x.clamp(24.0, 116.0) } else if behind { 70.0 } else if p.speed() < 2.0 { x + 6.0_f32.copysign(70.0 - x) } else { x };
+        let z = if behind { p.pos.z } else { z };
         return bot.go(x, 0.0, z);
     };
     let at = nodes[next].0;
@@ -305,11 +308,11 @@ mod tests {
         w.level.floor.as_ref().unwrap().coins.len()
     }
 
-    /// `to`의 문으로 들어갈 때까지 걸은 초와 거리. `change`는 그 틱에 들어오거나 나가는 사람이다.
-    fn visit(w: &mut World, to: Place, change: Option<(u32, usize)>) -> (f32, f32) {
+    /// `to`의 문으로 들어갈 때까지 걸은 초와 거리. `change`는 그 틱마다 들어오거나 나가는 사람이다.
+    fn visit(w: &mut World, to: Place, change: &[(u32, usize)]) -> (f32, f32) {
         let (goal, mut far) = (door(w, to), 0.0);
         for t in 0..60 * 60 {
-            if let Some((_, i)) = change.filter(|c| c.0 == t) {
+            for &(_, i) in change.iter().filter(|c| c.0 == t) {
                 if w.players[i].is_some() { w.leave(i) } else { w.join(i) }
             }
             let before = w.players.iter().flatten().next().unwrap().pos;
@@ -334,7 +337,7 @@ mod tests {
                 w.level.floor_mut().camp = camp;
                 w.party.cleared = FLOORS[..4].to_vec();
                 players.iter().for_each(|&i| w.join(i));
-                let (time, far) = visit(&mut w, to, None);
+                let (time, far) = visit(&mut w, to, &[]);
                 print!(" {to:?} {time:.0}초 {far:.0}m");
             }
             println!();
@@ -360,7 +363,11 @@ mod tests {
     fn joining_or_leaving_never_blocks_the_way() {
         for tick in (0..1500).step_by(150) {
             for (players, i) in [(&[0, 1][..], 0), (&[0, 1], 1), (&[0], 1), (&[1], 0)] {
-                visit(&mut world(players, &FLOORS[..3]), Place::Heart, Some((tick, i)));
+                visit(&mut world(players, &FLOORS[..3]), Place::Heart, &[(tick, i)]);
+            }
+            // 나갔다가 4초 뒤에 다시 들어온다.
+            for i in 0..2 {
+                visit(&mut world(&[0, 1], &FLOORS[..3]), Place::Heart, &[(tick, i), (tick + 240, i)]);
             }
         }
     }
@@ -373,7 +380,7 @@ mod tests {
                 let mut w = world(&[0], &FLOORS[..3]);
                 w.players[0].as_mut().unwrap().seat(Vec3::new(x as f32, 50.0, z), Vec3::X);
                 (0..150).for_each(|_| w.step([IDLE; 2]));
-                visit(&mut w, Place::Heart, None);
+                visit(&mut w, Place::Heart, &[]);
             }
         }
     }
@@ -396,6 +403,38 @@ mod tests {
             again.join(0);
             assert!(again.players[0].as_ref().unwrap().pos.distance(at) < 13.0);
         }
+    }
+
+    /// 깬 층마다 의자가 하나씩 돌아와 단단해진다. 그 자리에 선 사람은 끼지 않고, 화면은 방금 깬 층에서 나왔을 때 한 번만 그리로 간다.
+    #[test]
+    fn a_chair_returns_for_every_floor() {
+        let standing = |w: &World| w.level.floor.as_ref().unwrap().hub.chairs.iter().filter(|&&b| w.level.blocks[b].center.y > 0.0).count();
+        for (n, from) in FLOORS.into_iter().enumerate() {
+            for calm in [false, true] {
+                let mut w = World::new(Level::of(from));
+                w.calm = calm;
+                w.party.cleared = FLOORS[..=n].to_vec();
+                w.join(0);
+                w.enter(Place::Hub);
+                w.step([IDLE; 2]);
+                assert_eq!(w.level.floor.as_ref().unwrap().hub.landing.map(|l| l.0), Some(n));
+                assert_eq!(w.reveal.is_some(), !calm, "{from:?}");
+                assert_eq!(standing(&w), n + 1);
+                // 다른 층을 다녀오면 다시 내려앉지 않는다.
+                w.open(Place::Garden, None, false);
+                w.enter(Place::Hub);
+                w.step([IDLE; 2]);
+                assert_eq!(w.level.floor.as_ref().unwrap().hub.landing.is_some(), from == Place::Garden);
+                assert_eq!(standing(&w), n + 1);
+            }
+        }
+        let mut w = world(&[0], &[]);
+        put(&mut w, 0, chair(0).0, Vec3::X);
+        w.party.clear(Place::Garden);
+        (0..60).for_each(|_| w.step([IDLE; 2]));
+        assert_eq!(standing(&w), 0);
+        put(&mut w, 0, Vec3::new(60.0, 0.0, 2.0), Vec3::X);
+        assert_eq!(standing(&w), 1);
     }
 
     /// 이웃과 이정표가 문이나 서로를 가리지 않는다.

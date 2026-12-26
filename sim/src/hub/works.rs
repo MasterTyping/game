@@ -45,7 +45,7 @@ pub(crate) fn step(w: &mut World) {
         let out = (at - POOL).normalize();
         let door = w.level.floor_mut().doors.iter().find(|d| d.to == FLOORS[n]).expect("층마다 문이 있다").pos;
         let eye = at + out * 5.0;
-        w.reveal = Some((View::glide([eye + Vec3::Y * 1.8, eye + out * 9.0 + Vec3::Y * 5.0], [at + Vec3::Y * 1.2, at.lerp(door, 0.7) + Vec3::Y * 5.0]), 0, [40, 130]));
+        w.reveal = Some((View::glide([eye + Vec3::Y * 1.8, eye + out * 9.0 + Vec3::Y * 5.0], [at + Vec3::Y * 1.2, at.lerp(door, 0.7) + Vec3::Y * 5.0]), 0, [LANDING + 8, 130]));
     }
 }
 

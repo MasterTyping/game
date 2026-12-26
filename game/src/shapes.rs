@@ -543,6 +543,25 @@ pub enum Shape {
     HallGrate,
     SingingBowl,
     // ---- 안뜰 ----
+    // 원점과 크기는 `assets/dressing/hub.py`에 있다.
+    StairWest,
+    StairEast,
+    StairClock,
+    StairCrystal,
+    StairHighWest,
+    StairHighEast,
+    StairPeak,
+    Bastion,
+    Bartizan,
+    BartizanFoot,
+    BartizanRoof,
+    Tribune,
+    ChairGarden,
+    ChairClock,
+    ChairCrystal,
+    ChairHeart,
+    ChairThrone,
+    ChairPlace,
     // ---- 가게 ----
     // 칸은 여기까지다.
 }

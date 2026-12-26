@@ -10,8 +10,8 @@ use crate::level::{Block, Level, Look};
 pub const WIDE: f32 = 4.0;
 pub const RAIL: f32 = 0.4;
 pub const THICK: f32 = 0.7;
-/// 오를 수 없는 것을 막는 높이.
-const SKY: f32 = 60.0;
+/// 매달린 탑의 몸통 위로 막는 뾰족지붕의 높이.
+const ROOF: f32 = 6.0;
 /// 밑이 이보다 낮으면 사람이 끼지 않게 메운다.
 const LOW: f32 = 2.2;
 
@@ -59,12 +59,12 @@ const fn v(x: f32, y: f32, z: f32) -> Vec3 {
 /// 서쪽 날개는 정원의 문을, 동쪽 날개는 처마와 쇠문을 홍예 사이에 비워 둔다.
 pub const FLIGHTS: [Flight; 7] = [
     Flight { from: v(67.5, 0.0, -1.0), to: v(38.6, 12.0, -5.4), bow: 2.0, edge: 99.0, piers: &[0.37, 0.69] },
-    Flight { from: v(72.5, 0.0, -1.0), to: v(101.4, 12.0, -5.4), bow: 2.0, edge: 99.0, piers: &[0.27, 0.6] },
+    Flight { from: v(72.5, 0.0, -1.0), to: v(101.4, 12.0, -5.4), bow: 2.0, edge: 99.0, piers: &[0.6] },
     Flight { from: v(31.6, 12.0, -9.9), to: v(19.8, 16.5, -9.9), bow: 0.3, edge: -8.0, piers: &[] },
     Flight { from: v(108.4, 12.0, -9.9), to: v(120.2, 16.5, -9.9), bow: 0.3, edge: -8.0, piers: &[] },
-    Flight { from: v(36.5, 12.0, -9.9), to: v(66.6, 24.0, -12.2), bow: 2.5, edge: -8.2, piers: &[0.3, 0.55, 0.8] },
-    Flight { from: v(103.5, 12.0, -9.9), to: v(73.4, 24.0, -12.2), bow: 2.5, edge: -8.2, piers: &[0.3, 0.55, 0.8] },
-    Flight { from: v(97.5, 24.0, -16.4), to: v(67.2, 36.0, -17.9), bow: 2.2, edge: -14.2, piers: &[0.27, 0.55] },
+    Flight { from: v(36.5, 12.0, -9.9), to: v(66.6, 24.0, -12.2), bow: 2.5, edge: -8.2, piers: &[0.42, 0.72] },
+    Flight { from: v(103.5, 12.0, -9.9), to: v(73.4, 24.0, -12.2), bow: 2.5, edge: -8.2, piers: &[0.42, 0.72] },
+    Flight { from: v(97.5, 24.0, -16.4), to: v(67.2, 36.0, -17.9), bow: 2.2, edge: -14.2, piers: &[0.4, 0.62] },
 ];
 
 /// 벽에서 둥글게 나온 망루와 발코니: 윗면의 가운데, 반지름, 밑의 높이. 위에 서거나 지나간다.
@@ -77,7 +77,7 @@ pub const BAYS: [(Vec3, f32, f32); 6] = [
     (v(64.4, 36.0, -20.0), 3.6, 24.0),
 ];
 
-/// 벽의 모서리에 매달린 작은 탑: 몸통 밑의 가운데와 반지름, 몸통의 높이. 오를 수 없게 천장까지 막는다.
+/// 벽의 모서리에 매달린 작은 탑: 몸통 밑의 가운데와 반지름, 몸통의 높이. 지붕까지 막는다.
 pub const TURRETS: [(Vec3, f32, f32); 4] = [
     (v(20.0, 21.5, -14.0), 2.2, 24.0),
     (v(120.0, 21.5, -14.0), 2.2, 18.0),
@@ -85,11 +85,15 @@ pub const TURRETS: [(Vec3, f32, f32); 4] = [
     (v(102.0, 28.5, -14.4), 2.0, 5.0),
 ];
 
+/// 귀퉁이의 탑의 높이. 천장의 홍예가 갈라져 나오는 자리보다 낮다.
+pub const KEEP: f32 = 45.0;
 /// 마당의 남쪽 귀퉁이를 둥글게 메운 큰 탑의 가운데와 반지름.
-pub const CORNERS: [(Vec3, f32); 2] = [(v(0.0, 0.0, 26.0), 7.0), (v(140.0, 0.0, 26.0), 7.0)];
+pub const CORNERS: [(Vec3, f32); 2] = [(v(1.2, 0.0, 24.8), 7.0), (v(138.8, 0.0, 24.8), 7.0)];
 
 /// 남쪽 벽에 붙은 반달 모양의 두 단 객석: 가운데의 x와 단마다의 반지름과 높이.
 pub const TRIBUNES: [f32; 2] = [45.0, 95.0];
+/// 객석의 가운데 z. 부채의 끝 살이 벽 밖으로 나가지 않게 벽에서 1m 띄웠다.
+pub const STAND: f32 = 25.0;
 pub const TIERS: [[f32; 2]; 2] = [[13.0, 1.9], [8.0, 3.8]];
 
 /// 가운데에서 `count`개의 상자를 부채처럼 편 기둥. 남쪽이 0이고 양쪽으로 `half`(라디안)까지다.
@@ -134,15 +138,15 @@ pub(super) fn build(l: &mut Level) {
     for (top, radius, low) in BAYS {
         fan(l, top, radius, [low, top.y], (0.0, PI * 0.55), Look::Stage);
     }
-    for (at, radius, _) in TURRETS {
-        fan(l, at, radius, [at.y - 1.5, SKY], (0.0, PI), Look::Stage);
+    for (at, radius, tall) in TURRETS {
+        fan(l, at, radius, [at.y - 1.5, at.y + tall + ROOF], (0.0, PI), Look::Stage);
     }
     for (at, radius) in CORNERS {
-        let way = if at.x == 0.0 { PI * 0.75 } else { PI * 1.25 };
-        fan(l, at, radius, [0.0, SKY], (way, PI / 4.0), Look::Stage);
+        let way = if at.x < 70.0 { PI * 0.75 } else { PI * 1.25 };
+        fan(l, at, radius, [0.0, KEEP], (way, PI / 4.0), Look::Stage);
     }
     for (x, [radius, top]) in TRIBUNES.into_iter().flat_map(|x| TIERS.map(|t| (x, t))) {
-        fan(l, v(x, 0.0, super::SOUTH), radius, [0.0, top], (PI, PI / 2.0), Look::Stage);
+        fan(l, v(x, 0.0, STAND), radius, [0.0, top], (PI, PI / 2.0), Look::Stage);
     }
 }
 
@@ -169,6 +173,8 @@ pub(super) fn paths() -> Vec<Vec<Vec3>> {
         vec![v(70.0, 0.0, -2.0), FLIGHTS[1].from],
         // 2층 테라스. 꼭대기의 계단 밑과 가운데의 둥근 벽을 돌아간다.
         line(12.0, &[[34.6, -7.5], [34.0, -11.0], [35.0, -12.9], [41.0, -12.9], [47.0, -12.9], [53.0, -12.9], [59.0, -12.9], [63.0, -11.5], [66.0, -9.0], [70.0, -8.9], [74.0, -9.0], [77.0, -11.5], [81.0, -12.9], [87.0, -12.9], [93.0, -12.9], [99.0, -12.9], [105.0, -12.9], [106.0, -11.0], [105.4, -7.5]]),
+        line(12.0, &[[21.5, -12.9], [31.0, -12.9], [34.0, -11.0]]),
+        line(12.0, &[[118.5, -12.9], [109.0, -12.9], [106.0, -11.0]]),
         // 두 탑의 테라스
         line(16.5, &[[18.0, -9.9], [13.0, -10.5], [8.0, -11.6]]),
         line(16.5, &[[122.0, -9.9], [127.0, -10.5], [132.0, -11.6]]),
