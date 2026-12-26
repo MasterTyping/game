@@ -18,7 +18,7 @@ use crate::models::{Rig, Theme, WHITE, hex, instance, random};
 use crate::rooms::dress;
 use crate::{ari, forms, fx, models};
 use crate::puppet::{Stage, Troupe};
-use crate::render::{BRICK, BUBBLE, ENERGY, GLOW, Instance, PLAIN, STONE};
+use crate::render::{BRICK, BUBBLE, CRYSTAL, ENERGY, GLOW, Instance, PLAIN, STONE};
 use crate::shapes::Shape::*;
 
 mod arms;
@@ -162,8 +162,9 @@ fn ledge(out: &mut Vec<Instance>, top: Vec3, rot: Quat, [x, z]: [f32; 2], sides:
 pub fn gem(out: &mut Vec<Instance>, foot: Vec3, size: f32, stone: u32, color: u32) {
     let mut rig = Rig::new(out, foot, Quat::IDENTITY);
     rig.turned(GemMount, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(size), hex(stone));
-    rig.material = GLOW;
-    rig.turned(Rock, Vec3::Y * 0.56 * size, Quat::IDENTITY, Vec3::new(0.30, 0.44, 0.30) * size, hex(color));
+    rig.material = CRYSTAL;
+    rig.turned(GemRound, Vec3::Y * 0.56 * size, Quat::IDENTITY, Vec3::new(0.34, 0.50, 0.34) * size, hex(color));
+    fx::sprite(rig.out, foot + Vec3::Y * 0.56 * size, 1.1 * size, (hex(color), 0.4), (0, 0.0, 0.0));
 }
 
 /// 달빛이 비치는 둥근 창. 지름은 `size`의 4.7배다.
@@ -387,6 +388,7 @@ pub fn prop(out: &mut Vec<Instance>, p: &Prop, element: Element, at: Vec3, time:
     }
     out.push(instance(Ball, at, Quat::IDENTITY, Vec3::splat(size * 2.0), color.lerp(Vec3::ONE, 0.5).extend(0.3), BUBBLE));
     if p.flung.is_none() {
-        out.push(instance(Ring, at.with_y(0.12), Quat::IDENTITY, Vec3::new(size * 1.6, 0.8, size * 1.6), hex(0xf2b632).extend(1.0), PLAIN));
+        // 떠 있는 자리의 바닥에 갇힌 원소의 진이 지져진다.
+        fx::sigil(out, at.with_y(0.1), size * 2.6, element, 0.9);
     }
 }

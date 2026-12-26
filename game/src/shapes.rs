@@ -951,6 +951,20 @@ pub enum Shape {
     ForgeCoals,
     ForgeJar,
     ShaftFlank,
+    // 원소 도둑의 섬들과 벽에 박은 등. 크기는 `assets/dressing/isles.py`에 있다.
+    WindFlag,
+    WindVein,
+    RingFlag,
+    RingVein,
+    FireFlag,
+    FireWall,
+    FirePylon,
+    RiverRock,
+    StoneCollar,
+    CollarVein,
+    BridgeRail,
+    BridgeVein,
+    CagedEmber,
     // ---- 옥좌 ----
     // 긴 만찬장. 원점과 크기는 `assets/dressing/banquet.py`에 있다.
     BanquetTable,

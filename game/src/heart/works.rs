@@ -1,13 +1,12 @@
 //! 성의 심장에 새로 짓는 장치의 모형과 그림과 소리. 칸마다의 뜻은 `crate::works::Works`에 있다.
 
-use glam::{Quat, Vec3};
+use glam::Vec3;
 use sim::World;
-use std::f32::consts::PI;
 
 use super::{arms, chapels, court, manor, model, stump, upside, way, well};
 use crate::fx;
-use crate::models::{hex, instance};
-use crate::render::{GLOW, Instance};
+use crate::models::hex;
+use crate::render::Instance;
 use crate::shapes::Shape::*;
 use crate::sound::{BELL, IRON, Note, TAIKO, TOLL, WIND, WOOD};
 use crate::works::Works;
@@ -143,6 +142,23 @@ pub const WORKS: Works = Works {
             (ForgeJar, "ForgeJar"),
             (ShaftFlank, "ShaftFlank"),
         ],
+    ), (
+        include_bytes!("../../assets/dressing/isles.glb"),
+        &[
+            (WindFlag, "WindFlag"),
+            (WindVein, "WindVein"),
+            (RingFlag, "RingFlag"),
+            (RingVein, "RingVein"),
+            (FireFlag, "FireFlag"),
+            (FireWall, "FireWall"),
+            (FirePylon, "FirePylon"),
+            (RiverRock, "RiverRock"),
+            (StoneCollar, "StoneCollar"),
+            (CollarVein, "CollarVein"),
+            (BridgeRail, "BridgeRail"),
+            (BridgeVein, "BridgeVein"),
+            (CagedEmber, "CagedEmber"),
+        ],
     )],
     standing: &[],
     plain: &[Causeway, BankDeck, BankLedge, ChapelPorch, CourtPlate, CourtShard, CourtPier, FlipVault, FlipRib, FlipFloor, StudyPorch, RollPorch, NaveRing, ShaftFlank],
@@ -169,7 +185,7 @@ fn marks(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     for (p, color) in world.players.iter().zip([0xffa24a, 0x7ec8ff]) {
         let Some(p) = p.as_ref().filter(|p| p.active() && matches!(floor.room(p.pos), 0 | 1 | 2 | 3 | 5 | 6 | 7)) else { continue };
         let at = p.prev_pos.lerp(p.pos, t);
-        // 둘이 한 화면을 나눠 쓰는 동안에는 눈이 멀어 사람이 작다. 빛을 키우고 머리 위에 제 빛깔의 화살촉을 띄운다.
+        // 둘이 한 화면을 나눠 쓰는 동안에는 눈이 멀어 사람이 작다. 빛을 키우고 머리 위에 제 빛깔의 도깨비불을 띄운다.
         let far = world.one_screen;
         let (halo, ring) = if far { ((5.0, 0.6), (3.0, 1.0)) } else { ((3.0, 0.42), (1.7, 0.7)) };
         fx::sprite(out, at - Vec3::Z * 0.7, halo.0, (hex(color), halo.1), (0, 0.0, 0.0));
@@ -178,8 +194,8 @@ fn marks(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         }
         if far {
             let tip = at + Vec3::Y * (2.5 + 0.12 * (time * 4.0).sin());
-            out.push(instance(Cone, tip, Quat::from_rotation_x(PI), Vec3::new(0.8, 0.75, 0.8), hex(color).extend(1.0), GLOW));
-            fx::sprite(out, tip, 1.8, (hex(color), 0.5), (0, 0.0, 0.0));
+            fx::missile(out, fx::Style::Tint(hex(color)), tip, Vec3::NEG_Y, 0.34, (color % 97, 0.0));
+            fx::sprite(out, tip, 2.0, (hex(color), 0.7), (0, 0.0, 0.0));
         }
     }
 }

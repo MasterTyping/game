@@ -11,7 +11,7 @@ use super::stump::{EMBER, candle, path, stone};
 use super::THEME;
 use crate::dressing::heart as relics;
 use crate::models::{Rig, hex, instance};
-use crate::render::{BRICK, GLOW, Instance, PLAIN};
+use crate::render::{BRICK, Instance, PLAIN};
 use crate::shapes::Shape::*;
 use crate::{devices, fx};
 
@@ -114,5 +114,10 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         }
     }
     // 우물 밑에서 오르는 희미한 빛
-    out.push(instance(Ball, MID - Vec3::Y * 20.0, Quat::IDENTITY, Vec3::new(30.0, 0.5, 30.0), hex(0x2a3a6a).extend(1.0), GLOW));
+    for n in 0..9 {
+        let round = Quat::from_rotation_y(n as f32 * 2.4 + time * 0.05) * Vec3::X * (3.0 + 1.3 * n as f32);
+        let at = MID + round - Vec3::Y * (17.0 + 1.5 * (n % 3) as f32);
+        fx::sprite(out, at, 17.0, (hex(0x3a4f9a), 0.20 + 0.05 * (time * 0.6 + n as f32).sin()), (0, 0.0, 0.0));
+        fx::puff(out, at + Vec3::Y * 3.0, 11.0, Vec3::new(0.10, 0.13, 0.24), (n, 0.35));
+    }
 }

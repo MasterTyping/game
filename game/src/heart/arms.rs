@@ -9,13 +9,13 @@ use sim::heart::arms::{AROUND, AXLE, BEAM, BOWL, BROW, FIN, FORGE, GRATES, HINGE
 use sim::heart::layout::HALL;
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_3, PI};
 
-use super::stump::{EMBER, candle, path, stone};
+use super::stump::{EMBER, beckon, caged, candle, path, stone, summon};
 use super::{THEME, bank};
 use crate::dressing::heart as relics;
 use crate::models::{Rig, hex, instance};
 use crate::render::{BRICK, GLOW, Instance, PLAIN};
 use crate::shapes::Shape::*;
-use crate::{devices, fx};
+use crate::{devices, forms, fx};
 
 /// 국자의 두 돛대. 굴대 곁에 서서 다리를 사슬로 든다.
 const MAST: f32 = 15.0;
@@ -119,7 +119,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         for k in [1.0, 3.0, 5.0] {
             let at = AXLE + Vec3::X * (x + 2.9) + tube * Quat::from_rotation_x((k + 0.5) * FRAC_PI_3) * Vec3::NEG_Y * (REACH - 0.1);
             fx::sprite(out, at, 3.4, (warm, 0.42), (0, 0.0, 0.0));
-            out.push(instance(Ball, at, still, Vec3::splat(0.26), hex(0xffd9a0).extend(1.0), GLOW));
+            caged(out, at, tube * Quat::from_rotation_x((k + 0.5) * FRAC_PI_3) * Vec3::Y, 1.0, hex(0xffd9a0));
         }
     }
     for (n, x) in GRATES.into_iter().enumerate() {
@@ -132,6 +132,13 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         let [wide, tall] = HOLE;
         for (z, y) in [(-wide - 0.2, 0.7), (wide + 0.2, 0.7), (-wide - 0.2, 2.4), (wide + 0.2, 2.4), (0.0, tall + 0.2)] {
             fx::sprite(out, at + turn * v(0.4, y - REACH, z), 1.5 + open, (hex(0xffc860), 0.45 + 0.35 * open), (0, 0.0, 0.0));
+        }
+        // 문이 아직 밑에 오지 않은 칸에는 찍을 바닥쇠가 양쪽에 드러난다. 찍은 쪽으로 구른다.
+        let still = floor.sets[arms.barrel.sets[0]].value == floor.sets[arms.barrel.sets[0]].was;
+        for z in if !lit[0] && still && open < 0.9 { [-1.7, 1.7].as_slice() } else { &[] } {
+            let spot = at + v(4.6, 0.02 - REACH, *z);
+            out.push(instance(StrikeDisc, spot, Quat::IDENTITY, Vec3::new(0.66, 1.0, 0.66), Vec3::splat(1.2).extend(1.0), PLAIN));
+            beckon(out, world, (spot, Quat::IDENTITY, 0.66), EMBER, 0.6 + 0.25 * (time * 3.0).sin(), time);
         }
         if open > 0.9 {
             fx::floor(out, at + v(0.0, 0.1 - REACH, 0.0), 3.0, (warm, 0.45 + 0.15 * (time * 3.0).sin()), (3, 0.0));
@@ -178,6 +185,11 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     out.push(instance(ArmsLadle, at, turn, Vec3::ONE, bright, PLAIN));
     let ring = world.level.anchors[arms.ring].pos;
     out.push(instance(VineRing, ring, Quat::from_rotation_y(FRAC_PI_2), Vec3::ONE, Vec3::splat(1.3).extend(1.0), PLAIN));
+    if !lit[2] {
+        let held = floor.spells.vine.as_ref().is_some_and(|n| n.until > world.tick && n.tip.distance(ring) < 0.1);
+        fx::sprite(out, ring, 3.0, (hex(forms::color(Some(Element::Earth))), if held { 1.0 } else { 0.4 }), (0, 0.0, 0.0));
+        summon(out, ring, 0.4, held, time);
+    }
     for side in [-1.0, 1.0] {
         devices::cord(out, CordChain, HINGE + v(side * 4.0, MAST - 0.6, -1.4), at + turn * v(side * 2.4, 0.2, -BEAM * 0.62), 1.8);
         for k in 0..6 {

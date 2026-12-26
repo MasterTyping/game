@@ -9,13 +9,13 @@ use sim::heart::court::{DOOR, GATE, LEAF, SHORE, SUNK, gallery, pivot, plates, r
 use sim::heart::layout::{BANK, COURT, LIST, TERRACE};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use super::stump::{EMBER, candle, stone};
+use super::stump::{EMBER, beckon, candle, stone};
 use super::{THEME, VEIL, rail, statue};
 use crate::dressing::{gothic, heart as relics};
 use crate::models::{Rig, hex, instance};
-use crate::render::{BRICK, Instance, PLAIN, RUNE};
+use crate::render::{BRICK, Instance, PLAIN};
 use crate::shapes::Shape::*;
-use crate::{devices, forms::tinted, fx};
+use crate::{devices, fx};
 
 /// 사슬을 감는 바퀴의 윗자리. 남쪽 탑이 더 무너져 낮다.
 const WHEELS: [Vec3; 2] = [Vec3::new(-1.9, 9.6, -3.1), Vec3::new(-1.9, 8.7, 3.1)];
@@ -107,7 +107,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     let spot = axle + turn * v(2.6 - LEAF[0], SUNK, 0.0);
     out.push(instance(StrikeDisc, spot, turn, Vec3::ONE, Vec3::splat(1.2).extend(1.0), PLAIN));
     let pulse = 0.6 + 0.25 * (time * 3.0).sin();
-    fx::light(out, Box, spot + turn * Vec3::Y * 0.09, turn, v(4.4, 0.01, 4.4), (warm, if down { 0.2 } else { pulse }), (RUNE, tinted(3, 0, 0.0)));
+    beckon(out, world, (spot, turn, 1.0), EMBER, if down { 0.2 } else { pulse }, time);
     if !down {
         fx::sprite(out, spot + Vec3::Y * 0.4, 3.2, (warm, 0.22), (0, 0.0, 0.0));
     }

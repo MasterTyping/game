@@ -10,7 +10,7 @@ use sim::heart::slam::{Cradle, DEEP, Kind, TOGETHER};
 use sim::level::Look;
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_6, PI};
 
-use super::stump::{EMBER, calls, candle, near, path as stone};
+use super::stump::{EMBER, arc_lamp, awaits, beckon, calls, candle, near, path as stone};
 use crate::dressing::heart as relics;
 use crate::models::{Rig, hex, instance};
 use crate::render::{GLOW, Instance, PLAIN, RUNE};
@@ -199,7 +199,7 @@ fn chapel(out: &mut Vec<Instance>, c: &Cradle, world: &World, turn: Quat, (n, ti
             let Some(lamp) = lamp else { continue };
             let at = c.at + Quat::from_rotation_z(-side * FRAC_PI_6) * Vec3::Y * 17.3 * SCALE + Vec3::Z * 1.6;
             let lit = world.level.switches[lamp].on_until > 0;
-            rig.out.push(instance(Ball, at, Quat::IDENTITY, Vec3::splat(0.7), (if lit { warm * 3.0 } else { hex(0x6a5a48) }).extend(1.0), if lit { GLOW } else { PLAIN }));
+            arc_lamp(rig.out, at, 0.8, lit, time);
             fx::sprite(rig.out, at, if lit { 5.5 } else { 2.6 }, (warm, if lit { 0.9 } else { 0.22 + 0.12 * (time * 3.0).sin() }), (0, 0.0, 0.0));
         }
     } else if c.down() > 0.8 {
@@ -237,27 +237,31 @@ fn chapel(out: &mut Vec<Instance>, c: &Cradle, world: &World, turn: Quat, (n, ti
 
 /// 한 면의 바닥쇠. 톱니에 거는 방은 두 끝에 하나씩, 쏟는 방은 트인 쪽에 하나, 무거운 방은 거기에 둘이 나란하다.
 fn discs(rig: &mut Rig, c: &Cradle, world: &World, side: Quat, done: bool, time: f32) {
-    let warm = hex(EMBER);
     let pulse = if done { 0.15 } else { 0.55 + 0.25 * (time * 3.0).sin() };
     let turn = rig.rot * side;
     let hole = c.open.map(|face| (turn.inverse() * rig.rot * Quat::from_rotation_z(face as f32 * FRAC_PI_2) * Vec3::NEG_Y).x);
-    let mut put = |x: f32, z: f32, size: f32, color: Vec3, power: f32| {
+    let mut put = |x: f32, z: f32, size: f32, color: u32, hot: bool| {
         rig.lucent(StrikeDisc, side * v(x, -HALF, z), side, v(size, 1.0, size), Vec3::splat(1.1));
-        fx::light(rig.out, Box, c.at + turn * v(x, -HALF + 0.09, z), turn, v(4.4 * size, 0.01, 4.4 * size), (color, power), (RUNE, tinted(3, 0, 0.0)));
+        let spot = (c.at + turn * v(x, -HALF, z), turn, size);
+        if hot {
+            awaits(rig.out, spot, color, time);
+        } else {
+            beckon(rig.out, world, spot, color, pulse, time);
+        }
     };
     match (c.kind, hole) {
         (Kind::Heavy, Some(hole)) => {
-            // 먼저 찍은 사람의 바닥쇠는 짝을 기다리는 동안 환하게 탄다.
+            // 먼저 찍은 사람의 바닥쇠는 짝을 기다리는 동안 제 빛깔로 탄다.
             let x = if hole.abs() > 0.5 { hole.signum() * 3.4 } else { 3.4 };
             for (i, (z, color)) in [(-2.6, PAW), (0.5, FEATHER)].into_iter().enumerate() {
                 let hot = c.hits[i].is_some_and(|h| world.tick - h < TOGETHER);
-                put(x, z, 0.85, hex(color), if hot { 1.6 } else { pulse });
+                put(x, z, 0.85, color, hot);
             }
         }
-        (_, Some(hole)) if hole.abs() > 0.5 => put(hole.signum() * 3.6, -1.0, 1.0, warm, pulse),
+        (_, Some(hole)) if hole.abs() > 0.5 => put(hole.signum() * 3.6, -1.0, 1.0, EMBER, false),
         _ => {
             for x in [-3.8, 3.8] {
-                put(x, -1.0, 0.9, warm, pulse);
+                put(x, -1.0, 0.9, EMBER, false);
             }
         }
     }
