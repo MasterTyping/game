@@ -5,10 +5,13 @@
 어느 운영체제든 준비를 마치면 명령은 같습니다.
 
 ```sh
+git lfs install
 git clone https://github.com/MasterTyping/game.git
 cd game
 cargo run --release
 ```
+
+모델 파일(`*.glb`)은 [Git LFS](https://git-lfs.com)로 받습니다. 먼저 설치해 두지 않으면 모델 대신 짧은 글만 받아져서, 빌드는 되어도 게임이 제대로 켜지지 않습니다. 이미 받아 둔 폴더에서는 `git lfs install`과 `git lfs pull`을 차례로 한 번 실행합니다.
 
 그림, 글꼴, 모델은 실행 파일에 모두 들어갑니다. 첫 빌드는 라이브러리까지 컴파일하느라 오래 걸리고, 그다음부터는 바뀐 것만 다시 컴파일합니다.
 
@@ -25,7 +28,7 @@ Rust 1.90 이상이 필요합니다. [rustup](https://rustup.rs)으로 설치하
 ### 윈도우
 
 1. [Visual Studio Build Tools](https://visualstudio.microsoft.com/ko/visual-cpp-build-tools/)에서 **C++를 사용한 데스크톱 개발**을 설치합니다.
-2. [Git](https://git-scm.com/download/win)과 Rust를 설치합니다.
+2. [Git](https://git-scm.com/download/win)과 [Git LFS](https://git-lfs.com), Rust를 설치합니다.
 3. PowerShell을 새로 열고 위의 명령을 실행합니다.
 
 ### 리눅스
@@ -33,7 +36,7 @@ Rust 1.90 이상이 필요합니다. [rustup](https://rustup.rs)으로 설치하
 Ubuntu와 Debian에서는 다음을 설치합니다. `libudev-dev`는 게임패드에 쓰입니다.
 
 ```sh
-sudo apt install build-essential pkg-config libudev-dev
+sudo apt install build-essential pkg-config libudev-dev git-lfs
 ```
 
 실행하려면 Vulkan이나 OpenGL ES를 쓸 수 있는 그래픽 드라이버가 있어야 합니다. 소리는 `libasound.so.2`로 내고, 이 파일이 없으면 소리 없이 켜집니다.
@@ -43,6 +46,8 @@ sudo apt install build-essential pkg-config libudev-dev
 ```sh
 xcode-select --install
 ```
+
+Git LFS는 [git-lfs.com](https://git-lfs.com)에서 받거나, Homebrew가 있으면 `brew install git-lfs`로 설치합니다.
 
 그래픽은 Metal, 소리는 AudioToolbox로 냅니다. 둘 다 macOS에 들어 있어 따로 설치할 것이 없습니다.
 
