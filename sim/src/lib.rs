@@ -1696,7 +1696,10 @@ impl World {
             if before != (floor.coins.len(), floor.key) {
                 coins = Some(p.pos);
             }
-            lit = floor.light(p.pos, &mut p.camp).or(lit);
+            // 떠서 스쳐 지나는 이정표는 켜지지 않는다. 아직 닿지 못한 단에서 이어 하면 되돌아갈 길이 없다.
+            if p.ground.is_some() {
+                lit = floor.light(p.pos, &mut p.camp).or(lit);
+            }
         }
         // 반쪽 열쇠 둘을 들고 앞마당에 돌아오면 하나로 맞물린다.
         let joined = place == Place::Garden && on(garden::HALVES) && self.players.iter().flatten().any(|p| p.active() && floor.room(p.pos) == 0);
@@ -1783,7 +1786,7 @@ impl World {
             .level
             .switches
             .iter()
-            .filter(|s| s.kind == SwitchKind::Target && s.on_until == 0)
+            .filter(|s| s.kind == SwitchKind::Target && s.on_until < self.tick.max(1))
             .flat_map(|s| spots(s, solo));
         let friend = self.players[1 - i].iter().filter(|p| !p.active()).map(|p| p.pos);
         let boss = self.level.floor.iter().filter_map(|f| f.fighting()).map(|b| b.pos);
@@ -2085,7 +2088,7 @@ impl World {
         }
         let friend = self.players[1 - i].as_ref().map(|f| f.pos);
         let near = |at: Vec3| (-6.0..18.0).contains(&(level.progress(at) - s));
-        for switch in level.switches.iter().filter(|s| s.kind == SwitchKind::Target && s.on_until == 0) {
+        for switch in level.switches.iter().filter(|s| s.kind == SwitchKind::Target && s.on_until < self.tick.max(1)) {
             let Some(at) = spots(switch, solo).find(|&at| mine(at) && near(at)) else { continue };
             match switch.order {
                 None => attack = true,

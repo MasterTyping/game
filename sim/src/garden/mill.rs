@@ -4,8 +4,8 @@
 use glam::{Vec2, Vec3};
 
 use super::{HALVES, MILL};
-use crate::camera::{CLIMB, Shot, View, Way};
-use crate::castle::{Blade, Drop, HEDGE, Lamp, Mover};
+use crate::camera::{CLIMB, SECTION, Shot, View, Way};
+use crate::castle::{Blade, Drop, Lamp, Mover};
 use crate::level::{EnemyKind, Lesson, Level, Look, Sign, Switch, SwitchKind};
 use crate::rooms::{Bot, bell, plate, slide};
 use crate::rpg::Element;
@@ -22,7 +22,7 @@ pub(super) const LEAVE: (Vec3, Vec3) = (Vec3::new(45.5, 0.0, 0.0), Vec3::NEG_X);
 
 pub const KEY: usize = MILL + 1;
 const SAILS: usize = MILL + 2;
-const BRAKE: usize = MILL + 3;
+pub const BRAKE: usize = MILL + 3;
 const SCALE: usize = MILL + 4;
 const GRIST: usize = MILL + 5;
 const STONE: usize = MILL + 6;
@@ -42,16 +42,25 @@ const FAR: Vec3 = Vec3::new(39.6, 35.5, 0.0);
 pub const HALF: Vec3 = Vec3::new(7.0, 48.4, 0.0);
 /// 뛰어내리는 통의 동쪽 끝.
 const CHUTE: f32 = 3.8;
+/// 통의 꼭대기.
+const SKY: f32 = 60.0;
 
 /// `at`은 방의 서쪽 끝 x다.
 pub(super) fn build(l: &mut Level, at: f32) {
     let v = |x: f32, y: f32, z: f32| Vec3::new(at + x, y, z);
     let [north, south] = DEEP;
-    l.chamber([at, at + WIDE], DEEP, [52.0, 52.0, 52.0, HEDGE]);
+    // 밟는 통은 꼭대기의 폭 그대로이고, 탑이 좁아지는 것은 두꺼운 벽의 바깥이 보여 준다.
+    l.ground([at, at + WIDE], DEEP);
+    for (from, to, look) in [
+        (v(-1.0, -2.0, north), v(0.0, SKY, south), Look::Stage), (v(WIDE, -2.0, north), v(WIDE + 1.0, SKY, south), Look::Stage),
+        (v(-1.0, -2.0, north - 1.0), v(WIDE + 1.0, SKY, north), Look::Unseen), (v(-1.0, -2.0, south), v(WIDE + 1.0, SKY, south + 1.0), Look::Unseen),
+    ] {
+        l.wall(from, to, look);
+    }
     let deck = |l: &mut Level, [west, east]: [f32; 2], y: f32| {
-        l.slab(v((west + east) / 2.0, y, 0.0), Vec2::new(east - west, 12.0), Look::Prop);
+        l.slab(v((west + east) / 2.0, y, 0.0), Vec2::new(east - west, 12.0), Look::Stage);
     };
-    let wall = |l: &mut Level, [west, east]: [f32; 2], [low, high]: [f32; 2]| l.wall(v(west, low, north), v(east, high, south), Look::Prop);
+    let wall = |l: &mut Level, [west, east]: [f32; 2], [low, high]: [f32; 2]| l.wall(v(west, low, north), v(east, high, south), Look::Stage);
 
     for (span, y) in [([CHUTE, 12.0], 5.5), ([16.0, 30.6], 11.0), ([15.6, 25.2], 19.2), ([30.6, 41.4], 23.0), ([CHUTE, 16.0], 23.0), ([13.8, 24.0], 35.5), ([39.0, WIDE], 35.5), ([45.0, WIDE], 39.0), ([13.8, 44.0], 42.5), ([CHUTE, 18.0], 47.0)] {
         deck(l, span, y);
@@ -119,11 +128,11 @@ pub(super) fn build(l: &mut Level, at: f32) {
     // 8 곡식 저울: 뒤쪽 접시에 돌기둥을 세우면 들보 너머의 문이 열리고, 그리로 덩굴을 놓아 건넌다.
     // 천장이 낮아 뛰어서는 건너지 못한다.
     l.switches.push(Switch { kind: SwitchKind::Plate, ..bell(SCALE, at * Vec3::X + PAN, Some(30)) });
-    l.wall(v(24.0, 37.7, north), v(39.4, 41.8, south), Look::Prop);
+    l.wall(v(24.0, 37.7, north), v(39.4, 41.8, south), Look::Stage);
     let door = l.wall(v(39.0, 35.5, north), v(39.4, 37.7, south), Look::Gate(SCALE));
     slide(l, SCALE, door, Vec3::NEG_Z * 14.0, true);
     l.anchor(at * Vec3::X + FAR, None);
-    l.slab(v(31.5, 33.3, 0.0), Vec2::new(15.0, 12.0), Look::Prop);
+    l.slab(v(31.5, 33.3, 0.0), Vec2::new(15.0, 12.0), Look::Stage);
     for x in [23.6, 39.0] {
         wall(l, [x, x + 0.4], [32.6, 34.8]);
     }
@@ -183,8 +192,16 @@ pub(super) fn build(l: &mut Level, at: f32) {
     let sail = Shot { back: 15.0, ahead: 0.0, ..CLIMB };
     l.zone(v(CHUTE, 22.6, north), v(12.9, 34.5, south), View::Chase { way: Way::Line(Vec3::NEG_Z), shot: sail });
     l.zone(v(-1.0, 7.0, north), v(CHUTE - 0.4, 46.6, south), View::fall(Vec3::NEG_Z));
-    l.floor_mut().reveals.push((4, View::fixed(v(24.0, 30.0, 66.0), v(24.0, 25.0, 0.0))));
-    l.zone(v(-1.0, -20.0, north), v(WIDE + 1.0, 60.0, south), View::side(Vec3::NEG_Z, Vec3::ZERO));
+    l.floor_mut().reveals.push((4, View::glide([v(16.0, 7.0, 34.0), v(24.0, 29.0, 58.0)], [v(18.0, 5.0, 0.0), v(24.0, 26.0, 0.0)])));
+    // 장치가 풀리면 멈추지 않고, 탑이 잘린 남쪽에서 푼 사람과 열린 길을 함께 담는다.
+    for (group, x, y) in [(STONE, 17.0, 6.0), (STEAM, 24.0, 18.0), (SAILS, 28.0, 25.0), (BRAKE, 10.0, 31.0), (SCALE, 28.0, 38.0)] {
+        l.beat(group, 75, View::glide([v(x - 2.0, y + 3.0, 29.0), v(x + 1.0, y + 2.0, 26.0)], [v(x, y, 0.0); 2]));
+    }
+    // 밑에서는 다가가고, 날개와 꼭대기에서는 물러서 탑 너머의 하늘까지 담는다.
+    for (west, low, high, back) in [(0.0, -20.0, 10.0, 15.0), (39.0, 16.8, 33.0, 21.0), (0.0, 33.0, 60.0, 20.0), (0.0, 10.0, 33.0, SECTION.back)] {
+        // 둘이 같은 높이에 있으면 똑같은 반쪽을 둘 보여 주지 않고 한 화면에 담는다.
+        l.both(v(west - 1.0, low, north), v(WIDE + 1.0, high, south), View::Side { dir: Vec3::NEG_Z, at: Vec3::ZERO, shot: Shot { back: back * 0.85, up: 2.0, ..SECTION } });
+    }
 }
 
 pub(super) fn goal(w: &World) -> &'static str {
@@ -378,7 +395,7 @@ fn scale(bot: &Bot, at: f32) -> Input {
 mod tests {
     use super::*;
     use crate::castle::Place;
-    use crate::garden::maze::trial;
+    use crate::garden::maze::{never_waits, trial};
     use crate::rpg::Skill;
 
     const ROOM: (fn(&mut Level, f32), fn(&Bot, f32) -> Input, usize) = (build, bot, MILL);
@@ -399,6 +416,11 @@ mod tests {
                 trial(ROOM, (WIDE, ENTER.0), players, (camp, lit), None);
             }
         }
+    }
+
+    #[test]
+    fn nobody_alone_waits_long() {
+        never_waits(ROOM, WIDE, ENTER.0);
     }
 
     #[test]

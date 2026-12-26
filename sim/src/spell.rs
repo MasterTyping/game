@@ -541,12 +541,14 @@ impl World {
     fn gust(&mut self, i: usize) -> bool {
         let Some(p) = &self.players[i] else { return false };
         let (from, dir) = (p.pos, p.facing);
+        // 바람에 실린 사람의 돌풍은 물길을 타고 멀리 간다. 걷는 사람의 거리로는 스쳐 지나는 사이에 닿지 않는다.
+        let reach = if p.stream.is_some() { GUST_RANGE * 2.0 } else { GUST_RANGE };
         let tick = self.tick;
         let level = &self.level;
         let blown = |at: Vec3| {
             let to = at - from;
             let flat = to.with_y(0.0);
-            to.length() < GUST_RANGE && (flat.length() < 1.2 || flat.normalize().dot(dir) > GUST_COS) && level.same_room(at, from)
+            to.length() < reach && (flat.length() < 1.2 || flat.normalize().dot(dir) > GUST_COS) && level.same_room(at, from)
         };
         let friend = self.players[1 - i].as_ref().is_some_and(|f| f.active() && blown(f.pos));
         let lit = level.switches.iter().any(|s| s.kind == SwitchKind::Brazier && s.on_until >= tick && blown(s.pos));

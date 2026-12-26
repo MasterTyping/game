@@ -852,9 +852,10 @@ impl World {
         self.reveal = new.and_then(|f| f.reveals.iter().find(|r| r.0 == room)).map(|r| (r.1, 0, REVEAL));
     }
 
-    /// 놀이를 멈추지 않고 `ticks`동안 `view`를 비춘다. 싸우거나 떠 있거나 적이 가까워 눈을 떼면 안 될 때와, 누군가 그 화면에 담기지 않을 때와, 흔들림이 적은 설정에서는 비추지 않고 `false`다.
+    /// 놀이를 멈추지 않고 `ticks`동안 `view`를 비춘다. 싸우거나 회오리 밖에서 떠 있거나 적이 가까워 눈을 떼면 안 될 때와, 누군가 그 화면에 담기지 않을 때와, 흔들림이 적은 설정에서는 비추지 않고 `false`다.
     pub(crate) fn moment(&mut self, view: View, ticks: u32) -> bool {
-        let safe = |p: &Player| (p.ground.is_some() || p.ride.is_some() || p.stream.is_some() || p.adrift > 0) && !self.level.enemies.iter().any(|e| e.alive && e.pos.distance(p.pos) < DANGER);
+        let held = |p: &Player| self.level.floor.as_ref().is_some_and(|f| f.spells.whirls(p.pos));
+        let safe = |p: &Player| (p.ground.is_some() || held(p) || p.ride.is_some() || p.stream.is_some() || p.adrift > 0) && !self.level.enemies.iter().any(|e| e.alive && e.pos.distance(p.pos) < DANGER);
         let free = !self.calm && self.reveal.is_none() && self.level.floor.as_ref().is_some_and(|f| f.fighting().is_none());
         let free = free && self.players.iter().flatten().filter(|p| p.active()).all(|p| safe(p) && view.timed(0.0).middle().is_some_and(|pose| pose.frames(p.pos)));
         if free {
@@ -1234,7 +1235,7 @@ mod tests {
             for room in 0..Level::of(place).floor_mut().edges.len() - 1 {
                 let mut w = World::new(Level::of(place));
                 (0..2).for_each(|i| w.join(i));
-                // 첫 방을 여는 화면은 다른 방으로 옮겨 놓은 사람을 비추지 않는다.
+                // 방의 첫인상은 `a_gliding_opening_fills_one_screen`에서 본다. 여기서는 끝난 뒤를 잰다.
                 w.reveal = None;
                 let [west, east] = w.level.floor_mut().span(room);
                 let floor = w.level.floor_mut();

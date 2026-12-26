@@ -3,7 +3,8 @@
 use glam::{Vec2, Vec3};
 
 use crate::castle::Floor;
-use crate::level::{Level, Switch, SwitchKind};
+use crate::level::{Level, Look, Switch, SwitchKind};
+use crate::rpg::Event;
 use crate::{DT, Input, JUMP_SPEED, MAX_SPEED, Player, RADIUS, Special, World};
 
 /// 눈에 보이는 굵기의 절반과, 몸이 이만큼 가까워야 실린다.
@@ -30,11 +31,20 @@ const WAKE: f32 = 70.0;
 const STEP: f32 = 0.25;
 /// 회오리가 이 안에 서야 물길이 뜬다.
 const LIFT_REACH: f32 = 3.0;
+/// 돌기둥이 이 안에 서야 물길에 걸리고, 걸리는 물길에는 갈라지기 이만큼 전부터 실리지 않는다. 돌기둥 곁에서 바로 올라타지 않고 한 바퀴를 돈다.
+const STOP_REACH: f32 = 1.6;
+const UPSTREAM: f32 = 8.0;
 const SAMPLES: usize = 48;
+/// 여럿이 함께 타는 넓은 비행: 굵기의 절반, 실리는 거리, 비켜 가는 너비, 처음부터 실리는 길이, 차분한 화면에서의 빠르기.
+const WIDE: [f32; 5] = [3.5, 3.2, 2.4, 20.0, 0.64];
+/// 제 바람이 저를 밀어낼 때의 정원의 몸짓.
+const REFUSED: u8 = 3;
+/// 굽이에서 화면이 눕는 정도.
+const LEAN: f32 = 1.6;
 
 #[derive(Clone, Debug)]
 pub struct Current {
-    /// 갈 수 있는 물길들. 돌리면 1, 띄우면 2(돌릴 수 없는 것은 1)를 더한 번째 길로 흐른다. 마지막이 건너편에 닿는 길이다. 갈라지기 전까지는 모두 같다.
+    /// 갈 수 있는 물길들. 돌리면 1, 띄우거나 막으면 2(돌릴 수 없는 것은 1)를 더한 번째 길로 흐른다. 마지막이 건너편에 닿는 길이다. 갈라지기 전까지는 모두 같다.
     pub lines: Vec<Vec<Vec3>>,
     pub speed: f32,
     /// 이 번호가 켜져야 불기 시작한다.
@@ -43,15 +53,22 @@ pub struct Current {
     pub turn: Option<usize>,
     /// 회오리를 세울 자리.
     pub lift: Option<Vec3>,
+    /// 돌기둥을 세워 물길을 막을 자리. 막힌 물길은 기둥을 타고 솟는다.
+    pub stop: Option<Vec3>,
     /// 마지막 길로 실려 온 사람이 켜는 번호. 끝에서 뛰어내려도 그 단을 디디면 켠다. 켜지면 물길이 그 길에 멎어 짝도 건넌다.
     pub arrive: Option<usize>,
+    /// 넓은 비행의 한 토막. 점프로 내리지 못하고, 끝나면 내려놓지 않고 바로 뒤의 물길로 잇는다. `arrive`가 있는 토막에서 내린다.
+    pub flight: bool,
+    /// 이어달리기의 물길이면, 먼저 건너간 사람이 쓸 건너편의 바람개비 번호와 회오리를 세울 자리. 둘일 때 제가 돌리거나 띄운 바람은 저를 싣지 않아, 짝이 이어 주어야 건넌다.
+    /// 길은 셋이다: 되돌아오는 길, 돌린 길(2P가 탄다), 띄운 길(1P가 탄다). 아무것도 기억하지 않으므로 누가 언제 들어오고 나가도 이어진다.
+    pub relay: Option<(usize, Vec3)>,
     /// 지금 흐르는 길.
     pub line: usize,
     /// 물길들이 갈라지는 곳까지의 거리.
-    pub(crate) fork: f32,
+    pub fork: f32,
     /// 옮겨 가기 전의 모양과 옮겨 간 정도.
     pub(crate) from: Vec<Vec3>,
-    pub(crate) swept: f32,
+    pub swept: f32,
     /// 부는 세기(0~1).
     pub flow: f32,
 }
@@ -76,7 +93,7 @@ impl Current {
         let same = |n: &usize| lines.iter().all(|l| l.get(*n).is_some_and(|p| p.distance(lines[0][*n]) < 0.2));
         let fork = if lines.len() == 1 { 0.0 } else { (0..lines[0].len()).take_while(same).count() as f32 * STEP - STEP };
         assert!(lines.len() == 1 || fork > 1.0, "물길이 처음부터 갈라진다");
-        Self { from: vec![], lines, speed: 11.0, wakes: None, turn: None, lift: None, arrive: None, line: 0, fork, swept: 1.0, flow: 0.0 }
+        Self { from: vec![], lines, speed: 11.0, wakes: None, turn: None, lift: None, stop: None, arrive: None, flight: false, relay: None, line: 0, fork, swept: 1.0, flow: 0.0 }
     }
 
     pub fn length(&self, line: usize) -> f32 {
@@ -109,6 +126,16 @@ impl Current {
         self.length(self.line)
     }
 
+    /// 눈에 보이는 굵기의 절반.
+    pub fn radius(&self) -> f32 {
+        if self.flight { WIDE[0] } else { RADIUS_SEEN }
+    }
+
+    /// 뒤의 물길로 이어지는지.
+    pub fn onward(&self) -> bool {
+        self.flight && self.arrive.is_none()
+    }
+
     /// 물길이 건너편에 닿아 있는지.
     pub fn delivers(&self) -> bool {
         self.flow > 0.0 && self.line + 1 == self.lines.len()
@@ -124,15 +151,17 @@ impl Current {
     /// `n`번 물길인 이것에 `p`가 실릴 자리인지.
     fn catch(&self, n: usize, p: &Player) -> Option<Ride> {
         let line = &self.lines[self.line];
-        let end = line.len() - (MOUTH / STEP) as usize;
+        let end = if self.flight { (WIDE[3] / STEP) as usize } else { line.len() - (MOUTH / STEP) as usize };
+        let reach = if self.flight { WIDE[1] } else { CATCH };
+        let end = if self.stop.is_some() { end.min(((self.fork - UPSTREAM) / STEP) as usize) } else { end };
         let near = |k: &usize| line[*k].distance_squared(p.pos);
         // 듬성듬성 훑은 뒤 가까운 데만 자세히 본다.
-        let rough = (0..end).step_by(4).min_by(|a, b| near(a).total_cmp(&near(b))).filter(|k| near(k) < 9.0)?;
+        let rough = (0..end).step_by(4).min_by(|a, b| near(a).total_cmp(&near(b))).filter(|k| near(k) < (reach + 1.5) * (reach + 1.5))?;
         let k = (rough.saturating_sub(3)..(rough + 4).min(end)).min_by(|a, b| near(a).total_cmp(&near(b)))?;
         let way = self.way(self.line, k as f32 * STEP);
         let far = k as f32 * STEP + (p.pos - line[k]).dot(way);
         let settled = self.swept >= 1.0 || far < self.fork;
-        if self.flow < 1.0 || !settled || far < 0.0 || near(&k) > CATCH * CATCH {
+        if self.flow < 1.0 || !settled || far < 0.0 || near(&k) > reach * reach {
             return None;
         }
         let off = p.pos - self.at(self.line, far);
@@ -192,7 +221,7 @@ fn smooth(points: &[Vec3]) -> Vec<Vec3> {
 impl Floor {
     /// 이 번호가 돌리는 물길이 있는지. 그런 바람개비는 때가 되면 늘 되돌아간다.
     pub fn steers(&self, group: usize) -> bool {
-        self.currents.iter().any(|c| c.turn == Some(group))
+        self.currents.iter().any(|c| [c.turn, c.relay.map(|r| r.0)].contains(&Some(group)))
     }
 }
 
@@ -211,20 +240,25 @@ impl Level {
 impl World {
     /// 스위치와 회오리를 보고 물길을 옮긴다.
     pub(crate) fn step_currents(&mut self) {
+        if let Some(floor) = self.level.floor.as_mut().filter(|f| !f.currents.is_empty()) {
+            floor.bank = [0.0; 2];
+        }
         let Some(floor) = &self.level.floor else { return };
         let on = |g: usize| self.level.group_on(g, self.tick);
         let lifted = |at: Vec3| floor.spells.whirl.as_ref().is_some_and(|w| w.wind.pos.distance(at) < LIFT_REACH);
-        let riders = |n: usize| self.players.iter().flatten().filter_map(|p| p.stream).any(|r| r.current == n);
+        let stopped = |at: Vec3| floor.spells.pillar.as_ref().is_some_and(|p| p.foot.distance(at) < STOP_REACH);
+        let riders = |n: usize, line: usize| self.players.iter().flatten().filter_map(|p| p.stream).any(|r| r.current == n && (r.line == line || floor.currents[n].relay.is_none()));
         // 바깥 문이 열리면 모두 멎어, 되돌아 걷는 사람을 엉뚱한 데로 데려가지 않는다.
-        let done = floor.currents.last().and_then(|c| c.arrive).is_some_and(on);
+        let done = floor.currents.iter().rfind(|c| c.relay.is_none()).and_then(|c| c.arrive).is_some_and(on);
         // 뒤의 물길까지 닿은 사람이 있으면 앞의 물길도 멎어 짝이 따라온다.
         let passed = |n: usize| floor.currents[n..].iter().any(|c| c.arrive.is_some_and(on));
         let picks: Vec<_> = floor.currents.iter().enumerate().map(|(n, c)| {
             let last = c.lines.len() - 1;
-            let bits = [c.turn.map(on), c.lift.map(lifted)].into_iter().flatten().enumerate();
+            let bits = [c.turn.map(|g| on(g) || c.relay.is_some_and(|r| on(r.0))), c.lift.map(|at| lifted(at) || c.relay.is_some_and(|r| lifted(r.1))), c.stop.map(stopped)].into_iter().flatten().enumerate();
             // 건너편으로 가는 동안에는 되돌아가지 않아 탄 사람이 허공에 놓이지 않는다.
-            let stays = c.line == last && riders(n) || passed(n) || done;
-            (if stays { last } else { bits.map(|(k, on)| usize::from(on) << k).sum::<usize>().min(last) }, c.wakes.is_none_or(on))
+            let held = if c.relay.is_some() { c.line > 0 } else { c.line == last };
+            let stays = held && riders(n, c.line);
+            (if stays { c.line } else if c.relay.is_none() && (passed(n) || done) { last } else { bits.map(|(k, on)| usize::from(on) << k).sum::<usize>().min(last) }, c.wakes.is_none_or(on))
         }).collect();
         // 이어서 할 때는 처음부터 불고 있다.
         let start = self.time() < 2;
@@ -235,8 +269,23 @@ impl World {
         }
     }
 
+    /// 지금 흐르는 `c`가 `i`를 싣는지. 이어달리기의 물길은 짝이 이어 준 것만 싣는다.
+    pub fn carries(&self, c: &Current, i: usize) -> bool {
+        let turned = || c.turn.into_iter().chain(c.relay.map(|r| r.0)).any(|g| self.level.group_on(g, self.tick));
+        c.relay.is_none() || self.solo() || match c.line {
+            0 => true,
+            1 => i == 1,
+            _ => i == 0 || turned(),
+        }
+    }
+
     /// 바람길에 실려 있거나 막 실렸으면 그만큼 옮기고 `true`. 내린 틱부터는 보통 몸이다.
     pub(crate) fn step_ride(&mut self, i: usize, input: Input, wish: Vec3) -> bool {
+        if self.drift(i, wish) {
+            return true;
+        }
+        let mine: Vec<bool> = self.level.floor.iter().flat_map(|f| &f.currents).map(|c| self.carries(c, i)).collect();
+        let tick = self.tick;
         let Some(p) = &mut self.players[i] else { return false };
         let Some(floor) = &self.level.floor else { return false };
         p.adrift = p.adrift.saturating_sub(1);
@@ -248,19 +297,39 @@ impl World {
         let free = p.adrift == 0 && p.hook.is_none() && !p.pounding;
         let fresh = || floor.currents.iter().enumerate().find_map(|(n, c)| c.catch(n, p));
         let Some(mut ride) = p.stream.or_else(|| if free { fresh() } else { None }) else { return false };
-        let c = &floor.currents[ride.current];
-        if ride.far < c.fork {
+        if p.stream.is_none() && !mine[ride.current] {
+            // 제 바람은 맞바람이 되어 부드럽게 물러서게 한다.
+            let way = floor.currents[ride.current].way(ride.line, ride.far).with_y(0.0).normalize_or_zero();
+            p.vel -= way * (p.vel.dot(way) + 2.5).max(0.0);
+            let at = p.pos;
+            if tick % 30 == 0 {
+                self.notify(Event::Cue(REFUSED), at);
+            }
+            return false;
+        }
+        let mut c = &floor.currents[ride.current];
+        if c.onward() && ride.far >= c.length(ride.line) {
+            ride.far -= c.length(ride.line);
+            ride.current += 1;
+            c = &floor.currents[ride.current];
+            ride.line = c.line;
+        }
+        if ride.far < c.fork && mine[ride.current] {
             ride.line = c.line;
         }
         let long = c.length(ride.line);
-        let settling = long - ride.far < SETTLE[0];
-        ride.speed += (if settling { SETTLE[1] } else { c.speed } - ride.speed).clamp(-EASE * DT, EASE * DT);
+        let settling = !c.onward() && long - ride.far < SETTLE[0];
+        let pace = c.speed * if c.flight && self.calm { WIDE[4] } else { 1.0 };
+        ride.speed += (if settling { SETTLE[1] } else { pace } - ride.speed).clamp(-EASE * DT, EASE * DT);
         ride.far += ride.speed * DT;
         let way = c.way(ride.line, ride.far);
+        if c.flight {
+            p.jump_buffer = 0;
+        }
         let jumped = p.jump_buffer > 0;
-        if jumped || ride.far >= long {
+        if jumped || ride.far >= long && !c.onward() {
             p.alight(way * ride.speed + Vec3::Y * if jumped { JUMP_SPEED * 0.8 } else { 0.0 });
-            p.bound = c.arrive.filter(|_| ride.line + 1 == c.lines.len()).or(p.bound);
+            p.bound = c.arrive.filter(|_| c.flight || ride.line + 1 == c.lines.len()).or(p.bound);
             let reached = if jumped { None } else { p.bound.take() };
             for s in self.level.switches.iter_mut().filter(|s| s.kind == SwitchKind::Landing && Some(s.group) == reached) {
                 s.on_until = u32::MAX;
@@ -268,7 +337,7 @@ impl World {
             return false;
         }
         let [right, up] = frame(way);
-        let want = Vec2::X * wish.dot(right) * DRIFT;
+        let want = Vec2::X * wish.dot(right) * if c.flight { WIDE[2] } else { DRIFT };
         ride.drift += ((want - ride.off) * PULL * PULL - ride.drift * 2.0 * PULL) * DT;
         ride.off += ride.drift * DT;
         let to = c.at(ride.line, ride.far) + right * ride.off.x + up * ride.off.y;
@@ -278,7 +347,8 @@ impl World {
         let steps = (by.length() / (RADIUS * 0.5)).ceil().max(1.0);
         for _ in 0..steps as u32 {
             p.pos += by / steps;
-            for block in &self.level.blocks {
+            // 틈을 막은 보이지 않는 막은 이어달리기의 물길에 실린 사람만 지난다.
+            for block in self.level.blocks.iter().filter(|b| c.relay.is_none() || b.look != Look::Unseen) {
                 if let Some((n, depth)) = block.push_out(p.pos, RADIUS) {
                     p.pos += n * depth;
                 }
@@ -286,7 +356,8 @@ impl World {
         }
         p.vel = (p.pos - p.prev_pos) / DT;
         // 기둥이나 벽에 걸리면 놓친다.
-        let lost = p.pos.distance(to) > 0.9;
+        let lost = !c.flight && p.pos.distance(to) > 0.9;
+        let bank = if c.flight { (c.way(ride.line, ride.far + 4.0).cross(way).y) * LEAN } else { 0.0 };
         p.facing = p.facing.lerp(way.with_y(0.0).normalize_or(p.facing), 0.18).normalize_or(p.facing);
         (p.ground, p.rolling, p.dash, p.coyote, p.launch_window, p.thrown, p.flip) = (None, false, 0, 0, 0, 0, 0);
         (p.jump_rising, p.flung, p.dash_ready, p.air_jump) = (false, [false; 2], true, true);
@@ -298,13 +369,14 @@ impl World {
         }
         // 누른 채로 내려도 그 점프가 새로 눌린 것이 되지 않는다.
         p.held = input;
+        self.level.floor_mut().bank[i] = bank;
         true
     }
 }
 
 impl Player {
     /// 바람길에서 `vel`로 내린다.
-    fn alight(&mut self, vel: Vec3) {
+    pub(crate) fn alight(&mut self, vel: Vec3) {
         (self.stream, self.adrift, self.vel) = (None, ADRIFT, vel);
         (self.ground, self.coyote, self.jump_buffer, self.gliding, self.jump_rising) = (None, 0, 0, false, false);
     }
@@ -316,7 +388,6 @@ mod tests {
 
     use super::*;
     use crate::castle::Place;
-    use crate::level::Look;
     use crate::rooms::{self, DELIVERED};
     use crate::rpg::Skill;
     use crate::spell::{Spell, Whirl};
@@ -339,7 +410,10 @@ mod tests {
     /// 어느 길도 몸이 비켜 다닐 만큼 벽과 단에서 떨어져 있고, 끝은 디딜 바닥이다.
     #[test]
     fn every_line_is_clear_and_ends_on_firm_ground() {
-        let w = world(&[0], &[]);
+        let mut w = world(&[0], &[]);
+        // 우물의 물길은 가운데 갱의 문이 다 내려간 뒤에야 깨어난다.
+        w.level.switches.iter_mut().filter(|s| s.group == rooms::ORB).for_each(|s| s.on_until = u32::MAX);
+        (0..240).for_each(|_| w.step([IDLE; 2]));
         let mut bad = vec![];
         for (n, c) in currents(&w).iter().enumerate() {
             for (m, line) in c.lines.iter().enumerate() {

@@ -1,33 +1,20 @@
-//! 정원의 무너진 쪽: 지붕이 반쯤 내려앉은 신자석, 지하 서고인 미로, 성벽의 긴 회랑.
+//! 정원의 무너진 쪽: 지붕이 반쯤 내려앉은 신자석, 지붕이 사라진 엉겅퀴밭, 하늘로 오르는 성벽.
 
 use super::*;
 
 /// 골짜기의 바퀴 방, 무너진 신자석, 지붕이 내려앉은 자리, 높은 성가대석. 좁은 토막은 길의 바로 옆까지 벽을 당긴다.
 pub const MEADOW: Hall = Hall {
     sections: &[
-        section(0.0, 95.0, 22.0, 32.0, 1, Kind::Broken).narrow(21.3, 6.3),
-        section(95.0, 204.0, 29.0, 38.0, 2, Kind::Broken),
+        section(0.0, 204.0, 29.0, 38.0, 2, Kind::Broken),
         section(204.0, 314.0, 29.0, 38.0, 2, Kind::Open),
         section(314.0, END, 42.0, 52.0, 1, Kind::Broken).narrow(21.3, 0.0),
     ],
-    step: 15.67, shut: 0.6, pit: -24.0, lights: 0.0, lit: Some(3), glass: [1.0, 1.8, 1.0, 0.35], ..HALL
+    step: 15.67, shut: 0.6, pit: -24.0, lights: 0.0, lit: Some(2), glass: [1.0, 1.8, 1.0, 0.35], ..HALL
 };
-/// 가운데 새장 위의 구멍으로 달빛이 떨어지는 지하 서고와, 책장 사이의 긴 통로.
-/// 위에서 보는 카메라의 눈보다 천장이 낮아야 사람을 가리지 않는다.
-pub const MAZE: Hall = Hall {
-    sections: &[section(0.0, 65.0, 16.0, 24.0, 3, Kind::Broken), section(65.0, END, 12.0, 18.0, 1, Kind::Vault).narrow(25.3, 25.3)],
-    step: 8.0, moon: Moon::Oculus { at: Vec2::new(44.6, 12.9), radius: 7.0 }, lights: 48.0, ..HALL
-};
-/// 긴 회랑, 두 줄 다리의 홀, 큰 탑의 밑, 무너지는 회랑.
-pub const WALL: Hall = Hall {
-    sections: &[
-        section(0.0, 184.0, 14.0, 22.0, 3, Kind::Broken),
-        section(184.0, 367.0, 25.0, 35.0, 3, Kind::Broken),
-        section(367.0, 388.0, 51.0, 61.0, 3, Kind::Vault),
-        section(388.0, END, 38.0, 48.0, 3, Kind::Broken),
-    ],
-    step: 14.0, shut: 0.6, pit: -20.0, lights: 0.0, lit: Some(3), glass: [1.0, 1.8, 1.0, 0.35], ..HALL
-};
+/// 지붕이 모두 내려앉아 달빛이 고루 드는 마당과, 남은 벽.
+pub const MAZE: Hall = Hall { sections: &[section(0.0, END, 17.0, 26.0, 2, Kind::Open)], step: 8.5, moon: Moon::Open, shine: 0.7, shut: 0.35, pit: -12.0, lights: 0.0, ..HALL };
+/// 하늘로 감아 오르는 성벽. 벽도 지붕도 없이 달빛과 안개 속에 선다.
+pub const WALL: Hall = Hall { sections: &[section(0.0, END, 70.0, 80.0, 1, Kind::Open)], step: 14.0, bare: [true; 4], moon: Moon::Open, shine: 0.8, shut: 0.0, pit: -26.0, lights: 0.0, ..HALL };
 
 #[cfg(test)]
 mod tests {

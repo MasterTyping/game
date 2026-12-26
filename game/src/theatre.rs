@@ -2,9 +2,9 @@
 
 use glam::{Mat4, Quat, Vec3, Vec3Swizzles, Vec4};
 use sim::castle::{Floor, Net};
-use sim::current::{Current, RADIUS_SEEN};
+use sim::current::Current;
 use sim::level::{Level, Look, SwitchKind};
-use sim::rooms::{APRON, BOWL_AXIS, DELIVERED, EXIT, HALL, SEATS, STUMP, TIERS, maw, round, wedges};
+use sim::rooms::{APRON, BOWL_AXIS, DELIVERED, EXIT, HALL, SEATS, SPANS, STUMP, TIERS, maw, round, wedges};
 use sim::World;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
@@ -13,11 +13,11 @@ use crate::fx;
 use crate::garden::THEME;
 use crate::hud::COLORS;
 use crate::models::{hex, instance, random};
-use crate::render::{BRICK, Instance, PLAIN, STREAM};
+use crate::render::{BRICK, GLOW, Instance, PLAIN, STREAM};
 use crate::shapes::Shape::{self, *};
 
 /// 땅과 겹치는 단의 모형을 이만큼 띄워 깜박이지 않게 한다. 바닥에 그리는 빛은 이보다 높다.
-const PROUD: f32 = 0.025;
+pub(crate) const PROUD: f32 = 0.025;
 /// 모형의 돌빛이 어두워 이만큼 밝힌다.
 const PALE: f32 = 1.9;
 /// 어둠 속에 가라앉은 옛 무대의 높이.
@@ -25,7 +25,7 @@ const STAGE: f32 = -17.0;
 /// 물길의 한 토막의 대강의 길이. 짧을수록 굽이가 매끄럽다.
 const PIECE: f32 = 3.6;
 
-fn stone(out: &mut Vec<Instance>, shape: Shape, at: Vec3, turn: Quat, size: Vec3) {
+pub(crate) fn stone(out: &mut Vec<Instance>, shape: Shape, at: Vec3, turn: Quat, size: Vec3) {
     out.push(instance(shape, at, turn, size, (hex(THEME.trim) * PALE).extend(1.0), BRICK));
 }
 
@@ -33,9 +33,9 @@ fn slice(out: &mut Vec<Instance>, shape: Shape, y: f32, a: f32) {
     stone(out, shape, BOWL_AXIS.with_y(y), Quat::from_rotation_y(a.to_radians()), Vec3::ONE);
 }
 
-/// 극장의 허공을 받치는 그물인지.
+/// 극장과 회랑의 허공을 받치는 그물인지.
 pub fn holds(floor: &Floor, net: &Net) -> bool {
-    !floor.currents.is_empty() && net.low.x == APRON[0]
+    !floor.currents.is_empty() && (net.low.x == APRON[0] || net.high.x == SPANS[0][1])
 }
 
 pub fn decor(out: &mut Vec<Instance>, level: &Level) {
@@ -102,20 +102,38 @@ pub fn alive(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
             slice(out, TierA, b.center.y + b.half.y + PROUD, (-off.z).atan2(off.x).to_degrees());
         }
     }
+    winds(out, world, floor, None, time, t);
+}
+
+/// 물길들과 탄 사람들. `room`이 있으면 그 방의 물길만 그린다.
+pub(crate) fn winds(out: &mut Vec<Instance>, world: &World, floor: &Floor, room: Option<usize>, time: f32, t: f32) {
     let glow = hex(forms::color(Some(sim::rpg::Element::Wind)));
-    for (n, c) in floor.currents.iter().enumerate() {
+    for (n, c) in floor.currents.iter().enumerate().filter(|(_, c)| room.is_none_or(|r| floor.room(c.at(0, 0.0)) == r)) {
         // 지금 탈 것만 또렷하고 나머지는 물러나, 사람과 단이 바람에 묻히지 않는다.
         // 타고 가는 사람에게는 제 물길만 남는다.
-        let near = world.players.iter().flatten().map(|p| p.stream.map_or(p.pos.distance(c.at(0, 2.0)), |r| if r.current == n { 0.0 } else { f32::INFINITY })).fold(f32::INFINITY, f32::min);
+        let near = world.players.iter().flatten().map(|p| p.stream.map_or(p.pos.distance(c.at(0, 2.0)), |r| if r.current == n || c.flight { 0.0 } else { f32::INFINITY })).fold(f32::INFINITY, f32::min);
         let riders: Vec<f32> = world.players.iter().flatten().filter_map(|p| p.stream).filter(|r| r.current == n).map(|r| r.far).collect();
         stream(out, c, n as u32, time, 0.12 + 0.88 * ((22.0 - near) / 10.0).clamp(0.0, 1.0), &riders);
+        // 이어지는 토막에는 입도 끝도 없다.
+        if c.onward() {
+            continue;
+        }
         let (at, turn) = maw(c);
         // 잠든 석수도 목 깊은 데서 옅게 숨 쉰다.
-        let breath = 0.25 + 0.75 * c.flow;
+        let breath = if c.flight { 0.0 } else { 0.25 + 0.75 * c.flow };
         fx::sprite(out, at - turn * Vec3::Z * 0.7, 2.6, (glow, 0.45 * breath), (0, 0.0, 0.0));
         let done = c.arrive.is_some_and(|g| world.level.group_on(g, world.tick));
-        if let Some(at) = c.lift.filter(|_| !done) {
+        // 이어달리기에서는 건너편의 구멍으로도 부른다.
+        for at in c.lift.into_iter().chain(c.relay.map(|r| r.1)).filter(|_| !done) {
             draught(out, at, glow, time, c.flow);
+        }
+        // 이어진 물길의 입에는 실어 갈 사람의 색이 고인다.
+        for i in (0..2).filter(|&i| c.relay.is_some() && c.line > 0 && world.players[i].is_some() && world.carries(c, i)) {
+            fx::floor(out, (c.at(0, 2.6)).with_y(at.y - 1.0), 2.6 - 0.5 * i as f32, (hex(COLORS[i]), 0.8 * c.flow), (3, 0.0));
+        }
+        // 돌기둥을 세울 자리는 흙빛으로 피어오른다.
+        if let Some(at) = c.stop.filter(|_| !done) {
+            draught(out, at, hex(forms::color(Some(sim::rpg::Element::Earth))), time, c.flow);
         }
         let end = c.seen(1.0);
         if let Some(ground) = world.level.ground_below(end + Vec3::Y * 0.3).filter(|g| g.dist < 2.5) {
@@ -129,10 +147,14 @@ pub fn alive(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
         let at = p.prev_pos.lerp(p.pos, t);
         let way = floor.currents[ride.current].way(ride.line, ride.far);
         let own = hex(COLORS[i as usize]);
-        fx::sprite(out, at, 2.6, (own, 0.6), (0, 0.0, 0.0));
+        fx::sprite(out, at, 3.4, (own, 0.9), (0, 0.0, 0.0));
+        // 몸을 두른 고리는 빛에 씻기지 않는 제 색이다.
+        for (far, wide) in [(-0.9, 1.5), (-1.7, 1.15)] {
+            out.push(instance(Ring, at + way * far + Vec3::Y * 0.2, Quat::from_rotation_arc(Vec3::Y, way), Vec3::new(wide, 0.5, wide), own.extend(1.0), GLOW));
+        }
         for k in 0..4 {
             let side = Quat::from_axis_angle(way, k as f32 * TAU / 4.0 + time * 2.0) * way.cross(Vec3::Y).normalize_or(Vec3::X);
-            fx::trail(out, at + side * 0.75 - way * 0.3, way, (0.24, 4.2), (own, 1.3), i * 40 + k * 9);
+            fx::trail(out, at + side * 0.75 - way * 0.3, way, (0.34, 5.2), (own, 1.6), i * 40 + k * 9);
         }
     }
 }
@@ -150,10 +172,11 @@ fn draught(out: &mut Vec<Instance>, at: Vec3, glow: Vec3, time: f32, flow: f32) 
 }
 
 /// 물길 하나. 휜 관을 토막마다 이차 비스플라인으로 이어 솔기가 없고, 잎이 흐름을 따라 난다.
-fn stream(out: &mut Vec<Instance>, c: &Current, n: u32, time: f32, near: f32, riders: &[f32]) {
+pub(crate) fn stream(out: &mut Vec<Instance>, c: &Current, n: u32, time: f32, near: f32, riders: &[f32]) {
     let long = c.seen_length();
     // 잠든 물길도 어디로 이어지는지 옅게 비친다.
-    let strength = (0.16 + 0.84 * c.flow) * near;
+    // 비행의 관은 두 배로 넓고 서로 겹치니 그만큼 옅다.
+    let strength = (0.16 + 0.84 * c.flow) * near * if c.flight { 0.62 } else { 1.0 };
     let count = (long / PIECE).ceil().max(3.0) as usize;
     let node = |k: usize| c.seen(k as f32 / count as f32);
     for k in 1..count {
@@ -162,12 +185,12 @@ fn stream(out: &mut Vec<Instance>, c: &Current, n: u32, time: f32, near: f32, ri
         let mark = |k: f32| k * long / count as f32;
         let (start, end) = (if k == 1 { 0.0 } else { mark(k as f32 - 0.5) }, if k + 1 == count { long } else { mark(k as f32 + 0.5) });
         // 탄 사람의 둘레는 옅게 비워 몸이 바람빛에 묻히지 않는다. 끝에서는 잘린 자리가 보이지 않게 스러진다.
-        let shown = |far: f32| riders.iter().map(|r| ((far - r).abs() / 7.0).min(1.0)).fold(((long - far) / PIECE).min(1.0), |a: f32, b| a.min(0.25 + 0.75 * b * b));
+        let shown = |far: f32| riders.iter().map(|r| ((far - r).abs() / 7.0).min(1.0)).fold(if c.onward() { 1.0 } else { ((long - far) / PIECE).min(1.0) }, |a: f32, b| a.min(0.25 + 0.75 * b * b));
         let form = [start, end].map(|far| (shown(far) * 255.0) as u32);
         // 입에서는 좁게 뿜고 곧 제 굵기가 된다. 토막의 굵기는 하나라 두 겹으로 겹쳐 그 차이를 감춘다.
         let middle = node(k);
         let model = Mat4::from_cols((from - middle).extend(0.0), Vec4::ZERO, (to - middle).extend(0.0), middle.extend(1.0));
-        for (wide, bright) in [(RADIUS_SEEN * 0.86, 0.72), (RADIUS_SEEN * 0.42, 0.42)] {
+        for (wide, bright) in [(c.radius() * 0.86, 0.72), (c.radius() * 0.42, 0.42)] {
             out.push(Instance { model, color: Vec3::new(start, end - start, wide).extend(strength * bright), material: STREAM, bones: 0, form: form[0] | form[1] << 8, shape: StreamTube as u32 });
         }
     }
@@ -179,7 +202,7 @@ fn stream(out: &mut Vec<Instance>, c: &Current, n: u32, time: f32, near: f32, ri
         let way = (c.seen(((far + 1.0) / long).min(1.0)) - c.seen((far - 1.0).max(0.0) / long)).normalize_or(Vec3::X);
         let right = way.cross(Vec3::Y).normalize_or(Vec3::X);
         let spin = Quat::from_axis_angle(way, luck(2) * TAU + time * (1.0 + luck(3)));
-        let at = c.seen(far / long) + spin * right * (0.5 + 1.0 * luck(4));
+        let at = c.seen(far / long) + spin * right * c.radius() * (0.25 + 0.5 * luck(4));
         let ends = (far.min(long - far) / 3.0).min(1.0) * strength;
         let lean = Quat::from_axis_angle(right, time * (2.0 + 3.0 * luck(5))) * spin;
         out.push(instance(WindLeaf, at, lean, Vec3::splat((0.24 + 0.16 * luck(6)) * ends), hex([0x8a9a60, 0x9a7a4c, 0xa8a070][k as usize % 3]).extend(1.0), PLAIN));

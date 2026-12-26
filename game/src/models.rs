@@ -178,7 +178,7 @@ pub fn sky(level: &Level, calm: bool) -> Sky {
 /// 이보다 높으면 산울타리가 아니라 풀을 얹은 벽돌벽으로 그린다. 잎으로 덮은 커다란 상자는 허공에 뜬 블록으로 보인다.
 const FENCE: f32 = 5.0;
 
-/// 산울타리를 덮는 잎. 상자가 드러나지 않게 겉을 조금 넘치게 싼다. 미로는 `maze`가 꽃과 함께 심는다.
+/// 산울타리를 덮는 잎. 상자가 드러나지 않게 겉을 조금 넘치게 싼다. 엉겅퀴밭의 벽은 `maze`가 짓는다.
 fn hedge(out: &mut Vec<Instance>, level: &Level, b: &Block) {
     let top = match b.look {
         Look::Hedge => b.center.y + b.half.y,
@@ -292,6 +292,10 @@ pub fn scenery(level: &Level, room: Option<usize>) -> Vec<Instance> {
 /// 가시덩굴이 엉킨 이랑. 구멍 위에는 심지 않는다.
 fn bramble(out: &mut Vec<Instance>, level: &Level, b: &Bramble) {
     const STEP: f32 = 2.2;
+    // 엉겅퀴밭은 온 바닥이 가시라 제 모형을 깐다.
+    if level.floor.as_ref().is_some_and(|f| f.place == Place::Garden) && garden::maze(b.low.x + 2.0) {
+        return;
+    }
     let (wide, tall) = (b.high - b.low, b.high.y - b.low.y);
     let (columns, rows) = ((wide.x / STEP).round() as u32, (wide.z / STEP).round() as u32);
     let green = level.floor.as_ref().is_none_or(|f| theme(f.place).green);
@@ -1120,7 +1124,8 @@ fn signs(out: &mut Vec<Instance>, world: &World, devices: [Option<Device>; 2], p
     let known = || world.level.signs.iter().filter(|s| s.lesson.skill().is_none_or(|skill| world.can(skill)));
     for sign in known() {
         // 혼자면 비어 있는 자리의 안내는 필요 없다.
-        let Some(reader) = world.players[sign.player].as_ref().filter(|_| !matches!(sign.lesson, Lesson::Latch | Lesson::Mate) || world.solo()) else { continue };
+        // 바람길에 실려 가는 동안에는 읽을 것이 없고, 판이 사람을 가리기만 한다.
+        let Some(reader) = world.players[sign.player].as_ref().filter(|p| p.stream.is_none() && (!matches!(sign.lesson, Lesson::Latch | Lesson::Mate) || world.solo())) else { continue };
         let open = unveiled(sign, known(), reader.prev_pos.lerp(reader.pos, t));
         if open == 0.0 {
             continue;
@@ -1621,7 +1626,7 @@ pub(crate) fn blocks(out: &mut Vec<Instance>, world: &World) {
                 rig.material = CRYSTAL;
                 drop(&mut rig, Vec3::Y * (1.0 + bob), Quat::IDENTITY, Vec3::new(0.4, 0.44, 0.4), hex(forms::color(Some(Element::Water))) * 0.85);
             }
-            Look::Barrier if world.level.gates.iter().any(|g| g.block == n) => rooms::lattice(out, b.center, b.half),
+            Look::Barrier if world.level.gates.iter().any(|g| g.block == n) => rooms::lattice(out, b),
             Look::Sealed(Element::Earth) | Look::Barrier | Look::Unseen | Look::Stage | Look::Tray | Look::Ghost | Look::Ball(_) => {}
         }
         if outer(b) {

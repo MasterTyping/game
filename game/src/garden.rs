@@ -1,5 +1,6 @@
 //! 바람의 정원과 보스 팔랑.
 
+mod choir;
 mod wall;
 mod yard;
 
@@ -16,6 +17,9 @@ use crate::render::{GLOW, Instance, PLAIN, STONE};
 use crate::rooms;
 use crate::shapes::Shape::*;
 
+mod flight;
+pub mod gallery;
+pub mod well;
 pub mod hill;
 mod maze;
 pub mod meadow;
@@ -36,7 +40,7 @@ pub const THEME: Theme = Theme {
     green: false,
 };
 
-/// 잎과 꽃을 따로 심는 미로의 자리인지.
+/// 덤불을 따로 심는 엉겅퀴밭의 자리인지.
 pub(crate) fn maze(x: f32) -> bool {
     (SPANS[3][0] - 2.0..SPANS[3][0] + 172.0).contains(&x)
 }
@@ -46,7 +50,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     tree::decor(out, level, SPANS[1][0]);
     meadow::decor(out, level, SPANS[2][0]);
     maze::decor(out, level, SPANS[3][0]);
-    mill::decor(out, SPANS[4][0]);
+    mill::decor(out, level, SPANS[4][0]);
     yard::decor(out, level, SPANS[0][0]);
     wall::decor(out, level, SPANS[5][0]);
     hill::decor(out, level);
@@ -58,19 +62,19 @@ pub(crate) fn turf(rig: &mut Rig, top: Vec3, wide: f32, deep: f32) {
     rig.turned(Box, top - Vec3::Y * 0.1, Quat::IDENTITY, Vec3::new(wide * 2.0 + 0.1, 0.24, deep * 2.0 + 0.1), hex(THEME.floor.1));
 }
 
-/// 다가가면 켜지는 것의 모습. 번호는 `sim::garden`의 미로(60부터)와 풍차(80부터)의 것이다.
+/// 다가가면 켜지는 것의 모습. 번호는 `sim::garden`의 엉겅퀴밭(60부터)와 풍차(80부터)의 것이다.
 pub fn lock(out: &mut Vec<Instance>, group: usize, at: Vec3, on: bool, time: f32) {
     let spin = Quat::from_rotation_y(time * 1.6);
     match group {
-        // 반쪽 열쇠. 미로의 것은 바닥 밑에 있으므로 새장 위로 올려 그린다.
+        // 반쪽 열쇠. 손이 닿는 높이보다 조금 위에 띄운다.
         61 | 81 if !on => {
-            let at = at.with_y(at.y.max(3.6) + (time * 2.0).sin() * 0.12);
+            let at = at.with_y(at.y.max(2.4) + (time * 2.0).sin() * 0.12);
             let mut rig = Rig { material: GLOW, ..Rig::new(out, at, spin) };
             rig.turned(Key, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(1.5), Vec3::splat(1.6));
         }
-        // 뜰의 등불. 위에서 보므로 지붕을 덮지 않는다.
+        // 섬의 등불. 위에서 보므로 지붕을 덮지 않는다.
         63..=66 => {
-            let mut rig = Rig::new(out, at.with_y(0.0), Quat::IDENTITY);
+            let mut rig = Rig::new(out, at - Vec3::Y * 1.2, Quat::IDENTITY);
             rig.part(YardLamp, [0.0; 3], [1.0; 3], WARM);
             if on {
                 rig.material = GLOW;
@@ -78,11 +82,11 @@ pub fn lock(out: &mut Vec<Instance>, group: usize, at: Vec3, on: bool, time: f32
             }
             rig.part(Ball, [0.0, 2.8, 0.0], [1.3; 3], if on { 0xffd98a } else { 0x6f7a88 });
         }
-        // 두 반쪽을 모으는 자리는 미로와 풍차의 끝이라, 거기에 이미 바람개비가 있다.
+        // 두 반쪽을 모으는 자리는 엉겅퀴밭과 풍차의 끝이라, 거기에 이미 바람개비가 있다.
         9 => {}
         // 성벽의 벼랑에서는 불어야 하는 바람개비로 보이지 않게 그리지 않는다.
         109 => {}
-        // 나머지는 다다르면 도는 바람개비. 미로와 풍차의 끝에서는 문을 가리지 않게 옆에 선다.
+        // 나머지는 다다르면 도는 바람개비. 엉겅퀴밭과 풍차의 끝에서는 문을 가리지 않게 옆에 선다.
         _ => {
             let foot = if matches!(group, 60 | 80) { Vec3::new(at.x, 0.0, -3.5) } else { at - Vec3::Y };
             let mut rig = Rig::new(out, foot, Quat::IDENTITY);

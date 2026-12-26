@@ -311,7 +311,7 @@ fn walls(out: &mut Vec<Instance>, spots: &Spots, vast: f32, wild: bool) {
             r if !wild && (r < 0.30 || s.high < 3.6) => continue,
             // 벽돌 틈에 뿌리내린 고사리
             r if r < 0.30 && spots.doors.iter().all(|d| d.distance(foot) > 5.0) => put(out, FernClump, s, foot + s.out * 0.08 + Vec3::Y * 0.1, s.turn() * Quat::from_rotation_x(0.9), 0.75),
-            r if r < 0.44 && s.high > 2.9 => niche(out, s, foot),
+            r if r < 0.44 && s.high > 3.6 => niche(out, s, foot),
             r if r < 0.66 && s.high > 3.7 => rag(out, s, foot + Vec3::Y * 2.9),
             _ if !wild => niche(out, s, foot),
             _ => ledge(out, s, foot),

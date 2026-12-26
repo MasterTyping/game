@@ -304,7 +304,8 @@ impl Body<'_> {
     fn wind(&self, out: &mut Vec<Instance>) {
         let Spots { head, back, .. } = spots(self.shape);
         let grow = self.grow();
-        let (white, mint, deep) = (hex(0xa9bdb8), hex(0x6da398), hex(0x2c6a62));
+        // 바람길에서는 둘 다 바람빛에 물들므로, 깃 끝은 저마다의 색으로 갈라 멀리서도 누구인지 보인다.
+        let (white, [mint, deep]) = (hex(0xa9bdb8), if matches!(self.shape, One | Cat) { [0xb8803c, 0x7a4416] } else { [0x6f97b0, 0x2a5a86] }.map(hex));
         // 새는 제 날개가 있으므로 작게 단다.
         let wide = if self.shape == Bird { 0.6 } else { 1.0 };
         let mut pin = self.pin(out, &back);

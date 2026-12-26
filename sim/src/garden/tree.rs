@@ -5,6 +5,7 @@ use glam::{Vec2, Vec3};
 use super::TREE;
 use crate::camera::{Shot, View, Way};
 use crate::castle::{HEDGE, Wind, sees_enemy};
+use crate::current::Current;
 use crate::level::{EnemyKind, Lesson, Level, Look, Sign, Switch, SwitchKind};
 use crate::rooms::{Bot, bell, plate, slide};
 use crate::rpg::{BOULDER, Element, Skill};
@@ -40,6 +41,8 @@ const HIGH: usize = TREE + 8;
 const CROWN: usize = TREE + 9;
 /// 덩굴로 꼭대기에 닿으면 남쪽의 마지막 가지가 나온다.
 const LAST: usize = TREE + 10;
+/// 줄기를 도는 바람길이 돌기둥에 걸려 사람을 내려놓으면, 갈라지는 두 가지가 나온다.
+const HELD: usize = TREE + 11;
 
 const ORB_SPOT: Vec3 = Vec3::new(0.0, 1.4, 11.0);
 const SEED_SPOT: Vec3 = Vec3::new(11.6, 0.0, 19.0);
@@ -50,6 +53,9 @@ const CROWN_SPOT: Vec3 = Vec3::new(8.5, 43.5, 0.0);
 /// 덩굴이 붙는 자리. 안쪽에 두면 바닥의 모서리가 덩굴 위로 솟아 발이 걸린다. 바닥에서는 너무 가파르거나 멀고, 돌기둥이나 북쪽 끝에서만 걸린다.
 const ROOT_STAKE: Vec3 = Vec3::new(-1.95, 12.4, 14.6);
 const TOP_STAKE: Vec3 = Vec3::new(0.0, 50.0, -6.05);
+
+/// 바람길이 스치고 지나는 옹이 턱에서 돌기둥을 세울 자리.
+pub const SNAG: Vec3 = Vec3::new(-5.5, 30.6, -8.3);
 
 /// 가지의 윗면 가운데와 폭. 남쪽 계단이 앞에, 북쪽 계단이 뒤에 온다.
 const SPOTS: [(Vec3, Vec2); 20] = [
@@ -63,7 +69,7 @@ const SPOTS: [(Vec3, Vec2); 20] = [
     (Vec3::new(2.0, 23.7, -12.5), Vec2::new(8.0, 6.0)),
     (Vec3::new(-13.0, 27.0, -11.0), Vec2::new(7.5, 7.0)),
     (Vec3::new(-16.0, 28.0, 3.0), Vec2::new(8.0, 7.0)),
-    (Vec3::new(-8.5, 31.6, 7.6), Vec2::new(5.0, 5.0)),
+    (Vec3::new(-6.2, 30.6, -8.2), Vec2::new(7.0, 5.0)),
     (Vec3::new(-15.0, 35.0, 13.0), Vec2::new(8.0, 7.0)),
     (Vec3::new(1.0, 35.0, 16.0), Vec2::new(6.0, 6.0)),
     (Vec3::new(12.0, 38.5, 12.0), Vec2::new(6.0, 6.0)),
@@ -82,12 +88,14 @@ const EAST: usize = 6;
 const KNOT: usize = 7;
 const WEST_HIGH: usize = 8;
 const WEST: usize = 9;
+/// 바람길을 막을 옹이 턱.
+const BURL: usize = 10;
 const FORTH: usize = 11;
 const SOUTH: [usize; 4] = [12, 13, 14, 15];
 const TOP: usize = 16;
 const NORTH: [usize; 3] = [17, 18, 19];
 /// 줄기 속에 숨어 있다가 같은 번호가 켜지면 나오는 가지.
-const HIDDEN: [(usize, usize); 11] = [(1, ROOTED), (2, ROOTED), (KNOT, LEAP), (10, CUP), (FORTH, CUP), (SOUTH[0], CUP), (NORTH[0], CUP), (NORTH[1], HIGH), (SOUTH[1], HIGH), (SOUTH[2], HIGH), (SOUTH[3], LAST)];
+const HIDDEN: [(usize, usize); 11] = [(1, ROOTED), (2, ROOTED), (KNOT, LEAP), (BURL, CUP), (FORTH, CUP), (SOUTH[0], HELD), (NORTH[0], HELD), (NORTH[1], HIGH), (SOUTH[1], HIGH), (SOUTH[2], HIGH), (SOUTH[3], LAST)];
 /// 흙의 대롱이 있는 선반. 돌기둥으로는 닿으므로 물받이를 채울 때까지 덮어 둔다.
 const SHELF: Vec3 = Vec3::new(20.0, 31.6, 14.0);
 
@@ -97,16 +105,16 @@ pub(super) fn build(l: &mut Level, at: f32) {
     let shift = Vec3::X * (at + AXIS);
     // 카메라가 나무 바깥을 돌므로 네 면 모두 낮은 울타리다.
     l.chamber([at, at + WIDE], DEEP, [HEDGE; 4]);
-    l.wall(v(-5.0, 0.0, -5.0), v(5.0, 49.3, 5.0), Look::Prop);
+    l.wall(v(-5.0, 0.0, -5.0), v(5.0, 49.3, 5.0), Look::Stage);
     // 늘 있는 가지와 줄기 속에 숨은 가지. 위의 것이 모두 숨어 있어 단을 건너뛸 수 없다.
     for n in [ROOT, 4, SHAFT, EAST, WEST_HIGH, WEST, TOP, NORTH[2]] {
-        l.slab(SPOTS[n].0 + shift, SPOTS[n].1, Look::Prop);
+        l.slab(SPOTS[n].0 + shift, SPOTS[n].1, Look::Stage);
     }
     for (n, group) in HIDDEN {
         let (top, wide) = SPOTS[n];
         // 북쪽 첫 가지는 서쪽 가지 위를 비스듬히 지난다. 가지가 지날 자리에는 돌기둥이 서지 않아 물받이를 회오리로만 채운다.
         let from = Vec3::Y * if n == NORTH[0] { 29.0 } else { top.y };
-        let block = l.slab(from + shift, wide, Look::Floor);
+        let block = l.slab(from + shift, wide, Look::Stage);
         slide(l, group, block, top - from, true);
     }
 
@@ -125,14 +133,14 @@ pub(super) fn build(l: &mut Level, at: f32) {
     l.wall(v(13.5, 15.4, 8.6), v(19.5, 21.7, 8.8), Look::Rough);
     // 3 돌풍과 얼리기: 바람개비가 채운 옹이 웅덩이를 얼려 딛고 건넌다. 넓어서 그냥은 닿지 않는다.
     l.switches.push(Switch { kind: SwitchKind::Vane, ..bell(VANE, VANE_SPOT + shift, None) });
-    l.slab(v(8.5, 20.15, -2.0), Vec2::splat(2.4), Look::Prop);
+    l.slab(v(8.5, 20.15, -2.0), Vec2::splat(2.4), Look::Stage);
     l.pool(SPOTS[KNOT].0 + shift, SPOTS[KNOT].1, 1.2, Some(VANE));
     l.switch(SwitchKind::Touch, LEAP, v(-13.0, 28.0, -11.0));
     l.add_enemy(EnemyKind::Spiky, v(-14.5, 27.6, -12.5), Vec3::X);
     // 4 물줄기와 회오리: 물받이 앞의 턱이 높아 막의 천장까지 떠오른 사람만 채운다.
     // 천장이 낮아 뛰어서는 머리를 부딪고 바로 떨어지고, 그동안 물이 샌다.
     l.switches.push(Switch { kind: SwitchKind::Basin, ..bell(CUP, CUP_SPOT + shift, None) });
-    l.wall(v(-19.5, 29.0, 10.6), v(-8.5, 29.4, 18.4), Look::Prop);
+    l.wall(v(-19.5, 29.0, 10.6), v(-8.5, 29.4, 18.4), Look::Stage);
     l.wall(v(-19.5, 29.0, 10.4), v(-8.5, 31.45, 10.6), Look::Prop);
     for (from, to, look) in [
         (v(-24.0, 21.0, 6.6), v(-5.0, 33.2, 6.8), Look::Barrier),
@@ -143,10 +151,15 @@ pub(super) fn build(l: &mut Level, at: f32) {
         let veil = l.wall(from, to, look);
         slide(l, CUP, veil, Vec3::Y * 120.0, true);
     }
+    // 줄기의 옹이에서 깨어난 바람이 나무를 한 바퀴 감는다. 그대로 두면 제자리로 되돌아오고, 돌기둥에 걸리면 솟구쳐 다음 가지에 내려놓는다.
+    let round = [v(-5.4, 29.5, -2.2), v(-8.4, 29.2, -1.6), v(-11.4, 29.1, 0.4), v(-12.7, 29.1, 4.0), v(-10.6, 29.5, 7.6), v(-5.6, 30.1, 9.4), v(0.0, 30.6, 9.8), v(5.4, 31.0, 8.6), v(9.2, 31.4, 4.8), v(10.2, 31.8, -0.4), v(8.6, 32.1, -5.4), v(4.6, 32.4, -8.8), v(0.4, 32.6, -10.0)];
+    let past = [v(-3.4, 32.6, -9.4), v(-7.2, 32.5, -7.6), v(-10.8, 32.2, -5.4), v(-14.2, 31.2, -3.2), v(-16.4, 29.8, 0.0), v(-16.8, 28.65, 3.8)];
+    let flung = [v(-2.2, 33.6, -9.6), v(-4.6, 35.2, -8.6), v(-7.4, 36.4, -5.8), v(-10.0, 37.4, -1.4), v(-11.6, 37.6, 4.0), v(-12.8, 37.0, 8.4), v(-14.6, 35.65, 13.0)];
+    l.current(Current { speed: 12.0, wakes: Some(CUP), stop: Some(SNAG + shift), arrive: Some(HELD), ..Current::new(&[&[&round[..], &past].concat(), &[&round[..], &flung].concat()]) });
     // 5 돌기둥과 얼리기: 1P가 남쪽에서 막 너머의 발판을 누르는 동안 2P가 북쪽에서 물을 얼려 건넌다.
     let cage = |x: f32, y: f32, z: f32| PRESS_SPOT + shift + Vec3::new(x, y, z);
     plate(l, PRESS, cage(0.0, 0.0, 0.0), None);
-    l.slab(cage(0.0, 0.0, 0.0), Vec2::splat(3.0), Look::Prop);
+    l.slab(cage(0.0, 0.0, 0.0), Vec2::splat(3.0), Look::Stage);
     for side in [-1.0, 1.0] {
         l.wall(cage(side * 1.4 - 0.1, 0.0, -1.5), cage(side * 1.4 + 0.1, 4.3, 1.5), Look::Barrier);
         l.wall(cage(-1.3, 0.0, side * 1.4 - 0.1), cage(1.3, 4.3, side * 1.4 + 0.1), Look::Barrier);
@@ -156,13 +169,13 @@ pub(super) fn build(l: &mut Level, at: f32) {
     // 닿는 거리가 3 m라, 밑이나 가장자리에서 뛰어오른 사람에게 닿지 않게 안쪽 구석에 둔다.
     l.switch(SwitchKind::Touch, HIGH, v(3.0, 41.4, -21.5));
     // 6 보아 둔 선반과 덩굴 승강기. 승강기에서 아래 단으로 건너뛰지 못하게 위까지 와야 움직인다.
-    l.slab(SHELF + shift, Vec2::new(6.0, 5.0), Look::Prop);
+    l.slab(SHELF + shift, Vec2::new(6.0, 5.0), Look::Stage);
     l.mover(v(15.5, 31.9, 17.5), v(15.5, 35.9, 17.5), Vec2::splat(3.0), 7.0, 0.0);
     l.floor_mut().movers.last_mut().expect("방금 넣었다").group = Some(CUP);
     l.floor_mut().finds.push((v(21.0, 32.4, 14.0), BOULDER));
     // 7 물줄기와 덩굴: 1P가 물받이를 채우면 꼭대기가 열리고, 2P가 북쪽 끝에서 덩굴로 올라 1P의 마지막 가지를 내놓는다.
     l.switches.push(Switch { kind: SwitchKind::Basin, ..bell(CROWN, CROWN_SPOT + shift, None) });
-    l.slab(CROWN_SPOT + shift - Vec3::Y, Vec2::splat(2.6), Look::Prop);
+    l.slab(CROWN_SPOT + shift - Vec3::Y, Vec2::splat(2.6), Look::Stage);
     l.anchor(TOP_STAKE + shift, Some(CROWN));
     let lid = l.wall(v(-6.6, 46.4, -6.6), v(6.6, 60.0, 6.6), Look::Unseen);
     slide(l, CROWN, lid, Vec3::Y * 40.0, true);
@@ -191,7 +204,7 @@ pub(super) fn build(l: &mut Level, at: f32) {
     for (spot, big) in [(v(-20.0, 0.8, 18.0), false), (v(18.0, 21.2, -2.5), false), (v(-10.5, 27.8, -13.0), false), (v(-12.5, 35.8, 11.0), true), (v(-3.0, 50.8, 4.0), false), (hollow + Vec3::new(-1.0, 0.8, 1.5), true)] {
         l.add_fruit(spot, big);
     }
-    l.slab(hollow, Vec2::splat(5.0), Look::Prop);
+    l.slab(hollow, Vec2::splat(5.0), Look::Stage);
     // 앞의 장면을 풀기 전에 돌기둥으로 질러가지 못하게 덮어 둔다.
     for (group, from, to) in [
         // 물받이의 방: 뿌리에서 구멍을 거치거나 막의 동쪽 끝을 돌아 들지 못한다.
@@ -199,6 +212,8 @@ pub(super) fn build(l: &mut Level, at: f32) {
         (CUP, v(-5.0, 22.6, 6.6), v(-4.8, 60.0, 24.0)),
         // 선반과 승강기. 모서리에 발이 걸리지 않게 넉넉히 두른다.
         (CUP, v(13.6, 30.5, 11.1), v(23.4, 60.0, 19.4)),
+        // 옹이 턱의 돌기둥에서 북쪽 끝으로 건너뛰지 못한다. 북쪽 웅덩이에서 건너는 길은 비워 둔다.
+        (HIGH, v(-6.9, 30.0, -12.8), v(6.0, 60.0, -12.4)),
         // 남쪽 끝의 물받이와 턱
         (HIGH, v(6.8, 41.6, -1.7), v(10.2, 60.0, 1.7)),
     ] {
@@ -217,22 +232,26 @@ pub(super) fn build(l: &mut Level, at: f32) {
     // 판은 저마다 자기 스킬을 적는다. 갈라지는 곳에서는 저마다의 길에 하나씩 둔다.
     let [wind, water, earth] = [Element::Wind, Element::Water, Element::Earth].map(Lesson::Cast);
     let (south, west, north, east) = (Vec3::X, Vec3::Z, Vec3::NEG_X, Vec3::NEG_Z);
-    post(l, earth, v(0.0, 5.0, 5.8), south);
+    post(l, earth, v(0.0, 5.0, 6.5), south);
     for (player, lesson, pos, across) in [
-        (0, wind, v(5.8, 24.8, 2.7), east), (1, water, v(5.8, 24.8, -2.7), east),
-        (0, water, v(-5.8, 32.0, 0.3), west), (1, wind, v(-5.8, 32.0, 5.7), west),
-        (0, earth, v(1.0, 38.6, 5.8), south), (1, water, v(-5.8, 38.6, 0.0), west),
-        (0, water, v(5.8, 44.6, 0.0), east), (1, earth, v(0.0, 44.4, -5.8), north),
+        (0, wind, v(6.5, 24.8, 2.7), east), (1, water, v(6.5, 24.8, -2.7), east),
+        (0, water, v(-6.5, 32.0, 0.3), west), (1, wind, v(-6.5, 32.0, 5.7), west),
+        (0, earth, v(1.0, 38.6, 6.5), south), (1, water, v(-6.5, 38.6, 0.0), west),
+        (0, water, v(6.5, 44.6, 0.0), east), (1, earth, v(0.0, 44.4, -6.5), north),
     ] {
         l.signs.push(Sign { lesson, player, pos, across });
     }
 
     // 갱은 바깥에서 옆으로 본다. 나머지는 줄기를 가운데 두고 오르는 사람을 따라 돌고, 꼭대기에서는 물러나 하늘까지 담는다.
     l.zone(v(13.0, 11.9, 3.8), v(20.0, 22.0, 8.8), View::side(Vec3::NEG_X, v(16.5, 0.0, 0.0)));
-    l.zone(v(-6.5, 49.5, -6.5), v(6.5, 60.0, 6.5), View::far(Vec3::NEG_Z, 19.0, 9.0, 1.0));
-    let around = Shot { back: 14.0, up: 5.0, ahead: 3.0, aim: 2.0, lens: 60.0, solid: true };
-    l.zone(v(-25.0, -20.0, -25.0), v(25.0, 60.0, 25.0), View::Chase { way: Way::Round { axis: shift, turn: 0.0 }, shot: around });
+    l.shot(v(-6.5, 49.5, -6.5), v(6.5, 60.0, 6.5), View::far(Vec3::NEG_Z, 19.0, 9.0, 1.0));
+    let around = Shot { back: 13.0, up: 4.5, ahead: 3.0, aim: 2.0, lens: 60.0, solid: true };
+    l.shot(v(-25.0, -20.0, -25.0), v(25.0, 60.0, 25.0), View::Chase { way: Way::Round { axis: shift, turn: 0.0 }, shot: around });
     l.floor_mut().reveals.push((1, View::fixed(v(26.0, 4.0, 56.0), v(0.0, 25.0, 0.0))));
+    // 깨어난 바람을 따라 눈이 줄기를 돌고, 걸린 바람이 닿은 데에서는 건너편에서 두 가지를 담고, 꼭대기에서는 올라온 길을 내려다본다.
+    l.beat(CUP, 90, View::glide([v(-25.0, 36.0, 16.0), v(4.0, 38.0, 27.0)], [v(-10.0, 29.6, 5.0), v(6.0, 31.0, 6.0)]));
+    l.beat(HELD, 90, View::glide([v(-27.0, 45.0, 22.0), v(-20.0, 47.0, 28.0)], [v(-9.0, 35.0, 6.0), v(-7.0, 35.0, 8.0)]));
+    l.beat(TREE, 74, View::glide([v(6.0, 55.0, 17.0), v(14.0, 63.0, 25.0)], [v(0.0, 51.0, 0.0), v(0.0, 44.0, -3.0)]));
 }
 
 /// 두 사람의 버튼을 나란히 보여 준다. `across`는 읽는 쪽의 오른쪽이다.
@@ -252,6 +271,8 @@ pub(super) fn goal(w: &World) -> &'static str {
         "바람개비로 웅덩이를 채우고 얼려서 건너자"
     } else if !on(CUP) {
         "회오리로 떠올라 물받이를 채우자"
+    } else if !on(HELD) {
+        "옹이 턱에 돌기둥을 세워 바람길을 붙들자"
     } else if !on(HIGH) {
         "남쪽 발판을 누르고 북쪽 웅덩이를 얼리자"
     } else if !on(CROWN) {
@@ -395,6 +416,9 @@ pub(super) fn bot(bot: &Bot, at: f32) -> Input {
         };
     }
     let to = next(here, goal);
+    if [(WEST, BURL), (BURL, FORTH)].contains(&(here, to)) {
+        return if goal == WEST { bot.walk(SPOTS[WEST].0 + shift) } else { snag(bot, shift, here) };
+    }
     if to == KNOT && !on(LEAP) {
         let stand = Vec3::new(13.2, 20.4, if bot.i == 0 { -1.0 } else { -3.0 }) + shift;
         return if on(VANE) { cross(bot, shift, KNOT, WEST_HIGH, stand) } else if mine(bot, Spell::Gust) { aimed(bot, stand, VANE_SPOT + shift, Spell::Gust) } else { bot.walk(stand) };
@@ -457,6 +481,23 @@ fn cup(bot: &Bot, shift: Vec3, whirl: Option<&Whirl>) -> Input {
     Input { stick: bot.walk(whirl.wind.pos + way * 0.9).stick, ..if turned { cast(bot, Spell::Jet) } else { Input::default() } }
 }
 
+/// 옹이 턱에 돌기둥을 세우고, 서쪽 가지로 돌아가 바람길을 탄다. 둘이면 2P가 바람길 앞에서 기다린다.
+fn snag(bot: &Bot, shift: Vec3, here: usize) -> Input {
+    let p = bot.p;
+    if p.stream.is_some() {
+        return Input::default();
+    }
+    let floor = bot.w.level.floor.as_ref().expect("방 안이다");
+    let long = floor.spells.pillar.as_ref().is_some_and(|p| p.until > bot.w.tick + 330);
+    let set = bot.on(HELD) || floor.currents.iter().any(|c| c.stop == Some(SNAG + shift) && c.delivers()) && long;
+    let (burl, wide) = SPOTS[BURL];
+    if set || !mine(bot, Spell::Pillar) {
+        let aside = if set { Vec3::new(-12.7, 28.0, 3.6) } else { Vec3::new(-16.0, 28.0, 2.0) };
+        return if here == BURL { spring(bot, SPOTS[WEST].0 + shift, SPOTS[WEST].1) } else { bot.walk(aside + shift) };
+    }
+    if here == BURL { aimed(bot, Vec3::new(-8.1, 30.6, -8.3) + shift, SNAG + shift, Spell::Pillar) } else { spring(bot, burl + shift, wide) }
+}
+
 /// 뿌리 사이를 남북으로 차며 오른다.
 fn shaft(bot: &Bot, q: Vec3) -> Input {
     let p = bot.p;
@@ -517,15 +558,16 @@ pub(super) mod tests {
         l
     }
 
-    /// 끝날 때까지 돌리고 틱을 돌려준다. `flip`의 틱에는 그 사람이 들어오거나 나간다.
-    pub(crate) fn finish(w: &mut World, bot: fn(&Bot, f32) -> Input, last: usize, flip: Option<(u32, usize)>, seconds: u32) -> u32 {
+    /// 끝날 때까지 돌리고 틱을 돌려준다. `flip`의 틱마다 그 사람이 들어오거나 나간다.
+    pub(crate) fn finish(w: &mut World, bot: fn(&Bot, f32) -> Input, last: usize, flip: Option<(&[u32], usize)>, seconds: u32) -> u32 {
         let mut walked = 0.0;
+        let (mut stay, mut most) = ((Vec3::ZERO, 0), (Vec3::ZERO, 0));
         // 0틱에는 모든 스위치가 켜진 것으로 보인다.
         w.step([Input::default(); 2]);
         let start = w.tick;
         while !w.level.group_on(last, w.tick) {
             assert!(w.tick - start < seconds * 60, "{seconds}초 안에 못 끝냈다: {flip:?} {:?}", w.players.iter().flatten().map(|p| (p.pos, p.vel)).collect::<Vec<_>>());
-            if let Some((_, i)) = flip.filter(|f| f.0 == w.tick) {
+            if let Some((_, i)) = flip.filter(|f| f.0.contains(&w.tick)) {
                 if w.players[i].is_some() { w.leave(i) } else { w.join(i) }
             }
             let inputs = std::array::from_fn(|i| match &w.players[i] {
@@ -534,9 +576,16 @@ pub(super) mod tests {
             });
             w.step(inputs);
             walked += w.players.iter().flatten().next().map_or(0.0, |p| p.pos.distance(p.prev_pos).min(1.0));
+            // 한자리에 머문 동안. 장면으로 멈춘 틱은 세지 않는다.
+            if let Some(p) = w.players.iter().flatten().next().filter(|_| !w.paused()) {
+                stay = if p.pos.distance(stay.0) > 1.5 { (p.pos, 0) } else { (stay.0, stay.1 + 1) };
+                most = if stay.1 > most.1 { stay } else { most };
+            }
         }
         let ticks = w.tick - start;
-        println!("{:.0}초, {walked:.0}m, 떨어짐 {}, 기절 {}", ticks as f32 / 60.0, w.falls, w.faints);
+        println!("{:.0}초, {walked:.0}m, 떨어짐 {}, 기절 {}, 머문 {:.1}초 {:.0}", ticks as f32 / 60.0, w.falls, w.faints, most.1 as f32 / 60.0, most.0);
+        // 혼자서는 기다리지 않는다. 가장 오래 머무는 데는 비탈 앞에서 공이 될 적과 싸우는 5.4초다.
+        assert!(!w.solo() || flip.is_some() || ![TREE, super::super::MEADOW].contains(&last) || most.1 < 330, "{most:?}");
         ticks
     }
 
@@ -546,10 +595,10 @@ pub(super) mod tests {
         &[ORB, ROOTED],
         &[ORB, ROOTED],
         &[ORB, ROOTED, VANE, LEAP],
-        &[ORB, ROOTED, VANE, LEAP, CUP],
-        &[ORB, ROOTED, VANE, LEAP, CUP, HIGH],
-        &[ORB, ROOTED, VANE, LEAP, CUP, HIGH],
-        &[ORB, ROOTED, VANE, LEAP, CUP, HIGH, CROWN, LAST],
+        &[ORB, ROOTED, VANE, LEAP, CUP, HELD],
+        &[ORB, ROOTED, VANE, LEAP, CUP, HELD, HIGH],
+        &[ORB, ROOTED, VANE, LEAP, CUP, HELD, HIGH],
+        &[ORB, ROOTED, VANE, LEAP, CUP, HELD, HIGH, CROWN, LAST],
     ];
 
     fn from_camp(players: &[usize], camp: Option<usize>) -> World {
@@ -580,8 +629,11 @@ pub(super) mod tests {
     fn joining_or_leaving_never_blocks_the_tree() {
         for tick in (200..6000).step_by(400) {
             for (players, i) in [(&[0, 1][..], 0), (&[0, 1], 1), (&[0], 1), (&[1], 0)] {
-                print!("{players:?} {tick}: ");
-                finish(&mut from_camp(players, Some(0)), bot, TREE, Some((tick, i)), 240);
+                // 바뀐 채로 끝까지 가기도 하고, 곧 되돌리기도 한다.
+                for ticks in [&[tick][..], &[tick, tick + 400]] {
+                    print!("{players:?} {ticks:?}: ");
+                    finish(&mut from_camp(players, Some(0)), bot, TREE, Some((ticks, i)), 240);
+                }
             }
         }
     }
@@ -783,6 +835,54 @@ pub(super) mod tests {
                 assert!(!leaps(&mut w, from, 1.6, to, CUP), "{to:?}");
             }
         }
+    }
+
+    /// 바람길은 돌기둥에 걸려야만 다음 가지에 내려놓고, 그러지 않으면 제자리로 돌아온다. 걸린 뒤에는 짝도 그리로 온다.
+    #[test]
+    fn the_stream_needs_a_pillar_in_its_way() {
+        let lap = |w: &mut World, i: usize| {
+            let at = Vec3::new(AXIS - 12.7, 28.0 + RADIUS, 3.6);
+            let p = w.players[i].as_mut().unwrap();
+            (p.pos, p.prev_pos, p.safe, p.vel, p.adrift) = (at, at, at, Vec3::ZERO, 0);
+            let mut rode = false;
+            for _ in 0..600 {
+                w.step([Input::IDLE; 2]);
+                let p = w.players[i].as_ref().unwrap();
+                rode |= p.stream.is_some();
+                if rode && p.ground.is_some() {
+                    break;
+                }
+            }
+            assert!(rode && w.falls == 0);
+            w.players[i].as_ref().unwrap().pos - Vec3::X * AXIS
+        };
+        for (i, element) in [(0, None), (1, Some(Element::Wind)), (1, Some(Element::Earth)), (0, Some(Element::Wind)), (0, Some(Element::Earth))] {
+            let mut w = before(3, &[CUP]);
+            (0..100).for_each(|_| w.step([Input::IDLE; 2]));
+            if let Some(element) = element {
+                use_spell(&mut w, i, Vec3::new(-8.1, 30.6, -8.3), Vec3::X, element);
+                (0..50).for_each(|_| w.step([Input::IDLE; 2]));
+            }
+            let held = (i, element) == (0, Some(Element::Earth));
+            let end = lap(&mut w, 1 - i);
+            let to = SPOTS[if held { FORTH } else { WEST }].0;
+            assert!((end - to).length() < 5.0 && w.level.group_on(HELD, w.tick) == held, "{i} {element:?}: {end}");
+            if held {
+                w.level.floor_mut().spells.pillar = None;
+                assert!((lap(&mut w, i) - to).length() < 5.0);
+            }
+        }
+        // 뛰어서 다음 가지에 올라도 갈라지는 가지는 나오지 않고, 거기서 건너갈 데도 없다.
+        let v = |x: f32, z: f32| Some(Vec3::new(x, 0.0, z));
+        let burl = at(-8.1, 30.6, -8.3);
+        nobody_alone(&[
+            ("바람길에 걸리지 않고 남쪽 턱", 3, &[CUP], 0, SPOTS[FORTH], None, None, LEDGE, HIGH, 300),
+            ("바람길에 걸리지 않고 북쪽 끝", 3, &[CUP], 0, SPOTS[FORTH], None, None, SPOTS[NORTH[2]], HIGH, 300),
+            ("옹이 턱의 돌기둥에서 북쪽 끝", 3, &[CUP], 0, burl, v(1.0, 0.0), None, SPOTS[NORTH[2]], HIGH, 400),
+            ("옹이 턱의 회오리에서 북쪽 끝", 3, &[CUP], 1, burl, v(1.0, 0.0), None, SPOTS[NORTH[2]], HIGH, 300),
+            ("갈라진 뒤 옹이 턱의 돌기둥에서 북쪽 끝", 4, &[PRESS], 0, burl, v(1.0, 0.0), None, SPOTS[NORTH[2]], HIGH, 400),
+            ("돌아서 옹이 턱의 돌기둥에서 북쪽 끝", 4, &[PRESS], 0, burl, v(1.0, 0.0), v(-7.0, -13.5), SPOTS[NORTH[2]], HIGH, 400),
+        ]);
     }
 
     #[test]

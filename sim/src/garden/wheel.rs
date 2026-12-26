@@ -228,7 +228,9 @@ pub(super) fn bot(bot: &Bot, east: f32) -> Input {
     if (x - axle.x).abs() > DECK.x / 2.0 {
         return step(axle, DECK);
     }
-    let near = |s: &&crate::level::Switch| (KNOT..KNOT + KNOTS.len()).contains(&s.group) && s.on_until < bot.w.tick && s.pos.distance(p.pos) < 18.0;
+    // 앞을 막은 빗장의 것만 켠다. 다음 빗장의 바람개비를 미리 돌리려 물러서면 바퀴도 물러난다.
+    let next = (KNOT..KNOT + KNOTS.len()).find(|n| !bot.on(*n) && !bot.w.level.gates.iter().any(|g| g.group == *n && g.t >= 1.0));
+    let near = |s: &&crate::level::Switch| Some(s.group) == next && s.on_until < bot.w.tick && s.pos.distance(p.pos) < 18.0;
     let own = |s: &&Switch| match s.kind {
         SwitchKind::Vane => mine(bot, Spell::Gust),
         SwitchKind::Brazier => mine(bot, Spell::Ember),

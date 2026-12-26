@@ -14,8 +14,13 @@ use crate::story::{Line, Speaker::{One, Two}, say};
 use crate::{DT, GRAVITY, Input, JUMP_SPEED, Player, RADIUS, RUN_SPEED, World};
 
 /// 층층 화단은 x 0에서 시작하고, 우물의 자리는 모두 이만큼 동쪽이다.
-const WELL: f32 = 282.0;
-const SPANS: [[f32; 2]; 2] = [[0.0, 240.0], [WELL, WELL + 88.0]];
+pub const WELL: f32 = 282.0;
+/// 우물의 바위 턱마다 서쪽 끝과 동쪽 끝(우물에서 잰 x), 윗면.
+pub const WELL_SHELVES: [([f32; 2], f32); 7] = [([8.6, 28.0], 12.0), ([36.0, 84.0], 12.0), ([36.0, 79.4], 24.0), ([4.0, 28.0], 24.0), ([8.6, 28.0], 36.0), ([36.0, 84.0], 36.0), ([3.8, 33.6], 48.0)];
+/// 우물의 기운 목: 두 벽이 시작하는 x와 높이, 동쪽으로 기운 각. 문은 `NECK_GATE`까지이고 그 위는 바위다. 모형은 `assets/dressing/drywell.py`의 것이다.
+pub const NECK: ([f32; 2], f32, f32) = ([28.0, 36.0], 36.0, 25.0 * std::f32::consts::PI / 180.0);
+pub const NECK_GATE: f32 = 43.0;
+pub const SPANS: [[f32; 2]; 2] = [[0.0, 240.0], [WELL, WELL + 88.0]];
 const DEEP: [f32; 2] = [-8.0, 8.0];
 /// 1번 방의 북쪽 벽. 길과 벽 사이는 높은 회랑이다.
 pub const HALL: f32 = -26.0;
@@ -45,6 +50,38 @@ pub const EXIT: f32 = 82.0;
 const NARROW: [f32; 2] = [-5.0, 5.0];
 /// 셋째 종이 튕겨 오는 벽의 겉면.
 const CHIME_WALL: f32 = 230.6;
+/// 극장의 동쪽, 허공을 반원으로 두른 큰 회랑. 두 단의 안팎 반지름과 윗면이고, 각은 극장처럼 동쪽에서 북쪽으로 잰다.
+pub const GALLERY_AXIS: Vec3 = Vec3::new(150.0, 0.0, 0.0);
+pub const RINGS: [([f32; 2], f32); 2] = [([41.0, 53.0], 12.0), ([53.0, 64.0], 24.0)];
+/// 단이 남은 각. 둘 사이의 큰 틈은 위아래가 함께 무너진 자리다.
+pub const MID_SPANS: [[f32; 2]; 2] = [[20.0, 80.0], [110.0, 180.0]];
+pub const TOP_SPANS: [[f32; 2]; 3] = [[60.0, 80.0], [110.0, 130.0], [150.0, 170.0]];
+/// 두 단 사이의 옹벽이 윗단의 밑까지 온전한 각은 `TOP_SPANS`고, 여기서는 이 높이까지 무너졌다.
+pub const TORN_SPANS: [[f32; 2]; 2] = [[20.0, 60.0], [130.0, 150.0]];
+pub const TORN: f32 = 14.0;
+/// 허공을 건너는 땅길의 둥근 보루 둘. 윗면의 가운데와 반지름이다.
+pub const BASTIONS: [Vec3; 2] = [Vec3::new(115.5, 0.0, -2.5), Vec3::new(203.0, 0.0, -2.5)];
+pub const BASTION: f32 = 10.5;
+/// 공의 뜰을 이루는 둥근 바닥들: 가운데와 반지름. 둘은 남쪽 허공으로 불거지고, 마지막은 북쪽으로 물러난 반원 벽감이다.
+pub const COURT: [(Vec3, f32); 3] = [(Vec3::new(131.4, 0.0, 0.0), 8.6), (Vec3::new(147.6, 0.0, 1.0), 7.0), (Vec3::new(133.5, 0.0, -8.0), 6.4)];
+/// 뜰의 서쪽 끝과 동쪽 끝, 네모난 바닥의 남쪽 끝.
+const YARD: [f32; 3] = [125.0, 152.0, 4.5];
+/// 둑의 북쪽 끝에 무너진 채 선 둥근 탑의 가운데와 반지름, 그리고 높이.
+pub const TURRET: (Vec3, f32, f32) = (Vec3::new(123.3, 0.0, -8.4), 4.2, 9.0);
+/// 가시 다리의 서쪽 끝, 동쪽 끝, 폭의 절반.
+pub const VIADUCT: [f32; 3] = [152.0, 194.0, 5.0];
+/// 큰 틈의 밑에 홀로 남은 탑. 윗면의 가운데와 절반 폭이다. 회랑보다 낮아 실려 가는 사람을 가리지도, 디딤돌이 되지도 않는다.
+pub fn lone_tower() -> (Vec3, f32) {
+    (gallery(44.0, 102.5, 6.0), 2.2)
+}
+/// 두 길이 나뉘는 각과, 두 길을 나누는 반지름.
+pub const LANES: [f32; 2] = [126.0, 162.0];
+pub const DIVIDE: f32 = 47.0;
+/// 윗단의 첫 바람길의 차례.
+const TOP: usize = 7;
+/// 회랑의 방에서 북쪽 끝의 벽과, 극장 쪽의 벽이 끝나는 x.
+const DEEP_HALL: f32 = -72.0;
+const WING: f32 = 84.0;
 /// 종을 치면 나오는 것이 숨어 있는, 북쪽 벽 뒤까지의 거리.
 const BEHIND: f32 = 12.0;
 
@@ -55,7 +92,7 @@ const NORTH_LANE: usize = 2;
 const DOWN: usize = 3;
 const CHIMES: usize = 4;
 const LOOK_BACK: usize = 5;
-const ORB: usize = 6;
+pub(crate) const ORB: usize = 6;
 const WHEEL: usize = 7;
 const WINDOW: usize = 8;
 const UP: usize = 9;
@@ -63,12 +100,9 @@ const UP: usize = 9;
 const WIND: usize = 10;
 const BANK: usize = 11;
 const HURDLE: usize = 12;
-/// 윗단의 물그릇, 우물 바닥의 구덩이, 우물의 둑 위.
-const BOWL: usize = 13;
+/// 우물 바닥의 구덩이, 우물의 둑 위.
 const PIT: usize = 14;
 const DAM: usize = 15;
-/// 물그릇을 먼저 건넌 사람이 뒷사람에게 놓아 주는 돌판.
-const LID: usize = 16;
 /// 무게 문을 먼저 지난 사람이 뒷사람에게 내려 주는 옆벽.
 const BACK: usize = 17;
 
@@ -79,6 +113,17 @@ const TURN_B: usize = 19;
 const TURN_OUT: usize = 20;
 const LAND_B: usize = 21;
 const LAND_C: usize = 22;
+/// 회랑의 물길들: 땅에서 가운데 단으로, 큰 틈을 건너, 윗단의 셋.
+const LAND_MID: usize = 23;
+const TURN_GAP: usize = 24;
+const LAND_GAP: usize = 25;
+const TURN_FIRST: usize = 26;
+const LAND_FIRST: usize = 27;
+const LAND_SECOND: usize = 28;
+const TURN_LAST: usize = 29;
+const LAND_LAST: usize = 30;
+const TURN_WELL: usize = 31;
+const LAND_WELL: usize = 32;
 
 /// 회오리는 오를 벽에서 이만큼 앞에 세운다.
 const NEAR: f32 = 1.8;
@@ -90,8 +135,8 @@ const LOAD: Vec3 = Vec3::new(139.4, 0.0, 5.2);
 const CATCH: f32 = 138.9;
 /// 가시밭 서쪽 둑의 단에 놓인 발판. 짝이 공을 타는 동안 밟고 선다. 공은 단에 오르지 못한다.
 const SHORE: Vec3 = Vec3::new(148.5, 1.2, -5.5);
-/// 두 길의 남쪽 높은 턱의 동쪽 면과 윗면.
-const SHELF: [f32; 2] = [191.5, 17.0];
+/// 두 길의 바깥쪽 높은 턱이 시작하고 끝나는 각과, 안쪽 반지름과, 윗면.
+pub const SHELF: ([f32; 2], f32, f32) = ([134.0, 138.0], 49.8, 17.0);
 /// 우물 바닥의 구덩이. 회오리에 떠도 못 건너는 폭이다.
 const HOLE: [f32; 2] = [WELL + 43.0, WELL + 63.0];
 /// 회오리를 타야 보이는 높은 종과, 앞을 가린 난간.
@@ -100,7 +145,10 @@ const PARAPET: [f32; 2] = [228.0, 29.1];
 pub(crate) fn level() -> Level {
     let mut l = Level::rooms(Place::Rooms, &SPANS, SPANS[1][1]);
     terraces(&mut l);
+    gallery_mid(&mut l);
     well(&mut l);
+    // 뒤의 물길에 닿으면 앞의 것이 모두 멎으므로, 물길은 가는 차례대로 놓는다.
+    gallery_top(&mut l);
     let v = Vec3::new;
     // 두 방을 잇는 문은 하나다. 우물에서 나오면 굴뚝 바로 옆에 선다.
     l.passage([(v(96.0, 12.0, -6.6), Vec3::Z), (v(WELL + 24.0, 48.0, 0.0), Vec3::X)], None, Some(DOWN));
@@ -113,44 +161,35 @@ pub(crate) fn way_back() -> Door {
     Door { to: Place::Garden, pos: Vec3::new(12.0, 0.0, -4.6), hidden: None }
 }
 
-/// 1번 방: 층층 화단. 동쪽으로 달린 뒤 계단을 올라 가운데 단을 서쪽으로, 굴뚝을 올라 윗단을 다시 동쪽으로 간다. 화면은 단마다 등 뒤에 선다.
+/// 1번 방: 무너진 극장을 지나 허공 위의 땅길을 동쪽으로 간 뒤, 바람을 타고 둥근 회랑의 가운데 단에 올라 서쪽으로 되돌아오고, 굴뚝을 올라 윗단의 끊긴 자리 셋을 이어 타고 동쪽 끝의 종으로 간다.
 fn terraces(l: &mut Level) {
     let v = Vec3::new;
     let [north, south] = DEEP;
     l.ground([0.0, APRON[0]], [HALL, south]);
     l.ground([APRON[1], 100.0], [HALL, south]);
-    l.ground([105.0, 240.0], [HALL, south]);
     let fence = l.blocks.len();
-    l.fence(SPANS[0], [HALL, south], [12.0, HEDGE, 34.0, HEDGE]);
-    // 극장은 남쪽이 트여 있어 허공 위에는 울타리를 두지 않는다. 남쪽 벽은 `fence`가 여섯째 다음에 놓는다.
+    l.fence(SPANS[0], [DEEP_HALL, south], [12.0, HEDGE, 34.0, HEDGE]);
+    // 극장과 회랑은 남쪽이 트여 있어 허공 위에는 울타리를 두지 않는다. 남쪽 벽은 `fence`가 여섯째 다음에 놓는다.
     let hedge = l.blocks[fence + 6].clone();
     l.blocks[fence + 6].look = Look::Unseen;
-    for [west, east] in [[SPANS[0][0] - 1.0, APRON[0]], [APRON[1], SPANS[0][1] + 1.0]] {
+    for [west, east] in [[SPANS[0][0] - 1.0, APRON[0]], [APRON[1], 100.0]] {
         l.wall(v(west, -2.0, south + 0.01), v(east, HEDGE, south + 1.0), hedge.look);
     }
-    // 북쪽의 곧은 벽도 객석의 뒤에서는 비운다. 껍데기의 벽이 그 너머 멀리 선다.
+    // 북쪽의 곧은 벽은 극장의 양옆에만 있다. 객석의 뒤에서는 비우고, 회랑에서는 훨씬 멀리 물러난다.
     l.blocks[fence + 4].look = Look::Unseen;
-    for [west, east] in [[SPANS[0][0] - 1.0, BEYOND[0]], [BEYOND[1], SPANS[0][1] + 1.0]] {
-        l.wall(v(west, -2.0, HALL - 1.0), v(east, 34.0, HALL - 0.01), Look::Prop);
+    for ([west, east], look) in [([SPANS[0][0] - 1.0, BEYOND[0]], Look::Prop), ([BEYOND[1], WING], Look::Prop), (BEYOND, Look::Unseen)] {
+        l.wall(v(west, -2.0, HALL - 1.0), v(east, 34.0, HALL - 0.01), look);
     }
-    // 회랑은 퍼즐이 시작되면 격자 너머로 보이기만 한다.
+    l.wall(v(SPANS[0][0] - 1.0, 34.0, HALL - 1.0), v(WING, 60.0, HALL - 0.01), Look::Unseen);
+    l.wall(v(WING - 1.0, -30.0, DEEP_HALL), v(WING, 60.0, HALL), Look::Unseen);
     for [west, east, top] in STEPS {
         l.wall(v(west, 0.0, STEPS_DEEP[0]), v(east, top, STEPS_DEEP[1]), Look::Prop);
     }
     for x in COLUMNS {
         l.wall(v(x - 0.7, 0.0, COLUMN_Z - 0.7), v(x + 0.7, 26.0, COLUMN_Z + 0.7), Look::Stage);
     }
-    l.wall(v(100.0, 0.0, north - 0.3), v(240.0, 4.0, north), Look::Barrier);
-    l.wall(v(100.0, 4.0, north - 0.3), v(240.0, 60.0, north), Look::Unseen);
-    l.wall(v(99.7, 0.0, HALL), v(100.0, 4.0, north), Look::Barrier);
-    l.wall(v(99.7, 4.0, HALL), v(100.0, 60.0, north), Look::Unseen);
-    l.wall(v(83.0, 11.3, north - 0.3), v(100.0, 60.0, north), Look::Unseen);
     // 우물의 문이 기대는 벽
     l.wall(v(92.0, 11.3, north - 0.8), v(100.0, 19.0, north), Look::Prop);
-    let deck = |l: &mut Level, [west, east]: [f32; 2], y: f32| {
-        l.slab(v((west + east) / 2.0, y, 0.0), Vec2::new(east - west, 16.0), Look::Prop);
-        l.wall(v(west, y - 0.7, north), v(east, y + 0.6, north + 0.3), Look::Hedge);
-    };
 
     // 1 무너진 극장. 낮은 굴뚝 C1과 선반 SH는 나중에 온다.
     theatre(l);
@@ -165,21 +204,48 @@ fn terraces(l: &mut Level) {
     // 2 바람의 구슬
     l.switch(SwitchKind::Orb(Skill::Wind), WIND, v(8.0, 1.4, 0.0));
 
+    // 허공 위의 땅길: 둥근 보루, 네모난 길, 가시 다리, 둥근 보루. 좁은 턱이 가장자리를 따라간다.
+    for top in BASTIONS {
+        l.disc(top, BASTION, 0.0, 2.0);
+    }
+    let [west, east, half] = VIADUCT;
+    l.wall(v(west, -2.0, -half), v(east, 0.0, half), Look::Stage);
+    for z in [-half, half - 0.4] {
+        l.wall(v(west, 0.0, z), v(east, HEDGE, z + 0.4), Look::Stage);
+    }
+    court(l);
+    // 문이 난 벽은 허공 쪽으로 돌아가거나 넘어갈 수 없다. 틈이 아니라 문이 길을 막는다.
+    let shut = |l: &mut Level, x: f32, top: f32, [from, to]: [f32; 2]| {
+        l.wall(v(x - 0.4, -30.0, HALL), v(x + 0.4, SEAL, from), Look::Unseen);
+        l.wall(v(x - 0.4, -30.0, from), v(x + 0.4, -2.0, to), Look::Unseen);
+        l.wall(v(x - 0.4, top, from), v(x + 0.4, SEAL, to), Look::Unseen);
+        // 남쪽으로 불거진 바닥에서 뛰어 돌아가지도 못한다.
+        l.wall(v(x - 0.4, -30.0, to), v(x + 0.4, SEAL, south + 6.0), Look::Unseen);
+        // 회랑의 가운데 단 밑으로도 이어진다.
+        l.wall(v(x - 0.4, -30.0, -42.0), v(x + 0.4, 10.6, HALL), Look::Unseen);
+        l.wall(v(x - 0.4, -30.0, DEEP_HALL), v(x + 0.4, 6.0, -42.0), Look::Unseen);
+    };
+
     // 3 떠서 부는 돌풍: 화분 속의 바람개비는 회오리에 떠야 보이고, 돌리면 둑 위의 문이 내려가고 디딤판이 솟는다.
     pot(l, HIGH_VANE - Vec3::Y * 1.75, 1.75, 1.4);
     l.switches.push(Switch { kind: SwitchKind::Vane, ..bell(BANK, HIGH_VANE, None) });
-    // 4 둑
-    l.wall(v(122.0, 0.0, north), v(125.0, 4.0, south), Look::Prop);
-    let gate = l.wall(v(123.1, 4.0, north), v(123.9, 8.0, south), Look::Gate(BANK));
+    // 4 둑. 둥근 보루의 북쪽 끝까지 막는다.
+    let (bank, way) = (-12.0, [-4.6, 3.2]);
+    l.wall(v(122.0, -2.0, bank), v(125.0, 4.0, south), Look::Stage);
+    let gate = l.wall(v(123.1, 4.0, way[0]), v(123.9, 8.0, way[1]), Look::Gate(BANK));
     slide(l, BANK, gate, Vec3::NEG_Y * 4.1, true);
-    l.wall(v(123.1, 8.0, north), v(123.9, 11.3, south), Look::Unseen);
-    let step = l.slab(v(121.0, -0.05, 0.0), Vec2::new(2.0, 16.0), Look::Prop);
+    shut(l, 123.5, 8.0, way);
+    // 북쪽은 둥근 탑이, 남쪽은 부러진 벽이 문을 문다. 남쪽은 남쪽에서 보는 눈앞이라 얇다.
+    l.disc(TURRET.0 + Vec3::Y * TURRET.2, TURRET.1, 0.0, TURRET.2 + 2.0);
+    l.wall(v(123.0, 4.0, way[1]), v(124.0, 6.0, south), Look::Stage);
+    let step = l.slab(v(121.0, -0.05, (way[0] + way[1]) / 2.0), Vec2::new(2.0, 6.6), Look::Prop);
     slide(l, BANK, step, Vec3::Y * 2.05, true);
 
     // 5 공은 무게: 발판에 공이 있는 동안만 열린다. 우리 밑으로는 공만 지나고, 굴러온 공은 회오리가 붙들어야 선다.
     l.add_nest(EnemyKind::Chaser, v(128.5, 0.6, 1.0), Vec3::Z);
     let side = l.blocks.len();
-    door(l, 143.0, 0.0, [11.3, HEDGE], (WEIGHT, false));
+    door(l, 143.0, 0.0, [6.4, HEDGE], (WEIGHT, false));
+    shut(l, 143.0, 6.4, DEEP);
     // 문은 공이 달아나면 닫히므로, 누구든 지나면 문 옆의 벽이 영영 내려간다.
     l.switch(SwitchKind::Touch, BACK, v(145.5, 1.2, 0.0));
     plate(l, WEIGHT, LOAD, Some(1));
@@ -195,43 +261,156 @@ fn terraces(l: &mut Level) {
 
     // 6 첫 공 타기
     l.add_nest(EnemyKind::Chaser, v(149.0, 0.6, 4.0), Vec3::Z);
-    l.add_nest(EnemyKind::Chaser, v(198.0, 0.6, 3.0), Vec3::Z);
-    l.bramble([152.0, 194.0], DEEP, 0.0);
+    let [_, _, half] = VIADUCT;
+    l.bramble([VIADUCT[0], VIADUCT[1]], [-half, half], 0.0);
     // 한 사람이 둑의 발판을 밟는 동안 한 사람이 공을 타고 가며 바람개비를 분다. 공 위의 둘은 늘 같은 자리라, 공에서 다 닿는 장치로는 일을 나눌 수 없다. 놓치면 공이 문 앞에 멎는다.
-    let gate = l.wall(v(182.6, 0.0, north), v(183.4, 4.0, south), Look::Gate(HURDLE));
+    let gate = l.wall(v(182.6, 0.0, -half), v(183.4, 4.0, half), Look::Gate(HURDLE));
     slide(l, HURDLE, gate, Vec3::NEG_Y * 4.1, true);
-    l.wall(v(182.6, 4.0, north), v(183.4, 11.3, south), Look::Barrier);
+    shut(l, 183.0, 4.0, [-half, half]);
     // 불고 돌아와 밟거나, 밟고 나서 타고 가서는 늦는다.
     l.switches.push(Switch { kind: SwitchKind::Vane, ..bell(HURDLE, v(177.0, 1.75, -3.0), Some(60)) });
     l.wall(SHORE - v(1.5, SHORE.y, 1.5), SHORE + v(1.5, 0.0, 1.5), Look::Prop);
     plate(l, HURDLE, SHORE, None);
     stubs(l, SHORE);
 
-    // 7 화분 계단
-    for (at, wide) in [(v(208.0, 2.6, 4.5), 6.0), (v(215.0, 5.2, 3.0), 6.0), (v(216.5, 7.8, -3.5), 6.0), (v(208.5, 10.2, -5.0), 5.0)] {
-        l.slab(at, Vec2::new(wide, 5.0), Look::Prop);
+    // 7 바람을 띄워 오르기: 그대로 두면 다리 곁을 돌아 되돌아오고, 띄우면 회랑의 가운데 단에 내린다.
+    let mouth = [v(208.0, 1.1, 1.0), v(208.2, 1.1, -2.5), v(207.4, 1.1, -6.0)];
+    let low = [v(204.8, 2.4, -13.4), v(200.2, 2.6, -21.4), v(193.4, 2.6, -25.0), v(187.4, 2.6, -21.0), v(187.2, 2.3, -13.6), v(192.6, 1.5, -8.2), v(200.4, 0.65, -4.4)];
+    let g = gallery;
+    let high = [v(206.8, 3.6, -12.0), g(61.0, 19.0, 7.2), g(61.4, 26.0, 11.6), g(59.6, 33.0, 15.2), g(55.0, 39.0, 16.4), g(49.6, 44.0, 14.4), g(47.0, 50.0, 12.65)];
+    l.current(Current { speed: 13.0, lift: Some(v(207.9, 0.0, -4.4)), arrive: Some(LAND_MID), ..Current::new(&[&[&mouth[..], &low].concat(), &[&mouth[..], &high].concat()]) });
+
+    let deep = [DEEP_HALL, south];
+    for top in [-4.0, 7.0] {
+        l.net([83.0, 240.0], deep, top);
+    }
+    l.net([80.0, 240.0], deep, 20.0);
+    let floor = l.floor_mut();
+    floor.coins = [(6.5, 10.0, -6.5, 1), (16.5, 6.5, -6.5, 1), (97.0, 13.0, 4.4, 2), (88.0, 2.6, -17.0, 1)]
+        .into_iter()
+        .flat_map(|(x, y, z, count)| (0..count).map(move |n| v(x + n as f32 * 1.6, y, z)))
+        // 극장과 회랑의 동전은 바람길 위에 있어, 실려 가며 줍는다. 하나는 객석에 있다.
+        .chain([v(34.0, -0.9, 3.4), v(44.0, -1.8, 3.4), v(54.0, -0.3, 2.2), v(36.0, 6.0, 4.6), v(25.4, 5.9, -2.8), round(17.0, 61.0, 11.0), v(32.0, 16.5, -1.0), v(25.8, 16.4, -12.0), v(47.0, 13.2, -20.6), v(63.8, 8.0, -11.6), round(28.7, 145.0, 2.5)])
+        .chain([g(61.0, 19.0, 7.2), g(59.6, 33.0, 15.2), g(56.0, 88.0, 16.5), g(57.0, 97.0, 17.0), g(58.5, 140.0, 21.5), g(41.0, 106.0, 29.5), g(36.0, 97.0, 31.0), v(166.0, 30.5, -18.0), v(182.0, 30.0, 1.0)])
+        .collect();
+    floor.camps = [v(4.0, 0.0, 3.0), v(110.0, 0.0, 3.0), v(128.0, 0.0, 5.0), v(208.0, 0.0, -7.0), g(43.4, 36.0, 12.0), g(43.4, 119.0, 12.0), v(92.0, 24.0, 5.0), g(61.6, 117.0, 24.0), v(226.0, 24.0, -3.0)].into();
+    for (at, big) in [(v(75.0, 0.8, -17.0), false), (v(114.0, 0.8, -6.0), false), (v(134.0, 0.8, -6.0), false), (g(47.0, 170.0, 12.8), false), (g(47.0, 22.5, 12.8), true), (v(18.5, 6.3, -6.5), true)] {
+        l.add_fruit(at, big);
+    }
+    // 한 화면에 여럿이 줄지어 서지 않게 자리마다 떨어뜨리고 앞뒤로 어긋나게 건다.
+    for (lesson, x, y, z) in [(Lesson::Cast(Element::Wind), 112.0, 7.4, -9.0), (Lesson::Wrap, 133.5, 5.4, -11.4), (Lesson::KickBall, 147.5, 6.4, -9.0), (Lesson::Ride, 163.0, 5.9, -9.0)] {
+        sign_to(l, lesson, v(x, y, z), Vec3::NEG_Z);
+    }
+    // 극장에서는 첫 바람개비를 마주 보는 객석 위에, 넷째 물길보다 낮게 건다.
+    let board = round(30.4, 41.0, 5.4);
+    sign_to(l, Lesson::Cast(Element::Wind), board, (board - BOWL_AXIS).with_y(0.0).normalize());
+
+    // 카메라가 뒤로 물러서는 서쪽 끝과 굴뚝의 바깥벽은 울타리로만 보인다.
+    l.lower(v(-0.5, 1.0, 0.0), HEDGE);
+    // 문 앞에서 기다리는 동안 문틀이 화면의 위쪽 절반을 덮지 않게 한다.
+    l.lower(v(143.0, 2.0, -5.0), 4.8);
+    l.blocks[side].look = Look::Gate(BACK);
+    slide(l, BACK, side, Vec3::NEG_Y * 6.7, true);
+    l.lower(v(143.0, 5.0, 0.0), 4.8);
+
+    // 땅길은 남쪽의 허공에서 본다. 길 너머로 회랑의 두 단이 늘 함께 보인다. 둑을 넘은 뒤에는 곧게 북쪽을 보아 둑의 뒤에 선 사람이 가리지 않는다.
+    l.shot(v(125.0, -20.0, DEEP_HALL), v(151.0, 11.0, south), over(Vec3::NEG_Z, 16.0, 6.5, 62.0));
+    l.shot(v(103.0, -20.0, DEEP_HALL), v(151.0, 11.0, south), over(v(0.35, 0.0, -1.0), 16.0, 6.5, 62.0));
+    l.shot(v(151.0, -20.0, -6.0), v(191.0, 11.0, south), over(v(1.0, 0.0, -0.75), 14.5, 6.5, 62.0));
+    l.shot(v(151.0, -20.0, DEEP_HALL), v(240.0, 11.0, south), over(v(-0.4, 0.0, -1.0), 17.0, 7.0, 62.0));
+    // 낮은 굴뚝과 선반은 옆에서 보아야 벽 사이가 보인다.
+    for (low, high) in [(v(-1.0, -1.0, north), v(5.6, 14.0, -4.9)), (v(5.6, 3.0, north), v(21.0, 14.0, -4.9))] {
+        l.zone(low, high, View::follow(Vec3::NEG_Z));
+    }
+    // 처음 들어서면 무너진 극장을 굽어보다가 잠든 석수 쪽으로 내려온다.
+    l.floor_mut().reveals.push((0, View::glide([v(62.0, 19.0, 13.0), v(33.0, 8.0, 12.0)], [v(38.0, 2.0, -12.0), v(46.0, 4.0, -12.0)])));
+}
+
+/// 땅길의 문을 넘지 못하게 막는 높이. 회오리에 떠서 두 번 뛰어도 닿지 않는다.
+const SEAL: f32 = 22.0;
+
+/// 허공 너머에서 `dir`를 향해 멀찍이 따라가는 화면. 벽에 가려도 다가가지 않는다.
+fn over(dir: Vec3, back: f32, up: f32, lens: f32) -> View {
+    View::Chase { way: Way::Line(dir.normalize()), shot: Shot { back, up, ahead: 3.0, aim: 1.2, lens, solid: false } }
+}
+
+/// 회랑의 허공 가운데 쪽에서 단을 마주 보는 화면. `lead`(라디안)만큼 가는 쪽으로 튼다.
+fn inside(lead: f32, back: f32, up: f32, lens: f32) -> View {
+    View::Chase { way: Way::Round { axis: GALLERY_AXIS, turn: std::f32::consts::PI + lead }, shot: Shot { back, up, ahead: 2.0, aim: 1.4, lens, solid: false } }
+}
+
+/// 회랑의 단 위를 각을 따라 가로막는 벽. 두께는 0.8이다.
+fn across(l: &mut Level, a: f32, [inner, outer]: [f32; 2], [low, high]: [f32; 2], look: Look) -> usize {
+    let half = Vec3::new((outer - inner) / 2.0, (high - low) / 2.0, 0.4);
+    l.blocks.push(Block { center: gallery((inner + outer) / 2.0, a, (low + high) / 2.0), half, rot: Quat::from_rotation_y(a.to_radians()), look });
+    l.blocks.len() - 1
+}
+
+/// 회랑의 가운데 단: 큰 틈을 건너는 바람길, 저마다 상대의 문을 여는 두 길, 우물로 가는 종.
+fn gallery_mid(l: &mut Level) {
+    let (v, g) = (Vec3::new, gallery);
+    let [north, south] = DEEP;
+    let [([inner, outer], y), ([_, rim], top)] = RINGS;
+    for at in MID_SPANS.into_iter().flat_map(wedges) {
+        ring(l, [inner, outer], [y - 1.2, y], at, Look::Stage);
+        ring(l, [inner, inner + 0.4], [y, y + 0.8], at, Look::Stage);
+    }
+    for at in TOP_SPANS.into_iter().flat_map(wedges) {
+        ring(l, [outer, rim], [top - 1.2, top], at, Look::Stage);
+    }
+    for (spans, high) in [(&TOP_SPANS[..], top - 1.2), (&TORN_SPANS, TORN)] {
+        for at in spans.iter().copied().flat_map(wedges) {
+            ring(l, [outer, outer + 2.0], [y - 1.2, high], at, Look::Stage);
+        }
+    }
+    // 회랑의 바깥은 닫혀 있다.
+    for at in wedges([10.0, 170.0]) {
+        ring(l, [rim + 1.0, rim + 2.0], [-30.0, 60.0], at, Look::Unseen);
+    }
+    // 허공 쪽의 보이지 않는 난간. 땅길에서 떠올라 두 길을 건너뛰지 못하고, 두 길의 문을 허공으로 돌아가지도 못한다.
+    for at in wedges([LANES[0] - 2.0, MID_SPANS[1][1]]) {
+        ring(l, [inner - 0.3, inner], [y - 6.0, y + 20.0], at, Look::Unseen);
     }
 
-    // 8 울타리 두 길: 저마다 상대의 문을 열고, 서쪽 끝의 문은 제 길의 장치가 연다. 그래서 어느 길로 나가든 두 장치가 다 켜져 있어야 한다. 북쪽은 돌풍으로, 남쪽은 회오리로 높은 턱에 올라서. 혼자면 한 길에서 켜고 돌아 나와 다른 길로 간다.
-    deck(l, [138.0, 204.0], 12.0);
-    l.wall(v(168.0, 12.0, -0.2), v(198.0, 16.0, 0.2), Look::Barrier);
-    // 회오리를 타고 울타리나 문을 넘지 못한다.
-    l.wall(v(168.0, 16.0, -0.2), v(198.0, 23.3, 0.2), Look::Unseen);
-    l.switches.push(Switch { kind: SwitchKind::Vane, ..bell(SOUTH_LANE, v(176.0, 13.75, -5.0), None) });
-    let [face, top] = SHELF;
-    l.wall(v(face - 3.5, 12.0, 4.6), v(face, top, south), Look::Prop);
-    plate(l, NORTH_LANE, v(face - 1.7, top, 6.2), None);
-    for (x, group, [from, to]) in [(182.0, SOUTH_LANE, [0.0, south]), (174.0, NORTH_LANE, [north, 0.0]), (168.6, NORTH_LANE, [0.0, south]), (168.6, SOUTH_LANE, [north, 0.0])] {
-        l.wall(v(x - 0.4, 16.0, from), v(x + 0.4, 23.3, to), Look::Unseen);
-        let block = l.wall(v(x - 0.4, 12.0, from), v(x + 0.4, 16.0, to), Look::Gate(group));
+    // 8 큰 틈: 그대로 두면 제자리를 돌고, 돌리기만 하면 틈 밑으로 잠겼다가 되돌아온다. 돌고 뜨면 틈을 건넌다.
+    let mouth = [g(47.0, 62.0, 13.1), g(47.0, 66.0, 13.1), g(47.0, 70.0, 13.2)];
+    let idle = |rise: f32| [g(46.0, 78.0, 14.0 + rise * 0.6), g(39.0, 84.0, 13.6 + rise), g(30.0, 82.0, 13.6 + rise), g(27.0, 70.0, 13.8 + rise), g(32.0, 58.5, 14.4 + rise * 0.8), g(40.0, 54.0, 14.6 + rise * 0.3), g(46.8, 52.5, 12.65)];
+    let sunk = [g(48.4, 78.0, 14.4), g(55.0, 86.5, 12.2), g(55.4, 93.0, 10.4), g(49.6, 97.0, 9.4), g(42.0, 94.5, 9.4), g(33.0, 87.0, 11.4), g(29.0, 73.0, 13.4), g(32.5, 59.0, 14.8), g(40.0, 54.0, 14.6), g(46.8, 52.5, 12.65)];
+    let out = [g(49.0, 78.0, 14.4), g(55.0, 86.0, 16.4), g(57.0, 95.0, 17.0), g(53.0, 104.0, 15.6), g(48.0, 111.0, 13.6), g(47.0, 117.5, 12.65)];
+    let lines = [idle(0.0).to_vec(), sunk.to_vec(), idle(4.0).to_vec(), out.to_vec()].map(|l| [&mouth[..], &l].concat());
+    l.current(Current { speed: 13.0, turn: Some(TURN_GAP), lift: Some(g(47.0, 66.5, y)), arrive: Some(LAND_GAP), ..Current::new(&[&lines[0], &lines[1], &lines[2], &lines[3]]) });
+    l.switches.push(Switch { kind: SwitchKind::Vane, ..bell(TURN_GAP, g(52.0, 75.0, y + 1.75), Some(480)) });
+    beasts(l, 4);
+
+    // 9 두 길: 저마다 상대의 문을 열고, 서쪽 끝의 문은 제 길의 장치가 연다. 그래서 어느 길로 나가든 두 장치가 다 켜져 있어야 한다. 허공 쪽은 돌풍으로, 벽 쪽은 회오리로 높은 턱에 올라서. 혼자면 한 길에서 켜고 돌아 나와 다른 길로 간다.
+    let count = ((LANES[1] - LANES[0]) / 6.0).round();
+    for n in 0..count as u32 {
+        let at = [LANES[0] + (n as f32 + 0.5) * 6.0, 6.0];
+        ring(l, [DIVIDE - 0.2, DIVIDE + 0.2], [y, y + 4.0], at, Look::Barrier);
+        // 회오리를 타고 울타리나 문을 넘지 못한다.
+        ring(l, [DIVIDE - 0.2, DIVIDE + 0.2], [y + 4.0, y + 20.0], at, Look::Unseen);
+    }
+    l.switches.push(Switch { kind: SwitchKind::Vane, ..bell(SOUTH_LANE, g(43.6, 152.6, y + 1.75), None) });
+    let ([from, to], near, high) = SHELF;
+    ring(l, [near, outer], [y, high], [(from + to) / 2.0, to - from], Look::Stage);
+    plate(l, NORTH_LANE, g(51.4, (from + to) / 2.0, high), None);
+    let [first, second] = [[inner, DIVIDE], [DIVIDE, outer]];
+    for (a, group, lane) in [(139.6, SOUTH_LANE, second), (155.4, NORTH_LANE, first), (162.0, NORTH_LANE, second), (162.0, SOUTH_LANE, first)] {
+        across(l, a, lane, [y + 4.0, y + 20.0], Look::Unseen);
+        let block = across(l, a, lane, [y, y + 4.0], Look::Gate(group));
         slide(l, group, block, Vec3::NEG_Y * 4.2, true);
     }
 
-    // 9 나룻배 화단, 10 볼링과 우물로 가는 종
-    l.mover(v(136.0, 12.0, 0.0), v(126.0, 12.0, 0.0), Vec2::splat(4.0), 6.0, 0.0);
-    deck(l, [84.0, 124.0], 12.0);
-    l.add_nest(EnemyKind::Chaser, v(118.0, 12.6, 3.0), Vec3::Z);
-    l.add_enemy(EnemyKind::Chaser, v(100.0, 12.6, 3.0), Vec3::Z);
+    // 10 우물로 가는 종과 문
+    let deck = |l: &mut Level, [west, east]: [f32; 2], y: f32, [from, to]: [f32; 2]| {
+        l.wall(v(west, y - 0.7, from), v(east, y, to), Look::Prop);
+    };
+    deck(l, [84.0, 104.0], y, DEEP);
+    l.wall(v(83.0, 11.3, north - 0.3), v(97.0, 23.3, north), Look::Unseen);
+    l.wall(v(103.6, y, 0.5), v(104.0, y + 0.8, south), Look::Hedge);
+    l.wall(v(103.6, y + 0.8, 0.5), v(104.0, y + 20.0, south), Look::Unseen);
+    l.add_enemy(EnemyKind::Chaser, g(47.0, 172.0, y + 0.6), Vec3::Z);
+    l.add_enemy(EnemyKind::Chaser, g(47.0, 44.0, y + 0.6), Vec3::Z);
     l.switches.push(bell(DOWN, v(91.5, 14.4, -6.8), None));
 
     // 윗단 1 다시 온 굴뚝
@@ -239,29 +418,63 @@ fn terraces(l: &mut Level) {
     l.wall(v(88.8, 15.0, north), v(89.4, 23.3, south), Look::Prop);
     l.rough(84.0, 1.0, [12.0, 24.0], DEEP);
     l.rough(88.6, -1.0, [15.0, 23.3], DEEP);
+    l.lower(v(83.4, 20.0, 0.0), 24.8);
+
+    // 두 길은 높은 데서 나란히 내려다보고, 나머지는 허공 쪽에서 단을 마주 본다.
+    l.shot(v(100.0, 11.0, -48.0), v(124.0, 22.8, -9.5), inside(0.2, 12.0, 11.0, 60.0));
+    l.shot(v(100.0, 11.0, DEEP_HALL), v(215.0, 22.8, -9.5), inside(0.32, 16.0, 6.5, 64.0));
+    l.shot(v(151.0, 11.0, -40.0), v(215.0, 22.8, south), inside(0.32, 16.0, 6.5, 64.0));
+}
+
+/// 회랑의 윗단: 끊긴 자리 셋을 이어 탄다. 돌리고, 띄우고, 마지막은 둘을 함께. 그 끝에서 종 셋을 한 호흡에 울린다.
+fn gallery_top(l: &mut Level) {
+    let (v, g) = (Vec3::new, gallery);
+    let [north, south] = DEEP;
+    let y = RINGS[1].1;
+    let deck = |l: &mut Level, [west, east]: [f32; 2], from: f32| {
+        l.wall(v(west, y - 0.7, from), v(east, y, south), Look::Prop);
+        if from == north {
+            l.wall(v(west, y - 0.7, north), v(east, y + 0.6, north + 0.3), Look::Hedge);
+        }
+    };
+    deck(l, [89.0, 100.0], -12.0);
+    deck(l, [203.0, 221.6], -12.0);
+    deck(l, [221.6, 240.0], north);
+    // 단의 모퉁이마다 바깥이 닫혀 있다.
+    for (low, high) in [(v(83.0, 23.3, north - 0.3), v(89.4, 60.0, north)), (v(85.4, 23.0, -12.6), v(89.4, 60.0, -12.0)), (v(88.6, 23.0, -12.6), v(89.0, 60.0, north)), (v(212.0, 23.0, -12.6), v(222.0, 60.0, -12.0)), (v(221.6, 23.0, -12.6), v(222.0, 60.0, north)), (v(221.6, 24.6, north - 0.3), v(240.0, 60.0, north))] {
+        l.wall(low, high, Look::Unseen);
+    }
     // 2 구르는 밀대
-    deck(l, [88.6, 118.6], 24.0);
-    for (x, phase) in [(98.0, 0.0), (110.0, 0.5)] {
-        let (from, to) = (v(x, 24.9, -6.0), v(x, 24.9, 6.0));
+    for (x, phase) in [(98.0, 0.0), (216.0, 0.5)] {
+        let (from, to) = (v(x, y + 0.9, -6.0), v(x, y + 0.9, 6.0));
         l.floor_mut().blades.push(Blade { from, to, period: 240, phase, radius: 1.1, lamp: None, frost: Default::default() });
     }
-    // 3 섬과 물그릇: 채워서 얼려야 가운데를 딛는다. 비면 20m다.
-    l.slab(v(128.6, 24.0, -3.0), Vec2::splat(6.0), Look::Prop);
-    l.pool(v(141.6, 24.0, 3.0), Vec2::splat(6.0), 1.5, Some(BOWL));
-    let lid = l.slab(v(141.6, 24.0, -13.0), Vec2::splat(6.0), Look::Prop);
-    slide(l, LID, lid, Vec3::Z * 16.0, true);
-    l.switch(SwitchKind::Touch, LID, v(154.0, 24.5, 3.0));
-    l.switches.push(Switch { kind: SwitchKind::Basin, ..bell(BOWL, v(128.6, 25.0, -5.0), None) });
-    deck(l, [151.6, 165.6], 24.0);
-    // 4 구멍 난 길을 공으로
-    l.add_nest(EnemyKind::Chaser, v(157.0, 24.6, 3.0), Vec3::Z);
-    for span in [[165.6, 178.0], [181.0, 192.0], [195.0, 206.0], [209.0, 221.6]] {
-        deck(l, span, 24.0);
-    }
-    l.bramble([165.6, 221.6], DEEP, 24.0);
-    l.floor_mut().blades.push(Blade { from: v(200.0, 24.9, -3.0), to: v(200.0, 24.9, 3.0), period: 240, phase: 0.0, radius: 1.1, lamp: None, frost: Default::default() });
-    // 5 한 호흡에 셋: 한 사람이 울타리 뒤의 물받이를 채우는 동안 한 사람은 회오리에 떠서 난간 너머의 종 둘을 친다.
-    deck(l, [221.6, 240.0], 24.0);
+    // 3 돌리기: 그대로 두면 끊긴 자리에서 맴돌아 되돌아온다. 돌리면 무너진 옹벽 속으로 내리꽂혔다가 솟는다.
+    let mouth = [g(54.9, 163.0, 25.1), g(54.9, 159.5, 25.1), g(55.0, 156.0, 25.1)];
+    let dead = [g(54.88, 150.96, 25.8), g(53.61, 146.63, 26.2), g(54.29, 143.82, 26.4), g(56.43, 142.03, 26.4), g(59.31, 141.86, 26.4), g(61.44, 142.93, 26.4), g(62.79, 144.81, 26.4), g(63.12, 146.87, 26.3), g(62.28, 151.28, 26.1), g(62.7, 157.0, 25.4), g(62.4, 162.0, 24.65)];
+    let across = [g(55.6, 151.0, 26.6), g(57.2, 145.2, 24.4), g(58.5, 140.0, 21.5), g(59.6, 134.0, 23.6), g(61.0, 129.0, 25.6), g(61.3, 122.5, 24.65)];
+    l.current(Current { speed: 13.0, turn: Some(TURN_FIRST), arrive: Some(LAND_FIRST), ..Current::new(&[&[&mouth[..], &dead].concat(), &[&mouth[..], &across].concat()]) });
+    l.switches.push(Switch { kind: SwitchKind::Vane, ..bell(TURN_FIRST, g(59.6, 151.4, y + 1.75), Some(480)) });
+    // 4 띄우기: 그대로 두면 홀로 남은 탑을 감아 되돌아오고, 띄우면 탑을 넘는다.
+    let mouth = [g(56.6, 127.0, 25.1), g(56.0, 123.0, 25.1), g(54.2, 119.2, 25.1)];
+    let low = [g(49.0, 114.0, 24.7), g(39.5, 112.0, 22.6), g(31.0, 105.0, 21.4), g(32.0, 94.0, 21.4), g(42.0, 90.0, 22.6), g(52.0, 94.5, 24.6), g(58.0, 103.0, 26.0), g(60.0, 113.5, 24.65)];
+    let high = [g(49.0, 113.0, 26.4), g(41.0, 106.0, 29.4), g(37.0, 96.0, 31.0), g(40.0, 86.0, 30.0), g(50.0, 80.5, 27.4), g(60.5, 76.0, 24.65)];
+    l.current(Current { speed: 13.0, lift: Some(g(55.2, 121.0, y)), arrive: Some(LAND_SECOND), ..Current::new(&[&[&mouth[..], &low].concat(), &[&mouth[..], &high].concat()]) });
+    let (at, wide) = lone_tower();
+    l.wall(v(at.x - wide, -30.0, at.z - wide), v(at.x + wide, at.y, at.z + wide), Look::Stage);
+    // 꼭대기에서는 다시 오를 길이 없다. 그물은 바로 밑에 디딜 데가 있으면 받지 않으므로, 가시가 받아 돌려보낸다.
+    l.bramble([at.x - wide, at.x + wide], [at.z - wide, at.z + wide], at.y);
+    // 5 함께: 허공의 한가운데를 크게 돌아 동쪽 끝의 단에 내린다.
+    let mouth = [g(57.4, 70.0, 25.1), g(57.0, 66.8, 25.1), g(55.5, 63.6, 25.2)];
+    let idle = |rise: f32| [g(48.0, 58.0, 25.6 + rise * 0.6), g(39.0, 57.0, 25.6 + rise), g(31.5, 65.0, 25.6 + rise), g(33.0, 78.0, 25.6 + rise), g(42.0, 84.5, 25.8 + rise * 0.8), g(52.0, 82.0, 26.4 + rise * 0.2), g(59.6, 76.5, 24.65)];
+    let sunk = [g(48.0, 57.0, 23.8), g(38.0, 50.0, 20.6), g(28.0, 53.0, 18.6), g(24.0, 72.0, 18.8), g(32.0, 86.0, 21.4), g(43.0, 87.0, 24.6), g(53.0, 82.5, 26.6), g(59.6, 76.5, 24.65)];
+    let out = [g(48.0, 57.5, 26.4), v(168.0, 28.8, -33.0), v(166.0, 30.5, -18.0), v(171.5, 30.8, -5.0), v(182.0, 30.0, 1.0), v(193.0, 28.0, 1.6), v(202.0, 25.9, 0.0), v(210.0, 24.65, -1.5)];
+    let lines = [idle(0.0).to_vec(), sunk.to_vec(), idle(4.0).to_vec(), out.to_vec()].map(|l| [&mouth[..], &l].concat());
+    l.current(Current { speed: 14.0, turn: Some(TURN_LAST), lift: Some(g(56.1, 64.6, y)), arrive: Some(LAND_LAST), ..Current::new(&[&lines[0], &lines[1], &lines[2], &lines[3]]) });
+    l.switches.push(Switch { kind: SwitchKind::Vane, ..bell(TURN_LAST, g(62.9, 71.5, y + 1.75), Some(480)) });
+    beasts(l, l.floor.as_ref().map_or(0, |f| f.currents.len()) - 3);
+
+    // 6 한 호흡에 셋: 한 사람이 울타리 뒤의 물받이를 채우는 동안 한 사람은 회오리에 떠서 난간 너머의 종 둘을 친다.
     door(l, CHIME_WALL + 0.4, 24.0, [32.0; 2], (CHIMES, true));
     l.wall(v(226.0, 24.0, 4.0), v(226.4, 28.0, south), Look::Hedge);
     l.wall(v(CHIME_WALL - 0.6, 32.0, north), v(CHIME_WALL + 1.4, 60.0, south), Look::Unseen);
@@ -276,59 +489,53 @@ fn terraces(l: &mut Level) {
     }
     // 혼자면 먼저 채우고 종으로 간다.
     l.switches.push(Switch { kind: SwitchKind::Basin, ..bell(CHIMES, v(228.2, 25.0, 6.2), Some(720)) });
-    // 6 돌아보기
+    // 7 돌아보기
     l.switches.push(bell(LOOK_BACK, v(237.5, 26.0, -4.5), None));
+    l.add_fruit(g(57.0, 111.6, y + 0.8), true);
 
-    l.net([83.0, 240.0], DEEP, 7.0);
-    l.net([80.0, 240.0], DEEP, 20.0);
-    let floor = l.floor_mut();
-    floor.coins = [(6.5, 10.0, -6.5, 1), (16.5, 6.5, -6.5, 1), (128.6, 25.0, -3.0, 1), (141.6, 25.0, 3.0, 1), (93.0, 13.0, -3.0, 2), (88.0, 2.6, -17.0, 1)]
-        .into_iter()
-        .flat_map(|(x, y, z, count)| (0..count).map(move |n| v(x + n as f32 * 1.6, y, z)))
-        // 극장의 동전은 바람길 위에 있어, 실려 가며 줍는다. 하나는 객석에 있다.
-        .chain([v(34.0, -0.9, 3.4), v(44.0, -1.8, 3.4), v(54.0, -0.3, 2.2), v(36.0, 6.0, 4.6), v(25.4, 5.9, -2.8), round(17.0, 61.0, 11.0), v(32.0, 16.5, -1.0), v(25.8, 16.4, -12.0), v(47.0, 13.2, -20.6), v(63.8, 8.0, -11.6), round(28.7, 145.0, 2.5)])
-        .collect();
-    floor.camps = [(4.0, 0.0, 3.0), (110.0, 0.0, 3.0), (128.0, 0.0, 5.0), (196.0, 0.0, -3.0), (200.0, 12.0, 5.0), (118.0, 12.0, -5.0), (92.0, 24.0, 5.0), (154.0, 24.0, -5.0), (226.0, 24.0, -3.0)]
-        .map(Vec3::from)
-        .into();
-    for (at, big) in [(v(75.0, 0.8, -17.0), false), (v(114.0, 0.8, -6.0), false), (v(134.0, 0.8, -6.0), false), (v(172.0, 12.8, -6.0), false), (v(112.0, 24.8, 6.0), true), (v(18.5, 6.3, -6.5), true)] {
-        l.add_fruit(at, big);
-    }
-    for (lesson, x, y) in [(Lesson::Cast(Element::Wind), 121.0, 9.6), (Lesson::Wrap, 134.0, 5.9), (Lesson::KickBall, 142.0, 5.9), (Lesson::Ride, 162.0, 5.9), (Lesson::Cast(Element::Water), 135.6, 28.4)] {
-        sign_to(l, lesson, v(x, y, 0.0), Vec3::X);
-    }
-    // 극장에서는 첫 바람개비를 마주 보는 객석 위에 건다.
-    let board = round(28.2, 41.0, 6.2);
-    sign_to(l, Lesson::Cast(Element::Wind), board, (board - BOWL_AXIS).with_y(0.0).normalize());
-
-    // 카메라가 뒤로 물러서는 서쪽 끝과 굴뚝의 바깥벽은 울타리로만 보인다.
-    l.lower(v(-0.5, 1.0, 0.0), HEDGE);
-    l.lower(v(83.4, 20.0, 0.0), 24.8);
-    // 문 앞에서 기다리는 동안 문틀이 화면의 위쪽 절반을 덮지 않게 한다.
-    l.lower(v(143.0, 2.0, -5.0), 4.8);
-    l.blocks[side].look = Look::Gate(BACK);
-    slide(l, BACK, side, Vec3::NEG_Y * 11.6, true);
-    l.lower(v(143.0, 8.0, 0.0), 4.8);
+    // 마지막 바람길은 허공의 가운데를 미끄러지는 눈이 좇는다.
+    l.shot(v(160.0, 23.0, -47.0), v(202.0, 45.0, south), View::rail([v(176.0, 0.0, -48.0), v(200.0, 0.0, 0.0)], [v(158.0, 36.0, -18.0), v(181.0, 35.0, 17.0)], [v(174.0, 26.0, -46.0), v(201.0, 25.0, -8.0)]));
+    l.shot(v(86.0, 23.0, DEEP_HALL), v(202.0, 45.0, -9.0), inside(-0.32, 16.0, 6.5, 64.0));
     // 갱에서는 깊이를 맞춰 준다. 위로 나와 단에 내려설 때까지 옆에서 본다.
     for (low, high) in [(v(83.0, 11.0, north), v(88.8, 23.0, south)), (v(83.0, 23.0, north), v(91.0, 32.0, south))] {
         l.zone(low, high, View::side(Vec3::NEG_Z, Vec3::ZERO));
     }
     // 굴뚝 벽 밑을 지나기 전에 미리 돌아서야 화면이 벽 뒤에 갇히지 않는다.
     l.zone(v(88.8, 11.0, north), v(95.0, 23.0, south), View::follow(Vec3::NEG_Z));
-    // 낮은 굴뚝과 선반도 옆에서 보아야 벽 사이가 보인다.
-    for (low, high) in [(v(-1.0, -1.0, north), v(5.6, 14.0, -4.9)), (v(5.6, 3.0, north), v(21.0, 14.0, -4.9))] {
-        l.zone(low, high, View::follow(Vec3::NEG_Z));
-    }
+    // 굴뚝에서 나오면 북쪽으로 굽은 회랑의 윗단이 앞에 펼쳐진다.
+    l.shot(v(91.0, 23.0, -13.0), v(104.0, 45.0, south), over(v(0.25, 0.0, -1.0), 14.0, 6.5, 62.0));
     // 돌아보기는 종 벽 너머로 지나온 정원을 내려다본다.
     l.zone(v(CHIME_WALL + 1.5, 23.0, north), v(240.0, 60.0, south), View::far(Vec3::NEG_X, 20.0, 22.0, -2.0));
-    // 갈지자로 오르는 화분 계단은 다 보이게 물러난다.
-    let stairs = Shot { back: 15.0, up: 7.0, ..FOLLOW };
-    l.zone(v(201.0, -20.0, north), v(241.0, 23.0, south), View::Chase { way: Way::Line(Vec3::NEG_Z), shot: stairs });
     for (y, dir) in [(23.0, Vec3::X), (11.0, Vec3::NEG_X), (-20.0, Vec3::X)] {
-        l.zone(v(-1.0, y, HALL), v(241.0, 60.0, south), View::behind(dir));
+        l.zone(v(-1.0, y, DEEP_HALL), v(241.0, 60.0, south), View::behind(dir));
     }
-    // 처음 들어서면 무너진 극장을 굽어보다가 잠든 석수 쪽으로 내려온다.
-    l.floor_mut().reveals.push((0, View::glide([v(62.0, 19.0, 13.0), v(33.0, 8.0, 12.0)], [v(38.0, 2.0, -12.0), v(46.0, 4.0, -12.0)])));
+}
+
+/// `from`번부터의 물길마다 그 뒤에서 석수가 입을 벌리고 있다.
+pub(crate) fn beasts(l: &mut Level, from: usize) {
+    for n in from..l.floor_mut().currents.len() {
+        let (at, turn) = maw(&l.floor_mut().currents[n]);
+        l.blocks.push(Block { center: at + turn * Vec3::new(0.0, 0.0, -1.6), half: Vec3::new(1.4, 1.1, 1.2), rot: turn, look: Look::Stage });
+    }
+}
+
+/// 회랑의 축에서 `r`만큼, 각 `a`(도)로 떨어진 높이 `y`의 자리.
+pub fn gallery(r: f32, a: f32, y: f32) -> Vec3 {
+    round(r, a, y) - BOWL_AXIS + GALLERY_AXIS
+}
+
+/// 회랑의 축에서 본 각(도). 동쪽 끝에서 0, 서쪽 끝에서 180이고 남쪽으로 넘어가면 더 커진다.
+fn angle(p: Vec3) -> f32 {
+    let to = p - GALLERY_AXIS;
+    let a = (-to.z).atan2(to.x).to_degrees();
+    if a < -90.0 { a + 360.0 } else { a }
+}
+
+/// 회랑의 축을 둘러싼 토막.
+fn ring(l: &mut Level, deep: [f32; 2], high: [f32; 2], at: [f32; 2], look: Look) -> usize {
+    let n = wedge(l, deep, high, at, look);
+    l.blocks[n].center += GALLERY_AXIS - BOWL_AXIS;
+    n
 }
 
 /// 극장의 축에서 `r`만큼, 각 `a`(도)로 떨어진 높이 `y`의 자리.
@@ -409,11 +616,7 @@ fn theatre(l: &mut Level) {
     l.current(Current { speed: 13.0, turn: Some(TURN_OUT), lift: Some(v(54.9, 10.0, 2.6)), arrive: Some(DELIVERED), ..Current::new(&[&lines[0], &lines[1], &lines[2], &lines[3]]) });
     l.switches.push(Switch { kind: SwitchKind::Vane, ..bell(TURN_OUT, v(53.6, 11.75, -5.3), Some(480)) });
 
-    // 물길마다 그 뒤에서 석수가 입을 벌리고 있다.
-    for n in 0..l.floor_mut().currents.len() {
-        let (at, turn) = maw(&l.floor_mut().currents[n]);
-        l.blocks.push(Block { center: at + turn * v(0.0, 0.0, -1.6), half: v(1.4, 1.1, 1.2), rot: turn, look: Look::Stage });
-    }
+    beasts(l, 0);
 
     // 화면: 단마다 허공 너머를 멀찍이 보고, 마지막 바람길은 극장 안쪽을 미끄러지는 눈이 좇는다.
     let far = |dir: Vec3, back: f32, up: f32, lens: f32| View::Chase { way: Way::Line(dir.normalize()), shot: Shot { back, up, ahead: 3.0, aim: 1.2, lens, solid: false } };
@@ -442,25 +645,42 @@ fn well(l: &mut Level) {
     let v = |x: f32, y: f32, z: f32| Vec3::new(WELL + x, y, z);
     let [north, south] = NARROW;
     let wall = |l: &mut Level, [west, east]: [f32; 2], [low, high]: [f32; 2]| l.wall(v(west, low, north), v(east, high, south), Look::Prop);
-    let deck = |l: &mut Level, [west, east]: [f32; 2], y: f32| {
-        l.slab(v((west + east) / 2.0, y, 0.0), Vec2::new(east - west, 10.0), Look::Prop);
+    let deck = |l: &mut Level, [west, east]: [f32; 2], y: f32, look: Look| {
+        l.slab(v((west + east) / 2.0, y, 0.0), Vec2::new(east - west, 10.0), look);
     };
     let rough = |l: &mut Level, x: f32, out: f32, high: [f32; 2]| l.rough(WELL + x, out, high, NARROW);
     l.ground([SPANS[1][0], HOLE[0]], NARROW);
     l.ground([HOLE[1], SPANS[1][1]], NARROW);
     l.fence(SPANS[1], NARROW, [HEDGE, HEDGE, 52.0, HEDGE]);
+    // 북쪽은 바위를 깎은 굴 벽이다. 울타리는 서, 동, 북, 남의 차례로 막는 벽과 그 위의 보이지 않는 벽을 짝지어 넣는다.
+    let north_wall = l.blocks.len() - 4;
+    l.blocks[north_wall].look = Look::Stage;
     // 거친 면이 벽보다 조금 앞에 오게 벽은 안쪽으로 물린다.
-    wall(l, [0.0, 3.8], [0.0, 48.0]);
-    wall(l, [84.2, 88.0], [0.0, 52.0]);
-    for (span, y) in [([8.6, 28.0], 12.0), ([36.0, 84.0], 12.0), ([36.0, 79.4], 24.0), ([4.0, 28.0], 24.0), ([8.6, 28.0], 36.0), ([36.0, 84.0], 36.0), ([3.8, 29.5], 48.0)] {
-        deck(l, span, y);
+    l.wall(v(0.0, 0.0, north), v(3.8, 48.0, south), Look::Stage);
+    l.wall(v(84.2, 0.0, north), v(88.0, 52.0, south), Look::Stage);
+    for (span, y) in WELL_SHELVES {
+        deck(l, span, y, Look::Stage);
     }
 
     // 1 긴 추락: 구슬이 터지기 전에는 가운데 갱에서 옆 단으로 나갈 수 없다.
-    for (x, high) in [(27.8, [12.0, 23.3]), (27.8, [24.0, 35.3]), (27.8, [36.0, 47.3]), (36.2, [12.0, 23.3]), (36.2, [24.0, 35.3]), (36.2, [36.0, 52.0])] {
+    for (x, high) in [(27.8, [12.0, 23.3]), (27.8, [24.0, 35.3]), (36.2, [12.0, 23.3]), (36.2, [24.0, 35.3])] {
         let block = l.wall(v(x - 0.2, high[0], north), v(x + 0.2, high[1], south), Look::Gate(ORB));
         slide(l, ORB, block, Vec3::NEG_Z * BEHIND, true);
     }
+    // 우물의 목은 기울어, 뛰어든 사람은 바위를 타고 미끄러지다 넓은 굴로 떨어진다. 밑동의 두 문이 열리면 단이 이어지고 바람길이 이 목으로 솟는다.
+    let (feet, foot, lean) = NECK;
+    let turn = Quat::from_rotation_z(-lean);
+    let mut leaning = |x: f32, side: f32, [low, high]: [f32; 2], thick: f32, look: Look| {
+        let [low, high] = [low, high].map(|y| (y - foot) / lean.cos());
+        let center = v(x, foot, 0.0) + turn * Vec3::new(side * thick / 2.0, (low + high) / 2.0, 0.0);
+        l.blocks.push(Block { center, half: Vec3::new(thick / 2.0, (high - low) / 2.0, south), rot: turn, look });
+        l.blocks.len() - 1
+    };
+    let [west, east] = feet;
+    let gates = [leaning(west, -1.0, [foot + 0.2, NECK_GATE], 0.4, Look::Gate(ORB)), leaning(east, 1.0, [foot + 0.2, NECK_GATE], 0.4, Look::Gate(ORB))];
+    leaning(west, -1.0, [NECK_GATE, 47.2], 1.5, Look::Stage);
+    leaning(east, 1.0, [NECK_GATE, 52.0], 1.5, Look::Stage);
+    gates.into_iter().for_each(|block| slide(l, ORB, block, Vec3::NEG_Z * BEHIND, true));
     // 2 구슬 둘. 벽차기와 물을 다 배워야 옆 단이 열린다.
     l.switch(SwitchKind::Orb(Skill::WallKick), ORB, v(32.0, 1.4, 0.0));
     l.switch(SwitchKind::Orb(Skill::Water), ORB, v(38.0, 1.4, 0.0));
@@ -543,17 +763,21 @@ fn well(l: &mut Level) {
     // 13 흔들리는 등불
     l.floor_mut().blades.push(Blade { from: v(30.0, 37.0, 0.0), to: v(34.0, 37.0, 0.0), period: 210, phase: 0.0, radius: 0.8, lamp: Some(Lamp { from: ORB, until: UP, lit: false }), frost: Default::default() });
     l.switches.push(bell(UP, v(82.5, 38.0, 0.0), None));
-    // 15 우물 밖으로: 종이 울리면 북쪽 벽 뒤에서 들보와 바닥이 나온다.
+    // 15 우물 밖으로: 종이 울리면 가운데가 이어지고 서쪽 단의 석수가 깨어난다. 회오리로 물길을 띄우고 바람개비로 되감아야 우물 밖으로 나간다.
     let first = l.blocks.len();
-    deck(l, [28.0, 36.0], 36.0);
-    wall(l, [28.7, 29.3], [39.0, 48.0]);
-    wall(l, [34.7, 35.3], [39.0, 50.0]);
-    rough(l, 29.5, 1.0, [39.0, 48.0]);
-    rough(l, 34.5, -1.0, [39.0, 50.0]);
-    for block in first..l.blocks.len() {
-        l.blocks[block].center.z -= BEHIND;
-        slide(l, UP, block, Vec3::Z * BEHIND, true);
-    }
+    deck(l, [28.0, 36.0], 36.0, Look::Prop);
+    l.blocks[first].center.z -= BEHIND;
+    slide(l, UP, first, Vec3::Z * BEHIND, true);
+    let mouth = [v(14.5, 37.1, -2.0), v(18.0, 37.1, -2.0), v(21.5, 37.3, -2.0)];
+    // 그대로 두면 건너편 단에, 되감기만 하면 떠난 단에, 띄우기만 하면 등불 사이에 내린다.
+    let flat = [v(26.0, 38.2, -1.6), v(31.0, 39.0, -0.8), v(36.0, 38.4, -0.2), v(41.0, 36.65, 0.0)];
+    let back = [v(26.5, 39.6, -2.4), v(27.8, 42.3, -1.5), v(27.0, 44.6, 0.3), v(24.0, 45.4, 2.2), v(17.5, 41.9, 2.6), v(15.5, 38.8, 2.3), v(13.2, 36.6, 3.2)];
+    let over_gap = [v(26.0, 38.6, -1.8), v(31.5, 39.6, -1.2), v(38.0, 39.6, -0.6), v(44.0, 39.6, 0.0), v(47.5, 38.6, 0.0), v(50.5, 36.65, 0.0)];
+    let out = [v(26.4, 37.7, -2.0), v(31.6, 39.6, -1.8), v(34.9, 43.4, -1.4), v(37.4, 48.2, -1.0), v(37.0, 52.4, -0.6), v(33.4, 55.0, -0.2), v(28.6, 54.6, 0.0), v(23.6, 52.0, 0.0), v(19.0, 48.65, 0.0)];
+    let lines = [&flat[..], &back, &over_gap, &out].map(|l| [&mouth[..], l].concat());
+    l.current(Current { speed: 12.0, wakes: Some(UP), turn: Some(TURN_WELL), lift: Some(v(20.0, 36.0, -2.0)), arrive: Some(LAND_WELL), ..Current::new(&[&lines[0], &lines[1], &lines[2], &lines[3]]) });
+    l.switches.push(Switch { kind: SwitchKind::Vane, ..bell(TURN_WELL, v(24.4, 37.75, -4.2), Some(480)) });
+    beasts(l, l.floor.as_ref().map_or(0, |f| f.currents.len()) - 1);
 
     let floor = l.floor_mut();
     floor.coins.extend([(32.0, 40.0), (32.0, 30.0), (32.0, 20.0), (6.3, 6.0), (81.6, 18.0), (6.3, 30.0), (60.0, 37.0), (61.6, 37.0)].map(|(x, y)| v(x, y, 0.0)));
@@ -569,10 +793,15 @@ fn well(l: &mut Level) {
         l.signs.push(Sign { lesson: Lesson::Cast(element), player, pos: v(12.4 + x, 20.4, -4.2), across: Vec3::X });
     }
     // 들어서면 굴을 내려다보고, 아무것도 없는 가운데 단은 등 뒤에서 달린다. 나머지는 우물의 단면이고, 장치도 모두 한 면에서 움직인다.
-    l.zone(v(-1.0, 46.0, north), v(27.5, 60.0, south), View::Chase { way: Way::Line(Vec3::NEG_Z), shot: Shot { up: 14.0, ..FOLLOW } });
+    l.zone(v(-1.0, 46.0, north), v(31.0, 60.0, south), View::Chase { way: Way::Line(Vec3::NEG_Z), shot: Shot { up: 14.0, ..FOLLOW } });
     l.zone(v(50.0, 11.5, north), v(67.0, 22.0, south), View::behind(Vec3::X));
+    // 석수의 단에서는 단면을 벗어나 물길의 앞뒤를 오간다. 물길이 우물을 감아 오르는 동안에도 한눈에 담는다.
+    l.shot(v(8.7, 35.4, north), v(42.0, 60.0, south), over(Vec3::NEG_Z, 17.0, 5.0, 62.0));
     l.zone(v(-1.0, -20.0, north), v(89.0, 60.0, south), View::side(Vec3::NEG_Z, Vec3::ZERO));
-    l.floor_mut().reveals.push((1, View::fixed(v(44.0, 58.0, 80.0), v(44.0, 23.0, 0.0))));
+    // 구슬이 다 터지면 물러서며 우물의 단면이 드러난다. 두 사람은 바닥에 그대로 보인다.
+    l.beat(ORB, 90, View::glide([v(36.0, 5.0, 13.0), v(39.0, 13.0, 27.0)], [v(35.0, 1.6, 0.0), v(37.0, 9.0, 0.0)]));
+    // 첫눈에 기운 목을 타고 내려가며 물러나, 뛰어들 길과 그 밑의 넓은 굴을 차례로 보인다.
+    l.floor_mut().reveals.push((1, View::glide([v(30.0, 53.0, 17.0), v(44.0, 27.0, 62.0)], [v(38.0, 46.0, 0.0), v(43.0, 25.0, 0.0)])));
 }
 
 /// 바닥이 `foot`이고 둘레의 턱이 `high`인 화분. 밑에서는 속이 보이지 않는다.
@@ -590,6 +819,32 @@ fn stubs(l: &mut Level, at: Vec3) {
     for (x, z) in [(-1.05, -1.05), (-1.05, 1.05), (1.05, -1.05), (1.05, 1.05)] {
         let foot = at + Vec3::new(x, 0.0, z);
         l.wall(foot - Vec3::new(0.15, 0.0, 0.15), foot + Vec3::new(0.15, 0.6, 0.15), Look::Prop);
+    }
+}
+
+/// 공의 뜰: 두 둥근 바닥이 허공으로 불거지고, 북쪽은 반원으로 물러나 부서진 홍예 벽이 두른다. 가장자리의 낮은 턱이 공을 붙든다.
+fn court(l: &mut Level) {
+    let v = Vec3::new;
+    let ([west, east, south], north, edge) = (YARD, DEEP[0], DEEP[1]);
+    l.wall(v(west, -2.0, north), v(east, 0.0, south), Look::Stage);
+    l.wall(v(CAGE - 0.2, -2.0, south), v(143.4, 0.0, edge), Look::Stage);
+    for (center, radius) in COURT {
+        l.disc(center, radius, 0.0, 2.0);
+    }
+    // 턱은 가장자리의 바로 안쪽을 따라 돈다. 남쪽이 90도다.
+    let mut rim = |(center, radius): (Vec3, f32), [from, to]: [f32; 2], high: f32| {
+        let count = ((to - from) / 15.0_f32).ceil();
+        let half = (radius * ((to - from) / count / 2.0).to_radians().tan()).max(0.1);
+        for n in 0..count as u32 {
+            let turn = Quat::from_rotation_y(-(from + (to - from) * (n as f32 + 0.5) / count).to_radians());
+            l.blocks.push(Block { center: center + turn * Vec3::X * (radius - 0.2) + Vec3::Y * high / 2.0, half: Vec3::new(0.2, high / 2.0, half), rot: turn, look: Look::Stage });
+        }
+    };
+    rim(COURT[0], [52.0, 138.0], HEDGE);
+    rim(COURT[1], [35.0, 127.0], HEDGE);
+    rim(COURT[2], [178.0, 362.0], 4.2);
+    for (from, to) in [((west, north), (127.2, north + 0.4)), ((139.8, north), (east, north + 0.4)), ((CAGE - 0.2, edge - 0.4), (143.4, edge)), ((143.0, 6.4), (143.4, edge))] {
+        l.wall(v(from.0, 0.0, from.1), v(to.0, HEDGE, to.1), Look::Stage);
     }
 }
 
@@ -672,6 +927,7 @@ pub fn goal(w: &World) -> &'static str {
         _ if !on(PIT) => "물받이를 채우고 물을 얼리자",
         _ if !on(WHEEL) => "공으로 수차를 멈추자",
         _ if !on(UP) => "위로 올라 종을 치자",
+        _ if !on(LAND_WELL) && !w.players.iter().flatten().any(|p| p.pos.y > 47.5) => "깨어난 바람길을 띄우고 감아 우물을 나서자",
         _ => "우물 밖으로",
     }
 }
@@ -941,32 +1197,39 @@ impl<'a> Bot<'a> {
         if x < EXIT - 0.4 && self.on(WIND) && (!self.open(DELIVERED) || y > 2.0 || x < 60.0) {
             return self.streams();
         }
+        if p.stream.is_some() {
+            return Input::default();
+        }
+        // 회랑에서는 축을 둘러싼 각으로 자리를 안다.
+        let g = gallery;
+        let a = angle(p.pos);
         if y > 22.0 {
             return match x {
-                ..112.0 => self.go(x + 8.0, 24.0, -4.0 + lane),
-                ..125.2 => self.leap([118.6, -3.0 + lane, 6.0], v(128.6, 24.0, -2.0 + lane)),
-                ..138.2 if p.ground.is_some() && !self.iced(0, 110) && !self.open(LID) => self.fill(0, BOWL, v(129.2, 24.0, -1.6 + lane)),
-                ..138.2 => self.leap([131.6, -1.6 + lane, 5.0], v(141.6, 24.0, 2.0 + lane)),
-                ..151.2 => self.leap([144.6, 2.0 + lane, 5.0], v(156.0, 24.0, 2.0 + lane)),
-                ..222.0 => self.ride([150.0, 165.0], v(163.0, 24.0, 0.0), [165.0, 223.0], 5.8),
-                ..230.6 if !self.on(CHIMES) => self.chimes(),
-                ..231.6 => self.go(234.0, 24.0, lane * 0.8),
-                _ => Input { attack: p.facing.z < -0.5, ..self.walk(if p.pos.z > -1.0 { v(236.5, 24.0, -2.0) } else { v(237.5, 24.0, -3.5) }) },
+                ..90.5 => self.go(x + 8.0, 24.0, -4.0 + lane),
+                ..112.0 if p.pos.z > -12.0 => self.go(91.6, 24.0, -13.8),
+                202.0..222.0 => self.go(x + 8.0, 24.0, lane),
+                222.0..230.6 if !self.on(CHIMES) => self.chimes(),
+                222.0..231.6 => self.go(234.0, 24.0, lane * 0.8),
+                231.6.. => Input { attack: p.facing.z < -0.5, ..self.walk(if p.pos.z > -1.0 { v(236.5, 24.0, -2.0) } else { v(237.5, 24.0, -3.5) }) },
+                _ if a > 145.0 => self.sail(TOP, Some(g(59.2, 157.6, 24.0)), None, g(60.0, 164.6, 24.0)),
+                _ if a > 100.0 => self.sail(TOP + 1, None, Some(g(57.6, 121.6, 24.0)), g(60.4, 117.0, 24.0)),
+                _ => self.sail(TOP + 2, Some(g(62.3, 66.0, 24.0)), Some(g(58.0, 62.9, 24.0)), g(62.6, 74.4, 24.0)),
             };
         }
         if x < 89.5 && y > 11.0 && up {
             // 굴뚝 안이다.
             return if x > 88.0 && p.ground.is_some() { self.go(86.5, 12.0, lane) } else { self.climb(-1.0) };
         }
-        if y > 11.0 || y > 7.0 && p.ground.is_none() && x < 206.5 {
+        if y > 11.0 {
             return match x {
-                // 문 앞에 서거나 굴뚝으로 간다.
-                ..124.5 if up => self.go(86.0, 12.0, lane),
-                ..124.5 if !self.on(DOWN) => Input { attack: x < 104.0 && p.facing.x < 0.0, ..self.go(if x < 95.0 { x - 0.5 } else { 95.0 }, 12.0, if x < 95.0 { p.pos.z - 1.0 } else { -3.0 + lane }) },
-                ..124.5 => self.go(96.0, 12.0, -5.4 + lane * 0.3),
-                ..138.0 => self.ferry(),
-                ..168.0 => self.ferry(),
-                _ => self.lanes(),
+                // 우물의 문이 기대는 벽을 돌아 문 앞에 서거나 굴뚝으로 간다.
+                ..104.0 if p.pos.z < -8.0 => self.go(102.2, 12.0, if x > 100.8 { -4.0 } else { -9.8 }),
+                ..104.0 if up => self.go(86.0, 12.0, lane),
+                ..104.0 if !self.on(DOWN) => Input { attack: p.facing.x < 0.0, ..self.go(if x < 95.0 { x - 0.5 } else { 95.0 }, 12.0, if x < 95.0 { p.pos.z - 1.0 } else { -3.0 + lane }) },
+                ..104.0 => self.go(96.0, 12.0, -5.4 + lane * 0.3),
+                _ if a > 105.0 => self.lanes(a),
+                _ if a < 57.0 => self.along(a, 50.6),
+                _ => self.sail(5, Some(g(51.3, 69.6, 12.0)), Some(g(49.6, 66.2, 12.0)), g(51.0, 63.0, 12.0)),
             };
         }
         match x {
@@ -1000,14 +1263,34 @@ impl<'a> Bot<'a> {
                     out
                 }
             }
-            // 화분 계단은 앞에서 뒤로 돌아 오른다.
-            _ if y > 7.5 && z_near(p.pos, 208.5, -5.0) && y > 9.8 => self.go(202.0, 12.0, -5.0),
-            _ if y > 7.5 => self.go(208.5, 10.2, -5.0),
-            _ if y > 4.9 => self.go(216.5, 7.8, -3.5),
-            _ if y > 2.3 => self.go(215.0, 5.2, 3.0),
-            // 다음 단의 밑에서 뛰면 머리를 부딪치므로 서쪽에서 오른다.
-            _ if p.ground.is_some() && (!(202.2..204.4).contains(&x) || p.pos.z < 2.5) => self.go(203.0, 0.0, 4.8 + lane),
-            _ => self.go(208.0, 2.6, 4.5),
+            _ => self.sail(4, None, Some(v(205.4, 0.0, -4.4)), v(202.0, 0.0, 1.0)),
+        }
+    }
+
+    /// 회랑의 단을 각 `a`에서 `r`을 지키며 서쪽으로 돈다.
+    fn along(&self, a: f32, r: f32) -> Input {
+        let to = gallery(r, a + 6.0, self.feet().y);
+        self.go(to.x, to.y, to.z)
+    }
+
+    /// `n`번 바람길을 건너편으로 맞춰 놓고 탄다. 바람개비를 불 자리와 회오리를 세울 자리에서 저마다 맡은 것을 하고, 할 일이 없으면 `wait`에 선다.
+    fn sail(&self, n: usize, gust: Option<Vec3>, whirl: Option<Vec3>, wait: Vec3) -> Input {
+        let p = self.p;
+        if p.stream.is_some() || p.ground.is_none() {
+            return Input::default();
+        }
+        let c = &self.w.level.floor.as_ref().expect("방 안이다").currents[n];
+        let stands = |at: Vec3, to: Vec3, spell: Spell| self.stance(at, (to - at).with_y(0.0).normalize(), spell);
+        let lifted = c.lift.is_none_or(|at| self.whirl(at).is_some());
+        let vane = || self.w.level.switches.iter().find(|s| s.kind == SwitchKind::Vane && Some(s.group) == c.turn).map(|s| s.pos);
+        if c.delivers() {
+            return self.walk(c.at(0, 2.5));
+        }
+        match (whirl, gust) {
+            (Some(at), _) if !lifted && self.casts(Spell::Whirl) => stands(at, c.lift.expect("띄우는 물길이다"), Spell::Whirl),
+            // 회오리가 선 뒤에 분다.
+            (_, Some(at)) if lifted && self.casts(Spell::Gust) => stands(at, vane().expect("돌리는 물길이다"), Spell::Gust),
+            _ => self.go(wait.x, wait.y, wait.z),
         }
     }
 
@@ -1096,44 +1379,38 @@ impl<'a> Bot<'a> {
         }
     }
 
-    /// 1P는 북쪽 길에서 바람개비를 불고 2P는 남쪽 길의 높은 발판에 오른다. 혼자면 불고 나서 동쪽으로 돌아 남쪽 길로 간다.
-    fn lanes(&self) -> Input {
-        let at = self.p.pos;
-        let [south, north] = [SOUTH_LANE, NORTH_LANE].map(|g| self.open(g));
-        // 짝이 먼저 지나갔으면 북쪽 문을 열어 줄 사람이 없으니 혼자일 때처럼 간다.
-        let solo = self.w.solo() || south && self.w.players[1 - self.i].as_ref().is_some_and(|m| m.pos.x < 168.6);
+    /// 1P는 안쪽 길에서 바람개비를 불고 2P는 바깥쪽 길의 높은 발판에 오른다. 혼자면 불고 나서 되돌아 나와 바깥쪽 길로 간다. `a`는 지금 선 각이다.
+    fn lanes(&self, a: f32) -> Input {
+        let (at, g) = (self.p.pos, gallery);
+        let r = (at - GALLERY_AXIS).with_y(0.0).length();
+        let [south, north] = [SOUTH_LANE, NORTH_LANE].map(|n| self.open(n));
+        let past = |p: &Player| angle(p.pos) > LANES[1] + 0.8;
+        // 짝이 먼저 지나갔으면 안쪽 문을 열어 줄 사람이 없으니 혼자일 때처럼 간다.
+        let solo = self.w.solo() || south && self.w.players[1 - self.i].as_ref().is_some_and(past);
         let mine = if solo { !south } else { self.i == 0 };
-        let side = if mine { -5.0 } else { 3.0 };
-        let past = at.x < 168.6;
-        if !past && at.z * side < 0.0 {
+        let side = if mine { 44.0 } else { 48.6 };
+        let to = |r: f32, a: f32| { let to = g(r, a, 12.0); self.go(to.x, to.y, to.z) };
+        if past(self.p) {
+            return to(47.0, 178.0);
+        }
+        if a > LANES[0] - 1.0 && (r - DIVIDE) * (side - DIVIDE) < 0.0 {
             // 두 길을 나누는 울타리의 동쪽 끝을 돈다.
-            return self.go(200.5, 12.0, if at.x < 199.5 { at.z } else { side });
+            return to(r.clamp(43.4, 48.6), a - 6.0);
         }
-        if past || south && north {
-            // 턱 앞에서는 먼저 옆으로 비킨다.
-            return self.go(if at.x > SHELF[0] && at.z > 3.8 { at.x } else { 160.0 }, 12.0, side);
+        if a > LANES[0] - 4.0 && a < LANES[0] && (r - DIVIDE) * (side - DIVIDE) < 0.5 {
+            // 끝에 어깨가 걸리지 않게 곧장 건너간 뒤에 돈다.
+            return to(side, LANES[0] - 3.0);
         }
-        let v = Vec3::new;
+        if a < LANES[0] - 1.0 || south && north {
+            return to(side, a + 5.0);
+        }
         if mine {
-            return if south { self.go(179.0, 12.0, side) } else { self.stance(v(179.0, 12.0, side), Vec3::NEG_X, Spell::Gust) };
+            let (stand, vane) = (g(44.6, 146.5, 12.0), g(43.6, 152.6, 12.0));
+            return if south { to(side, 146.5) } else if a < 143.0 { to(side, a + 5.0) } else { self.stance(stand, (vane - stand).normalize(), Spell::Gust) };
         }
-        let [face, top] = SHELF;
-        if at.y > top { self.walk(v(face - 1.7, top, 6.2)) } else if north { self.go(186.0, 12.0, side) } else { self.hoist(v(face + NEAR, 12.0, 6.2), Vec3::NEG_X) }
-    }
-
-    fn ferry(&self) -> Input {
-        let v = Vec3::new;
-        let p = self.p;
-        let boat = |later: u32| self.w.level.floor.as_ref().expect("방 안이다").movers[0].at(self.w.tick + later).x;
-        if p.pos.x > 138.3 {
-            // 배가 다가올 때 가장자리에 서 있다가 탄다.
-            let come = boat(30) > 133.8 && p.pos.x < 140.5;
-            return Input { jump: self.hop(come && p.pos.x < 139.0), ..self.walk(v(if come { 135.5 } else { 139.6 }, 12.0, self.lane)) };
-        }
-        if boat(0) < 128.5 || p.pos.x < 126.0 {
-            return self.go(120.0, 12.0, self.lane);
-        }
-        Input { jump: self.hop(false), ..self.walk(v(boat(6), 12.0, self.lane)) }
+        let ([from, _], _, top) = SHELF;
+        let (foot, way) = (g(51.4, from - (NEAR / 51.4).to_degrees(), 12.0), Quat::from_rotation_y((from - 1.5).to_radians()) * Vec3::NEG_Z);
+        if at.y > top { self.walk(g(51.4, 136.0, top)) } else if north { to(side, a + 5.0) } else if a > from { to(48.6, a - 5.0) } else { self.hoist(foot, way) }
     }
 
     /// 한 사람은 울타리 뒤의 물받이를 채우고, 한 사람은 회오리에 떠서 종 둘을 친다. 혼자면 채우고 나서 친다.
@@ -1158,18 +1435,20 @@ impl<'a> Bot<'a> {
         let (x, y) = (p.pos.x - WELL, self.feet().y);
         let falling = p.ground.is_none();
         match y {
-            47.0.. if !up || !falling || x < 29.6 => if up { go(24.0, 48.0) } else { go(32.0, 48.0) },
+            47.0.. if !up || !falling || x < 33.8 => if up { go(24.0, 48.0) } else { go(37.0, 48.0) },
             _ if !self.on(ORB) => {
                 let orb = self.w.level.switches.iter().find(|s| s.group == ORB && s.on_until == 0);
                 self.go(orb.map_or(WELL + 32.0, |s| s.pos.x), 0.0, 0.0)
             }
-            35.0.. if up && (falling || (30.3..33.8).contains(&x)) && (27.0..36.5).contains(&x) => self.climb(-1.0),
+            35.0.. if p.stream.is_some() => Input::default(),
+            35.0.. if up && x < 30.0 => self.sail(TOP - 1, Some(Vec3::new(WELL + 24.4, 36.0, 1.4)), Some(Vec3::new(WELL + 20.0, 36.0, 0.6)), Vec3::new(WELL + 17.0, 36.0, 2.6 + self.lane * 0.3)),
             35.0.. if !up => match x {
                 ..8.8 => self.climb(1.0),
+                ..16.0 => self.go(WELL + 17.0, 36.0, 2.6),
                 ..28.5 => self.leap([WELL + 28.0, 0.0, 6.0], v(40.0, 36.0)),
                 _ => Input { attack: x > 64.0, ..go(78.0, 36.0) },
             },
-            35.0.. => go(32.0, 36.0),
+            35.0.. => self.go(WELL + 27.0, 36.0, 2.4),
             // 서쪽 단: 창을 지나 톱니 갱으로 간다.
             23.0.. if x < 28.5 => match x {
                 ..9.0 if y > 24.5 || x < 7.5 => self.climb(1.0),
@@ -1193,11 +1472,11 @@ impl<'a> Bot<'a> {
             },
             _ if x < 8.8 => if falling || x < 7.6 { self.climb(-1.0) } else { go(6.3, 0.0) },
             _ if self.on(WHEEL) => go(if x > 14.5 { 9.0 } else { 6.0 }, 0.0),
-            _ if x < 62.8 && p.ride.is_none() && !(x < 43.0 && self.ball([WELL + 8.0, WELL + 43.0]).is_some()) => if p.ground.is_some() && x < 42.8 && !self.iced(1, 200) { self.fill(1, PIT, v(37.5, 0.0)) } else { go(66.0, 0.0) },
+            _ if x < 62.8 && p.ride.is_none() && !(x < 43.0 && self.ball([WELL + 8.0, WELL + 43.0]).is_some()) => if p.ground.is_some() && x < 42.8 && !self.iced(0, 200) { self.fill(0, PIT, v(37.5, 0.0)) } else { go(66.0, 0.0) },
             _ => {
                 let out = self.ride([WELL + 60.0, WELL + 82.0], v(76.5, 0.0), [WELL + 64.0, WELL + 5.0], 0.0);
                 // 공은 언 물 위로 지나간다.
-                let thaw = x > 43.0 && !self.iced(1, 130) && (p.ride.is_some() || self.on_ball(p));
+                let thaw = x > 43.0 && !self.iced(0, 130) && (p.ride.is_some() || self.on_ball(p));
                 if thaw { Input { special: false, ..if self.casts(Spell::Frost) { Input { stick: out.stick, ..self.cast(Spell::Frost, p.facing.x < -0.9) } } else { out } } } else { out }
             }
         }
@@ -1226,7 +1505,7 @@ impl<'a> Bot<'a> {
 
     fn bucket(&self) -> Input {
         let p = self.p;
-        let boat = |later: u32| self.w.level.floor.as_ref().expect("방 안이다").movers[1].at(self.w.tick + later).y + 0.35;
+        let boat = |later: u32| self.w.level.floor.as_ref().expect("방 안이다").movers[0].at(self.w.tick + later).y + 0.35;
         let (x, y) = (p.pos.x - WELL, self.feet().y);
         let to = |x: f32| self.walk(Vec3::new(WELL + x, 0.0, 0.0));
         if x > 35.6 {
@@ -1239,10 +1518,6 @@ impl<'a> Bot<'a> {
         }
         Input { jump: self.hop(high && x < 31.0), ..to(if high { 25.0 } else { 32.5 + self.lane * 0.6 }) }
     }
-}
-
-fn z_near(p: Vec3, x: f32, z: f32) -> bool {
-    (p.x - x).abs() < 3.0 && (p.z - z).abs() < 3.0
 }
 
 #[cfg(test)]
@@ -1258,7 +1533,7 @@ mod tests {
     const YARD: [[f32; 2]; 3] = [[-6.0, 90.0], [132.0, 166.0], [208.0, 262.0]];
     /// 갱의 두 거친 면과 올라설 턱의 높이.
     const SHAFT: [f32; 2] = [15.4, 20.0];
-    const TOP: f32 = 12.0;
+    const CLIFF: f32 = 12.0;
     /// 공을 내주는 둥지와, 그 공을 타고 건너는 가시 이랑.
     const NEST: f32 = 38.0;
     const THORNS: [f32; 2] = [48.0, 74.0];
@@ -1277,10 +1552,10 @@ mod tests {
         l.chamber(high, DEEP, [0.8, WALL_HEIGHT, WALL_HEIGHT, 0.8]);
 
         // 서쪽 벽은 밑이 트여 있어 걸어 들어간다.
-        l.wall(v(SHAFT[0] - 1.0, 3.0, -7.0), v(SHAFT[0], TOP, 7.0), Look::Prop);
-        l.wall(v(SHAFT[1], 0.0, -7.0), v(30.0, TOP, 7.0), Look::Prop);
-        l.rough(SHAFT[0], 1.0, [3.0, TOP], DEEP);
-        l.rough(SHAFT[1], -1.0, [0.0, TOP], DEEP);
+        l.wall(v(SHAFT[0] - 1.0, 3.0, -7.0), v(SHAFT[0], CLIFF, 7.0), Look::Prop);
+        l.wall(v(SHAFT[1], 0.0, -7.0), v(30.0, CLIFF, 7.0), Look::Prop);
+        l.rough(SHAFT[0], 1.0, [3.0, CLIFF], DEEP);
+        l.rough(SHAFT[1], -1.0, [0.0, CLIFF], DEEP);
         l.add_nest(EnemyKind::Chaser, v(NEST, 0.6, 0.0), Vec3::Z);
         l.bramble(THORNS, DEEP, 0.0);
         l.floor_mut().camps = vec![v(2.0, 0.0, 3.0)];
@@ -1290,12 +1565,12 @@ mod tests {
         l.wall(v(150.0, 0.0, -3.0), v(151.0, 2.5, 7.0), Look::Prop);
         l.switch(SwitchKind::Target, 0, v(160.0, 1.2, -4.0));
 
-        l.wall(v(high[0], 0.0, -7.0), v(GAP[0], TOP, 7.0), Look::Prop);
-        l.wall(v(GAP[1], 0.0, -7.0), v(238.0, TOP, 7.0), Look::Prop);
+        l.wall(v(high[0], 0.0, -7.0), v(GAP[0], CLIFF, 7.0), Look::Prop);
+        l.wall(v(GAP[1], 0.0, -7.0), v(238.0, CLIFF, 7.0), Look::Prop);
         l.net(GAP, DEEP, 7.0);
 
         l.passage([(v(88.0, 0.0, 0.0), Vec3::NEG_X), (v(134.0, 0.0, 0.0), Vec3::X)], Some(Skill::WallKick), None);
-        l.passage([(v(164.0, 0.0, 0.0), Vec3::NEG_X), (v(212.0, TOP, -5.5), Vec3::Z)], None, Some(0));
+        l.passage([(v(164.0, 0.0, 0.0), Vec3::NEG_X), (v(212.0, CLIFF, -5.5), Vec3::Z)], None, Some(0));
 
         let mut zone = |[west, east]: [f32; 2], view| l.zone(v(west, -20.0, DEEP[0]), v(east, 60.0, DEEP[1]), view);
         zone([first[0], 12.0], View::follow(Vec3::NEG_Z));
@@ -1319,7 +1594,7 @@ mod tests {
                 Input { special: !p.held.special, ..Default::default() }
             }
             0 if p.pos.x < SHAFT[0] + 0.4 => Input { stick: to(18.0, side), ..Default::default() },
-            0 if p.pos.y > TOP + 0.4 || p.pos.x > SHAFT[1] => ride(w, i, NEST, THORNS[0] - 2.0, 88.0),
+            0 if p.pos.y > CLIFF + 0.4 || p.pos.x > SHAFT[1] => ride(w, i, NEST, THORNS[0] - 2.0, 88.0),
             0 => {
                 let jump = if p.wall.is_some() || p.ground.is_some() { !p.held.jump } else { p.vel.y > 0.0 };
                 Input { stick: Vec2::X * if p.vel.x < 0.0 { -1.0 } else { 1.0 }, jump, ..Default::default() }
@@ -1336,7 +1611,7 @@ mod tests {
                 Input { stick, attack: unlit && p.pos.x > 152.0, ..Default::default() }
             }
             _ => {
-                let edge = p.pos.y > TOP && (GAP[0] - 2.0..GAP[0] + 1.0).contains(&p.pos.x);
+                let edge = p.pos.y > CLIFF && (GAP[0] - 2.0..GAP[0] + 1.0).contains(&p.pos.x);
                 Input { stick: to(LAST + 2.0, side), jump: edge && p.ground.is_some() || p.ground.is_none() && p.vel.y > 0.0, ..Default::default() }
             }
         }
@@ -1431,7 +1706,7 @@ mod tests {
     fn shaft_needs_the_wall_kick_and_rough_walls() {
         for players in [1, 2] {
             let (top, finished) = climb(yard(), players, &[Skill::WallKick]);
-            assert!(top > TOP && finished.is_some(), "{players}인 {top}");
+            assert!(top > CLIFF && finished.is_some(), "{players}인 {top}");
             println!("{players}인 갱 {:.1}초", finished.unwrap() as f32 / 60.0);
         }
         // 못 배웠으면 모든 것을 다 가져도 못 오른다.
@@ -1552,7 +1827,7 @@ mod tests {
     /// 높은 단에서 떨어지거나 들어와도 맨 아래로 내려가지 않는다.
     #[test]
     fn tall_rooms_keep_you_on_your_own_floor() {
-        let high = Vec3::new(25.0, TOP, 0.0);
+        let high = Vec3::new(25.0, CLIFF, 0.0);
         let mut w = world(yard(), 1, &[]);
         put(&mut w, 0, high);
         w.join(1);
@@ -1561,7 +1836,7 @@ mod tests {
         assert!(mate.ground.is_some() && (0.5..2.0).contains(&mate.pos.distance(player(&w, 0).pos)), "{}", mate.pos);
         w.players[1].as_mut().unwrap().pos.y = -20.0;
         (0..crate::BUBBLE_TICKS + 30).for_each(|_| w.step([IDLE; 2]));
-        assert!(player(&w, 1).active() && player(&w, 1).pos.y > TOP);
+        assert!(player(&w, 1).active() && player(&w, 1).pos.y > CLIFF);
         // 멀리 떨어져도 끌려오지 않는다.
         let mut l = Level::shell(Place::Rooms, &[-6.0, 150.0], &[], 146.0);
         l.floor_mut().camps = vec![Vec3::ZERO];
@@ -1716,6 +1991,26 @@ mod tests {
         }
     }
 
+    /// 큰 틈의 홀로 남은 탑에 내려서면 디디던 자리로 돌아온다. 혼자든 짝이 위에 있든 같다.
+    #[test]
+    fn nobody_is_left_on_the_lone_tower() {
+        let (top, wide) = lone_tower();
+        for count in 1..=2 {
+            for i in 0..count {
+                for (x, z) in [(0.0, 0.0), (wide - 0.2, 0.0), (0.0, 0.2 - wide)] {
+                    let mut w = world(Level::of(Place::Rooms), count, &[]);
+                    let start = gallery(58.0, 127.0, 24.0);
+                    (0..count).for_each(|n| put(&mut w, n, start));
+                    run(&mut w, 5);
+                    w.players[i].as_mut().unwrap().pos = top + Vec3::new(x, 6.0, z);
+                    run(&mut w, 400);
+                    let p = player(&w, i);
+                    assert!(p.active() && p.pos.distance(start) < 4.0, "{count} {i} {x} {z}: {}", p.pos);
+                }
+            }
+        }
+    }
+
     #[test]
     fn every_door_leads_to_firm_ground_inside_a_zone() {
         [yard(), level()].into_iter().for_each(doors_are_firm);
@@ -1766,7 +2061,7 @@ mod tests {
         on.extend((camp >= 10).then_some(PIT));
         on.extend((camp >= 6).then_some(DOWN));
         on.extend((camp >= 6 && camp != 9).then_some(ORB));
-        on.extend(((6..9).contains(&camp) || camp == 16).then_some(UP));
+        on.extend(((6..9).contains(&camp) || camp == 16).then_some([UP, LAND_WELL]).into_iter().flatten());
         w.level.switches.iter_mut().filter(|s| on.contains(&s.group)).for_each(|s| s.on_until = u32::MAX);
         w.party.skills = if on.contains(&ORB) { vec![Skill::Wind, Skill::WallKick, Skill::Water] } else if on.contains(&WIND) { vec![Skill::Wind] } else { vec![] };
         players.iter().for_each(|&i| w.join(i));
@@ -1838,12 +2133,16 @@ mod tests {
     #[test]
     fn orb_teaches_both_and_opens_the_well() {
         let mut w = world(level(), 2, &[]);
-        let bucket = |w: &World| w.level.blocks[w.level.floor.as_ref().unwrap().movers[1].block].center.y;
-        put(&mut w, 0, Vec3::new(WELL + 32.0, 47.0, 0.0));
+        // 문으로 들어서야 화면도 우물에서 시작한다.
+        w.pass(0, 1);
+        let bucket = |w: &World| w.level.blocks[w.level.floor.as_ref().unwrap().movers[0].block].center.y;
+        put(&mut w, 0, Vec3::new(WELL + 37.0, 47.0, 0.0));
         put(&mut w, 1, Vec3::new(WELL + 38.0, 0.0, 0.0));
         assert!(bucket(&w) < -900.0 && !w.can(Skill::WallKick));
         for _ in 0..600 {
-            w.step([IDLE; 2]);
+            // 기운 목을 타고 미끄러진 뒤 가운데의 구슬로 내린다.
+            let stick = walk(&w, 0, Vec3::new(WELL + 32.0, 0.0, 0.0));
+            w.step([Input { stick, ..IDLE }, IDLE]);
             // 떨어지는 동안에도 화면은 바닥 밑을 비추지 않는다.
             assert!(w.cameras[0].target().y > 0.0);
         }
@@ -1851,7 +2150,7 @@ mod tests {
         assert!(bucket(&w) > 20.0 && w.level.gates.iter().filter(|g| g.group == ORB).all(|g| g.t >= 1.0));
         // 단에서 떨어지면 받지만, 뒤늦게 우물에 들어온 사람은 바닥까지 떨어진다.
         put(&mut w, 0, Vec3::new(WELL + 27.0, 12.0, 0.0));
-        put(&mut w, 1, Vec3::new(WELL + 28.6, 48.0, 0.0));
+        put(&mut w, 1, Vec3::new(WELL + 32.7, 48.0, 0.0));
         let mut held = false;
         for _ in 0..140 {
             w.step([Input { stick: Vec2::X * 0.5, ..IDLE }; 2]);
@@ -1951,11 +2250,12 @@ mod tests {
             (None, Spell::Gust, LAND_B), (None, Spell::Whirl, LAND_C), (None, Spell::Gust, DELIVERED), (None, Spell::Whirl, DELIVERED),
             (Some(1), Spell::Gust, BANK), (Some(1), Spell::Whirl, BANK),
             (Some(2), Spell::Whirl, WEIGHT), (Some(2), Spell::Gust, WEIGHT), (Some(2), Spell::Gust, HURDLE),
-            (Some(4), Spell::Gust, SOUTH_LANE), (Some(4), Spell::Whirl, NORTH_LANE),
-            (Some(6), Spell::Jet, BOWL), (Some(6), Spell::Frost, CHIMES),
+            (Some(3), Spell::Whirl, LAND_MID), (Some(4), Spell::Gust, LAND_GAP), (Some(4), Spell::Whirl, LAND_GAP),
+            (Some(5), Spell::Gust, SOUTH_LANE), (Some(5), Spell::Whirl, NORTH_LANE),
+            (Some(6), Spell::Gust, LAND_FIRST), (Some(7), Spell::Whirl, LAND_SECOND), (Some(7), Spell::Gust, LAND_LAST), (Some(7), Spell::Whirl, LAND_LAST),
             (Some(8), Spell::Jet, CHIMES), (Some(8), Spell::Whirl, CHIMES),
             (Some(9), Spell::Jet, PIT), (Some(9), Spell::Frost, WHEEL),
-            (Some(9), Spell::Whirl, DAM), (Some(10), Spell::Jet, WINDOW), (Some(13), Spell::Jet, WINDOW),
+            (Some(9), Spell::Whirl, DAM), (Some(10), Spell::Jet, WINDOW), (Some(13), Spell::Jet, WINDOW), (Some(15), Spell::Gust, LAND_WELL), (Some(15), Spell::Whirl, LAND_WELL),
         ];
         for players in [&[0][..], &[1], &[0, 1]] {
             for (camp, spell, group) in cases {
@@ -1975,22 +2275,71 @@ mod tests {
         }
     }
 
+    /// 모든 능력과 장화가 있어도, 그 스킬을 쓰지 않고는 땅길의 문 셋과 두 길과 종 벽을 넘지 못한다.
+    #[test]
+    fn no_other_skill_slips_past_a_door() {
+        let all = [Skill::Wind, Skill::Water, Skill::Earth, Skill::Fire, Skill::WallKick, Skill::DoubleJump, Skill::Beast, Skill::Hook, Skill::Dash, Skill::Pound];
+        let v = Vec3::new;
+        // 선 자리들, 쓰지 않는 스킬, 가진 능력, 갇혀 있을 곳. 회오리 대신 두 번 뛰거나 장화로 둑을 딛고 바람개비를 보는 것은 나중에 다시 온 사람의 길이라, 거기서는 그때까지 배운 것만 본다
+        let cases: [(&str, &[Vec3], Spell, &[Skill], fn(Vec3) -> bool); 9] = [
+            ("둑", &[v(110.0, 0.0, 0.0), v(119.0, 0.0, -9.0), v(119.0, 0.0, 5.0)], Spell::Gust, &all, |p| p.x < 124.2),
+            ("둑", &[v(110.0, 0.0, 0.0), v(119.0, 0.0, 5.0)], Spell::Whirl, &all[..1], |p| p.x < 124.2),
+            ("무게", &[v(130.0, 0.0, 0.0), v(141.0, 0.0, -6.0), v(140.0, 0.0, 1.0)], Spell::Gust, &all, |p| p.x < 143.6),
+            ("가시", &[v(146.0, 0.0, 0.0), v(148.0, 0.0, 5.0), SHORE], Spell::Gust, &all, |p| p.x < 183.6),
+            ("두 길", &[gallery(44.0, 146.0, 12.0), gallery(48.6, 131.0, 12.0), gallery(47.0, 118.0, 12.0)], Spell::Gust, &all, |p| p.y < 9.0 || angle(p) < 162.8),
+            ("종", &[v(226.0, 24.0, 0.0), v(224.0, 24.0, 6.0), v(229.0, 24.0, -6.0)], Spell::Jet, &all, |p| p.y < 21.0 || p.x < CHIME_WALL + 1.0),
+            ("종", &[v(226.0, 24.0, 0.0), v(228.5, 24.0, 6.0)], Spell::Whirl, &[Skill::Wind, Skill::WallKick, Skill::Water], |p| p.y < 21.0 || p.x < CHIME_WALL + 1.0),
+            ("우물", &[v(WELL + 17.0, 36.0, 2.6), v(WELL + 24.0, 36.0, 1.0), v(WELL + 33.0, 36.0, 0.0)], Spell::Gust, &all, |p| p.y < 47.6 || p.x < SPANS[1][0]),
+            ("우물", &[v(WELL + 17.0, 36.0, 2.6), v(WELL + 24.0, 36.0, 1.0), v(WELL + 33.0, 36.0, 0.0)], Spell::Whirl, &all, |p| p.y < 47.6 || p.x < SPANS[1][0]),
+        ];
+        for (name, starts, banned, skills, inside) in cases {
+            for (i, seed) in (0..2).flat_map(|i| (0..12u32).map(move |s| (i, s))) {
+                let mut w = world(level(), 0, skills);
+                w.party.wares.extend((skills.len() > 3).then_some(Ware::Boots));
+                w.level.switches.iter_mut().filter(|s| name == "우물" && [ORB, UP].contains(&s.group)).for_each(|s| s.on_until = u32::MAX);
+                w.join(i);
+                w.step([IDLE; 2]);
+                put(&mut w, i, starts[seed as usize % starts.len()]);
+                let mut dice = seed * 7919 + i as u32 * 31 + 1;
+                let mut roll = |n: u32| { dice ^= dice << 13; dice ^= dice >> 17; dice ^= dice << 5; dice % n };
+                let mut input = IDLE;
+                for t in 0..60 * 30 {
+                    if t % 12 == 0 {
+                        let p = player(&w, i);
+                        // 회랑에서는 단을 따라 돌고 나머지에서는 동쪽으로 간다. 이따금 아무 데로나 간다.
+                        let on = if name == "두 길" { round_west(&w, i) } else { toward(&w, i, Vec2::X) };
+                        let stick = Vec2::from_angle(if roll(4) == 0 { roll(12) as f32 * 0.52 } else { roll(9) as f32 * 0.35 - 1.4 }).rotate(on);
+                        let pick = [Element::Wind, Element::Water, Element::Earth, Element::Fire][roll(4) as usize];
+                        input = Input { stick, jump: roll(3) > 0, dash: roll(4) == 0, special: roll(4) == 0 && p.ground.is_none(), roll: roll(9) == 0, spell: roll(4) == 0, other: roll(4) == 0, attack: roll(5) == 0, pick: Some(pick), ..IDLE };
+                    }
+                    let own = Spell::of(banned.element(), i) == banned;
+                    let using = input.pick.or(w.element(i)) == Some(banned.element()) || w.element(i) == Some(banned.element());
+                    let mut inputs = [IDLE; 2];
+                    inputs[i] = Input { spell: input.spell && !(using && own), other: input.other && !(using && !own), ..input };
+                    w.step(inputs);
+                    let at = player(&w, i).pos;
+                    assert!(inside(at), "{name} {banned:?} {i} {seed} {t} {at}");
+                }
+            }
+        }
+    }
+
     /// 두 길의 어느 장치 하나만으로는 누구도 서쪽으로 나가지 못한다. 장화를 신고 두 번 뛰어도 그렇다.
     #[test]
     fn one_lane_device_never_lets_anyone_out() {
-        for (group, z) in [(SOUTH_LANE, 3.0), (SOUTH_LANE, -5.0), (NORTH_LANE, 3.0), (NORTH_LANE, -5.0)] {
+        for (group, r) in [(SOUTH_LANE, 48.5), (SOUTH_LANE, 44.0), (NORTH_LANE, 48.5), (NORTH_LANE, 44.0)] {
             for beat in [0, 26, 40, 58] {
                 let mut w = world(level(), 2, &[Skill::Wind, Skill::DoubleJump]);
                 w.party.wares.push(Ware::Boots);
                 w.level.switches.iter_mut().filter(|s| s.group == group).for_each(|s| s.on_until = u32::MAX);
                 run(&mut w, 300);
                 assert_eq!(gate(&w, group), 1.0);
-                (0..2).for_each(|i| put(&mut w, i, Vec3::new(188.0, 12.0, z - 0.7 + i as f32 * 1.4)));
+                (0..2).for_each(|i| put(&mut w, i, gallery(r - 0.6 + i as f32 * 1.2, 131.0, 12.0)));
                 for t in 0..300 {
                     let jump = beat > 0 && t % beat < beat / 2;
-                    let sticks = [0, 1].map(|i| toward(&w, i, Vec2::NEG_X));
+                    let sticks = [0, 1].map(|i| round_west(&w, i));
                     w.step(sticks.map(|stick| Input { stick, jump, ..IDLE }));
-                    assert!(w.players.iter().flatten().all(|p| p.pos.x > 168.6), "{group} {z} {beat}");
+                    assert!(w.players.iter().flatten().all(|p| angle(p.pos) < LANES[1]), "{group} {r} {beat}");
                 }
             }
         }
@@ -2307,16 +2656,22 @@ mod tests {
     /// 혼자여도 두 길의 문은 저절로 열리지 않는다.
     #[test]
     fn holding_left_does_not_pass_the_lanes() {
-        for (i, z) in [(0, -4.0), (0, 4.0), (1, -4.0), (1, 4.0)] {
+        for (i, r) in [(0, 44.0), (0, 50.0), (1, 44.0), (1, 50.0)] {
             let mut w = World::new(level());
             w.join(i);
-            put(&mut w, i, Vec3::new(201.0, 12.0, z));
-            for _ in 0..300 {
-                let stick = toward(&w, i, Vec2::NEG_X);
+            put(&mut w, i, gallery(r, 120.0, 12.0));
+            for _ in 0..500 {
+                let stick = round_west(&w, i);
                 w.step([Input { stick, ..IDLE }; 2]);
             }
-            assert!(player(&w, i).pos.x > 173.0, "{i} {z} {}", player(&w, i).pos);
+            assert!((130.0..156.0).contains(&angle(player(&w, i).pos)), "{i} {r} {}", player(&w, i).pos);
         }
+    }
+
+    /// 회랑의 단을 서쪽으로 도는 스틱.
+    fn round_west(w: &World, i: usize) -> Vec2 {
+        let out = (player(w, i).pos - GALLERY_AXIS).with_y(0.0).normalize();
+        toward(w, i, Vec2::new(out.z, out.x))
     }
 
     /// 예고를 보고 기다린 사람이 다음 돌이 떨어지기 전에 지날 틈이 있어야 한다. 갱의 반은 2초쯤 걸린다.
@@ -2332,24 +2687,6 @@ mod tests {
             assert!(clear > 150, "{clear}");
             let reach = Drop::RADIUS + RADIUS;
             assert!((0..d.period).filter_map(|t| d.at(t)).all(|(at, _)| at.distance(ledge) > reach));
-        }
-    }
-
-    /// 매달린 화분 밑에서도 화면이 몸에 들러붙지 않는다.
-    #[test]
-    fn hanging_pots_do_not_pull_the_camera_in() {
-        for x in (202..220).step_by(1) {
-            for z in -6..7 {
-                let mut w = world(level(), 1, &[]);
-                w.level.enemies.clear();
-                put(&mut w, 0, Vec3::new(x as f32, 0.0, z as f32));
-                run(&mut w, 60);
-                for _ in 0..50 {
-                    w.step([Input { jump: true, ..IDLE }, IDLE]);
-                    let far = w.cameras[0].eye().distance(player(&w, 0).pos);
-                    assert!(far > 5.0, "{x} {z} {far}");
-                }
-            }
         }
     }
 
@@ -2532,6 +2869,32 @@ mod tests {
                     p.ground.is_some() && p.pos.y - RADIUS > top - 0.1
                 });
                 assert!(up, "x {x}, {top}m, {delay}틱 늦게 {tap}틱 동안: {}", player(&w, 0).pos);
+            }
+        }
+    }
+
+    /// 봇이 두 방을 지나는 동안 화면은 사람을 0.5초보다 오래 놓치지 않고, 혼자인 사람은 5초 넘게 서서 기다리지 않는다.
+    #[test]
+    fn the_camera_never_loses_anyone() {
+        for players in [&[0][..], &[1], &[0, 1]] {
+            let mut w = from_camp(players, None);
+            let (mut lost, mut still) = ([0u32; 2], [0u32; 2]);
+            while w.finished.is_none() {
+                w.step([w.bot(0), w.bot(1)]);
+                // 걸음을 떼어 첫눈의 화면을 끊으면, 멀리 있던 눈이 돌아오는 데 1초쯤 걸린다.
+                if w.paused() || w.time() < 180 {
+                    continue;
+                }
+                for (i, p) in w.players.iter().enumerate().filter_map(|(i, p)| Some((i, p.as_ref().filter(|p| p.active())?))) {
+                    let (c, head) = (&w.cameras[i], p.pos + Vec3::Y * 0.5);
+                    let shown = |b: &&Block| b.solid() && !matches!(b.look, Look::Unseen | Look::Low(_) | Look::Barrier | Look::Ball(_));
+                    let shut = w.level.blocks.iter().filter(shown).any(|b| b.ray(head, c.eye() - head).is_some_and(|(t, _)| t < 1.0));
+                    let seen = crate::camera::report::sees([c.eye(), c.target()], c.pose().lens, if w.solo() || w.one_screen { 16.0 / 9.0 } else { 637.0 / 720.0 }, p.pos);
+                    lost[i] = if shut || !seen { lost[i] + 1 } else { 0 };
+                    still[i] = if p.pos.distance(p.prev_pos) < 0.01 { still[i] + 1 } else { 0 };
+                    assert!(lost[i] <= 30, "{players:?} {i} {:.1} 눈 {:.1}", p.pos, c.eye());
+                    assert!(still[i] <= 300 || !w.solo(), "{players:?} {i} {:.1}", p.pos);
+                }
             }
         }
     }

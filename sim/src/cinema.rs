@@ -226,8 +226,8 @@ impl World {
     fn parts(&self, group: usize) -> Vec<Vec<Spot>> {
         let Some(floor) = &self.level.floor else { return vec![] };
         let room = self.room();
-        // 줄기나 벽 속에서 나오는 다리는 나온 자리에서 보인다.
-        let buried = |g: &Gate| self.level.blocks.iter().any(|b| !matches!(b.look, Look::Gate(_)) && b.overlap(g.closed, 0.01).is_some());
+        // 줄기나 벽 속에서 나오는 다리는 나온 자리에서 보인다. 걷히는 막은 벽에 닿아 있어도 있던 자리에서 보인다.
+        let buried = |g: &Gate| self.level.blocks[g.block].look != Look::Barrier && self.level.blocks.iter().any(|b| !matches!(b.look, Look::Gate(_)) && b.overlap(g.closed, 0.01).is_some());
         let gates = self.level.gates.iter().enumerate().filter(|(_, g)| g.group == group && self.level.blocks[g.block].look != Look::Unseen).map(|(n, g)| (if buried(g) { g.open } else { g.spot() }, self.gate_front(g), Some(n)));
         let doors = floor.passages.iter().filter(|d| d.group == Some(group)).flat_map(|d| d.ends).map(|(at, out)| (at + Vec3::Y * 1.5, Some(out), None));
         let mut parts: Vec<Vec<Spot>> = vec![];
@@ -343,7 +343,9 @@ impl World {
                 let look = [low.y, high.y].map(|y| middle.with_y(y));
                 let take = Take { pivot: middle, front, eye: [Vec3::new(0.62, 0.30, far * 1.3), Vec3::new(0.38, 0.16, far)], look, lens: [52.0, 46.0], low: f32::NEG_INFINITY, wait: 0, all };
                 let turns = if spots[0].2.is_none() { &[0.0, 0.4, -0.35][..] } else { &[0.0, 0.4, -0.35, 0.8, 1.4, 2.2, 3.0][..] };
-                Some(self.place_eye(take, Some(group), true, &around(take, turns)))
+                // 천장이 낮은 단 밑의 문은 눈높이에서야 보인다. 트인 자리가 없을 때에만 여기까지 온다.
+                let low = turns.iter().flat_map(|&turn| [take.aside(turn, -0.24), take.mirrored().aside(-turn, -0.24)]);
+                Some(self.place_eye(take, Some(group), true, &around(take, turns).into_iter().chain(low).collect::<Vec<_>>()))
             }
             Cue::Learned => Some(self.heroes_take(self.learner()?, all)),
             Cue::Secret(at) => {
@@ -547,13 +549,15 @@ impl World {
         // 곁을 스치는 어깨도 화면을 크게 가리므로 몸보다 넓게 잡는다.
         let heroes = self.players.iter().flatten().filter(|_| folks).map(|p| body(p.pos + Vec3::Y * 0.35, Vec3::new(0.6, 0.9, 0.6)));
         let others = floor.iter().flat_map(|f| &f.folks).filter(|_| folks).map(|f| body(f.pos + Vec3::Y * 1.3, Vec3::new(0.9, 1.3, 0.9)));
-        // 다다르면 켜지는 것에는 등불이나 바람개비가 선다. 미로와 풍차의 끝에서는 문 옆으로 비켜 있다.
+        // 다다르면 켜지는 것에는 등불이나 바람개비가 선다. 엉겅퀴밭과 풍차의 끝에서는 문 옆으로 비켜 있다.
         let vanes = self.level.switches.iter().filter(|s| s.kind == SwitchKind::Touch && s.group != HALVES).map(|s| {
             let at = if matches!(s.group, MAZE | MILL) { s.pos.with_z(-3.5) } else { s.pos };
             body(at + Vec3::Y * 0.9, Vec3::new(1.2, 1.9, 0.7))
         });
         let boards = self.level.signs.iter().map(|s| Block { rot: Quat::from_rotation_arc(Vec3::X, s.across), ..body(s.pos, Vec3::new(2.8, 1.4, 0.2)) });
-        let aloft = self.level.blocks.iter().filter(|b| b.solid() && matches!(b.look, Look::Floor | Look::Stage) && (b.center - pivot).length() < b.half.length() + LEAP * 2.0);
+        // 풍차의 단은 널이라 밑이 반듯하다.
+        let planks = |b: &Block| floor.is_some_and(|f| f.place == Place::Garden && f.room(b.center) == 4);
+        let aloft = self.level.blocks.iter().filter(|b| b.solid() && !planks(b) && matches!(b.look, Look::Floor | Look::Stage) && (b.center - pivot).length() < b.half.length() + LEAP * 2.0);
         let bellies = aloft.filter_map(|b| {
             let foot = b.center - Vec3::Y * (b.half.y + 0.05);
             let gap = self.level.ground_below(foot).map_or(f32::INFINITY, |g| g.dist);
@@ -743,6 +747,21 @@ pub(crate) mod tests {
         let mut w = World::new(Level::of(place));
         w.join(0);
         w
+    }
+
+    /// 걷히면 하늘 높이 날아가는 막은 걷히기 전의 자리를 비춘다. 날아간 자리에는 아무것도 없다.
+    #[test]
+    fn no_gate_is_filmed_in_the_empty_sky() {
+        for place in crate::castle::PLACES.into_iter().chain([Place::Rooms]) {
+            let mut w = visit(place);
+            let top = w.level.blocks.iter().map(|b| b.center.y + b.half.y).fold(0.0, f32::max);
+            for (group, at) in w.level.gates.iter().map(|g| (g.group, g.closed)).collect::<Vec<_>>() {
+                // 그 문의 방에 선 사람에게만 비춘다.
+                w.players[0].as_mut().unwrap().pos = at;
+                let high = w.parts(group).iter().flatten().map(|s| s.0.y).fold(0.0, f32::max);
+                assert!(high < top, "{place:?} {group} {high}");
+            }
+        }
     }
 
     /// 한 스위치가 떨어진 둘을 열면 컷을 나눠 저마다 가까이서 비춘다.

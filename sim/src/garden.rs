@@ -1,6 +1,6 @@
 //! 성 1층 "바람의 정원".
 //!
-//! 앞마당(시작, 숨은 상점의 문) | 나선 나무 | 긴 풀밭 | 산울타리 미로 | 바람 풍차 | 성벽 | 팔랑의 무대
+//! 앞마당(시작, 숨은 상점의 문) | 나선 나무 | 긴 풀밭 | 엉겅퀴밭 | 바람 풍차 | 성벽 | 팔랑의 무대
 //! 앞마당에서 갈라졌다가 돌아오고, 능력을 얻을 때마다 더 높은 문에 닿는다. 성벽부터는 무대까지 한 길이다.
 
 use glam::{Quat, Vec3};
@@ -13,9 +13,9 @@ use crate::rooms::Bot;
 use crate::{DT, Input, World};
 
 pub mod hill;
-mod maze;
+pub mod maze;
 pub mod meadow;
-mod mill;
+pub mod mill;
 mod tree;
 pub mod wall;
 pub mod wheel;
@@ -23,15 +23,15 @@ pub mod works;
 pub mod yard;
 
 // 방마다 스무 개씩 쓰는 스위치 번호. 첫 번호는 방을 끝내면 켜진다.
-pub(crate) const TREE: usize = 20;
-pub(crate) const MEADOW: usize = 40;
-pub(crate) const MAZE: usize = 60;
-pub(crate) const MILL: usize = 80;
+pub const TREE: usize = 20;
+pub const MEADOW: usize = 40;
+pub const MAZE: usize = 60;
+pub const MILL: usize = 80;
 pub(crate) const WALL: usize = 100;
-/// 미로와 풍차의 반쪽 열쇠. 둘 다 켜지면 성벽으로 가는 문이 열린다.
+/// 엉겅퀴밭과 풍차의 반쪽 열쇠. 둘 다 켜지면 성벽으로 가는 문이 열린다.
 pub(crate) const HALVES: usize = 9;
 
-/// 앞마당, 나무, 풀밭, 미로, 풍차, 성벽, 무대.
+/// 앞마당, 나무, 풀밭, 엉겅퀴밭, 풍차, 성벽, 무대.
 pub const SPANS: [[f32; 2]; 7] = {
     let wide = [yard::WIDE, tree::WIDE, meadow::WIDE, maze::WIDE, mill::WIDE, wall::WIDE, hill::WIDE];
     let mut spans = [[0.0; 2]; 7];
@@ -56,7 +56,7 @@ pub(crate) fn level() -> Level {
 
     // 방마다 들어가는 문과, 끝낸 뒤 나오는 문이 다르다. 순서는 `yard::DOORS`와 같다.
     let ends = [(tree::ENTER, tree::LEAVE, TREE), (meadow::ENTER, meadow::LEAVE, MEADOW), (maze::ENTER, maze::LEAVE, MAZE), (mill::ENTER, mill::LEAVE, MILL)];
-    // 미로와 풍차는 네 원소를 모두 쓰므로 풀밭을 다 지나야 열린다.
+    // 엉겅퀴밭과 풍차는 네 원소를 모두 쓰므로 풀밭을 다 지나야 열린다.
     let locks = [(Skill::DoubleJump, None), (Skill::DoubleJump, Some(TREE)), (Skill::Beast, Some(MEADOW)), (Skill::Beast, Some(MEADOW))];
     for (n, ((skill, group), (enter, leave, done))) in locks.into_iter().zip(ends).enumerate() {
         let west = Vec3::X * SPANS[n + 1][0];
@@ -82,14 +82,14 @@ pub fn door(w: &World, n: usize, side: usize) -> (&'static str, &'static str) {
         0..9 if n.is_multiple_of(2) == (side == 1) => ("앞마당", "이 방을 끝내면 열린다"),
         1 => ("쌍둥이 나선 나무의 뒷문", "안에서 종을 울리면 열린다"),
         3 => ("긴 풀밭의 뒷문", "안에서 종을 울리면 열린다"),
-        5 => ("산울타리 미로의 뒷문", "안에서 종을 울리면 열린다"),
+        5 => ("엉겅퀴밭의 뒷문", "안에서 종을 울리면 열린다"),
         7 => ("바람 풍차의 뒷문", "안에서 종을 울리면 열린다"),
         0 => ("쌍둥이 나선 나무", "돌문 너머에서 바람을 되찾아야 열린다"),
         2 => ("긴 풀밭", "나선 나무의 종을 울려야 열린다"),
-        4 => ("산울타리 미로", "긴 풀밭의 종을 울려야 열린다"),
+        4 => ("엉겅퀴밭", "긴 풀밭의 종을 울려야 열린다"),
         6 => ("바람 풍차", "긴 풀밭의 종을 울려야 열린다"),
         8 if beast => ("성벽", "긴 풀밭에서 변신을 배워야 열린다"),
-        8 => ("성벽", "미로와 풍차의 반쪽 열쇠가 모두 있어야 열린다"),
+        8 => ("성벽", "엉겅퀴밭과 풍차의 반쪽 열쇠가 모두 있어야 열린다"),
         _ if side == 1 => ("성벽", ""),
         _ => ("팔랑의 무대", "성벽 끝의 종을 울려야 열린다"),
     }
@@ -649,7 +649,8 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
             };
             through(to).unwrap_or_else(|| yard::bot(&bot, to))
         }
-        1 if !on(TREE) => tree::bot(&bot, at),
+        // 꼭대기에 닿자마자 끊었다 이으면 북쪽 끝에서 깨어나므로 덩굴을 다시 걸어 오른다.
+        1 if !on(TREE) || p.pos.y < 49.0 => tree::bot(&bot, at),
         // 벼랑으로 건너뛰다 떠 있는 채로 바람개비를 건드렸으면 마저 올라선다.
         2 if !on(MEADOW) || p.pos.y < 12.8 => meadow::bot(&bot, at),
         3 if !on(MAZE) => maze::bot(&bot, at),
@@ -707,13 +708,17 @@ mod tests {
             w.party.clear(Place::Rooms);
             players.iter().for_each(|&i| w.join(i));
             let (mut walked, mut spent) = ([0.0; SPANS.len()], [0; SPANS.len()]);
+            let mut forks = [false; 4];
             while w.finished.is_none() {
                 assert!(w.tick < 60 * 900, "{players:?} {:?} {:?}", w.room(), w.players.iter().flatten().map(|p| p.pos).collect::<Vec<_>>());
                 w.step([w.bot(0), w.bot(1)]);
                 let room = w.room().unwrap();
                 walked[room] += w.players.iter().flatten().next().map_or(0.0, |p| p.pos.distance(p.prev_pos).min(1.0));
                 spent[room] += 1;
+                meadow::FORKS.iter().zip(&mut forks).for_each(|(f, open)| *open |= w.level.group_on(f.2, w.tick));
             }
+            // 정원 전체에서도 비행의 갈래를 모두 연다.
+            assert_eq!(forks, [true; 4], "{players:?}");
             println!("{players:?}: 방마다 {:?}초, {walked:.0?}m, 모두 {:.0}m, 떨어짐 {}, 기절 {}", spent.map(|t| t / 60), walked.iter().sum::<f32>(), w.falls, w.faints);
         }
     }
@@ -777,6 +782,25 @@ mod tests {
         }
     }
 
+    /// 나무를 끝낸 뒤 어느 이정표에서 깨어나도 꼭대기로 돌아가 다음 방으로 간다.
+    #[test]
+    fn a_finished_tree_is_left_from_every_camp() {
+        let floor = level().floor.unwrap();
+        for camp in (0..floor.camps.len()).filter(|&c| floor.room(floor.camps[c]) == 1) {
+            for who in [&[0][..], &[1], &[0, 1]] {
+                let mut w = from_camp(who, camp);
+                // 흙 구슬도 이미 받았다. 누르는 동안만 켜지는 둘은 빼고 모두 켜 둔다.
+                w.party.learn(Skill::Earth);
+                w.level.switches.iter_mut().filter(|s| (TREE..TREE + 12).contains(&s.group) && ![TREE + 2, TREE + 7].contains(&s.group)).for_each(|s| s.on_until = u32::MAX);
+                w.step([Input::default(); 2]);
+                while w.room() == Some(1) {
+                    assert!(w.tick < 60 * 150, "{who:?} {camp} {:?}", w.players.iter().flatten().map(|p| p.pos).collect::<Vec<_>>());
+                    w.step([w.bot(0), w.bot(1)]);
+                }
+            }
+        }
+    }
+
     #[test]
     fn every_camp_of_the_yard_and_the_wall_leads_on() {
         let level = level();
@@ -820,6 +844,56 @@ mod tests {
         }
     }
 
+    /// 있는 능력을 다 써도 닫힌 문의 방에 들지 못하고, 그 원소를 모르면 봉인된 두 벽감에도 들지 못한다.
+    #[test]
+    fn no_skill_slips_past_a_lock_of_the_yard() {
+        let all = [Skill::Wind, Skill::Water, Skill::Earth, Skill::Fire, Skill::WallKick, Skill::DoubleJump, Skill::Beast, Skill::Hook, Skill::Dash, Skill::Pound];
+        let niche = |p: Vec3| (21.4..26.0).contains(&p.x) && p.y < 3.6 && p.z < -3.4;
+        let hut = |p: Vec3| (86.6..93.0).contains(&p.x) && p.y < 2.9 && p.z < -4.6;
+        // 울린 종, 모르는 능력, 들지 못하는 방의 첫 번호, 들지 못하는 벽감
+        let cases: [(&[usize], Option<Skill>, usize, fn(Vec3) -> bool); 5] = [(&[], None, 2, |_| false), (&[TREE], None, 3, |_| false), (&[TREE, MEADOW, MAZE, MILL], None, 5, |_| false), (&[], Some(Skill::Wind), 2, niche), (&[], Some(Skill::Fire), 2, hut)];
+        for (on, unknown, shut, secret) in cases {
+            let starts: Vec<Vec3> = match unknown {
+                Some(Skill::Wind) => vec![Vec3::new(23.7, 0.0, 0.0), Vec3::new(20.0, 0.0, 1.0)],
+                Some(_) => vec![Vec3::new(89.8, 0.0, -1.0), Vec3::new(84.5, 0.0, -3.0)],
+                None => (0..9).step_by(2).filter(|n| n / 2 + 1 >= shut).map(|n| yard::DOORS[n] + Vec3::Z).collect(),
+            };
+            let skills: Vec<_> = all.into_iter().filter(|s| Some(*s) != unknown).collect();
+            for (i, seed) in (0..2).flat_map(|i| (0..12u32).map(move |s| (i, s))) {
+                let mut w = yard(i, on, &skills);
+                w.party.wares.push(Ware::Boots);
+                let at = starts[seed as usize % starts.len()];
+                put(&mut w, i, at.x, at.y + 0.5, at.z);
+                let mut dice = seed * 7919 + i as u32 * 31 + 1;
+                let mut roll = |n: u32| { dice ^= dice << 13; dice ^= dice >> 17; dice ^= dice << 5; dice % n };
+                let mut input = Input::default();
+                for t in 0..60 * 30 {
+                    if t % 12 == 0 {
+                        let p = w.players[i].as_ref().unwrap();
+                        let home = (at - p.pos).with_y(0.0).clamp_length_max(1.0);
+                        // 문 앞을 맴돌며 아무것이나 누른다.
+                        let way = if roll(2) == 0 { home + Vec3::NEG_Z } else { glam::Quat::from_rotation_y(roll(12) as f32 * 0.52) * Vec3::X };
+                        let stick = glam::Vec2::new(way.dot(w.cameras[i].right()), way.dot(w.cameras[i].heading)).clamp_length_max(1.0);
+                        let pick = [Element::Wind, Element::Water, Element::Earth, Element::Fire][roll(4) as usize];
+                        input = Input { stick, jump: roll(3) > 0, dash: roll(4) == 0, special: roll(3) == 0, roll: roll(9) == 0, spell: roll(4) == 0, other: roll(4) == 0, attack: roll(5) == 0, pick: Some(pick), ..Default::default() };
+                    }
+                    let mut inputs = [Input::default(); 2];
+                    inputs[i] = input;
+                    w.step(inputs);
+                    // 열려 있는 문으로 나갔으면 거기서 끝난다.
+                    if w.place() != Place::Garden {
+                        break;
+                    }
+                    let (room, at) = (w.room().unwrap(), w.players[i].as_ref().unwrap().pos);
+                    assert!(room < shut && !(room == 0 && secret(at)), "{on:?} {unknown:?} {i} {seed} {t} {room} {at}");
+                    if room > 0 {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
     /// 1P의 화면에서 `way`로 가게 기울인 스틱.
     fn toward(w: &World, way: Vec3) -> glam::Vec2 {
         glam::Vec2::new(way.dot(w.cameras[0].right()), way.dot(w.cameras[0].heading))
@@ -829,7 +903,7 @@ mod tests {
     #[test]
     fn high_shelves_need_something_that_helps() {
         let wall = SPANS[5][0];
-        for (from, to, boots) in [(Vec3::new(89.8, 0.5, -2.7), 3.8, true), (Vec3::new(81.2, 24.5, -5.0), 29.5, false), (Vec3::new(wall + 239.0, 12.5, -5.8), 17.6, false)] {
+        for (from, to, boots) in [(Vec3::new(89.8, 0.5, -2.7), 3.8, true), (Vec3::new(81.2, 24.5, -5.0), 29.5, false), (Vec3::new(wall + 176.0, 6.5, -5.6), 11.6, false)] {
             for (skill, ware) in [(false, false), (false, true), (true, false)] {
                 let mut found = false;
                 for again in 14..60 {
@@ -877,7 +951,7 @@ mod tests {
     #[test]
     fn north_way_of_the_meadow_meets_the_main_way_again() {
         let at = SPANS[2][0] + wheel::WIDE;
-        let hills = meadow::HILLS.map(|[west, _, north, south, top]| [west + 2.0, top, (north + south) / 2.0]);
+        let hills = [55.0, 70.0, 85.0, 103.0].map(|x| [x, meadow::swell(x, -23.0), -23.0]);
         let way: Vec<_> = hills.into_iter().chain(meadow::CROWNS).chain([[204.0, 5.2, -9.0]]).collect();
         for i in 0..2 {
             let mut w = yard(i, &[], &[Skill::DoubleJump]);
@@ -886,7 +960,7 @@ mod tests {
         }
     }
 
-    /// 앞마당의 꽃 언덕은 처음부터 걸어서 오른다.
+    /// 앞마당의 화단은 처음부터 걸어서 오른다.
     #[test]
     fn mounds_of_the_yard_are_climbed_without_skills() {
         let way = yard::MOUNDS.map(|[west, east, north, south, top]| [(west + east) / 2.0, top, (north + south) / 2.0]);
@@ -897,19 +971,30 @@ mod tests {
         }
     }
 
-    /// 성벽의 옆길은 능력 없이도 끝까지 걷고, 큰길로 다시 만난다. 떨어지면 바람 그물이 금방 돌려보낸다.
+    /// 가라앉은 물터는 처음부터 어느 쪽으로든 걸어 내려가고 나오며, 마른 분수에는 뛰어오른다.
     #[test]
-    fn side_ways_of_the_wall_meet_the_main_way_again() {
-        let at = SPANS[5][0];
-        let old = |from: f32, to: f32| wall::OLD.into_iter().filter(move |o| o[0] > from && o[1] < to).flat_map(|o| [[o[0] + 1.0, o[2], -11.0], [o[1] - 0.6, o[2], -11.0]]);
-        let high = old(0.0, 200.0).chain([[162.0, 0.0, 0.0]]).collect::<Vec<_>>();
-        let last = old(380.0, 530.0).chain([[504.0, 24.0, 0.0]]).collect::<Vec<_>>();
-        let low = vec![[30.0, wall::YARD[2], 12.0], [76.0, wall::YARD[2], 12.0], [82.0, wall::YARD[2] / 2.0, 8.0], [88.0, 0.0, 0.0]];
+    fn basin_of_the_yard_never_holds_anyone() {
+        let (at, [rim, flat], deep) = yard::BASIN;
+        let spot = |n: usize, r: f32, y: f32| {
+            let a = n as f32 * std::f32::consts::TAU / 12.0;
+            [at.x + r * a.cos(), y, at.z + r * a.sin()]
+        };
         for i in 0..2 {
-            for (from, way) in [([10.0, 0.0], &high), ([393.0, 24.0], &last), ([20.0, 0.0], &low)] {
+            let mut w = yard(i, &[], &[]);
+            let from = spot(0, rim + 1.0, 0.5);
+            put(&mut w, i, from[0], from[1], from[2]);
+            let way: Vec<_> = (0..12).flat_map(|n| [spot(n, rim + 1.0, 0.0), spot(n, flat - 1.0, -deep), spot(n + 1, flat - 1.0, -deep), spot(n + 1, rim + 1.0, 0.0)]).collect();
+            walk_way(&mut w, i, 0.0, &way);
+            walk_way(&mut w, i, 0.0, &[spot(0, flat - 1.0, -deep), [at.x, 1.0, at.z]]);
+            // 양 끝의 휘어 오른 단도 어디서나 오르내린다.
+            let ([low, high], top, _) = yard::TERRACE;
+            for side in 0..2 {
+                let spot = |r: f32, a: f32, y: f32| (yard::terrace(side, r, a).0 + Vec3::Y * y).to_array();
                 let mut w = yard(i, &[], &[]);
-                put(&mut w, i, at + from[0], from[1] + 0.5, -2.0);
-                walk_way(&mut w, i, at, way);
+                let from = spot(low - 1.0, -4.0, 0.5);
+                put(&mut w, i, from[0], from[1], from[2]);
+                let way: Vec<_> = [-4.0, 3.0, 10.0, 18.0].into_iter().flat_map(|a| [spot(low - 1.0, a, 0.0), spot(high + 2.0, a, top), spot(low - 1.0, a, 0.0)]).chain([spot(high + 2.0, 0.0, top), spot(46.0, 3.0, top), spot(46.0, -9.5, 0.0)]).collect();
+                walk_way(&mut w, i, 0.0, &way);
             }
         }
     }
