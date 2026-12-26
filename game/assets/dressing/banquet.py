@@ -197,10 +197,10 @@ def swing_chair(m):
         m.add(tube([(x, -0.5, NORTH + 0.1), (x * 0.9, -1.0, 0.0), (x * 0.4, -1.25, 0.6), (x * 0.9, -1.0, 1.4), (x, -0.5, SOUTH - 0.1)], 0.05, 6, 4), RUST)
         # 사슬은 등받이 뒤에만 있다. 앞에 걸면 뒤에서 보는 화면에서 앉는 자리를 걷는 사람을 가린다.
         m.add(hoop(0.08, 0.05, 0.03, 8, 0), RUST, (x, -0.44, NORTH - 0.40), (90, 0, 0))
-        m.add(chain([(x, -0.4, BEHIND), (x * 0.2, 4.7, BEHIND)], 0.44, 0.045, 4), RUST, shade=1.35)
+        m.add(chain([(x, -0.4, BEHIND), (x * 0.2, 4.7, BEHIND)], 0.34, 0.03, 4), RUST, shade=1.35)
     m.add(hoop(0.18, 0.14, 0.07, 12, 0), RUST, (0, 4.75, BEHIND), shade=1.3)
     m.add(tube([(-0.2, 4.8, BEHIND), (0, 5.2, BEHIND), (0.2, 4.8, BEHIND)], 0.05, 6, 3), RUST, shade=1.3)
-    m.add(chain([(0, 5.2, BEHIND), (0, 13.6, BEHIND)], 0.52, 0.055, 4), RUST, shade=1.3)
+    m.add(chain([(0, 5.2, BEHIND), (0, 13.6, BEHIND)], 0.40, 0.034, 4), RUST, shade=1.3)
     # 축에서 북쪽으로 뻗어 사슬을 거는 쇠팔
     m.add(tube([(0, 14.0, 0.25), (0, 14.1, -1.0), (0, 13.65, BEHIND)], [0.16, 0.13, 0.08], 8, 4), RUST, shade=1.2)
     m.add(tube([(0, 14.0, 0.0), (0, 13.3, -0.9), (0, 13.75, BEHIND + 0.2)], 0.06, 6, 4), RUST, shade=1.2)
@@ -215,7 +215,7 @@ def solidback(path):
 
 def hanging_chain(m):
     """축에서 천장까지 잇는 사슬 1m."""
-    m.add(chain([(0, 0, 0), (0, 0.98, 0)], 0.52, 0.055, 3), RUST, shade=1.3)
+    m.add(chain([(0, 0, 0), (0, 0.98, 0)], 0.40, 0.034, 3), RUST, shade=1.3)
 
 
 # ---- 발자국을 박은 길. 한 칸은 1.6 × 2.6이고, 게임이 조각의 길이 2에 맞춰 늘인다.

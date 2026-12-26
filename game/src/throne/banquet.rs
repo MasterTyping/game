@@ -13,7 +13,7 @@ use crate::dressing::gothic;
 use crate::fx;
 use crate::hud::COLORS;
 use crate::models::{hex, instance, prop, random};
-use crate::render::{BRICK, GLOW, Instance, PLAIN};
+use crate::render::{BRICK, GLOW, Instance, PLAIN, STONE};
 use crate::shapes::Shape::{self, *};
 
 /// 발자국이 놓이는 높이와, 켤레 안에서 앞뒤로 어긋나는 거리와 벌어지는 거리. 판 하나(`PART`)에 한 켤레다.
@@ -22,6 +22,8 @@ const GAIT: f32 = 0.34;
 const APART: f32 = 0.34;
 /// 닳은 놋쇠. 불이 들지 않은 발자국의 빛깔이다.
 const BRASS: u32 = 0x9a7434;
+/// 벽이 물러난 두 칸의 서쪽 끝과 동쪽 끝: 북쪽의 다락, 남쪽의 무너진 칸. 껍데기의 기둥이 서는 금이다.
+const BAYS: [[f32; 2]; 2] = [[16.25, 31.5], [31.5, 46.75]];
 /// 바랜 걸개의 빛깔.
 const FADED: [u32; 3] = [0x5a2430, 0x3c3460, 0x5c4a2c];
 /// 판이 타는 쇠길이 골의 가운데에서 떨어진 거리와, 의자를 매단 쇠길의 높이.
@@ -114,15 +116,22 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     // 두 벽에는 바랜 걸개와 벽등이 번갈아 걸려 있다. 어둠 속의 벽도 돌로 읽힌다.
     let lamp = hex(gothic::style(sim::castle::Place::Throne).lamp);
     for (z, turn, up) in [(DEEP[1], flip(true), 0.0), (DEEP[0], flip(false), 1.5)] {
+        let [from, to] = BAYS[usize::from(z > 0.0)];
         for n in 0..14 {
             let at = Vec3::new(west + 3.5 + n as f32 * 4.3, up, z);
-            if n % 2 == 0 {
+            if (from - 1.0..to + 1.0).contains(&at.x) { continue }
+            if n == 1 || n == 12 {
+                // 네 귀에는 석상의 벽감이 있어 걸개의 줄이 끊긴다.
+                masonry(out, Niche, at.with_y(0.4), turn, Vec3::splat(1.3));
+            } else if n % 2 == 0 {
                 out.push(instance(Tapestry, at + Vec3::Y * 2.6, turn, Vec3::new(1.7, 1.9, 1.7), (hex(FADED[n / 2 % 3]) * 1.6).extend(1.0), PLAIN));
             } else {
                 gothic::lamp(out, at + Vec3::Y * 1.2, turn, 0.0, gothic::style(sim::castle::Place::Throne).lamp);
             }
         }
     }
+    loft(out, lamp);
+    fallen(out);
     // 앞뒤의 바닥은 어둠에서 솟은 기둥 위에 있다.
     for (x, way) in [(FIRST, FRAC_PI_2), (LAST, -FRAC_PI_2)] {
         gothic::row(out, Cornice, Vec3::new(x, 0.0, -FLOOR), Vec3::new(x, 0.0, FLOOR), Quat::from_rotation_y(way), THEME.trim);
@@ -146,6 +155,58 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     for (x, z, turn) in [(west + 2.6, -6.2, 0.4), (west + 3.9, -7.2, -0.2), (LAST + 0.9, -7.6, 1.2)] {
         prop(out, HighChair, Vec3::new(x, 0.0, z), Quat::from_rotation_y(turn), 1.05);
     }
+}
+
+fn masonry(out: &mut Vec<Instance>, shape: Shape, at: Vec3, turn: Quat, size: Vec3) {
+    out.push(instance(shape, at, turn, size, (hex(THEME.trim) * 1.7).extend(1.0), BRICK));
+}
+
+/// 악사들의 다락. 촛불은 켜져 있는데 아무도 없다.
+fn loft(out: &mut Vec<Instance>, lamp: Vec3) {
+    const HIGH: f32 = -0.6;
+    let [from, to] = BAYS[0];
+    let (z, middle) = (DEEP[0] - 1.6, from.midpoint(to));
+    out.push(instance(Box, Vec3::new(middle, HIGH - 11.0, z - 3.4), Quat::IDENTITY, Vec3::new(to - from, 22.0, 7.0), hex(THEME.wall.1).extend(1.0), STONE));
+    gothic::row(out, Cornice, Vec3::new(from, HIGH, z + 0.1), Vec3::new(to, HIGH, z + 0.1), Quat::IDENTITY, THEME.trim);
+    gothic::row(out, Balustrade, Vec3::new(from, HIGH + 0.9, z - 0.2), Vec3::new(to, HIGH + 0.9, z - 0.2), Quat::IDENTITY, THEME.trim);
+    for n in 0..=3 {
+        let x = from + 0.9 + n as f32 * (to - from - 1.8) / 3.0;
+        gothic::pillar(out, Vec3::new(x, HIGH, z - 0.9), Quat::IDENTITY, HIGH + 6.0, true, THEME.trim);
+        if n < 3 {
+            let wide = (to - from - 1.8) / 3.0;
+            masonry(out, Arcade, Vec3::new(x + wide / 2.0, HIGH + 6.0, z - 0.9), Quat::IDENTITY, Vec3::new(wide / 8.0, 1.0, 1.0));
+            // 비어 있는 의자와 촛대가 번갈아 놓였다.
+            let seat = Vec3::new(x + wide / 2.0, HIGH, z - 3.2);
+            prop(out, HighChair, seat - Vec3::X * 0.7, Quat::from_rotation_y(n as f32 * 0.5 - 0.5), 1.15);
+            gothic::candelabrum(out, seat + Vec3::new(1.1, 0.0, 0.6), Quat::IDENTITY, lamp);
+        }
+    }
+}
+
+/// 궁륭이 내려앉은 칸. 떨어진 돌이 부러진 단 위에 쌓였고, 동강 난 기둥이 그 위에 기대어 있다.
+fn fallen(out: &mut Vec<Instance>) {
+    const HIGH: f32 = -1.6;
+    let [from, to] = BAYS[1];
+    let z = DEEP[1] + 2.0;
+    out.push(instance(Box, Vec3::new(from.midpoint(to), HIGH - 11.0, z + 4.0), Quat::IDENTITY, Vec3::new(to - from, 22.0, 8.0), hex(THEME.wall.1).extend(1.0), STONE));
+    for n in 0..3 {
+        let wide = (to - from) / 3.0;
+        masonry(out, TierBreak, Vec3::new(from + (n as f32 + 0.5) * wide, HIGH + 0.1, z), Quat::from_rotation_y(PI), Vec3::new(wide / 5.8, 1.0, 1.0));
+    }
+    // 뒤로 갈수록 높이 쌓인 돌무더기. 돌은 밑의 돌에 반쯤 묻힌다.
+    for n in 0..18u32 {
+        let luck = |k: u32| random(n * 5 + k + 12_600);
+        let (back, x) = (luck(0), 1.2 + (n as f32 + luck(1)) * (to - from - 2.4) / 18.0);
+        let heap = back * 3.6 * (0.45 + 0.55 * ((x - 7.0) * 0.28).cos().max(0.0));
+        let at = Vec3::new(from + x, HIGH + heap - 0.35, z + 0.9 + back * 5.4);
+        let turn = Quat::from_rotation_y(luck(2) * 6.0) * Quat::from_rotation_x((luck(3) - 0.5) * 0.9);
+        masonry(out, if n % 4 == 1 { Rubble } else { Boulder }, at, turn, Vec3::splat(if n % 4 == 1 { 2.6 } else { 1.7 + 1.5 * back }));
+    }
+    for (x, back, turn, size) in [(1.6, 2.0, 0.4, 1.7), (13.6, 3.0, 3.7, 2.2)] {
+        masonry(out, CrackedPillar, Vec3::new(from + x, HIGH - 0.1, z + back), Quat::from_rotation_y(turn), Vec3::splat(size));
+    }
+    let lean = Quat::from_rotation_y(0.5) * Quat::from_rotation_z(1.12);
+    masonry(out, CrackedPillar, Vec3::new(from + 11.0, HIGH + 0.5, z + 2.2), lean, Vec3::splat(2.5));
 }
 
 /// 발자국 한 켤레를 받치는 판.
