@@ -4,6 +4,8 @@
 //! 0번 방인 긴 만찬장도 여기에 있다. 두 식탁이 어둠 위로 나란히 놓인다. 첫 칸만 성하고, 그 뒤의 발자국은 짝이 놓아 준 바닥에 박혀 있다.
 //! 끝의 두 골은 짝이 판에 태워 건네준다. 앞의 것은 태우고 앞으로 걷고, 뒤의 것은 판을 데려왔다가 되돌아 걸어야 건너간다.
 
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
+
 use glam::{Quat, Vec3};
 
 use super::{PORCH, SPANS};
@@ -67,6 +69,17 @@ pub const SET: [u8; 2] = [0, 1];
 pub const DONE: u8 = 2;
 /// 걷는 사람의 발밑에서 길이 켜진다.
 pub const TREAD: [u8; 2] = [3, 4];
+/// 오르간이 걸음마다 내는 음의 첫 번호와 수.
+pub const PIPES: [u8; 2] = [5, 5 + SCALE];
+pub const SCALE: u8 = 18;
+
+/// 감아 오르는 길의 반지름. 한 바퀴가 여덟 칸이다.
+pub const ROUND: f32 = CELL * 8.0 / TAU;
+/// 감아 오르는 길에서 한 층으로 치는 높이.
+const STOREY: f32 = 4.0;
+/// 메아리가 걷는 빠르기(m/틱)와, 남은 사람보다 앞서 가는 거리.
+const ECHO: f32 = 0.21;
+const AHEAD: f32 = 4.0;
 
 /// 발자국을 박은 길 하나와, 그 길이 움직이는 바닥.
 #[derive(Clone, Debug)]
@@ -76,18 +89,32 @@ pub struct Lane {
     pub from: Vec3,
     pub way: Vec3,
     pub long: f32,
-    /// 발자국이 박힌 조각들. 비었으면 성한 식탁에 박혀 있다.
-    pub under: Vec<usize>,
-    /// 놓는 조각의 벌 번호와, 다 왔을 때 윗면의 가운데. 길의 처음부터 차례로 온다. 판이 있으면 판이 짝을 건네준 뒤에 온다.
-    pub parts: Vec<(usize, Vec3)>,
+    /// 둥근 길이면 감아 오르는 축. 그때 `from`은 첫 발자국의 자리다.
+    pub coil: Option<Coil>,
+    /// 발자국이 박힌 조각들. 비었거나 `None`이면 성한 바닥이다.
+    pub under: Vec<Option<usize>>,
+    /// 놓는 조각의 벌 번호와, 다 왔을 때 윗면의 가운데와 놓인 각도. 길의 처음부터 차례로 온다. 판이 있으면 판이 짝을 건네준 뒤에 온다.
+    pub parts: Vec<(usize, Vec3, Quat)>,
     pub raft: Option<Raft>,
+    /// 주인이 잇따라 걷는 길에서 몇째인지. 있으면 짝이 없을 때 메아리가 앞의 길에 이어 이 길을 걷는다.
+    pub rank: Option<usize>,
     /// 다 걸으면 켜지는 스위치의 자리.
     pub switch: usize,
     /// 켜진 데까지의 거리와, 걷는 사람이 떠난 뒤 흐른 틱.
     pub lit: f32,
-    idle: u32,
+    pub idle: u32,
     /// 빛을 이끄는 사람. 빛의 끝에 발을 디뎌 얻고, 길에서 벗어나면 잃는다. 그 사이에는 뛰든 돌진하든 빛이 쫓아간다.
-    lead: Option<usize>,
+    pub(super) lead: Option<usize>,
+}
+
+/// 축을 감아 오르는 길. 위에서 보아 시계 방향으로 돈다.
+#[derive(Clone, Copy, Debug)]
+pub struct Coil {
+    /// 길의 처음 높이에서 축의 자리.
+    pub axis: Vec3,
+    /// 처음의 각도(동쪽이 0이고 남쪽이 π/2)와 1m마다 오르는 높이.
+    pub start: f32,
+    pub rise: f32,
 }
 
 /// 걷는 만큼 골을 건너는 판. 짝을 태우고 골의 동쪽 끝에 닿아야 길이 끝난다.
@@ -103,16 +130,55 @@ pub struct Raft {
     pub aboard: bool,
 }
 
+impl Coil {
+    /// 처음에서 `far`만큼 간 자리와, 그쪽을 보는 각도. 놓인 것의 +x는 갈 쪽이고 +z는 축 쪽이다.
+    pub fn at(&self, far: f32) -> (Vec3, Quat) {
+        let angle = self.start + far / ROUND;
+        let (sin, cos) = angle.sin_cos();
+        let turn = Quat::from_rotation_y(-angle - FRAC_PI_2) * Quat::from_rotation_z(self.rise.atan());
+        (self.axis + Vec3::new(cos * ROUND, self.rise * far, sin * ROUND), turn)
+    }
+}
+
 impl Lane {
+    /// 아직 아무도 걷지 않은 길. 놓을 것과 박힌 데는 지은 뒤에 적는다.
+    pub(super) fn new(owner: usize, from: Vec3, way: Vec3, long: f32, switch: usize) -> Self {
+        Self { owner, from, way, long, coil: None, under: vec![], parts: vec![], raft: None, rank: None, switch, lit: 0.0, idle: 0, lead: None }
+    }
+
+    /// 길의 처음에서 `far`만큼 간 자리와 그쪽을 보는 각도.
+    pub fn at(&self, far: f32) -> (Vec3, Quat) {
+        self.coil.map_or_else(|| (self.from + self.way * far, Quat::from_rotation_y((-self.way.z).atan2(self.way.x))), |c| c.at(far))
+    }
+
+    /// `p`가 길을 따라 온 거리와, 옆으로 벗어난 거리와, 길에서 뜬 높이.
+    fn measure(&self, p: Vec3) -> (f32, f32, f32) {
+        let feet = p - Vec3::Y * RADIUS;
+        let Some(c) = &self.coil else {
+            let off = feet - self.from;
+            let far = off.dot(self.way);
+            return (far, (off - self.way * far).with_y(0.0).length(), off.y);
+        };
+        let off = feet - c.axis;
+        // 길의 한가운데에서 재어 반 바퀴 안쪽의 각도로 본다.
+        let turned = (off.z.atan2(off.x) - c.start - self.long / 2.0 / ROUND + PI).rem_euclid(TAU) - PI;
+        let far = turned * ROUND + self.long / 2.0;
+        (far, (off.with_y(0.0).length() - ROUND).abs(), off.y - c.rise * far.max(0.0))
+    }
+
+    /// 짝의 바닥이 `far`에 오고 있거나 와 있는지.
+    fn laid(&self, far: f32, sets: &[Set]) -> bool {
+        far < 0.0 || self.under.get((far / PART) as usize).copied().flatten().is_none_or(|n| sets[n].value > 0.0)
+    }
+
     /// 길 위에 있는 사람이 온 거리. 뛰는 동안은 식탁의 폭 안이면 된다. 짝의 바닥이 아직 오지 않은 데를 뛰어넘는 것은 걸은 것이 아니다.
     fn foot(&self, p: &Player, sets: &[Set]) -> Option<f32> {
-        let off = p.pos - Vec3::Y * RADIUS - self.from;
-        let far = off.dot(self.way);
-        let side = (off - self.way * far).with_y(0.0).length();
-        let on = if p.ground.is_some() { off.y.abs() < 0.4 && side < LANE / 2.0 } else { off.y > -0.4 && side < WIDE / 2.0 };
-        let laid = far < 0.0 || self.under.get((far / PART) as usize).is_none_or(|&n| sets[n].value > 0.0);
+        let (far, side, up) = self.measure(p.pos);
+        // 감아 오르는 길은 위층에서 뛰는 사람까지 듣지 않는다.
+        let sky = if self.coil.is_some() { STOREY } else { f32::MAX };
+        let on = if p.ground.is_some() { up.abs() < 0.4 && side < LANE / 2.0 } else { (-0.4..sky).contains(&up) && side < WIDE / 2.0 };
         let at = if far > self.long - END { self.long } else if far < END && self.raft.is_some() { 0.0 } else { far.max(0.0) };
-        (p.active() && on && laid && (-SPILL..=self.long + SPILL).contains(&far)).then_some(at)
+        (p.active() && on && self.laid(far, sets) && (-SPILL..=self.long + SPILL).contains(&far)).then_some(at)
     }
 
     pub fn done(&self, w: &World) -> bool {
@@ -128,8 +194,19 @@ pub(super) fn step(w: &mut World) {
     // 짝이 떠나면 걸린 것이 모두 처음부터 다시 버텨 남은 사람이 갇히지 않는다.
     let left = solo && !works.alone;
     works.alone = solo;
+    for (echo, p) in works.echo.iter_mut().zip(&w.players) {
+        *echo |= p.is_none();
+    }
+    let echo = works.echo;
     let mut lanes = std::mem::take(&mut works.lanes);
-    for lane in &mut lanes {
+    // 이번 틱에 메아리가 가도 되는 데. 앞의 길이 끝났으면 같은 차례의 길을 걷는 사람보다 조금 앞서 간다.
+    let bound: Vec<Option<f32>> = lanes.iter().map(|lane| {
+        let rank = lane.rank.filter(|&n| n > 0 && (solo || echo[lane.owner]))?;
+        let find = |owner: usize, rank: usize| lanes.iter().find(|l| l.owner == owner && l.rank == Some(rank)).expect("두 사람의 길은 칸마다 짝을 이룬다");
+        let mate = find(1 - lane.owner, rank);
+        (find(lane.owner, rank - 1).done(w) && (mate.done(w) || mate.lead.is_some())).then_some(if mate.done(w) { lane.long } else { mate.lit + AHEAD })
+    }).collect();
+    for (lane, bound) in lanes.iter_mut().zip(bound) {
         if lane.done(w) {
             lane.lit = lane.long;
             settle(w, lane, first);
@@ -142,6 +219,9 @@ pub(super) fn step(w: &mut World) {
         let foot = lead.and_then(foot);
         lane.lead = lead;
         let was = lane.lit;
+        // 짝이 없으면 끊긴 데부터 짝의 메아리가 걷는다. 바닥이 있는 데까지만 간다.
+        let echo = bound.filter(|&to| lead.is_none() && to > lane.lit && lane.laid(lane.lit + ECHO, sets)).map(|to| to.min(lane.long).min(lane.lit + ECHO));
+        let foot = foot.or(echo);
         lane.idle = if foot.is_some() || left { 0 } else { lane.idle + 1 };
         // 짝이 떠난 판에 혼자 탄 사람은 곧바로 뭍으로 간다. 누가 선 조각이 있으면 풀리지 않는다.
         let adrift = solo && lane.raft.as_ref().is_some_and(|r| w.riding(r.set));
@@ -162,19 +242,28 @@ pub(super) fn step(w: &mut World) {
             there && if solo { lane.lit == lane.long } else { rides && raft.aboard && lane.lit == lane.long - raft.board }
         } else {
             let mut full = true;
-            for (k, &(n, _)) in lane.parts.iter().enumerate() {
+            for (k, &(n, ..)) in lane.parts.iter().enumerate() {
                 // 조각은 한 조각 앞서 온다. 그래서 둘이 나란히 달려도 바닥이 먼저 놓인다.
                 let goal = (lane.lit / PART - k as f32 + 1.0).clamp(0.0, 1.0) * f32::from(lane.lit > 0.0);
                 // 떨어지다 올라선 사람도 끝까지 데려다준다. 덜 온 조각에 갇히지 않는다.
                 full &= bring(w, lane.owner, n, if w.riding(n) { 1.0 } else { goal }, COME);
             }
-            full && lane.lit == lane.long
+            // 뛰어서 끝낸 길은 내려선 뒤에 끝난다. 뜬 사람이 있으면 문이 열리는 것을 비추지 못한다.
+            let landed = lane.coil.is_none() || lead.is_none_or(|i| w.players[i].as_ref().is_some_and(|p| p.ground.is_some()));
+            full && lane.lit == lane.long && landed
         };
         if foot.is_some() && (lane.lit / STRIDE) as u32 != (was / STRIDE) as u32 {
-            w.notify(Event::Cue(TREAD[lane.owner]), lane.from + lane.way * lane.lit);
+            let step = (lane.lit / STRIDE) as usize;
+            // 오르간의 계단에서는 걸음마다 오르간이 한 음을 낸다. 오를수록 높아진다.
+            let cue = lane.rank.map_or(TREAD[lane.owner], |n| PIPES[lane.owner] + (n + [0, 2, 4, 1, 3][step % 5]).min(SCALE as usize - 1) as u8);
+            w.notify(Event::Cue(cue), lane.at(lane.lit).0);
         }
         if walked {
             w.level.switches[lane.switch].on_until = u32::MAX;
+            // 돌아온 사람이 제 길 하나를 끝까지 걸으면 메아리는 할 일을 다 했다. 스치기만 한 것은 세지 않는다.
+            if lane.rank.is_some() && lead == Some(lane.owner) {
+                w.level.floor_mut().throne.echo[lane.owner] = false;
+            }
             w.notify(Event::Cue(DONE), w.level.switches[lane.switch].pos);
             let group = w.level.switches[lane.switch].group;
             if w.level.group_on(group, w.tick) {
@@ -206,7 +295,7 @@ fn settle(w: &mut World, lane: &Lane, first: bool) {
         return;
     }
     let mut there = true;
-    for &(n, _) in &lane.parts {
+    for &(n, ..) in &lane.parts {
         there &= bring(w, lane.owner, n, 1.0, speed(COME));
     }
     // 다시는 움직이지 않으니 벌에서 푼다. 그래야 떨어진 사람이 돌아올 단단한 바닥이 된다.
@@ -239,9 +328,9 @@ pub(super) fn banquet(l: &mut Level) {
         // 조각이 지나지 않는, 같은 식탁의 바로 앞 자리.
         let refuge = v(FIRST + CELL - 1.5, 0.0, -z);
         let parts = (0..(CELL / PART) as usize).map(|n| part(l, owner, v(x + CELL + (n as f32 + 0.5) * PART, 0.0, -z), refuge)).collect();
-        let under = if k == 0 { vec![] } else { lanes[1 - owner].parts.iter().map(|p| p.0).collect() };
+        let under = if k == 0 { vec![] } else { lanes[1 - owner].parts.iter().map(|p| Some(p.0)).collect() };
         l.switch(SwitchKind::Landing, WALKED, v(x + CELL - END, 0.0, z));
-        lanes.push(Lane { owner, from: v(x, 0.0, z), way: Vec3::X, long: CELL, under, parts, raft: None, switch: l.switches.len() - 1, lit: 0.0, idle: 0, lead: None });
+        lanes.push(Lane { under, parts, ..Lane::new(owner, v(x, 0.0, z), Vec3::X, CELL, l.switches.len() - 1) });
         // 짝이 놓아 준 바닥 위의 동전이 갈 길을 보인다.
         l.floor_mut().coins.push(v(x + CELL * 1.5, 0.8, -z));
     }
@@ -257,7 +346,7 @@ pub(super) fn banquet(l: &mut Level) {
         let (from, way) = [(v(x, 0.0, -z), Vec3::X), (v(x + GULF, 0.0, -z), Vec3::NEG_X)][owner];
         l.switch(SwitchKind::Landing, WALKED, v(x + GULF - END, 0.0, -z));
         let raft = Raft { set, at, board: GULF * owner as f32, end: 1.0 - owner as f32, aboard: false };
-        lanes.push(Lane { owner, from, way, long: GULF, under: vec![], parts, raft: Some(raft), switch: l.switches.len() - 1, lit: 0.0, idle: 0, lead: None });
+        lanes.push(Lane { parts, raft: Some(raft), ..Lane::new(owner, from, way, GULF, l.switches.len() - 1) });
         l.floor_mut().coins.push(v(x + GULF / 2.0, 0.8, z));
     }
     l.floor_mut().throne.lanes = lanes;
@@ -290,7 +379,7 @@ fn tread_of(l: &mut Level, owner: usize, at: Vec3) -> Vec<usize> {
 }
 
 /// 걸으면 `at`으로 오는 조각 하나. 돌판은 잠겨 있고 의자는 북쪽 위로 물러나 있다.
-fn part(l: &mut Level, owner: usize, at: Vec3, refuge: Vec3) -> (usize, Vec3) {
+fn part(l: &mut Level, owner: usize, at: Vec3, refuge: Vec3) -> (usize, Vec3, Quat) {
     let blocks = tread_of(l, owner, at);
     let motion = if owner == 0 {
         l.blocks[blocks[0]].center.y -= SUNK;
@@ -306,7 +395,7 @@ fn part(l: &mut Level, owner: usize, at: Vec3, refuge: Vec3) -> (usize, Vec3) {
     };
     let set = l.turning(&blocks, motion, refuge);
     l.floor_mut().sets[set].steady = true;
-    (set, at)
+    (set, at, Quat::IDENTITY)
 }
 
 /// 제 길을 걷고, 짝의 판을 타고, 문으로 간다. 혼자면 두 식탁을 오가며 모두 걷는다.
@@ -318,7 +407,7 @@ pub(super) fn bot(b: &Bot) -> Input {
 fn guide(b: &Bot, shun: bool) -> Input {
     let (w, feet) = (b.w, b.feet());
     let floor = w.level.floor.as_ref().expect("옥좌다");
-    let next = floor.throne.lanes.iter().find(|l| !l.done(w) && (w.solo() || l.owner == b.i || l.raft.is_some()));
+    let next = floor.throne.lanes.iter().filter(|l| l.rank.is_none()).find(|l| !l.done(w) && (w.solo() || l.owner == b.i || l.raft.is_some()));
     // 둘 다 다 걸었으면 문 앞의 바닥으로 모인다.
     let Some(lane) = next else {
         let goal = Vec3::new(DOOR.x - 1.2, 0.0, DOOR.z + b.lane);
@@ -414,7 +503,7 @@ fn tread(b: &Bot, goal: Vec3, shun: bool) -> Input {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use glam::Vec2;
 
     use super::*;
@@ -425,7 +514,7 @@ mod tests {
     const IDLE: Input = Input::IDLE;
     const LANES: usize = 6;
 
-    fn world(players: &[usize]) -> World {
+    pub(in crate::throne) fn world(players: &[usize]) -> World {
         let mut w = World::new(Level::of(Place::Throne));
         w.party.skills = vec![Skill::Wind, Skill::Water, Skill::Earth, Skill::Fire, Skill::WallKick, Skill::DoubleJump, Skill::Beast, Skill::Hook, Skill::Dash, Skill::Pound];
         players.iter().for_each(|&i| w.join(i));
@@ -485,13 +574,13 @@ mod tests {
     }
 
     /// 씨앗 하나로 굴리는 주사위.
-    fn dice(seed: u32) -> impl FnMut(u32) -> u32 {
+    pub(in crate::throne) fn dice(seed: u32) -> impl FnMut(u32) -> u32 {
         let mut n = seed * 7919 + 1;
         move |sides| { n ^= n << 13; n ^= n >> 17; n ^= n << 5; n % sides }
     }
 
     /// 가진 능력을 아무렇게나 쓰며 `way`쪽으로 치우쳐 뛰어다니는 입력.
-    fn wild(w: &World, i: usize, roll: &mut impl FnMut(u32) -> u32, way: Vec3) -> Input {
+    pub(in crate::throne) fn wild(w: &World, i: usize, roll: &mut impl FnMut(u32) -> u32, way: Vec3) -> Input {
         let a = roll(63) as f32 * 0.1;
         let pick = [Element::Wind, Element::Water, Element::Earth, Element::Fire][roll(4) as usize];
         Input { jump: roll(2) == 0, dash: roll(4) == 0, special: roll(3) == 0, roll: roll(9) == 0, spell: roll(4) == 0, other: roll(4) == 0, attack: roll(5) == 0, pick: Some(pick), ..lean(w, i, (Vec3::new(a.cos(), 0.0, a.sin()) + way).normalize()) }

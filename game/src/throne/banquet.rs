@@ -32,7 +32,7 @@ const BEAM: f32 = PIVOT + 0.45;
 /// `banquet.py`의 TAPERS에서 심지의 자리.
 const WICKS: [[f32; 3]; 5] = [[0.0, 0.92, 0.0], [0.26, 0.56, 0.10], [-0.24, 0.70, 0.13], [0.08, 0.38, -0.26], [-0.15, 0.48, -0.21]];
 
-fn wood(out: &mut Vec<Instance>, shape: Shape, at: Vec3, turn: Quat, size: Vec3) {
+pub(super) fn wood(out: &mut Vec<Instance>, shape: Shape, at: Vec3, turn: Quat, size: Vec3) {
     out.push(instance(shape, at, turn, size, Vec3::splat(1.5).extend(1.0), PLAIN));
 }
 
@@ -86,7 +86,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
             }
         }
     }
-    for lane in &level.floor.as_ref().expect("옥좌다").throne.lanes {
+    for lane in level.floor.as_ref().expect("옥좌다").throne.lanes.iter().filter(|l| l.rank.is_none()) {
         // 놓이는 칸에 박힌 것은 조각과 함께 움직여 `alive`가 그린다.
         for n in 0..if lane.under.is_empty() { (lane.long / PART) as usize } else { 0 } {
             tile(out, lane.from + lane.way * (n as f32 + 0.5) * PART, Quat::IDENTITY);
@@ -157,7 +157,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     }
 }
 
-fn masonry(out: &mut Vec<Instance>, shape: Shape, at: Vec3, turn: Quat, size: Vec3) {
+pub(super) fn masonry(out: &mut Vec<Instance>, shape: Shape, at: Vec3, turn: Quat, size: Vec3) {
     out.push(instance(shape, at, turn, size, (hex(THEME.trim) * 1.7).extend(1.0), BRICK));
 }
 
@@ -225,7 +225,7 @@ fn posed(set: &Set, owner: usize, part: Vec3, at: Vec3, t: f32) -> (Vec3, Quat) 
 
 pub fn alive(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     let lanes = &world.level.floor.as_ref().expect("옥좌다").throne.lanes;
-    for (k, lane) in lanes.iter().enumerate() {
+    for (k, lane) in lanes.iter().filter(|l| l.rank.is_none()).enumerate() {
         let done = lane.done(world);
         let own = hex(COLORS[lane.owner]);
         parts(out, world, lane, t);
@@ -249,7 +249,7 @@ pub fn alive(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
 fn parts(out: &mut Vec<Instance>, world: &World, lane: &Lane, t: f32) {
     let sets = &world.level.floor.as_ref().expect("옥좌다").sets;
     let chair = |out: &mut Vec<Instance>, n: usize, at, turn| wood(out, SwingChair, at, turn, Vec3::new(if n.is_multiple_of(2) { 1.0 } else { 0.985 }, 1.0, 1.0));
-    for (n, &(set, rest)) in lane.parts.iter().enumerate() {
+    for (n, &(set, rest, _)) in lane.parts.iter().enumerate() {
         let (at, turn) = posed(&sets[set], lane.owner, rest, rest, t);
         if lane.owner == 0 {
             out.push(instance(StoneLeaf, at, turn, Vec3::ONE, Vec3::splat(1.35).extend(1.0), BRICK));
@@ -281,10 +281,10 @@ fn prints(out: &mut Vec<Instance>, world: &World, lane: &Lane, lanes: &[Lane], t
     let back = !done && lane.way.x < 0.0 && lane.raft.as_ref().is_some_and(|r| r.aboard);
     let ahead = Quat::from_rotation_y(if (lane.way.x < 0.0) != back { PI } else { 0.0 });
     // 이 발자국이 박힌 조각들. 짝의 길이 놓는다.
-    let under = lanes.iter().find(|l| !lane.under.is_empty() && l.parts.first().map(|p| p.0) == lane.under.first().copied());
+    let under = lanes.iter().find(|l| !lane.under.is_empty() && l.parts.first().map(|p| p.0) == lane.under[0]);
     let put = |out: &mut Vec<Instance>, part: usize, make: &mut dyn FnMut(&mut Vec<Instance>, &dyn Fn(Vec3) -> (Vec3, Quat))| match under {
         Some(maker) => {
-            let (set, rest) = maker.parts[part];
+            let (set, rest, _) = maker.parts[part];
             let set = &world.level.floor.as_ref().expect("옥좌다").sets[set];
             make(out, &|at| posed(set, maker.owner, rest, at, t));
         }
@@ -329,10 +329,10 @@ fn missing(out: &mut Vec<Instance>, lane: &Lane, own: Vec3, time: f32) {
 }
 
 /// 걷는 발에서 지금 오는 조각이나 판으로 건너가는 빛. 무엇이 무엇을 움직이는지 보인다.
-fn thread(out: &mut Vec<Instance>, world: &World, lane: &Lane, own: Vec3, time: f32, t: f32) {
+pub(super) fn thread(out: &mut Vec<Instance>, world: &World, lane: &Lane, own: Vec3, time: f32, t: f32) {
     let floor = world.level.floor.as_ref().expect("옥좌다");
     let coming = lane.parts.iter().map(|p| p.0).chain(lane.raft.as_ref().map(|r| r.set)).map(|n| &floor.sets[n]).enumerate().filter(|(_, s)| (s.value - s.was).abs() > 1e-4);
-    let from = lane.from + lane.way * lane.lit + Vec3::Y * 0.1;
+    let from = lane.at(lane.lit).0 + Vec3::Y * 0.1;
     for (part, set) in coming {
         let (_, start, rot) = set.blocks[0];
         let (to, _) = set.place(t, (start, rot));

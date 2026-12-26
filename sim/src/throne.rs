@@ -12,6 +12,7 @@ use crate::rooms::Bot;
 use crate::rpg::Element;
 use crate::{Input, World, clock, crystal, garden, heart};
 
+pub mod organ;
 pub mod spire;
 pub mod steps;
 mod words;
@@ -62,18 +63,20 @@ pub mod act {
 
 /// 들어서는 자리와 무대의 서쪽 끝.
 pub const PORCH: f32 = 0.0;
-pub const ARENA: f32 = 105.0;
-pub const SPANS: [[f32; 2]; 2] = [[PORCH, PORCH + 63.0], [ARENA, ARENA + spire::WIDE]];
+pub const ARENA: f32 = 190.0;
+pub const SPANS: [[f32; 2]; 3] = [[PORCH, PORCH + 63.0], [PORCH + 105.0, ARENA - 42.0], [ARENA, ARENA + spire::WIDE]];
 
 pub(crate) fn level() -> Level {
     let mut l = Level::rooms(Place::Throne, &SPANS, spire::EXIT);
     let v = Vec3::new;
     steps::banquet(&mut l);
+    organ::build(&mut l);
     spire::build(&mut l);
-    l.passage([(steps::DOOR, Vec3::NEG_X), (spire::DOOR, Vec3::Z)], None, Some(steps::WALKED));
+    l.passage([(steps::DOOR, Vec3::NEG_X), (organ::DOOR, Vec3::X)], None, Some(steps::WALKED));
+    l.passage([(organ::TOP, Vec3::NEG_X), (spire::DOOR, Vec3::Z)], None, Some(organ::SUNG));
     let floor = l.floor_mut();
     *floor = Floor {
-        camps: vec![v(PORCH + 3.5, 0.0, 3.0), v(steps::LAST + 1.6, 0.0, 6.0), spire::DOOR + v(1.0, 0.0, 1.0)],
+        camps: vec![v(PORCH + 3.5, 0.0, 3.0), v(steps::LAST + 1.6, 0.0, 6.0), organ::DOOR + v(2.2, 0.0, 1.6), organ::CENTER + v(-1.2, organ::HEART, -6.6), organ::CENTER + v(-2.6, organ::CROWN, -2.4), spire::DOOR + v(1.0, 0.0, 1.0)],
         ..floor.clone()
     };
     l
@@ -444,24 +447,28 @@ pub(crate) fn hint(b: &Boss, props: &[Prop]) -> Option<&'static str> {
 
 /// 할 일 줄에 적을 다음 목표. 무대에서는 없다.
 pub(crate) fn goal(w: &World) -> Option<&'static str> {
-    let ready = w.level.group_on(steps::WALKED, w.tick);
-    (w.room()? == 0).then_some(if ready { "옥좌로 가는 문으로" } else { "발자국을 끝까지 밟아 짝의 바닥을 놓자" })
+    match w.room()? {
+        0 if !w.level.group_on(steps::WALKED, w.tick) => Some("발자국을 끝까지 밟아 짝의 바닥을 놓자"),
+        1 if !w.level.group_on(organ::SUNG, w.tick) => Some("서로의 걸음으로 오르간의 계단을 깨워 오르자"),
+        0 | 1 => Some("옥좌로 가는 문으로"),
+        _ => None,
+    }
 }
 
 pub(crate) fn bot(w: &World, i: usize) -> Input {
     let (Some(p), Some(floor)) = (&w.players[i], &w.level.floor) else { return Input::default() };
     let b = Bot::new(w, i, p);
-    if floor.room(p.pos) > 0 {
+    if floor.room(p.pos) > 1 {
         return match floor.stage.guide(p.pos) {
             Some(at) => crate::boss::travel(w, i, at),
             _ => b.walk(Vec3::new(spire::EXIT + 1.0, 0.0, spire::CENTER.z + b.lane)),
         };
     }
-    // 문은 둘을 함께 옮기므로 한 사람만 누른다. 잠긴 문은 지나친다.
-    if p.ground.is_some() && (i == 0 || w.solo()) && floor.passage(p.pos).is_some_and(|(n, _)| floor.passages[n].group.is_none_or(|g| w.level.group_on(g, w.tick))) {
+    // 문은 둘을 함께 옮기므로 한 사람만 누른다. 잠긴 문과 들어온 문은 지나친다.
+    if p.ground.is_some() && (i == 0 || w.solo()) && floor.passage(p.pos).is_some_and(|(n, side)| side == 0 && floor.passages[n].group.is_none_or(|g| w.level.group_on(g, w.tick))) {
         return Input { special: !p.held.special, ..Default::default() };
     }
-    steps::bot(&b)
+    if floor.room(p.pos) == 1 { organ::bot(&b) } else { steps::bot(&b) }
 }
 
 #[cfg(test)]
@@ -730,6 +737,11 @@ mod tests {
                     b.shield = 0;
                     let at = b.pos;
                     w.strike_boss(1e6, None, at);
+                }
+                // 오르간의 계단을 오르는 것은 제 시험이 본다. 여기서는 다 오른 것으로 친다.
+                if w.place() == Place::Throne && w.room() == Some(1) && !w.level.group_on(organ::SUNG, w.tick) {
+                    w.level.switches.iter_mut().filter(|s| s.group == organ::SUNG).for_each(|s| s.on_until = u32::MAX);
+                    w.players.iter_mut().flatten().for_each(|p| p.seat(organ::TOP + Vec3::new(-2.0, crate::RADIUS, 0.0), Vec3::X));
                 }
                 w.step([w.bot(0), w.bot(1)]);
                 if last.last() != Some(&w.place()) {

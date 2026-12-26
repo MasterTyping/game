@@ -10,8 +10,10 @@ const BANQUET: [Section; 4] = [
     section(47.0, END, 14.0, 22.5, 1, Kind::Vault).narrow(7.0, 8.0),
 ];
 
-/// 긴 만찬장, 첨탑. 만찬장의 벽은 식탁 밑의 어둠까지 내려가고, 의자를 매단 사슬이 높은 궁륭에서 내려온다. 첨탑의 달은 뜰에 반쯤 걸치고 오르는 길을 모두 비춘다.
-pub const HALLS: [Hall; 2] = [
+/// 긴 만찬장, 오르간 계단, 첨탑. 만찬장의 벽은 식탁 밑의 어둠까지 내려가고, 의자를 매단 사슬이 높은 궁륭에서 내려온다. 첨탑의 달은 뜰에 반쯤 걸치고 오르는 길을 모두 비춘다.
+pub const HALLS: [Hall; 3] = [
     Hall { sections: &BANQUET, step: 14.0, out: [0.0, 0.0, 7.0, 8.0], pit: -16.0, lights: 20.0, ..HALL },
+    // 오르간이 홀로 선 둥근 우물. 달은 뚫린 천장에서 지붕의 관을 지나 비스듬히 내려온다.
+    Hall { plan: Plan::Round { center: Vec3::new(21.5, 0.0, 0.0), radius: 27.0, sides: 16 }, sections: &[section(0.0, END, 46.0, 58.0, 1, Kind::Ribs)], step: 10.0, moon: Moon::Oculus { at: Vec2::new(41.5, 20.0), radius: 14.0 }, shine: 0.55, pit: -24.0, lights: 0.0, ..HALL },
     Hall { plan: Plan::Round { center: Vec3::new(0.0, 0.0, -40.0), radius: 92.0, sides: 24 }, sections: &[section(0.0, END, 50.0, 80.0, 1, Kind::Ribs)], step: 16.0, moon: Moon::Oculus { at: Vec2::new(36.0, -2.0), radius: 52.0 }, pit: -30.0, lights: 0.0, ..HALL },
 ];

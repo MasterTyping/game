@@ -129,5 +129,5 @@ pub(super) fn build(l: &mut Level) {
     (floor.stage.hover, floor.stage.rest, floor.stage.center) = (1.7, 9, Some(c + COURT));
     floor.stage.gate = Some(c + v(22.0, ROOF, 0.0));
     // 들어서면 방의 안쪽에서 뜰과 첨탑과 둥근 벽을 올려다본다.
-    floor.reveals.push((1, View::fixed(c + v(-30.0, 6.0, 74.0), c + v(0.0, 20.0, 0.0))));
+    floor.reveals.push((2, View::fixed(c + v(-30.0, 6.0, 74.0), c + v(0.0, 20.0, 0.0))));
 }

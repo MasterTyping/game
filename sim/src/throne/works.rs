@@ -1,5 +1,6 @@
 //! 옥좌의 장치. 기억할 것과 틱마다 하는 일과 몸짓에 답하는 일을 여기에 적는다.
 
+use super::organ;
 use super::steps::{self, Lane};
 use crate::World;
 use crate::works::Deed;
@@ -11,10 +12,13 @@ pub struct Works {
     /// 켜진 스위치를 한 번이라도 본 뒤인지와, 지난 틱에 혼자였는지.
     pub(super) ready: bool,
     pub(super) alone: bool,
+    /// 이 사람이 없는 동안 메아리가 그의 길을 걷는다. 돌아온 사람이 제 길 하나를 다 걸을 때까지 이어진다.
+    pub(super) echo: [bool; 2],
 }
 
 pub(crate) fn step(w: &mut World) {
     steps::step(w);
+    organ::step(w);
 }
 
 pub(crate) fn deed(_w: &mut World, _i: usize, _deed: Deed) -> bool {
