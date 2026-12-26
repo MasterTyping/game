@@ -1328,11 +1328,13 @@ for S in "LR":
                                 ("Thigh", "thigh", "thigh"), ("Shin", "shin", "calf"), ("Foot", "foot", "foot")):
         SOURCE[ours + S] = (f"DEF-{first}.{S}", f"{second}_{S.lower()}")
 
-# 묶음 번호, 원래 이름, 게임에서 쓰는 이름
+# 묶음 번호, 원래 이름, 게임에서 쓰는 이름, 앞에서부터 쓸 장면 수(없으면 끝까지)
 CLIPS = [
     (0, "Idle_Loop", "Idle"), (0, "Walk_Loop", "Walk"), (0, "Jog_Fwd_Loop", "Jog"), (0, "Sprint_Loop", "Sprint"),
     (0, "Jump_Loop", "Air"), (0, "Jump_Land", "Land"), (0, "Dance_Loop", "Dance"),
     (1, "NinjaJump_Idle_Loop", "Tuck"), (1, "OverhandThrow", "Throw"),
+    (1, "Sword_Regular_A", "Rise"), (1, "Sword_Regular_B", "Back"), (1, "Sword_Regular_C", "Whirl", 27), (0, "Sword_Attack", "Chop", 20), (1, "Melee_Hook", "Hook", 11),
+    (0, "Sword_Idle", "Guard"), (1, "Hit_Knockback", "Struck", 9), (1, "Shield_Dash_RM", "Skid", 6), (1, "NinjaJump_Start", "Spring", 8),
 ]
 
 
@@ -1383,13 +1385,14 @@ def retarget(rig, path, pack):
     rest_hip = source.matrix_world @ source.data.bones[hip].head_local
     scale = (0.95 * (BONES["Hips"][1][1] + 0.5) if BONES["Hips"][1][1] > 0 else 0.36) / rest_hip.z
     result = []
-    for number, name, ours in CLIPS:
+    for number, name, ours, *cut in CLIPS:
         if number != pack:
             continue
         source.animation_data.action = clips[name]
         if clips[name].slots:
             source.animation_data.action_slot = clips[name].slots[0]
         start, end = (round(f) for f in clips[name].frame_range)
+        end = min([end] + [start + n for n in cut])
         frames = []
         for f in range(start, end + 1):
             bpy.context.scene.frame_set(f)
