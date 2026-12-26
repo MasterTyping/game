@@ -132,9 +132,9 @@ pub fn alive(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     for g in 0..2 {
         rows(out, hall, g, done[g], over, time);
         prints(out, world, g, time);
-        for &(set, at, turn) in &lane(world, g).parts {
+        for &(piece, at, turn) in &lane(world, g).parts {
             let owner = LANES[g].1;
-            let set = &world.level.floor.as_ref().expect("옥좌다").sets[set];
+            let set = &world.level.floor.as_ref().expect("옥좌다").sets[piece];
             // 굳은 조각은 벌에서 풀려 다 온 자리에 있다.
             let lift = if set.blocks.is_empty() { 0.0 } else { set.place(t, (Vec3::Y * AWAY[owner], Quat::IDENTITY)).0.y };
             if owner == 0 {
@@ -142,7 +142,7 @@ pub fn alive(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
             } else {
                 wood(out, SwingChair, at + Vec3::Y * lift - turn * Vec3::Z * 0.35, turn, Vec3::new(1.06, 1.0, 0.98));
             }
-            if !done[g] { ghost(out, [PhantomLeaf, PhantomChair][owner], owner, at, turn, Vec3::new(1.0, 1.0, 0.86), time) }
+            if !done[g] { ghost(out, world, piece, [PhantomLeaf, PhantomChair][owner], owner, at, turn, Vec3::new(1.0, 1.0, 0.86), time) }
         }
         if !done[g] { thread(out, world, lane(world, g), hex(COLORS[LANES[g].1]), time, t) }
     }

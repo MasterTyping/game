@@ -50,6 +50,7 @@ pub const WORKS: Works = Works {
             (Shape::Tapers, "Tapers"),
             (Shape::PhantomLeaf, "PhantomLeaf"),
             (Shape::PhantomChair, "PhantomChair"),
+            (Shape::HushHerse, "HushHerse"),
         ],
     ), (
         include_bytes!("../../assets/dressing/organ.glb"),

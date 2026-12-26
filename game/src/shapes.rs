@@ -932,6 +932,7 @@ pub enum Shape {
     Tapers,
     PhantomLeaf,
     PhantomChair,
+    HushHerse,
     // 오르간 계단. 원점과 크기는 `assets/dressing/organ.py`에 있다.
     OrganStep,
     StoneTongue,

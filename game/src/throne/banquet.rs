@@ -234,7 +234,7 @@ pub fn alive(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
             gothic::flames(out, CandelabrumFlames, candle(k), Quat::from_rotation_y(k as f32), Vec3::ONE, own * 1.4);
             fx::sprite(out, candle(k) + Vec3::Y * 2.0, 2.4, (own, 0.5), (0, 0.0, 0.0));
         } else {
-            missing(out, lane, time);
+            missing(out, world, lane, time);
         }
         thread(out, world, lane, own, time, t);
     }
@@ -322,20 +322,22 @@ pub(super) fn print(out: &mut Vec<Instance>, owner: usize, at: Vec3, turn: Quat,
     out.push(instance([PrintBoot, PrintSlipper][owner], at, turn, Vec3::new(size, 1.0, size), color.extend(1.0), material));
 }
 
-/// 아직 오지 않은 바닥의 넋. 놓아 줄 사람의 빛깔로 어렴풋이 피어올라, 디딜 수 있는 판으로 보이지 않는다.
-pub(super) fn ghost(out: &mut Vec<Instance>, shape: Shape, owner: usize, at: Vec3, turn: Quat, size: Vec3, time: f32) {
+/// 아직 오지 않은 바닥의 넋. 놓아 줄 사람의 빛깔로 어렴풋이 피어오르고, 벌 `set`의 조각이 오는 만큼 스러진다.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn ghost(out: &mut Vec<Instance>, world: &World, set: usize, shape: Shape, owner: usize, at: Vec3, turn: Quat, size: Vec3, time: f32) {
+    let left = 1.0 - world.level.floor.as_ref().expect("옥좌다").sets[set].value;
+    if left <= 0.0 { return }
     let own = kindled(hex(COLORS[owner]));
-    // 돌빛은 어두운 골 위에서 더 짙게 보여 덜 켠다.
-    let breath = [0.20, 0.30][owner] * (0.8 + 0.2 * (time * 1.6 + at.x / CELL + at.y).sin());
-    fx::light(out, shape, at, turn, size, (own, breath), (AURA, tinted(0, 45, (time * 0.03 + at.x * 0.37).fract())));
+    let breath = [0.55, 0.36][owner] * (0.8 + 0.2 * (time * 1.6 + at.x / CELL + at.y).sin());
+    fx::light(out, shape, at, turn, size, (own, breath * left), (AURA, tinted(0, 45, (time * 0.03 + at.x * 0.37).fract())));
     motes(out, at - Vec3::Y * 0.4, 1.0, own, time, (at.x * 7.0 + at.z) as u32, 2);
 }
 
-/// 아직 없는 바닥. 골에서는 판이 가 닿을 자리까지 떠 있다.
-fn missing(out: &mut Vec<Instance>, lane: &Lane, time: f32) {
-    let goal = lane.raft.as_ref().and_then(|_| lane.parts.last()).into_iter().flat_map(|p| [1.0, 2.0].map(|n| p.1 + Vec3::X * n * PART));
-    for at in lane.parts.iter().map(|p| p.1).chain(goal.take((RAFT / PART) as usize)) {
-        ghost(out, [PhantomLeaf, PhantomChair][lane.owner], lane.owner, at, Quat::IDENTITY, Vec3::ONE, time);
+/// 아직 없는 바닥. 골에서는 판이 가 닿을 자리까지 떠 있고, 조각이 오는 만큼 스러진다.
+fn missing(out: &mut Vec<Instance>, world: &World, lane: &Lane, time: f32) {
+    let goal = lane.raft.as_ref().and_then(|r| Some((r.set, lane.parts.last()?.1))).into_iter().flat_map(|(set, at)| [1.0, 2.0].map(|n| (set, at + Vec3::X * n * PART)));
+    for (set, at) in lane.parts.iter().map(|p| (p.0, p.1)).chain(goal.take((RAFT / PART) as usize)) {
+        ghost(out, world, set, [PhantomLeaf, PhantomChair][lane.owner], lane.owner, at, Quat::IDENTITY, Vec3::ONE, time);
     }
 }
 

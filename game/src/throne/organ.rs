@@ -139,7 +139,7 @@ pub fn alive(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
             let heart = lane.coil.is_none();
             let shape = [[StoneTongue, OrganKey], [HeartSlate, HeartBoard]][usize::from(heart)][lane.owner];
             if lane.owner == 0 { masonry(out, shape, at, away * part.2, Vec3::ONE) } else { wood(out, shape, at, away * part.2, Vec3::ONE) }
-            if ready && !done { ghost(out, shape, lane.owner, part.1, part.2, Vec3::ONE, time) }
+            if ready && !done { ghost(out, world, part.0, PhantomLeaf, lane.owner, part.1, part.2, Vec3::new(1.1, 0.6, if heart { 0.58 } else { 0.82 }), time) }
         }
         prints(out, world, lane, lanes, ready, time, t);
         if done && let Some((at, turn)) = lamp(lane) {

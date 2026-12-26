@@ -4,13 +4,13 @@ use glam::{Quat, Vec3, Vec4};
 use sim::World;
 use sim::throne::spire::*;
 use sim::castle::Place;
-use std::f32::consts::{FRAC_PI_4, PI, TAU};
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
 use super::{BRASS, LEAD, SEAT, THEME, seat, stained};
 use crate::dressing::{gothic, heart};
 use crate::fx;
 use crate::models::{Rig, hex, instance, prop, random};
-use crate::render::{BRICK, GLOW, Instance, PLAIN, STONE};
+use crate::render::{BRICK, GLAZED, GLOW, Instance, PLAIN, STONE};
 use crate::shapes::Shape::*;
 
 const FLOOR: u32 = THEME.floor.1;
@@ -214,13 +214,23 @@ fn slab(rig: &mut Rig, mid: Vec3, half: Vec3) {
     }
 }
 
-/// 틱마다 움직이는 것: 무지개 비탈과 그 사이의 자리, 지붕 둘레로 펼쳐지는 무지개.
+/// 납줄로 이은 색유리 한 장.
+fn pane(out: &mut Vec<Instance>, at: Vec3, turn: Quat, size: Vec3, color: Vec3) {
+    out.push(Instance { form: GLAZED, ..instance(Box, at, turn, size, (color * 1.5).extend(1.0), GLOW) });
+}
+
+/// 마지막 문의 `k`번째 초의 심지. 문턱에서 잰다. 자리는 `banquet.py`의 HERSE와 같다.
+fn wick(k: usize) -> Vec3 {
+    Vec3::new(-0.5, 2.3 + 0.55, 0.0) + Quat::from_rotation_x((k as f32 - 3.0) * 0.5) * Vec3::Y * 3.6
+}
+
 /// 마지막 문의 `k`번째 불이 `still`틱의 고요 뒤에 남은 만큼. 바깥부터 꺼지고 가운데의 하나는 끝까지 탄다.
 fn left(k: usize, still: u32) -> f32 {
     let turn = [0, 2, 4, 6, 5, 3, 1][k] as f32;
     if k == 3 { 1.0 } else { (turn + 1.0 - 6.2 * (still as f32 / HUSH as f32).min(1.0)).clamp(0.0, 1.0) }
 }
 
+/// 틱마다 움직이는 것: 무지개 비탈과 그 사이의 자리, 지붕 둘레로 펼쳐지는 무지개.
 pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
     let Some(floor) = world.level.floor.as_ref() else { return };
     let room = floor.room(CENTER);
@@ -240,14 +250,16 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
         rig.turned(Box, b.center + off + b.rot * Vec3::Y * (b.half.y - 0.16), b.rot, Vec3::new(b.half.x * 2.0, 0.24, b.half.z * 2.0), hex(LEAD));
         for k in 0..7 {
             let at = b.center + off + b.rot * Vec3::new((k as f32 - 3.0) * wide, b.half.y - 0.12, 0.0);
-            rig.material = GLOW;
             // 바깥으로 갈수록 넓은 조각이라 안쪽은 겹치지 않게 줄인다.
             let long = b.half.z * 2.0 * (CROWN - 0.6 + (k as f32 + 1.0) * wide) / BOW - 0.2;
             let shine = 0.90 + 0.10 * (time * 1.5 - k as f32 * 0.5 + n as f32 * 0.4).sin();
-            rig.turned(Box, at, b.rot, Vec3::new(wide - 0.12, 0.24, long), stained(6 - k) * shine);
+            pane(rig.out, at, b.rot, Vec3::new(wide - 0.12, 0.24, long), stained(6 - k) * shine);
         }
-        rig.material = PLAIN;
         rig.turned(Box, b.center + off + b.rot * Vec3::new(b.half.x, b.half.y - 0.1, 0.0), b.rot, Vec3::new(0.3, 0.4, b.half.z * 2.0), hex(BRASS));
+        // 이웃한 조각과 맞닿는 금은 놋쇠 살로 물린다.
+        let mid = (CROWN - 0.6 + BOW) / 2.0;
+        let spoke = b.rot * Quat::from_rotation_y(PI / 16.0);
+        rig.turned(Box, b.center + off - b.rot * Vec3::X * mid + spoke * Vec3::new(mid + 0.2, b.half.y - 0.12, 0.0), spoke, Vec3::new(b.half.x * 2.0 + 0.4, 0.28, 0.34), hex(BRASS));
     }
     for (n, b, off) in boxes(8, 13) {
         let wide = b.half.x * 2.0 / 7.0;
@@ -258,10 +270,9 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
             let at = b.rot * Vec3::new(0.0, b.half.y, (i as f32 / rows * 2.0 - 1.0) * b.half.z);
             rig.turned(Box, b.center + off + at, b.rot, Vec3::new(b.half.x * 2.0, 0.02, 0.12), hex(LEAD));
         }
-        rig.material = GLOW;
         for k in 0..7 {
             let at = b.center + off + b.rot * Vec3::new((k as f32 - 3.0) * wide, b.half.y - 0.15, 0.0);
-            rig.turned(Box, at, b.rot, Vec3::new(wide - 0.12, 0.3, b.half.z * 2.0), stained(k));
+            pane(rig.out, at, b.rot, Vec3::new(wide - 0.12, 0.3, b.half.z * 2.0), stained(k));
         }
         // 위로 흐르는 빛이 오를 쪽을 알린다. 비탈의 위는 언제나 -z다.
         for i in 0..6 {
@@ -283,18 +294,17 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
     }
     // 마지막 문을 두른 일곱 불. 가만히 서면 양 끝에서부터 하나씩 연기로 꺼져 꼭대기의 한 불만 남는다.
     if let (Some(gate), Some(b)) = (floor.stage.gate, &floor.boss) && b.hp <= 0.0 && floor.signed {
+        rig.out.push(instance(HushHerse, gate - Vec3::X * 0.5, Quat::from_rotation_y(-FRAC_PI_2), Vec3::ONE, Vec3::splat(1.5).extend(1.0), PLAIN));
         for k in 0..7 {
-            let (at, own) = (gate + Vec3::new(-0.5, 2.3, 0.0) + Quat::from_rotation_x((k as f32 - 3.0) * 0.5) * Vec3::Y * 3.3, hex(super::RAINBOW[k]));
+            let (at, own) = (gate + wick(k), hex(super::RAINBOW[k]));
             let lit = left(k, floor.throne.still);
             if lit > 0.0 {
-                let waver = 1.0 + 0.10 * (time * 7.0 + k as f32 * 2.0).sin();
-                let size = lit.sqrt();
-                gothic::flames(rig.out, Ball, at, Quat::IDENTITY, Vec3::splat(0.34) * size, own * 1.5);
-                gothic::flames(rig.out, Cone, at + Vec3::Y * 0.42 * size, Quat::IDENTITY, Vec3::new(0.32, 0.80 * waver, 0.32) * size, own * 1.5);
-                fx::sprite(rig.out, at, 2.2, (own, 0.55 * lit), (0, 0.0, 0.0));
+                let size = 1.5 * lit.sqrt();
+                fx::sprite(rig.out, at + Vec3::Y * size * 0.34, size, (own * own, 1.2), (14, k as f32 / 7.0, 0.0));
+                fx::sprite(rig.out, at + Vec3::Y * 0.3, 2.2, (own, 0.45 * lit), (0, 0.0, 0.0));
             } else {
                 let part = (time * 0.7 + k as f32 * 0.3).fract();
-                fx::puff(rig.out, at + Vec3::Y * 0.6 * part, 0.5, Vec3::splat(0.34), (k as u32, part));
+                fx::puff(rig.out, at + Vec3::Y * (0.2 + 0.6 * part), 0.5, Vec3::splat(0.34), (k as u32, part));
             }
         }
         // 멈추어 설 자리는 문 앞의 빛 웅덩이다. 고요할수록 좁아진다.
