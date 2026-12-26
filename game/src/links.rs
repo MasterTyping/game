@@ -5,7 +5,7 @@ use sim::World;
 use sim::level::{Look, Switch, SwitchKind};
 use std::f32::consts::{PI, TAU};
 
-use crate::fx;
+use crate::{devices, fx};
 use crate::models::{group_color, random};
 use crate::render::Instance;
 
@@ -65,7 +65,16 @@ impl Links {
             let near = |p: &Vec3| world.players.iter().flatten().map(|b| b.pos.distance(*p)).fold(f32::MAX, f32::min);
             let from = sim::spots(s, world.solo()).min_by(|a, b| near(a).total_cmp(&near(b))).unwrap_or(s.pos);
             let (color, seed) = (group_color(s.group), n as u32 * 31 + 7);
-            fx::sparks(out, from, age, (16, 5.0), seed);
+            if s.kind == SwitchKind::Basin {
+                // 물은 불티 대신 튀어 오르고, 방울이 둘레로 떨어진다.
+                fx::splash(out, from, 2.0, (seed, age / 34.0));
+                for i in 0..if age < 34.0 { 12 } else { 0 } {
+                    let (p, way) = (age / 34.0, Quat::from_rotation_y((i as f32 + random(seed + i)) * TAU / 12.0) * Vec3::X);
+                    fx::sprite(out, from + way * p * (0.8 + 0.8 * random(seed + i + 40)) + Vec3::Y * (2.6 * p - 3.6 * p * p), 0.04 + 0.05 * random(seed + i + 80), (Vec3::ONE, (1.0 - p) * 3.0), (5, random(seed + i), 0.0));
+                }
+            } else {
+                fx::sparks(out, from, age, (16, 5.0), seed);
+            }
             if age < 26.0 {
                 fx::sprite(out, from, 3.6, (color, 1.0 - age / 26.0), (0, 0.0, 0.0));
             }
@@ -97,6 +106,13 @@ fn aims(world: &World, group: usize, from: Vec3) -> Vec<Vec3> {
         all.extend(floor.winds.iter().filter(|w| w.group == Some(group)).map(|w| w.pos + Vec3::Y * 0.4));
         all.extend(floor.movers.iter().filter(|m| m.group == Some(group)).map(|m| level.blocks[m.block].center));
         all.extend(floor.passages.iter().filter(|p| p.group == Some(group)).flat_map(|p| p.ends).map(|e| e.0 + Vec3::Y * 2.0));
+        all.extend(floor.pools.iter().filter(|p| p.group == Some(group)).map(|p| p.top));
+        all.extend(floor.movers.iter().filter(|m| m.arm.as_ref().is_some_and(|a| a.groups.contains(&group))).map(|m| level.blocks[m.block].center));
+        // 물길은 갈라지는 곳에서 답한다.
+        all.extend(floor.currents.iter().filter(|c| c.turn == Some(group)).filter_map(|c| {
+            let (one, other) = (c.lines.first()?, c.lines.last()?);
+            one.iter().zip(other).take_while(|(a, b)| a == b).last().map(|(a, _)| *a)
+        }));
         all.retain(|&p| floor.room(p) == floor.room(from));
     }
     all.retain(|p| p.distance(from) < FAR);
@@ -112,7 +128,7 @@ fn aims(world: &World, group: usize, from: Vec3) -> Vec<Vec3> {
 
 /// 휘어 날아가며 식는 불씨의 줄기. 닿으면 목표가 달아오르고 먼지를 턴다.
 fn stream(out: &mut Vec<Instance>, from: Vec3, to: Vec3, age: f32, whole: bool, color: Vec3, seed: u32) {
-    const MOTES: u32 = 26;
+    const MOTES: u32 = 64;
     let long = from.distance(to);
     let peak = from.midpoint(to) + Vec3::Y * (0.5 + long * 0.14);
     let at = |p: f32| from.lerp(peak, p).lerp(peak.lerp(to, p), p);
@@ -120,7 +136,7 @@ fn stream(out: &mut Vec<Instance>, from: Vec3, to: Vec3, age: f32, whole: bool, 
     for i in 0..MOTES {
         let luck = |n: u32| random(seed.wrapping_add(i * 13 + n));
         // 뒤에 오는 것일수록 늦고, 늦은 것은 지나온 길에서 가라앉으며 꺼진다.
-        let own = age / REACH - i as f32 * 0.018;
+        let own = age / REACH - (i as f32 / MOTES as f32).powi(2) * 0.55;
         if own <= 0.0 {
             continue;
         }
@@ -129,15 +145,19 @@ fn stream(out: &mut Vec<Instance>, from: Vec3, to: Vec3, age: f32, whole: bool, 
             continue;
         }
         let p = own.min(goal);
-        let turn = Quat::from_rotation_y(luck(0) * TAU + own * 5.0);
-        let stray = turn * Vec3::new(0.12 + 0.35 * luck(1), 0.0, 0.0) * (p * PI).sin().max(0.15) + Vec3::Y * ((luck(2) - 0.5) * 0.5 - if whole { 0.0 } else { over * over * 1.6 });
-        fx::sprite(out, at(p) + stray, 0.34 + 0.5 * luck(3), (color.lerp(Vec3::new(1.0, 0.5, 0.16), 0.35), (1.0 - over) * (1.0 - i as f32 / MOTES as f32 * 0.6)), (1, luck(4), 0.0));
+        // 길을 감아 돌며 흩어지고, 갓 튄 것은 달았다가 스위치의 빛깔로 식는다.
+        let turn = Quat::from_rotation_y(luck(0) * TAU + own * 7.0);
+        let cool = (i as f32 / MOTES as f32 * 1.4 + over).min(1.0);
+        let stray = turn * Vec3::new(0.10 + 0.65 * luck(1), 0.0, 0.0) * (p * PI).sin().max(0.15) + Vec3::Y * ((luck(2) - 0.5) * 0.5 - if whole { 0.0 } else { over * over * 1.6 });
+        fx::sprite(out, at(p) + stray, 0.16 + 0.75 * luck(3).powi(3), (Vec3::new(1.0, 0.45, 0.12).lerp(devices::kindled(color), cool), (1.0 - over) * (1.0 - 0.5 * cool)), (1, luck(4), 0.0));
+        if i % 8 == 3 {
+            // 지나간 자리에 옅은 연기가 남는다.
+            fx::puff(out, at(p) + stray * 0.5 + Vec3::Y * over * 0.4, 0.9, Vec3::new(0.16, 0.14, 0.13), (seed + i, over.max(0.35)));
+        }
     }
     let head = (age / REACH).min(goal);
     if age < REACH * goal {
-        let way = at((head + 0.02).min(1.0)) - at(head - 0.02);
-        fx::trail(out, at(head), way, (0.30, (long * 0.3).clamp(1.2, 5.0)), (color, 0.9), seed);
-        fx::sprite(out, at(head), 1.8, (color, 0.9), (0, 0.0, 0.0));
+        fx::sprite(out, at(head), 1.1, (Vec3::new(1.0, 0.45, 0.12).lerp(color, 0.4), 0.6), (0, 0.0, 0.0));
     } else if whole {
         let p = (age - REACH) / (LIFE - REACH);
         fx::sprite(out, to, 5.0, (color, (1.0 - p).powi(2)), (0, 0.0, 0.0));
@@ -186,5 +206,25 @@ mod tests {
         }
         links.tick(&world);
         assert!(drawn(&links, &world).is_empty() && links.eased(n, true, 0.0) == 1.0);
+    }
+
+    /// 물을 채우고 물길을 돌리고 팔을 흔드는 스위치에도 답하는 것이 있다.
+    #[test]
+    fn pools_currents_and_arms_answer_too() {
+        let mut met = [false; 3];
+        for place in [Place::Garden, Place::Rooms, Place::Clock] {
+            let world = World::new(Level::of(place));
+            let floor = world.level.floor.as_ref().unwrap();
+            for s in &world.level.switches {
+                let moves = [
+                    floor.pools.iter().any(|p| p.group == Some(s.group)),
+                    floor.steers(s.group),
+                    floor.movers.iter().any(|m| m.arm.as_ref().is_some_and(|a| a.groups.contains(&s.group))),
+                ];
+                assert!(moves == [false; 3] || !aims(&world, s.group, s.pos).is_empty(), "{place:?} {}", s.group);
+                (0..3).for_each(|n| met[n] |= moves[n]);
+            }
+        }
+        assert_eq!(met, [true; 3]);
     }
 }
