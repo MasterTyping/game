@@ -454,19 +454,16 @@ impl Dice {
 pub struct Hand {
     /// 바늘이 내려온 만큼. 0이면 제값, 1이면 바닥이다.
     pub drop: f32,
-    /// 돌아가는 두 열쇠. 앞은 재촉하고 뒤는 되돌린다.
+    /// 돌아가는 두 열쇠. 앞은 재촉하고 뒤는 되돌린다. 혼자면 제 버튼 하나에 둘이 함께 잡힌다.
     pub keys: [bool; 2],
     /// 두 열쇠를 함께 잡은 틱.
     pub grip: u32,
     /// 덧문이 닫혀 있을 남은 틱.
     pub shut: u32,
-    /// 혼자일 때 걸어 둔 짝의 열쇠와, 지난 틱에 그 버튼을 눌렀는지.
-    latch: [bool; 2],
-    before: bool,
 }
 
 impl Hand {
-    const NEW: Self = Self { drop: 0.0, keys: [false; 2], grip: 0, shut: 0, latch: [false; 2], before: true };
+    const NEW: Self = Self { drop: 0.0, keys: [false; 2], grip: 0, shut: 0 };
 
     /// 지금 바늘이 가리키는 깎인 몫.
     pub fn off(&self) -> u32 {
@@ -1124,7 +1121,7 @@ impl World {
         if price < list {
             let floor = self.level.floor_mut();
             let keep = floor.keep;
-            floor.trick = floor.trick.map(|t| Trick { off: 0, dice: Dice { was: t.dice.face(), ..Dice::NEW }, hand: Hand { latch: t.hand.latch, ..Hand::NEW }, ..t });
+            floor.trick = floor.trick.map(|t| Trick { off: 0, dice: Dice { was: t.dice.face(), ..Dice::NEW }, hand: Hand::NEW, ..t });
             self.party.deals.iter_mut().for_each(|d| d.1 |= d.0 == keep);
             if keep == Place::Heart {
                 self.party.debt = list - price;
@@ -1253,25 +1250,17 @@ impl World {
         let solo = self.solo();
         let Some(Trick { mut off, mut hand, .. }) = self.level.floor_mut().trick else { return };
         let before = hand;
-        let mut near = false;
+        let (mut near, mut grabbed) = (false, false);
         hand.keys = [false; 2];
         for i in 0..2 {
             let here = self.players[i].as_ref().filter(|p| p.active() && (p.pos - KEYS).with_y(0.0).length() < KEY_REACH);
             near |= here.is_some();
-            hand.keys[i] |= here.is_some_and(|p| p.held.spell);
-            // 혼자면 한 번 눌러 짝의 열쇠를 걸어 두고, 다시 누르거나 고리를 떠나면 풀린다.
-            if solo && let Some(p) = &self.players[i] {
-                let press = p.held.other && !hand.before;
-                hand.latch[1 - i] = here.is_some() && hand.latch[1 - i] != press;
-                hand.latch[i] = false;
-                hand.before = p.held.other;
-            }
+            let held = here.is_some_and(|p| p.held.spell);
+            hand.keys[i] |= held;
+            hand.keys[1 - i] |= held && solo;
+            // 짝이 떠나 함께 잡히게 된 열쇠는 새로 잡은 것이 아니다.
+            grabbed |= held && !before.keys[i];
         }
-        if !solo {
-            hand.latch = [false; 2];
-        }
-        (0..2).for_each(|i| hand.keys[i] |= hand.latch[i]);
-        let grabbed = (0..2).any(|i| hand.keys[i] && !before.keys[i]);
         let mut cues = vec![];
         if hand.shut > 0 {
             hand.shut -= 1;
@@ -1991,11 +1980,11 @@ mod tests {
     /// 틀려도 바람이 그칠 뿐이고 동전도 체력도 그대로다. 맞히지 않아도 제값에 살 수 있다.
     #[test]
     fn a_wrong_wind_costs_nothing_and_list_price_always_works() {
-        for gale in [Gale::Push, Gale::Whirl, Gale::Hush] {
-            let mut w = party(2, 0);
+        for (gale, players) in [(Gale::Push, 2), (Gale::Whirl, 2), (Gale::Hush, 2), (Gale::Hush, 1)] {
+            let mut w = party(players, 0);
             w.party.purse = 29;
             let before = (w.party.clone(), w.heroes.each_ref().map(|h| h.hp));
-            play(&mut w, gale, 0, 1);
+            play(&mut w, gale, 0, players - 1);
             let trick = w.level.floor.as_ref().unwrap().trick.unwrap();
             assert!(trick.gale.is_none(), "{gale:?}");
             assert!((&w.party, w.heroes.each_ref().map(|h| h.hp)) == (&before.0, before.1), "{gale:?}");
@@ -2225,18 +2214,9 @@ mod tests {
         assert!((p.pos - at).with_y(0.0).length() > DIE + RADIUS - 0.1 || p.pos.y > at.y + DIE, "{}", p.pos);
     }
 
-    /// 고리 안에서 `keys`를 `ticks`동안 누른다. 혼자면 짝의 열쇠를 한 번 눌러 걸어 둔다.
+    /// 고리 안에서 저마다 제 버튼을 `ticks`동안 누른다.
     fn hold(w: &mut World, keys: [bool; 2], ticks: u32) {
-        let alone = w.solo().then(|| usize::from(w.players[0].is_none()));
-        for t in 0..ticks {
-            let mut inputs = keys.map(|spell| Input { spell, ..IDLE });
-            if let Some(i) = alone {
-                let hooked = trick(w).hand.latch[1 - i];
-                inputs[i] = Input { spell: keys[i], other: t % 2 == 1 && hooked != keys[1 - i], ..IDLE };
-                inputs[1 - i] = IDLE;
-            }
-            w.step(inputs);
-        }
+        run(w, ticks, keys.map(|spell| Input { spell, ..IDLE }));
     }
 
     fn at_keys(players: usize, alone: usize) -> World {
@@ -2273,22 +2253,50 @@ mod tests {
         }
     }
 
-    /// 앞 열쇠는 재촉하고 뒤 열쇠는 되돌린다. 바닥에 닿으면 덧문이 닫혔다가 제값에서 다시 시작하고, 잃는 것은 없다.
+    /// 값을 새긴 뒤 한 사람이 열쇠를 쥔 채 짝이 떠나도 새긴 값은 남고, 새로 잡아야 풀린다.
+    #[test]
+    fn a_partner_leaving_keeps_the_engraved_price() {
+        for stays in 0..2 {
+            let mut w = at_keys(2, 0);
+            run(&mut w, 200, [IDLE; 2]);
+            hold(&mut w, [true; 2], TIGHT + 8);
+            let own = [stays == 0, stays == 1];
+            hold(&mut w, own, 4);
+            let off = trick(&w).off;
+            assert!(off > 0);
+            w.leave(1 - stays);
+            hold(&mut w, own, 10);
+            assert_eq!(trick(&w).off, off, "{stays}");
+            hold(&mut w, [false; 2], 60);
+            assert_eq!(trick(&w).off, off, "{stays}");
+            hold(&mut w, own, 1);
+            assert!(trick(&w).off == 0 && trick(&w).hand.keys == [true; 2]);
+        }
+    }
+
+    /// 앞 열쇠는 재촉하고 뒤 열쇠는 되돌린다. 혼자면 제 버튼 하나가 둘을 함께 잡고, 짝의 버튼은 듣지 않는다. 바닥에 닿으면 덧문이 닫혔다가 제값에서 다시 시작하고, 잃는 것은 없다.
     #[test]
     fn each_key_moves_the_hand_and_the_shutter_costs_nothing() {
         for (players, alone) in [(1, 0), (1, 1), (2, 0)] {
             let mut w = at_keys(players, alone);
             let before = (w.party.clone(), w.heroes.each_ref().map(|h| h.hp));
-            hold(&mut w, [true, false], 60);
-            let fast = trick(&w).hand.drop;
-            assert!(fast > 0.4 && fast < 0.55, "{fast}");
-            hold(&mut w, [false, true], 40);
-            assert!(trick(&w).hand.drop < fast - 0.2);
+            if players == 2 {
+                hold(&mut w, [true, false], 60);
+                let fast = trick(&w).hand.drop;
+                assert!(fast > 0.4 && fast < 0.55, "{fast}");
+                hold(&mut w, [false, true], 40);
+                assert!(trick(&w).hand.drop < fast - 0.2);
+            } else {
+                run(&mut w, 60, [Input { other: true, ..IDLE }; 2]);
+                assert!(trick(&w).hand.keys == [false; 2] && (0.2..0.3).contains(&trick(&w).hand.drop), "{:?}", trick(&w).hand);
+            }
+            let at = trick(&w).hand.drop;
             hold(&mut w, [true; 2], TIGHT - 10);
+            assert!(trick(&w).hand.keys == [true; 2] && trick(&w).hand.drop == at, "둘을 잡으면 멎는다");
             hold(&mut w, [false; 2], 5);
             assert_eq!(trick(&w).off, 0, "물리기 전에 놓으면 새기지 못한다");
             while trick(&w).hand.shut == 0 {
-                hold(&mut w, [true, false], 2);
+                hold(&mut w, [players == 2, false], 2);
             }
             assert!(trick(&w).off == 0 && cost(&w, Ware::Cake) == 30);
             hold(&mut w, [false; 2], SHUTTER + 2);
