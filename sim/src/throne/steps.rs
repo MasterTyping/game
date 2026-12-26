@@ -96,7 +96,7 @@ pub struct Lane {
     /// 놓는 조각의 벌 번호와, 다 왔을 때 윗면의 가운데와 놓인 각도. 길의 처음부터 차례로 온다. 판이 있으면 판이 짝을 건네준 뒤에 온다.
     pub parts: Vec<(usize, Vec3, Quat)>,
     pub raft: Option<Raft>,
-    /// 주인이 잇따라 걷는 길에서 몇째인지. 있으면 짝이 없을 때 메아리가 앞의 길에 이어 이 길을 걷는다.
+    /// 주인이 잇따라 걷는 길에서 몇째인지. 있으면 짝이 없을 때 메아리가 이 길을 걷는다.
     pub rank: Option<usize>,
     /// 다 걸으면 켜지는 스위치의 자리.
     pub switch: usize,
@@ -207,10 +207,11 @@ pub(super) fn step(w: &mut World) {
     let mut lanes = std::mem::take(&mut works.lanes);
     // 이번 틱에 메아리가 가도 되는 데. 앞의 길이 끝났으면 같은 차례의 길을 걷는 사람보다 조금 앞서 간다.
     let bound: Vec<Option<f32>> = lanes.iter().map(|lane| {
-        let rank = lane.rank.filter(|&n| n > 0 && (solo || echo[lane.owner]))?;
+        // 혼자면 첫 칸도 함께 걸어, 첫걸음부터 제 앞의 계단이 놓인다.
+        let rank = lane.rank.filter(|&n| solo || n > 0 && echo[lane.owner])?;
         let find = |owner: usize, rank: usize| lanes.iter().find(|l| l.owner == owner && l.rank == Some(rank)).expect("두 사람의 길은 칸마다 짝을 이룬다");
         let mate = find(1 - lane.owner, rank);
-        (find(lane.owner, rank - 1).done(w) && (mate.done(w) || mate.lead.is_some())).then_some(if mate.done(w) { lane.long } else { mate.lit + AHEAD })
+        ((rank == 0 || find(lane.owner, rank - 1).done(w)) && (mate.done(w) || mate.lead.is_some())).then_some(if mate.done(w) { lane.long } else { mate.lit + AHEAD })
     }).collect();
     for (lane, bound) in lanes.iter_mut().zip(bound) {
         if lane.done(w) {

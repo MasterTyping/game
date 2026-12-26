@@ -2,7 +2,7 @@
 //! 1P의 걸음은 오르간의 배에서 돌판을 밀어내고, 2P의 걸음은 세워 둔 나무 건반을 눕힌다. 윗바퀴에서는 돌판도 세워 두었다 눕힌다. 걸을 때마다 오르간이 한 음을 낸다.
 //!
 //! 한 바퀴를 오르면 단에서 오르간의 심장으로 들어가 엇갈려 건너고, 그 뒤로는 짝이 오르던 쪽의 계단을 오른다.
-//! 윗바퀴의 계단은 칸마다 한 조각이 비어 뛰어 넘는다. 혼자면 짝의 첫 칸을 걸어 두면 메아리가 이어 걷는다.
+//! 윗바퀴의 계단은 칸마다 한 조각이 비어 뛰어 넘는다. 혼자면 메아리가 첫 칸부터 짝의 길을 함께 걷는다.
 
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_8, TAU};
 
@@ -272,7 +272,7 @@ fn spot(feet: Vec3) -> Spot {
     near.map_or(Spot::Foot, |(side, s, _)| Spot::Stair(side, s))
 }
 
-/// 제 길을 이어 걷고, 다 걸으면 지붕의 문으로 간다. 혼자면 짝의 첫 칸부터 걸어 메아리를 깨운다.
+/// 제 길을 이어 걷고, 다 걸으면 지붕의 문으로 간다.
 pub(super) fn bot(b: &Bot) -> Input {
     guide(b, false)
 }
@@ -295,9 +295,7 @@ fn guide(b: &Bot, shun: bool) -> Input {
             there => go(b, there, shun),
         };
     }
-    let wake = find(1 - b.i, 0);
-    let lane = if w.solo() && !wake.done(w) { Some(wake) } else { (0..RANKS).map(|n| find(b.i, n)).find(|l| !l.done(w)) };
-    let Some(lane) = lane else {
+    let Some(lane) = (0..RANKS).map(|n| find(b.i, n)).find(|l| !l.done(w)) else {
         if spot(b.feet()) == Spot::Crown {
             return b.walk(TOP + Vec3::new(-1.0, 0.0, b.lane));
         }
@@ -420,13 +418,18 @@ fn tread(b: &Bot, goal: Vec3, shun: bool) -> Input {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::Player;
     use crate::castle::Floor;
     use crate::throne::steps::tests::{dice, wild, world as banquet};
 
     const IDLE: Input = Input::IDLE;
+
+    /// 다 놓인 뒤에 `side`의 계단을 끝까지 오른다. 짝의 계단의 단에 서 있으면 심장을 건너간다.
+    pub(in crate::throne) fn climb(w: &World, i: usize, side: usize) -> Input {
+        go(&Bot::new(w, i, who(w, i)), Spot::Stair(side, CELL * 17.6), false)
+    }
 
     fn floor(w: &World) -> &Floor {
         w.level.floor.as_ref().unwrap()
@@ -511,6 +514,24 @@ mod tests {
         }
     }
 
+    /// 혼자면 첫 칸을 걷는 동안 제 앞의 칸이 놓인다. 둘이면 짝의 앞에만 놓인다.
+    #[test]
+    fn a_lone_first_step_lays_the_next() {
+        for (i, who_is) in [(0, &[0][..]), (1, &[1]), (0, &[0, 1]), (1, &[0, 1])] {
+            let mut w = world(who_is);
+            let foot = lane(&w, i, 0).at(0.4).0 + Vec3::Y * 0.1;
+            put(&mut w, i, foot);
+            for _ in 0..60 * 3 {
+                let mut inputs = [IDLE; 2];
+                if lane(&w, i, 0).lit < 5.0 { inputs[i] = w.bot(i) }
+                w.step(inputs);
+            }
+            let laid = |owner: usize| floor(&w).sets[lane(&w, owner, 0).parts[0].0].value;
+            assert!(!lane(&w, i, 0).done(&w) && laid(i) == 1.0, "{i} {who_is:?} {}", lane(&w, i, 0).lit);
+            assert_eq!(laid(1 - i), f32::from(who_is.len() == 1), "{i} {who_is:?}");
+        }
+    }
+
     /// 놓인 조각을 밟지 않으면 둘째 칸에도 오르지 못한다.
     #[test]
     fn nobody_climbs_without_the_steps_of_the_other() {
@@ -532,7 +553,7 @@ mod tests {
                 let mut w = world(who);
                 w.party.wares.push(crate::rpg::Ware::Boots);
                 // 혼자면 메아리가 짝의 길을 이으니, 같은 차례의 두 길을 함께 비운다.
-                let left = [Some(owner), (who.len() == 1 && rank > 0).then_some(1 - owner)].map(|o| o.map(|o| lane(&w, o, rank).switch));
+                let left = [Some(owner), (who.len() == 1).then_some(1 - owner)].map(|o| o.map(|o| lane(&w, o, rank).switch));
                 w.level.switches.iter_mut().enumerate().filter(|(k, _)| !left.contains(&Some(*k))).for_each(|(_, s)| s.on_until = u32::MAX);
                 wait(&mut w, 60);
                 for &i in who {
@@ -550,7 +571,7 @@ mod tests {
                         assert!(CELL - far < 0.6, "{owner} {rank} {who:?} {seed} {far}");
                         break;
                     }
-                    let most = lane(&w, owner, rank).lit.max(if who.len() == 1 && rank > 0 { lane(&w, 1 - owner, rank).lit } else { 0.0 });
+                    let most = lane(&w, owner, rank).lit.max(if who.len() == 1 { lane(&w, 1 - owner, rank).lit } else { 0.0 });
                     far = far.max(most);
                     // 들어온 문으로 돌아가는 것은 앞서 나가는 것이 아니다.
                     if w.room() == Some(0) { break }
