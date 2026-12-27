@@ -1346,7 +1346,7 @@ fn main() {
         Some("2") => Page::Graphics,
         _ => Page::Main,
     };
-    let casts = [(shapes::ONE, shapes::CAT), (shapes::TWO, shapes::BIRD)].map(|(kid, beast)| Cast { kid: Skeleton::load(kid), beast: Skeleton::load(beast) });
+    let casts = [(shapes::ONE, shapes::CAT), (shapes::TWO, shapes::BIRD)].map(|(kid, beast)| Cast::new([kid, beast].map(Skeleton::load)));
     let settings = Settings::load();
     lang::set(settings.lang);
     let mut app = App {
