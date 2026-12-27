@@ -24,6 +24,7 @@ pub mod hill;
 mod maze;
 pub mod meadow;
 mod mill;
+mod rail;
 mod tree;
 pub mod works;
 
@@ -52,8 +53,13 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     maze::decor(out, level, SPANS[3][0]);
     mill::decor(out, level, SPANS[4][0]);
     yard::decor(out, level, SPANS[0][0]);
+    rail::decor(out, level);
     wall::decor(out, level, SPANS[5][0]);
     hill::decor(out, level);
+}
+
+pub(crate) fn rail(i: &Instance) -> bool {
+    (RailSpan as u32..=RailBeacon as u32).contains(&i.shape) || i.shape == ThornClump as u32
 }
 
 /// 단의 윗면에 덮는 판석. `top`은 윗면의 가운데, `wide`와 `deep`은 절반이다.

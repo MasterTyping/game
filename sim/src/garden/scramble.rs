@@ -15,7 +15,7 @@ pub const READY: u32 = 180;
 pub const LONG: u32 = 45 * 60;
 pub const AFTER: u32 = 10 * 60;
 /// 처음 겨룰 때 서는 자리와 그 둘레.
-pub const POST: (Vec3, f32) = (Vec3::new(48.0, 0.0, 23.6), 3.2);
+pub const POST: (Vec3, f32) = (Vec3::new(59.0, 0.0, 14.0), 2.6);
 /// 물터의 가운데에서 이보다 멀어지면 그만둔 것이다.
 const AWAY: f32 = 17.0;
 /// 별씨를 줍는 거리, 내려오는 빠르기, 바닥에 남는 틱.
@@ -32,7 +32,7 @@ const WAIT: u32 = 45;
 const SAFE: u32 = 100;
 const SPILL: u32 = 2;
 /// 도깨비불의 빠르기.
-const WISP: f32 = 2.6;
+const WISP: f32 = 2.3;
 /// 별씨를 삼킨 뒤 잠시 머무는 틱.
 const GULP: u32 = 55;
 
@@ -88,7 +88,8 @@ impl Bout {
     }
 
     pub(super) fn view(&self) -> Pose {
-        let pose = Pose { lens: 52.0, ..Pose::new(BASIN.0 + Vec3::new(0.0, 14.5, 18.0), BASIN.0 + Vec3::new(0.0, -1.0, 0.4)) };
+        // 물터 위를 가로지르는 레일이 등 뒤로 지나가게 동쪽으로 비켜서 본다.
+        let pose = Pose { lens: 52.0, ..Pose::new(BASIN.0 + Vec3::new(14.0, 14.5, 11.5), BASIN.0 + Vec3::new(0.0, -1.0, 0.4)) };
         let part = (self.age as f32 / 60.0).min(1.0);
         self.from.lerp(pose, part * part * (3.0 - 2.0 * part))
     }

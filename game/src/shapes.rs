@@ -676,6 +676,15 @@ pub enum Shape {
     HillSail,
     HillDeck,
     HillPennon,
+    // 앞마당의 활주로. 원점은 `rail.py`에 있다.
+    RailSpan,
+    RailTorn,
+    RailYoke,
+    RailLeg,
+    RailBeam,
+    RailGrille,
+    RailGallows,
+    RailBeacon,
     // ---- 태엽 탑 ----
     /// 저울 우물의 모래시계. 앞의 여섯 가운데 `WellFoot`과 `WellPorch`만 원점이 바닥이고 나머지는 높이 30이다.
     WellSide,

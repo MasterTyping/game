@@ -533,6 +533,8 @@ enum State {
     Kick,
     /// 구르는 공 위에서 발을 놀린다.
     Ride,
+    /// 레일을 옆으로 서서 미끄러진다.
+    Grind,
     Dance,
 }
 
@@ -694,6 +696,8 @@ pub struct Animator {
     aloft: bool,
     /// 휘두르는 몸을 얹은 정도.
     raise: f32,
+    /// 레일 위에서 몸을 낮춘 정도.
+    crouch: f32,
     feet: [Foot; 2],
     /// 대롱이 지나온 자리. 뒤가 지금이고, 손 쪽과 고리 끝과 진하기다.
     path: Vec<(Vec3, Vec3, f32)>,
@@ -760,6 +764,7 @@ impl Animator {
             old: pose,
             aloft: false,
             raise: 0.0,
+            crouch: 0.0,
             feet,
             path: vec![],
             mouth: Vec3::NEG_Z * 0.5,
@@ -849,7 +854,10 @@ impl Animator {
         self.brake = if self.state == State::Dash && p.dash == 0 { BRAKE_TICKS } else { self.brake.saturating_sub(1) };
         let braking = self.brake > 0 && speed > 2.0 && p.push.is_none();
 
-        let state = if p.sliding.is_some() {
+        self.crouch += (f32::from(u8::from(p.grind.is_some_and(|g| g.duck))) - self.crouch) * 0.3;
+        let state = if let Some(g) = p.grind {
+            if g.on { State::Grind } else { State::Air }
+        } else if p.sliding.is_some() {
             State::Slide
         } else if p.kicking() {
             State::Kick
@@ -942,6 +950,11 @@ impl Animator {
             State::Kick => skeleton.still(Clip::Whirl, 21.0),
             // 공의 윗면은 앞으로 구르므로 뒤로 걷는다. 두 팔은 벌려 균형을 잡는다.
             State::Ride => skeleton.looped(Clip::Jog, -self.clock * 2.4).mix_by(&skeleton.sample(Clip::Glide, 0.0), |i| if is_arm(i) { 1.0 } else { 0.0 }),
+            // 무릎을 굽히고 두 팔을 벌려 균형을 잡는다. 숙이면 한 무릎까지 낮춘다.
+            State::Grind => {
+                let stand = skeleton.still(Clip::Skid, 2.5 + (self.clock * 5.0).sin() * 0.3).mix_by(&skeleton.sample(Clip::Glide, 0.0), |i| if is_arm(i) { 0.75 } else { 0.0 });
+                stand.mix(&skeleton.kneeling(), self.crouch)
+            }
             State::Dance => skeleton.looped(Clip::Dance, self.clock / skeleton.length(Clip::Dance)),
         };
         if changed {

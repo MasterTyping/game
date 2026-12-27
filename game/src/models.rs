@@ -264,7 +264,8 @@ pub fn scenery(level: &Level, room: Option<usize>) -> Vec<Instance> {
     let hall = hall::of(level, room);
     if let Some((hall, room)) = hall.zip(room) {
         let hidden = hall::hides(level, room, hall);
-        out.retain(|i| !hidden(i));
+        // 활주로는 벽이 트인 남쪽 허공까지 나간다.
+        out.retain(|i| !hidden(i) || garden::rail(i));
         hall::build(&mut out, level, room, hall);
     }
     outside::surround(&mut out, level, room, hall);
@@ -1690,6 +1691,10 @@ fn player(
     let cat = look.beast && i == 0;
     if cat {
         // 네 발로 달리므로 구르거나 기울지 않는다.
+    } else if let Some(g) = p.grind.filter(|g| g.on) {
+        // 비탈을 따라 눕고, 옮겨 가는 쪽으로 기울며 옆으로 선다.
+        let slope = p.vel.y.atan2(p.vel.with_y(0.0).length()).clamp(-0.8, 0.8);
+        rot *= Quat::from_rotation_x(slope) * Quat::from_rotation_z(-0.4 * g.lean) * Quat::from_rotation_y(0.85);
     } else if p.sliding.is_some() {
         // 손과 발이 벽에 닿아 있다.
     } else if p.kicking() {

@@ -19,9 +19,9 @@ pub const PLATFORM: (Vec3, f32) = (Vec3::new(33.0, 0.0, 23.6), 3.6);
 /// 레일의 윗면이 지나는 점들.
 static LINE: LazyLock<Current> = LazyLock::new(|| {
     Current::new(&[&[
-        [36.0, 0.7, 23.6], [46.0, 0.9, 24.0], [58.0, 2.2, 26.0], [72.0, 5.6, 29.0], [84.0, 9.0, 24.0], [88.5, 12.5, 11.0], [88.0, 15.5, -2.0], [84.0, 18.5, -14.0], [73.0, 21.0, -18.5], [56.0, 22.0, -18.0], [41.0, 20.5, -15.0],
+        [36.0, 0.9, 25.8], [46.0, 1.6, 29.0], [58.0, 3.0, 30.5], [72.0, 5.6, 30.5], [84.0, 9.0, 24.0], [88.5, 12.5, 11.0], [88.0, 15.5, -2.0], [84.0, 18.5, -14.0], [73.0, 21.0, -18.5], [56.0, 22.0, -18.0], [41.0, 20.5, -15.0],
         [33.5, 18.0, -6.0], [35.0, 14.5, 6.0], [45.0, 10.0, 19.0], [59.0, 4.0, 33.0], [66.0, -2.5, 46.0], [57.0, -7.0, 56.0], [40.0, -8.0, 57.0], [22.0, -5.0, 51.0], [10.0, 1.0, 40.0], [8.0, 8.0, 26.0], [10.0, 15.0, 13.0], [18.0, 21.0, 4.5],
-        [32.0, 25.0, 3.0], [48.0, 26.5, 5.0], [64.0, 28.5, 3.0], [76.0, 30.0, 2.0], [86.0, 29.5, 9.0], [86.0, 26.0, 22.0], [74.0, 21.5, 31.0], [58.0, 17.0, 33.0], [42.0, 12.5, 30.0], [31.0, 8.0, 21.0], [31.0, 4.0, 10.0], [38.5, 1.4, 8.6], [43.0, 0.6, 10.6],
+        [32.0, 25.0, 3.0], [48.0, 26.5, 5.0], [64.0, 28.5, 3.0], [76.0, 30.0, 2.0], [86.0, 29.5, 9.0], [86.0, 26.0, 22.0], [74.0, 21.5, 31.0], [58.0, 17.0, 33.0], [42.0, 12.5, 30.0], [31.0, 8.0, 21.0], [31.0, 4.6, 10.0], [37.0, 3.2, 8.8],
     ]
     .map(Vec3::from_array)])
 });
@@ -113,6 +113,8 @@ pub struct Trip {
     pub riders: [Rider; 2],
     /// 창살마다 왼쪽과 오른쪽이 열렸는지.
     pub open: [[bool; 2]; BELLS.len()],
+    /// 창살이 올라간 정도.
+    pub lift: [[f32; 2]; BELLS.len()],
     from: Pose,
 }
 
@@ -151,7 +153,7 @@ fn ahead(i: usize, solo: bool) -> f32 {
 impl Trip {
     fn new(from: Pose) -> Self {
         let lanes = [0, 2].map(|lane| Rider { lane, side: lane as f32 - 1.0, ..Rider::default() });
-        Self { far: 0.0, speed: 0.0, age: 0, riders: lanes, open: Default::default(), from }
+        Self { far: 0.0, speed: 0.0, age: 0, riders: lanes, open: Default::default(), lift: Default::default(), from }
     }
 
     /// `i`의 가닥에서 다음에 막는 것과 그 거리. 종은 창살보다 먼저다.
@@ -159,6 +161,13 @@ impl Trip {
         let lane = self.riders[i].lane as usize;
         let left = |s: &&(f32, [bool; 3], Snag)| s.1[lane] && s.0 + if let Snag::Gap(long) = s.2 { long } else { 0.0 } > self.far;
         SNAGS.iter().filter(left).find(|s| s.2 != Snag::Grille || !self.open[grille(s.0)][lane / 2]).map(|s| (s.0 - self.far, s.2))
+    }
+
+    /// 막힌 가닥에서 옮길 만한 가까운 쪽. 왼쪽이면 -1이다.
+    pub fn aside(&self, i: usize) -> i32 {
+        let lane = self.riders[i].lane;
+        let shut = |lane: i32| !(0..3).contains(&lane) || SNAGS.iter().any(|s| s.1[lane as usize] && s.2 == Snag::Thorn && (-1.0..15.0).contains(&(s.0 - self.far))) || broken(self.far + 14.0, lane as usize);
+        [-1, 1, -2, 2].into_iter().find(|d| !shut(lane + d)).map_or(1, i32::signum)
     }
 
     /// 지금 손이 닿는 종의 차례.
@@ -203,6 +212,9 @@ impl World {
         let calm = if self.calm { 0.78 } else { 1.0 };
         let Some(trip) = &mut self.level.floor_mut().garden.trip else { return };
         trip.age += 1;
+        for (lift, open) in trip.lift.iter_mut().flatten().zip(trip.open.iter().flatten()) {
+            *lift += (f32::from(u8::from(*open)) - *lift) * 0.12;
+        }
         if trip.age < LEAP {
             return;
         }

@@ -5,6 +5,9 @@ use sim::boss::Boss;
 use sim::camera::Pose;
 use sim::castle::{DEPTH, Floor, Place};
 use sim::crystal::light;
+use sim::garden::rail::Snag;
+use sim::garden::scramble::{self, Bout, READY};
+use sim::garden::works::Stand;
 use sim::sign::Prize;
 use sim::rpg::{ELEMENTS, Element, Event, Hero, Party, STATS, Skill, WEAPONS, Ware};
 use sim::shop::Bond;
@@ -268,7 +271,10 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t:
         // 상점은 방 하나라 지도가 없고, 바깥의 시계도 멈춰 있다.
         Some(floor) if floor.place == Place::Shop => {}
         Some(floor) => {
-            map(ui, world, floor, second.is_some(), k);
+            match world.bout() {
+                Some(bout) => tally(ui, bout, players[0], k),
+                None => map(ui, world, floor, second.is_some(), k),
+            }
             if let Some(boss) = floor.fighting().filter(|_| world.menu.is_none() && world.talk.is_none()) {
                 rival(ui, world, boss, k);
             }
@@ -775,6 +781,30 @@ fn people(ui: &mut Ui, world: &World, k: f32, spot: impl Fn(Vec3) -> Vec2) {
     }
 }
 
+/// 별씨 다툼의 점수와 남은 시간, 셈과 결과. 혼자면 빈자리는 도깨비불의 것이다.
+fn tally(ui: &mut Ui, bout: &Bout, first: usize, k: f32) {
+    let mid = ui.size.x / 2.0;
+    let names = [0, 1].map(|i| if bout.wisp.is_some() && i != first { "도깨비불" } else { ["1P", "2P"][i] });
+    let at = Vec2::new(mid - 210.0 * k, 20.0 * k);
+    ui.frame(Style::Slab, at, Vec2::new(420.0, 92.0) * k, k, Vec4::ONE);
+    for i in 0..2 {
+        let x = mid + [-130.0, 130.0][i] * k;
+        outlined(ui, names[i], Vec2::new(x, at.y + 12.0 * k), 18.0 * k, rgba(COLORS[i], 1.0), Align::Center);
+        gilded(ui, &bout.score[i].to_string(), Vec2::new(x, at.y + 34.0 * k), 40.0 * k, 1.0, Align::Center);
+    }
+    let left = bout.left().min(scramble::LONG).div_ceil(60);
+    outlined(ui, &clock(left * 60), Vec2::new(mid, at.y + 32.0 * k), 30.0 * k, rgba(if left <= 10 && !bout.over() { RED } else { CREAM }, 1.0), Align::Center);
+    let spot = Vec2::new(mid, ui.size.y * 0.3);
+    if bout.age < READY {
+        gilded(ui, &(READY - bout.age).div_ceil(60).to_string(), spot, 120.0 * k, 1.0, Align::Center);
+    } else if bout.age < READY + 45 {
+        gilded(ui, "시작!", spot, 96.0 * k, 1.0 - (bout.age - READY) as f32 / 45.0, Align::Center);
+    } else if bout.over() {
+        let text = bout.winner().map_or("비겼다!".to_owned(), |i| fill("{0} 승리!", &[&names[i]]));
+        title(ui, &text, spot, 72.0 * k, 420.0 * k, k);
+    }
+}
+
 fn clock(tick: u32) -> String {
     let seconds = (tick as f32 * DT) as u32;
     format!("{}:{:02}", seconds / 60, seconds % 60)
@@ -783,8 +813,35 @@ fn clock(tick: u32) -> String {
 /// 문, 이웃, 공, 가게의 놀이 앞에 서면 누를 버튼을 그림으로 알려 준다. 값을 치르는 물건과 계약만 글로 적는다.
 fn offer(ui: &mut Ui, world: &World, i: usize, device: Option<Device>, pad: &Binds, at: Vec2, size: Vec2, k: f32) {
     let (Some(floor), Some(p)) = (&world.level.floor, &world.players[i]) else { return };
-    let Buttons { special: key, attack, jump, spell, .. } = &buttons(device, pad);
+    let Buttons { special: key, attack, jump, roll, spell, .. } = &buttons(device, pad);
     let show = |ui: &mut Ui, marks: &[Mark], keys: &[&str]| glyphs(ui, marks, keys, at + Vec2::new(size.x / 2.0, size.y - 64.0 * k), 24.0 * k, 1.0);
+    if let Some(trip) = world.trip() {
+        // 곧 만날 것을 피하는 버튼. 종은 짝의 길이므로 먼저 알린다.
+        let hint = match trip.next(i) {
+            _ if trip.riders[i].lost > 0 => None,
+            _ if trip.bell(i).is_some() => Some(attack.as_str()),
+            Some((ahead, snag)) if (-1.0..15.0).contains(&ahead) => match snag {
+                Snag::Gap(_) => Some(jump.as_str()),
+                Snag::Beam => Some(roll.as_str()),
+                Snag::Thorn => Some(if trip.aside(i) < 0 { "◀" } else { "▶" }),
+                Snag::Grille => None,
+            },
+            _ => None,
+        };
+        return show(ui, &[], hint.as_slice());
+    }
+    if let Some(bout) = world.bout().filter(|b| !b.over()) {
+        return show(ui, &[], (bout.age < READY).then_some(attack.as_str()).as_slice());
+    }
+    if let Some(stand) = world.stand_by(i) {
+        let (name, about, call) = match stand {
+            Stand::Rail => ("쇠 활주로", "성을 한 바퀴 돌아 물터로 내려온다. 종을 치면 짝의 길이 열린다", "올라타기"),
+            Stand::Duel => ("별씨 다툼", "떨어지는 별씨를 더 많이 줍는 쪽이 이긴다. 공격으로 밀치면 상대가 흘린다", if world.bout().is_some() { "다시 겨루기" } else { "겨루기" }),
+        };
+        let waits = world.calling(i);
+        let call = if waits { "짝을 기다린다" } else { call };
+        return card(ui, name, about, (if waits { "" } else { key }, call), true, at, size, k);
+    }
     if let Some(door) = world.level.door(p.pos) {
         if door.to.open(&world.party) {
             show(ui, &[Mark::Sheet(if door.to == Place::Shop && floor.place != Place::Shop { Icon::Home } else { Icon::Door })], &[key]);
