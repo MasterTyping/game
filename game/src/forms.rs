@@ -30,15 +30,6 @@ pub fn color(element: Option<Element>) -> u32 {
     }
 }
 
-pub fn name(element: Element) -> &'static str {
-    match element {
-        Element::Earth => "흙",
-        Element::Wind => "바람",
-        Element::Fire => "불",
-        Element::Water => "물",
-    }
-}
-
 /// 입을 옷. 원소 스킬을 쓰는 곳에서는 고른 원소이고, 나머지에서는 대롱의 원소다.
 pub fn worn(world: &World, i: usize) -> Option<Element> {
     world.element(i).or(WEAPONS[world.heroes[i].weapon].bubble.element)

@@ -1139,6 +1139,7 @@ struct Before {
     tick: u32,
     players: [Option<Player>; 2],
     menu: Option<[usize; 2]>,
+    bag: [Option<usize>; 2],
     finished: bool,
     fighting: bool,
     key: bool,
@@ -1155,6 +1156,7 @@ impl Before {
             tick: world.tick,
             players: world.players.clone(),
             menu: world.menu,
+            bag: world.bag,
             finished: world.finished.is_some(),
             fighting: floor.is_some_and(|f| f.fighting().is_some()),
             key: floor.is_some_and(|f| f.key.is_some()),
@@ -1209,7 +1211,7 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
             Speaker::Peddler(_) => 6,
         }));
     }
-    if now.menu != before.menu {
+    if (now.menu, now.bag) != (before.menu, before.bag) {
         heard.push(Effect::Select);
     }
     // 문은 규칙을 멈춘 연출에서도 열린다.

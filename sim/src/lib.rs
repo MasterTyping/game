@@ -742,6 +742,8 @@ pub struct World {
     pub talk: Option<Talk>,
     /// 메뉴가 열려 있으면 각자 고르고 있는 `MENU`의 줄.
     pub menu: Option<[usize; 2]>,
+    /// 메뉴에서 가방을 펴 놓았으면 각자 고르고 있는 칸. 메뉴를 닫았다 열어도 보던 장이 나온다.
+    pub bag: [Option<usize>; 2],
     /// 되돌릴 수 없는 줄을 한 번 누른 사람. 다시 누르면 실행한다.
     pub sure: [bool; 2],
     /// 창과 소리를 다루는 쪽에서 처리할 일. 값은 늘리면 1, 줄이면 -1이다.
@@ -786,6 +788,7 @@ impl World {
             notices: vec![],
             talk: None,
             menu: None,
+            bag: [None; 2],
             sure: [false; 2],
             wishes: vec![],
             drain: true,
@@ -1086,6 +1089,24 @@ impl World {
             let Some(held) = self.players[i].as_ref().map(|p| p.held) else { continue };
             let tilt = |v: f32| if v.abs() > 0.5 { v.signum() as i32 } else { 0 };
             let (now, before) = (inputs[i].stick, held.stick);
+            if inputs[i].swap && !held.swap {
+                self.bag[i] = if self.bag[i].is_some() { None } else { Some(0) };
+                self.sure[i] = false;
+                continue;
+            }
+            if let Some(cell) = &mut self.bag[i] {
+                let step = |now: f32, before: f32| if tilt(now) != tilt(before) { tilt(now) } else { 0 };
+                let (wide, high) = (rpg::BAG_WIDE as i32, (rpg::BAG_CELLS / rpg::BAG_WIDE) as i32);
+                let (x, y) = (*cell as i32 % wide + step(now.x, before.x), *cell as i32 / wide - step(now.y, before.y));
+                *cell = (y.rem_euclid(high) * wide + x.rem_euclid(wide)) as usize;
+                if inputs[i].jump && !held.jump
+                    && let Some(&rpg::Ware::Weapon(weapon)) = rpg::BAG.get(*cell)
+                    && self.party.weapons.contains(&weapon)
+                {
+                    self.heroes[i].weapon = weapon;
+                }
+                continue;
+            }
             if tilt(now.y) != tilt(before.y) && tilt(now.y) != 0 {
                 rows[i] = (rows[i] as i32 - tilt(now.y)).rem_euclid(choices.len() as i32) as usize;
                 self.sure[i] = false;
@@ -2601,6 +2622,37 @@ mod tests {
         let hp = w.heroes[0].hp;
         (0..60).for_each(|_| w.step([IDLE; 2]));
         assert_eq!(w.heroes[0].hp, hp);
+    }
+
+    /// 가방에서는 가진 대롱만 들 수 있고, 메뉴의 줄은 움직이지 않는다. 짝의 장은 그대로다.
+    #[test]
+    fn the_bag_hands_over_only_what_is_owned() {
+        const SWAP: Input = Input { swap: true, ..IDLE };
+        let mut w = world(2);
+        w.party.weapons = vec![0, rpg::GUST];
+        w.step([Input { menu: true, ..IDLE }, IDLE]);
+        let tap = |w: &mut World, input: Input| {
+            w.step([input, IDLE]);
+            w.step([IDLE; 2]);
+        };
+        tap(&mut w, SWAP);
+        assert_eq!(w.bag, [Some(0), None]);
+        let stick = |x, y| Input { stick: Vec2::new(x, y), ..IDLE };
+        // 가지지 않은 옆 칸, 아랫줄의 바람, 맨 끝의 동전 주머니
+        tap(&mut w, stick(1.0, 0.0));
+        tap(&mut w, JUMP);
+        assert_eq!((w.bag[0], w.heroes[0].weapon), (Some(1), 0));
+        tap(&mut w, stick(0.0, -1.0));
+        tap(&mut w, JUMP);
+        assert_eq!((w.heroes[0].weapon, w.heroes[1].weapon), (rpg::GUST, 0));
+        for input in [stick(0.0, -1.0), stick(-1.0, 0.0), stick(-1.0, 0.0), JUMP] {
+            tap(&mut w, input);
+        }
+        assert_eq!((w.bag[0], w.menu, w.heroes[0].weapon), (Some(rpg::BAG_CELLS - 1), Some([0; 2]), rpg::GUST));
+        tap(&mut w, SWAP);
+        assert_eq!(w.bag, [None; 2]);
+        // 가방에는 모든 대롱이 한 번씩 있다.
+        assert!((0..rpg::WEAPONS.len()).all(|n| rpg::BAG.iter().filter(|&&b| b == rpg::Ware::Weapon(n)).count() == 1) && rpg::BAG_CELLS % rpg::BAG_WIDE == 0);
     }
 
     /// 버튼을 바꾸면 들어올 때 누르는 A가 대시나 공격일 수 있다.
