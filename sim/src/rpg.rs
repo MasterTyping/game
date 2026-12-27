@@ -97,6 +97,24 @@ pub enum Ware {
     Weapon(usize),
 }
 
+/// 가방에서 물건이 놓이는 차례. 먹으면 없어지는 케이크는 들지 않는다.
+pub const BAG: [Ware; 11] = [
+    Ware::Weapon(0),
+    Ware::Weapon(FAN),
+    Ware::Weapon(HOPPER),
+    Ware::Weapon(STAR),
+    Ware::Weapon(BOULDER),
+    Ware::Weapon(GUST),
+    Ware::Weapon(FLAME),
+    Ware::Weapon(TIDE),
+    Ware::Lens,
+    Ware::Boots,
+    Ware::Basket,
+];
+/// 가방의 한 줄에 놓이는 칸과 모든 칸의 수. `BAG` 다음의 마지막 칸은 동전 주머니다.
+pub const BAG_WIDE: usize = 4;
+pub const BAG_CELLS: usize = BAG.len() + 1;
+
 /// 비눗방울이 날아가는 방식. 새 무기는 `WEAPONS`에 한 줄을 더하면 된다.
 #[derive(Debug)]
 pub struct Bubble {

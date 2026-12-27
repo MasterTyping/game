@@ -7,8 +7,7 @@ use sim::rpg::WEAPONS;
 use sim::{RING_HOLD, World};
 
 use crate::forms;
-use crate::lang::tr;
-use crate::hud::{CREAM, GOLD, outlined, rgba, wand};
+use crate::hud::{GOLD, QUILL, outlined, rgba, wand};
 use crate::ui::{Align, Style, Ui};
 
 /// 몸을 가리지 않게 앞뒤로 벌린 타원의 반지름.
@@ -88,12 +87,7 @@ pub fn draw(ui: &mut Ui, world: &World, i: usize, body: Vec2, view: (Vec2, Vec2)
     let half = wide / 2.0 + 28.0 * k;
     let label = Vec2::new(middle.x.min(to.x - half).max(from.x + half), middle.y + LABEL * k);
     ui.frame(Style::Slab, label - Vec2::X * wide / 2.0, Vec2::new(wide, LABEL_HEIGHT * k), k, Vec4::new(1.0, 1.0, 1.0, alpha));
-    let element = weapon.bubble.element;
-    let name = tr(weapon.name);
-    let (title, rest) = element.and_then(|e| Some((tr(forms::name(e)), name.strip_prefix(tr(forms::name(e)))?))).unwrap_or(("", name));
-    let at = label + Vec2::new(-ui.width(weapon.name, big) / 2.0, 12.0 * k);
-    let used = ui.text(title, at, big, rgba(forms::color(element), alpha), Align::Left);
-    ui.text(rest, at + Vec2::X * used, big, rgba(CREAM, alpha), Align::Left);
+    ui.text(weapon.name, label + Vec2::Y * 12.0 * k, big, rgba(QUILL, alpha), Align::Center);
     if p.swapping > RING_HOLD {
         for (arrow, way) in [("◀", -1.0), ("▶", 1.0)] {
             let at = label + Vec2::new(way * (wide / 2.0 + (14.0 + 3.0 * beat) * k), 13.0 * k);

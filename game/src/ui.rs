@@ -29,15 +29,13 @@ const SKIN: u32 = 2;
 const PICTURE: u32 = 3;
 /// `kind`에 더하면 표정이 바뀌는 얼굴이다. `Quad`의 다른 값을 `Ui::face`대로 쓴다.
 const FACE: u32 = 1 << 16;
-/// 셰이더가 그리는 틀. `from`이 `Style`, `width`가 한 단위의 픽셀 수, `border`가 금테의 색이다.
+/// 셰이더가 그리는 틀. `from`이 `Style`, `width`가 한 단위의 픽셀 수다.
 const FRAME: u32 = 1 << 17;
 /// 한쪽이 뾰족한 동그란 표. `width`가 가리키는 각이다.
 const PIN: u32 = 1 << 18;
 
 /// `assets/skin.py`가 그린 아이콘이 놓인 칸의 수.
 const ICONS: Vec2 = Vec2::splat(8.0);
-/// 바랜 금. 틀의 테두리다.
-const GILT: Vec4 = Vec4::new(0.80, 0.63, 0.35, 1.0);
 
 // shortcut: 이 글꼴은 한글 11,172자 중 2,788자만 그려져 있고 나머지(펲, 갂 등)는 빈칸이다, 필요하면 글꼴을 바꾼다
 static FONT: LazyLock<FontRef> = LazyLock::new(|| {
@@ -84,25 +82,27 @@ pub enum Align {
 /// `ui.wgsl`의 상수와 순서가 같아야 한다.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Style {
-    /// 금테를 두른 검은 돌판. 밝은 글자를 얹는다.
+    /// 가장자리가 타고 찢긴 양피지. 잉크색 글자를 얹는다.
     Slab,
     /// 가운데가 뚫려 있어 초상화 위에 얹는다. 테두리는 여섯 단위다.
     Slot,
     /// 메뉴의 한 줄과, 고른 줄.
     Row,
     Chosen,
-    /// 양옆으로 사라지는 검은 띠.
-    Band,
+    /// 가방의 칸.
+    Cell,
     Gauge,
     Medal,
     Cursor,
-    /// 가운데에 마름모가 달린 가는 금줄.
+    /// 펜으로 그은 가는 줄. 뼈색이라 종이 위에서는 어둡게 물들여 쓴다.
     Rule,
     Key,
     /// 화면을 덮는 어둠.
     Gloom,
     /// 가장자리가 번지는 그늘. 밝은 배경에 바로 쓴 글자 밑에 깐다.
     Haze,
+    /// 지도에 칠한 땅. 물감의 색으로 물들인다.
+    Land,
 }
 
 /// `skin.png`에 있는 순서.
@@ -134,6 +134,9 @@ pub enum Icon {
     Exit,
     Horn,
     Eye,
+    Lens,
+    Boots,
+    Basket,
 }
 
 pub struct Ui {
@@ -188,7 +191,7 @@ impl Ui {
         self.push(middle - half, half * 2.0, fill, border, angle, radius, PIN);
     }
 
-    /// 셰이더가 그리는 틀. `unit`은 화면 배율로, 금테가 이만큼 굵어진다.
+    /// 셰이더가 그리는 틀. `unit`은 화면 배율로, 선이 이만큼 굵어진다.
     pub fn frame(&mut self, style: Style, at: Vec2, size: Vec2, unit: f32, tint: Vec4) {
         self.styled(style, at.round(), (at + size).round() - at.round(), unit, tint, 0.0);
     }
@@ -204,22 +207,22 @@ impl Ui {
         self.styled(Style::Medal, middle - size / 2.0, Vec2::splat(size), unit, tint, 0.0);
     }
 
-    /// 고른 것을 감싸는 달아오른 고리.
+    /// 고른 것을 감싸는 붉은 붓 자국.
     pub fn cursor(&mut self, middle: Vec2, size: f32, unit: f32, tint: Vec4) {
         self.styled(Style::Cursor, middle - size / 2.0, Vec2::splat(size), unit, tint, 0.0);
     }
 
     /// `part`(0~1)만큼 찬 막대. `size`는 테두리를 포함한다.
     pub fn gauge(&mut self, at: Vec2, size: Vec2, part: f32, color: Vec4, unit: f32) {
-        // 조금이라도 남았으면 뾰족한 끝을 지나 보인다.
-        let least = (size.y / 2.0 + unit) / size.x.max(1.0);
+        // 조금이라도 남았으면 테두리 안쪽으로 보인다.
+        let least = 5.0 * unit / size.x.max(1.0);
         let part = if part > 0.0 { part.clamp(least.min(1.0), 1.0) } else { 0.0 };
         self.styled(Style::Gauge, at.round(), (at + size).round() - at.round(), unit, color, part);
     }
 
     fn styled(&mut self, style: Style, at: Vec2, size: Vec2, unit: f32, color: Vec4, part: f32) {
         if size.min_element() > 0.0 {
-            self.quads.push(Quad { at, size, uv: Vec4::new(part, 0.0, 0.0, 0.0), color, border: GILT, radius: 0.0, width: unit, kind: FRAME, from: style as u32 });
+            self.quads.push(Quad { at, size, uv: Vec4::new(part, 0.0, 0.0, 0.0), color, border: Vec4::ZERO, radius: 0.0, width: unit, kind: FRAME, from: style as u32 });
         }
     }
 
@@ -227,7 +230,7 @@ impl Ui {
     pub fn key(&mut self, name: &str, at: Vec2, size: f32, shown: f32) -> f32 {
         let wide = self.key_width(name, size);
         self.frame(Style::Key, at - Vec2::Y * size * 0.22, Vec2::new(wide, size * 1.62), size / 18.0, Vec4::ONE.with_w(shown));
-        self.text(name, at + Vec2::new(wide / 2.0, 0.0), size, Vec4::new(0.95, 0.89, 0.76, shown), Align::Center);
+        self.text(name, at + Vec2::new(wide / 2.0, 0.0), size, Vec4::new(0.16, 0.09, 0.05, shown), Align::Center);
         wide
     }
 
@@ -264,6 +267,19 @@ impl Ui {
         for quad in &mut self.quads[first..] {
             (quad.border, quad.width) = (low, 1.0);
         }
+        width
+    }
+
+    /// 첫 글자만 크고 붉게 쓴 제목. 다른 글자와 같은 줄에 앉힌다.
+    pub fn initial(&mut self, text: &str, at: Vec2, size: f32, (first, rest): (Vec4, Vec4), align: Align) -> f32 {
+        const BIG: f32 = 1.22;
+        let text = tr(text);
+        let (head, tail) = text.split_at(text.chars().next().map_or(0, char::len_utf8));
+        let used = self.width(head, size * BIG);
+        let width = used + self.width(tail, size);
+        let left = at - Vec2::X * width * match align { Align::Left => 0.0, Align::Center => 0.5, Align::Right => 1.0 };
+        self.line(head.chars(), left - Vec2::Y * FONT.ascent_unscaled() / em() * size * (BIG - 1.0), size * BIG, first);
+        self.line(tail.chars(), left + Vec2::X * used, size, rest);
         width
     }
 
@@ -529,7 +545,7 @@ mod tests {
     #[test]
     fn styles_match_the_shader() {
         let shader = include_str!("ui.wgsl");
-        for style in [Style::Slab, Style::Slot, Style::Row, Style::Chosen, Style::Band, Style::Gauge, Style::Medal, Style::Cursor, Style::Rule, Style::Key, Style::Gloom, Style::Haze] {
+        for style in [Style::Slab, Style::Slot, Style::Row, Style::Chosen, Style::Cell, Style::Gauge, Style::Medal, Style::Cursor, Style::Rule, Style::Key, Style::Gloom, Style::Haze, Style::Land] {
             let line = format!("const {}: u32 = {};", format!("{style:?}").to_uppercase(), style as u32);
             assert!(shader.contains(&line), "{line}");
         }
@@ -545,8 +561,8 @@ mod tests {
             ui.gauge(Vec2::ZERO, Vec2::new(200.0, 18.0), part, Vec4::ONE, 1.0);
             ui.quads[0].uv.x
         };
-        // 거의 비어도 뾰족한 끝을 지나 조금은 보인다.
-        assert_eq!([0.0, 0.001, 0.25, 0.5, 1.0, 1.5].map(fill), [0.0, 0.05, 0.25, 0.5, 1.0, 1.0]);
+        // 거의 비어도 조금은 보인다.
+        assert_eq!([0.0, 0.001, 0.25, 0.5, 1.0, 1.5].map(fill), [0.0, 0.025, 0.25, 0.5, 1.0, 1.0]);
     }
 
     #[test]
@@ -555,7 +571,7 @@ mod tests {
         let cell = sheet.width() / ICONS.x as u32;
         assert_eq!(sheet.height(), cell * ICONS.y as u32);
         let drawn = |n: u32| (0..cell * cell).any(|i| sheet.get_pixel(n % 8 * cell + i % cell, n / 8 * cell + i / cell)[3] > 200);
-        assert!((0..64).all(|n| drawn(n) == (n <= Icon::Eye as u32)));
+        assert!((0..64).all(|n| drawn(n) == (n <= Icon::Basket as u32)));
     }
 
     #[test]

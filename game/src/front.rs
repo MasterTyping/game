@@ -3,7 +3,7 @@
 use glam::{Vec2, Vec4};
 use sim::Choice;
 
-use crate::hud::{ASH, CREAM, EMBER, INK, RED, SUBTITLE, TITLE, gilded, prompts, rgba, setting};
+use crate::hud::{ASH, BONE, INK, QUILL, RUST, SUBTITLE, TITLE, gilded, prompts, rgba, setting, within};
 use crate::lang::{LANGS, tr};
 use crate::settings::{DETAILS, Knob, Settings};
 use crate::title::{COLUMN, beside, fit};
@@ -146,7 +146,7 @@ fn about(row: Row, settings: &Settings, saved: bool, sure: bool) -> (&'static st
     }
 }
 
-/// 어둠에서 떠오른 금박 글자.
+/// 어둠에서 떠오른 글자.
 pub(crate) fn heading(ui: &mut Ui, text: &str, middle: Vec2, size: f32, shown: f32) {
     for (far, alpha) in [(0.13, 0.12), (0.09, 0.25), (0.05, 0.6)] {
         for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0), (0.0, 1.8)] {
@@ -173,20 +173,19 @@ pub fn draw(ui: &mut Ui, menu: &Menu, settings: &Settings, saved: bool, sure: bo
 
     let rows = menu.rows(saved);
     let step = 44.0;
-    let size = Vec2::new(384.0, rows.len() as f32 * step + 66.0) * k;
+    let size = Vec2::new(384.0, rows.len() as f32 * step + 74.0) * k;
     let top = if wide { ui.size.y - size.y - 74.0 * k } else { ui.size.y - size.y - 44.0 * k };
     let at = Vec2::new(middle - size.x / 2.0, top);
-    ui.frame(Style::Slab, at, size, 1.2 * k, Vec4::ONE.with_w(0.95));
+    ui.frame(Style::Slab, at, size, 1.2 * k, Vec4::ONE);
     for (n, &row) in rows.iter().enumerate() {
-        let at = at + Vec2::new(16.0, 14.0 + n as f32 * step) * k;
+        let at = at + Vec2::new(16.0, 20.0 + n as f32 * step) * k;
         let (name, value, text) = about(row, settings, saved, sure);
         let chosen = n == menu.row;
-        let ink = rgba(if chosen { 0xfff3d6 } else { CREAM }, if chosen { 1.0 } else { 0.86 });
+        let ink = rgba(if chosen { BONE } else { QUILL }, 1.0);
         if chosen {
             let light = 1.05 + 0.13 * (time * 3.0).sin();
             ui.frame(Style::Chosen, at, Vec2::new(352.0, step - 4.0) * k, k, Vec4::new(light, light, light, 1.0));
-            let color = if row == Row::Over && sure { RED } else { EMBER };
-            ui.text(text, Vec2::new(middle, top + size.y - 38.0 * k), 16.0 * k, rgba(color, 1.0), Align::Center);
+            ui.text(text, Vec2::new(middle, top + size.y - 45.0 * k), within(ui, text, 16.0 * k, 330.0 * k), rgba(RUST, 1.0), Align::Center);
         }
         ui.text(name, at + Vec2::new(20.0, 6.0) * k, 22.0 * k, ink, Align::Left);
         let shown = if chosen && !value.is_empty() { format!("< {} >", tr(&value)) } else { value };

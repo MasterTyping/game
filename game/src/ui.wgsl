@@ -26,7 +26,7 @@ const SLAB: u32 = 0;
 const SLOT: u32 = 1;
 const ROW: u32 = 2;
 const CHOSEN: u32 = 3;
-const BAND: u32 = 4;
+const CELL: u32 = 4;
 const GAUGE: u32 = 5;
 const MEDAL: u32 = 6;
 const CURSOR: u32 = 7;
@@ -34,6 +34,7 @@ const RULE: u32 = 8;
 const KEY: u32 = 9;
 const GLOOM: u32 = 10;
 const HAZE: u32 = 11;
+const LAND: u32 = 12;
 
 struct Quad {
     @location(0) at: vec2f,
@@ -179,157 +180,165 @@ fn ruled(far: f32, at: f32, wide: f32, unit: f32) -> f32 {
     return saturate((wide / 2.0 - abs(far - at)) * unit + 0.5) * min(1.0, wide * unit + 0.35);
 }
 
-// 귀퉁이를 `r`만큼 동그랗게 파낸 네모의 바깥까지 거리.
-fn notched(p: vec2f, half: vec2f, r: f32) -> f32 {
-    let q = abs(p) - half;
-    return max(max(q.x, q.y), r - length(q));
-}
-
-// 양 끝이 뾰족한 막대.
-fn pointed(p: vec2f, half: vec2f, slope: f32) -> f32 {
-    let q = abs(p);
-    return max(q.y - half.y, (q.x + q.y * slope - half.x) / sqrt(1.0 + slope * slope));
-}
-
 fn diamond(p: vec2f, r: f32) -> f32 {
     return (abs(p.x) + abs(p.y) - r) * 0.7071;
 }
 
-// 닳은 금. 빛이 비스듬히 지나간다.
-fn gilt(p: vec2f, tint: vec3f) -> vec3f {
-    let sheen = 0.5 + 0.5 * sin((p.x + p.y * 1.7) / 37.0 + 1.0);
-    let worn = blot(p / 5.0 + 90.0) * 0.6 + blot(p / 1.7 + 30.0) * 0.4;
-    return mix(tint * 0.42, min(tint * 1.25, vec3f(1.0)), saturate(sheen * 0.55 + worn * 0.6));
+// 잉크, 바랜 물감, 양피지의 색.
+const INK: vec3f = vec3f(0.135, 0.078, 0.042);
+const DYE: vec3f = vec3f(0.42, 0.095, 0.055);
+
+fn boxed(p: vec2f, half: vec2f) -> f32 {
+    let q = abs(p) - half;
+    return max(q.x, q.y);
 }
 
-// 결이 남은 검은 돌.
-fn stone(p: vec2f, half: vec2f) -> vec3f {
-    // 크기가 다르면 무늬도 다르다. 화면의 자리를 쓰면 움직일 때 무늬가 끓는다.
+// 펜으로 그어 굵기가 고르지 않은 선.
+fn penned(far: f32, at: f32, wide: f32, p: vec2f, unit: f32) -> f32 {
+    return ruled(far, at, wide * (0.65 + 0.7 * blot(p / 9.0 + 20.0)), unit) * (0.7 + 0.3 * blot(p / 2.3 + 70.0));
+}
+
+// 뜯겨 나간 종이의 바깥까지 거리. 가장 깊이 뜯긴 자리는 `deep`단위 안쪽이다.
+fn torn(p: vec2f, half: vec2f, deep: f32) -> f32 {
+    // 크기가 다르면 뜯긴 모양도 다르다. 화면의 자리를 쓰면 움직일 때 무늬가 끓는다.
+    let q = p + half * 3.0 + 400.0;
+    let rip = blot(q / 23.0) * 0.5 + blot(q / 7.0 + 31.0) * 0.32 + blot(q / 2.3 + 57.0) * 0.18;
+    let r = deep * 1.6;
+    let c = abs(p) - half + r;
+    return length(max(c, vec2f(0.0))) + min(max(c.x, c.y), 0.0) - r + deep * rip;
+}
+
+// 얼룩지고 결이 남은 양피지. `far`는 `torn`이고, 가장자리로 갈수록 `burn`단위에 걸쳐 그을린다.
+fn parchment(p: vec2f, half: vec2f, far: f32, burn: f32) -> vec3f {
     let q = p + half * 3.0 + 400.0;
     // 비스듬히 읽어야 얼룩이 네모나게 끊기지 않는다.
     let slant = vec2f(q.x * 0.8 - q.y * 0.6, q.x * 0.6 + q.y * 0.8) + 4000.0;
-    let cloud = blot(slant / 41.0) * 0.5 + blot(slant.yx / 13.0 + 40.0) * 0.3 + blot(slant / 3.1) * 0.2;
-    let lit = 1.0 - smoothstep(0.0, 1.5, length(vec2f(p.x / half.x * 0.8, p.y / half.y + 0.9)));
-    return mix(vec3f(0.036, 0.032, 0.042), vec3f(0.128, 0.108, 0.112), saturate(cloud * 0.55 + lit * 0.42));
+    let cloud = blot(slant / 67.0) * 0.5 + blot(slant.yx / 23.0 + 40.0) * 0.32 + blot(slant / 7.0) * 0.18;
+    let grain = blot(q / 2.6 + 90.0) * 0.5 + blot(slant / 1.1 + 40.0) * 0.5;
+    var color = mix(vec3f(0.63, 0.515, 0.34), vec3f(0.80, 0.70, 0.505), smoothstep(0.18, 0.72, cloud));
+    color *= 0.94 + 0.11 * grain;
+    // 오래된 물 얼룩의 가장자리
+    let ring = blot(slant / 91.0 + 11.0) + 0.12 * blot(slant / 9.0) - 0.62;
+    color *= 1.0 - 0.09 * smoothstep(-0.012, 0.012, ring) * (1.0 - smoothstep(0.012, 0.16, ring));
+    // 불에 그슬린 자리는 고르지 않게 파고든다.
+    let near = far + (blot(q / 15.0 + 13.0) - 0.5) * burn * 0.8;
+    color = mix(color, color * vec3f(0.62, 0.49, 0.36), smoothstep(-burn, -burn * 0.15, near));
+    return mix(color, vec3f(0.055, 0.032, 0.02), smoothstep(-burn * 0.42, -0.6, near) * 0.94);
 }
 
-// 셰이더로 그리는 틀. `width`는 한 단위의 픽셀 수, `color`는 물들이는 색(막대는 차 있는 색), `border`는 금테의 색이다.
+// 셰이더로 그리는 틀. `width`는 한 단위의 픽셀 수, `color`는 물들이는 색(막대는 차 있는 색)이다.
 fn frame(in: Varying) -> vec4f {
     let unit = in.width;
     let p = in.local / unit;
     let half = in.half_size / unit;
-    let gold = gilt(p + half, in.border.rgb);
+    let small = min(half.x, half.y);
     var color = vec3f(0.0);
     var cover = 0.0;
     switch in.from_kind {
         case SLAB {
-            let far = notched(p, half, 9.0);
-            let stud = diamond(abs(p) - half + 7.0, 3.6);
-            cover = saturate(0.5 - far * unit) * 0.985;
-            color = stone(p, half) * mix(1.0, 0.42, smoothstep(-22.0, 0.0, far));
-            color = mix(color, vec3f(0.01), ruled(far, -2.6, 1.6, unit));
-            color = mix(color, gold, ruled(far, -1.0, 1.7, unit));
-            color = mix(color, gold, 0.5 * ruled(notched(p, half - 5.0, 9.0), 0.0, 0.7, unit));
-            let gem = saturate(0.5 - stud * unit);
-            color = mix(color, mix(vec3f(0.02), gold * 1.15, saturate(0.5 - (stud + 1.0) * unit)), gem);
-            cover = max(cover, gem);
+            let deep = min(7.0, small * 0.22);
+            let far = torn(p, half, deep);
+            let paper = saturate(0.5 - far * unit);
+            color = parchment(p, half, far, min(17.0, small * 0.42)) * paper;
+            // 밑의 장면에 얹힌 그늘
+            cover = max(paper, 0.6 * (1.0 - smoothstep(0.0, deep, far)) * smoothstep(0.0, 2.0, -boxed(p, half)));
         }
         case SLOT {
-            let q = abs(p) - half;
-            let far = max(q.x, q.y);
-            let stud = diamond(q + 3.6, 5.2);
-            // 틀 안쪽으로 그늘이 진다.
-            cover = max(saturate((far + 5.0) * unit + 0.5), 0.7 * smoothstep(-20.0, -5.0, far)) * saturate(0.5 - far * unit);
-            let lean = select(select(0.55, 1.25, p.x < 0.0), select(0.6, 1.35, p.y < 0.0), q.y > q.x);
-            color = gold * lean * ruled(far, -2.6, 2.9, unit);
-            let gem = saturate(0.5 - stud * unit);
-            color = mix(color, mix(vec3f(0.02), gold * 1.2, saturate(0.5 - (stud + 1.1) * unit)), gem);
-            cover = max(cover, gem);
+            let far = boxed(p, half);
+            // 그림을 붙인 종이의 테두리와, 안쪽으로 지는 그늘
+            cover = max(saturate((far + 5.0) * unit + 0.5), 0.6 * smoothstep(-24.0, -5.0, far)) * saturate(0.5 - far * unit);
+            color = parchment(p, half, -9.0, 9.0) * saturate((far + 5.0) * unit + 0.5);
+            color = mix(color, INK, max(penned(far, -4.9, 1.3, p, unit), penned(far, -0.7, 1.4, p, unit)));
         }
         case ROW {
-            let far = max(abs(p.x) - half.x, abs(p.y) - half.y);
-            cover = saturate(0.5 - far * unit) * 0.5;
-            color = vec3f(0.115, 0.098, 0.104);
-            let line = ruled(p.y, half.y - 0.6, 0.9, unit) * (1.0 - smoothstep(0.35, 1.0, abs(p.x) / half.x));
-            color = mix(color, gold, line);
-            cover = max(cover, line * 0.7);
+            // 줄마다 밑에 그은 가는 잉크 선
+            let line = penned(p.y, half.y - 0.6, 0.9, p, unit) * (1.0 - smoothstep(0.75, 1.0, abs(p.x) / half.x));
+            color = INK;
+            cover = line * 0.5;
         }
         case CHOSEN {
-            let far = pointed(p, half, 0.5);
-            let along = p.x / half.x * 0.5 + 0.5;
-            color = mix(vec3f(0.47, 0.06, 0.055), vec3f(0.17, 0.035, 0.045), smoothstep(0.0, 0.9, along));
-            color *= 0.72 + 0.34 * blot(p / vec2f(23.0, 3.0) + 60.0) + 0.24 * (1.0 - abs(p.y) / half.y);
-            color = mix(color, gold, ruled(far, -0.9, 1.5, unit));
-            cover = saturate(0.5 - far * unit) * 0.97;
+            // 마른 붓으로 한 번 그은 붉은 물감
+            let bristle = blot(vec2f(p.x / 46.0, p.y / 1.7) + 60.0);
+            let end = abs(p.x) - half.x + 2.0 + 16.0 * bristle * bristle;
+            let side = abs(p.y) - half.y + 0.5 + 2.2 * blot(vec2f(p.x / 11.0, sign(p.y) * 9.0) + 33.0);
+            cover = saturate(0.5 - max(end, side) * unit) * (0.9 + 0.1 * bristle);
+            color = DYE * (0.68 + 0.42 * bristle + 0.22 * blot(p / 13.0 + 5.0));
         }
-        case BAND {
-            let side = abs(p.x) / half.x;
-            let shown = 1.0 - smoothstep(0.5, 1.0, side);
-            let high = abs(p.y) - half.y;
-            cover = saturate(0.5 - high * unit) * shown * 0.95;
-            color = mix(vec3f(0.022, 0.018, 0.026), vec3f(0.085, 0.06, 0.066), blot(p / vec2f(60.0, 9.0) + 50.0));
-            let line = max(ruled(high, -3.6, 1.2, unit), saturate(0.5 - diamond(vec2f(p.x, high + 3.6), 3.6) * unit)) * shown;
-            color = mix(color, gold, line);
-            cover = max(cover, line);
+        case CELL {
+            // 물건을 놓는 칸. 귀퉁이에서 선이 서로 지나친다.
+            let q = abs(p) - half + 4.0;
+            let far = max(q.x, q.y);
+            let inside = saturate(0.5 - far * unit);
+            let cross = max(penned(q.x, 0.0, 1.2, p, unit), penned(q.y, 0.0, 1.2, p.yx, unit)) * saturate(0.5 - (far - 3.6) * unit);
+            let line = max(cross, 0.55 * ruled(far, -3.0, 0.6, unit) * inside);
+            color = INK;
+            cover = max(line, inside * (0.10 + 0.16 * smoothstep(-12.0, 0.0, far)));
         }
         case GAUGE {
             // 차 있는 정도는 `parts.x`다.
-            let slope = min(1.0, 7.0 / half.y);
-            let far = pointed(p, half, slope);
-            let edge = p.x + half.x - half.x * 2.0 * in.parts.x;
-            let round = sqrt(saturate(1.0 - pow(abs(p.y / half.y), 2.0)));
-            let flow = blot(vec2f(p.x / 9.0, p.y / 2.5) + 80.0);
-            var full = in.color.rgb * (0.42 + 0.5 * round + 0.28 * flow) + 0.22 * (1.0 - smoothstep(0.0, 0.55, abs(p.y / half.y + 0.45)));
-            full += in.color.rgb * 0.7 * smoothstep(-7.0, 0.0, edge);
-            color = mix(vec3f(0.035, 0.03, 0.038) * (0.6 + 0.9 * (p.y / half.y * 0.5 + 0.5)), full, saturate(0.5 - edge * unit) * step(0.0001, in.parts.x));
-            color = mix(color, vec3f(0.01), ruled(far, -2.0, 1.2, unit));
-            color = mix(color, gold, ruled(far, -0.8, 1.4, unit));
-            cover = saturate(0.5 - far * unit) * 0.97;
+            let far = boxed(p, half) + 0.6 * blot(p / 6.0 + 44.0);
+            let edge = p.x + half.x - half.x * 2.0 * in.parts.x + 1.6 * blot(vec2f(p.y / 2.0, 7.0));
+            let wash = 0.74 + 0.36 * blot(p / vec2f(19.0, 5.0) + 80.0);
+            let high = p.y / half.y;
+            // 아래쪽 그늘은 펜으로 그은 빗금이다.
+            let hatch = smoothstep(0.62, 0.8, abs(fract((p.x + p.y) / 4.2) * 2.0 - 1.0)) * smoothstep(-0.1, 0.8, high) * 0.4;
+            var full = in.color.rgb * wash * (1.0 - hatch);
+            full = mix(full, in.color.rgb * 0.45, smoothstep(-3.0, -0.4, edge));
+            color = mix(vec3f(0.105, 0.072, 0.045) * (0.85 + 0.3 * wash), full, saturate(0.5 - edge * unit) * step(0.0001, in.parts.x));
+            color = mix(color, INK * 0.5, ruled(far, -1.7, 1.2, unit));
+            color = mix(color, vec3f(0.66, 0.55, 0.37), ruled(far, -0.5, 1.0, unit));
+            cover = saturate(0.5 - far * unit);
         }
         case MEDAL {
-            let far = length(p) - half.x + 2.0;
-            let stud = min(diamond(vec2f(abs(p.x) - half.x + 3.6, p.y), 3.6), diamond(vec2f(p.x, abs(p.y) - half.y + 3.6), 3.6));
-            color = stone(p, half) * (0.75 + 0.8 * saturate(-far / half.x));
-            color = mix(color, vec3f(0.01), ruled(far, -3.0, 2.0, unit));
-            color = mix(color, gold, ruled(far, -1.1, 2.2, unit));
-            color = mix(color, gold, 0.45 * ruled(far, -5.4, 0.8, unit));
-            let gem = saturate(0.5 - stud * unit);
-            color = mix(color, gold * 1.2 * saturate(0.6 - stud), gem);
-            cover = max(saturate(0.5 - far * unit) * 0.96, gem);
+            let rough = 1.6 * blot(p / 5.0 + 25.0);
+            let far = length(p) - half.x + rough;
+            color = parchment(p, half, far, min(9.0, half.x * 0.4));
+            color = mix(color, INK, max(penned(length(p), half.x - 5.2, 1.3, p, unit), 0.7 * ruled(length(p), half.x - 7.6, 0.6, unit)));
+            cover = saturate(0.5 - far * unit);
         }
         case CURSOR {
-            let r = length(p);
-            let far = r - half.x * 0.8;
-            let spike = min(diamond(vec2f(abs(p.x) - half.x * 0.86, p.y * 1.8), half.x * 0.14), diamond(vec2f(abs(p.y) - half.y * 0.86, p.x * 1.8), half.x * 0.14));
-            color = gold * 1.25;
-            cover = max(ruled(far, 0.0, 1.6, unit), saturate(0.5 - spike * unit));
-            // 불씨처럼 둘레가 달아오른다.
-            let ember = 0.5 * exp(-abs(far) / 3.5) * saturate((half.x - r) / 4.0);
-            color = mix(vec3f(0.95, 0.36, 0.1), color, cover);
-            cover = max(cover, ember);
+            // 붓으로 두른 붉은 고리
+            let turn = atan2(p.y, p.x);
+            let far = length(p) - half.x * 0.8;
+            let press = 1.2 + 2.6 * blot(vec2f(turn * 1.4 + 9.0, 3.0));
+            cover = saturate((press / 2.0 - abs(far + 0.8 * sin(turn * 2.0 + 0.7))) * unit + 0.5) * (0.82 + 0.18 * blot(p / 2.0 + 12.0));
+            color = vec3f(0.62, 0.13, 0.07);
         }
         case RULE {
             let side = abs(p.x) / half.x;
-            cover = max(ruled(p.y, 0.0, 1.1, unit) * (1.0 - smoothstep(0.2, 1.0, side)), saturate(0.5 - diamond(p, min(half.y, 4.0)) * unit));
-            color = gold * 1.1;
+            let bead = min(diamond(p, min(half.y, 3.4)), length(vec2f(abs(p.x) - 9.0, p.y)) - 1.1);
+            cover = max(penned(p.y, 0.0, 1.3, p, unit) * (1.0 - smoothstep(0.45, 1.0, side)) * step(13.0, abs(p.x)), saturate(0.5 - bead * unit));
+            color = vec3f(0.80, 0.69, 0.48);
         }
         case KEY {
-            let q = abs(p) - half + 4.0;
-            let far = length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0) - 4.0;
-            color = mix(vec3f(0.2, 0.175, 0.17), vec3f(0.07, 0.06, 0.068), p.y / half.y * 0.5 + 0.5);
-            color = mix(color, vec3f(0.02), smoothstep(half.y - 3.4, half.y - 2.4, p.y));
-            color = mix(color, gold, ruled(far, -0.7, 1.2, unit));
-            cover = saturate(0.5 - far * unit) * 0.96;
+            let q = abs(p) - half + 3.0;
+            let far = length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0) - 3.0;
+            color = vec3f(0.84, 0.755, 0.57) * (0.94 + 0.1 * blot(p / 5.0 + 15.0));
+            // 눌리는 두께
+            color = mix(color, vec3f(0.44, 0.34, 0.21), smoothstep(half.y - 3.4, half.y - 2.8, p.y));
+            color = mix(color, INK, ruled(far, -0.7, 1.3, unit));
+            cover = saturate(0.5 - far * unit);
         }
         case HAZE {
             let rim = saturate((half - abs(p)) / min(half, vec2f(120.0, 34.0)));
             let soft = rim * rim * (3.0 - 2.0 * rim);
-            color = vec3f(0.02, 0.015, 0.024);
+            color = vec3f(0.028, 0.019, 0.013);
             cover = 0.8 * soft.x * soft.y;
+        }
+        case LAND {
+            // 지도의 땅. 물감은 가장자리에 고이고, 안에는 펜으로 그은 등고선이 있다.
+            let q = p + half * 3.0 + 400.0;
+            let far = boxed(p, half) + 1.3 * blot(q / 8.0);
+            let pool = smoothstep(-7.0, -0.5, far);
+            let high = blot(q / 27.0) * 0.7 + blot(q / 10.0 + 17.0) * 0.3;
+            let step = abs(fract(high * 7.0) - 0.5) / max(fwidth(high * 7.0), 0.001);
+            let line = max(penned(far, -0.8, 1.5, p, unit), 0.32 * saturate(1.0 - step));
+            color = mix(vec3f(1.0) * (0.86 + 0.26 * blot(q / 17.0 + 5.0) - 0.22 * pool), INK, line);
+            cover = saturate(0.5 - far * unit) * max(0.5 + 0.3 * pool, line);
         }
         default {
             // 가장자리로 갈수록 짙은 어둠
-            color = vec3f(0.018, 0.013, 0.02);
+            color = vec3f(0.024, 0.016, 0.011);
             cover = mix(0.8, 1.12, smoothstep(0.2, 1.3, length(p / half)));
         }
     }
@@ -348,9 +357,9 @@ fn pin(in: Varying) -> vec4f {
     let r = in.radius;
     let lean = vec2f(1.0 / tip, sqrt(1.0 - 1.0 / (tip * tip)));
     let far = min(length(p) - r, max(dot(p - vec2f(r * tip, 0.0), lean), r / tip - p.x));
-    // 검은 테, 금테, 사람의 색을 차례로 두른다.
+    // 검은 테, 종이 테, 사람의 색을 차례로 두른다.
     var fill = mix(in.border, in.color, saturate(0.5 - far - r * 0.24));
-    fill = mix(vec4f(0.52, 0.31, 0.09, 1.0), fill, max(saturate(0.5 - far - r * 0.14), smoothstep(r * 1.02, r * 1.2, p.x)));
+    fill = mix(vec4f(0.45, 0.32, 0.17, 1.0), fill, max(saturate(0.5 - far - r * 0.14), smoothstep(r * 1.02, r * 1.2, p.x)));
     fill = mix(vec4f(0.003, 0.002, 0.004, 1.0), fill, saturate(0.5 - far - 1.3));
     let alpha = fill.a * saturate(0.5 - far);
     return vec4f(fill.rgb * alpha, alpha);
