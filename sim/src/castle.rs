@@ -832,6 +832,9 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
         return Input { jump: talk.typed() && talk.ticks % 60 < 2, ..Default::default() };
     }
     let (Some(p), Some(floor)) = (&w.players[i], &w.level.floor) else { return Input::default() };
+    if let Some(input) = w.bout_bot(i) {
+        return input;
+    }
     if !p.active() {
         return Input::default();
     }
@@ -896,7 +899,7 @@ mod tests {
                 assert!(w.time() < 60 * 900, "{players}인 {:?} {at:?} 보스 {:?} 이야기 {:?} {:?}", w.place(), w.level.floor.as_ref().unwrap().boss.as_ref().map(|b| (b.hp, b.phase, b.act, b.pos)), w.talk.is_some(), w.told);
             }
             use Place::*;
-            assert_eq!(order, [Garden, Hub, Clock, Hub, Crystal, Hub, Heart, Throne]);
+            assert_eq!(order, [Garden, Shop, Hub, Clock, Hub, Crystal, Hub, Heart, Throne]);
             assert_eq!(w.party.cleared, [Garden, Clock, Crystal, Heart, Throne]);
             println!("{players}인 전체 {:.0}초, 레벨 {}, 기절 {}", w.tick as f32 / 60.0, w.party.level, w.faints);
         }
@@ -1102,7 +1105,7 @@ mod tests {
         let stamps = [
             (Place::Hub, 0x9181_83a3_5bee_fd64),
             (Place::Rooms, 0xc529_b6fe_b50e_519f),
-            (Place::Garden, 0x6e6ee504cda74a),
+            (Place::Garden, 0x78e965228fa632b6),
             (Place::Clock, 0x54ae_a7a3_3ea6_2cdd),
             (Place::Crystal, 0x4dcd_4f23_0b91_e10d),
             (Place::Heart, 0x899a_c0eb_ab10_49f1),

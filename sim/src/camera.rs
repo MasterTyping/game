@@ -735,7 +735,8 @@ impl Camera {
             let right = dir.cross(Vec3::Y);
             let [left, right_gap] = [-right, right].map(|side| level.gap(pose.eye, side * ASIDE).min(level.gap(head, side * ASIDE)));
             let aside = right * ASIDE * if left < 1.0 && right_gap < 1.0 { (right_gap - left) / 2.0 } else { right_gap - left };
-            self.aside += (aside - self.aside) * ease(0.1);
+            // 벽에 눌려 가까이 선 눈은 조금만 비켜도 화면이 홱 돈다.
+            self.aside += ((aside - self.aside) * ease(0.1)).clamp_length_max(pose.eye.distance(pose.target) * 0.04);
             pose.eye += self.aside;
         } else {
             if let (View::Chase { way: Way::Hall(_), .. }, Some(f)) = (view, &level.floor) {
@@ -873,6 +874,7 @@ impl World {
             std::array::from_fn(|i| floor?.zone(spot(self.players[i].as_ref()?), self.cameras[i].zone));
         // 둘이 떨어진 거리는 보지 않는다. 화면의 수는 방과, 함께 보겠다고 적은 구역만 정한다.
         let shared = match (floor, &self.players) {
+            _ if self.bout.is_some() => self.bout.as_ref().map(|b| b.view(self.bout_origin())),
             (Some(f), [Some(a), Some(_)]) => f.shared.iter().find(|s| s.0 == f.room(spot(a))).map(|s| s.1),
             _ => None,
         };
@@ -907,7 +909,7 @@ impl World {
         let framed = |pose: Pose| self.players.iter().flatten().filter(|p| p.active()).all(|p| pose.frames(p.pos));
         self.reveal = self.reveal.filter(|&(view, ticks, [least, most])| least != most || view.timed(ticks as f32 / most as f32).middle().is_some_and(framed));
         // 움직이는 화면은 온 화면에 한 번만 보여 준다. 끝나면 둘로 갈라지며 저마다의 사람에게 내려온다.
-        self.one_screen = shared.is_some() || joint || !self.solo() && matches!(self.reveal, Some((View::Rail { .. }, ..)));
+        self.one_screen = shared.is_some() && (self.bout.is_none() || !self.solo()) || joint || !self.solo() && matches!(self.reveal, Some((View::Rail { .. }, ..)));
         let slow = if self.calm { CALM } else { 1.0 };
         // `render.rs`에서 그리는 화면의 비율. 좁거나 납작하면 시야를 맞춰 넓히고 좁힌다.
         let wide = if self.solo() || self.one_screen { 16.0 / 9.0 } else if self.stacked() { 2.2 } else { 1.1 };
@@ -1533,7 +1535,8 @@ mod tests {
         for place in PLACES.into_iter().filter(|p| *p != Place::Hub) {
             for (people, calm) in [(1, false), (1, true), (2, false), (2, true)] {
                 let mut w = World::new(Level::of(place));
-                w.calm = calm;
+                // 놀이로 겨루는 화면은 `garden::bout`이 본다.
+                (w.calm, w.games) = (calm, false);
                 (0..people).for_each(|i| w.join(i));
                 let floor = w.level.floor_mut();
                 let start = floor.stage.field(0).map_or(floor.boss.as_ref().unwrap().home.with_y(0.0) * Vec3::X - Vec3::X * 12.0, |f| f.start());

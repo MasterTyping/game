@@ -842,7 +842,9 @@ impl App {
             pads::draw(&mut ui, console, &self.settings.pad, &self.connected(), true, self.started.elapsed().as_secs_f32());
         }
         // 화면을 차분하게 두면 촛불이 흔들리지 않는다.
-        let mood = hall::Mood { flicker: if self.settings.calm { 0.0 } else { self.mood.flicker }, ..self.mood };
+        // 놀이로 겨루는 곳은 성 위의 트인 하늘이다.
+        let mood = if self.world.bout.is_some() { hall::Mood::OPEN } else { self.mood };
+        let mood = hall::Mood { flicker: if self.settings.calm { 0.0 } else { mood.flicker }, ..mood };
         Frame { veil, under, views, heroes, instances, bones, ui: ui.quads, time, sky: models::sky(&self.world.level, self.settings.calm), mood, lamps: self.lamps.clone(), walls: models::covers(&self.world) }
     }
 
@@ -1332,6 +1334,7 @@ fn main() {
     // 확인용. `--boss`나 `--boss=2`: `--place`의 보스 방에서, 적은 단계(1~10)부터 시작한다.
     let boss = std::env::args().find_map(|a| if a == "--boss" { Some(1) } else { a.strip_prefix("--boss=")?.parse::<usize>().ok() });
     if let Some(phase) = boss {
+        world.story = false;
         world.face_boss(phase.saturating_sub(1));
     }
     // 확인용. `--room=3`: `--place`의 그 방에서 시작한다. 방은 서쪽부터 0번이다.

@@ -3,7 +3,7 @@
 //! ```text
 //!   회랑 ─(지름길)─ 가시 폐허 ═(반쪽 열쇠 둘)═ 성문 뜰 → 무대
 //!    │                  │                        │(지름길)
-//!   앞뜰 ═(회랑 열쇠)═ 과수원 ═(과수원 열쇠)═ 풍차 뜰
+//!   앞뜰 ═(회랑 열쇠)═ 과수원 ───────────── 풍차 뜰
 //! ```
 
 use std::cell::RefCell;
@@ -126,14 +126,13 @@ pub(super) fn build(l: &mut Level) {
         let n = n as f32;
         l.wall(v(150.0 + n * 1.2, 0.0, -42.0), v(WIDE, 0.4 * (n + 1.0), -14.0), Look::Prop);
     }
-    l.zone(v(-1.0, -20.0, north), v(WIDE + 1.0, 60.0, south), View::Chase { way: Way::Line(v(1.0, 0.0, -0.4).normalize()), shot: Shot { back: 10.5, up: 5.0, lens: 62.0, ..FOLLOW } });
+    l.zone(v(-1.0, -20.0, north), v(WIDE + 1.0, 60.0, south), View::Chase { way: Way::Line(v(1.0, 0.0, -0.4).normalize()), shot: Shot { back: 12.5, up: 6.5, lens: 60.0, ..FOLLOW } });
 }
 
 /// 무리의 번호. 다 쓰러지면 켜진다.
 pub const FRONT: usize = 20;
 pub const GARTH_PACK: usize = 21;
 pub const ABBOT: usize = 22;
-/// 이 무리를 물리치면 가시 폐허의 문이 열린다.
 pub const GROVE: usize = 23;
 pub const REEVE: usize = 24;
 pub const ROOFLESS: usize = 25;
@@ -144,8 +143,8 @@ pub const MILLER: usize = 29;
 /// 이 무리를 물리치면 무대의 문이 열린다.
 pub const GATE: usize = 32;
 /// 궤에 든 열쇠의 번호와, 그 열쇠로 여는 문의 번호.
-const KEYS: [usize; 2] = [35, 36];
-pub(super) const LOCKS: [usize; 3] = [40, 41, 42];
+const KEY: usize = 35;
+pub(super) const LOCKS: [usize; 2] = [40, 42];
 /// 건너편에서만 울리는 지름길의 종.
 const SHORT: [usize; 2] = [50, 51];
 /// 능력의 구슬과 자리.
@@ -184,8 +183,8 @@ fn things(l: &mut Level) {
     for (loot, after, group, spot) in [
         (Loot::Coins(8), Some(FRONT), 11, at(51.0, 52.0)),
         (Loot::Ware(Ware::Ring), Some(GARTH_PACK), 11, at(28.5, -20.0)),
-        (Loot::Key, Some(ABBOT), KEYS[0], at(28.5, -53.5)),
-        (Loot::Key, Some(REEVE), KEYS[1], at(108.0, 52.5)),
+        (Loot::Key, Some(ABBOT), KEY, at(28.5, -53.5)),
+        (Loot::Coins(12), Some(REEVE), 11, at(108.0, 52.5)),
         (Loot::Key, Some(THORN), HALVES, at(87.0, -42.5)),
         (Loot::Key, Some(MILLER), HALVES, at(163.0, 50.5)),
         (Loot::Coins(10), Some(SOUTH_RUIN), 11, at(87.0, -9.0)),
@@ -200,14 +199,14 @@ fn things(l: &mut Level) {
         l.switch(SwitchKind::Seed, 12, v(x, 0.7, z));
     }
 
-    // 문: 자물쇠 셋과 무리가 지키는 하나, 건너편의 종으로 여는 지름길 둘
-    for (way, group) in [(1, LOCKS[0]), (4, LOCKS[1]), (5, LOCKS[2]), (3, GROVE), (2, SHORT[0]), (6, SHORT[1])] {
+    // 문: 자물쇠 둘과, 건너편의 종으로 여는 지름길 둘
+    for (way, group) in [(1, LOCKS[0]), (5, LOCKS[1]), (2, SHORT[0]), (6, SHORT[1])] {
         let ([x, z], [half, tall]) = (WAYS[way], ARCH);
         let half = if z == WALLS.1 { v(half, 0.0, 0.4) } else { v(0.4, 0.0, half) };
         let block = l.wall(at(x, z) - half, (at(x, z) + half).with_y(tall), Look::Gate(group));
         slide(l, group, block, Vec3::NEG_Y * (tall + 0.2), true);
     }
-    for ((key, group), way) in [KEYS[0], KEYS[1], HALVES].into_iter().zip(LOCKS).zip([1, 4, 5]) {
+    for ((key, group), way) in [KEY, HALVES].into_iter().zip(LOCKS).zip([1, 5]) {
         l.switch(SwitchKind::Lock(key), group, v(WAYS[way][0] - 2.4, 1.4, WAYS[way][1]));
     }
     l.switches.push(bell(SHORT[0], v(60.0, 1.8, -33.0), None));
@@ -346,20 +345,16 @@ pub(super) fn roam(bot: &Bot, goal: Vec3) -> Option<Input> {
     Some(Input { jump: bot.hop(step), ..bot.walk(p.pos + way * 4.0) })
 }
 
-/// 땅의 처음부터 무대의 문까지 가는 자동 입력.
-pub(super) fn bot(bot: &Bot) -> Input {
-    let (w, p) = (bot.w, bot.p);
+/// 다음에 할 일이 있는 자리. 길을 이끄는 빛과 자동 입력이 함께 쓴다.
+pub fn goal(w: &World) -> Vec3 {
     let level = &w.level;
-    if let Some(input) = crate::foes::duel(bot) {
-        return input;
-    }
     let orb = |skill: Skill| level.switches.iter().find(|s| s.kind == SwitchKind::Orb(skill) && s.on_until == 0 && !w.can(skill)).map(|s| s.pos);
     let pack = |group: usize| level.enemies.iter().find(|e| e.alive && e.pack == Some(group)).map(|e| e.home);
     let chest = |after: usize| level.switches.iter().find(|s| s.on_until == 0 && matches!(s.kind, SwitchKind::Chest { after: Some(g), .. } if g == after)).map(|s| s.pos);
     let gate = |group: usize| level.switches.iter().find(|s| s.group == group && s.on_until == 0).map(|s| s.pos);
     let guarded = |group: usize| pack(group).or_else(|| chest(group));
     let find = || level.floor.as_ref().and_then(|f| f.finds.first()).map(|f| f.0);
-    let goal = None
+    None
         .or_else(|| orb(Skill::Wind))
         .or_else(|| guarded(FRONT))
         .or_else(|| orb(Skill::Water))
@@ -368,19 +363,37 @@ pub(super) fn bot(bot: &Bot) -> Input {
         .or_else(|| guarded(ABBOT))
         .or_else(|| orb(Skill::DoubleJump))
         .or_else(|| gate(LOCKS[0]))
-        .or_else(|| pack(GROVE))
         .or_else(|| orb(Skill::Earth))
         .or_else(find)
-        .or_else(|| guarded(REEVE))
-        .or_else(|| pack(ROOFLESS))
         .or_else(|| orb(Skill::Fire))
         .or_else(|| guarded(THORN))
-        .or_else(|| gate(LOCKS[1]))
         .or_else(|| orb(Skill::Beast))
         .or_else(|| guarded(MILLER))
-        .or_else(|| gate(LOCKS[2]))
+        .or_else(|| gate(LOCKS[1]))
         .or_else(|| pack(GATE))
-        .unwrap_or(DOOR);
+        .unwrap_or(DOOR)
+}
+
+/// `from`에서 다음 할 일까지 벽을 돌아가는 길의 앞쪽 `count`걸음. 한 걸음은 1m다.
+pub fn trail(w: &World, from: Vec3, count: usize) -> Vec<Vec3> {
+    let steps = field(w, goal(w));
+    let mut at = cell(from);
+    let mut way = vec![];
+    while way.len() < count && steps[at] > 1 {
+        let Some(next) = beside(at, &|n| steps[n] == u32::MAX).min_by_key(|&n| steps[n]) else { break };
+        at = next;
+        way.push(middle(at).with_y(from.y));
+    }
+    way
+}
+
+/// 땅의 처음부터 무대의 문까지 가는 자동 입력.
+pub(super) fn bot(bot: &Bot) -> Input {
+    let (w, p) = (bot.w, bot.p);
+    if let Some(input) = crate::foes::duel(bot) {
+        return input;
+    }
+    let goal = goal(w);
     let lead = bot.i == 0 || w.players[0].as_ref().is_none_or(|q| q.pos.distance(goal) > 4.0);
     if w.chest(p.pos).is_some() || goal == DOOR && p.pos.distance(goal) < 1.8 && p.ground.is_some() {
         return Input { special: lead && !p.held.special, ..Default::default() };

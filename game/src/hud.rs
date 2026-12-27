@@ -2,6 +2,7 @@
 
 use glam::{Vec2, Vec2Swizzles, Vec3, Vec4};
 use sim::boss::Boss;
+use sim::garden::bout::{Bout, GAMES, Game, READY};
 use sim::camera::Pose;
 use sim::castle::{DEPTH, Floor, Place};
 use sim::level::{Look, SwitchKind};
@@ -239,6 +240,7 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t:
     if let [Some(a), Some(b)] = &world.players
         && !world.paused()
         && world.finished.is_none()
+        && world.bout.is_none()
     {
         for (n, &(pose, rect)) in views.iter().enumerate() {
             // 제 화면에는 동료만, 함께 보는 화면에는 밖으로 나간 사람만 띄운다.
@@ -260,7 +262,8 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t:
         ui.rect(axis * (middle - 2.0 * k), axis * 4.0 * k + axis.yx() * ui.size, rgba(INK, 1.0), 0.0);
         ui.rect(axis * (middle - 0.5 * k), axis * k + axis.yx() * ui.size, rgba(LEAF[1], 0.55), 0.0);
     }
-    for &i in players.iter().filter(|_| !hidden) {
+    // 놀이로 겨룰 때는 체력도 대롱도 쓰지 않는다.
+    for &i in players.iter().filter(|_| !hidden && world.bout.is_none()) {
         let top = second.filter(|_| i == 1).map_or(0.0, |at| at.y);
         status(ui, world, i, app.worn[i], beasts[i], devices[i], pad, top, k);
     }
@@ -268,6 +271,11 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t:
         _ if players.is_empty() || hidden => {}
         // 상점은 방 하나라 지도가 없고, 바깥의 시계도 멈춰 있다.
         Some(floor) if floor.place == Place::Shop => {}
+        Some(_) if world.bout.is_some() => {
+            if world.menu.is_none() && let Some(bout) = &world.bout {
+                board(ui, bout, buttons(devices[players[0]], pad), k);
+            }
+        }
         Some(floor) => {
             map(ui, world, floor, second.is_some(), k);
             if let Some(boss) = floor.fighting().filter(|_| world.menu.is_none() && world.talk.is_none()) {
@@ -710,7 +718,8 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, aside: bool, k: f32) {
             ui.rect(a, (b - a).max(Vec2::splat(2.0 * k)), color, 0.0);
         }
     }
-    floor.coins.iter().filter(|p| seen(p)).for_each(|&p| dot(ui, p, 4.0, GOLD));
+    // 뜰에서는 갈 길이 묻히지 않게 동전과 적을 찍지 않는다.
+    floor.coins.iter().filter(|p| !court && seen(p)).for_each(|&p| dot(ui, p, 4.0, GOLD));
     let ripe = world.level.fruits.iter().filter(|f| f.ripe_at <= world.tick).map(|f| f.pos);
     let foes = world.level.enemies.iter().filter(|e| e.alive).map(|e| e.pos);
     // 작게 줄이면 어두워 보여 밝힌다.
@@ -734,7 +743,12 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, aside: bool, k: f32) {
     // 과일은 많아서 작게 찍는다.
     ripe.filter(seen).for_each(|p| ui.icon(Icon::Berry, spot(p) - small * 0.32, small * 0.64, Vec4::ONE));
     if court {
-        foes.filter(seen).for_each(|p| dot(ui, p, 6.0, BLOOD));
+        // 길을 이끄는 빛과 그 빛이 닿는 곳
+        if let Some(p) = world.players.iter().flatten().next() {
+            sim::garden::grounds::trail(world, p.pos, 400).into_iter().skip(3).step_by(5).for_each(|p| dot(ui, p, 3.5, GOLD));
+        }
+        let beat = 11.0 + 4.0 * (world.tick as f32 * 0.08).sin();
+        dot(ui, sim::garden::grounds::goal(world), beat, GOLD);
         // 무리가 지키는 궤만 알려 준다. 숨은 궤와 씨앗은 스스로 찾는다.
         for s in world.level.switches.iter().filter(|s| s.on_until == 0 && matches!(s.kind, SwitchKind::Chest { after: Some(_), .. })) {
             mark(ui, Icon::Key, s.pos, Vec4::ONE);
@@ -767,6 +781,34 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, aside: bool, k: f32) {
         count(Icon::Key, Vec4::ONE, world.keys().to_string());
     }
     ui.text(&clock(world.time()), line + Vec2::new(358.0, 0.0) * k, 18.0 * k, rgba(ASH, 1.0), Align::Right);
+}
+
+/// 팔랑과의 승부. 몇째 판인지와 이길 때까지 남은 몫, 모은 동전을 보이고, 판이 열릴 때 이름과 쓰는 버튼을 알린다.
+fn board(ui: &mut Ui, bout: &Bout, keys: Buttons, k: f32) {
+    let size = Vec2::new(420.0, 14.0) * k;
+    let at = Vec2::new((ui.size.x - size.x) / 2.0, 44.0 * k);
+    ui.frame(Style::Haze, at - Vec2::new(80.0, 50.0) * k, size + Vec2::new(160.0, 96.0) * k, k, Vec4::ONE);
+    let (name, lines): (&str, Vec<(&str, &str)>) = match bout.game() {
+        Game::Flight => ("구름 비행", vec![(&keys.attack, "쏘기"), ("", "종을 쏘아 올려 받는다")]),
+        Game::Balloon => ("방울 싸움", vec![(&keys.jump, "날갯짓"), ("", "위에서 부딪친다")]),
+        Game::Maze => ("거울 미로", vec![("", "등불의 양옆에 함께 선다")]),
+        Game::Run => ("바람 추격", vec![(&keys.jump, "뛰기"), (&keys.attack, "쏘기"), ("", "바위와 구덩이를 넘는다")]),
+        Game::Duel => ("마지막 대련", vec![(&keys.attack, "치기"), (&keys.jump, "뛰기"), ("", "위로 오면 숙이고 아래로 오면 뛴다")]),
+    };
+    outlined(ui, tr(name), at - Vec2::Y * 27.0 * k, 19.0 * k, rgba(CREAM, 1.0), Align::Left);
+    outlined(ui, &format!("{} / {}", bout.round + 1, GAMES.len()), at + Vec2::new(size.x, -26.0 * k), 17.0 * k, rgba(CREAM, 1.0), Align::Right);
+    ui.gauge(at, size, bout.part(), rgba(0x6cb4cc, 1.0), k * 0.8);
+    ui.icon(Icon::Coin, at + Vec2::new(size.x / 2.0 - 26.0 * k, 20.0 * k), 24.0 * k, Vec4::ONE);
+    ui.text(&bout.coins.to_string(), at + Vec2::new(size.x / 2.0 + 4.0 * k, 22.0 * k), 18.0 * k, rgba(CREAM, 1.0), Align::Left);
+    let middle = ui.size / 2.0;
+    if bout.won > 0 {
+        gilded(ui, tr("이겼다!"), middle - Vec2::Y * 120.0 * k, 64.0 * k, 1.0, Align::Center);
+    } else if bout.ticks < READY + 30 {
+        let shown = ((READY + 30 - bout.ticks) as f32 / 30.0).min(1.0);
+        ui.frame(Style::Haze, middle - Vec2::new(420.0, 190.0) * k, Vec2::new(840.0, 200.0) * k, k, Vec4::ONE.with_w(shown));
+        gilded(ui, tr(name), middle - Vec2::Y * 160.0 * k, 60.0 * k, shown, Align::Center);
+        prompts(ui, &lines, middle - Vec2::Y * 70.0 * k, 24.0 * k, 780.0 * k, rgba(CREAM, shown), Align::Center);
+    }
 }
 
 /// 보스의 이름, 체력, 약점.

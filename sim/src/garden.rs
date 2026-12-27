@@ -10,6 +10,7 @@ use crate::level::Level;
 use crate::rooms::Bot;
 use crate::{DT, Input, World};
 
+pub mod bout;
 pub mod grounds;
 pub mod hill;
 
@@ -655,8 +656,6 @@ mod tests {
         let cases: Vec<(Option<Skill>, Vec3, Vec3, Shut)> = vec![
             (None, Vec3::new(53.0, 0.5, 30.0), Vec3::X, Box::new(east(57.0))),
             (None, Vec3::new(53.0, 0.5, -27.0), Vec3::X, Box::new(east(57.0))),
-            (None, Vec3::new(85.0, 0.5, 7.0), Vec3::NEG_Z, Box::new(north(3.0))),
-            (None, Vec3::new(109.0, 0.5, 30.0), Vec3::X, Box::new(east(113.0))),
             (None, Vec3::new(109.0, 0.5, -27.0), Vec3::X, Box::new(east(113.0))),
             (None, Vec3::new(141.0, 0.5, 7.0), Vec3::NEG_Z, Box::new(north(3.0))),
             (Some(Skill::Wind), Vec3::new(17.8, 0.5, 10.5), Vec3::NEG_Z, Box::new(niche(0))),
@@ -716,9 +715,9 @@ mod tests {
     fn keys_come_from_guarded_chests() {
         let mut w = garden(1);
         let chests: Vec<_> = w.level.switches.iter().filter_map(|s| match s.kind { SwitchKind::Chest { loot: Loot::Key, after } => Some((s.pos, after.unwrap())), _ => None }).collect();
-        assert_eq!(chests.len(), 4);
+        assert_eq!(chests.len(), 3);
         let shut = |w: &World| w.level.gates.iter().filter(|g| g.t == 0.0 && g.closed.x < grounds::WIDE).count();
-        assert_eq!(shut(&w), 6);
+        assert_eq!(shut(&w), 4);
         w.drain = false;
         for (n, (at, pack)) in chests.into_iter().enumerate() {
             put(&mut w, 0, at.x + 1.0, 0.5, at.z);
@@ -730,12 +729,12 @@ mod tests {
             wait(&mut w, 1);
             assert_eq!(w.keys(), purse + 1, "{n} {at}");
         }
-        assert!(holds_key(&w) && shut(&w) == 6);
-        for (n, way) in [1, 4, 5].into_iter().enumerate() {
+        assert!(holds_key(&w) && shut(&w) == 4);
+        for (n, way) in [1, 5].into_iter().enumerate() {
             let [x, z] = grounds::WAYS[way];
             put(&mut w, 0, x - 3.0, 0.5, z);
             wait(&mut w, 90);
-            assert!(shut(&w) == 5 - n && w.keys() == [3, 2, 0][n], "{way} {} {}", shut(&w), w.keys());
+            assert!(shut(&w) == 3 - n && w.keys() == [2, 0][n], "{way} {} {}", shut(&w), w.keys());
         }
     }
 
@@ -830,7 +829,7 @@ mod tests {
     #[test]
     fn one_player_unlocks_everything() {
         use grounds::*;
-        const OPEN: &[usize] = &[FRONT, GARTH_PACK, ABBOT, GROVE, REEVE, THORN, MILLER, GATE, LOCKS[0], LOCKS[1], LOCKS[2]];
+        const OPEN: &[usize] = &[FRONT, GARTH_PACK, ABBOT, THORN, MILLER, GATE, LOCKS[0], LOCKS[1]];
         let on = |name, from, lit, play, ticks| Route { name, from, needs: &[], wand: None, lit, play, ticks };
         fn camp(w: &World, i: usize, n: usize) -> Input {
             roam(&hero(w, i), state(w).camps[n]).unwrap_or_default()
@@ -855,6 +854,19 @@ mod tests {
             on("뜰의 나머지", start, OPEN, sweep, 60 * 420),
         ];
         crate::solo::everything(Place::Garden, 0, &routes);
+    }
+
+    /// 길을 이끄는 빛은 완주하는 내내 발 앞에서 다음 할 일까지 끊기지 않고 이어진다.
+    #[test]
+    fn the_guiding_light_always_leads_on() {
+        let mut lost = 0;
+        play(garden(1), "빛", |w| if w.tick % 60 == 0 {
+            let (from, to) = (w.players[0].as_ref().unwrap().pos, grounds::goal(w));
+            let end = grounds::trail(w, from, 400).last().copied().unwrap_or(from);
+            // 벽에 바짝 붙어 막힌 칸에 선 때는 잠깐 끊긴다.
+            lost = if (end - to).with_y(0.0).length() < 3.0 { 0 } else { lost + 1 };
+            assert!(lost < 4, "{from} {to} {end}");
+        });
     }
 
     /// 떨어지지 않고 `way`의 자리를 차례로 밟는다.

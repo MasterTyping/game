@@ -732,6 +732,8 @@ pub(crate) enum Way {
     Passage(usize, usize),
     Floor(Place),
     Shop,
+    /// 안뜰로 옮긴 뒤 곧바로 그곳의 가게로 든다.
+    Market,
     Back,
 }
 
@@ -780,7 +782,7 @@ impl Way {
     fn beats(self) -> Beats {
         match self {
             Way::Passage(..) => ROOM,
-            Way::Floor(_) => GRAND,
+            Way::Floor(_) | Way::Market => GRAND,
             Way::Shop | Way::Back => LIGHT,
         }
     }
@@ -835,6 +837,11 @@ impl World {
                 Way::Floor(place) if place == Place::Rooms || self.place() == Place::Rooms && place == Place::Garden => self.cross(place),
                 Way::Floor(place) => self.enter(place),
                 Way::Shop => self.go_in(door),
+                Way::Market => {
+                    self.enter(Place::Hub);
+                    let door = self.level.floor_mut().doors.iter().find(|d| d.to == Place::Shop).map_or(Vec3::INFINITY, |d| d.pos);
+                    self.go_in(door);
+                }
                 Way::Back => self.go_out(),
             }
             // 새 층을 열면 하던 전환과 그사이 창을 떠나 멈춘 것이 지워진다. 새로 선 사람에게도 누르고 있던 버튼을 알린다.
@@ -1589,6 +1596,8 @@ mod tests {
         for ticks in [1, ROOM.swap - 1, ROOM.swap + 1, ROOM.open + 1] {
             for gone in 0..2 {
                 let mut w = World::new(Level::of(Place::Garden));
+                // 언덕에 들어서자마자 승부가 시작되면 문 앞에 선 자리를 볼 수 없다.
+                w.games = false;
                 w.join(0);
                 w.join(1);
                 let end = w.level.floor.as_ref().unwrap().passages[0].ends[1].0;

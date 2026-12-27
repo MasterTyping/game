@@ -71,6 +71,7 @@ const SNAP: f32 = 0.4;
 
 // 전투 조절값.
 const AIM_RANGE: f32 = 25.0;
+const AIM_WIDE: f32 = -0.2; // 정원에서는 옆의 적까지 겨눈다
 const AIM_COS: f32 = 0.6; // 정면에서 약 53도까지 자동으로 겨눈다
 const POUND_SPEED: f32 = 28.0;
 const POUND_RADIUS: f32 = 3.5;
@@ -710,6 +711,10 @@ pub struct World {
     fade: Option<shop::Fade>,
     /// 상점에 있는 동안 멈춰 있는 바깥.
     outside: Option<shop::Outside>,
+    /// 팔랑과 놀이로 겨루는 중.
+    pub bout: Option<garden::bout::Bout>,
+    /// 끄면 팔랑이 예전처럼 언덕에서 싸운다. 도둑과 공주가 빌려 쓰는 공격을 시험한다.
+    pub games: bool,
     /// 규칙을 멈추고 보여 주는 연출.
     cinema: cinema::Cinema,
     /// 그림이 세운, 눈앞을 가리는 것. 규칙에는 닿지 않고 연출의 눈만 비켜 간다.
@@ -761,6 +766,8 @@ impl World {
             calm: false,
             fade: None,
             outside: None,
+            bout: None,
+            games: true,
             cinema: Default::default(),
             clutter: vec![],
             reveal: None,
@@ -903,7 +910,7 @@ impl World {
         self.notices.clear();
         self.finished = None;
         self.entered = self.tick;
-        (self.menu, self.fade, self.reveal, self.outside) = (None, None, None, None);
+        (self.menu, self.fade, self.reveal, self.outside, self.bout) = (None, None, None, None, None);
         self.cinema = Default::default();
         self.ways.clear();
         let joined = self.players.each_ref().map(Option::is_some);
@@ -946,6 +953,10 @@ impl World {
         self.unfilm();
         self.tick += 1;
         self.notices.retain(|n| self.tick - n.tick < n.event.ticks());
+        if self.step_bout(inputs) {
+            self.step_cameras();
+            return;
+        }
         self.level.spring = if self.party.has(Ware::Boots) { 1.2 } else { 1.0 };
         self.step_devices();
         for (i, input) in inputs.into_iter().enumerate() {
@@ -1008,7 +1019,9 @@ impl World {
                         _ => Place::Hub,
                     };
                     let end = self.level.length() - 1.0;
-                    self.go(Way::Floor(next), self.level.at(end), -self.level.dir(end));
+                    // 정원을 마치면 모은 동전을 들고 안뜰의 가게로 간다.
+                    let way = if self.place() == Place::Garden { Way::Market } else { Way::Floor(next) };
+                    self.go(way, self.level.at(end), -self.level.dir(end));
                 }
                 return;
             }
@@ -1824,7 +1837,7 @@ impl World {
             // 성에서는 벽 너머를 겨누지 않는다.
             .filter(|&at| self.level.same_room(at, from))
             .map(|at| at - from)
-            .filter(|to| to.length() < AIM_RANGE && ahead(to) > AIM_COS)
+            .filter(|to| to.length() < AIM_RANGE && ahead(to) > if self.place() == Place::Garden { AIM_WIDE } else { AIM_COS })
             .min_by(|a, b| {
                 // 나란한 표적은 바라보는 쪽을 고른다.
                 let cost = |to: &Vec3| to.length() * 0.3 - ahead(to) * 60.0;

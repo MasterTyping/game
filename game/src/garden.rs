@@ -14,6 +14,7 @@ use crate::render::{Instance, PLAIN, STONE};
 use crate::rooms;
 use crate::shapes::Shape::*;
 
+pub mod bout;
 pub mod grounds;
 pub mod gallery;
 pub mod well;

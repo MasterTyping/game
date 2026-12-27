@@ -108,6 +108,24 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
     for n in 0..4 {
         timber(out, MillSail, hub, west * Quat::from_rotation_z(-turn - n as f32 * FRAC_PI_2), Vec3::new(0.62, 0.8, 0.8));
     }
+    // 다음에 갈 곳으로 흐르는 빛. 저마다의 발 앞에서 시작한다.
+    if world.room() != Some(0) || world.paused() {
+        return;
+    }
+    let glow = hex(0xffd488);
+    for p in world.players.iter().flatten().filter(|p| p.active()) {
+        for (n, spot) in sim::garden::grounds::trail(world, p.pos, 36).into_iter().enumerate().skip(2) {
+            let Some(ground) = world.level.ground_below(spot + Vec3::Y).filter(|g| g.dist < 6.0) else { continue };
+            // 밝은 물결이 가는 쪽으로 달린다.
+            let wave = (time * 1.4 - n as f32 / 7.0).rem_euclid(1.0);
+            let bright = (0.5 + 0.7 * (1.0 - wave).powi(2)) * (1.0 - n as f32 / 40.0);
+            let foot = spot + Vec3::Y * (1.0 - ground.dist);
+            fx::sprite(out, foot + Vec3::Y * (0.35 + 0.12 * (time * 2.0 + n as f32).sin()), 0.8 + 0.5 * bright, (glow, bright), (0, 0.0, 0.0));
+            fx::floor(out, foot + Vec3::Y * 0.06, 1.3, (glow, 0.8 * bright), (0, 0.0));
+        }
+    }
+    let end = sim::garden::grounds::goal(world);
+    fx::sprite(out, end + Vec3::Y * (2.6 + 0.2 * (time * 2.0).sin()), 3.0, (glow, 1.0), (0, 0.0, 0.0));
 }
 
 /// 볕에 바랜 나무로 짠 것.

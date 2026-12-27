@@ -770,7 +770,7 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
     if let Some(boss) = standing {
         let at = boss.prev_pos.lerp(boss.pos, t);
         match boss.kind {
-            Place::Garden if boss.hp > 0.0 => garden::omen(out, boss, at),
+            Place::Garden if boss.hp > 0.0 && world.bout.is_none() => garden::omen(out, boss, at),
             Place::Clock => clock::omen(out, boss, &floor.stage, at),
             Place::Crystal => crystal::omen(out, boss, at, time),
             Place::Heart => heart::omen(out, boss, &floor.stage, at, time),
@@ -1427,6 +1427,11 @@ pub fn actors(
         nets(&mut out, world, floor, alive);
         match floor.place {
             Place::Hub => hub::awake(&mut out, world, alive),
+            Place::Garden => {
+                if let Some(bout) = &world.bout {
+                    garden::bout::scene(&mut Stage { out: &mut out, bones: &mut bones }, troupe, world, bout, t, time);
+                }
+            }
             Place::Clock => clock::alive(&mut out, floor, time),
             Place::Crystal => crystal::alive(&mut out, time),
             Place::Heart => {
@@ -1454,6 +1459,9 @@ pub fn actors(
         let first = out.len();
         rings[i] = Some(player(&mut out, &mut bones, world, (i, p), t, &casts[i], (&animators[i], &forms[i])));
         crate::heart::model::echo(&mut out, first, world, p);
+        if world.bout.is_some() {
+            garden::bout::grow(&mut out[first..], p.prev_pos.lerp(p.pos, t));
+        }
     }
     // 반투명한 것은 불투명한 것을 모두 그린 뒤에 그린다. 막은 버블보다 나중이다.
     bubbles(&mut out, world, rings, t);

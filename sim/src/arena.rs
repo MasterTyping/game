@@ -604,6 +604,7 @@ mod tests {
     }
 
     /// 도는 고리와 꺼지는 고리가 있는 작은 무대.
+    /// 언덕의 장치만 보므로 놀이는 끈다.
     fn world() -> World {
         let mut l = Level::rooms(Place::Garden, &[[0.0, 80.0]], 78.0);
         let v = Vec3::new;
@@ -621,7 +622,7 @@ mod tests {
         l.stage_mut().center = Some(center);
         l.stage_mut().tide = vec![(0..6, -30.0), (6..10, 1.5)];
         let mut w = World::new(l);
-        w.story = false;
+        (w.story, w.games) = (false, false);
         w.join(0);
         w
     }
