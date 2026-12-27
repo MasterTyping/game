@@ -810,8 +810,8 @@ fn tally(ui: &mut Ui, bout: &Bout, first: usize, k: f32) {
     ui.frame(Style::Slab, at, Vec2::new(420.0, 92.0) * k, k, Vec4::ONE);
     for i in 0..2 {
         let x = mid + [-130.0, 130.0][i] * k;
-        ui.text(names[i], Vec2::new(x, at.y + 12.0 * k), 18.0 * k, rgba(DYES[i], 1.0), Align::Center);
-        headline(ui, &bout.score[i].to_string(), Vec2::new(x, at.y + 34.0 * k), 40.0 * k, 1.0, Align::Center);
+        ui.text(names[i], Vec2::new(x, at.y + 20.0 * k), 16.0 * k, rgba(DYES[i], 1.0), Align::Center);
+        headline(ui, &bout.score[i].to_string(), Vec2::new(x, at.y + 36.0 * k), 36.0 * k, 1.0, Align::Center);
     }
     let left = bout.left().min(scramble::LONG).div_ceil(60);
     ui.text(&clock(left * 60), Vec2::new(mid, at.y + 32.0 * k), 30.0 * k, rgba(if left <= 10 && !bout.over() { RUST } else { QUILL }, 1.0), Align::Center);
