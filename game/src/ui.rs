@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
-use ab_glyph::{Font, FontRef, ScaleFont};
+use ab_glyph::{Font, FontRef, ScaleFont, VariableFont};
 use bytemuck::{Pod, Zeroable};
 use glam::{Vec2, Vec3, Vec4};
 use sim::camera::Pose;
@@ -40,6 +40,16 @@ const ICONS: Vec2 = Vec2::splat(8.0);
 // shortcut: 이 글꼴은 한글 11,172자 중 2,788자만 그려져 있고 나머지(펲, 갂 등)는 빈칸이다, 필요하면 글꼴을 바꾼다
 static FONT: LazyLock<FontRef> = LazyLock::new(|| {
     FontRef::try_from_slice(include_bytes!("../assets/fonts/Hahmlet-Bold.ttf")).expect("글꼴을 읽을 수 없습니다")
+});
+/// 제목의 한글.
+static BRUSH: LazyLock<FontRef> = LazyLock::new(|| {
+    FontRef::try_from_slice(include_bytes!("../assets/fonts/YeonSung-Regular.ttf")).expect("글꼴을 읽을 수 없습니다")
+});
+/// 제목의 로마자와 숫자.
+static GOTHIC: LazyLock<FontRef> = LazyLock::new(|| {
+    let mut font = FontRef::try_from_slice(include_bytes!("../assets/fonts/GrenzeGotisch.ttf")).expect("글꼴을 읽을 수 없습니다");
+    assert!(font.set_variation(b"wght", 600.0), "글꼴의 굵기를 바꿀 수 없습니다");
+    font
 });
 static ATLAS: LazyLock<Mutex<Atlas>> = LazyLock::new(|| Mutex::new(Atlas::new()));
 
@@ -143,11 +153,21 @@ pub struct Ui {
     pub quads: Vec<Quad>,
     /// 화면 크기(픽셀).
     pub size: Vec2,
+    /// 제목의 글꼴로 쓰는 중인지.
+    title: bool,
 }
 
 impl Ui {
     pub fn new(size: Vec2) -> Self {
-        Self { quads: Vec::new(), size }
+        Self { quads: Vec::new(), size, title: false }
+    }
+
+    /// `draw`가 쓰고 재는 글자를 모두 제목의 글꼴로 한다.
+    pub fn titled<T>(&mut self, draw: impl FnOnce(&mut Self) -> T) -> T {
+        let before = std::mem::replace(&mut self.title, true);
+        let out = draw(self);
+        self.title = before;
+        out
     }
 
     pub fn rect(&mut self, at: Vec2, size: Vec2, color: Vec4, radius: f32) {
@@ -304,7 +324,7 @@ impl Ui {
     }
 
     pub fn width(&self, text: &str, size: f32) -> f32 {
-        tr(text).chars().map(advance).sum::<f32>() * size
+        tr(text).chars().map(|c| advance(c, self.title)).sum::<f32>() * size
     }
 
     fn line(&mut self, chars: impl Iterator<Item = char>, at: Vec2, size: f32, color: Vec4) {
@@ -313,7 +333,7 @@ impl Ui {
         let baseline = at.y + FONT.ascent_unscaled() / em() * size;
         let mut x = at.x;
         for c in chars {
-            if let Some((cell, base)) = atlas.glyph(c, level) {
+            if let Some((cell, base)) = atlas.glyph(c, level, self.title) {
                 let scale = size / base;
                 let [left, top, width, height] = cell.rect.map(|v| v as f32);
                 self.quads.push(Quad {
@@ -329,7 +349,7 @@ impl Ui {
                     from: 0,
                 });
             }
-            x += advance(c) * size;
+            x += advance(c, self.title) * size;
         }
     }
 }
@@ -383,9 +403,20 @@ pub fn drawable(c: char) -> bool {
     c.is_whitespace() || FONT.glyph_id(c).0 != 0 && FONT.outline(FONT.glyph_id(c)).is_some()
 }
 
+/// 글자를 쓸 글꼴과, 본문의 글자와 키를 맞추려고 크기에 곱할 값. 제목의 글꼴에 없는 글자는 본문의 글꼴로 쓴다.
+fn face(c: char, title: bool) -> (&'static FontRef<'static>, f32) {
+    let has = |font: &FontRef| font.glyph_id(c).0 != 0 && (c == ' ' || font.outline(font.glyph_id(c)).is_some());
+    match title {
+        true if c.is_ascii() && has(&GOTHIC) => (&GOTHIC, 1.26),
+        true if has(&BRUSH) => (&BRUSH, 1.38),
+        _ => (&FONT, 1.0),
+    }
+}
+
 /// 크기가 1일 때 글자가 차지하는 너비.
-fn advance(c: char) -> f32 {
-    FONT.h_advance_unscaled(FONT.glyph_id(c)) / em()
+fn advance(c: char, title: bool) -> f32 {
+    let (font, zoom) = face(c, title);
+    font.h_advance_unscaled(font.glyph_id(c)) / font.units_per_em().unwrap_or(1000.0) * zoom
 }
 
 /// 줄마다 첫 글자와 끝 글자 다음의 자리. 띄어쓰기에서 나누고, 한 단어가 줄보다 길면 글자에서 나눈다.
@@ -398,14 +429,14 @@ fn wrap(chars: &[char], width: f32) -> Vec<(usize, usize)> {
             (start, space, used) = (i + 1, None, 0.0);
             continue;
         }
-        used += advance(c);
+        used += advance(c, false);
         if c == ' ' {
             space = Some(i);
         } else if used > width && i > start {
             let (end, next) = space.filter(|&s| s > start).map_or((i, i), |s| (s, s + 1));
             lines.push((start, end));
             (start, space) = (next, None);
-            used = chars[start..=i].iter().copied().map(advance).sum();
+            used = chars[start..=i].iter().copied().map(|c| advance(c, false)).sum();
         }
     }
     lines.push((start, chars.len()));
@@ -423,11 +454,11 @@ struct Cell {
 
 struct Atlas {
     pixels: Vec<u8>,
-    /// 크기마다 지금 채우는 줄의 다음 자리.
-    pens: [[u32; 2]; BASES.len()],
+    /// 본문과 제목의 크기마다 지금 채우는 줄의 다음 자리.
+    pens: [[[u32; 2]; BASES.len()]; 2],
     /// 아직 쓰지 않은 첫 줄.
     free: u32,
-    cells: HashMap<(char, usize), Option<Cell>>,
+    cells: HashMap<(char, usize, bool), Option<Cell>>,
     /// 올린 순서대로 쌓은 자리. 렌더러가 어디까지 보냈는지 센다.
     added: Vec<[u32; 4]>,
 }
@@ -436,7 +467,7 @@ impl Atlas {
     fn new() -> Self {
         Self {
             pixels: vec![0; (ATLAS_SIZE * ATLAS_SIZE) as usize],
-            pens: [[ATLAS_SIZE, 0]; BASES.len()],
+            pens: [[[ATLAS_SIZE, 0]; BASES.len()]; 2],
             free: 0,
             cells: HashMap::new(),
             added: Vec::new(),
@@ -445,13 +476,13 @@ impl Atlas {
 
     /// 글자 그림과 그 크기. 없으면 새로 그린다.
     // shortcut: 자리가 다 차면 비우지 않고 다른 크기를 늘려 쓴다, 흐린 글자가 보이면 오래된 것부터 지운다
-    fn glyph(&mut self, c: char, level: usize) -> Option<(Cell, f32)> {
+    fn glyph(&mut self, c: char, level: usize, title: bool) -> Option<(Cell, f32)> {
         std::iter::once(level).chain((0..BASES.len()).rev()).find_map(|level| {
-            let cell = match self.cells.get(&(c, level)) {
+            let cell = match self.cells.get(&(c, level, title)) {
                 Some(&cell) => cell,
                 None => {
-                    let cell = self.raster(c, level);
-                    self.cells.insert((c, level), cell);
+                    let cell = self.raster(c, level, title);
+                    self.cells.insert((c, level, title), cell);
                     cell
                 }
             };
@@ -460,15 +491,17 @@ impl Atlas {
     }
 
     /// 빈칸처럼 모양이 없거나 자리가 없으면 `None`.
-    fn raster(&mut self, c: char, level: usize) -> Option<Cell> {
+    fn raster(&mut self, c: char, level: usize, title: bool) -> Option<Cell> {
         // ab_glyph의 크기는 글자 너비가 아니라 줄 높이다.
-        let line = BASES[level] * FONT.height_unscaled() / em();
-        let outline = FONT.outline_glyph(FONT.glyph_id(c).with_scale(line))?;
+        let (font, zoom) = face(c, title);
+        let line = BASES[level] * zoom * font.height_unscaled() / font.units_per_em().unwrap_or(1000.0);
+        let outline = font.outline_glyph(font.glyph_id(c).with_scale(line))?;
         let bounds = outline.px_bounds();
         // 줄여 그릴 때 옆 글자가 섞이지 않게 1픽셀씩 띄운다.
-        let row = line.ceil() as u32 + 2;
+        let tall = if title { 1.7 } else { FONT.height_unscaled() / em() };
+        let row = (BASES[level] * tall).ceil() as u32 + 2;
         let (width, height) = (bounds.width() as u32, (bounds.height() as u32).min(row - 1));
-        let mut pen = self.pens[level];
+        let mut pen = self.pens[usize::from(title)][level];
         if pen[0] + width > ATLAS_SIZE {
             if self.free + row > ATLAS_SIZE {
                 return None;
@@ -477,7 +510,7 @@ impl Atlas {
             self.free += row;
         }
         let [left, top] = pen;
-        self.pens[level] = [left + width + 1, top];
+        self.pens[usize::from(title)][level] = [left + width + 1, top];
         outline.draw(|x, y, cover| {
             if x < width && y < height {
                 self.pixels[((top + y) * ATLAS_SIZE + left + x) as usize] = (cover * 255.0).round() as u8;
@@ -516,7 +549,7 @@ mod tests {
 
     #[test]
     fn wraps_at_spaces_then_characters() {
-        let word = advance('가');
+        let word = advance('가', false);
         assert_eq!(lines("바람의 정원에 온 걸 환영해", word * 5.0), ["바람의", "정원에 온", "걸 환영해"]);
         assert_eq!(lines("아 가나다라마바사", word * 3.5), ["아", "가나다", "라마바", "사"]);
         assert_eq!(lines("하나\n\n둘", 100.0), ["하나", "", "둘"]);
@@ -584,6 +617,18 @@ mod tests {
         assert_eq!(project(Pose::new(eye, target), (at, size), eye + (eye - target)), None);
     }
 
+    /// 제목의 글자는 저마다 제 글꼴에서 오고, 줄보다 높아 잘리지 않는다. 없는 글자는 본문의 글꼴로 쓴다.
+    #[test]
+    fn titles_use_their_own_letters() {
+        let from = |c| face(c, true).0 as *const _;
+        assert!(from('성') == &*BRUSH as *const _ && from('C') == &*GOTHIC as *const _ && from('갂') == &*FONT as *const _);
+        for c in ('가'..='힣').chain('!'..='~') {
+            let (font, zoom) = face(c, true);
+            let Some(outline) = font.outline_glyph(font.glyph_id(c).with_scale(100.0 * zoom * font.height_unscaled() / font.units_per_em().unwrap())) else { continue };
+            assert!(outline.px_bounds().height() <= 170.0, "{c} {}", outline.px_bounds().height());
+        }
+    }
+
     #[test]
     fn atlas_survives_every_syllable() {
         let mut atlas = Atlas::new();
@@ -592,11 +637,11 @@ mod tests {
         assert_eq!(syllables.len(), 2350);
         for level in [0, 1] {
             for &c in &syllables {
-                assert_eq!(atlas.glyph(c, level).unwrap().1, BASES[level], "{c}");
+                assert_eq!(atlas.glyph(c, level, false).unwrap().1, BASES[level], "{c}");
             }
         }
         // 4K의 대화에 쓰는 크기도 이야기에 나오는 글자(600자쯤)보다 넉넉히 담는다. 자리가 모자라면 이미 있는 크기로 대신한다.
-        let stretched = syllables.iter().filter(|&&c| atlas.glyph(c, 5).unwrap().1 < BASES[5]).count();
+        let stretched = syllables.iter().filter(|&&c| atlas.glyph(c, 5, false).unwrap().1 < BASES[5]).count();
         assert!(syllables.len() - stretched > 900, "{stretched}");
         assert!(stretched > 0);
         assert!(atlas.added.iter().all(|[x, y, w, h]| x + w <= ATLAS_SIZE && y + h <= ATLAS_SIZE));
