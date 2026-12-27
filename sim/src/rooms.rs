@@ -1464,7 +1464,7 @@ impl<'a> Bot<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::garden::grounds::FRONT;
+    use crate::garden::TREE;
     use crate::rpg::{Event, Skill, Ware};
     use crate::castle::{Place, WALL_HEIGHT};
     use crate::{Choice, DASH_COOLDOWN, KICK_LOCK, NOTICE_TICKS, Player};
@@ -2691,8 +2691,8 @@ mod tests {
     fn visit(players: &[usize]) -> World {
         let mut w = World::new(Level::of(Place::Garden));
         players.iter().for_each(|&i| w.join(i));
-        // 앞뜰의 무리는 이미 물리쳤다.
-        w.level.switches.iter_mut().filter(|s| s.group == FRONT).for_each(|s| s.on_until = u32::MAX);
+        // 나무의 종은 이미 울렸다.
+        w.level.switches.iter_mut().filter(|s| s.group == TREE).for_each(|s| s.on_until = u32::MAX);
         let floor = w.level.floor_mut();
         floor.camp = Some(2);
         floor.coins.truncate(3);
@@ -2751,7 +2751,7 @@ mod tests {
                 let time = w.time();
                 go_in(&mut w);
                 let garden = w.level.floor.as_ref().unwrap();
-                assert!(w.level.group_on(FRONT, w.tick) && garden.camp.is_some() && garden.coins.len() <= 3, "{players:?}");
+                assert!(w.level.group_on(TREE, w.tick) && garden.camp.is_some() && garden.coins.len() <= 3, "{players:?}");
                 let door = garden.doors[0].pos;
                 assert!(w.players.iter().flatten().all(|p| p.pos.distance(door) < 4.0));
                 if saved {
@@ -2791,11 +2791,11 @@ mod tests {
                 }
             }
             let late = reload(&w, players);
-            assert!(late.place() == Place::Garden && late.level.group_on(FRONT, late.tick));
+            assert!(late.place() == Place::Garden && late.level.group_on(TREE, late.tick));
             let party = w.party.clone();
             settle(&mut w);
             (0..crate::LEAVE_TICKS + crate::shop::GRAND.done + 5).for_each(|_| w.step([IDLE; 2]));
-            assert!(w.place() == Place::Garden && w.level.group_on(FRONT, w.tick));
+            assert!(w.place() == Place::Garden && w.level.group_on(TREE, w.tick));
             assert!(w.party == party && w.can(Skill::WallKick));
             // 다시 가면 처음부터 하고, 이미 배운 것을 또 배우지 않는다.
             go_in(&mut w);
@@ -2804,6 +2804,8 @@ mod tests {
             assert!(w.party.skills.len() == Place::Rooms.skills().len() && Place::Rooms.skills().iter().all(|&s| w.can(s)));
             settle(&mut w);
             (0..crate::LEAVE_TICKS + crate::shop::GRAND.done + 5).for_each(|_| w.step([IDLE; 2]));
+            // `visit`이 이미 울린 나무의 종은 흙을 배워야 울릴 수 있다.
+            w.party.skills.push(Skill::Earth);
             let end = w.tick + 60 * 900;
             while w.finished.is_none() {
                 assert!(w.tick < end, "{players:?} 정원을 못 끝냈다");

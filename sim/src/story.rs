@@ -71,8 +71,6 @@ pub enum Scene {
     Deal(Place, usize),
     /// 그 층의 보스를 이긴 뒤에야 가게 주인을 처음 만났다.
     Late(Place),
-    /// 앞뜰에서 모리가 하는 부탁: 처음, 아직 덜 찾았을 때, 다 찾아 주었을 때, 그 뒤.
-    Quest(usize),
 }
 
 /// 글자 하나가 나타나는 틱.
@@ -134,8 +132,8 @@ impl Scene {
                     cry(Princess, "'노래가 끊겨 성이 가라앉고 있습니다. 부디 원소들을 찾아 주십시오. 성문은 열려 있습니다.'"),
                     wonder(Two, "편지에 적힌 대로군. 방금도 바닥돌이 한 뼘 내려앉았다."),
                     say(One, "청을 받고 온 길이다. 끊긴 노래가 다시 들리기 전에는 돌아가지 않겠다."),
-                    say(One, "바람이 멎어 몸이 무겁고 날개도 펴지지 않는다. 이 뜰 어딘가에 흩어진 바람의 조각을 찾아야겠다."),
-                    say(One, "저기 등불 곁에 누가 서 있구나. 먼저 이 성의 사정을 물어보자."),
+                    say(One, "바람이 멎어 몸이 무겁고 날개도 펴지지 않는다. 저 문 너머의 종을 울리면 바람이 조금 돌아온다는구나."),
+                    say(One, "그 전에 저 벽을 보자. 저곳만 빛이 다르다. 비눗방울을 불어 보자."),
                 ]
             },
             Scene::Earth => const {
@@ -148,35 +146,6 @@ impl Scene {
                 ]
             },
             Scene::Shop => &[],
-            Scene::Quest(0) => const {
-                &[
-                    wonder(Keeper, "누구인가? ...도둑은 아니로군. 도둑은 발소리를 내지 않더군."),
-                    say(One, "편지를 받고 왔습니다. 성에 노래가 끊겼다고 들었습니다."),
-                    cry(Keeper, "바람이 멎던 밤에 화분이 다 넘어졌네. 노래꽃 씨앗 세 알이 굴러가 버렸어."),
-                    say(Keeper, "한 알은 회랑, 한 알은 과수원, 한 알은 가시 폐허일세. 내 다리로는 정령들 사이를 못 지나네."),
-                    say(One, "찾아오겠습니다. 어차피 그 길로 가야 합니다."),
-                    say(Keeper, "정령이 땅을 긁으면 옆으로 비키게. 덮치고 나면 숨이 차서 한참을 서 있네. 그때 방울을 불게."),
-                    say(Keeper, "닫힌 문의 열쇠는 우두머리가 지키는 궤에 있네. 궤 앞에서는 특수 버튼을 누르게."),
-                ]
-            },
-            Scene::Quest(1) => const {
-                &[
-                    say(Keeper, "회랑, 과수원, 가시 폐허. 한 알씩일세. 푸르게 빛나니 어두운 구석을 보게."),
-                ]
-            },
-            Scene::Quest(2) => const {
-                &[
-                    smile(Keeper, "세 알 모두 성하군! 봄이 오면 이 담 밑에서 첫 줄이 다시 들리겠어."),
-                    say(Keeper, "이 외투를 가져가게. 옛 정원지기가 가시밭에서 입던 것일세. 웬만한 발톱은 미끄러지네."),
-                    tease(Two, "두더지 어른께는 소매가 길었겠습니다."),
-                    blush(Keeper, "...세 번 접어도 땅에 끌리더군."),
-                ]
-            },
-            Scene::Quest(_) => const {
-                &[
-                    ease(Keeper, "씨앗은 볕이 드는 담 밑에 묻었네. 나는 안뜰에 먼저 가 있겠네. 등불을 켜 두지."),
-                ]
-            },
             Scene::Key => const {
                 &[
                     smile(One, "반쪽 둘이 맞물려 열쇠가 되었구나. 이것으로 위로 가는 문을 열 수 있겠다."),
@@ -216,7 +185,7 @@ impl Scene {
             },
             Scene::Enter(Place::Hub) => const {
                 &[
-                    ease(Keeper, "바람이 돌아왔더군. 고맙네. 여기는 성의 안뜰, 내가 돌보는 곳일세."),
+                    ease(Keeper, "바람이 돌아왔더군. 고맙네. 나는 정원지기 모리, 여기는 성의 안뜰일세."),
                     say(Keeper, "첫 노래지기 벼리가 네 원소와 언약을 맺었네. 밤마다 노래하겠다고 맹세했지."),
                     cry(Keeper, "그 맹세가 삼백 년을 이어 왔네. 며칠 전 밤에도 문간에 앉아 기다렸는데, 노래가 오지 않더군."),
                     say(One, "끊긴 노래를 다시 잇고 싶습니다. 남은 원소는 어디에 있습니까?"),
@@ -339,7 +308,7 @@ mod tests {
         let scenes = floors.chain([Scene::Start, Scene::Earth, Scene::Shop, Scene::Key, Scene::Exit, Scene::Ending]);
         let folks = crate::castle::PLACES.map(Speaker::Boss).into_iter().chain([Speaker::Keeper, Speaker::Princess, Speaker::Peddler(Place::Garden), Speaker::Peddler(Place::Clock), Speaker::Peddler(Place::Crystal), Speaker::Peddler(Place::Heart), Speaker::Peddler(Place::Throne)]);
         let chats = folks.flat_map(|who| (0..chat::chats(who).len()).map(move |n| Scene::Chat(who, n)));
-        let scenes = scenes.chain(chats).chain(crate::castle::PLACES.map(Scene::Favor)).chain((0..4).map(Scene::Quest)).chain([Scene::Meet(Place::Garden), Scene::Late(Place::Garden)]).chain((0..5).map(|n| Scene::Deal(Place::Garden, n))).chain([Scene::Meet(Place::Hub), Scene::Meet(Place::Clock), Scene::Late(Place::Clock)]).chain((0..3).flat_map(|n| [Scene::Deal(Place::Hub, n), Scene::Deal(Place::Clock, n)])).chain([Place::Crystal, Place::Heart].into_iter().flat_map(|p| [Scene::Meet(p), Scene::Late(p)].into_iter().chain((0..6).map(move |n| Scene::Deal(p, n))))).chain([Scene::Meet(Place::Throne), Scene::Late(Place::Throne)]).chain((0..12).map(|n| Scene::Deal(Place::Throne, n)));
+        let scenes = scenes.chain(chats).chain(crate::castle::PLACES.map(Scene::Favor)).chain([Scene::Meet(Place::Garden), Scene::Late(Place::Garden)]).chain((0..5).map(|n| Scene::Deal(Place::Garden, n))).chain([Scene::Meet(Place::Hub), Scene::Meet(Place::Clock), Scene::Late(Place::Clock)]).chain((0..3).flat_map(|n| [Scene::Deal(Place::Hub, n), Scene::Deal(Place::Clock, n)])).chain([Place::Crystal, Place::Heart].into_iter().flat_map(|p| [Scene::Meet(p), Scene::Late(p)].into_iter().chain((0..6).map(move |n| Scene::Deal(p, n))))).chain([Scene::Meet(Place::Throne), Scene::Late(Place::Throne)]).chain((0..12).map(|n| Scene::Deal(Place::Throne, n)));
         for scene in scenes.filter(|&s| Talk::any(s, true)) {
             // 대화 상자에는 세 줄까지 들어간다.
             assert!(scene.lines().iter().all(|l| l.text.chars().count() <= 70), "{scene:?}");

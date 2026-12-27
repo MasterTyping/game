@@ -112,8 +112,6 @@ const MAX_INSTANCES: usize = 131072;
 const SHADOW_SPECK: f32 = 0.02;
 /// 반지름이 거리의 이 비율보다 작거나 지름이 이 픽셀보다 작은 소품과 풀꽃은 그리지 않는다.
 const SPECK: f32 = 0.004;
-/// 그림자가 뻗는 가장 먼 거리. 30m 높이의 것이 가장 낮은 해 아래에서 드리우는 만큼이다.
-const FALL: f32 = 60.0;
 const SPECK_PIXELS: f32 = 8.0;
 pub const MAX_BONES: usize = 2048;
 // shortcut: 넘치는 화면 요소는 그리지 않는다, 글자가 잘리면 버퍼를 늘린다
@@ -221,8 +219,6 @@ pub struct Frame {
     pub sky: Sky,
     pub mood: Mood,
     pub lamps: Vec<Lamp>,
-    /// 뒤의 것을 가리는 큰 벽의 낮은 끝과 높은 끝. 이 뒤에 숨은 것은 그리지 않는다.
-    pub walls: Vec<[Vec3; 2]>,
 }
 
 /// 분할 화면 하나가 쓰는 것.
@@ -605,7 +601,7 @@ impl Renderer {
     }
 
     fn render(&self, screen: &TextureView, frame: &Frame) -> CommandEncoder {
-        let Frame { views, heroes, instances, bones, ui, veil, under, time, sky, mood, lamps, walls } = frame;
+        let Frame { views, heroes, instances, bones, ui, veil, under, time, sky, mood, lamps } = frame;
         self.queue.write_buffer(&self.bones, 0, bytemuck::cast_slice(&bones[..bones.len().min(MAX_BONES)]));
         // 3D 장면은 설정에 따라 창보다 작게 그린 뒤 `post`에서 늘린다.
         let inner = inner(&self.config, self.graphics, self.density);
@@ -642,11 +638,6 @@ impl Renderer {
         let around: Vec<Vec4> = instances.iter().map(|i| reach(self.spheres[i.shape as usize], i)).collect();
         let mut seen = vec![];
         // 화면마다 비워질 수 있는 가까운 것, 나머지 불투명한 것, 하늘처럼 따로 그리는 것, 반투명한 것, 빛의 차례다. 넘치면 뒤에 담는 그림자부터 빠진다.
-        // 사람을 보이려고 뚫어 보이는 벽은 가리지 않는 것으로 친다.
-        let covers: Vec<Vec<[Vec3; 2]>> = shots.iter().enumerate().map(|(n, &(_, (pose, _)))| {
-            let clear = |w: &[Vec3; 2]| own(n).iter().filter(|h| h.w > 0.0).map(|h| h.truncate()).chain([pose.target]).all(|h| !crosses(w, pose.eye, h, 3.0));
-            walls.iter().copied().filter(clear).collect()
-        }).collect();
         let lists: Vec<_> = shots
             .iter()
             .enumerate()
@@ -657,7 +648,7 @@ impl Renderer {
                 let speck = (SPECK / half(LENS)).max(SPECK_PIXELS / size.y) * half(pose.lens);
                 // 값표의 글자는 작은 도형을 모은 것이라 획이 빠지면 안 된다.
                 let small = |i: &Instance| i.shape >= Shape::OakTree as u32 || i.shape == Shape::Bush as u32 || i.shape == Shape::Flower as u32;
-                let large = |i: &Instance, at: Vec3, reach: f32| faces(i, pose.eye) && (!small(i) || reach > at.distance(pose.eye) * speck) && !covers[n].iter().any(|w| hides(w, pose.eye, at, reach));
+                let large = |i: &Instance, at: Vec3, reach: f32| faces(i, pose.eye) && (!small(i) || reach > at.distance(pose.eye) * speck);
                 let gaps = gaps(pose.eye, own);
                 let mut lists: [Vec<usize>; 5] = Default::default();
                 for n in visible((instances, &around), 0..instances.len(), lens, large) {
@@ -672,14 +663,12 @@ impl Renderer {
             .collect();
         let shadows: Vec<_> = shots
             .iter()
-            .enumerate()
-            .map(|(n, &(_, (pose, (_, size))))| {
+            .map(|&(_, (pose, _))| {
                 if self.graphics.shadow == 0 {
                     // 빈 그림자 지도는 모두 햇빛이다.
                     return vec![];
                 }
-                let lens = planes(view_proj(pose, size));
-                let large = |i: &Instance, at: Vec3, reach: f32| casts(i) && falls(&lens, at, reach, sun) && reach > at.distance(pose.target) * SHADOW_SPECK && !covers[n].iter().any(|w| hides(w, pose.eye, at, reach));
+                let large = |i: &Instance, at: Vec3, reach: f32| casts(i) && reach > at.distance(pose.target) * SHADOW_SPECK;
                 gather(&mut seen, (instances, &self.hulls), visible((instances, &around), 0..solid, sun_view(sun, shadow_size, pose), large))
             })
             .collect();
@@ -966,34 +955,6 @@ fn nearest(lamps: &[Lamp], at: Vec3, lens: Mat4) -> [[Vec4; 2]; LAMPS] {
             [l.at.extend(l.radius), (l.color * dim * dim * (3.0 - 2.0 * dim)).extend(l.seed)]
         })
     })
-}
-
-/// 공이나, 해의 반대쪽으로 뻗은 그 그림자가 화면에 닿을 수 있는지.
-fn falls(lens: &[Vec4; 6], at: Vec3, reach: f32, sun: Vec3) -> bool {
-    let end = at - sun * FALL;
-    lens.iter().all(|p| p.dot(at.extend(1.0)).max(p.dot(end.extend(1.0))) > -reach)
-}
-
-/// `wide`만큼 부풀린 벽을 `a`에서 `b`까지의 곧은 길이 지나는지.
-fn crosses([low, high]: &[Vec3; 2], a: Vec3, b: Vec3, wide: f32) -> bool {
-    let way = (b - a).map(|x| if x.abs() < 1e-4 { 1e-4 } else { x });
-    let (p, q) = ((*low - wide - a) / way, (*high + wide - a) / way);
-    p.min(q).max_element().max(0.0) <= p.max(q).min_element().min(1.0)
-}
-
-/// `eye`에서 볼 때 벽이 그 뒤의 공을 모두 가리는지. 벽의 가운데 면에 비친 공의 그림자를 넉넉히 어림한다.
-fn hides([low, high]: &[Vec3; 2], eye: Vec3, at: Vec3, reach: f32) -> bool {
-    let (thin, long) = if high.x - low.x < high.z - low.z { (0, 2) } else { (2, 0) };
-    let (near, far) = ((low[thin] + high[thin]) / 2.0 - eye[thin], at[thin] - eye[thin]);
-    let half = (high[thin] - low[thin]) / 2.0;
-    if near * far <= 0.0 || near.abs() < half || far.abs() - reach <= near.abs() + half {
-        return false;
-    }
-    let (t, most) = (near / far, near.abs() / (far.abs() - reach));
-    let spot = eye + (at - eye) * t;
-    let wide = reach * most + (at - eye).length() * (most - t);
-    // 땅에 선 벽의 밑으로는 보이지 않는다.
-    spot.y + wide < high.y && (low.y <= 0.0 || spot.y - wide > low.y) && spot[long] - wide > low[long] && spot[long] + wide < high[long]
 }
 
 /// `range`에서 `lens`에 비치고 `keep`이 남기는 것의 번호. `keep`은 감싼 공의 가운데와 반지름도 받는다.
@@ -1405,30 +1366,6 @@ fn target(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// 벽 뒤에 다 숨은 것만 빠지고, 위나 옆으로 비치거나 앞에 있는 것은 남는다.
-    #[test]
-    fn walls_hide_only_what_is_wholly_behind_them() {
-        let wall = [Vec3::new(10.0, 0.0, -20.0), Vec3::new(12.0, 11.0, 20.0)];
-        let mut hidden = 0;
-        for eye in [Vec3::new(0.0, 5.0, 0.0), Vec3::new(2.0, 9.0, -15.0), Vec3::new(30.0, 6.0, 4.0)] {
-            for n in 0..4000 {
-                let r = |k: u32| crate::models::random(n * 7 + k);
-                let (at, reach) = (Vec3::new(r(0) * 60.0 - 15.0, r(1) * 16.0, r(2) * 60.0 - 30.0), 0.2 + r(3) * 4.0);
-                if !hides(&wall, eye, at, reach) {
-                    continue;
-                }
-                hidden += 1;
-                for k in 0..40 {
-                    let (turn, up) = (k as f32 * 2.4, 1.0 - (k as f32 + 0.5) / 20.0);
-                    let flat = (1.0 - up * up).sqrt();
-                    let edge = at + Vec3::new(turn.cos() * flat, up, turn.sin() * flat) * reach;
-                    assert!(edge.y < 0.0 || crosses(&wall, eye, edge, 0.0), "{eye} {at} {reach} {edge}");
-                }
-            }
-        }
-        assert!(hidden > 300, "{hidden}");
-    }
 
     /// 눈을 조금 돌려도 화면 안의 촛불은 밝기가 튀지 않는다.
     #[test]

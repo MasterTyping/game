@@ -4,7 +4,7 @@ use glam::{Quat, Vec3};
 
 use crate::RADIUS;
 use crate::castle::{DOOR_REACH, Door, Floor};
-use crate::rpg::{Loot, self, Element, Skill};
+use crate::rpg::{self, Element, Skill};
 
 /// 갈라진 구간에서 중심선부터 각 길 가운데까지의 거리.
 pub const LANE: f32 = 7.0;
@@ -213,14 +213,6 @@ pub enum SwitchKind {
     Brazier,
     /// 바람길의 끝. 실려 온 사람만 켠다.
     Landing,
-    /// 특수 버튼으로 여는 궤. `after`의 묶음이 켜져야 열린다.
-    Chest { loot: Loot, after: Option<usize> },
-    /// 이 묶음의 궤에서 얻은 열쇠로 여는 자물쇠.
-    Lock(usize),
-    /// 같은 번호의 무리가 다 쓰러지면 켜진다.
-    Foes,
-    /// 모리가 잃어버린 씨앗.
-    Seed,
 }
 
 impl SwitchKind {
@@ -307,12 +299,6 @@ pub enum EnemyKind {
     Chaser,
     /// 좌우로 순찰한다. 가시가 있어 밟을 수 없다.
     Spiky,
-    /// 길을 겨눈 뒤 곧게 덮치고 지친다.
-    Rusher,
-    /// 떨어져 서서 자리를 겨눠 던진다.
-    Thrower,
-    /// 무리의 우두머리. 덮치고, 세 번에 한 번 땅을 쳐 고리를 퍼뜨린다.
-    Elder,
 }
 
 #[derive(Clone, Debug)]
@@ -337,13 +323,6 @@ pub struct Enemy {
     pub frozen: u32,
     /// `Player::borne`과 같다.
     pub(crate) borne: Vec3,
-    /// 함께 쓰러뜨려야 하는 무리. 그 번호의 `SwitchKind::Foes`가 켜진다.
-    pub pack: Option<usize>,
-    /// 지금 몸짓을 시작한 뒤의 틱(0이면 쫓는 중), 겨눈 쪽, 끝낸 몸짓의 수, 들이받혀도 듣지 않는 틱의 끝.
-    pub beat: u32,
-    pub aim: Vec3,
-    pub round: u32,
-    pub(crate) numb: u32,
 }
 
 /// 밀고 차고 타는 공. 몸은 구처럼 움직이고, 사람은 윗면이 납작한 상자에 닿는다.
@@ -592,16 +571,7 @@ impl Level {
 
     pub(crate) fn add_enemy(&mut self, kind: EnemyKind, home: Vec3, across: Vec3) {
         let hp = rpg::enemy(kind).0;
-        self.enemies.push(Enemy { kind, home, across, pos: home, prev_pos: home, alive: true, hp, ball: None, paid: false, nest: false, gone: 0, frozen: 0, borne: Vec3::ZERO, pack: None, beat: 0, aim: Vec3::Z, round: 0, numb: 0 });
-    }
-
-    /// 함께 지키는 무리. 다 쓰러지면 `group`이 켜진다. `foot`은 저마다의 발밑이다.
-    pub(crate) fn add_pack(&mut self, group: usize, foes: &[(EnemyKind, Vec3)]) {
-        for &(kind, foot) in foes {
-            self.add_enemy(kind, foot + Vec3::Y * crate::ENEMY_RADIUS * kind.bulk(), Vec3::X);
-            self.enemies.last_mut().expect("방금 넣었다").pack = Some(group);
-        }
-        self.switch(SwitchKind::Foes, group, foes[0].1);
+        self.enemies.push(Enemy { kind, home, across, pos: home, prev_pos: home, alive: true, hp, ball: None, paid: false, nest: false, gone: 0, frozen: 0, borne: Vec3::ZERO });
     }
 
     /// 없어져도 다시 나오는 적. 공이 꼭 필요한 곳에 둔다.

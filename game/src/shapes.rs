@@ -676,12 +676,6 @@ pub enum Shape {
     HillSail,
     HillDeck,
     HillPennon,
-    /// 정원 회랑의 기둥, 5m 폭의 홍예 한 칸, 난간. 원점은 바닥의 가운데다.
-    CloisterPier,
-    CloisterBay,
-    CloisterParapet,
-    /// 과수원의 늙은 나무. 높이는 8m다.
-    OrchardTree,
     // ---- 태엽 탑 ----
     /// 저울 우물의 모래시계. 앞의 여섯 가운데 `WellFoot`과 `WellPorch`만 원점이 바닥이고 나머지는 높이 30이다.
     WellSide,

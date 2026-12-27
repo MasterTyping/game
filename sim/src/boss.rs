@@ -1176,7 +1176,7 @@ pub(crate) mod tests {
     /// 보스 방에서 시작하는 세상. `who`는 들어올 사람이다.
     pub(crate) fn arena(place: Place, phase: usize, who: &[usize]) -> World {
         let mut w = World::new(Level::of(place));
-        (w.story, w.games) = (false, false);
+        w.story = false;
         w.face_boss(phase);
         who.iter().for_each(|&i| w.join(i));
         w

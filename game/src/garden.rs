@@ -1,26 +1,34 @@
 //! 바람의 정원과 보스 팔랑.
 
+mod choir;
+mod wall;
+mod yard;
 
 use glam::{Quat, Vec3};
 use sim::boss::{Boss, Hazard, Prop, PropKind, TWISTER_HEIGHT};
-use sim::garden::{BLOW, FAN_GAP, LANE_HALF, aimed, fan, lane, rushed};
+use sim::garden::{BLOW, FAN_GAP, LANE_HALF, SPANS, aimed, fan, lane, rushed};
 use sim::arena::LEE;
 use sim::level::Level;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::models::{Rig, Theme, hex, random};
+use crate::models::{Rig, Theme, hex, instance, random};
 use crate::fx::{self, Bulk, DANGER, Style};
-use crate::render::{Instance, PLAIN, STONE};
-use crate::rooms;
+use crate::render::{BUBBLE, Instance, PLAIN, STONE};
+use crate::{devices, rooms};
 use crate::shapes::Shape::*;
 
-pub mod bout;
-pub mod grounds;
+mod flight;
 pub mod gallery;
 pub mod well;
 pub mod hill;
+mod maze;
+pub mod meadow;
+mod mill;
+mod tree;
 pub mod works;
 
+/// 제 색을 가진 잎에 곱하는, 볕에 바랜 정도.
+const LEAVES: [u32; 3] = [0xffffff, 0xe4e8da, 0xf4f0d8];
 const PETALS: [u32; 3] = [0x5c2430, 0x33404c, 0x5a4420];
 
 pub const THEME: Theme = Theme {
@@ -32,9 +40,19 @@ pub const THEME: Theme = Theme {
     green: false,
 };
 
+/// 덤불을 따로 심는 엉겅퀴밭의 자리인지.
+pub(crate) fn maze(x: f32) -> bool {
+    (SPANS[3][0] - 2.0..SPANS[3][0] + 172.0).contains(&x)
+}
+
 pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     rooms::dress(out, level, &THEME);
-    grounds::decor(out);
+    tree::decor(out, level, SPANS[1][0]);
+    meadow::decor(out, level, SPANS[2][0]);
+    maze::decor(out, level, SPANS[3][0]);
+    mill::decor(out, level, SPANS[4][0]);
+    yard::decor(out, level, SPANS[0][0]);
+    wall::decor(out, level, SPANS[5][0]);
     hill::decor(out, level);
 }
 
@@ -44,13 +62,65 @@ pub(crate) fn turf(rig: &mut Rig, top: Vec3, wide: f32, deep: f32) {
     rig.turned(Box, top - Vec3::Y * 0.1, Quat::IDENTITY, Vec3::new(wide * 2.0 + 0.1, 0.24, deep * 2.0 + 0.1), hex(THEME.floor.1));
 }
 
-/// 다다르면 도는 바람개비.
-pub fn vane(out: &mut Vec<Instance>, at: Vec3, on: bool, time: f32) {
-    let mut rig = Rig::new(out, at - Vec3::Y, Quat::IDENTITY);
-    rig.lucent(VanePost, Vec3::ZERO, Quat::IDENTITY, Vec3::new(1.3, 1.54, 1.3), Vec3::ONE);
-    for face in [0.0, PI] {
-        let side = Quat::from_rotation_y(face);
-        rig.lucent(WindWheel, Vec3::Y * 2.7 + side * Vec3::Z * 0.26, side * Quat::from_rotation_z(if on { time * 9.0 } else { 0.0 }), Vec3::splat(1.25), Vec3::ONE);
+/// 다가가면 켜지는 것의 모습. 번호는 `sim::garden`의 엉겅퀴밭(60부터)와 풍차(80부터)의 것이다.
+pub fn lock(out: &mut Vec<Instance>, group: usize, at: Vec3, on: bool, time: f32) {
+    match group {
+        // 반쪽 열쇠. 손이 닿는 높이보다 조금 위에 띄운다.
+        61 | 81 => {
+            let (foot, warm) = (at - Vec3::Y * 0.9, hex(0xe8a040));
+            if on {
+                // 가져간 자리에는 잔불만 남는다.
+                fx::embers(out, foot, 1.3, 0.5, true);
+                return;
+            }
+            let at = at.with_y(at.y.max(2.4) + (time * 2.0).sin() * 0.12);
+            fx::embers(out, foot, 1.8, 0.9, true);
+            fx::sprite(out, at, 3.4, (warm, 0.4), (0, 0.0, 0.0));
+            devices::motes(out, at - Vec3::Y * 0.8, 0.8, warm, time, group as u32, 8);
+            // 머리는 엉겅퀴밭에, 이는 풍차에 있어 부러진 자리가 서로 맞는다.
+            // 얇은 옆모습은 열쇠로 읽히지 않아서, 다 돌지 않고 앞을 보며 흔들린다.
+            let sway = Quat::from_rotation_y((time * 1.2).sin() * 0.6);
+            let mut rig = Rig::new(out, at + Vec3::Y * if group == 61 { -0.9 } else { 0.8 }, sway);
+            rig.lucent(if group == 61 { KeyBow } else { KeyBit }, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(1.5), Vec3::splat(1.5));
+            if group == 61 {
+                devices::inlay(&mut rig, KeyBowGlass, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(1.5), warm, 1.0);
+            } else {
+                // 이의 목에도 머리와 같은 네 잎 유리가 박혀 있어 한 벌로 보인다.
+                let size = Vec3::new(1.0, 1.0, 3.6);
+                devices::inlay(&mut rig, KeyBowGlass, Vec3::Y * (-0.51 - 0.72 * size.y), Quat::IDENTITY, size, warm, 1.0);
+            }
+        }
+        // 섬의 등불. 위에서 보므로 지붕을 덮지 않는다.
+        63..=66 => {
+            let mut rig = Rig::new(out, at - Vec3::Y * 1.2, Quat::IDENTITY);
+            rig.part(YardLamp, [0.0; 3], [1.0; 3], WARM);
+            let color = hex(0xe8a040);
+            rig.lucent(SealRing, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::splat(0.75));
+            devices::inlay(&mut rig, SealRune, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, color, if on { 1.0 } else { 0.4 });
+            let heart = rig.at + Vec3::Y * 2.8;
+            if on {
+                fx::flame(rig.out, heart - Vec3::Y * 0.5, 1.5, 1.0, group as u32);
+                fx::sprite(rig.out, heart, 5.0, (color, 0.7), (0, 0.0, 0.0));
+            } else {
+                // 식은 유리 속에 불씨 하나만 남았다.
+                fx::sprite(rig.out, heart, 1.5, (color, 0.35 + 0.1 * (time * 2.0).sin()), (0, 0.0, 0.0));
+            }
+            rig.out.push(instance(Ball, heart, Quat::IDENTITY, Vec3::splat(1.24), hex(0x9a8a70).extend(0.22), BUBBLE));
+        }
+        // 두 반쪽을 모으는 자리는 엉겅퀴밭과 풍차의 끝이라, 거기에 이미 바람개비가 있다.
+        9 => {}
+        // 성벽의 벼랑에서는 불어야 하는 바람개비로 보이지 않게 그리지 않는다.
+        109 => {}
+        // 나머지는 다다르면 도는 바람개비. 엉겅퀴밭과 풍차의 끝에서는 문을 가리지 않게 옆에 선다.
+        _ => {
+            let foot = if matches!(group, 60 | 80) { Vec3::new(at.x, 0.0, -3.5) } else { at - Vec3::Y };
+            let mut rig = Rig::new(out, foot, Quat::IDENTITY);
+            rig.lucent(VanePost, Vec3::ZERO, Quat::IDENTITY, Vec3::new(1.3, 1.54, 1.3), Vec3::ONE);
+            for face in [0.0, PI] {
+                let side = Quat::from_rotation_y(face);
+                rig.lucent(WindWheel, Vec3::Y * 2.7 + side * Vec3::Z * 0.26, side * Quat::from_rotation_z(if on { time * 9.0 } else { 0.0 }), Vec3::splat(1.25), Vec3::ONE);
+            }
+        }
     }
 }
 

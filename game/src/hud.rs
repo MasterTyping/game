@@ -2,13 +2,11 @@
 
 use glam::{Vec2, Vec2Swizzles, Vec3, Vec4};
 use sim::boss::Boss;
-use sim::garden::bout::{Bout, GAMES, Game, READY};
 use sim::camera::Pose;
 use sim::castle::{DEPTH, Floor, Place};
-use sim::level::{Look, SwitchKind};
 use sim::crystal::light;
 use sim::sign::Prize;
-use sim::rpg::{ELEMENTS, Element, Event, Hero, Party, STATS, Loot, Skill, WEAPONS, Ware};
+use sim::rpg::{ELEMENTS, Element, Event, Hero, Party, STATS, Skill, WEAPONS, Ware};
 use sim::shop::Bond;
 use sim::spell::Spell;
 use sim::story::{Mood, Speaker};
@@ -240,7 +238,6 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t:
     if let [Some(a), Some(b)] = &world.players
         && !world.paused()
         && world.finished.is_none()
-        && world.bout.is_none()
     {
         for (n, &(pose, rect)) in views.iter().enumerate() {
             // 제 화면에는 동료만, 함께 보는 화면에는 밖으로 나간 사람만 띄운다.
@@ -262,8 +259,7 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t:
         ui.rect(axis * (middle - 2.0 * k), axis * 4.0 * k + axis.yx() * ui.size, rgba(INK, 1.0), 0.0);
         ui.rect(axis * (middle - 0.5 * k), axis * k + axis.yx() * ui.size, rgba(LEAF[1], 0.55), 0.0);
     }
-    // 놀이로 겨룰 때는 체력도 대롱도 쓰지 않는다.
-    for &i in players.iter().filter(|_| !hidden && world.bout.is_none()) {
+    for &i in players.iter().filter(|_| !hidden) {
         let top = second.filter(|_| i == 1).map_or(0.0, |at| at.y);
         status(ui, world, i, app.worn[i], beasts[i], devices[i], pad, top, k);
     }
@@ -271,11 +267,6 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t:
         _ if players.is_empty() || hidden => {}
         // 상점은 방 하나라 지도가 없고, 바깥의 시계도 멈춰 있다.
         Some(floor) if floor.place == Place::Shop => {}
-        Some(_) if world.bout.is_some() => {
-            if world.menu.is_none() && let Some(bout) = &world.bout {
-                board(ui, bout, &players, devices, pad, k);
-            }
-        }
         Some(floor) => {
             map(ui, world, floor, second.is_some(), k);
             if let Some(boss) = floor.fighting().filter(|_| world.menu.is_none() && world.talk.is_none()) {
@@ -431,15 +422,6 @@ fn notices(ui: &mut Ui, world: &World, t: f32, k: f32, spot: impl Fn(Vec3) -> Op
                     Prize::Point => tr("성장 +1").into(),
                 };
                 (prize + &extra, GOLD, 34.0)
-            }
-            Event::Found(loot) => {
-                let text = match loot {
-                    Loot::Coins(coins) => fill("동전 {0}냥", &[&coins]),
-                    Loot::Weapon(w) => tr(WEAPONS[w].name).into(),
-                    Loot::Ware(ware) => tr(goods(ware).0).into(),
-                    Loot::Key => tr("열쇠를 얻었다!").into(),
-                };
-                (text, GOLD, 34.0)
             }
             Event::Locked(_) => (String::new(), CREAM, 24.0),
         };
@@ -663,9 +645,7 @@ pub(crate) fn wand(weapon: usize) -> Icon {
 
 /// 가 본 방만 밝힌다. 숨은 상점은 찾기 전에는 그리지 않는다. 낮은 화면에서는 `aside`로 구석에 둔다.
 fn map(ui: &mut Ui, world: &World, floor: &Floor, aside: bool, k: f32) {
-    // 넓은 뜰은 길을 읽을 수 있게 더 크게 편다.
-    let court = floor.place == Place::Garden && world.room() == Some(0);
-    let size = Vec2::new(360.0, if court { 150.0 } else { 62.0 }) * k;
+    let size = Vec2::new(360.0, 62.0) * k;
     let at = Vec2::new((ui.size.x - size.x) * if aside { 1.0 } else { 0.5 } - if aside { 28.0 * k } else { 0.0 }, 26.0 * k);
     ui.frame(Style::Slab, at - 14.0 * k, size + Vec2::new(28.0, 62.0) * k, k, Vec4::ONE);
     // 떨어진 방들로 된 층에서는 지금 있는 방만 크게 그린다.
@@ -706,20 +686,7 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, aside: bool, k: f32) {
         }
     }
     let seen = |p: &Vec3| floor.visited[floor.room(*p)] && here.is_none_or(|h| floor.room(*p) == h);
-    if court {
-        // 벽과, 닫힌 문은 붉게 열린 문은 여리게
-        for b in world.level.blocks.iter().filter(|b| b.half.y > 1.2 && b.center.x < east && matches!(b.look, Look::Prop | Look::Gate(_))) {
-            let color = match b.look {
-                Look::Gate(g) if !world.level.group_on(g, world.tick) => rgba(EMBER, 1.0),
-                Look::Gate(_) => continue,
-                _ => rgba(ASH, 0.55),
-            };
-            let (a, b) = (spot(b.center - b.half), spot(b.center + b.half));
-            ui.rect(a, (b - a).max(Vec2::splat(2.0 * k)), color, 0.0);
-        }
-    }
-    // 뜰에서는 갈 길이 묻히지 않게 동전과 적을 찍지 않는다.
-    floor.coins.iter().filter(|p| !court && seen(p)).for_each(|&p| dot(ui, p, 4.0, GOLD));
+    floor.coins.iter().filter(|p| seen(p)).for_each(|&p| dot(ui, p, 4.0, GOLD));
     let ripe = world.level.fruits.iter().filter(|f| f.ripe_at <= world.tick).map(|f| f.pos);
     let foes = world.level.enemies.iter().filter(|e| e.alive).map(|e| e.pos);
     // 작게 줄이면 어두워 보여 밝힌다.
@@ -742,24 +709,11 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, aside: bool, k: f32) {
     }
     // 과일은 많아서 작게 찍는다.
     ripe.filter(seen).for_each(|p| ui.icon(Icon::Berry, spot(p) - small * 0.32, small * 0.64, Vec4::ONE));
-    if court {
-        // 길을 이끄는 빛과 그 빛이 닿는 곳
-        if let Some(p) = world.players.iter().flatten().next() {
-            sim::garden::grounds::trail(world, p.pos, 400).into_iter().skip(3).step_by(5).for_each(|p| dot(ui, p, 3.5, GOLD));
-        }
-        let beat = 11.0 + 4.0 * (world.tick as f32 * 0.08).sin();
-        dot(ui, sim::garden::grounds::goal(world), beat, GOLD);
-        // 무리가 지키는 궤만 알려 준다. 숨은 궤와 씨앗은 스스로 찾는다.
-        for s in world.level.switches.iter().filter(|s| s.on_until == 0 && matches!(s.kind, SwitchKind::Chest { after: Some(_), .. })) {
-            mark(ui, Icon::Key, s.pos, Vec4::ONE);
-        }
-    } else {
-        foes.filter(seen).for_each(|p| mark(ui, Icon::Foe, p, Vec4::ONE));
-    }
+    foes.filter(seen).for_each(|p| mark(ui, Icon::Foe, p, Vec4::ONE));
     floor.key.iter().filter(|p| seen(p)).for_each(|&p| mark(ui, Icon::Key, p, Vec4::ONE));
     people(ui, world, k, spot);
 
-    let line = at + Vec2::new(0.0, size.y / k + 11.0) * k;
+    let line = at + Vec2::new(0.0, 73.0) * k;
     ui.icon(Icon::Coin, line - Vec2::new(0.0, 2.0) * k, 24.0 * k, Vec4::ONE);
     let purse = ui.text(&world.party.purse.to_string(), line + Vec2::new(30.0, 0.0) * k, 18.0 * k, rgba(CREAM, 1.0), Align::Left);
     // 빚을 진 동안에는 어디서든 남은 빚이 보인다.
@@ -767,71 +721,7 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, aside: bool, k: f32) {
     if debt > 0 {
         ui.text(&fill("빚 {0}", &[&debt]), line + Vec2::new(48.0 * k + purse, 0.0), 18.0 * k, rgba(EMBER, 1.0), Align::Left);
     }
-    // 들고 있는 열쇠와, 부탁받은 씨앗
-    let mut right = 300.0;
-    let mut count = |icon: Icon, tint: Vec4, text: String| {
-        ui.icon(icon, line + Vec2::new(right - 84.0, -2.0) * k, 24.0 * k, tint);
-        ui.text(&text, line + Vec2::new(right - 56.0, 0.0) * k, 18.0 * k, rgba(CREAM, 1.0), Align::Left);
-        right -= 84.0;
-    };
-    if let Some([found, all]) = world.seeds() {
-        count(Icon::Berry, Vec4::new(0.45, 0.8, 1.6, 1.0), format!("{found}/{all}"));
-    }
-    if world.keys() > 0 {
-        count(Icon::Key, Vec4::ONE, world.keys().to_string());
-    }
     ui.text(&clock(world.time()), line + Vec2::new(358.0, 0.0) * k, 18.0 * k, rgba(ASH, 1.0), Align::Right);
-}
-
-/// 팔랑과의 승부. 몇째 판인지와 이길 때까지 남은 몫, 모은 동전을 보이고, 판이 열릴 때 이름과 쓰는 버튼을 알린다.
-fn board(ui: &mut Ui, bout: &Bout, players: &[usize], devices: [Option<Device>; 2], pad: &Binds, k: f32) {
-    let size = Vec2::new(420.0, 14.0) * k;
-    let at = Vec2::new((ui.size.x - size.x) / 2.0, 44.0 * k);
-    ui.frame(Style::Haze, at - Vec2::new(80.0, 50.0) * k, size + Vec2::new(160.0, 96.0) * k, k, Vec4::ONE);
-    // 동작은 `Bout::tried`와 같은 차례로 적는다.
-    let (name, rule) = match bout.game() {
-        Game::Flight => ("구름 비행", "종을 쏘아 올려 받는다"),
-        Game::Balloon => ("방울 싸움", "위에서 부딪친다"),
-        Game::Maze => ("거울 미로", "등불의 양옆에 함께 선다"),
-        Game::Run => ("바람 추격", "바위와 구덩이를 넘는다"),
-        Game::Duel => ("마지막 대련", "위로 오면 숙이고 아래로 오면 뛴다"),
-    };
-    outlined(ui, tr(name), at - Vec2::Y * 27.0 * k, 19.0 * k, rgba(CREAM, 1.0), Align::Left);
-    outlined(ui, &format!("{} / {}", bout.round + 1, GAMES.len()), at + Vec2::new(size.x, -26.0 * k), 17.0 * k, rgba(CREAM, 1.0), Align::Right);
-    ui.gauge(at, size, bout.part(), rgba(0x6cb4cc, 1.0), k * 0.8);
-    ui.icon(Icon::Coin, at + Vec2::new(size.x / 2.0 - 26.0 * k, 20.0 * k), 24.0 * k, Vec4::ONE);
-    ui.text(&bout.coins.to_string(), at + Vec2::new(size.x / 2.0 + 4.0 * k, 22.0 * k), 18.0 * k, rgba(CREAM, 1.0), Align::Left);
-    let middle = ui.size / 2.0;
-    if bout.won > 0 {
-        gilded(ui, tr("이겼다!"), middle - Vec2::Y * 120.0 * k, 64.0 * k, 1.0, Align::Center);
-    } else if bout.ticks < READY + 30 {
-        let shown = ((READY + 30 - bout.ticks) as f32 / 30.0).min(1.0);
-        ui.frame(Style::Haze, middle - Vec2::new(420.0, 190.0) * k, Vec2::new(840.0, 180.0) * k, k, Vec4::ONE.with_w(shown));
-        gilded(ui, tr(if bout.live() { "시작!" } else { name }), middle - Vec2::Y * 165.0 * k, 56.0 * k, shown, Align::Center);
-        prompts(ui, &[("", rule)], middle - Vec2::Y * 80.0 * k, 24.0 * k, 780.0 * k, rgba(CREAM, shown), Align::Center);
-    }
-    // 저마다의 버튼은 판이 끝날 때까지 밑에 둔다. 연습하는 동안에는 해 본 것이 금빛이 된다.
-    let wide = ui.size.x / players.len().max(1) as f32;
-    for (n, &i) in players.iter().enumerate() {
-        let keys = buttons(devices[i], pad);
-        let walk = match devices[i] { Some(Device::Pad(_)) => "왼쪽 막대", Some(Device::Keyboard(1)) => "방향키", _ => "W A S D" };
-        let walk = tr(walk);
-        let lines: Vec<(&str, &str)> = match bout.game() {
-            Game::Flight => vec![(walk, "움직이기"), (&keys.attack, "쏘기")],
-            Game::Balloon => vec![(walk, "움직이기"), (&keys.jump, "날갯짓")],
-            Game::Maze => vec![(walk, "움직이기")],
-            Game::Run => vec![(&keys.jump, "뛰기"), (&keys.attack, "쏘기")],
-            Game::Duel => vec![(&keys.attack, "치기"), (&keys.jump, "뛰기"), (walk, "아래로 숙이기")],
-        };
-        let at = Vec2::new(wide * (n as f32 + 0.5), ui.size.y - 40.0 * k);
-        ui.frame(Style::Haze, at - Vec2::new(wide * 0.45, 22.0 * k), Vec2::new(wide * 0.9, 66.0 * k), k, Vec4::ONE);
-        let part = wide * 0.84 / lines.len() as f32;
-        for (m, line) in lines.iter().enumerate() {
-            let done = !bout.live() && bout.tried[i].get(m) == Some(&true);
-            let x = at.x + part * (m as f32 + 0.5 - lines.len() as f32 / 2.0);
-            prompts(ui, &[*line], at.with_x(x), 19.0 * k, part * 0.94, rgba(if done { 0xffc850 } else { CREAM }, 1.0), Align::Center);
-        }
-    }
 }
 
 /// 보스의 이름, 체력, 약점.
@@ -988,24 +878,17 @@ fn offer(ui: &mut Ui, world: &World, i: usize, device: Option<Device>, pad: &Bin
         }
         return;
     };
-    let (name, about) = goods(good.ware);
-    let price = floor.price(good, &world.party);
-    let enough = world.party.purse >= price;
-    // 모자라면 버튼이 사라지고 값이 붉어진다.
-    card(ui, name, about, (key, &fill("{0}냥", &[&price])), enough, at, size, k);
-}
-
-/// 물건의 이름과 쓸모.
-fn goods(ware: Ware) -> (&'static str, &'static str) {
-    match ware {
+    let (name, about) = match good.ware {
         Ware::Lens => ("돋보기", "숨은 발판의 윤곽이 보인다"),
         Ware::Boots => ("용수철 장화", "더 높이 뛴다"),
         Ware::Basket => ("과일 바구니", "과일이 1.5배로 회복시킨다"),
         Ware::Cake => ("힘나는 케이크", "둘 다 성장 점수를 하나 얻는다"),
         Ware::Weapon(w) => (WEAPONS[w].name, WEAPONS[w].about),
-        Ware::Ring => ("돌장미 반지", "방울이 더 아프다"),
-        Ware::Cloak => ("정원지기의 외투", "덜 다친다"),
-    }
+    };
+    let price = floor.price(good, &world.party);
+    let enough = world.party.purse >= price;
+    // 모자라면 버튼이 사라지고 값이 붉어진다.
+    card(ui, name, about, (key, &fill("{0}냥", &[&price])), enough, at, size, k);
 }
 
 /// 층의 장치 앞에서 `i`가 누를 것. 태엽, 거울과 얼릴 빛, 상자, 고리, 첫 적의 차례로 먼저 맞는 것이다.
@@ -1035,9 +918,6 @@ fn handy(world: &World, i: usize) -> Vec<Deed> {
     }
     if grip || frost.is_some() {
         return grip.then_some(Deed::Special).into_iter().chain(frost).collect();
-    }
-    if world.chest(p.pos).is_some() {
-        return vec![Deed::Special];
     }
     // 상자는 드는 사람에게만 뜨고, 들고 있는 동안에는 던지는 버튼이다.
     if p.special == Special::Strength && world.level.crates.iter().any(|c| c.held || c.pos.distance(p.pos) < GRAB_RADIUS) {

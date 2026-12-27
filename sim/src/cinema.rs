@@ -6,7 +6,7 @@ use glam::{Quat, Vec3};
 
 use crate::camera::{Pose, smooth};
 use crate::castle::{Floor, Place};
-use crate::garden::HALVES;
+use crate::garden::{HALVES, MAZE, MILL};
 use crate::level::{Block, Gate, Level, Look, SwitchKind};
 use crate::rpg::Event;
 use crate::story::{Scene, Speaker};
@@ -213,7 +213,9 @@ impl World {
             return self.cinema.shown.push(group);
         }
         let parts = self.parts(group);
-        let far = |p: &Player| p.active() && !parts.iter().flatten().any(|s| s.0.distance(p.pos) < NEAR);
+        // 바퀴에 탄 사람은 빗장을 이미 마주 보고 있다.
+        let riding = self.level.floor.as_ref().and_then(|f| f.wheel.as_ref()).is_some_and(|w| w.aboard.contains(&true));
+        let far = |p: &Player| p.active() && !riding && !parts.iter().flatten().any(|s| s.0.distance(p.pos) < NEAR);
         if !parts.is_empty() && !self.cinema.shown.contains(&group) && self.players.iter().flatten().any(far) {
             self.cinema.shown.push(group);
             (0..parts.len()).for_each(|n| self.cue(Cue::Gate(group, n)));
@@ -547,11 +549,14 @@ impl World {
         // 곁을 스치는 어깨도 화면을 크게 가리므로 몸보다 넓게 잡는다.
         let heroes = self.players.iter().flatten().filter(|_| folks).map(|p| body(p.pos + Vec3::Y * 0.35, Vec3::new(0.6, 0.9, 0.6)));
         let others = floor.iter().flat_map(|f| &f.folks).filter(|_| folks).map(|f| body(f.pos + Vec3::Y * 1.3, Vec3::new(0.9, 1.3, 0.9)));
-        // 다다르면 켜지는 것에는 등불이나 바람개비가 선다.
+        // 다다르면 켜지는 것에는 등불이나 바람개비가 선다. 엉겅퀴밭과 풍차의 끝에서는 문 옆으로 비켜 있다.
         let vanes = self.level.switches.iter().filter(|s| s.kind == SwitchKind::Touch && s.group != HALVES).map(|s| {
-            body(s.pos + Vec3::Y * 0.9, Vec3::new(1.2, 1.9, 0.7))
+            let at = if matches!(s.group, MAZE | MILL) { s.pos.with_z(-3.5) } else { s.pos };
+            body(at + Vec3::Y * 0.9, Vec3::new(1.2, 1.9, 0.7))
         });
-        let aloft = self.level.blocks.iter().filter(|b| b.solid() && matches!(b.look, Look::Floor | Look::Stage) && (b.center - pivot).length() < b.half.length() + LEAP * 2.0);
+        // 풍차의 단은 널이라 밑이 반듯하다.
+        let planks = |b: &Block| floor.is_some_and(|f| f.place == Place::Garden && f.room(b.center) == 4);
+        let aloft = self.level.blocks.iter().filter(|b| b.solid() && !planks(b) && matches!(b.look, Look::Floor | Look::Stage) && (b.center - pivot).length() < b.half.length() + LEAP * 2.0);
         let bellies = aloft.filter_map(|b| {
             let foot = b.center - Vec3::Y * (b.half.y + 0.05);
             let gap = self.level.ground_below(foot).map_or(f32::INFINITY, |g| g.dist);

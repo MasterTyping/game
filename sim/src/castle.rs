@@ -7,6 +7,7 @@ use crate::arena::Stage;
 use crate::boss::{Boss, Hazard, Prop};
 use crate::camera::{Act, View, Zone};
 use crate::chat::Folk;
+use crate::garden::wheel::Wheel;
 use crate::level::{Block, Course, Gate, Level, Look, Switch, SwitchKind};
 use crate::sign::Sign;
 use crate::spell::{Frost, Pool, Spells};
@@ -118,7 +119,6 @@ pub(crate) enum Swap {
     /// `Level::switches`의 번호와 `hold`.
     Hold(usize, Option<u32>),
     /// 동전이 지금 있는 자리와 다른 판에서의 자리.
-    #[allow(dead_code, reason = "지금은 쓰는 층이 없다")]
     Coin(Vec3, Vec3),
 }
 
@@ -185,6 +185,8 @@ pub struct Floor {
     pub stage: Stage,
     /// 심장의 구르는 방.
     pub drum: Option<crate::heart::drum::Drum>,
+    /// 타고 건너는 큰 물레바퀴.
+    pub wheel: Option<Wheel>,
     pub hazards: Vec<Hazard>,
     /// 보스가 만든, 건드릴 수 있는 물건.
     pub props: Vec<Prop>,
@@ -201,6 +203,8 @@ pub struct Floor {
     pub sets: Vec<crate::turn::Set>,
     /// 사람마다 화면을 옆으로 기울일 각도(라디안). 12도를 넘지 않고, 흔들림이 적은 설정에서는 기울지 않는다.
     pub bank: [f32; 2],
+    /// 층마다의 장치. 제 층의 것만 쓴다. 새 방은 정원의 것을 쓴다.
+    pub garden: garden::works::Works,
     pub clock: clock::works::Works,
     pub crystal: crystal::works::Works,
     pub heart: heart::works::Works,
@@ -442,8 +446,7 @@ impl Floor {
     /// 다른 이정표에 막 닿아 불이 옮겨 붙었으면 그 자리. `touched`는 그 사람이 지난 틱에 닿아 있던 이정표다.
     pub(crate) fn light(&mut self, p: Vec3, touched: &mut Option<usize>) -> Option<Vec3> {
         // 새 방은 길이 넓어 이정표 옆을 그냥 지나치기 쉬우므로, 방의 깊이는 따지지 않는다.
-        // 정원의 땅은 깊이로도 넓어 가까이 가야 한다.
-        let deep = if self.tall && (self.place != Place::Garden || self.room(p) > 0) { 0.0 } else { 1.0 };
+        let deep = if self.tall { 0.0 } else { 1.0 };
         let near = self.camps.iter().position(|&c| ((p - c) * Vec3::new(1.0, 1.0, deep)).length() < CAMP_REACH);
         // 두 이정표에 따로 선 둘이 불을 서로 빼앗지 않게, 새로 닿을 때만 켠다.
         if std::mem::replace(touched, near) == near {
@@ -743,6 +746,7 @@ impl Level {
             boss: None,
             stage: Stage::default(),
             drum: None,
+            wheel: None,
             hazards: vec![],
             props: vec![],
             sign: None,
@@ -752,6 +756,7 @@ impl Level {
             casts: if matches!(place, Place::Garden | Place::Rooms) { (0..edges.len() - 1).collect() } else { vec![] },
             sets: vec![],
             bank: [0.0; 2],
+            garden: Default::default(),
             clock: Default::default(),
             crystal: Default::default(),
             heart: Default::default(),
@@ -832,9 +837,6 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
         return Input { jump: talk.typed() && talk.ticks % 60 < 2, ..Default::default() };
     }
     let (Some(p), Some(floor)) = (&w.players[i], &w.level.floor) else { return Input::default() };
-    if let Some(input) = w.bout_bot(i) {
-        return input;
-    }
     if !p.active() {
         return Input::default();
     }
@@ -896,11 +898,11 @@ mod tests {
                     order.push(w.place());
                 }
                 let at: Vec<_> = w.players.iter().flatten().map(|p| p.pos).collect();
-                assert!(w.time() < 60 * 900, "{players}인 {:?} {at:?} 보스 {:?} 이야기 {:?} {:?}", w.place(), w.level.floor.as_ref().unwrap().boss.as_ref().map(|b| (b.hp, b.phase, b.act, b.pos)), w.talk.is_some(), w.told);
+                assert!(w.time() < 60 * 900, "{players}인 {:?} {at:?}", w.place());
             }
             use Place::*;
-            assert_eq!(order, [Garden, Shop, Hub, Clock, Hub, Crystal, Hub, Heart, Throne]);
-            assert_eq!(w.party.cleared, [Garden, Clock, Crystal, Heart, Throne]);
+            assert_eq!(order, [Garden, Rooms, Garden, Hub, Clock, Hub, Crystal, Hub, Heart, Throne]);
+            assert_eq!(w.party.cleared, [Rooms, Garden, Clock, Crystal, Heart, Throne]);
             println!("{players}인 전체 {:.0}초, 레벨 {}, 기절 {}", w.tick as f32 / 60.0, w.party.level, w.faints);
         }
     }
@@ -1105,7 +1107,7 @@ mod tests {
         let stamps = [
             (Place::Hub, 0x9181_83a3_5bee_fd64),
             (Place::Rooms, 0xc529_b6fe_b50e_519f),
-            (Place::Garden, 0x78e965228fa632b6),
+            (Place::Garden, 0x8698_72c1_4067_a841),
             (Place::Clock, 0x54ae_a7a3_3ea6_2cdd),
             (Place::Crystal, 0x4dcd_4f23_0b91_e10d),
             (Place::Heart, 0x899a_c0eb_ab10_49f1),

@@ -95,24 +95,7 @@ pub enum Ware {
     /// 둘 다 성장 점수를 얻는다.
     Cake,
     Weapon(usize),
-    /// 방울이 더 아프다.
-    Ring,
-    /// 덜 다친다.
-    Cloak,
 }
-
-/// 궤에 든 것.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Loot {
-    Coins(u32),
-    Weapon(usize),
-    Ware(Ware),
-    Key,
-}
-
-/// 반지가 더하는 피해와, 외투가 남기는 피해의 비율.
-pub const RING: f32 = 1.25;
-pub const CLOAK: f32 = 0.7;
 
 /// 비눗방울이 날아가는 방식. 새 무기는 `WEAPONS`에 한 줄을 더하면 된다.
 #[derive(Debug)]
@@ -408,9 +391,6 @@ pub fn enemy(kind: EnemyKind) -> (f32, u32) {
     match kind {
         EnemyKind::Chaser => (20.0, 12),
         EnemyKind::Spiky => (30.0, 18),
-        EnemyKind::Rusher => (45.0, 18),
-        EnemyKind::Thrower => (30.0, 16),
-        EnemyKind::Elder => (420.0, 90),
     }
 }
 
@@ -438,8 +418,6 @@ pub enum Event {
     /// 동전, 열쇠, 무기를 주웠다.
     Pick,
     Bought,
-    /// 궤에서 나왔거나 부탁을 들어주고 받았다.
-    Found(Loot),
     /// 이정표에 불이 들어왔다.
     Saved,
     /// 아직 배우지 않은 능력의 버튼을 눌렀다.
@@ -475,7 +453,7 @@ pub enum Event {
 impl Event {
     /// 화면에 남아 있는 틱. 배운 능력은 이름을 읽을 틈을 더 준다.
     pub fn ticks(self) -> u32 {
-        if matches!(self, Event::Learned(_) | Event::Prize(..) | Event::Found(_)) { NOTICE_TICKS * 3 } else { NOTICE_TICKS }
+        if matches!(self, Event::Learned(_) | Event::Prize(..)) { NOTICE_TICKS * 3 } else { NOTICE_TICKS }
     }
 }
 

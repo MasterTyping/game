@@ -51,8 +51,6 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
         BELFRY => run.belfry(),
         // 판의 둘레는 막혀 있고 문 앞만 트였다. 옆에서 곧장 가면 벽에 붙은 채 도는 판에 실려 돌아온다.
         _ if p.pos.z.abs() > 3.0 => run.b.walk(Vec3::new(EXIT - 14.0, 0.0, 0.0)),
-        // 도는 판이 바깥으로 미는 만큼 가운데로 꺾어 간다.
-        _ if p.pos.z.abs() > 1.5 => run.b.walk(Vec3::new(p.pos.x + 4.0, 0.0, 0.0)),
         _ => run.b.walk(Vec3::new(EXIT + 1.0, 0.0, run.b.lane)),
     }
 }

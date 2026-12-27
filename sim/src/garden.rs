@@ -1,37 +1,77 @@
 //! 성 1층 "바람의 정원".
 //!
-//! 한 바닥에 이어진 여섯 뜰(`grounds`) | 팔랑의 무대(`hill`)
+//! 앞마당(시작, 숨은 상점의 문) | 나선 나무 | 긴 풀밭 | 엉겅퀴밭 | 바람 풍차 | 성벽 | 팔랑의 무대
+//! 앞마당에서 갈라졌다가 돌아오고, 능력을 얻을 때마다 더 높은 문에 닿는다. 성벽부터는 무대까지 한 길이다.
 
 use glam::{Quat, Vec3};
 
 use crate::boss::{Arena, Beat, Boss, HazardKind, PropKind, Touch};
 use crate::castle::{APART, Place};
 use crate::level::Level;
+use crate::rpg::Skill;
 use crate::rooms::Bot;
 use crate::{DT, Input, World};
 
-pub mod bout;
-pub mod grounds;
 pub mod hill;
+pub mod maze;
+pub mod meadow;
+pub mod mill;
+mod tree;
+pub mod wall;
+pub mod wheel;
+pub mod works;
+pub mod yard;
 
-/// 폐허와 풍차 뜰의 반쪽 열쇠. 둘 다 얻으면 성문 뜰로 가는 문이 열린다.
+// 방마다 스무 개씩 쓰는 스위치 번호. 첫 번호는 방을 끝내면 켜진다.
+pub const TREE: usize = 20;
+pub const MEADOW: usize = 40;
+pub const MAZE: usize = 60;
+pub const MILL: usize = 80;
+pub(crate) const WALL: usize = 100;
+/// 엉겅퀴밭과 풍차의 반쪽 열쇠. 둘 다 켜지면 성벽으로 가는 문이 열린다.
 pub(crate) const HALVES: usize = 9;
 
-/// 정원의 땅과 무대.
-pub const SPANS: [[f32; 2]; 2] = [[0.0, grounds::WIDE], [grounds::WIDE + APART, grounds::WIDE + APART + hill::WIDE]];
+/// 앞마당, 나무, 풀밭, 엉겅퀴밭, 풍차, 성벽, 무대.
+pub const SPANS: [[f32; 2]; 7] = {
+    let wide = [yard::WIDE, tree::WIDE, meadow::WIDE, maze::WIDE, mill::WIDE, wall::WIDE, hill::WIDE];
+    let mut spans = [[0.0; 2]; 7];
+    let (mut n, mut west) = (0, 0.0);
+    while n < 7 {
+        spans[n] = [west, west + wide[n]];
+        west += wide[n] + APART;
+        n += 1;
+    }
+    spans
+};
 
 pub(crate) fn level() -> Level {
-    let arena = SPANS[1][0];
+    let arena = SPANS[6][0];
     let mut l = Level::rooms(Place::Garden, &SPANS, hill::exit(arena));
-    grounds::build(&mut l);
+    yard::build(&mut l);
+    let builds: [fn(&mut Level, f32); 5] = [tree::build, meadow::build, maze::build, mill::build, wall::build];
+    for (build, [west, _]) in builds.into_iter().zip(&SPANS[1..]) {
+        build(&mut l, *west);
+    }
     hill::build(&mut l, arena, BODY);
-    l.passage([(grounds::DOOR, Vec3::NEG_X), (hill::door(arena), Vec3::NEG_Z)], None, Some(grounds::GATE));
+
+    // 방마다 들어가는 문과, 끝낸 뒤 나오는 문이 다르다. 순서는 `yard::DOORS`와 같다.
+    let ends = [(tree::ENTER, tree::LEAVE, TREE), (meadow::ENTER, meadow::LEAVE, MEADOW), (maze::ENTER, maze::LEAVE, MAZE), (mill::ENTER, mill::LEAVE, MILL)];
+    // 엉겅퀴밭과 풍차는 네 원소를 모두 쓰므로 풀밭을 다 지나야 열린다.
+    let locks = [(Skill::DoubleJump, None), (Skill::DoubleJump, Some(TREE)), (Skill::Beast, Some(MEADOW)), (Skill::Beast, Some(MEADOW))];
+    for (n, ((skill, group), (enter, leave, done))) in locks.into_iter().zip(ends).enumerate() {
+        let west = Vec3::X * SPANS[n + 1][0];
+        l.passage([(yard::DOORS[n * 2], Vec3::Z), (west + enter.0, enter.1)], Some(skill), group);
+        l.passage([(west + leave.0, leave.1), (yard::DOORS[n * 2 + 1], Vec3::Z)], None, Some(done));
+    }
+    let wall = Vec3::X * SPANS[5][0];
+    l.passage([(yard::DOORS[8], Vec3::Z), (wall + wall::ENTER.0, wall::ENTER.1)], Some(Skill::Beast), Some(HALVES));
+    l.passage([(wall + wall::LEAVE, Vec3::NEG_X), (hill::door(arena), Vec3::NEG_Z)], None, Some(WALL));
     l
 }
 
-/// 맞물린 열쇠를 들고 있고, 아직 무대에 들어가지 않았는지.
+/// 맞물린 열쇠를 들고 있고, 아직 성벽에 들어가지 않았는지.
 pub fn holds_key(w: &World) -> bool {
-    w.level.group_on(HALVES, w.tick) && w.level.floor.as_ref().is_some_and(|f| !f.visited[1])
+    w.level.group_on(HALVES, w.tick) && w.level.floor.as_ref().is_some_and(|f| !f.visited[5])
 }
 
 /// 팔랑의 동작. 그림도 이 번호를 본다.
@@ -511,11 +551,40 @@ pub fn rushed(b: &Boss) -> f32 {
 pub(crate) fn bot(w: &World, i: usize) -> Input {
     let (Some(p), Some(floor)) = (&w.players[i], &w.level.floor) else { return Input::default() };
     let bot = Bot::new(w, i, p);
-    if floor.room(p.pos) == 0 {
-        return grounds::bot(&bot);
+    let on = |group| w.level.group_on(group, w.tick);
+    // 문은 둘을 함께 옮기므로 한 사람만 누른다. 짝이 못 오는 자리에 있으면 온 사람이 누른다.
+    let through = |at: Vec3| {
+        let lead = i == 0 || w.players[0].as_ref().is_none_or(|p| p.pos.distance(at) > 4.0);
+        let near = at.distance(p.pos) < 1.8 && p.ground.is_some();
+        near.then(|| Input { special: lead && !p.held.special, ..Input::default() })
+    };
+    let gate = |n: usize| floor.passages[n].ends[0].0;
+    let room = floor.room(p.pos);
+    let at = SPANS[room][0];
+    match room {
+        0 => {
+            let to = match () {
+                _ if !w.party.cleared.contains(&Place::Rooms) => floor.doors[0].pos,
+                _ if !on(TREE) => gate(0),
+                _ if !on(MEADOW) => gate(2),
+                _ if !on(MAZE) => gate(4),
+                _ if !on(MILL) => gate(6),
+                _ => gate(8),
+            };
+            through(to).unwrap_or_else(|| yard::bot(&bot, to))
+        }
+        // 꼭대기에 닿자마자 끊었다 이으면 북쪽 끝에서 깨어나므로 덩굴을 다시 걸어 오른다.
+        1 if !on(TREE) || p.pos.y < 49.0 => tree::bot(&bot, at),
+        // 벼랑으로 건너뛰다 떠 있는 채로 바람개비를 건드렸으면 마저 올라선다.
+        2 if !on(MEADOW) || p.pos.y < 12.8 => meadow::bot(&bot, at),
+        3 if !on(MAZE) => maze::bot(&bot, at),
+        // 다 끝냈어도 다시 들어와 문 안쪽에 서면 무게로 여는 문이 닫혀 있다.
+        4 if !on(MILL) || p.pos.x < at + 40.0 => mill::bot(&bot, at),
+        1..5 => through(gate(room * 2 - 1)).unwrap_or_else(|| bot.walk(gate(room * 2 - 1))),
+        5 => through(gate(9)).filter(|_| on(WALL)).unwrap_or_else(|| wall::bot(&bot, at)),
+        // 풍차를 돌아 동쪽 끝의 문으로 간다.
+        _ => bot.walk(floor.stage.circle(p.pos, Vec3::new(hill::exit(at) + 1.0, 0.0, bot.lane), 3.0)),
     }
-    // 풍차를 돌아 동쪽 끝의 문으로 간다.
-    bot.walk(floor.stage.circle(p.pos, Vec3::new(hill::exit(SPANS[1][0]) + 1.0, 0.0, bot.lane), 3.0))
 }
 
 #[cfg(test)]
@@ -524,18 +593,22 @@ mod tests {
     use crate::boss::Prop;
     use glam::Vec2;
     use crate::castle::Floor;
-    use crate::level::{Block, Look, SwitchKind};
-    use crate::rpg::{BOULDER, Element, FAN, FLAME, GUST, HOPPER, Loot, STAR, Skill, Ware};
+    use crate::level::{Block, Look};
+    use crate::rpg::{BOULDER, Element, FAN, FLAME, GUST, HOPPER, STAR, Ware};
     use crate::boss::{Hazard, Layer};
     use crate::solo::Route;
     use crate::spell::Spell;
-    use crate::story::{Scene, Speaker};
+    use crate::story::Scene;
 
     /// 무대의 서쪽 끝.
-    const STAGE: f32 = SPANS[1][0];
+    const STAGE: f32 = SPANS[6][0];
 
+    /// 새 방의 종은 이미 울렸다.
     fn garden(players: usize) -> World {
         let mut w = World::new(level());
+        w.party.clear(Place::Garden);
+        w.party.cleared.clear();
+        w.party.cleared.push(Place::Rooms);
         (0..players).for_each(|i| w.join(i));
         wait(&mut w, 10);
         w
@@ -554,31 +627,26 @@ mod tests {
         wait(w, 5);
     }
 
-    fn places(w: &World) -> Vec<Vec3> {
-        w.players.iter().flatten().map(|p| p.pos).collect()
-    }
-
-    /// 땅의 이름난 뜰. 진행을 보이는 데에만 쓴다.
-    fn court(p: Vec3) -> usize {
-        let ([west, east], mid) = grounds::WALLS;
-        let row = usize::from(p.x > west) + usize::from(p.x > east);
-        if p.x > grounds::WIDE { 6 } else { row * 2 + usize::from(p.z < mid) }
-    }
-
-    /// 진행을 재는 시험. 뜰마다 걸린 시간을 보여 준다. 여섯 뜰을 모두 지나 무대까지 간다.
+    /// 진행을 재는 시험. 층마다 걸린 시간과 걸은 거리를 보여 준다.
     #[test]
-    fn walks_through_every_court() {
+    fn walks_through_every_room() {
         for players in [&[0][..], &[1], &[0, 1]] {
             let mut w = World::new(level());
+            w.party.clear(Place::Rooms);
             players.iter().for_each(|&i| w.join(i));
-            let mut spent = [0; 7];
+            let (mut walked, mut spent) = ([0.0; SPANS.len()], [0; SPANS.len()]);
+            let mut forks = [false; 4];
             while w.finished.is_none() {
-                assert!(w.tick < 60 * 900, "{players:?} {:?} {:?}", w.room(), places(&w));
+                assert!(w.tick < 60 * 900, "{players:?} {:?} {:?}", w.room(), w.players.iter().flatten().map(|p| p.pos).collect::<Vec<_>>());
                 w.step([w.bot(0), w.bot(1)]);
-                spent[court(places(&w)[0])] += 1;
+                let room = w.room().unwrap();
+                walked[room] += w.players.iter().flatten().next().map_or(0.0, |p| p.pos.distance(p.prev_pos).min(1.0));
+                spent[room] += 1;
+                meadow::FORKS.iter().zip(&mut forks).for_each(|(f, open)| *open |= w.level.group_on(f.2, w.tick));
             }
-            assert!(spent.iter().all(|&t| t > 60), "{spent:?}");
-            println!("{players:?}: 뜰마다 {:?}초, 떨어짐 {}, 기절 {}, 레벨 {}", spent.map(|t| t / 60), w.falls, w.faints, w.party.level);
+            // 정원 전체에서도 비행의 갈래를 모두 연다.
+            assert_eq!(forks, [true; 4], "{players:?}");
+            println!("{players:?}: 방마다 {:?}초, {walked:.0?}m, 모두 {:.0}m, 떨어짐 {}, 기절 {}", spent.map(|t| t / 60), walked.iter().sum::<f32>(), w.falls, w.faints);
         }
     }
 
@@ -590,85 +658,280 @@ mod tests {
             while w.finished.is_none() && w.tick < 60 * 900 {
                 w.step([w.bot(0), w.bot(1)]);
             }
-            assert!(w.finished.is_some(), "{players}인: {:?}", places(&w));
+            let at: Vec<_> = w.players.iter().flatten().map(|p| p.pos).collect();
+            assert!(w.finished.is_some(), "{players}인: {at:?} {:?}", state(&w));
             assert!(w.falls == 0 && w.faints < 3, "{}", w.faints);
             assert!(w.party.cleared.contains(&Place::Garden));
-            println!("{players}인 {:.1}초 {:?}", w.finished.unwrap() as f32 / 60.0, w.told);
-            for scene in [Scene::Start, Scene::Earth, Scene::Key, Scene::Boss(Place::Garden), Scene::Won(Place::Garden)] {
-                assert_eq!(w.told.contains(&scene), story, "{players}인 {scene:?}");
+            assert_eq!(w.told.len(), if story { 5 } else { 0 }, "{players}인 {:?}", w.told);
+            println!("{players}인 {:.1}초", w.finished.unwrap() as f32 / 60.0);
+        }
+    }
+
+    /// 앞마당에 선 한 사람. 새 방을 다녀왔고, `on`의 종은 울렸다.
+    fn yard(player: usize, on: &[usize], skills: &[Skill]) -> World {
+        let mut w = World::new(level());
+        w.level.enemies.clear();
+        w.party.cleared.push(Place::Rooms);
+        skills.iter().for_each(|&s| w.party.learn(s));
+        w.level.switches.iter_mut().filter(|s| on.contains(&s.group)).for_each(|s| s.on_until = u32::MAX);
+        w.join(player);
+        wait(&mut w, 1);
+        w
+    }
+
+    /// 이정표 `camp`에서 시작한다. 성벽이면 앞의 방들은 다 끝냈다.
+    fn from_camp(who: &[usize], camp: usize) -> World {
+        let mut w = World::new(level());
+        let floor = w.level.floor_mut();
+        let late = floor.room(floor.camps[camp]) == 5;
+        floor.camp = Some(camp);
+        w.party.cleared.push(Place::Rooms);
+        Place::Rooms.skills().iter().for_each(|&s| w.party.learn(s));
+        if late {
+            Place::Garden.skills().iter().for_each(|&s| w.party.learn(s));
+            w.level.switches.iter_mut().filter(|s| s.group < WALL).for_each(|s| s.on_until = u32::MAX);
+        }
+        who.iter().for_each(|&i| w.join(i));
+        w
+    }
+
+    /// 앞마당이면 나무의 종을, 성벽이면 무대를 볼 때까지 간다. `flip`의 틱에는 그 사람이 들어오거나 나간다.
+    fn next(w: &mut World, flip: Option<(u32, usize)>, about: &str) {
+        let wall = w.room() == Some(5);
+        // 첫 틱에는 모든 스위치가 켜져 있다고 나온다.
+        w.step([Input::default(); 2]);
+        while if wall { w.room() != Some(6) } else { !w.level.group_on(TREE, w.tick) } {
+            assert!(w.tick < 60 * 200, "{about} {flip:?} {:?}", w.players.iter().flatten().map(|p| p.pos - Vec3::X * SPANS[w.room().unwrap()][0]).collect::<Vec<_>>());
+            if let Some((_, i)) = flip.filter(|f| f.0 == w.tick) {
+                if w.players[i].is_some() { w.leave(i) } else { w.join(i) }
+            }
+            w.step([w.bot(0), w.bot(1)]);
+        }
+    }
+
+    /// 나무를 끝낸 뒤 어느 이정표에서 깨어나도 꼭대기로 돌아가 다음 방으로 간다.
+    #[test]
+    fn a_finished_tree_is_left_from_every_camp() {
+        let floor = level().floor.unwrap();
+        for camp in (0..floor.camps.len()).filter(|&c| floor.room(floor.camps[c]) == 1) {
+            for who in [&[0][..], &[1], &[0, 1]] {
+                let mut w = from_camp(who, camp);
+                // 흙 구슬도 이미 받았다. 누르는 동안만 켜지는 둘은 빼고 모두 켜 둔다.
+                w.party.learn(Skill::Earth);
+                w.level.switches.iter_mut().filter(|s| (TREE..TREE + 12).contains(&s.group) && ![TREE + 2, TREE + 7].contains(&s.group)).for_each(|s| s.on_until = u32::MAX);
+                w.step([Input::default(); 2]);
+                while w.room() == Some(1) {
+                    assert!(w.tick < 60 * 150, "{who:?} {camp} {:?}", w.players.iter().flatten().map(|p| p.pos).collect::<Vec<_>>());
+                    w.step([w.bot(0), w.bot(1)]);
+                }
             }
         }
     }
 
-    /// 처음부터 무대의 문을 지날 때까지 한 걸음씩. `each`는 틱마다 불린다.
-    fn play(mut w: World, about: &str, mut each: impl FnMut(&mut World)) -> World {
-        while w.room() == Some(0) {
-            assert!(w.tick < 60 * 600, "{about} {:?}", places(&w));
-            each(&mut w);
-            w.step([w.bot(0), w.bot(1)]);
+    #[test]
+    fn every_camp_of_the_yard_and_the_wall_leads_on() {
+        let level = level();
+        let floor = level.floor.as_ref().unwrap();
+        for camp in (0..floor.camps.len()).filter(|&c| [0, 5].contains(&floor.room(floor.camps[c]))) {
+            for who in [&[0][..], &[1], &[0, 1]] {
+                next(&mut from_camp(who, camp), None, &format!("{who:?} 이정표 {camp}"));
+            }
         }
-        w
     }
 
     /// 혼자 하던 사람 곁에 들어오거나, 둘이 하다가 한쪽이 나가도 끝까지 간다.
     #[test]
-    fn friends_may_come_and_go() {
+    fn friends_may_come_and_go_on_the_wall() {
+        let camps = &level().floor.unwrap().camps;
+        let first = (0..camps.len()).find(|&c| SPANS[5][0] < camps[c].x).unwrap();
         for (who, i) in [(&[0][..], 1), (&[1], 0), (&[0, 1], 0), (&[0, 1], 1)] {
-            for at in (600..9000).step_by(1400) {
-                let mut w = World::new(level());
-                who.iter().for_each(|&i| w.join(i));
-                play(w, &format!("{who:?} {i} {at}"), |w| if w.tick == at {
-                    if w.players[i].is_some() { w.leave(i) } else { w.join(i) }
-                });
+            for at in (300..3300).step_by(150) {
+                next(&mut from_camp(who, first), Some((at, i)), &format!("{who:?}"));
             }
         }
     }
 
-    /// 어느 때에 저장하고 그만두어도, 되살린 곳에서 끝까지 간다. 연 문과 궤와 쓰러뜨린 적은 그대로다.
+    /// 앞의 방을 끝내야 다음 문이 열린다.
     #[test]
-    fn a_saved_garden_goes_on_from_anywhere() {
-        for at in (900..12000).step_by(1100) {
-            let mut w = garden(1);
-            while w.tick < at && w.room() == Some(0) {
-                w.step([w.bot(0), Input::default()]);
+    fn yard_doors_open_one_by_one() {
+        let steps = [(&[][..], false, vec![0]), (&[TREE], false, vec![0, 2]), (&[TREE, MEADOW], true, vec![0, 2, 4, 6]), (&[TREE, MEADOW, MAZE, MILL], false, vec![0, 2]), (&[TREE, MEADOW, MAZE, MILL], true, vec![0, 2, 4, 6, 8])];
+        for (on, beast, open) in steps {
+            let mut w = yard(0, on, &[Skill::WallKick, Skill::DoubleJump]);
+            if on.contains(&MILL) {
+                w.level.switches.iter_mut().filter(|s| s.group == HALVES).for_each(|s| s.on_until = u32::MAX);
             }
-            let mut again = World::new(Level::of(Place::Garden));
-            w.level.floor_mut().stamp = again.level.floor_mut().stamp;
-            assert!(again.restore(&w.save()));
-            let on = |w: &World| w.level.switches.iter().map(|s| s.on_until == u32::MAX).collect::<Vec<_>>();
-            assert_eq!(on(&w), on(&again), "{at}");
-            assert_eq!(w.keys(), again.keys(), "{at}");
-            assert!(w.level.enemies.iter().zip(&again.level.enemies).all(|(a, b)| a.alive == b.alive), "{at}");
-            again.join(0);
-            play(again, &format!("{at}틱에 저장"), |_| ());
+            if beast {
+                w.party.learn(Skill::Beast);
+            }
+            wait(&mut w, 60);
+            let ways = &state(&w).passages;
+            let found: Vec<_> = (0..9).step_by(2).filter(|&n| w.passable(&ways[n])).collect();
+            assert_eq!(found, open, "{on:?} {beast}");
         }
     }
 
-    /// 모든 능력과 장화가 있어도 열쇠나 종이나 무리 없이는 닫힌 문 너머로 가지 못하고, 원소 없이는 봉인된 벽감에 들지 못한다.
+    /// `room`번 방의 서쪽 끝부터 잰 자리.
+    const fn spot(room: usize, x: f32, y: f32, z: f32) -> Vec3 {
+        Vec3::new(SPANS[room][0] + x, y, z)
+    }
+
+    fn hero(w: &World, i: usize) -> Bot<'_> {
+        Bot::new(w, i, w.players[i].as_ref().unwrap())
+    }
+
+    /// 아직 줍지 않은 첫 동전 밑으로 뛰어 간다. 다 주웠으면 `then`으로 간다.
+    fn pick(w: &World, i: usize, room: usize, coins: &[[f32; 3]], then: [f32; 3]) -> Input {
+        let left = coins.iter().map(|&[x, y, z]| spot(room, x, y, z)).find(|at| state(w).coins.iter().any(|c| c.distance(*at) < 0.1));
+        let [x, y, z] = then;
+        let bot = hero(w, i);
+        tree::spring(&bot, left.map_or(spot(room, x, y, z), |c| c - Vec3::Y * 1.2), Vec2::splat(6.0))
+    }
+
+    /// 한 사람이 정원의 모든 것을 얻는다. 완주하며 지나친 것은 그 둘레에서 짧게 다녀온다.
     #[test]
-    fn no_skill_slips_past_a_lock() {
-        let all = [Skill::Wind, Skill::Water, Skill::Earth, Skill::Fire, Skill::WallKick, Skill::DoubleJump, Skill::Beast, Skill::Hook, Skill::Dash, Skill::Pound];
-        let niche = |n: usize| move |p: Vec3| { let (x, z, _) = grounds::NOOKS[n]; (x + 0.6..x + 7.0).contains(&p.x) && p.y < 3.0 && (z..z + 3.0).contains(&p.z) };
-        // 모르는 능력, 떠나는 자리, 나가려는 쪽, 닿으면 안 되는 곳
-        let east = |x: f32| move |p: Vec3| p.x > x + 1.6;
-        let north = |z: f32| move |p: Vec3| p.z < z - 1.6;
-        type Shut = Box<dyn Fn(Vec3) -> bool>;
-        let cases: Vec<(Option<Skill>, Vec3, Vec3, Shut)> = vec![
-            (None, Vec3::new(53.0, 0.5, 30.0), Vec3::X, Box::new(east(57.0))),
-            (None, Vec3::new(53.0, 0.5, -27.0), Vec3::X, Box::new(east(57.0))),
-            (None, Vec3::new(109.0, 0.5, -27.0), Vec3::X, Box::new(east(113.0))),
-            (None, Vec3::new(141.0, 0.5, 7.0), Vec3::NEG_Z, Box::new(north(3.0))),
-            (Some(Skill::Wind), Vec3::new(17.8, 0.5, 10.5), Vec3::NEG_Z, Box::new(niche(0))),
-            (Some(Skill::Fire), Vec3::new(85.8, 0.5, -49.5), Vec3::NEG_Z, Box::new(niche(2))),
+    fn one_player_unlocks_everything() {
+        const GROWN: &[usize] = &[TREE + 6, TREE + 8, TREE + 11];
+        let on = |name, from, lit, play, ticks| Route { name, from, needs: &[], wand: None, lit, play, ticks };
+        let routes = [
+            // 앞마당
+            on("숨은 문", spot(0, 10.3, 0.0, -0.1), &[], |w, i, t| if t < 30 { Input { attack: t % 20 == 5, ..Default::default() } } else { pick(w, i, 0, &[[10.0, 0.7, 1.2], [10.0, 0.7, 2.6]], [10.0, 0.0, 3.0]) }, 120),
+            on("바람의 봉인", spot(0, 22.9, 0.0, 1.5), &[], |w, i, t| if t < 60 { hero(w, i).cast(Spell::Gust, true) } else { pick(w, i, 0, &[[22.9, 1.0, -5.0], [24.5, 1.0, -5.0]], [23.7, 0.0, -5.0]) }, 200),
+            on("성 위", spot(0, 43.8, 12.0, -3.5), &[], |w, i, _| pick(w, i, 0, &[[44.0, 13.0, -5.0], [45.6, 13.0, -5.0], [47.2, 13.0, -5.0]], [47.0, 12.0, -4.0]), 120),
+            Route { needs: &[Skill::Hook], ..on("종루", spot(0, 58.0, 12.0, -5.0), &[], |w, i, t| {
+                let bot = hero(w, i);
+                let up = bot.feet().y > 30.0;
+                let stand = if up { spot(0, 48.0, 31.0, -5.0) } else { spot(0, 56.0, 12.0, -5.0) };
+                if up && bot.p.ground.is_some() { return pick(w, i, 0, &[[48.7, 32.0, -5.0], [47.1, 32.0, -5.0], [45.5, 32.0, -5.0]], [47.0, 31.0, -5.0]) }
+                Input { jump: (10..28).contains(&t) || (30..50).contains(&t), special: t == 48, ..bot.walk(if t < 6 || up { stand } else { bot.p.pos }) }
+            }, 300) },
+            on("동쪽 탑", spot(0, 81.9, 24.0, -5.0), &[], |w, i, _| { let bot = hero(w, i); Input { jump: bot.hop(true), ..bot.walk(spot(0, 84.0, 24.0, -5.0)) } }, 60),
+            on("불의 봉인", spot(0, 80.9, 0.0, 4.4), &[], |w, i, t| {
+                let bot = hero(w, i);
+                let sealed = w.level.blocks.iter().any(|b| b.look == Look::Sealed(Element::Fire) && b.half.y > 0.0);
+                match t {
+                    _ if sealed => meadow::stand(&bot, spot(0, 89.8, 0.0, -0.8), |b| meadow::cast(b, Spell::Ember, spot(0, 89.8, 0.0, -4.0))),
+                    ..420 => pick(w, i, 0, &[[88.4, 1.0, -5.0], [90.0, 1.0, -5.0]], [89.8, 0.0, -1.5]),
+                    _ => tree::spring(&bot, if bot.feet().y > 3.7 { spot(0, 90.0, 3.8, -5.6) } else { spot(0, 89.8, 3.8, -5.2) }, Vec2::new(7.6, 3.6)),
+                }
+            }, 600),
+            on("화단과 물터", spot(0, 30.9, 0.0, 2.5), &[], |w, i, _| pick(w, i, 0, &[[29.0, 2.7, 17.0], [44.0, -0.8, 15.0], [45.6, -0.8, 15.0], [67.0, 2.7, 17.0]], [67.0, 1.7, 17.0]), 900),
+            // 나무
+            on("나무 밑", spot(1, tree::ENTER.0.x, tree::ENTER.0.y, tree::ENTER.0.z), &[], |w, i, _| pick(w, i, 1, &[[34.0, 1.5, 0.0], [24.0, 1.5, -11.0], [14.0, 1.5, 0.0]], [10.0, 0.0, 6.0]), 600),
+            on("나무 구멍", spot(1, tree::ENTER.0.x, tree::ENTER.0.y, tree::ENTER.0.z), &[TREE + 6], |w, i, _| {
+                let bot = hero(w, i);
+                if bot.feet().y > 23.9 { pick(w, i, 1, &[[4.1, 25.0, 17.0], [3.3, 25.0, 17.0], [2.5, 25.0, 17.0], [1.7, 25.0, 17.0], [0.9, 25.0, 17.0]], [2.5, 24.0, 17.0]) } else { bot.walk(spot(1, 7.5, 0.0, 12.0)) }
+            }, 600),
+            on("뿌리의 이정표", spot(1, 16.9, 12.4, 13.0), &[TREE + 3], |w, i, _| pick(w, i, 1, &[], [14.5, 12.4, 11.5]), 60),
+            on("서쪽 가지", spot(1, 8.8, 35.0, 11.1), GROWN, |w, i, _| pick(w, i, 1, &[[7.0, 36.0, 11.0]], [7.0, 35.0, 11.0]), 60),
+            on("남쪽 가지", spot(1, 39.1, 42.0, 1.8), GROWN, |w, i, _| pick(w, i, 1, &[[41.0, 43.0, 2.0]], [41.0, 42.0, 2.0]), 60),
+            on("흙의 대롱", spot(1, 36.2, 38.5, 11.9), GROWN, |w, i, t| hero(w, i).walk(if t < 40 { spot(1, 37.0, 38.5, 14.3) } else if t < 150 { spot(1, 40.2, 31.6, 14.3) } else { spot(1, 45.0, 31.6, 14.0) }), 240),
+            // 풀밭. 여기서부터 x는 바퀴의 골짜기를 지난 자리에서 잰다.
+            on("바퀴의 꼭대기", spot(2, 15.0, 0.0, -3.5), &[MEADOW + 7, MEADOW + 8, MEADOW + 9], |w, i, _| {
+                let bot = hero(w, i);
+                let wheel = state(w).wheel.as_ref().unwrap();
+                // 꼭대기를 막 넘으려는 널로 옮겨 탄다. 처음에는 서쪽에서 올라오는 널에 탄다.
+                let top = wheel.axle().x - 1.5;
+                let low = bot.feet().y < 6.0;
+                let plank = (0..wheel::PLANKS).map(|n| wheel.plank(n)).filter(|p| if low { p.x < top && p.y > -2.5 } else { p.y > 6.0 }).min_by(|a, b| if low { a.y.total_cmp(&b.y) } else { (a.x - top).abs().total_cmp(&(b.x - top).abs()) }).unwrap();
+                let input = tree::spring(&bot, plank, wheel::PLANK - 1.0);
+                Input { jump: input.jump && (low || bot.p.ground.is_some()), ..input }
+            }, 1500),
+            on("북쪽 길", spot(2, wheel::WIDE + 56.0, 3.4, -3.5), &[], |w, i, _| {
+                let bot = hero(w, i);
+                let x = bot.p.pos.x - SPANS[2][0] - wheel::WIDE;
+                if x < 92.0 { return pick(w, i, 2, &[[wheel::WIDE + 59.0, meadow::swell(59.0, -24.0) + 1.0, -24.0], [wheel::WIDE + 77.0, meadow::swell(77.0, -24.0) + 1.0, -24.0]], [wheel::WIDE + 93.0, 5.2, -21.0]); }
+                let [x, y, z] = [[93.0, 5.2, -21.0], [102.0, 5.2, -15.0], [116.0, 5.2, -16.0]].into_iter().chain(meadow::CROWNS).find(|c| if c[0] > 137.0 { c[0] > bot.p.safe.x - SPANS[2][0] - wheel::WIDE + 3.5 } else { c[0] > x + 0.5 }).unwrap_or([204.0, 5.2, -9.0]);
+                tree::spring(&bot, spot(2, wheel::WIDE + x, y, z), Vec2::splat(meadow::CROWN))
+            }, 1800),
+            on("도랑", spot(2, wheel::WIDE + 113.0, 5.2, -3.5), &[], |w, i, t| {
+                let bot = hero(w, i);
+                Input { jump: (33..52).contains(&t) || t > 54, ..bot.walk(spot(2, wheel::WIDE + 140.0, 5.2, -3.5)) }
+            }, 150),
+            on("가시 이랑의 남쪽", spot(2, wheel::WIDE + 136.0, 5.2, -0.5), &[], |w, i, _| thorns(w, i, 4.0), 400),
+            on("가시 이랑의 북쪽", spot(2, wheel::WIDE + 136.0, 5.2, -0.5), &[], |w, i, _| thorns(w, i, -8.0), 600),
+            on("내리막 끝의 이정표", spot(2, wheel::WIDE + 222.0, 8.4, 8.5), &[], |w, i, _| pick(w, i, 2, &[], [wheel::WIDE + 214.0, 8.2, 10.8]), 120),
+            on("벼랑의 디딤돌", Vec3::new(364.4, 0.0, -5.4), &[MEADOW + 4, MEADOW + 6], |w, i, _| w.bot(i), 400),
+            on("내리막", spot(2, wheel::WIDE + 270.6, 14.0, 8.5), &[], |w, i, _| hero(w, i).go(SPANS[2][0] + wheel::WIDE + 262.0, 14.0, 8.5), 300),
+            on("성채의 담 위", spot(2, wheel::WIDE + 301.3, 20.8, -5.2), &[MEADOW + 1], |w, i, _| {
+                let bot = hero(w, i);
+                let input = bot.hoist(spot(2, wheel::WIDE + 299.0, 20.8, 1.0), Vec3::NEG_X);
+                Input { jump: bot.p.ground.is_none() && bot.feet().y > 25.0 && (bot.p.held.jump || bot.p.vel.y < 4.0), ..input }
+            }, 500),
+            // 엉겅퀴밭
+            on("들머리", spot(3, 3.0, 0.0, 11.1), &[], |w, i, _| pick(w, i, 3, &[[3.0, 1.0, 17.0]], [3.0, 0.0, 17.0]), 120),
+            on("첫 홀", spot(3, 11.0, 0.0, 9.0), &[], |w, i, _| seeds(w, i, 0), 1500),
+            on("둘째 홀", spot(3, 48.5, 1.0, -21.0), &[maze::CUPS[0], maze::LAMPS[0]], |w, i, _| seeds(w, i, 1), 2400),
+            on("셋째 홀", spot(3, 72.3, 2.5, 13.0), &[maze::CUPS[1], maze::LAMPS[1]], |w, i, _| seeds(w, i, 2), 2400),
+            on("넷째 홀", spot(3, 103.0, 1.5, -21.8), &[maze::CUPS[2], maze::LAMPS[2]], |w, i, _| seeds(w, i, 3), 2400),
+            on("우리 속", spot(3, 39.4, 1.0, -9.2), &[maze::CAGE], |w, i, _| { let bot = hero(w, i); Input { jump: bot.hop(bot.p.pos.x < SPANS[3][0] + 45.0), ..bot.walk(spot(3, 52.0, 1.0, -12.0)) } }, 400),
+            on("셋째 섬", spot(3, 96.9, 1.5, -11.8), &[], |w, i, _| pick(w, i, 3, &[[104.0, 2.5, -9.0]], [104.0, 1.5, -9.0]), 200),
+            on("둘째 섬", spot(3, 68.0, 2.5, 23.7), &[], |w, i, _| pick(w, i, 3, &[[67.0, 3.5, 26.0]], [67.0, 2.5, 26.0]), 120),
+            // 풍차
+            on("풍차의 턱", spot(4, 26.0, 0.0, 0.0), &[], |w, i, _| {
+                let bot = hero(w, i);
+                if bot.p.stood < 3.0 { tree::spring(&bot, spot(4, 32.4, 3.8, 0.0), Vec2::new(7.2, 4.0)) } else { tree::spring(&bot, spot(4, 42.0, 6.0, 0.0) + Vec3::X * if bot.p.stood > 5.0 { 5.0 } else { 0.0 }, Vec2::new(12.0, 4.0)) }
+            }, 400),
+            on("풍차의 이정표", spot(4, 11.2, 5.5, 0.0), &[], |w, i, _| pick(w, i, 4, &[], [6.5, 5.5, 1.0]), 90),
+            // 성벽
+            on("성벽의 들머리", spot(5, 12.85, 0.0, -3.4), &[], |w, i, _| pick(w, i, 5, &[[24.0, 1.0, 3.0], [27.0, 1.0, 3.0]], [6.5, 0.0, 3.0]), 400),
+            on("꼬마별", spot(5, 172.0, 6.0, -0.7), &[], |w, i, _| {
+                let bot = hero(w, i);
+                if state(w).coins.contains(&spot(5, 172.0, 7.0, -4.0)) { return bot.walk(spot(5, 172.0, 6.0, -4.0)) }
+                tree::spring(&bot, spot(5, 176.0, 11.6, -7.2), Vec2::new(4.0, 1.0))
+            }, 400),
+            on("벼랑 위의 이정표", spot(5, 342.2, 24.0, 0.0), &[], |w, i, _| pick(w, i, 5, &[], [345.0, 24.0, -3.0]), 90),
         ];
-        for (unknown, at, way_out, secret) in cases {
-            for (i, seed) in (0..2).flat_map(|i| (0..8u32).map(move |s| (i, s))) {
-                let mut w = World::new(level());
-                w.level.enemies.clear();
-                all.into_iter().filter(|s| Some(*s) != unknown).for_each(|s| w.party.learn(s));
+        crate::solo::everything(Place::Garden, 0, &routes);
+    }
+
+    /// `n`번째 홀에서 씨앗이 되어, 갈 쪽을 등지고 돌풍을 불어 남은 동전으로 날아간다.
+    fn seeds(w: &World, i: usize, n: usize) -> Input {
+        let (bot, floor) = (hero(w, i), state(w));
+        let (p, tee) = (bot.p, maze::ends(n)[0] + Vec3::X * SPANS[3][0]);
+        let Some(seed) = floor.garden.seeds[i] else { return bot.walk(tee) };
+        let near = |c: &&Vec3| maze::LINES[n].windows(2).any(|l| {
+            let (q, way) = (Vec2::new(c.x - SPANS[3][0], c.z) - l[0], l[1] - l[0]);
+            q.dot(way) > 0.0 && q.dot(way) < way.length_squared() && q.perp_dot(way).abs() < 0.1 * way.length()
+        });
+        let Some(coin) = floor.coins.iter().filter(near).min_by(|a, b| a.distance(tee).total_cmp(&b.distance(tee))) else { return Input::default() };
+        let (to, vel) = ((coin - p.pos).with_y(0.0), seed.vel.with_y(0.0));
+        // 한 번 불면 늘 11만큼 밀린다. 그보다 모자라게 밀릴 때는 비스듬히 두 번 불어 맞춘다.
+        let off = to.clamp_length_max(9.0) * 0.9 - vel;
+        let exact = (8.0..14.0).contains(&off.length());
+        let turn = if exact { 0.0 } else { (off.length() / 22.0).min(1.0).acos() };
+        let back = Quat::from_rotation_y(turn) * -off.normalize_or(p.facing);
+        let camera = w.cameras[i];
+        let low = p.pos.y < coin.y + 0.2 && seed.vel.y < 0.4;
+        let now = p.facing.dot(back) > 0.99 && (exact || low || floor.lifts(p.pos));
+        Input { stick: Vec2::new(back.dot(camera.right()), back.dot(camera.heading)), ..bot.cast(Spell::Gust, now) }
+    }
+
+    /// 둥지의 공을 타고 `z`를 지나간다.
+    fn thorns(w: &World, i: usize, z: f32) -> Input {
+        let at = SPANS[2][0] + wheel::WIDE;
+        hero(w, i).ride([at + 134.0, at + 142.0], Vec3::new(at + 136.0, 5.2, 0.0), [at + 141.0, at + 198.6], z)
+    }
+
+    /// 있는 능력을 다 써도 닫힌 문의 방에 들지 못하고, 그 원소를 모르면 봉인된 두 벽감에도 들지 못한다.
+    #[test]
+    fn no_skill_slips_past_a_lock_of_the_yard() {
+        let all = [Skill::Wind, Skill::Water, Skill::Earth, Skill::Fire, Skill::WallKick, Skill::DoubleJump, Skill::Beast, Skill::Hook, Skill::Dash, Skill::Pound];
+        let niche = |p: Vec3| (21.4..26.0).contains(&p.x) && p.y < 3.6 && p.z < -3.4;
+        let hut = |p: Vec3| (86.6..93.0).contains(&p.x) && p.y < 2.9 && p.z < -4.6;
+        // 울린 종, 모르는 능력, 들지 못하는 방의 첫 번호, 들지 못하는 벽감
+        let cases: [(&[usize], Option<Skill>, usize, fn(Vec3) -> bool); 5] = [(&[], None, 2, |_| false), (&[TREE], None, 3, |_| false), (&[TREE, MEADOW, MAZE, MILL], None, 5, |_| false), (&[], Some(Skill::Wind), 2, niche), (&[], Some(Skill::Fire), 2, hut)];
+        for (on, unknown, shut, secret) in cases {
+            let starts: Vec<Vec3> = match unknown {
+                Some(Skill::Wind) => vec![Vec3::new(23.7, 0.0, 0.0), Vec3::new(20.0, 0.0, 1.0)],
+                Some(_) => vec![Vec3::new(89.8, 0.0, -1.0), Vec3::new(84.5, 0.0, -3.0)],
+                None => (0..9).step_by(2).filter(|n| n / 2 + 1 >= shut).map(|n| yard::DOORS[n] + Vec3::Z).collect(),
+            };
+            let skills: Vec<_> = all.into_iter().filter(|s| Some(*s) != unknown).collect();
+            for (i, seed) in (0..2).flat_map(|i| (0..12u32).map(move |s| (i, s))) {
+                let mut w = yard(i, on, &skills);
                 w.party.wares.push(Ware::Boots);
-                w.join(i);
-                put(&mut w, i, at.x, at.y, at.z);
+                let at = starts[seed as usize % starts.len()];
+                put(&mut w, i, at.x, at.y + 0.5, at.z);
                 let mut dice = seed * 7919 + i as u32 * 31 + 1;
                 let mut roll = |n: u32| { dice ^= dice << 13; dice ^= dice >> 17; dice ^= dice << 5; dice % n };
                 let mut input = Input::default();
@@ -677,287 +940,194 @@ mod tests {
                         let p = w.players[i].as_ref().unwrap();
                         let home = (at - p.pos).with_y(0.0).clamp_length_max(1.0);
                         // 문 앞을 맴돌며 아무것이나 누른다.
-                        let way = if roll(2) == 0 { home + way_out } else { Quat::from_rotation_y(roll(12) as f32 * 0.52) * Vec3::X };
-                        let stick = Vec2::new(way.dot(w.cameras[i].right()), way.dot(w.cameras[i].heading)).clamp_length_max(1.0);
+                        let way = if roll(2) == 0 { home + Vec3::NEG_Z } else { glam::Quat::from_rotation_y(roll(12) as f32 * 0.52) * Vec3::X };
+                        let stick = glam::Vec2::new(way.dot(w.cameras[i].right()), way.dot(w.cameras[i].heading)).clamp_length_max(1.0);
                         let pick = [Element::Wind, Element::Water, Element::Earth, Element::Fire][roll(4) as usize];
                         input = Input { stick, jump: roll(3) > 0, dash: roll(4) == 0, special: roll(3) == 0, roll: roll(9) == 0, spell: roll(4) == 0, other: roll(4) == 0, attack: roll(5) == 0, pick: Some(pick), ..Default::default() };
                     }
                     let mut inputs = [Input::default(); 2];
                     inputs[i] = input;
                     w.step(inputs);
+                    // 열려 있는 문으로 나갔으면 거기서 끝난다.
                     if w.place() != Place::Garden {
                         break;
                     }
-                    let now = w.players[i].as_ref().unwrap().pos;
-                    // 멀리 떠내려가 다른 뜰을 걷는 것은 이 문을 지난 것이 아니다.
-                    assert!(now.distance(at) > 14.0 || !secret(now), "{unknown:?} {at} {i} {seed} {t} {now}");
+                    let (room, at) = (w.room().unwrap(), w.players[i].as_ref().unwrap().pos);
+                    assert!(room < shut && !(room == 0 && secret(at)), "{on:?} {unknown:?} {i} {seed} {t} {room} {at}");
+                    if room > 0 {
+                        break;
+                    }
                 }
             }
         }
     }
 
-    /// 적과 궤와 열쇠와 이정표는 벽에 묻히지 않고, 걸을 수 있는 바닥에 놓인다.
+    /// 1P의 화면에서 `way`로 가게 기울인 스틱.
+    fn toward(w: &World, way: Vec3) -> glam::Vec2 {
+        glam::Vec2::new(way.dot(w.cameras[0].right()), way.dot(w.cameras[0].heading))
+    }
+
+    /// 높은 자리는 그만큼 뛸 수 있어야 닿는다: 봉인 위의 선반, 풀밭의 문이 있는 테라스, 성벽의 창턱.
     #[test]
-    fn everything_stands_on_open_ground() {
-        let l = level();
-        let floor = l.floor.as_ref().unwrap();
-        let foes = l.enemies.iter().map(|e| (e.home, 0.6 * e.kind.bulk() - 0.05));
-        let things = l.switches.iter().map(|s| (s.pos.with_y(s.pos.y.max(1.0)), 0.5)).chain(floor.coins.iter().map(|&c| (c + Vec3::Y * 0.3, 0.95))).chain(floor.camps.iter().map(|&c| (c + Vec3::Y, 0.8)));
-        for (at, wide) in foes.chain(things).filter(|t| t.0.x < grounds::WIDE) {
-            let hit = l.blocks.iter().find(|b| b.look != Look::Floor && b.overlap(at, wide).is_some());
-            assert!(hit.is_none(), "{at} {hit:?}");
-            assert!(l.ground_below(at).is_some_and(|g| g.dist < 3.5), "{at}");
-        }
-    }
-
-    /// 궤는 지키는 무리가 쓰러져야 열리고, 열쇠는 제 문만 연다. 지름길은 건너편에서만 열린다.
-    #[test]
-    fn keys_come_from_guarded_chests() {
-        let mut w = garden(1);
-        let chests: Vec<_> = w.level.switches.iter().filter_map(|s| match s.kind { SwitchKind::Chest { loot: Loot::Key, after } => Some((s.pos, after.unwrap())), _ => None }).collect();
-        assert_eq!(chests.len(), 3);
-        let shut = |w: &World| w.level.gates.iter().filter(|g| g.t == 0.0 && g.closed.x < grounds::WIDE).count();
-        assert_eq!(shut(&w), 4);
-        w.drain = false;
-        for (n, (at, pack)) in chests.into_iter().enumerate() {
-            put(&mut w, 0, at.x + 1.0, 0.5, at.z);
-            assert_eq!(w.chest(w.players[0].as_ref().unwrap().pos), None, "{at}");
-            w.level.enemies.iter_mut().filter(|e| e.pack == Some(pack)).for_each(|e| (e.alive, e.hp) = (false, 0.0));
-            put(&mut w, 0, at.x + 1.0, 0.5, at.z);
-            let purse = w.keys();
-            w.step([Input { special: true, ..Default::default() }, Input::default()]);
-            wait(&mut w, 1);
-            assert_eq!(w.keys(), purse + 1, "{n} {at}");
-        }
-        assert!(holds_key(&w) && shut(&w) == 4);
-        for (n, way) in [1, 5].into_iter().enumerate() {
-            let [x, z] = grounds::WAYS[way];
-            put(&mut w, 0, x - 3.0, 0.5, z);
-            wait(&mut w, 90);
-            assert!(shut(&w) == 3 - n && w.keys() == [2, 0][n], "{way} {} {}", shut(&w), w.keys());
-        }
-    }
-
-    /// 앞뜰의 모리는 씨앗 셋을 부탁하고, 모두 찾아 주면 덜 다치는 외투를 한 번 준다.
-    #[test]
-    fn the_gardener_pays_for_three_seeds() {
-        let mut w = garden(1);
-        w.level.enemies.clear();
-        w.story = true;
-        let folk = state(&w).folks.iter().find(|f| f.who == Speaker::Keeper).unwrap().pos;
-        let ask = |w: &mut World| {
-            put(w, 0, folk.x + 1.2, 0.5, folk.z);
-            w.talk = None;
-            w.step([Input { special: true, ..Default::default() }, Input::default()]);
-            let scene = w.talk.take().map(|t| t.scene);
-            wait(w, 2);
-            scene
-        };
-        w.told = vec![Scene::Start];
-        assert!(w.has_news(Speaker::Keeper) && w.seeds().is_none());
-        assert_eq!(ask(&mut w), Some(Scene::Quest(0)));
-        assert_eq!((ask(&mut w), w.seeds()), (Some(Scene::Quest(1)), Some([0, 3])));
-        for at in w.level.switches.iter().filter(|s| s.kind == SwitchKind::Seed).map(|s| s.pos).collect::<Vec<_>>() {
-            assert!(!w.party.has(Ware::Cloak) && !w.has_news(Speaker::Keeper));
-            put(&mut w, 0, at.x, at.y, at.z);
-        }
-        assert!(w.has_news(Speaker::Keeper) && w.seeds() == Some([3, 3]));
-        assert_eq!(ask(&mut w), Some(Scene::Quest(2)));
-        assert!(w.party.has(Ware::Cloak) && w.seeds().is_none() && !w.has_news(Speaker::Keeper));
-        let purse = w.party.purse;
-        assert_eq!((ask(&mut w), w.party.purse), (Some(Scene::Quest(3)), purse));
-        // 외투를 입으면 덜 다친다.
-        let harm = |cloak: bool| {
-            let mut w = garden(1);
-            w.party.wares.extend(cloak.then_some(Ware::Cloak));
-            w.drain = false;
-            let hp = w.heroes[0].hp;
-            w.hurt(0, Vec3::ZERO);
-            hp - w.heroes[0].hp
-        };
-        assert!(harm(true) < harm(false) && harm(true) > 0.0);
-    }
-
-    fn hero(w: &World, i: usize) -> Bot<'_> {
-        Bot::new(w, i, w.players[i].as_ref().unwrap())
-    }
-
-    /// 봉인된 벽감 `n`을 스킬로 열고 들어가 궤를 연다.
-    fn raid(w: &World, i: usize, t: u32, n: usize) -> Input {
-        let (bot, (x, z, look)) = (hero(w, i), grounds::NOOKS[n]);
-        let near = Vec3::new(x + 3.8, 0.0, z + 7.5);
-        if bot.p.pos.distance(near) > 7.0 {
-            return grounds::roam(&bot, near).unwrap_or_default();
-        }
-        let shut = w.level.blocks.iter().any(|b| b.look == look && b.half.y > 0.0);
-        if shut {
-            let stand = |far: f32| Vec3::new(x + 3.8, 0.0, z + 4.2 + far);
-            return match look {
-                Look::Sealed(Element::Wind) => bot.stance(stand(2.0), Vec3::NEG_Z, Spell::Gust),
-                Look::Sealed(_) => bot.stance(stand(4.0), Vec3::NEG_Z, Spell::Ember),
-                // 기름을 붓고 불을 붙인다.
-                _ => bot.stance(stand(4.0), Vec3::NEG_Z, if t % 160 < 80 { Spell::Oil } else { Spell::Ember }),
-            };
-        }
-        let at = Vec3::new(x + 3.8, 0.0, z + 1.4);
-        if w.chest(bot.p.pos).is_some() { Input { special: !bot.p.held.special, ..Default::default() } } else { bot.walk(at) }
-    }
-
-    /// 걸어서 닿는 것 가운데 남은 것을 가까운 차례로 줍는다. 무리가 남은 궤와 상점은 뒤로 미룬다.
-    fn sweep(w: &World, i: usize, _: u32) -> Input {
-        let bot = hero(w, i);
-        if let Some(input) = crate::foes::duel(&bot) {
-            return input;
-        }
-        if w.chest(bot.p.pos).is_some() {
-            return Input { special: !bot.p.held.special, ..Default::default() };
-        }
-        let floor = state(w);
-        let nook = |p: Vec3| grounds::NOOKS.iter().any(|&(x, z, _)| (x..x + 7.6).contains(&p.x) && (z..z + 4.2).contains(&p.z));
-        let guards = |g: Option<usize>| w.level.enemies.iter().filter(move |e| e.alive && g.is_some() && e.pack == g).map(|e| e.pos);
-        let chests = w.level.switches.iter().filter(|s| s.on_until == 0).flat_map(|s| match s.kind {
-            SwitchKind::Chest { after, .. } => guards(after).next().or(Some(s.pos)),
-            SwitchKind::Seed => Some(s.pos),
-            _ => None,
-        });
-        let things = floor.coins.iter().copied().chain(chests).filter(|&p| p.x < grounds::WIDE && !nook(p));
-        let next = things.min_by(|a, b| a.distance(bot.p.pos).total_cmp(&b.distance(bot.p.pos)));
-        next.and_then(|at| grounds::roam(&bot, at)).unwrap_or_default()
-    }
-
-    /// 한 사람이 정원의 모든 것을 얻는다. 완주하며 지나친 것은 그 둘레에서 짧게 다녀온다.
-    #[test]
-    fn one_player_unlocks_everything() {
-        use grounds::*;
-        const OPEN: &[usize] = &[FRONT, GARTH_PACK, ABBOT, THORN, MILLER, GATE, LOCKS[0], LOCKS[1]];
-        let on = |name, from, lit, play, ticks| Route { name, from, needs: &[], wand: None, lit, play, ticks };
-        fn camp(w: &World, i: usize, n: usize) -> Input {
-            roam(&hero(w, i), state(w).camps[n]).unwrap_or_default()
-        }
-        let start = level().floor.unwrap().camps[0] + Vec3::new(1.4, 0.0, 1.0);
-        let routes = [
-            on("숨은 문", start, &[], |w, i, _| {
-                let (bot, door) = (hero(w, i), state(w).doors[1].pos);
-                let stand = door + Vec3::Z * 3.0;
-                if bot.p.pos.distance(stand) > 1.5 { roam(&bot, stand).unwrap_or_default() } else { Input { attack: w.tick % 20 == 5, ..bot.walk(door + Vec3::Z * 2.0) } }
-            }, 900),
-            on("바람의 벽감", start, OPEN, |w, i, t| raid(w, i, t, 0), 1200),
-            on("금 간 벽감", start, OPEN, |w, i, t| raid(w, i, t, 1), 2400),
-            on("불의 벽감", start, OPEN, |w, i, t| raid(w, i, t, 2), 2400),
-            on("첫 이정표", start, &[], |w, i, t| if t < 120 { hero(w, i).walk(Vec3::new(14.0, 0.0, 31.0)) } else { camp(w, i, 0) }, 400),
-            on("회랑의 이정표", start, &[], |w, i, _| camp(w, i, 1), 900),
-            on("과수원의 이정표", start, OPEN, |w, i, _| camp(w, i, 2), 1200),
-            on("폐허의 이정표", start, OPEN, |w, i, _| camp(w, i, 3), 1800),
-            on("풍차 뜰의 이정표", start, OPEN, |w, i, _| camp(w, i, 4), 1800),
-            on("성문 뜰의 이정표", start, OPEN, |w, i, _| camp(w, i, 5), 2400),
-            on("계단의 이정표", start, OPEN, |w, i, _| camp(w, i, 6), 2400),
-            on("뜰의 나머지", start, OPEN, sweep, 60 * 420),
-        ];
-        crate::solo::everything(Place::Garden, 0, &routes);
-    }
-
-    /// 길을 이끄는 빛은 완주하는 내내 발 앞에서 다음 할 일까지 끊기지 않고 이어진다.
-    #[test]
-    fn the_guiding_light_always_leads_on() {
-        let mut lost = 0;
-        play(garden(1), "빛", |w| if w.tick % 60 == 0 {
-            let (from, to) = (w.players[0].as_ref().unwrap().pos, grounds::goal(w));
-            let end = grounds::trail(w, from, 400).last().copied().unwrap_or(from);
-            // 벽에 붙은 적에게는 그 곁까지만 이어지고, 연 문이 다 내려갈 때까지는 잠깐 끊긴다.
-            lost = if (end - to).with_y(0.0).length() < 4.5 { 0 } else { lost + 1 };
-            assert!(lost < 3, "{from} {to} {end}");
-        });
-    }
-
-    /// 앞뜰의 적은 울타리를 뚫고 쫓아오지 않는다.
-    #[test]
-    fn chasers_stay_out_of_hedges() {
-        let mut w = garden(1);
-        for t in 0..600 {
-            let at = Vec3::new(40.0, crate::RADIUS, 17.0 + 26.0 * f32::from(t > 300));
-            let p = w.players[0].as_mut().unwrap();
-            (p.pos, p.vel, p.invulnerable) = (at, Vec3::ZERO, 60);
-            w.step([Input::default(); 2]);
-            for e in w.level.enemies.iter().filter(|e| e.alive && e.kind == crate::level::EnemyKind::Chaser) {
-                assert!(!w.level.blocks.iter().any(|b| b.push_out(e.pos, 0.05).is_some()), "{t} {}", e.pos);
+    fn high_shelves_need_something_that_helps() {
+        let wall = SPANS[5][0];
+        for (from, to, boots) in [(Vec3::new(89.8, 0.5, -2.7), 3.8, true), (Vec3::new(81.2, 24.5, -5.0), 29.5, false), (Vec3::new(wall + 176.0, 6.5, -5.6), 11.6, false)] {
+            for (skill, ware) in [(false, false), (false, true), (true, false)] {
+                let mut found = false;
+                for again in 14..60 {
+                    // 앞의 시도에서 남은 빠르기가 섞이지 않게 매번 새로 시작한다.
+                    let mut w = yard(0, &[], if skill { &[Skill::DoubleJump] } else { &[] });
+                    if ware {
+                        w.party.wares.push(Ware::Boots);
+                    }
+                    put(&mut w, 0, from.x, from.y, from.z);
+                    for t in 0..100 {
+                        let east = from.y > 20.0;
+                        let stick = if t > 14 { toward(&w, if east { Vec3::X } else { Vec3::NEG_Z }) } else { glam::Vec2::ZERO };
+                        w.step([Input { stick, jump: t != again, ..Default::default() }, Input::default()]);
+                        let p = w.players[0].as_ref().unwrap();
+                        found |= p.ground.is_some() && p.pos.y > to;
+                    }
+                }
+                assert_eq!(found, skill || ware && boots, "{from} 두 번 뛰기 {skill} 장화 {ware}");
             }
         }
     }
 
-    /// 떨어지지 않고 `way`의 자리를 차례로 밟는다.
-    fn walk_way(w: &mut World, i: usize, way: &[[f32; 3]]) {
+    /// 떨어지지 않고 `way`의 자리를 차례로 밟는다. 넓은 틈에서는 있는 능력으로 두 번 뛴다.
+    fn walk_way(w: &mut World, i: usize, at: f32, way: &[[f32; 3]]) {
         let mut step = 0;
         let falls = w.falls;
         for t in 0..60 * 40 {
             let p = w.players[i].as_ref().unwrap();
             let bot = Bot::new(w, i, p);
             let [x, y, z] = way[step];
-            if (p.pos - Vec3::new(x, p.pos.y, z)).length() < 1.0 && p.ground.is_some() {
+            if (p.pos - Vec3::new(at + x, p.pos.y, z)).length() < 1.0 && p.ground.is_some() {
                 step += 1;
                 if step == way.len() {
                     return;
                 }
             }
-            assert!(t < 60 * 40 - 1 && w.falls == falls, "{i} {:?} {}", way[step], p.pos);
+            assert!(t < 60 * 40 - 1 && w.falls == falls, "{i} {:?} {}", way[step], p.pos - Vec3::X * at);
             let mut inputs = [Input::default(); 2];
-            inputs[i] = bot.go(x, y, z);
+            inputs[i] = if w.can(Skill::DoubleJump) { tree::spring(&bot, Vec3::new(at + x, y, z), Vec2::splat(4.0)) } else { bot.go(at + x, y, z) };
             w.step(inputs);
+        }
+    }
+
+    /// 풀밭의 북쪽 길은 언덕에서 나무 꼭대기를 지나 이랑의 끝에서 큰길과 만난다.
+    #[test]
+    fn north_way_of_the_meadow_meets_the_main_way_again() {
+        let at = SPANS[2][0] + wheel::WIDE;
+        let hills = [55.0, 70.0, 85.0, 103.0].map(|x| [x, meadow::swell(x, -23.0), -23.0]);
+        let way: Vec<_> = hills.into_iter().chain(meadow::CROWNS).chain([[204.0, 5.2, -9.0]]).collect();
+        for i in 0..2 {
+            let mut w = yard(i, &[], &[Skill::DoubleJump]);
+            put(&mut w, i, at + 46.0, 0.5, -24.0);
+            walk_way(&mut w, i, at, &way);
+        }
+    }
+
+    /// 앞마당의 화단은 처음부터 걸어서 오른다.
+    #[test]
+    fn mounds_of_the_yard_are_climbed_without_skills() {
+        let way = yard::MOUNDS.map(|[west, east, north, south, top]| [(west + east) / 2.0, top, (north + south) / 2.0]);
+        for i in 0..2 {
+            let mut w = yard(i, &[], &[]);
+            put(&mut w, i, 16.0, 0.5, 17.0);
+            walk_way(&mut w, i, 0.0, &way);
         }
     }
 
     /// 가라앉은 물터는 처음부터 어느 쪽으로든 걸어 내려가고 나오며, 마른 분수에는 뛰어오른다.
     #[test]
-    fn basin_never_holds_anyone() {
-        let (at, [rim, flat], deep) = grounds::BASIN;
+    fn basin_of_the_yard_never_holds_anyone() {
+        let (at, [rim, flat], deep) = yard::BASIN;
         let spot = |n: usize, r: f32, y: f32| {
             let a = n as f32 * std::f32::consts::TAU / 12.0;
             [at.x + r * a.cos(), y, at.z + r * a.sin()]
         };
         for i in 0..2 {
-            let mut w = garden(0);
-            w.level.enemies.clear();
-            w.join(i);
+            let mut w = yard(i, &[], &[]);
             let from = spot(0, rim + 1.0, 0.5);
             put(&mut w, i, from[0], from[1], from[2]);
             let way: Vec<_> = (0..12).flat_map(|n| [spot(n, rim + 1.0, 0.0), spot(n, flat - 1.0, -deep), spot(n + 1, flat - 1.0, -deep), spot(n + 1, rim + 1.0, 0.0)]).collect();
-            walk_way(&mut w, i, &way);
-            walk_way(&mut w, i, &[spot(0, flat - 1.0, -deep), [at.x, 1.0, at.z]]);
+            walk_way(&mut w, i, 0.0, &way);
+            walk_way(&mut w, i, 0.0, &[spot(0, flat - 1.0, -deep), [at.x, 1.0, at.z]]);
+            // 양 끝의 휘어 오른 단도 어디서나 오르내린다.
+            let ([low, high], top, _) = yard::TERRACE;
+            for side in 0..2 {
+                let spot = |r: f32, a: f32, y: f32| (yard::terrace(side, r, a).0 + Vec3::Y * y).to_array();
+                let mut w = yard(i, &[], &[]);
+                let from = spot(low - 1.0, -4.0, 0.5);
+                put(&mut w, i, from[0], from[1], from[2]);
+                let way: Vec<_> = [-4.0, 3.0, 10.0, 18.0].into_iter().flat_map(|a| [spot(low - 1.0, a, 0.0), spot(high + 2.0, a, top), spot(low - 1.0, a, 0.0)]).chain([spot(high + 2.0, 0.0, top), spot(46.0, 3.0, top), spot(46.0, -9.5, 0.0)]).collect();
+                walk_way(&mut w, i, 0.0, &way);
+            }
         }
     }
 
-    /// 1P의 화면에서 `way`로 가게 기울인 스틱.
-    fn toward(w: &World, way: Vec3) -> Vec2 {
-        Vec2::new(way.dot(w.cameras[0].right()), way.dot(w.cameras[0].heading))
+    /// 승강기 밑에 서 있어도 끼거나 다치지 않는다.
+    #[test]
+    fn lifts_never_crush_anyone() {
+        for x in [36.0, 79.8] {
+            for z in [-1.0, 0.0, 1.9] {
+                let mut w = yard(0, &[TREE], &[]);
+                w.drain = false;
+                put(&mut w, 0, x, 0.5, z);
+                for _ in 0..60 * 30 {
+                    w.step([Input::default(); 2]);
+                    let p = w.players[0].as_ref().unwrap();
+                    assert!(p.active() && p.pos.distance(Vec3::new(x, 0.5, z)) < 0.2, "{x} {z} {}", p.pos);
+                }
+            }
+        }
     }
 
     #[test]
     fn shots_reveal_what_is_hidden() {
-        let mut w = garden(1);
-        w.level.enemies.clear();
+        let mut w = yard(0, &[], &[]);
         for x in [31.0, 34.0, 37.0] {
-            w.level.blocks.push(Block { center: Vec3::new(x, 0.6, 9.0), half: Vec3::splat(0.6), rot: Quat::IDENTITY, look: Look::Ghost });
+            w.level.blocks.push(Block { center: Vec3::new(x, 0.6, 5.0), half: Vec3::splat(0.6), rot: glam::Quat::IDENTITY, look: Look::Ghost });
         }
-        let count = |w: &World, look: Look| w.level.blocks.iter().filter(|b| b.look == look && b.center.x < grounds::WIDE).count();
+        let count = |w: &World, look: Look| w.level.blocks.iter().filter(|b| b.look == look && b.center.x < yard::WIDE).count();
         // 드러나기 전의 발판은 그대로 지나간다.
         assert!(w.level.blocks.iter().filter(|b| b.look == Look::Ghost).all(|b| b.push_out(b.center, 0.5).is_none()));
-        put(&mut w, 0, 26.0, 0.5, 9.0);
+        put(&mut w, 0, 26.0, 0.5, 5.0);
         w.players[0].as_mut().unwrap().facing = Vec3::X;
         w.step([Input { attack: true, ..Default::default() }, Input::default()]);
         wait(&mut w, 30);
         assert_eq!((count(&w, Look::Ghost), count(&w, Look::Found)), (2, 1));
     }
 
+    /// 바람은 날개를 편 새만, 부는 동안에만 올린다.
+    #[test]
+    fn wind_lifts_only_the_bird_and_only_while_it_blows() {
+        for (player, blows, lifted) in [(1, true, true), (1, false, false), (0, true, false)] {
+            let mut w = yard(player, &[], &[Skill::Beast]);
+            if !blows {
+                w.level.floor_mut().winds.iter_mut().for_each(|wind| wind.group = Some(TREE));
+            }
+            put(&mut w, player, 2.7, 0.5, -5.0);
+            let mut top: f32 = 0.0;
+            for _ in 0..400 {
+                let mut inputs = [Input::default(); 2];
+                inputs[player] = Input { jump: true, special: w.players[player].as_ref().unwrap().ground.is_none(), ..Default::default() };
+                w.step(inputs);
+                top = top.max(w.players[player].as_ref().unwrap().pos.y);
+            }
+            assert_eq!(top > 24.5, lifted, "{player} {blows} {top}");
+        }
+    }
+
     #[test]
     fn found_weapons_are_equipped_and_shared() {
         let mut w = garden(2);
-        w.level.enemies.clear();
         w.party.own(FAN);
-        let at = w.level.switches.iter().find(|s| matches!(s.kind, SwitchKind::Chest { loot: Loot::Weapon(STAR), .. })).unwrap().pos;
-        put(&mut w, 0, at.x, 0.5, at.z + 1.0);
-        w.step([Input { special: true, ..Default::default() }, Input::default()]);
-        assert_eq!(w.heroes[0].weapon, STAR);
+        let (at, star) = state(&w).finds.iter().find(|f| f.1 == STAR).copied().unwrap();
+        put(&mut w, 0, at.x, at.y, at.z);
+        assert_eq!(w.heroes[0].weapon, star);
         // 무기는 함께 쓰므로 상대가 구한 것으로도 바꿀 수 있다.
-        wait(&mut w, 1);
         for weapon in [0, FAN] {
             w.step([Input { swap: true, ..Default::default() }, Input::default()]);
             assert_eq!(w.heroes[0].weapon, weapon);
@@ -968,10 +1138,11 @@ mod tests {
     #[test]
     fn first_earth_explains_the_clothes_once() {
         let mut w = World::new(level());
-        w.level.enemies.clear();
         w.story = true;
         w.join(0);
-        let at = state(&w).finds.iter().find(|f| f.1 == BOULDER).unwrap().0;
+        // 나무 방에 흙의 대롱이 놓이기 전에도 이 장면을 볼 수 있다.
+        let at = Vec3::new(8.0, 0.5, 4.0);
+        w.level.floor_mut().finds.push((at, BOULDER));
         put(&mut w, 0, at.x, at.y, at.z);
         assert_eq!((w.heroes[0].weapon, w.talk.take().map(|t| t.scene)), (BOULDER, Some(Scene::Earth)));
         wait(&mut w, 1);
@@ -983,21 +1154,20 @@ mod tests {
     #[test]
     fn hopper_does_not_pass_through_walls() {
         for gap in 0..15 {
-            let mut w = garden(1);
-            w.level.enemies.clear();
-            put(&mut w, 0, 54.9 - gap as f32 * 0.1, 0.5, 50.0);
+            let mut w = yard(0, &[], &[]);
+            put(&mut w, 0, 4.4 - gap as f32 * 0.1, 0.5, -4.0);
             w.heroes[0].weapon = HOPPER;
             w.players[0].as_mut().unwrap().facing = Vec3::X;
             w.step([Input { attack: true, ..Default::default() }, Input::default()]);
             assert_eq!(w.shots.len(), 1);
             while let Some(shot) = w.shots.first() {
-                assert!(shot.pos.x < 56.0, "{gap}");
+                assert!(shot.pos.x < 5.4, "{gap}");
                 wait(&mut w, 1);
             }
         }
     }
 
-    /// 뒤늦게 온 친구도 첫 이야기를 듣고, 열쇠 이야기는 반쪽 둘을 모두 얻었을 때 나온다.
+    /// 뒤늦게 온 친구도 첫 이야기를 듣고, 열쇠 이야기는 반쪽 둘을 들고 앞마당에 돌아왔을 때 나온다.
     #[test]
     fn late_friend_still_gets_the_scenes() {
         let mut w = World::new(level());
@@ -1014,7 +1184,6 @@ mod tests {
         wait(&mut w, 60);
         assert!(w.talk.is_none() && !holds_key(&w));
         let halves: Vec<_> = (0..w.level.switches.len()).filter(|&s| w.level.switches[s].group == HALVES).collect();
-        assert_eq!(halves.len(), 2);
         for (n, &s) in halves.iter().enumerate() {
             w.level.switches[s].on_until = u32::MAX;
             wait(&mut w, 2);
@@ -1023,23 +1192,23 @@ mod tests {
         assert!(holds_key(&w));
     }
 
-    /// 벽감의 막은 제 원소의 방울로만 걷힌다.
     #[test]
-    fn sealed_nooks_need_the_right_wind() {
-        for (n, right, wrong) in [(0, GUST, FLAME), (2, FLAME, GUST)] {
-            let mut w = garden(1);
-            w.level.enemies.clear();
-            let (x, z, look) = grounds::NOOKS[n];
-            put(&mut w, 0, x + 3.8, 0.5, z + 7.0);
+    fn sealed_shelves_need_the_right_wind() {
+        for (x, z, right, wrong) in [(23.7, -1.0, GUST, FLAME), (89.8, -2.4, FLAME, GUST)] {
+            let mut w = yard(0, &[], &[]);
+            put(&mut w, 0, x, 0.5, z);
+            let coins = state(&w).coins.len();
             for (weapon, opens) in [(wrong, false), (right, true)] {
                 w.heroes[0].weapon = weapon;
                 for t in 0..240 {
                     let stick = toward(&w, Vec3::new(if t % 80 < 40 { 0.4 } else { -0.4 }, 0.0, -1.0));
                     w.step([Input { stick, attack: t % 20 == 0, ..Default::default() }, Input::default()]);
                 }
-                assert_eq!(!w.level.blocks.iter().any(|b| b.look == look && b.half.y > 0.0), opens, "대롱 {weapon}, 벽감 {n}");
+                assert_eq!(state(&w).coins.len() < coins, opens, "대롱 {weapon}, x {x}");
             }
         }
+        let seals = level().blocks.iter().filter(|b| matches!(b.look, Look::Sealed(Element::Wind | Element::Fire))).count();
+        assert!(seals >= 2);
     }
 
     fn palang(w: &mut World) -> &mut Boss {
@@ -1258,32 +1427,25 @@ mod tests {
         }
     }
 
-    /// 자동 입력으로 싸우면 단계마다 새 동작부터 보인다. 큰 피해가 겹치면 한 단계가 짧게 지나가기도 하므로 때를 바꿔 여러 번 싸운다.
+    /// 자동 입력으로 싸우면 어느 단계도 건너뛰지 않고 새 동작부터 보인다.
     #[test]
     fn every_phase_shows_what_is_new() {
-        const FIGHTS: u32 = 10;
-        let mut shown = [0; 10];
-        for delay in 0..FIGHTS {
-            let mut w = crate::boss::tests::arena(Place::Garden, 0, &[0]);
-            wait(&mut w, delay * 5);
-            let mut seen: [Vec<u32>; 10] = Default::default();
-            let mut round = 0;
-            while palang(&mut w).hp > 0.0 {
-                w.step([w.bot(0), Input::default()]);
-                let b = w.level.floor.as_ref().unwrap().boss.as_ref().unwrap();
-                if b.round != round && b.act != act::DRIFT {
-                    seen[b.phase as usize].push(b.act);
-                }
-                round = b.round;
-                assert!(w.tick < 60 * 300);
+        let mut w = crate::boss::tests::arena(Place::Garden, 0, &[0]);
+        let mut seen: [Vec<u32>; 10] = Default::default();
+        let mut round = 0;
+        while palang(&mut w).hp > 0.0 {
+            w.step([w.bot(0), Input::default()]);
+            let floor = w.level.floor_mut();
+            let b = floor.boss.as_ref().unwrap();
+            if b.round != round && b.act != act::DRIFT {
+                seen[b.phase as usize].push(b.act);
             }
-            for ((beats, seen), shown) in PHASES.iter().zip(&seen).zip(&mut shown) {
-                assert!(seen.first().is_none_or(|&act| act == beats[0][0].0), "{delay} {seen:?}");
-                *shown += u32::from(!seen.is_empty());
-            }
+            round = b.round;
+            assert!(w.tick < 60 * 300);
         }
-        assert!(shown.iter().all(|&n| n >= FIGHTS * 7 / 10), "{shown:?}");
-        println!("단계마다 새 동작을 본 싸움 {shown:?}");
+        for (beats, seen) in PHASES.iter().zip(&seen) {
+            assert_eq!(seen.first(), Some(&beats[0][0].0), "{seen:?}");
+        }
     }
 
     /// 방울 몇 번이나 되돌려 보낸 건초 하나면 떨어지고, 하던 동작은 끝난다.

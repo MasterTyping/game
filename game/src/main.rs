@@ -65,7 +65,7 @@ use sim::camera::{Pose, smooth};
 use sim::castle::{PLACES, Place};
 use sim::level::Level;
 use sim::sign::Prize;
-use sim::rpg::{ELEMENTS, Event, Loot};
+use sim::rpg::{ELEMENTS, Event};
 use sim::story::{Mood, Scene, Speaker};
 use sim::{Choice, DT, Input, Player, STOMP_HIT, STOMP_TICKS, State, World};
 use winit::application::ApplicationHandler;
@@ -842,10 +842,8 @@ impl App {
             pads::draw(&mut ui, console, &self.settings.pad, &self.connected(), true, self.started.elapsed().as_secs_f32());
         }
         // 화면을 차분하게 두면 촛불이 흔들리지 않는다.
-        // 놀이로 겨루는 곳은 성 위의 트인 하늘이다.
-        let mood = if self.world.bout.is_some() { hall::Mood::OPEN } else { self.mood };
-        let mood = hall::Mood { flicker: if self.settings.calm { 0.0 } else { mood.flicker }, ..mood };
-        Frame { veil, under, views, heroes, instances, bones, ui: ui.quads, time, sky: models::sky(&self.world.level, self.settings.calm), mood, lamps: self.lamps.clone(), walls: models::covers(&self.world) }
+        let mood = hall::Mood { flicker: if self.settings.calm { 0.0 } else { self.mood.flicker }, ..self.mood };
+        Frame { veil, under, views, heroes, instances, bones, ui: ui.quads, time, sky: models::sky(&self.world.level, self.settings.calm), mood, lamps: self.lamps.clone() }
     }
 
     /// 지금 방의 배경과 빛을 새로 만든다.
@@ -888,7 +886,7 @@ impl App {
         }
         ui.fade(1.0 - flown.map_or(0.0, |now| (now / 14.0).min(1.0)));
         let bones = title::storm(flown.zip(self.flight).map_or(time, |(now, f)| title::struck(f.2, now, calm)));
-        Frame { veil: self.veil(t), under: ui.quads.len(), views, heroes: [Vec4::ZERO; 2], instances, bones, ui: ui.quads, time, sky: Sky::Night, mood: hall::Mood::OPEN, lamps: vec![], walls: vec![] }
+        Frame { veil: self.veil(t), under: ui.quads.len(), views, heroes: [Vec4::ZERO; 2], instances, bones, ui: ui.quads, time, sky: Sky::Night, mood: hall::Mood::OPEN, lamps: vec![] }
     }
 
     /// 시험 방에서 이정표에 처음 닿거나 끝냈을 때 터미널에 한 줄을 남긴다. 시험 플레이의 기록이다.
@@ -1244,8 +1242,6 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
         Event::Learned(_) => Effect::Fanfare,
         Event::Whistle => Effect::Whistle,
         Event::Knock(hits) => Effect::Knock((hits as usize - 1).min(8)),
-        Event::Found(Loot::Key) => Effect::Key,
-        Event::Found(_) => Effect::Fanfare,
         Event::Prize(Prize::Coins(_), _) => Effect::Buy,
         Event::Prize(..) => Effect::Save,
         Event::Cast(spell) => Effect::Cast(spell),
@@ -1334,7 +1330,6 @@ fn main() {
     // 확인용. `--boss`나 `--boss=2`: `--place`의 보스 방에서, 적은 단계(1~10)부터 시작한다.
     let boss = std::env::args().find_map(|a| if a == "--boss" { Some(1) } else { a.strip_prefix("--boss=")?.parse::<usize>().ok() });
     if let Some(phase) = boss {
-        world.story = false;
         world.face_boss(phase.saturating_sub(1));
     }
     // 확인용. `--room=3`: `--place`의 그 방에서 시작한다. 방은 서쪽부터 0번이다.

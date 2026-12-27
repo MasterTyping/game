@@ -208,7 +208,7 @@ fn hand(out: &mut Vec<Instance>, world: &World, trick: &Trick, time: f32, _t: f3
 }
 
 /// 궤짝 하나. `gape`는 뚜껑이 들린 각이고, 흉내에게는 이빨이 있다.
-pub(crate) fn chest(rig: &mut Rig, at: Vec3, turn: Quat, size: f32, gape: f32, teeth: bool, tint: Vec3) {
+fn chest(rig: &mut Rig, at: Vec3, turn: Quat, size: f32, gape: f32, teeth: bool, tint: Vec3) {
     rig.lucent(OddChest, at, turn, Vec3::splat(size), tint);
     let (hinge, lid) = (at + turn * Vec3::new(0.0, 0.57, -0.42) * size, turn * Quat::from_rotation_x(-gape));
     rig.lucent(OddLid, hinge, lid, Vec3::splat(size), tint);

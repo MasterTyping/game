@@ -5,7 +5,6 @@ use glam::{Quat, Vec2, Vec3};
 
 use crate::arena::Shape;
 use crate::castle::{Floor, Place};
-use crate::garden::grounds::{WIDE, ahead};
 use crate::level::{Block, Level, Look};
 use crate::{Player, World};
 
@@ -65,8 +64,6 @@ const TURN: f32 = 0.08;
 /// 보스 쪽으로 도는 정도. 옆으로 이만큼(m) 떨어질 때까지, 앞으로 이만큼 있는 셈으로 친다. 순간 이동을 해도 천천히 돈다.
 const FOE: [f32; 2] = [12.0, 8.0];
 const FOE_TURN: [f32; 2] = [0.04, 0.016];
-/// 손으로 돌린 화면이라도 이만큼(틱) 그대로 두고 빛을 따라 걸으면 다시 길을 향한다.
-const BACK_TO_WAY: u32 = 120;
 /// 둥근 무대에서 가운데보다 보스를 보는 정도.
 const HUB_LEAN: f32 = 0.6;
 /// 긴 홀에서 보스가 이만큼(m) 뒤로 가야 돌아보고, 옆으로는 앞의 거리(m)에 견주어 이만큼까지만 튼다. 눈이 옆벽을 넘지 않게 한다.
@@ -657,10 +654,7 @@ impl Camera {
             _ if snap || free.is_some() => want,
             // 시험 코스의 굽은 길. 마주 보게 되돌아올 때는 아래에서 돌린다.
             View::Chase { way: Way::Line(_), .. } if self.dir.dot(want) > 0.0 => self.dir.lerp(want, 0.06).normalize(),
-            View::Chase { way: Way::Foe(_) | Way::Hub(_) | Way::Hall(_), .. } => {
-                let most = FOE_TURN[1] / slow.max(1.0);
-                Quat::from_rotation_y((turn(self.dir, want) * FOE_TURN[0]).clamp(-most, most)) * self.dir
-            },
+            View::Chase { way: Way::Foe(_) | Way::Hub(_) | Way::Hall(_), .. } => Quat::from_rotation_y((turn(self.dir, want) * FOE_TURN[0]).clamp(-FOE_TURN[1], FOE_TURN[1])) * self.dir,
             _ => Quat::from_rotation_y(turn(self.dir, want).clamp(-TURN, TURN)) * self.dir,
         };
         let (dir, head) = (self.dir, at + Vec3::Y * 0.5);
@@ -741,8 +735,7 @@ impl Camera {
             let right = dir.cross(Vec3::Y);
             let [left, right_gap] = [-right, right].map(|side| level.gap(pose.eye, side * ASIDE).min(level.gap(head, side * ASIDE)));
             let aside = right * ASIDE * if left < 1.0 && right_gap < 1.0 { (right_gap - left) / 2.0 } else { right_gap - left };
-            // 벽에 눌려 가까이 선 눈은 조금만 비켜도 화면이 홱 돈다.
-            self.aside += ((aside - self.aside) * ease(0.1)).clamp_length_max(pose.eye.distance(pose.target) * 0.04);
+            self.aside += (aside - self.aside) * ease(0.1);
             pose.eye += self.aside;
         } else {
             if let (View::Chase { way: Way::Hall(_), .. }, Some(f)) = (view, &level.floor) {
@@ -880,7 +873,6 @@ impl World {
             std::array::from_fn(|i| floor?.zone(spot(self.players[i].as_ref()?), self.cameras[i].zone));
         // 둘이 떨어진 거리는 보지 않는다. 화면의 수는 방과, 함께 보겠다고 적은 구역만 정한다.
         let shared = match (floor, &self.players) {
-            _ if self.bout.is_some() => self.bout.as_ref().map(|b| b.view(self.bout_origin())),
             (Some(f), [Some(a), Some(_)]) => f.shared.iter().find(|s| s.0 == f.room(spot(a))).map(|s| s.1),
             _ => None,
         };
@@ -915,7 +907,7 @@ impl World {
         let framed = |pose: Pose| self.players.iter().flatten().filter(|p| p.active()).all(|p| pose.frames(p.pos));
         self.reveal = self.reveal.filter(|&(view, ticks, [least, most])| least != most || view.timed(ticks as f32 / most as f32).middle().is_some_and(framed));
         // 움직이는 화면은 온 화면에 한 번만 보여 준다. 끝나면 둘로 갈라지며 저마다의 사람에게 내려온다.
-        self.one_screen = shared.is_some() && (self.bout.is_none() || !self.solo()) || joint || !self.solo() && matches!(self.reveal, Some((View::Rail { .. }, ..)));
+        self.one_screen = shared.is_some() || joint || !self.solo() && matches!(self.reveal, Some((View::Rail { .. }, ..)));
         let slow = if self.calm { CALM } else { 1.0 };
         // `render.rs`에서 그리는 화면의 비율. 좁거나 납작하면 시야를 맞춰 넓히고 좁힌다.
         let wide = if self.solo() || self.one_screen { 16.0 / 9.0 } else if self.stacked() { 2.2 } else { 1.1 };
@@ -949,45 +941,30 @@ impl World {
             let lean = camera.lean;
             let moving = if p.active() { p.ride.unwrap_or(p.vel) } else { Vec3::ZERO };
             let mut body = (spot(p) + lean, lead(p), moving);
-            let front = self.level.view(self.level.progress(here));
+            let ahead = self.level.view(self.level.progress(here));
             let stage = match floor {
                 // 둥근 무대는 돌지 않으면 등 뒤의 보스가 안 보이므로 높이 올라간다.
-                Some(f) if self.calm && f.stage.center.is_some() => View::tilted(front),
+                Some(f) if self.calm && f.stage.center.is_some() => View::tilted(ahead),
                 // 흔들림이 적은 설정에서는 돌지 않는다.
                 Some(f) if self.calm => {
                     let shot = duel(f.place);
-                    View::line(front, Shot { back: shot.back * 1.25, up: shot.up * 1.25, lens: LENS, ..shot })
+                    View::line(ahead, Shot { back: shot.back * 1.25, up: shot.up * 1.25, lens: LENS, ..shot })
                 }
                 Some(f) => {
                     let way = match f.stage.center.filter(|_| f.boss.as_ref().is_some_and(|b| f.room(b.home) == f.room(p.pos))) {
                         // 싸우기 전과 뒤에는 들어온 쪽에서 홀의 끝을 본다.
                         Some(hub) if f.stage.hall => Way::Hall(rival.unwrap_or(hub.with_x(hub.x + 100.0))),
                         Some(hub) => Way::Hub(rival.map_or(hub, |foe| hub.lerp(foe, HUB_LEAN))),
-                        None => rival.map_or(Way::Line(front), Way::Foe),
+                        None => rival.map_or(Way::Line(ahead), Way::Foe),
                     };
                     View::Chase { way, shot: duel(f.place) }
                 }
-                None => View::line(front, STAGE),
+                None => View::line(ahead, STAGE),
             };
             // 흔들림이 적은 설정에서는 제 화면을 지키는 구역을 드나들 때 섞지 않고 자른다. 잡고 있던 스틱의 방향은 그대로다.
             let sharp = self.calm && turned && kept.contains(&true);
             let slow = if sharp { 0.0 } else { slow };
-            // 정원의 넓은 땅에서는 늘 한쪽만 보지 않고 다음에 갈 길을 향한다. 다 와 가면 보던 쪽을 지킨다.
-            let way = self.level.floor.as_ref().filter(|f| f.place == Place::Garden && zones[i].is_some_and(|n| f.zones[n].low.x < 0.0 && f.zones[n].high.x == WIDE + 1.0)).map(|_| ahead(self, p.pos));
-            let kept_way = !camera.cut;
-            let led = |view: View| match (view, way) {
-                (View::Chase { way: Way::Line(_), shot }, Some(Some(to))) => View::Chase { way: Way::Hub(to), shot },
-                (View::Chase { way: Way::Line(_), shot }, Some(None)) if kept_way => View::Chase { way: Way::Line(was), shot },
-                _ => view,
-            };
-            if let Some(Some(to)) = way
-                && camera.free.is_some()
-                && camera.still > BACK_TO_WAY
-                && p.vel.with_y(0.0).normalize_or_zero().dot((to - p.pos).with_y(0.0).normalize_or_zero()) > 0.6
-            {
-                camera.free = None;
-            }
-            let mut shown = led(view.unwrap_or(stage));
+            let mut shown = view.unwrap_or(stage);
             if let Some((_, ticks, [_, most])) = self.reveal {
                 shown = shown.timed(ticks as f32 / most as f32);
             }
@@ -1043,7 +1020,7 @@ impl World {
             let bank = floor.filter(|_| !self.calm && self.reveal.is_none()).map_or(0.0, |f| if self.one_screen { (f.bank[0] + f.bank[1]) / 2.0 } else { f.bank[i] });
             camera.pose.roll = if self.calm { 0.0 } else if camera.cut { bank.clamp(-BANK, BANK) } else { tilt + (bank.clamp(-BANK, BANK) - tilt) * BANKING };
             // 처음 보여 주는 화면이 떠 있어도 스틱은 제 화면을 따른다.
-            let dir = own.filter(|_| self.reveal.is_some()).map_or(camera.dir, |own| led(own).turn(spot(p), was));
+            let dir = own.filter(|_| self.reveal.is_some()).map_or(camera.dir, |own| own.turn(spot(p), was));
             if zones[i] != camera.zone && !camera.held {
                 camera.grip = p.held.stick;
             }
@@ -1556,8 +1533,7 @@ mod tests {
         for place in PLACES.into_iter().filter(|p| *p != Place::Hub) {
             for (people, calm) in [(1, false), (1, true), (2, false), (2, true)] {
                 let mut w = World::new(Level::of(place));
-                // 놀이로 겨루는 화면은 `garden::bout`이 본다.
-                (w.calm, w.games) = (calm, false);
+                w.calm = calm;
                 (0..people).for_each(|i| w.join(i));
                 let floor = w.level.floor_mut();
                 let start = floor.stage.field(0).map_or(floor.boss.as_ref().unwrap().home.with_y(0.0) * Vec3::X - Vec3::X * 12.0, |f| f.start());
