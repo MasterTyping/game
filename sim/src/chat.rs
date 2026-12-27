@@ -884,12 +884,19 @@ impl World {
 
     /// 아직 안 들은 이야기가 있는지.
     pub fn has_news(&self, who: Speaker) -> bool {
+        if self.place() == Place::Garden && who == Keeper {
+            let told = |n| self.told.contains(&Scene::Quest(n));
+            return !told(0) || !told(2) && self.seeds().is_some_and(|[found, all]| found == all);
+        }
         self.topic(who).is_some_and(|n| !self.told.contains(&Scene::Chat(who, n)))
     }
 
     /// 이야기를 꺼냈으면 `true`. 들은 이야기도 다시 들을 수 있다.
     pub(crate) fn chat(&mut self, pos: Vec3) -> bool {
         let Some(who) = self.neighbor(pos).filter(|_| self.talk.is_none()).map(|f| f.who) else { return false };
+        if let Some(told) = self.quest(who, pos) {
+            return told;
+        }
         let Some(n) = self.topic(who) else { return false };
         self.again(Scene::Chat(who, n))
     }

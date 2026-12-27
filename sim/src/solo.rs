@@ -39,6 +39,8 @@ enum Thing {
     Camp(Vec3, usize),
     /// 자리와 숨은 상점 문의 번호.
     Shop(Vec3, usize),
+    /// 자리와 궤나 씨앗인 스위치의 번호.
+    Loot(Vec3, usize),
 }
 
 impl Thing {
@@ -49,7 +51,8 @@ impl Thing {
         let orbs = level.switches.iter().enumerate().filter(|(_, s)| matches!(s.kind, SwitchKind::Orb(_))).map(|(n, s)| Thing::Orb(s.pos, n));
         let camps = floor.camps.iter().enumerate().map(|(n, &c)| Thing::Camp(c, n));
         let shops = floor.doors.iter().enumerate().filter(|(_, d)| d.hidden.is_some()).map(|(n, d)| Thing::Shop(d.pos, n));
-        coins.chain(finds).chain(orbs).chain(camps).chain(shops).collect()
+        let loot = level.switches.iter().enumerate().filter(|(_, s)| matches!(s.kind, SwitchKind::Chest { .. } | SwitchKind::Seed)).map(|(n, s)| Thing::Loot(s.pos, n));
+        coins.chain(finds).chain(orbs).chain(camps).chain(shops).chain(loot).collect()
     }
 
     fn taken(self, level: &Level) -> bool {
@@ -57,7 +60,7 @@ impl Thing {
         match self {
             Thing::Coin(at) => !floor.coins.contains(&at),
             Thing::Find(_, weapon) => !floor.finds.iter().any(|f| f.1 == weapon),
-            Thing::Orb(_, n) => level.switches[n].on_until == u32::MAX,
+            Thing::Orb(_, n) | Thing::Loot(_, n) => level.switches[n].on_until == u32::MAX,
             Thing::Camp(_, n) => floor.camp == Some(n),
             Thing::Shop(_, n) => level.shown(&floor.doors[n]),
         }
@@ -146,11 +149,10 @@ impl Tour {
     }
 }
 
-/// 앞의 층을 끝내고 이곳에 처음 온 한 사람. 정원의 앞뜰은 새 방을 먼저 다녀오게 한다.
+/// 앞의 층을 끝내고 이곳에 처음 온 한 사람.
 fn alone(place: Place, who: usize) -> World {
     let mut w = World::new(Level::of(place));
-    let rooms = (place == Place::Garden).then_some(Place::Rooms);
-    for &before in place.before().iter().chain(&rooms) {
+    for &before in place.before() {
         w.party.clear(before);
         if let Some(weapon) = before.prize() {
             w.party.own(weapon);
@@ -171,7 +173,7 @@ pub(crate) fn everything(place: Place, who: usize, routes: &[Route]) {
     routes.iter().for_each(|r| tour.walk(r));
     let floor = w.level.floor.as_ref().expect("성의 층이다");
     let at = |t: &Thing| match *t {
-        Thing::Coin(at) | Thing::Find(at, _) | Thing::Orb(at, _) | Thing::Camp(at, _) | Thing::Shop(at, _) => floor.room(at),
+        Thing::Coin(at) | Thing::Find(at, _) | Thing::Orb(at, _) | Thing::Camp(at, _) | Thing::Shop(at, _) | Thing::Loot(at, _) => floor.room(at),
     };
     let left: Vec<_> = tour.left.iter().map(|t| format!("{}번 방 {t:?}", at(t))).collect(); // 번역 안 함
     assert!(left.is_empty(), "{place:?} {}P가 얻지 못한 것 {}개:\n{}", who + 1, left.len(), left.join("\n"));

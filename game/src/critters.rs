@@ -57,7 +57,12 @@ pub fn pick(place: Place, kind: EnemyKind, nth: usize) -> Species {
         Place::Crystal => 2,
         Place::Heart | Place::Throne => 3,
     };
-    ALL[floor * 4 + usize::from(kind == EnemyKind::Spiky) * 2 + nth % 2]
+    match kind {
+        EnemyKind::Chaser | EnemyKind::Spiky => ALL[floor * 4 + usize::from(kind == EnemyKind::Spiky) * 2 + nth % 2],
+        EnemyKind::Rusher => [Species::Electricity, Species::Energy][nth % 2],
+        EnemyKind::Thrower => [Species::Steam, Species::FreshWater][nth % 2],
+        EnemyKind::Elder => [Species::Earth, Species::Mineral, Species::Nature, Species::Magma, Species::Storm][nth % 5],
+    }
 }
 
 impl Species {
@@ -223,6 +228,11 @@ struct Fact {
     prey: Option<Vec3>,
     /// 방금 다치게 한 사람의 자리.
     hurt: Option<Vec3>,
+    /// 무리의 몸짓(`Enemy::stage`)과 겨눈 쪽.
+    stage: f32,
+    aim: Vec3,
+    /// 보통 적보다 큰 정도.
+    bulk: f32,
 }
 
 #[derive(Clone)]
@@ -244,6 +254,10 @@ struct Actor {
     steady: Pose,
     tips: Vec<(Vec3, Vec3)>,
     mood: Mood,
+    /// 몸짓의 어느 토막인지와, 웅크린 정도의 지난 틱과 지금. 늘어나면 0보다 작다.
+    part: u32,
+    strain: [f32; 2],
+    bulk: f32,
     now: Frame,
     before: Frame,
 }
@@ -260,7 +274,7 @@ impl Actor {
         let mut hands = Hands { bones, pose: bones.rest(), rates: [0.0; 2] };
         (species.act().pose)(&mood, &mut hands);
         let frame = Frame { pose: hands.pose, yaw: heading };
-        Self { species, at: f.at, hp: f.hp, wary: 0.0, from: frame.pose.clone(), fade: 0, steady: frame.pose.clone(), tips: vec![], mood, now: frame.clone(), before: frame }
+        Self { species, at: f.at, hp: f.hp, wary: 0.0, from: frame.pose.clone(), fade: 0, steady: frame.pose.clone(), tips: vec![], mood, part: 0, strain: [0.0; 2], bulk: f.bulk, now: frame.clone(), before: frame }
     }
 
     fn step(&mut self, bones: &Bones, f: &Fact) {
@@ -276,11 +290,23 @@ impl Actor {
         self.wary = if f.prey.is_some() { FORGET } else { (self.wary - DT).max(0.0) };
         let hit = f.hp < self.hp;
         self.hp = f.hp;
+        // 웅크리며 겨누고, 길게 늘어나며 덮치고, 지치면 처져서 헐떡인다.
+        let part = if f.alive { f.stage.ceil() as u32 } else { 0 };
+        let turned = part != self.part;
+        self.part = part;
+        let press = match part {
+            0 => 0.0,
+            1 => 0.30 * f.stage + (m.clock * 60.0).sin() * 0.02 * f.stage,
+            2 => -0.22,
+            _ => 0.15 + (m.clock * 9.0).sin() * 0.04,
+        };
+        self.strain = [self.strain[1], self.strain[1] + (press - self.strain[1]) * if part == 2 { 0.45 } else { 0.22 }];
         let (next, again) = match m.state {
             _ if f.asleep => (State::Sleep, false),
             _ if !f.alive => (State::Death, false),
             State::Sleep | State::Death => (State::Wake, false),
             _ if f.hurt.is_some() => (State::Attack, true),
+            _ if turned && part > 0 => ([State::Notice, State::Attack, State::Flinch][part.min(3) as usize - 1], true),
             _ if hit => (State::Flinch, true),
             now if m.since < now.long() => (now, false),
             _ if first => (State::Notice, false),
@@ -302,6 +328,7 @@ impl Actor {
         let to = |p: Vec3| yaw(p - f.at);
         let aim = match f.hurt.or(f.prey) {
             _ if still => self.now.yaw,
+            _ if (1..3).contains(&part) => yaw(f.aim),
             Some(p) if m.state == State::Attack => to(p),
             // 걷는 동안에는 나아가는 쪽을, 서면 사람을 본다.
             _ if m.speed > 0.4 && moved != Vec3::ZERO => yaw(moved),
@@ -313,7 +340,7 @@ impl Actor {
         let heading = self.now.yaw + turn;
         m.turn += (turn / DT - m.turn) * 0.3;
         if !far {
-            m.stride += moved.dot(Quat::from_rotation_y(heading) * Vec3::NEG_Z);
+            m.stride += moved.dot(Quat::from_rotation_y(heading) * Vec3::NEG_Z) / f.bulk;
         }
         // 규칙의 적은 한 틱에 제 빠르기가 된다. 몸은 몇 틱에 걸쳐 걷기 시작한다.
         m.run += ((m.speed / 0.8).min(1.0) - m.run) * 0.18;
@@ -352,17 +379,27 @@ impl Actor {
             burst(s.out, at, act.burst, mood.seed, (mood.since - SQUASH * 0.6) / (State::Death.long() - SQUASH * 0.6));
         }
         let Some(size) = swell(&mood) else { return };
+        let press = self.strain[0] + (self.strain[1] - self.strain[0]) * t;
+        let size = size * Vec3::new(1.0 + press * 0.45, 1.0 - press, 1.0 + press * if press < 0.0 { -0.9 } else { 0.45 });
         let heading = Quat::from_rotation_y(self.before.yaw + (self.now.yaw - self.before.yaw) * t);
         let model = if mood.state == State::Sleep {
             let curl = (mood.since * 5.0).clamp(0.0, 1.0);
-            Mat4::from_scale_rotation_translation(Vec3::splat(1.0 + (CURLED - 1.0) * curl), ball * heading, at + Vec3::Y * FILM_RISE * curl)
+            Mat4::from_scale_rotation_translation(Vec3::splat(self.bulk * (1.0 + (CURLED - 1.0) * curl)), ball * heading, at + Vec3::Y * FILM_RISE * curl)
         } else {
             // 발밑을 두고 커지고 납작해진다.
-            Mat4::from_scale_rotation_translation(size, heading, at - Vec3::Y * FOOT * (1.0 - size.y))
+            Mat4::from_scale_rotation_translation(size * self.bulk, heading, at - Vec3::Y * FOOT * self.bulk * (1.0 - size.y))
         };
         let look = Look::new(bones, &self.before.pose.mix(&self.now.pose, t), [0.0; 2], model);
         look.coat(s, &[self.species.shape()], Vec3::splat(1.0 + 1.6 * mood.flash), (SPIRIT, act.coat.form(mood.seed)));
         (act.draw)(s, &look, &mood);
+        if self.part > 2 {
+            // 지친 머리 위를 도는 별. 지금이 되받아칠 때다.
+            for n in 0..4 {
+                let turn = Quat::from_rotation_y(mood.clock * 5.0 + n as f32 * TAU / 4.0);
+                let star = at + Vec3::Y * (FOOT + 0.45) * self.bulk + turn * Vec3::X * 0.5 * self.bulk + Vec3::Y * (mood.clock * 6.0 + n as f32).sin() * 0.05;
+                s.out.push(instance(Shape::Star, star, turn * Quat::from_rotation_y(TAU / 4.0), Vec3::splat(0.26 * self.bulk.sqrt()), Vec3::new(2.6, 1.9, 0.5).extend(1.0), GLOW));
+            }
+        }
     }
 }
 
@@ -464,9 +501,9 @@ impl Critters {
         let people = || world.players.iter().flatten().filter(|p| p.active()).map(|p| p.pos);
         let focus: Vec<Vec3> = world.players.iter().flatten().map(|p| p.pos).chain(world.cinema(1.0).map(|pose| pose.target)).collect();
         let room = world.level.floor.as_ref().zip(world.room());
-        let mut count = [0; 2];
+        let mut count = [0; 5];
         for (n, (e, slot)) in enemies.iter().zip(&mut self.actors).enumerate() {
-            let nth = &mut count[usize::from(e.kind == EnemyKind::Spiky)];
+            let nth = &mut count[e.kind as usize];
             let species = pick(world.place(), e.kind, *nth);
             *nth += 1;
             if room.is_some_and(|(floor, room)| floor.room(e.pos) != room) || !focus.iter().any(|p| p.distance(e.pos) < FAR) {
@@ -480,8 +517,11 @@ impl Critters {
                 alive: e.alive,
                 asleep: e.ball.is_some(),
                 hp: e.hp,
-                prey: if e.kind == EnemyKind::Chaser { near(e.home, SIGHT) } else { near(e.pos, SIGHT * 0.7) },
-                hurt: hurt.find(|p| p.distance(e.pos) < sim::RADIUS + FOOT + 0.1),
+                prey: if e.kind.fights() { near(e.pos, SIGHT * 1.4) } else if e.kind == EnemyKind::Chaser { near(e.home, SIGHT) } else { near(e.pos, SIGHT * 0.7) },
+                hurt: hurt.find(|p| p.distance(e.pos) < sim::RADIUS + FOOT * e.kind.bulk() + 0.1),
+                stage: e.stage(),
+                aim: e.aim,
+                bulk: e.kind.bulk(),
             };
             let bones = &self.bones[species as usize];
             // 사람은 길의 뒤쪽에서 오므로 처음에는 그쪽을 본다.
@@ -505,7 +545,7 @@ impl Critters {
             }
             let at = e.prev_pos.lerp(e.pos, t);
             if e.alive || e.ball.is_some() {
-                shadow(s.out, world, at, if e.alive { 1.1 } else { 1.5 });
+                shadow(s.out, world, at, e.kind.bulk() * if e.alive { 1.1 } else { 1.5 });
             }
             a.draw(bones, s, at, e.ball.as_ref().map_or(Quat::IDENTITY, |b| b.prev_turn.slerp(b.turn, t)), t);
         }
@@ -541,7 +581,7 @@ mod tests {
             assert!(mesh.iter().all(|v| v.joints.iter().all(|&j| usize::from(j) < bones.names.len()) && v.weights.iter().map(|&w| u32::from(w)).sum::<u32>().abs_diff(255) < 4), "{species:?}");
             let shape = |a: &Actor| posed(mesh, &Look::new(&bones, &a.now.pose, [0.0; 2], Mat4::IDENTITY));
 
-            let mut fact = Fact { alive: true, hp: 20.0, ..Fact::default() };
+            let mut fact = Fact { alive: true, hp: 20.0, bulk: 1.0, ..Fact::default() };
             let mut a = Actor::new(species, &bones, 7, 0.0, &fact);
             let mut last: Option<Vec<Vec3>> = None;
             let mut go = |a: &mut Actor, fact: &mut Fact, state: State, ticks: u32| {
@@ -628,7 +668,7 @@ mod tests {
             let bones = species.bones();
             let range = &ranges[species.shape() as usize];
             let mesh = &vertices[range.start as usize..range.end as usize];
-            let mut fact = Fact { alive: true, hp: 20.0, ..Fact::default() };
+            let mut fact = Fact { alive: true, hp: 20.0, bulk: 1.0, ..Fact::default() };
             let mut a = Actor::new(species, &bones, 7, 0.0, &fact);
             let mut run = || {
                 fact.at += Vec3::NEG_Z * 4.0 * DT;

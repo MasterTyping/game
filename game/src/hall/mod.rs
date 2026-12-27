@@ -8,7 +8,6 @@ mod crystal;
 mod garden;
 mod heart;
 mod hub;
-mod ramparts;
 mod shops;
 mod throne;
 

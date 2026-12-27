@@ -215,9 +215,14 @@ mod tests {
     fn garden() -> World {
         let mut w = World::new(Level::of(Place::Garden));
         w.story = true;
-        // 새 방에서 끊는 것은 rooms.rs의 시험이 본다.
-        w.party.clear(Place::Rooms);
         w
+    }
+
+    /// 배운 구슬은 켜져 있다.
+    fn known(w: &mut World) {
+        let party = &w.party;
+        let known = |s: &&mut Switch| matches!(s.kind, SwitchKind::Orb(skill) if party.skills.contains(&skill));
+        w.level.switches.iter_mut().filter(known).for_each(|s| s.on_until = u32::MAX);
     }
 
     /// 저장 파일을 거친 것처럼 글로 바꿨다가 되돌린다.
@@ -347,6 +352,7 @@ mod tests {
     #[test]
     fn changed_floors_start_fresh_and_keep_the_party() {
         let mut w = garden();
+        w.party.clear(Place::Rooms);
         w.join(0);
         w.party.gain(100);
         w.party.purse = 33;
@@ -370,7 +376,11 @@ mod tests {
         ] {
             let mut moved = good.clone();
             *moved.pointer_mut(&format!("/progress/floor{path}")).unwrap() = value;
-            assert_eq!(load(&moved), Progress { floor: garden().save().progress.floor, ..w.save().progress }, "{path}");
+            // 새로 시작한 층에서도 이미 배운 구슬은 켜져 있다.
+            let mut fresh = garden();
+            fresh.party.skills.clone_from(&w.party.skills);
+            known(&mut fresh);
+            assert_eq!(load(&moved), Progress { floor: fresh.save().progress.floor, ..w.save().progress }, "{path}");
         }
         // 도장과 능력이 없던 때의 파일은 층의 상태까지 그대로 읽는다.
         let mut old = good.clone();
@@ -378,6 +388,7 @@ mod tests {
         old["progress"]["party"].as_object_mut().unwrap().remove("skills");
         // 깬 층의 능력은 돌려받는다.
         w.party.skills = Place::Rooms.skills().into();
+        known(&mut w);
         assert_eq!(load(&old), w.save().progress);
     }
 

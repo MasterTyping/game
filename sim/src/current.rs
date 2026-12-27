@@ -281,9 +281,6 @@ impl World {
 
     /// 바람길에 실려 있거나 막 실렸으면 그만큼 옮기고 `true`. 내린 틱부터는 보통 몸이다.
     pub(crate) fn step_ride(&mut self, i: usize, input: Input, wish: Vec3) -> bool {
-        if self.drift(i, wish) {
-            return true;
-        }
         let mine: Vec<bool> = self.level.floor.iter().flat_map(|f| &f.currents).map(|c| self.carries(c, i)).collect();
         let tick = self.tick;
         let Some(p) = &mut self.players[i] else { return false };

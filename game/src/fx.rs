@@ -496,7 +496,7 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: Option<(u32, u32)>,
                 impact(out, at, 2.6, GOLD, run(16.0), seed);
                 ring(out, at, 3.2, 0xffdf8a, run(24.0));
             }
-            Event::Prize(..) => glory(out, at - Vec3::Y, GOLD, run(70.0), seed),
+            Event::Prize(..) | Event::Found(_) => glory(out, at - Vec3::Y, GOLD, run(70.0), seed),
             Event::Locked(_) | Event::Whistle => {}
             Event::Cast(spell) => ring(out, at, 1.9, forms::color(Some(spell.element())), run(14.0)),
             Event::Fizzle => {
@@ -660,7 +660,7 @@ mod tests {
         let events = [
             Event::Pop(0.35), Event::Crash(1.2), Event::Damage(5.0), Event::Weak(9.0), Event::Hurt(9.0), Event::Heal(9.0), Event::Fanfare, Event::LevelUp,
             Event::Pick, Event::Bought, Event::Saved, Event::Slip, Event::Sleep, Event::Kick, Event::Learned(Skill::Dash), Event::Guarded, Event::Broken, Event::Downed,
-            Event::Cast(sim::spell::Spell::Vine), Event::Fizzle, Event::Blast, Event::Knock(1), Event::Prize(sim::sign::Prize::Point, 0), Event::Uncork,
+            Event::Cast(sim::spell::Spell::Vine), Event::Fizzle, Event::Blast, Event::Knock(1), Event::Prize(sim::sign::Prize::Point, 0), Event::Found(sim::rpg::Loot::Key), Event::Uncork,
         ];
         for event in events {
             let drawn = |age: u32| {

@@ -8,7 +8,7 @@ use sim::garden::hill::{CORE, DECK, DECKS, RIM, SAIL, TOWER, spot};
 use sim::level::Level;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use super::mill::timber;
+use super::grounds::timber;
 use super::{PETALS, THEME};
 use crate::dressing::gothic;
 use crate::devices;

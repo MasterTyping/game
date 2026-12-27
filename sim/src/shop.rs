@@ -1714,6 +1714,8 @@ mod tests {
             w.level.enemies.iter_mut().for_each(|e| e.alive = false);
             w.players[0].as_mut().unwrap().seat(pos + Vec3::new(0.0, RADIUS, 1.5), Vec3::NEG_Z);
             run(&mut w, 5, [IDLE; 2]);
+            // 무리가 지키던 문이 열리는 것을 다 볼 때까지 기다린다.
+            run(&mut w, 900, [IDLE; 2]);
             assert!(w.level.door(pos + Vec3::Y).is_none() && w.level.blocks[block].look == Look::Secret, "{place:?}");
             w.players[0].as_mut().unwrap().facing = Vec3::NEG_Z;
             w.step([Input { attack: true, ..IDLE }, IDLE]);

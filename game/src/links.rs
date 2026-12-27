@@ -227,7 +227,7 @@ mod tests {
     /// 문이 아닌 것을 움직이는 스위치에도 어느 층에서나 답하는 것이 있다.
     #[test]
     fn everything_a_switch_moves_answers() {
-        const NAMES: [&str; 8] = ["못", "돌릴 물길", "이어달리기", "깨울 물길", "팔", "떨어지는 것", "국자", "구르는 방"];
+        const NAMES: [&str; 7] = ["못", "돌릴 물길", "깨울 물길", "팔", "떨어지는 것", "국자", "구르는 방"];
         let mut met = [false; NAMES.len()];
         for place in [Place::Hub, Place::Garden, Place::Rooms, Place::Clock, Place::Crystal, Place::Heart, Place::Throne] {
             let world = World::new(Level::of(place));
@@ -237,7 +237,6 @@ mod tests {
                 let moves = [
                     floor.pools.iter().any(|p| p.group == Some(group)),
                     floor.currents.iter().any(|c| c.turn == Some(group)),
-                    floor.currents.iter().any(|c| c.relay.is_some_and(|r| r.0 == group)),
                     floor.currents.iter().any(|c| c.wakes == Some(group) && c.at(0, 0.0).distance(s.pos) < FAR),
                     floor.movers.iter().any(|m| m.arm.as_ref().is_some_and(|a| a.groups.contains(&group))),
                     floor.drops.iter().any(|d| d.when.is_some_and(|w| w.0 == group) && d.top.distance(s.pos) < FAR),

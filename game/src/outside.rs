@@ -346,17 +346,19 @@ mod tests {
     /// 바닥이 끊긴 자리에 선 것도 밑이 허공으로 드러나지 않는다.
     #[test]
     fn towers_and_walls_over_a_gap_reach_the_clouds() {
-        let level = Level::of(Place::Garden);
+        let mut seen = 0;
+        for place in [Place::Garden, Place::Rooms, Place::Clock, Place::Crystal, Place::Heart, Place::Throne] {
+        let level = Level::of(place);
         let floor = level.floor.as_ref().unwrap();
         let blocks: Vec<&Block> = level.blocks.iter().collect();
         let hung = |b: &&Block| matches!(b.look, Look::Prop | Look::Hedge) && b.center.y - b.half.y < -1.0 && b.half.y >= 1.0 && b.half.x > b.half.z && below(&blocks, b) == f32::MIN;
-        let mut seen = 0;
         for b in level.blocks.iter().filter(hung) {
             let mut out = vec![];
             surround(&mut out, &level, Some(floor.room(b.center)), None);
             let near = |i: &&Instance| i.shape == Footing as u32 && (i.model.w_axis.x - b.center.x).abs() < b.half.x + 1.0 && ((i.model.w_axis.z - b.center.z).abs() - b.half.z).abs() < 0.3;
-            assert!(out.iter().any(|i| near(&i)), "{}의 밑이 비었다", b.center);
+            assert!(out.iter().any(|i| near(&i)), "{place:?} {}의 밑이 비었다", b.center);
             seen += 1;
+        }
         }
         assert!(seen > 5, "{seen}");
     }

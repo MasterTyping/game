@@ -7,6 +7,7 @@ use sim::castle::{self, Blade, Floor, Place};
 use sim::story::{Scene, Speaker};
 use sim::sign::Prize;
 use sim::rpg::{ELEMENTS, Element, FAN, HOPPER, Skill, Ware};
+use sim::foes::Threat;
 use sim::level::{Ball as Orb, Block, Bramble, Enemy, Hook, Level, Look, SwitchKind};
 use sim::{DT, FLIP_TICKS, Player, RADIUS, STOMP_HIT, STOMP_TICKS, World};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -160,7 +161,7 @@ pub fn sky(level: &Level, calm: bool) -> Sky {
 /// 이보다 높으면 산울타리가 아니라 풀을 얹은 벽돌벽으로 그린다. 잎으로 덮은 커다란 상자는 허공에 뜬 블록으로 보인다.
 const FENCE: f32 = 5.0;
 
-/// 산울타리를 덮는 잎. 상자가 드러나지 않게 겉을 조금 넘치게 싼다. 엉겅퀴밭의 벽은 `maze`가 짓는다.
+/// 산울타리를 덮는 잎. 상자가 드러나지 않게 겉을 조금 넘치게 싼다. 
 fn hedge(out: &mut Vec<Instance>, level: &Level, b: &Block) {
     let top = match b.look {
         Look::Hedge => b.center.y + b.half.y,
@@ -168,7 +169,7 @@ fn hedge(out: &mut Vec<Instance>, level: &Level, b: &Block) {
         _ => return,
     };
     let floor = level.floor.as_ref();
-    if floor.is_some_and(|f| theme(f.place).hedge.0 != TERRAIN || f.place == Place::Garden && garden::maze(b.center.x)) {
+    if floor.is_some_and(|f| theme(f.place).hedge.0 != TERRAIN && f.place != Place::Garden) {
         return;
     }
     let side = b.half.x < b.half.z;
@@ -179,6 +180,18 @@ fn hedge(out: &mut Vec<Instance>, level: &Level, b: &Block) {
     }
     let turn = b.rot * Quat::from_rotation_y(if side { FRAC_PI_2 } else { 0.0 });
     let mut rig = Rig::new(out, b.center.with_y(top - tall), turn);
+    if floor.is_some_and(|f| f.place == Place::Garden) {
+        // 정원의 울타리는 상자 없이 잎만으로 빽빽하다. 두 겹을 엇갈려 심는다.
+        let count = (long / 1.4).round().max(1.0);
+        for n in 0..count as u32 {
+            let seed = (b.center.x * 7.0 + b.center.z * 13.0) as i32 as u32 ^ n;
+            let at = Vec3::X * (n as f32 * 2.0 + 1.0 - count) * long / count;
+            let flip = Quat::from_rotation_y(if random(seed) < 0.5 { PI } else { 0.0 });
+            let size = Vec3::new(long / count * 1.06, tall / 2.3 * (1.0 + 0.1 * random(seed + 900)), thick / 0.62);
+            rig.turned(HedgeRow, at, flip, size, hex([0xc8d0b8, 0xb4c0a4, 0xd0d0b0][n as usize % 3]));
+        }
+        return;
+    }
     let count = (long / 1.2).round().max(1.0);
     for n in 0..count as u32 {
         let seed = (b.center.x * 7.0 + b.center.z * 13.0) as i32 as u32 ^ n;
@@ -196,6 +209,15 @@ fn hedge(out: &mut Vec<Instance>, level: &Level, b: &Block) {
         let at = Vec3::new(end * (long - 0.12), 0.0, 0.0);
         rig.turned(HedgeThin, at, Quat::from_rotation_y(FRAC_PI_2), Vec3::new(thick + 0.04, tall / 2.2 * 1.04, 0.34), Vec3::ONE);
     }
+}
+
+/// 넓은 뜰을 가르는 큰 벽. 뒤에 숨은 것을 그리지 않으려고 렌더러에 알린다.
+pub fn covers(world: &World) -> Vec<[Vec3; 2]> {
+    if world.place() != Place::Garden || world.room() != Some(0) {
+        return vec![];
+    }
+    let big = |b: &&Block| b.look == Look::Prop && b.rot == Quat::IDENTITY && b.half.y > 2.0 && b.half.x.max(b.half.z) > 4.0;
+    world.level.blocks.iter().filter(big).map(|b| [b.center - b.half, b.center + b.half]).collect()
 }
 
 /// 움직이지 않는 배경. 레벨이나 `room`이 바뀔 때만 만든다.
@@ -274,10 +296,6 @@ pub fn scenery(level: &Level, room: Option<usize>) -> Vec<Instance> {
 /// 가시덩굴이 엉킨 이랑. 구멍 위에는 심지 않는다.
 fn bramble(out: &mut Vec<Instance>, level: &Level, b: &Bramble) {
     const STEP: f32 = 2.2;
-    // 엉겅퀴밭은 온 바닥이 가시라 제 모형을 깐다.
-    if level.floor.as_ref().is_some_and(|f| f.place == Place::Garden) && garden::maze(b.low.x + 2.0) {
-        return;
-    }
     let (wide, tall) = (b.high - b.low, b.high.y - b.low.y);
     let (columns, rows) = ((wide.x / STEP).round() as u32, (wide.z / STEP).round() as u32);
     let green = level.floor.as_ref().is_none_or(|f| theme(f.place).green);
@@ -532,7 +550,7 @@ pub(crate) fn prop(out: &mut Vec<Instance>, shape: Shape, at: Vec3, rot: Quat, s
 }
 
 /// 어두운 벽돌벽 앞에서도 읽히게 제 빛을 조금 내는 소품.
-fn lucent(out: &mut Vec<Instance>, shape: Shape, at: Vec3, rot: Quat, size: Vec3) {
+pub(crate) fn lucent(out: &mut Vec<Instance>, shape: Shape, at: Vec3, rot: Quat, size: Vec3) {
     out.push(Instance { form: LUCENT, ..instance(shape, at, rot, size, Vec4::ONE, PLAIN) });
 }
 
@@ -760,6 +778,7 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
             _ => {}
         }
     }
+    threats(out, world, t);
     let low = |h: &&Hazard| matches!(h.kind, HazardKind::Ring | HazardKind::Wave);
     for h in floor.hazards.iter().filter(low).chain(floor.hazards.iter().filter(|h| !low(h))) {
         let at = h.prev_pos.lerp(h.pos, t);
@@ -783,7 +802,7 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
         }
         match h.kind {
             HazardKind::Orb => orb(out, h, at, look, color, time),
-            HazardKind::Ring => wave(out, h, at, look, color, &floor.stage),
+            HazardKind::Ring => wave(out, h, at, look, color, standing.filter(|b| b.awake).map(|_| &floor.stage)),
             // 빛줄기는 `fx::hazard`가 그린다.
             HazardKind::Beam if h.way.y > 0.0 => crystal::spear(out, h, at),
             HazardKind::Beam if look == Danger::Shard => crystal::ray(out, h, at, time),
@@ -938,6 +957,19 @@ fn orb(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, look: Danger, color: u32, 
 }
 
 /// 부서지고 마는 낙하물.
+/// 무리가 하려는 공격의 자리. 규칙이 맞는지 보는 폭 그대로다.
+fn threats(out: &mut Vec<Instance>, world: &World, t: f32) {
+    for e in &world.level.enemies {
+        let Some(threat) = e.threat() else { continue };
+        let foot = e.prev_pos.lerp(e.pos, t) - Vec3::Y * sim::ENEMY_RADIUS * e.kind.bulk();
+        let half = sim::ENEMY_RADIUS * e.kind.bulk() + sim::RADIUS;
+        match threat {
+            Threat::Rush { way, far, near } => fx::lane(out, foot, way, (far + half, half), (hex(fx::DANGER), 0.5 + 0.5 * near), near),
+            Threat::Slam { near } => fx::mark(out, foot, half * 4.0, near),
+        }
+    }
+}
+
 fn debris(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, look: Danger, color: u32, time: f32) {
     let mut rig = Rig::new(out, at, Quat::from_rotation_y(time * 3.0));
     let wide = h.size * 2.0;
@@ -971,13 +1003,15 @@ fn debris(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, look: Danger, color: u3
 }
 
 /// 바닥을 훑는 고리. 바닥의 띠가 맞는 폭이라 아무리 커져도 넓어지지 않는다. 땅이 없는 곳은 그리지 않는다.
-fn wave(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, look: Danger, color: u32, ground: &sim::arena::Stage) {
+fn wave(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, look: Danger, color: u32, ground: Option<&sim::arena::Stage>) {
+    // 무리의 우두머리가 땅을 친 고리는 보스의 무대 밖에서도 퍼진다.
+    let holds = |p: Vec3| ground.is_none_or(|g| g.holds(p, 0.0));
     let count = (h.size * 2.6).clamp(14.0, 56.0) as u32;
     let long = h.size * TAU / count as f32;
     for i in 0..count {
         let turn = Quat::from_rotation_y(i as f32 * TAU / count as f32);
         let spot = at + turn * Vec3::X * h.size;
-        if !ground.holds(spot, 0.0) {
+        if !holds(spot) {
             continue;
         }
         if look == Danger::Cog {
@@ -1017,7 +1051,7 @@ fn wave(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, look: Danger, color: u32,
         for i in 0..40 {
             let turn = Quat::from_rotation_y(i as f32 * TAU / 40.0);
             let spot = at + turn * Vec3::X * h.size;
-            if ground.holds(spot, 0.0) {
+            if holds(spot) {
                 grit(&mut Rig::new(out, spot, turn), Vec3::ZERO, i, h.size);
             }
         }
@@ -1264,7 +1298,7 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
     match floor.place {
         Place::Garden => {
             garden::hill::scene(out, world, time);
-            garden::meadow::scene(out, world, time);
+            garden::grounds::scene(out, world, time);
         }
         Place::Clock => {
             clock::face::scene(out, world, time);
@@ -1498,6 +1532,8 @@ pub(crate) fn blocks(out: &mut Vec<Instance>, world: &World) {
                 let turn = if world.level.group_on(group, world.tick) { 0.0 } else { world.tick as f32 * DT * 1.8 };
                 rooms::wheel(&mut rig, b.half, turn);
             }
+            // 잎으로만 짓는다(`hedge`).
+            Look::Hedge if world.place() == Place::Garden => {}
             Look::Hedge => {
                 let (material, color) = theme.map_or((TERRAIN, 0x5fae45), |t| t.hedge);
                 let leafy = material == TERRAIN && size.y <= FENCE;
@@ -1562,7 +1598,9 @@ fn switches(out: &mut Vec<Instance>, world: &World, links: &Links, (t, time): (f
             }
             match s.kind {
                 SwitchKind::Target => rooms::bell(rig.out, at, on, color, time),
-                SwitchKind::Touch => garden::lock(rig.out, s.group, at, on, time),
+                SwitchKind::Touch => garden::vane(rig.out, at, on, time),
+                SwitchKind::Chest { .. } | SwitchKind::Lock(_) | SwitchKind::Seed => garden::grounds::find(rig.out, world, s, at, links.eased(n, on, t), time),
+                SwitchKind::Foes => {}
                 SwitchKind::Orb(skill) => {
                     if !on {
                         beacon(rig.out, at.with_y(at.y - 1.4), time);
@@ -1788,7 +1826,7 @@ mod tests {
         for place in [Place::Garden, Place::Rooms, Place::Clock, Place::Heart, Place::Throne, Place::Crystal] {
             let level = sim::level::Level::of(place);
             let floor = level.floor.as_ref().expect("층");
-            let shown: Vec<(usize, usize)> = level.switches.iter().filter(|s| s.order.is_none() && !matches!(s.kind, SwitchKind::Orb(_) | SwitchKind::Landing | SwitchKind::Wedge | SwitchKind::Touch)).map(|s| (floor.room(s.pos), s.group % 11)).collect();
+            let shown: Vec<(usize, usize)> = level.switches.iter().filter(|s| s.order.is_none() && !matches!(s.kind, SwitchKind::Orb(_) | SwitchKind::Landing | SwitchKind::Wedge | SwitchKind::Touch | SwitchKind::Chest { .. } | SwitchKind::Lock(_) | SwitchKind::Foes | SwitchKind::Seed)).map(|s| (floor.room(s.pos), s.group % 11)).collect();
             for (n, &(room, a)) in shown.iter().enumerate() {
                 for &(_, b) in shown[..n].iter().filter(|o| o.0 == room && o.1 != a) {
                     let (a, b) = (group_color(a), group_color(b));
@@ -1821,7 +1859,7 @@ mod tests {
             let ring = |size| {
                 let h = Hazard { kind: HazardKind::Ring, pos: at, prev_pos: at, vel: Vec3::ZERO, size, grow: 8.0, ticks: 60, life: 200, way: Vec3::ZERO, turn: 0.0, wait: 0, reach: 1.0 };
                 let mut out = vec![];
-                wave(&mut out, &h, at, look, 0xffffff, stage);
+                wave(&mut out, &h, at, look, 0xffffff, Some(stage));
                 out.iter().map(|i| (i.model.w_axis.z - at.z).abs()).fold(0.0, f32::max)
             };
             assert!(ring(12.0) > 11.0, "{place:?} {}", ring(12.0));

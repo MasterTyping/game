@@ -10,11 +10,13 @@ pub mod cinema;
 pub mod clock;
 pub mod crystal;
 pub mod current;
+pub mod foes;
 pub mod garden;
 pub mod heart;
 pub mod throne;
 pub mod hub;
 pub mod level;
+pub mod loot;
 pub mod rooms;
 pub mod rpg;
 pub mod save;
@@ -92,7 +94,7 @@ pub const RING_HOLD: u32 = 12;
 const RING_EASE: f32 = 0.8;
 const STUN_TICKS: u32 = 20;
 const INVULNERABLE_TICKS: u32 = 90;
-const ENEMY_RADIUS: f32 = 0.6;
+pub const ENEMY_RADIUS: f32 = 0.6;
 const ENEMY_SPEED: f32 = 4.0;
 const ENEMY_SIGHT: f32 = 10.0;
 const ENEMY_LEASH: f32 = 3.0;
@@ -955,6 +957,8 @@ impl World {
         self.step_balls();
         self.step_nests();
         self.step_enemies();
+        self.step_packs();
+        self.step_locks();
         self.step_boss();
         self.step_hazards();
         self.step_shots();
@@ -1170,8 +1174,13 @@ impl World {
 
     /// 적에게 피해를 준다. 쓰러지면 경험치와 동전을 얻는다. `soft`면 넓은 층에서는 쓰러지는 대신 잠든다.
     fn strike(&mut self, enemy: usize, damage: f32, soft: bool) {
+        let tick = self.tick;
         let e = &mut self.level.enemies[enemy];
         if !e.alive {
+            return;
+        }
+        let damage = e.takes(damage, tick);
+        if damage == 0.0 {
             return;
         }
         let dealt = damage.min(e.hp);
@@ -1182,7 +1191,7 @@ impl World {
         if alive {
             return;
         }
-        if soft && self.level.tall() {
+        if soft && self.level.tall() && kind != EnemyKind::Elder {
             self.lull(enemy);
         }
         // 둥지에서 다시 나온 적은 아무것도 주지 않는다.
@@ -1297,7 +1306,6 @@ impl World {
         self.step_whale();
         self.step_stage();
         self.step_drum();
-        self.step_wheel();
         self.step_works();
         // 구르거나 떠 있거나 사람과 겹친 공은 위에서만 단단하다.
         for e in &self.level.enemies {
@@ -1579,7 +1587,7 @@ impl World {
                     prev_pos: from,
                     owner: i,
                     bubble,
-                    damage: self.heroes[i].damage(),
+                    damage: self.heroes[i].damage() * if self.party.has(Ware::Ring) { rpg::RING } else { 1.0 },
                     vel: dir * bubble.speed,
                     ticks: 0,
                     // 새 방의 표적은 벽에 튕겨 맞히기도 한다.
@@ -1850,6 +1858,18 @@ impl World {
                     let goal = e.home + goal.clamp_length_max(ENEMY_LEASH);
                     e.pos = e.pos.move_towards(goal, ENEMY_SPEED * DT);
                 }
+                EnemyKind::Rusher | EnemyKind::Thrower | EnemyKind::Elder => {
+                    // 한번 겨눈 뒤에는 벽 뒤로 숨어도 하던 몸짓을 마친다.
+                    let clear = |p: Vec3| e.beat > 0 || foes::clear(&self.level.blocks, e.pos, p);
+                    let seen = self.players.iter().flatten().filter(|p| p.active() && foes::sees(e.home, p.pos) && clear(p.pos)).map(|p| p.pos);
+                    let hazard = e.fight(seen.min_by(|a, b| a.distance(e.pos).total_cmp(&b.distance(e.pos))));
+                    if e.pos != e.prev_pos {
+                        e.pos = foes::eased(&self.level.blocks, e.pos, ENEMY_RADIUS * e.kind.bulk() * 0.9);
+                    }
+                    if let Some((floor, hazard)) = self.level.floor.as_mut().zip(hazard) {
+                        floor.hazards.push(hazard);
+                    }
+                }
             }
             // 옆에서 보는 곳에서는 사람이 깊이로 비킬 수 없으므로 적도 같은 면에서만 움직인다.
             if let Some((dir, at)) = self.level.floor.as_ref().and_then(|f| f.plane(e.home)) {
@@ -1857,11 +1877,11 @@ impl World {
             }
             for (i, p) in self.players.iter_mut().enumerate() {
                 let Some(p) = p.as_mut().filter(|p| p.active()) else { continue };
-                if p.pos.distance(e.pos) > RADIUS + ENEMY_RADIUS {
+                if p.pos.distance(e.pos) > RADIUS + ENEMY_RADIUS * e.kind.bulk() {
                     continue;
                 }
                 let on_top = p.vel.y < -1.0 && p.pos.y > e.pos.y + 0.2;
-                let chaser = e.kind == EnemyKind::Chaser;
+                let chaser = e.kind != EnemyKind::Spiky;
                 // 2P의 대시는 적을 그대로 통과한다.
                 if p.dash > 0 && p.special == Special::Glide {
                     continue;
@@ -1875,7 +1895,7 @@ impl World {
                     }
                     break;
                 }
-                if p.invulnerable == 0 {
+                if p.invulnerable == 0 && !e.tired() {
                     hurt.push((i, e.pos));
                 }
             }
@@ -1906,7 +1926,7 @@ impl World {
         let Some(p) = self.players[i].as_ref().filter(|p| p.active() && p.invulnerable == 0) else { return };
         let pos = p.pos;
         self.knock(i, from);
-        let harm = self.level.floor.as_ref().and_then(|f| f.fighting()).map_or(rpg::HIT, |b| b.harm());
+        let harm = self.level.floor.as_ref().and_then(|f| f.fighting()).map_or(rpg::HIT, |b| b.harm()) * if self.party.has(Ware::Cloak) { rpg::CLOAK } else { 1.0 };
         self.heroes[i].hp -= harm;
         self.notify(Event::Hurt(harm), pos);
     }
@@ -1927,7 +1947,7 @@ impl World {
             let enemies = &self.level.enemies;
             let reach = 0.75 + bubble.radius;
             if let Some(e) =
-                (0..enemies.len()).find(|e| enemies[*e].alive && !shot.hit.contains(e) && enemies[*e].pos.distance(at) < reach)
+                (0..enemies.len()).find(|e| enemies[*e].alive && !shot.hit.contains(e) && enemies[*e].pos.distance(at) < reach + ENEMY_RADIUS * (enemies[*e].kind.bulk() - 1.0))
             {
                 self.strike(e, shot.damage, true);
                 shot.hit.push(e);
