@@ -1141,8 +1141,10 @@ impl World {
         let (at, out) = door.ends[side];
         // 상자는 그 방의 퍼즐이므로 두고 간다.
         self.level.crates.iter_mut().for_each(|c| c.held = false);
+        self.level.floor_mut().garden.trip = None;
         for (p, way) in self.players.iter_mut().zip([-1.0, 1.0]) {
             let Some(p) = p else { continue };
+            p.grind = None;
             p.seat(at + out * 1.2 + out.cross(Vec3::Y) * way * 0.9 + Vec3::Y * RADIUS, out);
         }
         // 앞 방에서 비출 것은 두고 간다.
@@ -1498,7 +1500,8 @@ impl World {
             }
             // 화면 안내와 같은 차례로 하나만 한다.
             let talked = !bought && grounded && (self.haggle(pos) || self.chat(pos));
-            let door = !bought && !talked && grounded && self.knock_passage(pos);
+            // 놀이를 청할 자리에서는 문보다 놀이가 먼저다.
+            let door = !bought && !talked && grounded && self.stand_by(i).is_none() && self.knock_passage(pos);
             let used = !bought && !talked && !door && self.deed(i, Deed::Special);
             let ahead = self.ball_near(pos, facing).is_some_and(|b| !b.1);
             let kicked = !bought && !talked && !door && !used && grounded && self.kick_ball(pos, facing);

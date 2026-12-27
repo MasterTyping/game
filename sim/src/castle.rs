@@ -1106,7 +1106,7 @@ mod tests {
     fn stamps_are_what_old_saves_carry() {
         let stamps = [
             (Place::Hub, 0x9181_83a3_5bee_fd64),
-            (Place::Rooms, 0xc529_b6fe_b50e_519f),
+            (Place::Rooms, 0xd655_2069_26c9_3a25),
             (Place::Garden, 0x8698_72c1_4067_a841),
             (Place::Clock, 0x54ae_a7a3_3ea6_2cdd),
             (Place::Crystal, 0x4dcd_4f23_0b91_e10d),

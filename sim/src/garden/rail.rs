@@ -1,29 +1,42 @@
-//! 앞마당의 활주로. 세 가닥 레일을 타고 성 둘레를 돌아 마른 물터로 내려온다. 단단한 상자를 하나도 놓지 않으므로 예전 저장이 그대로 이어진다.
+//! 나무 꼭대기에서 긴 풀밭으로 가는 활주로. 세 가닥 레일을 타고 나무를 감아 내려간다. 처음에는 꼭대기의 문이 곧 활주로이고, 그 뒤로는 골라 타는 지름길이다.
+//! 단단한 상자를 하나도 놓지 않으므로 예전 저장이 그대로 이어진다.
 //! 둘은 한 빠르기로 함께 나아가 한 화면에 담기고, 저마다 가닥을 옮기고 뛰고 숙인다. 놓쳐도 잠시 뒤 레일로 돌아온다.
 
+use std::f32::consts::FRAC_PI_4;
 use std::sync::LazyLock;
 
 use glam::Vec3;
 
 use super::works::Stand;
+use super::{SPANS, TREE, tree};
 use crate::camera::Pose;
+use crate::castle::DOOR_REACH;
 use crate::current::Current;
 use crate::rpg::Event;
+use crate::shop::Way;
 use crate::{DT, Input, RADIUS, World};
 
 /// 가닥 사이의 거리. 가닥은 왼쪽부터 0, 1, 2다.
 pub const APART: f32 = 2.2;
-/// 올라타는 자리의 가운데와, 그 둘레.
-pub const PLATFORM: (Vec3, f32) = (Vec3::new(33.0, 0.0, 23.6), 3.6);
+/// 나무 줄기의 한가운데. 레일의 자리는 모두 여기서부터 잰다.
+const TRUNK: f32 = SPANS[1][0] + tree::AXIS;
+/// 올라타는 자리의 가운데와, 그 둘레. 나무 꼭대기에 있다.
+pub const PLATFORM: (Vec3, f32) = (Vec3::new(TRUNK + 4.0, 50.0, 4.0), 2.0);
+/// 줄기에서 레일까지. 모서리에서는 방을 따라 더 멀어진다.
+const AROUND: f32 = 27.5;
+/// 45도를 돌 때마다의 높이. 꼭대기의 북동쪽에서 시작해 두 바퀴 반을 감고 내려간다. 가지 끝이 나온 높이는 비켜 간다.
+const HEIGHTS: [f32; 20] = [46.0, 41.0, 37.5, 37.0, 39.0, 40.5, 36.5, 31.0, 25.0, 20.5, 18.0, 19.5, 19.0, 17.0, 20.0, 19.5, 15.5, 10.5, 5.5, 3.0];
 
 /// 레일의 윗면이 지나는 점들.
 static LINE: LazyLock<Current> = LazyLock::new(|| {
-    Current::new(&[&[
-        [36.0, 0.9, 25.8], [46.0, 1.6, 29.0], [58.0, 3.0, 30.5], [72.0, 5.6, 30.5], [84.0, 9.0, 24.0], [88.5, 12.5, 11.0], [88.0, 15.5, -2.0], [84.0, 18.5, -14.0], [73.0, 21.0, -18.5], [56.0, 22.0, -18.0], [41.0, 20.5, -15.0],
-        [33.5, 18.0, -6.0], [35.0, 14.5, 6.0], [45.0, 10.0, 19.0], [59.0, 4.0, 33.0], [66.0, -2.5, 46.0], [57.0, -7.0, 56.0], [40.0, -8.0, 57.0], [22.0, -5.0, 51.0], [10.0, 1.0, 40.0], [8.0, 8.0, 26.0], [10.0, 15.0, 13.0], [18.0, 21.0, 4.5],
-        [32.0, 25.0, 3.0], [48.0, 26.5, 5.0], [64.0, 28.5, 3.0], [76.0, 30.0, 2.0], [86.0, 29.5, 9.0], [86.0, 26.0, 22.0], [74.0, 21.5, 31.0], [58.0, 17.0, 33.0], [42.0, 12.5, 30.0], [31.0, 8.0, 21.0], [31.0, 4.6, 10.0], [37.0, 3.2, 8.8],
-    ]
-    .map(Vec3::from_array)])
+    let start = [[7.0, 51.0, 3.6], [13.0, 51.2, 3.4], [19.5, 50.4, 0.6], [25.0, 48.8, -8.0]];
+    let coil = HEIGHTS.iter().enumerate().map(|(n, y)| {
+        let (sin, cos) = ((n + 1) as f32 * FRAC_PI_4).sin_cos();
+        let far = AROUND / (sin.powi(4) + cos.powi(4)).powf(0.25);
+        [far * cos, *y, -far * sin]
+    });
+    let points: Vec<Vec3> = start.into_iter().chain(coil).chain([[-27.5, 2.8, 14.0], [-27.5, 2.8, 29.0]]).map(|p| Vec3::from_array(p) + Vec3::X * TRUNK).collect();
+    Current::new(&[&points])
 });
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -49,9 +62,9 @@ pub const SNAGS: [(f32, [bool; 3], Snag); 22] = {
     const LR: [bool; 3] = [true, false, true];
     [
         (52.0, ALL, Snag::Gap(5.0)), (76.0, M, Snag::Thorn), (94.0, LM, Snag::Thorn), (114.0, ALL, Snag::Beam),
-        // 뒤꼍: 가운데가 끊겨 둘이 갈라진다.
+        // 가운데가 끊겨 둘이 갈라진다.
         (132.0, M, Snag::Gap(44.0)), (168.0, LR, Snag::Grille), (190.0, ALL, Snag::Gap(6.0)), (208.0, LR, Snag::Thorn), (226.0, MR, Snag::Thorn), (242.0, ALL, Snag::Beam),
-        // 물터 위를 가로질러 절벽 밑으로 떨어진다.
+        // 밑의 바퀴로 떨어진다.
         (262.0, ALL, Snag::Gap(6.0)), (284.0, L, Snag::Thorn), (298.0, M, Snag::Thorn), (312.0, R, Snag::Thorn),
         // 오르막에서 다시 갈라진다.
         (330.0, M, Snag::Gap(46.0)), (342.0, LR, Snag::Beam), (372.0, LR, Snag::Grille), (392.0, ALL, Snag::Gap(6.0)), (410.0, LM, Snag::Thorn),
@@ -64,13 +77,10 @@ pub const BELLS: [f32; 2] = [148.0, 356.0];
 /// 종에 손이 닿는 앞뒤 거리.
 const STRIKE: [f32; 2] = [7.0, 2.5];
 
-/// 옆으로 비켜서서 성을 보여 주는 구간: 처음과 끝, 몸에서 오른쪽, 위, 뒤로 물러난 만큼.
-const SWINGS: [(f32, f32, Vec3); 5] = [
-    (20.0, 60.0, Vec3::new(7.0, 5.0, 10.0)),
-    (250.0, 290.0, Vec3::new(-4.0, 7.0, 12.0)),
-    (300.0, 345.0, Vec3::new(-10.0, 4.0, 10.0)),
-    (396.0, 440.0, Vec3::new(8.0, 5.0, 11.0)),
-    (450.0, 496.0, Vec3::new(-7.0, 7.0, 12.0)),
+/// 옆으로 비켜서서 나무를 보여 주는 구간: 처음과 끝, 몸에서 오른쪽, 위, 뒤로 물러난 만큼.
+const SWINGS: [(f32, f32, Vec3); 2] = [
+    (14.0, 70.0, Vec3::new(-6.0, 6.0, 11.0)),
+    (440.0, 490.0, Vec3::new(2.0, 6.5, 12.0)),
 ];
 const BEHIND: Vec3 = Vec3::new(0.0, 4.3, 8.4);
 
@@ -83,6 +93,8 @@ const MERCY: f32 = 0.7;
 /// 놓친 뒤 돌아올 때까지와, 돌아온 뒤 아무것에도 걸리지 않는 틱.
 const LOST: u32 = 45;
 const GRACE: u32 = 80;
+/// 끝을 이만큼 남기고 화면이 어두워진다. 다 가려질 때까지 계속 달린다.
+const DUSK: f32 = 16.0;
 /// 레일로 뛰어오르는 틱.
 pub const LEAP: u32 = 34;
 
@@ -218,22 +230,26 @@ impl World {
         if trip.age < LEAP {
             return;
         }
-        let left = length() - trip.far;
-        let goal = if left < 24.0 { 9.0 } else { (15.5 - way(trip.far).y * 9.0).clamp(12.5, 21.0) } * calm;
+        let goal = (15.5 - way(trip.far).y * 9.0).clamp(12.5, 21.0) * calm;
         trip.speed += (goal - trip.speed).clamp(-9.0 * DT, 8.0 * DT);
-        trip.far += trip.speed * DT;
+        trip.far = (trip.far + trip.speed * DT).min(length());
         let (far, age) = (trip.far, trip.age);
         if age % 9 == 0 && let Some(at) = self.players.iter().flatten().find(|p| p.grind.is_some_and(|g| g.on)).map(|p| p.pos - Vec3::Y * RADIUS) {
             self.notify(Event::Cue(5), at);
         }
-        if far >= length() {
-            self.level.floor_mut().garden.trip = None;
-            let vel = way(length()) * 8.0 + Vec3::Y * 7.0;
-            for p in self.players.iter_mut().flatten().filter(|p| p.active()) {
-                p.grind = None;
-                p.alight(vel);
-            }
-            self.notify(Event::Cue(9), at(length(), 0.0) + Vec3::Y);
+        if far > length() - DUSK && self.fade.is_none() {
+            // 풀밭으로 들어가는 문으로 나온다. 지난 문은 그대로 열려 있다.
+            self.go(Way::Passage(2, 1), Vec3::INFINITY, Vec3::Z);
+            self.notify(Event::Cue(9), at(far, 0.0) + Vec3::Y);
+        }
+    }
+
+    /// 어두워지는 동안에도 달린다.
+    pub(crate) fn coast(&mut self) {
+        if self.trip().is_some() {
+            self.step_trip();
+            (0..2).for_each(|i| { self.grind(i, Input::IDLE); });
+            self.step_cameras();
         }
     }
 
@@ -330,9 +346,16 @@ impl World {
     }
 }
 
-/// 활주로 곁에 섰는지.
-pub(super) fn beside(p: Vec3) -> Option<Stand> {
-    ((p - PLATFORM.0).with_y(0.0).length() < PLATFORM.1 && p.y < 3.0).then_some(Stand::Rail)
+/// 활주로 곁에 섰는지. 풀밭에 가 본 적이 없으면 꼭대기의 문도 활주로다.
+pub(super) fn beside(w: &World, p: Vec3) -> Option<Stand> {
+    let near = |(at, wide): (Vec3, f32)| (p - at).with_y(0.0).length() < wide && (p.y - at.y).abs() < 3.0;
+    let door = (tree::LEAVE.0 + Vec3::X * SPANS[1][0], DOOR_REACH);
+    (w.level.group_on(TREE, w.tick) && (near(PLATFORM) || untried(w) && near(door))).then_some(Stand::Rail)
+}
+
+/// 아직 풀밭에 가 보지 않았는지.
+pub(super) fn untried(w: &World) -> bool {
+    w.level.floor.as_ref().is_some_and(|f| f.visited.get(2) == Some(&false))
 }
 
 #[cfg(test)]
@@ -345,8 +368,10 @@ pub(super) mod tests {
     pub fn world(players: &[usize]) -> World {
         let mut w = World::new(Level::of(Place::Garden));
         w.story = false;
+        w.level.switches.iter_mut().filter(|s| (TREE..TREE + 20).contains(&s.group)).for_each(|s| s.on_until = u32::MAX);
         players.iter().for_each(|&i| w.join(i));
-        (0..5).for_each(|_| w.step([Input::IDLE; 2]));
+        // 나무의 가지와 덮개가 제자리에 갈 때까지 기다린다.
+        (0..240).for_each(|_| w.step([Input::IDLE; 2]));
         w
     }
 
@@ -410,7 +435,7 @@ pub(super) mod tests {
             let mut w = go(players);
             assert!(!w.can(Skill::Beast));
             let mut slips = [0; 2];
-            while let Some(t) = w.trip() {
+            while let Some(t) = w.trip().filter(|_| w.fade.is_none()) {
                 let now = t.riders.map(|r| r.slips);
                 if !idle && now != slips {
                     println!("{players:?} {:.0} {now:?} {:?}", t.far, t.riders.map(|r| r.lane));
@@ -421,11 +446,17 @@ pub(super) mod tests {
             }
             println!("{players:?} {idle}: {:.1}초, 놓침 {slips:?}", w.time() as f32 / 60.0);
             assert!(idle == (slips != [0; 2]), "{players:?} {slips:?}");
-            (0..90).for_each(|_| w.step([Input::IDLE; 2]));
-            let (mid, [rim, _], _) = super::super::yard::BASIN;
-            for p in w.players.iter().flatten() {
-                assert!(p.active() && p.ground.is_some() && p.grind.is_none() && (p.pos - mid).with_y(0.0).length() < rim + 2.0, "{}", p.pos);
+            // 어두워지는 동안에도 멈추지 않고 달려 풀밭의 문으로 나온다.
+            while let Some(far) = w.trip().map(|t| t.far) {
+                w.step([Input::IDLE; 2]);
+                assert!(w.trip().is_none_or(|t| t.far > far || far >= length()));
             }
+            (0..400).for_each(|_| w.step([Input::IDLE; 2]));
+            let door = w.level.floor.as_ref().unwrap().passages[2].ends[1].0;
+            for p in w.players.iter().flatten() {
+                assert!(p.active() && p.ground.is_some() && p.grind.is_none() && p.pos.distance(door) < 4.0, "{}", p.pos);
+            }
+            assert!(w.fade.is_none() && w.level.floor.as_ref().unwrap().passages[2].used);
             assert!(w.falls == 0 && w.faints == 0);
         }
     }
@@ -451,6 +482,7 @@ pub(super) mod tests {
     #[test]
     fn both_must_be_ready() {
         let mut w = world(&[0, 1]);
+        w.level.floor_mut().visited[2] = true;
         put(&mut w, PLATFORM.0);
         for i in [0, 1] {
             assert!(w.trip().is_none());
@@ -462,12 +494,26 @@ pub(super) mod tests {
         assert!(w.trip().is_some());
     }
 
+    /// 나무를 막 오른 사람에게는 꼭대기의 문이 곧 활주로라 누구나 한 번은 탄다. 풀밭에 다녀온 뒤에는 앞마당으로 나가는 문이다. 나무를 마치기 전에는 어느 쪽도 떠나지 않는다.
+    #[test]
+    fn the_first_way_out_of_the_tree_is_the_ride() {
+        let door = tree::LEAVE.0 + Vec3::new(SPANS[1][0], 0.0, 1.2);
+        for (done, visited, rides, leaves) in [(true, false, true, false), (true, true, false, true), (false, false, false, false)] {
+            let mut w = world(&[0, 1]);
+            w.level.floor_mut().visited[2] = visited;
+            w.level.switches.iter_mut().filter(|s| s.group == TREE && !done).for_each(|s| s.on_until = 0);
+            put(&mut w, door);
+            w.step([Input { special: true, ..Input::IDLE }, Input::IDLE]);
+            assert_eq!((w.trip().is_some(), w.fade.is_some()), (rides, leaves), "{done} {visited}");
+        }
+    }
+
     /// 레일은 방의 벽과 단에 닿지 않고, 화면은 늘 탄 사람을 보며 튀지 않는다. 사이가 넉넉해 앞의 것을 보고 답할 틈이 있다.
     #[test]
     fn the_track_is_clear_and_in_sight() {
         let mut w = go(&[0, 1]);
         println!("길이 {:.0}", length());
-        let bad: Vec<_> = (0..(length() * 2.0) as u32).map(|n| n as f32 / 2.0).filter(|far| *far > 8.0 && *far < length() - 12.0).flat_map(|far| [-1.0, 0.0, 1.0].map(|side| (far, at(far, side) + Vec3::Y * 1.2))).filter_map(|(far, spot)| {
+        let bad: Vec<_> = (0..(length() * 2.0) as u32).map(|n| n as f32 / 2.0).filter(|far| *far > 8.0).flat_map(|far| [-1.0, 0.0, 1.0].map(|side| (far, at(far, side) + Vec3::Y * 1.2))).filter_map(|(far, spot)| {
             let b = w.level.blocks.iter().find(|b| b.solid() && b.look != Look::Unseen && b.push_out(spot, 1.1).is_some())?;
             Some(format!("{far} {spot:.1} {:?} {}", b.look, b.center))
         }).collect();
@@ -483,7 +529,7 @@ pub(super) mod tests {
         }
         let mut last: Option<Pose> = None;
         let mut hidden = vec![];
-        while let Some(t) = w.trip() {
+        while let Some(t) = w.trip().filter(|_| w.fade.is_none()) {
             let (far, pose) = (t.far, w.cameras[0].pose());
             assert!(w.one_screen || t.age < 2);
             if let Some(before) = last.filter(|_| t.age > 60) {

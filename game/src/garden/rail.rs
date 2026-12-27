@@ -1,4 +1,4 @@
-//! 앞마당의 쇠 활주로와 별씨 다툼의 모습. 자리와 때는 `sim::garden::rail`과 `sim::garden::scramble`이 정한다.
+//! 나무의 쇠 활주로와 풀밭의 별씨 다툼의 모습. 자리와 때는 `sim::garden::rail`과 `sim::garden::scramble`이 정한다.
 
 use std::f32::consts::{PI, TAU};
 
@@ -20,7 +20,7 @@ const PIECE: [f32; 2] = [1.2, 2.8];
 const BEND: f32 = 0.07;
 const GOLD: u32 = 0xffc860;
 /// 등대의 불빛. 활주로는 바람의 빛, 다툼은 금빛이다.
-const LAMPS: [(Vec3, u32); 2] = [(Vec3::new(30.6, 0.0, 25.2), 0x7fd8e8), (Vec3::new(61.0, 0.0, 14.0), GOLD)];
+const LAMPS: [(Vec3, u32); 2] = [(Vec3::new(PLATFORM.0.x + 1.6, PLATFORM.0.y, 5.8), 0x7fd8e8), (Vec3::new(POST.0.x - 2.8, 0.0, POST.0.z - 1.2), GOLD)];
 
 fn put(out: &mut Vec<Instance>, shape: Shape, at: Vec3, turn: Quat, size: Vec3) {
     out.push(instance(shape, at, turn, size, Vec3::splat(1.7).extend(1.0), PLAIN));
@@ -64,8 +64,8 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
         let high = level.ground_below(top).map_or(f32::MAX, |g| g.dist);
         put(out, RailYoke, top, turn, Vec3::new(1.0, (high / 2.75).min(1.0), 1.0));
         let left = high - 2.75;
-        // 마당에 선 사람의 길에는 기둥을 세우지 않는다.
-        let legs = if high == f32::MAX { 3 } else { u32::from((0.4..6.0).contains(&left)) };
+        // 나무에 선 사람의 길이나 밑의 레일에는 기둥을 세우지 않는다.
+        let legs = u32::from((0.4..6.0).contains(&left));
         for n in 0..legs {
             put(out, RailLeg, top - Vec3::Y * (2.75 + n as f32 * 6.0), turn, Vec3::ONE.with_y((left / 6.0).min(1.0)));
         }

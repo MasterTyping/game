@@ -124,6 +124,8 @@ const TURN_LAST: usize = 29;
 const LAND_LAST: usize = 30;
 const TURN_WELL: usize = 31;
 const LAND_WELL: usize = 32;
+/// 바람개비가 물길을 돌려 두는 틱. 처음 하는 사람도 불고 나서 천천히 걸어가 탄다.
+pub(crate) const TURNED: u32 = 1200;
 
 /// 회오리는 오를 벽에서 이만큼 앞에 세운다.
 const NEAR: f32 = 1.8;
@@ -372,7 +374,7 @@ fn gallery_mid(l: &mut Level) {
     let out = [g(49.0, 78.0, 14.4), g(55.0, 86.0, 16.4), g(57.0, 95.0, 17.0), g(53.0, 104.0, 15.6), g(48.0, 111.0, 13.6), g(47.0, 117.5, 12.65)];
     let lines = [idle(0.0).to_vec(), sunk.to_vec(), idle(4.0).to_vec(), out.to_vec()].map(|l| [&mouth[..], &l].concat());
     l.current(Current { speed: 13.0, turn: Some(TURN_GAP), lift: Some(g(47.0, 66.5, y)), arrive: Some(LAND_GAP), ..Current::new(&[&lines[0], &lines[1], &lines[2], &lines[3]]) });
-    l.switches.push(Switch { kind: SwitchKind::Vane, ..bell(TURN_GAP, g(52.0, 75.0, y + 1.75), Some(480)) });
+    l.switches.push(Switch { kind: SwitchKind::Vane, ..bell(TURN_GAP, g(52.0, 75.0, y + 1.75), Some(TURNED)) });
     beasts(l, 4);
 
     // 9 두 길: 저마다 상대의 문을 열고, 서쪽 끝의 문은 제 길의 장치가 연다. 그래서 어느 길로 나가든 두 장치가 다 켜져 있어야 한다. 허공 쪽은 돌풍으로, 벽 쪽은 회오리로 높은 턱에 올라서. 혼자면 한 길에서 켜고 돌아 나와 다른 길로 간다.
@@ -447,7 +449,7 @@ fn gallery_top(l: &mut Level) {
     let dead = [g(54.88, 150.96, 25.8), g(53.61, 146.63, 26.2), g(54.29, 143.82, 26.4), g(56.43, 142.03, 26.4), g(59.31, 141.86, 26.4), g(61.44, 142.93, 26.4), g(62.79, 144.81, 26.4), g(63.12, 146.87, 26.3), g(62.28, 151.28, 26.1), g(62.7, 157.0, 25.4), g(62.4, 162.0, 24.65)];
     let across = [g(55.6, 151.0, 26.6), g(57.2, 145.2, 24.4), g(58.5, 140.0, 21.5), g(59.6, 134.0, 23.6), g(61.0, 129.0, 25.6), g(61.3, 122.5, 24.65)];
     l.current(Current { speed: 13.0, turn: Some(TURN_FIRST), arrive: Some(LAND_FIRST), ..Current::new(&[&[&mouth[..], &dead].concat(), &[&mouth[..], &across].concat()]) });
-    l.switches.push(Switch { kind: SwitchKind::Vane, ..bell(TURN_FIRST, g(59.6, 151.4, y + 1.75), Some(480)) });
+    l.switches.push(Switch { kind: SwitchKind::Vane, ..bell(TURN_FIRST, g(59.6, 151.4, y + 1.75), Some(TURNED)) });
     // 4 띄우기: 그대로 두면 홀로 남은 탑을 감아 되돌아오고, 띄우면 탑을 넘는다.
     let mouth = [g(56.6, 127.0, 25.1), g(56.0, 123.0, 25.1), g(54.2, 119.2, 25.1)];
     let low = [g(49.0, 114.0, 24.7), g(39.5, 112.0, 22.6), g(31.0, 105.0, 21.4), g(32.0, 94.0, 21.4), g(42.0, 90.0, 22.6), g(52.0, 94.5, 24.6), g(58.0, 103.0, 26.0), g(60.0, 113.5, 24.65)];
@@ -464,7 +466,7 @@ fn gallery_top(l: &mut Level) {
     let out = [g(48.0, 57.5, 26.4), v(168.0, 28.8, -33.0), v(166.0, 30.5, -18.0), v(171.5, 30.8, -5.0), v(182.0, 30.0, 1.0), v(193.0, 28.0, 1.6), v(202.0, 25.9, 0.0), v(210.0, 24.65, -1.5)];
     let lines = [idle(0.0).to_vec(), sunk.to_vec(), idle(4.0).to_vec(), out.to_vec()].map(|l| [&mouth[..], &l].concat());
     l.current(Current { speed: 14.0, turn: Some(TURN_LAST), lift: Some(g(56.1, 64.6, y)), arrive: Some(LAND_LAST), ..Current::new(&[&lines[0], &lines[1], &lines[2], &lines[3]]) });
-    l.switches.push(Switch { kind: SwitchKind::Vane, ..bell(TURN_LAST, g(62.9, 71.5, y + 1.75), Some(480)) });
+    l.switches.push(Switch { kind: SwitchKind::Vane, ..bell(TURN_LAST, g(62.9, 71.5, y + 1.75), Some(TURNED)) });
     beasts(l, l.floor.as_ref().map_or(0, |f| f.currents.len()) - 3);
 
     // 6 한 호흡에 셋: 한 사람이 울타리 뒤의 물받이를 채우는 동안 한 사람은 회오리에 떠서 난간 너머의 종 둘을 친다.
@@ -589,12 +591,12 @@ fn theatre(l: &mut Level) {
     let p = round;
     // 1 실려 가기: A 서쪽에서 가운데로 내리꽂혔다가 A 동쪽으로 솟는다. 구슬을 얻기 전에는 잠들어 있어, 바람 없이 건너가 갇히지 않는다.
     l.current(Current { speed: 13.0, wakes: Some(WIND), ..Current::new(&[&[v(17.4, 1.1, -6.6), v(17.4, 1.1, -4.0), v(18.3, 1.1, -1.4), v(20.6, 1.1, 0.7), v(25.5, 1.3, 2.0), v(34.0, -0.9, 3.6), v(44.0, -1.8, 3.4), v(54.0, -0.3, 2.2), v(61.0, 1.6, 1.5), v(68.0, 0.65, 1.0)]]) });
-    // 2 돌리기: 그대로 두면 빈 벽감에 부딪혀 되돌아온다. 돌리면 극장을 크게 돌아 B로 간다.
+    // 2 돌리기: 그대로 두면 빈 벽감에 부딪혀 되돌아온다. 돌리면 극장을 크게 돌아 B로 간다. 바람개비는 내려선 자리와 물길의 입 사이에 있어, 물길에 다가가기 전에 먼저 만난다.
     let mouth = [p(26.2, 38.0, 1.1), p(26.2, 44.0, 1.1), p(25.7, 50.0, 1.2)];
     let dead = [p(25.2, 62.0, 1.8), p(25.2, 71.0, 2.0), p(24.0, 81.0, 1.0), p(20.4, 89.0, -1.4), p(15.4, 90.0, -2.4), p(11.0, 74.0, -2.0), p(11.0, 46.0, -0.4), v(57.6, 1.0, -2.6), v(63.0, 1.6, -3.4), v(68.2, 0.65, -3.0)];
     let across = [p(23.4, 57.5, 2.2), p(18.6, 62.5, 3.4), v(48.0, 4.6, -4.6), v(42.6, 5.5, 1.2), v(36.0, 6.0, 4.6), v(29.4, 6.0, 2.6), v(25.4, 5.9, -2.8), v(26.8, 5.6, -8.4), v(31.2, 5.3, -11.9), p(18.8, 113.0, 4.95), p(18.4, 104.0, 4.65)];
     l.current(Current { speed: 13.0, turn: Some(TURN_B), arrive: Some(LAND_B), ..Current::new(&[&[&mouth[..], &dead].concat(), &[&mouth[..], &across].concat()]) });
-    l.switches.push(Switch { kind: SwitchKind::Vane, ..bell(TURN_B, p(27.6, 52.0, 1.75), Some(480)) });
+    l.switches.push(Switch { kind: SwitchKind::Vane, ..bell(TURN_B, p(27.4, 22.0, 1.75), Some(TURNED)) });
     // 3 띄우기: 그대로 두면 C단의 6m 밑을 지나 되돌아온다.
     let mouth = [p(20.6, 100.0, 5.1), p(20.6, 95.0, 5.1), p(20.6, 88.0, 5.2)];
     let under = [p(20.2, 78.0, 5.0), p(18.5, 68.0, 4.8), p(15.8, 51.0, 4.6), p(14.0, 29.0, 4.6), v(54.8, 4.6, 3.3), v(50.6, 4.6, 4.8), v(46.0, 4.6, 3.2), v(41.8, 4.8, -0.4), v(38.6, 5.4, -4.8), v(37.0, 4.65, -10.8)];
@@ -607,7 +609,7 @@ fn theatre(l: &mut Level) {
     let out = [v(46.0, 13.0, 2.0), v(38.6, 15.2, 0.8), v(32.0, 16.5, -1.0), v(26.4, 16.7, -5.4), v(25.8, 16.4, -12.0), v(30.6, 15.6, -17.6), v(38.4, 14.6, -20.2), v(47.0, 13.2, -20.6), v(56.0, 11.2, -17.6), v(63.8, 8.0, -11.6), v(69.6, 4.0, -5.4), v(73.4, 1.7, -2.4), v(77.4, 0.65, -1.2)];
     let lines = [idle(0.0).to_vec(), back.to_vec(), idle(4.0).to_vec(), out.to_vec()].map(|l| [&mouth[..], &l].concat());
     l.current(Current { speed: 13.0, turn: Some(TURN_OUT), lift: Some(v(54.9, 10.0, 2.6)), arrive: Some(DELIVERED), ..Current::new(&[&lines[0], &lines[1], &lines[2], &lines[3]]) });
-    l.switches.push(Switch { kind: SwitchKind::Vane, ..bell(TURN_OUT, v(53.6, 11.75, -5.3), Some(480)) });
+    l.switches.push(Switch { kind: SwitchKind::Vane, ..bell(TURN_OUT, v(53.6, 11.75, -5.3), Some(TURNED)) });
 
     beasts(l, 0);
 
@@ -771,7 +773,7 @@ fn well(l: &mut Level) {
     let out = [v(26.4, 37.7, -2.0), v(31.6, 39.6, -1.8), v(34.9, 43.4, -1.4), v(37.4, 48.2, -1.0), v(37.0, 52.4, -0.6), v(33.4, 55.0, -0.2), v(28.6, 54.6, 0.0), v(23.6, 52.0, 0.0), v(19.0, 48.65, 0.0)];
     let lines = [&flat[..], &back, &over_gap, &out].map(|l| [&mouth[..], l].concat());
     l.current(Current { speed: 12.0, wakes: Some(UP), turn: Some(TURN_WELL), lift: Some(v(20.0, 36.0, -2.0)), arrive: Some(LAND_WELL), ..Current::new(&[&lines[0], &lines[1], &lines[2], &lines[3]]) });
-    l.switches.push(Switch { kind: SwitchKind::Vane, ..bell(TURN_WELL, v(24.4, 37.75, -4.2), Some(480)) });
+    l.switches.push(Switch { kind: SwitchKind::Vane, ..bell(TURN_WELL, v(24.4, 37.75, -4.2), Some(TURNED)) });
     beasts(l, l.floor.as_ref().map_or(0, |f| f.currents.len()) - 1);
 
     let floor = l.floor_mut();
@@ -1257,7 +1259,7 @@ impl<'a> Bot<'a> {
             _ if p.pos.z < -4.0 && (p.pos - BOWL_AXIS).with_y(0.0).length() > 24.8 && p.pos.x > 62.0 => self.walk(round(24.0, 20.0, 0.0)),
             _ if set(1) && p.pos.z > -8.6 => self.walk(round(23.8, 39.0, 0.0)),
             _ if set(1) => self.walk(round(26.2, 40.5, 0.0)),
-            _ if self.casts(Spell::Gust) => stands(round(23.8, 40.0, 0.0), round(27.6, 52.0, 0.0), Spell::Gust),
+            _ if self.casts(Spell::Gust) => stands(round(24.6, 14.0, 0.0), round(27.4, 22.0, 0.0), Spell::Gust),
             _ => self.go(65.0, 0.0, -4.0),
         }
     }

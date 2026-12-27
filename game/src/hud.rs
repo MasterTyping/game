@@ -858,7 +858,7 @@ fn offer(ui: &mut Ui, world: &World, i: usize, device: Option<Device>, pad: &Bin
     }
     if let Some(stand) = world.stand_by(i) {
         let (name, about, call) = match stand {
-            Stand::Rail => ("쇠 활주로", "성을 한 바퀴 돌아 물터로 내려온다. 종을 치면 짝의 길이 열린다", "올라타기"),
+            Stand::Rail => ("쇠 활주로", "나무를 감고 풀밭까지 내려간다. 종을 치면 짝의 길이 열린다", "올라타기"),
             Stand::Duel => ("별씨 다툼", "떨어지는 별씨를 더 많이 줍는 쪽이 이긴다. 공격으로 밀치면 상대가 흘린다", if world.bout().is_some() { "다시 겨루기" } else { "겨루기" }),
         };
         let waits = world.calling(i);

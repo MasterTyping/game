@@ -150,6 +150,10 @@ impl Current {
 
     /// `n`번 물길인 이것에 `p`가 실릴 자리인지.
     fn catch(&self, n: usize, p: &Player) -> Option<Ride> {
+        // 바람개비가 돌리기 전에는 아무도 싣지 않는다. 불러 다가간 사람이 엉뚱한 데로 끌려가지 않는다.
+        if self.turn.is_some() && !self.delivers() && !self.flight && self.relay.is_none() {
+            return None;
+        }
         let line = &self.lines[self.line];
         let end = if self.flight { (WIDE[3] / STEP) as usize } else { line.len() - (MOUTH / STEP) as usize };
         let reach = if self.flight { WIDE[1] } else { CATCH };
@@ -514,6 +518,14 @@ mod tests {
                 assert_eq!(currents(&w)[n].line, line, "{n}");
                 let end = c.lines[line].len() - 1;
                 put(&mut w, i, c.at(line, 0.5) - Vec3::Y * RADIUS);
+                if c.turn.is_some() && line + 1 < c.lines.len() {
+                    // 바람개비로 돌리지 않은 길은 한가운데에 서도 싣지 않는다.
+                    (0..60).for_each(|_| {
+                        w.step([IDLE; 2]);
+                        assert!(w.players[i].as_ref().unwrap().stream.is_none(), "{i} {n}-{line}");
+                    });
+                    continue;
+                }
                 assert!(w.players[i].as_ref().unwrap().stream.is_some_and(|r| r.current == n), "{i} {n}-{line}");
                 let lit = |w: &World| c.arrive.is_some_and(|g| w.level.group_on(g, w.tick));
                 let mut ticks = 0;
@@ -600,17 +612,17 @@ mod tests {
         }
     }
 
-    /// 돌린 바람길은 480틱 뒤에 되돌아오고, 회오리는 타고 가는 바람을 6m 띄운다.
+    /// 돌린 바람길은 `TURNED`틱 뒤에 되돌아오고, 회오리는 타고 가는 바람을 6m 띄운다.
     #[test]
     fn a_turn_runs_out_and_a_whirl_lifts() {
         let mut w = world(&[0, 1], &[Skill::Wind]);
         let vane = currents(&w)[1].turn.unwrap();
         turn(&mut w, vane);
-        let mut held = 0;
+        let mut held = 0u32;
         while { w.step([IDLE; 2]); currents(&w)[1].line == 1 } {
             held += 1;
         }
-        assert!((478..=482).contains(&held), "{held}");
+        assert!(held.abs_diff(rooms::TURNED) <= 2, "{held}");
         let lifted = &currents(&w)[2];
         let [low, high] = [0, 1].map(|n| lifted.lines[n].iter().filter(|p| (p.xz() - Vec2::new(53.0, -4.0)).length() < 2.5).map(|p| p.y).sum::<f32>() / lifted.lines[n].iter().filter(|p| (p.xz() - Vec2::new(53.0, -4.0)).length() < 2.5).count() as f32);
         assert!((5.5..7.5).contains(&(high - low)), "{low} {high}");
@@ -622,8 +634,10 @@ mod tests {
         let mut w = world(&[0, 1], &[Skill::Wind]);
         (0..80).for_each(|_| w.step([IDLE; 2]));
         let c = currents(&w)[1].clone();
-        put(&mut w, 1, c.at(0, 1.0) - Vec3::Y * RADIUS);
-        put(&mut w, 0, c.at(0, 1.0) - c.way(0, 1.0) * 2.0);
+        turn(&mut w, c.turn.unwrap());
+        w.step([IDLE; 2]);
+        put(&mut w, 1, c.at(1, 1.0) - Vec3::Y * RADIUS);
+        put(&mut w, 0, c.at(1, 1.0) - c.way(1, 1.0) * 2.0);
         w.fling(1, Vec3::Y * 20.0, 0);
         assert!(w.players[1].as_ref().unwrap().stream.is_some());
         w.step([IDLE, Input { jump: true, ..IDLE }]);

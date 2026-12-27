@@ -232,12 +232,15 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         return;
     }
     match world.room() {
-        Some(0) => {
-            yard::winds(out, world, time);
+        Some(0) => yard::winds(out, world, time),
+        Some(1) => {
+            tree::scene(out, world, time, t);
             rail::scene(out, world, time, t);
         }
-        Some(1) => tree::scene(out, world, time, t),
-        Some(2) => flight::scene(out, world, time, t),
+        Some(2) => {
+            flight::scene(out, world, time, t);
+            rail::scene(out, world, time, t);
+        }
         Some(3) => maze::scene(out, world, time, t),
         Some(4) => mill::scene(out, world, time),
         Some(5) => wall::scene(out, world, time, t),

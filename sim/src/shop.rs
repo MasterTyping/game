@@ -828,6 +828,9 @@ impl World {
         if ticks <= beats.shut {
             self.stroll(door, out, beats.shut + 1 - ticks);
         }
+        if ticks < beats.swap {
+            self.coast();
+        }
         if ticks == beats.swap {
             let paused = self.menu;
             match way {

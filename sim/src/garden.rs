@@ -552,6 +552,10 @@ pub fn rushed(b: &Boss) -> f32 {
 /// 정원을 끝까지 푸는 자동 입력.
 pub(crate) fn bot(w: &World, i: usize) -> Input {
     let (Some(p), Some(floor)) = (&w.players[i], &w.level.floor) else { return Input::default() };
+    // 활주로는 가만히 있어도 끝에 닿는다.
+    if w.trip().is_some() {
+        return Input::default();
+    }
     let bot = Bot::new(w, i, p);
     let on = |group| w.level.group_on(group, w.tick);
     // 문은 둘을 함께 옮기므로 한 사람만 누른다. 짝이 못 오는 자리에 있으면 온 사람이 누른다.
@@ -806,7 +810,12 @@ mod tests {
                 if up && bot.p.ground.is_some() { return pick(w, i, 0, &[[48.7, 32.0, -5.0], [47.1, 32.0, -5.0], [45.5, 32.0, -5.0]], [47.0, 31.0, -5.0]) }
                 Input { jump: (10..28).contains(&t) || (30..50).contains(&t), special: t == 48, ..bot.walk(if t < 6 || up { stand } else { bot.p.pos }) }
             }, 300) },
-            on("동쪽 탑", spot(0, 81.9, 24.0, -5.0), &[], |w, i, _| { let bot = hero(w, i); Input { jump: bot.hop(true), ..bot.walk(spot(0, 84.0, 24.0, -5.0)) } }, 60),
+            // 처음에는 나무에서 풀밭으로 바로 내려가므로, 두 문 사이의 길은 따로 걷는다.
+            on("동쪽 탑", spot(0, 71.0, 24.0, -5.0), &[TREE], |w, i, t| {
+                let bot = hero(w, i);
+                if t < 150 { return Input { jump: bot.hop(bot.p.pos.x > 80.6), ..bot.walk(spot(0, 84.0, 24.0, -5.0)) } }
+                tree::spring(&bot, spot(0, 87.6, 29.5, -5.0), Vec2::new(8.0, 4.0))
+            }, 400),
             on("불의 봉인", spot(0, 80.9, 0.0, 4.4), &[], |w, i, t| {
                 let bot = hero(w, i);
                 let sealed = w.level.blocks.iter().any(|b| b.look == Look::Sealed(Element::Fire) && b.half.y > 0.0);

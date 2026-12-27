@@ -1,10 +1,10 @@
-//! 활주로 끝의 마른 물터에서 벌이는 별씨 다툼. 떨어지는 별씨를 더 많이 줍는 쪽이 이긴다. 가까이서 밀치면 하나둘 흘린다.
+//! 긴 풀밭의 첫머리, 큰길에서 비켜난 빈터에서 벌이는 별씨 다툼. 떨어지는 별씨를 더 많이 줍는 쪽이 이긴다. 가까이서 밀치면 하나둘 흘린다.
 //! 이겨도 져도 얻고 잃는 것이 없고, 하지 않아도 막히는 것이 없다. 혼자면 도깨비불이 상대다.
 
 use glam::{Quat, Vec3};
 
 use super::works::Stand;
-use super::yard::BASIN;
+use super::{SPANS, wheel};
 use crate::camera::Pose;
 use crate::level::Level;
 use crate::rpg::Event;
@@ -14,9 +14,11 @@ use crate::{DT, Input, World};
 pub const READY: u32 = 180;
 pub const LONG: u32 = 45 * 60;
 pub const AFTER: u32 = 10 * 60;
+/// 빈터의 가운데.
+pub const GLADE: Vec3 = Vec3::new(SPANS[2][0] + wheel::WIDE + 13.0, 0.0, -22.5);
 /// 처음 겨룰 때 서는 자리와 그 둘레.
-pub const POST: (Vec3, f32) = (Vec3::new(59.0, 0.0, 14.0), 2.6);
-/// 물터의 가운데에서 이보다 멀어지면 그만둔 것이다.
+pub const POST: (Vec3, f32) = (Vec3::new(GLADE.x - 5.0, 0.0, -12.5), 2.6);
+/// 빈터의 가운데에서 이보다 멀어지면 그만둔 것이다.
 const AWAY: f32 = 17.0;
 /// 별씨를 줍는 거리, 내려오는 빠르기, 바닥에 남는 틱.
 const PICK: f32 = 1.35;
@@ -88,8 +90,8 @@ impl Bout {
     }
 
     pub(super) fn view(&self) -> Pose {
-        // 물터 위를 가로지르는 레일이 등 뒤로 지나가게 동쪽으로 비켜서 본다.
-        let pose = Pose { lens: 52.0, ..Pose::new(BASIN.0 + Vec3::new(14.0, 14.5, 11.5), BASIN.0 + Vec3::new(0.0, -1.0, 0.4)) };
+        // 벼랑과 큰길을 등지고 남서쪽에서 본다.
+        let pose = Pose { lens: 52.0, ..Pose::new(GLADE + Vec3::new(-10.0, 14.5, 15.2), GLADE + Vec3::new(0.0, -1.0, 1.6)) };
         let part = (self.age as f32 / 60.0).min(1.0);
         self.from.lerp(pose, part * part * (3.0 - 2.0 * part))
     }
@@ -109,20 +111,20 @@ impl World {
     pub(super) fn challenge(&mut self) {
         let first = self.players.iter().position(Option::is_some).unwrap_or(0);
         let luck = self.tick.wrapping_mul(0x9e37_79b9) | 1;
-        let wisp = self.solo().then(|| Wisp { pos: BASIN.0 + Vec3::new(0.0, 2.2, -5.0), prev: BASIN.0, vel: Vec3::ZERO, stun: 0 });
+        let wisp = self.solo().then(|| Wisp { pos: GLADE + Vec3::new(0.0, 2.2, -5.0), prev: GLADE, vel: Vec3::ZERO, stun: 0 });
         let bout = Bout { age: 0, score: [0; 2], stars: vec![], wisp, count: 0, luck, held: [true; 2], shoved: [0; 2], wait: [0; 2], from: self.cameras[first].pose() };
         self.level.floor_mut().garden.bout = Some(bout);
-        // 뜰을 떠돌던 적은 제자리로 보낸다. 다투는 동안에는 움직이지 않는다.
-        for e in self.level.enemies.iter_mut().filter(|e| (e.pos - BASIN.0).with_y(0.0).length() < 13.0) {
+        // 빈터를 떠돌던 적은 제자리로 보낸다. 다투는 동안에는 움직이지 않는다.
+        for e in self.level.enemies.iter_mut().filter(|e| (e.pos - GLADE).with_y(0.0).length() < 13.0) {
             (e.pos, e.prev_pos) = (e.home, e.home);
         }
-        self.notify(Event::Cue(4), BASIN.0 + Vec3::Y);
+        self.notify(Event::Cue(4), GLADE + Vec3::Y);
     }
 
     pub(super) fn step_bout(&mut self) {
         let Some(mut bout) = self.level.floor_mut().garden.bout.take() else { return };
         bout.age += 1;
-        let gone = |p: &crate::Player| (p.pos - BASIN.0).with_y(0.0).length() > AWAY;
+        let gone = |p: &crate::Player| (p.pos - GLADE).with_y(0.0).length() > AWAY;
         // 사람 수가 바뀌거나 누가 떠나면 그만둔다.
         if bout.wisp.is_some() != self.solo() || self.players.iter().flatten().any(gone) || bout.age >= READY + LONG + AFTER {
             return;
@@ -132,7 +134,7 @@ impl World {
         }
         let mut cues = vec![];
         if bout.age == READY || bout.age == READY + LONG {
-            cues.push((9, BASIN.0 + Vec3::Y * 2.0));
+            cues.push((9, GLADE + Vec3::Y * 2.0));
         }
         if bout.over() {
             bout.stars.clear();
@@ -140,9 +142,9 @@ impl World {
             if (bout.age - READY) % EVERY == 0 {
                 bout.count += 1;
                 let gold = bout.count % GOLD_EVERY == 0;
-                // 금빛은 늘 분수 위에 내려, 둘이 한곳으로 모인다.
+                // 금빛은 늘 한가운데에 내려, 둘이 한곳으로 모인다.
                 let far = if gold { 0.0 } else { 2.8 + 5.4 * bout.dice() };
-                let spot = BASIN.0 + Quat::from_rotation_y(bout.dice() * std::f32::consts::TAU) * Vec3::X * far + Vec3::Y * 8.0;
+                let spot = GLADE + Quat::from_rotation_y(bout.dice() * std::f32::consts::TAU) * Vec3::X * far + Vec3::Y * 8.0;
                 bout.stars.push(star(&self.level, spot, gold));
             }
             self.step_wisp(&mut bout);
@@ -182,7 +184,7 @@ impl World {
         wisp.stun = wisp.stun.saturating_sub(1);
         let rival = self.players.iter().flatten().next().map_or(Vec3::MAX, |p| p.pos);
         let worth = |s: &&Star| wisp.pos.distance(s.pos) - if s.gold { 3.0 } else { 0.0 } + (9.0 - rival.distance(s.pos)).max(0.0);
-        let goal = bout.stars.iter().min_by(|a, b| worth(a).total_cmp(&worth(b))).map_or(BASIN.0 + Vec3::Y, |s| s.pos.with_y(s.pos.y.min(2.4)));
+        let goal = bout.stars.iter().min_by(|a, b| worth(a).total_cmp(&worth(b))).map_or(GLADE + Vec3::Y, |s| s.pos.with_y(s.pos.y.min(2.4)));
         let want = if wisp.stun > 0 { Vec3::ZERO } else { (goal - wisp.pos).clamp_length_max(1.0) * WISP };
         wisp.vel += (want - wisp.vel).clamp_length_max(16.0 * DT);
         wisp.pos += wisp.vel * DT;
@@ -216,8 +218,8 @@ impl World {
             bout.score[foe] -= spill;
             for n in 0..spill {
                 let away = Quat::from_rotation_y(n as f32 * 1.4 - 0.7) * push * 2.6;
-                // 물터 밖으로는 흘리지 않는다.
-                let spot = BASIN.0 + (at + away - BASIN.0).with_y(0.0).clamp_length_max(8.0) + Vec3::Y * 3.0;
+                // 빈터 밖으로는 흘리지 않는다.
+                let spot = GLADE + (at + away - GLADE).with_y(0.0).clamp_length_max(8.0) + Vec3::Y * 3.0;
                 bout.stars.push(star(&self.level, spot, false));
             }
             if let Some(w) = &mut bout.wisp {
@@ -238,11 +240,11 @@ impl World {
     }
 }
 
-/// 겨룸을 청할 자리에 섰는지. 막 끝났으면 물터 어디서나 다시 청한다.
+/// 겨룸을 청할 자리에 섰는지. 막 끝났으면 빈터 어디서나 다시 청한다.
 pub(super) fn beside(w: &World, p: Vec3) -> Option<Stand> {
     let near = |at: Vec3, far: f32| (p - at).with_y(0.0).length() < far;
     let near = match w.bout() {
-        Some(b) => b.age > READY + LONG + 45 && near(BASIN.0, AWAY),
+        Some(b) => b.age > READY + LONG + 45 && near(GLADE, AWAY),
         None => near(POST.0, POST.1) && p.y < 2.0,
     };
     near.then_some(Stand::Duel)
@@ -252,6 +254,7 @@ pub(super) fn beside(w: &World, p: Vec3) -> Option<Stand> {
 mod tests {
     use super::super::rail::tests::{put, world};
     use super::*;
+    use crate::RADIUS;
 
     const IDLE: Input = Input::IDLE;
     const CALL: Input = Input { special: true, ..IDLE };
@@ -281,7 +284,7 @@ mod tests {
     fn a_bout_ends_and_can_be_played_again() {
         for players in [&[0][..], &[1], &[0, 1]] {
             let mut w = begin(players);
-            // 물터에 놓인 동전은 다투지 않아도 줍는 것이다.
+            // 빈터에 놓인 동전은 다투지 않아도 줍는 것이다.
             w.level.floor_mut().coins.clear();
             let before = (w.party.purse, w.party.xp);
             for round in 0..2 {
@@ -335,9 +338,9 @@ mod tests {
         while w.bout().unwrap().age < READY + 5 {
             w.step([IDLE; 2]);
         }
-        for (i, x) in [(0, 43.0), (1, 44.6)] {
+        for (i, x) in [(0, GLADE.x), (1, GLADE.x + 1.6)] {
             let p = w.players[i].as_mut().unwrap();
-            (p.pos, p.vel) = (Vec3::new(x, -0.9, 13.0), Vec3::ZERO);
+            (p.pos, p.vel) = (Vec3::new(x, RADIUS, GLADE.z), Vec3::ZERO);
         }
         let bout = w.level.floor_mut().garden.bout.as_mut().unwrap();
         (bout.score, bout.stars) = ([5, 5], vec![]);
@@ -350,11 +353,11 @@ mod tests {
         assert_eq!(w.bout().unwrap().score[1], 3);
     }
 
-    /// 걸어 나가거나 짝이 들어오면 그만두고, 뜰은 전과 같다.
+    /// 걸어 나가거나 짝이 들어오면 그만두고, 빈터는 전과 같다.
     #[test]
     fn walking_off_ends_the_bout() {
         let mut w = begin(&[0]);
-        put(&mut w, Vec3::new(20.0, 0.0, 23.0));
+        put(&mut w, GLADE + Vec3::new(20.0, 0.0, 20.0));
         assert!(w.bout().is_none() && !w.at_play());
         let mut w = begin(&[0]);
         w.join(1);

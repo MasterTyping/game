@@ -264,7 +264,7 @@ pub fn scenery(level: &Level, room: Option<usize>) -> Vec<Instance> {
     let hall = hall::of(level, room);
     if let Some((hall, room)) = hall.zip(room) {
         let hidden = hall::hides(level, room, hall);
-        // 활주로는 벽이 트인 남쪽 허공까지 나간다.
+        // 활주로는 벽 가까이로 나무를 크게 돈다.
         out.retain(|i| !hidden(i) || garden::rail(i));
         hall::build(&mut out, level, room, hall);
     }
