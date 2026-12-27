@@ -754,6 +754,7 @@ impl App {
 
     /// 연출이 비추는 화면. `t`는 두 틱 사이의 위치다.
     fn staged(&self, t: f32) -> Option<Pose> {
+        if let Ok(e) = std::env::var("TMP_EYE") { let v: Vec<f32> = e.split(',').map(|x| x.parse().unwrap()).collect(); return Some(Pose { lens: 60.0, ..Pose::new(Vec3::new(v[0], v[1], v[2]), Vec3::new(v[3], v[4], v[5])) }); }
         // 마지막 싸움이 끝난 뒤에는 이름이 다 올라갈 때까지 공주와 꼬마 구름을 비춘다.
         if self.rescued() {
             return Some(heart::ENDING_VIEW);

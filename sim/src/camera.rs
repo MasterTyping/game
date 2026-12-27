@@ -865,6 +865,15 @@ impl World {
     }
 
     pub(crate) fn step_cameras(&mut self) {
+        // 활주와 놀이는 한 화면을 제 눈으로 비춘다. 끝나면 거기서부터 보통 화면으로 미끄러져 간다.
+        if let Some(pose) = self.staged_view() {
+            for c in &mut self.cameras {
+                let dir = pose.flat();
+                (c.pose, c.dir, c.heading, c.view, c.zone, c.free, c.held, c.cut) = (pose, dir, dir, None, None, None, false, false);
+            }
+            (self.one_screen, self.reveal) = (true, None);
+            return;
+        }
         let rival = self.level.floor.as_ref().and_then(Floor::fighting).map(|b| b.pos);
         // 버블에 싸인 사람은 돌아갈 자리에 있는 것으로 본다.
         let spot = |p: &Player| if p.active() { p.pos } else { p.safe };

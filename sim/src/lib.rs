@@ -291,6 +291,8 @@ pub struct Player {
     pub ride: Option<Vec3>,
     /// 실려 가는 바람길과, 내린 뒤 다시 실리지 않는 남은 틱.
     pub stream: Option<current::Ride>,
+    /// 정원의 활주로를 타고 있으면 그 자세.
+    pub grind: Option<Grind>,
     pub(crate) adrift: u32,
     /// 건너편에 닿는 바람길에서 끝나기 전에 내렸으면, 땅을 디딜 때까지 그 착지 자리의 번호.
     pub(crate) bound: Option<usize>,
@@ -333,6 +335,14 @@ pub struct Player {
     pub(crate) flung: [bool; 2],
 }
 
+/// 레일을 타는 몸. `on`은 두 발이 레일에 닿아 있는지, `lean`은 옮겨 가는 쪽으로 기운 정도(-1~1)다.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Grind {
+    pub on: bool,
+    pub duck: bool,
+    pub lean: f32,
+}
+
 impl Player {
     fn new(pos: Vec3, facing: Vec3, special: Special) -> Self {
         let pos = pos + Vec3::Y * RADIUS;
@@ -367,6 +377,7 @@ impl Player {
             camp: None,
             ride: None,
             stream: None,
+            grind: None,
             adrift: 0,
             bound: None,
             push: None,
@@ -411,7 +422,7 @@ impl Player {
     }
 
     fn let_go(&mut self) {
-        (self.wall, self.sliding, self.kick, self.ride, self.stream) = (None, None, 0, None, None);
+        (self.wall, self.sliding, self.kick, self.ride, self.stream, self.grind) = (None, None, 0, None, None, None);
     }
 
     fn enter_bubble(&mut self) {
@@ -1393,6 +1404,12 @@ impl World {
             }
             return;
         }
+        if self.grind(i, input) {
+            return;
+        }
+        let input = self.spar(i, input);
+        let Some(p) = &mut self.players[i] else { return };
+        p.grind = None;
 
         let pressed = input.jump && !p.held.jump;
         p.jump_buffer = if pressed { GRACE_TICKS } else { p.jump_buffer.saturating_sub(1) };
@@ -1826,6 +1843,9 @@ impl World {
     }
 
     fn step_enemies(&mut self) {
+        if self.at_play() {
+            return;
+        }
         let mut struck = vec![];
         let mut hurt = vec![];
         for (n, e) in self.level.enemies.iter_mut().enumerate().filter(|(_, e)| e.alive) {

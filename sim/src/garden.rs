@@ -16,6 +16,8 @@ pub mod hill;
 pub mod maze;
 pub mod meadow;
 pub mod mill;
+pub mod rail;
+pub mod scramble;
 mod tree;
 pub mod wall;
 pub mod wheel;
