@@ -10,6 +10,7 @@ use std::f32::consts::{PI, TAU};
 use crate::anim;
 use crate::forms::{self, pack, tinted};
 use crate::golem;
+use crate::hall::Lamp;
 use crate::models::{hex, instance, random};
 use crate::render::{BLAZE, ENERGY, GLOW, Instance, PILLAR, PLAIN, RIBBON, RUNE, SPRITE, TRAIL, VOLUME, HALL};
 use crate::shapes::Shape::{self, *};
@@ -49,6 +50,14 @@ pub enum Bulk {
     Cloud,
     /// x를 따라 내리꽂힌 번개.
     Bolt,
+    /// 터져 피었다 지는 불덩이.
+    Blast,
+    /// 빛나지 않는 흙먼지의 덩어리.
+    Plume,
+    /// 고리로 서서 밀려 나가는 벽.
+    Shock,
+    /// 가운데를 감아 도는 가는 빛의 활.
+    Orbit,
 }
 
 /// 부피의 결과 빛깔.
@@ -145,8 +154,7 @@ pub fn doom(out: &mut Vec<Instance>, at: Vec3, turn: Quat, half: Vec3, far: f32)
 /// 땅에서 터지는 흙먼지. 바닥의 `at`에서 `p`(0~1)를 따라 피었다 스러진다.
 pub fn burst(out: &mut Vec<Instance>, at: Vec3, size: f32, color: u32, (seed, p): (u32, f32)) {
     if p < 1.0 {
-        // 찍은 장면의 바닥은 그림의 밑에서 6%에 있다.
-        sprite(out, at + Vec3::Y * size * 0.42, size, (hex(color), (1.0 - p).sqrt().min(0.9)), (12, random(seed), p));
+        bulk(out, (Bulk::Plume, Style::Tint(hex(color))), at + Vec3::Y * size * (0.20 + 0.14 * p), Quat::IDENTITY, Vec3::new(1.4, 1.0, 1.4) * size, 0.95, (seed.wrapping_mul(37), p));
     }
 }
 
@@ -295,6 +303,35 @@ pub fn comet(out: &mut Vec<Instance>, element: Element, at: Vec3, way: Vec3, siz
     // 돌은 속이 보이게 가운데를 비운다.
     let hollow = if element == Element::Earth { 0.9 } else { 0.0 };
     bulk(out, (Bulk::Missile, Style::Of(element)), at + turn * Vec3::Z * (long - wide) / 2.0, turn, Vec3::new(wide, wide, long), 1.0, (0, hollow));
+    bulk(out, (Bulk::Orbit, Style::Of(element)), at, turn, Vec3::splat(size * 1.9), grown, (0, 0.0));
+}
+
+/// 빛나는 것이 둘레의 돌과 사람을 비추는 빛. 그림과 부피는 스스로 밝을 뿐이라, 이것이 없으면 허공에 붙인 종이로 보인다.
+pub fn lamp(i: &Instance) -> Option<Lamp> {
+    const MISSILE: u32 = Bulk::Missile as u32;
+    const BLAST: u32 = Bulk::Blast as u32;
+    const BEAM: u32 = Bulk::Beam as u32;
+    if i.material != VOLUME {
+        return None;
+    }
+    let (size, part) = (i.model.y_axis.truncate().length(), (i.form >> 16) as f32 / 65535.0);
+    let (at, power) = match i.form >> 4 & 15 {
+        MISSILE => (Vec3::ZERO, 3.5 * size),
+        BLAST => (Vec3::ZERO, 9.0 * size * (1.0 - part).powi(3)),
+        // 빛줄기는 닿은 자리를 비춘다.
+        BEAM => (Vec3::X * 0.47, 2.4 * size),
+        _ => return None,
+    };
+    let color = match i.form & 15 {
+        1 => hex(forms::color(Some(Element::Earth))),
+        2 => hex(forms::color(Some(Element::Wind))),
+        3 => hex(forms::color(Some(Element::Fire))),
+        4 => hex(forms::color(Some(Element::Water))),
+        5 => i.color.truncate(),
+        _ => Vec3::ONE,
+    };
+    let radius = (3.0 + size * 2.2).min(14.0);
+    Some(Lamp { at: i.model.transform_point3(at), radius, color: color * power * i.color.w.min(1.0), seed: 0.0 })
 }
 
 /// 겨눈 자리의 낙인. 어느 쪽에서 보아도 둥글다.
@@ -355,6 +392,7 @@ pub fn hazard(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, color: Vec3, ray: (
     match h.kind {
         HazardKind::Orb => {
             sprite(out, at, h.size * 4.5, (color, 0.35), (0, 0.0, 0.0));
+            bulk(out, (Bulk::Orbit, Style::Tint(color)), at, Quat::IDENTITY, Vec3::splat(h.size * 3.4), 0.8, (0, 0.0));
             if h.vel.y < -1.0 && at.y > ground + 0.5 {
                 // 위에서 쏜 공은 떨어질 자리를 바닥에 알린다.
                 let left = (at.y - ground - 0.5) / -h.vel.y;
@@ -504,20 +542,24 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: Option<(u32, u32)>,
                     puff(out, at + Vec3::Y * 0.6, 0.9, hex(0xb8b2c0), (seed, p));
                 }
             }
-            Event::Blast => {
-                impact(out, at, 8.0, 0xff9a3c, run(24.0), seed);
-                ring(out, at, 7.0, 0xffc65a, run(26.0));
-                sparks(out, at, age, (34, 9.0), seed);
-                rubble(out, at, age, (10, 0.22), 0xb8aca0, seed);
-                if let Some(p) = run(26.0) {
-                    for i in 0..5 {
-                        let way = Quat::from_rotation_y(i as f32 * TAU / 5.0 + random(seed)) * Vec3::X * (0.4 + p);
-                        flame(out, at + way, 2.6 * (1.0 - p * 0.5), 1.0 - p, seed + i);
-                    }
-                }
-                burst(out, at, 5.0, 0x4a4038, (seed, age / 50.0));
-            }
+            Event::Blast => blast(out, at, age, seed),
         }
+    }
+}
+
+/// 크게 터지는 불.
+fn blast(out: &mut Vec<Instance>, at: Vec3, age: f32, seed: u32) {
+    let run = |ticks: f32| Some(age / ticks).filter(|p| *p < 1.0);
+    impact(out, at, 5.0, 0xff9a3c, run(24.0), seed);
+    if let Some(p) = run(44.0) {
+        bulk(out, (Bulk::Blast, Style::Of(Element::Fire)), at + Vec3::Y * (0.6 + p), Quat::IDENTITY, Vec3::splat(6.4), 1.0, (seed.wrapping_mul(37), p));
+    }
+    ring(out, at, 7.0, 0xffc65a, run(26.0));
+    sparks(out, at, age, (34, 9.0), seed);
+    rubble(out, at, age, (14, 0.24), 0x8a7f76, seed);
+    // 불이 식을 때 먼지가 뒤따라 인다.
+    if age > 16.0 {
+        burst(out, at, 5.0, 0x4a4038, (seed, (age - 16.0) / 42.0));
     }
 }
 
@@ -556,14 +598,21 @@ pub const SOOT: u32 = 0x3a3331;
 /// 부딪친 자리의 섬광.
 pub fn impact(out: &mut Vec<Instance>, at: Vec3, size: f32, color: u32, run: Option<f32>, seed: u32) {
     let Some(p) = run else { return };
-    sprite(out, at, size, (hex(color), (1.0 - p).sqrt()), (10, random(seed), p));
-    sprite(out, at, size * 1.3, (hex(color), 0.6 * (1.0 - p).powi(2)), (0, 0.0, 0.0));
+    let hue = Style::Tint(hex(color));
+    bulk(out, (Bulk::Blast, hue), at, Quat::IDENTITY, Vec3::splat(size * 0.95), 1.0, (seed.wrapping_mul(37), p));
+    bulk(out, (Bulk::Orbit, hue), at, Quat::IDENTITY, Vec3::splat(size * (0.7 + 0.5 * p.sqrt())), 1.0, (seed.wrapping_mul(53), p.max(0.01)));
+    sprite(out, at, size * 1.15, (hex(color), (1.0 - p).sqrt()), (10, random(seed), p));
+    sprite(out, at, size * 1.3, (hex(color), 0.4 * (1.0 - p).powi(2)), (0, 0.0, 0.0));
 }
 
 /// 납작하게 퍼져 나가는 고리.
 pub fn ring(out: &mut Vec<Instance>, at: Vec3, reach: f32, color: u32, run: Option<f32>) {
     let Some(p) = run else { return };
-    floor(out, at, reach * (1.0 - (1.0 - p).powi(3)), (hex(color), (1.0 - p).powi(2) * 1.2), (1, p));
+    let wide = reach * (1.0 - (1.0 - p).powi(3));
+    floor(out, at, wide, (hex(color), (1.0 - p).powi(2) * 1.2), (1, p));
+    // 큰 고리도 사람의 허리를 넘지 않는다.
+    let tall = (reach * 0.20).min(1.1);
+    bulk(out, (Bulk::Shock, Style::Tint(hex(color))), at + Vec3::Y * tall / 2.0, Quat::IDENTITY, Vec3::new(wide, tall, wide), 1.0, (color, p));
 }
 
 /// 돌며 떠오르는 반짝임.
@@ -625,6 +674,24 @@ mod tests {
                 assert_eq!(drawn(60.0), 0, "{place:?} {form}");
             }
         }
+    }
+
+    /// 터지는 것은 둘레를 비추다가 끝까지 줄곧 어두워지고, 먼지와 바닥의 그림은 비추지 않는다.
+    #[test]
+    fn a_blast_lights_the_room_and_dies() {
+        let shine = |p: f32| {
+            let mut out = vec![];
+            impact(&mut out, Vec3::ONE, 4.0, GOLD, Some(p), 3);
+            let lamps: Vec<_> = out.iter().filter_map(lamp).collect();
+            assert!(lamps.len() == 1 && lamps[0].at.distance(Vec3::ONE) < 1e-3);
+            lamps[0].color.length()
+        };
+        assert!(shine(0.0) > 1.0 && shine(0.99) < 0.01);
+        (0..99).for_each(|n| assert!(shine(n as f32 / 100.0) >= shine((n + 1) as f32 / 100.0)));
+        let mut out = vec![];
+        burst(&mut out, Vec3::ONE, 3.0, GRIT, (1, 0.2));
+        ring(&mut out, Vec3::ONE, 3.0, GOLD, Some(0.2));
+        assert!(!out.is_empty() && out.iter().all(|i| lamp(i).is_none()));
     }
 
     /// 휜 띠의 토막은 어느 쪽으로 돌아도 띠의 가운데에 놓이고, 처음부터 끝까지 빈틈없이 잇는다.

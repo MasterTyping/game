@@ -116,8 +116,9 @@ const SPECK_PIXELS: f32 = 8.0;
 pub const MAX_BONES: usize = 2048;
 // shortcut: 넘치는 화면 요소는 그리지 않는다, 글자가 잘리면 버퍼를 늘린다
 const MAX_QUADS: usize = 8192;
-/// 화면마다 비추는 촛불의 수. 셰이더의 `Scene::lamps`는 이것의 두 배다.
+/// 화면마다 비추는 촛불의 수와, 날고 터지는 것이 비추는 빛의 수. 셰이더의 `Scene::lamps`는 둘을 더한 것의 두 배다.
 const LAMPS: usize = 10;
+const FLARES: usize = 4;
 /// 화면 요소로 쓰는 그림의 한 변(픽셀).
 const PICTURE_SIZE: u32 = 384;
 /// 풀, 절벽, 돌, 나무, 벽돌의 굴곡과 하늘의 구름. 셰이더의 텍스처 번호와 순서가 같아야 하고, 구름은 맨 끝이다.
@@ -176,7 +177,7 @@ struct Scene {
     /// 벽의 창은 (벽의 자리, 첫 기둥, 칸의 길이, 반폭)과 (턱, 홍예가 시작하는 높이, 끝, 되풀이되는 간격이나 0). 둥근 구멍은 (x, z, 높이, 반지름).
     panes: [Vec4; 2],
     /// 자리와 닿는 거리, 빛깔과 흔들리는 때.
-    lamps: [[Vec4; 2]; LAMPS],
+    lamps: [[Vec4; 2]; LAMPS + FLARES],
     /// x는 안개가 시작하는 거리다.
     haze: Vec4,
 }
@@ -612,9 +613,15 @@ impl Renderer {
         let shadow_size = SHADOWS[self.graphics.shadow as usize];
         // 나눠 볼 때는 제 사람만, 함께 보면 둘 다다.
         let own = |n: usize| -> [Vec4; 2] { std::array::from_fn(|i| if shots.len() == 1 || i == n { heroes[i] } else { Vec4::ZERO }) };
+        let flares: Vec<Lamp> = instances.iter().filter_map(crate::fx::lamp).collect();
         for (n, &(View { scene: buffer, .. }, (pose, (at, size)))) in shots.iter().enumerate() {
-            let mut scene = Scene {
-                view_proj: view_proj(pose, size),
+            // 셰이더는 앞에서부터 센 만큼만 읽는다. 촛불과 자리를 다투지 않아 터질 때마다 촛불이 꺼지지 않는다.
+            let mut lit = [[Vec4::ZERO; 2]; LAMPS + FLARES];
+            let lens = view_proj(pose, size);
+            let near = nearest::<LAMPS>(lamps, pose.target, lens).into_iter().chain(nearest::<FLARES>(&flares, pose.target, lens));
+            let count = near.filter(|l| l[0].w > 0.0).zip(&mut lit).map(|(l, slot)| *slot = l).count();
+            let scene = Scene {
+                view_proj: lens,
                 sun_view_proj: sun_view(sun, shadow_size, pose),
                 eye: pose.eye.extend(*time),
                 sun: sun.extend(*sky as i32 as f32),
@@ -624,13 +631,12 @@ impl Renderer {
                 high: mood.high.extend(mood.shut),
                 key: mood.key.extend(mood.kind as f32),
                 mist: mood.mist.extend(mood.density),
-                misc: Vec4::new(mood.pit, mood.wet, 0.0, mood.flicker),
+                misc: Vec4::new(mood.pit, mood.wet, count as f32, mood.flicker),
                 panes: mood.window,
-                lamps: nearest(lamps, pose.target, view_proj(pose, size)),
+                lamps: lit,
                 // 멀리서 옆으로 보는 화면에서도 눈과 사람 사이에는 안개가 없다.
                 haze: Vec4::new((pose.eye.distance(pose.target) + 6.0).max(12.0), mood.ends.x, mood.ends.y, 0.0),
             };
-            scene.misc.z = scene.lamps.iter().filter(|l| l[0].w > 0.0).count() as f32;
             self.queue.write_buffer(buffer, 0, bytemuck::bytes_of(&scene));
         }
         let solid = instances.partition_point(|i| i.order().0 == 0);
@@ -943,12 +949,12 @@ fn casts(i: &Instance) -> bool {
 
 /// 화면에 빛이 닿는 것 가운데 `at`에서 가까운 촛불들. 다음 것과 자리를 바꿀 때 튀지 않게 끝의 것은 서서히 꺼진다.
 /// 화면을 벗어나는 것은 그만큼 먼 것으로 쳐, 눈을 돌릴 때 나머지의 밝기가 한 번에 바뀌지 않는다.
-fn nearest(lamps: &[Lamp], at: Vec3, lens: Mat4) -> [[Vec4; 2]; LAMPS] {
+fn nearest<const N: usize>(lamps: &[Lamp], at: Vec3, lens: Mat4) -> [[Vec4; 2]; N] {
     let planes = planes(lens);
     let shown = |l: &Lamp| (planes.iter().map(|p| p.dot(l.at.extend(1.0))).fold(f32::INFINITY, f32::min) / l.radius + 1.0).min(1.0);
     let mut near: Vec<(f32, &Lamp)> = lamps.iter().map(|l| (shown(l), l)).filter(|(part, _)| *part > 0.0).map(|(part, l)| (l.at.distance(at) / part, l)).collect();
     near.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let end = near.get(LAMPS).map_or(f32::INFINITY, |l| l.0);
+    let end = near.get(N).map_or(f32::INFINITY, |l| l.0);
     std::array::from_fn(|n| {
         near.get(n).map_or([Vec4::ZERO; 2], |&(far, l)| {
             let dim = ((1.0 - far / end) / 0.2).clamp(0.0, 1.0);
@@ -1374,7 +1380,7 @@ mod tests {
         let see = |turn: f32| {
             let pose = Pose::new(Vec3::new(0.0, 5.0, 0.0), Vec3::new(turn.cos(), 0.0, turn.sin()));
             let lens = view_proj(pose, Vec2::new(640.0, 720.0));
-            let list = nearest(&lamps, pose.eye + Vec3::X * 0.1, lens);
+            let list = nearest::<LAMPS>(&lamps, pose.eye + Vec3::X * 0.1, lens);
             let inside = |l: &Lamp| planes(lens).iter().all(|p| p.dot(l.at.extend(1.0)) > 0.0);
             lamps.iter().map(|l| inside(l).then(|| list.iter().find(|s| s[1].w == l.seed && s[0].w > 0.0).map_or(0.0, |s| s[1].x))).collect::<Vec<_>>()
         };

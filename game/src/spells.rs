@@ -321,6 +321,8 @@ fn gust(out: &mut Vec<Instance>, from: Vec3, way: Vec3, age: f32) {
         let long = size * (1.0 + 0.9 * far);
         fx::bulk(out, (Bulk::Missile, Style::Of(Element::Wind)), at - way * (long - size) / 2.0, Quat::from_rotation_arc(Vec3::NEG_Z, way), Vec3::new(size, size, long), left * 0.85, (n as u32 * 70, 0.0));
     }
+    // 앞머리를 감아 도는 바람의 활이 벌어지며 풀린다.
+    fx::bulk(out, (Bulk::Orbit, Style::Of(Element::Wind)), from + way * head + Vec3::Y * 0.15, Quat::IDENTITY, Vec3::splat(2.6 + 2.6 * far), 1.0, (90, age.max(0.01)));
     for n in 0..12u32 {
         // 지나간 자리마다 먼지가 일었다 가라앉는다.
         let spot = (n as f32 + random(n)) / 12.0;
@@ -368,7 +370,8 @@ fn trail(out: &mut Vec<Instance>, tr: &Trail, tick: u32, t: f32) {
                 let long = (0.35 + 0.45 * random(n + 70)) * grown;
                 out.push(instance(Rock, tr.to + out_ * long * 0.4, Quat::from_rotation_arc(Vec3::Y, out_), Vec3::new(0.12 * grown, long, 0.12 * grown), hex(0x9fb4be).extend(1.0), CRYSTAL));
             }
-            fx::puff(out, tr.to, 1.8, hex(COLD), (tr.tick, age));
+            fx::bulk(out, (Bulk::Blast, Style::Tint(hex(0x8fd0ee))), tr.to, Quat::IDENTITY, Vec3::splat(2.2), 1.0, (tr.tick.wrapping_mul(37), age));
+            fx::bulk(out, (Bulk::Orbit, Style::Tint(hex(0x8fd0ee))), tr.to, Quat::IDENTITY, Vec3::splat(1.6 + 1.4 * age), 1.0, (tr.tick.wrapping_mul(53), age.max(0.01)));
         }
         _ => {
             // 맞는 것은 바로이고, 불덩이는 눈으로 좇을 만큼만 난다.
@@ -380,7 +383,8 @@ fn trail(out: &mut Vec<Instance>, tr: &Trail, tick: u32, t: f32) {
             } else {
                 let p = (age - 1.0 / 2.6) * 2.6 / 1.6;
                 fx::sparks(out, tr.to, (age - 1.0 / 2.6) * Trail::TICKS as f32, (22, 6.0), tr.tick);
-                fx::flame(out, tr.to + Vec3::Y * 0.1, 1.5 * (1.0 - 0.4 * p), 1.0 - p, tr.tick);
+                fx::bulk(out, (Bulk::Blast, Style::Of(Element::Fire)), tr.to, Quat::IDENTITY, Vec3::splat(2.6), 1.0, (tr.tick.wrapping_mul(37), p));
+                fx::bulk(out, (Bulk::Orbit, Style::Of(Element::Fire)), tr.to, Quat::IDENTITY, Vec3::splat(1.8 + 1.4 * p), 1.0, (tr.tick.wrapping_mul(53), p.max(0.01)));
             }
             // 지나온 길에 그을음이 남아 흩어진다.
             for n in 0..7u32 {
