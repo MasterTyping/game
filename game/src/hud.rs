@@ -810,11 +810,11 @@ fn tally(ui: &mut Ui, bout: &Bout, first: usize, k: f32) {
     ui.frame(Style::Slab, at, Vec2::new(420.0, 92.0) * k, k, Vec4::ONE);
     for i in 0..2 {
         let x = mid + [-130.0, 130.0][i] * k;
-        outlined(ui, names[i], Vec2::new(x, at.y + 12.0 * k), 18.0 * k, rgba(COLORS[i], 1.0), Align::Center);
-        gilded(ui, &bout.score[i].to_string(), Vec2::new(x, at.y + 34.0 * k), 40.0 * k, 1.0, Align::Center);
+        ui.text(names[i], Vec2::new(x, at.y + 12.0 * k), 18.0 * k, rgba(DYES[i], 1.0), Align::Center);
+        headline(ui, &bout.score[i].to_string(), Vec2::new(x, at.y + 34.0 * k), 40.0 * k, 1.0, Align::Center);
     }
     let left = bout.left().min(scramble::LONG).div_ceil(60);
-    outlined(ui, &clock(left * 60), Vec2::new(mid, at.y + 32.0 * k), 30.0 * k, rgba(if left <= 10 && !bout.over() { RED } else { CREAM }, 1.0), Align::Center);
+    ui.text(&clock(left * 60), Vec2::new(mid, at.y + 32.0 * k), 30.0 * k, rgba(if left <= 10 && !bout.over() { RUST } else { QUILL }, 1.0), Align::Center);
     let spot = Vec2::new(mid, ui.size.y * 0.3);
     if bout.age < READY {
         gilded(ui, &(READY - bout.age).div_ceil(60).to_string(), spot, 120.0 * k, 1.0, Align::Center);
@@ -822,7 +822,7 @@ fn tally(ui: &mut Ui, bout: &Bout, first: usize, k: f32) {
         gilded(ui, "시작!", spot, 96.0 * k, 1.0 - (bout.age - READY) as f32 / 45.0, Align::Center);
     } else if bout.over() {
         let text = bout.winner().map_or("비겼다!".to_owned(), |i| fill("{0} 승리!", &[&names[i]]));
-        title(ui, &text, spot, 72.0 * k, 420.0 * k, k);
+        gilded(ui, &text, spot, 72.0 * k, 1.0, Align::Center);
     }
 }
 
