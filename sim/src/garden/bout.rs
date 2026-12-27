@@ -28,9 +28,11 @@ pub enum Game {
 
 pub const GAMES: [Game; 5] = [Game::Flight, Game::Balloon, Game::Maze, Game::Run, Game::Duel];
 
-/// 판을 알리는 동안과, 이긴 뒤 숨을 고르는 틱.
+/// 판을 알리며 해 보게 하는 동안과, 이긴 뒤 숨을 고르는 틱.
 pub const READY: u32 = 150;
 pub const CHEER: u32 = 110;
+/// 다 해 보지 않은 사람을 이만큼까지 기다린다.
+const WAIT: u32 = 60 * 20;
 /// 한 판을 이긴 몫.
 const PRIZE: u32 = 5;
 /// 방울에 싸이는 틱과, 나온 뒤 다치지 않는 틱.
@@ -159,6 +161,9 @@ pub struct Bout {
     pub stance: u32,
     pub beat: u32,
     pub high: bool,
+    /// 연습하며 해 본 동작(`drills`의 차례)과, 다 해 보기를 기다린 틱.
+    pub tried: [Vec<bool>; 2],
+    pub waited: u32,
     here: [bool; 2],
     events: Vec<(Event, Vec2)>,
 }
@@ -287,6 +292,8 @@ impl Bout {
             stance: 0,
             beat: 0,
             high: true,
+            tried: Default::default(),
+            waited: 0,
             here,
             events: vec![],
         };
@@ -310,6 +317,7 @@ impl Bout {
     /// 판을 차린다.
     fn deal(&mut self) {
         (self.ticks, self.won, self.done, self.scroll) = (0, 0, 0, 0.0);
+        (self.tried, self.waited) = (Default::default(), 0);
         self.foes.clear();
         self.bits.clear();
         let team = usize::from(!self.solo());
@@ -414,13 +422,9 @@ impl Bout {
             self.deal();
             return false;
         }
-        if self.ticks <= READY {
-            for (b, input) in self.bodies.iter_mut().zip(inputs) {
-                b.jump = input.jump || input.attack;
-            }
-            return false;
-        }
+        let live = self.live();
         match self.game() {
+            Game::Maze if !live => {}
             Game::Flight => self.flight(inputs),
             Game::Balloon => self.balloon(inputs),
             Game::Maze => self.maze(inputs),
@@ -431,6 +435,17 @@ impl Bout {
         for (b, input) in self.bodies.iter_mut().zip(inputs) {
             b.jump = input.jump || input.attack;
         }
+        if !live {
+            for i in self.players() {
+                let now = self.drills(&inputs[i]);
+                self.tried[i].resize(now.len(), false);
+                self.tried[i].iter_mut().zip(now).for_each(|(done, now)| *done |= now);
+            }
+            if self.ticks == READY && self.waited < WAIT && self.players().any(|i| self.tried[i].contains(&false)) {
+                (self.ticks, self.waited) = (READY - 1, self.waited + 1);
+            }
+            return false;
+        }
         if self.done >= self.need {
             self.won = 1;
             self.bits.clear();
@@ -439,6 +454,23 @@ impl Bout {
             self.events.push((Event::Downed, self.rival.at));
         }
         false
+    }
+
+    /// 연습이 끝나고 겨루는 중인지. 연습하는 동안에는 움직임만 되고 상대는 가만히 있다.
+    pub fn live(&self) -> bool {
+        self.ticks > READY
+    }
+
+    /// 이 판에서 쓰는 동작을 지금 하고 있는지. 화면에 적는 차례와 같다. 미로는 첫 판에 상대가 없어 따로 해 보지 않는다.
+    fn drills(&self, input: &Input) -> Vec<bool> {
+        let push = input.stick.length() > 0.4;
+        match self.game() {
+            Game::Flight => vec![push, input.attack || input.jump],
+            Game::Balloon => vec![push, input.jump || input.attack],
+            Game::Maze => vec![],
+            Game::Run => vec![input.jump, input.attack],
+            Game::Duel => vec![input.attack, input.jump || input.stick.y > 0.7, input.stick.y < -0.5],
+        }
     }
 
     fn players(&self) -> impl Iterator<Item = usize> + use<> {
@@ -452,7 +484,6 @@ impl Bout {
     }
 
     fn flight(&mut self, inputs: [Input; 2]) {
-        let t = self.ticks - READY;
         for i in self.players() {
             let b = &mut self.bodies[i];
             if !b.ready() {
@@ -466,6 +497,10 @@ impl Bout {
                 self.bits.push(bit(Kind::Shot, at, Vec2::Y * 20.0));
             }
         }
+        if !self.live() {
+            return;
+        }
+        let t = self.ticks - READY;
         // 분신은 물결치며 내려오고, 팔랑은 오가며 가까운 사람에게 씨앗을 던진다.
         if t % 75 == 30 {
             self.foes.push(foe(Vec2::new((chance(t) - 0.5) * 22.0, HALF.y + 1.0), 0));
@@ -567,6 +602,9 @@ impl Bout {
             }
             b.fall(9.0, tops(b.at.x));
             round(b);
+        }
+        if !self.live() {
+            return;
         }
         // 분신은 사람보다 조금 위로 천천히 떠온다. 셋씩만 덤빈다.
         let t = self.ticks;
@@ -688,7 +726,9 @@ impl Bout {
     }
 
     fn run(&mut self, inputs: [Input; 2]) {
-        self.scroll += FLOW * DT;
+        if self.live() {
+            self.scroll += FLOW * DT;
+        }
         self.done = self.scroll as u32;
         let scroll = self.scroll;
         let ride = |b: &Body| b.lives > 0;
@@ -731,6 +771,9 @@ impl Bout {
                 self.bodies[i].lives = 1;
                 self.events.push((Event::Heal(1.0), self.bodies[i].at));
             }
+        }
+        if !self.live() {
+            return;
         }
         for f in self.foes.iter_mut().filter(|f| f.at.x - scroll < HALF.x + 2.0) {
             f.at.x -= 1.5 * DT;
@@ -780,6 +823,9 @@ impl Bout {
                 hits += u32::from((r.at.x - b.at.x).abs() < REACH);
             }
         }
+        if !self.live() {
+            return;
+        }
         if hits > 0 && r.safe == 0 {
             // 지쳤을 때는 두 배로 듣는다.
             self.done += hits * if self.stance == 3 { 2 } else { 1 };
@@ -824,6 +870,10 @@ impl Bout {
         let b = &self.bodies[i];
         let t = self.ticks;
         let toward = |x: f32| Vec2::X * ((x - b.at.x) * 0.8).clamp(-1.0, 1.0);
+        if !self.live() {
+            let turn = (t + self.waited) / 12 % 4;
+            return Input { stick: [Vec2::X, Vec2::ZERO, Vec2::NEG_Y, Vec2::ZERO][turn as usize], jump: turn == 1, attack: turn == 3, ..Default::default() };
+        }
         match self.game() {
             Game::Flight => {
                 let danger = self.bits.iter().filter(|q| q.kind == Kind::Seed).map(|q| q.at).chain(self.foes.iter().map(|f| f.at)).find(|q| q.distance(b.at) < 3.0);
@@ -907,7 +957,7 @@ impl World {
         }
         let game = bout.game();
         let cut = first || before.0 != bout.round;
-        let held = bout.ticks <= READY;
+        let held = !bout.live();
         for (i, (p, input)) in self.players.iter_mut().zip(inputs).enumerate() {
             let Some(p) = p else { continue };
             let b = &bout.bodies[i];
@@ -935,7 +985,7 @@ impl World {
             let stands = match game {
                 Game::Flight => false,
                 Game::Maze => true,
-                _ => b.ground || held,
+                _ => b.ground,
             };
             p.ground = stands.then_some(Vec3::Y);
             p.gliding = game == Game::Flight && b.ready();
@@ -963,13 +1013,13 @@ impl World {
             };
             b.dazed = if bout.won > 0 || game == Game::Duel && bout.stance == 3 { 30 } else { 0 };
             (b.act, b.ticks) = match (game, bout.stance) {
-                (Game::Flight, _) => (act::SEEDS, bout.ticks % 22),
+                (Game::Flight, _) => (act::SEEDS, (bout.ticks + bout.waited) % 22),
                 // 머리를 칠 때는 두 팔을 휘두르고 다리를 칠 때는 몸을 던진다. 둘 다 치는 순간에 맞춘다.
                 (Game::Duel, 1 | 2) => {
                     let since = bout.beat + if bout.stance == 2 { TELL } else { 0 };
                     if bout.high { (act::FAN, since.saturating_sub(TELL - 30)) } else { (act::SWOOP, 90 + since - TELL.min(since) - (TELL - since.min(TELL)).min(50)) }
                 }
-                _ => (act::DRIFT, bout.ticks),
+                _ => (act::DRIFT, bout.ticks + bout.waited),
             };
         }
         self.bout = Some(bout);
@@ -1048,7 +1098,8 @@ mod tests {
     #[test]
     fn nobody_loses_and_the_hill_comes_back() {
         let mut w = fight(0, &[0, 1]);
-        (0..60 * 20).for_each(|_| w.step([Input::default(); 2]));
+        (0..WAIT + 60 * 20).for_each(|_| w.step([Input::default(); 2]));
+        assert!(w.bout.as_ref().unwrap().live());
         assert!(w.bout.is_some() && w.faints == 0 && w.falls == 0 && w.heroes[0].hp == w.heroes[0].max_hp());
         let mut w = fight(4, &[0, 1]);
         while w.bout.is_some() {
@@ -1057,6 +1108,21 @@ mod tests {
         assert!(w.party.cleared.contains(&Place::Garden) && w.level.floor.as_ref().unwrap().boss.as_ref().unwrap().hp <= 0.0);
         w.step([Input::default(); 2]);
         assert!(w.players.iter().flatten().all(|p| p.active() && p.pos.y < 2.0));
+    }
+
+    /// 둘 다 동작을 해 보아야 시작하고, 그동안에는 다치지도 나아가지도 않는다.
+    #[test]
+    fn practice_waits_for_both() {
+        for round in [0, 1, 3, 4] {
+            let mut w = fight(round, &[0, 1]);
+            for _ in 0..READY + 300 {
+                w.step([w.bot(0), Input::default()]);
+                let b = w.bout.as_ref().unwrap();
+                assert!(!b.live() && b.done == 0 && b.coins == 0 && b.bodies.iter().all(|b| b.down == 0), "{round}");
+            }
+            (0..60).for_each(|_| w.step([Input::default(), w.bot(1)]));
+            assert!(w.bout.as_ref().unwrap().live(), "{round}");
+        }
     }
 
     /// 한 사람이 나가거나 들어와도 이어진다.

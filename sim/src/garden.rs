@@ -814,7 +814,7 @@ mod tests {
         }
         let floor = state(w);
         let nook = |p: Vec3| grounds::NOOKS.iter().any(|&(x, z, _)| (x..x + 7.6).contains(&p.x) && (z..z + 4.2).contains(&p.z));
-        let guards = |g: Option<usize>| w.level.enemies.iter().filter(move |e| e.alive && g.is_some() && e.pack == g).map(|e| e.home);
+        let guards = |g: Option<usize>| w.level.enemies.iter().filter(move |e| e.alive && g.is_some() && e.pack == g).map(|e| e.pos);
         let chests = w.level.switches.iter().filter(|s| s.on_until == 0).flat_map(|s| match s.kind {
             SwitchKind::Chest { after, .. } => guards(after).next().or(Some(s.pos)),
             SwitchKind::Seed => Some(s.pos),
@@ -863,10 +863,25 @@ mod tests {
         play(garden(1), "빛", |w| if w.tick % 60 == 0 {
             let (from, to) = (w.players[0].as_ref().unwrap().pos, grounds::goal(w));
             let end = grounds::trail(w, from, 400).last().copied().unwrap_or(from);
-            // 벽에 바짝 붙어 막힌 칸에 선 때는 잠깐 끊긴다.
-            lost = if (end - to).with_y(0.0).length() < 3.0 { 0 } else { lost + 1 };
-            assert!(lost < 4, "{from} {to} {end}");
+            // 벽에 붙은 적에게는 그 곁까지만 이어지고, 연 문이 다 내려갈 때까지는 잠깐 끊긴다.
+            lost = if (end - to).with_y(0.0).length() < 4.5 { 0 } else { lost + 1 };
+            assert!(lost < 3, "{from} {to} {end}");
         });
+    }
+
+    /// 앞뜰의 적은 울타리를 뚫고 쫓아오지 않는다.
+    #[test]
+    fn chasers_stay_out_of_hedges() {
+        let mut w = garden(1);
+        for t in 0..600 {
+            let at = Vec3::new(40.0, crate::RADIUS, 17.0 + 26.0 * f32::from(t > 300));
+            let p = w.players[0].as_mut().unwrap();
+            (p.pos, p.vel, p.invulnerable) = (at, Vec3::ZERO, 60);
+            w.step([Input::default(); 2]);
+            for e in w.level.enemies.iter().filter(|e| e.alive && e.kind == crate::level::EnemyKind::Chaser) {
+                assert!(!w.level.blocks.iter().any(|b| b.push_out(e.pos, 0.05).is_some()), "{t} {}", e.pos);
+            }
+        }
     }
 
     /// 떨어지지 않고 `way`의 자리를 차례로 밟는다.

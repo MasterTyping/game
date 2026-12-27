@@ -1870,6 +1870,9 @@ impl World {
                     let goal = prey.map_or(Vec3::ZERO, |p| (p.pos - e.home).with_y(0.0));
                     let goal = e.home + goal.clamp_length_max(ENEMY_LEASH);
                     e.pos = e.pos.move_towards(goal, ENEMY_SPEED * DT);
+                    if e.pos != e.prev_pos {
+                        e.pos = foes::eased(&self.level.blocks, e.pos, ENEMY_RADIUS * 0.9);
+                    }
                 }
                 EnemyKind::Rusher | EnemyKind::Thrower | EnemyKind::Elder => {
                     // 한번 겨눈 뒤에는 벽 뒤로 숨어도 하던 몸짓을 마친다.

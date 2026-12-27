@@ -273,7 +273,7 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t:
         Some(floor) if floor.place == Place::Shop => {}
         Some(_) if world.bout.is_some() => {
             if world.menu.is_none() && let Some(bout) = &world.bout {
-                board(ui, bout, buttons(devices[players[0]], pad), k);
+                board(ui, bout, &players, devices, pad, k);
             }
         }
         Some(floor) => {
@@ -784,16 +784,17 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, aside: bool, k: f32) {
 }
 
 /// 팔랑과의 승부. 몇째 판인지와 이길 때까지 남은 몫, 모은 동전을 보이고, 판이 열릴 때 이름과 쓰는 버튼을 알린다.
-fn board(ui: &mut Ui, bout: &Bout, keys: Buttons, k: f32) {
+fn board(ui: &mut Ui, bout: &Bout, players: &[usize], devices: [Option<Device>; 2], pad: &Binds, k: f32) {
     let size = Vec2::new(420.0, 14.0) * k;
     let at = Vec2::new((ui.size.x - size.x) / 2.0, 44.0 * k);
     ui.frame(Style::Haze, at - Vec2::new(80.0, 50.0) * k, size + Vec2::new(160.0, 96.0) * k, k, Vec4::ONE);
-    let (name, lines): (&str, Vec<(&str, &str)>) = match bout.game() {
-        Game::Flight => ("구름 비행", vec![(&keys.attack, "쏘기"), ("", "종을 쏘아 올려 받는다")]),
-        Game::Balloon => ("방울 싸움", vec![(&keys.jump, "날갯짓"), ("", "위에서 부딪친다")]),
-        Game::Maze => ("거울 미로", vec![("", "등불의 양옆에 함께 선다")]),
-        Game::Run => ("바람 추격", vec![(&keys.jump, "뛰기"), (&keys.attack, "쏘기"), ("", "바위와 구덩이를 넘는다")]),
-        Game::Duel => ("마지막 대련", vec![(&keys.attack, "치기"), (&keys.jump, "뛰기"), ("", "위로 오면 숙이고 아래로 오면 뛴다")]),
+    // 동작은 `Bout::tried`와 같은 차례로 적는다.
+    let (name, rule) = match bout.game() {
+        Game::Flight => ("구름 비행", "종을 쏘아 올려 받는다"),
+        Game::Balloon => ("방울 싸움", "위에서 부딪친다"),
+        Game::Maze => ("거울 미로", "등불의 양옆에 함께 선다"),
+        Game::Run => ("바람 추격", "바위와 구덩이를 넘는다"),
+        Game::Duel => ("마지막 대련", "위로 오면 숙이고 아래로 오면 뛴다"),
     };
     outlined(ui, tr(name), at - Vec2::Y * 27.0 * k, 19.0 * k, rgba(CREAM, 1.0), Align::Left);
     outlined(ui, &format!("{} / {}", bout.round + 1, GAMES.len()), at + Vec2::new(size.x, -26.0 * k), 17.0 * k, rgba(CREAM, 1.0), Align::Right);
@@ -805,9 +806,31 @@ fn board(ui: &mut Ui, bout: &Bout, keys: Buttons, k: f32) {
         gilded(ui, tr("이겼다!"), middle - Vec2::Y * 120.0 * k, 64.0 * k, 1.0, Align::Center);
     } else if bout.ticks < READY + 30 {
         let shown = ((READY + 30 - bout.ticks) as f32 / 30.0).min(1.0);
-        ui.frame(Style::Haze, middle - Vec2::new(420.0, 190.0) * k, Vec2::new(840.0, 200.0) * k, k, Vec4::ONE.with_w(shown));
-        gilded(ui, tr(name), middle - Vec2::Y * 160.0 * k, 60.0 * k, shown, Align::Center);
-        prompts(ui, &lines, middle - Vec2::Y * 70.0 * k, 24.0 * k, 780.0 * k, rgba(CREAM, shown), Align::Center);
+        ui.frame(Style::Haze, middle - Vec2::new(420.0, 190.0) * k, Vec2::new(840.0, 180.0) * k, k, Vec4::ONE.with_w(shown));
+        gilded(ui, tr(if bout.live() { "시작!" } else { name }), middle - Vec2::Y * 165.0 * k, 56.0 * k, shown, Align::Center);
+        prompts(ui, &[("", rule)], middle - Vec2::Y * 80.0 * k, 24.0 * k, 780.0 * k, rgba(CREAM, shown), Align::Center);
+    }
+    // 저마다의 버튼은 판이 끝날 때까지 밑에 둔다. 연습하는 동안에는 해 본 것이 금빛이 된다.
+    let wide = ui.size.x / players.len().max(1) as f32;
+    for (n, &i) in players.iter().enumerate() {
+        let keys = buttons(devices[i], pad);
+        let walk = match devices[i] { Some(Device::Pad(_)) => "왼쪽 막대", Some(Device::Keyboard(1)) => "방향키", _ => "W A S D" };
+        let walk = tr(walk);
+        let lines: Vec<(&str, &str)> = match bout.game() {
+            Game::Flight => vec![(walk, "움직이기"), (&keys.attack, "쏘기")],
+            Game::Balloon => vec![(walk, "움직이기"), (&keys.jump, "날갯짓")],
+            Game::Maze => vec![(walk, "움직이기")],
+            Game::Run => vec![(&keys.jump, "뛰기"), (&keys.attack, "쏘기")],
+            Game::Duel => vec![(&keys.attack, "치기"), (&keys.jump, "뛰기"), (walk, "아래로 숙이기")],
+        };
+        let at = Vec2::new(wide * (n as f32 + 0.5), ui.size.y - 40.0 * k);
+        ui.frame(Style::Haze, at - Vec2::new(wide * 0.45, 22.0 * k), Vec2::new(wide * 0.9, 66.0 * k), k, Vec4::ONE);
+        let part = wide * 0.84 / lines.len() as f32;
+        for (m, line) in lines.iter().enumerate() {
+            let done = !bout.live() && bout.tried[i].get(m) == Some(&true);
+            let x = at.x + part * (m as f32 + 0.5 - lines.len() as f32 / 2.0);
+            prompts(ui, &[*line], at.with_x(x), 19.0 * k, part * 0.94, rgba(if done { 0xffc850 } else { CREAM }, 1.0), Align::Center);
+        }
     }
 }
 

@@ -294,8 +294,9 @@ fn field(w: &World, goal: Vec3) -> Rc<Vec<u32>> {
     let mut steps = vec![u32::MAX; CELLS[0] * CELLS[1]];
     WALLS.with(|walls| {
         let shut = |n: usize| walls[n] || bars.iter().any(|(at, half)| ((middle(n) - at).abs() - half).with_y(0.0).max_element() < 0.7);
-        let mut open = VecDeque::from([end]);
-        steps[end] = 0;
+        // 벽에 붙은 적처럼 막힌 칸에 있는 것에는 둘레의 트인 칸까지 간다.
+        let mut open: VecDeque<usize> = if shut(end) { (0..steps.len()).filter(|&n| !shut(n) && middle(n).distance(middle(end)) < 3.0).collect() } else { VecDeque::from([end]) };
+        open.iter().for_each(|&n| steps[n] = 0);
         while let Some(n) = open.pop_front() {
             for m in beside(n, &shut) {
                 if steps[m] == u32::MAX {
@@ -349,7 +350,8 @@ pub(super) fn roam(bot: &Bot, goal: Vec3) -> Option<Input> {
 pub fn goal(w: &World) -> Vec3 {
     let level = &w.level;
     let orb = |skill: Skill| level.switches.iter().find(|s| s.kind == SwitchKind::Orb(skill) && s.on_until == 0 && !w.can(skill)).map(|s| s.pos);
-    let pack = |group: usize| level.enemies.iter().find(|e| e.alive && e.pack == Some(group)).map(|e| e.home);
+    // 자리를 떠난 적은 지금 있는 곳을 가리킨다. 처음 자리로 이끌면 아무도 없다.
+    let pack = |group: usize| level.enemies.iter().find(|e| e.alive && e.pack == Some(group)).map(|e| e.pos);
     let chest = |after: usize| level.switches.iter().find(|s| s.on_until == 0 && matches!(s.kind, SwitchKind::Chest { after: Some(g), .. } if g == after)).map(|s| s.pos);
     let gate = |group: usize| level.switches.iter().find(|s| s.group == group && s.on_until == 0).map(|s| s.pos);
     let guarded = |group: usize| pack(group).or_else(|| chest(group));
@@ -379,12 +381,26 @@ pub fn trail(w: &World, from: Vec3, count: usize) -> Vec<Vec3> {
     let steps = field(w, goal(w));
     let mut at = cell(from);
     let mut way = vec![];
+    if steps[at] == u32::MAX {
+        // 벽에 바짝 붙어 서도 빛이 끊기지 않게 곁의 트인 칸에서 시작한다.
+        let near = (0..steps.len()).filter(|&n| steps[n] != u32::MAX && middle(n).distance(from.with_y(0.0)) < 2.5).min_by(|&a, &b| middle(a).distance(from).total_cmp(&middle(b).distance(from)));
+        let Some(near) = near else { return way };
+        at = near;
+    }
     while way.len() < count && steps[at] > 1 {
         let Some(next) = beside(at, &|n| steps[n] == u32::MAX).min_by_key(|&n| steps[n]) else { break };
         at = next;
         way.push(middle(at).with_y(from.y));
     }
     way
+}
+
+/// 화면이 향할 곳: 빛을 따라 조금 앞의 자리. 땅 밖이거나 다 와 가면 없다.
+pub(crate) fn ahead(w: &World, from: Vec3) -> Option<Vec3> {
+    if w.place() != Place::Garden || !(0.0..WIDE).contains(&from.x) || !(DEEP[0]..DEEP[1]).contains(&from.z) {
+        return None;
+    }
+    trail(w, from, 12).pop().filter(|to| to.distance(from) > 5.0)
 }
 
 /// 땅의 처음부터 무대의 문까지 가는 자동 입력.
