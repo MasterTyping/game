@@ -150,7 +150,7 @@ fn about(row: Row, settings: &Settings, saved: bool, sure: bool) -> (&'static st
 pub(crate) fn heading(ui: &mut Ui, text: &str, middle: Vec2, size: f32, shown: f32) {
     for (far, alpha) in [(0.13, 0.12), (0.09, 0.25), (0.05, 0.6)] {
         for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0), (0.0, 1.8)] {
-            ui.text(text, middle + Vec2::new(x, y) * size * far, size, rgba(INK, alpha * shown), Align::Center);
+            ui.titled(|ui| ui.text(text, middle + Vec2::new(x, y) * size * far, size, rgba(INK, alpha * shown), Align::Center));
         }
     }
     gilded(ui, text, middle, size, shown, Align::Center);
@@ -161,7 +161,7 @@ pub fn draw(ui: &mut Ui, menu: &Menu, settings: &Settings, saved: bool, sure: bo
     let k = fit(ui.size);
     let wide = beside(ui.size);
     let middle = if wide { COLUMN / 2.0 * k + 22.0 * k } else { ui.size.x / 2.0 };
-    let size = (72.0 * k).min(400.0 * k / ui.width(TITLE, 1.0));
+    let size = (72.0 * k).min(400.0 * k / ui.titled(|ui| ui.width(TITLE, 1.0)));
     heading(ui, TITLE, Vec2::new(middle, 110.0 * k - size), size, 1.0);
     let head = match menu.page {
         Page::Main => SUBTITLE,

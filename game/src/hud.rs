@@ -117,13 +117,15 @@ pub(crate) fn scale(ui: &Ui) -> f32 {
 
 /// 종이에 쓰는 제목. `at`은 글자의 위쪽이다.
 pub(crate) fn headline(ui: &mut Ui, text: &str, at: Vec2, size: f32, shown: f32, align: Align) -> f32 {
-    ui.initial(text, at, size, (rgba(RUST, shown), rgba(QUILL, shown)), align)
+    ui.titled(|ui| ui.initial(text, at, size, (rgba(RUST, shown), rgba(QUILL, shown)), align))
 }
 
 /// 장면 위에 바로 쓰는 제목. `at`은 글자의 위쪽이다.
 pub(crate) fn gilded(ui: &mut Ui, text: &str, at: Vec2, size: f32, shown: f32, align: Align) -> f32 {
-    shade(ui, text, at, size, shown, align);
-    ui.gilded(text, at, size, (rgba(LEAF[0], shown), rgba(LEAF[1], shown)), align)
+    ui.titled(|ui| {
+        shade(ui, text, at, size, shown, align);
+        ui.gilded(text, at, size, (rgba(LEAF[0], shown), rgba(LEAF[1], shown)), align)
+    })
 }
 
 /// 버튼 그림과 하는 일을 한 줄로 늘어놓는다. `at`은 `align`에 따라 왼쪽 끝, 가운데, 오른쪽 끝이고, `wide`를 넘으면 줄인다.
@@ -316,7 +318,7 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t:
     let Some(c) = world.curtain().filter(|c| !c.room) else { return under };
     // 문의 밑에 시작 화면의 제목과 같은 글자로 가는 곳을 쓴다.
     let name = world.title(c.to);
-    let size = (84.0 * k).min(ui.size.x * 0.9 / ui.width(name, 1.0));
+    let size = (84.0 * k).min(ui.size.x * 0.9 / ui.titled(|ui| ui.width(name, 1.0)));
     front::heading(ui, name, Vec2::new(ui.size.x / 2.0, ui.size.y * 0.84 - size * 0.6), size, door::named(&c, 1.0) * app.clear);
     under
 }
@@ -1228,7 +1230,7 @@ fn credits(ui: &mut Ui, world: &World, seconds: f32, k: f32) {
         ("LapaModels   Kilutica 3d   Quaternius", 24.0, CREAM),
         ("", 24.0, CREAM),
         ("글꼴", 22.0, GOLD),
-        ("Hahmlet", 24.0, CREAM),
+        ("Hahmlet   Yeon Sung   Grenze Gotisch", 24.0, CREAM),
         ("", 24.0, CREAM),
         ("그리고", 22.0, GOLD),
         ("끝까지 올라와 준 그대에게", 24.0, CREAM),
