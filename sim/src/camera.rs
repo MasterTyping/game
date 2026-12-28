@@ -59,6 +59,10 @@ const NARROW: f32 = 3.2;
 const INWARD: f32 = 0.4;
 /// 굽은 길의 모퉁이를 앞뒤로 이만큼에 걸쳐 돈다.
 const CORNER: f32 = 6.0;
+/// `Way::Road`에서 이만큼 앞의 점을 겨눈다. 짧으면 화면이 흔들리고 길면 모퉁이를 질러 간다.
+const PURSUE: f32 = 4.0;
+/// `Way::Road`에서 가까운 자리를 찾을 때 길이 발밑일 때와 머리 위일 때 높이의 차이에 곱한다. 뛰어올라도 위를 지나는 길로 옮겨 붙지 않는다.
+const STOREY: [f32; 2] = [2.5, 6.0];
 /// 길을 벗어나 방향이 갑자기 바뀌어도 한 틱에 이만큼(라디안)만 돈다.
 const TURN: f32 = 0.08;
 /// 보스 쪽으로 도는 정도. 옆으로 이만큼(m) 떨어질 때까지, 앞으로 이만큼 있는 셈으로 친다. 순간 이동을 해도 천천히 돈다.
@@ -80,6 +84,8 @@ const APART: f32 = 6.0;
 const DANGER: f32 = 12.0;
 /// 처음 들어선 방을 멀리서 보여 주는 틱. 움직이면 짧은 쪽에서 그친다.
 const REVEAL: [u32; 2] = [30, 110];
+/// 너새의 지붕은 종루에서 마을 전체를 훑으며 천천히 내려온다.
+const DESCENT: [u32; 2] = [30, 260];
 /// 이보다 기울이면 스틱을 잡고 있는 것으로 본다.
 const TILT: f32 = 0.3;
 /// 화면이 바뀐 뒤 스틱을 이만큼(라디안) 돌리면 새 화면을 따른다.
@@ -219,6 +225,8 @@ pub enum Way {
     /// 꺾인 길을 따라. 남는 자리는 마지막 점으로 채운다.
     // shortcut: 여덟 점까지다, 더 긴 길은 구역을 나눈다
     Path([Vec3; 8]),
+    /// 길고 굽은 길. 조금 앞의 점을 향하므로 옆으로 밀린 몸도 길로 돌아온다. 곧게 선 마디는 벽을 타고 오르는 데다.
+    Road(&'static [Vec3]),
     /// `axis`를 지나는 세로축을 향한다. `turn`(라디안)만큼 돌려, π/2면 위에서 보아 시계 방향으로, -π/2면 그 반대로 도는 사람의 뒤에 선다.
     Round { axis: Vec3, turn: f32 },
     /// 보스가 있는 쪽. 무대의 뒤를 등지고 서서 옆으로만 돌므로, 보스가 몸을 넘어가도 뒤집히지 않는다.
@@ -256,6 +264,19 @@ impl Way {
                 };
                 (spot(near.1 + CORNER) - spot(near.1 - CORNER)).with_y(0.0).try_normalize().unwrap_or(now)
             }
+            Way::Road(points) => {
+                let (leg, mut at) = nearest(points, p);
+                let mut left = PURSUE;
+                for &next in &points[leg + 1..] {
+                    let step = (next - at).with_y(0.0).length();
+                    if step >= left {
+                        return (at.lerp(next, left / step) - p).with_y(0.0).try_normalize().unwrap_or(now);
+                    }
+                    (left, at) = (left - step, next);
+                }
+                let last = points[points.len() - 1] - points[points.len() - 2];
+                (at + last.with_y(0.0).normalize_or_zero() * left - p).with_y(0.0).try_normalize().unwrap_or(now)
+            }
             Way::Round { axis, turn } => {
                 let way = (axis - p).with_y(0.0);
                 if way.length() < 1.0 { now } else { Quat::from_rotation_y(turn) * way.normalize() }
@@ -269,6 +290,20 @@ impl Way {
             Way::Foe(foe) => Vec3::new((foe.x - p.x).clamp(-FOE[0], FOE[0]), 0.0, -FOE[1]).normalize(),
         }
     }
+}
+
+/// 꺾은 길에서 `p`에 가장 가까운 마디의 번호와 그 위의 점.
+pub(crate) fn nearest(points: &[Vec3], p: Vec3) -> (usize, Vec3) {
+    let tall = Vec3::new(1.0, STOREY[0], 1.0);
+    let spots = points.windows(2).map(|w| {
+        let (leg, to) = ((w[1] - w[0]) * tall, (p - w[0]) * tall);
+        w[0].lerp(w[1], (to.dot(leg) / leg.length_squared().max(1e-6)).clamp(0.0, 1.0))
+    });
+    let far = |at: &Vec3| {
+        let off = p - at;
+        (off * Vec3::new(1.0, STOREY[usize::from(off.y < 0.0)], 1.0)).length_squared()
+    };
+    spots.enumerate().min_by(|a, b| far(&a.1).total_cmp(&far(&b.1))).expect("길은 두 점보다 길다")
 }
 
 /// 구역의 화면.
@@ -418,7 +453,7 @@ impl View {
         }
     }
 
-    fn pose(self, focus: Vec3, dir: Vec3) -> Pose {
+    pub(crate) fn pose(self, focus: Vec3, dir: Vec3) -> Pose {
         match self {
             View::Chase { shot: s, .. } | View::Side { shot: s, .. } => {
                 Pose { eye: focus - dir * s.back + Vec3::Y * s.up, target: focus + dir * s.ahead + Vec3::Y * s.aim, lens: s.lens, roll: 0.0 }
@@ -854,7 +889,7 @@ impl World {
 
     pub(crate) fn reveal(&mut self, room: usize) {
         let new = self.level.floor.as_ref().filter(|f| !f.visited[room]);
-        self.reveal = new.and_then(|f| f.reveals.iter().find(|r| r.0 == room)).map(|r| (r.1, 0, REVEAL));
+        self.reveal = new.and_then(|f| f.reveals.iter().find(|r| r.0 == room)).map(|r| (r.1, 0, if self.place() == Place::Roof { DESCENT } else { REVEAL }));
     }
 
     /// 놀이를 멈추지 않고 `ticks`동안 `view`를 비춘다. 싸우거나 회오리 밖에서 떠 있거나 적이 가까워 눈을 떼면 안 될 때와, 누군가 그 화면에 담기지 않을 때와, 흔들림이 적은 설정에서는 비추지 않고 `false`다.
@@ -1040,7 +1075,8 @@ impl World {
             }
             camera.held = !camera.cut && p.held.stick.length() > TILT && (camera.held || zones[i] != camera.zone) && p.held.stick.angle_to(camera.grip).abs() < GRIP;
             // 바뀐 뒤에도 잡고 있으면 예전 방향을 지키되, 도는 화면에서는 함께 돈다.
-            camera.held &= camera.free.is_none();
+            // 길을 따라 스스로 도는 화면은 구역마다 방향이 같아 지킬 것이 없다.
+            camera.held &= camera.free.is_none() && !matches!(own, Some(View::Chase { way: Way::Road(_), .. }));
             camera.heading = if !camera.held { dir } else if turned { camera.heading } else { Quat::from_rotation_y(turn(was, camera.dir)) * camera.heading };
             // 조금 돌린 동안에는 여전히 좌우로 걷는다.
             if let Some((side, _)) = askew.filter(|(_, by)| *by < ASKEW[1]) {
@@ -1210,7 +1246,9 @@ mod tests {
     /// 설 수 있는 자리에서 두 번 뛰어도 화면이 돌지 않는다. 경계는 뛰어 닿는 높이보다 위에 있다.
     #[test]
     fn no_jump_turns_the_view() {
-        for place in PLACES {
+        for place in PLACES.into_iter().chain([Place::Roof]) {
+            // 두 번 뛰기는 뒤의 층에서 배우므로, 길이 머리 위로 지나는 너새의 지붕은 한 번 뛰는 높이까지, 길에서 6m 안만 본다.
+            let reach = if place == Place::Roof { 3.2 } else { 6.0 };
             let mut level = Level::of(place);
             let floor = level.floor_mut().clone();
             let solid: Vec<&Block> = level.blocks.iter().filter(|b| b.solid()).collect();
@@ -1219,7 +1257,10 @@ mod tests {
                 for (x, z) in steps(b.half.x).flat_map(|x| steps(b.half.z).map(move |z| (x, z))) {
                     let p = b.center + Vec3::new(x, b.half.y + 0.51, z);
                     let Some(here) = floor.zone(p, None).filter(|_| solid.iter().all(|c| c.push_out(p, 0.45).is_none())) else { continue };
-                    let free = solid.iter().filter_map(|b| b.ray(p, Vec3::Y * 6.5)).fold(6.5f32, |low, (t, _)| low.min(t * 6.5 - 0.5)).min(6.0);
+                    if place == Place::Roof && nearest(&crate::roof::ROAD, p).1.distance(p) > 6.0 {
+                        continue;
+                    }
+                    let free = solid.iter().filter_map(|b| b.ray(p, Vec3::Y * 6.5)).fold(6.5f32, |low, (t, _)| low.min(t * 6.5 - 0.5)).min(reach);
                     let top = p + Vec3::Y * free;
                     let Some(there) = floor.zone(top, Some(here)) else { continue };
                     let turned = floor.zones[here].view.dir(p).angle_between(floor.zones[there].view.dir(top)).to_degrees();
@@ -1246,7 +1287,7 @@ mod tests {
     /// 화면의 수는 방과, 둘이 함께 보겠다고 적은 구역이 정한다. 그 밖에는 붙어 있든 끝에서 끝까지 벌어지든 바뀌지 않는다.
     #[test]
     fn distance_never_changes_the_number_of_screens() {
-        for place in PLACES {
+        for place in PLACES.into_iter().chain([Place::Roof]) {
             for room in 0..Level::of(place).floor_mut().edges.len() - 1 {
                 let mut w = World::new(Level::of(place));
                 (0..2).for_each(|i| w.join(i));
@@ -1292,7 +1333,7 @@ mod tests {
     /// 한 화면인 방은 설 수 있는 곳이 모두 그 화면에 들어온다.
     #[test]
     fn shared_rooms_fit_on_one_screen() {
-        for place in PLACES {
+        for place in PLACES.into_iter().chain([Place::Roof]) {
             let mut level = Level::of(place);
             let floor = level.floor_mut().clone();
             for &(room, view) in &floor.shared {
@@ -1329,7 +1370,7 @@ mod tests {
     /// 봇이 온 방을 지나는 동안 화면이 튀거나 홱 돌거나 뒤통수에 붙지 않는다.
     #[test]
     fn no_room_jolts_the_camera() {
-        for place in PLACES {
+        for place in PLACES.into_iter().chain([Place::Roof]) {
             for (people, calm) in [(2, false), (1, false), (1, true)] {
                 let mut w = World::new(Level::of(place));
                 w.calm = calm;
@@ -1695,7 +1736,7 @@ mod tests {
             assert_eq!(w.view(0).unwrap().dir(Vec3::X * 9.0), view.dir(Vec3::X * 9.0));
         }
         // 층마다 제 화면을 지키겠다고 적지 않은 구역은 모두 가까이에서, 적은 구역은 적은 그대로 본다.
-        for place in PLACES {
+        for place in PLACES.into_iter().chain([Place::Roof]) {
             let w = World::new(Level::of(place));
             for (n, zone) in w.level.floor.as_ref().unwrap().zones.iter().enumerate() {
                 let (view, shown) = (zone.view, w.view(n).unwrap());
