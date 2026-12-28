@@ -273,8 +273,10 @@ pub fn slash(out: &mut Vec<Instance>, path: &[(Vec3, Vec3, f32)], (skip, life): 
 /// 내리찍거나 떨어져 내린 자리에서 낮게 퍼지는 먼지와 튀는 불티.
 pub fn slam(out: &mut Vec<Instance>, at: Vec3, size: f32, age: f32) {
     let seed = (at.x * 37.0 + at.z * 91.0) as i32 as u32;
-    let p = age / 24.0;
-    for k in 0..if p < 1.0 { 10 } else { 0 } {
+    // 온몸으로 내려찍은 먼지는 충격의 고리가 지나간 뒤에 솟는다.
+    let late = age - if size > 1.5 { 7.0 } else { 0.0 };
+    let p = late / 24.0;
+    for k in 0..if (0.0..1.0).contains(&p) { 10 } else { 0 } {
         let way = Quat::from_rotation_y((k as f32 + random(seed.wrapping_add(k)) * 0.6) * TAU / 10.0) * Vec3::X;
         let far = size * (0.3 + 0.9 * (1.0 - (1.0 - p).powi(3)));
         puff(out, at + way * far + Vec3::Y * (0.12 + 0.2 * p), size * 0.8, hex(0x9a958e), (seed.wrapping_add(k), p));
@@ -295,12 +297,12 @@ pub fn slam(out: &mut Vec<Instance>, at: Vec3, size: f32, age: f32) {
         let run = |ticks: f32| Some(age / ticks).filter(|p| *p < 1.0);
         ring(out, at + Vec3::Y * 0.05, sim::POUND_RADIUS * 2.0, 0xffdca8, run(26.0));
         impact(out, at - Vec3::Y * 0.3, 2.4, 0xffb060, run(9.0), seed);
-        // 먼지는 고리를 뒤따라 둘레에서만 솟아 몸을 가리지 않는다.
-        for k in 0..5 {
-            let way = Quat::from_rotation_y((k as f32 + random(seed + k) * 0.5) * TAU / 5.0) * Vec3::X;
-            burst(out, at + way * (2.0 + 0.9 * (age / 34.0).min(1.0)), 1.1, GRIT, (seed + k, age / 34.0));
-        }
         rubble(out, at, age, (12, 0.22), GRIT, seed ^ 9);
+        // 흙은 둘레에서만 솟아 몸을 가리지 않는다.
+        for k in 0..if late >= 0.0 { 5 } else { 0 } {
+            let way = Quat::from_rotation_y((k as f32 + random(seed + k) * 0.5) * TAU / 5.0) * Vec3::X;
+            burst(out, at + way * (2.0 + 0.9 * (late / 34.0).min(1.0)), 1.1, GRIT, (seed + k, late / 34.0));
+        }
     }
 }
 
@@ -340,8 +342,9 @@ pub fn step(out: &mut Vec<Instance>, (kind, at, size, age): (Step, Vec3, f32, f3
             rubble(out, at, age, (5, 0.10), GRIT, seed);
         }
         Step::Latch => {
-            sparks(out, at, age, (8, 4.0), seed);
-            ring(out, at, 1.8, GOLD, run(16.0));
+            // 겨눈 고리의 테두리 밖까지 번져야 물린 줄 안다.
+            impact(out, at, 4.4, 0xfff0c0, run(12.0), seed);
+            sparks(out, at, age, (12, 7.0), seed);
         }
         Step::Swing => {
             impact(out, at, 1.6, GOLD, run(14.0), seed);
@@ -503,6 +506,8 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: Option<(u32, u32)>,
     for (n, notice) in world.notices.iter().enumerate() {
         let still = held.filter(|h| notice.tick <= h.0).map_or(0, |h| h.1);
         let age = (world.tick - notice.tick + still) as f32 + t;
+        // 앞선 알림이 먼저 지워져도 그림이 튀지 않게, 함께 지워질 것들 사이의 차례만 센다.
+        let n = world.notices[..n].iter().filter(|o| o.tick == notice.tick && o.event.ticks() == notice.event.ticks()).count();
         let seed = notice.tick.wrapping_mul(31).wrapping_add(n as u32 * 97);
         let at = notice.pos;
         // `ticks`틱 동안 0에서 1로 간다.
@@ -865,6 +870,19 @@ mod tests {
             assert!(drawn(3) > 0, "{event:?}");
             assert_eq!(drawn(event.ticks()), 0, "{event:?}");
         }
+        // 앞선 알림이 지워져도 날던 동전은 제 길로 난다. 함께 나온 동전은 길이 다르다.
+        let coins = |older: &[Notice]| {
+            let mut world = World::new(Level::greybox());
+            world.tick = 1010;
+            let coin = Notice { event: Event::Coin, pos: Vec3::ONE, tick: 1000 };
+            world.notices = [older, &[coin.clone(), coin]].concat();
+            let mut out = vec![];
+            notices(&mut out, &world, None, 0.5);
+            out.iter().map(|i| i.model).collect::<Vec<_>>()
+        };
+        let alone = coins(&[]);
+        assert_ne!(alone[..alone.len() / 2], alone[alone.len() / 2..]);
+        assert!(coins(&[Notice { event: Event::Slip, pos: Vec3::ONE, tick: 990 }]).ends_with(&alone));
         // 대화로 규칙이 멈춰도 끝까지 진행하고, 그 뒤의 알림은 처음부터 그린다.
         world.notices = vec![Notice { event: Event::Fanfare, pos: Vec3::ONE, tick: 999 }];
         for (held, blooms) in [(Some((1000, 5)), true), (Some((1000, 90)), false), (Some((998, 90)), true)] {

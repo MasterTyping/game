@@ -1454,9 +1454,9 @@ pub fn actors(
     for (_, p) in players() {
         let State::Bubble { ticks } = p.state else { continue };
         let color = Vec4::new(0.6, 0.9, 1.0, 0.2);
-        // 작게 맺혀 몸보다 크게 부풀었다가 제 크기로 잦아든다.
+        // 멈칫한 사이에도 몸을 다 감싸고, 크게 부풀었다가 제 크기로 잦아든다.
         let rest = 1.0 - ((ticks as f32 + t) / 14.0).min(1.0);
-        let size = 2.3 * (1.0 - rest.powi(3) * 0.8 + 0.25 * (rest * PI).sin());
+        let size = 2.3 * (1.0 - rest.powi(3) * 0.3 + 0.25 * (rest * PI).sin());
         out.push(instance(Ball, p.prev_pos.lerp(p.pos, t), Quat::IDENTITY, Vec3::splat(size), color, BUBBLE));
     }
     for s in world.level.switches.iter().filter(|s| matches!(s.kind, SwitchKind::Orb(_)) && s.on_until == 0) {
