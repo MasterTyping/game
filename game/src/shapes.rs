@@ -852,6 +852,10 @@ pub enum Shape {
     WellPane,
     WellGlass,
     CurtainArch,
+    /// 굽은 비탈의 밑에 걸린 벽돌 천장 한 칸. 원점은 길의 가운데의 천장 꼭대기고 바깥이 -z다.
+    BrickArc,
+    /// 원점은 천장이 시작되는 높이다.
+    BrickFoot,
     // ---- 성의 심장 ----
     /// 구르는 방. 테와 바늘과 뒷벽과 쇠 활의 원점은 굴대고, 바닥 셋은 윗면의 가운데다. 크기는 `assets/dressing/stump.py`에 있다.
     StumpTower,

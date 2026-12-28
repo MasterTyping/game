@@ -103,6 +103,7 @@ const ROUTES: &[Route] = &[
         let hung = w.players[i].as_ref().unwrap().hook.is_some();
         Input { special: t % 20 == 10 && !hung, ..gather(w, i, at(CURTAIN, 33.0, 21.0, -1.0), at(CURTAIN, 39.0, 23.0, 1.0)) }
     }),
+    route("위층의 서쪽 이정표", at(CURTAIN, 10.64, 12.0, 0.0), 200, |w, i, _| go(w, i, at(CURTAIN, 14.0, 12.0, 2.0))),
     route("동쪽 갱", at(GLASS, 18.68, 0.0, -0.49), 960, |w, i, t| {
         let p = w.players[i].as_ref().unwrap();
         let (b, y, x) = (Bot::new(w, i, p), p.pos.y, glass::spot(1, 15.8, 0.0, 0.0));

@@ -1,17 +1,20 @@
 //! 커튼 회랑. 구불구불 갈라진 아래층을 동쪽으로 뚫고 가서, 매달린 위층을 서쪽으로 되돌아온다.
 //!
 //! 둘째 커튼은 달빛을 막고 있다. 깨면 빛이 거울까지 쏟아지고, 그 거울로 문 위의 눈을 깨워야 갈라진 바닥으로 나간다.
+//! 위층은 갱을 나서면 빈 우물을 두고 두 굽은 비탈로 갈라져, 서로를 보며 오르내린 뒤 새싹 앞에서 다시 만난다.
+//!
 //! 그 너머는 바닥이 길이로 찢어져 있다. 남은 두 커튼을 깰 때마다 빛이 다음 뭍으로 쏟아지고, 끝의 거울로 갱을 막은 눈을 깨운다.
 
-use glam::Vec3;
+use glam::{Quat, Vec3};
 
 use super::falls::swing;
 use super::floor::{CURTAIN, DASH, HOOK, NARROW, NAVE, SPANS, along, at, base, blade, chase, coins, drape, ragged, reach, ride, stone};
 use super::light::{self, Lamp};
+use super::rain::lie;
 use super::works;
 use crate::camera::{BEHIND, Pose, Shot, View};
 use crate::castle::HEDGE;
-use crate::level::{EnemyKind, Hook, Level, Look, SwitchKind};
+use crate::level::{Block, EnemyKind, Hook, Level, Look, SwitchKind};
 use crate::rooms::{Bot, slide};
 use crate::rpg::{Element, Skill};
 use crate::{Input, World};
@@ -41,6 +44,89 @@ const VEILS: [f32; 2] = [85.5, 100.5];
 /// 바닥이 길이로 찢어진 데와, 찢긴 틈이 구불거리는 너비.
 pub const TORN: [[f32; 2]; 2] = [[57.0, 80.0], [112.0, 127.5]];
 const REACH: f32 = 4.4;
+
+/// 갈라진 위층의 마루와, 거기서 두 갈래가 합쳐지는 데까지의 길이.
+const CREST: f32 = 111.0;
+const ARM: f32 = 15.0;
+/// 비탈이 도는 반지름과, 그 가운데가 방의 가운데를 넘어간 거리. 길의 반폭.
+pub const BEND: f32 = 26.34;
+pub const SHIFT: f32 = 17.14;
+const HALF: f32 = 3.6;
+/// 난간의 너비와 높이. 이보다 높으면 화면이 벽으로 친다.
+const KERB: [f32; 2] = [0.35, 0.75];
+const PIECES: i32 = 16;
+
+/// 위층의 두 갈래. `side`는 북쪽이 음수다. 높이는 x만으로 정해져, 굽은 조각들이 한 비탈에 놓인다.
+pub fn ramp(side: f32, x: f32) -> Vec3 {
+    let far = (x - CREST).clamp(-ARM, ARM);
+    Vec3::new(x, 12.0 + 0.2 * (ARM - far.abs()), side * ((BEND * BEND - far * far).sqrt() - SHIFT))
+}
+
+/// 비탈 조각의 이음매.
+fn joint(k: i32) -> f32 {
+    CREST + BEND * ((ARM / BEND).asin() * (k as f32 / (PIECES / 2) as f32 - 1.0)).sin()
+}
+
+/// 두 굽은 비탈과 그 앞뒤의 넓은 뭍. 가운데의 우물은 빙 둘러 막는다.
+fn fork(l: &mut Level) {
+    let [west, east] = [CREST - ARM, CREST + ARM];
+    for (x, z) in [([east, 131.0], 9.0), ([131.0, 132.0], 5.0), ([91.0, west], 9.0)] {
+        l.wall(v(x[0], 11.3, -z), v(x[1], 12.0, z), Look::Stage);
+    }
+    // 우물의 뾰족한 두 끝은 비탈과 한 면으로 메우고, 그 앞을 막는다.
+    for way in [-1.0f32, 1.0] {
+        let rot = Quat::from_rotation_z(-way * 0.2f32.atan());
+        let [tip, end] = [CREST + way * (ARM - 2.5), CREST + way * ARM];
+        let center = v((tip + end) / 2.0, 12.25, 0.0) - rot * Vec3::Y * 0.35;
+        l.blocks.push(Block { center, half: Vec3::new(1.25 * 1.04f32.sqrt(), 0.35, 4.6), rot, look: Look::Stage });
+        let lip = |deep: f32| [tip.min(tip + way * deep), tip.max(tip + way * deep)];
+        let [kerb, shut] = [lip(KERB[0]), lip(-0.4)];
+        l.wall(v(kerb[0], 12.2, -2.0), v(kerb[1], 12.5 + KERB[1], 2.0), Look::Stage);
+        l.wall(v(shut[0], 11.0, -2.6), v(shut[1], 60.0, 2.6), Look::Unseen);
+    }
+    for side in [-1.0f32, 1.0] {
+        let mut wall = |x: [f32; 2], y: [f32; 2], z: [f32; 2], look: Look| {
+            let z = z.map(|z| z * side);
+            l.wall(v(x[0], y[0], z[0].min(z[1])), v(x[1], y[1], z[0].max(z[1])), look);
+        };
+        for x in [[east, 131.0], [91.0, west]] {
+            wall(x, [12.0, 12.0 + KERB[1]], [9.0 - KERB[0], 9.0], Look::Stage);
+            wall([x[0] - 0.4, x[1] + 0.4], [11.0, 60.0], [9.0, 9.4], Look::Unseen);
+        }
+        // 서쪽 끝의 모서리와, 갱 앞에서 낮게만 보이는 벽의 앞.
+        wall([91.0, 91.0 + KERB[0]], [12.0, 12.0 + KERB[1]], [5.0, 9.0], Look::Stage);
+        wall([90.6, 91.0], [11.0, 60.0], [5.0, 9.4], Look::Unseen);
+        wall([131.0 - KERB[0], 131.0], [12.0, 12.0 + KERB[1]], [5.0, 9.0], Look::Stage);
+        // 마루의 접힌 금은 반듯한 돌로 덮는다.
+        wall([CREST - 0.4, CREST + 0.4], [14.2, 14.92], [5.6, 12.8], Look::Stage);
+        for k in 0..PIECES {
+            let [a, b] = [k, k + 1].map(|k| spot(ramp(side, joint(k))));
+            let (middle, rot, long) = lie(a, b);
+            // 마루에서는 겹치지 않고 조금 모자라게 끝난다.
+            let [back, front] = [if k == PIECES / 2 { -0.14 } else { 0.2 }, if k == PIECES / 2 - 1 { -0.14 } else { 0.2 }];
+            let half = Vec3::new((long + back + front) / 2.0, 0.35, HALF);
+            l.blocks.push(Block { center: middle + rot * Vec3::new((front - back) / 2.0, -0.35, 0.0), half, rot, look: Look::Stage });
+            let flat = (b - a).with_y(0.0);
+            let turn = Quat::from_rotation_y(f32::atan2(-flat.z, flat.x));
+            for edge in [-1.0f32, 1.0] {
+                // 바깥쪽의 끝 조각은 넓은 뭍 위라 난간이 없다.
+                if edge == side && (k == 0 || k == PIECES - 1) {
+                    continue;
+                }
+                let kerb = Vec3::new(long / 2.0 + if edge == side { 0.15 } else { -0.1 }, KERB[1] / 2.0, KERB[0] / 2.0);
+                l.blocks.push(Block { center: middle + rot * Vec3::new(0.0, kerb.y, edge * (HALF - kerb.z)), half: kerb, rot, look: Look::Stage });
+                // 보이지 않는 벽은 비탈을 따라 돌되 곧게 선다.
+                let low = a.y.min(b.y) - 1.6;
+                let shut = Vec3::new(flat.length() / 2.0 + 0.35, (60.0 - low) / 2.0, 0.2);
+                l.blocks.push(Block { center: middle.with_y(low + shut.y) + turn * Vec3::Z * edge * (HALF + shut.z), half: shut, rot: turn, look: Look::Unseen });
+            }
+        }
+        for (x, z) in [(122.0, [2.4, 11.1]), (114.0, [5.0, 13.0]), (106.0, [4.6, 12.8])] {
+            let z = z.map(|z| z * side);
+            drape(l, v(x, 0.0, 0.0).x, [z[0].min(z[1]), z[0].max(z[1])], [ramp(side, x).y - 0.2, 20.0, 60.0]);
+        }
+    }
+}
 
 fn v(x: f32, y: f32, z: f32) -> Vec3 {
     at(CURTAIN, x, y, z)
@@ -205,7 +291,7 @@ pub(crate) fn build(l: &mut Level) {
             let z = z.map(|z| z * side);
             l.wall(v(x[0], y[0], z[0].min(z[1])), v(x[1], y[1], z[0].max(z[1])), look);
         };
-        wall(l, [-1.0, 131.0], [11.4, 60.0], [5.0, 5.4], Look::Unseen);
+        wall(l, [-1.0, 91.0], [11.4, 60.0], [5.0, 5.4], Look::Unseen);
         // 옆에서 볼 때 앞을 가리는 남쪽 것은 낮게만 보인다.
         wall(l, [131.0, 131.8], [0.0, 30.0], [5.0, 14.0], if side < 0.0 { Look::Stage } else { Look::Low(2.0) });
         wall(l, [131.0, 151.0], [0.0, 60.0], [5.0, 5.4], Look::Unseen);
@@ -215,7 +301,8 @@ pub(crate) fn build(l: &mut Level) {
         // 거울과 눈을 가릴 데에는 세우지 않는다.
         for x in [18.0, 56.0, 76.0, 93.0] {
             wall(l, [x - 0.65, x + 0.65], [0.0, 11.3], [4.6, 5.8], Look::Stage);
-            // 위층 난간 밖으로 부러진 기둥이 솟아 있다.
+            // 위층 난간 밖으로 부러진 기둥이 솟아 있다. 동쪽 것은 넓은 뭍을 받친다.
+            if x > 90.0 { continue }
             wall(l, [x - 0.6, x + 0.6], [11.3, 13.4 + (x * 1.3 + side).sin().abs() * 3.6], [5.6, 6.7], Look::Stage);
         }
         // 옆 복도의 높은 선반. 동전만 있고, 끝에서 가운데 길로 내려온다.
@@ -256,15 +343,15 @@ pub(crate) fn build(l: &mut Level) {
     l.add_fruit(v(146.0, 0.8, 0.0), true);
 
     // 위층
-    for span in [[91.0, 132.0], [30.0, 58.0], [0.0, 20.0]] {
+    fork(l);
+    for span in [[30.0, 58.0], [0.0, 20.0]] {
         l.wall(v(span[0], 11.3, north), v(span[1], 12.0, south), Look::Stage);
     }
     for (x, way) in [(91.0, -1.0), (30.0, -1.0), (20.0, 1.0)] {
         ragged(l, o + x, way, NARROW, 1.6, [11.3, 12.0]);
     }
     l.wall(v(58.0, 11.3, north), v(72.0, 19.2, south), Look::Stage);
-    // 짧은 숨으로 셋을 잇달아 깬다.
-    for (x, low) in [(122.0, 12.0), (114.0, 12.0), (106.0, 12.0), (86.5, 11.3), (25.0, 9.0)] {
+    for (x, low) in [(86.5, 11.3), (25.0, 9.0)] {
         drape(l, o + x, NARROW, [low, 20.0, 60.0]);
     }
     for (span, top) in [([72.0, 91.0], 6.0), ([20.0, 30.0], 6.0)] {
@@ -281,7 +368,7 @@ pub(crate) fn build(l: &mut Level) {
 
     coins(l, v(45.4, 3.2, 0.0), Vec3::X * 1.6, 3);
     coins(l, v(62.0, 20.0, 0.0), Vec3::X * 1.6, 4);
-    for (x, y, big) in [(39.0, 0.8, false), (55.0, 0.8, false), (129.0, 0.8, true), (98.0, 12.8, false), (16.0, 12.8, true)] {
+    for (x, y, big) in [(39.0, 0.8, false), (55.0, 0.8, false), (129.0, 0.8, true), (94.0, 12.8, false), (16.0, 12.8, true)] {
         l.add_fruit(v(x, y, 0.0), big);
     }
     l.floor_mut().camps.extend([(6.5, 0.0), (54.5, 0.0), (105.5, 0.0), (127.5, 12.0), (55.0, 12.0), (14.0, 12.0)].map(|(x, y)| v(x, y, 2.0)));
@@ -292,6 +379,8 @@ pub(crate) fn build(l: &mut Level) {
     l.zone(v(-1.0, 11.0, NAVE[0]), v(16.0, 60.0, NAVE[1]), View::follow(Vec3::NEG_Z));
     // 등 뒤의 문이 몸을 가리지 않게 옆에서 들어선다.
     l.zone(v(-1.0, -20.0, NAVE[0]), v(10.5, 11.0, NAVE[1]), chase(Vec3::NEG_Z, Shot { back: 9.0, up: 4.0, ..BEHIND }));
+    // 갈라진 두 비탈에서는 우물 너머의 짝까지 한 화면에 담는다. 더 넓으면 물러난 화면이 동쪽 벽에 들어간다.
+    l.both(v(99.0, 11.0, NAVE[0]), v(125.0, 60.0, NAVE[1]), chase(Vec3::NEG_X, Shot { back: 8.6, up: 4.6, ahead: 7.0, aim: 0.0, lens: 66.0, solid: true }));
     l.zone(v(-1.0, 11.0, NAVE[0]), v(128.5, 60.0, NAVE[1]), View::behind(Vec3::NEG_X));
     // 위층에서 떨어진 사람을 받아 올리는 그물까지는 위층이다. 아래층에서 두 번 뛰어서는 닿지 않는 높이다.
     for gap in [[19.0, 31.0], [71.0, 92.0]] {
@@ -318,6 +407,12 @@ pub(crate) fn bot(b: &Bot, x: f32) -> Input {
         ..8.0 if (44.0..if b.on(LAST) { 129.0 } else { 131.6 }).contains(&x) => flood(b, x),
         ..8.0 => reach(b, v(if x > 126.0 { 134.0 } else { x + 9.0 }, 0.0)),
         _ => match x {
+            98.5.. => {
+                let z = b.p.pos.z;
+                let side = if z.abs() > 1.5 { z.signum() } else if b.i == 0 { -1.0 } else { 1.0 };
+                reach(b, spot(ramp(side, x - 4.0)).with_y(y))
+            }
+            94.5.. => reach(b, v(93.0, 12.0)),
             91.0.. => reach(b, v(x - 9.0, 12.0)),
             72.0.. => ride(b, 2, v(68.0, 19.2)),
             58.0.. => reach(b, v(50.0, 12.0)),

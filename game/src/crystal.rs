@@ -9,7 +9,7 @@ pub mod well;
 pub mod whale;
 pub mod works;
 
-use glam::{Mat4, Quat, Vec3};
+use glam::{Mat4, Quat, Vec3, Vec4};
 use sim::castle::Place;
 use sim::boss::{Boss, Hazard, Prop, PropKind, RING_WIDTH};
 use sim::crystal::floor::{CURTAIN, FALLS, GLASS, RAIN, ROSE, SPANS, UNDER, YARD, at};
@@ -107,6 +107,45 @@ fn window(rig: &mut Rig, at: Vec3, size: [f32; 2], color: u32) {
     gothic::window(rig.out, rig.at + rig.rot * (at - Vec3::Z * 0.06), rig.rot, size, STONES, Some(hex(color)));
 }
 
+/// 갈라진 위층의 밑에 걸려 아래의 두 복도를 덮는 굽은 벽돌 천장. 동쪽 끝의 한 칸은 옆에서 보는 화면이라 비운다.
+fn vaults(out: &mut Vec<Instance>) {
+    // 비탈의 밑면에서 천장의 꼭대기까지와, 거기서 천장이 시작되는 데까지. 크기는 `brick.py`에 있다.
+    const CROWN: f32 = 0.75;
+    const RISE: f32 = 3.6;
+    let turn = 2.0 * (15.0 / curtain::BEND).asin() / 6.0;
+    let crown = |side: f32, angle: f32| {
+        let p = curtain::ramp(side, 111.0 + curtain::BEND * angle.sin());
+        at(CURTAIN, p.x, p.y - CROWN, p.z)
+    };
+    let color = Vec4::new(1.0, 1.0, 1.0, 1.0);
+    for side in [-1.0f32, 1.0] {
+        // 모형의 -z가 도는 쪽의 바깥을 본다.
+        let face = |angle: f32| Quat::from_rotation_y(if side < 0.0 { -angle } else { PI + angle });
+        for k in 0..5 {
+            let angle = turn * (k as f32 - 2.5);
+            let c = crown(side, angle);
+            // 기둥과 벽은 곧게 두고 높이만 비탈을 따라 민다.
+            let slope = -0.2 * angle.signum();
+            let lean = Mat4::from_cols(Vec4::new(1.0, slope, 0.0, 0.0), Vec4::Y, Vec4::Z, Vec4::W);
+            let mut bay = instance(BrickArc, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, color, BRICK);
+            bay.model = Mat4::from_translation(c) * lean * Mat4::from_quat(face(angle));
+            out.push(bay);
+        }
+        for k in 0..6 {
+            let angle = turn * (k as f32 - 3.0);
+            let c = crown(side, angle);
+            let way = Vec3::new(angle.sin(), 0.0, side * angle.cos());
+            for edge in [-1.0f32, 1.0] {
+                // 마지막 눈을 비추는 화면을 가릴 남쪽 안의 둘은 비운다.
+                if side > 0.0 && edge < 0.0 && k > 3 {
+                    continue;
+                }
+                out.push(instance(BrickFoot, c + way * edge * RISE - Vec3::Y * RISE, face(angle), Vec3::ONE, color, BRICK));
+            }
+        }
+    }
+}
+
 /// 물길 가에 두른 돌. `from`에서 `to`까지다.
 fn kerbs(rig: &mut Rig, from: Vec3, to: Vec3) {
     let way = to - from;
@@ -193,13 +232,15 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
 
     // 매달린 위층의 난간
     for z in [-4.9, 4.9] {
-        for [west, east] in [[0.0, 20.0], [30.0, 58.0], [91.0, 131.0]] {
+        for [west, east] in [[0.0, 20.0], [30.0, 58.0]] {
             rig.part(Box, at(CURTAIN, (west + east) / 2.0, 12.55, z).to_array(), [east - west, 0.12, 0.16], IRON);
             for i in 0..((east - west) / 2.0) as u32 {
                 rig.part(Box, at(CURTAIN, west + 1.0 + i as f32 * 2.0, 12.25, z).to_array(), [0.12, 0.5, 0.12], STONES);
             }
         }
     }
+
+    vaults(rig.out);
 
     // 복도마다 기둥에서 바깥벽으로 걸쳐 있던 홍예. 저마다 높이가 다르다.
     for (n, x) in [18.0, 56.0, 76.0, 93.0].into_iter().enumerate() {

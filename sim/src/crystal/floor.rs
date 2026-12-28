@@ -700,6 +700,79 @@ mod tests {
         w.players[i].as_mut().unwrap().seat(feet + Vec3::Y * RADIUS, facing);
     }
 
+    /// 위층의 두 비탈은 어느 줄로 어느 쪽으로 걸어도 턱에 걸리거나 꺼지지 않고(달려서 마루를 넘을 때만 살짝 뜬다), 난간과 우물의 끝에서 밀고 뛰어도 길을 벗어나지 않는다.
+    #[test]
+    fn both_ramps_carry_everyone_and_let_nobody_out() {
+        let up = || {
+            let mut w = greenhouse(&[0]);
+            w.party.learn(Skill::DoubleJump);
+            w.level.blocks.iter_mut().filter(|b| b.look == Look::Crystal).for_each(|b| b.remove());
+            w
+        };
+        let local = |w: &World| w.players[0].as_ref().unwrap().pos - at(CURTAIN, 0.0, RADIUS, 0.0);
+        // 길의 가운데에서 바깥쪽으로 `off`만큼 비켜선 줄
+        let line = |side: f32, x: f32, off: f32| {
+            let c = curtain::ramp(side, x);
+            let out = Vec3::new(x - 111.0, 0.0, side * (c.z.abs() + curtain::SHIFT)).normalize();
+            c + out * off
+        };
+        let push = |w: &mut World, way: Vec3, speed: f32, jump: bool| {
+            let c = &w.cameras[0];
+            let stick = glam::Vec2::new(way.dot(c.right()), way.dot(Vec3::Y.cross(c.right()))) * speed;
+            w.step([Input { stick, jump, ..IDLE }, IDLE]);
+        };
+        for side in [-1.0f32, 1.0] {
+            for (from, to) in [(125.0f32, 97.0f32), (97.0, 125.0)] {
+                for (off, speed) in [-2.4f32, -1.2, 0.0, 1.2, 2.4].into_iter().flat_map(|o| [0.3, 0.6, 1.0].map(|s| (o, s))) {
+                    let mut w = up();
+                    let step = (to - from).signum();
+                    let start = line(side, from, off);
+                    let ground = |p: Vec3| 12.0 + 0.2 * (15.0 - (p.x - 111.0).abs()).max(0.0);
+                    put(&mut w, 0, at(CURTAIN, start.x, ground(start) + 0.05, start.z), Vec3::X * step);
+                    let mut air = 0;
+                    for t in 0..1500 {
+                        let p = local(&w);
+                        if (p.x - to) * step > -1.0 {
+                            break;
+                        }
+                        push(&mut w, (line(side, p.x + step * 2.0, off) - p).with_y(0.0).normalize(), speed, false);
+                        let p = local(&w);
+                        air = if w.players[0].as_ref().unwrap().ground.is_none() { air + 1 } else { 0 };
+                        assert!(t < 1499 && air < 30 && (-0.1..0.8).contains(&(p.y - ground(p))), "{side} {from} 줄 {off} 빠르기 {speed}: {p} 뜬 틱 {air}");
+                    }
+                }
+            }
+            for x in (0..29).map(|n| 97.0 + n as f32) {
+                for edge in [-1.0f32, 1.0] {
+                    let mut w = up();
+                    let start = line(side, x, 0.0);
+                    put(&mut w, 0, at(CURTAIN, x, start.y + 0.05, start.z), Vec3::X);
+                    for t in 0..150 {
+                        push(&mut w, (line(side, x, edge) - start).with_y(0.0), 1.0, t % 25 < 12);
+                        let p = local(&w);
+                        assert!(p.y > 11.9 && p.z * side > -9.3 && p.z.abs() < 13.6, "{side} {x} {edge}: {p}");
+                    }
+                }
+            }
+        }
+        // 넓은 뭍에서 사방으로, 우물의 두 끝에서는 우물 쪽으로 민다.
+        for (x, z) in [(128.5f32, 7.0f32), (128.5, -7.0), (93.5, 7.0), (93.5, -7.0), (125.0, 0.0), (97.0, 0.0)] {
+            for turn in 0..12 {
+                let mut w = up();
+                put(&mut w, 0, at(CURTAIN, x, 12.6, z), Vec3::X);
+                let way = Quat::from_rotation_y(turn as f32 * TAU / 12.0) * Vec3::X;
+                for t in 0..90 {
+                    push(&mut w, way, 1.0, t % 25 < 12);
+                    let p = local(&w);
+                    if p.x < 91.5 || p.x > 131.0 {
+                        break;
+                    }
+                    assert!(p.y > 11.9, "{x} {z} {turn}: {p}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn every_door_and_camp_stands_on_firm_ground() {
         let mut w = greenhouse(&[0, 1]);
