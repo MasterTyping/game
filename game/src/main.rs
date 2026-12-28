@@ -43,6 +43,7 @@ mod thief;
 mod throne;
 mod title;
 mod ui;
+mod weather;
 mod works;
 mod worn;
 
@@ -890,8 +891,7 @@ impl App {
         if let Some(console) = &self.console {
             pads::draw(&mut ui, console, &self.settings.pad, &self.connected(), true, self.started.elapsed().as_secs_f32());
         }
-        // 화면을 차분하게 두면 촛불이 흔들리지 않는다.
-        let mood = hall::Mood { flicker: if self.settings.calm { 0.0 } else { self.mood.flicker }, ..self.mood };
+        let mood = self.mood.at(time, self.settings.calm);
         Frame { veil, under, views, heroes, instances, bones, ui: ui.quads, time, sky: models::sky(&self.world.level, self.settings.calm), mood, lamps: self.lamps.clone() }
     }
 

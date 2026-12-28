@@ -8,9 +8,10 @@ use sim::World;
 
 use crate::models::{hex, random};
 use crate::render::Instance;
+use crate::weather::{self, DUSK, Weather};
 use crate::{fx, worn};
 
-/// 마을을 지나는 바람. 1초에 가는 거리다.
+/// 마을을 지나는 바람. 1초에 가는 거리이고 `Weather::wind`를 곱해 쓴다.
 const WIND: Vec3 = Vec3::new(0.55, 0.0, 0.22);
 /// 이보다 먼 것은 그리지 않는다.
 const FAR: f32 = 30.0;
@@ -19,10 +20,12 @@ const CELL: f32 = 3.5;
 
 /// `chimneys`는 굴뚝의 아가리, `lamps`는 불꽃의 자리다. `time`은 초이고 `t`는 지난 틱에서 지금까지의 0~1이다.
 pub fn air(out: &mut Vec<Instance>, world: &World, time: f32, t: f32, chimneys: &[Vec3], lamps: &[Vec3]) {
+    let weather = weather::of(world.place()).unwrap_or(&DUSK);
+    let wind = WIND * weather.wind;
     let eyes: Vec<Vec3> = world.players.iter().flatten().map(|p| p.prev_pos.lerp(p.pos, t)).collect();
     let far = |at: Vec3| eyes.iter().map(|e| e.distance(at)).fold(f32::INFINITY, f32::min);
     for (n, &at) in chimneys.iter().enumerate() {
-        smoke(out, at, time, n as u32 * 97 + 5);
+        smoke(out, at, wind, time, n as u32 * 97 + 5);
     }
     for (n, &at) in lamps.iter().enumerate() {
         let near = ((FAR * 0.6 - far(at)) / 6.0).clamp(0.0, 1.0);
@@ -30,7 +33,7 @@ pub fn air(out: &mut Vec<Instance>, world: &World, time: f32, t: f32, chimneys: 
             let luck = |k: u32| random(n as u32 * 41 + i * 7 + k);
             let p = (time * (0.16 + 0.10 * luck(0)) + luck(1)).fract();
             let curl = p * 5.0 + luck(2) * TAU;
-            let spot = at + Vec3::new(curl.sin(), 0.0, curl.cos()) * 0.18 * p + WIND * p * 1.1 + Vec3::Y * p * (0.8 + 0.9 * luck(3));
+            let spot = at + Vec3::new(curl.sin(), 0.0, curl.cos()) * 0.18 * p + wind * p * 1.1 + Vec3::Y * p * (0.8 + 0.9 * luck(3));
             // 늘 오르지 않고 이따금 튄다.
             let lit = near * (p * PI).sin() * (0.35 + 0.65 * (time * 0.9 + luck(4) * TAU).sin().max(0.0));
             fx::sprite(out, spot, 0.07 + 0.07 * luck(5), (hex(0xff9240), lit), (1, luck(6), 0.0));
@@ -50,7 +53,7 @@ pub fn air(out: &mut Vec<Instance>, world: &World, time: f32, t: f32, chimneys: 
             let near = ((10.0 - far(middle)) / 4.0).clamp(0.0, 1.0);
             if near > 0.0 {
                 let ground = world.level.ground_below(middle + Vec3::Y).map_or(eye.y - 1.0, |g| middle.y + 1.0 - g.dist);
-                drift(out, middle.with_y(ground), near, time, (cell.x * 7919 + cell.y * 104_729) as u32);
+                drift(out, middle.with_y(ground), near, weather, time, (cell.x * 7919 + cell.y * 104_729) as u32);
             }
         }
     }
@@ -83,12 +86,12 @@ pub fn drips(out: &mut Vec<Instance>, world: &World, time: f32, eaves: &[[Vec3; 
 }
 
 /// 느리게 풀리며 바람에 눕는 연기 한 줄기.
-fn smoke(out: &mut Vec<Instance>, at: Vec3, time: f32, seed: u32) {
+fn smoke(out: &mut Vec<Instance>, at: Vec3, wind: Vec3, time: f32, seed: u32) {
     const COUNT: u32 = 16;
     for i in 0..COUNT {
         let life = time * 0.075 + i as f32 / COUNT as f32;
         let (p, turn) = (life.fract(), seed.wrapping_add(i * 13 + life as u32 * 101));
-        let lean = WIND * 9.0 * p * p + Vec3::new((p * 7.0 + time * 0.3).sin(), 0.0, (p * 5.0).cos()) * 0.35 * p;
+        let lean = wind * 9.0 * p * p + Vec3::new((p * 7.0 + time * 0.3).sin(), 0.0, (p * 5.0).cos()) * 0.35 * p;
         let spot = at + Vec3::Y * 6.5 * p * (1.0 - 0.25 * p) + lean;
         // 아가리에서는 짙고 좁고, 오를수록 넓게 풀려 하늘에 섞인다.
         let thick = 1.5 * (p * 12.0).min(1.0) * (1.0 - p).powf(1.4);
@@ -97,21 +100,24 @@ fn smoke(out: &mut Vec<Instance>, at: Vec3, time: f32, seed: u32) {
 }
 
 /// 한 칸의 공기. 티끌 둘과, 몇 칸에 하나씩 잎이나 안개가 있다.
-fn drift(out: &mut Vec<Instance>, foot: Vec3, near: f32, time: f32, seed: u32) {
+fn drift(out: &mut Vec<Instance>, foot: Vec3, near: f32, weather: &Weather, time: f32, seed: u32) {
+    let wind = WIND * weather.wind;
     let luck = |k: u32| random(seed.wrapping_add(k));
-    for i in 0..2 {
+    // 티끌은 볕에만 빛나고, 젖은 티끌과 잎은 날리지 않는다.
+    let sunny = (weather.tone.key[0] / DUSK.tone.key[0]).min(1.0);
+    for i in 0..if weather.rain > 0.0 || sunny < 0.5 { 0 } else { 2 } {
         let own = |k: u32| luck(10 + i * 9 + k);
         let p = (time * 0.06 + own(0)).fract();
         let sway = Vec3::new((time * 0.31 + own(1) * TAU).sin(), 0.5 * (time * 0.23 + own(2) * TAU).sin(), (time * 0.27 + own(3) * TAU).cos()) * 0.5;
-        let spot = foot + Vec3::new(own(4) - 0.5, 0.0, own(5) - 0.5) * CELL + sway + WIND * (p - 0.5) * 3.0 + Vec3::Y * (0.5 + 2.6 * own(6));
-        fx::sprite(out, spot, 0.035 + 0.03 * own(7), (hex(0xd8c4a0), 0.38 * near * (p * PI).sin()), (0, 0.0, 0.0));
+        let spot = foot + Vec3::new(own(4) - 0.5, 0.0, own(5) - 0.5) * CELL + sway + wind * (p - 0.5) * 3.0 + Vec3::Y * (0.5 + 2.6 * own(6));
+        fx::sprite(out, spot, 0.035 + 0.03 * own(7), (hex(0xd8c4a0), 0.38 * sunny * near * (p * PI).sin()), (0, 0.0, 0.0));
     }
     match (luck(1) * 8.0) as u32 {
-        0 | 1 => worn::leaf(out, foot, (4.2, CELL * 0.5), near, time, seed),
+        0 | 1 if weather.rain == 0.0 => worn::leaf(out, foot, (4.2, CELL * 0.5), near, time, seed),
         2 => {
             // 발목 높이로 기어가는 안개. 바닥에 닿는 자리가 드러나지 않을 만큼 옅다.
             let p = (time * 0.035 + luck(2)).fract();
-            let spot = foot + WIND * (p - 0.5) * 9.0 + Vec3::Y * 0.55;
+            let spot = foot + wind * (p - 0.5) * 9.0 + Vec3::Y * 0.55;
             fx::sprite(out, spot, 3.2 + 1.8 * p, (hex(0x7d858f), 0.6 * near * (p * PI).sin()), (11, luck(3), 0.10 + 0.3 * p));
         }
         _ => {}

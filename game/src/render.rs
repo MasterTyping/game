@@ -54,11 +54,13 @@ pub const CLOTH: u32 = 12;
 pub const SOFT: u32 = 9;
 /// `PLAIN`의 `Instance::form`: 구운 텍스처에 없는 잔결을 얹은 골렘의 돌.
 pub const HEWN: u32 = 13;
+/// `GLOW`의 `Instance::form`: 눈을 둘러싼 빗줄기 한 겹. 색에는 (반지름, 겹의 번호)가 온다. `weather::rain`이 넣는다.
+pub const POUR: u32 = 5;
 /// `PLAIN`의 `Instance::form`: 사진으로 뜬 모형. 바탕 바로 다음 층의 빨강과 초록이 법선, 파랑이 거칠기다(`shapes::load`).
 pub const SCAN: u32 = 14;
 /// `PLAIN`의 `Instance::form`: `SCAN`과 같지만 바탕의 알파로 오려 내고 바람에 흔들리는 잎.
 pub const LEAF: u32 = 15;
-/// `PLAIN`의 `Instance::form`: 비탈이면 바위, 평평하면 젖은 풀인 땅. 정점 색의 빨강이 1이면 진흙 길이고 0이면 풀이다. 셰이더의 이름은 `SOIL`이다.
+/// `PLAIN`의 `Instance::form`: 비탈이면 바위, 평평하면 젖은 풀인 땅. 정점 색의 빨강이 1이면 진흙 길이고 0이면 풀이며, 초록이 1이면 턱과 금과 돌무더기가 드러난 맨바위산이다. 셰이더의 이름은 `SOIL`이다.
 pub const EARTH: u32 = 16;
 /// `STONE`의 `Instance::form`: 그림자를 드리우지 않는 바깥벽. 달빛이 창으로 드는 자리는 셰이더의 `panes`가 정한다.
 pub const UNCAST: u32 = 10;
@@ -200,6 +202,8 @@ struct Scene {
     lamps: [[Vec4; 2]; LAMPS + FLARES],
     /// 안개가 시작하는 거리, 창이 난 벽의 처음과 끝, 트인 곳에서 먼 것이 하늘빛에 다 잠기는 거리.
     haze: Vec4,
+    /// `Weather::air`. 날씨표를 따르지 않는 층에서는 0이고 읽지 않는다.
+    air: [Vec4; 7],
 }
 
 /// 왼쪽 위와 크기(픽셀).
@@ -218,8 +222,8 @@ pub enum Sky {
     Hush = -2,
     /// 옥좌의 새벽
     Dawn = -3,
-    /// 비가 갠 해 질 녘. 해는 `Mood::sun`에 떠 있다.
-    Dusk = -4,
+    /// 층이 고른 `weather::Weather`. 해나 달은 `Mood::sun`에 떠 있다.
+    Weather = -4,
 }
 
 /// 한 번에 그릴 것.
@@ -665,6 +669,7 @@ impl Renderer {
                 lamps: lit,
                 // 멀리서 옆으로 보는 화면에서도 눈과 사람 사이에는 안개가 없다.
                 haze: Vec4::new((pose.eye.distance(pose.target) + 6.0).max(12.0), mood.ends.x, mood.ends.y, mood.far),
+                air: mood.weather.map_or([Vec4::ZERO; 7], |w| w.air(mood.flash)),
             };
             self.queue.write_buffer(buffer, 0, bytemuck::bytes_of(&scene));
         }
