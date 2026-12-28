@@ -2791,7 +2791,7 @@ fn shine(in: Varying) -> vec4f {
             let body = pow(facing, 1.8) * (0.10 + 0.80 * smoothstep(0.42, 0.85, streak));
             let up = in.world.y * 5.0 - rise * 2.6;
             let mote = smoothstep(0.62, 0.74, noise(vec3f(cos(angle) * 11.0 + up * 0.7, up, sin(angle) * 11.0 - up * 0.5)) * 0.6 + noise(vec3f(cos(angle) * 23.0 - up, up * 2.1 + cos(angle) * 5.0, sin(angle) * 23.0 + up * 0.8)) * 0.4) * facing;
-            let shown = pow(1.0 - y, 1.3) * smoothstep(0.0, 0.10, y);
+            let shown = pow(max(1.0 - y, 0.0), 1.3) * smoothstep(0.0, 0.10, y);
             return beam(dire(element, 0.36 + streak * 0.26), body * select(0.62, 1.15, element == 0u) * shown * strength, 0.30) + vec4f(ember(dire(element, 0.70), mote * 1.5), mote * 0.6) * shown * min(strength, 1.0);
         }
         case RUNE: {

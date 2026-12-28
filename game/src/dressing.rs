@@ -98,7 +98,7 @@ pub fn dress(out: &mut Vec<Instance>, level: &Level, room: Option<usize>) {
             Place::Garden => garden::dress(out, &spots, garden::GARDEN, true),
             Place::Rooms => garden::dress(out, &spots, garden::ROOMS, true),
             // 가게는 `shops::decor`가 손으로 다 놓는다.
-            Place::Shop => {}
+            Place::Shop | Place::Roof => {}
             Place::Clock => clock::dress(out, &spots),
             Place::Crystal => crystal::dress(out, &spots),
             Place::Heart => heart::dress(out, &spots),

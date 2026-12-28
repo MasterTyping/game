@@ -9,6 +9,7 @@ mod garden;
 mod heart;
 mod hub;
 mod ramparts;
+mod roof;
 mod shops;
 mod throne;
 
@@ -183,6 +184,8 @@ fn tone(place: Place) -> &'static Tone {
     match place {
         Place::Hub | Place::Shop => &Tone { low: [0.076, 0.085, 0.112], high: [0.190, 0.218, 0.285], key: [1.45, 1.80, 2.60], mist: [0.036, 0.050, 0.080], density: 0.008, wet: 0.5 },
         Place::Garden | Place::Rooms => &Tone { low: [0.062, 0.074, 0.082], high: [0.150, 0.178, 0.198], key: [1.45, 1.90, 2.30], mist: [0.036, 0.052, 0.060], density: 0.009, wet: 0.4 },
+        // 비 갠 저녁. 회색 돌에 등불만 따뜻하다.
+        Place::Roof => &Tone { low: [0.080, 0.086, 0.100], high: [0.190, 0.205, 0.240], key: [1.90, 1.75, 1.60], mist: [0.050, 0.054, 0.066], density: 0.006, wet: 0.5 },
         Place::Clock => &Tone { low: [0.064, 0.071, 0.092], high: [0.145, 0.165, 0.215], key: [1.45, 1.80, 2.60], mist: [0.036, 0.050, 0.080], density: 0.009, wet: 0.35 },
         Place::Crystal => &Tone { low: [0.058, 0.078, 0.086], high: [0.150, 0.203, 0.225], key: [1.25, 1.95, 2.10], mist: [0.030, 0.054, 0.062], density: 0.009, wet: 0.5 },
         Place::Heart => &Tone { low: [0.068, 0.064, 0.096], high: [0.155, 0.146, 0.225], key: [1.30, 1.28, 1.95], mist: [0.043, 0.041, 0.078], density: 0.009, wet: 0.4 },
@@ -202,6 +205,7 @@ fn halls(floor: &Floor) -> &'static [Hall] {
         Place::Shop => shops::of(floor.keep),
         Place::Garden => &garden::HALLS,
         Place::Rooms => &garden::ROOMS,
+        Place::Roof => &roof::HALLS,
         Place::Clock => &clock::HALLS,
         Place::Crystal => &crystal::HALLS,
         Place::Heart => &heart::HALLS,
@@ -797,7 +801,7 @@ mod tests {
 
     /// 층의 모든 방을 `see`에 차례로 보여 준다.
     fn rooms(mut see: impl FnMut(&Level, &Floor, usize, &Hall)) {
-        let floors = [Place::Hub, Place::Shop, Place::Garden, Place::Rooms, Place::Clock, Place::Crystal, Place::Heart, Place::Throne].map(Level::of);
+        let floors = [Place::Hub, Place::Shop, Place::Garden, Place::Rooms, Place::Clock, Place::Crystal, Place::Heart, Place::Throne, Place::Roof].map(Level::of);
         for level in floors.into_iter().chain([Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne].map(Level::shop)) {
             let floor = level.floor.as_ref().unwrap();
             assert_eq!(halls(floor).len(), floor.visited.len(), "{:?}의 방마다 모양이 있어야 한다", floor.place);

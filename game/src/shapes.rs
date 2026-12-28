@@ -1111,6 +1111,21 @@ pub enum Shape {
     WandStem,
     WandLoop,
     WandBeads,
+    // ---- 새 1층 ----
+    // 원점과 크기는 `assets/dressing/roof.py`에 있다.
+    RoofCellarStone,
+    RoofDeck,
+    RoofRow,
+    RoofPole,
+    RoofLash,
+    RoofDoor,
+    RoofSail,
+    RoofCotA,
+    RoofCotB,
+    RoofBowl,
+    RoofTools,
+    RoofGallows,
+    RoofNet,
     // 칸은 여기까지다.
 }
 

@@ -1966,7 +1966,7 @@ pub(crate) mod report {
     fn views_report() {
         let only = std::env::var("PLACE").ok();
         // 새 방 둘은 정원을 지나며 재므로 따로 적을 때만 연다.
-        for place in PLACES.into_iter().chain([Place::Rooms]).filter(|p| only.as_ref().map_or(*p != Place::Rooms, |o| *o == format!("{p:?}"))) {
+        for place in PLACES.into_iter().chain([Place::Rooms, Place::Roof]).filter(|p| only.as_ref().map_or(*p != Place::Rooms, |o| *o == format!("{p:?}"))) {
             let mut w = World::new(Level::of(place));
             if matches!(place, Place::Heart | Place::Throne) {
                 [crate::rpg::GUST, crate::rpg::FLAME, crate::rpg::TIDE].into_iter().for_each(|n| w.party.own(n));

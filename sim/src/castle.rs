@@ -46,6 +46,8 @@ pub enum Place {
     Shop,
     /// 성의 심장 위. 아리 공주가 기다리는 마지막 무대다.
     Throne,
+    /// 새로 짓는 1층. 다 될 때까지 실행 인자로만 연다.
+    Roof,
 }
 
 /// 안뜰에서 오갈 수 있는 층과 안뜰.
@@ -62,6 +64,7 @@ impl Place {
             Place::Rooms => "층층 화단과 마른 우물",
             Place::Shop => "모리의 상점",
             Place::Throne => "무지개 옥좌",
+            Place::Roof => "너새의 지붕",
         }
     }
 
@@ -71,7 +74,7 @@ impl Place {
             Place::Garden => Some(GUST),
             Place::Clock => Some(FLAME),
             Place::Crystal => Some(TIDE),
-            Place::Hub | Place::Heart | Place::Rooms | Place::Shop | Place::Throne => None,
+            Place::Hub | Place::Heart | Place::Rooms | Place::Shop | Place::Throne | Place::Roof => None,
         }
     }
 
@@ -80,6 +83,7 @@ impl Place {
         match self {
             Place::Rooms => &[Skill::WallKick, Skill::DoubleJump, Skill::Wind, Skill::Water],
             Place::Garden => &[Skill::WallKick, Skill::DoubleJump, Skill::Beast, Skill::Wind, Skill::Water, Skill::Earth, Skill::Fire],
+            Place::Roof => &[Skill::WallKick],
             Place::Clock => &[Skill::Pound, Skill::Hook],
             Place::Crystal => &[Skill::Hook, Skill::Dash],
             Place::Hub | Place::Heart | Place::Shop | Place::Throne => &[],
@@ -89,7 +93,7 @@ impl Place {
     /// 이곳에 처음 올 때까지 끝낸 층.
     pub(crate) fn before(self) -> &'static [Place] {
         match self {
-            Place::Garden | Place::Rooms | Place::Shop => &[],
+            Place::Garden | Place::Rooms | Place::Shop | Place::Roof => &[],
             Place::Hub | Place::Clock | Place::Crystal => &[Place::Garden],
             Place::Heart => &[Place::Garden, Place::Clock, Place::Crystal],
             Place::Throne => &[Place::Garden, Place::Clock, Place::Crystal, Place::Heart],
@@ -505,6 +509,7 @@ impl Level {
             Place::Heart => heart::level(),
             Place::Throne => throne::level(),
             Place::Rooms => rooms::level(),
+            Place::Roof => crate::roof::level(),
             Place::Shop => shop::level(Place::Hub, &[]),
         };
         let floor = level.floor_mut();
@@ -850,6 +855,7 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
         Place::Heart => heart::bot(w, i),
         Place::Throne => throne::bot(w, i),
         Place::Rooms => rooms::bot(w, i),
+        Place::Roof => crate::roof::bot(w, i),
         Place::Shop => crate::shop::bot(w, i),
     }
 }
