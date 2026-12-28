@@ -1,8 +1,8 @@
 //! 원소의 옷. 들고 있는 원소에 따라 겉모습이 바뀌고, 바뀔 때 빛이 몸을 감싼다. 규칙(`sim`)에는 영향을 주지 않는다.
 
 use glam::{EulerRot, Mat3, Mat4, Quat, Vec3, Vec4};
-use sim::World;
-use sim::rpg::{Element, WEAPONS};
+use sim::rpg::Element;
+use sim::{MORPH_BURST, MORPH_TICKS};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::anim::{Look, Skeleton};
@@ -10,14 +10,12 @@ use crate::models::{hex, random};
 use crate::render::{AURA, FIN, FLAME, GLOW, HERO, Instance, PILLAR, PLAIN, RIBBON, RUNE, SPRITE};
 use crate::shapes::Shape::{self, *};
 
-/// 변신 연출의 길이(틱).
-pub const CHANGE_TICKS: u32 = 80;
 /// 원소를 벗을 때는 짧고 차분하다.
 const REST_TICKS: u32 = 48;
-/// 고리를 빠르게 돌리는 동안 옷을 갈아입지 않게, 이만큼 머물러야 바뀐다.
-const SETTLE_TICKS: u32 = 12;
-/// 원소 스킬을 고르면 놀이를 가리지 않게 빨리 갈아입는다.
+/// 포효하지 않고 옷만 갈아입으면 놀이를 가리지 않게 빨리 끝낸다.
 const QUICK_TICKS: u32 = 24;
+/// 가슴을 펼치며 포효하는 순간. 연출의 길이를 1로 본다.
+const BURST: f32 = MORPH_BURST as f32 / MORPH_TICKS as f32;
 
 /// 원소를 나타내는 색. 화면, 옷, 빛이 모두 이 색을 쓴다.
 pub fn color(element: Option<Element>) -> u32 {
@@ -30,19 +28,13 @@ pub fn color(element: Option<Element>) -> u32 {
     }
 }
 
-/// 입을 옷. 원소 스킬을 쓰는 곳에서는 고른 원소이고, 나머지에서는 대롱의 원소다.
-pub fn worn(world: &World, i: usize) -> Option<Element> {
-    world.element(i).or(WEAPONS[world.heroes[i].weapon].bubble.element)
-}
-
 /// 한 사람이 입고 있는 옷.
 #[derive(Clone, Copy, Default)]
 pub struct Form {
     pub old: Option<Element>,
     pub now: Option<Element>,
-    want: Option<Element>,
-    wait: u32,
-    quick: bool,
+    /// 가슴을 움켜쥐었다가 포효하며 갈아입는다.
+    grand: bool,
     /// 갈아입기 시작한 뒤 흐른 틱.
     pub age: Option<u32>,
 }
@@ -50,28 +42,32 @@ pub struct Form {
 impl Form {
     /// 연출 없이 바로 입는다. 층을 옮기거나 저장한 것을 이어 할 때 쓴다.
     pub fn wearing(now: Option<Element>) -> Self {
-        Self { old: now, now, want: now, ..Self::default() }
+        Self { old: now, now, ..Self::default() }
     }
 
     /// 대화로 멈춘 동안에도 부른다. 이번 틱에 갈아입기 시작했으면 `true`.
-    /// `quick`이면 스킬로 고른 것이라 곧바로 갈아입고, 아니면 `choosing`인 동안 고리를 놓을 때까지 기다린다.
-    pub fn tick(&mut self, want: Option<Element>, quick: bool, choosing: bool) -> bool {
+    /// `hold`인 동안은 기다리고, `grand`면 하던 연출을 끊고 포효하며 갈아입는다.
+    pub fn tick(&mut self, want: Option<Element>, hold: bool, grand: bool) -> bool {
         self.age = self.age.map(|a| a + 1).filter(|a| *a < self.length());
-        self.wait = if want == self.want && (quick || !choosing) { self.wait + 1 } else { 0 };
-        self.want = want;
-        if want == self.now || self.wait < if quick { 1 } else { SETTLE_TICKS } || self.age.is_some() {
+        if want == self.now || hold || self.age.is_some() && !grand {
             return false;
         }
-        (self.old, self.now, self.age, self.quick) = (self.now, want, Some(0), quick);
+        (self.old, self.now, self.age, self.grand) = (self.now, want, Some(0), grand && want.is_some());
         true
     }
 
     fn length(&self) -> u32 {
-        if self.quick { QUICK_TICKS } else if self.now.is_some() { CHANGE_TICKS } else { REST_TICKS }
+        if self.grand { MORPH_TICKS } else if self.now.is_some() { QUICK_TICKS } else { REST_TICKS }
     }
 
+    /// 포효 없이 옷만 갈아입는지.
     pub fn quick(&self) -> bool {
-        self.quick
+        !self.grand && self.now.is_some()
+    }
+
+    /// 포효하며 갈아입는 연출이 시작된 뒤 흐른 틱.
+    pub fn roar(&self) -> Option<u32> {
+        self.age.filter(|_| self.grand)
     }
 
     /// 연출이 얼마나 지났는지(0~1). 갈아입는 중이 아니면 없다.
@@ -79,9 +75,10 @@ impl Form {
         self.age.map(|a| ((a as f32 + t) / self.length() as f32).min(1.0))
     }
 
-    /// 지금 보이는 옷. 빛이 가장 밝은 절반에서 바뀐다.
+    /// 지금 보이는 옷. 포효하는 순간이나, 빛이 가장 밝은 절반에서 바뀐다.
     pub fn shown(&self) -> Option<Element> {
-        if self.age.is_some_and(|a| a < self.length() / 2) { self.old } else { self.now }
+        let turn = if self.grand { MORPH_BURST } else { self.length() / 2 };
+        if self.age.is_some_and(|a| a < turn) { self.old } else { self.now }
     }
 }
 
@@ -446,67 +443,54 @@ impl Body<'_> {
         self.model.transform_point3(Vec3::Y * 0.25)
     }
 
-    /// 빛이 몸을 감싸는 변신. `ground`는 마법진을 그릴 발밑이다.
+    /// 빛이 가슴으로 모여들었다가 포효와 함께 터지는 변신. `ground`는 마법진을 그릴 발밑이다.
     pub fn change(&self, out: &mut Vec<Instance>, ground: Vec3) {
         let Some(p) = self.part else { return };
         let element = self.form.now;
-        // 원소를 벗을 때는 부드러운 띠와 반짝임만 남긴다.
-        let full = element.is_some();
         let middle = self.middle() + Vec3::Y * 0.2;
         let base = Vec3::new(middle.x, ground.y, middle.z);
-        let rise = ease(0.0, 0.15, p) * (1.0 - ease(0.80, 1.0, p));
+        let skin = |out: &mut Vec<Instance>, thick: u32, light: f32| {
+            let color = Vec4::new(1.0, 1.0, 1.0, light);
+            out.push(Instance { model: self.model, color, material: AURA, shape: self.shape as u32, bones: self.bones, form: pack(element, 0, thick, p) });
+        };
 
-        if self.form.quick {
-            // 뛰는 중에도 바꾸므로 발밑과 몸에만 잠깐 스친다.
+        if !self.form.grand {
+            // 움직이는 중에도 갈아입으므로 발밑과 몸에만 잠깐 스친다.
             let run = 1.0 - (1.0 - p).powi(3);
             self.light(out, Box, base + Vec3::Y * 0.06, Vec3::new(2.6 * run, 0.01, 2.6 * run), 1.0 - p, (RUNE, pack(element, 1, 0, p)));
-            let color = Vec4::new(1.0, 1.0, 1.0, 0.7 * (p * PI).sin());
-            out.push(Instance { model: self.model, color, material: AURA, shape: self.shape as u32, bones: self.bones, form: pack(element, 0, 50, p) });
+            skin(out, 50, 0.7 * (p * PI).sin());
             return;
         }
 
-        self.sprite(out, element, middle, 4.0, (0, 0.0), 0.45 * ease(0.05, 0.45, p) * (1.0 - ease(0.6, 0.95, p)));
-        let wide = 3.6 * ease(-0.05, 0.22, p) * (1.0 + 0.25 * ease(0.8, 1.0, p));
-        self.light(out, Box, base + Vec3::Y * 0.05, Vec3::new(wide, 0.01, wide) * if full { 1.0 } else { 0.6 }, rise, (RUNE, pack(element, 0, 0, p)));
-        if full {
-            let glow = ease(0.12, 0.42, p) * (1.0 - ease(0.52, 0.85, p));
-            for (size, light) in [(1.0, 0.55), (1.7, 0.35)] {
-                let size = Vec3::new(size * (0.5 + 0.6 * glow), 6.5, size * (0.5 + 0.6 * glow));
-                self.light(out, Cylinder, base + Vec3::Y * 3.25, size, light * glow, (PILLAR, pack(element, 0, 0, p)));
+        let chest = self.frame(&spots(self.shape).back).transform_point3(Vec3::new(0.0, 0.06, -0.26));
+        // 움켜쥔 가슴 속에서 빛이 차오르다 터진다.
+        let gather = ease(0.02, BURST, p);
+        let after = ((p - BURST) / (1.0 - BURST)).clamp(0.0, 1.0);
+        let fade = 1.0 - ease(0.0, 0.8, after);
+        // 몸짓이 보이게 몸을 덮는 빛은 옅게 두고, 옷이 바뀌는 순간에만 번쩍인다.
+        let flash = ease(0.85, 1.0, gather) * (1.0 - ease(0.0, 0.2, after));
+        self.sprite(out, element, chest, 0.25 + 0.4 * gather + 1.8 * after, (0, 0.0), (0.35 * gather + 0.4 * flash) * fade);
+        skin(out, 50, 0.12 * gather * fade + 0.5 * flash);
+        self.light(out, Box, base + Vec3::Y * 0.05, Vec3::new(3.2, 0.01, 3.2) * (0.6 + 0.4 * gather), gather * (1.0 - ease(0.5, 1.0, after)), (RUNE, pack(element, 0, 0, p)));
+        self.particles(out, element, p, base, chest);
+        if after > 0.0 {
+            // 포효가 하늘로 솟고 땅으로 퍼진다.
+            let wide = 0.5 + 0.9 * after.sqrt();
+            for (size, light) in [(1.0, 0.16), (2.4, 0.16)] {
+                self.light(out, Cylinder, base + Vec3::Y * 3.25, Vec3::new(size * wide, 6.5, size * wide), light * fade, (PILLAR, pack(element, 0, 0, p)));
+            }
+            for (start, reach, lift) in [(0.0, 7.0, 0.08), (0.12, 4.6, 0.9)] {
+                let run = (after - start) / (1.0 - start);
+                if run > 0.0 {
+                    let wide = reach * (1.0 - (1.0 - run).powi(3));
+                    self.light(out, Box, base + Vec3::Y * lift, Vec3::new(wide, 0.01, wide), (1.0 - run) * (1.0 - run) * 1.3, (RUNE, pack(element, 1, 0, p)));
+                }
             }
         }
-        // 몸에 붙어 타오르는 껍질 두 겹.
-        let skin = ease(0.06, 0.30, p) * (1.0 - ease(0.72, 0.98, p));
-        for (thick, light) in [(50, 0.8), (125, 0.35)] {
-            let color = Vec4::new(1.0, 1.0, 1.0, light * skin);
-            out.push(Instance { model: self.model, color, material: AURA, shape: self.shape as u32, bones: self.bones, form: pack(element, 0, thick, p) });
-        }
-        // 땅에서 감아올라 몸을 덮는 띠. 안쪽 띠가 뒤따른다.
-        let strands: &[(f32, f32, f32, u32)] = if full { &[(2.5, 3.0, 0.02, 3), (1.7, 2.7, 0.16, 2), (3.3, 2.2, 0.36, 2)] } else { &[(2.0, 2.4, 0.05, 2)] };
-        for &(wide, tall, start, count) in strands {
-            let run = (p - start) / 0.62;
-            if run > 0.0 && run < 1.0 {
-                let squeeze = 1.0 - 0.22 * (run * PI).sin();
-                let at = base + Vec3::Y * (tall * 0.5 - 0.1);
-                self.light(out, Ball, at, Vec3::new(wide * squeeze, tall, wide * squeeze), 1.0, (RIBBON, pack(element, count, 0, run.max(0.002))));
-            }
-        }
-        self.particles(out, element, p, base, middle);
-        // 새 옷이 다 나타나면 고리가 터져 나간다.
-        for (start, reach, lift) in [(0.70, 6.0, 0.08), (0.76, 4.2, 0.9)] {
-            let run = (p - start) / (1.0 - start);
-            if run > 0.0 && (full || lift < 0.5) {
-                let wide = reach * (1.0 - (1.0 - run).powi(3)) * if full { 1.0 } else { 0.6 };
-                self.light(out, Box, base + Vec3::Y * lift, Vec3::new(wide, 0.01, wide), (1.0 - run) * (1.0 - run) * 1.3, (RUNE, pack(element, 1, 0, p)));
-            }
-        }
-        // 마무리 반짝임 하나.
-        let wink = ease(0.70, 0.78, p) * (1.0 - ease(0.80, 0.98, p));
-        self.sprite(out, element, middle + Vec3::Y * 0.75, 1.5 * wink, (1, p * 1.5), wink);
     }
 
-    /// 모여들며 감아 오르다가 끝에 흩어지는 것들. 원소마다 다르다.
-    fn particles(&self, out: &mut Vec<Instance>, element: Option<Element>, p: f32, base: Vec3, middle: Vec3) {
+    /// 사방에서 가슴으로 곧게 빨려 들었다가 포효와 함께 위로 흩어지는 것들. 원소마다 다르다.
+    fn particles(&self, out: &mut Vec<Instance>, element: Option<Element>, p: f32, base: Vec3, chest: Vec3) {
         // 그림의 번호, 크기, 돌면서 나는지.
         let kinds: [(u32, f32, bool); 3] = match element {
             None => [(1, 0.24, false), (1, 0.16, false), (0, 0.30, false)],
@@ -533,26 +517,25 @@ impl Body<'_> {
                 self.sprite(out, element, at, size, (kind, if spins { turn } else { (turn * 3.0).sin() * 0.35 }), light);
             }
         };
-        let count = if element.is_some() { 36 } else { 14 };
-        for n in 0..count {
-            let start = 0.02 + 0.45 * random(n * 3 + 1);
-            let run = (p - start) / 0.42;
+        const COUNT: u32 = 36;
+        for n in 0..COUNT {
+            let start = BURST * 0.5 * random(n * 3 + 1);
+            let run = (p - start) / (BURST - start);
             if run > 0.0 && run < 1.0 {
-                let turn = random(n * 3 + 2) * TAU + run * 5.5;
-                let far = 1.75 - 1.05 * run + 0.35 * random(n * 5);
-                let at = base + Vec3::new(turn.cos() * far, 0.1 + run * run * 2.3 + 0.3 * random(n * 7), turn.sin() * far);
-                draw(at, n, turn * 1.5, (run * PI).sin());
+                let turn = random(n * 3 + 2) * TAU;
+                let from = base + Vec3::new(turn.cos(), 0.0, turn.sin()) * (1.5 + 0.7 * random(n * 5)) + Vec3::Y * (0.1 + 1.6 * random(n * 7));
+                draw(from.lerp(chest, run * run), n, turn, 0.7 * (run * PI).sin() * (1.0 - run * run));
             }
         }
-        let run = (p - 0.66) / 0.34;
+        let run = (p - BURST) / (1.0 - BURST);
         if run > 0.0 {
             let fast = 1.0 - (1.0 - run).powi(3);
-            for n in 0..count * 2 / 3 {
-                let (turn, lift) = (n as f32 * 2.4, random(n * 11) * 1.5 - 0.35);
+            for n in 0..COUNT {
+                let (turn, lift) = (n as f32 * 2.4, random(n * 11) * 1.6);
                 let dir = Vec3::new(turn.cos(), lift, turn.sin()).normalize();
                 let fall = if element == Some(Element::Fire) { 0.7 } else { -0.8 };
-                let at = middle + dir * (0.5 + fast * (1.3 + random(n * 13))) + Vec3::Y * fall * run * run;
-                draw(at, n, turn + run * 4.0, (1.0 - run).sqrt());
+                let at = chest + dir * (0.9 + fast * (1.5 + random(n * 13))) + Vec3::Y * fall * run * run;
+                draw(at, n, turn, 0.8 * (1.0 - run).sqrt());
             }
         }
     }
@@ -562,41 +545,33 @@ impl Body<'_> {
 mod tests {
     use super::*;
     const GUST: Option<Element> = Some(Element::Wind);
-    const FLAME: Option<Element> = Some(Element::Fire);
+    const FIRE: Option<Element> = Some(Element::Fire);
 
     #[test]
-    fn spinning_past_an_element_does_not_wear_it() {
+    fn clothes_change_at_the_roar() {
         let mut form = Form::wearing(None);
-        assert!(!(0..5).any(|_| form.tick(GUST, false, false)) && !(0..99).any(|_| form.tick(GUST, false, true)));
-        let started = (0..100).filter(|_| form.tick(FLAME, false, false)).count();
-        assert_eq!((started, form.now, form.part(0.0)), (1, Some(Element::Fire), None));
-    }
-
-    #[test]
-    fn clothes_change_halfway() {
-        let mut form = Form::wearing(None);
-        while !form.tick(GUST, false, false) {}
-        assert_eq!(form.shown(), None);
-        (0..CHANGE_TICKS / 2).for_each(|_| _ = form.tick(GUST, false, false));
-        assert_eq!(form.shown(), Some(Element::Wind));
-    }
-
-    #[test]
-    fn taking_an_element_off_is_shorter() {
-        let mut form = Form::wearing(GUST);
-        while !form.tick(None, false, false) {}
-        (0..REST_TICKS / 2).for_each(|_| _ = form.tick(None, false, false));
-        assert_eq!((form.shown(), form.part(0.0)), (None, Some(0.5)));
-        (0..REST_TICKS / 2).for_each(|_| _ = form.tick(None, false, false));
+        assert!(!form.tick(GUST, true, false) && form.tick(GUST, false, true));
+        (0..MORPH_BURST - 1).for_each(|_| _ = form.tick(GUST, false, true));
+        assert_eq!((form.shown(), form.roar()), (None, Some(MORPH_BURST - 1)));
+        form.tick(GUST, false, true);
+        assert_eq!(form.shown(), GUST);
+        (MORPH_BURST..MORPH_TICKS).for_each(|_| _ = form.tick(GUST, false, true));
         assert_eq!(form.part(0.0), None);
     }
 
-    /// 스킬의 원소는 고리를 기다리지 않고 곧바로, 짧게 갈아입는다.
     #[test]
-    fn a_chosen_skill_dresses_at_once() {
+    fn taking_an_element_off_is_calm() {
         let mut form = Form::wearing(GUST);
-        assert!(!form.tick(FLAME, true, true) && form.tick(FLAME, true, true));
-        (0..QUICK_TICKS).for_each(|_| _ = form.tick(FLAME, true, true));
-        assert_eq!((form.shown(), form.part(0.0)), (Some(Element::Fire), None));
+        assert!(form.tick(None, false, true) && form.roar().is_none() && !form.quick());
+        (0..REST_TICKS / 2).for_each(|_| _ = form.tick(None, false, false));
+        assert_eq!((form.shown(), form.part(0.0)), (None, Some(0.5)));
+    }
+
+    /// 뛰면서 갈아입던 것도 땅에서 새로 고르면 포효로 바뀐다.
+    #[test]
+    fn a_roar_cuts_a_quick_change_short() {
+        let mut form = Form::wearing(None);
+        assert!(form.tick(GUST, false, false) && form.quick() && !form.tick(FIRE, false, false));
+        assert!(form.tick(FIRE, false, true) && form.roar() == Some(0));
     }
 }

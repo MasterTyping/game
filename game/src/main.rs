@@ -655,7 +655,7 @@ impl App {
         self.critters.clear();
         self.links.clear();
         self.animators = std::array::from_fn(|i| Animator::new(&self.casts[i]));
-        self.forms = std::array::from_fn(|i| Form::wearing(forms::worn(&self.world, i)));
+        self.forms = std::array::from_fn(|i| Form::wearing(self.world.worn(i)));
         // 새 층을 만드느라 멈칫한 만큼 문이 건너뛰지 않게 한다.
         self.last = Instant::now();
     }
@@ -734,7 +734,17 @@ impl App {
             if self.world.falling().is_some() {
                 continue;
             }
-            let started = form.tick(forms::worn(&self.world, i), self.world.element(i).is_some(), self.world.players[i].as_ref().is_some_and(|p| p.swapping > 0));
+            let p = self.world.players[i].as_ref();
+            let (dressing, morph) = p.map_or((false, 0), |p| (p.dressing(), p.morph));
+            // 변신은 규칙과 함께 멈춘다.
+            if self.world.paused() && (morph > 0 || self.world.menu.is_some()) {
+                continue;
+            }
+            // 이야기하는 동안에는 규칙이 멈춰 있지만 어차피 서 있으므로 포효한다.
+            let told = self.world.talk.is_some() && p.is_some_and(|p| p.active() && p.ground.is_some() && p.ride.is_none());
+            let started = form.tick(self.world.worn(i), dressing, morph > 0 || told);
+            // 맞아서 끊기면 자세만 푼다.
+            self.animators[i].roar = form.roar().filter(|_| morph > 0 || told);
             if started && self.world.players[i].is_some() && let Some(sound) = &self.sound {
                 sound.play(if form.quick() { Effect::Pick(form.now) } else { Effect::Element(form.now) });
             }
@@ -1438,7 +1448,7 @@ fn main() {
         links: links::Links::default(),
         casts,
         // `--wand`로 시작하면 갈아입는 모습부터 보여 준다.
-        forms: if wand.is_some() { Default::default() } else { std::array::from_fn(|i| Form::wearing(forms::worn(&world, i))) },
+        forms: if wand.is_some() { Default::default() } else { std::array::from_fn(|i| Form::wearing(world.worn(i))) },
         front: title::scenery(),
         menu: Menu::new(page),
         console: None,

@@ -954,7 +954,7 @@ mod tests {
                         let way = if roll(2) == 0 { home + Vec3::NEG_Z } else { glam::Quat::from_rotation_y(roll(12) as f32 * 0.52) * Vec3::X };
                         let stick = glam::Vec2::new(way.dot(w.cameras[i].right()), way.dot(w.cameras[i].heading)).clamp_length_max(1.0);
                         let pick = [Element::Wind, Element::Water, Element::Earth, Element::Fire][roll(4) as usize];
-                        input = Input { stick, jump: roll(3) > 0, dash: roll(4) == 0, special: roll(3) == 0, roll: roll(9) == 0, spell: roll(4) == 0, other: roll(4) == 0, attack: roll(5) == 0, pick: Some(pick), ..Default::default() };
+                        input = Input { stick, jump: roll(3) > 0, dash: roll(4) == 0, special: roll(3) == 0, roll: roll(9) == 0, spell: roll(4) == 0, other: roll(4) == 0, attack: roll(5) == 0, pick: Some(pick), swift: true, ..Default::default() };
                     }
                     let mut inputs = [Input::default(); 2];
                     inputs[i] = input;

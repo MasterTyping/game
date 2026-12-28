@@ -14,7 +14,7 @@ use sim::heart::slam;
 use sim::rpg::{Element, Event};
 use sim::shop::cue as shop;
 use sim::throne::{listen, steps};
-use sim::{DT, Input, State, World};
+use sim::{DT, Input, MORPH_BURST, MORPH_TICKS, State, World};
 
 use crate::Before;
 use crate::fx::CHAIN;
@@ -201,6 +201,9 @@ fn felt(old: &sim::Player, new: &sim::Player, hit: bool) -> Option<Blow> {
         blow(0, 0.05, 0.4, 5)
     } else if new.hook.is_some_and(|h| h.1 == LATCH) {
         blow(0, 0.0, 0.3, 4)
+    } else if old.morph > new.morph && new.morph == MORPH_TICKS - MORPH_BURST {
+        // 가슴을 펼치며 포효한다.
+        blow(0, 0.14, 0.6, 16)
     } else if landed && old.vel.y < -HEAVY {
         blow(0, 0.09, 0.45, 6)
     } else if landed && old.vel.y < -6.0 {

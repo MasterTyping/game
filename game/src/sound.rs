@@ -966,7 +966,7 @@ fn recipe(effect: Effect) -> (f32, Vec<Note>) {
             (0.45, notes)
         }
         Element(element) => {
-            // 앞의 0.6초는 힘이 차오르고, 새 옷이 나타나는 0.65초쯤에 화음이 터진다.
+            // 아래의 시각은 0.65초에 터지는 것으로 적고, 끝에서 포효하는 순간에 맞춰 당긴다.
             let (climb, chord, own) = match element {
                 None => return (0.35, [tune(&CHOIR, 0.14, 0.5, "a4 f4 d4 -"), vec![n(&MOAN, 0.0, 0.5, 3000.0, 900.0, 1.0)]].concat()),
                 Some(Earth) => ("c3 eb3 g3 c4 eb4 g4 ab4 b4", ["c3", "g3", "eb4", "c5"], vec![
@@ -994,6 +994,13 @@ fn recipe(effect: Effect) -> (f32, Vec<Note>) {
                     notes.extend(tune(voice, 0.17, gain, &held).into_iter().map(|n| Note { at: n.at + 0.65 + i as f32 * 0.03, ..n }));
                 }
             }
+            const ROAR: f32 = sim::MORPH_BURST as f32 * sim::DT;
+            for note in &mut notes {
+                let early = note.at < 0.6;
+                (note.at, note.len) = if early { (note.at * ROAR / 0.65, note.len * ROAR / 0.65) } else { (note.at + ROAR - 0.65, note.len) };
+            }
+            // 숨을 들이켰다가 목청껏 내지른다.
+            notes.extend([n(&MOAN, 0.0, ROAR, 500.0, 1500.0, 0.8), n(&GROWL, ROAR - 0.02, 0.5, 190.0, 110.0, 1.6), n(&MOAN, ROAR, 0.45, 1500.0, 600.0, 1.4)]);
             (0.5, notes)
         }
         Land(step) => {

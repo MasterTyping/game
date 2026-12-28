@@ -475,7 +475,7 @@ mod tests {
         }
     }
 
-    /// 방마다 혼자서도 둘이서도 끝내고, 혼자서 5초 넘게 서서 기다리지 않는다. 화면도 사람을 놓치지 않는다.
+    /// 방마다 혼자서도 둘이서도 끝내고, 혼자서 5초 넘게 서서 기다리지 않는다. 둘이면 뒤따라오는 짝을 조금 더 기다린다. 화면도 사람을 놓치지 않는다.
     #[test]
     fn every_room_is_crossed_without_waiting() {
         // 들어오는 문에서 가장 가까운 이정표
@@ -506,7 +506,8 @@ mod tests {
                 }
             }
             println!("{} {players:?} {:.1}초, 가장 길게 선 틱 {most}, 화면 밖 {hidden}/{all}, 떨어짐 {}", NAMES[room], w.time() as f32 / 60.0, w.falls);
-            assert!(most < 300 && hidden * 50 <= all, "{players:?} {} {most} {hidden}/{all}", NAMES[room]);
+            let wait = if players.len() == 1 { 300 } else { 360 };
+            assert!(most < wait && hidden * 50 <= all, "{players:?} {} {most} {hidden}/{all}", NAMES[room]);
         }
     }
 
@@ -559,7 +560,7 @@ mod tests {
                 if t % 14 == 0 {
                     // 막힌 쪽으로 더 자주 간다.
                     let to = p.pos + Vec3::new(roll(9) as f32 - if limit > camp.x { 2.5 } else { 5.5 }, 0.0, roll(9) as f32 - 4.0);
-                    input = Input { jump: roll(3) > 0, dash: roll(4) == 0, special: roll(3) == 0, spell: roll(4) == 0, other: roll(4) == 0, attack: roll(4) == 0, roll: roll(9) == 0, pick: Some([Wind, Earth, Water, Fire][roll(4) as usize]), ..Bot::new(&w, i, p).walk(to) };
+                    input = Input { jump: roll(3) > 0, dash: roll(4) == 0, special: roll(3) == 0, spell: roll(4) == 0, other: roll(4) == 0, attack: roll(4) == 0, roll: roll(9) == 0, pick: Some([Wind, Earth, Water, Fire][roll(4) as usize]), swift: true, ..Bot::new(&w, i, p).walk(to) };
                 }
                 let near = light::of(&w, room).1.iter().any(|l| light::within(l, p.pos));
                 w.step([Input { special: input.special && !near, ..input }; 2]);

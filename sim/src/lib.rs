@@ -88,6 +88,12 @@ const FRUIT_REACH: f32 = 1.3;
 pub const NOTICE_TICKS: u32 = 60;
 /// 무기를 바꾼 뒤 고리를 보여 주는 틱.
 pub const RING_TICKS: u32 = 50;
+/// 원소를 바꾼 몸이 변신하는 틱. 그동안 아무 조작도 듣지 않는다.
+pub const MORPH_TICKS: u32 = 45;
+/// 움켜쥔 가슴을 펼치며 포효하는 틱. 이때 옷이 바뀐다.
+pub const MORPH_BURST: u32 = 18;
+/// 고리를 빠르게 돌리는 동안 변신하지 않게, 이만큼 머물러야 바뀐다.
+const SETTLE_TICKS: u32 = 12;
 /// 이보다 오래 누르고 있으면 스틱으로 고른다.
 pub const RING_HOLD: u32 = 12;
 /// 고리가 돌 때 틱마다 남는 각도의 비율.
@@ -189,13 +195,16 @@ pub struct Input {
     pub next: bool,
     /// 바로 고른 원소.
     pub pick: Option<Element>,
+    /// 고른 원소로 변신하느라 멈추지 않는다. 지름길이 없는지 가장 날랜 사람으로 잴 때 쓴다.
+    #[cfg(test)]
+    pub swift: bool,
 }
 
 impl Input {
     /// 모든 버튼을 누르고 있는 모습. 들어올 때 누른 버튼에 무슨 동작이 들어 있든 새로 눌린 것으로 보지 않게 한다.
     const GRIP: Self = Self { jump: true, roll: true, attack: true, special: true, dash: true, swap: true, menu: true, sheet: true, spell: true, other: true, next: true, ..Self::IDLE };
     /// 아무것도 누르지 않은 모습.
-    pub const IDLE: Self = Self { stick: Vec2::ZERO, look: Vec2::ZERO, center: false, jump: false, roll: false, attack: false, special: false, dash: false, swap: false, menu: false, sheet: false, spell: false, other: false, next: false, pick: None };
+    pub const IDLE: Self = Self { stick: Vec2::ZERO, look: Vec2::ZERO, center: false, jump: false, roll: false, attack: false, special: false, dash: false, swap: false, menu: false, sheet: false, spell: false, other: false, next: false, pick: None, #[cfg(test)] swift: false };
 }
 
 /// 메뉴의 줄. 소리와 화면은 규칙이 모르므로 `World::wishes`로 넘긴다.
@@ -321,6 +330,10 @@ pub struct Player {
     pub swapping: u32,
     /// 고리를 돌리는 스틱이 기운 쪽.
     tilt: i32,
+    /// 변신이 끝날 때까지 남은 틱.
+    pub morph: u32,
+    /// 원소를 새로 골랐으면 그 전에 입던 것과, 변신하기까지 남은 틱.
+    dress: Option<(Option<Element>, u32)>,
     /// 이번 틱에 움직이는 상자가 싣고 간 만큼. 그림이 상자와 함께 움직이게 `prev_pos`에서 뺀다.
     borne: Vec3,
     /// 떨어지면 돌아올 자리.
@@ -395,6 +408,8 @@ impl Player {
             spin: 0.0,
             swapping: 0,
             tilt: 0,
+            morph: 0,
+            dress: None,
             borne: Vec3::ZERO,
             safe: pos,
             stood: pos.y - RADIUS,
@@ -425,12 +440,18 @@ impl Player {
         self.kick > KICK_RETURN
     }
 
+    /// 고른 옷으로 곧 갈아입는지.
+    pub fn dressing(&self) -> bool {
+        self.dress.is_some()
+    }
+
     fn let_go(&mut self) {
         (self.wall, self.sliding, self.kick, self.ride, self.stream, self.grind) = (None, None, 0, None, None, None);
     }
 
     fn enter_bubble(&mut self) {
         self.let_go();
+        self.morph = 0;
         self.state = State::Bubble { ticks: 0 };
         self.vel = Vec3::ZERO;
         self.ground = None;
@@ -1047,6 +1068,8 @@ impl World {
     /// 대화 중이면 `true`. 점프나 공격으로 넘기고 대시로 건너뛴다.
     fn step_talk(&mut self, inputs: [Input; 2]) -> bool {
         let Some(talk) = &mut self.talk else { return false };
+        // 변신하다 말이 시작되면 말이 끝난 뒤까지 묶어 두지 않는다.
+        self.players.iter_mut().flatten().for_each(|p| p.morph = 0);
         if talk.wait > 0 {
             talk.wait -= 1;
             self.hold(inputs);
@@ -1092,6 +1115,7 @@ impl World {
         let choices = self.rows();
         let Some(rows) = &mut self.menu else { return false };
         let mut home = false;
+        let mut taken = [None; 2];
         for i in 0..2 {
             let Some(held) = self.players[i].as_ref().map(|p| p.held) else { continue };
             let tilt = |v: f32| if v.abs() > 0.5 { v.signum() as i32 } else { 0 };
@@ -1109,7 +1133,7 @@ impl World {
                     && let Some(&rpg::Ware::Weapon(weapon)) = rpg::BAG.get(*cell)
                     && self.party.weapons.contains(&weapon)
                 {
-                    self.heroes[i].weapon = weapon;
+                    taken[i] = Some(weapon);
                 }
                 continue;
             }
@@ -1128,6 +1152,11 @@ impl World {
                 Choice::Home | Choice::Quit if !self.sure[i] => self.sure[i] = true,
                 Choice::Home => home = true,
                 _ => self.wishes.push((choice, 1)),
+            }
+        }
+        for (i, weapon) in taken.into_iter().enumerate() {
+            if let Some(weapon) = weapon {
+                self.wield(i, weapon);
             }
         }
         if home && self.can_go_home() {
@@ -1446,6 +1475,7 @@ impl World {
             return;
         }
         let input = self.spar(i, input);
+        self.step_morph(i);
         let Some(p) = &mut self.players[i] else { return };
         p.grind = None;
 
@@ -1453,6 +1483,9 @@ impl World {
         p.jump_buffer = if pressed { GRACE_TICKS } else { p.jump_buffer.saturating_sub(1) };
         let control = if p.stun > 0 {
             p.stun -= 1;
+            p.jump_buffer = 0;
+            Input::default()
+        } else if p.morph > 0 {
             p.jump_buffer = 0;
             Input::default()
         } else {
@@ -1489,9 +1522,10 @@ impl World {
             p.ring = RING_TICKS;
         }
         if by != 0 {
-            self.heroes[i].weapon = self.party.turn(self.heroes[i].weapon, by);
             p.spin += by as f32;
+            self.wield(i, self.party.turn(self.heroes[i].weapon, by));
         }
+        let Some(p) = &mut self.players[i] else { return };
         p.spin *= RING_EASE;
         let stick = control.stick.clamp_length_max(1.0);
         let mut wish = camera.right() * stick.x + camera.heading * stick.y;
@@ -1656,6 +1690,40 @@ impl World {
         }
     }
 
+    /// 입을 옷. 원소 스킬을 쓰는 곳에서는 고른 원소이고, 나머지에서는 대롱의 원소다.
+    pub fn worn(&self, i: usize) -> Option<Element> {
+        self.element(i).or(WEAPONS[self.heroes[i].weapon].bubble.element)
+    }
+
+    fn wield(&mut self, i: usize, weapon: usize) {
+        let was = self.worn(i);
+        self.heroes[i].weapon = weapon;
+        self.dress(i, was, SETTLE_TICKS);
+    }
+
+    /// `was`를 입고 있다가 다른 원소를 골랐다. 이어서 또 고르면 처음 입던 것만 기억한다.
+    pub(crate) fn dress(&mut self, i: usize, was: Option<Element>, wait: u32) {
+        if let Some(p) = &mut self.players[i] {
+            p.dress = Some((p.dress.map_or(was, |d| d.0), wait));
+        }
+    }
+
+    /// 고른 원소로 변신한다. 땅에 서 있지 않거나 상자를 들었으면 옷만 갈아입고 멈추지 않는다.
+    fn step_morph(&mut self, i: usize) {
+        let worn = self.worn(i);
+        let carrying = i == 0 && self.level.crates.iter().any(|c| c.held);
+        let Some(p) = &mut self.players[i] else { return };
+        // 디딘 땅이 사라지면 떨어지면서까지 묶어 두지 않는다.
+        p.morph = if p.coyote == 0 { 0 } else { p.morph.saturating_sub(1) };
+        let Some((was, wait)) = p.dress.filter(|_| p.swapping == 0) else { return };
+        p.dress = (wait > 0).then(|| (was, wait - 1));
+        let stands = p.ground.is_some() && p.ride.is_none() && p.stream.is_none() && p.hook.is_none() && p.stun == 0 && p.thrown == 0;
+        if wait == 0 && stands && !carrying && worn.is_some() && worn != was {
+            p.morph = MORPH_TICKS;
+            p.vel = Vec3::ZERO;
+        }
+    }
+
     /// 앞에 있는 물건을 샀으면 `true`.
     fn buy(&mut self, i: usize, pos: Vec3) -> bool {
         let good = self.level.floor.as_ref().and_then(|f| f.offer(pos, &self.party));
@@ -1665,7 +1733,7 @@ impl World {
         }
         self.sold(list, price);
         match ware {
-            Ware::Weapon(weapon) => self.heroes[i].weapon = weapon,
+            Ware::Weapon(weapon) => self.wield(i, weapon),
             Ware::Cake => self.heroes.iter_mut().for_each(|h| h.points += 1),
             _ => {}
         }
@@ -1966,6 +2034,7 @@ impl World {
         p.hook = None;
         p.dash = 0;
         p.let_go();
+        p.morph = 0;
         p.stun = STUN_TICKS;
         p.invulnerable = INVULNERABLE_TICKS;
     }

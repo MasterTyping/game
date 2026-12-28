@@ -659,7 +659,7 @@ mod tests {
                         let way = Quat::from_rotation_y(roll(9) as f32 * 0.35 - 1.4) * ahead * if roll(6) == 0 { -1.0 } else { 1.0 };
                         let camera = w.cameras[i];
                         let pick = [Element::Wind, Element::Water, Element::Earth, Element::Fire][roll(4) as usize];
-                        input = Input { stick: Vec2::new(way.dot(camera.right()), way.dot(camera.heading)), jump: roll(3) > 0, dash: roll(4) == 0, special: roll(4) == 0, roll: roll(9) == 0, spell: roll(4) == 0, other: roll(4) == 0, attack: roll(5) == 0, pick: Some(pick), ..Input::IDLE };
+                        input = Input { stick: Vec2::new(way.dot(camera.right()), way.dot(camera.heading)), jump: roll(3) > 0, dash: roll(4) == 0, special: roll(4) == 0, roll: roll(9) == 0, spell: roll(4) == 0, other: roll(4) == 0, attack: roll(5) == 0, pick: Some(pick), swift: true, ..Input::IDLE };
                     }
                     let wind = alone && (input.pick == Some(Element::Wind) || w.element(i) == Some(Element::Wind));
                     let mut inputs = IDLE;

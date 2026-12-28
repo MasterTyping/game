@@ -789,7 +789,7 @@ pub(super) mod tests {
     fn use_spell(w: &mut World, i: usize, at: Vec3, face: Vec3, element: Element) {
         let p = w.players[i].as_mut().unwrap();
         (p.pos, p.vel, p.facing) = (at + Vec3::new(AXIS, RADIUS, 0.0), Vec3::ZERO, face);
-        for input in [Input { pick: Some(element), ..Input::IDLE }, Input::IDLE, Input { spell: true, ..Input::IDLE }, Input::IDLE] {
+        for input in [Input { pick: Some(element), swift: true, ..Input::IDLE }, Input::IDLE, Input { spell: true, ..Input::IDLE }, Input::IDLE] {
             let mut inputs = [Input::IDLE; 2];
             inputs[i] = input;
             w.step(inputs);
@@ -844,7 +844,7 @@ pub(super) mod tests {
                 let to = (CUP_SPOT - feet).with_y(0.0).normalize();
                 let p = w.players[0].as_mut().unwrap();
                 (p.pos, p.vel, p.facing) = (feet + Vec3::new(AXIS, RADIUS, 0.0), Vec3::ZERO, to);
-                w.step([Input { pick: Some(Element::Water), ..Input::IDLE }, Input::IDLE]);
+                w.step([Input { pick: Some(Element::Water), swift: true, ..Input::IDLE }, Input::IDLE]);
                 for t in 0..1200 {
                     let input = Input { spell: true, jump: t % (beat + 3) < beat, ..Input::IDLE };
                     w.step([input, Input::IDLE]);

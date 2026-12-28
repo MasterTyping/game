@@ -287,7 +287,7 @@ fn cast(bot: &Bot, x: f32, way: f32, spell: Spell) -> Input {
     let p = bot.p;
     let off = x - p.pos.x;
     // 바람개비와 물받이가 멀어 조금만 비스듬해도 빗나간다.
-    let turned = p.facing.x * way >= 0.98;
+    let turned = p.facing.x * way >= 0.995;
     // 돌아서야 하는데 경계에 걸리면 다가가기와 돌아서기가 번갈아 제자리에 묶인다. 다가가던 중이면 마저 간다.
     if off.abs() > 0.8 || !turned && off.abs() > 0.3 && p.vel.x * off > 0.0 {
         return bot.go(x, bot.feet().y, 0.0);
@@ -360,7 +360,7 @@ fn scale(bot: &Bot, at: f32) -> Input {
     let open = |group| w.level.gates.iter().any(|g| g.group == group && g.t >= 1.0);
     let spells = &w.level.floor.as_ref().expect("방 안이다").spells;
     if !open(SCALE) {
-        return if mine(bot, Spell::Pillar) && !bot.on(SCALE) { cast(bot, at + 18.5, 1.0, Spell::Pillar) } else { Input::default() };
+        return if mine(bot, Spell::Pillar) && !bot.on(SCALE) { cast(bot, at + 18.0, 1.0, Spell::Pillar) } else { Input::default() };
     }
     // 건너는 데 2초쯤 걸린다.
     let bridge = spells.vine.as_ref().is_some_and(|v| w.tick > v.born + 10 && v.until > w.tick + if x < 24.0 { 150 } else { 0 });
@@ -475,7 +475,7 @@ mod tests {
             let p = w.players[0].as_ref().unwrap();
             let turned = p.facing.x > 0.9;
             let pick = Some(if t / 300 % 2 == 0 { Element::Wind } else { Element::Earth });
-            let input = Input { attack: turned && t % 40 < 20, spell: t % 50 < 2, pick, ..Input::default() };
+            let input = Input { attack: turned && t % 40 < 20, spell: t % 50 < 2, pick, swift: true, ..Input::default() };
             w.step([input, Input::default()]);
             assert!(!opened(&w, STONE), "{t}: 1P 혼자 열었다");
         }

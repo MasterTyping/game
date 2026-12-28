@@ -2258,7 +2258,7 @@ mod tests {
                         let on = if name == "두 길" { round_west(&w, i) } else { toward(&w, i, Vec2::X) };
                         let stick = Vec2::from_angle(if roll(4) == 0 { roll(12) as f32 * 0.52 } else { roll(9) as f32 * 0.35 - 1.4 }).rotate(on);
                         let pick = [Element::Wind, Element::Water, Element::Earth, Element::Fire][roll(4) as usize];
-                        input = Input { stick, jump: roll(3) > 0, dash: roll(4) == 0, special: roll(4) == 0 && p.ground.is_none(), roll: roll(9) == 0, spell: roll(4) == 0, other: roll(4) == 0, attack: roll(5) == 0, pick: Some(pick), ..IDLE };
+                        input = Input { stick, jump: roll(3) > 0, dash: roll(4) == 0, special: roll(4) == 0 && p.ground.is_none(), roll: roll(9) == 0, spell: roll(4) == 0, other: roll(4) == 0, attack: roll(5) == 0, pick: Some(pick), swift: true, ..IDLE };
                     }
                     let own = Spell::of(banned.element(), i) == banned;
                     let using = input.pick.or(w.element(i)) == Some(banned.element()) || w.element(i) == Some(banned.element());
@@ -2325,7 +2325,7 @@ mod tests {
                     }
                     put(&mut w, 0, from);
                     w.players[0].as_mut().unwrap().facing = way;
-                    w.step([Input { pick: Some(Element::Earth), ..IDLE }, IDLE]);
+                    w.step([Input { pick: Some(Element::Earth), swift: true, ..IDLE }, IDLE]);
                     for t in 0..60 {
                         w.players[0].as_mut().unwrap().facing = way;
                         w.step([Input { spell: t == 20, ..IDLE }, IDLE]);
@@ -2381,7 +2381,7 @@ mod tests {
                 (0..10).for_each(|_| w.step([IDLE; 2]));
             }
             put(&mut w, 0, Vec3::new(WELL + x, 24.0, 0.0));
-            w.step([Input { pick: Some(Element::Water), ..IDLE }, IDLE]);
+            w.step([Input { pick: Some(Element::Water), swift: true, ..IDLE }, IDLE]);
             (0..400).any(|_| {
                 w.players[0].as_mut().unwrap().facing = Vec3::NEG_X;
                 w.step([Input { spell: true, ..IDLE }, IDLE]);
@@ -2435,7 +2435,7 @@ mod tests {
             w.party.wares.push(Ware::Boots);
             put(&mut w, 1, Vec3::new(WELL + 16.0, 24.0, 0.0));
             put(&mut w, 0, Vec3::new(WELL + x, 24.0, 0.0));
-            w.step([Input { pick: Some(Element::Water), ..IDLE }, IDLE]);
+            w.step([Input { pick: Some(Element::Water), swift: true, ..IDLE }, IDLE]);
             w
         };
         let spray = |w: &mut World, ticks| {

@@ -292,7 +292,7 @@ mod tests {
                     // 뚜껑이 있는 바깥 갱으로 더 자주 가서 벽을 찬다.
                     let to = spot(side(p.pos), [15.5, 15.5, 6.0, 1.0][roll(4) as usize], 0.0, roll(9) as f32 - 4.0);
                     let pick = [Element::Wind, Element::Earth, Element::Water, Element::Fire][roll(4) as usize];
-                    input = Input { jump: roll(3) > 0, dash: roll(5) == 0, special: roll(3) == 0, spell: roll(4) == 0, other: roll(4) == 0, pick: Some(pick), ..Bot::new(&w, i, p).walk(to) };
+                    input = Input { jump: roll(3) > 0, dash: roll(5) == 0, special: roll(3) == 0, spell: roll(4) == 0, other: roll(4) == 0, pick: Some(pick), swift: true, ..Bot::new(&w, i, p).walk(to) };
                 }
                 if t % 14 > 7 && p.wall.is_some() { input = Bot::new(&w, i, p).climb([-1.0, 1.0][side(p.pos)]) }
                 let near = light::of(&w, GLASS).1.iter().any(|l| within(l, p.pos));
