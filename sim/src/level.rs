@@ -2,7 +2,7 @@
 
 use glam::{Quat, Vec3};
 
-use crate::RADIUS;
+use crate::{GRAVITY, RADIUS};
 use crate::castle::{DOOR_REACH, Door, Floor};
 use crate::rpg::{self, Element, Skill};
 
@@ -448,6 +448,37 @@ impl Level {
     /// 여러 단으로 쌓인 층인지. 예전 층은 바닥이 한 높이에 있다.
     pub(crate) fn tall(&self) -> bool {
         self.floor.as_ref().is_some_and(|f| f.tall)
+    }
+
+    /// 떨어지는 사람이 앞의 발판을 조금 빗나가게 생겼으면 그 안쪽으로 튼 스틱. 기울기는 그대로라 뛰는 거리가 늘지 않는다.
+    pub(crate) fn landing(&self, feet: Vec3, vel: Vec3, wish: Vec3) -> Vec3 {
+        const MISS: f32 = 1.6;
+        let push = wish.length();
+        if push < 0.3 {
+            return wish;
+        }
+        let mut best: Option<(f32, Vec3)> = None;
+        for b in self.blocks.iter().filter(|b| matches!(b.look, Look::Stage | Look::Prop) && b.rot == Quat::IDENTITY && b.half.y > 0.0 && b.half.x.max(b.half.z) < 6.5) {
+            let top = b.center + Vec3::Y * b.half.y;
+            let fall = vel.y * vel.y - 2.0 * GRAVITY * (top.y - feet.y);
+            // 닿을 수 없이 높거나 한참 밑에 있는 것은 겨눈 것이 아니다.
+            if fall < 0.0 || top.y < feet.y - 8.0 || (top - feet).with_y(0.0).length() > 16.0 {
+                continue;
+            }
+            let end = feet + vel.with_y(0.0) * ((vel.y + fall.sqrt()) / GRAVITY);
+            let half = b.half.with_y(0.0);
+            let miss = (end - top).with_y(0.0).abs() - half;
+            if miss.max_element() <= 0.0 {
+                return wish;
+            }
+            let gap = miss.max(Vec3::ZERO).length();
+            let inner = (half - Vec3::splat(0.8)).max(Vec3::ZERO).with_y(0.0);
+            let to = (end.clamp(top - inner, top + inner) - feet).with_y(0.0).normalize_or_zero();
+            if gap < best.map_or(MISS, |b| b.0) && to.dot(wish) > 0.75 * push {
+                best = Some((gap, to * push));
+            }
+        }
+        best.map_or(wish, |b| b.1)
     }
 
     /// `from`에서 벽이나 바닥으로 나뉘지 않은 자리인지. 시험 코스에는 방이 없다.

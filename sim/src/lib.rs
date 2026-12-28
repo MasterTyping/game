@@ -24,6 +24,7 @@ pub mod sign;
 mod solo;
 pub mod spell;
 pub mod story;
+pub mod tips;
 pub mod turn;
 pub mod works;
 
@@ -1484,6 +1485,11 @@ impl World {
             // 갱에서는 스틱이 조금만 어긋나도 옆으로 크게 밀리므로 깊이는 규칙이 맞춘다.
             let depth = ((at - p.pos).dot(dir) * 0.5).clamp(-0.5, 0.5);
             wish = (wish + dir * (depth - wish.dot(dir))).clamp_length_max(1.0);
+        }
+        // 다른 층의 길은 이 도움 없이 맞춰 놓아, 켜면 엉뚱한 발판으로 틀기도 한다.
+        let garden = self.level.floor.as_ref().is_some_and(|f| f.place == Place::Garden);
+        if garden && p.ground.is_none() && side.is_none() && p.hook.is_none() && p.ride.is_none() && p.stream.is_none() && !p.gliding {
+            wish = self.level.landing(p.pos - Vec3::Y * RADIUS, p.vel, wish);
         }
         p.wish = wish;
         if p.ride.is_some() {
