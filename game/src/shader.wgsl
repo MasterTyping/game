@@ -64,7 +64,7 @@ const LUCENT = 6u;
 const PRICED = 7u;
 // CRYSTAL의 form. 대시로 깨는 얼음.
 const FROZEN = 1u;
-// 골렘의 수정. 빛 띠가 조각에 붙어 다닌다.
+// 골렘의 수정. 뒤가 비치고 빛 띠가 조각에 붙어 다닌다.
 const FACET = 2u;
 // 눈에 가까워지면 빛나는 속까지 통째로 비우는 저장 등불.
 const WHOLE = 8u;
@@ -1300,10 +1300,6 @@ fn crystal(in: Varying, normal: vec3f, view: vec3f) -> vec3f {
     // 안에서 빛의 띠가 올라간다.
     let band = pow(0.5 + 0.5 * sin(in.world.y * 1.6 - scene.eye.w * 2.4 + in.world.x * 0.8), 6.0);
     let glint = pow(max(dot(reflect(view, normal), scene.sun.xyz), 0.0), 40.0);
-    if (in.form == FACET) {
-        let flow = pow(0.5 + 0.5 * sin(in.local.y * 2.4 - scene.eye.w * 1.7 + in.local.x), 8.0);
-        return in.color.rgb * (0.86 + 0.34 * flow + 0.5 * glint) + vec3f(0.25, 0.65, 1.0) * edge * edge * 0.35 + glint * 0.25;
-    }
     // 맑은 결정은 꺾여 들어온 둘레의 빛을 제 빛깔로 비추고, 속에 간 금이 보는 쪽에 따라 번득인다.
     let into = refract(view, normal, 0.65);
     let deep = in.local + into * 0.16;
@@ -1311,6 +1307,12 @@ fn crystal(in: Varying, normal: vec3f, view: vec3f) -> vec3f {
     let tone = in.color.rgb / max(max(in.color.r, max(in.color.g, in.color.b)), 0.1);
     let through = surrounds(into + vec3f(0.0, (flaw.y - 0.5) * 0.9, 0.0)) * (0.35 + 0.9 * tone);
     let vein = smoothstep(0.05, 0.0, flaw.x) * (0.3 + 0.7 * pow(0.5 + 0.5 * sin(flaw.y * 40.0 + dot(view, vec3f(9.0, 5.0, 7.0))), 3.0));
+    if (in.form == FACET) {
+        let flow = pow(0.5 + 0.5 * sin(deep.y * 2.4 - scene.eye.w * 1.7 + deep.x), 8.0);
+        // 속의 조각마다 밝기가 달라 깊이가 보이고, 면마다 둘레가 다르게 비친다.
+        return in.color.rgb * (0.50 + 0.55 * flaw.y + 0.30 * flow) + through * 0.16 + in.color.rgb * vein * 0.9
+            + surrounds(reflect(view, normal)) * (0.10 + edge * 0.7) + glint * 0.9;
+    }
     return in.color.rgb * (0.30 + 0.22 * band + 0.30 * flaw.y) + through * 0.42 + mix(tone, vec3f(1.0), 0.6) * vein * 0.45
         + surrounds(reflect(view, normal)) * edge * 0.9 + glint * 1.6;
 }
@@ -3207,6 +3209,10 @@ fn paint(in: Varying, at: Slopes) -> vec4f {
             color = frozen(in, normal, view);
         } else {
             color = crystal(in, normal, view);
+            if (in.form == FACET) {
+                // 비스듬한 면일수록 뒤가 덜 비친다.
+                cover = clamp(0.80 + 0.4 * pow(1.0 - abs(dot(normal, view)), 2.0), 0.0, 1.0);
+            }
         }
     }
     if (in.material < HERO && !(in.material == GLOW && in.form == BURNING)) {

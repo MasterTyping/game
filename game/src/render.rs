@@ -42,7 +42,7 @@ pub const FAR: u32 = 1;
 pub const LUCENT: u32 = 6;
 /// `PLAIN`의 `Instance::form`: `LUCENT`와 같지만 눈앞에서도 비우지 않는 값표와 대롱.
 pub const PRICED: u32 = 7;
-/// CRYSTAL의 `form`. 면의 빛깔을 살리고, 빛의 띠가 움직이는 몸에 붙어 다닌다.
+/// CRYSTAL의 `form`. 뒤가 비치는 결정이다. 빛의 띠가 움직이는 몸에 붙어 다니고, 색이 1을 넘는 만큼 속에서 빛난다.
 pub const FACET: u32 = 2;
 /// 눈에 가까워지면 윗면과 빛나는 속까지 통째로 사라지는 저장 등불.
 pub const WHOLE: u32 = 8;
@@ -794,7 +794,7 @@ impl Renderer {
 
     /// 불투명한 `i`를 어느 파이프라인으로 그릴지. `gaps`는 셰이더가 벽을 비울 수 있는 자리다.
     fn kind(&self, i: &Instance, ball: Vec4, gaps: &Gaps) -> Kind {
-        let odd = matches!(i.material, SKY | BUBBLE | FLAME) || i.material == GLOW && i.form == PLATE || i.material == PLAIN && i.form == SOFT;
+        let odd = matches!(i.material, SKY | BUBBLE | FLAME) || i.material == GLOW && i.form == PLATE || i.material == PLAIN && i.form == SOFT || i.material == CRYSTAL && i.form == FACET;
         if odd {
             Kind::Odd
         } else if near(i, self.hulls[i.shape as usize], ball, gaps) {
