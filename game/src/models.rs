@@ -511,40 +511,38 @@ fn fruits(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     }
 }
 
-/// 방울이 고리에서 다 부풀어 떠나기까지.
-const BLOW_TICKS: f32 = 6.0;
+/// 쏜 것이 무기에서 제 길로 옮겨 가기까지.
+const LEAVE_TICKS: f32 = 6.0;
 
-/// 비눗방울. 반투명해서 맨 나중에 그린다.
-fn bubbles(out: &mut Vec<Instance>, world: &World, rings: [Option<Vec3>; 2], t: f32) {
+/// 두 사람이 쏜 것. 1P는 검기, 2P는 마법이다. 빛이라서 맨 나중에 그린다.
+fn shots(out: &mut Vec<Instance>, world: &World, rings: [Option<Vec3>; 2], t: f32) {
     for shot in &world.shots {
-        // 고리에서 부풀고 말랑하게 흔들린다.
         let age = shot.ticks as f32 + t;
-        let size = shot.bubble.radius * 2.0 * (0.2 + age / BLOW_TICKS).min(1.0);
-        let wobble = (age * 0.45).sin() * 0.08;
-        let tint = match shot.bubble.element {
-            None if shot.owner == 0 => 0xffc46b,
-            None => 0x7fe6ff,
-            element => forms::color(element),
-        };
+        let (bubble, way) = (shot.bubble, shot.pos - shot.prev_pos);
+        let size = bubble.radius * 2.0 * (0.2 + age / LEAVE_TICKS).min(1.0);
+        let left = ((bubble.ticks as f32 - age) / 12.0).clamp(0.0, 1.0);
         let mut at = shot.prev_pos.lerp(shot.pos, t);
         if let Some(ring) = rings[shot.owner] {
-            // 규칙의 방울은 몸 가운데서 바로 떠난다. 보이는 방울은 고리에 맺혔다가 따라잡는다.
-            let mouth = ring + (shot.pos - shot.prev_pos).normalize_or_zero() * size / 2.0;
-            at = mouth.lerp(at, (age / BLOW_TICKS).min(1.0).powi(2));
-        }
-        if let Some(element) = shot.bubble.element {
-            if element == Element::Earth {
-                essence(out, at, shot.pos - shot.prev_pos, size, age);
+            // 규칙에서는 몸 가운데서 바로 떠난다. 보이는 것은 무기에서 나와 따라잡는다.
+            let mouth = ring + way.normalize_or_zero() * size / 2.0;
+            at = mouth.lerp(at, (age / LEAVE_TICKS).min(1.0).powi(2));
+            if shot.owner == 1 && age < 9.0 {
+                fx::rite(out, bubble.element, ring, way, 1.0 / bubble.count as f32, age / 9.0);
             }
-            fx::comet(out, element, at, shot.pos - shot.prev_pos, size, age);
         }
-        let size = Vec3::new(1.0 + wobble, 1.0 - wobble, 1.0 + wobble) * size;
-        out.push(instance(Ball, at, Quat::IDENTITY, size, hex(tint).extend(0.16), BUBBLE));
+        if shot.owner == 0 {
+            fx::wave(out, bubble, at, way, world.tick.wrapping_sub(shot.ticks), age, left);
+            continue;
+        }
+        if bubble.element == Some(Element::Earth) {
+            boulder(out, at, way, size, age);
+        }
+        fx::spell(out, bubble, at, way, size, age, left);
     }
 }
 
-/// 흙의 방울 속에 든 돌. 나머지 원소는 `fx::comet`이 그린다. 날아가는 쪽이 -Z다.
-fn essence(out: &mut Vec<Instance>, at: Vec3, way: Vec3, size: f32, age: f32) {
+/// 흙의 마법 속에 든 돌. 나머지는 `fx::spell`이 그린다. 날아가는 쪽이 -Z다.
+fn boulder(out: &mut Vec<Instance>, at: Vec3, way: Vec3, size: f32, age: f32) {
     let mut rig = Rig::new(out, at, facing(way));
     let roll = Quat::from_rotation_x(-age * 0.16);
     rig.turned(Rock, Vec3::ZERO, roll, Vec3::new(0.66, 0.6, 0.66) * size, hex(0x5a4a40));
@@ -1500,7 +1498,7 @@ pub fn actors(
         crate::heart::model::echo(&mut out, first, world, p);
     }
     // 반투명한 것은 불투명한 것을 모두 그린 뒤에 그린다. 막은 버블보다 나중이다.
-    bubbles(&mut out, world, rings, t);
+    shots(&mut out, world, rings, t);
     fx::notices(&mut out, world, held, t);
     links.draw(&mut out, world, t);
     spells::draw(&mut out, world, t, time);
@@ -1759,7 +1757,7 @@ fn film(out: &mut Vec<Instance>, e: &Enemy, ball: &Orb, curl: f32, t: f32, time:
 }
 
 /// 1P와 2P. 구르거나 활공하면 고양이와 새로 변신한다. 모형과 뼈대는 `assets/wanderers.py`와 `assets/heroes.py`가 만든다.
-/// 방울이 나올 자리를 돌려준다.
+/// 쏜 것이 나올 자리를 돌려준다.
 fn player(
     out: &mut Vec<Instance>,
     bones: &mut Vec<Mat4>,
@@ -1856,7 +1854,7 @@ fn player(
     // 동물이거나 두 손을 쓰는 동안에는 대롱을 넣어 둔다.
     let busy = look.beast || look.palms || p.hook.is_some() || (i == 0 && world.level.crates.iter().any(|c| c.held));
     let held = (!busy).then(|| model * skeleton.wand(&look.bones));
-    // 몸이 도는 동안에는 방울이 고리를 따라 돌지 않게 몸 가운데서 나온다.
+    // 몸이 도는 동안에는 쏜 것이 무기를 따라 돌지 않게 몸 가운데서 나온다.
     let spinning = p.rolling || p.flip > 0;
     let ring = held.filter(|_| !spinning).map_or(pos, |held| animator.mouth().map_or(held.transform_point3(RING), |at| pos + face * at));
     // 맞은 순간에는 붉게 달아오르고, 그 뒤 무적인 동안 깜박인다.
@@ -1876,7 +1874,7 @@ fn player(
         out[first..].iter_mut().for_each(|part| part.model = held * part.model);
     }
     let (path, life, _) = animator.marks();
-    fx::slash(out, path, ((1.0 - t) * anim::PATH as f32, life), world.worn(i));
+    fx::slash(out, path, ((1.0 - t) * anim::PATH as f32, life), world.worn(i), i == 1);
     // 구른 발밑에서 퍼지는 먼지
     let dust = ((STOMP_TICKS - p.stomp) as f32 + t - STOMP_HIT as f32) / (STOMP_TICKS - STOMP_HIT) as f32;
     if p.stomp > 0 && p.ground.is_some() && (0.0..1.0).contains(&dust) {

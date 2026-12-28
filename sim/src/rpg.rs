@@ -415,8 +415,10 @@ pub fn enemy(kind: EnemyKind) -> (f32, u32) {
 /// 화면에 잠깐 보여 줄 일. 규칙에는 쓰지 않는다.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Event {
-    /// 방울이 터졌다. 값은 방울의 반지름.
+    /// 사람을 싼 방울이나 공, 보스가 던진 것이 터졌다. 값은 반지름.
     Pop(f32),
+    /// 쏜 것이 맞거나 다해 스러졌다. `who`가 쏜 사람이다.
+    Spent { who: usize, radius: f32, element: Option<Element> },
     /// 보스가 떨어뜨린 것이 바닥에 부딪쳤다. 값은 반지름.
     Crash(f32),
     Damage(f32),
