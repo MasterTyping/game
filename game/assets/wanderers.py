@@ -705,7 +705,7 @@ def swordsman(clips, body):
     for name, low in (("Jog", 7), ("Sprint", 8)):
         for frame in clips[name]:
             lean(frame, "Spine", X, -low), lean(frame, "Head", X, low)
-    for name in ("Idle", "Walk", "Jog"):
+    for name in ("Idle", "Walk", "Jog", "Sprint"):
         for frame in clips[name]:
             on_hilt(frame)
     # 발도. 6장까지 허리를 틀어 왼쪽 허리에 감고, 7.7장에 앞을 가른 뒤 오른쪽 위로 빠진다.

@@ -1437,7 +1437,8 @@ fn hero_light(in: Varying, lit: vec3f, normal: vec3f, view: vec3f) -> vec3f {
     if (part == 0.0) {
         return color;
     }
-    let tall = select(1.25, 1.5, (in.form >> 4u & 3u) != 1u);
+    let kind = in.form >> 4u & 3u;
+    let tall = select(select(1.5, 1.8, kind == 2u), 1.25, kind == 1u);
     let height = (in.local.y + 0.5) / tall + (noise(in.local * 6.0) - 0.5) * 0.14;
     let after = part > 0.5;
     let sweep = select(smoothstep(0.08, 0.40, part), smoothstep(0.52, 0.80, part), after) * 1.3 - 0.12;
