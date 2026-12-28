@@ -48,6 +48,8 @@ pub const FACET: u32 = 2;
 pub const WHOLE: u32 = 8;
 /// 발밑의 둥근 그늘.
 pub const SOFT: u32 = 9;
+/// `PLAIN`의 `Instance::form`: 구운 텍스처에 없는 잔결을 얹은 골렘의 돌.
+pub const HEWN: u32 = 12;
 /// `STONE`의 `Instance::form`: 그림자를 드리우지 않는 바깥벽. 달빛이 창으로 드는 자리는 셰이더의 `panes`가 정한다.
 pub const UNCAST: u32 = 10;
 /// 시작 화면의 성을 그린 판. `GLOW`와 함께 쓴다.

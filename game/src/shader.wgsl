@@ -70,6 +70,8 @@ const FACET = 2u;
 const WHOLE = 8u;
 // 발밑의 둥근 그늘. 가장자리로 갈수록 옅다.
 const SOFT = 9u;
+// 골렘의 돌. 구운 텍스처에 없는 잔결을 얹는다.
+const HEWN = 12u;
 const PLATE = 4u;
 // GLOW의 form. 스스로 빛나는 인물의 몸과 살갗.
 const BODY = 10u;
@@ -1309,8 +1311,10 @@ fn crystal(in: Varying, normal: vec3f, view: vec3f) -> vec3f {
     let vein = smoothstep(0.05, 0.0, flaw.x) * (0.3 + 0.7 * pow(0.5 + 0.5 * sin(flaw.y * 40.0 + dot(view, vec3f(9.0, 5.0, 7.0))), 3.0));
     if (in.form == FACET) {
         let flow = pow(0.5 + 0.5 * sin(deep.y * 2.4 - scene.eye.w * 1.7 + deep.x), 8.0);
+        // 금은 1cm라 멀리서는 화소보다 가늘어 점선으로 끊긴다. 그 전에 거둔다.
+        let thin = smoothstep(9.0, 4.0, distance(in.world, scene.eye.xyz));
         // 속의 조각마다 밝기가 달라 깊이가 보이고, 면마다 둘레가 다르게 비친다.
-        return in.color.rgb * (0.50 + 0.55 * flaw.y + 0.30 * flow) + through * 0.16 + in.color.rgb * vein * 0.9
+        return in.color.rgb * (0.50 + 0.55 * flaw.y + 0.30 * flow) + through * 0.16 + in.color.rgb * vein * thin * 0.9
             + surrounds(reflect(view, normal)) * (0.10 + edge * 0.7) + glint * 0.9;
     }
     return in.color.rgb * (0.30 + 0.22 * band + 0.30 * flaw.y) + through * 0.42 + mix(tone, vec3f(1.0), 0.6) * vein * 0.45
@@ -3089,6 +3093,10 @@ fn paint(in: Varying, at: Slopes) -> vec4f {
                     // 잎의 초록만 단풍으로 바꾸고 줄기는 그대로 둔다.
                     let green = smoothstep(0.0, 0.04, base.g - max(base.r, base.b) * 0.96);
                     base = mix(base, vec3f(1.55, 0.72, 0.32) * base.g, green);
+                }
+                if (in.form == HEWN) {
+                    // 몸에 붙은 자리에서 읽어야 움직여도 결이 미끄러지지 않는다.
+                    base *= mix(1.0, wrap(o, BRICK_PICTURE, 1.7).g * 2.4, 0.85);
                 }
                 // 어두운 캐릭터가 배경에 묻히지 않게 조금 밝힌다.
                 base *= 1.3 * mix(0.80, 1.06, smoothstep(-0.8, 0.5, normal.y));

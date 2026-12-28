@@ -14,7 +14,7 @@ use sim::crystal::{SWELL, act, blink, front, settled, spots, tell};
 use crate::fx::{self, Bulk, Style};
 use crate::models::{Rig, glare, hex, random};
 use crate::puppet::{Hands, Key, Look, Moves, Stage, Sway, Track, Track::*, Troupe, hit, k, pop};
-use crate::render::{CRYSTAL, FACET, GLOW, Instance};
+use crate::render::{CRYSTAL, FACET, GLOW, HEWN, Instance, PLAIN};
 use crate::shapes::Shape::*;
 
 /// `Pose::dials`의 뜻: 핵의 빛, 가까이 든 손거울.
@@ -63,6 +63,8 @@ const LOW: f32 = 0.7;
 pub const GOLD: u32 = 0xffc23a;
 /// 수정이 품은 빛. 힘을 모으면 광선과 같은 금빛으로 달아오른다.
 const AQUA: u32 = 0x58e6d6;
+/// 돌에 곱하는 빛. 푸른 달빛 아래서도 따뜻하고 밝아야 청록의 홀에서 몸이 갈려 보인다.
+const STONE: Vec3 = Vec3::new(2.2, 1.9, 1.5);
 /// 다 뜬 눈꺼풀이 감은 자리에서 올라간 각도.
 const OPEN: f32 = 66.0;
 
@@ -364,7 +366,7 @@ fn strike(b: &Boss, m: &Moves, h: &mut Hands, stand: &mut Stand, c: f32) {
         h.turn("Chest", -14.0 + sob * 2.0, 0.0, 0.0);
         h.turn("Head", -2.0 + sob * 2.5, (c * 0.8).sin() * 9.0, 6.0);
         h.turn("Eye", -14.0, 0.0, 0.0);
-        h.turn("Arm*", 58.0, 0.0, 26.0);
+        h.turn("Arm*", 40.0, 0.0, 18.0);
         h.shift("Foot*", 0.12, 0.0, -0.3);
         h.pose.dials[HEAT] = -0.3;
         return;
@@ -650,8 +652,8 @@ pub fn draw(s: &mut Stage, b: &Boss, look: &Look, time: f32) {
     }
     let lit = b.flash > 21;
     let first = s.bones.len();
-    // 짙은 돌이 어두운 홀에 묻히지 않을 만큼 밝힌다.
-    look.body(s, &[Golem], lit, Vec3::splat(1.35));
+    // 밝은 돌이라 맞은 번쩍임을 그대로 받으면 줄눈까지 하얗게 날아간다.
+    look.coat(s, &[Golem], if lit { glare(true) * 0.55 } else { STONE }, if lit { (GLOW, 0) } else { (PLAIN, HEWN) });
     // 지거나 들키면 왕관이 벗겨진다.
     if b.hp > 0.0 {
         // 금은 어두운 홀에서도 멀리서 읽혀야 한다.
@@ -798,6 +800,15 @@ mod tests {
         let troupe = Troupe::load();
         let bones = crate::puppet::Bones::load(crate::shapes::GOLEM, "Golem");
         let start = World::new(Level::of(Place::Crystal)).level.floor.and_then(|f| f.boss).expect("보스");
+        // 지면 두 주먹을 바닥에 내려놓고 있다.
+        let lost = Boss { hp: 0.0, awake: true, ..start.clone() };
+        let mut skin = vec![];
+        troupe.still(&mut Stage { out: &mut vec![], bones: &mut skin }, &lost, lost.pos, 1.0);
+        for (fist, side) in [("ForeR", 1.0), ("ForeL", -1.0)] {
+            let i = bones.names.iter().position(|n| n == fist).expect("팔");
+            let high = skin[i].transform_point3(FIST * Vec3::new(side, 1.0, 1.0)).y - SOLE.y;
+            assert!((-0.2..0.2).contains(&high), "진 자세 {fist}: {high:.2}");
+        }
         for level in 1..=3u32 {
             let row = ROW[level as usize - 1] as u32;
             for (act, ticks, fists) in [(act::VANISH, blink(&start) + 13, &["ForeR", "ForeL"][..]), (act::BUDS, 20, &["ForeR"]), (act::SPEAR, 60 + row, &["ForeR", "ForeL"]), (act::SPEAR, 60 + row * 3, &["ForeR", "ForeL"])] {

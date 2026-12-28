@@ -329,12 +329,13 @@ def parts(source):
     return out
 
 
-NIGHT, DEEP, STONE, PALE, MOSS, FERN = [rgb(c) for c in (0x12122A, 0x1A3338, 0x35625F, 0x86B0A8, 0x2E4A1E, 0x6F8A3A)]
+# 홀이 온통 짙은 청록이라 몸은 볕에 바랜 따뜻한 돌이다. 빛깔과 밝기가 모두 갈려야 멀리서 읽힌다.
+NIGHT, DEEP, STONE, PALE, MOSS, FERN = [rgb(c) for c in (0x1C1220, 0x6E5346, 0xC4A58C, 0xF2E2CA, 0x3A4A1A, 0x7C8A38)]
 GOLD = [rgb(c) for c in (0x7A4A12, 0xDFA436, 0xFFE08A)]
 
 
 def painted(part, p, seed):
-    """돌은 짙은 청록, 닳은 모서리는 옅고, 줄눈은 위쪽일수록 금이고 아래쪽은 이끼다."""
+    """돌은 바랜 살굿빛, 닳은 모서리는 옅고, 줄눈은 위쪽일수록 금이고 아래쪽은 이끼다."""
     near, joint, gold, cut, edge, which = part.sdf(p, True)
     tone = np.random.default_rng(seed).uniform(0, 1, 64)[which % 64]
     grain = noise(p, 0.35, 11) * 0.5 + noise(p, 0.09, 12) * 0.3 + noise(p, 0.03, 13) * 0.2
@@ -344,7 +345,8 @@ def painted(part, p, seed):
     streak = noise(p * (1, 0.12, 1), 0.06, 14)
     col = mix(col, DEEP * 0.7, np.clip(streak - 0.58, 0, 1) * 2.2)
     col = mix(col, PALE, edge ** 3 * np.clip((noise(p, 0.12, 19) - 0.35) * 2.2, 0, 1) * 0.55)
-    seam = np.clip((near - joint) / 0.01 + 0.5, 0, 1)
+    # 줄눈은 돌의 모서리까지 넘쳐, 멀리서도 단마다 갈려 보인다.
+    seam = np.clip((near - joint + 0.022) / 0.01 + 0.5, 0, 1)
     gilt = np.clip((part.gilt - noise(p, 0.45, 15)) * 6 + 0.5, 0, 1)
     metal = mix(mix(GOLD[0], GOLD[1], grain * 1.7), GOLD[2], (noise(p, 0.05, 16) - 0.55) * 2)
     moss = mix(MOSS, FERN, (noise(p, 0.03, 17) - 0.3) * 1.6)
@@ -353,7 +355,7 @@ def painted(part, p, seed):
     spread = np.clip(1 - (joint + 0.02) / 0.07, 0, 1) * (1 - gilt) * np.clip((noise(p, 0.13, 18) - 0.42) * 5, 0, 1)
     col = mix(col, moss, spread * (1 - seam))
     # 파낸 속은 그늘진 돌이라 그 안의 수정이 도드라진다.
-    col = mix(col, mix(NIGHT, DEEP, grain), np.clip((0.02 - cut) / 0.01, 0, 1))
+    col = mix(col, mix(NIGHT, DEEP, grain * 0.4), np.clip((0.02 - cut) / 0.01, 0, 1))
     return mix(col, metal, np.clip((np.minimum(near, joint) - gold) / 0.008 + 0.5, 0, 1))
 
 
@@ -411,6 +413,8 @@ def thing(name, points, faces):
 # ---- 수정과 금붙이
 
 VIOLET, IRIS, AQUA, ICE = [rgb(c) for c in (0x2A1466, 0x5B46C8, 0x4FE0D2, 0xD8FFF6)]
+# 기둥과 창은 물과 바닥의 청록에 묻히면 안 되므로 몸의 수정보다 푸르다.
+SPLINTER = [rgb(c) for c in (0x24189C, 0x1F55E4, 0x4C9AFF)]
 
 
 def planes(points, most=11):
@@ -462,7 +466,8 @@ class Heap:
             b.verts.new(q)
         bmesh.ops.convex_hull(b, input=b.verts[:])
         bmesh.ops.delete(b, geom=[v for v in b.verts if not v.link_faces], context="VERTS")
-        bmesh.ops.remove_doubles(b, verts=b.verts[:], dist=0.004)
+        # 깎을 폭보다 짧은 모서리가 하나라도 남으면 clamp_overlap이 밝은 줄을 모두 실처럼 좁혀 멀리서 점선으로 끊긴다.
+        bmesh.ops.remove_doubles(b, verts=b.verts[:], dist=max(0.004, line))
         bmesh.ops.dissolve_limit(b, angle_limit=math.radians(4), verts=b.verts[:], edges=b.edges[:])
         shine = b.faces.layers.int.new("line")
         if line:
@@ -493,13 +498,13 @@ class Heap:
         return o
 
 
-def gem(root, way, long, seed):
+def gem(root, way, long, seed, tones=(VIOLET, IRIS, AQUA)):
     """뿌리에서 끝으로 갈수록 보라에서 옥빛으로 맑아진다."""
     r = np.random.default_rng(seed)
 
     def paint(p, n):
         up = (p - np.array(root)) @ way / long
-        return mix(mix(VIOLET, IRIS, up * 2.4 + 0.15), AQUA, up * 1.3 - 0.42 + r.uniform(-0.30, 0.26) + 0.10 * n[1])
+        return mix(mix(tones[0], tones[1], up * 2.4 + 0.15), tones[2], up * 1.3 - 0.42 + r.uniform(-0.30, 0.26) + 0.10 * n[1])
     return paint
 
 
@@ -523,7 +528,7 @@ def crystals(kinds):
         turn = i * 2.1
         u, w = side * math.cos(turn) + np.cross(way, side) * math.sin(turn), np.cross(way, side) * math.cos(turn) - side * math.sin(turn)
         q = solid(kinds[i % len(kinds)])
-        out.add(np.array(root) + (q * (fat, 1, fat)) @ np.array([u, way, w]) * long, bone, gem(root, way, long, 70 + i), 0.010 + 0.004 * long)
+        out.add(np.array(root) + (q * (fat, 1, fat)) @ np.array([u, way, w]) * long, bone, gem(root, way, long, 70 + i), 0.018 + 0.012 * long)
     for i, (name, long) in enumerate((("Shard1", 0.30), ("Shard2", 0.36), ("Shard3", 0.24))):
         way, at = np.array((0.2 * (i - 1), 1, 0.1)), np.array(BONES[name][1])
         way /= np.linalg.norm(way)
@@ -648,9 +653,9 @@ def finish(blend, out, count=26000):
     things = [body] + [h.thing() for h in (crystals(kinds), hearts(kinds), crown())]
     # 이펙트와 소품에 쓰는 결정
     bits = []
-    for name, paint in (("Splinter", gem((0, -0.6, 0), (0, 1, 0), 1.0, 33)), ("GoldSplinter", lambda p, n: mix(mix(GOLD[0], GOLD[1], p[:, 1] + 0.7 + 0.3 * n[0]), GOLD[2], p[:, 1] + 0.3 * n[1]))):
+    for name, paint in (("Splinter", gem((0, -0.6, 0), (0, 1, 0), 1.0, 33, SPLINTER)), ("GoldSplinter", lambda p, n: mix(mix(GOLD[0], GOLD[1], p[:, 1] + 0.7 + 0.3 * n[0]), GOLD[2], p[:, 1] + 0.3 * n[1]))):
         bit = Heap(name)
-        bit.add(pointed(kinds[1]), "", paint, 0.03, ICE if name == "Splinter" else GOLD[2])
+        bit.add(pointed(kinds[1]), "", paint, 0.05, ICE if name == "Splinter" else GOLD[2])
         bits.append(bit.thing())
     data = bpy.data.armatures.new("Skeleton")
     rig = bpy.data.objects.new("Skeleton", data)
@@ -710,7 +715,7 @@ def portraits(glb, folder, only=None):
         tint = tree.nodes.new("ShaderNodeMix")
         tint.data_type, tint.blend_type = "RGBA", "MULTIPLY"
         tint.inputs["Factor"].default_value = 1
-        tint.inputs["B"].default_value = (1, 1, 1, 1) if name != "Golem" else (1.7, 1.7, 1.7, 1)
+        tint.inputs["B"].default_value = (1, 1, 1, 1) if name != "Golem" else (1.25, 1.15, 1.0, 1)
         tree.links.new(source.outputs[0], tint.inputs["A"])
         tree.links.new(tint.outputs["Result"], shader.inputs["Base Color"])
         tree.links.new(tint.outputs["Result"], shader.inputs["Emission Color"])
