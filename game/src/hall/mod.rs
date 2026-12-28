@@ -781,6 +781,7 @@ pub fn lamps(scenery: &[Instance], tint: Vec3) -> Vec<Lamp> {
                 s if s == HallGreatChandelier as u32 => (v(0.0, -5.0, 0.0), 20.0, 40.0),
                 s if s == Tapers as u32 => (v(0.0, 1.5, 0.0), 9.0, 8.0),
                 s if s == ChainLamp as u32 => (v(0.0, -1.2, 0.0), 6.0, 3.0),
+                s if s == VilLamp as u32 => (crate::roof::FLAME, 9.0, 6.0),
                 // 석수의 목에서 새는 바람빛과, 뚫린 천장에서 극장으로 내리는 달빛
                 s if s == StoneBeast as u32 => (v(0.0, 0.3, 1.2), 9.0, 7.0),
                 s if s == Orchestra as u32 => (v(0.0, 33.0, -5.0), 44.0, 420.0),

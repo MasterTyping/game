@@ -96,12 +96,12 @@ pub fn plate(rig: &mut Rig, body: &[Shape], gem: Option<Shape>, down: f32, color
 }
 
 /// 닿으면 도는 권양기. `foot`에 `stand`가 서고, `axle`(발에서 잰 자리)에 앞을 보는 `wheel`이 `turned`라디안만큼 돌아 있다. 돌리기 전에는 손잡이 곁의 작은 불빛이 부른다.
-pub fn winch(out: &mut Vec<Instance>, (stand, wheel): (Option<Shape>, Shape), (foot, turn): (Vec3, Quat), (axle, size): (Vec3, f32), (turned, on): (f32, bool), time: f32) {
+pub fn winch(out: &mut Vec<Instance>, (stand, wheel): (Shape, Shape), (foot, turn): (Vec3, Quat), (axle, size): (Vec3, f32), (turned, on): (f32, bool), time: f32) {
     let mut rig = Rig::new(out, foot, turn);
-    if let Some(stand) = stand {
-        rig.turned(stand, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
-    }
-    rig.turned(wheel, axle, Quat::from_rotation_z(turned), Vec3::splat(size), Vec3::ONE);
+    rig.turned(stand, Vec3::ZERO, Quat::IDENTITY, Vec3::new(1.0, (axle.y + 0.35) / 4.0, 1.0), Vec3::ONE);
+    // 바퀴의 모형은 땅에 닿은 데가 원점이라 굴대가 0.74 위에 있다.
+    let spin = Quat::from_rotation_z(turned);
+    rig.turned(wheel, axle - spin * Vec3::Y * 0.74 * size, spin, Vec3::splat(size), Vec3::ONE);
     if !on {
         let at = foot + turn * axle;
         fx::sprite(rig.out, at, 1.9, (hex(FIRE), 0.16 + 0.05 * (time * 2.0).sin()), (0, 0.0, 0.0));
@@ -109,9 +109,24 @@ pub fn winch(out: &mut Vec<Instance>, (stand, wheel): (Option<Shape>, Shape), (f
     }
 }
 
-/// 두레박. 밧줄은 도르래를 아는 `roof::scene`이 맨다.
-pub fn bucket(out: &mut Vec<Instance>, shape: Shape, at: Vec3, half: Vec3) {
-    out.push(instance(shape, at, Quat::IDENTITY, Vec3::new(half.x * 1.8, 1.0, half.z * 1.8), Vec3::ONE.extend(1.0), PLAIN));
+/// 이정표인 돌 등롱. 닿기 전에는 심지에 불씨만 남아 있고, `age`틱 전에 켜졌으면 화창에 불이 앉는다.
+pub fn shrine(out: &mut Vec<Instance>, at: Vec3, age: Option<f32>, time: f32, seed: u32) {
+    const SIZE: f32 = 1.5;
+    out.push(instance(VilShrine, at, Quat::from_rotation_y(at.x), Vec3::splat(SIZE), Vec3::ONE.extend(1.0), PLAIN));
+    let heart = at + Vec3::Y * 0.52 * SIZE;
+    let Some(age) = age else {
+        return fx::sprite(out, heart, 0.6, (hex(0xff8a3a), 0.40 + 0.12 * (time * 2.3).sin()), (0, 0.0, 0.0));
+    };
+    let lit = 1.0 - (1.0 - (age / 20.0).min(1.0)).powi(3);
+    let flash = 1.0 + 1.1 * (-age / 9.0).exp();
+    fire(out, heart - Vec3::Y * 0.12, 0.42 * flash.min(1.6), lit, time, seed);
+    fx::sprite(out, heart, 2.6 * lit * flash, (hex(FIRE), 0.30), (0, 0.0, 0.0));
+    fx::floor(out, at + Vec3::Y * 0.05, 4.6, (hex(FIRE), 0.16 * lit), (3, 0.0));
+}
+
+/// 두레박. 밧줄은 도르래를 아는 `roof::scene`이 맨다. 모형은 윗면이 원점이고 반폭이 1.3이다.
+pub fn bucket(out: &mut Vec<Instance>, shape: Shape, b: &sim::level::Block) {
+    out.push(instance(shape, b.center + Vec3::Y * b.half.y, b.rot, Vec3::new(b.half.x / 1.3, 1.0, b.half.z / 1.3), Vec3::ONE.extend(1.0), PLAIN));
 }
 
 /// 끌려 오는 다리에서 떨어지는 먼지와 나뭇조각.

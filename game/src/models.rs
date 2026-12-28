@@ -21,7 +21,7 @@ use crate::links::{self, Links};
 use crate::hud::COLORS;
 use crate::puppet::{Puppet, Stage, Troupe};
 use crate::outside;
-use crate::render::{BUBBLE, BURNING, CLOTH, CRYSTAL, EARTH, ENERGY, FACET, FROZEN, GLOW, GRASS, HERO, Instance, LEAF, LUCENT, PANE, PILLAR, PLAIN, PRICED, RUNE, SCAN, SKY, SOLID, Sky, SOFT, SPRITE, STONE, TERRAIN, UNCAST, WHOLE};
+use crate::render::{BUBBLE, BURNING, CLOTH, CRYSTAL, ENERGY, FACET, FROZEN, GLOW, GRASS, HERO, Instance, LUCENT, PANE, PILLAR, PLAIN, PRICED, RUNE, SKY, SOLID, Sky, SOFT, SPRITE, STONE, TERRAIN, UNCAST, WHOLE};
 use crate::shapes::Shape::{self, *};
 
 pub(crate) const WHITE: u32 = 0xfff8ea;
@@ -66,26 +66,8 @@ impl<'a> Rig<'a> {
 }
 
 pub(crate) fn instance(shape: Shape, at: Vec3, rot: Quat, size: Vec3, color: Vec4, material: u32) -> Instance {
-    let form = if material == CRYSTAL && matches!(shape, Splinter | GoldSplinter) { FACET } else { 0 };
+    let form = if material == CRYSTAL && matches!(shape, Splinter | GoldSplinter) { FACET } else if material == PLAIN { roof::form(shape).unwrap_or(0) } else { 0 };
     Instance { model: Mat4::from_scale_rotation_translation(size, rot, at), color, material, shape: shape as u32, bones: 0, form }
-}
-
-/// 사진으로 뜬 모형. `tint`는 바탕에 곱하는 색이고 흰색이면 사진 그대로다.
-#[allow(dead_code, reason = "마을의 모형이 쓴다")]
-pub fn scan(shape: Shape, at: Vec3, turn: Quat, size: Vec3, tint: Vec3) -> Instance {
-    Instance { form: SCAN, ..instance(shape, at, turn, size, tint.extend(1.0), PLAIN) }
-}
-
-/// 알파로 오려 낸 잎. 원점에서 높이 멀어질수록 바람에 크게 흔들린다.
-#[allow(dead_code, reason = "마을의 모형이 쓴다")]
-pub fn leaf(shape: Shape, at: Vec3, turn: Quat, size: Vec3, tint: Vec3) -> Instance {
-    Instance { form: LEAF, ..scan(shape, at, turn, size, tint) }
-}
-
-/// 땅과 산. 텍스처는 세계의 자리에서 읽으므로 크게 늘여도 결이 늘어나지 않는다.
-#[allow(dead_code, reason = "마을의 모형이 쓴다")]
-pub fn earth(shape: Shape, at: Vec3, turn: Quat, size: Vec3, tint: Vec3) -> Instance {
-    Instance { form: EARTH, ..scan(shape, at, turn, size, tint) }
 }
 
 fn facing(dir: Vec3) -> Quat {
@@ -784,7 +766,7 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
     for m in floor.movers.iter().filter(|m| m.group.is_some_and(|g| world.level.group_on(g, world.tick))) {
         let b = &world.level.blocks[m.block];
         if floor.place == Place::Roof {
-            worn::bucket(out, WellBucket, b.center, b.half);
+            worn::bucket(out, VilBucket, b);
         } else {
             rooms::bucket(out, b.center, b.half);
         }
@@ -1351,29 +1333,26 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
     }
 
     for (i, &at) in floor.camps.iter().enumerate() {
+        // 방금 켜진 뒤 지난 틱. 이어 하는 판에서는 다 켜져 있다.
+        let age = || world.notices.iter().rev().find(|n| n.event == Event::Saved && n.pos.distance(at + Vec3::Y * 2.0) < 0.5).map_or(60.0, |n| (world.tick - n.tick) as f32 + t);
+        if old {
+            worn::shrine(out, at, (floor.camp == Some(i)).then(age), time, i as u32 * 7 + 3);
+            continue;
+        }
         let first = out.len();
         prop(out, SavePost, at, Quat::IDENTITY, 1.0);
         // 저장하기 전의 구슬은 식은 유리고, 저장하면 불이 들어와 깃발이 오른다.
         let orb = at + Vec3::Y * 1.88;
         if floor.camp == Some(i) {
             // 방금 켜졌으면 깃발이 받침 위에서 기둥을 타고 튀어 오르며 펼쳐지고 구슬에 불이 번진다. 이어 하는 판에서는 다 올라 있다.
-            let age = world.notices.iter().rev().find(|n| n.event == Event::Saved && n.pos.distance(at + Vec3::Y * 2.0) < 0.5).map_or(60.0, |n| (world.tick - n.tick) as f32 + t);
+            let age = age();
             let lit = 1.0 - (1.0 - (age / 20.0).min(1.0)).powi(3);
             let up = lit + 0.22 * (age / 26.0 * PI).min(PI).sin();
             let flash = 1.0 + 1.1 * (-age / 9.0).exp();
             let wave = Quat::from_rotation_y((time * 3.0).sin() * 0.18);
             out.push(Instance { form: CLOTH, ..instance(SaveFlag, at + Vec3::new(0.16, 0.45 + 0.35 * up, 0.0), wave, Vec3::ONE.with_x(lit), hex(0xc08a34).extend(1.0), PLAIN) });
-            if old {
-                worn::fire(out, orb - Vec3::Y * 0.24, 0.62 * flash.min(1.5), lit, time, i as u32 * 7 + 3);
-                out[first..].iter_mut().filter(|part| part.form == 0 && part.material != SPRITE).for_each(|part| part.form = WHOLE);
-                continue;
-            }
             out.push(instance(Ball, orb, Quat::IDENTITY, Vec3::splat((0.38 + (time * 4.0).sin() * 0.03) * lit * flash), hex(0xffd98a).extend(1.0), GLOW));
             fx::sprite(out, orb, 2.2 * lit * flash, (hex(0xffb347), 0.7), (0, 0.0, 0.0));
-        } else if old {
-            // 심지에 남은 불씨가 아직 켤 수 있는 등임을 알린다.
-            fx::sprite(out, orb - Vec3::Y * 0.16, 0.5, (hex(0xff8a3a), 0.45 + 0.12 * (time * 2.3).sin()), (0, 0.0, 0.0));
-            continue;
         } else {
             out.push(instance(Ball, orb, Quat::IDENTITY, Vec3::splat(0.66), hex(0x3c4c5a).extend(1.0), PLAIN));
         }
@@ -1624,6 +1603,8 @@ pub(crate) fn blocks(out: &mut Vec<Instance>, world: &World, links: &Links) {
                 }
                 devices::gate(&mut rig, b.half, group_color(group));
             }
+            // 마을의 벽에는 부러진 비계의 밑동이 박혀 있어 돌을 덧대지 않는다.
+            Look::Rough if world.place() == Place::Roof => {}
             Look::Rough => devices::rough(&mut rig, b.half),
             Look::Wheel(group) => {
                 // 멈추면 공이 끼던 순간의 각도 대신 날개가 반듯한 자리에 선다.
@@ -1697,11 +1678,11 @@ fn switches(out: &mut Vec<Instance>, world: &World, links: &Links, (t, time): (f
                 SwitchKind::Target => rooms::bell(rig.out, at, on, color, time, life),
                 SwitchKind::Touch if world.place() == Place::Roof => {
                     let turned = worn::cranked(links.age(n, t).filter(|_| on).unwrap_or(if on { f32::MAX } else { 0.0 }));
-                    worn::winch(rig.out, (Some(VanePost), ValveWheel), (at - Vec3::Y * 0.9, Quat::from_rotation_y(FRAC_PI_2)), (Vec3::new(0.0, 1.1, 0.2), 1.0), (turned, on), time);
+                    worn::winch(rig.out, (VilPost, VilWheel), (at - Vec3::Y * 0.9, roof::heading(at)), (Vec3::new(0.0, 1.05, 0.26), 0.8), (turned, on), time);
                 }
                 SwitchKind::Orb(_) if world.place() == Place::Roof => {
                     if !on {
-                        worn::keepsake(rig.out, (CageLamp, RoofPole), at, at.y - 1.4, time);
+                        worn::keepsake(rig.out, (CageLamp, VilPost), at, at.y - 1.4, time);
                     }
                 }
                 SwitchKind::Touch => garden::lock(rig.out, s.group, at, on, time),
@@ -1716,7 +1697,7 @@ fn switches(out: &mut Vec<Instance>, world: &World, links: &Links, (t, time): (f
                 SwitchKind::Vane | SwitchKind::Basin | SwitchKind::Brazier => spells::switch(rig.out, world, s, at, heading(&world.level, at), color, time, life),
                 // 아직 나오지 않은 바닥 위의 발판은 그리지 않는다.
                 SwitchKind::Plate if world.level.ground_below(at + Vec3::Y).is_none_or(|g| g.dist > 2.0) => {}
-                SwitchKind::Plate if world.place() == Place::Roof => worn::plate(&mut rig, &[PlateStone, PlateTracery], Some(PlateGem), links.eased(n, on, t), color, time),
+                SwitchKind::Plate if world.place() == Place::Roof => worn::plate(&mut rig, &[VilPlate], None, links.eased(n, on, t), color, time),
                 SwitchKind::Plate => devices::plate(&mut rig, links.eased(n, on, t), color, time),
             }
         }
