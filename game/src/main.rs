@@ -1175,7 +1175,6 @@ struct Before {
     falling: Option<u32>,
     /// 깨어 있는 적. 차례는 `Level::enemies`와 같다.
     foes: Vec<bool>,
-    key: bool,
     /// 켜진 스위치와 움직인 문의 수.
     switches: usize,
     gates: usize,
@@ -1197,7 +1196,6 @@ impl Before {
             fighting: floor.is_some_and(|f| f.fighting().is_some()),
             falling: world.falling(),
             foes: world.level.enemies.iter().map(|e| e.alive).collect(),
-            key: floor.is_some_and(|f| f.key.is_some()),
             switches: world.level.switches.iter().filter(|s| s.on_until > world.tick).count(),
             gates: world.level.gates.iter().filter(|g| g.t > 0.0).count(),
             swung: world.level.gates.iter().map(|g| g.t).collect(),
