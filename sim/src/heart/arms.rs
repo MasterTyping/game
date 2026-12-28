@@ -10,7 +10,7 @@ use std::f32::consts::{FRAC_PI_2, FRAC_PI_3, PI, TAU};
 use glam::{Quat, Vec3};
 
 use super::layout::{HALL, LADLE, LAMPS, PIT, SPANS, blade, coins, unseen};
-use super::slam::{self, CREAK, SLAM};
+use super::slam::{self, CREAK, LOOSE, SLAM};
 use crate::camera::{FOLLOW, Pose, Shot, View, Way};
 use crate::level::{Block, EnemyKind, Hook, Level, Look, Switch, SwitchKind};
 use crate::rooms::bell;
@@ -344,6 +344,7 @@ fn forge(w: &mut World, arms: &mut Arms, lit: bool) {
     if let Some(way) = kick.filter(|_| arms.cage.speed == 0.0) {
         arms.cage.goal += way * FRAC_PI_2;
         w.notify(Event::Cue(SLAM), FORGE + fin * 5.0);
+        w.notify(Event::Cue(LOOSE), FORGE);
     }
     // 아무도 속이나 건너편에 없으면 아가리를 돌려놓는다. 떨어진 사람이 다시 들어올 수 있다.
     let past = |p: &crate::Player| p.active() && ((p.pos - FORGE).with_y(0.0).length() < CAGE + 2.0 || p.pos.x > FORGE.x + CAGE);
@@ -396,6 +397,7 @@ pub(super) fn deed(w: &mut World, i: usize, deed: Deed) {
     let hard = force >= slam::THUD;
     if hard {
         w.level.floor_mut().heart.arms.barrel.goal += FRAC_PI_3 * if pos.z > 0.0 { 1.0 } else { -1.0 };
+        w.notify(Event::Cue(LOOSE), Vec3::new(pos.x, 0.0, AXLE.z));
     }
     w.notify(Event::Cue(if hard { SLAM } else { CREAK }), pos - Vec3::Y * RADIUS);
 }

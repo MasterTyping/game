@@ -7,9 +7,10 @@ use glam::{Quat, Vec3};
 use crate::camera::{Pose, smooth};
 use crate::castle::{Floor, Place};
 use crate::garden::{HALVES, MAZE, MILL};
+use crate::heart::isles;
 use crate::level::{Block, Gate, Level, Look, SwitchKind};
 use crate::rpg::Event;
-use crate::story::{Scene, Speaker};
+use crate::story::{FALL, Scene, Speaker, Talk};
 use crate::{Input, Player, RADIUS, World};
 
 /// 열리는 것을 한 곳, 두 곳, 세 곳으로 나눠 비출 때 한 곳을 비추는 틱. 높이 이어진 것은 1m마다 조금 늦게 열리고 그만큼 더 비춘다.
@@ -41,6 +42,8 @@ const LOW: f32 = 0.45;
 const FACE: f32 = 6.0;
 /// 카메라가 자리를 살피는 점의 수.
 const STEPS: u32 = 8;
+/// 원소 도둑의 구슬이 화면을 덮지 않게 비켜 갈 반지름. 그려진 받침보다 조금 넓다.
+const GLOBE: f32 = 5.5;
 
 /// 화면을 자르고 보여 줄 만한 일.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -50,6 +53,8 @@ pub(crate) enum Cue {
     Learned,
     /// 숨은 문이 드러났다.
     Secret(Vec3),
+    /// 이미 들은 말이라 대화 없이 끝나는 보스가 쓰러졌다.
+    Fallen,
 }
 
 /// 열리는 것이 보이는 자리와, 바라볼 앞쪽과, 문이나 다리면 `Level::gates`의 번호.
@@ -170,6 +175,23 @@ impl World {
         self.cinema.reel.is_some_and(|r| r.0 == Cue::Learned)
     }
 
+    /// 진 보스를 비추는 중이면 쓰러진 뒤의 틱.
+    pub fn falling(&self) -> Option<u32> {
+        let reel = self.cinema.reel.filter(|r| r.0 == Cue::Fallen).map(|r| r.1);
+        self.talk.as_ref().and_then(Talk::fallen).or(reel)
+    }
+
+    /// 보스가 쓰러진 틱에 곧바로 보스를 비춘다. 한 틱이라도 놀던 화면이 끼면 마지막 한 방이 화면 밖에서 터진다.
+    pub(crate) fn film_fall(&mut self) {
+        if self.talk.is_none() {
+            self.cinema.cues.insert(0, Cue::Fallen);
+            self.next_reel();
+        } else {
+            self.frame_talk();
+        }
+        self.cinema.cut = true;
+    }
+
     /// 컷을 바꾼다. 놀던 눈에서 멀거나 벽 너머면 자르고, 차분한 화면에서는 움직이지도 날아가지도 않는다.
     pub(crate) fn film(&mut self, take: Option<Take>) {
         let take = take.map(|k| if self.calm { k.still() } else { k });
@@ -268,7 +290,8 @@ impl World {
         }
         self.next_reel();
         let Some((cue, before, hurry)) = self.cinema.reel else { return false };
-        let hurry = hurry || before > GRACE && pressed(&self.players, inputs);
+        // 싸우느라 누르던 버튼이 마지막 한 방을 넘기지 않게 한다.
+        let hurry = hurry || cue != Cue::Fallen && before > GRACE && pressed(&self.players, inputs);
         let by = if hurry { RUSH } else { 1 };
         let ticks = before + by;
         self.hold(inputs);
@@ -322,6 +345,7 @@ impl World {
             }
             Cue::Learned => LEARN,
             Cue::Secret(_) => SECRET,
+            Cue::Fallen => FALL,
         }
     }
 
@@ -348,6 +372,7 @@ impl World {
                 Some(self.place_eye(take, Some(group), true, &around(take, turns).into_iter().chain(low).collect::<Vec<_>>()))
             }
             Cue::Learned => Some(self.heroes_take(self.learner()?, all)),
+            Cue::Fallen => self.fall_take(floor.place),
             Cue::Secret(at) => {
                 let near = |d: &&crate::castle::Door| d.pos.distance(at) < 6.0;
                 let foot = floor.doors.iter().find(near).map_or(at - Vec3::Y * 1.9, |d| d.pos);
@@ -427,7 +452,10 @@ impl World {
         let Some(talk) = &self.talk else { return self.unfilm() };
         let (scene, waiting) = (talk.scene, talk.wait > 0);
         // 새 옷을 갈아입는 동안에는 입는 사람을 비춘다.
-        let who = (!waiting).then(|| talk.line().who);
+        let who = match scene {
+            Scene::Won(place) if talk.fallen().is_some() => Some(Speaker::Boss(place)),
+            _ => (!waiting).then(|| talk.line().who),
+        };
         if self.cinema.framed == Some((scene, who)) {
             return;
         }
@@ -437,11 +465,22 @@ impl World {
             b.face(near.unwrap_or(b.pos));
         }
         self.cinema.framed = Some((scene, who));
-        let take = who.map_or_else(|| self.learner().map(|b| self.heroes_take(b, 100)), |who| self.speak(scene, who, first));
+        let take = who.map_or_else(|| self.learner().map(|b| self.heroes_take(b, 100)), |who| if talk.wait > 0 { self.fall_take(self.place()) } else { self.speak(scene, who, first) });
         // 이 자리에 없는 이의 목소리면 보던 것을 이어 본다.
         if let Some(take) = take.or_else(|| self.cinema.take.is_none().then(|| self.learner().map(|b| self.heroes_take(b, 400))).flatten()) {
             self.film(Some(take));
         }
+    }
+
+    /// 지는 보스. 공중에서 졌으면 물러서서 내려앉는 자리까지 함께 담는다.
+    fn fall_take(&self, place: Place) -> Option<Take> {
+        let (who, boss) = (Speaker::Boss(place), self.level.floor.as_ref()?.boss.as_ref()?);
+        let high = (boss.pos.y - self.body(who)?.head().y).max(0.0);
+        let take = self.speak(Scene::Won(place), who, true)?;
+        let take = Take { eye: take.eye.map(|e| e + Vec3::Z * high * 1.5), look: take.look.map(|l| l + Vec3::Y * high * 0.5), ..take };
+        // 앞이 다 막혔을 때만 등 뒤까지 돌아가 본다.
+        let places: Vec<Take> = [&[0.0, 0.35, 0.8, 1.4][..], &[2.2, 3.0]].into_iter().flat_map(|turns| around(take, turns)).collect();
+        Some(self.place_eye(take, None, true, &places))
     }
 
     /// 말하는 이의 몸. 목소리만 들리면 `None`이다.
@@ -537,7 +576,7 @@ impl World {
         parts.map(|part| place.closer(part)).into_iter().find(|k| self.fit(k, skip, &veils) >= 1.0).unwrap_or(Take { eye: [Vec3::new(0.0, 0.3, 0.3); 2], ..place })
     }
 
-    /// 벽이 아니지만 앞을 가리는 것. 등불과 바람개비와 문틀, 적과 보스, 떠 있는 바닥에 달린 부서진 밑면이다. `folks`면 사람과 이웃도 든다. 비추는 것 자신은 뺀다.
+    /// 벽이 아니지만 앞을 가리는 것. 등불과 바람개비와 문틀, 적과 보스, 원소 도둑의 무대 가운데의 구슬, 떠 있는 바닥에 달린 부서진 밑면이다. `folks`면 사람과 이웃도 든다. 비추는 것 자신은 뺀다.
     fn veils(&self, pivot: Vec3, folks: bool) -> Vec<Block> {
         let body = |center: Vec3, half: Vec3| Block { center, half, rot: Quat::IDENTITY, look: Look::Prop };
         let floor = self.level.floor.as_ref();
@@ -546,6 +585,9 @@ impl World {
         let arches = ends.map(|(at, out)| Block { rot: Quat::from_rotation_arc(Vec3::Z, out), ..body(at - out * 0.6 + Vec3::Y * 2.0, Vec3::new(1.9, 2.0, 1.1)) });
         let foes = self.level.enemies.iter().filter(|e| e.alive).map(|e| body(e.pos, Vec3::splat(1.0)));
         let boss = floor.and_then(|f| f.boss.as_ref()).map(|b| body(b.pos, Vec3::splat(b.radius * 1.4)));
+        // 공주가 갇힌 구슬과 쇠 받침. 둥글어서 두 상자를 엇갈려 놓는다.
+        let globe = floor.filter(|f| f.place == Place::Heart).into_iter().flat_map(|_| [[GLOBE, GLOBE * 0.65], [GLOBE * 0.65, GLOBE]]);
+        let globe = globe.map(|[x, z]| body(isles::CENTER + Vec3::Y * 5.0, Vec3::new(x, 5.0, z)));
         // 곁을 스치는 어깨도 화면을 크게 가리므로 몸보다 넓게 잡는다.
         let heroes = self.players.iter().flatten().filter(|_| folks).map(|p| body(p.pos + Vec3::Y * 0.35, Vec3::new(0.6, 0.9, 0.6)));
         let others = floor.iter().flat_map(|f| &f.folks).filter(|_| folks).map(|f| body(f.pos + Vec3::Y * 1.3, Vec3::new(0.9, 1.3, 0.9)));
@@ -563,7 +605,7 @@ impl World {
             let half = Vec3::new(b.half.x, (b.half.x.min(b.half.z) * 0.42).min(1.8).min(gap * 0.25), b.half.z);
             (half.y > 0.2).then(|| Block { center: foot - Vec3::Y * half.y, half, ..*b })
         });
-        lamps.chain(arches).chain(heroes).chain(others).chain(vanes).chain(foes).chain(boss).chain(bellies).chain(self.clutter.iter().cloned()).filter(|b| b.overlap(pivot, 0.01).is_none()).collect()
+        lamps.chain(arches).chain(heroes).chain(others).chain(vanes).chain(foes).chain(boss).chain(globe).chain(bellies).chain(self.clutter.iter().cloned()).filter(|b| b.overlap(pivot, 0.01).is_none()).collect()
     }
 
     /// 눈이 지나는 길이 트인 정도. 1이면 비추는 것이 내내 보이고 눈이 벽에 닿지 않는다.

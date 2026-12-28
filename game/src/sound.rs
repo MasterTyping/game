@@ -32,6 +32,8 @@ pub enum Effect {
     Lull,
     /// 공을 찬다.
     Boot,
+    /// 공이 벽에 튕긴다. 터질 때가 가까울수록 높아진다.
+    Bounce(usize),
     /// 공이 굴러가는 동안 되풀이한다.
     Rumble,
     /// 공이 곧 터진다.
@@ -44,7 +46,8 @@ pub enum Effect {
     Weak,
     Hurt,
     Heal,
-    Coin,
+    /// 잇달아 주울수록 높아진다.
+    Coin(usize),
     Key,
     Buy,
     Save,
@@ -52,10 +55,15 @@ pub enum Effect {
     Switch,
     Gate,
     Hook,
+    /// 고리에 닿아 튀어 오른다.
+    Unhook,
     Transform,
     /// 원소의 옷으로 갈아입는다. 원소를 벗으면 `None`이다.
     Element(Option<sim::rpg::Element>),
-    Land,
+    /// 발이 땅에 닿는다. 세게 떨어질수록 크다.
+    Land(usize),
+    /// 내려찍는다.
+    Slam,
     /// 어둠 속의 성문이 삐걱이며 열린다.
     Creak,
     /// 시작 화면에서 성으로 날아갈 때의 번개.
@@ -71,8 +79,22 @@ pub enum Effect {
     Cast(Spell),
     /// 스킬이 들을 자리가 아니다.
     Fizzle,
-    /// 기름이 터진다.
+    /// 기름이나 쓰러지는 보스의 몸이 터진다.
     Blast,
+    /// 대시로 얼음이 깨진다.
+    Shatter,
+    /// 원소의 봉인이 풀린다.
+    Unseal(sim::rpg::Element),
+    /// 문이 끝까지 가서 멎거나 상자가 떨어진다.
+    Thud,
+    /// 보스를 지키는 막에 튕겼다.
+    Clang,
+    /// 보스를 지키던 막이 깨졌다.
+    Sunder,
+    /// 보스가 땅에 떨어졌다.
+    Quake,
+    /// 작은 적이 흩어졌다.
+    Slain,
     /// 물줄기를 뿜는 동안 되풀이한다.
     Spray,
     /// 스킬의 원소를 바꾼다.
@@ -91,11 +113,11 @@ use sim::spell::Spell;
 
 use crate::works::LANES;
 
-const EFFECTS: [Effect; 82] = [
+const EFFECTS: [Effect; 102] = [
     Cast(Spell::Gust), Cast(Spell::Whirl), Cast(Spell::Pillar), Cast(Spell::Vine), Cast(Spell::Jet), Cast(Spell::Frost), Cast(Spell::Oil), Cast(Spell::Ember),
-    Fizzle, Blast, Spray, Pick(None), Pick(Some(Wind)), Pick(Some(Water)), Pick(Some(Earth)), Pick(Some(Fire)),
+    Fizzle, Blast, Shatter, Clang, Sunder, Quake, Slain, Unseal(Wind), Unseal(Water), Unseal(Fire), Thud, Spray, Pick(None), Pick(Some(Wind)), Pick(Some(Water)), Pick(Some(Earth)), Pick(Some(Fire)),
     Jump, DoubleJump, Kick, Slip, Locked, Lull, Boot, Rumble, Wobble, Dash, Shoot(0), Shoot(1), Shoot(2), Shoot(3), Shoot(4), Shoot(5), Shoot(6), Shoot(7), Pop, Hit,
-    Weak, Hurt, Heal, Coin, Key, Buy, Save, LevelUp, Switch, Gate, Hook, Transform, Land, Creak, Thunder, Talk(0), Talk(1), Talk(2),
+    Weak, Hurt, Heal, Coin(0), Coin(1), Coin(2), Coin(3), Coin(4), Key, Buy, Save, LevelUp, Switch, Gate, Hook, Unhook, Transform, Land(0), Land(1), Land(2), Slam, Bounce(0), Bounce(1), Bounce(2), Creak, Thunder, Talk(0), Talk(1), Talk(2),
     Talk(3), Talk(4), Talk(5), Talk(6), Talk(7), Talk(8), Talk(9), Talk(10), Select, BossAppear, Fanfare, Faint, Portal, Element(None), Element(Some(Earth)),
     Element(Some(Wind)), Element(Some(Fire)), Element(Some(Water)), Whistle,
     Knock(0), Knock(1), Knock(2), Knock(3), Knock(4), Knock(5), Knock(6), Knock(7), Knock(8),
@@ -863,6 +885,11 @@ fn recipe(effect: Effect) -> (f32, Vec<Note>) {
             (0.36, notes)
         }
         Boot => (0.5, vec![n(&TAIKO, 0.0, 0.1, 230.0, 105.0, 1.0), n(&HISS, 0.0, 0.05, 3600.0, 1400.0, 2.0)]),
+        // 물이 든 가죽 공이 돌벽을 친다.
+        Bounce(count) => {
+            let high = 1.0 + count as f32 * 0.35;
+            (0.4, vec![n(&TAIKO, 0.0, 0.07, 170.0 * high, 95.0 * high, 1.0), n(&BLOOP, 0.0, 0.09, 200.0 * high, 420.0 * high, 0.9)])
+        }
         Rumble => (0.24, vec![n(&TAIKO, 0.0, 0.1, 95.0, 72.0, 0.8), n(&WIND, 0.0, 0.1, 460.0, 340.0, 1.8)]),
         Wobble => (0.24, vec![n(&GROWL, 0.0, 0.1, 150.0, 185.0, 0.9), n(&GROWL, 0.1, 0.1, 185.0, 150.0, 0.8)]),
         Dash => (0.38, vec![n(&WIND, 0.0, 0.18, 1300.0, 7500.0, 1.8), n(&MOAN, 0.0, 0.16, 3000.0, 5000.0, 0.8), n(&DRUM, 0.0, 0.08, 120.0, 65.0, 0.6)]),
@@ -894,7 +921,10 @@ fn recipe(effect: Effect) -> (f32, Vec<Note>) {
             (0.38, notes)
         }
         // 닳은 금화 두 닢이 부딪힌다.
-        Coin => (0.36, vec![n(&IRON, 0.0, 0.05, 1480.0, 1480.0, 0.6), n(&IRON, 0.06, 0.12, 1975.0, 1975.0, 0.7)]),
+        Coin(step) => {
+            let high = [1.0, 1.122, 1.26, 1.335, 1.498][step];
+            (0.36, vec![n(&IRON, 0.0, 0.05, 1480.0 * high, 1480.0 * high, 0.6), n(&IRON, 0.06, 0.12, 1975.0 * high, 1975.0 * high, 0.7)])
+        }
         Key => {
             let mut notes = tune(&TOLL, 0.16, 0.5, "d5 a5 g5 a5 bb5 - - -");
             notes.extend(tune(&CHOIR, 0.16, 0.5, "d4 - - - g4 - - -"));
@@ -922,12 +952,13 @@ fn recipe(effect: Effect) -> (f32, Vec<Note>) {
         Switch => (0.45, vec![n(&TAIKO, 0.0, 0.05, 190.0, 110.0, 0.7), n(&IRON, 0.07, 0.08, 480.0, 460.0, 1.2), n(&HISS, 0.0, 0.06, 2200.0, 1000.0, 1.0)]),
         Gate => {
             let chain = [0.0, 0.1, 0.2, 0.3, 0.4, 0.5].map(|at| n(&IRON, at, 0.04, 360.0 + at * 90.0, 340.0 + at * 90.0, 0.3));
-            (0.52, [&chain[..], &[n(&WIND, 0.0, 0.6, 620.0, 340.0, 2.4), n(&GROWL, 0.0, 0.55, 58.0, 74.0, 0.9), n(&TAIKO, 0.62, 0.25, 125.0, 58.0, 1.4), n(&IRON, 0.62, 0.1, 190.0, 180.0, 0.5)]].concat())
+            (0.52, [&chain[..], &[n(&WIND, 0.0, 0.6, 620.0, 340.0, 2.4), n(&GROWL, 0.0, 0.55, 58.0, 74.0, 0.9)]].concat())
         }
         Hook => (0.4, vec![
             n(&IRON, 0.0, 0.03, 700.0, 760.0, 0.4), n(&IRON, 0.04, 0.03, 820.0, 880.0, 0.4), n(&IRON, 0.08, 0.03, 940.0, 1000.0, 0.4),
             n(&WIND, 0.0, 0.12, 1500.0, 5000.0, 0.7), n(&IRON, 0.13, 0.1, 560.0, 540.0, 0.9),
         ]),
+        Unhook => (0.34, vec![n(&IRON, 0.0, 0.08, 880.0, 840.0, 0.8), n(&IRON, 0.05, 0.05, 620.0, 600.0, 0.4), n(&WIND, 0.0, 0.16, 1200.0, 4200.0, 0.9)]),
         Transform => {
             let mut notes = tune(&CHOIR, 0.12, 0.6, "d4 f4 a4 - -");
             notes.extend(tune(&BELL, 0.06, 0.3, "d5 f5 a5 c#6 d6 -"));
@@ -965,7 +996,15 @@ fn recipe(effect: Effect) -> (f32, Vec<Note>) {
             }
             (0.5, notes)
         }
-        Land => (0.3, vec![n(&TAIKO, 0.0, 0.05, 165.0, 85.0, 0.8), n(&HISS, 0.0, 0.06, 2600.0, 1100.0, 1.6)]),
+        Land(step) => {
+            let (peak, deep) = [(0.2, 1.15), (0.3, 1.0), (0.46, 0.7)][step];
+            (peak, vec![n(&TAIKO, 0.0, 0.05 / deep, 165.0 * deep, 85.0 * deep, 0.8), n(&HISS, 0.0, 0.06, 2600.0, 1100.0, 1.6)])
+        }
+        // 돌바닥이 꺼지고 부스러기가 뒤따라 떨어진다.
+        Slam => (0.62, vec![
+            n(&TAIKO, 0.0, 0.32, 92.0, 38.0, 1.8), n(&TAIKO, 0.0, 0.06, 210.0, 90.0, 0.8), n(&HISS, 0.0, 0.14, 3400.0, 700.0, 2.2),
+            n(&WIND, 0.03, 0.35, 700.0, 180.0, 1.2), n(&WOOD, 0.14, 0.04, 300.0, 210.0, 0.4), n(&WOOD, 0.21, 0.03, 380.0, 260.0, 0.3),
+        ]),
         Creak => {
             // 녹슨 경첩이 걸렸다 미끄러지기를 되풀이하고, 밑에서 돌 문턱이 끌린다.
             let mut notes: Vec<_> = (0..11).map(|i| {
@@ -1041,6 +1080,34 @@ fn recipe(effect: Effect) -> (f32, Vec<Note>) {
         },
         Fizzle => (0.22, vec![n(&HISS, 0.0, 0.14, 2400.0, 700.0, 1.6), n(&DRUM, 0.02, 0.08, 190.0, 110.0, 0.6)]),
         Blast => (0.5, vec![n(&TAIKO, 0.0, 0.5, 115.0, 42.0, 1.4), n(&HISS, 0.0, 0.4, 5200.0, 700.0, 3.0), n(&WIND, 0.03, 0.6, 2400.0, 260.0, 2.0)]),
+        // 두꺼운 얼음이 쩍 갈라지고, 유리 같은 조각이 흩어지며 바닥에 떨어진다.
+        Shatter => {
+            let crack = [n(&TAIKO, 0.0, 0.16, 170.0, 62.0, 1.3), n(&HISS, 0.0, 0.12, 7000.0, 2600.0, 3.0), n(&WOOD, 0.0, 0.05, 900.0, 420.0, 1.2)];
+            let shards = [(0.02, 2350.0), (0.06, 3100.0), (0.09, 1850.0), (0.15, 2750.0), (0.21, 3600.0), (0.30, 2200.0), (0.38, 3250.0), (0.47, 2650.0)];
+            let fall = shards.map(|(at, high)| n(&IRON, at, 0.07, high, high * 0.97, 0.55 - at * 0.6));
+            (0.56, [&crack[..], &fall[..], &[n(&HISS, 0.22, 0.3, 6200.0, 3200.0, 1.1)]].concat())
+        }
+        Unseal(element) => match element {
+            // 쇠가 휘어 무너지고 쇳물이 치익 식는다.
+            Fire => (0.54, vec![
+                n(&TAIKO, 0.0, 0.4, 105.0, 40.0, 1.4), n(&IRON, 0.0, 0.3, 230.0, 150.0, 0.9), n(&IRON, 0.16, 0.25, 310.0, 190.0, 0.6),
+                n(&IRON, 0.34, 0.12, 420.0, 400.0, 0.5), n(&HISS, 0.05, 0.6, 5400.0, 1100.0, 2.4), n(&GROWL, 0.0, 0.4, 90.0, 48.0, 0.8),
+            ]),
+            // 갇혔던 바람이 빠져나가며 멀리서 우르릉거린다.
+            Wind => (0.5, vec![n(&WIND, 0.0, 0.7, 380.0, 5200.0, 1.6), n(&MOAN, 0.05, 0.6, 1400.0, 5200.0, 1.3), n(&TAIKO, 0.1, 0.6, 62.0, 34.0, 1.0), n(&HISS, 0.0, 0.1, 3200.0, 1200.0, 1.4)]),
+            // 연꽃이 물을 뿜고 발판이 솟는다.
+            _ => (0.46, [0.0, 0.09, 0.17, 0.24].map(|at| n(&BLOOP, at, 0.1, 150.0 + at * 700.0, 380.0 + at * 1500.0, 0.8)).into_iter().chain([n(&HISS, 0.0, 0.4, 1200.0, 4200.0, 1.2), n(&TAIKO, 0.26, 0.2, 110.0, 60.0, 0.8)]).collect()),
+        },
+        Thud => (0.52, vec![n(&TAIKO, 0.0, 0.25, 125.0, 56.0, 1.4), n(&IRON, 0.0, 0.1, 190.0, 180.0, 0.5), n(&HISS, 0.0, 0.09, 1900.0, 700.0, 1.6)]),
+        // 쇠를 친 듯 높고 길게 울려, 듣지 않는 공격임을 알린다.
+        Clang => (0.46, vec![n(&IRON, 0.0, 0.2, 1040.0, 1020.0, 1.0), n(&IRON, 0.0, 0.26, 1560.0, 1545.0, 0.6), n(&HISS, 0.0, 0.05, 6800.0, 3600.0, 1.2), n(&TAIKO, 0.0, 0.05, 300.0, 190.0, 0.4)]),
+        Sunder => {
+            // 무거운 것이 먼저 치고 유리 조각이 흩어져 떨어진다.
+            let shards = [(0.02, 1480.0), (0.07, 2210.0), (0.11, 1760.0), (0.17, 2640.0), (0.24, 1975.0), (0.33, 2350.0), (0.45, 1660.0)].map(|(at, hz)| n(&BELL, at, 0.08, hz, hz * 0.98, 0.45 - at * 0.6));
+            (0.62, [&shards[..], &[n(&TAIKO, 0.0, 0.3, 170.0, 52.0, 1.5), n(&HISS, 0.0, 0.3, 7000.0, 2400.0, 3.0), n(&IRON, 0.0, 0.12, 620.0, 560.0, 0.6)]].concat())
+        }
+        Quake => (0.6, vec![n(&TAIKO, 0.0, 0.35, 98.0, 34.0, 1.8), n(&WOOD, 0.0, 0.06, 240.0, 120.0, 1.0), n(&HISS, 0.0, 0.16, 2600.0, 500.0, 2.0), n(&WIND, 0.04, 0.45, 900.0, 180.0, 1.6)]),
+        Slain => (0.56, vec![n(&BLOOP, 0.0, 0.09, 430.0, 110.0, 0.9), n(&TAIKO, 0.0, 0.12, 200.0, 80.0, 1.0), n(&HISS, 0.0, 0.12, 4600.0, 900.0, 2.4), n(&WOOD, 0.09, 0.04, 480.0, 300.0, 0.6), n(&WOOD, 0.16, 0.04, 380.0, 260.0, 0.4)]),
         Spray => (0.22, vec![n(&HISS, 0.0, 0.15, 2900.0, 2400.0, 0.6)]),
         Pick(element) => {
             let (note, high) = match element {
@@ -1068,7 +1135,7 @@ fn recipe(effect: Effect) -> (f32, Vec<Note>) {
 fn room(effect: Effect) -> (f32, f32) {
     match effect {
         BossAppear | Fanfare | Faint | Portal | Key | Save | LevelUp | Element(_) | Creak | Gate | Transform | Heal | Thunder => (0.5, 0.9),
-        Weak | Blast | Lull | Switch | Hook | Knock(_) | Cast(_) | Cue(..) => (0.35, 0.5),
+        Weak | Blast | Shatter | Sunder | Slam | Quake | Unseal(_) | Thud | Lull | Switch | Hook | Knock(_) | Cast(_) | Cue(..) => (0.35, 0.5),
         Talk(_) | Rumble | Spray => (0.0, 0.0),
         _ => (0.22, 0.25),
     }
@@ -1703,7 +1770,7 @@ mod tests {
         queue.try_send(Fanfare).unwrap();
         for _ in 0..100 {
             // 둘이 보스를 연타할 때 나는 소리들이다.
-            [Shoot(1), Shoot(6), Pop, Hit, Weak, Coin, Hurt, Jump].into_iter().for_each(|e| queue.try_send(e).unwrap());
+            [Shoot(1), Shoot(6), Pop, Hit, Weak, Coin(0), Hurt, Jump].into_iter().for_each(|e| queue.try_send(e).unwrap());
             mixer.fill(&mut block);
         }
         assert!(mixer.voices.iter().flatten().any(|&v| v == (long, 100 * BLOCK)));

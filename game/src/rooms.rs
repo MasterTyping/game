@@ -147,7 +147,7 @@ pub(crate) fn lattice(out: &mut Vec<Instance>, b: &Block) {
     // 너머의 것을 살이 가리지 않게 창을 크게 낸다.
     let cell = 4.5;
     for (at, size) in devices::cells([wide, tall], [cell, cell]) {
-        rig.turned(LeadedPane, turn * at, turn, (size * cell / 2.0).with_z((thick / 0.2).clamp(1.0, 2.2)), Vec3::ONE);
+        rig.turned(LeadedPane, turn * at, turn, (size * cell / 2.0).with_z((thick / 0.2).clamp(1.0, 2.2)), Vec3::splat(0.6));
     }
 }
 
@@ -161,25 +161,27 @@ pub fn wheel(rig: &mut Rig, half: Vec3, turn: f32) {
     }
 }
 
-/// 쏘는 종. 허리의 색유리와 입술 밑의 유리 심장이 옅게 숨 쉬다가, 울리면 흔들리며 타오른다.
-pub fn bell(out: &mut Vec<Instance>, at: Vec3, on: bool, color: Vec3, time: f32) {
-    let sway = if on { (time * 5.0).sin() * 0.25 } else { 0.0 };
+/// 쏘는 종. 허리의 색유리와 입술 밑의 유리 심장이 옅게 숨 쉬다가, 울리면 흔들리며 타오른다. `age`는 울린 뒤의 틱이고 `light`는 곧 꺼질 때 줄어드는 빛이다.
+pub fn bell(out: &mut Vec<Instance>, at: Vec3, on: bool, color: Vec3, time: f32, (age, light): (Option<f32>, f32)) {
+    // 맞은 순간에 크게 젖혀졌다가 잦아든다.
+    let swing = age.map_or(0.0, |age| 0.75 * (-age / 45.0).exp() * (age * 0.22).sin());
+    let sway = if on { swing + (time * 2.0).sin() * 0.05 } else { 0.0 };
     let mut rig = Rig::new(out, at + Vec3::Y * 0.7, Quat::from_rotation_z(sway));
     rig.lucent(SongBell, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, if on { Vec3::new(1.5, 1.25, 1.0) } else { Vec3::splat(1.4) });
     // 같은 색의 유리가 어느 문의 종인지 알려 준다.
     let color = devices::kindled(color);
     rig.material = GLOW;
-    rig.turned(BellEnamel, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, if on { color.lerp(Vec3::new(1.0, 0.7, 0.35), 0.15) * 1.35 } else { color * (1.25 + 0.25 * (time * 1.8 + at.x).sin()) });
+    rig.turned(BellEnamel, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, if on { color.lerp(Vec3::new(1.0, 0.7, 0.35), 0.15) * 1.35 * light } else { color * (1.25 + 0.25 * (time * 1.8 + at.x).sin()) });
     // 몸통과 같은 거리에서 비운다. 먼저 비우면 놀이의 화면에서 창이 꺼져 보인다.
     rig.out.last_mut().expect("방금 놓았다").form = BURNING;
     let heart = rig.at + rig.rot * Vec3::NEG_Y * 1.28;
-    fx::sprite(rig.out, heart, if on { 4.6 } else { 3.2 }, (color, if on { 0.85 } else { 0.6 }), (0, 0.0, 0.0));
+    fx::sprite(rig.out, heart, if on { 4.6 } else { 3.2 }, (color, if on { 0.85 * light } else { 0.6 }), (0, 0.0, 0.0));
     if !on {
         // 심장 밑의 작은 불씨가 어두운 벽에서 종의 윤곽을 떼어 놓는다.
         fx::sprite(rig.out, rig.at - Vec3::Y * 0.7, 4.2, (hex(0xe07a28), 0.30), (0, 0.0, 0.0));
         fx::flame(rig.out, heart - Vec3::Y * 0.12, 0.42, 0.8, at.x as i32 as u32);
     } else {
-        fx::flame(rig.out, heart - Vec3::Y * 0.12, 0.8, 0.8, at.x as i32 as u32);
+        fx::flame(rig.out, heart - Vec3::Y * 0.12, 0.8 * light, 0.8, at.x as i32 as u32);
         devices::motes(rig.out, heart, 0.8, color, time, at.x as i32 as u32, 7);
     }
 }

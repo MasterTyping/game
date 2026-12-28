@@ -53,7 +53,6 @@ pub fn decor(out: &mut Vec<Instance>) {
         }
     }
     rig.turned(SwayGauge, Vec3::new(MIDDLE, top, GAUGE.0), Quat::IDENTITY, Vec3::ONE, Vec3::splat(0.8));
-    rig.turned(SwayGong, Vec3::new(GONG.x, GONG.y, 0.0), Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
     for x in [GREAT[0] + 0.9, GREAT[1] - 1.2] {
         gothic::lamp(rig.out, Vec3::new(west + x, 3.6, north + 0.1), Quat::IDENTITY, 0.0, 0xff9a3c);
     }
@@ -159,6 +158,10 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         }
     }
     let rung = since - sim::clock::sway::SLAM as f32;
+    // 맞은 징은 벽에 되튀며 잦아든다. 위의 고리에 매달려 있다.
+    let swing = if done && sway.struck > 0 && rung > 0.0 { -(-rung / 70.0).exp() * (rung * 0.12).sin().abs() * 0.4 } else { 0.0 };
+    let (turn, top) = (Quat::from_rotation_z(swing), Vec3::Y * 2.85);
+    Rig::new(rig.out, v(GONG.x, GONG.y, 0.0) + top - turn * top, turn).turned(SwayGong, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
     if done {
         fx::sprite(rig.out, gong + Vec3::Z * 2.6, 5.0, (hex(GOLD), 0.4), (0, 0.0, 0.0));
         if sway.struck > 0 && (0.0..40.0).contains(&rung) {
@@ -202,4 +205,10 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         fx::sprite(rig.out, body + Vec3::new(0.0, 0.1, -1.0), 3.8, (hex(COLORS[i]), 0.75), (0, 0.0, 0.0));
         fx::sprite(rig.out, body + Vec3::new(0.0, 0.1, -0.9), 2.5, (hex(COLORS[i]), 0.8), (1, 0.0, 0.0));
     }
+}
+
+/// 추가 징을 치는 빛. 추가 맞은 자리를 가리므로 화면 쪽으로 당겨 피운다.
+pub fn cue(out: &mut Vec<Instance>, at: Vec3, age: f32, seed: u32) {
+    fx::impact(out, at + Vec3::new(-0.4, 0.0, 3.2), 7.0, GOLD, Some(age / 20.0).filter(|p| *p < 1.0), seed);
+    fx::rubble(out, at - Vec3::Y * 2.0, age, (14, 0.3), 0x8a8078, seed);
 }

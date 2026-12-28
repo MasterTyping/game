@@ -8,7 +8,7 @@ use crate::fx;
 use crate::models::hex;
 use crate::render::Instance;
 use crate::shapes::Shape::*;
-use crate::sound::{BELL, IRON, Note, TAIKO, TOLL, WIND, WOOD};
+use crate::sound::{BELL, HISS, IRON, Note, TAIKO, TOLL, WIND, WOOD};
 use crate::works::Works;
 
 pub const WORKS: Works = Works {
@@ -176,6 +176,8 @@ pub const WORKS: Works = Works {
         (0.3, &[Note::new(&WOOD, 0.0, 0.18, 140.0, 105.0, 1.0), Note::new(&IRON, 0.06, 0.2, 260.0, 235.0, 0.35)]),
         // 엉뚱한 톱니에 걸림: 종은 울지 않고 녹슨 쇠만 둔하게 물린다
         (0.4, &[Note::new(&IRON, 0.0, 0.16, 130.0, 104.0, 1.0), Note::new(&WOOD, 0.03, 0.2, 110.0, 70.0, 0.8)]),
+        // 도개교가 떨어짐: 널이 돌을 때리고 사슬이 철렁인다. 둘이 함께 떨어지므로 하나는 낮춘다.
+        (0.42, &[Note::new(&TAIKO, 0.0, 0.6, 62.0, 32.0, 1.0), Note::new(&WOOD, 0.0, 0.16, 210.0, 90.0, 1.0), Note::new(&HISS, 0.03, 0.5, 800.0, 300.0, 0.5), Note::new(&IRON, 0.06, 0.12, 420.0, 390.0, 0.5), Note::new(&IRON, 0.15, 0.12, 350.0, 330.0, 0.4)]),
     ],
 };
 

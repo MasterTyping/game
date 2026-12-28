@@ -51,6 +51,8 @@ pub const CATCH: u8 = 1;
 pub const LOOSE: u8 = 2;
 pub const CREAK: u8 = 3;
 pub const SNAG: u8 = 4;
+/// 우물의 도개교 하나가 바닥에 떨어졌다.
+pub const DROPPED: u8 = 5;
 
 /// 방이 무엇을 하면 `Hang::group`이 켜지는지.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -377,11 +379,13 @@ pub(super) fn deed(w: &mut World, i: usize, deed: Deed) {
         kind if kind.toothed() && auto => (tooth(c.angle, Some(way)), Hold::Tooth(tick + REST + 90)),
         _ => (flat(c.angle, way), Hold::Free),
     };
-    let (rings, at) = (c.rings(), pos - Vec3::Y * RADIUS);
+    let (rings, at, hub) = (c.rings(), pos - Vec3::Y * RADIUS, c.at);
     let tied: Vec<Vec3> = w.level.anchors[rings].iter().map(|a| a.pos).collect();
     // 매인 채로 찍으면 덩굴이 끊어진다. 그래서 아무도 덩굴이 시들기를 기다리지 않고, 미리 매어 두는 것으로는 걸리지 않는다.
     if let Some(vine) = w.level.floor_mut().spells.vine.as_mut().filter(|v| v.until > tick && tied.iter().any(|r| r.distance(v.tip) < 0.05)) {
         vine.until = tick;
     }
     w.notify(Event::Cue(SLAM), at);
+    // 정말 굴러가기 시작할 때만 방이 통째로 먼지를 떨어, 헛찍은 것과 다르다.
+    w.notify(Event::Cue(LOOSE), hub);
 }

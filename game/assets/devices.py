@@ -15,10 +15,10 @@ import sys
 from pathlib import Path
 
 import bmesh
-from mathutils import Matrix, Vector
+from mathutils import Matrix, Vector, noise
 
 sys.path.insert(0, str(Path(__file__).parent))
-from gothic import DARK, IRON, TIMBER, TRIM, arc, arch, bar, bent, block, chain, cube, finial, foils, lathe, export, leaf, mould, stones, tube
+from gothic import DARK, IRON, TIMBER, TRIM, arc, arch, bar, bent, block, chain, cube, finial, foils, lathe, export, leaf, linear, mould, stones, tube
 
 # 손때가 묻고 그을린 놋쇠와 청동. 밝은 금빛이면 장난감으로 보인다.
 BRASS = (0x76603C, 0x6A5434, 0x826A42)
@@ -299,18 +299,43 @@ def blind_door(m):
 
 
 def pad_leaf(m):
-    """물을 먹고 자란 커다란 연잎. 윗면은 y=0.35이고 2.4 x 2.4를 채운다."""
-    green = (0x5C9A5C, 0x64A562, 0x528E56)
-    rim = [(1.24 + 0.05 * math.cos(6 * t), t) for t in (math.tau * k / 36 for k in range(36))]
-    rows = [[(r * k * math.cos(t), y, r * k * math.sin(t)) for r, t in rim] for k, y in ((0.25, -0.30), (0.8, -0.12), (1.0, 0.16), (1.04, 0.36), (0.98, 0.37), (0.93, 0.33), (0.5, 0.335), (0.12, 0.335))]
-    n = 36
-    m.add(bent([p for row in rows for p in row], [(j * n + i, (j + 1) * n + i, (j + 1) * n + (i + 1) % n, j * n + (i + 1) % n) for j in range(len(rows) - 1) for i in range(n)] + [tuple(range(7 * n, 8 * n))[::-1]]), green, loose=True)
-    for k in range(9):
-        t = math.tau * k / 9
-        c, s = math.cos(t), math.sin(t)
-        m.add(tube([(0.1 * c, 0.335, 0.1 * s), (0.6 * c, 0.34, 0.6 * s), (1.16 * c, 0.345, 1.16 * s)], [0.035, 0.028, 0.012], 5, 2), (0xB9DB8C,))
-        m.add(tube([(0.15 * c, -0.32, 0.15 * s), (0.7 * c, -0.17, 0.7 * s), (1.18 * c, 0.12, 1.18 * s)], [0.07, 0.05, 0.02], 5, 2), (0x3F7848,))
-    m.add(lathe([(0.12, 0.33), (0.10, 0.355), (0, 0.36)], 8, wear=0), (0xD8E8A0,))
+    """물을 먹고 자란 커다란 연잎. 윗면은 y=0.35이고 2.4 x 2.4를 채운다. 한쪽이 잎자루까지 가늘게 갈라졌다."""
+    green = (0x5C9A5C, 0x5F9E5D, 0x589458)
+    n, slit = 72, 0.075
+    turns = [slit + (math.tau - 2 * slit) * k / n for k in range(n + 1)]
+    # 가장자리는 고르지 않게 너울진다. 갈라진 자리의 두 귀는 둥글다.
+    ear = lambda t: 1 - 0.17 * max(0.0, 1 - min(t, math.tau - t) / 0.30) ** 2
+    reach = [(1.235 + 0.022 * math.sin(5 * t + 0.6) + 0.014 * math.sin(11 * t + 2.0) + 0.008 * math.sin(23 * t)) * ear(t) for t in turns]
+    lift = [0.022 * math.sin(4 * t + 1.0) + 0.014 * math.sin(9 * t) for t in turns]
+    rows = [[(r * k * math.cos(t), y + w * wave, r * k * math.sin(t)) for r, t, wave in zip(reach, turns, lift)] for k, y, w in ((0.06, -0.31, 0), (0.30, -0.28, 0), (0.8, -0.10, 0), (0.98, 0.18, 0.6), (1.03, 0.345, 1.0), (1.01, 0.37, 1.0), (0.97, 0.36, 0.7), (0.90, 0.335, 0.0), (0.5, 0.335, 0), (0.06, 0.335, 0))]
+    s, first = n + 1, len(m.bm.faces)
+    last = len(rows) - 1
+    skin = [(j * s + i, (j + 1) * s + i, (j + 1) * s + i + 1, j * s + i + 1) for j in range(last) for i in range(n)]
+    # 갈라진 두 벽. 윗면과 밑면을 잇는다.
+    walls = [tuple(j * s for j in range(last + 1))[::-1], tuple(j * s + n for j in range(last + 1))]
+    m.add(bent([p for row in rows for p in row], skin + walls), green)
+    m.bm.faces.ensure_lookup_table()
+    for f in m.bm.faces[first:]:
+        for l in f.loops:
+            x, y, z = l.vert.co
+            far, t = math.hypot(x, z) / 1.24, math.atan2(z, x)
+            # 가운데는 옅고 밖으로 갈수록 짙다가, 테두리가 불그레하게 마른다.
+            tone = 1.10 - 0.30 * far + 0.16 * noise.noise(Vector((x * 2.6, y, z * 2.6))) + 0.06 * math.sin(t * 40 + 5 * noise.noise(Vector((x, 3, z))))
+            dry = max(0.0, min(1.0, (far - 0.90) / 0.10)) * (0.55 if y > 0.2 else 0.0)
+            c = Vector(l[m.paint][:3]).lerp(linear(0x7A4A34), dry) * tone
+            l[m.paint] = (*c, 1)
+    # 잎맥은 고르지 않은 사이로 뻗다가 둘로 갈라진다. 밝은 살이 우산으로 보이지 않게 잎보다 조금만 옅다.
+    for k in range(13):
+        t = 0.24 + (math.tau - 0.48) * (k + (random.uniform(-0.22, 0.22) if 0 < k < 12 else 0)) / 12
+        long, bend = random.uniform(0.98, 1.08), random.uniform(-0.07, 0.07)
+        spot = lambda r, a: (r * math.cos(a), 0.337, r * math.sin(a))
+        m.add(tube([spot(0.06, t), spot(0.42, t + bend * 0.4), spot(0.72, t + bend)], [0.022, 0.015, 0.011], 4, 2), (0x86B878,))
+        for fork in (-1, 1):
+            m.add(tube([spot(0.72, t + bend), spot(0.90, t + bend + fork * 0.07), spot(long, t + bend + fork * 0.13)], [0.011, 0.008, 0.003], 4, 2), (0x7CAE70,))
+        if k % 2 == 0:
+            c, d = math.cos(t), math.sin(t)
+            m.add(tube([(0.15 * c, -0.31, 0.15 * d), (0.7 * c, -0.15, 0.7 * d), (1.10 * c, 0.10, 1.10 * d)], [0.07, 0.05, 0.02], 5, 2), (0x3F7848,))
+    m.add(lathe([(0.075, 0.33), (0.06, 0.35), (0, 0.356)], 10, wear=0), (0x9CC888,))
 
 
 def vine_stem(m):
@@ -860,15 +885,47 @@ def vine_deck(m):
         m.add(leaf(0.40, 0.28, 0.5, 0.3, 2), (0x5C9A5C, 0x6BA85C, 0x528E56), (-0.9 + 0.25 * k, 0.05, side * 1.12), (-15, 0 if side > 0 else 180, 0))
 
 
+def fissure(m, at, way, long, wide, depth=0):
+    """돌이 갈라지듯 뾰족뾰족 꺾이며 가늘어지는 틈 하나와 거기서 갈라지는 잔금. 한쪽 가장자리는 들쭉날쭉 떨어져 나갔다."""
+    path, wides, count = [Vector(at)], [wide], max(3, round(long / 0.15))
+    for k in range(count):
+        # 제 방향을 두고 좌우로만 꺾는다. 방향이 떠돌면 나무뿌리로 보인다.
+        turn = way + (1 if k % 2 else -1) * random.uniform(0.1, 0.85)
+        p = path[-1] + Vector((math.cos(turn), math.sin(turn))) * long / count * random.uniform(0.6, 1.6)
+        if max(abs(p.x), abs(p.y)) > 1.97:
+            break
+        path.append(p)
+        wides.append(max(0.004, wide * (1 - (k + 1) / count) ** 0.8 * random.uniform(0.55, 1.35)))
+        if depth < 2 and 0 < k < count - 2 and random.random() < (0.30 if depth == 0 else 0.2):
+            fissure(m, p, way + random.choice((-1, 1)) * random.uniform(0.6, 1.1), long * random.uniform(0.2, 0.45), wides[-1] * 0.7, depth + 1)
+    wides[-1], steps = 0.003, len(path) - 1
+    if steps < 1:
+        return
+    # 턱은 틈보다 낮게 두어, 틈끼리 겹친 자리에 턱이 드러나지 않는다.
+    m.add(groove(path, wides, 0.020 + 0.001 * depth), (0x0E0B0A,))
+    lip = []
+    for i, p in enumerate(path):
+        along = (path[min(i + 1, steps)] - path[max(i - 1, 0)]).normalized()
+        side = Vector((-along.y, along.x)) * (1 if math.cos(way) < 0 else -1)
+        chip = wides[i] * random.uniform(0.15, 1.2)
+        lip += [(*(p + side * wides[i] * 0.8), 0.018), (*(p + side * (wides[i] + chip)), 0.002)]
+    bm = bent(lip, [(2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2) for i in range(steps)])
+    if sum(f.calc_area() * f.normal.z for f in bm.faces) < 0:
+        bmesh.ops.reverse_faces(bm, faces=bm.faces)
+    m.add(bm, PALE, shade=0.62, loose=True)
+
+
 def crack(m):
-    """금 간 벽의 한 칸. 2 x 2다. 겉면에 벌어진 틈과 들뜬 돌조각이라 뒤의 벽과 함께 쓴다."""
-    lines = ([(-0.95, 0.55), (-0.5, 0.35), (-0.28, 0.05), (0.06, -0.06), (0.30, -0.42), (0.92, -0.62)], [(-0.28, 0.05), (-0.42, -0.36), (-0.30, -0.95)], [(0.06, -0.06), (0.22, 0.34), (0.16, 0.96)], [(0.22, 0.34), (0.90, 0.46)])
-    for path in lines:
-        for (x, y), (u, v) in zip(path, path[1:]):
-            long = math.hypot(u - x, v - y)
-            m.add(block(0.085, long + 0.06, 0.022, 0.006), (0x14100E,), (x, y, 0.0), (0, 0, math.degrees(math.atan2(x - u, v - y))))
-    for x, y, r in ((-0.36, 0.26, 0.15), (0.20, -0.24, 0.17), (0.02, 0.14, 0.12), (0.36, 0.42, 0.12), (-0.46, -0.44, 0.13), (0.62, -0.50, 0.11)):
-        m.add(lathe([(r, 0), (r * 0.9, 0.05), (0, 0.075)], 5, wear=0, turn=random.uniform(0, 72)), PALE, (x, y, 0.0), (90, 0, 0), shade=0.8, loose=True)
+    """금 간 벽의 한 칸. 4 x 4다. 얻어맞은 자리에서 틈이 뻗어 끝으로 갈수록 실금이 된다. 겉면에 얇게 얹혀 뒤의 벽과 함께 쓴다."""
+    hub = Vector((-0.15, 0.1))
+    hole = [hub + Vector((math.cos(a), math.sin(a))) * random.uniform(0.15, 0.36) for a in (-math.tau * k / 11 for k in range(11))]
+    for k in range(6):
+        a = math.tau * (k + random.uniform(-0.25, 0.25)) / 6 + 0.5
+        fissure(m, hub + Vector((math.cos(a), math.sin(a))) * 0.12, a, random.uniform(1.7, 2.3) if k % 2 == 0 else random.uniform(1.0, 1.5), random.uniform(0.055, 0.085))
+    # 한복판은 겉돌이 떨어져 나가 속이 보인다. 부러진 턱이 둘레에 남는다.
+    m.add(pane(hole, 0.024), (0x0E0B0A,))
+    n, out = len(hole), [hub + (p - hub) * random.uniform(1.12, 1.45) for p in hole]
+    m.add(bent([(*(hub + (p - hub) * 0.96), 0.018) for p in hole] + [(*p, 0.002) for p in out], [(k, (k + 1) % n, n + (k + 1) % n, n + k) for k in range(n)]), PALE, shade=0.62, loose=True)
 
 
 OPEN = {"wall": False, "deep": 0.3}

@@ -232,6 +232,8 @@ pub struct Trail {
 
 impl Trail {
     pub const TICKS: u32 = 24;
+    /// 던진 불씨가 닿는 틱.
+    pub const LANDS: u32 = 9;
 }
 
 #[derive(Clone, Default, Debug)]
@@ -564,7 +566,7 @@ impl World {
         }
         hit.into_iter().for_each(|n| self.strike(n, GUST_DAMAGE, true));
         crates.into_iter().for_each(|n| self.level.crates[n].vel = dir * 10.0 + Vec3::Y * 6.0);
-        seals.into_iter().for_each(|n| self.level.blocks[n].reveal());
+        seals.into_iter().for_each(|n| self.unseal(n, 0));
         self.return_seeds(&hazards, &bales);
         if let Some(at) = boss {
             self.strike_boss(GUST_DAMAGE, Some(Element::Wind), at);
@@ -677,7 +679,7 @@ impl World {
                 let tick = self.tick;
                 self.level.floor_mut().sprouts[n].wake(tick);
             }
-            Some((_, Mark::Block(n))) => self.level.blocks[n].reveal(),
+            Some((_, Mark::Block(n))) => self.unseal(n, 0),
             Some((_, Mark::Twister(n))) => self.soak_twister(n),
             Some((_, Mark::Enemy(n))) if beat => self.strike(n, JET_DAMAGE, true),
             Some((at, Mark::Boss)) if beat => _ = self.strike_boss(BOSS_JET, Some(Element::Water), at),
@@ -746,7 +748,7 @@ impl World {
                 let oil = &mut self.level.floor_mut().spells.oils[n];
                 oil.fuse = Some(tick.max(oil.born + OIL_FLIGHT) + 4);
             }
-            Some(Mark::Block(n)) => self.level.blocks[n].reveal(),
+            Some(Mark::Block(n)) => self.unseal(n, Trail::LANDS),
             Some(Mark::Enemy(n)) => self.strike(n, EMBER_DAMAGE, true),
             Some(Mark::Boss) => _ = self.strike_boss(BOSS_EMBER, Some(Element::Fire), to),
             _ => {}

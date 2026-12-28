@@ -410,7 +410,10 @@ impl Spots {
         let near = |b: &Bounds| b.high.x > west - 1.5 && b.low.x < east + 1.5;
         let arena = floor.boss.as_ref().is_some_and(|b| floor.room(b.home) == room);
         let mut spots = Self { doors: Self::doors(floor), prizes: floor.coins.iter().copied().chain(level.fruits.iter().map(|f| f.pos)).collect(), ..Self::default() };
+        // 비스듬히 놓인 것의 끝은 축을 따르지 않아, 상자의 변에 두른 띠가 허공에 뜬다.
+        let skewed: Vec<Bounds> = level.blocks.iter().filter(|b| (b.rot * Vec3::X).abs().max_element() < 0.999).map(bounds).filter(near).collect();
         for &(top, _) in solid.iter().filter(|(b, still)| *still && b.high.x - b.low.x > 1.6 && b.high.z - b.low.z > 1.6) {
+            let square = !skewed.iter().any(|b| b.low == top.low && b.high == top.high);
             // 넓은 방에서는 칸마다 방 전체를 뒤지면 느리다.
             let around = top.wide(Vec3::splat(1.5));
             let solid: Vec<(Bounds, bool)> = solid.iter().copied().filter(|(b, _)| b.over(&around) && b.high.y > top.high.y - 1.5).collect();
@@ -462,7 +465,7 @@ impl Spots {
                 for out in [Vec3::Z, Vec3::X, Vec3::NEG_X, Vec3::NEG_Z] {
                     let past = at + out * STEP;
                     // 모서리에서 늘어뜨린 것까지 헤아린다.
-                    if !covered(past + Vec3::Y * 0.4, 0.0) && !ground(past + Vec3::Y * 0.1, 1.2) && !hides(at, at.y - 3.0, at.y + 1.0) {
+                    if square && !covered(past + Vec3::Y * 0.4, 0.0) && !ground(past + Vec3::Y * 0.1, 1.2) && !hides(at, at.y - 3.0, at.y + 1.0) {
                         let edge = if out.x + out.z > 0.0 { top.high } else { top.low };
                         spots.brinks.push(Spot { at: at + out * (edge - at).dot(out), out, high: 0.4, luck });
                     }
@@ -712,7 +715,7 @@ mod tests {
             };
             let mut moving = vec![];
             let world = sim::World::new(if floor.keep == Place::Hub { Level::of(place) } else { Level::shop(floor.keep) });
-            crate::models::blocks(&mut moving, &world);
+            crate::models::blocks(&mut moving, &world, &Default::default());
             // 층마다의 장치와, 돌거나 미끄러지는 세트
             (LANES[crate::works::lane(place)].scene)(&mut moving, &world, 0.0, 1.0);
             match place {

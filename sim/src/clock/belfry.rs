@@ -412,10 +412,11 @@ pub(super) fn step(w: &mut World) {
     zone.high.x = v(YARD[1] + if falls { 16.0 } else { 0.6 }, 0.0, 0.0).x;
 }
 
-/// 새 소리: 멍에가 부러지며 큰 종이 울림, 종이 구름, 종이 홍예에 걸림.
+/// 새 소리: 멍에가 부러지며 큰 종이 울림, 종이 구름, 종이 부딪치거나 홍예에 걸림, 지붕의 다리가 건너편에 떨어짐.
 pub const SNAP: u8 = 13;
 pub const ROLL: u8 = 14;
 pub const WEDGE: u8 = 15;
+pub const BRIDGE: u8 = 18;
 
 /// 누가 첫 지붕의 끝에 서면 다리가 내려온다. 한 번 내려온 다리는 그대로다.
 fn lower(w: &mut World) {
@@ -423,9 +424,13 @@ fn lower(w: &mut World) {
     let (plank, value) = (floor.clock.peal.plank, floor.sets[floor.clock.peal.plank].value);
     let near = |x: f32| (89.0..HINGE + 4.0).contains(&x);
     if value < 1.0 && (value > 0.0 || w.players.iter().flatten().any(|p| p.active() && near(p.pos.x - SPANS[BELFRY][0]) && p.ground.is_some())) {
-        w.turn_to(plank, 1.0, LOWER);
+        let down = w.turn_to(plank, 1.0, LOWER);
+        let y = SLOPES[0][2].1;
         if value == 0.0 {
-            w.notify(Event::Cue(6), at(BELFRY, HINGE, SLOPES[0][2].1 + 3.0, 0.0));
+            w.notify(Event::Cue(0), at(BELFRY, HINGE, y + 3.0, 0.0));
+        }
+        if down {
+            w.notify(Event::Cue(BRIDGE), at(BELFRY, HINGE + PLANK, y, 0.0));
         }
     }
 }
@@ -449,12 +454,16 @@ fn roll(w: &mut World) {
             if x + pace >= ARCH.0 - 2.2 { Great::Stuck } else { Great::Rolling(x + pace) }
         }
     };
+    let moved = next != peal.great;
     let (jam, spot, tick) = (peal.jam, center(next), w.tick);
     let peal = &mut w.level.floor_mut().clock.peal;
     (peal.great, peal.wait) = (next, peal.wait.saturating_sub(1));
     match next {
-        Great::Falling(74) => w.notify(Event::Cue(WEDGE), spot),
-        Great::Rolling(_) if tick.is_multiple_of(24) => w.notify(Event::Cue(ROLL), spot),
+        // 종의 가운데는 아직 마당 밖의 허공이라, 부딪친 마당 끝에서 알린다.
+        Great::Falling(74) => w.notify(Event::Cue(WEDGE), spot + Vec3::X * 2.5),
+        // 튀어 오른 종이 내려앉는다.
+        Great::Falling(114) => w.notify(Event::Cue(ROLL), spot),
+        Great::Rolling(_) if moved && tick.is_multiple_of(24) => w.notify(Event::Cue(ROLL), spot),
         Great::Stuck => {
             w.level.blocks[jam].center = at(BELFRY, ARCH.0 + 0.5, ARCH.2 / 2.0, 0.0);
             w.notify(Event::Cue(WEDGE), spot);
@@ -650,8 +659,9 @@ mod tests {
             while peal(&w).great != Great::Stuck && !out(&w) {
                 let mut inputs = [w.bot(0), w.bot(1)];
                 inputs[still] = Input::IDLE;
-                let hp = w.heroes[still].hp;
+                let (hp, was) = (w.heroes[still].hp, peal(&w).great);
                 w.step(inputs);
+                assert!(peal(&w).great != was || !w.notices.iter().any(|n| n.tick == w.tick && n.event == Event::Cue(ROLL)), "멎은 종이 구르는 소리를 낸다");
                 hits += u32::from(w.heroes[still].hp < hp - 1.0);
                 w.heroes[still].hp = 100.0;
                 // 멈춘 사람이 종에 파묻힌 채 남지 않는다.

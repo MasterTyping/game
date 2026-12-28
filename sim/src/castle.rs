@@ -11,7 +11,7 @@ use crate::garden::wheel::Wheel;
 use crate::level::{Block, Course, Gate, Level, Look, Switch, SwitchKind};
 use crate::sign::Sign;
 use crate::spell::{Frost, Pool, Spells};
-use crate::rpg::{Element, GUST, FLAME, Party, Skill, TIDE, Ware};
+use crate::rpg::{Element, Event, GUST, FLAME, Party, Skill, TIDE, Ware};
 use crate::{DT, GRAVITY, Input, World, clock, crystal, garden, heart, throne, hub, rooms, shop};
 
 /// 방의 남북 절반 길이.
@@ -472,15 +472,14 @@ impl Floor {
         ends.map(|(n, side, at)| (n, side, at.distance(p))).filter(|d| d.2 < DOOR_REACH).min_by(|a, b| a.2.total_cmp(&b.2)).map(|d| (d.0, d.1))
     }
 
-    /// 손이 닿는 동전, 열쇠, 무기를 줍는다. 주운 무기를 돌려준다.
-    pub(crate) fn collect(&mut self, p: Vec3, party: &mut Party) -> Option<usize> {
+    /// 손이 닿는 동전, 열쇠, 무기를 줍는다. 주운 무기를 돌려주고, 동전과 열쇠가 있던 자리는 `taken`에 적는다.
+    pub(crate) fn collect(&mut self, p: Vec3, party: &mut Party, taken: &mut Vec<(Event, Vec3)>) -> Option<usize> {
         if self.place == Place::Hub {
             party.trove.extend(self.coins.iter().filter(|c| c.distance(p) <= REACH).map(|c| c.round().as_ivec3().to_array()));
         }
-        let before = self.coins.len();
-        self.coins.retain(|c| c.distance(p) > REACH);
-        party.purse += (before - self.coins.len()) as u32;
-        self.key = self.key.filter(|k| k.distance(p) > REACH);
+        let coins = self.coins.extract_if(.., |c| c.distance(p) <= REACH);
+        taken.extend(coins.map(|c| (Event::Coin, c)).inspect(|_| party.purse += 1));
+        taken.extend(self.key.take_if(|k| k.distance(p) <= REACH).map(|k| (Event::Key, k)));
         let found = self.finds.iter().position(|(at, _)| at.distance(p) < REACH)?;
         Some(self.finds.swap_remove(found).1)
     }
@@ -1147,6 +1146,20 @@ mod tests {
         l.recrew(false);
         assert_eq!(l.floor_mut().coins, first.2[1..]);
         assert!(crate::save::Floor::of(&l) == saved);
+    }
+
+    /// 한꺼번에 주워도 동전 하나와 열쇠마다 있던 자리가 하나씩 남는다.
+    #[test]
+    fn every_coin_and_key_tells_where_it_was() {
+        let mut l = swapped(Place::Crystal);
+        let (floor, mut party, mut taken) = (l.floor_mut(), Party::default(), vec![]);
+        let near = [Vec3::ZERO, Vec3::X * 0.3];
+        floor.coins = vec![near[0], Vec3::X * 50.0, near[1]];
+        floor.key = Some(Vec3::Y * 0.2);
+        floor.finds.clear();
+        floor.collect(Vec3::ZERO, &mut party, &mut taken);
+        assert_eq!(taken, [(Event::Coin, near[0]), (Event::Coin, near[1]), (Event::Key, Vec3::Y * 0.2)]);
+        assert!(party.purse == 2 && floor.coins == [Vec3::X * 50.0] && floor.key.is_none());
     }
 
     /// 들고 나도 지도만 바뀐다. 방 한가운데, 보스와 싸우는 중, 상점 안에서 본다.

@@ -3,7 +3,7 @@
 use glam::{Quat, Vec3};
 use sim::World;
 use sim::clock::nave::{AXIS, COGS, CROWN, HUB, OPEN, PANELS, PINCH, PLATE, SHORES, SPOKE, WIDE, aboard, mouth, panel};
-use sim::clock::{GALLERY, HALL, SPANS, WHEEL};
+use sim::clock::{GALLERY, HALL, SPANS, TIERS, WHEEL, bays};
 use std::f32::consts::{PI, TAU};
 
 use super::wind::{GOLD, cinder, heart, key, laid, strip, waiting};
@@ -35,6 +35,16 @@ pub fn decor(out: &mut Vec<Instance>) {
     for k in 0..6 {
         let long = (to - from) / 6.0;
         rig.turned(Box, Vec3::new(from + long * (k as f32 + 0.5), high + 0.02, front - 0.02), Quat::IDENTITY, Vec3::new(long - 0.06, 0.22, 0.34), stone);
+    }
+    // 굽은 벽을 따라 비스듬히 놓인 단에는 칸마다 그 칸을 따라 놋쇠를 두른다.
+    let [west, east] = [187.0, 213.0].map(|x| at(HALL, [x, 0.0, 0.0]).x);
+    for (foot, turn, wide, n) in bays().filter(|b| (west..east).contains(&b.0.x)) {
+        let mut rig = Rig::new(rig.out, foot, Quat::from_rotation_y(turn));
+        for (deep, high) in TIERS {
+            for (spot, size) in devices::cells([wide, 1.0], [2.0, 1.0]) {
+                rig.turned(BrassNosing, Vec3::new(spot.x, high - (n % 2) as f32 * 0.02, deep), Quat::IDENTITY, size, Vec3::ONE);
+            }
+        }
     }
 }
 

@@ -817,7 +817,7 @@ fn power(b: &Boss) -> Vec3 {
 
 /// 모습을 바꾸는 동안 몸을 감싸는 구슬.
 fn shell(s: &mut Stage, at: Vec3) {
-    s.out.push(instance(Ball, at, Quat::IDENTITY, Vec3::splat(5.2), Vec4::new(0.8, 0.7, 1.0, 0.3), BUBBLE));
+    s.out.push(instance(Globe, at, Quat::IDENTITY, Vec3::splat(5.2), Vec4::new(0.8, 0.7, 1.0, 0.3), BUBBLE));
 }
 
 pub fn draw(s: &mut Stage, b: &Boss, look: &Look, time: f32) {

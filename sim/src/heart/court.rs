@@ -6,7 +6,7 @@
 use glam::{Quat, Vec2, Vec3};
 
 use super::layout::*;
-use super::slam::{self, CATCH, CREAK, SLAM};
+use super::slam::{self, CATCH, CREAK, LOOSE, SLAM};
 use crate::camera::{Shot, View, Way};
 use crate::castle::{DOOR_HEIGHT, HEDGE};
 use crate::level::{Block, EnemyKind, Level, Look, Switch, SwitchKind};
@@ -263,6 +263,7 @@ pub(super) fn deed(w: &mut World, i: usize, deed: Deed) {
     leaf.struck = down;
     if down {
         w.level.switches[lamp].on_until = u32::MAX;
+        w.notify(Event::Cue(LOOSE), at);
     }
     w.notify(Event::Cue(if hard { SLAM } else { CREAK }), pos - Vec3::Y * RADIUS);
 }

@@ -1,22 +1,28 @@
 //! 순간의 연출. 규칙이 남긴 알림(`Notice`)을 빛과 먼지로 그린다.
 
-use glam::{Mat4, Quat, Vec3, Vec4};
-use sim::boss::{Hazard, HazardKind};
+use glam::{Mat4, Quat, Vec2, Vec3, Vec3Swizzles, Vec4};
+use sim::boss::{Hazard, HazardKind, SLAM};
 use sim::castle::Place;
 use sim::rpg::{Element, Event};
-use sim::{DT, World};
+use sim::story::FALL;
+use sim::{DT, NOTICE_TICKS, World};
 use std::f32::consts::{PI, TAU};
 
 use crate::anim;
 use crate::forms::{self, pack, tinted};
+use crate::devices;
 use crate::golem;
 use crate::hall::Lamp;
-use crate::models::{hex, instance, random};
-use crate::render::{BLAZE, ENERGY, GLOW, Instance, PILLAR, PLAIN, RIBBON, RUNE, SPRITE, TRAIL, VOLUME, HALL};
+use crate::models::{Rig, hex, instance, lucent, random};
+use crate::render::{BLAZE, CRYSTAL, ENERGY, GLOW, Instance, PILLAR, PLAIN, RIBBON, RUNE, SPRITE, TRAIL, VOLUME, HALL, WOOD};
 use crate::shapes::Shape::{self, *};
 
 pub const DANGER: u32 = 0xff3a1a;
 const GOLD: u32 = 0xffc23f;
+/// 보스를 지키는 막.
+const GUARD: u32 = 0xcdb8ff;
+/// 쓰러지는 보스의 몸이 잇따라 터지는 틱. 소리와 흔들림도 이때를 따른다.
+pub const CHAIN: [u32; 4] = [0, 12, 24, 38];
 
 /// 빛 한 조각. `form`은 `forms::pack`이나 `forms::tinted`가 만든 값이다.
 pub fn light(out: &mut Vec<Instance>, shape: Shape, at: Vec3, rot: Quat, size: Vec3, (color, strength): (Vec3, f32), (material, form): (u32, u32)) {
@@ -197,6 +203,21 @@ pub fn rubble(out: &mut Vec<Instance>, at: Vec3, age: f32, (count, size): (u32, 
 
 const RUBBLE: f32 = 44.0;
 
+/// 깨진 막. 둘러싸던 자리에서 유리 조각이 바깥으로 튀어 떨어진다. `at`은 막의 가운데다.
+fn sunder(out: &mut Vec<Instance>, at: Vec3, radius: f32, age: f32, seed: u32) {
+    const COUNT: u32 = 26;
+    let (s, left) = (age * DT, 1.0 - age / RUBBLE);
+    for i in 0..if left > 0.0 { COUNT } else { 0 } {
+        let pick = |n: u32| random(seed.wrapping_mul(71).wrapping_add(i * 19 + n));
+        let around = Quat::from_rotation_y((i as f32 + pick(0)) * TAU * 0.382);
+        let way = around * Vec3::new(1.0, pick(1) * 1.8 - 0.6, 0.0).normalize();
+        let spot = at + way * (radius + (3.0 + 5.0 * pick(2)) * s) + Vec3::Y * (2.0 * s - 9.0 * s * s);
+        let size = (0.16 + 0.24 * pick(3)) * left.min(0.4) / 0.4;
+        let turn = around * Quat::from_rotation_z(pick(4) * TAU + age * 0.28) * Quat::from_rotation_x(age * 0.2);
+        out.push(instance(Cone, spot, turn, Vec3::new(size, size * 2.6, size * 0.25), hex(GUARD).extend(1.0), GLOW));
+    }
+}
+
 /// 한 바퀴가 못 되는 일곱 빛깔의 활. `turn`의 xy면에 서고 `from`에서 `to`까지의 각도만 그린다.
 pub fn arc(out: &mut Vec<Instance>, at: Vec3, turn: Quat, reach: f32, [from, to]: [f32; 2], strength: f32) {
     let flat = turn * Quat::from_rotation_x(-PI / 2.0);
@@ -273,8 +294,10 @@ pub fn slash(out: &mut Vec<Instance>, path: &[(Vec3, Vec3, f32)], (skip, life): 
 /// 내리찍거나 떨어져 내린 자리에서 낮게 퍼지는 먼지와 튀는 불티.
 pub fn slam(out: &mut Vec<Instance>, at: Vec3, size: f32, age: f32) {
     let seed = (at.x * 37.0 + at.z * 91.0) as i32 as u32;
-    let p = age / 24.0;
-    for k in 0..if p < 1.0 { 10 } else { 0 } {
+    // 온몸으로 내려찍은 먼지는 충격의 고리가 지나간 뒤에 솟는다.
+    let late = age - if size > 1.5 { 7.0 } else { 0.0 };
+    let p = late / 24.0;
+    for k in 0..if (0.0..1.0).contains(&p) { 10 } else { 0 } {
         let way = Quat::from_rotation_y((k as f32 + random(seed.wrapping_add(k)) * 0.6) * TAU / 10.0) * Vec3::X;
         let far = size * (0.3 + 0.9 * (1.0 - (1.0 - p).powi(3)));
         puff(out, at + way * far + Vec3::Y * (0.12 + 0.2 * p), size * 0.8, hex(0x9a958e), (seed.wrapping_add(k), p));
@@ -290,6 +313,65 @@ pub fn slam(out: &mut Vec<Instance>, at: Vec3, size: f32, age: f32) {
         spark.color = Vec3::new(4.0, 1.9, 0.5).lerp(Vec3::new(0.9, 0.09, 0.01), cool.sqrt()).extend(1.0);
     }
     rubble(out, at, age, (6, 0.10 * size), GRIT, seed);
+    if size > 1.5 {
+        // 온몸으로 내려찍은 것이다. 고리의 끝이 맞는 데까지다.
+        let run = |ticks: f32| Some(age / ticks).filter(|p| *p < 1.0);
+        ring(out, at + Vec3::Y * 0.05, sim::POUND_RADIUS * 2.0, 0xffdca8, run(26.0));
+        impact(out, at - Vec3::Y * 0.3, 2.4, 0xffb060, run(9.0), seed);
+        rubble(out, at, age, (12, 0.22), GRIT, seed ^ 9);
+        // 흙은 둘레에서만 솟아 몸을 가리지 않는다.
+        for k in 0..if late >= 0.0 { 5 } else { 0 } {
+            let way = Quat::from_rotation_y((k as f32 + random(seed + k) * 0.5) * TAU / 5.0) * Vec3::X;
+            burst(out, at + way * (2.0 + 0.9 * (late / 34.0).min(1.0)), 1.1, GRIT, (seed + k, late / 34.0));
+        }
+    }
+}
+
+/// 몸이 땅과 벽과 허공을 밀거나 고리에 닿은 자취.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Step {
+    /// 땅을 박차거나 미끄러진다.
+    Hop,
+    Land,
+    /// 허공을 딛는다.
+    Flip,
+    /// 벽을 찬다.
+    Wall,
+    /// 갈고리가 고리를 문다.
+    Latch,
+    /// 고리에 닿아 튀어 오른다.
+    Swing,
+}
+
+/// 되풀이되는 동작이라 작게 피고 곧 진다. `size`는 세기(0~1)다.
+pub fn step(out: &mut Vec<Instance>, (kind, at, size, age): (Step, Vec3, f32, f32)) {
+    let seed = (at.x * 53.0 + at.z * 71.0) as i32 as u32;
+    let run = |ticks: f32| Some(age / ticks).filter(|p| *p < 1.0);
+    let mut dust = |count: u32, wide: f32, high: f32| {
+        let Some(p) = run(20.0) else { return };
+        for k in 0..count {
+            let way = Quat::from_rotation_y((k as f32 + random(seed + k) * 0.7) * TAU / count as f32) * Vec3::X;
+            puff(out, at + way * wide * (0.35 + 0.65 * p.sqrt()) + Vec3::Y * (0.1 + high * p), 0.4 + 0.45 * size, hex(0xc9bda6), (seed + k, p));
+        }
+    };
+    match kind {
+        Step::Hop => dust(5, 0.55, 0.15),
+        Step::Land => dust(6, 0.5 + size, 0.2),
+        Step::Flip => ring(out, at, 1.6, 0xa8ecff, run(16.0)),
+        Step::Wall => {
+            dust(6, 0.9, 0.6);
+            rubble(out, at, age, (5, 0.10), GRIT, seed);
+        }
+        Step::Latch => {
+            // 겨눈 고리의 테두리 밖까지 번져야 물린 줄 안다.
+            impact(out, at, 4.4, 0xfff0c0, run(12.0), seed);
+            sparks(out, at, age, (12, 7.0), seed);
+        }
+        Step::Swing => {
+            impact(out, at, 1.6, GOLD, run(14.0), seed);
+            sparks(out, at, age, (6, 3.5), seed);
+        }
+    }
 }
 
 /// 방울 속에서 타고 꼬리를 끄는 원소.
@@ -440,11 +522,31 @@ pub fn hazard(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, color: Vec3, ray: (
     }
 }
 
-/// 규칙이 알린 일마다 잠깐 피었다 지는 빛. `held`는 규칙이 멈춘 틱과 그 길이다.
-pub fn notices(out: &mut Vec<Instance>, world: &World, held: Option<(u32, u32)>, t: f32) {
+/// 한 틱이 지나 `tick`이 `now`가 되었다. 그대로면 멈춘 길이를 센다. 먼저 멈췄던 것도 남겨, 메뉴를 다시 열 때 지난 일이 되살아나지 않게 한다.
+pub fn hold(held: &mut Vec<(u32, u32)>, tick: u32, now: u32) {
+    if now != tick {
+        // 층을 옮기면 시각이 처음으로 돌아갈 수 있다. 가장 오래 남는 알림보다 먼저 멈춘 것은 쓸 데가 없다.
+        held.retain(|h| h.0 <= now && now - h.0 < NOTICE_TICKS * 3);
+    } else if let Some((_, ticks)) = held.last_mut().filter(|h| h.0 == tick) {
+        *ticks += 1;
+    } else {
+        held.push((tick, 1));
+    }
+}
+
+/// 규칙이 알린 일마다 잠깐 피었다 지는 빛. `held`는 규칙이 멈춘 틱들과 그 길이다.
+pub fn notices(out: &mut Vec<Instance>, world: &World, held: &[(u32, u32)], t: f32) {
     for (n, notice) in world.notices.iter().enumerate() {
-        let still = held.filter(|h| notice.tick <= h.0).map_or(0, |h| h.1);
+        let still: u32 = held.iter().filter(|h| notice.tick <= h.0).map(|h| h.1).sum();
         let age = (world.tick - notice.tick + still) as f32 + t;
+        // 앞선 알림이 먼저 지워져도 그림이 튀지 않게, 함께 지워질 것들 사이의 차례만 센다.
+        let n = world.notices[..n].iter().filter(|o| o.tick == notice.tick && o.event.ticks() == notice.event.ticks()).count();
+        // 보스를 이겨 얻은 것은 쓰러지는 모습을 다 비춘 다음에 사람에게서 빛난다.
+        let won = matches!(notice.event, Event::Learned(_) | Event::LevelUp) && world.notices.iter().any(|n| n.event == Event::Fanfare && n.tick == notice.tick);
+        let age = if won { age - FALL as f32 } else { age };
+        if age < 0.0 {
+            continue;
+        }
         let seed = notice.tick.wrapping_mul(31).wrapping_add(n as u32 * 97);
         let at = notice.pos;
         // `ticks`틱 동안 0에서 1로 간다.
@@ -459,23 +561,62 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: Option<(u32, u32)>,
                 let floor = world.level.floor.as_ref();
                 let form = floor.and_then(|f| f.boss.as_ref()).map_or(0, |b| b.form());
                 crash(out, at, size, (floor.map_or(Place::Hub, |f| f.place), form), age, seed);
+                if size >= SLAM {
+                    // 보스의 몸 밑에서 밝은 돌먼지가 밀려 나와 떨어진 무게가 보인다.
+                    slam(out, at + Vec3::Y * 0.05, 3.0, age);
+                    rubble(out, at, age, (14, 0.36), GRIT, seed ^ 9);
+                    ring(out, at + Vec3::Y * 0.1, 8.0, 0xc9b79a, run(30.0));
+                }
             }
             Event::Damage(_) => {
                 impact(out, at, 2.5, 0xffb84a, run(14.0), seed);
                 sparks(out, at, age, (6, 4.0), seed);
             }
-            Event::Guarded => ring(out, at, 1.8, 0xcdb8ff, run(16.0)),
+            Event::Guarded => {
+                // 막에 튕긴 것이라 불티가 보랏빛이고 섬광이 작다.
+                impact(out, at, 1.4, GUARD, run(12.0), seed);
+                let first = out.len();
+                sparks(out, at, age, (10, 5.5), seed);
+                out[first..].iter_mut().for_each(|s| s.color = (hex(GUARD) * 2.2).extend(1.0));
+                ring(out, at, 1.8, GUARD, run(16.0));
+            }
             Event::Broken | Event::Downed => {
                 impact(out, at, 5.0, 0xffd76a, run(36.0), seed);
-                ring(out, at, 7.0, 0xcdb8ff, run(42.0));
+                sparks(out, at, age, (30, 9.0), seed);
+                ring(out, at, 7.0, GUARD, run(42.0));
+                if notice.event == Event::Broken {
+                    let radius = world.level.floor.as_ref().and_then(|f| f.boss.as_ref()).map_or(1.2, |b| b.radius);
+                    sunder(out, at - Vec3::Y, radius * 1.4, age, seed);
+                }
             }
             Event::Weak(_) => {
                 impact(out, at, 3.4, 0xff9a3c, run(22.0), seed);
                 sparks(out, at, age, (16, 6.5), seed);
                 ring(out, at, 3.6, 0xffc65a, run(26.0));
             }
-            Event::Hurt(_) => impact(out, at, 2.4, 0xff4a4a, run(18.0), seed),
-            Event::Slip | Event::Kick => {
+            Event::Hurt(_) => {
+                impact(out, at, 2.4, 0xff4a4a, run(18.0), seed);
+                sparks(out, at, age, (12, 6.0), seed);
+            }
+            Event::Faint => {
+                ring(out, at, 4.0, 0xa9dcff, run(34.0));
+                rising(out, at, 0xcfeeff, run(56.0), (14, 1.3), seed);
+            }
+            Event::Bounce(count) => {
+                // 튕길수록 크게 번져 곧 터질 것을 알린다.
+                impact(out, at, 1.3 + 0.4 * count as f32, 0xa8e6ff, run(16.0), seed);
+                for i in 0..5 {
+                    let way = Quat::from_rotation_y(i as f32 * TAU / 5.0 + random(seed)) * Vec3::X;
+                    if let Some(p) = run(22.0) {
+                        puff(out, at + way * (0.2 + 0.6 * p.sqrt()) + Vec3::Y * 0.4 * p, 0.6, hex(0x8c8074), (seed + i, p));
+                    }
+                }
+            }
+            Event::Slip | Event::Kick | Event::Heave => {
+                if notice.event == Event::Kick {
+                    impact(out, at, 2.0, 0xffd9a0, run(16.0), seed);
+                    sparks(out, at, age, (8, 5.0), seed);
+                }
                 if let Some(p) = run(24.0) {
                     for i in 0..7 {
                         let turn = Quat::from_rotation_y(i as f32 * TAU / 7.0 + random(seed));
@@ -487,6 +628,27 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: Option<(u32, u32)>,
             Event::Sleep => {
                 ring(out, at, 2.6, 0xa8c8ff, run(30.0));
                 rising(out, at, 0xbfd4ff, run(45.0), (6, 0.9), seed);
+            }
+            Event::Coin | Event::Key => {
+                // 주운 것이 튀어 올랐다가 가장 가까운 사람에게 빨려 든다.
+                let body = nearest(world, at, t);
+                let far = (8.0 + at.distance(body) * 1.4).min(26.0);
+                let p = age / far;
+                let key = notice.event == Event::Key;
+                if p < 1.0 {
+                    let side = Quat::from_rotation_y(random(seed) * TAU) * Vec3::X * 0.7 + Vec3::Y * (0.8 + 0.6 * random(seed + 1));
+                    let spot = at.lerp(body, p * p) + side * (p * PI).sin();
+                    let turn = Quat::from_rotation_y(age * 0.7 + random(seed + 2) * TAU);
+                    lucent(out, if key { Key } else { Coin }, spot, turn, Vec3::splat(1.0 - 0.5 * p * p));
+                    sprite(out, spot, 1.1, (hex(GOLD), 0.5), (0, 0.0, 0.0));
+                } else {
+                    let run = |ticks: f32| Some((age - far) / ticks).filter(|p| *p < 1.0);
+                    impact(out, body, 0.7, GOLD, run(10.0), seed);
+                    rising(out, body, 0xffdf8a, run(24.0), (3, 0.6), seed);
+                }
+                if key {
+                    glory(out, body - Vec3::Y * 0.5, GOLD, run(54.0), seed);
+                }
             }
             Event::Pick | Event::Bought => {
                 impact(out, at, 1.6, GOLD, run(18.0), seed);
@@ -504,8 +666,10 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: Option<(u32, u32)>,
                 rising(out, at, 0xdff8ff, run(46.0), (10, 0.8), seed);
             }
             Event::Saved => {
-                ring(out, at, 4.0, 0x9ff0ff, run(34.0));
-                rising(out, at - Vec3::Y, 0xbff6ff, run(50.0), (10, 0.9), seed);
+                // 구슬에 붙은 불빛이 바닥에 번진다.
+                ring(out, at - Vec3::Y * 1.9, 4.6, 0xffb347, run(38.0));
+                sparks(out, at, age, (14, 3.4), seed);
+                rising(out, at - Vec3::Y, 0xffd58a, run(50.0), (10, 0.9), seed);
             }
             Event::LevelUp => glory(out, at - Vec3::Y * 0.5, GOLD, run(60.0), seed),
             Event::Secret => {
@@ -523,12 +687,29 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: Option<(u32, u32)>,
                 ring(out, at, 7.0, 0xfff0a8, run(36.0));
             }
             Event::Fanfare => {
-                impact(out, at, 9.0, 0xff9a3c, run(34.0), seed);
-                sparks(out, at, age, (44, 10.0), seed);
-                for n in 0..3 {
-                    ring(out, at - Vec3::Y * n as f32 * 0.7, 9.0 + n as f32 * 3.0, [0xff8a3c, GOLD, 0xc9b79a][n], run(36.0 + n as f32 * 10.0));
+                // 골렘과 공주는 져서 땅으로 내려앉으므로 터지는 자리도 따라 내려간다.
+                let sinks = matches!(world.place(), Place::Crystal | Place::Throne);
+                let deep = world.level.ground_below(at).filter(|_| sinks).map_or(0.0, |g| (g.dist - 1.6).max(0.0));
+                for (n, beat) in CHAIN.into_iter().enumerate().filter(|c| age >= c.1 as f32) {
+                    // 몸의 이쪽저쪽에서 터지다가 가운데에서 가장 크게 터진다.
+                    let (n, late) = (n as u32, age - beat as f32);
+                    let last = n + 1 == CHAIN.len() as u32;
+                    let side = Quat::from_rotation_y(random(seed) * TAU + n as f32 * 2.6) * Vec3::X * 0.9 + Vec3::Y * (0.7 - n as f32 * 0.9);
+                    let at = at - Vec3::Y * deep * (beat as f32 / 36.0).min(1.0);
+                    let spot = if last { at } else { at + side };
+                    if n > 0 {
+                        // 처음에는 때린 자리의 섬광만으로 넉넉하다. 하얗게 번쩍이는 몸을 연기로 가리지 않는다.
+                        impact(out, spot, if last { 8.0 } else { 4.2 }, 0xff9a3c, Some(late / 30.0).filter(|p| *p < 1.0), seed + n * 7);
+                    }
+                    sparks(out, spot, late, if last { (44, 10.0) } else { (20, 8.0) }, seed + n * 7);
+                    rubble(out, spot - Vec3::Y, late, (8, 0.2), GRIT, seed + n * 7);
                 }
-                rising(out, at - Vec3::Y, 0xffe9a0, run(60.0), (28, 2.6), seed);
+                // 고리와 반짝임은 마지막 한 번과 함께 퍼진다.
+                let run = |ticks: f32| Some((age - CHAIN[3] as f32) / ticks).filter(|p| (0.0..1.0).contains(p));
+                for n in 0..3 {
+                    ring(out, at - Vec3::Y * (deep + n as f32 * 0.7), 9.0 + n as f32 * 3.0, [0xff8a3c, GOLD, 0xc9b79a][n], run(32.0 + n as f32 * 8.0));
+                }
+                rising(out, at - Vec3::Y, 0xffe9a0, run(50.0), (28, 2.6), seed);
             }
             Event::Knock(_) => {
                 impact(out, at, 2.6, GOLD, run(16.0), seed);
@@ -543,8 +724,27 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: Option<(u32, u32)>,
                 }
             }
             Event::Blast => blast(out, at, age, seed),
+            Event::Shatter { middle, half, rot, way } => shatter(out, world, at, (middle, half, rot), way, age, seed),
+            Event::Unseal { element, half, wait } => {
+                let age = age - wait as f32;
+                if age >= 0.0 {
+                    unseal(out, world, at, element, half, age, seed);
+                } else {
+                    // 규칙은 던질 때 문을 치우지만, 불덩이가 닿을 때까지는 그대로 서 있다.
+                    devices::seal(&mut Rig::new(out, at, Quat::IDENTITY), element, half, world.tick as f32 * DT);
+                }
+            }
+            Event::Thud(fast) => thud(out, at, Vec3::ZERO, (fast * 0.09).clamp(0.7, 1.4), age, seed),
+            // 켜진 장치의 빛은 `links`가 그린다.
+            Event::Struck => {}
         }
     }
+}
+
+/// `at`에서 가장 가까운 사람의 몸. 아무도 없으면 그 자리다.
+pub fn nearest(world: &World, at: Vec3, t: f32) -> Vec3 {
+    let bodies = world.players.iter().flatten().filter(|p| p.active()).map(|p| p.prev_pos.lerp(p.pos, t));
+    bodies.min_by(|a, b| a.distance(at).total_cmp(&b.distance(at))).unwrap_or(at)
 }
 
 /// 크게 터지는 불.
@@ -560,6 +760,146 @@ fn blast(out: &mut Vec<Instance>, at: Vec3, age: f32, seed: u32) {
     // 불이 식을 때 먼지가 뒤따라 인다.
     if age > 16.0 {
         burst(out, at, 5.0, 0x4a4038, (seed, (age - 16.0) / 42.0));
+    }
+}
+
+/// 판에서 떨어져 나온 조각이 사라지기까지의 틱.
+const SHARDS: f32 = 50.0;
+
+/// 깨진 판의 온 면에서 `way`로 날아가 바닥에 떨어지는 조각. 맞은 자리 `at`에서 멀수록 금이 늦게 닿는다.
+/// `piece`는 조각의 번호와 자리와 돌아간 각도와 크기를 받아 그린다.
+fn shards(world: &World, at: Vec3, (middle, half, rot): (Vec3, Vec3, Quat), way: Vec3, age: f32, count: u32, seed: u32, mut piece: impl FnMut(u32, Vec3, Quat, f32)) {
+    const PULL: f32 = 20.0;
+    let left = ((SHARDS - age) / 12.0).min(1.0);
+    if left <= 0.0 {
+        return;
+    }
+    // 바닥을 재려면 층의 돌을 모두 훑어야 하므로, 두 걸음 칸마다 한 번만 재어 조각끼리 나눠 쓴다.
+    // 누운 판은 둘레의 바닥과 높이가 같으므로 판의 윗면보다 조금 위에서 잰다.
+    let top = middle.y + (rot.inverse() * Vec3::Y).abs().dot(half).min(1.0) + 0.2;
+    let mut floors: Vec<(Vec2, f32)> = vec![];
+    let mut floor = |spot: Vec3| {
+        let cell = (spot.xz() / 2.0).round() * 2.0;
+        floors.iter().find(|f| f.0 == cell).map(|f| f.1).unwrap_or_else(|| {
+            let high = world.level.ground_below(Vec3::new(cell.x, top, cell.y)).map_or(top - 60.0, |g| top - g.dist);
+            floors.push((cell, high));
+            high
+        })
+    };
+    for i in 0..count {
+        let pick = |n: u32| random(seed.wrapping_mul(83).wrapping_add(i * 19 + n));
+        let from = middle + rot * ((Vec3::new(pick(0), pick(1), pick(2)) * 2.0 - 1.0) * half);
+        let vel = way * (4.0 + 7.0 * pick(3)) + Vec3::new(pick(4) - 0.5, pick(5) * 0.8 - 0.1, pick(6) - 0.5) * 6.0;
+        // 바닥에 닿을 때까지의 초. 날아간 자리의 바닥으로 한 번 더 잰다.
+        let mut fall = |spot: Vec3| {
+            let deep = (from.y - floor(spot) - 0.05).max(0.0);
+            (vel.y + (vel.y * vel.y + 2.0 * PULL * deep).sqrt()) / PULL
+        };
+        let first = fall(from).min(0.7);
+        let down = fall(from + vel.with_y(0.0) * first);
+        let s = ((age - (from.distance(at) * 0.7).min(7.0)).max(0.0) * DT).min(down);
+        let spin = Quat::from_axis_angle(Vec3::new(pick(7) - 0.5, 0.3, pick(8) - 0.5).normalize(), pick(9) * TAU + s * (5.0 + 9.0 * pick(10)));
+        piece(i, from + vel * s - Vec3::Y * PULL * s * s / 2.0, spin, (0.3 + 0.6 * pick(11).powi(2)) * left);
+    }
+}
+
+/// 얼음판의 온 면을 훑는 서리 먼지와 봉인의 연기. `drift`로 밀리며 스러진다.
+fn veil(out: &mut Vec<Instance>, (middle, half, rot): (Vec3, Vec3, Quat), drift: Vec3, (count, size): (u32, f32), color: Vec3, p: f32, seed: u32) {
+    for i in 0..if p < 1.0 { count } else { 0 } {
+        let pick = |n: u32| random(seed.wrapping_mul(71).wrapping_add(i * 13 + n));
+        let spot = middle + rot * ((Vec3::new(pick(0), pick(1), pick(2)) * 2.0 - 1.0) * half);
+        let stray = Vec3::new(pick(3) - 0.5, pick(4) - 0.4, pick(5) - 0.5) * 2.0;
+        puff(out, spot + (drift + stray) * (1.0 - (1.0 - p).powi(2)), size * (0.7 + 0.6 * pick(6)), color, (seed.wrapping_add(i), p));
+    }
+}
+
+/// 대시로 뚫은 얼음. 판 전체가 조각나 달리던 쪽으로 쏟아진다.
+fn shatter(out: &mut Vec<Instance>, world: &World, at: Vec3, pane: (Vec3, Vec3, Quat), way: Vec3, age: f32, seed: u32) {
+    let count = (pane.1.max_element() * 7.0).clamp(30.0, 40.0) as u32;
+    shards(world, at, pane, way, age, count, seed, |i, spot, turn, size| {
+        let luck = random(seed.wrapping_add(i * 5));
+        if i % 2 == 0 {
+            // 판에서 떨어져 나온 넓고 얇은 덩어리
+            out.push(instance(Rock, spot, turn, Vec3::new(size * (1.3 + luck), size * (2.0 - luck), 0.10 + 0.25 * size), hex([0x5f9ab4, 0x86bdd2][(i / 2 % 2) as usize]).extend(1.0), CRYSTAL));
+        } else {
+            out.push(instance(Splinter, spot, turn, Vec3::new(size * 0.5, size * (1.0 + 0.5 * luck), size * 0.4), Vec3::new(0.95, 0.85, 0.66).extend(1.0), CRYSTAL));
+        }
+    });
+    veil(out, pane, way * 2.6, (12, 1.9), hex(0xb9d2de), age / 38.0, seed);
+    // 뚫고 지나는 몸을 덮지 않게 섬광은 짧고 옅다.
+    sprite(out, at, 4.0, (hex(0x8fd0ee), 0.8 * (1.0 - age / 9.0)), (10, random(seed), (age / 9.0).min(1.0)));
+    ring(out, at - Vec3::Y * 0.4, 5.0, 0x8fd0ee, Some(age / 24.0).filter(|p| *p < 1.0));
+}
+
+/// 풀린 봉인. 쇠문은 녹아 무너지고, 먹구름은 찢겨 흩어지고, 연꽃은 물을 뿜는다.
+fn unseal(out: &mut Vec<Instance>, world: &World, at: Vec3, element: Element, half: Vec3, age: f32, seed: u32) {
+    let run = |ticks: f32| Some(age / ticks).filter(|p| *p < 1.0);
+    let (seal, foot) = ((at, half, Quat::IDENTITY), at - Vec3::Y * half.y);
+    match element {
+        Element::Fire => {
+            shards(world, at, seal, Vec3::ZERO, age, 34, seed, |i, spot, turn, size| {
+                // 문에서 떨어진 그을린 널과 쇠 창살. 사이에 섞인 가는 쇳조각만 달아서 검붉게 식는다.
+                match i % 3 {
+                    0 => out.push(instance(GateScreen, spot, turn, Vec3::new(size * 0.8, size * 0.8, 1.0), Vec3::ONE.extend(1.0), PLAIN)),
+                    1 => out.push(instance(Box, spot, turn, Vec3::new(size * 0.6, size * 1.6, size * 0.25), hex(0x4a3c32).extend(1.0), WOOD)),
+                    _ => {
+                        let heat = (1.0 - age / (12.0 + 6.0 * random(seed.wrapping_add(i)))).max(0.0);
+                        out.push(instance(Rock, spot, turn, Vec3::new(size * 0.2, size * 1.1, size * 0.2), hex(0x1c1512).lerp(Vec3::new(0.9, 0.2, 0.03), heat).extend(1.0), GLOW));
+                    }
+                }
+            });
+            if let Some(p) = run(40.0) {
+                bulk(out, (Bulk::Blast, Style::Of(Element::Fire)), at, Quat::IDENTITY, Vec3::splat(half.max_element() * 1.9), 0.85, (seed.wrapping_mul(37), p));
+            }
+            sparks(out, at, age, (34, 8.0), seed);
+            veil(out, seal, Vec3::Y * 1.8, (9, 2.2), hex(SOOT), age / 50.0, seed);
+            embers(out, foot + Vec3::Y * 0.07, half.x.max(half.z) * 2.2, (1.0 - age / SHARDS).max(0.0), true);
+        }
+        Element::Wind => {
+            // 갇혔던 구름이 양옆과 위로 찢겨 나간다.
+            for (n, side) in [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z].into_iter().enumerate() {
+                veil(out, seal, side * 3.6 + Vec3::Y * 1.2, (6, 2.6), hex([0x565e6c, 0x3a424e][n % 2]), age / 44.0, seed + n as u32 * 40);
+            }
+            let p = age / 30.0;
+            for i in 0..if p < 1.0 { 26 } else { 0 } {
+                let pick = |n: u32| random(seed.wrapping_mul(67).wrapping_add(i * 13 + n));
+                let from = Vec3::new(pick(0), pick(1), pick(2)) * 2.0 - 1.0;
+                let spot = at + from * half + Vec3::new(from.x, 0.3 + 0.5 * pick(3), from.z) * 3.6 * (1.0 - (1.0 - p).powi(2));
+                let turn = Quat::from_rotation_y(pick(4) * TAU) * Quat::from_rotation_z(age * 0.09 * (pick(5) - 0.5));
+                out.push(instance(Thunderhead, spot, turn, Vec3::new(1.5, 1.2, 0.8) * (0.8 + 0.5 * pick(6)) * (1.0 - p * p), hex([0x565e6c, 0x626a7a, 0x4c5462][i as usize % 3]).extend(1.0), PLAIN));
+            }
+            if let Some(p) = run(34.0) {
+                swirl(out, at, Quat::from_rotation_y(age * 0.2), half.max_element() * (0.7 + 1.3 * p), half.y * 2.0, 0.9 * (1.0 - p));
+            }
+            ring(out, foot + Vec3::Y * 0.08, half.max_element() * 4.0, 0x76ccba, run(34.0));
+        }
+        _ => {
+            for i in 0..5 {
+                let way = Quat::from_rotation_y(i as f32 * TAU / 5.0) * Vec3::X * half.x.min(half.z) * if i == 0 { 0.0 } else { 0.9 };
+                splash(out, at + way, if i == 0 { 4.2 } else { 2.4 }, (seed + i, (age - i as f32) .max(0.0) / 34.0));
+            }
+            ring(out, at + Vec3::Y * half.y, half.max_element() * 3.2, 0x52a4d4, run(32.0));
+            rising(out, at, 0x9fd8f4, run(46.0), (12, half.x.min(2.0)), seed);
+        }
+    }
+}
+
+/// 무거운 것이 바닥에 닿아 멎은 자리. `along`은 먼지가 깔릴 반쪽이다. 빛나지 않아서 다치는 것과 헷갈리지 않는다.
+pub fn thud(out: &mut Vec<Instance>, at: Vec3, along: Vec3, size: f32, age: f32, seed: u32) {
+    let p = age / 40.0;
+    if p >= 1.0 {
+        return;
+    }
+    let across = along.cross(Vec3::Y).normalize_or(Vec3::X);
+    let count = 6 + along.length() as u32 * 2;
+    for i in 0..count {
+        let pick = |n: u32| random(seed.wrapping_mul(47).wrapping_add(i * 9 + n));
+        let side = if i % 2 == 0 { across } else { -across } + along.normalize_or(Vec3::Z) * (pick(0) - 0.5) * 1.6;
+        let spot = at + along * ((i as f32 + 0.5) / count as f32 * 2.0 - 1.0) + side * size * (0.3 + 1.1 * (1.0 - (1.0 - p).powi(3)));
+        puff(out, spot + Vec3::Y * (0.2 + 0.5 * p * pick(1)), size * 1.25, hex(0xa39a8c), (seed.wrapping_add(i), p));
+    }
+    for (n, far) in [-0.6, 0.0, 0.6].into_iter().enumerate() {
+        rubble(out, at + along * far, age, (5, 0.17 * size), GRIT, seed.wrapping_add(n as u32 * 7));
     }
 }
 
@@ -694,6 +1034,43 @@ mod tests {
         assert!(!out.is_empty() && out.iter().all(|i| lamp(i).is_none()));
     }
 
+    /// 얼음 조각은 깨진 판의 자리에서 나와 대시한 쪽으로 날고, 바닥을 뚫지 않는다.
+    #[test]
+    fn a_broken_pane_falls_forward() {
+        let world = World::new(Level::greybox());
+        let foot = world.level.at(20.0);
+        let (middle, way) = (foot + Vec3::Y * 4.0, world.level.dir(20.0));
+        let drawn = |age: f32| {
+            let mut spots = vec![];
+            shards(&world, middle, (middle, Vec3::splat(1.0), Quat::IDENTITY), way, age, 36, 5, |_, at, _, size| spots.push((at, size)));
+            spots
+        };
+        let ahead = |age: f32| drawn(age).iter().map(|s| (s.0 - middle).dot(way)).sum::<f32>() / 36.0;
+        assert!(ahead(0.0).abs() < 0.5 && ahead(30.0) > 2.0);
+        for age in 0..50 {
+            let under = |at: Vec3| world.level.ground_below(at.with_y(foot.y + 6.0)).is_some_and(|g| at.y < foot.y + 6.0 - g.dist - 0.1);
+            assert!(drawn(age as f32).iter().all(|&(at, size)| size > 0.0 && !under(at)), "{age}");
+        }
+        assert!(drawn(SHARDS).is_empty());
+    }
+
+    /// 몸의 자취는 곧바로 피고, 마당에 쌓이지 않게 알림보다 먼저 진다.
+    #[test]
+    fn every_step_settles() {
+        for kind in [Step::Hop, Step::Land, Step::Flip, Step::Wall, Step::Latch, Step::Swing] {
+            let drawn = |age: f32| {
+                let mut out = vec![];
+                step(&mut out, (kind, Vec3::ONE, 0.7, age));
+                assert!(out.iter().all(|i| i.model.is_finite() && i.color.is_finite()), "{kind:?} {age}");
+                out.len()
+            };
+            assert!(drawn(1.0) > 0 && drawn(crate::anim::MARK) == 0, "{kind:?}");
+        }
+        let mut out = vec![];
+        slam(&mut out, Vec3::ONE, 2.9, 60.0);
+        assert!(out.is_empty());
+    }
+
     /// 휜 띠의 토막은 어느 쪽으로 돌아도 띠의 가운데에 놓이고, 처음부터 끝까지 빈틈없이 잇는다.
     #[test]
     fn a_bend_is_whole() {
@@ -725,9 +1102,12 @@ mod tests {
         let mut world = World::new(Level::greybox());
         world.tick = 1000;
         let events = [
-            Event::Pop(0.35), Event::Crash(1.2), Event::Damage(5.0), Event::Weak(9.0), Event::Hurt(9.0), Event::Heal(9.0), Event::Fanfare, Event::LevelUp,
-            Event::Pick, Event::Bought, Event::Saved, Event::Slip, Event::Sleep, Event::Kick, Event::Learned(Skill::Dash), Event::Guarded, Event::Broken, Event::Downed,
+            Event::Pop(0.35), Event::Crash(1.2), Event::Crash(SLAM), Event::Damage(5.0), Event::Weak(9.0), Event::Hurt(9.0), Event::Heal(9.0), Event::Fanfare, Event::LevelUp,
+            Event::Pick, Event::Coin, Event::Key, Event::Bounce(3), Event::Faint, Event::Bought, Event::Saved, Event::Slip, Event::Sleep, Event::Kick, Event::Learned(Skill::Dash), Event::Guarded, Event::Broken, Event::Downed,
             Event::Cast(sim::spell::Spell::Vine), Event::Fizzle, Event::Blast, Event::Knock(1), Event::Prize(sim::sign::Prize::Point, 0), Event::Uncork,
+            Event::Shatter { middle: Vec3::Y * 4.0, half: Vec3::new(2.0, 4.0, 0.3), rot: Quat::IDENTITY, way: Vec3::NEG_Z }, Event::Heave, Event::Thud(12.0),
+            Event::Unseal { element: Element::Fire, half: Vec3::new(2.0, 2.0, 0.4), wait: 9 }, Event::Unseal { element: Element::Wind, half: Vec3::new(2.0, 2.0, 0.4), wait: 0 },
+            Event::Unseal { element: Element::Water, half: Vec3::new(1.5, 0.3, 1.5), wait: 0 },
         ];
         for event in events {
             let drawn = |age: u32| {
@@ -735,19 +1115,42 @@ mod tests {
                 world.tick = 1000;
                 world.notices = vec![Notice { event, pos: Vec3::ONE, tick: 1000 - age }];
                 let mut out = vec![];
-                notices(&mut out, &world, None, 0.5);
+                notices(&mut out, &world, &[], 0.5);
                 assert!(out.iter().all(|i| i.model.is_finite() && i.color.is_finite() && i.color.w > 0.0), "{event:?}");
                 out.len()
             };
             assert!(drawn(3) > 0, "{event:?}");
             assert_eq!(drawn(event.ticks()), 0, "{event:?}");
         }
+        // 앞선 알림이 지워져도 날던 동전은 제 길로 난다. 함께 나온 동전은 길이 다르다.
+        let coins = |older: &[Notice]| {
+            let mut world = World::new(Level::greybox());
+            world.tick = 1010;
+            let coin = Notice { event: Event::Coin, pos: Vec3::ONE, tick: 1000 };
+            world.notices = [older, &[coin.clone(), coin]].concat();
+            let mut out = vec![];
+            notices(&mut out, &world, &[], 0.5);
+            out.iter().map(|i| i.model).collect::<Vec<_>>()
+        };
+        let alone = coins(&[]);
+        assert_ne!(alone[..alone.len() / 2], alone[alone.len() / 2..]);
+        assert!(coins(&[Notice { event: Event::Slip, pos: Vec3::ONE, tick: 990 }]).ends_with(&alone));
         // 대화로 규칙이 멈춰도 끝까지 진행하고, 그 뒤의 알림은 처음부터 그린다.
         world.notices = vec![Notice { event: Event::Fanfare, pos: Vec3::ONE, tick: 999 }];
-        for (held, blooms) in [(Some((1000, 5)), true), (Some((1000, 90)), false), (Some((998, 90)), true)] {
+        for (held, blooms) in [((1000, 5), true), ((1000, 90), false), ((998, 90), true)] {
             let mut out = vec![];
-            notices(&mut out, &world, held, 0.0);
+            notices(&mut out, &world, &[held], 0.0);
             assert_eq!(!out.is_empty(), blooms, "{held:?}");
         }
+        // 대화가 끝나고 메뉴를 다시 열었다 닫아도 다 터진 것이 되살아나지 않는다.
+        let mut held = vec![];
+        for (from, to, ticks) in [(1000, 1000, 90), (1000, 1001, 1), (1020, 1020, 4), (1020, 1021, 1)] {
+            (0..ticks).for_each(|_| hold(&mut held, from, to));
+            let (mut out, mut world) = (vec![], World::new(Level::greybox()));
+            (world.tick, world.notices) = (to, vec![Notice { event: Event::Fanfare, pos: Vec3::ONE, tick: 999 }]);
+            notices(&mut out, &world, &held, 0.0);
+            assert!(out.is_empty(), "{held:?}");
+        }
+        assert_eq!(held, [(1000, 90), (1020, 4)]);
     }
 }

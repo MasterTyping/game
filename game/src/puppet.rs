@@ -452,6 +452,8 @@ struct Frame {
     pose: Pose,
     yaw: f32,
     spin: [f32; 2],
+    /// 맞아서 뒤로 밀린 정도.
+    lean: f32,
 }
 
 /// 싸우는 보스의 동작 상태. 규칙(sim)에는 영향을 주지 않는다.
@@ -468,7 +470,8 @@ struct Acting {
     /// 섞기 시작한 자세와 남은 틱.
     from: Pose,
     fade: u32,
-    flash: u32,
+    hp: f32,
+    dazed: u32,
     at: Vec3,
     /// 지난 틱에 규칙이 겨눈 쪽.
     aim: Vec3,
@@ -484,10 +487,12 @@ const FADE: u32 = 10;
 pub const SPIN: f32 = 0.2;
 /// 한 틱에 이보다 멀리 가면 옮겨 간 것이다.
 pub const JUMP: f32 = 1.2;
+/// 온전히 움찔하는 피해. 물줄기처럼 조금씩 이어지는 것에는 덜 움찔한다.
+const HEAVY: f32 = 5.0;
 
 impl Puppet {
-    /// 규칙이 한 틱 나아간 뒤와, 대화로 멈춘 동안 틱마다 부른다.
-    pub fn tick(&mut self, troupe: &Troupe, boss: Option<&Boss>, talk: bool) {
+    /// 규칙이 한 틱 나아간 뒤와, 대화로 멈춘 동안 틱마다 부른다. `burst`면 쓰러지는 몸이 다시 터진 틱이다.
+    pub fn tick(&mut self, troupe: &Troupe, boss: Option<&Boss>, (talk, burst): (bool, bool)) {
         let Some(b) = boss else {
             self.acting = None;
             return;
@@ -496,8 +501,8 @@ impl Puppet {
         let bones = troupe.of(role);
         let scene = (b.act, b.dazed > 0, b.hp <= 0.0, talk);
         let mut a = self.acting.take().filter(|a| a.role == role).unwrap_or_else(|| {
-            let frame = Frame { pose: bones.rest(), yaw: yaw(b.facing), spin: [0.0; 2] };
-            Acting { role, scene, ticks: b.ticks, from: frame.pose.clone(), fade: 0, flash: 0, at: b.pos, aim: b.facing, tips: vec![], moves: Moves::default(), now: frame.clone(), before: frame }
+            let frame = Frame { pose: bones.rest(), yaw: yaw(b.facing), spin: [0.0; 2], lean: 0.0 };
+            Acting { role, scene, ticks: b.ticks, from: frame.pose.clone(), fade: 0, hp: b.hp, dazed: b.dazed, at: b.pos, aim: b.facing, tips: vec![], moves: Moves::default(), now: frame.clone(), before: frame }
         });
         // 같은 동작을 다시 시작해도 처음 자세로 튀지 않게 섞는다.
         if scene != a.scene || b.ticks < a.ticks {
@@ -524,8 +529,12 @@ impl Puppet {
         let go = Quat::from_rotation_y(-heading) * if far || talk { Vec3::ZERO } else { moved / DT };
         m.go += (go - m.go) * 0.2;
         m.turn += (turn / DT - m.turn) * 0.3;
-        m.flinch = if b.flash > a.flash { 1.0 } else { m.flinch * 0.86 };
-        a.flash = b.flash;
+        // 번쩍임은 눈을 위해 드물게 하지만, 몸은 맞을 때마다 움찔한다. 지키는 동안에는 버틴다.
+        let hit = if b.guard { 0.0 } else { ((a.hp - b.hp) / HEAVY).clamp(0.0, 1.0).sqrt() };
+        let hit = if burst || b.dazed > a.dazed { 1.0 } else { hit };
+        m.flinch = (m.flinch * 0.86).max(hit);
+        (a.hp, a.dazed) = (b.hp, b.dazed);
+        let lean = m.flinch;
 
         let (mut pose, rates) = troupe.strike(role, b, m);
         for (spin, rate) in m.spin.iter_mut().zip(rates) {
@@ -544,7 +553,7 @@ impl Puppet {
             a.from = steady;
         }
         let spin = m.spin;
-        a.before = std::mem::replace(&mut a.now, Frame { pose, yaw: heading, spin });
+        a.before = std::mem::replace(&mut a.now, Frame { pose, yaw: heading, spin, lean });
         self.acting = Some(a);
     }
 
@@ -557,7 +566,10 @@ impl Puppet {
         let pose = a.before.pose.mix(&a.now.pose, t);
         let spin = std::array::from_fn(|i| a.before.spin[i] + (a.now.spin[i] - a.before.spin[i]) * t);
         let heading = a.before.yaw + (a.now.yaw - a.before.yaw) * t;
-        let look = Look::new(troupe.of(a.role), &pose, spin, Mat4::from_rotation_translation(Quat::from_rotation_y(heading), at));
+        // 어느 동작을 하던 중이든 몸이 통째로 뒤로 밀리며 젖혀진다.
+        let lean = a.before.lean + (a.now.lean - a.before.lean) * t;
+        let turn = Quat::from_rotation_y(heading);
+        let look = Look::new(troupe.of(a.role), &pose, spin, Mat4::from_rotation_translation(turn * Quat::from_rotation_x(lean * 0.16), at + turn * Vec3::Z * lean * 0.22));
         a.role.draw(s, b, &look, time);
     }
 }
@@ -608,7 +620,7 @@ mod tests {
                 (b.dazed, b.hp) = (dazed, hp);
                 for tick in 1..long {
                     b.ticks = tick;
-                    puppet.tick(&troupe, Some(&b), false);
+                    puppet.tick(&troupe, Some(&b), (false, false));
                     let a = puppet.acting.as_ref().expect("동작");
                     let bones = troupe.of(a.role);
                     let now: Vec<Vec3> = bones.place(&a.now.pose).iter().map(|m| m.w_axis.truncate()).collect();
