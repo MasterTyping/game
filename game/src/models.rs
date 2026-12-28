@@ -1381,7 +1381,7 @@ pub fn actors(
     forms: &[Form; 2],
     (troupe, puppet): (&Troupe, &Puppet),
     (critters, links): (&Critters, &Links),
-    (held, idle): (Option<(u32, u32)>, f32),
+    (held, idle): (&[(u32, u32)], f32),
 ) -> (Vec<Instance>, Vec<Mat4>) {
     let mut out = vec![];
     let mut bones = vec![];

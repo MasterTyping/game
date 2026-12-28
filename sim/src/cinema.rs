@@ -7,6 +7,7 @@ use glam::{Quat, Vec3};
 use crate::camera::{Pose, smooth};
 use crate::castle::{Floor, Place};
 use crate::garden::{HALVES, MAZE, MILL};
+use crate::heart::isles;
 use crate::level::{Block, Gate, Level, Look, SwitchKind};
 use crate::rpg::Event;
 use crate::story::{FALL, Scene, Speaker, Talk};
@@ -41,6 +42,8 @@ const LOW: f32 = 0.45;
 const FACE: f32 = 6.0;
 /// 카메라가 자리를 살피는 점의 수.
 const STEPS: u32 = 8;
+/// 원소 도둑의 구슬이 화면을 덮지 않게 비켜 갈 반지름. 그려진 받침보다 조금 넓다.
+const GLOBE: f32 = 5.5;
 
 /// 화면을 자르고 보여 줄 만한 일.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -475,7 +478,9 @@ impl World {
         let high = (boss.pos.y - self.body(who)?.head().y).max(0.0);
         let take = self.speak(Scene::Won(place), who, true)?;
         let take = Take { eye: take.eye.map(|e| e + Vec3::Z * high * 1.5), look: take.look.map(|l| l + Vec3::Y * high * 0.5), ..take };
-        Some(self.place_eye(take, None, true, &around(take, &[0.0, 0.35, 0.8, 1.4])))
+        // 앞이 다 막혔을 때만 등 뒤까지 돌아가 본다.
+        let places: Vec<Take> = [&[0.0, 0.35, 0.8, 1.4][..], &[2.2, 3.0]].into_iter().flat_map(|turns| around(take, turns)).collect();
+        Some(self.place_eye(take, None, true, &places))
     }
 
     /// 말하는 이의 몸. 목소리만 들리면 `None`이다.
@@ -571,7 +576,7 @@ impl World {
         parts.map(|part| place.closer(part)).into_iter().find(|k| self.fit(k, skip, &veils) >= 1.0).unwrap_or(Take { eye: [Vec3::new(0.0, 0.3, 0.3); 2], ..place })
     }
 
-    /// 벽이 아니지만 앞을 가리는 것. 등불과 바람개비와 문틀, 적과 보스, 떠 있는 바닥에 달린 부서진 밑면이다. `folks`면 사람과 이웃도 든다. 비추는 것 자신은 뺀다.
+    /// 벽이 아니지만 앞을 가리는 것. 등불과 바람개비와 문틀, 적과 보스, 원소 도둑의 무대 가운데의 구슬, 떠 있는 바닥에 달린 부서진 밑면이다. `folks`면 사람과 이웃도 든다. 비추는 것 자신은 뺀다.
     fn veils(&self, pivot: Vec3, folks: bool) -> Vec<Block> {
         let body = |center: Vec3, half: Vec3| Block { center, half, rot: Quat::IDENTITY, look: Look::Prop };
         let floor = self.level.floor.as_ref();
@@ -580,6 +585,9 @@ impl World {
         let arches = ends.map(|(at, out)| Block { rot: Quat::from_rotation_arc(Vec3::Z, out), ..body(at - out * 0.6 + Vec3::Y * 2.0, Vec3::new(1.9, 2.0, 1.1)) });
         let foes = self.level.enemies.iter().filter(|e| e.alive).map(|e| body(e.pos, Vec3::splat(1.0)));
         let boss = floor.and_then(|f| f.boss.as_ref()).map(|b| body(b.pos, Vec3::splat(b.radius * 1.4)));
+        // 공주가 갇힌 구슬과 쇠 받침. 둥글어서 두 상자를 엇갈려 놓는다.
+        let globe = floor.filter(|f| f.place == Place::Heart).into_iter().flat_map(|_| [[GLOBE, GLOBE * 0.65], [GLOBE * 0.65, GLOBE]]);
+        let globe = globe.map(|[x, z]| body(isles::CENTER + Vec3::Y * 5.0, Vec3::new(x, 5.0, z)));
         // 곁을 스치는 어깨도 화면을 크게 가리므로 몸보다 넓게 잡는다.
         let heroes = self.players.iter().flatten().filter(|_| folks).map(|p| body(p.pos + Vec3::Y * 0.35, Vec3::new(0.6, 0.9, 0.6)));
         let others = floor.iter().flat_map(|f| &f.folks).filter(|_| folks).map(|f| body(f.pos + Vec3::Y * 1.3, Vec3::new(0.9, 1.3, 0.9)));
@@ -597,7 +605,7 @@ impl World {
             let half = Vec3::new(b.half.x, (b.half.x.min(b.half.z) * 0.42).min(1.8).min(gap * 0.25), b.half.z);
             (half.y > 0.2).then(|| Block { center: foot - Vec3::Y * half.y, half, ..*b })
         });
-        lamps.chain(arches).chain(heroes).chain(others).chain(vanes).chain(foes).chain(boss).chain(bellies).chain(self.clutter.iter().cloned()).filter(|b| b.overlap(pivot, 0.01).is_none()).collect()
+        lamps.chain(arches).chain(heroes).chain(others).chain(vanes).chain(foes).chain(boss).chain(globe).chain(bellies).chain(self.clutter.iter().cloned()).filter(|b| b.overlap(pivot, 0.01).is_none()).collect()
     }
 
     /// 눈이 지나는 길이 트인 정도. 1이면 비추는 것이 내내 보이고 눈이 벽에 닿지 않는다.

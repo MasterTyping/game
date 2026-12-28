@@ -429,9 +429,14 @@ fn over_folks(ui: &mut Ui, world: &World, k: f32, spot: impl Fn(Vec3) -> Option<
     }
 }
 
+/// 피해를 적은 수가 비켜 앉는 자리. 글자 크기의 배수다. 잇따른 수와 한 틱에 함께 난 수(`twins`번째)가 서로 덮지 않게 네 자리를 돌아 쓴다.
+fn seat(tick: u32, twins: usize) -> Vec2 {
+    [Vec2::new(-0.9, 0.0), Vec2::new(0.9, -0.3), Vec2::new(-0.9, -1.2), Vec2::new(0.9, -1.5)][(tick as usize / 5 + twins) % 4]
+}
+
 /// 피해와 회복을 그 자리에서 떠오르는 숫자로 보여 준다.
 fn notices(ui: &mut Ui, world: &World, t: f32, k: f32, spot: impl Fn(Vec3) -> Option<Vec2>) {
-    for n in &world.notices {
+    for (nth, n) in world.notices.iter().enumerate() {
         let (text, color, size) = match n.event {
             Event::Pop(_) | Event::Crash(_) | Event::Pick | Event::Fanfare | Event::Slip | Event::Sleep | Event::Kick | Event::Learned(_) | Event::Whistle | Event::Secret | Event::Cast(_) | Event::Blast | Event::Uncork | Event::Cue(_) | Event::Fizzle | Event::Guarded | Event::Saved => continue,
             Event::Bought => ("잘 쓰게.".into(), CREAM, 26.0),
@@ -458,12 +463,15 @@ fn notices(ui: &mut Ui, world: &World, t: f32, k: f32, spot: impl Fn(Vec3) -> Op
         let part = age / n.event.ticks() as f32;
         let Some(mut p) = spot(n.pos + Vec3::Y * (1.2 + part * 1.4)) else { continue };
         let shown = (2.0 - part * 2.0).min(1.0);
-        // 크게 튀어나왔다가 제 크기로 앉는다. 잇따른 수는 옆으로 비켜 떠서 서로 덮지 않는다.
+        // 크게 튀어나왔다가 제 크기로 앉는다.
         let mut size = size;
         if let Event::Damage(_) | Event::Weak(_) | Event::Hurt(_) = n.event {
-            let big = if matches!(n.event, Event::Weak(_)) { 1.0 } else { 0.6 };
-            size *= 1.0 + big * (1.0 - age / 7.0).max(0.0).powi(2);
-            p.x += [-1.0, 0.35, 1.0, -0.35][n.tick as usize / 5 % 4] * 76.0 * k;
+            // 다친 수는 다친 사람 위에 그대로 둔다. 어긋나면 다른 사람이 다친 것으로 읽힌다.
+            if !matches!(n.event, Event::Hurt(_)) {
+                let twins = world.notices[..nth].iter().filter(|m| m.tick == n.tick && matches!(m.event, Event::Damage(_) | Event::Weak(_))).count();
+                p += seat(n.tick, twins) * size * k;
+            }
+            size *= 1.0 + 0.5 * (1.0 - age / 7.0).max(0.0).powi(2);
         }
         if let Event::Locked(skill) = n.event {
             let marks: Vec<Mark> = [Mark::Lock].into_iter().chain(need(skill)).collect();
@@ -1378,6 +1386,15 @@ fn banner(ui: &mut Ui, world: &World, players: &[usize], devices: [Option<Device
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 잇따라 맞히거나 둘이 한 틱에 맞혀도 두 자리 수가 서로 덮지 않는다.
+    #[test]
+    fn quick_numbers_sit_apart() {
+        for (a, b) in [((100, 0), (100, 1)), ((100, 0), (105, 0)), ((100, 0), (110, 0)), ((100, 1), (112, 0))] {
+            let gap = (seat(a.0, a.1) - seat(b.0, b.1)).abs();
+            assert!(gap.x >= 1.2 || gap.y >= 1.0, "{a:?} {b:?}");
+        }
+    }
 
     #[test]
     fn a_face_turns_brow_first_and_never_jumps() {

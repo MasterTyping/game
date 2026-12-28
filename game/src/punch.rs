@@ -152,7 +152,7 @@ impl Punch {
                 buzz[i] = Some((much, ticks));
             }
         };
-        if let Some((_, blow)) = world.falling().filter(|n| *n > 0 && CHAIN.contains(n)).zip(BURST) {
+        if let Some((_, blow)) = before.fell(world).filter(|n| *n > 0 && CHAIN.contains(n)).zip(BURST) {
             // 규칙은 멈췄지만 보스는 아직 무너지는 중이다. 화면은 보스만 비추므로 멀고 가까움이 없다.
             self.jolts.extend((!calm).then_some(Jolt { at: None, who: 0, shake: blow.shake, age: 0 }));
             (0..2).for_each(|i| ring(i, blow.buzz));

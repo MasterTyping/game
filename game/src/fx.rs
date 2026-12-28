@@ -5,7 +5,7 @@ use sim::boss::{Hazard, HazardKind, SLAM};
 use sim::castle::Place;
 use sim::rpg::{Element, Event};
 use sim::story::FALL;
-use sim::{DT, World};
+use sim::{DT, NOTICE_TICKS, World};
 use std::f32::consts::{PI, TAU};
 
 use crate::anim;
@@ -13,7 +13,7 @@ use crate::forms::{self, pack, tinted};
 use crate::golem;
 use crate::hall::Lamp;
 use crate::models::{hex, instance, random};
-use crate::render::{BLAZE, CRYSTAL, ENERGY, GLOW, Instance, PILLAR, PLAIN, RIBBON, RUNE, SPRITE, TRAIL, VOLUME, HALL};
+use crate::render::{BLAZE, ENERGY, GLOW, Instance, PILLAR, PLAIN, RIBBON, RUNE, SPRITE, TRAIL, VOLUME, HALL};
 use crate::shapes::Shape::{self, *};
 
 pub const DANGER: u32 = 0xff3a1a;
@@ -213,7 +213,7 @@ fn shatter(out: &mut Vec<Instance>, at: Vec3, radius: f32, age: f32, seed: u32) 
         let spot = at + way * (radius + (3.0 + 5.0 * pick(2)) * s) + Vec3::Y * (2.0 * s - 9.0 * s * s);
         let size = (0.16 + 0.24 * pick(3)) * left.min(0.4) / 0.4;
         let turn = around * Quat::from_rotation_z(pick(4) * TAU + age * 0.28) * Quat::from_rotation_x(age * 0.2);
-        out.push(instance(Splinter, spot, turn, Vec3::new(size, size * 2.4, size * 0.5), (hex(GUARD) * 1.4).extend(1.0), CRYSTAL));
+        out.push(instance(Cone, spot, turn, Vec3::new(size, size * 2.6, size * 0.25), hex(GUARD).extend(1.0), GLOW));
     }
 }
 
@@ -460,10 +460,22 @@ pub fn hazard(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, color: Vec3, ray: (
     }
 }
 
-/// 규칙이 알린 일마다 잠깐 피었다 지는 빛. `held`는 규칙이 멈춘 틱과 그 길이다.
-pub fn notices(out: &mut Vec<Instance>, world: &World, held: Option<(u32, u32)>, t: f32) {
+/// 한 틱이 지나 `tick`이 `now`가 되었다. 그대로면 멈춘 길이를 센다. 먼저 멈췄던 것도 남겨, 메뉴를 다시 열 때 지난 일이 되살아나지 않게 한다.
+pub fn hold(held: &mut Vec<(u32, u32)>, tick: u32, now: u32) {
+    if now != tick {
+        // 층을 옮기면 시각이 처음으로 돌아갈 수 있다. 가장 오래 남는 알림보다 먼저 멈춘 것은 쓸 데가 없다.
+        held.retain(|h| h.0 <= now && now - h.0 < NOTICE_TICKS * 3);
+    } else if let Some((_, ticks)) = held.last_mut().filter(|h| h.0 == tick) {
+        *ticks += 1;
+    } else {
+        held.push((tick, 1));
+    }
+}
+
+/// 규칙이 알린 일마다 잠깐 피었다 지는 빛. `held`는 규칙이 멈춘 틱들과 그 길이다.
+pub fn notices(out: &mut Vec<Instance>, world: &World, held: &[(u32, u32)], t: f32) {
     for (n, notice) in world.notices.iter().enumerate() {
-        let still = held.filter(|h| notice.tick <= h.0).map_or(0, |h| h.1);
+        let still: u32 = held.iter().filter(|h| notice.tick <= h.0).map(|h| h.1).sum();
         let age = (world.tick - notice.tick + still) as f32 + t;
         // 보스를 이겨 얻은 것은 쓰러지는 모습을 다 비춘 다음에 사람에게서 빛난다.
         let won = matches!(notice.event, Event::Learned(_) | Event::LevelUp) && world.notices.iter().any(|n| n.event == Event::Fanfare && n.tick == notice.tick);
@@ -796,7 +808,7 @@ mod tests {
                 world.tick = 1000;
                 world.notices = vec![Notice { event, pos: Vec3::ONE, tick: 1000 - age }];
                 let mut out = vec![];
-                notices(&mut out, &world, None, 0.5);
+                notices(&mut out, &world, &[], 0.5);
                 assert!(out.iter().all(|i| i.model.is_finite() && i.color.is_finite() && i.color.w > 0.0), "{event:?}");
                 out.len()
             };
@@ -805,10 +817,20 @@ mod tests {
         }
         // 대화로 규칙이 멈춰도 끝까지 진행하고, 그 뒤의 알림은 처음부터 그린다.
         world.notices = vec![Notice { event: Event::Fanfare, pos: Vec3::ONE, tick: 999 }];
-        for (held, blooms) in [(Some((1000, 5)), true), (Some((1000, 90)), false), (Some((998, 90)), true)] {
+        for (held, blooms) in [((1000, 5), true), ((1000, 90), false), ((998, 90), true)] {
             let mut out = vec![];
-            notices(&mut out, &world, held, 0.0);
+            notices(&mut out, &world, &[held], 0.0);
             assert_eq!(!out.is_empty(), blooms, "{held:?}");
         }
+        // 대화가 끝나고 메뉴를 다시 열었다 닫아도 다 터진 것이 되살아나지 않는다.
+        let mut held = vec![];
+        for (from, to, ticks) in [(1000, 1000, 90), (1000, 1001, 1), (1020, 1020, 4), (1020, 1021, 1)] {
+            (0..ticks).for_each(|_| hold(&mut held, from, to));
+            let (mut out, mut world) = (vec![], World::new(Level::greybox()));
+            (world.tick, world.notices) = (to, vec![Notice { event: Event::Fanfare, pos: Vec3::ONE, tick: 999 }]);
+            notices(&mut out, &world, &held, 0.0);
+            assert!(out.is_empty(), "{held:?}");
+        }
+        assert_eq!(held, [(1000, 90), (1020, 4)]);
     }
 }
