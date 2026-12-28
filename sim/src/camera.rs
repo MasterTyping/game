@@ -847,6 +847,11 @@ impl World {
     }
 
     /// 처음 들어선 방이면 그 방을 보여 주는 화면을 켠다.
+    /// 놀던 화면 대신 방의 첫인상이나 멀리서 벌어지는 일을 잠깐 비추는 중인지.
+    pub fn revealing(&self) -> bool {
+        self.reveal.is_some()
+    }
+
     pub(crate) fn reveal(&mut self, room: usize) {
         let new = self.level.floor.as_ref().filter(|f| !f.visited[room]);
         self.reveal = new.and_then(|f| f.reveals.iter().find(|r| r.0 == room)).map(|r| (r.1, 0, REVEAL));

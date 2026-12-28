@@ -1,6 +1,6 @@
 //! 스위치와 그것이 움직이는 것을 말없이 잇는 빛. 규칙은 켜진 때를 남기지 않으므로 그리는 쪽이 틱마다 지켜본다.
 
-use glam::{Quat, Vec3};
+use glam::{Quat, Vec3, Vec4};
 use sim::World;
 use sim::castle::Place;
 use sim::heart::drum;
@@ -10,7 +10,7 @@ use std::f32::consts::{PI, TAU};
 
 use crate::{crystal, devices, fx};
 use crate::models::{group_color, random};
-use crate::render::Instance;
+use crate::render::{Instance, SPRITE};
 use crate::fx::{Bulk, Style};
 
 /// 불씨가 목표에 닿기까지와, 닿은 빛까지 모두 스러지기까지의 틱.
@@ -135,9 +135,16 @@ impl Links {
 
     /// 막 켜진 자리에서 튀는 불티와, 거기서 문과 다리와 고리로 흘러가 닿는 불씨.
     pub fn draw(&self, out: &mut Vec<Instance>, world: &World, t: f32) {
+        // 비 갠 마을에서는 번쩍임을 눌러 불티와 먼지만 남긴다.
+        let soft = if world.place() == Place::Roof { 0.35 } else { 1.0 };
         for (n, gate) in self.gates.iter().enumerate() {
             if let Some((at, (spot, along))) = &gate.stop {
+                let first = out.len();
                 fx::thud(out, *spot, *along, 1.3, (self.clock - at) as f32 + t, n as u32 * 53 + 5);
+                if soft < 1.0 {
+                    // 젖은 마당의 먼지는 어둡고 옅다.
+                    out[first..].iter_mut().filter(|i| i.material == SPRITE).for_each(|i| i.color *= Vec4::new(0.3, 0.3, 0.32, 0.5));
+                }
             }
         }
         for (n, s) in world.level.switches.iter().enumerate() {
@@ -173,7 +180,7 @@ impl Links {
                 fx::sprite(out, from, 1.6 + 4.0 * p.sqrt(), (devices::kindled(color), 1.0 - p), (8, 0.0, 0.0));
             }
             if age < 26.0 {
-                fx::sprite(out, from, 3.6, (color, 1.0 - age / 26.0), (0, 0.0, 0.0));
+                fx::sprite(out, from, 3.6 * soft, (color, soft * (1.0 - age / 26.0)), (0, 0.0, 0.0));
             }
             if s.kind == SwitchKind::Plate {
                 for i in 0..if age < 44.0 { 9 } else { 0 } {
@@ -186,7 +193,7 @@ impl Links {
             // 함께 켜야 할 것이 남았으면 반도 못 가서 꺼진다.
             let whole = world.level.group_on(s.group, world.tick);
             for to in goals {
-                stream(out, from, to, age, whole, color, seed);
+                stream(out, from, to, age, whole, color, (seed, soft));
             }
         }
     }
@@ -241,7 +248,7 @@ fn aims(world: &World, group: usize, from: Vec3) -> Vec<Vec3> {
 }
 
 /// 휘어 날아가며 식는 불씨의 줄기. 닿으면 목표가 달아오르고 먼지를 턴다.
-fn stream(out: &mut Vec<Instance>, from: Vec3, to: Vec3, age: f32, whole: bool, color: Vec3, seed: u32) {
+fn stream(out: &mut Vec<Instance>, from: Vec3, to: Vec3, age: f32, whole: bool, color: Vec3, (seed, soft): (u32, f32)) {
     const MOTES: u32 = 64;
     let long = from.distance(to);
     let peak = from.midpoint(to) + Vec3::Y * (0.5 + long * 0.14);
@@ -271,10 +278,10 @@ fn stream(out: &mut Vec<Instance>, from: Vec3, to: Vec3, age: f32, whole: bool, 
     }
     let head = (age / REACH).min(goal);
     if age < REACH * goal {
-        fx::sprite(out, at(head), 1.1, (Vec3::new(1.0, 0.45, 0.12).lerp(color, 0.4), 0.6), (0, 0.0, 0.0));
+        fx::sprite(out, at(head), 1.1 * soft, (Vec3::new(1.0, 0.45, 0.12).lerp(color, 0.4), 0.6), (0, 0.0, 0.0));
     } else if whole {
         let p = (age - REACH) / (LIFE - REACH);
-        fx::sprite(out, to, 5.0, (color, (1.0 - p).powi(2)), (0, 0.0, 0.0));
+        fx::sprite(out, to, 5.0 * soft, (color, soft * (1.0 - p).powi(2)), (0, 0.0, 0.0));
         fx::sparks(out, to, age - REACH, (18, 5.5), seed + 3);
         for i in 0..5 {
             let way = Quat::from_rotation_y((i as f32 + random(seed + i)) * TAU / 5.0) * Vec3::X;

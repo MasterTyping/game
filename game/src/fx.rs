@@ -635,6 +635,16 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: &[(u32, u32)], t: f
                 let far = (8.0 + at.distance(body) * 1.4).min(26.0);
                 let p = age / far;
                 let key = notice.event == Event::Key;
+                if world.place() == Place::Roof && !key {
+                    // 빛무리 없이 작은 쇠붙이만 튀어 들어온다.
+                    if p < 1.0 {
+                        let side = Quat::from_rotation_y(random(seed) * TAU) * Vec3::X * 0.4 + Vec3::Y * (0.6 + 0.5 * random(seed + 1));
+                        crate::worn::coin(out, at.lerp(body, p * p) + side * (p * PI).sin(), age * 0.2);
+                    } else {
+                        sparks(out, body, age - far, (6, 1.8), seed);
+                    }
+                    continue;
+                }
                 if p < 1.0 {
                     let side = Quat::from_rotation_y(random(seed) * TAU) * Vec3::X * 0.7 + Vec3::Y * (0.8 + 0.6 * random(seed + 1));
                     let spot = at.lerp(body, p * p) + side * (p * PI).sin();
@@ -665,6 +675,7 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: &[(u32, u32)], t: f
                 ring(out, at, 3.2, 0xbff4ff, run(30.0));
                 rising(out, at, 0xdff8ff, run(46.0), (10, 0.8), seed);
             }
+            Event::Saved if world.place() == Place::Roof => sparks(out, at, age, (12, 2.2), seed),
             Event::Saved => {
                 // 구슬에 붙은 불빛이 바닥에 번진다.
                 ring(out, at - Vec3::Y * 1.9, 4.6, 0xffb347, run(38.0));
@@ -682,6 +693,7 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: &[(u32, u32)], t: f
                 }
                 glory(out, at - Vec3::Y * 1.9, 0xffdf8a, run(70.0), seed);
             }
+            Event::Learned(_) if world.place() == Place::Roof => crate::worn::kindle(out, at, age, seed),
             Event::Learned(_) => {
                 glory(out, at - Vec3::Y * 0.8, 0xfff0a8, run(80.0), seed);
                 ring(out, at, 7.0, 0xfff0a8, run(36.0));

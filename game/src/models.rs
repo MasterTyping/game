@@ -11,7 +11,7 @@ use sim::level::{Ball as Orb, Block, Bramble, Enemy, Hook, Level, Look, SwitchKi
 use sim::{DASH_TICKS, DT, FLIP_TICKS, Player, RADIUS, State, STOMP_HIT, STOMP_TICKS, World};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::{clock, crystal, devices, dressing, forms, fx, garden, golem, hall, heart, hub, roof, rooms, shops, spells, punch, theatre, throne, works};
+use crate::{clock, crystal, devices, dressing, forms, fx, garden, golem, hall, heart, hub, roof, rooms, shops, spells, punch, theatre, throne, works, worn};
 use crate::fx::{Bulk, Style};
 use crate::anim::{self, Animator, Cast, FILM, FILM_RISE, RING};
 use crate::critters::Critters;
@@ -635,6 +635,9 @@ fn passages(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t:
 
 /// 가까운 바람 그물에 떠도는 나뭇잎. 자리마다 작은 소용돌이가 돈다.
 fn nets(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
+    if floor.place == Place::Roof {
+        return worn::leaves(out, world, floor, time);
+    }
     const STEP: f32 = 3.5;
     // 극장의 허공에는 물길의 잎만 날린다.
     for net in floor.nets.iter().filter(|n| n.group.is_none_or(|g| world.level.group_on(g, world.tick)) && !theatre::holds(floor, n)) {
@@ -733,6 +736,10 @@ fn rail(out: &mut Vec<Instance>, world: &World, blade: &Blade, (now, way): (Vec3
 fn gate_dust(out: &mut Vec<Instance>, world: &World) {
     for g in world.level.gates.iter().filter(|g| g.t > 0.0 && g.t < 1.0) {
         let half = world.level.blocks[g.block].half;
+        if world.place() == Place::Roof {
+            worn::gate_dust(out, g, half);
+            continue;
+        }
         let color = group_color(g.group) * 0.8;
         // 떼어 놓는 순간부터 먼지가 인다. 멎는 순간의 것은 `links`가 그린다.
         let burst = 1.0 - (g.t * 2.0 - 1.0).powi(6);
@@ -757,7 +764,11 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
     crystal::whale::scene(out, world, time, t);
     for m in floor.movers.iter().filter(|m| m.group.is_some_and(|g| world.level.group_on(g, world.tick))) {
         let b = &world.level.blocks[m.block];
-        rooms::bucket(out, b.center, b.half);
+        if floor.place == Place::Roof {
+            worn::bucket(out, WellBucket, b.center, b.half);
+        } else {
+            rooms::bucket(out, b.center, b.half);
+        }
     }
     for blade in &floor.blades {
         let at = blade.at(world.tick.saturating_sub(1)).lerp(blade.at(world.tick), t);
@@ -1239,7 +1250,11 @@ fn friends(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, troupe: &Troupe, worl
 fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t: f32) {
     let spin = Quat::from_rotation_y(time * 2.5);
     let coin = |out: &mut Vec<Instance>, at: Vec3, size: f32| lucent(out, Coin, at, spin, Vec3::splat(size / 0.7));
-    for &at in &floor.coins {
+    let old = floor.place == Place::Roof;
+    for &at in floor.coins.iter().filter(|_| old) {
+        worn::coin(out, at, time);
+    }
+    for &at in floor.coins.iter().filter(|_| !old) {
         coin(out, at + Vec3::Y * (time * 3.0 + at.x).sin() * 0.08, 0.7);
     }
     let key = |out: &mut Vec<Instance>, at: Vec3, size: f32| lucent(out, Key, at, spin, Vec3::splat(size));
@@ -1329,8 +1344,17 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
             let flash = 1.0 + 1.1 * (-age / 9.0).exp();
             let wave = Quat::from_rotation_y((time * 3.0).sin() * 0.18);
             out.push(Instance { form: CLOTH, ..instance(SaveFlag, at + Vec3::new(0.16, 0.45 + 0.35 * up, 0.0), wave, Vec3::ONE.with_x(lit), hex(0xc08a34).extend(1.0), PLAIN) });
+            if old {
+                worn::fire(out, orb - Vec3::Y * 0.24, 0.62 * flash.min(1.5), lit, time, i as u32 * 7 + 3);
+                out[first..].iter_mut().filter(|part| part.form == 0 && part.material != SPRITE).for_each(|part| part.form = WHOLE);
+                continue;
+            }
             out.push(instance(Ball, orb, Quat::IDENTITY, Vec3::splat((0.38 + (time * 4.0).sin() * 0.03) * lit * flash), hex(0xffd98a).extend(1.0), GLOW));
             fx::sprite(out, orb, 2.2 * lit * flash, (hex(0xffb347), 0.7), (0, 0.0, 0.0));
+        } else if old {
+            // 심지에 남은 불씨가 아직 켤 수 있는 등임을 알린다.
+            fx::sprite(out, orb - Vec3::Y * 0.16, 0.5, (hex(0xff8a3a), 0.45 + 0.12 * (time * 2.3).sin()), (0, 0.0, 0.0));
+            continue;
         } else {
             out.push(instance(Ball, orb, Quat::IDENTITY, Vec3::splat(0.66), hex(0x3c4c5a).extend(1.0), PLAIN));
         }
@@ -1517,7 +1541,7 @@ pub fn actors(
         let size = 2.3 * (1.0 - rest.powi(3) * 0.3 + 0.25 * (rest * PI).sin());
         out.push(instance(Globe, p.prev_pos.lerp(p.pos, t), Quat::IDENTITY, Vec3::splat(size), color, BUBBLE));
     }
-    for s in world.level.switches.iter().filter(|s| matches!(s.kind, SwitchKind::Orb(_)) && s.on_until == 0) {
+    for s in world.level.switches.iter().filter(|s| matches!(s.kind, SwitchKind::Orb(_)) && s.on_until == 0 && world.place() != Place::Roof) {
         rooms::orb_film(&mut out, s.pos, time);
     }
     for b in world.level.blocks.iter().filter(|b| b.look == Look::Barrier) {
@@ -1652,6 +1676,15 @@ fn switches(out: &mut Vec<Instance>, world: &World, links: &Links, (t, time): (f
             }
             match s.kind {
                 SwitchKind::Target => rooms::bell(rig.out, at, on, color, time, life),
+                SwitchKind::Touch if world.place() == Place::Roof => {
+                    let turned = worn::cranked(links.age(n, t).filter(|_| on).unwrap_or(if on { f32::MAX } else { 0.0 }));
+                    worn::winch(rig.out, (Some(VanePost), ValveWheel), (at - Vec3::Y * 0.9, Quat::from_rotation_y(FRAC_PI_2)), (Vec3::new(0.0, 1.1, 0.2), 1.0), (turned, on), time);
+                }
+                SwitchKind::Orb(_) if world.place() == Place::Roof => {
+                    if !on {
+                        worn::keepsake(rig.out, (CageLamp, RoofPole), at, at.y - 1.4, time);
+                    }
+                }
                 SwitchKind::Touch => garden::lock(rig.out, s.group, at, on, time),
                 SwitchKind::Orb(skill) => {
                     if !on {
@@ -1664,6 +1697,7 @@ fn switches(out: &mut Vec<Instance>, world: &World, links: &Links, (t, time): (f
                 SwitchKind::Vane | SwitchKind::Basin | SwitchKind::Brazier => spells::switch(rig.out, world, s, at, heading(&world.level, at), color, time, life),
                 // 아직 나오지 않은 바닥 위의 발판은 그리지 않는다.
                 SwitchKind::Plate if world.level.ground_below(at + Vec3::Y).is_none_or(|g| g.dist > 2.0) => {}
+                SwitchKind::Plate if world.place() == Place::Roof => worn::plate(&mut rig, &[PlateStone, PlateTracery], Some(PlateGem), links.eased(n, on, t), color, time),
                 SwitchKind::Plate => devices::plate(&mut rig, links.eased(n, on, t), color, time),
             }
         }

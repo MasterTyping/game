@@ -1,5 +1,7 @@
 //! 새 1층 "너새의 지붕"의 모습. 자리는 `sim::roof`가, 모형의 크기는 `assets/dressing/roof.py`가 정한다.
 
+use std::f32::consts::FRAC_PI_2;
+
 use glam::{Quat, Vec3};
 use sim::World;
 use sim::level::{Block, Level};
@@ -115,13 +117,15 @@ pub fn bridge(rig: &mut Rig, b: &Block, color: Vec3) {
     rig.material = PLAIN;
     rig.turned(RoofRow, top, Quat::IDENTITY, Vec3::new((b.half.x * 2.0 - 0.1) / TREAD, 1.0, b.half.z / ROW), Vec3::splat(1.1));
     for z in [-1.0, 1.0] {
-        rig.lucent(Ball, top + Vec3::new(0.0, 0.05, z * (b.half.z - 0.08)), Quat::IDENTITY, Vec3::splat(0.2), color);
+        rig.turned(RoofLash, top + Vec3::new(0.0, 0.0, z * (b.half.z - 0.1)), Quat::from_rotation_z(FRAC_PI_2), Vec3::splat(0.6), devices::kindled(color) * 1.6);
     }
 }
 
 /// 두레박의 밧줄. 틀의 도르래까지 이어진다.
-fn scene(out: &mut Vec<Instance>, world: &World, _: f32, _: f32) {
+fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     let Some(floor) = &world.level.floor else { return };
+    let lamps = [158.0, 182.0, 220.0, 238.0, 334.0, 362.0, 396.0].map(|a| spot(18.6, a, height(a) + 1.9));
+    crate::roof_air::air(out, world, time, t, &[], &lamps);
     for (m, (at, turn)) in floor.movers.iter().zip(FRAMES) {
         let block = &world.level.blocks[m.block];
         let wheel = at + Quat::from_rotation_y(turn) * Vec3::new(1.7, 3.0, 0.0);
