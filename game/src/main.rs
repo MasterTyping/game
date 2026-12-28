@@ -25,6 +25,7 @@ mod pads;
 mod jekkak;
 mod palang;
 mod post;
+mod punch;
 mod puppet;
 mod render;
 mod ring;
@@ -219,6 +220,8 @@ struct App {
     stage: f32,
     /// 연출의 검은 띠가 들어온 정도.
     bars: f32,
+    /// 부딪친 순간의 멈칫과 흔들림.
+    punch: punch::Punch,
     /// 연출로 규칙이 멈춘 채 흐른 틱. 물결과 불꽃은 그동안에도 이어진다.
     idle: u32,
 }
@@ -637,6 +640,7 @@ impl App {
     fn arrive(&mut self) {
         (self.place, self.room) = (self.world.place(), self.world.room());
         self.furnish();
+        self.punch.clear();
         self.critters.clear();
         self.links.clear();
         self.animators = std::array::from_fn(|i| Animator::new(&self.casts[i]));
@@ -674,11 +678,16 @@ impl App {
             };
             quick.read(pad.as_ref(), &self.settings.pad);
         }
+        let input = [self.input(0), self.input(1)];
+        if self.punch.hold(input) {
+            return;
+        }
+        let input = self.punch.after(input);
         let before = Before::of(&self.world);
         self.world.calm = self.settings.calm;
         let tick = self.world.tick;
         let staged = self.staged(1.0).is_some();
-        self.world.step([self.input(0), self.input(1)]);
+        self.world.step(input);
         self.mouse = Vec2::ZERO;
         if self.world.tick != tick {
             // 층을 옮기면 시각이 처음으로 돌아갈 수 있다.
@@ -690,6 +699,11 @@ impl App {
         }
         self.idle += u32::from(self.world.tick == tick && self.world.paused() && self.world.menu.is_none());
         self.hear(&before);
+        for (i, buzz) in self.punch.feel(&before, &self.world, self.settings.calm).into_iter().enumerate() {
+            if let (Some(buzz), Some(Device::Pad(id))) = (buzz, self.devices[i]) {
+                self.punch.buzz(i, id, self.pads.as_mut(), buzz);
+            }
+        }
         self.record(&before);
         for (choice, by) in std::mem::take(&mut self.world.wishes) {
             match choice {
@@ -704,6 +718,7 @@ impl App {
         }
         if self.world.room() != self.room {
             self.room = self.world.room();
+            self.punch.clear();
             self.furnish();
             self.last = Instant::now();
             // 화면이 덮인 사이에 바꿔, 밀던 공이 없는 방에서 미는 자세로 나오지 않게 한다.
@@ -795,6 +810,8 @@ impl App {
     /// 그릴 것을 모은다. `t`는 두 틱 사이의 위치다.
     fn scene(&self, t: f32, size: Vec2) -> Frame {
         // 대화나 메뉴나 방 문으로 멈춘 동안 두 틱 사이를 오가며 떨리지 않게 한다.
+        let shaking = t;
+        let t = if self.punch.still { 1.0 } else { t };
         let between = t;
         let t = if self.world.paused() { 1.0 } else { t };
         // 카메라는 멈춘 동안에도 움직일 수 있다.
@@ -804,6 +821,9 @@ impl App {
         let split = Split { open: if first == 0 { smooth(self.split.open) } else { 0.0 }, ..self.split };
         let rects = view_rects(size, split);
         let poses = [look(first).lerp(self.staged(between).unwrap_or(self.posed), smooth(self.stage)), look(1)];
+        let alone = rects.len() == 1;
+        let body = |i: usize| self.world.players[i].as_ref().map(|p| p.pos);
+        let poses = [0, 1].map(|n| { let i = if alone { first } else { n }; self.punch.shaken(poses[n], (i, alone), body(i), shaking) });
         let views: Vec<_> = poses.into_iter().zip(rects).map(|(pose, rect)| (if split.stacked { flatten(pose, rect.1) } else { pose }, rect)).collect();
         // 연출의 눈은 가리는 것을 비켜 서므로 벽을 비우지 않는다. 음수면 그 정도다.
         let seen = |i: usize, p: &sim::Player| (p.prev_pos.lerp(p.pos, t) + Vec3::Y * 0.2).extend(if self.stage == 0.0 { 1.0 + self.world.cameras[i].veil() } else { -self.bars });
@@ -1401,6 +1421,7 @@ fn main() {
         posed: Pose::new(Vec3::ZERO, Vec3::NEG_Z),
         stage: 0.0,
         bars: 0.0,
+        punch: Default::default(),
         idle: 0,
     };
     app.furnish();
