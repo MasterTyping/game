@@ -469,9 +469,9 @@ pub enum Event {
 }
 
 impl Event {
-    /// 화면에 남아 있는 틱. 배운 능력은 이름을 읽을 틈을 더 준다.
+    /// 화면에 남아 있는 틱. 배운 능력은 이름을 읽을 틈을 더 주고, 쓰러지는 보스는 잇따라 터진다.
     pub fn ticks(self) -> u32 {
-        if matches!(self, Event::Learned(_) | Event::Prize(..)) { NOTICE_TICKS * 3 } else { NOTICE_TICKS }
+        if matches!(self, Event::Learned(_) | Event::Prize(..) | Event::Fanfare) { NOTICE_TICKS * 3 } else { NOTICE_TICKS }
     }
 }
 

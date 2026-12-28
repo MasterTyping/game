@@ -4,7 +4,7 @@ use glam::{Mat4, Quat, Vec2, Vec3, Vec3Swizzles, Vec4};
 use sim::ball::BALL_WARNING;
 use sim::boss::{Boss, Hazard, HazardKind, Prop, PropKind, RING_WIDTH};
 use sim::castle::{self, Blade, Floor, Place};
-use sim::story::{Scene, Speaker};
+use sim::story::{FALL, Scene, Speaker};
 use sim::sign::Prize;
 use sim::rpg::{ELEMENTS, Element, FAN, HOPPER, Skill, Ware};
 use sim::level::{Ball as Orb, Block, Bramble, Enemy, Hook, Level, Look, SwitchKind};
@@ -747,7 +747,7 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
     // 물에 잠긴 무도회장에서는 연잎 위가 바닥이다.
     let ground = floor.boss.as_ref().filter(|b| b.kind == Place::Crystal).map_or(floor.stage.ground(), sim::crystal::ballroom::ground);
     // 진 뒤에도 할 말이 남아 있으면 서 있다. 원소 도둑은 그 자리에 남고, 아리는 출구까지 함께 있다가 엔딩의 자리로 간다.
-    let staying = floor.place == Place::Heart || floor.place == Place::Throne && world.finished.is_none() || world.talk.as_ref().is_some_and(|t| matches!(t.scene, Scene::Won(_)));
+    let staying = floor.place == Place::Heart || floor.place == Place::Throne && world.finished.is_none() || world.falling().is_some() || world.talk.as_ref().is_some_and(|t| matches!(t.scene, Scene::Won(_)));
     let standing = floor.boss.as_ref().filter(|b| b.hp > 0.0 || staying);
     // 빛은 깊이를 남기지 않는다. 보스의 표시와 먹구름, 바닥을 훑는 것, 날아오는 것의 차례로 그려야 맞는 것이 덮이지 않는다.
     if let Some(boss) = standing {
@@ -823,7 +823,14 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
         if wide > 0.0 {
             shadow(out, world, at, wide * 1.6);
         }
-        puppet.draw(troupe, &mut Stage { out, bones }, boss, t, time);
+        if let Some(n) = world.falling() {
+            // 마지막 한 방에 한 번 하얗게 번쩍이고, 무너지는 동안 부들부들 떤다.
+            let shake = Vec3::new((n as f32 * 2.3).sin(), 0.0, (n as f32 * 1.7).cos()) * 0.09 * (1.0 - n as f32 / FALL as f32);
+            let at = boss.pos + shake;
+            puppet.draw(troupe, &mut Stage { out, bones }, &Boss { flash: if n < 3 { 24 } else { 0 }, pos: at, prev_pos: at, ..boss.clone() }, t, time);
+        } else {
+            puppet.draw(troupe, &mut Stage { out, bones }, boss, t, time);
+        }
         if boss.guard && boss.hp > 0.0 {
             // 지키는 동안 도는 두 겹의 고리
             for (n, tilt) in [0.35_f32, -0.35].into_iter().enumerate() {

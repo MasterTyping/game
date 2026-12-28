@@ -1213,7 +1213,10 @@ impl World {
         e.hp -= dealt;
         e.alive = e.hp > 0.0;
         let (pos, alive, kind) = (e.pos, e.alive, e.kind);
-        self.notify(Event::Damage(dealt), pos);
+        // 몸의 한가운데가 아니라 때린 사람을 향한 겉에서 번쩍인다.
+        let near = self.players.iter().flatten().map(|p| p.pos).min_by(|a, b| a.distance(pos).total_cmp(&b.distance(pos)));
+        let skin = near.map_or(Vec3::ZERO, |p| (p - pos).clamp_length_max(ENEMY_RADIUS));
+        self.notify(Event::Damage(dealt), pos + skin);
         if alive {
             return;
         }

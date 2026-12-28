@@ -62,6 +62,7 @@ use ui::Ui;
 use settings::{Graphics, Settings};
 use sound::{Effect, Sound, Track};
 use sim::ball::BALL_WARNING;
+use sim::boss::SLAM;
 use sim::camera::{Pose, smooth};
 use sim::castle::{PLACES, Place};
 use sim::level::Level;
@@ -726,6 +727,10 @@ impl App {
         }
         self.arrange(cut);
         for (i, form) in self.forms.iter_mut().enumerate() {
+            // 새 옷은 진 보스를 다 비춘 다음에 갈아입는다.
+            if self.world.falling().is_some() {
+                continue;
+            }
             let started = form.tick(forms::worn(&self.world, i), self.world.element(i).is_some(), self.world.players[i].as_ref().is_some_and(|p| p.swapping > 0));
             if started && self.world.players[i].is_some() && let Some(sound) = &self.sound {
                 sound.play(if form.quick() { Effect::Pick(form.now) } else { Effect::Element(form.now) });
@@ -733,9 +738,10 @@ impl App {
         }
         let won = self.world.finished.is_some();
         let talk = self.world.talk.is_some();
-        if !self.world.paused() || talk {
+        let falling = self.world.falling();
+        if !self.world.paused() || talk || falling.is_some() {
             // 대화하는 동안에도 숨 쉬고 몸짓한다.
-            self.puppet.tick(&self.troupe, self.world.level.floor.as_ref().and_then(|f| f.boss.as_ref()), talk);
+            self.puppet.tick(&self.troupe, self.world.level.floor.as_ref().and_then(|f| f.boss.as_ref()), (talk, falling.is_some_and(|n| fx::CHAIN.contains(&n))));
         }
         if self.world.menu.is_none() {
             // 문을 지나는 어두운 사이에 다음 방의 적을 세워 둔다.
@@ -1162,6 +1168,8 @@ struct Before {
     bag: [Option<usize>; 2],
     finished: bool,
     fighting: bool,
+    /// 깨어 있는 적. 차례는 `Level::enemies`와 같다.
+    foes: Vec<bool>,
     key: bool,
     /// 켜진 스위치와 움직인 문의 수.
     switches: usize,
@@ -1179,10 +1187,18 @@ impl Before {
             bag: world.bag,
             finished: world.finished.is_some(),
             fighting: floor.is_some_and(|f| f.fighting().is_some()),
+            foes: world.level.enemies.iter().map(|e| e.alive).collect(),
             key: floor.is_some_and(|f| f.key.is_some()),
             switches: world.level.switches.iter().filter(|s| s.on_until > world.tick).count(),
             gates: world.level.gates.iter().filter(|g| g.t > 0.0).count(),
         }
+    }
+}
+
+impl Before {
+    /// 이번 틱에 쓰러져 흩어진 적의 자리. 방울에 갇혀 잠든 적은 세지 않는다.
+    fn slain(&self, world: &World) -> Option<Vec3> {
+        world.level.enemies.iter().zip(&self.foes).find(|(e, was)| **was && !e.alive && e.ball.is_none()).map(|(e, _)| e.pos)
     }
 }
 
@@ -1238,17 +1254,24 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
     if now.gates > before.gates {
         heard.push(Effect::Gate);
     }
+    if let Some(n) = world.falling().filter(|n| *n > 0) {
+        heard.extend(fx::CHAIN.contains(&n).then_some(Effect::Blast));
+        heard.extend((n == fx::CHAIN[3] + 8).then_some(Effect::Fanfare));
+    }
     // 멈춘 동안에는 지난 틱의 일이 그대로 남아 있으므로 다시 듣지 않는다.
     if now.tick == before.tick {
         return heard;
     }
     heard.extend(world.notices.iter().filter(|n| n.tick == now.tick).map(|n| match n.event {
+        Event::Crash(size) if size >= SLAM => Effect::Slam,
         Event::Pop(_) | Event::Crash(_) => Effect::Pop,
         Event::Damage(_) => Effect::Hit,
         Event::Weak(_) => Effect::Weak,
-        Event::Guarded => Effect::Locked,
-        Event::Broken | Event::Downed => Effect::Fanfare,
-        Event::Fanfare => Effect::Fanfare,
+        Event::Guarded => Effect::Clang,
+        Event::Broken => Effect::Shatter,
+        // 팡파르는 다 터진 뒤에 울린다.
+        Event::Downed | Event::Fanfare => Effect::Blast,
+        Event::Learned(_) if world.falling().is_some() => Effect::Blast,
         Event::Hurt(_) => Effect::Hurt,
         Event::Heal(_) => Effect::Heal,
         Event::LevelUp => Effect::LevelUp,
@@ -1280,6 +1303,7 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
         (now.tick.is_multiple_of(8) && world.players.iter().flatten().any(|p| p.jet.is_some()), Effect::Spray),
         (balls().any(|b| b.left < BALL_WARNING && b.left % 30 == 29), Effect::Wobble),
         (now.fighting && !before.fighting, Effect::BossAppear),
+        (before.slain(world).is_some(), Effect::Slain),
         (now.switches > before.switches, Effect::Switch),
     ];
     heard.extend(changes.into_iter().filter(|c| c.0).map(|c| c.1));

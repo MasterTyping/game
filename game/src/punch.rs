@@ -6,10 +6,12 @@ use gilrs::ff::{BaseEffect, BaseEffectType, Effect, EffectBuilder, Repeat, Repla
 use gilrs::{GamepadId, Gilrs};
 use glam::Vec3;
 use sim::camera::Pose;
+use sim::boss::SLAM;
 use sim::rpg::Event;
 use sim::{DT, Input, State, World};
 
 use crate::Before;
+use crate::fx::CHAIN;
 
 /// 한 번의 부딪침.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -29,13 +31,14 @@ const fn blow(stop: u32, shake: f32, buzz: f32, ticks: u32) -> Option<Blow> {
 /// 규칙이 알린 일의 무게. 자주 일어나는 것은 가볍게 둔다.
 fn weigh(event: Event) -> Option<Blow> {
     match event {
-        Event::Damage(_) => blow(2, 0.05, 0.25, 4),
+        Event::Damage(_) => blow(2, 0.07, 0.25, 4),
         Event::Weak(_) => blow(4, 0.13, 0.5, 6),
         Event::Guarded => blow(0, 0.03, 0.2, 2),
         Event::Broken | Event::Downed => blow(8, 0.32, 0.9, 18),
         Event::Fanfare => blow(14, 0.45, 1.0, 36),
         Event::Hurt(_) => blow(4, 0.2, 0.8, 12),
         Event::Blast => blow(4, 0.3, 0.9, 16),
+        Event::Crash(size) if size >= SLAM => blow(5, 0.32, 0.9, 16),
         Event::Crash(size) => Some(Blow { stop: 0, shake: (0.06 + size * 0.08).min(0.25), buzz: (0.5, 9) }),
         Event::Kick => blow(2, 0.05, 0.5, 5),
         Event::Knock(_) => blow(3, 0.07, 0.5, 6),
@@ -48,6 +51,10 @@ fn weigh(event: Event) -> Option<Blow> {
         Event::Cue(_) | Event::Pop(_) | Event::Bought | Event::Sleep | Event::Whistle => None,
     }
 }
+
+/// 작은 적이 흩어질 때와, 쓰러지는 보스가 잇따라 터질 때.
+const SLAIN: Option<Blow> = blow(5, 0.2, 0.6, 7);
+const BURST: Option<Blow> = blow(0, 0.4, 1.0, 14);
 
 /// 이보다 빠르게(m/s) 떨어지면 무릎이 꺾인다.
 const HEAVY: f32 = 19.0;
@@ -140,15 +147,20 @@ impl Punch {
     /// 이번 틱에 일어난 일을 느낀다. 돌려주는 것은 사람마다 울릴 세기와 틱이다. `calm`이면 화면은 그대로 두고 패드만 울린다.
     pub(crate) fn feel(&mut self, before: &Before, world: &World, calm: bool) -> [Option<(f32, u32)>; 2] {
         let mut buzz = [None; 2];
-        if world.tick == before.tick || world.place() != before.place {
-            return buzz;
-        }
-        let mut stop = 0;
         let mut ring = |i: usize, (much, ticks): (f32, u32)| {
             if much > 0.04 && buzz[i].is_none_or(|b: (f32, u32)| b.0 < much) {
                 buzz[i] = Some((much, ticks));
             }
         };
+        if let Some((_, blow)) = world.falling().filter(|n| *n > 0 && CHAIN.contains(n)).zip(BURST) {
+            // 규칙은 멈췄지만 보스는 아직 무너지는 중이다. 화면은 보스만 비추므로 멀고 가까움이 없다.
+            self.jolts.extend((!calm).then_some(Jolt { at: None, who: 0, shake: blow.shake, age: 0 }));
+            (0..2).for_each(|i| ring(i, blow.buzz));
+        }
+        if world.tick == before.tick || world.place() != before.place {
+            return buzz;
+        }
+        let mut stop = 0;
         let bodies = world.players.iter().map(|p| p.as_ref());
         for notice in world.notices.iter().filter(|n| n.tick == world.tick) {
             let Some(blow) = weigh(notice.event) else { continue };
@@ -164,6 +176,14 @@ impl Punch {
                 }
             }
         }
+        if let Some((at, blow)) = before.slain(world).zip(SLAIN) {
+            stop = stop.max(blow.stop);
+            self.jolts.push(Jolt { at: Some(at), who: 0, shake: blow.shake, age: 0 });
+            for i in 0..2 {
+                let away = world.players[i].as_ref().map_or(f32::MAX, |p| p.pos.distance(at));
+                ring(i, (blow.buzz.0 * fade(away), blow.buzz.1));
+            }
+        }
         for (i, (old, new)) in before.players.iter().zip(bodies).enumerate() {
             let Some(blow) = old.as_ref().zip(new).and_then(|(old, new)| felt(old, new)) else { continue };
             stop = stop.max(blow.stop);
@@ -171,7 +191,9 @@ impl Punch {
             ring(i, blow.buzz);
         }
         self.jolts.retain(|j| j.shake > 0.0 && !calm);
-        if !calm && !world.paused() && (stop > LIGHT || self.since > REST) && stop > 0 {
+        // 마지막 한 방은 곧바로 보스를 비추느라 규칙이 멈추지만, 그 화면도 멈칫한다.
+        let live = !world.paused() || world.falling() == Some(0);
+        if !calm && live && (stop > LIGHT || self.since > REST) && stop > 0 {
             (self.stop, self.since) = (stop, 0);
         }
         buzz

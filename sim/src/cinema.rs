@@ -9,7 +9,7 @@ use crate::castle::{Floor, Place};
 use crate::garden::{HALVES, MAZE, MILL};
 use crate::level::{Block, Gate, Level, Look, SwitchKind};
 use crate::rpg::Event;
-use crate::story::{Scene, Speaker};
+use crate::story::{FALL, Scene, Speaker, Talk};
 use crate::{Input, Player, RADIUS, World};
 
 /// 열리는 것을 한 곳, 두 곳, 세 곳으로 나눠 비출 때 한 곳을 비추는 틱. 높이 이어진 것은 1m마다 조금 늦게 열리고 그만큼 더 비춘다.
@@ -50,6 +50,8 @@ pub(crate) enum Cue {
     Learned,
     /// 숨은 문이 드러났다.
     Secret(Vec3),
+    /// 이미 들은 말이라 대화 없이 끝나는 보스가 쓰러졌다.
+    Fallen,
 }
 
 /// 열리는 것이 보이는 자리와, 바라볼 앞쪽과, 문이나 다리면 `Level::gates`의 번호.
@@ -170,6 +172,23 @@ impl World {
         self.cinema.reel.is_some_and(|r| r.0 == Cue::Learned)
     }
 
+    /// 진 보스를 비추는 중이면 쓰러진 뒤의 틱.
+    pub fn falling(&self) -> Option<u32> {
+        let reel = self.cinema.reel.filter(|r| r.0 == Cue::Fallen).map(|r| r.1);
+        self.talk.as_ref().and_then(Talk::fallen).or(reel)
+    }
+
+    /// 보스가 쓰러진 틱에 곧바로 보스를 비춘다. 한 틱이라도 놀던 화면이 끼면 마지막 한 방이 화면 밖에서 터진다.
+    pub(crate) fn film_fall(&mut self) {
+        if self.talk.is_none() {
+            self.cinema.cues.insert(0, Cue::Fallen);
+            self.next_reel();
+        } else {
+            self.frame_talk();
+        }
+        self.cinema.cut = true;
+    }
+
     /// 컷을 바꾼다. 놀던 눈에서 멀거나 벽 너머면 자르고, 차분한 화면에서는 움직이지도 날아가지도 않는다.
     pub(crate) fn film(&mut self, take: Option<Take>) {
         let take = take.map(|k| if self.calm { k.still() } else { k });
@@ -268,7 +287,8 @@ impl World {
         }
         self.next_reel();
         let Some((cue, before, hurry)) = self.cinema.reel else { return false };
-        let hurry = hurry || before > GRACE && pressed(&self.players, inputs);
+        // 싸우느라 누르던 버튼이 마지막 한 방을 넘기지 않게 한다.
+        let hurry = hurry || cue != Cue::Fallen && before > GRACE && pressed(&self.players, inputs);
         let by = if hurry { RUSH } else { 1 };
         let ticks = before + by;
         self.hold(inputs);
@@ -322,6 +342,7 @@ impl World {
             }
             Cue::Learned => LEARN,
             Cue::Secret(_) => SECRET,
+            Cue::Fallen => FALL,
         }
     }
 
@@ -348,6 +369,7 @@ impl World {
                 Some(self.place_eye(take, Some(group), true, &around(take, turns).into_iter().chain(low).collect::<Vec<_>>()))
             }
             Cue::Learned => Some(self.heroes_take(self.learner()?, all)),
+            Cue::Fallen => self.fall_take(floor.place),
             Cue::Secret(at) => {
                 let near = |d: &&crate::castle::Door| d.pos.distance(at) < 6.0;
                 let foot = floor.doors.iter().find(near).map_or(at - Vec3::Y * 1.9, |d| d.pos);
@@ -427,7 +449,10 @@ impl World {
         let Some(talk) = &self.talk else { return self.unfilm() };
         let (scene, waiting) = (talk.scene, talk.wait > 0);
         // 새 옷을 갈아입는 동안에는 입는 사람을 비춘다.
-        let who = (!waiting).then(|| talk.line().who);
+        let who = match scene {
+            Scene::Won(place) if talk.fallen().is_some() => Some(Speaker::Boss(place)),
+            _ => (!waiting).then(|| talk.line().who),
+        };
         if self.cinema.framed == Some((scene, who)) {
             return;
         }
@@ -437,11 +462,20 @@ impl World {
             b.face(near.unwrap_or(b.pos));
         }
         self.cinema.framed = Some((scene, who));
-        let take = who.map_or_else(|| self.learner().map(|b| self.heroes_take(b, 100)), |who| self.speak(scene, who, first));
+        let take = who.map_or_else(|| self.learner().map(|b| self.heroes_take(b, 100)), |who| if talk.wait > 0 { self.fall_take(self.place()) } else { self.speak(scene, who, first) });
         // 이 자리에 없는 이의 목소리면 보던 것을 이어 본다.
         if let Some(take) = take.or_else(|| self.cinema.take.is_none().then(|| self.learner().map(|b| self.heroes_take(b, 400))).flatten()) {
             self.film(Some(take));
         }
+    }
+
+    /// 지는 보스. 공중에서 졌으면 물러서서 내려앉는 자리까지 함께 담는다.
+    fn fall_take(&self, place: Place) -> Option<Take> {
+        let (who, boss) = (Speaker::Boss(place), self.level.floor.as_ref()?.boss.as_ref()?);
+        let high = (boss.pos.y - self.body(who)?.head().y).max(0.0);
+        let take = self.speak(Scene::Won(place), who, true)?;
+        let take = Take { eye: take.eye.map(|e| e + Vec3::Z * high * 1.5), look: take.look.map(|l| l + Vec3::Y * high * 0.5), ..take };
+        Some(self.place_eye(take, None, true, &around(take, &[0.0, 0.35, 0.8, 1.4])))
     }
 
     /// 말하는 이의 몸. 목소리만 들리면 `None`이다.

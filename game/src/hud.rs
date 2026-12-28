@@ -456,8 +456,15 @@ fn notices(ui: &mut Ui, world: &World, t: f32, k: f32, spot: impl Fn(Vec3) -> Op
         };
         let age = (world.tick - n.tick) as f32 + t;
         let part = age / n.event.ticks() as f32;
-        let Some(p) = spot(n.pos + Vec3::Y * (1.2 + part * 1.4)) else { continue };
+        let Some(mut p) = spot(n.pos + Vec3::Y * (1.2 + part * 1.4)) else { continue };
         let shown = (2.0 - part * 2.0).min(1.0);
+        // 크게 튀어나왔다가 제 크기로 앉는다. 잇따른 수는 옆으로 비켜 떠서 서로 덮지 않는다.
+        let mut size = size;
+        if let Event::Damage(_) | Event::Weak(_) | Event::Hurt(_) = n.event {
+            let big = if matches!(n.event, Event::Weak(_)) { 1.0 } else { 0.6 };
+            size *= 1.0 + big * (1.0 - age / 7.0).max(0.0).powi(2);
+            p.x += [-1.0, 0.35, 1.0, -0.35][n.tick as usize / 5 % 4] * 76.0 * k;
+        }
         if let Event::Locked(skill) = n.event {
             let marks: Vec<Mark> = [Mark::Lock].into_iter().chain(need(skill)).collect();
             glyphs(ui, &marks, &[], p, size * k, shown);
