@@ -11,7 +11,7 @@ use sim::level::{Ball as Orb, Block, Bramble, Enemy, Hook, Level, Look, SwitchKi
 use sim::{DASH_TICKS, DT, FLIP_TICKS, Player, RADIUS, State, STOMP_HIT, STOMP_TICKS, World};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::{clock, crystal, devices, dressing, forms, fx, garden, golem, hall, heart, hub, roof, rooms, shops, spells, punch, theatre, throne, works, worn};
+use crate::{clock, crystal, devices, dressing, forms, fx, garden, golem, hall, heart, hub, roof, rooms, shops, spells, punch, theatre, throne, weather, works, worn};
 use crate::fx::{Bulk, Style};
 use crate::anim::{self, Animator, Cast, FILM, FILM_RISE, RING};
 use crate::critters::Critters;
@@ -169,9 +169,9 @@ fn only(out: &mut Vec<Instance>, level: &Level, room: Option<usize>) {
 /// 층마다 바뀌는 방 바깥의 날씨.
 pub fn sky(level: &Level, calm: bool) -> Sky {
     match level.floor.as_ref().map(|f| f.place) {
+        Some(place) if weather::of(place).is_some() => Sky::Weather,
         Some(Place::Heart) => if calm { Sky::Hush } else { Sky::Violet },
         Some(Place::Throne) => Sky::Dawn,
-        Some(Place::Roof) => Sky::Dusk,
         _ => Sky::Evening,
     }
 }
@@ -1527,6 +1527,9 @@ pub fn actors(
         }
         (works::LANES[works::lane(floor.place)].scene)(&mut out, world, alive, t);
         hints(&mut out, world, world.party.has(Ware::Lens), time);
+    }
+    if let Some(weather) = weather::of(world.place()) {
+        weather::rain(&mut out, world, weather, alive);
     }
     fruits(&mut out, world, time, t);
     critters.draw(&mut Stage { out: &mut out, bones: &mut bones }, world, t);

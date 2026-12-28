@@ -23,6 +23,7 @@ use crate::dressing::{self, Bounds, bounds};
 use crate::models::{hex, instance, theme};
 use crate::render::{BRICK, GLAZED, GLOW, Instance, PLAIN, SKY, STONE};
 use crate::shapes::Shape::{self, *};
+use crate::weather::{self, Weather};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Kind {
@@ -98,8 +99,6 @@ pub struct Hall {
     pub shine: f32,
     /// 하늘이 막힌 정도. 1이면 바깥이 보이지 않는다.
     pub shut: f32,
-    /// 하늘이 트인 방에서 먼 것이 하늘빛에 다 잠기는 거리(m). 안개는 그 5분의 1쯤에서 시작한다.
-    pub far: f32,
     /// 벽이 내려가는 깊이. 그 밑은 어둠에 잠긴다.
     pub pit: f32,
     /// 샹들리에 사이의 거리. 0이면 없다.
@@ -115,7 +114,7 @@ pub struct Hall {
 /// 마지막 토막은 방이 아무리 길어도 끝까지 간다.
 const END: f32 = f32::MAX;
 
-const HALL: Hall = Hall { plan: Plan::Long, sections: &[], step: 7.0, out: [0.0; 4], bare: [false; 4], moon: Moon::North, shine: 1.0, shut: 1.0, far: 320.0, pit: -4.0, lights: 28.0, lit: None, over: [false; 4], glass: [1.0, 1.0, 1.0, 0.35] };
+const HALL: Hall = Hall { plan: Plan::Long, sections: &[], step: 7.0, out: [0.0; 4], bare: [false; 4], moon: Moon::North, shine: 1.0, shut: 1.0, pit: -4.0, lights: 28.0, lit: None, over: [false; 4], glass: [1.0, 1.0, 1.0, 0.35] };
 
 /// 셰이더에 넘기는 방의 빛깔.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -130,7 +129,11 @@ pub struct Mood {
     /// 달이 있는 쪽.
     pub sun: Vec3,
     pub shut: f32,
+    /// 하늘이 트인 방에서 먼 것이 하늘빛에 다 잠기는 거리(m). 안개는 그 5분의 1쯤에서 시작한다.
     pub far: f32,
+    /// 날씨표를 따르는 층의 날씨와, 지금 번개가 비추는 밝기.
+    pub weather: Option<&'static Weather>,
+    pub flash: f32,
     /// 이 위로는 어두워진다.
     pub spring: f32,
     pub pit: f32,
@@ -155,6 +158,8 @@ impl Mood {
         sun: Vec3::new(0.42, 0.80, 0.43),
         shut: 0.0,
         far: 320.0,
+        weather: None,
+        flash: 0.0,
         spring: 1000.0,
         pit: -1000.0,
         wet: 0.0,
@@ -163,6 +168,16 @@ impl Mood {
         ends: Vec2::ZERO,
         kind: 0,
     };
+
+    /// `time`(초)의 빛. 화면을 차분하게 두면 촛불이 흔들리지 않고 번개도 치지 않는다.
+    pub fn at(self, time: f32, calm: bool) -> Mood {
+        if calm {
+            return Mood { flicker: 0.0, ..self };
+        }
+        let flash = self.weather.map_or(0.0, |w| w.flash(time));
+        let bolt = Vec3::new(0.62, 0.74, 1.0) * flash;
+        Mood { flash, low: self.low + bolt * 0.35, high: self.high + bolt * 0.80, mist: self.mist + bolt * 0.22, ..self }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -175,21 +190,21 @@ pub struct Lamp {
 }
 
 /// 층의 빛깔: 아래, 위, 달, 안개, 안개의 짙기, 바닥의 물기.
-struct Tone {
-    low: [f32; 3],
-    high: [f32; 3],
-    key: [f32; 3],
-    mist: [f32; 3],
-    density: f32,
-    wet: f32,
+#[derive(PartialEq, Debug)]
+pub struct Tone {
+    pub low: [f32; 3],
+    pub high: [f32; 3],
+    pub key: [f32; 3],
+    pub mist: [f32; 3],
+    pub density: f32,
+    pub wet: f32,
 }
 
 fn tone(place: Place) -> &'static Tone {
     match place {
         Place::Hub | Place::Shop => &Tone { low: [0.076, 0.085, 0.112], high: [0.190, 0.218, 0.285], key: [1.45, 1.80, 2.60], mist: [0.036, 0.050, 0.080], density: 0.008, wet: 0.5 },
         Place::Garden | Place::Rooms => &Tone { low: [0.062, 0.074, 0.082], high: [0.150, 0.178, 0.198], key: [1.45, 1.90, 2.30], mist: [0.036, 0.052, 0.060], density: 0.009, wet: 0.4 },
-        // 비 갠 해 질 녘. 사진의 빛깔은 어두워 하늘빛이 다른 층보다 밝다.
-        Place::Roof => &Tone { low: [0.230, 0.205, 0.195], high: [0.430, 0.470, 0.560], key: [2.90, 2.15, 1.45], mist: [0.050, 0.054, 0.066], density: 0.006, wet: 0.7 },
+        Place::Roof => unreachable!("날씨표를 따른다"),
         Place::Clock => &Tone { low: [0.064, 0.071, 0.092], high: [0.145, 0.165, 0.215], key: [1.45, 1.80, 2.60], mist: [0.036, 0.050, 0.080], density: 0.009, wet: 0.35 },
         Place::Crystal => &Tone { low: [0.058, 0.078, 0.086], high: [0.150, 0.203, 0.225], key: [1.25, 1.95, 2.10], mist: [0.030, 0.054, 0.062], density: 0.009, wet: 0.5 },
         Place::Heart => &Tone { low: [0.068, 0.064, 0.096], high: [0.155, 0.146, 0.225], key: [1.30, 1.28, 1.95], mist: [0.043, 0.041, 0.078], density: 0.009, wet: 0.4 },
@@ -700,7 +715,8 @@ pub fn mood(level: &Level, room: Option<usize>) -> Mood {
 
 fn shine(level: &Level, floor: &Floor, room: usize, hall: &Hall) -> Mood {
     // 서리와 그믐의 가게에는 제 층의 빛이 든다.
-    let tone = tone(if matches!(floor.keep, Place::Crystal | Place::Heart) { floor.keep } else { floor.place });
+    let weather = weather::of(floor.place);
+    let tone = weather.map_or_else(|| tone(if matches!(floor.keep, Place::Crystal | Place::Heart) { floor.keep } else { floor.place }), |w| &w.tone);
     let [low, _] = edges(level, room);
     let spring = hall.sections.iter().map(|s| s.spring).fold(0.0, f32::max);
     let sides = sides(hall, edges(level, room));
@@ -732,9 +748,7 @@ fn shine(level: &Level, floor: &Floor, room: usize, hall: &Hall) -> Mood {
             let crown = hall.sections.iter().map(|s| s.crown).fold(0.0, f32::max);
             (Vec3::new(0.42, 0.80, 0.43), 2, [Vec4::new(center.x + at.x, center.z + at.y, crown, radius), Vec4::ZERO])
         }
-        // 마을은 낮게 기운 해가 옆에서 비춘다. 하늘의 해도 이 자리에 뜬다.
-        Moon::Open if floor.place == Place::Roof => (Vec3::new(-0.80, 0.42, -0.36), 0, [Vec4::ZERO; 2]),
-        Moon::Open => (Vec3::new(0.42, 0.80, 0.43), 0, [Vec4::ZERO; 2]),
+        Moon::Open => (weather.map_or(Vec3::new(0.42, 0.80, 0.43), |w| w.sun.into()), 0, [Vec4::ZERO; 2]),
         Moon::Dark => {
             // 창이 없으면 달빛도 거의 들지 않는다.
             key *= 0.3;
@@ -753,7 +767,8 @@ fn shine(level: &Level, floor: &Floor, room: usize, hall: &Hall) -> Mood {
         density: tone.density,
         sun,
         shut: hall.shut,
-        far: hall.far,
+        far: weather.map_or(Mood::OPEN.far, |w| w.far),
+        weather,
         spring,
         pit: hall.pit,
         wet: if arena { 0.0 } else { tone.wet },
