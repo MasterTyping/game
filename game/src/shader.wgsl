@@ -3342,11 +3342,11 @@ fn crag(s: Surface, flat: vec3f, far: f32, bare: f32) -> Skin {
     normal = normalize(normal + vec3f(0.0, ledge * 0.60 - under * 0.45, 0.0) * clear);
     // 차가운 회색 바위에 켜마다 누렇고 푸른 기가 옅게 돈다.
     let own = mix(vec3f(grey(fine.base)), fine.base, 0.08) * mix(0.55, 1.15, fine.mark);
-    var base = own * mix(1.45, 2.25, stain(s.world + 40.0, 11.0)) * mix(1.0, mix(0.70, 1.22, large.mark) * mix(0.78, 1.24, huge.mark), bare);
+    var base = own * mix(1.45, 2.25, stain(s.world + 40.0, 11.0)) * mix(1.0, mix(mix(0.70, 1.22, large.mark), 1.0, away * 0.75) * mix(0.78, 1.24, huge.mark), bare);
     base *= mix(vec3f(1.0), mix(vec3f(0.80, 0.85, 0.92), vec3f(1.14, 1.05, 0.93), hue) * mix(0.82, 1.14, thin), bare * smoothstep(0.7, 0.2, blur));
     base *= (1.0 - 0.66 * gully) * (1.0 - 0.45 * under * clear);
     // 깊은 금은 빛이 들지 않는다.
-    base *= mix(1.0, mix(0.40, 1.0, smoothstep(0.12, 0.40, large.mark)) * mix(0.68, 1.0, smoothstep(0.10, 0.38, huge.mark)), bare);
+    base *= mix(1.0, mix(mix(0.40, 1.0, away * 0.75), 1.0, smoothstep(0.12, 0.40, large.mark)) * mix(0.68, 1.0, smoothstep(0.10, 0.38, huge.mark)), bare);
     // 턱에 마른 지의류와 돌가루가 앉는다.
     let lichen = smoothstep(0.55, 0.85, normal.y + (noise(s.world / 1.7) - 0.5) * 0.5) * mix(0.50, 0.30, bare);
     base = mix(base, mix(vec3f(0.092, 0.088, 0.052), vec3f(0.150, 0.144, 0.130), bare * noise(s.world / 13.0)) * (0.5 + fine.mark), lichen);
@@ -3406,7 +3406,7 @@ fn soil(in: Varying, s: Surface, flat: vec3f, far: f32) -> Skin {
             let base = mix(vec3f(0.125, 0.094, 0.067), vec3f(0.200, 0.158, 0.116), blot) * grit;
             let low = stain(s.world + 17.0, 2.4) + (0.5 - dirt.mark) * 0.12 + (0.5 - g.mark) * 0.10;
             let sunk = smoothstep(0.35, 0.66, low);
-            let pool = smoothstep(0.64, 0.70, low) * smoothstep(0.955, 0.985, flat.y) * step(0.01, scene.misc.y);
+            let pool = smoothstep(0.72, 0.78, low) * smoothstep(0.955, 0.985, flat.y) * step(0.01, scene.misc.y);
             var still = flat;
             if (skied() && scene.air[3].w > 0.0 && pool > 0.0) {
                 still = normalize(flat + drops(s.world.xz) * smoothstep(40.0, 8.0, far) * scene.air[3].w);
@@ -3465,6 +3465,10 @@ fn photo(in: Varying, s: Surface, at: Slopes, picture: vec3f, round: vec3f, view
     // 비는 위를 보는 면을 고루 적시고, 처마 밑은 얼룩으로만 젖는다.
     let damp = scene.misc.y * mix(0.25, 1.0, smoothstep(-0.1, 0.8, flat.y)) * mix(0.55, 1.0, stain(s.world, 2.7));
     var base = skin.base * mix(1.0, 0.70, damp * step(0.5, 1.0 - f32(leaf)));
+    if (leaf) {
+        // 어두운 밤에는 잎의 풀빛도 바랜다.
+        base = mix(vec3f(grey(base)), base, mix(0.35, 1.0, smoothstep(0.10, 0.40, scene.high.g)));
+    }
     var rough = mix(skin.rough, skin.rough * 0.50, damp);
     // 먼 곳의 잔결은 화소마다 켜졌다 꺼지므로 무디게 한다.
     rough = clamp(mix(rough, max(rough, 0.75), smoothstep(12.0, 60.0, far)), select(0.12, 0.38, leaf), 1.0);
@@ -3474,7 +3478,8 @@ fn photo(in: Varying, s: Surface, at: Slopes, picture: vec3f, round: vec3f, view
     var direct = dot(normal, scene.sun.xyz);
     if (in.form == SOIL) {
         // 먼 산은 그림자 지도에 없다. 해를 등진 비탈의 잔 돌기가 눈처럼 번득이지 않게 큰 면으로 가린다.
-        direct *= smoothstep(-0.08, 0.22, dot(flat, scene.sun.xyz));
+        let away = smoothstep(30.0, 90.0, far);
+        direct *= smoothstep(mix(-0.08, 0.05, away), mix(0.22, 0.50, away), dot(flat, scene.sun.xyz));
     }
     let facing = max(dot(normal, -view), 0.02);
     var lit = mix(scene.low.rgb, scene.high.rgb, normal.y * 0.5 + 0.5);

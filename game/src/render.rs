@@ -1557,7 +1557,7 @@ mod tests {
     #[test]
     fn scans_open_like_any_prop() {
         let shader = include_str!("shader.wgsl");
-        for (name, form) in [("SCAN", SCAN), ("LEAF", LEAF), ("SOIL", EARTH)] {
+        for (name, form) in [("SCAN", SCAN), ("LEAF", LEAF), ("SOIL", EARTH), ("POUR", POUR)] {
             assert!(shader.contains(&format!("const {name} = {form}u;")), "{name}");
         }
         let hull = ((Vec3::splat(-0.5), Vec3::splat(0.5)), true);

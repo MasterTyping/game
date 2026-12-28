@@ -170,11 +170,12 @@ impl Mood {
     };
 
     /// `time`(초)의 빛. 화면을 차분하게 두면 촛불이 흔들리지 않고 번개도 치지 않는다.
-    pub fn at(self, time: f32, calm: bool) -> Mood {
+    /// `still`이면 메뉴가 열려 시각이 멈춘 것이라, 번쩍이던 순간에 굳지 않게 번개만 끈다.
+    pub fn at(self, time: f32, calm: bool, still: bool) -> Mood {
         if calm {
             return Mood { flicker: 0.0, ..self };
         }
-        let flash = self.weather.map_or(0.0, |w| w.flash(time));
+        let flash = self.weather.filter(|_| !still).map_or(0.0, |w| w.flash(time));
         let bolt = Vec3::new(0.62, 0.74, 1.0) * flash;
         Mood { flash, low: self.low + bolt * 0.35, high: self.high + bolt * 0.80, mist: self.mist + bolt * 0.22, ..self }
     }
@@ -821,6 +822,13 @@ pub fn lamps(scenery: &[Instance], tint: Vec3) -> Vec<Lamp> {
 mod tests {
     use super::*;
     use crate::shapes::{self, Meshes, ROOF, SHELL};
+
+    #[test]
+    fn calm_and_paused_screens_never_flash() {
+        let mood = Mood { weather: Some(&crate::weather::STORM), ..Mood::OPEN };
+        let bright = |calm, still| (0..2000).map(|n| mood.at(n as f32 * 0.05, calm, still)).filter(|m| m.flash > 0.0 || m.high != mood.high || m.low != mood.low).count();
+        assert!(bright(false, false) > 0 && bright(true, false) == 0 && bright(false, true) == 0);
+    }
 
     /// 층의 모든 방을 `see`에 차례로 보여 준다.
     fn rooms(mut see: impl FnMut(&Level, &Floor, usize, &Hall)) {

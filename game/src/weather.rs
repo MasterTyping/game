@@ -35,7 +35,7 @@ pub struct Weather {
     pub stars: f32,
     /// 구름이 덮은 정도. 0은 맑음, 1은 온통이다.
     pub cover: f32,
-    /// 해 질 녘을 1로 친 바람. 잎과 구름과 연기와 빗줄기가 따른다. 1.75를 넘으면 잎이 `render::touches`의 몫을 벗어난다.
+    /// 해 질 녘을 1로 친 바람. 잎과 구름과 연기와 빗줄기가 따른다. 1.65를 넘으면 잎이 `render::touches`의 몫을 벗어난다.
     pub wind: f32,
     /// 비의 세기. 0은 오지 않는다.
     pub rain: f32,
@@ -45,7 +45,7 @@ pub struct Weather {
 
 /// 비가 갠 해 질 녘. 빛이 바래고 쓸쓸하다.
 pub static DUSK: Weather = Weather {
-    tone: Tone { low: [0.250, 0.238, 0.245], high: [0.430, 0.460, 0.530], key: [2.45, 1.80, 1.22], mist: [0.46, 0.42, 0.40], density: 0.0012, wet: 0.75 },
+    tone: Tone { low: [0.250, 0.238, 0.245], high: [0.460, 0.480, 0.540], key: [3.30, 2.25, 1.36], mist: [0.46, 0.42, 0.40], density: 0.0012, wet: 0.75 },
     sun: [-0.80, 0.42, -0.36],
     far: 900.0,
     horizon: [0.60, 0.53, 0.48],
@@ -107,14 +107,14 @@ pub static STORM: Weather = Weather {
     far: 620.0,
     horizon: [0.135, 0.165, 0.205],
     zenith: [0.030, 0.040, 0.060],
-    shade: [0.024, 0.030, 0.043],
-    crest: [0.100, 0.122, 0.155],
+    shade: [0.110, 0.135, 0.168],
+    crest: [0.165, 0.198, 0.245],
     glow: [0.02, 0.03, 0.04],
     disc: [0.0; 4],
     rim: [0.40, 0.50, 0.64],
     stars: 0.0,
     cover: 0.92,
-    wind: 1.7,
+    wind: 1.65,
     rain: 1.0,
     bolts: true,
 };
@@ -140,7 +140,7 @@ pub static DAWN: Weather = Weather {
 
 /// 갠 다음 날의 밝은 아침.
 pub static CLEAR: Weather = Weather {
-    tone: Tone { low: [0.270, 0.265, 0.250], high: [0.420, 0.500, 0.640], key: [2.15, 1.96, 1.66], mist: [0.52, 0.62, 0.74], density: 0.0008, wet: 0.35 },
+    tone: Tone { low: [0.270, 0.265, 0.250], high: [0.360, 0.425, 0.540], key: [1.56, 1.42, 1.20], mist: [0.52, 0.62, 0.74], density: 0.0008, wet: 0.35 },
     sun: [0.56, 0.68, 0.47],
     far: 1600.0,
     horizon: [0.60, 0.71, 0.82],
@@ -236,7 +236,9 @@ pub fn rain(out: &mut Vec<Instance>, world: &World, weather: &Weather, time: f32
         }
     }
     // 자리는 셰이더가 눈에 맞춘다. 먼 겹부터 그린다.
-    for (n, radius) in [34.0, 15.0, 6.5, 2.8].into_iter().enumerate() {
+    // 화면을 차분하게 두면 눈앞을 스치는 두 겹은 내리지 않는다.
+    let shells = if world.calm { 2 } else { 4 };
+    for (n, radius) in [34.0, 15.0, 6.5, 2.8].into_iter().enumerate().take(shells) {
         let shell = instance(Ball, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(7000.0), Vec4::new(radius, n as f32, 0.0, 0.5), GLOW);
         out.push(Instance { form: POUR, ..shell });
     }
@@ -248,7 +250,7 @@ mod tests {
     use sim::level::Level;
 
     /// 잎이 `render::touches`가 받아 주는 0.3m를 넘지 않는 바람.
-    const GALE: f32 = 1.75;
+    const GALE: f32 = 1.65;
 
     #[test]
     fn every_preset_stays_in_bounds() {
@@ -258,7 +260,8 @@ mod tests {
             // 검은 옷이 묻히지 않게 어느 날씨에도 윤곽의 빛이 있다.
             assert!(w.rim.iter().sum::<f32>() > 0.8, "{name}");
         }
-        assert!(of(Place::Garden).is_none() && of(Place::Roof) == Some(&DUSK));
+        assert!([Place::Hub, Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Rooms, Place::Shop, Place::Throne].into_iter().all(|p| of(p).is_none()));
+        assert!(of(Place::Roof) == Some(&DUSK));
     }
 
     #[test]

@@ -216,7 +216,7 @@ static EAVES: LazyLock<Vec<[Vec3; 2]>> = LazyLock::new(|| {
 fn weeds(out: &mut Vec<Instance>) {
     let all = things();
     let ground: Vec<Vec3> = ROAD.iter().copied().take_while(|p| p.y == 0.0).collect();
-    for n in 0..1500u32 {
+    for n in 0..2200u32 {
         let luck = |k: u32| random(n * 11 + k);
         let r = 38.0 * luck(0).sqrt();
         let at = spot(r, luck(1) * 360.0, -0.05);
@@ -237,10 +237,10 @@ fn weeds(out: &mut Vec<Instance>) {
             0 => (VilHydrangea, 0.9),
             1 => (VilLupin, 0.9),
             2 | 3 => (VilSapling, 0.8),
-            4..=9 => (VilWeeds, 0.75),
-            10..=19 => (VilGrassB, 1.2),
-            20..=29 => (VilGrassC, 1.2),
-            _ => (VilGrassA, 1.2),
+            4..=9 => (VilWeeds, 0.8),
+            10..=19 => (VilGrassB, 2.3),
+            20..=29 => (VilGrassC, 2.3),
+            _ => (VilGrassA, 2.0),
         };
         put(out, kind, at, Quat::from_rotation_y(luck(5) * TAU), Vec3::splat(size * (0.7 + 0.7 * luck(6))));
     }
