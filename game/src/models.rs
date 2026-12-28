@@ -1251,13 +1251,13 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
         // 저장하기 전의 구슬은 식은 유리고, 저장하면 불이 들어와 깃발이 오른다.
         let orb = at + Vec3::Y * 1.88;
         if floor.camp == Some(i) {
-            // 방금 켜졌으면 깃발이 밑동에서 튀어 오르고 구슬에 불이 번진다. 이어 하는 판에서는 다 올라 있다.
+            // 방금 켜졌으면 깃발이 받침 위에서 기둥을 타고 튀어 오르며 펼쳐지고 구슬에 불이 번진다. 이어 하는 판에서는 다 올라 있다.
             let age = world.notices.iter().rev().find(|n| n.event == Event::Saved && n.pos.distance(at + Vec3::Y * 2.0) < 0.5).map_or(60.0, |n| (world.tick - n.tick) as f32 + t);
             let lit = 1.0 - (1.0 - (age / 20.0).min(1.0)).powi(3);
             let up = lit + 0.22 * (age / 26.0 * PI).min(PI).sin();
             let flash = 1.0 + 1.1 * (-age / 9.0).exp();
             let wave = Quat::from_rotation_y((time * 3.0).sin() * 0.18);
-            out.push(Instance { form: LUCENT, ..instance(SaveFlag, at + Vec3::new(0.16, 0.8 * up, 0.0), wave, Vec3::new(1.0, 0.3 + 0.7 * lit, 1.0), hex(0xffb52e).extend(1.0), PLAIN) });
+            out.push(Instance { form: LUCENT, ..instance(SaveFlag, at + Vec3::new(0.16, 0.45 + 0.35 * up, 0.0), wave, Vec3::ONE.with_x(lit), hex(0xffb52e).extend(1.0), PLAIN) });
             out.push(instance(Ball, orb, Quat::IDENTITY, Vec3::splat((0.38 + (time * 4.0).sin() * 0.03) * lit * flash), hex(0xffd98a).extend(1.0), GLOW));
             fx::sprite(out, orb, 2.2 * lit * flash, (hex(0xffb347), 0.7), (0, 0.0, 0.0));
         } else {
@@ -1387,7 +1387,7 @@ pub fn actors(
     let time = (world.tick as f32 + t) * DT;
     // 규칙이 멈춘 연출에서도 숨 쉬고 일렁이는 것의 시각
     let alive = time + idle;
-    blocks(&mut out, world);
+    blocks(&mut out, world, links);
     switches(&mut out, world, links, (t, time));
     puzzles(&mut out, world, (t, time));
     if let Some(floor) = &world.level.floor {
@@ -1454,7 +1454,7 @@ pub fn actors(
     (out, bones)
 }
 
-pub(crate) fn blocks(out: &mut Vec<Instance>, world: &World) {
+pub(crate) fn blocks(out: &mut Vec<Instance>, world: &World, links: &Links) {
     let theme = world.level.floor.as_ref().map(|f| theme(f.place));
     // 방을 두른 벽은 창으로 드는 달빛을 막지 않는다.
     let ground = world.room().map(|n| hall::edges(&world.level, n));
@@ -1495,12 +1495,14 @@ pub(crate) fn blocks(out: &mut Vec<Instance>, world: &World) {
             Look::Gate(group) if crate::crystal::petal(&mut rig, world, n, group) => {}
             Look::Gate(group) => {
                 // 움직이기 시작할 때 무거운 몸이 크게 덜컥거리고, 선 문은 버티다가 점점 빨리 간다. 딛는 다리는 규칙의 자리에 그린다.
-                let gate = world.level.gates.iter().find(|g| g.block == n);
-                let stir = gate.map_or(0.0, |g| ((g.t * PI).sin() * 0.022).max(if g.t > 0.0 { (0.14 - g.t) * 0.5 } else { 0.0 }));
-                if let Some(g) = gate.filter(|_| b.half.y >= 0.6) {
-                    rig.at = g.closed.lerp(g.open, g.t * g.t);
+                if let Some((i, g)) = world.level.gates.iter().enumerate().find(|(_, g)| g.block == n) {
+                    let (open, gone) = links.swing(i, g.t);
+                    if b.half.y >= 0.6 {
+                        rig.at = g.closed.lerp(g.open, open);
+                    }
+                    let stir = ((g.t * PI).sin() * 0.022).max(if gone > 0.0 { (0.14 - gone) * 0.5 } else { 0.0 });
+                    rig.at += Vec3::new((world.tick as f32 * 2.1).sin(), 0.0, (world.tick as f32 * 2.7).cos()) * stir;
                 }
-                rig.at += Vec3::new((world.tick as f32 * 2.1).sin(), 0.0, (world.tick as f32 * 2.7).cos()) * stir;
                 devices::gate(&mut rig, b.half, group_color(group));
             }
             Look::Rough => devices::rough(&mut rig, b.half),

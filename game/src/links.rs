@@ -25,8 +25,39 @@ pub struct Links {
     clock: u32,
     tick: u32,
     seen: Vec<(bool, Option<u32>)>,
-    /// 문마다 열린 정도와, 마지막으로 멎은 때와 자리.
-    gates: Vec<(f32, Option<(u32, Stop)>)>,
+    gates: Vec<Swing>,
+}
+
+/// 문 하나가 움직여 온 것. 규칙은 열린 정도만 남긴다.
+struct Swing {
+    t: f32,
+    /// 지금 쪽으로 움직이기 시작했을 때의 열린 정도와, 그때 그려 둔 정도.
+    from: [f32; 2],
+    opens: bool,
+    /// 마지막으로 멎은 때와 자리.
+    stop: Option<(u32, Stop)>,
+}
+
+impl Swing {
+    fn new(t: f32) -> Self {
+        Self { t, from: [t, t], opens: true, stop: None }
+    }
+
+    /// 그릴 만큼 열린 정도와, 이번에 갈 길을 지나온 정도. 열릴 때는 버티다가 점점 빨라진다.
+    /// 닫힐 때는 규칙대로 가서 보이지 않는 문에 막히지 않고, 중간에 돌아서도 그 자리에서 이어 간다.
+    fn drawn(&self) -> (f32, f32) {
+        let ([from, was], goal) = (self.from, if self.opens { 1.0 } else { 0.0 });
+        let p = if from == goal { 1.0 } else { (self.t - from) / (goal - from) };
+        (was + (goal - was) * if self.opens { p * p } else { p }, p)
+    }
+
+    fn tick(&mut self, t: f32) {
+        if t != self.t && (t > self.t) != self.opens {
+            self.from = [self.t, self.drawn().0];
+            self.opens = !self.opens;
+        }
+        self.t = t;
+    }
 }
 
 /// 문이 멎은 자리와, 거기서 먼지가 깔릴 쪽으로 뻗은 반쪽.
@@ -67,7 +98,7 @@ impl Links {
         let switches = &world.level.switches;
         if self.seen.len() != switches.len() || world.tick < self.tick {
             self.seen = switches.iter().map(|s| (now(s), None)).collect();
-            self.gates = world.level.gates.iter().map(|g| (g.t, None)).collect();
+            self.gates = world.level.gates.iter().map(|g| Swing::new(g.t)).collect();
         }
         self.tick = world.tick;
         for (s, seen) in switches.iter().zip(&mut self.seen) {
@@ -76,12 +107,19 @@ impl Links {
             }
         }
         for (g, seen) in world.level.gates.iter().zip(&mut self.gates) {
-            *seen = (g.t, stopped(world, g, seen.0).map(|stop| (self.clock, stop)).or(seen.1));
+            seen.stop = stopped(world, g, seen.t).map(|stop| (self.clock, stop)).or(seen.stop);
+            seen.tick(g.t);
         }
     }
 
     pub fn clear(&mut self) {
         self.seen.clear();
+        self.gates.clear();
+    }
+
+    /// 문을 그릴 만큼 열린 정도와, 이번에 갈 길을 지나온 정도. 아직 지켜본 적이 없으면 규칙의 자리에 선 것으로 친다.
+    pub fn swing(&self, n: usize, t: f32) -> (f32, f32) {
+        self.gates.get(n).map_or((t, 1.0), Swing::drawn)
     }
 
     /// 켜지거나 꺼진 뒤의 틱.
@@ -97,8 +135,8 @@ impl Links {
 
     /// 막 켜진 자리에서 튀는 불티와, 거기서 문과 다리와 고리로 흘러가 닿는 불씨.
     pub fn draw(&self, out: &mut Vec<Instance>, world: &World, t: f32) {
-        for (n, (_, stop)) in self.gates.iter().enumerate() {
-            if let Some((at, (spot, along))) = stop {
+        for (n, gate) in self.gates.iter().enumerate() {
+            if let Some((at, (spot, along))) = &gate.stop {
                 fx::thud(out, *spot, *along, 1.3, (self.clock - at) as f32 + t, n as u32 * 53 + 5);
             }
         }
@@ -286,6 +324,27 @@ mod tests {
         }
         links.tick(&world);
         assert!(drawn(&links, &world).is_empty() && links.eased(n, true, 0.0) == 1.0);
+    }
+
+    /// 문은 어느 쪽으로든 제 끝에 닿고, 가다가 돌아서도 그린 자리가 튀지 않는다.
+    #[test]
+    fn a_gate_turns_back_without_a_jump() {
+        let mut gate = Swing::new(0.0);
+        let mut go = |ticks: u32, step: f32| {
+            for _ in 0..ticks {
+                let before = gate.drawn().0;
+                gate.tick((gate.t + step / 40.0).clamp(0.0, 1.0));
+                assert!((gate.drawn().0 - before) * step >= 0.0 && (gate.drawn().0 - before).abs() < 0.06);
+            }
+            gate.drawn().0
+        };
+        let half = go(20, 1.0);
+        assert!(half > 0.2 && half < 0.3);
+        assert!(go(10, -1.0) < half);
+        assert_eq!(go(40, 1.0), 1.0);
+        // 닫힐 때는 끝까지 같은 빠르기로 가서 부딪친다.
+        assert!((go(30, -1.0) - 0.25).abs() < 1e-3);
+        assert_eq!(go(12, -1.0), 0.0);
     }
 
     /// 문이 아닌 것을 움직이는 스위치에도 어느 층에서나 답하는 것이 있다.

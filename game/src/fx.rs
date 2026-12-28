@@ -1,6 +1,6 @@
 //! 순간의 연출. 규칙이 남긴 알림(`Notice`)을 빛과 먼지로 그린다.
 
-use glam::{Mat4, Quat, Vec3, Vec4};
+use glam::{Mat4, Quat, Vec2, Vec3, Vec3Swizzles, Vec4};
 use sim::boss::{Hazard, HazardKind};
 use sim::castle::Place;
 use sim::rpg::{Element, Event};
@@ -13,7 +13,7 @@ use crate::devices;
 use crate::golem;
 use crate::hall::Lamp;
 use crate::models::{Rig, hex, instance, random};
-use crate::render::{BLAZE, CRYSTAL, ENERGY, GLOW, Instance, PILLAR, PLAIN, RIBBON, RUNE, SPRITE, TRAIL, VOLUME, HALL};
+use crate::render::{BLAZE, CRYSTAL, ENERGY, GLOW, Instance, PILLAR, PLAIN, RIBBON, RUNE, SPRITE, TRAIL, VOLUME, HALL, WOOD};
 use crate::shapes::Shape::{self, *};
 
 pub const DANGER: u32 = 0xff3a1a;
@@ -587,16 +587,32 @@ const SHARDS: f32 = 50.0;
 fn shards(world: &World, at: Vec3, (middle, half, rot): (Vec3, Vec3, Quat), way: Vec3, age: f32, count: u32, seed: u32, mut piece: impl FnMut(u32, Vec3, Quat, f32)) {
     const PULL: f32 = 20.0;
     let left = ((SHARDS - age) / 12.0).min(1.0);
-    for i in 0..if left > 0.0 { count } else { 0 } {
+    if left <= 0.0 {
+        return;
+    }
+    // 바닥을 재려면 층의 돌을 모두 훑어야 하므로, 두 걸음 칸마다 한 번만 재어 조각끼리 나눠 쓴다.
+    // 누운 판은 둘레의 바닥과 높이가 같으므로 판의 윗면보다 조금 위에서 잰다.
+    let top = middle.y + (rot.inverse() * Vec3::Y).abs().dot(half).min(1.0) + 0.2;
+    let mut floors: Vec<(Vec2, f32)> = vec![];
+    let mut floor = |spot: Vec3| {
+        let cell = (spot.xz() / 2.0).round() * 2.0;
+        floors.iter().find(|f| f.0 == cell).map(|f| f.1).unwrap_or_else(|| {
+            let high = world.level.ground_below(Vec3::new(cell.x, top, cell.y)).map_or(top - 60.0, |g| top - g.dist);
+            floors.push((cell, high));
+            high
+        })
+    };
+    for i in 0..count {
         let pick = |n: u32| random(seed.wrapping_mul(83).wrapping_add(i * 19 + n));
         let from = middle + rot * ((Vec3::new(pick(0), pick(1), pick(2)) * 2.0 - 1.0) * half);
         let vel = way * (4.0 + 7.0 * pick(3)) + Vec3::new(pick(4) - 0.5, pick(5) * 0.8 - 0.1, pick(6) - 0.5) * 6.0;
         // 바닥에 닿을 때까지의 초. 날아간 자리의 바닥으로 한 번 더 잰다.
-        let fall = |spot: Vec3| {
-            let deep = world.level.ground_below(spot.with_y(from.y + 0.2)).map_or(60.0, |g| (g.dist - 0.25).max(0.0));
+        let mut fall = |spot: Vec3| {
+            let deep = (from.y - floor(spot) - 0.05).max(0.0);
             (vel.y + (vel.y * vel.y + 2.0 * PULL * deep).sqrt()) / PULL
         };
-        let down = fall(from + vel.with_y(0.0) * fall(from).min(0.7));
+        let first = fall(from).min(0.7);
+        let down = fall(from + vel.with_y(0.0) * first);
         let s = ((age - (from.distance(at) * 0.7).min(7.0)).max(0.0) * DT).min(down);
         let spin = Quat::from_axis_angle(Vec3::new(pick(7) - 0.5, 0.3, pick(8) - 0.5).normalize(), pick(9) * TAU + s * (5.0 + 9.0 * pick(10)));
         piece(i, from + vel * s - Vec3::Y * PULL * s * s / 2.0, spin, (0.3 + 0.6 * pick(11).powi(2)) * left);
@@ -638,10 +654,15 @@ fn unseal(out: &mut Vec<Instance>, world: &World, at: Vec3, element: Element, ha
     match element {
         Element::Fire => {
             shards(world, at, seal, Vec3::ZERO, age, 34, seed, |i, spot, turn, size| {
-                // 하얗게 달았던 쇠가 검붉게 식는다.
-                let heat = (1.0 - age / (18.0 + 26.0 * random(seed.wrapping_add(i)))).max(0.0);
-                let color = hex(0x1c1512).lerp(Vec3::new(1.7, 0.42, 0.05), heat);
-                out.push(instance(if i % 3 == 0 { Rock } else { Box }, spot, turn, Vec3::new(size * 0.8, size * 1.3, size * 0.3), color.extend(1.0), GLOW));
+                // 문에서 떨어진 그을린 널과 쇠 창살. 사이에 섞인 가는 쇳조각만 달아서 검붉게 식는다.
+                match i % 3 {
+                    0 => out.push(instance(GateScreen, spot, turn, Vec3::new(size * 0.8, size * 0.8, 1.0), Vec3::ONE.extend(1.0), PLAIN)),
+                    1 => out.push(instance(Box, spot, turn, Vec3::new(size * 0.6, size * 1.6, size * 0.25), hex(0x4a3c32).extend(1.0), WOOD)),
+                    _ => {
+                        let heat = (1.0 - age / (12.0 + 6.0 * random(seed.wrapping_add(i)))).max(0.0);
+                        out.push(instance(Rock, spot, turn, Vec3::new(size * 0.2, size * 1.1, size * 0.2), hex(0x1c1512).lerp(Vec3::new(0.9, 0.2, 0.03), heat).extend(1.0), GLOW));
+                    }
+                }
             });
             if let Some(p) = run(40.0) {
                 bulk(out, (Bulk::Blast, Style::Of(Element::Fire)), at, Quat::IDENTITY, Vec3::splat(half.max_element() * 1.9), 0.85, (seed.wrapping_mul(37), p));
