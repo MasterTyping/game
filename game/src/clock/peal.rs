@@ -2,7 +2,7 @@
 
 use glam::{Quat, Vec3};
 use sim::World;
-use sim::clock::belfry::{ARCH, ARM, BEHINDS, BELLS, DECK, DRAWN, FOOT, GREAT, Great, HINGE, LIFT, ROLL, ROUND, SAWS, SILLS, SNAP, SPINE, TOP, WEDGE, YARD, center, deck, lean, lowest, pivot, ready, roof};
+use sim::clock::belfry::{ARCH, ARM, BEHINDS, BELLS, BRIDGE, DECK, DRAWN, FOOT, GREAT, Great, HINGE, LIFT, ROLL, ROUND, SAWS, SILLS, SNAP, SPINE, TOP, WEDGE, YARD, center, deck, lean, lowest, pivot, ready, roof};
 use sim::clock::{BELFRY, SLOPES, TOLL};
 use sim::level::Level;
 use std::f32::consts::{FRAC_PI_2, PI};
@@ -11,7 +11,7 @@ use super::wind::{GOLD, cinder, flow, key, lamp, strip};
 use super::{THEME, at, lone};
 use crate::fx;
 use crate::hud::COLORS;
-use crate::models::{Rig, hex, random};
+use crate::models::{Rig, hex, instance, random};
 use crate::render::{Instance, PLAIN, STONE, WOOD};
 use crate::shapes::Shape::{self, *};
 
@@ -229,27 +229,57 @@ fn great(rig: &mut Rig, world: &World, time: f32, t: f32, drawn: f32) {
             for k in 0..5 {
                 let across = k as f32 - 2.0;
                 let mark = body + Vec3::new(-2.6 + across.abs() * -0.5, -0.35, across * 0.75);
-                fx::sprite(rig.out, mark, 1.0 + near * 1.3, (hex(fx::DANGER), (0.3 + 0.4 * near) * beat), (0, 0.0, 0.0));
+                fx::sprite(rig.out, mark, 1.6 + near * 1.4, (hex(fx::DANGER), (0.5 + 0.4 * near) * beat), (0, 0.0, 0.0));
                 cinder(rig.out, mark + Vec3::Y * (time * 1.7 + k as f32 * 0.3).fract(), 0.6 + near * 0.8, hex(fx::DANGER), 0.6 + 0.4 * near);
+            }
+            // 종이 쿵 하고 구를 때마다(`ROLL`) 발밑의 기왓장이 튄다.
+            let (age, step) = ((world.tick % 24) as f32 + t, world.tick / 24);
+            if p.ground.is_some() {
+                let foot = body - Vec3::Y * sim::RADIUS;
+                fx::rubble(rig.out, foot, age * 1.8, (6, 0.26 + 0.14 * near), 0x5c6068, step);
+                fx::puff(rig.out, foot + Vec3::new(-0.8, 0.2, 0.0), 1.1 + near, Vec3::splat(0.34), (step, age / 24.0));
             }
         }
     }
 }
 
-/// 큰 종의 빛: 부러진 멍에의 불꽃, 구르는 종이 튀기는 돌, 부딪치며 이는 먼지.
+/// 큰 종의 빛: 부러진 멍에의 불꽃과 나뭇조각, 구르는 종이 튀기는 돌, 부딪치며 이는 먼지. 지붕의 다리가 떨어지는 먼지도 여기서 그린다.
 pub fn cue(out: &mut Vec<Instance>, at: Vec3, n: u8, age: f32, seed: u32) {
-    if n != SNAP && n != WEDGE && n != ROLL {
-        return;
-    }
-    let (count, speed, long) = match n {
-        SNAP => (26, 9.0, 40.0),
-        WEDGE => (30, 8.0, 44.0),
-        _ => (5, 4.0, 22.0),
-    };
-    if age < long {
-        fx::sparks(out, at - Vec3::Y * if n == SNAP { -4.0 } else { ROUND - 0.3 }, age, (count, speed), seed);
-    }
-    if n != ROLL && age < 30.0 {
-        fx::ring(out, at - Vec3::Y * if n == SNAP { 0.0 } else { ROUND - 0.2 }, 13.0, GOLD, Some(age / 30.0));
+    let run = |late: f32, long: f32| Some((age - late) / long).filter(|p| (0.0..1.0).contains(p));
+    match n {
+        SNAP => {
+            let yoke = at + Vec3::Y * 4.0;
+            if age < 40.0 {
+                fx::sparks(out, yoke, age, (26, 9.0), seed);
+            }
+            fx::impact(out, yoke + Vec3::Z, 5.0, GOLD, run(0.0, 16.0), seed);
+            // 부러진 멍에의 조각이 탑 밑으로 떨어진다.
+            for k in 0..if age < 56.0 { 14 } else { 0 } {
+                let pick = |m: u32| random(seed.wrapping_mul(47).wrapping_add(k * 13 + m));
+                let s = age / 60.0;
+                let way = Vec3::new(pick(0) - 0.5, 0.3 + 0.5 * pick(1), pick(2) * 0.6) * 9.0;
+                let turn = Quat::from_euler(glam::EulerRot::XYZ, age * 0.15 * pick(3), k as f32, age * 0.2 * pick(4));
+                out.push(instance(Box, yoke + way * s - Vec3::Y * 11.0 * s * s, turn, Vec3::new(0.2, 0.7 + 1.2 * pick(5), 0.26), hex(0x5a4330).extend(1.0), WOOD));
+            }
+        }
+        WEDGE => {
+            let foot = at - Vec3::Y * (ROUND - 0.2);
+            if age < 44.0 {
+                fx::sparks(out, foot, age, (30, 8.0), seed);
+            }
+            fx::burst(out, foot, 9.0, 0x8a8078, (seed, age / 56.0));
+            fx::rubble(out, foot, age, (22, 0.55), 0x7c746c, seed);
+            fx::impact(out, foot + Vec3::Y, 7.0, GOLD, run(0.0, 14.0), seed);
+            fx::ring(out, foot, 9.0, GOLD, run(0.0, 30.0));
+            fx::ring(out, foot, 13.0, GOLD, run(8.0, 34.0));
+        }
+        ROLL if age < 22.0 => fx::sparks(out, at - Vec3::Y * (ROUND - 0.3), age, (5, 4.0), seed),
+        BRIDGE => {
+            fx::slam(out, at, 3.0, age);
+            for k in 0..3 {
+                fx::burst(out, at + Vec3::Z * (k as f32 - 1.0) * 6.0, 5.0, 0x7a6c5c, (seed + k, age / 46.0));
+            }
+        }
+        _ => {}
     }
 }

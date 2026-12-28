@@ -5,9 +5,11 @@
 use glam::{Mat3, Quat, Vec3};
 
 use super::layout::{MEET, PIT, RING, coins, unseen};
+use super::slam::{DROPPED, LOOSE};
 use crate::camera::{ORBIT, Pose, Shot, View, Way};
 use crate::level::{Block, Level, Look, Switch, SwitchKind};
 use crate::rooms::bell;
+use crate::rpg::Event;
 use crate::turn::Motion;
 use crate::{Player, World};
 
@@ -125,8 +127,19 @@ pub(super) fn step(w: &mut World) {
         pads.iter().for_each(|&s| w.level.switches[s].on_until = u32::MAX);
     }
     if w.level.group_on(MEET, tick) {
-        for set in w.level.floor_mut().heart.leaves.clone() {
-            w.turn_to(set, 0.0, DROP);
+        for (side, set) in [-1.0, 1.0].into_iter().zip(w.level.floor_mut().heart.leaves.clone()) {
+            let before = w.level.floor_mut().sets[set].value;
+            if before == 0.0 {
+                continue;
+            }
+            // 누울수록 빨라진다. 끝이 한 틱에 0.3m를 넘지 않게 두 배까지만이다.
+            let down = w.turn_to(set, 0.0, (DROP as f32 * (0.5 + before / 2.0)) as u32);
+            if before == 1.0 && w.level.floor_mut().sets[set].value < 1.0 {
+                w.notify(Event::Cue(LOOSE), at(side, ARC[2], middle()) + Vec3::Y * LEAF);
+            }
+            if down {
+                w.notify(Event::Cue(DROPPED), at(side, ARC[1], middle()));
+            }
         }
     }
 }

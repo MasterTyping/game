@@ -1,9 +1,9 @@
 //! 안뜰에 새로 짓는 장치의 모형과 그림과 소리. 칸마다의 뜻은 `crate::works::Works`에 있다.
 
 use glam::{Quat, Vec3};
+use sim::World;
 use sim::hub::works::LANDING;
 use sim::hub::{FLOORS, chair};
-use sim::{NOTICE_TICKS, World};
 
 use crate::devices::{kindled, motes};
 use crate::forms::tinted;
@@ -43,14 +43,15 @@ pub const WORKS: Works = Works {
     jutting: &[],
     scene,
     cue,
-    // 의자가 내려앉는 소리. 나무 다리가 돌에 닿고, 비었던 자리가 화음으로 답한다.
+    // 의자가 내려오는 화음과, 나무 다리가 돌에 닿는 소리.
     sounds: &[(0.5, &[
         Note::new(&HARP, 0.0, 0.5, 392.0, 392.0, 0.5),
         Note::new(&HARP, 0.18, 0.5, 494.0, 494.0, 0.5),
         Note::new(&CHOIR, 0.3, 1.2, 294.0, 294.0, 0.5),
-        Note::new(&TAIKO, 0.56, 0.14, 82.0, 50.0, 1.0),
-        Note::new(&WOOD, 0.56, 0.06, 240.0, 150.0, 0.8),
-        Note::new(&BELL, 0.6, 0.9, 587.0, 587.0, 0.6),
+    ]), (0.6, &[
+        Note::new(&TAIKO, 0.0, 0.14, 82.0, 50.0, 1.0),
+        Note::new(&WOOD, 0.0, 0.06, 240.0, 150.0, 0.8),
+        Note::new(&BELL, 0.04, 0.9, 587.0, 587.0, 0.6),
     ])],
 };
 
@@ -91,13 +92,16 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
 }
 
 fn cue(out: &mut Vec<Instance>, at: Vec3, n: u8, age: f32, seed: u32) {
-    if n != 0 { return }
     let color = (0..5).min_by(|&a, &b| chair(a).0.distance(at).total_cmp(&chair(b).0.distance(at))).map_or(0xffffff, |n| LIGHT[n]);
-    let run = |from: f32| Some((age - from) / (NOTICE_TICKS as f32 - from)).filter(|p| (0.0..1.0).contains(p));
-    fx::rising(out, at, color, run(0.0), (14, 1.2), seed);
-    fx::ring(out, at + Vec3::Y * 0.12, 4.2, color, run(LANDING as f32 - 4.0));
-    // 툭 앉으며 돌바닥의 먼지를 일으킨다.
-    if let Some(p) = run(LANDING as f32 - 3.0) {
-        fx::burst(out, at, 3.2, 0x9a9084, (seed, p));
+    let run = |long: f32| Some(age / long).filter(|p| *p < 1.0);
+    match n {
+        0 => fx::rising(out, at, color, run(60.0), (14, 1.2), seed),
+        // 툭 앉으며 돌바닥의 먼지를 일으킨다.
+        1 => {
+            fx::ring(out, at + Vec3::Y * 0.12, 4.2, color, run(26.0));
+            fx::burst(out, at, 3.2, 0x9a9084, (seed, age / 46.0));
+            fx::rubble(out, at, age, (8, 0.14), 0x9a9084, seed);
+        }
+        _ => {}
     }
 }

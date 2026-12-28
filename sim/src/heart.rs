@@ -1284,7 +1284,14 @@ mod tests {
             assert!(!w.level.group_on(MEET, w.tick), "닿기도 전에 열렸다");
             w.players[i].as_mut().unwrap().seat(well::at(side, 141.0, 28.0) + Vec3::Y * 0.6, Vec3::X);
             // 다리를 비추는 장면이 도는 동안에는 판이 멈춰 있다.
-            wait(&mut w, 330);
+            let mut heard = [0; 2];
+            for _ in 0..330 {
+                wait(&mut w, 1);
+                for (heard, cue) in heard.iter_mut().zip([slam::LOOSE, slam::DROPPED]) {
+                    *heard += w.notices.iter().filter(|n| n.tick == w.tick && n.event == crate::Event::Cue(cue)).count();
+                }
+            }
+            assert_eq!(heard, [2, 2], "다리마다 풀릴 때와 떨어질 때 한 번씩 알린다");
             let floor = w.level.floor_mut();
             assert!(floor.heart.leaves.iter().all(|&set| floor.sets[set].value == 0.0), "{i} {side}");
         }

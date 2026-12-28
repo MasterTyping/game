@@ -5,7 +5,8 @@
 use glam::{Quat, Vec3};
 use sim::World;
 use sim::heart::layout::{AXLE, BANK, STUMP, TERRACE, YARD};
-use sim::heart::slam::{CATCH, CREAK, Cradle, DEEP, HALF, LOOSE, SLAM, SNAG};
+use sim::heart::slam::{CATCH, CREAK, Cradle, DEEP, HALF, DROPPED, LOOSE, SLAM, SNAG};
+use sim::heart::well::MID;
 use sim::rpg::Element;
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_6, PI, TAU};
 
@@ -294,15 +295,30 @@ pub fn cue(out: &mut Vec<Instance>, at: Vec3, n: u8, age: f32, seed: u32) {
     if part >= 1.0 {
         return;
     }
+    let run = |long: f32| Some(age / long).filter(|p| *p < 1.0);
     match n {
         SLAM => {
             fx::ring(out, at + Vec3::Y * 0.2, 15.0, EMBER, Some(part));
-            fx::rubble(out, at, age, (12, 0.34), 0x8a8078, seed);
-            (0..7).for_each(|k| fx::puff(out, at + Quat::from_rotation_y(k as f32 * 0.9) * Vec3::X * (1.0 + 3.2 * part.sqrt()) + Vec3::Y * (0.4 + part), 2.2, Vec3::splat(0.42), (seed + k, part)));
+            fx::rubble(out, at, age, (20, 0.5), 0x8a8078, seed);
+            fx::burst(out, at, 5.0, 0x8a8078, (seed, part));
+            fx::impact(out, at + Vec3::Y * 0.4, 4.0, EMBER, run(14.0), seed);
         }
         CATCH => {
             fx::sprite(out, at, 6.0 * (1.0 - part), (hex(EMBER), 1.0 - part), (0, 0.0, 0.0));
             fx::sparks(out, at, age, (26, 9.0), seed);
+            fx::impact(out, at, 6.0, EMBER, run(18.0), seed);
+            fx::rubble(out, at, age, (12, 0.4), 0x8a8078, seed);
+        }
+        // 널의 끝을 따라 먼지가 터진다.
+        DROPPED => {
+            let way = Quat::from_rotation_arc(Vec3::X, (at - MID).with_y(0.0).normalize_or(Vec3::X));
+            for k in 0..3 {
+                let spot = at + way * Vec3::X * (k as f32 - 1.0) * 3.8;
+                fx::burst(out, spot, 3.6, 0x8a8078, (seed + k, part));
+                fx::rubble(out, spot, age, (8, 0.4), 0x8a8078, seed + k);
+            }
+            fx::sparks(out, at + Vec3::Y * 0.2, age, (24, 8.0), seed);
+            fx::ring(out, at + Vec3::Y * 0.2, 11.0, EMBER, run(34.0));
         }
         // 헛걸린 톱니에서는 어두운 쇳가루만 떨어진다.
         SNAG => fx::rubble(out, at, age, (7, 0.2), 0x5a4a3e, seed),
