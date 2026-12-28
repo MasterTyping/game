@@ -1759,7 +1759,7 @@ fn film(out: &mut Vec<Instance>, e: &Enemy, ball: &Orb, curl: f32, t: f32, time:
 }
 
 /// 1P와 2P. 구르거나 활공하면 고양이와 새로 변신한다. 모형과 뼈대는 `assets/wanderers.py`와 `assets/heroes.py`가 만든다.
-/// 방울이 나올 자리를 돌려준다.
+/// 공격이 나올 자리를 돌려준다.
 fn player(
     out: &mut Vec<Instance>,
     bones: &mut Vec<Mat4>,
@@ -1853,12 +1853,12 @@ fn player(
     let body = Body { form, part, skeleton, look: &look, shape, model, bones: first, vel: p.vel, time };
     let ground = world.level.ground_below(pos).filter(|g| g.dist < 3.0).map_or(RADIUS, |g| g.dist);
     body.change(out, pos - Vec3::Y * ground);
-    // 동물이거나 두 손을 쓰는 동안에는 대롱을 넣어 둔다.
+    // 동물이거나 두 손을 쓰는 동안에는 무기를 쥐지 않는다. 1P의 검은 그때 칼집에 있다.
     let busy = look.beast || look.palms || p.hook.is_some() || (i == 0 && world.level.crates.iter().any(|c| c.held));
-    let held = (!busy).then(|| model * skeleton.wand(&look.bones));
-    // 몸이 도는 동안에는 방울이 고리를 따라 돌지 않게 몸 가운데서 나온다.
+    let held = (!busy || i == 0 && !look.beast).then(|| model * skeleton.weapon(&look));
+    // 몸이 도는 동안에는 공격이 무기를 따라 돌지 않게 몸 가운데서 나온다.
     let spinning = p.rolling || p.flip > 0;
-    let ring = held.filter(|_| !spinning).map_or(pos, |held| animator.mouth().map_or(held.transform_point3(RING), |at| pos + face * at));
+    let ring = held.filter(|_| !spinning && !busy).map_or(pos, |held| animator.mouth().map_or(held.transform_point3(RING), |at| pos + face * at));
     // 맞은 순간에는 붉게 달아오르고, 그 뒤 무적인 동안 깜박인다.
     let paused = world.paused();
     let struck = p.invulnerable + 12 > sim::INVULNERABLE_TICKS && p.stun > 0;
