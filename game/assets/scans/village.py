@@ -457,7 +457,7 @@ def heap(count, radius, high, slot="Rubble", size=(0.14, 0.38)):
     return join(out)
 
 
-def tuft(count, high, r, slot="Field", tone=(1.0, 0.96, 0.80)):
+def tuft(count, high, r, slot="Field", tone=(1.0, 0.96, 0.80), thin=1.0):
     """마른 풀 한 포기. 잎마다 모양이 있어 알파 없이도 오려 보인다."""
     points, uv, faces, shades = [], [], [], []
     for k in range(count):
@@ -465,7 +465,7 @@ def tuft(count, high, r, slot="Field", tone=(1.0, 0.96, 0.80)):
         a = rng.uniform(0, TAU)
         root = np.array((math.cos(a), 0, math.sin(a))) * r * rng.random()
         out = np.array((math.cos(q), 0, math.sin(q)))
-        wide = np.cross(out, (0, 1, 0)) * rng.uniform(0.0035, 0.007) * (1 + high)
+        wide = np.cross(out, (0, 1, 0)) * rng.uniform(0.0035, 0.007) * (1 + high) * thin
         u, first = rng.uniform(0.03, 0.17), len(points)
         for t, w in ((0, 1.0), (0.5, 0.8), (1, 0)):
             at = root + (0, h * t * (1 - 0.25 * lean * t), 0) + out * lean * h * t * t
@@ -480,10 +480,19 @@ def tuft(count, high, r, slot="Field", tone=(1.0, 0.96, 0.80)):
     return Mesh(m.p, m.n, m.u, m.m, np.array(shades)[:, None, None] * tone * np.ones((len(m.p), 3, 1)))
 
 
+def clump(spots, count, high):
+    """성기게 모여 난 마른 잔디."""
+    out = []
+    for k in range(spots):
+        q, r = rng.uniform(0, TAU), 0.5 * rng.random() ** 0.6
+        out.append(tuft(count, high * rng.uniform(0.6, 1.0), 0.09, tone=(0.74, 0.70, 0.56), thin=0.55).move(r * math.cos(q), 0, r * math.sin(q)))
+    return join(out)
+
+
 IVY = ((0.258, 0.40, 0.386, 0.62), (0.573, 0.40, 0.707, 0.62), (0.543, 0.605, 0.647, 0.805), (0.152, 0.73, 0.282, 0.935))
 
 
-def ivy(wide, high, stems=7, leaves=300, thick=0.05, hang=False):
+def ivy(wide, high, stems=7, leaves=300, thick=0.02, hang=False):
     """벽을 타는 덩굴. 벽면의 자리이고 밑의 가운데가 원점이다. `hang`이면 위에서 늘어진다. 잎은 잎 그림의 속만 쓰므로 알파가 없어도 된다."""
     out, spots = [], []
     for k in range(stems):
@@ -498,26 +507,28 @@ def ivy(wide, high, stems=7, leaves=300, thick=0.05, hang=False):
             x = float(np.clip(x + drift + rng.normal(0, 0.075), -wide / 2, wide / 2))
         path = np.array(path)
         for i in range(steps):
-            r = 0.011 * (1 - 0.7 * i / steps)
-            out.append(beamlet(path[i], path[i + 1], r))
+            r = 0.014 * (1 - 0.7 * i / steps)
+            out.append(beamlet(path[i], path[i + 1], r).tint(0.5))
         spots.append(path)
     points, uv, faces, shades = [], [], [], []
-    for k in range(leaves):
+    for k in range(leaves // 5):  # 한 떨기에 열 잎쯤이 기와처럼 겹친다
         path = spots[k % stems]
         k0 = rng.integers(len(path) - 1)
-        at = path[k0] + (path[k0 + 1] - path[k0]) * rng.random() + (rng.normal(0, 0.085), rng.normal(0, 0.05), 0)
-        size = rng.uniform(0.08, 0.165)
-        turn = rotation(rng.normal(180, 34), "z")
-        tilt = rotation(rng.uniform(-38, -4), "x") @ rotation(rng.uniform(-28, 28), "y")
-        u0, v0, u1, v1 = IVY[k % 4]
-        first = len(points)
-        lift = rng.uniform(0.012, thick)
-        for a, b, z in ((0, 0, 0), (-0.42, 0.30, 0.10), (-0.30, 0.68, 0.06), (0, 1, 0), (0.30, 0.68, 0.06), (0.42, 0.30, 0.10)):
-            points.append(tilt @ (turn @ (np.array((a, b, 0)) * size)) + (at[0], max(at[1], 0.12), max(at[2] + lift, 0.012)))
-            uv.append(((u0 + (0.5 + a * 0.86) * (u1 - u0)) / 2, (v1 + (v0 - v1) * (0.07 + 0.84 * b)) / 2))
-        faces += [(first, first + 3, first + 2, first + 1), (first, first + 5, first + 4, first + 3)]
-        dry = rng.random()
-        shades += [np.array((1.0, 0.80, 0.55) if dry < 0.25 else (0.75, 0.82, 0.65)) * rng.uniform(0.45, 1.0)] * 4
+        middle = path[k0] + (path[k0 + 1] - path[k0]) * rng.random() + (rng.normal(0, 0.05), 0, 0)
+        dead = rng.random() < 0.38
+        for _ in range(10):
+            at = middle + (rng.normal(0, 0.065), rng.normal(0, 0.065), 0)
+            size = rng.uniform(0.05, 0.10)
+            turn = rotation(rng.normal(180, 30), "z")
+            tilt = rotation(rng.uniform(-34, -4), "x") @ rotation(rng.uniform(-24, 24), "y")
+            u0, v0, u1, v1 = IVY[rng.integers(4)]
+            first = len(points)
+            lift = rng.uniform(0.010, 0.010 + thick)
+            for a, b, z in ((0, 0, 0), (-0.42, 0.36, 0.10), (0, 1, 0), (0.42, 0.36, 0.10)):
+                points.append(tilt @ (turn @ (np.array((a, b, 0)) * size)) + (at[0], max(at[1], 0.12), max(at[2] + lift, 0.012)))
+                uv.append(((u0 + (0.5 + a * 0.86) * (u1 - u0)) / 2, (v1 + (v0 - v1) * (0.07 + 0.84 * b)) / 2))
+            faces += [(first, first + 2, first + 1), (first, first + 3, first + 2)]
+            shades += [np.array((0.88, 0.60, 0.40) if dead or rng.random() < 0.1 else (0.70, 0.80, 0.62)) * rng.uniform(0.6, 1.0)] * 2
     m = quads(points, faces, "Plants", uv)
     m.n[m.n[..., 2] < 0] *= -1
     back = np.cross(m.p[:, 1] - m.p[:, 0], m.p[:, 2] - m.p[:, 0])[:, 2] < 0
@@ -561,8 +572,6 @@ def side(mesh, degrees, out):
 
 def panel(name, x, y, w, h, crop=None, flip=False):
     """벽 조각 하나를 왼쪽 아래 (x, y)에서 w × h로 놓는다. crop은 조각에서 쓸 네모(x0, x1, y0, y1)다."""
-    if name in ("Plain", "Frame") and rng.random() < 0.5:  # 덜 헐린 벽과 많이 헐린 벽을 섞는다
-        name += "B"
     m, wide = WALLS[name]
     m = join([m] + broken(m, name))
     x0, x1, y0, y1 = crop or (0, wide, 0, 2)
@@ -571,14 +580,36 @@ def panel(name, x, y, w, h, crop=None, flip=False):
 
 
 def row(names, x, y, w, h):
-    """조각을 왼쪽부터 이어 폭 w를 채운다. 이름 앞의 -는 좌우를 뒤집는다는 뜻이다."""
+    """조각을 왼쪽부터 이어 폭 w를 채운다. 이름 앞의 -는 좌우를 뒤집는다는 뜻이다.
+
+    같은 벽이 거듭되면 덜 헐린 것과 많이 헐린 것(B)을 번갈아 쓰고 조금씩 달리 오려, 같은 얼룩이 마주 보지 않는다."""
     total = sum(WALLS[n.lstrip("-")][1] for n in names)
-    out = []
+    out, worn = [], {}
     for n in names:
-        wide = WALLS[n.lstrip("-")][1] * w / total
-        out.append(panel(n.lstrip("-"), x, y, wide, h, flip=n[0] == "-"))
+        name, crop = n.lstrip("-"), None
+        wide = WALLS[name][1] * w / total
+        if name in ("Plain", "Frame"):
+            worn[name] = not worn.get(name, rng.random() < 0.5)
+            a, b, c, d = rng.uniform(0, 0.2, 4)
+            crop = (a, 2 - b, c, 2 - d)
+            name += "B" * worn[name]
+        out.append(panel(name, x, y, wide, h, crop, n[0] == "-"))
         x += wide
     return join(out)
+
+
+def planks(x, y, w, h):
+    """돌쩌귀가 없는 헛간 널. 놓을 때마다 다른 데를 오린다."""
+    a, b = rng.uniform(1.62, 1.82), rng.uniform(0.25, 0.55)
+    return panel("BigDoor", x, y, w, h, (a, a + 0.56, b, b + 1.2), rng.random() < 0.5)
+
+
+def lost(mesh, gaps):
+    """널이 빠진 자리 (x0, x1, y0, y1)을 도려낸다."""
+    for x0, x1, y0, y1 in gaps:
+        middle = mesh.crop(x0, x1, -9, 99)
+        mesh = join([mesh.clip((1, 0, 0), x0), mesh.clip((-1, 0, 0), -x1), middle.clip((0, 1, 0), y0), middle.clip((0, -1, 0), -y1)])
+    return mesh
 
 
 # 그림에서 덧문과 문짝이 놓인 네모(u0, v0, u1, v1)
@@ -651,7 +682,7 @@ def band(width, depth, y, h=0.18, slot="Oak"):
 
 
 # 지붕 그림 한 장은 2m다. 줄의 아랫단이 그림에서 놓인 높이에 맞춰 진짜 단을 만든다
-ROOFING = {"Slate": ((0.062, 0.228, 0.387, 0.540, 0.715, 0.897), 0.25, 0.030, 0.0), "Tile": ((0.055, 0.190, 0.350, 0.495, 0.637, 0.778, 0.915), 2 / 36, 0.026, 0.028)}
+ROOFING = {"Slate": ((0.062, 0.228, 0.387, 0.540, 0.715, 0.897), 0.32, 0.030, 0.0), "Tile": ((0.055, 0.190, 0.350, 0.495, 0.637, 0.778, 0.915), 2 / 36, 0.026, 0.028)}
 
 
 def slope(kind, width, long, holes=(), worn=0.55):
@@ -731,7 +762,7 @@ def boards(width, long, holes, slot="Dark"):
     many, count = max(1, round(long / pitch)), max(1, round(width / piece))
     x = np.linspace(-width / 2, width / 2, count + 1)
     for k in range(many):
-        d0, d1 = long * k / many + 0.004, long * (k + 1) / many - 0.004
+        d0, d1 = max(long * k / many - 0.008, 0), long * (k + 1) / many + 0.008  # 이웃한 널이 겹쳐 빛이 새지 않는다
         whole = ~opened((x[:-1] + x[1:]) / 2, np.full(count, (d0 + d1) / 2), holes)
         start = None
         for i in range(count + 1):
@@ -740,7 +771,7 @@ def boards(width, long, holes, slot="Dark"):
             elif start is not None:
                 a, b = x[start] - (0.10 * rng.random() if start else 0), x[i] + (0.14 * rng.random() if i < count else 0)
                 plank = quads([(a, -0.044, d0), (b, -0.044, d0), (b, -0.044, d1), (a, -0.044, d1), (a, -0.10, d0), (b, -0.10, d0), (b, -0.10, d1), (a, -0.10, d1)], [(3, 2, 1, 0), (4, 5, 6, 7)] + ([(1, 2, 6, 5)] if i < count else []) + ([(3, 0, 4, 7)] if start else []))
-                out.append(wood(plank, slot, "x").tint(rng.uniform(0.45, 0.75)))
+                out.append(wood(plank, slot, "x").move(0, -0.004 * (k % 2), 0).tint(rng.uniform(0.45, 0.75)))
                 start = None
     for a, b, r in holes:
         for d in np.arange(b - 1.3 * r, b + 1.3 * r, 0.34):  # 가로대
@@ -886,7 +917,7 @@ def house():
     # 문 앞의 돌 디딤
     out.append(side(fit(FOOTING.scale(0.42, 0.2, 1.2), "Stone", (0.1, 0.1, 0.5, 0.3)).move(0.52, 0, 0.3), 0, d / 2))
     roof = gable("Slate", w, d, eave, ridge, holes=(((-2.75, 1.15, 0.62), (2.95, 3.0, 0.42)), ((-2.7, 3.4, 0.55),)))
-    out = join([refine(settle(join(out), ridge), 0.62), settle(roof, ridge)])
+    out = join([refine(settle(join(out), ridge), 0.85), settle(roof, ridge)])
     return weather(join([out] + neglect(w, d, ((90, -1.2, 2.6, 5.2), (0, 2.6, 1.6, 3.0), (180, -1.6, 3.0, 4.2)), ((0, -0.2, 1.3),))), eave, seed=100)
 
 
@@ -903,9 +934,11 @@ def barn():
             parts += [plinth(2.6, foot).move(s * 3.25, 0, 0) for s in (-1, 1)]
         else:
             many = 8
-            parts += [panel("BigDoor", -3 + 0.75 * k, foot + 1.42 * j, 0.75, 1.42 + (j == 1) * 0.2, plank, (j + k) % 2 == 1) for k in range(many) for j in range(2)]
+            gaps = ((-2.3, -2.1, foot, 1.9), (1.2, 1.37, 1.75, eave)) if a == 90 else ((-0.6, -0.42, 1.9, eave), (0.55, 0.77, foot, 1.5), (2.1, 2.27, 1.4, eave))
+            parts.append(lost(join([planks(-3 + 0.75 * k, foot + 1.42 * j, 0.75, 1.42 + (j == 1) * 0.2) for k in range(many) for j in range(2)]), gaps))
+            parts += [quads([(x0 - 0.45, y0 - 0.2, -0.16), (x1 + 0.45, y0 - 0.2, -0.16), (x1 + 0.45, y1 + 0.2, -0.16), (x0 - 0.45, y1 + 0.2, -0.16)], [(0, 1, 2, 3)], "Dark", [(0, 0), (0.3, 0), (0.3, 1), (0, 1)]).tint(0.04) for x0, x1, y0, y1 in gaps]
             parts += [plinth(n + 0.1, foot), beam((-3, foot + 1.42, 0.02), (3, foot + 1.42, 0.02), 0.1, 0.16)]
-            tops = join([panel("BigDoor", -3 + 0.75 * k, eave + 1.5 * j, 0.75, 1.5, plank, (j + k) % 2 == 0) for k in range(many) for j in range(2)])
+            tops = join([planks(-3 + 0.75 * k, eave + 1.5 * j, 0.75, 1.5) for k in range(many) for j in range(2)])
             parts += [under(tops, d, eave, ridge), cross_beams(d, eave, ridge)]
             if a == 90:  # 건초를 들이는 다락문
                 parts.append(panel("BigDoor", -0.5, eave + 0.2, 1.0, 1.2, plank).move(0, 0, 0.1))
@@ -917,7 +950,7 @@ def barn():
     out = around(w, d, wall) + corners(w, d, foot - 0.1, eave, 0.28) + band(w, d, eave - 0.07, 0.2)
     out += [side(beam((-1.7, 1.0, 0.16), (1.5, 1.75, 0.16), 0.045, 0.2), a, d / 2) for a in (0, 180)] + [side(beam((-1.5, 1.95, 0.20), (1.75, 1.35, 0.20), 0.04, 0.17, "Dark"), 0, d / 2)]
     roof = gable("Tile", w, d, eave, ridge, holes=(((3.55, 1.4, 0.75), (-3.9, 3.2, 0.5)), ((3.6, 3.6, 0.65),)))
-    out = join([refine(settle(join(out), ridge), 0.62), settle(roof, ridge)])
+    out = join([refine(settle(join(out), ridge), 0.85), settle(roof, ridge)])
     return weather(join([out] + neglect(w, d, ((0, 3.4, 1.8, 3.0), (270, 1.0, 2.4, 3.6), (180, -3.3, 2.0, 2.8)), ((0, -2.1, 2.1), (180, -2.1, 2.1)))), eave, seed=200)
 
 
@@ -939,7 +972,7 @@ def cottage():
     walls = settle(join(out), ridge)
     near = np.hypot(walls.p[..., 0] - x0, walls.p[..., 2] - z0).min(1) < 2.2
     edge = np.hypot(roof.p[..., 0] - x0, roof.p[..., 2] - z0).min(1) < 1.8
-    out = join([refine(walls[~near], 0.62), refine(refine(walls[near], 0.4), 0.2), refine(settle(roof[edge], ridge), 0.2), settle(roof[~edge], ridge)])
+    out = join([refine(walls[~near], 0.85), refine(refine(walls[near], 0.4), 0.2), refine(settle(roof[edge], ridge), 0.2), settle(roof[~edge], ridge)])
     middle = out.p.mean(1)
     x, y, z = middle.T
     gap = lambda x, y, z: 0.12 + 0.60 * y + 0.22 * noise((x - z) * 2.3 + 40, y * 2.3, 61)
@@ -968,17 +1001,18 @@ def cottage():
 
 def stable():
     w, d, eave, ridge = 10.0, 4.0, 2.6, 4.4
-    plank = (1.62, 2.38, 0.25, 1.75)
 
     def wall(a, n):
         if a == 0:
             return None
         count = round(n / 0.8)
-        parts = [panel("BigDoor", -n / 2 + n / count * k, 0.3, n / count, eave - 0.3, plank, k % 2 == 1) for k in range(count)]
+        whole = join([planks(-n / 2 + n / count * k, 0.3, n / count, eave - 0.3) for k in range(count)])
+        gaps = {90: ((-1.1, -0.92, 0.3, 1.5),), 180: ((-3.75, -3.55, 0.3, 2.6), (-0.9, -0.73, 1.4, 2.6), (3.95, 4.12, 0.3, 1.4)), 270: ((0.7, 0.87, 1.4, 2.6),)}[a]
+        parts = [lost(whole, gaps)]
         parts += [plinth(n + 0.1, 0.34), beam((-n / 2, 1.45, 0.03), (n / 2, 1.45, 0.03), 0.09, 0.16)]
-        tops = [] if a == 180 else [under(join([panel("BigDoor", -n / 2 + n / count * k, eave, n / count, 1.9, plank, k % 2 == 0) for k in range(count)]), d, eave, ridge)]
+        tops = [] if a == 180 else [under(join([planks(-n / 2 + n / count * k, eave, n / count, 1.9) for k in range(count)]), d, eave, ridge)]
         # 앞이 트여 안쪽도 보인다. 같은 널을 돌려 안벽으로 세운다
-        inside = join(parts[:count] + tops).spin(180).move(0, 0, -0.12)
+        inside = join(parts[:1] + tops).spin(180).move(0, 0, -0.12)
         return join(parts + tops + [inside] + ([cross_beams(d, eave, ridge)] if tops else []))
 
     out = around(w, d, wall) + corners(w, d, 0, eave, 0.26)
@@ -995,7 +1029,7 @@ def stable():
     roof = gable("Tile", w, d, eave, ridge, holes=(((-4.2, 1.2, 0.62),), ((-3.9, 1.7, 0.8), (4.3, 2.2, 0.45))), lined=False)
     # 한쪽 칸에 쏟아진 지붕
     fallen = [beam((3.2, 0.1, 1.2), (4.4, 2.2, -1.0), 0.13, 0.15), beam((4.5, 0.08, 1.5), (3.5, 1.2, -0.8), 0.1, 0.12, "Dark")] + [tumble(stray("Tile")).move(rng.uniform(2.9, 4.6), rng.uniform(0.05, 0.25), rng.uniform(-1.2, 1.3)) for k in range(20)]
-    out = join([refine(settle(join(out), ridge), 0.62), settle(roof, ridge)])
+    out = join([refine(settle(join(out), ridge), 0.85), settle(roof, ridge)])
     return weather(join([out] + fallen + neglect(w, d, ((180, 2.4, 3.2, 2.5), (90, 0.2, 1.8, 2.4)), ((0, -4.4, -2.9), (0, -0.4, 1.0)))), eave, seed=400)
 
 
@@ -1026,7 +1060,7 @@ def church():
     out = around(w, d, wall) + corners(w, d, foot - 0.1, eave, 0.32) + band(w, d, foot + high, 0.18) + band(w, d, eave - 0.08, 0.24)
     out += [side(beam((-1.25, 1.15, 0.30), (1.3, 1.5, 0.30), 0.05, 0.22), 90, w / 2), side(beam((-1.3, 2.05, 0.30), (1.2, 1.8, 0.30), 0.045, 0.2, "Dark"), 90, w / 2)]
     roof = gable("Slate", w, d, eave, ridge, 0.5, 0.42, holes=(((-6.1, 1.6, 0.95), (5.9, 4.4, 0.6)), ((-6.2, 5.1, 0.65), (6.0, 4.6, 0.7))), sag=0.045)
-    out = join([refine(settle(join(out), ridge), 0.62), settle(roof, ridge)])
+    out = join([refine(settle(join(out), ridge), 0.85), settle(roof, ridge)])
     return weather(join([out] + neglect(w, d, ((0, -4.4, 2.6, 4.6), (90, 2.5, 1.8, 6.0), (180, 0.9, 3.2, 4.4), (180, 6.4, 1.8, 3.0)), ((90, -1.7, 1.7),))), eave, seed=500).spin(-90)
 
 
@@ -1047,7 +1081,10 @@ def tower():
         parts = [plinth(w + 0.2, foot * 0.55, door).scale(1, 1, 1.25), plinth(w + 0.12, foot * 0.55, door).move(0, foot * 0.5, 0)]
         for k in range(n):
             y = foot + high * k
-            names = ["Frame", "-Frame"] if k in (2, 5, 7) else (["Plain", "-Plain"] if (k + a // 90) % 2 else ["-Plain", "Plain"])
+            pool = [["Plain", "Frame"], ["Frame", "-Plain"], ["-Frame", "Plain"]]
+            if k not in (1, 3, 6):  # 홍예창이 없는 층
+                pool = [["Wide", "Plain"], ["Tall", "Frame", "Tall"], ["Plain", "-Wide"], ["Tall", "Plain", "-Frame"], ["Frame", "Wide"]]
+            names = pool[(k * 2 + a // 90 * 3) % len(pool)]
             parts.append(row(names, -w / 2, y, w, high))
             if k in (3, 6) or (k == 1 and a != 0):
                 parts.append(shutter(0.34, 1.35).move((-1) ** (k + a // 90) * 1.05, y + 0.3, 0.03))
@@ -1062,7 +1099,7 @@ def tower():
             c = len(path)
             faces = [(i, i + 1, c + i + 1, c + i) for i in range(1, c - 2)] + [(2 * c, 0, c, 2 * c + 1), (c - 1, 2 * c + 2, 2 * c + 3, 2 * c - 1)]
             parts.append(quads(points, [f[::flip] for f in faces], "Plaster", [(x / 2.6, -y / 2.6) for x, y, _ in points]))
-        lip = quads([(x, y, z) for x, y in path for z in (0, -0.36)], [(2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2) for i in range(len(path) - 1)], "Plaster", [(z / 2.6, i / 9) for i in range(len(path)) for z in (0, 0.36)])
+        lip = quads([(x, y, z) for x, y in path for z in (0, -0.36)], [(2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2) for i in range(len(path) - 1)], "Plaster", [(0.45 + z / 2.6, 0.2 + i / 9) for i in range(len(path)) for z in (0, 0.36)])
         parts += [smooth(lip, 50), sweep(path, 0.17, 0.06, "Oak").move(0, 0, -0.01)]
         bell = join(parts[-4:]).move(0, floor, 0)
         out.append(side(join(parts[:-4] + [bell]), a, w / 2))
@@ -1081,7 +1118,7 @@ def tower():
     long = math.hypot(run, rise)
     out.append(quads([(-run, eave, -run), (run, eave, -run), (run, eave, run), (-run, eave, run)], [(0, 1, 2, 3)], "Dark", [(0, 0), (5, 0), (5, 5), (0, 5)]))
     for a in (0, 90, 180, 270):
-        s = join([slope("Slate", 2 * run, long, worn=0.30)] + boards(2 * run, long, ()))
+        s = join([slope("Slate", 2 * run, long, worn=0.30), wood(quads([(-run, -0.05, 0), (-run, -0.05, long), (run, -0.05, long), (run, -0.05, 0)], [(0, 1, 2, 3)]), "Dark", "x").tint(0.6)])
         for k in (-1, 1):
             s = s.clip((k * long, 0, -run), 0)
         out.append(s.turn(fall(rise, run)).move(0, top, 0).spin(a))
@@ -1090,7 +1127,7 @@ def tower():
         out.append(side(beam((-run, eave - 0.03, 0), (run, eave - 0.03, 0), 0.08, 0.16, "Dark"), a, run))
     out.append(beam((0, top - 0.3, 0), (0.09, top + 0.5, 0.03), 0.12, 0.12, "Dark"))
     out += [side(beam((-0.95, 1.0, 0.33), (0.9, 1.3, 0.33), 0.05, 0.2), 0, w / 2), side(beam((-0.9, 1.75, 0.33), (0.95, 1.55, 0.33), 0.045, 0.18, "Dark"), 0, w / 2)]
-    out = weather(refine(join(out), 0.65), floor, damp=1.8, seed=600)
+    out = weather(refine(join(out), 1.3), floor, damp=1.8, seed=600)
     high = out.p[..., 1] > floor  # 종루의 벽은 지붕의 처마 밑에서 따로 얼룩진다
     out.c[high] *= (0.60 + 0.40 * ease(0.15, 1.6, eave - out.p[high][:, 1]))[:, None]
     grown = neglect(w, w, ((0, 1.55, 1.2, 5.5), (90, 0.4, 2.6, 9.0), (180, -0.8, 2.0, 6.5), (270, 1.0, 1.8, 11.5)), ((0, -1.2, 1.2),))
@@ -1317,29 +1354,61 @@ def ease(a, b, x):
     return t * t * (3 - 2 * t)
 
 
-def facets(x, z, size, steep, seed, height=lambda x, z, k: k, reach=2, top=0.0):
-    """모난 뿔을 빽빽이 세워 겹친 높이. 칸마다 하나씩 아무 데나 선 뿔은 다섯 모의 곧은 면이고 `steep`으로 내려간다. 겹친 데는 날 선 골이 된다. `top`이 있으면 끝이 그만큼 넓고 아무 데로나 기운 덩이다."""
-    dice = np.random.default_rng(seed)
-    a, b, lot = dice.random((64, 64)), dice.random((64, 64)), dice.random((64, 64))
-    q0 = dice.uniform(0, TAU, (64, 64))
-    i0, j0 = np.floor(x / size).astype(int), np.floor(z / size).astype(int)
-    out = np.full(np.broadcast(x, z).shape, -99.0)
-    for i in range(-reach, reach + 1):
-        for j in range(-reach, reach + 1):
-            m, n = (i0 + i) % 64, (j0 + j) % 64
-            px, pz = (i0 + i + a[m, n]) * size, (j0 + j + b[m, n]) * size
-            dx, dz = x - px, z - pz
-            far = np.max([(dx * np.cos(q0[m, n] + k * TAU / 5) + dz * np.sin(q0[m, n] + k * TAU / 5)) * (0.75 + 0.5 * ((lot[m, n] * 7 + k * 0.37) % 1)) for k in range(5)], axis=0)
-            lean = top * 0.7 * (dx * np.cos(q0[m, n] * 7) + dz * np.sin(q0[m, n] * 7)) if top else 0
-            out = np.maximum(out, height(px, pz, lot[m, n]) - steep * np.maximum(far - top * size, 0) + lean)
-    return out
+JOINT = math.radians(24)  # 온 골짜기의 바위가 함께 갈라진 방향
 
 
-def ledges(y, high, hard):
-    """높이를 턱이 진 층으로 바꾼다. hard가 1이면 낭떠러지와 선반뿐이다."""
-    k = y / high
-    step = np.floor(k)
-    return y * (1 - hard) + (step + ease(0.45, 1.0, k - step)) * high * hard
+def hew(x, y, z, bed, seed):
+    """바위의 겉이 앞으로 나온 길이. 두께 `bed`의 기운 켜마다 단단함이 다르고, 켜는 두 방향의 절리를 따라 모난 덩이로 쪼개졌다."""
+    table = np.random.default_rng(seed).random((64, 64))
+    s = (y + 0.13 * x - 0.08 * z) / bed + 0.7 * noise(x / bed / 9, z / bed / 9, seed) + 0.22 * noise(x / bed / 2.2, z / bed / 2.2, seed + 1)
+    k = np.floor(s).astype(int)
+    f = s - k
+    a, b = x * math.cos(JOINT) + z * math.sin(JOINT), z * math.cos(JOINT) - x * math.sin(JOINT)
+    i = np.floor(a / bed / 1.9 + 5 * table[k % 64, 0]).astype(int)
+    j = np.floor(b / bed / 1.5 + 5 * table[k % 64, 1]).astype(int)
+    return bed * (0.55 * table[k % 64, 2] + 0.55 * table[(i * 7 + k * 13) % 64, (j * 11 + k * 5) % 64] - 0.30 * (1 - ease(0, 0.18, f)))
+
+
+def drape(height, start, reach, spokes, rings, weight=None, dense=900):
+    """높이 함수를 고리 × 살의 격자로 뜬다. 고리는 살을 따라 잰 길이로 나누어 낭떠러지에도 점이 고루 놓인다. 닫힌 격자의 x, y, z를 준다."""
+    q = TAU * np.arange(spokes) / spokes
+    c, s = np.cos(q), np.sin(q)
+    r = np.repeat(start + (reach - start) * np.linspace(0, 1, dense)[:, None], spokes, 1)
+    y = height(r * c, r * s)
+    step = np.hypot(np.diff(r, axis=0), np.diff(y, axis=0))
+    if weight is not None:
+        step = step * weight(y)[1:]
+    run = np.vstack([np.zeros((1, spokes)), np.cumsum(step, 0)])
+    run /= run[-1]
+    run = sum(np.roll(run, k, 1) for k in range(-4, 5)) / 9  # 이웃한 살의 고리가 어긋나지 않게 한다
+    r = np.stack([np.interp(np.linspace(0, 1, rings + 1), run[:, k], r[:, k]) for k in range(spokes)], 1)
+    return r * c, height(r * c, r * s), r * s
+
+
+def carve(x, y, z, beds, target, amount=1.0, angle=26):
+    """뜬 땅의 가파른 데를 켜와 절리로 깎고, 평평한 데부터 삼각형을 줄인다."""
+    n = np.zeros((*x.shape, 3))
+    p = np.stack([x, y, z], 2)
+    along = np.gradient(p, axis=0)
+    across = (np.roll(p, -1, 1) - np.roll(p, 1, 1)) / 2
+    n = np.cross(across, along)
+    n *= np.sign(n[..., 1:2] + 1e-12)
+    n /= np.maximum(np.linalg.norm(n, axis=2, keepdims=True), 1e-12)
+    for _ in range(6):  # 큰 면이 앞뒤로 움직이게 법선을 고른다
+        n = (n + np.roll(n, 1, 1) + np.roll(n, -1, 1) + np.concatenate([n[:1], n[:-1]]) + np.concatenate([n[1:], n[-1:]])) / 5
+    push = sum(hew(x, y, z, bed, seed) - 0.4 * bed for bed, seed in beds) * amount * ease(0.25, 0.75, np.hypot(n[..., 0], n[..., 2]))
+    flat = np.hypot(n[..., 0], n[..., 2]) + 1e-9
+    m = grid(x + n[..., 0] / flat * push, y, z + n[..., 2] / flat * push, p[..., [0, 2]], 0 * p, True, "ridge")
+    return smooth(m, angle, target)
+
+
+RIM = 0.80  # 골짜기의 바닥과 산의 발치가 만나는 데의 맨바위
+
+
+def bare_(m, grass):
+    """바위의 정점 색. `grass`는 0..1의 마른 풀이다."""
+    m.c = np.stack([0 * grass, 1 - grass, 0 * grass], 2)
+    return m
 
 
 def ground():
@@ -1360,7 +1429,19 @@ def ground():
     back = np.maximum((1 - ease(0.15, 0.42, off)) * (1 - yard), ease(0.05, 0.45, noise(x * 0.45 + 3, z * 0.45, 9) + 0.35 * noise(x * 1.3, z * 1.3, 10)))
     mud = mud * (1 - 0.72 * back)
     bare = np.clip(0.5 + 0.28 * noise(x * 0.22, z * 0.22, 11) + 0.18 * noise(x * 0.8, z * 0.8, 12) + 0.35 * ease(34, 44, np.hypot(x, z)), 0, 1)
-    return grid(x, y, z, np.stack([x, z], 2) / 4, np.stack([mud, bare, 0 * bare], 2), True, "ground")
+    bare += (RIM - bare) * ease(33, 39.5, np.hypot(x, z) + 2.5 * noise(x * 0.25, z * 0.25, 13))
+    land = grid(x, y, z, np.stack([x, z], 2) / 4, np.stack([mud, bare, 0 * bare], 2), True, "ground")
+    # 산에서 굴러와 박힌 돌. 걷는 데(반지름 30)에는 없다
+    dice = np.random.default_rng(14)
+    stones = []
+    for _ in range(90):
+        q, r = dice.uniform(0, TAU), 39.5 - 9 * dice.random() ** 1.7
+        at, w = np.array((r * math.cos(q), r * math.sin(q))), 0.22 + 1.1 * dice.random() ** 3
+        if abs(at[0] - lane(at[1])) > 2.6:
+            k = np.argmin(np.hypot(x - at[0], z - at[1]))
+            stones.append(slab((w, w * dice.uniform(0.5, 0.8), w * dice.uniform(0.6, 1.0)), int(dice.integers(1 << 30)), 2, 8).spin(dice.uniform(0, 360)).spin(dice.uniform(-25, 25), "x").move(at[0], y.ravel()[k] + 0.06 * w, at[1]))
+    stones = smooth(join(stones), 30)
+    return join([land, bare_(stones, np.zeros(stones.p.shape[:2]))])
 
 
 def erode(y, up, base, cell, steps=24, power=0.40, cut=0.045, steep=1.55):
@@ -1401,7 +1482,7 @@ def ridges(b):
     land = np.zeros((379, 631))
     land[z, x] = p[:, 1]
     land = land / 255
-    spokes, rings, sectors = 84, 82, 8
+    spokes, rings, sectors = 84, 82, 8  # 원본을 읽는 격자
     q = TAU * np.arange(spokes * sectors + 1) / (spokes * sectors)
     centre = np.array([300.0, 190.0])
 
@@ -1426,7 +1507,7 @@ def ridges(b):
         a[-1] = a[0]
         return a
     floor, edge = blur(floor, 57), blur(edge, 57)
-    t = np.linspace(0, 1, rings + 1)[:, None] ** 1.25  # 가까운 낭떠러지를 더 촘촘히 뜬다
+    t = np.linspace(0, 1, rings + 1)[:, None] ** 1.25
     span = floor * edge + (edge * 0.985 - floor * edge) * t
     h = height(centre[0] + c * span, centre[1] + s * span)
     # 낮은 데도 하늘이 트이지 않게 산마루를 들어 올린다
@@ -1443,10 +1524,19 @@ def ridges(b):
     i = np.clip((far - 1) / 1.6, 0, 1) * rings
     peaks = h[np.round(i).astype(int), np.round(turn).astype(int)]
     peaks = np.where((far > 1.02) & (far < 2.66), peaks * ease(1.0, 1.22, far) * (1 - ease(2.35, 2.66, far)), 0)
-    rough = 0.10 * noise(gx * 4.1, gz * 4.1, 20) + 0.06 * noise(gx * 9.7, gz * 9.7, 21) + 0.03 * noise(gx * 23, gz * 23, 22)
+    # 산마루에서 골짜기로 내려오는 긴 버팀벽
+    way = turn / (spokes * sectors) * TAU + 0.10 * noise(gx * 3.1, gz * 3.1, 26)
+    spur = (1 - np.abs(noise(np.cos(way) * 5.2 + 20, np.sin(way) * 5.2 + 20, 27))) ** 2 + 0.6 * (1 - np.abs(noise(np.cos(way) * 13 + 20, np.sin(way) * 13 + 20, 28))) ** 2
+    rough = 0.24 * (spur - 0.9) + 0.10 * noise(gx * 4.1, gz * 4.1, 20) + 0.05 * noise(gx * 9.7, gz * 9.7, 21)
     rough *= ease(1.1, 1.5, far)
     flat = (far < 1.03) | (far > 2.66)
-    land = erode(np.where(flat, 0, np.maximum(peaks + rough, 0.01)), np.where(flat, 0, 0.016 + 0.050 * peaks), flat, 2 * half / (n - 1))
+    mass = np.where(flat, 0, np.maximum(peaks + rough, 0.01))
+    land = erode(mass, np.where(flat, 0, 0.016 + 0.050 * peaks), flat, 2 * half / (n - 1))
+    # 물골만 남기면 산이 빗살이 된다. 깎이기 전의 큰 덩이를 섞고 잔 골을 뭉갠다
+    land = 0.78 * land + 0.22 * mass * land.max() / mass.max()
+    for _ in range(3):
+        wide = np.pad(land, 1, mode="edge")
+        land = (wide[1:-1, 1:-1] * 4 + wide[2:, 1:-1] + wide[:-2, 1:-1] + wide[1:-1, 2:] + wide[1:-1, :-2]) / 8
 
     def ground_(px, pz):
         fx, fz = (np.clip((a + half) / (2 * half) * (n - 1), 0, n - 1.001) for a in (px, pz))
@@ -1457,29 +1547,46 @@ def ridges(b):
     widest = lambda a, k: np.maximum.reduce([np.roll(a[:-1], i) for i in range(-k, k + 1)])[np.arange(len(q)) % (len(q) - 1)]
     lift = blur(np.clip(widest(h.max(0), 6), 0.90, 1.15) / widest(ground_(ax, az).max(0), 16), 65)
     land = land * lift[np.round(turn).astype(int)]
-    y = ground_(ax, az)
-    # 깎인 산을 절리를 따라 쪼갠다: 큰 덩이, 그 위의 작은 덩이. 높은 데일수록 덩이가 뚜렷하다
-    rise = ease(0.01, 0.10, y)
-    big = facets(ax, az, 0.15, 4.5, 22, lambda px, pz, lot: ground_(px, pz) + 0.10 * (lot - 0.45), 2, 0.40)
-    small = facets(ax, az, 0.062, 4.0, 23, lambda px, pz, lot: ground_(px, pz) + 0.06 * (lot - 0.45), 2, 0.32)
-    y += rise * (0.42 * big + 0.58 * small - y)
-    y = np.maximum(y, 0.012 * (1 + noise(ax * 9, az * 9, 24))) 
-    y = np.minimum(y, 3.2 * (r - 1) + 0.6 * facets(ax + az, az * 1.3 - ax, 0.05, 1.0, 25, lambda px, pz, lot: 0.03 * lot) + 0.02) * ease(0, 0.02, t)
     # 낮은 데를 들어 올리되, 이웃까지 넓게 들어야 바늘처럼 솟지 않는다
-    lack = np.maximum(1, 0.76 / y[: int(rings * 0.9)].max(0))
-    y *= blur(widest(lack, 12), 25)
-    y = np.where(t > 0.92, y * (1 - 0.8 * ease(0.92, 1.0, t)), y)
-    y[0] = 0
-    # 바위는 가로로도 튀어나오고 파인다
-    push = 0.8 * (facets(ax * 1.0 + 0.5 * y, az + 0.8 * y, 0.12, 0.7, 41, lambda px, pz, lot: 0.05 * lot) + 0.02) * ease(0.05, 0.3, y) * (1 - ease(0.85, 1.0, t))
-    gx, gz = (r + push) * c, (r + push) * s
-    whole = grid(gx, y, gz, np.stack([gx, gz], 2), np.zeros((*y.shape, 3)), False, "ridge")
-    # 바위가 아닌 데는 완만하고 움푹한 턱뿐이다
-    flat = ease(0.74, 0.93, whole.n[..., 1]) * ease(-0.15, 0.35, noise(whole.p[..., 0] * 5, whole.p[..., 2] * 5, 43)) * (1 - ease(0.45, 0.75, whole.p[..., 1]))
-    whole.c = np.stack([0 * flat, 1 - 0.7 * flat, 0 * flat], 2)
-    whole = smooth(whole, 48)  # 고리째 재어 모난 데만 세우니 토막 사이가 이어진다
-    faces = np.arange(len(whole.p)).reshape(rings, spokes * sectors, 2)
-    return [whole[faces[:, k * spokes:(k + 1) * spokes].ravel()] for k in range(sectors)]
+    lack = np.maximum(1, 0.84 / ground_(ax, az).max(0))
+    land = land * blur(widest(lack, 12), 25)[np.round(turn).astype(int)]
+
+    def mountain(px, pz):
+        """바위산과 그 발치의 너덜. 안쪽 끝은 골짜기 바닥 밑으로 들어간다."""
+        far, way = np.hypot(px, pz), np.arctan2(pz, px)
+        y = ground_(px, pz)
+        y = np.where(y > 1.0, 1 + 0.42 * np.tanh((y - 1) / 0.42), y)
+        y = y + ease(0.05, 0.3, y) * (0.05 * noise(px * 8, pz * 8, 29) + 0.03 * noise(px * 19, pz * 19, 36))
+        bed = (y + 0.13 * px - 0.08 * pz) / 0.17 + 0.8 * noise(px * 2, pz * 2, 37)  # 굳은 켜는 낭떠러지, 무른 켜는 턱이 된다
+        f = bed - np.floor(bed)
+        y = y + 0.17 * 0.60 * ease(0.08, 0.25, y) * (1 - 0.7 * ease(0.8, 1.1, y)) * (np.clip((f - 0.42) / 0.50, 0, 1) - f)
+        fan = 0.040 + 0.045 * noise(np.cos(way) * 6 + 9, np.sin(way) * 6 + 9, 30) + 0.030 * noise(np.cos(way) * 17 + 9, np.sin(way) * 17 + 9, 31)
+        foot = 1.0 + 0.045 * noise(np.cos(way) * 4 + 30, np.sin(way) * 4 + 30, 32) + 0.015 * noise(np.cos(way) * 15 + 30, np.sin(way) * 15 + 30, 33)
+        scree = np.clip((far - foot) * 0.62, -0.02, np.maximum(fan, 0.01)) + 0.004 * noise(px * 60, pz * 60, 34) * ease(foot, foot + 0.03, far)
+        return np.maximum(scree, y - 0.02) * (1 - ease(2.35, 2.6, far)) - 0.02 * ease(2.5, 2.6, far)
+
+    def front(y):  # 산마루 너머는 보이지 않아 성기게 뜬다
+        return np.where(np.arange(len(y))[:, None] <= y.argmax(0) + 25, 1.0, 0.30)
+    x, y, z = drape(mountain, 0.93, 2.6, 1440, 190, front)
+    hide = np.arange(len(y))[:, None] > y.argmax(0) + 12
+    whole = carve(x, y, z, ((0.170, 41), (0.052, 42)), 92000, np.where(hide, 0.12, 0.70) * ease(0.06, 0.16, y) * (1 - 0.5 * ease(0.75, 1.0, y / y.max(0))), 38)
+    px, py, pz = np.moveaxis(whole.p, 2, 0)
+    far = np.hypot(px, pz)
+    # 바위가 아닌 데는 완만하고 움푹한 턱과 너덜의 발치뿐이다
+    shelf = 0.6 * ease(0.74, 0.93, whole.n[..., 1]) * ease(-0.15, 0.35, noise(px * 5, pz * 5, 43)) * (1 - ease(0.45, 0.75, py))
+    bare_(whole, np.maximum(shelf * ease(0.10, 0.2, py), (1 - RIM) * (1 - ease(0.02, 0.10, py)) * (1 - ease(1.05, 1.2, far))))
+    # 너덜에 쌓인 바윗돌
+    dice = np.random.default_rng(35)
+    stones = []
+    for _ in range(200):
+        q, r, w = dice.uniform(0, TAU), 0.97 + 0.17 * dice.random(), 0.006 + 0.036 * dice.random() ** 3
+        at = np.array((r * math.cos(q), r * math.sin(q)))
+        stones.append(slab((w, w * dice.uniform(0.5, 0.8), w * dice.uniform(0.6, 1.0)), int(dice.integers(1 << 30)), 2, 8).spin(dice.uniform(0, 360)).spin(dice.uniform(-25, 25), "x").move(at[0], float(mountain(*at)) + 0.1 * w, at[1]))
+    stones = smooth(join(stones), 30)
+    whole = join([whole, bare_(stones, np.zeros(stones.p.shape[:2]))])
+    middle = whole.p.mean(1)
+    sector = ((np.arctan2(middle[:, 2], middle[:, 0]) % TAU) / TAU * sectors).astype(int)
+    return [whole[sector == k] for k in range(sectors)]
 
 
 def slab(size, seed, n=7, cuts=16):
@@ -1496,46 +1603,47 @@ def slab(size, seed, n=7, cuts=16):
     deep = np.concatenate([np.ones(6), dice.uniform(0.98, 1.45, cuts)])
     r = (deep / np.maximum(way @ planes.T, 1e-3)).min(2)
     p = way * r[..., None]
-    p = (p + 0.03 * noise(p[..., :1] * 3 + p[..., 2:] * 2.2 + seed % 40, p[..., 1:2] * 3 - p[..., 2:] * 1.9, 7)) * np.asarray(size) / 2
+    p = (p + sum(k * noise(p[..., :1] * f + p[..., 2:] * f * 0.73 + seed % 40, p[..., 1:2] * f - p[..., 2:] * f * 0.63, 7) for f, k in ((3, 0.03), (7, 0.035), (17, 0.018)))) * np.asarray(size) / 2
     normal = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
     normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-12)
     return Mesh(p, np.repeat(normal[:, None], 3, 1), p[..., [0, 2]] / 4, len(SLOTS))
 
 
 def outcrop(parts, seed):
-    """덩이들을 모아 모서리를 세워 비추고, 평평한 윗면에만 마른 풀을 둔다."""
-    m = smooth(join(parts), 24)
-    grass = ease(0.86, 0.97, m.n[..., 1]) * ease(-0.1, 0.4, noise(m.p[..., 0] * 0.7, m.p[..., 2] * 0.7, seed))
-    m.c = np.stack([0 * grass, 1 - 0.55 * grass, 0 * grass], 2)
-    return m
+    """덩이들을 모으고, 평평한 윗면에만 마른 풀을 둔다."""
+    m = join(parts)
+    return bare_(m, 0.55 * ease(0.86, 0.97, m.n[..., 1]) * ease(-0.1, 0.4, noise(m.p[..., 0] * 0.7, m.p[..., 2] * 0.7, seed)))
 
 
 def crag(high, wide, seed, columns_=6):
-    """홀로 선 바위. 세로로 갈라진 기둥들이 기대섰고 가운데가 가장 높다. 밑은 땅속 1m까지 들어간다."""
+    """홀로 선 바위. 같은 절리로 갈라진 기둥들이 붙어 섰고 가운데가 가장 높다. 밑은 땅속 1.6m까지 들어간다."""
     dice = np.random.default_rng(seed)
-    parts = []
+    posts = []
     for k in range(columns_):
         q = k * 2.4 + dice.uniform(-0.3, 0.3)
-        far = wide * 0.30 * (k / columns_) ** 0.5
-        top = high * (1 if k == 0 else dice.uniform(0.80, 0.95) * (1 - 0.62 * (k / columns_)))
-        w = wide * dice.uniform(0.30, 0.44)
-        y, stack = -1.0, 1 if top < 0.4 * high else 2
-        for j in range(stack):  # 가로로도 한 번 끊긴다
-            h = (top + 1) * ((0.60, 0.48)[j] if stack == 2 else 1.0)
-            shift = dice.normal(0, 0.05, 2) * w * j
-            m = slab((w * (1 - 0.16 * j), h, w * dice.uniform(0.75, 1.1) * (1 - 0.16 * j)), int(dice.integers(1 << 30)))
-            m = m.spin(dice.uniform(0, 360)).spin(dice.uniform(-6, 6), "z").spin(dice.uniform(-6, 6), "x")
-            parts.append(m.move(far * math.cos(q) + shift[0], y + h / 2, far * math.sin(q) + shift[1]))
-            y += h * 0.86
-    for k in range(5):  # 굴러 내린 덩이
-        q, w = dice.uniform(0, TAU), wide * dice.uniform(0.07, 0.16)
-        parts.append(slab((w, w * 0.7, w * 0.9), int(dice.integers(1 << 30)), 3, 10).spin(dice.uniform(0, 360)).spin(dice.uniform(-20, 20), "x").move(wide * 0.47 * math.cos(q), w * 0.2, wide * 0.47 * math.sin(q)))
-    m = join(parts)
-    return outcrop([m.scale(1, high / m.bounds()[1][1], 1)], seed)
+        far = wide * 0.29 * (k / columns_) ** 0.5
+        top = high * (1 if k == 0 else dice.uniform(0.80, 0.95) * (1 - 0.70 * k / columns_))
+        posts.append((far * math.cos(q), far * math.sin(q), top, *(wide * dice.uniform(0.09, 0.17, 2)), *dice.normal(0, 0.22, 2)))
+
+    def height(x, z):
+        warp = 0.045 * wide * noise(x / wide * 5, z / wide * 5, seed + 1)
+        out = 0.10 * high - 0.55 * np.maximum(0, np.hypot(x, z) + 2 * warp - 0.30 * wide)  # 발치의 너덜
+        for px, pz, top, w, d, lean, tip in posts:
+            dx, dz = x - px, z - pz
+            a, b = dx * math.cos(JOINT) + dz * math.sin(JOINT) + warp, dz * math.cos(JOINT) - dx * math.sin(JOINT) + warp
+            side_ = np.maximum(np.maximum(np.abs(a) - w, np.abs(b) - d), 0.75 * (np.abs(a) + np.abs(b)) - 0.62 * (w + d))
+            out = np.maximum(out, top + lean * a + tip * b - 0.12 * high * ease(-0.5 * w, 0, side_) - 5.5 * np.maximum(side_, 0) + 0.02 * high * noise(x * 1.1, z * 1.1, seed + 2))
+        return np.maximum(out - 2.2 * ease(0.45 * wide, 0.52 * wide, np.hypot(x, z)), -1.6)
+    m = carve(*drape(height, 0.0, wide * 0.52, 420, 170), ((high * 0.16, seed + 3), (high * 0.042, seed + 4)), 7400, 1.0, 32)
+    parts = []
+    for k in range(9):  # 굴러 내린 덩이
+        q, w = dice.uniform(0, TAU), wide * dice.uniform(0.04, 0.13)
+        parts.append(slab((w, w * 0.7, w * 0.9), int(dice.integers(1 << 30)), 4, 12).spin(dice.uniform(0, 360)).spin(dice.uniform(-20, 20), "x").move(wide * 0.44 * math.cos(q), w * 0.18, wide * 0.44 * math.sin(q)))
+    return outcrop([m.scale(1, high / m.bounds()[1][1], 1), smooth(join(parts), 26)], seed)
 
 
 def boulder():
-    return outcrop([slab((2.2, 1.9, 1.9), 91, 7, 22).move(0, 0.60, 0), slab((0.8, 0.6, 0.7), 92, 4, 12).spin(30).move(1.15, 0.12, 0.5)], 93)
+    return outcrop([smooth(join([slab((2.2, 1.9, 1.9), 91, 14, 22).move(0, 0.60, 0), slab((0.8, 0.6, 0.7), 92, 6, 12).spin(30).move(1.15, 0.12, 0.5)]), 26, 1500)], 93)
 
 
 def grid(x, y, z, uv, paint, closed, name):
@@ -1560,6 +1668,7 @@ def grid(x, y, z, uv, paint, closed, name):
 
 # --- 산 위의 버려진 성 ------------------------------------------------------------
 
+CLEAR = (0.02, 0.02, 0.05, 0.05)  # 불빛이 쓰는, 회벽 그림의 얼룩 없는 네모
 COURSE, STONE = 0.56, 0.72  # 성벽 한 칸의 높이와 폭
 DECK = 5.0  # 다 지은 뒤 이만큼 내려 원점을 마당 가까이에 둔다
 
@@ -1596,8 +1705,10 @@ def line(*corner):
     return np.array(points), np.array(ways)
 
 
-def masonry(path, base, solid, thick=0.9, taper=0.0, seed=0, inside=4):
-    """칸마다 채우고 비운 돌벽. `solid[칸, 단]`은 0 빈 데, 1 돌, 2 어두운 창이다. 드러난 면만 만들고 안쪽은 꼭대기의 `inside`단만 만든다."""
+def masonry(path, base, solid, thick=0.9, taper=0.0, seed=0, inside=4, ground=None):
+    """칸마다 채우고 비운 돌벽. `solid[칸, 단]`은 0 빈 데, 1 돌, 2 어두운 창이다. 드러난 면만 만들고 안쪽은 꼭대기의 `inside`단만 만든다.
+
+    `ground`는 다른 벽 위에 얹은 벽의 땅 높이다. 없으면 땅에 선 벽이라 맨 아랫단을 땅속으로 늘인다."""
     points, ways = path
     solid = np.asarray(solid)
     n, rows = solid.shape
@@ -1606,6 +1717,9 @@ def masonry(path, base, solid, thick=0.9, taper=0.0, seed=0, inside=4):
     dice = np.random.default_rng(seed)
     jitter = dice.normal(0, 0.035, (n + 1, rows + 1, 2))
     lift = dice.normal(0, 0.05, (n + 1, rows + 1))
+    lift[:, 0] = -2.2 if ground is None else 0
+    if ground is not None:
+        jitter[:, 0] = 0
     if shut:
         jitter[-1], lift[-1] = jitter[0], lift[0]
     run = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(points, axis=0), axis=1))])
@@ -1615,11 +1729,11 @@ def masonry(path, base, solid, thick=0.9, taper=0.0, seed=0, inside=4):
         return (w[0], base + j * COURSE + lift[i, j], w[1])
     p, uv, shade = [], [], []
     tile = 3.0
-    shift = dice.random(2)
+    shift = dice.random((rows // 3 + 1, 2))  # 세 단마다 그림을 옮겨 같은 돌이 줄지어 보이지 않게 한다
 
     def face(quad, flat, tone):
         p.extend(quad)
-        uv.extend((shift[0] + a / tile, shift[1] - b / tile) for a, b in flat)
+        uv.extend(shift[j // 3] + (a / tile, -b / tile) for a, b in flat)
         shade.append(tone)
     full = lambda i, j: 0 <= j < rows and (0 <= i < n or shut) and solid[i % n, j] > 0
     last = np.array([max([j for j in range(rows) if solid[i, j]], default=-1) for i in range(n)])
@@ -1629,7 +1743,7 @@ def masonry(path, base, solid, thick=0.9, taper=0.0, seed=0, inside=4):
         for j in range(rows):
             if not solid[i, j]:
                 continue
-            y0, y1 = j * COURSE, (j + 1) * COURSE
+            y0, y1 = j * COURSE + (0 if j else lift[i, 0]), (j + 1) * COURSE
             window = solid[i, j] == 2
             deep = 0.42 if window else 0
             face([at(i, j, deep), at(i + 1, j, deep), at(i + 1, j + 1, deep), at(i, j + 1, deep)], [(u0, y0), (u1, y0), (u1, y1), (u0, y1)], 0.03 if window else dice.uniform(0.74, 1.0))
@@ -1660,11 +1774,24 @@ def masonry(path, base, solid, thick=0.9, taper=0.0, seed=0, inside=4):
     x, y, z = np.moveaxis(out.p, 2, 0)
     top = base + rows * COURSE
     streak = ease(0.0, 0.7, noise((x - z) * 1.1 + seed, y * 0.10, seed + 60) + 0.25) * ease(base, top, y)
-    low = 1 - ease(base, base + 3.5, y + 1.2 * noise(x * 0.5, z * 0.5, seed + 61))
+    foot = base if ground is None else ground
+    low = 1 - ease(foot, foot + 3.5, y + 1.2 * noise(x * 0.5, z * 0.5, seed + 61))
     patch = 0.78 + 0.22 * noise((x + z) * 0.33, y * 0.33, seed + 62)
     out.c *= (patch * (1 - 0.42 * streak))[..., None]
     out.c *= 1 + (np.array((0.62, 0.70, 0.46)) - 1) * np.maximum(low * 0.8, ease(0.4, 0.9, out.n[..., 1]) * 0.7)[..., None]
     return out
+
+
+def corbels(path, y, there, out, steps=2):
+    """내쌓은 단을 받치는 돌. `there`인 칸마다 하나씩 `out`만큼 나온 단의 밑에 물린다."""
+    points, ways = path
+    parts = []
+    for i in np.flatnonzero(there):
+        at, way = (points[i] + points[i + 1]) / 2, ways[i] / np.linalg.norm(ways[i])
+        for deep, down in ((out / 2 + 0.05, 0.17), (out * 0.8 + 0.05, 0.47))[:steps]:  # 아래로 갈수록 짧다
+            spot = at - way * deep
+            parts.append(chunk(0.40, 0.34, out + 0.25 if down < 0.3 else out * 0.6 + 0.25).spin(math.degrees(math.atan2(way[0], way[1]))).move(spot[0], y - down + 0.07, spot[1]).tint(0.85))
+    return parts
 
 
 def tops(n, high, seed, ruin=2.0, teeth=True, lean=None):
@@ -1774,7 +1901,8 @@ def castle():
             crest = np.where((lean is not None) & (crest < 4), 0, crest)
             solid = columns(np.maximum(crest, 1))
             solid[crest < 3] = 0
-            out.append(masonry(wide, y, solid, thick=1.1, seed=seed + 90))
+            out.append(masonry(wide, y, solid, thick=1.1, seed=seed + 90, ground=base))
+            out.extend(corbels(wide, y, crest >= 3, 0.42))
         return base + rows * COURSE
 
     # 둘레의 탑들. 저마다 다르게 무너졌다
@@ -1838,10 +1966,11 @@ def castle():
         top = np.full(n, rows) if k < 2 else tops(n, rows, 71, 3.6, False)
         face = n // 8
         windows = [(face * j + face // 2, a, a + (4 if k else 3), 2) for j in range(8) for a in ((4,) if k == 0 else (3, 9) if k == 1 else (3,)) if (j + k + a) % 3]
-        build(path, y, top, windows, taper=taper, inside=5 if k == 2 else 1)
+        build(path, y, top, windows, taper=taper, inside=5 if k == 2 else 1, ground=7.5 if k else None)
         if k < 2:  # 물러선 턱의 띠
             belt = ring(cx, cz, r - taper * rows * COURSE + 0.28, 8, turn)
-            out.append(masonry(belt, y + (rows - 1) * COURSE, np.ones((count(belt), 1), int), thick=1.3, seed=80 + k))
+            out.append(masonry(belt, y + (rows - 1) * COURSE, np.ones((count(belt), 1), int), thick=1.3, seed=80 + k, ground=7.5))
+            out.extend(corbels(belt, y + (rows - 1) * COURSE, np.ones(count(belt), bool), 0.28, 1))
         for j in range(0, 8):  # 모서리의 버팀기둥
             q = turn - TAU * j / 8
             way = np.array((math.cos(q), math.sin(q)))
@@ -1897,31 +2026,20 @@ def castle():
         right = np.cross((0, 1, 0), n)
         right /= np.linalg.norm(right)
         c = at + n * 0.06
-        lights.append(quads([c - right * 0.2 - (0, 0.42, 0), c + right * 0.2 - (0, 0.42, 0), c + right * 0.2 + (0, 0.42, 0), c - right * 0.2 + (0, 0.42, 0)], [(0, 1, 2, 3)], "Plaster", [(0.1, 0.3), (0.3, 0.3), (0.3, 0.1), (0.1, 0.1)]))
+        lights.append(quads([c - right * 0.2 - (0, 0.42, 0), c + right * 0.2 - (0, 0.42, 0), c + right * 0.2 + (0, 0.42, 0), c - right * 0.2 + (0, 0.42, 0)], [(0, 1, 2, 3)], "Plaster", [(CLEAR[0], CLEAR[3]), (CLEAR[2], CLEAR[3]), (CLEAR[2], CLEAR[1]), CLEAR[:2]]))
     return whole.move(0, -DECK, 0), join(lights).move(0, -DECK, 0), castle_rock()
 
 
 def castle_rock():
-    """성이 선 바위. 위는 뒤로 갈수록 높은 마당이고, 둘레는 갈라진 바윗덩이가 층층이 y = -20까지 내려간다. 산에 박아 세운다."""
-    dice = np.random.default_rng(84)
-    rows, spokes = 20, 72
-    q = TAU * np.arange(spokes) / spokes
-    c, s = np.cos(q), np.sin(q)
-    r = 18.6 * np.linspace(0, 1, rows + 1)[:, None] * (1 + 0.05 * np.cos(2 * q + 1) + 0.04 * np.cos(3 * q + 2))
-    x, z = r * c, r * s
-    deck = lambda x, z: 2.4 - 0.22 * np.clip(z, -14, 16) * ease(3, 14, np.abs(z)) + 0.30 * noise(x * 0.3, z * 0.3, 81)
-    top = grid(x, deck(x, z), z, np.stack([x, z], 2) / 4, np.zeros((rows + 1, spokes, 3)), True, "ground")
-    parts = [top]
-    for level, (far, high, low, many) in enumerate(((17.4, 0.4, -7.5, 21), (19.6, -3.6, -11.5, 23), (21.4, -8.0, -15.0, 22), (21.2, -12.5, -19.0, 21))):
-        for k in range(many):
-            a = (k + 0.5 * (level % 2) + dice.uniform(-0.22, 0.22)) * TAU / many
-            x, z = far * math.cos(a), far * math.sin(a)
-            peak = float(deck(np.array(x), np.array(z))) - 2.4 + high + (dice.uniform(0.3, 1.5) if level == 0 else dice.uniform(-1.2, 2.2))
-            tall = peak - low + dice.uniform(0, 1.5)
-            w = TAU * far / many * dice.uniform(1.05, 1.65)
-            m = slab((w, tall, dice.uniform(5.0, 7.5)), int(dice.integers(1 << 30)), 4, 14).spin(dice.uniform(-6, 6), "z").spin(dice.uniform(-7, 3), "x")
-            parts.append(m.spin(90 - math.degrees(a) + dice.uniform(-16, 16)).move(x, peak - tall / 2, z))
-    return outcrop(parts, 87)
+    """성이 선 바위. 위는 뒤로 갈수록 높은 마당이고, 그 끝이 한 장으로 꺾여 켜와 절리로 갈라진 낭떠러지가 y = -20.8까지 내려간다. 산에 박아 세운다."""
+    def height(x, z):
+        far, q = np.hypot(x, z), np.arctan2(z, x)
+        deck = 2.4 - 0.22 * np.clip(z, -14, 16) * ease(3, 14, np.abs(z)) + 0.30 * noise(x * 0.3, z * 0.3, 81)
+        rim = 19.3 * (1 + 0.025 * np.cos(2 * q + 1) + 0.02 * np.cos(3 * q + 2)) + 0.8 * noise(np.cos(q) * 5 + 9, np.sin(q) * 5 + 9, 82) + 0.5 * noise(x * 0.7, z * 0.7, 83)
+        out = far - rim
+        wide = 1 + 0.45 * noise(np.cos(q) * 4 + 30, np.sin(q) * 4 + 30, 84)  # 턱의 폭은 자리마다 다르다
+        return np.maximum(-20.8, deck - np.interp(out / wide, (-0.6, 0, 0.9, 2.0, 2.9, 4.1, 5.2, 6.0), (0, 0.4, 7.0, 8.0, 14.0, 15.2, 22.0, 24.0)))
+    return outcrop([carve(*drape(height, 0.0, 23.6, 720, 210), ((2.9, 85), (0.95, 86)), 18000, 1.0, 32)], 87)
 
 
 # --- 그림 ------------------------------------------------------------------------
@@ -1937,7 +2055,7 @@ PLACE = {"MI_tkokecnya": ("Plaster", None), M + "Wall_udsreafdw_2K": ("Pair", No
          "MI_Campfire_uenpfeifa_2K": ("Grave", 0), "MI_Chopped_Wood_Pile_rlCaz_2K": ("Grave", 1), "MI_Old_Gravestone_wjuvdfeqx_2K": ("Grave", 2), "MI_Mossy_Gravestone_wjuvdeuqx_2K": ("Grave", 3),
          "MI_Round_Hay_Bale_rlCay_2K": ("Field", 0), "MI_Modular_Fence_ufflaitdw_2K": ("Field", 1), "MI_BlackAlder_Trunk_02": ("Field", 2), "MI_Burnt_Firewood_Pack_udyjbjxva_2K": ("Field", 3),
          "MI_BlackAlder_Tileable": ("Bark", None), "MI_BlackAlder_TwoSided": ("Leaves", None),
-         "MI_Grass_Clumps_rbojr_2K_S_Grass_Clumps_rbojr_Var1_lod1": ("Grass", 0), "MI_Grass_Clumps_rbojr_2K_S_Grass_Clumps_rbojr_Var2_lod1": ("Grass", 1), "MI_Grass_Clumps_rbojr_2K_S_Grass_Clumps_rbojr_Var3_lod1": ("Grass", 2), "MI_BlackAlder_Sapling_TwoSided_SM_BlackAlder_Sapling_01": ("Grass", 3),
+         "MI_BlackAlder_Sapling_TwoSided_SM_BlackAlder_Sapling_01": ("Grass", 3),
          "MI_vgztealha": ("Plants", 0), "flower_02_04_Mat_flower_02_04": ("Plants", 1), "flower_05_05_Mat_flower_05_05": ("Plants", 2)}
 # 오리나무들은 저마다 뭉개진 그림을 구워 갖고 있어, 첫 UV로 원래의 잎과 껍질 그림을 함께 쓴다
 ALDER = {"_Tileable": ("Bark", None), "_TwoSided": ("Leaves", None), "_Trunk": ("Field", 2)}
@@ -1966,7 +2084,7 @@ def tileable(p, box):
     return crop
 
 
-def quilt(p):
+def quilt(p, color=False):
     """성벽 그림에서 뭉개지지 않은 네 조각을 부드럽게 겹쳐 끝과 끝이 이어지는 한 장으로 엮는다. 한 장이 3.3m쯤이다."""
     patches = ((48, 768, 492, 1008), (604, 750, 985, 1012), (52, 30, 402, 285), (728, 455, 1004, 700))
     cols, rows, wide, high = 3, 4, 420, 300
@@ -1982,7 +2100,14 @@ def quilt(p):
             to = (np.arange(wide) + c * SIZE // cols + 97 * r) % SIZE
             total[at[:, None], to] += p[i[:, None], j] * mask
             weight[at[:, None], to] += mask
-    return total / weight
+    p = total / weight
+    if color:  # 허옇게 뭉친 데가 3m마다 되풀이되어 보이지 않게 고르고 누른다
+        light = p[..., :3] @ (0.3, 0.59, 0.11)
+        p[..., :3] *= (np.clip(light.mean() / soften(light, 16), 0.5, 1.4) ** 0.7)[..., None]
+        light = p[..., :3] @ (0.3, 0.59, 0.11)
+        top = light.mean() * 1.3
+        p[..., :3] *= (np.where(light > top, top + 0.2 * (light - top), light) / np.maximum(light, 1e-6))[..., None]
+    return p
 
 
 def bleed(p):
@@ -2093,16 +2218,41 @@ def ruin(base, skin, under, seed, lost, tile=2):
     return base, skin
 
 
+def standing(slot):
+    """그림의 점마다 벽에서 아래인 쪽: 0 그림의 아래, 1 왼쪽, 2 위, 3 오른쪽. 그만큼 왼쪽으로 90도씩 돌리면 바로 선다."""
+    m = WALLS[slot][0]
+    m = m[m.n[:, 0, 2] > 0.6]
+    e, d = m.p[:, 1:, :2] - m.p[:, :1, :2], m.u[:, 1:] - m.u[:, :1]
+    area = e[:, 0, 0] * e[:, 1, 1] - e[:, 1, 0] * e[:, 0, 1]
+    up = (d[:, 1] * e[:, 0, :1] - d[:, 0] * e[:, 1, :1]) * np.sign(area)[:, None]  # 벽에서 오를 때 그림에서 가는 쪽
+    way = np.where(np.abs(up[:, 0]) > np.abs(up[:, 1]), np.where(up[:, 0] > 0, 1, 3), np.where(up[:, 1] > 0, 2, 0))
+    out = np.full((SIZE, SIZE), np.bincount(way, np.abs(area), 4).argmax())
+    for k, t in zip(way, m.u * SIZE):
+        (x0, y0), (x1, y1) = np.clip(np.floor(t.min(0) - 2), 0, SIZE).astype(int), np.clip(np.ceil(t.max(0) + 2), 0, SIZE).astype(int)
+        y, x = np.mgrid[y0:y1, x0:x1] + 0.5
+        side_ = np.stack([(b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]) for a, b in zip(t, np.roll(t, -1, 0))])
+        out[y0:y1, x0:x1][(side_ >= -2).all(0) | (side_ <= 2).all(0)] = k
+    return out
+
+
+def rolled(base, skin, k):
+    """그림 한 쌍을 왼쪽으로 90도씩 k번 돌린다. 법선도 함께 돈다."""
+    base, skin = np.rot90(base, k).copy(), np.rot90(skin, k).copy()
+    for _ in range(k % 4):
+        skin[..., 0], skin[..., 1] = 1 - skin[..., 1], skin[..., 0].copy()
+    return base, skin
+
+
 def halve_free(p, tile):
     """되풀이해 줄여 읽기 전에 그만큼 흐린다."""
     return np.dstack([soften(p[..., k], 0.45 * tile) for k in range(p.shape[2])])
 
 
 # 때와 햇볕에 바랜 살림: 원본 재질의 이름 → (남길 채도, 곱할 색)
-FADED = {"MI_Chopped_Wood_Pile": (0.35, (0.50, 0.49, 0.46)), "MI_Round_Hay_Bale": (0.45, (0.62, 0.60, 0.52)), "MI_Old_Wooden_Trough": (0.30, (0.55, 0.55, 0.52)), "MI_Old_Wooden_Carafe": (0.45, (0.66, 0.66, 0.63)), "MI_Old_Wooden_Bench_uch": (0.45, (0.70, 0.70, 0.67)),
+FADED = {"MI_Chopped_Wood_Pile": (0.35, (0.50, 0.49, 0.46)), "MI_Round_Hay_Bale": (0.28, (0.56, 0.55, 0.50)), "MI_Old_Wooden_Trough": (0.30, (0.55, 0.55, 0.52)), "MI_Old_Wooden_Carafe": (0.45, (0.66, 0.66, 0.63)), "MI_Old_Wooden_Bench_uch": (0.45, (0.70, 0.70, 0.67)),
          "MI_Campfire": (0.35, (0.62, 0.62, 0.62)), "MI_Wooden_Wheel": (0.5, (0.72, 0.71, 0.68)), "MI_Japanese_Wooden_Well_Roof": (0.42, (0.80, 0.82, 0.80)), "MI_Roof_Tiles": (0.55, (0.86, 0.86, 0.84)), "MI_Weathered_Wood_Slate": (0.8, (0.92, 0.92, 0.90)),
          "MI_Modular_Building_Door": (0.5, (0.78, 0.78, 0.75)), M + "Door_ueoqceudw": (0.6, (0.9, 0.9, 0.9)), "MI_Wooden_Barrel": (0.6, (0.95, 0.95, 0.93)),
-         "MI_Grass_Clumps": (0.30, (1.02, 0.94, 0.70)), "MI_BlackAlder_TwoSided": (0.45, (1.05, 0.90, 0.62)), "MI_BlackAlder_Sapling": (0.5, (0.95, 0.84, 0.60)), "flower_05": (0.6, (0.8, 0.78, 0.7))}
+         "MI_vgztealha": (0.55, (0.72, 0.70, 0.58)), "flower_02": (0.5, (0.72, 0.68, 0.60)), "MI_BlackAlder_TwoSided": (0.45, (1.05, 0.90, 0.62)), "MI_BlackAlder_Sapling": (0.5, (0.95, 0.84, 0.60)), "flower_05": (0.6, (0.8, 0.78, 0.7))}
 
 
 def surfaces(a):
@@ -2128,11 +2278,17 @@ def surfaces(a):
         if name.endswith(("udsreafdw_2K", "uewiaiqdw_2K")):  # 덧문의 주황빛을 가라앉힌다
             grey = (base[..., :3] @ (0.3, 0.59, 0.11))[..., None]
             base[..., :3] = grey + (base[..., :3] - grey) * 0.6
+        if name == "MI_vgztealha":  # 수국은 마른 채 매달렸다. 잎은 덩굴도 쓰므로 꽃의 파란 데만 바랜다
+            dry = ease(-0.02, 0.10, base[..., 2] - base[..., 1])[..., None]
+            grey = (base[..., :3] @ (0.3, 0.59, 0.11))[..., None]
+            base[..., :3] = base[..., :3] * (1 - dry) + (base[..., :3] * 0.1 + grey * 0.9) * (0.95, 0.76, 0.56) * dry
         for key, (keep, by) in FADED.items():
             if name.startswith(key):
                 fade(base, keep, by)
         if slot in CUT:
             base = bleed(base)
+        if "Alder" in name or slot == "Plants":  # 껍질과 잎은 번들거리지 않는다
+            skin[..., 2] = np.maximum(skin[..., 2], 0.88)
         if cell is None:
             out[slot] = (base, skin)
             continue
@@ -2152,18 +2308,23 @@ def surfaces(a):
     # 성벽과 드러난 막돌. 붉은 돌은 잿빛으로 누른다
     base, skin = a.surface("MI_Castle_Wall_sctv3_2K")
     fade(base, 0.38, (0.98, 0.98, 0.96))
-    out["Rubble"] = (quilt(base), quilt(skin))
+    out["Rubble"] = (quilt(base, True), quilt(skin))
     rubble = tuple(p[..., :3] for p in out["Rubble"])
     lath = laths(out, 5)
     # 회벽: (떨어져 나간 몫, 밑의 것, 밑의 것을 되풀이하는 수)
     fresh = {k: out[k] for k in ("Plain", "Frame")}
-    for k, (slot, lost, under, tile) in enumerate((("Pair", 0.24, rubble, 1), ("Tall", 0.20, lath, 1), ("Wide", 0.22, rubble, 1), ("Plain", 0.17, rubble, 1), ("Door", 0.18, rubble, 1), ("Gable", 0.20, lath, 1), ("Frame", 0.22, lath, 1), ("PlainB", 0.42, rubble, 1), ("FrameB", 0.46, rubble, 1))):
+    for k, (slot, share, under, tile) in enumerate((("Pair", 0.24, rubble, 1), ("Tall", 0.20, lath, 1), ("Wide", 0.22, rubble, 1), ("Plain", 0.17, rubble, 1), ("Door", 0.18, rubble, 1), ("Gable", 0.20, lath, 1), ("Frame", 0.22, lath, 1), ("PlainB", 0.42, rubble, 1), ("FrameB", 0.46, rubble, 1))):
         base, skin = fresh[slot[:-1]] if slot.endswith("B") else out[slot]
-        out[slot] = ruin(base, skin, under, 300 + 17 * k, lost, tile)
+        way = standing(slot)
+        done = [p.copy() for p in (base, skin)]
+        for turn in np.unique(way):
+            for p, q in zip(done, rolled(*ruin(*rolled(base, skin, turn), under, 300 + 17 * k, share, tile), -turn)):
+                p[way == turn] = q[way == turn]
+        out[slot] = tuple(done)
     # 등불의 유리가 쓰는 네모는 맑게 둔다
     base, skin = out["Plaster"]
     y, x = np.mgrid[:SIZE, :SIZE] / SIZE
-    clean = (1 - ease(0.11, 0.17, np.maximum(np.abs(x - 0.2), np.abs(y - 0.2))))[..., None]
+    clean = (1 - ease(0.022, 0.034, np.maximum(np.abs(x - 0.035), np.abs(y - 0.035))))[..., None]
     old, bump = ruin(base, skin, rubble, 901, 0.20, 1)
     out["Plaster"] = (base * clean + old * (1 - clean), skin * clean + bump * (1 - clean))
     assert sorted(out) == sorted(SLOTS)
@@ -2204,7 +2365,7 @@ def write(path, meshes, sheets):
         cut = slot in CUT
         for name, data, alpha in ((slot, base, cut), (slot + "Skin", encode(np.clip(skin, 0, 1)), False)):
             out["textures"].append({"source": len(out["images"])})
-            out["images"].append({"name": name, "mimeType": "image/png" if alpha else "image/jpeg", "bufferView": view(picture_bytes(data, alpha, 66 if name.endswith("Skin") else 74))})
+            out["images"].append({"name": name, "mimeType": "image/png" if alpha else "image/jpeg", "bufferView": view(picture_bytes(data, alpha, 54 if name.endswith("Skin") else 74))})
         k = len(out["textures"]) - 2
         out["materials"].append({"name": slot, "pbrMetallicRoughness": {"baseColorTexture": {"index": k}, "metallicFactor": 0}, "normalTexture": {"index": k + 1}} | ({"alphaMode": "MASK", "alphaCutoff": 0.333, "doubleSided": True} if cut else {}))
     out["materials"].append({"name": "Earth", "pbrMetallicRoughness": {"metallicFactor": 0}})
@@ -2247,10 +2408,10 @@ def build(a, b):
     near = corner.p.mean(1)
     front = corner[(near[:, 2] > -0.2) & (near[:, 0] > 0.0)].crop(0, 1, 0, 2)
     left = corner[(near[:, 0] < 0.2) & (near[:, 2] < 0.0)].spin(90).crop(-1, 0, 0, 2)
-    WALLS = {"Pair": (smooth(a.mesh(scan + "Wall_udsreafdw"), 50, 900), 3), "Tall": (smooth(a.mesh(scan + "Wall_uewiaiqdw"), 50, 800), 1), "Wide": (smooth(a.mesh(scan + "Wall_uewibaydw"), 50, 800), 2), "Plain": (a.mesh(scan + "Wall_udsrededw"), 2),
-             "Door": (smooth(a.mesh(scan + "Door_ueoqaewdw"), 50, 1300), 1.5), "BigDoor": (smooth(a.mesh(scan + "Door_ueoqceudw"), 50, 1100), 3), "Gable": (smooth(a.mesh(scan + "Gable_udsreiudw"), 50, 1000).move(0.02, 0, 0), 4.3), "Frame": (join([left, front]).move(1, 0, 0), 2)}
-    WALLS["Plain"] = (smooth(WALLS["Plain"][0], 50, 420), 2)
-    WALLS["Frame"] = (smooth(WALLS["Frame"][0], 50, 560), 2)
+    WALLS = {"Pair": (smooth(a.mesh(scan + "Wall_udsreafdw"), 50, 700), 3), "Tall": (smooth(a.mesh(scan + "Wall_uewiaiqdw"), 50, 450), 1), "Wide": (smooth(a.mesh(scan + "Wall_uewibaydw"), 50, 550), 2), "Plain": (a.mesh(scan + "Wall_udsrededw"), 2),
+             "Door": (smooth(a.mesh(scan + "Door_ueoqaewdw"), 50, 1000), 1.5), "BigDoor": (smooth(a.mesh(scan + "Door_ueoqceudw"), 50, 480), 3), "Gable": (smooth(a.mesh(scan + "Gable_udsreiudw"), 50, 800).move(0.02, 0, 0), 4.3), "Frame": (join([left, front]).move(1, 0, 0), 2)}
+    WALLS["Plain"] = (smooth(WALLS["Plain"][0], 50, 340), 2)
+    WALLS["Frame"] = (smooth(WALLS["Frame"][0], 50, 440), 2)
     for name in ("Plain", "Frame"):
         m = WALLS[name][0]
         WALLS[name + "B"] = (Mesh(m.p, m.n, m.u, SLOTS.index(name + "B")), 2)
@@ -2304,7 +2465,7 @@ def build(a, b):
     low, high = (np.unique(np.round(lamp.p[glass].reshape(-1, 3)[np.abs(lamp.p[glass].reshape(-1, 3)[:, 1] - y) < 0.002], 4), axis=0) for y in (1.974, 2.179))
     bars = [block(0.009, np.linalg.norm(t - f), 0.009, "Iron").turn(basis(t - f, (f[0], 0, f[2])), (f + t) / 2) for f in low for t in [high[np.argmin(np.linalg.norm(high[:, [0, 2]] / 0.107 - f[[0, 2]] / 0.063, axis=1))]]]
     out["VilLamp"] = join([wood(lamp[~glass], "Iron", "y")] + bars)
-    out["VilLampGlass"] = fit(lamp[glass], "Plaster", (0.1, 0.1, 0.3, 0.3))
+    out["VilLampGlass"] = fit(lamp[glass], "Plaster", CLEAR)
     out["VilMound"] = smooth(b.mesh("S_Mossy_Mounds", 0.01), 60)
     out["VilRocks"] = smooth(b.mesh("xjijdiz_tier_2", 0.01), 60)
     for name in ("VilMound", "VilRocks"):
@@ -2318,8 +2479,7 @@ def build(a, b):
         leaf = m.m == SLOTS.index("Leaves")
         label = pieces(m[leaf])
         out[name] = join([m[~leaf], m[leaf][np.random.default_rng(seed).random(label.max() + 1)[label] < 0.66]])
-    sparse = lambda m, keep, seed: (lambda label: m[np.random.default_rng(seed).random(label.max() + 1)[label] < keep])(pieces(m))
-    out |= {"VilSapling": A("SM_BlackAlder_Sapling_01", 2.0), "VilGrassA": sparse(A("S_Grass_Clumps_rbojr_Var1", 1.5), 0.62, 1), "VilGrassB": sparse(A("S_Grass_Clumps_rbojr_Var2", 1.5), 0.85, 2), "VilGrassC": sparse(A("S_Grass_Clumps_rbojr_Var3", 1.5), 0.7, 3),
+    out |= {"VilSapling": A("SM_BlackAlder_Sapling_01", 2.0), "VilGrassA": clump(16, 9, 0.36), "VilGrassB": clump(7, 8, 0.30), "VilGrassC": clump(11, 9, 0.32),
             "VilHydrangea": hydrangea(), "VilLupin": lupin(A("flower_02_04", 1.6), 800), "VilDaisy": A("flower_05_05", 1.8)}
     age(out)
     out |= {"VilDeadTree": dead_tree(tree("SM_BlackAlder_Forest_04_PP", 0.78)), "VilWeeds": weeds(), "VilIvy": ivy(1.5, 2.0, 7, 420), "VilStoneWallB": tumbled(out["VilStoneWall"]), "VilStoneHeap": weather(heap(70, 0.95, 0.55, "Stone").foot(), damp=0.3, seed=800), "VilFenceB": rotten_fence()}
@@ -2338,7 +2498,7 @@ def age(out):
     out["VilGrave"] = out["VilGrave"].spin(6.5, "z").spin(-4, "x").move(0, -0.03, 0)
     out["VilCross"] = out["VilCross"].spin(-7.5, "z").spin(5, "x").move(0, -0.04, 0)
     out["VilFence"] = out["VilFence"].spin(1.5, "z").spin(4, "x").foot()
-    out["VilHay"] = out["VilHay"].scale(1.0, 0.90, 1.0)  # 썩어 내려앉았다
+    out["VilHay"] = slumped(out["VilHay"])
     for seed, (name, m) in enumerate(out.items()):
         if name in done:
             continue
@@ -2375,6 +2535,23 @@ def split_barrel(m):
     base = quads([(0.23 * math.cos(a), 0.06, 0.23 * math.sin(a)) for a in t[::-1]] + [(0, 0.06, 0)], [(i, (i + 1) % n, n) for i in range(n)])
     stave = [block(0.085, 0.62, 0.018, "Dark").spin(4, "z").spin(70, "x").spin(25).move(0.42, 0.05, 0.36), block(0.08, 0.5, 0.018, "Dark").spin(82, "x").spin(-40).move(0.10, 0.02, 0.50)]
     return join([m, wood(skin, "Dark", "y").tint(0.30), wood(base, "Dark", "x").tint(0.25)] + stave)
+
+
+def slumped(m):
+    """썩어 한쪽으로 주저앉고 옆구리가 터진 건초 더미. 굴대는 x다."""
+    m = refine(m, 0.14)
+    x, y, z = np.moveaxis(m.p, 2, 0)
+    v = y / 1.47
+    low = 0.90 - 0.17 * ease(-0.5, 0.8, x + 0.25 * noise(z * 2, x * 0, 71))
+    tear = np.exp(-(((x - 0.25) / 0.26) ** 2 + ((z - 0.42) / 0.30) ** 2)) * ease(0.35, 0.8, v)
+    lump = 0.055 * noise(x * 4 + 3, y * 4 + z * 3, 72) + 0.03 * noise(x * 9, y * 9 - z * 8, 73)
+    r = np.hypot(y - 0.73, z) + 1e-6
+    wide = 1 + 0.17 * (1 - v) ** 2
+    p = np.stack([x * (1 + 0.10 * (1 - v)) + lump, np.maximum((y + (y - 0.73) / r * lump) * low - 0.34 * tear, 0), (z + z / r * lump) * wide - 0.16 * tear], 2)
+    m = smooth(Mesh(p, m.n, m.u, m.m), 75).tint(0.92)
+    straw = [tuft(5, rng.uniform(0.2, 0.42), 0.05, tone=(0.80, 0.74, 0.60)).spin(rng.uniform(55, 88), "x").spin(rng.uniform(0, 360)) for _ in range(26)]
+    spots = [(0.25 + rng.normal(0, 0.16), rng.uniform(0.65, 0.95), 0.48) if k < 9 else (rng.uniform(-0.8, 0.9), 0.03, rng.choice([-1, 1]) * rng.uniform(0.55, 0.9)) for k in range(26)]
+    return join([m] + [t.move(*at) for t, at in zip(straw, spots)])
 
 
 def spokeless(m):
