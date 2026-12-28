@@ -134,6 +134,7 @@ fn numpad(key: KeyCode) -> KeyCode {
         KeyCode::Numpad9 => 11,
         KeyCode::NumpadMultiply => 12,
         KeyCode::NumpadDivide => 13,
+        KeyCode::NumpadDecimal => return SHEETS[1],
         _ => return key,
     };
     KEYS[1][action]
@@ -142,6 +143,8 @@ fn numpad(key: KeyCode) -> KeyCode {
 /// 마우스가 1픽셀 움직일 때와 오른쪽 스틱을 끝까지 기울여 1초 동안 도는 각도(라디안).
 const MOUSE: f32 = 0.0024;
 const STICK: f32 = 2.9;
+/// 능력치와 가방의 창을 여는 키. 컨트롤러는 Select다.
+const SHEETS: [KeyCode; 2] = [KeyCode::KeyI, KeyCode::Equal];
 /// 돌려 둔 화면을 앞으로 되돌리는 키. 가운데 버튼도 같다.
 const CENTER: KeyCode = KeyCode::KeyC;
 
@@ -449,7 +452,8 @@ impl App {
             match event.event {
                 EventType::ButtonPressed(Button::Start, _) if self.world.finished.is_some() => self.restart(),
                 EventType::ButtonPressed(button, code) if self.enters(button, code) => self.join(device),
-                EventType::ButtonPressed(Button::Select, _) if self.devices[1] == Some(device) => {
+                // 놀 때의 Select는 능력치 창을 여므로 메뉴를 연 뒤에만 나간다.
+                EventType::ButtonPressed(Button::Select, _) if self.devices[1] == Some(device) && self.world.menu.is_some() && !self.world.sheet => {
                     self.devices[1] = None;
                     self.world.leave(1);
                 }
@@ -485,6 +489,9 @@ impl App {
                 jump: now('j'),
                 spell: now('q'),
                 other: now('w'),
+                menu: now('m'),
+                sheet: now('i'),
+                swap: now('b'),
                 pick: ['1', '2', '3', '4'].iter().position(|&c| now(c)).map(|n| ELEMENTS[n]),
                 ..Input::default()
             };
@@ -515,6 +522,7 @@ impl App {
                     dash,
                     swap,
                     menu,
+                    sheet: self.keys.contains(&SHEETS[set]),
                     spell,
                     next,
                     other,
@@ -543,6 +551,7 @@ impl App {
                     dash: down(Deed::Dash),
                     swap: down(Deed::Swap),
                     menu: down(Deed::Menu),
+                    sheet: pad.is_pressed(Button::Select),
                     spell: down(Deed::Spell),
                     next: quick.next,
                     other: down(Deed::Other),
@@ -1139,6 +1148,7 @@ struct Before {
     tick: u32,
     players: [Option<Player>; 2],
     menu: Option<[usize; 2]>,
+    sheet: bool,
     bag: [Option<usize>; 2],
     finished: bool,
     fighting: bool,
@@ -1156,6 +1166,7 @@ impl Before {
             tick: world.tick,
             players: world.players.clone(),
             menu: world.menu,
+            sheet: world.sheet,
             bag: world.bag,
             finished: world.finished.is_some(),
             fighting: floor.is_some_and(|f| f.fighting().is_some()),
@@ -1211,7 +1222,7 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
             Speaker::Peddler(_) => 6,
         }));
     }
-    if (now.menu, now.bag) != (before.menu, before.bag) {
+    if (now.menu, now.sheet, now.bag) != (before.menu, before.sheet, before.bag) {
         heard.push(Effect::Select);
     }
     // 문은 규칙을 멈춘 연출에서도 열린다.
@@ -1413,7 +1424,7 @@ fn main() {
         // 화면에 키보드 버튼을 보여 준다. 입력은 자동이라 쓰이지 않는다.
         app.devices = [Some(Device::Keyboard(0)), Some(Device::Keyboard(1))];
     }
-    // 확인용. `--at=x,y,z`: 발을 그 자리에 두고 가만히 선다. `--press=s60,a90`: 그 틱에 특수 동작(s), 공격(a), 점프(j), 원소 스킬(q), 짝의 스킬(w)을 누르고 1~4로 원소를 고른다.
+    // 확인용. `--at=x,y,z`: 발을 그 자리에 두고 가만히 선다. `--press=s60,a90`: 그 틱에 특수 동작(s), 공격(a), 점프(j), 원소 스킬(q), 짝의 스킬(w), 메뉴(m), 능력치 창(i), 무기 바꾸기(b)를 누르고 1~4로 원소를 고른다.
     if let Some(at) = std::env::args().find_map(|a| a.strip_prefix("--at=").map(str::to_owned)) {
         let at: Vec<f32> = at.split(',').map(|v| v.parse().expect("--at에는 x,y,z를 적어 주세요")).collect();
         app.world.stand(Vec3::from_slice(&at));
@@ -1449,8 +1460,8 @@ mod tests {
         use KeyCode::*;
         let pad = [Numpad8, Numpad5, Numpad4, Numpad6, Numpad0, NumpadAdd, Numpad1, Numpad2, Numpad3, Numpad7, NumpadSubtract, Numpad9, NumpadMultiply, NumpadDivide];
         assert_eq!(pad.map(numpad), KEYS[1]);
-        assert_eq!(numpad(NumpadEnter), Enter);
-        let all = [KEYS.concat(), PICKS.concat()].concat();
+        assert_eq!((numpad(NumpadEnter), numpad(NumpadDecimal)), (Enter, SHEETS[1]));
+        let all = [KEYS.concat(), PICKS.concat(), SHEETS.to_vec()].concat();
         for (n, &key) in all.iter().enumerate() {
             assert_eq!(numpad(key), key);
             assert!(!all[..n].contains(&key) && key != CENTER, "{key:?}를 두 번 쓴다");
