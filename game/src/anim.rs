@@ -76,7 +76,7 @@ struct Strike {
     /// 앞의 동작이 끝날 무렵 `from`에서 감기 시작해 `coil`에서 멈춘다.
     from: f32,
     coil: f32,
-    /// 방울이 떠나는 장면과, 휘두른 힘이 다하는 장면.
+    /// 공격이 떠나는 장면과, 휘두른 힘이 다하는 장면.
     hit: f32,
     end: f32,
     /// 휘두른 힘으로 온몸이 도는 바퀴 수. x는 앞뒤, y는 좌우다.
@@ -96,7 +96,7 @@ const STRIKE: Strike = Strike { clip: Clip::Hook, from: 2.0, coil: 6.0, hit: 7.7
 const COMBO: [[Strike; 4]; 2] = [
     [
         Strike { lunge: 0.16, ..STRIKE },
-        Strike { clip: Clip::Back, from: 2.0, coil: 6.2, hit: 7.55, end: 13.0, lunge: 0.12, ..STRIKE },
+        Strike { clip: Clip::Rise, from: 2.0, coil: 5.6, hit: 7.15, end: 12.0, lunge: 0.12, ..STRIKE },
         Strike { clip: Clip::Whirl, from: 2.0, coil: 18.6, hit: 20.2, end: 27.0, lunge: 0.16, ..STRIKE },
         Strike { clip: Clip::Chop, from: 5.0, coil: 10.5, hit: 12.9, end: 18.0, hop: 0.14, lunge: 0.2, both: true, slam: true, ..STRIKE },
     ],
@@ -108,8 +108,19 @@ const COMBO: [[Strike; 4]; 2] = [
     ],
 ];
 
-/// 규칙의 방울은 누른 틱에 떠난다. 고리는 이만큼 뒤에 앞을 가른다.
+/// 규칙의 공격은 누른 틱에 떠난다. 무기는 이만큼 뒤에 앞을 가른다.
 const WHIP: f32 = 2.0;
+/// 칼집에 든 검을 뽑느라 첫 베기가 더 늦는 틱.
+const DRAW: f32 = 6.0;
+/// 칼집을 따라 곧게 뽑는 길이. 팔이 짧아 칼끝은 휘두르면서 빠져나온다.
+const PULL: f32 = 0.45;
+/// 칼자루를 쥔 손이 검의 날에서 돌아간 각과, 검을 넣기 전에 칼끝을 앞에서 뒤로 돌리는 각.
+const ROLL: f32 = 1.3;
+const SWEEP: f32 = 2.6;
+/// 서서 검을 넣는 틱과, 다른 일을 하며 얼른 넣는 틱.
+const SHEATHE: [f32; 2] = [46.0, 12.0];
+/// 뽑는 동안 공격이 나오는 자리. 첫 베기가 앞을 가를 때 날이 지나는 곳이다.
+const AHEAD: Vec3 = Vec3::new(0.05, 0.5, -0.62);
 /// 쿨타임이 끝나고도 이만큼 쉬면 처음부터 다시 잇는다.
 const LAPSE: f32 = 36.0;
 /// 싸울 자세로 버티는 틱.
@@ -122,7 +133,7 @@ const CRASH_TICKS: f32 = 30.0;
 const TUMBLE_TICKS: u32 = 20;
 const HURT_TICKS: u32 = 20;
 const BRAKE_TICKS: u32 = 16;
-/// 고리의 자취를 한 틱에 나누는 수.
+/// 무기의 자취를 한 틱에 나누는 수.
 pub const PATH: usize = 12;
 
 /// 0에서 1로 부드럽게 오른다.
@@ -137,7 +148,7 @@ fn heavy(beat: f32) -> f32 {
 }
 
 impl Strike {
-    /// 내리찍은 대롱이 땅에 닿는 틱. 앞으로 도는 동작은 다 돌아 내려선 순간이다.
+    /// 내리찍은 무기가 땅에 닿는 틱. 앞으로 도는 동작은 다 돌아 내려선 순간이다.
     fn land(&self, beat: f32) -> f32 {
         (if self.spin.x != 0.0 { (beat * 0.5).min(14.0) + 1.0 } else { beat * 0.25 + 2.5 }).round()
     }
@@ -352,7 +363,7 @@ impl Skeleton {
         self.heaving(part.clamp(0.0, 2.0))
     }
 
-    /// 두 손으로 대롱을 치켜들어(0) 앞으로 넘기고(1) 땅까지 내리찍은(2) 자세.
+    /// 두 손으로 무기를 치켜들어(0) 앞으로 넘기고(1) 땅까지 내리찍은(2) 자세.
     fn heaving(&self, part: f32) -> Pose {
         let key = |a: Vec3, b: Vec3, c: Vec3| if part < 1.0 { a.lerp(b, part) } else { b.lerp(c, part - 1.0) };
         let v = Vec3::new;
@@ -426,7 +437,7 @@ impl Skeleton {
         pose.turns[foot] = shin_turn.inverse() * turn(foot);
     }
 
-    /// 한 주먹으로 땅을 짚고 무릎을 꿇은 자세. 대롱은 뒤로 치켜든다.
+    /// 한 주먹으로 땅을 짚고 무릎을 꿇은 자세. 오른손은 뒤로 치켜든다.
     fn kneeling(&self) -> Pose {
         let mut pose = self.still(Clip::Throw, 15.0);
         for (name, turn) in [("Hips", Quat::from_rotation_x(-0.5)), ("Spine", Quat::from_rotation_x(-0.6)), ("Head", Quat::from_rotation_x(0.8))] {
@@ -444,7 +455,7 @@ impl Skeleton {
         self.reach(&pose, "R", Vec3::new(0.42, 0.36, 0.22), Quat::from_rotation_arc(Vec3::X, up * Vec3::X))
     }
 
-    /// 한 다리로 땅을 박차고 몸을 던진 자세. 대롱은 뒤로 끈다.
+    /// 한 다리로 땅을 박차고 몸을 던진 자세. 오른손은 뒤로 끈다.
     fn darting(&self) -> Pose {
         let pose = self.still(Clip::Whirl, 22.0);
         let back = Quat::from_rotation_y(-0.9);
@@ -560,13 +571,54 @@ impl Skeleton {
         pose
     }
 
-    /// 오른손에 쥔 대롱의 자리. `bones`는 `Look::bones`다.
+    /// 오른손이 칼집에서 `pull`만큼 뽑힌 칼자루를 쥔 자세. 칼끝은 뒤에서 왼쪽을 지나 앞으로 `sweep`만큼 돌아가 있다.
+    fn gripping(&self, pose: &Pose, pull: f32, sweep: f32) -> Pose {
+        let blade = self.sheathed(&self.matrices(pose), pull);
+        let turn = Quat::from_rotation_y(-sweep) * blade.to_scale_rotation_translation().1;
+        let grip = turn * Quat::from_rotation_y(-roll(sweep)) * hold().inverse();
+        self.reach(pose, "R", blade.transform_point3(Vec3::Y * -0.3) - grip * PALM, grip)
+    }
+
+    /// 칼집에서 `pull`만큼 뽑힌 검의 자리.
+    fn sheathed(&self, bones: &[Mat4], pull: f32) -> Mat4 {
+        let hips = self.joint("Hips");
+        bones[hips] * self.bound(hips) * Mat4::from_translation(self.rest("Hips")) * scabbard(pull)
+    }
+
+    /// 오른손에 쥔 무기의 자리. `bones`는 `Look::bones`다.
     pub fn wand(&self, bones: &[Mat4]) -> Mat4 {
         let hand = self.joint("HandR");
-        let palm = self.rest("HandR") + Vec3::X * 0.06;
-        let turn = Quat::from_mat3(&Mat3::from_cols(Vec3::NEG_Y, Vec3::NEG_Z, Vec3::X));
-        bones[hand] * self.bound(hand) * Mat4::from_scale_rotation_translation(Vec3::splat(WAND_SIZE), turn, palm) * Mat4::from_translation(Vec3::Y * 0.3)
+        bones[hand] * self.bound(hand) * Mat4::from_scale_rotation_translation(Vec3::splat(WAND_SIZE), hold(), self.rest("HandR") + PALM) * Mat4::from_translation(Vec3::Y * 0.3)
     }
+
+    /// 무기의 자리. 검은 다 뽑기 전에는 칼집에 있다.
+    pub fn weapon(&self, look: &Look) -> Mat4 {
+        if look.pull < PULL { self.sheathed(&look.bones, look.pull) } else { self.wand(&look.bones) * Mat4::from_rotation_y(look.roll) }
+    }
+}
+
+/// 손목에서 무기를 쥔 손바닥까지와, 편 손에서 무기가 향하는 쪽.
+const PALM: Vec3 = Vec3::new(0.06, 0.0, 0.0);
+fn hold() -> Quat {
+    Quat::from_mat3(&Mat3::from_cols(Vec3::NEG_Y, Vec3::NEG_Z, Vec3::X))
+}
+
+/// 칼끝이 `sweep`만큼 돌아 있을 때 쥔 손이 날에서 돌아간 각. 칼끝을 앞에 두면 손과 날이 나란하다.
+fn roll(sweep: f32) -> f32 {
+    ROLL * (1.0 - sweep / SWEEP)
+}
+
+/// 엉덩이에서 잰, 칼집에 `pull`만큼 뽑힌 검의 자리. 칼집은 `wanderers.py`의 `blade`가 짓는다.
+fn scabbard(pull: f32) -> Mat4 {
+    const SIZE: f32 = 1.42;
+    // 검은 등 쪽에 가운데를 둔 이 반지름의 원으로 휘어 있어, 그 원을 따라 미끄러진다.
+    const BEND: f32 = 12.68;
+    let turn = Quat::from_rotation_x(-PI / 2.0) * Quat::from_rotation_z(8f32.to_radians()) * Quat::from_rotation_x(204f32.to_radians());
+    let middle = Vec3::new(0.0, -0.057, -BEND);
+    Mat4::from_scale_rotation_translation(Vec3::splat(WAND_SIZE), turn, Vec3::new(-0.098, 0.065, -0.155) * SIZE)
+        * Mat4::from_translation(Vec3::Y * 0.746 + middle)
+        * Mat4::from_rotation_x(pull / (BEND * WAND_SIZE))
+        * Mat4::from_translation(-middle)
 }
 
 /// 공을 짚는 손바닥의 자리. `s`는 왼쪽이 -1, 오른쪽이 1이다.
@@ -581,7 +633,7 @@ pub const FILM: f32 = 0.78;
 /// 막이 바닥에 묻히지 않게 공의 가운데보다 올린 높이.
 pub const FILM_RISE: f32 = 0.06;
 const WAND_SIZE: f32 = 0.35;
-/// 대롱의 고리 한가운데. `Skeleton::wand`의 좌표다.
+/// 공격이 떠나는, 무기의 한 점. `Skeleton::wand`의 좌표다.
 pub const RING: Vec3 = Vec3::new(0.0, 0.45, 0.0);
 
 #[derive(Clone, Copy, PartialEq)]
@@ -683,6 +735,9 @@ struct Frame {
     beast: Pose,
     change: f32,
     stretch: f32,
+    /// `Look`의 것과 같다.
+    pull: f32,
+    roll: f32,
     push: Vec3,
     lean: Vec2,
     spin: Vec2,
@@ -721,7 +776,10 @@ pub struct Look {
     pub change: f32,
     /// 밀고 있는 공 쪽. 길이는 그쪽으로 돌아선 정도다.
     pub push: Vec3,
-    /// 두 손으로 공을 짚어 대롱을 쥘 수 없다.
+    /// 검을 칼집에서 뽑은 길이와, 손에 쥔 검이 손에서 돌아간 각.
+    pub pull: f32,
+    pub roll: f32,
+    /// 두 손으로 공을 짚어 무기를 쥘 수 없다.
     pub palms: bool,
     /// 발을 축으로 기운 정도와, 몸 가운데를 축으로 돈 정도와, 제자리에서 벗어난 만큼.
     pub lean: Quat,
@@ -765,6 +823,11 @@ pub struct Animator {
     step: usize,
     blown: f32,
     beat: f32,
+    /// 이번에 검을 뽑느라 늦는 틱과, 검을 칼집에 넣은 정도. 1이면 다 넣었다.
+    late: f32,
+    away: f32,
+    /// 아직 벨 수 없어 미룬 공격의 쿨타임. 0이면 미룬 것이 없다.
+    due: u32,
     /// 휘두르기 시작할 때의 자세와, 공중이었는지.
     old: Pose,
     aloft: bool,
@@ -773,9 +836,9 @@ pub struct Animator {
     /// 레일 위에서 몸을 낮춘 정도.
     crouch: f32,
     feet: [Foot; 2],
-    /// 대롱이 지나온 자리. 뒤가 지금이고, 손 쪽과 고리 끝과 진하기다.
+    /// 무기가 지나온 자리. 뒤가 지금이고, 손 쪽과 무기 끝과 진하기다.
     path: Vec<(Vec3, Vec3, f32)>,
-    /// 방울이 떠난 자리. 몸이 보는 쪽(-z)을 기준으로 잰다.
+    /// 공격이 떠난 자리. 몸이 보는 쪽(-z)을 기준으로 잰다.
     mouth: Vec3,
     /// 땅을 세게 친 자리와 세기와 그 뒤 흐른 틱.
     slam: Option<(Vec3, f32, f32)>,
@@ -830,7 +893,7 @@ const CHANGE_TICKS: f32 = 10.0;
 impl Animator {
     pub fn new(cast: &Cast) -> Self {
         let pose = cast.kid.sample(Clip::Idle, 0.0);
-        let frame = Frame { pose: pose.clone(), beast: cast.beast.sample(Clip::Idle, 0.0), change: 0.0, stretch: 0.0, push: Vec3::ZERO, lean: Vec2::ZERO, spin: Vec2::ZERO, hop: Vec3::ZERO };
+        let frame = Frame { pose: pose.clone(), beast: cast.beast.sample(Clip::Idle, 0.0), change: 0.0, stretch: 0.0, pull: PULL, roll: 0.0, push: Vec3::ZERO, lean: Vec2::ZERO, spin: Vec2::ZERO, hop: Vec3::ZERO };
         let feet = cast.kid.ankles(&pose).map(|at| Foot { at, from: at, part: 1.0 });
         Self {
             state: State::Move,
@@ -841,6 +904,9 @@ impl Animator {
             step: 0,
             blown: 1e6,
             beat: 15.0,
+            late: 0.0,
+            away: 1.0,
+            due: 0,
             old: pose,
             aloft: false,
             raise: 0.0,
@@ -1105,19 +1171,43 @@ impl Animator {
         self.blown += 1.0;
         // 매달리거나 상자를 든 손은 놓지 않는다.
         if p.cooldown > self.cooldown && !carrying && p.hook.is_none() {
-            // 오래 쉬었거나 땅과 공중을 오갔으면 처음부터 잇는다.
-            let anew = self.blown > self.beat + LAPSE || self.aloft != flying;
+            self.due = p.cooldown;
+            if who == 0 && self.now.pull < PULL {
+                self.mouth = AHEAD;
+            }
+        }
+        self.cooldown = p.cooldown;
+        // 두 손을 쓰거나 고양이일 때는 검이 바로 칼집에 있다.
+        let stowed = who == 0 && (carrying || p.hook.is_some() || self.roar.is_some() || self.brace > 0.1 || p.rolling || p.dash > 0 || self.now.change >= 0.5);
+        // 그때나 몸을 못 가눌 때 누른 1P의 공격은 쿨타임이 도는 동안 미뤄 둔다.
+        if p.cooldown == 0 {
+            self.due = 0;
+        }
+        if self.due > 0 && !stowed && (who == 1 || !matches!(state, State::Hurt | State::Pound | State::Crash)) {
+            let beat = std::mem::take(&mut self.due) as f32;
+            self.late = if who == 0 && self.now.pull < PULL { DRAW.min(beat - 4.0) } else { 0.0 };
+            self.away = 0.0;
+            // 새로 뽑거나 오래 쉬었거나 땅과 공중을 오갔으면 처음부터 잇는다.
+            let anew = self.late > 0.0 || self.blown > self.beat + LAPSE || self.aloft != flying;
             self.step = if anew { 0 } else { (self.step + 1) % 4 };
-            (self.blown, self.beat, self.aloft) = (0.0, p.cooldown as f32, flying);
+            (self.blown, self.beat, self.aloft) = (0.0, beat, flying);
             self.old = self.now.pose.clone();
             self.raise = 1.0;
         }
-        self.cooldown = p.cooldown;
         let strike = &COMBO[who][self.step];
         // 땅에 선 채로는 한동안 겨누고 있고, 달리거나 다른 일을 하면 곧 거둔다.
         let ready = matches!(state, State::Move | State::Land) && still > 0.5 && !won;
-        let busy = carrying || p.hook.is_some() || self.roar.is_some() || matches!(state, State::Slide | State::Kick | State::Glide | State::Hurt | State::Pound | State::Crash | State::Dash);
-        if busy || self.blown > self.beat + if ready && self.brace < 0.1 { READY } else { 8.0 } {
+        // 1P는 벽에서도 오른팔로 뽑아 벤 뒤에 넣는다.
+        let cutting = who == 0 && matches!(state, State::Slide | State::Kick) && self.blown < self.late + WHIP + 3.0;
+        let busy = carrying || p.hook.is_some() || self.roar.is_some() || !cutting && matches!(state, State::Slide | State::Kick | State::Glide | State::Hurt | State::Pound | State::Crash | State::Dash);
+        let over = busy || stowed || self.blown > self.beat + if ready && self.brace < 0.1 { READY } else { 8.0 };
+        if stowed {
+            (self.away, self.late) = (1.0, 0.0);
+        } else if over {
+            self.away = (self.away + 1.0 / SHEATHE[usize::from(!ready || busy)]).min(1.0);
+        }
+        // 1P는 검을 넣는 동안 겨눈 발을 떼지 않는다.
+        if over && (who == 1 || !ready || busy || self.away > 0.8) {
             self.raise *= if ready && !busy { 0.94 } else { 0.75 };
             // 다른 몸짓이 끼어들면 이어지지 않는다.
             self.blown = if busy && self.raise < 0.1 { 1e6 } else { self.blown };
@@ -1131,7 +1221,7 @@ impl Animator {
             if self.blown < WHIP {
                 act = self.old.mix(&act, [0.6, 0.9][self.blown as usize]);
             }
-            let hips = if grounded { stance.max(if strike.slam { 0.8 } else { 0.3 }) } else if state == State::Air { 0.7 } else { 0.0 };
+            let hips = if grounded { stance.max(if strike.slam { 0.8 } else { 0.3 }) } else if state == State::Air || cutting { 0.7 } else { 0.0 };
             pose = if state == State::Slide {
                 // 벽을 짚은 손과 발은 떼지 않는다.
                 pose.mix_by(&act, |i| if ["ArmR", "ForeR", "HandR"].contains(&name(i)) { self.raise } else { 0.0 })
@@ -1153,8 +1243,13 @@ impl Animator {
             }
             let up = (self.blown / if flips { span } else { self.beat * 0.6 + 1.0 }).min(1.0);
             let back = ease((self.blown / self.beat - 0.5) * 2.0);
-            let lunge = -strike.lunge * ease((self.blown + 1.0) / 4.0) * (1.0 - back) * stance;
+            let lunge = -strike.lunge * ease((self.blown - self.late + 1.0) / 4.0) * (1.0 - back) * stance;
             hop = if grounded { Vec3::new(0.0, strike.hop * 4.0 * up * (1.0 - up) * whole, lunge) * self.raise } else { Vec3::ZERO };
+        }
+        let (drawn, sweep, grasp) = if who == 0 { self.scabbard() } else { (PULL, 0.0, 0.0) };
+        if grasp > 0.0 && self.blown > self.late && !busy {
+            // 허리를 틀어야 칼집에 손이 닿는다.
+            pose = skeleton.over(&pose, &skeleton.still(Clip::Hook, COMBO[0][0].coil * drawn / PULL), [grasp, 0.0, 0.0]);
         }
         // 뛰어 내리찍는 동작은 발이 땅에 닿는 순간에 친다.
         let struck = strike.slam && grounded && self.raise > 0.5 && self.brace < 0.5 && self.blown == strike.land(self.beat);
@@ -1216,6 +1311,11 @@ impl Animator {
             pose.turns[i] = Quat::from_rotation_y(self.gaze.value.y * part) * pose.turns[i];
         }
 
+        if grasp > 0.0 {
+            let held = skeleton.gripping(&pose, drawn, sweep);
+            pose = pose.mix_by(&held, |i| if ["ArmR", "ForeR", "HandR"].contains(&name(i)) { grasp } else { 0.0 });
+        }
+
         let rest = if flying { (p.vel.y * 0.008).clamp(-0.06, 0.12) } else { 0.0 };
         self.stretch.tick(Vec2::new(rest, 0.0), 320.0, 17.0);
 
@@ -1227,12 +1327,13 @@ impl Animator {
         self.wild = if changing {
             // 대시한 고양이는 곧 아이로 돌아와 발을 버틴다.
             if p.rolling || p.gliding { HOLD } else { 2 }
-        } else if carrying || p.hook.is_some() || p.pounding || self.roar.is_some() || !p.active() {
+        } else if carrying || p.hook.is_some() || p.pounding || self.roar.is_some() || !p.active() || self.due > 0 {
             0
         } else {
             self.wild.saturating_sub(1)
         };
-        let step = if self.wild > 0 { 1.0 } else { -1.0 } / CHANGE_TICKS;
+        // 벨 것을 미뤄 두었으면 얼른 아이로 돌아온다.
+        let step = if self.wild > 0 { 1.0 } else if self.due > 0 { -2.0 } else { -1.0 } / CHANGE_TICKS;
         let change = (self.now.change + step).clamp(0.0, 1.0);
         let mut beast = match p.special {
             Special::Strength => {
@@ -1242,14 +1343,14 @@ impl Animator {
             Special::Glide => cast.beast.looped(Clip::Glide, self.clock / cast.beast.length(Clip::Glide)),
         };
         trail(&cast.beast, &mut beast, self.tail.value * 0.6);
-        let frame = Frame { pose, beast, change, stretch: self.stretch.value.x.clamp(-0.35, 0.3), push: self.ball.with_y(0.0).normalize_or_zero() * self.brace, lean: self.lean.value, spin, hop };
+        let frame = Frame { pose, beast, change, stretch: self.stretch.value.x.clamp(-0.35, 0.3), pull: drawn, roll: if grasp > 0.0 { roll(sweep) * grasp } else { 0.0 }, push: self.ball.with_y(0.0).normalize_or_zero() * self.brace, lean: self.lean.value, spin, hop };
         self.before = std::mem::replace(&mut self.now, frame);
         // 한 바퀴를 다 돈 각도는 0과 같다. 두 틱 사이에서 거꾸로 풀리지 않게 한다.
         let turned = (self.before.spin - self.now.spin) / TAU;
         self.before.spin -= turned.round() * TAU;
 
-        // 고리가 지나온 자리를 남긴다. 한 틱에 크게 돌므로 잘게 나눈다.
-        let hot = if self.raise > 0.5 && !busy && p.flip == 0 && !p.rolling && !p.pounding { ease(1.5 - self.blown / (self.beat * 0.45).min(9.0)) } else { 0.0 };
+        // 날이 지나온 자리를 남긴다. 한 틱에 크게 돌므로 잘게 나눈다.
+        let hot = if self.raise > 0.5 && !busy && self.blown >= self.late && p.flip == 0 && !p.rolling && !p.pounding { ease(1.5 - (self.blown - self.late) / (self.beat * 0.45).min(9.0)) } else { 0.0 };
         if self.path.last().is_some_and(|l| l.0.distance(p.pos) > 4.0) {
             self.path.clear();
         }
@@ -1261,15 +1362,17 @@ impl Animator {
                 self.path.clear();
                 break;
             }
-            let wand = look.stand(p.prev_pos.lerp(p.pos, t), face, Quat::IDENTITY) * skeleton.wand(&look.bones);
-            self.path.push((wand.transform_point3(Vec3::Y * -0.15), wand.transform_point3(Vec3::Y * 0.78), hot));
+            let weapon = look.stand(p.prev_pos.lerp(p.pos, t), face, Quat::IDENTITY) * skeleton.weapon(&look);
+            // 검은 코등이에서 칼끝까지다.
+            let [near, tip] = [[-0.05, 1.77], [-0.15, 0.78]][who].map(|y| weapon.transform_point3(Vec3::Y * y));
+            self.path.push((near, tip, hot));
         }
-        if self.blown <= WHIP {
-            let wand = self.look(cast, 1.0).stand(Vec3::ZERO, Quat::IDENTITY, Quat::IDENTITY) * skeleton.wand(&skeleton.matrices(&self.now.pose));
-            self.mouth = wand.transform_point3(RING);
+        if self.blown <= WHIP && self.late == 0.0 {
+            let weapon = self.look(cast, 1.0).stand(Vec3::ZERO, Quat::IDENTITY, Quat::IDENTITY) * skeleton.wand(&skeleton.matrices(&self.now.pose));
+            self.mouth = weapon.transform_point3(RING);
         }
         if struck {
-            // 고리가 닿은 땅이 튄다.
+            // 무기가 닿은 땅이 튄다.
             let tip = self.path.last().map_or(p.pos + p.facing * 0.6, |m| m.1);
             self.slam = Some((tip.with_y(p.pos.y - RADIUS), 0.4 + 0.2 * stance, 0.0));
         }
@@ -1277,11 +1380,30 @@ impl Animator {
         self.path.drain(..old);
     }
 
+    /// 검을 칼집에서 뽑은 길이와, `Skeleton::gripping`의 `sweep`과, 오른손이 칼자루를 쥔 정도.
+    fn scabbard(&self) -> (f32, f32, f32) {
+        if self.away >= 1.0 {
+            return (0.0, 0.0, 0.0);
+        }
+        if self.away == 0.0 {
+            // 쥐고, 점점 빠르게 뽑는다. 넣다 말았으면 거기서부터 뽑는다.
+            let part = ((self.blown - 2.0) / (self.late - 2.0)).clamp(0.0, 1.0);
+            let grasp = if self.late > 0.0 && self.blown <= self.late { ease((self.blown + 1.5) / 3.5) } else { 0.0 };
+            return if self.blown < self.late { ((PULL * part.powf(1.5)).max(self.now.pull), 0.0, grasp) } else { (PULL, 0.0, grasp) };
+        }
+        // 칼끝을 뒤로 돌려 입에 대고, 밀어 넣고, 손을 뗀다.
+        let sweep = SWEEP * (1.0 - ease(self.away / 0.35));
+        let pull = PULL * (1.0 - ease((self.away - 0.38) / 0.4));
+        (pull, sweep, ease(self.away / 0.2) * (1.0 - ease((self.away - 0.82) / 0.18)))
+    }
+
     /// 지금 휘두르고 있는 온몸의 자세. 휘두른 뒤에는 잠깐 버티다 다음 동작을 감고, 더 잇지 않으면 겨눈 자세로 돌아온다.
     fn swing(&self, skeleton: &Skeleton, who: usize) -> Pose {
         let (now, next) = (&COMBO[who][self.step], &COMBO[who][(self.step + 1) % 4]);
-        let (age, beat) = (self.blown, self.beat);
-        let at = if age < WHIP {
+        let (age, beat) = (self.blown - self.late, self.beat);
+        let at = if age < 0.0 {
+            now.coil * self.scabbard().0 / PULL
+        } else if age < WHIP {
             now.coil + (now.hit - now.coil) * (age + 1.0) / (WHIP + 1.0)
         } else {
             // 느린 무기일수록 휘두른 힘이 오래 남고, 도는 동작은 내려서며 찍는다.
@@ -1289,21 +1411,21 @@ impl Animator {
             now.hit + (now.end - now.hit) * part
         };
         let mut pose = skeleton.play(now, at);
-        // 무거운 대롱은 일찍부터 곧장 오래 끌어 올리고, 찍은 자세는 잠깐 버틴다.
+        // 무거운 무기는 일찍부터 곧장 오래 끌어 올리고, 찍은 자세는 잠깐 버틴다.
         let heavy = heavy(beat);
-        let start = (beat * (0.5 - 0.2 * heavy)).max(if now.slam { now.land(beat) + 3.0 } else { 0.0 }).min(beat - 2.0);
+        let start = (beat * (0.5 - 0.2 * heavy)).max(if now.slam { now.land(beat) + 3.0 } else { 0.0 }).max(self.late + WHIP + 3.0).min(beat - 2.0);
         // 휘두른 무게에 끌려 몸이 가라앉았다 들린다.
         let sag = heavy * (((age - WHIP) / (start + 8.0)).clamp(0.0, 1.0) * PI).sin();
         for (name, turn) in [("Spine", -0.20), ("Chest", -0.14), ("Head", 0.16)] {
             let i = skeleton.joint(name);
             pose.turns[i] = Quat::from_rotation_x(turn * sag) * pose.turns[i];
         }
-        let wind = ((age - start) / (beat - start)).clamp(0.0, 1.0);
+        let wind = ((self.blown - start) / (beat - start)).clamp(0.0, 1.0);
         if wind > 0.0 {
             let coil = skeleton.play(next, next.coil - (next.coil - next.from) * (1.0 - ease(wind)) * (1.0 - heavy));
             pose = pose.mix(&coil, ease(wind * 2.0) * (1.0 - heavy) + (ease(wind) + wind) * 0.5 * heavy);
         }
-        let calm = ease((age - beat - 6.0) / 16.0);
+        let calm = ease((self.blown - beat - 6.0) / 16.0);
         if calm > 0.0 {
             let guard = skeleton.looped(Clip::Guard, age * DT / skeleton.length(Clip::Guard));
             // 2P는 발끝으로 가볍게 선다.
@@ -1339,17 +1461,17 @@ impl Animator {
         }
     }
 
-    /// 방울이 떠난 자리. 고리가 지나간 뒤에도 방울은 거기서 앞으로 간다.
+    /// 공격이 떠난 자리. 무기가 지나간 뒤에도 거기서 앞으로 간다.
     pub fn mouth(&self) -> Option<Vec3> {
-        (self.blown > WHIP && self.blown < 12.0).then_some(self.mouth)
+        (self.due > 0 || (self.blown > WHIP || self.late > 0.0) && self.blown < 12.0).then_some(self.mouth)
     }
 
-    /// 자취가 남는 틱. 느린 무기는 큰 방울이 비킨 뒤에도 보이게 오래 남는다.
+    /// 자취가 남는 틱. 느린 무기는 큰 공격이 비킨 뒤에도 보이게 오래 남는다.
     fn life(&self) -> f32 {
         7.0 + (heavy(self.beat) * 10.0).round()
     }
 
-    /// 대롱이 지나온 자리와 그것이 남는 틱과, 땅을 친 자리.
+    /// 무기가 지나온 자리와 그것이 남는 틱과, 땅을 친 자리.
     #[allow(clippy::type_complexity)]
     pub fn marks(&self) -> (&[(Vec3, Vec3, f32)], f32, Option<(Vec3, f32, f32)>) {
         (&self.path, self.life(), self.slam)
@@ -1372,6 +1494,9 @@ impl Animator {
             stretch: a.stretch + (b.stretch - a.stretch) * t,
             size: 0.3 + 0.7 * (2.0 * change - 1.0).abs(),
             change,
+            // 다 뽑은 뒤에는 손을 따라간다.
+            pull: if a.pull.min(b.pull) < PULL { a.pull + (b.pull - a.pull) * t } else { PULL },
+            roll: a.roll + (b.roll - a.roll) * t,
             push: a.push.lerp(b.push, t),
             palms: self.brace > 0.5 && self.raise < 0.1,
             lean: Quat::from_rotation_z(lean.y) * Quat::from_rotation_x(lean.x),
@@ -1562,7 +1687,7 @@ mod tests {
     }
 
     #[test]
-    fn the_ring_is_ahead_when_the_bubble_leaves() {
+    fn the_weapon_is_ahead_when_the_attack_leaves() {
         // 가장 빠른 무기부터 가장 느린 무기까지
         let mut beats: Vec<u32> = sim::rpg::WEAPONS.iter().map(|w| w.cooldown).collect();
         beats.push(8);
@@ -1578,11 +1703,12 @@ mod tests {
                 p.cooldown = beat;
                 for tick in 0..beat {
                     go(&mut p, &cast, &mut animator);
-                    if tick == WHIP as u32 {
+                    // 칼집에서 뽑는 첫 베기는 그만큼 늦다.
+                    if tick as f32 == animator.late + WHIP {
                         let look = animator.look(&cast, 1.0);
                         let ring = (look.stand(Vec3::ZERO, Quat::IDENTITY, Quat::IDENTITY) * cast.kid.wand(&look.bones)).transform_point3(RING);
                         assert_eq!(animator.step, step);
-                        assert!(ring.z < -0.35 && ring.x.abs() < 0.75 && ring.y > -0.45, "{who} {beat} {how} {step}: 고리가 {ring}에 있다");
+                        assert!(ring.z < -0.35 && ring.x.abs() < 0.75 && ring.y > -0.45, "{who} {beat} {how} {step}: 무기가 {ring}에 있다");
                     }
                 }
             }
@@ -1590,7 +1716,7 @@ mod tests {
     }
 
     #[test]
-    fn a_finisher_hits_the_ground_with_the_ring() {
+    fn a_finisher_hits_the_ground_with_the_weapon() {
         for (who, beat, speed) in (0..2).flat_map(|who| [8, 15, 38].into_iter().flat_map(move |beat| [0.0, 12.0].map(|speed| (who, beat, speed)))) {
             let (mut p, cast, mut animator) = stage(who);
             p.vel = Vec3::NEG_Z * speed;
@@ -1604,10 +1730,156 @@ mod tests {
                 if animator.slam.is_some_and(|s| s.2 == 0.0) {
                     hits += 1;
                     let ring = animator.path.last().unwrap().1;
-                    assert!(ring.z < -0.2 && ring.y < if speed > 0.0 { 0.25 } else { -0.1 }, "{who} {beat} {speed}: 고리가 {ring}에 있다");
+                    assert!(ring.z < -0.2 && ring.y < if speed > 0.0 { 0.25 } else { -0.1 }, "{who} {beat} {speed}: 무기가 {ring}에 있다");
                 }
             }
             assert_eq!(hits, 1, "{who} {beat} {speed}");
+        }
+    }
+
+    /// 칼집에 든 검은 칼집의 한가운데를 따라 놓이고, 코등이가 입에 닿는다.
+    #[test]
+    fn the_sheathed_sword_lies_in_the_scabbard() {
+        let skeleton = Skeleton::load(ONE);
+        let file = gltf::Gltf::from_slice(ONE).unwrap();
+        // 받은 자세 그대로면 뼈의 행렬이 모두 항등이다.
+        let sword = skeleton.sheathed(&vec![Mat4::IDENTITY; skeleton.joints.len()], 0.0).inverse();
+        let (mut low, mut high, mut count) = (f32::MAX, f32::MIN, 0);
+        for part in file.meshes().flat_map(|m| m.primitives()).filter(|p| p.material().name().is_some_and(|n| n.starts_with("Blade"))) {
+            for at in part.reader(|_| file.blob.as_deref()).read_positions().unwrap() {
+                let at = sword.transform_point3(at.into());
+                // 칼자루 끝에서 잰 거리로 고쳐 휜 만큼을 뺀다. 안은 날보다 넓고 겉은 얇다.
+                let d = (at.y + 0.3) / 4.057 + 0.11;
+                let off = Vec2::new(at.x, at.z + 0.16 * (d - 0.17).powi(2) * 4.057) / 4.057;
+                assert!(off.x.abs() < 0.0102 && off.y.abs() < 0.0137, "{d}: 칼집이 검에서 {off}만큼 벗어났다");
+                (low, high, count) = (low.min(d), high.max(d), count + 1);
+            }
+        }
+        assert!(count > 100 && (low - 0.1715).abs() < 0.001 && (high - 0.632).abs() < 0.001, "{count} {low} {high}");
+    }
+
+    /// 1P의 네 번의 베기는 날이 앞서고 손목이 꺾이지 않는다.
+    #[test]
+    fn the_edge_leads_every_cut() {
+        for (beat, how) in [10, 15, 38].into_iter().flat_map(|beat| [0, 1, 2].map(|how| (beat, how))) {
+            let (mut p, cast, mut animator) = stage(0);
+            match how {
+                0 => {}
+                1 => p.vel = Vec3::NEG_Z * 12.0,
+                _ => p.ground = None,
+            }
+            (0..20).for_each(|_| go(&mut p, &cast, &mut animator));
+            let place = |animator: &Animator, t: f32| {
+                let look = animator.look(&cast, t);
+                let stand = look.stand(Vec3::ZERO, Quat::IDENTITY, Quat::IDENTITY);
+                let at = |name: &str| (look.bones[cast.kid.joint(name)] * cast.kid.bound(cast.kid.joint(name))).transform_point3(cast.kid.rest(name));
+                let fingers = (look.bones[cast.kid.joint("HandR")] * cast.kid.bound(cast.kid.joint("HandR"))).transform_vector3(Vec3::X);
+                (stand * cast.kid.weapon(&look), fingers.angle_between(at("HandR") - at("ForeR")).to_degrees())
+            };
+            // 뽑아 벤 뒤 네 번을 더 이어, 뽑은 채로 하는 첫 베기까지 본다.
+            for n in 0..5 {
+                p.cooldown = beat;
+                for tick in 0..beat {
+                    go(&mut p, &cast, &mut animator);
+                    if tick as f32 == animator.late + WHIP {
+                        assert_eq!(animator.late > 0.0, n == 0);
+                        let ((old, _), (now, wrist)) = (place(&animator, 0.5), place(&animator, 1.0));
+                        let mid = Vec3::Y * 1.2;
+                        let way = (now.transform_point3(mid) - old.transform_point3(mid)).reject_from(now.transform_vector3(Vec3::Y));
+                        let lead = way.normalize().dot(now.transform_vector3(Vec3::Z).normalize());
+                        assert!(lead > 0.8, "{beat} {how} {n}: 날이 {lead}만큼만 앞선다");
+                        assert!(wrist < 85.0, "{beat} {how} {n}: 손목이 {wrist}도 꺾였다");
+                    }
+                }
+            }
+        }
+    }
+
+    /// 첫 공격에 칼집을 따라 뽑고, 싸움이 끝나면 넣고, 두 손을 쓰면 바로 넣는다.
+    #[test]
+    fn the_sword_leaves_and_returns_to_the_scabbard() {
+        let (mut p, cast, mut animator) = stage(0);
+        // 손이 칼자루를 쥐고 있는지와, 뽑은 길이.
+        let hold = |animator: &Animator| {
+            let look = animator.look(&cast, 1.0);
+            let [sword, hand] = [cast.kid.weapon(&look), cast.kid.wand(&look.bones)].map(|m| m.transform_point3(Vec3::Y * -0.3));
+            (look.pull, sword.distance(hand) < 0.05)
+        };
+        (0..20).for_each(|_| go(&mut p, &cast, &mut animator));
+        assert_eq!(hold(&animator), (0.0, false));
+        p.cooldown = 15;
+        let mut last = 0.0;
+        for tick in 0..=DRAW as u32 {
+            go(&mut p, &cast, &mut animator);
+            let (pull, held) = hold(&animator);
+            assert!(pull >= last && (tick < 2 || held), "{tick}: {pull} {held}");
+            last = pull;
+        }
+        assert_eq!(last, PULL);
+        // 겨누고 있다가 다시 치면 또 뽑지 않는다.
+        (0..60).for_each(|_| go(&mut p, &cast, &mut animator));
+        p.cooldown = 15;
+        go(&mut p, &cast, &mut animator);
+        assert!(animator.late == 0.0 && hold(&animator) == (PULL, true));
+        // 가만히 두면 손으로 밀어 넣는다.
+        for tick in 0..(15.0 + READY + SHEATHE[0]) as u32 + 2 {
+            go(&mut p, &cast, &mut animator);
+            let (pull, held) = hold(&animator);
+            assert!(pull == 0.0 || held, "{tick}: 칼자루를 놓쳤다");
+        }
+        assert_eq!(hold(&animator), (0.0, false));
+        // 달려가면 얼른 넣고, 고리를 잡으면 바로 넣는다.
+        for hook in [false, true] {
+            p.cooldown = 15;
+            (0..12).for_each(|_| go(&mut p, &cast, &mut animator));
+            assert_eq!(hold(&animator).0, PULL);
+            if hook {
+                (p.ground, p.hook) = (None, Some((Vec3::Y * 5.0, 5)));
+                go(&mut p, &cast, &mut animator);
+            } else {
+                p.vel = Vec3::NEG_Z * 10.0;
+                (0..30).for_each(|_| go(&mut p, &cast, &mut animator));
+            }
+            assert_eq!(hold(&animator).0, 0.0, "{hook}");
+        }
+    }
+
+    /// 고양이였거나 벽에 붙어 있어도 누른 공격은 칼집에서 뽑아 벤다.
+    #[test]
+    fn attacks_pressed_in_the_middle_of_a_move_still_cut() {
+        for (how, after) in [("dash", 0), ("dash", 1), ("roll", 1), ("roll", 6), ("push", 1), ("slide", 0), ("kick", 0), ("pound", 0), ("crash", 0)] {
+            let (mut p, cast, mut animator) = stage(0);
+            (0..5).for_each(|_| go(&mut p, &cast, &mut animator));
+            let act = |p: &mut Player, on: bool| match how {
+                "dash" => p.dash = u32::from(on),
+                "roll" => p.rolling = on,
+                "push" => p.push = on.then_some(Vec3::NEG_Z),
+                "slide" => (p.ground, p.sliding) = (None, Some(Vec3::Z)),
+                "kick" => (p.ground, p.kick) = (None, 34),
+                "pound" => (p.ground, p.pounding) = (None, true),
+                _ => (p.ground, p.pounding, p.vel.y) = if on { (None, true, -20.0) } else { (Some(Vec3::Y), false, 0.0) },
+            };
+            for _ in 0..20 {
+                act(&mut p, true);
+                go(&mut p, &cast, &mut animator);
+            }
+            (0..after).for_each(|_| {
+                act(&mut p, false);
+                go(&mut p, &cast, &mut animator);
+            });
+            p.cooldown = 15;
+            let (mut last, mut most, mut hot) = (animator.now.pull, 0f32, 0f32);
+            for tick in 0..15 {
+                act(&mut p, false);
+                go(&mut p, &cast, &mut animator);
+                let pull = animator.now.pull;
+                assert!(pull - last < PULL * 0.7, "{how} {tick}: 검이 {last}에서 {pull}로 튀었다");
+                (last, most) = (pull, most.max(pull));
+                hot = animator.path.last().map_or(hot, |l| hot.max(l.2));
+            }
+            // 내려찍거나 한 손을 짚은 동안에는 검이 칼집에 그대로 있다.
+            let cuts = !["pound", "crash"].contains(&how);
+            assert_eq!((most, hot > 0.9), if cuts { (PULL, true) } else { (0.0, false) }, "{how} {after}");
         }
     }
 

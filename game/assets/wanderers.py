@@ -744,17 +744,13 @@ def curl(o, figure, amount):
 
 
 def blade():
-    """왼쪽 허리에 찬 칼. 받은 모형의 칼은 손에 붙어 있어 비슷하게 새로 짓는다."""
-    amber, black, brass, sheath = (0.42, 0.17, 0.02), (0.012, 0.012, 0.014), (0.40, 0.26, 0.09), (0.022, 0.020, 0.024)
-    # (자루 끝에서 잰 거리, 폭, 두께, 색)
-    rows = [(0, 0.004, 0.004, brass), (0.004, 0.011, 0.009, brass), (0.014, 0.011, 0.009, brass)]
-    for i in range(12):
-        d = 0.015 + i * 0.012
-        rows += [(d, 0.0095, 0.0078, black), (d + 0.006, 0.0095, 0.0078, black), (d + 0.0062, 0.0088, 0.0072, amber), (d + 0.0118, 0.0088, 0.0072, amber)]
-    rows += [(0.160, 0.011, 0.009, brass), (0.164, 0.030, 0.026, brass), (0.171, 0.030, 0.026, brass), (0.1715, 0.013, 0.0095, brass), (0.185, 0.013, 0.0095, brass)]
+    """왼쪽 허리에 찬 칼집. 받은 모형의 칼은 손에 붙어 있어 비슷하게 새로 짓는다. 칼은 뽑아야 하므로 게임이 따로 그린다."""
+    hollow, brass, sheath = (0.002, 0.002, 0.002), (0.40, 0.26, 0.09), (0.022, 0.020, 0.024)
+    # (칼자루 끝에서 잰 거리, 폭, 두께, 색). 칼집 속에서 시작해 입을 돌아 겉으로 나온다. 칼은 이 속보다 가늘다.
+    rows = [(0.205, 0.0108, 0.0068, hollow), (0.1735, 0.0108, 0.0068, hollow), (0.1715, 0.0112, 0.0072, brass), (0.1715, 0.0135, 0.0100, brass), (0.185, 0.0130, 0.0095, brass)]
     rows += [(0.1855 + i * 0.045, 0.0125, 0.0085, sheath) for i in range(10)]
     rows += [(0.591, 0.0132, 0.0092, brass), (0.625, 0.012, 0.008, brass), (0.632, 0.004, 0.003, brass)]
-    colors = [amber, black, brass, sheath]
+    colors = [hollow, brass, sheath]
     mesh, turns, loops = bmesh.new(), 12, []
     for d, w, t, _ in rows:
         # 날은 끝으로 갈수록 위로 휜다.
@@ -767,7 +763,7 @@ def blade():
     data = bpy.data.meshes.new("Blade")
     mesh.to_mesh(data)
     mesh.free()
-    # 자루가 앞으로 나오고 끝이 뒤로 처진다.
+    # 입이 앞으로 나오고 끝이 뒤로 처진다. `anim.rs`의 `SCABBARD`도 같은 자리다.
     data.transform(Matrix.Translation((-0.098, 0.20, 0.175)) @ Matrix.Rotation(math.radians(8), 4, "Z") @ Matrix.Rotation(math.radians(24), 4, "X"))
     o = bpy.data.objects.new("Blade", data)
     bpy.context.scene.collection.objects.link(o)
@@ -940,10 +936,10 @@ def held(turns):
 
 
 def swordsman(clips, body):
-    """칼을 다뤄 온 사람. 서거나 걸을 때 왼손은 허리의 칼자루에 있고, 첫 공격은 허리에서 뽑아 베는 발도다."""
-    def on_hilt(frame):
-        # 칼은 엉덩이에 붙어 있으므로 손도 엉덩이를 따라간다.
-        body.reach(frame, "L", "Hips", (-0.165, 0.035, 0.085), (0.12, 0.90, -0.38), (0.25, -0.35, -0.9), (-0.8, -0.6, 0.0))
+    """칼을 다뤄 온 사람. 서거나 걸을 때 왼손은 허리의 칼집 입에 있고, 첫 공격은 허리에서 뽑아 베는 발도다."""
+    def on_scabbard(frame):
+        # 칼집은 엉덩이에 붙어 있으므로 손도 엉덩이를 따라간다. 입 바로 뒤를 바깥에서 감아쥔다.
+        body.reach(frame, "L", "Hips", (-0.165, -0.065, 0.040), (0.40, 0.35, -0.85), (0.85, 0.10, 0.45), (-0.7, -0.8, 0.0))
     for frame in clips["Idle"]:
         for bone, axis, degrees in (("Chest", X, 3), ("Head", X, 3), ("Spine", Z, -6), ("Head", Z, 6)):
             lean(frame, bone, axis, degrees)
@@ -952,16 +948,15 @@ def swordsman(clips, body):
             lean(frame, "Spine", X, -low), lean(frame, "Head", X, low)
     for name in ("Idle", "Walk", "Jog", "Sprint"):
         for frame in clips[name]:
-            on_hilt(frame)
+            on_scabbard(frame)
     # 발도. 6장까지 허리를 틀어 왼쪽 허리에 감고, 7.7장에 앞을 가른 뒤 오른쪽 위로 빠진다.
-    keys = [  # 장면, 허리를 튼 각, 숙인 각, 가슴에서 손목까지, 대롱이 뻗는 쪽
-        (0, 12, -4, (0.16, 0.20, 0.0), (0.5, 0.7, 0.4)),
-        (2, 26, -10, (0.02, 0.22, -0.07), (-0.6, 0.2, 0.3)),
-        (6, 44, -16, (-0.12, 0.17, -0.11), (-0.75, -0.65, -0.1)),
-        (7, 14, -14, (0.04, 0.36, 0.01), (-0.45, 0.9, 0.0)),
-        (8, -14, -11, (0.20, 0.34, 0.09), (0.35, 0.93, 0.1)),
-        (9, -36, -7, (0.34, 0.20, 0.17), (0.9, 0.35, 0.25)),
-        (11, -46, -4, (0.38, 0.08, 0.23), (0.85, -0.35, 0.40)),
+    keys = [  # 장면, 허리를 튼 각, 숙인 각, 가슴에서 손목까지, 칼끝이 향하는 쪽
+        (0, 30, -12, (-0.06, 0.20, -0.10), (0.13, -0.9, -0.4)),
+        (6, 52, -20, (-0.14, 0.42, 0.05), (-0.25, -0.9, -0.3)),
+        (7, 22, -16, (0.04, 0.40, 0.05), (-0.93, 0.15, 0.0)),
+        (8, -14, -13, (0.24, 0.34, 0.09), (-0.05, 0.99, 0.08)),
+        (9, -38, -9, (0.36, 0.16, 0.14), (0.45, 0.88, 0.16)),
+        (11, -50, -6, (0.37, 0.02, 0.19), (0.68, 0.70, 0.24)),
     ]
     clips["Hook"] = []
     for f in range(12):
@@ -974,12 +969,12 @@ def swordsman(clips, body):
         frame[1]["Spine"] = about(Z, twist * 0.55) @ about(X, bow)
         frame[1]["Chest"] = about(Z, twist * 0.45) @ about(X, bow * 0.4)
         frame[1]["Head"] = about(Z, -twist * 0.75) @ about(X, -bow * 0.8)
-        # 손목과 대롱은 몸이 선 자리를 기준으로 정했으므로 가슴의 회전을 되돌린다.
+        # 손목과 칼은 몸이 선 자리를 기준으로 정했으므로 가슴의 회전을 되돌린다.
         still = body.world(frame)[1]["Chest"].inverted()
         tip = Vector(a[4]).lerp(Vector(b[4]), t).normalized()
         fingers = Vector((tip.y, -tip.x, 0)).normalized()
         body.reach(frame, "R", "Chest", still @ Vector(a[3]).lerp(Vector(b[3]), t), still @ fingers, still @ tip.cross(fingers), still @ Vector((0.6, -0.4, -0.7)))
-        on_hilt(frame)
+        on_scabbard(frame)
         clips["Hook"].append(frame)
 
 
