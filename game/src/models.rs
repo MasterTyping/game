@@ -673,7 +673,7 @@ fn saw(out: &mut Vec<Instance>, at: Vec3, turn: Quat, radius: f32) {
 }
 
 /// 톱니가 오가는 홈과, 돌아서는 두 끝. 바닥을 구르면 바닥에, 공중을 지나면 지나는 자리에 그린다. `at`은 지금 톱니가 있는 자리다.
-fn rail(out: &mut Vec<Instance>, world: &World, blade: &Blade, (now, way): (Vec3, Vec3), time: f32) {
+fn rail(out: &mut Vec<Instance>, world: &World, blade: &Blade, (now, way): (Vec3, Vec3), t: f32) {
     let long = blade.from.distance(blade.to);
     let middle = blade.from.midpoint(blade.to);
     let under = |b: &&Block| {
@@ -696,9 +696,19 @@ fn rail(out: &mut Vec<Instance>, world: &World, blade: &Blade, (now, way): (Vec3
                 rig.lucent(RailLane, side * at, side, size.with_z(blade.radius), Vec3::splat(0.4 + 0.6 * near));
             }
         }
-        // 바닥을 긁는 데서 불꽃이 튄다.
-        let beat = (time * 60.0) as u32;
-        fx::sparks(out, now - Vec3::Y * drop, (beat % 16) as f32, (6, 4.0), beat / 16 + blade.radius as u32);
+        // 바닥을 긁는 바깥 날의 옆에서 번갈아 불꽃이 튄다. 튄 자리에 남아 톱니의 몸에 가리지 않고, 멈춘 톱니에서는 튀지 않는다.
+        for (n, face) in [-1.0, 1.0].into_iter().enumerate() {
+            let beat = world.tick + n as u32 * 12;
+            let born = world.tick.saturating_sub(beat % 24);
+            let spot = blade.at(born);
+            if spot.distance(blade.at(born.saturating_sub(1))) > 0.01 {
+                let foot = spot - Vec3::Y * drop + turn * Vec3::Z * face * (blade.radius + 0.1);
+                fx::sparks(out, foot, (beat % 24) as f32 + t, ((6.0 * blade.radius) as u32, 5.0 * blade.radius.sqrt()), beat / 24 * 2 + n as u32);
+                // 불티는 멀리서 가늘어 묻히므로 달아오른 빛을 함께 남긴다.
+                let left = 1.0 - ((beat % 24) as f32 + t) / 25.0;
+                fx::sprite(out, foot + Vec3::Y * 0.25 * blade.radius, 1.3 * blade.radius, (hex(0xff7a1e), left), (0, 0.0, 0.0));
+            }
+        }
     }
     // 바닥에는 쇠 홈을, 허공에는 쇠막대를 이어 놓는다.
     let (shape, step) = if floor.is_some() { (RailTrack, 2.0) } else { (RailRod, 1.0) };
@@ -757,7 +767,7 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
         let ahead = if way.x < 0.0 { -1.0 } else { 1.0 };
         let roll = Quat::from_rotation_z(-(at - blade.from).dot(way) * ahead / blade.radius);
         saw(out, at, turn * roll, blade.radius);
-        rail(out, world, blade, (at, way), time);
+        rail(out, world, blade, (at, way), t);
     }
     let look = match (floor.place, floor.boss.as_ref().map_or(0, |b| b.form())) {
         // 아리는 지금 든 물건의 주인이 쓰던 것을 던진다.
