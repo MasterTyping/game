@@ -49,9 +49,11 @@ const REACH: f32 = 4.4;
 const CREST: f32 = 111.0;
 const ARM: f32 = 15.0;
 /// 비탈이 도는 반지름과, 그 가운데가 방의 가운데를 넘어간 거리. 길의 반폭.
-pub const BEND: f32 = 26.34;
-pub const SHIFT: f32 = 17.14;
-const HALF: f32 = 3.6;
+pub const BEND: f32 = 18.06;
+pub const SHIFT: f32 = 7.46;
+const HALF: f32 = 2.6;
+/// 비탈 앞뒤의 넓은 뭍의 반폭. 비탈의 바깥 모서리가 여기서 만난다.
+const LAND: f32 = 7.0;
 /// 난간의 너비와 높이. 이보다 높으면 화면이 벽으로 친다.
 const KERB: [f32; 2] = [0.35, 0.75];
 const PIECES: i32 = 16;
@@ -70,7 +72,7 @@ fn joint(k: i32) -> f32 {
 /// 두 굽은 비탈과 그 앞뒤의 넓은 뭍. 가운데의 우물은 빙 둘러 막는다.
 fn fork(l: &mut Level) {
     let [west, east] = [CREST - ARM, CREST + ARM];
-    for (x, z) in [([east, 131.0], 9.0), ([131.0, 132.0], 5.0), ([91.0, west], 9.0)] {
+    for (x, z) in [([east, 131.0], LAND), ([131.0, 132.0], 5.0), ([91.0, west], LAND)] {
         l.wall(v(x[0], 11.3, -z), v(x[1], 12.0, z), Look::Stage);
     }
     // 우물의 뾰족한 두 끝은 비탈과 한 면으로 메우고, 그 앞을 막는다.
@@ -81,7 +83,7 @@ fn fork(l: &mut Level) {
         l.blocks.push(Block { center, half: Vec3::new(1.25 * 1.04f32.sqrt(), 0.35, 4.6), rot, look: Look::Stage });
         let lip = |deep: f32| [tip.min(tip + way * deep), tip.max(tip + way * deep)];
         let [kerb, shut] = [lip(KERB[0]), lip(-0.4)];
-        l.wall(v(kerb[0], 12.2, -2.0), v(kerb[1], 12.5 + KERB[1], 2.0), Look::Stage);
+        l.wall(v(kerb[0], 12.2, -1.8), v(kerb[1], 12.5 + KERB[1], 1.8), Look::Stage);
         l.wall(v(shut[0], 11.0, -2.6), v(shut[1], 60.0, 2.6), Look::Unseen);
     }
     for side in [-1.0f32, 1.0] {
@@ -90,15 +92,15 @@ fn fork(l: &mut Level) {
             l.wall(v(x[0], y[0], z[0].min(z[1])), v(x[1], y[1], z[0].max(z[1])), look);
         };
         for x in [[east, 131.0], [91.0, west]] {
-            wall(x, [12.0, 12.0 + KERB[1]], [9.0 - KERB[0], 9.0], Look::Stage);
-            wall([x[0] - 0.4, x[1] + 0.4], [11.0, 60.0], [9.0, 9.4], Look::Unseen);
+            wall(x, [12.0, 12.0 + KERB[1]], [LAND - KERB[0], LAND], Look::Stage);
+            wall([x[0] - 0.4, x[1] + 0.4], [11.0, 60.0], [LAND, LAND + 0.4], Look::Unseen);
         }
         // 서쪽 끝의 모서리와, 갱 앞에서 낮게만 보이는 벽의 앞.
-        wall([91.0, 91.0 + KERB[0]], [12.0, 12.0 + KERB[1]], [5.0, 9.0], Look::Stage);
-        wall([90.6, 91.0], [11.0, 60.0], [5.0, 9.4], Look::Unseen);
-        wall([131.0 - KERB[0], 131.0], [12.0, 12.0 + KERB[1]], [5.0, 9.0], Look::Stage);
+        wall([91.0, 91.0 + KERB[0]], [12.0, 12.0 + KERB[1]], [5.0, LAND], Look::Stage);
+        wall([90.6, 91.0], [11.0, 60.0], [5.0, LAND + 0.4], Look::Unseen);
+        wall([131.0 - KERB[0], 131.0], [12.0, 12.0 + KERB[1]], [5.0, LAND], Look::Stage);
         // 마루의 접힌 금은 반듯한 돌로 덮는다.
-        wall([CREST - 0.4, CREST + 0.4], [14.2, 14.92], [5.6, 12.8], Look::Stage);
+        wall([CREST - 0.4, CREST + 0.4], [14.2, 14.92], [8.0, 13.2], Look::Stage);
         for k in 0..PIECES {
             let [a, b] = [k, k + 1].map(|k| spot(ramp(side, joint(k))));
             let (middle, rot, long) = lie(a, b);
@@ -121,7 +123,7 @@ fn fork(l: &mut Level) {
                 l.blocks.push(Block { center: middle.with_y(low + shut.y) + turn * Vec3::Z * edge * (HALF + shut.z), half: shut, rot: turn, look: Look::Unseen });
             }
         }
-        for (x, z) in [(122.0, [2.4, 11.1]), (114.0, [5.0, 13.0]), (106.0, [4.6, 12.8])] {
+        for (x, z) in [(122.0, [3.0, 10.4]), (114.0, [7.3, 13.3]), (106.0, [6.8, 13.0])] {
             let z = z.map(|z| z * side);
             drape(l, v(x, 0.0, 0.0).x, [z[0].min(z[1]), z[0].max(z[1])], [ramp(side, x).y - 0.2, 20.0, 60.0]);
         }

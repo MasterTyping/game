@@ -723,7 +723,7 @@ mod tests {
         };
         for side in [-1.0f32, 1.0] {
             for (from, to) in [(125.0f32, 97.0f32), (97.0, 125.0)] {
-                for (off, speed) in [-2.4f32, -1.2, 0.0, 1.2, 2.4].into_iter().flat_map(|o| [0.3, 0.6, 1.0].map(|s| (o, s))) {
+                for (off, speed) in [-1.4f32, -0.7, 0.0, 0.7, 1.4].into_iter().flat_map(|o| [0.3, 0.6, 1.0].map(|s| (o, s))) {
                     let mut w = up();
                     let step = (to - from).signum();
                     let start = line(side, from, off);
@@ -756,7 +756,7 @@ mod tests {
             }
         }
         // 넓은 뭍에서 사방으로, 우물의 두 끝에서는 우물 쪽으로 민다.
-        for (x, z) in [(128.5f32, 7.0f32), (128.5, -7.0), (93.5, 7.0), (93.5, -7.0), (125.0, 0.0), (97.0, 0.0)] {
+        for (x, z) in [(128.5f32, 5.5f32), (128.5, -5.5), (93.5, 5.5), (93.5, -5.5), (125.0, 0.0), (97.0, 0.0)] {
             for turn in 0..12 {
                 let mut w = up();
                 put(&mut w, 0, at(CURTAIN, x, 12.6, z), Vec3::X);

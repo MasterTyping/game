@@ -79,9 +79,6 @@ pub const WORKS: Works = Works {
     ), (
         include_bytes!("../../assets/dressing/mason.glb"),
         &[(Shape::MoonStone, "MoonStone"), (Shape::MoonRing, "MoonRing"), (Shape::Watcher, "Watcher"), (Shape::Visage, "Visage"), (Shape::YardStoneA, "YardStoneA"), (Shape::YardStoneB, "YardStoneB"), (Shape::CurtainStoneA, "CurtainStoneA"), (Shape::CurtainStoneB, "CurtainStoneB"), (Shape::CurtainStoneC, "CurtainStoneC"), (Shape::GlassStone, "GlassStone"), (Shape::RoseStoneA, "RoseStoneA"), (Shape::RoseStoneB, "RoseStoneB"), (Shape::RoseStoneC, "RoseStoneC"), (Shape::UnderStoneA, "UnderStoneA"), (Shape::UnderStoneB, "UnderStoneB"), (Shape::Whale, "Whale"), (Shape::WhaleTail, "WhaleTail"), (Shape::WhaleFin, "WhaleFin"), (Shape::UnderRim, "UnderRim"), (Shape::RainStoneA, "RainStoneA"), (Shape::RainStoneB, "RainStoneB"), (Shape::RainStoneC, "RainStoneC"), (Shape::UnderStoneC, "UnderStoneC"), (Shape::RainStoneD, "RainStoneD"), (Shape::RainStoneE, "RainStoneE"), (Shape::RainBay, "RainBay"), (Shape::RainPier, "RainPier"), (Shape::WellPane, "WellPane"), (Shape::WellGlass, "WellGlass"), (Shape::CurtainArch, "CurtainArch")],
-    ), (
-        include_bytes!("../../assets/dressing/brick.glb"),
-        &[(Shape::BrickArc, "BrickArc"), (Shape::BrickFoot, "BrickFoot")],
     )],
     standing: &[
         (Shape::FallGateWall, [Vec3::new(-0.3, -13.1, -2.6), Vec3::new(28.3, 11.3, 1.0)]),

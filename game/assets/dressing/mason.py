@@ -113,9 +113,9 @@ def face(m, slabs, s, n, u, v, tall, wide, colors, top=False, shade=1.0, kerb=Tr
 
 
 def hang(m, slabs, s):
-    """허공에 뜬 밑면에서 가운데로 갈수록 깊이 남은 속돌. 기운 비탈의 밑에는 천장이 걸리므로 비운다."""
+    """허공에 뜬 밑면에서 가운데로 갈수록 깊이 남은 속돌."""
     hx, hy, hz = s.half
-    if s.turn[1][1] < 0.99 or min(hx, hz) < 0.9:
+    if s.turn[1][1] < 0.8 or min(hx, hz) < 0.9:
         return
     nx, nz = max(1, round(hx * 2 / 1.5)), max(1, round(hz * 2 / 1.5))
     for i in range(nx):

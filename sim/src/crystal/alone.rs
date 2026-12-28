@@ -135,7 +135,7 @@ const ROUTES: &[Route] = &[
     route("물길의 틈 2", at(RAIN, 151.86, 10.79, -8.24), 400, |w, i, _| over_gap(w, i, [168.0, 178.0])),
     route("장미 1", at(ROSE, 21.36, 7.2, -4.93), 400, |w, i, _| gather(w, i, at(ROSE, 20.0, 9.0, -12.0), at(ROSE, 30.0, 10.0, 0.0))),
     route("장미 2", at(ROSE, 38.71, 14.4, 1.93), 400, |w, i, _| gather(w, i, at(ROSE, 30.0, 16.0, 5.0), at(ROSE, 42.0, 18.0, 12.0))),
-    route("장미 3", at(ROSE, 56.54, 21.6, 0.83), 400, |w, i, _| gather(w, i, at(ROSE, 54.0, 23.0, -10.0), at(ROSE, 66.0, 25.0, 0.0))),
+    route("장미 3", at(ROSE, 57.1, 21.6, -1.0), 400, |w, i, _| gather(w, i, at(ROSE, 54.0, 23.0, -10.0), at(ROSE, 66.0, 25.0, 0.0))),
 ];
 
 #[test]
