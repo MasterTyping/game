@@ -752,7 +752,7 @@ mod tests {
                     w.players[0].as_mut().expect("사람").pos = at;
                     continue;
                 }
-                puppet.tick(&troupe, Some(b), false);
+                puppet.tick(&troupe, Some(b), (false, false));
                 if b.act != act::TRICK || tell(b) || b.level != level {
                     continue;
                 }
@@ -787,7 +787,7 @@ mod tests {
             w.players.iter_mut().flatten().for_each(|p| p.invulnerable = 60);
             w.step([Input::default(); 2]);
             let b = w.level.floor.as_ref().and_then(|f| f.boss.as_ref()).expect("보스");
-            puppet.tick(&troupe, Some(b), false);
+            puppet.tick(&troupe, Some(b), (false, false));
             if b.act != act::RAIN || b.ticks < 70 {
                 continue;
             }
@@ -827,7 +827,7 @@ mod tests {
                 }
                 let floor = w.level.floor.as_ref().expect("성");
                 let b = floor.boss.as_ref().expect("보스");
-                puppet.tick(&troupe, Some(b), false);
+                puppet.tick(&troupe, Some(b), (false, false));
                 if b.act != act::TRICK || b.level != 3 || tell(b) {
                     if seen > 0 {
                         break;

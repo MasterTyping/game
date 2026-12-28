@@ -79,7 +79,7 @@ pub enum Effect {
     Cast(Spell),
     /// 스킬이 들을 자리가 아니다.
     Fizzle,
-    /// 기름이 터진다.
+    /// 기름이나 쓰러지는 보스의 몸이 터진다.
     Blast,
     /// 대시로 얼음이 깨진다.
     Shatter,
@@ -87,6 +87,14 @@ pub enum Effect {
     Unseal(sim::rpg::Element),
     /// 문이 끝까지 가서 멎거나 상자가 떨어진다.
     Thud,
+    /// 보스를 지키는 막에 튕겼다.
+    Clang,
+    /// 보스를 지키던 막이 깨졌다.
+    Sunder,
+    /// 보스가 땅에 떨어졌다.
+    Quake,
+    /// 작은 적이 흩어졌다.
+    Slain,
     /// 물줄기를 뿜는 동안 되풀이한다.
     Spray,
     /// 스킬의 원소를 바꾼다.
@@ -105,9 +113,9 @@ use sim::spell::Spell;
 
 use crate::works::LANES;
 
-const EFFECTS: [Effect; 98] = [
+const EFFECTS: [Effect; 102] = [
     Cast(Spell::Gust), Cast(Spell::Whirl), Cast(Spell::Pillar), Cast(Spell::Vine), Cast(Spell::Jet), Cast(Spell::Frost), Cast(Spell::Oil), Cast(Spell::Ember),
-    Fizzle, Blast, Shatter, Unseal(Wind), Unseal(Water), Unseal(Fire), Thud, Spray, Pick(None), Pick(Some(Wind)), Pick(Some(Water)), Pick(Some(Earth)), Pick(Some(Fire)),
+    Fizzle, Blast, Shatter, Clang, Sunder, Quake, Slain, Unseal(Wind), Unseal(Water), Unseal(Fire), Thud, Spray, Pick(None), Pick(Some(Wind)), Pick(Some(Water)), Pick(Some(Earth)), Pick(Some(Fire)),
     Jump, DoubleJump, Kick, Slip, Locked, Lull, Boot, Rumble, Wobble, Dash, Shoot(0), Shoot(1), Shoot(2), Shoot(3), Shoot(4), Shoot(5), Shoot(6), Shoot(7), Pop, Hit,
     Weak, Hurt, Heal, Coin(0), Coin(1), Coin(2), Coin(3), Coin(4), Key, Buy, Save, LevelUp, Switch, Gate, Hook, Unhook, Transform, Land(0), Land(1), Land(2), Slam, Bounce(0), Bounce(1), Bounce(2), Creak, Thunder, Talk(0), Talk(1), Talk(2),
     Talk(3), Talk(4), Talk(5), Talk(6), Talk(7), Talk(8), Talk(9), Talk(10), Select, BossAppear, Fanfare, Faint, Portal, Element(None), Element(Some(Earth)),
@@ -1091,6 +1099,15 @@ fn recipe(effect: Effect) -> (f32, Vec<Note>) {
             _ => (0.46, [0.0, 0.09, 0.17, 0.24].map(|at| n(&BLOOP, at, 0.1, 150.0 + at * 700.0, 380.0 + at * 1500.0, 0.8)).into_iter().chain([n(&HISS, 0.0, 0.4, 1200.0, 4200.0, 1.2), n(&TAIKO, 0.26, 0.2, 110.0, 60.0, 0.8)]).collect()),
         },
         Thud => (0.52, vec![n(&TAIKO, 0.0, 0.25, 125.0, 56.0, 1.4), n(&IRON, 0.0, 0.1, 190.0, 180.0, 0.5), n(&HISS, 0.0, 0.09, 1900.0, 700.0, 1.6)]),
+        // 쇠를 친 듯 높고 길게 울려, 듣지 않는 공격임을 알린다.
+        Clang => (0.46, vec![n(&IRON, 0.0, 0.2, 1040.0, 1020.0, 1.0), n(&IRON, 0.0, 0.26, 1560.0, 1545.0, 0.6), n(&HISS, 0.0, 0.05, 6800.0, 3600.0, 1.2), n(&TAIKO, 0.0, 0.05, 300.0, 190.0, 0.4)]),
+        Sunder => {
+            // 무거운 것이 먼저 치고 유리 조각이 흩어져 떨어진다.
+            let shards = [(0.02, 1480.0), (0.07, 2210.0), (0.11, 1760.0), (0.17, 2640.0), (0.24, 1975.0), (0.33, 2350.0), (0.45, 1660.0)].map(|(at, hz)| n(&BELL, at, 0.08, hz, hz * 0.98, 0.45 - at * 0.6));
+            (0.62, [&shards[..], &[n(&TAIKO, 0.0, 0.3, 170.0, 52.0, 1.5), n(&HISS, 0.0, 0.3, 7000.0, 2400.0, 3.0), n(&IRON, 0.0, 0.12, 620.0, 560.0, 0.6)]].concat())
+        }
+        Quake => (0.6, vec![n(&TAIKO, 0.0, 0.35, 98.0, 34.0, 1.8), n(&WOOD, 0.0, 0.06, 240.0, 120.0, 1.0), n(&HISS, 0.0, 0.16, 2600.0, 500.0, 2.0), n(&WIND, 0.04, 0.45, 900.0, 180.0, 1.6)]),
+        Slain => (0.56, vec![n(&BLOOP, 0.0, 0.09, 430.0, 110.0, 0.9), n(&TAIKO, 0.0, 0.12, 200.0, 80.0, 1.0), n(&HISS, 0.0, 0.12, 4600.0, 900.0, 2.4), n(&WOOD, 0.09, 0.04, 480.0, 300.0, 0.6), n(&WOOD, 0.16, 0.04, 380.0, 260.0, 0.4)]),
         Spray => (0.22, vec![n(&HISS, 0.0, 0.15, 2900.0, 2400.0, 0.6)]),
         Pick(element) => {
             let (note, high) = match element {
@@ -1118,7 +1135,7 @@ fn recipe(effect: Effect) -> (f32, Vec<Note>) {
 fn room(effect: Effect) -> (f32, f32) {
     match effect {
         BossAppear | Fanfare | Faint | Portal | Key | Save | LevelUp | Element(_) | Creak | Gate | Transform | Heal | Thunder => (0.5, 0.9),
-        Weak | Blast | Shatter | Unseal(_) | Thud | Lull | Switch | Hook | Knock(_) | Cast(_) | Cue(..) => (0.35, 0.5),
+        Weak | Blast | Shatter | Sunder | Slam | Quake | Unseal(_) | Thud | Lull | Switch | Hook | Knock(_) | Cast(_) | Cue(..) => (0.35, 0.5),
         Talk(_) | Rumble | Spray => (0.0, 0.0),
         _ => (0.22, 0.25),
     }

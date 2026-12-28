@@ -62,6 +62,7 @@ use ui::Ui;
 use settings::{Graphics, Settings};
 use sound::{Effect, Sound, Track};
 use sim::ball::BALL_WARNING;
+use sim::boss::SLAM;
 use sim::camera::{Pose, smooth};
 use sim::castle::{PLACES, Place};
 use sim::level::Level;
@@ -201,8 +202,8 @@ struct App {
     /// 시작 화면에서 패드의 막대가 기운 쪽.
     leaning: [i32; 2],
     demo: bool,
-    /// 규칙이 마지막으로 멈춘 틱과 멈춰 있던 길이. 대화하는 동안에도 폭죽은 끝까지 터진다.
-    held: Option<(u32, u32)>,
+    /// 규칙이 멈춘 틱들과 그때마다 멈춰 있던 길이. 대화하는 동안에도 폭죽은 끝까지 터진다.
+    held: Vec<(u32, u32)>,
     /// 시연과 시험 코스는 저장하지 않는다.
     slot: Option<save::Slot>,
     settings: Settings,
@@ -699,14 +700,7 @@ impl App {
         let staged = self.staged(1.0).is_some();
         self.world.step(input);
         self.mouse = Vec2::ZERO;
-        if self.world.tick != tick {
-            // 층을 옮기면 시각이 처음으로 돌아갈 수 있다.
-            self.held = self.held.filter(|h| h.0 <= self.world.tick);
-        } else if let Some((at, ticks)) = &mut self.held && *at == tick {
-            *ticks += 1;
-        } else {
-            self.held = Some((tick, 1));
-        }
+        fx::hold(&mut self.held, tick, self.world.tick);
         self.idle += u32::from(self.world.tick == tick && self.world.paused() && self.world.menu.is_none());
         self.hear(&before);
         for (i, buzz) in self.punch.feel(&before, &self.world, self.settings.calm).into_iter().enumerate() {
@@ -736,6 +730,10 @@ impl App {
         }
         self.arrange(cut);
         for (i, form) in self.forms.iter_mut().enumerate() {
+            // 새 옷은 진 보스를 다 비춘 다음에 갈아입는다.
+            if self.world.falling().is_some() {
+                continue;
+            }
             let started = form.tick(forms::worn(&self.world, i), self.world.element(i).is_some(), self.world.players[i].as_ref().is_some_and(|p| p.swapping > 0));
             if started && self.world.players[i].is_some() && let Some(sound) = &self.sound {
                 sound.play(if form.quick() { Effect::Pick(form.now) } else { Effect::Element(form.now) });
@@ -743,9 +741,10 @@ impl App {
         }
         let won = self.world.finished.is_some();
         let talk = self.world.talk.is_some();
-        if !self.world.paused() || talk {
+        let falling = self.world.falling();
+        if !self.world.paused() || talk || falling.is_some() {
             // 대화하는 동안에도 숨 쉬고 몸짓한다.
-            self.puppet.tick(&self.troupe, self.world.level.floor.as_ref().and_then(|f| f.boss.as_ref()), talk);
+            self.puppet.tick(&self.troupe, self.world.level.floor.as_ref().and_then(|f| f.boss.as_ref()), (talk, before.fell(&self.world).is_some_and(|n| fx::CHAIN.contains(&n))));
         }
         if self.world.menu.is_none() {
             // 문을 지나는 어두운 사이에 다음 방의 적을 세워 둔다.
@@ -845,7 +844,7 @@ impl App {
         let idle = (self.idle as f32 + if self.world.menu.is_none() { between - t } else { 0.0 }) * DT;
         let time = (self.world.tick as f32 + t) * DT + idle;
         let mut instances = self.scenery.clone();
-        let (actors, mut bones) = models::actors(&self.world, t, &self.casts, &self.animators, &self.forms, (&self.troupe, &self.puppet), (&self.critters, &self.links), (self.held, idle));
+        let (actors, mut bones) = models::actors(&self.world, t, &self.casts, &self.animators, &self.forms, (&self.troupe, &self.puppet), (&self.critters, &self.links), (&self.held, idle));
         instances.extend(actors);
         if self.rescued() {
             // 대화로 규칙이 멈춰도 둘은 움직인다. 웃는 말이 오갈 때와 대화가 끝난 뒤에만 웃으며 손을 흔든다.
@@ -1173,6 +1172,10 @@ struct Before {
     bag: [Option<usize>; 2],
     finished: bool,
     fighting: bool,
+    falling: Option<u32>,
+    /// 깨어 있는 적. 차례는 `Level::enemies`와 같다.
+    foes: Vec<bool>,
+    key: bool,
     /// 켜진 스위치와 움직인 문의 수.
     switches: usize,
     gates: usize,
@@ -1192,6 +1195,9 @@ impl Before {
             bag: world.bag,
             finished: world.finished.is_some(),
             fighting: floor.is_some_and(|f| f.fighting().is_some()),
+            falling: world.falling(),
+            foes: world.level.enemies.iter().map(|e| e.alive).collect(),
+            key: floor.is_some_and(|f| f.key.is_some()),
             switches: world.level.switches.iter().filter(|s| s.on_until > world.tick).count(),
             gates: world.level.gates.iter().filter(|g| g.t > 0.0).count(),
             swung: world.level.gates.iter().map(|g| g.t).collect(),
@@ -1201,6 +1207,16 @@ impl Before {
     /// 그 뒤로 끝까지 가서 부딪친 문의 자리.
     fn stops<'a>(&'a self, world: &'a World) -> impl Iterator<Item = Vec3> + 'a {
         world.level.gates.iter().zip(&self.swung).filter_map(|(g, &t)| Some(links::stopped(world, g, t)?.0))
+    }
+
+    /// 진 보스를 비추는 틱이 이번에 새로 지났으면 그 틱. 비추다가 메뉴를 열면 같은 틱에 머무르므로 다시 세지 않는다.
+    fn fell(&self, world: &World) -> Option<u32> {
+        world.falling().filter(|_| self.falling != world.falling())
+    }
+
+    /// 이번 틱에 쓰러져 흩어진 적의 자리. 방울에 갇혀 잠든 적은 세지 않는다.
+    fn slain(&self, world: &World) -> Option<Vec3> {
+        world.level.enemies.iter().zip(&self.foes).find(|(e, was)| **was && !e.alive && e.ball.is_none()).map(|(e, _)| e.pos)
     }
 }
 
@@ -1260,6 +1276,10 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
     if before.stops(world).any(|at| world.paused() || near(at)) {
         heard.push(Effect::Thud);
     }
+    if let Some(n) = before.fell(world).filter(|n| *n > 0) {
+        heard.extend(fx::CHAIN.contains(&n).then_some(Effect::Blast));
+        heard.extend((n == fx::CHAIN[3] + 8).then_some(Effect::Fanfare));
+    }
     // 멈춘 동안에는 지난 틱의 일이 그대로 남아 있으므로 다시 듣지 않는다.
     if now.tick == before.tick {
         return heard;
@@ -1268,15 +1288,18 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
     let chain = world.notices.iter().filter(|n| n.event == Event::Coin && n.tick < now.tick && now.tick - n.tick < 40).count().min(4);
     heard.extend(world.notices.iter().filter(|n| n.tick + n.event.late() == now.tick).map(|n| match n.event {
         Event::Pop(_) => Effect::Pop,
+        Event::Crash(size) if size >= SLAM => Effect::Quake,
         // 심장의 둘째 모습부터는 돌이 아니라 물이 떨어진다.
         Event::Crash(_) if world.place() == Place::Heart && world.level.floor.as_ref().and_then(|f| f.boss.as_ref()).is_some_and(|b| b.form() > 1) => Effect::Pop,
         Event::Crash(size) if size > 1.0 => Effect::Blast,
         Event::Crash(_) => Effect::Boot,
         Event::Damage(_) => Effect::Hit,
         Event::Weak(_) => Effect::Weak,
-        Event::Guarded => Effect::Locked,
-        Event::Broken | Event::Downed => Effect::Fanfare,
-        Event::Fanfare => Effect::Fanfare,
+        Event::Guarded => Effect::Clang,
+        Event::Broken => Effect::Sunder,
+        // 팡파르는 다 터진 뒤에 울린다.
+        Event::Downed | Event::Fanfare => Effect::Blast,
+        Event::Learned(_) if world.falling().is_some() => Effect::Blast,
         Event::Hurt(_) => Effect::Hurt,
         Event::Heal(_) => Effect::Heal,
         Event::LevelUp => Effect::LevelUp,
@@ -1313,6 +1336,7 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
         (now.tick.is_multiple_of(8) && world.players.iter().flatten().any(|p| p.jet.is_some()), Effect::Spray),
         (balls().any(|b| b.left < BALL_WARNING && b.left % 30 == 29), Effect::Wobble),
         (now.fighting && !before.fighting, Effect::BossAppear),
+        (before.slain(world).is_some(), Effect::Slain),
         // 맞힌 것은 위에서 이미 울렸다.
         (now.switches > before.switches && !heard.contains(&Effect::Switch), Effect::Switch),
     ];
@@ -1443,7 +1467,7 @@ fn main() {
         lamps: vec![],
         world,
         demo,
-        held: None,
+        held: vec![],
         slot,
         settings,
         sound: None,

@@ -77,6 +77,8 @@ pub enum Scene {
 const TYPE_TICKS: u32 = 2;
 /// 새 원소의 옷을 갈아입는 모습이 대화 상자에 가리지 않게 기다리는 틱.
 const DRESS_TICKS: u32 = 100;
+/// 진 보스가 무너지는 모습을 다른 장면보다 먼저 보여 주는 틱.
+pub const FALL: u32 = 80;
 
 pub(crate) const fn say(who: Speaker, text: &'static str) -> Line {
     Line { who, mood: Mood::Calm, text }
@@ -252,8 +254,19 @@ pub struct Talk {
 
 impl Talk {
     pub fn new(scene: Scene, solo: bool) -> Self {
-        let dressing = matches!(scene, Scene::Earth | Scene::Won(Place::Garden | Place::Clock | Place::Crystal));
-        Self { scene, line: 0, wait: if dressing { DRESS_TICKS } else { 0 }, ticks: 0, age: 0, solo }
+        let fall = if matches!(scene, Scene::Won(_)) { FALL } else { 0 };
+        Self { scene, line: 0, wait: fall + Self::dress(scene), ticks: 0, age: 0, solo }
+    }
+
+    /// 갈아입는 모습을 비추는 틱.
+    fn dress(scene: Scene) -> u32 {
+        if matches!(scene, Scene::Earth | Scene::Won(Place::Garden | Place::Clock | Place::Crystal)) { DRESS_TICKS } else { 0 }
+    }
+
+    /// 진 보스를 비추는 동안이면 쓰러진 뒤의 틱.
+    pub(crate) fn fallen(&self) -> Option<u32> {
+        let left = self.wait.checked_sub(Self::dress(self.scene)).filter(|&left| left > 0)?;
+        Some(FALL - left)
     }
 
     /// 할 말이 있는 장면인지.

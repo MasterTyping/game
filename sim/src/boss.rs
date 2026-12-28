@@ -33,6 +33,10 @@ const HELD_GRACE: u32 = 26;
 const BREATHER: f32 = 0.35;
 /// 격추된 보스가 비틀거리는 틱.
 const FALL_DAZE: u32 = 200;
+/// 비틀거리는 보스가 땅에 떨어졌다고 알리는 `Event::Crash`의 크기. 던지는 것은 이보다 작다.
+pub const SLAM: f32 = 1.5;
+/// 한 틱에 이보다 많이(m) 내려오다 멎으면 떨어진 것이다.
+const SINK: f32 = 0.08;
 /// 단계의 첫 동작을 하기 전에 비틀거리는 틱.
 const GET_UP: u32 = 40;
 const REWARD: (u32, u32) = (120, 10);
@@ -533,6 +537,11 @@ impl Boss {
         (self.grip, self.grip_max) = (grip, grip);
     }
 
+    /// 하얗게 번쩍인다. 이어서 맞아도 1초에 세 번 넘게 번쩍이지 않는다. 눈이 예민한 사람에게 위험하다.
+    fn flash(&mut self) {
+        self.flash = if self.flash == 0 { 24 } else { self.flash };
+    }
+
     /// 지키던 것이 무너져 `ticks` 동안 비틀거린다.
     pub(crate) fn daze(&mut self, ticks: u32) {
         (self.guard, self.dazed) = (false, self.dazed.max(ticks));
@@ -657,6 +666,7 @@ impl World {
         let mut smashed = false;
         let mut dived = false;
         let mut broke = false;
+        let mut landed = false;
         let mut changed = false;
         let mut push = Vec3::ZERO;
         if boss.hp > 0.0 && !prey.is_empty() {
@@ -665,6 +675,7 @@ impl World {
                 boss.awake = true;
                 boss.shield = WAKE_TICKS;
             }
+            let sinking = boss.prev_pos.y - boss.pos.y;
             boss.prev_pos = boss.pos;
             boss.shield = boss.shield.saturating_sub(1);
             boss.flash = boss.flash.saturating_sub(1);
@@ -737,7 +748,9 @@ impl World {
             if let Some((mid, rot, _)) = &field {
                 shift(&mut boss, floor, |p| *mid + *rot * p, |v| *rot * v);
             }
+            landed = boss.dazed > 0 && sinking > SINK && boss.prev_pos.y - boss.pos.y <= SINK;
             if broke {
+                boss.flash();
                 floor.stage.fell(boss.pos, boss.radius + 0.4);
             }
             for (i, p) in active().filter(|(_, p)| p.pos.distance(boss.pos) < boss.radius + RADIUS) {
@@ -775,6 +788,9 @@ impl World {
         }
         if broke {
             self.notify(Event::Broken, at + Vec3::Y);
+        }
+        if landed && let Some(g) = self.level.ground_below(at) {
+            self.notify(Event::Crash(SLAM), at - Vec3::Y * g.dist);
         }
         if changed {
             // 긴 싸움이라 모습을 바꿀 때마다 숨을 돌리게 한다.
@@ -921,6 +937,9 @@ impl World {
             arena.props[n].rest = PROP_REST;
         }
         let from = boss.pos;
+        if broke {
+            boss.flash();
+        }
         floor.boss = Some(boss);
         if broke {
             self.notify(Event::Broken, from + Vec3::Y);
@@ -990,9 +1009,11 @@ impl World {
         if shot_down {
             boss.daze(FALL_DAZE);
         }
-        // 이어서 맞아도 1초에 세 번 넘게 번쩍이지 않는다. 눈이 예민한 사람에게 위험하다.
-        boss.flash = if boss.flash == 0 { 24 } else { boss.flash };
+        if !guarded {
+            boss.flash();
+        }
         let down = boss.hp <= 0.0;
+        let middle = boss.pos;
         if down {
             boss.flash = 0;
             floor.hazards.clear();
@@ -1004,7 +1025,7 @@ impl World {
         }
         if down {
             self.kills += 1;
-            self.notify(Event::Fanfare, at);
+            self.notify(Event::Fanfare, middle);
             self.party.purse += REWARD.1;
             self.gain(REWARD.0);
             self.party.debt = 0;
@@ -1015,6 +1036,7 @@ impl World {
                 self.heroes.iter_mut().for_each(|h| h.weapon = weapon);
             }
             self.tell(Scene::Won(place));
+            self.film_fall();
         }
         true
     }
@@ -1169,6 +1191,7 @@ pub(crate) fn fight(w: &World, i: usize, boss: &Boss) -> Option<Input> {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use crate::story::FALL;
     use super::*;
     use crate::level::Level;
     use crate::State;
@@ -1404,6 +1427,38 @@ pub(crate) mod tests {
             w.step([Input::default(); 2]);
         }
         assert!(boss(&mut w).shield > 0);
+    }
+
+    /// 어느 층의 보스든 진 틱부터 `FALL`틱 동안 화면에 남고, 들은 말이든 처음 듣는 말이든 그 뒤에 이어서 끝난다.
+    #[test]
+    fn every_boss_falls_on_screen() {
+        for place in [Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne] {
+            for told in [false, true] {
+                let mut w = arena(place, 9, &[0, 1]);
+                let press = Input { attack: true, jump: true, dash: true, ..Input::default() };
+                w.step([Input::default(); 2]);
+                (w.story, w.told) = (true, if told { vec![Scene::Won(place)] } else { vec![] });
+                let b = w.level.floor_mut().boss.as_mut().unwrap();
+                (b.awake, b.phase, b.shield, b.hp) = (true, 9, 0, 1.0);
+                let at = b.pos;
+                assert!(w.strike_boss(1e6, None, at) && w.talk.is_some() != told, "{place:?} {told}");
+                for n in 0..FALL {
+                    assert_eq!(w.falling(), Some(n), "{place:?} {told}");
+                    let pose = w.cinema(1.0).unwrap();
+                    let way = (at - pose.eye).normalize().dot((pose.target - pose.eye).normalize());
+                    assert!(way > 0.8, "{place:?} {told} {n}: {way}");
+                    w.step([if n % 2 == 0 { press } else { Input::default() }; 2]);
+                }
+                assert_eq!(w.falling(), None);
+                for n in 0..6000 {
+                    if !w.paused() {
+                        break;
+                    }
+                    w.step([Input { jump: n % 40 == 0, ..Input::default() }, Input::default()]);
+                }
+                assert!(!w.paused() && w.party.cleared.contains(&place), "{place:?} {told}");
+            }
+        }
     }
 
     /// 튕겨 보낸 물건은 보호를 넘어 피해를 주고 비틀거리게 하지만 보호를 없애지는 않는다.

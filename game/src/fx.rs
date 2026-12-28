@@ -1,10 +1,11 @@
 //! 순간의 연출. 규칙이 남긴 알림(`Notice`)을 빛과 먼지로 그린다.
 
 use glam::{Mat4, Quat, Vec2, Vec3, Vec3Swizzles, Vec4};
-use sim::boss::{Hazard, HazardKind};
+use sim::boss::{Hazard, HazardKind, SLAM};
 use sim::castle::Place;
 use sim::rpg::{Element, Event};
-use sim::{DT, World};
+use sim::story::FALL;
+use sim::{DT, NOTICE_TICKS, World};
 use std::f32::consts::{PI, TAU};
 
 use crate::anim;
@@ -18,6 +19,10 @@ use crate::shapes::Shape::{self, *};
 
 pub const DANGER: u32 = 0xff3a1a;
 const GOLD: u32 = 0xffc23f;
+/// 보스를 지키는 막.
+const GUARD: u32 = 0xcdb8ff;
+/// 쓰러지는 보스의 몸이 잇따라 터지는 틱. 소리와 흔들림도 이때를 따른다.
+pub const CHAIN: [u32; 4] = [0, 12, 24, 38];
 
 /// 빛 한 조각. `form`은 `forms::pack`이나 `forms::tinted`가 만든 값이다.
 pub fn light(out: &mut Vec<Instance>, shape: Shape, at: Vec3, rot: Quat, size: Vec3, (color, strength): (Vec3, f32), (material, form): (u32, u32)) {
@@ -197,6 +202,21 @@ pub fn rubble(out: &mut Vec<Instance>, at: Vec3, age: f32, (count, size): (u32, 
 }
 
 const RUBBLE: f32 = 44.0;
+
+/// 깨진 막. 둘러싸던 자리에서 유리 조각이 바깥으로 튀어 떨어진다. `at`은 막의 가운데다.
+fn sunder(out: &mut Vec<Instance>, at: Vec3, radius: f32, age: f32, seed: u32) {
+    const COUNT: u32 = 26;
+    let (s, left) = (age * DT, 1.0 - age / RUBBLE);
+    for i in 0..if left > 0.0 { COUNT } else { 0 } {
+        let pick = |n: u32| random(seed.wrapping_mul(71).wrapping_add(i * 19 + n));
+        let around = Quat::from_rotation_y((i as f32 + pick(0)) * TAU * 0.382);
+        let way = around * Vec3::new(1.0, pick(1) * 1.8 - 0.6, 0.0).normalize();
+        let spot = at + way * (radius + (3.0 + 5.0 * pick(2)) * s) + Vec3::Y * (2.0 * s - 9.0 * s * s);
+        let size = (0.16 + 0.24 * pick(3)) * left.min(0.4) / 0.4;
+        let turn = around * Quat::from_rotation_z(pick(4) * TAU + age * 0.28) * Quat::from_rotation_x(age * 0.2);
+        out.push(instance(Cone, spot, turn, Vec3::new(size, size * 2.6, size * 0.25), hex(GUARD).extend(1.0), GLOW));
+    }
+}
 
 /// 한 바퀴가 못 되는 일곱 빛깔의 활. `turn`의 xy면에 서고 `from`에서 `to`까지의 각도만 그린다.
 pub fn arc(out: &mut Vec<Instance>, at: Vec3, turn: Quat, reach: f32, [from, to]: [f32; 2], strength: f32) {
@@ -502,13 +522,31 @@ pub fn hazard(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, color: Vec3, ray: (
     }
 }
 
-/// 규칙이 알린 일마다 잠깐 피었다 지는 빛. `held`는 규칙이 멈춘 틱과 그 길이다.
-pub fn notices(out: &mut Vec<Instance>, world: &World, held: Option<(u32, u32)>, t: f32) {
+/// 한 틱이 지나 `tick`이 `now`가 되었다. 그대로면 멈춘 길이를 센다. 먼저 멈췄던 것도 남겨, 메뉴를 다시 열 때 지난 일이 되살아나지 않게 한다.
+pub fn hold(held: &mut Vec<(u32, u32)>, tick: u32, now: u32) {
+    if now != tick {
+        // 층을 옮기면 시각이 처음으로 돌아갈 수 있다. 가장 오래 남는 알림보다 먼저 멈춘 것은 쓸 데가 없다.
+        held.retain(|h| h.0 <= now && now - h.0 < NOTICE_TICKS * 3);
+    } else if let Some((_, ticks)) = held.last_mut().filter(|h| h.0 == tick) {
+        *ticks += 1;
+    } else {
+        held.push((tick, 1));
+    }
+}
+
+/// 규칙이 알린 일마다 잠깐 피었다 지는 빛. `held`는 규칙이 멈춘 틱들과 그 길이다.
+pub fn notices(out: &mut Vec<Instance>, world: &World, held: &[(u32, u32)], t: f32) {
     for (n, notice) in world.notices.iter().enumerate() {
-        let still = held.filter(|h| notice.tick <= h.0).map_or(0, |h| h.1);
+        let still: u32 = held.iter().filter(|h| notice.tick <= h.0).map(|h| h.1).sum();
         let age = (world.tick - notice.tick + still) as f32 + t;
         // 앞선 알림이 먼저 지워져도 그림이 튀지 않게, 함께 지워질 것들 사이의 차례만 센다.
         let n = world.notices[..n].iter().filter(|o| o.tick == notice.tick && o.event.ticks() == notice.event.ticks()).count();
+        // 보스를 이겨 얻은 것은 쓰러지는 모습을 다 비춘 다음에 사람에게서 빛난다.
+        let won = matches!(notice.event, Event::Learned(_) | Event::LevelUp) && world.notices.iter().any(|n| n.event == Event::Fanfare && n.tick == notice.tick);
+        let age = if won { age - FALL as f32 } else { age };
+        if age < 0.0 {
+            continue;
+        }
         let seed = notice.tick.wrapping_mul(31).wrapping_add(n as u32 * 97);
         let at = notice.pos;
         // `ticks`틱 동안 0에서 1로 간다.
@@ -523,15 +561,33 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: Option<(u32, u32)>,
                 let floor = world.level.floor.as_ref();
                 let form = floor.and_then(|f| f.boss.as_ref()).map_or(0, |b| b.form());
                 crash(out, at, size, (floor.map_or(Place::Hub, |f| f.place), form), age, seed);
+                if size >= SLAM {
+                    // 보스의 몸 밑에서 밝은 돌먼지가 밀려 나와 떨어진 무게가 보인다.
+                    slam(out, at + Vec3::Y * 0.05, 3.0, age);
+                    rubble(out, at, age, (14, 0.36), GRIT, seed ^ 9);
+                    ring(out, at + Vec3::Y * 0.1, 8.0, 0xc9b79a, run(30.0));
+                }
             }
             Event::Damage(_) => {
                 impact(out, at, 2.5, 0xffb84a, run(14.0), seed);
                 sparks(out, at, age, (6, 4.0), seed);
             }
-            Event::Guarded => ring(out, at, 1.8, 0xcdb8ff, run(16.0)),
+            Event::Guarded => {
+                // 막에 튕긴 것이라 불티가 보랏빛이고 섬광이 작다.
+                impact(out, at, 1.4, GUARD, run(12.0), seed);
+                let first = out.len();
+                sparks(out, at, age, (10, 5.5), seed);
+                out[first..].iter_mut().for_each(|s| s.color = (hex(GUARD) * 2.2).extend(1.0));
+                ring(out, at, 1.8, GUARD, run(16.0));
+            }
             Event::Broken | Event::Downed => {
                 impact(out, at, 5.0, 0xffd76a, run(36.0), seed);
-                ring(out, at, 7.0, 0xcdb8ff, run(42.0));
+                sparks(out, at, age, (30, 9.0), seed);
+                ring(out, at, 7.0, GUARD, run(42.0));
+                if notice.event == Event::Broken {
+                    let radius = world.level.floor.as_ref().and_then(|f| f.boss.as_ref()).map_or(1.2, |b| b.radius);
+                    sunder(out, at - Vec3::Y, radius * 1.4, age, seed);
+                }
             }
             Event::Weak(_) => {
                 impact(out, at, 3.4, 0xff9a3c, run(22.0), seed);
@@ -631,12 +687,29 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: Option<(u32, u32)>,
                 ring(out, at, 7.0, 0xfff0a8, run(36.0));
             }
             Event::Fanfare => {
-                impact(out, at, 9.0, 0xff9a3c, run(34.0), seed);
-                sparks(out, at, age, (44, 10.0), seed);
-                for n in 0..3 {
-                    ring(out, at - Vec3::Y * n as f32 * 0.7, 9.0 + n as f32 * 3.0, [0xff8a3c, GOLD, 0xc9b79a][n], run(36.0 + n as f32 * 10.0));
+                // 골렘과 공주는 져서 땅으로 내려앉으므로 터지는 자리도 따라 내려간다.
+                let sinks = matches!(world.place(), Place::Crystal | Place::Throne);
+                let deep = world.level.ground_below(at).filter(|_| sinks).map_or(0.0, |g| (g.dist - 1.6).max(0.0));
+                for (n, beat) in CHAIN.into_iter().enumerate().filter(|c| age >= c.1 as f32) {
+                    // 몸의 이쪽저쪽에서 터지다가 가운데에서 가장 크게 터진다.
+                    let (n, late) = (n as u32, age - beat as f32);
+                    let last = n + 1 == CHAIN.len() as u32;
+                    let side = Quat::from_rotation_y(random(seed) * TAU + n as f32 * 2.6) * Vec3::X * 0.9 + Vec3::Y * (0.7 - n as f32 * 0.9);
+                    let at = at - Vec3::Y * deep * (beat as f32 / 36.0).min(1.0);
+                    let spot = if last { at } else { at + side };
+                    if n > 0 {
+                        // 처음에는 때린 자리의 섬광만으로 넉넉하다. 하얗게 번쩍이는 몸을 연기로 가리지 않는다.
+                        impact(out, spot, if last { 8.0 } else { 4.2 }, 0xff9a3c, Some(late / 30.0).filter(|p| *p < 1.0), seed + n * 7);
+                    }
+                    sparks(out, spot, late, if last { (44, 10.0) } else { (20, 8.0) }, seed + n * 7);
+                    rubble(out, spot - Vec3::Y, late, (8, 0.2), GRIT, seed + n * 7);
                 }
-                rising(out, at - Vec3::Y, 0xffe9a0, run(60.0), (28, 2.6), seed);
+                // 고리와 반짝임은 마지막 한 번과 함께 퍼진다.
+                let run = |ticks: f32| Some((age - CHAIN[3] as f32) / ticks).filter(|p| (0.0..1.0).contains(p));
+                for n in 0..3 {
+                    ring(out, at - Vec3::Y * (deep + n as f32 * 0.7), 9.0 + n as f32 * 3.0, [0xff8a3c, GOLD, 0xc9b79a][n], run(32.0 + n as f32 * 8.0));
+                }
+                rising(out, at - Vec3::Y, 0xffe9a0, run(50.0), (28, 2.6), seed);
             }
             Event::Knock(_) => {
                 impact(out, at, 2.6, GOLD, run(16.0), seed);
@@ -1029,7 +1102,7 @@ mod tests {
         let mut world = World::new(Level::greybox());
         world.tick = 1000;
         let events = [
-            Event::Pop(0.35), Event::Crash(1.2), Event::Damage(5.0), Event::Weak(9.0), Event::Hurt(9.0), Event::Heal(9.0), Event::Fanfare, Event::LevelUp,
+            Event::Pop(0.35), Event::Crash(1.2), Event::Crash(SLAM), Event::Damage(5.0), Event::Weak(9.0), Event::Hurt(9.0), Event::Heal(9.0), Event::Fanfare, Event::LevelUp,
             Event::Pick, Event::Coin, Event::Key, Event::Bounce(3), Event::Faint, Event::Bought, Event::Saved, Event::Slip, Event::Sleep, Event::Kick, Event::Learned(Skill::Dash), Event::Guarded, Event::Broken, Event::Downed,
             Event::Cast(sim::spell::Spell::Vine), Event::Fizzle, Event::Blast, Event::Knock(1), Event::Prize(sim::sign::Prize::Point, 0), Event::Uncork,
             Event::Shatter { middle: Vec3::Y * 4.0, half: Vec3::new(2.0, 4.0, 0.3), rot: Quat::IDENTITY, way: Vec3::NEG_Z }, Event::Heave, Event::Thud(12.0),
@@ -1042,7 +1115,7 @@ mod tests {
                 world.tick = 1000;
                 world.notices = vec![Notice { event, pos: Vec3::ONE, tick: 1000 - age }];
                 let mut out = vec![];
-                notices(&mut out, &world, None, 0.5);
+                notices(&mut out, &world, &[], 0.5);
                 assert!(out.iter().all(|i| i.model.is_finite() && i.color.is_finite() && i.color.w > 0.0), "{event:?}");
                 out.len()
             };
@@ -1064,10 +1137,20 @@ mod tests {
         assert!(coins(&[Notice { event: Event::Slip, pos: Vec3::ONE, tick: 990 }]).ends_with(&alone));
         // 대화로 규칙이 멈춰도 끝까지 진행하고, 그 뒤의 알림은 처음부터 그린다.
         world.notices = vec![Notice { event: Event::Fanfare, pos: Vec3::ONE, tick: 999 }];
-        for (held, blooms) in [(Some((1000, 5)), true), (Some((1000, 90)), false), (Some((998, 90)), true)] {
+        for (held, blooms) in [((1000, 5), true), ((1000, 90), false), ((998, 90), true)] {
             let mut out = vec![];
-            notices(&mut out, &world, held, 0.0);
+            notices(&mut out, &world, &[held], 0.0);
             assert_eq!(!out.is_empty(), blooms, "{held:?}");
         }
+        // 대화가 끝나고 메뉴를 다시 열었다 닫아도 다 터진 것이 되살아나지 않는다.
+        let mut held = vec![];
+        for (from, to, ticks) in [(1000, 1000, 90), (1000, 1001, 1), (1020, 1020, 4), (1020, 1021, 1)] {
+            (0..ticks).for_each(|_| hold(&mut held, from, to));
+            let (mut out, mut world) = (vec![], World::new(Level::greybox()));
+            (world.tick, world.notices) = (to, vec![Notice { event: Event::Fanfare, pos: Vec3::ONE, tick: 999 }]);
+            notices(&mut out, &world, &held, 0.0);
+            assert!(out.is_empty(), "{held:?}");
+        }
+        assert_eq!(held, [(1000, 90), (1020, 4)]);
     }
 }
