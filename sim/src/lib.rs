@@ -1691,7 +1691,7 @@ impl World {
         }
     }
 
-    /// 입을 옷. 원소 스킬을 쓰는 곳에서는 고른 원소이고, 나머지에서는 대롱의 원소다.
+    /// 입을 옷. 원소 스킬을 쓰는 곳에서는 고른 원소이고, 나머지에서는 무기의 원소다.
     pub fn worn(&self, i: usize) -> Option<Element> {
         self.element(i).or(WEAPONS[self.heroes[i].weapon].bubble.element)
     }
@@ -2532,10 +2532,10 @@ mod tests {
         for (n, weapon) in WEAPONS.iter().enumerate() {
             let mut w = duel(n, 7.0);
             w.step([ATTACK, IDLE]);
-            assert_eq!(w.shots.len(), weapon.bubble.count as usize, "{}", weapon.name);
+            assert_eq!(w.shots.len(), weapon.bubble.count as usize, "{}", weapon.title);
             (0..90).for_each(|_| w.step([IDLE; 2]));
-            assert!(w.level.enemies[0].hp <= 1000.0 - weapon.damage, "{}", weapon.name);
-            assert!(w.shots.iter().all(|s| s.bubble.pierce || s.bubble.count > 1), "{}", weapon.name);
+            assert!(w.level.enemies[0].hp <= 1000.0 - weapon.damage, "{}", weapon.title);
+            assert!(w.shots.iter().all(|s| s.bubble.pierce || s.bubble.count > 1), "{}", weapon.title);
         }
         // 뚫고 지나가도 같은 적은 한 번만 다친다.
         let mut w = duel(rpg::BOULDER, 5.0);
@@ -2753,7 +2753,7 @@ mod tests {
         assert_eq!(w.heroes[0].hp, hp);
     }
 
-    /// 가방에서는 가진 대롱만 들 수 있고, 메뉴의 줄은 움직이지 않는다. 짝의 장은 그대로다.
+    /// 가방에서는 가진 무기만 들 수 있고, 메뉴의 줄은 움직이지 않는다. 짝의 장은 그대로다.
     #[test]
     fn the_bag_hands_over_only_what_is_owned() {
         const SWAP: Input = Input { swap: true, ..IDLE };
@@ -2788,7 +2788,7 @@ mod tests {
         assert!(w.sheet && w.bag[0].is_some());
         tap(&mut w, SWAP);
         assert_eq!(w.bag, [None; 2]);
-        // 가방에는 모든 대롱이 한 번씩 있다.
+        // 가방에는 모든 무기가 한 번씩 있다.
         assert!((0..rpg::WEAPONS.len()).all(|n| rpg::BAG.iter().filter(|&&b| b == rpg::Ware::Weapon(n)).count() == 1) && rpg::BAG_CELLS % rpg::BAG_WIDE == 0);
     }
 

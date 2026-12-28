@@ -943,7 +943,7 @@ mod tests {
         }
     }
 
-    /// 어느 대롱을 들고 언제 도착해도 새싹을 타고 올라간다.
+    /// 어느 무기를 들고 언제 도착해도 새싹을 타고 올라간다.
     #[test]
     fn buds_grow_for_every_weapon() {
         for (weapon, late) in [(0, 0), (GUST, 20), (FLAME, 0), (FLAME, 45), (FLAME, 90)] {

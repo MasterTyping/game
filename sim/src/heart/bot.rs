@@ -57,7 +57,7 @@ pub(super) fn line_up(w: &World, i: usize, from: Vec3, at: Vec3) -> (Vec2, bool)
     (stick, aimed)
 }
 
-/// 맞는 대롱을 들고 `at`에 있는 막힌 것을 연다. 이미 열렸으면 `None`.
+/// 맞는 무기를 들고 `at`에 있는 막힌 것을 연다. 이미 열렸으면 `None`.
 fn unseal(w: &World, i: usize, element: Element, at: Vec3, from: Vec3) -> Option<Input> {
     let p = w.players[i].as_ref()?;
     w.level.blocks.iter().find(|b| b.look == Look::Sealed(element) && b.half.y > 0.0 && b.center.distance(at) < 1.0)?;

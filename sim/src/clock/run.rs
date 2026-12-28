@@ -1083,7 +1083,7 @@ mod tests {
         }
     }
 
-    /// 맨손으로는 못 가고, 맞는 대롱으로 봉인을 풀면 숨은 동전을 줍는다.
+    /// 맨손으로는 못 가고, 맞는 무기로 봉인을 풀면 숨은 동전을 줍는다.
     #[test]
     fn seals_hide_reachable_coins() {
         let up = |t: u32, first: u32| t >= first && t != first + 27;

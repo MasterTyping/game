@@ -160,11 +160,6 @@ def arch(wide, top, bottom):
     return poly((-wide, bottom), *[(-x, y) for x, y in side], *side[::-1], (wide, bottom))
 
 
-def staff(art, top):
-    """대롱의 자루. 맺힌 것은 `top` 위에 온다."""
-    return art.lay(WOOD, stroke([(0, top), (0, 0.9)], 0.17)).lay(GOLD, box(-0.17, top - 0.02, 0.17, top + 0.12), box(-0.13, 0.8, 0.13, 0.94))
-
-
 def gear():
     teeth = [poly(*[(r * cos(a), r * sin(a)) for r, a in [(0.6, m - 0.24), (0.9, m - 0.15), (0.9, m + 0.15), (0.6, m + 0.24)]]) for m in np.arange(8) * pi / 4]
     return Art().lay(STEEL, disc(0, 0, 0.68), *teeth, cut=[disc(0, 0, 0.3)]).lay(GOLD, disc(0, 0, 0.42), cut=[disc(0, 0, 0.27)], bevel=0.02)
@@ -175,6 +170,97 @@ FLAME = [(0.05, -0.95), (0.2, -0.5), (0.5, -0.3), (0.52, -0.55), (0.68, 0.1), (0
 
 def flame(size, y):
     return bend(*[(a * size, y + b * size) for a, b in FLAME])
+
+
+# 무기의 차례는 `sim/src/rpg.rs`의 `WEAPONS`와, 빛깔은 `arms.rs`와 같다.
+ARMS = ["Plain", "Fan", "Earth", "Hopper", "Star", "Wind", "Fire", "Water"]
+TINTS = [None, ("#6a2a08", "#ff8a3d", "#ffd9a8"), EARTH, ("#0c3a1e", "#2fc46b", "#c4ffd8"), ("#5a3a06", "#f4c02c", "#fff6c0"), ("#12342e", "#5fd0aa", "#e6fff6"), FIRE, WATER]
+ROCK = ("#2a231c", "#7a6c5c", "#cfc2ac")
+
+
+class Lean:
+    """세워서 적은 모양을 비스듬히 눕힌다. way가 1이면 끝이 오른쪽 위로 간다."""
+
+    def __init__(self, way):
+        self.c, self.s = cos(way * 0.78) * 0.87, sin(way * 0.78) * 0.87
+
+    def __call__(self, x, y):
+        return x * self.c - y * self.s, x * self.s + y * self.c
+
+    def poly(self, *points):
+        return poly(*[self(*p) for p in points])
+
+    def bend(self, *points):
+        return bend(*[self(*p) for p in points])
+
+    def stroke(self, points, wide):
+        return stroke([self(*p) for p in points], wide)
+
+    def disc(self, x, y, r):
+        return disc(*self(x, y), r * 0.87)
+
+    def drop(self, size, x, y):
+        return self.bend(*[(x + a * size, y + b * size) for a, b in [(0, -1.1), (0.2, -0.55), (0.6, 0.1), (0.5, 0.68), (0, 0.92), (-0.5, 0.68), (-0.6, 0.1), (-0.2, -0.55)]])
+
+    def flame(self, size, x, y):
+        return self.bend(*[(x + a * size, y + b * size) for a, b in FLAME])
+
+    def spark(self, size, x, y):
+        return self.poly(*[(x + r * cos(a), y + r * sin(a)) for r, a in [(size * (1 if i % 2 == 0 else 0.26), i * pi / 4) for i in range(8)]])
+
+
+def sword(n):
+    """날은 원소의 빛깔이고, 날밑이 무기마다 다르다."""
+    at, art, tint = Lean(1), Art(), TINTS[n] or GOLD
+    art.lay(IRON, at.stroke([(0, 0.4), (0, 1.0)], 0.2)).lay(EARTH, *[at.stroke([(-0.05, y + 0.05), (0.05, y - 0.05)], 0.06) for y in (0.56, 0.72, 0.88)], rim=False, bevel=0.02)
+    art.lay(TINTS[n] or STEEL, at.poly((-0.15, 0.34), (-0.19, -0.5), (-0.27, -1.24), (-0.06, -1.06), (0.1, -0.6), (0.15, 0.34)), bevel=0.04)
+    art.lay(("#8a93a0", "#dfe6ee", "#ffffff") if TINTS[n] else GOLD, at.poly((-0.1, 0.2), (-0.13, -0.5), (-0.19, -1.0), (-0.09, -0.5), (-0.03, 0.2)), rim=False, bevel=0.02)
+    pommel, guard = at.disc(0, 1.06, 0.13), at.stroke([(-0.3, 0.36), (0.3, 0.36)], 0.16)
+    if n == 1:
+        art.lay(GOLD, *[at.stroke([(side * 0.1, 0.36), (side * x, y)], 0.1) for side in (-1, 1) for x, y in ((0.5, 0.1), (0.6, 0.38), (0.48, 0.64))], guard, pommel, bevel=0.03)
+        art.lay(tint, *[at.disc(side * x, y, 0.11) for side in (-1, 1) for x, y in ((0.52, 0.08), (0.62, 0.38), (0.5, 0.66))], bevel=0.03)
+    elif n == 2:
+        art.lay(ROCK, *[at.poly((side * 0.02, 0.2), (side * 0.3, 0.06), (side * 0.58, 0.2), (side * 0.56, 0.48), (side * 0.26, 0.58), (side * 0.02, 0.52)) for side in (-1, 1)], at.disc(0, 1.04, 0.19), bevel=0.05)
+    elif n == 3:
+        art.lay(GOLD, *[at.stroke([(-w, y + 0.05), (w, y - 0.05)], 0.09) for y, w in ((0.36, 0.44), (0.52, 0.34), (0.68, 0.25))], bevel=0.02).lay(tint, at.disc(0, 1.0, 0.25), bevel=0.07)
+    elif n == 4:
+        art.lay(GOLD, guard, pommel, bevel=0.03).lay(tint, at.spark(0.6, 0.0, 0.34), bevel=0.05)
+    elif n == 5:
+        art.lay(BONE, *[at.bend((0, 0.3), (side * 0.36, 0.12), (side * 0.78, 0.22), (side * 0.6, 0.44), (side * 0.66, 0.6), (side * 0.36, 0.56), (0, 0.48)) for side in (-1, 1)], bevel=0.05).lay(GOLD, at.disc(0, 0.38, 0.13), pommel, bevel=0.03)
+    elif n == 6:
+        art.lay(GOLD, guard, pommel, bevel=0.03).lay(tint, *[at.flame(0.4, side * 0.34, 0.2) for side in (-1, 1)], bevel=0.06)
+    elif n == 7:
+        art.lay(GOLD, *[at.stroke([(side * x, y) for x, y in ((0, 0.36), (0.3, 0.46), (0.52, 0.34), (0.48, 0.14), (0.34, 0.18))], 0.12) for side in (-1, 1)], bevel=0.03).lay(tint, at.drop(0.24, 0, 1.0), *[at.drop(0.17, side * 0.52, 0.62) for side in (-1, 1)], bevel=0.04)
+    else:
+        art.lay(GOLD, at.stroke([(-0.38, 0.36), (0.38, 0.36)], 0.17), pommel, bevel=0.03)
+    return art
+
+
+def staff(n):
+    """머리가 무기마다 다르다."""
+    at, art, tint = Lean(-1), Art(), TINTS[n] or ("#123c44", "#6fd0de", "#eafcff")
+    art.lay(WOOD, at.stroke([(0, -0.05), (0.04, 0.4), (-0.03, 0.8), (0, 1.16)], 0.17)).lay(GOLD, at.stroke([(-0.08, 0.08), (0.08, 0.08)], 0.17), bevel=0.03)
+    crystal = lambda x, y, r, tall: at.poly((x, y - tall), (x + r, y - tall * 0.2), (x + r * 0.7, y + tall * 0.6), (x, y + tall * 0.8), (x - r * 0.7, y + tall * 0.6), (x - r, y - tall * 0.2))
+    if n == 1:
+        art.lay(WOOD, *[at.stroke([(0, 0.0), (x * 0.7, -0.2), (x, -0.5)], 0.13) for x in (-0.44, 0.44)], at.stroke([(0, 0), (0, -0.6)], 0.13)).lay(tint, crystal(0, -0.8, 0.19, 0.38), *[crystal(x, -0.58, 0.18, 0.34) for x in (-0.48, 0.48)], bevel=0.04)
+    elif n == 2:
+        art.lay(tint, crystal(0, -0.66, 0.22, 0.56), *[at.poly((x * 0.5, -0.1), (x * 1.6, -0.72), (x * 1.7, -0.2)) for x in (-0.36, 0.36)], bevel=0.05)
+        art.lay(ROCK, at.poly((-0.5, -0.16), (-0.36, -0.42), (-0.06, -0.3), (0.22, -0.44), (0.5, -0.2), (0.34, 0.1), (-0.26, 0.12)), bevel=0.05)
+    elif n == 3:
+        art.lay(GOLD, *[at.stroke([(-w, y + 0.05), (w, y - 0.05)], 0.09) for y, w in ((-0.06, 0.2), (-0.21, 0.29), (-0.36, 0.38))], bevel=0.02).lay(tint, at.disc(0, -0.72, 0.38), bevel=0.1)
+    elif n == 4:
+        ring = [(0.62 * cos(a), -0.52 + 0.34 * sin(a) + 0.24 * cos(a)) for a in np.linspace(0, 2 * pi, 40)]
+        art.lay(GOLD, at.stroke(ring, 0.08), bevel=0.02).lay(tint, crystal(0, -0.52, 0.22, 0.4), bevel=0.05).lay(tint, at.spark(0.36, 0.42, -0.72), bevel=0.04)
+    elif n == 5:
+        curl = [(r * cos(a), -0.54 + r * sin(a)) for r, a in [(0.5 - 0.26 * t, (80 - 400 * t) * pi / 180) for t in np.linspace(0, 1, 40)]]
+        art.lay(WOOD, at.stroke([(0, 0.05), *curl], 0.15)).lay(tint, at.disc(0, -0.54, 0.17), at.bend((0.04, 0.06), (0.4, 0.14), (0.7, 0.5), (0.26, 0.4)), bevel=0.04)
+    elif n == 6:
+        art.lay(GOLD, *[at.stroke([(0, 0.02), (x * 0.9, -0.12), (x, -0.44)], 0.11) for x in (-0.46, 0.46)], bevel=0.03).lay(tint, at.flame(0.62, 0, -0.56), bevel=0.09).lay(("#d8480c", "#ffb63a", "#fff6cf"), at.flame(0.34, 0, -0.4), rim=False, bevel=0.06)
+    elif n == 7:
+        art.lay(GOLD, *[at.stroke([(side * x, y) for x, y in ((0, 0.04), (0.34, -0.06), (0.56, -0.36), (0.48, -0.66), (0.36, -0.52))], 0.11) for side in (-1, 1)], bevel=0.03).lay(tint, at.drop(0.5, 0, -0.54), bevel=0.09)
+    else:
+        art.lay(tint, crystal(0, -0.56, 0.3, 0.54), bevel=0.07).lay(GOLD, *[at.stroke([(0, 0.02), (x * 0.9, -0.16), (x, -0.5), (x * 0.8, -0.72)], 0.1) for x in (-0.4, 0.4)], bevel=0.03)
+    return art
 
 
 ICONS = {
@@ -207,19 +293,14 @@ ICONS = {
         .lay(VOID, box(-0.06, -0.04, 0.06, 0.22), arch(0.15, 0.5, 0.94), rim=False),
     "Door": lambda: Art().lay(STEEL, arch(0.7, -0.96, 0.92), bevel=0.04).lay(WOOD, arch(0.5, -0.66, 0.92), rim=False, bevel=0.06)
         .lay(IRON, box(-0.5, -0.02, 0.5, 0.1), box(-0.5, 0.54, 0.5, 0.66), box(-0.03, -0.6, 0.03, 0.92), rim=False, bevel=0.02).lay(GOLD, disc(0.2, 0.32, 0.12), cut=[disc(0.2, 0.32, 0.05)], bevel=0.02),
-    "WandPlain": lambda: Art().lay(WOOD, stroke([(0, 0.4), (0, 0.9)], 0.2)).lay(GOLD, disc(0, -0.22, 0.72), box(-0.2, 0.42, 0.2, 0.58)).lay(GLASS, disc(0, -0.22, 0.5), rim=False, bevel=0.14)
-        .lay(("#8fb4cc", "#dfeaf2", "#ffffff"), stroke(arc(0, -0.22, 0.34, 170, 260), 0.12), rim=False, bevel=0.02),
-    "WandFan": lambda: Art().lay(GOLD, stroke([(0, 0.5), (-0.6, -0.1)], 0.13), stroke([(0, 0.5), (0.6, -0.1)], 0.13), stroke([(0, 0.9), (0, -0.4)], 0.15))
-        .lay(GOLD, disc(-0.62, -0.18, 0.33), disc(0.62, -0.18, 0.33), disc(0, -0.58, 0.36)).lay(GLASS, disc(-0.62, -0.18, 0.23), disc(0.62, -0.18, 0.23), disc(0, -0.58, 0.26), rim=False, bevel=0.07),
-    "WandEarth": lambda: staff(Art(), 0.42).lay(IRON, poly((-0.52, 0.42), (-0.78, 0.02), (-0.5, -0.36), (-0.24, 0.1)), poly((0.52, 0.42), (0.78, 0.02), (0.56, -0.28), (0.24, 0.1)), bevel=0.04)
-        .lay(EARTH, poly((0, -0.96), (0.36, -0.42), (0.26, 0.36), (0, 0.52), (-0.26, 0.36), (-0.36, -0.42)), bevel=0.07).lay(("#5b3a10", "#e0b458", "#fff0bd"), poly((0, -0.8), (0.06, -0.3), (0, 0.4), (-0.18, 0.28), (-0.26, -0.38)), rim=False, bevel=0.02),
-    "WandHopper": lambda: staff(Art(), 0.5).lay(STEEL, *[poly((side * 0.1, 0.0), (side * 0.36, -0.72), (side * 0.96, -0.86), (side * 0.78, -0.42), (side * 0.98, -0.1), (side * 0.66, -0.04), (side * 0.7, 0.34), (side * 0.3, 0.3)) for side in (-1, 1)], bevel=0.04)
-        .lay(GOLD, disc(0, 0.1, 0.4)).lay(GLASS, disc(0, 0.1, 0.27), rim=False, bevel=0.08),
-    "WandStar": lambda: Art().lay(IRON, stroke([(0, 0.2), (0, 0.9)], 0.16)).lay(GOLD, spikes(4, 0.5, 0.2, 0, -0.16, -45)).lay(STEEL, spikes(4, 0.82, 0.2, 0, -0.16)).lay(WATER, spikes(4, 0.27, 0.17, 0, -0.16), bevel=0.03),
-    "WandWind": lambda: Art().lay(("#12342e", "#6fae9b", "#e6fff6"), *[poly(*[(r * cos(a), r * sin(a)) for a, r in [(turn + t * 2.1, 0.2 + 0.72 * t ** 0.7) for t in np.linspace(0, 1, 24)]],
+    "Earth": lambda: Art().lay(EARTH, poly((0, -0.96), (0.46, -0.42), (0.34, 0.6), (0, 0.92), (-0.34, 0.6), (-0.46, -0.42)), bevel=0.07)
+        .lay(("#5b3a10", "#e0b458", "#fff0bd"), poly((0, -0.8), (0.06, -0.3), (0, 0.78), (-0.24, 0.52), (-0.34, -0.38)), rim=False, bevel=0.02),
+    "Wind": lambda: Art().lay(("#12342e", "#6fae9b", "#e6fff6"), *[poly(*[(r * cos(a), r * sin(a)) for a, r in [(turn + t * 2.1, 0.2 + 0.72 * t ** 0.7) for t in np.linspace(0, 1, 24)]],
         *[(r * cos(a), r * sin(a)) for a, r in [(turn + 0.75 + t * 1.35, 0.12 + 0.8 * t) for t in np.linspace(1, 0, 24)]]) for turn in (0.3, 0.3 + 2 * pi / 3, 0.3 + 4 * pi / 3)], bevel=0.04),
-    "WandFire": lambda: Art().lay(FIRE, flame(0.98, 0.02), bevel=0.12).lay(("#d8480c", "#ffb63a", "#fff6cf"), flame(0.56, 0.28), rim=False, bevel=0.09),
-    "WandWater": lambda: Art().lay(WATER, drop(0.96), bevel=0.12).lay(("#5aa8f0", "#bfe4ff", "#ffffff"), bend((-0.3, 0.1), (-0.2, 0.42), (0, 0.6), (-0.26, 0.52), (-0.4, 0.3)), rim=False, bevel=0.02),
+    "Fire": lambda: Art().lay(FIRE, flame(0.98, 0.02), bevel=0.12).lay(("#d8480c", "#ffb63a", "#fff6cf"), flame(0.56, 0.28), rim=False, bevel=0.09),
+    "Water": lambda: Art().lay(WATER, drop(0.96), bevel=0.12).lay(("#5aa8f0", "#bfe4ff", "#ffffff"), bend((-0.3, 0.1), (-0.2, 0.42), (0, 0.6), (-0.26, 0.52), (-0.4, 0.3)), rim=False, bevel=0.02),
+    **{f"Sword{name}": lambda n=n: sword(n) for n, name in enumerate(ARMS)},
+    **{f"Staff{name}": lambda n=n: staff(n) for n, name in enumerate(ARMS)},
     "Gear": gear,
     "Sound": lambda: Art().lay(GOLD, bend((0, -0.8), (0.4, -0.6), (0.5, 0.1), (0.8, 0.5), (0, 0.56), (-0.8, 0.5), (-0.5, 0.1), (-0.4, -0.6)), disc(0, -0.8, 0.14), bevel=0.06).lay(IRON, disc(0, 0.68, 0.2)),
     "Screen": lambda: Art().lay(GOLD, arch(0.66, -0.98, 0.72), box(-0.78, 0.66, 0.78, 0.92), bevel=0.04).lay(GLASS, arch(0.46, -0.66, 0.6), rim=False, bevel=0.12)

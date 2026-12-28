@@ -107,7 +107,7 @@ impl Tour {
         }
         assert!(w.finished.is_some() || self.place == Place::Hub, "{:?} 끝내지 않고 {:?}로 나갔다", self.place, w.place());
         assert!(self.place.skills().iter().all(|&s| w.can(s)), "{:?} {:?}", self.place, w.party.skills);
-        assert!(self.place.prize().is_none_or(|weapon| w.party.weapons.contains(&weapon)), "{:?} 보스의 대롱이 없다", self.place);
+        assert!(self.place.prize().is_none_or(|weapon| w.party.weapons.contains(&weapon)), "{:?} 보스의 무기가 없다", self.place);
     }
 
     fn walk(&mut self, route: &Route) {
@@ -116,7 +116,7 @@ impl Tour {
         assert!(lit.iter().all(|g| self.solved.contains(g)), "{name}: {lit:?} 가운데 아직 풀지 않은 것이 있다");
         let places = || PLACES.into_iter().chain([Place::Rooms]);
         assert!(needs.iter().all(|s| places().any(|p| p.skills().contains(s))), "{name}: {needs:?}를 주는 층이 없다");
-        assert!(wand.is_none_or(|n| places().any(|p| p.prize() == Some(n))), "{name}: 대롱 {wand:?}를 주는 보스가 없다");
+        assert!(wand.is_none_or(|n| places().any(|p| p.prize() == Some(n))), "{name}: 무기 {wand:?}를 주는 보스가 없다");
         let mut w = alone(self.place, self.who);
         self.place.skills().iter().chain(needs).for_each(|&s| w.party.learn(s));
         if let Some(weapon) = wand {
