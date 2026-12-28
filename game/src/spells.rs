@@ -44,16 +44,28 @@ pub fn vine(rig: &mut Rig, half: Vec3, world: &World) {
     }
 }
 
-/// 금 간 벽. 둘레의 벽보다 어둡고, 양쪽 겉면에 금이 벌어져 있다.
-pub fn cracked(rig: &mut Rig, half: Vec3, (material, color): (u32, Vec3)) {
+/// 금 간 벽. 둘레의 벽보다 어둡고, 양쪽 겉면에 금이 벌어졌으며 발치에 떨어진 돌이 쌓였다.
+pub fn cracked(rig: &mut Rig, world: &World, half: Vec3, (material, color): (u32, Vec3)) {
     rig.material = material;
     rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, half * 2.0, color * 0.82);
     let (turn, [wide, tall, thick]) = devices::flat(half);
     for (n, face) in [0.0, PI].into_iter().enumerate() {
-        let side = Quat::from_rotation_y(face);
-        for (i, (at, size)) in devices::cells([wide, tall], [2.0, 2.0]).enumerate() {
-            let flip = if random(i as u32 * 7 + n as u32) < 0.5 { -1.0 } else { 1.0 };
-            rig.lucent(Crack, turn * side * (at + Vec3::Z * (thick / 2.0 + 0.01)), turn * side, size * Vec3::new(flip, 1.0, 1.0), Vec3::ONE);
+        let side = turn * Quat::from_rotation_y(face);
+        // 벽의 재질로 그려야 비스듬히 볼 때 틈이 허옇게 뜨지 않는다.
+        for (i, (at, size)) in devices::cells([wide, tall], [4.0, 4.0]).enumerate() {
+            let flip = |k: u32| if random(i as u32 * 7 + n as u32 + k) < 0.5 { -1.0 } else { 1.0 };
+            rig.turned(Crack, side * (at + Vec3::Z * thick / 2.0), side, size * Vec3::new(flip(0), flip(40), 1.0), color);
+        }
+        // 바위의 모형은 어둡게 칠해져 있어 벽보다 훨씬 밝혀야 같은 돌로 보인다.
+        for i in 0..(wide * 2.5) as u32 {
+            let luck = |k: u32| random(i * 11 + n as u32 * 5 + k);
+            let chip = 0.14 + 0.34 * luck(0) * luck(1);
+            let at = Vec3::new((luck(2) - 0.5) * wide * 0.94, chip * 0.2 - tall / 2.0, thick / 2.0 + 0.05 + 0.4 * luck(3));
+            // 밑이 빈 벽도 있다. 받칠 바닥이 없는 자리의 돌은 떠 보이므로 뺀다.
+            if world.level.ground_below(rig.at + rig.rot * (side * at) + Vec3::Y * 0.2).is_none_or(|g| g.dist > 0.6) {
+                continue;
+            }
+            rig.turned(Crag, side * at, Quat::from_rotation_y(luck(4) * TAU), Vec3::new(chip * 1.4, chip * 0.9, chip), color * (4.0 + 1.4 * luck(5)));
         }
     }
 }

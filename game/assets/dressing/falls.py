@@ -491,16 +491,26 @@ def moon_glass(m):
 
 # ---- 장미 다리의 꽃잎
 
+def petal_rim(u, v):
+    """0이 가운데, 1이 가장자리인 둥그스름한 네모"""
+    return (abs(u) ** 4.2 + abs(v) ** 4.2) ** (1 / 4.2)
+
+
 def petal_top(u, v):
-    """(-1~1)의 자리를 꽃잎의 겉으로 옮긴다. 딛는 가운데는 평평하고 가장자리만 말려 내린다."""
-    x, z = 3.5 * u, 2.6 * v
-    edge = max(abs(u), abs(v)) ** 6
-    round_ = 1 - 0.05 * (u * u * v * v) ** 3
-    # 끝은 시든 꽃잎처럼 들쭉날쭉하되, 딛는 자리 밖으로만 나온다.
+    """(-1~1)의 자리를 꽃잎의 겉으로 옮긴다. 딛는 데는 평평하고, 규칙의 상자(7 x 5.2) 밖으로 나온 옆 자락만 말려 올라간다.
+
+    모서리를 둥글리는 대신 배를 상자보다 부풀려 딛는 자리가 허공에 드러나지 않게 한다. 이웃에 닿는 x는 덜 부풀고, 끝이 다음 꽃잎의 밑동 위에 얹힌다."""
+    far = max(abs(u), abs(v))
+    k = far / petal_rim(u, v) if far else 1.0
+    # 끝은 시든 꽃잎처럼 들쭉날쭉하다.
     a = math.atan2(v, u)
-    wave = 0.030 + 0.022 * math.sin(7 * a + 1.0) + 0.016 * math.sin(17 * a) + 0.012 * math.sin(31 * a + 2.0)
-    k = round_ * (1.0 + max(0.0, wave) * edge ** 3)
-    return x * k, 0.35 - 0.16 * edge ** 9, z * k
+    k *= 1 + (0.014 * math.sin(5 * a + 1.0) + 0.012 * math.sin(13 * a) + 0.007 * math.sin(29 * a + 2.0)) * far ** 12
+    # 끝은 가운데가 살짝 팬 두 갈래다.
+    x = 3.5 * (1.02 + 0.045 * max(0.0, u) ** 8 * math.sin(math.pi * min(1.0, abs(v) * 1.15)) ** 2) * u * k
+    z = 2.6 * (1.24 + 0.07 * u - 0.10 * u ** 4) * v * k
+    curl = max(0.0, abs(z) - 2.62) / 0.7
+    droop = (0.07 if u > 0 else 0.15) * abs(u) ** 14 * (1 - min(1.0, curl))
+    return x, 0.35 - droop + 0.42 * min(curl, 1.2) ** 1.6 * (1 + 0.25 * math.sin(9 * u + v)), z
 
 
 def petal(m):
@@ -525,13 +535,15 @@ def petal(m):
             # 밑동은 검붉고 끝으로 갈수록 바래며, 부챗살 같은 결이 흐른다.
             far = min(1, math.hypot((u + 1) * 0.5, v * 0.55))
             grain = 0.80 + 0.34 * math.sin(math.atan2(v, u + 1.35) * 46 + 3 * noise.noise(Vector((x, z, 2)))) + 0.25 * noise.noise(Vector((x * 0.8, z * 0.8, 5)))
-            burnt = 0.30 if max(abs(u), abs(v)) > 0.985 else 0.62 if max(abs(u), abs(v)) > 0.95 else 1.0
+            edge = petal_rim(u / 1.03, v / (1.24 + 0.07 * u - 0.10 * u ** 4))
+            # 말린 자락은 빛에 바래고, 맨 끝만 가늘게 탔다.
+            burnt = 0.35 if edge > 0.985 else 1.0 + 0.7 * min(1.0, max(0.0, abs(z) - 2.55) / 0.5)
             l[m.paint] = (*(base.lerp(tip, far ** 1.3) * max(0.3, grain) * burnt), 1)
     # 옆으로 비어져 나온 아래 겹의 꽃잎
     for side in (-1, 1):
         for x, wide, long, hang in ((-1.9, 1.75, 1.75, 0.95), (1.5, 2.0, 1.45, 0.7)):
             rows, n = 6, 16
-            points = [(x + wide * math.cos(math.pi * i / n) * (j / rows) ** 0.6, -0.08 - hang * (j / rows) ** 2.5 * math.sin(math.pi * i / n) + 0.07 * math.sin(i * 1.9 + x) * (j / rows) ** 3, side * (1.6 + long * math.sin(math.pi * i / n) * (j / rows) ** 0.8)) for j in range(rows + 1) for i in range(n + 1)]
+            points = [(x + wide * math.cos(math.pi * i / n) * (j / rows) ** 0.6, 0.05 - hang * (j / rows) ** 2.5 * math.sin(math.pi * i / n) + 0.07 * math.sin(i * 1.9 + x) * (j / rows) ** 3, side * (1.75 + long * math.sin(math.pi * i / n) * (j / rows) ** 0.8)) for j in range(rows + 1) for i in range(n + 1)]
             faces = [(j * (n + 1) + i, j * (n + 1) + i + 1, (j + 1) * (n + 1) + i + 1, (j + 1) * (n + 1) + i) for j in range(rows) for i in range(n)]
             first = len(m.bm.faces)
             # 위와 밑에서 모두 보인다.
@@ -557,7 +569,8 @@ def petal(m):
 def petal_vein(m):
     """꽃잎의 잎맥. 발판의 빛깔로 타오른다. 딛는 면에서 2cm까지만 솟는다."""
     def line(points, wide):
-        way = [Vector(petal_top(u, v)) for u, v in curve2(points)]
+        # 꽃잎의 둥근 격자는 대각선에서 꺾이므로, 평평한 윗면에 바로 그린다.
+        way = [Vector((3.5 * u, 0.35 - 0.07 * max(0.0, u) ** 14, 2.8 * v)) for u, v in curve2(points)]
         rows = []
         for i, p in enumerate(way):
             t = i / (len(way) - 1)
@@ -565,13 +578,13 @@ def petal_vein(m):
             side = Vector((-along.z, 0, along.x)).normalized() * wide * (1 - 0.8 * t)
             rows += [p - side - Vector((0, 0.01, 0)), p + Vector((0, 0.02, 0)), p + side - Vector((0, 0.01, 0))]
         m.add(bent(rows, [(3 * i + k, 3 * i + k + 1, 3 * i + k + 4, 3 * i + k + 3) for i in range(len(way) - 1) for k in range(2)]), (0xFFFFFF, 0xE8E8E8))
-    line([(-0.93, 0.0), (-0.3, 0.02), (0.4, -0.03), (0.94, 0.0)], 0.085)
-    for side in (-1, 1):
-        for k in range(6):
-            u = -0.92 + 0.27 * k
-            line([(u, 0.0), (u + 0.20, side * 0.32), (min(u + 0.42, 0.93), side * 0.68), (min(u + 0.56, 0.93), side * 0.93)], 0.05)
-            if k % 2:
-                line([(u + 0.20, side * 0.32), (min(u + 0.44, 0.95), side * 0.42), (min(u + 0.64, 0.94), side * 0.46)], 0.032)
+    # 밑동의 한 줄기에서 부챗살로 벌어지고, 끝에서 둘로 갈라진다. 생선뼈처럼 어긋나면 나뭇잎으로 보인다.
+    for k in range(-4, 5):
+        end = 0.90 - 0.022 * k * k
+        fan = [(-0.92 + t * (end - 0.30 + 0.92), 0.195 * k * t ** 0.62 + 0.010 * t * math.sin(k * 2.1 + 5 * t)) for t in (i / 7 for i in range(8))]
+        line(fan, 0.050 if k == 0 else 0.038)
+        for fork in (-1, 1):
+            line([fan[-1], (end - 0.15, fan[-1][1] * 1.04 + fork * 0.022), (end, fan[-1][1] * 1.06 + fork * 0.065)], 0.015)
 
 
 def curve2(points):

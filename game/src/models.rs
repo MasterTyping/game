@@ -1485,7 +1485,7 @@ pub(crate) fn blocks(out: &mut Vec<Instance>, world: &World) {
             Look::Pillar(_) => spells::pillar(&mut rig, world),
             Look::Vine => spells::vine(&mut rig, b.half, world),
             Look::Ice => devices::ice(&mut rig, b.half),
-            Look::Cracked => spells::cracked(&mut rig, b.half, theme.map_or((STONE, Vec3::ONE), |t| (t.wall.0, hex(t.wall.1)))),
+            Look::Cracked => spells::cracked(&mut rig, world, b.half, theme.map_or((STONE, Vec3::ONE), |t| (t.wall.0, hex(t.wall.1)))),
             Look::Gate(group) if crate::crystal::petal(&mut rig, world, n, group) => {}
             Look::Gate(group) => {
                 // 움직이기 시작할 때 무거운 몸이 덜컥거린다.
