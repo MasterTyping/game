@@ -87,11 +87,12 @@ pub fn plate(rig: &mut Rig, body: &[Shape], gem: Option<Shape>, down: f32, color
     }
     let (at, seed) = (rig.at, rig.at.x as i32 as u32);
     let breath = 0.5 + 0.5 * (time * 1.1 + at.x).sin();
-    let glow = kindled(color);
+    // 짝의 빛깔은 옅게만 남기고 잿불빛으로 누른다.
+    let glow = kindled(color).lerp(hex(FIRE), 0.65);
     if let Some(gem) = gem {
         devices::inlay(rig, gem, sink, Quat::IDENTITY, Vec3::ONE, color, 0.34 + 0.10 * breath + 0.42 * down);
     }
-    fx::floor(rig.out, at + Vec3::Y * 0.26, 3.6, (glow, 0.05 + 0.02 * breath + 0.09 * down), (3, 0.0));
+    fx::floor(rig.out, at + Vec3::Y * 0.26, 3.6, (glow, 0.05 + 0.02 * breath + 0.03 * down), (3, 0.0));
     devices::motes(rig.out, at + Vec3::Y * 0.15, 0.95, glow, time * 0.6, seed, if down > 0.5 { 5 } else { 2 });
 }
 

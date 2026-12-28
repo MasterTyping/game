@@ -664,6 +664,7 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: &[(u32, u32)], t: f
                 impact(out, at, 1.6, GOLD, run(18.0), seed);
                 rising(out, at, 0xffdf8a, run(32.0), (6, 0.7), seed);
             }
+            Event::Heal(_) if world.place() == Place::Roof => sparks(out, at, age, (10, 1.8), seed),
             Event::Heal(_) => {
                 rising(out, at, 0x7dff9a, run(48.0), (12, 1.0), seed);
                 if let Some(p) = run(40.0) {

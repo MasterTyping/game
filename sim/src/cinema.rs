@@ -228,8 +228,7 @@ impl World {
     pub(crate) fn show_off(&mut self, group: usize) {
         let beat = self.level.floor.as_ref().and_then(|f| f.beats.iter().find(|b| b.0 == group)).copied();
         // 0틱이라 적은 무리는 여는 일이 곧 눈앞에서 벌어지므로 따로 비추지 않는다.
-        // 혼자 지붕을 달리는 사람은 뒤에 걸린 다리를 돌아볼 까닭이 없다.
-        if beat.is_some_and(|b| b.2 == 0 || self.solo() && self.place() == crate::castle::Place::Roof) {
+        if beat.is_some_and(|b| b.2 == 0) {
             return;
         }
         if let Some((_, view, ticks)) = beat.filter(|_| !self.cinema.shown.contains(&group)) && self.moment(view, ticks) {

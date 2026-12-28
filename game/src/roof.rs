@@ -26,8 +26,8 @@ pub const THEME: Theme = Theme {
 };
 
 const RIDGES: [Shape; 8] = [VilRidge0, VilRidge1, VilRidge2, VilRidge3, VilRidge4, VilRidge5, VilRidge6, VilRidge7];
-/// 멀리 두른 산. 그림자의 범위에 걸치면 마을을 통째로 가리므로 그림자를 드리우지 않는다.
-pub const DISTANT: &[Shape] = &[VilRidge0, VilRidge1, VilRidge2, VilRidge3, VilRidge4, VilRidge5, VilRidge6, VilRidge7, VilCastle, VilCastleCrag];
+/// 멀리 두른 산. 그림자의 범위에 걸치면 마을을 통째로 가리므로 그림자를 드리우지 않는다. 낮은 풀의 그림자는 보이지 않으면서 비싸다.
+pub const SHADELESS: &[Shape] = &[VilGrassA, VilGrassB, VilGrassC, VilRidge0, VilRidge1, VilRidge2, VilRidge3, VilRidge4, VilRidge5, VilRidge6, VilRidge7, VilCastle, VilCastleCrag];
 
 const KIT: &[(Shape, &str)] = &[
     (VilHouse, "VilHouse"),
@@ -280,13 +280,14 @@ pub fn decor(out: &mut Vec<Instance>, _: &Level) {
         pole(out, VilPost, far.with_y(BELFRY - 4.2) + s * side, tower.with_y(BELFRY - 0.45) + g * 8.8 + s * side);
     }
     // 두레박을 매단 외기둥. 길에서 먼 쪽에만 세워 능력을 배우는 장면의 사람을 가리지 않는다.
-    for ((bottom, top, _), away) in hoists().into_iter().zip([-ways(sim::roof::START)[1], -s]) {
-        let head = bottom.with_y(top + 3.7);
-        let post = away * 1.62;
-        pole(out, VilPost, bottom + post, head + post + Vec3::Y * 0.5);
-        pole(out, VilPost, head + away * 2.1, head - away * 0.7);
-        pole(out, VilBrace, head + post - Vec3::Y * 1.5, head);
-    }
+    let [low, high] = hoists().map(|(bottom, top, _)| (bottom, bottom.with_y(top + 3.7)));
+    let post = -ways(sim::roof::START)[1] * 1.62;
+    pole(out, VilPost, low.0 + post, low.1 + post + Vec3::Y * 0.5);
+    pole(out, VilPost, low.1 + post * 1.3, low.1 - post * 0.43);
+    pole(out, VilBrace, low.1 + post - Vec3::Y * 1.5, low.1);
+    // 종탑 옆의 것은 밑이 길이라 기둥 없이 탑에서 들보만 내민다.
+    pole(out, VilPost, high.1 + s * 2.2, high.1 - s * 0.7);
+    pole(out, VilBrace, high.1 + s * 1.5 - Vec3::Y * 1.7, high.1);
     // 차고 오를 벽에는 부러진 비계의 밑동이 줄줄이 박혀 있다.
     let steps = |out: &mut Vec<Instance>, foot: Vec3, [face, side]: [Vec3; 2], high: f32, half: f32| {
         let rows = ((high - 0.6) / 1.1) as i32;
@@ -345,7 +346,7 @@ pub fn bridge(rig: &mut Rig, b: &Block, color: Vec3) {
     rig.material = PLAIN;
     rig.turned(VilRow, top, Quat::IDENTITY, Vec3::new(b.half.x * 2.0 / 2.9, 1.0, ROW / 1.2), Vec3::ONE);
     for z in [-1.0, 1.0] {
-        rig.turned(Cylinder, top + Vec3::new(0.0, 0.05, z * (ROW - 0.06)), Quat::from_rotation_z(FRAC_PI_2), Vec3::new(0.15, 0.5, 0.15), devices::kindled(color) * 1.2);
+        rig.turned(Cylinder, top + Vec3::new(0.0, 0.05, z * (ROW - 0.06)), Quat::from_rotation_z(FRAC_PI_2), Vec3::new(0.10, 0.24, 0.10), color.lerp(hex(0x6b5a44), 0.45));
     }
 }
 

@@ -386,7 +386,7 @@ pub(crate) fn level() -> Level {
     // 두 벽차기. 길이 벽을 가로지르므로 앞을 누른 채 찬다.
     rough(&mut l, gate, -f, 2.62, [0.4, EAVE]);
     rough(&mut l, tower, -g, 1.6, [tower.y + 0.4, BELFRY]);
-    for (group, at) in ROPES.into_iter().zip([gate.with_y(EAVE + 0.9) + f * 1.9, tower.with_y(BELFRY + 0.9) + g * TOWER]) {
+    for (group, at) in ROPES.into_iter().zip([gate.with_y(EAVE + 0.9) + f * 3.4 + r * 1.5, tower.with_y(BELFRY + 0.9) + g * TOWER + ways(END)[1] * 1.4]) {
         l.switch(SwitchKind::Touch, group, at);
     }
     for ((bottom, top, turn), group) in hoists().into_iter().zip(ROPES) {
@@ -396,13 +396,14 @@ pub(crate) fn level() -> Level {
         let block = mover.block;
         l.blocks[block].rot = Quat::from_rotation_y(turn);
     }
-    // 난간뜰의 끝
-    let end = tower.with_y(BELFRY + 1.5) + g * 9.4;
-    l.blocks.push(Block { center: end, half: v(1.6, 1.5, 0.2), rot: Quat::from_rotation_y(face(g)), look: Look::Unseen });
+    // 난간뜰의 끝. 뛰는 높이(3m)보다 넉넉히 높아, 다 와서도 앞을 누르는 사람이 넘어가지 않는다.
+    let end = tower.with_y(BELFRY + 3.0) + g * 9.4;
+    l.blocks.push(Block { center: end, half: v(1.6, 3.0, 0.2), rot: Quat::from_rotation_y(face(g)), look: Look::Unseen });
 
     l.switch(SwitchKind::Orb(Skill::WallKick), KICK, gate - f * 9.0 + Vec3::Y * 1.4);
-    for along in [TOWER, 7.4] {
-        plate(&mut l, OUT, tower.with_y(BELFRY) + g * along, None);
+    // 혼자 달려 지나가며 둘을 다 켜지 못하게 앞의 것은 밟은 동안만 켜진다. 끝의 것은 제자리에서 뛰는 동안 버틴다.
+    for (along, hold) in [(TOWER, 1), (7.4, 60)] {
+        plate(&mut l, OUT, tower.with_y(BELFRY) + g * along, Some(hold));
         let n = l.switches.len() - 1;
         l.floor_mut().swaps.push(Swap::Hold(n, Some(480)));
     }
@@ -413,7 +414,7 @@ pub(crate) fn level() -> Level {
     let camp = |at: Vec3| at - v(1.4, 0.0, 1.0);
     let floor = l.floor_mut();
     floor.coins = coins.into_iter().chain(lane_coins).collect();
-    floor.camps = vec![camp(AXIS + v(-16.0, 0.0, -3.6)), camp(spot(WALK, 305.0, EAVE)), camp(spot(lane(434.0), 434.0, height(434.0))), camp(spot(WALK, 546.0, height(546.0)))];
+    floor.camps = vec![camp(AXIS + v(-16.0, 0.0, -3.6)), camp(spot(WALK, 305.0, EAVE)), camp(spot(lane(434.0) + 1.3, 434.0, height(434.0))), camp(spot(WALK, 546.0, height(546.0)))];
     // 처음에도 이정표 옆에서 깨어난다. 층의 서쪽 끝에서 시작하면 화면이 숲속에 선다.
     floor.camp = Some(0);
     floor.last = Some(OUT);
@@ -422,12 +423,8 @@ pub(crate) fn level() -> Level {
 
     l.shot(v(-4.0, BELFRY - 0.3, -28.0), v(52.0, 60.0, 28.0), road(UNDER));
     l.shot(v(-4.0, -3.0, -28.0), v(52.0, 60.0, 28.0), road(SHOT));
-    // 이쪽 다리는 밟은 사람의 눈앞에 놓이고, 뒤에 남은 짝의 것은 교회 지붕 너머로 비춘다.
-    l.beat(NEAR, 0, road(SHOT));
-    let mid = ways(13.0)[1];
-    let eye = AXIS - mid * 8.0 + Vec3::Y * 16.5;
-    let look = AXIS + mid * 13.0 + Vec3::Y * 7.0;
-    l.beat(FAR, 80, View::Rail { run: [Vec3::ZERO; 2], eye: [eye; 2], look: [look; 2], lens: 66.0 });
+    // 이쪽 다리는 밟은 사람의 눈앞에 놓인다. 뒤에 남은 짝의 것은 짝의 화면에 그대로 보여 따로 비추지 않는다.
+    [NEAR, FAR].into_iter().for_each(|group| l.beat(group, 0, road(SHOT)));
     // 종루 높이에서 지붕들을 훑고 깨어난 두 사람의 등 뒤로 내려온다. 비계 위를 스치지 않게 고리 밖으로 돈다.
     let wake = AXIS + v(-16.0, RADIUS, -3.6);
     let play = road(SHOT).pose(wake, road(SHOT).dir(wake));
@@ -546,7 +543,11 @@ mod tests {
                 }
                 let what = format!("{who} {calm} 이정표 {camp} {off}");
                 let (mut all, mut hidden, mut run, mut turned, mut moved, mut wide) = (0, 0, 0, 0f32, 0f32, 0f32);
-                while w.finished.is_none() {
+                // 다 온 뒤에도 3초를 더 누른다.
+                let mut after = 0;
+                while after < 180 {
+                    after += u32::from(w.finished.is_some());
+                    let opening = w.reveal.is_some();
                     let input = forward(&w, who);
                     w.step([0, 1].map(|n| if n == who { input } else { Input::IDLE }));
                     let p = w.players[who].as_ref().unwrap();
@@ -557,15 +558,17 @@ mod tests {
                     let away = (p.pos - Vec3::Y * RADIUS - nearest(&ROAD, p.pos).1).with_y(0.0).length();
                     wide = wide.max(away);
                     let (new, old) = (w.cameras[who].pose(), w.prev_cameras[who].pose());
-                    turned = turned.max((new.target - new.eye).angle_between(old.target - old.eye));
-                    moved = moved.max(new.eye.distance(old.eye));
-                    // 마을을 훑는 첫 화면은 사람을 비추지 않는다.
-                    if who == 0 && w.tick < 130 && camp == 0 && !calm {
+                    // 첫 화면은 달리기 시작하면 바로 놀이의 화면으로 바뀐다.
+                    if opening {
                         continue;
                     }
-                    all += 1;
+                    turned = turned.max((new.target - new.eye).angle_between(old.target - old.eye));
+                    moved = moved.max(new.eye.distance(old.eye));
+                    // 다 와서 제자리에서 뛰는 동안에는 처마에 잠깐씩 가리므로, 얼마나 이어지는지만 본다.
+                    let going = u32::from(after == 0);
+                    all += going;
                     if let Some(at) = hides(&w, who) {
-                        (hidden, run) = (hidden + 1, run + 1);
+                        (hidden, run) = (hidden + going, run + 1);
                         assert!(run <= 20, "{what} {}틱 {} 눈 {} {}에 가렸다", w.tick, p.pos - AXIS, new.eye - AXIS, at - AXIS);
                     } else {
                         run = 0;
@@ -736,7 +739,7 @@ mod tests {
         }
     }
 
-    /// 첫 화면은 아무것도 뚫지 않고 내려와 놀이의 화면에서 끝난다. 다리를 비추는 눈에는 두 발판이 다 보인다.
+    /// 첫 화면은 아무것도 뚫지 않고 내려와 놀이의 화면에서 끝난다.
     #[test]
     fn the_opening_glides_through_open_air() {
         let mut w = enter(&[0]);
@@ -750,11 +753,6 @@ mod tests {
             shown = w.tick;
         }
         assert!(shown > 300 && w.cameras[0].eye().distance(w.players[0].as_ref().unwrap().pos) < 12.0);
-        let beat = w.level.floor_mut().beats.iter().find(|b| b.0 == FAR).unwrap().1.middle().unwrap();
-        assert!(clear(&w, beat.eye));
-        for at in PLATES.map(|a| spot(lane(a), a, height(a) + RADIUS)) {
-            assert!(!w.level.blocks.iter().any(|b| b.ray(beat.eye, at - beat.eye).is_some_and(|(t, _)| t < 0.99)), "{at}");
-        }
     }
 
     /// 배치와 앞만 누르고 간 화면을 적는다. `LAYOUT=파일 cargo test --release -p sim roof::tests::layout -- --ignored`

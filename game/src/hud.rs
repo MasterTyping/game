@@ -1473,7 +1473,9 @@ fn banner(ui: &mut Ui, world: &World, players: &[usize], devices: [Option<Device
     };
     // 같은 때에 뜨는 새 능력의 이름을 가리지 않게 아래쪽에 둔다.
     let size = Vec2::new(620.0, 138.0) * k;
-    let at = Vec2::new(middle - size.x / 2.0, ui.size.y - size.y - 84.0 * k);
+    // 지붕길의 끝은 발밑의 사람을 가리므로 하늘 쪽에 건다.
+    let y = if world.place() == Place::Roof { 160.0 * k } else { ui.size.y - size.y - 84.0 * k };
+    let at = Vec2::new(middle - size.x / 2.0, y);
     ui.frame(Style::Slab, at, size, k, Vec4::ONE);
     title(ui, &text, Vec2::new(middle, at.y + 26.0 * k), 48.0 * k, 520.0 * k, k);
     // 층이 없는 시험 코스는 스스로 넘어가지 않는다.

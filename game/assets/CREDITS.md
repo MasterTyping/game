@@ -17,6 +17,7 @@
 | `textures/{brick,cliff,grass,stone,wood}{,_relief}.jpg` | Poly Haven의 [rock_face_03](https://polyhaven.com/a/rock_face_03), [leafy_grass](https://polyhaven.com/a/leafy_grass), [medieval_blocks_03](https://polyhaven.com/a/medieval_blocks_03), [weathered_planks](https://polyhaven.com/a/weathered_planks)를 `photo.py`로 바꿈. `brick`은 줄눈 없는 다듬은 돌로, medieval_blocks_03의 돌 속만 떼어 이어 붙였다 | Poly Haven | CC0 |
 | `scans/village.glb`의 벽, 문, 지붕과 나무와 돌의 그림, 살림, 풀과 나무 | `elderbloom_hollow.glb` | 출처와 라이선스를 사용자에게 확인해야 한다 | 확인 전. 필요한 조각만 떼어 삼각형을 줄이고 집으로 다시 짜 맞췄다(`scans/village.py`) |
 | `scans/village.glb`의 계단, 난간, 두레박틀, 가로등, 등집, 통나무 더미, 이끼 둔덕, 바위, 산의 모양 | `glb_abandoned_mountain_surrounded_village_blend.glb` | 출처와 라이선스를 사용자에게 확인해야 한다 | 확인 전. 모양만 쓰고 그림은 위 파일의 것을 입혔다(`scans/village.py`) |
+| `scans/yard.glb` | 직접 만듦 | 이 저장소의 것 | `scans/yard.py`로 짓는다 |
 | `skin.png` | `skin.py`로 그림 | 직접 제작 | |
 
 두 주인공은 `wanderers.py`로, 고양이와 새는 `heroes.py`로 삼각형을 줄이고 뼈대를 새로 붙였다. 고양이와 새는 비율과 색도 바꿨다.

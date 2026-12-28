@@ -986,8 +986,8 @@ fn faces(i: &Instance, eye: Vec3) -> bool {
 /// 그림자를 드리우는 것. 껍데기와 벽의 장식은 창으로 드는 달빛을 막지 않는다.
 fn casts(i: &Instance) -> bool {
     let wall = SHELL.contains(&i.shape) || (Shape::Lancet as u32..=Shape::Arcade as u32).contains(&i.shape) || i.material == STONE && i.form == UNCAST;
-    let distant = crate::roof::DISTANT.iter().any(|s| *s as u32 == i.shape);
-    !wall && !distant && !matches!(i.material, SKY | GLOW | FLAME | ENERGY)
+    let shadeless = crate::roof::SHADELESS.iter().any(|s| *s as u32 == i.shape);
+    !wall && !shadeless && !matches!(i.material, SKY | GLOW | FLAME | ENERGY)
 }
 
 /// 화면에 빛이 닿는 것 가운데 `at`에서 가까운 촛불들. 다음 것과 자리를 바꿀 때 튀지 않게 끝의 것은 서서히 꺼진다.

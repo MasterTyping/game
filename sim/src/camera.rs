@@ -881,12 +881,12 @@ impl World {
         self.level.floor.as_ref().zip(who).is_some_and(|(f, p)| f.stacked.contains(&f.room(p.pos)))
     }
 
-    /// 처음 들어선 방이면 그 방을 보여 주는 화면을 켠다.
     /// 놀던 화면 대신 방의 첫인상이나 멀리서 벌어지는 일을 잠깐 비추는 중인지.
     pub fn revealing(&self) -> bool {
         self.reveal.is_some()
     }
 
+    /// 처음 들어선 방이면 그 방을 보여 주는 화면을 켠다.
     pub(crate) fn reveal(&mut self, room: usize) {
         let new = self.level.floor.as_ref().filter(|f| !f.visited[room]);
         self.reveal = new.and_then(|f| f.reveals.iter().find(|r| r.0 == room)).map(|r| (r.1, 0, if self.place() == Place::Roof { DESCENT } else { REVEAL }));
@@ -951,7 +951,12 @@ impl World {
         }
         // 멈춰 서서 둘러보지 않으면 곧 제 화면으로 돌아간다.
         let moving = self.players.iter().flatten().any(|p| p.held.stick.length() > TILT);
+        let opening = self.reveal.is_some_and(|r| r.2 == DESCENT && r.1 + 1 < DESCENT[1]);
         self.reveal = self.reveal.map(|(view, ticks, most)| (view, ticks + 1, most)).filter(|&(_, ticks, most)| !self.calm && ticks < most[usize::from(!moving)]);
+        // 종루에서 내려오다 말고 걷기 시작하면, 지붕을 뚫고 미끄러지지 않고 바로 등 뒤로 바뀐다.
+        if opening && self.reveal.is_none() {
+            self.cameras.iter_mut().for_each(|c| c.cut = true);
+        }
         // 놀이 중에 비추는 화면은 걷는 사람이 벗어나면 바로 그친다.
         let framed = |pose: Pose| self.players.iter().flatten().filter(|p| p.active()).all(|p| pose.frames(p.pos));
         self.reveal = self.reveal.filter(|&(view, ticks, [least, most])| least != most || view.timed(ticks as f32 / most as f32).middle().is_some_and(framed));
