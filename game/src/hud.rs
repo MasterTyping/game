@@ -738,7 +738,7 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, aside: bool, k: f32) {
         ui.rect(spot(p) - wide * k / 2.0, Vec2::splat(wide * k), rgba(color, 1.0), wide * k / 2.0);
     };
     let ground = match floor.place {
-        Place::Hub | Place::Garden | Place::Rooms | Place::Shop => 0x8f9660,
+        Place::Hub | Place::Garden | Place::Rooms | Place::Shop | Place::Roof => 0x8f9660,
         Place::Clock => 0xa8784a,
         Place::Crystal => 0x7d9a98,
         Place::Heart => 0x86779a,

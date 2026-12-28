@@ -555,7 +555,7 @@ impl Boss {
             Place::Throne => "무지개 공주 아리",
             Place::Clock => "불꽃 시계 째깍",
             Place::Crystal => "수정 골렘 반짝",
-            Place::Heart | Place::Hub | Place::Rooms | Place::Shop => "원소 방랑자 사락",
+            Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Roof => "원소 방랑자 사락",
         }
     }
 
@@ -565,7 +565,7 @@ impl Boss {
             Place::Garden => Element::Water,
             Place::Clock => Element::Wind,
             Place::Crystal => Element::Fire,
-            Place::Heart | Place::Hub | Place::Rooms | Place::Shop => heart::weakness(self),
+            Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Roof => heart::weakness(self),
         }
     }
 
@@ -733,12 +733,12 @@ impl World {
                 Place::Garden if dazed > 0 => garden::slump(&mut boss, &mut arena),
                 Place::Clock if dazed > 0 => clock::slump(&mut boss, &mut arena),
                 Place::Crystal if dazed > 0 => crystal::slump(&mut boss, &mut arena),
-                Place::Heart | Place::Hub | Place::Rooms | Place::Shop if dazed > 0 => heart::slump(&mut boss),
+                Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Roof if dazed > 0 => heart::slump(&mut boss),
                 Place::Throne => throne::attack(&mut boss, &mut arena),
                 Place::Garden => garden::attack(&mut boss, &mut arena),
                 Place::Clock => clock::attack(&mut boss, &mut arena),
                 Place::Crystal => crystal::attack(&mut boss, &mut arena),
-                Place::Heart | Place::Hub | Place::Rooms | Place::Shop => heart::attack(&mut boss, &mut arena),
+                Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Roof => heart::attack(&mut boss, &mut arena),
             }
             if boss.kind == Place::Garden {
                 garden::hill::crash(&mut boss, &mut floor.spells);
@@ -929,7 +929,7 @@ impl World {
             Place::Garden => garden::touch(&mut boss, &mut arena, n, how, who),
             Place::Clock => clock::touch(&mut boss, &mut arena, n, how, who),
             Place::Crystal => crystal::touch(&mut boss, &mut arena, n, how, who),
-            Place::Heart | Place::Hub | Place::Rooms | Place::Shop => heart::touch(&mut boss, &mut arena, n, how, who),
+            Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Roof => heart::touch(&mut boss, &mut arena, n, how, who),
         };
         let broke = before.0 && !boss.guard && boss.dazed > before.1;
         let gone = arena.props[n].life == 0;
@@ -1128,7 +1128,7 @@ pub(crate) fn fight(w: &World, i: usize, boss: &Boss) -> Option<Input> {
         Place::Garden => garden::aid(w, i, boss),
         Place::Clock => clock::aid(w, i, boss),
         Place::Crystal => crystal::aid(w, i, boss),
-        Place::Heart | Place::Hub | Place::Rooms | Place::Shop => heart::aid(w, i, boss),
+        Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Roof => heart::aid(w, i, boss),
     };
     let mut aim = ahead;
     if let Some((goal, shoot)) = helped {

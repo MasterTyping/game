@@ -11,7 +11,7 @@ use sim::level::{Ball as Orb, Block, Bramble, Enemy, Hook, Level, Look, SwitchKi
 use sim::{DASH_TICKS, DT, FLIP_TICKS, Player, RADIUS, State, STOMP_HIT, STOMP_TICKS, World};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::{clock, crystal, devices, dressing, forms, fx, garden, golem, hall, heart, hub, rooms, shops, spells, punch, theatre, throne, works};
+use crate::{clock, crystal, devices, dressing, forms, fx, garden, golem, hall, heart, hub, roof, rooms, shops, spells, punch, theatre, throne, works};
 use crate::fx::{Bulk, Style};
 use crate::anim::{self, Animator, Cast, FILM, FILM_RISE, RING};
 use crate::critters::Critters;
@@ -254,6 +254,7 @@ pub fn scenery(level: &Level, room: Option<usize>) -> Vec<Instance> {
             Place::Heart => heart::decor(&mut out, level),
             Place::Throne => throne::decor(&mut out, level),
             Place::Rooms => rooms::decor(&mut out, level),
+            Place::Roof => roof::decor(&mut out, level),
             Place::Shop => shops::decor(&mut out, floor.keep),
         }
     } else {
@@ -318,6 +319,7 @@ pub(crate) fn theme(place: Place) -> &'static Theme {
         Place::Crystal => &crystal::THEME,
         Place::Heart => &heart::THEME,
         Place::Throne => &throne::THEME,
+        Place::Roof => &roof::THEME,
     }
 }
 
@@ -1566,6 +1568,7 @@ pub(crate) fn blocks(out: &mut Vec<Instance>, world: &World, links: &Links) {
             Look::Ice => devices::ice(&mut rig, b.half, SOLID),
             Look::Cracked => spells::cracked(&mut rig, world, b.half, theme.map_or((STONE, Vec3::ONE), |t| (t.wall.0, hex(t.wall.1)))),
             Look::Gate(group) if crate::crystal::petal(&mut rig, world, n, group) => {}
+            Look::Gate(group) if world.place() == Place::Roof => roof::bridge(&mut rig, b, group_color(group)),
             Look::Gate(group) => {
                 // 움직이기 시작할 때 무거운 몸이 크게 덜컥거리고, 선 문은 버티다가 점점 빨리 간다. 딛는 다리는 규칙의 자리에 그린다.
                 if let Some((i, g)) = world.level.gates.iter().enumerate().find(|(_, g)| g.block == n) {

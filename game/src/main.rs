@@ -29,6 +29,7 @@ mod punch;
 mod puppet;
 mod render;
 mod ring;
+mod roof;
 mod rooms;
 mod save;
 mod settings;
@@ -1236,7 +1237,7 @@ fn track(world: &World) -> Track {
         Place::Heart | Place::Throne if fighting => Track::Finale,
         _ if fighting => Track::Boss,
         Place::Hub | Place::Shop => Track::Hub,
-        Place::Garden | Place::Rooms => Track::Garden,
+        Place::Garden | Place::Rooms | Place::Roof => Track::Garden,
         Place::Clock => Track::Clock,
         Place::Crystal => Track::Crystal,
         Place::Heart | Place::Throne => Track::Heart,
@@ -1385,7 +1386,7 @@ fn level() -> Level {
 
 fn asked(option: &str) -> Option<Place> {
     let name = std::env::args().find_map(|a| a.strip_prefix(option).map(str::to_owned))?;
-    PLACES.into_iter().chain([Place::Rooms, Place::Shop]).find(|p| format!("{p:?}") == name)
+    PLACES.into_iter().chain([Place::Rooms, Place::Shop, Place::Roof]).find(|p| format!("{p:?}") == name)
 }
 
 fn main() {
@@ -1406,8 +1407,8 @@ fn main() {
     #[cfg(feature = "steam")]
     let steam = steamworks::Client::init().inspect_err(|e| eprintln!("Steam 없이 시작합니다: {e}")).ok();
     let mut world = World::new(level());
-    // 시험 방에는 이야기가 없다.
-    world.story = world.place() != Place::Rooms;
+    // 시험 방과 새로 짓는 층에는 이야기가 없다.
+    world.story = !matches!(world.place(), Place::Rooms | Place::Roof);
     if matches!(world.place(), Place::Heart | Place::Throne) {
         // 이 두 층은 바람, 불, 물을 모두 얻은 뒤에만 들어올 수 있다.
         [sim::rpg::GUST, sim::rpg::FLAME, sim::rpg::TIDE].into_iter().for_each(|w| world.party.own(w));

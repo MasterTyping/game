@@ -16,6 +16,7 @@ pub mod throne;
 pub mod hub;
 pub mod level;
 pub mod rooms;
+pub mod roof;
 pub mod rpg;
 pub mod save;
 pub mod shop;
