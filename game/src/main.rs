@@ -1416,7 +1416,7 @@ fn main() {
         // 이 두 층은 바람, 불, 물을 모두 얻은 뒤에만 들어올 수 있다.
         [sim::rpg::GUST, sim::rpg::FLAME, sim::rpg::TIDE].into_iter().for_each(|w| world.party.own(w));
     }
-    // 확인용. `--wand=6`: 모든 대롱을 가지고 그 번호를 든 채로 시작한다.
+    // 확인용. `--wand=6`: 모든 무기를 가지고 그 번호를 든 채로 시작한다.
     let wand = std::env::args().find_map(|a| a.strip_prefix("--wand=")?.parse().ok()).filter(|w| *w < sim::rpg::WEAPONS.len());
     if let Some(wand) = wand {
         (0..sim::rpg::WEAPONS.len()).for_each(|w| world.party.own(w));

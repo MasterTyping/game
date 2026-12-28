@@ -6,7 +6,7 @@ use sim::boss::{Boss, Hazard, HazardKind, Prop, PropKind, RING_WIDTH};
 use sim::castle::{self, Blade, Floor, Place};
 use sim::story::{FALL, Scene, Speaker};
 use sim::sign::Prize;
-use sim::rpg::{ELEMENTS, Element, Event, FAN, HOPPER, Skill, Ware};
+use sim::rpg::{ELEMENTS, Element, Event, Skill, Ware};
 use sim::level::{Ball as Orb, Block, Bramble, Enemy, Hook, Level, Look, SwitchKind};
 use sim::{DASH_TICKS, DT, FLIP_TICKS, Player, RADIUS, State, STOMP_HIT, STOMP_TICKS, World};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -378,85 +378,7 @@ fn castle(out: &mut Vec<Instance>, floor: &Floor) {
     }
 }
 
-/// 들고 부는 대롱. 끝의 고리가 무기마다 다르다.
-pub(crate) fn wand(out: &mut Vec<Instance>, at: Vec3, rot: Quat, weapon: usize) {
-    let mut rig = Rig::new(out, at, rot);
-    let element = sim::rpg::WEAPONS[weapon].bubble.element;
-    let (color, rings): (u32, &[(f32, f32, f32)]) = match weapon {
-        _ if element.is_some() => (forms::color(element), &[(0.0, 0.5, 0.72)]),
-        FAN => (0xff8a3d, &[(-0.32, 0.4, 0.42), (0.0, 0.55, 0.42), (0.32, 0.4, 0.42)]),
-        HOPPER => (0x2fc46b, &[(0.0, 0.38, 0.5), (0.0, 0.78, 0.36)]),
-        _ => (0xffd23d, &[(0.0, 0.45, 0.55)]),
-    };
-    // 손에 들거나 상에 놓은 것이라, 눈앞에 와도 값표처럼 비우지 않는다.
-    let mut put = |shape, at: Vec3, size: f32, color: Vec3| rig.out.push(Instance { form: PRICED, ..instance(shape, rig.at + rig.rot * at, rig.rot, Vec3::splat(size), color.extend(1.0), PLAIN) });
-    put(WandStem, Vec3::ZERO, 1.0, Vec3::ONE);
-    for &(x, y, size) in rings {
-        put(WandLoop, Vec3::new(x, y, 0.0), size, Vec3::ONE);
-        put(WandBeads, Vec3::new(x, y, 0.0), size, hex(color));
-    }
-    rig.material = GLOW;
-    if weapon == sim::rpg::STAR {
-        for i in 0..5 {
-            let turn = Quat::from_rotation_z(i as f32 * TAU / 5.0);
-            rig.turned(Cone, Vec3::Y * 0.45 + turn * Vec3::Y * 0.32, turn, Vec3::new(0.2, 0.3, 0.12), hex(color));
-        }
-    }
-    let Some(element) = element else { return };
-    // 원소의 대롱은 고리에 그 원소가 엉겨 있다.
-    let middle = Vec3::Y * 0.5;
-    match element {
-        Element::Earth => {
-            rig.material = PLAIN;
-            for i in 0..7 {
-                let turn = Quat::from_rotation_z(i as f32 * TAU / 7.0);
-                let size = 0.26 + (i % 3) as f32 * 0.05;
-                rig.turned(Rock, middle + turn * Vec3::Y * 0.31, turn, Vec3::splat(size), hex([0x7a5a46, 0x4e362c, 0x8c6c54][i % 3]));
-            }
-            rig.material = GLOW;
-            for i in 0..5 {
-                let turn = Quat::from_rotation_z((i as f32 - 2.0) * 1.0 + PI);
-                rig.turned(Rock, middle + turn * Vec3::Y * 0.47, turn, Vec3::new(0.12, 0.28, 0.12), hex(0xffb428));
-            }
-            rig.material = PLAIN;
-            for side in [-1.0, 1.0] {
-                rig.turned(Ball, middle + Vec3::new(side * 0.12, 0.54, 0.0), Quat::from_rotation_z(-side * 0.8), Vec3::new(0.14, 0.32, 0.07), hex(0x7fd04a));
-            }
-        }
-        Element::Wind => {
-            for i in 0..12 {
-                let far = i as f32 / 12.0;
-                let turn = Quat::from_rotation_z(far * 9.0);
-                rig.turned(Ball, middle + turn * Vec3::Y * 0.27 * far, turn, Vec3::new(0.16, 0.05 + far * 0.03, 0.06), hex(WHITE));
-            }
-            for (side, i) in [(-1.0, 0.0), (-1.0, 1.0), (1.0, 0.0), (1.0, 1.0)] {
-                let lean = Quat::from_rotation_z(side * (0.35 + i * 0.5));
-                rig.turned(Ball, middle + Vec3::new(side * (0.5 - i * 0.03), 0.12 - i * 0.17, 0.0), lean, Vec3::new(0.42 - i * 0.12, 0.12, 0.06), hex(color));
-            }
-        }
-        Element::Fire => {
-            for (x, tall) in [(-0.2, 0.42), (0.0, 0.66), (0.2, 0.42)] {
-                drop(&mut rig, middle + Vec3::new(x, 0.42 - x.abs() * 0.5, 0.0), Quat::from_rotation_z(-x), Vec3::new(tall * 0.55, tall * 0.62, 0.16), hex(color));
-                drop(&mut rig, middle + Vec3::new(x, 0.38 - x.abs() * 0.5, 0.0), Quat::from_rotation_z(-x), Vec3::new(tall * 0.3, tall * 0.36, 0.2), hex(0xffe27a));
-            }
-        }
-        Element::Water => {
-            drop(&mut rig, middle - Vec3::Y * 0.06, Quat::IDENTITY, Vec3::new(0.34, 0.34, 0.2), hex(0xbfe8ff));
-            for side in [-1.0, 1.0] {
-                drop(&mut rig, middle + Vec3::new(side * 0.43, -0.05, 0.0), Quat::from_rotation_z(-side * 0.5), Vec3::new(0.18, 0.2, 0.12), hex(color));
-            }
-            drop(&mut rig, middle + Vec3::Y * 0.45, Quat::IDENTITY, Vec3::new(0.24, 0.27, 0.16), hex(color));
-        }
-    }
-}
-
-/// 위가 뾰족한 방울. 물방울과 불꽃에 쓴다.
-fn drop(rig: &mut Rig, at: Vec3, turn: Quat, size: Vec3, color: Vec3) {
-    rig.turned(Ball, at, turn, size, color);
-    rig.turned(Cone, at + turn * Vec3::Y * size.y * 0.58, turn, size * Vec3::new(0.88, 0.85, 0.88), color);
-}
-
-/// 원소의 대롱이 놓인 자리를 알리는 빛기둥.
+/// 원소의 무기가 놓인 자리를 알리는 빛기둥.
 fn beacon(out: &mut Vec<Instance>, foot: Vec3, time: f32) {
     // 원소가 없는 빛은 금색이다. 갈색 돌벽 앞에서는 원소의 색보다 이쪽이 잘 보인다.
     let mut light = |shape, at: Vec3, size: Vec3, light: f32, material, kind| {
@@ -1173,15 +1095,21 @@ fn hoard(prize: Prize) -> Vec<(Shape, Vec3)> {
     }
 }
 
+/// 앞(+Z)이 그 사람의 화면을 향하는 방향.
+fn toward(world: &World, who: usize) -> Quat {
+    let across = world.cameras[who].right();
+    Quat::from_rotation_y((-across.z).atan2(across.x))
+}
+
 /// 보스를 이기면 떨어지는 쇠 등롱. 속에서 빛나는 것과 둘레의 수가 박힐 때 받을 상이고, 치면 통째로 돌며 다음 상으로 바뀐다.
 fn spoils(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t: f32) {
     let Some(sign) = &floor.sign else { return };
     let at = sign.prev_pos.lerp(sign.pos, t);
     // 상의 고리는 보는 사람 쪽을 향한다.
-    let across = world.players.iter().position(Option::is_some).map_or(Vec3::X, |i| world.cameras[i].right());
+    let facing = world.players.iter().position(Option::is_some).map_or(Quat::IDENTITY, |i| toward(world, i));
     let since = (sign.ticks - sign.hit_at) as f32 + if floor.signed { 0.0 } else { t };
     let fresh = if sign.hits > 0 { (1.0 - since / 24.0).max(0.0) } else { 0.0 };
-    let turn = Quat::from_rotation_y(TAU * fresh.powi(2)) * Quat::from_rotation_y((-across.z).atan2(across.x));
+    let turn = Quat::from_rotation_y(TAU * fresh.powi(2)) * facing;
     if !floor.signed {
         // 빛기둥은 등롱의 밑바닥에서 끝난다.
         fx::landing(out, at.with_y(sign.foot), at.y - sign.foot - 0.7);
@@ -1254,9 +1182,14 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
         None => {}
     }
 
+    // 엇갈린 검과 지팡이는 옆에서 보면 하나로 겹치므로, 돌지 않고 앞을 보며 흔들린다.
+    let sway = Quat::from_rotation_y(0.6 * time.sin());
     for &(at, weapon) in &floor.finds {
         let first = out.len();
-        wand(out, at + Vec3::Y * (time * 2.0).sin() * 0.12, spin, weapon);
+        // 어느 쪽에서든 다가가므로 가까운 사람의 화면을 향한다.
+        let away = |i: usize| world.players[i].as_ref().map_or(f32::INFINITY, |p| p.pos.distance(at));
+        let near = usize::from(away(1) < away(0));
+        crate::arms::pair(out, at + Vec3::Y * (time * 2.0).sin() * 0.12, toward(world, near) * sway, weapon);
         if sim::rpg::WEAPONS[weapon].bubble.element.is_some() {
             // 멀리서도 알아보게 바닥에서부터 키운다.
             let foot = at - Vec3::Y * 0.8;
@@ -1273,7 +1206,7 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
         }
         let turn = Quat::from_rotation_y(time);
         match good.ware {
-            Ware::Weapon(weapon) => wand(out, good.pos + Vec3::Y * 1.0, turn, weapon),
+            Ware::Weapon(weapon) => crate::arms::pair(out, good.pos + Vec3::Y * 1.05, sway, weapon),
             Ware::Lens => prop(out, Spyglass, good.pos, turn, 1.0),
             Ware::Basket => {
                 prop(out, Basket, good.pos, turn, 1.0);
@@ -1853,7 +1786,7 @@ fn player(
     let body = Body { form, part, skeleton, look: &look, shape, model, bones: first, vel: p.vel, time };
     let ground = world.level.ground_below(pos).filter(|g| g.dist < 3.0).map_or(RADIUS, |g| g.dist);
     body.change(out, pos - Vec3::Y * ground);
-    // 동물이거나 두 손을 쓰는 동안에는 대롱을 넣어 둔다.
+    // 동물이거나 두 손을 쓰는 동안에는 무기를 넣어 둔다.
     let busy = look.beast || look.palms || p.hook.is_some() || (i == 0 && world.level.crates.iter().any(|c| c.held));
     let held = (!busy).then(|| model * skeleton.wand(&look.bones));
     // 몸이 도는 동안에는 방울이 고리를 따라 돌지 않게 몸 가운데서 나온다.

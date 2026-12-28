@@ -236,7 +236,7 @@ fn hall(l: &mut Level) {
     l.switch(SwitchKind::Orb(Skill::Pound), POUND, v(5.6, 1.4, 4.4));
     nave::build(l);
 
-    // 바람의 대롱으로 여는 벽감
+    // 바람의 무기로 여는 벽감
     l.wall(v(58.0, 3.6, -8.0), v(67.0, 4.2, -5.0), Look::Prop);
     for x in [59.0, 66.0] {
         l.wall(v(x - 0.4, 0.0, -8.0), v(x + 0.4, 3.6, -5.0), Look::Prop);

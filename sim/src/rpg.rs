@@ -13,7 +13,7 @@ const BASE_HP: f32 = 100.0;
 const VIGOR_HP: f32 = 15.0;
 const POWER_GAIN: f32 = 0.2;
 const BREATH_GAIN: f32 = 0.125;
-/// 숨을 아무리 길러도 이보다 빨리 불 수는 없다.
+/// 숨을 아무리 길러도 이보다 빨리 공격할 수는 없다.
 const FASTEST: f32 = 0.5;
 pub const HIT: f32 = 15.0;
 /// 밟기, 대시, 상자처럼 몸으로 부딪치는 공격은 한 번에 쓰러뜨린다.
@@ -115,7 +115,7 @@ pub const BAG: [Ware; 11] = [
 pub const BAG_WIDE: usize = 4;
 pub const BAG_CELLS: usize = BAG.len() + 1;
 
-/// 비눗방울이 날아가는 방식. 새 무기는 `WEAPONS`에 한 줄을 더하면 된다.
+/// 검기와 마법이 날아가는 방식. 새 무기는 `WEAPONS`에 한 줄을 더하면 된다.
 #[derive(Debug)]
 pub struct Bubble {
     pub speed: f32,
@@ -123,7 +123,7 @@ pub struct Bubble {
     pub drag: f32,
     pub ticks: u32,
     pub radius: f32,
-    /// 한 번에 부는 개수와 이웃한 방울 사이의 각도.
+    /// 한 번에 나가는 개수와 이웃한 것 사이의 각도.
     pub count: u32,
     pub spread: f32,
     /// 적을 맞혀도 터지지 않고 지나간다.
@@ -137,7 +137,10 @@ pub struct Bubble {
 
 #[derive(Debug)]
 pub struct Weapon {
-    pub name: &'static str,
+    /// 1P가 드는 검과 2P가 드는 지팡이의 이름.
+    pub names: [&'static str; 2],
+    /// 둘을 함께 부르는 이름. 무기는 하나를 얻으면 두 사람이 다 갖는다.
+    pub title: &'static str,
     pub about: &'static str,
     pub damage: f32,
     pub cooldown: u32,
@@ -165,52 +168,52 @@ pub const GUST: usize = 5;
 pub const FLAME: usize = 6;
 pub const TIDE: usize = 7;
 pub const WEAPONS: [Weapon; 8] = [
-    Weapon { name: "비눗방울 대롱", about: "곧고 멀리 날아간다", damage: 10.0, cooldown: 15, bubble: PLAIN },
+    Weapon { names: ["길잡이 검", "길잡이 지팡이"], title: "길잡이 검과 지팡이", about: "곧고 멀리 날아간다", damage: 10.0, cooldown: 15, bubble: PLAIN },
     Weapon {
-        name: "부채 대롱",
-        about: "세 방울이 부채꼴로 퍼진다",
+        names: ["세 갈래 검", "세 갈래 지팡이"], title: "세 갈래 검과 지팡이",
+        about: "세 갈래가 부채꼴로 퍼진다",
         damage: 5.0,
         cooldown: 20,
         bubble: Bubble { count: 3, spread: 0.2, ticks: 45, ..PLAIN },
     },
     Weapon {
-        name: "흙의 대롱",
-        about: "느리지만 크고, 적을 뚫고 굴러간다",
+        names: ["흙의 검", "흙의 지팡이"], title: "흙의 검과 지팡이",
+        about: "느리지만 크고, 적을 뚫고 나아간다",
         damage: 26.0,
         cooldown: 38,
         bubble: Bubble { speed: 16.0, drag: 0.4, ticks: 90, radius: 0.9, pierce: true, element: Some(Element::Earth), ..PLAIN },
     },
     Weapon {
-        name: "통통 대롱",
+        names: ["용수철 검", "용수철 지팡이"], title: "용수철 검과 지팡이",
         about: "벽에 세 번까지 튕긴다",
         damage: 9.0,
         cooldown: 15,
         bubble: Bubble { speed: 30.0, drag: 0.3, ticks: 100, bounces: 3, ..PLAIN },
     },
     Weapon {
-        name: "꼬마별 대롱",
+        names: ["꼬마별 검", "꼬마별 지팡이"], title: "꼬마별 검과 지팡이",
         about: "가까운 적을 따라간다",
         damage: 12.0,
         cooldown: 18,
         bubble: Bubble { speed: 22.0, drag: 0.3, ticks: 90, radius: 0.3, homing: 9.0, ..PLAIN },
     },
     Weapon {
-        name: "바람의 대롱",
+        names: ["바람의 검", "바람의 지팡이"], title: "바람의 검과 지팡이",
         about: "가장 빠르다. 먹구름을 날려 버린다",
         damage: 11.0,
         cooldown: 16,
         bubble: Bubble { speed: 46.0, drag: 0.2, ticks: 60, radius: 0.5, element: Some(Element::Wind), ..PLAIN },
     },
     Weapon {
-        name: "불의 대롱",
-        about: "도깨비불이 적을 따라간다. 쇠를 녹인다",
+        names: ["불의 검", "불의 지팡이"], title: "불의 검과 지팡이",
+        about: "불길이 적을 따라간다. 쇠를 녹인다",
         damage: 10.0,
         cooldown: 18,
         bubble: Bubble { speed: 24.0, drag: 0.2, ticks: 80, radius: 0.4, homing: 6.0, element: Some(Element::Fire), ..PLAIN },
     },
     Weapon {
-        name: "물의 대롱",
-        about: "두 물방울이 튕긴다. 씨앗을 발판으로 키운다",
+        names: ["물의 검", "물의 지팡이"], title: "물의 검과 지팡이",
+        about: "두 물줄기가 튕긴다. 씨앗을 발판으로 키운다",
         damage: 7.0,
         cooldown: 18,
         bubble: Bubble { speed: 26.0, count: 2, spread: 0.16, bounces: 1, element: Some(Element::Water), ..PLAIN },
@@ -225,9 +228,9 @@ pub enum Stat {
 }
 
 pub const STATS: [(Stat, &str, &str); 3] = [
-    (Stat::Power, "힘", "방울이 20% 더 세진다"),
+    (Stat::Power, "힘", "검기와 마법이 20% 더 세진다"),
     (Stat::Vigor, "체력", "최대 체력이 15 늘어난다"),
-    (Stat::Breath, "숨", "12% 더 빨리 분다. 네 번까지 오른다"),
+    (Stat::Breath, "숨", "12% 더 빨리 공격한다. 네 번까지 오른다"),
 ];
 
 /// 한 사람의 상태. 나갔다 들어와도 남는다.
