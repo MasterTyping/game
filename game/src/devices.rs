@@ -111,19 +111,28 @@ pub fn gate(rig: &mut Rig, half: Vec3, color: Vec3) {
             strap(rig, (turn, far - 0.01, area));
             continue;
         }
-        let cell = if tall { 3.0 } else { 2.0 };
+        // 높은 문은 두 짝으로 갈라 창 하나가 한 짝을 채운다. 잔 창을 바둑판처럼 찍으면 무거워 보이지 않는다.
+        let cell = if tall { (area[0] / 2.0).max(3.0) } else { 2.0 };
         // 비스듬히 보면 창살이 유리를 가리므로 문틀에도 같은 색을 가늘게 두른다.
         for side in [-1.0, 1.0] {
             rig.lucent(Box, turn * Vec3::new(side * (area[0] / 2.0 - 0.06), 0.0, far), turn, Vec3::new(0.06, area[1] - 0.04, 0.06), color * 0.5);
         }
         let rows = (area[1] / cell).round().max(1.0);
         for (at, size) in cells(area, [cell, cell]) {
-            let light = if !tall || ((at.y / area[1] + 0.5) * rows) as u32 % 3 == 1 { 1.0 } else { 0.35 };
+            let light = if !tall || rows < 2.0 || ((at.y / area[1] + 0.5) * rows) as u32 % 3 == 1 { 1.0 } else { 0.35 };
             let size = size * Vec3::new(cell / 2.0, cell / 2.0, 1.0);
             rig.turned(GateScreen, turn * (at + Vec3::Z * (far - if n < 4 { 0.05 } else { 0.08 })), turn, size, Vec3::ONE);
             rig.lucent(GateEnamel, turn * (at + Vec3::Z * (far - 0.08)), turn, size, color * light);
         }
         if tall && n < 4 {
+            // 두 짝이 맞물린 자리와 층마다 두꺼운 쇠띠를 댄다.
+            let mut bar = |at: Vec3, lie: Quat, long: f32| {
+                for (spot, size) in cells([long, 0.5], [1.0, 0.5]) {
+                    rig.turned(GateStrap, turn * (at + lie * spot + Vec3::Z * (far + 0.06)), turn * lie, (size * 0.5).with_z(2.0), Vec3::ONE);
+                }
+            };
+            bar(Vec3::ZERO, Quat::from_rotation_z(FRAC_PI_2), area[1]);
+            (1..rows as u32).for_each(|row| bar(Vec3::Y * (row as f32 / rows - 0.5) * area[1], Quat::IDENTITY, area[0]));
             for row in (1..rows as u32).step_by(3) {
                 let at = turn * Vec3::new(0.0, ((row as f32 + 0.5) / rows - 0.5) * area[1], far);
                 let size = (area[0] * 0.3).min(0.8);
@@ -168,7 +177,9 @@ pub fn rough(rig: &mut Rig, half: Vec3) {
     rig.rot *= turn;
     // 벽과 겉면이 같으므로 앞으로는 조금 내밀고 끝은 조금 줄여야 겹쳐 떨리지 않는다.
     let (wide, tall) = (wide - 0.06, tall - 0.06);
+    rig.material = STONE;
     rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, Vec3::new(wide, tall, thick + 0.02), hex(0x8a7d68));
+    rig.material = PLAIN;
     for face in [0.0, PI] {
         let turn = Quat::from_rotation_y(face);
         for (n, (at, size)) in cells([wide, tall], [2.0, 2.0]).enumerate() {
@@ -176,7 +187,11 @@ pub fn rough(rig: &mut Rig, half: Vec3) {
             let luck = random(n as u32 + (rig.at.x + rig.at.y * 7.0) as i32 as u32);
             let shape = if at.y - size.y < 0.1 - tall / 2.0 { FootholdMoss } else if luck < 0.5 { Foothold } else { FootholdPlain };
             let flip = if (luck * 8.0) as u32 % 2 == 0 { -1.0 } else { 1.0 };
-            rig.turned(shape, turn * (at + Vec3::Z * thick / 2.0), turn, size * Vec3::new(flip, 1.0, 1.0), Vec3::ONE);
+            rig.turned(shape, turn * (at + Vec3::Z * thick / 2.0), turn, size * Vec3::new(flip, 1.0, 1.0), Vec3::splat(0.88 + 0.12 * (luck * 37.0).fract()));
+        }
+        // 잘린 판이 아니라 쌓은 벽으로 보이게 윗변에 갓돌을 얹는다.
+        for (at, size) in cells([wide, 1.0], [2.0, 1.0]) {
+            crate::crystal::piece(rig, Coping, turn * Vec3::new(at.x, tall / 2.0 + 0.11, thick / 2.0), turn, size.with_z(2.0), Vec3::splat(0.95));
         }
         // 발자국은 한 번에 오르는 높이마다 왼발과 오른발이 번갈아 찍혀 있다.
         let columns = (wide / 4.0).ceil();

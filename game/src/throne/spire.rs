@@ -122,12 +122,16 @@ pub fn decor(out: &mut Vec<Instance>) {
     inlay(&mut rig, roof, 8.0);
     for at in points() {
         let turn = Quat::from_rotation_y((-at.x).atan2(-at.z));
-        rig.material = STONE;
-        rig.turned(Cylinder, at + Vec3::Y * 2.0, turn, Vec3::new(POINT[1] * 2.0, 4.0, POINT[1] * 2.0), hex(WALL));
-        rig.material = PLAIN;
-        for y in [0.2, 3.86] {
-            rig.turned(Cylinder, at + Vec3::Y * y, turn, Vec3::new(2.15, 0.28, 2.15), hex(BRASS));
+        // 부딪히는 둘레 안에 다발기둥 넷을 모으고, 화로를 받칠 갓돌을 얹는다.
+        rig.material = BRICK;
+        for n in 0..4 {
+            let side = turn * Quat::from_rotation_y(n as f32 * FRAC_PI_2);
+            for (shape, y, tall) in [(HallBase, 0.0, 1.0), (HallShaft, 0.8, 0.8), (HallCapital, 3.9, 1.0)] {
+                rig.turned(shape, at + side * Vec3::Z * 0.28 + Vec3::Y * y, side, Vec3::new(1.0, tall, 1.0), hex(TRIM));
+            }
         }
+        rig.material = STONE;
+        rig.turned(Cylinder, at + Vec3::Y * 3.9, turn, Vec3::new(POINT[1] * 2.1, 0.2, POINT[1] * 2.1), hex(TRIM));
         // `heart::put`은 바닥에 빛 웅덩이를 깔아, 좁은 기둥 위에서는 허공에 뜬 판이 된다.
         let bowl = CENTER + at + Vec3::Y * 4.0;
         prop(rig.out, Brazier, bowl, turn, 1.7);
@@ -211,6 +215,14 @@ fn slab(rig: &mut Rig, mid: Vec3, half: Vec3) {
     for side in [-1.0, 1.0] {
         rig.turned(Box, mid + Vec3::new(side * half.x, -0.1, 0.0), Quat::IDENTITY, Vec3::new(0.24, 0.22, half.z * 2.0 + 0.3), hex(BRASS));
         rig.turned(Box, mid + Vec3::new(0.0, -0.1, side * half.z), Quat::IDENTITY, Vec3::new(half.x * 2.0 + 0.3, 0.22, 0.24), hex(BRASS));
+    }
+    // 놋쇠 띠 밑을 깎은 돌띠로 두른다.
+    for k in 0..4 {
+        let turn = Quat::from_rotation_y(k as f32 * FRAC_PI_2);
+        let (wide, deep) = if k % 2 == 0 { (half.x, half.z) } else { (half.z, half.x) };
+        let at = |side: f32| rig.at + mid + turn * Vec3::new(side * wide, -0.2, deep);
+        let (from, to) = (at(-1.0), at(1.0));
+        gothic::row(rig.out, Cornice, from, to, turn, TRIM);
     }
 }
 

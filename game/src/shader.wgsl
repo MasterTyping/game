@@ -2955,7 +2955,8 @@ fn opened(in: Varying) -> bool {
         let far = length(to);
         let way = in.world - scene.eye.xyz;
         let deep = dot(way, to) / far;
-        if (hero.w <= 0.0 || deep < 0.0 || deep > far - 0.6 || (in.normal.y > 0.5 && in.world.y < hero.y)) {
+        // 저장 등불은 사람을 가릴 만큼 굵지 않다. 토막만 비우면 지붕이 허공에 남는다.
+        if (whole || hero.w <= 0.0 || deep < 0.0 || deep > far - 0.6 || (in.normal.y > 0.5 && in.world.y < hero.y)) {
             continue;
         }
         let wide = 1.0 + (hero.w - 1.0) * 1.6;

@@ -81,7 +81,7 @@ const DRAIN: f32 = 0.6;
 const ROOMS_DRAIN: f32 = 0.3;
 const FRUIT: f32 = 10.0;
 const BIG_FRUIT: f32 = 30.0;
-const FRUIT_TICKS: u32 = 1200;
+pub const FRUIT_TICKS: u32 = 1200;
 const FRUIT_REACH: f32 = 1.3;
 /// 알림을 화면에 남겨 두는 틱.
 pub const NOTICE_TICKS: u32 = 60;
