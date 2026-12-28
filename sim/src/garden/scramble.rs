@@ -204,7 +204,7 @@ impl World {
         let pressed = !std::mem::replace(&mut bout.held[i], input.attack) && input.attack;
         let left = Input { attack: false, spell: false, other: false, ..input };
         let me = match &self.players[i] {
-            Some(p) if pressed && p.active() && bout.age >= READY && bout.wait[i] == 0 => p.pos,
+            Some(p) if pressed && p.active() && p.morph == 0 && bout.age >= READY && bout.wait[i] == 0 => p.pos,
             _ => return left,
         };
         bout.wait[i] = WAIT;

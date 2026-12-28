@@ -731,6 +731,8 @@ impl App {
         }
         self.arrange(cut);
         for (i, form) in self.forms.iter_mut().enumerate() {
+            // 변신이 멈춘 동안 포효하던 자세로 굳지 않는다.
+            self.animators[i].roar = None;
             // 새 옷은 진 보스를 다 비춘 다음에 갈아입는다.
             if self.world.falling().is_some() {
                 continue;

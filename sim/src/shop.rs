@@ -1258,7 +1258,7 @@ impl World {
         for i in 0..2 {
             let here = self.players[i].as_ref().filter(|p| p.active() && (p.pos - KEYS).with_y(0.0).length() < KEY_REACH);
             near |= here.is_some();
-            let held = here.is_some_and(|p| p.held.spell);
+            let held = here.is_some_and(|p| p.held.spell && p.morph == 0);
             hand.keys[i] |= held;
             hand.keys[1 - i] |= held && solo;
             // 짝이 떠나 함께 잡히게 된 열쇠는 새로 잡은 것이 아니다.
@@ -1315,7 +1315,7 @@ impl World {
     fn step_glass(&mut self) {
         let Some(mut glass) = self.trick(Place::Crystal).map(|t| t.glass) else { return };
         let was = glass;
-        let pull = self.players.iter().flatten().filter(|p| p.active() && p.held.special).find_map(|p| glass.grip(p.pos));
+        let pull = self.players.iter().flatten().filter(|p| p.active() && p.held.special && p.morph == 0).find_map(|p| glass.grip(p.pos));
         if let Some(to) = pull {
             glass.at = (glass.at + (to - glass.at).clamp(-SWING * DT, SWING * DT)).clamp(RAIL[0], RAIL[1]);
         }
@@ -1350,7 +1350,7 @@ impl World {
             let p = self.players[i].as_ref().filter(|p| p.active());
             let bond = p.and_then(|p| self.at_altar(p.pos)).filter(|&b| b != Bond::Read);
             let held = p.is_some_and(|p| p.held.special);
-            let on = held && bond.is_some() && (pact.holds[i] > 0 || !pact.before[i]);
+            let on = held && p.is_some_and(|p| p.morph == 0) && bond.is_some() && (pact.holds[i] > 0 || !pact.before[i]);
             pact.before[i] = held;
             pact.holds[i] = if on { (pact.holds[i] + 1).min(PLEDGE) } else { 0 };
             if pact.holds[i] < PLEDGE {
@@ -1472,7 +1472,7 @@ impl World {
     /// 등불이 타들고 외투가 내려온다. 외투를 든 사람이 쓰러지거나 떠나면 외투는 사슬로 돌아간다.
     fn step_robes(&mut self) {
         let done = self.party.deals.iter().any(|d| d.0 == Place::Throne);
-        let pulled = (0..2).any(|i| self.errand(i) == Some(Errand::Light) && self.players[i].as_ref().is_some_and(|p| p.held.special));
+        let pulled = (0..2).any(|i| self.errand(i) == Some(Errand::Light) && self.players[i].as_ref().is_some_and(|p| p.held.special && p.morph == 0));
         // 혼자면 줄을 놓고도 외투를 가지러 다녀올 만큼 탄다.
         let burn = if self.solo() { BURN } else { 20 };
         let lost = self.trick(Place::Throne).and_then(|t| t.robes.held).is_some_and(|i| self.players[i].as_ref().is_none_or(|p| !p.active()));

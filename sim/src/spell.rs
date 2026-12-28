@@ -976,6 +976,18 @@ mod tests {
         w.hurt(0, at + Vec3::X);
         assert_eq!(w.players[0].as_ref().unwrap().morph, 0);
 
+        // 돌진하다가 바꿔도 그 자리에 선다.
+        let mut w = world(&[], 1, [Element::Wind; 2]);
+        w.party.learn(Skill::Dash);
+        run(&mut w, 30, [Input::IDLE; 2]);
+        run(&mut w, 1, [Input { stick: Vec2::Y, dash: true, ..Input::IDLE }, Input::IDLE]);
+        assert!(w.players[0].as_ref().unwrap().dash > 0);
+        run(&mut w, 2, [Input { pick: Some(Element::Fire), ..Input::IDLE }, Input::IDLE]);
+        let at = w.players[0].as_ref().unwrap().pos;
+        run(&mut w, 20, [Input::IDLE; 2]);
+        let p = w.players[0].as_ref().unwrap();
+        assert!(p.morph > 0 && p.pos.distance(at) < 0.01, "{}", p.pos.distance(at));
+
         let mut w = start(1);
         run(&mut w, 5, [Input::IDLE; 2]);
         let p = w.players[0].as_ref().unwrap();

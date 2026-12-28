@@ -1721,7 +1721,7 @@ impl World {
         let stands = p.ground.is_some() && p.ride.is_none() && p.stream.is_none() && p.hook.is_none() && p.stun == 0 && p.thrown == 0;
         if wait == 0 && stands && !carrying && worn.is_some() && worn != was {
             p.morph = MORPH_TICKS;
-            p.vel = Vec3::ZERO;
+            (p.vel, p.dash) = (Vec3::ZERO, 0);
         }
     }
 
@@ -2454,7 +2454,7 @@ mod tests {
             stop(&mut w);
             (0..90).for_each(|_| w.step([swap, IDLE]));
             (w.menu, w.talk) = (None, None);
-            (0..30).for_each(|_| w.step([swap, IDLE]));
+            (0..90).for_each(|_| w.step([swap, IDLE]));
             assert_eq!(w.heroes[0].weapon, rpg::GUST, "{n}");
             w.step([IDLE; 2]);
             w.step([swap, IDLE]);
