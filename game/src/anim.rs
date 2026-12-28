@@ -591,6 +591,8 @@ pub const FILM_RISE: f32 = 0.06;
 const WAND_SIZE: f32 = 0.35;
 /// 대롱의 고리 한가운데. `Skeleton::wand`의 좌표다.
 pub const RING: Vec3 = Vec3::new(0.0, 0.45, 0.0);
+/// 지팡이의 발. 곧게 서서 팔을 다 내려 쥐면 땅에 닿는 길이라, 지팡이 모형도 여기서 끝나야 한다.
+pub const FOOT: Vec3 = Vec3::new(0.0, -2.45, 0.0);
 
 #[derive(Clone, Copy, PartialEq)]
 enum State {
@@ -1270,8 +1272,8 @@ impl Animator {
             self.mouth = wand.transform_point3(RING);
         }
         if struck {
-            // 고리가 닿은 땅이 튄다.
-            let tip = self.path.last().map_or(p.pos + p.facing * 0.6, |m| m.1);
+            // 고리가, 지팡이라면 그 발이 닿은 땅이 튄다.
+            let tip = self.path.last().map_or(p.pos + p.facing * 0.6, |m| if strike.stakes() { m.0.lerp(m.1, (FOOT.y + 0.15) / (0.78 + 0.15)) } else { m.1 });
             self.slam = Some((tip.with_y(p.pos.y - RADIUS), 0.4 + 0.2 * stance, 0.0));
         }
         let old = self.path.len().saturating_sub(PATH * (self.life() as usize + 1) + 1);
@@ -1590,10 +1592,10 @@ mod tests {
         }
     }
 
-    /// 지금 지팡이의 발이 있는 자리. 자취는 대롱의 -0.15와 0.78을 남기고, 발은 -2.45다.
-    fn heel(animator: &Animator) -> Vec3 {
-        let (near, end, _) = *animator.path.last().unwrap();
-        near + (near - end) * (2.45 - 0.15) / (0.78 + 0.15)
+    /// 원점에 선 사람이 쥔 무기의 자리.
+    fn held(animator: &Animator, cast: &Cast) -> Mat4 {
+        let look = animator.look(cast, 1.0);
+        look.stand(Vec3::ZERO, Quat::IDENTITY, Quat::IDENTITY) * cast.kid.wand(&look.bones)
     }
 
     /// 1P는 무기의 머리로, 2P는 지팡이의 발로 땅을 친다.
@@ -1611,8 +1613,10 @@ mod tests {
                 go(&mut p, &cast, &mut animator);
                 if animator.slam.is_some_and(|s| s.2 == 0.0) {
                     hits += 1;
-                    let (hit, high) = if who == 1 { (heel(&animator), -0.44) } else { (animator.path.last().unwrap().1, if speed > 0.0 { 0.25 } else { -0.1 }) };
+                    let (hit, high) = if who == 1 { (held(&animator, &cast).transform_point3(FOOT), -0.44) } else { (animator.path.last().unwrap().1, if speed > 0.0 { 0.25 } else { -0.1 }) };
                     assert!(hit.z < -0.2 && hit.y < high, "{who} {beat} {speed}: 친 끝이 {hit}에 있다");
+                    let slam = animator.slam.unwrap().0;
+                    assert!((slam - hit).with_y(0.0).length() < 0.02, "{who} {beat} {speed}: {hit}을 쳤는데 {slam}이 튄다");
                 }
             }
             // 달리는 2P의 지팡이는 땅에 닿지 않으므로 땅도 튀지 않는다.
@@ -1620,13 +1624,14 @@ mod tests {
         }
     }
 
-    /// 주문을 외는 지팡이는 땅속에도 고깔 속에도 들어가지 않는다.
+    /// 주문을 외는 지팡이는 땅속에도 고깔 속에도 몸속에도 들어가지 않는다.
     #[test]
-    fn the_staff_clears_the_ground_and_the_hat() {
+    fn the_staff_clears_the_ground_and_the_body() {
         for (beat, speed) in [8, 15, 38].into_iter().flat_map(|beat| [0.0, 12.0].map(|speed| (beat, speed))) {
             let (mut p, cast, mut animator) = stage(1);
             p.vel = Vec3::NEG_Z * speed;
             (0..40).for_each(|_| go(&mut p, &cast, &mut animator));
+            let mut last = f32::MAX;
             for tick in 0..beat * 8 + 60 {
                 if tick % beat == 0 && tick < beat * 8 {
                     p.cooldown = beat;
@@ -1637,10 +1642,19 @@ mod tests {
                 let head = cast.kid.joint("Head");
                 // 고깔은 뒤통수 위의 둥근 자리로 본다.
                 let hat = (stand * look.bones[head] * cast.kid.bound(head)).transform_point3(cast.kid.rest("Head") + Vec3::Y * 0.26);
-                let ring = (stand * cast.kid.wand(&look.bones)).transform_point3(RING);
-                let heel = heel(&animator);
+                let staff = held(&animator, &cast);
+                let (ring, heel) = (staff.transform_point3(RING), staff.transform_point3(FOOT));
                 assert!(heel.y > -0.53, "{beat} {speed} {tick}: 지팡이의 발이 {heel}에 있다");
                 assert!(ring.distance(hat) > 0.2, "{beat} {speed} {tick}: 지팡이 머리가 모자에서 {}", ring.distance(hat));
+                let [hips, spine, chest] = ["Hips", "Spine", "Chest"].map(|name| {
+                    let i = cast.kid.joint(name);
+                    (stand * look.bones[i] * cast.kid.bound(i)).transform_point3(cast.kid.rest(name))
+                });
+                let trunk = |(a, b): (Vec3, Vec3)| (0..=60).map(move |n| ring.lerp(heel, n as f32 / 60.0)).map(|at| at.distance(a.lerp(b, ((at - a).dot(b - a) / (b - a).length_squared()).clamp(0.0, 1.0)))).fold(f32::MAX, f32::min);
+                let gap = [(hips, spine), (spine, chest)].map(trunk).into_iter().fold(f32::MAX, f32::min);
+                // 빠르게 후리는 한 틱은 스쳐도 보이지 않는다.
+                assert!(gap.max(last) > 0.12, "{beat} {speed} {tick}: 지팡이가 몸통에서 {gap}");
+                last = gap;
             }
         }
     }
