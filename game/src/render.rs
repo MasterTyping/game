@@ -42,7 +42,7 @@ pub const EYES: u32 = 5;
 pub const FAR: u32 = 1;
 /// `PLAIN`의 `Instance::form`: 제 빛을 조금 내는 동전과 값표.
 pub const LUCENT: u32 = 6;
-/// `PLAIN`의 `Instance::form`: `LUCENT`와 같지만 눈앞에서도 비우지 않는 값표와 대롱.
+/// `PLAIN`의 `Instance::form`: `LUCENT`와 같지만 눈앞에서도 비우지 않는 값표와 무기.
 pub const PRICED: u32 = 7;
 /// CRYSTAL의 `form`. 뒤가 비치는 결정이다. 빛의 띠가 움직이는 몸에 붙어 다니고, 색이 1을 넘는 만큼 속에서 빛난다.
 pub const FACET: u32 = 2;

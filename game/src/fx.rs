@@ -267,7 +267,7 @@ pub fn slash(out: &mut Vec<Instance>, path: &[(Vec3, Vec3, f32)], (skip, life): 
         _ => pack(element.or(Some(Element::Wind)), 1, 0, 0.0),
     };
     let long = anim::PATH as f32 * life;
-    // 틱마다 꺾인 데를 둥글게 편다. 양 끝은 대롱에 붙어 있다.
+    // 틱마다 꺾인 데를 둥글게 편다. 양 끝은 무기에 붙어 있다.
     let smooth = |n: usize| {
         let r = n.min(path.len() - 1 - n).min(anim::PATH / 2);
         let sum = path[n - r..=n + r].iter().fold((Vec3::ZERO, Vec3::ZERO), |sum, m| (sum.0 + m.0, sum.1 + m.1));

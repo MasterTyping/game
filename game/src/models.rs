@@ -437,14 +437,17 @@ fn fruits(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
 const LEAVE_TICKS: f32 = 6.0;
 
 /// 두 사람이 쏜 것. 1P는 검기, 2P는 마법이다. 빛이라서 맨 나중에 그린다.
-fn shots(out: &mut Vec<Instance>, world: &World, rings: [Option<Vec3>; 2], t: f32) {
+fn shots(out: &mut Vec<Instance>, world: &World, rings: [Option<(Vec3, f32)>; 2], t: f32) {
     for shot in &world.shots {
-        let age = shot.ticks as f32 + t;
+        let age = shot.ticks as f32 + t - rings[shot.owner].map_or(0.0, |r| r.1);
+        if age < 0.0 {
+            continue;
+        }
         let (bubble, way) = (shot.bubble, shot.pos - shot.prev_pos);
         let size = bubble.radius * 2.0 * (0.2 + age / LEAVE_TICKS).min(1.0);
-        let left = ((bubble.ticks as f32 - age) / 12.0).clamp(0.0, 1.0);
+        let left = ((bubble.ticks as f32 - shot.ticks as f32 - t) / 12.0).clamp(0.0, 1.0);
         let mut at = shot.prev_pos.lerp(shot.pos, t);
-        if let Some(ring) = rings[shot.owner] {
+        if let Some((ring, _)) = rings[shot.owner] {
             // 규칙에서는 몸 가운데서 바로 떠난다. 보이는 것은 무기에서 나와 따라잡는다.
             let mouth = ring + way.normalize_or_zero() * size / 2.0;
             at = mouth.lerp(at, (age / LEAVE_TICKS).min(1.0).powi(2));
@@ -1427,7 +1430,7 @@ pub fn actors(
     let mut rings = [None; 2];
     for (i, p) in players() {
         let first = out.len();
-        rings[i] = Some(player(&mut out, &mut bones, world, (i, p), t, &casts[i], (&animators[i], &forms[i])));
+        rings[i] = Some((player(&mut out, &mut bones, world, (i, p), t, &casts[i], (&animators[i], &forms[i])), animators[i].wait()));
         crate::heart::model::echo(&mut out, first, world, p);
     }
     // 반투명한 것은 불투명한 것을 모두 그린 뒤에 그린다. 막은 버블보다 나중이다.

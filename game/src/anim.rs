@@ -1466,7 +1466,12 @@ impl Animator {
 
     /// 공격이 떠난 자리. 무기가 지나간 뒤에도 거기서 앞으로 간다.
     pub fn mouth(&self) -> Option<Vec3> {
-        (self.due > 0 || (self.blown > WHIP || self.late > 0.0) && self.blown < 12.0).then_some(self.mouth)
+        (self.due > 0 || (self.blown > WHIP || self.late > 0.0) && self.blown < 12.0 + self.late).then_some(self.mouth)
+    }
+
+    /// 검을 뽑아 베는 동안, 막 쏜 것을 감춰 둘 틱. 날이 앞을 가를 때 검기가 나와 제자리를 따라잡는다.
+    pub fn wait(&self) -> f32 {
+        if self.late > 0.0 && self.blown < self.late + 20.0 { self.late + WHIP - 1.0 } else { 0.0 }
     }
 
     /// 자취가 남는 틱. 느린 무기는 큰 공격이 비킨 뒤에도 보이게 오래 남는다.
@@ -1889,6 +1894,21 @@ mod tests {
                 (0..30).for_each(|_| go(&mut p, &cast, &mut animator));
             }
             assert_eq!(hold(&animator).0, 0.0, "{hook}");
+        }
+    }
+
+    /// 첫 검기는 날이 앞을 가를 때까지 감추고, 이어 베거나 지팡이로 쏠 때는 바로 보인다.
+    #[test]
+    fn the_first_wave_waits_for_the_blade() {
+        for (who, first) in [(0, DRAW + WHIP - 1.0), (1, 0.0)] {
+            let (mut p, cast, mut animator) = stage(who);
+            (0..5).for_each(|_| go(&mut p, &cast, &mut animator));
+            for wait in [first, 0.0] {
+                p.cooldown = 15;
+                go(&mut p, &cast, &mut animator);
+                assert_eq!(animator.wait(), wait, "{who}");
+                (0..15).for_each(|_| go(&mut p, &cast, &mut animator));
+            }
         }
     }
 

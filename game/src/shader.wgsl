@@ -1776,7 +1776,7 @@ fn ribbon(p: vec3f, element: u32, strands: f32, part: f32, strength: f32) -> vec
     return solid + vec4f(vec3f(0.020, 0.018, 0.020) + dire(element, 0.30) * 0.35, 0.55) * halo * (1.0 - inside) * min(strength, 1.0) * ends;
 }
 
-// 휘두른 대롱이 가르고 간 자취의 한 토막. x가 나아간 쪽, y가 고리의 끝이고 `part`는 지나간 지 얼마나 됐는지다.
+// 휘두른 무기가 가르고 간 자취의 한 토막. x가 나아간 쪽, y가 무기의 끝이고 `part`는 지나간 지 얼마나 됐는지다.
 fn slash(in: Varying, element: u32, part: f32, strength: f32) -> vec4f {
     if (abs(in.side.z) < 0.5) {
         return vec4f(0.0);
@@ -2784,7 +2784,7 @@ fn shine(in: Varying) -> vec4f {
                 let flame = smoothstep(tongue * 1.25, tongue * 0.55, y);
                 return beam(ramp(element, 0.55 - y * 0.35), flame * (0.20 + 0.60 * pow(edge, 0.7)) * strength, 0.45);
             }
-            // 놓인 대롱의 빛기둥은 끝없이 오른다.
+            // 놓인 무기의 빛기둥은 끝없이 오른다.
             let rise = select(part * 13.0, scene.eye.w * 1.6, part == 0.0);
             let streak = noise(vec3f(cos(angle) * 7.0, y * 2.5 - rise, sin(angle) * 7.0));
             // 먼지 낀 공기를 비추는 빛이다. 그 속으로 불티가 떠오른다.
