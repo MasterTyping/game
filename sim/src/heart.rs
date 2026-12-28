@@ -1235,6 +1235,7 @@ mod tests {
                     wait(&mut w, 4);
                     let before = arms(&w).short(&w, 0);
                     arms::deed(&mut w, 0, Deed::Pound);
+                    assert_eq!(loosed(&w), 1);
                     wait(&mut w, 160);
                     assert!(arms(&w).still() && (arms(&w).short(&w, 0) - before).abs() > 0.9, "{x} {z} {way} {n} 돌지 않았다");
                     let p = w.players[1].as_ref().unwrap();
@@ -1669,9 +1670,10 @@ mod tests {
                 wait(&mut w, 30);
                 way::deed(&mut w, 0, Deed::Pound);
                 if n == 2 {
-                    assert!(road(&w, 2).still(), "혼자 찍었는데 무거운 탑이 굴렀다");
+                    assert!(road(&w, 2).still() && loosed(&w) == 0, "혼자 찍었는데 무거운 탑이 굴렀다");
                     way::deed(&mut w, 1, Deed::Land(slam::THUD));
                 }
+                assert_eq!(loosed(&w), 1, "{n} 구르기 시작할 때 한 번 알린다");
                 wait(&mut w, 200);
                 let p = w.players[1].as_ref().unwrap();
                 assert!(road(&w, n).short().abs() < 0.01 && road(&w, n).still(), "{n} {x} {z} {way} {}", road(&w, n).angle);
@@ -1781,6 +1783,7 @@ mod tests {
                 perch_on(&mut w, 1 - i, 5.5, -z);
                 wait(&mut w, 20);
                 court::deed(&mut w, i, deed);
+                assert_eq!(loosed(&w), usize::from(lays));
                 wait(&mut w, 200);
                 let floor = w.level.floor.as_ref().unwrap();
                 assert_eq!((w.level.group_on(LIST, w.tick), floor.sets[floor.heart.leaf.set].value == 1.0), (lays, lays), "{i} {x} {z} {deed:?}");
@@ -2223,6 +2226,11 @@ mod tests {
 
     fn stage(form: usize, beat: (u32, u32), who: &[usize]) -> World {
         staged(Place::Heart, [0, 3, 6, 8][form], beat, who)
+    }
+
+    /// 방금 정말 구르기 시작했다고 알린 횟수.
+    fn loosed(w: &World) -> usize {
+        w.notices.iter().filter(|n| n.tick == w.tick && n.event == crate::Event::Cue(slam::LOOSE)).count()
     }
 
     fn wait(w: &mut World, ticks: u32) {

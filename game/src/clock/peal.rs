@@ -5,6 +5,7 @@ use sim::World;
 use sim::clock::belfry::{ARCH, ARM, BEHINDS, BELLS, BRIDGE, DECK, DRAWN, FOOT, GREAT, Great, HINGE, LIFT, ROLL, ROUND, SAWS, SILLS, SNAP, SPINE, TOP, WEDGE, YARD, center, deck, lean, lowest, pivot, ready, roof};
 use sim::clock::{BELFRY, SLOPES, TOLL};
 use sim::level::Level;
+use sim::rpg::Event;
 use std::f32::consts::{FRAC_PI_2, PI};
 
 use super::wind::{GOLD, cinder, flow, key, lamp, strip};
@@ -221,6 +222,7 @@ fn great(rig: &mut Rig, world: &World, time: f32, t: f32, drawn: f32) {
             let z = (random(k + 7) - 0.5) * 6.0;
             fx::puff(rig.out, spot + Vec3::new(1.0 - age * 6.0, 0.5 + age * 1.8 - ROUND, z), 3.0, Vec3::new(0.36, 0.35, 0.36), (k, age));
         }
+        let rolled = world.notices.iter().rev().find(|n| n.event == Event::Cue(ROLL)).map(|n| ((world.tick - n.tick) as f32 + t, n.tick)).filter(|(age, _)| *age < 24.0);
         // 화면에 종이 들지 않아도, 등 뒤의 붉은 빛이 다가온 만큼 커진다.
         for p in world.players.iter().flatten().filter(|p| p.active()) {
             let body = p.prev_pos.lerp(p.pos, t);
@@ -233,8 +235,7 @@ fn great(rig: &mut Rig, world: &World, time: f32, t: f32, drawn: f32) {
                 cinder(rig.out, mark + Vec3::Y * (time * 1.7 + k as f32 * 0.3).fract(), 0.6 + near * 0.8, hex(fx::DANGER), 0.6 + 0.4 * near);
             }
             // 종이 쿵 하고 구를 때마다(`ROLL`) 발밑의 기왓장이 튄다.
-            let (age, step) = ((world.tick % 24) as f32 + t, world.tick / 24);
-            if p.ground.is_some() {
+            if let Some((age, step)) = rolled.filter(|_| p.ground.is_some()) {
                 let foot = body - Vec3::Y * sim::RADIUS;
                 fx::rubble(rig.out, foot, age * 1.8, (6, 0.26 + 0.14 * near), 0x5c6068, step);
                 fx::puff(rig.out, foot + Vec3::new(-0.8, 0.2, 0.0), 1.1 + near, Vec3::splat(0.34), (step, age / 24.0));
@@ -270,15 +271,21 @@ pub fn cue(out: &mut Vec<Instance>, at: Vec3, n: u8, age: f32, seed: u32) {
             fx::burst(out, foot, 9.0, 0x8a8078, (seed, age / 56.0));
             fx::rubble(out, foot, age, (22, 0.55), 0x7c746c, seed);
             fx::impact(out, foot + Vec3::Y, 7.0, GOLD, run(0.0, 14.0), seed);
-            fx::ring(out, foot, 9.0, GOLD, run(0.0, 30.0));
-            fx::ring(out, foot, 13.0, GOLD, run(8.0, 34.0));
+            // 서쪽은 허공이라 먼지는 돌바닥이 있는 동쪽으로만 낮게 달려 나간다.
+            for (k, p) in run(0.0, 40.0).into_iter().flat_map(|p| (0..11).map(move |k| (k, p))) {
+                let way = Quat::from_rotation_y((k as f32 - 5.0) * 0.24) * Vec3::X;
+                fx::puff(out, foot + way * (1.5 + 8.0 * p.sqrt()) + Vec3::Y * 0.5, 2.2, Vec3::splat(0.4), (seed + k, p));
+            }
         }
         ROLL if age < 22.0 => fx::sparks(out, at - Vec3::Y * (ROUND - 0.3), age, (5, 4.0), seed),
         BRIDGE => {
-            fx::slam(out, at, 3.0, age);
-            for k in 0..3 {
-                fx::burst(out, at + Vec3::Z * (k as f32 - 1.0) * 6.0, 5.0, 0x7a6c5c, (seed + k, age / 46.0));
+            // 널의 끝을 따라 낮게 깔려, 이어 달릴 지붕을 가리지 않는다.
+            for k in 0..13 {
+                let spot = at + Vec3::Z * (k as f32 - 6.0) * 1.2;
+                fx::burst(out, spot, 1.2 + 0.7 * random(seed + k), 0x7a6c5c, (seed + k, age / 28.0));
+                fx::rubble(out, spot, age, (2, 0.3), 0x7a6c5c, seed + k);
             }
+            fx::sparks(out, at, age, (24, 6.0), seed);
         }
         _ => {}
     }

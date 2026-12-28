@@ -299,9 +299,12 @@ pub fn cue(out: &mut Vec<Instance>, at: Vec3, n: u8, age: f32, seed: u32) {
     match n {
         SLAM => {
             fx::ring(out, at + Vec3::Y * 0.2, 15.0, EMBER, Some(part));
-            fx::rubble(out, at, age, (20, 0.5), 0x8a8078, seed);
-            fx::burst(out, at, 5.0, 0x8a8078, (seed, part));
-            fx::impact(out, at + Vec3::Y * 0.4, 4.0, EMBER, run(14.0), seed);
+            // 찍은 사람이 가려지지 않게, 먼지와 돌은 몸에서 비켜난 둘레에서 낮게 퍼져 나간다.
+            for k in 0..8 {
+                let way = Quat::from_rotation_y(k as f32 * TAU / 8.0) * Vec3::X;
+                fx::puff(out, at + way * (2.0 + 3.0 * part.sqrt()) + Vec3::Y * 0.3, 1.6, Vec3::splat(0.36), (seed + k, part));
+                fx::rubble(out, at + way * 2.0, age, (2, 0.36), 0x8a8078, seed + k);
+            }
         }
         CATCH => {
             fx::sprite(out, at, 6.0 * (1.0 - part), (hex(EMBER), 1.0 - part), (0, 0.0, 0.0));

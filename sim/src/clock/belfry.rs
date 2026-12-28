@@ -454,6 +454,7 @@ fn roll(w: &mut World) {
             if x + pace >= ARCH.0 - 2.2 { Great::Stuck } else { Great::Rolling(x + pace) }
         }
     };
+    let moved = next != peal.great;
     let (jam, spot, tick) = (peal.jam, center(next), w.tick);
     let peal = &mut w.level.floor_mut().clock.peal;
     (peal.great, peal.wait) = (next, peal.wait.saturating_sub(1));
@@ -462,7 +463,7 @@ fn roll(w: &mut World) {
         Great::Falling(74) => w.notify(Event::Cue(WEDGE), spot + Vec3::X * 2.5),
         // 튀어 오른 종이 내려앉는다.
         Great::Falling(114) => w.notify(Event::Cue(ROLL), spot),
-        Great::Rolling(_) if tick.is_multiple_of(24) => w.notify(Event::Cue(ROLL), spot),
+        Great::Rolling(_) if moved && tick.is_multiple_of(24) => w.notify(Event::Cue(ROLL), spot),
         Great::Stuck => {
             w.level.blocks[jam].center = at(BELFRY, ARCH.0 + 0.5, ARCH.2 / 2.0, 0.0);
             w.notify(Event::Cue(WEDGE), spot);
@@ -658,8 +659,9 @@ mod tests {
             while peal(&w).great != Great::Stuck && !out(&w) {
                 let mut inputs = [w.bot(0), w.bot(1)];
                 inputs[still] = Input::IDLE;
-                let hp = w.heroes[still].hp;
+                let (hp, was) = (w.heroes[still].hp, peal(&w).great);
                 w.step(inputs);
+                assert!(peal(&w).great != was || !w.notices.iter().any(|n| n.tick == w.tick && n.event == Event::Cue(ROLL)), "멎은 종이 구르는 소리를 낸다");
                 hits += u32::from(w.heroes[still].hp < hp - 1.0);
                 w.heroes[still].hp = 100.0;
                 // 멈춘 사람이 종에 파묻힌 채 남지 않는다.
