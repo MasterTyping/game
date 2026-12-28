@@ -392,19 +392,25 @@ pub fn step(out: &mut Vec<Instance>, (kind, at, size, age): (Step, Vec3, f32, f3
 
 /// 앞날이 활처럼 휜 검기 한 장. `turn`의 +x가 나아가는 쪽이고 xy면에 눕는다. `reach`는 반폭, `curl`은 반각이고 몸은 뒤로 `thick`만큼 끌린다.
 fn crescent(out: &mut Vec<Instance>, element: Option<Element>, at: Vec3, turn: Quat, [reach, curl, thick]: [f32; 3], strength: f32) {
-    const PARTS: i32 = 9;
+    const PARTS: i32 = 10;
+    // 가장 두꺼운 데. 한쪽으로 치우쳐야 양쪽 결이 거울처럼 맞서지 않는다.
+    const PEAK: i32 = 4;
     let bow = reach / curl.min(PI / 2.0).sin();
-    let rim = |n: i32| {
-        let a = (2 * n - PARTS) as f32 / PARTS as f32;
+    let rim = |n: f32| {
+        let a = 2.0 * n / PARTS as f32 - 1.0;
         let way = Vec3::new((a * curl).cos(), (a * curl).sin(), 0.0);
         let tip = way * bow - Vec3::X * bow;
-        // 가운데가 두껍고 양 끝은 바늘처럼 가늘다.
-        let hand = tip - (way + Vec3::X).normalize_or(Vec3::Y) * thick * (a * PI / 2.0).cos().max(0.04);
+        let hand = tip - (way + Vec3::X).normalize_or(Vec3::Y) * thick * (1.0 - 0.7 * a.abs());
         (at + turn * hand, at + turn * tip)
     };
     for n in 0..PARTS {
-        let a = (2 * n + 1 - PARTS) as f32 / PARTS as f32;
-        cut(out, [rim(n), rim(n + 1)], pack(element, 1, 255, 0.05 + 0.5 * a * a), strength);
+        // 셰이더는 나이를 먹은 데부터 안쪽을 걷는다. 이웃한 토막의 나이를 이어, 결이 끊기지 않게 한다.
+        let (step, side) = if n < PEAK { (PEAK - 1 - n, PEAK) } else { (n - PEAK, PARTS - PEAK) };
+        // 토막 사이로 바닥이 실금처럼 비치지 않게 조금 겹친다.
+        let (from, to) = (rim(n as f32 - 0.02), rim(n as f32 + 1.02));
+        let ends = if n < PEAK { [from, to] } else { [to, from] };
+        let long = side as f32 * 1.6;
+        cut(out, ends, pack(element, 1, long as u32, step as f32 / long), strength);
     }
 }
 
@@ -440,8 +446,8 @@ pub fn wave(out: &mut Vec<Instance>, bubble: &Bubble, at: Vec3, way: Vec3, birth
         Some(_) => blade(out, 0.0, turn, [reach, 1.05, thick * 1.2], 1.0),
     }
     let color = hex(forms::color(element));
-    // 밝은 돌바닥에서도 날이 묻히지 않게 짙은 빛무리를 받친다.
-    sprite(out, at - way * reach * 0.3, reach * 3.0, (color * color, 0.55 * left), (0, 0.0, 0.0));
+    // 밝은 돌바닥에서도 날이 묻히지 않게 짙은 빛무리를 받친다. 바닥에 닿으면 곧은 금으로 잘려 보인다.
+    sprite(out, at, (reach * 1.9).min(1.6), (color * color, 0.55 * left), (0, 0.0, 0.0));
     // 날의 뒤로 찢겨 끌리는 결.
     for n in 0..3 {
         let pick = |k: u32| random(birth.wrapping_mul(41).wrapping_add(n * 13 + k));
@@ -479,7 +485,7 @@ pub fn spell(out: &mut Vec<Instance>, bubble: &Bubble, at: Vec3, way: Vec3, size
     comet(out, style, at, way, size, age);
     let turn = Quat::from_rotation_arc(Vec3::Y, way.normalize_or(Vec3::NEG_Z)) * Quat::from_rotation_y(age * 0.12);
     let (color, form) = style.dye(0, 0, 0.0);
-    let wide = (size * 1.8).min(2.2);
+    let wide = (size * 1.25).min(2.2);
     light(out, Box, at, turn, Vec3::new(wide, 0.01, wide), (color, left), (RUNE, form));
     if bubble.homing > 0.0 {
         // 따라가는 탄은 둘레를 도는 불티를 거느린다.
@@ -502,19 +508,24 @@ pub fn rite(out: &mut Vec<Instance>, element: Option<Element>, at: Vec3, way: Ve
 fn comet(out: &mut Vec<Instance>, style: Style, at: Vec3, way: Vec3, size: f32, age: f32) {
     let grown = (age / 10.0).min(1.0);
     let (color, form) = style.dye(0, 0, 0.0);
-    light(out, Box, at, Quat::IDENTITY, Vec3::splat((size * 2.6).min(2.6)), (color, 0.45), (SPRITE, form));
+    light(out, Box, at, Quat::IDENTITY, Vec3::splat((size * 2.0).min(1.4)), (color, 0.7), (SPRITE, form));
     let turn = Quat::from_rotation_arc(Vec3::NEG_Z, way.normalize_or(Vec3::NEG_Z));
-    let wide = size * 1.25;
+    // 빛과 바람은 덩어리의 꼬리가 조각조각 떨어져 보여, 심지만 얇게 감싸고 빛줄기를 끈다.
+    let (earth, light_only) = (matches!(style, Style::Of(Element::Earth)), matches!(style, Style::Tint(_) | Style::Of(Element::Wind)));
+    let wide = size * if light_only { 0.8 } else { 1.25 };
     // 큰 탄의 꼬리가 화면을 가리지 않게 한다.
-    let long = wide + (size * 1.5).min(1.6) * grown;
+    let long = wide + if light_only { 0.0 } else { (size * 1.5).min(1.6) * grown };
     // 돌은 속이 보이게 가운데를 비운다.
-    let hollow = if matches!(style, Style::Of(Element::Earth)) { 0.9 } else { 0.0 };
+    let hollow = if earth || light_only { 0.9 } else { 0.0 };
     bulk(out, (Bulk::Missile, style), at + turn * Vec3::Z * (long - wide) / 2.0, turn, Vec3::new(wide, wide, long), 1.0, (0, hollow));
-    bulk(out, (Bulk::Orbit, style), at, turn, Vec3::splat((size * 1.9).min(2.5)), grown, (0, 0.0));
-    if hollow == 0.0 {
+    bulk(out, (Bulk::Orbit, style), at, turn, Vec3::splat((size * 1.1).min(2.5)), grown, (0, 0.0));
+    if !earth {
         // 밝은 바닥 위에서도 읽히는 흰 심지.
         let core = if let Style::Of(element) = style { hex(forms::color(Some(element))) } else { color };
-        out.push(instance(Ball, at, Quat::IDENTITY, Vec3::splat(size * 0.34), (core.lerp(Vec3::ONE, 0.6) * 2.0).extend(1.0), GLOW));
+        out.push(instance(Ball, at, Quat::IDENTITY, Vec3::splat(size * 0.42), (core.lerp(Vec3::ONE, 0.15) * 1.9).extend(1.0), GLOW));
+        for (n, wide, long) in [(0, 0.75, 4.0), (1, 0.4, 5.5)] {
+            trail(out, at - way.normalize_or_zero() * size * 0.2, way, (size * wide, (size * long).min(3.6) * grown), (core, 1.4), n * 37);
+        }
     }
 }
 
