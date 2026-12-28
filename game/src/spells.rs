@@ -58,8 +58,10 @@ pub fn cracked(rig: &mut Rig, half: Vec3, (material, color): (u32, Vec3)) {
     }
 }
 
-/// 스킬로 켜는 스위치. `color`는 함께 움직이는 문의 색이다.
-pub fn switch(out: &mut Vec<Instance>, world: &World, s: &sim::level::Switch, at: Vec3, turn: Quat, color: Vec3, time: f32) {
+/// 스킬로 켜는 스위치. `color`는 함께 움직이는 문의 색이다. `age`는 켜진 뒤의 틱이고 `light`는 곧 꺼질 때 줄어드는 빛이다.
+pub fn switch(out: &mut Vec<Instance>, world: &World, s: &sim::level::Switch, at: Vec3, turn: Quat, color: Vec3, time: f32, (age, light): (Option<f32>, f32)) {
+    // 막 맞은 힘. 곧 스러진다.
+    let struck = age.map_or(0.0, |age| (-age / 14.0).exp());
     // 0은 꺼진 것이다. 이어 하는 첫 틱에도 켜져 보이지 않게 한다.
     let on = s.on_until >= world.tick.max(1);
     // 바닥에 놓은 것은 바닥에 세우고, 허공의 것은 매단 듯 그 높이에 그린다.
@@ -90,8 +92,8 @@ pub fn switch(out: &mut Vec<Instance>, world: &World, s: &sim::level::Switch, at
         rig.lucent(SealRing, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::splat(0.75));
         devices::inlay(&mut rig, SealRune, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, color, if on { 1.0 } else { 0.85 + 0.1 * (time * 1.8 + at.x).sin() });
     }
-    fx::sigil(rig.out, foot + Vec3::Y * 0.04, if packed { 1.1 } else { 1.9 }, element, if on { 0.95 } else { 0.4 });
-    fx::sprite(rig.out, foot + Vec3::Y * 0.3, 3.4, (color, if on { 0.5 } else { 0.22 }), (0, 0.0, 0.0));
+    fx::sigil(rig.out, foot + Vec3::Y * 0.04, if packed { 1.1 } else { 1.9 }, element, if on { 0.95 * light } else { 0.4 });
+    fx::sprite(rig.out, foot + Vec3::Y * 0.3, 3.4, (color, if on { 0.5 * light + 0.5 * struck } else { 0.22 }), (0, 0.0, 0.0));
     if ground.is_none() && !packed {
         // 허공의 것은 향로처럼 사슬에 매단다.
         let top = foot + Vec3::Y * 4.6;
@@ -104,14 +106,14 @@ pub fn switch(out: &mut Vec<Instance>, world: &World, s: &sim::level::Switch, at
     let seed = (at.x * 7.0 + at.z * 13.0) as i32 as u32;
     match s.kind {
         SwitchKind::Vane => {
-            let spin = Quat::from_rotation_z(if on { time * 14.0 } else { (time * 0.8 + at.x).sin() * 0.12 });
+            let spin = Quat::from_rotation_z(if on { time * 14.0 - struck * 9.0 } else { (time * 0.8 + at.x).sin() * 0.12 });
             for face in [0.0, PI] {
                 let side = Quat::from_rotation_y(face);
-                rig.lucent(WindWheel, Vec3::Y * 1.75 + side * Vec3::Z * 0.22, side * spin, Vec3::splat(1.15), Vec3::ONE);
+                rig.lucent(WindWheel, Vec3::Y * 1.75 + side * Vec3::Z * 0.22, side * spin, Vec3::splat(1.15 + 0.25 * struck), Vec3::ONE);
             }
             if on {
                 let hub = foot + Vec3::Y * 1.75;
-                fx::swirl(rig.out, hub, turn * Quat::from_rotation_x(FRAC_PI_2), 1.3, 1.3, 0.7);
+                fx::swirl(rig.out, hub, turn * Quat::from_rotation_x(FRAC_PI_2), 1.3 + 1.2 * struck, 1.3, 0.7 * light);
                 for n in 0..4u32 {
                     // 날 끝에서 뜯겨 나가는 바람 자락
                     let spin = turn * Quat::from_rotation_z(time * 9.0 + n as f32 * TAU / 4.0);
@@ -139,14 +141,14 @@ pub fn switch(out: &mut Vec<Instance>, world: &World, s: &sim::level::Switch, at
                 fx::sprite(rig.out, foot + way * (1.02 + 0.08 * p) + Vec3::Y * (1.08 - 1.0 * p * p), 0.08, (Vec3::ONE, (1.0 - p) * 3.0), (5, random(n), 0.0));
             }
             if on {
-                fx::sprite(rig.out, foot + Vec3::Y * 1.15, 2.6, (hex(0x52a4d4), 0.42), (0, 0.0, 0.0));
+                fx::sprite(rig.out, foot + Vec3::Y * 1.15, 2.6, (hex(0x52a4d4), 0.42 * light + 0.5 * struck), (0, 0.0, 0.0));
                 fx::puff(rig.out, foot + Vec3::Y * 1.25, 1.5, hex(COLD) * 0.5, (seed, (time * 0.25).fract()));
             }
         }
         _ if on => {
-            fx::embers(rig.out, foot + Vec3::Y * 1.08, 1.2, 1.0, true);
-            fx::flame(rig.out, foot + Vec3::Y * 1.0, 1.9, 1.0, seed);
-            fx::sprite(rig.out, foot + Vec3::Y * 1.6, 4.0, (hex(forms::color(Some(Element::Fire))), 0.45), (0, 0.0, 0.0));
+            fx::embers(rig.out, foot + Vec3::Y * 1.08, 1.2, light, true);
+            fx::flame(rig.out, foot + Vec3::Y * 1.0, 1.9 * (light + 0.8 * struck), 1.0, seed);
+            fx::sprite(rig.out, foot + Vec3::Y * 1.6, 4.0 + 2.0 * struck, (hex(forms::color(Some(Element::Fire))), 0.45 * light + 0.3 * struck), (0, 0.0, 0.0));
         }
         // 꺼진 숯에서도 불씨를 기다리는 빛이 옅게 난다.
         _ => fx::embers(rig.out, foot + Vec3::Y * 1.07, 1.0, 0.16, true),

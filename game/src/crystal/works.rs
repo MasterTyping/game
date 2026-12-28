@@ -22,7 +22,7 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         Some(CURTAIN) => {
             light::scene(out, world, CURTAIN, time);
             super::curtain_water(out);
-            super::curtain_ice(out, world, CURTAIN);
+            super::curtain_ice(out, world, super::SPANS[CURTAIN], |foot| foot.max(0.0));
         }
         Some(ROSE) => {
             light::scene(out, world, ROSE, time);
@@ -34,7 +34,7 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         }
         Some(RAIN) => {
             super::rain::scene(out, world, time);
-            super::curtain_ice(out, world, RAIN);
+            super::curtain_ice(out, world, super::SPANS[RAIN], |foot| foot + 0.2);
         }
         Some(UNDER) => {
             light::scene(out, world, UNDER, time);

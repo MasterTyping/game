@@ -294,8 +294,18 @@ fn sigils(rig: &mut Rig, (stone, glow): (Shape, Shape), [wide, tall, far]: [f32;
     (spots, size)
 }
 
+/// 바람이나 불로 여는 봉인. 얇은 쪽이 앞이다. 앞에서 본 너비로 그리고 옆을 보는 벽이면 돌린다.
+pub fn seal(rig: &mut Rig, element: Element, half: Vec3, time: f32) {
+    let size = half * 2.0;
+    let side = size.x < size.z;
+    let (wide, thick) = if side { (size.z, size.x) } else { (size.x, size.z) };
+    rig.rot = Quat::from_rotation_y(if side { FRAC_PI_2 } else { 0.0 });
+    let size = [wide, size.y, thick];
+    if element == Element::Wind { storm(rig, size, time) } else { furnace(rig, size, time) }
+}
+
 /// 불로 녹이는 쇠문. 문장의 홈에서 쇳물이 끓고 틈으로 불티와 그을음이 샌다.
-pub fn furnace(rig: &mut Rig, [wide, tall, thick]: [f32; 3], time: f32) {
+fn furnace(rig: &mut Rig, [wide, tall, thick]: [f32; 3], time: f32) {
     let hot = hex(0xff5a18);
     gate(rig, Vec3::new(wide, tall, thick) / 2.0, hex(0x30201c));
     let (spots, size) = sigils(rig, (SigilFire, SigilFireGlow), [wide, tall, thick / 2.0 + 0.04], hot * (0.85 + 0.15 * (time * 3.0).sin()));
@@ -331,7 +341,7 @@ pub fn lotus(rig: &mut Rig, time: f32) {
 }
 
 /// 바람으로 걷어 내는 먹구름. 쇠살 사이에 갇혀 뒤척이고, 가운데의 문장에서 바람이 말려 나온다.
-pub fn storm(rig: &mut Rig, [wide, tall, thick]: [f32; 3], time: f32) {
+fn storm(rig: &mut Rig, [wide, tall, thick]: [f32; 3], time: f32) {
     rig.material = STONE;
     rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, Vec3::new(wide, tall, thick * 0.5), hex(0x3a3e44));
     rig.material = PLAIN;

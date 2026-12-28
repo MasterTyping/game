@@ -10,7 +10,7 @@ use sim::castle::Place;
 use sim::clock::{belfry, echo, sway, tune};
 use sim::crystal::{falls, light};
 use sim::heart::slam;
-use sim::rpg::Event;
+use sim::rpg::{Element, Event};
 use sim::shop::cue as shop;
 use sim::throne::{listen, steps};
 use sim::{DT, Input, State, World};
@@ -48,7 +48,14 @@ fn weigh(event: Event, place: Place) -> Option<Blow> {
         Event::Prize(..) | Event::LevelUp | Event::Learned(_) => blow(0, 0.0, 0.4, 14),
         Event::Secret => blow(0, 0.1, 0.4, 16),
         Event::Cast(_) | Event::Uncork => blow(0, 0.0, 0.3, 5),
-        Event::Saved | Event::Heal(_) => blow(0, 0.0, 0.2, 8),
+        Event::Saved => blow(0, 0.0, 0.35, 9),
+        Event::Heal(_) => blow(0, 0.0, 0.2, 8),
+        Event::Shatter { .. } => blow(5, 0.26, 0.85, 12),
+        Event::Unseal { element: Element::Fire, .. } => blow(4, 0.2, 0.7, 14),
+        Event::Unseal { .. } => blow(0, 0.1, 0.45, 12),
+        Event::Struck => blow(2, 0.0, 0.35, 6),
+        Event::Heave => blow(0, 0.0, 0.3, 5),
+        Event::Thud(_) => blow(0, 0.08, 0.5, 7),
         Event::Pick => blow(0, 0.0, 0.15, 2),
         Event::Slip | Event::Fizzle | Event::Locked(_) => blow(0, 0.0, 0.15, 3),
         Event::Cue(n) => cued(place, n),
@@ -146,6 +153,9 @@ fn cued(place: Place, n: u8) -> Option<Blow> {
         },
     }
 }
+
+/// 문이 끝까지 가서 멎을 때의 무게.
+const STOPPED: Blow = Blow { stop: 0, shake: 0.13, buzz: (0.5, 8) };
 
 /// 이보다 빠르게(m/s) 떨어지면 무릎이 꺾인다.
 const HEAVY: f32 = 19.0;
@@ -245,20 +255,33 @@ impl Punch {
     /// 이번 틱에 일어난 일을 느낀다. 돌려주는 것은 사람마다 울릴 세기와 틱이다. `calm`이면 화면은 그대로 두고 패드만 울린다.
     pub(crate) fn feel(&mut self, before: &Before, world: &World, calm: bool) -> [Option<(f32, u32)>; 2] {
         let mut buzz = [None; 2];
-        if world.tick == before.tick || world.place() != before.place {
+        if world.place() != before.place {
             return buzz;
         }
         let mut stop = 0;
+        let near = |at: Vec3| world.players.iter().flatten().map(|p| p.pos.distance(at)).fold(f32::MAX, f32::min);
         let mut ring = |i: usize, (much, ticks): (f32, u32)| {
             if much > 0.04 && buzz[i].is_none_or(|b: (f32, u32)| b.0 < much) {
                 buzz[i] = Some((much, ticks));
             }
         };
+        // 문은 규칙을 멈춘 연출에서도 멎는다. 그때는 둘 다 그 문을 보고 있다. 여럿이 함께 멎어도 한 번만 흔든다.
+        if let Some(at) = before.stops(world).min_by(|a, b| near(*a).total_cmp(&near(*b))) {
+            self.jolts.push(Jolt { at: Some(at), who: 0, shake: STOPPED.shake, age: 0 });
+            for (i, p) in world.players.iter().enumerate() {
+                let much = if world.paused() { 1.0 } else { p.as_ref().map_or(0.0, |p| fade(p.pos.distance(at))) };
+                ring(i, (STOPPED.buzz.0 * much, STOPPED.buzz.1));
+            }
+        }
+        if world.tick == before.tick {
+            self.jolts.retain(|j| j.shake > 0.0 && !calm);
+            return buzz;
+        }
         let bodies = world.players.iter().map(|p| p.as_ref());
-        for notice in world.notices.iter().filter(|n| n.tick == world.tick) {
+        for notice in world.notices.iter().filter(|n| n.tick + n.event.late() == world.tick) {
             let Some(blow) = weigh(notice.event, world.place()) else { continue };
             // 다친 것은 다친 사람만 크게 느끼고, 화면을 흔들지 않는 가벼운 신호는 가까운 사람의 손에만 온다.
-            let own = matches!(notice.event, Event::Cue(_)) && blow.shake == 0.0 || matches!(notice.event, Event::Hurt(_) | Event::Pick | Event::Heal(_) | Event::Locked(_) | Event::Slip | Event::Cast(_));
+            let own = matches!(notice.event, Event::Cue(_)) && blow.shake == 0.0 || matches!(notice.event, Event::Hurt(_) | Event::Pick | Event::Heal(_) | Event::Locked(_) | Event::Slip | Event::Cast(_) | Event::Heave);
             let away = |i: usize| world.players[i].as_ref().map_or(f32::MAX, |p| p.pos.distance(notice.pos));
             let whose = usize::from(away(1) < away(0));
             stop = stop.max(if away(whose) < FAR { blow.stop } else { 0 });

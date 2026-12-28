@@ -73,6 +73,12 @@ pub enum Effect {
     Fizzle,
     /// 기름이 터진다.
     Blast,
+    /// 대시로 얼음이 깨진다.
+    Shatter,
+    /// 원소의 봉인이 풀린다.
+    Unseal(sim::rpg::Element),
+    /// 문이 끝까지 가서 멎거나 상자가 떨어진다.
+    Thud,
     /// 물줄기를 뿜는 동안 되풀이한다.
     Spray,
     /// 스킬의 원소를 바꾼다.
@@ -91,9 +97,9 @@ use sim::spell::Spell;
 
 use crate::works::LANES;
 
-const EFFECTS: [Effect; 82] = [
+const EFFECTS: [Effect; 87] = [
     Cast(Spell::Gust), Cast(Spell::Whirl), Cast(Spell::Pillar), Cast(Spell::Vine), Cast(Spell::Jet), Cast(Spell::Frost), Cast(Spell::Oil), Cast(Spell::Ember),
-    Fizzle, Blast, Spray, Pick(None), Pick(Some(Wind)), Pick(Some(Water)), Pick(Some(Earth)), Pick(Some(Fire)),
+    Fizzle, Blast, Shatter, Unseal(Wind), Unseal(Water), Unseal(Fire), Thud, Spray, Pick(None), Pick(Some(Wind)), Pick(Some(Water)), Pick(Some(Earth)), Pick(Some(Fire)),
     Jump, DoubleJump, Kick, Slip, Locked, Lull, Boot, Rumble, Wobble, Dash, Shoot(0), Shoot(1), Shoot(2), Shoot(3), Shoot(4), Shoot(5), Shoot(6), Shoot(7), Pop, Hit,
     Weak, Hurt, Heal, Coin, Key, Buy, Save, LevelUp, Switch, Gate, Hook, Transform, Land, Creak, Thunder, Talk(0), Talk(1), Talk(2),
     Talk(3), Talk(4), Talk(5), Talk(6), Talk(7), Talk(8), Talk(9), Talk(10), Select, BossAppear, Fanfare, Faint, Portal, Element(None), Element(Some(Earth)),
@@ -922,7 +928,7 @@ fn recipe(effect: Effect) -> (f32, Vec<Note>) {
         Switch => (0.45, vec![n(&TAIKO, 0.0, 0.05, 190.0, 110.0, 0.7), n(&IRON, 0.07, 0.08, 480.0, 460.0, 1.2), n(&HISS, 0.0, 0.06, 2200.0, 1000.0, 1.0)]),
         Gate => {
             let chain = [0.0, 0.1, 0.2, 0.3, 0.4, 0.5].map(|at| n(&IRON, at, 0.04, 360.0 + at * 90.0, 340.0 + at * 90.0, 0.3));
-            (0.52, [&chain[..], &[n(&WIND, 0.0, 0.6, 620.0, 340.0, 2.4), n(&GROWL, 0.0, 0.55, 58.0, 74.0, 0.9), n(&TAIKO, 0.62, 0.25, 125.0, 58.0, 1.4), n(&IRON, 0.62, 0.1, 190.0, 180.0, 0.5)]].concat())
+            (0.52, [&chain[..], &[n(&WIND, 0.0, 0.6, 620.0, 340.0, 2.4), n(&GROWL, 0.0, 0.55, 58.0, 74.0, 0.9)]].concat())
         }
         Hook => (0.4, vec![
             n(&IRON, 0.0, 0.03, 700.0, 760.0, 0.4), n(&IRON, 0.04, 0.03, 820.0, 880.0, 0.4), n(&IRON, 0.08, 0.03, 940.0, 1000.0, 0.4),
@@ -1041,6 +1047,25 @@ fn recipe(effect: Effect) -> (f32, Vec<Note>) {
         },
         Fizzle => (0.22, vec![n(&HISS, 0.0, 0.14, 2400.0, 700.0, 1.6), n(&DRUM, 0.02, 0.08, 190.0, 110.0, 0.6)]),
         Blast => (0.5, vec![n(&TAIKO, 0.0, 0.5, 115.0, 42.0, 1.4), n(&HISS, 0.0, 0.4, 5200.0, 700.0, 3.0), n(&WIND, 0.03, 0.6, 2400.0, 260.0, 2.0)]),
+        // 두꺼운 얼음이 쩍 갈라지고, 유리 같은 조각이 흩어지며 바닥에 떨어진다.
+        Shatter => {
+            let crack = [n(&TAIKO, 0.0, 0.16, 170.0, 62.0, 1.3), n(&HISS, 0.0, 0.12, 7000.0, 2600.0, 3.0), n(&WOOD, 0.0, 0.05, 900.0, 420.0, 1.2)];
+            let shards = [(0.02, 2350.0), (0.06, 3100.0), (0.09, 1850.0), (0.15, 2750.0), (0.21, 3600.0), (0.30, 2200.0), (0.38, 3250.0), (0.47, 2650.0)];
+            let fall = shards.map(|(at, high)| n(&IRON, at, 0.07, high, high * 0.97, 0.55 - at * 0.6));
+            (0.56, [&crack[..], &fall[..], &[n(&HISS, 0.22, 0.3, 6200.0, 3200.0, 1.1)]].concat())
+        }
+        Unseal(element) => match element {
+            // 쇠가 휘어 무너지고 쇳물이 치익 식는다.
+            Fire => (0.54, vec![
+                n(&TAIKO, 0.0, 0.4, 105.0, 40.0, 1.4), n(&IRON, 0.0, 0.3, 230.0, 150.0, 0.9), n(&IRON, 0.16, 0.25, 310.0, 190.0, 0.6),
+                n(&IRON, 0.34, 0.12, 420.0, 400.0, 0.5), n(&HISS, 0.05, 0.6, 5400.0, 1100.0, 2.4), n(&GROWL, 0.0, 0.4, 90.0, 48.0, 0.8),
+            ]),
+            // 갇혔던 바람이 빠져나가며 멀리서 우르릉거린다.
+            Wind => (0.5, vec![n(&WIND, 0.0, 0.7, 380.0, 5200.0, 1.6), n(&MOAN, 0.05, 0.6, 1400.0, 5200.0, 1.3), n(&TAIKO, 0.1, 0.6, 62.0, 34.0, 1.0), n(&HISS, 0.0, 0.1, 3200.0, 1200.0, 1.4)]),
+            // 연꽃이 물을 뿜고 발판이 솟는다.
+            _ => (0.46, [0.0, 0.09, 0.17, 0.24].map(|at| n(&BLOOP, at, 0.1, 150.0 + at * 700.0, 380.0 + at * 1500.0, 0.8)).into_iter().chain([n(&HISS, 0.0, 0.4, 1200.0, 4200.0, 1.2), n(&TAIKO, 0.26, 0.2, 110.0, 60.0, 0.8)]).collect()),
+        },
+        Thud => (0.52, vec![n(&TAIKO, 0.0, 0.25, 125.0, 56.0, 1.4), n(&IRON, 0.0, 0.1, 190.0, 180.0, 0.5), n(&HISS, 0.0, 0.09, 1900.0, 700.0, 1.6)]),
         Spray => (0.22, vec![n(&HISS, 0.0, 0.15, 2900.0, 2400.0, 0.6)]),
         Pick(element) => {
             let (note, high) = match element {
@@ -1068,7 +1093,7 @@ fn recipe(effect: Effect) -> (f32, Vec<Note>) {
 fn room(effect: Effect) -> (f32, f32) {
     match effect {
         BossAppear | Fanfare | Faint | Portal | Key | Save | LevelUp | Element(_) | Creak | Gate | Transform | Heal | Thunder => (0.5, 0.9),
-        Weak | Blast | Lull | Switch | Hook | Knock(_) | Cast(_) | Cue(..) => (0.35, 0.5),
+        Weak | Blast | Shatter | Unseal(_) | Thud | Lull | Switch | Hook | Knock(_) | Cast(_) | Cue(..) => (0.35, 0.5),
         Talk(_) | Rumble | Spray => (0.0, 0.0),
         _ => (0.22, 0.25),
     }

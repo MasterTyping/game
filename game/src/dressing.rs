@@ -712,7 +712,7 @@ mod tests {
             };
             let mut moving = vec![];
             let world = sim::World::new(if floor.keep == Place::Hub { Level::of(place) } else { Level::shop(floor.keep) });
-            crate::models::blocks(&mut moving, &world);
+            crate::models::blocks(&mut moving, &world, &Default::default());
             // 층마다의 장치와, 돌거나 미끄러지는 세트
             (LANES[crate::works::lane(place)].scene)(&mut moving, &world, 0.0, 1.0);
             match place {

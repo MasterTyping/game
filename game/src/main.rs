@@ -490,6 +490,7 @@ impl App {
                 special: now('s'),
                 attack: now('a'),
                 jump: now('j'),
+                dash: now('d'),
                 spell: now('q'),
                 other: now('w'),
                 menu: now('m'),
@@ -1176,6 +1177,8 @@ struct Before {
     /// 켜진 스위치와 움직인 문의 수.
     switches: usize,
     gates: usize,
+    /// 문마다 열린 정도.
+    swung: Vec<f32>,
 }
 
 impl Before {
@@ -1193,7 +1196,13 @@ impl Before {
             key: floor.is_some_and(|f| f.key.is_some()),
             switches: world.level.switches.iter().filter(|s| s.on_until > world.tick).count(),
             gates: world.level.gates.iter().filter(|g| g.t > 0.0).count(),
+            swung: world.level.gates.iter().map(|g| g.t).collect(),
         }
+    }
+
+    /// 그 뒤로 끝까지 가서 부딪친 문의 자리.
+    fn stops<'a>(&'a self, world: &'a World) -> impl Iterator<Item = Vec3> + 'a {
+        world.level.gates.iter().zip(&self.swung).filter_map(|(g, &t)| Some(links::stopped(world, g, t)?.0))
     }
 }
 
@@ -1249,11 +1258,15 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
     if now.gates > before.gates {
         heard.push(Effect::Gate);
     }
+    let near = |at: Vec3| world.players.iter().flatten().any(|p| p.pos.distance(at) < 25.0);
+    if before.stops(world).any(|at| world.paused() || near(at)) {
+        heard.push(Effect::Thud);
+    }
     // 멈춘 동안에는 지난 틱의 일이 그대로 남아 있으므로 다시 듣지 않는다.
     if now.tick == before.tick {
         return heard;
     }
-    heard.extend(world.notices.iter().filter(|n| n.tick == now.tick).map(|n| match n.event {
+    heard.extend(world.notices.iter().filter(|n| n.tick + n.event.late() == now.tick).map(|n| match n.event {
         Event::Pop(_) => Effect::Pop,
         // 심장의 둘째 모습부터는 돌이 아니라 물이 떨어진다.
         Event::Crash(_) if world.place() == Place::Heart && world.level.floor.as_ref().and_then(|f| f.boss.as_ref()).is_some_and(|b| b.form() > 1) => Effect::Pop,
@@ -1274,7 +1287,7 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
         Event::Locked(_) => Effect::Locked,
         Event::Slip => Effect::Slip,
         Event::Sleep => Effect::Lull,
-        Event::Kick => Effect::Boot,
+        Event::Kick | Event::Heave => Effect::Boot,
         Event::Secret => Effect::Key,
         Event::Learned(_) => Effect::Fanfare,
         Event::Whistle => Effect::Whistle,
@@ -1284,18 +1297,21 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
         Event::Cast(spell) => Effect::Cast(spell),
         Event::Fizzle => Effect::Fizzle,
         Event::Blast => Effect::Blast,
+        Event::Shatter { .. } => Effect::Shatter,
+        Event::Unseal { element, .. } => Effect::Unseal(element),
+        Event::Struck => Effect::Switch,
+        Event::Thud(_) => Effect::Thud,
         Event::Uncork => Effect::Cast(sim::spell::Spell::Whirl),
         Event::Cue(n) => Effect::Cue(works::lane(world.place()), n as usize),
     }));
-    // 멀리서 구르는 공은 들리지 않는다.
-    let near = |at: Vec3| world.players.iter().flatten().any(|p| p.pos.distance(at) < 25.0);
     let balls = || world.level.enemies.iter().filter(|e| near(e.pos)).filter_map(|e| e.ball.as_ref());
     let changes = [
         (now.tick.is_multiple_of(9) && balls().any(|b| b.roll.is_some()), Effect::Rumble),
         (now.tick.is_multiple_of(8) && world.players.iter().flatten().any(|p| p.jet.is_some()), Effect::Spray),
         (balls().any(|b| b.left < BALL_WARNING && b.left % 30 == 29), Effect::Wobble),
         (now.fighting && !before.fighting, Effect::BossAppear),
-        (now.switches > before.switches, Effect::Switch),
+        // 맞힌 것은 위에서 이미 울렸다.
+        (now.switches > before.switches && !heard.contains(&Effect::Switch), Effect::Switch),
     ];
     heard.extend(changes.into_iter().filter(|c| c.0).map(|c| c.1));
     for (i, (old, new)) in before.players.iter().zip(&now.players).enumerate() {
@@ -1449,7 +1465,7 @@ fn main() {
         // 화면에 키보드 버튼을 보여 준다. 입력은 자동이라 쓰이지 않는다.
         app.devices = [Some(Device::Keyboard(0)), Some(Device::Keyboard(1))];
     }
-    // 확인용. `--at=x,y,z`: 발을 그 자리에 두고 가만히 선다. `--press=s60,a90`: 그 틱에 특수 동작(s), 공격(a), 점프(j), 원소 스킬(q), 짝의 스킬(w), 메뉴(m), 능력치 창(i), 무기 바꾸기(b)를 누르고 1~4로 원소를 고른다.
+    // 확인용. `--at=x,y,z`: 발을 그 자리에 두고 가만히 선다. `--press=s60,a90`: 그 틱에 특수 동작(s), 공격(a), 점프(j), 대시(d), 원소 스킬(q), 짝의 스킬(w), 메뉴(m), 능력치 창(i), 무기 바꾸기(b)를 누르고 1~4로 원소를 고른다.
     if let Some(at) = std::env::args().find_map(|a| a.strip_prefix("--at=").map(str::to_owned)) {
         let at: Vec<f32> = at.split(',').map(|v| v.parse().expect("--at에는 x,y,z를 적어 주세요")).collect();
         app.world.stand(Vec3::from_slice(&at));

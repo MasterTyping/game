@@ -1556,6 +1556,8 @@ impl World {
             let reach = RADIUS + 0.4;
             for b in &mut self.level.blocks {
                 if b.look == Look::Crystal && b.push_out(p.pos, reach).is_some() {
+                    let event = Event::Shatter { middle: b.center, half: b.half, rot: b.rot, way: p.vel.normalize_or(p.facing) };
+                    self.notices.push(Notice { event, pos: b.nearest(p.pos), tick: self.tick });
                     b.remove();
                 }
             }
@@ -1724,12 +1726,16 @@ impl World {
                 .unwrap_or(facing * TOSS_DISTANCE - Vec3::Y);
             c.vel = to / THROW_TIME + Vec3::Y * GRAVITY * THROW_TIME / 2.0;
             c.held = false;
+            let at = c.pos;
+            self.notify(Event::Heave, at);
             return true;
         }
         let near = |c: &&mut level::Crate| c.pos.distance(pos) < GRAB_RADIUS;
         match level.crates.iter_mut().find(near) {
             Some(c) if grounded => {
                 c.held = true;
+                let at = c.pos;
+                self.notify(Event::Heave, at);
                 true
             }
             _ => false,
@@ -1806,7 +1812,7 @@ impl World {
     fn step_crates(&mut self) {
         let solo = self.solo();
         let level = &mut self.level;
-        let mut struck = vec![];
+        let (mut struck, mut landed) = (vec![], vec![]);
         for c in &mut level.crates {
             c.prev_pos = c.pos - c.borne;
             if c.held {
@@ -1828,6 +1834,9 @@ impl World {
                     let Some((n, depth)) = block.push_out(c.pos, CRATE_RADIUS) else { continue };
                     c.pos += n * depth;
                     if n.y > FLOOR_NORMAL_Y {
+                        if c.vel.y < -4.0 {
+                            landed.push((c.pos - Vec3::Y * CRATE_RADIUS, -c.vel.y));
+                        }
                         c.vel = Vec3::ZERO;
                     } else {
                         c.vel -= n * c.vel.dot(n).min(0.0);
@@ -1842,6 +1851,7 @@ impl World {
                 (c.pos, c.prev_pos, c.vel, c.idle) = (c.home, c.home, Vec3::ZERO, 0);
             }
         }
+        landed.into_iter().for_each(|(at, fast)| self.notify(Event::Thud(fast), at));
         struck.into_iter().for_each(|e| self.strike(e, rpg::SMASH, false));
     }
 
@@ -2024,6 +2034,7 @@ impl World {
             if let Some(hit) = self.level.switches.iter().position(|s| {
                 s.kind == SwitchKind::Target && s.on_until == 0 && spots(s, solo).any(|p| p.distance(at) < 0.85 + bubble.radius)
             }) {
+                self.notify(Event::Pop(bubble.radius), at);
                 self.hit_target(hit);
                 return false;
             }
@@ -2035,14 +2046,9 @@ impl World {
                 self.heroes[1 - shot.owner].recover();
                 return false;
             }
-            let hidden = |b: &&mut level::Block| b.opens(bubble.element) && b.overlap(at, 0.05 + bubble.radius).is_some();
-            if let Some(b) = self.level.blocks.iter_mut().find(hidden) {
-                let secret = b.look == Look::Secret;
-                let middle = b.center;
-                b.reveal();
-                if secret {
-                    self.notify(Event::Secret, middle);
-                }
+            let hidden = |b: &level::Block| b.opens(bubble.element) && b.overlap(at, 0.05 + bubble.radius).is_some();
+            if let Some(n) = self.level.blocks.iter().position(hidden) {
+                self.unseal(n, 0);
                 return false;
             }
             if let Some(floor) = &mut self.level.floor {
@@ -2084,14 +2090,27 @@ impl World {
         }
     }
 
+    /// 숨은 발판을 드러내고, 벽이나 봉인을 걷는다. 던진 것은 `wait`틱 뒤에 닿는다.
+    fn unseal(&mut self, n: usize, wait: u32) {
+        let level::Block { look, center, half, .. } = self.level.blocks[n];
+        self.level.blocks[n].reveal();
+        match look {
+            Look::Secret => self.notify(Event::Secret, center),
+            Look::Sealed(element) => self.notify(Event::Unseal { element, half, wait }, center),
+            _ => {}
+        }
+    }
+
     fn hit_target(&mut self, hit: usize) {
-        let Switch { group, order, .. } = self.level.switches[hit];
+        let Switch { group, order, pos, .. } = self.level.switches[hit];
         if order.is_some_and(|order| order != self.sequence_done(group)) {
             // 순서가 틀리면 처음부터 다시 쏜다.
             for s in self.level.switches.iter_mut().filter(|s| s.group == group) {
                 s.on_until = 0;
             }
+            self.notify(Event::Fizzle, pos);
         } else {
+            self.notify(Event::Struck, pos);
             let s = &mut self.level.switches[hit];
             s.on_until = s.hold.map_or(u32::MAX, |hold| self.tick + hold);
             s.fill = 0;
@@ -3034,6 +3053,37 @@ mod tests {
         }
     }
 
+    /// 수정은 부딪힌 자리와 돌진한 쪽을 알리고, 상자는 떨어질 때만 쿵 하고 놓여 있을 때는 조용하다.
+    #[test]
+    fn breaking_and_landing_are_told_once() {
+        let mut w = world(1);
+        w.level.enemies.clear();
+        let mut broken = vec![];
+        for _ in 0..60 * 12 {
+            let bot = w.bot(0);
+            w.step([bot, IDLE]);
+            let at = player(&w, 0).pos;
+            broken.extend(w.notices.iter().filter(|n| n.tick + 1 == w.tick).filter_map(|n| match n.event {
+                Event::Shatter { half, way, .. } => Some((n.pos.distance(at), half, way)),
+                _ => None,
+            }));
+        }
+        assert!(!broken.is_empty(), "수정이 깨지지 않았다");
+        assert!(broken.iter().all(|(far, half, way)| *far < 3.0 && half.min_element() > 0.0 && way.length() > 0.5), "{broken:?}");
+
+        let mut w = world(2);
+        let mut thuds = |drop: f32| {
+            w.level.crates[0].pos.y += drop;
+            let mut heard = 0;
+            for _ in 0..90 {
+                w.step([IDLE; 2]);
+                heard += w.notices.iter().filter(|n| n.tick + 1 == w.tick && matches!(n.event, Event::Thud(_))).count();
+            }
+            heard
+        };
+        assert_eq!((thuds(0.0), thuds(4.0)), (0, 1));
+    }
+
     #[test]
     fn misthrown_crate_comes_home() {
         let mut w = world(2);
@@ -3050,7 +3100,9 @@ mod tests {
         let at = |w: &World, order| w.level.switches.iter().position(|s| s.order == Some(order)).unwrap();
         let (a, b, c) = (at(&w, 0), at(&w, 1), at(&w, 2));
         w.hit_target(a);
+        assert_eq!(w.notices.last().unwrap().event, Event::Struck);
         w.hit_target(c);
+        assert_eq!(w.notices.last().unwrap().event, Event::Fizzle);
         assert_eq!(w.sequence_done(7), 0);
         for hit in [a, b, c] {
             w.hit_target(hit);

@@ -61,6 +61,8 @@ const LIGHT: [u32; 5] = [0x74c06a, 0xe0b440, 0x6cb4d0, 0xd0584a, 0xa884d8];
 
 /// 샘가에 둘러앉은 다섯 자리. 아직 이기지 못한 층의 자리는 비었고, 그 층의 빛깔로 의자의 넋이 숨 쉰다.
 fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
+    // 성벽의 수정 벽감도 온실의 얼음처럼 고드름과 수정을 두른다.
+    crate::crystal::curtain_ice(out, world, [f32::MIN, f32::MAX], |foot| foot);
     let landing = world.level.floor.as_ref().and_then(|f| f.hub.landing);
     let done = |n: usize| world.party.cleared.contains(&FLOORS[n]);
     for n in 0..FLOORS.len() {
