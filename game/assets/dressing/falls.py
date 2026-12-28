@@ -575,16 +575,16 @@ def petal_vein(m):
         for i, p in enumerate(way):
             t = i / (len(way) - 1)
             along = way[min(i + 1, len(way) - 1)] - way[max(i - 1, 0)]
-            side = Vector((-along.z, 0, along.x)).normalized() * wide * (1 - 0.8 * t)
+            side = Vector((-along.z, 0, along.x)).normalized() * wide * min(1.0, 3.0 * t) * (1 - 0.8 * t)
             rows += [p - side - Vector((0, 0.01, 0)), p + Vector((0, 0.02, 0)), p + side - Vector((0, 0.01, 0))]
         m.add(bent(rows, [(3 * i + k, 3 * i + k + 1, 3 * i + k + 4, 3 * i + k + 3) for i in range(len(way) - 1) for k in range(2)]), (0xFFFFFF, 0xE8E8E8))
-    # 밑동의 한 줄기에서 부챗살로 벌어지고, 끝에서 둘로 갈라진다. 생선뼈처럼 어긋나면 나뭇잎으로 보인다.
-    for k in range(-4, 5):
-        end = 0.90 - 0.022 * k * k
-        fan = [(-0.92 + t * (end - 0.30 + 0.92), 0.195 * k * t ** 0.62 + 0.010 * t * math.sin(k * 2.1 + 5 * t)) for t in (i / 7 for i in range(8))]
-        line(fan, 0.050 if k == 0 else 0.038)
+    # 한 점에 모이면 조개껍데기로 보인다. 밑동에서 저마다 다른 데서 가늘게 돋아 벌어지고, 가운데 줄기가 가장 길고 굵다.
+    for k, start, end, wide in ((-4, -0.28, 0.50, 0.022), (-3, -0.56, 0.72, 0.028), (-2, -0.36, 0.60, 0.022), (-1, -0.68, 0.84, 0.034), (0, -0.84, 0.92, 0.056), (1, -0.48, 0.70, 0.026), (2, -0.64, 0.82, 0.032), (3, -0.24, 0.56, 0.022), (4, -0.46, 0.64, 0.026)):
+        us = [start + (end - 0.25 - start) * i / 7 for i in range(8)]
+        fan = [(u, k * (0.055 + 0.135 * ((u + 0.84) / 1.76) ** 0.8) + 0.016 * math.sin(k * 2.1 + 4 * u)) for u in us]
+        line(fan, wide)
         for fork in (-1, 1):
-            line([fan[-1], (end - 0.15, fan[-1][1] * 1.04 + fork * 0.022), (end, fan[-1][1] * 1.06 + fork * 0.065)], 0.015)
+            line([fan[-2], (end - 0.12 - 0.04 * fork, fan[-1][1] * 1.04 + fork * 0.022), (end - 0.05 * fork, fan[-1][1] * 1.08 + fork * 0.065)], 0.016)
 
 
 def curve2(points):

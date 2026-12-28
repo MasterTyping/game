@@ -1,6 +1,6 @@
 //! 원소 스킬이 만든 것과 그 장치의 모습. 규칙은 `sim/src/spell.rs`에 있고, 모형은 `assets/devices.py`가 굽는다.
 
-use glam::{Quat, Vec3, Vec4};
+use glam::{EulerRot, Quat, Vec3, Vec4};
 use sim::level::SwitchKind;
 use sim::rpg::Element;
 use sim::spell::{BASIN, OIL_FLIGHT, OIL_RADIUS, PILLAR_HALF, Spell, TREMBLE, Trail, WHIRL_HEIGHT, WHIRL_RADIUS};
@@ -56,7 +56,8 @@ pub fn cracked(rig: &mut Rig, world: &World, half: Vec3, (material, color): (u32
             let flip = |k: u32| if random(i as u32 * 7 + n as u32 + k) < 0.5 { -1.0 } else { 1.0 };
             rig.turned(Crack, side * (at + Vec3::Z * thick / 2.0), side, size * Vec3::new(flip(0), flip(40), 1.0), color);
         }
-        // 바위의 모형은 어둡게 칠해져 있어 벽보다 훨씬 밝혀야 같은 돌로 보인다.
+        // 모형에 칠한 누런빛을 되돌려야 벽과 같은 돌로 보인다.
+        let stone = color * Vec3::new(2.7, 3.4, 4.5);
         for i in 0..(wide * 2.5) as u32 {
             let luck = |k: u32| random(i * 11 + n as u32 * 5 + k);
             let chip = 0.14 + 0.34 * luck(0) * luck(1);
@@ -65,7 +66,8 @@ pub fn cracked(rig: &mut Rig, world: &World, half: Vec3, (material, color): (u32
             if world.level.ground_below(rig.at + rig.rot * (side * at) + Vec3::Y * 0.2).is_none_or(|g| g.dist > 0.6) {
                 continue;
             }
-            rig.turned(Crag, side * at, Quat::from_rotation_y(luck(4) * TAU), Vec3::new(chip * 1.4, chip * 0.9, chip), color * (4.0 + 1.4 * luck(5)));
+            let lean = Quat::from_euler(EulerRot::YXZ, luck(4) * TAU, (luck(6) - 0.5) * 1.2, (luck(7) - 0.5) * 1.2);
+            rig.turned(Debris, side * at, lean, Vec3::new(chip * 1.5, chip * 0.8, chip), stone * (0.85 + 0.35 * luck(5)));
         }
     }
 }

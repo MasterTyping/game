@@ -287,9 +287,9 @@ pub fn petal(rig: &mut Rig, world: &sim::World, block: usize, group: usize) -> b
     let turn = Quat::from_rotation_x((1.0 - open) * 0.9 + shiver) * Quat::from_rotation_z((1.0 - open) * 0.5);
     let size = Vec3::new(0.45 + 0.55 * open, 1.0, 0.35 + 0.65 * open);
     rig.lucent(RosePetal, Vec3::ZERO, turn, size, Vec3::splat(0.55 + 0.45 * open));
-    // 쉬는 동안은 꽃잎의 붉은빛에 잠긴 빛깔만 비치고, 질 때 제 빛깔로 타오른다.
+    // 쉬는 동안은 낮게 비치되 발판과 같은 빛깔로 읽히고, 질 때 타오른다.
     let color = crate::models::group_color(group);
-    let (color, heat) = if fading { (color, 0.45 + 0.45 * (time * 14.0).sin().abs()) } else { (color.lerp(hex(0x8a2c44), 0.4), 0.2 + 0.3 * open) };
+    let (color, heat) = if fading { (color, 0.45 + 0.45 * (time * 14.0).sin().abs()) } else { (color.lerp(hex(0x8a2c44), 0.12), 0.2 + 0.3 * open) };
     devices::inlay(rig, RosePetalVein, Vec3::ZERO, turn, size, color, heat);
     let at = rig.at;
     for k in 0..if fading || (0.02..0.98).contains(&bloom) { 12 } else { 3 } {
