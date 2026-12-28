@@ -155,7 +155,7 @@ struct Varying {
     @location(9) @interpolate(flat) form: u32,
     // 뼈가 없는 것. 사람을 가리면 뚫어 보인다.
     @location(10) @interpolate(flat) still: u32,
-    // 상자의 절반 크기(미터). 상자가 아니면 0이다.
+    // 상자의 절반 크기(미터). 상자와 그늘과 물이 아니면 0이다.
     @location(11) @interpolate(flat) half: vec3f,
     // 상자의 가로축과 세로축이 세계에서 향하는 쪽.
     @location(12) @interpolate(flat) across: vec3f,
@@ -292,7 +292,7 @@ fn vs(vertex: Vertex, in: Instance) -> Varying {
     out.layer = vertex.layer;
     out.local = vertex.position * sqrt(scale);
     out.side = vertex.normal / sqrt(scale);
-    out.half = sqrt(scale) * select(0.0, 0.5, cubic(vertex.position) || in.material == PLAIN && in.form == SOFT);
+    out.half = sqrt(scale) * select(0.0, 0.5, cubic(vertex.position) || in.material == PLAIN && in.form == SOFT || in.material == GLOW && in.form == RUNNING);
     out.across = in.m0.xyz / sqrt(scale.x);
     out.rise = in.m1.xyz / sqrt(scale.y);
     out.form = in.form;
@@ -1219,23 +1219,33 @@ fn water(in: Varying, normal: vec3f, view: vec3f) -> vec3f {
     // 잔물결은 비스듬히 돌려 잡음의 네모난 칸이 드러나지 않게 한다.
     let q = turned(p.xz, 0.9) * 2.3 + broad.yz * 0.25 - time * vec2f(0.25, 0.5);
     let fine = ripple(vec3f(q.x, time * 0.7 + 9.0, q.y));
-    let slope = broad.yz * 0.11 + turned(fine.yz, -0.9) * 0.10 * near;
+    var slope = broad.yz * 0.11 + turned(fine.yz, -0.9) * 0.10 * near;
+    // 분수처럼 좁은 물에는 위의 두 물결이 한둘밖에 들지 않아 판으로 보인다. 그런 물에만 더 잘게 인다.
+    let small = smoothstep(3.0, 2.0, in.half.x) * near;
+    if (small > 0.0) {
+        let tiny = turned(p.xz, 2.2) * 7.0 + fine.yz * 1.6 + broad.yz * 1.2 + time * vec2f(0.9, 0.4);
+        slope += turned(ripple(vec3f(tiny.x, time * 1.1 + 31.0, tiny.y)).yz, -2.2) * 0.26 * small;
+    }
     let up = normalize(vec3f(-slope.x, 1.0, -slope.y));
     let mirror = reflect(view, up);
     let edge = 0.04 + 0.96 * pow(1.0 - max(dot(-view, up), 0.0), 4.0);
     // 깊은 곳은 검게 가라앉고, 물마루는 빛을 머금는다.
     let wide = noise(vec3f(p.x * 0.30, time * 0.10 + 20.0, p.z * 0.30 - time * 0.12));
     var color = mix(dark * 0.55, in.color.rgb * 0.80, smoothstep(0.30, 0.80, wide * 0.55 + broad.x * 0.45));
-    color += in.color.rgb * smoothstep(0.55, 0.95, fine.x * 0.6 + broad.x * 0.4) * 0.45;
-    // 거품은 띠로 이어지지 않고 군데군데 엉겼다 풀린다.
-    let patchy = smoothstep(0.60, 0.88, wide);
+    let crest = fine.x * 0.6 + broad.x * 0.4;
+    color += in.color.rgb * smoothstep(0.55, 0.95, crest) * 0.45;
+    // 거품은 물마루에만 짧은 조각으로 부서진다. 두 물결이 만나는 금을 따라가면 고리로 이어져 그린 무늬가 된다.
+    let patchy = smoothstep(0.45, 0.80, wide) * smoothstep(0.52, 0.72, crest);
     if (patchy > 0.0) {
-        color += foam * smoothstep(0.24, 0.0, abs(broad.x - fine.x)) * noise(vec3f(q * 2.7, time * 0.8)) * patchy * 0.26;
+        color += foam * smoothstep(0.45, 0.80, noise(vec3f(q.x * 2.2, time * 0.8, q.y * 5.0))) * patchy * 0.30;
     }
+    // 위에서 내려다보면 비치는 것이 없으므로, 빛 쪽으로 기운 비탈을 물빛과 상관없이 밝혀 결을 남긴다.
+    color += vec3f(0.45, 0.78, 0.90) * min(scene.key.rgb, vec3f(1.0)) * smoothstep(-0.07 * small, 0.14, -dot(slope, scene.sun.xz)) * 0.12;
     color = mix(color, surrounds(vec3f(mirror.x, abs(mirror.y), mirror.z)), edge * 0.6);
     // 달빛과 촛불이 물결마다 부서져 맺힌다.
     let moon = pow(max(dot(mirror, scene.sun.xyz), 0.0), 160.0) + 0.07 * pow(max(dot(mirror, scene.sun.xyz), 0.0), 10.0);
-    return color + min(scene.key.rgb, vec3f(1.0)) * moon * 0.5 + min(candles(p, up, mirror, 1.0).spark, vec3f(0.6));
+    let flame = min(candles(p, up, mirror, 1.0).spark, vec3f(0.35)) * smoothstep(0.45, 0.70, fine.x);
+    return color + min(scene.key.rgb, vec3f(1.0)) * moon * 0.5 + flame;
 }
 
 // 납줄로 이은 색유리. 조각마다 밝기가 다르고 위가 더 밝다.
