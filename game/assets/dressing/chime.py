@@ -21,6 +21,8 @@ STEEL = (0x5A6470, 0x66717C, 0x4E5762)
 OPEN = {"wall": False, "deep": 0.8}
 
 HALF, HIGH, SEGMENT = 7.0, 40.0, 8.0
+# 통에 박은 두 가락. 수는 음의 높이이고 빈 자리는 쉰다. 길게 이어져야 멀리서도 오르내리는 줄로 보인다.
+TUNE = ((0, 1, 2, 3, 4, 5, 6, 7, None, None, 7, 6, 5, 4, 3, 2, 1, 0, None, None), (4, 5, 6, 7, 6, 5, 4, 3, 2, 1, 0, None, None, None, 0, 1, 2, 3, None, None))
 
 
 def polar(r, t, y):
@@ -52,13 +54,13 @@ def barrel(m):
         for y in (0.0, 4.0):
             x, h, z = polar(7.0, 11.25 * k, y)
             m.add(lathe([(0.10, -0.02), (0.07, 0.05), (0, 0.07)], 6, wear=0), BRASS, (x, h, z), (0, 11.25 * k, -90))
-    # 음을 튕기는 돌기. 아무렇게나가 아니라 노랫말처럼 줄지어 오르내린다.
-    for row in range(14):
-        y = 0.62 + row * 0.52
-        for k in range(24):
-            if random.random() < 0.42:
-                x, h, z = polar(6.86, 15 * k + (row * 37 % 11), y)
-                m.add(lathe([(0.15, 0), (0.12, 0.26), (0.06, 0.34), (0, 0.35)], 5, wear=0), BRIGHT, (x, h, z), (0, 15 * k + (row * 37 % 11), -90))
+    # 음을 튕기는 돌기. 가락마다 테 사이의 한 칸을 차지하고 다섯 번 되풀이하며 통을 한 바퀴 돈다.
+    for k in range(100):
+        for voice, tune in enumerate(TUNE):
+            step = tune[k % len(tune)]
+            if step is not None:
+                t = 3.6 * k
+                m.add(lathe([(0.21, 0), (0.21, 0.06), (0.14, 0.10), (0.14, 0.34), (0, 0.40)], 6, wear=0), BRASS, polar(6.86, t, 0.65 + 4.0 * voice + 0.38 * step), (0, t, -90), shade=1.2)
 
 
 def tread(half, rest):
