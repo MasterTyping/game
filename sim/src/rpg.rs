@@ -1,6 +1,6 @@
 //! 체력, 성장, 무기. 경험치와 무기는 함께 쓰고 체력과 능력치는 각자다.
 
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use serde::{Deserialize, Serialize};
 
 use crate::NOTICE_TICKS;
@@ -464,6 +464,16 @@ pub enum Event {
     Blast,
     /// 바람 단지를 열었다.
     Uncork,
+    /// 대시로 얼음을 뚫었다. 알림의 자리는 몸이 닿은 데고, 여기에는 깨진 판의 가운데와 크기와 돌아간 각도와 대시한 쪽을 적는다. 판은 이미 치웠다.
+    Shatter { middle: Vec3, half: Vec3, rot: Quat, way: Vec3 },
+    /// 원소의 봉인이 풀렸다. 던진 불씨는 `wait`틱 뒤에 닿는다.
+    Unseal { element: Element, half: Vec3, wait: u32 },
+    /// 종, 바람개비, 물받이, 화로를 제대로 맞혔다.
+    Struck,
+    /// 상자를 들거나 던졌다.
+    Heave,
+    /// 던진 상자가 떨어졌다. 값은 떨어진 빠르기(m/s).
+    Thud(f32),
     /// 층의 장치에서 일어난 일. 번호의 뜻과 그림과 소리는 층마다 제 `cues.rs`에 적는다.
     Cue(u8),
 }
@@ -472,6 +482,11 @@ impl Event {
     /// 화면에 남아 있는 틱. 배운 능력은 이름을 읽을 틈을 더 준다.
     pub fn ticks(self) -> u32 {
         if matches!(self, Event::Learned(_) | Event::Prize(..)) { NOTICE_TICKS * 3 } else { NOTICE_TICKS }
+    }
+
+    /// 알린 뒤 정말로 부딪치기까지의 틱.
+    pub fn late(self) -> u32 {
+        if let Event::Unseal { wait, .. } = self { wait } else { 0 }
     }
 }
 

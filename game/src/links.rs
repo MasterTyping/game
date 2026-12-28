@@ -5,12 +5,13 @@ use sim::World;
 use sim::castle::Place;
 use sim::heart::drum;
 use sim::heart::layout::{LADLE, SPIN};
-use sim::level::{Look, Switch, SwitchKind};
+use sim::level::{Gate, Look, Switch, SwitchKind};
 use std::f32::consts::{PI, TAU};
 
-use crate::{devices, fx};
+use crate::{crystal, devices, fx};
 use crate::models::{group_color, random};
 use crate::render::Instance;
+use crate::fx::{Bulk, Style};
 
 /// 불씨가 목표에 닿기까지와, 닿은 빛까지 모두 스러지기까지의 틱.
 const REACH: f32 = 40.0;
@@ -24,6 +25,38 @@ pub struct Links {
     clock: u32,
     tick: u32,
     seen: Vec<(bool, Option<u32>)>,
+    /// 문마다 열린 정도와, 마지막으로 멎은 때와 자리.
+    gates: Vec<(f32, Option<(u32, Stop)>)>,
+}
+
+/// 문이 멎은 자리와, 거기서 먼지가 깔릴 쪽으로 뻗은 반쪽.
+type Stop = (Vec3, Vec3);
+
+/// 방금 끝까지 간 문이 부딪친 자리. 한 틱에는 조금만 움직이므로 되살린 기록이 옮겨 놓은 문은 세지 않는다.
+/// 꽃잎이나 층이 따로 그리는 것은 쿵 하고 멎지 않는다.
+pub fn stopped(world: &World, gate: &Gate, before: f32) -> Option<Stop> {
+    let b = &world.level.blocks[gate.block];
+    let heavy = matches!(b.look, Look::Gate(_) | Look::Barrier) && !crystal::is_petal(world, gate.block, gate.group);
+    if !heavy || before == gate.t || (before - gate.t).abs() > 0.1 || gate.t > 0.0 && gate.t < 1.0 {
+        return None;
+    }
+    let way = (gate.open - gate.closed).normalize_or_zero();
+    let (x, z, foot) = (b.rot * Vec3::X * b.half.x, b.rot * Vec3::Z * b.half.z, Vec3::Y * b.half.y);
+    if way.y.abs() > 0.5 {
+        // 땅으로 꺼지는 문은 문턱에서, 솟는 문은 천장에서 먼지가 난다.
+        let up = way.y > 0.0 && gate.t == 1.0;
+        return Some((gate.closed + if up { foot } else { -foot }, if b.half.x > b.half.z { x } else { z }));
+    }
+    let (rest, way) = if gate.t == 1.0 { (gate.open, way) } else { (gate.closed, -way) };
+    let reach = |way: Vec3| x.dot(way).abs() + z.dot(way).abs();
+    let across = way.cross(Vec3::Y);
+    Some((rest + way * reach(way) - foot, across * reach(across)))
+}
+
+/// 곧 꺼질 불빛의 세기. 마지막 80틱 동안 숨 쉬듯 깜박여 서두르게 한다. 잠깐만 켜지는 것은 늘 깜박이게 되므로 그대로 둔다.
+pub fn waning(world: &World, s: &Switch, time: f32) -> f32 {
+    let left = s.on_until.saturating_sub(world.tick);
+    if s.hold.is_some_and(|hold| hold > 160) && (1..80).contains(&left) { 0.35 + 0.65 * (time * 6.0).sin().abs() } else { 1.0 }
 }
 
 impl Links {
@@ -34,12 +67,16 @@ impl Links {
         let switches = &world.level.switches;
         if self.seen.len() != switches.len() || world.tick < self.tick {
             self.seen = switches.iter().map(|s| (now(s), None)).collect();
+            self.gates = world.level.gates.iter().map(|g| (g.t, None)).collect();
         }
         self.tick = world.tick;
         for (s, seen) in switches.iter().zip(&mut self.seen) {
             if now(s) != seen.0 {
                 *seen = (now(s), Some(self.clock));
             }
+        }
+        for (g, seen) in world.level.gates.iter().zip(&mut self.gates) {
+            *seen = (g.t, stopped(world, g, seen.0).map(|stop| (self.clock, stop)).or(seen.1));
         }
     }
 
@@ -48,7 +85,7 @@ impl Links {
     }
 
     /// 켜지거나 꺼진 뒤의 틱.
-    fn age(&self, n: usize, t: f32) -> Option<f32> {
+    pub fn age(&self, n: usize, t: f32) -> Option<f32> {
         self.seen.get(n)?.1.map(|at| (self.clock - at) as f32 + t)
     }
 
@@ -60,8 +97,19 @@ impl Links {
 
     /// 막 켜진 자리에서 튀는 불티와, 거기서 문과 다리와 고리로 흘러가 닿는 불씨.
     pub fn draw(&self, out: &mut Vec<Instance>, world: &World, t: f32) {
+        for (n, (_, stop)) in self.gates.iter().enumerate() {
+            if let Some((at, (spot, along))) = stop {
+                fx::thud(out, *spot, *along, 1.3, (self.clock - at) as f32 + t, n as u32 * 53 + 5);
+            }
+        }
         for (n, s) in world.level.switches.iter().enumerate() {
-            let Some(age) = self.age(n, t).filter(|&age| self.seen[n].0 && age < LIFE) else { continue };
+            let Some(age) = self.age(n, t).filter(|&age| age < LIFE) else { continue };
+            if !self.seen[n].0 {
+                if s.kind.struck() {
+                    sim::spots(s, world.solo()).for_each(|at| quench(out, at, age, n as u32 * 31 + 7));
+                }
+                continue;
+            }
             let near = |p: &Vec3| world.players.iter().flatten().map(|b| b.pos.distance(*p)).fold(f32::MAX, f32::min);
             let from = sim::spots(s, world.solo()).min_by(|a, b| near(a).total_cmp(&near(b))).unwrap_or(s.pos);
             let (color, seed) = (group_color(s.group), n as u32 * 31 + 7);
@@ -79,6 +127,12 @@ impl Links {
                 }
             } else {
                 fx::sparks(out, from, age, (16, 5.0), seed);
+            }
+            if s.kind == SwitchKind::Target && age < 22.0 {
+                // 종을 친 자리에서 울림이 고리로 퍼진다.
+                let p = (age / 22.0).max(0.01);
+                fx::bulk(out, (Bulk::Orbit, Style::Tint(devices::kindled(color))), from, Quat::IDENTITY, Vec3::splat(2.0 + 3.4 * p.sqrt()), 1.0, (seed, p));
+                fx::sprite(out, from, 1.6 + 4.0 * p.sqrt(), (devices::kindled(color), 1.0 - p), (8, 0.0, 0.0));
             }
             if age < 26.0 {
                 fx::sprite(out, from, 3.6, (color, 1.0 - age / 26.0), (0, 0.0, 0.0));
@@ -98,6 +152,16 @@ impl Links {
             }
         }
     }
+}
+
+/// 꺼진 자리에서 그을음이 오르고 식은 불티가 떨어진다. 때를 놓쳤거나 순서가 틀렸음을 안다.
+fn quench(out: &mut Vec<Instance>, at: Vec3, age: f32, seed: u32) {
+    for i in 0..if age < 44.0 { 4 } else { 0 } {
+        let p = age / 44.0;
+        let side = Quat::from_rotation_y((i as f32 + random(seed + i)) * TAU / 4.0) * Vec3::X * (0.2 + 0.3 * p);
+        fx::puff(out, at + side + Vec3::Y * (0.2 + 1.5 * p * (0.6 + 0.5 * random(seed + i + 9))), 1.1, crate::models::hex(fx::SOOT) * 1.6, (seed + i, p));
+    }
+    fx::sparks(out, at, age, (7, 1.6), seed);
 }
 
 /// 같은 번호로 움직이는 것들의 자리. 한데 모인 것은 하나로 치고 가까운 넷까지만 남긴다.

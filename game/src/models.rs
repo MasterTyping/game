@@ -6,7 +6,7 @@ use sim::boss::{Boss, Hazard, HazardKind, Prop, PropKind, RING_WIDTH};
 use sim::castle::{self, Blade, Floor, Place};
 use sim::story::{Scene, Speaker};
 use sim::sign::Prize;
-use sim::rpg::{ELEMENTS, Element, FAN, HOPPER, Skill, Ware};
+use sim::rpg::{ELEMENTS, Element, Event, FAN, HOPPER, Skill, Ware};
 use sim::level::{Ball as Orb, Block, Bramble, Enemy, Hook, Level, Look, SwitchKind};
 use sim::{DT, FLIP_TICKS, Player, RADIUS, STOMP_HIT, STOMP_TICKS, World};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -17,11 +17,11 @@ use crate::anim::{self, Animator, Cast, FILM, FILM_RISE, RING};
 use crate::critters::Critters;
 use crate::forms::{Body, Form};
 use crate::lang::tr;
-use crate::links::Links;
+use crate::links::{self, Links};
 use crate::hud::COLORS;
 use crate::puppet::{Puppet, Stage, Troupe};
 use crate::outside;
-use crate::render::{BUBBLE, CRYSTAL, ENERGY, FACET, GLOW, GRASS, Instance, LUCENT, PILLAR, PLAIN, PRICED, RUNE, SKY, Sky, SOFT, SPRITE, STONE, TERRAIN, UNCAST, WHOLE};
+use crate::render::{BUBBLE, BURNING, CRYSTAL, ENERGY, FACET, GLOW, GRASS, Instance, LUCENT, PILLAR, PLAIN, PRICED, RUNE, SKY, Sky, SOFT, SPRITE, STONE, TERRAIN, UNCAST, WHOLE};
 use crate::shapes::Shape::{self, *};
 
 pub(crate) const WHITE: u32 = 0xfff8ea;
@@ -680,7 +680,8 @@ fn gate_dust(out: &mut Vec<Instance>, world: &World) {
     for g in world.level.gates.iter().filter(|g| g.t > 0.0 && g.t < 1.0) {
         let half = world.level.blocks[g.block].half;
         let color = group_color(g.group) * 0.8;
-        let burst = (g.t * PI).sin();
+        // 떼어 놓는 순간부터 먼지가 인다. 멎는 순간의 것은 `links`가 그린다.
+        let burst = 1.0 - (g.t * 2.0 - 1.0).powi(6);
         // 문이 있던 자리의 테두리가 같은 색으로 빛난다. 넓은 바닥에는 두르지 않는다.
         if half.x < 1.0 {
             fx::seam(out, g.spot(), half, color, burst);
@@ -1250,10 +1251,15 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
         // 저장하기 전의 구슬은 식은 유리고, 저장하면 불이 들어와 깃발이 오른다.
         let orb = at + Vec3::Y * 1.88;
         if floor.camp == Some(i) {
+            // 방금 켜졌으면 깃발이 밑동에서 튀어 오르고 구슬에 불이 번진다. 이어 하는 판에서는 다 올라 있다.
+            let age = world.notices.iter().rev().find(|n| n.event == Event::Saved && n.pos.distance(at + Vec3::Y * 2.0) < 0.5).map_or(60.0, |n| (world.tick - n.tick) as f32 + t);
+            let lit = 1.0 - (1.0 - (age / 20.0).min(1.0)).powi(3);
+            let up = lit + 0.22 * (age / 26.0 * PI).min(PI).sin();
+            let flash = 1.0 + 1.1 * (-age / 9.0).exp();
             let wave = Quat::from_rotation_y((time * 3.0).sin() * 0.18);
-            out.push(Instance { form: LUCENT, ..instance(SaveFlag, at + Vec3::new(0.16, 0.8, 0.0), wave, Vec3::ONE, hex(0xffb52e).extend(1.0), PLAIN) });
-            out.push(instance(Ball, orb, Quat::IDENTITY, Vec3::splat(0.38 + (time * 4.0).sin() * 0.03), hex(0xffd98a).extend(1.0), GLOW));
-            fx::sprite(out, orb, 2.2, (hex(0xffb347), 0.7), (0, 0.0, 0.0));
+            out.push(Instance { form: LUCENT, ..instance(SaveFlag, at + Vec3::new(0.16, 0.8 * up, 0.0), wave, Vec3::new(1.0, 0.3 + 0.7 * lit, 1.0), hex(0xffb52e).extend(1.0), PLAIN) });
+            out.push(instance(Ball, orb, Quat::IDENTITY, Vec3::splat((0.38 + (time * 4.0).sin() * 0.03) * lit * flash), hex(0xffd98a).extend(1.0), GLOW));
+            fx::sprite(out, orb, 2.2 * lit * flash, (hex(0xffb347), 0.7), (0, 0.0, 0.0));
         } else {
             out.push(instance(Ball, orb, Quat::IDENTITY, Vec3::splat(0.66), hex(0x3c4c5a).extend(1.0), PLAIN));
         }
@@ -1488,8 +1494,12 @@ pub(crate) fn blocks(out: &mut Vec<Instance>, world: &World) {
             Look::Cracked => spells::cracked(&mut rig, b.half, theme.map_or((STONE, Vec3::ONE), |t| (t.wall.0, hex(t.wall.1)))),
             Look::Gate(group) if crate::crystal::petal(&mut rig, world, n, group) => {}
             Look::Gate(group) => {
-                // 움직이기 시작할 때 무거운 몸이 덜컥거린다.
-                let stir = world.level.gates.iter().find(|g| g.block == n).map_or(0.0, |g| (g.t * PI).sin() * 0.022);
+                // 움직이기 시작할 때 무거운 몸이 크게 덜컥거리고, 선 문은 버티다가 점점 빨리 간다. 딛는 다리는 규칙의 자리에 그린다.
+                let gate = world.level.gates.iter().find(|g| g.block == n);
+                let stir = gate.map_or(0.0, |g| ((g.t * PI).sin() * 0.022).max(if g.t > 0.0 { (0.14 - g.t) * 0.5 } else { 0.0 }));
+                if let Some(g) = gate.filter(|_| b.half.y >= 0.6) {
+                    rig.at = g.closed.lerp(g.open, g.t * g.t);
+                }
                 rig.at += Vec3::new((world.tick as f32 * 2.1).sin(), 0.0, (world.tick as f32 * 2.7).cos()) * stir;
                 devices::gate(&mut rig, b.half, group_color(group));
             }
@@ -1512,7 +1522,12 @@ pub(crate) fn blocks(out: &mut Vec<Instance>, world: &World) {
                 rig.material = if leafy { GRASS } else { material };
                 rig.turned(Box, Vec3::Y * ((low + top) / 2.0 - b.center.y), Quat::IDENTITY, size.with_y(top - low) - if leafy { Vec3::splat(0.08) } else { Vec3::ZERO }, hex(color));
             }
-            Look::Found => devices::lift(&mut rig, b.half, None),
+            Look::Found => {
+                // 물을 먹은 연꽃 자리에서는 발판이 물을 밀어 올리며 솟는다.
+                let born = world.notices.iter().find(|n| matches!(n.event, Event::Unseal { .. }) && n.pos == b.center).map_or(1.0, |n| ((world.tick - n.tick) as f32 / 16.0).min(1.0));
+                rig.at.y -= 1.4 * (1.0 - born).powi(2);
+                devices::lift(&mut rig, b.half, None);
+            }
             Look::Secret => {
                 // 둘레의 벽과 거의 같지만 돌의 크기와 빛깔이 조금 다르다.
                 let (material, color) = theme.map_or((STONE, Vec3::ONE), |t| (t.wall.0, hex(t.wall.1)));
@@ -1529,12 +1544,7 @@ pub(crate) fn blocks(out: &mut Vec<Instance>, world: &World) {
             }
             Look::Sprout => devices::sprout(&mut rig, b.half, b.center.y),
             Look::Sealed(element @ (Element::Wind | Element::Fire)) => {
-                // 얇은 쪽이 앞이다. 앞에서 본 너비로 그리고 옆을 보는 벽이면 돌린다.
-                let side = size.x < size.z;
-                let (wide, thick) = if side { (size.z, size.x) } else { (size.x, size.z) };
-                rig.rot = Quat::from_rotation_y(if side { FRAC_PI_2 } else { 0.0 });
-                let wide = [wide, size.y, thick];
-                if element == Element::Wind { devices::storm(&mut rig, wide, world.tick as f32 * DT) } else { devices::furnace(&mut rig, wide, world.tick as f32 * DT) }
+                devices::seal(&mut rig, element, b.half, world.tick as f32 * DT)
             }
             Look::Sealed(Element::Water) => devices::lotus(&mut rig, world.tick as f32 * DT),
             Look::Barrier if world.level.gates.iter().any(|g| g.block == n) => rooms::lattice(out, b),
@@ -1550,6 +1560,7 @@ fn switches(out: &mut Vec<Instance>, world: &World, links: &Links, (t, time): (f
     for (n, s) in world.level.switches.iter().enumerate() {
         let on = s.on_until >= world.tick.max(1);
         let color = group_color(s.group);
+        let life = (links.age(n, t).filter(|_| on), links::waning(world, s, time));
         for at in sim::spots(s, world.solo()) {
             let mut rig = Rig::new(out, at, heading(&world.level, at));
             if let Some(order) = s.order {
@@ -1562,7 +1573,7 @@ fn switches(out: &mut Vec<Instance>, world: &World, links: &Links, (t, time): (f
                 continue;
             }
             match s.kind {
-                SwitchKind::Target => rooms::bell(rig.out, at, on, color, time),
+                SwitchKind::Target => rooms::bell(rig.out, at, on, color, time, life),
                 SwitchKind::Touch => garden::lock(rig.out, s.group, at, on, time),
                 SwitchKind::Orb(skill) => {
                     if !on {
@@ -1572,7 +1583,7 @@ fn switches(out: &mut Vec<Instance>, world: &World, links: &Links, (t, time): (f
                 }
                 // 착지 자리의 빛은 바람길을 그릴 때 함께 그린다.
                 SwitchKind::Wedge | SwitchKind::Landing => {}
-                SwitchKind::Vane | SwitchKind::Basin | SwitchKind::Brazier => spells::switch(rig.out, world, s, at, heading(&world.level, at), color, time),
+                SwitchKind::Vane | SwitchKind::Basin | SwitchKind::Brazier => spells::switch(rig.out, world, s, at, heading(&world.level, at), color, time, life),
                 // 아직 나오지 않은 바닥 위의 발판은 그리지 않는다.
                 SwitchKind::Plate if world.level.ground_below(at + Vec3::Y).is_none_or(|g| g.dist > 2.0) => {}
                 SwitchKind::Plate => devices::plate(&mut rig, links.eased(n, on, t), color, time),
@@ -1599,12 +1610,22 @@ fn puzzles(out: &mut Vec<Instance>, world: &World, (t, time): (f32, f32)) {
         if c.held {
             // 1P의 귀와 고글을 덮지 않게 보이는 위치만 올린다.
             pos.y += 0.3;
+            // 규칙은 곧바로 머리 위로 옮기지만, 팔이 드는 만큼 따라 올라간다.
+            if let Some(n) = world.notices.iter().rev().find(|n| n.event == Event::Heave) {
+                pos = pos.lerp(n.pos, 0.75f32.powf((world.tick - n.tick) as f32 + t));
+            }
         } else {
             shadow(out, world, pos, 1.2);
+            if c.vel.with_y(0.0).length() > 3.0 {
+                fx::trail(out, pos, c.vel, (1.1, 2.2), (hex(0xd8cbb4), 0.35), 3);
+            }
         }
         let mut rig = Rig::new(out, pos, heading(&world.level, pos));
-        rig.turned(IronCrate, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
+        rig.turned(IronCrate, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, if c.held { Vec3::splat(0.62) } else { Vec3::ONE });
         devices::inlay(&mut rig, CrateEnamel, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, group_color(c.group), 0.75);
+        // 든 상자는 눈앞에서도 비우지 않고, 놓인 상자는 몸통과 칠보를 함께 비운다.
+        let parts = rig.out.len() - 2;
+        if c.held { rig.out[parts].form = PRICED } else { rig.out[parts + 1].form = BURNING }
     }
     let aimed = world.players.each_ref().map(|p| p.as_ref().filter(|_| world.can(Skill::Hook)).and_then(|p| world.pick_hook(p.pos, p.facing)));
     for &Hook { pos, group } in &world.level.hooks {

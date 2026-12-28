@@ -270,11 +270,15 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     ballroom::decor(rig.out);
 }
 
+/// 장미 다리의 꽃잎인지.
+pub fn is_petal(world: &sim::World, block: usize, group: usize) -> bool {
+    let x = world.level.blocks[block].center.x;
+    world.level.floor.as_ref().is_some_and(|f| f.place == Place::Crystal) && (rose::PETALS..rose::PETALS + rose::RUN).contains(&group) && (SPANS[ROSE][0]..SPANS[ROSE][1]).contains(&x)
+}
+
 /// 장미 다리의 꽃잎이면 그리고 참을 돌려준다. 물 위에 오므려 있다가 발판을 밟으면 솟으며 벌어지고, 질 때가 되면 떨며 잎맥의 불이 꺼져 간다.
 pub fn petal(rig: &mut Rig, world: &sim::World, block: usize, group: usize) -> bool {
-    let b = &world.level.blocks[block];
-    let on = world.level.floor.as_ref().is_some_and(|f| f.place == Place::Crystal) && (rose::PETALS..rose::PETALS + rose::RUN).contains(&group) && (SPANS[ROSE][0]..SPANS[ROSE][1]).contains(&b.center.x);
-    if !on {
+    if !is_petal(world, block, group) {
         return false;
     }
     let (time, seed) = (world.tick as f32 * sim::DT, group as u32 * 40);
@@ -303,12 +307,11 @@ pub fn petal(rig: &mut Rig, world: &sim::World, block: usize, group: usize) -> b
 }
 
 /// 얼어붙은 커튼의 자락. 위에는 고드름이 주름지고 밑에는 수정이 돋아, 평평한 판으로 보이지 않는다. 깨지면 함께 사라진다.
-pub fn curtain_ice(out: &mut Vec<Instance>, world: &sim::World, room: usize) {
+pub fn curtain_ice(out: &mut Vec<Instance>, world: &sim::World, [west, east]: [f32; 2], low: impl Fn(f32) -> f32) {
     let mut rig = Rig::new(out, Vec3::ZERO, Quat::IDENTITY);
-    let [west, east] = SPANS[room];
     let near = |b: &sim::level::Block| world.players.iter().flatten().any(|p| (p.pos.x - b.center.x).abs() < 40.0);
     for b in world.level.blocks.iter().filter(|b| b.look == sim::level::Look::Crystal && (west..east).contains(&b.center.x) && b.half.y > 0.0 && near(b)) {
-        let (top, foot) = (b.center.y + b.half.y, if room == CURTAIN { (b.center.y - b.half.y).max(0.0) } else { b.center.y - b.half.y + 0.2 });
+        let (top, foot) = (b.center.y + b.half.y, low(b.center.y - b.half.y));
         // 넓은 쪽을 따라 늘어놓는다.
         let (wide, along, face) = if b.half.x > b.half.z { (b.half.x, b.rot * Vec3::X, b.rot * Vec3::Z) } else { (b.half.z, b.rot * Vec3::Z, b.rot * Vec3::X) };
         let heading = f32::atan2(face.x, face.z);
