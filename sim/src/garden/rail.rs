@@ -297,6 +297,7 @@ impl World {
             r.high += r.up * DT;
             if r.high <= 0.0 {
                 (r.high, r.up) = (0.0, 0.0);
+                cue = cue.or((!stands).then_some(12));
             }
             r.duck = low && r.high < 0.6;
             let lane = (r.side.round() + 1.0) as usize;

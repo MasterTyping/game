@@ -38,17 +38,21 @@ fn weigh(event: Event, place: Place) -> Option<Blow> {
         Event::Damage(_) => blow(2, 0.05, 0.25, 4),
         Event::Weak(_) => blow(4, 0.13, 0.5, 6),
         Event::Guarded => blow(0, 0.03, 0.2, 2),
+        Event::Faint => blow(8, 0.3, 0.9, 30),
         Event::Broken | Event::Downed => blow(8, 0.32, 0.9, 18),
         Event::Fanfare => blow(14, 0.45, 1.0, 36),
         Event::Hurt(_) => blow(4, 0.2, 0.8, 12),
         Event::Blast => blow(4, 0.3, 0.9, 16),
         Event::Crash(size) => Some(Blow { stop: 0, shake: (0.06 + size * 0.08).min(0.25), buzz: (0.5, 9) }),
-        Event::Kick => blow(2, 0.05, 0.5, 5),
+        Event::Kick => blow(3, 0.06, 0.5, 5),
+        Event::Bounce(_) => blow(0, 0.04, 0.2, 4),
         Event::Knock(_) => blow(3, 0.07, 0.5, 6),
         Event::Prize(..) | Event::LevelUp | Event::Learned(_) => blow(0, 0.0, 0.4, 14),
         Event::Secret => blow(0, 0.1, 0.4, 16),
         Event::Cast(_) | Event::Uncork => blow(0, 0.0, 0.3, 5),
         Event::Saved => blow(0, 0.0, 0.35, 9),
+        // 수박은 묵직하다.
+        Event::Heal(much) if much > 16.0 => blow(2, 0.03, 0.4, 6),
         Event::Heal(_) => blow(0, 0.0, 0.2, 8),
         Event::Shatter { .. } => blow(5, 0.26, 0.85, 12),
         Event::Unseal { element: Element::Fire, .. } => blow(4, 0.2, 0.7, 14),
@@ -56,7 +60,11 @@ fn weigh(event: Event, place: Place) -> Option<Blow> {
         Event::Struck => blow(2, 0.0, 0.35, 6),
         Event::Heave => blow(0, 0.0, 0.3, 5),
         Event::Thud(_) => blow(0, 0.08, 0.5, 7),
-        Event::Pick => blow(0, 0.0, 0.15, 2),
+        Event::Key => blow(3, 0.05, 0.4, 10),
+        Event::Coin => blow(0, 0.0, 0.15, 2),
+        Event::Pick => blow(0, 0.0, 0.3, 5),
+        // 사람을 싼 방울이 터진다.
+        Event::Pop(size) if size > 0.9 => blow(0, 0.1, 0.3, 6),
         Event::Slip | Event::Fizzle | Event::Locked(_) => blow(0, 0.0, 0.15, 3),
         Event::Cue(n) => cued(place, n),
         Event::Pop(_) | Event::Bought | Event::Sleep | Event::Whistle => None,
@@ -160,13 +168,33 @@ const STOPPED: Blow = Blow { stop: 0, shake: 0.13, buzz: (0.5, 8) };
 /// 이보다 빠르게(m/s) 떨어지면 무릎이 꺾인다.
 const HEAVY: f32 = 19.0;
 
-/// 몸이 스스로 느끼는 것. 그 사람의 화면과 패드에만 온다.
-fn felt(old: &sim::Player, new: &sim::Player) -> Option<Blow> {
+/// 갈고리가 고리에 물리는 틱. 던지는 소리의 쇳소리와 맞물린다.
+pub const LATCH: u32 = 8;
+
+/// 고리에 닿아 튀어 올랐는지. 맞거나 떨어져서 놓친 것은 아니다.
+pub fn unhooked(old: &sim::Player, new: &sim::Player) -> bool {
+    old.hook.is_some() && new.hook.is_none() && (new.launch_window > 0 || new.launched > old.launched)
+}
+
+/// 몸이 스스로 느끼는 것. 그 사람의 화면과 패드에만 온다. `hit`면 이번 틱에 곁의 무엇을 맞혔다.
+fn felt(old: &sim::Player, new: &sim::Player, hit: bool) -> Option<Blow> {
+    let riding = |p: &sim::Player| p.grind.is_some_and(|g| g.on);
     let landed = new.ground.is_some() && old.ground.is_none();
     if new.state != State::Active {
         (old.state == State::Active).then_some(Blow { stop: 6, shake: 0.2, buzz: (0.7, 30) })
     } else if old.pounding && landed {
-        blow(4, 0.24, 0.8, 10)
+        blow(if hit { 7 } else { 4 }, 0.24, 0.8, 10)
+    } else if hit && old.dash > 0 {
+        blow(4, 0.12, 0.6, 6)
+    } else if new.grind.is_some() && old.invulnerable == 0 && new.invulnerable > 0 {
+        // 레일에서 부딪쳐 떨어진다.
+        blow(5, 0.2, 0.8, 10)
+    } else if new.grind.is_some() && riding(new) && !riding(old) {
+        blow(0, 0.05, 0.35, 4)
+    } else if unhooked(old, new) || new.launched > old.launched {
+        blow(0, 0.05, 0.4, 5)
+    } else if new.hook.is_some_and(|h| h.1 == LATCH) {
+        blow(0, 0.0, 0.3, 4)
     } else if landed && old.vel.y < -HEAVY {
         blow(0, 0.09, 0.45, 6)
     } else if landed && old.vel.y < -6.0 {
@@ -177,6 +205,10 @@ fn felt(old: &sim::Player, new: &sim::Player) -> Option<Blow> {
         blow(0, 0.0, 0.35, 5)
     } else if new.flip > old.flip {
         blow(0, 0.0, 0.15, 3)
+    } else if riding(new) {
+        blow(0, 0.0, 0.12, 12)
+    } else if new.sliding.is_some() {
+        blow(0, 0.0, 0.08, 12)
     } else {
         None
     }
@@ -223,6 +255,8 @@ pub struct Punch {
     /// 우는 패드. 놓으면 그친다.
     buzz: [Option<Effect>; 2],
     buzzing: [(f32, u32); 2],
+    /// 대시하는 동안 화면이 넓어진 정도(0~1).
+    rush: [f32; 2],
 }
 
 impl Punch {
@@ -250,6 +284,7 @@ impl Punch {
     pub fn clear(&mut self) {
         (self.stop, self.still) = (0, false);
         self.jolts.clear();
+        self.rush = [0.0; 2];
     }
 
     /// 이번 틱에 일어난 일을 느낀다. 돌려주는 것은 사람마다 울릴 세기와 틱이다. `calm`이면 화면은 그대로 두고 패드만 울린다.
@@ -281,7 +316,7 @@ impl Punch {
         for notice in world.notices.iter().filter(|n| n.tick + n.event.late() == world.tick) {
             let Some(blow) = weigh(notice.event, world.place()) else { continue };
             // 다친 것은 다친 사람만 크게 느끼고, 화면을 흔들지 않는 가벼운 신호는 가까운 사람의 손에만 온다.
-            let own = matches!(notice.event, Event::Cue(_)) && blow.shake == 0.0 || matches!(notice.event, Event::Hurt(_) | Event::Pick | Event::Heal(_) | Event::Locked(_) | Event::Slip | Event::Cast(_) | Event::Heave);
+            let own = matches!(notice.event, Event::Cue(_)) && blow.shake == 0.0 || matches!(notice.event, Event::Hurt(_) | Event::Pick | Event::Coin | Event::Key | Event::Heal(_) | Event::Locked(_) | Event::Slip | Event::Cast(_) | Event::Heave);
             let away = |i: usize| world.players[i].as_ref().map_or(f32::MAX, |p| p.pos.distance(notice.pos));
             let whose = usize::from(away(1) < away(0));
             stop = stop.max(if away(whose) < FAR { blow.stop } else { 0 });
@@ -293,10 +328,17 @@ impl Punch {
             }
         }
         for (i, (old, new)) in before.players.iter().zip(bodies).enumerate() {
-            let Some(blow) = old.as_ref().zip(new).and_then(|(old, new)| felt(old, new)) else { continue };
+            let Some((old, new)) = old.as_ref().zip(new) else { continue };
+            let dash = f32::from(u8::from(new.dash > 0 && !calm));
+            self.rush[i] += (dash - self.rush[i]) * 0.3;
+            let hit = world.notices.iter().any(|n| n.tick == world.tick && matches!(n.event, Event::Damage(_) | Event::Weak(_)) && n.pos.distance(new.pos) < sim::POUND_RADIUS);
+            let Some(blow) = felt(old, new, hit) else { continue };
             stop = stop.max(blow.stop);
             self.jolts.push(Jolt { at: None, who: i, shake: blow.shake, age: 0 });
             ring(i, blow.buzz);
+        }
+        if let Some(alone) = [0, 1].into_iter().find(|&i| world.players[1 - i].is_none()) {
+            self.rush[1 - alone] = self.rush[alone];
         }
         self.jolts.retain(|j| j.shake > 0.0 && !calm);
         if !calm && !world.paused() && (stop > LIGHT || self.since > REST) && stop > 0 {
@@ -328,13 +370,15 @@ impl Punch {
         let right = look.cross(pose.up()).normalize_or(Vec3::X);
         let off = right * off.x + right.cross(look) * off.y;
         // 눈을 조금만 옮기고 바라보는 곳을 더 옮겨, 좁은 데서 눈이 벽을 뚫지 않게 한다.
-        Pose { eye: pose.eye + off * 0.4, target: pose.target + off, ..pose }
+        // 함께 보는 화면은 한 사람의 대시로 넓어지지 않는다.
+        let lens = pose.lens + 4.0 * if share { self.rush[0].min(self.rush[1]) } else { self.rush[i] };
+        Pose { eye: pose.eye + off * 0.4, target: pose.target + off, lens, ..pose }
     }
 
-    /// 패드를 울린다. 더 세게 울고 있으면 그대로 둔다. 떨지 못하는 패드에서는 아무 일도 없다.
+    /// 패드를 울린다. 그만큼 세게 울고 있으면 그대로 둔다. 떨지 못하는 패드에서는 아무 일도 없다.
     pub fn buzz(&mut self, i: usize, pad: GamepadId, pads: Option<&mut Gilrs>, (much, ticks): (f32, u32)) {
         let Some(pads) = pads else { return };
-        if self.buzzing[i].1 > 0 && self.buzzing[i].0 > much {
+        if self.buzzing[i].1 > 0 && self.buzzing[i].0 >= much {
             return;
         }
         let long = Ticks::from_ms((ticks * 1000 / 60).max(50));

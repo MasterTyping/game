@@ -287,7 +287,7 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t:
     let hidden = hidden || world.menu.is_some();
     for &i in players.iter().filter(|_| !hidden) {
         let top = second.filter(|_| i == 1).map_or(0.0, |at| at.y);
-        status(ui, world, i, app.worn[i], beasts[i], devices[i], pad, top, k);
+        status(ui, world, i, app.worn[i], beasts[i], devices[i], app.settings, top, t, k);
     }
     match &world.level.floor {
         _ if players.is_empty() || hidden => {}
@@ -433,7 +433,7 @@ fn over_folks(ui: &mut Ui, world: &World, k: f32, spot: impl Fn(Vec3) -> Option<
 fn notices(ui: &mut Ui, world: &World, t: f32, k: f32, spot: impl Fn(Vec3) -> Option<Vec2>) {
     for n in &world.notices {
         let (text, color, size) = match n.event {
-            Event::Pop(_) | Event::Crash(_) | Event::Pick | Event::Fanfare | Event::Slip | Event::Sleep | Event::Kick | Event::Learned(_) | Event::Whistle | Event::Secret | Event::Cast(_) | Event::Blast | Event::Uncork | Event::Cue(_) | Event::Fizzle | Event::Guarded | Event::Saved | Event::Shatter { .. } | Event::Unseal { .. } | Event::Struck | Event::Heave | Event::Thud(_) => continue,
+            Event::Pop(_) | Event::Crash(_) | Event::Pick | Event::Coin | Event::Key | Event::Fanfare | Event::Slip | Event::Sleep | Event::Kick | Event::Bounce(_) | Event::Faint | Event::Learned(_) | Event::Whistle | Event::Secret | Event::Cast(_) | Event::Blast | Event::Uncork | Event::Cue(_) | Event::Fizzle | Event::Guarded | Event::Saved | Event::Shatter { .. } | Event::Unseal { .. } | Event::Struck | Event::Heave | Event::Thud(_) => continue,
             Event::Bought => ("잘 쓰게.".into(), CREAM, 26.0),
             Event::Weak(d) => (format!("{d:.0}"), EMBER, 38.0),
             Event::Downed => ("격추!".into(), GOLD, 40.0),
@@ -585,12 +585,27 @@ fn shade(ui: &mut Ui, text: &str, at: Vec2, size: f32, shown: f32, align: Align)
     }
 }
 
+/// 맞은 것이 상태판에 남는 틱.
+const JOLT: f32 = 30.0;
+
+/// 이 사람이 방금 잃은 체력과 그 뒤의 틱. 방울에서 나온 무적은 맞은 것이 아니다.
+fn struck(world: &World, i: usize, t: f32) -> Option<(f32, f32)> {
+    let since = sim::INVULNERABLE_TICKS.checked_sub(world.players[i].as_ref()?.invulnerable)?;
+    world.notices.iter().find_map(|n| match n.event {
+        Event::Hurt(harm) if (world.tick - n.tick).abs_diff(since) <= 1 => Some((harm, since as f32 + t)),
+        _ => None,
+    }).filter(|b| b.1 < JOLT)
+}
+
 /// 1P는 왼쪽 위, 2P는 오른쪽 위. `top`은 그 사람의 화면이 시작하는 높이다.
 #[allow(clippy::too_many_arguments)]
-fn status(ui: &mut Ui, world: &World, i: usize, worn: Option<Element>, beast: bool, device: Option<Device>, pad: &Binds, top: f32, k: f32) {
-    let hero: &Hero = &world.heroes[i];
+fn status(ui: &mut Ui, world: &World, i: usize, worn: Option<Element>, beast: bool, device: Option<Device>, settings: &Settings, top: f32, t: f32, k: f32) {
+    let (hero, pad): (&Hero, _) = (&world.heroes[i], &settings.pad);
+    let blow = struck(world, i, t);
+    // 맞은 사람의 판이 덜컥인다.
+    let jolt = blow.filter(|_| !settings.calm).map_or(0.0, |(_, age)| (1.0 - age / 20.0).max(0.0) * 9.0 * (age * 1.7 + 0.8).sin());
     // 2P의 것은 거울에 비친 자리에 둔다.
-    let place = |x: f32, y: f32, wide: f32| Vec2::new(if i == 0 { x * k } else { ui.size.x - (x + wide) * k }, top + y * k);
+    let place = |x: f32, y: f32, wide: f32| Vec2::new(if i == 0 { x * k } else { ui.size.x - (x + wide) * k } + jolt * k, top + (y + jolt * 0.4) * k);
     const WIDE: f32 = 236.0;
     let (face_at, left) = (place(34.0, 32.0, 76.0), place(126.0, 11.0, WIDE));
     let element = world.element(i);
@@ -598,7 +613,7 @@ fn status(ui: &mut Ui, world: &World, i: usize, worn: Option<Element>, beast: bo
     let high = if element.is_none() { 122.0 } else if more { 186.0 } else { 160.0 };
     ui.frame(Style::Slab, place(8.0, 8.0, 380.0), Vec2::new(380.0, high) * k, k, Vec4::ONE);
     let part = hero.hp / hero.max_hp();
-    let hurt = part <= 0.25;
+    let hurt = part <= 0.25 || blow.is_some();
     let (picture, back) = face(worn, i, if hurt { HURT } else { Mood::Calm as usize });
     // 동물 그림에는 원소의 옷이 없으므로 옷을 입었으면 얼굴을 그대로 둔다.
     portrait(ui, (if beast && worn.is_none() { CAT + i * 2 + usize::from(hurt) } else { picture }, back), None, face_at, 76.0 * k, k);
@@ -613,6 +628,12 @@ fn status(ui: &mut Ui, world: &World, i: usize, worn: Option<Element>, beast: bo
     let beat = if part <= 0.25 { 0.5 + 0.5 * (world.tick as f32 * 0.16).sin() } else { 0.0 };
     let color = rgba(if part > 0.5 || beat > 0.0 { BLOOD } else { 0xc8561c }, 1.0).lerp(rgba(0xe0482c, 1.0), beat);
     ui.gauge(left + Vec2::new(0.0, 38.0) * k, Vec2::new(WIDE, 22.0) * k, part, color, k);
+    if let Some((harm, age)) = blow {
+        // 방금 잃은 만큼이 하얗게 남았다가 줄어든다.
+        let (inset, lost) = (Vec2::new(4.0, 5.0) * k, harm.min(hero.max_hp() - hero.hp) / hero.max_hp() * (1.0 - age / JOLT).min(1.0));
+        let room = WIDE * k - inset.x * 2.0;
+        ui.rect(left + Vec2::new(room * part, 38.0 * k) + inset, Vec2::new(room * lost, 22.0 * k - inset.y * 2.0), rgba(0xffe6c8, 0.9), 0.0);
+    }
     let label = format!("{:.0} / {:.0}", hero.hp.ceil(), hero.max_hp());
     outlined(ui, &label, left + Vec2::new(WIDE / 2.0, 41.0) * k, 15.0 * k, rgba(CREAM, 1.0), Align::Center);
     let xp = world.party.xp as f32 / world.party.goal() as f32;
@@ -747,8 +768,10 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, aside: bool, k: f32) {
     people(ui, world, k, spot);
 
     let line = at + Vec2::new(0.0, 73.0) * k;
-    ui.icon(Icon::Coin, line - Vec2::new(0.0, 2.0) * k, 24.0 * k, Vec4::ONE);
-    let purse = ui.text(&world.party.purse.to_string(), line + Vec2::new(30.0, 0.0) * k, 18.0 * k, rgba(QUILL, 1.0), Align::Left);
+    // 동전이 들어올 때마다 톡 부푼다.
+    let fresh = world.notices.iter().filter(|n| n.event == Event::Coin).map(|n| world.tick - n.tick).min().map_or(0.0, |age| 1.0 - (age as f32 / 10.0).min(1.0));
+    ui.icon(Icon::Coin, line - Vec2::new(0.0, 2.0) * k - fresh * 4.0 * k, (24.0 + fresh * 8.0) * k, Vec4::ONE);
+    let purse = ui.text(&world.party.purse.to_string(), line + Vec2::new(30.0, -fresh * 3.0) * k, (18.0 + fresh * 6.0) * k, rgba(QUILL, 1.0), Align::Left);
     // 빚을 진 동안에는 어디서든 남은 빚이 보인다.
     let debt = world.party.debt;
     if debt > 0 {

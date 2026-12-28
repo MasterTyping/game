@@ -136,6 +136,7 @@ impl World {
             let weight = if ball.roll.is_some() { ROLL_GRAVITY } else { GRAVITY };
             let mut vel = flat.with_y((ball.vel.y - weight * DT).max(-FALL_SPEED));
             ball.grounded = false;
+            let mut bounced = None;
             let steps = (vel.length() * DT / (BALL_RADIUS * 0.4)).ceil().max(1.0);
             'moving: for _ in 0..steps as u32 {
                 pos += vel * DT / steps;
@@ -148,12 +149,16 @@ impl World {
                     } else if let Some(dir) = ball.roll.filter(|dir| n.y.abs() < 0.3 && dir.dot(n) < -0.2) {
                         let n = n.with_y(0.0).normalize();
                         ball.bounces += u32::from(!ridden);
+                        bounced = Some(pos - n * BALL_RADIUS);
                         ball.roll = (!ridden).then(|| (dir - n * 2.0 * dir.dot(n)).normalize());
                         break 'moving;
                     } else {
                         vel -= n * vel.dot(n).min(0.0);
                     }
                 }
+            }
+            if let Some(at) = bounced {
+                self.notify(Event::Bounce(ball.bounces), at);
             }
             ball.vel = vel;
             ball.prev_turn = ball.turn;

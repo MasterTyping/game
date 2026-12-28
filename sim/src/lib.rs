@@ -72,7 +72,8 @@ const SNAP: f32 = 0.4;
 const AIM_RANGE: f32 = 25.0;
 const AIM_COS: f32 = 0.6; // 정면에서 약 53도까지 자동으로 겨눈다
 const POUND_SPEED: f32 = 28.0;
-const POUND_RADIUS: f32 = 3.5;
+/// 내려찍어 맞히는 반지름.
+pub const POUND_RADIUS: f32 = 3.5;
 const BOUNCE_SPEED: f32 = 10.0;
 const ROLL_KILL_SPEED: f32 = 8.0;
 /// 체력이 저절로 줄어드는 빠르기(초당).
@@ -81,7 +82,7 @@ const DRAIN: f32 = 0.6;
 const ROOMS_DRAIN: f32 = 0.3;
 const FRUIT: f32 = 10.0;
 const BIG_FRUIT: f32 = 30.0;
-const FRUIT_TICKS: u32 = 1200;
+pub const FRUIT_TICKS: u32 = 1200;
 const FRUIT_REACH: f32 = 1.3;
 /// 알림을 화면에 남겨 두는 틱.
 pub const NOTICE_TICKS: u32 = 60;
@@ -92,7 +93,7 @@ pub const RING_HOLD: u32 = 12;
 /// 고리가 돌 때 틱마다 남는 각도의 비율.
 const RING_EASE: f32 = 0.8;
 const STUN_TICKS: u32 = 20;
-const INVULNERABLE_TICKS: u32 = 90;
+pub const INVULNERABLE_TICKS: u32 = 90;
 const ENEMY_RADIUS: f32 = 0.6;
 const ENEMY_SPEED: f32 = 4.0;
 const ENEMY_SIGHT: f32 = 10.0;
@@ -120,7 +121,7 @@ const LAUNCH_RISE: f32 = 12.0;
 const DASH_SPEED: f32 = 34.0;
 /// 대시가 끝나도 적어도 이 속력은 남는다.
 const DASH_EXIT_SPEED: f32 = 16.0;
-const DASH_TICKS: u32 = 10;
+pub const DASH_TICKS: u32 = 10;
 const DASH_COOLDOWN: u32 = 40;
 /// 벽에 붙어 미끄러지는 빠르기.
 const SLIDE_SPEED: f32 = 3.0;
@@ -263,7 +264,7 @@ pub struct Player {
     pub hook: Option<(Vec3, u32)>,
     pub gliding: bool,
     /// 고리에서 점프로 튀어 나갈 수 있는 남은 틱.
-    launch_window: u32,
+    pub launch_window: u32,
     /// 튀어 나간 뒤 잔상을 그리는 남은 틱.
     pub launched: u32,
     /// 대시가 끝날 때까지 남은 틱.
@@ -307,7 +308,7 @@ pub struct Player {
     wish: Vec3,
     /// 점프 버튼을 떼면 상승을 끊을 수 있는 상태.
     jump_rising: bool,
-    stun: u32,
+    pub stun: u32,
     /// 다시 쏠 수 있을 때까지 남은 틱.
     pub cooldown: u32,
     /// 무기 고리를 보여 줄 남은 틱.
@@ -1233,6 +1234,7 @@ impl World {
         self.kills += 1;
         if self.level.floor.is_some() {
             self.party.purse += castle::BOUNTY;
+            (0..castle::BOUNTY).for_each(|_| self.notify(Event::Coin, pos));
         }
         self.gain(rpg::enemy(kind).1);
     }
@@ -1274,6 +1276,7 @@ impl World {
                     p.safe = self.level.run_up(p.safe - Vec3::Y * RADIUS) + Vec3::Y * RADIUS;
                 }
                 self.faints += 1;
+                self.notify(Event::Faint, pos);
                 continue;
             }
             let full = hero.hp >= hero.max_hp() - 1.0;
@@ -1429,8 +1432,10 @@ impl World {
             p.held = input;
             (p.ring, p.swapping) = (0, 0);
             if done {
+                let at = p.pos;
                 p.leave_bubble();
                 self.heroes[i].recover();
+                self.notify(Event::Pop(1.0), at);
             }
             return;
         }
@@ -1754,20 +1759,16 @@ impl World {
         floor.drops.iter_mut().for_each(|d| d.on = d.when.is_none_or(|(g, lit)| on(g) == lit));
         floor.blades.iter_mut().filter_map(|b| b.lamp.as_mut()).for_each(|l| l.lit = on(l.from) && !on(l.until));
         let (place, keep) = (floor.place, floor.keep);
-        let (mut earth, mut lit, mut coins) = (false, None, None);
+        let (mut earth, mut lit, mut taken) = (false, None, vec![]);
         for (p, hero) in self.players.iter_mut().zip(&mut self.heroes) {
             let Some(p) = p.as_mut().filter(|p| p.active()) else { continue };
             let room = floor.room(p.pos);
             floor.visited[room] = true;
-            let before = (floor.coins.len(), floor.key);
-            if let Some(weapon) = floor.collect(p.pos, &mut self.party) {
+            if let Some(weapon) = floor.collect(p.pos, &mut self.party, &mut taken) {
                 self.party.own(weapon);
                 hero.weapon = weapon;
                 earth |= weapon == rpg::BOULDER;
-                coins = Some(p.pos);
-            }
-            if before != (floor.coins.len(), floor.key) {
-                coins = Some(p.pos);
+                taken.push((Event::Pick, p.pos));
             }
             // 떠서 스쳐 지나는 이정표는 켜지지 않는다. 아직 닿지 못한 단에서 이어 하면 되돌아갈 길이 없다.
             if p.ground.is_some() {
@@ -1780,9 +1781,7 @@ impl World {
             let near = |s: &&mut Switch| s.kind == SwitchKind::Touch && s.pos.distance(p.pos) < TOUCH_RADIUS;
             switches.iter_mut().filter(near).for_each(|s| s.on_until = u32::MAX);
         }
-        if let Some(at) = coins {
-            self.notify(Event::Pick, at);
-        }
+        taken.into_iter().for_each(|(event, at)| self.notify(event, at));
         if let Some(at) = lit {
             self.notify(Event::Saved, at + Vec3::Y * 2.0);
         }
@@ -2043,7 +2042,14 @@ impl World {
                 && friend.pos.distance(at) < 1.4
             {
                 friend.leave_bubble();
-                self.heroes[1 - shot.owner].recover();
+                let (hero, home) = (&mut self.heroes[1 - shot.owner], friend.pos);
+                let before = hero.hp;
+                hero.recover();
+                let healed = hero.hp - before;
+                self.notify(Event::Pop(1.0), at);
+                if healed > 0.0 {
+                    self.notify(Event::Heal(healed), home);
+                }
                 return false;
             }
             let hidden = |b: &level::Block| b.opens(bubble.element) && b.overlap(at, 0.05 + bubble.radius).is_some();

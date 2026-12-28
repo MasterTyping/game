@@ -1173,7 +1173,6 @@ struct Before {
     bag: [Option<usize>; 2],
     finished: bool,
     fighting: bool,
-    key: bool,
     /// 켜진 스위치와 움직인 문의 수.
     switches: usize,
     gates: usize,
@@ -1193,7 +1192,6 @@ impl Before {
             bag: world.bag,
             finished: world.finished.is_some(),
             fighting: floor.is_some_and(|f| f.fighting().is_some()),
-            key: floor.is_some_and(|f| f.key.is_some()),
             switches: world.level.switches.iter().filter(|s| s.on_until > world.tick).count(),
             gates: world.level.gates.iter().filter(|g| g.t > 0.0).count(),
             swung: world.level.gates.iter().map(|g| g.t).collect(),
@@ -1266,6 +1264,8 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
     if now.tick == before.tick {
         return heard;
     }
+    // 앞서 주운 동전의 소리에 이어 높아진다.
+    let chain = world.notices.iter().filter(|n| n.event == Event::Coin && n.tick < now.tick && now.tick - n.tick < 40).count().min(4);
     heard.extend(world.notices.iter().filter(|n| n.tick + n.event.late() == now.tick).map(|n| match n.event {
         Event::Pop(_) => Effect::Pop,
         // 심장의 둘째 모습부터는 돌이 아니라 물이 떨어진다.
@@ -1280,14 +1280,17 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
         Event::Hurt(_) => Effect::Hurt,
         Event::Heal(_) => Effect::Heal,
         Event::LevelUp => Effect::LevelUp,
-        Event::Pick if before.key && !now.key => Effect::Key,
-        Event::Pick => Effect::Coin,
+        Event::Key => Effect::Key,
+        Event::Coin => Effect::Coin(chain),
+        Event::Pick => Effect::Coin(0),
         Event::Bought => Effect::Buy,
         Event::Saved => Effect::Save,
         Event::Locked(_) => Effect::Locked,
         Event::Slip => Effect::Slip,
         Event::Sleep => Effect::Lull,
         Event::Kick | Event::Heave => Effect::Boot,
+        Event::Bounce(count) => Effect::Bounce(count.min(2) as usize),
+        Event::Faint => Effect::Faint,
         Event::Secret => Effect::Key,
         Event::Learned(_) => Effect::Fanfare,
         Event::Whistle => Effect::Whistle,
@@ -1319,17 +1322,20 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
         let down = |p: &Player| p.state != State::Active;
         let changed = |p: &Player| p.rolling || p.dash > 0 || p.gliding;
         let doubled = new.flip > old.flip;
+        let landed = new.ground.is_some() && old.ground.is_none();
         let kicked = new.kick > old.kick;
         let changes = [
             (doubled, Effect::DoubleJump),
             (kicked, Effect::Kick),
             // 구른 발이 땅에 닿는 소리
-            (new.ground.is_some() && new.stomp != old.stomp && new.stomp == STOMP_TICKS - STOMP_HIT, Effect::Land),
+            (new.ground.is_some() && new.stomp != old.stomp && new.stomp == STOMP_TICKS - STOMP_HIT, Effect::Land(1)),
             (!doubled && !kicked && new.vel.y > 4.0 && new.vel.y - old.vel.y > 4.0, Effect::Jump),
-            (new.ground.is_some() && old.ground.is_none() && old.vel.y < -6.0, Effect::Land),
+            (landed && old.pounding, Effect::Slam),
+            (landed && !old.pounding && old.vel.y < -6.0, Effect::Land(if old.vel.y < -19.0 { 2 } else { usize::from(old.vel.y < -11.0) })),
             (new.dash > old.dash, Effect::Dash),
             (new.cooldown > old.cooldown, Effect::Shoot(world.heroes[i].weapon)),
             (new.hook.is_some() && old.hook.is_none(), Effect::Hook),
+            (punch::unhooked(old, new), Effect::Unhook),
             (changed(new) && !changed(old) && new.dash == 0, Effect::Transform),
             (down(new) && !down(old), Effect::Faint),
         ];

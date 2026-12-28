@@ -160,8 +160,13 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     }
 }
 
-/// 4 떠난다, 5 쇠를 긁는다, 6 뛰거나 헛친다, 7 종, 8 부딪거나 민다, 9 끝을 알린다, 10 별씨, 11 금빛 별씨. `p`는 0에서 1까지다.
+/// 4 떠난다, 5 쇠를 긁는다, 6 뛰거나 헛친다, 7 종, 8 부딪거나 민다, 9 끝을 알린다, 10 별씨, 11 금빛 별씨, 12 레일에 내려선다. `p`는 0에서 1까지다.
 pub fn cue(out: &mut Vec<Instance>, at: Vec3, n: u8, p: f32, seed: u32) {
+    if n == 12 {
+        let foot = at - Vec3::Y * RADIUS;
+        fx::sparks(out, foot, p * 40.0, (14, 6.0), seed);
+        return fx::sprite(out, foot, 1.8, (hex(0xffb060), (1.0 - p * 2.0).max(0.0)), (0, 0.0, 0.0));
+    }
     let (color, count, far) = match n {
         4 => (hex(0x9fe0ec), 16, 4.5),
         5 => return,
