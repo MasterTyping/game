@@ -194,7 +194,15 @@ struct Lit {
 }
 
 fn plate(uv: vec2f, first: i32, level: f32) -> Lit {
-    return Lit(textureSampleLevel(art, smooth_sampler, uv, first, level).rgb, textureSampleLevel(art, smooth_sampler, uv, first + 1, level).rgb, textureSampleLevel(form, smooth_sampler, uv, first / 2, level).g);
+    var moon = textureSampleLevel(art, smooth_sampler, uv, first, level).rgb;
+    var torch = textureSampleLevel(art, smooth_sampler, uv, first + 1, level).rgb;
+    // 문틀의 그림에 구운 붉은 벽돌을 잿빛 돌로 가라앉힌다. 문짝의 나무는 그대로다.
+    if first >= 2 {
+        let gray = vec3f(0.30, 0.60, 0.10);
+        moon = mix(moon, vec3f(dot(moon, gray)), 0.85);
+        torch = mix(torch, dot(torch, gray) * vec3f(1.22, 0.94, 0.66), 0.88);
+    }
+    return Lit(moon, torch, textureSampleLevel(form, smooth_sampler, uv, first / 2, level).g);
 }
 
 fn torch_beat() -> f32 {
@@ -301,11 +309,11 @@ fn ground(q: vec2f, place: i32) -> vec3f {
     let stone = (0.55 + 0.45 * hash(floor(g) + 3.0)) * (0.65 + 0.7 * fbm(q * 7.0)) * mix(0.25, 1.0, joint);
     // 문설주에 걸린 횃불의 웅덩이와, 열린 문틈에서 쏟아져 앞으로 퍼지는 빛
     let side = abs(q.x) - 1.45;
-    let torch = vec3f(1.0, 0.46, 0.16) * exp(-side * side * 1.6 - q.y * 1.3) * torch_beat() * 0.42;
+    let torch = vec3f(0.95, 0.62, 0.36) * exp(-side * side * 1.6 - q.y * 1.3) * torch_beat() * 0.42;
     let wide = 0.03 + sin(min(veil.door.y, 1.57)) * (0.95 + 0.55 * q.y);
     let spill = smoothstep(wide + 0.16 + 0.3 * q.y, wide - 0.05, abs(q.x)) * exp(-q.y * 0.55) * veil.light.w;
     let light = torch + vec3f(0.05, 0.07, 0.11) * exp(-q.x * q.x * 0.5 - q.y * 0.9) + mix(bright(place), vec3f(1.0), 0.25) * (spill * 1.1 + veil.light.x * 0.05 * exp(-dot(q, q)));
-    return stone * vec3f(0.62, 0.55, 0.50) * light;
+    return stone * vec3f(0.50, 0.55, 0.60) * light;
 }
 
 fn gate(p: vec2f, half_high: f32, place: i32) -> Hit {
