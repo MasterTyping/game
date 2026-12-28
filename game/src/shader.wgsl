@@ -1405,8 +1405,8 @@ fn hero_color(in: Varying, color: vec3f, normal: vec3f) -> vec3f {
     // 동물은 얼굴에 가릴 살이 없다.
     let kid = (in.form >> 4u & 3u) == 0u;
     let p = in.local;
-    // 앞머리는 얼굴보다 앞에 있어 함께 물든다.
-    let face = f32(kid) * smoothstep(0.125, 0.105, abs(p.x)) * smoothstep(0.65, 0.67, p.y) * smoothstep(0.86, 0.84, p.y) * smoothstep(-0.01, -0.04, p.z) * smoothstep(-0.120, -0.108, p.z);
+    // 받은 모형은 머리가 살짝 오른쪽에 있다.
+    let face = f32(kid) * smoothstep(0.10, 0.085, abs(p.x - 0.03)) * smoothstep(0.735, 0.75, p.y) * smoothstep(0.89, 0.875, p.y) * smoothstep(0.0, -0.02, p.z);
     // 새는 바탕이 밝아서 그대로 물들이면 색이 뜬다.
     let bright = select(1.25, 0.72, (in.form >> 4u & 3u) == 2u);
     return dressed(color, in.form & 15u, p, normal, face, bright);
@@ -1437,7 +1437,7 @@ fn hero_light(in: Varying, lit: vec3f, normal: vec3f, view: vec3f) -> vec3f {
     if (part == 0.0) {
         return color;
     }
-    let tall = select(1.25, 1.8, (in.form >> 4u & 3u) != 1u);
+    let tall = select(1.25, 1.5, (in.form >> 4u & 3u) != 1u);
     let height = (in.local.y + 0.5) / tall + (noise(in.local * 6.0) - 0.5) * 0.14;
     let after = part > 0.5;
     let sweep = select(smoothstep(0.08, 0.40, part), smoothstep(0.52, 0.80, part), after) * 1.3 - 0.12;

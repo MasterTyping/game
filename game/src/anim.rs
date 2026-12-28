@@ -1,4 +1,4 @@
-//! 뼈대와 동작. 동작은 `assets/heroes.py`가 GLB에 담고, 여기서 캐릭터의 상태에 맞게 고르고 섞는다.
+//! 뼈대와 동작. 동작은 `assets/wanderers.py`와 `heroes.py`가 GLB에 담고, 여기서 캐릭터의 상태에 맞게 고르고 섞는다.
 
 use glam::{Mat3, Mat4, Quat, Vec2, Vec3};
 use gltf::animation::util::ReadOutputs;
@@ -144,6 +144,9 @@ struct Joint {
     parent: Option<usize>,
     at: Vec3,
     turn: Quat,
+    /// 모든 관절이 `turn`인 자세, 곧 두 팔을 옆으로 뻗고 곧게 선 자세에서 뼈의 자리.
+    rest: Mat4,
+    /// 정점을 묶은 자세에서 뼈의 자리. 주인공은 팔을 내리고 한 발을 내디딘 채 묶여 있어 `rest`와 다르다.
     inverse_bind: Mat4,
 }
 
@@ -196,21 +199,27 @@ impl Skeleton {
         let skin = file.skins().next().expect("GLB에 뼈대가 없습니다");
         let nodes: Vec<_> = skin.joints().collect();
         let binds = skin.reader(|_| blob).read_inverse_bind_matrices().expect("뼈대의 기본 자세가 없습니다");
-        let joints: Vec<_> = nodes
+        let mut joints: Vec<_> = nodes
             .iter()
             .zip(binds)
             .map(|(node, bind)| {
                 let (at, turn, _) = node.transform().decomposed();
+                let parent = nodes.iter().position(|n| n.children().any(|c| c.index() == node.index()));
                 Joint {
                     name: node.name().expect("이름 없는 뼈").to_owned(),
-                    parent: nodes.iter().position(|n| n.children().any(|c| c.index() == node.index())),
+                    parent,
                     at: at.into(),
-                    turn: Quat::from_array(turn),
+                    turn: if parent.is_none() { Quat::from_array(turn) } else { Quat::IDENTITY },
+                    rest: Mat4::IDENTITY,
                     inverse_bind: Mat4::from_cols_array_2d(&bind),
                 }
             })
             .collect();
         assert!(joints.iter().enumerate().all(|(i, j)| j.parent.is_none_or(|p| p < i)), "뼈의 순서가 맞지 않습니다");
+        for i in 0..joints.len() {
+            let local = Mat4::from_rotation_translation(joints[i].turn, joints[i].at);
+            joints[i].rest = joints[i].parent.map_or(local, |p| joints[p].rest * local);
+        }
         let motions = CLIPS
             .iter()
             .map(|clip| {
@@ -240,6 +249,31 @@ impl Skeleton {
     /// `Look::bones`에서 그 뼈의 자리.
     pub fn joint(&self, name: &str) -> usize {
         self.joints.iter().position(|j| j.name == name).expect("없는 뼈")
+    }
+
+    /// 곧게 선 자세에서 잰 자리를 `Look::bones`가 옮기는 자리로 바꾼다.
+    pub fn bound(&self, joint: usize) -> Mat4 {
+        self.joints[joint].inverse_bind.inverse() * self.joints[joint].rest.inverse()
+    }
+
+    /// 곧게 선 자세에서 관절의 자리.
+    fn rest(&self, name: &str) -> Vec3 {
+        self.joints[self.joint(name)].rest.w_axis.truncate()
+    }
+
+    /// 직접 만든 자세는 엉덩이 0.24, 발목 -0.41, 어깨 0.60인 몸에서 쟀다. 이 몸에 맞는 엉덩이 높이.
+    fn seat(&self, y: f32) -> f32 {
+        (y + 0.5) * (self.joints[0].at.y + 0.5) / 0.74 - 0.5
+    }
+
+    /// 그 몸에서 잰 발목의 자리를 이 몸에 맞춘다.
+    fn sole(&self, at: Vec3) -> Vec3 {
+        at + Vec3::Y * (self.rest("FootR").y + 0.41)
+    }
+
+    /// 그 몸에서 잰 손의 자리를 이 몸에 맞춘다.
+    fn arm(&self, at: Vec3) -> Vec3 {
+        at + Vec3::Y * (self.rest("ArmR").y - 0.60)
     }
 
     fn length(&self, clip: Clip) -> f32 {
@@ -319,15 +353,16 @@ impl Skeleton {
         let v = Vec3::new;
         let mut pose = self.still(Clip::Guard, 0.0);
         pose.hips = key(v(0.0, 0.17, 0.06), v(0.0, 0.12, -0.04), v(0.0, -0.04, -0.08));
+        pose.hips.y = self.seat(pose.hips.y);
         // 엉덩이, 허리, 가슴, 머리를 앞뒤로 젖힌 정도와, 허리를 튼 정도.
-        let bend = key(v(0.10, 0.30, 0.0), v(-0.14, -0.10, 0.0), v(-0.30, -0.42, 0.0));
+        let bend = key(v(0.10, 0.30, 0.0), v(-0.14, -0.10, 0.0), v(-0.28, -0.34, 0.0));
         let twist = key(Vec3::X * -0.25, Vec3::ZERO, Vec3::X * 0.2).x;
         for (name, turn) in [("Hips", bend.x), ("Spine", bend.y * 0.8), ("Chest", bend.y * 0.6), ("Head", -(bend.x + bend.y) * 0.9)] {
             let i = self.joint(name);
             pose.turns[i] = Quat::from_rotation_y(if name == "Spine" { twist } else { 0.0 }) * Quat::from_rotation_x(turn) * self.joints[i].turn;
         }
-        self.step(&mut pose, "L", key(v(-0.13, -0.41, -0.06), v(-0.13, -0.34, -0.24), v(-0.14, -0.41, -0.30)));
-        self.step(&mut pose, "R", key(v(0.14, -0.41, 0.16), v(0.14, -0.40, 0.20), v(0.15, -0.36, 0.28)));
+        self.step(&mut pose, "L", self.sole(key(v(-0.13, -0.41, -0.06), v(-0.13, -0.34, -0.24), v(-0.14, -0.41, -0.30))));
+        self.step(&mut pose, "R", self.sole(key(v(0.14, -0.41, 0.16), v(0.14, -0.40, 0.20), v(0.15, -0.36, 0.28))));
         // 손은 가슴을 따라 움직인다.
         let chest = self.matrices(&pose)[self.joint("Chest")];
         let turn = Quat::from_mat4(&chest);
@@ -335,6 +370,8 @@ impl Skeleton {
         let tip = key(v(0.20, 0.95, 0.10), v(0.0, 0.45, -0.90), v(0.0, -0.15, -1.0)).normalize();
         let ahead = (wrist - v(0.0, 0.62, 0.0) - Vec3::Y * 0.2).reject_from_normalized(tip).normalize();
         let grip = turn * Quat::from_mat3(&Mat3::from_cols(ahead, ahead.cross(tip), -tip));
+        // 팔이 길어진 만큼 더 앞을 찍는다.
+        let wrist = self.arm(wrist) * v(1.0, 1.0, 1.3);
         let pose = self.reach(&pose, "R", chest.transform_point3(wrist), grip);
         // 왼손은 바로 밑을 쥔다. 왼손의 손끝은 -x다.
         let left = turn * Quat::from_mat3(&Mat3::from_cols(-ahead, tip.cross(ahead), -tip));
@@ -393,9 +430,9 @@ impl Skeleton {
         }
         let chest = self.joint("Chest");
         pose.turns[chest] = Quat::from_rotation_y(-0.5) * Quat::from_rotation_x(-0.25);
-        pose.hips = Vec3::new(0.0, -0.18, 0.06);
-        self.step(&mut pose, "L", Vec3::new(-0.13, -0.41, -0.16));
-        self.step(&mut pose, "R", Vec3::new(0.16, -0.36, 0.30));
+        pose.hips = Vec3::new(0.0, self.seat(-0.18), 0.06);
+        self.step(&mut pose, "L", self.sole(Vec3::new(-0.13, -0.41, -0.16)));
+        self.step(&mut pose, "R", self.sole(Vec3::new(0.16, -0.36, 0.30)));
         let fist = Quat::from_mat3(&Mat3::from_cols(Vec3::Y, Vec3::NEG_X, Vec3::Z));
         let pose = self.reach(&pose, "L", Vec3::new(-0.10, -0.40, -0.36), fist);
         let up = Quat::from_mat3(&Mat3::from_cols(Vec3::new(0.6, 0.5, 0.6).normalize(), Vec3::Y, Vec3::Z));
@@ -406,14 +443,14 @@ impl Skeleton {
     fn darting(&self) -> Pose {
         let pose = self.still(Clip::Whirl, 22.0);
         let back = Quat::from_rotation_y(-0.9);
-        self.reach(&pose, "R", Vec3::new(0.34, 0.36, 0.30), back)
+        self.reach(&pose, "R", self.arm(Vec3::new(0.34, 0.36, 0.30)), back)
     }
 
     /// 거친 벽(-z)에 왼손과 두 발을 붙이고 미끄러지는 자세.
     fn clinging(&self) -> Pose {
         let mut pose = self.still(Clip::Tuck, 0.0);
         pose.turns[0] = Quat::from_rotation_y(-0.35) * Quat::from_rotation_x(0.12);
-        pose.hips = Vec3::new(0.0, 0.16, -0.06);
+        pose.hips = Vec3::new(0.0, self.seat(0.16), -0.06);
         self.step(&mut pose, "L", Vec3::new(-0.10, -0.32, -0.40));
         self.step(&mut pose, "R", Vec3::new(0.14, -0.02, -0.40));
         for side in ["L", "R"] {
@@ -423,7 +460,7 @@ impl Skeleton {
             pose.turns[foot] = parent.inverse() * Quat::from_rotation_x(1.05) * self.joints[foot].turn;
         }
         let flat = Quat::from_mat3(&Mat3::from_cols(Vec3::NEG_Y, Vec3::NEG_Z, Vec3::X));
-        let pose = self.reach(&pose, "L", Vec3::new(-0.14, 0.78, -0.40), flat);
+        let pose = self.reach(&pose, "L", self.arm(Vec3::new(-0.14, 0.78, -0.40)), flat);
         self.reach(&pose, "R", Vec3::new(0.44, 0.42, 0.10), Quat::from_rotation_z(-0.5) * Quat::from_rotation_y(-0.5))
     }
 
@@ -465,7 +502,7 @@ impl Skeleton {
         let [arm, fore, hand] = ["Arm", "Fore", "Hand"].map(|part| self.joint(&format!("{part}{side}")));
         let out = if side == "R" { Vec3::X } else { Vec3::NEG_X };
         let world = self.world(&pose);
-        let rest = |i: usize| self.joints[i].inverse_bind.inverse();
+        let rest = |i: usize| self.joints[i].rest;
         let (upper, lower) = ((rest(fore).w_axis - rest(arm).w_axis).length(), (rest(hand).w_axis - rest(fore).w_axis).length());
 
         let way = to - world[arm].w_axis.truncate();
@@ -489,9 +526,9 @@ impl Skeleton {
     /// 오른손에 쥔 대롱의 자리. `bones`는 `Look::bones`다.
     pub fn wand(&self, bones: &[Mat4]) -> Mat4 {
         let hand = self.joint("HandR");
-        let palm = self.joints[hand].inverse_bind.inverse().w_axis.truncate() + Vec3::X * 0.05;
+        let palm = self.rest("HandR") + Vec3::X * 0.06;
         let turn = Quat::from_mat3(&Mat3::from_cols(Vec3::NEG_Y, Vec3::NEG_Z, Vec3::X));
-        bones[hand] * Mat4::from_scale_rotation_translation(Vec3::splat(WAND_SIZE), turn, palm) * Mat4::from_translation(Vec3::Y * 0.3)
+        bones[hand] * self.bound(hand) * Mat4::from_scale_rotation_translation(Vec3::splat(WAND_SIZE), turn, palm) * Mat4::from_translation(Vec3::Y * 0.3)
     }
 }
 
@@ -1277,8 +1314,12 @@ fn gait(speed: f32) -> (Clip, Clip, f32) {
 
 /// 두 발바닥의 앞뒤 네 자리.
 fn soles(skeleton: &Skeleton, pose: &Pose) -> [Vec3; 4] {
-    let bones = skeleton.matrices(pose);
-    [("FootL", -0.066, -0.13), ("FootL", -0.066, 0.05), ("FootR", 0.066, -0.13), ("FootR", 0.066, 0.05)].map(|(name, x, z)| bones[skeleton.joint(name)].transform_point3(Vec3::new(x, -0.49, z)))
+    let world = skeleton.world(pose);
+    [("FootL", -0.13), ("FootL", 0.05), ("FootR", -0.13), ("FootR", 0.05)].map(|(name, z)| {
+        let foot = skeleton.joint(name);
+        let sole = skeleton.rest(name).with_y(-0.49) + Vec3::Z * z;
+        (world[foot] * skeleton.joints[foot].rest.inverse()).transform_point3(sole)
+    })
 }
 
 /// 땅을 딛은 발이 한 바퀴에 몸을 밀고 가는 거리들. 가장 낮은 자리를 딛은 자리로 본다.
@@ -1327,8 +1368,9 @@ fn running(skeleton: &Skeleton, speed: f32, clock: f32, stride: f32) -> Pose {
     pose
 }
 
-/// 꼬리와 귀가 몸을 뒤늦게 따라가게 한다. x는 위아래, y는 좌우다.
+/// 꼬리와 귀와 외투 자락이 몸을 뒤늦게 따라가게 한다. x는 위아래, y는 좌우다.
 fn trail(skeleton: &Skeleton, pose: &mut Pose, sway: Vec2) {
+    drape(skeleton, pose, sway);
     for (joint, turn) in skeleton.joints.iter().zip(&mut pose.turns) {
         let (pitch, yaw) = match joint.name.as_str() {
             "Tail1" => (0.5, 0.5),
@@ -1337,6 +1379,29 @@ fn trail(skeleton: &Skeleton, pose: &mut Pose, sway: Vec2) {
             _ => continue,
         };
         *turn = Quat::from_rotation_y(sway.y * yaw) * Quat::from_rotation_x(sway.x * pitch) * *turn;
+    }
+}
+
+/// 외투의 뒷자락은 뒤로 간 다리에, 옆자락은 제 쪽 다리에 밀린다. 달리면 뒤로 날리고 떨어지면 들린다.
+fn drape(skeleton: &Skeleton, pose: &mut Pose, sway: Vec2) {
+    if !skeleton.joints.iter().any(|j| j.name == "CoatB1") {
+        return;
+    }
+    // 다리가 앞으로 나간 각과 오른쪽으로 벌어진 각. 관절에서는 y가 앞이고 z가 위다.
+    let [left, right] = ["ThighL", "ThighR"].map(|name| {
+        let way = pose.turns[skeleton.joint(name)] * Vec3::NEG_Z;
+        Vec2::new(way.y.atan2(-way.z).clamp(-1.3, 1.3), way.x.clamp(-1.0, 1.0).asin())
+    });
+    let blown = sway.x.abs() * 0.8;
+    let flare = (-sway.x).max(0.0) * 0.5;
+    let swing = sway.y * 0.35;
+    let back = left.x.min(right.x).min(0.0) * 0.9 - blown;
+    let side = |leg: Vec2, out: f32| Vec2::new(leg.x * 0.55 - blown * 0.8, (leg.y * out).max(0.0) * out * 0.8 + out * flare);
+    for (panel, turn) in [("B", Vec2::new(back, 0.0)), ("L", side(left, -1.0)), ("R", side(right, 1.0))] {
+        for (n, part) in [("1", 0.7), ("2", 0.45)] {
+            // y축으로 돌리면 자락이 왼쪽으로 간다.
+            pose.turns[skeleton.joint(&format!("Coat{panel}{n}"))] = Quat::from_rotation_y((swing - turn.y) * part) * Quat::from_rotation_x(turn.x * part);
+        }
     }
 }
 
@@ -1490,8 +1555,8 @@ mod tests {
                     let bones = skeleton.matrices(&skeleton.pushing(&skeleton.looped(clip, i as f32 / 10.0), ball));
                     for (side, s) in [("L", -1.0), ("R", 1.0)] {
                         let hand = skeleton.joint(&format!("Hand{side}"));
-                        let wrist = skeleton.joints[hand].inverse_bind.inverse().w_axis.truncate();
-                        let gap = bones[hand].transform_point3(wrist + Vec3::X * s * 0.06).distance(palm(ball, s));
+                        let wrist = skeleton.rest(&format!("Hand{side}"));
+                        let gap = (bones[hand] * skeleton.bound(hand)).transform_point3(wrist + Vec3::X * s * 0.06).distance(palm(ball, s));
                         assert!(gap < 0.2, "{far} {clip:?} {i} {side}: 손이 공에서 {gap} 떨어졌다");
                     }
                 }
@@ -1544,27 +1609,41 @@ mod tests {
     }
 
     #[test]
+    fn the_coat_stays_behind_the_legs() {
+        for glb in [ONE, TWO] {
+            let skeleton = Skeleton::load(glb);
+            for (clip, speed) in [(Clip::Walk, 0.0), (Clip::Jog, 0.2), (Clip::Sprint, 0.5)] {
+                for i in 0..20 {
+                    let mut pose = skeleton.looped(clip, i as f32 / 20.0);
+                    trail(&skeleton, &mut pose, Vec2::X * speed);
+                    let world = skeleton.world(&pose);
+                    let at = |name| world[skeleton.joint(name)].w_axis.truncate();
+                    let knee = at("ShinL").z.max(at("ShinR").z);
+                    assert!(at("CoatB2").z > knee - 0.06, "{clip:?} {i}: 자락 {}이 무릎 {knee}을 뚫었다", at("CoatB2").z);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn clips_fit_the_models() {
         for (glb, clips) in [(ONE, &CLIPS[..]), (TWO, &CLIPS), (CAT, &[Clip::Sprint, Clip::Air]), (BIRD, &[Clip::Glide])] {
             let skeleton = Skeleton::load(glb);
-            // 기본 자세의 정점은 제자리에 있어야 한다.
+            // 곧게 선 자세에서 두 다리는 바닥에 닿고, 묶은 자세와는 회전만 다르다.
             let rest = Pose { hips: skeleton.joints[0].at, turns: skeleton.joints.iter().map(|j| j.turn).collect() };
-            assert!(skeleton.matrices(&rest).iter().all(|m| m.abs_diff_eq(Mat4::IDENTITY, 1e-3)));
+            for (i, m) in skeleton.matrices(&rest).iter().enumerate() {
+                assert!((*m * skeleton.bound(i)).abs_diff_eq(Mat4::IDENTITY, 1e-3), "{}", skeleton.joints[i].name);
+            }
             for &clip in clips {
                 assert!(!skeleton.motions[clip as usize].tracks.is_empty(), "{clip:?} 동작이 없다");
             }
             if clips.len() < CLIPS.len() {
                 continue;
             }
-            let sole = Vec3::new(0.066, -0.49, 0.0);
-            let foot = |side| skeleton.joints.iter().position(|j| j.name == format!("Foot{side}")).unwrap();
             for clip in [Clip::Idle, Clip::Walk, Clip::Jog, Clip::Sprint, Clip::Land, Clip::Dance] {
                 for i in 0..=20 {
-                    let bones = skeleton.matrices(&skeleton.looped(clip, i as f32 / 20.0));
-                    let right = bones[foot("R")].transform_point3(sole).y;
-                    let left = bones[foot("L")].transform_point3(sole * Vec3::new(-1.0, 1.0, 1.0)).y;
-                    let low = right.min(left);
-                    assert!((-0.62..-0.25).contains(&low), "{clip:?} {i}: 발이 {low}에 있다");
+                    let low = skeleton.low(&skeleton.looped(clip, i as f32 / 20.0));
+                    assert!((-0.62..-0.2).contains(&low), "{clip:?} {i}: 발이 {low}에 있다");
                 }
             }
         }

@@ -88,7 +88,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level, at: f32) {
                 h if h > 2.0 => [RuinWallA, RuinWallB, RuinWallC][(random(seed) * 3.0) as usize % 3],
                 _ => [RuinLowA, RuinLowB][(random(seed) * 2.0) as usize % 2],
             };
-            let spin = if random(seed + 9) < 0.5 { PI } else { 0.0 };
+            let spin = if random(seed.wrapping_add(9)) < 0.5 { PI } else { 0.0 };
             stone(out, shape, west + a.lerp(b, (k as f32 + 0.5) / count), turn * Quat::from_rotation_y(spin), Vec3::new(long / count / piece, 1.0, 1.0));
         }
         for p in [a, b] {
