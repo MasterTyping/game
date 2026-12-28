@@ -147,7 +147,7 @@ pub(crate) fn lattice(out: &mut Vec<Instance>, b: &Block) {
     // 너머의 것을 살이 가리지 않게 창을 크게 낸다.
     let cell = 4.5;
     for (at, size) in devices::cells([wide, tall], [cell, cell]) {
-        rig.turned(LeadedPane, turn * at, turn, (size * cell / 2.0).with_z((thick / 0.2).clamp(1.0, 2.2)), Vec3::ONE);
+        rig.turned(LeadedPane, turn * at, turn, (size * cell / 2.0).with_z((thick / 0.2).clamp(1.0, 2.2)), Vec3::splat(0.6));
     }
 }
 

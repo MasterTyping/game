@@ -21,7 +21,7 @@ use crate::links::Links;
 use crate::hud::COLORS;
 use crate::puppet::{Puppet, Stage, Troupe};
 use crate::outside;
-use crate::render::{BUBBLE, CRYSTAL, ENERGY, FACET, GLOW, GRASS, Instance, LUCENT, PILLAR, PLAIN, PRICED, RUNE, SKY, Sky, SOFT, SPRITE, STONE, TERRAIN, UNCAST, WHOLE};
+use crate::render::{BUBBLE, CLOTH, CRYSTAL, ENERGY, FACET, FROZEN, GLOW, GRASS, Instance, LUCENT, PANE, PILLAR, PLAIN, PRICED, RUNE, SKY, SOLID, Sky, SOFT, SPRITE, STONE, TERRAIN, UNCAST, WHOLE};
 use crate::shapes::Shape::{self, *};
 
 pub(crate) const WHITE: u32 = 0xfff8ea;
@@ -1251,7 +1251,7 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
         let orb = at + Vec3::Y * 1.88;
         if floor.camp == Some(i) {
             let wave = Quat::from_rotation_y((time * 3.0).sin() * 0.18);
-            out.push(Instance { form: LUCENT, ..instance(SaveFlag, at + Vec3::new(0.16, 0.8, 0.0), wave, Vec3::ONE, hex(0xffb52e).extend(1.0), PLAIN) });
+            out.push(Instance { form: CLOTH, ..instance(SaveFlag, at + Vec3::new(0.16, 0.8, 0.0), wave, Vec3::ONE, hex(0xc08a34).extend(1.0), PLAIN) });
             out.push(instance(Ball, orb, Quat::IDENTITY, Vec3::splat(0.38 + (time * 4.0).sin() * 0.03), hex(0xffd98a).extend(1.0), GLOW));
             fx::sprite(out, orb, 2.2, (hex(0xffb347), 0.7), (0, 0.0, 0.0));
         } else {
@@ -1442,7 +1442,7 @@ pub fn actors(
     for b in world.level.blocks.iter().filter(|b| b.look == Look::Barrier) {
         // 유리는 창살보다 얇아야 쇠가 뿌옇게 묻히지 않는다.
         let (turn, [wide, tall, _]) = devices::flat(b.half);
-        out.push(instance(Box, b.center, b.rot * turn, Vec3::new(wide, tall, 0.04), Vec4::new(0.55, 0.78, 0.92, 0.09), GLOW));
+        out.push(Instance { form: PANE, ..instance(Box, b.center, b.rot * turn, Vec3::new(wide, tall, 0.04), Vec4::new(0.55, 0.78, 0.92, 0.09), GLOW) });
     }
     only(&mut out, &world.level, world.room());
     (out, bones)
@@ -1479,12 +1479,12 @@ pub(crate) fn blocks(out: &mut Vec<Instance>, world: &World) {
                 rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, size, hex(0x6e7276));
                 (-2..=2).for_each(|i| rooms::lamp(rig.out, b.center + b.rot * Vec3::new(i as f32 * 4.0, -1.5, 0.0), b.rot, 0.5));
             }
-            Look::Crystal => devices::ice(&mut rig, b.half),
+            Look::Crystal => devices::ice(&mut rig, b.half, FROZEN),
             // 언 회오리도 돌기둥처럼 솟지만 얼음이다.
-            Look::Pillar(_) if world.level.floor.as_ref().and_then(|f| f.spells.ice.as_ref()).is_some_and(|p| (p.foot - b.center).with_y(0.0).length() < 0.01) => devices::ice(&mut rig, b.half),
+            Look::Pillar(_) if world.level.floor.as_ref().and_then(|f| f.spells.ice.as_ref()).is_some_and(|p| (p.foot - b.center).with_y(0.0).length() < 0.01) => devices::ice(&mut rig, b.half, SOLID),
             Look::Pillar(_) => spells::pillar(&mut rig, world),
             Look::Vine => spells::vine(&mut rig, b.half, world),
-            Look::Ice => devices::ice(&mut rig, b.half),
+            Look::Ice => devices::ice(&mut rig, b.half, SOLID),
             Look::Cracked => spells::cracked(&mut rig, b.half, theme.map_or((STONE, Vec3::ONE), |t| (t.wall.0, hex(t.wall.1)))),
             Look::Gate(group) if crate::crystal::petal(&mut rig, world, n, group) => {}
             Look::Gate(group) => {

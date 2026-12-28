@@ -11,7 +11,7 @@ use crate::devices;
 use crate::forms;
 use crate::fx::{self, Bulk, Style};
 use crate::models::{Rig, hex, instance, random};
-use crate::render::{BUBBLE, CRYSTAL, GLOW, Instance, PLAIN, RUNE, RUNNING, SOFT, STONE};
+use crate::render::{BUBBLE, CRYSTAL, GLOW, Instance, PLAIN, RUNE, RUNNING, SOFT, SOLID, STONE};
 use crate::shapes::Shape::*;
 
 /// 땅속에서 막 솟은 돌에 밴 흙과 습기.
@@ -264,7 +264,7 @@ pub fn draw(out: &mut Vec<Instance>, world: &World, t: f32, time: f32) {
     for m in floor.movers.iter().filter(|m| m.frost.holds(tick)) {
         let b = &world.level.blocks[m.block];
         let mut rig = Rig::new(out, b.center, b.rot);
-        devices::ice(&mut rig, b.half + 0.07);
+        devices::ice(&mut rig, b.half + 0.07, SOLID);
     }
     for b in floor.blades.iter().filter(|b| b.frost.holds(tick)) {
         shell(out, b.at(tick), b.radius * 2.5, b.frost.left(tick));

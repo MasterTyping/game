@@ -7,7 +7,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::models::{Rig, hex, instance, random};
 use crate::fx::{self, Bulk, Style};
-use crate::render::{CRYSTAL, ENERGY, FROZEN, GLOW, Instance, PLAIN, STONE, WOOD};
+use crate::render::{CRYSTAL, ENERGY, GLOW, Instance, PLAIN, STONE, WOOD};
 use crate::shapes::Shape::{self, *};
 
 /// 넓은 면을 크기가 `cell`에 가까운 칸으로 나눈다. 칸의 가운데와, `cell`에 곱할 배율이다.
@@ -190,12 +190,12 @@ pub fn rough(rig: &mut Rig, half: Vec3) {
     }
 }
 
-/// 대시로 깨는 얼음. 누운 것은 딛는 바닥이다. 무늬는 셰이더가 온 세상의 자리로 그려 이어 붙인 자국이 없다.
-pub fn ice(rig: &mut Rig, half: Vec3) {
+/// 얼음. `form`은 대시로 깨면 `FROZEN`, 아니면 `SOLID`다. 누운 것은 딛는 바닥이다. 무늬는 셰이더가 온 세상의 자리로 그려 이어 붙인 자국이 없다.
+pub fn ice(rig: &mut Rig, half: Vec3, form: u32) {
     let (turn, [wide, tall, thick]) = flat(half);
     // 가장자리의 서리를 그리도록 크기의 절반을 색 자리에 넘긴다.
     let size = Vec3::new(wide, tall, thick);
-    rig.out.push(Instance { form: FROZEN, ..instance(Box, rig.at, rig.rot * turn, size, (size / 2.0).extend(1.0), CRYSTAL) });
+    rig.out.push(Instance { form, ..instance(Box, rig.at, rig.rot * turn, size, (size / 2.0).extend(1.0), CRYSTAL) });
     if half.y >= 0.6 {
         for (n, (at, size)) in cells([wide, 1.0], [2.0, 1.0]).enumerate() {
             let flip = if random(n as u32 + 40) < 0.5 { -1.0 } else { 1.0 };
