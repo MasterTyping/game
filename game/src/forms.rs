@@ -155,7 +155,8 @@ fn spots(shape: Shape) -> Spots {
             arms: [spot("ArmL", [-0.30, 0.16, 0.0], none, 0.8), spot("ArmR", [0.30, 0.16, 0.0], none, 0.8)],
         },
         _ => Spots {
-            head: spot("Head", [0.0, 0.89, 0.0], none, 0.38),
+            // 2P의 머리 장식은 고깔의 챙 위에 얹는다.
+            head: if let Two = shape { spot("Head", [0.0, 0.80, 0.0], none, 0.42) } else { spot("Head", [0.0, 0.89, 0.0], none, 0.38) },
             back: spot("Chest", [0.0, 0.55, 0.11], none, 0.7),
             waist: spot("Hips", [0.0, 0.38, 0.0], none, 0.66),
             arms: [spot("Chest", [-0.14, 0.66, 0.04], none, 0.5), spot("Chest", [0.14, 0.66, 0.04], none, 0.5)],

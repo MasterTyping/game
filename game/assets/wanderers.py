@@ -1,4 +1,4 @@
-"""받은 캐릭터 모형을 게임에 맞게 줄이고, 두 주인공에게는 뼈대와 동작을 붙인다. 1P는 검사, 2P는 외투의 여인이다.
+"""받은 캐릭터 모형을 게임에 맞게 줄이고, 두 주인공에게는 뼈대와 동작을 붙인다. 1P는 검사, 2P는 마법사다.
 
 Blender MCP의 `execute_blender_code`에서 이 파일을 읽어 `hero("one", ...)`, `base(...)`를 부른다. 빈 장면이어야 한다.
 
@@ -284,7 +284,7 @@ def flat(name, colors):
 
 
 def adorn(who, o):
-    """인물마다의 표식. 여인은 새의 깃을 어깨와 머리에 두르고, 검사는 고양이의 방울을 목에 건다."""
+    """인물마다의 표식. 마법사는 새의 깃을 어깨에 두르고 깃 꽂은 고깔을 쓰고, 검사는 고양이의 방울을 목에 건다."""
     p = points(o)
     tree = BVHTree.FromPolygons([tuple(v) for v in p], [tuple(f.vertices) for f in o.data.polygons])
     near = KDTree(len(p))
@@ -332,12 +332,41 @@ def adorn(who, o):
                 out = normal if normal.dot(side) > 0 else side
                 down = (-Z + side * 0.12) - out * (-Z + side * 0.12).dot(out)
                 feather(hit + out * 0.0035, down, (out + side * 0.6), long, wide, color)
-        # 왼쪽 귀 뒤의 머리 깃 셋과 구슬.
-        hit = tree.ray_cast(Vector((-0.3, 0.012, 0.448)), X)[0]
-        for tilt, long, color in ((-28, 0.070, (1, 2)), (0, 0.082, (3, 2)), (26, 0.064, (0, 1))):
-            a = math.radians(tilt)
-            feather(hit - X * 0.002, Vector((-0.45, -math.cos(a) * 0.8, math.sin(a) * 0.8 + 0.25)), Vector((-1, 0.2, 0.1)), long, 0.019, color)
-        ball(hit - X * 0.003, 0.0075, 4)
+        # 챙 넓은 고깔. 가운데가 정수리이고, 얼굴이 보이게 앞을 들어 뒤로 기울였다.
+        crown, tilt = Vector((-0.004, 0.004, 0.462)), about(Z, -8) @ about(X, 11)
+
+        def lathe(rows):
+            """(높이, 반지름, 뒤로 옮긴 만큼, 옆으로 옮긴 만큼, 물결, 색)을 잇는 돌림판."""
+            loops = []
+            for high, wide, back, side, wave, _ in rows:
+                turns = [math.tau * i / 40 for i in range(40)]
+                loops.append([mesh.verts.new(crown + tilt @ Vector((math.sin(a) * wide + side, math.cos(a) * wide - back, high + wave * math.cos(2 * a + 0.5) + wave * 0.5 * math.sin(3 * a)))) for a in turns])
+            for a, b, row in zip(loops, loops[1:], rows[1:]):
+                for i in range(40):
+                    mesh.faces.new((a[i], a[(i + 1) % 40], b[(i + 1) % 40], b[i])).material_index = row[5]
+        # 끝은 뒤와 옆으로 꺾여 처진다. 앞에서도 뾰족하게 보인다.
+        cone = [(0, 0.080, 0, 0), (0.030, 0.076, 0.002, 0), (0.052, 0.064, 0.005, 0.001), (0.060, 0.063, 0.007, 0.002), (0.090, 0.047, 0.014, 0.006), (0.098, 0.047, 0.017, 0.008), (0.126, 0.032, 0.028, 0.020),
+                (0.143, 0.025, 0.039, 0.035), (0.149, 0.019, 0.050, 0.055), (0.142, 0.012, 0.060, 0.074), (0.128, 0.002, 0.066, 0.087)]
+        lathe([(*row, 0.0, 0) for row in cone])
+        lathe([(0.002, 0.0805, 0, 0, 0, 3), (0.004, 0.0830, 0, 0, 0, 3), (0.022, 0.0810, 0.001, 0, 0, 3), (0.024, 0.0780, 0.001, 0, 0, 3)])
+        # 챙은 밖으로 갈수록 처진다. 납작하면 옆에서 볼 때 윤곽의 빛이 챙을 다 덮는다.
+        lathe([(0.003, 0.078, 0, 0, 0, 0), (-0.001, 0.100, 0, 0, 0.003, 0), (-0.011, 0.128, 0, 0, 0.007, 0), (-0.027, 0.154, 0, 0, 0.011, 0), (-0.031, 0.158, 0, 0, 0.0115, 4)])
+        # 챙의 안감.
+        lathe([(-0.001, 0.078, 0, 0, 0, 3), (-0.005, 0.100, 0, 0, 0.003, 3), (-0.015, 0.128, 0, 0, 0.007, 3), (-0.031, 0.155, 0, 0, 0.0115, 3)])
+        # 모자 속의 머리는 모자보다 작게 누른다.
+        for v in o.data.vertices:
+            at = tilt.inverted() @ (v.co - crown)
+            far = math.hypot(at.x, at.y)
+            if at.z > -0.006 and far < 0.13:
+                room = float(np.interp(at.z, [row[0] for row in cone[:7]], [row[1] - row[2] for row in cone[:7]])) - 0.007
+                at.x, at.y = at.x * min(1, room / max(far, 1e-6)), at.y * min(1, room / max(far, 1e-6))
+                v.co = crown + tilt @ Vector((at.x, at.y, min(at.z, 0.05)))
+        # 왼쪽 띠에 꽂은 깃 셋과 놋쇠 단추.
+        pin = crown + tilt @ Vector((-0.062, 0.056, 0.014))
+        out = tilt @ Vector((-0.75, 0.65, 0.1))
+        for high, long, color in ((0.10, 0.088, (0, 1)), (0.42, 0.104, (3, 2)), (0.78, 0.082, (1, 2))):
+            feather(pin + out * 0.002, tilt @ Vector((-0.55, -0.75, high)), Vector((-1, 0.3, 0.2)), long, 0.024, color)
+        ball(pin + out * 0.002, 0.0135, 4, 0.6), ball(pin + out * 0.008, 0.0085, 2, 0.7)
         # 가슴의 초승달 돋을새김을 덮는 단추.
         hit = front(-0.024, 0.241)
         ball(hit, 0.0150, 4, 0.45), ball(hit + Y * 0.004, 0.0100, 3, 0.55)
@@ -799,7 +828,7 @@ CLIPS = {
     "Guard": (0, "Sword_Idle", 0), "Struck": (1, "Hit_Knockback", 9), "Skid": (1, "Shield_Dash_RM", 6), "Spring": (1, "NinjaJump_Start", 8),
 }
 OWN_CLIPS = {
-    # 검사는 이기면 팔짱을 끼고, 여인은 걸음부터 격식을 차린다.
+    # 검사는 이기면 팔짱을 끼고, 마법사는 걸음부터 격식을 차린다.
     "one": {"Dance": (1, "Idle_FoldArms_Loop", 0)},
     "two": {"Walk": (0, "Walk_Formal_Loop", 0)},
 }
@@ -984,12 +1013,29 @@ def swordsman(clips, body):
 
 
 def lady(clips, body):
-    """몸놀림으로 다스리는 사람. 허리에 손을 얹고 서고, 엉덩이로 걸으며, 펜싱하듯 겨누고, 이기면 무릎을 굽혀 인사한다."""
+    """지팡이를 짚는 마법사. 허리에 손을 얹고 서고, 엉덩이로 걸으며, 지팡이 머리로 겨누고, 이기면 모자를 쥐고 인사한다."""
     def on_hip(frame):
         body.reach(frame, "L", "Hips", (-0.150, 0.005, 0.065), (0.55, 0.60, -0.55), (0.85, -0.45, 0.2), (-1.0, -0.35, 0.1))
 
-    def behind(frame):
-        body.reach(frame, "L", "Spine", (-0.05, -0.155, 0.02), (0.95, -0.1, 0.25), (0.1, -1.0, 0.1), (-0.9, -0.5, -0.2))
+    def put(frame, k, at, fingers, palm, elbow):
+        """`Body.reach`와 같지만 자리와 방향이 몸이 돌아도 그대로다."""
+        where, turn = body.world(frame)
+        still = turn["Chest"].inverted()
+        body.reach(frame, k, "Chest", still @ (Vector(at) - where["Chest"]), *(still @ Vector(v) for v in (fingers, palm, elbow)))
+
+    def staff(frame, grip, tip, fingers, elbow=(0.6, -0.5, -0.7), left=None):
+        """지팡이의 쥐는 자리를 grip에 두고 머리를 tip으로 향한다. left는 그 밑을 함께 쥐는 왼손의 손끝이다."""
+        grip, tip = Vector(grip), Vector(tip).normalized()
+        for k, down, way, side in [("R", 0, fingers, 1)] + ([("L", 0.16, left, -1)] if left else []):
+            way = Vector(way)
+            way = (way - tip * way.dot(tip)).normalized()
+            put(frame, k, grip - tip * down - way * 0.06, way, tip.cross(way) * side, (elbow[0] * side, *elbow[1:]))
+
+    def carry(frame, ahead):
+        """몸 오른쪽에 들고 다닌다. ahead만큼 머리를 앞으로 눕힌다."""
+        hip = body.world(frame)[0]["Hips"]
+        swing = (frame[1]["ThighL"] @ -Z).y - (frame[1]["ThighR"] @ -Z).y
+        staff(frame, hip + Vector((0.27, 0.06 + 0.07 * swing, 0.09 + max(0, 0.30 - hip.z))), (0.12, ahead, 1.0), (-0.35, 0.8, -0.3))
 
     def shift(frame, roll, twist):
         """엉덩이를 기울이고 튼다. 다리와 등은 있던 쪽을 지킨다."""
@@ -1001,35 +1047,85 @@ def lady(clips, body):
         shift(frame, 6 + 0.8 * math.sin(i / (len(clips["Idle"]) - 1) * math.tau), 0)
         lean(frame, "Chest", Y, 4), lean(frame, "Head", Y, 3)
         on_hip(frame)
+        # 발치에 세워 짚는다.
+        staff(frame, (0.25, 0.10, 0.10), (0.02, 0.03, 1.0), (-0.2, 0.9, 0.0))
     for frame in clips["Walk"]:
         # 앞으로 나간 다리 쪽으로 엉덩이를 틀고, 버티는 다리 쪽을 올린다.
         ahead = (frame[1]["ThighR"] @ -Z).y - (frame[1]["ThighL"] @ -Z).y
         shift(frame, max(-4, min(4, ahead * 5)), max(-8, min(8, ahead * 9)))
         lean(frame, "ThighR", Y, 3), lean(frame, "ThighL", Y, -3)
+    for name, ahead in (("Walk", 0.12), ("Jog", 0.55), ("Sprint", 0.8), ("Air", 0.5), ("Tuck", 0.5), ("Land", 0.2), ("Spring", 0.5), ("Skid", 0.5)):
+        for frame in clips[name]:
+            carry(frame, ahead)
     for frame in clips["Guard"]:
-        lean(frame, "Spine", Z, 14), lean(frame, "Head", Z, -12)
-        body.reach(frame, "R", "Hips", (0.14, 0.27, 0.21), (0.9, 0.35, -0.1), (0.2, 0.1, -1.0), (0.5, -0.2, -0.9))
-    for name in ("Guard", "Rise", "Back"):
-        for frame in clips[name]:
-            behind(frame)
-    # 크게 휘두를 때 왼팔은 춤추듯 뒤로 편다.
-    for name in ("Whirl", "Hook"):
-        for frame in clips[name]:
-            body.reach(frame, "L", "Chest", (-0.37, -0.14, 0.19), (-0.8, -0.4, 0.4), (-0.2, 0.2, -1.0), (-0.2, -0.6, -0.8))
+        lean(frame, "Spine", Z, -10), lean(frame, "Head", Z, 8)
+        # 검객처럼 넓게 딛지 않고 곧게 선다.
+        for bone in ("ThighL", "ThighR", "ShinL", "ShinR", "FootL", "FootR"):
+            frame[1][bone] = frame[1][bone].slerp(clips["Idle"][0][1][bone], 0.55)
+        chest = body.world(frame)[0]["Chest"]
+        staff(frame, chest + Vector((0.22, 0.22, -0.10)), (-0.18, 0.75, 0.75), (-0.5, 0.6, -0.5))
+        put(frame, "L", chest + Vector((-0.13, 0.27, 0.0)), (-0.1, 0.5, 0.85), (0.1, 0.9, -0.4), (-0.8, -0.2, -0.7))
+
+    def cast(name, keys):
+        """장면마다 (번호, 허리를 튼 각, 숙인 각, 무릎을 굽힌 각, 가슴에서 쥔 자리까지, 머리가 향하는 쪽, 오른손 손끝, 왼손)을 적은 주문. 왼손은 함께 쥐면 손끝, 아니면 (자리, 손끝, 손바닥)이다."""
+        clips[name] = []
+        for f in range(keys[-1][0] + 1):
+            n = max(i for i, key in enumerate(keys) if key[0] <= f)
+            a, b = keys[n], keys[min(n + 1, len(keys) - 1)]
+            t = (f - a[0]) / max(b[0] - a[0], 1)
+            t = t * t * (3 - 2 * t)
+            twist, bow, knee = (a[i] + (b[i] - a[i]) * t for i in (1, 2, 3))
+            at, tip, fingers = (Vector(a[i]).lerp(Vector(b[i]), t) for i in (4, 5, 6))
+            frame = clone(clips["Guard"][0])
+            frame[1]["Spine"] = about(Z, twist * 0.55) @ about(X, bow)
+            frame[1]["Chest"] = about(Z, twist * 0.45) @ about(X, bow * 0.4)
+            frame[1]["Head"] = about(Z, -twist * 0.75) @ about(X, -bow * 0.8)
+            for k in "LR":
+                lean(frame, "Thigh" + k, X, knee), lean(frame, "Shin" + k, X, -2 * knee), lean(frame, "Foot" + k, X, knee)
+            chest = body.world(frame)[0]["Chest"]
+            if isinstance(a[7][0], tuple):
+                to, way, palm = (Vector(p).lerp(Vector(q), t) for p, q in zip(a[7], b[7]))
+                staff(frame, chest + at, tip, fingers)
+                put(frame, "L", chest + to, way, palm, (-0.8, -0.4, -0.5))
+            else:
+                staff(frame, chest + at, tip, fingers, left=Vector(a[7]).lerp(Vector(b[7]), t))
+            clips[name].append(frame)
+    aim, open_, back = ((-0.10, 0.30, 0.10), (-0.1, 0.5, 0.85), (0.1, 0.9, -0.4)), ((-0.36, 0.06, 0.12), (-0.9, 0.2, 0.3), (0.0, 0.9, -0.3)), ((-0.30, -0.16, 0.0), (-0.7, -0.5, -0.2), (0.0, 0.3, -0.9))
+    # 6장까지 감고, 8장에 주문이 떠난다.
+    # 왼 손바닥으로 겨누고 지팡이 머리를 내지른다.
+    cast("Rise", [(0, -12, -4, 0, (0.24, 0.18, -0.08), (-0.18, 0.75, 0.6), (-0.4, 0.5, -0.7), aim), (6, -38, 5, 8, (0.26, -0.04, -0.02), (-0.16, 0.85, 0.45), (-0.4, 0.5, -0.7), aim),
+                  (8, 26, -14, 14, (0.21, 0.36, 0.04), (-0.18, 0.95, 0.28), (-0.4, 0.4, -0.8), open_), (12, 32, -15, 15, (0.21, 0.38, 0.05), (-0.16, 0.95, 0.32), (-0.4, 0.4, -0.8), back)])
+    # 왼쪽에서 오른쪽으로 넓게 쓸어 호를 긋는다.
+    cast("Back", [(0, 10, -4, 0, (0.16, 0.24, 0.0), (-0.5, 0.75, 0.4), (0.3, 0.7, -0.5), back), (6, 46, -4, 6, (-0.02, 0.26, 0.10), (-0.95, 0.25, 0.25), (0.25, 0.95, 0.0), back),
+                  (8, -4, -8, 10, (0.20, 0.36, 0.08), (0.05, 0.98, 0.18), (0.9, -0.1, -0.2), open_), (12, -44, -4, 6, (0.36, 0.14, 0.10), (0.92, 0.30, 0.30), (0.4, -0.9, 0.0), open_)])
+    # 머리 위로 돌린 지팡이로 앞을 가리킨다. 온몸은 게임이 한 바퀴 돌린다.
+    cast("Hook", [(0, -10, 0, 0, (0.24, 0.14, 0.12), (0.3, 0.3, 0.9), (0.2, 0.9, -0.2), open_), (6, -30, 6, 0, (0.24, -0.02, 0.36), (0.6, -0.7, 0.4), (0.3, 0.3, 0.9), open_),
+                  (8, 10, -6, 6, (0.20, 0.32, 0.22), (-0.05, 0.95, 0.30), (0.4, 0.3, 0.85), open_), (12, 4, 2, -2, (0.24, 0.10, 0.40), (0.55, 0.55, 0.65), (0.2, 0.7, 0.7), open_)])
+    # 두 손으로 치켜든 지팡이의 발로 앞의 땅을 찧는다.
+    cast("Chop", [(0, 0, -4, 0, (0.14, 0.26, 0.05), (0.0, 0.2, 1.0), (-0.7, 0.6, 0.0), (0.7, 0.6, 0.0)), (6, 0, 10, -4, (0.08, 0.20, 0.36), (0.0, -0.15, 1.0), (-0.7, 0.6, 0.0), (0.7, 0.6, 0.0)),
+                  (8, 0, -9, 8, (0.06, 0.36, 0.12), (0.0, 0.50, 1.0), (-0.7, 0.6, 0.0), (0.7, 0.6, 0.0)), (12, 0, -18, 26, (0.05, 0.35, -0.175), (-0.05, -0.22, 1.0), (-0.7, 0.6, 0.0), (0.7, 0.6, 0.0))])
     clips["Dance"] = []
     for i in range(91):
         t = i / 90
-        bow = float(ramp(t, 0.08, 0.32) * (1 - ramp(t, 0.62, 0.88)))
+        up, bow = float(ramp(t, 0.02, 0.16) * (1 - ramp(t, 0.34, 0.48))), float(ramp(t, 0.42, 0.58) * (1 - ramp(t, 0.80, 0.97)))
         frame = clone(clips["Idle"][0])
-        for bone, degrees in (("Spine", -16), ("Chest", -12), ("Head", -10), ("ThighL", 22), ("ShinL", -36), ("FootL", 14), ("ThighR", -16), ("ShinR", -22), ("FootR", 10)):
+        for bone, degrees in (("Spine", -18), ("Chest", -14), ("Head", -8), ("ThighL", 22), ("ShinL", -36), ("FootL", 14), ("ThighR", -16), ("ShinR", -22), ("FootR", 10)):
             lean(frame, bone, X, degrees * bow)
-        # 왼손은 가슴에 얹고 오른손은 옆으로 연다.
-        open_ = clone(frame)
-        body.reach(open_, "L", "Chest", (0.0, 0.145, 0.05), (0.95, 0.1, 0.25), (0.1, -1.0, 0.0), (-0.7, 0.3, -0.7))
-        body.reach(open_, "R", "Chest", (0.40, 0.06, -0.01), (0.9, 0.3, -0.1), (0.0, 0.5, 0.85), (0.2, -0.5, -0.8))
-        for bone, q in open_[1].items():
-            frame[1][bone] = frame[1][bone].slerp(q, bow)
+        for bone, degrees in (("Spine", 6), ("Chest", 8), ("Head", 10)):
+            lean(frame, bone, X, degrees * up)
         frame[0].z -= 0.05 * bow
+        posed = clone(frame)
+        chest = body.world(frame)[0]["Chest"]
+        # 지팡이를 치켜들어 원을 그린 뒤, 옆에 짚고 왼손으로 챙을 쥔다.
+        spin = math.tau * float(ramp(t, 0.08, 0.42))
+        if up > bow:
+            staff(posed, chest + Vector((0.24 + 0.03 * math.sin(spin), 0.10, 0.38)), (0.35 + 0.4 * math.sin(spin), 0.4 * math.cos(spin), 1.0), (-0.2, 0.7, 0.5))
+            put(posed, "L", chest + Vector((-0.34, 0.08, 0.14)), (-0.9, 0.2, 0.4), (0.0, 0.8, 0.5), (-0.6, -0.4, -0.7))
+        else:
+            staff(posed, Vector((0.27, 0.14, 0.275)), (0.10, 0.03, 1.0), (-0.2, 0.9, 0.0))
+            body.reach(posed, "L", "Head", (-0.17, 0.08, 0.10), (0.3, 0.5, 0.8), (0.9, 0.0, -0.4), (-0.9, 0.2, -0.4))
+        for bone, q in posed[1].items():
+            frame[1][bone] = frame[1][bone].slerp(q, max(up, bow))
         clips["Dance"].append(frame)
 
 
