@@ -1108,9 +1108,15 @@ pub enum Shape {
     PullCord,
     TagBunch,
     Maru,
-    WandStem,
-    WandLoop,
-    WandBeads,
+    // arms.glb. 자리와 차례는 `assets/arms.py`에 있고, `arms::KIT`이 이 차례에 기댄다.
+    Sword0, SwordGlow0, Sword1, SwordGlow1,
+    Sword2, SwordGlow2, Sword3, SwordGlow3,
+    Sword4, SwordGlow4, Sword5, SwordGlow5,
+    Sword6, SwordGlow6, Sword7, SwordGlow7,
+    Staff0, StaffGlow0, Staff1, StaffGlow1,
+    Staff2, StaffGlow2, Staff3, StaffGlow3,
+    Staff4, StaffGlow4, Staff5, StaffGlow5,
+    Staff6, StaffGlow6, Staff7, StaffGlow7,
     // ---- 새 1층 ----
     // 원점과 크기는 `assets/scans/village.py`에 있다. 차례는 사진 모형, 잎(`VilTree`부터), 땅(`VilRidge0`부터)이다.
     VilHouse,

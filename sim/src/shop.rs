@@ -1202,7 +1202,7 @@ impl World {
             && self.throw(self.shots[n].owner)
         {
             let shot = self.shots.remove(n);
-            self.notify(Event::Pop(shot.bubble.radius), shot.pos);
+            self.notify(Event::Spent { who: shot.owner, radius: shot.bubble.radius, element: shot.bubble.element }, shot.pos);
         }
         let Some(trick) = self.level.floor_mut().trick.as_mut() else { return };
         let was = trick.dice;

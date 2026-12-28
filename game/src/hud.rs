@@ -468,7 +468,7 @@ fn seat(tick: u32, twins: usize) -> Vec2 {
 fn notices(ui: &mut Ui, world: &World, t: f32, k: f32, spot: impl Fn(Vec3) -> Option<Vec2>) {
     for (nth, n) in world.notices.iter().enumerate() {
         let (text, color, size) = match n.event {
-            Event::Pop(_) | Event::Crash(_) | Event::Pick | Event::Coin | Event::Key | Event::Fanfare | Event::Slip | Event::Sleep | Event::Kick | Event::Bounce(_) | Event::Faint | Event::Learned(_) | Event::Whistle | Event::Secret | Event::Cast(_) | Event::Blast | Event::Uncork | Event::Cue(_) | Event::Fizzle | Event::Guarded | Event::Saved | Event::Shatter { .. } | Event::Unseal { .. } | Event::Struck | Event::Heave | Event::Thud(_) => continue,
+            Event::Pop(_) | Event::Spent { .. } | Event::Crash(_) | Event::Pick | Event::Coin | Event::Key | Event::Fanfare | Event::Slip | Event::Sleep | Event::Kick | Event::Bounce(_) | Event::Faint | Event::Learned(_) | Event::Whistle | Event::Secret | Event::Cast(_) | Event::Blast | Event::Uncork | Event::Cue(_) | Event::Fizzle | Event::Guarded | Event::Saved | Event::Shatter { .. } | Event::Unseal { .. } | Event::Struck | Event::Heave | Event::Thud(_) => continue,
             Event::Bought => ("잘 쓰게.".into(), CREAM, 26.0),
             Event::Weak(d) => (format!("{d:.0}"), EMBER, 38.0),
             Event::Downed => ("격추!".into(), GOLD, 40.0),
@@ -523,16 +523,21 @@ enum Mark {
     Beast,
 }
 
-/// 원소의 대롱 그림.
-fn emblem(element: Element) -> Option<Icon> {
-    WEAPONS.iter().position(|w| w.bubble.element == Some(element)).map(wand)
+/// 두 사람이 함께 보는 원소의 그림.
+fn emblem(element: Element) -> Icon {
+    match element {
+        Element::Earth => Icon::Earth,
+        Element::Wind => Icon::Wind,
+        Element::Fire => Icon::Fire,
+        Element::Water => Icon::Water,
+    }
 }
 
 /// 아직 없는 능력을 알리는 그림. 그림이 없는 능력도 있다.
 fn need(skill: Skill) -> Option<Mark> {
     match skill {
         Skill::Beast => Some(Mark::Beast),
-        _ => ELEMENTS.into_iter().find(|e| e.skill() == skill).and_then(emblem).map(Mark::Sheet),
+        _ => ELEMENTS.into_iter().find(|e| e.skill() == skill).map(|e| Mark::Sheet(emblem(e))),
     }
 }
 
@@ -540,7 +545,7 @@ fn need(skill: Skill) -> Option<Mark> {
 fn missing(to: Place, party: &Party) -> Vec<Mark> {
     let wanted = [(Place::Garden, Element::Wind), (Place::Clock, Element::Fire), (Place::Crystal, Element::Water)];
     let left = wanted.into_iter().filter(|(place, _)| to == Place::Heart && !party.cleared.contains(place));
-    [Mark::Lock].into_iter().chain(left.filter_map(|(_, element)| emblem(element)).map(Mark::Sheet)).collect()
+    [Mark::Lock].into_iter().chain(left.map(|(_, element)| Mark::Sheet(emblem(element)))).collect()
 }
 
 /// 배운 능력을 쓰는 버튼. 구르거나 내려찍는 것은 1P뿐이고, 2P는 새가 되어 난다.
@@ -697,8 +702,8 @@ fn status(ui: &mut Ui, world: &World, i: usize, worn: Option<Element>, beast: bo
     outlined(ui, &label, left + Vec2::new(WIDE / 2.0, 41.0) * k, 15.0 * k, rgba(CREAM, 1.0), Align::Center);
     let xp = world.party.xp as f32 / world.party.goal() as f32;
     ui.gauge(left + Vec2::new(6.0, 62.0) * k, Vec2::new(WIDE - 12.0, 7.0) * k, xp, rgba(0xa8812f, 1.0), k * 0.7);
-    ui.icon(wand(hero.weapon), left + Vec2::new(2.0, 74.0) * k, 26.0 * k, Vec4::ONE);
-    let used = outlined(ui, WEAPONS[hero.weapon].name, left + Vec2::new(34.0, 78.0) * k, 17.0 * k, rgba(QUILL, 1.0), Align::Left);
+    ui.icon(arm(i, hero.weapon), left + Vec2::new(2.0, 74.0) * k, 26.0 * k, Vec4::ONE);
+    let used = outlined(ui, WEAPONS[hero.weapon].names[i], left + Vec2::new(34.0, 78.0) * k, 17.0 * k, rgba(QUILL, 1.0), Align::Left);
     if world.party.weapons.len() > 1 {
         // 긴 버튼 이름은 무기 이름을 덮지 않게 줄인다.
         let room = (WIDE - 34.0 - 10.0) * k - used;
@@ -744,17 +749,13 @@ fn arts(ui: &mut Ui, world: &World, i: usize, element: Element, b: &Buttons, at:
     }
 }
 
-pub(crate) fn wand(weapon: usize) -> Icon {
+/// `who`가 드는 무기의 그림.
+pub(crate) fn arm(who: usize, weapon: usize) -> Icon {
+    use Icon::*;
     [
-        Icon::WandPlain,
-        Icon::WandFan,
-        Icon::WandEarth,
-        Icon::WandHopper,
-        Icon::WandStar,
-        Icon::WandWind,
-        Icon::WandFire,
-        Icon::WandWater,
-    ][weapon]
+        [SwordPlain, SwordFan, SwordEarth, SwordHopper, SwordStar, SwordWind, SwordFire, SwordWater],
+        [StaffPlain, StaffFan, StaffEarth, StaffHopper, StaffStar, StaffWind, StaffFire, StaffWater],
+    ][who][weapon]
 }
 
 /// 가 본 방만 밝힌다. 숨은 상점은 찾기 전에는 그리지 않는다. 낮은 화면에서는 `aside`로 구석에 둔다.
@@ -864,13 +865,11 @@ fn rival(ui: &mut Ui, world: &World, boss: &Boss, k: f32) {
     if !world.party.weapons.iter().any(|&w| WEAPONS[w].bubble.element == Some(boss.weakness())) {
         return;
     }
-    // 동작마다 약점이 바뀌는 모습에서는 들어야 할 대롱이 크게 보인다.
+    // 동작마다 약점이 바뀌는 모습에서는 들어야 할 원소가 크게 보인다.
     let side = if boss.kind == Place::Throne && boss.form() == 3 { 52.0 } else { 34.0 } * k;
-    if let Some(icon) = emblem(boss.weakness()) {
-        let middle = at + Vec2::new(size.x + 14.0 * k + side / 2.0, 8.0 * k);
-        ui.medal(middle, side * 1.45, k, Vec4::ONE);
-        ui.icon(icon, middle - side / 2.0, side, Vec4::ONE);
-    }
+    let middle = at + Vec2::new(size.x + 14.0 * k + side / 2.0, 8.0 * k);
+    ui.medal(middle, side * 1.45, k, Vec4::ONE);
+    ui.icon(emblem(boss.weakness()), middle - side / 2.0, side, Vec4::ONE);
 }
 
 /// 시험 코스는 길이 하나라 어디까지 왔는지만 보여 준다.
@@ -1045,12 +1044,12 @@ fn offer(ui: &mut Ui, world: &World, i: usize, device: Option<Device>, pad: &Bin
                     if world.element(i) == Some(element) {
                         show(ui, &[], &[cast]);
                     } else {
-                        show(ui, emblem(element).map(Mark::Sheet).as_slice(), &[&b.next, cast]);
+                        show(ui, &[Mark::Sheet(emblem(element))], &[&b.next, cast]);
                     }
                 }
                 if !deeds.is_empty() {
                     // 원소를 바꿀 때는 무엇으로 바꿀지도 보인다. 여기서 바꿀 것은 물뿐이다.
-                    let water = deeds.contains(&Deed::Next).then(|| emblem(Element::Water)).flatten().map(Mark::Sheet);
+                    let water = deeds.contains(&Deed::Next).then_some(Mark::Sheet(Icon::Water));
                     show(ui, water.as_slice(), &deeds.iter().map(label).collect::<Vec<_>>());
                 }
             }
@@ -1074,7 +1073,7 @@ fn target(ui: &mut Ui, tip: &Tip, pose: Pose, rect: Rect, k: f32) {
     let (p, away) = beacon(pose, rect, tip.at + Vec3::Y * 1.6, (low, high));
     let (_, angle) = settle(p, away, (low, high), k);
     ui.pin(p, 19.0 * k, angle, rgba(0xc9ad7c, 1.0), rgba(RUST, 1.0));
-    match tip.spell.and_then(|s| emblem(s.element())) {
+    match tip.spell.map(|s| emblem(s.element())) {
         Some(icon) => ui.icon(icon, p - 12.0 * k, 24.0 * k, Vec4::ONE),
         None => { ui.text("!", p - Vec2::Y * 13.0 * k, 23.0 * k, rgba(RUST, 1.0), Align::Center); }
     }
@@ -1087,7 +1086,7 @@ fn ware(ware: Ware) -> (&'static str, &'static str) {
         Ware::Boots => ("용수철 장화", "더 높이 뛴다"),
         Ware::Basket => ("과일 바구니", "과일이 1.5배로 회복시킨다"),
         Ware::Cake => ("힘나는 케이크", "둘 다 성장 점수를 하나 얻는다"),
-        Ware::Weapon(w) => (WEAPONS[w].name, WEAPONS[w].about),
+        Ware::Weapon(w) => (WEAPONS[w].title, WEAPONS[w].about),
     }
 }
 
@@ -1304,9 +1303,9 @@ fn menu(ui: &mut Ui, world: &World, devices: [Option<Device>; 2], settings: &Set
             if let Choice::Stat(stat) = choice {
                 // 능력치는 지금의 값까지 두 줄로 적는다.
                 let now = match stat {
-                    Stat::Power => fill("방울의 세기 {0}", &[&format!("{:.1}", hero.damage())]),
+                    Stat::Power => fill("공격의 세기 {0}", &[&format!("{:.1}", hero.damage())]),
                     Stat::Vigor => fill("체력 {0} / {1}", &[&hero.hp.ceil(), &hero.max_hp()]),
-                    Stat::Breath => fill("부는 간격 {0}초", &[&format!("{:.2}", hero.cooldown() as f32 * DT)]),
+                    Stat::Breath => fill("공격 간격 {0}초", &[&format!("{:.2}", hero.cooldown() as f32 * DT)]),
                 };
                 ui.icon(icon, at + Vec2::new(22.0, 28.0) * k, 56.0 * k, Vec4::ONE);
                 ui.text(name, at + Vec2::new(98.0, 26.0) * k, 25.0 * k, ink, Align::Left);
@@ -1356,7 +1355,7 @@ fn bag(ui: &mut Ui, world: &World, i: usize, chosen: usize, at: Vec2, k: f32) {
             continue;
         }
         let icon = match BAG.get(cell) {
-            Some(Ware::Weapon(w)) => wand(*w),
+            Some(Ware::Weapon(w)) => arm(i, *w),
             Some(Ware::Lens) => Icon::Lens,
             Some(Ware::Boots) => Icon::Boots,
             Some(_) => Icon::Basket,
@@ -1376,6 +1375,7 @@ fn bag(ui: &mut Ui, world: &World, i: usize, chosen: usize, at: Vec2, k: f32) {
     }
     let (name, about) = match BAG.get(chosen) {
         _ if !owned(chosen) => ("빈 칸", "아직 찾지 못했다"),
+        Some(&Ware::Weapon(w)) => (WEAPONS[w].names[i], WEAPONS[w].about),
         Some(&w) => ware(w),
         None => ("동전 주머니", "성에서 주운 동전. 상점에서 물건을 산다"),
     };
@@ -1536,7 +1536,7 @@ mod tests {
         assert_eq!(missing(Place::Heart, &party).len(), 4);
         party.cleared.push(Place::Clock);
         let marks = missing(Place::Heart, &party);
-        assert!(marks.len() == 3 && !marks.contains(&Mark::Sheet(Icon::WandFire)) && marks[0] == Mark::Lock);
+        assert!(marks.len() == 3 && !marks.contains(&Mark::Sheet(Icon::Fire)) && marks[0] == Mark::Lock);
         assert_eq!(missing(Place::Throne, &party), [Mark::Lock]);
     }
 

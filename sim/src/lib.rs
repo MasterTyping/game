@@ -1691,7 +1691,7 @@ impl World {
         }
     }
 
-    /// 입을 옷. 원소 스킬을 쓰는 곳에서는 고른 원소이고, 나머지에서는 대롱의 원소다.
+    /// 입을 옷. 원소 스킬을 쓰는 곳에서는 고른 원소이고, 나머지에서는 무기의 원소다.
     pub fn worn(&self, i: usize) -> Option<Element> {
         self.element(i).or(WEAPONS[self.heroes[i].weapon].bubble.element)
     }
@@ -2054,6 +2054,7 @@ impl World {
         let mut shots = std::mem::take(&mut self.shots);
         shots.retain_mut(|shot| {
             let bubble = shot.bubble;
+            let spent = Event::Spent { who: shot.owner, radius: bubble.radius, element: bubble.element };
             shot.prev_pos = shot.pos;
             if bubble.homing > 0.0 {
                 self.steer(shot);
@@ -2070,7 +2071,7 @@ impl World {
                 self.strike(e, shot.damage, true);
                 shot.hit.push(e);
                 if !bubble.pierce {
-                    self.notify(Event::Pop(bubble.radius), at);
+                    self.notify(spent, at);
                     return false;
                 }
             }
@@ -2091,22 +2092,22 @@ impl World {
                     self.strike_boss(shot.damage, bubble.element, at);
                 }
                 if hit || popped && !bubble.pierce {
-                    self.notify(Event::Pop(bubble.radius), at);
+                    self.notify(spent, at);
                     return false;
                 }
             }
             if self.shoot_prop(at, bubble.radius, shot.damage, bubble.element, shot.owner) {
-                self.notify(Event::Pop(bubble.radius), at);
+                self.notify(spent, at);
                 return false;
             }
             if self.treat(at, &bubble) {
-                self.notify(Event::Pop(bubble.radius), at);
+                self.notify(spent, at);
                 return false;
             }
             if let Some(hit) = self.level.switches.iter().position(|s| {
                 s.kind == SwitchKind::Target && s.on_until == 0 && spots(s, solo).any(|p| p.distance(at) < 0.85 + bubble.radius)
             }) {
-                self.notify(Event::Pop(bubble.radius), at);
+                self.notify(spent, at);
                 self.hit_target(hit);
                 return false;
             }
@@ -2134,7 +2135,7 @@ impl World {
                 let bud = |s: &&mut castle::Sprout| self.level.blocks[s.block].overlap(at, 0.4 + bubble.radius).is_some();
                 if let Some(sprout) = floor.sprouts.iter_mut().find(bud) {
                     sprout.wake(self.tick);
-                    self.notify(Event::Pop(bubble.radius), at);
+                    self.notify(spent, at);
                     return false;
                 }
             }
@@ -2148,7 +2149,7 @@ impl World {
                 shot.vel -= normal * 2.0 * shot.vel.dot(normal).min(0.0);
             }
             if !alive {
-                self.notify(Event::Pop(bubble.radius), at);
+                self.notify(spent, at);
             }
             alive
         });
@@ -2532,10 +2533,10 @@ mod tests {
         for (n, weapon) in WEAPONS.iter().enumerate() {
             let mut w = duel(n, 7.0);
             w.step([ATTACK, IDLE]);
-            assert_eq!(w.shots.len(), weapon.bubble.count as usize, "{}", weapon.name);
+            assert_eq!(w.shots.len(), weapon.bubble.count as usize, "{}", weapon.title);
             (0..90).for_each(|_| w.step([IDLE; 2]));
-            assert!(w.level.enemies[0].hp <= 1000.0 - weapon.damage, "{}", weapon.name);
-            assert!(w.shots.iter().all(|s| s.bubble.pierce || s.bubble.count > 1), "{}", weapon.name);
+            assert!(w.level.enemies[0].hp <= 1000.0 - weapon.damage, "{}", weapon.title);
+            assert!(w.shots.iter().all(|s| s.bubble.pierce || s.bubble.count > 1), "{}", weapon.title);
         }
         // 뚫고 지나가도 같은 적은 한 번만 다친다.
         let mut w = duel(rpg::BOULDER, 5.0);
@@ -2569,7 +2570,7 @@ mod tests {
             turns += u32::from(w.shots.first().is_some_and(|s| (s.vel.y > 0.0) != up));
         }
         assert_eq!(turns, 3);
-        assert!(w.notices.iter().any(|n| matches!(n.event, Event::Pop(_))));
+        assert!(w.notices.iter().any(|n| matches!(n.event, Event::Spent { who: 0, .. })));
     }
 
     #[test]
@@ -2753,7 +2754,7 @@ mod tests {
         assert_eq!(w.heroes[0].hp, hp);
     }
 
-    /// 가방에서는 가진 대롱만 들 수 있고, 메뉴의 줄은 움직이지 않는다. 짝의 장은 그대로다.
+    /// 가방에서는 가진 무기만 들 수 있고, 메뉴의 줄은 움직이지 않는다. 짝의 장은 그대로다.
     #[test]
     fn the_bag_hands_over_only_what_is_owned() {
         const SWAP: Input = Input { swap: true, ..IDLE };
@@ -2788,7 +2789,7 @@ mod tests {
         assert!(w.sheet && w.bag[0].is_some());
         tap(&mut w, SWAP);
         assert_eq!(w.bag, [None; 2]);
-        // 가방에는 모든 대롱이 한 번씩 있다.
+        // 가방에는 모든 무기가 한 번씩 있다.
         assert!((0..rpg::WEAPONS.len()).all(|n| rpg::BAG.iter().filter(|&&b| b == rpg::Ware::Weapon(n)).count() == 1) && rpg::BAG_CELLS % rpg::BAG_WIDE == 0);
     }
 

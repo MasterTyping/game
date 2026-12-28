@@ -107,7 +107,7 @@ pub(super) fn build(l: &mut Level) {
         unseen(l, v(a, PIT, n), v(b, SKY, s));
     }
     l.lower(v(-0.5, 1.0, 0.0), HEDGE);
-    // 물의 대롱으로 씨앗 둘을 키우면 오르는 다락
+    // 물의 룬으로 씨앗 둘을 키우면 오르는 다락
     l.wall(v(9.6, LOFT - 0.6, north), v(15.4, LOFT, -3.8), Look::Prop);
     seed(l, v(4.8, 1.35, -4.8));
     seed(l, v(7.6, 3.55, -4.8));

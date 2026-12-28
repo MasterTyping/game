@@ -1,6 +1,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod anim;
+mod arms;
 mod ari;
 mod clock;
 mod critters;
@@ -1306,6 +1307,7 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
     let chain = world.notices.iter().filter(|n| n.event == Event::Coin && n.tick < now.tick && now.tick - n.tick < 40).count().min(4);
     heard.extend(world.notices.iter().filter(|n| n.tick + n.event.late() == now.tick).map(|n| match n.event {
         Event::Pop(_) => Effect::Pop,
+        Event::Spent { who, .. } => Effect::Spent(who),
         Event::Crash(size) if size >= SLAM => Effect::Quake,
         // 심장의 둘째 모습부터는 돌이 아니라 물이 떨어진다.
         Event::Crash(_) if world.place() == Place::Heart && world.level.floor.as_ref().and_then(|f| f.boss.as_ref()).is_some_and(|b| b.form() > 1) => Effect::Pop,
@@ -1375,7 +1377,7 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
             (landed && old.pounding, Effect::Slam),
             (landed && !old.pounding && old.vel.y < -6.0, Effect::Land(if old.vel.y < -19.0 { 2 } else { usize::from(old.vel.y < -11.0) })),
             (new.dash > old.dash, Effect::Dash),
-            (new.cooldown > old.cooldown, Effect::Shoot(world.heroes[i].weapon)),
+            (new.cooldown > old.cooldown, Effect::Shoot(i, world.heroes[i].weapon)),
             (new.hook.is_some() && old.hook.is_none(), Effect::Hook),
             (punch::unhooked(old, new), Effect::Unhook),
             (changed(new) && !changed(old) && new.dash == 0, Effect::Transform),
@@ -1422,7 +1424,7 @@ fn main() {
         // 이 두 층은 바람, 불, 물을 모두 얻은 뒤에만 들어올 수 있다.
         [sim::rpg::GUST, sim::rpg::FLAME, sim::rpg::TIDE].into_iter().for_each(|w| world.party.own(w));
     }
-    // 확인용. `--wand=6`: 모든 대롱을 가지고 그 번호를 든 채로 시작한다.
+    // 확인용. `--wand=6`: 모든 무기를 가지고 그 번호를 든 채로 시작한다.
     let wand = std::env::args().find_map(|a| a.strip_prefix("--wand=")?.parse().ok()).filter(|w| *w < sim::rpg::WEAPONS.len());
     if let Some(wand) = wand {
         (0..sim::rpg::WEAPONS.len()).for_each(|w| world.party.own(w));

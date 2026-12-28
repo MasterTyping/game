@@ -35,7 +35,7 @@ const THIEF: Speaker = Speaker::Boss(Place::Heart);
 pub(crate) const ENTER: &[Line] = &[
     wonder(One, "유리구슬마다 원소 조각이 갇혀 있다. 되찾은 것은 일부였구나."),
     shout(Princess, "저는 여기에 있습니다! 성이 많이 내려앉았으니 발밑을 조심하십시오!"),
-    shout(Keeper, "아래층의 모리일세! 먹구름은 바람, 쇠문은 불, 씨앗은 물의 대롱이네. 바꿔 가며 불게!"),
+    shout(Keeper, "아래층의 모리일세! 먹구름은 바람, 쇠문은 불, 씨앗은 물의 룬이네. 바꿔 가며 쓰게!"),
     cry(Shadow, "...정말 왔구나. 돌아가라. 아직은 늦지 않았다."),
     tease(Two, "올라와 보라더니, 이제는 돌아가라는군."),
     say(One, "여기까지 오는 소리를 모두 듣고 있었구나."),
@@ -51,7 +51,7 @@ pub(crate) const BOSS: &[Line] = &[
     cry(THIEF, "...말하지 않기로 했다. 약속이다."),
     say(One, "성이 떨어지고 있다. 그래도 지켜야 하는 약속이냐?"),
     rave(THIEF, "알아! 아는데, 약속을 깨면 나는 또 창밖이잖아!"),
-    shout(One, "온다! 도둑이 모습을 바꾸면 대롱도 바꾸자!"),
+    shout(One, "온다! 도둑이 모습을 바꾸면 무기도 바꾸자!"),
 ];
 
 pub(crate) const WON: &[Line] = &[
@@ -66,7 +66,7 @@ pub(crate) const WON: &[Line] = &[
     wonder(One, "잠깐, 구슬이 열렸어. ...걸쇠가 안쪽에 달려 있구나."),
     tease(Princess, "고맙습니다. 와 주실 줄 알고 있었습니다. 저는 옥좌에서 기다릴 테니, 천천히 올라오십시오."),
     wonder(Two, "풀려난 사람이 더 높은 곳으로 가는군."),
-    cry(THIEF, "...옥좌로 갈 거면, 대롱은 꼭 쥐고 가."),
+    cry(THIEF, "...옥좌로 갈 거면, 무기는 꼭 쥐고 가."),
 ];
 
 /// 원소 도둑의 동작. 십의 자리가 모습이고 그림도 이 번호를 본다.
@@ -1964,7 +1964,7 @@ mod tests {
         }
     }
 
-    /// 숨은 다락은 물의 대롱이 있어야만 오른다.
+    /// 숨은 다락은 물의 룬이 있어야만 오른다.
     #[test]
     fn loft_needs_the_tide_wand() {
         for (weapon, reached) in [(GUST, false), (TIDE, true)] {

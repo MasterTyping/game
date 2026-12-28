@@ -80,7 +80,7 @@ const KIT: &[(Shape, &str)] = &[
     (Maru, "Maru"),
 ];
 
-pub const WORKS: Works = Works { kits: &[(include_bytes!("../../assets/dressing/shops.glb"), KIT), (include_bytes!("../../assets/dressing/wands.glb"), &[(WandStem, "WandStem"), (WandLoop, "WandLoop"), (WandBeads, "WandBeads")])], standing: &[], plain: &[], jutting: &[], scene, cue, sounds: SOUNDS };
+pub const WORKS: Works = Works { kits: &[(include_bytes!("../../assets/dressing/shops.glb"), KIT), (include_bytes!("../../assets/arms.glb"), &crate::arms::KIT)], standing: &[], plain: &[], jutting: &[], scene, cue, sounds: SOUNDS };
 
 fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     let Some((keep, Some(trick))) = world.level.floor.as_ref().map(|f| (f.keep, f.trick)) else { return };

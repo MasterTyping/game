@@ -7,7 +7,7 @@ use sim::rpg::WEAPONS;
 use sim::{RING_HOLD, World};
 
 use crate::forms;
-use crate::hud::{GOLD, QUILL, outlined, rgba, wand};
+use crate::hud::{GOLD, QUILL, arm, outlined, rgba};
 use crate::ui::{Align, Style, Ui};
 
 /// 몸을 가리지 않게 앞뒤로 벌린 타원의 반지름.
@@ -74,7 +74,7 @@ pub fn draw(ui: &mut Ui, world: &World, i: usize, body: Vec2, view: (Vec2, Vec2)
             ui.rect(at - gem / 2.0, Vec2::splat(gem), rgba(forms::color(element), alpha * 0.3 * bright), gem / 2.0);
         }
         let icon = size * 0.6;
-        ui.icon(wand(w), at - icon / 2.0, icon, tint);
+        ui.icon(arm(i, w), at - icon / 2.0, icon, tint);
         if w == chosen {
             ui.cursor(at, size * (1.5 + 0.08 * beat), k, Vec4::new(1.0, 1.0, 1.0, alpha));
         }
@@ -82,12 +82,12 @@ pub fn draw(ui: &mut Ui, world: &World, i: usize, body: Vec2, view: (Vec2, Vec2)
 
     let weapon = &WEAPONS[chosen];
     let big = 20.0 * k;
-    let wide = ui.width(weapon.name, big) + 40.0 * k;
+    let wide = ui.width(weapon.names[i], big) + 40.0 * k;
     // 버튼을 누르고 있으면 양옆에 화살표가 붙는다.
     let half = wide / 2.0 + 28.0 * k;
     let label = Vec2::new(middle.x.min(to.x - half).max(from.x + half), middle.y + LABEL * k);
     ui.frame(Style::Slab, label - Vec2::X * wide / 2.0, Vec2::new(wide, LABEL_HEIGHT * k), k, Vec4::new(1.0, 1.0, 1.0, alpha));
-    ui.text(weapon.name, label + Vec2::Y * 12.0 * k, big, rgba(QUILL, alpha), Align::Center);
+    ui.text(weapon.names[i], label + Vec2::Y * 12.0 * k, big, rgba(QUILL, alpha), Align::Center);
     if p.swapping > RING_HOLD {
         for (arrow, way) in [("◀", -1.0), ("▶", 1.0)] {
             let at = label + Vec2::new(way * (wide / 2.0 + (14.0 + 3.0 * beat) * k), 13.0 * k);

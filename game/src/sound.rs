@@ -39,8 +39,10 @@ pub enum Effect {
     /// 공이 곧 터진다.
     Wobble,
     Dash,
-    /// `WEAPONS`의 번호.
-    Shoot(usize),
+    /// 쏜 사람과 `WEAPONS`의 번호. 1P는 검, 2P는 지팡이다.
+    Shoot(usize, usize),
+    /// 쏜 것이 맞거나 다해 스러진다. 값은 쏜 사람이다.
+    Spent(usize),
     Pop,
     Hit,
     Weak,
@@ -113,10 +115,12 @@ use sim::spell::Spell;
 
 use crate::works::LANES;
 
-const EFFECTS: [Effect; 102] = [
+const EFFECTS: [Effect; 112] = [
     Cast(Spell::Gust), Cast(Spell::Whirl), Cast(Spell::Pillar), Cast(Spell::Vine), Cast(Spell::Jet), Cast(Spell::Frost), Cast(Spell::Oil), Cast(Spell::Ember),
     Fizzle, Blast, Shatter, Clang, Sunder, Quake, Slain, Unseal(Wind), Unseal(Water), Unseal(Fire), Thud, Spray, Pick(None), Pick(Some(Wind)), Pick(Some(Water)), Pick(Some(Earth)), Pick(Some(Fire)),
-    Jump, DoubleJump, Kick, Slip, Locked, Lull, Boot, Rumble, Wobble, Dash, Shoot(0), Shoot(1), Shoot(2), Shoot(3), Shoot(4), Shoot(5), Shoot(6), Shoot(7), Pop, Hit,
+    Jump, DoubleJump, Kick, Slip, Locked, Lull, Boot, Rumble, Wobble, Dash, Pop, Hit,
+    Shoot(0, 0), Shoot(0, 1), Shoot(0, 2), Shoot(0, 3), Shoot(0, 4), Shoot(0, 5), Shoot(0, 6), Shoot(0, 7),
+    Shoot(1, 0), Shoot(1, 1), Shoot(1, 2), Shoot(1, 3), Shoot(1, 4), Shoot(1, 5), Shoot(1, 6), Shoot(1, 7), Spent(0), Spent(1),
     Weak, Hurt, Heal, Coin(0), Coin(1), Coin(2), Coin(3), Coin(4), Key, Buy, Save, LevelUp, Switch, Gate, Hook, Unhook, Transform, Land(0), Land(1), Land(2), Slam, Bounce(0), Bounce(1), Bounce(2), Creak, Thunder, Talk(0), Talk(1), Talk(2),
     Talk(3), Talk(4), Talk(5), Talk(6), Talk(7), Talk(8), Talk(9), Talk(10), Select, BossAppear, Fanfare, Faint, Portal, Element(None), Element(Some(Earth)),
     Element(Some(Wind)), Element(Some(Fire)), Element(Some(Water)), Whistle,
@@ -198,6 +202,8 @@ pub const HISS: Voice = Voice { shape: Shape::Noise, attack: 0.002, decay: 0.06,
 pub const WIND: Voice = Voice { shape: Shape::Noise, attack: 0.06, decay: 0.4, release: 0.18, tone: 3500.0, ..SINE };
 /// 틈새로 우는 바람과 숨.
 pub const MOAN: Voice = Voice { shape: Shape::Noise, partials: &[(1.0, 0.6), (0.7, 0.6)], attack: 0.12, decay: 0.8, sustain: 0.7, release: 0.35, tone: 5000.0, formants: &[(420.0, 1.0), (880.0, 0.6)], spread: 0.6, ..SINE };
+/// 지팡이의 수정. 연달아 쏘아도 뭉치지 않게 종보다 빨리 잦아든다.
+const CHIME: Voice = Voice { decay: 0.14, release: 0.14, tone: 5000.0, ..BELL };
 pub const BLOOP: Voice = Voice { partials: &[(1.0, 0.85), (2.0, 0.15)], release: 0.04, tone: 5000.0, ..SINE };
 /// 말소리. 음절이 0.1초마다 이어지므로 짧게 끊는다.
 const SPEAK: Voice = Voice { attack: 0.012, release: 0.05, ..CELLO };
@@ -893,20 +899,36 @@ fn recipe(effect: Effect) -> (f32, Vec<Note>) {
         Rumble => (0.24, vec![n(&TAIKO, 0.0, 0.1, 95.0, 72.0, 0.8), n(&WIND, 0.0, 0.1, 460.0, 340.0, 1.8)]),
         Wobble => (0.24, vec![n(&GROWL, 0.0, 0.1, 150.0, 185.0, 0.9), n(&GROWL, 0.1, 0.1, 185.0, 150.0, 0.8)]),
         Dash => (0.38, vec![n(&WIND, 0.0, 0.18, 1300.0, 7500.0, 1.8), n(&MOAN, 0.0, 0.16, 3000.0, 5000.0, 0.8), n(&DRUM, 0.0, 0.08, 120.0, 65.0, 0.6)]),
-        // 방울은 물이 담긴 유리처럼 낮고 축축하게 울린다. 자주 나므로 짧게 끝낸다.
-        Shoot(weapon) => {
+        // 마른 칼바람과 짧은 쇳소리. 자주 나므로 짧게 끝낸다.
+        Shoot(0, weapon) => {
             let notes = match weapon {
-                1 => [0.0, 0.035, 0.07].map(|at| n(&BLOOP, at, 0.05, 280.0 + at * 1500.0, 520.0 + at * 1800.0, 0.8)).to_vec(),
-                2 => vec![n(&BLOOP, 0.0, 0.18, 110.0, 260.0, 1.0), n(&TAIKO, 0.0, 0.1, 140.0, 85.0, 0.5), n(&WIND, 0.0, 0.12, 500.0, 1100.0, 0.5)],
-                3 => vec![n(&BLOOP, 0.0, 0.05, 210.0, 430.0, 1.0), n(&BLOOP, 0.06, 0.06, 430.0, 210.0, 0.8)],
-                4 => vec![n(&BLOOP, 0.0, 0.05, 330.0, 620.0, 0.7), n(&IRON, 0.02, 0.05, 1250.0, 1250.0, 0.35)],
-                5 => vec![n(&WIND, 0.0, 0.15, 900.0, 4800.0, 1.1), n(&BLOOP, 0.0, 0.1, 190.0, 380.0, 0.5)],
-                6 => vec![n(&GROWL, 0.0, 0.1, 140.0, 95.0, 1.0), n(&HISS, 0.0, 0.08, 3600.0, 1500.0, 0.5)],
-                7 => vec![n(&BLOOP, 0.0, 0.1, 130.0, 210.0, 1.0), n(&DRUM, 0.0, 0.06, 340.0, 150.0, 0.6)],
-                _ => vec![n(&BLOOP, 0.0, 0.08, 220.0, 480.0, 1.0), n(&HISS, 0.0, 0.04, 2400.0, 3600.0, 0.25)],
+                1 => [0.0, 0.04, 0.08].map(|at| [n(&WIND, at, 0.05, 2000.0 + at * 9000.0, 5200.0, 1.0), n(&IRON, at, 0.02, 980.0 + at * 2600.0, 960.0 + at * 2600.0, 0.16)]).concat(),
+                2 => vec![n(&WIND, 0.0, 0.2, 420.0, 1700.0, 1.4), n(&TAIKO, 0.02, 0.1, 130.0, 70.0, 0.6), n(&IRON, 0.03, 0.08, 392.0, 380.0, 0.3)],
+                3 => vec![n(&WIND, 0.0, 0.06, 1700.0, 5000.0, 1.1), n(&WIND, 0.07, 0.06, 4600.0, 1800.0, 0.9), n(&IRON, 0.07, 0.03, 1175.0, 1150.0, 0.26)],
+                4 => vec![n(&WIND, 0.0, 0.12, 2600.0, 4800.0, 0.9), n(&IRON, 0.02, 0.05, 1245.0, 1320.0, 0.3)],
+                5 => vec![n(&WIND, 0.0, 0.15, 1000.0, 6200.0, 1.3), n(&IRON, 0.02, 0.03, 1046.0, 1030.0, 0.14)],
+                6 => vec![n(&WIND, 0.0, 0.1, 1100.0, 3400.0, 1.0), n(&GROWL, 0.0, 0.1, 140.0, 95.0, 0.7), n(&HISS, 0.04, 0.08, 3600.0, 1500.0, 0.7)],
+                7 => vec![n(&WIND, 0.0, 0.1, 1300.0, 3800.0, 1.0), n(&BLOOP, 0.02, 0.08, 170.0, 300.0, 0.6), n(&IRON, 0.02, 0.03, 784.0, 770.0, 0.2)],
+                _ => vec![n(&WIND, 0.0, 0.09, 1500.0, 5000.0, 1.2), n(&HISS, 0.0, 0.04, 4200.0, 2600.0, 0.5), n(&IRON, 0.02, 0.04, 932.0, 915.0, 0.26)],
             };
             (0.36, notes)
         }
+        // 수정이 짧게 울리고 마법이 빠져나간다.
+        Shoot(_, weapon) => {
+            let notes = match weapon {
+                1 => [(0.0, 587.3), (0.035, 698.5), (0.07, 880.0)].map(|(at, hz)| n(&CHIME, at, 0.03, hz, hz, 0.7)).to_vec(),
+                2 => vec![n(&CHIME, 0.0, 0.1, 146.8, 146.8, 1.0), n(&TAIKO, 0.0, 0.1, 140.0, 80.0, 0.6), n(&WIND, 0.0, 0.16, 400.0, 1100.0, 0.9)],
+                3 => vec![n(&CHIME, 0.0, 0.04, 440.0, 587.3, 0.8), n(&CHIME, 0.06, 0.04, 587.3, 440.0, 0.7)],
+                4 => vec![n(&CHIME, 0.0, 0.03, 698.5, 698.5, 0.6), n(&CHIME, 0.04, 0.05, 1046.5, 1046.5, 0.5)],
+                5 => vec![n(&WIND, 0.0, 0.15, 900.0, 4600.0, 1.1), n(&CHIME, 0.0, 0.05, 523.3, 587.3, 0.5)],
+                6 => vec![n(&GROWL, 0.0, 0.1, 140.0, 95.0, 0.9), n(&HISS, 0.0, 0.08, 3600.0, 1500.0, 0.5), n(&CHIME, 0.0, 0.05, 392.0, 440.0, 0.5)],
+                7 => vec![n(&BLOOP, 0.0, 0.1, 130.0, 240.0, 0.9), n(&CHIME, 0.02, 0.05, 523.3, 466.2, 0.5)],
+                _ => vec![n(&CHIME, 0.0, 0.05, 587.3, 587.3, 0.8), n(&CHIME, 0.03, 0.05, 880.0, 880.0, 0.4), n(&WIND, 0.0, 0.1, 1200.0, 3000.0, 0.5)],
+            };
+            (0.36, notes)
+        }
+        Spent(0) => (0.36, vec![n(&HISS, 0.0, 0.05, 5600.0, 1700.0, 1.8), n(&IRON, 0.0, 0.03, 880.0, 830.0, 0.3)]),
+        Spent(_) => (0.36, vec![n(&CHIME, 0.0, 0.03, 880.0, 698.5, 0.6), n(&CHIME, 0.03, 0.04, 587.3, 466.2, 0.5), n(&HISS, 0.0, 0.06, 3200.0, 1400.0, 0.9)]),
         Pop => (0.38, vec![n(&BLOOP, 0.0, 0.05, 620.0, 240.0, 0.8), n(&HISS, 0.0, 0.06, 5200.0, 1600.0, 1.6)]),
         // 살과 뼈에 닿는 둔한 타격.
         Hit => (0.58, vec![n(&TAIKO, 0.0, 0.06, 260.0, 120.0, 0.8), n(&HISS, 0.0, 0.08, 5200.0, 1800.0, 2.6), n(&WOOD, 0.0, 0.04, 640.0, 380.0, 1.1)]),
@@ -1726,7 +1748,7 @@ mod tests {
                 assert!(edge.iter().all(|x| x.abs() < 0.02), "{effect:?}: {edge:?}");
             }
         }
-        assert_eq!(EFFECTS.iter().filter(|e| matches!(e, Shoot(_))).count(), sim::rpg::WEAPONS.len());
+        assert_eq!(EFFECTS.iter().filter(|e| matches!(e, Shoot(..))).count(), 2 * sim::rpg::WEAPONS.len());
     }
 
     fn mixer() -> (SyncSender<Effect>, Mixer) {
@@ -1777,7 +1799,7 @@ mod tests {
         queue.try_send(Fanfare).unwrap();
         for _ in 0..100 {
             // 둘이 보스를 연타할 때 나는 소리들이다.
-            [Shoot(1), Shoot(6), Pop, Hit, Weak, Coin(0), Hurt, Jump].into_iter().for_each(|e| queue.try_send(e).unwrap());
+            [Shoot(0, 1), Shoot(1, 6), Spent(0), Hit, Weak, Coin(0), Hurt, Jump].into_iter().for_each(|e| queue.try_send(e).unwrap());
             mixer.fill(&mut block);
         }
         assert!(mixer.voices.iter().flatten().any(|&v| v == (long, 100 * BLOCK)));

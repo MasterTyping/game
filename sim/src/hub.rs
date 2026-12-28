@@ -632,7 +632,7 @@ mod tests {
         coins(w)
     }
 
-    /// 가진 대롱으로 쇠문을 쏜 뒤에 남은 동전.
+    /// 가진 무기로 쇠문을 쏜 뒤에 남은 동전.
     fn melt(w: &mut World) -> usize {
         w.heroes[0].weapon = if w.party.weapons.contains(&FLAME) { FLAME } else { 0 };
         for x in [97.2, 98.8] {
