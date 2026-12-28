@@ -23,7 +23,7 @@ use crate::dressing::gothic;
 use crate::{devices, fx, golem};
 use crate::models::{Rig, Theme, hex, instance, random};
 use crate::rooms::dress;
-use crate::render::{BRICK, CRYSTAL, GLOW, Instance, LUCENT, PLAIN, STONE, WOOD};
+use crate::render::{BRICK, CRYSTAL, GLAZED, GLOW, Instance, LUCENT, PLAIN, STONE, WOOD};
 use crate::shapes::Shape::{self, *};
 
 pub const THEME: Theme = Theme {
@@ -310,7 +310,7 @@ pub fn petal(rig: &mut Rig, world: &sim::World, block: usize, group: usize) -> b
 pub fn curtain_ice(out: &mut Vec<Instance>, world: &sim::World, [west, east]: [f32; 2], low: impl Fn(f32) -> f32) {
     let mut rig = Rig::new(out, Vec3::ZERO, Quat::IDENTITY);
     let near = |b: &sim::level::Block| world.players.iter().flatten().any(|p| (p.pos.x - b.center.x).abs() < 40.0);
-    for b in world.level.blocks.iter().filter(|b| b.look == sim::level::Look::Crystal && (west..east).contains(&b.center.x) && b.half.y > 0.0 && near(b)) {
+    for b in world.level.blocks.iter().filter(|b| b.look == sim::level::Look::Crystal && (west..east).contains(&b.center.x) && b.half.y > 1.0 && near(b)) {
         let (top, foot) = (b.center.y + b.half.y, low(b.center.y - b.half.y));
         // 넓은 쪽을 따라 늘어놓는다.
         let (wide, along, face) = if b.half.x > b.half.z { (b.half.x, b.rot * Vec3::X, b.rot * Vec3::Z) } else { (b.half.z, b.rot * Vec3::Z, b.rot * Vec3::X) };
@@ -341,8 +341,8 @@ pub fn curtain_ice(out: &mut Vec<Instance>, world: &sim::World, [west, east]: [f
                 let seed = k * 3 + (b.center.z + side * 50.0).abs() as u32;
                 let high = foot + (k as f32 + 0.6 + 0.4 * random(seed + 6)) / count * (top - foot);
                 let spot = b.center.with_y(high) + along * side * (wide - 0.40 + 0.30 * random(seed + 1));
-                // 모서리를 넘겨 감싸고, 위아래로 겹쳐 평평한 면이 비치지 않는다.
-                let size = Vec3::new(0.56 + 0.12 * random(seed + 3), 4.5 + 4.0 * random(seed + 2), 0.9);
+                // 모서리를 넘겨 감싸고, 위아래로 겹쳐 평평한 면이 비치지 않는다. 얇은 유리 바닥을 뚫고 나오지는 않는다.
+                let size = Vec3::new(0.56 + 0.12 * random(seed + 3), (4.5 + 4.0 * random(seed + 2)).min((high - foot) / 0.73), 0.9);
                 rig.out.push(Instance { form: LUCENT, ..instance(IceCrest, spot, turn(seed + 5), size, hex(0xa8d4e4).extend(1.0), PLAIN) });
             }
             piece(&mut rig, Geode, b.center.with_y(foot) + along * side * (wide + 0.1), turn(2), Vec3::splat(1.0), hex(0x8fd0ee));
@@ -393,7 +393,7 @@ pub fn rose_light(out: &mut Vec<Instance>, world: &sim::World, time: f32) {
     let breath = 0.9 + 0.1 * (time * 1.3).sin();
     let face = at(ROSE, 165.6, rose::WINDOW.y, 0.0);
     // 깨어난 색유리. 어두운 유리 바로 앞에 겹친다.
-    let glass = instance(RoseGlass, at(ROSE, 166.9, rose::WINDOW.y, 0.0), Quat::from_rotation_y(-FRAC_PI_2), Vec3::new(GREAT / 2.34, GREAT / 2.34, 16.0), (ROSE_GLASS * 3.6 * breath + 0.02).extend(1.0), GLOW);
+    let glass = Instance { form: GLAZED, ..instance(RoseGlass, at(ROSE, 166.9, rose::WINDOW.y, 0.0), Quat::from_rotation_y(-FRAC_PI_2), Vec3::new(GREAT / 2.34, GREAT / 2.34, 16.0), (ROSE_GLASS * 2.6 * breath + 0.02).extend(1.0), GLOW) };
     out.push(glass);
     fx::sprite(out, face, 33.0, (hex(0x5fb4ff), 0.42 * breath), (0, 0.0, 0.0));
     for i in 0..9 {

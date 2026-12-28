@@ -39,6 +39,7 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         Some(UNDER) => {
             light::scene(out, world, UNDER, time);
             super::well::scene(out, time);
+            super::curtain_ice(out, world, super::SPANS[UNDER], |foot| foot - 0.05);
         }
         Some(room) => light::scene(out, world, room, time),
         None => {}

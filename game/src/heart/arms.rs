@@ -148,7 +148,8 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     let turn = spun(arms.cage.sets[0], Vec3::Y);
     out.push(instance(ArmsCage, FORGE, turn, Vec3::ONE, Vec3::splat(1.4).extend(1.0), PLAIN));
     // 쇠살 밑은 숯이다. 식은 껍질의 틈으로 속불이 숨 쉬고, 두 고리의 살 사이로 불꽃이 핥아 오른다.
-    out.push(instance(Cylinder, FORGE - Vec3::Y * 0.2, still, v(12.2, 0.1, 12.2), (hex(0xf04a18) * (0.85 + 0.12 * (time * 1.3).sin())).extend(1.0), GLOW));
+    out.push(instance(Cylinder, FORGE - Vec3::Y * 0.2, still, v(12.2, 0.1, 12.2), (hex(0x7a2408) * (0.85 + 0.12 * (time * 1.3).sin())).extend(1.0), GLOW));
+    fx::embers(out, FORGE - Vec3::Y * 0.10, 12.2, 1.0, true);
     out.push(instance(ForgeCoals, FORGE, still, Vec3::ONE, Vec3::ONE.extend(1.0), PLAIN));
     for k in 0..14 {
         let (r, a) = ([2.9, 5.6][k % 2], k as f32 * 2.4);

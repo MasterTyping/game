@@ -137,7 +137,8 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
             let mut rig = Rig::new(out, b.center + Vec3::Y * b.half.y + shake(piece, n), b.rot * Quat::from_rotation_z(piece.part * 0.4));
             match () {
                 _ if piece.post.is_some() => {
-                    rig.lucent(FacePost, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
+                    // 달빛에 윗면이 하얗게 날아가지 않게 누른다.
+                    rig.lucent(FacePost, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::splat(0.75));
                     // 박힌 기둥의 윗면은 바닥이 되므로 지붕은 내려가는 만큼 접힌다.
                     let stands = ((rig.at.y - center.y) / PILLAR[2]).clamp(0.0, 1.0);
                     if stands > 0.1 {

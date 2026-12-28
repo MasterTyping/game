@@ -215,7 +215,10 @@ fn song(out: &mut Vec<Instance>, hall: &Hall, time: f32) {
     for k in 0..5 {
         let age = (hall.song as f32 / 150.0 + k as f32 / 5.0).fract();
         if sings && hall.song as f32 > age * 150.0 {
-            fx::ring(out, BOWL.with_y(WATER + 0.04), 17.0, 0x2c4166, Some(age * 0.8));
+            // `fx::ring`의 바닥 그림은 돌바닥의 먼지라 물 위에서는 얼룩이 된다. 물결만 세운다.
+            let (p, tall) = (age * 0.8, 0.35);
+            let wide = 17.0 * (1.0 - (1.0 - p).powi(3));
+            fx::bulk(out, (fx::Bulk::Shock, fx::Style::Tint(hex(0x2c4166))), BOWL.with_y(WATER + 0.04 + tall / 2.0), Quat::IDENTITY, Vec3::new(wide, tall, wide), 1.0, (k, p));
         }
     }
     let swell = if sings { 0.6 + 0.4 * (hall.song as f32 * PI / 15.0).sin().abs() } else { 0.08 };

@@ -1017,7 +1017,7 @@ fn magic(s: &mut Stage, b: &Boss, look: &Look, at: Vec3, time: f32) {
         act::CHANGE => {
             // 새 무기를 뽑는 순간 방울이 터진다.
             if t < 76.0 {
-                s.out.push(instance(Ball, at, Quat::IDENTITY, Vec3::splat(4.6 * ramp(t, 0.0, 14.0) + 0.6 * ramp(t, 68.0, 76.0)), Vec4::new(1.0, 0.85, 1.0, 0.06), BUBBLE));
+                s.out.push(instance(Globe, at, Quat::IDENTITY, Vec3::splat(4.6 * ramp(t, 0.0, 14.0) + 0.6 * ramp(t, 68.0, 76.0)), Vec4::new(1.0, 0.85, 1.0, 0.06), BUBBLE));
             }
             // 일곱 빛깔이 감아 오르다가 흩어진다.
             let around = 3.4 + 4.0 * ramp(t, 72.0, 95.0);
@@ -1062,7 +1062,7 @@ fn magic(s: &mut Stage, b: &Boss, look: &Look, at: Vec3, time: f32) {
             let shake = (time * 34.0).sin() * 0.05 * (1.0 - left);
             let ball = at - Vec3::Y * 1.72;
             let size = Vec3::new(1.0 + shake + (time * 3.0).sin() * 0.03, 1.0 - shake, 1.0 + shake) * 2.5 * grown;
-            s.out.push(instance(Ball, ball, Quat::IDENTITY, size, Vec3::new(1.0, 0.6, 0.65).lerp(Vec3::new(0.75, 0.9, 1.0), left).extend(0.42), BUBBLE));
+            s.out.push(instance(Globe, ball, Quat::IDENTITY, size, Vec3::new(1.0, 0.6, 0.65).lerp(Vec3::new(0.75, 0.9, 1.0), left).extend(0.42), BUBBLE));
             for (n, color) in RAINBOW.into_iter().enumerate() {
                 // 방울 속을 도는 일곱 빛깔
                 let turn = Quat::from_rotation_y(time * 1.8 + n as f32 * TAU / 7.0) * Quat::from_rotation_z((time + n as f32).sin() * 0.5);

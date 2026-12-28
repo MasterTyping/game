@@ -474,30 +474,38 @@ fn beacon(out: &mut Vec<Instance>, foot: Vec3, time: f32) {
     }
 }
 
-/// 작은 것은 딸기, 큰 것은 수박. 먹은 것은 사람에게 빨려 들며 속살을 튀기고, 다시 익을 때는 자라난다.
-fn fruits(out: &mut Vec<Instance>, world: &World, t: f32, time: f32) {
+/// 먹힌 과일이 사람에게 빨려 드는 틱과, 다시 열려 다 자라는 틱.
+const BITE: f32 = 9.0;
+const RIPEN: f32 = 20.0;
+
+/// 작은 것은 딸기, 큰 것은 수박. 먹으면 사람에게 빨려 들고 과육이 튄다.
+fn fruits(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     for f in &world.level.fruits {
         let mut at = f.pos + Vec3::Y * (time * 2.2 + f.pos.x).sin() * 0.1;
-        let mut size = 1.0;
-        if f.ripe_at > world.tick {
-            // 먹은 뒤의 틱
-            let age = (world.tick + sim::FRUIT_TICKS - f.ripe_at) as f32 + t;
-            let (seed, big) = ((f.pos.x * 41.0) as i32 as u32, if f.big { 1.7 } else { 1.0 });
-            fx::rubble(out, f.pos, age, (4 + 3 * big as u32, 0.09 * big), 0xc02838, seed);
-            fx::rubble(out, f.pos, age, (3 + 2 * big as u32, 0.07 * big), 0x4f8a3a, seed + 7);
-            fx::splash(out, f.pos - Vec3::Y * 0.3, 0.9 * big, (seed, age / 22.0));
-            let p = age / 10.0;
-            if p >= 1.0 {
-                continue;
+        // 수박은 사람만 해서 조금 줄인다.
+        let mut size = if f.big { 0.75 } else { 1.0 };
+        if let Some(left) = f.ripe_at.checked_sub(world.tick).filter(|left| *left > 0) {
+            let eaten = (sim::FRUIT_TICKS - left) as f32 + t;
+            let (count, chip, flesh) = if f.big { (9, 0.2, 0x4f7a38) } else { (6, 0.12, 0xa02432) };
+            fx::rubble(out, f.pos - Vec3::Y * 0.5, eaten, (count, chip), flesh, f.pos.x as i32 as u32);
+            if f.big {
+                fx::rubble(out, f.pos - Vec3::Y * 0.5, eaten, (count, chip), 0xb83440, f.pos.z as i32 as u32 + 7);
             }
-            (at, size) = (at.lerp(fx::nearest(world, at, t), p * p), 1.0 - 0.8 * p * p);
-        } else if f.ripe_at > 0 {
-            let p = ((world.tick - f.ripe_at) as f32 + t).min(20.0) / 20.0;
-            size = p * (1.0 + 0.6 * (1.0 - p));
+            fx::splash(out, f.pos - Vec3::Y * 0.3, if f.big { 1.5 } else { 0.9 }, (f.pos.x as i32 as u32, eaten / 22.0));
+            let eater = world.players.iter().flatten().map(|p| p.prev_pos.lerp(p.pos, t)).min_by(|a, b| a.distance(f.pos).total_cmp(&b.distance(f.pos)));
+            let Some(eater) = eater.filter(|_| eaten < BITE) else { continue };
+            at = at.lerp(eater, (eaten / BITE).powi(2));
+            size *= 1.0 - 0.8 * eaten / BITE;
+        } else {
+            if f.ripe_at > 0 {
+                // 살짝 부풀었다가 제 크기가 된다.
+                let p = ((world.tick - f.ripe_at) as f32 + t).min(RIPEN) / RIPEN;
+                size *= p * (1.0 + 0.6 * (1.0 - p));
+            }
+            shadow(out, world, at, size);
+            fx::sprite(out, at, 2.2 * size, (hex(0xffc070), 0.3), (0, 0.0, 0.0));
         }
-        if size > 0.01 {
-            lucent(out, if f.big { Watermelon } else { Strawberry }, at, Quat::from_rotation_y(time * 1.2), Vec3::splat(size));
-        }
+        lucent(out, if f.big { Watermelon } else { Strawberry }, at, Quat::from_rotation_y(time * 1.2), Vec3::splat(size));
     }
 }
 
@@ -657,8 +665,18 @@ fn nets(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
     }
 }
 
-/// 톱니가 오가는 홈과, 돌아서는 두 끝. 바닥을 구르면 바닥에, 공중을 지나면 지나는 자리에 그린다.
-fn rail(out: &mut Vec<Instance>, world: &World, blade: &Blade, way: Vec3) {
+/// 톱니의 몸. 맞는 폭만큼 두껍되 늘이면 드럼통이 되므로, 벼린 날 여럿이 검은 톱니를 문다.
+fn saw(out: &mut Vec<Instance>, at: Vec3, turn: Quat, radius: f32) {
+    let mut rig = Rig::new(out, at, turn);
+    rig.turned(CogFine, Vec3::ZERO, Quat::IDENTITY, Vec3::new(0.8, 0.8, 0.5) * radius, hex(0x5a5148));
+    // 큰 날은 사이가 벌어져 보이므로 하나를 더 끼운다.
+    for side in if radius < 2.0 { [-1.0, 1.0].as_slice() } else { &[-1.0, 0.0, 1.0] } {
+        rig.turned(SawIron, Vec3::Z * side * 0.7 * radius, Quat::from_rotation_z(side * 0.2), Vec3::splat(radius), Vec3::ONE);
+    }
+}
+
+/// 톱니가 오가는 홈과, 돌아서는 두 끝. 바닥을 구르면 바닥에, 공중을 지나면 지나는 자리에 그린다. `at`은 지금 톱니가 있는 자리다.
+fn rail(out: &mut Vec<Instance>, world: &World, blade: &Blade, (now, way): (Vec3, Vec3), t: f32) {
     let long = blade.from.distance(blade.to);
     let middle = blade.from.midpoint(blade.to);
     let under = |b: &&Block| {
@@ -676,9 +694,23 @@ fn rail(out: &mut Vec<Instance>, world: &World, blade: &Blade, way: Vec3) {
         for face in [0.0, PI] {
             let side = Quat::from_rotation_y(face);
             for (at, size) in devices::cells([lane.x, 1.0], [2.0, 1.0]) {
-                rig.lucent(RailLane, side * at, side, size.with_z(blade.radius), Vec3::ONE);
+                // 식은 자국이었다가 톱니가 다가오면 달아오른다.
+                let near = 1.0 - ((rig.at + turn * side * at - now).with_y(0.0).length() / (blade.radius * 2.0 + 2.0)).min(1.0);
+                rig.lucent(RailLane, side * at, side, size.with_z(blade.radius), Vec3::splat(0.4 + 0.6 * near));
             }
-            rig.lucent(Box, side * Vec3::new(lane.x / 2.0 - 0.04, 0.011, 0.0), side, Vec3::new(0.08, 0.022, lane.z), hex(0xd9303c));
+        }
+        // 바닥을 긁는 바깥 날의 옆에서 번갈아 불꽃이 튄다. 튄 자리에 남아 톱니의 몸에 가리지 않고, 멈춘 톱니에서는 튀지 않는다.
+        for (n, face) in [-1.0, 1.0].into_iter().enumerate() {
+            let beat = world.tick + n as u32 * 12;
+            let born = world.tick.saturating_sub(beat % 24);
+            let spot = blade.at(born);
+            if spot.distance(blade.at(born.saturating_sub(1))) > 0.01 {
+                let foot = spot - Vec3::Y * drop + turn * Vec3::Z * face * (blade.radius + 0.1);
+                fx::sparks(out, foot, (beat % 24) as f32 + t, ((6.0 * blade.radius) as u32, 5.0 * blade.radius.sqrt()), beat / 24 * 2 + n as u32);
+                // 불티는 멀리서 가늘어 묻히므로 달아오른 빛을 함께 남긴다.
+                let left = 1.0 - ((beat % 24) as f32 + t) / 25.0;
+                fx::sprite(out, foot + Vec3::Y * 0.25 * blade.radius, 1.3 * blade.radius, (hex(0xff7a1e), left), (0, 0.0, 0.0));
+            }
         }
     }
     // 바닥에는 쇠 홈을, 허공에는 쇠막대를 이어 놓는다.
@@ -690,7 +722,8 @@ fn rail(out: &mut Vec<Instance>, world: &World, blade: &Blade, way: Vec3) {
     }
     let mut rig = Rig::new(out, Vec3::NEG_Y * drop, Quat::IDENTITY);
     for end in [blade.from, blade.to] {
-        rig.lucent(RailStop, end, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
+        // 붉은 칠을 식은 쇠빛으로 눌러 누르는 단추로 보이지 않게 한다.
+        rig.turned(RailStop, end, Quat::IDENTITY, Vec3::ONE, Vec3::new(0.16, 0.6, 0.75));
     }
 }
 
@@ -732,15 +765,13 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
             }
             continue;
         }
-        // 맞는 폭만큼 두껍게 그린다. 날의 두께는 원래 0.28m라 옆에서 보면 닿지 않고도 맞는다.
-        let size = Vec3::new(blade.radius, blade.radius, blade.radius / 0.28);
         // 톱니의 옆면이 가는 쪽을 따르고 그쪽으로 굴러, 어디로 오는지 보인다.
         let way = (blade.to - blade.from).normalize_or(Vec3::X);
         let turn = Quat::from_rotation_y(if way.z.abs() > way.x.abs() { -way.z.signum() * FRAC_PI_2 } else { 0.0 });
         let ahead = if way.x < 0.0 { -1.0 } else { 1.0 };
         let roll = Quat::from_rotation_z(-(at - blade.from).dot(way) * ahead / blade.radius);
-        out.push(instance(SawIron, at, turn * roll, size, Vec4::ONE, PLAIN));
-        rail(out, world, blade, way);
+        saw(out, at, turn * roll, blade.radius);
+        rail(out, world, blade, (at, way), t);
     }
     let look = match (floor.place, floor.boss.as_ref().map_or(0, |b| b.form())) {
         // 아리는 지금 든 물건의 주인이 쓰던 것을 던진다.
@@ -1090,7 +1121,14 @@ fn swell(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, look: Danger, color: u32
     let long = h.way.length() * 2.0;
     // 앞(+x)이 나아가는 쪽이다.
     let ahead = Quat::from_rotation_y((-h.vel.z).atan2(h.vel.x));
-    if look == Danger::Cog {
+    if look == Danger::Cog && long < 4.0 {
+        // 짧은 줄은 토막 난 띠로 보인다. 둥근 숯 위에 크고 작은 불무더기를 뭉친다.
+        fx::embers(out, at + Vec3::Y * 0.05, 2.2, 1.0, true);
+        for (k, size) in [1.3, 1.6, 1.1].into_iter().enumerate() {
+            fx::flame(out, at + ahead * Vec3::new(-0.1 * k as f32, 0.05, (k as f32 - 1.0) * long * 0.3), size, 1.0, k as u32 * 17);
+        }
+        soot(out, at, ahead, 0, at.dot(ahead * Vec3::X));
+    } else if look == Danger::Cog {
         // 곧은 불의 줄은 아주 큰 고리의 한 토막이다.
         const FAR: f32 = 400.0;
         let size = Vec3::new(RING_WIDTH * 5.2, 0.01, long);
@@ -1099,6 +1137,11 @@ fn swell(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, look: Danger, color: u32
             fx::fire(out, at - ahead * Vec3::X * behind + Vec3::Y * 0.05, ahead * Vec3::Z * long / 2.0, strength, (behind * 100.0) as u32);
         }
         let gone = at.dot(ahead * Vec3::X);
+        // 띠의 곧은 앞날을 크고 작은 불꽃이 넘나든다.
+        for i in 0..(long / 1.5) as u32 {
+            let spot = at + ahead * Vec3::new((random(i + 90) - 0.5) * 0.5, 0.05, (i as f32 + 0.5) * 1.5 - long / 2.0);
+            fx::flame(out, spot, 0.9 + 0.8 * random(i + 40), 0.9, i * 13);
+        }
         (0..(long / 1.6) as u32).for_each(|i| soot(out, at + ahead * Vec3::Z * ((i as f32 + 0.5) * 1.6 - long / 2.0), ahead, i, gone));
     } else if look != Danger::Shard {
         fx::bulk(out, (Bulk::Surge, look.style(color)), at + Vec3::Y * (SURGE / 2.0 + 0.03), ahead, Vec3::new(RING_WIDTH * 2.6, SURGE, long), 1.0, (0, 0.0));
@@ -1283,7 +1326,7 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
             let up = lit + 0.22 * (age / 26.0 * PI).min(PI).sin();
             let flash = 1.0 + 1.1 * (-age / 9.0).exp();
             let wave = Quat::from_rotation_y((time * 3.0).sin() * 0.18);
-            out.push(Instance { form: LUCENT, ..instance(SaveFlag, at + Vec3::new(0.16, 0.45 + 0.35 * up, 0.0), wave, Vec3::ONE.with_x(lit), hex(0xffb52e).extend(1.0), PLAIN) });
+            out.push(Instance { form: LUCENT, ..instance(SaveFlag, at + Vec3::new(0.16, 0.45 + 0.35 * up, 0.0), wave, Vec3::ONE.with_x(lit), hex(0xc08a34).extend(1.0), PLAIN) });
             out.push(instance(Ball, orb, Quat::IDENTITY, Vec3::splat((0.38 + (time * 4.0).sin() * 0.03) * lit * flash), hex(0xffd98a).extend(1.0), GLOW));
             fx::sprite(out, orb, 2.2 * lit * flash, (hex(0xffb347), 0.7), (0, 0.0, 0.0));
         } else {
@@ -1440,7 +1483,7 @@ pub fn actors(
         (works::LANES[works::lane(floor.place)].scene)(&mut out, world, alive, t);
         hints(&mut out, world, world.party.has(Ware::Lens), time);
     }
-    fruits(&mut out, world, t, time);
+    fruits(&mut out, world, time, t);
     critters.draw(&mut Stage { out: &mut out, bones: &mut bones }, world, t);
     for e in world.level.enemies.iter().filter(|e| e.nest) {
         // 다시 나오는 적의 둥지
@@ -1470,7 +1513,7 @@ pub fn actors(
         // 멈칫한 사이에도 몸을 다 감싸고, 크게 부풀었다가 제 크기로 잦아든다.
         let rest = 1.0 - ((ticks as f32 + t) / 14.0).min(1.0);
         let size = 2.3 * (1.0 - rest.powi(3) * 0.3 + 0.25 * (rest * PI).sin());
-        out.push(instance(Ball, p.prev_pos.lerp(p.pos, t), Quat::IDENTITY, Vec3::splat(size), color, BUBBLE));
+        out.push(instance(Globe, p.prev_pos.lerp(p.pos, t), Quat::IDENTITY, Vec3::splat(size), color, BUBBLE));
     }
     for s in world.level.switches.iter().filter(|s| matches!(s.kind, SwitchKind::Orb(_)) && s.on_until == 0) {
         rooms::orb_film(&mut out, s.pos, time);
@@ -1702,7 +1745,7 @@ fn film(out: &mut Vec<Instance>, e: &Enemy, ball: &Orb, curl: f32, t: f32, time:
     let soft = Vec3::new(1.0 + wave, 1.0 - wave, 1.0 + wave) * (1.0 + 0.7 * (1.0 - curl));
     let tint = hex(0xa8e6ff);
     let middle = pos + Vec3::Y * FILM_RISE;
-    out.push(instance(Ball, middle, Quat::IDENTITY, soft * FILM * 2.0, tint.extend(0.26 - ending * 0.12), BUBBLE));
+    out.push(instance(Globe, middle, Quat::IDENTITY, soft * FILM * 2.0, tint.extend(0.26 - ending * 0.12), BUBBLE));
     // 막에 고루 붙은 빛이 함께 돌아 구르는 것을 보여 준다.
     let turn = ball.prev_turn.slerp(ball.turn, t);
     for i in 0..7 {

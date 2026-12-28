@@ -1129,7 +1129,7 @@ mod tests {
             let coin = Notice { event: Event::Coin, pos: Vec3::ONE, tick: 1000 };
             world.notices = [older, &[coin.clone(), coin]].concat();
             let mut out = vec![];
-            notices(&mut out, &world, None, 0.5);
+            notices(&mut out, &world, &[], 0.5);
             out.iter().map(|i| i.model).collect::<Vec<_>>()
         };
         let alone = coins(&[]);

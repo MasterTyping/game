@@ -47,6 +47,8 @@ pub enum Shape {
     Dab,
     /// 시작 화면의 성을 그린 판. 앞은 +z다.
     Plate,
+    /// 화면을 채우는 유리구슬. `Ball`로는 둘레의 각이 보인다.
+    Globe,
     /// 1P와, 변신한 고양이.
     One,
     Cat,
@@ -1123,7 +1125,7 @@ impl Shell {
 
 pub const ROOF: RangeInclusive<u32> = Shape::HallRibs as u32..=Shape::HallGreatFlames as u32;
 
-const ALL: [Shape; 8] = [Shape::Box, Shape::Ball, Shape::Cylinder, Shape::Cone, Shape::Ring, Shape::Rock, Shape::Dab, Shape::Plate];
+const ALL: [Shape; 9] = [Shape::Box, Shape::Ball, Shape::Cylinder, Shape::Cone, Shape::Ring, Shape::Rock, Shape::Dab, Shape::Plate, Shape::Globe];
 /// `ALL`에 차례로 이어지는 `Shape`와, GLB 안에서 그 부품의 이름.
 const HEROES: [(Shape, &str, &[u8]); 4] = [(Shape::One, "One", ONE), (Shape::Cat, "Cat", CAT), (Shape::Two, "Two", TWO), (Shape::Bird, "Bird", BIRD)];
 pub const ONE: &[u8] = include_bytes!("../assets/fab/one.glb");
@@ -1588,6 +1590,7 @@ pub fn build() -> Meshes {
             match shape {
                 Shape::Box => cuboid(&mut vertices),
                 Shape::Ball => lathe(&mut vertices, &arc(Vec2::ZERO, 0.5, 10, true), 18, false),
+                Shape::Globe => lathe(&mut vertices, &arc(Vec2::ZERO, 0.5, 20, true), 40, false),
                 Shape::Dab => lathe(&mut vertices, &arc(Vec2::ZERO, 0.5, 6, true), 8, false),
                 Shape::Cylinder => lathe(&mut vertices, &straight(&[(0.0, 0.5), (0.5, 0.5), (0.5, -0.5), (0.0, -0.5)]), 18, false),
                 Shape::Cone => lathe(&mut vertices, &straight(&[(0.0, 0.5), (0.5, -0.5), (0.0, -0.5)]), 14, false),
