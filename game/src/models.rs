@@ -21,7 +21,7 @@ use crate::links::{self, Links};
 use crate::hud::COLORS;
 use crate::puppet::{Puppet, Stage, Troupe};
 use crate::outside;
-use crate::render::{BUBBLE, BURNING, CLOTH, CRYSTAL, ENERGY, FACET, FROZEN, GLOW, GRASS, HERO, Instance, LUCENT, PANE, PILLAR, PLAIN, PRICED, RUNE, SKY, SOLID, Sky, SOFT, SPRITE, STONE, TERRAIN, UNCAST, WHOLE};
+use crate::render::{BUBBLE, BURNING, CLOTH, CRYSTAL, EARTH, ENERGY, FACET, FROZEN, GLOW, GRASS, HERO, Instance, LEAF, LUCENT, PANE, PILLAR, PLAIN, PRICED, RUNE, SCAN, SKY, SOLID, Sky, SOFT, SPRITE, STONE, TERRAIN, UNCAST, WHOLE};
 use crate::shapes::Shape::{self, *};
 
 pub(crate) const WHITE: u32 = 0xfff8ea;
@@ -68,6 +68,24 @@ impl<'a> Rig<'a> {
 pub(crate) fn instance(shape: Shape, at: Vec3, rot: Quat, size: Vec3, color: Vec4, material: u32) -> Instance {
     let form = if material == CRYSTAL && matches!(shape, Splinter | GoldSplinter) { FACET } else { 0 };
     Instance { model: Mat4::from_scale_rotation_translation(size, rot, at), color, material, shape: shape as u32, bones: 0, form }
+}
+
+/// 사진으로 뜬 모형. `tint`는 바탕에 곱하는 색이고 흰색이면 사진 그대로다.
+#[allow(dead_code, reason = "마을의 모형이 쓴다")]
+pub fn scan(shape: Shape, at: Vec3, turn: Quat, size: Vec3, tint: Vec3) -> Instance {
+    Instance { form: SCAN, ..instance(shape, at, turn, size, tint.extend(1.0), PLAIN) }
+}
+
+/// 알파로 오려 낸 잎. 원점에서 높이 멀어질수록 바람에 크게 흔들린다.
+#[allow(dead_code, reason = "마을의 모형이 쓴다")]
+pub fn leaf(shape: Shape, at: Vec3, turn: Quat, size: Vec3, tint: Vec3) -> Instance {
+    Instance { form: LEAF, ..scan(shape, at, turn, size, tint) }
+}
+
+/// 땅과 산. 텍스처는 세계의 자리에서 읽으므로 크게 늘여도 결이 늘어나지 않는다.
+#[allow(dead_code, reason = "마을의 모형이 쓴다")]
+pub fn earth(shape: Shape, at: Vec3, turn: Quat, size: Vec3, tint: Vec3) -> Instance {
+    Instance { form: EARTH, ..scan(shape, at, turn, size, tint) }
 }
 
 fn facing(dir: Vec3) -> Quat {
@@ -153,6 +171,7 @@ pub fn sky(level: &Level, calm: bool) -> Sky {
     match level.floor.as_ref().map(|f| f.place) {
         Some(Place::Heart) => if calm { Sky::Hush } else { Sky::Violet },
         Some(Place::Throne) => Sky::Dawn,
+        Some(Place::Roof) => Sky::Dusk,
         _ => Sky::Evening,
     }
 }

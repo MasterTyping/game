@@ -21,6 +21,9 @@ pub const THEME: Theme = Theme {
     green: false,
 };
 
+/// 멀리 두른 산. 그림자의 범위에 걸치면 마을을 통째로 가리므로 그림자를 드리우지 않는다.
+pub const DISTANT: &[Shape] = &[];
+
 const KIT: &[(Shape, &str)] = &[
     (RoofCellarStone, "RoofCellarStone"),
     (RoofDeck, "RoofDeck"),
@@ -105,6 +108,9 @@ pub fn decor(out: &mut Vec<Instance>, _: &Level) {
     let floor = [Vec3::new(2.6, 0.0, -6.6), Vec3::new(19.2, 0.0, -20.8), Vec3::new(28.8, 0.0, -20.8), Vec3::new(18.9, 0.0, -9.6), Vec3::new(39.5, 0.0, 6.0), Vec3::new(24.0, 0.0, 14.0), Vec3::new(8.0, 6.0, -14.6), Vec3::new(31.8, 16.0, -20.2), Vec3::new(13.8, LOFT, -17.0), Vec3::new(20.8, LOFT, -19.6)];
     deck.into_iter().chain(floor).for_each(|at| gothic::candelabrum(out, at, Quat::IDENTITY, flame));
 }
+
+/// 방 바깥을 두르는 산과 나무. `only`가 지나간 뒤에 불려 방에서 멀어도 지워지지 않는다.
+pub fn surround(_out: &mut Vec<Instance>) {}
 
 /// 두레박을 매단 틀의 자리와 각.
 const FRAMES: [(Vec3, f32); 2] = [(Vec3::new(12.3, 6.0, -6.4), 0.25), (Vec3::new(22.2, LOFT, -14.0), 0.44)];

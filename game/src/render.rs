@@ -54,6 +54,12 @@ pub const CLOTH: u32 = 12;
 pub const SOFT: u32 = 9;
 /// `PLAIN`의 `Instance::form`: 구운 텍스처에 없는 잔결을 얹은 골렘의 돌.
 pub const HEWN: u32 = 13;
+/// `PLAIN`의 `Instance::form`: 사진으로 뜬 모형. 바탕 바로 다음 층의 빨강과 초록이 법선, 파랑이 거칠기다(`shapes::load`).
+pub const SCAN: u32 = 14;
+/// `PLAIN`의 `Instance::form`: `SCAN`과 같지만 바탕의 알파로 오려 내고 바람에 흔들리는 잎.
+pub const LEAF: u32 = 15;
+/// `PLAIN`의 `Instance::form`: 비탈이면 바위, 평평하면 젖은 풀인 땅. 정점 색의 빨강이 1이면 진흙 길이고 0이면 풀이다. 셰이더의 이름은 `SOIL`이다.
+pub const EARTH: u32 = 16;
 /// `STONE`의 `Instance::form`: 그림자를 드리우지 않는 바깥벽. 달빛이 창으로 드는 자리는 셰이더의 `panes`가 정한다.
 pub const UNCAST: u32 = 10;
 /// 시작 화면의 성을 그린 판. `GLOW`와 함께 쓴다.
@@ -186,7 +192,7 @@ struct Scene {
     panes: [Vec4; 2],
     /// 자리와 닿는 거리, 빛깔과 흔들리는 때.
     lamps: [[Vec4; 2]; LAMPS + FLARES],
-    /// x는 안개가 시작하는 거리다.
+    /// 안개가 시작하는 거리, 창이 난 벽의 처음과 끝, 트인 곳에서 먼 것이 하늘빛에 다 잠기는 거리.
     haze: Vec4,
 }
 
@@ -206,6 +212,8 @@ pub enum Sky {
     Hush = -2,
     /// 옥좌의 새벽
     Dawn = -3,
+    /// 비가 갠 해 질 녘. 해는 `Mood::sun`에 떠 있다.
+    Dusk = -4,
 }
 
 /// 한 번에 그릴 것.
@@ -235,6 +243,7 @@ struct View {
     scene: Buffer,
     shadow: TextureView,
     shadow_group: BindGroup,
+    leaf_group: BindGroup,
     main_group: BindGroup,
     light_group: BindGroup,
     /// 깊이를 읽으므로 창의 크기가 바뀌면 다시 만든다.
@@ -254,6 +263,8 @@ struct Passes {
     clear: RenderPipeline,
     light: RenderPipeline,
     shadow: RenderPipeline,
+    /// 알파로 오려 낸 잎의 그림자.
+    leaf: RenderPipeline,
     shade: RenderPipeline,
 }
 
@@ -643,7 +654,7 @@ impl Renderer {
                 panes: mood.window,
                 lamps: lit,
                 // 멀리서 옆으로 보는 화면에서도 눈과 사람 사이에는 안개가 없다.
-                haze: Vec4::new((pose.eye.distance(pose.target) + 6.0).max(12.0), mood.ends.x, mood.ends.y, 0.0),
+                haze: Vec4::new((pose.eye.distance(pose.target) + 6.0).max(12.0), mood.ends.x, mood.ends.y, mood.far),
             };
             self.queue.write_buffer(buffer, 0, bytemuck::bytes_of(&scene));
         }
@@ -680,10 +691,11 @@ impl Renderer {
             .map(|&(_, (pose, _))| {
                 if self.graphics.shadow == 0 {
                     // 빈 그림자 지도는 모두 햇빛이다.
-                    return vec![];
+                    return [vec![], vec![]];
                 }
                 let large = |i: &Instance, at: Vec3, reach: f32| casts(i) && reach > at.distance(pose.target) * SHADOW_SPECK;
-                gather(&mut seen, (instances, &self.hulls), visible((instances, &around), 0..solid, sun_view(sun, shadow_size, pose), large))
+                let (cut, whole): (Vec<_>, Vec<_>) = visible((instances, &around), 0..solid, sun_view(sun, shadow_size, pose), large).into_iter().partition(|&n| leafy(&instances[n]));
+                [whole, cut].map(|list| gather(&mut seen, (instances, &self.hulls), list))
             })
             .collect();
         self.queue.write_buffer(&self.instances, 0, bytemuck::cast_slice(&seen));
@@ -698,9 +710,11 @@ impl Renderer {
                 }),
                 ..Default::default()
             });
-            pass.set_pipeline(&self.passes.shadow);
-            pass.set_bind_group(0, &view.shadow_group, &[]);
-            self.draw_shapes(&mut pass, draws);
+            for (pipeline, group, draws) in [(&self.passes.shadow, &view.shadow_group, &draws[0]), (&self.passes.leaf, &view.leaf_group, &draws[1])] {
+                pass.set_pipeline(pipeline);
+                pass.set_bind_group(0, group, &[]);
+                self.draw_shapes(&mut pass, draws);
+            }
         }
         let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
             color_attachments: &[Some(RenderPassColorAttachment {
@@ -805,7 +819,7 @@ impl Renderer {
         let odd = matches!(i.material, SKY | BUBBLE | FLAME) || i.material == GLOW && i.form == PLATE || i.material == PLAIN && i.form == SOFT || i.material == CRYSTAL && i.form == FACET;
         if odd {
             Kind::Odd
-        } else if near(i, self.hulls[i.shape as usize], ball, gaps) {
+        } else if leafy(i) || near(i, self.hulls[i.shape as usize], ball, gaps) {
             Kind::Near
         } else {
             Kind::Solid
@@ -833,11 +847,16 @@ struct Draw {
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Kind {
-    /// 비워질 수 있을 만큼 가까운 것
+    /// 비워질 수 있을 만큼 가까운 것과, 깊이를 깔 때 오려 내는 잎
     Near,
     Solid,
     /// 하늘과, 셰이더가 비치게 하거나 오려 내는 것
     Odd,
+}
+
+/// 알파로 오려 내는 것.
+fn leafy(i: &Instance) -> bool {
+    i.material == PLAIN && i.form == LEAF
 }
 
 /// 셰이더의 `opened`가 벽을 비울 수 있는 자리.
@@ -952,7 +971,8 @@ fn faces(i: &Instance, eye: Vec3) -> bool {
 /// 그림자를 드리우는 것. 껍데기와 벽의 장식은 창으로 드는 달빛을 막지 않는다.
 fn casts(i: &Instance) -> bool {
     let wall = SHELL.contains(&i.shape) || (Shape::Lancet as u32..=Shape::Arcade as u32).contains(&i.shape) || i.material == STONE && i.form == UNCAST;
-    !wall && !matches!(i.material, SKY | GLOW | FLAME | ENERGY)
+    let distant = crate::roof::DISTANT.iter().any(|s| *s as u32 == i.shape);
+    !wall && !distant && !matches!(i.material, SKY | GLOW | FLAME | ENERGY)
 }
 
 /// 화면에 빛이 닿는 것 가운데 `at`에서 가까운 촛불들. 다음 것과 자리를 바꿀 때 튀지 않게 끝의 것은 서서히 꺼진다.
@@ -1035,6 +1055,7 @@ fn reach(sphere: Vec4, i: &Instance) -> Vec4 {
     let sway = match i.material {
         AURA | BLAZE => 1.3,
         GRASS | FLAME | FIN | SPRITE => 0.3,
+        PLAIN if i.form == LEAF => 0.3,
         _ => 0.0,
     };
     i.model.transform_point3(sphere.truncate()).extend(sphere.w * size * bound + sway + needle)
@@ -1165,12 +1186,12 @@ fn passes(device: &Device, shader: &ShaderModule, graphics: Graphics) -> Passes 
             ],
         }),
     ];
-    let shadow = device.create_render_pipeline(&RenderPipelineDescriptor {
+    let shadow = |vertex, fragment: Option<&str>| device.create_render_pipeline(&RenderPipelineDescriptor {
         label: None,
         layout: None,
         vertex: VertexState {
             module: shader,
-            entry_point: Some("vs_shadow"),
+            entry_point: Some(vertex),
             compilation_options: Default::default(),
             buffers: &vertex_buffers,
         },
@@ -1184,10 +1205,11 @@ fn passes(device: &Device, shader: &ShaderModule, graphics: Graphics) -> Passes 
             bias: DepthBiasState { constant: 2, slope_scale: 2.0, clamp: 0.0 },
         }),
         multisample: Default::default(),
-        fragment: None,
+        fragment: fragment.map(|entry| FragmentState { module: shader, entry_point: Some(entry), compilation_options: Default::default(), targets: &[] }),
         multiview_mask: None,
         cache: None,
     });
+    let (shadow, leaf) = (shadow("vs_shadow", None), shadow("vs_leaf", Some("fs_leaf")));
     // 묶음 하나를 여러 파이프라인이 함께 쓰려면 배치를 직접 적어야 한다.
     let entry = |binding, ty| BindGroupLayoutEntry { binding, visibility: ShaderStages::VERTEX_FRAGMENT, ty, count: None };
     let data = |ty| BindingType::Buffer { ty, has_dynamic_offset: false, min_binding_size: None };
@@ -1261,7 +1283,7 @@ fn passes(device: &Device, shader: &ShaderModule, graphics: Graphics) -> Passes 
         multiview_mask: None,
         cache: None,
     });
-    Passes { carve, fill, solid, closed, main, clear, light, shadow, shade }
+    Passes { carve, fill, solid, closed, main, clear, light, shadow, leaf, shade }
 }
 
 fn views(device: &Device, passes: &Passes, art: &Art, bones: &Buffer, depth: &TextureView, graphics: Graphics) -> [View; 2] {
@@ -1278,6 +1300,17 @@ fn views(device: &Device, passes: &Passes, art: &Art, bones: &Buffer, depth: &Te
                 BindGroupEntry { binding: 5, resource: bones.as_entire_binding() },
             ],
         });
+        // 그림자 지도에 그리는 동안에는 그 지도가 든 `main_group`을 쓸 수 없다.
+        let [leaf_group, light_group] = [&passes.leaf, &passes.light].map(|pipeline| device.create_bind_group(&BindGroupDescriptor {
+            label: None,
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: &[
+                BindGroupEntry { binding: 0, resource: scene.as_entire_binding() },
+                BindGroupEntry { binding: 3, resource: BindingResource::TextureView(&art.textures) },
+                BindGroupEntry { binding: 4, resource: BindingResource::Sampler(&art.picture_sampler) },
+                BindGroupEntry { binding: 5, resource: bones.as_entire_binding() },
+            ],
+        }));
         let main_group = device.create_bind_group(&BindGroupDescriptor {
             label: None,
             layout: &passes.main.get_bind_group_layout(0),
@@ -1290,18 +1323,8 @@ fn views(device: &Device, passes: &Passes, art: &Art, bones: &Buffer, depth: &Te
                 BindGroupEntry { binding: 5, resource: bones.as_entire_binding() },
             ],
         });
-        let light_group = device.create_bind_group(&BindGroupDescriptor {
-            label: None,
-            layout: &passes.light.get_bind_group_layout(0),
-            entries: &[
-                BindGroupEntry { binding: 0, resource: scene.as_entire_binding() },
-                BindGroupEntry { binding: 3, resource: BindingResource::TextureView(&art.textures) },
-                BindGroupEntry { binding: 4, resource: BindingResource::Sampler(&art.picture_sampler) },
-                BindGroupEntry { binding: 5, resource: bones.as_entire_binding() },
-            ],
-        });
         let shade_group = shade_group(device, &passes.shade, &scene, depth);
-        View { scene, shadow, shadow_group, main_group, light_group, shade_group }
+        View { scene, shadow, shadow_group, leaf_group, main_group, light_group, shade_group }
     })
 }
 
@@ -1513,6 +1536,28 @@ mod tests {
             }
         }
         assert!(hits > 500, "{hits}");
+    }
+
+    /// 사진으로 뜬 것도 셰이더와 번호가 같고, 비워지는 자리가 다른 소품과 같다. 잎은 어디서나 먼저 오려 낸 뒤 칠한다.
+    #[test]
+    fn scans_open_like_any_prop() {
+        let shader = include_str!("shader.wgsl");
+        for (name, form) in [("SCAN", SCAN), ("LEAF", LEAF), ("SOIL", EARTH)] {
+            assert!(shader.contains(&format!("const {name} = {form}u;")), "{name}");
+        }
+        let hull = ((Vec3::splat(-0.5), Vec3::splat(0.5)), true);
+        let gaps = gaps(Vec3::ZERO, [Vec3::new(0.0, 0.0, -12.0).extend(1.0), Vec4::ZERO]);
+        let mut hits = 0;
+        for n in 0..60 {
+            let see = |form| {
+                let i = Instance { model: Mat4::from_translation(Vec3::new(n as f32 * 0.2, 0.0, -8.0)), color: Vec4::ONE, material: PLAIN, bones: 0, form, shape: Shape::Box as u32 };
+                assert!(casts(&i) && leafy(&i) == (form == LEAF));
+                near(&i, hull, reach(Vec3::ZERO.extend(0.87), &i), &gaps)
+            };
+            hits += u32::from(see(0));
+            assert!([SCAN, EARTH].iter().all(|&form| see(form) == see(0)) && (see(LEAF) || !see(0)), "{n}");
+        }
+        assert!((5..55).contains(&hits), "{hits}");
     }
 
     /// 촘촘한 화면에서도 3D는 한 점에 1.5픽셀까지만 그리고, 설정에서 낮춘 만큼은 그대로 더 낮아진다.

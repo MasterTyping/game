@@ -1715,8 +1715,9 @@ fn whole(weights: [f32; 4]) -> [u8; 4] {
     out.map(|w| w as u8)
 }
 
-/// GLB에서 이름이 맞는 부품을 차례로 읽는다. 재질은 기본 색과 기본 색 텍스처만 쓴다.
-// shortcut: 법선 텍스처와 노드 변환을 읽지 않는다, 그런 모형을 들여올 때 추가한다
+/// GLB에서 이름이 맞는 부품을 차례로 읽는다. 재질은 기본 색과 기본 색 텍스처, 그리고 `SCAN`과 `LEAF`가 읽는 법선 텍스처만 쓴다.
+/// 법선 텍스처는 바탕의 바로 다음 층에 담긴다. 묶음이 sRGB이므로 그림을 굽는 쪽이 R,G=법선, B=거칠기를 미리 sRGB로 부호화해 둔다.
+// shortcut: 노드 변환을 읽지 않는다, 그런 모형을 들여올 때 추가한다
 fn load(out: &mut Vec<Vertex>, textures: &mut Vec<RgbaImage>, glb: &[u8], parts: &[(Shape, &str)]) -> Vec<Range<u32>> {
     let file = gltf::Gltf::from_slice(glb).expect("GLB를 읽을 수 없습니다");
     let blob = file.blob.as_deref();
@@ -1728,15 +1729,18 @@ fn load(out: &mut Vec<Vertex>, textures: &mut Vec<RgbaImage>, glb: &[u8], parts:
             let start = out.len() as u32;
             let mesh = file.meshes().find(|m| m.name() == Some(name)).unwrap_or_else(|| panic!("GLB에 {name}이 없습니다"));
             for primitive in mesh.primitives() {
+                let relief = primitive.material().normal_texture().map(|info| info.texture().source());
                 let material = primitive.material().pbr_metallic_roughness();
                 let [r, g, b, _] = material.base_color_factor();
                 let layer = material.base_color_texture().map_or(0, |info| {
                     let picture = info.texture().source();
-                    *layers.entry(picture.index()).or_insert_with(|| {
-                        let gltf::image::Source::View { view, .. } = picture.source() else { panic!("GLB 밖의 텍스처") };
-                        let bytes = &blob.expect("GLB에 데이터가 없습니다")[view.offset()..][..view.length()];
-                        textures.push(decode(bytes));
-                        textures.len() as u32 - 1
+                    *layers.entry((picture.index(), relief.as_ref().map(|r| r.index()))).or_insert_with(|| {
+                        let layer = textures.len() as u32;
+                        for picture in std::iter::once(&picture).chain(&relief) {
+                            let gltf::image::Source::View { view, .. } = picture.source() else { panic!("GLB 밖의 텍스처") };
+                            textures.push(decode(&blob.expect("GLB에 데이터가 없습니다")[view.offset()..][..view.length()]));
+                        }
+                        layer
                     })
                 });
                 let reader = primitive.reader(|_| blob);
@@ -1836,6 +1840,41 @@ fn cuboid(out: &mut Vec<Vertex>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 법선 그림은 늘 제 바탕의 바로 다음 층에 담기고, 같은 짝은 한 번만 담긴다.
+    #[test]
+    fn a_relief_follows_its_picture() {
+        let png = |color| {
+            let mut out = std::io::Cursor::new(vec![]);
+            RgbaImage::from_pixel(TEXTURE_SIZE, TEXTURE_SIZE, image::Rgba(color)).write_to(&mut out, image::ImageFormat::Png).unwrap();
+            out.into_inner()
+        };
+        let corners: [[f32; 3]; 6] = [[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [0.0, 0.0, 1.0], [0.0, 0.0, 1.0]];
+        let parts = [bytemuck::cast_slice(&corners).to_vec(), bytemuck::cast_slice(&[0u32, 1, 2]).to_vec(), png([200, 0, 0, 90]), png([0, 200, 0, 255])];
+        let (mut blob, mut views) = (vec![], vec![]);
+        for part in parts {
+            views.push(format!(r#"{{"buffer":0,"byteOffset":{},"byteLength":{}}}"#, blob.len(), part.len()));
+            blob.extend(part);
+            blob.resize(blob.len().next_multiple_of(4), 0);
+        }
+        let primitive = r#"{"attributes":{"POSITION":0,"NORMAL":1},"indices":2,"material":0}"#;
+        let mut json = format!(r#"{{"asset":{{"version":"2.0"}},"buffers":[{{"byteLength":{}}}],"bufferViews":[{}],"accessors":[
+            {{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]}},
+            {{"bufferView":0,"byteOffset":36,"componentType":5126,"count":3,"type":"VEC3"}},
+            {{"bufferView":1,"componentType":5125,"count":3,"type":"SCALAR"}}],
+            "images":[{{"bufferView":2,"mimeType":"image/png"}},{{"bufferView":3,"mimeType":"image/png"}}],"textures":[{{"source":0}},{{"source":1}}],
+            "materials":[{{"pbrMetallicRoughness":{{"baseColorTexture":{{"index":0}}}},"normalTexture":{{"index":1}}}}],
+            "meshes":[{{"name":"A","primitives":[{primitive}]}},{{"name":"B","primitives":[{primitive}]}}]}}"#, blob.len(), views.join(",")).into_bytes();
+        json.resize(json.len().next_multiple_of(4), b' ');
+        let mut glb = [b"glTF".as_slice(), &2u32.to_le_bytes(), &((28 + json.len() + blob.len()) as u32).to_le_bytes()].concat();
+        for (kind, chunk) in [(b"JSON", &json), (b"BIN\0", &blob)] {
+            glb.extend([&(chunk.len() as u32).to_le_bytes(), kind.as_slice(), chunk].concat());
+        }
+        let (mut vertices, mut textures) = (vec![], vec![RgbaImage::new(1, 1)]);
+        load(&mut vertices, &mut textures, &glb, &[(Shape::Box, "A"), (Shape::Ball, "B")]);
+        assert!(vertices.len() == 6 && vertices.iter().all(|v| v.layer == 1));
+        assert_eq!(textures[1..].iter().map(|t| t.get_pixel(5, 5).0).collect::<Vec<_>>(), [[200, 0, 0, 90], [0, 200, 0, 255]]);
+    }
 
     #[test]
     fn shapes_fit_the_unit_box_and_face_outward() {

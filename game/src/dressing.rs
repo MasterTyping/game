@@ -86,7 +86,7 @@ pub fn dress(out: &mut Vec<Instance>, level: &Level, room: Option<usize>) {
     let round = floor.stage.center.map(|c| floor.room(c));
     for n in (0..floor.visited.len()).filter(|n| room.is_none_or(|r| r == *n) && round != Some(*n)) {
         // 성의 뼈대를 먼저 세우고, 놓은 것이 생길 때마다 남은 자리를 다시 찾는다.
-        if floor.place != Place::Shop {
+        if !matches!(floor.place, Place::Shop | Place::Roof) {
             let near = Near::of(level, floor, n, &bulks(out), true);
             gothic::gates(out, &near, &Spots::doors(floor), floor.place);
             gothic::build(out, level, floor, n, &mut Near::of(level, floor, n, &bulks(out), true));
