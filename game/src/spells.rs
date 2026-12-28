@@ -1,6 +1,6 @@
 //! 원소 스킬이 만든 것과 그 장치의 모습. 규칙은 `sim/src/spell.rs`에 있고, 모형은 `assets/devices.py`가 굽는다.
 
-use glam::{Quat, Vec3, Vec4};
+use glam::{EulerRot, Quat, Vec3, Vec4};
 use sim::level::SwitchKind;
 use sim::rpg::Element;
 use sim::spell::{BASIN, OIL_FLIGHT, OIL_RADIUS, PILLAR_HALF, Spell, TREMBLE, Trail, WHIRL_HEIGHT, WHIRL_RADIUS};
@@ -11,7 +11,7 @@ use crate::devices;
 use crate::forms;
 use crate::fx::{self, Bulk, Style};
 use crate::models::{Rig, hex, instance, random};
-use crate::render::{BUBBLE, CRYSTAL, GLOW, Instance, PLAIN, RUNE, RUNNING, SOFT, STONE};
+use crate::render::{BUBBLE, CRYSTAL, GLOW, Instance, PLAIN, RUNE, RUNNING, SOFT, SOLID, STONE};
 use crate::shapes::Shape::*;
 
 /// 땅속에서 막 솟은 돌에 밴 흙과 습기.
@@ -44,22 +44,38 @@ pub fn vine(rig: &mut Rig, half: Vec3, world: &World) {
     }
 }
 
-/// 금 간 벽. 둘레의 벽보다 어둡고, 양쪽 겉면에 금이 벌어져 있다.
-pub fn cracked(rig: &mut Rig, half: Vec3, (material, color): (u32, Vec3)) {
+/// 금 간 벽. 둘레의 벽보다 어둡고, 양쪽 겉면에 금이 벌어졌으며 발치에 떨어진 돌이 쌓였다.
+pub fn cracked(rig: &mut Rig, world: &World, half: Vec3, (material, color): (u32, Vec3)) {
     rig.material = material;
     rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, half * 2.0, color * 0.82);
     let (turn, [wide, tall, thick]) = devices::flat(half);
     for (n, face) in [0.0, PI].into_iter().enumerate() {
-        let side = Quat::from_rotation_y(face);
-        for (i, (at, size)) in devices::cells([wide, tall], [2.0, 2.0]).enumerate() {
-            let flip = if random(i as u32 * 7 + n as u32) < 0.5 { -1.0 } else { 1.0 };
-            rig.lucent(Crack, turn * side * (at + Vec3::Z * (thick / 2.0 + 0.01)), turn * side, size * Vec3::new(flip, 1.0, 1.0), Vec3::ONE);
+        let side = turn * Quat::from_rotation_y(face);
+        // 벽의 재질로 그려야 비스듬히 볼 때 틈이 허옇게 뜨지 않는다.
+        for (i, (at, size)) in devices::cells([wide, tall], [4.0, 4.0]).enumerate() {
+            let flip = |k: u32| if random(i as u32 * 7 + n as u32 + k) < 0.5 { -1.0 } else { 1.0 };
+            rig.turned(Crack, side * (at + Vec3::Z * thick / 2.0), side, size * Vec3::new(flip(0), flip(40), 1.0), color);
+        }
+        // 모형에 칠한 누런빛을 되돌려야 벽과 같은 돌로 보인다.
+        let stone = color * Vec3::new(2.7, 3.4, 4.5);
+        for i in 0..(wide * 2.5) as u32 {
+            let luck = |k: u32| random(i * 11 + n as u32 * 5 + k);
+            let chip = 0.14 + 0.34 * luck(0) * luck(1);
+            let at = Vec3::new((luck(2) - 0.5) * wide * 0.94, chip * 0.2 - tall / 2.0, thick / 2.0 + 0.05 + 0.4 * luck(3));
+            // 밑이 빈 벽도 있다. 받칠 바닥이 없는 자리의 돌은 떠 보이므로 뺀다.
+            if world.level.ground_below(rig.at + rig.rot * (side * at) + Vec3::Y * 0.2).is_none_or(|g| g.dist > 0.6) {
+                continue;
+            }
+            let lean = Quat::from_euler(EulerRot::YXZ, luck(4) * TAU, (luck(6) - 0.5) * 1.2, (luck(7) - 0.5) * 1.2);
+            rig.turned(Debris, side * at, lean, Vec3::new(chip * 1.5, chip * 0.8, chip), stone * (0.85 + 0.35 * luck(5)));
         }
     }
 }
 
-/// 스킬로 켜는 스위치. `color`는 함께 움직이는 문의 색이다.
-pub fn switch(out: &mut Vec<Instance>, world: &World, s: &sim::level::Switch, at: Vec3, turn: Quat, color: Vec3, time: f32) {
+/// 스킬로 켜는 스위치. `color`는 함께 움직이는 문의 색이다. `age`는 켜진 뒤의 틱이고 `light`는 곧 꺼질 때 줄어드는 빛이다.
+pub fn switch(out: &mut Vec<Instance>, world: &World, s: &sim::level::Switch, at: Vec3, turn: Quat, color: Vec3, time: f32, (age, light): (Option<f32>, f32)) {
+    // 막 맞은 힘. 곧 스러진다.
+    let struck = age.map_or(0.0, |age| (-age / 14.0).exp());
     // 0은 꺼진 것이다. 이어 하는 첫 틱에도 켜져 보이지 않게 한다.
     let on = s.on_until >= world.tick.max(1);
     // 바닥에 놓은 것은 바닥에 세우고, 허공의 것은 매단 듯 그 높이에 그린다.
@@ -90,8 +106,8 @@ pub fn switch(out: &mut Vec<Instance>, world: &World, s: &sim::level::Switch, at
         rig.lucent(SealRing, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::splat(0.75));
         devices::inlay(&mut rig, SealRune, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, color, if on { 1.0 } else { 0.85 + 0.1 * (time * 1.8 + at.x).sin() });
     }
-    fx::sigil(rig.out, foot + Vec3::Y * 0.04, if packed { 1.1 } else { 1.9 }, element, if on { 0.95 } else { 0.4 });
-    fx::sprite(rig.out, foot + Vec3::Y * 0.3, 3.4, (color, if on { 0.5 } else { 0.22 }), (0, 0.0, 0.0));
+    fx::sigil(rig.out, foot + Vec3::Y * 0.04, if packed { 1.1 } else { 1.9 }, element, if on { 0.95 * light } else { 0.4 });
+    fx::sprite(rig.out, foot + Vec3::Y * 0.3, 3.4, (color, if on { 0.5 * light + 0.5 * struck } else { 0.22 }), (0, 0.0, 0.0));
     if ground.is_none() && !packed {
         // 허공의 것은 향로처럼 사슬에 매단다.
         let top = foot + Vec3::Y * 4.6;
@@ -104,14 +120,14 @@ pub fn switch(out: &mut Vec<Instance>, world: &World, s: &sim::level::Switch, at
     let seed = (at.x * 7.0 + at.z * 13.0) as i32 as u32;
     match s.kind {
         SwitchKind::Vane => {
-            let spin = Quat::from_rotation_z(if on { time * 14.0 } else { (time * 0.8 + at.x).sin() * 0.12 });
+            let spin = Quat::from_rotation_z(if on { time * 14.0 - struck * 9.0 } else { (time * 0.8 + at.x).sin() * 0.12 });
             for face in [0.0, PI] {
                 let side = Quat::from_rotation_y(face);
-                rig.lucent(WindWheel, Vec3::Y * 1.75 + side * Vec3::Z * 0.22, side * spin, Vec3::splat(1.15), Vec3::ONE);
+                rig.lucent(WindWheel, Vec3::Y * 1.75 + side * Vec3::Z * 0.22, side * spin, Vec3::splat(1.15 + 0.25 * struck), Vec3::ONE);
             }
             if on {
                 let hub = foot + Vec3::Y * 1.75;
-                fx::swirl(rig.out, hub, turn * Quat::from_rotation_x(FRAC_PI_2), 1.3, 1.3, 0.7);
+                fx::swirl(rig.out, hub, turn * Quat::from_rotation_x(FRAC_PI_2), 1.3 + 1.2 * struck, 1.3, 0.7 * light);
                 for n in 0..4u32 {
                     // 날 끝에서 뜯겨 나가는 바람 자락
                     let spin = turn * Quat::from_rotation_z(time * 9.0 + n as f32 * TAU / 4.0);
@@ -139,14 +155,14 @@ pub fn switch(out: &mut Vec<Instance>, world: &World, s: &sim::level::Switch, at
                 fx::sprite(rig.out, foot + way * (1.02 + 0.08 * p) + Vec3::Y * (1.08 - 1.0 * p * p), 0.08, (Vec3::ONE, (1.0 - p) * 3.0), (5, random(n), 0.0));
             }
             if on {
-                fx::sprite(rig.out, foot + Vec3::Y * 1.15, 2.6, (hex(0x52a4d4), 0.42), (0, 0.0, 0.0));
+                fx::sprite(rig.out, foot + Vec3::Y * 1.15, 2.6, (hex(0x52a4d4), 0.42 * light + 0.5 * struck), (0, 0.0, 0.0));
                 fx::puff(rig.out, foot + Vec3::Y * 1.25, 1.5, hex(COLD) * 0.5, (seed, (time * 0.25).fract()));
             }
         }
         _ if on => {
-            fx::embers(rig.out, foot + Vec3::Y * 1.08, 1.2, 1.0, true);
-            fx::flame(rig.out, foot + Vec3::Y * 1.0, 1.9, 1.0, seed);
-            fx::sprite(rig.out, foot + Vec3::Y * 1.6, 4.0, (hex(forms::color(Some(Element::Fire))), 0.45), (0, 0.0, 0.0));
+            fx::embers(rig.out, foot + Vec3::Y * 1.08, 1.2, light, true);
+            fx::flame(rig.out, foot + Vec3::Y * 1.0, 1.9 * (light + 0.8 * struck), 1.0, seed);
+            fx::sprite(rig.out, foot + Vec3::Y * 1.6, 4.0 + 2.0 * struck, (hex(forms::color(Some(Element::Fire))), 0.45 * light + 0.3 * struck), (0, 0.0, 0.0));
         }
         // 꺼진 숯에서도 불씨를 기다리는 빛이 옅게 난다.
         _ => fx::embers(rig.out, foot + Vec3::Y * 1.07, 1.0, 0.16, true),
@@ -264,7 +280,7 @@ pub fn draw(out: &mut Vec<Instance>, world: &World, t: f32, time: f32) {
     for m in floor.movers.iter().filter(|m| m.frost.holds(tick)) {
         let b = &world.level.blocks[m.block];
         let mut rig = Rig::new(out, b.center, b.rot);
-        devices::ice(&mut rig, b.half + 0.07);
+        devices::ice(&mut rig, b.half + 0.07, SOLID);
     }
     for b in floor.blades.iter().filter(|b| b.frost.holds(tick)) {
         shell(out, b.at(tick), b.radius * 2.5, b.frost.left(tick));

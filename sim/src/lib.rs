@@ -72,7 +72,8 @@ const SNAP: f32 = 0.4;
 const AIM_RANGE: f32 = 25.0;
 const AIM_COS: f32 = 0.6; // 정면에서 약 53도까지 자동으로 겨눈다
 const POUND_SPEED: f32 = 28.0;
-const POUND_RADIUS: f32 = 3.5;
+/// 내려찍어 맞히는 반지름.
+pub const POUND_RADIUS: f32 = 3.5;
 const BOUNCE_SPEED: f32 = 10.0;
 const ROLL_KILL_SPEED: f32 = 8.0;
 /// 체력이 저절로 줄어드는 빠르기(초당).
@@ -81,7 +82,7 @@ const DRAIN: f32 = 0.6;
 const ROOMS_DRAIN: f32 = 0.3;
 const FRUIT: f32 = 10.0;
 const BIG_FRUIT: f32 = 30.0;
-const FRUIT_TICKS: u32 = 1200;
+pub const FRUIT_TICKS: u32 = 1200;
 const FRUIT_REACH: f32 = 1.3;
 /// 알림을 화면에 남겨 두는 틱.
 pub const NOTICE_TICKS: u32 = 60;
@@ -92,7 +93,7 @@ pub const RING_HOLD: u32 = 12;
 /// 고리가 돌 때 틱마다 남는 각도의 비율.
 const RING_EASE: f32 = 0.8;
 const STUN_TICKS: u32 = 20;
-const INVULNERABLE_TICKS: u32 = 90;
+pub const INVULNERABLE_TICKS: u32 = 90;
 const ENEMY_RADIUS: f32 = 0.6;
 const ENEMY_SPEED: f32 = 4.0;
 const ENEMY_SIGHT: f32 = 10.0;
@@ -120,7 +121,7 @@ const LAUNCH_RISE: f32 = 12.0;
 const DASH_SPEED: f32 = 34.0;
 /// 대시가 끝나도 적어도 이 속력은 남는다.
 const DASH_EXIT_SPEED: f32 = 16.0;
-const DASH_TICKS: u32 = 10;
+pub const DASH_TICKS: u32 = 10;
 const DASH_COOLDOWN: u32 = 40;
 /// 벽에 붙어 미끄러지는 빠르기.
 const SLIDE_SPEED: f32 = 3.0;
@@ -176,8 +177,10 @@ pub struct Input {
     pub dash: bool,
     /// 다음 무기로 바꾼다. 누르고 있으면 고리가 열려 스틱으로 고른다.
     pub swap: bool,
-    /// 성장 메뉴를 여닫는다. 여는 동안 게임은 멈춘다.
+    /// 설정 메뉴를 여닫는다. 여는 동안 게임은 멈춘다.
     pub menu: bool,
+    /// 능력치와 가방의 창을 여닫는다. 메뉴처럼 게임이 멈춘다.
+    pub sheet: bool,
     /// 고른 원소의 스킬. 물줄기는 누르는 동안 나온다.
     pub spell: bool,
     /// 혼자일 때 짝의 스킬.
@@ -190,9 +193,9 @@ pub struct Input {
 
 impl Input {
     /// 모든 버튼을 누르고 있는 모습. 들어올 때 누른 버튼에 무슨 동작이 들어 있든 새로 눌린 것으로 보지 않게 한다.
-    const GRIP: Self = Self { jump: true, roll: true, attack: true, special: true, dash: true, swap: true, menu: true, spell: true, other: true, next: true, ..Self::IDLE };
+    const GRIP: Self = Self { jump: true, roll: true, attack: true, special: true, dash: true, swap: true, menu: true, sheet: true, spell: true, other: true, next: true, ..Self::IDLE };
     /// 아무것도 누르지 않은 모습.
-    pub const IDLE: Self = Self { stick: Vec2::ZERO, look: Vec2::ZERO, center: false, jump: false, roll: false, attack: false, special: false, dash: false, swap: false, menu: false, spell: false, other: false, next: false, pick: None };
+    pub const IDLE: Self = Self { stick: Vec2::ZERO, look: Vec2::ZERO, center: false, jump: false, roll: false, attack: false, special: false, dash: false, swap: false, menu: false, sheet: false, spell: false, other: false, next: false, pick: None };
 }
 
 /// 메뉴의 줄. 소리와 화면은 규칙이 모르므로 `World::wishes`로 넘긴다.
@@ -213,10 +216,7 @@ pub enum Choice {
 }
 
 /// 화면이 바뀌는 새 방에서만 마지막 줄까지 보인다. `World::rows`를 쓴다.
-pub const MENU: [Choice; 11] = [
-    Choice::Stat(rpg::Stat::Power),
-    Choice::Stat(rpg::Stat::Vigor),
-    Choice::Stat(rpg::Stat::Breath),
+pub const MENU: [Choice; 8] = [
     Choice::Drain,
     Choice::Music,
     Choice::Effects,
@@ -226,6 +226,9 @@ pub const MENU: [Choice; 11] = [
     Choice::Quit,
     Choice::Calm,
 ];
+
+/// 능력치 창의 줄.
+pub const SHEET: [Choice; 3] = [Choice::Stat(rpg::Stat::Power), Choice::Stat(rpg::Stat::Vigor), Choice::Stat(rpg::Stat::Breath)];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum State {
@@ -261,7 +264,7 @@ pub struct Player {
     pub hook: Option<(Vec3, u32)>,
     pub gliding: bool,
     /// 고리에서 점프로 튀어 나갈 수 있는 남은 틱.
-    launch_window: u32,
+    pub launch_window: u32,
     /// 튀어 나간 뒤 잔상을 그리는 남은 틱.
     pub launched: u32,
     /// 대시가 끝날 때까지 남은 틱.
@@ -305,7 +308,7 @@ pub struct Player {
     wish: Vec3,
     /// 점프 버튼을 떼면 상승을 끊을 수 있는 상태.
     jump_rising: bool,
-    stun: u32,
+    pub stun: u32,
     /// 다시 쏠 수 있을 때까지 남은 틱.
     pub cooldown: u32,
     /// 무기 고리를 보여 줄 남은 틱.
@@ -741,9 +744,11 @@ pub struct World {
     pub party: Party,
     pub notices: Vec<Notice>,
     pub talk: Option<Talk>,
-    /// 메뉴가 열려 있으면 각자 고르고 있는 `MENU`의 줄.
+    /// 메뉴나 능력치 창이 열려 있으면 각자 고르고 있는 `rows`의 줄.
     pub menu: Option<[usize; 2]>,
-    /// 메뉴에서 가방을 펴 놓았으면 각자 고르고 있는 칸. 메뉴를 닫았다 열어도 보던 장이 나온다.
+    /// 열린 것이 설정 메뉴가 아니라 능력치와 가방의 창인지.
+    pub sheet: bool,
+    /// 능력치 창에서 가방을 펴 놓았으면 각자 고르고 있는 칸. 창을 닫았다 열어도 보던 장이 나온다.
     pub bag: [Option<usize>; 2],
     /// 되돌릴 수 없는 줄을 한 번 누른 사람. 다시 누르면 실행한다.
     pub sure: [bool; 2],
@@ -789,6 +794,7 @@ impl World {
             notices: vec![],
             talk: None,
             menu: None,
+            sheet: false,
             bag: [None; 2],
             sure: [false; 2],
             wishes: vec![],
@@ -932,7 +938,7 @@ impl World {
     /// 패드가 빠지거나 창을 떠나면 멈춘다.
     pub fn pause(&mut self) {
         if self.menu.is_none() && self.players.iter().any(Option::is_some) {
-            (self.menu, self.sure) = (Some([0; 2]), [false; 2]);
+            (self.menu, self.sheet, self.sure) = (Some([0; 2]), false, [false; 2]);
         }
     }
 
@@ -1070,32 +1076,31 @@ impl World {
         self.place() == Place::Rooms && !self.trial() || !matches!(self.place(), Place::Rooms | Place::Hub | Place::Shop) && self.level.floor.is_some() && self.party.cleared.contains(&Place::Garden)
     }
 
-    /// 메뉴가 열려 있으면 `true`.
+    /// 메뉴나 능력치 창이 열려 있으면 `true`.
     fn step_menu(&mut self, inputs: [Input; 2]) -> bool {
-        let toggled = self.players.iter().zip(inputs).any(|(p, input)| p.as_ref().is_some_and(|p| input.menu && !p.held.menu));
-        if toggled {
-            self.menu = if self.menu.is_some() { None } else { Some([0; 2]) };
-            self.sure = [false; 2];
+        let tapped = |button: fn(&Input) -> bool| self.players.iter().zip(&inputs).any(|(p, input)| p.as_ref().is_some_and(|p| button(input) && !button(&p.held)));
+        // Select를 모르는 컨트롤러도 메뉴에서 무기 바꾸기를 눌러 능력치 창으로 건너갈 수 있다.
+        let sheet = tapped(|i| i.sheet) || self.menu.is_some() && !self.sheet && tapped(|i| i.swap);
+        if sheet || tapped(|i| i.menu) {
+            // 설정을 보다가 능력치 버튼을 누르면 닫지 않고 창만 바꾼다.
+            let open = self.menu.is_none() || sheet && !self.sheet;
+            (self.menu, self.sheet, self.sure) = (open.then_some([0; 2]), sheet, [false; 2]);
+            // 여닫는 틱에도 멈춰 있어야 메뉴 버튼이 다음 틱에 다시 눌린 것으로 보이지 않는다.
+            self.hold(inputs);
+            return true;
         }
         let choices = self.rows();
-        // 여닫는 틱에도 멈춰 있어야 메뉴 버튼이 다음 틱에 다시 눌린 것으로 보이지 않는다.
-        let Some(rows) = &mut self.menu else {
-            if toggled {
-                self.hold(inputs);
-            }
-            return toggled;
-        };
+        let Some(rows) = &mut self.menu else { return false };
         let mut home = false;
         for i in 0..2 {
             let Some(held) = self.players[i].as_ref().map(|p| p.held) else { continue };
             let tilt = |v: f32| if v.abs() > 0.5 { v.signum() as i32 } else { 0 };
             let (now, before) = (inputs[i].stick, held.stick);
-            if inputs[i].swap && !held.swap {
+            if self.sheet && inputs[i].swap && !held.swap {
                 self.bag[i] = if self.bag[i].is_some() { None } else { Some(0) };
-                self.sure[i] = false;
                 continue;
             }
-            if let Some(cell) = &mut self.bag[i] {
+            if let Some(cell) = self.bag[i].as_mut().filter(|_| self.sheet) {
                 let step = |now: f32, before: f32| if tilt(now) != tilt(before) { tilt(now) } else { 0 };
                 let (wide, high) = (rpg::BAG_WIDE as i32, (rpg::BAG_CELLS / rpg::BAG_WIDE) as i32);
                 let (x, y) = (*cell as i32 % wide + step(now.x, before.x), *cell as i32 / wide - step(now.y, before.y));
@@ -1158,9 +1163,11 @@ impl World {
         self.talk.is_some() || self.menu.is_some() || self.fade.is_some() || self.cinema.filming()
     }
 
-    /// 메뉴에 보이는 줄.
+    /// 메뉴나 능력치 창에 보이는 줄.
     pub fn rows(&self) -> &'static [Choice] {
-        if self.level.tall() { &MENU } else { &MENU[..MENU.len() - 1] }
+        if self.sheet {
+            &SHEET
+        } else if self.level.tall() { &MENU } else { &MENU[..MENU.len() - 1] }
     }
 
     /// 두 사람이 있는 방. 방이 하나로 이어진 예전 층에서는 가리지 않는다.
@@ -1213,7 +1220,10 @@ impl World {
         e.hp -= dealt;
         e.alive = e.hp > 0.0;
         let (pos, alive, kind) = (e.pos, e.alive, e.kind);
-        self.notify(Event::Damage(dealt), pos);
+        // 몸의 한가운데가 아니라 때린 사람을 향한 겉에서 번쩍인다.
+        let near = self.players.iter().flatten().map(|p| p.pos).min_by(|a, b| a.distance(pos).total_cmp(&b.distance(pos)));
+        let skin = near.map_or(Vec3::ZERO, |p| (p - pos).clamp_length_max(ENEMY_RADIUS));
+        self.notify(Event::Damage(dealt), pos + skin);
         if alive {
             return;
         }
@@ -1227,6 +1237,7 @@ impl World {
         self.kills += 1;
         if self.level.floor.is_some() {
             self.party.purse += castle::BOUNTY;
+            (0..castle::BOUNTY).for_each(|_| self.notify(Event::Coin, pos));
         }
         self.gain(rpg::enemy(kind).1);
     }
@@ -1268,6 +1279,7 @@ impl World {
                     p.safe = self.level.run_up(p.safe - Vec3::Y * RADIUS) + Vec3::Y * RADIUS;
                 }
                 self.faints += 1;
+                self.notify(Event::Faint, pos);
                 continue;
             }
             let full = hero.hp >= hero.max_hp() - 1.0;
@@ -1423,8 +1435,10 @@ impl World {
             p.held = input;
             (p.ring, p.swapping) = (0, 0);
             if done {
+                let at = p.pos;
                 p.leave_bubble();
                 self.heroes[i].recover();
+                self.notify(Event::Pop(1.0), at);
             }
             return;
         }
@@ -1550,6 +1564,8 @@ impl World {
             let reach = RADIUS + 0.4;
             for b in &mut self.level.blocks {
                 if b.look == Look::Crystal && b.push_out(p.pos, reach).is_some() {
+                    let event = Event::Shatter { middle: b.center, half: b.half, rot: b.rot, way: p.vel.normalize_or(p.facing) };
+                    self.notices.push(Notice { event, pos: b.nearest(p.pos), tick: self.tick });
                     b.remove();
                 }
             }
@@ -1718,12 +1734,16 @@ impl World {
                 .unwrap_or(facing * TOSS_DISTANCE - Vec3::Y);
             c.vel = to / THROW_TIME + Vec3::Y * GRAVITY * THROW_TIME / 2.0;
             c.held = false;
+            let at = c.pos;
+            self.notify(Event::Heave, at);
             return true;
         }
         let near = |c: &&mut level::Crate| c.pos.distance(pos) < GRAB_RADIUS;
         match level.crates.iter_mut().find(near) {
             Some(c) if grounded => {
                 c.held = true;
+                let at = c.pos;
+                self.notify(Event::Heave, at);
                 true
             }
             _ => false,
@@ -1742,20 +1762,16 @@ impl World {
         floor.drops.iter_mut().for_each(|d| d.on = d.when.is_none_or(|(g, lit)| on(g) == lit));
         floor.blades.iter_mut().filter_map(|b| b.lamp.as_mut()).for_each(|l| l.lit = on(l.from) && !on(l.until));
         let (place, keep) = (floor.place, floor.keep);
-        let (mut earth, mut lit, mut coins) = (false, None, None);
+        let (mut earth, mut lit, mut taken) = (false, None, vec![]);
         for (p, hero) in self.players.iter_mut().zip(&mut self.heroes) {
             let Some(p) = p.as_mut().filter(|p| p.active()) else { continue };
             let room = floor.room(p.pos);
             floor.visited[room] = true;
-            let before = (floor.coins.len(), floor.key);
-            if let Some(weapon) = floor.collect(p.pos, &mut self.party) {
+            if let Some(weapon) = floor.collect(p.pos, &mut self.party, &mut taken) {
                 self.party.own(weapon);
                 hero.weapon = weapon;
                 earth |= weapon == rpg::BOULDER;
-                coins = Some(p.pos);
-            }
-            if before != (floor.coins.len(), floor.key) {
-                coins = Some(p.pos);
+                taken.push((Event::Pick, p.pos));
             }
             // 떠서 스쳐 지나는 이정표는 켜지지 않는다. 아직 닿지 못한 단에서 이어 하면 되돌아갈 길이 없다.
             if p.ground.is_some() {
@@ -1768,9 +1784,7 @@ impl World {
             let near = |s: &&mut Switch| s.kind == SwitchKind::Touch && s.pos.distance(p.pos) < TOUCH_RADIUS;
             switches.iter_mut().filter(near).for_each(|s| s.on_until = u32::MAX);
         }
-        if let Some(at) = coins {
-            self.notify(Event::Pick, at);
-        }
+        taken.into_iter().for_each(|(event, at)| self.notify(event, at));
         if let Some(at) = lit {
             self.notify(Event::Saved, at + Vec3::Y * 2.0);
         }
@@ -1800,7 +1814,7 @@ impl World {
     fn step_crates(&mut self) {
         let solo = self.solo();
         let level = &mut self.level;
-        let mut struck = vec![];
+        let (mut struck, mut landed) = (vec![], vec![]);
         for c in &mut level.crates {
             c.prev_pos = c.pos - c.borne;
             if c.held {
@@ -1822,6 +1836,9 @@ impl World {
                     let Some((n, depth)) = block.push_out(c.pos, CRATE_RADIUS) else { continue };
                     c.pos += n * depth;
                     if n.y > FLOOR_NORMAL_Y {
+                        if c.vel.y < -4.0 {
+                            landed.push((c.pos - Vec3::Y * CRATE_RADIUS, -c.vel.y));
+                        }
                         c.vel = Vec3::ZERO;
                     } else {
                         c.vel -= n * c.vel.dot(n).min(0.0);
@@ -1836,6 +1853,7 @@ impl World {
                 (c.pos, c.prev_pos, c.vel, c.idle) = (c.home, c.home, Vec3::ZERO, 0);
             }
         }
+        landed.into_iter().for_each(|(at, fast)| self.notify(Event::Thud(fast), at));
         struck.into_iter().for_each(|e| self.strike(e, rpg::SMASH, false));
     }
 
@@ -2018,6 +2036,7 @@ impl World {
             if let Some(hit) = self.level.switches.iter().position(|s| {
                 s.kind == SwitchKind::Target && s.on_until == 0 && spots(s, solo).any(|p| p.distance(at) < 0.85 + bubble.radius)
             }) {
+                self.notify(Event::Pop(bubble.radius), at);
                 self.hit_target(hit);
                 return false;
             }
@@ -2026,17 +2045,19 @@ impl World {
                 && friend.pos.distance(at) < 1.4
             {
                 friend.leave_bubble();
-                self.heroes[1 - shot.owner].recover();
+                let (hero, home) = (&mut self.heroes[1 - shot.owner], friend.pos);
+                let before = hero.hp;
+                hero.recover();
+                let healed = hero.hp - before;
+                self.notify(Event::Pop(1.0), at);
+                if healed > 0.0 {
+                    self.notify(Event::Heal(healed), home);
+                }
                 return false;
             }
-            let hidden = |b: &&mut level::Block| b.opens(bubble.element) && b.overlap(at, 0.05 + bubble.radius).is_some();
-            if let Some(b) = self.level.blocks.iter_mut().find(hidden) {
-                let secret = b.look == Look::Secret;
-                let middle = b.center;
-                b.reveal();
-                if secret {
-                    self.notify(Event::Secret, middle);
-                }
+            let hidden = |b: &level::Block| b.opens(bubble.element) && b.overlap(at, 0.05 + bubble.radius).is_some();
+            if let Some(n) = self.level.blocks.iter().position(hidden) {
+                self.unseal(n, 0);
                 return false;
             }
             if let Some(floor) = &mut self.level.floor {
@@ -2078,14 +2099,27 @@ impl World {
         }
     }
 
+    /// 숨은 발판을 드러내고, 벽이나 봉인을 걷는다. 던진 것은 `wait`틱 뒤에 닿는다.
+    fn unseal(&mut self, n: usize, wait: u32) {
+        let level::Block { look, center, half, .. } = self.level.blocks[n];
+        self.level.blocks[n].reveal();
+        match look {
+            Look::Secret => self.notify(Event::Secret, center),
+            Look::Sealed(element) => self.notify(Event::Unseal { element, half, wait }, center),
+            _ => {}
+        }
+    }
+
     fn hit_target(&mut self, hit: usize) {
-        let Switch { group, order, .. } = self.level.switches[hit];
+        let Switch { group, order, pos, .. } = self.level.switches[hit];
         if order.is_some_and(|order| order != self.sequence_done(group)) {
             // 순서가 틀리면 처음부터 다시 쏜다.
             for s in self.level.switches.iter_mut().filter(|s| s.group == group) {
                 s.on_until = 0;
             }
+            self.notify(Event::Fizzle, pos);
         } else {
+            self.notify(Event::Struck, pos);
             let s = &mut self.level.switches[hit];
             s.on_until = s.hold.map_or(u32::MAX, |hold| self.tick + hold);
             s.fill = 0;
@@ -2608,22 +2642,38 @@ mod tests {
     #[test]
     fn menu_pauses_and_spends_points() {
         const MENU: Input = Input { menu: true, ..IDLE };
+        const SHEET: Input = Input { sheet: true, ..IDLE };
         const DOWN: Input = Input { stick: Vec2::NEG_Y, ..IDLE };
         let mut w = world(2);
         w.heroes[1].points = 1;
-        w.step([IDLE, MENU]);
+        w.step([IDLE, SHEET]);
         let tick = w.tick;
         // 버튼을 누르고 있어도 다시 닫히지 않는다.
-        w.step([IDLE, MENU]);
-        assert_eq!(w.menu, Some([0, 0]));
-        // 1P는 맨 아래 줄에서 체력 감소를 끄고, 2P는 둘째 줄의 체력을 올린다.
-        for input in [DOWN, IDLE, DOWN, IDLE, DOWN, IDLE] {
-            w.step([input, if w.menu == Some([0, 0]) { DOWN } else { IDLE }]);
-        }
-        assert_eq!(w.menu, Some([3, 1]));
+        w.step([IDLE, SHEET]);
+        assert_eq!((w.menu, w.rows()), (Some([0, 0]), &crate::SHEET[..]));
+        // 능력치 창에서 2P가 둘째 줄의 체력을 올린다.
+        w.step([IDLE, DOWN]);
         w.step([JUMP; 2]);
         w.step([JUMP; 2]);
-        assert_eq!((w.drain, w.heroes[1].max_hp(), w.heroes[1].points), (false, 115.0, 0));
+        assert_eq!((w.menu, w.drain, w.heroes[1].max_hp(), w.heroes[1].points), (Some([0, 1]), true, 115.0, 0));
+        assert_eq!(w.tick, tick);
+        // 창을 닫지 않고 설정으로 건너갈 수는 없고, 설정에서는 능력치로 바로 건너간다.
+        w.step([MENU, IDLE]);
+        assert_eq!(w.menu, None);
+        w.step([IDLE; 2]);
+        w.step([MENU, IDLE]);
+        assert!(w.menu.is_some() && !w.sheet && !w.rows().iter().any(|c| matches!(c, Choice::Stat(_))));
+        w.step([SHEET, IDLE]);
+        assert!(w.menu.is_some() && w.sheet);
+        w.step([IDLE; 2]);
+        w.step([SHEET, IDLE]);
+        assert_eq!(w.menu, None);
+        w.step([IDLE; 2]);
+        // 설정에서 1P가 체력 감소를 끈다.
+        w.step([MENU, IDLE]);
+        let tick = w.tick;
+        w.step([JUMP, IDLE]);
+        assert!(!w.drain);
         w.step([MENU, IDLE]);
         assert_eq!((w.menu, w.tick), (None, tick));
         w.step([MENU, IDLE]);
@@ -2639,7 +2689,7 @@ mod tests {
         const SWAP: Input = Input { swap: true, ..IDLE };
         let mut w = world(2);
         w.party.weapons = vec![0, rpg::GUST];
-        w.step([Input { menu: true, ..IDLE }, IDLE]);
+        w.step([Input { sheet: true, ..IDLE }, IDLE]);
         let tap = |w: &mut World, input: Input| {
             w.step([input, IDLE]);
             w.step([IDLE; 2]);
@@ -2658,6 +2708,14 @@ mod tests {
             tap(&mut w, input);
         }
         assert_eq!((w.bag[0], w.menu, w.heroes[0].weapon), (Some(rpg::BAG_CELLS - 1), Some([0; 2]), rpg::GUST));
+        // 보던 장은 남지만, 설정 메뉴에서는 가방이 움직이지 않는다.
+        for input in [Input { menu: true, ..IDLE }, Input { menu: true, ..IDLE }, stick(0.0, -1.0)] {
+            tap(&mut w, input);
+        }
+        assert_eq!((w.bag[0], w.menu, w.sheet), (Some(rpg::BAG_CELLS - 1), Some([1, 0]), false));
+        // 메뉴에서 무기 바꾸기를 누르면 능력치 창으로 건너가고, 한 번 더 누르면 장을 넘긴다.
+        tap(&mut w, SWAP);
+        assert!(w.sheet && w.bag[0].is_some());
         tap(&mut w, SWAP);
         assert_eq!(w.bag, [None; 2]);
         // 가방에는 모든 대롱이 한 번씩 있다.
@@ -2688,7 +2746,7 @@ mod tests {
     fn joining_press_does_not_choose_anything() {
         let mut w = world(1);
         w.heroes[1].points = 1;
-        w.menu = Some([0; 2]);
+        (w.menu, w.sheet) = (Some([0; 2]), true);
         w.join(1);
         w.step([IDLE, JUMP]);
         assert_eq!(w.heroes[1].points, 1);
@@ -3004,6 +3062,37 @@ mod tests {
         }
     }
 
+    /// 수정은 부딪힌 자리와 돌진한 쪽을 알리고, 상자는 떨어질 때만 쿵 하고 놓여 있을 때는 조용하다.
+    #[test]
+    fn breaking_and_landing_are_told_once() {
+        let mut w = world(1);
+        w.level.enemies.clear();
+        let mut broken = vec![];
+        for _ in 0..60 * 12 {
+            let bot = w.bot(0);
+            w.step([bot, IDLE]);
+            let at = player(&w, 0).pos;
+            broken.extend(w.notices.iter().filter(|n| n.tick + 1 == w.tick).filter_map(|n| match n.event {
+                Event::Shatter { half, way, .. } => Some((n.pos.distance(at), half, way)),
+                _ => None,
+            }));
+        }
+        assert!(!broken.is_empty(), "수정이 깨지지 않았다");
+        assert!(broken.iter().all(|(far, half, way)| *far < 3.0 && half.min_element() > 0.0 && way.length() > 0.5), "{broken:?}");
+
+        let mut w = world(2);
+        let mut thuds = |drop: f32| {
+            w.level.crates[0].pos.y += drop;
+            let mut heard = 0;
+            for _ in 0..90 {
+                w.step([IDLE; 2]);
+                heard += w.notices.iter().filter(|n| n.tick + 1 == w.tick && matches!(n.event, Event::Thud(_))).count();
+            }
+            heard
+        };
+        assert_eq!((thuds(0.0), thuds(4.0)), (0, 1));
+    }
+
     #[test]
     fn misthrown_crate_comes_home() {
         let mut w = world(2);
@@ -3020,7 +3109,9 @@ mod tests {
         let at = |w: &World, order| w.level.switches.iter().position(|s| s.order == Some(order)).unwrap();
         let (a, b, c) = (at(&w, 0), at(&w, 1), at(&w, 2));
         w.hit_target(a);
+        assert_eq!(w.notices.last().unwrap().event, Event::Struck);
         w.hit_target(c);
+        assert_eq!(w.notices.last().unwrap().event, Event::Fizzle);
         assert_eq!(w.sequence_done(7), 0);
         for hit in [a, b, c] {
             w.hit_target(hit);

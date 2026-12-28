@@ -911,7 +911,7 @@ impl World {
             && self.tell(Scene::Favor(place))
         {
             self.party.purse += GIFT;
-            self.notify(Event::Pick, pos + Vec3::Y);
+            (0..GIFT).for_each(|_| self.notify(Event::Coin, pos + Vec3::Y));
         }
         true
     }

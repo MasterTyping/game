@@ -32,7 +32,7 @@ use crate::shapes::Shape::*;
 const AGED: [u32; 3] = [0x9a8050, 0x665a50, 0x5a5e68];
 const IRON: u32 = 0x5b5561;
 /// 붉은 구리 기둥을 그을린 쇠빛으로 누르는 곱수.
-const SOOT: Vec3 = Vec3::new(0.40, 0.52, 0.68);
+const SOOT: Vec3 = Vec3::new(0.12, 0.42, 1.3);
 const WARN: u32 = fx::DANGER;
 
 pub const THEME: Theme = Theme {

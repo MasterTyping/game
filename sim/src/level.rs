@@ -217,7 +217,7 @@ pub enum SwitchKind {
 
 impl SwitchKind {
     /// 맞히면 켜지는 것인지. `hold`가 지나면 꺼지고, 묶음을 다 켜면 꺼지지 않는다.
-    pub(crate) fn struck(self) -> bool {
+    pub fn struck(self) -> bool {
         matches!(self, SwitchKind::Target | SwitchKind::Vane | SwitchKind::Basin | SwitchKind::Brazier)
     }
 }

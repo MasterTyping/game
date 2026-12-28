@@ -11,7 +11,7 @@ use super::{PANES, THEME, WATER, gems};
 use crate::dressing::gothic;
 use crate::fx;
 use crate::models::{Rig, hex, instance, random};
-use crate::render::{BRICK, GLOW, Instance, PLAIN, RUNNING, STONE};
+use crate::render::{BRICK, GLAZED, GLOW, Instance, PLAIN, RUNNING, STONE};
 use crate::shapes::Shape::*;
 
 const MARBLE: u32 = super::STONES;
@@ -112,7 +112,7 @@ pub(super) fn rose(out: &mut Vec<Instance>, at: Vec3, turn: Quat, size: f32) {
     out.push(instance(Rose, at, turn, size, hex(MARBLE).extend(1.0), BRICK));
     // 모형의 납선과 색유리는 1cm 떨어져 있어 먼 화면에서 서로를 뚫는다. 앞뒤로 늘여 틀(0.62) 바로 앞에 세운다.
     let size = size.with_z(16.0);
-    out.push(instance(RoseGlass, at, turn, size, super::ROSE_GLASS.extend(1.0), GLOW));
+    out.push(Instance { form: GLAZED, ..instance(RoseGlass, at, turn, size, super::ROSE_GLASS.extend(1.0), GLOW) });
 }
 
 /// 흐르는 물의 겉면.

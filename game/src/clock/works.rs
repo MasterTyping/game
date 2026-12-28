@@ -189,6 +189,10 @@ const SOUNDS: &[(f32, &[Note])] = &[
     (0.7, &[Note::new(&TAIKO, 0.0, 0.4, 70.0, 34.0, 1.0), Note::new(&TOLL, 0.02, 1.4, 92.0, 88.0, 0.9), Note::new(&HISS, 0.05, 0.6, 700.0, 300.0, 0.5)]),
     (0.35, &[Note::new(&WOOD, 0.0, 0.04, 540.0, 620.0, 0.8), Note::new(&IRON, 0.05, 0.05, 900.0, 1100.0, 0.4)]),
     (0.45, &[Note::new(&IRON, 0.0, 0.10, 330.0, 330.0, 0.8), Note::new(&BELL, 0.05, 0.35, 659.3, 659.3, 0.6), Note::new(&BELL, 0.12, 0.4, 987.8, 987.8, 0.4)]),
+    // 지붕의 다리가 건너편에 떨어진다.
+    (0.65, &[Note::new(&TAIKO, 0.0, 0.4, 78.0, 38.0, 1.0), Note::new(&WOOD, 0.0, 0.14, 230.0, 100.0, 1.0), Note::new(&WOOD, 0.09, 0.08, 300.0, 170.0, 0.5), Note::new(&HISS, 0.03, 0.4, 800.0, 300.0, 0.4)]),
+    // 추가 징을 친다. 문이 열리는 두 음이 뒤를 잇는다.
+    (0.7, &[Note::new(&TAIKO, 0.0, 0.4, 80.0, 38.0, 1.0), Note::new(&IRON, 0.0, 0.5, 164.8, 160.0, 0.7), Note::new(&TOLL, 0.0, 1.8, 110.0, 108.0, 1.0), Note::new(&TOLL, 0.12, 1.4, 220.0, 220.0, 0.7), Note::new(&TOLL, 0.55, 1.4, 330.0, 330.0, 0.6)]),
 ];
 
 fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
@@ -207,6 +211,7 @@ fn cue(out: &mut Vec<Instance>, at: Vec3, n: u8, age: f32, seed: u32) {
         0..7 => well::cue(out, at, n, age, seed),
         7..=sim::clock::tune::WRONG => tune::cue(out, at, n, age),
         sim::clock::echo::HOLD | sim::clock::echo::CAST => echo::cue(out, at, n, age, seed),
+        sim::clock::sway::RUNG => sway::cue(out, at, age, seed),
         _ => peal::cue(out, at, n, age, seed),
     }
 }

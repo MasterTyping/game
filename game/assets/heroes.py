@@ -1,7 +1,7 @@
-"""두 주인공과 변신한 모습을 만든다. 1P는 고양이로, 2P는 새로 변신한다.
+"""두 주인공이 변신한 모습을 만든다. 1P는 고양이로, 2P는 새로 변신한다. 주인공은 `wanderers.py`가 만든다. 아래의 `one`과 `two`는 예전 주인공이라 더는 쓰지 않는다.
 
 blender --background --factory-startup --python game/assets/heroes.py -- \\
-    one|two|cat|bird 받은_에셋_폴더 나올.glb [미리보기.png]
+    cat|bird 받은_에셋_폴더 나올.glb [미리보기.png]
 
 두 아이의 얼굴과 손, 1P의 머리카락은 `ari_base.blend`(inessato93의 Long-Haired Princess, CC BY 4.0)를 아이에 맞게 고친 것이다.
 신발과 2P의 꼬리는 LapaModels의 Free Chibi Dragons, 1P의 꼬리와 고양이는 Free cat(CC-BY, AI 생성)이고, 몸과 옷은 여기서 만든다.
@@ -1497,7 +1497,7 @@ def preview(path, rig, o):
     bpy.ops.render.render(write_still=True)
 
 
-made = {"one": one, "two": two, "cat": cat, "bird": bird}[who]()
+made = {"cat": cat, "bird": bird}[who]()
 for thing in list(bpy.data.objects):
     if thing != made:
         bpy.data.objects.remove(thing)

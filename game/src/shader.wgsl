@@ -52,6 +52,8 @@ const RUNE = 18u;
 const RUNNING = 1u;
 const GLAZED = 2u;
 const BURNING = 3u;
+// 방울만 지나는 유리벽.
+const PANE = 12u;
 // PLAIN의 form. 단풍이 든 나무.
 const BLOSSOM = 3u;
 const CLEAR = 4u;
@@ -66,12 +68,16 @@ const PRICED = 7u;
 const FROZEN = 1u;
 // 골렘의 수정. 뒤가 비치고 빛 띠가 조각에 붙어 다닌다.
 const FACET = 2u;
+// 깨지지 않는 얼음. 깨라는 표시가 없다.
+const SOLID = 3u;
 // 눈에 가까워지면 빛나는 속까지 통째로 비우는 저장 등불.
 const WHOLE = 8u;
+// 저장 등불의 깃발. 등불과 함께 비우고, 기둥에서 먼 끝이 나부낀다.
+const CLOTH = 12u;
 // 발밑의 둥근 그늘. 가장자리로 갈수록 옅다.
 const SOFT = 9u;
 // 골렘의 돌. 구운 텍스처에 없는 잔결을 얹는다.
-const HEWN = 12u;
+const HEWN = 13u;
 const PLATE = 4u;
 // GLOW의 form. 스스로 빛나는 인물의 몸과 살갗.
 const BODY = 10u;
@@ -151,7 +157,7 @@ struct Varying {
     @location(9) @interpolate(flat) form: u32,
     // 뼈가 없는 것. 사람을 가리면 뚫어 보인다.
     @location(10) @interpolate(flat) still: u32,
-    // 상자의 절반 크기(미터). 상자가 아니면 0이다.
+    // 상자의 절반 크기(미터). 상자와 그늘과 물이 아니면 0이다.
     @location(11) @interpolate(flat) half: vec3f,
     // 상자의 가로축과 세로축이 세계에서 향하는 쪽.
     @location(12) @interpolate(flat) across: vec3f,
@@ -189,6 +195,9 @@ fn place(vertex: Vertex, in: Instance) -> vec3f {
         // 울타리 속의 상자는 흔들리지 않는다. 뿌리는 그대로 두고 끝만 흔든다. 바람이 길을 따라 물결친다.
         let gust = sin(scene.eye.w * 2.2 + world.x * 0.35 + world.z * 0.45) + 0.4 * sin(scene.eye.w * 5.1 + world.x * 2.0);
         world += vec3f(0.10, 0.0, 0.06) * gust * (vertex.position.y + 0.5);
+    }
+    if (in.material == PLAIN && in.form == CLOTH) {
+        world += normalize(in.m2.xyz) * sin(vertex.position.x * 5.0 - scene.eye.w * 5.0) * 0.10 * vertex.position.x;
     }
     let tip = clamp(vertex.position.y + 0.5, 0.0, 1.0);
     if (in.material == FLAME) {
@@ -274,6 +283,10 @@ fn vs(vertex: Vertex, in: Instance) -> Varying {
     out.clip = scene.view_proj * vec4f(world, 1.0);
     out.world = world;
     out.normal = normalize((model * vec4f(bend(vertex, in, vec4f(vertex.normal, 0.0)).xyz / scale, 0.0)).xyz);
+    if (in.material == PLAIN && in.form == CLOTH) {
+        // 물결의 기울기만큼 눕혀야 주름이 빛을 받는다.
+        out.normal = normalize(out.normal - normalize(in.m0.xyz) * cos(vertex.position.x * 5.0 - scene.eye.w * 5.0) * 0.5 * vertex.position.x * sign(dot(out.normal, in.m2.xyz)));
+    }
     out.color = vec4f(in.color.rgb * vertex.color, in.color.a);
     out.depth = (0.5 - vertex.position.y) * sqrt(scale.y);
     out.material = in.material;
@@ -281,7 +294,7 @@ fn vs(vertex: Vertex, in: Instance) -> Varying {
     out.layer = vertex.layer;
     out.local = vertex.position * sqrt(scale);
     out.side = vertex.normal / sqrt(scale);
-    out.half = sqrt(scale) * select(0.0, 0.5, cubic(vertex.position) || in.material == PLAIN && in.form == SOFT);
+    out.half = sqrt(scale) * select(0.0, 0.5, cubic(vertex.position) || in.material == PLAIN && in.form == SOFT || in.material == GLOW && in.form == RUNNING);
     out.across = in.m0.xyz / sqrt(scale.x);
     out.rise = in.m1.xyz / sqrt(scale.y);
     out.form = in.form;
@@ -1163,7 +1176,29 @@ fn leaves(color: vec3f, s: Surface, normal: vec3f) -> Ground {
     return Ground(color * lit * hue * under, normalize(normal + vec3f(tilt.x, 0.0, tilt.y) * 0.55 * near), 0.0, 0.05);
 }
 
-// 떨어지는 물과 고인 물. 떨어지는 면은 줄기가 아래로 흐르고, 고인 면은 빛그물이 일렁인다.
+// 칸의 귀퉁이마다 다른 0~1. `random`은 끝자리의 오차로 0과 1이 뒤집혀, 기울기로 쓰면 물결이 칸의 경계에서 드물게 끊긴다.
+fn dice(cell: vec3f) -> f32 {
+    let p = vec3u(vec3i(cell));
+    var h = (p.x * 0x8da6b343u) ^ (p.y * 0xd8163841u) ^ (p.z * 0xcb1ab31fu);
+    h = (h ^ (h >> 13u)) * 0x5bd1e995u;
+    return f32((h ^ (h >> 15u)) & 0xffffu) / 65535.0;
+}
+
+// `noise`의 높이(x)와, 그 높이가 x와 z로 기운 정도(y, z).
+fn ripple(p: vec3f) -> vec3f {
+    let cell = floor(p) + 200.0;
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    let e = vec2f(0.0, 1.0);
+    let a = mix(dice(cell), dice(cell + e.xyx), u.y);
+    let b = mix(dice(cell + e.yxx), dice(cell + e.yyx), u.y);
+    let c = mix(dice(cell + e.xxy), dice(cell + e.xyy), u.y);
+    let d = mix(dice(cell + e.yxy), dice(cell + e.yyy), u.y);
+    let du = 6.0 * f * (1.0 - f);
+    return vec3f(mix(mix(a, b, u.x), mix(c, d, u.x), u.z), mix(b - a, d - c, u.z) * du.x, mix(c - a, d - b, u.x) * du.z);
+}
+
+// 떨어지는 물과 고인 물. 떨어지는 면은 줄기가 아래로 흐르고, 고인 면은 물결이 둘레의 빛을 깨뜨려 비춘다.
 fn water(in: Varying, normal: vec3f, view: vec3f) -> vec3f {
     let time = scene.eye.w;
     let p = in.world;
@@ -1180,12 +1215,39 @@ fn water(in: Varying, normal: vec3f, view: vec3f) -> vec3f {
         // 넘어서는 턱에서는 하얗게 부서진다.
         return mix(color, foam, smoothstep(0.9, 0.0, in.depth + (fine - 0.5) * 0.7) * 0.75);
     }
-    let drift = vec3f(p.x * 0.9, time * 0.35, p.z * 0.9 - time * 0.5);
-    let web = abs(noise(drift * vec3f(1.6, 1.0, 1.6)) - noise(drift * vec3f(1.6, -1.0, 1.6) + 9.0));
-    let glint = pow(1.0 - abs(dot(normal, view)), 3.0);
-    var color = mix(dark * 1.25, in.color.rgb, noise(drift * 0.6));
-    color += foam * smoothstep(0.035, 0.0, web) * 0.13;
-    return mix(color, sky(reflect(view, vec3f(0.0, 1.0, 0.0))), glint * 0.5);
+    // 큰 물결 위에 잔물결을 얹는다. 먼 잔물결은 한 점보다 작아 반짝이므로 거둔다.
+    let near = smoothstep(50.0, 12.0, distance(p, scene.eye.xyz));
+    let broad = ripple(vec3f(p.x * 0.7, time * 0.30, p.z * 0.7 - time * 0.35));
+    // 잔물결은 비스듬히 돌려 잡음의 네모난 칸이 드러나지 않게 한다.
+    let q = turned(p.xz, 0.9) * 2.3 + broad.yz * 0.25 - time * vec2f(0.25, 0.5);
+    let fine = ripple(vec3f(q.x, time * 0.7 + 9.0, q.y));
+    var slope = broad.yz * 0.11 + turned(fine.yz, -0.9) * 0.10 * near;
+    // 분수처럼 좁은 물에는 위의 두 물결이 한둘밖에 들지 않아 판으로 보인다. 그런 물에만 더 잘게 인다.
+    let small = smoothstep(3.0, 2.0, in.half.x) * near;
+    if (small > 0.0) {
+        let tiny = turned(p.xz, 2.2) * 7.0 + fine.yz * 1.6 + broad.yz * 1.2 + time * vec2f(0.9, 0.4);
+        slope += turned(ripple(vec3f(tiny.x, time * 1.1 + 31.0, tiny.y)).yz, -2.2) * 0.26 * small;
+    }
+    let up = normalize(vec3f(-slope.x, 1.0, -slope.y));
+    let mirror = reflect(view, up);
+    let edge = 0.04 + 0.96 * pow(1.0 - max(dot(-view, up), 0.0), 4.0);
+    // 깊은 곳은 검게 가라앉고, 물마루는 빛을 머금는다.
+    let wide = noise(vec3f(p.x * 0.30, time * 0.10 + 20.0, p.z * 0.30 - time * 0.12));
+    var color = mix(dark * 0.55, in.color.rgb * 0.80, smoothstep(0.30, 0.80, wide * 0.55 + broad.x * 0.45));
+    let crest = fine.x * 0.6 + broad.x * 0.4;
+    color += in.color.rgb * smoothstep(0.55, 0.95, crest) * 0.45;
+    // 거품은 물마루에만 짧은 조각으로 부서진다. 두 물결이 만나는 금을 따라가면 고리로 이어져 그린 무늬가 된다.
+    let patchy = smoothstep(0.45, 0.80, wide) * smoothstep(0.52, 0.72, crest);
+    if (patchy > 0.0) {
+        color += foam * smoothstep(0.45, 0.80, noise(vec3f(q.x * 2.2, time * 0.8, q.y * 5.0))) * patchy * 0.30;
+    }
+    // 위에서 내려다보면 비치는 것이 없으므로, 빛 쪽으로 기운 비탈을 물빛과 상관없이 밝혀 결을 남긴다.
+    color += vec3f(0.45, 0.78, 0.90) * min(scene.key.rgb, vec3f(1.0)) * smoothstep(-0.07 * small, 0.14, -dot(slope, scene.sun.xz)) * 0.12;
+    color = mix(color, surrounds(vec3f(mirror.x, abs(mirror.y), mirror.z)), edge * 0.6);
+    // 달빛과 촛불이 물결마다 부서져 맺힌다.
+    let moon = pow(max(dot(mirror, scene.sun.xyz), 0.0), 160.0) + 0.07 * pow(max(dot(mirror, scene.sun.xyz), 0.0), 10.0);
+    let flame = min(candles(p, up, mirror, 1.0).spark, vec3f(0.35)) * smoothstep(0.45, 0.70, fine.x);
+    return color + min(scene.key.rgb, vec3f(1.0)) * moon * 0.5 + flame;
 }
 
 // 납줄로 이은 색유리. 조각마다 밝기가 다르고 위가 더 밝다.
@@ -1204,6 +1266,17 @@ fn glazed(in: Varying) -> vec3f {
     let e = fract(p);
     color += vec3f(0.16, 0.16, 0.14) * smoothstep(0.62, 0.95, e.x) * smoothstep(0.30, 0.05, e.y);
     return mix(color, vec3f(0.055, 0.045, 0.085), lead);
+}
+
+// 방울만 지나는 유리벽. 가운데는 거의 비어 너머가 또렷하고, 가장자리와 빗겨 흐르는 윤기로 유리임을 안다. a는 짙기다.
+fn barrier(in: Varying, view: vec3f) -> vec4f {
+    let gap = in.half.xy - abs(in.local.xy);
+    let rim = smoothstep(0.35, 0.0, min(gap.x, gap.y));
+    // 보는 쪽이 바뀌면 윤기가 유리를 따라 미끄러진다.
+    let slide = fract((in.local.x * 0.8 + in.local.y * 0.6 + dot(view, in.across) * 5.0) / 7.0);
+    let sheen = smoothstep(0.0, 0.05, slide) * smoothstep(0.20, 0.14, slide) + 0.6 * smoothstep(0.24, 0.26, slide) * smoothstep(0.31, 0.28, slide);
+    let shine = sheen * (0.6 + 0.4 * noise(in.local * 0.8));
+    return vec4f(mix(in.color.rgb, vec3f(0.80, 0.92, 1.0), shine * 0.7), 0.025 + 0.20 * rim * rim + 0.10 * shine);
 }
 
 // 금과 놋쇠처럼 노랗고 진한 색은 금속으로 본다.
@@ -1340,7 +1413,48 @@ fn shards(p: vec2f) -> vec2f {
     return vec2f(near.y - near.x, luck);
 }
 
-// 대시로 깨는 얼음. 색 자리에는 크기의 절반이 들어 있다.
+// 여기를 대시로 깨라는 표시. 부딪힌 자리에서 밝은 금이 뻗는다. 넓은 얼음에는 되풀이한다.
+fn cracked(in: Varying, half: vec3f, lying: bool, ice: vec3f) -> vec3f {
+    let count = max(round(half.xy / 4.5), vec2f(1.0));
+    let pitch = half.xy * 2.0 / count;
+    let grid = in.local.xy / pitch + 0.5 * count;
+    var hit = (fract(grid) - 0.5) * pitch;
+    var row = floor(grid.y);
+    if (!lying && half.y > 2.6) {
+        // 중간 단에서 만나는 높은 벽도 있어 위로 되풀이한다.
+        let high = (in.local.y + half.y - 2.3) / 6.0 + 0.5;
+        hit.y = (fract(high) - 0.5) * 6.0;
+        row = floor(high);
+    }
+    // 얼음마다, 칸마다 다르게 깨진다. 얼음의 자리는 점마다 조금씩 어긋나므로 어림잡아 쓴다.
+    let middle = in.world - in.across * in.local.x - in.rise * in.local.y - cross(in.across, in.rise) * in.local.z;
+    let own = random(round(middle * 2.0 + 0.13) + vec3f(floor(grid.x) * 7.0, row * 5.0, 300.0));
+    hit = turned(hit, own * TAU);
+    let size = min(min(pitch.x, half.y * 2.0) * 0.42, 1.9) * (0.78 + 0.27 * fract(own * 37.0));
+    let far = length(hit) / size;
+    var crack = 0.0;
+    for (var i = 0; i < 11; i++) {
+        let luck = random(vec3f(f32(i) + 3.0, 5.0, 9.0 + own * 50.0));
+        let turn = (f32(i) + luck * 0.8) * TAU / 11.0;
+        let way = vec2f(cos(turn), sin(turn));
+        let long = 0.40 + 0.60 * fract(luck * 17.0);
+        // 뻗다가 두 번 꺾인다.
+        let kink = (abs(fract(far * 1.6 + luck) - 0.5) - 0.25) * 0.34 * far;
+        let off = abs(dot(hit / size, vec2f(-way.y, way.x)) + kink);
+        let wide = 0.020 * max(1.0 - far / long, 0.0);
+        crack = max(crack, smoothstep(wide + 0.010, wide, off) * step(0.0, dot(hit, way)) * step(far, long));
+    }
+    // 뻗은 금 사이를 거미줄처럼 잇는 짧은 금
+    let slice = (atan2(hit.y, hit.x) / TAU + 0.5) * 11.0;
+    for (var i = 1; i < 4; i++) {
+        let web = f32(i) * 0.19 + 0.05 * (random(vec3f(floor(slice), f32(i), 3.0 + own * 50.0)) - 0.5) + 0.03 * abs(fract(slice) - 0.5);
+        crack = max(crack, smoothstep(0.016, 0.006, abs(far - web)) * step(0.35, random(vec3f(floor(slice), f32(i), 8.0 + own * 50.0))) * 0.8);
+    }
+    let lit = ice + vec3f(0.12, 0.28, 0.36) * smoothstep(1.0, 0.0, far) * (0.8 + 0.2 * sin(scene.eye.w * 2.4));
+    return mix(lit, vec3f(0.78, 0.96, 1.0), max(crack, smoothstep(0.08, 0.04, far)) * select(0.0, 1.0, abs(in.side.z) * half.z > 0.25));
+}
+
+// 얼음. 색 자리에는 크기의 절반이 들어 있다. 대시로 깨는 것(FROZEN)에만 깨라는 표시가 있다.
 fn frozen(in: Varying, normal: vec3f, view: vec3f) -> vec3f {
     let half = in.color.rgb;
     let p = in.local.xy;
@@ -1369,36 +1483,9 @@ fn frozen(in: Varying, normal: vec3f, view: vec3f) -> vec3f {
         frost = 0.6 + 0.3 * rough;
     }
     color = mix(color, vec3f(0.42, 0.54, 0.60) * (0.7 + 0.5 * rough), frost * 0.85);
-    // 여기를 대시로 깨라는 표시. 부딪힌 자리에서 밝은 금이 뻗는다. 넓은 얼음에는 되풀이한다.
-    let count = max(round(half.xy / 4.5), vec2f(1.0));
-    let pitch = half.xy * 2.0 / count;
-    var hit = (fract(in.local.xy / pitch + 0.5 * count) - 0.5) * pitch;
-    if (!lying && half.y > 2.6) {
-        // 중간 단에서 만나는 높은 벽도 있어 위로 되풀이한다.
-        hit.y = (fract((p.y + half.y - 2.3) / 6.0 + 0.5) - 0.5) * 6.0;
+    if (in.form == FROZEN) {
+        color = cracked(in, half, lying, color);
     }
-    let size = min(min(pitch.x, half.y * 2.0) * 0.42, 1.9);
-    let far = length(hit) / size;
-    var crack = 0.0;
-    for (var i = 0; i < 11; i++) {
-        let luck = random(vec3f(f32(i) + 3.0, 5.0, 9.0));
-        let turn = (f32(i) + luck * 0.8) * TAU / 11.0;
-        let way = vec2f(cos(turn), sin(turn));
-        let long = 0.40 + 0.60 * fract(luck * 17.0);
-        // 뻗다가 두 번 꺾인다.
-        let kink = (abs(fract(far * 1.6 + luck) - 0.5) - 0.25) * 0.34 * far;
-        let off = abs(dot(hit / size, vec2f(-way.y, way.x)) + kink);
-        let wide = 0.020 * max(1.0 - far / long, 0.0);
-        crack = max(crack, smoothstep(wide + 0.010, wide, off) * step(0.0, dot(hit, way)) * step(far, long));
-    }
-    // 뻗은 금 사이를 거미줄처럼 잇는 짧은 금
-    let slice = (atan2(hit.y, hit.x) / TAU + 0.5) * 11.0;
-    for (var i = 1; i < 4; i++) {
-        let web = f32(i) * 0.19 + 0.05 * (random(vec3f(floor(slice), f32(i), 3.0)) - 0.5) + 0.03 * abs(fract(slice) - 0.5);
-        crack = max(crack, smoothstep(0.016, 0.006, abs(far - web)) * step(0.35, random(vec3f(floor(slice), f32(i), 8.0))) * 0.8);
-    }
-    color += vec3f(0.12, 0.28, 0.36) * smoothstep(1.0, 0.0, far) * (0.8 + 0.2 * sin(scene.eye.w * 2.4));
-    color = mix(color, vec3f(0.78, 0.96, 1.0), max(crack, smoothstep(0.08, 0.04, far)) * select(0.0, 1.0, abs(in.side.z) * half.z > 0.25));
     let glint = pow(max(dot(reflect(view, normalize(normal + (vec3f(big.y, inner.y, some) - 0.5) * 0.5)), scene.sun.xyz), 0.0), 24.0);
     return color * (0.9 + 0.35 * max(dot(normal, scene.sun.xyz), 0.0)) + vec3f(0.25, 0.32, 0.36) * glint + vec3f(0.10, 0.16, 0.19) * pow(1.0 - abs(dot(normal, view)), 3.0);
 }
@@ -1411,8 +1498,8 @@ fn hero_color(in: Varying, color: vec3f, normal: vec3f) -> vec3f {
     // 동물은 얼굴에 가릴 살이 없다.
     let kid = (in.form >> 4u & 3u) == 0u;
     let p = in.local;
-    // 앞머리는 얼굴보다 앞에 있어 함께 물든다.
-    let face = f32(kid) * smoothstep(0.125, 0.105, abs(p.x)) * smoothstep(0.65, 0.67, p.y) * smoothstep(0.86, 0.84, p.y) * smoothstep(-0.01, -0.04, p.z) * smoothstep(-0.120, -0.108, p.z);
+    // 받은 모형은 머리가 살짝 오른쪽에 있다.
+    let face = f32(kid) * smoothstep(0.10, 0.085, abs(p.x - 0.03)) * smoothstep(0.735, 0.75, p.y) * smoothstep(0.89, 0.875, p.y) * smoothstep(0.0, -0.02, p.z);
     // 새는 바탕이 밝아서 그대로 물들이면 색이 뜬다.
     let bright = select(1.25, 0.72, (in.form >> 4u & 3u) == 2u);
     return dressed(color, in.form & 15u, p, normal, face, bright);
@@ -1443,7 +1530,8 @@ fn hero_light(in: Varying, lit: vec3f, normal: vec3f, view: vec3f) -> vec3f {
     if (part == 0.0) {
         return color;
     }
-    let tall = select(1.25, 1.8, (in.form >> 4u & 3u) != 1u);
+    let kind = in.form >> 4u & 3u;
+    let tall = select(select(1.5, 1.8, kind == 2u), 1.25, kind == 1u);
     let height = (in.local.y + 0.5) / tall + (noise(in.local * 6.0) - 0.5) * 0.14;
     let after = part > 0.5;
     let sweep = select(smoothstep(0.08, 0.40, part), smoothstep(0.52, 0.80, part), after) * 1.3 - 0.12;
@@ -2686,9 +2774,9 @@ fn shine(in: Varying) -> vec4f {
                 return beam(dire(element, 0.32 + veil * 0.42), (veil * 0.75 + 0.05) * (0.25 + facing) * smoothstep(0.0, 0.05, y) * smoothstep(1.0, 0.70, y) * strength * away, 0.35);
             }
             if (kind == 2u) {
-                // 무언가 떨어질 길. 줄기가 아래로 쏟아진다.
+                // 무언가 떨어질 길. 줄기가 아래로 쏟아진다. 테두리가 서면 유리 기둥으로 보이므로 옆으로 갈수록 스러진다.
                 let fall = noise(vec3f(cos(angle) * 4.0, in.world.y * 0.7 + scene.eye.w * 7.0, sin(angle) * 4.0));
-                return beam(ramp(element, 0.26 + fall * 0.16), (0.12 + 0.55 * smoothstep(0.45, 0.8, fall) + pow(edge, 3.0) * 0.6) * strength, 0.5);
+                return beam(ramp(element, 0.26 + fall * 0.16), (0.03 + 0.80 * smoothstep(0.45, 0.8, fall)) * pow(facing, 1.5) * smoothstep(0.0, 0.03, y) * smoothstep(1.0, 0.92, y) * strength, 0.5);
             }
             if (kind == 3u) {
                 // 충격파 위로 타오르는 낮은 장막.
@@ -2935,7 +3023,7 @@ fn opened(in: Varying) -> bool {
     var open = 0.0;
     // 촛불은 촛대와 함께 비워야 불꽃만 허공에 남지 않는다.
     let small = in.material == PLAIN || in.material == GLOW || in.material == WOOD || in.material == BRICK && in.half.x == 0.0;
-    let whole = in.form == WHOLE;
+    let whole = in.form == WHOLE || in.material == PLAIN && in.form == CLOTH;
     let above = in.world.y > max(scene.heroes[0].y, scene.heroes[1].y) + 1.0;
     // 두 사람의 발밑에 깔린 발판과 새김돌은 아무것도 가리지 않는다. 비우면 속의 빛만 둥근 판으로 남는다.
     let feet = min(select(1e9, scene.heroes[0].y, scene.heroes[0].w != 0.0), select(1e9, scene.heroes[1].y, scene.heroes[1].w != 0.0));
@@ -2955,13 +3043,15 @@ fn opened(in: Varying) -> bool {
     if (in.material == BRICK && in.form == FAR) {
         open = smoothstep(9.0, 6.0, distance(in.world, scene.eye.xyz));
     }
-    for (var i = 0; i < 2; i++) {
+    // 가는 등불은 사람을 가리지 않는다. 기둥만 비우면 지붕이 허공에 남는다.
+    for (var i = select(0, 2, whole); i < 2; i++) {
         let hero = scene.heroes[i];
         let to = hero.xyz - scene.eye.xyz;
         let far = length(to);
         let way = in.world - scene.eye.xyz;
         let deep = dot(way, to) / far;
-        if (hero.w <= 0.0 || deep < 0.0 || deep > far - 0.6 || (in.normal.y > 0.5 && in.world.y < hero.y)) {
+        // 저장 등불은 사람을 가릴 만큼 굵지 않다. 토막만 비우면 지붕이 허공에 남는다.
+        if (whole || hero.w <= 0.0 || deep < 0.0 || deep > far - 0.6 || (in.normal.y > 0.5 && in.world.y < hero.y)) {
             continue;
         }
         let wide = 1.0 + (hero.w - 1.0) * 1.6;
@@ -3180,6 +3270,8 @@ fn paint(in: Varying, at: Slopes) -> vec4f {
     }
     if (in.material == PLAIN && (in.form == LUCENT || in.form == PRICED)) {
         color += base * 0.7;
+    } else if (in.material == PLAIN && in.form == CLOTH) {
+        color += base * 0.25;
     }
     var cover = in.color.a;
     if (in.material == PLAIN && in.form == SOFT) {
@@ -3205,6 +3297,11 @@ fn paint(in: Varying, at: Slopes) -> vec4f {
         color = water(in, normal, view);
     } else if (in.material == GLOW && in.form == GLAZED) {
         color = glazed(in);
+    } else if (in.material == GLOW && in.form == PANE) {
+        let glass = barrier(in, view);
+        color = glass.rgb;
+        // 유리막이 눈앞에 오면 화면을 뿌옇게 덮지 않게 걷힌다.
+        cover = glass.a * smoothstep(1.0, 8.0, distance(in.world, scene.eye.xyz));
     } else if (in.material == GLOW) {
         // 흰 윤곽 빛을 그대로 더하면 그늘진 머리카락에 잿빛 줄이 선다. 몸에는 제 색으로 물들여 더한다.
         color = base * (0.85 + 0.3 * direct) + rim * select(vec3f(1.0), base * 2.0, in.form == BODY);
@@ -3213,7 +3310,7 @@ fn paint(in: Varying, at: Slopes) -> vec4f {
             cover *= smoothstep(1.0, 8.0, distance(in.world, scene.eye.xyz));
         }
     } else if (in.material == CRYSTAL) {
-        if (in.form == FROZEN) {
+        if (in.form == FROZEN || in.form == SOLID) {
             color = frozen(in, normal, view);
         } else {
             color = crystal(in, normal, view);

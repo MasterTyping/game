@@ -9,7 +9,7 @@ use sim::garden::rail::Snag;
 use sim::garden::scramble::{self, Bout, READY};
 use sim::garden::works::Stand;
 use sim::sign::Prize;
-use sim::rpg::{BAG, BAG_WIDE, BAG_CELLS, ELEMENTS, Element, Event, Hero, Party, STATS, Skill, WEAPONS, Ware};
+use sim::rpg::{BAG, BAG_WIDE, BAG_CELLS, ELEMENTS, Element, Event, Hero, Party, STATS, Skill, Stat, WEAPONS, Ware};
 use sim::shop::Bond;
 use sim::spell::Spell;
 use sim::story::{Mood, Speaker};
@@ -287,7 +287,7 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t:
     let hidden = hidden || world.menu.is_some();
     for &i in players.iter().filter(|_| !hidden) {
         let top = second.filter(|_| i == 1).map_or(0.0, |at| at.y);
-        status(ui, world, i, app.worn[i], beasts[i], devices[i], pad, top, k);
+        status(ui, world, i, app.worn[i], beasts[i], devices[i], app.settings, top, t, k);
     }
     match &world.level.floor {
         _ if players.is_empty() || hidden => {}
@@ -429,11 +429,16 @@ fn over_folks(ui: &mut Ui, world: &World, k: f32, spot: impl Fn(Vec3) -> Option<
     }
 }
 
+/// 피해를 적은 수가 비켜 앉는 자리. 글자 크기의 배수다. 잇따른 수와 한 틱에 함께 난 수(`twins`번째)가 서로 덮지 않게 네 자리를 돌아 쓴다.
+fn seat(tick: u32, twins: usize) -> Vec2 {
+    [Vec2::new(-0.9, 0.0), Vec2::new(0.9, -0.3), Vec2::new(-0.9, -1.2), Vec2::new(0.9, -1.5)][(tick as usize / 5 + twins) % 4]
+}
+
 /// 피해와 회복을 그 자리에서 떠오르는 숫자로 보여 준다.
 fn notices(ui: &mut Ui, world: &World, t: f32, k: f32, spot: impl Fn(Vec3) -> Option<Vec2>) {
-    for n in &world.notices {
+    for (nth, n) in world.notices.iter().enumerate() {
         let (text, color, size) = match n.event {
-            Event::Pop(_) | Event::Crash(_) | Event::Pick | Event::Fanfare | Event::Slip | Event::Sleep | Event::Kick | Event::Learned(_) | Event::Whistle | Event::Secret | Event::Cast(_) | Event::Blast | Event::Uncork | Event::Cue(_) | Event::Fizzle | Event::Guarded | Event::Saved => continue,
+            Event::Pop(_) | Event::Crash(_) | Event::Pick | Event::Coin | Event::Key | Event::Fanfare | Event::Slip | Event::Sleep | Event::Kick | Event::Bounce(_) | Event::Faint | Event::Learned(_) | Event::Whistle | Event::Secret | Event::Cast(_) | Event::Blast | Event::Uncork | Event::Cue(_) | Event::Fizzle | Event::Guarded | Event::Saved | Event::Shatter { .. } | Event::Unseal { .. } | Event::Struck | Event::Heave | Event::Thud(_) => continue,
             Event::Bought => ("잘 쓰게.".into(), CREAM, 26.0),
             Event::Weak(d) => (format!("{d:.0}"), EMBER, 38.0),
             Event::Downed => ("격추!".into(), GOLD, 40.0),
@@ -456,8 +461,18 @@ fn notices(ui: &mut Ui, world: &World, t: f32, k: f32, spot: impl Fn(Vec3) -> Op
         };
         let age = (world.tick - n.tick) as f32 + t;
         let part = age / n.event.ticks() as f32;
-        let Some(p) = spot(n.pos + Vec3::Y * (1.2 + part * 1.4)) else { continue };
+        let Some(mut p) = spot(n.pos + Vec3::Y * (1.2 + part * 1.4)) else { continue };
         let shown = (2.0 - part * 2.0).min(1.0);
+        // 크게 튀어나왔다가 제 크기로 앉는다.
+        let mut size = size;
+        if let Event::Damage(_) | Event::Weak(_) | Event::Hurt(_) = n.event {
+            // 다친 수는 다친 사람 위에 그대로 둔다. 어긋나면 다른 사람이 다친 것으로 읽힌다.
+            if !matches!(n.event, Event::Hurt(_)) {
+                let twins = world.notices[..nth].iter().filter(|m| m.tick == n.tick && matches!(m.event, Event::Damage(_) | Event::Weak(_))).count();
+                p += seat(n.tick, twins) * size * k;
+            }
+            size *= 1.0 + 0.5 * (1.0 - age / 7.0).max(0.0).powi(2);
+        }
         if let Event::Locked(skill) = n.event {
             let marks: Vec<Mark> = [Mark::Lock].into_iter().chain(need(skill)).collect();
             glyphs(ui, &marks, &[], p, size * k, shown);
@@ -585,12 +600,27 @@ fn shade(ui: &mut Ui, text: &str, at: Vec2, size: f32, shown: f32, align: Align)
     }
 }
 
+/// 맞은 것이 상태판에 남는 틱.
+const JOLT: f32 = 30.0;
+
+/// 이 사람이 방금 잃은 체력과 그 뒤의 틱. 방울에서 나온 무적은 맞은 것이 아니다.
+fn struck(world: &World, i: usize, t: f32) -> Option<(f32, f32)> {
+    let since = sim::INVULNERABLE_TICKS.checked_sub(world.players[i].as_ref()?.invulnerable)?;
+    world.notices.iter().find_map(|n| match n.event {
+        Event::Hurt(harm) if (world.tick - n.tick).abs_diff(since) <= 1 => Some((harm, since as f32 + t)),
+        _ => None,
+    }).filter(|b| b.1 < JOLT)
+}
+
 /// 1P는 왼쪽 위, 2P는 오른쪽 위. `top`은 그 사람의 화면이 시작하는 높이다.
 #[allow(clippy::too_many_arguments)]
-fn status(ui: &mut Ui, world: &World, i: usize, worn: Option<Element>, beast: bool, device: Option<Device>, pad: &Binds, top: f32, k: f32) {
-    let hero: &Hero = &world.heroes[i];
+fn status(ui: &mut Ui, world: &World, i: usize, worn: Option<Element>, beast: bool, device: Option<Device>, settings: &Settings, top: f32, t: f32, k: f32) {
+    let (hero, pad): (&Hero, _) = (&world.heroes[i], &settings.pad);
+    let blow = struck(world, i, t);
+    // 맞은 사람의 판이 덜컥인다.
+    let jolt = blow.filter(|_| !settings.calm).map_or(0.0, |(_, age)| (1.0 - age / 20.0).max(0.0) * 9.0 * (age * 1.7 + 0.8).sin());
     // 2P의 것은 거울에 비친 자리에 둔다.
-    let place = |x: f32, y: f32, wide: f32| Vec2::new(if i == 0 { x * k } else { ui.size.x - (x + wide) * k }, top + y * k);
+    let place = |x: f32, y: f32, wide: f32| Vec2::new(if i == 0 { x * k } else { ui.size.x - (x + wide) * k } + jolt * k, top + (y + jolt * 0.4) * k);
     const WIDE: f32 = 236.0;
     let (face_at, left) = (place(34.0, 32.0, 76.0), place(126.0, 11.0, WIDE));
     let element = world.element(i);
@@ -598,7 +628,7 @@ fn status(ui: &mut Ui, world: &World, i: usize, worn: Option<Element>, beast: bo
     let high = if element.is_none() { 122.0 } else if more { 186.0 } else { 160.0 };
     ui.frame(Style::Slab, place(8.0, 8.0, 380.0), Vec2::new(380.0, high) * k, k, Vec4::ONE);
     let part = hero.hp / hero.max_hp();
-    let hurt = part <= 0.25;
+    let hurt = part <= 0.25 || blow.is_some();
     let (picture, back) = face(worn, i, if hurt { HURT } else { Mood::Calm as usize });
     // 동물 그림에는 원소의 옷이 없으므로 옷을 입었으면 얼굴을 그대로 둔다.
     portrait(ui, (if beast && worn.is_none() { CAT + i * 2 + usize::from(hurt) } else { picture }, back), None, face_at, 76.0 * k, k);
@@ -606,13 +636,19 @@ fn status(ui: &mut Ui, world: &World, i: usize, worn: Option<Element>, beast: bo
     outlined(ui, &format!("{}P", i + 1), left + Vec2::new(2.0, 13.0) * k, 20.0 * k, rgba(DYES[i], 1.0), Align::Left);
     outlined(ui, &format!("Lv {}", world.party.level), left + Vec2::new(36.0, 15.0) * k, 17.0 * k, rgba(QUILL, 1.0), Align::Left);
     if hero.points > 0 {
-        let wide = outlined(ui, &fill("성장 {0}", &[&hero.points]), left + Vec2::new(WIDE - 2.0, 15.0) * k, 17.0 * k, rgba(RUST, 1.0), Align::Right);
-        ui.icon(Icon::Star, left + Vec2::new(WIDE - 30.0, 11.0) * k - Vec2::X * wide, 24.0 * k, Vec4::ONE);
+        let call = fill("성장 {0}", &[&hero.points]);
+        prompts(ui, &[(&buttons(device, pad).sheet, &call)], left + Vec2::new(WIDE - 2.0, 15.0) * k, 17.0 * k, (WIDE - 100.0) * k, rgba(RUST, 1.0), Align::Right);
     }
     // 위험할 때는 달아올랐다 식는다.
     let beat = if part <= 0.25 { 0.5 + 0.5 * (world.tick as f32 * 0.16).sin() } else { 0.0 };
     let color = rgba(if part > 0.5 || beat > 0.0 { BLOOD } else { 0xc8561c }, 1.0).lerp(rgba(0xe0482c, 1.0), beat);
     ui.gauge(left + Vec2::new(0.0, 38.0) * k, Vec2::new(WIDE, 22.0) * k, part, color, k);
+    if let Some((harm, age)) = blow {
+        // 방금 잃은 만큼이 하얗게 남았다가 줄어든다.
+        let (inset, lost) = (Vec2::new(4.0, 5.0) * k, harm.min(hero.max_hp() - hero.hp) / hero.max_hp() * (1.0 - age / JOLT).min(1.0));
+        let room = WIDE * k - inset.x * 2.0;
+        ui.rect(left + Vec2::new(room * part, 38.0 * k) + inset, Vec2::new(room * lost, 22.0 * k - inset.y * 2.0), rgba(0xffe6c8, 0.9), 0.0);
+    }
     let label = format!("{:.0} / {:.0}", hero.hp.ceil(), hero.max_hp());
     outlined(ui, &label, left + Vec2::new(WIDE / 2.0, 41.0) * k, 15.0 * k, rgba(CREAM, 1.0), Align::Center);
     let xp = world.party.xp as f32 / world.party.goal() as f32;
@@ -747,8 +783,10 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, aside: bool, k: f32) {
     people(ui, world, k, spot);
 
     let line = at + Vec2::new(0.0, 73.0) * k;
-    ui.icon(Icon::Coin, line - Vec2::new(0.0, 2.0) * k, 24.0 * k, Vec4::ONE);
-    let purse = ui.text(&world.party.purse.to_string(), line + Vec2::new(30.0, 0.0) * k, 18.0 * k, rgba(QUILL, 1.0), Align::Left);
+    // 동전이 들어올 때마다 톡 부푼다.
+    let fresh = world.notices.iter().filter(|n| n.event == Event::Coin).map(|n| world.tick - n.tick).min().map_or(0.0, |age| 1.0 - (age as f32 / 10.0).min(1.0));
+    ui.icon(Icon::Coin, line - Vec2::new(0.0, 2.0) * k - fresh * 4.0 * k, (24.0 + fresh * 8.0) * k, Vec4::ONE);
+    let purse = ui.text(&world.party.purse.to_string(), line + Vec2::new(30.0, -fresh * 3.0) * k, (18.0 + fresh * 6.0) * k, rgba(QUILL, 1.0), Align::Left);
     // 빚을 진 동안에는 어디서든 남은 빚이 보인다.
     let debt = world.party.debt;
     if debt > 0 {
@@ -1079,6 +1117,7 @@ pub(crate) struct Buttons {
     pub roll: String,
     pub swap: String,
     pub menu: String,
+    pub sheet: String,
     pub spell: String,
     pub next: String,
     pub other: String,
@@ -1090,7 +1129,12 @@ pub(crate) fn buttons(device: Option<Device>, pad: &Binds) -> Buttons {
         Some(Device::Keyboard(1)) => ["Enter", ".", "/", ",", "오른쪽 Shift", ";", "Backspace", "'", "[", "\\"].map(str::to_owned),
         _ => ["Space", "F", "G", "E", "왼쪽 Shift", "Q", "Tab", "R", "T", "V"].map(str::to_owned),
     };
-    Buttons { jump, attack, special, dash, roll, swap, menu, spell, next, other }
+    let sheet = match device {
+        Some(Device::Pad(_)) => "Select",
+        Some(Device::Keyboard(1)) => "=",
+        _ => "I",
+    };
+    Buttons { jump, attack, special, dash, roll, swap, menu, sheet: sheet.to_owned(), spell, next, other }
 }
 
 /// 밑에 줄을 그은, 종이에 쓰는 제목. `at`은 글자의 위쪽 가운데다.
@@ -1153,8 +1197,8 @@ fn talk(ui: &mut Ui, world: &World, worn: [Option<Element>; 2], devices: [Option
 fn menu(ui: &mut Ui, world: &World, devices: [Option<Device>; 2], settings: &Settings, k: f32) {
     let Some(rows) = world.menu else { return };
     let pad = &settings.pad;
-    // 줄이 늘어도 아래의 설명을 가리지 않는다.
-    let step = 414.0 / world.rows().len() as f32;
+    // 줄이 늘어도 아래의 설명을 가리지 않는다. 능력치 창의 위에는 경험치가 있다.
+    let (top, step) = if world.sheet { (200.0, 116.0) } else { (142.0, 414.0 / world.rows().len() as f32) };
     ui.frame(Style::Gloom, Vec2::ZERO, ui.size, k, Vec4::ONE.with_w(0.8));
     let players: Vec<usize> = (0..2).filter(|&i| world.players[i].is_some()).collect();
     let size = Vec2::new(540.0, 640.0) * k;
@@ -1165,19 +1209,25 @@ fn menu(ui: &mut Ui, world: &World, devices: [Option<Device>; 2], settings: &Set
         let at = Vec2::new(left + (size.x + gap) * n as f32, (ui.size.y - size.y) / 2.0);
         ui.frame(Style::Slab, at, size, 1.2 * k, Vec4::ONE);
         portrait(ui, face(forms::worn(world, i), i, if hero.points > 0 { Mood::Happy } else { Mood::Calm } as usize), None, at + Vec2::new(42.0, 36.0) * k, 80.0 * k, k);
-        headline(ui, &fill("{0}P  레벨 {1}", &[&(i + 1), &world.party.level]), at + Vec2::new(144.0, 30.0) * k, 28.0 * k, 1.0, Align::Left);
-        ui.text(&fill("성장 점수 {0}", &[&hero.points]), at + Vec2::new(144.0, 66.0) * k, 19.0 * k, rgba(if hero.points > 0 { RUST } else { FADED }, 1.0), Align::Left);
         let b = buttons(devices[i], pad);
-        // 두 장의 이름. 보고 있는 장에는 붉은 줄을 긋는다.
-        let mut x = 144.0 * k + ui.key(&b.swap, at + Vec2::new(144.0, 100.0) * k, 15.0 * k, 1.0) + 14.0 * k;
-        for (name, open) in [("성장과 설정", world.bag[i].is_none()), ("가방", world.bag[i].is_some())] {
-            let spot = at + Vec2::new(x, 97.0 * k);
-            let wide = ui.width(name, 19.0 * k);
-            if open {
-                ui.frame(Style::Chosen, spot + Vec2::new(-3.0, 25.0) * k, Vec2::new(wide + 12.0 * k, 5.0 * k), k, Vec4::ONE);
+        let bagged = world.bag[i].filter(|_| world.sheet);
+        if world.sheet {
+            headline(ui, &fill("{0}P  레벨 {1}", &[&(i + 1), &world.party.level]), at + Vec2::new(144.0, 30.0) * k, 28.0 * k, 1.0, Align::Left);
+            ui.text(&fill("성장 점수 {0}", &[&hero.points]), at + Vec2::new(144.0, 66.0) * k, 19.0 * k, rgba(if hero.points > 0 { RUST } else { FADED }, 1.0), Align::Left);
+            // 두 장의 이름. 보고 있는 장에는 붉은 줄을 긋는다.
+            let mut x = 144.0 * k + ui.key(&b.swap, at + Vec2::new(144.0, 100.0) * k, 15.0 * k, 1.0) + 14.0 * k;
+            for (name, open) in [("능력치", bagged.is_none()), ("가방", bagged.is_some())] {
+                let spot = at + Vec2::new(x, 97.0 * k);
+                let wide = ui.width(name, 19.0 * k);
+                if open {
+                    ui.frame(Style::Chosen, spot + Vec2::new(-3.0, 25.0) * k, Vec2::new(wide + 12.0 * k, 5.0 * k), k, Vec4::ONE);
+                }
+                ui.text(name, spot, 19.0 * k, rgba(if open { QUILL } else { FADED }, if open { 1.0 } else { 0.8 }), Align::Left);
+                x += wide + 26.0 * k;
             }
-            ui.text(name, spot, 19.0 * k, rgba(if open { QUILL } else { FADED }, if open { 1.0 } else { 0.8 }), Align::Left);
-            x += wide + 26.0 * k;
+        } else {
+            headline(ui, &fill("{0}P  메뉴", &[&(i + 1)]), at + Vec2::new(144.0, 40.0) * k, 28.0 * k, 1.0, Align::Left);
+            prompts(ui, &[(&b.sheet, ""), (&b.swap, "능력치와 가방")], at + Vec2::new(144.0, 86.0) * k, 17.0 * k, 350.0 * k, rgba(FADED, 1.0), Align::Left);
         }
         let middle = at + Vec2::new(270.0, 591.0) * k;
         if devices[i].is_none() {
@@ -1185,21 +1235,40 @@ fn menu(ui: &mut Ui, world: &World, devices: [Option<Device>; 2], settings: &Set
             ui.text(lost, middle, within(ui, lost, 16.0 * k, 480.0 * k), rgba(QUILL, 1.0), Align::Center);
         } else {
             let leave = if matches!(devices[i], Some(Device::Pad(_))) { "Select" } else { "Delete" };
-            let help = [("위아래", "고르기"), (&b.jump, if world.bag[i].is_some() { "들기" } else { "누르기" }), (&b.menu, "닫기"), (leave, "나가기")];
-            // 가방에서는 네 쪽으로 움직이고, 나가는 것은 2P만 할 수 있다.
-            prompts(ui, &help[usize::from(world.bag[i].is_some())..if i == 0 { 3 } else { 4 }], middle, 15.0 * k, 470.0 * k, rgba(FADED, 1.0), Align::Center);
+            let press = if bagged.is_some() { "들기" } else if world.sheet { "올리기" } else { "누르기" };
+            let help = [("위아래", "고르기"), (&b.jump, press), (if world.sheet { &b.sheet } else { &b.menu }, "닫기"), (leave, "나가기")];
+            // 가방에서는 네 쪽으로 움직이고, 나가는 것은 2P가 메뉴에서만 할 수 있다.
+            prompts(ui, &help[usize::from(bagged.is_some())..if i == 0 || world.sheet { 3 } else { 4 }], middle, 15.0 * k, 470.0 * k, rgba(FADED, 1.0), Align::Center);
         }
-        if let Some(cell) = world.bag[i] {
+        if let Some(cell) = bagged {
             bag(ui, world, i, cell, at + Vec2::new(36.0, 146.0) * k, k);
             continue;
         }
+        if world.sheet {
+            let (xp, goal) = (world.party.xp, world.party.goal());
+            ui.text(&fill("경험치 {0} / {1}", &[&xp, &goal]), at + Vec2::new(44.0, 146.0) * k, 17.0 * k, rgba(QUILL, 1.0), Align::Left);
+            ui.gauge(at + Vec2::new(42.0, 172.0) * k, Vec2::new(456.0, 12.0) * k, xp as f32 / goal as f32, rgba(0xa8812f, 1.0), k * 0.7);
+        }
         for (n, &choice) in world.rows().iter().enumerate() {
-            let at = at + Vec2::new(36.0, 142.0 + n as f32 * step) * k;
+            let at = at + Vec2::new(36.0, top + n as f32 * step) * k;
             let (icon, name, value) = row(world, settings, i, choice);
             let idle = choice == Choice::Home && !world.can_go_home();
             let chosen = rows[i] == n;
             let ink = rgba(if chosen { BONE } else { QUILL }, if idle { 0.4 } else { 1.0 });
             ui.frame(if chosen { Style::Chosen } else { Style::Row }, at, Vec2::new(468.0, step - 4.0) * k, k, Vec4::ONE);
+            if let Choice::Stat(stat) = choice {
+                // 능력치는 지금의 값까지 두 줄로 적는다.
+                let now = match stat {
+                    Stat::Power => fill("방울의 세기 {0}", &[&format!("{:.1}", hero.damage())]),
+                    Stat::Vigor => fill("체력 {0} / {1}", &[&hero.hp.ceil(), &hero.max_hp()]),
+                    Stat::Breath => fill("부는 간격 {0}초", &[&format!("{:.2}", hero.cooldown() as f32 * DT)]),
+                };
+                ui.icon(icon, at + Vec2::new(22.0, 28.0) * k, 56.0 * k, Vec4::ONE);
+                ui.text(name, at + Vec2::new(98.0, 26.0) * k, 25.0 * k, ink, Align::Left);
+                ui.text(&now, at + Vec2::new(98.0, 62.0) * k, 18.0 * k, ink, Align::Left);
+                ui.text(&value, at + Vec2::new(444.0, 38.0) * k, 30.0 * k, ink, Align::Right);
+                continue;
+            }
             ui.icon(icon, at + Vec2::new(18.0, (step - 32.0) / 2.0) * k, 28.0 * k, Vec4::ONE.with_w(ink.w));
             ui.text(name, at + Vec2::new(58.0, (step - 21.0) / 2.0) * k, 20.0 * k, ink, Align::Left);
             ui.text(&value, at + Vec2::new(450.0, (step - 21.0) / 2.0) * k, 20.0 * k, ink, Align::Right);
@@ -1371,6 +1440,15 @@ fn banner(ui: &mut Ui, world: &World, players: &[usize], devices: [Option<Device
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 잇따라 맞히거나 둘이 한 틱에 맞혀도 두 자리 수가 서로 덮지 않는다.
+    #[test]
+    fn quick_numbers_sit_apart() {
+        for (a, b) in [((100, 0), (100, 1)), ((100, 0), (105, 0)), ((100, 0), (110, 0)), ((100, 1), (112, 0))] {
+            let gap = (seat(a.0, a.1) - seat(b.0, b.1)).abs();
+            assert!(gap.x >= 1.2 || gap.y >= 1.0, "{a:?} {b:?}");
+        }
+    }
 
     #[test]
     fn a_face_turns_brow_first_and_never_jumps() {

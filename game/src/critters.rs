@@ -136,7 +136,7 @@ pub enum State {
 }
 
 /// 납작해지는 시간. 그 뒤로는 조각만 흩어진다.
-const SQUASH: f32 = 0.18;
+const SQUASH: f32 = 0.1;
 /// 방울 공 안에서 줄어드는 크기.
 const CURLED: f32 = 0.78;
 
@@ -223,6 +223,8 @@ struct Fact {
     prey: Option<Vec3>,
     /// 방금 다치게 한 사람의 자리.
     hurt: Option<Vec3>,
+    /// 가장 가까운 사람의 자리. 맞았으면 이 사람이 때렸다고 본다.
+    foe: Option<Vec3>,
 }
 
 #[derive(Clone)]
@@ -244,11 +246,15 @@ struct Actor {
     steady: Pose,
     tips: Vec<(Vec3, Vec3)>,
     mood: Mood,
+    /// 맞아서 밀려난 만큼. 규칙의 자리는 그대로이고 그림만 밀렸다 돌아온다. 지금과 지난 틱의 것이다.
+    shove: [Vec3; 2],
     now: Frame,
     before: Frame,
 }
 
 const FADE: u32 = 7;
+/// 맞은 적이 밀려나는 거리(m).
+const SHOVE: f32 = 0.45;
 /// 놓친 뒤 이만큼 지나야 다시 놀란다(초).
 const FORGET: f32 = 2.0;
 
@@ -260,7 +266,7 @@ impl Actor {
         let mut hands = Hands { bones, pose: bones.rest(), rates: [0.0; 2] };
         (species.act().pose)(&mood, &mut hands);
         let frame = Frame { pose: hands.pose, yaw: heading };
-        Self { species, at: f.at, hp: f.hp, wary: 0.0, from: frame.pose.clone(), fade: 0, steady: frame.pose.clone(), tips: vec![], mood, now: frame.clone(), before: frame }
+        Self { species, at: f.at, hp: f.hp, wary: 0.0, from: frame.pose.clone(), fade: 0, steady: frame.pose.clone(), tips: vec![], mood, shove: [Vec3::ZERO; 2], now: frame.clone(), before: frame }
     }
 
     fn step(&mut self, bones: &Bones, f: &Fact) {
@@ -276,6 +282,9 @@ impl Actor {
         self.wary = if f.prey.is_some() { FORGET } else { (self.wary - DT).max(0.0) };
         let hit = f.hp < self.hp;
         self.hp = f.hp;
+        let back = f.foe.map_or(Vec3::ZERO, |p| (f.at - p).with_y(0.0).normalize_or_zero());
+        let push = if f.asleep { Vec3::ZERO } else if hit { back * SHOVE } else if f.alive { self.shove[0] * 0.84 } else { self.shove[0] };
+        self.shove = [push, self.shove[0]];
         let (next, again) = match m.state {
             _ if f.asleep => (State::Sleep, false),
             _ if !f.alive => (State::Death, false),
@@ -349,7 +358,8 @@ impl Actor {
         let act = self.species.act();
         let mood = Mood { since: self.mood.since + (t - 1.0) * DT, clock: self.mood.clock + (t - 1.0) * DT, ..self.mood.clone() };
         if mood.state == State::Death {
-            burst(s.out, at, act.burst, mood.seed, (mood.since - SQUASH * 0.6) / (State::Death.long() - SQUASH * 0.6));
+            let away = self.shove[0] / SHOVE;
+            burst(s.out, at, act.burst, (mood.seed, away), (mood.since - SQUASH * 0.6) / (State::Death.long() - SQUASH * 0.6));
         }
         let Some(size) = swell(&mood) else { return };
         let heading = Quat::from_rotation_y(self.before.yaw + (self.now.yaw - self.before.yaw) * t);
@@ -384,12 +394,16 @@ fn swell(m: &Mood) -> Option<Vec3> {
     }
 }
 
-/// 원소의 조각으로 흩어진다. `p`는 0~1이다.
-fn burst(out: &mut Vec<Instance>, at: Vec3, (kind, color): (u32, u32), seed: u32, p: f32) {
+/// 원소의 조각으로 흩어진다. `way`는 맞아서 날아가는 쪽이고 `p`는 0~1이다.
+fn burst(out: &mut Vec<Instance>, at: Vec3, (kind, color): (u32, u32), (seed, way): (u32, Vec3), p: f32) {
     if !(0.0..1.0).contains(&p) {
         return;
     }
+    // 단단한 조각은 바닥까지 떨어져 뒹군다.
+    let age = p * State::Death.long() / DT;
+    fx::rubble(out, at - Vec3::Y * (FOOT - 0.25) + way * 1.4 * p.sqrt(), age, (10, 0.26), color, seed);
     let (color, away) = (hex(color), 1.0 - (1.0 - p).powi(3));
+    let at = at + way * 0.8 * away;
     fx::sprite(out, at, 2.6, (color, 0.8 * (1.0 - p).powi(2)), (0, 0.0, 0.0));
     for i in 0..5 {
         let side = Quat::from_rotation_y(i as f32 * TAU / 5.0 + random(seed) * TAU) * Vec3::X;
@@ -397,7 +411,7 @@ fn burst(out: &mut Vec<Instance>, at: Vec3, (kind, color): (u32, u32), seed: u32
     }
     for i in 0..12 {
         let (a, b) = (random(seed + i * 3), random(seed + i * 3 + 1));
-        let way = Quat::from_rotation_y((i as f32 + a) * TAU / 12.0) * Vec3::new(0.55 + 0.6 * b, 0.0, 0.0);
+        let way = Quat::from_rotation_y((i as f32 + a) * TAU / 12.0) * Vec3::new(1.1 + 0.9 * b, 0.0, 0.0);
         let up = (0.4 + 1.3 * a) * p - 1.1 * p * p;
         fx::sprite(out, at + way * away + Vec3::Y * up, 0.24 + 0.16 * b, (color, (1.0 - p).sqrt()), (kind, a, 0.0));
     }
@@ -475,7 +489,9 @@ impl Critters {
             }
             let near = |from: Vec3, reach: f32| people().filter(|p| p.distance(from) < reach).min_by(|a, b| a.distance(e.pos).total_cmp(&b.distance(e.pos)));
             let mut hurt = world.notices.iter().filter(|n| fresh && n.tick == world.tick && matches!(n.event, Event::Hurt(_))).map(|n| n.pos);
+            let foe = people().min_by(|a, b| a.distance(e.pos).total_cmp(&b.distance(e.pos)));
             let fact = Fact {
+                foe,
                 at: e.pos,
                 alive: e.alive,
                 asleep: e.ball.is_some(),
@@ -503,7 +519,7 @@ impl Critters {
             if s.bones.len() + bones.names.len() + SPARE > MAX_BONES {
                 return;
             }
-            let at = e.prev_pos.lerp(e.pos, t);
+            let at = e.prev_pos.lerp(e.pos, t) + a.shove[1].lerp(a.shove[0], t);
             if e.alive || e.ball.is_some() {
                 shadow(s.out, world, at, if e.alive { 1.1 } else { 1.5 });
             }

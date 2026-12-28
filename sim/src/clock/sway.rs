@@ -39,6 +39,8 @@ pub const SLAM: u32 = 28;
 /// 끝의 문이 선 자리와, 추가 치는 징의 가운데.
 pub const GATE: f32 = 139.5;
 pub const GONG: Vec3 = Vec3::new(130.5, -3.2, 0.0);
+/// 추가 징을 치는 `Event::Cue`의 번호.
+pub const RUNG: u8 = 19;
 /// 추가 쓰는 골의 바닥. 이웃한 점 사이가 비탈이나 평지다.
 pub const TROUGH: [(f32, f32); 4] = [(23.5, 12.0), (33.5, 6.6), (38.0, 6.6), (48.0, 12.0)];
 /// 회랑 가운데의 높은 단.
@@ -295,11 +297,10 @@ pub(super) fn step(w: &mut World) {
     m.arm.iter_mut().for_each(|a| a.leans = [goal; 2]);
     if rung {
         w.level.switches.iter_mut().filter(|s| s.group == TOCK).for_each(|s| s.on_until = u32::MAX);
-        w.notify(Event::Cue(4), v(GONG.x, GONG.y, GONG.z));
-        cues.push(5);
+        w.notify(Event::Cue(RUNG), v(GONG.x, GONG.y, GONG.z));
     }
     let bob = w.level.floor_mut().movers[car].at(tick + 1);
-    cues.into_iter().for_each(|n| w.notify(Event::Cue(n), if n == 5 { v(GREAT[1], 8.0, 0.0) } else { bob }));
+    cues.into_iter().for_each(|n| w.notify(Event::Cue(n), bob));
 }
 
 #[cfg(test)]

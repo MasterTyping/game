@@ -23,7 +23,7 @@ use crate::dressing::gothic;
 use crate::{devices, fx, golem};
 use crate::models::{Rig, Theme, hex, instance, random};
 use crate::rooms::dress;
-use crate::render::{BRICK, CRYSTAL, GLOW, Instance, LUCENT, PLAIN, STONE, WOOD};
+use crate::render::{BRICK, CRYSTAL, GLAZED, GLOW, Instance, LUCENT, PLAIN, STONE, WOOD};
 use crate::shapes::Shape::{self, *};
 
 pub const THEME: Theme = Theme {
@@ -270,11 +270,15 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     ballroom::decor(rig.out);
 }
 
+/// 장미 다리의 꽃잎인지.
+pub fn is_petal(world: &sim::World, block: usize, group: usize) -> bool {
+    let x = world.level.blocks[block].center.x;
+    world.level.floor.as_ref().is_some_and(|f| f.place == Place::Crystal) && (rose::PETALS..rose::PETALS + rose::RUN).contains(&group) && (SPANS[ROSE][0]..SPANS[ROSE][1]).contains(&x)
+}
+
 /// 장미 다리의 꽃잎이면 그리고 참을 돌려준다. 물 위에 오므려 있다가 발판을 밟으면 솟으며 벌어지고, 질 때가 되면 떨며 잎맥의 불이 꺼져 간다.
 pub fn petal(rig: &mut Rig, world: &sim::World, block: usize, group: usize) -> bool {
-    let b = &world.level.blocks[block];
-    let on = world.level.floor.as_ref().is_some_and(|f| f.place == Place::Crystal) && (rose::PETALS..rose::PETALS + rose::RUN).contains(&group) && (SPANS[ROSE][0]..SPANS[ROSE][1]).contains(&b.center.x);
-    if !on {
+    if !is_petal(world, block, group) {
         return false;
     }
     let (time, seed) = (world.tick as f32 * sim::DT, group as u32 * 40);
@@ -287,8 +291,9 @@ pub fn petal(rig: &mut Rig, world: &sim::World, block: usize, group: usize) -> b
     let turn = Quat::from_rotation_x((1.0 - open) * 0.9 + shiver) * Quat::from_rotation_z((1.0 - open) * 0.5);
     let size = Vec3::new(0.45 + 0.55 * open, 1.0, 0.35 + 0.65 * open);
     rig.lucent(RosePetal, Vec3::ZERO, turn, size, Vec3::splat(0.55 + 0.45 * open));
+    // 쉬는 동안은 낮게 비치되 발판과 같은 빛깔로 읽히고, 질 때 타오른다.
     let color = crate::models::group_color(group);
-    let heat = if fading { 0.45 + 0.45 * (time * 14.0).sin().abs() } else { 0.35 + 0.5 * open };
+    let (color, heat) = if fading { (color, 0.45 + 0.45 * (time * 14.0).sin().abs()) } else { (color.lerp(hex(0x8a2c44), 0.12), 0.2 + 0.3 * open) };
     devices::inlay(rig, RosePetalVein, Vec3::ZERO, turn, size, color, heat);
     let at = rig.at;
     for k in 0..if fading || (0.02..0.98).contains(&bloom) { 12 } else { 3 } {
@@ -303,12 +308,11 @@ pub fn petal(rig: &mut Rig, world: &sim::World, block: usize, group: usize) -> b
 }
 
 /// 얼어붙은 커튼의 자락. 위에는 고드름이 주름지고 밑에는 수정이 돋아, 평평한 판으로 보이지 않는다. 깨지면 함께 사라진다.
-pub fn curtain_ice(out: &mut Vec<Instance>, world: &sim::World, room: usize) {
+pub fn curtain_ice(out: &mut Vec<Instance>, world: &sim::World, [west, east]: [f32; 2], low: impl Fn(f32) -> f32) {
     let mut rig = Rig::new(out, Vec3::ZERO, Quat::IDENTITY);
-    let [west, east] = SPANS[room];
     let near = |b: &sim::level::Block| world.players.iter().flatten().any(|p| (p.pos.x - b.center.x).abs() < 40.0);
-    for b in world.level.blocks.iter().filter(|b| b.look == sim::level::Look::Crystal && (west..east).contains(&b.center.x) && b.half.y > 0.0 && near(b)) {
-        let (top, foot) = (b.center.y + b.half.y, if room == CURTAIN { (b.center.y - b.half.y).max(0.0) } else { b.center.y - b.half.y + 0.2 });
+    for b in world.level.blocks.iter().filter(|b| b.look == sim::level::Look::Crystal && (west..east).contains(&b.center.x) && b.half.y > 1.0 && near(b)) {
+        let (top, foot) = (b.center.y + b.half.y, low(b.center.y - b.half.y));
         // 넓은 쪽을 따라 늘어놓는다.
         let (wide, along, face) = if b.half.x > b.half.z { (b.half.x, b.rot * Vec3::X, b.rot * Vec3::Z) } else { (b.half.z, b.rot * Vec3::Z, b.rot * Vec3::X) };
         let heading = f32::atan2(face.x, face.z);
@@ -338,8 +342,8 @@ pub fn curtain_ice(out: &mut Vec<Instance>, world: &sim::World, room: usize) {
                 let seed = k * 3 + (b.center.z + side * 50.0).abs() as u32;
                 let high = foot + (k as f32 + 0.6 + 0.4 * random(seed + 6)) / count * (top - foot);
                 let spot = b.center.with_y(high) + along * side * (wide - 0.40 + 0.30 * random(seed + 1));
-                // 모서리를 넘겨 감싸고, 위아래로 겹쳐 평평한 면이 비치지 않는다.
-                let size = Vec3::new(0.56 + 0.12 * random(seed + 3), 4.5 + 4.0 * random(seed + 2), 0.9);
+                // 모서리를 넘겨 감싸고, 위아래로 겹쳐 평평한 면이 비치지 않는다. 얇은 유리 바닥을 뚫고 나오지는 않는다.
+                let size = Vec3::new(0.56 + 0.12 * random(seed + 3), (4.5 + 4.0 * random(seed + 2)).min((high - foot) / 0.73), 0.9);
                 rig.out.push(Instance { form: LUCENT, ..instance(IceCrest, spot, turn(seed + 5), size, hex(0xa8d4e4).extend(1.0), PLAIN) });
             }
             piece(&mut rig, Geode, b.center.with_y(foot) + along * side * (wide + 0.1), turn(2), Vec3::splat(1.0), hex(0x8fd0ee));
@@ -390,7 +394,7 @@ pub fn rose_light(out: &mut Vec<Instance>, world: &sim::World, time: f32) {
     let breath = 0.9 + 0.1 * (time * 1.3).sin();
     let face = at(ROSE, 165.6, rose::WINDOW.y, 0.0);
     // 깨어난 색유리. 어두운 유리 바로 앞에 겹친다.
-    let glass = instance(RoseGlass, at(ROSE, 166.9, rose::WINDOW.y, 0.0), Quat::from_rotation_y(-FRAC_PI_2), Vec3::new(GREAT / 2.34, GREAT / 2.34, 16.0), (ROSE_GLASS * 3.6 * breath + 0.02).extend(1.0), GLOW);
+    let glass = Instance { form: GLAZED, ..instance(RoseGlass, at(ROSE, 166.9, rose::WINDOW.y, 0.0), Quat::from_rotation_y(-FRAC_PI_2), Vec3::new(GREAT / 2.34, GREAT / 2.34, 16.0), (ROSE_GLASS * 2.6 * breath + 0.02).extend(1.0), GLOW) };
     out.push(glass);
     fx::sprite(out, face, 33.0, (hex(0x5fb4ff), 0.42 * breath), (0, 0.0, 0.0));
     for i in 0..9 {

@@ -3,21 +3,21 @@
 | 파일 | 이름 | 제작 | 라이선스 |
 |---|---|---|---|
 | `fab/camp.glb` | [Stylized Library — 48 Cozy Interior Props](https://www.fab.com/listings/6150cf8e-8105-4da0-9209-3edbc2afb673) 중 5개 | Daria Borovleva | Fab 스탠다드 |
-| `fab/one.glb`, `fab/two.glb`의 얼굴과 손과 관절 비율, `fab/one.glb`의 머리카락 | [Long-Haired Princess - Image to 3D - SupaVoxel](https://sketchfab.com/3d-models/long-haired-princess-image-to-3d-supavoxel-120bc5b0a87a4fb285c1d42cefd24a69) | inessato93 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), AI 생성. 얼굴을 어리게 고치고 눈과 머리의 색을 바꿨다 |
-| `fab/one.glb`, `fab/two.glb`의 신발, `fab/two.glb`의 꼬리 | [Free Chibi Dragons](https://www.fab.com/listings/7bdfe683-38e6-4e7d-8af3-4307d5b8c9f7) | LapaModels | CC BY, AI 생성. |
+| `fab/one.glb` | [White-haired Swordsman - Image to 3D - Snapshapy](https://sketchfab.com/3d-models/white-haired-swordsman-image-to-3d-snapshapy-207fa4fd788f43e0b45f68a80410521d) | Lars Keller | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), AI 생성. 삼각형을 줄이고 텍스처를 다시 구웠다. 머리와 옷의 색을 바꾸고, 목걸이를 방울로 바꾸고, 쥔 칼을 떼어 허리에 새로 지어 채우고 뼈대를 붙였다(`wanderers.py`) |
+| `fab/two.glb` | [White-haired Fatui Lady - PNG to STL - Snapshapy](https://sketchfab.com/3d-models/white-haired-fatui-lady-png-to-stl-snapshapy-4299f6594cd241cd9c8b7009a4e38935) | Jonas Sandoval | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), AI 생성. 삼각형을 줄이고 텍스처를 다시 구웠다. 머리, 눈, 옷의 색과 앞머리, 옷자락, 장신구를 바꾸고, 오른손을 말아 쥐게 하고 뼈대를 붙였다(`wanderers.py`) |
 | `ari_base.blend`, `ari.glb` | [Long-Haired Princess - Image to 3D - SupaVoxel](https://sketchfab.com/3d-models/long-haired-princess-image-to-3d-supavoxel-120bc5b0a87a4fb285c1d42cefd24a69) | inessato93 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), AI 생성. 삼각형을 줄이고 머리를 무지개로 물들였으며, 뼈대와 눈꺼풀과 입속과 장신구를 더했다(`ari_base.py`, `ari.py`) |
 | `palang.glb`의 얼굴과 손과 몸 비율 | [Long-Haired Princess - Image to 3D - SupaVoxel](https://sketchfab.com/3d-models/long-haired-princess-image-to-3d-supavoxel-120bc5b0a87a4fb285c1d42cefd24a69) | inessato93 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), AI 생성. `ari_base.blend`에서 얼굴과 팔을 가져와 눈과 눈썹과 피부와 장갑의 색을 바꾸고 눈꺼풀과 입속을 더했다. 머리카락, 옷, 날개, 장신구, 회오리, 뼈대는 새로 만들었다(`princess.py`, `palang.py`) |
 | `jekkak.glb`의 관절 비율 | [Long-Haired Princess - Image to 3D - SupaVoxel](https://sketchfab.com/3d-models/long-haired-princess-image-to-3d-supavoxel-120bc5b0a87a4fb285c1d42cefd24a69) | inessato93 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), AI 생성. 관절의 자리만 재어 옮겼고 면과 텍스처는 쓰지 않았다 |
 | `thief.glb`의 관절 비율 | [Long-Haired Princess - Image to 3D - SupaVoxel](https://sketchfab.com/3d-models/long-haired-princess-image-to-3d-supavoxel-120bc5b0a87a4fb285c1d42cefd24a69) | inessato93 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), AI 생성. 관절의 자리만 옮겨 키웠고 면과 텍스처는 쓰지 않았다 |
 | `thief.glb`의 옷 컨셉 | [Journey - character clothing concept](https://sketchfab.com/3d-models/journey-character-clothing-concept-147b14b62268478da7e59fa36c949bae) | Vladyslav Nazymok | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). 긴 두건, 단에 무늬를 두른 망토, 날리는 띠, 글자를 새긴 목도리의 구성만 참고했다. 모형과 텍스처는 받지 않았고 `thief.py`가 새로 만든다 |
 | `golem.glb` | [Crystal-Infused Stone Golem](https://sketchfab.com/3d-models/crystal-infused-stone-golem-ca795bdcfa91463ebc8948b6a7acba6a) | Pigcraft | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). 솟은 수정의 모양과 팔다리의 굵기만 재어 쓰고, 돌을 쌓은 몸, 수정 외눈과 눈꺼풀, 핵, 왕관, 색, 뼈대는 새로 만들었다(`golem.py`) |
-| `fab/cat.glb`, `fab/one.glb`의 꼬리 | [Free cat](https://www.fab.com/listings/cd7afb1b-ae96-4c99-bd4f-9f9af1528471) | LapaModels | CC BY, AI 생성 |
+| `fab/cat.glb` | [Free cat](https://www.fab.com/listings/cd7afb1b-ae96-4c99-bd4f-9f9af1528471) | LapaModels | CC BY, AI 생성 |
 | `fab/bird.glb` | [Yellow Canary](https://www.fab.com/listings/6f93aa0a-f450-440f-897a-9389d05c34d5) | Kilutica 3d | Fab 스탠다드 (Personal) |
-| `fab/one.glb`, `fab/two.glb`의 동작 9개 | [Universal Animation Library](https://opengameart.org/content/universal-animation-library), [2](https://opengameart.org/content/universal-animation-library-2) | Quaternius | CC0 |
+| `fab/one.glb`, `fab/two.glb`의 동작 18개 | [Universal Animation Library](https://opengameart.org/content/universal-animation-library), [2](https://opengameart.org/content/universal-animation-library-2) | Quaternius | CC0 |
 | `textures/{brick,cliff,grass,stone,wood}{,_relief}.jpg` | Poly Haven의 [rock_face_03](https://polyhaven.com/a/rock_face_03), [leafy_grass](https://polyhaven.com/a/leafy_grass), [medieval_blocks_03](https://polyhaven.com/a/medieval_blocks_03), [weathered_planks](https://polyhaven.com/a/weathered_planks)를 `photo.py`로 바꿈. `brick`은 줄눈 없는 다듬은 돌로, medieval_blocks_03의 돌 속만 떼어 이어 붙였다 | Poly Haven | CC0 |
 | `skin.png` | `skin.py`로 그림 | 직접 제작 | |
 
-네 캐릭터는 `heroes.py`로 고쳤다. 두 아이의 몸과 옷은 새로 만들었고, 고양이와 새는 삼각형을 줄이고 뼈대를 새로 붙이고 비율과 색을 바꿨다.
+두 주인공은 `wanderers.py`로, 고양이와 새는 `heroes.py`로 삼각형을 줄이고 뼈대를 새로 붙였다. 고양이와 새는 비율과 색도 바꿨다.
 
 나머지는 이 폴더의 스크립트로 직접 만들었다. 불(`fire.jpg`)과 흙먼지, 튀는 물(`dust.jpg`)도 `fire.py`와 `dust.py`로 직접 시뮬레이션해 찍었다.
 

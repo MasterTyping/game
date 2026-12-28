@@ -30,6 +30,8 @@ pub const RUNNING: u32 = 1;
 pub const GLAZED: u32 = 2;
 /// `GLOW`의 `Instance::form`: 1보다 밝은 색이 번져 나오는 촛불.
 pub const BURNING: u32 = 3;
+/// `GLOW`의 `Instance::form`: 방울만 지나는 유리벽. 가운데는 비우고 가장자리와 윤기만 남긴다.
+pub const PANE: u32 = 12;
 /// `PLAIN`의 `Instance::form`: 초록 잎이 단풍으로 물든 나무.
 pub const BLOSSOM: u32 = 3;
 /// `PLAIN`의 `Instance::form`: 붓질 없이 맑게 칠한 정령의 몸.
@@ -46,10 +48,12 @@ pub const PRICED: u32 = 7;
 pub const FACET: u32 = 2;
 /// 눈에 가까워지면 윗면과 빛나는 속까지 통째로 사라지는 저장 등불.
 pub const WHOLE: u32 = 8;
+/// `PLAIN`의 `Instance::form`: 저장 등불과 함께 비워지는 깃발.
+pub const CLOTH: u32 = 12;
 /// 발밑의 둥근 그늘.
 pub const SOFT: u32 = 9;
 /// `PLAIN`의 `Instance::form`: 구운 텍스처에 없는 잔결을 얹은 골렘의 돌.
-pub const HEWN: u32 = 12;
+pub const HEWN: u32 = 13;
 /// `STONE`의 `Instance::form`: 그림자를 드리우지 않는 바깥벽. 달빛이 창으로 드는 자리는 셰이더의 `panes`가 정한다.
 pub const UNCAST: u32 = 10;
 /// 시작 화면의 성을 그린 판. `GLOW`와 함께 쓴다.
@@ -60,6 +64,8 @@ pub const FACE: u32 = 11;
 pub const CRYSTAL: u32 = 5;
 /// `CRYSTAL`의 `Instance::form`: 대시로 깨는 얼음. 색 자리에 크기의 절반을 담는다.
 pub const FROZEN: u32 = 1;
+/// `CRYSTAL`의 `Instance::form`: 깨지지 않는 얼음. `FROZEN`에서 깨라는 표시만 뺐다.
+pub const SOLID: u32 = 3;
 pub const WOOD: u32 = 6;
 pub const STONE: u32 = 7;
 pub const CLIFF: u32 = 8;
@@ -864,7 +870,7 @@ fn near(i: &Instance, hull: Hull, ball: Vec4, gaps: &Gaps) -> bool {
 /// 놓인 도형을 감싼 상자가 `gaps` 가운데 하나에 닿는지. 넉넉하게 잡는다.
 fn touches((low, high): (Vec3, Vec3), i: &Instance, ball: Vec4, gaps: &Gaps) -> bool {
     // 저장 등불과 축대는 더 멀리서부터 비운다.
-    let wide = if i.form == WHOLE || i.material == BRICK && i.form == FAR { 4.5 } else { 0.0 };
+    let wide = if i.form == WHOLE || i.form == CLOTH || i.material == BRICK && i.form == FAR { 4.5 } else { 0.0 };
     if gaps.all.truncate().distance_squared(ball.truncate()) > (gaps.all.w + 0.3 + wide + ball.w).powi(2) {
         return false;
     }
@@ -1499,7 +1505,7 @@ mod tests {
             let (far, wide) = (to.length(), 1.0 + (hero.w - 1.0) * 1.6);
             let deep = way.dot(to) / far;
             let by_eye = way.length() < if form == WHOLE { 6.5 } else { 5.0 };
-            let by_hero = deep > 0.0 && deep < far - 0.6 && (way * (far / deep.max(0.01))).distance(to) < 2.4 * wide;
+            let by_hero = form != WHOLE && deep > 0.0 && deep < far - 0.6 && (way * (far / deep.max(0.01))).distance(to) < 2.4 * wide;
             if by_eye || by_hero {
                 hits += 1;
                 let ball = reach(Vec3::ZERO.extend(0.75f32.sqrt()), &i);

@@ -247,7 +247,7 @@ pub fn alive(s: &mut Stage, troupe: &Troupe, time: f32, beaten: bool, free: bool
     }
     let out = &mut *s.out;
     for (at, size) in GLOBES.iter().copied().chain((!free).then_some((CORE, 7.6))) {
-        out.push(instance(Ball, at, Quat::IDENTITY, Vec3::splat(size), hex(0xb9d8ff).extend(0.14), BUBBLE));
+        out.push(instance(Globe, at, Quat::IDENTITY, Vec3::splat(size), hex(0xb9d8ff).extend(0.14), BUBBLE));
     }
 }
 
@@ -386,7 +386,7 @@ pub fn prop(out: &mut Vec<Instance>, p: &Prop, element: Element, at: Vec3, time:
     if ripe > 0.0 {
         out.push(instance(Ball, at, Quat::IDENTITY, Vec3::splat(size * 1.1 * ripe), color.lerp(Vec3::ONE, 0.4).extend(1.0), ENERGY));
     }
-    out.push(instance(Ball, at, Quat::IDENTITY, Vec3::splat(size * 2.0), color.lerp(Vec3::ONE, 0.5).extend(0.3), BUBBLE));
+    out.push(instance(Globe, at, Quat::IDENTITY, Vec3::splat(size * 2.0), color.lerp(Vec3::ONE, 0.5).extend(0.3), BUBBLE));
     if p.flung.is_none() {
         // 떠 있는 자리의 바닥에 갇힌 원소의 진이 지져진다.
         fx::sigil(out, at.with_y(0.1), size * 2.6, element, 0.9);

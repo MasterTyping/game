@@ -139,6 +139,13 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
     }
 }
 
+/// 둥근 섬의 바깥 끝을 두르는 돌띠. 조각과 함께 기울고 떨어진다. `half`는 바깥 변의 반쪽이다.
+fn brim(rig: &mut Rig, edge: Vec3, turn: Quat, half: f32) {
+    let at = |side: f32| rig.at + rig.rot * (edge + turn * Vec3::new(0.06, -0.06, side * half));
+    let (from, to) = (at(1.0), at(-1.0));
+    gothic::row(rig.out, Cornice, from, to, rig.rot * turn * Quat::from_rotation_y(FRAC_PI_2), super::VEIL);
+}
+
 /// 바람 섬의 한 조각. 섬 둘레로 돛이 늘어져 커다란 바람개비로 보인다.
 fn wind(out: &mut Vec<Instance>, top: Vec3, rot: Quat, half: Vec3, n: usize, warn: bool, time: f32) {
     let mut rig = Rig::new(out, top, rot);
@@ -149,8 +156,9 @@ fn wind(out: &mut Vec<Instance>, top: Vec3, rot: Quat, half: Vec3, n: usize, war
     rig.material = CLIFF;
     rig.turned(Rock, Vec3::new(-1.5, -4.2, 0.0), Quat::from_rotation_y(n as f32), Vec3::new(size.x * 0.9, 6.5, size.z), hex([0x8b97b8, 0x76809f][n % 2]));
     // 이웃한 조각의 홈과 이어져 섬 전체가 바람개비가 된다. 홈의 빛이 숨 쉬며 돈다.
-    let breath = 0.72 + 0.24 * (time * 2.0 - n as f32 * PI / 4.0).sin();
+    let breath = 0.5 + 0.34 * (time * 2.0 - n as f32 * PI / 4.0).sin();
     devices::inlay(&mut rig, WindVein, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, hex(GALE), breath);
+    brim(&mut rig, Vec3::X * half.x, Quat::IDENTITY, 2.98);
     if n.is_multiple_of(2) {
         // 밑으로 기운 돛이라 디딜 곳으로 보이지 않는다.
         let sail = Quat::from_rotation_z(-0.95) * Quat::from_rotation_x(0.35);
@@ -337,8 +345,9 @@ fn quarter(out: &mut Vec<Instance>, center: Vec3, n: usize, time: f32) {
         rig.material = PLAIN;
         rig.turned(RingFlag, put((far + near) / 2.0, 0.0), turn, Vec3::ONE, Vec3::new(1.2, 1.15, 1.35) * [1.0, 0.9][k % 2]);
         // 다음 조각으로 빛이 돌아 흐른다.
-        let heat = 0.72 + 0.24 * (time * 2.0 - (n * 4 + k) as f32 * PI / 4.0).sin();
+        let heat = 0.5 + 0.34 * (time * 2.0 - (n * 4 + k) as f32 * PI / 4.0).sin();
         devices::inlay(&mut rig, RingVein, put((far + near) / 2.0, 0.0), turn, Vec3::ONE, hex(glow), heat);
+        brim(&mut rig, put(far, 0.0), turn, 3.38);
         rig.material = CLIFF;
         rig.turned(Rock, put(12.0, -3.8), turn * Quat::from_rotation_y(k as f32), Vec3::new(9.0, 7.0, 7.0), hex([0x6c6480, 0x5d5670][k % 2]));
     }
