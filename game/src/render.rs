@@ -146,6 +146,12 @@ const RELIEFS: [&[u8]; 6] = [
 ];
 /// 틀과 아이콘. 제 텍스처에서 읽고, 그림 묶음의 맨 앞에도 번호를 맞추려고 넣는다.
 const SKIN: &[u8] = include_bytes!("../assets/skin.png");
+/// 화면 요소의 재질로 쓰는 사진. 차례는 `ui.wgsl`의 `photos`와 같다.
+const PHOTOS: [&[u8]; 3] = [
+    include_bytes!("../assets/textures/wood.jpg"),
+    include_bytes!("../assets/textures/cliff.jpg"),
+    include_bytes!("../assets/textures/cliff_relief.jpg"),
+];
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -458,6 +464,9 @@ impl Renderer {
         });
         let skin = image::load_from_memory(SKIN).expect("틀 그림을 읽을 수 없습니다").into_rgba8();
         let skin = upload(&device, &queue, vec![skin], TextureFormat::Rgba8UnormSrgb);
+        // 가늘게 쓰므로 반으로 줄여도 넉넉하다. 셰이더가 sRGB에서 칠하므로 값을 그대로 읽는다.
+        let photos = PHOTOS.map(|jpg| image::load_from_memory(jpg).expect("재질 사진을 읽을 수 없습니다").resize_exact(512, 512, image::imageops::FilterType::Triangle).into_rgba8());
+        let photos = upload(&device, &queue, photos.into(), TextureFormat::Rgba8Unorm);
         let ui_group = device.create_bind_group(&BindGroupDescriptor {
             label: None,
             layout: &ui_pipeline.get_bind_group_layout(0),
@@ -470,6 +479,7 @@ impl Renderer {
                 BindGroupEntry { binding: 2, resource: BindingResource::TextureView(&pictures) },
                 BindGroupEntry { binding: 3, resource: BindingResource::Sampler(&ui_sampler) },
                 BindGroupEntry { binding: 4, resource: BindingResource::TextureView(&skin) },
+                BindGroupEntry { binding: 5, resource: BindingResource::TextureView(&photos) },
             ],
         });
         let doors = Doors::new(&device, &queue, config.format);

@@ -13,6 +13,8 @@ struct Screen {
 @group(0) @binding(3) var smooth_sampler: sampler;
 // 아이콘. `skin.py`가 그린다.
 @group(0) @binding(4) var skin: texture_2d_array<f32>;
+// 사진: 나무, 가죽으로 쓰는 바위, 그 바위의 굴곡(빨강과 초록이 기울기).
+@group(0) @binding(5) var photos: texture_2d_array<f32>;
 
 // `ui.rs`의 값과 같아야 한다. SKIN부터는 `pictures`의 층 번호를 더한 값이다.
 const GLYPH: u32 = 1;
@@ -35,6 +37,11 @@ const KEY: u32 = 9;
 const GLOOM: u32 = 10;
 const HAZE: u32 = 11;
 const LAND: u32 = 12;
+const BAR: u32 = 13;
+const SCROLL: u32 = 14;
+const SEAM: u32 = 15;
+const TAG: u32 = 16;
+const BLOT: u32 = 17;
 
 struct Quad {
     @location(0) at: vec2f,
@@ -65,7 +72,12 @@ struct Varying {
     @location(9) @interpolate(flat) parts: vec4f,
     @location(10) @interpolate(flat) eyes: vec4f,
     @location(11) @interpolate(flat) from_kind: u32,
+    // 그늘을 드리우려고 네모의 바깥까지 넓혀 그린 픽셀.
+    @location(12) @interpolate(flat) grow: f32,
 }
+
+// 바깥에 드리우는 그늘의 폭(단위).
+const CAST: f32 = 16.0;
 
 fn to_linear(c: vec4f) -> vec4f {
     let rgb = select(pow((c.rgb + 0.055) / 1.055, vec3f(2.4)), c.rgb / 12.92, c.rgb <= vec3f(0.04045));
@@ -80,7 +92,12 @@ fn to_srgb(c: vec3f) -> vec3f {
 fn vs(@builtin(vertex_index) i: u32, quad: Quad) -> Varying {
     let corner = vec2f(f32(i & 1), f32(i >> 1));
     // 픽셀에 걸친 가장자리도 부드럽게 칠하도록 1픽셀 넓게 그린다. 글자는 옆 글자가 비칠 수 있어 넓히지 않는다.
-    let grow = select(1.0, 0.0, quad.kind == GLYPH);
+    var grow = select(1.0, 0.0, quad.kind == GLYPH);
+    if quad.kind == FRAME && (quad.from_kind == SLAB || quad.from_kind >= BAR && quad.from_kind <= TAG) {
+        grow = CAST * quad.width;
+    } else if quad.kind == PIN {
+        grow = quad.radius * 0.4;
+    }
     let inside = corner * (quad.size + 2.0 * grow) - grow;
     let ndc = (quad.at + inside) / screen.size * 2.0 - 1.0;
     var out: Varying;
@@ -97,6 +114,7 @@ fn vs(@builtin(vertex_index) i: u32, quad: Quad) -> Varying {
     out.parts = quad.uv;
     out.eyes = quad.border;
     out.from_kind = quad.from_kind;
+    out.grow = grow;
     if quad.kind >= FACE {
         // 틀의 색은 sRGB에서 섞는다.
         out.color = select(out.color, quad.color, quad.kind == FRAME);
@@ -208,22 +226,68 @@ fn torn(p: vec2f, half: vec2f, deep: f32) -> f32 {
     return length(max(c, vec2f(0.0))) + min(max(c.x, c.y), 0.0) - r + deep * rip;
 }
 
+// 왼쪽 위에서 드는 따뜻한 빛. 화면의 y는 아래로 간다.
+const LIGHT: vec3f = vec3f(-0.44, -0.62, 0.65);
+
+// `size`단위를 한 장으로 이어 붙인 사진. 갈래 안에서도 읽게 기울기를 셈해 넘긴다.
+fn photo(p: vec2f, size: vec2f, layer: i32, unit: f32) -> vec3f {
+    let step = 1.0 / (size * unit);
+    return textureSampleGrad(photos, smooth_sampler, fract(p / size), layer, vec2f(step.x, 0.0), vec2f(0.0, step.y)).rgb;
+}
+
+// 울퉁불퉁한 면이 받는 빛. 고른 면이 1이다.
+fn crumpled(p: vec2f, size: f32, unit: f32, deep: f32) -> f32 {
+    let slope = photo(p, vec2f(size), 2, unit).rg * 2.0 - 1.0;
+    return 1.0 + deep * dot(slope, vec2f(0.55, -0.84));
+}
+
+// 손때 묻은 놋쇠. 둘레의 어둠과 위의 불빛이 굽은 면에 비친다.
+fn brass(normal: vec3f, p: vec2f, unit: f32) -> vec3f {
+    let up = dot(reflect(vec3f(0.0, 0.0, -1.0), normal), vec3f(-0.42, -0.86, 0.28));
+    var color = mix(vec3f(0.085, 0.050, 0.030), vec3f(0.60, 0.425, 0.205), smoothstep(-0.45, 0.60, up));
+    color += vec3f(0.42, 0.37, 0.25) * smoothstep(0.55, 0.98, up) + vec3f(0.13, 0.075, 0.04) * smoothstep(0.45, 0.95, -up);
+    // 긁힌 데는 밝고 녹이 앉은 데는 어둡고 푸르스름하다.
+    let worn = photo(p + 131.0, vec2f(120.0), 1, unit).g;
+    let scratch = blot(vec2f(p.x * 0.35 + p.y * 0.2, (p.y * 0.9 - p.x * 0.5) * 2.2) + 300.0);
+    color *= 0.62 + 0.75 * worn + 0.24 * scratch;
+    return mix(color, vec3f(0.135, 0.135, 0.095), 0.55 * smoothstep(0.56, 0.80, blot(p / 5.5 + 61.0)));
+}
+
 // 얼룩지고 결이 남은 양피지. `far`는 `torn`이고, 가장자리로 갈수록 `burn`단위에 걸쳐 그을린다.
-fn parchment(p: vec2f, half: vec2f, far: f32, burn: f32) -> vec3f {
+fn parchment(p: vec2f, half: vec2f, far: f32, burn: f32, unit: f32) -> vec3f {
     let q = p + half * 3.0 + 400.0;
     // 비스듬히 읽어야 얼룩이 네모나게 끊기지 않는다.
     let slant = vec2f(q.x * 0.8 - q.y * 0.6, q.x * 0.6 + q.y * 0.8) + 4000.0;
     let cloud = blot(slant / 67.0) * 0.5 + blot(slant.yx / 23.0 + 40.0) * 0.32 + blot(slant / 7.0) * 0.18;
-    let grain = blot(q / 2.6 + 90.0) * 0.5 + blot(slant / 1.1 + 40.0) * 0.5;
-    var color = mix(vec3f(0.63, 0.515, 0.34), vec3f(0.80, 0.70, 0.505), smoothstep(0.18, 0.72, cloud));
-    color *= 0.94 + 0.11 * grain;
-    // 오래된 물 얼룩의 가장자리
+    var color = mix(vec3f(0.60, 0.485, 0.325), vec3f(0.775, 0.68, 0.50), smoothstep(0.18, 0.72, cloud));
+    // 눌린 섬유는 두 갈래로 눕고, 몇 가닥은 짙다.
+    let fibre = blot(vec2f(slant.x / 11.0, slant.y / 0.75)) * 0.5 + blot(vec2f(q.x / 0.8, q.y / 8.0) + 90.0) * 0.5;
+    color *= 0.90 + 0.19 * fibre - 0.13 * smoothstep(0.80, 0.95, blot(vec2f(slant.y / 14.0 + 7.0, slant.x / 0.9)));
+    // 구겨졌다 펴진 자리가 비스듬한 빛을 받는다.
+    color *= clamp(crumpled(q, 330.0, unit, 0.34) * 0.6 + crumpled(q.yx + 57.0, 120.0, unit, 0.22) * 0.4, 0.72, 1.16);
+    // 오래된 물 얼룩의 가장자리와, 점점이 핀 곰팡이
     let ring = blot(slant / 91.0 + 11.0) + 0.12 * blot(slant / 9.0) - 0.62;
-    color *= 1.0 - 0.09 * smoothstep(-0.012, 0.012, ring) * (1.0 - smoothstep(0.012, 0.16, ring));
-    // 불에 그슬린 자리는 고르지 않게 파고든다.
+    color *= 1.0 - 0.15 * smoothstep(-0.012, 0.012, ring) * (1.0 - smoothstep(0.012, 0.16, ring));
+    color = mix(color, vec3f(0.40, 0.255, 0.13), 0.34 * smoothstep(0.66, 0.84, blot(slant / 2.9 + 210.0) * 0.6 + blot(q / 1.3 + 77.0) * 0.4) * smoothstep(0.45, 0.75, blot(q / 41.0 + 17.0)));
+    // 손을 탄 가장자리는 고르지 않게 때가 배고, 군데군데만 그을렸다.
     let near = far + (blot(q / 15.0 + 13.0) - 0.5) * burn * 0.8;
-    color = mix(color, color * vec3f(0.62, 0.49, 0.36), smoothstep(-burn, -burn * 0.15, near));
-    return mix(color, vec3f(0.055, 0.032, 0.02), smoothstep(-burn * 0.42, -0.6, near) * 0.94);
+    color = mix(color, color * vec3f(0.66, 0.53, 0.40), smoothstep(-burn, -burn * 0.15, near));
+    let char = smoothstep(0.50, 0.78, blot(q / 38.0 + 5.0));
+    return mix(color, mix(color * vec3f(0.56, 0.46, 0.38), vec3f(0.070, 0.042, 0.028), char), smoothstep(-burn * mix(0.16, 0.38, char), -0.4, near) * 0.9);
+}
+
+// 들뜬 가장자리. 빛을 보는 쪽은 밝은 테가 서고 반대쪽은 말려 어둡다.
+fn curled(color: vec3f, far: f32, wide: f32) -> vec3f {
+    let slope = vec2f(dpdx(far), dpdy(far));
+    let lit = dot(slope / max(length(slope), 0.0001), LIGHT.xy);
+    let lip = smoothstep(-wide, -0.6, far);
+    return color * (1.0 - 0.40 * lip * max(-lit, 0.0)) + vec3f(0.30, 0.235, 0.15) * max(lit, 0.0) * smoothstep(-wide * 0.55, -0.9, far);
+}
+
+// 두 번째 테의 그늘. 물건이 떠 있는 만큼 아래로 비켜 번진다.
+fn shadowed(far: f32, wide: f32) -> f32 {
+    let near = 1.0 - smoothstep(-2.0, wide, far);
+    return 0.62 * near * near;
 }
 
 // 셰이더로 그리는 틀. `width`는 한 단위의 픽셀 수, `color`는 물들이는 색(막대는 차 있는 색)이다.
@@ -239,15 +303,15 @@ fn frame(in: Varying) -> vec4f {
             let deep = min(7.0, small * 0.22);
             let far = torn(p, half, deep);
             let paper = saturate(0.5 - far * unit);
-            color = parchment(p, half, far, min(17.0, small * 0.42)) * paper;
+            color = curled(parchment(p, half, far, min(17.0, small * 0.42), unit), far, 5.0) * paper;
             // 밑의 장면에 얹힌 그늘
-            cover = max(paper, 0.6 * (1.0 - smoothstep(0.0, deep, far)) * smoothstep(0.0, 2.0, -boxed(p, half)));
+            cover = max(paper, shadowed(boxed(p - vec2f(2.0, 5.0), half - deep), 13.0));
         }
         case SLOT {
             let far = boxed(p, half);
             // 그림을 붙인 종이의 테두리와, 안쪽으로 지는 그늘
             cover = max(saturate((far + 5.0) * unit + 0.5), 0.6 * smoothstep(-24.0, -5.0, far)) * saturate(0.5 - far * unit);
-            color = parchment(p, half, -9.0, 9.0) * saturate((far + 5.0) * unit + 0.5);
+            color = parchment(p, half, -9.0, 9.0, unit) * saturate((far + 5.0) * unit + 0.5);
             color = mix(color, INK, max(penned(far, -4.9, 1.3, p, unit), penned(far, -0.7, 1.4, p, unit)));
         }
         case ROW {
@@ -286,13 +350,16 @@ fn frame(in: Varying) -> vec4f {
             full = mix(full, in.color.rgb * 0.45, smoothstep(-3.0, -0.4, edge));
             color = mix(vec3f(0.105, 0.072, 0.045) * (0.85 + 0.3 * wash), full, saturate(0.5 - edge * unit) * step(0.0001, in.parts.x));
             color = mix(color, INK * 0.5, ruled(far, -1.7, 1.2, unit));
-            color = mix(color, vec3f(0.66, 0.55, 0.37), ruled(far, -0.5, 1.0, unit));
+            // 유리관처럼 위쪽에 빛이 맺히고, 쇠테가 두른다.
+            color += vec3f(0.17, 0.13, 0.10) * smoothstep(0.34, 0.0, abs(high + 0.46)) * saturate(0.5 - edge * unit) * step(0.0001, in.parts.x);
+            let side = normalize(vec3f(0.0, sign(p.y) * 0.75, 0.62));
+            color = mix(color, brass(side, p, unit), ruled(far, -0.7, 1.7, unit));
             cover = saturate(0.5 - far * unit);
         }
         case MEDAL {
             let rough = 1.6 * blot(p / 5.0 + 25.0);
             let far = length(p) - half.x + rough;
-            color = parchment(p, half, far, min(9.0, half.x * 0.4));
+            color = curled(parchment(p, half, far, min(9.0, half.x * 0.4), unit), far, 3.5);
             color = mix(color, INK, max(penned(length(p), half.x - 5.2, 1.3, p, unit), 0.7 * ruled(length(p), half.x - 7.6, 0.6, unit)));
             cover = saturate(0.5 - far * unit);
         }
@@ -336,6 +403,85 @@ fn frame(in: Varying) -> vec4f {
             color = mix(vec3f(1.0) * (0.86 + 0.26 * blot(q / 17.0 + 5.0) - 0.22 * pool), INK, line);
             cover = saturate(0.5 - far * unit) * max(0.5 + 0.3 * pool, line);
         }
+        case BAR {
+            // 연출의 띠. 그을린 들보의 안쪽 모서리만 빛을 받고, 장면 위로 그늘이 진다. `parts.x`가 안쪽의 방향이다.
+            let far = p.y * in.parts.x - half.y + 0.9 * blot(vec2f(p.x / 13.0, 3.0)) + 0.5 * blot(vec2f(p.x / 2.6, 8.0));
+            let body = saturate(0.5 - far * unit);
+            let grain = photo(vec2f(p.x + 40.0, far * 1.6 + 107.0), vec2f(1000.0, 500.0), 0, unit);
+            color = grain * grain * vec3f(0.105, 0.080, 0.064) * mix(0.55, 1.0, smoothstep(-46.0, -3.0, far));
+            let lip = smoothstep(-4.2, -1.4, far);
+            color += grain * vec3f(0.20, 0.145, 0.095) * lip * select(0.55, 1.0, in.parts.x < 0.0) * (0.45 + 0.75 * blot(vec2f(p.x / 31.0, 1.0)));
+            color *= body;
+            cover = max(body, shadowed(far, CAST - 1.0));
+        }
+        case SCROLL {
+            // 두 끝이 말린 종이. `parts.x`만큼 아래로 풀렸다.
+            let r = 7.5;
+            let top = -half.y + r;
+            let end = mix(top + 2.2 * r, half.y - r, in.parts.x);
+            let rough = 2.2 * blot(vec2f(p.y / 9.0, sign(p.x) * 4.0 + 20.0)) + 1.2 * blot(vec2f(p.y / 2.6, sign(p.x) * 6.0 + 44.0));
+            let side = abs(p.x) - half.x + 8.0 + rough;
+            let sheet = max(side, max(top - p.y, p.y - end));
+            let paper = saturate(0.5 - sheet * unit);
+            color = curled(parchment(p, half, side, 12.0, unit), side, 4.0);
+            // 위의 말이는 종이에 그늘을 드리우고, 아래의 말이로 넘어가는 자리는 밝아졌다 어두워진다.
+            color *= 1.0 - 0.52 * exp(-max(p.y - top - r, 0.0) / 6.0) - 0.30 * exp(-max(end - r - p.y, 0.0) / 3.0);
+            color *= 1.0 + 0.10 * exp(-abs(end - r - 9.0 - p.y) / 6.0);
+            color *= paper;
+            cover = paper;
+            for (var i = 0; i < 2; i++) {
+                let y = select(top, end, i == 1);
+                let t = (p.y - y) / r;
+                let long = abs(p.x) - half.x + 3.0 + 1.6 * blot(vec2f(t * 2.0 + 9.0, sign(p.x) * 5.0 + f32(i) * 7.0 + 30.0));
+                let roll = saturate(0.5 - max(abs(t) * r - r, long) * unit);
+                let normal = vec3f(0.0, t, sqrt(max(1.0 - t * t, 0.0)));
+                let lit = max(dot(normal, LIGHT), 0.0);
+                // 겹겹이 말린 종이의 결과, 끝에서 보이는 어두운 속
+                let wound = blot(vec2f(p.x / 90.0, t * 5.0 + f32(i) * 20.0) + 50.0) * 0.6 + blot(vec2f(p.x / 7.0, t * 3.0) + 80.0) * 0.4;
+                var tube = vec3f(0.80, 0.68, 0.475) * (0.20 + 1.02 * lit) * (0.74 + 0.42 * wound);
+                tube *= 1.0 - 0.62 * smoothstep(-7.0, -0.5, long);
+                color = mix(color, tube, roll);
+                cover = max(cover, roll);
+            }
+            let whole = max(abs(p.x - 2.0) - half.x + 6.0, max(top - r - p.y + 5.0, p.y - 5.0 - end - r));
+            cover = max(cover, shadowed(whole, 14.0));
+        }
+        case SEAM {
+            // 화면 사이의 묵은 들보. 긴 쪽이 결이다.
+            let q = select(p, p.yx, half.y > half.x);
+            let wide = min(half.x, half.y);
+            let across = q.y / wide;
+            let far = abs(q.y) - wide + 0.5 * blot(vec2f(q.x / 6.0, sign(q.y) * 3.0 + 12.0));
+            let body = saturate(0.5 - far * unit);
+            // 널 한 장의 속만 쓴다.
+            let grain = photo(vec2f(q.x, across * 13.0 + 71.0 + 8.0), vec2f(310.0, 330.0), 0, unit);
+            let lit = 0.62 - 0.62 * across * select(1.0, 0.8, half.y > half.x) - 0.35 * smoothstep(0.55, 1.0, abs(across));
+            color = grain * grain * vec3f(0.44, 0.335, 0.25) * max(lit, 0.12) * (0.75 + 0.5 * blot(vec2f(q.x / 40.0, 5.0)));
+            // 못 자국 대신 드문드문 감은 삼끈
+            let turn = abs(fract(q.x / 170.0 + 0.5) - 0.5) * 170.0;
+            let rope = saturate(8.5 - turn) * saturate(0.5 - (abs(q.y) - wide - 1.2) * unit);
+            let strand = 0.5 + 0.5 * cos((q.x + across * 1.6) * 6.2832 / 3.4);
+            color = mix(color * body, vec3f(0.46, 0.365, 0.235) * (0.25 + 0.80 * strand) * max(0.95 - 0.55 * across - 0.45 * across * across, 0.1), rope);
+            cover = max(max(body, rope), shadowed(abs(q.y - 1.0) - wide, 9.0) * 0.9);
+        }
+        case TAG {
+            // 꿰맨 가죽 조각
+            let c = abs(p) - half + 4.0;
+            let far = length(max(c, vec2f(0.0))) + min(max(c.x, c.y), 0.0) - 4.0 + 0.7 * blot(p / 5.0 + half.x + 70.0);
+            let body = saturate(0.5 - far * unit);
+            let hide = photo(p + half.x * 3.0, vec2f(230.0), 1, unit);
+            color = hide * vec3f(0.50, 0.42, 0.37) * crumpled(p, 90.0, unit, 0.5) * (1.12 - 0.35 * (p.y / half.y));
+            let seam = ruled(far, -3.0, 0.9, unit) * smoothstep(0.30, 0.38, abs(fract((p.x + p.y) / 4.4) - 0.5));
+            color = mix(curled(color, far, 3.0), vec3f(0.60, 0.50, 0.34), seam * 0.75) * body;
+            cover = max(body, shadowed(boxed(p - vec2f(1.0, 2.5), half - 2.0), 8.0));
+        }
+        case BLOT {
+            // 종이에 스민 잉크 방울. 가장자리에 물감이 고이고 밖으로 번진다.
+            let far = length(p) - half.x + half.x * 0.22 * blot(p / half.x * 1.7 + 33.0);
+            let soak = max(half.x * 0.16, 0.7 / unit);
+            color = vec3f(1.0) * (0.80 + 0.30 * blot(p / half.x + 12.0) - 0.42 * smoothstep(-soak * 1.6, -soak * 0.3, far));
+            cover = 1.0 - smoothstep(-soak, soak * 0.35, far);
+        }
         default {
             // 가장자리로 갈수록 짙은 어둠
             color = vec3f(0.024, 0.016, 0.011);
@@ -349,20 +495,47 @@ fn frame(in: Varying) -> vec4f {
     return vec4f(to_linear(vec4f(saturate(color), 1.0)).rgb * alpha, alpha);
 }
 
-// 한쪽이 뾰족한 동그란 표. `width`(라디안) 쪽을 가리킨다.
+// 한쪽이 뾰족한 놋쇠 메달. `width`(라디안) 쪽을 가리킨다. 테 안에는 사람의 색을 칠보로 두르고, 속은 비우면(`color.a`가 0) 밑의 초상화가 보인다.
 fn pin(in: Varying) -> vec4f {
     let to = vec2f(cos(in.width), sin(in.width));
-    let p = vec2f(dot(in.local, to), abs(dot(in.local, vec2f(-to.y, to.x))));
-    let tip = 1.45;
     let r = in.radius;
+    let far = pointed(in.local, to, r);
+    let round = length(in.local);
+    let out = in.local / max(round, 0.001);
+    // 무늬는 어느 크기에서나 25단위의 메달에 새긴 것이다.
+    let unit = r / 25.0;
+    let p = in.local / unit;
+    // 테는 둥근 쇠막대이고, 뾰족한 데는 가운데가 솟은 두 면이다.
+    let bow = clamp((round / r - 0.935) / 0.075, -1.0, 1.0);
+    var normal = normalize(vec3f(out * bow * 0.85, 0.62));
+    let ridge = dot(in.local, vec2f(-to.y, to.x));
+    let beak = smoothstep(r * 1.0, r * 1.04, round);
+    normal = normalize(mix(normal, vec3f(vec2f(-to.y, to.x) * clamp(ridge / unit, -1.0, 1.0) * 0.55, 0.8), beak));
+    var color = to_linear(vec4f(brass(normal, p, unit), 1.0)).rgb;
+    color *= smoothstep(0.0, -1.6 * unit, far) * 0.75 + 0.25;
+    // 칠보는 오목한 홈에 고여 위쪽이 어둡고 아래쪽에 빛이 맺힌다.
+    let groove = saturate((0.875 * r - round) + 0.5);
+    let sheen = dot(out, vec2f(0.42, 0.86));
+    let enamel = in.border.rgb * (0.52 + 0.42 * sheen + 0.35 * blot(p / 3.0 + 90.0)) + vec3f(0.28) * smoothstep(0.86, 1.0, sheen);
+    color = mix(color, enamel, groove);
+    color *= 1.0 - 0.7 * saturate(1.0 - abs(round - 0.875 * r) / (0.8 * unit));
+    // 속. 테가 드리운 그늘은 비어 있어도 남는다.
+    let well = saturate((0.755 * r - round) + 0.5);
+    let shade = smoothstep(0.42 * r, 0.76 * r, length(in.local + vec2f(0.05, 0.10) * r)) * 0.72;
+    let floor = in.color.rgb * (0.72 + 0.5 * photo(p, vec2f(150.0), 1, unit).g + 0.10 * blot(p / 2.0));
+    let inner = vec4f(floor * (1.0 - shade), 1.0) * in.color.a + vec4f(0.0, 0.0, 0.0, shade) * (1.0 - in.color.a);
+    let body = saturate(0.5 - far);
+    let whole = mix(vec4f(color, 1.0), inner, well) * body * max(in.border.a, in.color.a);
+    // 메달이 장면에서 떠 있는 그늘
+    let below = 1.0 - smoothstep(-0.25 * r, 0.34 * r, pointed(in.local - vec2f(0.05, 0.15) * r, to, r));
+    return whole + vec4f(0.0, 0.0, 0.0, 0.62 * below * below * in.border.a) * (1.0 - body);
+}
+
+fn pointed(local: vec2f, to: vec2f, r: f32) -> f32 {
+    let p = vec2f(dot(local, to), abs(dot(local, vec2f(-to.y, to.x))));
+    let tip = 1.45;
     let lean = vec2f(1.0 / tip, sqrt(1.0 - 1.0 / (tip * tip)));
-    let far = min(length(p) - r, max(dot(p - vec2f(r * tip, 0.0), lean), r / tip - p.x));
-    // 검은 테, 종이 테, 사람의 색을 차례로 두른다.
-    var fill = mix(in.border, in.color, saturate(0.5 - far - r * 0.24));
-    fill = mix(vec4f(0.45, 0.32, 0.17, 1.0), fill, max(saturate(0.5 - far - r * 0.14), smoothstep(r * 1.02, r * 1.2, p.x)));
-    fill = mix(vec4f(0.003, 0.002, 0.004, 1.0), fill, saturate(0.5 - far - 1.3));
-    let alpha = fill.a * saturate(0.5 - far);
-    return vec4f(fill.rgb * alpha, alpha);
+    return min(length(p) - r, max(dot(p - vec2f(r * tip, 0.0), lean), r / tip - p.x));
 }
 
 @fragment
@@ -382,7 +555,7 @@ fn fs(in: Varying) -> @location(0) vec4f {
         } else {
             fill = face(in);
         }
-        let edge = abs(in.local) - in.half_size;
+        let edge = abs(in.local) - in.half_size - in.grow + 1.0;
         fill *= saturate(0.5 - max(edge.x, edge.y));
         if screen.encode > 0.0 && fill.a > 0.0 {
             fill = vec4f(to_srgb(fill.rgb / fill.a) * fill.a, fill.a);

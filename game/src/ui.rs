@@ -113,6 +113,16 @@ pub enum Style {
     Haze,
     /// 지도에 칠한 땅. 물감의 색으로 물들인다.
     Land,
+    /// 연출의 띠. `Ui::bar`로 그린다.
+    Bar,
+    /// 두 끝이 말린 종이. `Ui::scroll`로 그린다.
+    Scroll,
+    /// 나뉜 화면 사이의 들보. 긴 쪽이 결이다.
+    Seam,
+    /// 꿰맨 가죽 조각. 밝은 글자를 얹는다.
+    Tag,
+    /// 지도에 찍은 잉크 방울.
+    Blot,
 }
 
 /// `skin.png`에 있는 순서.
@@ -205,7 +215,8 @@ impl Ui {
         });
     }
 
-    /// `angle`(라디안, 화면의 오른쪽이 0이고 아래로 돈다) 쪽이 뾰족한 동그란 표. `radius`는 동그라미의 반지름이다.
+    /// `angle`(라디안, 화면의 오른쪽이 0이고 아래로 돈다) 쪽이 뾰족한 놋쇠 메달. `radius`는 동그라미의 반지름이고 `border`는 테에 두르는 색이다.
+    /// `fill`이 비치지 않으면(알파 0) 속이 뚫려, 먼저 그린 그림 위에 얹는다.
     pub fn pin(&mut self, middle: Vec2, radius: f32, angle: f32, fill: Vec4, border: Vec4) {
         let half = Vec2::splat(radius * 1.5);
         self.push(middle - half, half * 2.0, fill, border, angle, radius, PIN);
@@ -214,6 +225,18 @@ impl Ui {
     /// 셰이더가 그리는 틀. `unit`은 화면 배율로, 선이 이만큼 굵어진다.
     pub fn frame(&mut self, style: Style, at: Vec2, size: Vec2, unit: f32, tint: Vec4) {
         self.styled(style, at.round(), (at + size).round() - at.round(), unit, tint, 0.0);
+    }
+
+    /// 화면의 위나 아래에서 `high`만큼 들어온 연출의 띠.
+    pub fn bar(&mut self, top: bool, high: f32, unit: f32) {
+        // 결이 화면에 붙어 있지 않고 띠와 함께 밀려 들어오게 안쪽 끝에 맞춘다.
+        let at = Vec2::new(0.0, if top { 0.0 } else { self.size.y - high });
+        self.styled(Style::Bar, at, Vec2::new(self.size.x, high), unit, Vec4::ONE, if top { 1.0 } else { -1.0 });
+    }
+
+    /// `open`(0~1)만큼 풀린 두루마리. `size`는 다 풀렸을 때의 크기다.
+    pub fn scroll(&mut self, at: Vec2, size: Vec2, open: f32, unit: f32, tint: Vec4) {
+        self.styled(Style::Scroll, at.round(), size.round(), unit, tint, open);
     }
 
     pub fn icon(&mut self, icon: Icon, at: Vec2, size: f32, tint: Vec4) {
@@ -317,7 +340,12 @@ impl Ui {
 
     /// 지금까지 그린 것을 모두 `shown`만큼만 비치게 한다. 표정이 바뀌는 얼굴은 다룰 수 없다.
     pub fn fade(&mut self, shown: f32) {
-        for quad in &mut self.quads {
+        self.fade_from(0, shown);
+    }
+
+    /// `first`번째로 그린 것부터만 흐린다.
+    pub fn fade_from(&mut self, first: usize, shown: f32) {
+        for quad in &mut self.quads[first..] {
             quad.color.w *= shown;
             quad.border.w *= shown;
         }
@@ -578,7 +606,7 @@ mod tests {
     #[test]
     fn styles_match_the_shader() {
         let shader = include_str!("ui.wgsl");
-        for style in [Style::Slab, Style::Slot, Style::Row, Style::Chosen, Style::Cell, Style::Gauge, Style::Medal, Style::Cursor, Style::Rule, Style::Key, Style::Gloom, Style::Haze, Style::Land] {
+        for style in [Style::Slab, Style::Slot, Style::Row, Style::Chosen, Style::Cell, Style::Gauge, Style::Medal, Style::Cursor, Style::Rule, Style::Key, Style::Gloom, Style::Haze, Style::Land, Style::Bar, Style::Scroll, Style::Seam, Style::Tag, Style::Blot] {
             let line = format!("const {}: u32 = {};", format!("{style:?}").to_uppercase(), style as u32);
             assert!(shader.contains(&line), "{line}");
         }

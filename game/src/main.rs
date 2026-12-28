@@ -30,6 +30,7 @@ mod puppet;
 mod render;
 mod ring;
 mod roof;
+mod roof_air;
 mod rooms;
 mod save;
 mod settings;
@@ -43,6 +44,7 @@ mod throne;
 mod title;
 mod ui;
 mod works;
+mod worn;
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -225,6 +227,8 @@ struct App {
     stage: f32,
     /// 연출의 검은 띠가 들어온 정도.
     bars: f32,
+    /// 상태판과 지도가 비켜난 정도. 첫 화면에서는 비켜나 있다가 들어온다.
+    away: f32,
     /// 부딪친 순간의 멈칫과 흔들림.
     punch: punch::Punch,
     /// 연출로 규칙이 멈춘 채 흐른 틱. 물결과 불꽃은 그동안에도 이어진다.
@@ -805,7 +809,8 @@ impl App {
         let step = |now: f32, on: bool, ticks: u32| if cut { f32::from(on) } else { now + (f32::from(on) - now).clamp(-1.0 / ticks as f32, 1.0 / ticks as f32) };
         self.stage = step(self.stage, staged.is_some(), sim::cinema::BACK);
         self.posed = staged.unwrap_or(self.posed);
-        self.bars = step(self.bars, staged.is_some() && !self.rescued(), 12);
+        self.bars = step(self.bars, staged.is_some() && !self.rescued(), 16);
+        self.away = step(self.away, self.world.revealing(), 22);
     }
 
     fn hear(&self, before: &Before) {
@@ -865,6 +870,8 @@ impl App {
             settings: &self.settings,
             worn: self.forms.each_ref().map(Form::shown),
             bars: smooth(self.bars),
+            away: smooth(self.away),
+            held: &self.held,
             clear: 1.0 - veil.map_or(0.0, |v| v.cloudy()),
         };
         let under = hud::draw(&mut ui, &self.world, &views, split, t, self.devices, beasts, screen);
@@ -1481,6 +1488,7 @@ fn main() {
         posed: Pose::new(Vec3::ZERO, Vec3::NEG_Z),
         stage: 0.0,
         bars: 0.0,
+        away: 1.0,
         punch: Default::default(),
         idle: 0,
     };

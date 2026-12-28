@@ -217,6 +217,10 @@ pub struct Screen<'a> {
     pub worn: [Option<Element>; 2],
     /// 연출의 검은 띠가 들어온 정도.
     pub bars: f32,
+    /// 방의 첫인상이나 놀이 중의 비추기에 상태판과 지도가 자리를 비킨 정도.
+    pub away: f32,
+    /// 규칙이 멈춘 틱들과 그 길이. `fx::notices`와 같다.
+    pub held: &'a [(u32, u32)],
     /// 시작 화면에서 날아온 뒤 문 앞의 구름이 걷힌 정도.
     pub clear: f32,
 }
@@ -230,6 +234,12 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t:
     let hidden = world.finished.is_some() && world.place() == Place::Throne && world.talk.is_none();
     // 위아래로 나눈 화면에서는 저마다 제 화면 위에 띄운다.
     let second = views.get(1).filter(|_| split.stacked).map(|&(_, (at, _))| at);
+    if let [(_, (_, first)), (_, (at, _))] = views {
+        let axis = if split.stacked { Vec2::Y } else { Vec2::X };
+        let middle = (*first + *at).dot(axis) / 2.0;
+        ui.frame(Style::Seam, axis * (middle - 4.5 * k), axis * 9.0 * k + axis.yx() * ui.size, k, Vec4::ONE);
+    }
+    let first = ui.quads.len();
     for (n, &(pose, (at, size))) in views.iter().enumerate() {
         let spot = |point| project(pose, (at, size), point);
         let inside = |p: &Vec2| (at.x..at.x + size.x).contains(&p.x) && (at.y..at.y + size.y).contains(&p.y);
@@ -242,9 +252,6 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t:
         let mine = if views.len() == 1 { &players[..] } else { players.get(n).map_or(&[][..], std::slice::from_ref) };
         if !world.paused() && app.bars == 0.0 {
             mine.iter().filter_map(|&i| world.tip(i)).for_each(|tip| target(ui, &tip, pose, (at, size), k));
-        }
-        if !world.paused() && app.bars == 0.0 {
-            learned(ui, world, mine, devices, pad, at, size, t, k);
         }
         for &i in mine.iter().filter(|_| !world.paused()) {
             if let Some(p) = world.players[i].as_ref().filter(|p| p.ring > 0)
@@ -277,14 +284,9 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t:
             chaser(ui, world, pose, rect, players.get(n).copied().filter(|_| views.len() > 1), k);
         }
     }
-    if let [(_, (_, first)), (_, (at, _))] = views {
-        let axis = if split.stacked { Vec2::Y } else { Vec2::X };
-        let middle = (*first + *at).dot(axis) / 2.0;
-        ui.rect(axis * (middle - 2.0 * k), axis * 4.0 * k + axis.yx() * ui.size, rgba(INK, 1.0), 0.0);
-        ui.rect(axis * (middle - 0.5 * k), axis * k + axis.yx() * ui.size, rgba(LEAF[1], 0.55), 0.0);
-    }
     // 메뉴의 종이가 덮는 동안에는 상태판과 지도가 그 뒤로 비어져 나오지 않게 한다.
     let hidden = hidden || world.menu.is_some();
+    let panels = ui.quads.len();
     for &i in players.iter().filter(|_| !hidden) {
         let top = second.filter(|_| i == 1).map_or(0.0, |at| at.y);
         status(ui, world, i, app.worn[i], beasts[i], devices[i], app.settings, top, t, k);
@@ -304,16 +306,23 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t:
         }
         None => progress(ui, world, k),
     }
-    if app.bars > 0.0 {
-        // 연출하는 동안에는 상태판이 사라지고 위아래에 검은 띠가 들어온다.
-        ui.fade(1.0 - app.bars);
-        let bar = Vec2::new(ui.size.x, ui.size.y * BAR * app.bars);
-        ui.rect(Vec2::ZERO, bar, rgba(0, 1.0), 0.0);
-        ui.rect(ui.size.with_x(0.0) - bar.with_x(0.0), bar, rgba(0, 1.0), 0.0);
+    // 비추는 동안에는 상태판과 지도가 위로 비켜나며 사라진다.
+    let gone = app.bars.max(if world.menu.is_none() { app.away } else { 0.0 });
+    if gone > 0.0 {
+        ui.quads[panels..].iter_mut().for_each(|q| q.at.y -= 70.0 * k * gone);
+        ui.fade_from(first, 1.0 - gone);
     }
-    if world.cheering() {
-        // 얼굴을 가리지 않게 위쪽 띠 바로 밑에 띄우고, 띠가 걷히면 놀던 화면의 자리로 내린다.
-        learned(ui, world, &players, devices, pad, Vec2::new(0.0, -ui.size.y * 0.18 * app.bars), ui.size, t, k);
+    if app.bars > 0.0 {
+        let high = ui.size.y * BAR * app.bars;
+        ui.bar(true, high, k);
+        ui.bar(false, high, k);
+    }
+    if world.cheering() || !world.paused() && app.bars == 0.0 {
+        // 기뻐하는 동안에는 얼굴을 가리지 않게 위쪽 띠 바로 밑에 띄우고, 띠가 걷히면 놀던 화면의 자리로 내린다. 화면이 나뉘면 저마다의 화면으로 갈라져 간다.
+        for (n, &(_, (at, size))) in views.iter().enumerate() {
+            let mine = if views.len() == 1 { &players[..] } else { players.get(n).map_or(&[][..], std::slice::from_ref) };
+            learned(ui, world, mine, devices, pad, (at - Vec2::Y * ui.size.y * 0.18 * app.bars, size), (app.held, t), k);
+        }
     }
     if world.talk.is_some() {
         talk(ui, world, app.worn, devices, pad, k);
@@ -347,7 +356,11 @@ const BESIDE: f32 = 5.0;
 #[allow(clippy::too_many_arguments)]
 fn partner(ui: &mut Ui, i: usize, worn: Option<Element>, (at, far): (Vec3, f32), pose: Pose, rect: Rect, shared: bool, k: f32) {
     // 함께 보는 화면에서 지도의 밑으로 몸이 보이면, 상태판의 높이에 있어도 밖으로 나간 것이 아니다.
-    if shared && project(pose, rect, at).is_some_and(|p| p.cmpge(rect.0 + Vec2::Y * 138.0 * k).all() && p.cmple(rect.0 + rect.1).all()) {
+    let past = match project(pose, rect, at).filter(|_| shared) {
+        Some(p) => (rect.0 + Vec2::Y * 138.0 * k - p).max(p - rect.0 - rect.1).max_element() / (30.0 * k),
+        None => 1.0,
+    };
+    if past <= 0.0 {
         return;
     }
     // 위에는 상태판과 지도가 있다.
@@ -357,15 +370,32 @@ fn partner(ui: &mut Ui, i: usize, worn: Option<Element>, (at, far): (Vec3, f32),
     if out.is_none() && (shared || far < APART) || far < BESIDE || high.cmple(low).any() {
         return;
     }
-    let size = if out.is_some() { 25.0 } else { 17.0 } * k;
+    let (inner, angle) = settle(spot, out, (low, high), k);
+    // 다가오거나 화면에 들어오는 만큼 옅어진다.
+    let shown = past.min((far - BESIDE) / 1.5).min(((far - APART) / 1.5).max(1.0 - inner)).clamp(0.0, 1.0);
+    let size = (25.0 - 8.0 * inner) * k;
     let (picture, back) = face(worn, i, Mood::Calm as usize);
-    let middle = if out.is_some() { spot } else { spot - Vec2::Y * size * 1.5 };
-    ui.pin(middle, size, out.unwrap_or(std::f32::consts::FRAC_PI_2), (rgba(back, 1.0) * 0.34).with_w(1.0), rgba(COLORS[i], 1.0));
-    ui.picture(picture, middle - size * 0.86, Vec2::splat(size * 1.72), size, Vec4::ONE);
-    // 가리키는 쪽의 반대편에 거리를 적는다.
-    let under = out.is_none_or(|angle| angle.sin() > 0.5);
-    let label = middle + Vec2::Y * if under { -size * 1.25 - 20.0 * k } else { size * 1.25 };
-    outlined(ui, &format!("{far:.0}m"), label, 18.0 * k, rgba(CREAM, 1.0), Align::Center);
+    let middle = spot - Vec2::Y * size * 1.5 * inner;
+    let corner = middle - size * 0.86;
+    ui.rect(corner, Vec2::splat(size * 1.72), (rgba(back, 1.0) * 0.34).with_w(shown), size);
+    ui.picture(picture, corner, Vec2::splat(size * 1.72), size, Vec4::ONE.with_w(shown));
+    ui.pin(middle, size, angle, Vec4::ZERO, rgba(COLORS[i], shown));
+    // 가리키는 쪽의 반대편에 거리를 적은 조각을 단다.
+    let text = format!("{far:.0}m");
+    let tag = Vec2::new(ui.width(&text, 14.0 * k) + 17.0 * k, 21.0 * k);
+    let over = ((angle.sin() - 0.45) / 0.1).clamp(0.0, 1.0);
+    let label = middle + Vec2::new(-tag.x / 2.0, size * 1.16 - (size * 2.32 + tag.y) * over);
+    ui.frame(Style::Tag, label, tag, k, Vec4::ONE.with_w(shown));
+    ui.text(&text, label + Vec2::new(tag.x / 2.0, 2.0 * k), 14.0 * k, rgba(CREAM, shown), Align::Center);
+}
+
+/// 표가 화면의 가장자리에서 안으로 들어온 정도(0~1)와, 뾰족한 쪽의 각. 안에서는 밑의 것을 가리킨다. 드나들 때 표가 튀지 않고 돌아선다.
+fn settle(spot: Vec2, out: Option<f32>, (low, high): (Vec2, Vec2), k: f32) -> (f32, f32) {
+    use std::f32::consts::{FRAC_PI_2, PI, TAU};
+    let inner = if out.is_some() { 0.0 } else { crate::smooth(((spot - low).min(high - spot).min_element() / (56.0 * k)).clamp(0.0, 1.0)) };
+    let away = spot - (low + high) / 2.0;
+    let edge = out.unwrap_or(away.y.atan2(away.x));
+    (inner, edge + ((FRAC_PI_2 - edge + PI).rem_euclid(TAU) - PI) * inner)
 }
 
 /// 뒤쫓는 큰 종이 화면 밖이면 가장자리에서 그쪽을 가리키고, 가까울수록 커진다. `who`가 없으면 가장 뒤처진 사람에게서 잰다.
@@ -562,27 +592,41 @@ fn glyphs(ui: &mut Ui, marks: &[Mark], keys: &[&str], at: Vec2, size: f32, shown
     }
 }
 
-/// 배운 능력은 둘이 함께 얻으므로, 구슬에서 멀리 있는 사람의 화면에도 띄운다.
-fn learned(ui: &mut Ui, world: &World, mine: &[usize], devices: [Option<Device>; 2], pad: &Binds, at: Vec2, size: Vec2, t: f32, k: f32) {
+/// 배운 능력은 둘이 함께 얻으므로, 구슬에서 멀리 있는 사람의 화면에도 띄운다. 두루마리가 풀렸다가 도로 말린다.
+#[allow(clippy::too_many_arguments)]
+fn learned(ui: &mut Ui, world: &World, mine: &[usize], devices: [Option<Device>; 2], pad: &Binds, (at, size): Rect, (held, t): (&[(u32, u32)], f32), k: f32) {
     let mut p = at + Vec2::new(size.x / 2.0, size.y * 0.3);
     for n in &world.notices {
         let Event::Learned(skill) = n.event else { continue };
-        let part = ((world.tick - n.tick) as f32 + t) / n.event.ticks() as f32;
-        let fade = (3.0 - part * 3.0).min(1.0);
+        // 기뻐하느라 규칙이 멈춘 동안에도 풀린다.
+        let still: u32 = held.iter().filter(|h| n.tick <= h.0).map(|h| h.1).sum();
+        let left = n.event.ticks() as f32 - (world.tick - n.tick) as f32 - t;
+        let (open, fade) = unrolled((world.tick - n.tick + still) as f32 + t, left);
         // 버튼이 없는 사람의 줄은 비워 두지 않는다.
         let keys: Vec<_> = mine.iter().filter_map(|&i| Some((i, button(skill, i, &buttons(devices[i], pad))?.to_owned()))).collect();
         let wide = Vec2::new((460.0 * k).min(size.x), (88.0 + 34.0 * keys.len() as f32) * k);
-        ui.frame(Style::Slab, p - Vec2::new(wide.x / 2.0, 24.0 * k), wide, k, Vec4::ONE.with_w(fade));
-        headline(ui, skill.name(), p, 34.0 * k, fade, Align::Center);
+        let top = p.y - 24.0 * k;
+        ui.scroll(Vec2::new(p.x - wide.x / 2.0, top), wide, open, k, Vec4::ONE.with_w(fade));
+        // 아직 풀리지 않은 데의 글자는 보이지 않는다.
+        let shown = |low: f32| ((top + wide.y * open - 8.0 * k - low) / (12.0 * k)).clamp(0.0, 1.0) * fade;
+        headline(ui, skill.name(), p, 34.0 * k, shown(p.y + 40.0 * k), Align::Center);
         p.y += 52.0 * k;
         for (i, key) in &keys {
             let i = *i;
             let who = if mine.len() > 1 { ["1P", "2P"][i] } else { "" };
-            prompts(ui, &[("", who), (key.as_str(), "")], p, 20.0 * k, wide.x, rgba(DYES[i], fade), Align::Center);
+            prompts(ui, &[("", who), (key.as_str(), "")], p, 20.0 * k, wide.x, rgba(DYES[i], shown(p.y + 26.0 * k)), Align::Center);
             p.y += 34.0 * k;
         }
         p.y += 48.0 * k;
     }
+}
+
+/// 뜬 지 `age`틱이 지났고 `left`틱 남은 두루마리가 풀린 정도와 비치는 정도. 끝까지 풀리며 한 번 출렁이고, 다 말린 다음에 사라진다.
+fn unrolled(age: f32, left: f32) -> (f32, f32) {
+    let p = (age / 34.0).max(0.0);
+    let open = 1.0 - (-4.6 * p).exp() * (p * 5.4).cos();
+    let shut = crate::smooth((left / 26.0).clamp(0.0, 1.0));
+    (open.clamp(0.0, 1.03) * shut, (age / 6.0).clamp(0.0, 1.0) * (left / 9.0).clamp(0.0, 1.0))
 }
 
 /// 밝은 배경 위에서도 읽히게 어두운 테두리를 두른다. 종이에 쓰는 어두운 글자에는 두르지 않는다.
@@ -735,7 +779,7 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, aside: bool, k: f32) {
         at + part.clamp(Vec2::ZERO, Vec2::ONE) * size
     };
     let dot = |ui: &mut Ui, p: Vec3, wide: f32, color: u32| {
-        ui.rect(spot(p) - wide * k / 2.0, Vec2::splat(wide * k), rgba(color, 1.0), wide * k / 2.0);
+        ui.frame(Style::Blot, spot(p) - wide * k / 2.0, Vec2::splat(wide * k), k, rgba(color, 1.0));
     };
     let ground = match floor.place {
         Place::Hub | Place::Garden | Place::Rooms | Place::Shop | Place::Roof => 0x8f9660,
@@ -756,7 +800,7 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, aside: bool, k: f32) {
         }
     }
     let seen = |p: &Vec3| floor.visited[floor.room(*p)] && here.is_none_or(|h| floor.room(*p) == h);
-    floor.coins.iter().filter(|p| seen(p)).for_each(|&p| dot(ui, p, 4.0, 0x6e4408));
+    floor.coins.iter().filter(|p| seen(p)).for_each(|&p| dot(ui, p, 6.0, 0x5e3806));
     let ripe = world.level.fruits.iter().filter(|f| f.ripe_at <= world.tick).map(|f| f.pos);
     let foes = world.level.enemies.iter().filter(|e| e.alive).map(|e| e.pos);
     let mark = |ui: &mut Ui, icon: Icon, p: Vec3, tint: Vec4| ui.icon(icon, spot(p) - small / 2.0, small, tint);
@@ -842,7 +886,10 @@ fn people(ui: &mut Ui, world: &World, k: f32, spot: impl Fn(Vec3) -> Vec2) {
     for (i, p) in world.players.iter().enumerate() {
         let Some(p) = p else { continue };
         let at = spot(p.pos);
-        ui.panel(at - 7.0 * k, Vec2::splat(14.0 * k), rgba(COLORS[i], 1.0), rgba(INK, 1.0), 2.5 * k, 7.0 * k);
+        // 짙은 잉크로 두른 물감 방울
+        for (size, color) in [(20.0, INK), (13.0, COLORS[i])] {
+            ui.frame(Style::Blot, at - size / 2.0 * k, Vec2::splat(size * k), k, rgba(color, 1.0));
+        }
     }
 }
 
@@ -1025,10 +1072,8 @@ fn target(ui: &mut Ui, tip: &Tip, pose: Pose, rect: Rect, k: f32) {
         return;
     }
     let (p, away) = beacon(pose, rect, tip.at + Vec3::Y * 1.6, (low, high));
-    if let Some(turn) = away {
-        ui.text("•", p + Vec2::from_angle(turn) * 27.0 * k - Vec2::Y * 14.0 * k, 24.0 * k, rgba(LEAF[1], 1.0), Align::Center);
-    }
-    ui.medal(p, 36.0 * k, k, Vec4::ONE);
+    let (_, angle) = settle(p, away, (low, high), k);
+    ui.pin(p, 19.0 * k, angle, rgba(0xc9ad7c, 1.0), rgba(RUST, 1.0));
     match tip.spell.and_then(|s| emblem(s.element())) {
         Some(icon) => ui.icon(icon, p - 12.0 * k, 24.0 * k, Vec4::ONE),
         None => { ui.text("!", p - Vec2::Y * 13.0 * k, 23.0 * k, rgba(RUST, 1.0), Align::Center); }
@@ -1588,6 +1633,29 @@ mod tests {
             w.heroes[i].element = Element::Wind;
             w.party.skills.pop();
             assert!(!handy(&w, i).contains(&Deed::Next));
+        }
+    }
+
+    /// 두루마리는 말린 채 나타나 다 풀리고, 다시 말려 사라진다. 어느 틱에도 튀지 않는다.
+    #[test]
+    fn a_scroll_unrolls_and_folds() {
+        let all: Vec<_> = (0..=200).map(|n| unrolled(n as f32, 200.0 - n as f32)).collect();
+        assert!(all[0] == (0.0, 0.0) && all[200].1 == 0.0 && all[200].0 < 0.01);
+        assert!(all[60..150].iter().all(|a| (a.0 - 1.0).abs() < 0.01 && a.1 == 1.0));
+        assert!(all.windows(2).all(|w| (w[1].0 - w[0].0).abs() < 0.2));
+    }
+
+    /// 표가 화면의 가장자리를 넘을 때 뾰족한 쪽이 튀지 않는다.
+    #[test]
+    fn a_marker_turns_without_a_jump() {
+        let room = (Vec2::new(50.0, 200.0), Vec2::new(590.0, 640.0));
+        let middle = (room.0 + room.1) / 2.0;
+        for edge in [Vec2::new(50.0, 420.0), Vec2::new(590.0, 300.0), Vec2::new(320.0, 200.0), Vec2::new(320.0, 640.0)] {
+            let away = edge - middle;
+            let outside = settle(edge, Some(away.y.atan2(away.x)), room, 1.0);
+            let inside = settle(edge - away * 0.004, None, room, 1.0);
+            assert!((outside.0 - inside.0).abs() < 0.05 && (Vec2::from_angle(outside.1) - Vec2::from_angle(inside.1)).length() < 0.1, "{edge}");
+            assert!((settle(middle, None, room, 1.0).1.sin() - 1.0).abs() < 1e-3);
         }
     }
 
