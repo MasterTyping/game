@@ -826,6 +826,8 @@ pub struct Animator {
     /// 이번에 검을 뽑느라 늦는 틱과, 검을 칼집에 넣은 정도. 1이면 다 넣었다.
     late: f32,
     away: f32,
+    /// 아직 벨 수 없어 미룬 공격의 쿨타임. 0이면 미룬 것이 없다.
+    due: u32,
     /// 휘두르기 시작할 때의 자세와, 공중이었는지.
     old: Pose,
     aloft: bool,
@@ -904,6 +906,7 @@ impl Animator {
             beat: 15.0,
             late: 0.0,
             away: 1.0,
+            due: 0,
             old: pose,
             aloft: false,
             raise: 0.0,
@@ -1168,25 +1171,35 @@ impl Animator {
         self.blown += 1.0;
         // 매달리거나 상자를 든 손은 놓지 않는다.
         if p.cooldown > self.cooldown && !carrying && p.hook.is_none() {
-            self.late = if who == 0 && self.now.pull < PULL { DRAW.min(p.cooldown as f32 - 4.0) } else { 0.0 };
-            self.away = 0.0;
-            if self.late > 0.0 {
+            self.due = p.cooldown;
+            if who == 0 && self.now.pull < PULL {
                 self.mouth = AHEAD;
             }
+        }
+        self.cooldown = p.cooldown;
+        // 두 손을 쓰거나 고양이일 때는 검이 바로 칼집에 있다.
+        let stowed = who == 0 && (carrying || p.hook.is_some() || self.roar.is_some() || self.brace > 0.1 || p.rolling || p.dash > 0 || self.now.change >= 0.5);
+        // 그때나 몸을 못 가눌 때 누른 1P의 공격은 쿨타임이 도는 동안 미뤄 둔다.
+        if p.cooldown == 0 {
+            self.due = 0;
+        }
+        if self.due > 0 && !stowed && (who == 1 || !matches!(state, State::Hurt | State::Pound | State::Crash)) {
+            let beat = std::mem::take(&mut self.due) as f32;
+            self.late = if who == 0 && self.now.pull < PULL { DRAW.min(beat - 4.0) } else { 0.0 };
+            self.away = 0.0;
             // 새로 뽑거나 오래 쉬었거나 땅과 공중을 오갔으면 처음부터 잇는다.
             let anew = self.late > 0.0 || self.blown > self.beat + LAPSE || self.aloft != flying;
             self.step = if anew { 0 } else { (self.step + 1) % 4 };
-            (self.blown, self.beat, self.aloft) = (0.0, p.cooldown as f32, flying);
+            (self.blown, self.beat, self.aloft) = (0.0, beat, flying);
             self.old = self.now.pose.clone();
             self.raise = 1.0;
         }
-        self.cooldown = p.cooldown;
         let strike = &COMBO[who][self.step];
         // 땅에 선 채로는 한동안 겨누고 있고, 달리거나 다른 일을 하면 곧 거둔다.
         let ready = matches!(state, State::Move | State::Land) && still > 0.5 && !won;
-        let busy = carrying || p.hook.is_some() || self.roar.is_some() || matches!(state, State::Slide | State::Kick | State::Glide | State::Hurt | State::Pound | State::Crash | State::Dash);
-        // 두 손을 쓰거나 변신할 때는 검이 바로 칼집에 있다.
-        let stowed = who == 0 && (carrying || p.hook.is_some() || self.roar.is_some() || self.brace > 0.1 || self.now.change > 0.0 || p.rolling || p.dash > 0);
+        // 1P는 벽에서도 오른팔로 뽑아 벤 뒤에 넣는다.
+        let cutting = who == 0 && matches!(state, State::Slide | State::Kick) && self.blown < self.late + WHIP + 3.0;
+        let busy = carrying || p.hook.is_some() || self.roar.is_some() || !cutting && matches!(state, State::Slide | State::Kick | State::Glide | State::Hurt | State::Pound | State::Crash | State::Dash);
         let over = busy || stowed || self.blown > self.beat + if ready && self.brace < 0.1 { READY } else { 8.0 };
         if stowed {
             (self.away, self.late) = (1.0, 0.0);
@@ -1208,7 +1221,7 @@ impl Animator {
             if self.blown < WHIP {
                 act = self.old.mix(&act, [0.6, 0.9][self.blown as usize]);
             }
-            let hips = if grounded { stance.max(if strike.slam { 0.8 } else { 0.3 }) } else if state == State::Air { 0.7 } else { 0.0 };
+            let hips = if grounded { stance.max(if strike.slam { 0.8 } else { 0.3 }) } else if state == State::Air || cutting { 0.7 } else { 0.0 };
             pose = if state == State::Slide {
                 // 벽을 짚은 손과 발은 떼지 않는다.
                 pose.mix_by(&act, |i| if ["ArmR", "ForeR", "HandR"].contains(&name(i)) { self.raise } else { 0.0 })
@@ -1314,12 +1327,13 @@ impl Animator {
         self.wild = if changing {
             // 대시한 고양이는 곧 아이로 돌아와 발을 버틴다.
             if p.rolling || p.gliding { HOLD } else { 2 }
-        } else if carrying || p.hook.is_some() || p.pounding || self.roar.is_some() || !p.active() {
+        } else if carrying || p.hook.is_some() || p.pounding || self.roar.is_some() || !p.active() || self.due > 0 {
             0
         } else {
             self.wild.saturating_sub(1)
         };
-        let step = if self.wild > 0 { 1.0 } else { -1.0 } / CHANGE_TICKS;
+        // 벨 것을 미뤄 두었으면 얼른 아이로 돌아온다.
+        let step = if self.wild > 0 { 1.0 } else if self.due > 0 { -2.0 } else { -1.0 } / CHANGE_TICKS;
         let change = (self.now.change + step).clamp(0.0, 1.0);
         let mut beast = match p.special {
             Special::Strength => {
@@ -1449,7 +1463,7 @@ impl Animator {
 
     /// 공격이 떠난 자리. 무기가 지나간 뒤에도 거기서 앞으로 간다.
     pub fn mouth(&self) -> Option<Vec3> {
-        ((self.blown > WHIP || self.late > 0.0) && self.blown < 12.0).then_some(self.mouth)
+        (self.due > 0 || (self.blown > WHIP || self.late > 0.0) && self.blown < 12.0).then_some(self.mouth)
     }
 
     /// 자취가 남는 틱. 느린 무기는 큰 공격이 비킨 뒤에도 보이게 오래 남는다.
@@ -1827,6 +1841,45 @@ mod tests {
                 (0..30).for_each(|_| go(&mut p, &cast, &mut animator));
             }
             assert_eq!(hold(&animator).0, 0.0, "{hook}");
+        }
+    }
+
+    /// 고양이였거나 벽에 붙어 있어도 누른 공격은 칼집에서 뽑아 벤다.
+    #[test]
+    fn attacks_pressed_in_the_middle_of_a_move_still_cut() {
+        for (how, after) in [("dash", 0), ("dash", 1), ("roll", 1), ("roll", 6), ("push", 1), ("slide", 0), ("kick", 0), ("pound", 0), ("crash", 0)] {
+            let (mut p, cast, mut animator) = stage(0);
+            (0..5).for_each(|_| go(&mut p, &cast, &mut animator));
+            let act = |p: &mut Player, on: bool| match how {
+                "dash" => p.dash = u32::from(on),
+                "roll" => p.rolling = on,
+                "push" => p.push = on.then_some(Vec3::NEG_Z),
+                "slide" => (p.ground, p.sliding) = (None, Some(Vec3::Z)),
+                "kick" => (p.ground, p.kick) = (None, 34),
+                "pound" => (p.ground, p.pounding) = (None, true),
+                _ => (p.ground, p.pounding, p.vel.y) = if on { (None, true, -20.0) } else { (Some(Vec3::Y), false, 0.0) },
+            };
+            for _ in 0..20 {
+                act(&mut p, true);
+                go(&mut p, &cast, &mut animator);
+            }
+            (0..after).for_each(|_| {
+                act(&mut p, false);
+                go(&mut p, &cast, &mut animator);
+            });
+            p.cooldown = 15;
+            let (mut last, mut most, mut hot) = (animator.now.pull, 0f32, 0f32);
+            for tick in 0..15 {
+                act(&mut p, false);
+                go(&mut p, &cast, &mut animator);
+                let pull = animator.now.pull;
+                assert!(pull - last < PULL * 0.7, "{how} {tick}: 검이 {last}에서 {pull}로 튀었다");
+                (last, most) = (pull, most.max(pull));
+                hot = animator.path.last().map_or(hot, |l| hot.max(l.2));
+            }
+            // 내려찍거나 한 손을 짚은 동안에는 검이 칼집에 그대로 있다.
+            let cuts = !["pound", "crash"].contains(&how);
+            assert_eq!((most, hot > 0.9), if cuts { (PULL, true) } else { (0.0, false) }, "{how} {after}");
         }
     }
 
