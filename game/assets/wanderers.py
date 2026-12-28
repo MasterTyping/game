@@ -144,6 +144,233 @@ def smooth(o, high):
     modify(o, "DATA_TRANSFER", object=high, use_loop_data=True, data_types_loops={"CUSTOM_NORMAL"}, loop_mapping="POLYINTERP_NEAREST")
 
 
+# ---- 받은 모형에서 다른 작품의 인물이 떠오르는 특징을 바꾼다
+
+def blend(p, x, z):
+    """p의 높이마다, z에서 x인 꺾은선의 값."""
+    return np.interp(p[:, 2], z, x)
+
+
+def fringe(o, p, c):
+    """여인의 이마에서 코를 가로지르는 가닥. 끝이 콧등에 붙어 있고 거기에는 살빛이 비쳐 색만으로는 가를 수 없다."""
+    x, y, z = p.T
+    near = (z > 0.395) & (z < 0.474) & (x > np.where(z > 0.425, 0.013, -0.004)) & (x < 0.05) & (y > 0.060) & ((c[:, 0] - c[:, 2] < 0.034) | ((z > 0.4015) & (z < 0.42) & (y > 0.0635)))
+    e = edges(o)
+    label = islands(len(p), e[near[e].all(1)])
+    return near & (label == label[np.argmin(np.linalg.norm(p - (0.020, 0.080, 0.440), axis=1) + ~near)])
+
+
+def reshape(p, lock):
+    """받은 자세의 점을 옮긴다. 얼굴을 가로지르던 앞머리는 옆으로 넘기고, 뻗친 머리끝은 재우고, 뾰족한 옷자락은 줄인다."""
+    p, (x, y, z) = p.copy(), p.T
+    far = np.hypot(x, y)
+    wide = np.interp(z, (0.36, 0.40, 0.44, 0.47), (0.052, 0.060, 0.068, 0.072))
+    flick = np.interp(z, (0.362, 0.392, 0.45, 0.472), (0, 1, 1, 0)) * np.interp(y, (0.02, 0.05), (1, 0)) * 0.7
+    p[:, :2] *= (1 - flick * np.clip(far - wide, 0, None) / np.maximum(far, 1e-6))[:, None]
+    # 가르마에서 멀수록 많이 넘긴다.
+    p[lock] += np.clip(0.474 - z, 0, None)[lock, None] * (0.45, -0.06, 0)
+    # 외투의 귀퉁이. 장화는 가운데에 있다.
+    tail = (z < -0.26) & (np.abs(x + 0.005) > 0.062)
+    p[tail, 2] = -0.26 + (z[tail] + 0.26) * 0.45
+    return p
+
+
+def restyle(who, o):
+    """원본을 고친다. 고치기 전의 자리는 `from`에 1을 더해 남긴다. 빛은 음수를 구울 수 없다. 앞머리는 x에 10을 더 더해 표시한다."""
+    mesh, p = o.data, points(o)
+    shader = next(n for n in mesh.materials[0].node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    image = shader.inputs["Base Color"].links[0].from_node.image
+    wide, tall = image.size
+    pixels = np.empty(wide * tall * 4, np.float32)
+    image.pixels.foreach_get(pixels)
+    uv, index = np.empty(len(mesh.loops) * 2, np.float32), np.empty(len(mesh.loops), np.int32)
+    mesh.uv_layers[0].data.foreach_get("uv", uv), mesh.loops.foreach_get("vertex_index", index)
+    u, v = np.clip((uv.reshape(-1, 2) * (wide, tall)).astype(int), 0, (wide - 1, tall - 1)).T
+    c = np.zeros((len(p), 3))
+    c[index] = pixels.reshape(tall, wide, 4)[v, u, :3]
+    lock = fringe(o, p, c) if who == "two" else np.zeros(len(p), bool)
+    mesh.attributes.new("from", "FLOAT_VECTOR", "POINT").data.foreach_set("vector", (p + 1 + np.outer(lock, (10, 0, 0))).astype(np.float32).ravel())
+    if who == "one":
+        return
+    mesh.vertices.foreach_set("co", reshape(p, lock).astype(np.float32).ravel())
+    mesh.update()
+    # 앞머리를 얼굴에서 떼고, 붙어 있던 콧등을 메운다.
+    x, y, z = p.T
+    nose = (np.abs(x - 0.010) < 0.014) & (y > 0.057) & (z > 0.4015) & (z < 0.413)
+    work = bmesh.new()
+    work.from_mesh(mesh)
+    work.edges.ensure_lookup_table(), work.verts.ensure_lookup_table()
+    torn = {f for e in work.edges if lock[e.verts[0].index] != lock[e.verts[1].index] and e.verts[0].co.z < 0.465 for f in e.link_faces}
+    skin = [v for v in work.verts if nose[v.index] and not lock[v.index]]
+    rim = {v for f in torn for v in f.verts if not lock[v.index] and v.co.z < 0.425}
+    bmesh.ops.delete(work, geom=list(torn), context="FACES")
+    bmesh.ops.holes_fill(work, edges=list({e for v in rim if v.is_valid for e in v.link_edges if e.is_boundary}), sides=400)
+    # 콧등에 남은 머리끝을 둘레의 살에 맞춰 편다.
+    skin = [v for v in skin if v.is_valid]
+    for _ in range(300):
+        bmesh.ops.smooth_vert(work, verts=skin, factor=0.5, use_axis_x=True, use_axis_y=True, use_axis_z=True)
+    bmesh.ops.triangulate(work, faces=[f for f in work.faces if len(f.verts) > 3])
+    work.to_mesh(mesh)
+    work.free()
+
+
+def tones(value, stops):
+    """밝기마다의 색. stops는 (밝기, 0xRRGGBB)다."""
+    at = [s[0] for s in stops]
+    return np.stack([np.interp(value, at, [(s[1] >> k & 255) / 255 for s in stops]) for k in (16, 8, 0)], 1)
+
+
+def recolor(who, p, c, lock):
+    """받은 자세에서의 자리와 sRGB 색으로 새 색을 낸다."""
+    r, g, b = c.T
+    x, y, z = p.T
+    value, least = c.max(1), c.min(1)
+    vivid, warm = (value - least) / np.maximum(value, 0.02), r - b
+    red = np.clip((vivid - 0.42) / 0.16, 0, 1) * (r > g * 1.3) * (r >= b) * np.clip((value - 0.05) / 0.05, 0, 1)
+    out = c.copy()
+
+    def lay(mask, color):
+        mask = np.clip(np.asarray(mask, float), 0, 1)[:, None]
+        out[:] = out * (1 - mask) + color * mask
+    if who == "one":
+        # 옷깃 안쪽의 검붉은 그늘까지 바꾼다.
+        red = np.maximum(red, np.clip((vivid - 0.22) / 0.12, 0, 1) * (r > g * 1.15) * (r >= b * 0.95) * (value < 0.4))
+        head = z > 0.392
+        skin = np.clip((warm - 0.045) / 0.03, 0, 1) * (value > 0.25)
+        lay(head * (1 - skin), tones(value, ((0, 0x140F0C), (0.3, 0x3A291C), (0.65, 0x7E5E3F), (0.95, 0xC9A270))))
+        metal = np.clip((value - 0.30) / 0.2, 0, 1) * (vivid < 0.16) * (warm < 0.045) * ~head
+        lay(metal, tones(value, ((0, 0x1C130A), (0.4, 0x6B4F2C), (0.75, 0xB68F56), (1, 0xEBD3A0))))
+        lay(red * ~head, tones(value, ((0, 0x0E0804), (0.12, 0x33200C), (0.3, 0x80501A), (0.5, 0xB9771F), (1, 0xF0B54A))))
+        return out
+    face = (z > 0.362) & (y > 0.012) & (np.abs(x - 0.012) < 0.05)
+    skin = np.clip((warm - 0.026) / 0.014, 0, 1) * face * (value > 0.2) * ~lock
+    eyes = face & (z > 0.40) & (z < 0.436)
+    # 깃을 세운 목은 머리카락이 아니다.
+    head = (z > 0.352) & ((z > 0.374) | (value > 0.3) & ((x > 0.022) | (y < -0.01) & (z > 0.362)))
+    throat = (z > 0.354) & (z < 0.376) & (y > 0.015) & (np.abs(x + 0.004) < 0.026) & (value > 0.45)
+    brow = ~lock & (z > 0.425) & (z < 0.4525) & (y > 0.045) & (x < 0.035) & (x > -0.0120 + (z - 0.4364) * 0.95) & (value > 0.45)
+    brow = brow | throat
+    # 잿빛 살결을 따뜻하게 한다.
+    lay(skin, c * (1.02, 0.955, 0.91)), lay(brow, value[:, None] * (1.0, 0.90, 0.84))
+    lay(~(head | throat) * (1 - red), c * (0.68, 0.86, 1.20) + (0.0, 0.006, 0.016))
+    lay(head * (1 - np.maximum(np.maximum(skin, brow), eyes * (value < 0.45))), tones(value, ((0, 0x120805), (0.2, 0x38190E), (0.55, 0x6E371B), (0.95, 0xAE6A3E))))
+    # 메운 콧등.
+    lay(~lock * (y > 0.05) * np.clip((0.020 - np.abs(x - 0.010)) / 0.006, 0, 1) * np.clip((0.0115 - np.abs(z - 0.408)) / 0.004, 0, 1), np.array((0.92, 0.81, 0.765)))
+    # 눈 밑에 번진 붉은 얼룩.
+    lay(~lock & (x > 0.026) & (x < 0.05) & (y > 0.03) & (z > 0.396) & (z < 0.4125) & (value > 0.12), np.array((0.88, 0.77, 0.725)))
+    # 물총새의 빛깔이다. 밤색 머리에 눈동자는 청록, 옷과 깃은 파랑.
+    lay(eyes * np.clip((vivid - 0.30) / 0.2, 0, 1) * (r > g * 1.25), np.stack([value * 0.25, value * 1.05, value * 1.0], 1))
+    metal = np.clip((value - 0.34) / 0.16, 0, 1) * (vivid < 0.14) * (warm > -0.022) * ~head
+    metal *= warm < 0.026
+    lay(metal, tones(value, ((0, 0x1C160C), (0.4, 0x77603A), (0.75, 0xC4A56A), (1, 0xF6E6BC))))
+    lay(red * ~face, tones(value, ((0, 0x04100F), (0.15, 0x0C3238), (0.35, 0x1C7580), (0.6, 0x3FB0B4), (1, 0xA8E6DE))))
+    # 비치던 가슴은 상앗빛 블라우스로 덮고 초승달 무늬를 지운다.
+    left, right = blend(p, (-0.050, -0.076, -0.074, -0.052, -0.036), (0.232, 0.250, 0.285, 0.315, 0.338)), blend(p, (0.034, 0.041, 0.041, 0.033, 0.022), (0.232, 0.250, 0.285, 0.315, 0.338))
+    inside = np.clip(np.minimum(x - left, right - x) / 0.004, 0, 1) * np.clip((z - 0.234) / 0.004, 0, 1) * (z < 0.342) * (y > 0.03)
+    lay(inside, tones(np.where(red > 0.2, 0.16, value), ((0, 0x6E675F), (0.12, 0xA79D8E), (0.3, 0xD2C8B5), (0.6, 0xEFE7D6), (1, 0xFFFAEC))))
+    return out
+
+
+def flat(name, colors):
+    """단색 재질. 색은 0xRRGGBB다."""
+    out = []
+    for color in colors:
+        material = bpy.data.materials.new(name)
+        material.use_nodes = True
+        rgb = [((color >> k & 255) / 255) ** 2.2 for k in (16, 8, 0)]
+        next(n for n in material.node_tree.nodes if n.type == "BSDF_PRINCIPLED").inputs["Base Color"].default_value = material.diffuse_color = (*rgb, 1)
+        out.append(material)
+    return out
+
+
+def adorn(who, o):
+    """인물마다의 표식. 여인은 새의 깃을 어깨와 머리에 두르고, 검사는 고양이의 방울을 목에 건다."""
+    p = points(o)
+    tree = BVHTree.FromPolygons([tuple(v) for v in p], [tuple(f.vertices) for f in o.data.polygons])
+    near = KDTree(len(p))
+    for i, v in enumerate(p):
+        near.insert(v, i)
+    near.balance()
+    mesh, colors = bmesh.new(), [0x1B2C52, 0x35598C, 0x6C9CCB, 0x2F8F98, 0xC4A56A, 0x2A1D10, 0xB68F56]
+
+    def feather(root, way, out, long, wide, color):
+        """root에서 way로 뻗는 깃 하나. 가운데 줄기가 out 쪽으로 솟고 끝은 살짝 들린다."""
+        way, out = way.normalized(), out.normalized()
+        across = way.cross(out).normalized()
+        rows = []
+        for t, w in ((0, 0.25), (0.2, 0.8), (0.5, 1), (0.78, 0.72), (1, 0.05)):
+            at = root + way * (long * t) + out * (0.10 * long * t * t)
+            rows.append([mesh.verts.new(at + across * (wide * w * s / 2) + out * (0.0022 * (1 - abs(s)))) for s in (-1, 0, 1)])
+        for a, b in zip(rows, rows[1:]):
+            for i in range(2):
+                tip = b is rows[-1] or b is rows[-2]
+                mesh.faces.new((a[i], a[i + 1], b[i + 1], b[i])).material_index = color[1 if tip else 0]
+
+    def ball(at, size, color, squash=1.0):
+        made = bmesh.ops.create_uvsphere(mesh, u_segments=12, v_segments=8, radius=size)["verts"]
+        bmesh.ops.scale(mesh, vec=(1, squash, 1), verts=made)
+        bmesh.ops.translate(mesh, vec=at, verts=made)
+        for f in {f for v in made for f in v.link_faces}:
+            f.material_index = color
+    front = lambda x, z: tree.ray_cast(Vector((x, 0.4, z)), -Y)[0]
+    if who == "one":
+        at = front(0.006, 0.318) + Y * 0.004
+        ball(at, 0.0115, 6)
+        # 방울의 벌어진 입.
+        ball(at + Vector((0, 0.0088, -0.0045)), 0.0036, 5)
+        ball(at + Z * 0.0115, 0.0035, 6)
+    else:
+        for row, (z, long, wide, color) in enumerate(((0.268, 0.062, 0.027, (0, 1)), (0.296, 0.056, 0.026, (0, 1)), (0.322, 0.048, 0.024, (1, 2)))):
+            for k in range(-3, 4):
+                angle = math.radians((k + 0.5 * (row % 2)) * 17)
+                side = Vector((math.sin(angle), -math.cos(angle), 0))
+                # 등 뒤에서 안쪽으로 쏘아 망토의 겉을 찾는다. 가운데는 망토가 더 길다.
+                high = z + 0.030 * abs(math.sin(angle)) ** 2
+                hit, normal, _, _ = tree.ray_cast(Vector((-0.012, 0.0, high)) + side * 0.4, -side)
+                if hit is None or (hit - Vector((-0.012, 0.0, high))).length > 0.16:
+                    continue
+                out = normal if normal.dot(side) > 0 else side
+                down = (-Z + side * 0.12) - out * (-Z + side * 0.12).dot(out)
+                feather(hit + out * 0.0035, down, (out + side * 0.6), long, wide, color)
+        # 왼쪽 귀 뒤의 머리 깃 셋과 구슬.
+        hit = tree.ray_cast(Vector((-0.3, 0.012, 0.448)), X)[0]
+        for tilt, long, color in ((-28, 0.070, (1, 2)), (0, 0.082, (3, 2)), (26, 0.064, (0, 1))):
+            a = math.radians(tilt)
+            feather(hit - X * 0.002, Vector((-0.45, -math.cos(a) * 0.8, math.sin(a) * 0.8 + 0.25)), Vector((-1, 0.2, 0.1)), long, 0.019, color)
+        ball(hit - X * 0.003, 0.0075, 4)
+        # 가슴의 초승달 돋을새김을 덮는 단추.
+        hit = front(-0.024, 0.241)
+        ball(hit, 0.0150, 4, 0.45), ball(hit + Y * 0.004, 0.0100, 3, 0.55)
+        # 초승달 브로치를 덮는 둥근 돌과, 거기 매단 깃 둘.
+        hit = front(0.066, 0.297)
+        ball(hit, 0.0155, 4, 0.45), ball(hit + Y * 0.004, 0.0105, 2, 0.5)
+        for s, color in ((-1, (1, 2)), (1, (3, 2))):
+            feather(hit - Z * 0.010 + Y * 0.004, Vector((0.35 * s, 0.05, -1)), Y, 0.052, 0.017, color)
+    data = bpy.data.meshes.new("Sign")
+    mesh.to_mesh(data)
+    mesh.free()
+    for material in flat("Sign", colors):
+        data.materials.append(material)
+    sign = bpy.data.objects.new("Sign", data)
+    bpy.context.scene.collection.objects.link(sign)
+    # 깃은 양면이라야 뒤에서도 보인다.
+    if who == "two":
+        modify(sign, "SOLIDIFY", thickness=0.0012, offset=0)
+    modify(sign, "TRIANGULATE")
+    # 붙은 자리의 살과 함께 움직인다.
+    label = islands(len(sign.data.vertices), edges(sign))
+    spots = points(sign)
+    for island in np.unique(label):
+        mine = np.nonzero(label == island)[0]
+        root = o.data.vertices[near.find(spots[mine[0]])[1]]
+        for g in root.groups:
+            name = o.vertex_groups[g.group].name
+            (sign.vertex_groups.get(name) or sign.vertex_groups.new(name=name)).add(mine.tolist(), g.weight, "REPLACE")
+    only(sign)
+    bpy.ops.object.shade_smooth()
+    return sign
+
+
 # ---- 텍스처 굽기
 
 def unwrap(o, name, head):
@@ -193,7 +420,7 @@ def unwrap(o, name, head):
     return images
 
 
-def bake(high, low, images, reach=0.0015):
+def bake(high, low, images, reach=0.0015, who=None):
     """원본의 색에, 원본에만 있는 잔주름의 명암과 가려진 그늘을 칠한다."""
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
@@ -226,8 +453,26 @@ def bake(high, low, images, reach=0.0015):
     tree.links.new(shader.inputs["Base Color"].links[0].from_socket, glow.inputs["Color"])
     tree.links.new(glow.outputs[0], end.inputs["Surface"])
     color = shoot("EMIT", 4, low, high)
+    if who:
+        # 받은 자세에서의 자리를 색으로 구우면 화소마다 어느 부위인지 안다.
+        spot = tree.nodes.new("ShaderNodeAttribute")
+        spot.attribute_name = "from"
+        tree.links.new(spot.outputs["Vector"], glow.inputs["Color"])
+        place = shoot("EMIT", 4, low, high)
+        for k, (c, at) in enumerate(zip(color, place)):
+            c = np.where(c <= 0.0031308, c * 12.92, 1.055 * np.maximum(c, 1e-6) ** (1 / 2.4) - 0.055).reshape(-1, 3).astype(float)
+            was = at.reshape(-1, 3).astype(float) - 1
+            lock = was[:, 0] > 5
+            c = np.clip(recolor(who, was - np.outer(lock, (10, 0, 0)), c, lock), 0, 1)
+            color[k] = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4).reshape(at.shape)
     high.hide_render = True
     shade = shoot("AO", 24, low)
+    if who == "two":
+        # 메운 콧등에는 접힌 면이 남아 그늘이 점으로 앉는다.
+        for at, f, g, a in zip(place, fine, coarse, shade):
+            x, y, z = np.moveaxis(at[..., :3] - 1, -1, 0)
+            nose = (np.abs(x - 0.010) < 0.020) & (y > 0.05) & (np.abs(z - 0.408) < 0.0115)
+            f[nose], a[nose] = g[nose], 0.9
     for image, c, f, g, a in zip(images, color, fine, coarse, shade):
         f, g = f * 2 - 1, g * 2 - 1
         # 위를 보는 주름은 밝고 아래를 보는 주름은 어둡다.
@@ -500,16 +745,16 @@ def curl(o, figure, amount):
 
 def blade():
     """왼쪽 허리에 찬 칼. 받은 모형의 칼은 손에 붙어 있어 비슷하게 새로 짓는다."""
-    red, black, silver, sheath = (0.30, 0.012, 0.018), (0.012, 0.012, 0.014), (0.42, 0.42, 0.45), (0.022, 0.020, 0.024)
+    amber, black, brass, sheath = (0.42, 0.17, 0.02), (0.012, 0.012, 0.014), (0.40, 0.26, 0.09), (0.022, 0.020, 0.024)
     # (자루 끝에서 잰 거리, 폭, 두께, 색)
-    rows = [(0, 0.004, 0.004, silver), (0.004, 0.011, 0.009, silver), (0.014, 0.011, 0.009, silver)]
+    rows = [(0, 0.004, 0.004, brass), (0.004, 0.011, 0.009, brass), (0.014, 0.011, 0.009, brass)]
     for i in range(12):
         d = 0.015 + i * 0.012
-        rows += [(d, 0.0095, 0.0078, black), (d + 0.006, 0.0095, 0.0078, black), (d + 0.0062, 0.0088, 0.0072, red), (d + 0.0118, 0.0088, 0.0072, red)]
-    rows += [(0.160, 0.011, 0.009, silver), (0.164, 0.030, 0.026, silver), (0.171, 0.030, 0.026, silver), (0.1715, 0.013, 0.0095, silver), (0.185, 0.013, 0.0095, silver)]
+        rows += [(d, 0.0095, 0.0078, black), (d + 0.006, 0.0095, 0.0078, black), (d + 0.0062, 0.0088, 0.0072, amber), (d + 0.0118, 0.0088, 0.0072, amber)]
+    rows += [(0.160, 0.011, 0.009, brass), (0.164, 0.030, 0.026, brass), (0.171, 0.030, 0.026, brass), (0.1715, 0.013, 0.0095, brass), (0.185, 0.013, 0.0095, brass)]
     rows += [(0.1855 + i * 0.045, 0.0125, 0.0085, sheath) for i in range(10)]
-    rows += [(0.591, 0.0132, 0.0092, silver), (0.625, 0.012, 0.008, silver), (0.632, 0.004, 0.003, silver)]
-    colors = [red, black, silver, sheath]
+    rows += [(0.591, 0.0132, 0.0092, brass), (0.625, 0.012, 0.008, brass), (0.632, 0.004, 0.003, brass)]
+    colors = [amber, black, brass, sheath]
     mesh, turns, loops = bmesh.new(), 12, []
     for d, w, t, _ in rows:
         # 날은 끝으로 갈수록 위로 휜다.
@@ -800,19 +1045,19 @@ def hero(who, source, assets, out):
     high = bring(source)
     if who == "one":
         disarm(high)
+    restyle(who, high)
     low = copy(high)
     slim(low, 40000)
     region = regions(low, figure)
     head = weigh(low, figure, region)
     images = unwrap(low, figure["mesh"], head[np.array([f.vertices for f in low.data.polygons])].mean(1) > 0.5)
-    bake(high, low, images)
+    bake(high, low, images, who=who)
     cut = part(low, region)
     smooth(low, high)
     if who == "two":
         curl(low, figure, 2.9)
-    if who == "one":
-        only(low, blade())
-        bpy.ops.object.join()
+    only(low, adorn(who, low), *([blade()] if who == "one" else []))
+    bpy.ops.object.join()
     low.name = low.data.name = figure["mesh"]
     for other in list(bpy.data.objects):
         if other != low:
