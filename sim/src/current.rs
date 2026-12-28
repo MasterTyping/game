@@ -666,7 +666,7 @@ mod tests {
                         let wish = Vec3::new(to.x, 0.0, to.y);
                         let camera = w.cameras[i];
                         let pick = [crate::rpg::Element::Wind, crate::rpg::Element::Water, crate::rpg::Element::Earth, crate::rpg::Element::Fire][roll(4) as usize];
-                        input = Input { stick: Vec2::new(wish.dot(camera.right()), wish.dot(camera.heading)), jump: roll(3) > 0, dash: roll(4) == 0, special: roll(4) == 0, roll: roll(9) == 0, spell: roll(4) == 0, other: roll(4) == 0, attack: roll(5) == 0, pick: Some(pick), ..IDLE };
+                        input = Input { stick: Vec2::new(wish.dot(camera.right()), wish.dot(camera.heading)), jump: roll(3) > 0, dash: roll(4) == 0, special: roll(4) == 0, roll: roll(9) == 0, spell: roll(4) == 0, other: roll(4) == 0, attack: roll(5) == 0, pick: Some(pick), swift: true, ..IDLE };
                     }
                     let own = Spell::of(banned.element(), i) == banned;
                     let wind = input.pick.or(w.element(i)) == Some(banned.element()) || w.element(i) == Some(banned.element());

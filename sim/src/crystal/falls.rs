@@ -415,7 +415,7 @@ mod tests {
     use crate::rpg::{Skill, Ware};
 
     const IDLE: Input = Input::IDLE;
-    const FROST: Input = Input { spell: true, pick: Some(Element::Water), ..Input::IDLE };
+    const FROST: Input = Input { spell: true, pick: Some(Element::Water), swift: true, ..Input::IDLE };
     const WHO: [&[usize]; 3] = [&[0], &[1], &[0, 1]];
     /// 첫 단, 첫 거울의 단, 연잎 앞의 단에 있는 이정표.
     const CAMPS: [usize; 3] = [4, 6, 7];
@@ -577,7 +577,7 @@ mod tests {
             aim(&mut w, 1, glass(2));
             put(&mut w, i, Vec3::new(14.0, DECK, -37.0), Vec3::Z);
             let mut inputs = [IDLE; 2];
-            inputs[i] = Input { spell: i == 1, other: i == 0, pick: Some(Element::Water), ..IDLE };
+            inputs[i] = Input { spell: i == 1, other: i == 0, pick: Some(Element::Water), swift: true, ..IDLE };
             w.step(inputs);
             w.step([IDLE; 2]);
             assert!(lamp(&mut w, 1).ice.is_some(), "{i}");
@@ -770,7 +770,7 @@ mod tests {
                         let camera = w.cameras[i];
                         let picks = if n > 0 { &[Element::Wind, Element::Earth, Element::Water, Element::Fire][..] } else { &[Element::Wind, Element::Earth, Element::Fire] };
                         let pick = picks[roll(picks.len() as u32) as usize];
-                        inputs[i] = Input { stick: Vec2::new(wish.dot(camera.right()), wish.dot(camera.heading)), jump: roll(3) > 0, dash: roll(4) == 0, special: roll(4) == 0, roll: roll(9) == 0, spell: roll(4) == 0, other: roll(4) == 0, attack: roll(5) == 0, pick: Some(pick), ..IDLE };
+                        inputs[i] = Input { stick: Vec2::new(wish.dot(camera.right()), wish.dot(camera.heading)), jump: roll(3) > 0, dash: roll(4) == 0, special: roll(4) == 0, roll: roll(9) == 0, spell: roll(4) == 0, other: roll(4) == 0, attack: roll(5) == 0, pick: Some(pick), swift: true, ..IDLE };
                     }
                     let by = |p: &crate::Player| n > 0 && [2, 4].iter().any(|&k| light::within(&lamps(&w)[k], p.pos));
                     let now = std::array::from_fn(|i| Input { special: inputs[i].special && !w.players[i].as_ref().is_some_and(by), ..inputs[i] });

@@ -1803,7 +1803,7 @@ fn player(
     cast: &Cast,
     (animator, form): (&Animator, &Form),
 ) -> Vec3 {
-    let mut pos = p.prev_pos.lerp(p.pos, t);
+    let pos = p.prev_pos.lerp(p.pos, t);
     let time = (world.tick as f32 + t) * DT;
     shadow(out, world, pos, 1.1);
     let look = animator.look(cast, t);
@@ -1879,15 +1879,6 @@ fn player(
         rot *= Quat::from_rotation_x(-0.45);
     }
     let part = form.part(t);
-    if let Some(part) = part {
-        // 빛에 싸인 동안 살짝 떠오르고, 서 있으면 한 바퀴 돈다.
-        let lift = (part * PI).sin();
-        pos.y += lift * if form.now.is_some() { 0.32 } else { 0.12 };
-        if p.speed() < 1.0 && p.ground.is_some() && !p.rolling {
-            let turn = ((part - 0.12) / 0.6).clamp(0.0, 1.0);
-            rot *= Quat::from_rotation_y(TAU * turn * turn * (3.0 - 2.0 * turn));
-        }
-    }
     let model = look.stand(pos, face, rot);
     let first = bones.len() as u32 + 1;
     bones.extend(&look.bones);
@@ -1919,7 +1910,7 @@ fn player(
         out[first..].iter_mut().for_each(|part| part.model = held * part.model);
     }
     let (path, life, _) = animator.marks();
-    fx::slash(out, path, ((1.0 - t) * anim::PATH as f32, life), forms::worn(world, i));
+    fx::slash(out, path, ((1.0 - t) * anim::PATH as f32, life), world.worn(i));
     // 구른 발밑에서 퍼지는 먼지
     let dust = ((STOMP_TICKS - p.stomp) as f32 + t - STOMP_HIT as f32) / (STOMP_TICKS - STOMP_HIT) as f32;
     if p.stomp > 0 && p.ground.is_some() && (0.0..1.0).contains(&dust) {

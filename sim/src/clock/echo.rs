@@ -241,7 +241,7 @@ fn record(w: &mut World, cues: &mut Vec<(u8, Vec3)>) {
             continue;
         };
         let feet = p.pos - Vec3::Y * RADIUS;
-        let mut keeps = p.held.spell && (on || echo.open[n]);
+        let mut keeps = p.held.spell && (on || echo.open[n] && p.morph == 0);
         // 다치거나 문으로 옮겨진 사람이 적던 것은 버린다.
         let leaps = echo.notes[n].as_ref().and_then(|notes| notes.last()).is_some_and(|s| s.0.distance(feet) > 1.5);
         let here = p.active() && !leaps;

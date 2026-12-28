@@ -273,7 +273,7 @@ mod tests {
                     let p = w.players[i].as_ref().unwrap();
                     let near = light::of(&w, MOON).1.iter().any(|l| light::within(l, p.pos));
                     let pick = [crate::rpg::Element::Wind, crate::rpg::Element::Earth, crate::rpg::Element::Water, crate::rpg::Element::Fire][roll(4) as usize];
-                    input = Input { jump: roll(3) > 0, dash: roll(4) == 0, special: !near && roll(3) == 0, spell: roll(4) == 0, other: roll(4) == 0, pick: Some(pick), ..Bot::new(&w, i, p).walk(to) };
+                    input = Input { jump: roll(3) > 0, dash: roll(4) == 0, special: !near && roll(3) == 0, spell: roll(4) == 0, other: roll(4) == 0, pick: Some(pick), swift: true, ..Bot::new(&w, i, p).walk(to) };
                 }
                 let near = light::of(&w, MOON).1.iter().any(|l| light::within(l, w.players[i].as_ref().unwrap().pos));
                 w.step([Input { special: input.special && !near, ..input }; 2]);

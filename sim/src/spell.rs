@@ -369,6 +369,7 @@ impl World {
             return;
         }
         let mut locked = None;
+        let was = self.element(i);
         if let Some(pick) = input.pick.filter(|_| input.pick != before.pick) {
             if self.elements(i).any(|e| e == pick) { self.heroes[i].element = pick } else { locked = Some(pick.skill()) }
         } else if input.next && !before.next {
@@ -376,6 +377,13 @@ impl World {
             let now = known.iter().position(|&e| Some(e) == self.element(i));
             if let Some(now) = now {
                 self.heroes[i].element = known[(now + 1) % known.len()];
+            }
+        }
+        if self.element(i) != was {
+            self.dress(i, was, 0);
+            #[cfg(test)]
+            if let Some(p) = self.players[i].as_mut().filter(|_| input.swift) {
+                p.dress = None;
             }
         }
         let other = input.other && self.solo();
@@ -924,7 +932,7 @@ mod tests {
         cast(&mut w, 0);
         assert!(w.spell(0).is_none() && w.notices.iter().any(|n| n.event == Event::Locked(Skill::Wind)));
         w.party.skills = vec![Skill::Wind, Skill::Earth];
-        let next = Input { next: true, ..Input::IDLE };
+        let next = Input { next: true, swift: true, ..Input::IDLE };
         let mut seen = vec![];
         for _ in 0..3 {
             seen.push(w.spell(0).unwrap());
@@ -938,6 +946,52 @@ mod tests {
         w.join(1);
         w.heroes[1].element = Element::Earth;
         assert_eq!(w.spell(1), Some(Spell::Vine));
+    }
+
+    /// 원소를 바꾸면 변신이 끝날 때까지 아무 조작도 듣지 않고, 맞으면 끊긴다. 공중에서는 멈추지 않는다.
+    #[test]
+    fn changing_element_holds_the_body_still() {
+        let all = Input { stick: Vec2::Y, jump: true, attack: true, dash: true, spell: true, pick: Some(Element::Water), ..Input::IDLE };
+        let start = |ticks| {
+            let mut w = world(&[], 1, [Element::Wind; 2]);
+            run(&mut w, 30, [Input::IDLE; 2]);
+            run(&mut w, 1, [Input { stick: Vec2::Y, jump: ticks > 0, pick: Some(Element::Fire), ..Input::IDLE }, Input::IDLE]);
+            w
+        };
+        let mut w = start(0);
+        w.step([all, Input::IDLE]);
+        let at = w.players[0].as_ref().unwrap().pos;
+        for t in 0..crate::MORPH_TICKS {
+            let p = w.players[0].as_ref().unwrap();
+            assert_eq!(p.morph, crate::MORPH_TICKS - t);
+            assert!(p.pos.distance(at) < 0.01 && p.ground.is_some() && p.cast.is_none() && p.dash == 0, "{t}");
+            assert!(w.shots.is_empty() && w.element(0) == Some(Element::Fire));
+            w.step([all, Input::IDLE]);
+        }
+        run(&mut w, 10, [all, Input::IDLE]);
+        assert!(w.players[0].as_ref().unwrap().pos.distance(at) > 0.1);
+
+        let mut w = start(0);
+        run(&mut w, 10, [Input::IDLE; 2]);
+        w.hurt(0, at + Vec3::X);
+        assert_eq!(w.players[0].as_ref().unwrap().morph, 0);
+
+        // 돌진하다가 바꿔도 그 자리에 선다.
+        let mut w = world(&[], 1, [Element::Wind; 2]);
+        w.party.learn(Skill::Dash);
+        run(&mut w, 30, [Input::IDLE; 2]);
+        run(&mut w, 1, [Input { stick: Vec2::Y, dash: true, ..Input::IDLE }, Input::IDLE]);
+        assert!(w.players[0].as_ref().unwrap().dash > 0);
+        run(&mut w, 2, [Input { pick: Some(Element::Fire), ..Input::IDLE }, Input::IDLE]);
+        let at = w.players[0].as_ref().unwrap().pos;
+        run(&mut w, 20, [Input::IDLE; 2]);
+        let p = w.players[0].as_ref().unwrap();
+        assert!(p.morph > 0 && p.pos.distance(at) < 0.01, "{}", p.pos.distance(at));
+
+        let mut w = start(1);
+        run(&mut w, 5, [Input::IDLE; 2]);
+        let p = w.players[0].as_ref().unwrap();
+        assert!(p.ground.is_none() && p.morph == 0 && !p.dressing());
     }
 
     #[test]

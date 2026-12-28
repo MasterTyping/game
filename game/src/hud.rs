@@ -1253,7 +1253,7 @@ fn menu(ui: &mut Ui, world: &World, devices: [Option<Device>; 2], settings: &Set
         let hero = &world.heroes[i];
         let at = Vec2::new(left + (size.x + gap) * n as f32, (ui.size.y - size.y) / 2.0);
         ui.frame(Style::Slab, at, size, 1.2 * k, Vec4::ONE);
-        portrait(ui, face(forms::worn(world, i), i, if hero.points > 0 { Mood::Happy } else { Mood::Calm } as usize), None, at + Vec2::new(42.0, 36.0) * k, 80.0 * k, k);
+        portrait(ui, face(world.worn(i), i, if hero.points > 0 { Mood::Happy } else { Mood::Calm } as usize), None, at + Vec2::new(42.0, 36.0) * k, 80.0 * k, k);
         let b = buttons(devices[i], pad);
         let bagged = world.bag[i].filter(|_| world.sheet);
         if world.sheet {

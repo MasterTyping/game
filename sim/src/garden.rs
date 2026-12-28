@@ -878,7 +878,7 @@ mod tests {
             on("셋째 섬", spot(3, 96.9, 1.5, -11.8), &[], |w, i, _| pick(w, i, 3, &[[104.0, 2.5, -9.0]], [104.0, 1.5, -9.0]), 200),
             on("둘째 섬", spot(3, 68.0, 2.5, 23.7), &[], |w, i, _| pick(w, i, 3, &[[67.0, 3.5, 26.0]], [67.0, 2.5, 26.0]), 120),
             // 풍차
-            on("풍차의 턱", spot(4, 26.0, 0.0, 0.0), &[], |w, i, _| {
+            on("풍차의 턱", spot(4, 25.0, 0.0, 0.0), &[], |w, i, _| {
                 let bot = hero(w, i);
                 if bot.p.stood < 3.0 { tree::spring(&bot, spot(4, 32.4, 3.8, 0.0), Vec2::new(7.2, 4.0)) } else { tree::spring(&bot, spot(4, 42.0, 6.0, 0.0) + Vec3::X * if bot.p.stood > 5.0 { 5.0 } else { 0.0 }, Vec2::new(12.0, 4.0)) }
             }, 400),
@@ -954,7 +954,7 @@ mod tests {
                         let way = if roll(2) == 0 { home + Vec3::NEG_Z } else { glam::Quat::from_rotation_y(roll(12) as f32 * 0.52) * Vec3::X };
                         let stick = glam::Vec2::new(way.dot(w.cameras[i].right()), way.dot(w.cameras[i].heading)).clamp_length_max(1.0);
                         let pick = [Element::Wind, Element::Water, Element::Earth, Element::Fire][roll(4) as usize];
-                        input = Input { stick, jump: roll(3) > 0, dash: roll(4) == 0, special: roll(3) == 0, roll: roll(9) == 0, spell: roll(4) == 0, other: roll(4) == 0, attack: roll(5) == 0, pick: Some(pick), ..Default::default() };
+                        input = Input { stick, jump: roll(3) > 0, dash: roll(4) == 0, special: roll(3) == 0, roll: roll(9) == 0, spell: roll(4) == 0, other: roll(4) == 0, attack: roll(5) == 0, pick: Some(pick), swift: true, ..Default::default() };
                     }
                     let mut inputs = [Input::default(); 2];
                     inputs[i] = input;

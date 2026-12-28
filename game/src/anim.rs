@@ -2,7 +2,7 @@
 
 use glam::{Mat3, Mat4, Quat, Vec2, Vec3};
 use gltf::animation::util::ReadOutputs;
-use sim::{DT, Player, RADIUS, STOMP_HIT, STOMP_TICKS, Special};
+use sim::{DT, MORPH_BURST, MORPH_TICKS, Player, RADIUS, STOMP_HIT, STOMP_TICKS, Special};
 use std::f32::consts::{PI, TAU};
 
 use crate::fx::Step;
@@ -486,6 +486,38 @@ impl Skeleton {
         pose
     }
 
+    /// 웅크려 두 손으로 가슴을 움켜쥔 자세(0)에서, 고개를 젖히고 두 팔을 활짝 펼친 자세(1)까지.
+    fn roaring(&self, open: f32) -> Pose {
+        let v = Vec3::new;
+        let mut pose = self.still(Clip::Guard, 0.0);
+        let mix = |a: f32, b: f32| a + (b - a) * open;
+        pose.hips = v(0.0, self.seat(mix(0.10, 0.20)), mix(0.06, -0.05));
+        for (name, turn) in [("Hips", mix(-0.22, 0.10)), ("Spine", mix(-0.36, 0.26)), ("Chest", mix(-0.30, 0.28)), ("Head", mix(-0.40, 0.55))] {
+            let i = self.joint(name);
+            pose.turns[i] = Quat::from_rotation_x(turn) * self.joints[i].turn;
+        }
+        self.step(&mut pose, "L", self.sole(v(-0.17, -0.41, -0.10)));
+        self.step(&mut pose, "R", self.sole(v(0.17, -0.41, 0.10)));
+        let chest = self.matrices(&pose)[self.joint("Chest")];
+        let turn = Quat::from_mat4(&chest);
+        for (side, s, low) in [("L", -1.0, 0.02), ("R", 1.0, -0.03)] {
+            // 손가락과 손바닥이 가리키는 쪽으로 손을 돌린다.
+            let grip = |fingers: Vec3, palm: Vec3| {
+                let x = fingers.normalize() * s;
+                let y = -palm.reject_from_normalized(x).normalize();
+                Quat::from_mat3(&Mat3::from_cols(x, y, x.cross(y)))
+            };
+            let clutch = grip(v(-s, 0.35, 0.0), Vec3::Z);
+            let spread = grip(v(s, 0.45, 0.15), v(0.0, 0.4, -1.0));
+            // 두 손은 가슴 앞을 지나 바깥으로 벌어진다.
+            let from = v(0.09 * s, 0.60 + low, -0.21);
+            let to = v(0.50 * s, 0.80, 0.06);
+            let wrist = self.arm(from.lerp(to, open)) - Vec3::Z * (open * PI).sin() * 0.12;
+            pose = self.reach(&pose, side, chest.transform_point3(wrist), turn * clutch.slerp(spread, open));
+        }
+        pose
+    }
+
     /// 오른발을 `knee`(0~1)만큼 든 자세. 들 때는 몸을 젖히고 내리찍으면 숙인다.
     fn stomping(&self, pose: &Pose, knee: f32) -> Pose {
         let mut pose = pose.clone();
@@ -780,6 +812,8 @@ pub struct Animator {
     fall: f32,
     facing: Vec3,
     pub cooldown: u32,
+    /// 원소를 바꾸며 포효하는 중이면 시작한 뒤 흐른 틱.
+    pub roar: Option<u32>,
     stretch: Spring,
     /// x는 위아래, y는 좌우.
     tail: Spring,
@@ -837,6 +871,7 @@ impl Animator {
             fall: 0.0,
             facing: Vec3::NEG_Z,
             cooldown: 0,
+            roar: None,
             stretch: Spring::default(),
             tail: Spring::default(),
             now: frame.clone(),
@@ -1081,7 +1116,7 @@ impl Animator {
         let strike = &COMBO[who][self.step];
         // 땅에 선 채로는 한동안 겨누고 있고, 달리거나 다른 일을 하면 곧 거둔다.
         let ready = matches!(state, State::Move | State::Land) && still > 0.5 && !won;
-        let busy = carrying || p.hook.is_some() || matches!(state, State::Slide | State::Kick | State::Glide | State::Hurt | State::Pound | State::Crash | State::Dash);
+        let busy = carrying || p.hook.is_some() || self.roar.is_some() || matches!(state, State::Slide | State::Kick | State::Glide | State::Hurt | State::Pound | State::Crash | State::Dash);
         if busy || self.blown > self.beat + if ready && self.brace < 0.1 { READY } else { 8.0 } {
             self.raise *= if ready && !busy { 0.94 } else { 0.75 };
             // 다른 몸짓이 끼어들면 이어지지 않는다.
@@ -1126,8 +1161,23 @@ impl Animator {
         if struck {
             self.stretch.speed.x -= 3.0;
         }
+        let mut firm = 0.0;
+        if let Some(age) = self.roar {
+            let (age, burst) = (age as f32, MORPH_BURST as f32);
+            if age == burst {
+                self.stretch.speed.x += 4.5;
+            }
+            // 움켜쥔 채 더 웅크리다가 단숨에 젖히고, 내지르는 동안 온몸이 떨린다.
+            let open = ease((age - burst + 3.0) / 6.0);
+            let shiver = (age * 2.4).sin() * 0.02 * if open < 1.0 { age / burst } else { 1.0 };
+            let mut act = skeleton.roaring(open);
+            let chest = skeleton.joint("Chest");
+            act.turns[chest] = Quat::from_rotation_x(shiver) * act.turns[chest];
+            firm = ease(age / 7.0) * (1.0 - ease((age - MORPH_TICKS as f32 + 13.0) / 12.0));
+            pose = pose.mix(&act, firm);
+        }
         self.slam = self.slam.map(|(at, size, age)| (at, size, age + 1.0)).filter(|s| s.2 < 60.0);
-        let standing = if matches!(state, State::Crash | State::Skid) { 1.0 } else { stance * self.raise };
+        let standing = if matches!(state, State::Crash | State::Skid) { 1.0 } else { (stance * self.raise).max(firm) };
         // 떠오른 만큼 발을 놓아, 내려설 때 몸이 튀지 않게 한다.
         skeleton.settle(&mut pose, standing * (1.0 - ease(hop.y / 0.12)));
         self.plant(skeleton, &mut pose, hop, if hop.y < 0.02 && spin == Vec2::ZERO && speed < 0.8 { standing } else { 0.0 });
@@ -1177,7 +1227,7 @@ impl Animator {
         self.wild = if changing {
             // 대시한 고양이는 곧 아이로 돌아와 발을 버틴다.
             if p.rolling || p.gliding { HOLD } else { 2 }
-        } else if carrying || p.hook.is_some() || p.pounding || !p.active() {
+        } else if carrying || p.hook.is_some() || p.pounding || self.roar.is_some() || !p.active() {
             0
         } else {
             self.wild.saturating_sub(1)

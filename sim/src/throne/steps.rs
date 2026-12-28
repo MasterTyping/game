@@ -592,7 +592,7 @@ pub(super) mod tests {
     pub(in crate::throne) fn wild(w: &World, i: usize, roll: &mut impl FnMut(u32) -> u32, way: Vec3) -> Input {
         let a = roll(63) as f32 * 0.1;
         let pick = [Element::Wind, Element::Water, Element::Earth, Element::Fire][roll(4) as usize];
-        Input { jump: roll(2) == 0, dash: roll(4) == 0, special: roll(3) == 0, roll: roll(9) == 0, spell: roll(4) == 0, other: roll(4) == 0, attack: roll(5) == 0, pick: Some(pick), ..lean(w, i, (Vec3::new(a.cos(), 0.0, a.sin()) + way).normalize()) }
+        Input { jump: roll(2) == 0, dash: roll(4) == 0, special: roll(3) == 0, roll: roll(9) == 0, spell: roll(4) == 0, other: roll(4) == 0, attack: roll(5) == 0, pick: Some(pick), swift: true, ..lean(w, i, (Vec3::new(a.cos(), 0.0, a.sin()) + way).normalize()) }
     }
 
     /// 1P만, 2P만, 둘이, 그리고 한 사람이 떠났다 돌아와도 만찬장을 지난다. 멈춰 기다리는 시간은 짧고, 몸은 늘 화면 안에 있고, 문이 열리는 것을 본다.

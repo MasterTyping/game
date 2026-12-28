@@ -947,6 +947,7 @@ mod tests {
             other: next(6) == 0,
             swap: next(20) == 0,
             pick: [None, Some(Element::Wind), Some(Element::Earth), Some(Element::Water), Some(Element::Fire)][next(5) as usize],
+            swift: true,
             ..Default::default()
         }
     }
