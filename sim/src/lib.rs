@@ -2054,6 +2054,7 @@ impl World {
         let mut shots = std::mem::take(&mut self.shots);
         shots.retain_mut(|shot| {
             let bubble = shot.bubble;
+            let spent = Event::Spent { who: shot.owner, radius: bubble.radius, element: bubble.element };
             shot.prev_pos = shot.pos;
             if bubble.homing > 0.0 {
                 self.steer(shot);
@@ -2070,7 +2071,7 @@ impl World {
                 self.strike(e, shot.damage, true);
                 shot.hit.push(e);
                 if !bubble.pierce {
-                    self.notify(Event::Pop(bubble.radius), at);
+                    self.notify(spent, at);
                     return false;
                 }
             }
@@ -2091,22 +2092,22 @@ impl World {
                     self.strike_boss(shot.damage, bubble.element, at);
                 }
                 if hit || popped && !bubble.pierce {
-                    self.notify(Event::Pop(bubble.radius), at);
+                    self.notify(spent, at);
                     return false;
                 }
             }
             if self.shoot_prop(at, bubble.radius, shot.damage, bubble.element, shot.owner) {
-                self.notify(Event::Pop(bubble.radius), at);
+                self.notify(spent, at);
                 return false;
             }
             if self.treat(at, &bubble) {
-                self.notify(Event::Pop(bubble.radius), at);
+                self.notify(spent, at);
                 return false;
             }
             if let Some(hit) = self.level.switches.iter().position(|s| {
                 s.kind == SwitchKind::Target && s.on_until == 0 && spots(s, solo).any(|p| p.distance(at) < 0.85 + bubble.radius)
             }) {
-                self.notify(Event::Pop(bubble.radius), at);
+                self.notify(spent, at);
                 self.hit_target(hit);
                 return false;
             }
@@ -2134,7 +2135,7 @@ impl World {
                 let bud = |s: &&mut castle::Sprout| self.level.blocks[s.block].overlap(at, 0.4 + bubble.radius).is_some();
                 if let Some(sprout) = floor.sprouts.iter_mut().find(bud) {
                     sprout.wake(self.tick);
-                    self.notify(Event::Pop(bubble.radius), at);
+                    self.notify(spent, at);
                     return false;
                 }
             }
@@ -2148,7 +2149,7 @@ impl World {
                 shot.vel -= normal * 2.0 * shot.vel.dot(normal).min(0.0);
             }
             if !alive {
-                self.notify(Event::Pop(bubble.radius), at);
+                self.notify(spent, at);
             }
             alive
         });
@@ -2569,7 +2570,7 @@ mod tests {
             turns += u32::from(w.shots.first().is_some_and(|s| (s.vel.y > 0.0) != up));
         }
         assert_eq!(turns, 3);
-        assert!(w.notices.iter().any(|n| matches!(n.event, Event::Pop(_))));
+        assert!(w.notices.iter().any(|n| matches!(n.event, Event::Spent { who: 0, .. })));
     }
 
     #[test]

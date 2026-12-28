@@ -438,7 +438,7 @@ fn seat(tick: u32, twins: usize) -> Vec2 {
 fn notices(ui: &mut Ui, world: &World, t: f32, k: f32, spot: impl Fn(Vec3) -> Option<Vec2>) {
     for (nth, n) in world.notices.iter().enumerate() {
         let (text, color, size) = match n.event {
-            Event::Pop(_) | Event::Crash(_) | Event::Pick | Event::Coin | Event::Key | Event::Fanfare | Event::Slip | Event::Sleep | Event::Kick | Event::Bounce(_) | Event::Faint | Event::Learned(_) | Event::Whistle | Event::Secret | Event::Cast(_) | Event::Blast | Event::Uncork | Event::Cue(_) | Event::Fizzle | Event::Guarded | Event::Saved | Event::Shatter { .. } | Event::Unseal { .. } | Event::Struck | Event::Heave | Event::Thud(_) => continue,
+            Event::Pop(_) | Event::Spent { .. } | Event::Crash(_) | Event::Pick | Event::Coin | Event::Key | Event::Fanfare | Event::Slip | Event::Sleep | Event::Kick | Event::Bounce(_) | Event::Faint | Event::Learned(_) | Event::Whistle | Event::Secret | Event::Cast(_) | Event::Blast | Event::Uncork | Event::Cue(_) | Event::Fizzle | Event::Guarded | Event::Saved | Event::Shatter { .. } | Event::Unseal { .. } | Event::Struck | Event::Heave | Event::Thud(_) => continue,
             Event::Bought => ("잘 쓰게.".into(), CREAM, 26.0),
             Event::Weak(d) => (format!("{d:.0}"), EMBER, 38.0),
             Event::Downed => ("격추!".into(), GOLD, 40.0),

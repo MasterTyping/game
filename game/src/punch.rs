@@ -70,7 +70,7 @@ fn weigh(event: Event, place: Place) -> Option<Blow> {
         Event::Pop(size) if size > 0.9 => blow(0, 0.1, 0.3, 6),
         Event::Slip | Event::Fizzle | Event::Locked(_) => blow(0, 0.0, 0.15, 3),
         Event::Cue(n) => cued(place, n),
-        Event::Pop(_) | Event::Bought | Event::Sleep | Event::Whistle => None,
+        Event::Pop(_) | Event::Spent { .. } | Event::Bought | Event::Sleep | Event::Whistle => None,
     }
 }
 

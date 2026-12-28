@@ -1300,6 +1300,7 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
     let chain = world.notices.iter().filter(|n| n.event == Event::Coin && n.tick < now.tick && now.tick - n.tick < 40).count().min(4);
     heard.extend(world.notices.iter().filter(|n| n.tick + n.event.late() == now.tick).map(|n| match n.event {
         Event::Pop(_) => Effect::Pop,
+        Event::Spent { who, .. } => Effect::Spent(who),
         Event::Crash(size) if size >= SLAM => Effect::Quake,
         // 심장의 둘째 모습부터는 돌이 아니라 물이 떨어진다.
         Event::Crash(_) if world.place() == Place::Heart && world.level.floor.as_ref().and_then(|f| f.boss.as_ref()).is_some_and(|b| b.form() > 1) => Effect::Pop,
@@ -1369,7 +1370,7 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
             (landed && old.pounding, Effect::Slam),
             (landed && !old.pounding && old.vel.y < -6.0, Effect::Land(if old.vel.y < -19.0 { 2 } else { usize::from(old.vel.y < -11.0) })),
             (new.dash > old.dash, Effect::Dash),
-            (new.cooldown > old.cooldown, Effect::Shoot(world.heroes[i].weapon)),
+            (new.cooldown > old.cooldown, Effect::Shoot(i, world.heroes[i].weapon)),
             (new.hook.is_some() && old.hook.is_none(), Effect::Hook),
             (punch::unhooked(old, new), Effect::Unhook),
             (changed(new) && !changed(old) && new.dash == 0, Effect::Transform),

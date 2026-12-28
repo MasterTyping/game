@@ -1,9 +1,9 @@
 //! 순간의 연출. 규칙이 남긴 알림(`Notice`)을 빛과 먼지로 그린다.
 
-use glam::{Mat4, Quat, Vec2, Vec3, Vec3Swizzles, Vec4};
+use glam::{Mat3, Mat4, Quat, Vec2, Vec3, Vec3Swizzles, Vec4};
 use sim::boss::{Hazard, HazardKind, SLAM};
 use sim::castle::Place;
-use sim::rpg::{Element, Event};
+use sim::rpg::{Bubble, Element, Event};
 use sim::story::FALL;
 use sim::{DT, NOTICE_TICKS, World};
 use std::f32::consts::{PI, TAU};
@@ -74,14 +74,20 @@ pub enum Style {
     Rainbow,
 }
 
+impl Style {
+    /// 셰이더에 넘길 빛깔과 `Instance::form`.
+    fn dye(self, kind: u32, seed: u32, part: f32) -> (Vec3, u32) {
+        match self {
+            Style::Of(element) => (Vec3::ONE, pack(Some(element), kind, seed, part)),
+            Style::Tint(color) => (color, tinted(kind, seed, part)),
+            Style::Rainbow => (Vec3::ONE, 6 | pack(None, kind, seed, part)),
+        }
+    }
+}
+
 /// `size`는 상자의 크기다. `part`의 뜻은 종류마다 다르다.
 pub fn bulk(out: &mut Vec<Instance>, (kind, style): (Bulk, Style), at: Vec3, rot: Quat, size: Vec3, strength: f32, (seed, part): (u32, f32)) {
-    let kind = kind as u32;
-    let (color, form) = match style {
-        Style::Of(element) => (Vec3::ONE, pack(Some(element), kind, seed, part)),
-        Style::Tint(color) => (color, tinted(kind, seed, part)),
-        Style::Rainbow => (Vec3::ONE, 6 | pack(None, kind, seed, part)),
-    };
+    let (color, form) = style.dye(kind as u32, seed, part);
     if size.min_element() > 0.01 {
         light(out, Box, at, rot, size, (color, strength), (VOLUME, form));
     }
@@ -234,15 +240,32 @@ pub fn hall(out: &mut Vec<Instance>, at: Vec3, turn: Quat, color: Vec3) {
     light(out, Box, at, turn, Vec3::new(2.5, 3.8, 0.02), (color, 1.0), (HALL, tinted(0, 0, 0.0)));
 }
 
-/// 몸이나 방울 뒤로 끌리는 빛. `way`는 나아가는 쪽이다.
+/// 몸이나 날아가는 것 뒤로 끌리는 빛. `way`는 나아가는 쪽이다.
 pub fn trail(out: &mut Vec<Instance>, at: Vec3, way: Vec3, (wide, long): (f32, f32), glow: (Vec3, f32), seed: u32) {
     let turn = Quat::from_rotation_arc(Vec3::Y, -way.normalize_or(Vec3::NEG_Z));
     light(out, Cone, at + turn * Vec3::Y * long / 2.0, turn, Vec3::new(wide, long, wide), glow, (TRAIL, tinted(0, seed, 0.0)));
 }
 
-/// 휘두른 대롱이 가르고 간 자취. `path`는 `Animator::marks`의 것이고, 뒤에서 `skip`만큼은 아직 지나지 않았고 `life`틱 동안 남는다.
-pub fn slash(out: &mut Vec<Instance>, path: &[(Vec3, Vec3, f32)], (skip, life): (f32, f32), element: Option<Element>) {
-    let form = if element.is_some() { pack(element, 1, 0, 0.0) } else { tinted(1, 0, 0.0) };
+/// 칼자국 한 토막. 양 끝의 (안쪽, 날 끝) 사이를 잇는다.
+fn cut(out: &mut Vec<Instance>, [(hand, tip), (near, end)]: [(Vec3, Vec3); 2], form: u32, strength: f32) {
+    let along = end - tip;
+    let across = (tip - hand + end - near) / 2.0;
+    let thin = along.cross(across).normalize_or(Vec3::Y) * 0.002;
+    let middle = (tip + end - across) / 2.0;
+    // 안쪽이 날 끝보다 좁은 만큼을 셰이더가 잘라, 이웃한 토막과 겹치지도 벌어지지도 않게 한다.
+    let narrow = ((end - near - tip + hand).dot(along) / along.length_squared()).clamp(-3.0, 3.0);
+    let wide = 1.04 + (-narrow).max(0.0);
+    let model = Mat4::from_cols((along * wide).extend(0.0), across.extend(0.0), thin.extend(0.0), middle.extend(1.0));
+    out.push(Instance { model, color: Vec4::new(narrow, wide, 0.0, strength), material: TRAIL, shape: Box as u32, bones: 0, form });
+}
+
+/// 휘두른 무기가 가르고 간 자취. `path`는 `Animator::marks`의 것이고, 뒤에서 `skip`만큼은 아직 지나지 않았고 `life`틱 동안 남는다.
+/// `magic`이면 쇳빛 칼자국이 아니라 지팡이 머리가 끄는 옅은 빛의 자락이다.
+pub fn slash(out: &mut Vec<Instance>, path: &[(Vec3, Vec3, f32)], (skip, life): (f32, f32), element: Option<Element>, magic: bool) {
+    let form = match element {
+        None if !magic => tinted(1, 0, 0.0),
+        _ => pack(element.or(Some(Element::Wind)), 1, 0, 0.0),
+    };
     let long = anim::PATH as f32 * life;
     // 틱마다 꺾인 데를 둥글게 편다. 양 끝은 대롱에 붙어 있다.
     let smooth = |n: usize| {
@@ -257,25 +280,18 @@ pub fn slash(out: &mut Vec<Instance>, path: &[(Vec3, Vec3, f32)], (skip, life): 
         }
         let ((hand, tip), (near, end)) = (smooth(n), smooth(n + 1));
         let age = ((path.len() - 2 - n) as f32 - skip) / long;
+        let (hand, near) = if magic { (tip.lerp(hand, 0.5), end.lerp(near, 0.5)) } else { (hand, near) };
         let along = end - tip;
-        let across = (tip - hand + end - near) / 2.0;
         // 빠르게 지나간 데만 남는다.
-        let strength = hot * ((along.length() * anim::PATH as f32 - 0.05) / 0.25).clamp(0.0, 1.0);
+        let strength = hot * ((along.length() * anim::PATH as f32 - 0.05) / 0.25).clamp(0.0, 1.0) * if magic { 0.5 } else { 1.0 };
         if !(0.0..1.0).contains(&age) || strength < 0.02 {
             continue;
         }
-        let thin = along.cross(across).normalize_or(Vec3::Y) * 0.002;
-        let middle = (tip + end - across) / 2.0;
-        // 손 쪽이 고리 쪽보다 좁은 만큼을 셰이더가 잘라, 이웃한 토막과 겹치지도 벌어지지도 않게 한다.
-        let narrow = ((end - near - tip + hand).dot(along) / along.length_squared()).clamp(-3.0, 3.0);
-        let wide = 1.04 + (-narrow).max(0.0);
-        let model = Mat4::from_cols((along * wide).extend(0.0), across.extend(0.0), thin.extend(0.0), middle.extend(1.0));
-        let form = form | ((age * 65535.0) as u32) << 16 | (long as u32).min(255) << 8;
-        out.push(Instance { model, color: Vec4::new(narrow, wide, 0.0, strength), material: TRAIL, shape: Box as u32, bones: 0, form });
+        cut(out, [(hand, tip), (near, end)], form | ((age * 65535.0) as u32) << 16 | (long as u32).min(255) << 8, strength);
         let (tip, earth) = (w[0].1, element == Some(Element::Earth));
-        // 고리에서 떨어져 나온 부스러기.
+        // 날에서 떨어져 나온 부스러기.
         let pick = |k: u32| random((tip.x * 911.0 + tip.z * 577.0 + tip.y * 313.0) as i32 as u32 ^ k * 7919);
-        if element.is_none() || element == Some(Element::Wind) || pick(0) > if earth { 0.5 } else { 0.24 } {
+        if magic || element.is_none() || element == Some(Element::Wind) || pick(0) > if earth { 0.5 } else { 0.24 } {
             continue;
         }
         let (shape, material, color, fall) = match element {
@@ -374,18 +390,175 @@ pub fn step(out: &mut Vec<Instance>, (kind, at, size, age): (Step, Vec3, f32, f3
     }
 }
 
-/// 방울 속에서 타고 꼬리를 끄는 원소.
-pub fn comet(out: &mut Vec<Instance>, element: Element, at: Vec3, way: Vec3, size: f32, age: f32) {
+/// 앞날이 활처럼 휜 검기 한 장. `turn`의 +x가 나아가는 쪽이고 xy면에 눕는다. `reach`는 반폭, `curl`은 반각이고 몸은 뒤로 `thick`만큼 끌린다.
+fn crescent(out: &mut Vec<Instance>, element: Option<Element>, at: Vec3, turn: Quat, [reach, curl, thick]: [f32; 3], strength: f32) {
+    const PARTS: i32 = 10;
+    // 가장 두꺼운 데. 한쪽으로 치우쳐야 양쪽 결이 거울처럼 맞서지 않는다.
+    const PEAK: i32 = 4;
+    let bow = reach / curl.min(PI / 2.0).sin();
+    let rim = |n: f32| {
+        let a = 2.0 * n / PARTS as f32 - 1.0;
+        let way = Vec3::new((a * curl).cos(), (a * curl).sin(), 0.0);
+        let tip = way * bow - Vec3::X * bow;
+        let hand = tip - (way + Vec3::X).normalize_or(Vec3::Y) * thick * (1.0 - 0.7 * a.abs());
+        (at + turn * hand, at + turn * tip)
+    };
+    for n in 0..PARTS {
+        // 셰이더는 나이를 먹은 데부터 안쪽을 걷는다. 이웃한 토막의 나이를 이어, 결이 끊기지 않게 한다.
+        let (step, side) = if n < PEAK { (PEAK - 1 - n, PEAK) } else { (n - PEAK, PARTS - PEAK) };
+        // 토막 사이로 바닥이 실금처럼 비치지 않게 조금 겹친다.
+        let (from, to) = (rim(n as f32 - 0.02), rim(n as f32 + 1.02));
+        let ends = if n < PEAK { [from, to] } else { [to, from] };
+        let long = side as f32 * 1.6;
+        cut(out, ends, pack(element, 1, long as u32, step as f32 / long), strength);
+    }
+}
+
+/// 1P가 베어 날리는 검기. `birth`는 떠난 틱이라 벨 때마다 기울기가 다르고, `left`는 스러지기까지 남은 정도다.
+pub fn wave(out: &mut Vec<Instance>, bubble: &Bubble, at: Vec3, way: Vec3, birth: u32, age: f32, left: f32) {
+    let way = way.normalize_or(Vec3::NEG_Z);
+    let element = bubble.element;
+    let (hops, seeks) = (element.is_none() && bubble.bounces > 0, element.is_none() && bubble.homing > 0.0);
+    let small = if bubble.count > 1 || seeks { 0.8 } else { 1.0 };
+    let grown = (0.3 + age / 5.0).min(1.0);
+    // 맞는 넓이보다 넓어 보이지 않게 한다.
+    let reach = (0.35 + bubble.radius * 1.2) * small * grown;
+    let side = way.cross(Vec3::Y).normalize_or(Vec3::X);
+    let flat = Quat::from_mat3(&Mat3::from_cols(way, side, way.cross(side)));
+    let roll = (random(birth) - 0.5) * 2.0 + if birth % 2 == 0 { 0.35 } else { -0.35 };
+    // 뒤에서 보아도 활이 보이게 앞날을 조금 든다.
+    let turn = Quat::from_axis_angle(way, roll) * flat * Quat::from_rotation_y(0.45);
+    let thick = 0.95 * reach * (0.35 + 0.65 * left);
+    let blade = |out: &mut Vec<Instance>, back: f32, turn: Quat, size: [f32; 3], strength: f32| crescent(out, element, at - way * back, turn, size, 1.8 * strength * left);
+    match element {
+        // 도는 두 날이 벽을 되튄다.
+        None if hops => (0..2).for_each(|n| {
+            let turn = turn * Quat::from_rotation_z(age * 0.45 + n as f32 * PI);
+            crescent(out, element, at + turn * Vec3::X * reach * 0.75, turn, [reach * 0.75, 1.2, thick * 0.8], 1.8 * left);
+        }),
+        None if seeks => blade(out, 0.0, turn * Quat::from_rotation_x(age * 0.22), [reach, 1.9, thick * 0.8], 1.0),
+        None => blade(out, 0.0, turn, [reach, 1.05, thick], 1.0),
+        Some(Element::Wind) => (0..3).for_each(|n| {
+            let n = n as f32;
+            blade(out, n * 0.35 * grown, turn * Quat::from_rotation_x((n - 1.0) * 0.32), [reach * (1.0 - 0.14 * n), 0.9, thick * 0.55], 1.0 - 0.2 * n);
+        }),
+        Some(Element::Earth) => (0..2).for_each(|n| blade(out, n as f32 * 0.22, turn * Quat::from_rotation_x(n as f32 * 0.22 - 0.11), [reach, 1.15, thick * 1.15], 1.0)),
+        Some(_) => blade(out, 0.0, turn, [reach, 1.05, thick * 1.2], 1.0),
+    }
+    let color = hex(forms::color(element));
+    // 밝은 돌바닥에서도 날이 묻히지 않게 짙은 빛무리를 받친다. 바닥에 닿으면 곧은 금으로 잘려 보인다.
+    sprite(out, at, (reach * 1.9).min(1.6), (color * color, 0.55 * left), (0, 0.0, 0.0));
+    // 날의 뒤로 찢겨 끌리는 결.
+    for n in 0..3 {
+        let pick = |k: u32| random(birth.wrapping_mul(41).wrapping_add(n * 13 + k));
+        let from = at + turn * Vec3::Y * reach * (pick(0) * 1.7 - 0.85) - way * reach * 0.5;
+        trail(out, from, way, (0.07, (0.5 + 0.9 * pick(1)) * grown), (color, 0.75 * left), n * 71);
+    }
+    for n in 0..if element.is_some() { 6 } else { 0 } {
+        // 부스러기는 뒤로 흘러 처지며 되풀이된다.
+        let clock = age / 14.0 + n as f32 / 6.0;
+        let (life, pick) = (clock.fract(), |k: u32| random(birth.wrapping_add(clock as u32 * 31 + n * 17 + k)));
+        let spot = at + turn * Vec3::Y * reach * (pick(0) * 1.6 - 0.8) - way * (reach * 0.5 + life * 1.3);
+        let shown = (life * PI).sin() * left;
+        match element {
+            Some(Element::Fire) if n % 2 == 0 => sprite(out, spot, reach * 0.9, (Vec3::ONE, 0.8 * shown), (4, pick(1), 0.0)),
+            Some(Element::Fire) => sprite(out, spot + Vec3::Y * life * 0.4, 0.22, (hex(0xff8a3a), shown), (1, pick(1), 0.0)),
+            Some(Element::Water) => sprite(out, spot - Vec3::Y * life * life * 0.7, 0.10 + 0.12 * pick(1), (Vec3::ONE, shown.sqrt()), (5, 0.5, 0.0)),
+            Some(Element::Earth) if n % 2 == 0 => puff(out, spot, 0.9, hex(0x9a8a70), (n, life)),
+            Some(Element::Earth) => out.push(instance(Rock, spot - Vec3::Y * life * life * 0.6, Quat::from_rotation_z(age * 0.2 + pick(2) * 6.0), Vec3::splat(0.10 + 0.16 * pick(3)) * shown.sqrt(), hex(0x6a5a4c).extend(1.0), PLAIN)),
+            _ => {}
+        }
+    }
+}
+
+/// 원소 없는 마법의 빛깔.
+const AZURE: u32 = 0x49cfe6;
+
+fn magic(element: Option<Element>) -> Style {
+    element.map_or(Style::Tint(hex(AZURE)), Style::Of)
+}
+
+/// 2P의 지팡이가 쏘는 마법. 빛의 탄이 도는 글자 고리를 두르고 꼬리를 끈다.
+pub fn spell(out: &mut Vec<Instance>, bubble: &Bubble, at: Vec3, way: Vec3, size: f32, age: f32, left: f32) {
+    let style = magic(bubble.element);
+    let size = if bubble.count > 1 { size * 0.8 } else { size };
+    comet(out, style, at, way, size, age);
+    let turn = Quat::from_rotation_arc(Vec3::Y, way.normalize_or(Vec3::NEG_Z)) * Quat::from_rotation_y(age * 0.12);
+    let (color, form) = style.dye(0, 0, 0.0);
+    let wide = (size * 1.25).min(2.2);
+    light(out, Box, at, turn, Vec3::new(wide, 0.01, wide), (color, left), (RUNE, form));
+    if bubble.homing > 0.0 {
+        // 따라가는 탄은 둘레를 도는 불티를 거느린다.
+        for n in 0..4 {
+            let turn = Quat::from_rotation_arc(Vec3::NEG_Z, way.normalize_or(Vec3::NEG_Z)) * Quat::from_rotation_z(age * 0.35 + n as f32 * TAU / 4.0);
+            let (color, form) = style.dye(1, 0, 0.0);
+            light(out, Box, at + turn * Vec3::new(size * 0.8, 0.0, 0.1), Quat::IDENTITY, Vec3::splat(0.3), (color, left), (SPRITE, form));
+        }
+    }
+}
+
+/// 마법이 지팡이 머리를 떠나거나 터지는 순간 펼쳐지는 진. `way`를 보고 선다. `p`(0~1)를 따라 퍼지며 스러진다.
+pub fn rite(out: &mut Vec<Instance>, element: Option<Element>, at: Vec3, way: Vec3, strength: f32, p: f32) {
+    let (color, form) = magic(element).dye(0, 0, p * 0.4);
+    let wide = 0.5 + 0.7 * p.sqrt();
+    light(out, Box, at, Quat::from_rotation_arc(Vec3::Y, way.normalize_or(Vec3::NEG_Z)), Vec3::new(wide, 0.01, wide), (color, strength * (1.0 - p)), (RUNE, form));
+}
+
+/// 마법의 덩어리와 빛무리와 꼬리.
+fn comet(out: &mut Vec<Instance>, style: Style, at: Vec3, way: Vec3, size: f32, age: f32) {
     let grown = (age / 10.0).min(1.0);
-    light(out, Box, at, Quat::IDENTITY, Vec3::splat((size * 2.6).min(2.6)), (Vec3::ONE, 0.45), (SPRITE, pack(Some(element), 0, 0, 0.0)));
+    let (color, form) = style.dye(0, 0, 0.0);
+    light(out, Box, at, Quat::IDENTITY, Vec3::splat((size * 2.0).min(1.4)), (color, 0.7), (SPRITE, form));
     let turn = Quat::from_rotation_arc(Vec3::NEG_Z, way.normalize_or(Vec3::NEG_Z));
-    let wide = size * 1.25;
-    // 큰 방울의 꼬리가 화면을 가리지 않게 한다.
-    let long = wide + (size * 1.5).min(1.6) * grown;
+    // 빛과 바람은 덩어리의 꼬리가 조각조각 떨어져 보여, 심지만 얇게 감싸고 빛줄기를 끈다.
+    let (earth, light_only) = (matches!(style, Style::Of(Element::Earth)), matches!(style, Style::Tint(_) | Style::Of(Element::Wind)));
+    let wide = size * if light_only { 0.8 } else { 1.25 };
+    // 큰 탄의 꼬리가 화면을 가리지 않게 한다.
+    let long = wide + if light_only { 0.0 } else { (size * 1.5).min(1.6) * grown };
     // 돌은 속이 보이게 가운데를 비운다.
-    let hollow = if element == Element::Earth { 0.9 } else { 0.0 };
-    bulk(out, (Bulk::Missile, Style::Of(element)), at + turn * Vec3::Z * (long - wide) / 2.0, turn, Vec3::new(wide, wide, long), 1.0, (0, hollow));
-    bulk(out, (Bulk::Orbit, Style::Of(element)), at, turn, Vec3::splat(size * 1.9), grown, (0, 0.0));
+    let hollow = if earth || light_only { 0.9 } else { 0.0 };
+    bulk(out, (Bulk::Missile, style), at + turn * Vec3::Z * (long - wide) / 2.0, turn, Vec3::new(wide, wide, long), 1.0, (0, hollow));
+    bulk(out, (Bulk::Orbit, style), at, turn, Vec3::splat((size * 1.1).min(2.5)), grown, (0, 0.0));
+    if !earth {
+        // 밝은 바닥 위에서도 읽히는 흰 심지.
+        let core = if let Style::Of(element) = style { hex(forms::color(Some(element))) } else { color };
+        out.push(instance(Ball, at, Quat::IDENTITY, Vec3::splat(size * 0.42), (core.lerp(Vec3::ONE, 0.15) * 1.9).extend(1.0), GLOW));
+        for (n, wide, long) in [(0, 0.75, 4.0), (1, 0.4, 5.5)] {
+            trail(out, at - way.normalize_or_zero() * size * 0.2, way, (size * wide, (size * long).min(3.6) * grown), (core, 1.4), n * 37);
+        }
+    }
+}
+
+/// 쏜 것이 맞거나 다한 자리. 검기는 짧게 그어지는 칼자국과 불티로, 마법은 터지는 빛과 퍼지는 진으로 끝난다.
+fn spent(out: &mut Vec<Instance>, who: usize, element: Option<Element>, at: Vec3, radius: f32, age: f32, seed: u32) {
+    let p = age / 14.0;
+    if p >= 1.0 {
+        return;
+    }
+    let size = 0.7 + radius;
+    if who == 0 {
+        for n in 0..2 {
+            let turn = Quat::from_rotation_y(random(seed) * TAU) * Quat::from_rotation_x(0.7 - 1.4 * n as f32);
+            crescent(out, element, at, turn, [size * (0.7 + 0.5 * p.sqrt()), 0.5, size * 0.3 * (1.0 - p)], (1.0 - p).powi(2));
+        }
+        sprite(out, at, size * 1.3, (hex(forms::color(element)), (1.0 - p).sqrt()), (10, random(seed), p));
+        let first = out.len();
+        sparks(out, at, age, (7, 5.0), seed);
+        out[first..].iter_mut().filter(|_| element.is_some()).for_each(|s| s.color = (hex(forms::color(element)) * 2.2).extend(1.0));
+        return;
+    }
+    let style = magic(element);
+    let mut picture = |at: Vec3, size: f32, strength: f32, kind: u32| {
+        let (color, form) = style.dye(kind, seed & 255, p);
+        light(out, Box, at, Quat::IDENTITY, Vec3::splat(size), (color, strength), (SPRITE, form));
+    };
+    picture(at, size * 2.4, 0.9 * (1.0 - p).powi(2), 0);
+    for n in 0..8 {
+        let pick = |k: u32| random(seed.wrapping_mul(61).wrapping_add(n * 11 + k));
+        let way = Quat::from_rotation_y((n as f32 + pick(0)) * TAU / 8.0) * Vec3::new(1.0, pick(1) * 2.0 - 0.8, 0.0).normalize();
+        picture(at + way * size * (0.3 + 0.9 * (1.0 - (1.0 - p).powi(2))), 0.2 + 0.15 * pick(2), 1.0 - p, 1);
+    }
+    rite(out, element, at, Vec3::Y, 1.0, p);
 }
 
 /// 빛나는 것이 둘레의 돌과 사람을 비추는 빛. 그림과 부피는 스스로 밝을 뿐이라, 이것이 없으면 허공에 붙인 종이로 보인다.
@@ -557,6 +730,7 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: &[(u32, u32)], t: f
                     sprite(out, at, radius * 5.0, (Vec3::ONE, (1.0 - p).sqrt()), (9, random(seed), p));
                 }
             }
+            Event::Spent { who, radius, element } => spent(out, who, element, at, radius, age, seed),
             Event::Crash(size) => {
                 let floor = world.level.floor.as_ref();
                 let form = floor.and_then(|f| f.boss.as_ref()).map_or(0, |b| b.form());
@@ -1096,13 +1270,31 @@ mod tests {
         assert!((soon.model.y_axis.length() - live.model.y_axis.length()).abs() < 1e-3);
     }
 
+    /// 쏜 것은 어느 무기로든 맞는 넓이보다 넓어 보이지 않고, 여럿이 날아도 무겁지 않다.
+    #[test]
+    fn shots_look_no_wider_than_they_hit() {
+        for weapon in &sim::rpg::WEAPONS {
+            for (birth, age) in (0..40).flat_map(|b| [1.0, 6.0, 30.5].map(|a| (b, a))) {
+                let (mut cuts, mut bolts) = (vec![], vec![]);
+                wave(&mut cuts, &weapon.bubble, Vec3::ZERO, Vec3::NEG_Z, birth, age, 1.0);
+                spell(&mut bolts, &weapon.bubble, Vec3::ZERO, Vec3::NEG_Z, weapon.bubble.radius * 2.0, age, 1.0);
+                assert!(cuts.len() < 40 && bolts.len() < 40, "{}: {} {}", weapon.name, cuts.len(), bolts.len());
+                assert!(cuts.iter().chain(&bolts).all(|i| i.model.is_finite() && i.color.is_finite()), "{}", weapon.name);
+                for i in cuts.iter().filter(|i| i.material == TRAIL && i.shape == Box as u32) {
+                    let tip = i.model.transform_point3(Vec3::Y * 0.5).truncate().length();
+                    assert!(tip < 0.75 + weapon.bubble.radius, "{}: {tip}", weapon.name);
+                }
+            }
+        }
+    }
+
     /// 알림의 빛은 저절로 사라지고, 크기나 세기가 깨진 값이 되지 않는다.
     #[test]
     fn every_notice_blooms_and_fades() {
         let mut world = World::new(Level::greybox());
         world.tick = 1000;
         let events = [
-            Event::Pop(0.35), Event::Crash(1.2), Event::Crash(SLAM), Event::Damage(5.0), Event::Weak(9.0), Event::Hurt(9.0), Event::Heal(9.0), Event::Fanfare, Event::LevelUp,
+            Event::Pop(0.35), Event::Spent { who: 0, radius: 0.9, element: Some(Element::Earth) }, Event::Spent { who: 1, radius: 0.35, element: None }, Event::Crash(1.2), Event::Crash(SLAM), Event::Damage(5.0), Event::Weak(9.0), Event::Hurt(9.0), Event::Heal(9.0), Event::Fanfare, Event::LevelUp,
             Event::Pick, Event::Coin, Event::Key, Event::Bounce(3), Event::Faint, Event::Bought, Event::Saved, Event::Slip, Event::Sleep, Event::Kick, Event::Learned(Skill::Dash), Event::Guarded, Event::Broken, Event::Downed,
             Event::Cast(sim::spell::Spell::Vine), Event::Fizzle, Event::Blast, Event::Knock(1), Event::Prize(sim::sign::Prize::Point, 0), Event::Uncork,
             Event::Shatter { middle: Vec3::Y * 4.0, half: Vec3::new(2.0, 4.0, 0.3), rot: Quat::IDENTITY, way: Vec3::NEG_Z }, Event::Heave, Event::Thud(12.0),
