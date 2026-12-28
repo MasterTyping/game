@@ -5,6 +5,9 @@ use gltf::animation::util::ReadOutputs;
 use sim::{DT, Player, RADIUS, STOMP_HIT, STOMP_TICKS, Special};
 use std::f32::consts::{PI, TAU};
 
+use crate::fx::Step;
+use crate::punch::LATCH;
+
 /// GLB에 담긴 동작의 이름과 같다.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Clip {
@@ -113,6 +116,8 @@ const LAPSE: f32 = 36.0;
 const READY: f32 = 130.0;
 /// 이보다 빠르게 떨어지면 한 손을 짚고 내려선다.
 const HEAVY: f32 = 19.0;
+/// 몸의 자취가 남는 틱.
+pub const MARK: f32 = 48.0;
 const CRASH_TICKS: f32 = 30.0;
 const TUMBLE_TICKS: u32 = 20;
 const HURT_TICKS: u32 = 20;
@@ -705,6 +710,10 @@ pub struct Animator {
     mouth: Vec3,
     /// 땅을 세게 친 자리와 세기와 그 뒤 흐른 틱.
     slam: Option<(Vec3, f32, f32)>,
+    /// 뛰고 내리고 찬 자리와 세기와 지난 틱.
+    steps: Vec<(Step, Vec3, f32, f32)>,
+    /// 지난 틱의 공중제비와 벽차기와 붙어 있던 벽.
+    turns: (u32, u32, Vec3),
     /// 맞은 뒤와, 고리를 놓고 공중제비를 도는 남은 틱.
     hurt: u32,
     blow: Vec3,
@@ -769,6 +778,8 @@ impl Animator {
             path: vec![],
             mouth: Vec3::NEG_Z * 0.5,
             slam: None,
+            steps: vec![],
+            turns: (0, 0, Vec3::ZERO),
             hurt: 0,
             blow: Vec3::ZERO,
             tumble: 0,
@@ -802,13 +813,29 @@ impl Animator {
         // 공을 미는 사람은 공에 막혀 속도가 0이고, 공이 몸을 옮긴다.
         let speed = if p.push.is_some() { (p.pos - p.prev_pos).with_y(0.0).length() / DT } else { p.speed() };
         let mut crash = false;
+        let sole = p.pos - Vec3::Y * RADIUS;
+        self.steps.iter_mut().for_each(|s| s.3 += 1.0);
+        self.steps.retain(|s| s.3 < MARK);
+        if p.flip > self.turns.0 {
+            self.steps.push((Step::Flip, sole, 1.0, 0.0));
+        }
+        if p.kick > self.turns.1 {
+            let out = if self.turns.2 == Vec3::ZERO { p.facing } else { self.turns.2 };
+            self.steps.push((Step::Wall, p.prev_pos - out * RADIUS, 1.0, 0.0));
+        }
+        if let Some((at, _)) = p.hook.filter(|h| h.1 == LATCH) {
+            self.steps.push((Step::Latch, at, 1.0, 0.0));
+        }
+        self.turns = (p.flip, p.kick, p.sliding.unwrap_or(Vec3::ZERO));
         if p.ground.is_some() {
             if self.airborne > GRACE {
                 // 세게 떨어질수록 납작해진다.
                 self.stretch.speed.x -= (self.fall * 0.45).min(7.0);
                 if self.fall > HEAVY || self.pounded {
                     crash = speed < 5.0;
-                    self.slam = Some((p.pos - Vec3::Y * RADIUS, 1.0, 0.0));
+                    self.slam = Some((sole, if self.pounded { 2.9 } else { 1.0 }, 0.0));
+                } else if self.fall > 5.0 {
+                    self.steps.push((Step::Land, sole, self.fall / HEAVY, 0.0));
                 }
             }
             self.airborne = 0;
@@ -818,6 +845,9 @@ impl Animator {
             if self.airborne == 0 {
                 self.sprung = p.vel.y > 4.0;
                 self.stretch.speed.x += if self.sprung { 3.5 } else { 0.0 };
+                if self.sprung && p.hook.is_none() && p.grind.is_none() {
+                    self.steps.push((Step::Hop, p.prev_pos - Vec3::Y * RADIUS, 0.4, 0.0));
+                }
             }
             // 내려찍다 끊기면 다음 착지는 여느 착지다.
             self.pounded = p.pounding;
@@ -846,6 +876,7 @@ impl Animator {
         self.safe = p.invulnerable;
         if self.hooked && p.hook.is_none() && p.active() && p.vel.y > 0.0 {
             self.tumble = TUMBLE_TICKS;
+            self.steps.push((Step::Swing, p.pos, 1.0, 0.0));
         }
         self.hooked = p.hook.is_some();
         self.hurt = self.hurt.saturating_sub(1);
@@ -893,6 +924,9 @@ impl Animator {
         if changed {
             self.state = state;
             self.clock = 0.0;
+            if state == State::Skid && p.ground.is_some() {
+                self.steps.push((Step::Hop, sole + flat * 0.03, 0.5, 0.0));
+            }
             if state == State::Dash {
                 // 고양이는 낮고 길게, 아이는 기운 몸을 따라 길게 늘어난다.
                 self.stretch.speed.x += if p.special == Special::Strength { -4.0 } else { 5.0 };
@@ -1234,6 +1268,10 @@ impl Animator {
         (&self.path, self.life(), self.slam)
     }
 
+    pub fn steps(&self) -> &[(Step, Vec3, f32, f32)] {
+        &self.steps
+    }
+
     /// 두 틱 사이의 `t`에서 그릴 모습.
     pub fn look(&self, cast: &Cast, t: f32) -> Look {
         let (a, b) = (&self.before, &self.now);
@@ -1476,6 +1514,7 @@ mod tests {
             (p.hook, p.vel, p.invulnerable) = (None, Vec3::new(0.0, 6.0, 8.0), 90);
             go(&mut p, &cast, &mut animator);
             assert!(animator.state == State::Hurt && animator.tumble == 0);
+            assert!(animator.steps().iter().all(|s| s.0 == Step::Land));
         }
     }
 

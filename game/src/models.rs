@@ -8,10 +8,10 @@ use sim::story::{Scene, Speaker};
 use sim::sign::Prize;
 use sim::rpg::{ELEMENTS, Element, FAN, HOPPER, Skill, Ware};
 use sim::level::{Ball as Orb, Block, Bramble, Enemy, Hook, Level, Look, SwitchKind};
-use sim::{DT, FLIP_TICKS, Player, RADIUS, STOMP_HIT, STOMP_TICKS, World};
+use sim::{DASH_TICKS, DT, FLIP_TICKS, Player, RADIUS, State, STOMP_HIT, STOMP_TICKS, World};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::{clock, crystal, devices, dressing, forms, fx, garden, golem, hall, heart, hub, rooms, shops, spells, theatre, throne, works};
+use crate::{clock, crystal, devices, dressing, forms, fx, garden, golem, hall, heart, hub, rooms, shops, spells, punch, theatre, throne, works};
 use crate::fx::{Bulk, Style};
 use crate::anim::{self, Animator, Cast, FILM, FILM_RISE, RING};
 use crate::critters::Critters;
@@ -21,7 +21,7 @@ use crate::links::Links;
 use crate::hud::COLORS;
 use crate::puppet::{Puppet, Stage, Troupe};
 use crate::outside;
-use crate::render::{BUBBLE, CRYSTAL, ENERGY, FACET, GLOW, GRASS, Instance, LUCENT, PILLAR, PLAIN, PRICED, RUNE, SKY, Sky, SOFT, SPRITE, STONE, TERRAIN, UNCAST, WHOLE};
+use crate::render::{BUBBLE, CRYSTAL, ENERGY, FACET, GLOW, GRASS, HERO, Instance, LUCENT, PILLAR, PLAIN, PRICED, RUNE, SKY, Sky, SOFT, SPRITE, STONE, TERRAIN, UNCAST, WHOLE};
 use crate::shapes::Shape::{self, *};
 
 pub(crate) const WHITE: u32 = 0xfff8ea;
@@ -474,11 +474,30 @@ fn beacon(out: &mut Vec<Instance>, foot: Vec3, time: f32) {
     }
 }
 
-/// 작은 것은 딸기, 큰 것은 수박.
-fn fruits(out: &mut Vec<Instance>, world: &World, time: f32) {
-    for f in world.level.fruits.iter().filter(|f| f.ripe_at <= world.tick) {
-        let at = f.pos + Vec3::Y * (time * 2.2 + f.pos.x).sin() * 0.1;
-        lucent(out, if f.big { Watermelon } else { Strawberry }, at, Quat::from_rotation_y(time * 1.2), Vec3::ONE);
+/// 작은 것은 딸기, 큰 것은 수박. 먹은 것은 사람에게 빨려 들며 속살을 튀기고, 다시 익을 때는 자라난다.
+fn fruits(out: &mut Vec<Instance>, world: &World, t: f32, time: f32) {
+    for f in &world.level.fruits {
+        let mut at = f.pos + Vec3::Y * (time * 2.2 + f.pos.x).sin() * 0.1;
+        let mut size = 1.0;
+        if f.ripe_at > world.tick {
+            // 먹은 뒤의 틱
+            let age = (world.tick + sim::FRUIT_TICKS - f.ripe_at) as f32 + t;
+            let (seed, big) = ((f.pos.x * 41.0) as i32 as u32, if f.big { 1.7 } else { 1.0 });
+            fx::rubble(out, f.pos, age, (4 + 3 * big as u32, 0.09 * big), 0xc02838, seed);
+            fx::rubble(out, f.pos, age, (3 + 2 * big as u32, 0.07 * big), 0x4f8a3a, seed + 7);
+            fx::splash(out, f.pos - Vec3::Y * 0.3, 0.9 * big, (seed, age / 22.0));
+            let p = age / 10.0;
+            if p >= 1.0 {
+                continue;
+            }
+            (at, size) = (at.lerp(fx::nearest(world, at, t), p * p), 1.0 - 0.8 * p * p);
+        } else if f.ripe_at > 0 {
+            let p = ((world.tick - f.ripe_at) as f32 + t).min(20.0) / 20.0;
+            size = p * (1.0 + 0.6 * (1.0 - p));
+        }
+        if size > 0.01 {
+            lucent(out, if f.big { Watermelon } else { Strawberry }, at, Quat::from_rotation_y(time * 1.2), Vec3::splat(size));
+        }
     }
 }
 
@@ -533,7 +552,7 @@ pub(crate) fn prop(out: &mut Vec<Instance>, shape: Shape, at: Vec3, rot: Quat, s
 }
 
 /// 어두운 벽돌벽 앞에서도 읽히게 제 빛을 조금 내는 소품.
-fn lucent(out: &mut Vec<Instance>, shape: Shape, at: Vec3, rot: Quat, size: Vec3) {
+pub(crate) fn lucent(out: &mut Vec<Instance>, shape: Shape, at: Vec3, rot: Quat, size: Vec3) {
     out.push(Instance { form: LUCENT, ..instance(shape, at, rot, size, Vec4::ONE, PLAIN) });
 }
 
@@ -1408,7 +1427,7 @@ pub fn actors(
         (works::LANES[works::lane(floor.place)].scene)(&mut out, world, alive, t);
         hints(&mut out, world, world.party.has(Ware::Lens), time);
     }
-    fruits(&mut out, world, time);
+    fruits(&mut out, world, t, time);
     critters.draw(&mut Stage { out: &mut out, bones: &mut bones }, world, t);
     for e in world.level.enemies.iter().filter(|e| e.nest) {
         // 다시 나오는 적의 둥지
@@ -1432,9 +1451,13 @@ pub fn actors(
     for (n, e, ball) in balls() {
         film(&mut out, e, ball, critters.curl(n), t, time);
     }
-    for (_, p) in players().filter(|(_, p)| !p.active()) {
+    for (_, p) in players() {
+        let State::Bubble { ticks } = p.state else { continue };
         let color = Vec4::new(0.6, 0.9, 1.0, 0.2);
-        out.push(instance(Ball, p.prev_pos.lerp(p.pos, t), Quat::IDENTITY, Vec3::splat(2.3), color, BUBBLE));
+        // 작게 맺혀 몸보다 크게 부풀었다가 제 크기로 잦아든다.
+        let rest = 1.0 - ((ticks as f32 + t) / 14.0).min(1.0);
+        let size = 2.3 * (1.0 - rest.powi(3) * 0.8 + 0.25 * (rest * PI).sin());
+        out.push(instance(Ball, p.prev_pos.lerp(p.pos, t), Quat::IDENTITY, Vec3::splat(size), color, BUBBLE));
     }
     for s in world.level.switches.iter().filter(|s| matches!(s.kind, SwitchKind::Orb(_)) && s.on_until == 0) {
         rooms::orb_film(&mut out, s.pos, time);
@@ -1609,6 +1632,8 @@ fn puzzles(out: &mut Vec<Instance>, world: &World, (t, time): (f32, f32)) {
     let aimed = world.players.each_ref().map(|p| p.as_ref().filter(|_| world.can(Skill::Hook)).and_then(|p| world.pick_hook(p.pos, p.facing)));
     for &Hook { pos, group } in &world.level.hooks {
         let state = match group {
+            // 매달려 가는 동안에도 고리는 달아 있다.
+            _ if world.players.iter().flatten().any(|p| p.hook.is_some_and(|h| h.0 == pos)) => devices::Hold::Aimed,
             _ if aimed.contains(&Some(pos)) => devices::Hold::Aimed,
             Some(g) if !world.level.group_on(g, world.tick) => devices::Hold::Shut(group_color(g)),
             _ => devices::Hold::Ready,
@@ -1616,9 +1641,12 @@ fn puzzles(out: &mut Vec<Instance>, world: &World, (t, time): (f32, f32)) {
         devices::hook(&mut Rig::new(out, pos, heading(&world.level, pos)), state, time);
     }
     for p in world.players.iter().flatten() {
-        let Some((hook, _)) = p.hook else { continue };
+        let Some((hook, ticks)) = p.hook else { continue };
         let from = p.prev_pos.lerp(p.pos, t);
-        devices::cord(out, CordRope, from, hook, 1.0);
+        // 던진 줄이 뻗어 나가 쇠가 물리는 소리와 함께 닿는다.
+        let tip = from.lerp(hook, ((ticks as f32 + t) / punch::LATCH as f32).min(1.0));
+        devices::cord(out, CordRope, from, tip, 1.0);
+        fx::sprite(out, tip, 0.5, (hex(0xffc23f), 0.9), (0, 0.0, 0.0));
     }
 }
 
@@ -1676,17 +1704,41 @@ fn player(
         // 대시와 튀어 나가기가 끄는 빛.
         let color = hex(if p.dash > 0 { 0xffe14d } else { 0x6ff2ff });
         let back = -p.vel.normalize_or(p.facing);
+        // 짧게 뻗어 나왔다가 힘이 다하는 만큼 스러진다.
+        let left = if p.dash > 0 { p.dash as f32 / DASH_TICKS as f32 } else { p.launched as f32 / 25.0 };
+        let grown = if p.dash > 0 { (((DASH_TICKS - p.dash) as f32 + t) / 2.0).clamp(0.3, 1.0) } else { 1.0 };
         // 카메라가 뒤에 있으므로 캐릭터를 가리지 않게 양옆에 그린다.
         for (n, side) in [-0.8, 0.8].into_iter().enumerate() {
             for (wide, long) in [(0.7, 4.4), (0.35, 3.2)] {
-                fx::trail(out, pos + face * Vec3::X * side, -back, (wide, long), (color, 1.0), n as u32 * 90);
+                fx::trail(out, pos + face * Vec3::X * side, -back, (wide, long * grown * (0.4 + 0.6 * left)), (color, left.sqrt()), n as u32 * 90);
             }
         }
         for i in 0..8 {
             let far = (time * 2.2 + i as f32 / 8.0).fract();
             let side = Vec3::new(random(i) - 0.5, random(i + 20) - 0.5, random(i + 40) - 0.5) * 1.8;
-            fx::sprite(out, pos + back * (0.5 + far * 4.0) + side, 0.3, (color, 1.0 - far), (1, 0.0, 0.0));
+            fx::sprite(out, pos + back * (0.5 + far * 4.0) + side, 0.3, (color, (1.0 - far) * left.sqrt()), (1, 0.0, 0.0));
         }
+    }
+    if p.pounding || p.hook.is_some_and(|h| h.1 >= punch::LATCH) {
+        // 내리꽂히거나 줄에 끌려가는 몸의 양옆으로 바람이 갈린다.
+        let (color, wide, long) = if p.pounding { (0xffc890, 0.6, 4.6) } else { (0xffc23f, 0.3, 3.4) };
+        for (n, side) in [-0.55, 0.55].into_iter().enumerate() {
+            fx::trail(out, pos + face * Vec3::X * side, p.vel, (wide, long), (hex(color), 0.8), n as u32 * 90 + 40);
+        }
+    }
+    if let Some(n) = p.sliding {
+        // 벽을 쓸고 내려가는 손과 발에서 돌가루가 인다.
+        for k in 0..3 {
+            let part = (time * 2.6 + k as f32 / 3.0).fract();
+            let across = n.cross(Vec3::Y) * (k as f32 - 1.0) * 0.3;
+            fx::puff(out, pos - n * (RADIUS - 0.08) + across + Vec3::Y * (part * 1.1 - 0.3), 0.5, hex(0x8c8074), (k, part));
+        }
+    }
+    for &(kind, at, size, age) in animator.steps() {
+        fx::step(out, (kind, at, size, age + t));
+    }
+    if let Some((at, size, age)) = animator.marks().2 {
+        fx::slam(out, at, size, age + t);
     }
     let cat = look.beast && i == 0;
     if cat {
@@ -1740,22 +1792,24 @@ fn player(
     // 몸이 도는 동안에는 방울이 고리를 따라 돌지 않게 몸 가운데서 나온다.
     let spinning = p.rolling || p.flip > 0;
     let ring = held.filter(|_| !spinning).map_or(pos, |held| animator.mouth().map_or(held.transform_point3(RING), |at| pos + face * at));
-    // 맞은 뒤 무적인 동안 깜박인다.
+    // 맞은 순간에는 붉게 달아오르고, 그 뒤 무적인 동안 깜박인다.
     let paused = world.paused();
-    if p.active() && !paused && p.invulnerable / 4 % 2 == 1 {
+    let struck = p.invulnerable + 12 > sim::INVULNERABLE_TICKS && p.stun > 0;
+    if p.active() && !paused && !struck && p.invulnerable / 4 % 2 == 1 {
         return ring;
     }
+    let first = out.len();
     body.wear(out);
+    if struck {
+        out[first..].iter_mut().filter(|i| i.material == HERO).for_each(|i| i.color = Vec4::new(9.0, 0.6, 0.45, 1.0));
+    }
     if let Some(held) = held {
         let first = out.len();
         wand(out, Vec3::ZERO, Quat::IDENTITY, world.heroes[i].weapon);
         out[first..].iter_mut().for_each(|part| part.model = held * part.model);
     }
-    let (path, life, slam) = animator.marks();
+    let (path, life, _) = animator.marks();
     fx::slash(out, path, ((1.0 - t) * anim::PATH as f32, life), forms::worn(world, i));
-    if let Some((at, size, age)) = slam {
-        fx::slam(out, at, size, age + t);
-    }
     // 구른 발밑에서 퍼지는 먼지
     let dust = ((STOMP_TICKS - p.stomp) as f32 + t - STOMP_HIT as f32) / (STOMP_TICKS - STOMP_HIT) as f32;
     if p.stomp > 0 && p.ground.is_some() && (0.0..1.0).contains(&dust) {

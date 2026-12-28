@@ -11,7 +11,7 @@ use crate::fx;
 use crate::models::{hex, instance, random};
 use crate::render::{Instance, PLAIN};
 use crate::shapes::Shape;
-use crate::sound::{BELL, BRASS, HARP, HISS, IRON, Note, TOLL, WIND, WOOD};
+use crate::sound::{BELL, BRASS, HARP, HISS, IRON, Note, TAIKO, TOLL, WIND, WOOD};
 use crate::works::Works;
 
 pub const WORKS: Works = Works { kits: &[(include_bytes!("../../assets/dressing/gallery.glb"), &GALLERY), (include_bytes!("../../assets/dressing/drywell.glb"), &WELL), (include_bytes!("../../assets/dressing/yard.glb"), &YARD), (include_bytes!("../../assets/dressing/tree.glb"), &TREE), (include_bytes!("../../assets/dressing/meadow.glb"), &MEADOW), (include_bytes!("../../assets/dressing/thistle.glb"), &THISTLE), (include_bytes!("../../assets/dressing/mill.glb"), &MILL), (include_bytes!("../../assets/dressing/rampart.glb"), &RAMPART), (include_bytes!("../../assets/dressing/choir.glb"), &CHOIR), (include_bytes!("../../assets/dressing/balls.glb"), &COURT), (include_bytes!("../../assets/dressing/posts.glb"), &POSTS), (include_bytes!("../../assets/dressing/gardenworks.glb"), &DEVICES), (include_bytes!("../../assets/dressing/rail.glb"), &RAIL)], standing: &[], plain: &[], jutting: &[], scene, cue, sounds: &SOUNDS };
@@ -280,8 +280,8 @@ fn cue(out: &mut Vec<Instance>, at: Vec3, n: u8, age: f32, seed: u32) {
 }
 
 /// `cue`의 차례대로: 갓털이 펴지는 소리, 바람을 맞는 소리, 잔이 우는 소리, 제 바람에 밀려나는 소리.
-/// 4부터는 떠나는 바람, 레일을 긁는 쇳소리, 뛰는 소리, 종, 부딪는 소리, 끝을 알리는 나팔, 별씨, 금빛 별씨.
-const SOUNDS: [(f32, &[Note]); 12] = [
+/// 4부터는 떠나는 바람, 레일을 긁는 쇳소리, 뛰는 소리, 종, 부딪는 소리, 끝을 알리는 나팔, 별씨, 금빛 별씨, 레일에 내려서는 쇳소리.
+const SOUNDS: [(f32, &[Note]); 13] = [
     (0.4, &[Note::new(&WIND, 0.0, 0.35, 500.0, 1500.0, 1.2), Note::new(&HARP, 0.05, 0.3, 293.7, 293.7, 0.5), Note::new(&HARP, 0.14, 0.4, 440.0, 440.0, 0.5)]),
     (0.34, &[Note::new(&WIND, 0.0, 0.3, 1600.0, 500.0, 1.4), Note::new(&WOOD, 0.0, 0.05, 240.0, 170.0, 0.3)]),
     (0.6, &[Note::new(&TOLL, 0.0, 1.0, 293.7, 293.7, 0.9), Note::new(&BELL, 0.1, 0.8, 440.0, 440.0, 0.5), Note::new(&BELL, 0.22, 0.9, 587.3, 587.3, 0.5)]),
@@ -294,4 +294,5 @@ const SOUNDS: [(f32, &[Note]); 12] = [
     (0.55, &[Note::new(&BRASS, 0.0, 0.14, 293.7, 293.7, 0.6), Note::new(&BRASS, 0.15, 0.14, 370.0, 370.0, 0.6), Note::new(&BRASS, 0.3, 0.3, 440.0, 440.0, 0.8), Note::new(&BELL, 0.3, 0.4, 880.0, 880.0, 0.4)]),
     (0.34, &[Note::new(&BELL, 0.0, 0.12, 1174.7, 1174.7, 0.6), Note::new(&HARP, 0.0, 0.2, 587.3, 587.3, 0.5)]),
     (0.45, &[Note::new(&BELL, 0.0, 0.1, 880.0, 880.0, 0.6), Note::new(&BELL, 0.08, 0.1, 1174.7, 1174.7, 0.6), Note::new(&BELL, 0.16, 0.3, 1480.0, 1480.0, 0.7)]),
+    (0.4, &[Note::new(&IRON, 0.0, 0.1, 520.0, 500.0, 0.9), Note::new(&TAIKO, 0.0, 0.05, 150.0, 90.0, 0.6), Note::new(&HISS, 0.0, 0.08, 4200.0, 2000.0, 0.9)]),
 ];

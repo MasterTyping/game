@@ -11,7 +11,7 @@ use crate::anim;
 use crate::forms::{self, pack, tinted};
 use crate::golem;
 use crate::hall::Lamp;
-use crate::models::{hex, instance, random};
+use crate::models::{hex, instance, lucent, random};
 use crate::render::{BLAZE, ENERGY, GLOW, Instance, PILLAR, PLAIN, RIBBON, RUNE, SPRITE, TRAIL, VOLUME, HALL};
 use crate::shapes::Shape::{self, *};
 
@@ -290,6 +290,64 @@ pub fn slam(out: &mut Vec<Instance>, at: Vec3, size: f32, age: f32) {
         spark.color = Vec3::new(4.0, 1.9, 0.5).lerp(Vec3::new(0.9, 0.09, 0.01), cool.sqrt()).extend(1.0);
     }
     rubble(out, at, age, (6, 0.10 * size), GRIT, seed);
+    if size > 1.5 {
+        // 온몸으로 내려찍은 것이다. 고리의 끝이 맞는 데까지다.
+        let run = |ticks: f32| Some(age / ticks).filter(|p| *p < 1.0);
+        ring(out, at + Vec3::Y * 0.05, sim::POUND_RADIUS * 2.0, 0xffdca8, run(26.0));
+        impact(out, at - Vec3::Y * 0.3, 2.4, 0xffb060, run(9.0), seed);
+        // 먼지는 고리를 뒤따라 둘레에서만 솟아 몸을 가리지 않는다.
+        for k in 0..5 {
+            let way = Quat::from_rotation_y((k as f32 + random(seed + k) * 0.5) * TAU / 5.0) * Vec3::X;
+            burst(out, at + way * (2.0 + 0.9 * (age / 34.0).min(1.0)), 1.1, GRIT, (seed + k, age / 34.0));
+        }
+        rubble(out, at, age, (12, 0.22), GRIT, seed ^ 9);
+    }
+}
+
+/// 몸이 땅과 벽과 허공을 밀거나 고리에 닿은 자취.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Step {
+    /// 땅을 박차거나 미끄러진다.
+    Hop,
+    Land,
+    /// 허공을 딛는다.
+    Flip,
+    /// 벽을 찬다.
+    Wall,
+    /// 갈고리가 고리를 문다.
+    Latch,
+    /// 고리에 닿아 튀어 오른다.
+    Swing,
+}
+
+/// 되풀이되는 동작이라 작게 피고 곧 진다. `size`는 세기(0~1)다.
+pub fn step(out: &mut Vec<Instance>, (kind, at, size, age): (Step, Vec3, f32, f32)) {
+    let seed = (at.x * 53.0 + at.z * 71.0) as i32 as u32;
+    let run = |ticks: f32| Some(age / ticks).filter(|p| *p < 1.0);
+    let mut dust = |count: u32, wide: f32, high: f32| {
+        let Some(p) = run(20.0) else { return };
+        for k in 0..count {
+            let way = Quat::from_rotation_y((k as f32 + random(seed + k) * 0.7) * TAU / count as f32) * Vec3::X;
+            puff(out, at + way * wide * (0.35 + 0.65 * p.sqrt()) + Vec3::Y * (0.1 + high * p), 0.4 + 0.45 * size, hex(0xc9bda6), (seed + k, p));
+        }
+    };
+    match kind {
+        Step::Hop => dust(5, 0.55, 0.15),
+        Step::Land => dust(6, 0.5 + size, 0.2),
+        Step::Flip => ring(out, at, 1.6, 0xa8ecff, run(16.0)),
+        Step::Wall => {
+            dust(6, 0.9, 0.6);
+            rubble(out, at, age, (5, 0.10), GRIT, seed);
+        }
+        Step::Latch => {
+            sparks(out, at, age, (8, 4.0), seed);
+            ring(out, at, 1.8, GOLD, run(16.0));
+        }
+        Step::Swing => {
+            impact(out, at, 1.6, GOLD, run(14.0), seed);
+            sparks(out, at, age, (6, 3.5), seed);
+        }
+    }
 }
 
 /// 방울 속에서 타고 꼬리를 끄는 원소.
@@ -474,8 +532,29 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: Option<(u32, u32)>,
                 sparks(out, at, age, (16, 6.5), seed);
                 ring(out, at, 3.6, 0xffc65a, run(26.0));
             }
-            Event::Hurt(_) => impact(out, at, 2.4, 0xff4a4a, run(18.0), seed),
+            Event::Hurt(_) => {
+                impact(out, at, 2.4, 0xff4a4a, run(18.0), seed);
+                sparks(out, at, age, (12, 6.0), seed);
+            }
+            Event::Faint => {
+                ring(out, at, 4.0, 0xa9dcff, run(34.0));
+                rising(out, at, 0xcfeeff, run(56.0), (14, 1.3), seed);
+            }
+            Event::Bounce(count) => {
+                // 튕길수록 크게 번져 곧 터질 것을 알린다.
+                impact(out, at, 1.3 + 0.4 * count as f32, 0xa8e6ff, run(16.0), seed);
+                for i in 0..5 {
+                    let way = Quat::from_rotation_y(i as f32 * TAU / 5.0 + random(seed)) * Vec3::X;
+                    if let Some(p) = run(22.0) {
+                        puff(out, at + way * (0.2 + 0.6 * p.sqrt()) + Vec3::Y * 0.4 * p, 0.6, hex(0x8c8074), (seed + i, p));
+                    }
+                }
+            }
             Event::Slip | Event::Kick => {
+                if notice.event == Event::Kick {
+                    impact(out, at, 2.0, 0xffd9a0, run(16.0), seed);
+                    sparks(out, at, age, (8, 5.0), seed);
+                }
                 if let Some(p) = run(24.0) {
                     for i in 0..7 {
                         let turn = Quat::from_rotation_y(i as f32 * TAU / 7.0 + random(seed));
@@ -487,6 +566,27 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: Option<(u32, u32)>,
             Event::Sleep => {
                 ring(out, at, 2.6, 0xa8c8ff, run(30.0));
                 rising(out, at, 0xbfd4ff, run(45.0), (6, 0.9), seed);
+            }
+            Event::Coin | Event::Key => {
+                // 주운 것이 튀어 올랐다가 가장 가까운 사람에게 빨려 든다.
+                let body = nearest(world, at, t);
+                let far = (8.0 + at.distance(body) * 1.4).min(26.0);
+                let p = age / far;
+                let key = notice.event == Event::Key;
+                if p < 1.0 {
+                    let side = Quat::from_rotation_y(random(seed) * TAU) * Vec3::X * 0.7 + Vec3::Y * (0.8 + 0.6 * random(seed + 1));
+                    let spot = at.lerp(body, p * p) + side * (p * PI).sin();
+                    let turn = Quat::from_rotation_y(age * 0.7 + random(seed + 2) * TAU);
+                    lucent(out, if key { Key } else { Coin }, spot, turn, Vec3::splat(1.0 - 0.5 * p * p));
+                    sprite(out, spot, 1.1, (hex(GOLD), 0.5), (0, 0.0, 0.0));
+                } else {
+                    let run = |ticks: f32| Some((age - far) / ticks).filter(|p| *p < 1.0);
+                    impact(out, body, 0.7, GOLD, run(10.0), seed);
+                    rising(out, body, 0xffdf8a, run(24.0), (3, 0.6), seed);
+                }
+                if key {
+                    glory(out, body - Vec3::Y * 0.5, GOLD, run(54.0), seed);
+                }
             }
             Event::Pick | Event::Bought => {
                 impact(out, at, 1.6, GOLD, run(18.0), seed);
@@ -545,6 +645,12 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: Option<(u32, u32)>,
             Event::Blast => blast(out, at, age, seed),
         }
     }
+}
+
+/// `at`에서 가장 가까운 사람의 몸. 아무도 없으면 그 자리다.
+pub fn nearest(world: &World, at: Vec3, t: f32) -> Vec3 {
+    let bodies = world.players.iter().flatten().filter(|p| p.active()).map(|p| p.prev_pos.lerp(p.pos, t));
+    bodies.min_by(|a, b| a.distance(at).total_cmp(&b.distance(at))).unwrap_or(at)
 }
 
 /// 크게 터지는 불.
@@ -694,6 +800,23 @@ mod tests {
         assert!(!out.is_empty() && out.iter().all(|i| lamp(i).is_none()));
     }
 
+    /// 몸의 자취는 곧바로 피고, 마당에 쌓이지 않게 알림보다 먼저 진다.
+    #[test]
+    fn every_step_settles() {
+        for kind in [Step::Hop, Step::Land, Step::Flip, Step::Wall, Step::Latch, Step::Swing] {
+            let drawn = |age: f32| {
+                let mut out = vec![];
+                step(&mut out, (kind, Vec3::ONE, 0.7, age));
+                assert!(out.iter().all(|i| i.model.is_finite() && i.color.is_finite()), "{kind:?} {age}");
+                out.len()
+            };
+            assert!(drawn(1.0) > 0 && drawn(crate::anim::MARK) == 0, "{kind:?}");
+        }
+        let mut out = vec![];
+        slam(&mut out, Vec3::ONE, 2.9, 60.0);
+        assert!(out.is_empty());
+    }
+
     /// 휜 띠의 토막은 어느 쪽으로 돌아도 띠의 가운데에 놓이고, 처음부터 끝까지 빈틈없이 잇는다.
     #[test]
     fn a_bend_is_whole() {
@@ -726,7 +849,7 @@ mod tests {
         world.tick = 1000;
         let events = [
             Event::Pop(0.35), Event::Crash(1.2), Event::Damage(5.0), Event::Weak(9.0), Event::Hurt(9.0), Event::Heal(9.0), Event::Fanfare, Event::LevelUp,
-            Event::Pick, Event::Bought, Event::Saved, Event::Slip, Event::Sleep, Event::Kick, Event::Learned(Skill::Dash), Event::Guarded, Event::Broken, Event::Downed,
+            Event::Pick, Event::Coin, Event::Key, Event::Bounce(3), Event::Faint, Event::Bought, Event::Saved, Event::Slip, Event::Sleep, Event::Kick, Event::Learned(Skill::Dash), Event::Guarded, Event::Broken, Event::Downed,
             Event::Cast(sim::spell::Spell::Vine), Event::Fizzle, Event::Blast, Event::Knock(1), Event::Prize(sim::sign::Prize::Point, 0), Event::Uncork,
         ];
         for event in events {
