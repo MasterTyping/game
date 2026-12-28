@@ -1095,15 +1095,21 @@ fn hoard(prize: Prize) -> Vec<(Shape, Vec3)> {
     }
 }
 
+/// 앞(+Z)이 그 사람의 화면을 향하는 방향.
+fn toward(world: &World, who: usize) -> Quat {
+    let across = world.cameras[who].right();
+    Quat::from_rotation_y((-across.z).atan2(across.x))
+}
+
 /// 보스를 이기면 떨어지는 쇠 등롱. 속에서 빛나는 것과 둘레의 수가 박힐 때 받을 상이고, 치면 통째로 돌며 다음 상으로 바뀐다.
 fn spoils(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t: f32) {
     let Some(sign) = &floor.sign else { return };
     let at = sign.prev_pos.lerp(sign.pos, t);
     // 상의 고리는 보는 사람 쪽을 향한다.
-    let across = world.players.iter().position(Option::is_some).map_or(Vec3::X, |i| world.cameras[i].right());
+    let facing = world.players.iter().position(Option::is_some).map_or(Quat::IDENTITY, |i| toward(world, i));
     let since = (sign.ticks - sign.hit_at) as f32 + if floor.signed { 0.0 } else { t };
     let fresh = if sign.hits > 0 { (1.0 - since / 24.0).max(0.0) } else { 0.0 };
-    let turn = Quat::from_rotation_y(TAU * fresh.powi(2)) * Quat::from_rotation_y((-across.z).atan2(across.x));
+    let turn = Quat::from_rotation_y(TAU * fresh.powi(2)) * facing;
     if !floor.signed {
         // 빛기둥은 등롱의 밑바닥에서 끝난다.
         fx::landing(out, at.with_y(sign.foot), at.y - sign.foot - 0.7);
@@ -1176,9 +1182,14 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
         None => {}
     }
 
+    // 엇갈린 검과 지팡이는 옆에서 보면 하나로 겹치므로, 돌지 않고 앞을 보며 흔들린다.
+    let sway = Quat::from_rotation_y(0.6 * time.sin());
     for &(at, weapon) in &floor.finds {
         let first = out.len();
-        crate::arms::pair(out, at + Vec3::Y * (time * 2.0).sin() * 0.12, spin, weapon);
+        // 어느 쪽에서든 다가가므로 가까운 사람의 화면을 향한다.
+        let away = |i: usize| world.players[i].as_ref().map_or(f32::INFINITY, |p| p.pos.distance(at));
+        let near = usize::from(away(1) < away(0));
+        crate::arms::pair(out, at + Vec3::Y * (time * 2.0).sin() * 0.12, toward(world, near) * sway, weapon);
         if sim::rpg::WEAPONS[weapon].bubble.element.is_some() {
             // 멀리서도 알아보게 바닥에서부터 키운다.
             let foot = at - Vec3::Y * 0.8;
@@ -1195,8 +1206,7 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
         }
         let turn = Quat::from_rotation_y(time);
         match good.ware {
-            // 엇갈린 둘은 옆에서 보면 하나로 겹치므로, 돌지 않고 앞을 보며 흔들린다.
-            Ware::Weapon(weapon) => crate::arms::pair(out, good.pos + Vec3::Y * 1.05, Quat::from_rotation_y(0.6 * time.sin()), weapon),
+            Ware::Weapon(weapon) => crate::arms::pair(out, good.pos + Vec3::Y * 1.05, sway, weapon),
             Ware::Lens => prop(out, Spyglass, good.pos, turn, 1.0),
             Ware::Basket => {
                 prop(out, Basket, good.pos, turn, 1.0);

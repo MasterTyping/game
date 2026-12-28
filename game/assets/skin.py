@@ -205,8 +205,9 @@ class Lean:
     def flame(self, size, x, y):
         return self.bend(*[(x + a * size, y + b * size) for a, b in FLAME])
 
-    def spark(self, size, x, y):
-        return self.poly(*[(x + r * cos(a), y + r * sin(a)) for r, a in [(size * (1 if i % 2 == 0 else 0.26), i * pi / 4) for i in range(8)]])
+    def comet(self, size, path):
+        """길의 첫 점에서 빛나고 길을 따라 꼬리를 끈다."""
+        return [self.disc(*path[0], size), *[self.disc(x, y, size * 0.6 * (1 - k / len(path))) for k, (x, y) in enumerate(path)]]
 
 
 def sword(n):
@@ -224,7 +225,8 @@ def sword(n):
     elif n == 3:
         art.lay(GOLD, *[at.stroke([(-w, y + 0.05), (w, y - 0.05)], 0.09) for y, w in ((0.36, 0.44), (0.52, 0.34), (0.68, 0.25))], bevel=0.02).lay(tint, at.disc(0, 1.0, 0.25), bevel=0.07)
     elif n == 4:
-        art.lay(GOLD, guard, pommel, bevel=0.03).lay(tint, at.spark(0.6, 0.0, 0.34), bevel=0.05)
+        ring = [(0.58 * cos(a), 0.36 + 0.24 * sin(a) - 0.2 * cos(a)) for a in np.linspace(0.4, 0.4 + 2 * pi, 60)]
+        art.lay(GOLD, at.stroke(ring, 0.08), guard, pommel, bevel=0.03).lay(tint, *at.comet(0.22, ring[:24]), bevel=0.05)
     elif n == 5:
         art.lay(BONE, *[at.bend((0, 0.3), (side * 0.36, 0.12), (side * 0.78, 0.22), (side * 0.6, 0.44), (side * 0.66, 0.6), (side * 0.36, 0.56), (0, 0.48)) for side in (-1, 1)], bevel=0.05).lay(GOLD, at.disc(0, 0.38, 0.13), pommel, bevel=0.03)
     elif n == 6:
@@ -249,8 +251,8 @@ def staff(n):
     elif n == 3:
         art.lay(GOLD, *[at.stroke([(-w, y + 0.05), (w, y - 0.05)], 0.09) for y, w in ((-0.06, 0.2), (-0.21, 0.29), (-0.36, 0.38))], bevel=0.02).lay(tint, at.disc(0, -0.72, 0.38), bevel=0.1)
     elif n == 4:
-        ring = [(0.62 * cos(a), -0.52 + 0.34 * sin(a) + 0.24 * cos(a)) for a in np.linspace(0, 2 * pi, 40)]
-        art.lay(GOLD, at.stroke(ring, 0.08), bevel=0.02).lay(tint, crystal(0, -0.52, 0.22, 0.4), bevel=0.05).lay(tint, at.spark(0.36, 0.42, -0.72), bevel=0.04)
+        ring = [(0.62 * cos(a), -0.52 + 0.34 * sin(a) + 0.24 * cos(a)) for a in np.linspace(-0.9, 2 * pi - 0.9, 60)]
+        art.lay(GOLD, at.stroke(ring, 0.08), bevel=0.02).lay(tint, crystal(0, -0.52, 0.22, 0.4), bevel=0.05).lay(tint, *at.comet(0.2, ring[:24]), bevel=0.04)
     elif n == 5:
         curl = [(r * cos(a), -0.54 + r * sin(a)) for r, a in [(0.5 - 0.26 * t, (80 - 400 * t) * pi / 180) for t in np.linspace(0, 1, 40)]]
         art.lay(WOOD, at.stroke([(0, 0.05), *curl], 0.15)).lay(tint, at.disc(0, -0.54, 0.17), at.bend((0.04, 0.06), (0.4, 0.14), (0.7, 0.5), (0.26, 0.4)), bevel=0.04)

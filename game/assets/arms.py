@@ -68,6 +68,14 @@ def keen(m):
         back, edge, thick = section(y)
         rings.append([(0, y, edge + 0.001), (thick + 0.001, y, back + (edge - back) * 0.55), (-thick - 0.001, y, back + (edge - back) * 0.55)])
     m.add(loft(rings), (0xFFFFFF,))
+    # 등 쪽에서 보면 날의 빛이 가려 여느 쇠와 같으므로 등에도 한 줄을 물들인다.
+    rings = []
+    for y in ALONG[1:]:
+        back, edge, thick = section(y)
+        # 옆면은 등에서 능선으로 갈수록 두꺼워진다.
+        far, wide = back + (edge - back) * 0.2, thick * (0.8 + 0.2 * 0.2 / 0.55) + 0.001
+        rings.append([(wide, y, far), (thick * 0.8 + 0.001, y, back - 0.001), (-thick * 0.8 - 0.001, y, back - 0.001), (-wide, y, far)])
+    m.add(loft(rings), (0xFFFFFF,))
 
 
 def inlay(m, marks):
@@ -113,11 +121,12 @@ def plate(m, r, colors=BRASS, squash=0.86):
     m.add(oval([(0.052, GUARD - 0.028), (0.058, GUARD), (0.052, GUARD + 0.028)], 12), BLACK)
 
 
-def spark(size, colors=PALE):
-    """네 갈래로 반짝이는 빛. yz면에 선다."""
-    points = [(0, math.cos(a) * r, math.sin(a) * r) for a, r in ((math.tau * k / 8, size * (1 if k % 4 == 0 else 0.62 if k % 2 == 0 else 0.2)) for k in range(8))]
-    faces = [(8 + side, k, (k + 1) % 8)[::1 if side else -1] for k in range(8) for side in (0, 1)]
-    return bent([*points, (-size * 0.2, 0, 0), (size * 0.2, 0, 0)], faces)
+def comet(ring, a, size):
+    """고리를 따라 꼬리를 끌며 도는 둥근 별빛. 머리는 각 a에 있다."""
+    trail = tube([ring(a - 0.13 * k) for k in range(10)], [size * (0.85 - 0.085 * k) for k in range(10)], 8, 1)
+    bead = lathe(arc(0, 0, size, -90, 90, 8), 12, wear=0)
+    bead.transform(Matrix.Translation(ring(a)))
+    return bead, trail
 
 
 def blaze(size, thin=0.4):
@@ -194,10 +203,11 @@ def sword_star(m, lit):
     lean = Matrix.Rotation(math.radians(28), 3, "X")
     ring = lambda a: lean @ Vector((math.cos(a) * 0.17, 0, math.sin(a) * 0.20)) + Vector((0, GUARD, 0))
     m.add(tube([ring(math.tau * k / 28) for k in range(29)], 0.010, 5, 1), BRASS)
-    lit.add(spark(0.115), PALE, ring(math.radians(90)), loose=True)
+    for piece in comet(ring, math.radians(90), 0.046):
+        lit.add(piece, PALE)
     lit.add(gem(0.026, 0.03, 0.03), PALE, ring(math.radians(-90)))
     keen(lit)
-    inlay(lit, [line(0.10, 1.40, -0.45, 0.09)] + [line(y - 0.09, y + 0.09, -0.12, lambda t: 0.62 * (1 - abs(2 * t - 1)) ** 2 + 0.03, 8) for y in (0.35, 0.72, 1.08)])
+    inlay(lit, [line(0.10, 1.40, -0.45, 0.09)] + [line(y - 0.03, y + 0.03, -0.12, lambda t: 0.62 * math.sqrt(max(1 - (2 * t - 1) ** 2, 0)), 10) for y in (0.35, 0.72, 1.08)])
 
 
 def feather(length, wide):
@@ -319,7 +329,8 @@ def staff_star(m, lit):
     lean = Matrix.Rotation(math.radians(-26), 3, "Z") @ Matrix.Rotation(math.radians(24), 3, "X")
     ring = lambda a: lean @ Vector((math.cos(a) * 0.29, 0, math.sin(a) * 0.29)) + HEAD
     m.add(tube([ring(math.tau * k / 36) for k in range(37)], 0.012, 5, 1), BRASS)
-    lit.add(spark(0.17), PALE, ring(math.radians(180)), (0, 90, 0), loose=True)
+    for piece in comet(ring, math.radians(200), 0.075):
+        lit.add(piece, PALE)
     lit.add(gem(0.036, 0.04, 0.04), PALE, ring(math.radians(10)))
 
 
