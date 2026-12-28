@@ -32,7 +32,8 @@ impl World {
             Place::Throne => throne::works::step(self),
             Place::Hub => hub::works::step(self),
             // 가게의 놀이는 `shop.rs`의 `step_shop`이 움직인다.
-            Place::Shop | Place::Roof => {}
+            Place::Shop => {}
+            Place::Roof => crate::roof::step(self),
         }
     }
 
