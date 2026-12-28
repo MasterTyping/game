@@ -84,8 +84,9 @@ pub enum Shape {
     JekkakStaff,
     JekkakNib,
     Golem,
-    GolemHorn,
+    GolemCrystal,
     GolemCore,
+    GolemCrown,
     /// 이펙트에 쓰는 푸른 결정과 금빛 결정. 한 변이 1인 상자를 채운다.
     Splinter,
     GoldSplinter,
@@ -1160,7 +1161,7 @@ const FITTINGS: [(Shape, &str); 10] = [
     (Shape::Cake, "Cake"),
     (Shape::Boots, "Boots"),
 ];
-const ACTORS: [(Shape, &str, &[u8]); 25] = [
+const ACTORS: [(Shape, &str, &[u8]); 26] = [
     (Shape::Palang, "Palang", PALANG),
     (Shape::PalangFace, "PalangFace", PALANG),
     (Shape::PalangHair, "PalangHair", PALANG),
@@ -1173,8 +1174,9 @@ const ACTORS: [(Shape, &str, &[u8]); 25] = [
     (Shape::JekkakStaff, "JekkakStaff", JEKKAK),
     (Shape::JekkakNib, "JekkakNib", JEKKAK),
     (Shape::Golem, "Golem", GOLEM),
-    (Shape::GolemHorn, "GolemHorn", GOLEM),
+    (Shape::GolemCrystal, "GolemCrystal", GOLEM),
     (Shape::GolemCore, "GolemCore", GOLEM),
+    (Shape::GolemCrown, "GolemCrown", GOLEM),
     (Shape::Splinter, "Splinter", GOLEM),
     (Shape::GoldSplinter, "GoldSplinter", GOLEM),
     (Shape::Thief, "Thief", THIEF),
@@ -1830,10 +1832,10 @@ mod tests {
             let part = &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize];
             assert!(!part.is_empty() && part.len() % 3 == 0);
             // 단위나 축이 틀리면 크기를 벗어난다. 극장의 조각은 극장의 축에서 잰 자리째 짜여 있다.
-            let reach = if shape >= Shape::TierA { 33.0 } else if matches!(shape, Shape::HighSeat | Shape::HallWindow | Shape::HallGlass) { 10.0 } else if shape >= Shape::OakTree { 7.0 } else if matches!(shape, Shape::Banner | Shape::SavePost | Shape::Portal | Shape::Thief | Shape::ThiefRunes) { 3.6 } else if matches!(shape, Shape::Palang | Shape::Jekkak | Shape::GolemHorn) { 3.0 } else { 2.5 };
+            let reach = if shape >= Shape::TierA { 33.0 } else if matches!(shape, Shape::HighSeat | Shape::HallWindow | Shape::HallGlass) { 10.0 } else if shape >= Shape::OakTree { 7.0 } else if matches!(shape, Shape::Banner | Shape::SavePost | Shape::Portal | Shape::Thief | Shape::ThiefRunes | Shape::GolemCrystal | Shape::GolemCrown) { 3.6 } else if matches!(shape, Shape::Palang | Shape::Jekkak) { 3.0 } else { 2.5 };
             assert!(part.iter().all(|v| v.position.abs().max_element() < reach && (v.normal.length() - 1.0).abs() < 1e-2));
-            // 보스와 적은 재질 색만 쓴다. 1P의 칼과 2P의 깃은 단색이다. 째깍과 도둑의 옷에는 원단이, 팔랑의 옷과 머리카락에는 무늬가 있고, 아리 공주와 팔랑의 얼굴은 텍스처에 눈꺼풀과 입속을 색으로 덧댄 것이다.
-            assert!(matches!(shape, Shape::One | Shape::Two | Shape::Jekkak | Shape::Thief | Shape::ThiefHood | Shape::Ari | Shape::AriHead | Shape::Palang | Shape::PalangFace | Shape::PalangHair | Shape::PalangArms) || shape >= Shape::OakTree || part.iter().all(|v| (v.layer > 0) == (shape < Shape::Palang)), "{shape:?} 텍스처");
+            // 보스와 적은 재질 색만 쓴다. 1P의 칼과 2P의 깃은 단색이다. 째깍과 도둑의 옷에는 원단이, 팔랑의 옷과 머리카락에는 무늬가, 반짝의 돌에는 구운 결이 있고, 아리 공주와 팔랑의 얼굴은 텍스처에 눈꺼풀과 입속을 색으로 덧댄 것이다.
+            assert!(matches!(shape, Shape::One | Shape::Two | Shape::Jekkak | Shape::Thief | Shape::ThiefHood | Shape::Ari | Shape::AriHead | Shape::Palang | Shape::PalangFace | Shape::PalangHair | Shape::PalangArms | Shape::Golem) || shape >= Shape::OakTree || part.iter().all(|v| (v.layer > 0) == (shape < Shape::Palang)), "{shape:?} 텍스처");
         }
         for (shape, range) in ALL.iter().zip(ranges) {
             assert!(!range.is_empty() && range.len() % 3 == 0);

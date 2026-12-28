@@ -1,6 +1,6 @@
 //! 수정 골렘 반짝의 동작과 이펙트. 모형과 뼈대는 `assets/golem.py`가 만든다.
 //!
-//! 몸은 저마다 뼈 하나에 단단히 붙은 수정 덩어리다. 땅에서는 무겁게 딛고, 떠오르거나 사라질 때는 덩어리로 흩어졌다가 맞춰진다.
+//! 몸은 저마다 뼈 하나에 단단히 붙은 돌덩이고, 수정은 한쪽 어깨에 몰려 있다. 땅에서는 무겁게 딛고, 떠오르거나 사라질 때는 덩어리로 흩어졌다가 맞춰진다.
 
 use std::f32::consts::TAU;
 use std::sync::LazyLock;
@@ -14,7 +14,7 @@ use sim::crystal::{SWELL, act, blink, front, settled, spots, tell};
 use crate::fx::{self, Bulk, Style};
 use crate::models::{Rig, glare, hex, random};
 use crate::puppet::{Hands, Key, Look, Moves, Stage, Sway, Track, Track::*, Troupe, hit, k, pop};
-use crate::render::{CRYSTAL, FACET, GLOW, Instance};
+use crate::render::{CRYSTAL, FACET, GLOW, HEWN, Instance, PLAIN};
 use crate::shapes::Shape::*;
 
 /// `Pose::dials`의 뜻: 핵의 빛, 가까이 든 손거울.
@@ -47,18 +47,26 @@ const WAVE: (f32, f32) = (100.0, 180.0);
 const SHOW: f32 = 60.0;
 const SWAP: [(f32, f32); 3] = [(46.0, 56.0), (46.0, 56.0), (38.0, 48.0)];
 
-/// `golem.py`의 핵, 눈, 뿔 끝, 오른쪽 칼날의 끝과 발바닥.
-const CORE: Vec3 = Vec3::new(0.0, 0.36, -0.30);
-const EYE: Vec3 = Vec3::new(0.13, 1.36, -0.77);
-const HORN: Vec3 = Vec3::new(-0.12, 2.05, -0.9);
-const TIP: Vec3 = Vec3::new(1.2, -1.64, -0.26);
-const SOLE: Vec3 = Vec3::new(0.57, -1.7, -0.1);
+/// `golem.py`의 핵, 눈동자, 왕관, 오른쪽 주먹의 밑과 발바닥.
+const CORE: Vec3 = Vec3::new(0.0, 0.42, -0.34);
+const EYE: Vec3 = Vec3::new(0.0, 1.47, -1.05);
+const CROWN: Vec3 = Vec3::new(0.06, 2.45, -0.6);
+const FIST: Vec3 = Vec3::new(1.57, -1.38, -0.2);
+/// 오른쪽 주먹의 손가락 끝. 손거울을 쥐는 자리다.
+const GRIP: Vec3 = Vec3::new(1.40, -1.42, -0.30);
+const SOLE: Vec3 = Vec3::new(0.66, -1.7, -0.1);
 /// 엉덩이에서 무릎, 무릎에서 발목까지. 오른쪽 다리의 것이다.
-const THIGH: Vec3 = Vec3::new(0.09, -0.66, -0.02);
-const SHIN: Vec3 = Vec3::new(0.05, -0.56, 0.06);
+const THIGH: Vec3 = Vec3::new(0.12, -0.60, 0.02);
+const SHIN: Vec3 = Vec3::new(0.02, -0.54, 0.04);
 /// 규칙의 광선은 바닥에서 이 높이로 나간다. `LOW_LIGHT`.
 const LOW: f32 = 0.7;
 pub const GOLD: u32 = 0xffc23a;
+/// 수정이 품은 빛. 힘을 모으면 광선과 같은 금빛으로 달아오른다.
+const AQUA: u32 = 0x58e6d6;
+/// 돌에 곱하는 빛. 푸른 달빛 아래서도 따뜻하고 밝아야 청록의 홀에서 몸이 갈려 보인다.
+const STONE: Vec3 = Vec3::new(2.2, 1.9, 1.5);
+/// 다 뜬 눈꺼풀이 감은 자리에서 올라간 각도.
+const OPEN: f32 = 66.0;
 
 pub const SWAYS: &[Sway] = &[
     Sway { bone: "Shard1", tip: [0.0, 0.8, 0.0], stiff: 40.0, damp: 5.0, most: 30.0 },
@@ -74,19 +82,19 @@ const fn still(at: f32) -> Key {
     k(at, 0.0, 0.0, 0.0)
 }
 
-// 팔은 내린 채 만들었다. x는 칼날을 앞으로 들고(90이면 수평, 170이면 머리 위), z는 옆으로 벌린다.
+// 팔은 내린 채 만들었다. x는 주먹을 앞으로 들고(90이면 수평, 170이면 머리 위), z는 옆으로 벌린다.
 const REST: &[Track] = &[Turn("Arm*", &[k(0.0, 2.0, 0.0, 7.0)]), Turn("Fore*", &[k(0.0, 6.0, 0.0, -3.0)])];
 
 /// 0에 사라져 새 자리에서 맞춰진다. 웅크려 핵에 힘을 모았다가 터지고, 내려앉으며 바닥을 찍는다.
 const VANISH: &[Track] = &[
-    Shift("Hips", &[still(-40.0), k(-14.0, 0.0, -0.38, 0.0), k(-2.0, 0.0, 0.3, 0.0), k(4.0, 0.0, 0.35, 0.0), hit(13.0, 0.0, -0.42, 0.0), still(27.0)]),
+    Shift("Hips", &[still(-40.0), k(-14.0, 0.0, -0.38, 0.0), k(-2.0, 0.0, 0.3, 0.0), k(4.0, 0.0, 0.35, 0.0), hit(13.0, 0.0, -0.52, 0.0), still(27.0)]),
     Turn("Chest", &[still(-40.0), to(-14.0, -24.0), to(-3.0, 16.0), to(4.0, 10.0), hit(13.0, -24.0, 0.0, 0.0), still(27.0)]),
     Turn("Head", &[still(-40.0), to(-14.0, -14.0), to(-3.0, 14.0), to(13.0, -10.0), pop(25.0, 0.0, 0.0, 0.0)]),
     Turn("Arm*", &[k(-40.0, 2.0, 0.0, 7.0), k(-14.0, 38.0, 34.0, 4.0), k(-3.0, 0.0, -10.0, 74.0), k(3.0, 0.0, 0.0, 66.0), hit(13.0, 16.0, 0.0, 26.0), k(27.0, 2.0, 0.0, 7.0)]),
     Dial(HEAT, &[still(-40.0), to(-3.0, 2.4), to(6.0, 2.0), still(27.0)]),
 ];
 
-/// 두 칼날을 머리 위로 들고 있다가 `RAIN`의 박자마다 맞부딪친다.
+/// 두 주먹을 머리 위로 들고 있다가 `RAIN`의 박자마다 맞부딪친다.
 const RAISE: &[Track] = &[
     Shift("Hips", &[still(0.0), k(10.0, 0.0, -0.3, 0.0), k(28.0, 0.0, 0.0, 0.0)]),
     Turn("Chest", &[still(0.0), to(10.0, -16.0), to(28.0, 10.0)]),
@@ -95,10 +103,10 @@ const RAISE: &[Track] = &[
     Dial(HEAT, &[still(0.0), to(28.0, 1.3)]),
 ];
 
-/// 건너가며 칼날을 옆으로 펴고 돈다.
+/// 건너가며 주먹을 옆으로 펴고 돈다.
 const WHIRL: &[Track] = &[Turn("Arm*", &[k(0.0, 0.0, 0.0, 84.0)]), Turn("Fore*", &[k(0.0, 0.0, 0.0, 8.0)]), Turn("Head", &[to(0.0, -8.0)]), Dial(HEAT, &[to(0.0, 0.8)])];
 
-/// 0에 두 칼날을 내리쳐 물결을 보낸다.
+/// 0에 두 주먹을 내리쳐 물결을 보낸다.
 const CHOP: &[Track] = &[
     Shift("Hips", &[still(-34.0), k(-10.0, 0.0, 0.25, 0.0), hit(0.0, 0.0, -0.3, 0.0), still(26.0)]),
     Turn("Chest", &[still(-34.0), to(-10.0, 18.0), hit(0.0, -28.0, 0.0, 0.0), to(26.0, -6.0)]),
@@ -106,7 +114,7 @@ const CHOP: &[Track] = &[
     Dial(HEAT, &[to(-34.0, 0.6), to(-10.0, 2.0), hit(0.0, 2.6, 0.0, 0.0), to(26.0, 0.6)]),
 ];
 
-/// 90틱마다 되풀이한다. 70에 가슴 앞에 모은 칼날을 벌려 파편을 뿌린다.
+/// 90틱마다 되풀이한다. 70에 가슴 앞에 모은 주먹을 벌려 파편을 뿌린다.
 const FLING: &[Track] = &[
     Shift("Hips", &[still(42.0), k(62.0, 0.0, -0.22, 0.0), hit(70.0, 0.0, 0.04, 0.0), still(88.0)]),
     Turn("Chest", &[still(42.0), to(62.0, -16.0), hit(70.0, 14.0, 0.0, 0.0), still(88.0)]),
@@ -114,7 +122,7 @@ const FLING: &[Track] = &[
     Dial(HEAT, &[still(42.0), to(62.0, 1.6), hit(70.0, 2.2, 0.0, 0.0), still(88.0)]),
 ];
 
-/// 20에 오른쪽 칼날을 바닥에 꽂아 덫을 심는다.
+/// 20에 오른쪽 주먹을 바닥에 박아 덫을 심는다.
 const STAB: &[Track] = &[
     Shift("Hips", &[still(0.0), k(12.0, 0.0, 0.05, 0.0), hit(20.0, 0.0, -0.34, 0.0), k(34.0, 0.0, -0.3, 0.0), still(56.0)]),
     Turn("Chest", &[still(0.0), k(12.0, 12.0, -16.0, 0.0), hit(20.0, -24.0, 20.0, 0.0), k(34.0, -22.0, 18.0, 0.0), still(56.0)]),
@@ -132,7 +140,7 @@ const AIM: &[Track] = &[
     Dial(HEAT, &[still(-78.0), to(-36.0, 1.2), to(-6.0, 2.2), hit(0.0, 3.2, 0.0, 0.0), to(40.0, 2.6), still(62.0)]),
 ];
 
-/// 0에 격자가 켜진다. `ACROSS`는 두 칼날을 옆으로, `ALONG`은 앞뒤로 뻗어 빛줄기의 방향을 가리킨다.
+/// 0에 격자가 켜진다. `ACROSS`는 두 주먹을 옆으로, `ALONG`은 앞뒤로 뻗어 빛줄기의 방향을 가리킨다.
 const LATTICE: &[Track] = &[
     Shift("Hips", &[still(-52.0), k(-12.0, 0.0, -0.3, 0.0), hit(0.0, 0.0, -0.1, 0.0), k(20.0, 0.0, -0.1, 0.0), still(34.0)]),
     Turn("Chest", &[still(-52.0), to(-12.0, -12.0), hit(0.0, 6.0, 0.0, 0.0), still(34.0)]),
@@ -144,7 +152,7 @@ const ALONG: &[Track] = &[
     Turn("ArmL", &[k(-52.0, 2.0, 0.0, -7.0), k(-34.0, -66.0, 0.0, 0.0), k(-12.0, -58.0, 0.0, 0.0), hit(0.0, -80.0, 0.0, 0.0), k(20.0, -78.0, 0.0, 0.0), k(34.0, 2.0, 0.0, -7.0)]),
 ];
 
-/// 0에 두 칼날을 바닥에 꽂으면 창이 솟는다.
+/// 0에 두 주먹으로 바닥을 치면 창이 솟는다.
 const LIFT: &[Track] = &[
     Shift("Hips", &[still(-50.0), k(-14.0, 0.0, 0.06, 0.0), hit(0.0, 0.0, -0.42, 0.0)]),
     Turn("Chest", &[still(-50.0), to(-14.0, 18.0), hit(0.0, -30.0, 0.0, 0.0)]),
@@ -160,12 +168,12 @@ const SPREAD: &[Track] = &[
     Dial(HEAT, &[still(-66.0), to(-14.0, 1.8), hit(0.0, 2.8, 0.0, 0.0)]),
 ];
 
-/// 한쪽 무릎이 꺾여 칼날을 짚고 버틴다.
+/// 한쪽 무릎이 꺾여 주먹을 짚고 버틴다.
 const SLUMP: &[Track] = &[
     Shift("Hips", &[k(0.0, 0.0, -0.62, 0.0)]),
     Turn("Hips", &[k(0.0, -6.0, 0.0, 6.0)]),
     Turn("Chest", &[k(0.0, -26.0, 0.0, 8.0)]),
-    Turn("Head", &[k(0.0, -16.0, 0.0, 10.0)]),
+    Turn("Head", &[k(0.0, 10.0, 0.0, 10.0)]),
     Turn("Arm*", &[k(0.0, 50.0, 0.0, 30.0)]),
     Shift("FootR", &[k(0.0, 0.1, 0.0, -0.25)]),
     Shift("FootL", &[k(0.0, -0.1, 0.0, 0.25)]),
@@ -180,7 +188,7 @@ fn real(b: &Boss) -> bool {
     b.max > 1.0
 }
 
-/// 뿔의 빛이 꺼져 진짜가 가짜 틈에 숨은 때.
+/// 왕관의 빛이 꺼져 진짜가 가짜 틈에 숨은 때.
 fn hidden(b: &Boss) -> bool {
     real(b) && b.act == act::TRICK && !tell(b) && b.dazed == 0 && b.hp > 0.0
 }
@@ -300,13 +308,15 @@ fn turn(h: &mut Hands, bone: &str, by: Quat) {
     h.turn(bone, x.to_degrees(), y.to_degrees(), z.to_degrees());
 }
 
-/// 무거운 숨. 가슴이 오르내리면 두 칼날이 늦게 따라온다.
+/// 무거운 숨. 가슴이 오르내리면 두 주먹이 늦게 따라온다.
 fn idle(h: &mut Hands, c: f32, weight: f32) {
     let w = weight;
     h.shift("Hips", 0.0, ((c * 1.5).sin() * 0.03 - 0.05) * w, 0.0);
     h.turn("Chest", (c * 1.5 - 0.4).sin() * 2.0 * w, (c * 0.7).sin() * 4.0 * w, (c * 0.75).sin() * 1.5 * w);
     h.turn("Head", (c * 1.5 - 1.0).sin() * 2.5 * w, (c * 0.7 - 0.8).sin() * 9.0 * w, 0.0);
     h.turn("Arm*", (c * 1.5 - 0.9).sin() * 2.5 * w, 0.0, (c * 1.5 - 0.6).sin() * 2.0 * w);
+    // 눈동자는 머무르다 홱 옮겨 간다.
+    h.turn("Eye", 0.0, ((c * 0.9).sin() * 5.0).clamp(-1.0, 1.0) * 9.0 * w, 0.0);
 }
 
 pub fn pose(b: &Boss, m: &Moves, h: &mut Hands) {
@@ -327,10 +337,10 @@ pub fn pose(b: &Boss, m: &Moves, h: &mut Hands) {
         h.shift(bone, turn.sin() * 0.10, (turn * 1.7).sin() * 0.09, turn.cos() * 0.10);
         h.turn(bone, 0.0, c * 50.0, 0.0);
     }
-    // 이따금 눈의 빛이 꺼졌다 켜진다.
+    // 이따금 눈을 깜박인다. 화가 나면 눈꺼풀이 내려와 눈매가 사나워진다.
     let shut = ramp(0.1, 0.0, (c % 3.9 - 0.1).abs()).max(if b.dazed > 0 && real(b) { 0.55 } else { 0.0 });
-    let angry = if b.rage() && b.hp > 0.0 { 1.25 } else { 1.0 };
-    h.size("Eye", angry, angry * (1.0 - shut * 0.9), 1.0);
+    let angry = if b.rage() && b.hp > 0.0 { 14.0 } else { 0.0 };
+    h.turn("Lid", (OPEN - angry) * (1.0 - shut), 0.0, 0.0);
     let step = if matches!(b.act, act::DANCE | act::CAROUSEL) || m.talk || b.hp <= 0.0 { 0.0 } else { (m.turn.abs() / 2.0).min(1.0) };
     stand.settle(h, c, step);
 }
@@ -339,22 +349,24 @@ fn strike(b: &Boss, m: &Moves, h: &mut Hands, stand: &mut Stand, c: f32) {
     let t = b.ticks as f32;
     let n = b.level as usize - 1;
     if m.guest {
-        // 커다란 칼날을 조심조심 흔든다.
+        // 커다란 주먹을 조심조심 흔든다.
         h.play(REST, 0.0, 1.0);
         idle(h, c, 1.0);
-        h.turn("ArmL", 0.0, 0.0, -96.0 + (c * 4.0).sin() * 10.0);
+        h.turn("ArmL", 0.0, 0.0, -72.0);
+        h.turn("ForeL", 0.0, 0.0, -84.0 + (c * 4.0).sin() * 14.0);
         h.turn("Chest", 0.0, 0.0, 5.0);
         h.turn("Head", 0.0, 0.0, (c * 2.0).sin() * 7.0);
         return;
     }
     if b.hp <= 0.0 {
-        // 뿔이 떨어져 나간 이마를 숙이고, 두 칼날을 바닥에 내려놓은 채 주저앉는다. 공중에서 졌으면 내려온다.
+        // 왕관이 벗겨진 이마를 숙이고, 두 주먹을 바닥에 내려놓은 채 주저앉는다. 공중에서 졌으면 내려온다.
         stand.loft *= 1.0 - ramp(0.0, 0.6, m.since);
         let sob = (c * 5.0).sin() * (c * 1.2).sin().max(0.0);
         h.shift("Hips", 0.0, -0.66, 0.0);
         h.turn("Chest", -14.0 + sob * 2.0, 0.0, 0.0);
-        h.turn("Head", -10.0 + sob * 2.5, (c * 0.8).sin() * 9.0, 6.0);
-        h.turn("Arm*", 58.0, 0.0, 26.0);
+        h.turn("Head", -2.0 + sob * 2.5, (c * 0.8).sin() * 9.0, 6.0);
+        h.turn("Eye", -14.0, 0.0, 0.0);
+        h.turn("Arm*", 40.0, 0.0, 18.0);
         h.shift("Foot*", 0.12, 0.0, -0.3);
         h.pose.dials[HEAT] = -0.3;
         return;
@@ -364,15 +376,19 @@ fn strike(b: &Boss, m: &Moves, h: &mut Hands, stand: &mut Stand, c: f32) {
         let roll = c * 3.2;
         h.turn("Chest", 0.0, 0.0, roll.cos() * 4.0);
         h.turn("Head", roll.sin() * 8.0, 0.0, roll.cos() * 12.0);
+        h.turn("Eye", roll.sin() * 18.0, roll.cos() * 18.0, 0.0);
         return;
     }
     if m.talk {
-        // 큰 칼날 둘을 앞에 모으고, 얼굴 앞에 띄운 손거울 뒤로 숨는다.
+        // 큰 주먹에 쥔 조그만 손거울을 얼굴 곁에 들고, 거울과 상대를 번갈아 흘끔거린다.
         h.play(REST, 0.0, 1.0);
         idle(h, c, 0.7);
         h.turn("Chest", -6.0, 0.0, 0.0);
         h.turn("Head", (c * 4.4).sin() * 2.0, -8.0 + (c * 0.8).sin() * 7.0, -6.0 + (c * 1.6).sin() * 4.0);
-        h.turn("Arm*", 20.0, 16.0, -4.0);
+        h.turn("ArmR", 14.0, -14.0, 0.0);
+        h.turn("ForeR", 66.0, 0.0, 0.0);
+        h.turn("ArmL", 12.0, -10.0, 4.0);
+        h.turn("Eye", 0.0, -20.0 * ramp(-0.3, 0.3, (c * 0.9).sin()), 0.0);
         h.pose.dials[GLASS] = ramp(0.0, 0.4, m.since);
         return;
     }
@@ -429,7 +445,7 @@ fn strike(b: &Boss, m: &Moves, h: &mut Hands, stand: &mut Stand, c: f32) {
             let lean = (ramp(4.0, 14.0, t) * (1.0 - 2.0 * hung) + ramp(60.0, 72.0, t) * (2.0 - 2.0 * dive)) * on;
             h.play(REST, 0.0, 1.0);
             idle(h, c, 1.0 - on);
-            // 파편이 있는 쪽 칼날로 내리친다.
+            // 파편이 있는 쪽 주먹으로 내리친다.
             let near = ramp(0.4, 0.6, dive);
             let (raise, down) = (ramp(2.0, 22.0, t) * on, ramp(61.0, 75.0, t) * on);
             let pull = coil(t, 75.0, 14.0, 10.0) * on;
@@ -486,7 +502,7 @@ fn strike(b: &Boss, m: &Moves, h: &mut Hands, stand: &mut Stand, c: f32) {
             h.shift("Chest", 0.0, (c * 17.0).sin().abs() * 0.035 * giggle, 0.0);
             h.turn("Head", (c * 17.0).sin() * 2.5 * giggle, 0.0, 0.0);
             if settled(b).is_none() && t > SHOW {
-                // 셋이 함께 칼날로 몸을 감싸고 뛴다. 누가 어디로 가는지는 몸짓에 드러나지 않는다.
+                // 셋이 함께 주먹으로 몸을 감싸고 뛴다. 누가 어디로 가는지는 몸짓에 드러나지 않는다.
                 let (long, every) = SWAP[n];
                 let hop = (((t - SHOW) % every / long).min(1.0) * std::f32::consts::PI).sin() * on;
                 h.turn("Arm*", hop * 34.0, hop * 30.0, 0.0);
@@ -530,7 +546,7 @@ fn strike(b: &Boss, m: &Moves, h: &mut Hands, stand: &mut Stand, c: f32) {
             stand.base = 180.0 + west * 44.0 * (2.0 * ((t - first) / (last - first)).clamp(0.0, 1.0) - 1.0) - m.yaw.to_degrees();
             h.play(REST, 0.0, over);
             h.play(LIFT, t - first, 1.0 - over);
-            // 줄마다 두 칼날을 뽑았다가 다시 꽂는다.
+            // 줄마다 두 주먹을 들었다가 다시 내리친다.
             let pull = coil(t, first + every, every, ROWS - 1.0);
             h.turn("Arm*", pull * 34.0, 0.0, 0.0);
             h.turn("Chest", pull * 14.0, 0.0, 0.0);
@@ -551,7 +567,7 @@ fn strike(b: &Boss, m: &Moves, h: &mut Hands, stand: &mut Stand, c: f32) {
             let stop = if b.level == 1 { 0.0 } else { ramp(half, half + 12.0, t) * (1.0 - ramp(half + REST_STOP, half + REST_STOP + 8.0, t)) };
             h.play(REST, 0.0, over);
             h.play(SPREAD, t - LIGHT, 1.0 - over);
-            // 멎은 동안 두 칼날을 내려 다시 힘을 모은다.
+            // 멎은 동안 두 주먹을 내려 다시 힘을 모은다.
             h.turn("Arm*", 0.0, 0.0, -40.0 * stop);
             h.shift("Hips", 0.0, -0.2 * stop, 0.0);
             idle(h, c, over);
@@ -560,7 +576,7 @@ fn strike(b: &Boss, m: &Moves, h: &mut Hands, stand: &mut Stand, c: f32) {
             h.play(REST, 0.0, 1.0);
             idle(h, c, 1.0);
             if b.awake {
-                // 뜻을 모르는 공격. 두 칼날을 벌려 빛을 부른다.
+                // 뜻을 모르는 공격. 두 주먹을 벌려 빛을 부른다.
                 let on = ramp(0.0, 16.0, t);
                 h.turn("Arm*", 30.0 * on, 0.0, 30.0 * on);
                 h.pose.dials[HEAT] = on;
@@ -576,7 +592,7 @@ fn strike(b: &Boss, m: &Moves, h: &mut Hands, stand: &mut Stand, c: f32) {
 /// 가짜와 똑같이 그릴 때 쓰는 뼈대.
 static TROUPE: LazyLock<Troupe> = LazyLock::new(Troupe::load);
 
-/// 칼날이 바닥이나 서로를 때린 뒤 흐른 틱과, 때린 자리가 바닥인지.
+/// 주먹이 바닥이나 서로를 때린 뒤 흐른 틱과, 때린 자리가 바닥인지.
 fn struck(b: &Boss) -> Option<(f32, bool)> {
     let (t, n) = (b.ticks as f32, b.level as usize - 1);
     if b.dazed > 0 || b.hp <= 0.0 || !b.awake {
@@ -615,7 +631,7 @@ pub fn draw(s: &mut Stage, b: &Boss, look: &Look, time: f32) {
     let at = look.model.w_axis.truncate();
     let calm = |s: &mut Stage| TROUPE.still(s, &Boss { pos: at, hp: b.hp / b.max, max: 1.0, dazed: 0, ..b.clone() }, at, time);
     if hidden(b) {
-        // 뿔의 빛이 꺼진 뒤에는 파편의 출렁임이나 움찔하는 몸으로도 들키지 않게, 가짜와 같은 길로 그린다.
+        // 왕관의 빛이 꺼진 뒤에는 파편의 출렁임이나 움찔하는 몸으로도 들키지 않게, 가짜와 같은 길로 그린다.
         return calm(s);
     }
     if vanish && real && b.ticks < gone && b.dazed == 0 {
@@ -636,11 +652,19 @@ pub fn draw(s: &mut Stage, b: &Boss, look: &Look, time: f32) {
     }
     let lit = b.flash > 21;
     let first = s.bones.len();
-    // 뿔이 곧 왕관이다. 지거나 들키면 떨어져 나간다.
-    let body: &[_] = if b.hp > 0.0 { &[Golem, GolemHorn] } else { &[Golem] };
-    look.coat(s, body, if lit { glare(true) } else { Vec3::ONE }, if lit { (GLOW, 0) } else { (CRYSTAL, FACET) });
+    // 밝은 돌이라 맞은 번쩍임을 그대로 받으면 줄눈까지 하얗게 날아간다.
+    look.coat(s, &[Golem], if lit { glare(true) * 0.55 } else { STONE }, if lit { (GLOW, 0) } else { (PLAIN, HEWN) });
+    // 지거나 들키면 왕관이 벗겨진다.
+    if b.hp > 0.0 {
+        // 금은 어두운 홀에서도 멀리서 읽혀야 한다.
+        look.coat(s, &[GolemCrown], if lit { glare(true) } else { Vec3::splat(0.9) }, (GLOW, 0));
+    }
     let heat = look.dials[HEAT];
-    look.coat(s, &[GolemCore], Vec3::splat((1.0 + heat * 0.25).max(0.45)), (GLOW, 0));
+    // 수정은 힘을 모으는 만큼 속에서 밝아지고, 지면 흐려진다.
+    let glow = (1.0 + heat * 0.45).max(0.4);
+    let crystal = |s: &mut Stage, shape, glow| look.coat(s, &[shape], if lit { glare(true) } else { Vec3::splat(glow) }, if lit { (GLOW, 0) } else { (CRYSTAL, FACET) });
+    crystal(s, GolemCrystal, glow);
+    crystal(s, GolemCore, glow * 1.2);
     // 숨어 있다가 비틀거리면, 출렁임 없던 몸에서 출렁이는 몸으로 섞어 튀지 않게 한다.
     let hush = look.spin[HUSH];
     if real && b.dazed > 0 && hush > 0.0 {
@@ -650,13 +674,14 @@ pub fn draw(s: &mut Stage, b: &Boss, look: &Look, time: f32) {
     }
 
     let small = look.frame("Hips").x_axis.length();
-    let (core, eye, horn) = (look.spot("Core", CORE), look.spot("Eye", EYE), look.spot("Head", HORN));
-    fx::sprite(s.out, core, (1.2 + heat * 0.6).max(0.5) * small, (hex(GOLD), (0.28 + heat * 0.2).max(0.08)), (0, 0.0, 0.0));
-    fx::sprite(s.out, eye, 0.8 * small, (hex(GOLD), if b.dazed > 0 { 0.15 } else { 0.5 }), (0, 0.0, 0.0));
+    let (core, eye, crown) = (look.spot("Core", CORE), look.spot("Eye", EYE), look.spot("Head", CROWN));
+    let light = hex(AQUA).lerp(hex(GOLD), heat.clamp(0.0, 1.0));
+    fx::sprite(s.out, core, (1.2 + heat * 0.6).max(0.5) * small, (light, (0.28 + heat * 0.2).max(0.08)), (0, 0.0, 0.0));
+    fx::sprite(s.out, eye, 0.9 * small, (light, if b.dazed > 0 { 0.08 } else { 0.25 }), (0, 0.0, 0.0));
     if real && b.hp > 0.0 && (tell(b) || vanish && b.ticks > gone) {
-        // 가짜 틈에서 멀리서도 가려낼 수 있게 진짜의 뿔만 금빛으로 타오른다.
-        fx::sprite(s.out, horn + Vec3::Y * 0.2, 2.8, (hex(GOLD), 0.8 + (time * 7.0).sin() * 0.15), (0, 0.0, 0.0));
-        let mut rig = Rig { material: GLOW, ..Rig::new(s.out, horn, Quat::IDENTITY) };
+        // 가짜 틈에서 멀리서도 가려낼 수 있게 진짜의 왕관만 금빛으로 타오른다.
+        fx::sprite(s.out, crown + Vec3::Y * 0.2, 2.8, (hex(GOLD), 0.8 + (time * 7.0).sin() * 0.15), (0, 0.0, 0.0));
+        let mut rig = Rig { material: GLOW, ..Rig::new(s.out, crown, Quat::IDENTITY) };
         for i in 0..6 {
             let around = Quat::from_rotation_y(i as f32 * TAU / 6.0 + time * 2.4);
             let size = 0.15 + (time * 5.0 + i as f32 * 2.0).sin() * 0.04;
@@ -671,7 +696,7 @@ pub fn draw(s: &mut Stage, b: &Boss, look: &Look, time: f32) {
         fx::sprite(s.out, foot, 1.0 + strong * 1.4, (hex(GOLD), strong), (0, 0.0, 0.0));
     }
     if let Some((age, down)) = struck(b) {
-        let tips = [("ForeR", TIP), ("ForeL", TIP * Vec3::new(-1.0, 1.0, 1.0))].map(|(bone, tip)| look.spot(bone, tip));
+        let tips = [("ForeR", FIST), ("ForeL", FIST * Vec3::new(-1.0, 1.0, 1.0))].map(|(bone, tip)| look.spot(bone, tip));
         let seed = b.ticks - age as u32;
         if down {
             let tips: &[Vec3] = if b.act == act::BUDS { &tips[..1] } else { &tips };
@@ -681,16 +706,13 @@ pub fn draw(s: &mut Stage, b: &Boss, look: &Look, time: f32) {
         }
     }
     if look.dials[GLASS] > 0.05 {
-        // 말하는 동안 얼굴 앞에 떠 있는 작은 손거울
-        let hold = look.dials[GLASS];
-        look.on(s, "Head", |rig| {
-            let sway = Quat::from_rotation_z((time * 1.6).sin() * 0.12) * Quat::from_rotation_y(0.2);
-            rig.turned(HandMirror, Vec3::new(0.62, 0.72 + (time * 1.3).sin() * 0.05, -1.15), sway, Vec3::splat(0.75 * hold), glare(lit));
-        });
+        // 말하는 동안 오른쪽 주먹에 쥔 손거울. 주먹이 기울어도 거울은 서 있고 얼굴을 비춘다.
+        let turn = look.model.to_scale_rotation_translation().1 * Quat::from_rotation_z((time * 1.6).sin() * 0.06) * Quat::from_rotation_y(0.35);
+        Rig::new(s.out, look.spot("ForeR", GRIP), turn).turned(HandMirror, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(0.8 * look.dials[GLASS]), glare(lit));
     }
 }
 
-/// 골렘의 가짜. 뿔이 빛나지 않고 늘 화면 쪽만 본다. 건드리면 뿔이 사라지고 부풀다가 터진다.
+/// 골렘의 가짜. 왕관이 빛나지 않고 늘 화면 쪽만 본다. 건드리면 왕관이 벗겨지고 부풀다가 터진다.
 pub fn double(s: &mut Stage, troupe: &Troupe, boss: Option<&Boss>, p: &Prop, at: Vec3, time: f32) {
     let Some(boss) = boss else { return };
     let ticks = p.ticks as f32;
@@ -723,7 +745,7 @@ mod tests {
     use sim::level::Level;
     use sim::{Input, World};
 
-    /// 규칙대로 싸울 때, 금빛 뿔의 빛이 꺼진 뒤의 진짜는 같은 틱의 가짜와 똑같이 그려진다. 들킨 가짜는 뿔이 없다.
+    /// 규칙대로 싸울 때, 금빛 왕관의 빛이 꺼진 뒤의 진짜는 같은 틱의 가짜와 똑같이 그려진다. 들킨 가짜는 왕관이 없다.
     #[test]
     fn doubles_match_the_golem() {
         let troupe = Troupe::load();
@@ -764,11 +786,43 @@ mod tests {
                     let mut caught = p.clone();
                     (caught.hp, caught.life) = (0.0, p.ticks + SWELL);
                     let caught = fake(&caught);
-                    assert!(!caught.0.iter().any(|part| part.3 == GolemHorn as u32));
+                    assert!(!caught.0.iter().any(|part| part.3 == GolemCrown as u32));
                     seen += 1;
                 }
             }
             assert!(seen > 100, "세기 {level}: 속임수를 {seen}번 보았다");
+        }
+    }
+
+    /// 바닥을 내리치는 틱에 주먹이 바닥에 닿아 있다. 튀는 조각이 허공이나 바닥 속에서 나지 않는다.
+    #[test]
+    fn slams_reach_the_floor() {
+        let troupe = Troupe::load();
+        let bones = crate::puppet::Bones::load(crate::shapes::GOLEM, "Golem");
+        let start = World::new(Level::of(Place::Crystal)).level.floor.and_then(|f| f.boss).expect("보스");
+        // 지면 두 주먹을 바닥에 내려놓고 있다.
+        let lost = Boss { hp: 0.0, awake: true, ..start.clone() };
+        let mut skin = vec![];
+        troupe.still(&mut Stage { out: &mut vec![], bones: &mut skin }, &lost, lost.pos, 1.0);
+        for (fist, side) in [("ForeR", 1.0), ("ForeL", -1.0)] {
+            let i = bones.names.iter().position(|n| n == fist).expect("팔");
+            let high = skin[i].transform_point3(FIST * Vec3::new(side, 1.0, 1.0)).y - SOLE.y;
+            assert!((-0.2..0.2).contains(&high), "진 자세 {fist}: {high:.2}");
+        }
+        for level in 1..=3u32 {
+            let row = ROW[level as usize - 1] as u32;
+            for (act, ticks, fists) in [(act::VANISH, blink(&start) + 13, &["ForeR", "ForeL"][..]), (act::BUDS, 20, &["ForeR"]), (act::SPEAR, 60 + row, &["ForeR", "ForeL"]), (act::SPEAR, 60 + row * 3, &["ForeR", "ForeL"])] {
+                let b = Boss { act, level, ticks, awake: true, ..start.clone() };
+                assert!(struck(&b).is_some_and(|s| s.0 == 0.0 && s.1), "{act} {ticks}");
+                let mut skin = vec![];
+                troupe.still(&mut Stage { out: &mut vec![], bones: &mut skin }, &b, b.pos, 1.0);
+                for fist in fists {
+                    let side = if fist.ends_with('L') { -1.0 } else { 1.0 };
+                    let i = bones.names.iter().position(|n| n == fist).expect("팔");
+                    let high = skin[i].transform_point3(FIST * Vec3::new(side, 1.0, 1.0)).y - SOLE.y;
+                    assert!((-0.2..0.25).contains(&high), "동작 {act} 세기 {level} 틱 {ticks} {fist}: {high:.2}");
+                }
+            }
         }
     }
 

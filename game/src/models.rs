@@ -1208,7 +1208,7 @@ fn spoils(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t: f
 fn friends(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, troupe: &Troupe, world: &World, floor: &Floor, time: f32) {
     for folk in &floor.folks {
         let first = out.len();
-        // 체력이 없는 보스는 화내지 않고, 반짝은 금빛 뿔도 없다.
+        // 체력이 없는 보스는 화내지 않고, 반짝은 금빛 왕관도 없다.
         let calm = |place, height: f32| Boss { facing: Vec3::Z, ..Boss::new(place, folk.pos + Vec3::Y * height, 1.0, 0.0) };
         match folk.who {
             Speaker::Boss(Place::Garden) => {
