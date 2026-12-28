@@ -187,7 +187,7 @@ impl Pool {
         self.until > tick
     }
 
-    fn full(&self) -> bool {
+    pub(crate) fn full(&self) -> bool {
         self.level >= 0.9
     }
 }
@@ -297,7 +297,7 @@ pub enum Mark {
 
 impl Block {
     /// `p`에서 가장 가까운 겉면의 점.
-    fn nearest(&self, p: Vec3) -> Vec3 {
+    pub(crate) fn nearest(&self, p: Vec3) -> Vec3 {
         let local = self.rot.inverse() * (p - self.center);
         self.center + self.rot * local.clamp(-self.half, self.half)
     }

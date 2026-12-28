@@ -839,6 +839,11 @@ fn court(l: &mut Level) {
     }
 }
 
+/// 회오리에 떠야 닿는 장치인지.
+pub(crate) fn raised(group: usize) -> bool {
+    [BANK, DAM].contains(&group)
+}
+
 /// 쏘는 종.
 pub(crate) fn bell(group: usize, pos: Vec3, hold: Option<u32>) -> Switch {
     Switch { kind: SwitchKind::Target, group, pos, solo_pos: pos, on_until: 0, hold, order: None, fill: 0 }

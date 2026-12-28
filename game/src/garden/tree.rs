@@ -7,6 +7,7 @@ use sim::rooms::maw;
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 use super::{LEAVES, SPANS};
+use crate::fx;
 use crate::rooms::candles;
 use crate::models::{Rig, hex, instance, random};
 use crate::theatre::{self, PROUD, stone};
@@ -146,6 +147,14 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
                 stone(out, TreeSocket, snag + Vec3::Y * PROUD * 2.0, Quat::IDENTITY, Vec3::ONE);
             }
         }
+    }
+    // 다음에 뛰어오를 가지를 밝힌다. 두 사람의 길이 같으면 한 번만 그린다.
+    let mut steps: Vec<_> = (0..2).filter_map(|i| sim::garden::tree::step(world, i)).collect();
+    steps.dedup();
+    for (top, wide) in steps {
+        let beat = 0.5 + 0.5 * (time * 3.0).sin();
+        fx::floor(out, top + Vec3::Y * 0.09, wide.min_element() * (0.7 + 0.12 * beat), (hex(0xffd98a), 0.55 + 0.35 * beat), (3, 0.0));
+        fx::sprite(out, top + Vec3::Y * 1.2, 1.6, (hex(0xffd98a), 0.5 + 0.2 * beat), (0, 0.0, 0.0));
     }
     theatre::winds(out, world, floor, Some(1), time, t);
 }

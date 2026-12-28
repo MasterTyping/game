@@ -13,6 +13,7 @@ use sim::rpg::{BAG, BAG_WIDE, BAG_CELLS, ELEMENTS, Element, Event, Hero, Party, 
 use sim::shop::Bond;
 use sim::spell::Spell;
 use sim::story::{Mood, Speaker};
+use sim::tips::Tip;
 use sim::{Choice, DT, GRAB_RADIUS, Special, World};
 
 use crate::{Device, door, forms, front, ring};
@@ -239,6 +240,9 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t:
         notices(ui, world, t, k, |p| spot(p).filter(inside));
         // 한 화면이면 두 사람의 안내를 모두 여기에 띄운다.
         let mine = if views.len() == 1 { &players[..] } else { players.get(n).map_or(&[][..], std::slice::from_ref) };
+        if !world.paused() && app.bars == 0.0 {
+            mine.iter().filter_map(|&i| world.tip(i)).for_each(|tip| target(ui, &tip, pose, (at, size), k));
+        }
         if !world.paused() && app.bars == 0.0 {
             learned(ui, world, mine, devices, pad, at, size, t, k);
         }
@@ -949,6 +953,16 @@ fn offer(ui: &mut Ui, world: &World, i: usize, device: Option<Device>, pad: &Bin
                     Deed::Next => &b.next,
                     _ => &b.other,
                 };
+                // 짝의 몫이면 장치 위의 표만 남긴다. 고른 원소가 다르면 바꾸는 버튼부터 보인다.
+                if let Some(spell) = world.tip(i).filter(|_| deeds.is_empty()).and_then(|t| t.spell).filter(|&s| world.own(i, s)) {
+                    let element = spell.element();
+                    let cast = if Spell::of(element, i) == spell { &b.spell } else { &b.other };
+                    if world.element(i) == Some(element) {
+                        show(ui, &[], &[cast]);
+                    } else {
+                        show(ui, emblem(element).map(Mark::Sheet).as_slice(), &[&b.next, cast]);
+                    }
+                }
                 if !deeds.is_empty() {
                     // 원소를 바꿀 때는 무엇으로 바꿀지도 보인다. 여기서 바꿀 것은 물뿐이다.
                     let water = deeds.contains(&Deed::Next).then(|| emblem(Element::Water)).flatten().map(Mark::Sheet);
@@ -963,6 +977,24 @@ fn offer(ui: &mut Ui, world: &World, i: usize, device: Option<Device>, pad: &Bin
     let enough = world.party.purse >= price;
     // 모자라면 버튼이 사라지고 값이 붉어진다.
     card(ui, name, about, (key, &fill("{0}냥", &[&price])), enough, at, size, k);
+}
+
+/// 알리는 장치의 위에 뜨는 표. 화면 밖이면 가장자리에서 그쪽을 가리킨다.
+fn target(ui: &mut Ui, tip: &Tip, pose: Pose, rect: Rect, k: f32) {
+    let (low, high) = (rect.0 + Vec2::new(44.0, 210.0) * k, rect.0 + rect.1 - Vec2::new(44.0, 190.0) * k);
+    // 화면이 나뉘고 합쳐지는 동안에는 놓을 자리가 없다.
+    if high.cmple(low).any() {
+        return;
+    }
+    let (p, away) = beacon(pose, rect, tip.at + Vec3::Y * 1.6, (low, high));
+    if let Some(turn) = away {
+        ui.text("•", p + Vec2::from_angle(turn) * 27.0 * k - Vec2::Y * 14.0 * k, 24.0 * k, rgba(LEAF[1], 1.0), Align::Center);
+    }
+    ui.medal(p, 36.0 * k, k, Vec4::ONE);
+    match tip.spell.and_then(|s| emblem(s.element())) {
+        Some(icon) => ui.icon(icon, p - 12.0 * k, 24.0 * k, Vec4::ONE),
+        None => { ui.text("!", p - Vec2::Y * 13.0 * k, 23.0 * k, rgba(RUST, 1.0), Align::Center); }
+    }
 }
 
 /// 물건의 이름과 하는 일.
