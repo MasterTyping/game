@@ -523,6 +523,7 @@ pub(super) fn deed(w: &mut World, i: usize, deed: Deed) {
     let way = if pos.z > r.at.z { 1.0 } else { -1.0 };
     w.notify(Event::Cue(SLAM), foot);
     r.hits[i] = Some(tick);
+    let was = r.goal;
     match r.kind {
         Kind::Heavy if !alone && !r.hits.iter().all(|h| h.is_some_and(|h| tick - h < slam::TOGETHER)) => {}
         Kind::Still | Kind::Heavy => r.goal = Some(r.goal.unwrap_or(0.0) + way * FRAC_PI_3),
@@ -531,6 +532,10 @@ pub(super) fn deed(w: &mut World, i: usize, deed: Deed) {
             let step = (r.angle * way / FRAC_PI_2 + 0.03).floor() + 1.0;
             (r.goal, r.held) = (Some(step * FRAC_PI_2 * way), tick + JAM[1] + 60);
         }
+    }
+    // 둘이 함께 찍어야 하는 탑을 혼자 찍으면 구르지 않으므로 알리지 않는다.
+    if r.goal != was && r.goal != Some(r.angle) {
+        w.notify(Event::Cue(LOOSE), r.at.with_x(foot.x) - Vec3::Y * REACH);
     }
     w.level.floor_mut().heart.road.rolls[n] = r;
 }

@@ -1254,7 +1254,11 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
         return heard;
     }
     heard.extend(world.notices.iter().filter(|n| n.tick == now.tick).map(|n| match n.event {
-        Event::Pop(_) | Event::Crash(_) => Effect::Pop,
+        Event::Pop(_) => Effect::Pop,
+        // 심장의 둘째 모습부터는 돌이 아니라 물이 떨어진다.
+        Event::Crash(_) if world.place() == Place::Heart && world.level.floor.as_ref().and_then(|f| f.boss.as_ref()).is_some_and(|b| b.form() > 1) => Effect::Pop,
+        Event::Crash(size) if size > 1.0 => Effect::Blast,
+        Event::Crash(_) => Effect::Boot,
         Event::Damage(_) => Effect::Hit,
         Event::Weak(_) => Effect::Weak,
         Event::Guarded => Effect::Locked,

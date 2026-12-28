@@ -1,12 +1,18 @@
 //! 부딪치는 순간의 무게. 규칙은 그대로 두고 화면을 잠깐 멈추고 흔들며 패드를 울린다.
 //!
-//! 세기는 `weigh`와 `felt` 두 곳에서만 정한다. 그림은 `fx.rs`가, 소리는 `effects`가 맡는다.
+//! 세기는 `weigh`와 `cued`와 `felt` 세 곳에서만 정한다. 그림은 `fx.rs`가, 소리는 `effects`가 맡는다.
 
 use gilrs::ff::{BaseEffect, BaseEffectType, Effect, EffectBuilder, Repeat, Replay, Ticks};
 use gilrs::{GamepadId, Gilrs};
 use glam::Vec3;
 use sim::camera::Pose;
+use sim::castle::Place;
+use sim::clock::{belfry, echo, sway, tune};
+use sim::crystal::{falls, light};
+use sim::heart::slam;
 use sim::rpg::Event;
+use sim::shop::cue as shop;
+use sim::throne::{listen, steps};
 use sim::{DT, Input, State, World};
 
 use crate::Before;
@@ -27,7 +33,7 @@ const fn blow(stop: u32, shake: f32, buzz: f32, ticks: u32) -> Option<Blow> {
 }
 
 /// 규칙이 알린 일의 무게. 자주 일어나는 것은 가볍게 둔다.
-fn weigh(event: Event) -> Option<Blow> {
+fn weigh(event: Event, place: Place) -> Option<Blow> {
     match event {
         Event::Damage(_) => blow(2, 0.05, 0.25, 4),
         Event::Weak(_) => blow(4, 0.13, 0.5, 6),
@@ -45,7 +51,99 @@ fn weigh(event: Event) -> Option<Blow> {
         Event::Saved | Event::Heal(_) => blow(0, 0.0, 0.2, 8),
         Event::Pick => blow(0, 0.0, 0.15, 2),
         Event::Slip | Event::Fizzle | Event::Locked(_) => blow(0, 0.0, 0.15, 3),
-        Event::Cue(_) | Event::Pop(_) | Event::Bought | Event::Sleep | Event::Whistle => None,
+        Event::Cue(n) => cued(place, n),
+        Event::Pop(_) | Event::Bought | Event::Sleep | Event::Whistle => None,
+    }
+}
+
+/// 층의 장치가 알린 일의 무게. 번호는 층마다 다르다. 여기 없는 것은 소리와 그림만으로 족하다.
+fn cued(place: Place, n: u8) -> Option<Blow> {
+    match place {
+        Place::Garden | Place::Rooms => match n {
+            // 갓털에 매달리고, 바람에 떠밀리고, 잔에 들고, 제 바람에 밀린다.
+            0 => blow(0, 0.0, 0.2, 5),
+            1 => blow(0, 0.04, 0.3, 5),
+            2 => blow(0, 0.12, 0.45, 14),
+            3 => blow(0, 0.0, 0.25, 6),
+            // 활주와 별씨 다툼: 떠남, 레일, 뜀, 종, 부딪침, 나팔, 별씨 둘.
+            4 => blow(0, 0.1, 0.5, 20),
+            5 => blow(0, 0.0, 0.12, 5),
+            6 => blow(0, 0.0, 0.18, 3),
+            7 => blow(2, 0.08, 0.5, 8),
+            8 => blow(4, 0.2, 0.75, 12),
+            9 => blow(0, 0.12, 0.5, 20),
+            10 => blow(0, 0.0, 0.18, 2),
+            11 => blow(0, 0.0, 0.35, 6),
+            _ => None,
+        },
+        Place::Clock => match n {
+            // 태엽의 한 칸, 걸쇠, 멈춤쇠, 헛침, 마개가 부서짐, 종, 버티는 태엽.
+            0 => blow(0, 0.0, 0.14, 2),
+            1 => blow(0, 0.0, 0.4, 5),
+            2 => blow(0, 0.07, 0.45, 7),
+            3 => blow(0, 0.04, 0.3, 4),
+            4 => blow(4, 0.36, 0.85, 22),
+            5 => blow(4, 0.28, 0.7, 26),
+            6 => blow(0, 0.03, 0.3, 6),
+            tune::WRONG => blow(0, 0.04, 0.3, 5),
+            echo::HOLD => blow(0, 0.0, 0.2, 4),
+            echo::CAST => blow(0, 0.04, 0.35, 10),
+            belfry::SNAP => blow(4, 0.5, 0.8, 20),
+            // 24틱마다 온다. 종이 뒤에 바짝 붙을수록 가까워서 세다.
+            belfry::ROLL => blow(0, 0.4, 0.6, 10),
+            belfry::WEDGE => blow(6, 1.0, 1.0, 30),
+            belfry::BRIDGE => blow(2, 0.5, 0.6, 14),
+            sway::RUNG => blow(5, 0.7, 0.85, 36),
+            _ => None,
+        },
+        Place::Crystal => match n {
+            light::cue::FREEZE => blow(0, 0.09, 0.4, 10),
+            light::cue::SHATTER => blow(0, 0.14, 0.45, 8),
+            light::cue::EYE => blow(0, 0.14, 0.5, 18),
+            light::cue::GRIP => blow(0, 0.0, 0.25, 3),
+            falls::SPLASH => blow(0, 0.1, 0.55, 12),
+            // 물이 그치고 돌다리가 솟는다.
+            falls::OPENED => blow(3, 0.5, 0.8, 40),
+            _ => None,
+        },
+        Place::Heart => match n {
+            // 찍은 몸은 `felt`에서 이미 덜컥한다. 헛찍은 것과 굴린 것은 `LOOSE`가 가른다.
+            slam::SLAM => blow(0, 0.12, 0.5, 8),
+            slam::CATCH => blow(4, 0.5, 0.7, 10),
+            slam::LOOSE => blow(4, 0.4, 0.7, 15),
+            slam::CREAK => blow(0, 0.03, 0.25, 6),
+            slam::SNAG => blow(0, 0.15, 0.3, 6),
+            slam::DROPPED => blow(3, 0.7, 0.75, 20),
+            _ => None,
+        },
+        Place::Throne => match n {
+            // 걸음마다 오는 돌판과 사슬은 가볍다.
+            0 => blow(0, 0.05, 0.35, 5),
+            1 => blow(0, 0.03, 0.3, 4),
+            steps::DONE => blow(0, 0.1, 0.45, 16),
+            n if (steps::PIPES[0]..steps::PIPES[1] + steps::SCALE).contains(&n) => blow(0, 0.0, 0.18, 8),
+            listen::CAUGHT => blow(0, 0.12, 0.6, 14),
+            listen::STAMP => blow(3, 0.3, 0.7, 14),
+            listen::HOME => blow(0, 0.1, 0.4, 10),
+            listen::UNVEIL => blow(0, 0.1, 0.35, 20),
+            _ => None,
+        },
+        // 돌아온 의자가 샘가에 앉는다.
+        Place::Hub => if n == 1 { blow(3, 0.26, 0.7, 14) } else { None },
+        Place::Shop => match n {
+            shop::THROW => blow(0, 0.06, 0.4, 6),
+            shop::KNOCK => blow(0, 0.1, 0.4, 5),
+            shop::LOW | shop::LAMP | shop::GRAB | shop::TAKE => blow(0, 0.0, 0.25, 4),
+            shop::HIGH | shop::TRUE | shop::PAID | shop::HOME => blow(0, 0.1, 0.5, 16),
+            shop::TIGHT => blow(2, 0.08, 0.5, 6),
+            shop::SEAL | shop::STAMP => blow(3, 0.18, 0.7, 12),
+            shop::SLAM | shop::SIGN => blow(4, 0.36, 0.9, 18),
+            shop::ROLL => blow(0, 0.02, 0.2, 6),
+            shop::RATTLE => blow(0, 0.05, 0.45, 14),
+            shop::SLIDE => blow(0, 0.06, 0.35, 40),
+            shop::VOID | shop::HANG | shop::SLIP => blow(0, 0.05, 0.35, 10),
+            _ => None,
+        },
     }
 }
 
@@ -77,8 +175,9 @@ fn felt(old: &sim::Player, new: &sim::Player) -> Option<Blow> {
 /// 이보다 가까우면 온전히 흔들리고, 먼 쪽에서는 흔들리지 않는다(m).
 const NEAR: f32 = 9.0;
 const FAR: f32 = 34.0;
-/// 한 번 흔들리는 틱과 1초에 떨리는 빠르기.
-const SHAKING: u32 = 20;
+/// 한 번 흔들리는 가장 짧은 틱과 1초에 떨리는 빠르기. 아주 무거운 것은 1m에 `LINGER`틱의 비율로 더 오래 떤다.
+const SHAKING: f32 = 20.0;
+const LINGER: f32 = 40.0;
 const SPEED: f32 = 78.0;
 /// 여럿이 겹쳐도 이보다 크게 흔들리지 않는다.
 const MOST: f32 = 0.5;
@@ -92,6 +191,12 @@ struct Jolt {
     who: usize,
     shake: f32,
     age: u32,
+}
+
+impl Jolt {
+    fn long(&self) -> f32 {
+        (self.shake * LINGER).max(SHAKING)
+    }
 }
 
 #[derive(Default)]
@@ -116,7 +221,7 @@ impl Punch {
         self.still = self.stop > 0;
         self.since += 1;
         self.jolts.iter_mut().for_each(|j| j.age += 1);
-        self.jolts.retain(|j| j.age < SHAKING);
+        self.jolts.retain(|j| (j.age as f32) < j.long());
         self.buzzing.iter_mut().for_each(|b| b.1 = b.1.saturating_sub(1));
         if self.still {
             self.stop -= 1;
@@ -151,9 +256,9 @@ impl Punch {
         };
         let bodies = world.players.iter().map(|p| p.as_ref());
         for notice in world.notices.iter().filter(|n| n.tick == world.tick) {
-            let Some(blow) = weigh(notice.event) else { continue };
-            // 다친 것은 다친 사람만 크게 느낀다.
-            let own = matches!(notice.event, Event::Hurt(_) | Event::Pick | Event::Heal(_) | Event::Locked(_) | Event::Slip | Event::Cast(_));
+            let Some(blow) = weigh(notice.event, world.place()) else { continue };
+            // 다친 것은 다친 사람만 크게 느끼고, 화면을 흔들지 않는 가벼운 신호는 가까운 사람의 손에만 온다.
+            let own = matches!(notice.event, Event::Cue(_)) && blow.shake == 0.0 || matches!(notice.event, Event::Hurt(_) | Event::Pick | Event::Heal(_) | Event::Locked(_) | Event::Slip | Event::Cast(_));
             let away = |i: usize| world.players[i].as_ref().map_or(f32::MAX, |p| p.pos.distance(notice.pos));
             let whose = usize::from(away(1) < away(0));
             stop = stop.max(if away(whose) < FAR { blow.stop } else { 0 });
@@ -189,7 +294,7 @@ impl Punch {
                 None => 0.0,
             };
             let age = j.age as f32 + t;
-            let left = (1.0 - age / SHAKING as f32).max(0.0).powi(2);
+            let left = (1.0 - age / j.long()).max(0.0).powi(2);
             let beat = age * DT * SPEED;
             // 처음에는 아래로 덜컥 내려앉고, 그다음은 옆으로도 떤다.
             off += Vec3::new((beat * 0.83 + n as f32).sin() * 0.6, -(beat + 0.9).sin(), 0.0) * much * left;
@@ -294,6 +399,19 @@ mod tests {
         assert_eq!(off(&punch), 0.0);
         let (mut calm, buzz) = after(Event::Fanfare, true);
         assert!(!calm.hold([Input::IDLE; 2]) && off(&calm) == 0.0 && buzz[0].is_some());
+    }
+
+    /// 층마다 가장 무거운 일은 번호가 같아도 제 무게로 오고, 1초 안에 멎는다.
+    #[test]
+    fn every_floor_weighs_its_own_cues() {
+        let heavy = |place, n| cued(place, n).unwrap();
+        let bell = heavy(Place::Clock, belfry::WEDGE);
+        for (place, n) in [(Place::Garden, 8), (Place::Crystal, falls::OPENED), (Place::Heart, slam::DROPPED), (Place::Throne, listen::STAMP), (Place::Hub, 1), (Place::Shop, shop::SLAM)] {
+            let one = heavy(place, n);
+            assert!(one.stop > 0 && one.buzz.0 > 0.6 && one.shake < bell.shake, "{place:?} {n}");
+        }
+        assert!(cued(Place::Heart, slam::SLAM).unwrap().stop == 0 && cued(Place::Clock, sim::clock::tune::WRONG - 1).is_none());
+        assert!(Jolt { at: None, who: 0, shake: bell.shake, age: 0 }.long() <= 60.0);
     }
 
     /// 쉬지 않고 맞혀도 놀이의 1할 넘게 멈추지 않는다.

@@ -415,7 +415,12 @@ mod tests {
                 assert_eq!(w.reveal.is_some(), !calm, "{from:?}");
                 assert_eq!(standing(&w), n + 1);
                 // 꼭대기의 두 문에서는 마당에서 날아오지 않고 바로 사람에게 돌아온다.
-                while w.reveal.is_some() { w.step([IDLE; 2]) }
+                let mut seated = 0;
+                while w.reveal.is_some() {
+                    w.step([IDLE; 2]);
+                    seated += w.notices.iter().filter(|l| l.tick == w.tick && l.event == crate::Event::Cue(1)).count();
+                }
+                assert_eq!(seated, usize::from(!calm), "비추는 동안에 한 번 쿵 앉는다");
                 (0..3).for_each(|_| w.step([IDLE; 2]));
                 let far = w.cameras[0].eye().distance(w.players[0].as_ref().unwrap().pos);
                 assert!(n < 3 || far < 20.0, "{from:?} {far}");

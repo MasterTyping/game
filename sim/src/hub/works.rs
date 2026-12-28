@@ -42,6 +42,9 @@ pub(crate) fn step(w: &mut World) {
         // 마당의 바닥에서 꼭대기까지 날아 돌아오면 돌벽만 스친다. 바로 사람에게 돌아온다.
         w.cameras.iter_mut().for_each(|c| c.cut = true);
     }
+    if let Some((n, _)) = w.level.floor_mut().hub.landing.filter(|l| w.tick == l.1 + LANDING) {
+        w.notify(Event::Cue(1), chair(n).0);
+    }
     let Some(from) = w.level.floor_mut().hub.from.take() else { return };
     // 깬 층을 다시 다녀와도 의자는 이미 앉아 있다.
     let fresh = std::mem::replace(&mut w.party.chairs, w.party.cleared.len()) < w.party.cleared.len();
