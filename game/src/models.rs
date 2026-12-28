@@ -379,7 +379,7 @@ fn castle(out: &mut Vec<Instance>, floor: &Floor) {
 }
 
 /// 들고 부는 대롱. 끝의 고리가 무기마다 다르다.
-fn wand(out: &mut Vec<Instance>, at: Vec3, rot: Quat, weapon: usize) {
+pub(crate) fn wand(out: &mut Vec<Instance>, at: Vec3, rot: Quat, weapon: usize) {
     let mut rig = Rig::new(out, at, rot);
     let element = sim::rpg::WEAPONS[weapon].bubble.element;
     let (color, rings): (u32, &[(f32, f32, f32)]) = match weapon {
@@ -1872,7 +1872,7 @@ fn player(
     }
     if let Some(held) = held {
         let first = out.len();
-        wand(out, Vec3::ZERO, Quat::IDENTITY, world.heroes[i].weapon);
+        crate::arms::arm(out, Vec3::ZERO, Quat::IDENTITY, i, world.heroes[i].weapon);
         out[first..].iter_mut().for_each(|part| part.model = held * part.model);
     }
     let (path, life, _) = animator.marks();
