@@ -10,14 +10,15 @@ use crate::level::{EnemyKind, Level, Look, Switch, SwitchKind};
 use crate::rooms::{Bot, bell, plate, slide};
 use crate::rpg::{BOULDER, Skill};
 use crate::spell::{Spell, Whirl};
-use crate::{Input, RADIUS};
+use crate::tips::Tip;
+use crate::{Input, Player, RADIUS, World};
 
 pub(super) const WIDE: f32 = 48.0;
 const DEEP: [f32; 2] = [-24.0, 24.0];
 /// 줄기의 가운데. 아래의 자리는 모두 여기서부터 잰다.
 pub(super) const AXIS: f32 = 24.0;
 /// 들어서는 자리와 나오는 쪽.
-pub(super) const ENTER: (Vec3, Vec3) = (Vec3::new(AXIS - 5.0, 0.0, 20.5), Vec3::X);
+pub(crate) const ENTER: (Vec3, Vec3) = (Vec3::new(AXIS - 5.0, 0.0, 20.5), Vec3::X);
 /// 끝난 뒤 앞마당으로 나가는 문의 자리와 나오는 쪽. 나무 꼭대기에 있다.
 pub(super) const LEAVE: (Vec3, Vec3) = (Vec3::new(AXIS + 3.0, 50.0, -4.4), Vec3::Z);
 
@@ -235,13 +236,53 @@ pub(super) fn build(l: &mut Level, at: f32) {
     // 갱은 바깥에서 옆으로 본다. 나머지는 줄기를 가운데 두고 오르는 사람을 따라 돌고, 꼭대기에서는 물러나 하늘까지 담는다.
     l.zone(v(13.0, 11.9, 3.8), v(20.0, 22.0, 8.8), View::side(Vec3::NEG_X, v(16.5, 0.0, 0.0)));
     l.shot(v(-6.5, 49.5, -6.5), v(6.5, 60.0, 6.5), View::far(Vec3::NEG_Z, 19.0, 9.0, 1.0));
-    let around = Shot { back: 13.0, up: 4.5, ahead: 3.0, aim: 2.0, lens: 60.0, solid: true };
-    l.shot(v(-25.0, -20.0, -25.0), v(25.0, 60.0, 25.0), View::Chase { way: Way::Round { axis: shift, turn: 0.0 }, shot: around });
+    // 줄기만 보면 다음 가지가 화면 옆으로 밀려나므로, 오르며 도는 쪽을 비스듬히 본다. 북쪽 계단은 거꾸로 돈다.
+    let around = Shot { back: 12.5, up: 6.0, ahead: 3.0, aim: 2.0, lens: 62.0, solid: true };
+    l.shot(v(-25.0, 34.9, -25.0), v(5.0, 49.4, 7.5), View::Chase { way: Way::Round { axis: shift, turn: 0.35 }, shot: around });
+    l.shot(v(-25.0, -20.0, -25.0), v(25.0, 60.0, 25.0), View::Chase { way: Way::Round { axis: shift, turn: -0.6 }, shot: around });
     l.floor_mut().reveals.push((1, View::fixed(v(26.0, 4.0, 56.0), v(0.0, 25.0, 0.0))));
     // 깨어난 바람을 따라 눈이 줄기를 돌고, 걸린 바람이 닿은 데에서는 건너편에서 두 가지를 담고, 꼭대기에서는 올라온 길을 내려다본다.
     l.beat(CUP, 90, View::glide([v(-25.0, 36.0, 16.0), v(4.0, 38.0, 27.0)], [v(-10.0, 29.6, 5.0), v(6.0, 31.0, 6.0)]));
     l.beat(HELD, 90, View::glide([v(-27.0, 45.0, 22.0), v(-20.0, 47.0, 28.0)], [v(-9.0, 35.0, 6.0), v(-7.0, 35.0, 8.0)]));
     l.beat(TREE, 74, View::glide([v(6.0, 55.0, 17.0), v(14.0, 63.0, 25.0)], [v(0.0, 51.0, 0.0), v(0.0, 44.0, -3.0)]));
+}
+
+/// 지금 할 일. 나무는 한 줄로 이어지므로 멀리 있어도 알린다.
+pub(crate) fn tip(w: &World, i: usize) -> Option<Tip> {
+    let Some(floor) = &w.level.floor else { return None };
+    let shift = Vec3::X * (super::SPANS[1][0] + AXIS);
+    let on = |group| w.level.group_on(group, w.tick);
+    let held = floor.currents.iter().any(|c| c.stop == Some(SNAG + shift) && c.delivers());
+    let full = |n: usize| floor.pools.iter().any(|p| p.top == SPOTS[n].0 + shift && p.full());
+    let whirled = floor.spells.whirl.is_some();
+    let say = |at: Vec3, spell| Some(Tip { at: at + shift, spell });
+    if !on(ORB) {
+        say(ORB_SPOT, None)
+    } else if !on(ROOTED) {
+        if on(SEED) {
+            say(ROOT_STAKE, Some(Spell::Vine))
+        } else if w.own(i, Spell::Pillar) {
+            say(SEED_SPOT, Some(Spell::Pillar))
+        } else {
+            say(SEED_SPOT, None)
+        }
+    } else if !on(LEAP) {
+        if full(KNOT) { say(SPOTS[KNOT].0, Some(Spell::Frost)) } else { say(VANE_SPOT, Some(Spell::Gust)) }
+    } else if !on(CUP) {
+        if whirled { say(CUP_SPOT, Some(Spell::Jet)) } else { say(CUP_SPOT, Some(Spell::Whirl)) }
+    } else if !on(HELD) {
+        if held { say(SPOTS[WEST].0, None) } else { say(SNAG, Some(Spell::Pillar)) }
+    } else if !on(HIGH) {
+        if on(PRESS) || full(NORTH[1]) { say(SPOTS[NORTH[1]].0, Some(Spell::Frost)) } else { say(PRESS_SPOT, Some(Spell::Pillar)) }
+    } else if !on(CROWN) {
+        say(CROWN_SPOT, Some(Spell::Jet))
+    } else if !on(LAST) {
+        say(TOP_STAKE, Some(Spell::Vine))
+    } else if !on(TREE) {
+        say(Vec3::new(-3.5, 51.0, 1.0), None)
+    } else {
+        None
+    }
 }
 
 /// 다음에 디딜 가지. 갈라진 뒤에는 `goal`이 있는 계단으로, 아니면 갈림길로 돌아간다.
@@ -255,6 +296,58 @@ fn next(here: usize, goal: usize) -> usize {
     }
     let side = if SOUTH.contains(&here) { &SOUTH[..] } else { &NORTH };
     side.iter().position(|&n| n == here).filter(|&n| n > 0).map_or(FORTH, |n| side[n - 1])
+}
+
+/// 디디고 선 가지. 떠 있거나 곧 사라질 것을 디뎠으면 마지막으로 디딘 가지다.
+fn perch(p: &Player, shift: Vec3) -> usize {
+    let spot = |of: Vec3| {
+        let on = |&(_, &(top, wide)): &(usize, &(Vec3, Vec2))| (top.y - of.y).abs() < 1.8 && (of.x - top.x).abs() < wide.x / 2.0 + 0.6 && (of.z - top.z).abs() < wide.y / 2.0 + 0.6;
+        SPOTS.iter().enumerate().find(on).map(|s| s.0)
+    };
+    let foot = shift + Vec3::Y * RADIUS;
+    p.ground.and_then(|_| spot(p.pos - foot)).or_else(|| spot(p.safe - foot)).unwrap_or(GROUND)
+}
+
+/// 북쪽 웅덩이를 채우는 발판이 눌렸거나 이미 찼는지.
+fn pressed(w: &World) -> bool {
+    let north = SPOTS[NORTH[1]].0 + Vec3::X * (super::SPANS[1][0] + AXIS);
+    w.level.group_on(PRESS, w.tick) || w.level.floor.iter().flat_map(|f| &f.pools).any(|p| p.top.distance(north) < 0.1 && p.full())
+}
+
+/// 지금 가야 할 가지. 갈라진 뒤에는 1P가 남쪽, 2P가 북쪽을 맡는다. 혼자면 두 계단을 오간다.
+fn target(w: &World, i: usize) -> usize {
+    let on = |group| w.level.group_on(group, w.tick);
+    let duo = !w.solo();
+    let first = !duo || i == 0;
+    if !on(LEAP) {
+        WEST_HIGH
+    } else if !on(CUP) {
+        WEST
+    } else if !on(HIGH) {
+        if first && !(pressed(w) && !duo) { SOUTH[0] } else { NORTH[2] }
+    } else if !on(CROWN) {
+        if first { SOUTH[2] } else { NORTH[2] }
+    } else if duo && first {
+        if on(LAST) { TOP } else { SOUTH[2] }
+    } else {
+        NORTH[2]
+    }
+}
+
+/// `i`번 사람이 다음에 뛰어오를 가지의 윗면 가운데와 폭. 아직 나오지 않았거나 다 왔으면 없다.
+pub fn step(w: &World, i: usize) -> Option<(Vec3, Vec2)> {
+    let shift = Vec3::X * (super::SPANS[1][0] + AXIS);
+    let p = w.players[i].as_ref().filter(|p| p.active() && p.stream.is_none())?;
+    let on = |group| w.level.group_on(group, w.tick);
+    if !on(ROOTED) || on(TREE) {
+        return None;
+    }
+    let (here, goal) = (perch(p, shift), target(w, i));
+    let to = Some(next(here, goal)).filter(|_| here != goal)?;
+    // 바람길이 데려가는 사이는 뛰어서 건너지 못한다.
+    let ridden = (here, to) == (BURL, FORTH) || (here, to) == (WEST, FORTH);
+    let out = !HIDDEN.iter().any(|&(n, group)| n == to && !w.level.gates.iter().any(|g| g.group == group && g.t >= 1.0));
+    (out && !ridden).then_some((SPOTS[to].0 + shift, SPOTS[to].1))
 }
 
 /// 이 스킬을 맡은 사람인지. 혼자면 둘 다 쓴다.
@@ -310,14 +403,7 @@ pub(super) fn bot(bot: &Bot, at: f32) -> Input {
     let shift = Vec3::X * (at + AXIS);
     let q = p.pos - shift;
     let on = |group| bot.on(group);
-    let duo = !w.solo();
-    let first = !duo || bot.i == 0;
-    let spot = |of: Vec3| {
-        let on = |&(_, &(top, wide)): &(usize, &(Vec3, Vec2))| (top.y - of.y).abs() < 1.8 && (of.x - top.x).abs() < wide.x / 2.0 + 0.6 && (of.z - top.z).abs() < wide.y / 2.0 + 0.6;
-        SPOTS.iter().enumerate().find(on).map(|s| s.0)
-    };
-    // 떠 있거나 곧 사라질 것을 디뎠으면 마지막으로 디딘 가지에서 이어 간다.
-    let here = p.ground.and_then(|_| spot(q - Vec3::Y * RADIUS)).or_else(|| spot(p.safe - shift - Vec3::Y * RADIUS)).unwrap_or(GROUND);
+    let here = perch(p, shift);
     let foe = |input: Input| Input { attack: input.attack || sees_enemy(w, bot.i) && w.level.enemies.iter().any(|e| e.alive && e.pos.distance(p.pos) < 9.0 && (e.pos.y - p.pos.y).abs() < 1.5), ..input };
     let spells = &w.level.floor.as_ref().expect("방 안이다").spells;
     let under = w.level.ground_below(p.pos).filter(|g| g.dist < 4.0).map(|g| g.look);
@@ -347,21 +433,7 @@ pub(super) fn bot(bot: &Bot, at: f32) -> Input {
             if (top - q).with_y(0.0).length() < 9.0 { spring(bot, top + shift, wide) } else { near }
         });
     }
-    let pressed = on(PRESS) || w.level.floor.iter().flat_map(|f| &f.pools).any(|p| p.top == SPOTS[NORTH[1]].0 + shift && p.level > 0.9);
-    // 갈라진 뒤에는 1P가 남쪽, 2P가 북쪽을 맡는다. 혼자면 두 계단을 오간다.
-    let goal = if !on(LEAP) {
-        WEST_HIGH
-    } else if !on(CUP) {
-        WEST
-    } else if !on(HIGH) {
-        if first && !(pressed && !duo) { SOUTH[0] } else { NORTH[2] }
-    } else if !on(CROWN) {
-        if first { SOUTH[2] } else { NORTH[2] }
-    } else if duo && first {
-        if on(LAST) { TOP } else { SOUTH[2] }
-    } else {
-        NORTH[2]
-    };
+    let goal = target(w, bot.i);
     if here == goal {
         return match goal {
             WEST => cup(bot, shift, spells.whirl.as_ref()),

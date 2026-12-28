@@ -40,7 +40,7 @@ const DEEDS: [(Deed, &str); 10] = [
     (Deed::Other, "짝의 스킬 (혼자일 때)"),
 ];
 
-/// 저장할 때의 이름과 화면에 보이는 이름. 나가기에 쓰는 Select와 운영체제가 쓰는 가운데 버튼은 고를 수 없다.
+/// 저장할 때의 이름과 화면에 보이는 이름. 능력치 창과 나가기에 쓰는 Select와 운영체제가 쓰는 가운데 버튼은 고를 수 없다.
 const NAMES: [(Button, &str, &str); 17] = [
     (Button::South, "South", "A"),
     (Button::East, "East", "B"),
@@ -362,12 +362,13 @@ const HEADS: [(&str, u32); 4] = [("키보드 1P", DYES[0]), ("키보드 2P", DYE
 const NUMPAD: [&str; DEEDS.len()] = ["0", "1", "2", "3", "+", "7", "-", "9", "*", "/"];
 
 /// 바꿀 수 없는 것이 하는 일.
-fn fixed(binds: &Binds) -> [(&'static str, [String; 4]); 4] {
+fn fixed(binds: &Binds) -> [(&'static str, [String; 4]); 5] {
     let center = if binds.free(Button::RightThumb) { "R3" } else { "" };
     [
         ("움직이기", ["W A S D", "방향키", "8 4 5 6", "왼쪽 막대"].map(str::to_owned)),
         ("둘러보기", ["마우스", "", "", "오른쪽 막대"].map(str::to_owned)),
         ("시점 되돌리기", ["C, 마우스 가운데", "", "", center].map(str::to_owned)),
+        ("능력치와 가방", ["I", "=", ".", "Select"].map(str::to_owned)),
         // `FACES`의 차례다.
         ("바람, 물, 흙, 불 고르기", ["1 2 3 4".to_owned(), "7 8 9 0".to_owned(), String::new(), format!("{} + Y X A B", binds.label(Deed::Next))]),
     ]
@@ -375,7 +376,7 @@ fn fixed(binds: &Binds) -> [(&'static str, [String; 4]); 4] {
 
 /// 그 키보드 자리의 키를 `DEEDS`의 차례로 늘어놓는다. 1P는 마우스로도 공격한다.
 fn keyboard(set: usize) -> [String; DEEDS.len()] {
-    let Buttons { jump, mut attack, mut special, dash, roll, swap, menu, spell, next, other } = buttons(Some(Device::Keyboard(set)), &Binds::default());
+    let Buttons { jump, mut attack, mut special, dash, roll, swap, menu, spell, next, other, .. } = buttons(Some(Device::Keyboard(set)), &Binds::default());
     if set == 0 {
         attack = fill("{0}, 마우스 왼쪽", &[&attack]);
         special = fill("{0}, 마우스 오른쪽", &[&special]);
@@ -419,13 +420,13 @@ pub fn draw(ui: &mut Ui, console: &Console, binds: &Binds, pads: &[Pad], playing
     let cell = |ui: &mut Ui, at: Vec2, column: usize, text: &str, ink: Vec4| {
         ui.text(text, at + Vec2::new(COLUMNS[column], 2.0) * k, 17.0 * k, ink, Align::Right);
     };
-    let place = |n: usize| at + Vec2::new(40.0, 176.0 + n as f32 * 24.0) * k;
+    let place = |n: usize| at + Vec2::new(40.0, 176.0 + n as f32 * 22.8) * k;
     // 고를 수 있는 줄은 눌러 보는 줄, 표의 머리, 늘 같은 것, 바꿀 수 있는 것의 차례로 놓인다.
     HEADS.into_iter().enumerate().for_each(|(column, (text, color))| cell(ui, place(FIRST), column, text, rgba(color, 1.0)));
     let fixed = fixed(binds);
     for (n, (name, cells)) in fixed.iter().enumerate() {
         let at = place(FIRST + 1 + n);
-        ui.frame(Style::Row, at, Vec2::new(720.0, 22.0) * k, k, Vec4::ONE);
+        ui.frame(Style::Row, at, Vec2::new(720.0, 21.0) * k, k, Vec4::ONE);
         ui.text(name, at + Vec2::new(20.0, 2.0) * k, 17.0 * k, rgba(QUILL, 1.0), Align::Left);
         cells.iter().enumerate().for_each(|(column, text)| cell(ui, at, column, text, rgba(QUILL, 1.0)));
     }
@@ -435,7 +436,7 @@ pub fn draw(ui: &mut Ui, console: &Console, binds: &Binds, pads: &[Pad], playing
         // 바꿀 수 없는 줄은 고르지 않고 지나간다.
         let at = place(if n < FIRST { n } else { n + 1 + fixed.len() });
         let chosen = console.row == n;
-        ui.frame(if chosen { Style::Chosen } else { Style::Row }, at, Vec2::new(720.0, 22.0) * k, k, Vec4::ONE);
+        ui.frame(if chosen { Style::Chosen } else { Style::Row }, at, Vec2::new(720.0, 21.0) * k, k, Vec4::ONE);
         let deed = (FIRST..RESET).contains(&n).then(|| n - FIRST);
         let down = deed.is_some_and(|d| pads.iter().any(|p| p.down[d]));
         if down {
