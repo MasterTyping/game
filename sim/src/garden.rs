@@ -835,7 +835,7 @@ mod tests {
             on("뿌리의 이정표", spot(1, 16.9, 12.4, 13.0), &[TREE + 3], |w, i, _| pick(w, i, 1, &[], [14.5, 12.4, 11.5]), 60),
             on("서쪽 가지", spot(1, 8.8, 35.0, 11.1), GROWN, |w, i, _| pick(w, i, 1, &[[7.0, 36.0, 11.0]], [7.0, 35.0, 11.0]), 60),
             on("남쪽 가지", spot(1, 39.1, 42.0, 1.8), GROWN, |w, i, _| pick(w, i, 1, &[[41.0, 43.0, 2.0]], [41.0, 42.0, 2.0]), 60),
-            on("흙의 무기", spot(1, 36.2, 38.5, 11.9), GROWN, |w, i, t| hero(w, i).walk(if t < 40 { spot(1, 37.0, 38.5, 14.3) } else if t < 150 { spot(1, 40.2, 31.6, 14.3) } else { spot(1, 45.0, 31.6, 14.0) }), 240),
+            on("흙의 룬", spot(1, 36.2, 38.5, 11.9), GROWN, |w, i, t| hero(w, i).walk(if t < 40 { spot(1, 37.0, 38.5, 14.3) } else if t < 150 { spot(1, 40.2, 31.6, 14.3) } else { spot(1, 45.0, 31.6, 14.0) }), 240),
             // 풀밭. 여기서부터 x는 바퀴의 골짜기를 지난 자리에서 잰다.
             on("바퀴의 꼭대기", spot(2, 15.0, 0.0, -3.5), &[MEADOW + 7, MEADOW + 8, MEADOW + 9], |w, i, _| {
                 let bot = hero(w, i);
@@ -1151,7 +1151,7 @@ mod tests {
         let mut w = World::new(level());
         w.story = true;
         w.join(0);
-        // 나무 방에 흙의 무기가 놓이기 전에도 이 장면을 볼 수 있다.
+        // 나무 방에 흙의 룬이 놓이기 전에도 이 장면을 볼 수 있다.
         let at = Vec3::new(8.0, 0.5, 4.0);
         w.level.floor_mut().finds.push((at, BOULDER));
         put(&mut w, 0, at.x, at.y, at.z);

@@ -35,7 +35,7 @@ const THIEF: Speaker = Speaker::Boss(Place::Heart);
 pub(crate) const ENTER: &[Line] = &[
     wonder(One, "유리구슬마다 원소 조각이 갇혀 있다. 되찾은 것은 일부였구나."),
     shout(Princess, "저는 여기에 있습니다! 성이 많이 내려앉았으니 발밑을 조심하십시오!"),
-    shout(Keeper, "아래층의 모리일세! 먹구름은 바람, 쇠문은 불, 씨앗은 물의 무기네. 바꿔 가며 쓰게!"),
+    shout(Keeper, "아래층의 모리일세! 먹구름은 바람, 쇠문은 불, 씨앗은 물의 룬이네. 바꿔 가며 쓰게!"),
     cry(Shadow, "...정말 왔구나. 돌아가라. 아직은 늦지 않았다."),
     tease(Two, "올라와 보라더니, 이제는 돌아가라는군."),
     say(One, "여기까지 오는 소리를 모두 듣고 있었구나."),
@@ -1964,7 +1964,7 @@ mod tests {
         }
     }
 
-    /// 숨은 다락은 물의 무기가 있어야만 오른다.
+    /// 숨은 다락은 물의 룬이 있어야만 오른다.
     #[test]
     fn loft_needs_the_tide_wand() {
         for (weapon, reached) in [(GUST, false), (TIDE, true)] {

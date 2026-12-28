@@ -1278,11 +1278,11 @@ mod tests {
                 let (mut cuts, mut bolts) = (vec![], vec![]);
                 wave(&mut cuts, &weapon.bubble, Vec3::ZERO, Vec3::NEG_Z, birth, age, 1.0);
                 spell(&mut bolts, &weapon.bubble, Vec3::ZERO, Vec3::NEG_Z, weapon.bubble.radius * 2.0, age, 1.0);
-                assert!(cuts.len() < 40 && bolts.len() < 40, "{}: {} {}", weapon.name, cuts.len(), bolts.len());
-                assert!(cuts.iter().chain(&bolts).all(|i| i.model.is_finite() && i.color.is_finite()), "{}", weapon.name);
+                assert!(cuts.len() < 40 && bolts.len() < 40, "{}: {} {}", weapon.title, cuts.len(), bolts.len());
+                assert!(cuts.iter().chain(&bolts).all(|i| i.model.is_finite() && i.color.is_finite()), "{}", weapon.title);
                 for i in cuts.iter().filter(|i| i.material == TRAIL && i.shape == Box as u32) {
                     let tip = i.model.transform_point3(Vec3::Y * 0.5).truncate().length();
-                    assert!(tip < 0.75 + weapon.bubble.radius, "{}: {tip}", weapon.name);
+                    assert!(tip < 0.75 + weapon.bubble.radius, "{}: {tip}", weapon.title);
                 }
             }
         }

@@ -28,7 +28,7 @@ pub(crate) fn arm(out: &mut Vec<Instance>, at: Vec3, rot: Quat, who: usize, weap
 /// 상점과 바닥에서 함께 얻는 검과 지팡이. 앞(+Z)에서 보아 가운데에서 엇갈린다.
 pub(crate) fn pair(out: &mut Vec<Instance>, at: Vec3, rot: Quat, weapon: usize) {
     const SIZE: f32 = 0.66;
-    for (who, side, middle) in [(0, 1.0, 0.5), (1, -1.0, -0.6)] {
+    for (who, side, middle) in [(0, 1.0, 0.5), (1, -1.0, -0.8)] {
         // 검은 넓은 옆면을 앞으로 돌리고, 둘이 서로 파고들지 않게 앞뒤로 비킨다.
         let turn = rot * Quat::from_rotation_z(-side * 0.42) * if who == 0 { Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2) } else { Quat::IDENTITY };
         put(out, at + rot * Vec3::Z * side * 0.06 - turn * Vec3::Y * middle * SIZE, turn, SIZE, who, weapon);
@@ -47,5 +47,22 @@ fn put(out: &mut Vec<Instance>, at: Vec3, rot: Quat, size: f32, who: usize, weap
     for (&(shape, _), color) in KIT[first..first + 2].iter().zip([Vec3::ONE, hex(glow)]) {
         // 손에 들거나 상에 놓은 것이라, 눈앞에 와도 값표처럼 비우지 않는다.
         out.push(Instance { form: PRICED, ..instance(shape, at, rot, Vec3::splat(size), color.extend(1.0), PLAIN) });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 지팡이는 `anim`의 자세가 땅에 짚는 길이다. 짧으면 떠 보이고 길면 땅에 박힌다.
+    #[test]
+    fn every_staff_reaches_the_ground() {
+        let file = gltf::Gltf::from_slice(include_bytes!("../assets/arms.glb")).unwrap();
+        for n in 0..WEAPONS.len() {
+            let name = format!("Staff{n}");
+            let mesh = file.meshes().find(|m| m.name() == Some(&name)).expect("지팡이가 없다");
+            let low = mesh.primitives().map(|p| p.bounding_box().min[1]).fold(f32::MAX, f32::min);
+            assert!((low - crate::anim::FOOT.y).abs() < 0.02, "{name}: 발이 {low}에 있다");
+        }
     }
 }

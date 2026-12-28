@@ -53,7 +53,7 @@ pub(crate) const WON: &[Line] = &[
     say(Golem(Place::Crystal), "이름 없이 온 선물이었소. 안쪽은 벌써 닳아 있더군. 나보다 먼저, 오래 쓴 이가 있었소."),
     blush(Golem(Place::Crystal), "벗으면 한낱 돌덩이라, 아무도 보지 않을 줄 알았소."),
     smile(One, "지금도 보고 있습니다."),
-    ease(Golem(Place::Crystal), "물을 가져가시오. 물의 무기로 씨앗을 맞히면 발판이 자랄 것이오."),
+    ease(Golem(Place::Crystal), "물을 가져가시오. 물의 룬으로 씨앗을 맞히면 발판이 자랄 것이오."),
     say(Golem(Place::Crystal), "물은 거짓을 비추지 않소. 옛 언약이 그렇소. 그래서 나는 물을 피하고 거울만 보았소."),
     cry(Princess, "그 도둑은 밤마다 홀로 웁니다. 유리 너머로 다 들립니다."),
     wonder(One, "그 도둑이 공주님을 가두지 않았습니까?"),

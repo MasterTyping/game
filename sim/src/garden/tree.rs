@@ -97,7 +97,7 @@ const TOP: usize = 16;
 const NORTH: [usize; 3] = [17, 18, 19];
 /// 줄기 속에 숨어 있다가 같은 번호가 켜지면 나오는 가지.
 const HIDDEN: [(usize, usize); 11] = [(1, ROOTED), (2, ROOTED), (KNOT, LEAP), (BURL, CUP), (FORTH, CUP), (SOUTH[0], HELD), (NORTH[0], HELD), (NORTH[1], HIGH), (SOUTH[1], HIGH), (SOUTH[2], HIGH), (SOUTH[3], LAST)];
-/// 흙의 무기가 있는 선반. 돌기둥으로는 닿으므로 물받이를 채울 때까지 덮어 둔다.
+/// 흙의 룬이 있는 선반. 돌기둥으로는 닿으므로 물받이를 채울 때까지 덮어 둔다.
 const SHELF: Vec3 = Vec3::new(20.0, 31.6, 14.0);
 
 /// `at`은 방의 서쪽 끝 x다.

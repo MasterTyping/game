@@ -46,7 +46,7 @@ pub(crate) const BOSS: &[Line] = &[
     say(CLOCK, "거절한다. 이 태엽 열쇠를 꽂은 뒤로 불은 내 말을 듣는다. 창문을 닫아라. 바람은 질색이다."),
     tease(Speaker::Two, "방금 약점을 보고하셨군요."),
     blush(CLOCK, "...방금 한 말은 일지에서 빼라."),
-    shout(Speaker::One, "바람의 무기를 쓰자! 등의 태엽이 다 풀려 어지러워할 때를 노리자!"),
+    shout(Speaker::One, "바람의 룬을 쓰자! 등의 태엽이 다 풀려 어지러워할 때를 노리자!"),
 ];
 pub(crate) const WON: &[Line] = &[
     cry(CLOCK, "태엽이 다 풀렸다. 두건 쓴 이가 조용한 밤은 싫다기에, 며칠 밤을 앉지 않고 종을 쳤다."),
@@ -54,7 +54,7 @@ pub(crate) const WON: &[Line] = &[
     say(CLOCK, "노래가 있던 밤에도 잠깐은 고요했다. 노래는 '누가 이 밤을 지키나' 묻고, 꼭 열두 박 동안 멎었다."),
     say(Speaker::One, "누가 대답했습니까?"),
     ease(CLOCK, "아무도 없었다. 당직은 나였다. 나라도 대답해야 했다. ...불을 넘긴다. 꺼뜨리지 마라."),
-    smile(Speaker::One, "이어받겠습니다. 불의 무기라면 길을 막은 쇠문도 녹일 수 있겠습니다."),
+    smile(Speaker::One, "이어받겠습니다. 불의 룬이라면 길을 막은 쇠문도 녹일 수 있겠습니다."),
     say(Speaker::Princess, "아리입니다. 저는 성 꼭대기, 가장 큰 유리구슬 안에 있습니다."),
     say(Speaker::One, "다치신 데는 없습니까?"),
     blush(Speaker::Princess, "다친 데는 없습니다. 새 옷이 잘 어울리십니다."),

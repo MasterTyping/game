@@ -79,8 +79,8 @@ struct Strike {
     /// 공격이 떠나는 장면과, 휘두른 힘이 다하는 장면.
     hit: f32,
     end: f32,
-    /// 휘두른 힘으로 온몸이 도는 바퀴 수. x는 앞뒤, y는 좌우다.
-    spin: Vec2,
+    /// 휘두른 힘으로 온몸이 좌우로 도는 바퀴 수.
+    spin: f32,
     /// 솟는 높이와 내딛는 거리. 그림만 움직인다.
     hop: f32,
     lunge: f32,
@@ -90,9 +90,12 @@ struct Strike {
     slam: bool,
 }
 
-const STRIKE: Strike = Strike { clip: Clip::Hook, from: 2.0, coil: 6.0, hit: 7.7, end: 10.5, spin: Vec2::ZERO, hop: 0.0, lunge: 0.0, both: false, slam: false };
+const STRIKE: Strike = Strike { clip: Clip::Hook, from: 2.0, coil: 6.0, hit: 7.7, end: 10.5, spin: 0.0, hop: 0.0, lunge: 0.0, both: false, slam: false };
 
-/// 1P는 땅을 딛고 온몸의 무게를 싣고, 2P는 떠올라 돌며 가볍게 잇는다.
+/// 2P의 주문. 네 동작 모두 6장까지 감고 8장에 주문이 떠난다.
+const SPELL: Strike = Strike { from: 2.0, coil: 6.0, hit: 8.0, end: 12.0, ..STRIKE };
+
+/// 1P는 땅을 딛고 온몸의 무게를 싣는다. 2P는 지팡이 머리를 내지르고, 넓게 쓸고, 머리 위로 돌리며 돌고, 지팡이의 발로 땅을 찧는다.
 const COMBO: [[Strike; 4]; 2] = [
     [
         Strike { lunge: 0.16, ..STRIKE },
@@ -101,10 +104,10 @@ const COMBO: [[Strike; 4]; 2] = [
         Strike { clip: Clip::Chop, from: 5.0, coil: 10.5, hit: 12.9, end: 18.0, hop: 0.14, lunge: 0.2, both: true, slam: true, ..STRIKE },
     ],
     [
-        Strike { clip: Clip::Rise, from: 2.0, coil: 5.6, hit: 7.15, end: 12.0, hop: 0.08, lunge: 0.1, ..STRIKE },
-        Strike { clip: Clip::Back, from: 2.0, coil: 6.2, hit: 7.55, end: 13.0, spin: Vec2::new(0.0, -1.0), hop: 0.3, lunge: 0.1, ..STRIKE },
-        Strike { clip: Clip::Whirl, from: 14.0, coil: 18.6, hit: 20.2, end: 25.0, spin: Vec2::new(0.0, 1.0), hop: 0.18, lunge: 0.14, ..STRIKE },
-        Strike { clip: Clip::Chop, from: 5.0, coil: 10.5, hit: 12.9, end: 18.0, spin: Vec2::new(-1.0, 0.0), hop: 0.55, lunge: 0.12, both: true, slam: true, ..STRIKE },
+        Strike { clip: Clip::Rise, lunge: 0.14, ..SPELL },
+        Strike { clip: Clip::Back, hop: 0.05, lunge: 0.08, ..SPELL },
+        Strike { clip: Clip::Hook, spin: 1.0, hop: 0.16, lunge: 0.1, ..SPELL },
+        Strike { clip: Clip::Chop, hop: 0.16, slam: true, ..SPELL },
     ],
 ];
 
@@ -148,9 +151,14 @@ fn heavy(beat: f32) -> f32 {
 }
 
 impl Strike {
-    /// 내리찍은 무기가 땅에 닿는 틱. 앞으로 도는 동작은 다 돌아 내려선 순간이다.
+    /// 내리찍은 무기가 땅에 닿는 틱.
     fn land(&self, beat: f32) -> f32 {
-        (if self.spin.x != 0.0 { (beat * 0.5).min(14.0) + 1.0 } else { beat * 0.25 + 2.5 }).round()
+        (beat * 0.25 + 2.5).round()
+    }
+
+    /// 지팡이의 발로 땅을 찧는다.
+    fn stakes(&self) -> bool {
+        self.slam && !self.both
     }
 }
 
@@ -635,6 +643,8 @@ pub const FILM_RISE: f32 = 0.06;
 const WAND_SIZE: f32 = 0.35;
 /// 공격이 떠나는, 무기의 한 점. `Skeleton::wand`의 좌표다.
 pub const RING: Vec3 = Vec3::new(0.0, 0.45, 0.0);
+/// 지팡이의 발. 곧게 서서 팔을 다 내려 쥐면 땅에 닿는 길이라, 지팡이 모형도 여기서 끝나야 한다.
+pub const FOOT: Vec3 = Vec3::new(0.0, -2.45, 0.0);
 
 #[derive(Clone, Copy, PartialEq)]
 enum State {
@@ -1228,20 +1238,13 @@ impl Animator {
             } else {
                 skeleton.over(&pose, &act, [self.raise, hips, stance])
             };
-            let flips = strike.spin.x != 0.0;
-            let span = if flips { strike.land(self.beat) } else { self.beat * 0.6 + WHIP };
-            let gone = ((self.blown - WHIP) / (span - WHIP)).clamp(0.0, 1.0);
+            let gone = ((self.blown - WHIP) / (self.beat * 0.6)).clamp(0.0, 1.0);
             // 마무리는 달리면서도 온몸으로 뛰어 찍는다.
             let whole = if state == State::Air { 1.0 } else if strike.slam && grounded { 1.0 - self.brace } else { stance };
             if gone < 1.0 {
-                spin = strike.spin * TAU * (1.0 - (1.0 - gone).powf(if flips { 1.15 } else { 1.8 })) * whole;
+                spin.y = strike.spin * TAU * (1.0 - (1.0 - gone).powf(1.8)) * whole;
             }
-            if flips {
-                // 도는 동안 무릎을 끌어안는다.
-                let tuck = (gone * PI).sin() * whole * self.raise;
-                pose = pose.mix_by(&skeleton.sample(Clip::Curl, 0.0), |i| if ["Thigh", "Shin", "Foot"].iter().any(|part| name(i).starts_with(part)) { tuck } else { 0.0 });
-            }
-            let up = (self.blown / if flips { span } else { self.beat * 0.6 + 1.0 }).min(1.0);
+            let up = (self.blown / if strike.stakes() { strike.land(self.beat) } else { self.beat * 0.6 + 1.0 }).min(1.0);
             let back = ease((self.blown / self.beat - 0.5) * 2.0);
             let lunge = -strike.lunge * ease((self.blown - self.late + 1.0) / 4.0) * (1.0 - back) * stance;
             hop = if grounded { Vec3::new(0.0, strike.hop * 4.0 * up * (1.0 - up) * whole, lunge) * self.raise } else { Vec3::ZERO };
@@ -1251,8 +1254,8 @@ impl Animator {
             // 허리를 틀어야 칼집에 손이 닿는다.
             pose = skeleton.over(&pose, &skeleton.still(Clip::Hook, COMBO[0][0].coil * drawn / PULL), [grasp, 0.0, 0.0]);
         }
-        // 뛰어 내리찍는 동작은 발이 땅에 닿는 순간에 친다.
-        let struck = strike.slam && grounded && self.raise > 0.5 && self.brace < 0.5 && self.blown == strike.land(self.beat);
+        // 뛰어 내리찍는 동작은 발이 땅에 닿는 순간에 친다. 달리는 사람의 지팡이는 땅에 닿지 않는다.
+        let struck = strike.slam && grounded && (!strike.stakes() || stance > 0.5) && self.raise > 0.5 && self.brace < 0.5 && self.blown == strike.land(self.beat);
         if struck {
             self.stretch.speed.x -= 3.0;
         }
@@ -1372,8 +1375,8 @@ impl Animator {
             self.mouth = weapon.transform_point3(RING);
         }
         if struck {
-            // 무기가 닿은 땅이 튄다.
-            let tip = self.path.last().map_or(p.pos + p.facing * 0.6, |m| m.1);
+            // 검 끝이, 지팡이라면 그 발이 닿은 땅이 튄다.
+            let tip = self.path.last().map_or(p.pos + p.facing * 0.6, |m| if strike.stakes() { m.0.lerp(m.1, (FOOT.y + 0.15) / (0.78 + 0.15)) } else { m.1 });
             self.slam = Some((tip.with_y(p.pos.y - RADIUS), 0.4 + 0.2 * stance, 0.0));
         }
         let old = self.path.len().saturating_sub(PATH * (self.life() as usize + 1) + 1);
@@ -1406,16 +1409,16 @@ impl Animator {
         } else if age < WHIP {
             now.coil + (now.hit - now.coil) * (age + 1.0) / (WHIP + 1.0)
         } else {
-            // 느린 무기일수록 휘두른 힘이 오래 남고, 도는 동작은 내려서며 찍는다.
-            let part = if now.spin.x != 0.0 { ease((age - now.land(beat) + 3.0) / 3.0) } else { 1.0 - (-(age - WHIP) / (1.4 + beat * 0.06)).exp() };
+            // 느린 무기일수록 휘두른 힘이 오래 남고, 지팡이는 내려서는 틱에 땅을 찧는다.
+            let part = if now.stakes() { ((age - WHIP) / (now.land(beat) - WHIP)).min(1.0).powi(2) } else { 1.0 - (-(age - WHIP) / (1.4 + beat * 0.06)).exp() };
             now.hit + (now.end - now.hit) * part
         };
         let mut pose = skeleton.play(now, at);
         // 무거운 무기는 일찍부터 곧장 오래 끌어 올리고, 찍은 자세는 잠깐 버틴다.
         let heavy = heavy(beat);
         let start = (beat * (0.5 - 0.2 * heavy)).max(if now.slam { now.land(beat) + 3.0 } else { 0.0 }).max(self.late + WHIP + 3.0).min(beat - 2.0);
-        // 휘두른 무게에 끌려 몸이 가라앉았다 들린다.
-        let sag = heavy * (((age - WHIP) / (start + 8.0)).clamp(0.0, 1.0) * PI).sin();
+        // 휘두른 무게에 끌려 몸이 가라앉았다 들린다. 땅을 짚은 지팡이는 몸을 받친다.
+        let sag = if now.stakes() { 0.0 } else { heavy } * (((age - WHIP) / (start + 8.0)).clamp(0.0, 1.0) * PI).sin();
         for (name, turn) in [("Spine", -0.20), ("Chest", -0.14), ("Head", 0.16)] {
             let i = skeleton.joint(name);
             pose.turns[i] = Quat::from_rotation_x(turn * sag) * pose.turns[i];
@@ -1428,7 +1431,7 @@ impl Animator {
         let calm = ease((self.blown - beat - 6.0) / 16.0);
         if calm > 0.0 {
             let guard = skeleton.looped(Clip::Guard, age * DT / skeleton.length(Clip::Guard));
-            // 2P는 발끝으로 가볍게 선다.
+            // 2P는 곧게 선다.
             let guard = guard.mix(&skeleton.looped(Clip::Idle, 0.0), [0.0, 0.45][who]);
             pose = pose.mix(&guard, calm);
         }
@@ -1715,8 +1718,15 @@ mod tests {
         }
     }
 
+    /// 원점에 선 사람이 쥔 무기의 자리.
+    fn held(animator: &Animator, cast: &Cast) -> Mat4 {
+        let look = animator.look(cast, 1.0);
+        look.stand(Vec3::ZERO, Quat::IDENTITY, Quat::IDENTITY) * cast.kid.wand(&look.bones)
+    }
+
+    /// 1P는 무기의 머리로, 2P는 지팡이의 발로 땅을 친다.
     #[test]
-    fn a_finisher_hits_the_ground_with_the_weapon() {
+    fn a_finisher_hits_the_ground() {
         for (who, beat, speed) in (0..2).flat_map(|who| [8, 15, 38].into_iter().flat_map(move |beat| [0.0, 12.0].map(|speed| (who, beat, speed)))) {
             let (mut p, cast, mut animator) = stage(who);
             p.vel = Vec3::NEG_Z * speed;
@@ -1729,11 +1739,49 @@ mod tests {
                 go(&mut p, &cast, &mut animator);
                 if animator.slam.is_some_and(|s| s.2 == 0.0) {
                     hits += 1;
-                    let ring = animator.path.last().unwrap().1;
-                    assert!(ring.z < -0.2 && ring.y < if speed > 0.0 { 0.25 } else { -0.1 }, "{who} {beat} {speed}: 무기가 {ring}에 있다");
+                    let (hit, high) = if who == 1 { (held(&animator, &cast).transform_point3(FOOT), -0.44) } else { (animator.path.last().unwrap().1, if speed > 0.0 { 0.25 } else { -0.1 }) };
+                    assert!(hit.z < -0.2 && hit.y < high, "{who} {beat} {speed}: 친 끝이 {hit}에 있다");
+                    let slam = animator.slam.unwrap().0;
+                    assert!((slam - hit).with_y(0.0).length() < 0.02, "{who} {beat} {speed}: {hit}을 쳤는데 {slam}이 튄다");
                 }
             }
-            assert_eq!(hits, 1, "{who} {beat} {speed}");
+            // 달리는 2P의 지팡이는 땅에 닿지 않으므로 땅도 튀지 않는다.
+            assert_eq!(hits, u32::from(who == 0 || speed == 0.0), "{who} {beat} {speed}");
+        }
+    }
+
+    /// 주문을 외는 지팡이는 땅속에도 고깔 속에도 몸속에도 들어가지 않는다.
+    #[test]
+    fn the_staff_clears_the_ground_and_the_body() {
+        for (beat, speed) in [8, 15, 38].into_iter().flat_map(|beat| [0.0, 12.0].map(|speed| (beat, speed))) {
+            let (mut p, cast, mut animator) = stage(1);
+            p.vel = Vec3::NEG_Z * speed;
+            (0..40).for_each(|_| go(&mut p, &cast, &mut animator));
+            let mut last = f32::MAX;
+            for tick in 0..beat * 8 + 60 {
+                if tick % beat == 0 && tick < beat * 8 {
+                    p.cooldown = beat;
+                }
+                go(&mut p, &cast, &mut animator);
+                let look = animator.look(&cast, 1.0);
+                let stand = look.stand(Vec3::ZERO, Quat::IDENTITY, Quat::IDENTITY);
+                let head = cast.kid.joint("Head");
+                // 고깔은 뒤통수 위의 둥근 자리로 본다.
+                let hat = (stand * look.bones[head] * cast.kid.bound(head)).transform_point3(cast.kid.rest("Head") + Vec3::Y * 0.26);
+                let staff = held(&animator, &cast);
+                let (ring, heel) = (staff.transform_point3(RING), staff.transform_point3(FOOT));
+                assert!(heel.y > -0.53, "{beat} {speed} {tick}: 지팡이의 발이 {heel}에 있다");
+                assert!(ring.distance(hat) > 0.2, "{beat} {speed} {tick}: 지팡이 머리가 모자에서 {}", ring.distance(hat));
+                let [hips, spine, chest] = ["Hips", "Spine", "Chest"].map(|name| {
+                    let i = cast.kid.joint(name);
+                    (stand * look.bones[i] * cast.kid.bound(i)).transform_point3(cast.kid.rest(name))
+                });
+                let trunk = |(a, b): (Vec3, Vec3)| (0..=60).map(move |n| ring.lerp(heel, n as f32 / 60.0)).map(|at| at.distance(a.lerp(b, ((at - a).dot(b - a) / (b - a).length_squared()).clamp(0.0, 1.0)))).fold(f32::MAX, f32::min);
+                let gap = [(hips, spine), (spine, chest)].map(trunk).into_iter().fold(f32::MAX, f32::min);
+                // 빠르게 후리는 한 틱은 스쳐도 보이지 않는다.
+                assert!(gap.max(last) > 0.12, "{beat} {speed} {tick}: 지팡이가 몸통에서 {gap}");
+                last = gap;
+            }
         }
     }
 
