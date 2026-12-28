@@ -862,11 +862,14 @@ def preview(made, path):
         # 게임은 텍스처 색에 1.3을 곱한다.
         tree = material.node_tree
         shader = next(n for n in tree.nodes if n.type == "BSDF_PRINCIPLED")
-        picture = shader.inputs["Base Color"].links[0].from_node
+        base = shader.inputs["Base Color"]
         plain, more = tree.nodes.new("ShaderNodeBsdfDiffuse"), tree.nodes.new("ShaderNodeVectorMath")
         more.operation = "SCALE"
         more.inputs["Scale"].default_value = 1.3
-        tree.links.new(picture.outputs[0], more.inputs[0])
+        if base.links:
+            tree.links.new(base.links[0].from_node.outputs[0], more.inputs[0])
+        else:
+            more.inputs[0].default_value = base.default_value[:3]
         tree.links.new(more.outputs[0], plain.inputs[0])
         tree.links.new(plain.outputs[0], next(n for n in tree.nodes if n.type == "OUTPUT_MATERIAL").inputs[0])
     for material in {m for o in [body] + [o.data for o, _ in made] for m in o.materials}:

@@ -176,8 +176,10 @@ pub struct Input {
     pub dash: bool,
     /// 다음 무기로 바꾼다. 누르고 있으면 고리가 열려 스틱으로 고른다.
     pub swap: bool,
-    /// 성장 메뉴를 여닫는다. 여는 동안 게임은 멈춘다.
+    /// 설정 메뉴를 여닫는다. 여는 동안 게임은 멈춘다.
     pub menu: bool,
+    /// 능력치와 가방의 창을 여닫는다. 메뉴처럼 게임이 멈춘다.
+    pub sheet: bool,
     /// 고른 원소의 스킬. 물줄기는 누르는 동안 나온다.
     pub spell: bool,
     /// 혼자일 때 짝의 스킬.
@@ -190,9 +192,9 @@ pub struct Input {
 
 impl Input {
     /// 모든 버튼을 누르고 있는 모습. 들어올 때 누른 버튼에 무슨 동작이 들어 있든 새로 눌린 것으로 보지 않게 한다.
-    const GRIP: Self = Self { jump: true, roll: true, attack: true, special: true, dash: true, swap: true, menu: true, spell: true, other: true, next: true, ..Self::IDLE };
+    const GRIP: Self = Self { jump: true, roll: true, attack: true, special: true, dash: true, swap: true, menu: true, sheet: true, spell: true, other: true, next: true, ..Self::IDLE };
     /// 아무것도 누르지 않은 모습.
-    pub const IDLE: Self = Self { stick: Vec2::ZERO, look: Vec2::ZERO, center: false, jump: false, roll: false, attack: false, special: false, dash: false, swap: false, menu: false, spell: false, other: false, next: false, pick: None };
+    pub const IDLE: Self = Self { stick: Vec2::ZERO, look: Vec2::ZERO, center: false, jump: false, roll: false, attack: false, special: false, dash: false, swap: false, menu: false, sheet: false, spell: false, other: false, next: false, pick: None };
 }
 
 /// 메뉴의 줄. 소리와 화면은 규칙이 모르므로 `World::wishes`로 넘긴다.
@@ -213,10 +215,7 @@ pub enum Choice {
 }
 
 /// 화면이 바뀌는 새 방에서만 마지막 줄까지 보인다. `World::rows`를 쓴다.
-pub const MENU: [Choice; 11] = [
-    Choice::Stat(rpg::Stat::Power),
-    Choice::Stat(rpg::Stat::Vigor),
-    Choice::Stat(rpg::Stat::Breath),
+pub const MENU: [Choice; 8] = [
     Choice::Drain,
     Choice::Music,
     Choice::Effects,
@@ -226,6 +225,9 @@ pub const MENU: [Choice; 11] = [
     Choice::Quit,
     Choice::Calm,
 ];
+
+/// 능력치 창의 줄.
+pub const SHEET: [Choice; 3] = [Choice::Stat(rpg::Stat::Power), Choice::Stat(rpg::Stat::Vigor), Choice::Stat(rpg::Stat::Breath)];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum State {
@@ -741,9 +743,11 @@ pub struct World {
     pub party: Party,
     pub notices: Vec<Notice>,
     pub talk: Option<Talk>,
-    /// 메뉴가 열려 있으면 각자 고르고 있는 `MENU`의 줄.
+    /// 메뉴나 능력치 창이 열려 있으면 각자 고르고 있는 `rows`의 줄.
     pub menu: Option<[usize; 2]>,
-    /// 메뉴에서 가방을 펴 놓았으면 각자 고르고 있는 칸. 메뉴를 닫았다 열어도 보던 장이 나온다.
+    /// 열린 것이 설정 메뉴가 아니라 능력치와 가방의 창인지.
+    pub sheet: bool,
+    /// 능력치 창에서 가방을 펴 놓았으면 각자 고르고 있는 칸. 창을 닫았다 열어도 보던 장이 나온다.
     pub bag: [Option<usize>; 2],
     /// 되돌릴 수 없는 줄을 한 번 누른 사람. 다시 누르면 실행한다.
     pub sure: [bool; 2],
@@ -789,6 +793,7 @@ impl World {
             notices: vec![],
             talk: None,
             menu: None,
+            sheet: false,
             bag: [None; 2],
             sure: [false; 2],
             wishes: vec![],
@@ -932,7 +937,7 @@ impl World {
     /// 패드가 빠지거나 창을 떠나면 멈춘다.
     pub fn pause(&mut self) {
         if self.menu.is_none() && self.players.iter().any(Option::is_some) {
-            (self.menu, self.sure) = (Some([0; 2]), [false; 2]);
+            (self.menu, self.sheet, self.sure) = (Some([0; 2]), false, [false; 2]);
         }
     }
 
@@ -1070,32 +1075,31 @@ impl World {
         self.place() == Place::Rooms && !self.trial() || !matches!(self.place(), Place::Rooms | Place::Hub | Place::Shop) && self.level.floor.is_some() && self.party.cleared.contains(&Place::Garden)
     }
 
-    /// 메뉴가 열려 있으면 `true`.
+    /// 메뉴나 능력치 창이 열려 있으면 `true`.
     fn step_menu(&mut self, inputs: [Input; 2]) -> bool {
-        let toggled = self.players.iter().zip(inputs).any(|(p, input)| p.as_ref().is_some_and(|p| input.menu && !p.held.menu));
-        if toggled {
-            self.menu = if self.menu.is_some() { None } else { Some([0; 2]) };
-            self.sure = [false; 2];
+        let tapped = |button: fn(&Input) -> bool| self.players.iter().zip(&inputs).any(|(p, input)| p.as_ref().is_some_and(|p| button(input) && !button(&p.held)));
+        // Select를 모르는 컨트롤러도 메뉴에서 무기 바꾸기를 눌러 능력치 창으로 건너갈 수 있다.
+        let sheet = tapped(|i| i.sheet) || self.menu.is_some() && !self.sheet && tapped(|i| i.swap);
+        if sheet || tapped(|i| i.menu) {
+            // 설정을 보다가 능력치 버튼을 누르면 닫지 않고 창만 바꾼다.
+            let open = self.menu.is_none() || sheet && !self.sheet;
+            (self.menu, self.sheet, self.sure) = (open.then_some([0; 2]), sheet, [false; 2]);
+            // 여닫는 틱에도 멈춰 있어야 메뉴 버튼이 다음 틱에 다시 눌린 것으로 보이지 않는다.
+            self.hold(inputs);
+            return true;
         }
         let choices = self.rows();
-        // 여닫는 틱에도 멈춰 있어야 메뉴 버튼이 다음 틱에 다시 눌린 것으로 보이지 않는다.
-        let Some(rows) = &mut self.menu else {
-            if toggled {
-                self.hold(inputs);
-            }
-            return toggled;
-        };
+        let Some(rows) = &mut self.menu else { return false };
         let mut home = false;
         for i in 0..2 {
             let Some(held) = self.players[i].as_ref().map(|p| p.held) else { continue };
             let tilt = |v: f32| if v.abs() > 0.5 { v.signum() as i32 } else { 0 };
             let (now, before) = (inputs[i].stick, held.stick);
-            if inputs[i].swap && !held.swap {
+            if self.sheet && inputs[i].swap && !held.swap {
                 self.bag[i] = if self.bag[i].is_some() { None } else { Some(0) };
-                self.sure[i] = false;
                 continue;
             }
-            if let Some(cell) = &mut self.bag[i] {
+            if let Some(cell) = self.bag[i].as_mut().filter(|_| self.sheet) {
                 let step = |now: f32, before: f32| if tilt(now) != tilt(before) { tilt(now) } else { 0 };
                 let (wide, high) = (rpg::BAG_WIDE as i32, (rpg::BAG_CELLS / rpg::BAG_WIDE) as i32);
                 let (x, y) = (*cell as i32 % wide + step(now.x, before.x), *cell as i32 / wide - step(now.y, before.y));
@@ -1158,9 +1162,11 @@ impl World {
         self.talk.is_some() || self.menu.is_some() || self.fade.is_some() || self.cinema.filming()
     }
 
-    /// 메뉴에 보이는 줄.
+    /// 메뉴나 능력치 창에 보이는 줄.
     pub fn rows(&self) -> &'static [Choice] {
-        if self.level.tall() { &MENU } else { &MENU[..MENU.len() - 1] }
+        if self.sheet {
+            &SHEET
+        } else if self.level.tall() { &MENU } else { &MENU[..MENU.len() - 1] }
     }
 
     /// 두 사람이 있는 방. 방이 하나로 이어진 예전 층에서는 가리지 않는다.
@@ -2608,22 +2614,38 @@ mod tests {
     #[test]
     fn menu_pauses_and_spends_points() {
         const MENU: Input = Input { menu: true, ..IDLE };
+        const SHEET: Input = Input { sheet: true, ..IDLE };
         const DOWN: Input = Input { stick: Vec2::NEG_Y, ..IDLE };
         let mut w = world(2);
         w.heroes[1].points = 1;
-        w.step([IDLE, MENU]);
+        w.step([IDLE, SHEET]);
         let tick = w.tick;
         // 버튼을 누르고 있어도 다시 닫히지 않는다.
-        w.step([IDLE, MENU]);
-        assert_eq!(w.menu, Some([0, 0]));
-        // 1P는 맨 아래 줄에서 체력 감소를 끄고, 2P는 둘째 줄의 체력을 올린다.
-        for input in [DOWN, IDLE, DOWN, IDLE, DOWN, IDLE] {
-            w.step([input, if w.menu == Some([0, 0]) { DOWN } else { IDLE }]);
-        }
-        assert_eq!(w.menu, Some([3, 1]));
+        w.step([IDLE, SHEET]);
+        assert_eq!((w.menu, w.rows()), (Some([0, 0]), &crate::SHEET[..]));
+        // 능력치 창에서 2P가 둘째 줄의 체력을 올린다.
+        w.step([IDLE, DOWN]);
         w.step([JUMP; 2]);
         w.step([JUMP; 2]);
-        assert_eq!((w.drain, w.heroes[1].max_hp(), w.heroes[1].points), (false, 115.0, 0));
+        assert_eq!((w.menu, w.drain, w.heroes[1].max_hp(), w.heroes[1].points), (Some([0, 1]), true, 115.0, 0));
+        assert_eq!(w.tick, tick);
+        // 창을 닫지 않고 설정으로 건너갈 수는 없고, 설정에서는 능력치로 바로 건너간다.
+        w.step([MENU, IDLE]);
+        assert_eq!(w.menu, None);
+        w.step([IDLE; 2]);
+        w.step([MENU, IDLE]);
+        assert!(w.menu.is_some() && !w.sheet && !w.rows().iter().any(|c| matches!(c, Choice::Stat(_))));
+        w.step([SHEET, IDLE]);
+        assert!(w.menu.is_some() && w.sheet);
+        w.step([IDLE; 2]);
+        w.step([SHEET, IDLE]);
+        assert_eq!(w.menu, None);
+        w.step([IDLE; 2]);
+        // 설정에서 1P가 체력 감소를 끈다.
+        w.step([MENU, IDLE]);
+        let tick = w.tick;
+        w.step([JUMP, IDLE]);
+        assert!(!w.drain);
         w.step([MENU, IDLE]);
         assert_eq!((w.menu, w.tick), (None, tick));
         w.step([MENU, IDLE]);
@@ -2639,7 +2661,7 @@ mod tests {
         const SWAP: Input = Input { swap: true, ..IDLE };
         let mut w = world(2);
         w.party.weapons = vec![0, rpg::GUST];
-        w.step([Input { menu: true, ..IDLE }, IDLE]);
+        w.step([Input { sheet: true, ..IDLE }, IDLE]);
         let tap = |w: &mut World, input: Input| {
             w.step([input, IDLE]);
             w.step([IDLE; 2]);
@@ -2658,6 +2680,14 @@ mod tests {
             tap(&mut w, input);
         }
         assert_eq!((w.bag[0], w.menu, w.heroes[0].weapon), (Some(rpg::BAG_CELLS - 1), Some([0; 2]), rpg::GUST));
+        // 보던 장은 남지만, 설정 메뉴에서는 가방이 움직이지 않는다.
+        for input in [Input { menu: true, ..IDLE }, Input { menu: true, ..IDLE }, stick(0.0, -1.0)] {
+            tap(&mut w, input);
+        }
+        assert_eq!((w.bag[0], w.menu, w.sheet), (Some(rpg::BAG_CELLS - 1), Some([1, 0]), false));
+        // 메뉴에서 무기 바꾸기를 누르면 능력치 창으로 건너가고, 한 번 더 누르면 장을 넘긴다.
+        tap(&mut w, SWAP);
+        assert!(w.sheet && w.bag[0].is_some());
         tap(&mut w, SWAP);
         assert_eq!(w.bag, [None; 2]);
         // 가방에는 모든 대롱이 한 번씩 있다.
@@ -2688,7 +2718,7 @@ mod tests {
     fn joining_press_does_not_choose_anything() {
         let mut w = world(1);
         w.heroes[1].points = 1;
-        w.menu = Some([0; 2]);
+        (w.menu, w.sheet) = (Some([0; 2]), true);
         w.join(1);
         w.step([IDLE, JUMP]);
         assert_eq!(w.heroes[1].points, 1);

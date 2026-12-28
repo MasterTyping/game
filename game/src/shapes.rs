@@ -1829,8 +1829,8 @@ mod tests {
             // 단위나 축이 틀리면 크기를 벗어난다. 극장의 조각은 극장의 축에서 잰 자리째 짜여 있다.
             let reach = if shape >= Shape::TierA { 33.0 } else if matches!(shape, Shape::HighSeat | Shape::HallWindow | Shape::HallGlass) { 10.0 } else if shape >= Shape::OakTree { 7.0 } else if matches!(shape, Shape::Banner | Shape::SavePost | Shape::Portal | Shape::Thief | Shape::ThiefRunes) { 3.6 } else if matches!(shape, Shape::Palang | Shape::Jekkak | Shape::GolemHorn) { 3.0 } else { 2.5 };
             assert!(part.iter().all(|v| v.position.abs().max_element() < reach && (v.normal.length() - 1.0).abs() < 1e-2));
-            // 보스와 적은 재질 색만 쓴다. 째깍과 도둑의 옷에는 원단이, 팔랑의 옷과 머리카락에는 무늬가 있고, 아리 공주와 팔랑의 얼굴은 텍스처에 눈꺼풀과 입속을 색으로 덧댄 것이다.
-            assert!(matches!(shape, Shape::Jekkak | Shape::Thief | Shape::ThiefHood | Shape::Ari | Shape::AriHead | Shape::Palang | Shape::PalangFace | Shape::PalangHair | Shape::PalangArms) || shape >= Shape::OakTree || part.iter().all(|v| (v.layer > 0) == (shape < Shape::Palang)), "{shape:?} 텍스처");
+            // 보스와 적은 재질 색만 쓴다. 1P의 칼과 2P의 깃은 단색이다. 째깍과 도둑의 옷에는 원단이, 팔랑의 옷과 머리카락에는 무늬가 있고, 아리 공주와 팔랑의 얼굴은 텍스처에 눈꺼풀과 입속을 색으로 덧댄 것이다.
+            assert!(matches!(shape, Shape::One | Shape::Two | Shape::Jekkak | Shape::Thief | Shape::ThiefHood | Shape::Ari | Shape::AriHead | Shape::Palang | Shape::PalangFace | Shape::PalangHair | Shape::PalangArms) || shape >= Shape::OakTree || part.iter().all(|v| (v.layer > 0) == (shape < Shape::Palang)), "{shape:?} 텍스처");
         }
         for (shape, range) in ALL.iter().zip(ranges) {
             assert!(!range.is_empty() && range.len() % 3 == 0);

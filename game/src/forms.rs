@@ -158,10 +158,10 @@ fn spots(shape: Shape) -> Spots {
             arms: [spot("ArmL", [-0.30, 0.16, 0.0], none, 0.8), spot("ArmR", [0.30, 0.16, 0.0], none, 0.8)],
         },
         _ => Spots {
-            head: spot("Head", [0.0, 0.86, 0.02], none, 0.52),
-            back: spot("Chest", [0.0, 0.50, 0.09], none, 0.7),
-            waist: spot("Hips", [0.0, 0.24, 0.0], none, 0.72),
-            arms: [spot("Chest", [-0.12, 0.60, 0.0], none, 0.55), spot("Chest", [0.12, 0.60, 0.0], none, 0.55)],
+            head: spot("Head", [0.0, 0.89, 0.0], none, 0.38),
+            back: spot("Chest", [0.0, 0.55, 0.11], none, 0.7),
+            waist: spot("Hips", [0.0, 0.38, 0.0], none, 0.66),
+            arms: [spot("Chest", [-0.14, 0.66, 0.04], none, 0.5), spot("Chest", [0.14, 0.66, 0.04], none, 0.5)],
         },
     }
 }
@@ -200,8 +200,8 @@ impl Body<'_> {
     }
 
     fn pin<'a>(&self, out: &'a mut Vec<Instance>, spot: &Spot) -> Pin<'a> {
-        let bone = self.look.bones[self.skeleton.joint(spot.joint)];
-        let frame = self.model * bone * Mat4::from_scale_rotation_translation(Vec3::splat(spot.size), spot.turn, spot.at);
+        let joint = self.skeleton.joint(spot.joint);
+        let frame = self.model * self.look.bones[joint] * self.skeleton.bound(joint) * Mat4::from_scale_rotation_translation(Vec3::splat(spot.size), spot.turn, spot.at);
         Pin { out, frame, grow: self.grow() }
     }
 
@@ -437,7 +437,8 @@ impl Body<'_> {
     }
 
     fn frame(&self, spot: &Spot) -> Mat4 {
-        self.model * self.look.bones[self.skeleton.joint(spot.joint)] * Mat4::from_translation(spot.at)
+        let joint = self.skeleton.joint(spot.joint);
+        self.model * self.look.bones[joint] * self.skeleton.bound(joint) * Mat4::from_translation(spot.at)
     }
 
     /// 몸의 가운데.
