@@ -20,6 +20,10 @@ from mathutils.kdtree import KDTree
 
 FPS = 30
 SIZE = 1024
+# 다리에 남길 길이. 이러면 다리가 키의 절반을 조금 넘는다.
+LEG = 0.73
+# 다리를 줄여 작아진 키를 되돌리는 배율. 자세를 다 만든 뒤에 발바닥에서부터 키운다. `anim.rs`의 `GROW`와 같다.
+GROW = 1.12
 X, Y, Z = Vector((1, 0, 0)), Vector((0, 1, 0)), Vector((0, 0, 1))
 
 
@@ -772,6 +776,21 @@ def curl(o, figure, amount):
     o.data.update()
 
 
+def shorten(o, figure):
+    """받은 모형은 다리가 키의 6할이라 길다. 엉덩이에서 발목까지를 외투 자락과 함께 줄인다. 발과, 그 높이까지 내려온 팔은 그대로 둔다."""
+    top, ankle = figure["at"]["ThighR"][2], (figure["at"]["FootR"][2] + figure["at"]["FootL"][2]) / 2
+    rise = lambda z: (top - np.clip(z, ankle, top)) * (1 - LEG)
+    names = [g.name for g in o.vertex_groups]
+    arm = np.array([sum(g.weight for g in v.groups if names[g.group][:-1] in ("Arm", "Fore", "Hand")) for v in o.data.vertices])
+    p = points(o)
+    p[:, 2] += rise(p[:, 2]) * (1 - np.clip(arm, 0, 1))
+    o.data.vertices.foreach_set("co", p.astype(np.float32).ravel())
+    o.data.update()
+    arms = ("Arm", "Fore", "Hand")
+    at = {n: (x, y, z + (0 if n[:-1] in arms else float(rise(z)))) for n, (x, y, z) in figure["at"].items()}
+    return figure | {"at": at, "sole": -0.5 + float(rise(ankle))}
+
+
 def blade():
     """왼쪽 허리에 찬 칼집. 받은 모형의 칼은 손에 붙어 있어 비슷하게 새로 짓는다. 칼은 뽑아야 하므로 게임이 따로 그린다."""
     hollow, brass, sheath = (0.002, 0.002, 0.002), (0.40, 0.26, 0.09), (0.022, 0.020, 0.024)
@@ -1098,7 +1117,7 @@ def lady(clips, body):
                   (8, 10, -6, 6, (0.20, 0.32, 0.22), (-0.05, 0.95, 0.30), (0.4, 0.3, 0.85), open_), (12, 4, 2, -2, (0.27, 0.22, 0.22), (0.12, 0.10, 1.0), (-0.3, 0.9, 0.0), open_)])
     # 두 손으로 치켜든 지팡이의 발로 앞의 땅을 찧는다.
     cast("Chop", [(0, 0, -4, 0, (0.14, 0.26, 0.05), (0.0, 0.2, 1.0), (-0.7, 0.6, 0.0), (0.7, 0.6, 0.0)), (6, 0, 10, -4, (0.08, 0.20, 0.36), (0.0, -0.15, 1.0), (-0.7, 0.6, 0.0), (0.7, 0.6, 0.0)),
-                  (8, 0, -9, 8, (0.06, 0.36, 0.12), (0.0, 0.50, 1.0), (-0.7, 0.6, 0.0), (0.7, 0.6, 0.0)), (12, 0, -18, 26, (0.05, 0.35, -0.175), (-0.05, -0.22, 1.0), (-0.7, 0.6, 0.0), (0.7, 0.6, 0.0))])
+                  (8, 0, -9, 8, (0.06, 0.36, 0.12), (0.0, 0.50, 1.0), (-0.7, 0.6, 0.0), (0.7, 0.6, 0.0)), (12, 0, -18, 26, (0.05, 0.35, -0.235), (-0.05, -0.22, 1.0), (-0.7, 0.6, 0.0), (0.7, 0.6, 0.0))])
     clips["Dance"] = []
     for i in range(91):
         t = i / 90
@@ -1117,7 +1136,7 @@ def lady(clips, body):
             staff(posed, chest + Vector((0.24 + 0.03 * math.sin(spin), 0.10, 0.38)), (0.35 + 0.4 * math.sin(spin), 0.4 * math.cos(spin), 1.0), (-0.2, 0.7, 0.5))
             put(posed, "L", chest + Vector((-0.34, 0.08, 0.14)), (-0.9, 0.2, 0.4), (0.0, 0.8, 0.5), (-0.6, -0.4, -0.7))
         else:
-            staff(posed, Vector((0.27, 0.14, 0.275)), (0.10, 0.03, 1.0), (-0.2, 0.9, 0.0))
+            staff(posed, Vector((0.27, 0.14, body.bones["Hips"].z - 0.096)), (0.10, 0.03, 1.0), (-0.2, 0.9, 0.0))
             body.reach(posed, "L", "Head", (-0.17, 0.08, 0.10), (0.3, 0.5, 0.8), (0.9, 0.0, -0.4), (-0.9, 0.2, -0.4))
         for bone, q in posed[1].items():
             frame[1][bone] = frame[1][bone].slerp(q, max(up, bow))
@@ -1147,6 +1166,7 @@ def hero(who, source, assets, out):
     smooth(low, high)
     if who == "two":
         curl(low, figure, 2.9)
+    figure = shorten(low, figure)
     only(low, adorn(who, low), *([blade()] if who == "one" else []))
     bpy.ops.object.join()
     low.name = low.data.name = figure["mesh"]
@@ -1155,11 +1175,13 @@ def hero(who, source, assets, out):
             bpy.data.objects.remove(other)
     # 두 다리를 곧게 폈을 때 발바닥이 -0.5에 오게 올린다.
     size, at = figure["size"], {n: Vector(p) for n, p in figure["at"].items()}
-    tall = [at["Hips"].z - at["Thigh" + k].z + (at["Shin" + k] - at["Thigh" + k]).length + (at["Foot" + k] - at["Shin" + k]).length + at["Foot" + k].z + 0.5 for k in "LR"]
+    tall = [at["Hips"].z - at["Thigh" + k].z + (at["Shin" + k] - at["Thigh" + k]).length + (at["Foot" + k] - at["Shin" + k]).length + at["Foot" + k].z - figure["sole"] for k in "LR"]
     centre = Vector((-at["Hips"].x, -at["Hips"].y, sum(tall) / 2 - at["Hips"].z)) * size - Z * 0.5
     low.data.transform(Matrix.Translation(centre) @ Matrix.Scale(size, 4))
     bones, bind = {n: at[n] * size + centre for n in PARENT}, stance(figure)
-    rig = skeleton(bones, bind)
+    grown = Matrix.Translation(Z * -0.5) @ Matrix.Scale(GROW, 4) @ Matrix.Translation(Z * 0.5)
+    low.data.transform(grown)
+    rig = skeleton({n: grown @ p for n, p in bones.items()}, bind)
     low.parent = rig
     low.modifiers.new("Skeleton", "ARMATURE").object = rig
     body, clips = Body(bones, bind), {}
@@ -1168,7 +1190,7 @@ def hero(who, source, assets, out):
     clips |= {name: [held(turns), held(turns)] for name, turns in OWN.items()}
     {"one": swordsman, "two": lady}[who](clips, body)
     for name, frames in clips.items():
-        record(rig, name, frames, bind)
+        record(rig, name, [(moved * GROW, turns) for moved, turns in frames], bind)
     export(out, [low, rig], export_animations=True, export_animation_mode="ACTIONS", export_force_sampling=True, export_optimize_animation_size=True)
     return {"triangles": len(low.data.polygons), "cut": cut, "regions": np.bincount(region, minlength=6).tolist(), "clips": {n: len(f) - 1 for n, f in clips.items()}}
 

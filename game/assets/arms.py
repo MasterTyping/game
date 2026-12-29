@@ -2,7 +2,7 @@
 
 blender -t 4 --background --factory-startup --python-exit-code 1 --python game/assets/arms.py -- game/assets/arms.glb [미리보기.png] [만들 모형 이름 ...]
 
-도구와 빛깔은 gothic.py의 것이라 텍스처가 없다. 쥐는 자리는 (0, -0.3, 0)이고 끝은 +y다. 1은 인물의 0.35다.
+도구와 빛깔은 gothic.py의 것이라 텍스처가 없다. 쥐는 자리는 (0, -0.3, 0)이고 끝은 +y다. 1은 `anim.rs`의 `WAND_SIZE`다.
 - 검의 날은 +z를 본다. 여덟 자루가 wanderers.py의 `blade`가 지은 칼집 하나에 꽂히므로 날의 굵기와 휜 정도는 같고, 새김과 날밑과 자루 끝만 다르다.
 - 지팡이는 xy면을 앞으로 보고 만든다. 머리의 수정은 anim.rs의 `RING`에 있다.
 - 이름에 Glow가 붙은 것은 원소의 빛깔로 물드는 데다. 희게 굽고 게임이 물들인다.
@@ -263,14 +263,14 @@ def staff(m):
     """두 가닥이 서로를 감고 자란 나무 자루."""
     for turn in (0, math.pi):
         path, sizes = [], []
-        for k in range(47):
-            t = k / 46
-            a, away = turn + t * math.tau * 3.4, 0.030 - 0.010 * t ** 6
-            path.append((math.cos(a) * away + 0.014 * math.sin(t * math.tau), -2.38 + 1.90 * t, math.sin(a) * away))
+        for k in range(35):
+            t = k / 34
+            a, away = turn + t * math.tau * 2.45, 0.030 - 0.010 * t ** 6
+            path.append((math.cos(a) * away + 0.014 * math.sin(t * math.tau), -1.83 + 1.35 * t, math.sin(a) * away))
             sizes.append(0.026 + 0.008 * t + 0.004 * math.sin(k * 1.7))
         m.add(tube(path, sizes, 7, 1), WOOD)
     m.add(lathe([(0.050, -0.14), (0.044, -0.04), (0.050, 0.06)], 8, wear=0), WOOD)
-    m.add(lathe([(0.0, -2.45), (0.028, -2.435), (0.044, -2.35), (0.054, -2.31), (0.046, -2.27)], 8, wear=0), BRASS)
+    m.add(lathe([(0.0, -1.90), (0.028, -1.885), (0.044, -1.80), (0.054, -1.76), (0.046, -1.72)], 8, wear=0), BRASS)
     # 쥐는 데에 감은 가죽
     m.add(lathe([(0.056, -0.50), (0.062, -0.47), (0.058, -0.30), (0.062, -0.13), (0.056, -0.10)], 10, wear=0), HIDE)
     for k in range(5):
