@@ -115,6 +115,8 @@ const COMBO: [[Strike; 4]; 2] = [
 const WHIP: f32 = 2.0;
 /// 칼집에 든 검을 뽑느라 첫 베기가 더 늦는 틱.
 const DRAW: f32 = 6.0;
+/// 미룬 공격의 검기를 감춰 두는 틱.
+const OVERDUE: u32 = 4;
 /// 칼집을 따라 곧게 뽑는 길이. 팔이 짧아 칼끝은 휘두르면서 빠져나온다.
 const PULL: f32 = 0.45;
 /// 칼자루를 쥔 손이 검의 날에서 돌아간 각과, 검을 넣기 전에 칼끝을 앞에서 뒤로 돌리는 각.
@@ -840,6 +842,8 @@ pub struct Animator {
     away: f32,
     /// 아직 벨 수 없어 미룬 공격의 쿨타임. 0이면 미룬 것이 없다.
     due: u32,
+    /// 검기가 벌써 떠나 보인 뒤에야 미룬 공격을 벤다.
+    left: bool,
     /// 휘두르기 시작할 때의 자세와, 공중이었는지.
     old: Pose,
     aloft: bool,
@@ -919,6 +923,7 @@ impl Animator {
             late: 0.0,
             away: 1.0,
             due: 0,
+            left: false,
             old: pose,
             aloft: false,
             raise: 0.0,
@@ -1007,8 +1012,9 @@ impl Animator {
         let flying = self.airborne > GRACE || (self.airborne > 0 && p.vel.y > 2.0);
         // 가볍게 내리면 곧 일어선다.
         let rest = 0.24 + (self.fall * 0.012).clamp(0.0, 0.2);
-        let landing = (matches!(self.state, State::Air | State::Curl | State::Hurt) && !flying) || (self.state == State::Land && self.clock < rest);
-        let crash = crash || self.state == State::Crash && self.clock < CRASH_TICKS * DT && speed < 2.0;
+        let landing = (matches!(self.state, State::Air | State::Curl | State::Hurt | State::Pound) && !flying) || (self.state == State::Land && self.clock < rest);
+        // 미뤄 둔 공격이 있으면 짚고 버티지 않고 바로 벤다.
+        let crash = self.due == 0 && (crash || self.state == State::Crash && self.clock < CRASH_TICKS * DT && speed < 2.0);
         // 지난 틱에서 바뀐 속도. 무엇에 부딪히거나 자리를 옮긴 틱은 세지 않는다.
         let flat = p.vel.with_y(0.0);
         let pull = (flat - self.vel) / DT;
@@ -1191,11 +1197,9 @@ impl Animator {
         self.cooldown = p.cooldown;
         // 두 손을 쓰거나 고양이일 때는 검이 바로 칼집에 있다.
         let stowed = who == 0 && (carrying || p.hook.is_some() || self.roar.is_some() || self.brace > 0.1 || p.rolling || p.dash > 0 || self.now.change >= 0.5);
-        // 그때나 몸을 못 가눌 때 누른 1P의 공격은 쿨타임이 도는 동안 미뤄 둔다.
-        if p.cooldown == 0 {
-            self.due = 0;
-        }
-        if self.due > 0 && !stowed && (who == 1 || !matches!(state, State::Hurt | State::Pound | State::Crash)) {
+        // 그때나 몸을 못 가눌 때 누른 1P의 공격은 쿨타임이 도는 동안, 내려찍는 중이면 땅에 닿을 때까지 미뤄 둔다.
+        if self.due > 0 && !stowed && p.active() && (who == 1 || !matches!(state, State::Hurt | State::Pound | State::Crash)) {
+            self.left = self.overdue();
             let beat = std::mem::take(&mut self.due) as f32;
             self.late = if who == 0 && self.now.pull < PULL { DRAW.min(beat - 4.0) } else { 0.0 };
             self.away = 0.0;
@@ -1206,15 +1210,21 @@ impl Animator {
             self.old = self.now.pose.clone();
             self.raise = 1.0;
         }
+        if p.cooldown == 0 && state != State::Pound {
+            self.due = 0;
+        }
         let strike = &COMBO[who][self.step];
         // 땅에 선 채로는 한동안 겨누고 있고, 달리거나 다른 일을 하면 곧 거둔다.
         let ready = matches!(state, State::Move | State::Land) && still > 0.5 && !won;
-        // 1P는 벽에서도 오른팔로 뽑아 벤 뒤에 넣는다.
+        // 1P는 벽에서도 오른팔로 뽑아 벤다.
         let cutting = who == 0 && matches!(state, State::Slide | State::Kick) && self.blown < self.late + WHIP + 3.0;
         let busy = carrying || p.hook.is_some() || self.roar.is_some() || !cutting && matches!(state, State::Slide | State::Kick | State::Glide | State::Hurt | State::Pound | State::Crash | State::Dash);
         let over = busy || stowed || self.blown > self.beat + if ready && self.brace < 0.1 { READY } else { 8.0 };
         if stowed {
             (self.away, self.late) = (1.0, 0.0);
+        } else if who == 0 && self.away < 1.0 && matches!(state, State::Slide | State::Kick) {
+            // 벽을 짚은 몸은 허리를 틀지 못해 손이 칼집에 닿지 않는다. 검을 쥐고 있다가 벽을 떠난 뒤에 넣는다.
+            self.away = (self.away - 1.0 / SHEATHE[1]).max(0.0);
         } else if over {
             self.away = (self.away + 1.0 / SHEATHE[usize::from(!ready || busy)]).min(1.0);
         }
@@ -1471,9 +1481,18 @@ impl Animator {
         (self.due > 0 || (self.blown > WHIP || self.late > 0.0) && self.blown < 12.0 + self.late).then_some(self.mouth)
     }
 
+    /// 미룬 지 오래되어 검기를 더는 감춰 두지 않는다.
+    fn overdue(&self) -> bool {
+        self.due.saturating_sub(self.cooldown) > OVERDUE
+    }
+
     /// 검을 뽑아 베는 동안, 막 쏜 것을 감춰 둘 틱. 날이 앞을 가를 때 검기가 나와 제자리를 따라잡는다.
     pub fn wait(&self) -> f32 {
-        if self.late > 0.0 && self.blown < self.late + 20.0 { self.late + WHIP - 1.0 } else { 0.0 }
+        if self.due > 0 && !self.overdue() {
+            // 곧 벨 수 있으면 그 날에서 나오게 감춰 둔다.
+            return OVERDUE as f32 + 1.0;
+        }
+        if self.late > 0.0 && !self.left && self.blown < self.late + 20.0 { self.late + WHIP - 1.0 } else { 0.0 }
     }
 
     /// 자취가 남는 틱. 느린 무기는 큰 공격이 비킨 뒤에도 보이게 오래 남는다.
@@ -1947,10 +1966,62 @@ mod tests {
                 (last, most) = (pull, most.max(pull));
                 hot = animator.path.last().map_or(hot, |l| hot.max(l.2));
             }
-            // 내려찍거나 한 손을 짚은 동안에는 검이 칼집에 그대로 있다.
-            let cuts = !["pound", "crash"].contains(&how);
+            // 내려찍는 동안에는 검이 칼집에 그대로 있다.
+            let cuts = how != "pound";
             assert_eq!((most, hot > 0.9), if cuts { (PULL, true) } else { (0.0, false) }, "{how} {after}");
         }
+    }
+
+    /// 내려찍으며 누른 공격은 쿨타임이 끝났어도 땅에 닿자마자 벤다. 땅에 닿지 못하고 방울에 싸이면 잊는다.
+    #[test]
+    fn an_attack_pressed_in_a_pound_cuts_on_landing() {
+        for (fall, lands) in [(0, true), (3, true), (25, true), (25, false)] {
+            let (mut p, cast, mut animator) = stage(0);
+            (p.ground, p.pounding) = (None, true);
+            (0..10).for_each(|_| go(&mut p, &cast, &mut animator));
+            p.cooldown = 15;
+            (0..=fall).for_each(|_| go(&mut p, &cast, &mut animator));
+            assert!(animator.due > 0 && animator.now.pull == 0.0, "{fall}");
+            assert_eq!(animator.wait() > fall as f32, fall < 4, "{fall}");
+            p.pounding = false;
+            if lands {
+                p.ground = Some(Vec3::Y);
+            } else {
+                p.state = sim::State::Bubble { ticks: 0 };
+            }
+            go(&mut p, &cast, &mut animator);
+            assert_eq!((animator.due, animator.blown == 0.0), (0, lands), "{fall}");
+            // 벌써 날아간 검기는 다시 감추지 않는다.
+            assert_eq!(animator.wait() > 0.0, lands && fall < 4, "{fall}");
+            let hot = (0..15).fold(0f32, |hot, _| {
+                go(&mut p, &cast, &mut animator);
+                hot.max(animator.path.last().unwrap().2)
+            });
+            assert_eq!(hot > 0.9, lands, "{fall}");
+        }
+    }
+
+    /// 벽에 붙어 벤 검은 손에 쥐고 있다가 벽을 떠난 뒤에 넣는다. 넣다가 벽에 붙으면 도로 뽑는다.
+    #[test]
+    fn the_sword_stays_in_hand_on_a_wall() {
+        let (mut p, cast, mut animator) = stage(0);
+        (p.ground, p.sliding) = (None, Some(Vec3::Z));
+        (0..20).for_each(|_| go(&mut p, &cast, &mut animator));
+        p.cooldown = 15;
+        (0..DRAW as u32 + 2).for_each(|_| go(&mut p, &cast, &mut animator));
+        for tick in 0..200 {
+            go(&mut p, &cast, &mut animator);
+            assert_eq!(animator.now.pull, PULL, "{tick}");
+        }
+        p.sliding = None;
+        (0..6).for_each(|_| go(&mut p, &cast, &mut animator));
+        assert!((0.0..1.0).contains(&animator.away) && animator.away > 0.0);
+        p.sliding = Some(Vec3::Z);
+        (0..12).for_each(|_| go(&mut p, &cast, &mut animator));
+        assert_eq!((animator.away, animator.now.pull), (0.0, PULL));
+        p.sliding = None;
+        (0..20).for_each(|_| go(&mut p, &cast, &mut animator));
+        assert_eq!(animator.now.pull, 0.0);
     }
 
     #[test]
