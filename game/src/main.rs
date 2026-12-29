@@ -21,6 +21,7 @@ mod hud;
 mod lang;
 mod links;
 mod models;
+mod neosae;
 mod outside;
 mod pads;
 mod jekkak;
@@ -60,7 +61,7 @@ use front::{Key, Menu, Page, Wish};
 use pads::{Bind, Console, Deed, Pad, Quick};
 use puppet::{Puppet, Stage, Troupe};
 use gilrs::{Axis, Button, EventType, GamepadId, Gilrs};
-use glam::{Vec2, Vec3, Vec4};
+use glam::{Quat, Vec2, Vec3, Vec4};
 use lang::{fill, tr};
 use render::{Frame, Instance, Renderer, Sky, Split, flatten, view_rects};
 use ui::Ui;
@@ -964,6 +965,8 @@ impl App {
         // 확인용. `--size=2100x900`: 그 크기로 찍는다. `--go=Clock`: 20틱에 그 층이나 상점으로 떠난다. 지금 있는 층에 `:3`을 붙이면 3번 방 문으로 들어간다. `--go=Start`: 시작을 누른다.
         let size = option("--size=").map_or(if bench.is_some() { [2560, 1440] } else { [1280, 720] }, |s| { let (x, y) = s.split_once('x').expect("--size에는 가로x세로를 적어 주세요"); [x, y].map(number) });
         let go = option("--go=");
+        // 확인용. `--puppet=2,0,-14,240,30,9,0.2`: 지금 층의 보스를 발자리(x,y,z)에 세워 몸을 왼쪽으로 돌리고(도), 앞에서 그의 오른쪽으로 돈 각도와 거리와 원점에서 잰 높이에서 본다.
+        let puppet = option("--puppet=").map(|p| -> [f32; 7] { p.split(',').map(|v| v.parse().ok()).collect::<Option<Vec<_>>>().and_then(|v| v.try_into().ok()).expect("--puppet에는 x,y,z,몸,눈,거리,높이를 적어 주세요") });
         let renderer = Renderer::new(None, size[0], size[1], &hud::pictures(), self.settings.graphics);
         let mut passed = 0u32;
         let all = ticks.split(',').flat_map(|t| { let (from, to) = t.split_once('-').unwrap_or((t, t)); number(from)..=number(to) });
@@ -986,7 +989,18 @@ impl App {
             }
             // 배경의 시각도 틱을 따라야 같은 틱이 같은 그림이 된다.
             self.started = Instant::now() - Duration::from_secs_f32(tick as f32 * DT);
-            let frame = self.scene(1.0, renderer.size());
+            let mut frame = self.scene(1.0, renderer.size());
+            if let Some([x, y, z, body, side, far, high]) = puppet {
+                let turn = Quat::from_rotation_y(body.to_radians());
+                let b = sim::boss::Boss { facing: turn * Vec3::NEG_Z, ..sim::boss::Boss::new(self.world.place(), Vec3::new(x, y + 1.8, z), 1.0, 1.0) };
+                self.troupe.still(&mut Stage { out: &mut frame.instances, bones: &mut frame.bones }, &b, b.pos, frame.time);
+                frame.instances.sort_by_key(Instance::order);
+                let target = b.pos + Vec3::Y * high;
+                let eye = target + turn * Quat::from_rotation_y(-side.to_radians()) * Vec3::NEG_Z * far;
+                frame.views = vec![(Pose::new(eye, target), (Vec2::ZERO, renderer.size()))];
+                (frame.heroes, frame.under) = ([Vec4::ZERO; 2], 0);
+                frame.ui.clear();
+            }
             if let Some(times) = bench {
                 println!("{tick}: 도형 {}개, 한 장에 {:.2}ms", frame.instances.len(), renderer.bench(&frame, times));
                 continue;
@@ -1318,6 +1332,8 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
         Event::Damage(_) => Effect::Hit,
         Event::Weak(_) => Effect::Weak,
         Event::Guarded => Effect::Clang,
+        // 막이 깨지는 소리가 아니라 팽팽하던 줄이 튀는 소리다.
+        Event::Snapped(_) => Effect::Unhook,
         Event::Broken => Effect::Sunder,
         // 팡파르는 다 터진 뒤에 울린다.
         Event::Downed | Event::Fanfare => Effect::Blast,
@@ -1390,11 +1406,12 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
     heard
 }
 
-/// 성 1층에서 시작한다. `--course`를 붙이면 앞서 만든 시험 코스를, `--place=Clock`처럼 붙이면 그 층을, `--place=Shop --keep=Garden`처럼 붙이면 그 층의 가게를, `--rooms`를 붙이면 정원의 새 방만 따로 연다.
+/// 성 1층에서 시작한다. `--place=Roof`에 `--boss=1`을 더하면 마을 대신 너새의 무대를 연다. `--course`를 붙이면 앞서 만든 시험 코스를, `--place=Clock`처럼 붙이면 그 층을, `--place=Shop --keep=Garden`처럼 붙이면 그 층의 가게를, `--rooms`를 붙이면 정원의 새 방만 따로 연다.
 fn level() -> Level {
     let rooms = std::env::args().any(|a| a == "--rooms");
     let place = if rooms { Place::Rooms } else { asked("--place=").unwrap_or(Place::Garden) };
-    if std::env::args().any(|a| a == "--course") { Level::greybox() } else if place == Place::Shop { Level::shop(asked("--keep=").unwrap_or(Place::Hub)) } else { Level::of(place) }
+    let fight = place == Place::Roof && std::env::args().any(|a| a == "--boss" || a.starts_with("--boss="));
+    if std::env::args().any(|a| a == "--course") { Level::greybox() } else if fight { sim::garden::nest::level() } else if place == Place::Shop { Level::shop(asked("--keep=").unwrap_or(Place::Hub)) } else { Level::of(place) }
 }
 
 fn asked(option: &str) -> Option<Place> {

@@ -1213,7 +1213,7 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
         // 어느 쪽에서든 다가가므로 가까운 사람의 화면을 향한다.
         let away = |i: usize| world.players[i].as_ref().map_or(f32::INFINITY, |p| p.pos.distance(at));
         let near = usize::from(away(1) < away(0));
-        crate::arms::pair(out, at + Vec3::Y * (time * 2.0).sin() * 0.12, toward(world, near) * sway, weapon);
+        crate::arms::pair(out, at + Vec3::Y * ((time * 2.0).sin() + 1.6) * 0.12, toward(world, near) * sway, weapon);
         if sim::rpg::WEAPONS[weapon].bubble.element.is_some() {
             // 멀리서도 알아보게 바닥에서부터 키운다.
             let foot = at - Vec3::Y * 0.8;
@@ -1230,7 +1230,7 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
         }
         let turn = Quat::from_rotation_y(time);
         match good.ware {
-            Ware::Weapon(weapon) => crate::arms::pair(out, good.pos + Vec3::Y * 1.05, sway, weapon),
+            Ware::Weapon(weapon) => crate::arms::pair(out, good.pos + Vec3::Y * 1.23, sway, weapon),
             Ware::Lens => prop(out, Spyglass, good.pos, turn, 1.0),
             Ware::Basket => {
                 prop(out, Basket, good.pos, turn, 1.0);

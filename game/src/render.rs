@@ -62,6 +62,8 @@ pub const SCAN: u32 = 14;
 pub const LEAF: u32 = 15;
 /// `PLAIN`의 `Instance::form`: 비탈이면 바위, 평평하면 젖은 풀인 땅. 정점 색의 빨강이 1이면 진흙 길이고 0이면 풀이며, 초록이 1이면 턱과 금과 돌무더기가 드러난 맨바위산이다. 셰이더의 이름은 `SOIL`이다.
 pub const EARTH: u32 = 16;
+/// `PLAIN`의 `Instance::form`: `SCAN`과 같지만 비에 젖지 않는 인물.
+pub const DRY: u32 = 17;
 /// `PLAIN`의 `Instance::form`: `SCAN`과 같지만 바탕의 알파로 오려 내는 그물. `LEAF`와 달리 흔들리지도 비쳐 빛나지도 않는다.
 pub const NET: u32 = 18;
 /// `STONE`의 `Instance::form`: 그림자를 드리우지 않는 바깥벽. 달빛이 창으로 드는 자리는 셰이더의 `panes`가 정한다.
@@ -1561,7 +1563,7 @@ mod tests {
     #[test]
     fn scans_open_like_any_prop() {
         let shader = include_str!("shader.wgsl");
-        for (name, form) in [("SCAN", SCAN), ("LEAF", LEAF), ("SOIL", EARTH), ("NET", NET), ("POUR", POUR)] {
+        for (name, form) in [("SCAN", SCAN), ("LEAF", LEAF), ("SOIL", EARTH), ("DRY", DRY), ("NET", NET), ("POUR", POUR)] {
             assert!(shader.contains(&format!("const {name} = {form}u;")), "{name}");
         }
         let hull = ((Vec3::splat(-0.5), Vec3::splat(0.5)), true);
@@ -1574,7 +1576,7 @@ mod tests {
                 near(&i, hull, reach(Vec3::ZERO.extend(0.87), &i), &gaps)
             };
             hits += u32::from(see(0));
-            assert!([SCAN, EARTH, NET].iter().all(|&form| see(form) == see(0)) && (see(LEAF) || !see(0)), "{n}");
+            assert!([SCAN, EARTH, DRY, NET].iter().all(|&form| see(form) == see(0)) && (see(LEAF) || !see(0)), "{n}");
         }
         assert!((5..55).contains(&hits), "{hits}");
     }

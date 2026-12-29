@@ -35,7 +35,7 @@ pub const TOWER: [f32; 2] = [3.2, 14.0];
 pub const DECKS: [f32; 3] = [0.9, 3.0, 5.1];
 pub const DECK: [f32; 3] = [19.0, 5.2, 2.6];
 /// 바람기둥은 돌단에서 이만큼 돌아간 곳에 있다.
-const DRAFT: f32 = 0.31;
+pub const DRAFT: f32 = 0.31;
 /// 내려온 날개의 발판: 가운데에서의 거리, 뻗은 반쪽, 폭의 반쪽.
 pub const SAIL: [f32; 3] = [20.0, 4.6, 2.2];
 /// 날개가 도는 빠르기(초당 라디안)와, 처음에 떠 있는 높이.
@@ -206,13 +206,15 @@ pub(crate) fn conjure(w: &World, i: usize, boss: &Boss, mut input: Input) -> Inp
     let near = |at: Vec3, far: Range<f32>| far.contains(&to(at).length()) && to(at).normalize_or(p.facing).dot(p.facing) > 0.85;
     let mut hay = floor.props.iter().filter(|q| q.kind == PropKind::Bale && q.flung.is_none());
     let seed = floor.hazards.iter().any(|h| h.kind == HazardKind::Rock && h.ticks + 5 >= h.life && near(h.pos, 0.0..8.0));
+    // 너새의 지붕에서는 놓인 더미도 불어 돌려준다.
+    let stack = boss.kind == Place::Roof && floor.props.iter().any(|q| q.kind == PropKind::Bale && q.flung.is_none() && near(q.pos, 0.0..8.0));
     let sees = |spell, want: fn(&Mark) -> bool| w.mark(i, spell).is_some_and(|m| want(&m.1));
     let twister = |m: &Mark| matches!(m, Mark::Twister(_));
     let blocks = super::lane(boss).filter(|_| super::rushed(boss) == 0.0).is_some_and(|lane| {
         ((p.pos + p.facing * 2.6 - lane.center).with_y(0.0).length() - lane.radius).abs() < LANE_HALF
     });
     let wants = [
-        (Spell::Gust, seed),
+        (Spell::Gust, seed || stack),
         (Spell::Frost, sees(Spell::Frost, twister)),
         (Spell::Jet, sees(Spell::Jet, twister)),
         (Spell::Ember, sees(Spell::Ember, |m| matches!(m, Mark::Oil(_)))),

@@ -1240,6 +1240,12 @@ pub enum Shape {
     LoftGloves0,
     LoftGloves1,
     LoftGloves2,
+    // 너새. 저만의 뼈대를 따른다.
+    NeosaeHead,
+    Neosae,
+    NeosaeWings,
+    NeosaeNeedle,
+    NeosaeReel,
     // 칸은 여기까지다.
 }
 
@@ -1324,6 +1330,7 @@ pub const GOLEM: &[u8] = include_bytes!("../assets/golem.glb");
 pub const THIEF: &[u8] = include_bytes!("../assets/thief.glb");
 pub const CLOUD: &[u8] = include_bytes!("../assets/cloud.glb");
 pub const ARI: &[u8] = include_bytes!("../assets/ari.glb");
+pub const NEOSAE: &[u8] = include_bytes!("../assets/neosae.glb");
 /// 기본 적의 모형과 뼈대. 층마다 GLB 하나고, 차례는 `critters::Species`와 같다.
 pub const CRITTERS: [(&[u8], [(Shape, &str); 4]); 4] = [
     (include_bytes!("../assets/critters/garden.glb"), [(Shape::Nature, "Nature"), (Shape::FreshWater, "FreshWater"), (Shape::Electricity, "Electricity"), (Shape::Energy, "Energy")]),

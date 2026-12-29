@@ -3,6 +3,7 @@
 use glam::{Mat3, Mat4, Quat, Vec2, Vec3, Vec3Swizzles, Vec4};
 use sim::boss::{Hazard, HazardKind, SLAM};
 use sim::castle::Place;
+use sim::garden::nest::{self, TOPPLE};
 use sim::rpg::{Bubble, Element, Event, Skill};
 use sim::story::FALL;
 use sim::{DT, NOTICE_TICKS, World};
@@ -734,12 +735,16 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: &[(u32, u32)], t: f
             Event::Crash(size) => {
                 let floor = world.level.floor.as_ref();
                 let form = floor.and_then(|f| f.boss.as_ref()).map_or(0, |b| b.form());
-                crash(out, at, size, (floor.map_or(Place::Hub, |f| f.place), form), age, seed);
+                // 너새는 가늘어서 큰 먼지와 고리에는 통째로 묻힌다.
+                let thin = size >= SLAM && nest::here(world);
+                crash(out, at, if thin { 0.3 } else { size }, (floor.map_or(Place::Hub, |f| f.place), form), age, seed);
                 if size >= SLAM {
                     // 보스의 몸 밑에서 밝은 돌먼지가 밀려 나와 떨어진 무게가 보인다.
-                    slam(out, at + Vec3::Y * 0.05, 3.0, age);
-                    rubble(out, at, age, (14, 0.36), GRIT, seed ^ 9);
-                    ring(out, at + Vec3::Y * 0.1, 8.0, 0xc9b79a, run(30.0));
+                    slam(out, at + Vec3::Y * 0.05, if thin { 1.4 } else { 3.0 }, age);
+                    rubble(out, at, age, (14, if thin { 0.2 } else { 0.36 }), GRIT, seed ^ 9);
+                    if !thin {
+                        ring(out, at + Vec3::Y * 0.1, 8.0, 0xc9b79a, run(30.0));
+                    }
                 }
             }
             Event::Damage(_) => {
@@ -763,10 +768,21 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: &[(u32, u32)], t: f
                     sunder(out, at - Vec3::Y, radius * 1.4, age, seed);
                 }
             }
+            Event::Snapped(low) => {
+                // 끊긴 자리에서는 삼 부스러기만 튄다. 돌먼지는 너새의 등이 땅에 닿을 때 낮게 인다. 높이 날던 너새는 내려앉을 때 `Crash`가 먼지를 낸다.
+                rubble(out, at, age, (12, 0.14), 0xd8c39a, seed);
+                if let Some(b) = world.level.floor.as_ref().and_then(|f| f.boss.as_ref()).filter(|b| low && b.dazed > 0 && age >= TOPPLE as f32) {
+                    let foot = b.pos.with_y((b.pos.y - b.home.y).max(0.0) + 0.05);
+                    slam(out, foot, 1.4, age - TOPPLE as f32);
+                    rubble(out, foot, age - TOPPLE as f32, (10, 0.3), GRIT, seed ^ 9);
+                }
+            }
             Event::Weak(_) => {
-                impact(out, at, 3.4, 0xff9a3c, run(22.0), seed);
+                // 비틀거리는 너새는 줄줄이 맞는다. 불꽃이 가는 몸을 덮지 않게 줄인다.
+                let size = if nest::here(world) { 0.45 } else { 1.0 };
+                impact(out, at, 3.4 * size, 0xff9a3c, run(22.0), seed);
                 sparks(out, at, age, (16, 6.5), seed);
-                ring(out, at, 3.6, 0xffc65a, run(26.0));
+                ring(out, at, 3.6 * size, 0xffc65a, run(26.0));
             }
             Event::Hurt(_) => {
                 impact(out, at, 2.4, 0xff4a4a, run(18.0), seed);
@@ -1310,7 +1326,7 @@ mod tests {
         world.tick = 1000;
         let events = [
             Event::Pop(0.35), Event::Spent { who: 0, radius: 0.9, element: Some(Element::Earth) }, Event::Spent { who: 1, radius: 0.35, element: None }, Event::Crash(1.2), Event::Crash(SLAM), Event::Damage(5.0), Event::Weak(9.0), Event::Hurt(9.0), Event::Heal(9.0), Event::Fanfare, Event::LevelUp,
-            Event::Pick, Event::Coin, Event::Key, Event::Bounce(3), Event::Faint, Event::Bought, Event::Saved, Event::Slip, Event::Sleep, Event::Kick, Event::Learned(Skill::Dash), Event::Guarded, Event::Broken, Event::Downed,
+            Event::Pick, Event::Coin, Event::Key, Event::Bounce(3), Event::Faint, Event::Bought, Event::Saved, Event::Slip, Event::Sleep, Event::Kick, Event::Learned(Skill::Dash), Event::Guarded, Event::Broken, Event::Snapped(true), Event::Downed,
             Event::Cast(sim::spell::Spell::Vine), Event::Fizzle, Event::Blast, Event::Knock(1), Event::Prize(sim::sign::Prize::Point, 0), Event::Uncork,
             Event::Shatter { middle: Vec3::Y * 4.0, half: Vec3::new(2.0, 4.0, 0.3), rot: Quat::IDENTITY, way: Vec3::NEG_Z }, Event::Heave, Event::Thud(12.0),
             Event::Unseal { element: Element::Fire, half: Vec3::new(2.0, 2.0, 0.4), wait: 9 }, Event::Unseal { element: Element::Wind, half: Vec3::new(2.0, 2.0, 0.4), wait: 0 },

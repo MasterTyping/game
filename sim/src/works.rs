@@ -33,6 +33,8 @@ impl World {
             Place::Hub => hub::works::step(self),
             // 가게의 놀이는 `shop.rs`의 `step_shop`이 움직인다.
             Place::Shop => {}
+            // 너새의 무대에는 마을의 장치가 없다.
+            Place::Roof if garden::nest::here(self) => {}
             Place::Roof => crate::roof::step(self),
         }
     }

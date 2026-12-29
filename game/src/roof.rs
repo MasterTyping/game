@@ -108,7 +108,7 @@ const KIT: &[(Shape, &str)] = &[
 ];
 
 pub const WORKS: Works = Works {
-    kits: &[(include_bytes!("../assets/scans/village.glb"), KIT), (include_bytes!("../assets/scans/yard.glb"), &[(VilYard, "VilYard")]), (include_bytes!("../assets/scans/gutter.glb"), gutter::PARTS), (include_bytes!("../assets/scans/loft.glb"), loft::PARTS)],
+    kits: &[(include_bytes!("../assets/scans/village.glb"), KIT), (include_bytes!("../assets/scans/yard.glb"), &[(VilYard, "VilYard")]), (include_bytes!("../assets/scans/gutter.glb"), gutter::PARTS), (include_bytes!("../assets/scans/loft.glb"), loft::PARTS), (crate::shapes::NEOSAE, &[(NeosaeHead, "NeosaeHead"), (Neosae, "Neosae"), (NeosaeWings, "NeosaeWings"), (NeosaeNeedle, "NeosaeNeedle"), (NeosaeReel, "NeosaeReel")])],
     standing: &[],
     plain: &[],
     jutting: &[],

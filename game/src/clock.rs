@@ -494,6 +494,8 @@ fn clutter(rig: &mut Rig) {
 /// 보스가 만든 물건.
 pub fn prop(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32, middle: f32) {
     match p.kind {
+        // 너새의 처진 줄은 `garden::nest`가 그린다.
+        PropKind::Plate if p.size == sim::garden::nest::KNOT => {}
         PropKind::Plate => plate(out, p, at, time),
         PropKind::Gear => rolling(out, p, at, time, middle),
         _ => bomb(out, p, at, time),

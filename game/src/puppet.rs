@@ -10,7 +10,7 @@ use sim::castle::Place;
 use crate::models::{Rig, glare};
 use crate::render::{GLOW, Instance, PLAIN};
 use crate::shapes::{self, Shape};
-use crate::{ari, golem, jekkak, palang, thief};
+use crate::{ari, golem, jekkak, neosae, palang, thief};
 
 /// 모형의 원점에서 잰 관절. 모든 관절의 축은 모형의 축과 같아서, 회전을 모형의 x, y, z로 적으면 된다.
 pub struct Bones {
@@ -160,6 +160,8 @@ pub struct Moves {
     pub flinch: f32,
     /// `Hands::rates`의 빠르기로 계속 도는 두 각도. 빠르기가 바뀌어도 튀지 않는다.
     pub spin: [f32; 2],
+    /// 줄이 끊긴 너새의 손이 튕긴 정도와 몸이 누운 정도. 틈이 짧아지거나 길어져도 튀지 않는다.
+    pub fell: [f32; 2],
 }
 
 /// 자세를 쌓는 손. 부르는 차례대로 덧돌린다.
@@ -288,9 +290,10 @@ pub enum Role {
     Thief,
     Cloud,
     Ari,
+    Neosae,
 }
 
-const ROLES: [Role; 6] = [Role::Palang, Role::Jekkak, Role::Golem, Role::Thief, Role::Cloud, Role::Ari];
+const ROLES: [Role; 7] = [Role::Palang, Role::Jekkak, Role::Golem, Role::Thief, Role::Cloud, Role::Ari, Role::Neosae];
 
 impl Role {
     pub fn of(b: &Boss) -> Self {
@@ -299,6 +302,7 @@ impl Role {
             Place::Clock => Role::Jekkak,
             Place::Crystal => Role::Golem,
             Place::Throne => Role::Ari,
+            Place::Roof => Role::Neosae,
             // 두건이 벗겨지면 꼬마 구름이다.
             _ if b.act >= 20 => Role::Cloud,
             _ => Role::Thief,
@@ -313,6 +317,7 @@ impl Role {
             Role::Thief => shapes::THIEF,
             Role::Cloud => shapes::CLOUD,
             Role::Ari => shapes::ARI,
+            Role::Neosae => shapes::NEOSAE,
         }
     }
 
@@ -324,6 +329,7 @@ impl Role {
             Role::Thief => thief::SWAYS,
             Role::Cloud => thief::CLOUD_SWAYS,
             Role::Ari => ari::SWAYS,
+            Role::Neosae => neosae::SWAYS,
         }
     }
 
@@ -335,6 +341,7 @@ impl Role {
             Role::Thief => thief::pose(b, m, h),
             Role::Cloud => thief::cloud(b, m, h),
             Role::Ari => ari::pose(b, m, h),
+            Role::Neosae => neosae::pose(b, m, h),
         }
     }
 
@@ -346,6 +353,7 @@ impl Role {
             Role::Thief => thief::draw(s, b, look, time),
             Role::Cloud => thief::draw_cloud(s, b, look, time),
             Role::Ari => ari::draw(s, b, look, time),
+            Role::Neosae => neosae::draw(s, b, look, time),
         }
     }
 }
@@ -534,6 +542,9 @@ impl Puppet {
         let hit = if burst || b.dazed > a.dazed { 1.0 } else { hit };
         m.flinch = (m.flinch * 0.86).max(hit);
         (a.hp, a.dazed) = (b.hp, b.dazed);
+        if role == Role::Neosae {
+            m.fell = neosae::fall(b, m.fell);
+        }
         let lean = m.flinch;
 
         let (mut pose, rates) = troupe.strike(role, b, m);
@@ -571,6 +582,11 @@ impl Puppet {
         let turn = Quat::from_rotation_y(heading);
         let look = Look::new(troupe.of(a.role), &pose, spin, Mat4::from_rotation_translation(turn * Quat::from_rotation_x(lean * 0.16), at + turn * Vec3::Z * lean * 0.22));
         a.role.draw(s, b, &look, time);
+        if a.role == Role::Neosae {
+            // 넘어지면 손의 얼레도 몸을 따라 눕는다.
+            let body = look.frame("Hips").to_scale_rotation_translation().1;
+            crate::garden::nest::reel(s.out, b, look.spot("HandL", crate::neosae::PALM), body);
+        }
     }
 }
 
@@ -670,7 +686,7 @@ mod tests {
     fn skins_follow_the_bones() {
         let Meshes { vertices, ranges, .. } = build();
         let troupe = Troupe::load();
-        for (role, shape) in [(Role::Palang, Shape::Palang), (Role::Palang, Shape::PalangFace), (Role::Palang, Shape::PalangHair), (Role::Palang, Shape::PalangArms), (Role::Palang, Shape::PalangGold), (Role::Jekkak, Shape::Jekkak), (Role::Jekkak, Shape::JekkakFace), (Role::Jekkak, Shape::JekkakEyes), (Role::Jekkak, Shape::JekkakEmber), (Role::Golem, Shape::Golem), (Role::Golem, Shape::GolemCrystal), (Role::Golem, Shape::GolemCore), (Role::Golem, Shape::GolemCrown), (Role::Thief, Shape::Thief), (Role::Thief, Shape::ThiefArmor), (Role::Thief, Shape::ThiefRunes), (Role::Thief, Shape::ThiefEyes), (Role::Cloud, Shape::Cloud), (Role::Ari, Shape::Ari), (Role::Ari, Shape::AriHead), (Role::Ari, Shape::AriArms)] {
+        for (role, shape) in [(Role::Palang, Shape::Palang), (Role::Palang, Shape::PalangFace), (Role::Palang, Shape::PalangHair), (Role::Palang, Shape::PalangArms), (Role::Palang, Shape::PalangGold), (Role::Jekkak, Shape::Jekkak), (Role::Jekkak, Shape::JekkakFace), (Role::Jekkak, Shape::JekkakEyes), (Role::Jekkak, Shape::JekkakEmber), (Role::Golem, Shape::Golem), (Role::Golem, Shape::GolemCrystal), (Role::Golem, Shape::GolemCore), (Role::Golem, Shape::GolemCrown), (Role::Thief, Shape::Thief), (Role::Thief, Shape::ThiefArmor), (Role::Thief, Shape::ThiefRunes), (Role::Thief, Shape::ThiefEyes), (Role::Cloud, Shape::Cloud), (Role::Ari, Shape::Ari), (Role::Ari, Shape::AriHead), (Role::Ari, Shape::AriArms), (Role::Neosae, Shape::NeosaeHead), (Role::Neosae, Shape::Neosae), (Role::Neosae, Shape::NeosaeWings), (Role::Neosae, Shape::NeosaeNeedle), (Role::Neosae, Shape::NeosaeReel)] {
             let count = troupe.of(role).names.len();
             for vertex in &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize] {
                 assert!(vertex.joints.iter().all(|&j| usize::from(j) < count), "{shape:?}");

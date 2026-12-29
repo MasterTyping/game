@@ -16,6 +16,7 @@ pub mod hill;
 pub mod maze;
 pub mod meadow;
 pub mod mill;
+pub mod nest;
 pub mod rail;
 pub mod scramble;
 pub mod tree;
@@ -107,6 +108,11 @@ pub(crate) const PHASES: [&[Beat]; 10] = [
     &[&[(act::ACE, 1), (act::SEEDS, 1)], &[(act::GALE, 1), (act::TWISTER, 1)]],
 ];
 
+/// 너새도 팔랑의 동작을 쓰지만 차례는 제 것이다.
+fn phases(b: &Boss) -> &'static [Beat] {
+    (if b.kind == Place::Roof { &nest::PHASES } else { &PHASES })[b.phase as usize]
+}
+
 /// 동작의 무게. 한 번에 읽을 것과 할 일이 많을수록 크다.
 #[cfg(test)]
 pub(crate) fn weight(act: u32) -> f32 {
@@ -190,7 +196,10 @@ pub(crate) fn slump(b: &mut Boss, a: &mut Arena) {
     b.radius = BODY;
     let ground = a.stage.land(b.pos, 2.0);
     b.pos = b.pos.move_towards(ground.with_y(b.pos.y), 0.3);
-    b.pos.y = (b.pos.y - 0.25).max(ground.y + BODY).min(b.pos.y);
+    // 너새는 두 발로 선다.
+    let foot = if b.kind == Place::Roof { b.home.y } else { BODY };
+    // 너새는 낮게 달리다 멎어도 지붕에 묻히지 않게 일어선다.
+    b.pos.y += (ground.y + foot - b.pos.y).clamp(-0.25, if b.kind == Place::Roof { 0.25 } else { 0.0 });
     if b.act != act::DRIFT || b.ticks > 0 {
         // 막 쓰러졌다. 건초에 맞아도 날던 것은 떨어진다.
         b.dazed = b.dazed.min(DAZE);
@@ -200,7 +209,7 @@ pub(crate) fn slump(b: &mut Boss, a: &mut Arena) {
     }
     if b.dazed == 1 {
         // 실컷 맞았으니 숨을 고르지 않고 바로 다음 동작을 한다. 동작마다 예고는 따로 있다.
-        b.begin(PHASES[b.phase as usize]);
+        b.begin(phases(b));
     }
 }
 
@@ -211,8 +220,10 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
         b.face(prey);
     }
     linger(a);
+    // 너새는 기와를 손에서 놓기까지 더 뜸을 들인다.
+    let late = if b.kind == Place::Roof { nest::LATE } else { 0 };
     for l in b.layers() {
-        if stage(a, l.act, l.ticks, l.level) {
+        if stage(a, l.act, l.ticks.saturating_sub(late), l.level) {
             b.over.retain(|o| o.act != l.act);
         }
     }
@@ -222,7 +233,9 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
     // 사람이 선 둘레. 땅의 끝과 탑에서는 비켜난다.
     let edge = if b.form() > 0 { hill::CORE } else { hill::RIM };
     let (turn, around) = (hill::toward(prey - center), (prey - center).with_y(0.0).length().clamp(hill::TOWER[0] + 3.0, edge - 2.5));
-    let float = b.home.y + ground + (b.ticks as f32 * 0.08).sin() * 0.25;
+    // 팔랑은 떠서 일렁이고 너새는 땅을 딛는다.
+    let bob = if b.kind == Place::Roof { 0.0 } else { 0.25 };
+    let float = b.home.y + ground + (b.ticks as f32 * 0.08).sin() * bob;
     let high = b.home.y + ground + HIGH;
     // 사람의 어느 쪽에 있는지. 가까운 쪽에서 시작한다.
     let side = if (hill::toward(b.pos - center) - turn).sin() < 0.0 { -1.0 } else { 1.0 };
@@ -364,11 +377,11 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
             let far = (goal - b.pos).with_y(0.0).length() > 4.0;
             fly(b, a, goal, if far { high } else { float }, STROLL);
             if b.act != act::DRIFT {
-                if stage(a, b.act, t, b.level) {
+                if stage(a, b.act, t.saturating_sub(late), b.level) {
                     b.act(act::DRIFT);
                 }
             } else if t > b.pause() && b.over.is_empty() {
-                b.begin(PHASES[b.phase as usize]);
+                b.begin(phases(b));
             }
         }
     }
@@ -541,7 +554,7 @@ pub(crate) fn aid(w: &World, i: usize, boss: &Boss) -> Option<(Vec3, bool)> {
 /// 바닥에 보이는 길.
 pub fn lane(b: &Boss) -> Option<Lane> {
     let since = b.ticks.saturating_sub(1) % SWEEP;
-    (b.kind == Place::Garden && b.act == act::SWOOP && b.dazed == 0 && LANE.contains(&since)).then(|| Lane::of(b))
+    (matches!(b.kind, Place::Garden | Place::Roof) && b.act == act::SWOOP && b.dazed == 0 && LANE.contains(&since)).then(|| Lane::of(b))
 }
 
 /// 길에서 이미 지나간 만큼(0~1).

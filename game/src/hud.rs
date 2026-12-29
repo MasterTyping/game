@@ -471,9 +471,10 @@ fn seat(tick: u32, twins: usize) -> Vec2 {
 
 /// 피해와 회복을 그 자리에서 떠오르는 숫자로 보여 준다.
 fn notices(ui: &mut Ui, world: &World, t: f32, k: f32, spot: impl Fn(Vec3) -> Option<Vec2>) {
+    let nest = sim::garden::nest::here(world);
     for (nth, n) in world.notices.iter().enumerate() {
         let (text, color, size) = match n.event {
-            Event::Pop(_) | Event::Spent { .. } | Event::Crash(_) | Event::Pick | Event::Coin | Event::Key | Event::Fanfare | Event::Slip | Event::Sleep | Event::Kick | Event::Bounce(_) | Event::Faint | Event::Learned(_) | Event::Whistle | Event::Secret | Event::Cast(_) | Event::Blast | Event::Uncork | Event::Cue(_) | Event::Fizzle | Event::Guarded | Event::Saved | Event::Shatter { .. } | Event::Unseal { .. } | Event::Struck | Event::Heave | Event::Thud(_) => continue,
+            Event::Pop(_) | Event::Spent { .. } | Event::Crash(_) | Event::Pick | Event::Coin | Event::Key | Event::Fanfare | Event::Slip | Event::Sleep | Event::Kick | Event::Bounce(_) | Event::Faint | Event::Learned(_) | Event::Whistle | Event::Secret | Event::Cast(_) | Event::Blast | Event::Uncork | Event::Cue(_) | Event::Fizzle | Event::Guarded | Event::Saved | Event::Shatter { .. } | Event::Unseal { .. } | Event::Struck | Event::Heave | Event::Thud(_) | Event::Snapped(_) => continue,
             Event::Bought => ("잘 쓰게.".into(), CREAM, 26.0),
             Event::Weak(d) => (format!("{d:.0}"), EMBER, 38.0),
             Event::Downed => ("격추!".into(), GOLD, 40.0),
@@ -496,7 +497,9 @@ fn notices(ui: &mut Ui, world: &World, t: f32, k: f32, spot: impl Fn(Vec3) -> Op
         };
         let age = (world.tick - n.tick) as f32 + t;
         let part = age / n.event.ticks() as f32;
-        let Some(mut p) = spot(n.pos + Vec3::Y * (1.2 + part * 1.4)) else { continue };
+        // 너새는 몸이 가늘어 몸 앞에 뜬 수가 줄을 쥔 손까지 덮는다. 머리 위로 올린다.
+        let high = if nest && matches!(n.event, Event::Damage(_) | Event::Weak(_)) { 3.2 } else { 1.2 };
+        let Some(mut p) = spot(n.pos + Vec3::Y * (high + part * 1.4)) else { continue };
         let shown = (2.0 - part * 2.0).min(1.0);
         // 크게 튀어나왔다가 제 크기로 앉는다.
         let mut size = size;
