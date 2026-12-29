@@ -862,6 +862,7 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
         Place::Heart => heart::bot(w, i),
         Place::Throne => throne::bot(w, i),
         Place::Rooms => rooms::bot(w, i),
+        Place::Roof if garden::nest::here(w) => garden::nest::bot(w, i),
         Place::Roof => crate::roof::bot(w, i),
         Place::Shop => crate::shop::bot(w, i),
     }

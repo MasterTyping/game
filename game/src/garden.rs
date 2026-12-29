@@ -24,6 +24,7 @@ pub mod hill;
 mod maze;
 pub mod meadow;
 mod mill;
+pub mod nest;
 mod rail;
 mod tree;
 pub mod works;
@@ -135,6 +136,9 @@ pub(crate) const WARM: u32 = 0xffffff;
 /// 보스가 만든 물건. 생길 때 자라나고 사라지기 전에 줄어든다.
 pub fn prop(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32) {
     let grown = (p.ticks as f32 / 15.0).min((p.life - p.ticks) as f32 / 40.0).clamp(0.05, 1.0);
+    if nest::tiles(out, p, at, grown, time) {
+        return;
+    }
     if p.kind == PropKind::Bale {
         // 바람에 밀리면 구르고, 날아가는 동안에는 빙글빙글 돈다.
         let roll = if p.flung.is_some() { time * 14.0 } else { -at.x / p.size };

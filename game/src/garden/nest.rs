@@ -1,0 +1,285 @@
+//! 너새의 무대. 마을 위로 솟은 둥근 탑의 지붕과, 너새의 손에서 바퀴와 바람기둥과 팔 끝을 지나 그물을 붙든 줄.
+//! 줄이 이 싸움의 알림이다. 팽팽하면 머리 위 높이 뻗고, 늘어지면 바람기둥 속으로 처지고, 끊기면 두 끝이 늘어진다.
+
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
+
+use glam::{Mat4, Quat, Vec3, Vec4};
+use sim::{DT, World};
+use sim::boss::{Boss, Prop, PropKind, STEPS};
+use sim::castle::Floor;
+use sim::garden::hill::{CORE, DECK, DECKS, DRAFT, RIM, SAIL, TOWER, spot, toward};
+use sim::garden::nest::{ARM, HEAP, SLACK, STACK, TIGHTEN, TILE, WHEEL};
+use sim::garden::{LANE_HALF, lane, rushed};
+use sim::level::Level;
+
+use super::hill::ring;
+use crate::dressing::gothic;
+use crate::fx;
+use crate::models::{Rig, hex, instance, random};
+use crate::render::{Instance, PLAIN, STONE};
+use crate::shapes::Shape::{self, *};
+use crate::theatre::stone;
+use crate::worn;
+
+const WALL: u32 = 0x868c90;
+const TRIM: u32 = 0xb4b8ba;
+const PAVE: u32 = 0x8f9698;
+const SLATE: [u32; 3] = [0x4a525c, 0x59626c, 0x3e464f];
+/// 저녁 하늘과 잿빛 지붕 앞에서 또렷한, 볕에 바랜 밧줄의 빛.
+const HEMP: Vec3 = Vec3::new(2.6, 2.3, 1.8);
+/// 탑이 마을 바닥에서 솟은 높이.
+const HIGH: f32 = 30.0;
+/// 줄이 탑을 떠나는 거리와, 그물의 안팎 둘레.
+const RIMMED: f32 = TOWER[0] + 0.7;
+const NET: [f32; 2] = [CORE + 0.6, RIM + 2.8];
+/// 처져 있을 때와, 바깥 지붕이 떨어진 뒤 끌어올린 그물의 높이.
+const LOW: f32 = -12.0;
+const DRAWN: f32 = -4.2;
+
+/// 장대. `VilPost`는 길이가 4다.
+fn pole(out: &mut Vec<Instance>, shape: Shape, from: Vec3, to: Vec3, wide: f32) {
+    let way = to - from;
+    out.push(instance(shape, from, Quat::from_rotation_arc(Vec3::Y, way.normalize_or(Vec3::Y)), Vec3::new(wide, way.length() / 4.0, wide), Vec3::ONE.extend(1.0), PLAIN));
+}
+
+/// 두 점을 잇는 줄. 조각의 길이는 `step`이다.
+fn rope(out: &mut Vec<Instance>, from: Vec3, to: Vec3, (thick, step): (f32, f32), color: Vec3) {
+    let way = to - from;
+    let count = (way.length() / step).ceil().max(1.0);
+    let turn = Quat::from_rotation_arc(Vec3::Y, way.normalize_or(Vec3::Y));
+    let size = Vec3::new(thick, way.length() / count, thick);
+    out.extend((0..count as u32).map(|i| instance(CordRope, from + way * i as f32 / count, turn, size, color.extend(1.0), PLAIN)));
+}
+
+/// 가운데가 `dip`만큼 늘어진 줄.
+fn hang(out: &mut Vec<Instance>, from: Vec3, to: Vec3, dip: f32, thick: f32) {
+    let at = |s: f32| from.lerp(to, s) - Vec3::Y * dip * 4.0 * s * (1.0 - s);
+    let count = if dip < 0.05 { 1 } else { 10 };
+    (0..count).for_each(|n| rope(out, at(n as f32 / count as f32), at((n + 1) as f32 / count as f32), (thick, 1.0), HEMP));
+}
+
+fn center(level: &Level) -> Option<Vec3> {
+    level.floor.as_ref()?.stage.center
+}
+
+/// 바람기둥 위를 지나는 줄의 두 끝: 탑의 바퀴와 팔 끝.
+fn ends(center: Vec3, n: usize) -> [Vec3; 2] {
+    let turn = DECKS[n] + DRAFT;
+    [center + spot(turn, RIMMED) + Vec3::Y * WHEEL, center + spot(turn, ARM[0]) + Vec3::Y * ARM[1]]
+}
+
+/// 줄이 걸린 바퀴. 면이 줄을 따라 선다. 모형은 땅에 닿은 데가 원점이라 굴대가 0.74 위에 있다.
+fn wheel(out: &mut Vec<Instance>, at: Vec3, turn: f32, size: f32) {
+    out.push(instance(VilWheel, at - Vec3::Y * 0.74 * size * 2.0, Quat::from_rotation_y(turn), Vec3::splat(size), Vec3::ONE.extend(1.0), PLAIN));
+}
+
+/// 움직이지 않는 것: 탑과 안쪽 지붕, 부벽 끝의 돌단과 줄을 받친 팔, 저 아래 떠나온 마을.
+pub fn decor(out: &mut Vec<Instance>, level: &Level) {
+    let Some(center) = center(level) else { return };
+    let mut rig = Rig { material: STONE, ..Rig::new(out, center, Quat::IDENTITY) };
+    let wide = CORE * 2.02;
+    rig.part(Cylinder, [0.0, -0.45, 0.0], [wide, 0.9, wide], PAVE);
+    // 마을까지 내려가는 탑의 몸.
+    for (y, tall, thin, color) in [(-1.3, 0.8, 0.985, TRIM), (-HIGH / 2.0 - 1.0, HIGH - 1.0, 0.95, WALL), (-9.0, 0.7, 0.97, TRIM), (-19.0, 0.7, 0.97, TRIM)] {
+        rig.part(Cylinder, [0.0, y, 0.0], [wide * thin, tall, wide * thin], color);
+    }
+    // 둥글게 이은 돌판.
+    for (far, count, size) in [(5.0, 18, [1.6, 1.5]), (7.4, 26, [1.65, 1.5]), (9.8, 34, [1.7, 1.5]), (12.1, 42, [1.7, 1.5]), (14.2, 50, [1.68, 1.3])] {
+        for n in 0..count {
+            let turn = n as f32 * TAU / count as f32;
+            let luck = random(n + far as u32 * 97);
+            rig.turned(Box, spot(turn, far) + Vec3::Y * (0.01 + 0.015 * luck), Quat::from_rotation_y(turn + FRAC_PI_2), Vec3::new(size[0], 0.05, size[1]), hex([0x949b9e, 0x878e92, 0x9fa5a6][(luck * 2.99) as usize]));
+        }
+    }
+    let [thick, high] = TOWER;
+    rig.part(Cylinder, [0.0, high / 2.0, 0.0], [thick * 2.0, high, thick * 2.0], WALL);
+    for (y, grow) in [(0.3, 0.7), (6.6, 0.3), (high, 0.8)] {
+        rig.part(Cylinder, [0.0, y, 0.0], [thick * 2.0 + grow, 0.6, thick * 2.0 + grow], TRIM);
+    }
+    for n in 0..4 {
+        let turn = Quat::from_rotation_y(n as f32 * FRAC_PI_2 + 0.4);
+        gothic::window(out, center + turn * Vec3::Z * (thick - 0.05) + Vec3::Y * 4.0, turn, [1.1, 2.6], TRIM, Some(hex(0x90b4c8)));
+        let side = turn * Quat::from_rotation_y(PI / 4.0);
+        gothic::pillar(out, center + side * Vec3::Z * (thick - 0.1), side, 8.5, false, TRIM);
+    }
+    gothic::roof(out, center + Vec3::Y * (high + 0.3), thick * 2.5, 7.0, SLATE[2]);
+
+    let [far, top, half] = DECK;
+    for (n, turn) in DECKS.into_iter().enumerate() {
+        let at = center + spot(turn, far) + Vec3::Y * top;
+        stone(out, HillDeck, at, Quat::IDENTITY, Vec3::new(half / 2.6, 1.0, half / 2.6));
+        // 밑에서 올라온 부벽의 네 모서리. 바깥 지붕이 떨어져도 돌단은 여기에 선다.
+        let mut rig = Rig { material: STONE, ..Rig::new(out, at, Quat::IDENTITY) };
+        for (x, z) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+            rig.part(Box, [x * (half - 0.35), -(top + HIGH) / 2.0 - 0.3, z * (half - 0.35)], [0.6, top + HIGH, 0.6], WALL);
+        }
+        let [reel, tip] = ends(center, n);
+        // 돌단에 선 장대가 바람기둥 바깥으로 팔을 뻗어 줄을 받친다.
+        let foot = center + spot(turn + 0.1, 20.6) + Vec3::Y * top;
+        let head = foot + Vec3::Y * (ARM[1] - top + 0.5);
+        pole(out, VilPost, foot, head, 1.5);
+        pole(out, VilPost, head - Vec3::Y * 0.3 - (tip - head).normalize() * 0.6, tip + Vec3::Y * 0.2, 1.3);
+        pole(out, VilBrace, foot.lerp(head, 0.6), head.lerp(tip, 0.45), 1.2);
+        wheel(out, tip, turn + DRAFT, 0.34);
+        pole(out, VilPost, center + spot(turn + DRAFT, thick - 0.3) + Vec3::Y * (WHEEL - 0.3), center + spot(turn + DRAFT, RIMMED + 0.3) + Vec3::Y * (WHEEL - 0.3), 1.3);
+        wheel(out, reel, turn + DRAFT, 0.45);
+    }
+
+    // 떠나온 마을이 탑의 발치에 펼쳐진다.
+    let first = out.len();
+    crate::roof::decor(out, level);
+    crate::roof::surround(out, Some(0));
+    let away = Mat4::from_translation(center - Vec3::Y * HIGH - sim::roof::AXIS.with_y(0.0));
+    out[first..].iter_mut().for_each(|i| i.model = away * i.model);
+}
+
+/// 매 프레임 바뀌는 것: 떨어지는 지붕과 내려오는 부채, 줄과 그물, 달려올 길의 두 가장자리.
+pub fn scene(out: &mut Vec<Instance>, world: &World, floor: &Floor, boss: &Boss, time: f32) {
+    let Some(center) = center(&world.level) else { return };
+    ring(out, world, center, time, false);
+    let [_, long, half] = SAIL;
+    for b in floor.stage.pieces.iter().filter(|p| p.phases.start > 0).flat_map(|p| p.boxes(&world.level).map(move |b| (b, p.part))) {
+        // 사람을 가리지 않게 탑에 접혀 서 있다가, 버팀줄이 묶인 바깥 지붕이 떨어지면 제 무게로 펴지며 눕는다.
+        let (b, part) = b;
+        // 먼저 펴지고, 내려오는 동안에는 밟히는 자리 그대로다.
+        let folded = ((part - 0.75) * 4.0).clamp(0.0, 1.0);
+        let lie = b.center + Vec3::Y * b.half.y;
+        let way = (b.center - center).with_y(0.0).normalize_or(Vec3::X);
+        let stand = center + way * (TOWER[0] + 0.7) + Vec3::Y * 7.6;
+        let at = lie.lerp(stand, folded);
+        // 정원의 날개보다 비바람에 바랜 잿빛 나무다.
+        out.push(instance(HillSail, at, b.rot * Quat::from_rotation_z(folded * FRAC_PI_2), Vec3::new(long / 4.6, 1.0, half / 2.2), Vec4::new(1.0, 1.25, 1.3, 1.0), PLAIN));
+    }
+
+    // 쉬는 화면에서는 `time`이 앞서가므로 한 틱에서 멈춘다.
+    let t = (time / DT - world.tick as f32).clamp(0.0, 1.0);
+    // 바깥 지붕의 마지막 조각이 떨어지는 동안, 밑에 처져 있던 그물을 끌어올린다.
+    let gone = floor.stage.pieces.iter().filter(|p| p.phases.start == 0).map(|p| p.part).fold(1.0, f32::min);
+    let knots: Vec<&Prop> = floor.props.iter().filter(|p| p.kind == PropKind::Plate).collect();
+    let slack = |p: &Prop| ((p.ticks as f32 + t) / 14.0).min((p.life as f32 - p.ticks as f32 - t) / TIGHTEN as f32).clamp(0.0, 1.0);
+    let beaten = boss.hp <= 0.0;
+    let most = if beaten { 1.0 } else { knots.iter().map(|p| slack(p)).fold(0.0, f32::max) };
+    let net = LOW + (DRAWN - LOW) * gone - 1.2 * most;
+    web(out, center, net, time);
+
+    for n in 0..3 {
+        let [reel, tip] = ends(center, n);
+        let edge = center + spot(DECKS[n] + DRAFT, NET[1]) + Vec3::Y * net;
+        let over = center + spot(DECKS[n] + DRAFT, DECK[0]);
+        let near = |p: &&&Prop| (p.pos - over).with_y(0.0).length() < 1.0;
+        let taut = reel.lerp(tip, (DECK[0] - RIMMED) / (ARM[0] - RIMMED));
+        match knots.iter().find(near) {
+            _ if beaten => {
+                // 손을 놓은 줄은 바퀴를 타고 빠져나가 팔 끝에만 늘어져 있다.
+                hang(out, tip, tip - Vec3::Y * 5.0 + spot(DECKS[n] + DRAFT, -0.6), 0.3, 1.8);
+            }
+            Some(p) if p.hp <= 0.0 => {
+                // 끊긴 두 끝이 휘청이며 늘어진다. 일어나면 다시 건다.
+                let since = p.life as f32 - p.ticks as f32;
+                let sway = (time * 5.0).sin() * 0.5 * (since / 220.0).clamp(0.0, 1.0);
+                let away = spot(DECKS[n] + DRAFT, 1.0);
+                hang(out, reel, reel + away * (1.6 + sway) - Vec3::Y * 7.0, -0.4, 1.8);
+                hang(out, tip, tip + away * (sway - 0.8) - Vec3::Y * 5.6, 0.3, 1.8);
+            }
+            found => {
+                let s = found.map_or(0.0, |p| slack(p));
+                // 되감기기 전 1초는 줄이 떤다.
+                let left = found.map_or(f32::MAX, |p| p.life as f32 - p.ticks as f32);
+                let shake = if left < 60.0 { Vec3::Y * (time * 60.0).sin() * 0.12 } else { Vec3::ZERO };
+                let knot = taut.lerp(over + Vec3::Y * SLACK, s) + shake * s;
+                hang(out, reel, knot, 0.9 * s, 1.8);
+                hang(out, knot, tip, 0.5 * s, 1.8);
+                if s > 0.0 {
+                    // 어디에 닿으면 되는지 매듭에 단 작은 등이 보인다.
+                    let lamp = knot - Vec3::Y * 0.75;
+                    rope(out, knot, lamp + Vec3::Y * 0.3, (1.0, 1.0), HEMP);
+                    out.push(instance(Rock, knot, Quat::from_rotation_y(n as f32), Vec3::splat(0.42), hex(0xc9b088).extend(1.0), PLAIN));
+                    worn::fire(out, lamp, 0.55, s, time, n as u32 * 13);
+                }
+            }
+        }
+        // 팔 끝을 넘은 줄이 지붕 밖의 그물을 붙든다.
+        hang(out, tip, edge, 0.0, 1.8);
+    }
+    if beaten {
+        return;
+    }
+    // 세 바퀴는 탑을 두른 한 줄로 이어지고, 그 끝이 너새의 손에 있다.
+    for n in 0..20 {
+        let at = |n: i32| center + spot(n as f32 * TAU / 20.0, RIMMED) + Vec3::Y * WHEEL;
+        rope(out, at(n), at(n + 1), (1.8, 1.4), HEMP);
+    }
+    let at = boss.prev_pos.lerp(boss.pos, t);
+    let right = boss.facing.cross(Vec3::Y).normalize_or(Vec3::X);
+    let hand = at + right * 0.95 + boss.facing * 0.35 + Vec3::Y * if boss.dazed > 0 { -0.5 } else { 0.25 };
+    let post = center + spot(toward(at - center), RIMMED) + Vec3::Y * WHEEL;
+    hang(out, hand + Vec3::Y * 0.3, post, 0.25 + most * 3.0, 1.8);
+    // 손의 얼레. 단계마다 감긴 줄이 한 바퀴씩 풀린다.
+    let left = STEPS - boss.phase.min(STEPS - 1);
+    let mut rig = Rig::new(out, hand, Quat::from_rotation_z(0.25));
+    rig.part(Cylinder, [0.0; 3], [0.14, 1.0, 0.14], 0x4a3524);
+    for n in 0..left {
+        rig.turned(Cylinder, Vec3::Y * (n as f32 - 4.5) * 0.075, Quat::IDENTITY, Vec3::new(0.46, 0.06, 0.46), hex(0xd8c39a));
+    }
+    if let Some(path) = lane(boss) {
+        // 달려올 길은 다 칠하지 않고 두 가장자리만 가늘게 알린다.
+        let from = path.from + (path.to - path.from) * rushed(boss);
+        for side in [-LANE_HALF, LANE_HALF] {
+            fx::bend(out, path.center, (path.radius + side, 0.09), [from, path.to], false);
+        }
+    }
+}
+
+/// 탑을 두른 그물. 성기게 엮고 고리 사이마다 처진다.
+fn web(out: &mut Vec<Instance>, center: Vec3, y: f32, time: f32) {
+    const RAYS: usize = 48;
+    const RINGS: usize = 7;
+    let at = |ray: usize, ring: usize| {
+        let s = ring as f32 / (RINGS - 1) as f32;
+        let turn = (ray as f32 + if ring % 2 == 1 { 0.5 } else { 0.0 }) * TAU / RAYS as f32;
+        let dip = 1.1 * 4.0 * s * (1.0 - s) + 0.08 * (time * 1.3 + turn * 3.0).sin();
+        center + spot(turn, NET[0] + (NET[1] - NET[0]) * s) + Vec3::Y * (y - dip)
+    };
+    for ray in 0..RAYS {
+        for ring in 0..RINGS - 1 {
+            // 엇갈리게 이어 마름모꼴의 코를 만든다.
+            let odd = ring % 2 == 1;
+            let next = [ray + usize::from(odd), if odd { ray } else { ray + RAYS - 1 }];
+            for to in next {
+                rope(out, at(ray, ring), at(to, ring + 1), (1.1, 4.0), HEMP * 0.8);
+            }
+        }
+        for ring in [0, RINGS - 1] {
+            rope(out, at(ray, ring), at(ray + 1, ring), (1.8, 4.0), HEMP);
+        }
+    }
+}
+
+/// 던진 기와와 거기서 남은 더미. 너새의 것이 아니면 `false`.
+pub(super) fn tiles(out: &mut Vec<Instance>, p: &Prop, at: Vec3, grown: f32, time: f32) -> bool {
+    let turning = p.flung.is_some() || p.life == u32::MAX;
+    let turn = if turning { Quat::from_rotation_y(time * 5.0) * Quat::from_rotation_x(time * 9.0) } else { Quat::from_rotation_y((at.x * 3.0).floor()) };
+    let mut rig = Rig { material: STONE, ..Rig::new(out, at, turn) };
+    if p.size == TILE {
+        // 낱장 셋이 겹쳐 떨어진다.
+        for n in 0..3 {
+            rig.turned(Box, Vec3::new(0.1 * n as f32, 0.13 * n as f32 - 0.13, 0.0), Quat::from_rotation_y(n as f32 * 0.5), Vec3::new(1.15, 0.08, 0.85) * grown, hex(SLATE[n]));
+        }
+        return true;
+    }
+    if p.size != HEAP && p.size != STACK {
+        return false;
+    }
+    // 새끼줄로 묶은 기와 더미. 아래가 넓다.
+    for n in 0..10u32 {
+        let luck = |k: u32| random(n * 13 + k) - 0.5;
+        let y = -p.size + 0.1 + n as f32 * 0.17;
+        let wide = 1.5 - 0.045 * n as f32;
+        rig.turned(Box, Vec3::new(luck(0) * 0.2, y, luck(1) * 0.2) * grown, Quat::from_rotation_y(luck(2) * 0.6), Vec3::new(wide, 0.13, wide * 0.8) * grown, hex(SLATE[n as usize % 3]));
+    }
+    rig.material = PLAIN;
+    for turn in [0.0, FRAC_PI_2] {
+        rig.turned(Box, Vec3::ZERO, Quat::from_rotation_y(turn), Vec3::new(0.1, 1.8, 1.66 - 0.2 * turn) * grown, hex(0xb89a68));
+    }
+    true
+}

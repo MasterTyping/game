@@ -295,7 +295,8 @@ const ROLES: [Role; 6] = [Role::Palang, Role::Jekkak, Role::Golem, Role::Thief, 
 impl Role {
     pub fn of(b: &Boss) -> Self {
         match b.kind {
-            Place::Garden => Role::Palang,
+            // 너새의 모형이 이어질 때까지 팔랑이 대신한다.
+            Place::Garden | Place::Roof => Role::Palang,
             Place::Clock => Role::Jekkak,
             Place::Crystal => Role::Golem,
             Place::Throne => Role::Ari,

@@ -109,30 +109,9 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
     if !world.players.iter().flatten().any(|p| floor.room(p.pos) == room) {
         return;
     }
-    let (sails, ring): (Vec<&Piece>, Vec<&Piece>) = floor.stage.pieces.iter().partition(|p| p.phases.start > 0);
-    for (n, piece) in ring.iter().enumerate().filter(|(_, p)| p.part < 1.0) {
-        // 떨어지기 전에 떨고, 떨어지며 기운다.
-        let shake = if piece.shakes() { Vec3::new((time * 71.0 + n as f32).sin(), (time * 93.0).sin(), (time * 83.0).cos()) * 0.07 } else { Vec3::ZERO };
-        for (k, b) in piece.boxes(&world.level).enumerate() {
-            let mut rig = Rig { material: STONE, ..Rig::new(out, b.center + Vec3::Y * b.half.y + shake, b.rot * Quat::from_rotation_z(piece.part * 0.5)) };
-            let size = b.half * 2.0;
-            rig.part(Box, [0.0, -0.45, 0.0], [size.x, 0.9, size.z], THEME.floor.1);
-            rig.part(Box, [0.0, -1.7, 0.0], [size.x * 0.97, 1.8, size.z * 0.97], UNDER);
-            rig.turned(Rock, Vec3::new(-0.5, -4.0, 0.0), Quat::from_rotation_y((n * 2 + k) as f32), Vec3::new(size.x * 0.9, 6.0, size.z * 0.8), hex(ROCKS[k % 2]));
-            // 땅의 끝을 알리는 낮은 돌담
-            for i in 0..5 {
-                let z = (i as f32 - 2.0) * size.z / 5.0;
-                let tall = 0.5 + ((n * 3 + i * 5 + k) % 4) as f32 * 0.14;
-                rig.part(Box, [b.half.x + 0.15, tall / 2.0 - 0.1, z], [0.7, tall, size.z / 5.0 - 0.15], WALL);
-            }
-            // 무너질 땅은 붉은 금으로 미리 알린다.
-            if piece.shakes() {
-                fx::doom(rig.out, rig.at, rig.rot, b.half, (b.center - center).with_y(0.0).length());
-            }
-        }
-    }
+    let lost = ring(out, world, center, time, true);
     let [far, long, half] = SAIL;
-    for piece in sails.iter() {
+    for piece in floor.stage.pieces.iter().filter(|p| p.phases.start > 0) {
         for b in piece.boxes(&world.level) {
             let top = b.center + Vec3::Y * b.half.y;
             timber(out, HillSail, top, b.rot, Vec3::new(long / 4.6, 1.0, half / 2.2));
@@ -145,7 +124,6 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
         }
     }
     // 고리가 떨어진 자리에는 회오리가 돈다. 떨어져도 이 바람이 돌려보낸다.
-    let lost = ring.iter().map(|p| p.part).fold(0.0, f32::max);
     if lost > 0.0 {
         // 가는 자락들을 서로 겹쳐 휘어, 언덕을 감아 도는 긴 바람 줄기로 잇는다.
         for n in 0..96 {
@@ -163,6 +141,35 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
             out.push(instance(WindLeaf, at, Quat::from_rotation_y(turn * 3.0) * Quat::from_rotation_x(time * 4.0 + seed), Vec3::splat(0.6 * lost), hex(super::DEAD[n % 2]).extend(1.0), PLAIN));
         }
     }
+}
+
+/// 여덟 조각으로 떨어지는 바깥 고리. 너새의 무대도 같이 쓰며 그 밑에는 바위가 없다. 가장 많이 떨어진 조각의 정도(0~1)를 돌려준다.
+pub fn ring(out: &mut Vec<Instance>, world: &World, center: Vec3, time: f32, rocks: bool) -> f32 {
+    let ring: Vec<&Piece> = world.level.floor.iter().flat_map(|f| &f.stage.pieces).filter(|p| p.phases.start == 0).collect();
+    for (n, piece) in ring.iter().enumerate().filter(|(_, p)| p.part < 1.0) {
+        // 떨어지기 전에 떨고, 떨어지며 기운다.
+        let shake = if piece.shakes() { Vec3::new((time * 71.0 + n as f32).sin(), (time * 93.0).sin(), (time * 83.0).cos()) * 0.07 } else { Vec3::ZERO };
+        for (k, b) in piece.boxes(&world.level).enumerate() {
+            let mut rig = Rig { material: STONE, ..Rig::new(out, b.center + Vec3::Y * b.half.y + shake, b.rot * Quat::from_rotation_z(piece.part * 0.5)) };
+            let size = b.half * 2.0;
+            rig.part(Box, [0.0, -0.45, 0.0], [size.x, 0.9, size.z], THEME.floor.1);
+            rig.part(Box, [0.0, -1.7, 0.0], [size.x * 0.97, 1.8, size.z * 0.97], UNDER);
+            if rocks {
+                rig.turned(Rock, Vec3::new(-0.5, -4.0, 0.0), Quat::from_rotation_y((n * 2 + k) as f32), Vec3::new(size.x * 0.9, 6.0, size.z * 0.8), hex(ROCKS[k % 2]));
+            }
+            // 땅의 끝을 알리는 낮은 돌담
+            for i in 0..5 {
+                let z = (i as f32 - 2.0) * size.z / 5.0;
+                let tall = 0.5 + ((n * 3 + i * 5 + k) % 4) as f32 * 0.14;
+                rig.part(Box, [b.half.x + 0.15, tall / 2.0 - 0.1, z], [0.7, tall, size.z / 5.0 - 0.15], WALL);
+            }
+            // 무너질 땅은 붉은 금으로 미리 알린다.
+            if piece.shakes() {
+                fx::doom(rig.out, rig.at, rig.rot, b.half, (b.center - center).with_y(0.0).length());
+            }
+        }
+    }
+    ring.iter().map(|p| p.part).fold(0.0, f32::max)
 }
 
 /// 바람을 피할 수 있는 풍차 뒤의 자리. 바람에는 없는 따스한 빛이 고이고 먼지가 가만히 떠오른다. 날려 온 잎은 막히는 자리의 가를 따라 쌓인다.

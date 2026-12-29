@@ -4,7 +4,7 @@ use glam::{Quat, Vec2, Vec3};
 
 use crate::arena::{self, Shape, Stage};
 use crate::castle::{Floor, Place};
-use crate::rpg::{Element, Event};
+use crate::rpg::{Element, Event, Skill};
 use crate::story::Scene;
 use crate::{DT, Input, Player, RADIUS, Special, World, clock, crystal, garden, heart, throne};
 
@@ -266,6 +266,9 @@ impl Hazard {
         let (kind, size, hp) = match self.size {
             _ if self.kind != HazardKind::Rock => return None,
             garden::LAST_SEED => (PropKind::Bale, garden::BALE, garden::BALE_HP),
+            garden::nest::HEAP => (PropKind::Bale, garden::nest::STACK, garden::nest::STACK_HP),
+            // 낱장은 깨질 뿐 남지 않는다. `land`가 `Bale`만 남긴다.
+            garden::nest::TILE => (PropKind::Pinwheel, garden::nest::TILE, 1.0),
             clock::BOMB_SEED => (PropKind::Bomb, clock::BOMB, clock::BOMB_HP),
             crystal::SEED => (PropKind::Pillar, crystal::PILLAR, crystal::PILLAR_HP),
             size => {
@@ -477,7 +480,7 @@ impl Boss {
     /// 크게 모습을 바꾸는 단계들. 이때는 숨을 고르고 무대를 치운다.
     pub fn changes(&self) -> &'static [u32] {
         match self.kind {
-            Place::Garden => &[5],
+            Place::Garden | Place::Roof => &[5],
             // 마지막 토막은 층의 장치를 모두 섞는 마무리다.
             Place::Heart | Place::Throne => &[3, 6, 8],
             _ => &[3, 6],
@@ -492,7 +495,7 @@ impl Boss {
     /// 성 전체에서 몇 번째 단계인지. 1부터 50까지다.
     pub fn rank(&self) -> u32 {
         let before = match self.kind {
-            Place::Garden => 0,
+            Place::Garden | Place::Roof => 0,
             Place::Clock => 1,
             Place::Crystal => 2,
             Place::Throne => 4,
@@ -509,7 +512,7 @@ impl Boss {
     /// 맞은 사람이 잃는 체력.
     pub fn harm(&self) -> f32 {
         match self.kind {
-            Place::Garden => 15.0,
+            Place::Garden | Place::Roof => 15.0,
             Place::Clock => 18.0,
             Place::Crystal => 20.0,
             Place::Throne => 24.0,
@@ -555,17 +558,18 @@ impl Boss {
             Place::Throne => "무지개 공주 아리",
             Place::Clock => "불꽃 시계 째깍",
             Place::Crystal => "수정 골렘 반짝",
-            Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Roof => "원소 방랑자 사락",
+            Place::Heart | Place::Hub | Place::Rooms | Place::Shop => "원소 방랑자 사락",
+            Place::Roof => "지붕장이 너새",
         }
     }
 
     pub fn weakness(&self) -> Element {
         match self.kind {
             Place::Throne => throne::weakness(self),
-            Place::Garden => Element::Water,
+            Place::Garden | Place::Roof => Element::Water,
             Place::Clock => Element::Wind,
             Place::Crystal => Element::Fire,
-            Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Roof => heart::weakness(self),
+            Place::Heart | Place::Hub | Place::Rooms | Place::Shop => heart::weakness(self),
         }
     }
 
@@ -642,7 +646,9 @@ impl World {
             // 빗장 안내가 나오지 않게 새 방을 끝낸 것으로 친다.
             self.party.clear(Place::Rooms);
         }
-        for &skill in place.skills() {
+        // 너새의 무대까지는 다섯 방에서 나머지를 배우고 온다. 마을의 두 방에는 아직 없다.
+        let more: &[Skill] = if garden::nest::here(self) { &[Skill::DoubleJump, Skill::Beast] } else { &[] };
+        for &skill in place.skills().iter().chain(more) {
             if !self.can(skill) {
                 self.party.skills.push(skill);
             }
@@ -733,12 +739,14 @@ impl World {
                 Place::Garden if dazed > 0 => garden::slump(&mut boss, &mut arena),
                 Place::Clock if dazed > 0 => clock::slump(&mut boss, &mut arena),
                 Place::Crystal if dazed > 0 => crystal::slump(&mut boss, &mut arena),
-                Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Roof if dazed > 0 => heart::slump(&mut boss),
+                Place::Heart | Place::Hub | Place::Rooms | Place::Shop if dazed > 0 => heart::slump(&mut boss),
+                Place::Roof if dazed > 0 => garden::nest::slump(&mut boss, &mut arena),
                 Place::Throne => throne::attack(&mut boss, &mut arena),
                 Place::Garden => garden::attack(&mut boss, &mut arena),
                 Place::Clock => clock::attack(&mut boss, &mut arena),
                 Place::Crystal => crystal::attack(&mut boss, &mut arena),
-                Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Roof => heart::attack(&mut boss, &mut arena),
+                Place::Heart | Place::Hub | Place::Rooms | Place::Shop => heart::attack(&mut boss, &mut arena),
+                Place::Roof => garden::nest::attack(&mut boss, &mut arena),
             }
             if boss.kind == Place::Garden {
                 garden::hill::crash(&mut boss, &mut floor.spells);
@@ -929,9 +937,11 @@ impl World {
             Place::Garden => garden::touch(&mut boss, &mut arena, n, how, who),
             Place::Clock => clock::touch(&mut boss, &mut arena, n, how, who),
             Place::Crystal => crystal::touch(&mut boss, &mut arena, n, how, who),
-            Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Roof => heart::touch(&mut boss, &mut arena, n, how, who),
+            Place::Heart | Place::Hub | Place::Rooms | Place::Shop => heart::touch(&mut boss, &mut arena, n, how, who),
+            Place::Roof => garden::nest::touch(&mut boss, &mut arena, n, how, who),
         };
-        let broke = before.0 && !boss.guard && boss.dazed > before.1;
+        // 너새는 지키는 장치 없이 줄이 끊겨 넘어진다.
+        let broke = (before.0 && !boss.guard || boss.kind == Place::Roof) && boss.dazed > before.1;
         let gone = arena.props[n].life == 0;
         if how != Touch::Bump {
             arena.props[n].rest = PROP_REST;
@@ -1128,7 +1138,8 @@ pub(crate) fn fight(w: &World, i: usize, boss: &Boss) -> Option<Input> {
         Place::Garden => garden::aid(w, i, boss),
         Place::Clock => clock::aid(w, i, boss),
         Place::Crystal => crystal::aid(w, i, boss),
-        Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Roof => heart::aid(w, i, boss),
+        Place::Heart | Place::Hub | Place::Rooms | Place::Shop => heart::aid(w, i, boss),
+        Place::Roof => garden::nest::aid(w, i, boss),
     };
     let mut aim = ahead;
     if let Some((goal, shoot)) = helped {
@@ -1186,7 +1197,7 @@ pub(crate) fn fight(w: &World, i: usize, boss: &Boss) -> Option<Input> {
     // 누르고 있어야 높이 뛴다.
     let jump = jump || p.ground.is_none() && p.vel.y > 0.0;
     let input = Input { stick, jump, attack: p.facing.dot(aim) > 0.6, ..Default::default() };
-    Some(if boss.kind == Place::Garden { garden::hill::conjure(w, i, boss, input) } else { input })
+    Some(if matches!(boss.kind, Place::Garden | Place::Roof) { garden::hill::conjure(w, i, boss, input) } else { input })
 }
 
 #[cfg(test)]
@@ -1196,9 +1207,14 @@ pub(crate) mod tests {
     use crate::level::Level;
     use crate::State;
 
+    /// 보스가 있는 층. 너새의 무대는 아직 마을과 이어지지 않았다.
+    fn ground(place: Place) -> Level {
+        if place == Place::Roof { garden::nest::level() } else { Level::of(place) }
+    }
+
     /// 보스 방에서 시작하는 세상. `who`는 들어올 사람이다.
     pub(crate) fn arena(place: Place, phase: usize, who: &[usize]) -> World {
-        let mut w = World::new(Level::of(place));
+        let mut w = World::new(ground(place));
         w.story = false;
         w.face_boss(phase);
         who.iter().for_each(|&i| w.join(i));
@@ -1286,6 +1302,11 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn roof_can_be_beaten_by_anyone() {
+        beaten_by_anyone(Place::Roof);
+    }
+
+    #[test]
     fn clock_can_be_beaten_by_anyone() {
         beaten_by_anyone(Place::Clock);
     }
@@ -1321,7 +1342,7 @@ pub(crate) mod tests {
         const CELL: f32 = 0.5;
         let (mut trapped, mut done) = (vec![], 0);
         // 무대를 덮는 칸의 수. 땅이 없는 칸은 늘 막혀 있다.
-        let floor = Level::of(place).floor.unwrap();
+        let floor = ground(place).floor.unwrap();
         let [low, high] = floor.span(floor.room(floor.boss.as_ref().unwrap().home));
         let hall = floor.stage.hall;
         let (mut columns, mut rows, north) = if hall { (((high - low) / CELL) as usize, 52, -13.0) } else if floor.stage.center.is_some() { (((high - low) / CELL) as usize, ((high - low) / CELL) as usize, (low - high) / 2.0) } else { (53, 25, -6.0) };

@@ -16,6 +16,7 @@ pub mod hill;
 pub mod maze;
 pub mod meadow;
 pub mod mill;
+pub mod nest;
 pub mod rail;
 pub mod scramble;
 pub mod tree;
@@ -106,6 +107,11 @@ pub(crate) const PHASES: [&[Beat]; 10] = [
     &[&[(act::FAN, 1), (act::TWISTER, 1)], &[(act::SWOOP, 2), (act::SEEDS, 1)]],
     &[&[(act::ACE, 1), (act::SEEDS, 1)], &[(act::GALE, 1), (act::TWISTER, 1)]],
 ];
+
+/// 너새도 팔랑의 동작을 쓰지만 차례는 제 것이다.
+fn phases(b: &Boss) -> &'static [Beat] {
+    (if b.kind == Place::Roof { &nest::PHASES } else { &PHASES })[b.phase as usize]
+}
 
 /// 동작의 무게. 한 번에 읽을 것과 할 일이 많을수록 크다.
 #[cfg(test)]
@@ -200,7 +206,7 @@ pub(crate) fn slump(b: &mut Boss, a: &mut Arena) {
     }
     if b.dazed == 1 {
         // 실컷 맞았으니 숨을 고르지 않고 바로 다음 동작을 한다. 동작마다 예고는 따로 있다.
-        b.begin(PHASES[b.phase as usize]);
+        b.begin(phases(b));
     }
 }
 
@@ -368,7 +374,7 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
                     b.act(act::DRIFT);
                 }
             } else if t > b.pause() && b.over.is_empty() {
-                b.begin(PHASES[b.phase as usize]);
+                b.begin(phases(b));
             }
         }
     }
@@ -541,7 +547,7 @@ pub(crate) fn aid(w: &World, i: usize, boss: &Boss) -> Option<(Vec3, bool)> {
 /// 바닥에 보이는 길.
 pub fn lane(b: &Boss) -> Option<Lane> {
     let since = b.ticks.saturating_sub(1) % SWEEP;
-    (b.kind == Place::Garden && b.act == act::SWOOP && b.dazed == 0 && LANE.contains(&since)).then(|| Lane::of(b))
+    (matches!(b.kind, Place::Garden | Place::Roof) && b.act == act::SWOOP && b.dazed == 0 && LANE.contains(&since)).then(|| Lane::of(b))
 }
 
 /// 길에서 이미 지나간 만큼(0~1).
