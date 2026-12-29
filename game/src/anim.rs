@@ -842,6 +842,8 @@ pub struct Animator {
     /// 이번에 검을 뽑느라 늦는 틱과, 검을 칼집에 넣은 정도. 1이면 다 넣었다.
     late: f32,
     away: f32,
+    /// 검을 넣느라 튼 허리를 엉덩이가 따라간 정도.
+    twist: f32,
     /// 아직 벨 수 없어 미룬 공격의 쿨타임. 0이면 미룬 것이 없다.
     due: u32,
     /// 검기가 벌써 떠나 보인 뒤에야 미룬 공격을 벤다.
@@ -924,6 +926,7 @@ impl Animator {
             beat: 15.0,
             late: 0.0,
             away: 1.0,
+            twist: 0.0,
             due: 0,
             left: false,
             old: pose,
@@ -1222,13 +1225,12 @@ impl Animator {
         let cutting = who == 0 && matches!(state, State::Slide | State::Kick) && self.blown < self.late + WHIP + 3.0;
         let busy = carrying || p.hook.is_some() || self.roar.is_some() || !cutting && matches!(state, State::Slide | State::Kick | State::Glide | State::Hurt | State::Pound | State::Crash | State::Dash);
         let over = busy || stowed || self.blown > self.beat + if ready && self.brace < 0.1 { READY } else { 8.0 };
+        let sheathing = self.away > 0.0 && self.away < 1.0;
         if stowed {
             (self.away, self.late) = (1.0, 0.0);
         } else if who == 0 && self.away < 1.0 && matches!(state, State::Slide | State::Kick) {
-            // 벽을 짚은 몸은 허리를 틀지 못해 손이 칼집에 닿지 않는다. 검을 쥐고 있다가 벽을 떠난 뒤에 넣고, 넣던 검은 바로 밀어 넣고 손을 뗀다.
-            if self.away > 0.0 {
-                self.away = (self.away.max(HOME) + 1.0 / SHEATHE[1]).min(1.0);
-            }
+            // 벽을 짚은 몸은 허리를 틀지 못해 손이 칼집에 닿지 않는다. 검을 쥐고 있다가 벽을 떠난 뒤에 넣고, 넣던 검은 바로 밀어 넣고 손을 뗀다. 막 넣기 시작한 검은 도로 쥔다.
+            self.away = if self.away < 0.1 { 0.0 } else { (self.away.max(HOME) + 1.0 / SHEATHE[1]).min(1.0) };
         } else if over {
             self.away = (self.away + 1.0 / SHEATHE[usize::from(!ready || busy)]).min(1.0);
         }
@@ -1266,9 +1268,12 @@ impl Animator {
             hop = if grounded { Vec3::new(0.0, strike.hop * 4.0 * up * (1.0 - up) * whole, lunge) * self.raise } else { Vec3::ZERO };
         }
         let (drawn, sweep, grasp) = if who == 0 { self.scabbard() } else { (PULL, 0.0, 0.0) };
+        // 넣는 도중에 내려서거나 뛰어올라도 다리가 튀지 않게 한다. 멈춰 선 발은 겨눈 자세가 바로 잡는다.
+        let aloft = f32::from(u8::from(state == State::Air));
+        self.twist = if sheathing { self.twist + (aloft - self.twist) * stance.max(0.25) } else { aloft };
         if grasp > 0.0 && self.blown > self.late && !busy {
             // 허리를 틀어야 칼집에 손이 닿는다. 떠 있는 몸은 칼집이 곧추서 칼자루가 머리로 오지 않게 엉덩이까지 튼다.
-            pose = skeleton.over(&pose, &skeleton.still(Clip::Hook, COMBO[0][0].coil * drawn / PULL), [grasp, f32::from(u8::from(state == State::Air)), 0.0]);
+            pose = skeleton.over(&pose, &skeleton.still(Clip::Hook, COMBO[0][0].coil * drawn / PULL), [grasp, self.twist, 0.0]);
         }
         // 뛰어 내리찍는 동작은 발이 땅에 닿는 순간에 친다. 달리는 사람의 지팡이는 땅에 닿지 않는다.
         let struck = strike.slam && grounded && (!strike.stakes() || stance > 0.5) && self.raise > 0.5 && self.brace < 0.5 && self.blown == strike.land(self.beat);
@@ -2023,7 +2028,7 @@ mod tests {
         }
     }
 
-    /// 벽에 붙어 벤 검은 손에 쥐고 있다가 벽을 떠난 뒤에 넣는다. 그동안 칼자루가 머리로 오지 않고, 넣다가 벽에 붙으면 마저 넣는다.
+    /// 벽에 붙어 벤 검은 손에 쥐고 있다가 벽을 떠난 뒤에 넣는다. 그동안 칼자루가 머리로 오지 않고, 넣다가 벽에 붙으면 마저 넣되 막 넣기 시작했으면 도로 쥔다.
     #[test]
     fn the_sword_stays_in_hand_on_a_wall() {
         // 넣기 시작하자마자부터 다 넣은 때까지 다시 벽에 붙어 본다.
@@ -2050,9 +2055,38 @@ mod tests {
             p.sliding = Some(Vec3::Z);
             for tick in 0..12 {
                 go(&mut p, &cast, &mut animator);
-                assert_eq!(animator.now.pull, 0.0, "{ticks} {tick}");
+                assert_eq!(animator.now.pull, if ticks == 1 { PULL } else { 0.0 }, "{ticks} {tick}");
             }
-            assert_eq!(animator.away, 1.0, "{ticks}");
+            assert_eq!(animator.away, if ticks == 1 { 0.0 } else { 1.0 }, "{ticks}");
+        }
+    }
+
+    /// 떠서 검을 넣다가 달리며 내려서거나 공중제비를 돌아도 무릎과 발이 튀지 않는다.
+    #[test]
+    fn sheathing_never_jerks_the_legs() {
+        for lands in [true, false] {
+            let (mut p, cast, mut animator) = stage(0);
+            p.ground = None;
+            (0..20).for_each(|_| go(&mut p, &cast, &mut animator));
+            p.cooldown = 15;
+            (0..60).take_while(|_| {
+                go(&mut p, &cast, &mut animator);
+                !(0.2..1.0).contains(&animator.away)
+            }).count();
+            assert!((0.2..0.3).contains(&animator.away));
+            if lands {
+                (p.ground, p.vel) = (Some(Vec3::Y), Vec3::NEG_Z * 8.0);
+            } else {
+                p.flip = 20;
+            }
+            let legs = |animator: &Animator| ["ShinL", "ShinR", "FootL", "FootR"].map(|name| {
+                let i = cast.kid.joint(name);
+                (animator.look(&cast, 1.0).bones[i] * cast.kid.bound(i)).transform_point3(cast.kid.rest(name))
+            });
+            let old = legs(&animator);
+            go(&mut p, &cast, &mut animator);
+            let most = old.iter().zip(legs(&animator)).map(|(a, b)| a.distance(b)).fold(0.0, f32::max);
+            assert!(most < 0.04, "{lands}: {most}");
         }
     }
 
