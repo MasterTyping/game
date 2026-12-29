@@ -646,7 +646,7 @@ const WAND_SIZE: f32 = 0.35 * GROW;
 /// 공격이 떠나는, 무기의 한 점. `Skeleton::wand`의 좌표다.
 pub const RING: Vec3 = Vec3::new(0.0, 0.45, 0.0);
 /// 지팡이의 발. 곧게 서서 팔을 다 내려 쥐면 땅에 닿는 길이라, 지팡이 모형도 여기서 끝나야 한다.
-pub const FOOT: Vec3 = Vec3::new(0.0, -1.90, 0.0);
+pub const FOOT: Vec3 = Vec3::new(0.0, -2.06, 0.0);
 
 #[derive(Clone, Copy, PartialEq)]
 enum State {
@@ -1755,6 +1755,21 @@ mod tests {
             // 달리는 2P의 지팡이는 땅에 닿지 않으므로 땅도 튀지 않는다.
             assert_eq!(hits, u32::from(who == 0 || speed == 0.0), "{who} {beat} {speed}");
         }
+    }
+
+    /// 가만히 선 2P의 지팡이는 땅을 짚는다. 숨을 쉬는 동안에도 뜨거나 박히지 않는다.
+    #[test]
+    fn the_resting_staff_stands_on_the_ground() {
+        let (mut p, cast, mut animator) = stage(1);
+        let (mut low, mut high) = (f32::MAX, f32::MIN);
+        for tick in 0..600 {
+            go(&mut p, &cast, &mut animator);
+            if tick >= 60 {
+                let foot = held(&animator, &cast).transform_point3(FOOT).y;
+                (low, high) = (low.min(foot), high.max(foot));
+            }
+        }
+        assert!(low > -0.51 && high < -0.48, "지팡이의 발이 {low}에서 {high} 사이에 있다");
     }
 
     /// 주문을 외는 지팡이는 땅속에도 고깔 속에도 몸속에도 들어가지 않는다.
