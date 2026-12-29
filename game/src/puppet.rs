@@ -10,7 +10,7 @@ use sim::castle::Place;
 use crate::models::{Rig, glare};
 use crate::render::{GLOW, Instance, PLAIN};
 use crate::shapes::{self, Shape};
-use crate::{ari, golem, jekkak, palang, thief};
+use crate::{ari, golem, jekkak, neosae, palang, thief};
 
 /// 모형의 원점에서 잰 관절. 모든 관절의 축은 모형의 축과 같아서, 회전을 모형의 x, y, z로 적으면 된다.
 pub struct Bones {
@@ -288,18 +288,19 @@ pub enum Role {
     Thief,
     Cloud,
     Ari,
+    Neosae,
 }
 
-const ROLES: [Role; 6] = [Role::Palang, Role::Jekkak, Role::Golem, Role::Thief, Role::Cloud, Role::Ari];
+const ROLES: [Role; 7] = [Role::Palang, Role::Jekkak, Role::Golem, Role::Thief, Role::Cloud, Role::Ari, Role::Neosae];
 
 impl Role {
     pub fn of(b: &Boss) -> Self {
         match b.kind {
-            // 너새의 모형이 이어질 때까지 팔랑이 대신한다.
-            Place::Garden | Place::Roof => Role::Palang,
+            Place::Garden => Role::Palang,
             Place::Clock => Role::Jekkak,
             Place::Crystal => Role::Golem,
             Place::Throne => Role::Ari,
+            Place::Roof => Role::Neosae,
             // 두건이 벗겨지면 꼬마 구름이다.
             _ if b.act >= 20 => Role::Cloud,
             _ => Role::Thief,
@@ -314,6 +315,7 @@ impl Role {
             Role::Thief => shapes::THIEF,
             Role::Cloud => shapes::CLOUD,
             Role::Ari => shapes::ARI,
+            Role::Neosae => shapes::NEOSAE,
         }
     }
 
@@ -325,6 +327,7 @@ impl Role {
             Role::Thief => thief::SWAYS,
             Role::Cloud => thief::CLOUD_SWAYS,
             Role::Ari => ari::SWAYS,
+            Role::Neosae => neosae::SWAYS,
         }
     }
 
@@ -336,6 +339,7 @@ impl Role {
             Role::Thief => thief::pose(b, m, h),
             Role::Cloud => thief::cloud(b, m, h),
             Role::Ari => ari::pose(b, m, h),
+            Role::Neosae => neosae::pose(b, m, h),
         }
     }
 
@@ -347,6 +351,7 @@ impl Role {
             Role::Thief => thief::draw(s, b, look, time),
             Role::Cloud => thief::draw_cloud(s, b, look, time),
             Role::Ari => ari::draw(s, b, look, time),
+            Role::Neosae => neosae::draw(s, b, look, time),
         }
     }
 }
@@ -671,7 +676,7 @@ mod tests {
     fn skins_follow_the_bones() {
         let Meshes { vertices, ranges, .. } = build();
         let troupe = Troupe::load();
-        for (role, shape) in [(Role::Palang, Shape::Palang), (Role::Palang, Shape::PalangFace), (Role::Palang, Shape::PalangHair), (Role::Palang, Shape::PalangArms), (Role::Palang, Shape::PalangGold), (Role::Jekkak, Shape::Jekkak), (Role::Jekkak, Shape::JekkakFace), (Role::Jekkak, Shape::JekkakEyes), (Role::Jekkak, Shape::JekkakEmber), (Role::Golem, Shape::Golem), (Role::Golem, Shape::GolemCrystal), (Role::Golem, Shape::GolemCore), (Role::Golem, Shape::GolemCrown), (Role::Thief, Shape::Thief), (Role::Thief, Shape::ThiefArmor), (Role::Thief, Shape::ThiefRunes), (Role::Thief, Shape::ThiefEyes), (Role::Cloud, Shape::Cloud), (Role::Ari, Shape::Ari), (Role::Ari, Shape::AriHead), (Role::Ari, Shape::AriArms)] {
+        for (role, shape) in [(Role::Palang, Shape::Palang), (Role::Palang, Shape::PalangFace), (Role::Palang, Shape::PalangHair), (Role::Palang, Shape::PalangArms), (Role::Palang, Shape::PalangGold), (Role::Jekkak, Shape::Jekkak), (Role::Jekkak, Shape::JekkakFace), (Role::Jekkak, Shape::JekkakEyes), (Role::Jekkak, Shape::JekkakEmber), (Role::Golem, Shape::Golem), (Role::Golem, Shape::GolemCrystal), (Role::Golem, Shape::GolemCore), (Role::Golem, Shape::GolemCrown), (Role::Thief, Shape::Thief), (Role::Thief, Shape::ThiefArmor), (Role::Thief, Shape::ThiefRunes), (Role::Thief, Shape::ThiefEyes), (Role::Cloud, Shape::Cloud), (Role::Ari, Shape::Ari), (Role::Ari, Shape::AriHead), (Role::Ari, Shape::AriArms), (Role::Neosae, Shape::NeosaeHead), (Role::Neosae, Shape::Neosae), (Role::Neosae, Shape::NeosaeWings), (Role::Neosae, Shape::NeosaeNeedle), (Role::Neosae, Shape::NeosaeReel)] {
             let count = troupe.of(role).names.len();
             for vertex in &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize] {
                 assert!(vertex.joints.iter().all(|&j| usize::from(j) < count), "{shape:?}");

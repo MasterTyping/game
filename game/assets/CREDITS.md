@@ -11,6 +11,12 @@
 | `thief.glb`의 관절 비율 | [Long-Haired Princess - Image to 3D - SupaVoxel](https://sketchfab.com/3d-models/long-haired-princess-image-to-3d-supavoxel-120bc5b0a87a4fb285c1d42cefd24a69) | inessato93 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), AI 생성. 관절의 자리만 옮겨 키웠고 면과 텍스처는 쓰지 않았다 |
 | `thief.glb`의 옷 컨셉 | [Journey - character clothing concept](https://sketchfab.com/3d-models/journey-character-clothing-concept-147b14b62268478da7e59fa36c949bae) | Vladyslav Nazymok | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). 긴 두건, 단에 무늬를 두른 망토, 날리는 띠, 글자를 새긴 목도리의 구성만 참고했다. 모형과 텍스처는 받지 않았고 `thief.py`가 새로 만든다 |
 | `golem.glb` | [Crystal-Infused Stone Golem](https://sketchfab.com/3d-models/crystal-infused-stone-golem-ca795bdcfa91463ebc8948b6a7acba6a) | Pigcraft | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). 솟은 수정의 모양과 팔다리의 굵기만 재어 쓰고, 돌을 쌓은 몸, 수정 외눈과 눈꺼풀, 핵, 왕관, 색, 뼈대는 새로 만들었다(`golem.py`) |
+| `neosae.glb` | [Dragon Girl Anthro - Image to STL - Snapshapy](https://sketchfab.com/3d-models/dragon-girl-anthro-image-to-stl-snapshapy-b880df047bef4203b5388d7b3f0d27c1) | Otto Romero | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), AI 생성. 머리, 몸, 꼬리의 모양을 바탕으로 얼굴과 비늘을 더 거칠게 깎고 색을 다시 칠했다. 날개를 크게 다시 짓고, 지붕 일꾼의 옷과 머릿수건, 앞치마, 그물, 연장을 새로 만들어 입혔다. 삼각형을 줄이고 텍스처를 구운 뒤 뼈대를 붙였다 |
+| `fab/lion_knight_anthro_-_png_to_stl_-_snapshapy.glb` | [Lion Knight Anthro - PNG to STL - Snapshapy](https://sketchfab.com/3d-models/lion-knight-anthro-png-to-stl-snapshapy-0806f2f339d647aabb65ab5eec5077ab) | Anika Vidal | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), AI 생성. 받은 원본 그대로다 |
+| `fab/red-haired_navigator_-_image_to_stl_-_snapshapy.glb` | [Red-Haired Navigator - Image to STL - Snapshapy](https://sketchfab.com/3d-models/red-haired-navigator-image-to-stl-snapshapy-89fe5e7e0e654e3d96582027e0f48b3a) | Arjun Silva | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), AI 생성. 받은 원본 그대로다 |
+| `fab/silver_rose_knight_-_image_to_stl_-_snapshapy.glb` | [Silver Rose Knight - Image to STL - Snapshapy](https://sketchfab.com/3d-models/silver-rose-knight-image-to-stl-snapshapy-a4e195dd38de4ee6a5663b7b6a714cac) | Luca Kimura | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), AI 생성. 받은 원본 그대로다 |
+| `fab/skeleton_knight_-_png_to_stl_-_snapshapy.glb` | [Skeleton Knight - PNG to STL - Snapshapy](https://sketchfab.com/3d-models/skeleton-knight-png-to-stl-snapshapy-b0ccf12a196c4fcd9f00fefe2440756c) | Olga Alvarez | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), AI 생성. 받은 원본 그대로다 |
+| `fab/golden_sun_priestess_-_image_to_3d_-_snapshapy.glb` | [Golden Sun Priestess - Image to 3D - Snapshapy](https://sketchfab.com/3d-models/golden-sun-priestess-image-to-3d-snapshapy-a8dda497ad484bc088c3e40bf1202a59) | Noor Souza | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), AI 생성. 받은 원본 그대로다 |
 | `fab/cat.glb` | [Free cat](https://www.fab.com/listings/cd7afb1b-ae96-4c99-bd4f-9f9af1528471) | LapaModels | CC BY, AI 생성 |
 | `fab/bird.glb` | [Yellow Canary](https://www.fab.com/listings/6f93aa0a-f450-440f-897a-9389d05c34d5) | Kilutica 3d | Fab 스탠다드 (Personal) |
 | `fab/one.glb`, `fab/two.glb`의 동작 18개 | [Universal Animation Library](https://opengameart.org/content/universal-animation-library), [2](https://opengameart.org/content/universal-animation-library-2) | Quaternius | CC0 |
@@ -21,6 +27,8 @@
 | `skin.png` | `skin.py`로 그림 | 직접 제작 | |
 
 두 주인공은 `wanderers.py`로, 고양이와 새는 `heroes.py`로 삼각형을 줄이고 뼈대를 새로 붙였다. 고양이와 새는 비율과 색도 바꿨다.
+
+`fab/`의 `white-haired_swordsman`, `white-haired_fatui_lady`, `dragon_girl_anthro`, `crystal-infused_stone_golem`은 위 표의 `fab/one.glb`, `fab/two.glb`, `neosae.glb`, `golem.glb`가 바탕으로 삼은 모형의 받은 원본 그대로이며, 제작과 라이선스는 그 줄과 같다.
 
 나머지는 이 폴더의 스크립트로 직접 만들었다. 불(`fire.jpg`)과 흙먼지, 튀는 물(`dust.jpg`)도 `fire.py`와 `dust.py`로 직접 시뮬레이션해 찍었다.
 
