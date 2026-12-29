@@ -750,6 +750,10 @@ impl Camera {
             let open = |off: Vec3| {
                 let sights = spots.map(|p| level.sight(p, p + off));
                 let mean = sights.iter().sum::<f32>() / sights.len() as f32;
+                // 모퉁이를 낀 길에서는 곧 트일 자리라도 벽 속을 지나지 않는다.
+                if matches!(view, View::Chase { way: Way::Road(_), .. }) {
+                    return sights.into_iter().fold(1.0, f32::min);
+                }
                 if sights[SOON.len() - 1] < 1.0 { sights[0].min(mean) } else { mean }
             };
             // 등 뒤가 벽이면 코앞에 붙는 대신 위로 올라간다.
@@ -1128,7 +1132,9 @@ impl Level {
 
     /// 카메라를 가리는 것.
     fn screens(&self) -> impl Iterator<Item = &Block> {
-        self.blocks.iter().filter(|b| b.solid() && (b.half.y * 2.0 > THIN || b.half.x.min(b.half.z) > NARROW) && !matches!(b.look, Look::Unseen | Look::Low(_) | Look::Barrier | Look::Ball(_) | Look::Pillar(_)))
+        // 마을에서는 얇은 널과 지붕도, 숲 앞의 보이지 않는 울도 카메라를 막는다.
+        let roof = self.floor.as_ref().is_some_and(|f| f.place == Place::Roof);
+        self.blocks.iter().filter(move |b| b.solid() && (roof && (b.look == Look::Stage || b.look == Look::Unseen && b.half.y > 25.0) || (b.half.y * 2.0 > THIN || b.half.x.min(b.half.z) > NARROW) && !matches!(b.look, Look::Unseen | Look::Low(_) | Look::Barrier | Look::Ball(_) | Look::Pillar(_))))
     }
 }
 

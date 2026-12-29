@@ -898,7 +898,7 @@ fn gaps(eye: Vec3, heroes: [Vec4; 2]) -> Gaps {
 
 /// 비워질 수 있는지. 껍데기는 뒤에서 보이지 않으므로 비울 일이 없다.
 fn near(i: &Instance, hull: Hull, ball: Vec4, gaps: &Gaps) -> bool {
-    i.bones == 0 && !SHELL.contains(&i.shape) && touches(hull.0, i, ball, gaps)
+    i.bones == 0 && !SHELL.contains(&i.shape) && !crate::roof::WHOLLY.iter().any(|s| *s as u32 == i.shape) && touches(hull.0, i, ball, gaps)
 }
 
 /// 놓인 도형을 감싼 상자가 `gaps` 가운데 하나에 닿는지. 넉넉하게 잡는다.

@@ -1131,7 +1131,9 @@ def tower():
     high = out.p[..., 1] > floor  # 종루의 벽은 지붕의 처마 밑에서 따로 얼룩진다
     out.c[high] *= (0.60 + 0.40 * ease(0.15, 1.6, eave - out.p[high][:, 1]))[:, None]
     grown = neglect(w, w, ((0, 1.55, 1.2, 5.5), (90, 0.4, 2.6, 9.0), (180, -0.8, 2.0, 6.5), (270, 1.0, 1.8, 11.5)), ((0, -1.2, 1.2),))
-    return join([out, weather(join(grown), seed=610, damp=0.4)])
+    # 종루는 무너져 내리고 귀기둥의 밑동만 남았다. 벽과 지붕이 있으면 카메라가 그 속을 지난다
+    stubs = [beam((x * 2.05, floor, z * 2.05), (x * 2.05 + lean, floor + tall, z * 2.05 - lean), 0.3, 0.3) for x, z, tall, lean in ((-1, -1, 1.25, 0.05), (1, -1, 0.45, 0.0), (-1, 1, 0.35, 0.02), (1, 1, 0.8, -0.04))]
+    return join([join([out, weather(join(grown), seed=610, damp=0.4)]).clip((0, 1, 0), floor + 0.15), weather(join(stubs), seed=611, damp=0.4)])
 
 
 FLUSH = False  # 벽을 타는 집은 면이 반듯해야 해서 덧문을 떼지 않는다

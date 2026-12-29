@@ -211,7 +211,7 @@ pub fn things() -> Vec<Thing> {
     put(WallHouse, gate - f * 2.92 + r * 3.9, face(-r));
 
     // 깨어난 자리
-    put(Well, on(-14.4, -11.6), 0.5);
+    put(Well, on(-14.4, -16.0), 0.5);
     put(Campfire, on(-11.2, -5.6), 0.0);
     put(Bench, on(-11.0, -7.7), 0.2);
     put(Pot, on(-9.6, -5.8), 0.8);
@@ -230,6 +230,7 @@ pub fn things() -> Vec<Thing> {
     for (x, z) in [(-20.9, 3.6), (-9.6, -2.8), (-4.6, 13.4)] {
         put(Lamp, on(x, z), 0.0);
     }
+    put(Lamp, gate - f * 0.5 + r * 2.95, 0.0);
     put(Hay, on(-13.0, 21.4), 0.4);
     put(Hay, on(-14.9, 20.8), 1.3);
     put(Trough, on(-13.6, 14.4), along(228.0));
@@ -244,7 +245,7 @@ pub fn things() -> Vec<Thing> {
     for n in 0..8 {
         put(Fence, spot(24.6, 340.0 + n as f32 * 7.1, 0.0), along(340.0 + n as f32 * 7.1));
     }
-    for (n, (r, a)) in [(25.3, 200.0), (25.3, 122.0), (24.9, 104.0), (25.0, 76.0), (25.2, 52.0), (25.2, 26.0), (25.3, 2.0), (25.3, 318.0)].into_iter().enumerate() {
+    for (n, (r, a)) in [(29.8, 200.0), (29.8, 122.0), (29.4, 104.0), (29.5, 76.0), (29.7, 52.0), (29.7, 26.0), (29.8, 2.0), (29.8, 318.0)].into_iter().enumerate() {
         put(if n % 3 == 1 { TreeB } else { Tree }, spot(r, a, 0.0), n as f32 * 1.7);
     }
     all
@@ -267,7 +268,9 @@ impl Kind {
         // 벽의 반폭과, 지붕의 용마루와 기울기와 처마와 반길이.
         let house = |[x, z]: [f32; 2], [ridge, t, eave, long]: [f32; 4]| {
             let wall = plain(v(-x, 0.0, -z), v(x, ridge - t * z - 0.12, z));
-            std::iter::once(wall).chain(gable(ridge, t, eave, long)).collect::<Vec<_>>()
+            // 박공이 비면 카메라가 다락으로 들어간다.
+            let attic = [0.67, 0.34].map(|k| plain(v(-x, 0.0, -z * k), v(x, ridge - t * z * k - 0.12, z * k)));
+            std::iter::once(wall).chain(gable(ridge, t, eave, long)).chain(attic).collect::<Vec<_>>()
         };
         let prop = |x: f32, y: f32, z: f32| vec![plain(v(-x, 0.0, -z), v(x, y, z))];
         match self {
@@ -281,15 +284,12 @@ impl Kind {
             Kind::Stable => {
                 let mut all = vec![plain(v(-5.2, 0.0, -2.3), v(5.2, 2.4, -2.0)), plain(v(-5.2, 0.0, -2.3), v(-4.9, 2.4, 2.2)), plain(v(4.9, 0.0, -2.3), v(5.2, 2.4, 2.2))];
                 all.extend(gable(4.4, 0.84, 2.42, 5.32));
+                // 안은 비탈까지 채워 들어가지도 올라서지도 못한다.
+                all.extend([1.0, 0.67, 0.34].map(|k| plain(v(-4.9, 0.0, -2.2 * k), v(4.9, 4.28 - 0.84 * 2.2 * k, 2.2 * k))));
                 all
             }
-            // 종루의 바닥까지는 속이 찼고, 그 위는 네 귀의 기둥과 뾰족지붕이다.
-            Kind::Tower => {
-                let mut all = vec![plain(v(-TOWER, 0.0, -TOWER), v(TOWER, BELFRY, TOWER))];
-                all.extend([[-1.0, -1.0], [1.0, -1.0], [-1.0, 1.0], [1.0, 1.0]].map(|[x, z]| (v(x * 2.04, 18.7, z * 2.04), v(0.54, 1.7, 0.54), Quat::IDENTITY)));
-                all.extend([(2.58, 19.9, 20.8), (1.9, 20.8, 22.4), (0.9, 22.4, 24.6)].map(|(half, low, high)| plain(v(-half, low, -half), v(half, high, half))));
-                all
-            }
+            // 종루의 바닥까지만 남았다. 지붕이 있으면 카메라가 그 속을 지난다.
+            Kind::Tower => vec![plain(v(-TOWER, 0.0, -TOWER), v(TOWER, BELFRY, TOWER))],
             Kind::WallHouse => prop(2.62, 9.0, THIN / 2.0),
             Kind::StoneWall => prop(1.55, 0.87, 0.26),
             Kind::StoneEnd => prop(0.35, 0.95, 0.3),
@@ -419,7 +419,7 @@ pub(crate) fn level() -> Level {
     floor.camp = Some(0);
     floor.last = Some(OUT);
     l.add_fruit(gate - r * 4.0 + Vec3::Y * (EAVE + 0.8), false);
-    l.add_fruit(tower.with_y(BELFRY + 0.8) + g * 6.0 + ways(END)[1] * 0.9, true);
+    l.add_fruit(tower.with_y(BELFRY + 0.8) + g * 6.0 + ways(END)[1] * 1.3, true);
 
     l.shot(v(-4.0, BELFRY - 0.3, -28.0), v(52.0, 60.0, 28.0), road(UNDER));
     l.shot(v(-4.0, -3.0, -28.0), v(52.0, 60.0, 28.0), road(SHOT));

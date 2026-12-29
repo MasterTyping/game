@@ -273,7 +273,7 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t:
         for (n, &(pose, rect)) in views.iter().enumerate() {
             // 제 화면에는 동료만, 함께 보는 화면에는 밖으로 나간 사람만 띄운다.
             for (i, p) in [a, b].into_iter().enumerate().filter(|&(i, _)| views.len() == 1 || i != n) {
-                partner(ui, i, app.worn[i], (p.prev_pos.lerp(p.pos, t), a.pos.distance(b.pos)), pose, rect, views.len() == 1, k);
+                partner(ui, i, app.worn[i], (p.prev_pos.lerp(p.pos, t), a.pos.distance(b.pos)), pose, rect, (views.len() == 1, world.place() == Place::Roof), k);
             }
         }
     }
@@ -354,7 +354,7 @@ const BESIDE: f32 = 5.0;
 
 /// 떨어진 동료가 어디에 얼마나 멀리 있는지. 화면 밖이면 가장자리에서 그쪽을 가리킨다.
 #[allow(clippy::too_many_arguments)]
-fn partner(ui: &mut Ui, i: usize, worn: Option<Element>, (at, far): (Vec3, f32), pose: Pose, rect: Rect, shared: bool, k: f32) {
+fn partner(ui: &mut Ui, i: usize, worn: Option<Element>, (at, far): (Vec3, f32), pose: Pose, rect: Rect, (shared, aside): (bool, bool), k: f32) {
     // 함께 보는 화면에서 지도의 밑으로 몸이 보이면, 상태판의 높이에 있어도 밖으로 나간 것이 아니다.
     let past = match project(pose, rect, at).filter(|_| shared) {
         Some(p) => (rect.0 + Vec2::Y * 138.0 * k - p).max(p - rect.0 - rect.1).max_element() / (30.0 * k),
@@ -365,7 +365,12 @@ fn partner(ui: &mut Ui, i: usize, worn: Option<Element>, (at, far): (Vec3, f32),
     }
     // 위에는 상태판과 지도가 있다.
     let (low, high) = (rect.0 + Vec2::new(52.0, 212.0) * k, rect.0 + rect.1 - Vec2::new(52.0, 84.0) * k);
-    let (spot, out) = beacon(pose, rect, at + Vec3::Y * 1.9, (low, high));
+    let (mut spot, out) = beacon(pose, rect, at + Vec3::Y * 1.9, (low, high));
+    // 바로 등 뒤의 짝을 가리킬 때는 발밑에 선 제 몸을 덮지 않게 비킨다.
+    let side = rect.0.x + rect.1.x / 2.0 + 110.0 * k;
+    if aside && out.is_some() && spot.y > high.y - 1.0 && (side - 220.0 * k..side).contains(&spot.x) {
+        spot.x = side;
+    }
     // 화면이 나뉘고 합쳐지는 동안에는 놓을 자리가 없다.
     if out.is_none() && (shared || far < APART) || far < BESIDE || high.cmple(low).any() {
         return;
@@ -600,7 +605,8 @@ fn glyphs(ui: &mut Ui, marks: &[Mark], keys: &[&str], at: Vec2, size: f32, shown
 /// 배운 능력은 둘이 함께 얻으므로, 구슬에서 멀리 있는 사람의 화면에도 띄운다. 두루마리가 풀렸다가 도로 말린다.
 #[allow(clippy::too_many_arguments)]
 fn learned(ui: &mut Ui, world: &World, mine: &[usize], devices: [Option<Device>; 2], pad: &Binds, (at, size): Rect, (held, t): (&[(u32, u32)], f32), k: f32) {
-    let mut p = at + Vec2::new(size.x / 2.0, size.y * 0.3);
+    // 지붕길에서는 차고 오를 벽의 윗면을 가리지 않게 아래에 편다. 배우는 장면에서는 몸이 아래에 있다.
+    let mut p = at + Vec2::new(size.x / 2.0, size.y * if world.place() == Place::Roof && !world.paused() { 0.78 } else { 0.3 });
     for n in &world.notices {
         let Event::Learned(skill) = n.event else { continue };
         // 기뻐하느라 규칙이 멈춘 동안에도 풀린다.
@@ -1458,6 +1464,8 @@ fn credits(ui: &mut Ui, world: &World, seconds: f32, k: f32) {
 fn banner(ui: &mut Ui, world: &World, players: &[usize], devices: [Option<Device>; 2], k: f32) {
     let middle = ui.size.x / 2.0;
     let text = match world.finished {
+        // 지붕길의 끝에서 뛰노는 사람을 오래 가리지 않는다.
+        Some(tick) if world.place() == Place::Roof && world.since(tick) > 2.5 => return,
         Some(tick) => fill("완주! {0}초", &[&format!("{:.1}", tick as f32 * DT)]),
         None => {
             // 둘째 사람이 들어올 버튼을 처음 잠깐 보여 준다.

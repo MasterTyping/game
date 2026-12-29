@@ -1604,8 +1604,10 @@ fn hero_light(in: Varying, lit: vec3f, normal: vec3f, view: vec3f) -> vec3f {
     } else {
         // 검은 옷이 어두운 돌벽과 소품에 묻히지 않게 윤곽을 달빛처럼 두른다.
         // 멀리서 옆으로 볼 때는 몸이 작아 윤곽만으로는 모자라므로 더 굵고 밝게 두른다. 옷이 희게 뜨면 두 사람이 같아 보이므로 저마다의 빛깔(hud.rs의 `COLORS`)을 쓴다.
-        let far = smoothstep(11.0, 18.0, distance(in.world, scene.eye.xyz));
-        let own = select(srgb(232.0, 161.0, 58.0), srgb(98.0, 180.0, 220.0), (in.form >> 12u & 1u) == 1u);
+        // 산골 마을은 바위도 벽도 옷과 같은 잿빛이라 더 가까이에서부터 두른다.
+        let far = smoothstep(select(11.0, 6.0, skied()), select(18.0, 13.0, skied()), distance(in.world, scene.eye.xyz));
+        // 1P의 주황은 이 마을의 나무벽과 같은 빛깔이라 칼날 같은 은빛으로 바꾼다.
+        let own = select(select(srgb(232.0, 161.0, 58.0), srgb(205.0, 222.0, 240.0), skied()), srgb(98.0, 180.0, 220.0), (in.form >> 12u & 1u) == 1u);
         let rim = select(vec3f(0.55, 0.68, 0.80) * 0.6, scene.air[6].rgb * (0.75 + 0.5 * normal.y), skied());
         color = color * (1.0 + 0.35 * far) + rim * pow(edge, 2.2) * (1.0 - far) + own * far * 1.8 * pow(edge, 1.6);
     }
@@ -3116,6 +3118,7 @@ fn opened(in: Varying) -> bool {
     // 촛불은 촛대와 함께 비워야 불꽃만 허공에 남지 않는다.
     let small = in.material == PLAIN && in.form != SOIL || in.material == GLOW || in.material == WOOD || in.material == BRICK && in.half.x == 0.0;
     let whole = in.form == WHOLE || in.material == PLAIN && in.form == CLOTH;
+    let scan = in.material == PLAIN && (in.form == SCAN || in.form == LEAF);
     let above = in.world.y > max(scene.heroes[0].y, scene.heroes[1].y) + 1.0;
     // 두 사람의 발밑에 깔린 발판과 새김돌은 아무것도 가리지 않는다. 비우면 속의 빛만 둥근 판으로 남는다.
     let feet = min(select(1e9, scene.heroes[0].y, scene.heroes[0].w != 0.0), select(1e9, scene.heroes[1].y, scene.heroes[1].w != 0.0));
@@ -3127,9 +3130,10 @@ fn opened(in: Varying) -> bool {
         if (whole) {
             reach = 4.5;
         }
+        // 사진으로 뜬 집과 나무는 카메라가 피하므로 눈에 닿을 때만 비운다.
         // 연출의 화면에서는 눈에 닿을 만큼 가까운 것만 비운다.
         let film = 1.0 + 0.75 * min(scene.heroes[0].w, min(scene.heroes[1].w, 0.0));
-        open = smoothstep((reach + 2.0) * film, reach * film, distance(in.world, scene.eye.xyz));
+        open = smoothstep(select(reach + 2.0, 1.6, scan) * film, select(reach, 0.6, scan) * film, distance(in.world, scene.eye.xyz));
     }
     // 구덩이에 빠지면 눈이 축대 속으로 들어간다.
     if (in.material == BRICK && in.form == FAR) {
@@ -3143,7 +3147,7 @@ fn opened(in: Varying) -> bool {
         let way = in.world - scene.eye.xyz;
         let deep = dot(way, to) / far;
         // 저장 등불은 사람을 가릴 만큼 굵지 않다. 토막만 비우면 지붕이 허공에 남는다.
-        if (whole || hero.w <= 0.0 || deep < 0.0 || deep > far - 0.6 || (in.normal.y > 0.5 && in.world.y < hero.y)) {
+        if (whole || hero.w <= 0.0 || deep < 0.0 || deep > far - 0.6 || (in.normal.y > 0.5 && in.world.y < hero.y) || (scan && in.world.y < hero.y - 0.7 && scene.eye.y > hero.y)) {
             continue;
         }
         let wide = 1.0 + (hero.w - 1.0) * 1.6;

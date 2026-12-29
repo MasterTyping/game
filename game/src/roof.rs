@@ -29,6 +29,9 @@ const RIDGES: [Shape; 8] = [VilRidge0, VilRidge1, VilRidge2, VilRidge3, VilRidge
 /// 멀리 두른 산. 그림자의 범위에 걸치면 마을을 통째로 가리므로 그림자를 드리우지 않는다. 낮은 풀의 그림자는 보이지 않으면서 비싸다.
 pub const SHADELESS: &[Shape] = &[VilGrassA, VilGrassB, VilGrassC, VilRidge0, VilRidge1, VilRidge2, VilRidge3, VilRidge4, VilRidge5, VilRidge6, VilRidge7, VilCastle, VilCastleCrag];
 
+/// 가늘거나 낮아 사람을 가리지 않으므로 비우지 않는 것. 반만 비우면 불만 허공에 남는다.
+pub const WHOLLY: &[Shape] = &[VilLamp, VilLampGlass, VilShrine];
+
 const KIT: &[(Shape, &str)] = &[
     (VilHouse, "VilHouse"),
     (VilBarn, "VilBarn"),
@@ -286,6 +289,7 @@ pub fn decor(out: &mut Vec<Instance>, _: &Level) {
     pole(out, VilPost, low.1 + post * 1.3, low.1 - post * 0.43);
     pole(out, VilBrace, low.1 + post - Vec3::Y * 1.5, low.1);
     // 종탑 옆의 것은 밑이 길이라 기둥 없이 탑에서 들보만 내민다.
+    pole(out, VilPost, (high.1 + s * 2.2).with_y(BELFRY), high.1 + s * 2.2 + Vec3::Y * 0.2);
     pole(out, VilPost, high.1 + s * 2.2, high.1 - s * 0.7);
     pole(out, VilBrace, high.1 + s * 1.5 - Vec3::Y * 1.7, high.1);
     // 차고 오를 벽에는 부러진 비계의 밑동이 줄줄이 박혀 있다.
@@ -376,4 +380,9 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
             devices::cord(out, CordRope, ring, ring.with_y(top + 3.7), 1.0);
         }
     }
+}
+
+/// 이정표가 선 자리. 다시 시작한 사람의 등 뒤가 아니라 길의 안쪽 옆에 세워 카메라를 막지 않는다.
+pub fn shrine(n: usize, at: Vec3) -> Vec3 {
+    [Vec3::new(9.9, 0.0, -5.1), spot(14.6, 305.0, at.y), spot(14.6, 434.0, at.y), spot(14.6, 546.0, at.y)][n]
 }
