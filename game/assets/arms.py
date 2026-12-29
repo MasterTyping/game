@@ -263,14 +263,14 @@ def staff(m):
     """두 가닥이 서로를 감고 자란 나무 자루."""
     for turn in (0, math.pi):
         path, sizes = [], []
-        for k in range(35):
-            t = k / 34
-            a, away = turn + t * math.tau * 2.45, 0.030 - 0.010 * t ** 6
-            path.append((math.cos(a) * away + 0.014 * math.sin(t * math.tau), -1.83 + 1.35 * t, math.sin(a) * away))
+        for k in range(39):
+            t = k / 38
+            a, away = turn + t * math.tau * 2.74, 0.030 - 0.010 * t ** 6
+            path.append((math.cos(a) * away + 0.014 * math.sin(t * math.tau), -1.99 + 1.51 * t, math.sin(a) * away))
             sizes.append(0.026 + 0.008 * t + 0.004 * math.sin(k * 1.7))
         m.add(tube(path, sizes, 7, 1), WOOD)
     m.add(lathe([(0.050, -0.14), (0.044, -0.04), (0.050, 0.06)], 8, wear=0), WOOD)
-    m.add(lathe([(0.0, -1.90), (0.028, -1.885), (0.044, -1.80), (0.054, -1.76), (0.046, -1.72)], 8, wear=0), BRASS)
+    m.add(lathe([(0.0, -2.06), (0.028, -2.045), (0.044, -1.96), (0.054, -1.92), (0.046, -1.88)], 8, wear=0), BRASS)
     # 쥐는 데에 감은 가죽
     m.add(lathe([(0.056, -0.50), (0.062, -0.47), (0.058, -0.30), (0.062, -0.13), (0.056, -0.10)], 10, wear=0), HIDE)
     for k in range(5):
