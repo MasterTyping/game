@@ -163,8 +163,9 @@ impl Links {
             let from = sim::spots(s, world.solo()).min_by(|a, b| near(a).total_cmp(&near(b))).unwrap_or(s.pos);
             let (color, seed) = (group_color(s.group), n as u32 * 31 + 7);
             let goals = aims(world, s.group, from);
-            // 닿아서 켜지는 것은 저마다 터지는 모습이 따로 있으니, 움직일 것이 있을 때만 잇는다.
-            if goals.is_empty() && matches!(s.kind, SwitchKind::Landing | SwitchKind::Wedge | SwitchKind::Orb(_)) {
+            // 닿아서 켜지는 것은 저마다 터지는 모습이 따로 있으니, 움직일 것이 있을 때만 잇는다. 마을의 나가는 자리와 다락의 뭉치에서는 불티가 날 것이 없다.
+            let plain = goals.is_empty() || world.place() == Place::Roof && s.group > sim::roof::gutter::HIGH;
+            if plain && matches!(s.kind, SwitchKind::Landing | SwitchKind::Wedge | SwitchKind::Orb(_)) {
                 continue;
             }
             if s.kind == SwitchKind::Basin {

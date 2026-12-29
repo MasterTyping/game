@@ -884,6 +884,7 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: &[(u32, u32)], t: f
                 glory(out, at - Vec3::Y * 1.9, 0xffdf8a, run(70.0), seed);
             }
             Event::Learned(Skill::Wind) if world.place() == Place::Roof => crate::worn::breeze(out, at, age, seed),
+            Event::Learned(Skill::DoubleJump) if world.place() == Place::Roof => crate::roof::loft::learned(out, at, age, seed),
             Event::Learned(_) if world.place() == Place::Roof => crate::worn::kindle(out, at, age, seed),
             Event::Learned(_) => {
                 glory(out, at - Vec3::Y * 0.8, 0xfff0a8, run(80.0), seed);

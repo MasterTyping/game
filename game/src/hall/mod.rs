@@ -97,6 +97,8 @@ pub struct Hall {
     pub moon: Moon,
     /// 달빛의 세기에 곱하는 값. 바닥이 넓게 드러난 방에서는 줄여야 돌이 하얗게 타지 않는다.
     pub shine: f32,
+    /// 고루 비추는 빛에 곱하는 값. 날씨가 있는 층에서 지붕 밑의 방만 줄이고, 1보다 작으면 바닥도 말랐다.
+    pub dim: f32,
     /// 하늘이 막힌 정도. 1이면 바깥이 보이지 않는다.
     pub shut: f32,
     /// 벽이 내려가는 깊이. 그 밑은 어둠에 잠긴다.
@@ -114,7 +116,7 @@ pub struct Hall {
 /// 마지막 토막은 방이 아무리 길어도 끝까지 간다.
 const END: f32 = f32::MAX;
 
-const HALL: Hall = Hall { plan: Plan::Long, sections: &[], step: 7.0, out: [0.0; 4], bare: [false; 4], moon: Moon::North, shine: 1.0, shut: 1.0, pit: -4.0, lights: 28.0, lit: None, over: [false; 4], glass: [1.0, 1.0, 1.0, 0.35] };
+const HALL: Hall = Hall { plan: Plan::Long, sections: &[], step: 7.0, out: [0.0; 4], bare: [false; 4], moon: Moon::North, shine: 1.0, dim: 1.0, shut: 1.0, pit: -4.0, lights: 28.0, lit: None, over: [false; 4], glass: [1.0, 1.0, 1.0, 0.35] };
 
 /// 셰이더에 넘기는 방의 빛깔.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -759,7 +761,7 @@ fn shine(level: &Level, floor: &Floor, room: usize, hall: &Hall) -> Mood {
     // 보스 무대의 젖은 바닥은 붉은 예고를 흐린다.
     let arena = floor.boss.as_ref().is_some_and(|b| floor.room(b.home) == room);
     // 팔랑의 무대는 바깥 고리가 무너지면 밑이 허공이라, 밝혀야 높이와 발밑이 보인다.
-    let lift = if arena && floor.place == Place::Garden { 1.5 } else { 1.0 };
+    let lift = if arena && floor.place == Place::Garden { 1.5 } else { hall.dim };
     Mood {
         low: Vec3::from(tone.low) * lift,
         high: Vec3::from(tone.high) * lift,
@@ -772,10 +774,12 @@ fn shine(level: &Level, floor: &Floor, room: usize, hall: &Hall) -> Mood {
         weather,
         spring,
         pit: hall.pit,
-        wet: if arena { 0.0 } else { tone.wet },
+        wet: if arena || hall.dim < 1.0 { 0.0 } else { tone.wet },
         window,
         ends,
         kind,
+        // 번진 볕까지 촛불처럼 떨리지 않게 한다.
+        flicker: if hall.dim < 1.0 { 0.0 } else { Mood::OPEN.flicker },
         ..Mood::OPEN
     }
 }
@@ -801,6 +805,10 @@ pub fn lamps(scenery: &[Instance], tint: Vec3) -> Vec<Lamp> {
                 // 석수의 목에서 새는 바람빛과, 뚫린 천장에서 극장으로 내리는 달빛
                 s if s == StoneBeast as u32 => (v(0.0, 0.3, 1.2), 9.0, 7.0),
                 s if s == Orchestra as u32 => (v(0.0, 33.0, -5.0), 44.0, 420.0),
+                // 문으로 든 볕이 마루에 부딪쳐 다락 안으로 번진다.
+                s if s == LoftDoor as u32 => (v(0.0, 8.0, -14.0), 62.0, 520.0),
+                // 창으로 든 볕이 그물 밑의 마루에서 되비친다.
+                s if s == LoftWall2 as u32 => (v(-12.0, -5.5, -12.0), 16.0, 26.0),
                 // 거꾸로 선 성의 샹들리에, 모형 성의 서재와 거인의 촛불
                 s if s == FlipTree as u32 => (v(0.0, 3.0, 0.0), 12.0, 9.0),
                 s if s == StudyBooks as u32 => (v(0.0, 9.5, 0.0), 22.0, 60.0),
@@ -810,6 +818,7 @@ pub fn lamps(scenery: &[Instance], tint: Vec3) -> Vec<Lamp> {
             let tint = match i.shape {
                 s if s == StoneBeast as u32 => v(0.30, 0.95, 0.78),
                 s if s == Orchestra as u32 => v(0.56, 0.70, 0.95),
+                s if s == LoftDoor as u32 || s == LoftWall2 as u32 => v(1.0, 0.80, 0.58),
                 _ => tint,
             };
             let at = i.model.transform_point3(at);

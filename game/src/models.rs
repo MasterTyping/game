@@ -490,7 +490,7 @@ pub(crate) fn lucent(out: &mut Vec<Instance>, shape: Shape, at: Vec3, rot: Quat,
     out.push(Instance { form: LUCENT, ..instance(shape, at, rot, size, Vec4::ONE, PLAIN) });
 }
 
-/// 연출의 눈이 비켜 갈 배경. 홀로 서서 뒤의 것을 가리는 바람개비와 언덕의 깃발이다.
+/// 연출의 눈이 비켜 갈 배경. 홀로 서서 뒤의 것을 가리는 바람개비와 언덕의 깃발, 다락의 기둥이다.
 pub fn clutter(scenery: &[Instance]) -> Vec<Block> {
     let kinds = [(Pinwheel, Vec3::ZERO, Vec3::new(1.0, 1.0, 0.2)), (HillPennon, Vec3::new(1.6, 2.6, 2.25), Vec3::new(0.7, 0.5, 0.15))];
     let block = |i: &Instance| {
@@ -498,7 +498,8 @@ pub fn clutter(scenery: &[Instance]) -> Vec<Block> {
         let (size, rot, _) = i.model.to_scale_rotation_translation();
         Some(Block { center: i.model.transform_point3(at), half: half * size, rot, look: Look::Prop })
     };
-    scenery.iter().filter_map(block).collect()
+    let posts = scenery.iter().filter(|i| i.shape == LoftFrame as u32).flat_map(|_| roof::loft::clutter());
+    scenery.iter().filter_map(block).chain(posts).collect()
 }
 
 /// 돌문틀과 두 문짝. `angle`만큼 앞으로 열린다. 문틀의 원점은 바닥에서 1.95 위다.
@@ -1452,7 +1453,7 @@ pub fn actors(
         }
         (works::LANES[works::lane(floor.place)].scene)(&mut out, world, alive, t);
         if floor.place == Place::Roof {
-            roof::machines(&mut out, world, links, t, time);
+            roof::machines(&mut out, &mut bones, world, links, t, time);
         }
         hints(&mut out, world, world.party.has(Ware::Lens), time);
     }
@@ -1636,7 +1637,7 @@ fn switches(out: &mut Vec<Instance>, world: &World, links: &Links, (t, time): (f
                     let turned = worn::cranked(links.age(n, t).filter(|_| on).unwrap_or(if on { f32::MAX } else { 0.0 }));
                     worn::winch(rig.out, (VilPost, VilWheel), (at - Vec3::Y * 0.9, roof::heading(at)), (Vec3::new(0.0, 1.05, 0.26), 0.8), (turned, on), time);
                 }
-                // 둘째 방의 바퀴는 `roof::gutter`가 그린다.
+                // 둘째 방의 바퀴와 셋째 방의 발걸이는 `roof::gutter`와 `roof::loft`가 그린다.
                 SwitchKind::Orb(_) | SwitchKind::Vane if world.place() == Place::Roof && s.group >= sim::roof::gutter::WIND => {}
                 SwitchKind::Orb(_) if world.place() == Place::Roof => roof::gear(rig.out, at, on, time),
                 SwitchKind::Touch => garden::lock(rig.out, s.group, at, on, time),

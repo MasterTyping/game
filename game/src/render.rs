@@ -64,6 +64,8 @@ pub const LEAF: u32 = 15;
 pub const EARTH: u32 = 16;
 /// `PLAIN`의 `Instance::form`: `SCAN`과 같지만 비에 젖지 않는 인물.
 pub const DRY: u32 = 17;
+/// `PLAIN`의 `Instance::form`: `SCAN`과 같지만 바탕의 알파로 오려 내는 그물. `LEAF`와 달리 흔들리지도 비쳐 빛나지도 않는다.
+pub const NET: u32 = 18;
 /// `STONE`의 `Instance::form`: 그림자를 드리우지 않는 바깥벽. 달빛이 창으로 드는 자리는 셰이더의 `panes`가 정한다.
 pub const UNCAST: u32 = 10;
 /// 시작 화면의 성을 그린 판. `GLOW`와 함께 쓴다.
@@ -875,7 +877,7 @@ enum Kind {
 
 /// 알파로 오려 내는 것.
 fn leafy(i: &Instance) -> bool {
-    i.material == PLAIN && i.form == LEAF
+    i.material == PLAIN && matches!(i.form, LEAF | NET)
 }
 
 /// 셰이더의 `opened`가 벽을 비울 수 있는 자리.
@@ -1561,7 +1563,7 @@ mod tests {
     #[test]
     fn scans_open_like_any_prop() {
         let shader = include_str!("shader.wgsl");
-        for (name, form) in [("SCAN", SCAN), ("LEAF", LEAF), ("SOIL", EARTH), ("DRY", DRY), ("POUR", POUR)] {
+        for (name, form) in [("SCAN", SCAN), ("LEAF", LEAF), ("SOIL", EARTH), ("DRY", DRY), ("NET", NET), ("POUR", POUR)] {
             assert!(shader.contains(&format!("const {name} = {form}u;")), "{name}");
         }
         let hull = ((Vec3::splat(-0.5), Vec3::splat(0.5)), true);
@@ -1570,11 +1572,11 @@ mod tests {
         for n in 0..60 {
             let see = |form| {
                 let i = Instance { model: Mat4::from_translation(Vec3::new(n as f32 * 0.2, 0.0, -8.0)), color: Vec4::ONE, material: PLAIN, bones: 0, form, shape: Shape::Box as u32 };
-                assert!(casts(&i) && leafy(&i) == (form == LEAF));
+                assert!(casts(&i) && leafy(&i) == matches!(form, LEAF | NET));
                 near(&i, hull, reach(Vec3::ZERO.extend(0.87), &i), &gaps)
             };
             hits += u32::from(see(0));
-            assert!([SCAN, EARTH, DRY].iter().all(|&form| see(form) == see(0)) && (see(LEAF) || !see(0)), "{n}");
+            assert!([SCAN, EARTH, DRY, NET].iter().all(|&form| see(form) == see(0)) && (see(LEAF) || !see(0)), "{n}");
         }
         assert!((5..55).contains(&hits), "{hits}");
     }

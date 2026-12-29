@@ -30,7 +30,7 @@ pub const WIND: usize = 7;
 /// 첫 수문과 문 위의 수문. 물받이의 물이 빠지는 정도는 이 번호의 문이 열린 정도 하나다.
 pub const LOW: usize = 8;
 pub const HIGH: usize = 9;
-const DOOR: usize = 10;
+pub(super) const DOOR: usize = 10;
 /// 바람을 배우는 작은 바퀴와, 두 바람바퀴의 굴대. 굴대는 z를 따른다.
 pub const GEAR: Vec3 = Vec3::new(-14.0, 24.0, -42.0);
 pub const HUBS: [(usize, Vec3); 2] = [(LOW, Vec3::new(32.6, 23.7, 7.6)), (HIGH, Vec3::new(-14.0, 34.35, 3.9))];
@@ -230,7 +230,6 @@ pub(super) fn level(l: &mut Level) {
     let floor = l.floor_mut();
     floor.coins.extend(weirs.into_iter().chain(stair).chain(rest));
     floor.camps.extend(camps);
-    floor.last = Some(DOOR);
     floor.only = Some(Element::Wind);
 
     // 좁은 문 안에서는 가장자리에 붙어도 눈이 옆벽에 묻히지 않게 곧게 본다.
@@ -248,12 +247,17 @@ pub fn dry(l: &Level, group: usize) -> f32 {
     l.gates.iter().find(|g| g.group == group).map_or(0.0, |g| g.t)
 }
 
-/// 떨어지는 것이 아니라 바로 밑의 길로 내려서는 중인지.
-pub(super) fn lands(l: &Level, p: Vec3, from: f32) -> bool {
-    p.x > SPANS[1][0] && l.ground_below(p).is_some_and(|g| p.y - g.dist > from - DROP)
+/// 이 방에 있는지. 셋째 방도 동쪽이라 두 끝을 다 본다.
+fn here(p: Vec3) -> bool {
+    (SPANS[1][0]..SPANS[2][0]).contains(&p.x)
 }
 
-/// 쏟아지는 물로 밀어내고, 다 들어온 문을 끝으로 삼는다.
+/// 떨어지는 것이 아니라 바로 밑의 길로 내려서는 중인지.
+pub(super) fn lands(l: &Level, p: Vec3, from: f32) -> bool {
+    here(p) && l.ground_below(p).is_some_and(|g| p.y - g.dist > from - DROP)
+}
+
+/// 쏟아지는 물로 밀어내고, 문에 다 들어오면 다락으로 데려간다.
 pub(super) fn step(w: &mut World) {
     let doors = TORRENTS.map(|(group, foot)| (dry(&w.level, group), foot + AXIS));
     for p in w.players.iter_mut().flatten().filter(|p| p.active()) {
@@ -272,7 +276,6 @@ pub(super) fn step(w: &mut World) {
     if doors[1].0 > 0.0 && whirl.as_ref().is_some_and(|x| x.wind.pos.distance(doors[1].1) < 4.0) {
         *whirl = None;
     }
-    let here = |at: Vec3| at.x > SPANS[1][0];
     // 바퀴를 뛰어넘어도 바람은 배운다. 그러지 않으면 물 앞에서 되돌아와야 한다.
     if w.players.iter().flatten().any(|p| p.active() && here(p.pos) && p.pos.z > GEAR.z + 1.0)
         && let Some(s) = w.level.switches.iter_mut().find(|s| s.group == WIND && s.on_until == 0)
@@ -284,6 +287,7 @@ pub(super) fn step(w: &mut World) {
     }
     if w.players.iter().flatten().all(|p| p.active() && here(p.pos) && p.pos.z > 6.5 && p.pos.y > 29.0) {
         w.level.switches.iter_mut().filter(|s| s.group == DOOR).for_each(|s| s.on_until = u32::MAX);
+        w.go(crate::shop::Way::Passage(1, 1), Vec3::INFINITY, Vec3::Z);
     }
 }
 
@@ -317,7 +321,7 @@ mod tests {
         let mut w = World::new(Level::of(Place::Roof));
         w.story = false;
         w.level.floor_mut().camp = Some(4);
-        w.level.floor_mut().visited = vec![true; 2];
+        w.level.floor_mut().visited = vec![true; 3];
         players.iter().for_each(|&i| w.join(i));
         w.cut_cameras();
         w
@@ -351,7 +355,7 @@ mod tests {
     /// 물이 마른 길은 앞을 누르고 뛰기만 하면 턱 밑까지, 턱 위에서 문 안까지 간다.
     #[test]
     fn dry_water_leaves_only_running_and_hopping() {
-        for (camp, end) in [(4, steps()[1].0), (6, on(-14.0, 30.0, 9.0))] {
+        for (camp, end) in [(4, steps()[1].0), (6, on(-14.0, 30.0, 7.5))] {
             let mut w = learned(&[]);
             w.level.floor_mut().camp = Some(camp);
             w.join(0);
@@ -650,7 +654,7 @@ mod tests {
         seat(&mut w, 0, Vec3::new(-14.0, 30.0, 0.0), Vec3::Z);
         seat(&mut w, 1, spot(UPPER, 40.0, 23.7) - AXIS, ways(40.0)[0]);
         w.cut_cameras();
-        while w.finished.is_none() {
+        while w.room() == Some(1) {
             assert!(w.time() < 60 * 30, "{} {}", body(&w, 0), body(&w, 1));
             w.step([w.bot(0), w.bot(1)]);
         }
@@ -668,7 +672,7 @@ mod tests {
                 }
                 w.cut_cameras();
                 let start = w.tick;
-                while w.finished.is_none() {
+                while w.room() == Some(1) {
                     assert!(w.tick < start + 60 * 12, "{players:?} {n} {}", body(&w, players[0]));
                     let inputs = [w.bot(0), w.bot(1)];
                     w.step(inputs);
