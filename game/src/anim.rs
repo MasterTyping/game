@@ -606,7 +606,7 @@ impl Skeleton {
 }
 
 /// 손목에서 무기를 쥔 손바닥까지와, 편 손에서 무기가 향하는 쪽.
-const PALM: Vec3 = Vec3::new(0.06, 0.0, 0.0);
+const PALM: Vec3 = Vec3::new(0.06 * GROW, 0.0, 0.0);
 fn hold() -> Quat {
     Quat::from_mat3(&Mat3::from_cols(Vec3::NEG_Y, Vec3::NEG_Z, Vec3::X))
 }
@@ -618,7 +618,7 @@ fn roll(sweep: f32) -> f32 {
 
 /// 엉덩이에서 잰, 칼집에 `pull`만큼 뽑힌 검의 자리. 칼집은 `wanderers.py`의 `blade`가 짓는다.
 fn scabbard(pull: f32) -> Mat4 {
-    const SIZE: f32 = 1.42;
+    const SIZE: f32 = 1.42 * GROW;
     // 검은 등 쪽에 가운데를 둔 이 반지름의 원으로 휘어 있어, 그 원을 따라 미끄러진다.
     const BEND: f32 = 12.68;
     let turn = Quat::from_rotation_x(-PI / 2.0) * Quat::from_rotation_z(8f32.to_radians()) * Quat::from_rotation_x(204f32.to_radians());
@@ -640,11 +640,13 @@ fn palm(ball: Vec3, s: f32) -> Vec3 {
 pub const FILM: f32 = 0.78;
 /// 막이 바닥에 묻히지 않게 공의 가운데보다 올린 높이.
 pub const FILM_RISE: f32 = 0.06;
-const WAND_SIZE: f32 = 0.35;
+/// 다리를 줄인 몸을 다시 키운 배율. 몸에 닿는 것도 함께 커진다. `wanderers.py`의 `GROW`와 같다.
+const GROW: f32 = 1.12;
+const WAND_SIZE: f32 = 0.35 * GROW;
 /// 공격이 떠나는, 무기의 한 점. `Skeleton::wand`의 좌표다.
 pub const RING: Vec3 = Vec3::new(0.0, 0.45, 0.0);
 /// 지팡이의 발. 곧게 서서 팔을 다 내려 쥐면 땅에 닿는 길이라, 지팡이 모형도 여기서 끝나야 한다.
-pub const FOOT: Vec3 = Vec3::new(0.0, -2.45, 0.0);
+pub const FOOT: Vec3 = Vec3::new(0.0, -1.90, 0.0);
 
 #[derive(Clone, Copy, PartialEq)]
 enum State {
@@ -1631,7 +1633,7 @@ fn drape(skeleton: &Skeleton, pose: &mut Pose, sway: Vec2) {
         let [first, second] = ["1", "2"].map(|n| skeleton.joint(&format!("Coat{panel}{n}")));
         let world = skeleton.world(pose);
         let (root, knee) = (world[first].w_axis.truncate(), skeleton.joints[second].rest.w_axis.truncate());
-        let end = Vec3::new(knee.x, HEM, knee.z) + out * 0.08;
+        let end = Vec3::new(knee.x, HEM, knee.z) + out * 0.16;
         let hang = (world[second] * skeleton.joints[second].rest.inverse()).transform_point3(end) - root;
         let long = hang.length();
         let mut to = hang;
