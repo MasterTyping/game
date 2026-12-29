@@ -413,7 +413,13 @@ impl World {
         let apart = feet.iter().map(|f| f.distance(middle)).fold(0.0, f32::max) * 2.0;
         let (pivot, far) = (middle + Vec3::Y * 1.1, 3.9 + apart * 0.9);
         let take = turn(Take { pivot, front: body.front, eye: [Vec3::new(1.15, 0.02, far * 1.3), Vec3::new(0.35, 0.13, far)], look: [pivot, pivot + Vec3::Y * 0.1], lens: [50.0, 46.0], low: body.foot.y + LOW, wait: 0, all });
-        self.place_eye(take, None, false, &around(take, &[0.0, 0.7, 1.4, 2.2]))
+        let mut places = around(take, &[0.0, 0.7, 1.4, 2.2]);
+        if let [a, b] = feet[..] && self.place() == Place::Roof && self.room() == Some(2) {
+            // 기둥을 비키다 둘이 한 줄로 겹치는 자리에 서지 않는다. 앞의 두 방은 이미 고른 자리 그대로 둔다.
+            let lined = |eye: Vec3| (b - a).with_y(0.0).reject_from((eye - a).with_y(0.0)).length() < 0.7;
+            places.sort_by_key(|k| (0..=STEPS).filter(|&n| lined(k.at(k.wait as f32 + k.all as f32 * n as f32 / STEPS as f32).eye)).count());
+        }
+        self.place_eye(take, None, false, &places)
     }
 
     /// 문으로 걸어 들어가는 뒷모습을 낮게 따라간다.

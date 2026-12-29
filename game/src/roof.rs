@@ -2,11 +2,12 @@
 //! 바위산이 두른 버려진 마을이다. 풀과 숲과 산처럼 닿지 않는 것만 여기서 더한다.
 
 pub mod gutter;
+pub mod loft;
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::LazyLock;
 
-use glam::{Quat, Vec3};
+use glam::{Mat4, Quat, Vec3};
 use sim::World;
 use sim::level::{Block, Level, SwitchKind};
 use sim::roof::{AXIS, BELFRY, EAVE, FAR, HALF, HUNG, Kind, NEAR, ROAD, ROPES, ROW, SPAN, STONE as SLAB, THICK, Thing, WALK, WALL, decks, height, hoists, lie, posts, spot, stages, things, walls, ways};
@@ -14,7 +15,7 @@ use sim::roof::{AXIS, BELFRY, EAVE, FAR, HALF, HUNG, Kind, NEAR, ROAD, ROPES, RO
 use crate::devices;
 use crate::links::Links;
 use crate::models::{Rig, Theme, hex, instance, random};
-use crate::render::{EARTH, GLOW, Instance, LEAF, PLAIN, SCAN, STONE};
+use crate::render::{EARTH, GLOW, Instance, LEAF, NET, PLAIN, SCAN, STONE};
 use crate::shapes::Shape::{self, *};
 use crate::works::Works;
 use crate::{roof_air, worn};
@@ -107,13 +108,13 @@ const KIT: &[(Shape, &str)] = &[
 ];
 
 pub const WORKS: Works = Works {
-    kits: &[(include_bytes!("../assets/scans/village.glb"), KIT), (include_bytes!("../assets/scans/yard.glb"), &[(VilYard, "VilYard")]), (include_bytes!("../assets/scans/gutter.glb"), gutter::PARTS)],
+    kits: &[(include_bytes!("../assets/scans/village.glb"), KIT), (include_bytes!("../assets/scans/yard.glb"), &[(VilYard, "VilYard")]), (include_bytes!("../assets/scans/gutter.glb"), gutter::PARTS), (include_bytes!("../assets/scans/loft.glb"), loft::PARTS)],
     standing: &[],
     plain: &[],
     jutting: &[],
     scene,
-    cue: |_, _, _, _, _| {},
-    sounds: &[],
+    cue: loft::cue,
+    sounds: loft::SOUNDS,
 };
 
 /// 사진으로 뜬 모형이면 그 결을 읽는 법. 차례는 `Shape`의 칸을 따른다.
@@ -121,7 +122,8 @@ pub fn form(shape: Shape) -> Option<u32> {
     let n = shape as u32;
     match shape {
         VilLampGlass | VilCastleLights => None,
-        _ if (GutShellLow as u32..=GutSlot as u32).contains(&n) => Some(SCAN),
+        LoftScreen | LoftSides | LoftNetHalf | LoftBale | LoftFloor => Some(NET),
+        _ if (GutShellLow as u32..=LoftGloves2 as u32).contains(&n) => Some(SCAN),
         _ if (VilRidge0 as u32..=VilYard as u32).contains(&n) => Some(EARTH),
         _ if (VilTree as u32..VilRidge0 as u32).contains(&n) => Some(LEAF),
         _ if (VilHouse as u32..VilTree as u32).contains(&n) => Some(SCAN),
@@ -261,6 +263,7 @@ fn weeds(out: &mut Vec<Instance>) {
 
 pub fn decor(out: &mut Vec<Instance>, _: &Level) {
     gutter::decor(out);
+    loft::decor(out);
     for thing in things() {
         let turn = Quat::from_rotation_y(thing.turn);
         put(out, shape(&thing), thing.at, turn, if thing.kind == Kind::Crag { Vec3::new(0.85, 1.55, 0.85) } else { Vec3::ONE });
@@ -336,8 +339,10 @@ pub fn decor(out: &mut Vec<Instance>, _: &Level) {
 
 /// 방 바깥을 두르는 숲과 바위와 산과 성. `only`가 지나간 뒤에 불려 방에서 멀어도 지워지지 않는다.
 pub fn surround(out: &mut Vec<Instance>, room: Option<usize>) {
-    if room == Some(1) {
-        return gutter::surround(out);
+    match room {
+        Some(1) => return gutter::surround(out),
+        Some(2) => return loft::surround(out),
+        _ => {}
     }
     put(out, VilYard, AXIS, Quat::IDENTITY, Vec3::ONE);
     for ridge in RIDGES {
@@ -406,9 +411,11 @@ fn pulley(out: &mut Vec<Instance>, foot: Vec3, to: Vec3, (size, angle): (f32, f3
 }
 
 /// 밧줄에 매단 돌판과 거기서 다리까지 이어진 줄, 떨어지는 돌, 종탑 위의 도개교. 모두 문이 열린 정도 하나를 따라 움직여 줄과 다리가 어긋나지 않는다.
-pub fn machines(out: &mut Vec<Instance>, world: &World, links: &Links, t: f32, time: f32) {
-    if world.room() == Some(1) {
-        return gutter::machines(out, world, links, t, time);
+pub fn machines(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, world: &World, links: &Links, t: f32, time: f32) {
+    match world.room() {
+        Some(1) => return gutter::machines(out, world, links, t, time),
+        Some(2) => return loft::machines(out, bones, world, links, t, time),
+        _ => {}
     }
     let level = &world.level;
     let rope = |out: &mut Vec<Instance>, line: &[Vec3]| line.windows(2).for_each(|p| devices::cord(out, CordRope, p[0], p[1], 1.0));
@@ -493,8 +500,10 @@ pub fn heading(at: Vec3) -> Quat {
 
 /// 두레박의 밧줄과 마을의 공기.
 fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
-    if world.room() == Some(1) {
-        return gutter::scene(out, world, time, t);
+    match world.room() {
+        Some(1) => return gutter::scene(out, world, time, t),
+        Some(2) => return loft::scene(out, world, time),
+        _ => {}
     }
     let Some(floor) = &world.level.floor else { return };
     let flames: Vec<Vec3> = LAMPS.iter().map(|at| *at + FLAME).collect();
@@ -524,5 +533,5 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
 /// 이정표가 선 자리. 다시 시작한 사람의 등 뒤가 아니라 길의 안쪽 옆에 세워 카메라를 막지 않는다.
 pub fn shrine(n: usize, at: Vec3) -> Vec3 {
     let village = [Vec3::new(9.9, 0.0, -5.1), spot(14.6, 305.0, at.y), spot(14.6, 434.0, at.y), spot(14.6, 546.0, at.y)];
-    village.into_iter().chain(sim::roof::gutter::lanterns()).nth(n).unwrap_or(at)
+    village.into_iter().chain(sim::roof::gutter::lanterns()).chain(sim::roof::loft::lanterns()).nth(n).unwrap_or(at)
 }

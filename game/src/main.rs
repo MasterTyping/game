@@ -1206,6 +1206,8 @@ struct Before {
 impl Before {
     fn of(world: &World) -> Self {
         let floor = world.level.floor.as_ref();
+        // 다락의 뭉치는 밧줄과 나무라, 쇠사슬 문의 소리 대신 `roof::loft`의 소리가 난다.
+        let hemp = |group: usize| world.place() == Place::Roof && matches!(group, sim::roof::loft::BALE | sim::roof::loft::LIFT);
         Self {
             place: world.place(),
             tick: world.tick,
@@ -1217,8 +1219,8 @@ impl Before {
             fighting: floor.is_some_and(|f| f.fighting().is_some()),
             falling: world.falling(),
             foes: world.level.enemies.iter().map(|e| e.alive).collect(),
-            switches: world.level.switches.iter().filter(|s| s.on_until > world.tick).count(),
-            gates: world.level.gates.iter().filter(|g| g.t > 0.0).count(),
+            switches: world.level.switches.iter().filter(|s| s.on_until > world.tick && !hemp(s.group)).count(),
+            gates: world.level.gates.iter().filter(|g| g.t > 0.0 && !hemp(g.group)).count(),
             swung: world.level.gates.iter().map(|g| g.t).collect(),
         }
     }

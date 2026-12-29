@@ -4,7 +4,8 @@ use glam::{Quat, Vec2, Vec3};
 
 use crate::arena::{self, Shape, Stage};
 use crate::castle::{Floor, Place};
-use crate::rpg::{Element, Event};
+use crate::level::SwitchKind;
+use crate::rpg::{Element, Event, Skill};
 use crate::story::Scene;
 use crate::{DT, Input, Player, RADIUS, Special, World, clock, crystal, garden, heart, throne};
 
@@ -631,6 +632,11 @@ impl World {
     pub fn start_in(&mut self, room: usize) -> bool {
         self.learn_floor();
         let Some(floor) = &mut self.level.floor else { return false };
+        if floor.place == Place::Roof {
+            // 그 방이나 뒤의 방에서 배우는 기술을 알고 시작하면 앞 방의 턱을 건너뛴다.
+            let late = |skill: &Skill| self.level.switches.iter().any(|s| s.kind == SwitchKind::Orb(*skill) && floor.room(s.pos) >= room);
+            self.party.skills.retain(|s| !late(s));
+        }
         let camp = floor.camps.iter().position(|c| floor.room(*c) == room);
         floor.camp = camp.or(floor.camp);
         camp.is_some()

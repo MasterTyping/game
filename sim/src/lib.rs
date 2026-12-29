@@ -849,14 +849,14 @@ impl World {
         let floor = self.level.floor.as_ref().filter(|_| self.players[1 - i].is_none());
         let door = |f: &castle::Floor| f.doors.first().filter(|_| self.place() == Place::Shop).map(|d| d.pos + Vec3::new(0.0, RADIUS, 1.6));
         if let Some(at) = floor.and_then(|f| f.camp.map(|c| f.camps[c] + Vec3::new(1.4, RADIUS, 1.0)).or_else(|| door(f))) {
-            (p.pos, p.prev_pos, p.safe) = (at, at, at);
+            (p.pos, p.prev_pos, p.safe, p.stood) = (at, at, at, at.y - RADIUS);
         }
         // 높은 층에서는 동료가 마지막으로 디딘 단에, 고래를 탄 동료에게는 그 등에 선다. 나루에 서면 고래가 되돌아온다.
         let whale = self.level.floor.as_ref().and_then(|f| f.whale);
         if let Some(other) = self.players[1 - i].as_ref().filter(|o| self.level.tall() || whale.is_some_and(|k| k.bears(o.safe))) {
             let up = Vec3::Y * RADIUS;
             let at = self.level.beside(other.safe - up) + up;
-            (p.pos, p.prev_pos, p.safe) = (at, at, at);
+            (p.pos, p.prev_pos, p.safe, p.stood) = (at, at, at, at.y - RADIUS);
         }
         // 들어올 때 누른 버튼이 메뉴를 열거나 대사를 넘기지 않게 한다.
         p.held = Input::GRIP;

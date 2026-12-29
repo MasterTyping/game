@@ -1258,19 +1258,21 @@ mod tests {
     #[test]
     fn no_jump_turns_the_view() {
         for place in PLACES.into_iter().chain([Place::Roof]) {
-            // 두 번 뛰기는 뒤의 층에서 배우므로, 길이 머리 위로 지나는 너새의 지붕은 한 번 뛰는 높이까지, 길에서 6m 안만 본다.
-            let reach = if place == Place::Roof { 3.2 } else { 6.0 };
             let mut level = Level::of(place);
             let floor = level.floor_mut().clone();
             let solid: Vec<&Block> = level.blocks.iter().filter(|b| b.solid()).collect();
             for b in solid.iter().filter(|b| !matches!(b.look, Look::Unseen | Look::Barrier | Look::Ball(_)) && b.half.x > 0.6 && b.half.z > 0.6) {
                 let steps = |half: f32| (0..=((half * 2.0 - 0.8) / 1.5) as usize).map(move |n| 0.4 - half + n as f32 * 1.5);
                 for (x, z) in steps(b.half.x).flat_map(|x| steps(b.half.z).map(move |z| (x, z))) {
-                    let p = b.center + Vec3::new(x, b.half.y + 0.51, z);
+                    let off = Vec3::new(x, b.half.y + 0.51, z);
+                    // 문이 비스듬한 셋째 방은 큰 상자까지 돌아가 있어, 돌리지 않으면 허공을 잰다.
+                    let p = b.center + if place == Place::Roof && floor.room(b.center) == 2 { b.rot * off } else { off };
                     let Some(here) = floor.zone(p, None).filter(|_| solid.iter().all(|c| c.push_out(p, 0.45).is_none())) else { continue };
                     if place == Place::Roof && nearest(crate::roof::track(p), p).1.distance(p) > 6.0 {
                         continue;
                     }
+                    // 너새의 지붕은 셋째 방에서야 두 번 뛰기를 배우므로, 그 앞은 한 번 뛰는 높이까지, 길에서 6m 안만 본다.
+                    let reach = if place == Place::Roof && floor.room(p) < 2 { 3.2 } else { 6.0 };
                     let free = solid.iter().filter_map(|b| b.ray(p, Vec3::Y * 6.5)).fold(6.5f32, |low, (t, _)| low.min(t * 6.5 - 0.5)).min(reach);
                     let top = p + Vec3::Y * free;
                     let Some(there) = floor.zone(top, Some(here)) else { continue };

@@ -87,6 +87,8 @@ const POUR = 5u;
 const SCAN = 14u;
 const LEAF = 15u;
 const SOIL = 16u;
+// 알파로 오린 그물. 잎과 달리 흔들리지도 비쳐 빛나지도 않는다.
+const NET = 18u;
 const PLATE = 4u;
 // GLOW의 form. 스스로 빛나는 인물의 몸과 살갗.
 const BODY = 10u;
@@ -3138,7 +3140,7 @@ fn opened(in: Varying) -> bool {
     // 촛불은 촛대와 함께 비워야 불꽃만 허공에 남지 않는다.
     let small = in.material == PLAIN && in.form != SOIL || in.material == GLOW || in.material == WOOD || in.material == BRICK && in.half.x == 0.0;
     let whole = in.form == WHOLE || in.material == PLAIN && in.form == CLOTH;
-    let scan = in.material == PLAIN && (in.form == SCAN || in.form == LEAF);
+    let scan = in.material == PLAIN && (in.form == SCAN || in.form == LEAF || in.form == NET);
     let above = in.world.y > max(scene.heroes[0].y, scene.heroes[1].y) + 1.0;
     // 두 사람의 발밑에 깔린 발판과 새김돌은 아무것도 가리지 않는다. 비우면 속의 빛만 둥근 판으로 남는다.
     let feet = min(select(1e9, scene.heroes[0].y, scene.heroes[0].w != 0.0), select(1e9, scene.heroes[1].y, scene.heroes[1].w != 0.0));
@@ -3190,7 +3192,7 @@ fn fs_carve(in: Varying) -> @builtin(sample_mask) u32 {
     if (emptied(in)) {
         discard;
     }
-    if (in.material == PLAIN && in.form == LEAF) {
+    if (in.material == PLAIN && (in.form == LEAF || in.form == NET)) {
         // 덮인 만큼만 표본을 남겨 잎의 가장자리를 다듬는다. 한 번만 뽑을 때는 첫 표본이 절반에서 갈린다.
         let part = array(0u, 4u, 9u, 13u, 15u)[u32(cover(in.uv, in.layer, at.uv_dx, at.uv_dy) * 4.0 + 0.5)];
         if (part == 0u) {
@@ -3580,7 +3582,7 @@ fn paint(in: Varying, at: Slopes) -> vec4f {
     if (in.material == BRICK && in.form == FAR) {
         return vec4f(sunken(far_castle(in, s, normal, view), in.world, view), 1.0);
     }
-    if (in.material == PLAIN && (in.form == SCAN || in.form == LEAF || in.form == SOIL)) {
+    if (in.material == PLAIN && (in.form == SCAN || in.form == LEAF || in.form == NET || in.form == SOIL)) {
         return vec4f(photo(in, s, at, picture, normal, view), 1.0);
     }
     // 도형의 가장자리에서는 정점 색이 0 아래로 벗어나기도 한다. 그대로 두면 검은 점이 깜박인다.
