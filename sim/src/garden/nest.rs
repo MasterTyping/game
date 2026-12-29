@@ -92,8 +92,16 @@ pub fn level() -> Level {
 
 /// 너새의 무대인지. 마을에는 보스가 없다.
 // shortcut: 층에 보스방을 붙이면 1~5번 방의 장치까지 멎는다, 그때는 사람이 `ROOM`에 있는지를 본다
-pub(crate) fn here(w: &World) -> bool {
+pub fn here(w: &World) -> bool {
     w.place() == Place::Roof && w.level.floor.as_ref().is_some_and(|f| f.boss.is_some())
+}
+
+/// 줄이 끊긴 너새가 뒤로 다 넘어가는 틱.
+pub const TOPPLE: u32 = 16;
+
+/// 지금 넘어가기 시작하면 다 넘어갈 때 등이 땅에 닿을 만큼 낮은지. 비틀거리면 한 틱에 0.25씩 내려온다. 기와를 던질 때도 2.6 떠 있다.
+pub fn low(b: &Boss) -> bool {
+    b.pos.y - b.home.y <= TOPPLE as f32 * 0.25
 }
 
 /// 바람기둥 셋의 밑동.
@@ -115,6 +123,8 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
 pub(crate) fn slump(b: &mut Boss, a: &mut Arena) {
     super::slump(b, a);
     if a.count(PropKind::Plate) == 0 {
+        // 끊긴 줄이 없으니 새로 흔들린 것이다. 앞서 넘어진 표시가 남아 있으면 선 채로 휘청이지 않는다.
+        b.level = b.level.min(FELL - 1);
         let life = if a.solo { SOLO_SAG } else { SAG };
         for foot in columns(hill::center(b)) {
             a.prop(PropKind::Plate, foot + Vec3::Y * SLACK, KNOT, 1.0, life);
@@ -190,7 +200,7 @@ mod tests {
     use super::*;
     use crate::boss::Prop;
     use crate::boss::tests::{arena, leaves_a_way_out};
-    use crate::rpg::{ELEMENTS, Skill};
+    use crate::rpg::{ELEMENTS, Event, Skill};
     use crate::{RADIUS, State};
 
     /// `phase`단계에서 너새가 막 `act`를 시작한 싸움. 사람들은 다치지 않는다.
@@ -366,6 +376,31 @@ mod tests {
         }
         assert!((CUT - 5..=CUT + 1).contains(&open) && again == 0, "{open} {again}");
         assert!(knots(&w).is_empty());
+    }
+
+    /// 높이 날 때 끊은 것은 가려서 알리고, 어디서 끊겨도 지붕 위로 내려앉는다. 끊긴 표시는 다음 흔들림에 지워진다.
+    #[test]
+    fn a_cut_anywhere_lays_her_on_the_roof() {
+        for up in [-0.7, 0.0, 2.6, 6.2] {
+            let mut w = duel(&[0, 1], 4, act::DRIFT);
+            let at = boss(&mut w).pos;
+            w.topple(at);
+            (0..=FALL).for_each(|_| w.step([Input::IDLE; 2]));
+            let b = boss(&mut w);
+            b.pos.y = b.home.y + up;
+            let knot = knots(&w)[1].pos;
+            put(&mut w, 1, knot - Vec3::Y * RADIUS);
+            w.step([Input::IDLE; 2]);
+            assert_eq!(w.notices.iter().filter(|n| n.event == Event::Snapped(up < 4.0)).count(), 1, "{up}");
+            (0..30).for_each(|_| w.step([Input::IDLE; 2]));
+            let b = boss(&mut w);
+            assert!((b.pos.y - b.home.y).abs() < 1e-3 && b.dazed > 0, "{up}: {}", b.pos.y - b.home.y);
+            assert_eq!(boss(&mut w).level, FELL);
+            w.level.floor_mut().props.clear();
+            boss(&mut w).daze(70);
+            w.step([Input::IDLE; 2]);
+            assert!(boss(&mut w).level < FELL && knots(&w).len() == 3);
+        }
     }
 
     /// 끊긴 줄은 틈이 길어져도 그 틈이 끝날 때까지 남고, 단계가 바뀌어 틈이 짧아지면 함께 걷혀 다음 흔들림에 또 처진다.

@@ -946,7 +946,7 @@ impl World {
         if how != Touch::Bump {
             arena.props[n].rest = PROP_REST;
         }
-        let from = boss.pos;
+        let (from, low) = (boss.pos, garden::nest::low(&boss));
         // 끊긴 줄과 튕기는 손이 먼저 보이게 너새는 번쩍이지 않는다.
         let snapped = boss.kind == Place::Roof;
         if broke && !snapped {
@@ -954,7 +954,7 @@ impl World {
         }
         floor.boss = Some(boss);
         if broke {
-            let (event, spot) = if snapped { (Event::Snapped, at) } else { (Event::Broken, from + Vec3::Y) };
+            let (event, spot) = if snapped { (Event::Snapped(low), at) } else { (Event::Broken, from + Vec3::Y) };
             self.notify(event, spot);
         }
         if gone {

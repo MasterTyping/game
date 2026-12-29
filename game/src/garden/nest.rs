@@ -277,15 +277,15 @@ fn lift(out: &mut Vec<Instance>, foot: Vec3, strength: f32, time: f32) {
 }
 
 /// 너새의 손에 쥔 얼레와, 거기서 탑의 바퀴로 이어진 줄. 자세를 따르게 몸을 그리는 쪽에서 부른다.
-pub fn reel(out: &mut Vec<Instance>, boss: &Boss, hand: Vec3) {
+pub fn reel(out: &mut Vec<Instance>, boss: &Boss, hand: Vec3, body: Quat) {
     if boss.hp <= 0.0 {
         return;
     }
     let center = hill::center(boss);
     let post = center + spot(toward(hand - center), RIMMED) + Vec3::Y * WHEEL;
-    hang(out, hand + Vec3::Y * 0.3, post, 0.25 + 3.0 * (boss.dazed as f32 / TIGHTEN as f32).min(1.0), 1.8);
+    hang(out, hand + body * Vec3::Y * 0.3, post, 0.25 + 3.0 * (boss.dazed as f32 / TIGHTEN as f32).min(1.0), 1.8);
     // 단계마다 감긴 줄이 한 바퀴씩 풀린다.
-    let mut rig = Rig::new(out, hand, Quat::from_rotation_z(0.25));
+    let mut rig = Rig::new(out, hand, body * Quat::from_rotation_z(0.25));
     rig.part(Cylinder, [0.0; 3], [0.14, 1.0, 0.14], 0x4a3524);
     for n in 0..STEPS - boss.phase.min(STEPS - 1) {
         rig.turned(Cylinder, Vec3::Y * (n as f32 - 4.5) * 0.075, Quat::IDENTITY, Vec3::new(0.46, 0.06, 0.46), hex(0xd8c39a));

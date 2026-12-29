@@ -46,6 +46,8 @@ const REACH: f32 = 24.0;
 const GLIDE: f32 = 0.8;
 /// 처진 매듭을 담으러 가는 빠르기(1/초).
 const SETTLE: f32 = 7.0;
+/// 다른 매듭이 이만큼(m) 더 가까워야 그리로 옮겨 간다. 두 매듭 사이에서 비켜 다녀도 화면이 오가지 않는다.
+const TIED: f32 = 6.0;
 /// 다가가고 물러나는 데 앞으로 갈 자리들(초)을 함께 본다. 잠깐 지나는 문틀에는 다가가지 않고, 모퉁이에는 미리 다가간다.
 const SOON: [f32; 5] = [0.0, 0.2, 0.4, 0.65, 0.9];
 /// 벽 때문에 한 틱에 다가가고 물러나는 거리.
@@ -602,6 +604,8 @@ pub struct Camera {
     lean: Vec3,
     /// 처진 줄의 매듭 쪽으로 옮긴 만큼과 그 속도. 처진 줄이 없으면 보스 쪽이다.
     knot: [Vec3; 2],
+    /// 지금 담는 매듭의 자리.
+    tied: Option<Vec3>,
     /// 섞는 동안 도는 가운데. 화면이 바뀌어도 끊기지 않는다.
     anchor: Vec3,
     /// 벽에 가려 다가간 비율(1이면 제자리)과 들어 올린 정도.
@@ -641,7 +645,7 @@ pub struct Camera {
 impl Camera {
     pub(crate) fn new(focus: Vec3, dir: Vec3) -> Self {
         let pose = View::line(dir, STAGE).pose(focus, dir);
-        Self { focus, dir, heading: dir, held: false, grip: Vec2::ZERO, zone: None, view: None, pose, lead: Vec3::ZERO, lean: Vec3::ZERO, knot: [Vec3::ZERO; 2], anchor: focus, near: 1.0, lift: 0.0, going: Vec3::ZERO, aside: Vec3::ZERO, inward: 0.0, veil: 0.0, clear: 1.0, sunk: 0.0, swing: Swing::default(), free: None, tip: 0.0, still: 0, nudge: 0.0, leveling: false, peek: false, joint: false, reach: TOGETHER, center: focus, cut: true }
+        Self { focus, dir, heading: dir, held: false, grip: Vec2::ZERO, zone: None, view: None, pose, lead: Vec3::ZERO, lean: Vec3::ZERO, knot: [Vec3::ZERO; 2], tied: None, anchor: focus, near: 1.0, lift: 0.0, going: Vec3::ZERO, aside: Vec3::ZERO, inward: 0.0, veil: 0.0, clear: 1.0, sunk: 0.0, swing: Swing::default(), free: None, tip: 0.0, still: 0, nudge: 0.0, leveling: false, peek: false, joint: false, reach: TOGETHER, center: focus, cut: true }
     }
 
     pub fn pose(&self) -> Pose {
@@ -934,9 +938,9 @@ impl World {
         let floor = self.level.floor.as_ref();
         let nest = rival.is_some() && floor.is_some_and(|f| f.place == Place::Roof);
         // 사람에게 가장 가까운 처진 줄. 막 끊긴 줄도 두 끝이 튕기는 1초 동안은 비춘다.
-        let sagging = |people: &[Vec3]| {
+        let sagging = |people: &[Vec3], tied: Option<Vec3>| {
             let knots = floor.filter(|_| nest)?.props.iter().filter(|p| p.kind == PropKind::Plate && (p.hp > 0.0 || p.ticks < 60)).map(|p| p.pos);
-            let far = |at: &Vec3| people.iter().map(|p| p.distance(*at)).fold(f32::INFINITY, f32::min);
+            let far = |at: &Vec3| people.iter().map(|p| p.distance(*at)).fold(f32::INFINITY, f32::min) - if tied == Some(*at) { TIED } else { 0.0 };
             knots.min_by(|a, b| far(a).total_cmp(&far(b)))
         };
         let zones: [Option<usize>; 2] =
@@ -1069,7 +1073,8 @@ impl World {
                 camera.lean = if fresh { goal } else { was_lean + (goal - was_lean) * 0.07 };
                 let foe = middle + camera.lean;
                 // 너새의 무대에서는 사람에게 가장 가까운 처진 매듭까지 담는다. 매듭이 생기거나 바뀌거나 되감겨도 용수철처럼 천천히 떠나 천천히 멎는다.
-                let goal = sagging(&[a, b]).map_or(goal, |at| (at - middle).clamp_length_max(REACH));
+                camera.tied = sagging(&[a, b], camera.tied);
+                let goal = camera.tied.map_or(goal, |at| (at - middle).clamp_length_max(REACH));
                 let [at, speed] = &mut camera.knot;
                 *speed += ((goal - *at) * SETTLE - *speed * 2.0) * SETTLE * DT;
                 *at += *speed * DT;
@@ -1171,6 +1176,7 @@ impl Level {
 mod tests {
     use super::*;
     use crate::castle::PLACES;
+    use crate::garden::nest::columns;
     use crate::rpg::Skill;
     use crate::{Input, RADIUS};
 
@@ -1665,7 +1671,7 @@ mod tests {
         }
     }
 
-    /// `phase`단계에 머물며 자동 입력으로 싸우는 동안 상태판과 지도와 보스의 체력에 가린 몫. 너새의 머리와 발, 사람의 머리와 발, 줄이 처진 동안 가까운 매듭, 처진 동안 이 셋 가운데 하나라도, 늘 하나라도의 차례다. 사람의 가운데 키(픽셀)와 눈이 한 틱에 가장 멀리 간 거리도 돌려준다.
+    /// `phase`단계에 머물며 자동 입력으로 싸우는 동안 상태판과 지도와 보스의 체력에 가린 몫. 너새의 머리와 발, 사람의 머리와 발, 줄이 처진 동안 화면이 담는 매듭(가장 가까운 것보다 `TIED`보다 멀지는 않다), 처진 동안 이 셋 가운데 하나라도, 늘 하나라도의 차례다. 사람의 가운데 키(픽셀)와 눈이 한 틱에 가장 멀리 간 거리도 돌려준다.
     fn hidden_in_the_nest(calm: bool, who: &[usize], phase: u32) -> ([f32; 5], f32, [f32; 2]) {
         // 1280×720에서 잰 왼쪽 위와 오른쪽 아래. 1920×1080에서도 비율이 같다. `hud.rs`의 `status`와 `map`과 `rival`에서 옮겼다. 혼자면 제 판만 있고 조금 더 길다.
         let low = if who.len() == 1 { 194.0 } else { 168.0 };
@@ -1701,9 +1707,8 @@ mod tests {
             }
             last = Some((pose.eye, now));
             let bodies: Vec<[Vec3; 2]> = who.iter().map(|&i| [-RADIUS, 1.1].map(|y| at(&w, i) + Vec3::Y * y)).collect();
-            let far = |k: Vec3| who.iter().map(|&i| at(&w, i).distance(k)).fold(f32::INFINITY, f32::min);
             let knots = w.level.floor.as_ref().unwrap().props.iter().filter(|p| p.kind == PropKind::Plate && p.hp > 0.0).map(|p| p.pos);
-            let knot = knots.min_by(|a, b| far(*a).total_cmp(&far(*b)));
+            let knot = knots.into_iter().find(|k| w.cameras[who[0]].tied == Some(*k));
             let hid = [![2.0, -1.5].iter().all(|&y| clear(pose, boss + Vec3::Y * y)), !bodies.as_flattened().iter().all(|&p| clear(pose, p)), knot.is_some_and(|k| !clear(pose, k))];
             let any = hid.contains(&true);
             (all, sagged) = (all + 1, sagged + u32::from(knot.is_some()));
@@ -1717,7 +1722,7 @@ mod tests {
         (std::array::from_fn(|n| lost[n] as f32 / [all, all, sagged, sagged, all][n] as f32), tall[tall.len() / 2], jump)
     }
 
-    /// 너새와 싸우는 동안 머리부터 발끝까지와 두 사람과 처진 줄이 상태판과 지도와 보스의 체력에 가리지 않고, 사람은 작아지지 않는다. 줄이 처지고 되감겨도 화면은 튀지 않는다.
+    /// 너새와 싸우는 동안 머리부터 발끝까지와 두 사람과 담는 매듭이 상태판과 지도와 보스의 체력에 거의 가리지 않고, 사람은 알아볼 만한 크기로 남는다. 매듭까지 담느라 가장 작을 때는 여섯째 단계의 36px쯤이다. 줄이 처지고 되감겨도 화면은 튀지 않는다.
     #[test]
     fn the_nest_fits_under_the_panels() {
         for (calm, who, phase) in [true, false].into_iter().flat_map(|c| [&[0][..], &[1], &[0, 1]].into_iter().flat_map(move |w| [0, 5].map(|p| (c, w, p)))) {
@@ -1725,9 +1730,38 @@ mod tests {
             let part = |v: f32| format!("{:.0}%", v * 100.0);
             println!("적은 흔들림 {calm} {who:?} {}단계: 가려진 때 너새 {} 사람 {} 매듭 {} / 처진 동안 하나라도 {} / 늘 하나라도 {}, 사람의 키 {tall:.0}px, 눈 {step:.2}m {jolt:.2}m", phase + 1, part(boss), part(people), part(knot), part(sagged), part(any));
             // 매듭은 막 떨어질 때 화면 밖에 있어, 미끄러져 가는 동안은 보이지 않는다.
-            assert!(boss < 0.1 && people < 0.05 && knot < 0.25 && any < 0.2, "{calm} {who:?} {phase}");
-            assert!(tall > 30.0 && step < 1.2 && jolt < 0.6, "{calm} {who:?} {phase}: {tall} {step} {jolt}");
+            assert!(boss < if calm { 0.1 } else { 0.05 } && people < 0.05 && knot < 0.2 && any < 0.15, "{calm} {who:?} {phase}");
+            assert!(tall > if phase == 0 { 50.0 } else { 30.0 } && step < 1.2 && jolt < 0.6, "{calm} {who:?} {phase}: {tall} {step} {jolt}");
         }
+    }
+
+    /// 두 매듭의 한가운데에서 옆으로 비켜 다녀도 담던 매듭을 지키고, 다른 매듭으로 다가가면 옮긴다.
+    #[test]
+    fn the_nest_keeps_its_knot_while_people_dodge() {
+        let mut w = crate::boss::tests::arena(Place::Roof, 0, &[0]);
+        w.calm = true;
+        let c = w.level.floor.as_ref().unwrap().stage.center.unwrap();
+        let feet = columns(c);
+        let middle = c + (feet[0].midpoint(feet[1]) - c).normalize() * 10.0;
+        let across = (feet[1] - feet[0]).normalize();
+        put(&mut w, 0, middle.x, 0.0, middle.z);
+        (0..10).for_each(|_| w.step([IDLE; 2]));
+        let hold = |w: &mut World, at: Vec3| {
+            put(w, 0, at.x, 0.0, at.z);
+            let b = w.level.floor_mut().boss.as_mut().unwrap();
+            (b.hp, b.dazed) = (b.max * 0.97, 30);
+            w.step([IDLE; 2]);
+            w.cameras[0].tied
+        };
+        let first = hold(&mut w, middle);
+        let first = first.or_else(|| hold(&mut w, middle)).expect("줄이 처졌다");
+        for t in 0..200 {
+            let side = if t / 20 % 2 == 0 { 1.5 } else { -1.5 };
+            assert_eq!(hold(&mut w, middle + across * side), Some(first), "{t}");
+        }
+        let other = if first.distance(feet[0]) < first.distance(feet[1]) { feet[1] } else { feet[0] };
+        let now = hold(&mut w, other.lerp(c, 0.3)).unwrap();
+        assert!((now - other).with_y(0.0).length() < 0.1);
     }
 
     /// 흔들림이 적은 설정에서 너새의 무대만 제 화면을 쓴다. 다른 둥근 무대는 그대로 높은 데서 내려다보고, 어느 쪽도 시야가 바뀌지 않는다.

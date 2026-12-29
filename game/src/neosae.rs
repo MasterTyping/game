@@ -5,7 +5,7 @@ use std::f32::consts::PI;
 use glam::Vec3;
 use sim::DT;
 use sim::boss::Boss;
-use sim::garden::nest::{CUT, FELL};
+use sim::garden::nest::{FELL, TOPPLE, low};
 
 use crate::puppet::{Hands, Look, Moves, Stage, Sway};
 use crate::render::{DRY, PLAIN};
@@ -25,6 +25,17 @@ fn limb(h: &mut Hands, half: &str, whole: &str, x: f32, y: f32, z: f32) {
     h.turn(whole, x / 2.0, y / 2.0, z / 2.0);
 }
 
+/// 한 틱 뒤의 `Moves::fell`. 손은 줄이 끊기자마자 5틱에, 몸은 땅에 가까워진 때부터 `TOPPLE`틱에 걸쳐 점점 빨리 넘어간다. 마지막 24틱에 일어난다.
+pub fn fall(b: &Boss, [hand, back]: [f32; 2]) -> [f32; 2] {
+    if b.dazed == 0 {
+        return [0.0; 2];
+    }
+    let down = b.level == FELL && b.dazed > 24;
+    let rise = |v: f32| ((v.asin() / (PI / 2.0) - 1.0 / 24.0).max(0.0) * PI / 2.0).sin();
+    let back = if !down { rise(back) } else if low(b) { (back.sqrt() + 1.0 / TOPPLE as f32).min(1.0).powi(2) } else { back };
+    [if down { (hand + 0.2).min(1.0) } else { rise(hand) }, back]
+}
+
 /// 왼손을 앞에 내려 두고 가만히 서서 숨을 쉰다. 두 발은 기본 자세 그대로 땅에 있다.
 pub fn pose(b: &Boss, m: &Moves, h: &mut Hands) {
     let c = m.clock;
@@ -40,14 +51,13 @@ pub fn pose(b: &Boss, m: &Moves, h: &mut Hands) {
         // 임시: 싸우는 자세가 생기면 이 갈래를 바꾼다. 흔들리면 선 채로 휘청이고, 줄이 끊기면 제 힘에 뒤로 나동그라진다.
         let ramp = |t: f32| (t.clamp(0.0, 1.0) * PI / 2.0).sin();
         let up = ramp(b.dazed as f32 / 24.0);
-        let since = CUT as f32 - b.dazed as f32;
-        let down = if b.level == FELL { (since / 16.0).clamp(0.0, 1.0).powi(2) * up } else { 0.0 };
+        let [hand, down] = m.fell;
         let sway = ramp(m.since / DT / 8.0) * up * (1.0 - down);
         h.turn("Hips", 80.0 * down - 16.0 * sway, 0.0, (c * 5.0).sin() * 13.0 * sway);
         h.shift("Hips", 0.0, -1.35 * down, 0.0);
         h.turn("Head", -22.0 * sway, 0.0, (c * 5.0 - 0.8).sin() * 12.0 * sway);
         // 당기던 줄이 사라진 손이 어깨 너머로 튕긴다.
-        let jerk = if b.level == FELL { ramp(since / 5.0) * up } else { 0.0 };
+        let jerk = ramp(hand);
         limb(h, "ClavL", "ArmL", 100.0 * jerk, 0.0, -20.0 * jerk);
         limb(h, "SeatR", "ThighR", 35.0 * down, 0.0, 8.0 * down);
         limb(h, "KneeR", "ShinR", -50.0 * down, 0.0, 0.0);
@@ -92,6 +102,32 @@ mod tests {
                 assert!(now.w_axis.distance(at) < 1e-4, "{half}{side}와 {whole}{side}의 자리가 다르다");
                 assert!((now.to_scale_rotation_translation().1.to_axis_angle().1.to_degrees() - 40.0).abs() < 0.1);
             }
+        }
+    }
+
+    /// 줄이 끊긴 틈이 짧아지거나 막바지에 길어져도, 하늘에서 끊겨도 몸은 한 틱에 튀지 않고 넘어갔다 일어난다.
+    #[test]
+    fn she_falls_and_rises_without_a_jump() {
+        for (name, dazed, high) in [("그대로", [200, 200], 0), ("짧아짐", [200, 41], 0), ("길어짐", [200, 200], 0), ("하늘에서", [200, 200], 25)] {
+            let mut b = Boss { level: FELL, ..Boss::new(Place::Roof, Vec3::Y * 1.8, 1.0, 1.0) };
+            let (mut fell, mut most, mut again) = ([0f32; 2], 0f32, name == "길어짐");
+            (b.dazed, b.pos.y) = (dazed[0], b.home.y + high as f32 * 0.25);
+            fell = fall(&b, fell);
+            b.dazed = dazed[1];
+            let mut t = 0;
+            while b.dazed > 1 {
+                b.dazed -= 1;
+                t += 1;
+                b.pos.y = b.home.y + (high as f32 - t as f32).max(0.0) * 0.25;
+                if again && b.dazed == 10 {
+                    (b.dazed, again) = (70, false);
+                }
+                let now = fall(&b, fell);
+                assert!((now[1] - fell[1]).abs() < 0.13, "{name} {t}: {fell:?} {now:?}");
+                assert!(t + 1 >= high || now[1] < 0.95, "{name} {t}: 하늘에서 누웠다");
+                (fell, most) = (now, most.max(now[1]));
+            }
+            assert!(most > 0.85 && fell[1] < 0.1, "{name}: {most} {fell:?}");
         }
     }
 

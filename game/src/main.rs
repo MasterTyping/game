@@ -1331,7 +1331,7 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
         Event::Weak(_) => Effect::Weak,
         Event::Guarded => Effect::Clang,
         // 막이 깨지는 소리가 아니라 팽팽하던 줄이 튀는 소리다.
-        Event::Snapped => Effect::Unhook,
+        Event::Snapped(_) => Effect::Unhook,
         Event::Broken => Effect::Sunder,
         // 팡파르는 다 터진 뒤에 울린다.
         Event::Downed | Event::Fanfare => Effect::Blast,

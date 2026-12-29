@@ -198,7 +198,8 @@ pub(crate) fn slump(b: &mut Boss, a: &mut Arena) {
     b.pos = b.pos.move_towards(ground.with_y(b.pos.y), 0.3);
     // 너새는 두 발로 선다.
     let foot = if b.kind == Place::Roof { b.home.y } else { BODY };
-    b.pos.y = (b.pos.y - 0.25).max(ground.y + foot).min(b.pos.y);
+    // 너새는 낮게 달리다 멎어도 지붕에 묻히지 않게 일어선다.
+    b.pos.y += (ground.y + foot - b.pos.y).clamp(-0.25, if b.kind == Place::Roof { 0.25 } else { 0.0 });
     if b.act != act::DRIFT || b.ticks > 0 {
         // 막 쓰러졌다. 건초에 맞아도 날던 것은 떨어진다.
         b.dazed = b.dazed.min(DAZE);

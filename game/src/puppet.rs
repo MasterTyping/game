@@ -160,6 +160,8 @@ pub struct Moves {
     pub flinch: f32,
     /// `Hands::rates`의 빠르기로 계속 도는 두 각도. 빠르기가 바뀌어도 튀지 않는다.
     pub spin: [f32; 2],
+    /// 줄이 끊긴 너새의 손이 튕긴 정도와 몸이 누운 정도. 틈이 짧아지거나 길어져도 튀지 않는다.
+    pub fell: [f32; 2],
 }
 
 /// 자세를 쌓는 손. 부르는 차례대로 덧돌린다.
@@ -540,6 +542,9 @@ impl Puppet {
         let hit = if burst || b.dazed > a.dazed { 1.0 } else { hit };
         m.flinch = (m.flinch * 0.86).max(hit);
         (a.hp, a.dazed) = (b.hp, b.dazed);
+        if role == Role::Neosae {
+            m.fell = neosae::fall(b, m.fell);
+        }
         let lean = m.flinch;
 
         let (mut pose, rates) = troupe.strike(role, b, m);
@@ -578,7 +583,9 @@ impl Puppet {
         let look = Look::new(troupe.of(a.role), &pose, spin, Mat4::from_rotation_translation(turn * Quat::from_rotation_x(lean * 0.16), at + turn * Vec3::Z * lean * 0.22));
         a.role.draw(s, b, &look, time);
         if a.role == Role::Neosae {
-            crate::garden::nest::reel(s.out, b, look.spot("HandL", crate::neosae::PALM));
+            // 넘어지면 손의 얼레도 몸을 따라 눕는다.
+            let body = look.frame("Hips").to_scale_rotation_translation().1;
+            crate::garden::nest::reel(s.out, b, look.spot("HandL", crate::neosae::PALM), body);
         }
     }
 }
