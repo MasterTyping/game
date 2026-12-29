@@ -136,7 +136,7 @@ pub(crate) const WARM: u32 = 0xffffff;
 /// 보스가 만든 물건. 생길 때 자라나고 사라지기 전에 줄어든다.
 pub fn prop(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32) {
     let grown = (p.ticks as f32 / 15.0).min((p.life - p.ticks) as f32 / 40.0).clamp(0.05, 1.0);
-    if nest::tiles(out, p, at, grown, time) {
+    if nest::tiles(out, (p.size, p.flung.is_some() || p.life == u32::MAX), at, grown, time) {
         return;
     }
     if p.kind == PropKind::Bale {

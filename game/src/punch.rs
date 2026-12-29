@@ -43,7 +43,7 @@ fn weigh(event: Event, place: Place) -> Option<Blow> {
         Event::Faint => blow(8, 0.3, 0.9, 30),
         Event::Broken | Event::Downed => blow(8, 0.32, 0.9, 18),
         // 오래 멈추면 끊긴 두 끝이 튕기지 않고 허공에 걸려 보인다.
-        Event::Snapped(_) => blow(3, 0.2, 0.9, 18),
+        Event::Snapped => blow(3, 0.2, 0.9, 18),
         Event::Fanfare => blow(14, 0.45, 1.0, 36),
         Event::Hurt(_) => blow(4, 0.2, 0.8, 12),
         Event::Blast => blow(4, 0.3, 0.9, 16),

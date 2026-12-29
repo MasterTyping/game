@@ -96,14 +96,6 @@ pub fn here(w: &World) -> bool {
     w.place() == Place::Roof && w.level.floor.as_ref().is_some_and(|f| f.boss.is_some())
 }
 
-/// 줄이 끊긴 너새가 뒤로 다 넘어가는 틱.
-pub const TOPPLE: u32 = 16;
-
-/// 지금 넘어가기 시작하면 다 넘어갈 때 등이 땅에 닿을 만큼 낮은지. 비틀거리면 한 틱에 0.25씩 내려온다. 기와를 던질 때도 2.6 떠 있다.
-pub fn low(b: &Boss) -> bool {
-    b.pos.y - b.home.y <= TOPPLE as f32 * 0.25
-}
-
 /// 바람기둥 셋의 밑동.
 pub fn columns(center: Vec3) -> [Vec3; 3] {
     DECKS.map(|turn| center + spot(turn + DRAFT, DECK[0]))
@@ -378,7 +370,7 @@ mod tests {
         assert!(knots(&w).is_empty());
     }
 
-    /// 높이 날 때 끊은 것은 가려서 알리고, 어디서 끊겨도 지붕 위로 내려앉는다. 끊긴 표시는 다음 흔들림에 지워진다.
+    /// 어디서 끊겨도 지붕 위로 내려앉는다. 끊긴 표시는 다음 흔들림에 지워진다.
     #[test]
     fn a_cut_anywhere_lays_her_on_the_roof() {
         for up in [-0.7, 0.0, 2.6, 6.2] {
@@ -391,7 +383,7 @@ mod tests {
             let knot = knots(&w)[1].pos;
             put(&mut w, 1, knot - Vec3::Y * RADIUS);
             w.step([Input::IDLE; 2]);
-            assert_eq!(w.notices.iter().filter(|n| n.event == Event::Snapped(up < 4.0)).count(), 1, "{up}");
+            assert_eq!(w.notices.iter().filter(|n| n.event == Event::Snapped).count(), 1, "{up}");
             (0..30).for_each(|_| w.step([Input::IDLE; 2]));
             let b = boss(&mut w);
             assert!((b.pos.y - b.home.y).abs() < 1e-3 && b.dazed > 0, "{up}: {}", b.pos.y - b.home.y);

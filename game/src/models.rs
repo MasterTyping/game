@@ -790,7 +790,13 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
                 let high = Vec3::Y * h.height();
                 // 물건으로 남을 것은 떨어질 때부터 그 모습이라 쓸모 있는 것을 가려낼 수 있다.
                 match h.seed() {
-                    Some(seed) => made(out, &seed, seed.pos + high, time, middle),
+                    Some(seed) => {
+                        let first = out.len();
+                        made(out, &seed, seed.pos + high, time, middle);
+                        if let Some(boss) = &floor.boss {
+                            garden::nest::thrown(&mut out[first..], boss, seed.pos + high, h.ticks as f32 + t);
+                        }
+                    }
                     None => debris(out, h, at + high, look, color, time),
                 }
             }

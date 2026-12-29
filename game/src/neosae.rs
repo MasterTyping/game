@@ -1,23 +1,104 @@
 //! 1층 보스 너새의 모습과 자세. 모형과 뼈대는 블렌더에서 구운 `assets/neosae.glb` 하나이고, 원점은 발바닥에서 1.8 위다.
 
-use std::f32::consts::PI;
-
 use glam::Vec3;
 use sim::DT;
 use sim::boss::Boss;
-use sim::garden::nest::{FELL, TOPPLE, low};
+use sim::castle::Place;
+use sim::garden::act;
+use sim::garden::nest::{CUT, FELL};
 
-use crate::puppet::{Hands, Look, Moves, Stage, Sway};
+use crate::neosae_moves::{self as moves, act as strike};
+use crate::puppet::{Hands, Look, Moves, Stage};
 use crate::render::{DRY, PLAIN};
 use crate::shapes::Shape::{self, *};
 
 const BODY: [Shape; 5] = [NeosaeHead, Neosae, NeosaeWings, NeosaeNeedle, NeosaeReel];
 
-/// 줄을 쥔 왼손의 바닥.
-pub const PALM: Vec3 = Vec3::new(-0.77, 0.16, -0.10);
+/// `moves::fall`에서 두 발이 땅을 떠나기 전의 끝, 뒷걸음을 다 디딘 때, 엉덩이가 땅에 닿는 때, 다 주저앉은 때, 일어나기 시작하는 때.
+const ROOTED: f32 = 7.0;
+const STEPPED: f32 = 22.0;
+pub const SEATED: f32 = 41.0;
+const DOWN: f32 = 46.0;
+const RISE: f32 = 147.0;
+/// 주저앉은 몸을 맞는 자리 쪽으로 당기는 거리.
+pub const AHEAD: f32 = 0.9;
 
-// shortcut: 머리카락과 꼬리와 앞치마가 몸을 뒤따르지 않는다, 싸우는 동작을 넣을 때 채운다
-pub const SWAYS: &[Sway] = &[];
+/// 지금의 몸짓. 바뀌면 앞의 자세에서 섞어 넘어간다.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Way {
+    /// 싸우지 않거나, 졌거나, 아직 제 자세가 없는 동작.
+    Calm,
+    Stand,
+    Tiles,
+    Daze,
+    Fall,
+}
+
+pub fn way(b: &Boss) -> Way {
+    match b.act {
+        _ if b.kind != Place::Roof || !b.awake => Way::Calm,
+        _ if b.dazed > 0 && b.level == FELL => Way::Fall,
+        _ if b.hp <= 0.0 => Way::Calm,
+        act::SEEDS => Way::Tiles,
+        act::DRIFT if b.dazed > 0 => Way::Daze,
+        act::DRIFT => Way::Stand,
+        _ => Way::Calm,
+    }
+}
+
+/// 한 틱 뒤의 `Moves::fell`: `moves::fall`의 몇 틱째인지. 틈이 끝날 때 200이 되도록 주저앉은 동안에 늦거나 이른 만큼을 맞춘다.
+pub fn fall(b: &Boss, fell: f32) -> f32 {
+    if way(b) != Way::Fall {
+        return 0.0;
+    }
+    // 진 너새는 일어나지 않는다.
+    let due = if b.hp <= 0.0 { DOWN } else { CUT.saturating_sub(b.dazed) as f32 };
+    if due >= RISE && due > fell + 8.0 && (fell >= STEPPED || due > 178.0) {
+        // 틈이 짧아졌다. 뒷걸음만 딛고 버티거나, 앉던 자리에서 곧장 일어난다. 자세는 `Puppet`이 섞는다.
+        due
+    } else if fell < DOWN {
+        // 하늘에서는 손만 튕기고, 뒷걸음은 지붕에 내려선 다음에 딛는다.
+        let air = b.pos.y - b.home.y > 0.3;
+        if air && fell < STEPPED { (fell + 1.0).min(ROOTED) } else { fell + 1.0 }
+    } else if fell >= RISE && due < RISE {
+        // 일어나다 또 맞아 틈이 길어지면 도로 주저앉는다.
+        (fell - 2.0).max(RISE)
+    } else {
+        fell + (due - fell).clamp(0.5, 1.5)
+    }
+}
+
+pub fn pose(b: &Boss, m: &Moves, h: &mut Hands) {
+    let (clock, now) = (m.clock / DT, m.since / DT);
+    match way(b) {
+        Way::Calm => calm(m, h),
+        Way::Stand => {
+            strike(h, |late| moves::stand(clock - late));
+            soar(b, m, h, |_| true);
+        }
+        Way::Tiles => {
+            strike(h, |late| moves::tiles(b.ticks as f32 - late, 22.0, b.level * 2 + 1));
+            soar(b, m, h, |bone| ["Wing", "Elbow", "Wrist", "Ray", "Bow", "Tip"].iter().any(|w| bone.starts_with(w)));
+        }
+        Way::Daze => strike(h, |late| moves::daze(now - late, now + b.dazed as f32)),
+        Way::Fall => {
+            strike(h, |late| moves::fall(m.fell - late));
+            // 동작은 1.25 뒤에 주저앉지만 맞는 자리는 그대로라, 때린 것이 헛나가 보이지 않게 앞으로 당긴다.
+            let near = |t: f32| t.clamp(0.0, 1.0).powi(2) * (3.0 - 2.0 * t.clamp(0.0, 1.0));
+            h.shift("Hips", 0.0, 0.0, -AHEAD * near((m.fell - 8.0) / 33.0) * near((196.0 - m.fell) / 40.0));
+        }
+    }
+}
+
+/// 높이 떠서 옮겨 다닐 때는 `part`인 뼈를 날개를 편 자세로 섞는다.
+fn soar(b: &Boss, m: &Moves, h: &mut Hands, part: impl Fn(&str) -> bool) {
+    let high = ((b.pos.y - b.home.y - 0.3) / 1.2).clamp(0.0, 1.0);
+    if high > 0.0 {
+        let mut fly = Hands { bones: h.bones, pose: h.bones.rest(), rates: h.rates };
+        calm(m, &mut fly);
+        h.pose = h.pose.mix_by(&fly.pose, |i| if part(&h.bones.names[i]) { high * high * (3.0 - 2.0 * high) } else { 0.0 });
+    }
+}
 
 /// 팔과 허벅지와 정강이를 돌린다. `half`는 그 앞의 반쪽 관절(Clav, Seat, Knee)이다. 둘이 똑같이 나누어 돌아야 어깨와 엉덩이와 무릎의 옷이 접히지 않는다.
 fn limb(h: &mut Hands, half: &str, whole: &str, x: f32, y: f32, z: f32) {
@@ -25,19 +106,8 @@ fn limb(h: &mut Hands, half: &str, whole: &str, x: f32, y: f32, z: f32) {
     h.turn(whole, x / 2.0, y / 2.0, z / 2.0);
 }
 
-/// 한 틱 뒤의 `Moves::fell`. 손은 줄이 끊기자마자 5틱에, 몸은 땅에 가까워진 때부터 `TOPPLE`틱에 걸쳐 점점 빨리 넘어간다. 마지막 24틱에 일어난다.
-pub fn fall(b: &Boss, [hand, back]: [f32; 2]) -> [f32; 2] {
-    if b.dazed == 0 {
-        return [0.0; 2];
-    }
-    let down = b.level == FELL && b.dazed > 24;
-    let rise = |v: f32| ((v.asin() / (PI / 2.0) - 1.0 / 24.0).max(0.0) * PI / 2.0).sin();
-    let back = if !down { rise(back) } else if low(b) { (back.sqrt() + 1.0 / TOPPLE as f32).min(1.0).powi(2) } else { back };
-    [if down { (hand + 0.2).min(1.0) } else { rise(hand) }, back]
-}
-
 /// 왼손을 앞에 내려 두고 가만히 서서 숨을 쉰다. 두 발은 기본 자세 그대로 땅에 있다.
-pub fn pose(b: &Boss, m: &Moves, h: &mut Hands) {
+fn calm(m: &Moves, h: &mut Hands) {
     let c = m.clock;
     let breath = (c * 1.6).sin();
     h.size("Chest", 1.0 + breath * 0.006, 1.0 + breath * 0.008, 1.0 + breath * 0.012);
@@ -47,21 +117,6 @@ pub fn pose(b: &Boss, m: &Moves, h: &mut Hands) {
     h.turn("ForeL", 32.0, 0.0, 16.0);
     h.turn("HandL", -12.0, 0.0, 0.0);
     limb(h, "ClavR", "ArmR", -breath * 0.6, 0.0, 0.0);
-    if b.dazed > 0 {
-        // 임시: 싸우는 자세가 생기면 이 갈래를 바꾼다. 흔들리면 선 채로 휘청이고, 줄이 끊기면 제 힘에 뒤로 나동그라진다.
-        let ramp = |t: f32| (t.clamp(0.0, 1.0) * PI / 2.0).sin();
-        let up = ramp(b.dazed as f32 / 24.0);
-        let [hand, down] = m.fell;
-        let sway = ramp(m.since / DT / 8.0) * up * (1.0 - down);
-        h.turn("Hips", 80.0 * down - 16.0 * sway, 0.0, (c * 5.0).sin() * 13.0 * sway);
-        h.shift("Hips", 0.0, -1.35 * down, 0.0);
-        h.turn("Head", -22.0 * sway, 0.0, (c * 5.0 - 0.8).sin() * 12.0 * sway);
-        // 당기던 줄이 사라진 손이 어깨 너머로 튕긴다.
-        let jerk = ramp(hand);
-        limb(h, "ClavL", "ArmL", 100.0 * jerk, 0.0, -20.0 * jerk);
-        limb(h, "SeatR", "ThighR", 35.0 * down, 0.0, 8.0 * down);
-        limb(h, "KneeR", "ShinR", -50.0 * down, 0.0, 0.0);
-    }
     // 날개는 숨보다 조금 늦게 들썩인다.
     h.turn("Wing*", 0.0, 0.0, (c * 1.6 - 0.7).sin() * 0.8);
     for (n, bone) in ["Tail3", "Tail4", "Tail5", "Tail6", "Tail7"].into_iter().enumerate() {
@@ -80,7 +135,7 @@ pub fn draw(s: &mut Stage, b: &Boss, look: &Look, _: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::puppet::Troupe;
+    use crate::puppet::{Puppet, Troupe};
     use crate::shapes::{Meshes, build};
     use sim::castle::Place;
 
@@ -105,29 +160,38 @@ mod tests {
         }
     }
 
-    /// 줄이 끊긴 틈이 짧아지거나 막바지에 길어져도, 하늘에서 끊겨도 몸은 한 틱에 튀지 않고 넘어갔다 일어난다.
+    /// 줄이 끊긴 틈이 짧아지거나 막바지에 길어져도, 하늘에서 끊겨도 뼈는 한 틱에 튀지 않고, 지붕에 묻히지 않고, 틈이 끝날 때 서 있다.
     #[test]
     fn she_falls_and_rises_without_a_jump() {
-        for (name, dazed, high) in [("그대로", [200, 200], 0), ("짧아짐", [200, 41], 0), ("길어짐", [200, 200], 0), ("하늘에서", [200, 200], 25)] {
-            let mut b = Boss { level: FELL, ..Boss::new(Place::Roof, Vec3::Y * 1.8, 1.0, 1.0) };
-            let (mut fell, mut most, mut again) = ([0f32; 2], 0f32, name == "길어짐");
-            (b.dazed, b.pos.y) = (dazed[0], b.home.y + high as f32 * 0.25);
-            fell = fall(&b, fell);
-            b.dazed = dazed[1];
+        let troupe = Troupe::load();
+        let hips = crate::puppet::Bones::load(crate::shapes::NEOSAE, "Neosae").names.iter().position(|n| n == "Hips").expect("엉덩이");
+        for (name, cut, high, again) in [("그대로", CUT, 0, None), ("처음부터 짧음", 40, 0, None), ("하늘에서", CUT, 10, None), ("높은 하늘에서", CUT, 25, None), ("일어나다 길어짐", CUT, 0, Some(10)), ("앉아서 길어짐", CUT, 0, Some(60)), ("하늘에서 짧음", 40, 10, None)] {
+            let mut b = Boss { level: FELL, awake: true, ..Boss::new(Place::Roof, Vec3::Y * 1.8, 1.0, 1.0) };
+            let (mut puppet, mut again, mut last) = (Puppet::default(), again, None::<Vec<Vec3>>);
+            b.pos.y += high as f32 * 0.25;
+            (0..30).for_each(|_| puppet.tick(&troupe, Some(&b), (false, false)));
+            b.dazed = CUT;
             let mut t = 0;
-            while b.dazed > 1 {
-                b.dazed -= 1;
-                t += 1;
-                b.pos.y = b.home.y + (high as f32 - t as f32).max(0.0) * 0.25;
-                if again && b.dazed == 10 {
-                    (b.dazed, again) = (70, false);
+            while b.dazed > 0 {
+                puppet.tick(&troupe, Some(&b), (false, false));
+                let (fell, now) = puppet.bones(&troupe);
+                if let Some(last) = &last {
+                    let far = now.iter().zip(last).map(|(p, q)| p.distance(*q)).fold(0.0, f32::max);
+                    assert!(far < 0.75, "{name} {t}: {far} (토막 {fell})");
                 }
-                let now = fall(&b, fell);
-                assert!((now[1] - fell[1]).abs() < 0.13, "{name} {t}: {fell:?} {now:?}");
-                assert!(t + 1 >= high || now[1] < 0.95, "{name} {t}: 하늘에서 누웠다");
-                (fell, most) = (now, most.max(now[1]));
+                // 뼈의 원점은 발바닥에서 1.8 위다.
+                let seat = now[hips].y + b.pos.y;
+                assert!(seat > 0.1, "{name} {t}: 엉덩이 {seat}");
+                assert!(b.pos.y - b.home.y < 0.3 || fell <= ROOTED, "{name} {t}: 하늘에서 디뎠다");
+                assert!(b.dazed > 1 || fell > 195.0, "{name}: 틈이 끝났는데 토막은 {fell}");
+                last = Some(now);
+                b.dazed = (b.dazed - 1).min(cut);
+                if again == Some(b.dazed) {
+                    (b.dazed, again) = (70, None);
+                }
+                t += 1;
+                b.pos.y = b.pos.y.min(b.home.y + (high as f32 - t as f32).max(0.0) * 0.25);
             }
-            assert!(most > 0.85 && fell[1] < 0.1, "{name}: {most} {fell:?}");
         }
     }
 

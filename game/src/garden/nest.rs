@@ -6,10 +6,10 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use glam::{Mat4, Quat, Vec3, Vec4};
 use sim::{DT, World};
 use sim::boss::{Boss, Prop, PropKind, STEPS};
-use sim::castle::Floor;
+use sim::castle::{Floor, Place};
 use sim::garden::hill::{self, CORE, DECK, DECKS, DRAFT, RIM, SAIL, TOWER, spot, toward};
 use sim::garden::nest::{ARM, FALL, HEAP, SLACK, STACK, TIGHTEN, TILE, WHEEL, columns};
-use sim::garden::{LANE_HALF, lane, rushed};
+use sim::garden::{LANE_HALF, act, lane, rushed};
 use sim::level::Level;
 
 use super::hill::ring;
@@ -17,6 +17,7 @@ use crate::devices;
 use crate::dressing::gothic;
 use crate::fx;
 use crate::models::{Rig, hex, instance, random};
+use crate::puppet::yaw;
 use crate::render::{Instance, PLAIN, STONE, WHOLE};
 use crate::shapes::Shape::{self, *};
 use crate::theatre::stone;
@@ -35,6 +36,9 @@ const HIGH: f32 = 45.0;
 /// 줄이 탑을 떠나는 거리와, 그물의 안팎 둘레.
 const RIMMED: f32 = TOWER[0] + 0.7;
 const NET: [f32; 2] = [CORE + 0.6, RIM + 2.8];
+/// 손에 쥔 기와의 배율과, 놓는 순간의 자리. 몸의 원점에서 잰다.
+const GRASP: f32 = 0.55;
+const RELEASE: Vec3 = Vec3::new(0.45, 2.2, -0.4);
 /// 처져 있을 때와, 바깥 지붕이 떨어진 뒤 끌어올린 그물의 높이.
 const LOW: f32 = -12.0;
 const DRAWN: f32 = -4.2;
@@ -292,6 +296,30 @@ pub fn reel(out: &mut Vec<Instance>, boss: &Boss, hand: Vec3, body: Quat) {
     }
 }
 
+/// 오른손에 쥔 기와. 허리에서 꺼내 어깨 너머로 던질 때까지 쥐고 있다. 손을 떠난 다음은 `thrown`이 잇는다.
+pub fn held(out: &mut Vec<Instance>, boss: &Boss, hand: Mat4) {
+    let (n, since) = (boss.ticks / 22, boss.ticks % 22);
+    let count = boss.level * 2 + 1;
+    if n >= count || since < 9 {
+        return;
+    }
+    let size = if n + 1 == count { STACK } else { TILE };
+    let first = out.len();
+    tiles(out, (size, false), Vec3::ZERO, GRASP * ((since - 8) as f32 / 4.0).min(1.0), 0.0);
+    out[first..].iter_mut().for_each(|i| i.model = hand * i.model);
+}
+
+/// 막 던진 기와를 너새의 손에서 떨어질 자리의 하늘까지 솟게 옮긴다. `parts`는 하늘에 그린 모습이다. 겹친 동작으로 던진 것은 하늘에서 생긴다.
+pub fn thrown(parts: &mut [Instance], boss: &Boss, sky: Vec3, ticks: f32) {
+    let s = ticks / 30.0;
+    if boss.kind != Place::Roof || !matches!(boss.act, act::SEEDS | act::DRIFT) || s >= 1.0 {
+        return;
+    }
+    let hand = boss.pos + Quat::from_rotation_y(yaw(boss.facing)) * RELEASE;
+    let away = Mat4::from_translation(hand.lerp(sky, s)) * Mat4::from_scale(Vec3::splat(GRASP + (1.0 - GRASP) * s)) * Mat4::from_translation(-sky);
+    parts.iter_mut().for_each(|i| i.model = away * i.model);
+}
+
 /// 탑을 두른 그물. 성기게 엮고 고리 사이마다 처진다.
 fn web(out: &mut Vec<Instance>, center: Vec3, y: f32, time: f32) {
     const RAYS: usize = 48;
@@ -317,25 +345,24 @@ fn web(out: &mut Vec<Instance>, center: Vec3, y: f32, time: f32) {
     }
 }
 
-/// 던진 기와와 거기서 남은 더미. 너새의 것이 아니면 `false`.
-pub(super) fn tiles(out: &mut Vec<Instance>, p: &Prop, at: Vec3, grown: f32, time: f32) -> bool {
-    let turning = p.flung.is_some() || p.life == u32::MAX;
+/// 던진 기와와 거기서 남은 더미. `turning`이면 날면서 돈다. 너새의 것이 아니면 `false`.
+pub(super) fn tiles(out: &mut Vec<Instance>, (big, turning): (f32, bool), at: Vec3, grown: f32, time: f32) -> bool {
     let turn = if turning { Quat::from_rotation_y(time * 5.0) * Quat::from_rotation_x(time * 9.0) } else { Quat::from_rotation_y((at.x * 3.0).floor()) };
     let mut rig = Rig { material: STONE, ..Rig::new(out, at, turn) };
-    if p.size == TILE {
+    if big == TILE {
         // 낱장 셋이 겹쳐 떨어진다.
         for n in 0..3 {
             rig.turned(Box, Vec3::new(0.1 * n as f32, 0.13 * n as f32 - 0.13, 0.0), Quat::from_rotation_y(n as f32 * 0.5), Vec3::new(1.15, 0.08, 0.85) * grown, hex(SLATE[n]));
         }
         return true;
     }
-    if p.size != HEAP && p.size != STACK {
+    if big != HEAP && big != STACK {
         return false;
     }
     // 새끼줄로 묶은 기와 더미. 아래가 넓다.
     for n in 0..10u32 {
         let luck = |k: u32| random(n * 13 + k) - 0.5;
-        let y = -p.size + 0.1 + n as f32 * 0.17;
+        let y = -big + 0.1 + n as f32 * 0.17;
         let wide = 1.5 - 0.045 * n as f32;
         rig.turned(Box, Vec3::new(luck(0) * 0.2, y, luck(1) * 0.2) * grown, Quat::from_rotation_y(luck(2) * 0.6), Vec3::new(wide, 0.13, wide * 0.8) * grown, hex(SLATE[n as usize % 3]));
     }

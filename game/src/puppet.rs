@@ -7,10 +7,11 @@ use sim::DT;
 use sim::boss::Boss;
 use sim::castle::Place;
 
+use crate::garden::nest;
 use crate::models::{Rig, glare};
 use crate::render::{GLOW, Instance, PLAIN};
 use crate::shapes::{self, Shape};
-use crate::{ari, golem, jekkak, neosae, palang, thief};
+use crate::{ari, fx, golem, jekkak, neosae, neosae_moves, palang, thief};
 
 /// 모형의 원점에서 잰 관절. 모든 관절의 축은 모형의 축과 같아서, 회전을 모형의 x, y, z로 적으면 된다.
 pub struct Bones {
@@ -75,8 +76,16 @@ pub struct Pose {
 
 impl Pose {
     pub fn mix(&self, to: &Pose, t: f32) -> Pose {
-        let bones = self.bones.iter().zip(&to.bones).map(|(a, b)| Bone { turn: a.turn.slerp(b.turn, t), shift: a.shift.lerp(b.shift, t), size: a.size.lerp(b.size, t) });
-        Pose { bones: bones.collect(), dials: std::array::from_fn(|i| self.dials[i] + (to.dials[i] - self.dials[i]) * t) }
+        Pose { dials: std::array::from_fn(|i| self.dials[i] + (to.dials[i] - self.dials[i]) * t), ..self.mix_by(to, |_| t) }
+    }
+
+    /// 뼈마다 다른 비율로 섞는다. `dials`는 그대로다.
+    pub fn mix_by(&self, to: &Pose, part: impl Fn(usize) -> f32) -> Pose {
+        let bones = self.bones.iter().zip(&to.bones).enumerate().map(|(i, (a, b))| {
+            let t = part(i);
+            Bone { turn: a.turn.slerp(b.turn, t), shift: a.shift.lerp(b.shift, t), size: a.size.lerp(b.size, t) }
+        });
+        Pose { bones: bones.collect(), dials: self.dials }
     }
 }
 
@@ -160,8 +169,8 @@ pub struct Moves {
     pub flinch: f32,
     /// `Hands::rates`의 빠르기로 계속 도는 두 각도. 빠르기가 바뀌어도 튀지 않는다.
     pub spin: [f32; 2],
-    /// 줄이 끊긴 너새의 손이 튕긴 정도와 몸이 누운 정도. 틈이 짧아지거나 길어져도 튀지 않는다.
-    pub fell: [f32; 2],
+    /// 줄이 끊긴 너새가 넘어졌다 일어나는 동작의 틱. 틈이 짧아지거나 길어져도 끝이 맞는다(`neosae::fall`).
+    pub fell: f32,
 }
 
 /// 자세를 쌓는 손. 부르는 차례대로 덧돌린다.
@@ -329,7 +338,7 @@ impl Role {
             Role::Thief => thief::SWAYS,
             Role::Cloud => thief::CLOUD_SWAYS,
             Role::Ari => ari::SWAYS,
-            Role::Neosae => neosae::SWAYS,
+            Role::Neosae => neosae_moves::SWAYS,
         }
     }
 
@@ -472,8 +481,8 @@ pub struct Puppet {
 
 struct Acting {
     role: Role,
-    /// 동작의 번호, 비틀거림, 쓰러짐, 대화. 바뀌면 앞의 자세에서 섞어 넘어간다.
-    scene: (u32, bool, bool, bool),
+    /// 동작의 번호, 비틀거림, 쓰러짐, 대화, 너새의 몸짓. 바뀌면 앞의 자세에서 섞어 넘어간다.
+    scene: (u32, bool, bool, bool, neosae::Way),
     ticks: u32,
     /// 섞기 시작한 자세와 남은 틱.
     from: Pose,
@@ -507,13 +516,16 @@ impl Puppet {
         };
         let role = Role::of(b);
         let bones = troupe.of(role);
-        let scene = (b.act, b.dazed > 0, b.hp <= 0.0, talk);
+        let scene = (b.act, b.dazed > 0, b.hp <= 0.0, talk, neosae::way(b));
         let mut a = self.acting.take().filter(|a| a.role == role).unwrap_or_else(|| {
             let frame = Frame { pose: bones.rest(), yaw: yaw(b.facing), spin: [0.0; 2], lean: 0.0 };
             Acting { role, scene, ticks: b.ticks, from: frame.pose.clone(), fade: 0, hp: b.hp, dazed: b.dazed, at: b.pos, aim: b.facing, tips: vec![], moves: Moves::default(), now: frame.clone(), before: frame }
         });
         // 같은 동작을 다시 시작해도 처음 자세로 튀지 않게 섞는다.
-        if scene != a.scene || b.ticks < a.ticks {
+        // 너새는 비틀거리다 또 맞으면 처음부터 다시 휘청이고, 넘어진 틈이 짧아지면 동작을 건너뛴다.
+        let fell = neosae::fall(b, a.moves.fell);
+        let again = scene.4 == neosae::Way::Daze && b.dazed > a.dazed || fell > a.moves.fell + 2.0;
+        if scene != a.scene || b.ticks < a.ticks || again {
             (a.scene, a.from, a.fade) = (scene, a.now.pose.clone(), FADE);
             a.moves.since = 0.0;
         }
@@ -542,10 +554,9 @@ impl Puppet {
         let hit = if burst || b.dazed > a.dazed { 1.0 } else { hit };
         m.flinch = (m.flinch * 0.86).max(hit);
         (a.hp, a.dazed) = (b.hp, b.dazed);
-        if role == Role::Neosae {
-            m.fell = neosae::fall(b, m.fell);
-        }
-        let lean = m.flinch;
+        m.fell = fell;
+        // 주저앉은 몸은 통째로 젖히면 지붕에 묻힌다.
+        let lean = m.flinch * (1.0 - (fell - 17.0) / 11.0).clamp(0.0, 1.0);
 
         let (mut pose, rates) = troupe.strike(role, b, m);
         for (spin, rate) in m.spin.iter_mut().zip(rates) {
@@ -568,6 +579,13 @@ impl Puppet {
         self.acting = Some(a);
     }
 
+    /// 지금 자세의 `Moves::fell`과 뼈의 자리.
+    #[cfg(test)]
+    pub fn bones(&self, troupe: &Troupe) -> (f32, Vec<Vec3>) {
+        let a = self.acting.as_ref().expect("동작");
+        (a.moves.fell, troupe.of(a.role).place(&a.now.pose).iter().map(|m| m.w_axis.truncate()).collect())
+    }
+
     /// 두 틱 사이의 `t`에서 그린다.
     pub fn draw(&self, troupe: &Troupe, s: &mut Stage, b: &Boss, t: f32, time: f32) {
         let at = b.prev_pos.lerp(b.pos, t);
@@ -585,7 +603,18 @@ impl Puppet {
         if a.role == Role::Neosae {
             // 넘어지면 손의 얼레도 몸을 따라 눕는다.
             let body = look.frame("Hips").to_scale_rotation_translation().1;
-            crate::garden::nest::reel(s.out, b, look.spot("HandL", crate::neosae::PALM), body);
+            let grip = |bone: &str, at: Vec3| look.frame(bone) * Mat4::from_translation(look.bones.at[look.bones.find(bone)] + at);
+            nest::reel(s.out, b, grip("HandL", neosae_moves::GRIP).w_axis.truncate(), body);
+            if a.scene.4 == neosae::Way::Tiles {
+                nest::held(s.out, b, grip("HandR", neosae_moves::TILE));
+            }
+            // 엉덩방아를 찧은 자리에서 먼지가 낮게 인다.
+            let age = a.moves.fell + t - neosae::SEATED;
+            if age >= 0.0 {
+                let foot = at.with_y(at.y - b.home.y + 0.05) - b.facing * (1.25 - neosae::AHEAD);
+                fx::slam(s.out, foot, 1.4, age);
+                fx::rubble(s.out, foot, age, (10, 0.3), fx::GRIT, 9);
+            }
         }
     }
 }
