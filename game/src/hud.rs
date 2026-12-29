@@ -478,6 +478,7 @@ fn notices(ui: &mut Ui, world: &World, t: f32, k: f32, spot: impl Fn(Vec3) -> Op
             Event::Weak(d) => (format!("{d:.0}"), EMBER, 38.0),
             Event::Downed => ("격추!".into(), GOLD, 40.0),
             Event::Broken => ("무너졌다!".into(), GOLD, 36.0),
+            Event::Snapped => ("줄이 끊겼다!".into(), GOLD, 36.0),
             Event::Damage(d) => (format!("{d:.0}"), CREAM, 24.0),
             Event::Hurt(d) => (format!("-{d:.0}"), RED, 28.0),
             Event::Heal(h) => (format!("+{h:.0}"), GREEN, 28.0),

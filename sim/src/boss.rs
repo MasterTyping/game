@@ -947,12 +947,15 @@ impl World {
             arena.props[n].rest = PROP_REST;
         }
         let from = boss.pos;
-        if broke {
+        // 끊긴 줄과 튕기는 손이 먼저 보이게 너새는 번쩍이지 않는다.
+        let snapped = boss.kind == Place::Roof;
+        if broke && !snapped {
             boss.flash();
         }
         floor.boss = Some(boss);
         if broke {
-            self.notify(Event::Broken, from + Vec3::Y);
+            let (event, spot) = if snapped { (Event::Snapped, at) } else { (Event::Broken, from + Vec3::Y) };
+            self.notify(event, spot);
         }
         if gone {
             self.notify(Event::Pop(1.0), at);

@@ -37,14 +37,16 @@ pub const KNOT: f32 = 0.9;
 const SAG: u32 = 300;
 const SOLO_SAG: u32 = 480;
 /// 줄이 끊겨 나동그라져 있는 틱. 일어나면 끊긴 줄을 다시 건다.
-const CUT: u32 = 200;
+pub const CUT: u32 = 200;
+/// 줄이 끊겨 나동그라졌음을 알리는 `Boss::level`. 이 싸움의 동작은 2까지만 쓴다.
+pub const FELL: u32 = 3;
 /// 줄이 다 처지는 틱과, 다시 팽팽해지는 틱. 이때는 아직 높아서 끊기지 않는다.
 pub const FALL: u32 = 14;
 pub const TIGHTEN: u32 = 20;
 /// 바람 부채의 날개가 내려앉는 쪽(라디안). 돌단의 다리와 바람기둥을 비킨 틈이고, 탑에 접혀 서도 서로 겹치지 않는다.
 const SAILS: [f32; 4] = [-0.6, 0.5, 2.05, 4.15];
 /// 팔랑의 씨앗보다 기와가 손을 늦게 떠나는 틱. 그림자가 생겨 떨어질 때까지는 같다.
-pub const LATE: u32 = 12;
+pub(crate) const LATE: u32 = 12;
 /// 자동 입력이 더미를 쏘러 가는 거리.
 const NEAR: f32 = 9.0;
 
@@ -132,13 +134,15 @@ pub(crate) fn touch(b: &mut Boss, a: &mut Arena, n: usize, how: Touch, who: usiz
     }
     for (k, p) in a.props.iter_mut().enumerate().filter(|(_, p)| p.kind == PropKind::Plate) {
         if k == n {
-            (p.hp, p.life) = (0.0, u32::MAX);
+            // 그림이 끊긴 때부터 세게 다시 센다.
+            (p.hp, p.life, p.ticks) = (0.0, u32::MAX, 0);
         } else {
             p.life = p.life.min(p.ticks + TIGHTEN);
         }
     }
     // 이 차례라야 `super::slump`가 막 쓰러진 것으로 보고 틈을 줄이지 않는다.
     b.act(act::DRIFT);
+    b.level = FELL;
     b.daze(CUT);
     false
 }

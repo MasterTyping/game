@@ -763,6 +763,15 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: &[(u32, u32)], t: f
                     sunder(out, at - Vec3::Y, radius * 1.4, age, seed);
                 }
             }
+            Event::Snapped => {
+                // 끊긴 자리에서는 삼 부스러기만 튄다. 돌먼지는 너새의 등이 땅에 닿을 때 인다.
+                rubble(out, at, age, (12, 0.14), 0xd8c39a, seed);
+                if let Some(b) = world.level.floor.as_ref().and_then(|f| f.boss.as_ref()).filter(|_| age >= 16.0) {
+                    let foot = b.pos.with_y(b.pos.y - b.home.y + 0.05);
+                    slam(out, foot, 3.4, age - 16.0);
+                    rubble(out, foot, age - 16.0, (10, 0.3), GRIT, seed ^ 9);
+                }
+            }
             Event::Weak(_) => {
                 impact(out, at, 3.4, 0xff9a3c, run(22.0), seed);
                 sparks(out, at, age, (16, 6.5), seed);
@@ -1309,7 +1318,7 @@ mod tests {
         world.tick = 1000;
         let events = [
             Event::Pop(0.35), Event::Spent { who: 0, radius: 0.9, element: Some(Element::Earth) }, Event::Spent { who: 1, radius: 0.35, element: None }, Event::Crash(1.2), Event::Crash(SLAM), Event::Damage(5.0), Event::Weak(9.0), Event::Hurt(9.0), Event::Heal(9.0), Event::Fanfare, Event::LevelUp,
-            Event::Pick, Event::Coin, Event::Key, Event::Bounce(3), Event::Faint, Event::Bought, Event::Saved, Event::Slip, Event::Sleep, Event::Kick, Event::Learned(Skill::Dash), Event::Guarded, Event::Broken, Event::Downed,
+            Event::Pick, Event::Coin, Event::Key, Event::Bounce(3), Event::Faint, Event::Bought, Event::Saved, Event::Slip, Event::Sleep, Event::Kick, Event::Learned(Skill::Dash), Event::Guarded, Event::Broken, Event::Snapped, Event::Downed,
             Event::Cast(sim::spell::Spell::Vine), Event::Fizzle, Event::Blast, Event::Knock(1), Event::Prize(sim::sign::Prize::Point, 0), Event::Uncork,
             Event::Shatter { middle: Vec3::Y * 4.0, half: Vec3::new(2.0, 4.0, 0.3), rot: Quat::IDENTITY, way: Vec3::NEG_Z }, Event::Heave, Event::Thud(12.0),
             Event::Unseal { element: Element::Fire, half: Vec3::new(2.0, 2.0, 0.4), wait: 9 }, Event::Unseal { element: Element::Wind, half: Vec3::new(2.0, 2.0, 0.4), wait: 0 },

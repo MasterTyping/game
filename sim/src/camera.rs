@@ -3,10 +3,11 @@
 
 use glam::{Quat, Vec2, Vec3};
 
+use crate::boss::PropKind;
 use crate::arena::Shape;
 use crate::castle::{Floor, Place};
 use crate::level::{Block, Level, Look};
-use crate::{Player, World};
+use crate::{DT, Player, World};
 
 /// 화면이 바뀔 때 섞는 틱. 방향이 도는 만큼(라디안)과 눈이 옮기는 만큼(m) 길어진다.
 const BLEND: [f32; 3] = [30.0, 25.0, 0.4];
@@ -43,6 +44,8 @@ const TOGETHER: f32 = 15.0;
 const REACH: f32 = 24.0;
 /// 함께 싸우는 화면이 한 틱에 옮기고 물러나는 가장 먼 거리(m).
 const GLIDE: f32 = 0.8;
+/// 처진 매듭을 담으러 가는 빠르기(1/초).
+const SETTLE: f32 = 7.0;
 /// 다가가고 물러나는 데 앞으로 갈 자리들(초)을 함께 본다. 잠깐 지나는 문틀에는 다가가지 않고, 모퉁이에는 미리 다가간다.
 const SOON: [f32; 5] = [0.0, 0.2, 0.4, 0.65, 0.9];
 /// 벽 때문에 한 틱에 다가가고 물러나는 거리.
@@ -215,10 +218,13 @@ fn duel(place: Place) -> Shot {
         // 도는 섬의 바람기둥과 꽃무늬 뜰의 건너편까지 멀찍이 본다.
         Place::Heart | Place::Throne => Shot { back: 16.0, up: 8.0, ahead: 6.0, lens: 66.0, ..shot },
         // 너새의 손과 거기서 늘어진 줄이 위쪽 상태판 밑으로 내려오게 몸보다 위를 비추고, 돌단에 가리지 않게 내려다본다. 둘을 함께 담을 때 적은 높이를 지키는 것은 `ahead`가 0보다 작은 화면뿐이다.
-        Place::Roof => Shot { back: 13.2, up: 9.0, ahead: -0.1, aim: 3.5, lens: 66.0, ..shot },
+        Place::Roof => Shot { back: 13.2, up: 9.0, ahead: -0.1, aim: 2.5, lens: 66.0, ..shot },
         _ => shot,
     }
 }
+
+/// 흔들림이 적은 설정에서 너새의 무대를 보는 화면. 돌지 않아도 손과 처진 줄과 바람기둥이 옆모습으로 보이게 다른 둥근 무대보다 눕힌다.
+const NEST: Shot = Shot { back: 20.0, up: 13.7, ahead: -0.1, aim: 2.0, lens: LENS, solid: false };
 
 /// 화면이 향하는 쪽. 스틱을 위로 기울이면 가는 쪽이다.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -594,6 +600,8 @@ pub struct Camera {
     lead: Vec3,
     /// 보스 쪽으로 옮긴 만큼.
     lean: Vec3,
+    /// 처진 줄의 매듭 쪽으로 옮긴 만큼과 그 속도. 처진 줄이 없으면 보스 쪽이다.
+    knot: [Vec3; 2],
     /// 섞는 동안 도는 가운데. 화면이 바뀌어도 끊기지 않는다.
     anchor: Vec3,
     /// 벽에 가려 다가간 비율(1이면 제자리)과 들어 올린 정도.
@@ -633,7 +641,7 @@ pub struct Camera {
 impl Camera {
     pub(crate) fn new(focus: Vec3, dir: Vec3) -> Self {
         let pose = View::line(dir, STAGE).pose(focus, dir);
-        Self { focus, dir, heading: dir, held: false, grip: Vec2::ZERO, zone: None, view: None, pose, lead: Vec3::ZERO, lean: Vec3::ZERO, anchor: focus, near: 1.0, lift: 0.0, going: Vec3::ZERO, aside: Vec3::ZERO, inward: 0.0, veil: 0.0, clear: 1.0, sunk: 0.0, swing: Swing::default(), free: None, tip: 0.0, still: 0, nudge: 0.0, leveling: false, peek: false, joint: false, reach: TOGETHER, center: focus, cut: true }
+        Self { focus, dir, heading: dir, held: false, grip: Vec2::ZERO, zone: None, view: None, pose, lead: Vec3::ZERO, lean: Vec3::ZERO, knot: [Vec3::ZERO; 2], anchor: focus, near: 1.0, lift: 0.0, going: Vec3::ZERO, aside: Vec3::ZERO, inward: 0.0, veil: 0.0, clear: 1.0, sunk: 0.0, swing: Swing::default(), free: None, tip: 0.0, still: 0, nudge: 0.0, leveling: false, peek: false, joint: false, reach: TOGETHER, center: focus, cut: true }
     }
 
     pub fn pose(&self) -> Pose {
@@ -924,6 +932,13 @@ impl World {
         // 버블에 싸인 사람은 돌아갈 자리에 있는 것으로 본다.
         let spot = |p: &Player| if p.active() { p.pos } else { p.safe };
         let floor = self.level.floor.as_ref();
+        let nest = rival.is_some() && floor.is_some_and(|f| f.place == Place::Roof);
+        // 사람에게 가장 가까운 처진 줄. 막 끊긴 줄도 두 끝이 튕기는 1초 동안은 비춘다.
+        let sagging = |people: &[Vec3]| {
+            let knots = floor.filter(|_| nest)?.props.iter().filter(|p| p.kind == PropKind::Plate && (p.hp > 0.0 || p.ticks < 60)).map(|p| p.pos);
+            let far = |at: &Vec3| people.iter().map(|p| p.distance(*at)).fold(f32::INFINITY, f32::min);
+            knots.min_by(|a, b| far(a).total_cmp(&far(b)))
+        };
         let zones: [Option<usize>; 2] =
             std::array::from_fn(|i| floor?.zone(spot(self.players[i].as_ref()?), self.cameras[i].zone));
         // 둘이 떨어진 거리는 보지 않는다. 화면의 수는 방과, 함께 보겠다고 적은 구역만 정한다.
@@ -933,8 +948,10 @@ impl World {
         };
         let pair = self.players.each_ref().map(|p| p.as_ref().map(spot));
         // 보스와 싸우는 동안에는 둘이 한 화면을 본다. 소개하는 장면이 이미 한 화면이라 이어진다.
+        // 너새의 무대에서는 혼자여도 너새와 처진 줄을 함께 담는다. 둘러보기는 그대로다.
         let duo = match (floor.zip(floor.and_then(Floor::fighting)), pair) {
             (Some((f, boss)), [Some(a), Some(b)]) if shared.is_none() => [a, b].iter().all(|p| f.room(*p) == f.room(boss.home)).then_some([a, b]),
+            (Some(_), [Some(a), None] | [None, Some(a)]) if nest => Some([a, a]),
             _ => None,
         };
         // 둘이 함께 들어서면 합치고, 한 사람이라도 넉넉히 벗어나면 나눈다.
@@ -951,7 +968,7 @@ impl World {
         let zones = both.map_or(zones, |n| [Some(n); 2]);
         // 움직이지 않는 화면을 함께 보는 방에서는 합치고 나눌 때 옮길 것이 없다.
         let joint = matches!(shared, Some(View::Chase { .. })) || both.is_some() || duo.is_some();
-        if duo.is_some() && !self.cameras[0].joint {
+        if duo.is_some() && !self.solo() && !self.cameras[0].joint {
             self.cameras[1] = self.cameras[0];
             self.prev_cameras[1] = self.prev_cameras[0];
         }
@@ -967,7 +984,7 @@ impl World {
         let framed = |pose: Pose| self.players.iter().flatten().filter(|p| p.active()).all(|p| pose.frames(p.pos));
         self.reveal = self.reveal.filter(|&(view, ticks, [least, most])| least != most || view.timed(ticks as f32 / most as f32).middle().is_some_and(framed));
         // 움직이는 화면은 온 화면에 한 번만 보여 준다. 끝나면 둘로 갈라지며 저마다의 사람에게 내려온다.
-        self.one_screen = shared.is_some() || joint || !self.solo() && matches!(self.reveal, Some((View::Rail { .. }, ..)));
+        self.one_screen = shared.is_some() || joint && !self.solo() || !self.solo() && matches!(self.reveal, Some((View::Rail { .. }, ..)));
         let slow = if self.calm { CALM } else { 1.0 };
         // `render.rs`에서 그리는 화면의 비율. 좁거나 납작하면 시야를 맞춰 넓히고 좁힌다.
         let wide = if self.solo() || self.one_screen { 16.0 / 9.0 } else if self.stacked() { 2.2 } else { 1.1 };
@@ -1003,6 +1020,7 @@ impl World {
             let mut body = (spot(p) + lean, lead(p), moving);
             let ahead = self.level.view(self.level.progress(here));
             let stage = match floor {
+                Some(f) if self.calm && f.stage.center.is_some() && f.place == Place::Roof => View::line(ahead, NEST),
                 // 둥근 무대는 돌지 않으면 등 뒤의 보스가 안 보이므로 높이 올라간다.
                 Some(f) if self.calm && f.stage.center.is_some() => View::tilted(ahead),
                 // 흔들림이 적은 설정에서는 돌지 않는다.
@@ -1050,7 +1068,16 @@ impl World {
                 let goal = rival.map_or(Vec3::ZERO, |foe| (foe - middle).clamp_length_max(REACH));
                 camera.lean = if fresh { goal } else { was_lean + (goal - was_lean) * 0.07 };
                 let foe = middle + camera.lean;
-                Some(shown.embrace(around(&camera, middle), &[a, b, foe]))
+                // 너새의 무대에서는 사람에게 가장 가까운 처진 매듭까지 담는다. 매듭이 생기거나 바뀌거나 되감겨도 용수철처럼 천천히 떠나 천천히 멎는다.
+                let goal = sagging(&[a, b]).map_or(goal, |at| (at - middle).clamp_length_max(REACH));
+                let [at, speed] = &mut camera.knot;
+                *speed += ((goal - *at) * SETTLE - *speed * 2.0) * SETTLE * DT;
+                *at += *speed * DT;
+                if fresh {
+                    camera.knot = [goal, Vec3::ZERO];
+                }
+                let spots = [a, b, foe, middle + camera.knot[0]];
+                Some(shown.embrace(around(&camera, middle), &spots[..if nest { 4 } else { 3 }]))
             } else if let ([Some(a), Some(b)], true, View::Chase { .. } | View::Side { .. }) = (pair, joint, shown) {
                 let middle = a.midpoint(b);
                 Some((middle, shown.wide(around(&camera, middle), b - a)))
@@ -1638,11 +1665,12 @@ mod tests {
         }
     }
 
-    /// 너새와 싸우는 동안 머리부터 발끝까지와 두 사람이 상태판과 지도와 보스의 체력에 가리지 않고, 사람은 작아지지 않는다.
-    #[test]
-    fn the_nest_fits_under_the_panels() {
-        // 1280×720에서 잰 왼쪽 위와 오른쪽 아래. 1920×1080에서도 비율이 같다. `hud.rs`의 `status`와 `map`과 `rival`에서 옮겼다.
-        const PANELS: [[f32; 4]; 4] = [[8.0, 8.0, 388.0, 168.0], [892.0, 8.0, 1272.0, 168.0], [436.0, 8.0, 844.0, 152.0], [280.0, 656.0, 1000.0, 704.0]];
+    /// `phase`단계에 머물며 자동 입력으로 싸우는 동안 상태판과 지도와 보스의 체력에 가린 몫. 너새의 머리와 발, 사람의 머리와 발, 줄이 처진 동안 가까운 매듭, 처진 동안 이 셋 가운데 하나라도, 늘 하나라도의 차례다. 사람의 가운데 키(픽셀)와 눈이 한 틱에 가장 멀리 간 거리도 돌려준다.
+    fn hidden_in_the_nest(calm: bool, who: &[usize], phase: u32) -> ([f32; 5], f32, [f32; 2]) {
+        // 1280×720에서 잰 왼쪽 위와 오른쪽 아래. 1920×1080에서도 비율이 같다. `hud.rs`의 `status`와 `map`과 `rival`에서 옮겼다. 혼자면 제 판만 있고 조금 더 길다.
+        let low = if who.len() == 1 { 194.0 } else { 168.0 };
+        let status = [[8.0, 8.0, 388.0, low], [892.0, 8.0, 1272.0, low]];
+        let panels: Vec<[f32; 4]> = who.iter().map(|&i| status[i]).chain([[436.0, 8.0, 844.0, 152.0], [280.0, 656.0, 1000.0, 704.0]]).collect();
         let spot = |pose: Pose, at: Vec3| {
             let ahead = (pose.target - pose.eye).normalize();
             let (right, to) = (ahead.cross(Vec3::Y).normalize(), at - pose.eye);
@@ -1651,27 +1679,76 @@ mod tests {
         };
         let clear = |pose: Pose, at: Vec3| {
             let p = spot(pose, at);
-            seen(pose, at) && !PANELS.iter().any(|&[west, north, east, south]| (west..east).contains(&p.x) && (north..south).contains(&p.y))
+            seen(pose, at) && !panels.iter().any(|&[west, north, east, south]| (west..east).contains(&p.x) && (north..south).contains(&p.y))
         };
-        for phase in [0, 5] {
-            let mut w = crate::boss::tests::arena(Place::Roof, phase as usize, &[0, 1]);
-            let (mut all, mut lost, mut tall) = (0, [0; 2], vec![]);
-            for _ in 0..3600 {
-                w.step([w.bot(0), w.bot(1)]);
-                // 이 단계에 머물게 한다.
-                let Some(b) = w.level.floor_mut().boss.as_mut().filter(|b| b.awake && b.phase == phase) else { continue };
-                b.hp = b.max * (0.96 - phase as f32 / 10.0);
-                let (boss, pose) = (b.pos, w.cameras[0].pose());
-                all += 1;
-                lost[0] += u32::from(![2.0, -1.5].iter().all(|&y| clear(pose, boss + Vec3::Y * y)));
-                let bodies = [0, 1].map(|i| [-RADIUS, 1.1].map(|y| at(&w, i) + Vec3::Y * y));
-                lost[1] += u32::from(!bodies.as_flattened().iter().all(|&p| clear(pose, p)));
-                tall.extend(bodies.map(|[feet, head]| spot(pose, feet).distance(spot(pose, head))));
+        let mut w = crate::boss::tests::arena(Place::Roof, phase as usize, who);
+        w.calm = calm;
+        let (mut all, mut sagged, mut lost, mut tall, mut jump, mut last) = (0, 0, [0; 5], vec![], [0f32; 2], None);
+        for t in 0..3600 {
+            w.step([w.bot(0), w.bot(1)]);
+            // 이 단계에 머물게 한다.
+            let Some(b) = w.level.floor_mut().boss.as_mut().filter(|b| b.awake && b.phase == phase) else { continue };
+            b.hp = b.max * (0.96 - phase as f32 / 10.0);
+            // 여섯째 단계의 자동 입력은 더미를 돌려주지 못하므로 줄이 처지게 이따금 흔든다.
+            if phase > 0 && t % 600 == 300 {
+                b.daze(70);
             }
-            tall.sort_by(f32::total_cmp);
-            let middle = tall[tall.len() / 2];
-            println!("{}단계: 너새 {} 사람 {} / {all}, 사람의 키 {middle:.0}px", phase + 1, lost[0], lost[1]);
-            assert!(all > 3000 && lost.iter().all(|l| l * 20 < all) && middle > 50.0, "{phase} {lost:?}/{all} {middle}");
+            let (boss, pose) = (b.pos, w.cameras[who[0]].pose());
+            let (eye, speed): (Vec3, Vec3) = last.unwrap_or((pose.eye, Vec3::ZERO));
+            let now = pose.eye - eye;
+            if last.is_some() {
+                jump = [jump[0].max(now.length()), jump[1].max((now - speed).length())];
+            }
+            last = Some((pose.eye, now));
+            let bodies: Vec<[Vec3; 2]> = who.iter().map(|&i| [-RADIUS, 1.1].map(|y| at(&w, i) + Vec3::Y * y)).collect();
+            let far = |k: Vec3| who.iter().map(|&i| at(&w, i).distance(k)).fold(f32::INFINITY, f32::min);
+            let knots = w.level.floor.as_ref().unwrap().props.iter().filter(|p| p.kind == PropKind::Plate && p.hp > 0.0).map(|p| p.pos);
+            let knot = knots.min_by(|a, b| far(*a).total_cmp(&far(*b)));
+            let hid = [![2.0, -1.5].iter().all(|&y| clear(pose, boss + Vec3::Y * y)), !bodies.as_flattened().iter().all(|&p| clear(pose, p)), knot.is_some_and(|k| !clear(pose, k))];
+            let any = hid.contains(&true);
+            (all, sagged) = (all + 1, sagged + u32::from(knot.is_some()));
+            for (n, bad) in [hid[0], hid[1], hid[2], any && knot.is_some(), any].into_iter().enumerate() {
+                lost[n] += u32::from(bad);
+            }
+            tall.extend(bodies.iter().map(|&[feet, head]| spot(pose, feet).distance(spot(pose, head))));
+        }
+        assert!(all > 3000 && sagged > 300, "{all} {sagged}");
+        tall.sort_by(f32::total_cmp);
+        (std::array::from_fn(|n| lost[n] as f32 / [all, all, sagged, sagged, all][n] as f32), tall[tall.len() / 2], jump)
+    }
+
+    /// 너새와 싸우는 동안 머리부터 발끝까지와 두 사람과 처진 줄이 상태판과 지도와 보스의 체력에 가리지 않고, 사람은 작아지지 않는다. 줄이 처지고 되감겨도 화면은 튀지 않는다.
+    #[test]
+    fn the_nest_fits_under_the_panels() {
+        for (calm, who, phase) in [true, false].into_iter().flat_map(|c| [&[0][..], &[1], &[0, 1]].into_iter().flat_map(move |w| [0, 5].map(|p| (c, w, p)))) {
+            let ([boss, people, knot, sagged, any], tall, [step, jolt]) = hidden_in_the_nest(calm, who, phase);
+            let part = |v: f32| format!("{:.0}%", v * 100.0);
+            println!("적은 흔들림 {calm} {who:?} {}단계: 가려진 때 너새 {} 사람 {} 매듭 {} / 처진 동안 하나라도 {} / 늘 하나라도 {}, 사람의 키 {tall:.0}px, 눈 {step:.2}m {jolt:.2}m", phase + 1, part(boss), part(people), part(knot), part(sagged), part(any));
+            // 매듭은 막 떨어질 때 화면 밖에 있어, 미끄러져 가는 동안은 보이지 않는다.
+            assert!(boss < 0.1 && people < 0.05 && knot < 0.25 && any < 0.2, "{calm} {who:?} {phase}");
+            assert!(tall > 30.0 && step < 1.2 && jolt < 0.6, "{calm} {who:?} {phase}: {tall} {step} {jolt}");
+        }
+    }
+
+    /// 흔들림이 적은 설정에서 너새의 무대만 제 화면을 쓴다. 다른 둥근 무대는 그대로 높은 데서 내려다보고, 어느 쪽도 시야가 바뀌지 않는다.
+    #[test]
+    fn calm_lays_only_the_nest_down() {
+        for (place, shot) in [(Place::Roof, NEST), (Place::Garden, TILTED), (Place::Clock, TILTED)] {
+            let mut w = crate::boss::tests::arena(place, 0, &[0, 1]);
+            w.calm = true;
+            assert!(w.level.floor.as_ref().unwrap().stage.center.is_some(), "{place:?}");
+            (0..600).for_each(|_| w.step([w.bot(0), w.bot(1)]));
+            let lens = w.cameras[0].pose().lens;
+            assert_eq!(lens, shot.lens, "{place:?}");
+            for t in 0..900 {
+                w.step([w.bot(0), w.bot(1)]);
+                let pose = w.cameras[0].pose();
+                assert_eq!(pose.lens, lens, "{place:?} {t}");
+                if t > 300 && w.level.floor.as_ref().unwrap().fighting().is_some() {
+                    let to = pose.eye - (pose.target - Vec3::Y * if shot.ahead < 0.0 { shot.aim } else { 0.0 });
+                    assert!((to.y.atan2(to.with_y(0.0).length()) - shot.pitch()).abs() < 0.02, "{place:?} {t}");
+                }
+            }
         }
     }
 

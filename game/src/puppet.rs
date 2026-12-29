@@ -577,6 +577,9 @@ impl Puppet {
         let turn = Quat::from_rotation_y(heading);
         let look = Look::new(troupe.of(a.role), &pose, spin, Mat4::from_rotation_translation(turn * Quat::from_rotation_x(lean * 0.16), at + turn * Vec3::Z * lean * 0.22));
         a.role.draw(s, b, &look, time);
+        if a.role == Role::Neosae {
+            crate::garden::nest::reel(s.out, b, look.spot("HandL", crate::neosae::PALM));
+        }
     }
 }
 

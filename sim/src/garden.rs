@@ -196,7 +196,9 @@ pub(crate) fn slump(b: &mut Boss, a: &mut Arena) {
     b.radius = BODY;
     let ground = a.stage.land(b.pos, 2.0);
     b.pos = b.pos.move_towards(ground.with_y(b.pos.y), 0.3);
-    b.pos.y = (b.pos.y - 0.25).max(ground.y + BODY).min(b.pos.y);
+    // 너새는 두 발로 선다.
+    let foot = if b.kind == Place::Roof { b.home.y } else { BODY };
+    b.pos.y = (b.pos.y - 0.25).max(ground.y + foot).min(b.pos.y);
     if b.act != act::DRIFT || b.ticks > 0 {
         // 막 쓰러졌다. 건초에 맞아도 날던 것은 떨어진다.
         b.dazed = b.dazed.min(DAZE);
@@ -230,7 +232,9 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
     // 사람이 선 둘레. 땅의 끝과 탑에서는 비켜난다.
     let edge = if b.form() > 0 { hill::CORE } else { hill::RIM };
     let (turn, around) = (hill::toward(prey - center), (prey - center).with_y(0.0).length().clamp(hill::TOWER[0] + 3.0, edge - 2.5));
-    let float = b.home.y + ground + (b.ticks as f32 * 0.08).sin() * 0.25;
+    // 팔랑은 떠서 일렁이고 너새는 땅을 딛는다.
+    let bob = if b.kind == Place::Roof { 0.0 } else { 0.25 };
+    let float = b.home.y + ground + (b.ticks as f32 * 0.08).sin() * bob;
     let high = b.home.y + ground + HIGH;
     // 사람의 어느 쪽에 있는지. 가까운 쪽에서 시작한다.
     let side = if (hill::toward(b.pos - center) - turn).sin() < 0.0 { -1.0 } else { 1.0 };
