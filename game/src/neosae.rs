@@ -21,7 +21,7 @@ pub const SEATED: f32 = 41.0;
 const DOWN: f32 = 46.0;
 const RISE: f32 = 147.0;
 /// 주저앉은 몸을 맞는 자리 쪽으로 당기는 거리.
-pub const AHEAD: f32 = 0.9;
+pub const AHEAD: f32 = 0.5;
 
 /// 지금의 몸짓. 바뀌면 앞의 자세에서 섞어 넘어간다.
 #[derive(Clone, Copy, PartialEq)]
@@ -57,8 +57,8 @@ pub fn fall(b: &Boss, fell: f32) -> f32 {
         // 틈이 짧아졌다. 뒷걸음만 딛고 버티거나, 앉던 자리에서 곧장 일어난다. 자세는 `Puppet`이 섞는다.
         due
     } else if fell < DOWN {
-        // 하늘에서는 손만 튕기고, 뒷걸음은 지붕에 내려선 다음에 딛는다.
-        let air = b.pos.y - b.home.y > 0.3;
+        // 하늘에서는 손만 튕기고, 뒷걸음은 지붕이나 돌단에 내려선 다음에 딛는다.
+        let air = b.prev_pos.y - b.pos.y > 0.2;
         if air && fell < STEPPED { (fell + 1.0).min(ROOTED) } else { fell + 1.0 }
     } else if fell >= RISE && due < RISE {
         // 일어나다 또 맞아 틈이 길어지면 도로 주저앉는다.
@@ -73,19 +73,23 @@ pub fn pose(b: &Boss, m: &Moves, h: &mut Hands) {
     match way(b) {
         Way::Calm => calm(m, h),
         Way::Stand => {
-            strike(h, |late| moves::stand(clock - late));
+            strike(h, [0.0; 3], |late| moves::stand(clock - late));
             soar(b, m, h, |_| true);
         }
         Way::Tiles => {
-            strike(h, |late| moves::tiles(b.ticks as f32 - late, 22.0, b.level * 2 + 1));
+            strike(h, [0.0; 3], |late| moves::tiles(b.ticks as f32 - late, 22.0, b.level * 2 + 1));
             soar(b, m, h, |bone| ["Wing", "Elbow", "Wrist", "Ray", "Bow", "Tip"].iter().any(|w| bone.starts_with(w)));
         }
-        Way::Daze => strike(h, |late| moves::daze(now - late, now + b.dazed as f32)),
+        Way::Daze => strike(h, [0.0; 3], |late| moves::daze(now - late, now + b.dazed as f32)),
         Way::Fall => {
-            strike(h, |late| moves::fall(m.fell - late));
             // 동작은 1.25 뒤에 주저앉지만 맞는 자리는 그대로라, 때린 것이 헛나가 보이지 않게 앞으로 당긴다.
+            // 디딘 발은 미끄러지지 않게, 발마다 표에서 땅을 떠나 있는 동안에만 옮긴다.
             let near = |t: f32| t.clamp(0.0, 1.0).powi(2) * (3.0 - 2.0 * t.clamp(0.0, 1.0));
-            h.shift("Hips", 0.0, 0.0, -AHEAD * near((m.fell - 8.0) / 33.0) * near((196.0 - m.fell) / 40.0));
+            let ahead = [[4.0, 28.0, 156.0, 196.0], [17.0, 28.0, 159.0, 170.0], [7.0, 17.0, 181.0, 196.0]];
+            let ahead = ahead.map(|[off, on, up, down]| AHEAD * near((m.fell - off) / (on - off)) * near((down - m.fell) / (down - up)));
+            strike(h, ahead, |late| moves::fall(m.fell - late));
+            // 앉은 몸은 젖히면 지붕에 묻히므로 고개만 움찔한다.
+            h.turn("Head", 12.0 * m.flinch * near((m.fell - 17.0) / 11.0), 0.0, 0.0);
         }
     }
 }
@@ -96,6 +100,8 @@ fn soar(b: &Boss, m: &Moves, h: &mut Hands, part: impl Fn(&str) -> bool) {
     if high > 0.0 {
         let mut fly = Hands { bones: h.bones, pose: h.bones.rest(), rates: h.rates };
         calm(m, &mut fly);
+        // 떠 있는 몸은 날개가 떠받친다.
+        fly.turn("Wing*", 0.0, 0.0, (m.clock * 9.0).sin() * 14.0);
         h.pose = h.pose.mix_by(&fly.pose, |i| if part(&h.bones.names[i]) { high * high * (3.0 - 2.0 * high) } else { 0.0 });
     }
 }
@@ -164,25 +170,38 @@ mod tests {
     #[test]
     fn she_falls_and_rises_without_a_jump() {
         let troupe = Troupe::load();
-        let hips = crate::puppet::Bones::load(crate::shapes::NEOSAE, "Neosae").names.iter().position(|n| n == "Hips").expect("엉덩이");
-        for (name, cut, high, again) in [("그대로", CUT, 0, None), ("처음부터 짧음", 40, 0, None), ("하늘에서", CUT, 10, None), ("높은 하늘에서", CUT, 25, None), ("일어나다 길어짐", CUT, 0, Some(10)), ("앉아서 길어짐", CUT, 0, Some(60)), ("하늘에서 짧음", 40, 10, None)] {
+        let names = crate::puppet::Bones::load(crate::shapes::NEOSAE, "Neosae").names;
+        let [hips, right, left] = ["Hips", "ToesR", "ToesL"].map(|bone| names.iter().position(|n| n == bone).expect("뼈"));
+        for (name, cut, high, deck, again) in [("그대로", CUT, 0, 0.0, None), ("처음부터 짧음", 40, 0, 0.0, None), ("하늘에서", CUT, 10, 0.0, None), ("높은 하늘에서", CUT, 25, 0.0, None), ("돌단 위에", CUT, 10, 5.2, None), ("일어나다 길어짐", CUT, 0, 0.0, Some(10)), ("앉아서 길어짐", CUT, 0, 0.0, Some(60)), ("하늘에서 짧음", 40, 10, 0.0, None)] {
             let mut b = Boss { level: FELL, awake: true, ..Boss::new(Place::Roof, Vec3::Y * 1.8, 1.0, 1.0) };
             let (mut puppet, mut again, mut last) = (Puppet::default(), again, None::<Vec<Vec3>>);
-            b.pos.y += high as f32 * 0.25;
-            (0..30).for_each(|_| puppet.tick(&troupe, Some(&b), (false, false)));
-            b.dazed = CUT;
+            b.pos.y += high as f32 * 0.25 + deck;
+            b.prev_pos = b.pos;
+            // 서 있다가 휘청이는 도중에 끊긴다.
+            for t in 0..65u32 {
+                (b.level, b.dazed) = (1, if t < 30 { 0 } else { 105 - t });
+                puppet.tick(&troupe, Some(&b), (false, false));
+            }
+            (b.level, b.dazed) = (FELL, CUT);
             let mut t = 0;
             while b.dazed > 0 {
                 puppet.tick(&troupe, Some(&b), (false, false));
                 let (fell, now) = puppet.bones(&troupe);
+                let up = b.pos.y - b.home.y - deck;
                 if let Some(last) = &last {
                     let far = now.iter().zip(last).map(|(p, q)| p.distance(*q)).fold(0.0, f32::max);
                     assert!(far < 0.75, "{name} {t}: {far} (토막 {fell})");
+                    // 틈이 온전하면 디딘 발은 제자리에 있다.
+                    let still = |foot: usize| (now[foot] - last[foot]).with_y(0.0).length() < 0.03;
+                    let whole = cut == CUT && again.is_none() && up == 0.0;
+                    assert!(!whole || !(19.0..149.0).contains(&fell) && !(156.0..181.0).contains(&fell) || still(left), "{name} {t}: 왼발이 미끄러졌다 (토막 {fell})");
+                    assert!(!whole || !(42.0..159.0).contains(&fell) && !(171.0..199.0).contains(&fell) || still(right), "{name} {t}: 오른발이 미끄러졌다 (토막 {fell})");
                 }
                 // 뼈의 원점은 발바닥에서 1.8 위다.
-                let seat = now[hips].y + b.pos.y;
+                let seat = now[hips].y + b.pos.y - deck;
+                assert!([right, left].iter().all(|&foot| now[foot].y + b.pos.y - deck > 0.02), "{name} {t}: 발이 묻혔다 (토막 {fell})");
                 assert!(seat > 0.1, "{name} {t}: 엉덩이 {seat}");
-                assert!(b.pos.y - b.home.y < 0.3 || fell <= ROOTED, "{name} {t}: 하늘에서 디뎠다");
+                assert!(up < 0.3 || fell <= ROOTED, "{name} {t}: 하늘에서 디뎠다");
                 assert!(b.dazed > 1 || fell > 195.0, "{name}: 틈이 끝났는데 토막은 {fell}");
                 last = Some(now);
                 b.dazed = (b.dazed - 1).min(cut);
@@ -190,8 +209,42 @@ mod tests {
                     (b.dazed, again) = (70, None);
                 }
                 t += 1;
-                b.pos.y = b.pos.y.min(b.home.y + (high as f32 - t as f32).max(0.0) * 0.25);
+                b.prev_pos = b.pos;
+                b.pos.y = b.pos.y.min(b.home.y + deck + (high as f32 - t as f32).max(0.0) * 0.25);
             }
+        }
+    }
+
+    /// 손으로 던진 기와는 손에서 떠나고, 날면서 떨군 것은 던진 것으로 치지 않는다.
+    #[test]
+    fn only_thrown_tiles_leave_her_hand() {
+        let troupe = Troupe::load();
+        for (act, thrown) in [(act::SEEDS, 3), (act::BOMBER, 0)] {
+            let mut w = sim::World::new(sim::garden::nest::level());
+            w.story = false;
+            w.face_boss(0);
+            w.join(0);
+            let (mut puppet, mut seen, mut left) = (Puppet::default(), 0, 0);
+            for t in 0..260 {
+                if t == 100 {
+                    let b = w.level.floor.as_mut().and_then(|f| f.boss.as_mut()).expect("보스");
+                    (b.act, b.ticks, b.level, b.beat, b.dazed) = (act, 0, 1, 1, 0);
+                    b.over.clear();
+                    w.level.floor.as_mut().unwrap().hazards.clear();
+                }
+                w.step([sim::Input::IDLE; 2]);
+                let floor = w.level.floor.as_ref().unwrap();
+                let b = floor.boss.as_ref().expect("보스");
+                puppet.tick(&troupe, Some(b), (false, false));
+                for h in floor.hazards.iter().filter(|h| t >= 100 && b.act == act && h.seed().is_some() && h.ticks == 1) {
+                    seen += 1;
+                    if let Some(hand) = puppet.threw(h.ticks) {
+                        assert!(hand.distance(b.pos) < 3.0);
+                        left += 1;
+                    }
+                }
+            }
+            assert!(seen > 0 && left == thrown, "{act}: {seen} {left}");
         }
     }
 

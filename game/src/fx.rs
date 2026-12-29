@@ -735,9 +735,11 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: &[(u32, u32)], t: f
             Event::Crash(size) => {
                 let floor = world.level.floor.as_ref();
                 let form = floor.and_then(|f| f.boss.as_ref()).map_or(0, |b| b.form());
-                // 너새는 가늘어서 큰 먼지와 고리에는 통째로 묻힌다.
+                // 너새는 가늘어서 큰 먼지와 고리에는 통째로 묻히고, 솟는 먼지 기둥은 작아도 발을 지운다.
                 let thin = size >= SLAM && nest::here(world);
-                crash(out, at, if thin { 0.3 } else { size }, (floor.map_or(Place::Hub, |f| f.place), form), age, seed);
+                if !thin {
+                    crash(out, at, size, (floor.map_or(Place::Hub, |f| f.place), form), age, seed);
+                }
                 if size >= SLAM {
                     // 보스의 몸 밑에서 밝은 돌먼지가 밀려 나와 떨어진 무게가 보인다.
                     slam(out, at + Vec3::Y * 0.05, if thin { 1.4 } else { 3.0 }, age);
@@ -769,7 +771,11 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: &[(u32, u32)], t: f
                 }
             }
             // 끊긴 자리에서는 삼 부스러기만 튄다. 돌먼지는 너새가 주저앉을 때 `Puppet`이 낸다.
-            Event::Snapped => rubble(out, at, age, (12, 0.14), 0xd8c39a, seed),
+            Event::Snapped => {
+                let first = out.len();
+                rubble(out, at, age, (12, 0.14), 0xd8c39a, seed);
+                out[first..].iter_mut().for_each(|i| i.model *= Mat4::from_scale(Vec3::new(0.16, 2.2, 0.16)));
+            }
             Event::Weak(_) => {
                 // 비틀거리는 너새는 줄줄이 맞는다. 불꽃이 가는 몸을 덮지 않게 줄인다.
                 let size = if nest::here(world) { 0.45 } else { 1.0 };

@@ -6,6 +6,7 @@ use glam::{EulerRot, Mat4, Quat, Vec3};
 use sim::DT;
 use sim::boss::Boss;
 use sim::castle::Place;
+use sim::garden::nest::{FALL, TIGHTEN};
 
 use crate::garden::nest;
 use crate::models::{Rig, glare};
@@ -447,6 +448,11 @@ impl<'a> Look<'a> {
         self.frame(bone).transform_point3(at)
     }
 
+    /// 관절에서 `at`만큼 떨어진 곳에 쥔 것의 틀.
+    fn grip(&self, bone: &str, at: Vec3) -> Mat4 {
+        self.frame(bone) * Mat4::from_translation(self.bones.at[self.bones.find(bone)] + at)
+    }
+
     /// 기본 자세의 점을 뼈를 따라 무대로 옮기는 행렬.
     pub fn frame(&self, bone: &str) -> Mat4 {
         self.model * self.skin[self.bones.find(bone)]
@@ -471,6 +477,8 @@ struct Frame {
     spin: [f32; 2],
     /// 맞아서 뒤로 밀린 정도.
     lean: f32,
+    /// 너새의 손에서 얼레의 줄이 늘어진 정도.
+    slack: f32,
 }
 
 /// 싸우는 보스의 동작 상태. 규칙(sim)에는 영향을 주지 않는다.
@@ -494,6 +502,8 @@ struct Acting {
     aim: Vec3,
     /// 늘어진 끝의 자리와 속도. 무대의 좌표다.
     tips: Vec<(Vec3, Vec3)>,
+    /// 너새가 막 던진 기와가 손을 떠난 자리와, 떨어질 것의 `Hazard::ticks`.
+    thrown: Vec<(Vec3, u32)>,
     moves: Moves,
     now: Frame,
     before: Frame,
@@ -518,16 +528,29 @@ impl Puppet {
         let bones = troupe.of(role);
         let scene = (b.act, b.dazed > 0, b.hp <= 0.0, talk, neosae::way(b));
         let mut a = self.acting.take().filter(|a| a.role == role).unwrap_or_else(|| {
-            let frame = Frame { pose: bones.rest(), yaw: yaw(b.facing), spin: [0.0; 2], lean: 0.0 };
-            Acting { role, scene, ticks: b.ticks, from: frame.pose.clone(), fade: 0, hp: b.hp, dazed: b.dazed, at: b.pos, aim: b.facing, tips: vec![], moves: Moves::default(), now: frame.clone(), before: frame }
+            let frame = Frame { pose: bones.rest(), yaw: yaw(b.facing), spin: [0.0; 2], lean: 0.0, slack: 0.0 };
+            Acting { role, scene, ticks: b.ticks, from: frame.pose.clone(), fade: 0, hp: b.hp, dazed: b.dazed, at: b.pos, aim: b.facing, tips: vec![], thrown: vec![], moves: Moves::default(), now: frame.clone(), before: frame }
         });
         // 같은 동작을 다시 시작해도 처음 자세로 튀지 않게 섞는다.
-        // 너새는 비틀거리다 또 맞으면 처음부터 다시 휘청이고, 넘어진 틈이 짧아지면 동작을 건너뛴다.
+        // 너새는 비틀거리다 또 맞으면 처음부터 다시 휘청이고, 틈이 짧아지면 동작을 건너뛴다.
         let fell = neosae::fall(b, a.moves.fell);
-        let again = scene.4 == neosae::Way::Daze && b.dazed > a.dazed || fell > a.moves.fell + 2.0;
-        if scene != a.scene || b.ticks < a.ticks || again {
+        let daze = scene.4 == neosae::Way::Daze;
+        let skip = fell > a.moves.fell + 2.0 || daze && b.dazed + 1 < a.dazed;
+        let fresh = scene != a.scene || b.ticks < a.ticks || daze && b.dazed > a.dazed;
+        if fresh || skip {
             (a.scene, a.from, a.fade) = (scene, a.now.pose.clone(), FADE);
+        }
+        if fresh {
             a.moves.since = 0.0;
+        }
+        if role == Role::Neosae && !talk {
+            a.thrown.iter_mut().for_each(|h| h.1 += 1);
+            a.thrown.retain(|h| h.1 <= nest::SOAR);
+            if scene.4 == neosae::Way::Tiles && nest::throws(b) {
+                // 지난 틱에 쥐고 있던 자리에서 떠나야 손에서 튀지 않는다.
+                let look = Look::new(bones, &a.now.pose, a.now.spin, Mat4::from_rotation_translation(Quat::from_rotation_y(a.now.yaw), a.at));
+                a.thrown.push((look.grip("HandR", neosae_moves::TILE).w_axis.truncate(), 1));
+            }
         }
         a.ticks = b.ticks;
         let moved = b.pos - a.at;
@@ -565,7 +588,18 @@ impl Puppet {
         if a.fade > 0 {
             a.fade -= 1;
             let t = 1.0 - a.fade as f32 / FADE as f32;
-            pose = a.from.mix(&pose, t * t * (3.0 - 2.0 * t));
+            let t = t * t * (3.0 - 2.0 * t);
+            let mixed = a.from.mix(&pose, t);
+            // 무릎을 굽힌 자세끼리 각도로 섞으면 디딘 발이 지붕에 묻힌다. 묻힌 만큼 몸을 든다.
+            let sunk = |foot: &str| {
+                let [from, to, now] = [&a.from, &pose, &mixed].map(|p| bones.place(p)[bones.find(foot)].w_axis.y);
+                from + (to - from) * t - now
+            };
+            let lift = if role == Role::Neosae { sunk("ToesR").max(sunk("ToesL")).max(0.0) } else { 0.0 };
+            pose = mixed;
+            if lift > 0.0 {
+                pose.bones[bones.find("Hips")].shift.y += lift;
+            }
         }
         // 섞기 시작하는 자세에 출렁임이 두 번 들어가지 않게, 출렁임은 섞은 뒤에 더한다.
         let steady = pose.clone();
@@ -575,7 +609,9 @@ impl Puppet {
             a.from = steady;
         }
         let spin = m.spin;
-        a.before = std::mem::replace(&mut a.now, Frame { pose, yaw: heading, spin, lean });
+        // 놓친 줄은 한 번에 처지지 않고 제 무게로 늘어지고, 일어나며 되감는다.
+        let slack = (a.now.slack + 1.0 / FALL as f32).min(b.dazed as f32 / TIGHTEN as f32).min(1.0);
+        a.before = std::mem::replace(&mut a.now, Frame { pose, yaw: heading, spin, lean, slack });
         self.acting = Some(a);
     }
 
@@ -584,6 +620,11 @@ impl Puppet {
     pub fn bones(&self, troupe: &Troupe) -> (f32, Vec<Vec3>) {
         let a = self.acting.as_ref().expect("동작");
         (a.moves.fell, troupe.of(a.role).place(&a.now.pose).iter().map(|m| m.w_axis.truncate()).collect())
+    }
+
+    /// 떨어지기 시작한 지 `ticks`틱인 기와가 너새의 손을 떠난 자리. 겹친 동작으로 던졌거나 날면서 떨군 것은 없다.
+    pub fn threw(&self, ticks: u32) -> Option<Vec3> {
+        self.acting.as_ref()?.thrown.iter().find(|h| h.1 == ticks).map(|h| h.0)
     }
 
     /// 두 틱 사이의 `t`에서 그린다.
@@ -603,10 +644,10 @@ impl Puppet {
         if a.role == Role::Neosae {
             // 넘어지면 손의 얼레도 몸을 따라 눕는다.
             let body = look.frame("Hips").to_scale_rotation_translation().1;
-            let grip = |bone: &str, at: Vec3| look.frame(bone) * Mat4::from_translation(look.bones.at[look.bones.find(bone)] + at);
-            nest::reel(s.out, b, grip("HandL", neosae_moves::GRIP).w_axis.truncate(), body);
+            let slack = a.before.slack + (a.now.slack - a.before.slack) * t;
+            nest::reel(s.out, b, look.grip("HandL", neosae_moves::GRIP).w_axis.truncate(), body, slack * slack);
             if a.scene.4 == neosae::Way::Tiles {
-                nest::held(s.out, b, grip("HandR", neosae_moves::TILE));
+                nest::held(s.out, b, look.grip("HandR", neosae_moves::TILE));
             }
             // 엉덩방아를 찧은 자리에서 먼지가 낮게 인다.
             let age = a.moves.fell + t - neosae::SEATED;

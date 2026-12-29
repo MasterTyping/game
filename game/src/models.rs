@@ -793,8 +793,8 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
                     Some(seed) => {
                         let first = out.len();
                         made(out, &seed, seed.pos + high, time, middle);
-                        if let Some(boss) = &floor.boss {
-                            garden::nest::thrown(&mut out[first..], boss, seed.pos + high, h.ticks as f32 + t);
+                        if let Some(hand) = puppet.threw(h.ticks) {
+                            garden::nest::thrown(&mut out[first..], hand, seed.pos + high, h.ticks as f32 + t);
                         }
                     }
                     None => debris(out, h, at + high, look, color, time),

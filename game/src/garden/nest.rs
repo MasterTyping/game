@@ -6,10 +6,10 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use glam::{Mat4, Quat, Vec3, Vec4};
 use sim::{DT, World};
 use sim::boss::{Boss, Prop, PropKind, STEPS};
-use sim::castle::{Floor, Place};
+use sim::castle::Floor;
 use sim::garden::hill::{self, CORE, DECK, DECKS, DRAFT, RIM, SAIL, TOWER, spot, toward};
 use sim::garden::nest::{ARM, FALL, HEAP, SLACK, STACK, TIGHTEN, TILE, WHEEL, columns};
-use sim::garden::{LANE_HALF, act, lane, rushed};
+use sim::garden::{LANE_HALF, lane, rushed};
 use sim::level::Level;
 
 use super::hill::ring;
@@ -17,7 +17,6 @@ use crate::devices;
 use crate::dressing::gothic;
 use crate::fx;
 use crate::models::{Rig, hex, instance, random};
-use crate::puppet::yaw;
 use crate::render::{Instance, PLAIN, STONE, WHOLE};
 use crate::shapes::Shape::{self, *};
 use crate::theatre::stone;
@@ -36,9 +35,11 @@ const HIGH: f32 = 45.0;
 /// 줄이 탑을 떠나는 거리와, 그물의 안팎 둘레.
 const RIMMED: f32 = TOWER[0] + 0.7;
 const NET: [f32; 2] = [CORE + 0.6, RIM + 2.8];
-/// 손에 쥔 기와의 배율과, 놓는 순간의 자리. 몸의 원점에서 잰다.
+/// 손에 쥔 기와의 배율과, 손을 떠나 하늘까지 솟는 틱.
 const GRASP: f32 = 0.55;
-const RELEASE: Vec3 = Vec3::new(0.45, 2.2, -0.4);
+pub const SOAR: u32 = 30;
+/// 끊긴 매듭이 다 풀리는 틱.
+const UNTIE: f32 = 20.0;
 /// 처져 있을 때와, 바깥 지붕이 떨어진 뒤 끌어올린 그물의 높이.
 const LOW: f32 = -12.0;
 const DRAWN: f32 = -4.2;
@@ -199,7 +200,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, floor: &Floor, boss: &Boss,
                 hang(out, tip, tip - Vec3::Y * 5.0 + spot(DECKS[n] + DRAFT, -0.6), 0.3, 1.8);
             }
             Some(p) if p.hp <= 0.0 => {
-                // 끊긴 두 끝이 저마다 매인 데로 튕겨 올랐다가 늘어져 흔들린다. 일어나며 끌어올려 다시 건다.
+                // 매듭은 감긴 것이 끝에서부터 풀리며 탑 쪽 줄에 딸려 간다. 끊긴 두 끝이 저마다 매인 데로 튕겨 올랐다가 늘어져 흔들린다. 일어나며 끌어올려 다시 건다.
                 let age = p.ticks as f32 + t;
                 let away = spot(DECKS[n] + DRAFT, 1.0);
                 for (post, side, long) in [(reel, 1.6f32, 7.0), (tip, -0.8, 5.6)] {
@@ -207,7 +208,11 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, floor: &Floor, boss: &Boss,
                     let loose = post + away * (side + sway) - Vec3::Y * long;
                     let leap = (age / 26.0).min(1.0);
                     let end = p.pos.lerp(loose, leap) + ((post - p.pos) * 0.25 + Vec3::Y * 1.2) * (leap * PI).sin();
-                    hang(out, post, taut.lerp(end, down), 1.4 * (leap * PI).sin() * down, 1.8);
+                    let end = taut.lerp(end, down);
+                    hang(out, post, end, 1.4 * (leap * PI).sin() * down, 1.8);
+                    if post == reel && age < UNTIE {
+                        bind(out, end, (tip - reel).normalize(), age / UNTIE, time);
+                    }
                 }
             }
             found => {
@@ -219,7 +224,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, floor: &Floor, boss: &Boss,
                 hang(out, reel, knot, 0.9 * s, 1.8);
                 hang(out, knot, tip, 0.5 * s, 1.8);
                 if s > 0.0 {
-                    bind(out, knot, (tip - reel).normalize(), time);
+                    bind(out, knot, (tip - reel).normalize(), 0.0, time);
                     lift(out, over.with_y(center.y), s.min(1.0), time);
                 }
             }
@@ -244,13 +249,13 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, floor: &Floor, boss: &Boss,
     }
 }
 
-/// 처진 줄의 매듭. 같은 새끼줄로 줄을 빽빽이 감고, 그 위를 비스듬히 엇갈려 동여맸다. 지름이 `KNOT`의 두 배쯤이라 보이는 데가 닿는 데다.
-fn bind(out: &mut Vec<Instance>, knot: Vec3, along: Vec3, time: f32) {
+/// 처진 줄의 매듭. 같은 새끼줄로 줄을 빽빽이 감고, 그 위를 비스듬히 엇갈려 동여맸다. 지름이 `KNOT`의 두 배쯤이라 보이는 데가 닿는 데다. `loose`가 0에서 1로 가면 헐거워지며 다 풀린다.
+fn bind(out: &mut Vec<Instance>, knot: Vec3, along: Vec3, loose: f32, time: f32) {
     let turn = Quat::from_rotation_arc(Vec3::X, along);
     // 줄에서 잰 거리와 감은 각도와, 줄을 따라 간 거리.
-    let at = |far: f32, angle: f32, x: f32| knot + turn * Vec3::new(x, far * angle.cos(), far * angle.sin());
+    let at = |far: f32, angle: f32, x: f32| knot + turn * Vec3::new(x, far * angle.cos(), far * angle.sin()) * (1.0 + 0.7 * loose);
     let mut coil = |thick: f32, parts: usize, path: &dyn Fn(f32) -> Vec3| {
-        for n in 0..parts {
+        for n in 0..(parts as f32 * (1.0 - loose)).ceil() as usize {
             let [a, b] = [n, n + 1].map(|n| path(n as f32 / parts as f32));
             // 꺾이는 데가 벌어지지 않게 조금씩 겹친다.
             let lap = (b - a) * 0.12;
@@ -267,7 +272,7 @@ fn bind(out: &mut Vec<Instance>, knot: Vec3, along: Vec3, time: f32) {
     for (side, long) in [(-1.0, 0.75), (1.0, 0.55)] {
         let from = at(0.55, PI + side * 0.5, side * 0.3);
         let sway = (time * 2.3 + side).sin() * 0.05;
-        let to = from + Vec3::new(0.12 * side + sway, -long, 0.1 * side);
+        let to = from + Vec3::new(0.12 * side + sway, -long, 0.1 * side) * (1.0 - loose);
         rope(out, from, to, (2.0, 2.0), HEMP);
         for n in 0..7 {
             let spread = spot(n as f32 * TAU / 7.0, 0.05 + 0.05 * random(n));
@@ -280,7 +285,7 @@ fn bind(out: &mut Vec<Instance>, knot: Vec3, along: Vec3, time: f32) {
         let (strip, thread) = ((n / 4) as f32, (n % 4) as f32 - 1.5);
         let turn = 0.6 + strip * 0.5;
         let (side, across) = (spot(turn, 1.0), spot(turn - FRAC_PI_2, 1.0));
-        let long = 1.5 - 0.5 * strip - 0.4 * random(n * 5);
+        let long = (1.5 - 0.5 * strip - 0.4 * random(n * 5)) * (1.0 - loose);
         let at = |k: usize| {
             let s = long * k as f32 / PARTS as f32;
             let wave = |fast: f32, seed: f32| (time * fast - s * 6.5 + seed + strip * 2.5).sin() * 0.3 * s;
@@ -308,19 +313,19 @@ fn lift(out: &mut Vec<Instance>, foot: Vec3, strength: f32, time: f32) {
 }
 
 /// 너새의 손에 쥔 얼레와, 거기서 탑의 바퀴로 이어진 줄. 자세를 따르게 몸을 그리는 쪽에서 부른다.
-pub fn reel(out: &mut Vec<Instance>, boss: &Boss, hand: Vec3, body: Quat) {
+pub fn reel(out: &mut Vec<Instance>, boss: &Boss, hand: Vec3, body: Quat, slack: f32) {
     if boss.hp <= 0.0 {
         return;
     }
     let center = hill::center(boss);
     let post = center + spot(toward(hand - center), RIMMED) + Vec3::Y * WHEEL;
-    hang(out, hand + body * Vec3::Y * 0.3, post, 0.25 + 3.0 * (boss.dazed as f32 / TIGHTEN as f32).min(1.0), 1.8);
-    // 단계마다 감긴 줄이 한 바퀴씩 풀린다.
-    let mut rig = Rig::new(out, hand, body * Quat::from_rotation_z(0.25));
-    rig.part(Cylinder, [0.0; 3], [0.14, 1.0, 0.14], 0x4a3524);
-    for n in 0..STEPS - boss.phase.min(STEPS - 1) {
-        rig.turned(Cylinder, Vec3::Y * (n as f32 - 4.5) * 0.075, Quat::IDENTITY, Vec3::new(0.46, 0.06, 0.46), hex(0xd8c39a));
-    }
+    // 단계마다 감긴 줄이 한 바퀴씩 풀린다. 줄은 맨 위의 바퀴에서 풀려 나간다.
+    let turn = body * Quat::from_rotation_z(0.25);
+    let at = |n: f32| hand + turn * (spot(n * TAU, 0.17) + Vec3::Y * (n - 4.5) * 0.075);
+    let left = STEPS - boss.phase.min(STEPS - 1);
+    Rig::new(out, hand, turn).part(Cylinder, [0.0; 3], [0.14, 1.0, 0.14], 0x4a3524);
+    (0..left * 8).for_each(|n| rope(out, at(n as f32 / 8.0), at((n + 1) as f32 / 8.0), (1.8, 1.0), HEMP));
+    hang(out, at(left as f32), post, 0.25 + 3.0 * slack, 1.8);
 }
 
 /// 오른손에 쥔 기와. 허리에서 꺼내 어깨 너머로 던질 때까지 쥐고 있다. 손을 떠난 다음은 `thrown`이 잇는다.
@@ -336,13 +341,15 @@ pub fn held(out: &mut Vec<Instance>, boss: &Boss, hand: Mat4) {
     out[first..].iter_mut().for_each(|i| i.model = hand * i.model);
 }
 
-/// 막 던진 기와를 너새의 손에서 떨어질 자리의 하늘까지 솟게 옮긴다. `parts`는 하늘에 그린 모습이다. 겹친 동작으로 던진 것은 하늘에서 생긴다.
-pub fn thrown(parts: &mut [Instance], boss: &Boss, sky: Vec3, ticks: f32) {
-    let s = ticks / 30.0;
-    if boss.kind != Place::Roof || !matches!(boss.act, act::SEEDS | act::DRIFT) || s >= 1.0 {
-        return;
-    }
-    let hand = boss.pos + Quat::from_rotation_y(yaw(boss.facing)) * RELEASE;
+/// 이번 틱에 기와가 너새의 손을 떠난다.
+pub fn throws(boss: &Boss) -> bool {
+    boss.ticks % 22 == 0 && (1..=boss.level * 2 + 1).contains(&(boss.ticks / 22))
+}
+
+/// 막 던진 기와를 너새의 `hand`에서 떨어질 자리의 하늘까지 솟게 옮긴다. `parts`는 하늘에 그린 모습이다. 겹친 동작으로 던진 것은 하늘에서 생긴다.
+pub fn thrown(parts: &mut [Instance], hand: Vec3, sky: Vec3, ticks: f32) {
+    // 규칙은 던진 틱에 벌써 1까지 센다.
+    let s = ((ticks - 1.0) / SOAR as f32).min(1.0);
     let away = Mat4::from_translation(hand.lerp(sky, s)) * Mat4::from_scale(Vec3::splat(GRASP + (1.0 - GRASP) * s)) * Mat4::from_translation(-sky);
     parts.iter_mut().for_each(|i| i.model = away * i.model);
 }
