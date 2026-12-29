@@ -87,6 +87,8 @@ const POUR = 5u;
 const SCAN = 14u;
 const LEAF = 15u;
 const SOIL = 16u;
+// `SCAN`과 같지만 비에 젖지 않는 인물.
+const DRY = 17u;
 const PLATE = 4u;
 // GLOW의 form. 스스로 빛나는 인물의 몸과 살갗.
 const BODY = 10u;
@@ -3487,7 +3489,7 @@ fn photo(in: Varying, s: Surface, at: Slopes, picture: vec3f, round: vec3f, view
         skin = Skin(max(in.color.rgb, vec3f(0.0)) * picture * 1.15, normal, read.z, 0.0, select(1.0, 0.6, leaf));
     }
     // 비는 위를 보는 면을 고루 적시고, 처마 밑은 얼룩으로만 젖는다.
-    let damp = scene.misc.y * mix(0.25, 1.0, smoothstep(-0.1, 0.8, flat.y)) * mix(0.55, 1.0, stain(s.world, 2.7));
+    let damp = select(scene.misc.y, 0.0, in.form == DRY) * mix(0.25, 1.0, smoothstep(-0.1, 0.8, flat.y)) * mix(0.55, 1.0, stain(s.world, 2.7));
     var base = skin.base * mix(1.0, 0.70, damp * step(0.5, 1.0 - f32(leaf)));
     if (leaf) {
         // 어두운 밤에는 잎의 풀빛도 바랜다.
@@ -3495,7 +3497,8 @@ fn photo(in: Varying, s: Surface, at: Slopes, picture: vec3f, round: vec3f, view
     }
     var rough = mix(skin.rough, skin.rough * 0.50, damp);
     // 먼 곳의 잔결은 화소마다 켜졌다 꺼지므로 무디게 한다.
-    rough = clamp(mix(rough, max(rough, 0.75), smoothstep(12.0, 60.0, far)), select(0.12, 0.38, leaf), 1.0);
+    // 인물의 매끈한 눈알에서는 해가 흰 점으로 부서지므로 더 무디게 둔다.
+    rough = clamp(mix(rough, max(rough, 0.75), smoothstep(12.0, 60.0, far)), select(select(0.12, 0.45, in.form == DRY), 0.38, leaf), 1.0);
     rough = mix(rough, 0.05, skin.pool);
     base *= mix(1.0, 0.45, skin.pool);
     let normal = skin.normal;
@@ -3580,7 +3583,7 @@ fn paint(in: Varying, at: Slopes) -> vec4f {
     if (in.material == BRICK && in.form == FAR) {
         return vec4f(sunken(far_castle(in, s, normal, view), in.world, view), 1.0);
     }
-    if (in.material == PLAIN && (in.form == SCAN || in.form == LEAF || in.form == SOIL)) {
+    if (in.material == PLAIN && (in.form == SCAN || in.form == LEAF || in.form == SOIL || in.form == DRY)) {
         return vec4f(photo(in, s, at, picture, normal, view), 1.0);
     }
     // 도형의 가장자리에서는 정점 색이 0 아래로 벗어나기도 한다. 그대로 두면 검은 점이 깜박인다.
