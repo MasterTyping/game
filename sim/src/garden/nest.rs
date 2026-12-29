@@ -2,6 +2,8 @@
 //!
 //! 줄의 상태는 물건 목록의 매듭(`PropKind::Plate`)이 전부다. 없으면 팽팽하고, `hp`가 0이면 끊긴 줄이다.
 
+use std::f32::consts::FRAC_PI_2;
+
 use glam::Vec3;
 
 use super::hill::{self, DECK, DECKS, DRAFT, LOST, spot};
@@ -25,9 +27,9 @@ pub const STACK: f32 = 0.95;
 pub const TILE: f32 = 0.88;
 pub(crate) const STACK_HP: f32 = BALE_HP;
 
-/// 줄이 지나는 바퀴의 높이와, 바람기둥 바깥으로 뻗은 팔 끝의 거리와 높이.
+/// 줄이 지나는 바퀴의 높이와, 난간 밖까지 뻗은 팔 끝의 거리와 높이.
 pub const WHEEL: f32 = 13.4;
-pub const ARM: [f32; 2] = [22.0, 12.5];
+pub const ARM: [f32; 2] = [26.2, 12.5];
 /// 처진 줄의 높이와, 몸이 닿아 끊기는 매듭의 크기.
 pub const SLACK: f32 = 7.4;
 pub const KNOT: f32 = 0.9;
@@ -36,8 +38,11 @@ const SAG: u32 = 300;
 const SOLO_SAG: u32 = 480;
 /// 줄이 끊겨 나동그라져 있는 틱. 일어나면 끊긴 줄을 다시 건다.
 const CUT: u32 = 200;
-/// 늘어진 줄이 다시 팽팽해지는 틱.
+/// 줄이 다 처지는 틱과, 다시 팽팽해지는 틱. 이때는 아직 높아서 끊기지 않는다.
+pub const FALL: u32 = 14;
 pub const TIGHTEN: u32 = 20;
+/// 바람 부채의 날개가 내려앉는 쪽(라디안). 돌단의 다리와 바람기둥을 비킨 틈이고, 탑에 접혀 서도 서로 겹치지 않는다.
+const SAILS: [f32; 4] = [-0.6, 0.5, 2.05, 4.15];
 /// 자동 입력이 더미를 쏘러 가는 거리.
 const NEAR: f32 = 9.0;
 
@@ -71,6 +76,10 @@ pub fn level() -> Level {
     floor.reveals.clear();
     // 이긴 뒤에도 바깥 지붕은 되살아나지 않는다.
     floor.stage.rest = 9;
+    // 부벽의 다리가 땅까지 내려가므로 날개는 돌지 않고 틈에 내려앉는다.
+    for (n, p) in floor.stage.pieces.iter_mut().filter(|p| p.phases.start > 0).enumerate() {
+        (p.turn, p.angle) = (0.0, SAILS[n] - n as f32 * FRAC_PI_2);
+    }
     if let Some(b) = &mut floor.boss {
         b.kind = Place::Roof;
     }
@@ -90,13 +99,15 @@ pub fn columns(center: Vec3) -> [Vec3; 3] {
 
 /// 팔랑처럼 움직이되 씨앗 대신 기와를 던진다.
 pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
+    // 일어났으니 끊긴 줄을 다시 건다.
+    a.props.retain(|p| p.kind != PropKind::Plate || p.hp > 0.0);
     super::attack(b, a);
     for h in a.hazards.iter_mut().filter(|h| h.kind == HazardKind::Rock && h.ticks == 0) {
         h.size = if h.size == LAST_SEED { HEAP } else { TILE };
     }
 }
 
-/// 비틀거리면 줄 셋이 바람기둥 속으로 처진다. 끊긴 줄은 다시 일어날 때까지 남아 있어, 그 때문에 넘어진 동안에는 또 늘어지지 않는다.
+/// 비틀거리면 줄 셋이 바람기둥 속으로 처진다. 끊긴 줄은 일어나 `attack`을 할 때까지 남아 있어, 그 때문에 넘어진 동안에는 또 늘어지지 않는다.
 pub(crate) fn slump(b: &mut Boss, a: &mut Arena) {
     super::slump(b, a);
     if a.count(PropKind::Plate) == 0 {
@@ -113,12 +124,13 @@ pub(crate) fn touch(b: &mut Boss, a: &mut Arena, n: usize, how: Touch, who: usiz
         return super::touch(b, a, n, how, who);
     }
     let cut = a.props.iter().any(|p| p.kind == PropKind::Plate && p.hp <= 0.0);
-    if cut || matches!(how, Touch::Bubble(..) | Touch::Pound) {
+    let high = a.props[n].ticks < FALL || a.props[n].life - a.props[n].ticks < TIGHTEN;
+    if cut || high || matches!(how, Touch::Bubble(..) | Touch::Pound) {
         return false;
     }
     for (k, p) in a.props.iter_mut().enumerate().filter(|(_, p)| p.kind == PropKind::Plate) {
         if k == n {
-            (p.hp, p.life) = (0.0, p.ticks + CUT + TIGHTEN);
+            (p.hp, p.life) = (0.0, u32::MAX);
         } else {
             p.life = p.life.min(p.ticks + TIGHTEN);
         }
@@ -155,6 +167,11 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
     let (Some(p), Some(floor)) = (&w.players[i], &w.level.floor) else { return Input::default() };
     let bot = Bot::new(w, i, p);
     let middle = (SPAN[0] + SPAN[1]) / 2.0;
+    let out = (p.pos - Vec3::X * middle).with_y(0.0);
+    if p.pos.x > SPAN[0] + 6.0 && out.length() > hill::CORE {
+        // 돌단에서 옆으로 돌면 틈으로 떨어지기를 되풀이한다. 먼저 안쪽 지붕으로 내려선다.
+        return bot.walk(p.pos - out);
+    }
     bot.walk(floor.stage.circle(p.pos, Vec3::new(middle + EXIT + 1.0, 0.0, bot.lane), 3.0))
 }
 
@@ -283,6 +300,12 @@ mod tests {
         assert!(!w.shoot_prop(knot, 0.5, 100.0, None, 0));
         w.pound_props(knot, 1.0, 0);
         assert!(knots(&w).iter().all(|k| k.hp > 0.0));
+        // 떨어지는 중에는 닿아도 끊기지 않고, 다 처지면 끊긴다.
+        while knots(&w)[1].ticks + 1 < FALL {
+            put(&mut w, 1, knot - Vec3::Y * RADIUS);
+            w.step([Input::IDLE; 2]);
+            assert!(knots(&w).iter().all(|k| k.hp > 0.0));
+        }
         put(&mut w, 1, knot - Vec3::Y * RADIUS);
         w.step([Input::IDLE; 2]);
         let home = hill::center(boss(&mut w)) + Vec3::new(-10.0, 0.0, 8.0);
@@ -304,6 +327,61 @@ mod tests {
         }
         assert!((CUT - 5..=CUT + 1).contains(&open) && again == 0, "{open} {again}");
         assert!(knots(&w).is_empty());
+    }
+
+    /// 끊긴 줄은 틈이 길어져도 그 틈이 끝날 때까지 남고, 단계가 바뀌어 틈이 짧아지면 함께 걷혀 다음 흔들림에 또 처진다.
+    #[test]
+    fn a_cut_rope_lasts_as_long_as_the_opening() {
+        for cross in [false, true] {
+            let mut w = duel(&[0, 1], 0, act::DRIFT);
+            let at = boss(&mut w).pos;
+            w.topple(at);
+            (0..=FALL).for_each(|_| w.step([Input::IDLE; 2]));
+            let knot = knots(&w)[1].pos;
+            put(&mut w, 1, knot - Vec3::Y * RADIUS);
+            w.step([Input::IDLE; 2]);
+            assert_eq!(boss(&mut w).dazed, CUT);
+            let home = hill::center(boss(&mut w)) + Vec3::new(-10.0, 0.0, 8.0);
+            put(&mut w, 1, home);
+            let mut open = 0;
+            while boss(&mut w).dazed > 0 {
+                if cross && open == 30 {
+                    let b = boss(&mut w);
+                    b.hp = b.max * 0.9;
+                }
+                // 막바지에 더미를 맞아 틈이 늘어난다.
+                if !cross && open == CUT - 10 {
+                    boss(&mut w).daze(70);
+                }
+                w.step([Input::IDLE; 2]);
+                open += 1;
+                assert!(open < TIGHTEN + 2 || knots(&w).iter().all(|k| k.hp <= 0.0), "{cross} {open}: 같은 틈에 또 처졌다");
+            }
+            assert!(if cross { open < 80 } else { open > CUT + 40 }, "{cross} {open}");
+            w.step([Input::IDLE; 2]);
+            assert!(knots(&w).is_empty(), "{cross}: 일어나면 다시 건다");
+            boss(&mut w).daze(70);
+            w.step([Input::IDLE; 2]);
+            assert_eq!(knots(&w).iter().filter(|k| k.hp > 0.0).count(), 3, "{cross}");
+        }
+    }
+
+    /// 내려앉은 날개는 돌단의 다리와 바람기둥에 걸리지 않는다.
+    #[test]
+    fn sails_land_clear_of_the_decks() {
+        let mut w = duel(&[0], LOST, act::DRIFT);
+        (0..400).for_each(|_| w.step([Input::IDLE; 2]));
+        let c = hill::center(boss(&mut w));
+        let stage = &w.level.floor.as_ref().unwrap().stage;
+        let sails: Vec<_> = stage.pieces.iter().filter(|p| p.phases.start > 0).flat_map(|p| p.boxes(&w.level)).collect();
+        assert_eq!(sails.len(), 4);
+        for b in sails {
+            let gap = |at: Vec3| {
+                let to = b.rot.inverse() * (at - b.center);
+                (to.abs() - b.half).max(Vec3::ZERO).with_y(0.0).length()
+            };
+            assert!(columns(c).into_iter().all(|at| gap(at) > 1.9) && DECKS.iter().all(|&t| gap(c + spot(t, DECK[0])) > DECK[2] * 1.42), "{}", b.center - c);
+        }
     }
 
     /// 바깥 지붕이 있든 없든, 가장 먼 데서 떠난 사람도 스킬 없이 바람을 타고 줄이 되감기기 전에 끊는다.

@@ -134,7 +134,7 @@ pub struct Piece {
     blocks: Vec<(usize, Vec3, Quat)>,
     pub phases: Range<u32>,
     away: Vec3,
-    turn: f32,
+    pub(crate) turn: f32,
     /// 도는 가운데. 없으면 무대의 가운데다.
     pub(crate) hub: Option<Vec3>,
     /// 단계가 바뀐 뒤 늦게 움직이기 시작하는 틱.

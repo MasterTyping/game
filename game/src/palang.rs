@@ -2,6 +2,7 @@
 
 use glam::{Mat4, Quat, Vec3};
 use sim::boss::Boss;
+use sim::castle::Place;
 use sim::garden::{BLOW, act};
 
 use crate::ari::{BROW, MOUTH, SHUT, mimic};
@@ -375,5 +376,8 @@ pub fn draw(s: &mut Stage, b: &Boss, look: &Look, time: f32) {
         if part.material == PLAIN && part.form == 0 {
             part.form = CLEAR;
         }
+    }
+    if b.kind == Place::Roof {
+        garden::nest::reel(s.out, b, look.spot("HandR", Vec3::new(1.36, 1.19, 0.09)));
     }
 }
