@@ -30,7 +30,7 @@ const ROOF: u32 = 0x3e464f;
 /// 저녁 하늘과 잿빛 지붕 앞에서 또렷한, 볕에 바랜 밧줄의 빛.
 const HEMP: Vec3 = Vec3::new(2.6, 2.3, 1.8);
 /// 매듭에 묶은 천의 빛. 붉지 않고 돌바닥보다 밝다.
-const CLOTH: Vec3 = Vec3::new(1.45, 1.3, 1.0);
+const CLOTH: Vec3 = Vec3::new(1.15, 0.95, 0.66);
 /// 탑이 마을 바닥에서 솟은 높이.
 const HIGH: f32 = 45.0;
 /// 줄이 탑을 떠나는 거리와, 그물의 안팎 둘레.
@@ -219,12 +219,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, floor: &Floor, boss: &Boss,
                 hang(out, reel, knot, 0.9 * s, 1.8);
                 hang(out, knot, tip, 0.5 * s, 1.8);
                 if s > 0.0 {
-                    // 줄을 칭칭 감은 뭉치.
-                    for turn in [0.0, FRAC_PI_2] {
-                        let half = spot(n as f32 + turn, 0.38) + Vec3::Y * 0.1;
-                        rope(out, knot - half, knot + half, (5.0, 1.0), HEMP);
-                    }
-                    ribbons(out, knot, time);
+                    bind(out, knot, (tip - reel).normalize(), time);
                     lift(out, over.with_y(center.y), s.min(1.0), time);
                 }
             }
@@ -249,22 +244,54 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, floor: &Floor, boss: &Boss,
     }
 }
 
-/// 매듭에 묶은 바랜 천 조각. 닿을 자리를 알리고, 바람기둥 속에서 위로 나부껴 바람이 솟는 것도 보인다.
-fn ribbons(out: &mut Vec<Instance>, knot: Vec3, time: f32) {
-    const PARTS: usize = 7;
-    for n in 0..5 {
-        let seed = n as f32 * 1.9;
-        let side = spot(n as f32 * TAU / 5.0, 1.0);
+/// 처진 줄의 매듭. 같은 새끼줄로 줄을 빽빽이 감고, 그 위를 비스듬히 엇갈려 동여맸다. 지름이 `KNOT`의 두 배쯤이라 보이는 데가 닿는 데다.
+fn bind(out: &mut Vec<Instance>, knot: Vec3, along: Vec3, time: f32) {
+    let turn = Quat::from_rotation_arc(Vec3::X, along);
+    // 줄에서 잰 거리와 감은 각도와, 줄을 따라 간 거리.
+    let at = |far: f32, angle: f32, x: f32| knot + turn * Vec3::new(x, far * angle.cos(), far * angle.sin());
+    let mut coil = |thick: f32, parts: usize, path: &dyn Fn(f32) -> Vec3| {
+        for n in 0..parts {
+            let [a, b] = [n, n + 1].map(|n| path(n as f32 / parts as f32));
+            // 꺾이는 데가 벌어지지 않게 조금씩 겹친다.
+            let lap = (b - a) * 0.12;
+            rope(out, a - lap, b + lap, (thick, 2.0), HEMP * (0.86 + 0.14 * random(n as u32)));
+        }
+    };
+    // 속은 줄에 나란히 네 바퀴 반 감고 가운데가 불룩하다. 조각이 짧으면 꼬임이 뭉개져 바구니처럼 보인다.
+    coil(2.3, 29, &|s| at(0.32 + 0.14 * (s * PI).sin(), s * 4.5 * TAU, 1.25 * (s - 0.5)));
+    // 겉은 엇갈려 비스듬히 두 줄씩 조인다.
+    for (side, x) in [(1.0, -0.14), (1.0, 0.14), (-1.0, -0.14), (-1.0, 0.14)] {
+        coil(2.1, 8, &|s| at(0.62 + 0.03 * side, s * TAU, x + 0.46 * side * (s * TAU + 0.7).cos()));
+    }
+    // 동여매고 남은 짧은 끄트머리. 끝은 올이 풀렸다.
+    for (side, long) in [(-1.0, 0.75), (1.0, 0.55)] {
+        let from = at(0.55, PI + side * 0.5, side * 0.3);
+        let sway = (time * 2.3 + side).sin() * 0.05;
+        let to = from + Vec3::new(0.12 * side + sway, -long, 0.1 * side);
+        rope(out, from, to, (2.0, 2.0), HEMP);
+        for n in 0..7 {
+            let spread = spot(n as f32 * TAU / 7.0, 0.05 + 0.05 * random(n));
+            rope(out, to + spread * 0.4, to + spread - Vec3::Y * (0.14 + 0.1 * random(n + 9)), (0.4, 2.0), HEMP);
+        }
+    }
+    // 매듭에 물린 해진 천 두 자락. 바람기둥 속에서 비스듬히 위로 나부끼고, 끝은 길이가 다른 올로 풀렸다.
+    const PARTS: usize = 16;
+    for n in 0..8u32 {
+        let (strip, thread) = ((n / 4) as f32, (n % 4) as f32 - 1.5);
+        let turn = 0.6 + strip * 0.5;
+        let (side, across) = (spot(turn, 1.0), spot(turn - FRAC_PI_2, 1.0));
+        let long = 1.5 - 0.5 * strip - 0.4 * random(n * 5);
         let at = |k: usize| {
-            let s = k as f32 / PARTS as f32;
-            let wave = (time * 11.0 - s * 6.0 + seed).sin() * 0.16 * s;
-            knot + side * (0.3 + 0.35 * s + wave) + Vec3::Y.cross(side) * (time * 7.0 - s * 5.0 + seed * 2.0).sin() * 0.15 * s + Vec3::Y * (0.1 + (1.0 + 0.09 * n as f32) * s)
+            let s = long * k as f32 / PARTS as f32;
+            let wave = |fast: f32, seed: f32| (time * fast - s * 6.5 + seed + strip * 2.5).sin() * 0.3 * s;
+            // 매듭을 타고 넘은 다음에 바람을 받는다.
+            knot + Vec3::Y.cross(side) * (0.3 * strip) + side * (0.25 + 0.3 * s + wave(7.0, 0.0)) + across * (thread * (0.045 + 0.05 * (s - 0.6).max(0.0)) + 0.35 * s + wave(5.0, 1.0)) + Vec3::Y * (0.5 + 0.8 * s + 0.4 * wave(6.0, 2.0))
         };
         for k in 0..PARTS {
             let (from, way) = (at(k), at(k + 1) - at(k));
-            let turn = Quat::from_rotation_arc(Vec3::Y, way.normalize_or(Vec3::Y)) * Quat::from_rotation_y(-(n as f32) * TAU / 5.0);
-            let size = Vec3::new(0.03, way.length() * 1.1, 0.17 - 0.012 * k as f32);
-            out.push(Instance { form: WHOLE, ..instance(Box, from + way / 2.0, turn, size, (CLOTH * (0.85 + 0.15 * (n % 2) as f32)).extend(1.0), PLAIN) });
+            let turn = Quat::from_rotation_arc(Vec3::Y, way.normalize_or(Vec3::Y)) * Quat::from_rotation_y(turn);
+            let size = Vec3::new(0.01, way.length() * 1.2, 0.05 * (1.0 - 0.5 * k as f32 / PARTS as f32));
+            out.push(Instance { form: WHOLE, ..instance(Box, from + way / 2.0, turn, size, (CLOTH * (0.94 + 0.04 * thread)).extend(1.0), PLAIN) });
         }
     }
 }
