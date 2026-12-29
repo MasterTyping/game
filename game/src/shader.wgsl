@@ -3497,7 +3497,8 @@ fn photo(in: Varying, s: Surface, at: Slopes, picture: vec3f, round: vec3f, view
     }
     var rough = mix(skin.rough, skin.rough * 0.50, damp);
     // 먼 곳의 잔결은 화소마다 켜졌다 꺼지므로 무디게 한다.
-    rough = clamp(mix(rough, max(rough, 0.75), smoothstep(12.0, 60.0, far)), select(0.12, 0.38, leaf), 1.0);
+    // 인물의 매끈한 눈알에서는 해가 흰 점으로 부서지므로 더 무디게 둔다.
+    rough = clamp(mix(rough, max(rough, 0.75), smoothstep(12.0, 60.0, far)), select(select(0.12, 0.45, in.form == DRY), 0.38, leaf), 1.0);
     rough = mix(rough, 0.05, skin.pool);
     base *= mix(1.0, 0.45, skin.pool);
     let normal = skin.normal;
