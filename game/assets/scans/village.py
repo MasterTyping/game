@@ -1256,6 +1256,168 @@ def plate():
     return join([disc, rim] + bars).foot()
 
 
+def rope(path, r, closed=False):
+    """세 가닥을 꼰 밧줄. 꼭짓점이 가닥을 따라 돌아 골이 또렷하고, `closed`면 이음매 없이 맞물린다."""
+    path = np.asarray([*path, path[0]] if closed else path, float)
+    run = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))])
+    count = max(6, round(run[-1] / r * 0.65))
+    at = np.linspace(0, run[-1], count + 1)
+    path = np.stack([np.interp(at, run, path[:, k]) for k in range(3)], 1)
+    ahead = np.gradient(path, axis=0)
+    if closed:
+        ahead[0] = ahead[-1] = path[1] - path[-2]
+    ahead /= np.linalg.norm(ahead, axis=1, keepdims=True)
+    side_ = basis(ahead[0], (0.01, 1, 0.02))[:, 0]
+    frames = []
+    for d in ahead:  # 길을 따라 비틀림 없이 옮긴다
+        side_ = side_ - d * (side_ @ d)
+        side_ /= np.linalg.norm(side_)
+        frames.append((side_, np.cross(d, side_)))
+    spin = TAU * run[-1] / (10 * r)
+    if closed:
+        gap = math.atan2(frames[-1][0] @ frames[0][1], frames[-1][0] @ frames[0][0])
+        spin = round((spin + gap) / (TAU / 3)) * TAU / 3 - gap
+    strand = ((0, 0.66, 0.36), (0.10, 0.97, 0.92), (0.233, 0.97, 1.0)) if r > 0.035 else ((0, 0.70, 0.45), (0.167, 1.0, 1.0))
+    shape = [(TAU * (k / 3 + a), b, c) for k in range(3) for a, b, c in strand]
+    shape.append((TAU, *shape[0][1:]))
+    points, uv, shades, faces = [], [], [], []
+    for i, (p, (u, v)) in enumerate(zip(path, frames)):
+        worn = 0.88 + 0.12 * math.sin(at[i] * 5.1 + 1.7 * math.sin(at[i] * 2.3))
+        for j, (q, k, c) in enumerate(shape):
+            q += spin * i / count
+            points.append(p + (u * math.cos(q) + v * math.sin(q)) * r * k)
+            uv.append((0.15 + 0.6 * r * TAU * j / (len(shape) - 1), at[i] * 1.1))
+            shades.append(np.array((1.0, 1.0, 0.98)) * c * worn)
+    n = len(shape)
+    for i in range(count):
+        faces += [(i * n + j + 1, (i + 1) * n + j + 1, (i + 1) * n + j, i * n + j) for j in range(n - 1)]
+    m = quads(points, faces, "Bark", uv)
+    tri = np.array([t for f in faces for t in ((f[0], f[1], f[2]), (f[0], f[2], f[3]))])
+    m.c = np.array(shades)[tri]
+    if not closed:  # 잘린 끝
+        for i, face in ((0, (2, 1, 0)), (count, (0, 1, 2))):
+            ring = [points[i * n + j] for j in range(n - 1)]
+            cap = quads(ring + [path[i]], [tuple((j, (j + 1) % (n - 1), n - 1)[k] for k in face) for j in range(n - 1)], "Bark", [(0.2, 0.2)] * n).tint(0.6)
+            m = join([m, cap])
+    return smooth(m, 180)
+
+
+def curve(points, count=40):
+    """점들을 지나는 매끈한 길."""
+    p = np.array(points, float)
+    p = np.vstack([2 * p[0] - p[1], p, 2 * p[-1] - p[-2]])
+    t = np.linspace(0, len(points) - 1 - 1e-6, count)
+    i, f = t.astype(int), (t % 1)[:, None]
+    a, b, c, d = p[i], p[i + 1], p[i + 2], p[i + 3]
+    return b + 0.5 * f * (c - a + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a)))
+
+
+def girdle(x, y, corner=0.5):
+    """모가 둥근 네모를 한 바퀴 도는 길의 (x, y). `corner`가 작을수록 모나다."""
+    q = np.linspace(0, TAU, 49)[:-1]
+    return [(x * np.sign(c) * abs(c) ** corner, y * np.sign(s) * abs(s) ** corner) for c, s in zip(np.cos(q), np.sin(q))]
+
+
+def hoop(r, wide=0.03):
+    """xy 평면에 선 쇠고리."""
+    return sweep([(r * math.cos(q), r * math.sin(q)) for q in np.linspace(0, TAU, 21)[:-1]], wide, wide, "Iron", True).move(0, 0, -wide / 2)
+
+
+def worn_stone(w, h, d, seed, round_=0.05, dish=0.0, size=0.1):
+    """정으로 다듬은 뒤 모서리가 닳은 돌. 윗면은 가운데가 `dish`만큼 팼다."""
+    m = refine(fit(block(w, h, d), "Stone", (0, 0, 1, 1)), size)
+    half = np.array([w, h, d]) / 2
+    x, y, z = np.moveaxis(m.p, 2, 0)
+    bite = round_ * (1 + 0.9 * noise(x * 2.3 + y, z * 2.3 - y, seed))[..., None]
+    core = np.clip(m.p, bite - half, half - bite)
+    out = m.p - core
+    p = core + out * np.minimum(1, bite / np.maximum(np.linalg.norm(out, axis=2, keepdims=True), 1e-9))
+    rough = 0.016 * noise(x * 6 + 2 * y, z * 6 - 2 * y, seed + 1) + 0.010 * noise(x * 15 - 3 * y, z * 15 + 4 * y, seed + 2)
+    p *= 1 - (0.010 + np.abs(rough))[..., None] / np.maximum(half, 0.3)
+    top = ease(0.3, 0.95, y / half[1])
+    p[..., 1] -= top * (dish * (1 - (x / half[0]) ** 2) * (1 - (z / half[2]) ** 2) + np.abs(rough))
+    m = smooth(Mesh(p, m.n, m.u, m.m), 45)
+    # 금 간 데와 파인 데가 어둡고, 누런 회벽 그림을 잿빛 돌로 식힌다
+    vein = np.abs(noise(x * 1.1 + 0.7 * y, z * 1.1 + 0.9 * y, seed + 3))
+    tone = (0.70 + 0.30 * ease(0.0, 0.09, vein)) * (0.92 + 0.16 * noise(x * 3 + y, z * 3 + y, seed + 4))
+    m.c = m.c * tone[..., None] * (0.60, 0.66, 0.74)
+    return m
+
+
+def sling():
+    """밧줄에 매단 디딤돌. +x가 걷는 쪽이고, 줄은 바깥쪽(+z) 한가운데 위의 고리로 모인다."""
+    top, x, z, eye = 0.10, 1.19, 1.49, 0.80
+    out = [fit(worn_stone(2.3, 0.14, 2.9, 900, 0.025, 0.03, 0.17), "Plain", (0.27, 0.30, 0.65, 0.83)).move(0, top - 0.064, 0)]
+    out += [block(2.5, 0.16, 0.12, "Iron").move(0, 0.08, s * z) for s in (-1, 1)] + [block(0.12, 0.158, 2.88, "Iron").move(s * x, 0.079, 0) for s in (-1, 1)]
+    stud = lambda *at: block(0.045, 0.03, 0.045, "Iron").spin(17).move(*at)
+    for s in (-0.6, 0.6):  # 돌을 누르는 쇠띠
+        out.append(block(0.10, 0.02, 2.9, "Iron").move(s, top + 0.002, 0))
+        out += [stud(s, top + 0.02, e) for e in (-1.3, -0.45, 0.45, 1.3)]
+    for s in (-1, 1):
+        for e in (-1, 1):
+            # 귀를 감싼 쇠와 못
+            out += [block(0.36, 0.012, 0.13, "Iron").move(s * 1.075, 0.164, e * z), block(0.36, 0.13, 0.012, "Iron").move(s * 1.075, 0.08, e * 1.555), block(0.012, 0.13, 0.36, "Iron").move(s * 1.255, 0.08, e * 1.375)]
+            out += [stud(s * 0.95, 0.172, e * z), block(0.04, 0.04, 0.025, "Iron").move(s * 0.95, 0.08, e * 1.565)]
+            out.append(hoop(0.10, 0.034).move(s * x, 0.245, e * z))
+            for k in range(3):  # 줄을 테에 동여맨 자리
+                out.append(rope([(s * x + a, 0.115 + b, e * (z - 0.34 - 0.050 * k) + 0.02 * a) for a, b in girdle(0.082, 0.138, 0.45)], 0.024, True))
+        # 고리 밑에서 두 줄을 한데 묶는다
+        tie = basis((s * 0.39, 0.18, 0), (0, 0, 1))
+        for k in range(4):
+            middle = np.array((s * (0.20 + 0.034 * k), eye - 0.128 - 0.016 * k, z + 0.0165))
+            out.append(rope([middle + tie[:, 0] * a + tie[:, 2] * b for a, b in girdle(0.054, 0.090, 0.7)], 0.019, True))
+    # 먼 귀의 줄은 테를 따라와 가까운 귀의 고리를 지나고, 가까운 귀의 줄과 함께 위의 고리를 꿰어 반대쪽으로 넘어간다
+    far = [(x, 0.235, -z - 0.04), (x, 0.205, -z + 0.25), (x, 0.20, 0), (x, 0.205, z - 0.22), (x - 0.02, 0.255, z - 0.02), (x - 0.16, 0.325, z + 0.045), (0.55, 0.525, z + 0.055), (0.16, eye - 0.105, z + 0.055), (0, eye - 0.045, z + 0.055)]
+    near = [(x + 0.04, 0.235, z - 0.01), (x - 0.12, 0.27, z - 0.03), (0.55, 0.50, z - 0.02), (0.16, eye - 0.115, z - 0.022), (0, eye - 0.045, z - 0.022)]
+    for half in (far, near):
+        out.append(rope(curve(half + [(-a, b, c) for a, b, c in half[-2::-1]], 120), 0.036))
+    out.append(hoop(0.13, 0.042).spin(75).move(0, eye, z + 0.0165))
+    return join(out)
+
+
+def load():
+    """밧줄 그물에 담은 다듬은 돌. 쇠고리의 꼭대기가 1.35다."""
+    w, h, d, r = 1.06, 0.88, 0.94, 0.035
+    out = [fit(worn_stone(w, h, d, 910, 0.075, 0, 0.14), "Plain", (0.28, 0.34, 0.475, 0.82)).move(0, h / 2 + 0.06, 0)]
+    roof = h + 0.06
+    for turn, half in ((0, w / 2), (90, d / 2)):
+        for off in (-0.22, 0.24):  # 돌 밑을 돌아 고리로 모이는 네 가닥
+            a = half + 0.018
+            half_path = [(0.035, 1.225, off * 0.10), (0.10, 1.12, off * 0.22), (a - 0.12, roof + 0.045, off * 0.86), (a - 0.03, roof - 0.01, off * 0.95), (a, roof - 0.12, off), (a, 0.5, off * 1.03), (a, 0.17, off), (a - 0.035, 0.07, off), (a - 0.14, 0.036, off)]
+            path = [(-px, y, z) for px, y, z in half_path] + half_path[::-1]
+            out.append(rope(curve(path, 110) @ rotation(turn).T, r))
+    for high, lean in ((0.33, 0.010), (0.66, -0.014)):
+        out.append(rope([(x, high + lean * math.sin(3 * x + 2 * z), z) for x, z in girdle(w / 2 + 0.045, d / 2 + 0.045, 0.40)], r * 0.86, True))
+    out += [rope([(x, 1.105 + 0.042 * k, z) for x, z in girdle(0.098 - 0.012 * k, 0.098 - 0.012 * k, 1)], 0.022, True) for k in range(3)]
+    out.append(hoop(0.085, 0.034).move(0, 1.265, 0))
+    return join(out)
+
+
+def gear():
+    """비계공의 연장: 밧줄 두 사리와 발에 차는 쇠발톱 두 벌. 매단 윗가운데가 원점이다."""
+    out = [log((-0.35, -0.045, 0), (0.35, -0.04, 0.01), 0.032, "Oak", 1)]
+    for x, tilt in ((-0.115, -3), (0.115, 4)):
+        for k, high in enumerate((0.262, 0.288, 0.275, 0.250)):  # 위가 오므라든 사리
+            wide = 0.115 + 0.012 * (k % 2)
+            q = np.linspace(0, TAU, 49)[:-1]
+            open_ = 0.30 + 0.70 * ((1 - np.cos(q)) / 2) ** 0.7
+            ring = np.stack([wide * np.sin(q) * open_, 0.012 - high * (1 - np.cos(q)), (k - 1.5) * 0.042 * (0.8 + 0.3 * (1 - np.cos(q)))], 1)
+            out.append(rope(ring, 0.022, True).spin(tilt, "z").move(x, 0, 0))
+        for k in range(3):
+            out.append(rope([(a, -0.115 - 0.031 * k, b) for a, b in girdle(0.078 + 0.004 * k, 0.090, 0.6)], 0.016, True).spin(tilt, "z").move(x, 0, 0))
+    for x, turn, tilt, z in ((-0.315, -62, 3, -0.01), (-0.275, -84, -2, -0.055), (0.27, -112, -3, -0.005), (0.315, -96, 2, -0.055)):
+        # 곧은 정강이쇠가 밑에서 굽어 발을 받치고, 굽은 데 위에 뾰족한 발톱이 박혔다
+        shank = curve([(0, -0.105), (0, -0.30), (0, -0.62), (0.012, -0.70), (0.045, -0.745), (0.09, -0.755), (0.125, -0.735)], 14)
+        spike = quads([(0, -0.60, -0.012), (0, -0.60, 0.012), (0, -0.655, 0.012), (0, -0.655, -0.012), (-0.028, -0.625, 0.008), (-0.028, -0.625, -0.008), (-0.050, -0.715, 0)], [(0, 1, 4, 5), (1, 2, 4), (0, 5, 3), (4, 2, 6), (2, 3, 6), (3, 5, 6), (5, 4, 6)], "Iron")
+        parts = [sweep(shank, 0.012, 0.030, "Iron").move(0, 0, -0.015), block(0.014, 0.016, 0.034, "Iron").spin(-50, "z").move(0.122, -0.731, 0), block(0.018, 0.045, 0.034, "Iron").move(0.006, -0.108, 0), wood(spike, "Iron", "y"), block(0.020, 0.07, 0.036, "Iron").move(0.004, -0.63, 0)]
+        for y, droop in ((-0.27, 16), (-0.53, 22)):  # 정강이와 발목에 매는 가죽끈
+            strap = sweep(girdle(0.050, 0.036, 0.8)[::3], 0.005, 0.030, "Dark", True).spin(90, "x").move(0.045, 0, 0).spin(-droop, "z")
+            parts += [strap.move(-0.006, y, 0), block(0.010, 0.040, 0.040, "Iron").move(-0.012, y - 0.012, 0)]
+        parts.append(rope([(0, -0.062 + b, a) for a, b in girdle(0.040, 0.052, 0.9)], 0.008, True))
+        out.append(join(parts).spin(tilt, "z").spin(turn).move(x, 0, z))
+    return join(out).move(0, -0.034, 0)
+
+
 def ladder():
     out = [log((x, 0, 0), (x * 0.9, 4, 0), 0.055, "Dark") for x in (-0.28, 0.28)]
     out += [log((-0.33, y, 0.01), (0.33, y + rng.uniform(-0.02, 0.02), 0.01), 0.03, "Oak", 0) for y in np.arange(0.3, 3.95, 0.33)]
@@ -2489,6 +2651,13 @@ def build(a, b):
     out |= {"VilCrag0": crag(13.5, 13.0, 90, 8), "VilCrag1": crag(9.5, 12.0, 95, 7), "VilCrag2": crag(6.2, 11.0, 97, 7), "VilBoulder": boulder()}
     out["VilCastle"], out["VilCastleLights"], out["VilCastleCrag"] = castle()
     out["VilGround"] = ground()
+    # 뒤에 더한 것은 제 주사위를 따로 굴린다. 앞의 모형과 그림이 한 점도 달라지지 않는다.
+    global rng
+    kept, rng = rng, np.random.default_rng(900)
+    for seed, (name, m) in enumerate((("VilSling", sling()), ("VilLoad", load()), ("VilGear", gear()))):
+        out[name] = weather(refine(m, 0.3), damp=0, green=0.35, seed=2000 + 10 * seed)
+    rng = kept
+    del out["VilPlate"]  # 이제 쓰지 않지만, 짓지 않으면 뒤의 주사위가 밀린다
     return out
 
 

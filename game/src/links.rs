@@ -73,6 +73,10 @@ pub fn stopped(world: &World, gate: &Gate, before: f32) -> Option<Stop> {
     }
     let way = (gate.open - gate.closed).normalize_or_zero();
     let (x, z, foot) = (b.rot * Vec3::X * b.half.x, b.rot * Vec3::Z * b.half.z, Vec3::Y * b.half.y);
+    if world.place() == Place::Roof {
+        // 올라와 걸리거나 넘어가 닿는 끝에서 먼지가 난다.
+        return (gate.t == 1.0).then_some((gate.open + x, z));
+    }
     if way.y.abs() > 0.5 {
         // 땅으로 꺼지는 문은 문턱에서, 솟는 문은 천장에서 먼지가 난다.
         let up = way.y > 0.0 && gate.t == 1.0;
@@ -192,7 +196,8 @@ impl Links {
             }
             // 함께 켜야 할 것이 남았으면 반도 못 가서 꺼진다.
             let whole = world.level.group_on(s.group, world.tick);
-            for to in goals {
+            // 마을에서는 눈에 보이는 밧줄이 잇는다.
+            for to in goals.into_iter().filter(|_| world.place() != Place::Roof) {
                 stream(out, from, to, age, whole, color, (seed, soft));
             }
         }

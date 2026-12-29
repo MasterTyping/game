@@ -6,10 +6,11 @@ use std::sync::LazyLock;
 
 use glam::{Quat, Vec3};
 use sim::World;
-use sim::level::{Block, Level};
-use sim::roof::{AXIS, BELFRY, EAVE, HALF, Kind, ROAD, ROW, THICK, Thing, WALK, WALL, decks, height, hoists, lie, posts, spot, stages, things, walls, ways};
+use sim::level::{Block, Level, SwitchKind};
+use sim::roof::{AXIS, BELFRY, EAVE, FAR, HALF, HUNG, Kind, NEAR, ROAD, ROPES, ROW, SPAN, STONE as SLAB, THICK, Thing, WALK, WALL, decks, height, hoists, lie, posts, spot, stages, things, walls, ways};
 
 use crate::devices;
+use crate::links::Links;
 use crate::models::{Rig, Theme, hex, instance, random};
 use crate::render::{EARTH, GLOW, Instance, LEAF, PLAIN, SCAN, STONE};
 use crate::shapes::Shape::{self, *};
@@ -43,7 +44,7 @@ const KIT: &[(Shape, &str)] = &[
     (VilDeck, "VilDeck"),
     (VilRow, "VilRow"),
     (VilBucket, "VilBucket"),
-    (VilPlate, "VilPlate"),
+    (VilSling, "VilSling"),
     (VilPost, "VilPost"),
     (VilBrace, "VilBrace"),
     (VilRail, "VilRail"),
@@ -71,6 +72,9 @@ const KIT: &[(Shape, &str)] = &[
     (VilLampGlass, "VilLampGlass"),
     (VilRocks, "VilRocks"),
     (VilCrank, "VilCrank"),
+    (VilArch, "VilArch"),
+    (VilLoad, "VilLoad"),
+    (VilGear, "VilGear"),
     (VilDeadTree, "VilDeadTree"),
     (VilCastle, "VilCastle"),
     (VilCastleLights, "VilCastleLights"),
@@ -166,10 +170,11 @@ fn shape(thing: &Thing) -> Shape {
         Kind::StoneEnd => VilStoneEnd,
         Kind::Well => VilWell,
         Kind::Barrel => VilBarrel,
-        Kind::Trough => VilTrough,
+        Kind::Load => VilLoad,
+        Kind::Heap => VilStoneHeap,
+        Kind::Crag => VilCrag0,
         Kind::Bench => VilBench,
         Kind::Hay => VilHay,
-        Kind::Wheel => VilWheel,
         Kind::Anvil => VilAnvil,
         Kind::Pot => VilPot,
         Kind::Campfire => VilCampfire,
@@ -195,6 +200,8 @@ static LAMPS: LazyLock<Vec<Vec3>> = LazyLock::new(|| {
     let yard = things().into_iter().filter(|t| t.kind == Kind::Lamp).map(|t| t.at);
     yard.chain(LIT.map(|a| spot(WALK + HALF - 0.1, a, height(a)))).collect()
 });
+/// 돌판의 줄이 모인 고리의 자리. 원점은 밑면 가운데다.
+const SLING: Vec3 = Vec3::new(0.0, 0.90, 1.507);
 /// `VilLamp`의 발에서 불꽃까지.
 pub const FLAME: Vec3 = Vec3::new(0.0, 2.05, 0.0);
 
@@ -252,7 +259,7 @@ fn weeds(out: &mut Vec<Instance>) {
 pub fn decor(out: &mut Vec<Instance>, _: &Level) {
     for thing in things() {
         let turn = Quat::from_rotation_y(thing.turn);
-        put(out, shape(&thing), thing.at, turn, Vec3::ONE);
+        put(out, shape(&thing), thing.at, turn, if thing.kind == Kind::Crag { Vec3::new(0.85, 1.55, 0.85) } else { Vec3::ONE });
     }
     for &at in LAMPS.iter() {
         if at.y > 0.0 {
@@ -263,6 +270,14 @@ pub fn decor(out: &mut Vec<Instance>, _: &Level) {
     weeds(out);
 
     for ends in decks() {
+        let hole = spot(WALK, SLAB, height(SLAB));
+        if ends[0].midpoint(ends[1]).distance(hole) < 0.5 {
+            // 돌판이 매달린 데는 널을 뚫어 두 옆만 남긴다.
+            for off in [-1.98, 1.98] {
+                planks(out, ends.map(|p| p + (p - AXIS).with_y(0.0).normalize() * off), 0.42, 0.2);
+            }
+            continue;
+        }
         planks(out, ends, HALF, 0.2);
     }
     for (ends, half) in stages() {
@@ -282,6 +297,12 @@ pub fn decor(out: &mut Vec<Instance>, _: &Level) {
     for side in [-1.2, 1.2] {
         pole(out, VilPost, far.with_y(BELFRY - 4.2) + s * side, tower.with_y(BELFRY - 0.45) + g * 8.8 + s * side);
     }
+    // 도개교 건너의 뜰은 바위에서 버틴다. 성으로 드는 문은 바위에 박혔다.
+    let deck = tower.with_y(BELFRY);
+    for side in [-1.2, 1.2] {
+        pole(out, VilPost, deck + g * 18.8 - Vec3::Y * 4.5 + s * side, deck + g * 15.2 - Vec3::Y * 0.45 + s * side);
+    }
+    put(out, VilArch, deck + g * 17.65, Quat::from_rotation_y((-g.x).atan2(-g.z)), Vec3::ONE);
     // 두레박을 매단 외기둥. 길에서 먼 쪽에만 세워 능력을 배우는 장면의 사람을 가리지 않는다.
     let [low, high] = hoists().map(|(bottom, top, _)| (bottom, bottom.with_y(top + 3.7)));
     let post = -ways(sim::roof::START)[1] * 1.62;
@@ -341,16 +362,115 @@ pub fn surround(out: &mut Vec<Instance>) {
     out.push(instance(VilCastleLights, at, turn, Vec3::splat(1.25), (hex(0xffb060) * 1.4).extend(1.0), GLOW));
 }
 
-/// 언젠가 오를 성. 깨어난 두 사람이 보는 쪽의 능선에 섰다.
-const CASTLE: (Vec3, f32) = (Vec3::new(98.0, 34.0, -26.0), -1.25);
+/// 언젠가 오를 성. 종탑에 선 도개교 너머의 능선에 섰다.
+const CASTLE: (Vec3, f32) = (Vec3::new(54.0, 34.0, 81.0), -2.62);
 
-/// 짝이 끌어 올려 주는 다리의 널. 밧줄에 감은 천에만 발판과 같은 빛깔이 있다.
-pub fn bridge(rig: &mut Rig, b: &Block, color: Vec3) {
-    let top = Vec3::Y * THICK / 2.0;
-    rig.material = PLAIN;
-    rig.turned(VilRow, top, Quat::IDENTITY, Vec3::new(b.half.x * 2.0 / 2.9, 1.0, ROW / 1.2), Vec3::ONE);
-    for z in [-1.0, 1.0] {
-        rig.turned(Cylinder, top + Vec3::new(0.0, 0.05, z * (ROW - 0.06)), Quat::from_rotation_z(FRAC_PI_2), Vec3::new(0.10, 0.24, 0.10), color.lerp(hex(0x6b5a44), 0.45));
+/// 돌판의 무게로 끌려 올라오는 다리의 널. 도개교는 기울어 움직이므로 `machines`가 그린다.
+pub fn bridge(rig: &mut Rig, b: &Block, group: usize) {
+    if group == NEAR {
+        rig.material = PLAIN;
+        rig.turned(VilRow, Vec3::Y * THICK / 2.0, Quat::IDENTITY, Vec3::new(b.half.x * 2.0 / 2.9, 1.0, ROW / 1.2), Vec3::ONE);
+    }
+}
+
+/// 길옆 기둥에 걸린, 벽을 타던 이들의 연장. 집으면 기둥만 남는다.
+pub fn gear(out: &mut Vec<Instance>, at: Vec3, taken: bool, time: f32) {
+    let [f, r] = ways(sim::roof::START);
+    let foot = at - Vec3::Y * 1.4 + r * 1.1;
+    pole(out, VilPost, foot, foot + Vec3::Y * 1.95);
+    if !taken {
+        let hang = foot + Vec3::Y * 1.75 - f * 0.12;
+        put(out, VilGear, hang, Quat::from_rotation_y((-f.x).atan2(-f.z)), Vec3::ONE);
+        worn::fire(out, foot + Vec3::Y * 1.97, 0.2, 1.0, time, 17);
+    }
+}
+
+/// +x가 `to`를 보게 돌린다. +z는 그 오른쪽이다.
+fn along(to: Vec3) -> Quat {
+    Quat::from_rotation_y((-to.z).atan2(to.x))
+}
+
+/// 도르래 바퀴를 기둥에 달고, 줄이 걸리는 굴대의 자리를 돌려준다. 바퀴의 면은 `to`를 본다.
+fn pulley(out: &mut Vec<Instance>, foot: Vec3, to: Vec3, (size, angle): (f32, f32), time: f32) -> Vec3 {
+    let turn = Quat::from_rotation_y(to.x.atan2(to.z));
+    let axle = Vec3::new(0.0, 1.05, 0.26);
+    worn::winch(out, (VilPost, VilWheel), (foot, turn), (axle, size), (angle, true), time);
+    foot + turn * axle
+}
+
+/// 밧줄에 매단 돌판과 거기서 다리까지 이어진 줄, 떨어지는 돌, 종탑 위의 도개교. 모두 문이 열린 정도 하나를 따라 움직여 줄과 다리가 어긋나지 않는다.
+pub fn machines(out: &mut Vec<Instance>, world: &World, links: &Links, t: f32, time: f32) {
+    let level = &world.level;
+    let rope = |out: &mut Vec<Instance>, line: &[Vec3]| line.windows(2).for_each(|p| devices::cord(out, CordRope, p[0], p[1], 1.0));
+    let gate = |group: usize| level.gates.iter().filter(move |g| g.group == group);
+    let open = |group: usize| gate(group).next().map_or(0.0, |g| g.t);
+    let ([_, tower], [g, s]) = (walls(), ways(sim::roof::END));
+    let deck = tower.with_y(BELFRY);
+    let (lift, freed) = (open(NEAR), open(FAR));
+
+    // 매단 돌판. 돌이 떨어져 다리를 대신 붙들면 첫 돌판은 도로 떠올라 선 사람을 놓아준다.
+    let mut downs = vec![];
+    for (n, plate) in level.switches.iter().enumerate().filter(|(_, s)| s.kind == SwitchKind::Plate) {
+        let mut down = links.eased(n, plate.on_until >= world.tick.max(1), t);
+        let first = plate.group == NEAR;
+        if first {
+            down *= 1.0 - freed;
+        }
+        let way = if first { ways(SLAB)[0] } else { g };
+        // 종탑의 앞의 것은 왼쪽 줄에, 뒤의 것은 오른쪽 줄에 매였다.
+        let turn = along(if downs.len() == 1 { -way } else { way });
+        let at = plate.pos + Vec3::Y * (0.10 - 0.10 * down);
+        put(out, VilSling, at, turn, Vec3::ONE);
+        downs.push((down, at + turn * SLING));
+    }
+    let &[(_, first), (left, port), (right, starboard)] = &downs[..] else { return };
+
+    // 첫 다리의 줄. 돌판에서 바퀴 둘을 지나 기둥 머리를 넘어 널의 모서리에 묶였다.
+    let [f, r] = ways(SLAB);
+    let on = |r: f32, a: f32, up: f32| spot(r, a, height(a) + up);
+    let wheels = [327.4, 341.0].map(|a| pulley(out, on(WALK + 2.05, a, 0.0), -f * 0.6 - r * 0.8, (0.8, lift * 9.0), time));
+    let mast = |out: &mut Vec<Instance>, r: f32, a: f32| {
+        let foot = on(r, a, 0.0);
+        pole(out, VilPost, foot - Vec3::Y * 0.4, foot + Vec3::Y * 3.4);
+        foot + Vec3::Y * 3.3
+    };
+    let tops = [(WALK - 2.5, 354.0), (WALK + 2.5, 354.0), (WALK - 2.5, 416.0), (WALK + 2.5, 416.0)].map(|(r, a)| mast(out, r, a));
+    let blocks: Vec<&Block> = gate(NEAR).map(|g| &level.blocks[g.block]).collect();
+    let corner = |b: &Block, x: f32, z: f32| b.center + b.rot * Vec3::new(b.half.x * x * 0.9, b.half.y, ROW * z * 0.95);
+    if let [head, .., tail] = blocks[..] {
+        rope(out, &[first, wheels[0], wheels[1], tops[1], corner(head, -1.0, 1.0)]);
+        rope(out, &[tops[0], corner(head, -1.0, -1.0)]);
+        rope(out, &[tops[2], corner(tail, 1.0, -1.0)]);
+        rope(out, &[tops[3], corner(tail, 1.0, 1.0)]);
+    }
+
+    // 다리를 대신 붙들 돌. 건너온 사람이 가로지른 줄을 끊으면 떨어진다.
+    if let Some(stone) = gate(FAR).next() {
+        let at = stone.closed.lerp(stone.open, stone.t * stone.t) - Vec3::Y * 0.5;
+        let arm = spot(HUNG[0], HUNG[1], height(416.0) + 3.4);
+        pole(out, VilPost, tops[2] + (tops[2] - arm).normalize() * 0.4, arm + (arm - tops[2]).normalize() * 0.3);
+        put(out, VilLoad, at, along(ways(HUNG[1])[0]), Vec3::ONE);
+        rope(out, &[at + Vec3::Y * 1.32, arm, tops[2]]);
+        if !level.group_on(FAR, world.tick) {
+            let across = [2, 3].map(|n| tops[n] - Vec3::Y * 2.75);
+            rope(out, &across);
+            rope(out, &[across[0], at + Vec3::Y * 0.5]);
+        }
+    }
+
+    // 도개교. 돌판 하나에 조금 숙이고, 둘이 함께 실으면 제 무게로 넘어간다.
+    let fall = open(SPAN);
+    let hinge = deck + g * 9.3;
+    let (sin, cos) = ((86.0 - 6.0 * (left + right)) * (1.0 - fall * fall)).to_radians().sin_cos();
+    let tip = hinge + (g * cos + Vec3::Y * sin) * 5.2;
+    planks(out, [hinge, tip], 1.5, 0.0);
+    let swung = |down: f32| down * 1.2 + fall * fall * 8.0;
+    // 바퀴는 카메라를 스치지 않게 난간 밖으로 내고, 널 밑에서 버팀목으로 받친다.
+    for (from, down, side, along) in [(port, left, -s, 4.2), (starboard, right, s, 5.7)] {
+        let foot = deck + g * along + side * 2.05 - Vec3::Y * 0.3;
+        pole(out, VilBrace, deck + g * along + side * 0.9 - Vec3::Y * 0.5, foot + Vec3::Y * 0.05);
+        let reel = pulley(out, foot, -g, (0.5, swung(down)), time);
+        rope(out, &[from, reel, tip + side * 1.35]);
     }
 }
 
@@ -370,14 +490,20 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     }
     roof_air::air(out, world, time, t, &[], &flames);
     roof_air::drips(out, world, time, &EAVES);
-    for (m, (_, top, _)) in floor.movers.iter().zip(hoists()) {
+    for (n, (m, (_, top, _))) in floor.movers.iter().zip(hoists()).enumerate() {
         let block = &world.level.blocks[m.block];
-        if m.group.is_some_and(|g| world.level.group_on(g, world.tick)) {
-            let ring = block.center + Vec3::Y * 2.4;
-            for (x, z) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
-                devices::cord(out, CordRope, block.center + block.rot * Vec3::new(x * block.half.x * 0.9, 0.3, z * block.half.z * 0.9), ring, 0.8);
-            }
-            devices::cord(out, CordRope, ring, ring.with_y(top + 3.7), 1.0);
+        // 능력을 배우는 장면의 눈앞을 지나는 줄은 걷어 둔다.
+        if n == 0 && world.cinema(1.0).is_some() {
+            continue;
+        }
+        let ring = block.center + Vec3::Y * 2.4;
+        for (x, z) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+            devices::cord(out, CordRope, block.center + block.rot * Vec3::new(x * block.half.x * 0.9, 0.3, z * block.half.z * 0.9), ring, 0.8);
+        }
+        devices::cord(out, CordRope, ring, ring.with_y(top + 3.7), 1.0);
+        // 들보를 넘은 줄은 두레박을 내려 줄 바퀴에 감겼다.
+        for crank in world.level.switches.iter().filter(|s| s.group == ROPES[n]) {
+            devices::cord(out, CordRope, ring.with_y(top + 3.7), crank.pos + Vec3::Y * 0.15, 1.0);
         }
     }
 }

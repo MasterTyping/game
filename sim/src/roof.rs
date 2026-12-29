@@ -1,6 +1,7 @@
 //! 새 1층 "너새의 지붕". 설계는 `docs/REMAKE.md` 7장이고, 다른 층이 다 될 때까지 `--place=Roof`로만 연다. 지금은 첫 방뿐이다.
 //!
 //! 산골 마을과 종탑: 비 갠 저녁, 우물가에서 깨어 돌담 사이의 굽은 길을 지난다. 골목 끝의 벽을 차고 올라 비계에 서고, 집들의 지붕을 밟으며 교회를 감아 올라 종루로 넘는다.
+//! 처음부터 보이는 것은 종탑 꼭대기에 선 도개교와 그 너머의 성이다. 탑의 문은 막혔으니 지붕을 돌아 올라가 다리를 내려야 한다. 장치의 규칙은 하나다: 밧줄에 매단 돌판에 몸을 실으면 줄이 이어진 다리가 움직인다.
 //! 각은 `AXIS`에서 동쪽이 0도이고 북쪽으로 잰다(도). 길은 각이 커지는 쪽으로 오른다. 모든 화면이 `ROAD` 하나를 따르므로 앞만 누르고 뛰면 끝까지 간다.
 
 use std::f32::consts::{FRAC_PI_2, PI};
@@ -27,24 +28,30 @@ pub const THICK: f32 = 0.4;
 pub const START: f32 = 300.0;
 pub const END: f32 = 560.0;
 /// 각과 그 자리의 높이. 헛간과 집 위에서는 용마루에 얹혀 평평하다.
-const RISE: [[f32; 2]; 7] = [[START, 6.0], [321.0, 7.0], [355.0, 7.0], [415.0, 8.22], [445.0, 8.22], [540.0, 11.0], [END, 11.0]];
+/// 끝의 틈 너머는 주저앉아 한 단 낮다.
+const RISE: [[f32; 2]; 9] = [[START, 6.0], [321.0, 7.0], [355.0, 7.0], [415.0, 8.22], [445.0, 8.22], [498.0, 9.9], [507.0, 9.2], [542.3, 11.0], [END, 11.0]];
 /// 널이 빠진 데. 첫 것은 뛰어 건널 수 없고, 짝이 걸어 주는 다리로만 건넌다. 그 앞에는 뛸 데를 두지 않는다. 뛰어 내리다 발판을 넘어가 버린다.
 pub const GAPS: [[f32; 2]; 3] = [BRIDGE, [450.0, 459.0], [498.0, 507.0]];
 pub const BRIDGE: [f32; 2] = [355.0, 415.0];
-/// 다리 두 줄의 반지름과 반폭. 안쪽은 이쪽의 발판이 붙들고, 바깥쪽은 건너간 사람이 걸어 준다.
-pub const ROWS: [f32; 2] = [15.3, 17.7];
-pub const ROW: f32 = 1.12;
+/// 끌어 올리는 다리의 반폭과, 매달려 늘어져 있는 깊이. 떨어진 사람을 받는 높이보다 밑이라 뛰어 내려설 수 없다.
+pub const ROW: f32 = 1.5;
+const HANG: f32 = 4.5;
 /// 골목 끝의 벽과 종루의 바닥의 높이.
 pub const EAVE: f32 = 6.0;
 pub const BELFRY: f32 = 17.0;
-/// 다리의 두 발판이 놓인 각.
-pub const PLATES: [f32; 2] = [325.0, 421.0];
+/// 매단 돌판이 박힌 각과, 건너편에서 돌을 붙든 줄이 가로지른 각.
+pub const STONE: f32 = 322.9;
+pub const PIN: f32 = 425.5;
+/// 떨어져 다리를 붙들어 줄 돌이 매달린 자리의 반지름과 각.
+pub const HUNG: [f32; 2] = [12.7, 413.0];
 
 const KICK: usize = 0;
-const NEAR: usize = 1;
-const FAR: usize = 2;
-const ROPES: [usize; 2] = [3, 4];
+pub const NEAR: usize = 1;
+pub const FAR: usize = 2;
+pub const ROPES: [usize; 2] = [3, 4];
 const OUT: usize = 5;
+/// 종탑 꼭대기의 도개교.
+pub const SPAN: usize = 6;
 /// 벽 집의 두께와 종탑의 반폭.
 const THIN: f32 = 1.24;
 const TOWER: f32 = 2.67;
@@ -65,10 +72,11 @@ pub enum Kind {
     StoneEnd,
     Well,
     Barrel,
-    Trough,
     Bench,
     Hay,
-    Wheel,
+    Load,
+    Heap,
+    Crag,
     Anvil,
     Pot,
     Campfire,
@@ -114,12 +122,6 @@ pub fn height(a: f32) -> f32 {
     low + (high - low) * ((a - from) / (to - from)).clamp(0.0, 1.0)
 }
 
-/// 길의 반지름. 다리에서는 안쪽 줄로 다가간다.
-fn lane(a: f32) -> f32 {
-    let near = ((a - 332.0) / 20.0).min((438.0 - a) / 20.0).clamp(0.0, 1.0);
-    WALK + (ROWS[0] - WALK) * crate::camera::smooth(near)
-}
-
 /// 골목 끝의 벽에서 차고 오르는 면의 밑동과, 비계 끝에 닿은 종탑 면의 밑동(비계의 높이).
 pub fn walls() -> [Vec3; 2] {
     [spot(WALK, START, 0.0) - ways(START)[0] * THIN, spot(WALK, END, height(END))]
@@ -138,9 +140,9 @@ pub static ROAD: LazyLock<Vec<Vec3>> = LazyLock::new(|| {
     road.extend(arc(-13.5, 8.4, 5.4, 38.0, 0.0));
     road.extend(arc(-3.1, 15.1, 5.0, 180.0, START));
     road.extend([gate, gate.with_y(EAVE)]);
-    road.extend((0..).map(|k| START + k as f32 * 4.0).take_while(|a| *a < END).map(|a| spot(lane(a), a, height(a))));
+    road.extend((0..).map(|k| START + k as f32 * 4.0).take_while(|a| *a < END).map(|a| spot(WALK, a, height(a))));
     let up = tower.with_y(BELFRY);
-    road.extend([tower, up, up + ways(END)[0] * 9.0]);
+    road.extend([tower, up, up + ways(END)[0] * 17.0]);
     road
 });
 
@@ -157,21 +159,21 @@ pub fn decks() -> impl Iterator<Item = [Vec3; 2]> {
     ends.zip(GAPS.map(|g| g[0]).into_iter().chain([END])).flat_map(|(from, to)| boards([from, to], WALK))
 }
 
-/// 길에서 벗어난 곧은 널의 두 끝과 반폭. 두레박에서 비계로 가는 다리, 종탑 옆 두레박을 타는 자리, 종루 밖의 난간뜰이다.
-pub fn stages() -> [([Vec3; 2], f32); 3] {
+/// 길에서 벗어난 곧은 널의 두 끝과 반폭. 두레박에서 비계로 가는 다리, 종탑 옆 두레박을 타는 자리, 종루 밖의 난간뜰, 도개교 건너 바위에 붙은 뜰이다.
+pub fn stages() -> [([Vec3; 2], f32); 4] {
     let [gate, tower] = walls();
     let ([f, r], [g, s]) = (ways(START), ways(END));
     let side = gate - r * 3.9 + Vec3::Y * EAVE;
     let ledge = tower - s * 3.9;
     let out = tower.with_y(BELFRY);
-    [([side - f * 6.2, side + f * 2.4], 1.52), ([ledge - g * 2.7, ledge + g * 1.3], 1.3), ([out + g * (TOWER * 2.0 - 0.1), out + g * 9.2], 1.52)]
+    [([side - f * 6.2, side + f * 2.4], 1.52), ([ledge - g * 2.7, ledge], 1.3), ([out + g * (TOWER * 2.0 - 0.1), out + g * 9.2], 1.52), ([out + g * 14.4, out + g * 19.5], 1.52)]
 }
 
 /// 두레박의 아래쪽 윗면 가운데와 위쪽 높이와 도는 각. 먼저 오른 사람이 내려 준다.
 pub fn hoists() -> [(Vec3, f32, f32); 2] {
     let [gate, tower] = walls();
     let ([f, r], [g, s]) = (ways(START), ways(END));
-    [(gate - r * 3.9 - f * 7.55 + Vec3::Y * 0.05, EAVE, face(f)), (tower - s * 4.02 + g * TOWER + Vec3::Y * 0.05, BELFRY, face(g))]
+    [(gate - r * 3.9 - f * 7.55 + Vec3::Y * 0.05, EAVE, face(f)), (tower - s * 4.02 + g * 1.3 + Vec3::Y * 0.05, BELFRY, face(g))]
 }
 
 /// 두 끝을 잇는 널의 한가운데와 기울기와 길이. 어느 쪽으로 가든 옆으로는 기울지 않는다.
@@ -233,13 +235,18 @@ pub fn things() -> Vec<Thing> {
     put(Lamp, gate - f * 0.5 + r * 2.95, 0.0);
     put(Hay, on(-13.0, 21.4), 0.4);
     put(Hay, on(-14.9, 20.8), 1.3);
-    put(Trough, on(-13.6, 14.4), along(228.0));
+    // 길가에 남은, 그물에 묶인 돌. 위에서 다리를 붙들 돌과 같은 것이다.
+    put(Load, on(-13.6, 14.4), along(228.0));
+    // 종탑의 문은 무너진 돌에 막혀 있다.
+    put(Heap, tower.with_y(0.0) - g * 0.8, face(-g));
+    // 도개교 건너, 성으로 가는 문이 난 바위.
+    put(Crag, (tower + g * 24.8).with_y(0.0), face(-g));
     // 교회 마당
     for (n, (x, z)) in [(7.4, -4.2), (9.6, -3.8), (7.7, -1.2), (9.9, -0.8), (7.9, 2.0), (10.1, 2.5)].into_iter().enumerate() {
         put(if n == 3 { Cross } else { Grave }, on(x, z), FRAC_PI_2 + (n as f32 * 2.4).sin() * 0.2);
     }
     put(Cross, on(-8.6, -4.0), 1.2);
-    for (kind, r, a) in [(Barrel, 12.3, 331.0), (Barrel, 12.2, 327.0), (Anvil, 12.0, 344.0), (Wheel, 20.4, 336.0), (Logs, 22.6, 438.0), (Barrel, 21.0, 424.0)] {
+    for (kind, r, a) in [(Barrel, 12.3, 331.0), (Barrel, 12.2, 327.0), (Anvil, 12.0, 344.0), (Logs, 22.6, 438.0), (Barrel, 21.0, 424.0)] {
         put(kind, spot(r, a, 0.0), along(a));
     }
     for n in 0..8 {
@@ -296,10 +303,11 @@ impl Kind {
             // 우물의 돌과 그 위의 지붕.
             Kind::Well => vec![plain(v(-1.0, 0.0, -1.0), v(1.0, 1.0, 1.0)), plain(v(-1.84, 2.2, -1.34), v(1.84, 3.03, 1.34))],
             Kind::Barrel => prop(0.34, 0.96, 0.34),
-            Kind::Trough => prop(1.35, 0.83, 0.39),
+            Kind::Load => prop(0.6, 1.0, 0.55),
+            Kind::Heap => prop(0.85, 0.6, 0.8),
+            Kind::Crag => prop(4.2, 20.0, 4.2),
             Kind::Bench => prop(0.95, 0.48, 0.16),
             Kind::Hay => prop(0.8, 1.47, 0.66),
-            Kind::Wheel => prop(0.74, 1.48, 0.18),
             Kind::Anvil => prop(0.48, 0.93, 0.44),
             Kind::Pot => prop(0.44, 0.6, 0.38),
             Kind::Campfire => prop(0.85, 0.32, 0.74),
@@ -316,7 +324,7 @@ impl Kind {
 
     /// 카메라를 미는 큰 것인지.
     fn building(self) -> bool {
-        matches!(self, Kind::House | Kind::Barn | Kind::Cottage | Kind::Stable | Kind::Church | Kind::Tower | Kind::WallHouse)
+        matches!(self, Kind::House | Kind::Barn | Kind::Cottage | Kind::Stable | Kind::Church | Kind::Tower | Kind::WallHouse | Kind::Crag)
     }
 }
 
@@ -344,7 +352,8 @@ fn road(shot: Shot) -> View {
 pub(crate) fn level() -> Level {
     let mut l = Level::rooms(Place::Roof, &SPANS, SPANS[0][1]);
     let v = Vec3::new;
-    let ([gate, tower], [f, r], g) = (walls(), ways(START), ways(END)[0]);
+    let ([gate, tower], [f, r], [g, s]) = (walls(), ways(START), ways(END));
+    let deck = tower.with_y(BELFRY);
     l.disc(AXIS, WALL + 0.4, 0.0, 2.0);
     for n in 0..24 {
         let a = n as f32 * 15.0;
@@ -367,74 +376,84 @@ pub(crate) fn level() -> Level {
     for [foot, top] in posts() {
         l.wall(foot - v(0.12, 0.0, 0.12), top + v(0.12, 0.0, 0.12), Look::Unseen);
     }
-    // 끌려 올라와 걸리는 다리. 안쪽은 발판을 밟은 동안만, 바깥쪽은 한 번 걸리면 남는다.
-    for (r, group) in ROWS.into_iter().zip([NEAR, FAR]) {
-        for piece in boards(BRIDGE, r) {
-            let block = board(&mut l, piece, ROW, 0.12, Look::Gate(group));
-            l.blocks[block].center.y -= 7.0;
-            slide(&mut l, group, block, Vec3::Y * 7.0, group == FAR);
-        }
+    // 돌판에 선 사람의 무게로 끌려 올라오는 다리.
+    for piece in boards(BRIDGE, WALK) {
+        let block = board(&mut l, piece, ROW, 0.12, Look::Gate(NEAR));
+        l.blocks[block].center.y -= HANG;
+        slide(&mut l, NEAR, block, Vec3::Y * HANG, false);
     }
-    let [near, far] = PLATES.map(|a| spot(lane(a), a, height(a)));
-    plate(&mut l, NEAR, near, None);
-    // 혼자면 밟고 나서 건너갈 틈이 있고, 발판을 뛰어넘어 왔어도 다리 앞에 서면 걸린다.
-    l.switches[0].solo_pos = spot(lane(350.0), 350.0, height(350.0));
+    plate(&mut l, NEAR, spot(WALK, STONE, height(STONE)), None);
+    // 혼자면 밟고 나서 건너갈 틈이 있고, 돌판을 뛰어넘어 왔어도 다리 앞에 서면 걸린다.
+    l.switches[0].solo_pos = spot(WALK, 350.0, height(350.0));
     l.floor_mut().swaps.push(Swap::Hold(0, Some(480)));
-    // 달려 지나가도 다 걸릴 때까지 눌려 있다.
-    plate(&mut l, FAR, far, Some(90));
+    // 건너온 사람이 줄을 끊으면 매달린 돌이 떨어져 다리를 대신 붙든다.
+    l.switch(SwitchKind::Touch, FAR, spot(WALK, PIN, height(PIN) + 1.4));
+    let hung = spot(HUNG[0], HUNG[1], height(HUNG[1]) + 1.9);
+    l.blocks.push(Block { center: hung, half: v(0.55, 0.5, 0.55), rot: Quat::IDENTITY, look: Look::Unseen });
+    let block = l.blocks.len() - 1;
+    slide(&mut l, FAR, block, -Vec3::Y * (hung.y - 0.5), true);
 
     // 두 벽차기. 길이 벽을 가로지르므로 앞을 누른 채 찬다.
     rough(&mut l, gate, -f, 2.62, [0.4, EAVE]);
     rough(&mut l, tower, -g, 1.6, [tower.y + 0.4, BELFRY]);
-    for (group, at) in ROPES.into_iter().zip([gate.with_y(EAVE + 0.9) + f * 3.4 + r * 1.5, tower.with_y(BELFRY + 0.9) + g * TOWER + ways(END)[1] * 1.4]) {
+    for (group, at) in ROPES.into_iter().zip([gate - r * 5.0 - f * 5.0 + Vec3::Y * (EAVE + 0.9), deck + g * 0.7 - s * 1.9 + Vec3::Y * 0.9]) {
         l.switch(SwitchKind::Touch, group, at);
     }
-    for ((bottom, top, turn), group) in hoists().into_iter().zip(ROPES) {
+    for (bottom, top, turn) in hoists() {
         l.mover(bottom, bottom.with_y(top), Vec2::new(2.6, 2.6), 9.0, 0.0);
-        let mover = l.floor_mut().movers.last_mut().expect("방금 놓았다");
-        mover.group = Some(group);
-        let block = mover.block;
+        let block = l.floor_mut().movers.last().expect("방금 놓았다").block;
         l.blocks[block].rot = Quat::from_rotation_y(turn);
     }
-    // 난간뜰의 끝. 뛰는 높이(3m)보다 넉넉히 높아, 다 와서도 앞을 누르는 사람이 넘어가지 않는다.
-    let end = tower.with_y(BELFRY + 3.0) + g * 9.4;
-    l.blocks.push(Block { center: end, half: v(1.6, 3.0, 0.2), rot: Quat::from_rotation_y(face(g)), look: Look::Unseen });
+    // 난간뜰의 끝은 다리가 내려올 때까지 막혀 있다. 뛰는 높이(3m)보다 넉넉히 높아, 앞을 누르는 사람이 넘어가지 않는다.
+    let stop = |l: &mut Level, along: f32| {
+        l.blocks.push(Block { center: deck + g * along + Vec3::Y * 3.0, half: v(1.6, 3.0, 0.2), rot: Quat::from_rotation_y(face(g)), look: Look::Unseen });
+        l.blocks.len() - 1
+    };
+    let rail = stop(&mut l, 9.4);
+    slide(&mut l, SPAN, rail, Vec3::NEG_Y * 6.3, true);
+    stop(&mut l, 17.75);
+    let leaf = board(&mut l, [deck + g * 9.1, deck + g * 14.5], 1.52, 0.0, Look::Gate(SPAN));
+    l.blocks[leaf].center.y -= 7.0;
+    slide(&mut l, SPAN, leaf, Vec3::Y * 7.0, true);
 
     l.switch(SwitchKind::Orb(Skill::WallKick), KICK, gate - f * 9.0 + Vec3::Y * 1.4);
     // 혼자 달려 지나가며 둘을 다 켜지 못하게 앞의 것은 밟은 동안만 켜진다. 끝의 것은 제자리에서 뛰는 동안 버틴다.
     for (along, hold) in [(TOWER, 1), (7.4, 60)] {
-        plate(&mut l, OUT, tower.with_y(BELFRY) + g * along, Some(hold));
+        plate(&mut l, SPAN, deck + g * along, Some(hold));
         let n = l.switches.len() - 1;
         l.floor_mut().swaps.push(Swap::Hold(n, Some(480)));
     }
+    l.switch(SwitchKind::Landing, OUT, deck + g * 16.0);
 
-    let coins = [312.0, 324.0, 334.0, 344.0, 419.0, 428.0, 437.0, 454.5, 466.0, 476.0, 486.0, 502.5, 516.0, 528.0, 540.0, 550.0].map(|a: f32| spot(lane(a), a, height(a) + if GAPS.iter().any(|g| (g[0]..g[1]).contains(&a)) { 2.2 } else { 0.9 }));
-    let lane_coins = [6, 9, 12, 16, 19, 22, 26, 29].map(|n: usize| ROAD[n] + Vec3::Y * 0.9);
+    // 동전은 끊긴 다리가 이어질 자리와 뛸 자리와 갈림을 알려 주는 데에만 둔다.
+    let on = |r: f32, a: f32, up: f32| spot(r, a, height(a) + up);
+    let bridge = [370.0, 385.0, 400.0].map(|a| on(WALK, a, 0.9));
+    let leaps = [454.5, 502.5].map(|a| on(WALK, a, 2.2));
+    let pairs = [470.0, 484.0].into_iter().flat_map(|a| [-1.6, 1.6].map(|off| on(WALK + off, a, 0.9)));
+    let ground = [6, 12, 19, 26].map(|n: usize| ROAD[n] + Vec3::Y * 0.9);
     // 이정표에서 다시 시작하는 사람은 그 옆의 길 위에 선다.
     let camp = |at: Vec3| at - v(1.4, 0.0, 1.0);
     let floor = l.floor_mut();
-    floor.coins = coins.into_iter().chain(lane_coins).collect();
-    floor.camps = vec![camp(AXIS + v(-16.0, 0.0, -3.6)), camp(spot(WALK, 305.0, EAVE)), camp(spot(lane(434.0) + 1.3, 434.0, height(434.0))), camp(spot(WALK, 546.0, height(546.0)))];
+    floor.coins = bridge.into_iter().chain(leaps).chain(pairs).chain(ground).collect();
+    floor.camps = vec![camp(AXIS + v(-16.0, 0.0, -3.6)), camp(spot(WALK, 305.0, EAVE)), camp(spot(WALK, 434.0, height(434.0))), camp(spot(WALK, 546.0, height(546.0)))];
     // 처음에도 이정표 옆에서 깨어난다. 층의 서쪽 끝에서 시작하면 화면이 숲속에 선다.
     floor.camp = Some(0);
     floor.last = Some(OUT);
-    l.add_fruit(gate - r * 4.0 + Vec3::Y * (EAVE + 0.8), false);
-    l.add_fruit(tower.with_y(BELFRY + 0.8) + g * 6.0 + ways(END)[1] * 1.3, true);
 
     l.shot(v(-4.0, BELFRY - 0.3, -28.0), v(52.0, 60.0, 28.0), road(UNDER));
     l.shot(v(-4.0, -3.0, -28.0), v(52.0, 60.0, 28.0), road(SHOT));
-    // 이쪽 다리는 밟은 사람의 눈앞에 놓인다. 뒤에 남은 짝의 것은 짝의 화면에 그대로 보여 따로 비추지 않는다.
-    [NEAR, FAR].into_iter().for_each(|group| l.beat(group, 0, road(SHOT)));
-    // 종루 높이에서 지붕들을 훑고 깨어난 두 사람의 등 뒤로 내려온다. 비계 위를 스치지 않게 고리 밖으로 돈다.
+    // 모두 켜는 사람의 눈앞에서 움직이므로 따로 비추지 않는다.
+    [NEAR, FAR, SPAN].into_iter().for_each(|group| l.beat(group, 0, road(SHOT)));
+    // 종탑 위에 선 도개교와 그 너머의 성을 본 다음, 깨어난 두 사람의 등 뒤로 내려온다.
     let wake = AXIS + v(-16.0, RADIUS, -3.6);
     let play = road(SHOT).pose(wake, road(SHOT).dir(wake));
-    let eye = [AXIS + v(-24.4, 19.0, 1.5), play.eye];
-    let look = [AXIS + v(-3.0, 8.0, -5.0), play.target];
+    let eye = [AXIS + v(-21.0, 21.0, -11.0), play.eye];
+    let look = [AXIS + v(-7.4, 24.0, 15.7), play.target];
     l.floor_mut().reveals.push((0, View::Rail { run: [Vec3::ZERO; 2], eye, look, lens: play.lens }));
     l
 }
 
-/// 비계에서 떨어진 사람을 지붕에 닿기 전에 받고, 건너편이 걸어 준 다리는 두 줄 모두 남긴다.
+/// 비계에서 떨어진 사람을 지붕에 닿기 전에 받고, 줄에 매인 것들을 붙들어 둔다.
 pub(crate) fn step(w: &mut World) {
     let solo = w.solo();
     for n in 0..2 {
@@ -446,8 +465,21 @@ pub(crate) fn step(w: &mut World) {
             w.players[n].as_mut().expect("방금 보았다").catch(solo);
         }
     }
-    if raised(w, FAR) {
-        w.level.switches.iter_mut().filter(|s| s.group == NEAR).for_each(|s| s.on_until = u32::MAX);
+    // 떨어진 돌은 다리를, 둘의 무게로 한 번 넘어간 도개교는 저를 놓지 않는다. 돌판에 선 동안에는 틱마다 다시 적히므로 늘 본다.
+    for (done, keep) in [(FAR, NEAR), (SPAN, SPAN)] {
+        if w.level.group_on(done, w.tick) {
+            w.level.switches.iter_mut().filter(|s| s.group == keep).for_each(|s| s.on_until = u32::MAX);
+        }
+    }
+    // 두레박은 바퀴를 돌려 줄 때까지 밑에서 기다린다.
+    for (n, group) in ROPES.into_iter().enumerate() {
+        if !w.level.group_on(group, w.tick) {
+            w.level.floor_mut().movers[n].frost.halt();
+        }
+    }
+    let ([_, tower], g) = (walls(), ways(END)[0]);
+    if w.players.iter().flatten().all(|p| p.active() && p.pos.y > BELFRY && (p.pos - tower).dot(g) > 15.0) {
+        w.level.switches.iter_mut().filter(|s| s.group == OUT).for_each(|s| s.on_until = u32::MAX);
     }
 }
 
@@ -472,12 +504,12 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
     let Some(p) = &w.players[i] else { return Input::default() };
     let b = Bot::new(w, i, p);
     let near = w.level.switches.iter().find(|s| s.group == NEAR).map_or(Vec3::ZERO, |s| s.pos);
-    if !w.solo() && !raised(w, FAR) && p.ground.is_some() && (b.feet().y - height(PLATES[0])).abs() < 0.3 {
+    if !w.solo() && !raised(w, FAR) && p.ground.is_some() && (b.feet().y - height(STONE)).abs() < 0.3 {
         if i == 1 && p.pos.distance(near) < 1.5 {
             return b.walk(near);
         }
         // 다리가 다 걸릴 때까지 끝에서 조금 물러나 기다린다.
-        let brink = spot(ROWS[0], BRIDGE[0] - 7.0, p.pos.y);
+        let brink = spot(WALK, BRIDGE[0] - 7.0, p.pos.y);
         if i == 0 && !raised(w, NEAR) && p.pos.distance(brink) < 1.5 {
             return b.walk(brink);
         }
@@ -591,11 +623,11 @@ mod tests {
             while w.finished.is_none() {
                 let inputs = [0, 1].map(|i| {
                     let p = w.players[i].as_ref().unwrap();
-                    let near = spot(lane(PLATES[0]), PLATES[0], height(PLATES[0]));
+                    let near = spot(WALK, STONE, height(STONE));
                     if i == 1 && !raised(&w, FAR) && (p.pos - near).length() < 4.0 {
                         return Bot::new(&w, i, p).walk(near);
                     }
-                    let brink = i == 0 && !raised(&w, NEAR) && p.ground.is_some() && (p.pos - spot(ROWS[0], BRIDGE[0], 7.0)).length() < 7.0;
+                    let brink = i == 0 && !raised(&w, NEAR) && p.ground.is_some() && (p.pos - spot(WALK, BRIDGE[0], 7.0)).length() < 7.0;
                     if brink { Input::IDLE } else { forward(&w, i) }
                 });
                 w.step(inputs);
@@ -668,7 +700,7 @@ mod tests {
             w.players[i].as_mut().unwrap().seat(spot(WALK, 345.0, height(345.0) + RADIUS), Vec3::X);
         }
         (0..60).for_each(|_| w.step([Input::IDLE; 2]));
-        w.players[0].as_mut().unwrap().pos = spot(ROWS[0], 385.0, height(385.0) + RADIUS);
+        w.players[0].as_mut().unwrap().pos = spot(WALK, 385.0, height(385.0) + RADIUS);
         (0..400).for_each(|_| w.step([Input::IDLE; 2]));
         let p = w.players[0].as_ref().unwrap();
         assert!(p.active() && p.pos.y > 7.0, "{}", p.pos);
@@ -690,6 +722,64 @@ mod tests {
             }
             assert!(top > high - 0.1, "{n} {top}");
         }
+    }
+
+    /// 건너간 사람이 줄을 끊으면, 돌판에 섰던 사람이 떠나도 다리는 걸린 채로 남는다.
+    #[test]
+    fn the_falling_stone_frees_the_holder() {
+        let mut w = enter(&[0, 1]);
+        w.players[0].as_mut().unwrap().seat(spot(WALK, STONE, height(STONE) + RADIUS), Vec3::X);
+        (0..60).for_each(|_| w.step([Input::IDLE; 2]));
+        assert!(raised(&w, NEAR) && !raised(&w, FAR));
+        w.players[1].as_mut().unwrap().seat(spot(WALK, 420.0, height(420.0) + RADIUS), Vec3::X);
+        (0..60).for_each(|_| w.step([Input::IDLE; 2]));
+        w.players[0].as_mut().unwrap().seat(spot(WALK, 305.0, EAVE + RADIUS), Vec3::X);
+        for _ in 0..600 {
+            w.step([Input::IDLE; 2]);
+            assert!(raised(&w, NEAR));
+        }
+        assert!(raised(&w, FAR));
+    }
+
+    /// 도개교는 두 사람의 무게로만 넘어가고, 넘어간 뒤에는 서 있지 않아도 남는다. 둘 다 건너야 방이 끝난다.
+    #[test]
+    fn one_alone_cannot_drop_the_drawbridge() {
+        let mut w = enter(&[0, 1]);
+        let ([_, tower], g) = (walls(), ways(END)[0]);
+        let seat = |w: &mut World, i: usize, along: f32| w.players[i].as_mut().unwrap().seat((tower + g * along).with_y(BELFRY + RADIUS), g);
+        for along in [TOWER, 7.4] {
+            seat(&mut w, 0, along);
+            for _ in 0..300 {
+                w.step([Input::IDLE; 2]);
+                assert!(w.level.gates.iter().filter(|x| x.group == SPAN).all(|x| x.t == 0.0));
+            }
+        }
+        seat(&mut w, 1, TOWER);
+        (0..60).for_each(|_| w.step([Input::IDLE; 2]));
+        assert!(raised(&w, SPAN));
+        seat(&mut w, 0, 16.0);
+        (0..300).for_each(|_| w.step([Input::IDLE; 2]));
+        assert!(raised(&w, SPAN) && w.finished.is_none());
+        seat(&mut w, 1, 16.0);
+        (0..60).for_each(|_| w.step([Input::IDLE; 2]));
+        assert!(w.finished.is_some());
+    }
+
+    /// 두레박은 바퀴를 돌릴 때까지 밑에 매달려 있다.
+    #[test]
+    fn a_bucket_waits_for_its_crank() {
+        let mut w = enter(&[0]);
+        let top = |w: &World, n: usize| { let b = &w.level.blocks[w.level.floor.as_ref().unwrap().movers[n].block]; b.center.y + b.half.y };
+        let low = [0, 1].map(|n| top(&w, n));
+        (0..600).for_each(|_| w.step([Input::IDLE; 2]));
+        assert!([0, 1].iter().all(|&n| (top(&w, n) - low[n]).abs() < 0.02));
+        w.level.switches.iter_mut().filter(|s| ROPES.contains(&s.group)).for_each(|s| s.on_until = u32::MAX);
+        let mut high = low;
+        for _ in 0..600 {
+            w.step([Input::IDLE; 2]);
+            high = [0, 1].map(|n| high[n].max(top(&w, n)));
+        }
+        assert!(high[0] > EAVE - 0.1 && high[1] > BELFRY - 0.1, "{high:?}");
     }
 
     /// 이음매에 걸리지 않게 이웃한 널의 윗면이 거의 같다. 바깥 모서리에도 틈이 없고, 밑의 지붕이 널 위로 솟지 않는다.

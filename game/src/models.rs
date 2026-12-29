@@ -661,7 +661,9 @@ fn gate_dust(out: &mut Vec<Instance>, world: &World) {
     for g in world.level.gates.iter().filter(|g| g.t > 0.0 && g.t < 1.0) {
         let half = world.level.blocks[g.block].half;
         if world.place() == Place::Roof {
-            worn::gate_dust(out, g, half);
+            if g.group == sim::roof::NEAR {
+                worn::gate_dust(out, g, half);
+            }
             continue;
         }
         let color = group_color(g.group) * 0.8;
@@ -686,7 +688,7 @@ fn gate_dust(out: &mut Vec<Instance>, world: &World) {
 fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&Troupe, &Puppet), world: &World, floor: &Floor, t: f32, time: f32) {
     rooms::drops(out, &floor.drops, world.tick, t, time);
     crystal::whale::scene(out, world, time, t);
-    for m in floor.movers.iter().filter(|m| m.group.is_some_and(|g| world.level.group_on(g, world.tick))) {
+    for m in floor.movers.iter().filter(|m| floor.place == Place::Roof || m.group.is_some_and(|g| world.level.group_on(g, world.tick))) {
         let b = &world.level.blocks[m.block];
         if floor.place == Place::Roof {
             worn::bucket(out, VilBucket, b);
@@ -1439,6 +1441,9 @@ pub fn actors(
             _ => {}
         }
         (works::LANES[works::lane(floor.place)].scene)(&mut out, world, alive, t);
+        if floor.place == Place::Roof {
+            roof::machines(&mut out, world, links, t, time);
+        }
         hints(&mut out, world, world.party.has(Ware::Lens), time);
     }
     if let Some(weather) = weather::of(world.place()) {
@@ -1527,7 +1532,7 @@ pub(crate) fn blocks(out: &mut Vec<Instance>, world: &World, links: &Links) {
             Look::Ice => devices::ice(&mut rig, b.half, SOLID),
             Look::Cracked => spells::cracked(&mut rig, world, b.half, theme.map_or((STONE, Vec3::ONE), |t| (t.wall.0, hex(t.wall.1)))),
             Look::Gate(group) if crate::crystal::petal(&mut rig, world, n, group) => {}
-            Look::Gate(group) if world.place() == Place::Roof => roof::bridge(&mut rig, b, group_color(group)),
+            Look::Gate(group) if world.place() == Place::Roof => roof::bridge(&mut rig, b, group),
             Look::Gate(group) => {
                 // 움직이기 시작할 때 무거운 몸이 크게 덜컥거리고, 선 문은 버티다가 점점 빨리 간다. 딛는 다리는 규칙의 자리에 그린다.
                 if let Some((i, g)) = world.level.gates.iter().enumerate().find(|(_, g)| g.block == n) {
@@ -1576,6 +1581,8 @@ pub(crate) fn blocks(out: &mut Vec<Instance>, world: &World, links: &Links) {
                 rig.material = PLAIN;
                 rig.turned(BlindDoor, Vec3::new(0.0, -b.half.y, b.half.z), Quat::IDENTITY, Vec3::new(size.x / 3.4, size.y / 3.95, 1.0), Vec3::splat(0.85));
             }
+            // 두레박은 `dangers`가 그린다.
+            Look::Mover if world.place() == Place::Roof => {}
             Look::Mover => {
                 // 매달린 두레박에는 태엽이 없다.
                 let hung = world.level.floor.as_ref().is_some_and(|f| f.movers.iter().any(|m| m.block == n && m.group.is_some()));
@@ -1613,15 +1620,13 @@ fn switches(out: &mut Vec<Instance>, world: &World, links: &Links, (t, time): (f
             }
             match s.kind {
                 SwitchKind::Target => rooms::bell(rig.out, at, on, color, time, life),
+                // 건너편의 것은 길에 가로지른 줄이라 `roof::machines`가 그린다.
+                SwitchKind::Touch if world.place() == Place::Roof && s.group == sim::roof::FAR => {}
                 SwitchKind::Touch if world.place() == Place::Roof => {
                     let turned = worn::cranked(links.age(n, t).filter(|_| on).unwrap_or(if on { f32::MAX } else { 0.0 }));
                     worn::winch(rig.out, (VilPost, VilWheel), (at - Vec3::Y * 0.9, roof::heading(at)), (Vec3::new(0.0, 1.05, 0.26), 0.8), (turned, on), time);
                 }
-                SwitchKind::Orb(_) if world.place() == Place::Roof => {
-                    if !on {
-                        worn::keepsake(rig.out, (CageLamp, VilPost), at, at.y - 1.4, time);
-                    }
-                }
+                SwitchKind::Orb(_) if world.place() == Place::Roof => roof::gear(rig.out, at, on, time),
                 SwitchKind::Touch => garden::lock(rig.out, s.group, at, on, time),
                 SwitchKind::Orb(skill) => {
                     if !on {
@@ -1634,7 +1639,7 @@ fn switches(out: &mut Vec<Instance>, world: &World, links: &Links, (t, time): (f
                 SwitchKind::Vane | SwitchKind::Basin | SwitchKind::Brazier => spells::switch(rig.out, world, s, at, heading(&world.level, at), color, time, life),
                 // 아직 나오지 않은 바닥 위의 발판은 그리지 않는다.
                 SwitchKind::Plate if world.level.ground_below(at + Vec3::Y).is_none_or(|g| g.dist > 2.0) => {}
-                SwitchKind::Plate if world.place() == Place::Roof => worn::plate(&mut rig, &[VilPlate], None, links.eased(n, on, t), color, time),
+                SwitchKind::Plate if world.place() == Place::Roof => {}
                 SwitchKind::Plate => devices::plate(&mut rig, links.eased(n, on, t), color, time),
             }
         }

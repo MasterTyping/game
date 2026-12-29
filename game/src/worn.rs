@@ -7,7 +7,7 @@ use sim::castle::Floor;
 use sim::level::Gate;
 use sim::{DT, World};
 
-use crate::devices::{self, kindled};
+use crate::devices;
 use crate::fx;
 use crate::models::{Rig, hex, instance, random};
 use crate::render::{Instance, PLAIN};
@@ -28,29 +28,6 @@ pub fn fire(out: &mut Vec<Instance>, at: Vec3, size: f32, lit: f32, time: f32, s
     let heart = at + Vec3::Y * size * 0.35;
     fx::sprite(out, heart, size * 4.6, (hex(FIRE), 0.30 * lit * waver), (0, 0.0, 0.0));
     devices::motes(out, heart, size * 0.35, hex(FIRE), time * 0.7, seed, 2);
-}
-
-/// 매단 등불. `at`은 불이 앉는 자리이고, 모형은 거기를 원점으로 삼아 `size`배로 그린다. `lit`이 0이면 식은 등이다.
-pub fn lantern(out: &mut Vec<Instance>, shape: Shape, at: Vec3, turn: Quat, (size, lit): (f32, f32), time: f32, seed: u32) {
-    out.push(instance(shape, at, turn, Vec3::splat(size), Vec3::ONE.extend(1.0), PLAIN));
-    fire(out, at - Vec3::Y * 0.22 * size, 0.62 * size, lit, time, seed);
-}
-
-/// 능력이 깃든 등불. 휘어 세운 장대 끝에서 느리게 흔들리고 바닥에 빛이 고인다.
-pub fn keepsake(out: &mut Vec<Instance>, (lamp, pole): (Shape, Shape), at: Vec3, foot: f32, time: f32) {
-    let (from, tip) = (Vec3::new(at.x - 0.8, foot, at.z - 0.4), at + Vec3::Y * 1.05);
-    let way = tip - from;
-    // 장대의 모형은 길이가 4다.
-    let thin = Vec3::new(0.38, way.length() / 4.0, 0.38);
-    out.push(instance(pole, from, Quat::from_rotation_arc(Vec3::Y, way.normalize()), thin, Vec3::ONE.extend(1.0), PLAIN));
-    let sway = Quat::from_rotation_x((time * 1.3).sin() * 0.05) * Quat::from_rotation_z((time * 1.7).sin() * 0.07);
-    let hang = tip - Vec3::Y * 0.12;
-    let at = hang + sway * (at - hang);
-    devices::cord(out, CordRope, at + sway * Vec3::Y * 0.42, hang, 0.4);
-    lantern(out, lamp, at, sway, (0.46, 1.0), time, 17);
-    fx::sprite(out, at, 3.4, (hex(FIRE), 0.22), (0, 0.0, 0.0));
-    fx::floor(out, at.with_y(foot + 0.05), 4.8, (hex(FIRE), 0.13 + 0.015 * (time * 5.0).sin()), (3, 0.0));
-    devices::motes(out, at, 0.55, hex(FIRE), time, 71, 5);
 }
 
 /// 등불의 불이 두 사람에게 옮겨 간 순간. `age`는 틱이다.
@@ -77,23 +54,6 @@ pub fn kindle(out: &mut Vec<Instance>, at: Vec3, age: f32, seed: u32) {
     for i in 0..3 {
         fx::puff(out, at + Vec3::Y * (0.3 + 1.3 * p) + Vec3::X * (i as f32 - 1.0) * 0.25, 0.9, hex(DUST[1]), (seed + i, p));
     }
-}
-
-/// 밟는 판. `body`는 함께 꺼지는 모형들이고, `gem`이 있으면 그 홈에 잿불처럼 빛깔이 남는다. 없어도 바닥에 번지는 빛으로 짝을 알아본다.
-pub fn plate(rig: &mut Rig, body: &[Shape], gem: Option<Shape>, down: f32, color: Vec3, time: f32) {
-    let sink = Vec3::Y * (0.10 - 0.10 * down);
-    for &shape in body {
-        rig.turned(shape, sink, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
-    }
-    let (at, seed) = (rig.at, rig.at.x as i32 as u32);
-    let breath = 0.5 + 0.5 * (time * 1.1 + at.x).sin();
-    // 짝의 빛깔은 옅게만 남기고 잿불빛으로 누른다.
-    let glow = kindled(color).lerp(hex(FIRE), 0.65);
-    if let Some(gem) = gem {
-        devices::inlay(rig, gem, sink, Quat::IDENTITY, Vec3::ONE, color, 0.34 + 0.10 * breath + 0.42 * down);
-    }
-    fx::floor(rig.out, at + Vec3::Y * 0.26, 3.6, (glow, 0.05 + 0.02 * breath + 0.03 * down), (3, 0.0));
-    devices::motes(rig.out, at + Vec3::Y * 0.15, 0.95, glow, time * 0.6, seed, if down > 0.5 { 5 } else { 2 });
 }
 
 /// 닿으면 도는 권양기. `foot`에 `stand`가 서고, `axle`(발에서 잰 자리)에 앞을 보는 `wheel`이 `turned`라디안만큼 돌아 있다. 돌리기 전에는 손잡이 곁의 작은 불빛이 부른다.
