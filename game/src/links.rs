@@ -75,7 +75,7 @@ pub fn stopped(world: &World, gate: &Gate, before: f32) -> Option<Stop> {
     let (x, z, foot) = (b.rot * Vec3::X * b.half.x, b.rot * Vec3::Z * b.half.z, Vec3::Y * b.half.y);
     if world.place() == Place::Roof {
         // 올라와 걸리거나 넘어가 닿는 끝에서 먼지가 난다.
-        return (gate.t == 1.0).then_some((gate.open + x, z));
+        return (gate.t == 1.0 && gate.group < sim::roof::gutter::WIND).then_some((gate.open + x, z));
     }
     if way.y.abs() > 0.5 {
         // 땅으로 꺼지는 문은 문턱에서, 솟는 문은 천장에서 먼지가 난다.

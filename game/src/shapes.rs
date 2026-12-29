@@ -1188,6 +1188,28 @@ pub enum Shape {
     VilBoulder,
     VilCastleCrag,
     VilYard,
+    // 물계단
+    GutShellLow,
+    GutShellHigh,
+    GutFoot,
+    GutDoor,
+    GutPlaza,
+    GutLaneA,
+    GutLaneB,
+    GutFlyBend,
+    GutHairpin,
+    GutYardBend,
+    GutWeir,
+    GutLedge,
+    GutStair,
+    GutFlyer,
+    GutGargoyle,
+    GutGreat,
+    GutWheel,
+    GutStand,
+    GutPost,
+    GutBoard,
+    GutSlot,
     // 칸은 여기까지다.
 }
 

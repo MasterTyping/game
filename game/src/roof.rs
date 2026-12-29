@@ -1,6 +1,8 @@
 //! 새 1층 "너새의 지붕"의 모습. 자리와 부딪히는 것은 `sim::roof`가, 모형의 크기는 `assets/scans/village.py`가 정한다.
 //! 바위산이 두른 버려진 마을이다. 풀과 숲과 산처럼 닿지 않는 것만 여기서 더한다.
 
+pub mod gutter;
+
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::LazyLock;
 
@@ -28,7 +30,7 @@ pub const THEME: Theme = Theme {
 
 const RIDGES: [Shape; 8] = [VilRidge0, VilRidge1, VilRidge2, VilRidge3, VilRidge4, VilRidge5, VilRidge6, VilRidge7];
 /// 멀리 두른 산. 그림자의 범위에 걸치면 마을을 통째로 가리므로 그림자를 드리우지 않는다. 낮은 풀의 그림자는 보이지 않으면서 비싸다.
-pub const SHADELESS: &[Shape] = &[VilGrassA, VilGrassB, VilGrassC, VilRidge0, VilRidge1, VilRidge2, VilRidge3, VilRidge4, VilRidge5, VilRidge6, VilRidge7, VilCastle, VilCastleCrag];
+pub const SHADELESS: &[Shape] = &[VilGrassA, VilGrassB, VilGrassC, VilRidge0, VilRidge1, VilRidge2, VilRidge3, VilRidge4, VilRidge5, VilRidge6, VilRidge7, VilCastle, VilCastleCrag, GutFoot];
 
 /// 가늘거나 낮아 사람을 가리지 않으므로 비우지 않는 것. 반만 비우면 불만 허공에 남는다.
 pub const WHOLLY: &[Shape] = &[VilLamp, VilLampGlass, VilShrine];
@@ -105,7 +107,7 @@ const KIT: &[(Shape, &str)] = &[
 ];
 
 pub const WORKS: Works = Works {
-    kits: &[(include_bytes!("../assets/scans/village.glb"), KIT), (include_bytes!("../assets/scans/yard.glb"), &[(VilYard, "VilYard")])],
+    kits: &[(include_bytes!("../assets/scans/village.glb"), KIT), (include_bytes!("../assets/scans/yard.glb"), &[(VilYard, "VilYard")]), (include_bytes!("../assets/scans/gutter.glb"), gutter::PARTS)],
     standing: &[],
     plain: &[],
     jutting: &[],
@@ -119,6 +121,7 @@ pub fn form(shape: Shape) -> Option<u32> {
     let n = shape as u32;
     match shape {
         VilLampGlass | VilCastleLights => None,
+        _ if (GutShellLow as u32..=GutSlot as u32).contains(&n) => Some(SCAN),
         _ if (VilRidge0 as u32..=VilYard as u32).contains(&n) => Some(EARTH),
         _ if (VilTree as u32..VilRidge0 as u32).contains(&n) => Some(LEAF),
         _ if (VilHouse as u32..VilTree as u32).contains(&n) => Some(SCAN),
@@ -257,6 +260,7 @@ fn weeds(out: &mut Vec<Instance>) {
 }
 
 pub fn decor(out: &mut Vec<Instance>, _: &Level) {
+    gutter::decor(out);
     for thing in things() {
         let turn = Quat::from_rotation_y(thing.turn);
         put(out, shape(&thing), thing.at, turn, if thing.kind == Kind::Crag { Vec3::new(0.85, 1.55, 0.85) } else { Vec3::ONE });
@@ -331,7 +335,10 @@ pub fn decor(out: &mut Vec<Instance>, _: &Level) {
 }
 
 /// 방 바깥을 두르는 숲과 바위와 산과 성. `only`가 지나간 뒤에 불려 방에서 멀어도 지워지지 않는다.
-pub fn surround(out: &mut Vec<Instance>) {
+pub fn surround(out: &mut Vec<Instance>, room: Option<usize>) {
+    if room == Some(1) {
+        return gutter::surround(out);
+    }
     put(out, VilYard, AXIS, Quat::IDENTITY, Vec3::ONE);
     for ridge in RIDGES {
         // 마을 가까이로는 물러나고 낮아, 능선 위로 하늘이 넓게 보인다.
@@ -400,6 +407,9 @@ fn pulley(out: &mut Vec<Instance>, foot: Vec3, to: Vec3, (size, angle): (f32, f3
 
 /// 밧줄에 매단 돌판과 거기서 다리까지 이어진 줄, 떨어지는 돌, 종탑 위의 도개교. 모두 문이 열린 정도 하나를 따라 움직여 줄과 다리가 어긋나지 않는다.
 pub fn machines(out: &mut Vec<Instance>, world: &World, links: &Links, t: f32, time: f32) {
+    if world.room() == Some(1) {
+        return gutter::machines(out, world, links, t, time);
+    }
     let level = &world.level;
     let rope = |out: &mut Vec<Instance>, line: &[Vec3]| line.windows(2).for_each(|p| devices::cord(out, CordRope, p[0], p[1], 1.0));
     let gate = |group: usize| level.gates.iter().filter(move |g| g.group == group);
@@ -483,6 +493,9 @@ pub fn heading(at: Vec3) -> Quat {
 
 /// 두레박의 밧줄과 마을의 공기.
 fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
+    if world.room() == Some(1) {
+        return gutter::scene(out, world, time, t);
+    }
     let Some(floor) = &world.level.floor else { return };
     let flames: Vec<Vec3> = LAMPS.iter().map(|at| *at + FLAME).collect();
     for (n, at) in flames.iter().enumerate() {
@@ -510,5 +523,6 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
 
 /// 이정표가 선 자리. 다시 시작한 사람의 등 뒤가 아니라 길의 안쪽 옆에 세워 카메라를 막지 않는다.
 pub fn shrine(n: usize, at: Vec3) -> Vec3 {
-    [Vec3::new(9.9, 0.0, -5.1), spot(14.6, 305.0, at.y), spot(14.6, 434.0, at.y), spot(14.6, 546.0, at.y)][n]
+    let village = [Vec3::new(9.9, 0.0, -5.1), spot(14.6, 305.0, at.y), spot(14.6, 434.0, at.y), spot(14.6, 546.0, at.y)];
+    village.into_iter().chain(sim::roof::gutter::lanterns()).nth(n).unwrap_or(at)
 }

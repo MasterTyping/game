@@ -544,6 +544,10 @@ fn doorway(out: &mut Vec<Instance>, world: &World, foot: Vec3, turn: Quat, color
 
 /// 방과 방을 잇는 문. 스위치로 여는 문은 스위치와 같은 색이다.
 fn passages(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t: f32) {
+    // 바위 문 사이는 저절로 건너므로 빛나는 문을 세우지 않는다.
+    if floor.place == Place::Roof {
+        return;
+    }
     for door in &floor.passages {
         let color = door.group.map_or(hex(0x7fe9f5), group_color);
         for (at, way) in door.ends {
@@ -1484,7 +1488,7 @@ pub fn actors(
     for s in world.level.switches.iter().filter(|s| matches!(s.kind, SwitchKind::Orb(_)) && s.on_until == 0 && world.place() != Place::Roof) {
         rooms::orb_film(&mut out, s.pos, time);
     }
-    for b in world.level.blocks.iter().filter(|b| b.look == Look::Barrier) {
+    for b in world.level.blocks.iter().filter(|b| b.look == Look::Barrier && world.place() != Place::Roof) {
         // 유리는 창살보다 얇아야 쇠가 뿌옇게 묻히지 않는다.
         let (turn, [wide, tall, _]) = devices::flat(b.half);
         out.push(Instance { form: PANE, ..instance(Box, b.center, b.rot * turn, Vec3::new(wide, tall, 0.04), Vec4::new(0.55, 0.78, 0.92, 0.09), GLOW) });
@@ -1593,7 +1597,7 @@ pub(crate) fn blocks(out: &mut Vec<Instance>, world: &World, links: &Links) {
                 devices::seal(&mut rig, element, b.half, world.tick as f32 * DT)
             }
             Look::Sealed(Element::Water) => devices::lotus(&mut rig, world.tick as f32 * DT),
-            Look::Barrier if world.level.gates.iter().any(|g| g.block == n) => rooms::lattice(out, b),
+            Look::Barrier if world.place() != Place::Roof && world.level.gates.iter().any(|g| g.block == n) => rooms::lattice(out, b),
             Look::Sealed(Element::Earth) | Look::Barrier | Look::Unseen | Look::Stage | Look::Tray | Look::Ghost | Look::Ball(_) => {}
         }
         if outer(b) {
@@ -1626,6 +1630,8 @@ fn switches(out: &mut Vec<Instance>, world: &World, links: &Links, (t, time): (f
                     let turned = worn::cranked(links.age(n, t).filter(|_| on).unwrap_or(if on { f32::MAX } else { 0.0 }));
                     worn::winch(rig.out, (VilPost, VilWheel), (at - Vec3::Y * 0.9, roof::heading(at)), (Vec3::new(0.0, 1.05, 0.26), 0.8), (turned, on), time);
                 }
+                // 둘째 방의 바퀴는 `roof::gutter`가 그린다.
+                SwitchKind::Orb(_) | SwitchKind::Vane if world.place() == Place::Roof && s.group >= sim::roof::gutter::WIND => {}
                 SwitchKind::Orb(_) if world.place() == Place::Roof => roof::gear(rig.out, at, on, time),
                 SwitchKind::Touch => garden::lock(rig.out, s.group, at, on, time),
                 SwitchKind::Orb(skill) => {

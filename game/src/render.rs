@@ -646,7 +646,9 @@ impl Renderer {
         let shadow_size = SHADOWS[self.graphics.shadow as usize];
         // 나눠 볼 때는 제 사람만, 함께 보면 둘 다다.
         let own = |n: usize| -> [Vec4; 2] { std::array::from_fn(|i| if shots.len() == 1 || i == n { heroes[i] } else { Vec4::ZERO }) };
-        let flares: Vec<Lamp> = instances.iter().filter_map(crate::fx::lamp).collect();
+        // 날씨가 있는 새 층에서는 기술의 빛이 돌을 네온빛으로 물들이지 않게 빛깔과 세기를 누른다.
+        let calm = |l: Lamp| if mood.weather.is_some() { Lamp { color: l.color.lerp(Vec3::splat(l.color.element_sum() / 3.0), 0.8) * 0.3, ..l } } else { l };
+        let flares: Vec<Lamp> = instances.iter().filter_map(crate::fx::lamp).map(calm).collect();
         for (n, &(View { scene: buffer, .. }, (pose, (at, size)))) in shots.iter().enumerate() {
             // 셰이더는 앞에서부터 센 만큼만 읽는다. 촛불과 자리를 다투지 않아 터질 때마다 촛불이 꺼지지 않는다.
             let mut lit = [[Vec4::ZERO; 2]; LAMPS + FLARES];

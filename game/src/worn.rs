@@ -147,6 +147,23 @@ pub fn leaf(out: &mut Vec<Instance>, foot: Vec3, (high, wide): (f32, f32), near:
     }
 }
 
+/// 바람이 두 사람에게 옮겨 간 순간. 잎이 감겨 오르다 흩어진다. `age`는 틱이다.
+pub fn breeze(out: &mut Vec<Instance>, at: Vec3, age: f32, seed: u32) {
+    let p = age / 78.0;
+    if p >= 1.0 {
+        return;
+    }
+    let fade = ((p * 8.0).min(1.0) * (1.0 - p) * 2.0).min(1.0);
+    fx::swirl(out, at + Vec3::Y * (0.8 * p - 0.3), Quat::IDENTITY, 0.8 + 1.4 * p, 1.6, 0.6 * fade);
+    for i in 0..18u32 {
+        let luck = |k: u32| random(seed.wrapping_add(i * 11 + k));
+        let a = luck(0) * TAU + p * (5.0 + 4.0 * luck(1));
+        let spot = at + Quat::from_rotation_y(a) * Vec3::X * (0.5 + (0.6 + 1.8 * luck(2)) * p) + Vec3::Y * (2.6 * p * luck(3) + 0.8 * luck(4) - 0.8);
+        let turn = Quat::from_rotation_y(a) * Quat::from_rotation_z(p * 14.0 * luck(5)) * Quat::from_rotation_x(luck(6) * TAU);
+        out.push(instance(WindLeaf, spot, turn, Vec3::splat((0.18 + 0.12 * luck(7)) * fade.max(0.01)), hex([0x7a5a34, 0x6a6238, 0x8a4f2c][i as usize % 3]).extend(1.0), PLAIN));
+    }
+}
+
 /// 닳은 금속 동전. 제 빛을 내지 않고 등불과 하늘만 받는다.
 pub fn coin(out: &mut Vec<Instance>, at: Vec3, time: f32) {
     let turn = Quat::from_rotation_y(time * 1.2 + at.x);

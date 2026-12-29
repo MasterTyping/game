@@ -345,7 +345,8 @@ impl World {
 
     /// `i`번 사람이 지금 쓸 수 있는 원소. 고르는 차례다.
     pub fn elements(&self, i: usize) -> impl Iterator<Item = Element> {
-        ELEMENTS.into_iter().filter(move |e| self.casts(i) && self.party.skills.contains(&e.skill()))
+        let only = self.level.floor.as_ref().and_then(|f| f.only);
+        ELEMENTS.into_iter().filter(move |e| self.casts(i) && self.party.skills.contains(&e.skill()) && only.is_none_or(|o| o == *e))
     }
 
     /// 지금 고른 원소. 아직 배우지 않은 것을 가리키면 배운 것 가운데 첫째다.
@@ -370,7 +371,9 @@ impl World {
         }
         let mut locked = None;
         let was = self.element(i);
-        if let Some(pick) = input.pick.filter(|_| input.pick != before.pick) {
+        if self.level.floor.as_ref().is_some_and(|f| f.only.is_some()) {
+            // 한 원소만 쓰는 층에서는 고를 것이 없고, 다른 층에서 고른 것도 그대로 남는다.
+        } else if let Some(pick) = input.pick.filter(|_| input.pick != before.pick) {
             if self.elements(i).any(|e| e == pick) { self.heroes[i].element = pick } else { locked = Some(pick.skill()) }
         } else if input.next && !before.next {
             let known: Vec<Element> = self.elements(i).collect();
@@ -508,7 +511,7 @@ impl World {
     }
 
     /// 앞쪽 바닥. 움직이는 것과 가시 이랑 위에는 아무것도 세울 수 없다.
-    fn ahead(&self, i: usize, reach: [f32; 2]) -> Option<Vec3> {
+    fn ahead<const N: usize>(&self, i: usize, reach: [f32; N]) -> Option<Vec3> {
         let p = self.players[i].as_ref().filter(|p| p.ground.is_some())?;
         reach.into_iter().find_map(|far| {
             let over = p.pos + p.facing * far + Vec3::Y * 0.4;
@@ -583,7 +586,7 @@ impl World {
     }
 
     fn whirl(&mut self, i: usize) -> bool {
-        let Some(at) = self.ahead(i, [2.5, 1.2]) else { return false };
+        let Some(at) = self.ahead(i, [2.5, 1.2, 0.0]) else { return false };
         let until = self.lasts(WHIRL_TICKS);
         let born = self.tick;
         let wind = Wind { pos: at, radius: WHIRL_RADIUS, height: WHIRL_HEIGHT, group: None, on: true, anyone: true };

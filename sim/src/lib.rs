@@ -1614,7 +1614,8 @@ impl World {
             // 거친 벽이 없는 층에서는 벽차기를 떠올릴 일이 없다.
             Some((n, false)) if kicks && self.level.blocks.iter().any(|b| b.look == Look::Rough) => Some((Event::Slip, p.pos - n * RADIUS)),
             Some((_, true)) if !kicks => Some((Event::Locked(Skill::WallKick), p.pos)),
-            _ => (wasted && !doubles).then_some((Event::Locked(Skill::DoubleJump), p.pos)),
+            // 두 번 뛰기를 가르치지 않는 새 층에서는 잠긴 기술이 있다고 알리지 않는다.
+            _ => (wasted && !doubles && self.level.floor.as_ref().is_none_or(|f| f.only.is_none())).then_some((Event::Locked(Skill::DoubleJump), p.pos)),
         };
         let refusal = refusal.filter(|_| p.refused == 0);
         if refusal.is_some() {
@@ -1693,7 +1694,9 @@ impl World {
 
     /// 입을 옷. 원소 스킬을 쓰는 곳에서는 고른 원소이고, 나머지에서는 무기의 원소다.
     pub fn worn(&self, i: usize) -> Option<Element> {
-        self.element(i).or(WEAPONS[self.heroes[i].weapon].bubble.element)
+        // 힘이 한 쌍뿐인 새 층에서는 사람의 모습 그대로다.
+        let plain = self.level.floor.as_ref().is_some_and(|f| f.only.is_some());
+        self.element(i).filter(|_| !plain).or(WEAPONS[self.heroes[i].weapon].bubble.element)
     }
 
     fn wield(&mut self, i: usize, weapon: usize) {

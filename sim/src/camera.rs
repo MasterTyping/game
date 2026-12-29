@@ -1268,7 +1268,7 @@ mod tests {
                 for (x, z) in steps(b.half.x).flat_map(|x| steps(b.half.z).map(move |z| (x, z))) {
                     let p = b.center + Vec3::new(x, b.half.y + 0.51, z);
                     let Some(here) = floor.zone(p, None).filter(|_| solid.iter().all(|c| c.push_out(p, 0.45).is_none())) else { continue };
-                    if place == Place::Roof && nearest(&crate::roof::ROAD, p).1.distance(p) > 6.0 {
+                    if place == Place::Roof && nearest(crate::roof::track(p), p).1.distance(p) > 6.0 {
                         continue;
                     }
                     let free = solid.iter().filter_map(|b| b.ray(p, Vec3::Y * 6.5)).fold(6.5f32, |low, (t, _)| low.min(t * 6.5 - 0.5)).min(reach);

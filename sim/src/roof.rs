@@ -1,4 +1,4 @@
-//! 새 1층 "너새의 지붕". 설계는 `docs/REMAKE.md` 7장이고, 다른 층이 다 될 때까지 `--place=Roof`로만 연다. 지금은 첫 방뿐이다.
+//! 새 1층 "너새의 지붕". 설계는 `docs/REMAKE.md` 7장이고, 다른 층이 다 될 때까지 `--place=Roof`로만 연다. 지금은 두 방이고, 둘째 방은 `gutter`에 있다.
 //!
 //! 산골 마을과 종탑: 비 갠 저녁, 우물가에서 깨어 돌담 사이의 굽은 길을 지난다. 골목 끝의 벽을 차고 올라 비계에 서고, 집들의 지붕을 밟으며 교회를 감아 올라 종루로 넘는다.
 //! 처음부터 보이는 것은 종탑 꼭대기에 선 도개교와 그 너머의 성이다. 탑의 문은 막혔으니 지붕을 돌아 올라가 다리를 내려야 한다. 장치의 규칙은 하나다: 밧줄에 매단 돌판에 몸을 실으면 줄이 이어진 다리가 움직인다.
@@ -16,7 +16,9 @@ use crate::rooms::{Bot, plate, slide};
 use crate::rpg::Skill;
 use crate::{Input, RADIUS, World};
 
-pub const SPANS: [[f32; 2]; 1] = [[0.0, 48.0]];
+pub mod gutter;
+
+pub const SPANS: [[f32; 2]; 2] = [[0.0, 48.0], [90.0, 150.0]];
 /// 교회 마당의 가운데와, 숲이 시작되어 더 나갈 수 없는 반지름.
 pub const AXIS: Vec3 = Vec3::new(24.0, 0.0, 0.0);
 pub const WALL: f32 = 26.0;
@@ -349,8 +351,13 @@ fn road(shot: Shot) -> View {
     View::Chase { way: Way::Road(&ROAD), shot }
 }
 
+/// 이정표 `at`에서 다시 시작하는 사람이 서도록 옮긴 자리. 그 사람은 이정표 옆의 길 위에 선다.
+fn camp(at: Vec3) -> Vec3 {
+    at - Vec3::new(1.4, 0.0, 1.0)
+}
+
 pub(crate) fn level() -> Level {
-    let mut l = Level::rooms(Place::Roof, &SPANS, SPANS[0][1]);
+    let mut l = Level::rooms(Place::Roof, &SPANS, SPANS[1][1]);
     let v = Vec3::new;
     let ([gate, tower], [f, r], [g, s]) = (walls(), ways(START), ways(END));
     let deck = tower.with_y(BELFRY);
@@ -431,14 +438,11 @@ pub(crate) fn level() -> Level {
     let leaps = [454.5, 502.5].map(|a| on(WALK, a, 2.2));
     let pairs = [470.0, 484.0].into_iter().flat_map(|a| [-1.6, 1.6].map(|off| on(WALK + off, a, 0.9)));
     let ground = [6, 12, 19, 26].map(|n: usize| ROAD[n] + Vec3::Y * 0.9);
-    // 이정표에서 다시 시작하는 사람은 그 옆의 길 위에 선다.
-    let camp = |at: Vec3| at - v(1.4, 0.0, 1.0);
     let floor = l.floor_mut();
     floor.coins = bridge.into_iter().chain(leaps).chain(pairs).chain(ground).collect();
     floor.camps = vec![camp(AXIS + v(-16.0, 0.0, -3.6)), camp(spot(WALK, 305.0, EAVE)), camp(spot(WALK, 434.0, height(434.0))), camp(spot(WALK, 546.0, height(546.0)))];
     // 처음에도 이정표 옆에서 깨어난다. 층의 서쪽 끝에서 시작하면 화면이 숲속에 선다.
     floor.camp = Some(0);
-    floor.last = Some(OUT);
 
     l.shot(v(-4.0, BELFRY - 0.3, -28.0), v(52.0, 60.0, 28.0), road(UNDER));
     l.shot(v(-4.0, -3.0, -28.0), v(52.0, 60.0, 28.0), road(SHOT));
@@ -450,6 +454,7 @@ pub(crate) fn level() -> Level {
     let eye = [AXIS + v(-21.0, 21.0, -11.0), play.eye];
     let look = [AXIS + v(-7.4, 24.0, 15.7), play.target];
     l.floor_mut().reveals.push((0, View::Rail { run: [Vec3::ZERO; 2], eye, look, lens: play.lens }));
+    gutter::level(&mut l);
     l
 }
 
@@ -461,7 +466,7 @@ pub(crate) fn step(w: &mut World) {
         // 내려앉는 다리에 실려 가는 사람은 디딘 데가 함께 내려가므로 마지막 안전한 자리에서 잰다.
         let sinking = || w.level.ground_below(p.pos).is_some_and(|g| matches!(g.look, Look::Gate(_)));
         let from = if p.ground.is_none() { p.stood } else if sinking() { p.safe.y - RADIUS } else { continue };
-        if from > EAVE - 0.5 && p.pos.y - RADIUS < from - CATCH {
+        if from > EAVE - 0.5 && p.pos.y - RADIUS < from - CATCH && !gutter::lands(&w.level, p.pos, from) {
             w.players[n].as_mut().expect("방금 보았다").catch(solo);
         }
     }
@@ -478,9 +483,17 @@ pub(crate) fn step(w: &mut World) {
         }
     }
     let ([_, tower], g) = (walls(), ways(END)[0]);
-    if w.players.iter().flatten().all(|p| p.active() && p.pos.y > BELFRY && (p.pos - tower).dot(g) > 15.0) {
-        w.level.switches.iter_mut().filter(|s| s.group == OUT).for_each(|s| s.on_until = u32::MAX);
+    let beyond = |w: &World, along: f32| w.players.iter().flatten().all(|p| p.active() && p.pos.x < SPANS[0][1] && p.pos.y > BELFRY && (p.pos - tower).dot(g) > along);
+    // 다리 앞에서 함께하기 시작한 짝은 앞의 돌판을 밟은 적이 없다. 모두 돌판을 지나 다리에 막혀 섰으면 무게가 다 실린 것으로 친다.
+    if beyond(w, 7.4) {
+        w.level.switches.iter_mut().filter(|s| s.group == SPAN).for_each(|s| s.on_until = u32::MAX);
     }
+    if beyond(w, 15.0) {
+        w.level.switches.iter_mut().filter(|s| s.group == OUT).for_each(|s| s.on_until = u32::MAX);
+        // 바위에 난 홍예로 들어가 성벽의 홍예로 나온다. 앞만 누르고 있으면 된다.
+        w.go(crate::shop::Way::Passage(0, 1), Vec3::INFINITY, Vec3::Z);
+    }
+    gutter::step(w);
 }
 
 /// 앞만 누르고, 바닥이 끊기거나 거친 벽에 닿으면 뛴다.
@@ -490,7 +503,9 @@ fn forward(w: &World, i: usize) -> Input {
     let rough = w.level.wall_beside(p.pos).is_some_and(|(n, rough)| rough && n.dot(heading) < -0.3);
     let jump = if p.ground.is_some() {
         let toe = p.pos + heading * (0.35 + p.speed() * 0.05);
-        !p.held.jump && (rough || w.level.ground_below(toe).is_none_or(|g| g.dist > RADIUS + 1.2))
+        // 물이 넘는 둑은 뛰어오른다.
+        let weir = w.level.ground_below(p.pos + heading * (0.7 + p.speed() * 0.11) + Vec3::Y * (2.1 - RADIUS)).is_some_and(|g| g.dist < 1.0);
+        !p.held.jump && (rough || weir || w.level.ground_below(toe).is_none_or(|g| g.dist > RADIUS + 1.2))
     } else if p.wall.is_some() && p.vel.y < 2.0 {
         !p.held.jump
     } else {
@@ -515,8 +530,13 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
         }
     }
     let input = forward(w, i);
-    let off = (p.pos - nearest(&ROAD, p.pos).1).dot(w.cameras[i].right());
-    Input { stick: Vec2::new(((b.lane * 0.5 - off) * 0.3).clamp(-0.3, 0.3), 1.0), ..input }
+    let off = (p.pos - nearest(track(p.pos), p.pos).1).dot(w.cameras[i].right());
+    Input { stick: Vec2::new(((b.lane * 0.5 - off) * 0.3).clamp(-0.3, 0.3), 1.0), jump: input.jump, ..gutter::spells(w, i) }
+}
+
+/// `p`가 있는 방의 길.
+pub(crate) fn track(p: Vec3) -> &'static [Vec3] {
+    if p.x < SPANS[0][1] { &ROAD } else { &gutter::ROAD }
 }
 
 /// 다리가 다 올라와 걸렸는지.
@@ -543,31 +563,41 @@ mod tests {
         w.level.floor_mut().camp = Some(camp);
         // 이어 하는 층은 이미 둘러본 층이다.
         w.level.floor_mut().visited[0] = camp > 0;
+        w.level.floor_mut().visited[1] = camp > 4;
         if camp > 0 {
             w.party.learn(Skill::WallKick);
         }
+        if camp > 4 {
+            w.party.learn(Skill::Wind);
+        }
         w.join(who);
         let p = w.players[who].as_ref().unwrap().pos;
-        let dir = road(SHOT).dir(p);
+        let dir = View::Chase { way: Way::Road(track(p)), shot: SHOT }.dir(p);
         w.players[who].as_mut().unwrap().seat(p + dir.cross(Vec3::Y) * off, dir);
         w.cut_cameras();
         w
     }
 
-    /// 눈에서 가슴까지 가리는 것이 있는지. 나무는 줄기만 걸리지만 잎까지 본다.
+    /// 눈에서 가슴까지 가리는 것이 있는지. 나무는 줄기만 걸리지만 잎까지 보고, 이 층에서 그리지 않는 막은 세지 않는다.
     fn hides(w: &World, i: usize) -> Option<Vec3> {
         let chest = w.players[i].as_ref().unwrap().pos + Vec3::Y * 0.3;
         let eye = w.cameras[i].eye();
         let crowns = things().into_iter().filter(|t| matches!(t.kind, Kind::Tree | Kind::TreeB)).map(|t| Block { center: t.at + Vec3::Y * 6.2, half: Vec3::new(2.4, 3.8, 2.4), rot: Quat::from_rotation_y(t.turn), look: Look::Unseen });
-        let hit = w.level.blocks.iter().filter(|b| b.solid()).cloned().chain(crowns).find(|b| b.ray(eye, chest - eye).is_some_and(|(t, _)| t < 1.0) || b.push_out(eye, 0.05).is_some());
+        let hit = w.level.blocks.iter().filter(|b| b.solid() && b.look != Look::Barrier).cloned().chain(crowns).find(|b| b.ray(eye, chest - eye).is_some_and(|(t, _)| t < 1.0) || b.push_out(eye, 0.05).is_some());
         hit.map(|b| b.center)
     }
 
-    /// 앞만 누르고 뛰기만 해도 어느 이정표에서든, 옆으로 비켜 서 있었어도 떨어지지 않고 끝난다. 그동안 화면은 부드럽게 돌고 몸은 가리지 않는다.
+    /// 앞만 누르고, 둘째 방에서는 물과 턱 앞에서 바람만 더 쓴다.
+    fn press(w: &World, i: usize) -> Input {
+        let Input { stick, jump, .. } = forward(w, i);
+        Input { stick, jump, ..gutter::spells(w, i) }
+    }
+
+    /// 앞만 누르고 뛰기만 해도(둘째 방에서는 바람 네 번을 더해) 어느 이정표에서든, 옆으로 비켜 서 있었어도 떨어지지 않고 끝난다. 그동안 화면은 부드럽게 돌고 몸은 가리지 않는다.
     #[test]
-    fn forward_alone_finishes_the_room() {
+    fn forward_alone_finishes_the_floor() {
         for (who, calm) in [(0, false), (1, false), (0, true), (1, true)] {
-            for (camp, off) in (0..4).flat_map(|camp| [0.0, -1.5, 1.5].map(|off| (camp, off))) {
+            for (camp, off) in (0..7).flat_map(|camp| [0.0, -1.5, 1.5].map(|off| (camp, off))) {
                 let mut w = wake(who, camp, off, calm);
                 // 2P는 첫 화면을 다 보고, 1P는 보자마자 달린다.
                 while who == 1 && (w.reveal.is_some() || w.tick < 60) {
@@ -580,14 +610,14 @@ mod tests {
                 while after < 180 {
                     after += u32::from(w.finished.is_some());
                     let opening = w.reveal.is_some();
-                    let input = forward(&w, who);
+                    let input = press(&w, who);
                     w.step([0, 1].map(|n| if n == who { input } else { Input::IDLE }));
                     let p = w.players[who].as_ref().unwrap();
-                    assert!(p.active() && w.time() < 60 * 90, "{what} {} {}", w.tick, p.pos - AXIS);
+                    assert!(p.active() && w.time() < 60 * 150, "{what} {} {}", w.tick, p.pos - AXIS);
                     if w.paused() {
                         continue;
                     }
-                    let away = (p.pos - Vec3::Y * RADIUS - nearest(&ROAD, p.pos).1).with_y(0.0).length();
+                    let away = (p.pos - Vec3::Y * RADIUS - nearest(track(p.pos), p.pos).1).with_y(0.0).length();
                     wide = wide.max(away);
                     let (new, old) = (w.cameras[who].pose(), w.prev_cameras[who].pose());
                     // 첫 화면은 달리기 시작하면 바로 놀이의 화면으로 바뀐다.
@@ -628,10 +658,10 @@ mod tests {
                         return Bot::new(&w, i, p).walk(near);
                     }
                     let brink = i == 0 && !raised(&w, NEAR) && p.ground.is_some() && (p.pos - spot(WALK, BRIDGE[0], 7.0)).length() < 7.0;
-                    if brink { Input::IDLE } else { forward(&w, i) }
+                    if brink { Input::IDLE } else { press(&w, i) }
                 });
                 w.step(inputs);
-                assert!(w.players.iter().flatten().all(|p| p.active()) && w.time() < 60 * 120, "{calm} {} {:?}", w.tick, w.players.each_ref().map(|p| p.as_ref().unwrap().pos - AXIS));
+                assert!(w.players.iter().flatten().all(|p| p.active()) && w.time() < 60 * 180, "{calm} {} {:?}", w.tick, w.players.each_ref().map(|p| p.as_ref().unwrap().pos - AXIS));
             }
             assert_eq!(w.falls, 0);
         }
@@ -639,12 +669,12 @@ mod tests {
 
     /// 혼자서도(누구로든), 둘이서도 끝까지 간다.
     #[test]
-    fn every_party_climbs_to_the_belfry() {
+    fn every_party_reaches_the_castle_door() {
         for players in [&[0][..], &[1], &[0, 1]] {
             let mut w = enter(players);
             while w.finished.is_none() {
                 let spots: Vec<_> = w.players.iter().flatten().map(|p| p.pos).collect();
-                assert!(w.time() < 60 * 150, "{players:?} {spots:?}");
+                assert!(w.time() < 60 * 200, "{players:?} {spots:?}");
                 w.step([w.bot(0), w.bot(1)]);
             }
             println!("{players:?} {}초, 떨어짐 {}", w.finished.unwrap() / 60, w.falls);
@@ -741,7 +771,7 @@ mod tests {
         assert!(raised(&w, FAR));
     }
 
-    /// 도개교는 두 사람의 무게로만 넘어가고, 넘어간 뒤에는 서 있지 않아도 남는다. 둘 다 건너야 방이 끝난다.
+    /// 도개교는 두 사람의 무게로만 넘어가고, 넘어간 뒤에는 서 있지 않아도 남는다. 둘 다 건너야 다음 방으로 가고, 그 길은 한 번만 열린다.
     #[test]
     fn one_alone_cannot_drop_the_drawbridge() {
         let mut w = enter(&[0, 1]);
@@ -759,10 +789,32 @@ mod tests {
         assert!(raised(&w, SPAN));
         seat(&mut w, 0, 16.0);
         (0..300).for_each(|_| w.step([Input::IDLE; 2]));
-        assert!(raised(&w, SPAN) && w.finished.is_none());
+        assert!(raised(&w, SPAN) && w.room() == Some(0) && w.fade.is_none());
         seat(&mut w, 1, 16.0);
-        (0..60).for_each(|_| w.step([Input::IDLE; 2]));
-        assert!(w.finished.is_some());
+        let mut fades = 0;
+        for _ in 0..400 {
+            let before = w.fade.is_some();
+            w.step([Input::IDLE; 2]);
+            fades += u32::from(w.fade.is_some() && !before);
+        }
+        assert!(w.room() == Some(1) && fades == 1 && w.finished.is_none());
+        assert!(w.players.iter().flatten().all(|p| p.active() && p.ground.is_some() && p.facing.z > 0.99));
+    }
+
+    /// 도개교 앞에 먼저 가 있던 사람 곁에서 함께하기 시작해도, 앞만 누르면 다리가 넘어간다. 앞의 돌판은 둘 다 이미 지나쳤다.
+    #[test]
+    fn a_partner_may_join_at_the_drawbridge() {
+        for first in [0, 1] {
+            let mut w = enter(&[first]);
+            w.party.learn(Skill::WallKick);
+            let ([_, tower], g) = (walls(), ways(END)[0]);
+            w.players[first].as_mut().unwrap().seat((tower + g * 8.4).with_y(BELFRY + RADIUS), g);
+            w.cut_cameras();
+            (0..30).for_each(|_| w.step([Input::IDLE; 2]));
+            w.join(1 - first);
+            (0..60 * 10).for_each(|_| w.step([Input { stick: Vec2::Y, ..Input::IDLE }; 2]));
+            assert!(raised(&w, SPAN), "{first}");
+        }
     }
 
     /// 두레박은 바퀴를 돌릴 때까지 밑에 매달려 있다.
@@ -879,7 +931,7 @@ mod tests {
         for camp in 0..Level::of(Place::Roof).floor_mut().camps.len() {
             let mut w = wake(0, camp, 0.0, false);
             while w.finished.is_none() {
-                assert!(w.time() < 60 * 120, "{camp} {:?}", w.players[0].as_ref().map(|p| p.pos));
+                assert!(w.time() < 60 * 200, "{camp} {:?}", w.players[0].as_ref().map(|p| p.pos));
                 w.step([w.bot(0), Input::IDLE]);
             }
         }

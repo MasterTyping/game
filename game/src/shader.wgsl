@@ -2755,7 +2755,7 @@ fn fs_light(in: Varying) -> Glow {
     return Glow(color, clamp(at.z / at.w, 0.0, 1.0));
 }
 
-// 얇은 상자의 앞면에 그리는 넓은 물. 4는 떨어지는 장막, 5는 덮고 흐르는 물, 6은 둥글게 고인 물이다. 상자의 y를 거슬러 내려가고 `part`가 빠르기다.
+// 얇은 상자의 앞면에 그리는 넓은 물. 4는 떨어지는 장막, 5는 덮고 흐르는 물, 6은 둥글게 고인 물이다. 7은 물길을 따라 휘는 자락으로, `seed`가 굽은 정도이고 `part`가 물이 달려온 길이다. 상자의 y를 거슬러 내려가고 `part`가 빠르기다.
 fn cascade(in: Varying, kind: u32, seed: f32, part: f32, strength: f32, view: vec3f) -> vec4f {
     if (abs(in.side.z) < 0.5 || dot(in.normal, view) > 0.0) {
         return vec4f(0.0);
@@ -2780,6 +2780,26 @@ fn cascade(in: Varying, kind: u32, seed: f32, part: f32, strength: f32, view: ve
         let alpha = edge * (0.16 + 0.70 * body + foam * 0.4) * smoothstep(0.0, 1.0, size.y - q.y) * smoothstep(0.0, 0.25, q.y + rag * 0.2) * strength;
         let color = mix(tint * 0.45, vec3f(0.62, 0.76, 0.80), clamp(body * body * 0.75 + foam, 0.0, 1.0));
         return vec4f(color, 1.0) * clamp(alpha, 0.0, 1.0);
+    }
+    if (kind == 7u) {
+        let bend = (seed - 0.5) * 0.5;
+        let across = p.x * size.x;
+        let along = -p.y * size.y / (1.0 + bend * across);
+        // 자락끼리 1cm씩 겹쳐야 사이가 벌어지지 않는다.
+        let half = 0.5 * size.y / (1.0 + abs(bend) * size.x * 0.5) - 0.01;
+        if (abs(along) > half + 0.01) {
+            return vec4f(0.0);
+        }
+        let run = part * 256.0 + half + along - time * 3.4;
+        let x = across + (noise(vec3f(across * 0.5, run * 0.22, 4.0)) - 0.5) * 1.1;
+        let ripple = noise(vec3f(x * 2.2, run * 0.55, 1.0)) * 0.45 + noise(vec3f(x * 5.6, run * 1.3, 9.0)) * 0.35 + noise(vec3f(x * 13.0, run * 3.2, 5.0)) * 0.2;
+        // 줄어든 물은 마루부터가 아니라 얕은 데부터 끊긴다.
+        let film = smoothstep(0.62 - 0.62 * strength, 0.92 - 0.62 * strength, ripple + 0.12);
+        let crest = smoothstep(0.56, 0.80, ripple) * min(strength * 1.2, 1.0);
+        let gleam = pow(1.0 - abs(dot(normalize(in.normal), view)), 3.0);
+        let rag = smoothstep(0.0, 0.30, side - 0.12 * ripple);
+        let color = tint * (0.34 + 0.50 * ripple) + vec3f(0.60, 0.66, 0.69) * (crest * 0.42 + gleam * 0.16);
+        return vec4f(color, 1.0) * rag * film * clamp(0.40 + 0.75 * crest + 0.25 * gleam, 0.0, 0.94) * min(strength * 1.15, 1.0);
     }
     let run = q.y - time * part * 6.0;
     let sway = noise(vec3f(q.x * 0.35, run * 0.18, 4.0)) - 0.5;

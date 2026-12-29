@@ -83,7 +83,7 @@ impl Place {
         match self {
             Place::Rooms => &[Skill::WallKick, Skill::DoubleJump, Skill::Wind, Skill::Water],
             Place::Garden => &[Skill::WallKick, Skill::DoubleJump, Skill::Beast, Skill::Wind, Skill::Water, Skill::Earth, Skill::Fire],
-            Place::Roof => &[Skill::WallKick],
+            Place::Roof => &[Skill::WallKick, Skill::Wind],
             Place::Clock => &[Skill::Pound, Skill::Hook],
             Place::Crystal => &[Skill::Hook, Skill::Dash],
             Place::Hub | Place::Heart | Place::Shop | Place::Throne => &[],
@@ -203,6 +203,8 @@ pub struct Floor {
     pub pools: Vec<Pool>,
     /// 원소 스킬이 듣는 방. 옛 층의 방은 스킬 없이 푸는 것이라 새로 지을 때 `Level::casting`으로 켠다. 보스방은 켜지 않는다.
     pub casts: Vec<usize>,
+    /// 이 층에서 쓰는 한 원소. 없으면 배운 것을 골라 쓴다.
+    pub only: Option<Element>,
     /// 값 하나로 함께 움직이는 상자들.
     pub sets: Vec<crate::turn::Set>,
     /// 사람마다 화면을 옆으로 기울일 각도(라디안). 12도를 넘지 않고, 흔들림이 적은 설정에서는 기울지 않는다.
@@ -472,6 +474,10 @@ impl Floor {
 
     /// 손이 닿는 방 문의 번호와 이쪽 끝.
     pub fn passage(&self, p: Vec3) -> Option<(usize, usize)> {
+        // 너새의 지붕에서는 둘이 다 건너면 저절로 지나고, 돌아오지 않는다.
+        if self.place == Place::Roof {
+            return None;
+        }
         let ends = self.passages.iter().enumerate().flat_map(|(n, d)| [(n, 0, d.ends[0].0), (n, 1, d.ends[1].0)]);
         ends.map(|(n, side, at)| (n, side, at.distance(p))).filter(|d| d.2 < DOOR_REACH).min_by(|a, b| a.2.total_cmp(&b.2)).map(|d| (d.0, d.1))
     }
@@ -757,6 +763,7 @@ impl Level {
             signed: false,
             spells: Spells::default(),
             pools: vec![],
+            only: None,
             casts: if matches!(place, Place::Garden | Place::Rooms) { (0..edges.len() - 1).collect() } else { vec![] },
             sets: vec![],
             bank: [0.0; 2],
