@@ -217,8 +217,10 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
         b.face(prey);
     }
     linger(a);
+    // 너새는 기와를 손에서 놓기까지 더 뜸을 들인다.
+    let late = if b.kind == Place::Roof { nest::LATE } else { 0 };
     for l in b.layers() {
-        if stage(a, l.act, l.ticks, l.level) {
+        if stage(a, l.act, l.ticks.saturating_sub(late), l.level) {
             b.over.retain(|o| o.act != l.act);
         }
     }
@@ -370,7 +372,7 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
             let far = (goal - b.pos).with_y(0.0).length() > 4.0;
             fly(b, a, goal, if far { high } else { float }, STROLL);
             if b.act != act::DRIFT {
-                if stage(a, b.act, t, b.level) {
+                if stage(a, b.act, t.saturating_sub(late), b.level) {
                     b.act(act::DRIFT);
                 }
             } else if t > b.pause() && b.over.is_empty() {

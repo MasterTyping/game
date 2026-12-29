@@ -43,6 +43,8 @@ pub const FALL: u32 = 14;
 pub const TIGHTEN: u32 = 20;
 /// 바람 부채의 날개가 내려앉는 쪽(라디안). 돌단의 다리와 바람기둥을 비킨 틈이고, 탑에 접혀 서도 서로 겹치지 않는다.
 const SAILS: [f32; 4] = [-0.6, 0.5, 2.05, 4.15];
+/// 팔랑의 씨앗보다 기와가 손을 늦게 떠나는 틱. 그림자가 생겨 떨어질 때까지는 같다.
+pub const LATE: u32 = 12;
 /// 자동 입력이 더미를 쏘러 가는 거리.
 const NEAR: f32 = 9.0;
 
@@ -177,6 +179,8 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
 
 #[cfg(test)]
 mod tests {
+    use std::cmp::Ordering;
+
     use glam::Vec2;
 
     use super::*;
@@ -286,6 +290,37 @@ mod tests {
         assert_eq!((heaps, tiles), (1, 2));
         let props = &w.level.floor_mut().props;
         assert_eq!(props.iter().map(|p| (p.kind, p.size)).collect::<Vec<_>>(), [(PropKind::Bale, STACK)]);
+    }
+
+    /// 너새의 기와는 팔랑의 씨앗보다 늦게 손을 떠나고 동작도 그만큼 늦게 끝난다. 그림자가 생겨 떨어질 때까지는 같다.
+    #[test]
+    fn tiles_leave_her_hand_later_than_seeds() {
+        for (place, level, first, end) in [(Place::Roof, 1, 22, 138), (Place::Roof, 2, 22, 182), (Place::Garden, 1, 10, 126), (Place::Garden, 2, 10, 170)] {
+            let mut w = arena(place, 0, &[0]);
+            let c = hill::center(boss(&mut w));
+            put(&mut w, 0, c + spot(3.6, 18.0));
+            w.step([Input::IDLE; 2]);
+            let b = boss(&mut w);
+            b.act(act::SEEDS);
+            (b.shield, b.level) = (0, level);
+            let (mut rocks, mut thrown, mut landed, mut last) = (0, vec![], vec![], 0);
+            for t in 1..=first + 44 * level + 82 {
+                w.step([Input::IDLE; 2]);
+                let now = w.level.floor_mut().hazards.iter().filter(|h| h.kind == HazardKind::Rock).count();
+                match now.cmp(&rocks) {
+                    Ordering::Greater => thrown.push(t),
+                    Ordering::Less => landed.push(t),
+                    Ordering::Equal => {}
+                }
+                rocks = now;
+                if boss(&mut w).act == act::SEEDS && last + 1 == t {
+                    last = t;
+                }
+            }
+            let throws: Vec<u32> = (0..level * 2 + 1).map(|n| first + 22 * n).collect();
+            assert_eq!((&thrown, last), (&throws, end), "{place:?} {level}");
+            assert_eq!(landed, throws.iter().map(|t| t + 82).collect::<Vec<_>>(), "{place:?} {level}");
+        }
     }
 
     #[test]

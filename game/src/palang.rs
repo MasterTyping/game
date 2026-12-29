@@ -3,7 +3,7 @@
 use glam::{Mat4, Quat, Vec3};
 use sim::boss::Boss;
 use sim::castle::Place;
-use sim::garden::{BLOW, act};
+use sim::garden::{BLOW, act, nest};
 
 use crate::ari::{BROW, MOUTH, SHUT, mimic};
 use crate::fx::{self, Bulk, Style};
@@ -260,10 +260,11 @@ fn moves(b: &Boss, m: &Moves, h: &mut Hands) {
             (1.0, [swing.y; 2], swing.x)
         }
         act::SEEDS => {
-            // 두 팔을 번갈아 휘두른다. 규칙은 10틱부터 22틱마다 하나씩 떨어뜨린다.
-            let last = 10.0 + 44.0 * b.level as f32;
+            // 두 팔을 번갈아 휘두른다. 규칙은 10틱부터 22틱마다 하나씩 떨어뜨린다. 너새는 팔을 든 채 더 뜸을 들인다.
+            let late = if b.kind == Place::Roof { nest::LATE as f32 } else { 0.0 };
+            let last = late + 10.0 + 44.0 * b.level as f32;
             let on = (t / 8.0).min(1.0) * (1.0 - ((t - last - 6.0) / 14.0).clamp(0.0, 1.0));
-            let beat = t + 1.0;
+            let beat = (t - late).max(-1.0) + 1.0;
             let left = (beat / 22.0) as u32 % 2 == 1;
             h.play(TOSS, beat % 22.0, on);
             h.play(TOSS_ARM, if left { 0.0 } else { beat % 22.0 }, on);

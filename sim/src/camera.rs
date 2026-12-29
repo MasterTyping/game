@@ -214,6 +214,8 @@ fn duel(place: Place) -> Shot {
         Place::Crystal => Shot { up: 8.5, aim: 0.0, ..shot },
         // 도는 섬의 바람기둥과 꽃무늬 뜰의 건너편까지 멀찍이 본다.
         Place::Heart | Place::Throne => Shot { back: 16.0, up: 8.0, ahead: 6.0, lens: 66.0, ..shot },
+        // 너새의 손과 거기서 늘어진 줄이 위쪽 상태판 밑으로 내려오게 몸보다 위를 비추고, 돌단에 가리지 않게 내려다본다. 둘을 함께 담을 때 적은 높이를 지키는 것은 `ahead`가 0보다 작은 화면뿐이다.
+        Place::Roof => Shot { back: 13.2, up: 9.0, ahead: -0.1, aim: 3.5, lens: 66.0, ..shot },
         _ => shot,
     }
 }
@@ -1634,6 +1636,55 @@ mod tests {
                 assert!(calm || lost[0] * 100 < all && lost[1] * 40 < all, "{place:?} {people}명 {lost:?}/{all}");
             }
         }
+    }
+
+    /// 너새와 싸우는 동안 머리부터 발끝까지와 두 사람이 상태판과 지도와 보스의 체력에 가리지 않고, 사람은 작아지지 않는다.
+    #[test]
+    fn the_nest_fits_under_the_panels() {
+        // 1280×720에서 잰 왼쪽 위와 오른쪽 아래. 1920×1080에서도 비율이 같다. `hud.rs`의 `status`와 `map`과 `rival`에서 옮겼다.
+        const PANELS: [[f32; 4]; 4] = [[8.0, 8.0, 388.0, 168.0], [892.0, 8.0, 1272.0, 168.0], [436.0, 8.0, 844.0, 152.0], [280.0, 656.0, 1000.0, 704.0]];
+        let spot = |pose: Pose, at: Vec3| {
+            let ahead = (pose.target - pose.eye).normalize();
+            let (right, to) = (ahead.cross(Vec3::Y).normalize(), at - pose.eye);
+            let scale = 360.0 / ((pose.lens / 2.0).to_radians().tan() * to.dot(ahead));
+            Vec2::new(640.0 + to.dot(right) * scale, 360.0 - to.dot(right.cross(ahead)) * scale)
+        };
+        let clear = |pose: Pose, at: Vec3| {
+            let p = spot(pose, at);
+            seen(pose, at) && !PANELS.iter().any(|&[west, north, east, south]| (west..east).contains(&p.x) && (north..south).contains(&p.y))
+        };
+        for phase in [0, 5] {
+            let mut w = crate::boss::tests::arena(Place::Roof, phase as usize, &[0, 1]);
+            let (mut all, mut lost, mut tall) = (0, [0; 2], vec![]);
+            for _ in 0..3600 {
+                w.step([w.bot(0), w.bot(1)]);
+                // 이 단계에 머물게 한다.
+                let Some(b) = w.level.floor_mut().boss.as_mut().filter(|b| b.awake && b.phase == phase) else { continue };
+                b.hp = b.max * (0.96 - phase as f32 / 10.0);
+                let (boss, pose) = (b.pos, w.cameras[0].pose());
+                all += 1;
+                lost[0] += u32::from(![2.0, -1.5].iter().all(|&y| clear(pose, boss + Vec3::Y * y)));
+                let bodies = [0, 1].map(|i| [-RADIUS, 1.1].map(|y| at(&w, i) + Vec3::Y * y));
+                lost[1] += u32::from(!bodies.as_flattened().iter().all(|&p| clear(pose, p)));
+                tall.extend(bodies.map(|[feet, head]| spot(pose, feet).distance(spot(pose, head))));
+            }
+            tall.sort_by(f32::total_cmp);
+            let middle = tall[tall.len() / 2];
+            println!("{}단계: 너새 {} 사람 {} / {all}, 사람의 키 {middle:.0}px", phase + 1, lost[0], lost[1]);
+            assert!(all > 3000 && lost.iter().all(|l| l * 20 < all) && middle > 50.0, "{phase} {lost:?}/{all} {middle}");
+        }
+    }
+
+    /// 마을의 방을 끝까지 지나는 동안 늘 구역의 화면을 쓴다. 보스 무대의 화면은 너새와 싸울 때만 나온다.
+    #[test]
+    fn the_village_never_borrows_the_duel() {
+        let mut w = World::new(Level::of(Place::Roof));
+        (0..2).for_each(|i| w.join(i));
+        for t in 0..60 * 300 {
+            w.step([w.bot(0), w.bot(1)]);
+            assert!(w.cameras.iter().all(|c| c.view.is_some()), "{t} {} {}", at(&w, 0), at(&w, 1));
+        }
+        assert!(w.level.floor.as_ref().unwrap().visited.iter().all(|v| *v));
     }
 
     /// 흔들림이 적은 설정에서는 시야가 늘 같고, 바뀔 때 더 천천히 옮긴다.
