@@ -792,6 +792,7 @@ impl App {
                 }
                 // 상자는 1P만 든다.
                 let carrying = i == 0 && self.world.level.crates.iter().any(|c| c.held);
+                animator.human = self.world.place() == Place::Roof;
                 animator.tick(&self.casts[i], p, carrying, won);
             }
         }
@@ -1221,8 +1222,8 @@ struct Before {
 impl Before {
     fn of(world: &World) -> Self {
         let floor = world.level.floor.as_ref();
-        // 다락의 뭉치는 밧줄과 나무라, 쇠사슬 문의 소리 대신 `roof::loft`의 소리가 난다.
-        let hemp = |group: usize| world.place() == Place::Roof && matches!(group, sim::roof::loft::BALE | sim::roof::loft::LIFT);
+        // 다락의 뭉치와 부벽의 큰 돛은 밧줄과 나무라, 쇠사슬 문의 소리 대신 저마다의 소리가 난다.
+        let hemp = |group: usize| world.place() == Place::Roof && matches!(group, sim::roof::loft::BALE | sim::roof::loft::LIFT | sim::roof::flyer::GREAT);
         Self {
             place: world.place(),
             tick: world.tick,

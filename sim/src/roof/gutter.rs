@@ -321,7 +321,7 @@ mod tests {
         let mut w = World::new(Level::of(Place::Roof));
         w.story = false;
         w.level.floor_mut().camp = Some(4);
-        w.level.floor_mut().visited = vec![true; 3];
+        w.level.floor_mut().visited = vec![true; 4];
         players.iter().for_each(|&i| w.join(i));
         w.cut_cameras();
         w

@@ -66,8 +66,10 @@ const INWARD: f32 = 0.4;
 const CORNER: f32 = 6.0;
 /// `Way::Road`에서 이만큼 앞의 점을 겨눈다. 짧으면 화면이 흔들리고 길면 모퉁이를 질러 간다.
 const PURSUE: f32 = 4.0;
-/// `Way::Road`에서 가까운 자리를 찾을 때 길이 발밑일 때와 머리 위일 때 높이의 차이에 곱한다. 뛰어올라도 위를 지나는 길로 옮겨 붙지 않는다.
-const STOREY: [f32; 2] = [2.5, 6.0];
+/// 겨눈 점이 길을 따라 이보다 가까우면 그만큼 더 앞을 본다.
+const AHEAD: f32 = 3.0;
+/// `Way::Road`에서 가까운 자리를 찾을 때 머리 위의 길까지 높이의 차이에 곱한다. 뛰어올라도 위를 지나는 길로 옮겨 붙지 않는다.
+const STOREY: f32 = 6.0;
 /// 길을 벗어나 방향이 갑자기 바뀌어도 한 틱에 이만큼(라디안)만 돈다.
 const TURN: f32 = 0.08;
 /// 보스 쪽으로 도는 정도. 옆으로 이만큼(m) 떨어질 때까지, 앞으로 이만큼 있는 셈으로 친다. 순간 이동을 해도 천천히 돈다.
@@ -277,15 +279,20 @@ impl Way {
             Way::Road(points) => {
                 let (leg, mut at) = nearest(points, p);
                 let mut left = PURSUE;
+                // 내리막 위로 뛴 몸은 겨눈 점을 앞지르기도 한다. 그래도 길이 가는 쪽을 본다.
+                let face = |to: Vec3, leg: Vec3| {
+                    let (to, leg) = ((to - p).with_y(0.0), leg.with_y(0.0).normalize_or_zero());
+                    (to + leg * (AHEAD - to.dot(leg)).max(0.0)).try_normalize().unwrap_or(now)
+                };
                 for &next in &points[leg + 1..] {
                     let step = (next - at).with_y(0.0).length();
                     if step >= left {
-                        return (at.lerp(next, left / step) - p).with_y(0.0).try_normalize().unwrap_or(now);
+                        return face(at.lerp(next, left / step), next - at);
                     }
                     (left, at) = (left - step, next);
                 }
                 let last = points[points.len() - 1] - points[points.len() - 2];
-                (at + last.with_y(0.0).normalize_or_zero() * left - p).with_y(0.0).try_normalize().unwrap_or(now)
+                face(at + last.with_y(0.0).normalize_or_zero() * left, last)
             }
             Way::Round { axis, turn } => {
                 let way = (axis - p).with_y(0.0);
@@ -304,14 +311,13 @@ impl Way {
 
 /// 꺾은 길에서 `p`에 가장 가까운 마디의 번호와 그 위의 점.
 pub(crate) fn nearest(points: &[Vec3], p: Vec3) -> (usize, Vec3) {
-    let tall = Vec3::new(1.0, STOREY[0], 1.0);
     let spots = points.windows(2).map(|w| {
-        let (leg, to) = ((w[1] - w[0]) * tall, (p - w[0]) * tall);
+        let (leg, to) = (w[1] - w[0], p - w[0]);
         w[0].lerp(w[1], (to.dot(leg) / leg.length_squared().max(1e-6)).clamp(0.0, 1.0))
     });
     let far = |at: &Vec3| {
         let off = p - at;
-        (off * Vec3::new(1.0, STOREY[usize::from(off.y < 0.0)], 1.0)).length_squared()
+        (off * Vec3::new(1.0, if off.y < 0.0 { STOREY } else { 1.0 }, 1.0)).length_squared()
     };
     spots.enumerate().min_by(|a, b| far(&a.1).total_cmp(&far(&b.1))).expect("길은 두 점보다 길다")
 }
@@ -1300,8 +1306,8 @@ mod tests {
                 let steps = |half: f32| (0..=((half * 2.0 - 0.8) / 1.5) as usize).map(move |n| 0.4 - half + n as f32 * 1.5);
                 for (x, z) in steps(b.half.x).flat_map(|x| steps(b.half.z).map(move |z| (x, z))) {
                     let off = Vec3::new(x, b.half.y + 0.51, z);
-                    // 문이 비스듬한 셋째 방은 큰 상자까지 돌아가 있어, 돌리지 않으면 허공을 잰다.
-                    let p = b.center + if place == Place::Roof && floor.room(b.center) == 2 { b.rot * off } else { off };
+                    // 문이 비스듬한 셋째 방과 둥근 넷째 방은 큰 상자까지 돌아가 있어, 돌리지 않으면 허공을 잰다.
+                    let p = b.center + if place == Place::Roof && floor.room(b.center) >= 2 { b.rot * off } else { off };
                     let Some(here) = floor.zone(p, None).filter(|_| solid.iter().all(|c| c.push_out(p, 0.45).is_none())) else { continue };
                     if place == Place::Roof && nearest(crate::roof::track(p), p).1.distance(p) > 6.0 {
                         continue;

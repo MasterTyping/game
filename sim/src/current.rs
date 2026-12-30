@@ -188,7 +188,7 @@ fn along(points: &[Vec3], at: f32) -> Vec3 {
 }
 
 /// 점들을 지나는 부드러운 곡선을 `STEP`마다 끊는다. 점 사이가 고르지 않아도 꼬이지 않는 구심 캣멀롬 곡선이다.
-fn smooth(points: &[Vec3]) -> Vec<Vec3> {
+pub(crate) fn smooth(points: &[Vec3]) -> Vec<Vec3> {
     let last = points.len() - 1;
     let end = |a: Vec3, b: Vec3| a * 2.0 - b;
     let get = |n: isize| match n {

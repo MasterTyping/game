@@ -623,7 +623,9 @@ fn learned(ui: &mut Ui, world: &World, mine: &[usize], devices: [Option<Device>;
         ui.scroll(Vec2::new(p.x - wide.x / 2.0, top), wide, open, k, Vec4::ONE.with_w(fade));
         // 아직 풀리지 않은 데의 글자는 보이지 않는다.
         let shown = |low: f32| ((top + wide.y * open - 8.0 * k - low) / (12.0 * k)).clamp(0.0, 1.0) * fade;
-        headline(ui, skill.name(), p, 34.0 * k, shown(p.y + 40.0 * k), Align::Center);
+        // 다시 만드는 층에서는 사람의 모습 그대로 구르고 난다.
+        let name = if skill == Skill::Beast && world.place() == Place::Roof { "구르기와 활공" } else { skill.name() };
+        headline(ui, name, p, 34.0 * k, shown(p.y + 40.0 * k), Align::Center);
         p.y += 52.0 * k;
         for (i, key) in &keys {
             let i = *i;

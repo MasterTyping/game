@@ -30,7 +30,7 @@ pub const LOOPS: usize = 11;
 pub const BALE: usize = 12;
 /// 회오리가 뭉치를 들어 올린 정도.
 pub const LIFT: usize = 13;
-const DOOR: usize = 14;
+pub(super) const DOOR: usize = 14;
 
 /// 큰 그물이 놓인 `g`와 반폭, 늘어졌을 때와 팽팽할 때의 높이.
 pub const NET: [f32; 2] = [3.5, 13.5];
@@ -340,7 +340,6 @@ pub(super) fn level(l: &mut Level) {
     let floor = l.floor_mut();
     floor.coins.extend(coins());
     floor.camps.extend([at(-31.0, 0.0, 0.0), on(37.0), on(93.0)].map(camp));
-    floor.last = Some(DOOR);
 
     let zone = |l: &mut Level, middle: Vec3, half: Vec3, view: View| l.shot(middle - half, middle + half, view);
     zone(l, at(-32.0, 0.0, 3.0) + Vec3::X * 2.0, v(7.0, 4.0, 4.0), road(Shot { up: 0.9, aim: 2.6, ..UNDER }));
@@ -368,7 +367,7 @@ fn coins() -> [Vec3; 8] {
 
 /// 떨어지는 것이 아니라 바로 밑의 길로 내려서는 중인지. 기둥과 들보는 길이 아니다.
 pub(super) fn lands(l: &Level, p: Vec3, from: f32) -> bool {
-    p.x > SPANS[2][0] && l.ground_below(p).is_some_and(|g| g.look == Look::Stage && p.y - g.dist > from - DROP)
+    (SPANS[2][0]..SPANS[3][0]).contains(&p.x) && l.ground_below(p).is_some_and(|g| g.look == Look::Stage && p.y - g.dist > from - DROP)
 }
 
 /// 떨어진 사람이 다시 설 자리를 달려 뛸 만큼 물린다. 그물에서는 가운데의, 팽팽해져도 그 위인 높이다.
@@ -495,6 +494,7 @@ pub(super) fn step(w: &mut World) {
     }
     if w.players.iter().flatten().all(|p| { let at = local(p.pos); p.active() && at.z > 28.5 && at.y > 22.0 }) {
         w.level.switches.iter_mut().filter(|s| s.group == DOOR).for_each(|s| s.on_until = u32::MAX);
+        w.go(crate::shop::Way::Passage(2, 1), Vec3::INFINITY, Vec3::Z);
     }
 }
 
@@ -528,7 +528,7 @@ mod tests {
         let mut w = World::new(Level::of(Place::Roof));
         w.story = false;
         w.level.floor_mut().camp = Some(camp);
-        w.level.floor_mut().visited = vec![true; 3];
+        w.level.floor_mut().visited = vec![true; 4];
         w.party.learn(Skill::Wind);
         players.iter().for_each(|&i| w.join(i));
         w.cut_cameras();
@@ -664,7 +664,7 @@ mod tests {
                             w.party.learn(Skill::DoubleJump);
                         }
                         let mut hands = [Hand::new(off, tau, n % 2 == 0), Hand::new(-off * 0.6, tau, n % 2 == 0)];
-                        while w.finished.is_none() {
+                        while w.room() == Some(2) {
                             assert!(w.time() < 60 * 40, "{camp} {players:?} {off} {tau} {:?}", players.iter().map(|&i| body(&w, i)).collect::<Vec<_>>());
                             let mut inputs = [Input::IDLE; 2];
                             players.iter().for_each(|&i| inputs[i] = hands[i].input(&w, i));
@@ -673,7 +673,7 @@ mod tests {
                                 assert!(player(&w, i).active(), "{camp} {players:?} {off} {tau} {}틱 {}", w.tick, body(&w, i));
                             }
                         }
-                        slow = slow.max(w.finished.unwrap());
+                        slow = slow.max(w.time());
                     }
                 }
             }
@@ -1054,7 +1054,7 @@ mod tests {
         }
     }
 
-    /// 먼저 온 사람은 앞을 누른 채 짝을 기다려도 떨어지지 않고, 짝이 다 와야 끝난다.
+    /// 먼저 온 사람은 앞을 누른 채 짝을 기다려도 떨어지지 않고, 짝이 다 와야 다음 방으로 간다.
     #[test]
     fn the_first_at_the_door_waits_safely() {
         for lat in [-2.5, 0.0, 2.5] {
@@ -1063,11 +1063,11 @@ mod tests {
             w.cut_cameras();
             for t in 0..600 {
                 w.step([Input { jump: t % 40 < 20, ..AHEAD }, Input::IDLE]);
-                assert!(player(&w, 0).active() && w.finished.is_none() && feet(&w, 0) > SILL - 0.1, "{lat} {t} {}", body(&w, 0));
+                assert!(player(&w, 0).active() && w.room() == Some(2) && feet(&w, 0) > SILL - 0.1, "{lat} {t} {}", body(&w, 0));
             }
             seat(&mut w, 1, at(29.5, 0.0, SILL), G);
-            (0..20).for_each(|_| w.step([Input::IDLE; 2]));
-            assert!(w.finished.is_some());
+            (0..120).for_each(|_| w.step([Input::IDLE; 2]));
+            assert_eq!(w.room(), Some(3));
         }
     }
 
@@ -1209,9 +1209,9 @@ mod tests {
     #[test]
     fn the_coins_lie_on_the_way_of_a_clean_run() {
         let mut w = enter(&[0], 7);
-        let left = |w: &World| w.level.floor.as_ref().unwrap().coins.iter().filter(|c| c.x > SPANS[2][0]).copied().collect::<Vec<_>>();
+        let left = |w: &World| w.level.floor.as_ref().unwrap().coins.iter().filter(|c| (SPANS[2][0]..SPANS[3][0]).contains(&c.x)).copied().collect::<Vec<_>>();
         assert_eq!(left(&w).len(), 8);
-        while w.finished.is_none() {
+        while w.room() == Some(2) {
             assert!(w.time() < 60 * 40);
             let input = w.bot(0);
             w.step([input, Input::IDLE]);

@@ -83,7 +83,7 @@ impl Place {
         match self {
             Place::Rooms => &[Skill::WallKick, Skill::DoubleJump, Skill::Wind, Skill::Water],
             Place::Garden => &[Skill::WallKick, Skill::DoubleJump, Skill::Beast, Skill::Wind, Skill::Water, Skill::Earth, Skill::Fire],
-            Place::Roof => &[Skill::WallKick, Skill::Wind, Skill::DoubleJump],
+            Place::Roof => &[Skill::WallKick, Skill::Wind, Skill::DoubleJump, Skill::Beast],
             Place::Clock => &[Skill::Pound, Skill::Hook],
             Place::Crystal => &[Skill::Hook, Skill::Dash],
             Place::Hub | Place::Heart | Place::Shop | Place::Throne => &[],

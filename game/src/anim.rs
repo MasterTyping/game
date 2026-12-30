@@ -887,6 +887,8 @@ pub struct Animator {
     /// 공을 짚고 버티는 정도와, 마지막으로 짚은 공의 가운데까지.
     brace: f32,
     ball: Vec3,
+    /// 다시 만드는 층에서는 구르거나 날 때도 사람의 모습 그대로다.
+    pub human: bool,
     /// 변신을 유지할 남은 틱.
     wild: u32,
     /// 고양이가 뛰어오른 정도.
@@ -953,6 +955,7 @@ impl Animator {
             lift: 0.0,
             brace: 0.0,
             ball: Vec3::NEG_Z,
+            human: false,
             wild: 0,
             leap: 0.0,
             airborne: 0,
@@ -1348,7 +1351,9 @@ impl Animator {
             Special::Strength => p.rolling || p.dash > 0,
             Special::Glide => p.gliding,
         };
-        self.wild = if changing {
+        self.wild = if self.human {
+            0
+        } else if changing {
             // 대시한 고양이는 곧 아이로 돌아와 발을 버틴다.
             if p.rolling || p.gliding { HOLD } else { 2 }
         } else if carrying || p.hook.is_some() || p.pounding || self.roar.is_some() || !p.active() || self.due > 0 {

@@ -29,6 +29,7 @@
 | `scans/village.glb`의 계단, 난간, 두레박틀, 가로등, 등집, 통나무 더미, 이끼 둔덕, 바위, 산의 모양 | [Mystic Twilight Timber Village – A Breathtaking Fantasy Village Environment](https://www.fab.com/listings/f2514540-ed7b-443c-bf35-7f21a5e77cbd) | karaman | Fab 스탠다드. 모양만 쓰고 그림은 위 파일의 것을 입혔다(`scans/village.py`) |
 | `scans/gutter.glb`의 들보와 통나무, 돌과 나무의 그림 | [ElderBoom Hollow Massive Medieval Village Environment](https://www.fab.com/listings/e12de9d5-be28-40df-a387-42ae6f84e05c) | karaman | Fab 스탠다드. 돌의 모양은 새로 지었다(`scans/gutter.py`) |
 | `scans/loft.glb`의 들보와 통나무, 돌과 나무의 그림 | [ElderBoom Hollow Massive Medieval Village Environment](https://www.fab.com/listings/e12de9d5-be28-40df-a387-42ae6f84e05c) | karaman | Fab 스탠다드. 돌과 그물과 밧줄의 모양은 새로 지었다(`scans/loft.py`) |
+| `scans/flyer.glb`의 들보와 통나무, 돌과 나무의 그림 | [ElderBoom Hollow Massive Medieval Village Environment](https://www.fab.com/listings/e12de9d5-be28-40df-a387-42ae6f84e05c) | karaman | Fab 스탠다드. 돌의 모양과 돛은 새로 지었다(`scans/flyer.py`) |
 | `scans/yard.glb` | 직접 만듦 | 이 저장소의 것 | `scans/yard.py`로 짓는다 |
 | `skin.png` | `skin.py`로 그림 | 직접 제작 | |
 
