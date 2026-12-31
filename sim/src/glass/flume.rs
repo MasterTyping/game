@@ -660,7 +660,7 @@ fn steer(w: &World, i: usize) -> Option<Input> {
         return on.then(|| b.walk(out().0));
     }
     // 먼저 뭍에 닿은 사람은 문 앞에서 뛰지 않고 짝을 기다린다.
-    if !on && far > WEIR + 12.0 && p.ground.is_some() {
+    if !on && far > WEIR + 12.0 {
         return Some(b.walk(out().0));
     }
     // 물막이 앞에서 쐐기를 친다. 배에 탄 사람은 짝이 없을 때만 내린다.
