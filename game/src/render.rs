@@ -4,6 +4,7 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
+use std::thread::JoinHandle;
 
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec2, Vec3, Vec4};
@@ -15,7 +16,7 @@ use crate::door::{Doors, Veil};
 use crate::hall::{Lamp, Mood};
 use crate::post::{self, Glow, HDR, Post, SHADE};
 use crate::settings::{DETAILS, Graphics, SHADOWS};
-use crate::shapes::{self, Meshes, ROOF, SHELL, Shape, Vertex};
+use crate::shapes::{self, COMMON, Meshes, PACKS, ROOF, SHELL, Shape, Vertex};
 use crate::ui::{self, ATLAS_SIZE, Quad};
 
 // `Instance::material` 값. 셰이더와 같아야 한다.
@@ -289,6 +290,56 @@ struct Art {
     shadow_sampler: Sampler,
 }
 
+/// 부를 때만 올리는 모형 한 묶음(`shapes::PACKS`)의 정점과 텍스처. 화면마다 제 텍스처를 묶은 `main_group`이 따로 있다.
+struct Pack {
+    vertices: Buffer,
+    indices: Buffer,
+    ranges: Vec<Range<u32>>,
+    textures: TextureView,
+    groups: [BindGroup; 2],
+}
+
+enum Slot {
+    Away,
+    /// 놀이를 멈추지 않게 따로 떼어 읽는 중이다.
+    Coming(JoinHandle<Cargo>),
+    Here(Pack),
+}
+
+/// GPU에 다 올려 두어, 그리는 쪽에서는 잇기만 하면 되는 묶음.
+struct Cargo {
+    vertices: Buffer,
+    indices: Buffer,
+    ranges: Vec<Range<u32>>,
+    spheres: Vec<Vec4>,
+    hulls: Vec<Hull>,
+    textures: TextureView,
+}
+
+fn cargo(n: usize, device: &Device, queue: &Queue) -> Cargo {
+    let Meshes { vertices: mesh, ranges, mut textures } = shapes::pack(n);
+    // 안개는 텍스처 묶음의 맨 끝 장에서 구름을 읽는다. 없으면 인물에게만 다른 안개가 낀다.
+    textures.push(image::load_from_memory(RELIEFS[RELIEFS.len() - 1]).expect("텍스처를 읽을 수 없습니다").into_rgba8());
+    let (vertices, order) = weld(&mesh, &ranges);
+    let part = |r: &Range<u32>| &mesh[r.start as usize..r.end as usize];
+    let buffer = |bytes: &[u8], usage| {
+        let buffer = device.create_buffer(&BufferDescriptor { label: None, size: bytes.len() as u64, usage: usage | BufferUsages::COPY_DST, mapped_at_creation: false });
+        queue.write_buffer(&buffer, 0, bytes);
+        buffer
+    };
+    Cargo {
+        spheres: ranges.iter().map(|r| sphere(part(r))).collect(),
+        hulls: ranges.iter().map(|r| hull(part(r))).collect(),
+        vertices: buffer(bytemuck::cast_slice(&vertices), BufferUsages::VERTEX),
+        indices: buffer(bytemuck::cast_slice(&order), BufferUsages::INDEX),
+        textures: hang(device, queue, textures.len(), textures.into_iter().map(halves), TextureFormat::Rgba8UnormSrgb),
+        ranges,
+    }
+}
+
+/// 아직 올리지 않은 도형을 감싼 공. 어느 화면에도 걸리지 않아 그리는 목록에 들지 않는다.
+const ABSENT: Vec4 = Vec4::new(0.0, 0.0, 0.0, f32::NEG_INFINITY);
+
 pub struct Renderer {
     /// 그림 파일로 저장할 때는 창이 없다.
     surface: Option<Surface<'static>>,
@@ -310,6 +361,7 @@ pub struct Renderer {
     /// 도형마다 감싼 공의 가운데와 반지름.
     spheres: Vec<Vec4>,
     hulls: Vec<Hull>,
+    packs: [Slot; PACKS.len()],
     instances: Buffer,
     bones: Buffer,
     color: TextureView,
@@ -378,8 +430,10 @@ impl Renderer {
             })
         };
         let Meshes { vertices: mesh, ranges: shapes, mut textures } = shapes::build();
-        let spheres = shapes.iter().map(|r| sphere(&mesh[r.start as usize..r.end as usize])).collect();
-        let hulls = shapes.iter().map(|r| hull(&mesh[r.start as usize..r.end as usize])).collect();
+        assert_eq!(shapes.len(), COMMON, "늘 올리는 도형은 묶음의 도형보다 앞에 있어야 합니다");
+        let packed = PACKS.iter().map(|p| p.1.len()).sum();
+        let spheres = shapes.iter().map(|r| sphere(&mesh[r.start as usize..r.end as usize])).chain(std::iter::repeat_n(ABSENT, packed)).collect();
+        let hulls = shapes.iter().map(|r| hull(&mesh[r.start as usize..r.end as usize])).chain(std::iter::repeat_n(((Vec3::ZERO, Vec3::ZERO), false), packed)).collect();
         let (mesh, order) = weld(&mesh, &shapes);
         let vertices = buffer(size_of_val(&mesh[..]), BufferUsages::VERTEX);
         queue.write_buffer(&vertices, 0, bytemuck::cast_slice(&mesh));
@@ -510,6 +564,7 @@ impl Renderer {
             shapes,
             spheres,
             hulls,
+            packs: [const { Slot::Away }; PACKS.len()],
             instances,
             bones,
             color,
@@ -558,6 +613,46 @@ impl Renderer {
         // 새로 만든 그림은 검게 시작하므로, 끈 빛 번짐이 남지 않는다.
         self.resize(self.config.width, self.config.height);
         self.views = views(&self.device, &self.passes, &self.art, &self.bones, &self.depth, graphics);
+        for n in 0..self.packs.len() {
+            let Slot::Here(pack) = &self.packs[n] else { continue };
+            let groups = self.groups(&pack.textures);
+            if let Slot::Here(pack) = &mut self.packs[n] {
+                pack.groups = groups;
+            }
+        }
+    }
+
+    /// 묶음의 텍스처를 화면마다의 `main_group`처럼 묶는다.
+    fn groups(&self, textures: &TextureView) -> [BindGroup; 2] {
+        self.views.each_ref().map(|v| main_group(&self.device, &self.passes, &self.art, textures, (&v.scene, &v.shadow, &self.bones)))
+    }
+
+    /// `wanted`인 묶음만 올려 두고 나머지는 내린다. 다 읽을 때까지 그 도형은 그리지 않는다. `wait`이면 다 읽을 때까지 멈춰 기다린다. 그릴 수 있게 된 묶음을 돌려준다.
+    pub fn fetch(&mut self, wanted: [bool; PACKS.len()], wait: bool) -> [bool; PACKS.len()] {
+        for (n, wanted) in wanted.into_iter().enumerate() {
+            if !wanted && !matches!(self.packs[n], Slot::Away) {
+                self.packs[n] = Slot::Away;
+                let first = PACKS[..n].iter().map(|p| p.1.len()).sum::<usize>() + COMMON;
+                self.spheres[first..first + PACKS[n].1.len()].fill(ABSENT);
+            } else if wanted && matches!(self.packs[n], Slot::Away) {
+                self.packs[n] = Slot::Coming(std::thread::spawn({
+                    let (device, queue) = (self.device.clone(), self.queue.clone());
+                    move || cargo(n, &device, &queue)
+                }));
+            }
+        }
+        for n in 0..self.packs.len() {
+            if !matches!(&self.packs[n], Slot::Coming(job) if wait || job.is_finished()) {
+                continue;
+            }
+            let Slot::Coming(job) = std::mem::replace(&mut self.packs[n], Slot::Away) else { continue };
+            let Cargo { vertices, indices, ranges, spheres, hulls, textures } = job.join().expect("모형을 읽을 수 없습니다");
+            let first = PACKS[..n].iter().map(|p| p.1.len()).sum::<usize>() + COMMON;
+            self.spheres[first..first + spheres.len()].copy_from_slice(&spheres);
+            self.hulls[first..first + hulls.len()].copy_from_slice(&hulls);
+            self.packs[n] = Slot::Here(Pack { vertices, indices, ranges, groups: self.groups(&textures), textures });
+        }
+        self.packs.each_ref().map(|slot| matches!(slot, Slot::Here(_)))
     }
 
     /// 창에 그린다. 그릴 수 없는 상태면 `false`.
@@ -694,7 +789,7 @@ impl Renderer {
                 // 좁은 렌즈에서는 먼 것도 크게 보인다.
                 let speck = (SPECK / half(LENS)).max(SPECK_PIXELS / size.y) * half(pose.lens);
                 // 값표의 글자는 작은 도형을 모은 것이라 획이 빠지면 안 된다.
-                let small = |i: &Instance| i.shape >= Shape::OakTree as u32 || i.shape == Shape::Bush as u32 || i.shape == Shape::Flower as u32;
+                let small = |i: &Instance| (Shape::OakTree as u32..COMMON as u32).contains(&i.shape) || i.shape == Shape::Bush as u32 || i.shape == Shape::Flower as u32;
                 let large = |i: &Instance, at: Vec3, reach: f32| faces(i, pose.eye) && (!small(i) || reach > at.distance(pose.eye) * speck);
                 let gaps = gaps(pose.eye, own);
                 let mut lists: [Vec<usize>; 5] = Default::default();
@@ -735,7 +830,7 @@ impl Renderer {
             for (pipeline, group, draws) in [(&self.passes.shadow, &view.shadow_group, &draws[0]), (&self.passes.leaf, &view.leaf_group, &draws[1])] {
                 pass.set_pipeline(pipeline);
                 pass.set_bind_group(0, group, &[]);
-                self.draw_shapes(&mut pass, draws);
+                self.draw_shapes(&mut pass, draws, None);
             }
         }
         let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
@@ -755,24 +850,23 @@ impl Renderer {
             }),
             ..Default::default()
         });
-        for (&(view, (_, (at, size))), [near, solid, odd, clear, light]) in shots.iter().zip(&lists) {
+        for (n, (&(view, (_, (at, size))), [near, solid, odd, clear, light])) in shots.iter().zip(&lists).enumerate() {
             pass.set_viewport(at.x, at.y, size.x, size.y, 0.0, 1.0);
-            pass.set_bind_group(0, &view.main_group, &[]);
             for pipeline in [&self.passes.carve, &self.passes.fill] {
                 pass.set_pipeline(pipeline);
-                self.draw_shapes(&mut pass, near);
+                self.draw_shapes(&mut pass, near, Some(n));
             }
             for (pipeline, closed) in [(&self.passes.closed, true), (&self.passes.solid, false)] {
                 pass.set_pipeline(pipeline);
-                self.draw_shapes(&mut pass, solid.iter().filter(|d| d.closed == closed));
+                self.draw_shapes(&mut pass, solid.iter().filter(|d| d.closed == closed), Some(n));
             }
             pass.set_pipeline(&self.passes.main);
-            self.draw_shapes(&mut pass, odd);
+            self.draw_shapes(&mut pass, odd, Some(n));
             pass.set_pipeline(&self.passes.clear);
-            self.draw_shapes(&mut pass, clear);
+            self.draw_shapes(&mut pass, clear, Some(n));
             pass.set_pipeline(&self.passes.light);
             pass.set_bind_group(0, &view.light_group, &[]);
-            self.draw_shapes(&mut pass, light);
+            self.draw_shapes(&mut pass, light, None);
         }
         drop(pass);
         let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
@@ -848,12 +942,27 @@ impl Renderer {
         }
     }
 
-    fn draw_shapes<'a>(&self, pass: &mut RenderPass, draws: impl IntoIterator<Item = &'a Draw>) {
-        pass.set_vertex_buffer(0, self.vertices.slice(..));
+    /// `view`는 텍스처를 읽는 차례에서 몇 번째 화면인지다. 묶음의 도형은 제 버퍼와 텍스처로 바꿔 끼우고 그린다.
+    fn draw_shapes<'a>(&self, pass: &mut RenderPass, draws: impl IntoIterator<Item = &'a Draw>, view: Option<usize>) {
         pass.set_vertex_buffer(1, self.instances.slice(..));
-        pass.set_index_buffer(self.indices.slice(..), IndexFormat::Uint32);
+        let mut last = None;
         for Draw { shape, range, .. } in draws {
-            pass.draw_indexed(self.shapes[*shape as usize].clone(), 0, range.clone());
+            let packed = shapes::packed(*shape);
+            let (vertices, indices, part, groups) = match packed.map(|(pack, n)| (&self.packs[pack], n)) {
+                None => (&self.vertices, &self.indices, &self.shapes[*shape as usize], None),
+                Some((Slot::Here(p), n)) => (&p.vertices, &p.indices, &p.ranges[n], Some(&p.groups)),
+                Some(_) => continue,
+            };
+            let from = Some(packed.map(|p| p.0));
+            if last != from {
+                last = from;
+                pass.set_vertex_buffer(0, vertices.slice(..));
+                pass.set_index_buffer(indices.slice(..), IndexFormat::Uint32);
+                if let Some(view) = view {
+                    pass.set_bind_group(0, groups.map_or(&self.views[view].main_group, |g| &g[view]), &[]);
+                }
+            }
+            pass.draw_indexed(part.clone(), 0, range.clone());
         }
     }
 }
@@ -1146,12 +1255,27 @@ fn sun_view(sun: Vec3, shadow_size: u32, Pose { eye, target, .. }: Pose) -> Mat4
 
 /// 크기가 같은 네모난 텍스처를 작은 크기까지 줄여 가며 한 묶음으로 올린다.
 pub fn upload(device: &Device, queue: &Queue, textures: Vec<image::RgbaImage>, format: TextureFormat) -> TextureView {
-    let side = textures[0].width();
-    let levels = side.ilog2() + 1;
+    hang(device, queue, textures.len(), textures.into_iter().map(halves), format)
+}
+
+/// 제 크기부터 한 점이 될 때까지 반씩 줄인 그림들.
+fn halves(picture: image::RgbaImage) -> Vec<image::RgbaImage> {
+    let side = picture.width();
+    let mut levels = vec![picture];
+    for level in 1..=side.ilog2() {
+        levels.push(image::imageops::resize(&levels[level as usize - 1], side >> level, side >> level, image::imageops::FilterType::Triangle));
+    }
+    levels
+}
+
+/// 다 줄여 둔 그림 `count`장을 한 묶음으로 올린다.
+fn hang(device: &Device, queue: &Queue, count: usize, layers: impl Iterator<Item = Vec<image::RgbaImage>>, format: TextureFormat) -> TextureView {
+    let mut layers = layers.peekable();
+    let side = layers.peek().expect("그림이 없습니다")[0].width();
     let texture = device.create_texture(&TextureDescriptor {
         label: None,
-        size: Extent3d { width: side, height: side, depth_or_array_layers: textures.len() as u32 },
-        mip_level_count: levels,
+        size: Extent3d { width: side, height: side, depth_or_array_layers: count as u32 },
+        mip_level_count: side.ilog2() + 1,
         sample_count: 1,
         dimension: TextureDimension::D2,
         format,
@@ -1159,20 +1283,17 @@ pub fn upload(device: &Device, queue: &Queue, textures: Vec<image::RgbaImage>, f
         view_formats: &[],
         texture_binding_view_dimension: None,
     });
-    for (layer, mut picture) in textures.into_iter().enumerate() {
-        for mip_level in 0..levels {
-            let size = side >> mip_level;
-            if mip_level > 0 {
-                picture = image::imageops::resize(&picture, size, size, image::imageops::FilterType::Triangle);
-            }
+    for (layer, levels) in layers.enumerate() {
+        for (mip_level, picture) in levels.iter().enumerate() {
+            let size = picture.width();
             queue.write_texture(
                 TexelCopyTextureInfo {
                     texture: &texture,
-                    mip_level,
+                    mip_level: mip_level as u32,
                     origin: Origin3d { x: 0, y: 0, z: layer as u32 },
                     aspect: TextureAspect::All,
                 },
-                &picture,
+                picture,
                 TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size * 4), rows_per_image: None },
                 Extent3d { width: size, height: size, depth_or_array_layers: 1 },
             );
@@ -1333,20 +1454,25 @@ fn views(device: &Device, passes: &Passes, art: &Art, bones: &Buffer, depth: &Te
                 BindGroupEntry { binding: 5, resource: bones.as_entire_binding() },
             ],
         }));
-        let main_group = device.create_bind_group(&BindGroupDescriptor {
-            label: None,
-            layout: &passes.main.get_bind_group_layout(0),
-            entries: &[
-                BindGroupEntry { binding: 0, resource: scene.as_entire_binding() },
-                BindGroupEntry { binding: 1, resource: BindingResource::TextureView(&shadow) },
-                BindGroupEntry { binding: 2, resource: BindingResource::Sampler(&art.shadow_sampler) },
-                BindGroupEntry { binding: 3, resource: BindingResource::TextureView(&art.textures) },
-                BindGroupEntry { binding: 4, resource: BindingResource::Sampler(&art.picture_sampler) },
-                BindGroupEntry { binding: 5, resource: bones.as_entire_binding() },
-            ],
-        });
+        let main_group = main_group(device, passes, art, &art.textures, (&scene, &shadow, bones));
         let shade_group = shade_group(device, &passes.shade, &scene, depth);
         View { scene, shadow, shadow_group, leaf_group, main_group, light_group, shade_group }
+    })
+}
+
+/// 색을 칠하는 파이프라인이 읽는 것. 텍스처만 묶음마다 다르다.
+fn main_group(device: &Device, passes: &Passes, art: &Art, textures: &TextureView, (scene, shadow, bones): (&Buffer, &TextureView, &Buffer)) -> BindGroup {
+    device.create_bind_group(&BindGroupDescriptor {
+        label: None,
+        layout: &passes.main.get_bind_group_layout(0),
+        entries: &[
+            BindGroupEntry { binding: 0, resource: scene.as_entire_binding() },
+            BindGroupEntry { binding: 1, resource: BindingResource::TextureView(shadow) },
+            BindGroupEntry { binding: 2, resource: BindingResource::Sampler(&art.shadow_sampler) },
+            BindGroupEntry { binding: 3, resource: BindingResource::TextureView(textures) },
+            BindGroupEntry { binding: 4, resource: BindingResource::Sampler(&art.picture_sampler) },
+            BindGroupEntry { binding: 5, resource: bones.as_entire_binding() },
+        ],
     })
 }
 

@@ -612,6 +612,17 @@ impl Skeleton {
         bones[hips] * self.bound(hips) * Mat4::from_translation(self.rest("Hips")) * scabbard(pull)
     }
 
+    /// 엉덩이 관절에서 `at`만큼 떨어진 허리띠의 틀. `bones`는 `Look::bones`다.
+    pub fn belt(&self, bones: &[Mat4], at: Vec3) -> Mat4 {
+        let hips = self.joint("Hips");
+        bones[hips] * self.bound(hips) * Mat4::from_translation(self.rest("Hips") + at)
+    }
+
+    /// 곧게 섰을 때의 `Look::bones`.
+    pub fn upright(&self) -> Vec<Mat4> {
+        self.joints.iter().map(|j| j.rest * j.inverse_bind).collect()
+    }
+
     /// 오른손에 쥔 무기의 자리. `bones`는 `Look::bones`다.
     pub fn wand(&self, bones: &[Mat4]) -> Mat4 {
         let hand = self.joint("HandR");

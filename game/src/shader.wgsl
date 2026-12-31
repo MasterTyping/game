@@ -1445,7 +1445,9 @@ fn candles(at: vec3f, normal: vec3f, mirror: vec3f, gloss: f32) -> Candles {
         sum.lit += light * clamp((dot(normal, way) + 0.3) / 1.3, 0.0, 1.0);
         if (gloss > 0.2) {
             // 겨우 젖은 데서 뚝 끊기면 벽에 금가루가 앉은 듯하다.
-            sum.spark += light * pow(max(dot(mirror, way), 0.0), 90.0) * 6.0 * min((gloss - 0.2) * 12.0, 1.0);
+            // 고인 물은 거울이라 불꽃이 제 크기로 작게 맺힌다. 넓게 번지면 땅에 불덩이가 굴러다니는 듯하다.
+            let sharp = mix(90.0, 1400.0, smoothstep(0.80, 0.90, gloss));
+            sum.spark += light * pow(max(dot(mirror, way), 0.0), sharp) * 6.0 * min((gloss - 0.2) * 12.0, 1.0);
         }
     }
     return sum;
@@ -3558,6 +3560,13 @@ fn photo(in: Varying, s: Surface, at: Slopes, picture: vec3f, round: vec3f, view
         above = mix(above, outside(normalize(vec3f(mirror.x, max(mirror.y, 0.02), mirror.z))), skin.pool);
     }
     color += above * edge * mix(0.55 * skin.sheen, 1.0, skin.pool);
+    if (in.form == DRY) {
+        // 낮은 해를 바로 받은 밝은 살갗과 옷이 노랗게 타서 이목구비와 주름이 사라지지 않게, 밝은 데만 눌러 담는다.
+        let peak = max(color.r, max(color.g, color.b));
+        if (peak > 0.40) {
+            color *= (0.40 + 0.53 * (1.0 - exp((0.40 - peak) / 0.90))) / peak;
+        }
+    }
     return sunken(faded(clamp(color, vec3f(0.0), vec3f(1.0)), in.world, view, far), in.world, view);
 }
 

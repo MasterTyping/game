@@ -15,8 +15,10 @@ use crate::{clock, crystal, devices, dressing, forms, fx, garden, golem, hall, h
 use crate::fx::{Bulk, Style};
 use crate::anim::{self, Animator, Cast, FILM, FILM_RISE, RING};
 use crate::critters::Critters;
+use crate::folk::Folk;
 use crate::forms::{Body, Form};
 use crate::lang::tr;
+use crate::lantern::{self, Lantern};
 use crate::links::{self, Links};
 use crate::hud::COLORS;
 use crate::puppet::{Puppet, Stage, Troupe};
@@ -1453,7 +1455,7 @@ pub fn actors(
     animators: &[Animator; 2],
     forms: &[Form; 2],
     (troupe, puppet): (&Troupe, &Puppet),
-    (critters, links): (&Critters, &Links),
+    (critters, folk, links, lanterns): (&Critters, &Folk, &Links, &[Lantern; 2]),
     (held, idle): (&[(u32, u32)], f32),
 ) -> (Vec<Instance>, Vec<Mat4>) {
     let mut out = vec![];
@@ -1496,6 +1498,7 @@ pub fn actors(
     }
     fruits(&mut out, world, time, t);
     critters.draw(&mut Stage { out: &mut out, bones: &mut bones }, world, t);
+    folk.draw(&mut Stage { out: &mut out, bones: &mut bones }, world, t);
     for e in world.level.enemies.iter().filter(|e| e.nest) {
         // 다시 나오는 적의 둥지
         Rig::new(&mut out, e.home - Vec3::Y * 0.6, Quat::from_rotation_y(e.home.x)).lucent(Nest, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
@@ -1505,7 +1508,7 @@ pub fn actors(
     let mut rings = [None; 2];
     for (i, p) in players() {
         let first = out.len();
-        rings[i] = Some((player(&mut out, &mut bones, world, (i, p), t, &casts[i], (&animators[i], &forms[i])), animators[i].wait()));
+        rings[i] = Some((player(&mut out, &mut bones, world, (i, p), t, &casts[i], (&animators[i], &forms[i], lanterns)), animators[i].wait()));
         crate::heart::model::echo(&mut out, first, world, p);
     }
     // 반투명한 것은 불투명한 것을 모두 그린 뒤에 그린다. 막은 버블보다 나중이다.
@@ -1781,6 +1784,46 @@ fn film(out: &mut Vec<Instance>, e: &Enemy, ball: &Orb, curl: f32, t: f32, time:
     }
 }
 
+/// 몸이 보는 쪽. 공을 밀 때는 스틱이 아니라 공을 본다.
+fn turned(p: &Player, look: &crate::anim::Look) -> Quat {
+    facing(p.sliding.map_or(p.facing * (1.0 - look.push.length()) + look.push, |n| -n))
+}
+
+/// 두 틱 사이의 `t`에서 `i`번째 사람의 몸을 세우는 행렬. 구르고 눕고 도는 것까지 들어 있다.
+pub fn posture(world: &World, (i, p): (usize, &Player), t: f32, look: &crate::anim::Look) -> Mat4 {
+    let time = (world.tick as f32 + t) * DT;
+    let mut rot = Quat::IDENTITY;
+    let cat = look.beast && i == 0;
+    if cat {
+        // 네 발로 달리므로 구르거나 기울지 않는다.
+    } else if let Some(g) = p.grind.filter(|g| g.on || g.flip != [0.0; 2]) {
+        // 비탈을 따라 눕고 옆으로 선다. 옆 가닥으로는 그쪽으로 한 바퀴 돌며 넘어간다.
+        let slope = world.trip().map_or(0.0, |t| t.course.way(t.far).y.asin()).clamp(-0.8, 0.8);
+        rot *= Quat::from_rotation_x(slope) * Quat::from_rotation_z(-0.4 * g.lean + TAU * (g.flip[0] + (g.flip[1] - g.flip[0]) * t)) * Quat::from_rotation_y(0.85);
+    } else if p.sliding.is_some() {
+        // 손과 발이 벽에 닿아 있다.
+    } else if p.kicking() {
+        rot *= Quat::from_rotation_x(-0.7);
+    } else if p.ride.is_some() {
+        // 공 위에서 기우뚱거린다.
+        rot *= Quat::from_rotation_z((time * 5.0).sin() * 0.09) * Quat::from_rotation_x((time * 3.3).sin() * 0.05);
+    } else if p.rolling {
+        rot *= Quat::from_rotation_x(-time * p.speed() / RADIUS);
+    } else if p.flip > 0 {
+        // 웅크린 가운데가 가장 빠르고, 몸을 펴면서 느려진다.
+        let part = 1.0 - (p.flip as f32 - t).max(0.0) / FLIP_TICKS as f32;
+        rot *= Quat::from_rotation_x(-TAU * (1.0 - (1.0 - part).powf(1.9)));
+    } else if p.gliding {
+        // 배를 아래로 하고 바람에 흔들린다.
+        rot *= Quat::from_rotation_z((time * 2.6).sin() * 0.10) * Quat::from_rotation_x(-1.05 + (time * 3.7).sin() * 0.05);
+    } else if p.hook.is_some() {
+        rot *= Quat::from_rotation_x(-0.8);
+    } else if p.dash > 0 {
+        rot *= Quat::from_rotation_x(-0.45);
+    }
+    look.stand(p.prev_pos.lerp(p.pos, t), turned(p, look), rot)
+}
+
 /// 1P와 2P. 구르거나 활공하면 고양이와 새로 변신한다. 모형과 뼈대는 `assets/wanderers.py`와 `assets/heroes.py`가 만든다.
 /// 공격이 나올 자리를 돌려준다.
 fn player(
@@ -1790,15 +1833,13 @@ fn player(
     (i, p): (usize, &Player),
     t: f32,
     cast: &Cast,
-    (animator, form): (&Animator, &Form),
+    (animator, form, lanterns): (&Animator, &Form, &[Lantern; 2]),
 ) -> Vec3 {
     let pos = p.prev_pos.lerp(p.pos, t);
     let time = (world.tick as f32 + t) * DT;
     shadow(out, world, pos, 1.1);
     let look = animator.look(cast, t);
-    // 공을 밀 때는 스틱이 아니라 공을 본다.
-    let face = facing(p.sliding.map_or(p.facing * (1.0 - look.push.length()) + look.push, |n| -n));
-    let mut rot = Quat::IDENTITY;
+    let face = turned(p, &look);
     if p.dash > 0 || p.launched > 0 {
         // 대시와 튀어 나가기가 끄는 빛.
         let color = hex(if p.dash > 0 { 0xffe14d } else { 0x6ff2ff });
@@ -1839,36 +1880,8 @@ fn player(
     if let Some((at, size, age)) = animator.marks().2 {
         fx::slam(out, at, size, age + t);
     }
-    let cat = look.beast && i == 0;
-    if cat {
-        // 네 발로 달리므로 구르거나 기울지 않는다.
-    } else if let Some(g) = p.grind.filter(|g| g.on || g.flip != [0.0; 2]) {
-        // 비탈을 따라 눕고 옆으로 선다. 옆 가닥으로는 그쪽으로 한 바퀴 돌며 넘어간다.
-        let slope = world.trip().map_or(0.0, |t| t.course.way(t.far).y.asin()).clamp(-0.8, 0.8);
-        rot *= Quat::from_rotation_x(slope) * Quat::from_rotation_z(-0.4 * g.lean + TAU * (g.flip[0] + (g.flip[1] - g.flip[0]) * t)) * Quat::from_rotation_y(0.85);
-    } else if p.sliding.is_some() {
-        // 손과 발이 벽에 닿아 있다.
-    } else if p.kicking() {
-        rot *= Quat::from_rotation_x(-0.7);
-    } else if p.ride.is_some() {
-        // 공 위에서 기우뚱거린다.
-        rot *= Quat::from_rotation_z((time * 5.0).sin() * 0.09) * Quat::from_rotation_x((time * 3.3).sin() * 0.05);
-    } else if p.rolling {
-        rot *= Quat::from_rotation_x(-time * p.speed() / RADIUS);
-    } else if p.flip > 0 {
-        // 웅크린 가운데가 가장 빠르고, 몸을 펴면서 느려진다.
-        let part = 1.0 - (p.flip as f32 - t).max(0.0) / FLIP_TICKS as f32;
-        rot *= Quat::from_rotation_x(-TAU * (1.0 - (1.0 - part).powf(1.9)));
-    } else if p.gliding {
-        // 배를 아래로 하고 바람에 흔들린다.
-        rot *= Quat::from_rotation_z((time * 2.6).sin() * 0.10) * Quat::from_rotation_x(-1.05 + (time * 3.7).sin() * 0.05);
-    } else if p.hook.is_some() {
-        rot *= Quat::from_rotation_x(-0.8);
-    } else if p.dash > 0 {
-        rot *= Quat::from_rotation_x(-0.45);
-    }
     let part = form.part(t);
-    let model = look.stand(pos, face, rot);
+    let model = posture(world, (i, p), t, &look);
     let first = bones.len() as u32 + 1;
     bones.extend(&look.bones);
     let shape = [[One, Cat], [Two, Bird]][i][usize::from(look.beast)];
@@ -1890,6 +1903,9 @@ fn player(
     }
     let first = out.len();
     body.wear(out);
+    for (k, lantern) in lanterns.iter().enumerate().filter(|&(k, _)| lantern::wearer(world, k) == Some(i)) {
+        lantern.draw(out, bones, (i, k), &cast.kid, model, (&look, t));
+    }
     if struck {
         out[first..].iter_mut().filter(|i| i.material == HERO).for_each(|i| i.color = Vec4::new(9.0, 0.6, 0.45, 1.0));
     }

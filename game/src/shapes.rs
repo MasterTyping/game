@@ -1303,6 +1303,36 @@ pub enum Shape {
     NeosaeNeedle,
     NeosaeReel,
     // 칸은 여기까지다.
+    // 여기부터는 `PACKS`에 담아 부를 때만 올린다. 늘 맨 끝이어야 한다.
+    SeogiHead,
+    Seogi,
+    SeogiGear,
+    SeogiLedger,
+    SeogiMug,
+    SeogiChest,
+    JangyeoHead,
+    Jangyeo,
+    JangyeoGear,
+    JangyeoBar,
+    JangyeoKey,
+    DangmokHead,
+    Dangmok,
+    DangmokGear,
+    DangmokHammer,
+    DangmokClapper,
+    DangmokPlates,
+    ByeotnwiHead,
+    Byeotnwi,
+    ByeotnwiGear,
+    ByeotnwiStaff,
+    ByeotnwiLamp,
+    ByeotnwiRing,
+    // 두 사람의 허리등과 그것을 거는 쇠걸이
+    LampArm,
+    LampRound,
+    LampRoundPane,
+    LampSquare,
+    LampSquarePane,
 }
 
 /// 앞에서만 보이는 벽과 천장. `ROOF`는 그 가운데 천장이다.
@@ -1387,6 +1417,67 @@ pub const THIEF: &[u8] = include_bytes!("../assets/thief.glb");
 pub const CLOUD: &[u8] = include_bytes!("../assets/cloud.glb");
 pub const ARI: &[u8] = include_bytes!("../assets/ari.glb");
 pub const NEOSAE: &[u8] = include_bytes!("../assets/neosae.glb");
+/// 부를 때만 따로 올리는 묶음. 앞의 넷은 `sim::folk::Who`의 차례고, 끝의 것은 허리등이다. 안에서는 `Shape`의 차례와 같다.
+pub static PACKS: [(&[u8], &[(Shape, &str)]); 5] = [
+    (include_bytes!("../assets/seogi.glb"), &[
+        (Shape::SeogiHead, "SeogiHead"),
+        (Shape::Seogi, "Seogi"),
+        (Shape::SeogiGear, "SeogiGear"),
+        (Shape::SeogiLedger, "SeogiLedger"),
+        (Shape::SeogiMug, "SeogiMug"),
+        (Shape::SeogiChest, "SeogiChest"),
+    ]),
+    (include_bytes!("../assets/jangyeo.glb"), &[
+        (Shape::JangyeoHead, "JangyeoHead"),
+        (Shape::Jangyeo, "Jangyeo"),
+        (Shape::JangyeoGear, "JangyeoGear"),
+        (Shape::JangyeoBar, "JangyeoBar"),
+        (Shape::JangyeoKey, "JangyeoKey"),
+    ]),
+    (include_bytes!("../assets/dangmok.glb"), &[
+        (Shape::DangmokHead, "DangmokHead"),
+        (Shape::Dangmok, "Dangmok"),
+        (Shape::DangmokGear, "DangmokGear"),
+        (Shape::DangmokHammer, "DangmokHammer"),
+        (Shape::DangmokClapper, "DangmokClapper"),
+        (Shape::DangmokPlates, "DangmokPlates"),
+    ]),
+    (include_bytes!("../assets/byeotnwi.glb"), &[
+        (Shape::ByeotnwiHead, "ByeotnwiHead"),
+        (Shape::Byeotnwi, "Byeotnwi"),
+        (Shape::ByeotnwiGear, "ByeotnwiGear"),
+        (Shape::ByeotnwiStaff, "ByeotnwiStaff"),
+        (Shape::ByeotnwiLamp, "ByeotnwiLamp"),
+        (Shape::ByeotnwiRing, "ByeotnwiRing"),
+    ]),
+    (include_bytes!("../assets/scans/lamps.glb"), &[
+        (Shape::LampArm, "LampArm"),
+        (Shape::LampRound, "LampRound"),
+        (Shape::LampRoundPane, "LampRoundPane"),
+        (Shape::LampSquare, "LampSquare"),
+        (Shape::LampSquarePane, "LampSquarePane"),
+    ]),
+];
+/// `PACKS`에서 허리등의 자리.
+pub const LAMPS: usize = 4;
+/// 늘 올려 두는 도형의 수. 뒤의 것은 모두 `PACKS`에 있다.
+pub const COMMON: usize = Shape::SeogiHead as usize;
+
+/// 도형이 담긴 묶음과 그 안의 번호. 늘 올려 두는 도형이면 없다.
+pub fn packed(shape: u32) -> Option<(usize, usize)> {
+    let mut n = (shape as usize).checked_sub(COMMON)?;
+    PACKS.iter().position(|p| { let mine = n < p.1.len(); if !mine { n -= p.1.len(); } mine }).map(|pack| (pack, n))
+}
+
+/// `n`번째 묶음을 읽는다. 오래 걸리므로 렌더러는 따로 떼어 부른다.
+pub fn pack(n: usize) -> Meshes {
+    // 0번 장은 여기서도 흰색이다. 그림이 없는 면이 읽는다.
+    let (mut vertices, mut textures) = (vec![], vec![RgbaImage::from_pixel(TEXTURE_SIZE, TEXTURE_SIZE, image::Rgba([255; 4]))]);
+    let (glb, parts) = PACKS[n];
+    let ranges = load(&mut vertices, &mut textures, glb, parts);
+    Meshes { vertices, ranges, textures }
+}
+
 /// 기본 적의 모형과 뼈대. 층마다 GLB 하나고, 차례는 `critters::Species`와 같다.
 pub const CRITTERS: [(&[u8], [(Shape, &str); 4]); 4] = [
     (include_bytes!("../assets/critters/garden.glb"), [(Shape::Nature, "Nature"), (Shape::FreshWater, "FreshWater"), (Shape::Electricity, "Electricity"), (Shape::Energy, "Energy")]),
@@ -1884,6 +1975,18 @@ fn decode(bytes: &[u8]) -> RgbaImage {
     picture
 }
 
+/// 모형의 정점마다 자리와 따르는 뼈와 그 몫만 읽는다.
+pub fn skin(glb: &[u8]) -> Vec<(Vec3, [u8; 4], [f32; 4])> {
+    let file = gltf::Gltf::from_slice(glb).expect("GLB를 읽을 수 없습니다");
+    let mut out = vec![];
+    for primitive in file.meshes().flat_map(|m| m.primitives()) {
+        let reader = primitive.reader(|_| file.blob.as_deref());
+        let (Some(at), Some(joints), Some(weights)) = (reader.read_positions(), reader.read_joints(0), reader.read_weights(0)) else { continue };
+        out.extend(at.zip(joints.into_u16()).zip(weights.into_f32()).map(|((p, j), w)| (p.into(), j.map(|j| j as u8), w)));
+    }
+    out
+}
+
 /// 뼈를 따르는 비율을 합이 꼭 255인 바이트로 바꾼다. 하나라도 모자라면 정점이 원점 쪽으로 끌려가 표면이 갈라진다.
 fn whole(weights: [f32; 4]) -> [u8; 4] {
     let mut out = weights.map(|w| (w * 255.0).round() as i32);
@@ -1934,7 +2037,8 @@ fn load(out: &mut Vec<Vertex>, textures: &mut Vec<RgbaImage>, glb: &[u8], parts:
                     uv: uvs.get(i as usize).copied().unwrap_or_default().into(),
                     layer,
                     joints: joints.get(i as usize).copied().unwrap_or_default().map(|j: u16| j as u8),
-                    weights: weights.get(i as usize).copied().unwrap_or_default(),
+                    // 뼈대가 없는 모형을 뼈 하나에 매달아 그리면 통째로 따라간다.
+                    weights: weights.get(i as usize).copied().unwrap_or([255, 0, 0, 0]),
                 }));
             }
             start..out.len() as u32
@@ -2051,6 +2155,23 @@ mod tests {
         load(&mut vertices, &mut textures, &glb, &[(Shape::Box, "A"), (Shape::Ball, "B")]);
         assert!(vertices.len() == 6 && vertices.iter().all(|v| v.layer == 1));
         assert_eq!(textures[1..].iter().map(|t| t.get_pixel(5, 5).0).collect::<Vec<_>>(), [[200, 0, 0, 90], [0, 200, 0, 255]]);
+    }
+
+    /// 묶음의 도형은 `COMMON`부터 끝까지 차례대로 하나씩이고, 담긴 것이 있다.
+    #[test]
+    fn packs_hold_the_rest_of_the_shapes() {
+        let all: Vec<_> = PACKS.iter().enumerate().flat_map(|(n, p)| p.1.iter().enumerate().map(move |(k, s)| (n, k, s.0))).collect();
+        for (i, &(n, k, shape)) in all.iter().enumerate() {
+            assert_eq!((shape as usize, packed(shape as u32)), (COMMON + i, Some((n, k))));
+        }
+        assert_eq!([packed(Shape::NeosaeReel as u32), packed((COMMON + all.len()) as u32)], [None; 2]);
+        for (n, (_, parts)) in PACKS.iter().enumerate() {
+            let Meshes { vertices, ranges, textures } = pack(n);
+            assert_eq!(ranges.len(), parts.len());
+            assert!(ranges.iter().all(|r| !r.is_empty() && r.len() % 3 == 0));
+            // 구름은 렌더러가 맨 끝에 더한다.
+            assert!(!textures.is_empty() && vertices.iter().all(|v| (v.layer as usize) < textures.len()));
+        }
     }
 
     #[test]
