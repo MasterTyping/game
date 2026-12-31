@@ -4,6 +4,7 @@ mod anim;
 mod arms;
 mod ari;
 mod belfry;
+mod glass;
 mod clock;
 mod critters;
 mod crystal;
@@ -941,7 +942,8 @@ impl App {
         well::daylight(&self.world, t, &mut mood, &mut lamps);
         belfry::gloom(&self.world, t, &mut mood);
         belfry::drum::glow(&self.world, t, &mut mood, &mut lamps);
-        Frame { veil, under, views, heroes, instances, bones, ui: ui.quads, time, sky: models::sky(&self.world.level, self.settings.calm), mood, lamps }
+        glass::mood(&self.world, t, &mut mood, &mut lamps);
+        Frame { veil, under, views, heroes, instances, bones, ui: ui.quads, time, sky: models::sky(&self.world.level, self.world.room(), self.settings.calm), mood, lamps }
     }
 
     /// 지금 방의 배경과 빛을 새로 만든다.
@@ -1340,7 +1342,8 @@ fn track(world: &World) -> Track {
         Place::Hub | Place::Shop => Track::Hub,
         Place::Garden | Place::Rooms | Place::Roof | Place::Well | Place::Belfry => Track::Garden,
         Place::Clock => Track::Clock,
-        Place::Crystal => Track::Crystal,
+        Place::Glass if world.room() != Some(sim::glass::STAGE) => Track::Garden,
+        Place::Crystal | Place::Glass => Track::Crystal,
         Place::Heart | Place::Throne => Track::Heart,
     }
 }
@@ -1506,7 +1509,7 @@ fn level() -> Level {
 
 fn asked(option: &str) -> Option<Place> {
     let name = std::env::args().find_map(|a| a.strip_prefix(option).map(str::to_owned))?;
-    PLACES.into_iter().chain([Place::Rooms, Place::Shop, Place::Roof, Place::Well, Place::Belfry]).find(|p| format!("{p:?}") == name)
+    PLACES.into_iter().chain([Place::Rooms, Place::Shop, Place::Roof, Place::Well, Place::Belfry, Place::Glass]).find(|p| format!("{p:?}") == name)
 }
 
 fn main() {

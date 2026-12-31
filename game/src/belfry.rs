@@ -221,17 +221,6 @@ pub fn flights(out: &mut Vec<Instance>, room: usize, all: &[[f32; 2]]) {
     }
 }
 
-/// `sim::belfry::spiral`이 놓은 멎은 나선. 디딤널마다 축에서 뻗은 살이 받친다.
-pub fn spiral(out: &mut Vec<Instance>, room: usize, r: f32, [ends, rise]: [[f32; 2]; 2]) {
-    let count = ((ends[1] - ends[0]) / 5.0).ceil();
-    for k in 0..count as u32 {
-        let t = (k as f32 + 0.5) / count;
-        let (a, y) = (ends[0] + (ends[1] - ends[0]) * t, rise[0] + (rise[1] - rise[0]) * t);
-        put(out, BelStep, spot(room, r, a, y), turn(a), Vec3::new(1.0, 1.0, r / 10.2));
-        beam(out, spot(room, 0.4, a, y - 0.24), spot(room, r - 1.7, a, y - 0.24), 0.55);
-    }
-}
-
 /// 두 점 사이의 들보. `thick`이 1이면 폭이 0.42다.
 pub fn beam(out: &mut Vec<Instance>, from: Vec3, to: Vec3, thick: f32) {
     put(out, BelBeam, from, Quat::from_rotation_arc(Vec3::Y, (to - from).normalize()), Vec3::new(thick, from.distance(to), thick));

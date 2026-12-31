@@ -20,7 +20,7 @@ use crate::models::{hex, shadow};
 use crate::neosae_moves::bend;
 use crate::puppet::{Bones, Hands, JUMP, Key, Look, Pose, SPIN, Stage, Sway, around, k, sample, trail, yaw};
 use crate::render::{DRY, PLAIN};
-use crate::shapes::{BELFRY, LAMPS, PACKS, Shape};
+use crate::shapes::{BELFRY, GLASS, LAMPS, PACKS, Shape};
 
 /// 사람마다 다른 것. 차례는 `Who`와 같다.
 struct Kin {
@@ -416,6 +416,7 @@ impl Folk {
             self.wanted[Who::Seogi as usize] = world.place().remade();
             self.wanted[LAMPS] = world.place().remade();
             self.wanted[BELFRY] = world.place() == Place::Belfry;
+            self.wanted[GLASS] = world.place() == Place::Glass;
             // 당목은 종탑의 보스이고, 숙소의 놋쇠도 그 몸이다.
             self.wanted[Who::Dangmok as usize] = world.place() == Place::Belfry;
         }

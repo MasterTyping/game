@@ -18,3 +18,9 @@ const INSIDE: Hall = Hall { dim: 0.7, ..OPEN };
 
 /// 우물 마당. 볕은 열린 덮개와 창으로만 든다.
 pub const WELL: [Hall; 1] = [Hall { dim: 0.95, ..OPEN }];
+
+/// 반짝의 유리홀. 앞의 다섯 방은 `glass`가 모형으로 세우고, 무대는 옛 온실의 무도회장이다.
+pub const GLASS: [Hall; 6] = [MOONLIT, MOONLIT, MOONLIT, MOONLIT, MOONLIT, crystal::HALLS[8]];
+// 달밤이라 온 빛이 약하다. 사람과 벽의 결이 읽힐 만큼 올린다.
+// 옆방의 등은 보이지 않게 방 밖의 것은 바싹 자른다.
+const MOONLIT: Hall = Hall { dim: 1.9, out: [2.0, 2.0, 30.0, 30.0], ..OPEN };

@@ -1488,6 +1488,51 @@ pub enum Shape {
     DiaHour6,
     DiaHour9,
     DiaHour12,
+    // 새 3층의 유리홀. 방마다 제 칸의 끝에만 더한다. 차례는 `glass`의 그 방의 `PARTS`와 같아야 한다.
+    // 모든 방이 함께 쓰는 것
+    GlaWindowA,
+    GlaWindowB,
+    GlaWindowC,
+    GlaPaneA,
+    GlaPaneB,
+    GlaPaneC,
+    GlaLeaf,
+    GlaLeafGlass,
+    GlaWreck,
+    GlaWreckGlass,
+    GlaHeapA,
+    GlaHeapGlassA,
+    GlaHeapB,
+    GlaHeapGlassB,
+    GlaRose,
+    GlaRoseGlass,
+    GlaLock,
+    GlaLens,
+    GlaPlate,
+    GlaLatch,
+    GlaWeight,
+    GlaStand,
+    GlaMirror,
+    GlaSilver,
+    GlaGrille,
+    GlaRail,
+    GlaGrate,
+    GlaLintel,
+    GlaBay0,
+    GlaBay1,
+    GlaBay2,
+    GlaTower,
+    GlaCap,
+    GlaDoor,
+    GlaPlank0,
+    GlaPlank1,
+    GlaTimber,
+    GlaBarge,
+    // 방0 높은 회랑 (Gal)
+    // 방1 조각 맞추는 방 (Puz)
+    // 방2 빗물 물길 (Flu)
+    // 방3 계단 폭포 (Cas)
+    // 방4 장미창 다리 (Ros)
 }
 
 /// 앞에서만 보이는 벽과 천장. `ROOF`는 그 가운데 천장이다.
@@ -1574,7 +1619,7 @@ pub const ARI: &[u8] = include_bytes!("../assets/ari.glb");
 pub const NEOSAE: &[u8] = include_bytes!("../assets/neosae.glb");
 /// 부를 때만 따로 올리는 묶음. 앞의 넷은 `sim::folk::Who`의 차례고, 끝의 것은 허리등이다. 안에서는 `Shape`의 차례와 같다.
 type Files = &'static [(&'static [u8], &'static [(Shape, &'static str)])];
-pub static PACKS: [Files; 6] = [
+pub static PACKS: [Files; 7] = [
     &[(include_bytes!("../assets/seogi.glb"), &[
         (Shape::SeogiHead, "SeogiHead"),
         (Shape::Seogi, "Seogi"),
@@ -1614,11 +1659,14 @@ pub static PACKS: [Files; 6] = [
         (Shape::LampSquarePane, "LampSquarePane"),
     ])],
     crate::belfry::FILES,
+    crate::glass::FILES,
 ];
 /// `PACKS`에서 허리등의 자리.
 pub const LAMPS: usize = 4;
 /// `PACKS`에서 종탑의 자리.
 pub const BELFRY: usize = 5;
+/// `PACKS`에서 유리홀의 자리.
+pub const GLASS: usize = 6;
 /// 늘 올려 두는 도형의 수. 뒤의 것은 모두 `PACKS`에 있다.
 pub const COMMON: usize = Shape::SeogiHead as usize;
 
@@ -2354,6 +2402,7 @@ mod tests {
             // 구름은 렌더러가 맨 끝에 더한다.
             assert!(!textures.is_empty() && vertices.iter().all(|v| (v.layer as usize) < textures.len()));
             // 종탑의 방들은 함께 쓰는 GLB의 그림을 이름으로 빌린다. 못 찾은 이름은 흰 그림이 된다.
+            // 유리홀의 유리는 일부러 그림이 없다.
             assert!(n != BELFRY || vertices.iter().all(|v| v.layer > 0));
         }
     }

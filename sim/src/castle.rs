@@ -52,6 +52,8 @@ pub enum Place {
     Well,
     /// 새로 짓는 2층. 우물 마당의 둘째 문이나 실행 인자로 연다.
     Belfry,
+    /// 새로 짓는 3층. 2층을 이기면 우물 마당에서, 아니면 실행 인자로 연다.
+    Glass,
 }
 
 /// 안뜰에서 오갈 수 있는 층과 안뜰.
@@ -71,6 +73,7 @@ impl Place {
             Place::Roof => "너새의 지붕",
             Place::Well => "우물 마당",
             Place::Belfry => "당목의 종탑",
+            Place::Glass => "반짝의 유리홀",
         }
     }
 
@@ -79,7 +82,7 @@ impl Place {
         match self {
             Place::Garden | Place::Roof => Some(GUST),
             Place::Clock | Place::Belfry => Some(FLAME),
-            Place::Crystal => Some(TIDE),
+            Place::Crystal | Place::Glass => Some(TIDE),
             Place::Hub | Place::Heart | Place::Rooms | Place::Shop | Place::Throne | Place::Well => None,
         }
     }
@@ -93,6 +96,7 @@ impl Place {
             Place::Clock => &[Skill::Pound, Skill::Hook],
             Place::Belfry => &[Skill::Hook],
             Place::Crystal => &[Skill::Hook, Skill::Dash],
+            Place::Glass => &[Skill::Dash, Skill::Water],
             Place::Hub | Place::Heart | Place::Shop | Place::Throne | Place::Well => &[],
         }
     }
@@ -103,6 +107,7 @@ impl Place {
             Place::Garden | Place::Rooms | Place::Shop | Place::Roof | Place::Well => &[],
             Place::Hub | Place::Clock | Place::Crystal => &[Place::Garden],
             Place::Belfry => &[Place::Roof],
+            Place::Glass => &[Place::Roof, Place::Belfry],
             Place::Heart => &[Place::Garden, Place::Clock, Place::Crystal],
             Place::Throne => &[Place::Garden, Place::Clock, Place::Crystal, Place::Heart],
         }
@@ -110,7 +115,7 @@ impl Place {
 
     /// 처음부터 다시 만드는 곳인지. 옛 층의 색유리와 원소의 옷 대신 돌과 나무와 사람의 모습 그대로다.
     pub fn remade(self) -> bool {
-        matches!(self, Place::Roof | Place::Well | Place::Belfry)
+        matches!(self, Place::Roof | Place::Well | Place::Belfry | Place::Glass)
     }
 
     /// 이곳에 처음 올 때 가진 능력. 그 층에서 바로 시작할 때 쓴다.
@@ -124,6 +129,7 @@ impl Place {
             Place::Heart => [Place::Garden, Place::Clock, Place::Crystal].iter().all(|p| party.cleared.contains(p)),
             Place::Throne => party.cleared.contains(&Place::Heart),
             Place::Belfry => party.cleared.contains(&Place::Roof),
+            Place::Glass => party.cleared.contains(&Place::Belfry),
             _ => true,
         }
     }
@@ -232,6 +238,7 @@ pub struct Floor {
     pub hub: hub::works::Works,
     pub well: crate::well::Works,
     pub belfry: crate::belfry::Works,
+    pub glass: crate::glass::Works,
 }
 
 #[derive(Clone, Debug)]
@@ -535,6 +542,7 @@ impl Level {
             Place::Roof => crate::roof::level(),
             Place::Well => crate::well::level(),
             Place::Belfry => crate::belfry::level(),
+            Place::Glass => crate::glass::level(),
             Place::Shop => shop::level(Place::Hub, &[]),
         };
         let floor = level.floor_mut();
@@ -794,6 +802,7 @@ impl Level {
             hub: Default::default(),
             well: Default::default(),
             belfry: Default::default(),
+            glass: Default::default(),
         });
         l
     }
@@ -887,6 +896,7 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
         Place::Roof => crate::roof::bot(w, i),
         Place::Well => crate::well::bot(w, i),
         Place::Belfry => crate::belfry::bot(w, i),
+        Place::Glass => crate::glass::bot(w, i),
         Place::Shop => crate::shop::bot(w, i),
     }
 }

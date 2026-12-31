@@ -283,12 +283,12 @@ pub(crate) fn level() -> Level {
     l
 }
 
-/// 1층에서 돌아왔으면 이겼는지에 따라 둘째나 첫 발코니에, 2층에서 돌아왔으면 그 문이 있는 둘째 발코니에 선다.
+/// 1층에서 돌아왔으면 이겼는지에 따라 둘째나 첫 발코니에, 2층이나 3층에서 돌아왔으면 그 문이 있는 둘째 발코니에 선다.
 // shortcut: 2층을 이겨도 둘째 덮개가 열리지 않고 떠난 문 앞에 선다, 셋째 발코니의 계단을 지을 때 `came`과 함께 넓힌다
 pub(crate) fn arrive(l: &mut Level, from: Place, won: bool) {
-    if matches!(from, Place::Roof | Place::Belfry) {
+    if matches!(from, Place::Roof | Place::Belfry | Place::Glass) {
         let floor = l.floor_mut();
-        floor.camp = Some(if won || from == Place::Belfry { 2 } else { 1 });
+        floor.camp = Some(if won || from != Place::Roof { 2 } else { 1 });
         floor.visited[0] = true;
         floor.well.came = won && from == Place::Roof;
     }
@@ -303,6 +303,10 @@ impl Works {
 
 pub(crate) fn step(w: &mut World) {
     stand(w);
+    // shortcut: 셋째 발코니가 없어 2층을 이기면 둘째 문이 3층으로 이어진다, 셋째 문을 지을 때 `level`의 문으로 옮긴다
+    if w.party.cleared.contains(&Place::Belfry) {
+        w.level.floor_mut().doors[1].to = Place::Glass;
+    }
     let open = w.party.cleared.contains(&Place::Roof);
     let tick = w.tick;
     // 문에서 걸어 나온 화면이 등 뒤에 자리 잡은 다음에 창으로 자른다.
@@ -543,6 +547,35 @@ mod tests {
             for i in 0..2 {
                 assert!((at(&w, i).y - RADIUS - if won { STOREY * 2.0 } else { STOREY }).abs() < 0.1, "{won} {}", at(&w, i));
             }
+        }
+    }
+
+    /// 2층을 이기면 그 문이 3층으로 이어지고, 3층에서는 이기든 도중에 나오든 다시 이어 하든 그 발코니다.
+    #[test]
+    fn the_glass_hall_is_reached_and_left() {
+        let mut w = wake(&[0], 2, 0.0, true);
+        w.party.cleared.push(Place::Belfry);
+        w.players[0].as_mut().unwrap().seat(spot(15.6, UPPER[0], UPPER[1] + RADIUS), Vec3::NEG_X);
+        (0..240).for_each(|t| w.step([Input { special: t % 30 == 0, ..Input::IDLE }, Input::IDLE]));
+        assert_eq!(w.place(), Place::Glass);
+        for won in [false, true] {
+            if won {
+                w.party.cleared.push(Place::Glass);
+                w.finished = Some(0);
+            }
+            let mut again = World::new(Level::of(Place::Garden));
+            assert!(again.restore(&w.save()) && again.place() == if won { Place::Well } else { Place::Glass });
+            // 이긴 뒤에는 그 자리에서, 도중에 나올 때는 이어 한 놀이에서 돌아온다.
+            if won {
+                again = std::mem::replace(&mut w, World::new(Level::of(Place::Garden)));
+            } else {
+                again.story = false;
+                again.join(0);
+                assert!(again.can_go_home());
+            }
+            again.go(crate::shop::Way::Floor(Place::Well), Vec3::INFINITY, Vec3::Z);
+            (0..400).for_each(|_| again.step([Input::IDLE; 2]));
+            assert!(again.place() == Place::Well && (at(&again, 0).y - RADIUS - UPPER[1]).abs() < 0.1, "{won} {}", at(&again, 0));
         }
     }
 

@@ -65,6 +65,9 @@ pub fn surround(out: &mut Vec<Instance>, level: &Level, room: Option<usize>, hal
     if level.floor.as_ref().is_some_and(|f| f.place == Place::Belfry) {
         return room.into_iter().for_each(|n| crate::belfry::surround(out, n));
     }
+    if level.floor.as_ref().is_some_and(|f| f.place == Place::Glass) && room != Some(sim::glass::STAGE) {
+        return room.into_iter().for_each(|n| crate::glass::surround(out, n));
+    }
     let shut = hall.map_or(0.0, |h| h.shut);
     let ends = level.floor.as_ref().zip(room).map(|(f, n)| f.span(n));
     let inside = |b: &&Block| ends.is_none_or(|[west, east]| (west - 1.5..east + 1.5).contains(&b.center.x));

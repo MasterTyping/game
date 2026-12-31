@@ -83,7 +83,7 @@ pub(crate) fn level() -> Level {
     rain::build(&mut l);
     rose::build(&mut l);
     // 구역이 없어 보스를 비추는 화면을 쓴다.
-    ballroom::build(&mut l);
+    ballroom::build(&mut l, STAGE);
     for (room, low, high) in BUDS {
         l.sprout(at(room, low.x, low.y, low.z), high, Vec2::splat(3.2));
     }

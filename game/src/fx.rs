@@ -901,14 +901,14 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: &[(u32, u32)], t: f
             }
             Event::Learned(Skill::Wind | Skill::Beast) if world.place() == Place::Roof => crate::worn::breeze(out, at, age, seed),
             Event::Learned(Skill::DoubleJump) if world.place() == Place::Roof => crate::roof::loft::learned(out, at, age, seed),
-            Event::Learned(_) if matches!(world.place(), Place::Roof | Place::Belfry) => crate::worn::kindle(out, at, age, seed),
+            Event::Learned(_) if matches!(world.place(), Place::Roof | Place::Belfry | Place::Glass) => crate::worn::kindle(out, at, age, seed),
             Event::Learned(_) => {
                 glory(out, at - Vec3::Y * 0.8, 0xfff0a8, run(80.0), seed);
                 ring(out, at, 7.0, 0xfff0a8, run(36.0));
             }
             Event::Fanfare => {
                 // 골렘과 공주는 져서 땅으로 내려앉으므로 터지는 자리도 따라 내려간다.
-                let sinks = matches!(world.place(), Place::Crystal | Place::Throne);
+                let sinks = matches!(world.place(), Place::Crystal | Place::Throne | Place::Glass);
                 let deep = world.level.ground_below(at).filter(|_| sinks).map_or(0.0, |g| (g.dist - 1.6).max(0.0));
                 for (n, beat) in CHAIN.into_iter().enumerate().filter(|c| age >= c.1 as f32) {
                     // 몸의 이쪽저쪽에서 터지다가 가운데에서 가장 크게 터진다.
@@ -1038,14 +1038,18 @@ fn shatter(out: &mut Vec<Instance>, world: &World, at: Vec3, pane: (Vec3, Vec3, 
     let count = (pane.1.max_element() * 7.0).clamp(30.0, 40.0) as u32;
     shards(world, at, pane, way, age, count, seed, |i, spot, turn, size| {
         let luck = random(seed.wrapping_add(i * 5));
-        if i % 2 == 0 {
+        if crate::glass::ours(world) {
+            // 납틀에서 빠진 납작한 유리 조각들
+            let shape = if i % 2 == 0 { GlaHeapGlassA } else { GlaHeapGlassB };
+            crate::glass::glass(out, shape, spot, turn, Vec3::splat(size * (0.5 + 0.5 * luck)), 0.9, 0.9);
+        } else if i % 2 == 0 {
             // 판에서 떨어져 나온 넓고 얇은 덩어리
             out.push(instance(Rock, spot, turn, Vec3::new(size * (1.3 + luck), size * (2.0 - luck), 0.10 + 0.25 * size), hex([0x5f9ab4, 0x86bdd2][(i / 2 % 2) as usize]).extend(1.0), CRYSTAL));
         } else {
             out.push(instance(Splinter, spot, turn, Vec3::new(size * 0.5, size * (1.0 + 0.5 * luck), size * 0.4), Vec3::new(0.95, 0.85, 0.66).extend(1.0), CRYSTAL));
         }
     });
-    veil(out, pane, way * 2.6, (12, 1.9), hex(0xb9d2de), age / 38.0, seed);
+    veil(out, pane, way * 2.6, (12, 1.9), if crate::glass::ours(world) { hex(0x8f8a80) } else { hex(0xb9d2de) }, age / 38.0, seed);
     // 뚫고 지나는 몸을 덮지 않게 섬광은 짧고 옅다.
     sprite(out, at, 4.0, (hex(0x8fd0ee), 0.8 * (1.0 - age / 9.0)), (10, random(seed), (age / 9.0).min(1.0)));
     ring(out, at - Vec3::Y * 0.4, 5.0, 0x8fd0ee, Some(age / 24.0).filter(|p| *p < 1.0));

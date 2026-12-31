@@ -33,6 +33,8 @@ pub const GLAZED: u32 = 2;
 pub const BURNING: u32 = 3;
 /// `GLOW`의 `Instance::form`: 방울만 지나는 유리벽. 가운데는 비우고 가장자리와 윤기만 남긴다.
 pub const PANE: u32 = 12;
+/// `GLOW`의 `Instance::form`: 납틀에 끼운 헌 유리. 조각의 빛깔은 정점에 있고, 색의 rgb는 받는 달빛, a는 뒤를 가리는 정도다.
+pub const LEADED: u32 = 13;
 /// `PLAIN`의 `Instance::form`: 초록 잎이 단풍으로 물든 나무.
 pub const BLOSSOM: u32 = 3;
 /// `PLAIN`의 `Instance::form`: 붓질 없이 맑게 칠한 정령의 몸.

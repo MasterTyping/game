@@ -201,7 +201,7 @@ pub fn machines(out: &mut Vec<Instance>, world: &World, links: &Links, t: f32, t
 
 /// 흐르는 물 한 자락. `from`에서 `to`로 흐르고, `far`는 물이 여기까지 달려온 길이라 이어진 자락끼리 결이 맞는다.
 /// `bend`는 굽은 정도(반지름의 역수)이고 흐르는 쪽의 왼쪽이 밖이면 양수다. 양 끝이 부챗살로 잘려 겹치지 않는다.
-fn flow(out: &mut Vec<Instance>, [from, to]: [Vec3; 2], wide: f32, bend: f32, far: f32, (color, strength): (u32, f32)) {
+pub(crate) fn flow(out: &mut Vec<Instance>, [from, to]: [Vec3; 2], wide: f32, bend: f32, far: f32, (color, strength): (u32, f32)) {
     let way = to - from;
     if strength <= 0.01 || way.length() < 0.02 {
         return;
@@ -212,7 +212,7 @@ fn flow(out: &mut Vec<Instance>, [from, to]: [Vec3; 2], wide: f32, bend: f32, fa
 
 /// `side`는 흐르는 쪽을 볼 때의 오른쪽이다.
 #[allow(clippy::too_many_arguments)]
-fn stretch(out: &mut Vec<Instance>, at: Vec3, way: Vec3, side: Vec3, [wide, long]: [f32; 2], bend: f32, far: f32, (color, strength): (u32, f32)) {
+pub(crate) fn stretch(out: &mut Vec<Instance>, at: Vec3, way: Vec3, side: Vec3, [wide, long]: [f32; 2], bend: f32, far: f32, (color, strength): (u32, f32)) {
     let down = way.normalize();
     // 상자의 -y로 흐르고 +z가 겉이다. 그때 +x는 흐르는 쪽의 왼쪽이다.
     let turn = Quat::from_mat3(&glam::Mat3::from_cols(-side, -down, side.cross(down)));
@@ -222,14 +222,14 @@ fn stretch(out: &mut Vec<Instance>, at: Vec3, way: Vec3, side: Vec3, [wide, long
 }
 
 /// 벽이나 턱을 타고 곧게 떨어지는 물. `top`은 윗변의 가운데고 `out_of`로 낯을 둔다.
-fn fall(out: &mut Vec<Instance>, top: Vec3, out_of: Vec3, [wide, tall]: [f32; 2], far: f32, strength: f32) {
+pub(crate) fn fall(out: &mut Vec<Instance>, top: Vec3, out_of: Vec3, [wide, tall]: [f32; 2], far: f32, strength: f32) {
     if strength > 0.01 && tall > 0.05 {
         stretch(out, top - Vec3::Y * tall / 2.0, Vec3::NEG_Y, Vec3::Y.cross(out_of), [wide, tall], 0.0, far, (FOAM, strength));
     }
 }
 
 /// 부서진 물의 안개. 물이 줄면 어두워지지 않고 옅어진다.
-fn mist(out: &mut Vec<Instance>, at: Vec3, size: f32, strength: f32, (seed, part): (u32, f32)) {
+pub(crate) fn mist(out: &mut Vec<Instance>, at: Vec3, size: f32, strength: f32, (seed, part): (u32, f32)) {
     fx::sprite(out, at, size * (0.6 + 0.6 * part), (hex(FOAM) * 0.8, strength * (1.0 - part).sqrt()), (11, random(seed), part));
 }
 

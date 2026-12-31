@@ -57,6 +57,8 @@ const GLAZED = 2u;
 const BURNING = 3u;
 // 방울만 지나는 유리벽.
 const PANE = 12u;
+// 납틀에 끼운 헌 유리.
+const LEADED = 13u;
 // PLAIN의 form. 단풍이 든 나무.
 const BLOSSOM = 3u;
 const CLEAR = 4u;
@@ -1363,6 +1365,21 @@ fn glazed(in: Varying) -> vec3f {
     let e = fract(p);
     color += vec3f(0.16, 0.16, 0.14) * smoothstep(0.62, 0.95, e.x) * smoothstep(0.30, 0.05, e.y);
     return mix(color, vec3f(0.055, 0.045, 0.085), lead);
+}
+
+// 납틀에 끼운 헌 유리. 조각의 빛깔은 정점에 있다. 때는 넓은 얼룩과 빗물 자국 두 겹이고, 달을 마주 보면 유리가 달빛을 머금는다. a는 뒤를 가리는 정도다.
+fn leaded(in: Varying, normal: vec3f, view: vec3f) -> vec4f {
+    let broad = noise(in.world * 0.85 + 3.0);
+    let streak = noise(in.world * vec3f(6.5, 0.9, 6.5));
+    let fine = noise(in.world * 11.0);
+    let grime = smoothstep(0.42, 0.88, broad * 0.62 + streak * 0.42);
+    let toward = pow(max(dot(view, scene.sun.xyz), 0.0), 5.0);
+    // 불어 만든 유리의 물결
+    let ripple = noise(in.world * 3.4 + vec3f(0.0, view.y, 0.0) * 1.5);
+    var color = in.color.rgb * (0.44 + 0.62 * toward + 0.34 * ripple) * (1.0 - 0.62 * grime) * (0.86 + 0.28 * fine);
+    let bent = normalize(normal + (vec3f(ripple, noise(in.world * 3.4 + 7.0), broad) - 0.5) * 0.22);
+    color += min(scene.key.rgb, vec3f(1.0)) * pow(max(dot(reflect(view, bent), scene.sun.xyz), 0.0), 90.0) * 0.35 * (1.0 - grime);
+    return vec4f(color, mix(in.color.a, 1.0, grime * 0.8));
 }
 
 // 방울만 지나는 유리벽. 가운데는 거의 비어 너머가 또렷하고, 가장자리와 빗겨 흐르는 윤기로 유리임을 안다. a는 짙기다.
@@ -3772,6 +3789,10 @@ fn paint(in: Varying, at: Slopes) -> vec4f {
         color = water(in, normal, view);
     } else if (in.material == GLOW && in.form == GLAZED) {
         color = glazed(in);
+    } else if (in.material == GLOW && in.form == LEADED) {
+        let glass = leaded(in, normal, view);
+        color = glass.rgb;
+        cover = glass.a;
     } else if (in.material == GLOW && in.form == PANE) {
         let glass = barrier(in, view);
         color = glass.rgb;

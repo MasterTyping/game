@@ -257,7 +257,7 @@ pub(crate) fn step(w: &mut World) {
 }
 
 /// 손잡이를 잡고 거울이 `goal`을 보게 돌린다.
-pub(super) fn swing(b: &Bot, lamp: &Lamp, goal: Vec3) -> Input {
+pub(crate) fn swing(b: &Bot, lamp: &Lamp, goal: Vec3) -> Input {
     let p = b.p;
     if !light::within(lamp, p.pos) {
         return b.walk(lamp.foot + (p.pos - lamp.foot).with_y(0.0).normalize_or(Vec3::NEG_Z) * 1.4);
@@ -267,7 +267,7 @@ pub(super) fn swing(b: &Bot, lamp: &Lamp, goal: Vec3) -> Input {
 }
 
 /// 빛을 마주 보고 얼리는 숨을 분다.
-pub(super) fn breathe(b: &Bot, lamp: &Lamp) -> Input {
+pub(crate) fn breathe(b: &Bot, lamp: &Lamp) -> Input {
     let line = light::way(lamp.angle);
     if b.p.facing.dot(line) < 0.95 {
         return b.walk(b.p.pos + line * 0.6);

@@ -598,7 +598,7 @@ impl Boss {
             Place::Throne => "무지개 공주 아리",
             Place::Clock => "불꽃 시계 째깍",
             Place::Crystal => "수정 골렘 반짝",
-            Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Well => "원소 방랑자 사락",
+            Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Well | Place::Glass => "원소 방랑자 사락",
             Place::Roof => "지붕장이 너새",
             Place::Belfry => "종지기 당목",
         }
@@ -610,7 +610,7 @@ impl Boss {
             Place::Garden | Place::Roof => Element::Water,
             Place::Clock | Place::Belfry => Element::Wind,
             Place::Crystal => Element::Fire,
-            Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Well => heart::weakness(self),
+            Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Well | Place::Glass => heart::weakness(self),
         }
     }
 
@@ -795,7 +795,7 @@ impl World {
                 Place::Garden => garden::attack(&mut boss, &mut arena),
                 Place::Clock => clock::attack(&mut boss, &mut arena),
                 Place::Crystal => crystal::attack(&mut boss, &mut arena),
-                Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Well => heart::attack(&mut boss, &mut arena),
+                Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Well | Place::Glass => heart::attack(&mut boss, &mut arena),
                 Place::Roof => garden::nest::attack(&mut boss, &mut arena),
                 Place::Belfry => dial::attack(&mut boss, &mut arena),
             }
@@ -1008,7 +1008,7 @@ impl World {
             Place::Garden => garden::touch(&mut boss, &mut arena, n, how, who),
             Place::Clock | Place::Belfry => clock::touch(&mut boss, &mut arena, n, how, who),
             Place::Crystal => crystal::touch(&mut boss, &mut arena, n, how, who),
-            Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Well => heart::touch(&mut boss, &mut arena, n, how, who),
+            Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Well | Place::Glass => heart::touch(&mut boss, &mut arena, n, how, who),
             Place::Roof => garden::nest::touch(&mut boss, &mut arena, n, how, who),
         };
         // 너새는 지키는 장치 없이 줄이 끊겨 넘어진다.
@@ -1212,7 +1212,7 @@ pub(crate) fn fight(w: &World, i: usize, boss: &Boss) -> Option<Input> {
         Place::Garden => garden::aid(w, i, boss),
         Place::Clock => clock::aid(w, i, boss),
         Place::Crystal => crystal::aid(w, i, boss),
-        Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Well => heart::aid(w, i, boss),
+        Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Well | Place::Glass => heart::aid(w, i, boss),
         Place::Roof => garden::nest::aid(w, i, boss),
         Place::Belfry => dial::aid(w, i, boss),
     };

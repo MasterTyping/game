@@ -182,18 +182,6 @@ pub(crate) fn flights(l: &mut Level, room: usize, [from, low]: [f32; 2]) {
     }
 }
 
-/// 축을 감고 오르는 비탈. 멎은 통의 이와 멎은 종이 서 있을 자리다.
-pub(crate) fn spiral(l: &mut Level, room: usize, r: f32, half: f32, ends: [f32; 2], rise: [f32; 2]) {
-    for pair in spiral_road(room, r, ends, rise).windows(2) {
-        board(l, [pair[0], pair[1]], half, 0.12, Look::Stage);
-    }
-}
-
-pub(crate) fn spiral_road(room: usize, r: f32, [from, to]: [f32; 2], [low, high]: [f32; 2]) -> Vec<Vec3> {
-    let count = ((to - from) / 5.0).ceil();
-    (0..=count as usize).map(|k| { let t = k as f32 / count; spot(room, r, from + (to - from) * t, low + (high - low) * t) }).collect()
-}
-
 /// 다리 `n`의 바닥. 안쪽 끝은 `inner`까지다.
 pub(crate) fn bridge(l: &mut Level, room: usize, n: usize, inner: f32) {
     let [a, y] = BRIDGES[n];

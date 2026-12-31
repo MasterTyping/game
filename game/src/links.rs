@@ -140,7 +140,7 @@ impl Links {
     /// 막 켜진 자리에서 튀는 불티와, 거기서 문과 다리와 고리로 흘러가 닿는 불씨.
     pub fn draw(&self, out: &mut Vec<Instance>, world: &World, t: f32) {
         // 비 갠 마을에서는 번쩍임을 눌러 불티와 먼지만 남긴다.
-        let soft = if matches!(world.place(), Place::Roof | Place::Belfry) { 0.35 } else { 1.0 };
+        let soft = if matches!(world.place(), Place::Roof | Place::Belfry | Place::Glass) { 0.35 } else { 1.0 };
         for (n, gate) in self.gates.iter().enumerate() {
             if let Some((at, (spot, along))) = &gate.stop {
                 let first = out.len();
@@ -178,7 +178,7 @@ impl Links {
             } else {
                 fx::sparks(out, from, age, (16, 5.0), seed);
             }
-            if s.kind == SwitchKind::Target && age < 22.0 {
+            if s.kind == SwitchKind::Target && age < 22.0 && !crate::glass::ours(world) {
                 // 종을 친 자리에서 울림이 고리로 퍼진다.
                 let p = (age / 22.0).max(0.01);
                 fx::bulk(out, (Bulk::Orbit, Style::Tint(devices::kindled(color))), from, Quat::IDENTITY, Vec3::splat(2.0 + 3.4 * p.sqrt()), 1.0, (seed, p));
@@ -198,7 +198,7 @@ impl Links {
             // 함께 켜야 할 것이 남았으면 반도 못 가서 꺼진다.
             let whole = world.level.group_on(s.group, world.tick);
             // 마을에서는 눈에 보이는 밧줄이 잇는다.
-            for to in goals.into_iter().filter(|_| !matches!(world.place(), Place::Roof | Place::Belfry)) {
+            for to in goals.into_iter().filter(|_| !matches!(world.place(), Place::Roof | Place::Belfry | Place::Glass)) {
                 stream(out, from, to, age, whole, color, (seed, soft));
             }
         }
