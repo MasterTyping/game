@@ -27,8 +27,24 @@ const AROUND: f32 = 27.5;
 /// 45도를 돌 때마다의 높이. 꼭대기의 북동쪽에서 시작해 두 바퀴 반을 감고 내려간다. 가지 끝이 나온 높이는 비켜 간다.
 const HEIGHTS: [f32; 20] = [46.0, 41.0, 37.5, 37.0, 39.0, 40.5, 36.5, 31.0, 25.0, 20.5, 18.0, 19.5, 19.0, 17.0, 20.0, 19.5, 15.5, 10.5, 5.5, 3.0];
 
-/// 레일의 윗면이 지나는 점들.
-static LINE: LazyLock<Current> = LazyLock::new(|| {
+/// 레일 한 벌과 그 위에 놓인 것들. 정원의 나무와 너새의 지붕이 저마다 하나씩 둔다.
+#[derive(Debug)]
+pub struct Course {
+    /// 레일의 윗면이 지나는 점들.
+    pub line: LazyLock<Current>,
+    /// 막는 것마다 놓인 거리와, 막힌 가닥들.
+    pub snags: &'static [(f32, [bool; 3], Snag)],
+    /// 치면 건너편 가닥의 창살을 여는 것이 걸린 거리. 왼쪽과 오른쪽 가닥에 하나씩이고, 창살과 차례가 같다.
+    pub bells: [f32; 2],
+    /// 옆으로 비켜서서 둘레를 보여 주는 구간: 처음과 끝, 몸에서 오른쪽, 위, 뒤로 물러난 만큼.
+    pub swings: &'static [(f32, f32, Vec3)],
+    /// 끝이 바닥으로 이어져 그대로 내려선다. 아니면 어두워지며 문으로 든다.
+    pub lands: bool,
+}
+
+pub static COURSE: Course = Course { line: LazyLock::new(coil), snags: &SNAGS, bells: BELLS, swings: &SWINGS, lands: false };
+
+fn coil() -> Current {
     let start = [[7.0, 51.0, 3.6], [13.0, 51.2, 3.4], [19.5, 50.4, 0.6], [25.0, 48.8, -8.0]];
     let coil = HEIGHTS.iter().enumerate().map(|(n, y)| {
         let (sin, cos) = ((n + 1) as f32 * FRAC_PI_4).sin_cos();
@@ -37,7 +53,7 @@ static LINE: LazyLock<Current> = LazyLock::new(|| {
     });
     let points: Vec<Vec3> = start.into_iter().chain(coil).chain([[-27.5, 2.8, 14.0], [-27.5, 2.8, 29.0]]).map(|p| Vec3::from_array(p) + Vec3::X * TRUNK).collect();
     Current::new(&[&points])
-});
+}
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Snag {
@@ -51,8 +67,7 @@ pub enum Snag {
     Grille,
 }
 
-/// 막는 것마다 놓인 거리와, 막힌 가닥들.
-pub const SNAGS: [(f32, [bool; 3], Snag); 22] = {
+const SNAGS: [(f32, [bool; 3], Snag); 22] = {
     const ALL: [bool; 3] = [true; 3];
     const L: [bool; 3] = [true, false, false];
     const M: [bool; 3] = [false, true, false];
@@ -72,12 +87,11 @@ pub const SNAGS: [(f32, [bool; 3], Snag); 22] = {
         (428.0, ALL, Snag::Beam), (446.0, MR, Snag::Thorn), (464.0, ALL, Snag::Gap(7.0)),
     ]
 };
-/// 종이 걸린 거리. 왼쪽과 오른쪽 가닥에 하나씩이고, 저마다 건너편 가닥의 창살을 연다. 창살과 차례가 같다.
-pub const BELLS: [f32; 2] = [148.0, 356.0];
+/// 종이 걸린 거리.
+const BELLS: [f32; 2] = [148.0, 356.0];
 /// 종에 손이 닿는 앞뒤 거리.
 const STRIKE: [f32; 2] = [7.0, 2.5];
 
-/// 옆으로 비켜서서 나무를 보여 주는 구간: 처음과 끝, 몸에서 오른쪽, 위, 뒤로 물러난 만큼.
 const SWINGS: [(f32, f32, Vec3); 2] = [
     (14.0, 70.0, Vec3::new(-6.0, 6.0, 11.0)),
     (440.0, 490.0, Vec3::new(2.0, 6.5, 12.0)),
@@ -119,6 +133,7 @@ pub struct Rider {
 
 #[derive(Clone, Debug)]
 pub struct Trip {
+    pub course: &'static Course,
     pub far: f32,
     pub speed: f32,
     pub age: u32,
@@ -130,31 +145,33 @@ pub struct Trip {
     from: Pose,
 }
 
-pub fn length() -> f32 {
-    LINE.length(0)
-}
+impl Course {
+    pub fn length(&self) -> f32 {
+        self.line.length(0)
+    }
 
-/// 가운데에서 오른쪽으로 `side`가닥 비켜난 레일의 윗면. 가닥은 늘 수평으로 나란하다.
-pub fn at(far: f32, side: f32) -> Vec3 {
-    LINE.at(0, far) + right(far) * side * APART
-}
+    /// 가운데에서 오른쪽으로 `side`가닥 비켜난 레일의 윗면. 가닥은 늘 수평으로 나란하다.
+    pub fn at(&self, far: f32, side: f32) -> Vec3 {
+        self.line.at(0, far) + self.right(far) * side * APART
+    }
 
-pub fn way(far: f32) -> Vec3 {
-    LINE.way(0, far)
-}
+    pub fn way(&self, far: f32) -> Vec3 {
+        self.line.way(0, far)
+    }
 
-pub fn right(far: f32) -> Vec3 {
-    way(far).cross(Vec3::Y).normalize()
-}
+    pub fn right(&self, far: f32) -> Vec3 {
+        self.way(far).cross(Vec3::Y).normalize()
+    }
 
-/// 이 거리에서 `lane`번째 가닥이 끊겼는지.
-pub fn broken(far: f32, lane: usize) -> bool {
-    SNAGS.iter().any(|(from, lanes, snag)| lanes[lane] && matches!(snag, Snag::Gap(long) if (*from..from + long).contains(&far)))
-}
+    /// 이 거리에서 `lane`번째 가닥이 끊겼는지.
+    pub fn broken(&self, far: f32, lane: usize) -> bool {
+        self.snags.iter().any(|(from, lanes, snag)| lanes[lane] && matches!(snag, Snag::Gap(long) if (*from..from + long).contains(&far)))
+    }
 
-/// 창살의 차례.
-pub fn grille(far: f32) -> usize {
-    SNAGS.iter().filter(|s| s.2 == Snag::Grille && s.0 < far).count()
+    /// 창살의 차례.
+    pub fn grille(&self, far: f32) -> usize {
+        self.snags.iter().filter(|s| s.2 == Snag::Grille && s.0 < far).count()
+    }
 }
 
 /// 둘이 앞뒤로 조금 어긋나 같은 가닥에서도 겹치지 않는다.
@@ -163,22 +180,22 @@ fn ahead(i: usize, solo: bool) -> f32 {
 }
 
 impl Trip {
-    fn new(from: Pose) -> Self {
+    fn new(course: &'static Course, from: Pose) -> Self {
         let lanes = [0, 2].map(|lane| Rider { lane, side: lane as f32 - 1.0, ..Rider::default() });
-        Self { far: 0.0, speed: 0.0, age: 0, riders: lanes, open: Default::default(), lift: Default::default(), from }
+        Self { course, far: 0.0, speed: 0.0, age: 0, riders: lanes, open: Default::default(), lift: Default::default(), from }
     }
 
     /// `i`의 가닥에서 다음에 막는 것과 그 거리. 종은 창살보다 먼저다.
     pub fn next(&self, i: usize) -> Option<(f32, Snag)> {
         let lane = self.riders[i].lane as usize;
         let left = |s: &&(f32, [bool; 3], Snag)| s.1[lane] && s.0 + if let Snag::Gap(long) = s.2 { long } else { 0.0 } > self.far;
-        SNAGS.iter().filter(left).find(|s| s.2 != Snag::Grille || !self.open[grille(s.0)][lane / 2]).map(|s| (s.0 - self.far, s.2))
+        self.course.snags.iter().filter(left).find(|s| s.2 != Snag::Grille || !self.open[self.course.grille(s.0)][lane / 2]).map(|s| (s.0 - self.far, s.2))
     }
 
     /// 막힌 가닥에서 옮길 만한 가까운 쪽. 왼쪽이면 -1이다.
     pub fn aside(&self, i: usize) -> i32 {
         let lane = self.riders[i].lane;
-        let shut = |lane: i32| !(0..3).contains(&lane) || SNAGS.iter().any(|s| s.1[lane as usize] && s.2 == Snag::Thorn && (-1.0..15.0).contains(&(s.0 - self.far))) || broken(self.far + 14.0, lane as usize);
+        let shut = |lane: i32| !(0..3).contains(&lane) || self.course.snags.iter().any(|s| s.1[lane as usize] && s.2 == Snag::Thorn && (-1.0..15.0).contains(&(s.0 - self.far))) || self.course.broken(self.far + 14.0, lane as usize);
         [-1, 1, -2, 2].into_iter().find(|d| !shut(lane + d)).map_or(1, i32::signum)
     }
 
@@ -186,23 +203,23 @@ impl Trip {
     pub fn bell(&self, i: usize) -> Option<usize> {
         let r = &self.riders[i];
         let near = |far: f32| (far - STRIKE[0]..far + STRIKE[1]).contains(&self.far);
-        BELLS.iter().position(|far| r.lane != 1 && r.lost == 0 && near(*far)).filter(|n| !self.open[*n][1 - r.lane as usize / 2])
+        self.course.bells.iter().position(|far| r.lane != 1 && r.lost == 0 && near(*far)).filter(|n| !self.open[*n][1 - r.lane as usize / 2])
     }
 
     fn view(&self) -> Pose {
         let mut off = BEHIND;
-        for (from, to, wide) in SWINGS {
+        for &(from, to, wide) in self.course.swings {
             // 비켜서고 돌아오는 데 18m씩 쓴다.
             let part = ((self.far - from) / 18.0).min((to - self.far) / 18.0).clamp(0.0, 1.0);
             off = off.lerp(wide, part * part * (3.0 - 2.0 * part));
         }
         // 굽이에서 눈이 홱 돌지 않게 앞뒤의 방향을 고르게 섞는다.
-        let mean = |by: [f32; 5]| (by.map(|d| way(self.far + d).with_y(0.0)).iter().sum::<Vec3>()).normalize();
+        let mean = |by: [f32; 5]| (by.map(|d| self.course.way(self.far + d).with_y(0.0)).iter().sum::<Vec3>()).normalize();
         let dir = mean([-8.0, -4.0, 0.0, 4.0, 8.0]);
         let aside = dir.cross(Vec3::Y);
-        let eye = at(self.far, 0.0) + aside * off.x + Vec3::Y * (off.y - way(self.far).y * off.z * 0.7) - dir * off.z;
-        let bend = way(self.far + 7.0).cross(way(self.far - 3.0)).y;
-        let pose = Pose { eye, target: at(self.far + 7.0, 0.0) + Vec3::Y * 0.8, lens: 62.0 + (self.speed - 15.0).max(0.0) * 1.2, roll: (bend * 0.35).clamp(-0.16, 0.16) };
+        let eye = self.course.at(self.far, 0.0) + aside * off.x + Vec3::Y * (off.y - self.course.way(self.far).y * off.z * 0.7) - dir * off.z;
+        let bend = self.course.way(self.far + 7.0).cross(self.course.way(self.far - 3.0)).y;
+        let pose = Pose { eye, target: self.course.at(self.far + 7.0, 0.0) + Vec3::Y * 0.8, lens: 62.0 + (self.speed - 15.0).max(0.0) * 1.2, roll: (bend * 0.35).clamp(-0.16, 0.16) };
         let part = (self.age as f32 / 50.0).min(1.0);
         self.from.lerp(pose, part * part * (3.0 - 2.0 * part))
     }
@@ -213,16 +230,18 @@ impl World {
         self.level.floor.as_ref()?.garden.trip.as_ref()
     }
 
-    pub(super) fn embark(&mut self) {
+    /// `foot`에서 레일로 뛰어오른다.
+    pub(crate) fn embark(&mut self, course: &'static Course, foot: Vec3) {
         let from = self.cameras[self.players.iter().position(Option::is_some).unwrap_or(0)].pose();
-        self.level.floor_mut().garden.trip = Some(Trip::new(from));
-        self.notify(Event::Cue(4), PLATFORM.0 + Vec3::Y);
+        self.level.floor_mut().garden.trip = Some(Trip::new(course, from));
+        self.notify(Event::Cue(4), foot + Vec3::Y);
     }
 
     /// 레일 위를 함께 나아간다.
-    pub(super) fn step_trip(&mut self) {
+    pub(crate) fn step_trip(&mut self) {
         let calm = if self.calm { 0.78 } else { 1.0 };
         let Some(trip) = &mut self.level.floor_mut().garden.trip else { return };
+        let course = trip.course;
         trip.age += 1;
         for (lift, open) in trip.lift.iter_mut().flatten().zip(trip.open.iter().flatten()) {
             *lift += (f32::from(u8::from(*open)) - *lift) * 0.12;
@@ -230,18 +249,35 @@ impl World {
         if trip.age < LEAP {
             return;
         }
-        let goal = (15.5 - way(trip.far).y * 9.0).clamp(12.5, 21.0) * calm;
+        let goal = (15.5 - course.way(trip.far).y * 9.0).clamp(12.5, 21.0) * calm;
         trip.speed += (goal - trip.speed).clamp(-9.0 * DT, 8.0 * DT);
-        trip.far = (trip.far + trip.speed * DT).min(length());
+        trip.far = (trip.far + trip.speed * DT).min(course.length());
         let (far, age) = (trip.far, trip.age);
         if age % 9 == 0 && let Some(at) = self.players.iter().flatten().find(|p| p.grind.is_some_and(|g| g.on)).map(|p| p.pos - Vec3::Y * RADIUS) {
             self.notify(Event::Cue(5), at);
         }
-        if far > length() - DUSK && self.fade.is_none() {
+        if course.lands {
+            if far >= course.length() {
+                self.disembark();
+            }
+        } else if far > course.length() - DUSK && self.fade.is_none() {
             // 풀밭으로 들어가는 문으로 나온다. 지난 문은 그대로 열려 있다.
             self.go(Way::Passage(2, 1), Vec3::INFINITY, Vec3::Z);
-            self.notify(Event::Cue(9), at(far, 0.0) + Vec3::Y);
+            self.notify(Event::Cue(9), course.at(far, 0.0) + Vec3::Y);
         }
+    }
+
+    /// 레일의 끝에서 달리던 채로 바닥에 내려선다. 놓쳐 떨어지던 사람도 함께 선다.
+    fn disembark(&mut self) {
+        let Some(trip) = self.level.floor_mut().garden.trip.take() else { return };
+        let (course, far) = (trip.course, trip.far);
+        for (p, r) in self.players.iter_mut().zip(trip.riders) {
+            let Some(p) = p.as_mut().filter(|p| p.grind.is_some()) else { continue };
+            p.grind = None;
+            p.seat(course.at(far, r.side) + Vec3::Y * (RADIUS + 0.02), course.way(far).with_y(0.0).normalize());
+            p.vel = p.facing * 6.0;
+        }
+        self.notify(Event::Cue(9), course.at(far, 0.0) + Vec3::Y);
     }
 
     /// 어두워지는 동안에도 달린다.
@@ -257,9 +293,9 @@ impl World {
     pub(crate) fn grind(&mut self, i: usize, input: Input) -> bool {
         let solo = self.solo();
         let mate = self.trip().is_some_and(|t| self.players[1 - i].as_ref().is_some_and(|p| p.active()) && t.riders[1 - i].lost == 0);
-        let Some(Trip { far, open, riders, .. }) = self.level.floor.as_mut().and_then(|f| f.garden.trip.as_mut()) else { return false };
+        let Some(Trip { course, far, open, riders, .. }) = self.level.floor.as_mut().and_then(|f| f.garden.trip.as_mut()) else { return false };
         let (Some(p), r) = (&mut self.players[i], &mut riders[i]) else { return false };
-        let (far, before) = (*far + ahead(i, solo), std::mem::replace(&mut r.held, input));
+        let (course, far, before) = (*course, *far + ahead(i, solo), std::mem::replace(&mut r.held, input));
         let mut cue = None;
         if r.age == 0 {
             // 막 올라타거나, 가는 중에 들어온 사람이다. 누르고 있던 것은 새로 누른 것이 아니다.
@@ -278,7 +314,7 @@ impl World {
             r.high += r.up * DT;
             if r.lost == 0 {
                 (r.high, r.up, r.grace) = (3.0, 0.0, GRACE);
-                p.pos = at(far, r.side) + Vec3::Y * (RADIUS + r.high);
+                p.pos = course.at(far, r.side) + Vec3::Y * (RADIUS + r.high);
                 p.prev_pos = p.pos;
             }
         } else {
@@ -301,19 +337,19 @@ impl World {
             }
             r.duck = low && r.high < 0.6;
             let lane = (r.side.round() + 1.0) as usize;
-            if press(|i| i.attack)
-                && let Some(n) = BELLS.iter().position(|b| (b - STRIKE[0]..b + STRIKE[1]).contains(&far)).filter(|_| lane != 1)
+            if press(|i| i.attack || i.spell)
+                && let Some(n) = course.bells.iter().position(|b| (b - STRIKE[0]..b + STRIKE[1]).contains(&far)).filter(|_| lane != 1)
             {
                 // 짝이 없거나 놓친 동안에는 하나로 둘 다 열린다.
                 open[n][1 - lane / 2] = true;
                 open[n][lane / 2] |= !mate;
                 cue = Some(7);
             }
-            let hit = SNAGS.iter().any(|(from, lanes, snag)| lanes[lane] && match snag {
+            let hit = course.snags.iter().any(|(from, lanes, snag)| lanes[lane] && match snag {
                 Snag::Gap(long) => r.high <= 0.0 && (from + MERCY..from + long - MERCY).contains(&far),
                 Snag::Thorn => (far - from).abs() < 0.7,
                 Snag::Beam => (far - from).abs() < 0.5 && !r.duck,
-                Snag::Grille => (far - from).abs() < 0.4 && !open[grille(*from)][lane / 2],
+                Snag::Grille => (far - from).abs() < 0.4 && !open[course.grille(*from)][lane / 2],
             });
             if hit && r.grace == 0 && ready {
                 (r.lost, r.up, r.duck) = (LOST, 5.0, false);
@@ -321,11 +357,11 @@ impl World {
                 cue = Some(8);
             }
         }
-        let rail = at(far, r.side) + Vec3::Y * (RADIUS + r.high);
+        let rail = course.at(far, r.side) + Vec3::Y * (RADIUS + r.high);
         let part = (r.age as f32 / LEAP as f32).min(1.0);
         p.pos = if part < 1.0 { r.from.lerp(rail, part) + Vec3::Y * 2.6 * 4.0 * part * (1.0 - part) } else { rail };
         p.vel = (p.pos - p.prev_pos) / DT;
-        p.facing = way(far).with_y(0.0).normalize();
+        p.facing = course.way(far).with_y(0.0).normalize();
         let on = part >= 1.0 && r.high <= 0.0 && r.lost == 0;
         p.grind = Some(crate::Grind { on, duck: r.duck, lean: (r.lane as f32 - 1.0 - r.side).clamp(-1.0, 1.0) });
         if r.lost > 0 || r.grace > 0 {
@@ -357,6 +393,40 @@ pub(super) fn beside(w: &World, p: Vec3) -> Option<Stand> {
 /// 아직 풀밭에 가 보지 않았는지.
 pub(super) fn untried(w: &World) -> bool {
     w.level.floor.as_ref().is_some_and(|f| f.visited.get(2) == Some(&false))
+}
+
+/// 앞을 보고 타는 사람. 화면에 보이는 것만 쓴다.
+pub(crate) fn pilot(w: &World, i: usize) -> Input {
+    let (Some(t), Some(p)) = (w.trip(), &w.players[i]) else { return Input::IDLE };
+    let r = &t.riders[i];
+    if t.far < 5.0 {
+        return Input::IDLE;
+    }
+    let mut input = Input { attack: t.bell(i).is_some() && !p.held.attack, ..Input::IDLE };
+    let far = t.far + ahead(i, w.solo());
+    let shut = |lane: usize, reach: f32| t.course.snags.iter().any(|(from, lanes, snag)| {
+        let ahead = from - far;
+        lanes[lane] && match snag { Snag::Thorn => (-1.0..reach).contains(&ahead), Snag::Gap(long) => *long > 20.0 && ahead < reach && ahead > -long, _ => false }
+    });
+    let want = |lane: i32, reach: f32| (0..3).contains(&lane) && !shut(lane as usize, reach);
+    // 가운데가 길게 끊기기 전에 저마다의 쪽으로 갈라선다.
+    let split = t.course.snags.iter().any(|(from, _, snag)| matches!(snag, Snag::Gap(long) if *long > 20.0) && (0.0..17.0).contains(&(from - far)));
+    let by = [0, 2][i] - r.lane;
+    if split && by != 0 && p.held.stick.x == 0.0 {
+        input.stick.x = by.signum() as f32;
+        return input;
+    }
+    // 둘이 갈라지게 1P는 왼쪽, 2P는 오른쪽을 좋아한다.
+    let first = if i == 0 { [-1, 1, -2, 2] } else { [1, -1, 2, -2] };
+    if shut(r.lane as usize, 15.5) && p.held.stick.x == 0.0 && let Some(by) = first.into_iter().find(|d| want(r.lane + d, 15.5) && want(r.lane + d.signum(), 6.0)) {
+        input.stick.x = by.signum() as f32;
+    }
+    match t.next(i) {
+        Some((ahead, Snag::Gap(long))) if long < 20.0 && ahead < 1.8 => input.jump = !p.held.jump,
+        _ => {}
+    }
+    input.roll = t.course.snags.iter().any(|s| s.2 == Snag::Beam && s.1[r.lane as usize] && (-1.5..4.0).contains(&(s.0 - far)));
+    input
 }
 
 #[cfg(test)]
@@ -395,40 +465,6 @@ pub(super) mod tests {
         w
     }
 
-    /// 앞을 보고 타는 사람. 화면에 보이는 것만 쓴다.
-    pub fn pilot(w: &World, i: usize) -> Input {
-        let (Some(t), Some(p)) = (w.trip(), &w.players[i]) else { return Input::IDLE };
-        let r = &t.riders[i];
-        if t.far < 5.0 {
-            return Input::IDLE;
-        }
-        let mut input = Input { attack: t.bell(i).is_some() && !p.held.attack, ..Input::IDLE };
-        let far = t.far + ahead(i, w.solo());
-        let shut = |lane: usize, reach: f32| SNAGS.iter().any(|(from, lanes, snag)| {
-            let ahead = from - far;
-            lanes[lane] && match snag { Snag::Thorn => (-1.0..reach).contains(&ahead), Snag::Gap(long) => *long > 20.0 && ahead < reach && ahead > -long, _ => false }
-        });
-        let want = |lane: i32, reach: f32| (0..3).contains(&lane) && !shut(lane as usize, reach);
-        // 가운데가 길게 끊기기 전에 저마다의 쪽으로 갈라선다.
-        let split = SNAGS.iter().any(|(from, _, snag)| matches!(snag, Snag::Gap(long) if *long > 20.0) && (0.0..17.0).contains(&(from - far)));
-        let by = [0, 2][i] - r.lane;
-        if split && by != 0 && p.held.stick.x == 0.0 {
-            input.stick.x = by.signum() as f32;
-            return input;
-        }
-        // 둘이 갈라지게 1P는 왼쪽, 2P는 오른쪽을 좋아한다.
-        let first = if i == 0 { [-1, 1, -2, 2] } else { [1, -1, 2, -2] };
-        if shut(r.lane as usize, 15.5) && p.held.stick.x == 0.0 && let Some(by) = first.into_iter().find(|d| want(r.lane + d, 15.5) && want(r.lane + d.signum(), 6.0)) {
-            input.stick.x = by.signum() as f32;
-        }
-        match t.next(i) {
-            Some((ahead, Snag::Gap(long))) if long < 20.0 && ahead < 1.8 => input.jump = !p.held.jump,
-            _ => {}
-        }
-        input.roll = SNAGS.iter().any(|s| s.2 == Snag::Beam && s.1[r.lane as usize] && (-1.5..4.0).contains(&(s.0 - far)));
-        input
-    }
-
     /// 혼자여도 둘이어도 한 번도 놓치지 않고 탈 수 있고, 아무것도 하지 않아도 끝에 닿는다. 능력을 하나도 배우지 않은 채다.
     #[test]
     fn the_ride_can_be_cleared_alone_and_together() {
@@ -450,7 +486,7 @@ pub(super) mod tests {
             // 어두워지는 동안에도 멈추지 않고 달려 풀밭의 문으로 나온다.
             while let Some(far) = w.trip().map(|t| t.far) {
                 w.step([Input::IDLE; 2]);
-                assert!(w.trip().is_none_or(|t| t.far > far || far >= length()));
+                assert!(w.trip().is_none_or(|t| t.far > far || far >= COURSE.length()));
             }
             (0..400).for_each(|_| w.step([Input::IDLE; 2]));
             let door = w.level.floor.as_ref().unwrap().passages[2].ends[1].0;
@@ -513,13 +549,13 @@ pub(super) mod tests {
     #[test]
     fn the_track_is_clear_and_in_sight() {
         let mut w = go(&[0, 1]);
-        println!("길이 {:.0}", length());
-        let bad: Vec<_> = (0..(length() * 2.0) as u32).map(|n| n as f32 / 2.0).filter(|far| *far > 8.0).flat_map(|far| [-1.0, 0.0, 1.0].map(|side| (far, at(far, side) + Vec3::Y * 1.2))).filter_map(|(far, spot)| {
+        println!("길이 {:.0}", COURSE.length());
+        let bad: Vec<_> = (0..(COURSE.length() * 2.0) as u32).map(|n| n as f32 / 2.0).filter(|far| *far > 8.0).flat_map(|far| [-1.0, 0.0, 1.0].map(|side| (far, COURSE.at(far, side) + Vec3::Y * 1.2))).filter_map(|(far, spot)| {
             let b = w.level.blocks.iter().find(|b| b.solid() && b.look != Look::Unseen && b.push_out(spot, 1.1).is_some())?;
             Some(format!("{far} {spot:.1} {:?} {}", b.look, b.center))
         }).collect();
         assert!(bad.is_empty(), "{}", bad.join("\n"));
-        assert!(SNAGS.last().unwrap().0 < length() - 26.0, "{}", length());
+        assert!(SNAGS.last().unwrap().0 < COURSE.length() - 26.0, "{}", COURSE.length());
         // 이어진 둘 사이가 같은 가닥에서 반 초보다 길다.
         for lane in 0..3 {
             let mine: Vec<_> = SNAGS.iter().filter(|s| s.1[lane]).collect();

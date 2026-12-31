@@ -47,7 +47,7 @@ pub const TURN: [usize; 2] = [16, 17];
 pub const GREAT: usize = 18;
 /// 바람마다 실려 온 사람이 내리는 자리.
 const LANDS: [usize; 3] = [19, 20, 21];
-const DOOR: usize = 22;
+pub(super) const DOOR: usize = 22;
 /// 큰 돛의 줄이 풀린 순간을 알리는 번호.
 pub const FELL: u8 = 2;
 
@@ -329,7 +329,6 @@ pub(super) fn level(l: &mut Level) {
     let floor = l.floor_mut();
     floor.coins.extend(coins());
     floor.camps.extend([start, spot(32.6, side(2), 3.0), spot(32.6, side(4), 9.6)].map(camp));
-    floor.last = Some(DOOR);
 
     // 들머리에서는 고개를 들어 지붕의 문을 본다.
     let hall = Shot { up: 1.8, aim: 6.4, ..SHOT };
@@ -351,7 +350,7 @@ fn coins() -> Vec<Vec3> {
 
 /// 이 방에 있는지.
 fn here(p: Vec3) -> bool {
-    p.x > SPANS[3][0]
+    (SPANS[3][0]..SPANS[4][0]).contains(&p.x)
 }
 
 /// 떨어지는 것이 아니라 바로 밑의 길로 내려서는 중인지. 바람에 실린 사람은 아무리 내려가도 떨어진 것이 아니다.
@@ -391,6 +390,7 @@ pub(super) fn step(w: &mut World) {
     }
     if w.players.iter().flatten().all(|p| p.active() && p.pos.y > AXIS.y + ROOF && (p.pos - AXIS).with_y(0.0).length() < 13.0) {
         w.level.switches.iter_mut().filter(|s| s.group == DOOR).for_each(|s| s.on_until = u32::MAX);
+        w.go(crate::shop::Way::Passage(3, 1), Vec3::INFINITY, Vec3::Z);
     }
 }
 
@@ -509,7 +509,7 @@ mod tests {
         let mut w = wake(0, 10, 0.0, false);
         let left = |w: &World| w.level.floor.as_ref().unwrap().coins.iter().filter(|c| here(**c)).map(|c| *c - AXIS).collect::<Vec<_>>();
         let all = left(&w).len();
-        while w.finished.is_none() {
+        while w.room() == Some(3) {
             assert!(w.time() < 60 * 60);
             let input = press(&w, 0);
             w.step([input, Input::IDLE]);

@@ -19,8 +19,9 @@ use crate::{Input, RADIUS, World};
 pub mod flyer;
 pub mod gutter;
 pub mod loft;
+pub mod ridge;
 
-pub const SPANS: [[f32; 2]; 4] = [[0.0, 48.0], [90.0, 150.0], [192.0, 264.0], [306.0, 402.0]];
+pub const SPANS: [[f32; 2]; 5] = [[0.0, 48.0], [90.0, 150.0], [192.0, 264.0], [306.0, 402.0], [444.0, 660.0]];
 /// 교회 마당의 가운데와, 숲이 시작되어 더 나갈 수 없는 반지름.
 pub const AXIS: Vec3 = Vec3::new(24.0, 0.0, 0.0);
 pub const WALL: f32 = 26.0;
@@ -359,7 +360,7 @@ fn camp(at: Vec3) -> Vec3 {
 }
 
 pub(crate) fn level() -> Level {
-    let mut l = Level::rooms(Place::Roof, &SPANS, SPANS[3][1]);
+    let mut l = Level::rooms(Place::Roof, &SPANS, SPANS[4][1]);
     let v = Vec3::new;
     let ([gate, tower], [f, r], [g, s]) = (walls(), ways(START), ways(END));
     let deck = tower.with_y(BELFRY);
@@ -459,6 +460,7 @@ pub(crate) fn level() -> Level {
     gutter::level(&mut l);
     loft::level(&mut l);
     flyer::level(&mut l);
+    ridge::level(&mut l);
     l
 }
 
@@ -466,7 +468,8 @@ pub(crate) fn level() -> Level {
 pub(crate) fn step(w: &mut World) {
     let solo = w.solo();
     for n in 0..2 {
-        let Some(p) = w.players[n].as_ref().filter(|p| p.active()) else { continue };
+        // 레일에서 놓친 사람은 레일이 데려온다.
+        let Some(p) = w.players[n].as_ref().filter(|p| p.active() && p.grind.is_none()) else { continue };
         // 내려앉는 다리에 실려 가는 사람은 디딘 데가 함께 내려가므로 마지막 안전한 자리에서 잰다.
         let sinking = || w.level.ground_below(p.pos).is_some_and(|g| matches!(g.look, Look::Gate(_)));
         let from = if p.ground.is_none() { p.stood } else if sinking() { p.safe.y - RADIUS } else { continue };
@@ -507,6 +510,7 @@ pub(crate) fn step(w: &mut World) {
     gutter::step(w);
     loft::step(w);
     flyer::step(w);
+    ridge::step(w);
 }
 
 /// 앞만 누르고, 바닥이 끊기거나 거친 벽에 닿으면 뛴다. 두 번 뛸 줄 알면 턱에 막혀도 뛰고, 떠올랐는데 아직 턱이나 허공이 앞이면 한 번 더 뛴다.
@@ -537,6 +541,9 @@ fn forward(w: &World, i: usize) -> Input {
 /// 처음부터 끝까지 가는 자동 입력. 길을 따라 앞만 누르고, 둘이면 2P가 다리를 붙들고 1P가 먼저 건넌다.
 pub(crate) fn bot(w: &World, i: usize) -> Input {
     let Some(p) = &w.players[i] else { return Input::default() };
+    if let Some(input) = ridge::bot(w, i) {
+        return input;
+    }
     let b = Bot::new(w, i, p);
     let near = w.level.switches.iter().find(|s| s.group == NEAR).map_or(Vec3::ZERO, |s| s.pos);
     if !w.solo() && !raised(w, FAR) && p.ground.is_some() && (b.feet().y - height(STONE)).abs() < 0.3 {
@@ -565,7 +572,7 @@ fn spells(w: &World, i: usize) -> Input {
 
 /// `p`가 있는 방의 길.
 pub(crate) fn track(p: Vec3) -> &'static [Vec3] {
-    if p.x < SPANS[0][1] { &ROAD } else if p.x < SPANS[2][0] { &gutter::ROAD } else if p.x < SPANS[3][0] { &loft::ROAD } else { &flyer::ROAD }
+    if p.x < SPANS[0][1] { &ROAD } else if p.x < SPANS[2][0] { &gutter::ROAD } else if p.x < SPANS[3][0] { &loft::ROAD } else if p.x < SPANS[4][0] { &flyer::ROAD } else { &ridge::ROAD }
 }
 
 /// 다리가 다 올라와 걸렸는지.
@@ -595,6 +602,7 @@ pub(crate) mod tests {
         w.level.floor_mut().visited[1] = camp > 4;
         w.level.floor_mut().visited[2] = camp > 7;
         w.level.floor_mut().visited[3] = camp > 10;
+        w.level.floor_mut().visited[4] = camp > 13;
         if camp > 0 {
             w.party.learn(Skill::WallKick);
         }
@@ -633,7 +641,7 @@ pub(crate) mod tests {
     /// 앞만 누르고 뛰기만 해도(둘째 방에서는 바람 네 번을 더해) 어느 이정표에서든, 옆으로 비켜 서 있었어도 떨어지지 않고 끝난다. 그동안 화면은 부드럽게 돌고 몸은 가리지 않는다.
     #[test]
     fn forward_alone_finishes_the_floor() {
-        std::thread::scope(|all| [(0, false), (1, false), (0, true), (1, true)].into_iter().flat_map(|who| [who; 3].into_iter().zip([0..4, 4..9, 9..13])).for_each(|((who, calm), camps)| drop(all.spawn(move || {
+        std::thread::scope(|all| [(0, false), (1, false), (0, true), (1, true)].into_iter().flat_map(|who| [who; 3].into_iter().zip([0..4, 4..9, 9..14])).for_each(|((who, calm), camps)| drop(all.spawn(move || {
             for (camp, off) in camps.flat_map(|camp| [0.0, -1.5, 1.5].map(|off| (camp, off))) {
                 let mut w = wake(who, camp, off, calm);
                 // 2P는 첫 화면을 다 보고, 1P는 보자마자 달린다.

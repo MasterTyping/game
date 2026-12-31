@@ -933,7 +933,9 @@ impl World {
         if let Some(pose) = self.staged_view() {
             for c in &mut self.cameras {
                 let dir = pose.flat();
-                (c.pose, c.dir, c.heading, c.view, c.zone, c.free, c.held, c.cut) = (pose, dir, dir, None, None, None, false, false);
+                // 흔들림이 적은 설정에서는 기울이지도 시야를 넓히지도 않는다.
+                let pose = if self.calm { Pose { lens: c.pose.lens, roll: 0.0, ..pose } } else { pose };
+                (c.pose, c.dir, c.heading, c.view, c.zone, c.free, c.held, c.cut, c.joint) = (pose, dir, dir, None, None, None, false, false, false);
             }
             (self.one_screen, self.reveal) = (true, None);
             return;
@@ -1799,11 +1801,14 @@ mod tests {
     fn the_village_never_borrows_the_duel() {
         let mut w = World::new(Level::of(Place::Roof));
         (0..2).for_each(|i| w.join(i));
+        let mut done = false;
         for t in 0..60 * 300 {
             w.step([w.bot(0), w.bot(1)]);
-            assert!(w.cameras.iter().all(|c| c.view.is_some()), "{t} {} {}", at(&w, 0), at(&w, 1));
+            done |= w.place() == Place::Roof && w.level.floor.as_ref().unwrap().visited.iter().all(|v| *v) && w.finished.is_some();
+            // 활주는 한 화면을 제 눈으로 비춘다.
+            assert!(w.trip().is_some() || w.place() != Place::Roof || w.cameras.iter().all(|c| c.view.is_some()), "{t} {} {}", at(&w, 0), at(&w, 1));
         }
-        assert!(w.level.floor.as_ref().unwrap().visited.iter().all(|v| *v));
+        assert!(done, "끝까지 가지 못했다");
     }
 
     /// 흔들림이 적은 설정에서는 시야가 늘 같고, 바뀔 때 더 천천히 옮긴다.

@@ -4,6 +4,7 @@
 pub mod flyer;
 pub mod gutter;
 pub mod loft;
+pub mod ridge;
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::LazyLock;
@@ -109,13 +110,22 @@ const KIT: &[(Shape, &str)] = &[
 ];
 
 pub const WORKS: Works = Works {
-    kits: &[(include_bytes!("../assets/scans/village.glb"), KIT), (include_bytes!("../assets/scans/yard.glb"), &[(VilYard, "VilYard")]), (include_bytes!("../assets/scans/gutter.glb"), gutter::PARTS), (include_bytes!("../assets/scans/loft.glb"), loft::PARTS), (include_bytes!("../assets/scans/flyer.glb"), flyer::PARTS), (crate::shapes::NEOSAE, &[(NeosaeHead, "NeosaeHead"), (Neosae, "Neosae"), (NeosaeWings, "NeosaeWings"), (NeosaeNeedle, "NeosaeNeedle"), (NeosaeReel, "NeosaeReel")])],
+    kits: &[(include_bytes!("../assets/scans/village.glb"), KIT), (include_bytes!("../assets/scans/yard.glb"), &[(VilYard, "VilYard")]), (include_bytes!("../assets/scans/gutter.glb"), gutter::PARTS), (include_bytes!("../assets/scans/loft.glb"), loft::PARTS), (include_bytes!("../assets/scans/flyer.glb"), flyer::PARTS), (include_bytes!("../assets/scans/ridge.glb"), ridge::PARTS), (crate::shapes::NEOSAE, &[(NeosaeHead, "NeosaeHead"), (Neosae, "Neosae"), (NeosaeWings, "NeosaeWings"), (NeosaeNeedle, "NeosaeNeedle"), (NeosaeReel, "NeosaeReel")])],
     standing: &[],
     plain: &[],
     jutting: &[],
     scene,
-    cue: |out, at, n, age, seed| if n == sim::roof::flyer::FELL { flyer::cue(out, at, age, seed) } else { loft::cue(out, at, n, age, seed) },
-    sounds: &[loft::SOUNDS[0], loft::SOUNDS[1], flyer::FALL],
+    cue: |out, at, n, age, seed| match n {
+        0 | 1 => loft::cue(out, at, n, age, seed),
+        sim::roof::flyer::FELL => flyer::cue(out, at, age, seed),
+        _ => ridge::cue(out, at, n, age, seed),
+    },
+    // 4부터는 썰매길의 것이다. 차례는 정원의 활주로를 따르고 종만 바람바퀴의 소리로 바꾼다. 3, 10, 11은 이 층에서 쓰지 않는다.
+    sounds: &{
+        use crate::garden::works::SOUNDS as RAIL;
+        const NONE: (f32, &[crate::sound::Note]) = (0.0, &[]);
+        [loft::SOUNDS[0], loft::SOUNDS[1], flyer::FALL, NONE, RAIL[4], RAIL[5], RAIL[6], ridge::WHIRL, RAIL[8], RAIL[9], NONE, NONE, RAIL[12]]
+    },
 };
 
 /// 사진으로 뜬 모형이면 그 결을 읽는 법. 차례는 `Shape`의 칸을 따른다.
@@ -124,7 +134,7 @@ pub fn form(shape: Shape) -> Option<u32> {
     match shape {
         VilLampGlass | VilCastleLights => None,
         LoftScreen | LoftSides | LoftNetHalf | LoftBale | LoftFloor => Some(NET),
-        _ if (GutShellLow as u32..=FlyGreat as u32).contains(&n) => Some(SCAN),
+        _ if (GutShellLow as u32..=RidgeSled as u32).contains(&n) => Some(SCAN),
         _ if (VilRidge0 as u32..=VilYard as u32).contains(&n) => Some(EARTH),
         _ if (VilTree as u32..VilRidge0 as u32).contains(&n) => Some(LEAF),
         _ if (VilHouse as u32..VilTree as u32).contains(&n) => Some(SCAN),
@@ -266,6 +276,7 @@ pub fn decor(out: &mut Vec<Instance>, _: &Level) {
     gutter::decor(out);
     loft::decor(out);
     flyer::decor(out);
+    ridge::decor(out);
     for thing in things() {
         let turn = Quat::from_rotation_y(thing.turn);
         put(out, shape(&thing), thing.at, turn, if thing.kind == Kind::Crag { Vec3::new(0.85, 1.55, 0.85) } else { Vec3::ONE });
@@ -345,6 +356,7 @@ pub fn surround(out: &mut Vec<Instance>, room: Option<usize>) {
         Some(1) => return gutter::surround(out),
         Some(2) => return loft::surround(out),
         Some(3) => return flyer::surround(out),
+        Some(4) => return ridge::surround(out),
         _ => {}
     }
     put(out, VilYard, AXIS, Quat::IDENTITY, Vec3::ONE);
@@ -419,6 +431,7 @@ pub fn machines(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, world: &World, l
         Some(1) => return gutter::machines(out, world, links, t, time),
         Some(2) => return loft::machines(out, bones, world, links, t, time),
         Some(3) => return flyer::machines(out, world, links, t, time),
+        Some(4) => return ridge::machines(out, world, time),
         _ => {}
     }
     let level = &world.level;
@@ -508,6 +521,7 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         Some(1) => return gutter::scene(out, world, time, t),
         Some(2) => return loft::scene(out, world, time),
         Some(3) => return flyer::scene(out, world, time, t),
+        Some(4) => return ridge::scene(out, world, time, t),
         _ => {}
     }
     let Some(floor) = &world.level.floor else { return };
@@ -538,5 +552,5 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
 /// 이정표가 선 자리. 다시 시작한 사람의 등 뒤가 아니라 길의 안쪽 옆에 세워 카메라를 막지 않는다.
 pub fn shrine(n: usize, at: Vec3) -> Vec3 {
     let village = [Vec3::new(9.9, 0.0, -5.1), spot(14.6, 305.0, at.y), spot(14.6, 434.0, at.y), spot(14.6, 546.0, at.y)];
-    village.into_iter().chain(sim::roof::gutter::lanterns()).chain(sim::roof::loft::lanterns()).chain(sim::roof::flyer::lanterns()).nth(n).unwrap_or(at)
+    village.into_iter().chain(sim::roof::gutter::lanterns()).chain(sim::roof::loft::lanterns()).chain(sim::roof::flyer::lanterns()).chain(sim::roof::ridge::lanterns()).nth(n).unwrap_or(at)
 }

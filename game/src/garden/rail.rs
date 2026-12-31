@@ -3,7 +3,7 @@
 use std::f32::consts::{PI, TAU};
 
 use glam::{Mat3, Quat, Vec3};
-use sim::garden::rail::{BELLS, PLATFORM, SNAGS, Snag, at, broken, grille, length, right, way};
+use sim::garden::rail::{COURSE, PLATFORM, Snag};
 use sim::garden::scramble::POST;
 use sim::garden::works::Stand;
 use sim::level::Level;
@@ -33,25 +33,25 @@ fn along(way: Vec3) -> Quat {
 }
 
 fn upright(far: f32) -> Quat {
-    along(way(far).with_y(0.0).normalize())
+    along(COURSE.way(far).with_y(0.0).normalize())
 }
 
 pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     for lane in 0..3 {
         let side = lane as f32 - 1.0;
-        let mut gaps: Vec<[f32; 2]> = SNAGS.iter().filter(|s| s.1[lane]).filter_map(|s| if let Snag::Gap(long) = s.2 { Some([s.0, s.0 + long]) } else { None }).collect();
-        gaps.push([length(); 2]);
+        let mut gaps: Vec<[f32; 2]> = COURSE.snags.iter().filter(|s| s.1[lane]).filter_map(|s| if let Snag::Gap(long) = s.2 { Some([s.0, s.0 + long]) } else { None }).collect();
+        gaps.push([COURSE.length(); 2]);
         let mut from = 0.0;
         for [end, next] in gaps {
-            put(out, RailTorn, at(end, side), along(way(end)), Vec3::ONE);
-            put(out, RailTorn, at(from, side), along(-way(from)), Vec3::ONE);
+            put(out, RailTorn, COURSE.at(end, side), along(COURSE.way(end)), Vec3::ONE);
+            put(out, RailTorn, COURSE.at(from, side), along(-COURSE.way(from)), Vec3::ONE);
             while from < end {
                 let mut long = PIECE[1];
-                while long > PIECE[0] && way(from).angle_between(way((from + long).min(end))) > BEND {
+                while long > PIECE[0] && COURSE.way(from).angle_between(COURSE.way((from + long).min(end))) > BEND {
                     long -= 0.2;
                 }
                 let to = if end - from < long + 0.6 { end } else { from + long };
-                let (a, b) = (at(from, side), at(to, side));
+                let (a, b) = (COURSE.at(from, side), COURSE.at(to, side));
                 put(out, RailSpan, a, along((b - a).normalize()), Vec3::new(1.0, 1.0, a.distance(b)));
                 from = to;
             }
@@ -59,8 +59,8 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
         }
     }
     // 가로보. 땅이 가까우면 납작하게 눌러 앉히고, 허공에서는 기둥이 안개까지 내려간다.
-    for far in (0..(length() / 8.0) as u32).map(|n| n as f32 * 8.0 + 3.0).filter(|far| !(0..3).all(|lane| broken(*far, lane))) {
-        let (top, turn) = (at(far, 0.0), upright(far));
+    for far in (0..(COURSE.length() / 8.0) as u32).map(|n| n as f32 * 8.0 + 3.0).filter(|far| !(0..3).all(|lane| COURSE.broken(*far, lane))) {
+        let (top, turn) = (COURSE.at(far, 0.0), upright(far));
         let high = level.ground_below(top).map_or(f32::MAX, |g| g.dist);
         put(out, RailYoke, top, turn, Vec3::new(1.0, (high / 2.75).min(1.0), 1.0));
         let left = high - 2.75;
@@ -70,19 +70,19 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
             put(out, RailLeg, top - Vec3::Y * (2.75 + n as f32 * 6.0), turn, Vec3::ONE.with_y((left / 6.0).min(1.0)));
         }
     }
-    for (n, (far, lanes, snag)) in SNAGS.iter().enumerate() {
+    for (n, (far, lanes, snag)) in COURSE.snags.iter().enumerate() {
         match snag {
-            Snag::Beam => put(out, RailBeam, at(*far, 0.0), upright(*far), Vec3::ONE),
+            Snag::Beam => put(out, RailBeam, COURSE.at(*far, 0.0), upright(*far), Vec3::ONE),
             Snag::Thorn => for lane in (0..3).filter(|l| lanes[*l]) {
                 for k in 0..3 {
-                    let spot = at(far + k as f32 * 0.6 - 0.6, lane as f32 - 1.0) - Vec3::Y * 0.35;
+                    let spot = COURSE.at(far + k as f32 * 0.6 - 0.6, lane as f32 - 1.0) - Vec3::Y * 0.35;
                     put(out, ThornClump, spot, Quat::from_rotation_y(random((n * 9 + lane * 3 + k) as u32) * TAU), Vec3::new(0.62, 1.15, 0.62));
                 }
             },
             _ => {}
         }
     }
-    for far in BELLS {
+    for far in COURSE.bells {
         for side in [-1.0, 1.0] {
             put(out, RailGallows, bell(far, side), upright(far) * Quat::from_rotation_y(if side > 0.0 { 0.0 } else { PI }), Vec3::ONE);
         }
@@ -94,18 +94,18 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
 
 /// 종을 매단 자리
 fn bell(far: f32, side: f32) -> Vec3 {
-    at(far, side) + right(far) * side * 1.15 + Vec3::Y * 2.3
+    COURSE.at(far, side) + COURSE.right(far) * side * 1.15 + Vec3::Y * 2.3
 }
 
 pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     let trip = world.trip();
-    for (far, _, _) in SNAGS.iter().filter(|s| s.2 == Snag::Grille) {
+    for (far, _, _) in COURSE.snags.iter().filter(|s| s.2 == Snag::Grille) {
         for side in 0..2 {
-            let lift = trip.map_or(0.0, |t| t.lift[grille(*far)][side]);
-            put(out, RailGrille, at(*far, side as f32 * 2.0 - 1.0) + Vec3::Y * 3.4 * lift, upright(*far), Vec3::ONE);
+            let lift = trip.map_or(0.0, |t| t.lift[COURSE.grille(*far)][side]);
+            put(out, RailGrille, COURSE.at(*far, side as f32 * 2.0 - 1.0) + Vec3::Y * 3.4 * lift, upright(*far), Vec3::ONE);
         }
     }
-    for (n, far) in BELLS.into_iter().enumerate() {
+    for (n, far) in COURSE.bells.into_iter().enumerate() {
         for side in 0..2 {
             // 건너편을 여는 종이라, 울린 뒤에는 그쪽이 열린 만큼 잦아든다.
             let (rung, lift) = trip.map_or((false, 0.0), |t| (t.open[n][1 - side], t.lift[n][1 - side]));
@@ -127,17 +127,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
             fx::floor(out, mid + Vec3::Y * 0.09, wide * 1.7, (hex(LAMPS[stand as usize].1), if near { 1.0 } else { 0.45 + 0.1 * (time * 2.0).sin() }), (3, 0.0));
         }
     }
-    for p in world.players.iter().flatten().filter(|p| p.grind.is_some_and(|g| g.on)) {
-        // 레일을 긁는 발밑에서 불티가 뒤로 튄다.
-        let (foot, back) = (p.prev_pos.lerp(p.pos, t) - Vec3::Y * RADIUS, -p.vel.normalize_or(Vec3::Z));
-        fx::sprite(out, foot, 0.9, (hex(0xffb060), 0.8), (0, 0.0, 0.0));
-        for k in 0..7 {
-            let life = (time * 3.4 + k as f32 / 7.0).fract();
-            let side = Vec3::new(random(k * 3) - 0.5, 0.35 + random(k * 3 + 1) * 0.8, random(k * 3 + 2) - 0.5);
-            let way = back * 3.6 + side * 1.6 - Vec3::Y * life * 1.4;
-            fx::trail(out, foot + way * life, way, (0.07, 0.55 * (1.0 - life)), (hex(0xffb050), 1.0 - life), k * 17);
-        }
-    }
+    grinding(out, world, time, t);
     let Some(bout) = world.bout() else { return };
     for (n, star) in bout.stars.iter().enumerate() {
         let (color, size) = if star.gold { (hex(GOLD), 0.42) } else { (hex(0xbfe4ff), 0.27) };
@@ -157,6 +147,20 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         fx::sprite(out, spot, 2.6, (color, strength), (0, 0.0, 0.0));
         let ground = world.level.ground_below(spot).map_or(0.0, |g| spot.y - g.dist);
         fx::floor(out, spot.with_y(ground + 0.09), 1.6, (color, 0.8), (3, 0.0));
+    }
+}
+
+/// 레일을 긁는 발밑에서 뒤로 튀는 불티.
+pub fn grinding(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
+    for p in world.players.iter().flatten().filter(|p| p.grind.is_some_and(|g| g.on)) {
+        let (foot, back) = (p.prev_pos.lerp(p.pos, t) - Vec3::Y * RADIUS, -p.vel.normalize_or(Vec3::Z));
+        fx::sprite(out, foot, 0.9, (hex(0xffb060), 0.8), (0, 0.0, 0.0));
+        for k in 0..7 {
+            let life = (time * 3.4 + k as f32 / 7.0).fract();
+            let side = Vec3::new(random(k * 3) - 0.5, 0.35 + random(k * 3 + 1) * 0.8, random(k * 3 + 2) - 0.5);
+            let way = back * 3.6 + side * 1.6 - Vec3::Y * life * 1.4;
+            fx::trail(out, foot + way * life, way, (0.07, 0.55 * (1.0 - life)), (hex(0xffb050), 1.0 - life), k * 17);
+        }
     }
 }
 

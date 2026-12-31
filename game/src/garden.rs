@@ -25,7 +25,7 @@ mod maze;
 pub mod meadow;
 mod mill;
 pub mod nest;
-mod rail;
+pub mod rail;
 mod tree;
 pub mod works;
 

@@ -1263,6 +1263,29 @@ pub enum Shape {
     FlyStand,
     FlySail,
     FlyGreat,
+    RidgeRun0,
+    RidgeRun1,
+    RidgeRun2,
+    RidgeRun3,
+    RidgeRun4,
+    RidgeRun5,
+    RidgeRun6,
+    RidgeRun7,
+    RidgeRun8,
+    RidgeRun9,
+    RidgeRun10,
+    RidgeRun11,
+    RidgeHeapA,
+    RidgeHeapB,
+    RidgeBeam,
+    RidgeGantry,
+    RidgeLeaf,
+    RidgeStand,
+    RidgeYard,
+    RidgePorch,
+    RidgeKeep,
+    RidgePile,
+    RidgeSled,
     // 너새. 저만의 뼈대를 따른다.
     NeosaeHead,
     Neosae,
@@ -2029,8 +2052,8 @@ mod tests {
             assert_eq!(shape as usize, ALL.len() + i);
             let part = &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize];
             assert!(!part.is_empty() && part.len() % 3 == 0);
-            // 단위나 축이 틀리면 크기를 벗어난다. 극장의 조각은 극장의 축에서 잰 자리째 짜여 있고, 마을의 땅은 한 장이다. 부벽 위의 뜰은 골짜기까지 내려간 두 기둥이 함께 든 모형이다.
-            let reach = if shape == Shape::VilYard { 44.1 } else if shape == Shape::FlyYard { 48.1 } else if shape >= Shape::TierA { 33.0 } else if matches!(shape, Shape::HighSeat | Shape::HallWindow | Shape::HallGlass) { 10.0 } else if shape >= Shape::OakTree { 7.0 } else if matches!(shape, Shape::Banner | Shape::SavePost | Shape::Portal | Shape::Thief | Shape::ThiefRunes | Shape::GolemCrystal | Shape::GolemCrown) { 3.6 } else if matches!(shape, Shape::Palang | Shape::Jekkak) { 3.0 } else { 2.5 };
+            // 단위나 축이 틀리면 크기를 벗어난다. 극장의 조각은 극장의 축에서 잰 자리째 짜여 있고, 마을의 땅은 한 장이다. 부벽 위의 뜰은 골짜기까지 내려간 두 기둥이 함께 든 모형이고, 용마루의 첫 토막과 두 뜰과 탑은 골짜기의 바닥까지 내려간 벽을 함께 들었다.
+            let reach = if matches!(shape, Shape::VilYard | Shape::RidgeRun0 | Shape::RidgeYard | Shape::RidgePorch | Shape::RidgeKeep) { 44.1 } else if shape == Shape::FlyYard { 48.1 } else if shape >= Shape::TierA { 33.0 } else if matches!(shape, Shape::HighSeat | Shape::HallWindow | Shape::HallGlass) { 10.0 } else if shape >= Shape::OakTree { 7.0 } else if matches!(shape, Shape::Banner | Shape::SavePost | Shape::Portal | Shape::Thief | Shape::ThiefRunes | Shape::GolemCrystal | Shape::GolemCrown) { 3.6 } else if matches!(shape, Shape::Palang | Shape::Jekkak) { 3.0 } else { 2.5 };
             assert!(part.iter().all(|v| v.position.abs().max_element() < reach && (v.normal.length() - 1.0).abs() < 1e-2));
             // 보스와 적은 재질 색만 쓴다. 1P의 칼과 2P의 깃은 단색이다. 째깍과 도둑의 옷에는 원단이, 팔랑의 옷과 머리카락에는 무늬가, 반짝의 돌에는 구운 결이 있고, 아리 공주와 팔랑의 얼굴은 텍스처에 눈꺼풀과 입속을 색으로 덧댄 것이다.
             assert!(matches!(shape, Shape::One | Shape::Two | Shape::Jekkak | Shape::Thief | Shape::ThiefHood | Shape::Ari | Shape::AriHead | Shape::Palang | Shape::PalangFace | Shape::PalangHair | Shape::PalangArms | Shape::Golem) || shape >= Shape::OakTree || part.iter().all(|v| (v.layer > 0) == (shape < Shape::Palang)), "{shape:?} 텍스처");

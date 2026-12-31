@@ -95,7 +95,7 @@ impl World {
         let Some(stand) = calls.into_iter().flatten().next().filter(|&s| all(s)) else { return };
         self.level.floor_mut().garden.calls = [None; 2];
         match stand {
-            Stand::Rail => self.embark(),
+            Stand::Rail => self.embark(&rail::COURSE, rail::PLATFORM.0),
             Stand::Duel => self.challenge(),
         }
     }
