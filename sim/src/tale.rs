@@ -97,13 +97,13 @@ pub(crate) type Look = (Vec3, Option<[f32; 3]>);
 pub(crate) fn look(scene: Scene, line: usize) -> Option<Look> {
     Some(match (scene, line) {
         (Scene::Enter(Place::Roof), 0) => (HEARTH + Vec3::Y * 0.4, Some([3.4, 0.6, 0.45])),
-        (Scene::Enter(Place::Roof), WEAR) => (LAMPS[0].midpoint(LAMPS[1]) + Vec3::Y * 0.2, Some([2.0, 1.2, 0.4])),
+        (Scene::Enter(Place::Roof), WEAR) => (LAMPS[0].midpoint(LAMPS[1]) + Vec3::Y * 0.2, Some([1.25, 1.2, 0.4])),
         (Scene::Sight(_, 0), 0) => (lamp() + Vec3::Y * 2.0, Some([3.2, -0.5, 0.02])),
         (Scene::Sight(_, 1), 0) => (loft::at(8.5, 0.0, loft::SLACK), None),
         (Scene::Sight(_, 2), 0) => (loft::at(loft::RAIL[0], 0.4, loft::RAIL[1] - 0.5), Some([4.5, 0.0, 0.02])),
         // 새 기와 더미를 본 다음 고개를 들어 탑을 본다.
         (Scene::Sight(_, 3), 0) => (ridge::spot(ridge::GOODS[1][0], 0.0, ridge::YARD[3]) + ridge::ways()[1] * ridge::GOODS[1][1] + Vec3::Y * 0.5, Some([3.0, -1.0, 0.4])),
-        (Scene::Sight(_, 3), 1) => (ridge::spot(10.0, 0.0, 22.0), None),
+        (Scene::Sight(_, 3), 1) => (ridge::spot(10.0, 0.0, 32.0), None),
         _ => return None,
     })
 }

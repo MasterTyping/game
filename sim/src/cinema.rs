@@ -635,7 +635,9 @@ impl World {
             };
             take([Vec3::new(side * turn, 0.10, far * 1.12), Vec3::new(side * turn * 0.8, 0.06, far * 0.94)], [48.0, 45.0], 420)
         };
-        let shot = self.place_eye(take, None, true, &around(take, &[0.0, 0.35, 0.8, 1.4]));
+        // 너새의 몸이 앞을 막으면 챙 넓은 모자 위로 오르기 전에 옆으로 조금 더 비켜 본다.
+        let turns: &[f32] = if neosae && person { &[0.0, -0.3, -0.6, 0.35, 0.8, 1.4] } else { &[0.0, 0.35, 0.8, 1.4] };
+        let shot = self.place_eye(take, None, true, &around(take, turns));
         if person && self.place().remade() && shot.eye[1].z < 1.2 {
             // 곁에 선 짝과 물건에 다 막히면 얼굴에 파묻히지 않고 물러나 둘을 함께 담는다.
             let low = |t: Take| t.look.map(|l| l - Vec3::Y * t.eye[1].z * 0.1);
