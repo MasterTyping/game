@@ -57,11 +57,16 @@ pub fn decor(out: &mut Vec<Instance>) {
     round(out, axis, WALL[0], |a| height((180.0 - a).abs()), kind);
     boards(out, &ring((CORNER[0][0] + CORNER[0][1]) / 2.0, CORNER[1], 17.97), (CORNER[0][1] - CORNER[0][0]) / 2.0);
     for side in [1.0, -1.0] {
-        boards(out, &ramp(side, RAMP, [0.0, 180.0]), HALF);
+        // 널은 바깥벽까지 닿는다. 규칙의 비탈보다 바깥으로 0.4 넓다.
+        boards(out, &ramp(side, RAMP + 0.2, [0.0, 180.0]), HALF + 0.24);
         let count = 21;
         for k in 0..count {
             let phi = OPEN + (176.0 - OPEN) * (k as f32 + 0.5) / count as f32;
             put(out, GlaGrille, at(side, phi, LATTICE[0], 0.0), tangent(180.0 - side * phi), Vec3::new(1.0, if random(k * 7) < 0.2 { 0.985 } else { 1.0 }, 1.0));
+            if k % 4 == 0 {
+                let post = at(side, OPEN + (176.0 - OPEN) * k as f32 / count as f32, LATTICE[0], 0.0);
+                beam(out, post - Vec3::Y * 0.5, post + Vec3::Y * (LATTICE[1] + 0.2), 0.8);
+            }
             if k % 4 == 1 {
                 // 담쟁이가 밑에서 감아 오른다.
                 put(out, VilIvy, at(side, phi, LATTICE[0] - 0.05, 0.1), tangent(180.0 - side * phi), Vec3::splat(0.9 + 0.5 * random(k + 9)));
@@ -117,11 +122,10 @@ pub fn decor(out: &mut Vec<Instance>) {
     for (n, (side, phi)) in [(1.0, 38.5), (-1.0, 66.0), (1.0, 125.0), (-1.0, 98.0), (1.0, 69.0)].into_iter().enumerate() {
         heap(out, n, at(side, phi, 15.4, 0.0), turn(phi * 3.0));
     }
-    out.extend(HOLDING.iter().cloned());
 }
 
-/// 발코니에서 보이는 긴 홀과 꺼진 장미창. 무대의 그림을 진짜 자리로 옮겨 온 것이라 이긴 뒤의 무대와 어긋나지 않는다.
-static HOLDING: LazyLock<Vec<Instance>> = LazyLock::new(|| {
+/// 발코니에서 보이는 긴 홀과 꺼진 장미창. 옆방의 자리까지 뻗으므로 `surround`가 이 방에서만 놓는다. 무대의 그림을 진짜 자리로 옮겨 온 것이라 이긴 뒤의 무대와 어긋나지 않는다.
+pub static HALL_BEYOND: LazyLock<Vec<Instance>> = LazyLock::new(|| {
     let mut all = vec![];
     crate::crystal::ballroom::decor(&mut all);
     let by = Vec3::new(-289.0, 16.0, 0.0) - sim::crystal::ballroom::CENTER;

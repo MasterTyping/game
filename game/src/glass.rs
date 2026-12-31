@@ -15,7 +15,7 @@ use sim::World;
 use sim::castle::Place;
 use sim::crystal::light::{self, Lamp};
 use sim::glass::{AXIS, CASCADE, FLUME, GALLERY, PUZZLE, ROSE, STAGE, lamps, turn};
-use sim::level::{Level, Look, Switch, SwitchKind};
+use sim::level::{Look, Switch, SwitchKind};
 
 use crate::belfry::lamp;
 use crate::crystal::light::{MOONLIGHT, ray, rime};
@@ -113,7 +113,7 @@ pub fn ours(world: &World) -> bool {
     world.place() == Place::Glass && world.room() != Some(STAGE)
 }
 
-pub fn decor(out: &mut Vec<Instance>, level: &Level) {
+pub fn decor(out: &mut Vec<Instance>) {
     gallery::decor(out);
     puzzle::decor(out);
     flume::decor(out);
@@ -121,13 +121,6 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     rose::decor(out);
     for room in GALLERY..=ROSE {
         lamps(room).iter().for_each(|&at| lamp(out, at));
-    }
-    // 문. 조각 방의 덮개와 물집의 천장은 문이 아니라 떨어지는 데다.
-    let falls = [sim::glass::PUZZLE];
-    for (n, door) in level.floor.iter().flat_map(|f| f.passages.iter()).enumerate() {
-        for (at, inward) in door.ends.into_iter().filter(|_| !falls.contains(&n)) {
-            put(out, GlaDoor, at - inward * 0.7, facing(inward), Vec3::ONE);
-        }
     }
     crystal::ballroom::decor(out);
 }
@@ -141,6 +134,7 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     for (n, &at) in lamps(room).iter().enumerate() {
         worn::fire(out, at + FLAME - Vec3::Y * 0.05, 0.22, 1.0, time, n as u32 * 7);
     }
+    doors(out, world, room);
     let beams = light::of(world, room);
     for b in world.level.blocks.iter().filter(|b| b.look == Look::Crystal && b.half.y > 0.0) {
         pane(out, b.center - Vec3::Y * b.half.y, b.rot, beams.1);
@@ -154,6 +148,23 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         FLUME => flume::scene(out, world, time, t),
         CASCADE => cascade::scene(out, world, time, t),
         _ => rose::scene(out, world, time, t),
+    }
+}
+
+/// 방의 문들. 들어선 사람의 등 뒤에 선 눈이 문을 넘어가 있으면 그 문은 그리지 않는다. 문의 등짝이 화면을 덮는다.
+fn doors(out: &mut Vec<Instance>, world: &World, room: usize) {
+    let floor = world.level.floor.as_ref().expect("층 안이다");
+    for (n, door) in floor.passages.iter().enumerate() {
+        for (at, inward) in door.ends {
+            let behind = |i: usize| {
+                let off = world.cameras[i].pose().eye - at;
+                world.players[i].is_some() && off.dot(inward) < 0.0 && off.length() < 16.0
+            };
+            // 조각 방의 덮개와 물집의 천장은 문이 아니라 떨어지는 데다.
+            if n != PUZZLE && floor.room(at) == room && !(0..2).any(behind) {
+                put(out, GlaDoor, at - inward * 0.7, facing(inward), Vec3::ONE);
+            }
+        }
     }
 }
 
@@ -380,10 +391,13 @@ pub fn pool(out: &mut Vec<Instance>, at: Vec3, r: f32) {
     out.push(Instance { form: crate::render::RUNNING, ..instance(Cylinder, at, Quat::IDENTITY, Vec3::new(2.0 * r, 0.05, 2.0 * r), hex(WATER).extend(0.92), GLOW) });
 }
 /// 물의 빛깔.
-pub const WATER: u32 = 0x31504f;
+pub const WATER: u32 = 0x1c2f30;
 
 /// 집 바깥의 달밤. 산과 숲이다.
 pub fn surround(out: &mut Vec<Instance>, room: usize) {
+    if room == GALLERY {
+        out.extend(gallery::HALL_BEYOND.iter().cloned());
+    }
     let ground = [-14.0, -20.0, -8.0, -9.0, -12.0][room];
     let foot = AXIS[room] + Vec3::Y * ground;
     put(out, VilYard, foot, Quat::IDENTITY, Vec3::new(5.0, 1.0, 5.0));

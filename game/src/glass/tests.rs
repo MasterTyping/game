@@ -1,6 +1,7 @@
 //! 모든 방에 도는 그림의 시험.
 
 use super::*;
+use sim::level::Level;
 use sim::glass::{SPANS, polar, roads};
 
 /// 걷는 데마다 발밑에 그림이 있다. 널과 돌바닥의 모형이 규칙의 자리를 덮는다.
@@ -8,7 +9,7 @@ use sim::glass::{SPANS, polar, roads};
 fn every_road_is_drawn_underfoot() {
     let level = Level::of(Place::Glass);
     let mut out = vec![];
-    decor(&mut out, &level);
+    decor(&mut out);
     let floors: Vec<u32> = [&[GlaPlank0, GlaPlank1, GlaCap][..], gallery::FLOORS, puzzle::FLOORS, flume::FLOORS, cascade::FLOORS, rose::FLOORS].concat().into_iter().map(|s| s as u32).collect();
     let models = crate::shapes::pack(crate::shapes::GLASS);
     let mut missing = vec![];
@@ -45,9 +46,8 @@ fn the_stage_looks_as_it_did() {
         (format!("{:?}", (mood.low, mood.high, mood.key, mood.mist, mood.density, mood.sun, mood.shut, mood.far)), format!("{:?}", (mood.spring, mood.pit, mood.wet, mood.flicker, mood.window, mood.ends, mood.kind)), mood.weather.is_none(), crate::models::sky(level, Some(room), false) == crate::render::Sky::Evening)
     };
     assert_eq!(of(&old, last), of(&new, STAGE));
-    // 문 하나와 이정표를 빼면 놓인 것이 같다.
     let list = |level: &Level, room: usize| {
-        let mut all: Vec<String> = crate::models::scenery(level, Some(room)).iter().filter(|i| i.shape != GlaDoor as u32).map(|i| format!("{} {:?} {:?} {} {}", i.shape, i.model, i.color, i.material, i.form)).collect();
+        let mut all: Vec<String> = crate::models::scenery(level, Some(room)).iter().map(|i| format!("{} {:?} {:?} {} {}", i.shape, i.model, i.color, i.material, i.form)).collect();
         all.sort();
         all
     };

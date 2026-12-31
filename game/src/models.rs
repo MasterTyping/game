@@ -260,7 +260,7 @@ pub fn scenery(level: &Level, room: Option<usize>) -> Vec<Instance> {
             Place::Roof => roof::decor(&mut out, level),
             Place::Well => well::decor(&mut out),
             Place::Belfry => belfry::decor(&mut out),
-            Place::Glass => glass::decor(&mut out, level),
+            Place::Glass => glass::decor(&mut out),
             Place::Shop => shops::decor(&mut out, floor.keep),
         }
     } else {

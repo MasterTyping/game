@@ -26,6 +26,8 @@ pub fn decor(out: &mut Vec<Instance>) {
     props(out, &RAIL[1..], WALK[2], 5.0, GROUND);
     // 물길의 두 둑. 헌 들보로 짠 나무 물길이다.
     let course = [&CHANNEL[..], &SPILL[1..]].concat();
+    // 물 밑의 바닥널
+    boards(out, &course.iter().map(|p| *p - Vec3::Y * 0.62).collect::<Vec<_>>(), HALF + 0.2);
     for side in [1.0, -1.0] {
         let bank = beside(&course, side * (HALF + BANK[0] / 2.0));
         for pair in bank.iter().step_by(4).copied().collect::<Vec<_>>().windows(2).skip(1) {

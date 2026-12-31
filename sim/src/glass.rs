@@ -137,6 +137,9 @@ pub(crate) fn shell(l: &mut Level, room: usize, r: [f32; 2], [low, high]: [f32; 
     for k in 0..72 {
         let a = PIECE * (k as f32 + 0.5);
         let low = holes.iter().find(|h| ((h[0] - a + 180.0).rem_euclid(360.0) - 180.0).abs() < h[1]).map_or(low, |h| h[2]);
+        if low >= high {
+            continue;
+        }
         let half = Vec3::new((r[1] - r[0]) / 2.0, (high - low) / 2.0, r[1] * (PIECE / 2.0).to_radians().tan() + 0.02);
         l.blocks.push(Block { center: spot(room, (r[0] + r[1]) / 2.0, a, (low + high) / 2.0), half, rot: turn(a), look: Look::Stage });
     }

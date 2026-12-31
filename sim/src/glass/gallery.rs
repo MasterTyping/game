@@ -119,7 +119,7 @@ pub(crate) fn camps() -> Vec<Vec3> {
 }
 
 pub(crate) fn lanterns() -> Vec<Vec3> {
-    vec![Vec3::new(-380.4, 18.0, 12.4), at(1.0, 170.0, 15.8, 0.0), spot(GALLERY, 17.9, 13.5, 21.0)]
+    vec![Vec3::new(-376.4, 18.0, 12.2), at(1.0, 170.0, 15.8, 0.0), spot(GALLERY, 17.9, 13.5, 21.0)]
 }
 
 pub(crate) fn lamps() -> Vec<Vec3> {

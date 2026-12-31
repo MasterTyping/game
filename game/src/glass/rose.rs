@@ -1,5 +1,7 @@
 //! 방4 "장미창 다리"의 모습. 자리와 규칙은 `sim::glass::rose`, 모형은 `assets/scans/gla_rose.py`가 정한다.
 
+use std::f32::consts::PI;
+
 use glam::{Quat, Vec3};
 use sim::World;
 use sim::glass::rose::{PILLARS, STEPS, WIND, WINDOW, bridge, from};
@@ -41,6 +43,11 @@ pub fn window(out: &mut Vec<Instance>, moon: f32) {
     let size = Vec3::new(wide / 2.0, wide / 2.0, 4.0);
     put(out, GlaRose, at, rot, size);
     glass(out, GlaRoseGlass, at, rot, size, moon, 0.97);
+    // 꽃잎 사이로 하늘이 새지 않게 같은 유리를 반 칸 돌려 뒤에 한 겹 더 끼운다.
+    glass(out, GlaRoseGlass, at - rot * Vec3::Z * 0.12, rot * Quat::from_rotation_z(PI / 12.0), size, moon * 0.7, 0.97);
+    glass(out, GlaLens, at, rot, Vec3::ONE, moon.max(0.4), 0.8);
+    // 창을 이고 선 돌기둥
+    pillar(out, at - Vec3::Y * (wide / 2.0 + 0.1), 3.2, y - wide / 2.0 - GROUND);
 }
 
 /// 매 프레임 그리는 장치.

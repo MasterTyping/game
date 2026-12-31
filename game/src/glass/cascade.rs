@@ -5,7 +5,7 @@ use sim::World;
 use sim::glass::cascade::{BRIDGES, HALF, NARROW, ROAD_AT, TERRACES, TOWER};
 use sim::glass::{AXIS, CASCADE, spot};
 
-use super::{boards, pillar, pool, props, rail, round};
+use super::{boards, pillar, pool, props, rail};
 use crate::render::Instance;
 use crate::shapes::Shape;
 
@@ -36,11 +36,6 @@ pub fn decor(out: &mut Vec<Instance>) {
         boards(out, &road, NARROW);
         props(out, &road, NARROW, 6.0, GROUND);
     }
-    let foot = |a: f32| if (150.0..270.0).contains(&a) { 0.0 } else { 4.0 };
-    round(out, axis, ROAD_AT + HALF, foot, |a| match a as u32 {
-        142..=217 | 0..=70 | 322.. => Some([1, 0, 1, 2][a as usize / 15 % 4]),
-        _ => None,
-    });
     pool(out, axis + Vec3::Y * GROUND, 30.0);
 }
 

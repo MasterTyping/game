@@ -432,12 +432,11 @@ def barred(wide, high, gap, seed, bend=0.05, heavy=0.05):
 
 
 def grille():
-    """우물 쪽 쇠격자 한 칸. 두 띠쇠와 위의 창끝, 왼쪽의 굵은 기둥이다."""
+    """우물 쪽 쇠격자 한 칸. 띠쇠 넷과 왼쪽의 쇠기둥이다. 굵은 나무 기둥은 게임이 네 칸마다 세운다. 칸마다 두면 건너편의 짝이 가린다."""
     w, high = GRILLE
     m = barred(w, high - 0.12, 0.32, 2400)
     m += [block(w + 0.02, 0.09, 0.05, "Iron").move(0, y, 0) for y in (0.20, 2.45, 4.7, high - 0.28)]
-    m += [beam((-w / 2, -0.5, 0), (-w / 2, high + 0.10, 0), 0.20, 0.20, "Oak", (0, 0, 1), 2), stone(0.42, 0.34, 0.42, 50).move(-w / 2, 0.02, 0)]
-    m += [block(0.25, 0.10, 0.25, "Iron").move(-w / 2, y, 0) for y in (0.42, 2.45, 4.7, high - 0.28)]
+    m += [v.bar(np.array((-w / 2, -0.5, 0)), np.array((-w / 2, high + 0.12, 0)), 0.085, "Iron"), stone(0.26, 0.20, 0.26, 50).move(-w / 2, 0.02, 0)]
     return finish(m, 2400, 0.7)
 
 
