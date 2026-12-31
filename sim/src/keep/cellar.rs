@@ -145,7 +145,7 @@ pub(crate) fn lanterns() -> Vec<Vec3> {
 pub(crate) fn lamps() -> Vec<Vec3> {
     // 나선의 등은 벽 쪽에, 굴의 등은 난간의 건너편에 걸린다.
     let bored = along(&BORED, 8.6, 1.4);
-    along(&SPIRAL, 8.6, -1.4).into_iter().chain(bored).chain([at([-46.0, -20.6]), at([-98.0, -20.0]), at([-103.9, -28.2]), at([-110.4, -28.6]), at([-113.2, -18.7]) + Vec3::Y * LANDING, at([-43.9, -13.0])]).collect()
+    along(&SPIRAL, 8.6, -1.4).into_iter().chain(bored).chain([at([-46.0, -20.6]), at([-97.6, -18.6]), at([-103.9, -28.2]), at([-110.4, -28.6]), at([-113.2, -18.7]) + Vec3::Y * LANDING, at([-43.9, -13.0])]).collect()
 }
 
 const SHOT: Shot = Shot { back: 6.0, up: 2.6, ahead: 4.0, aim: 1.0, lens: 66.0, solid: true };
@@ -323,11 +323,17 @@ pub(super) fn below(feet: Vec3) -> bool {
     off.x < RAMP[0] + RAMP[1] + 0.3 && off.y > LANDING - 0.9
 }
 
-pub(crate) fn bot(_: &World, _: usize) -> Option<Input> {
-    None
+/// 돌아온 사람이 아직 굳은 문 앞에서 기다리는지.
+fn halted(w: &World, i: usize) -> bool {
+    let works = &w.level.floor.as_ref().expect("층 안이다").fort.cellar;
+    works.back && works.pry < OPENED && w.players[i].as_ref().is_some_and(|p| p.pos.distance(at([-47.4, -17.0])) < 2.2)
+}
+
+pub(crate) fn bot(w: &World, i: usize) -> Option<Input> {
+    halted(w, i).then_some(Input::IDLE)
 }
 
 #[cfg(test)]
-pub(crate) fn waits(_: &World, _: usize) -> bool {
-    false
+pub(crate) fn waits(w: &World, i: usize) -> bool {
+    halted(w, i)
 }

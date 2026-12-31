@@ -1563,7 +1563,7 @@ pub fn actors(
         let feet = sim::keep::AXIS[sim::keep::CELLAR];
         let first = out.len();
         player(&mut out, &mut bones, world, (i, &stood(p, feet, Vec3::NEG_Z, 0.0)), t, &casts[i], (&Animator::new(&casts[i]), &forms[i], lanterns));
-        keep::cellar::lie(&mut out[first..], feet, i);
+        keep::cellar::lie(&mut out, first, feet, i);
     }
     // 반투명한 것은 불투명한 것을 모두 그린 뒤에 그린다. 막은 버블보다 나중이다.
     shots(&mut out, world, rings, t);

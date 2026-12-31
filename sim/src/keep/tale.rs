@@ -179,7 +179,7 @@ pub(crate) fn frame(scene: Scene, line: usize, waiting: bool) -> Option<Frame> {
         // 맨 밑의 눈금에서 맨 위의 눈금까지 훑어 오른다.
         (0, 0 | 1, _) => cut([v(-102.0, 1.15, -19.9), v(-101.7, 1.35, -19.9)], [v(-101.2, 0.75, -18.1), v(-101.2, 1.22, -18.1)], [40.0, 36.0], 260),
         // 문지기가 걸어와 판을 등지고 맨 윗눈금 밑에 선다.
-        (0, 2, true) => cut([v(-99.5, 1.5, -22.9), v(-100.1, 1.4, -22.2)], [v(-100.9, 1.0, -18.6); 2], [46.0, 42.0], 130),
+        (0, 2, true) => cut([v(-99.4, 1.35, -20.9), v(-99.7, 1.3, -20.6)], [v(-101.1, 0.95, -18.5); 2], [48.0, 44.0], 130),
         // 천이 흘러내리고, 불 켜진 침상이 드러난다.
         (1, 0, true) => cut([v(-100.3, 1.7, -24.0), v(-101.3, 1.6, -23.7)], [v(-106.4, 1.1, -20.4), v(-106.5, 0.9, -19.8)], [56.0, 50.0], 100),
         // 못 둘과 그을음 둘을 하나씩 짚는다.
@@ -192,7 +192,7 @@ pub(crate) fn frame(scene: Scene, line: usize, waiting: bool) -> Option<Frame> {
         // 비탈 위에 모인 셋이 널문을 민다.
         (3, 0, true) => cut([v(-113.0, 4.9, -23.3), v(-112.9, 5.0, -22.9)], [v(-112.2, 5.5, -20.2), v(-112.0, 5.7, -20.2)], [58.0, 52.0], 120),
         // 틈으로 내다본 마을. 눈은 널문 바로 밖에 있다.
-        (3, 0 | 1, _) => cut([v(-111.0, 6.75, -20.5), v(-110.7, 6.82, -20.4)], [v(-104.0, 7.1, -22.6), v(-101.0, 7.1, -24.4)], [52.0, 48.0], 420),
+        (3, 0 | 1, _) => cut([v(-111.75, 6.56, -20.75), v(-111.55, 6.58, -20.8)], [v(-101.1, 6.55, -24.6); 2], [36.0, 30.0], 420),
         // 비탈은 좁아서 두 사람은 밑에서, 장여는 위에서 본다.
         (3, 2 | 3 | 6, _) => cut([v(-112.95, 5.1, -18.7), v(-112.9, 5.05, -18.9)], [v(-112.5, 4.2, -23.4); 2], [50.0, 46.0], 420),
         (3, _, _) => cut([v(-112.9, 4.7, -25.0), v(-112.8, 4.75, -24.6)], [v(-112.2, 4.95, -20.8); 2], [48.0, 44.0], 420),
@@ -319,7 +319,7 @@ fn lead(w: &mut World) {
     }
     let first = w.players.iter().flatten().map(|p| far(p.pos - Vec3::Y * RADIUS)).fold(0.0, f32::max);
     let own = far(from);
-    let next = (own + if own - first < 9.0 { 0.135 } else { 0.02 }).max(first + 2.0).min(own + 0.3).min(far(door));
+    let next = (own + if own - first < 9.0 { 0.15 } else { 0.02 }).max(first + 2.0).min(own + 0.3).min(far(door));
     // 비탈에서 내려올 때는 길로 먼저 들어선다.
     let at = along(next);
     send(w, toward(from, at, 0.3), at, Pose::Look);
@@ -455,11 +455,13 @@ fn wander(w: &mut World) {
     } else if let Some(s) = w.folk.iter().find(|s| s.who == Who::Jangyeo).copied() {
         send(w, s.feet, s.feet + s.facing, Pose::Look);
     }
-    let Some(p) = w.players.iter().flatten().next().filter(|p| w.solo() && p.pos.x < c.x - 98.0) else { return };
+    let Some(p) = w.players.iter().flatten().next().filter(|p| w.solo() && (w.fleshed() || p.pos.x < c.x - 98.0)) else { return };
     let (feet, facing, slow) = (p.pos - Vec3::Y * RADIUS, p.facing, p.speed() < 0.5);
-    let to = nearest(super::roads(w.level.floor.as_ref().expect("층 안이다"), CELLAR)[0][0].as_slice(), feet - facing * 1.3).1 + facing.cross(Vec3::Y) * -0.6;
+    let to = nearest(super::roads(w.level.floor.as_ref().expect("층 안이다"), CELLAR)[0][0].as_slice(), feet + facing * 0.9).1 + facing.cross(Vec3::Y) * -0.95;
+    let shut = w.level.floor_mut().fort.cellar.pry < super::cellar::OPENED && to.x > c.x - 52.0;
+    let to = if shut { to.with_z(to.z.min(c.z - 17.0)) } else { to };
     let from = w.level.floor_mut().fort.cellar.mate.filter(|m| m.distance(to) < 6.0).unwrap_or(to);
-    let next = toward(from, to, 0.11);
+    let next = toward(from, to, (from.distance(to) * 0.12).clamp(0.11, 0.3));
     let ground = w.level.ground_below(next.with_y(next.y.max(feet.y) + 1.0)).map_or(next, |g| next.with_y(next.y.max(feet.y) + 1.0 - g.dist));
     w.level.floor_mut().fort.cellar.mate = Some(ground);
     let moved = (next - from).with_y(0.0);
@@ -468,6 +470,11 @@ fn wander(w: &mut World) {
 }
 
 impl World {
+    /// 들창의 틈으로 마을을 내다보는 화면인지.
+    pub fn peering(&self) -> bool {
+        self.talk.as_ref().is_some_and(|t| t.scene == Scene::Cellar(3) && t.at() < 2 && t.wait == 0)
+    }
+
     /// 두 사람의 이름을 아는지. 지하실의 눈금 앞에서 밝혀진 다음부터 끝까지 그렇다.
     pub fn named(&self) -> bool {
         self.told.contains(&Scene::Cellar(0)) && !self.talk.as_ref().is_some_and(|t| t.scene == Scene::Cellar(0) && t.at() < NAMED)
@@ -482,7 +489,7 @@ impl World {
     pub fn fleshed(&self) -> bool {
         let woken = self.told.contains(&Scene::Cellar(1)) && !self.talk.as_ref().is_some_and(|t| t.scene == Scene::Cellar(1) && t.at() < HANDS);
         let left = self.talk.as_ref().is_some_and(|t| matches!(t.scene, Scene::Cellar(_)) && !t.alone());
-        self.room() == Some(CELLAR) && (left || woken && self.players.iter().flatten().all(|p| p.pos.x < AXIS[CELLAR].x - 97.0))
+        self.room() == Some(CELLAR) && (left || woken)
     }
 
     /// 혼자일 때 제 침상에 아직 누워 있는 짝.

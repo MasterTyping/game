@@ -85,7 +85,7 @@ fn cue(out: &mut Vec<Instance>, at: Vec3, n: u8, age: f32, seed: u32) {
 
 /// 옛 성 안의 방인지. 마당만 하늘이 트여 비가 든다.
 pub fn dry(world: &World) -> bool {
-    world.place() == Place::Keep && world.room() != Some(COURT)
+    world.place() == Place::Keep && world.room() != Some(COURT) && !world.peering()
 }
 
 /// 지금 방의 빛을 고친다.

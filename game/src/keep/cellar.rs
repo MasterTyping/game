@@ -120,11 +120,11 @@ fn sickroom(out: &mut Vec<Instance>) {
     }
     let middle = (west + edge) / 2.0;
     for [a, b] in [[north, HATCH.z - 1.0], [HATCH.z + 1.0, south]] {
-        boards(out, &[v(middle, HATCH.y + 0.18, a), v(middle, HATCH.y + 0.18, b)], (edge - west) / 2.0);
+        boards(out, &[v(middle, HATCH.y - 0.02, a), v(middle, HATCH.y - 0.02, b)], (edge - west) / 2.0);
     }
     for x in [[west, HATCH.x - 0.95], [HATCH.x + 0.95, edge]] {
         let middle = (x[0] + x[1]) / 2.0;
-        boards(out, &[v(middle, HATCH.y + 0.18, HATCH.z - 1.1), v(middle, HATCH.y + 0.18, HATCH.z + 1.1)], (x[1] - x[0]) / 2.0);
+        boards(out, &[v(middle, HATCH.y - 0.02, HATCH.z - 1.1), v(middle, HATCH.y - 0.02, HATCH.z + 1.1)], (x[1] - x[0]) / 2.0);
     }
     put(out, CelFrame, v(HATCH.x, HATCH.y, HATCH.z), Quat::IDENTITY, Vec3::ONE);
     let foot = v(RAMP[0], 0.0, CLIMB[0]);
@@ -207,8 +207,8 @@ pub fn decor(out: &mut Vec<Instance>) {
     for ear in EARS {
         let [from, to] = ear.map(|[x, z]| v(x, z));
         let ahead = (to - from).cross(Vec3::Y).normalize();
-        panels(out, from, to, ahead, DOOR);
-        panels(out, to, from, -ahead, DOOR);
+        panels(out, from + ahead * 0.15, to + ahead * 0.15, ahead, DOOR);
+        panels(out, to - ahead * 0.15, from - ahead * 0.15, -ahead, DOOR);
     }
     let lid: Vec<Vec3> = BORED[1..9].iter().map(|p| *p + Vec3::Y * (BORE + 0.2)).collect();
     boards(out, &lid, 2.9);
@@ -236,6 +236,10 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     let works = &world.level.floor.as_ref().expect("층 안이다").fort.cellar;
     // 멈춘 동안에도 틱이 흐르는 것이라 두 틱 사이를 잇는다.
     let since = |n: u32| if n == 0 { 0.0 } else { n as f32 + t };
+    // 눈앞의 천장이 비켜 비워져도 하늘이 아니라 그 위의 마루가 보인다.
+    let [[west, east], [north, south]] = HALLWAY;
+    let over = AXIS[CELLAR] + Vec3::new((west + east) / 2.0, DOOR + 0.6, 0.0);
+    boards(out, &[over + Vec3::Z * north, over + Vec3::Z * (south + 0.4)], (east - west) / 2.0);
     canvas(out, since(works.veil));
     barred(out, since(works.pry), time);
     let v = |x: f32, y: f32, z: f32| AXIS[CELLAR] + Vec3::new(x, y, z);
@@ -260,6 +264,19 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     }
     crate::worn::fire(out, candle(), 0.10, 0.9, time, 3);
     sprig(out, world, t);
+    if world.peering() {
+        village(out);
+    }
+}
+
+/// 들창 위의 마을. 1층의 배치 그대로이고, 들창은 거기 장작더미의 밑이다. 틈으로 내다볼 때만 그린다. 땅에 구멍이 없어 밑에서 보면 들창을 덮는다.
+fn village(out: &mut Vec<Instance>) {
+    let pile = sim::roof::things().into_iter().find(|k| k.kind == sim::roof::Kind::Woodpile).expect("장작더미").at;
+    let up = AXIS[CELLAR] + HATCH + Vec3::Y * 0.4;
+    put(out, VilYard, up - Vec3::Y * 0.05, Quat::IDENTITY, Vec3::new(1.2, 1.0, 1.2));
+    for thing in sim::roof::things().into_iter().filter(|k| (1.0..30.0).contains(&k.at.distance(pile))) {
+        put(out, crate::roof::shape(&thing), up + (thing.at - pile), Quat::from_rotation_y(thing.turn), Vec3::ONE);
+    }
 }
 
 /// 걸상 위의 촛불.
@@ -347,11 +364,13 @@ fn sprig(out: &mut Vec<Instance>, world: &World, t: f32) {
     }
 }
 
-/// 침상에 누운 짝. `out[first..]`에 서 있는 몸으로 그려 둔 것을 통째로 눕힌다. 숨은 그 몸이 쉰다.
-pub fn lie(out: &mut [Instance], feet: Vec3, bed: usize) {
-    let at = AXIS[CELLAR] + Vec3::new(BEDS[bed], 0.62, ROOM[1][1] - 2.02);
-    let down = Mat4::from_rotation_translation(Quat::from_rotation_x(FRAC_PI_2), at) * Mat4::from_translation(-feet);
-    out.iter_mut().for_each(|part| part.model = down * part.model);
+/// 침상에 누운 짝. `out`의 `first`부터 서 있는 몸으로 그려 둔 것을 통째로 눕힌다. 숨은 그 몸이 쉰다.
+pub fn lie(out: &mut Vec<Instance>, first: usize, feet: Vec3, bed: usize) {
+    let at = AXIS[CELLAR] + Vec3::new(BEDS[bed], 0.56, ROOM[1][1] - 2.02);
+    // 이불 밑에 납작하게 눕고, 지팡이와 칼은 쥐지 않는다.
+    let down = Mat4::from_scale_rotation_translation(Vec3::new(1.0, 1.0, 0.7), Quat::from_rotation_x(FRAC_PI_2), at) * Mat4::from_translation(-feet);
+    let body = out.split_off(first);
+    out.extend(body.into_iter().filter(|part| part.shape == One as u32 || part.shape == Two as u32).map(|part| Instance { model: down * part.model, ..part }));
 }
 
 /// 말하는 동안에만 나는 소리. 규칙이 멈춰 `Event::Cue`를 부를 수 없다. 등을 바꿔 든 침묵에서는 바람과 줄 끊기는 소리와 부러지는 소리 셋이 나고, 땅에 닿는 소리는 끝내 없다.
@@ -387,6 +406,16 @@ pub fn mood(world: &World, _: f32, _: &mut Mood, glows: &mut Vec<Lamp>) {
         // 틈으로 드는 비 오는 밤의 푸른 빛.
         glows.push(Lamp { at: v(HATCH.x + 0.5, HATCH.y - 0.5, HATCH.z), radius: 5.0, color: hex(0x7fa6d8) * 2.2 * eased((works.hatch as f32 - 26.0) / 40.0), seed: -1.0 });
     }
+    if world.peering() {
+        // 구름 뒤의 달이 비 젖은 마당을 밝힌다.
+        for x in [4.0, 12.0] {
+            glows.push(Lamp { at: v(HATCH.x + x, HATCH.y + 5.0, HATCH.z - 1.0 - x * 0.3), radius: 13.0, color: hex(0x7fa0cc) * 7.0, seed: -1.0 });
+        }
+    }
+    if world.talk.as_ref().is_some_and(|k| k.scene == Scene::Cellar(2)) {
+        // 부러진 단에 등을 들이댄다.
+        glows.push(Lamp { at: v(-106.6, 1.7, -31.2), radius: 5.5, color: hex(0xffc98a) * 2.2, seed: 7.0 });
+    }
     // 마주 선 이들의 허리에 달린 등이 서로의 얼굴을 비춘다.
     if world.talk.is_some() && let Some(s) = world.folk.iter().find(|s| s.who == Who::Jangyeo) && world.players.iter().flatten().any(|p| p.pos.distance(s.feet) < 12.0) {
         glows.push(Lamp { at: s.feet + s.facing * 1.3 + Vec3::Y * 1.3, radius: 5.0, color: hex(0xffc98a) * 2.0, seed: 5.0 });
@@ -397,13 +426,6 @@ pub fn mood(world: &World, _: f32, _: &mut Mood, glows: &mut Vec<Lamp>) {
 pub fn beyond(out: &mut Vec<Instance>) {
     // 깔린 돌판 밑의 다진 흙. 계단 밑과 굴의 어귀에서 허공이 보이지 않게 한다.
     put(out, VilYard, AXIS[CELLAR] + WELL - Vec3::Y * 0.7, Quat::IDENTITY, Vec3::new(1.2, 1.0, 1.2));
-    // 들창 위의 마을. 1층의 배치 그대로이고, 들창은 거기 장작더미의 밑이다.
-    let pile = sim::roof::things().into_iter().find(|k| k.kind == sim::roof::Kind::Woodpile).expect("장작더미").at;
-    let up = AXIS[CELLAR] + HATCH + Vec3::Y * 0.4;
-    put(out, VilYard, up - Vec3::Y * 0.05, Quat::IDENTITY, Vec3::new(1.2, 1.0, 1.2));
-    for thing in sim::roof::things().into_iter().filter(|k| k.at.distance(pile) < 30.0 && k.at.distance(pile) > 1.0) {
-        put(out, crate::roof::shape(&thing), up + (thing.at - pile), Quat::from_rotation_y(thing.turn), Vec3::ONE);
-    }
 }
 
 /// `Event::Cue(8 * 4 + n)`의 소리.

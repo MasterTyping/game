@@ -843,6 +843,9 @@ impl Camera {
             if let View::Chase { way: Way::Stairs(_), .. } = view {
                 // 벽에 등을 대면 가장 가까이 다가간 눈도 벽 속이다. 머리 위에서 벽까지만 물러선다.
                 let over = head.with_y(pose.eye.y);
+                // 올라간 자리가 천장 위면 그 밑에 머문다.
+                let over = head + (over - head) * level.sight(head, over);
+                pose.eye.y = over.y;
                 pose.eye = over + (pose.eye - over) * level.sight(over, pose.eye);
             }
         } else {
