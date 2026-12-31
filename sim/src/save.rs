@@ -72,7 +72,7 @@ impl World {
             None => (self.main_level().floor.as_ref().map_or(Place::Hub, |f| f.place), Floor::of(self.main_level()), self.away.clone()),
             Some(_) if self.place() == Place::Rooms => (Place::Garden, self.away.clone(), None),
             Some(_) if self.place() == Place::Heart => (Place::Throne, None, None),
-            Some(_) if self.place() == Place::Roof => (Place::Well, None, None),
+            Some(_) if matches!(self.place(), Place::Roof | Place::Belfry) => (Place::Well, None, None),
             Some(_) => (Place::Hub, None, None),
         };
         let mut heroes = self.heroes.clone();
@@ -113,7 +113,8 @@ impl World {
         self.level = build(*place, saved.as_ref(), self.away.is_some(), &self.party, &self.told);
         // 층을 마치자마자 저장한 기록은 마당의 상태가 없다. 이기고 돌아온 자리에서 창과 덮개부터 본다.
         if *place == Place::Well && saved.is_none() {
-            crate::well::arrive(&mut self.level, Place::Roof, true);
+            let from = if self.party.cleared.contains(&Place::Belfry) { Place::Belfry } else { Place::Roof };
+            crate::well::arrive(&mut self.level, from, true);
         }
         (self.tick, self.entered, self.finished) = (save.tick, save.tick, None);
         (self.away_time, self.outside) = (0, None);

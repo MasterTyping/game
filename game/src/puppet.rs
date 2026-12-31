@@ -6,13 +6,14 @@ use glam::{EulerRot, Mat4, Quat, Vec3};
 use sim::DT;
 use sim::boss::Boss;
 use sim::castle::Place;
+use sim::folk::Who;
 use sim::garden::nest::{FALL, TIGHTEN};
 
 use crate::garden::nest;
 use crate::models::{Rig, glare};
 use crate::render::{GLOW, Instance, PLAIN};
 use crate::shapes::{self, Shape};
-use crate::{ari, fx, golem, jekkak, neosae, neosae_moves, palang, thief};
+use crate::{ari, dangmok, folk, fx, golem, jekkak, neosae, neosae_moves, palang, thief};
 
 /// 모형의 원점에서 잰 관절. 모든 관절의 축은 모형의 축과 같아서, 회전을 모형의 x, y, z로 적으면 된다.
 pub struct Bones {
@@ -301,9 +302,10 @@ pub enum Role {
     Cloud,
     Ari,
     Neosae,
+    Dangmok,
 }
 
-const ROLES: [Role; 7] = [Role::Palang, Role::Jekkak, Role::Golem, Role::Thief, Role::Cloud, Role::Ari, Role::Neosae];
+const ROLES: [Role; 8] = [Role::Palang, Role::Jekkak, Role::Golem, Role::Thief, Role::Cloud, Role::Ari, Role::Neosae, Role::Dangmok];
 
 impl Role {
     pub fn of(b: &Boss) -> Self {
@@ -313,6 +315,7 @@ impl Role {
             Place::Crystal => Role::Golem,
             Place::Throne => Role::Ari,
             Place::Roof => Role::Neosae,
+            Place::Belfry => Role::Dangmok,
             // 두건이 벗겨지면 꼬마 구름이다.
             _ if b.act >= 20 => Role::Cloud,
             _ => Role::Thief,
@@ -328,6 +331,7 @@ impl Role {
             Role::Cloud => shapes::CLOUD,
             Role::Ari => shapes::ARI,
             Role::Neosae => shapes::NEOSAE,
+            Role::Dangmok => shapes::PACKS[Who::Dangmok as usize][0].0,
         }
     }
 
@@ -340,6 +344,7 @@ impl Role {
             Role::Cloud => thief::CLOUD_SWAYS,
             Role::Ari => ari::SWAYS,
             Role::Neosae => neosae_moves::SWAYS,
+            Role::Dangmok => folk::DANGMOK,
         }
     }
 
@@ -352,6 +357,7 @@ impl Role {
             Role::Cloud => thief::cloud(b, m, h),
             Role::Ari => ari::pose(b, m, h),
             Role::Neosae => neosae::pose(b, m, h),
+            Role::Dangmok => dangmok::pose(b, m, h),
         }
     }
 
@@ -364,6 +370,7 @@ impl Role {
             Role::Cloud => thief::draw_cloud(s, b, look, time),
             Role::Ari => ari::draw(s, b, look, time),
             Role::Neosae => neosae::draw(s, b, look, time),
+            Role::Dangmok => dangmok::draw(s, b, look),
         }
     }
 }

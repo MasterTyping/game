@@ -33,6 +33,7 @@
 | `scans/ridge.glb`의 돌과 나무와 쇠와 슬레이트의 그림 | [ElderBoom Hollow Massive Medieval Village Environment](https://www.fab.com/listings/e12de9d5-be28-40df-a387-42ae6f84e05c) | karaman | Fab 스탠다드. 그림은 `gutter.glb`와 `village.glb`에 담긴 것을 옮겼고 모양은 모두 새로 지었다(`scans/ridge.py`) |
 | `scans/lamps.glb`의 쇠와 가죽의 그림(두 사람의 허리등) | [ElderBoom Hollow Massive Medieval Village Environment](https://www.fab.com/listings/e12de9d5-be28-40df-a387-42ae6f84e05c) | karaman | Fab 스탠다드. 그림은 `village.glb`에 담긴 것을 옮겼고 모양은 모두 새로 지었다(`scans/lamps.py`) |
 | `scans/well.glb`의 돌과 나무와 쇠와 슬레이트의 그림 | [ElderBoom Hollow Massive Medieval Village Environment](https://www.fab.com/listings/e12de9d5-be28-40df-a387-42ae6f84e05c) | karaman | Fab 스탠다드. 그림은 `gutter.glb`와 `village.glb`에 담긴 것을 옮겼고 모양은 모두 새로 지었다(`scans/well.py`) |
+| `scans/belfry.glb`의 돌과 나무와 쇠와 슬레이트의 그림(새 2층의 종탑) | [ElderBoom Hollow Massive Medieval Village Environment](https://www.fab.com/listings/e12de9d5-be28-40df-a387-42ae6f84e05c) | karaman | Fab 스탠다드. 그림은 `gutter.glb`와 `village.glb`에 담긴 것을 옮겼고 놋쇠의 그림은 쇠의 것을 고쳐 만들었다. 모양은 모두 새로 지었다(`scans/belfry.py`). 방마다의 `scans/bel_*.glb`에는 그림이 없고 이름으로 빌려 쓴다 |
 | `scans/yard.glb` | 직접 만듦 | 이 저장소의 것 | `scans/yard.py`로 짓는다 |
 | `skin.png` | `skin.py`로 그림 | 직접 제작 | |
 

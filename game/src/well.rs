@@ -57,8 +57,9 @@ const PARTS: &[(Shape, &str)] = &[
     (WellBench, "WellBench"),
     (WellPool, "WellPool"),
     (WellWeight, "WellWeight"),
+    (WellBar, "WellBar"),
 ];
-const _: () = assert!(WellWeight as usize - WellWall0 as usize + 1 == PARTS.len());
+const _: () = assert!(WellBar as usize - WellWall0 as usize + 1 == PARTS.len());
 
 pub const WORKS: Works = Works {
     kits: &[(include_bytes!("../assets/scans/well.glb"), PARTS)],
@@ -254,6 +255,10 @@ fn slack(out: &mut Vec<Instance>, from: Vec3, to: Vec3, deep: f32) {
 
 fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     let rope = |out: &mut Vec<Instance>, from: Vec3, to: Vec3| devices::cord(out, CordRope, from, to, 1.0);
+    // 둘째 문의 비계목은 첫 덮개가 떨어질 때 함께 걷힌다.
+    if !world.party.cleared.contains(&Place::Roof) {
+        put(out, WellBar, AXIS + Vec3::Y * STOREY * 2.0, Quat::IDENTITY, Vec3::ONE);
+    }
     let sunward = turn(SUN);
     let on = |x: f32, y: f32, z: f32| AXIS + Vec3::Y * (CROWN + y) + sunward * Vec3::new(x, 0.0, z);
     let angle = hang(world, t);

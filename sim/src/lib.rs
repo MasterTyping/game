@@ -2,6 +2,7 @@
 
 pub mod arena;
 pub mod ball;
+pub mod belfry;
 pub mod boss;
 pub mod camera;
 pub mod castle;
@@ -868,8 +869,16 @@ impl World {
         }
         // 들어올 때 누른 버튼이 메뉴를 열거나 대사를 넘기지 않게 한다.
         p.held = Input::GRIP;
-        // 둥근 마당에서는 가운데를 보고 시작해야 길이 가는 쪽으로 돈다.
-        self.cameras[i] = Camera::new(p.pos, if self.place() == Place::Well { well::inward(p.pos) } else { self.level.view(s) });
+        // 둥근 마당에서는 가운데를, 감아 오르는 탑에서는 길이 가는 쪽을 보고 시작해야 길이 가는 쪽으로 돈다.
+        let ahead = match self.place() {
+            Place::Well => well::inward(p.pos),
+            Place::Belfry => belfry::ahead(self.level.floor_mut(), p.pos),
+            _ => self.level.view(s),
+        };
+        if self.place() == Place::Belfry {
+            p.facing = ahead;
+        }
+        self.cameras[i] = Camera::new(p.pos, ahead);
         self.prev_cameras[i] = self.cameras[i];
         self.players[i] = Some(p);
         if let Some(room) = self.room() {
@@ -1066,7 +1075,7 @@ impl World {
                         Place::Rooms => Place::Garden,
                         // 도둑을 이기면 안뜰에 들르지 않고 옥좌로 올라간다.
                         Place::Heart => Place::Throne,
-                        Place::Roof => Place::Well,
+                        Place::Roof | Place::Belfry => Place::Well,
                         _ => Place::Hub,
                     };
                     let end = self.level.length() - 1.0;
@@ -1147,7 +1156,7 @@ impl World {
     /// 새 방에서는 정원으로 돌아간다. 안뜰을 찾기 전에는 안뜰로 돌아갈 수 없다.
     pub fn can_go_home(&self) -> bool {
         // 새로 짓는 층은 옛 정원을 끝냈는지와 상관없이 우물 마당으로 돌아간다.
-        self.place() == Place::Roof || self.place() == Place::Rooms && !self.trial() || !matches!(self.place(), Place::Rooms | Place::Hub | Place::Shop | Place::Well) && self.level.floor.is_some() && self.party.cleared.contains(&Place::Garden)
+        matches!(self.place(), Place::Roof | Place::Belfry) || self.place() == Place::Rooms && !self.trial() || !matches!(self.place(), Place::Rooms | Place::Hub | Place::Shop | Place::Well) && self.level.floor.is_some() && self.party.cleared.contains(&Place::Garden)
     }
 
     /// 메뉴나 능력치 창이 열려 있으면 `true`.
@@ -1213,7 +1222,7 @@ impl World {
         if home && self.can_go_home() {
             let home = match self.place() {
                 Place::Rooms => Place::Garden,
-                Place::Roof => Place::Well,
+                Place::Roof | Place::Belfry => Place::Well,
                 _ => Place::Hub,
             };
             // 문 없이 떠나므로 걸어갈 자리도 없다.
@@ -1239,6 +1248,8 @@ impl World {
             p.grind = None;
             p.seat(at + out * if stage { 1.6 - way * 0.5 } else { 1.2 } + out.cross(Vec3::Y) * way * 0.9 + Vec3::Y * RADIUS, out);
         }
+        // 보던 쪽으로 앞을 정하는 화면이 떠난 방의 쪽을 이어받아 뒤를 보지 않게 한다.
+        self.cameras.iter_mut().for_each(|c| c.dir = out);
         // 앞 방에서 비출 것은 두고 간다.
         self.cinema.drop_cues();
         self.cut_cameras();

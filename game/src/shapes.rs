@@ -1340,6 +1340,7 @@ pub enum Shape {
     WellBench,
     WellPool,
     WellWeight,
+    WellBar,
     // 칸은 여기까지다.
     // 여기부터는 `PACKS`에 담아 부를 때만 올린다. 늘 맨 끝이어야 한다.
     SeogiHead,
@@ -1371,6 +1372,51 @@ pub enum Shape {
     LampRoundPane,
     LampSquare,
     LampSquarePane,
+    // 새 2층의 종탑. 방마다 제 칸의 끝에만 더한다. 차례는 `belfry`의 그 방의 `PARTS`와 같아야 한다.
+    // 모든 방이 함께 쓰는 것
+    BelWall0,
+    BelWall1,
+    BelWall2,
+    BelWall3,
+    BelWallGate,
+    BelDoor,
+    BelOuter,
+    BelOuterGate,
+    BelParapet,
+    BelLane,
+    BelDeck,
+    BelDeckB,
+    BelDeckIn,
+    BelDeckMid,
+    BelBridge,
+    BelTongue,
+    BelTongueB,
+    BelFlight,
+    BelFlightB,
+    BelStep,
+    BelBeam,
+    BelAxle,
+    BelBell,
+    BelYoke,
+    BelWheel,
+    BelKey,
+    BelCrank,
+    // 현관
+    PorBankOut,
+    PorBankIn,
+    PorSill,
+    // 저울 우물
+    // 돌 켜는 통
+    // 당직 숙소
+    // 종탑과 내리막
+    SloRoof,
+    SloRoofB,
+    SloHead,
+    SloPier,
+    // 당목의 무대
+    DiaHour,
+    DiaMid,
+    DiaPath,
 }
 
 /// 앞에서만 보이는 벽과 천장. `ROOF`는 그 가운데 천장이다.
@@ -1456,63 +1502,74 @@ pub const CLOUD: &[u8] = include_bytes!("../assets/cloud.glb");
 pub const ARI: &[u8] = include_bytes!("../assets/ari.glb");
 pub const NEOSAE: &[u8] = include_bytes!("../assets/neosae.glb");
 /// 부를 때만 따로 올리는 묶음. 앞의 넷은 `sim::folk::Who`의 차례고, 끝의 것은 허리등이다. 안에서는 `Shape`의 차례와 같다.
-pub static PACKS: [(&[u8], &[(Shape, &str)]); 5] = [
-    (include_bytes!("../assets/seogi.glb"), &[
+type Files = &'static [(&'static [u8], &'static [(Shape, &'static str)])];
+pub static PACKS: [Files; 6] = [
+    &[(include_bytes!("../assets/seogi.glb"), &[
         (Shape::SeogiHead, "SeogiHead"),
         (Shape::Seogi, "Seogi"),
         (Shape::SeogiGear, "SeogiGear"),
         (Shape::SeogiLedger, "SeogiLedger"),
         (Shape::SeogiMug, "SeogiMug"),
         (Shape::SeogiChest, "SeogiChest"),
-    ]),
-    (include_bytes!("../assets/jangyeo.glb"), &[
+    ])],
+    &[(include_bytes!("../assets/jangyeo.glb"), &[
         (Shape::JangyeoHead, "JangyeoHead"),
         (Shape::Jangyeo, "Jangyeo"),
         (Shape::JangyeoGear, "JangyeoGear"),
         (Shape::JangyeoBar, "JangyeoBar"),
         (Shape::JangyeoKey, "JangyeoKey"),
-    ]),
-    (include_bytes!("../assets/dangmok.glb"), &[
+    ])],
+    &[(include_bytes!("../assets/dangmok.glb"), &[
         (Shape::DangmokHead, "DangmokHead"),
         (Shape::Dangmok, "Dangmok"),
         (Shape::DangmokGear, "DangmokGear"),
         (Shape::DangmokHammer, "DangmokHammer"),
         (Shape::DangmokClapper, "DangmokClapper"),
         (Shape::DangmokPlates, "DangmokPlates"),
-    ]),
-    (include_bytes!("../assets/byeotnwi.glb"), &[
+    ])],
+    &[(include_bytes!("../assets/byeotnwi.glb"), &[
         (Shape::ByeotnwiHead, "ByeotnwiHead"),
         (Shape::Byeotnwi, "Byeotnwi"),
         (Shape::ByeotnwiGear, "ByeotnwiGear"),
         (Shape::ByeotnwiStaff, "ByeotnwiStaff"),
         (Shape::ByeotnwiLamp, "ByeotnwiLamp"),
         (Shape::ByeotnwiRing, "ByeotnwiRing"),
-    ]),
-    (include_bytes!("../assets/scans/lamps.glb"), &[
+    ])],
+    &[(include_bytes!("../assets/scans/lamps.glb"), &[
         (Shape::LampArm, "LampArm"),
         (Shape::LampRound, "LampRound"),
         (Shape::LampRoundPane, "LampRoundPane"),
         (Shape::LampSquare, "LampSquare"),
         (Shape::LampSquarePane, "LampSquarePane"),
-    ]),
+    ])],
+    crate::belfry::FILES,
 ];
 /// `PACKS`에서 허리등의 자리.
 pub const LAMPS: usize = 4;
+/// `PACKS`에서 종탑의 자리.
+pub const BELFRY: usize = 5;
 /// 늘 올려 두는 도형의 수. 뒤의 것은 모두 `PACKS`에 있다.
 pub const COMMON: usize = Shape::SeogiHead as usize;
 
 /// 도형이 담긴 묶음과 그 안의 번호. 늘 올려 두는 도형이면 없다.
 pub fn packed(shape: u32) -> Option<(usize, usize)> {
     let mut n = (shape as usize).checked_sub(COMMON)?;
-    PACKS.iter().position(|p| { let mine = n < p.1.len(); if !mine { n -= p.1.len(); } mine }).map(|pack| (pack, n))
+    (0..PACKS.len()).position(|p| { let mine = n < size(p); if !mine { n -= size(p); } mine }).map(|pack| (pack, n))
+}
+
+/// `n`번째 묶음의 도형 수.
+pub fn size(n: usize) -> usize {
+    PACKS[n].iter().map(|f| f.1.len()).sum()
 }
 
 /// `n`번째 묶음을 읽는다. 오래 걸리므로 렌더러는 따로 떼어 부른다.
 pub fn pack(n: usize) -> Meshes {
     // 0번 장은 여기서도 흰색이다. 그림이 없는 면이 읽는다.
     let (mut vertices, mut textures) = (vec![], vec![RgbaImage::from_pixel(TEXTURE_SIZE, TEXTURE_SIZE, image::Rgba([255; 4]))]);
-    let (glb, parts) = PACKS[n];
-    let ranges = load(&mut vertices, &mut textures, glb, parts);
+    let mut shared = HashMap::new();
+    // 파일이 하나인 묶음은 빌려줄 데가 없다.
+    let many = PACKS[n].len() > 1;
+    let ranges = PACKS[n].iter().flat_map(|(glb, parts)| borrow(&mut vertices, &mut textures, many.then_some(&mut shared), glb, parts)).collect();
     Meshes { vertices, ranges, textures }
 }
 
@@ -2037,30 +2094,46 @@ fn whole(weights: [f32; 4]) -> [u8; 4] {
 /// 법선 텍스처는 바탕의 바로 다음 층에 담긴다. 묶음이 sRGB이므로 그림을 굽는 쪽이 R,G=법선, B=거칠기를 미리 sRGB로 부호화해 둔다.
 // shortcut: 노드 변환을 읽지 않는다, 그런 모형을 들여올 때 추가한다
 fn load(out: &mut Vec<Vertex>, textures: &mut Vec<RgbaImage>, glb: &[u8], parts: &[(Shape, &str)]) -> Vec<Range<u32>> {
+    borrow(out, textures, None, glb, parts)
+}
+
+/// `load`와 같되 그림 없이 이름만 적힌 재질은 앞서 읽은 GLB의 같은 이름의 그림을 쓴다(`shared`).
+fn borrow(out: &mut Vec<Vertex>, textures: &mut Vec<RgbaImage>, mut shared: Option<&mut HashMap<String, u32>>, glb: &[u8], parts: &[(Shape, &str)]) -> Vec<Range<u32>> {
     let file = gltf::Gltf::from_slice(glb).expect("GLB를 읽을 수 없습니다");
     let blob = file.blob.as_deref();
     // 여러 부품이 함께 쓰는 텍스처는 한 번만 담는다.
     let mut layers = HashMap::new();
+    let mut picture = |material: &gltf::Material, textures: &mut Vec<RgbaImage>| {
+        let relief = material.normal_texture().map(|info| info.texture().source());
+        material.pbr_metallic_roughness().base_color_texture().map(|info| {
+            let picture = info.texture().source();
+            *layers.entry((picture.index(), relief.as_ref().map(|r| r.index()))).or_insert_with(|| {
+                let layer = textures.len() as u32;
+                for picture in std::iter::once(&picture).chain(&relief) {
+                    let gltf::image::Source::View { view, .. } = picture.source() else { panic!("GLB 밖의 텍스처") };
+                    textures.push(decode(&blob.expect("GLB에 데이터가 없습니다")[view.offset()..][..view.length()]));
+                }
+                layer
+            })
+        })
+    };
+    // 이 GLB는 쓰지 않아도 뒤의 GLB가 빌려 갈 수 있다.
+    if let Some(shared) = &mut shared {
+        for material in file.materials() {
+            if let Some(layer) = picture(&material, textures) {
+                shared.insert(material.name().unwrap_or_default().to_owned(), layer);
+            }
+        }
+    }
     parts
         .iter()
         .map(|(_, name)| {
             let start = out.len() as u32;
             let mesh = file.meshes().find(|m| m.name() == Some(name)).unwrap_or_else(|| panic!("GLB에 {name}이 없습니다"));
             for primitive in mesh.primitives() {
-                let relief = primitive.material().normal_texture().map(|info| info.texture().source());
-                let material = primitive.material().pbr_metallic_roughness();
-                let [r, g, b, _] = material.base_color_factor();
-                let layer = material.base_color_texture().map_or(0, |info| {
-                    let picture = info.texture().source();
-                    *layers.entry((picture.index(), relief.as_ref().map(|r| r.index()))).or_insert_with(|| {
-                        let layer = textures.len() as u32;
-                        for picture in std::iter::once(&picture).chain(&relief) {
-                            let gltf::image::Source::View { view, .. } = picture.source() else { panic!("GLB 밖의 텍스처") };
-                            textures.push(decode(&blob.expect("GLB에 데이터가 없습니다")[view.offset()..][..view.length()]));
-                        }
-                        layer
-                    })
-                });
+                let material = primitive.material();
+                let [r, g, b, _] = material.pbr_metallic_roughness().base_color_factor();
+                let layer = picture(&material, textures).or_else(|| shared.as_ref()?.get(material.name()?).copied()).unwrap_or(0);
                 let reader = primitive.reader(|_| blob);
                 let positions: Vec<_> = reader.read_positions().expect("위치가 없습니다").collect();
                 let normals: Vec<_> = reader.read_normals().expect("법선이 없습니다").collect();
@@ -2198,17 +2271,19 @@ mod tests {
     /// 묶음의 도형은 `COMMON`부터 끝까지 차례대로 하나씩이고, 담긴 것이 있다.
     #[test]
     fn packs_hold_the_rest_of_the_shapes() {
-        let all: Vec<_> = PACKS.iter().enumerate().flat_map(|(n, p)| p.1.iter().enumerate().map(move |(k, s)| (n, k, s.0))).collect();
+        let all: Vec<_> = PACKS.iter().enumerate().flat_map(|(n, p)| p.iter().flat_map(|f| f.1).enumerate().map(move |(k, s)| (n, k, s.0))).collect();
         for (i, &(n, k, shape)) in all.iter().enumerate() {
             assert_eq!((shape as usize, packed(shape as u32)), (COMMON + i, Some((n, k))));
         }
         assert_eq!([packed(Shape::NeosaeReel as u32), packed((COMMON + all.len()) as u32)], [None; 2]);
-        for (n, (_, parts)) in PACKS.iter().enumerate() {
+        for n in 0..PACKS.len() {
             let Meshes { vertices, ranges, textures } = pack(n);
-            assert_eq!(ranges.len(), parts.len());
+            assert_eq!(ranges.len(), size(n));
             assert!(ranges.iter().all(|r| !r.is_empty() && r.len() % 3 == 0));
             // 구름은 렌더러가 맨 끝에 더한다.
             assert!(!textures.is_empty() && vertices.iter().all(|v| (v.layer as usize) < textures.len()));
+            // 종탑의 방들은 함께 쓰는 GLB의 그림을 이름으로 빌린다. 못 찾은 이름은 흰 그림이 된다.
+            assert!(n != BELFRY || vertices.iter().all(|v| v.layer > 0));
         }
     }
 

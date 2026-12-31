@@ -37,6 +37,7 @@ impl World {
             Place::Roof if garden::nest::here(self) => {}
             Place::Roof => crate::roof::step(self),
             Place::Well => crate::well::step(self),
+            Place::Belfry => crate::belfry::step(self),
         }
     }
 
@@ -49,7 +50,7 @@ impl World {
             Place::Throne => throne::works::deed(self, i, deed),
             Place::Hub => hub::works::deed(self, i, deed),
             Place::Shop => self.shop_deed(i, deed),
-            Place::Roof | Place::Well => false,
+            Place::Roof | Place::Well | Place::Belfry => false,
         }
     }
 }

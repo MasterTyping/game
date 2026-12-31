@@ -20,7 +20,7 @@ use crate::models::{hex, shadow};
 use crate::neosae_moves::bend;
 use crate::puppet::{Bones, Hands, JUMP, Key, Look, Pose, SPIN, Stage, Sway, around, k, sample, trail, yaw};
 use crate::render::{DRY, PLAIN};
-use crate::shapes::{LAMPS, PACKS, Shape};
+use crate::shapes::{BELFRY, LAMPS, PACKS, Shape};
 
 /// 사람마다 다른 것. 차례는 `Who`와 같다.
 struct Kin {
@@ -110,7 +110,7 @@ const JANGYEO: &[Sway] = &[
     Sway { bone: "Ring", tip: [-0.03, -0.11, -0.03], stiff: 60.0, damp: 3.0, most: 18.0 },
     Sway { bone: "Key", tip: [0.0, -0.1, 0.0], stiff: 60.0, damp: 3.0, most: 18.0 },
 ];
-const DANGMOK: &[Sway] = &[
+pub const DANGMOK: &[Sway] = &[
     Sway { bone: "Beard", tip: [0.0, -0.3, -0.05], stiff: 90.0, damp: 8.0, most: 14.0 },
     Sway { bone: "Mane1", tip: [0.0, -0.23, 0.13], stiff: 90.0, damp: 8.0, most: 14.0 },
     Sway { bone: "Mane2", tip: [0.0, -0.3, 0.05], stiff: 90.0, damp: 8.0, most: 14.0 },
@@ -177,7 +177,7 @@ pub struct Kit {
 pub fn kit(who: Who) -> &'static Kit {
     static KITS: [OnceLock<Kit>; CAST.len()] = [const { OnceLock::new() }; CAST.len()];
     KITS[who as usize].get_or_init(|| {
-        let bones = Bones::load(PACKS[who as usize].0, &format!("{who:?}"));
+        let bones = Bones::load(PACKS[who as usize][0].0, &format!("{who:?}"));
         let acts = CAST[who as usize].acts;
         let gait = acts.iter().find(|a| a.0 == Act::Walk).map(|(_, text)| [read(&bones, text, |name, by| (!strides(name)).then(|| (name.to_owned(), by))), read(&bones, text, |name, by| (!strides(name)).then(|| across(name, by)))]);
         // 말하는 동안의 턱은 `step`이 움직인다.
@@ -187,7 +187,7 @@ pub fn kit(who: Who) -> &'static Kit {
 }
 
 /// 자세 표를 읽는다. `keep`은 줄마다 관절과 값을 고치거나 버린다.
-fn read(bones: &Bones, text: &str, keep: impl Fn(&str, Vec3) -> Option<(String, Vec3)>) -> Pose {
+pub fn read(bones: &Bones, text: &str, keep: impl Fn(&str, Vec3) -> Option<(String, Vec3)>) -> Pose {
     let mut h = Hands { bones, pose: bones.rest(), rates: [0.0; 2] };
     for line in text.lines() {
         let mut words = line.split_whitespace();
@@ -388,7 +388,7 @@ impl Actor {
     }
 
     fn draw(&self, who: Who, s: &mut Stage, t: f32) {
-        let shapes: Vec<Shape> = PACKS[who as usize].1.iter().map(|p| p.0).collect();
+        let shapes: Vec<Shape> = PACKS[who as usize][0].1.iter().map(|p| p.0).collect();
         let look = self.look(who, t);
         look.coat(s, &shapes, Vec3::ONE, (PLAIN, DRY));
         if who == Who::Byeotnwi {
@@ -415,6 +415,9 @@ impl Folk {
             // 이 층의 첫 장면에 서 있는 사람은 층에 들어서며 미리 부른다.
             self.wanted[Who::Seogi as usize] = world.place().remade();
             self.wanted[LAMPS] = world.place().remade();
+            self.wanted[BELFRY] = world.place() == Place::Belfry;
+            // 당목은 종탑의 보스이고, 숙소의 놋쇠도 그 몸이다.
+            self.wanted[Who::Dangmok as usize] = world.place() == Place::Belfry;
         }
         for (kin, slot) in CAST.iter().zip(&mut self.actors) {
             let Some(s) = world.folk.iter().find(|s| s.who == kin.who) else {
@@ -481,7 +484,7 @@ mod tests {
     fn posed(meshes: &Meshes, who: Who, a: &Actor) -> Vec<(Shape, bool, Vec3)> {
         let look = a.look(who, 1.0);
         let names = &kit(who).bones.names;
-        PACKS[who as usize].1.iter().zip(&meshes.ranges).flat_map(|((shape, _), r)| {
+        PACKS[who as usize][0].1.iter().zip(&meshes.ranges).flat_map(|((shape, _), r)| {
             let look = &look;
             meshes.vertices[r.start as usize..r.end as usize].iter().map(move |v| {
                 let at: Vec3 = v.joints.iter().zip(v.weights).map(|(&j, w)| look.skin[usize::from(j)].transform_point3(v.position) * f32::from(w) / 255.0).sum();

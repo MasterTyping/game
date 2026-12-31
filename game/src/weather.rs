@@ -189,6 +189,7 @@ pub fn of(place: Place) -> Option<&'static Weather> {
     let own = match place {
         Place::Roof => &DUSK,
         Place::Well => &WELL,
+        Place::Belfry => &FOG,
         _ => return None,
     };
     Some(ASKED.unwrap_or(own))
@@ -281,7 +282,7 @@ mod tests {
             assert!(w.rim.iter().sum::<f32>() > 0.8, "{name}");
         }
         assert!([Place::Hub, Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Rooms, Place::Shop, Place::Throne].into_iter().all(|p| of(p).is_none()));
-        assert!(of(Place::Roof) == Some(&DUSK) && of(Place::Well) == Some(&WELL));
+        assert!(of(Place::Roof) == Some(&DUSK) && of(Place::Well) == Some(&WELL) && of(Place::Belfry) == Some(&FOG));
     }
 
     #[test]

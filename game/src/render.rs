@@ -431,7 +431,7 @@ impl Renderer {
         };
         let Meshes { vertices: mesh, ranges: shapes, mut textures } = shapes::build();
         assert_eq!(shapes.len(), COMMON, "늘 올리는 도형은 묶음의 도형보다 앞에 있어야 합니다");
-        let packed = PACKS.iter().map(|p| p.1.len()).sum();
+        let packed = (0..PACKS.len()).map(shapes::size).sum();
         let spheres = shapes.iter().map(|r| sphere(&mesh[r.start as usize..r.end as usize])).chain(std::iter::repeat_n(ABSENT, packed)).collect();
         let hulls = shapes.iter().map(|r| hull(&mesh[r.start as usize..r.end as usize])).chain(std::iter::repeat_n(((Vec3::ZERO, Vec3::ZERO), false), packed)).collect();
         let (mesh, order) = weld(&mesh, &shapes);
@@ -632,8 +632,8 @@ impl Renderer {
         for (n, wanted) in wanted.into_iter().enumerate() {
             if !wanted && !matches!(self.packs[n], Slot::Away) {
                 self.packs[n] = Slot::Away;
-                let first = PACKS[..n].iter().map(|p| p.1.len()).sum::<usize>() + COMMON;
-                self.spheres[first..first + PACKS[n].1.len()].fill(ABSENT);
+                let first = (0..n).map(shapes::size).sum::<usize>() + COMMON;
+                self.spheres[first..first + shapes::size(n)].fill(ABSENT);
             } else if wanted && matches!(self.packs[n], Slot::Away) {
                 self.packs[n] = Slot::Coming(std::thread::spawn({
                     let (device, queue) = (self.device.clone(), self.queue.clone());
@@ -647,7 +647,7 @@ impl Renderer {
             }
             let Slot::Coming(job) = std::mem::replace(&mut self.packs[n], Slot::Away) else { continue };
             let Cargo { vertices, indices, ranges, spheres, hulls, textures } = job.join().expect("모형을 읽을 수 없습니다");
-            let first = PACKS[..n].iter().map(|p| p.1.len()).sum::<usize>() + COMMON;
+            let first = (0..n).map(shapes::size).sum::<usize>() + COMMON;
             self.spheres[first..first + spheres.len()].copy_from_slice(&spheres);
             self.hulls[first..first + hulls.len()].copy_from_slice(&hulls);
             self.packs[n] = Slot::Here(Pack { vertices, indices, ranges, groups: self.groups(&textures), textures });

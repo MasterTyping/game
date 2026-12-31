@@ -50,6 +50,8 @@ pub enum Place {
     Roof,
     /// 새 층들을 잇는 우물 마당. 이것도 실행 인자로만 연다.
     Well,
+    /// 새로 짓는 2층. 우물 마당의 둘째 문이나 실행 인자로 연다.
+    Belfry,
 }
 
 /// 안뜰에서 오갈 수 있는 층과 안뜰.
@@ -68,6 +70,7 @@ impl Place {
             Place::Throne => "무지개 옥좌",
             Place::Roof => "너새의 지붕",
             Place::Well => "우물 마당",
+            Place::Belfry => "당목의 종탑",
         }
     }
 
@@ -75,7 +78,7 @@ impl Place {
     pub fn prize(self) -> Option<usize> {
         match self {
             Place::Garden | Place::Roof => Some(GUST),
-            Place::Clock => Some(FLAME),
+            Place::Clock | Place::Belfry => Some(FLAME),
             Place::Crystal => Some(TIDE),
             Place::Hub | Place::Heart | Place::Rooms | Place::Shop | Place::Throne | Place::Well => None,
         }
@@ -88,6 +91,7 @@ impl Place {
             Place::Garden => &[Skill::WallKick, Skill::DoubleJump, Skill::Beast, Skill::Wind, Skill::Water, Skill::Earth, Skill::Fire],
             Place::Roof => &[Skill::WallKick, Skill::Wind, Skill::DoubleJump, Skill::Beast],
             Place::Clock => &[Skill::Pound, Skill::Hook],
+            Place::Belfry => &[Skill::Hook],
             Place::Crystal => &[Skill::Hook, Skill::Dash],
             Place::Hub | Place::Heart | Place::Shop | Place::Throne | Place::Well => &[],
         }
@@ -98,6 +102,7 @@ impl Place {
         match self {
             Place::Garden | Place::Rooms | Place::Shop | Place::Roof | Place::Well => &[],
             Place::Hub | Place::Clock | Place::Crystal => &[Place::Garden],
+            Place::Belfry => &[Place::Roof],
             Place::Heart => &[Place::Garden, Place::Clock, Place::Crystal],
             Place::Throne => &[Place::Garden, Place::Clock, Place::Crystal, Place::Heart],
         }
@@ -105,7 +110,7 @@ impl Place {
 
     /// 처음부터 다시 만드는 곳인지. 옛 층의 색유리와 원소의 옷 대신 돌과 나무와 사람의 모습 그대로다.
     pub fn remade(self) -> bool {
-        matches!(self, Place::Roof | Place::Well)
+        matches!(self, Place::Roof | Place::Well | Place::Belfry)
     }
 
     /// 이곳에 처음 올 때 가진 능력. 그 층에서 바로 시작할 때 쓴다.
@@ -118,6 +123,7 @@ impl Place {
         match self {
             Place::Heart => [Place::Garden, Place::Clock, Place::Crystal].iter().all(|p| party.cleared.contains(p)),
             Place::Throne => party.cleared.contains(&Place::Heart),
+            Place::Belfry => party.cleared.contains(&Place::Roof),
             _ => true,
         }
     }
@@ -225,6 +231,7 @@ pub struct Floor {
     pub throne: throne::works::Works,
     pub hub: hub::works::Works,
     pub well: crate::well::Works,
+    pub belfry: crate::belfry::Works,
 }
 
 #[derive(Clone, Debug)]
@@ -483,8 +490,8 @@ impl Floor {
 
     /// 손이 닿는 방 문의 번호와 이쪽 끝.
     pub fn passage(&self, p: Vec3) -> Option<(usize, usize)> {
-        // 너새의 지붕에서는 둘이 다 건너면 저절로 지나고, 돌아오지 않는다.
-        if self.place == Place::Roof {
+        // 새 층에서는 둘이 다 건너면 저절로 지나고, 돌아오지 않는다.
+        if self.place.remade() {
             return None;
         }
         let ends = self.passages.iter().enumerate().flat_map(|(n, d)| [(n, 0, d.ends[0].0), (n, 1, d.ends[1].0)]);
@@ -526,6 +533,7 @@ impl Level {
             Place::Rooms => rooms::level(),
             Place::Roof => crate::roof::level(),
             Place::Well => crate::well::level(),
+            Place::Belfry => crate::belfry::level(),
             Place::Shop => shop::level(Place::Hub, &[]),
         };
         let floor = level.floor_mut();
@@ -784,6 +792,7 @@ impl Level {
             throne: Default::default(),
             hub: Default::default(),
             well: Default::default(),
+            belfry: Default::default(),
         });
         l
     }
@@ -876,6 +885,7 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
         Place::Roof if garden::nest::here(w) => garden::nest::bot(w, i),
         Place::Roof => crate::roof::bot(w, i),
         Place::Well => crate::well::bot(w, i),
+        Place::Belfry => crate::belfry::bot(w, i),
         Place::Shop => crate::shop::bot(w, i),
     }
 }

@@ -3,9 +3,11 @@
 mod anim;
 mod arms;
 mod ari;
+mod belfry;
 mod clock;
 mod critters;
 mod crystal;
+mod dangmok;
 mod devices;
 mod door;
 mod dressing;
@@ -858,7 +860,9 @@ impl App {
         let loud = |level: i32| (level as f32 / settings::STEPS as f32).powi(2);
         sound.volume(loud(self.settings.music), loud(self.settings.effects));
         sound.music(track(&self.world));
-        effects(before, &self.world).into_iter().for_each(|effect| sound.play(effect));
+        // 종탑의 종은 모두 입이 묶였다. 첫 종소리는 당목이 종 기둥에 박힐 때 난다.
+        let dumb = self.world.place() == Place::Belfry && !self.world.level.floor.as_ref().is_some_and(|f| f.belfry.rung);
+        effects(before, &self.world).into_iter().for_each(|effect| sound.play(if dumb { sound::dull(effect) } else { effect }));
     }
 
     /// 그릴 것을 모은다. `t`는 두 틱 사이의 위치다.
@@ -881,8 +885,8 @@ impl App {
         let views: Vec<_> = poses.into_iter().zip(rects).map(|(pose, rect)| (if split.stacked { flatten(pose, rect.1) } else { pose }, rect)).collect();
         // 연출의 눈은 가리는 것을 비켜 서므로 벽을 비우지 않는다. 음수면 그 정도다.
         let seen = |i: usize, p: &sim::Player| (p.prev_pos.lerp(p.pos, t) + Vec3::Y * 0.2).extend(if self.stage == 0.0 { 1.0 + self.world.cameras[i].veil() } else { -self.bars });
-        // 셋째는 너새다. 돌단과 탑이 던지는 손을 가리지 않게 사람보다 넓게 비운다.
-        let rival = self.world.level.floor.as_ref().and_then(|f| f.fighting()).filter(|b| b.kind == Place::Roof && self.stage == 0.0);
+        // 셋째는 너새나 당목이다. 돌단과 탑과 기둥이 그 몸을 가리지 않게 사람보다 넓게 비운다.
+        let rival = self.world.level.floor.as_ref().and_then(|f| f.fighting()).filter(|b| matches!(b.kind, Place::Roof | Place::Belfry) && self.stage == 0.0);
         let mut heroes: [Vec4; 3] = std::array::from_fn(|i| match self.world.players.get(i) {
             Some(p) => p.as_ref().map_or(Vec4::ZERO, |p| seen(i, p)),
             None => rival.map_or(Vec4::ZERO, |b| b.prev_pos.lerp(b.pos, t).extend(1.6)),
@@ -929,6 +933,7 @@ impl App {
         }
         let mut mood = self.mood.at(time, self.settings.calm, self.world.menu.is_some());
         well::daylight(&self.world, t, &mut mood, &mut lamps);
+        belfry::gloom(&self.world, t, &mut mood);
         Frame { veil, under, views, heroes, instances, bones, ui: ui.quads, time, sky: models::sky(&self.world.level, self.settings.calm), mood, lamps }
     }
 
@@ -1324,7 +1329,7 @@ fn track(world: &World) -> Track {
         Place::Heart | Place::Throne if fighting => Track::Finale,
         _ if fighting => Track::Boss,
         Place::Hub | Place::Shop => Track::Hub,
-        Place::Garden | Place::Rooms | Place::Roof | Place::Well => Track::Garden,
+        Place::Garden | Place::Rooms | Place::Roof | Place::Well | Place::Belfry => Track::Garden,
         Place::Clock => Track::Clock,
         Place::Crystal => Track::Crystal,
         Place::Heart | Place::Throne => Track::Heart,
@@ -1492,7 +1497,7 @@ fn level() -> Level {
 
 fn asked(option: &str) -> Option<Place> {
     let name = std::env::args().find_map(|a| a.strip_prefix(option).map(str::to_owned))?;
-    PLACES.into_iter().chain([Place::Rooms, Place::Shop, Place::Roof, Place::Well]).find(|p| format!("{p:?}") == name)
+    PLACES.into_iter().chain([Place::Rooms, Place::Shop, Place::Roof, Place::Well, Place::Belfry]).find(|p| format!("{p:?}") == name)
 }
 
 fn main() {

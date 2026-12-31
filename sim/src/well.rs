@@ -45,6 +45,8 @@ pub const PARAPET: f32 = 0.9;
 /// 1층의 문과, 이기고 돌아오는 문의 각과 높이. 문은 벽에 났다.
 pub const OUT: [f32; 2] = [0.0, STOREY];
 pub const BACK: [f32; 2] = [189.0, STOREY * 2.0];
+/// 2층의 문. 돌아온 문 바로 옆이고, 1층을 이기면 막은 널이 걷힌다.
+pub const UPPER: [f32; 2] = [171.0, STOREY * 2.0];
 /// 두레박의 각과 반지름과 반폭, 아래와 위의 윗면.
 pub const BUCKET: [f32; 5] = [190.0, 8.3, 1.3, 0.3, STOREY * 2.0];
 /// 사람이 타거나 내린 뒤 두레박이 기다리는 틱. 짝이 함께 탈 틈이다.
@@ -272,7 +274,7 @@ pub(crate) fn level() -> Level {
     let wake = CAMPS[0] + Vec3::Y * RADIUS;
     let play = walk.pose(wake, Vec3::X);
     let floor = l.floor_mut();
-    floor.doors = vec![Door { to: Place::Roof, pos: spot(16.1, OUT[0], OUT[1]), hidden: None }];
+    floor.doors = [(Place::Roof, OUT), (Place::Belfry, UPPER)].map(|(to, [a, y])| Door { to, pos: spot(16.1, a, y), hidden: None }).into();
     // 다시 시작하는 사람은 이정표에서 (1.4, 1.0) 떨어져 선다.
     floor.camps = CAMPS.map(|at| at - v(1.4, 0.0, 1.0)).to_vec();
     floor.camp = Some(0);
@@ -281,13 +283,14 @@ pub(crate) fn level() -> Level {
     l
 }
 
-/// 1층에서 돌아왔으면 이겼는지에 따라 둘째나 첫 발코니에 선다.
+/// 1층에서 돌아왔으면 이겼는지에 따라 둘째나 첫 발코니에, 2층에서 돌아왔으면 그 문이 있는 둘째 발코니에 선다.
+// shortcut: 2층을 이겨도 둘째 덮개가 열리지 않고 떠난 문 앞에 선다, 셋째 발코니의 계단을 지을 때 `came`과 함께 넓힌다
 pub(crate) fn arrive(l: &mut Level, from: Place, won: bool) {
-    if from == Place::Roof {
+    if matches!(from, Place::Roof | Place::Belfry) {
         let floor = l.floor_mut();
-        floor.camp = Some(if won { 2 } else { 1 });
+        floor.camp = Some(if won || from == Place::Belfry { 2 } else { 1 });
         floor.visited[0] = true;
-        floor.well.came = won;
+        floor.well.came = won && from == Place::Roof;
     }
 }
 
@@ -540,6 +543,35 @@ mod tests {
             for i in 0..2 {
                 assert!((at(&w, i).y - RADIUS - if won { STOREY * 2.0 } else { STOREY }).abs() < 0.1, "{won} {}", at(&w, i));
             }
+        }
+    }
+
+    /// 1층을 이겨야 둘째 문이 열리고, 2층에서는 이기든 도중에 나오든 그 문이 있는 발코니로 돌아온다.
+    #[test]
+    fn the_second_door_leads_to_the_belfry_and_back() {
+        for won in [false, true] {
+            let mut w = wake(&[0], 2, 0.0, won);
+            w.players[0].as_mut().unwrap().seat(spot(15.6, UPPER[0], UPPER[1] + RADIUS), Vec3::NEG_X);
+            (0..240).for_each(|t| w.step([Input { special: t % 30 == 0, ..Input::IDLE }, Input::IDLE]));
+            assert_eq!(w.place(), if won { Place::Belfry } else { Place::Well });
+        }
+        for won in [false, true] {
+            let mut w = World::new(Level::of(Place::Belfry));
+            w.story = false;
+            w.party.cleared.push(Place::Roof);
+            w.join(0);
+            if won {
+                w.party.cleared.push(Place::Belfry);
+                w.finished = Some(0);
+                let mut again = World::new(Level::of(Place::Garden));
+                assert!(again.restore(&w.save()) && again.place() == Place::Well);
+                again.join(0);
+                assert!((at(&again, 0).y - RADIUS - UPPER[1]).abs() < 0.1);
+            }
+            assert!(w.can_go_home());
+            w.go(crate::shop::Way::Floor(Place::Well), Vec3::INFINITY, Vec3::Z);
+            (0..400).for_each(|_| w.step([Input::IDLE; 2]));
+            assert!(w.place() == Place::Well && w.reveal.is_none() && (at(&w, 0).y - RADIUS - UPPER[1]).abs() < 0.1, "{won} {}", at(&w, 0));
         }
     }
 
