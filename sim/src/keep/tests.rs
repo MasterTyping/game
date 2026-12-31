@@ -431,3 +431,61 @@ fn the_cellar_is_told_once() {
         assert!(w.named() && w.swapped(), "{players:?}");
     }
 }
+
+/// 길의 어디서 어느 쪽으로 두 번 뛰고 대시해도, 방의 뒤쪽으로 건너뛰지 못하고, 길 밖에 내려서면 걸어서 돌아온다.
+#[test]
+fn leaping_off_the_road_gains_nothing() {
+    let mut bad = vec![];
+    for room in COURT..FOOT {
+        let start = wake(&[0], FIRST[room], 0.0);
+        let floor = start.level.floor.as_ref().unwrap();
+        let line = &roads(floor, room)[0][0];
+        let near = |p: Vec3| roads(floor, room).iter().flatten().flatten().map(|q| q.distance(p)).fold(f32::MAX, f32::min);
+        let far = |p: Vec3| {
+            let n = (0..line.len()).min_by(|&a, &b| line[a].distance(p).total_cmp(&line[b].distance(p))).unwrap();
+            line[..=n].windows(2).map(|s| s[0].distance(s[1])).sum::<f32>()
+        };
+        for (n, &from) in line.iter().enumerate().skip(4).step_by(14) {
+            for k in 0..8 {
+                let mut w = wake(&[0], FIRST[room], 0.0);
+                let way = Quat::from_rotation_y(k as f32 * std::f32::consts::FRAC_PI_4) * Vec3::X;
+                w.players[0].as_mut().unwrap().seat(from + Vec3::Y * 0.6, way);
+                w.cut_cameras();
+                let begin = far(from);
+                for t in 0..200u32 {
+                    let goal = w.players[0].as_ref().unwrap().pos + way * 8.0;
+                    let mut input = Bot::new(&w, 0, w.players[0].as_ref().unwrap()).walk(goal);
+                    if t > 80 {
+                        input = Input::IDLE;
+                    }
+                    input.jump = (4..16).contains(&t) || (26..38).contains(&t);
+                    input.dash = t == 48;
+                    w.step([input, Input::IDLE]);
+                }
+                let feet = |w: &World| w.players[0].as_ref().unwrap().pos - Vec3::Y * RADIUS;
+                let landed = feet(&w);
+                if w.room() != Some(room) || w.players[0].as_ref().unwrap().ground.is_none() {
+                    continue;
+                }
+                let gained = far(landed) - begin;
+                // 봇은 벽을 돌아가지 못하므로, 사람처럼 여덟 쪽으로 뛰며 벗어난 다음에 맡긴다.
+                let back = near(landed) < 3.0 || run(&mut w, 400, bot, |w| near(feet(w)) < 2.0) || (0..8).any(|k| {
+                    let mut w = wake(&[0], FIRST[room], 0.0);
+                    let way = Quat::from_rotation_y(k as f32 * std::f32::consts::FRAC_PI_4) * Vec3::X;
+                    w.players[0].as_mut().unwrap().seat(landed + Vec3::Y * (RADIUS + 0.1), way);
+                    let press = |w: &World, i: usize| {
+                        let Some(p) = &w.players[i] else { return Input::IDLE };
+                        let b = Bot::new(w, i, p);
+                        Input { jump: w.tick % 40 < 14, ..b.walk(b.feet() + way * 8.0) }
+                    };
+                    let home = |w: &World| w.room() != Some(room) || near(feet(w)) < 2.0;
+                    run(&mut w, 100, press, home) || run(&mut w, 400, bot, home)
+                });
+                if !back || gained > 45.0 {
+                    bad.push((room, n, k, landed - AXIS[room], gained, back));
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{} {:?}", bad.len(), &bad[..bad.len().min(40)]);
+}

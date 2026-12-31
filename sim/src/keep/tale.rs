@@ -141,13 +141,17 @@ pub struct Calls {
     queue: VecDeque<&'static Line>,
     age: u32,
     said: Vec<&'static str>,
+    /// 외친 방. 다른 방으로 넘어가면 남은 말은 버린다.
+    room: usize,
 }
 
 /// 놀이 중에 한 번만 외친다. 같은 말을 다시 부르면 아무 일도 없다.
 pub(crate) fn call(w: &mut World, lines: &'static [Line]) {
+    let room = w.room().unwrap_or(COURT);
     let calls = &mut w.level.floor_mut().fort.calls;
     let Some(first) = lines.first().filter(|l| !calls.said.contains(&l.text)) else { return };
     calls.said.push(first.text);
+    calls.room = room;
     calls.queue.extend(lines);
 }
 
@@ -181,13 +185,16 @@ fn found(n: u8, off: Vec3) -> bool {
 const WAITING: Vec3 = Vec3::new(-98.4, 0.0, -22.2);
 
 pub(crate) fn step(w: &mut World) {
+    let room = w.room().unwrap_or(COURT);
     let calls = &mut w.level.floor_mut().fort.calls;
     calls.age += 1;
+    if calls.room != room {
+        calls.queue.clear();
+    }
     if calls.age > CALL || calls.queue.is_empty() {
         calls.queue.pop_front();
         calls.age = 0;
     }
-    let room = w.room().unwrap_or(COURT);
     w.folk.retain(|s| s.who != Who::Jangyeo || room == CELLAR);
     if room == CELLAR && w.folk.is_empty() {
         w.folk.push(Stand { who: Who::Jangyeo, feet: AXIS[CELLAR] + WAITING, facing: Vec3::new(-0.6, 0.0, -0.8), pose: Pose::Rest, since: w.tick });
@@ -195,7 +202,7 @@ pub(crate) fn step(w: &mut World) {
     let bodies = || w.players.iter().flatten();
     let feet: Vec<Vec3> = bodies().filter(|p| p.active() && p.ground.is_some()).map(|p| p.pos - Vec3::Y * RADIUS).collect();
     let all = feet.len() == bodies().count();
-    if room == RING && all && feet.iter().all(|f| { let [_, a] = polar(RING, *f); (28.0 + 50.0..=215.0 - 50.0).contains(&a) || !(28.0..=265.0).contains(&a) }) && feet.iter().all(|f| f.x < super::ring::BRIDGE[0].x) {
+    if room == RING && all && feet.iter().all(|f| { let [_, a] = polar(RING, *f); (28.0 + 50.0..=215.0 - 22.0).contains(&a) || !(28.0..=215.0 + 22.0).contains(&a) }) && feet.iter().all(|f| f.x < super::ring::BRIDGE[0].x) {
         call(w, ACROSS);
     }
     if !w.story || w.reveal.is_some() || !all || feet.iter().any(|f| f.distance(feet[0]) > 14.0) && room != MODEL {
