@@ -383,11 +383,11 @@ def leaf(side):
     m = []
     cuts = np.linspace(0.0, 1.0, 5)
     for k, (t0, t1) in enumerate(zip(cuts, cuts[1:])):
-        if k == 2 and side > 0:
-            continue  # 삭아 떨어진 널. 꺼진 유리가 비친다
         # 널은 바퀴살을 따라 길고, 가운데로 갈수록 좁다
         a0, a1 = t0 * wide, t1 * wide
-        gap, end = 0.012, r1 - g.dice.uniform(0.0, 0.10)
+        gap, end = 0.012, r1 - 0.85 * (1 - (t0 + t1) / 2) ** 2 - g.dice.uniform(0.0, 0.05)  # 끝이 꽃잎처럼 둥글다
+        if k == 2 and side > 0:
+            end = 3.1  # 삭아 부러진 널. 꺼진 유리가 비친다
         quad = [(r0, r0 * a0 + gap), (end, end * a0 + gap), (end, end * a1 - gap), (r0, r0 * a1 - gap)]
         t = block(1, 1, 0.055, "Dark" if k % 3 == 1 else "Oak")
         u, w = t.p[..., 0] + 0.5, t.p[..., 1] + 0.5
@@ -406,12 +406,35 @@ def leaf(side):
     return finish([out], 7500 + side, 0.6, 10, moss=0.0, soot=0.4)
 
 
+def roof():
+    """창벽 뒤로 이어진 회랑의 슬레이트 지붕. 원점은 앞 처마의 가운데이고 용마루는 x를 따라 4.2 뒤, 3.0 위에 있다. 폭 22. 두 군데가 뚫렸다."""
+    long, tilt = 5.4, math.degrees(math.atan2(3.0, 4.2))
+    holes = ((-4.6, 2.2, 0.9), (6.8, 3.9, 0.7))
+    # 뒤 비탈은 아무 데서도 보이지 않는다
+    m = [v.join([v.slope("Slate", 22.0, long, holes, 0.95)] + v.boards(22.0, long, holes)).spin(tilt, "x").move(0, 3.0, -4.2)]
+    # 처마 밑의 도리와, 이가 빠진 용마루
+    m += [beam((x, -0.62, -0.35), (x + 4.5, -0.62, -0.35), 0.26, 0.30, "Oak", (0, 0, 1), 1) for x in np.arange(-11, 11, 4.4)]
+    m += [block(0.60, 0.10, 0.34, "Slate").spin(g.dice.normal(0, 2)).move(x, 3.05 + g.dice.uniform(-0.02, 0.02), -4.2) for x in np.arange(-10.7, 10.9, 0.62) if g.dice.random() > 0.12]
+    return finish(m, 7600, 3.0, 8, moss=0.35, soot=0.2)
+
+
+def lantern():
+    """벽에 박은 쇠팔에 매단 등. 원점이 벽이고 x가 밖이다. 불은 (0.62, -0.62)에 있다."""
+    x = 0.62
+    m = [g.rod((-0.15, 0, 0), (x + 0.06, 0, 0), 0.028), g.rod((-0.05, -0.50, 0), (0.48, -0.02, 0), 0.020), block(0.05, 0.80, 0.16, "Iron").move(0.0, -0.22, 0)]
+    m += [g.rod((x, 0.0, 0), (x, -0.30, 0), 0.012), v.hoop(0.045, 0.012).move(x, -0.32, 0)]
+    m += [block(0.34, 0.035, 0.34, "Iron").move(x, -0.42, 0), block(0.20, 0.07, 0.20, "Iron").move(x, -0.37, 0), block(0.30, 0.05, 0.30, "Iron").move(x, -0.86, 0)]
+    m += [g.rod((x + a * 0.13, -0.42, c * 0.13), (x + a * 0.12, -0.86, c * 0.12), 0.012) for a in (-1, 1) for c in (-1, 1)]
+    return finish(m, 7610, 0.4, 8, moss=0.0, soot=0.4)
+
+
 MODELS = {
     "RosPier0": lambda: pier(0), "RosPier1": lambda: pier(1), "RosHead": head, "RosTop": top, "RosTread": tread, "RosPlinth": plinth,
     "RosSlab": slab, "RosRoot0": lambda: root(0), "RosRoot1": lambda: root(1), "RosCreep": creep,
     "RosGable": gable, "RosLedge": ledge, "RosBridge": bridge, "RosLancet": lancet, "RosArcade": arcade, "RosHeap": heap,
     "RosPanes0": lambda: panes(0), "RosPanes1": lambda: panes(1), "RosPanes2": lambda: panes(2), "RosPanes3": lambda: panes(3), "RosPanes4": lambda: panes(4),
     "RosLeafL": lambda: leaf(1), "RosLeafR": lambda: leaf(-1),
+    "RosRoof": roof, "RosLantern": lantern,
 }
 
 if __name__ == "__main__":

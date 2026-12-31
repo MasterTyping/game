@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 use glam::{Vec2, Vec3};
 
 use super::{IN, LOOP, ROSE, cross, curve, grate, lane, line, lock, rail, stairs, stop, turn};
-use crate::camera::{Pose, Shot, View};
+use crate::camera::{Pose, Shot, View, Way};
 use crate::crystal::falls::{breathe, swing};
 use crate::crystal::light::{self, Lamp};
 use crate::level::{Block, Level, Look};
@@ -55,8 +55,10 @@ pub const DOOR: [f32; 5] = [8.2, 1.6, 4.2, 13.7, 12.45];
 /// 달빛이 드는 창벽이 첫 거울에서 떨어진 거리와, 가운데에서 잰 두 끝, 꼭대기.
 const LANCET: f32 = 7.0;
 pub const PANEL: [f32; 3] = [-2.4, 3.6, 25.4];
+/// 돌리지 않은 첫 거울의 빛이 닿은 벽. 창을 보고 왼손으로 잰다.
+const STRAY: f32 = 5.8;
 /// 두 그림자가 겹치는 자리. 셋째 기둥에서 창 쪽으로 잰다. 창에 가까운 것이 먼저다.
-pub const MARKS: [f32; 2] = [3.6, 2.2];
+pub const MARKS: [f32; 2] = [4.6, 3.2];
 /// 창이 다 열리기까지, 두 사람이 나란히 모이기까지(길어도), 그림자를 바라보고 선 틱.
 pub const OPENING: u32 = 96;
 pub const GATHER: u32 = 200;
@@ -111,22 +113,22 @@ pub fn lancet() -> Vec3 {
     mirrors()[0] + Vec3::Y * light::SKIM + MOON.normalize() * LANCET
 }
 
-/// 첫 기둥을 감는 층계. 끝은 기둥의 꼭대기와 높이가 같아, 안쪽으로 질러 가는 사람이 턱에 걸리지 않는다.
+/// 첫 기둥을 감는 층계. 끝은 기둥의 꼭대기와 높이가 같아, 안쪽으로 질러 가는 사람이 턱에 걸리지 않는다. 끊긴 끝에는 난간이 없고 곧장 뿌리가 든 돌을 본다.
 pub static STEPS: LazyLock<Vec<Vec3>> = LazyLock::new(|| {
     let mut road = curve(&[Vec3::new(48.0, FOOT, 18.5), Vec3::new(52.4, 5.25, 18.2), Vec3::new(56.6, 5.75, 16.9), Vec3::new(59.8, 6.15, 15.1), from(0, WIND[0], 292.0, 6.5)], 6);
     let count = 18;
-    road.extend((1..=count).map(|k| { let t = k as f32 / count as f32; from(0, WIND[0] - 1.6 * ((t - 0.76) / 0.24).max(0.0).powi(2), 292.0 + 86.0 * t, 6.5 + 0.9 * (t / 0.7).min(1.0)) }));
+    road.extend((1..=count).map(|k| { let t = k as f32 / count as f32; from(0, WIND[0], 292.0 + 88.0 * t, 6.5 + 0.9 * (t / 0.7).min(1.0)) }));
     road
 });
 
 pub static LINES: LazyLock<Vec<[Vec<Vec3>; 2]>> = LazyLock::new(|| {
     let mut road = STEPS.clone();
-    let [a, b, c] = PILLARS.map(|p| p.0);
-    road.extend([from(0, 4.5, 32.0, a.y), a + onward(0) * 4.4, stone(STONE[1]), stone(STONE[2]), b - onward(0) * 4.0]);
+    let [_, b, c] = PILLARS.map(|p| p.0);
+    road.extend([stone(STONE[1]), stone(STONE[2]), b - onward(0) * 4.0]);
     // 두 거울을 왼쪽으로 비켜 간다.
     let aside = onward(1).cross(Vec3::Y);
     road.extend([b - aside * 1.2, b + onward(1) * 2.6 - aside * 1.6, b + onward(1) * (PILLARS[1].1 - 0.2) - aside * 0.5, c - onward(1) * (PILLARS[2].1 - 0.2) - aside * 0.9]);
-    road.extend(curve(&[front(0.9, 3.4, c.y), front(2.6, 1.7, c.y), front(4.4, 0.3, c.y), front(6.6, -0.5, c.y), front(8.8, -0.6, c.y), front(10.3, 0.4, c.y), front(10.7, 2.4, c.y), front(10.5, 4.6, c.y), front(10.5, 6.7, c.y), front(11.3, 8.0, c.y), front(DOOR[3], DOOR[0], c.y)], 4));
+    road.extend(curve(&[front(0.9, 3.4, c.y), front(2.6, 1.7, c.y), front(4.4, 0.3, c.y), front(6.6, -0.5, c.y), front(8.8, -0.6, c.y), front(10.3, 0.4, c.y), front(10.7, 2.4, c.y), front(10.3, 4.6, c.y), front(10.7, 6.6, c.y), front(11.4, 8.2, c.y), front(12.4, 9.0, c.y), front(DOOR[3], DOOR[0] + 1.0, c.y)], 4));
     vec![line(road)]
 });
 pub static ROAD: LazyLock<&'static [Vec3]> = LazyLock::new(|| &LINES[0][0]);
@@ -165,7 +167,7 @@ pub(crate) fn camps() -> Vec<Vec3> {
 }
 
 pub(crate) fn lanterns() -> Vec<Vec3> {
-    vec![Vec3::new(46.9, FOOT, 20.8), from(1, 3.8, 190.0, PILLARS[1].0.y), front(-0.6, -3.6, PILLARS[2].0.y)]
+    vec![Vec3::new(46.9, FOOT, 20.8), from(1, 3.8, 190.0, PILLARS[1].0.y), front(-3.9, -2.4, PILLARS[2].0.y)]
 }
 
 pub(crate) fn lamps() -> Vec<Vec3> {
@@ -220,6 +222,8 @@ pub(crate) fn level(l: &mut Level) {
     stop(l, out(), 2.2);
     lights(l);
     // 들어서면 꺼진 창을 먼저 보고, 물러나며 거기까지 오르는 세 기둥을 본다.
+    // 층계의 첫머리에서는 낮은 눈이 꺼진 창을 올려다본다.
+    l.shot(Vec3::new(38.0, FOOT - 2.0, 12.0), Vec3::new(57.5, FOOT + 8.0, 30.0), View::Chase { way: Way::Stairs(&LINES), shot: Shot { back: 8.0, up: 2.0, ahead: 7.0, aim: 2.8, lens: 64.0, ..IN } });
     let far = entry + Vec3::new(-6.0, 5.4, 2.0);
     l.floor_mut().reveals.push((ROSE, View::track([front(-3.0, 1.0, 27.0), far], [center(), entry + Vec3::new(22.0, 7.0, -10.0)])));
     stairs(l, ROSE, &LINES, SHOT);
@@ -230,12 +234,13 @@ fn lights(l: &mut Level) {
     let [near, far] = mirrors();
     let start = |to: Vec3| to.x.atan2(to.z).to_degrees();
     let base = l.floor_mut().crystal.lamps.len();
-    let across = turn(-38.0) * Vec3::X;
-    let mut first = Lamp::new(lancet(), near, [-180.0, 180.0], start((far - near).normalize() + across));
+    // 첫 빛은 창과 문 사이의 벽에 헛되이 닿아 있다. 들어선 사람의 눈이 그 빛을 따라 창으로 간다.
+    let mut first = Lamp::new(lancet(), near, [-180.0, 180.0], start(front(GABLE[0], STRAY, 0.0) - near.with_y(0.0)));
     let end = far + Vec3::Y * light::SKIM;
     // 남은 사람에게 다시 깔아 주는 길(`keep`)이 건너편 거울에서 멎게 한다. 스위치가 없는 번호다.
     (first.rests, first.eyes, first.tilts) = (vec![end], vec![(usize::MAX, end)], true);
-    let mut second = Lamp::relay(far, [-180.0, 180.0], start(turn(WINDOW[0] - 75.0) * Vec3::X), base, &[(WAKE, center())]);
+    // 둘째 거울의 빛은 창의 오른쪽 벽에 닿아 있다.
+    let mut second = Lamp::relay(far, [-180.0, 180.0], start(front(GABLE[0], -6.2, 0.0) - far.with_y(0.0)), base, &[(WAKE, center())]);
     second.keeps = light::DWELL;
     l.floor_mut().crystal.lamps.extend([first, second]);
     lock(l, WAKE, center());
@@ -269,11 +274,17 @@ fn waking() -> View {
     View::Fixed(Pose { lens: 62.0, ..Pose::new(front(-9.6, 3.0, y + 2.4), front(WINDOW[1], 1.2, y + 4.4)) })
 }
 
-/// 셋째 기둥의 뒤에서, 켜진 창을 등에 지고 선 두 사람과 이쪽으로 길게 누운 그림자를 본다.
+/// 짝이 아직 둘째 기둥에 있으면, 그 기둥의 뒤 높은 데서 두 기둥의 두 사람과 창을 함께 본다.
+fn waking_from_afar() -> View {
+    let y = PILLARS[1].0.y;
+    View::Fixed(Pose { lens: 58.0, ..Pose::new(PILLARS[1].0.with_y(y + 7.4) + Vec3::new(-9.5, 0.0, 8.5), Vec3::new(88.0, y + 5.6, -3.6)) })
+}
+
+/// 켜진 창과, 창을 등지고 한 줄로 선 두 사람과, 이쪽으로 길게 누운 그림자를 낮은 눈으로 본다.
 fn shadows() -> View {
     let y = PILLARS[2].0.y;
-    let View::Rail { run, eye, look, .. } = View::glide([front(-7.4, 4.4, y + 4.6), front(-5.4, 3.8, y + 5.2)], [front(3.6, 0.2, y + 1.6), front(2.6, 0.0, y + 0.9)]) else { unreachable!() };
-    View::Rail { run, eye, look, lens: 60.0 }
+    let View::Rail { run, eye, look, .. } = View::glide([front(-3.8, -2.6, y + 3.8), front(-3.0, -2.4, y + 4.1)], [front(4.0, -0.4, y + 2.4), front(4.0, -0.4, y + 2.3)]) else { unreachable!() };
+    View::Rail { run, eye, look, lens: 66.0 }
 }
 
 pub(crate) fn step(w: &mut World) {
@@ -294,7 +305,7 @@ pub(crate) fn step(w: &mut World) {
             _ => {}
         }
         if (1..30).contains(&age) && !w.level.floor_mut().glass.rose.shown {
-            w.level.floor_mut().glass.rose.shown = w.moment(waking(), 150);
+            w.level.floor_mut().glass.rose.shown = w.moment(waking(), 150) || w.moment(waking_from_afar(), 150);
         }
         together(w, age);
     }
@@ -341,8 +352,19 @@ fn together(w: &mut World, age: u32) {
     if joined >= GATHER + TOGETHER {
         return;
     }
-    if joined == GATHER && !w.calm {
-        w.reveal = Some((shadows(), 0, [TOGETHER; 2]));
+    if joined == GATHER {
+        // 난간 밖에 걸리거나 떨어져 방울에 싸여 제자리에 오지 못한 사람도, 화면이 바뀌는 사이에 짝의 앞뒤에 세운다.
+        let y = PILLARS[2].0.y + crate::RADIUS;
+        who.extend((0..2).filter(|&i| w.players[i].as_ref().is_some_and(|p| !p.active())).map(|i| (0.0, i)));
+        for (&(_, i), n) in who.iter().zip(MARKS) {
+            if let Some(p) = w.players[i].as_mut().filter(|p| !p.active() || (front(n, 0.0, 0.0) - p.pos).with_y(0.0).length() > 0.25) {
+                p.state = crate::State::Active;
+                p.seat(front(n, 0.0, y), -(turn(WINDOW[0]) * Vec3::X));
+            }
+        }
+        if !w.calm {
+            w.reveal = Some((shadows(), 0, [TOGETHER; 2]));
+        }
     }
     for ((_, i), n) in who.into_iter().zip(MARKS) {
         let Some(p) = &mut w.players[i] else { continue };
@@ -377,6 +399,12 @@ fn aboard(p: &crate::Player, high: f32) -> bool {
     (p.pos - stone(0.0)).with_y(0.0).abs().max_element() < STONE[0] / 2.0 + 0.2 && (p.pos.y - crate::RADIUS - high).abs() < 0.4
 }
 
+/// 층계의 끊긴 끝. 여기서 돌로 뛴다.
+fn brink() -> Vec3 {
+    let [.., before, end] = STEPS[..] else { unreachable!() };
+    end - (end - before).normalize() * 0.6
+}
+
 /// 낮게 내려온 돌에 함께 뛰어 타고, 발밑에 물을 뿌리고, 다 오르면 건너편에 내린다.
 fn lift(b: &Bot) -> Option<Input> {
     let (w, i, p) = (b.w, b.i, b.p);
@@ -397,7 +425,7 @@ fn lift(b: &Bot) -> Option<Input> {
         // 물줄기가 없는 사람은 방울을 분다. 여느 방울에도 뿌리가 깨어난다.
         return Some(if w.solo() && i == 1 { Input { other: true, ..seat } } else if i == 0 { Input { spell: true, ..seat } } else if mate.is_some_and(|m| aboard(m, high)) { seat } else { Input { attack: true, ..Input::default() } });
     }
-    let edge = PILLARS[0].0 + onward(0) * 4.2;
+    let edge = brink();
     if feet.y < STONE[1] - 0.4 || off.dot(onward(0)) > 2.4 && feet.y > PILLARS[1].0.y - 1.0 {
         return None;
     }
@@ -405,11 +433,12 @@ fn lift(b: &Bot) -> Option<Input> {
         // 뛰어오른 몸은 가던 데로 내린다.
         return Some(Input { jump: b.hop(false), ..b.walk(if feet.y > STONE[2] - 0.8 { over } else { stone(0.0) + side * 0.7 }) });
     }
-    if (p.pos - edge).with_y(0.0).length() > 2.2 {
-        return None;
+    // 난간을 따라 온 사람도 기둥 위를 헤매던 사람도 끊긴 끝으로 모인다.
+    let far = (p.pos - edge).with_y(0.0).length();
+    if far > 1.4 || high > STONE[1] + 0.3 {
+        return Some(b.walk(edge + side * 0.6));
     }
-    let jump = b.hop(off.dot(onward(0)) > -5.6);
-    Some(if high < STONE[1] + 0.3 { Input { jump, ..b.walk(stone(0.0) + side * 0.7) } } else { b.walk(edge + side) })
+    Some(Input { jump: b.hop(true), ..b.walk(stone(0.0) + side * 0.7) })
 }
 
 /// 둘째 기둥에서: 1P가 거울을 돌리고 2P가 얼리면 1P가 먼저 건넌다. 혼자면 둘 다 한다.
@@ -471,12 +500,12 @@ pub(crate) fn bot(w: &World, i: usize) -> Option<Input> {
     if upon(1, p.pos) && p.pos.y - PILLARS[1].0.y < 3.5 { first(&b) } else { lift(&b) }
 }
 
-/// 앞만 누르는 사람이 여기서 장치를 기다리는지. 돌이 든 틈의 앞과 돌 위, 길이 얼지 않은 둘째 기둥, 창이 꺼진 셋째 기둥과 닫힌 문 앞이다.
+/// 앞만 누르는 사람이 여기서 장치를 기다리는지. 뿌리가 든 돌 위, 길이 얼지 않은 둘째 기둥, 창이 꺼진 셋째 기둥과 닫힌 문 앞이다.
 #[cfg(test)]
 pub(crate) fn waits(w: &World, i: usize) -> bool {
     let Some(p) = &w.players[i] else { return false };
     let off = (p.pos - stone(0.0)).with_y(0.0);
-    let stone = off.length() < 8.5 && p.pos.y > PILLARS[0].0.y && p.pos.y - crate::RADIUS < PILLARS[1].0.y - 0.1 && off.dot(onward(0)) < 5.2;
+    let stone = off.length() < 5.2 && off.dot(onward(0)) > -2.4 && p.pos.y > PILLARS[0].0.y && p.pos.y - crate::RADIUS < PILLARS[1].0.y - 0.1;
     let lamp = &light::of(w, ROSE).1[0];
     stone || staged(w) || upon(1, p.pos) && lamp.ice.is_none() || (upon(2, p.pos) || local(p.pos)[0] > 2.0 && p.pos.y > PILLARS[2].0.y) && !w.level.group_on(WAKE, w.tick)
 }
@@ -531,12 +560,43 @@ mod tests {
         }))));
     }
 
+    /// 층계와 첫 기둥의 어디에서든 앞만 누르면 난간에 걸리지 않고 돌까지 간다.
+    #[test]
+    fn forward_alone_finds_the_stone() {
+        let sides = [-1.3, -0.7, 0.0, 0.7, 1.3];
+        let steps = STEPS.windows(2).skip(2).step_by(3).flat_map(|p| { let left = (p[1] - p[0]).with_y(0.0).normalize().cross(Vec3::NEG_Y); sides.map(|by| (p[0] + left * by, p[1] + left * by)) });
+        let top = (0..12).flat_map(|k| [1.5, 3.0, 4.2].map(|r| (from(0, r, k as f32 * 30.0, PILLARS[0].0.y), stone(0.0))));
+        for (at, to) in steps.chain(top) {
+            let mut w = wake(&[0], 7, 0.0);
+            w.reveal = None;
+            put(&mut w, 0, at, to);
+            w.cut_cameras();
+            assert!(run(&mut w, 480, super::super::forward, |w| (feet(w, 0) - stone(STONE[1])).with_y(0.0).length() < 2.6), "{at} {}", feet(&w, 0));
+            assert_eq!(w.falls, 0, "{at}");
+        }
+    }
+
+    /// 아무 데로나 흩어졌던 둘도, 한 사람이 오래 서 있던 둘도 다시 돌에 모여 방을 끝낸다.
+    #[test]
+    fn two_who_scattered_gather_at_the_stone() {
+        std::thread::scope(|all| (0..3u32).for_each(|part| drop(all.spawn(move || for seed in (part..15).step_by(3) {
+            let mut w = wake(&[0, 1], 7, 0.0);
+            // 끝의 셋은 2P가 한동안 멈춰 선다.
+            for t in 0..if seed < 12 { 1500 } else { 100 * (seed - 11) + 1500 } {
+                let keys = |i: u32| { let n = (seed * 7919 + (t / 14) * 31 + i * 101 + 1).wrapping_mul(1_664_525).wrapping_add(1_013_904_223) >> 13; Input { stick: Vec2::from_angle(n as f32), jump: n & 1 > 0, special: n & 2 > 0, dash: n & 4 > 0, roll: n & 8 > 0, ..Input::IDLE } };
+                let now = if seed < 12 { [keys(0), keys(1)] } else { [w.bot(0), if t < 100 * (seed - 11) { w.bot(1) } else { Input::IDLE }] };
+                w.step(now);
+            }
+            assert!(run(&mut w, 60 * 90, |w, i| w.bot(i), |w| w.room() != Some(ROSE)), "{seed} {} {}", feet(&w, 0), feet(&w, 1));
+        }))));
+    }
+
     #[test]
     fn water_at_my_own_feet_lifts_the_stone() {
         let mut w = wake(&[0], 7, 0.0);
         w.step([Input::IDLE; 2]);
         // 기둥의 가장자리에서부터 누를 버튼이 뜨고, 물을 머금은 뒤에는 뜨지 않는다.
-        put(&mut w, 0, PILLARS[0].0 + onward(0) * 4.2, stone(0.0));
+        put(&mut w, 0, brink(), stone(0.0));
         (0..8).for_each(|_| w.step([Input::IDLE; 2]));
         assert!(thirsty(&w, 0));
         put(&mut w, 0, stone(STONE[1]), PILLARS[1].0);
@@ -566,6 +626,10 @@ mod tests {
             let mut w = wake(&[0, 1], 8, 0.0);
             put(&mut w, 1 - behind, front(-1.5, 0.0, PILLARS[2].0.y), center());
             put(&mut w, behind, PILLARS[1].0, PILLARS[2].0);
+            // 누가 건너갔다면 첫 거울은 이미 둘째를 보고 있다.
+            let base = light::of(&w, ROSE).0;
+            let first = &mut w.level.floor_mut().crystal.lamps[base];
+            first.angle = first.toward(first.rests[0]);
             let done = run(&mut w, 60 * 90, |w, i| if i == behind && !w.level.group_on(WAKE, w.tick) { Input::IDLE } else { w.bot(i) }, |w| w.players.iter().flatten().all(|p| p.pos.y > PILLARS[2].0.y));
             assert!(done, "{behind} {} {}", feet(&w, 0), feet(&w, 1));
             assert_eq!(w.falls, 0);
@@ -581,6 +645,28 @@ mod tests {
         assert!(run(&mut w, OPENING + 40 + GATHER, |w, i| if i == 0 { Input::IDLE } else { w.bot(i) }, |w| w.level.floor.as_ref().unwrap().glass.rose.joined == Some(GATHER)), "{:?}", local(feet(&w, 0)));
         assert!(run(&mut w, 60 * 20, |w, i| w.bot(i), |w| w.room() != Some(ROSE)));
         assert_eq!(w.falls, 0);
+    }
+
+    /// 난간 밖의 턱에 선 사람도 그림자 앞에서는 짝의 곁에 있고, 창 옆의 벽을 따라 앞만 눌러도 문으로 나간다.
+    #[test]
+    fn no_one_misses_the_shadow_or_the_door() {
+        let y = PILLARS[2].0.y;
+        for left in [-3.0, 2.6, 6.0, 10.0] {
+            let mut w = wake(&[0, 1], 9, 0.0);
+            assert!(run(&mut w, 60 * 60, |w, i| w.bot(i), |w| w.level.group_on(WAKE, w.tick)));
+            put(&mut w, 0, front(LEDGE[0], left, y), center());
+            assert!(run(&mut w, OPENING + 90 + GATHER, |w, i| if i == 0 { Input::IDLE } else { w.bot(i) }, |w| w.level.floor.as_ref().unwrap().glass.rose.joined == Some(GATHER + 10)));
+            let mut spots = [0, 1].map(|i| local(feet(&w, i)));
+            spots.sort_by(|a, b| b[0].total_cmp(&a[0]));
+            assert!(spots.iter().zip(MARKS).all(|(s, n)| (s[0] - n).abs() < 0.3 && s[1].abs() < 0.3), "{left} {spots:?}");
+        }
+        for (n, left) in [(11.5, 5.0), (11.6, 0.0), (9.6, 5.0), (9.6, 9.6), (11.4, 9.6)] {
+            let mut w = wake(&[0], 9, 0.0);
+            assert!(run(&mut w, 60 * 60, |w, i| w.bot(i), |w| w.level.floor.as_ref().unwrap().glass.rose.joined == Some(GATHER + TOGETHER)));
+            put(&mut w, 0, front(n, left, y), front(n, left + 1.0, y));
+            w.cut_cameras();
+            assert!(run(&mut w, 600, super::super::forward, |w| w.room() != Some(ROSE)), "{n} {left} {:?}", local(feet(&w, 0)));
+        }
     }
 
     /// 켜고 떠난 창은 이어 해도 켜져 있고, 문이 열려 있고, 남은 길도 얼어 있다.
