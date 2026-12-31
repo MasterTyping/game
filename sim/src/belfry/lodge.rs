@@ -7,7 +7,7 @@
 
 use std::sync::LazyLock;
 
-use glam::Vec3;
+use glam::{Quat, Vec3};
 
 use super::{IN, LODGE, SHAFT, WALL, between, bridge, cross, curve, deck, line, polar, shell, spot, stairs, turn};
 use crate::camera::{Shot, View, Way};
@@ -30,11 +30,12 @@ pub const PLATE: [f32; 2] = [2.2, 1.15];
 /// 윗마루의 발판이 놓인 반지름과 각, 눌리는 거리.
 const PAD: [f32; 2] = [19.0, 162.5];
 const REACH: f32 = 1.3;
-/// 문을 두른 쇠살 우리: 안쪽 반지름, 두 문의 각, 지붕의 윗면. 문은 이만큼 들린다.
+/// 문을 두른 쇠살 우리: 안쪽 반지름, 두 문의 각, 지붕의 윗면, 문의 높이와 들리는 만큼.
 pub const CAGE: f32 = 16.5;
 pub const BARS: f32 = 170.5;
 pub const ROOF: f32 = UP + 4.0;
-pub const LIFT: f32 = 3.4;
+pub const TALL: f32 = 3.4;
+pub const LIFT: f32 = 2.9;
 /// 문이 들리는 틱과 내려오는 틱.
 const OPEN: u32 = 40;
 const SHUT: u32 = 28;
@@ -160,7 +161,7 @@ pub(crate) fn lanterns() -> Vec<Vec3> {
 }
 
 pub(crate) fn lamps() -> Vec<Vec3> {
-    [(20.3, -10.5, FLOOR), (20.3, 62.0, FLOOR), (20.3, -62.0, FLOOR), (20.4, 105.5, FLOOR), (20.4, -105.5, FLOOR), (20.3, 149.0, UP), (20.3, -149.0, UP), (20.3, 174.0, UP), (20.3, -174.0, UP)].map(|(r, a, y)| spot(LODGE, r, a, y)).into()
+    [(20.3, -10.5, FLOOR), (20.3, 62.0, FLOOR), (20.3, -62.0, FLOOR), (20.4, 105.5, FLOOR), (20.4, -105.5, FLOOR), (20.3, 149.0, UP), (20.3, -149.0, UP), (14.7, -11.5, FLOOR), (20.3, 173.2, UP), (20.3, -173.2, UP)].map(|(r, a, y)| spot(LODGE, r, a, y)).into()
 }
 
 pub(crate) fn level(l: &mut Level) {
@@ -190,7 +191,7 @@ pub(crate) fn level(l: &mut Level) {
     }
     let refuge = spot(LODGE, 16.8, 180.0, FLOOR);
     let gates = SIDES.map(|side| {
-        let gate = boxed(l, [(CAGE + WALL) / 2.0, side * BARS], [UP, UP + LIFT], [(WALL - CAGE) / 2.0, 0.08], Look::Unseen);
+        let gate = boxed(l, [(CAGE + WALL) / 2.0, side * BARS], [UP, UP + TALL], [(WALL - CAGE) / 2.0, 0.08], Look::Unseen);
         l.turning(&[gate], Motion::Slide(Vec3::Y * LIFT), refuge)
     });
     // 놋쇠가 남을 때까지 쟁반은 바닥 밑에 치워 둔다.
@@ -205,7 +206,7 @@ pub(crate) fn level(l: &mut Level) {
     let v = |x: f32, y: f32, z: f32| spot(LODGE, 0.0, 0.0, 0.0) + Vec3::new(x, y, z);
     // 놋쇠 자리와 윗마루에서는 둘이 한 화면으로 문을 본다. 눈은 빈 통 위에 뜬다.
     l.both(v(-22.0, UP - 1.2, -13.0), v(-10.0, UP + 9.0, 13.0), View::Chase { way: Way::Hub(hub(UP)), shot: Shot { back: 9.6, up: 3.6, ahead: 5.0, aim: 1.4, ..IN } });
-    l.both(v(-22.0, FLOOR - 1.0, -9.5), v(-12.0, UP - 1.2, 9.5), View::Chase { way: Way::Hub(hub(FLOOR)), shot: Shot { back: 9.6, up: 3.0, ahead: 6.0, aim: 3.4, lens: 66.0, solid: true } });
+    l.both(v(-22.0, FLOOR - 1.0, -13.0), v(-10.0, UP - 1.2, 13.0), View::Chase { way: Way::Hub(hub(FLOOR)), shot: Shot { back: 9.6, up: 3.0, ahead: 6.0, aim: 3.4, lens: 66.0, solid: true } });
     stairs(l, LODGE, &LINES, IN);
 
     // 문과 갠 두 침상에서 물러나며, 난간에 선 당목의 놋쇠를 지나 들어선 사람의 등 뒤에 선다.
@@ -213,7 +214,7 @@ pub(crate) fn level(l: &mut Level) {
     let play = View::Chase { way: Way::Stairs(&LINES), shot: IN };
     let mut end = play.pose(wake, play.dir(wake));
     end.eye.x = end.eye.x.min(super::AXIS[LODGE].x + WALL - 0.6);
-    l.floor_mut().reveals.push((LODGE, View::Rail { run: [Vec3::ZERO; 2], eye: [spot(LODGE, 7.0, 180.0, 26.0), end.eye], look: [spot(LODGE, 21.0, 180.0, 26.4), end.target], lens: end.lens }));
+    l.floor_mut().reveals.push((LODGE, View::Rail { run: [Vec3::ZERO; 2], eye: [spot(LODGE, 8.0, 180.0, 32.4), end.eye], look: [spot(LODGE, 21.0, 180.0, 29.9), end.target], lens: end.lens }));
 }
 
 /// 쓰지 않는 쟁반을 치워 두는 자리.
@@ -316,14 +317,16 @@ fn record(w: &mut World) {
     }
 }
 
-/// `n`번 놋쇠의 쟁반을 발이 `feet`에 있는 머리 위에 싣는다. 없으면 바닥 밑에 치운다.
-fn lay(w: &mut World, n: usize, feet: Option<Vec3>) {
-    let at = feet.map_or(away(), |p| p + Vec3::Y * (PLATE[0] - 0.12));
+/// `n`번 놋쇠의 쟁반을 발이 `feet`에 있고 `way`를 보는 머리 위에 싣는다. 없으면 바닥 밑에 치운다.
+fn lay(w: &mut World, n: usize, held: Option<(Vec3, Vec3)>) {
+    let at = held.map_or(away(), |(feet, _)| feet + Vec3::Y * (PLATE[0] - 0.12));
+    let rot = held.map_or(Quat::IDENTITY, |(_, way)| Quat::from_rotation_y((-way.z).atan2(way.x)));
     let floor = w.level.floor_mut();
     let set = &mut floor.sets[floor.belfry.lodge.plates[n]];
-    set.blocks[0].1 = at;
-    let block = set.blocks[0].0;
-    w.level.blocks[block].center = at;
+    (set.blocks[0].1, set.blocks[0].2) = (at, rot);
+    let n = set.blocks[0].0;
+    let block = &mut w.level.blocks[n];
+    (block.center, block.rot) = (at, rot);
 }
 
 /// 놋쇠가 이번 분의 때에 맞는 자리로 길을 따라 한 걸음 간다. 쟁반에 사람이 서 있으면 내려설 때까지 기다린다.
@@ -344,7 +347,7 @@ fn follow(w: &mut World, n: usize) {
         f.at += (goal - f.at).clamp(-1.0, 1.0) * (PACE / far.max(PACE));
         f.way = (f.feet() - from).with_y(0.0).try_normalize().unwrap_or(f.way);
     }
-    let held = (f.raised == 1.0).then(|| f.feet());
+    let held = (f.raised == 1.0).then(|| (f.feet(), f.way));
     lay(w, n, held);
 }
 

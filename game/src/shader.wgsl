@@ -91,6 +91,8 @@ const SOIL = 16u;
 const DRY = 17u;
 // 알파로 오린 그물. 잎과 달리 흔들리지도 비쳐 빛나지도 않는다.
 const NET = 18u;
+// 그을린 놋쇠로 부은 몸.
+const CAST = 19u;
 const PLATE = 4u;
 // GLOW의 form. 스스로 빛나는 인물의 몸과 살갗.
 const BODY = 10u;
@@ -3665,6 +3667,13 @@ fn paint(in: Varying, at: Slopes) -> vec4f {
                 }
                 // 어두운 캐릭터가 배경에 묻히지 않게 조금 밝힌다.
                 base *= 1.3 * mix(0.80, 1.06, smoothstep(-0.8, 0.5, normal.y));
+            }
+            if (in.form == CAST) {
+                // 옷과 살갗의 빛깔은 지우고 주름의 명암만 남긴다. 내민 데는 닳아 빛나고 나머지는 그을렸다.
+                let tone = smoothstep(0.0, 0.50, grey(in.color.rgb * picture));
+                let soot = smoothstep(0.25, 0.70, 0.45 * noise(in.local * 2.5) + 0.30 * noise(in.local * 9.0) + 0.25 * noise(in.local * 31.0));
+                base = mix(vec3f(0.12, 0.072, 0.030), vec3f(0.46, 0.275, 0.095), tone) * mix(1.0, 0.42, soot);
+                shine = 0.85 - 0.7 * soot;
             }
             // 하늘을 등진 윤곽은 캐릭터처럼 밝게 선다.
             rim_light = 0.10 + 0.30 * smoothstep(-0.2, 0.7, normal.y);

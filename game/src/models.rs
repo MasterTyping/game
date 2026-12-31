@@ -1504,7 +1504,7 @@ pub fn actors(
             roof::machines(&mut out, &mut bones, world, links, t, time);
         }
         if floor.place == Place::Belfry && world.room() == Some(sim::belfry::LODGE) {
-            belfry::lodge::figures(&mut Stage { out: &mut out, bones: &mut bones }, world, t);
+            belfry::lodge::figures(&mut Stage { out: &mut out, bones: &mut bones }, world, casts, t);
         }
         hints(&mut out, world, world.party.has(Ware::Lens), time);
     }

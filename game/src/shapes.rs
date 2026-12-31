@@ -1408,6 +1408,25 @@ pub enum Shape {
     // 저울 우물
     // 돌 켜는 통
     // 당직 숙소
+    LodUpper,
+    LodLadder,
+    LodFoot,
+    LodBedUsed,
+    LodBedMade,
+    LodSplints,
+    LodChair,
+    LodStove,
+    LodLocker,
+    LodShelf,
+    LodWindow,
+    LodCage,
+    LodGrate,
+    LodGate,
+    LodPost,
+    LodPad,
+    LodRim,
+    LodTray,
+    LodRopes,
     // 종탑과 내리막
     SloRoof,
     SloRoofB,

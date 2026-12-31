@@ -912,6 +912,7 @@ impl App {
         }
         let mut lamps = self.lamps.clone();
         lamps.extend(self.folk.lights(t));
+        lamps.extend(belfry::lodge::lights(&self.world));
         if self.folk.ready[shapes::LAMPS] {
             lamps.extend(lantern::lights(&self.lanterns, t, self.world.lamp()));
         }

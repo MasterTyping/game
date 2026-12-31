@@ -801,6 +801,16 @@ impl Cast {
         Self { paces: paces(&kid), kid, beast }
     }
 
+    /// 두 손을 `hands`(왼손, 오른손)로 뻗은 몸. `walk`는 걸음의 몇 바퀴째인지이고, 없으면 꼼짝 않고 서 있다.
+    pub fn bearing(&self, hands: [Vec3; 2], walk: Option<f32>) -> Vec<Mat4> {
+        let mut pose = walk.map_or_else(|| self.kid.still(Clip::Idle, 0.0), |turns| self.kid.looped(Clip::Walk, turns));
+        for (side, s, to) in [("L", -1.0, hands[0]), ("R", 1.0, hands[1])] {
+            pose = self.kid.reach(&pose, side, to, Quat::from_mat3(&Mat3::from_cols(Vec3::Y * s, Vec3::Z * s, Vec3::X)));
+        }
+        self.kid.lift(&mut pose);
+        self.kid.matrices(&pose)
+    }
+
     fn pace(&self, speed: f32) -> f32 {
         let at = (speed / PACED.0).clamp(0.0, self.paces.len() as f32 - 1.001);
         let (i, t) = (at as usize, at.fract());
