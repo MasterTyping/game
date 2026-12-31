@@ -105,12 +105,12 @@ pub fn decor(out: &mut Vec<Instance>) {
     for n in 0..2 {
         round(out, axis, LATTICE[0] + 0.3, |a| height((180.0 - a).abs()) - 11.3 - 11.0 * n as f32, |a| Some(usize::from((a as u32 / 15 + n) % 4 != 0)));
     }
-    // 밖에서 보이는 겉낯. 안쪽의 창과 같은 칸에 창이 나 있고, 밑동은 땅까지 내려간다.
+    // 밖에서 보이는 겉낯. 안쪽의 창과 같은 칸에 창이 나 있고, 밑동은 땅까지 내려간다. 회랑과 홍예의 널 위로는 솟지 않는다.
     for k in 0..24 {
         let a = 15.0 * k as f32 - 172.5;
         let from = height((180.0 - a.rem_euclid(360.0)).abs());
         for n in 0..3 {
-            put(out, GalFoot, axis.with_y(from - 11.6 * n as f32), turn(a), Vec3::ONE);
+            put(out, GalFoot, axis.with_y(from - 0.6 - 11.6 * n as f32), turn(a), Vec3::ONE);
         }
         if let Some(kind @ 0..=1) = kind(a.rem_euclid(360.0)) {
             put(out, [GalBack0, GalBack1][kind], axis.with_y(from), turn(a), Vec3::ONE);

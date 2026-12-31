@@ -73,13 +73,14 @@ def back(kind):
     crown = sill + spring + wide
     v.STONE, v.COURSE = 0.72, 0.5
     top = lambda s: 11.0 + 0.25 * math.sin(s * 2.7 + kind)
-    hole = [(total / 2, lambda q: wide + 0.5, sill - 0.3, crown + 0.5)] if kind == 0 else []
+    hole = [(total / 2, lambda q: wide + 0.40 if q < sill + spring else math.sqrt(max((wide + 0.45) ** 2 - (q - sill - spring) ** 2, 0)), sill - 0.3, crown + 0.45)] if kind == 0 else []
     m = [loft.clad(path, -0.7, top, lambda q: 0.25 + 0.8 * g.solid_noise(q, 0.4, seed), hole, (0.34, 0.6), (0.5, 1.3), (0.0, 0.05))]
     a, y = np.meshgrid(np.linspace(-half, half, 34), np.linspace(1.5, 10.4, 60), indexing="ij")
     at = glass.at
     f = 0.75 * np.minimum(v.ease(0, 1.4, 10.4 - y) + 0.1, 1) + 1.1 * g.solid_noise(at(OUT, a, y), 0.5, seed + 5) + 0.45 * g.solid_noise(at(OUT, a, y), 1.7, seed + 6) - 0.22
     if kind == 0:
-        f = np.minimum(f, 4 * np.maximum(np.abs(np.radians(a) * OUT) - wide - 0.6, np.maximum(sill - 0.35 - y, y - crown - 0.55)))
+        off = np.hypot(np.radians(a) * OUT, np.maximum(y - sill - spring, 0))
+        f = np.minimum(f, 4 * np.maximum(off - wide - 0.36, sill - 0.32 - y))
     q = at(1, a, 0) * (OUT + 0.02 + 0.08 * v.ease(0.0, 0.4, f))[..., None]
     q[..., 1] = y
     m.append(well.limed(q, a, f, OUT, False))
