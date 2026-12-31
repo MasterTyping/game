@@ -66,12 +66,13 @@ pub(crate) struct Floor {
 
 impl World {
     pub fn save(&self) -> Save {
-        // 새 방을 끝냈으면 정원에서, 심장을 깼으면 옥좌에서, 다른 층을 깼으면 안뜰에서 이어 한다.
+        // 새 방을 끝냈으면 정원에서, 심장을 깼으면 옥좌에서, 새로 짓는 층을 깼으면 우물 마당에서, 다른 층을 깼으면 안뜰에서 이어 한다.
         let (place, floor, away) = match self.finished {
             // 상점에서는 멈춰 있는 바깥 층을 저장한다.
             None => (self.main_level().floor.as_ref().map_or(Place::Hub, |f| f.place), Floor::of(self.main_level()), self.away.clone()),
             Some(_) if self.place() == Place::Rooms => (Place::Garden, self.away.clone(), None),
             Some(_) if self.place() == Place::Heart => (Place::Throne, None, None),
+            Some(_) if self.place() == Place::Roof => (Place::Well, None, None),
             Some(_) => (Place::Hub, None, None),
         };
         let mut heroes = self.heroes.clone();

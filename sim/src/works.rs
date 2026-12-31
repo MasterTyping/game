@@ -36,6 +36,7 @@ impl World {
             // 너새의 무대에는 마을의 장치가 없다.
             Place::Roof if garden::nest::here(self) => {}
             Place::Roof => crate::roof::step(self),
+            Place::Well => crate::well::step(self),
         }
     }
 
@@ -48,7 +49,7 @@ impl World {
             Place::Throne => throne::works::deed(self, i, deed),
             Place::Hub => hub::works::deed(self, i, deed),
             Place::Shop => self.shop_deed(i, deed),
-            Place::Roof => false,
+            Place::Roof | Place::Well => false,
         }
     }
 }

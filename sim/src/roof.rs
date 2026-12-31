@@ -334,7 +334,7 @@ impl Kind {
 }
 
 /// `a`에서 `b`까지의 널. 이웃과 바깥쪽 모서리까지 맞닿게 `over`만큼 길다.
-fn board(l: &mut Level, ends: [Vec3; 2], half: f32, over: f32, look: Look) -> usize {
+pub(crate) fn board(l: &mut Level, ends: [Vec3; 2], half: f32, over: f32, look: Look) -> usize {
     let (middle, rot, long) = lie(ends);
     l.blocks.push(Block { center: middle - rot * Vec3::Y * THICK / 2.0, half: Vec3::new(long / 2.0 + over, THICK / 2.0, half), rot, look });
     l.blocks.len() - 1

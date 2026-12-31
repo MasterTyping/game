@@ -70,6 +70,12 @@ const PURSUE: f32 = 4.0;
 const AHEAD: f32 = 3.0;
 /// `Way::Road`에서 가까운 자리를 찾을 때 머리 위의 길까지 높이의 차이에 곱한다. 뛰어올라도 위를 지나는 길로 옮겨 붙지 않는다.
 const STOREY: f32 = 6.0;
+/// `Way::Stairs`에서 보는 쪽과 길이 이보다 덜 나란하면(코사인) 가로질러 든 것으로 본다.
+const ACROSS: f32 = 0.4;
+/// `Way::Stairs`의 어느 길에서도 이만큼(m) 떨어지면 보던 쪽을 지킨다. 너른 마당에서도, 계단 옆에서 뛰어도 화면이 이 길 저 길로 돌지 않는다.
+const STRAY: f32 = 4.5;
+/// 뛰어오른 몸이 옆의 높은 계단으로 옮겨 가지 않게, `Way::Stairs`에서는 길 위로 뜬 높이를 조금만 친다.
+const HOP: f32 = 0.3;
 /// 길을 벗어나 방향이 갑자기 바뀌어도 한 틱에 이만큼(라디안)만 돈다.
 const TURN: f32 = 0.08;
 /// 보스 쪽으로 도는 정도. 옆으로 이만큼(m) 떨어질 때까지, 앞으로 이만큼 있는 셈으로 친다. 순간 이동을 해도 천천히 돈다.
@@ -239,6 +245,8 @@ pub enum Way {
     Path([Vec3; 8]),
     /// 길고 굽은 길. 조금 앞의 점을 향하므로 옆으로 밀린 몸도 길로 돌아온다. 곧게 선 마디는 벽을 타고 오르는 데다.
     Road(&'static [Vec3]),
+    /// 두 쪽으로 다니는 굽은 길 여럿. 길마다 오르는 차례와 내려오는 차례로 적는다. 가장 가까운 길을, 지금 보는 쪽과 가까운 차례로 따른다.
+    Stairs(&'static [[Vec<Vec3>; 2]]),
     /// `axis`를 지나는 세로축을 향한다. `turn`(라디안)만큼 돌려, π/2면 위에서 보아 시계 방향으로, -π/2면 그 반대로 도는 사람의 뒤에 선다.
     Round { axis: Vec3, turn: f32 },
     /// 보스가 있는 쪽. 무대의 뒤를 등지고 서서 옆으로만 돌므로, 보스가 몸을 넘어가도 뒤집히지 않는다.
@@ -294,6 +302,14 @@ impl Way {
                 let last = points[points.len() - 1] - points[points.len() - 2];
                 face(at + last.with_y(0.0).normalize_or_zero() * left, last)
             }
+            Way::Stairs(lines) => {
+                let Some((line, leg, at)) = on(lines, p) else { return now };
+                let up = &line[0];
+                let along = (up[leg + 1] - up[leg]).with_y(0.0).normalize_or_zero().dot(now);
+                // 길을 가로질러 들어선 사람은 남은 길이 긴 쪽을 본다.
+                let back = if along.abs() < ACROSS { p.distance(up[0]) > p.distance(up[up.len() - 1]) } else { along < 0.0 };
+                Way::Road(&line[usize::from(back)]).dir(p.with_y(at.y), now)
+            }
             Way::Round { axis, turn } => {
                 let way = (axis - p).with_y(0.0);
                 if way.length() < 1.0 { now } else { Quat::from_rotation_y(turn) * way.normalize() }
@@ -309,17 +325,29 @@ impl Way {
     }
 }
 
+/// `Way::Stairs`의 길 가운데 `p`가 다니는 것과 그 마디와 그 위의 점.
+fn on(lines: &[[Vec<Vec3>; 2]], p: Vec3) -> Option<(&[Vec<Vec3>; 2], usize, Vec3)> {
+    let near = lines.iter().map(|line| { let (leg, at) = closest(&line[0], p, HOP); (line, leg, at) });
+    near.min_by(|a, b| apart(p, a.2, HOP).total_cmp(&apart(p, b.2, HOP))).filter(|n| apart(p, n.2, HOP) < STRAY * STRAY)
+}
+
 /// 꺾은 길에서 `p`에 가장 가까운 마디의 번호와 그 위의 점.
 pub(crate) fn nearest(points: &[Vec3], p: Vec3) -> (usize, Vec3) {
+    closest(points, p, 1.0)
+}
+
+fn closest(points: &[Vec3], p: Vec3, hop: f32) -> (usize, Vec3) {
     let spots = points.windows(2).map(|w| {
         let (leg, to) = (w[1] - w[0], p - w[0]);
         w[0].lerp(w[1], (to.dot(leg) / leg.length_squared().max(1e-6)).clamp(0.0, 1.0))
     });
-    let far = |at: &Vec3| {
-        let off = p - at;
-        (off * Vec3::new(1.0, if off.y < 0.0 { STOREY } else { 1.0 }, 1.0)).length_squared()
-    };
-    spots.enumerate().min_by(|a, b| far(&a.1).total_cmp(&far(&b.1))).expect("길은 두 점보다 길다")
+    spots.enumerate().min_by(|a, b| apart(p, a.1, hop).total_cmp(&apart(p, b.1, hop))).expect("길은 두 점보다 길다")
+}
+
+/// 길 위의 점까지 거리의 제곱. 머리 위의 길은 멀게, 길에서 떠오른 높이는 `hop`배로 친다.
+fn apart(p: Vec3, at: Vec3, hop: f32) -> f32 {
+    let off = p - at;
+    (off * Vec3::new(1.0, if off.y < 0.0 { STOREY } else { hop }, 1.0)).length_squared()
 }
 
 /// 구역의 화면.
@@ -771,7 +799,7 @@ impl Camera {
                 let sights = spots.map(|p| level.sight(p, p + off));
                 let mean = sights.iter().sum::<f32>() / sights.len() as f32;
                 // 모퉁이를 낀 길에서는 곧 트일 자리라도 벽 속을 지나지 않는다.
-                if matches!(view, View::Chase { way: Way::Road(_), .. }) {
+                if matches!(view, View::Chase { way: Way::Road(_) | Way::Stairs(_), .. }) {
                     return sights.into_iter().fold(1.0, f32::min);
                 }
                 if sights[SOON.len() - 1] < 1.0 { sights[0].min(mean) } else { mean }
@@ -1127,7 +1155,7 @@ impl World {
             camera.held = !camera.cut && p.held.stick.length() > TILT && (camera.held || zones[i] != camera.zone) && p.held.stick.angle_to(camera.grip).abs() < GRIP;
             // 바뀐 뒤에도 잡고 있으면 예전 방향을 지키되, 도는 화면에서는 함께 돈다.
             // 길을 따라 스스로 도는 화면은 구역마다 방향이 같아 지킬 것이 없다.
-            camera.held &= camera.free.is_none() && !matches!(own, Some(View::Chase { way: Way::Road(_), .. }));
+            camera.held &= camera.free.is_none() && !matches!(own, Some(View::Chase { way: Way::Road(_) | Way::Stairs(_), .. }));
             camera.heading = if !camera.held { dir } else if turned { camera.heading } else { Quat::from_rotation_y(turn(was, camera.dir)) * camera.heading };
             // 조금 돌린 동안에는 여전히 좌우로 걷는다.
             if let Some((side, _)) = askew.filter(|(_, by)| *by < ASKEW[1]) {
@@ -1175,7 +1203,7 @@ impl Level {
     /// 카메라를 가리는 것.
     fn screens(&self) -> impl Iterator<Item = &Block> {
         // 마을에서는 얇은 널과 지붕도, 숲 앞의 보이지 않는 울도 카메라를 막는다.
-        let roof = self.floor.as_ref().is_some_and(|f| f.place == Place::Roof);
+        let roof = self.floor.as_ref().is_some_and(|f| f.place.remade());
         self.blocks.iter().filter(move |b| b.solid() && (roof && (b.look == Look::Stage || b.look == Look::Unseen && b.half.y > 25.0) || (b.half.y * 2.0 > THIN || b.half.x.min(b.half.z) > NARROW) && !matches!(b.look, Look::Unseen | Look::Low(_) | Look::Barrier | Look::Ball(_) | Look::Pillar(_))))
     }
 }
@@ -1300,7 +1328,7 @@ mod tests {
     /// 설 수 있는 자리에서 두 번 뛰어도 화면이 돌지 않는다. 경계는 뛰어 닿는 높이보다 위에 있다.
     #[test]
     fn no_jump_turns_the_view() {
-        for place in PLACES.into_iter().chain([Place::Roof]) {
+        for place in PLACES.into_iter().chain([Place::Roof, Place::Well]) {
             let mut level = Level::of(place);
             let floor = level.floor_mut().clone();
             let solid: Vec<&Block> = level.blocks.iter().filter(|b| b.solid()).collect();
@@ -1308,10 +1336,16 @@ mod tests {
                 let steps = |half: f32| (0..=((half * 2.0 - 0.8) / 1.5) as usize).map(move |n| 0.4 - half + n as f32 * 1.5);
                 for (x, z) in steps(b.half.x).flat_map(|x| steps(b.half.z).map(move |z| (x, z))) {
                     let off = Vec3::new(x, b.half.y + 0.51, z);
-                    // 문이 비스듬한 셋째 방과 둥근 넷째 방은 큰 상자까지 돌아가 있어, 돌리지 않으면 허공을 잰다.
-                    let p = b.center + if place == Place::Roof && floor.room(b.center) >= 2 { b.rot * off } else { off };
+                    // 우물 마당과, 문이 비스듬한 셋째 방과 둥근 넷째 방은 큰 상자까지 돌아가 있어, 돌리지 않으면 허공을 잰다.
+                    let p = b.center + if place == Place::Well || place == Place::Roof && floor.room(b.center) >= 2 { b.rot * off } else { off };
                     let Some(here) = floor.zone(p, None).filter(|_| solid.iter().all(|c| c.push_out(p, 0.45).is_none())) else { continue };
                     if place == Place::Roof && nearest(crate::roof::track(p), p).1.distance(p) > 6.0 {
+                        continue;
+                    }
+                    // 마당에서 계단으로 뛰어오르면 계단을 따라 돈다. 우물 마당은 길 위에서 뛸 때만 본다.
+                    if let View::Chase { way: Way::Stairs(lines), .. } = floor.zones[here].view
+                        && on(lines, p).is_none()
+                    {
                         continue;
                     }
                     // 너새의 지붕은 셋째 방에서야 두 번 뛰기를 배우므로, 그 앞은 한 번 뛰는 높이까지, 길에서 6m 안만 본다.
@@ -1319,7 +1353,10 @@ mod tests {
                     let free = solid.iter().filter_map(|b| b.ray(p, Vec3::Y * 6.5)).fold(6.5f32, |low, (t, _)| low.min(t * 6.5 - 0.5)).min(reach);
                     let top = p + Vec3::Y * free;
                     let Some(there) = floor.zone(top, Some(here)) else { continue };
-                    let turned = floor.zones[here].view.dir(p).angle_between(floor.zones[there].view.dir(top)).to_degrees();
+                    // 우물 마당은 보던 쪽으로 길의 차례를 고르므로 뛰기 전에 보던 쪽에서 잰다.
+                    let before = floor.zones[here].view.dir(p);
+                    let after = floor.zones[there].view;
+                    let turned = before.angle_between(if place == Place::Well { after.turn(top, before) } else { after.dir(top) }).to_degrees();
                     assert!(turned < 40.0, "{place:?} {} {p} {here}->{there} {turned:.0}도", floor.room(p));
                 }
             }
@@ -1343,7 +1380,7 @@ mod tests {
     /// 화면의 수는 방과, 둘이 함께 보겠다고 적은 구역이 정한다. 그 밖에는 붙어 있든 끝에서 끝까지 벌어지든 바뀌지 않는다.
     #[test]
     fn distance_never_changes_the_number_of_screens() {
-        for place in PLACES.into_iter().chain([Place::Roof]) {
+        for place in PLACES.into_iter().chain([Place::Roof, Place::Well]) {
             for room in 0..Level::of(place).floor_mut().edges.len() - 1 {
                 let mut w = World::new(Level::of(place));
                 (0..2).for_each(|i| w.join(i));
@@ -1389,7 +1426,7 @@ mod tests {
     /// 한 화면인 방은 설 수 있는 곳이 모두 그 화면에 들어온다.
     #[test]
     fn shared_rooms_fit_on_one_screen() {
-        for place in PLACES.into_iter().chain([Place::Roof]) {
+        for place in PLACES.into_iter().chain([Place::Roof, Place::Well]) {
             let mut level = Level::of(place);
             let floor = level.floor_mut().clone();
             for &(room, view) in &floor.shared {
@@ -1426,7 +1463,7 @@ mod tests {
     /// 봇이 온 방을 지나는 동안 화면이 튀거나 홱 돌거나 뒤통수에 붙지 않는다.
     #[test]
     fn no_room_jolts_the_camera() {
-        for place in PLACES.into_iter().chain([Place::Roof]) {
+        for place in PLACES.into_iter().chain([Place::Roof, Place::Well]) {
             for (people, calm) in [(2, false), (1, false), (1, true)] {
                 let mut w = World::new(Level::of(place));
                 w.calm = calm;
@@ -1922,7 +1959,7 @@ mod tests {
             assert_eq!(w.view(0).unwrap().dir(Vec3::X * 9.0), view.dir(Vec3::X * 9.0));
         }
         // 층마다 제 화면을 지키겠다고 적지 않은 구역은 모두 가까이에서, 적은 구역은 적은 그대로 본다.
-        for place in PLACES.into_iter().chain([Place::Roof]) {
+        for place in PLACES.into_iter().chain([Place::Roof, Place::Well]) {
             let w = World::new(Level::of(place));
             for (n, zone) in w.level.floor.as_ref().unwrap().zones.iter().enumerate() {
                 let (view, shown) = (zone.view, w.view(n).unwrap());
