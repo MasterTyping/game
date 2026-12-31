@@ -239,6 +239,12 @@ fn way_in(room: usize, [a, y]: [f32; 2]) -> (Vec3, Vec3) {
     (spot(room, WALL - 0.4, a, y), -(turn(a) * Vec3::X))
 }
 
+/// 문을 지나 들어선 자리. 등 뒤의 벽 앞에 눈이 설 만큼 들어와 있다. 문 앞에 바로 서면 화면이 바닥만 내려다본다.
+fn landing(room: usize, door: [f32; 2]) -> (Vec3, Vec3) {
+    let (at, inward) = way_in(room, door);
+    (at + inward * 4.0, inward)
+}
+
 /// 문의 번호. 앞의 넷은 다리 `n + 1`을 지난다.
 pub(crate) const LOOP: usize = 4;
 pub(crate) const LAST: usize = 5;
@@ -255,12 +261,12 @@ pub(crate) fn cross(w: &mut World, passage: usize) {
 pub(crate) fn level() -> Level {
     let mut l = Level::rooms(Place::Belfry, &SPANS, SPANS[DIAL][1]);
     for n in 0..4 {
-        l.passage([way_in(n, BRIDGES[n + 1]), way_in(n + 1, BRIDGES[n + 1])], None, None);
+        l.passage([way_in(n, BRIDGES[n + 1]), landing(n + 1, BRIDGES[n + 1])], None, None);
     }
     // 내리막에서는 바깥에서 문으로 들어온다.
     let (at, _) = way_in(PORCH, UPPER);
     l.passage([(spot(PEAL, OUTER + 0.6, UPPER[0], UPPER[1]), turn(UPPER[0]) * Vec3::X), (at, way_in(PORCH, UPPER).1)], None, None);
-    l.passage([way_in(PORCH, GATE), (AXIS[DIAL] - Vec3::X * 37.6, Vec3::X)], None, None);
+    l.passage([way_in(PORCH, GATE), (AXIS[DIAL] - Vec3::X * 33.0, Vec3::X)], None, None);
     porch::level(&mut l);
     scale::level(&mut l);
     drum::level(&mut l);
@@ -298,6 +304,7 @@ pub(crate) fn step(w: &mut World) {
         Some(DRUM) => drum::step(w),
         Some(LODGE) => lodge::step(w),
         Some(PEAL) => {
+            porch::turn_back(w);
             peal::step(w);
             slope::step(w);
         }
@@ -324,6 +331,19 @@ fn leap(w: &World, i: usize, heading: Vec3) -> bool {
 pub(crate) fn forward(w: &World, i: usize) -> Input {
     let jump = leap(w, i, w.cameras[i].heading);
     Input { stick: glam::Vec2::Y, jump, special: porch::hooks(w, i), ..Input::default() }
+}
+
+/// 앞만 누르는 사람이 장치 앞에 멈춰 선 것인지. 방마다 제 파일에 적는다.
+#[cfg(test)]
+pub(crate) fn waits(w: &World, i: usize) -> bool {
+    match w.room() {
+        Some(PORCH) => porch::waits(w, i),
+        Some(SCALE) => scale::waits(w, i),
+        Some(DRUM) => drum::waits(w, i),
+        Some(LODGE) => lodge::waits(w, i),
+        Some(PEAL) => peal::waits(w, i),
+        _ => dial::waits(w, i),
+    }
 }
 
 /// 방마다의 길. 첫 것이 혼자 가는 길이고, 둘이면 1P가 첫 것을, 2P가 다음 것을 간다.

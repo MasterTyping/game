@@ -38,7 +38,7 @@ const SHOT: Shot = Shot { back: 7.6, up: 3.6, ..IN };
 
 /// 7은 M4, 8은 마당, 나머지는 내리막의 것이다.
 pub(crate) fn camps() -> Vec<Vec3> {
-    [spot(PEAL, 18.6, 180.0, 28.0), spot(PEAL, 14.6, 346.0, CROWN)].into_iter().chain(slope::camps()).collect()
+    [spot(PEAL, 14.4, 180.0, 28.0), spot(PEAL, 14.6, 346.0, CROWN)].into_iter().chain(slope::camps()).collect()
 }
 
 pub(crate) fn lanterns() -> Vec<Vec3> {
@@ -68,4 +68,10 @@ pub(crate) fn step(_: &mut World) {}
 
 pub(crate) fn bot(_: &World, _: usize) -> Option<Input> {
     None
+}
+
+/// 앞만 누르는 사람이 여기서 장치를 기다리는지. 태엽이나 짝이 있어야 지나는 데를 지으면 그 앞에 선 동안 `true`다.
+#[cfg(test)]
+pub(crate) fn waits(_: &World, _: usize) -> bool {
+    false
 }

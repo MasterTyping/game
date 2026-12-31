@@ -7,6 +7,7 @@ mod belfry;
 mod clock;
 mod critters;
 mod crystal;
+mod dangmok;
 mod devices;
 mod door;
 mod dressing;
@@ -884,8 +885,8 @@ impl App {
         let views: Vec<_> = poses.into_iter().zip(rects).map(|(pose, rect)| (if split.stacked { flatten(pose, rect.1) } else { pose }, rect)).collect();
         // 연출의 눈은 가리는 것을 비켜 서므로 벽을 비우지 않는다. 음수면 그 정도다.
         let seen = |i: usize, p: &sim::Player| (p.prev_pos.lerp(p.pos, t) + Vec3::Y * 0.2).extend(if self.stage == 0.0 { 1.0 + self.world.cameras[i].veil() } else { -self.bars });
-        // 셋째는 너새다. 돌단과 탑이 던지는 손을 가리지 않게 사람보다 넓게 비운다.
-        let rival = self.world.level.floor.as_ref().and_then(|f| f.fighting()).filter(|b| b.kind == Place::Roof && self.stage == 0.0);
+        // 셋째는 너새나 당목이다. 돌단과 탑과 기둥이 그 몸을 가리지 않게 사람보다 넓게 비운다.
+        let rival = self.world.level.floor.as_ref().and_then(|f| f.fighting()).filter(|b| matches!(b.kind, Place::Roof | Place::Belfry) && self.stage == 0.0);
         let mut heroes: [Vec4; 3] = std::array::from_fn(|i| match self.world.players.get(i) {
             Some(p) => p.as_ref().map_or(Vec4::ZERO, |p| seen(i, p)),
             None => rival.map_or(Vec4::ZERO, |b| b.prev_pos.lerp(b.pos, t).extend(1.6)),

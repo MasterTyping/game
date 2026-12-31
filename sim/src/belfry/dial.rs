@@ -27,7 +27,7 @@ pub static ROAD: LazyLock<&'static [Vec3]> = LazyLock::new(|| &LINES[0][0]);
 const SHOT: Shot = Shot { back: 13.0, up: 6.0, aim: 1.6, ..IN };
 
 pub(crate) fn camps() -> Vec<Vec3> {
-    vec![AXIS[DIAL] - Vec3::X * 34.0]
+    vec![AXIS[DIAL] - Vec3::X * 30.5]
 }
 
 pub(crate) fn lanterns() -> Vec<Vec3> {
@@ -62,3 +62,13 @@ pub(crate) fn step(w: &mut World) {
 pub(crate) fn bot(_: &World, _: usize) -> Option<Input> {
     None
 }
+
+/// 앞만 누르는 사람이 여기서 장치를 기다리는지. 태엽이나 짝이 있어야 지나는 데를 지으면 그 앞에 선 동안 `true`다.
+#[cfg(test)]
+pub(crate) fn waits(_: &World, _: usize) -> bool {
+    false
+}
+
+/// 무대에 든 봇이 층을 끝내기까지 기다려 주는 틱.
+#[cfg(test)]
+pub(crate) const FIGHT: u32 = 60 * 20;

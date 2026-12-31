@@ -11,6 +11,7 @@ pub mod porch;
 pub mod scale;
 
 use std::f32::consts::TAU;
+use std::sync::LazyLock;
 
 use glam::{Quat, Vec3};
 use sim::World;
@@ -53,6 +54,8 @@ const KIT: &[(Shape, &str)] = &[
     (BelBell, "BelBell"),
     (BelYoke, "BelYoke"),
     (BelWheel, "BelWheel"),
+    (BelKey, "BelKey"),
+    (BelCrank, "BelCrank"),
 ];
 
 /// `shapes::PACKS`에 드는 종탑의 묶음. 맨 앞이 그림을 가진 함께 쓰는 GLB이고, 나머지는 그 그림을 재질의 이름으로 빌린다. 차례는 `Shape`의 칸과 같다.
@@ -108,12 +111,27 @@ pub fn lamp(out: &mut Vec<Instance>, at: Vec3) {
     out.push(instance(VilLampGlass, at, turn, Vec3::ONE, (hex(0xffb060) * 1.8).extend(1.0), GLOW));
 }
 
-/// 탑 안의 등. 어느 방에서든 위아래 방의 불이 보인다. `room`의 자리로 옮겨 돌려준다.
-fn within(room: usize) -> impl Iterator<Item = Vec3> {
-    (PORCH..=PEAL).filter(move |n| *n != room).flat_map(move |n| lamps(n).iter().map(move |p| *p - AXIS[n]).filter(|p| p.with_y(0.0).length() < WALL && p.y < CROWN - 2.0).map(move |p| p + AXIS[room]))
+/// 이웃 방의 등. 어느 방에서든 위아래 방의 불이 보인다. `room`의 자리로 옮겨 돌려준다.
+/// 두 방이 같은 다리에 저마다 세운 등은 하나만 남긴다.
+fn within(room: usize) -> &'static [Vec3] {
+    static ALL: LazyLock<Vec<Vec<Vec3>>> = LazyLock::new(|| {
+        (PORCH..=PEAL).map(|room| {
+            let mut all = lamps(room).to_vec();
+            let own = all.len();
+            for n in (PORCH..=PEAL).filter(|n| *n != room) {
+                for p in lamps(n).iter().map(|p| *p - AXIS[n]).filter(|p| p.with_y(0.0).length() < WALL && p.y < CROWN - 2.0) {
+                    if all.iter().all(|q| q.distance(p + AXIS[room]) > 1.5) {
+                        all.push(p + AXIS[room]);
+                    }
+                }
+            }
+            all.split_off(own)
+        }).collect()
+    });
+    ALL.get(room).map_or(&[], Vec::as_slice)
 }
 
-/// 어느 방에서나 똑같이 보이는 탑. 방마다 제 축에 한 채씩 선다.
+/// 어느 방에서나 똑같이 보이는 탑. 방마다 제 축에 한 채씩 선다. 방의 장치가 멎은 모습은 방마다의 `still`이 그린다.
 fn tower(out: &mut Vec<Instance>, room: usize) {
     let mut at = |shape: Shape, a: f32, y: f32| put(out, shape, AXIS[room] + Vec3::Y * y, turn(a), Vec3::ONE);
     // 벽. 문이 있는 줄은 문의 높이에 맞추어 쌓는다.
@@ -143,23 +161,6 @@ fn tower(out: &mut Vec<Instance>, room: usize) {
         put(out, BelDoor, spot(room, WALL + OUTER, UPPER[0], UPPER[1]), turn(UPPER[0] + 180.0), Vec3::ONE);
     }
     let mut at = |shape: Shape, a: f32, y: f32| put(out, shape, AXIS[room] + Vec3::Y * y, turn(a), Vec3::ONE);
-    for (all, stairs) in [(&sim::belfry::porch::LANES[..], &sim::belfry::porch::FLIGHTS[..]), (&sim::belfry::scale::LANES, &sim::belfry::scale::FLIGHTS), (&sim::belfry::lodge::LANES, &sim::belfry::lodge::FLIGHTS)] {
-        for &[from, to, y] in all {
-            // 현관의 윗회랑과 저울 방의 첫 회랑은 같은 자리다. 저울 방부터는 한 조각이 내려앉은 뒤다.
-            if y == STOREY && (from >= 270.0) != (room == PORCH) {
-                continue;
-            }
-            for k in 0..((to - from) / 15.0).round() as u32 {
-                let a = from + 15.0 * (k as f32 + 0.5);
-                at(BelLane, a, y);
-                at(BelLane, mirror(a), y);
-            }
-        }
-        for &[from, low] in stairs {
-            at(BelFlight, from, low);
-            at(BelFlightB, mirror(from), low);
-        }
-    }
     for (n, [a, y]) in BRIDGES.into_iter().enumerate().skip(1) {
         // 셋째 다리는 숙소의 고리 마루가 덮는다.
         if n != 3 {
@@ -195,22 +196,40 @@ fn tower(out: &mut Vec<Instance>, room: usize) {
     for (a, y) in [(0.0, 13.55), (90.0, 13.05), (135.0, CROWN - 1.05)] {
         beam(out, spot(room, WALL + 0.5, a, y), spot(room, WALL + 0.5, a + 180.0, y), 1.5);
     }
-    // shortcut: 통의 이와 종이 설 자리를 멎은 나선으로 잇는다, 그 방을 지을 때 `sim`의 `spiral`과 함께 걷어 낸다
-    use sim::belfry::{drum, peal};
-    for (r, [ends, rise]) in [(drum::TEETH[0], drum::WIND), (peal::BELLS[0], peal::WIND)] {
-        let count = ((ends[1] - ends[0]) / 5.0).ceil();
-        for k in 0..count as u32 {
-            let t = (k as f32 + 0.5) / count;
-            let (a, y) = (ends[0] + (ends[1] - ends[0]) * t, rise[0] + (rise[1] - rise[0]) * t);
-            put(out, BelStep, spot(room, r, a, y), turn(a), Vec3::new(1.0, 1.0, r / 10.2));
-            beam(out, spot(room, 0.4, a, y - 0.24), spot(room, r - 1.7, a, y - 0.24), 0.55);
+    for still in [porch::still, scale::still, drum::still, lodge::still, peal::still] {
+        still(out, room);
+    }
+    within(room).iter().for_each(|&p| lamp(out, p));
+}
+
+/// `sim::belfry::lanes`가 깐 두 나선의 회랑.
+pub fn lanes(out: &mut Vec<Instance>, room: usize, all: &[[f32; 3]]) {
+    for &[from, to, y] in all {
+        for k in 0..((to - from) / 15.0).round() as u32 {
+            let a = from + 15.0 * (k as f32 + 0.5);
+            put(out, BelLane, spot(room, 0.0, 0.0, y), turn(a), Vec3::ONE);
+            put(out, BelLane, spot(room, 0.0, 0.0, y), turn(mirror(a)), Vec3::ONE);
         }
     }
-    // 큰 종. 추가 없고 입이 묶였다.
-    let foot = AXIS[room] + Vec3::Y * CROWN;
-    put(out, BelYoke, foot + Vec3::Y * 5.4, turn(40.0), Vec3::splat(1.5));
-    put(out, BelBell, foot + Vec3::Y * 5.4, turn(40.0), Vec3::splat(2.2));
-    within(room).for_each(|p| lamp(out, p));
+}
+
+/// `sim::belfry::flights`가 놓은 두 나선의 곧은 계단.
+pub fn flights(out: &mut Vec<Instance>, room: usize, all: &[[f32; 2]]) {
+    for &[from, low] in all {
+        put(out, BelFlight, spot(room, 0.0, 0.0, low), turn(from), Vec3::ONE);
+        put(out, BelFlightB, spot(room, 0.0, 0.0, low), turn(mirror(from)), Vec3::ONE);
+    }
+}
+
+/// `sim::belfry::spiral`이 놓은 멎은 나선. 디딤널마다 축에서 뻗은 살이 받친다.
+pub fn spiral(out: &mut Vec<Instance>, room: usize, r: f32, [ends, rise]: [[f32; 2]; 2]) {
+    let count = ((ends[1] - ends[0]) / 5.0).ceil();
+    for k in 0..count as u32 {
+        let t = (k as f32 + 0.5) / count;
+        let (a, y) = (ends[0] + (ends[1] - ends[0]) * t, rise[0] + (rise[1] - rise[0]) * t);
+        put(out, BelStep, spot(room, r, a, y), turn(a), Vec3::new(1.0, 1.0, r / 10.2));
+        beam(out, spot(room, 0.4, a, y - 0.24), spot(room, r - 1.7, a, y - 0.24), 0.55);
+    }
 }
 
 /// 두 점 사이의 들보. `thick`이 1이면 폭이 0.42다.
@@ -284,9 +303,7 @@ pub fn gloom(world: &World, t: f32, mood: &mut Mood) {
 
 fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     let Some(room) = world.room() else { return };
-    let own = lamps(room).iter().copied();
-    let near = (room != DIAL).then(|| within(room)).into_iter().flatten();
-    for (n, at) in own.chain(near).enumerate() {
+    for (n, &at) in lamps(room).iter().chain(within(room)).enumerate() {
         worn::fire(out, at + FLAME - Vec3::Y * 0.05, 0.22, 1.0, time, n as u32 * 7);
     }
     // 통 속에 떠도는 먼지. 등불을 지날 때만 반짝인다.
@@ -318,7 +335,8 @@ mod tests {
     fn every_road_is_drawn_underfoot() {
         let mut out = vec![];
         decor(&mut out);
-        let floors = [BelLane, BelDeck, BelDeckB, BelDeckIn, BelDeckMid, BelBridge, BelTongue, BelTongueB, BelFlight, BelFlightB, BelStep, SloRoof, SloRoofB, PorBankOut, PorBankIn, WellFloor, DiaHour, DiaMid, DiaPath, PorSill, BelWallGate].map(|s| s as u32);
+        let floors = [BelLane, BelDeck, BelDeckB, BelDeckIn, BelDeckMid, BelBridge, BelTongue, BelTongueB, BelFlight, BelFlightB, BelStep, WellFloor, BelWallGate];
+        let floors: Vec<u32> = [&floors[..], porch::FLOORS, scale::FLOORS, drum::FLOORS, lodge::FLOORS, peal::FLOORS, dial::FLOORS].concat().into_iter().map(|s| s as u32).collect();
         let models = crate::shapes::pack(crate::shapes::BELFRY);
         let common = crate::shapes::build();
         let mesh = |shape: u32| match crate::shapes::packed(shape) {
@@ -351,14 +369,20 @@ mod tests {
         assert!(missing.is_empty(), "{missing:?}");
     }
 
-    /// 일부러 끊은 데와, 문을 지나는 벽 속.
+    /// 방마다 비었다고 적은 데와, 문을 지나는 벽 속.
     fn gap(room: usize, p: Vec3) -> bool {
         let [r, a] = polar(room, p);
-        let bank = room == PORCH && (-55.0..-29.0).contains(&(p.x - AXIS[PORCH].x));
-        let slope = room == PEAL && r > WALL && sim::belfry::slope::GAPS.iter().any(|g| (0..=12).any(|k| sim::belfry::slope::at(g[0] - 0.7 + (g[1] - g[0] + 1.4) * k as f32 / 12.0, 0.0).distance(p) < 0.9));
-        let fallen = room == sim::belfry::SCALE && between(a, 0.0) > 64.0 && between(a, 0.0) < 80.0 && p.y < 7.1;
-        let drop = room == PORCH && between(a, UPPER[0]) < 3.0 && (18.2..19.0).contains(&r);
-        bank || slope || fallen || drop || r > WALL - 0.4 && r < OUTER + 0.4 && DOORS.iter().any(|d| between(d[0], a) < WIDE)
+        let bare = [porch::bare, scale::bare, drum::bare, lodge::bare, peal::bare, dial::bare][room];
+        bare(p) || r > WALL - 0.4 && r < OUTER + 0.4 && DOORS.iter().any(|d| between(d[0], a) < WIDE)
+    }
+
+    /// 어느 방에서 보아도 등이 두 겹으로 서지 않는다.
+    #[test]
+    fn no_lamp_stands_twice() {
+        for room in PORCH..=PEAL {
+            let all = [lamps(room), within(room)].concat();
+            assert!(all.iter().enumerate().all(|(n, p)| all[..n].iter().all(|q| p.distance(*q) > 1.5)), "{room}");
+        }
     }
 
     fn hit(from: Vec3, way: Vec3, [a, b, c]: [Vec3; 3]) -> Option<f32> {

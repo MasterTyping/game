@@ -32,7 +32,7 @@ pub static LINES: LazyLock<Vec<[Vec<Vec3>; 2]>> = LazyLock::new(|| {
 pub static ROAD: LazyLock<&'static [Vec3]> = LazyLock::new(|| &LINES[0][0]);
 
 pub(crate) fn camps() -> Vec<Vec3> {
-    vec![spot(SCALE, 18.6, 0.0, 7.0)]
+    vec![spot(SCALE, 16.8, 0.0, 7.0)]
 }
 
 pub(crate) fn lanterns() -> Vec<Vec3> {
@@ -59,4 +59,10 @@ pub(crate) fn step(w: &mut World) {
 
 pub(crate) fn bot(_: &World, _: usize) -> Option<Input> {
     None
+}
+
+/// 앞만 누르는 사람이 여기서 장치를 기다리는지. 태엽이나 짝이 있어야 지나는 데를 지으면 그 앞에 선 동안 `true`다.
+#[cfg(test)]
+pub(crate) fn waits(_: &World, _: usize) -> bool {
+    false
 }

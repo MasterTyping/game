@@ -110,7 +110,7 @@ const JANGYEO: &[Sway] = &[
     Sway { bone: "Ring", tip: [-0.03, -0.11, -0.03], stiff: 60.0, damp: 3.0, most: 18.0 },
     Sway { bone: "Key", tip: [0.0, -0.1, 0.0], stiff: 60.0, damp: 3.0, most: 18.0 },
 ];
-const DANGMOK: &[Sway] = &[
+pub const DANGMOK: &[Sway] = &[
     Sway { bone: "Beard", tip: [0.0, -0.3, -0.05], stiff: 90.0, damp: 8.0, most: 14.0 },
     Sway { bone: "Mane1", tip: [0.0, -0.23, 0.13], stiff: 90.0, damp: 8.0, most: 14.0 },
     Sway { bone: "Mane2", tip: [0.0, -0.3, 0.05], stiff: 90.0, damp: 8.0, most: 14.0 },
@@ -187,7 +187,7 @@ pub fn kit(who: Who) -> &'static Kit {
 }
 
 /// 자세 표를 읽는다. `keep`은 줄마다 관절과 값을 고치거나 버린다.
-fn read(bones: &Bones, text: &str, keep: impl Fn(&str, Vec3) -> Option<(String, Vec3)>) -> Pose {
+pub fn read(bones: &Bones, text: &str, keep: impl Fn(&str, Vec3) -> Option<(String, Vec3)>) -> Pose {
     let mut h = Hands { bones, pose: bones.rest(), rates: [0.0; 2] };
     for line in text.lines() {
         let mut words = line.split_whitespace();
@@ -416,6 +416,8 @@ impl Folk {
             self.wanted[Who::Seogi as usize] = world.place().remade();
             self.wanted[LAMPS] = world.place().remade();
             self.wanted[BELFRY] = world.place() == Place::Belfry;
+            // 당목은 종탑의 보스이고, 숙소의 놋쇠도 그 몸이다.
+            self.wanted[Who::Dangmok as usize] = world.place() == Place::Belfry;
         }
         for (kin, slot) in CAST.iter().zip(&mut self.actors) {
             let Some(s) = world.folk.iter().find(|s| s.who == kin.who) else {

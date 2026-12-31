@@ -1387,6 +1387,8 @@ pub enum Shape {
     BelBell,
     BelYoke,
     BelWheel,
+    BelKey,
+    BelCrank,
     // 현관
     PorBankOut,
     PorBankIn,

@@ -224,7 +224,7 @@ fn duel(place: Place) -> Shot {
         // 넓은 언덕의 건너편과 굽은 길, 높이 나는 몸이 함께 보이게 물러선다.
         Place::Garden => Shot { back: 14.5, up: 8.0, ahead: 6.0, aim: 1.6, lens: 64.0, ..shot },
         // 도는 고리와 길게 뻗는 바늘을 지도처럼 높은 데서 내려다본다.
-        Place::Clock => Shot { back: 14.0, up: 14.5, ahead: 4.5, aim: 0.0, lens: 58.0, ..shot },
+        Place::Clock | Place::Belfry => Shot { back: 14.0, up: 14.5, ahead: 4.5, aim: 0.0, lens: 58.0, ..shot },
         // 빛줄기와 바닥의 꽃이 어디로 뻗는지 내려다본다.
         Place::Crystal => Shot { up: 8.5, aim: 0.0, ..shot },
         // 도는 섬의 바람기둥과 꽃무늬 뜰의 건너편까지 멀찍이 본다.
@@ -1181,8 +1181,8 @@ impl World {
             }
             camera.held = !camera.cut && p.held.stick.length() > TILT && (camera.held || zones[i] != camera.zone) && p.held.stick.angle_to(camera.grip).abs() < GRIP;
             // 바뀐 뒤에도 잡고 있으면 예전 방향을 지키되, 도는 화면에서는 함께 돈다.
-            // 길을 따라 스스로 도는 화면은 구역마다 방향이 같아 지킬 것이 없다.
-            camera.held &= camera.free.is_none() && !matches!(own, Some(View::Chase { way: Way::Road(_) | Way::Stairs(_), .. }));
+            // 길을 따라 스스로 도는 화면은 구역마다 방향이 같아 지킬 것이 없다. 종탑에서는 미끄러지는 화면도 길이 가는 쪽을 본다.
+            camera.held &= camera.free.is_none() && self.place() != Place::Belfry && !matches!(own, Some(View::Chase { way: Way::Road(_) | Way::Stairs(_), .. }));
             camera.heading = if !camera.held { dir } else if turned { camera.heading } else { Quat::from_rotation_y(turn(was, camera.dir)) * camera.heading };
             // 조금 돌린 동안에는 여전히 좌우로 걷는다.
             if let Some((side, _)) = askew.filter(|(_, by)| *by < ASKEW[1]) {

@@ -684,6 +684,8 @@ fn stature(kind: Place, beaten: bool) -> (f32, f32) {
         Place::Crystal | Place::Throne if beaten => (2.4, 1.7),
         // 너새의 원점은 발바닥에서 1.8 위다.
         Place::Roof => (3.6, 1.8),
+        // 당목은 1.4 위다.
+        Place::Belfry => (3.9, 1.4),
         _ if beaten => (3.2, 1.6),
         _ => (4.6, 2.3),
     }

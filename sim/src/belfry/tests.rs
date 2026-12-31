@@ -47,9 +47,15 @@ pub(crate) fn run(w: &mut World, ticks: u32, press: impl Fn(&World, usize) -> In
 pub(crate) fn run_room(room: usize, players: &[usize]) -> u32 {
     let mut w = wake(players, [0, 2, 3, 5, 7, 13][room], 0.0);
     let from = w.tick;
-    assert!(run(&mut w, 60 * 120, |w, i| w.bot(i), |w| w.room() != Some(room) || w.finished.is_some()), "{room} {players:?} {:?}", places(&w));
-    assert_eq!(w.falls, 0, "{room} {players:?}");
+    assert!(run(&mut w, if room == DIAL { dial::FIGHT } else { 60 * 120 }, |w, i| w.bot(i), |w| w.room() != Some(room) || w.finished.is_some()), "{room} {players:?} {:?}", places(&w));
+    assert!(room == DIAL || w.falls == 0, "{room} {players:?}");
     w.tick - from
+}
+
+/// 봇으로 층을 끝낸다. 무대까지 4분, 거기서부터는 싸움의 몫이다.
+fn finish(w: &mut World) -> bool {
+    let over = |w: &World| w.finished.is_some();
+    run(w, 60 * 240, |w, i| w.bot(i), |w| over(w) || w.room() == Some(DIAL)) && run(w, dial::FIGHT, |w, i| w.bot(i), over)
 }
 
 fn places(w: &World) -> Vec<(Option<usize>, [f32; 2], f32)> {
@@ -64,13 +70,14 @@ fn hides(w: &World, i: usize) -> Option<Vec3> {
     w.level.blocks.iter().filter(|b| b.solid() && !matches!(b.look, Look::Unseen | Look::Barrier)).find(|b| b.ray(eye, chest - eye).is_some_and(|(t, _)| t < 1.0) || b.push_out(eye, 0.05).is_some()).map(|b| b.center)
 }
 
-/// 혼자서도(누구로든) 둘이서도, 처음부터 무대까지 구역 4 → 0 → 5를 지나 떨어지지 않고 간다.
+/// 혼자서도(누구로든) 둘이서도, 처음부터 무대까지 구역 4 → 0 → 5를 지나 떨어지지 않고 간다. 무대의 싸움은 제 시험이 잰다.
 #[test]
 fn every_party_gets_through() {
     for players in ALL {
         let mut w = wake(players, 0, 0.0);
         let mut rooms = vec![0];
         let mut faced = [0; 2];
+        let (mut there, mut falls) = (0, 0);
         while w.finished.is_none() {
             w.step([w.bot(0), w.bot(1)]);
             // 갈림에서 급히 꺾어도 화면이 가는 쪽을 등지지 않는다.
@@ -82,12 +89,14 @@ fn every_party_gets_through() {
             }
             if w.room().is_some_and(|r| rooms.last() != Some(&r)) {
                 rooms.push(w.room().unwrap());
+                (there, falls) = (w.time(), w.falls);
             }
-            assert!(w.time() < 60 * 240, "{players:?} {rooms:?} {:?}", places(&w));
+            let left = if w.room() == Some(DIAL) { there + dial::FIGHT } else { 60 * 240 };
+            assert!(w.time() < left, "{players:?} {rooms:?} {:?}", places(&w));
         }
-        println!("{players:?} {}초, 떨어짐 {}", w.time() / 60, w.falls);
+        println!("{players:?} {}초, 떨어짐 {falls}", w.time() / 60);
         assert_eq!(rooms, [PORCH, SCALE, DRUM, LODGE, PEAL, PORCH, DIAL], "{players:?}");
-        assert_eq!(w.falls, 0, "{players:?}");
+        assert_eq!(falls, 0, "{players:?}");
         assert!(w.party.cleared.contains(&Place::Belfry));
     }
 }
@@ -115,12 +124,12 @@ fn every_camp_leads_on() {
             again.join(0);
             let at = |w: &World| w.players[0].as_ref().unwrap().pos;
             assert!(at(&w).distance(at(&again)) < 1.5, "{camp} {} {}", at(&w), at(&again));
-            assert!(run(&mut again, 60 * 240, |w, i| w.bot(i), |w| w.finished.is_some()), "{camp} {:?}", places(&again));
+            assert!(finish(&mut again), "{camp} {:?}", places(&again));
         }
     }))));
 }
 
-/// 앞만 누르고 끊긴 데에서 뛰고 고리에 걸기만 해도, 옆으로 비켜 서 있었어도 떨어지지 않고 끝까지 간다. 그동안 화면은 부드럽게 돌고 몸은 가리지 않는다.
+/// 앞만 누르고 끊긴 데에서 뛰고 고리에 걸기만 해도, 옆으로 비켜 서 있었어도 다음 장치 앞이나 다음 방까지 떨어지지 않고 간다. 장치 앞에서는 계속 앞을 눌러도 그 자리에 서 있다. 그동안 화면은 부드럽게 돌고 몸은 가리지 않는다.
 #[test]
 fn forward_alone_reaches_the_next_machine() {
     std::thread::scope(|all| (0..CAMPS).step_by(5).for_each(|first| drop(all.spawn(move || {
@@ -132,7 +141,9 @@ fn forward_alone_reaches_the_next_machine() {
             let what = format!("이정표 {camp} {off} {calm}");
             let (mut all, mut hidden, mut run) = (0, 0, 0);
             let (mut turned, mut moved) = ((0f32, vec![]), (0f32, vec![]));
-            while w.room() == home && w.finished.is_none() {
+            let mut waited = 0;
+            while w.room() == home && w.finished.is_none() && waited < 60 {
+                waited = if waits(&w, 0) { waited + 1 } else { 0 };
                 w.step([forward(&w, 0), Input::IDLE]);
                 let p = w.players[0].as_ref().unwrap();
                 assert!(p.active() && w.time() < 60 * 60, "{what} {:?}", places(&w));
@@ -160,12 +171,44 @@ fn forward_alone_reaches_the_next_machine() {
     }))));
 }
 
-/// 방을 나가던 쪽과 들어선 쪽이 반대여도 화면이 새 방의 앞을 본다. 첫 이정표에서 끝까지 앞만 누르고 간다.
+/// 방을 나가던 쪽과 들어선 쪽이 반대여도 화면이 새 방의 앞을 본다. 첫 이정표에서 무대까지 앞만 누르고, 장치 앞에서만 봇이 푼다.
 #[test]
 fn forward_alone_walks_the_whole_floor() {
     let mut w = wake(&[0], 0, 0.0);
-    assert!(run(&mut w, 60 * 120, |w, i| if i == 0 { forward(w, i) } else { Input::IDLE }, |w| w.finished.is_some()), "{:?}", places(&w));
+    assert!(run(&mut w, 60 * 120, |w, i| if i > 0 { Input::IDLE } else if waits(w, i) { w.bot(i) } else { forward(w, i) }, |w| w.room() == Some(DIAL)), "{:?}", places(&w));
     assert_eq!(w.falls, 0);
+}
+
+/// 문을 지나 새 방에 들어서거나 이정표에서 다시 선 사람이 바닥만 내려다보지 않는다. 발은 화면의 아래 띠에 잘리지 않는다.
+#[test]
+fn arrivals_look_ahead() {
+    for players in ALL {
+        let look = |w: &World, what: &str| for &i in players {
+            let (pose, p) = (w.cameras[i].pose(), w.players[i].as_ref().unwrap());
+            let down = |v: Vec3| (-v.y).atan2(v.with_y(0.0).length());
+            let (sight, feet) = (down(pose.target - pose.eye), down(p.pos - Vec3::Y * RADIUS - pose.eye));
+            let low = (feet - sight).tan() / (pose.lens / 2.0).to_radians().tan();
+            assert!(sight < 0.5 && low < 0.75, "{players:?} {i} {what} 숙임 {sight:.2} 발 {low:.2} {:?}", places(w));
+        };
+        for camp in 0..CAMPS {
+            let mut w = wake(players, camp, 0.0);
+            w.reveal = None;
+            w.cut_cameras();
+            look(&w, &format!("이정표 {camp}"));
+        }
+        let mut w = wake(players, 0, 0.0);
+        let (mut room, mut since) = (w.room(), 60);
+        while w.finished.is_none() {
+            w.step([w.bot(0), w.bot(1)]);
+            if w.room() != room {
+                (room, since) = (w.room(), 0);
+            }
+            if since < 60 && w.fade.is_none() && !w.revealing() {
+                since += 1;
+                look(&w, &format!("문 {room:?}"));
+            }
+        }
+    }
 }
 
 /// 짝이 어느 방에서 들어오든 떠나든 길이 막히지 않는다.
@@ -178,7 +221,7 @@ fn partner_may_join_or_leave() {
             w.join(1 - first);
             (0..180).for_each(|_| w.step([w.bot(0), w.bot(1)]));
             w.leave(first);
-            assert!(run(&mut w, 60 * 240, |w, i| w.bot(i), |w| w.finished.is_some()), "{camp} {first} {:?}", places(&w));
+            assert!(finish(&mut w), "{camp} {first} {:?}", places(&w));
         }
     }
 }
@@ -198,7 +241,7 @@ fn keys_mashed() {
             w.step(now);
             assert!(w.players.iter().flatten().all(|p| p.pos.is_finite() && p.pos.y > -12.0), "{camp} {t} {:?}", places(&w));
         }
-        assert!(run(&mut w, 60 * 240, |w, i| w.bot(i), |w| w.finished.is_some()), "{camp} {:?}", places(&w));
+        assert!(finish(&mut w), "{camp} {:?}", places(&w));
     }
 }
 
@@ -207,6 +250,7 @@ fn keys_mashed() {
 fn walking_surfaces() {
     let w = wake(&[0], 0, 0.0);
     let roads = [&*porch::LINES, &*porch::BACK, &*scale::LINES, &*drum::LINES, &*lodge::LINES, &*peal::LINES, &*dial::LINES];
+    let floor = w.level.floor.as_ref().unwrap();
     let mut holes = vec![];
     for (n, line) in roads.into_iter().flatten().enumerate() {
         let (mut far, mut gap) = (0.0, 0.0);
@@ -218,14 +262,14 @@ fn walking_surfaces() {
                 match w.level.ground_below(at + Vec3::Y * 0.6).map(|g| g.dist - 0.6) {
                     Some(d) if d.abs() < 0.35 => gap = 0.0,
                     // 윗문의 턱에서는 둘을 내려선다.
-                    _ if polar(PORCH, at)[0] > 18.8 && between(polar(PORCH, at)[1], UPPER[0]) < 6.0 => {}
+                    _ if polar(PORCH, at)[0] > 18.8 && between(polar(PORCH, at)[1], UPPER[0]) < 8.0 => {}
                     _ => gap += pair[0].distance(pair[1]) / parts as f32,
                 }
                 if gap > 6.0 && !(at.x < SPANS[0][1] && at.x < AXIS[0].x - WALL) {
                     holes.push((n, far, at));
                 }
                 let hit = w.level.blocks.iter().find(|b| b.solid() && b.push_out(at + Vec3::Y * 1.0, 0.45).is_some_and(|(n, _)| n.y.abs() < 0.9) && b.look == Look::Stage);
-                assert!(hit.is_none() || polar(0, at)[0] > 18.4 || at.y == 7.0, "{n} {far:.1} {at} {hit:?}");
+                assert!(hit.is_none() || polar(floor.room(at), at)[0] > 18.4, "{n} {far:.1} {at} {hit:?}");
             }
         }
     }

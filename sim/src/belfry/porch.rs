@@ -27,6 +27,8 @@ const ORB: usize = 0;
 /// 회랑(각, 각, 높이)과 계단이 시작하는 각과 높이. 오른쪽 나선의 것이다.
 pub const LANES: [[f32; 3]; 1] = [[270.0, 360.0, 7.0]];
 pub const FLIGHTS: [[f32; 2]; 1] = [[222.0, 0.0]];
+/// 윗문 밑에서 회랑이 벽까지 넓은 데의 두 각.
+pub const BROAD: [f32; 2] = [285.0, 330.0];
 /// 둑길의 반폭과, 끊긴 데의 두 끝과, 그 사이의 고리.
 pub const BANK: f32 = 2.4;
 const NEAR: Vec3 = Vec3::new(-53.0, 0.0, 8.0);
@@ -61,8 +63,9 @@ pub static ROAD: LazyLock<&'static [Vec3]> = LazyLock::new(|| &LINES[0][0]);
 pub static BACK: LazyLock<Vec<[Vec<Vec3>; 2]>> = LazyLock::new(|| {
     let at = |[r, a]: [f32; 2]| spot(PORCH, r, a, 0.0);
     let [foot, top] = flight(PORCH, 1.0, FLIGHTS[0][0], 0.0);
-    let mut road = vec![spot(PORCH, WALL, UPPER[0], UPPER[1]), spot(PORCH, 19.1, 314.0, UPPER[1]), spot(PORCH, 18.6, 313.0, 7.0)];
-    road.extend(arc(PORCH, LANE, [306.0, 272.0], [7.0; 2]));
+    // 턱에서 벽을 따라 옆으로 내려선다. 통 쪽으로 곧장 나서면 등이 벽에 닿아 화면이 발밑만 본다.
+    let mut road = vec![spot(PORCH, 20.0, UPPER[0], UPPER[1]), spot(PORCH, 19.8, 310.4, UPPER[1]), spot(PORCH, 19.6, 308.0, 7.0), spot(PORCH, 18.7, 299.0, 7.0), spot(PORCH, 17.0, 290.0, 7.0)];
+    road.extend(arc(PORCH, LANE, [283.0, 272.0], [7.0; 2]));
     road.extend([top, foot]);
     road.extend(curve(&[[16.3, 215.0], [15.5, 206.0], [13.4, 194.0], [10.8, 172.0], [9.5, 125.0], [12.0, 60.0], [15.5, 20.0], [21.0, 0.0]].map(at), 6));
     vec![line(road)]
@@ -73,11 +76,11 @@ const ACROSS: Shot = Shot { back: 9.6, up: 4.7, ..IN };
 
 /// 0은 둑길, 1은 갈림, 마지막은 돌아온 윗문이다.
 pub(crate) fn camps() -> Vec<Vec3> {
-    vec![AXIS[PORCH] + Vec3::new(-60.0, 0.0, 15.0), spot(PORCH, 15.1, 180.0, 0.0), spot(PORCH, LANE, 304.0, 7.0)]
+    vec![AXIS[PORCH] + Vec3::new(-60.0, 0.0, 15.0), spot(PORCH, 15.1, 180.0, 0.0), spot(PORCH, 16.6, 302.0, 7.0)]
 }
 
 pub(crate) fn lanterns() -> Vec<Vec3> {
-    vec![AXIS[PORCH] + Vec3::new(-61.6, 0.0, 12.8), spot(PORCH, 19.8, 191.0, 0.0), spot(PORCH, 19.6, 303.0, 7.0)]
+    vec![AXIS[PORCH] + Vec3::new(-61.6, 0.0, 12.8), spot(PORCH, 19.8, 191.0, 0.0), spot(PORCH, 20.3, 292.0, 7.0)]
 }
 
 /// 켜진 등의 발. 두 문의 양옆과 갈림이다.
@@ -97,7 +100,7 @@ pub(crate) fn level(l: &mut Level) {
     flights(l, PORCH, FLIGHTS[0]);
     bridge(l, PORCH, 1, SHAFT);
     // 윗문의 턱과, 거기서 내려서는 윗마루. 회랑이 벽까지 넓다.
-    deck(l, PORCH, [LANE + HALF, WALL + 0.2], [300.0, 328.0], 7.0);
+    deck(l, PORCH, [LANE + HALF, WALL + 0.2], BROAD, 7.0);
     l.blocks.push(crate::level::Block { center: spot(PORCH, 20.2, UPPER[0], 8.0), half: v(1.2, 1.0, 1.9), rot: turn(UPPER[0]), look: Look::Stage });
     for bank in &*BANKS {
         for pair in bank.windows(2) {
@@ -109,6 +112,9 @@ pub(crate) fn level(l: &mut Level) {
     }
     l.hooks.push(Hook { pos: axis + RING, group: None });
     l.switch(SwitchKind::Orb(Skill::Hook), ORB, axis + v(-58.0, 1.4, 11.3));
+    // 고리를 타고 건너는 동안에는 눈이 둑길 뒤에 남아 고리와 건너편과 문을 함께 담는다. 몸을 따라가면 탑의 벽만 찬다.
+    let swing = View::Rail { run: [axis + NEAR, axis + FAR], eye: [axis + v(-61.5, 6.0, 13.0), axis + v(-48.0, 7.5, 9.0)], look: [axis + v(-30.0, 3.0, 0.0), axis + v(-21.0, 3.5, 0.0)], lens: IN.lens };
+    l.floor_mut().zones.push(Zone { low: axis + v(-53.5, -6.0, -14.0), high: axis + v(-30.5, 40.0, 20.0), view: swing, act: Act::Keep });
     meet(l, PORCH, 1);
     // 갈림에 들기 전에는 어느 쪽을 보고 있었든 탑 안이 앞이다.
     l.shot(axis + v(-24.0, -3.0, -3.0), axis + v(-14.6, 9.0, 3.0), View::Chase { way: Way::Line(Vec3::X), shot: IN });
@@ -127,17 +133,22 @@ pub(crate) fn step(w: &mut World) {
     if !floor.visited[PEAL] {
         return cross(w, PORCH);
     }
-    let [west, east] = super::SPANS[PORCH];
-    if !floor.belfry.porch.back {
-        floor.belfry.porch.back = true;
-        // 돌아온 길에서는 처음 온 길이 화면을 끌고 가지 않는다.
-        floor.zones.insert(0, Zone { low: v3(west - 6.0, -12.0), high: v3(east + 6.0, 90.0), view: View::Chase { way: Way::Stairs(&BACK), shot: IN }, act: Act::Keep });
-        w.cameras.iter_mut().for_each(|c| c.zone = None);
-    }
+    turn_back(w);
     // 앞쪽의 이정표를 다시 스쳐도 돌아온 자리에서 이어 한다.
     let camp = &mut w.level.floor_mut().camp;
     *camp = (*camp).max(Some(super::RETURN));
     cross(w, super::LAST);
+}
+
+/// 종탑에 들어선 다음부터 이 방의 화면은 돌아오는 길을 본다. 윗문을 지나는 순간에 이미 바뀌어 있어야 등지고 서지 않는다.
+pub(crate) fn turn_back(w: &mut World) {
+    let floor = w.level.floor_mut();
+    if std::mem::replace(&mut floor.belfry.porch.back, true) {
+        return;
+    }
+    let [west, east] = super::SPANS[PORCH];
+    floor.zones.insert(0, Zone { low: v3(west - 6.0, -12.0), high: v3(east + 6.0, 90.0), view: View::Chase { way: Way::Stairs(&BACK), shot: IN }, act: Act::Near });
+    w.cameras.iter_mut().for_each(|c| (c.zone, c.cut) = (None, true));
 }
 
 fn v3(x: f32, y: f32) -> Vec3 {
@@ -153,6 +164,12 @@ pub(crate) fn hooks(w: &World, i: usize) -> bool {
 
 pub(crate) fn bot(_: &World, _: usize) -> Option<Input> {
     None
+}
+
+/// 앞만 누르는 사람이 여기서 장치를 기다리는지. 태엽이나 짝이 있어야 지나는 데를 지으면 그 앞에 선 동안 `true`다.
+#[cfg(test)]
+pub(crate) fn waits(_: &World, _: usize) -> bool {
+    false
 }
 
 #[cfg(test)]

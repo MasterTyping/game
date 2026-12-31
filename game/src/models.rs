@@ -745,9 +745,9 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
     let middle = (west + east) / 2.0;
     // 물에 잠긴 무도회장에서는 연잎 위가 바닥이다.
     let ground = floor.boss.as_ref().filter(|b| b.kind == Place::Crystal).map_or(floor.stage.ground(), sim::crystal::ballroom::ground);
-    // 진 뒤에도 할 말이 남아 있으면 서 있다. 원소 도둑과 너새는 그 자리에 남고, 아리는 출구까지 함께 있다가 엔딩의 자리로 간다.
-    let staying = matches!(floor.place, Place::Heart | Place::Roof) || floor.place == Place::Throne && world.finished.is_none() || world.falling().is_some() || world.talk.as_ref().is_some_and(|t| matches!(t.scene, Scene::Won(_)));
-    let standing = floor.boss.as_ref().filter(|b| (b.hp > 0.0 || staying) && (floor.place != Place::Roof || sim::garden::nest::here(world)));
+    // 진 뒤에도 할 말이 남아 있으면 서 있다. 원소 도둑과 너새와 당목은 그 자리에 남고, 아리는 출구까지 함께 있다가 엔딩의 자리로 간다.
+    let staying = matches!(floor.place, Place::Heart | Place::Roof | Place::Belfry) || floor.place == Place::Throne && world.finished.is_none() || world.falling().is_some() || world.talk.as_ref().is_some_and(|t| matches!(t.scene, Scene::Won(_)));
+    let standing = floor.boss.as_ref().filter(|b| (b.hp > 0.0 || staying) && (floor.place != Place::Roof || sim::garden::nest::here(world)) && (floor.place != Place::Belfry || world.room() == Some(sim::belfry::DIAL)));
     // 빛은 깊이를 남기지 않는다. 보스의 표시와 먹구름, 바닥을 훑는 것, 날아오는 것의 차례로 그려야 맞는 것이 덮이지 않는다.
     if let Some(boss) = standing {
         let at = boss.prev_pos.lerp(boss.pos, t);
@@ -757,6 +757,7 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
             Place::Crystal => crystal::omen(out, boss, at, time),
             Place::Heart => heart::omen(out, boss, &floor.stage, at, time),
             Place::Throne => throne::omen(out, boss, &floor.stage, at, time),
+            Place::Belfry => crate::dangmok::omen(out, boss, &floor.stage, at),
             _ => {}
         }
     }
@@ -1493,6 +1494,9 @@ pub fn actors(
         (works::LANES[works::lane(floor.place)].scene)(&mut out, world, alive, t);
         if floor.place == Place::Roof {
             roof::machines(&mut out, &mut bones, world, links, t, time);
+        }
+        if floor.place == Place::Belfry && world.room() == Some(sim::belfry::LODGE) {
+            belfry::lodge::figures(&mut Stage { out: &mut out, bones: &mut bones }, world, t);
         }
         hints(&mut out, world, world.party.has(Ware::Lens), time);
     }

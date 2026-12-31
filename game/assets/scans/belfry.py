@@ -267,8 +267,8 @@ def bridge():
     for q in (SHAFT + 0.3, 16.2, 18.4, 20.4):
         m += rib(q, -WIDE, WIDE, -0.36 if q > 18 else -0.24, 0.28, 0.32)
     m += curb(SHAFT + 0.08, -WIDE, WIDE)
-    for a in (-10, 0, 10):
-        m += strut(a, SHAFT, -0.66, 3.2, 0.36)
+    # 가운데의 들보에는 버팀목이 없다. 첫 다리의 바로 밑이 무대로 가는 큰 문이다.
+    m += strut(-10, SHAFT, -0.66, 3.2, 0.36) + strut(0, SHAFT, -0.66, 3.2, 0.36)[:1] + strut(10, SHAFT, -0.66, 3.2, 0.36)
     return wooden(m, 1760)
 
 
@@ -397,8 +397,7 @@ def yoke():
     return wooden(m, 1860)
 
 
-def wheel():
-    """반지름 1의 놋쇠 톱니바퀴. xy 평면에 서고 이가 스물넷이다. 살은 넷이고 이 몇은 닳았다."""
+def cog():
     ring = lambda z0, z1, r0, r1, slot="Brass": g.lathe([(z0, r0), (z0, r1), (z1, r1), (z1, r0), (z0, r0)], slot, 48)
     m = [ring(-0.055, 0.055, 0.78, 0.915), ring(-0.08, 0.08, 0.13, 0.24), ring(-0.12, 0.12, 0.0, 0.10, "Iron"), ring(-0.07, 0.07, 0.76, 0.80)]
     for k in range(4):
@@ -413,7 +412,33 @@ def wheel():
         tooth = block(long, 0.125, 0.105, "Brass")
         tooth.p[..., 1] *= 1 - 0.38 * (tooth.p[..., 0] > 0)[..., None][..., 0]
         m.append(tooth.move(0.905 + long / 2, 0, 0).spin(q, "z"))
-    return oiled(v.refine(join(m), 0.25), 1870)
+    return m
+
+
+def wheel():
+    """반지름 1의 놋쇠 톱니바퀴. xy 평면에 서고 이가 스물넷이다. 살은 넷이고 이 몇은 닳았다."""
+    return oiled(v.refine(join(cog()), 0.25), 1870)
+
+
+def key():
+    """태엽 손잡이의 기둥. 원점이 바닥이고 `BelCrank`의 축이 y 1에 z로 걸린다. 손잡이는 +z 쪽이다."""
+    m = [stone(0.92, 0.24, 1.16, 70, 0.04, 0.14, 7).move(0, 0.10, 0)]
+    for z in (-0.36, 0.36):
+        m += [beam((0, 0.15, z), (0, 1.56, z), 0.24, 0.17, "Oak", (1, 0, 0), 1), block(0.30, 0.20, 0.21, "Iron").move(0, 1.0, z), block(0.28, 0.09, 0.21, "Iron").move(0, 0.32, z)]
+        m += [beam((x, 0.20, z), (x * 0.2, 0.84, z), 0.11, 0.11, "Dark", detail=1) for x in (-0.38, 0.38)]
+    m += [beam((0, 1.50, -0.52), (0, 1.50, 0.52), 0.17, 0.15, "Oak", detail=1), v.bar(np.array((0.02, 1.44, 0.17)), np.array((0.20, 1.27, 0.17)), 0.06, "Iron")]
+    return wooden(m, 1880, 0.4)
+
+
+def crank():
+    """태엽의 축. 원점이 축이고 z를 돈다. 놋쇠 톱니와 사슬을 감은 북과 손잡이가 함께 돈다."""
+    lathe = lambda profile, slot: g.lathe(profile, slot, 24)
+    m = [p.scale(0.33, 0.33, 0.6).move(0, 0, 0.17) for p in cog()]
+    m += [lathe([(-0.24, 0), (-0.24, 0.20), (-0.20, 0.20), (-0.20, 0.12), (0.06, 0.12), (0.06, 0.20), (0.10, 0.20), (0.10, 0)], "Oak"), lathe([(-0.50, 0), (-0.50, 0.045), (0.64, 0.045), (0.64, 0)], "Iron")]
+    for z in (-0.165, -0.115, -0.065, -0.015, 0.03):
+        m.append(lathe([(z + 0.023 * math.sin(t), 0.140 + 0.023 * math.cos(t)) for t in np.linspace(0, 2 * math.pi, 7)], "Iron"))
+    m += [block(0.075, 0.52, 0.055, "Iron").move(0, 0.20, 0.60), lathe([(0.62, 0), (0.62, 0.040), (0.76, 0.050), (0.92, 0.040), (0.94, 0)], "Oak").move(0, 0.41, 0)]
+    return oiled(v.refine(join(m), 0.2), 1890)
 
 
 MODELS = {
@@ -421,7 +446,7 @@ MODELS = {
     "BelWallGate": gate, "BelDoor": door, "BelOuter": lambda: outer(False), "BelOuterGate": lambda: outer(True), "BelParapet": parapet,
     "BelLane": lane, "BelDeck": lambda: deck(0), "BelDeckB": lambda: deck(1), "BelDeckIn": inner, "BelDeckMid": middle, "BelBridge": bridge, "BelTongue": lambda: tongue(8.3), "BelTongueB": lambda: tongue(6.2),
     "BelFlight": lambda: flight(1), "BelFlightB": lambda: flight(-1), "BelStep": step, "BelBeam": timber,
-    "BelAxle": axle, "BelBell": bell, "BelYoke": yoke, "BelWheel": wheel,
+    "BelAxle": axle, "BelBell": bell, "BelYoke": yoke, "BelWheel": wheel, "BelKey": key, "BelCrank": crank,
 }
 
 
