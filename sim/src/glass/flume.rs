@@ -636,7 +636,7 @@ pub(crate) fn bot(w: &World, i: usize) -> Option<Input> {
     // 둑은 난간길보다 조금 낮다. 둑에 선 사람은 뛰어야 길로 올라선다.
     let far = beside_water(p.pos);
     let by = (p.pos - along(far).0).dot(left(far));
-    let low = p.ground.is_some() && far > 5.5 && (HALF - 0.1..WALK[0] - WALK[2]).contains(&by) && p.pos.y - RADIUS < shore_at(far).y - 0.12;
+    let low = p.ground.is_some() && (5.5..WEIR + 12.0).contains(&far) && (HALF - 0.1..WALK[0] - WALK[2]).contains(&by) && p.pos.y - RADIUS < shore_at(far).y - 0.12;
     // 웅덩이에서 오르는 비탈의 옆구리에 막혀도 뛴다.
     let ramp = nearest(&RAIL, p.pos).1;
     let under = p.ground.is_some() && (p.pos - AXIS[FLUME]).with_y(0.0).length() < BASIN + 0.3 && ramp.y > p.pos.y - RADIUS + 0.2;
@@ -658,6 +658,10 @@ fn steer(w: &World, i: usize) -> Option<Input> {
     let land = |far: f32| Input { jump: b.hop(true), ..b.walk(shore_at(far)) };
     if works.ashore > 0 {
         return on.then(|| b.walk(out().0));
+    }
+    // 먼저 뭍에 닿은 사람은 문 앞에서 뛰지 않고 짝을 기다린다.
+    if !on && far > WEIR + 12.0 && p.ground.is_some() {
+        return Some(b.walk(out().0));
     }
     // 물막이 앞에서 쐐기를 친다. 배에 탄 사람은 짝이 없을 때만 내린다.
     let shut = (0..3).find(|&n| !b.on(WEDGES + n) && far < ARMS[n] + 2.0);
@@ -867,6 +871,20 @@ mod tests {
         }
     }
 
+    /// 먼저 뭍에 닿은 봇은 짝이 올 때까지 뛰어넘지 않고 뭍에 선다.
+    #[test]
+    fn the_first_ashore_waits() {
+        let mut w = embark(&[0, 1]);
+        stand(&mut w, 1, WEIR + 10.0);
+        smash(&mut w);
+        for _ in 0..300 {
+            let press = [Input::IDLE, w.bot(1)];
+            w.step(press);
+            assert!(w.players[1].as_ref().unwrap().pos.y < shore_at(WEIR + 10.0).y + 2.0);
+        }
+        assert!(w.falls == 0 && there(&w, 1) > WEIR + 14.0, "{}", there(&w, 1));
+    }
+
     /// 창이 막힌 동안에는 뛰고 달려들고 물탑이나 둑을 돌아도 물문을 넘지 못한다.
     #[test]
     fn nobody_leaps_the_water_gate() {
@@ -931,33 +949,6 @@ mod tests {
             (0..240).for_each(|_| w.step([Input::IDLE; 2]));
             let p = w.players[0].as_ref().unwrap();
             assert!(p.active() && p.ground.is_some() && p.pos.distance(shore_at(far)) < 9.0, "{far} {}", p.pos);
-        }
-    }
-}
-
-#[cfg(test)]
-mod trace {
-    use super::*;
-    use crate::glass::{forward, tests::wake};
-
-    #[test]
-    #[ignore = "눈으로 보는 것"]
-    fn trace() {
-        let get = |k: &str, d: f32| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
-        let who: &[usize] = [&[0][..], &[1], &[0, 1]][get("WHO", 0.0) as usize];
-        let mut w = wake(who, get("CAMP", 3.0) as usize, 0.0);
-        for t in 0..get("TICKS", 1200.0) as u32 {
-            let bot = get("FWD", 0.0) == 0.0;
-            let press = [0, 1].map(|i| if bot { w.bot(i) } else if i > 0 { Input::IDLE } else { Input { dash: w.players[0].as_ref().unwrap().pos.distance(sluice().0) < 2.4 && w.tick.is_multiple_of(50), ..forward(&w, 0) } });
-            w.step(press);
-            if t % get("EVERY", 20.0) as u32 == 0 {
-                let f = &w.level.floor.as_ref().unwrap().glass.flume;
-                let me: Vec<String> = who.iter().map(|&i| { let p = w.players[i].as_ref().unwrap(); format!("[{:.1} {:.1} {}{}{}{}]", beside_water(p.pos), p.pos, if p.active() { "" } else { "방울" }, if p.ground.is_some() { "땅" } else { "" }, if aboard(p, f.gone) { "탐" } else { "" }, if press[i].jump { "뜀" } else { "" }) }).collect();
-                let (new, old) = (w.cameras[0].pose(), w.prev_cameras[0].pose());
-                let h = w.cameras[0].heading;
-                print!("돎 {:.3} 앞 {:.0} 구역 {:?} ", (new.target - new.eye).angle_between(old.target - old.eye), (-h.z).atan2(h.x).to_degrees(), w.cameras[0].zone);
-                println!("{t} 배 {:.1}/{:.0} {:.0?} 널 {:?} 물 {} 뭍 {} {}", f.gone, f.speed, f.arms, f.fell, f.flood, f.ashore, me.join(" "));
-            }
         }
     }
 }
