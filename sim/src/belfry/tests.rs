@@ -63,11 +63,12 @@ fn places(w: &World) -> Vec<(Option<usize>, [f32; 2], f32)> {
     w.players.iter().flatten().map(|p| (w.room(), polar(room, p.pos), p.pos.y)).collect()
 }
 
-/// 눈에서 가슴까지 가리는 것.
+/// 눈에서 가슴까지 가리는 것. 무대의 도는 기둥은 앞을 지나는 동안 비쳐 보이게 그리므로 세지 않는다.
 fn hides(w: &World, i: usize) -> Option<Vec3> {
     let chest = w.players[i].as_ref()?.pos + Vec3::Y * 0.3;
     let eye = w.cameras[i].eye();
-    w.level.blocks.iter().filter(|b| b.solid() && !matches!(b.look, Look::Unseen | Look::Barrier)).find(|b| b.ray(eye, chest - eye).is_some_and(|(t, _)| t < 1.0) || b.push_out(eye, 0.05).is_some()).map(|b| b.center)
+    let post = |n: usize| w.level.floor.as_ref().unwrap().stage.pieces.iter().any(|p| p.post.is_some() && p.blocks.iter().any(|b| b.0 == n));
+    w.level.blocks.iter().enumerate().filter(|(n, _)| !post(*n)).map(|(_, b)| b).filter(|b| b.solid() && !matches!(b.look, Look::Unseen | Look::Barrier)).find(|b| b.ray(eye, chest - eye).is_some_and(|(t, _)| t < 1.0) || b.push_out(eye, 0.05).is_some()).map(|b| b.center)
 }
 
 /// 혼자서도(누구로든) 둘이서도, 처음부터 무대까지 구역 4 → 0 → 5를 지나 떨어지지 않고 간다. 무대의 싸움은 제 시험이 잰다.
@@ -80,8 +81,8 @@ fn every_party_gets_through() {
         let (mut there, mut falls) = (0, 0);
         while w.finished.is_none() {
             w.step([w.bot(0), w.bot(1)]);
-            // 갈림에서 급히 꺾어도 화면이 가는 쪽을 등지지 않는다.
-            for &i in players {
+            // 갈림에서 급히 꺾어도 화면이 가는 쪽을 등지지 않는다. 싸우는 동안에는 길이 아니라 보스를 본다.
+            for &i in players.iter().filter(|_| w.level.floor.as_ref().unwrap().fighting().is_none()) {
                 let p = w.players[i].as_ref().unwrap().pos;
                 let back = w.cameras[i].dir.dot(ahead(w.level.floor.as_ref().unwrap(), p)) < -0.3;
                 faced[i] = if back { faced[i] + 1 } else { 0 };

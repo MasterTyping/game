@@ -1128,11 +1128,11 @@ pub fn crash(out: &mut Vec<Instance>, at: Vec3, size: f32, (place, form): (Place
     let ground = at + Vec3::Y * 0.05;
     match (place, form) {
         (Place::Heart, 2..) => return splash(out, ground, 1.4 + size * 2.6, (seed, age / 40.0)),
-        (Place::Clock, _) | (Place::Heart | Place::Throne, 1) => sparks(out, ground, age, (26, 8.0), seed),
+        (Place::Clock | Place::Belfry, _) | (Place::Heart | Place::Throne, 1) => sparks(out, ground, age, (26, 8.0), seed),
         (Place::Crystal, _) | (Place::Throne, 2) if age < golem::BURST => golem::burst(out, ground, age, 10, seed),
         _ => {}
     }
-    if !matches!(place, Place::Clock) {
+    if !matches!(place, Place::Clock | Place::Belfry) {
         sparks(out, ground, age, (10, 6.0), seed ^ 5);
     }
     // 먼지가 가라앉은 뒤에도 그을음이 낮게 남아 스러진다.

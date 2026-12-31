@@ -95,7 +95,7 @@ pub mod act {
 }
 
 /// 앉아 있을 때 몸 가운데의 높이.
-const SIT: f32 = 1.4;
+pub(crate) const SIT: f32 = 1.4;
 /// 단계마다 하는 동작들. 새로 보이는 것을 맨 앞에 둬서 꼭 만나게 한다.
 pub(crate) const PHASES: [&[Beat]; 10] = [
     &[&[(act::CHARGE, 1)], &[(act::HOP, 1)], &[(act::CHARGE, 2)], &[(act::SPIT, 1)], &[(act::HOP, 1)], &[(act::DIZZY, 1)]],
@@ -111,6 +111,11 @@ pub(crate) const PHASES: [&[Beat]; 10] = [
     &[&[(act::CHARGE, 2), (act::PENDULUM, 1)], &[(act::CLAD, 1), (act::CHIME, 1)], &[(act::HOP, 2)], &[(act::BOMBS, 2)], &[(act::TONGUE, 2)]],
     &[&[(act::SPIT, 2), (act::CHIME, 1), (act::GEARS, 1)], &[(act::CHARGE, 3)], &[(act::TONGUE, 2), (act::BOMBS, 1)], &[(act::HOP, 3)]],
 ];
+
+/// 당목도 째깍의 동작을 쓰지만 차례는 제 것이다.
+fn phases(b: &Boss) -> &'static [Beat] {
+    (if b.kind == Place::Belfry { &crate::belfry::dial::PHASES } else { &PHASES })[b.phase as usize]
+}
 
 /// 동작마다 사람이 읽고 해내야 하는 양.
 #[cfg(test)]
@@ -131,7 +136,7 @@ const SKID: u32 = 22;
 /// 한 번에 달리는 거리. 길에 기둥이나 솟은 고리의 턱이 있으면 부딪친다.
 const RUN: f32 = 16.0;
 /// 부딪쳐 비틀거리는 틱.
-const CRASH: u32 = 160;
+pub const CRASH: u32 = 160;
 /// 고리의 빠르기. 뒤의 것이 늘 더 느려서 다시 뛸 틈이 있다.
 const RINGS: [&[f32]; 3] = [&[9.0], &[10.5, 8.0], &[11.0, 9.0, 7.5]];
 /// 뛰어서 닿는 거리, 사람 앞에 남겨 두는 거리.
@@ -188,7 +193,7 @@ const AIM: f32 = 1e-3;
 
 /// 다음에 태엽이 풀릴 때까지 남은 정도(0~1). 등의 태엽이 이만큼 빠르게 돈다.
 pub fn wound(b: &Boss) -> f32 {
-    let len = PHASES[b.phase as usize].len() as u32;
+    let len = phases(b).len() as u32;
     1.0 - (b.beat.saturating_sub(1) % len) as f32 / len as f32
 }
 
@@ -390,10 +395,10 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
                 b.pos = next.with_y(a.stage.land(next, 0.0).y + SIT + high * 4.0 * part * (1.0 - part));
             }
             if b.ticks > b.pause() && b.over.is_empty() {
-                b.begin(PHASES[b.phase as usize]);
+                b.begin(phases(b));
                 while b.chain.is_some() && matches!(b.act, act::HOP | act::CHARGE) {
                     // 묶인 채로 할 수 있는 다음 것을 한다. 어느 단계에나 있다.
-                    b.begin(PHASES[b.phase as usize]);
+                    b.begin(phases(b));
                 }
                 if b.act == act::CLAD && a.count(PropKind::Plate) > 0 {
                     b.act = act::SPIT;
@@ -609,14 +614,14 @@ pub(crate) fn aid(w: &World, i: usize, boss: &Boss) -> Option<(Vec3, bool)> {
     let (p, props) = (w.players[i].as_ref()?, &w.level.floor.as_ref()?.props);
     let flat = |v: Vec3| v.with_y(0.0);
     // 째깍이 들이받을 줄에서 옆으로 비킨다.
-    if boss.kind == Place::Clock && boss.act == act::CHARGE && boss.dazed == 0 && charge(boss).0 > 0.0 && charge(boss).1 > 0.0 {
+    if matches!(boss.kind, Place::Clock | Place::Belfry) && boss.act == act::CHARGE && boss.dazed == 0 && charge(boss).0 > 0.0 && charge(boss).1 > 0.0 {
         let (along, across) = split(p.pos - boss.pos, boss.facing);
         if across.length() < 2.8 && (-1.5..RUN + 2.5).contains(&along) {
             return Some((p.pos + across.normalize_or(boss.facing.cross(Vec3::Y)) * 4.0, false));
         }
     }
     // 줄을 맞추는 동안에는 가까운 기둥 뒤에 서서 꾀어낸다.
-    if boss.kind == Place::Clock && boss.act == act::CHARGE && boss.dazed == 0 && charge(boss).0 == 0.0 {
+    if matches!(boss.kind, Place::Clock | Place::Belfry) && boss.act == act::CHARGE && boss.dazed == 0 && charge(boss).0 == 0.0 {
         let posts = w.level.floor.iter().flat_map(|f| &f.stage.posts).map(|t| t.0);
         let spot = posts.filter(|t| flat(*t - p.pos).length() < 9.0).map(|t| t + flat(t - boss.pos).normalize_or(Vec3::X) * 3.0).next();
         if let Some(at) = spot {
@@ -633,7 +638,7 @@ pub(crate) fn aid(w: &World, i: usize, boss: &Boss) -> Option<(Vec3, bool)> {
         return Some((p.pos + split(p.pos - g.pos, way).1.normalize_or(way.cross(Vec3::Y)) * 3.0, false));
     }
     let near = |kind| props.iter().filter(move |q| q.kind == kind && q.flung.is_none()).min_by(|a, b| a.pos.distance(p.pos).total_cmp(&b.pos.distance(p.pos)));
-    if let Some(plate) = near(PropKind::Plate).filter(|_| w.solo() || i == 0) {
+    if let Some(plate) = near(PropKind::Plate).filter(|_| w.solo() || i == 0).filter(|_| boss.kind != Place::Belfry || boss.dazed > 0) {
         let on = flat(plate.pos - p.pos).length() < 1.0;
         if !on && (!w.solo() || boss.chain.is_none()) {
             // 째깍이 길을 막으면 돌아간다.

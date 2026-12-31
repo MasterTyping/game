@@ -728,7 +728,8 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
     let look = match (floor.place, floor.boss.as_ref().map_or(0, |b| b.form())) {
         // 아리는 지금 든 물건의 주인이 쓰던 것을 던진다.
         (Place::Garden, _) | (Place::Throne, 0) => Danger::Leaf,
-        (Place::Clock, _) | (Place::Heart | Place::Throne, 1) => Danger::Cog,
+        // 당목은 판의 홈에 고인 쇳물을 튀긴다.
+        (Place::Clock | Place::Belfry, _) | (Place::Heart | Place::Throne, 1) => Danger::Cog,
         (Place::Crystal, _) | (Place::Throne, 2) => Danger::Shard,
         (Place::Throne, _) => Danger::Note,
         (Place::Heart, 2..) => Danger::Tear,
@@ -783,7 +784,7 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
         if floor.place == Place::Roof && h.kind == HazardKind::Rock {
             // 너새의 기와는 손에서 떠나는 것이 보이므로 붉은 자락 없이 자리만 알린다.
             fx::mark(out, at, h.size * 2.4, (h.ticks as f32 / h.life as f32).min(1.0));
-        } else {
+        } else if floor.place != Place::Belfry || h.kind != HazardKind::Beam {
             fx::hazard(out, h, at, hex(color), ray, ground);
         }
         if h.kind == HazardKind::Ring {
@@ -798,6 +799,15 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
                 let at = hand.map_or(at, |hand| hand.lerp(at, ((h.ticks as f32 + t) / 14.0).min(1.0)));
                 garden::nest::slate(out, at, h.vel, (h.vel.x * 5.0 + h.vel.z * 7.0) as i32 as u32 % 997, time);
             }
+            HazardKind::Orb if floor.place == Place::Belfry => {
+                // 튄 쇳똥. 톱니가 아니라 굳다 만 덩이가 불을 끈다.
+                out.push(instance(Rock, at, Quat::from_rotation_y(time * 5.0) * Quat::from_rotation_x(time * 7.0), Vec3::splat(h.size * 1.5), Vec3::new(3.4, 0.9, 0.25).extend(1.0), PLAIN));
+                fx::missile(out, Style::Of(Element::Fire), at, h.vel, h.size * 0.95, ((h.vel.x * 5.0 + h.vel.z * 7.0) as i32 as u32, 0.6));
+            }
+            HazardKind::Beam if floor.place == Place::Belfry => {
+                let fist = floor.boss.as_ref().and_then(|b| puppet.fist(troupe, b, t)).unwrap_or(at);
+                crate::dangmok::rope(out, h, at, fist);
+            }
             HazardKind::Orb => orb(out, h, at, look, color, time),
             HazardKind::Ring => wave(out, h, at, look, color, &floor.stage),
             // 빛줄기는 `fx::hazard`가 그린다.
@@ -805,6 +815,7 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
             HazardKind::Beam if look == Danger::Shard => crystal::ray(out, h, at, time),
             HazardKind::Beam => {}
             HazardKind::Wave => swell(out, h, at, look, color),
+            HazardKind::Flame if h.way != Vec3::ZERO => belfry::dial::sector(out, h, &floor.stage),
             HazardKind::Flame => heart::isles::flame(out, h),
             HazardKind::Twister => garden::twister(out, h, at, time),
             HazardKind::Rock => {
@@ -813,7 +824,9 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
                 match h.seed() {
                     Some(seed) => {
                         let first = out.len();
-                        made(out, &seed, seed.pos + high, time, middle);
+                        if floor.place != Place::Belfry || !belfry::dial::prop(out, &seed, seed.pos + high, time) {
+                            made(out, &seed, seed.pos + high, time, middle);
+                        }
                         if let Some(hand) = puppet.threw(h.ticks) {
                             garden::nest::thrown(&mut out[first..], hand, (h, seed.pos + high), t);
                         }
@@ -831,7 +844,7 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
         } else if sim::garden::nest::net(prop) && let Some(boss) = &floor.boss {
             let hand = puppet.hand(troupe, boss, t).unwrap_or(boss.pos);
             garden::nest::bundle(out, prop, at, (boss, hand), &floor.stage, t);
-        } else {
+        } else if floor.place != Place::Belfry || !belfry::dial::prop(out, prop, at, time) {
             made(out, prop, at, time, middle);
         }
     }
@@ -857,9 +870,11 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
         }
         if boss.guard && boss.hp > 0.0 {
             // 지키는 동안 도는 두 겹의 고리
+            // 당목이 조인 것은 청동판이라 놋쇠빛이다.
+            let color = hex(if floor.place == Place::Belfry { 0xd8903a } else { 0xcdb8ff });
             for (n, tilt) in [0.35_f32, -0.35].into_iter().enumerate() {
                 let wide = boss.radius * 3.2;
-                fx::bulk(out, (Bulk::Swirl, Style::Tint(hex(0xcdb8ff))), at, Quat::from_rotation_x(tilt), Vec3::new(wide, wide * 0.8, wide), 1.0, (n as u32 * 90, 0.0));
+                fx::bulk(out, (Bulk::Swirl, Style::Tint(color)), at, Quat::from_rotation_x(tilt), Vec3::new(wide, wide * 0.8, wide), 1.0, (n as u32 * 90, 0.0));
             }
             // 켜진 장치에서 보스에게 흐르는 빛. 무엇을 멈춰야 하는지 보인다.
             for p in floor.props.iter().filter(|p| p.kind.guards() && p.down == 0) {

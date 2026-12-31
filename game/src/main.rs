@@ -912,6 +912,7 @@ impl App {
         }
         let mut lamps = self.lamps.clone();
         lamps.extend(self.folk.lights(t));
+        lamps.extend(belfry::dial::lights(&self.world));
         if self.folk.ready[shapes::LAMPS] {
             lamps.extend(lantern::lights(&self.lanterns, t, self.world.lamp()));
         }
@@ -1327,6 +1328,8 @@ fn track(world: &World) -> Track {
         _ if world.players.iter().all(Option::is_none) => Track::Title,
         Place::Throne if world.finished.is_some() => Track::Ending,
         Place::Heart | Place::Throne if fighting => Track::Finale,
+        // 첫 종이 울린 뒤로는 음악에도 종이 든다. 주제가 종과 함께 돌아오는 곡이다.
+        Place::Belfry if fighting && world.level.floor.as_ref().is_some_and(|f| f.belfry.rung) => Track::Finale,
         _ if fighting => Track::Boss,
         Place::Hub | Place::Shop => Track::Hub,
         Place::Garden | Place::Rooms | Place::Roof | Place::Well | Place::Belfry => Track::Garden,

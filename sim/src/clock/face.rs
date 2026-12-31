@@ -23,7 +23,7 @@ pub const GROOVE: f32 = 0.7;
 /// 고리는 열여섯 모라 서로 도는 동안 홈이 벌어진다. 바깥 것을 이만큼 안으로 뻗어 두면 어느 각도에서도 발이 빠지지 않는다.
 pub const LAP: f32 = 0.98;
 /// 고리가 도는 빠르기(초당 라디안).
-const TURN: [f32; 2] = [0.1, -0.06];
+pub(crate) const TURN: [f32; 2] = [0.1, -0.06];
 /// 문이 있는 양쪽 난간이 판 밖으로 뻗은 길이와 폭의 반.
 pub const PORCH: [f32; 2] = [8.0, 6.0];
 pub const WIDE: f32 = (RIM + PORCH[0]) * 2.0;
@@ -47,7 +47,7 @@ fn hour(n: usize) -> f32 {
     (n as f32 * 2.0 + 0.5) * FRAC_PI_8
 }
 
-pub(super) fn build(l: &mut Level, at: f32) {
+pub(crate) fn build(l: &mut Level, at: f32) {
     let c = Vec3::X * (at + WIDE / 2.0);
     l.stage_mut().center = Some(c);
     let half = GROOVE / 2.0;

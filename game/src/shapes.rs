@@ -1414,9 +1414,20 @@ pub enum Shape {
     SloHead,
     SloPier,
     // 당목의 무대
-    DiaHour,
-    DiaMid,
+    DiaHub,
+    DiaInner,
+    DiaOuter,
+    DiaOuterB,
     DiaPath,
+    DiaKerb,
+    DiaSill,
+    DiaPier,
+    DiaPost,
+    DiaBell,
+    DiaHand,
+    DiaLog,
+    DiaWeight,
+    DiaTread,
 }
 
 /// 앞에서만 보이는 벽과 천장. `ROOF`는 그 가운데 천장이다.
