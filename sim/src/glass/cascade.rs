@@ -52,8 +52,8 @@ pub const TUB: usize = 42;
 const ORB: usize = 40;
 /// 두 창살의 각.
 pub const BARS: [f32; 2] = [336.0, 492.0];
-/// 창살의 높이와, 그 양옆을 막은 격자의 높이.
-pub const HIGH: [f32; 2] = [5.0, 7.0];
+/// 두 창살의 높이와, 첫 창살의 양옆을 막은 격자의 높이. 첫 것은 뒤따르는 눈이 그 밑으로 지날 만큼 높다.
+pub const HIGH: [f32; 3] = [6.4, 5.0, 7.0];
 /// 허물어진 바깥벽의 안쪽 반지름과 두 끝의 각과 꼭대기.
 pub const WALL: f32 = 21.84;
 pub const WALLED: [f32; 2] = [258.75, 427.5];
@@ -204,20 +204,21 @@ pub(crate) fn level(l: &mut Level) {
     shell(l, CASCADE, [WALL, WALL + 0.8], [-4.0, CREST], &[[middle, 180.0 - (WALLED[1] - WALLED[0]) / 2.0, CREST]]);
     rail(l, &arc(CASCADE, WALL - 0.1, [250.0, 455.0], [-4.0; 2]), 24.0);
     for [a, y] in TROUGHS {
-        l.blocks.push(Block { center: spot(CASCADE, 15.4, a, y + 0.5), half: Vec3::new(6.6, 0.5, 1.7), rot: turn(a), look: Look::Stage });
+        // 화면까지 막으면 그 밑에서 높이 뛴 사람에게 눈이 달라붙는다.
+        l.blocks.push(Block { center: spot(CASCADE, 15.4, a, y + 0.5), half: Vec3::new(6.6, 0.5, 1.7), rot: turn(a), look: Look::Barrier });
     }
     for (top, rot) in stubs() {
         l.blocks.push(Block { center: top - Vec3::Y * STUB.y, half: STUB, rot, look: Look::Tray });
     }
 
-    // 두 창살과 그 위의 돌, 옆을 막은 격자. 둘째 창살은 문의 집에 물려 있다.
+    // 두 창살과 그 위의 돌, 옆을 막은 격자. 돌은 뒤따르는 눈이 걸리지 않게 사람만 막는다. 둘째 창살은 문의 집에 물려 있다.
     for (n, (a, y)) in [(BARS[0], LOW), (BARS[1], TOP)].into_iter().enumerate() {
         let foot = spot(CASCADE, ROAD_AT, a, y);
-        grate(l, LOCKS[n], foot, a, HALF, HIGH[0]);
-        l.blocks.push(Block { center: foot + Vec3::Y * (HIGH[0] + 2.0), half: Vec3::new(HALF, 2.0, 0.35), rot: turn(a), look: Look::Stage });
+        grate(l, LOCKS[n], foot, a, HALF, HIGH[n]);
+        l.blocks.push(Block { center: foot + Vec3::Y * (HIGH[n] + 2.0), half: Vec3::new(HALF, 2.0, 0.35), rot: turn(a), look: Look::Barrier });
     }
     for [r0, r1] in LATTICES {
-        across(l, spot(CASCADE, (r0 + r1) / 2.0, BARS[0], LOW - 1.0), BARS[0], (r1 - r0) / 2.0, HIGH[1] + 1.0, Look::Barrier);
+        across(l, spot(CASCADE, (r0 + r1) / 2.0, BARS[0], LOW - 1.0), BARS[0], (r1 - r0) / 2.0, HIGH[2] + 1.0, Look::Barrier);
     }
     for r in HOUSE {
         let a = (BARS[1] + BEYOND) / 2.0;

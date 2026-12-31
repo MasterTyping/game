@@ -94,7 +94,11 @@ pub fn decor(out: &mut Vec<Instance>) {
         heap(out, n, at(17.9, a, if n == 1 { 3.95 } else { GROUND - 0.4 }), turn(a * 3.0));
     }
     // 첫 창살과 그 옆의 격자. 탑과 바깥벽 사이를 다 막는다.
-    put(out, GlaLintel, at(16.0, BARS[0], LOW + HIGH[0]), turn(BARS[0]) * Quat::IDENTITY, Vec3::ONE);
+    put(out, GlaLintel, at(16.0, BARS[0], LOW + HIGH[0]), turn(BARS[0]), Vec3::ONE);
+    for by in [-2.15, 2.15] {
+        // 들보의 두 기둥이 모자란 만큼 잇는다.
+        beam(out, at(16.0 + by, BARS[0], LOW - 0.4), at(16.0 + by, BARS[0], LOW + 1.7), 1.15);
+    }
     for [r0, r1] in LATTICES {
         let count = ((r1 - r0) / 1.6).round();
         for k in 0..count as u32 {
@@ -102,7 +106,7 @@ pub fn decor(out: &mut Vec<Instance>) {
             put(out, GlaGrille, at(r, BARS[0], LOW), turn(BARS[0]), Vec3::new((r1 - r0) / count / 1.6, 1.0, 1.0));
         }
         beam(out, at(r0, BARS[0], LOW - 0.25), at(r1, BARS[0], LOW - 0.25), 1.0);
-        beam(out, at(r0, BARS[0], LOW + HIGH[1] - 0.1), at(r1, BARS[0], LOW + HIGH[1] - 0.1), 0.9);
+        beam(out, at(r0, BARS[0], LOW + HIGH[2] - 0.1), at(r1, BARS[0], LOW + HIGH[2] - 0.1), 0.9);
         // 격자를 받친 까치발
         let (wall, tip) = if r0 < 12.0 { (r0, r1 - 0.6) } else { (r1, r0 + 0.6) };
         beam(out, at(wall, BARS[0], LOW - 3.2), at(tip, BARS[0], LOW - 0.4), 0.9);
@@ -243,7 +247,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, _: f32) {
         let b = &world.level.blocks[g.block];
         let foot = b.center - Vec3::Y * b.half.y;
         if LOCKS.contains(&g.group) {
-            put(out, GlaGrate, foot, b.rot, Vec3::new(b.half.x / 2.2, 1.0, 1.0));
+            put(out, GlaGrate, foot, b.rot, Vec3::new(b.half.x / 2.2, b.half.y / 2.5, 1.0));
         } else if g.group == TUB {
             put(out, CasShutter, foot, b.rot, Vec3::ONE);
             let over = shutter().0 + Vec3::Y * 3.12;
@@ -304,7 +308,7 @@ pub fn gear(out: &mut Vec<Instance>, world: &World, s: &Switch, _: Option<f32>, 
         // 다른 방의 빛추
         return;
     } else {
-        let top = at(16.0, BARS[1], TOP + HIGH[0] + 0.2);
+        let top = at(16.0, BARS[1], TOP + HIGH[1] + 0.2);
         vec![wheel, wheel.with_y(top.y + 0.2), top + Vec3::Y * 0.2, top - Vec3::Y * 0.2]
     };
     for pair in road.windows(2) {
