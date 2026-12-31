@@ -943,6 +943,7 @@ impl App {
         well::daylight(&self.world, t, &mut mood, &mut lamps);
         belfry::gloom(&self.world, t, &mut mood);
         belfry::drum::glow(&self.world, t, &mut mood, &mut lamps);
+        belfry::porch::glow(&self.world, t, &mut mood, &mut lamps);
         glass::mood(&self.world, t, &mut mood, &mut lamps);
         Frame { veil, under, views, heroes, instances, bones, ui: ui.quads, time, sky: models::sky(&self.world.level, self.world.room(), self.settings.calm), mood, lamps }
     }
