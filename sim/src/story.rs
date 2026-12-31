@@ -363,7 +363,7 @@ impl Talk {
 
     /// 눈에 띈 것을 두고 하는 말이면 그것을 말없이 먼저 보는 틱. 말이 나오면 말하는 이를 비춘다.
     fn glance(scene: Scene, line: usize) -> u32 {
-        if tale::look(scene, line).is_some() { tale::GLANCE } else { tale::pause(scene, line) }
+        if let Some(ticks) = keep::tale::beat(scene, line) { ticks } else if tale::look(scene, line).is_some() { tale::GLANCE } else { tale::pause(scene, line) }
     }
 
     /// 저마다 등을 내밀어야 넘어가는 대사면, 이번에 `presses`를 누른 사람까지 다 내밀었는지. 아니면 `None`이다. 없는 사람은 스스로 내민다.
@@ -375,6 +375,11 @@ impl Talk {
             self.gave[i] |= presses[i] || !here[i];
         }
         Some(self.gave == [true; 2] || self.age > keep::tale::PATIENCE)
+    }
+
+    /// 시작할 때 혼자였는지.
+    pub(crate) fn alone(&self) -> bool {
+        self.alone
     }
 
     /// 저마다 등을 내미는 대사면 누가 이미 내밀었는지.

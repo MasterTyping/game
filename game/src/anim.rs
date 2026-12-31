@@ -3,7 +3,7 @@
 use glam::{Mat3, Mat4, Quat, Vec2, Vec3};
 use gltf::animation::util::ReadOutputs;
 use sim::{DT, MORPH_BURST, MORPH_TICKS, Player, RADIUS, STOMP_HIT, STOMP_TICKS, Special};
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::fx::Step;
 use crate::punch::LATCH;
@@ -929,6 +929,8 @@ pub struct Animator {
     pub human: bool,
     /// 등이 가물거려 무릎이 꺾였다.
     pub sag: bool,
+    /// 오른손과 왼손을 뻗을 자리(세상)와 뻗은 몫. 등을 내밀고 받는다.
+    pub give: [(Vec3, f32); 2],
     /// 변신을 유지할 남은 틱.
     wild: u32,
     /// 고양이가 뛰어오른 정도.
@@ -997,6 +999,7 @@ impl Animator {
             ball: Vec3::NEG_Z,
             human: false,
             sag: false,
+        give: [(Vec3::ZERO, 0.0); 2],
             wild: 0,
             leap: 0.0,
             airborne: 0,
@@ -1226,6 +1229,11 @@ impl Animator {
         if self.brace > 0.01 {
             let ahead = Vec3::new(0.0, self.ball.y, -self.ball.with_y(0.0).length());
             pose = pose.mix(&skeleton.pushing(&pose, ahead), self.brace);
+        }
+        for (side, (at, much)) in ["R", "L"].into_iter().zip(self.give).filter(|g| g.1.1 > 0.0) {
+            // 손바닥을 위로 하고 팔꿈치를 조금 굽혀 내민다.
+            let to = Quat::from_rotation_arc(p.facing, Vec3::NEG_Z) * (at - p.pos);
+            pose = pose.mix(&skeleton.reach(&pose, side, to, Quat::from_rotation_y(if side == "R" { FRAC_PI_2 } else { -FRAC_PI_2 })), much);
         }
         if p.stomp > 0 && matches!(state, State::Move | State::Land) {
             // 번쩍 들어 쿵 찍고, 찍은 뒤에는 잠깐 버티다 푼다. 달리고 있으면 발이 끌리지 않게 바로 푼다.

@@ -66,6 +66,7 @@ static CAST: [Kin; 5] = [
             (Act::Offer, include_str!("../assets/folk/jangyeo-offer.txt")),
             (Act::Bow, include_str!("../assets/folk/jangyeo-bow.txt")),
             (Act::Kneel, include_str!("../assets/folk/jangyeo-kneel.txt")),
+            (Act::Pull, include_str!("../assets/folk/jangyeo-lever.txt")),
         ],
     },
     Kin { who: Who::Dangmok, high: 1.4, shade: 2.6, lids: false, gaze: 0.87, sways: DANGMOK, acts: &[(Act::Kneel, include_str!("../assets/folk/dangmok-kneel.txt"))] },

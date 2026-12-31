@@ -1348,8 +1348,7 @@ fn talk(ui: &mut Ui, world: &World, worn: [Option<Element>; 2], devices: [Option
         let right = at + Vec2::new(1022.0, 176.0) * k;
         if let Some(gave) = talk.offers() {
             // 등을 건네는 대사는 저마다 제 단추를 누른다. 먼저 누른 사람은 내민 채로 기다린다.
-            let mut left = right.x - ui.width("건너뛰기", 16.0 * k) - 90.0 * k;
-            prompts(ui, &[(&b.dash, "건너뛰기")], right, 16.0 * k, 300.0 * k, rgba(FADED, blink), Align::Right);
+            let mut left = right.x;
             for i in (0..2).rev().filter(|&i| world.players[i].is_some()) {
                 let own = buttons(devices[i], pad);
                 let row: (&str, &str) = if gave[i] { ("", "등을 내밀었다") } else { (&own.jump, "등을 내민다") };
@@ -1357,6 +1356,9 @@ fn talk(ui: &mut Ui, world: &World, worn: [Option<Element>; 2], devices: [Option
                 prompts(ui, &[row], spot, 16.0 * k, 300.0 * k, rgba(DYES[i], if gave[i] { 1.0 } else { blink }), Align::Right);
                 left -= 250.0 * k;
             }
+        } else if matches!(talk.scene, sim::story::Scene::Cellar(_)) {
+            // 지하실의 토막은 건너뛰지 못한다.
+            prompts(ui, &[(&b.jump, "다음")], right, 16.0 * k, 700.0 * k, rgba(FADED, blink), Align::Right);
         } else {
             prompts(ui, &[(&b.jump, "다음"), (&b.dash, "건너뛰기")], right, 16.0 * k, 700.0 * k, rgba(FADED, blink), Align::Right);
         }

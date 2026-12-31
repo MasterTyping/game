@@ -1708,6 +1708,36 @@ pub enum Shape {
     // 방2 갈라진 고리 (Rin)
     // 방3 모형 성 (Mod)
     // 방4 지하실 (Cel)
+    CelMarks,
+    CelVeil0,
+    CelVeil1,
+    CelVeil2,
+    CelHeap,
+    CelBed,
+    CelBedFull,
+    CelPeg0,
+    CelPeg1,
+    CelSplints,
+    CelStool,
+    CelTier1,
+    CelTier2,
+    CelTier3,
+    CelSled,
+    CelRamp,
+    CelRail,
+    CelFrame,
+    CelHatch,
+    CelLeafL,
+    CelLeafR,
+    CelBar,
+    CelLime0,
+    CelLime1,
+    CelLime2,
+    CelChunk,
+    CelTorch,
+    CelStaple,
+    CelSprig,
+    CelRose,
     // 방5 밑둥 (Foo)
 }
 

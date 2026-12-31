@@ -86,6 +86,17 @@ impl Take {
         Pose { eye: eye.with_y(eye.y.max(self.low)), target: self.look[0].lerp(self.look[1], part), lens: self.lens[0] + (self.lens[1] - self.lens[0]) * part, roll: 0.0 }
     }
 
+    /// 두 자리 사이를 옮겨 가는 눈.
+    fn between(eyes: [Vec3; 2], look: [Vec3; 2], lens: [f32; 2], all: u32) -> Self {
+        let pivot = look[0].midpoint(look[1]);
+        let front = (eyes[1] - pivot).with_y(0.0).normalize_or(Vec3::Z);
+        let eye = eyes.map(|e| {
+            let (off, flat) = (e - pivot, (e - pivot).with_y(0.0));
+            Vec3::new(front.cross(flat).y.atan2(front.dot(flat)), off.y.atan2(flat.length()), off.length())
+        });
+        Self { pivot, front, eye, look, lens, low: f32::NEG_INFINITY, wait: 0, all }
+    }
+
     /// 옆으로 `turn`만큼 더 돌고 `up`만큼 더 오른 자리.
     fn aside(self, turn: f32, up: f32) -> Self {
         Self { eye: self.eye.map(|e| e + Vec3::new(turn, up, 0.0)), ..self }
@@ -462,6 +473,16 @@ impl World {
     pub(crate) fn frame_talk(&mut self) {
         let Some(talk) = &self.talk else { return self.unfilm() };
         let (scene, waiting) = (talk.scene, talk.wait > 0);
+        if let Some(f) = crate::keep::tale::frame(scene, talk.at(), waiting) {
+            let own = crate::keep::AXIS[crate::keep::CELLAR];
+            let key = Some((scene, None, Some((own + f.eye[1], Some(f.look[1].to_array())))));
+            if self.cinema.framed != key {
+                self.cinema.framed = key;
+                self.film(Some(Take::between(f.eye.map(|p| own + p), f.look.map(|p| own + p), f.lens, f.all)));
+                self.cinema.cut = true;
+            }
+            return;
+        }
         // 새 옷을 갈아입는 동안에는 입는 사람을 비춘다.
         let look = tale::look(scene, talk.at()).filter(|_| waiting || tale::stays(scene, talk.at())).map(|(at, near)| (self.beside(scene, at), near));
         let who = match scene {
