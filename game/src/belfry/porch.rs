@@ -308,11 +308,11 @@ pub fn glow(world: &World, t: f32, mood: &mut Mood, lamps: &mut Vec<Lamp>) {
     let inside = world.players.iter().flatten().map(|p| ((24.0 - p.pos.with_y(0.0).distance(axis)) / 6.0).clamp(0.0, 1.0)).fold(0.0, f32::max);
     mood.low *= 1.0 + 1.7 * inside;
     mood.high *= 1.0 + 1.9 * inside;
-    // 화면마다 가까운 등 열만 비추므로, 사람에게서 먼 벽등은 서서히 거두어 두 문과 종의 빛이 멀리서도 남게 한다.
+    // 화면마다 가까운 등 열만 비추므로, 사람에게서 먼 벽등과 다른 층의 등은 서서히 거두어 두 문과 종의 빛이 멀리서도 남게 한다.
     lamps.retain_mut(|l| {
-        let far = world.players.iter().flatten().map(|p| p.pos.distance(l.at)).fold(f32::MAX, f32::min);
-        l.color *= ((13.0 - far) / 4.0).clamp(0.0, 1.0);
-        far < 13.0
+        let far = world.players.iter().flatten().map(|p| ((p.pos - l.at) * Vec3::new(1.0, 2.0, 1.0)).length()).fold(f32::MAX, f32::min);
+        l.color *= ((12.0 - far) / 4.0).clamp(0.0, 1.0);
+        far < 12.0
     });
     let warm = Vec3::new(1.0, 0.68, 0.36);
     let mut light = |at: Vec3, radius: f32, color: Vec3| lamps.push(Lamp { at, radius, color, seed: at.x + at.z });
