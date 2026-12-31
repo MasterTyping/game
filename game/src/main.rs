@@ -20,6 +20,7 @@ mod heart;
 mod hub;
 mod hud;
 mod lang;
+mod lantern;
 mod links;
 mod models;
 mod neosae;
@@ -198,6 +199,7 @@ struct App {
     puppet: Puppet,
     critters: Critters,
     folk: folk::Folk,
+    lanterns: [lantern::Lantern; 2],
     links: links::Links,
     /// 두 사람이 입은 원소의 옷.
     forms: [Form; 2],
@@ -801,6 +803,15 @@ impl App {
                 animator.tick(&self.casts[i], p, carrying, won);
             }
         }
+        if self.world.menu.is_none() && lantern::worn(self.world.place()) {
+            for (i, lantern) in self.lanterns.iter_mut().enumerate() {
+                if let Some(p) = &self.world.players[i] {
+                    let look = self.animators[i].look(&self.casts[i], 1.0);
+                    let (belt, near) = lantern::hold(&self.casts[i].kid, i, models::posture(&self.world, (i, p), 1.0, &look), &look.bones);
+                    lantern.tick(i, belt, &near);
+                }
+            }
+        }
     }
 
     /// 연출이 비추는 화면. `t`는 두 틱 사이의 위치다.
@@ -872,7 +883,7 @@ impl App {
         let idle = (self.idle as f32 + if self.world.menu.is_none() { between - t } else { 0.0 }) * DT;
         let time = (self.world.tick as f32 + t) * DT + idle;
         let mut instances = self.scenery.clone();
-        let (actors, mut bones) = models::actors(&self.world, t, &self.casts, &self.animators, &self.forms, (&self.troupe, &self.puppet), (&self.critters, &self.folk, &self.links), (&self.held, idle));
+        let (actors, mut bones) = models::actors(&self.world, t, &self.casts, &self.animators, &self.forms, (&self.troupe, &self.puppet), (&self.critters, &self.folk, &self.links, &self.lanterns), (&self.held, idle));
         instances.extend(actors);
         if self.rescued() {
             // 대화로 규칙이 멈춰도 둘은 움직인다. 웃는 말이 오갈 때와 대화가 끝난 뒤에만 웃으며 손을 흔든다.
@@ -883,6 +894,10 @@ impl App {
         if veil.is_some_and(|v| v.opaque()) {
             // 막에 다 덮인 장면은 그리지 않는다.
             instances.clear();
+        }
+        let mut lamps = self.lamps.clone();
+        if self.folk.ready[shapes::LAMPS] {
+            lamps.extend(lantern::lights(&instances));
         }
         // 반투명한 것은 순서를 지켜 맨 뒤에, 나머지는 도형끼리 모아서 그린다.
         instances.sort_by_key(Instance::order);
@@ -901,7 +916,7 @@ impl App {
             pads::draw(&mut ui, console, &self.settings.pad, &self.connected(), true, self.started.elapsed().as_secs_f32());
         }
         let mood = self.mood.at(time, self.settings.calm, self.world.menu.is_some());
-        Frame { veil, under, views, heroes, instances, bones, ui: ui.quads, time, sky: models::sky(&self.world.level, self.settings.calm), mood, lamps: self.lamps.clone() }
+        Frame { veil, under, views, heroes, instances, bones, ui: ui.quads, time, sky: models::sky(&self.world.level, self.settings.calm), mood, lamps }
     }
 
     /// 지금 방의 배경과 빛을 새로 만든다.
@@ -974,6 +989,8 @@ impl App {
         let go = option("--go=");
         // 확인용. `--puppet=2,0,-14,240,30,9,0.2`: 지금 층의 보스를 발자리(x,y,z)에 세워 몸을 왼쪽으로 돌리고(도), 앞에서 그의 오른쪽으로 돈 각도와 거리와 원점에서 잰 높이에서 본다.
         let puppet = option("--puppet=").map(|p| -> [f32; 7] { p.split(',').map(|v| v.parse().ok()).collect::<Option<Vec<_>>>().and_then(|v| v.try_into().ok()).expect("--puppet에는 x,y,z,몸,눈,거리,높이를 적어 주세요") });
+        // 확인용. `--near=1,150,2.5,0.2`: 2P(0은 1P, 2부터는 서 있는 식구들)를 그의 앞에서 오른쪽으로 돈 각도, 거리, 발에서 잰 높이에서 본다.
+        let near = option("--near=").map(|p| -> [f32; 4] { p.split(',').map(|v| v.parse().ok()).collect::<Option<Vec<_>>>().and_then(|v| v.try_into().ok()).expect("--near에는 누구,각도,거리,높이를 적어 주세요") });
         let mut renderer = Renderer::new(None, size[0], size[1], &hud::pictures(), self.settings.graphics);
         let mut passed = 0u32;
         let all = ticks.split(',').flat_map(|t| { let (from, to) = t.split_once('-').unwrap_or((t, t)); number(from)..=number(to) });
@@ -1007,6 +1024,18 @@ impl App {
                 let eye = target + turn * Quat::from_rotation_y(-side.to_radians()) * Vec3::NEG_Z * far;
                 frame.views = vec![(Pose::new(eye, target), (Vec2::ZERO, renderer.size()))];
                 (frame.heroes, frame.under) = ([Vec4::ZERO; 2], 0);
+                frame.ui.clear();
+            }
+            if let Some([who, side, far, high]) = near {
+                let who = who as usize;
+                let (feet, facing) = self.world.players.get(who).map_or_else(
+                    || self.world.folk.get(who - 2).map(|s| (s.feet, s.facing)),
+                    |p| p.as_ref().map(|p| (p.pos - Vec3::Y * sim::RADIUS, p.facing)),
+                ).expect("--near에 적은 사람이 없습니다");
+                println!("발자리 {feet:.2}, 보는 쪽 {facing:.2}");
+                let target = feet + Vec3::Y * high;
+                let eye = target + Quat::from_rotation_y(-side.to_radians()) * facing.with_y(0.0).normalize_or(Vec3::NEG_Z) * far;
+                frame.views = vec![(Pose::new(eye, target), (Vec2::ZERO, renderer.size()))];
                 frame.ui.clear();
             }
             if let Some(times) = bench {
@@ -1437,7 +1466,12 @@ fn main() {
     // 확인용. `--critters=Garden,Run --shot=0`: 기본 적을 가까이서 찍고 끝낸다. 적는 법은 `critters/sheet.rs`에 있다.
     if let Some(what) = std::env::args().find_map(|a| a.strip_prefix("--critters=").map(str::to_owned)) {
         let ticks = std::env::args().find_map(|a| a.strip_prefix("--shot=").map(str::to_owned));
-        return critters::sheet::shoot(&what, &ticks.unwrap_or("0".to_owned()));
+        let ticks = ticks.unwrap_or("0".to_owned());
+        // `--critters=Folk`나 `--critters=Seogi`는 정령 대신 식구들이다.
+        if !folk::sheet::shoot(&what, &ticks) {
+            critters::sheet::shoot(&what, &ticks);
+        }
+        return;
     }
     // `--demo`: 두 캐릭터가 자동으로 코스를 달린다.
     let demo = std::env::args().any(|a| a == "--demo");
@@ -1486,6 +1520,7 @@ fn main() {
         puppet: Puppet::default(),
         critters: Critters::load(),
         folk: Default::default(),
+        lanterns: Default::default(),
         links: links::Links::default(),
         casts,
         // `--wand`로 시작하면 갈아입는 모습부터 보여 준다.
@@ -1554,6 +1589,15 @@ fn main() {
         let press = std::env::args().find_map(|a| a.strip_prefix("--press=").map(str::to_owned)).unwrap_or_default();
         let key = |p: &str| Some((p.chars().next()?, p.get(1..)?.parse().ok()?));
         app.script = Some(press.split(',').filter_map(key).collect());
+    }
+    // 확인용. `--folk=Seogi,Talk,2,0,-3,90`: 식구 한 사람을 그 자세로 발자리에 세우고 왼쪽으로 돌린다(도). 여러 번 적을 수 있다.
+    for a in std::env::args().filter_map(|a| a.strip_prefix("--folk=").map(str::to_owned)) {
+        use sim::folk::{Pose, Stand, Who};
+        let parts: Vec<&str> = a.split(',').collect();
+        let who = [Who::Seogi, Who::Jangyeo, Who::Dangmok, Who::Byeotnwi].into_iter().find(|w| format!("{w:?}") == parts[0]).expect("--folk에 모르는 사람이 있습니다");
+        let pose = [Pose::Rest, Pose::Look, Pose::Talk, Pose::Walk, Pose::Write, Pose::Offer, Pose::Bow, Pose::Kneel].into_iter().find(|p| format!("{p:?}") == parts[1]).expect("--folk에 모르는 자세가 있습니다");
+        let at: Vec<f32> = parts[2..].iter().map(|v| v.parse().expect("--folk에는 누구,자세,x,y,z,각도를 적어 주세요")).collect();
+        app.world.folk.push(Stand { who, feet: Vec3::from_slice(&at), facing: Quat::from_rotation_y(at[3].to_radians()) * Vec3::NEG_Z, pose, since: app.world.tick });
     }
     // `--demo --shot=300,900`: 창 없이 그 틱의 화면을 shot-300.png처럼 저장하고 끝낸다. `300-340`은 그 사이의 모든 틱이다.
     if let Some(ticks) = std::env::args().find_map(|a| a.strip_prefix("--shot=").map(str::to_owned)) {

@@ -1317,6 +1317,11 @@ pub enum Shape {
     ByeotnwiStaff,
     ByeotnwiLamp,
     ByeotnwiRing,
+    // 두 사람의 허리등
+    LampRound,
+    LampRoundPane,
+    LampSquare,
+    LampSquarePane,
 }
 
 /// 앞에서만 보이는 벽과 천장. `ROOF`는 그 가운데 천장이다.
@@ -1401,8 +1406,8 @@ pub const THIEF: &[u8] = include_bytes!("../assets/thief.glb");
 pub const CLOUD: &[u8] = include_bytes!("../assets/cloud.glb");
 pub const ARI: &[u8] = include_bytes!("../assets/ari.glb");
 pub const NEOSAE: &[u8] = include_bytes!("../assets/neosae.glb");
-/// 부를 때만 따로 올리는 묶음. 앞의 넷은 `sim::folk::Who`의 차례다. 안에서는 `Shape`의 차례와 같다.
-pub static PACKS: [(&[u8], &[(Shape, &str)]); 4] = [
+/// 부를 때만 따로 올리는 묶음. 앞의 넷은 `sim::folk::Who`의 차례고, 끝의 것은 허리등이다. 안에서는 `Shape`의 차례와 같다.
+pub static PACKS: [(&[u8], &[(Shape, &str)]); 5] = [
     (include_bytes!("../assets/seogi.glb"), &[
         (Shape::SeogiHead, "SeogiHead"),
         (Shape::Seogi, "Seogi"),
@@ -1434,7 +1439,15 @@ pub static PACKS: [(&[u8], &[(Shape, &str)]); 4] = [
         (Shape::ByeotnwiLamp, "ByeotnwiLamp"),
         (Shape::ByeotnwiRing, "ByeotnwiRing"),
     ]),
+    (include_bytes!("../assets/scans/lamps.glb"), &[
+        (Shape::LampRound, "LampRound"),
+        (Shape::LampRoundPane, "LampRoundPane"),
+        (Shape::LampSquare, "LampSquare"),
+        (Shape::LampSquarePane, "LampSquarePane"),
+    ]),
 ];
+/// `PACKS`에서 허리등의 자리.
+pub const LAMPS: usize = 4;
 /// 늘 올려 두는 도형의 수. 뒤의 것은 모두 `PACKS`에 있다.
 pub const COMMON: usize = Shape::SeogiHead as usize;
 
@@ -1446,7 +1459,8 @@ pub fn packed(shape: u32) -> Option<(usize, usize)> {
 
 /// `n`번째 묶음을 읽는다. 오래 걸리므로 렌더러는 따로 떼어 부른다.
 pub fn pack(n: usize) -> Meshes {
-    let (mut vertices, mut textures) = (vec![], vec![]);
+    // 0번 장은 여기서도 흰색이다. 그림이 없는 면이 읽는다.
+    let (mut vertices, mut textures) = (vec![], vec![RgbaImage::from_pixel(TEXTURE_SIZE, TEXTURE_SIZE, image::Rgba([255; 4]))]);
     let (glb, parts) = PACKS[n];
     let ranges = load(&mut vertices, &mut textures, glb, parts);
     Meshes { vertices, ranges, textures }
@@ -1999,7 +2013,8 @@ fn load(out: &mut Vec<Vertex>, textures: &mut Vec<RgbaImage>, glb: &[u8], parts:
                     uv: uvs.get(i as usize).copied().unwrap_or_default().into(),
                     layer,
                     joints: joints.get(i as usize).copied().unwrap_or_default().map(|j: u16| j as u8),
-                    weights: weights.get(i as usize).copied().unwrap_or_default(),
+                    // 뼈대가 없는 모형을 뼈 하나에 매달아 그리면 통째로 따라간다.
+                    weights: weights.get(i as usize).copied().unwrap_or([255, 0, 0, 0]),
                 }));
             }
             start..out.len() as u32

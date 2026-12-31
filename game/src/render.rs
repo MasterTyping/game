@@ -306,23 +306,35 @@ enum Slot {
     Here(Pack),
 }
 
-/// GPU에 올리기만 하면 되게 다 읽어 둔 묶음.
+/// GPU에 다 올려 두어, 그리는 쪽에서는 잇기만 하면 되는 묶음.
 struct Cargo {
-    vertices: Vec<Vertex>,
-    order: Vec<u32>,
+    vertices: Buffer,
+    indices: Buffer,
     ranges: Vec<Range<u32>>,
     spheres: Vec<Vec4>,
     hulls: Vec<Hull>,
-    layers: Vec<Vec<image::RgbaImage>>,
+    textures: TextureView,
 }
 
-fn cargo(n: usize) -> Cargo {
+fn cargo(n: usize, device: &Device, queue: &Queue) -> Cargo {
     let Meshes { vertices: mesh, ranges, mut textures } = shapes::pack(n);
     // 안개는 텍스처 묶음의 맨 끝 장에서 구름을 읽는다. 없으면 인물에게만 다른 안개가 낀다.
     textures.push(image::load_from_memory(RELIEFS[RELIEFS.len() - 1]).expect("텍스처를 읽을 수 없습니다").into_rgba8());
     let (vertices, order) = weld(&mesh, &ranges);
     let part = |r: &Range<u32>| &mesh[r.start as usize..r.end as usize];
-    Cargo { spheres: ranges.iter().map(|r| sphere(part(r))).collect(), hulls: ranges.iter().map(|r| hull(part(r))).collect(), layers: textures.into_iter().map(halves).collect(), vertices, order, ranges }
+    let buffer = |bytes: &[u8], usage| {
+        let buffer = device.create_buffer(&BufferDescriptor { label: None, size: bytes.len() as u64, usage: usage | BufferUsages::COPY_DST, mapped_at_creation: false });
+        queue.write_buffer(&buffer, 0, bytes);
+        buffer
+    };
+    Cargo {
+        spheres: ranges.iter().map(|r| sphere(part(r))).collect(),
+        hulls: ranges.iter().map(|r| hull(part(r))).collect(),
+        vertices: buffer(bytemuck::cast_slice(&vertices), BufferUsages::VERTEX),
+        indices: buffer(bytemuck::cast_slice(&order), BufferUsages::INDEX),
+        textures: hang(device, queue, textures.len(), textures.into_iter().map(halves), TextureFormat::Rgba8UnormSrgb),
+        ranges,
+    }
 }
 
 /// 아직 올리지 않은 도형을 감싼 공. 어느 화면에도 걸리지 않아 그리는 목록에 들지 않는다.
@@ -622,7 +634,10 @@ impl Renderer {
                 let first = PACKS[..n].iter().map(|p| p.1.len()).sum::<usize>() + COMMON;
                 self.spheres[first..first + PACKS[n].1.len()].fill(ABSENT);
             } else if wanted && matches!(self.packs[n], Slot::Away) {
-                self.packs[n] = Slot::Coming(std::thread::spawn(move || cargo(n)));
+                self.packs[n] = Slot::Coming(std::thread::spawn({
+                    let (device, queue) = (self.device.clone(), self.queue.clone());
+                    move || cargo(n, &device, &queue)
+                }));
             }
         }
         for n in 0..self.packs.len() {
@@ -630,27 +645,11 @@ impl Renderer {
                 continue;
             }
             let Slot::Coming(job) = std::mem::replace(&mut self.packs[n], Slot::Away) else { continue };
-            let Cargo { vertices, order, ranges, spheres, hulls, layers } = job.join().expect("모형을 읽을 수 없습니다");
+            let Cargo { vertices, indices, ranges, spheres, hulls, textures } = job.join().expect("모형을 읽을 수 없습니다");
             let first = PACKS[..n].iter().map(|p| p.1.len()).sum::<usize>() + COMMON;
             self.spheres[first..first + spheres.len()].copy_from_slice(&spheres);
             self.hulls[first..first + hulls.len()].copy_from_slice(&hulls);
-            let buffer = |bytes: &[u8], usage| {
-                let buffer = self.device.create_buffer(&BufferDescriptor { label: None, size: bytes.len() as u64, usage: usage | BufferUsages::COPY_DST, mapped_at_creation: false });
-                self.queue.write_buffer(&buffer, 0, bytes);
-                buffer
-            };
-            let textures = hang(&self.device, &self.queue, layers.len(), layers.into_iter(), TextureFormat::Rgba8UnormSrgb);
-            self.packs[n] = Slot::Here(Pack {
-                vertices: buffer(bytemuck::cast_slice(&vertices), BufferUsages::VERTEX),
-                indices: buffer(bytemuck::cast_slice(&order), BufferUsages::INDEX),
-                ranges,
-                groups: self.groups(&textures),
-                textures,
-            });
-            if !wait {
-                // 한 장면에 하나씩만 올려, 여럿이 한꺼번에 나와도 화면이 멈칫하지 않는다.
-                break;
-            }
+            self.packs[n] = Slot::Here(Pack { vertices, indices, ranges, groups: self.groups(&textures), textures });
         }
         self.packs.each_ref().map(|slot| matches!(slot, Slot::Here(_)))
     }

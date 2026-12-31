@@ -15,11 +15,12 @@ use std::f32::consts::TAU;
 
 use crate::critters::step;
 use crate::fx;
+use crate::lantern;
 use crate::models::{hex, shadow};
 use crate::neosae_moves::bend;
 use crate::puppet::{Bones, Hands, JUMP, Key, Look, Pose, SPIN, Stage, Sway, around, k, sample, trail, yaw};
 use crate::render::{DRY, PLAIN};
-use crate::shapes::{PACKS, Shape};
+use crate::shapes::{LAMPS, PACKS, Shape};
 
 /// 사람마다 다른 것. 차례는 `Who`와 같다.
 struct Kin {
@@ -414,6 +415,7 @@ impl Folk {
             *self = Self { place: Some(world.place()), ..Self::default() };
             // 이 층의 첫 장면에 서 있는 사람은 층에 들어서며 미리 부른다.
             self.wanted[Who::Seogi as usize] = world.place() == Place::Roof;
+            self.wanted[LAMPS] = lantern::worn(world.place());
         }
         for (kin, slot) in CAST.iter().zip(&mut self.actors) {
             let Some(s) = world.folk.iter().find(|s| s.who == kin.who) else {
