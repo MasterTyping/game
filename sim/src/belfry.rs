@@ -14,7 +14,7 @@ use crate::camera::{Shot, View, Way, nearest};
 use crate::castle::{Floor, Place};
 use crate::level::{Block, Level, Look};
 use crate::rooms::Bot;
-use crate::roof::{THICK, board};
+use crate::roof::THICK;
 use crate::{Input, RADIUS, World};
 
 pub mod dial;

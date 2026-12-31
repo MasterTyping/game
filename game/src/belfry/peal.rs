@@ -14,7 +14,7 @@ use sim::belfry::{AXIS, CROWN, OUTER, PEAL, SHAFT, WALL, WIDE, polar, spot, turn
 use super::{beam, lamp};
 use crate::devices::cord;
 use crate::models::{hex, instance, random};
-use crate::render::{GLOW, Instance, PLAIN};
+use crate::render::{GLOW, Instance, LEADED, PLAIN};
 use crate::roof::put;
 use crate::shapes::Shape::{self, *};
 use crate::sound::{HISS, IRON, Note, TAIKO, WOOD};
@@ -95,12 +95,13 @@ pub fn decor(out: &mut Vec<Instance>) {
     for (n, s) in SILLS.into_iter().enumerate() {
         put(out, if n == 2 { SloStack } else { SloSill }, at(s, 0.0), lie(way(s)), Vec3::ONE);
     }
-    // 천창. 밑의 회랑에 켜 둔 불이 유리로 비친다.
+    // 천창
     for k in 0..6 {
         let s = SKY[0] + 0.6 + (SKY[1] - SKY[0] - 0.6) * (k as f32 + 0.5) / 6.0;
         put(out, SloGlass, at(s, 0.0), lie(way(s)), Vec3::ONE);
-        let warm = hex(0xffc488) * (3.6 + 1.6 * random(k + 18300));
-        out.push(instance(SloPane, at(s, 0.0), lie(way(s)), Vec3::ONE, warm.extend(1.0), GLOW));
+        // 등불빛으로 다 칠하면 벽돌 상자로 읽힌다. 때 낀 유리에 흐린 하늘이 비친다.
+        let sky = Vec3::new(0.80, 0.90, 0.88) * (1.2 + 0.5 * random(k + 18300));
+        out.push(Instance { form: LEADED, ..instance(SloPane, at(s, 0.0), lie(way(s)), Vec3::ONE, sky.extend(0.72), GLOW) });
     }
     for lane in [-1.0, 1.0] {
         put(out, SloMast, mast(lane), flat(LEAF[0]) * Quat::from_rotation_y(if lane > 0.0 { PI } else { 0.0 }), Vec3::ONE);
