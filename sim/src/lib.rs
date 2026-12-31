@@ -1102,20 +1102,26 @@ impl World {
 
     /// 대화 중이면 `true`. 점프나 공격으로 넘기고 대시로 건너뛴다.
     fn step_talk(&mut self, inputs: [Input; 2]) -> bool {
+        self.hand_over();
         let Some(talk) = &mut self.talk else { return false };
         // 변신하다 말이 시작되면 말이 끝난 뒤까지 묶어 두지 않는다.
         self.players.iter_mut().flatten().for_each(|p| p.morph = 0);
         if talk.wait > 0 {
-            let struck = talk.scene == Scene::Won(Place::Roof) && talk.fallen() == Some(0);
+            let beaten = matches!(talk.scene, Scene::Won(Place::Roof | Place::Belfry));
+            let struck = beaten && talk.fallen() == Some(0);
             let relit = talk.scene == Scene::Sight(Place::Roof, 0);
             talk.wait -= 1;
-            let landed = talk.scene == Scene::Won(Place::Roof) && talk.wait == 0 && talk.opening();
+            let landed = beaten && talk.wait == 0 && talk.opening();
             let leaving = talk.leaving().is_some();
+            let averting = tale::pause(talk.scene, talk.at()) > 0;
             if talk.over() && (talk.wait == 0 || leaving && cinema::pressed(&self.players, inputs)) {
                 self.talk = None;
             }
             if leaving {
                 self.fly_home();
+            }
+            if averting {
+                self.avert();
             }
             if landed {
                 // 내려서는 것을 멀리서 보았으니, 말하는 얼굴은 다가가서 본다.

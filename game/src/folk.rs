@@ -418,7 +418,7 @@ impl Folk {
             self.wanted[BELFRY] = world.place() == Place::Belfry;
             self.wanted[GLASS] = world.place() == Place::Glass;
             // 당목은 종탑의 보스이고, 숙소의 놋쇠도 그 몸이다.
-            self.wanted[Who::Dangmok as usize] = world.place() == Place::Belfry;
+            self.wanted[Who::Dangmok as usize] = world.place() == Place::Belfry || world.place() == Place::Well && world.party.cleared.contains(&Place::Belfry);
         }
         for (kin, slot) in CAST.iter().zip(&mut self.actors) {
             let Some(s) = world.folk.iter().find(|s| s.who == kin.who) else {
@@ -478,7 +478,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(read_all, 32);
+        assert_eq!(read_all, 33);
     }
 
     /// 정점마다 (도형, 딛는 발의 뼈를 따르는지, 지금 자리).

@@ -301,6 +301,7 @@ pub(crate) fn step(w: &mut World) {
         }
         _ => dial::step(w),
     }
+    crate::tale::watch(w);
 }
 
 /// `heading`으로 가던 사람이 뛸 때인지. 바닥이 끊기거나 턱에 막히면 뛰고, 떠올랐는데 아직 허공이 앞이면 한 번 더 뛴다.

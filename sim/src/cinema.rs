@@ -416,7 +416,7 @@ impl World {
         let (pivot, far) = (middle + Vec3::Y * 1.1, 3.9 + apart * 0.9);
         let take = turn(Take { pivot, front: body.front, eye: [Vec3::new(1.15, 0.02, far * 1.3), Vec3::new(0.35, 0.13, far)], look: [pivot, pivot + Vec3::Y * 0.1], lens: [50.0, 46.0], low: body.foot.y + LOW, wait: 0, all });
         let mut places = around(take, &[0.0, 0.7, 1.4, 2.2]);
-        if let [a, b] = feet[..] && self.place() == Place::Roof && (self.room() == Some(2) || self.talk.is_some()) {
+        if let [a, b] = feet[..] && (self.place() == Place::Roof && self.room() == Some(2) || self.place().remade() && self.talk.is_some()) {
             // 기둥을 비키다 둘이 한 줄로 겹치는 자리에 서지 않는다. 앞의 두 방은 이미 고른 자리 그대로 둔다.
             let lined = |eye: Vec3| (b - a).with_y(0.0).reject_from((eye - a).with_y(0.0)).length() < 0.7;
             places.sort_by_key(|k| (0..=STEPS).filter(|&n| lined(k.at(k.wait as f32 + k.all as f32 * n as f32 / STEPS as f32).eye)).count());
@@ -461,7 +461,7 @@ impl World {
         let Some(talk) = &self.talk else { return self.unfilm() };
         let (scene, waiting) = (talk.scene, talk.wait > 0);
         // 새 옷을 갈아입는 동안에는 입는 사람을 비춘다.
-        let look = tale::look(scene, talk.at()).filter(|_| waiting);
+        let look = tale::look(scene, talk.at()).filter(|_| waiting || tale::stays(scene, talk.at())).map(|(at, near)| (self.beside(scene, at), near));
         let who = match scene {
             Scene::Won(place) if talk.fallen().is_some() => Some(Speaker::Boss(place)),
             _ if look.is_some() => None,
@@ -472,27 +472,42 @@ impl World {
             return;
         }
         let leaving = talk.leaving().is_some();
-        // 쓰러지는 것을 이미 멀리서 본 너새는 첫마디부터 다가가 얼굴을 본다.
-        let first = talk.opening() && scene != Scene::Won(Place::Roof) && self.cinema.framed.is_none_or(|f| f.0 != scene || f.1.is_none());
+        // 쓰러지는 것을 이미 멀리서 본 너새와 당목은 첫마디부터 다가가 얼굴을 본다.
+        let first = talk.opening() && !matches!(scene, Scene::Won(Place::Roof | Place::Belfry)) && self.cinema.framed.is_none_or(|f| f.0 != scene || f.1.is_none());
         if let (true, Scene::Boss(_) | Scene::Won(_), Some(b)) = (first, scene, self.level.floor.as_mut().and_then(|f| f.boss.as_mut())) {
             let near = self.players.iter().flatten().map(|p| p.pos).min_by(|p, q| p.distance(b.pos).total_cmp(&q.distance(b.pos)));
             b.face(near.unwrap_or(b.pos));
         }
         let teller = talk.line().who;
-        let (hush, over) = (talk.hush().is_some(), talk.over());
+        let (hush, over, shame) = (talk.hush().is_some(), talk.over(), waiting && tale::pause(scene, talk.at()) > 0);
         self.cinema.framed = Some((scene, who, look));
         let take = who.map_or_else(|| self.learner().map(|b| match look {
-            Some(look) => self.sight_take(self.body(teller).unwrap_or(b), look),
+            // 말하는 이가 제 손에 든 것은 듣는 이가 선 쪽에서 본다.
+            Some(look) => self.sight_take(self.body(teller).filter(|_| !tale::stays(scene, talk.at())).unwrap_or(b), look),
             // 말이 다 끝나고 마주 보는 둘을 옆에서 본다.
             None if over => self.heroes_shot(Body { front: self.apart().unwrap_or(b.front), ..b }, tale::AFTER, |t| Take { eye: [Vec3::new(0.25, 0.06, 4.6), Vec3::new(0.05, 0.04, 4.2)], ..t }),
             // 말이 끊긴 침묵. 주저앉는 둘과 허리의 등을 낮고 가까이서 본다.
             _ if hush => self.heroes_shot(b, tale::BEAT, |t| Take { eye: [Vec3::new(0.75, -0.02, 4.4), Vec3::new(0.55, 0.0, 3.5)], look: [t.pivot - Vec3::Y * 0.25; 2], ..t }),
+            // 거짓말 뒤의 침묵. 혼자면 고개를 돌릴 짝이 없어, 짝의 등까지 찬 허리에 다가가 가물거리는 불을 본다.
+            _ if shame && self.solo() => self.heroes_shot(b, tale::SHAME, |t| Take { eye: [Vec3::new(1.55, 0.05, 1.9), Vec3::new(1.75, 0.02, 1.35)], look: [t.pivot - Vec3::Y * 0.22; 2], ..t }),
+            _ if shame => self.heroes_shot(b, tale::SHAME, |t| Take { eye: [Vec3::new(0.45, 0.0, 4.0), Vec3::new(0.30, 0.0, 3.3)], look: [t.pivot - Vec3::Y * 0.15; 2], ..t }),
             _ => self.heroes_take(b, 100),
         }), |who| if leaving { self.leave_take() } else if talk.wait > 0 { self.fall_take(self.place()) } else { self.speak(scene, who, first) });
         // 이 자리에 없는 이의 목소리면 보던 것을 이어 본다.
         if let Some(take) = take.or_else(|| self.cinema.take.is_none().then(|| self.learner().map(|b| self.heroes_take(b, 400))).flatten()) {
             self.film(Some(take));
         }
+    }
+
+    /// 종탑의 두 길은 거울이다. 눈에 띈 것이 두 길에 하나씩 있으면 사람이 선 쪽의 것이다. 당목과 마주 선 장면에서는 그의 몸에 있는 것이다.
+    fn beside(&self, scene: Scene, at: Vec3) -> Vec3 {
+        if let (Scene::Boss(Place::Belfry) | Scene::Won(Place::Belfry), Some(b)) = (scene, self.level.floor.as_ref().and_then(|f| f.boss.as_ref())) {
+            let foot = b.pos - Vec3::Y * stature(b.kind, false).1;
+            return foot + b.facing.cross(Vec3::Y) * at.x + Vec3::Y * at.y + b.facing * at.z;
+        }
+        let near = |at: Vec3| self.players.iter().flatten().map(|p| p.pos.distance(at)).fold(f32::INFINITY, f32::min);
+        let mirror = at.with_z(-at.z);
+        if self.place() == Place::Belfry && near(mirror) < near(at) { mirror } else { at }
     }
 
     /// 눈에 띈 것을 말하는 이의 어깨 너머로 본다. `near`가 있으면 거기서 다가가, 그 거리와 옆과 위로 돈 각에서 멎는다.
@@ -567,6 +582,8 @@ impl World {
                     Speaker::Keeper | Speaker::Peddler(_) => 2.6,
                     Speaker::Princess => 2.4,
                     Speaker::Boss(Place::Roof) => 2.2,
+                    // 상 뒤에 무릎을 꿇고 앉았다.
+                    Speaker::Boss(Place::Belfry) => 1.8,
                     _ => 3.0,
                 };
                 return floor.folks.iter().find(|f| f.who == who).map(|f| Body { foot: f.pos, tall, front: self.gaze(f) });
@@ -580,7 +597,7 @@ impl World {
     fn speak(&self, scene: Scene, who: Speaker, first: bool) -> Option<Take> {
         let body = self.body(who)?;
         let boss = matches!(scene, Scene::Boss(_) | Scene::Won(_));
-        let neosae = scene.guests().any(|o| o == Speaker::Boss(Place::Roof));
+        let neosae = scene.guests().any(|o| matches!(o, Speaker::Boss(Place::Roof | Place::Belfry)));
         let person = matches!(who, Speaker::One | Speaker::Two);
         let near = |a: &Body, b: &Body| a.foot.distance(body.foot).total_cmp(&b.foot.distance(body.foot));
         let other = if person {
@@ -723,7 +740,7 @@ fn stature(kind: Place, beaten: bool) -> (f32, f32) {
         // 너새의 원점은 발바닥에서 1.8 위다.
         Place::Roof => (3.6, 1.8),
         // 당목은 1.4 위다.
-        Place::Belfry => (3.9, 1.4),
+        Place::Belfry => (if beaten { 2.8 } else { 3.9 }, 1.4),
         _ if beaten => (3.2, 1.6),
         _ => (4.6, 2.3),
     }
