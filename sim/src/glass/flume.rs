@@ -74,12 +74,16 @@ pub const FALL: u32 = 26;
 pub const WEIR: f32 = 81.4;
 pub const SURGE: u32 = 40;
 pub const TALL: f32 = 8.2;
+/// 난간길의 문짝이 얕은 물에 천천히 밀려 사람이 지날 만큼 열리는 데까지의 틱. 그동안 배가 곁에 와 닿는다.
+pub const EBB: u32 = 290;
 /// 마지막 웅덩이에서 배가 매이는 자리.
 pub const LAST: f32 = WEIR - 3.4;
 /// 물탑의 가운데에서 잰 겉의 반지름, 창이 있는 데의 `far`, 창의 반폭과 높이.
 pub const TOWER: f32 = 3.7;
 pub const SIGHT: f32 = 78.0;
 pub const GLASS: [f32; 2] = [1.7, 3.8];
+/// 물탑의 등 뒤에서 북쪽으로 뻗은 옛 성벽의 길이와, 물탑의 바닥에서 솟은 높이. 둘째 굽이에서 물문 너머로 날아드는 사람을 막는다.
+pub const CURTAIN: [f32; 2] = [11.0, 9.0];
 /// 배가 짝을 기다리는 틱. 지나면 등의 줄이 데려온다.
 const PATIENCE: u32 = 300;
 /// 끝의 바닥. 배의 바닥과 높이가 같아 걸어서 내린다.
@@ -165,13 +169,15 @@ static SIGHTS: LazyLock<Vec<[Vec<Vec3>; 2]>> = LazyLock::new(|| {
 static TOWARD: LazyLock<Vec<[Vec<Vec3>; 2]>> = LazyLock::new(|| {
     let (foot, face) = sluice();
     let (from, to) = (shore_at(68.0), foot + face * 0.8);
-    let (way, last) = (along(68.0).1, (along(SIGHT).1 * 1.1 - face).normalize());
+    let (way, last) = (along(68.0).1, (along(SIGHT).1 * 0.4 - face).normalize());
     // 두 끝에서 그은 접선이 만나는 데.
     let knee = from + way * ((to - from).cross(last).y / way.cross(last).y);
     let bend = (0..=12).map(|k| k as f32 / 12.0).map(|t| from.lerp(knee, t).lerp(knee.lerp(to, t), t));
     vec![line((50..68).map(|f| shore_at(f as f32)).chain(bend).chain([to + last * 3.0]).collect())]
 });
 
+/// 창이 깨진 동안 잠깐 비추는 화면의 눈과 바라보는 곳.
+const BURSTING: [[Vec3; 2]; 2] = [[Vec3::new(-120.5, 10.6, 16.0), Vec3::new(-123.0, 9.6, 14.0)], [Vec3::new(-134.0, 5.0, 1.0), Vec3::new(-132.0, 5.2, 0.6)]];
 const SHOT: Shot = Shot { back: 8.0, up: 4.2, ahead: 5.0, aim: 0.6, lens: 62.0, solid: true };
 /// 물탑의 창 앞에서는 창과 물문과 배를 함께 담게 조금 물러서고, 쏟아지는 물에서는 더 낮게 따라간다.
 const LANDING: Shot = Shot { back: 9.0, up: 4.4, aim: 1.2, ..SHOT };
@@ -286,6 +292,18 @@ pub fn sluice() -> (Vec3, Vec3) {
     (tower() + out * TOWER, out)
 }
 
+/// 옛 성벽이 선 줄의 두 끝. 밑은 물탑의 바닥과 높이가 같다.
+pub fn curtain() -> [Vec3; 2] {
+    let from = tower() - Vec3::Z * (TOWER - 0.4);
+    [from, from - Vec3::Z * CURTAIN[0]]
+}
+
+/// 끝의 둥근 뭍에서 물길과 난간길과 문이 없는 두 가장자리.
+pub fn brink() -> [Vec<Vec3>; 2] {
+    let (door, inward) = out();
+    [[-52.0f32, -132.0], [84.0, 132.0]].map(|[from, to]| (0..=7).map(|k| door + inward * 2.4 + Quat::from_rotation_y((from + (to - from) * k as f32 / 7.0).to_radians()) * inward * 4.4).collect())
+}
+
 /// 길이 지나지만 처음에는 바닥이 없는 자리.
 pub fn gap(p: Vec3) -> bool {
     (0..2).any(|n| { let [a, b] = leaf(n); let way = b - a; (-0.2..1.2).contains(&((p - a).dot(way) / way.length_squared())) && (p - a).dot(left(GAPS[n][0])).abs() < WALK[2] + 0.4 })
@@ -298,11 +316,17 @@ fn beside_water(p: Vec3) -> f32 {
     dist[(0..road.len()).min_by(|a, b| near(a).total_cmp(&near(b))).unwrap_or(0)]
 }
 
-/// 난간길의 바깥 난간이 선 줄. 물탑의 창 앞은 트였고, 그 앞은 물탑의 벽까지 꺾어 막았다.
-pub fn rails() -> [Vec<Vec3>; 3] {
-    let edge = |from: f32, to: f32| (0..=((to - from) / 1.1) as usize).map(|n| from + n as f32 * 1.1).chain([to]).map(|f| shore_at(f) + left(f) * WALK[2]).collect::<Vec<_>>();
+/// 난간이 선 줄. 바깥 난간은 물탑의 창 앞에서 트였고, 그 앞은 물탑의 벽까지 꺾어 막았다. 창 앞의 마루는 물 쪽도 막고 배가 닿는 데만 텄다.
+pub fn rails() -> [Vec<Vec3>; 5] {
+    let lining = |from: f32, to: f32, side: f32| (0..=((to - from) / 1.1) as usize).map(|n| from + n as f32 * 1.1).chain([to]).map(|f| shore_at(f) + left(f) * WALK[2] * side).collect::<Vec<_>>();
+    let edge = |from: f32, to: f32| lining(from, to, 1.0);
     let end = shore_at(SIGHT - OPEN) + left(SIGHT - OPEN) * WALK[2];
-    [edge(5.0, SIGHT - OPEN), vec![end, tower() + (end - tower()).normalize() * (TOWER - 0.2)], edge(WEIR, long()[1])]
+    [edge(5.0, SIGHT - OPEN), vec![end, tower() + (end - tower()).normalize() * (TOWER - 0.2)], edge(WEIR, long()[1]), lining(69.0, LAST - 1.7, -0.95), lining(LAST + 1.7, WEIR - 0.4, -0.95)]
+}
+
+/// 배가 닿는 데에서 둑과 한 뼘 높은 난간길을 잇는 비탈널의 두 끝과 반폭. 둑에 내려선 사람이 걸어서 돌아온다.
+pub fn gangway() -> ([Vec3; 2], f32) {
+    ([off_course(LAST, HALF - 0.05, BANK[1] + 0.02), shore_at(LAST) - left(LAST) * (WALK[2] - 0.15)], 1.5)
 }
 
 /// 물막이가 가로막은 데에서 배의 가운데가 멎는 자리.
@@ -316,8 +340,10 @@ const AWAY: f32 = 80.0;
 /// 물길을 가로지르는 문짝이나 담. 왼손으로 `from`에서 `to`까지이고 밑은 물 밑이다.
 fn barred(l: &mut Level, from: f32, to: f32, thick: f32, look: Look) -> usize {
     let (at, way) = along(WEIR);
-    let center = at + left(WEIR) * (from + to) / 2.0 + Vec3::Y * (TALL - 2.0) / 2.0;
-    l.blocks.push(Block { center, half: Vec3::new(thick, (TALL + 2.0) / 2.0, (to - from) / 2.0), rot: Quat::from_rotation_y(f32::atan2(-way.z, way.x)), look });
+    // 문 위에는 들보가 걸려 문짝보다 조금 높다.
+    let high = TALL + 1.0;
+    let center = at + left(WEIR) * (from + to) / 2.0 + Vec3::Y * (high - 2.0) / 2.0;
+    l.blocks.push(Block { center, half: Vec3::new(thick, (high + 2.0) / 2.0, (to - from) / 2.0), rot: Quat::from_rotation_y(f32::atan2(-way.z, way.x)), look });
     l.blocks.len() - 1
 }
 
@@ -337,7 +363,11 @@ pub(crate) fn level(l: &mut Level) {
         let bank: Vec<Vec3> = road.iter().map(|f| off_course(*f, side * (HALF + BANK[0] / 2.0), BANK[1])).collect();
         lane(l, &bank, BANK[0] / 2.0);
     }
-    rails().iter().for_each(|edge| rail(l, edge, 0.95));
+    let (ends, half) = gangway();
+    board(l, ends, half, 0.05, Look::Stage);
+    rails().iter().chain(&brink()).for_each(|edge| rail(l, edge, 0.95));
+    let [from, to] = curtain();
+    l.wall(from.min(to) + Vec3::new(-0.45, -12.0, 0.0), from.max(to) + Vec3::new(0.45, CURTAIN[1], 0.0), Look::Stage);
     let (door, inward) = out();
     l.disc(door + inward * 2.4, 4.6, 0.0, 1.0);
     stop(l, out(), 4.0);
@@ -382,8 +412,8 @@ pub(crate) fn level(l: &mut Level) {
     stairs(l, FLUME, &SIGHTS, SHOT);
 }
 
-/// 물탑의 벽이 그 앞 난간길에서 솟은 높이.
-pub const TOWER_HIGH: f32 = 7.4;
+/// 물탑의 벽과 그 위의 널 깔때기가 그 앞 난간길에서 솟은 높이.
+pub const TOWER_HIGH: f32 = 8.4;
 /// 물탑의 창 앞에서 바깥 난간이 트인 `far`의 반폭.
 const OPEN: f32 = 5.0;
 
@@ -519,8 +549,27 @@ fn machines(w: &mut World) {
         }
         ring_out(w, cue::BURST, foot + Vec3::Y * 1.6);
     }
+    // 깨진 창과 물에 밀리는 물문을 물길 건너에서 함께 비춘다. 달려들던 발이 땅에 닿을 때까지 몇 틱을 준다.
+    // 둘이면 윗물의 배에서 기다리는 짝에게는 가는 쪽을 등진 화면이라, 저마다의 화면을 그대로 둔다.
+    if flood < 12 && w.solo() {
+        w.moment(View::track(BURSTING[0], BURSTING[1]), 100);
+    }
+    if flood == EBB {
+        w.level.blocks[bars[1]].remove();
+    }
+    // 쏟아지는 물은 창 앞에 선 사람을 난간길의 가운데로 밀어 낸다. 앞만 눌러도 창과 문 사이의 구석에 걸리지 않는다.
+    if (1..=EBB).contains(&flood) {
+        let (foot, face) = sluice();
+        for p in w.players.iter_mut().flatten().filter(|p| p.active()) {
+            let off = p.pos - foot;
+            if (-0.5..2.6).contains(&off.dot(face)) && off.y.abs() < 2.0 && off.reject_from(face).with_y(0.0).length() < GLASS[0] + 0.6 {
+                p.borne += face * 3.0 * DT;
+                p.pos += face * 3.0 * DT;
+            }
+        }
+    }
     if flood == SURGE {
-        bars.into_iter().for_each(|n| w.level.blocks[n].remove());
+        w.level.blocks[bars[0]].remove();
         ring_out(w, cue::BARS, off_course(WEIR, 0.0, 2.0));
         // 창 앞의 화면은 할 일을 마쳤다. 이제 물이 가는 쪽을 본다.
         let floor = w.level.floor_mut();
@@ -560,7 +609,7 @@ fn sail(w: &mut World) {
     let open = works.flood > SURGE;
     let ready = open && fars.iter().all(|p| p.0 || p.1 > WEIR + 1.0);
     let late = if open && laden && !ready && works.gone > LAST - 0.1 { works.late + 1 } else if ready { 0 } else { works.late };
-    if late == PATIENCE {
+    if late >= PATIENCE {
         let solo = w.solo();
         let deck = now.0 + Vec3::Y * (BARGE[2] + RADIUS);
         for p in w.players.iter_mut().flatten().filter(|p| p.active() && !aboard(p, works.gone) && beside_water(p.pos) < WEIR + 1.0) {
@@ -633,6 +682,10 @@ pub fn call(w: &World, i: usize) -> Option<Call> {
 /// 둘이면 1P가 배를 타고 2P는 난간길로 간다. 혼자면 내려서 쐐기를 치고 다시 탄다.
 pub(crate) fn bot(w: &World, i: usize) -> Option<Input> {
     let p = w.players[i].as_ref()?;
+    // 윗방에서 웅덩이로 떨어지는 중에는 뛰지 않는다. 화면이 어두운 동안 떠 있는 자리를 턱으로 여겨 뛰면 화면 밖으로 솟는다.
+    if p.pos.y > AXIS[FLUME].y + POOL + 5.0 && (p.pos - AXIS[FLUME]).with_y(0.0).length() < BASIN {
+        return Some(Bot::new(w, i, p).walk(shore_at(6.0)));
+    }
     // 둑은 난간길보다 조금 낮다. 둑에 선 사람은 뛰어야 길로 올라선다.
     let far = beside_water(p.pos);
     let by = (p.pos - along(far).0).dot(left(far));
@@ -673,7 +726,7 @@ fn steer(w: &World, i: usize) -> Option<Input> {
         if (walks || unaided(w, i, n)) && far > ARMS[n] - 9.0 && (p.ground.is_none() || (p.pos - nearest(&RAIL, p.pos).1).with_y(0.0).length() < 2.2) {
             let to = (wedge(n) - p.pos).with_y(0.0);
             let faces = p.facing.dot(to.normalize_or_zero()) > 0.7;
-            return Some(Input { attack: true, ..b.walk(if (stand - p.pos).with_y(0.0).length() > 1.2 { stand } else if faces { p.pos } else { p.pos + to.normalize_or_zero() }) });
+            return Some(Input { attack: p.ground.is_some(), ..b.walk(if (stand - p.pos).with_y(0.0).length() > 1.2 { stand } else if faces { p.pos } else { p.pos + to.normalize_or_zero() }) });
         }
     }
     // 물탑의 창은 난간길에 선 사람이 깬다.
@@ -693,6 +746,9 @@ fn steer(w: &World, i: usize) -> Option<Input> {
     if on {
         return Some(b.walk(at));
     }
+    // 창이 깨지면 난간길에 남아 배를 기다렸다가 함께 쏟아진 물을 탄다.
+    let mate = w.players[1 - i].as_ref().is_some_and(|p| aboard(p, works.gone));
+    let comes = works.flood > 0 && far < WEIR && (works.gone > LAST - 0.1 || mate && limit(works, false) > LAST - 0.1);
     // 앞의 널다리가 곧 누울 때는 끊긴 데의 앞에서 기다린다.
     let soon = |n: usize| works.fell[n] < FALL && works.speed > 1.0 && (RINGS[n] - 14.0..RINGS[n] + 6.0).contains(&works.gone);
     if let Some(n) = (0..2).find(|&n| (GAPS[n][0] - 5.0..GAPS[n][0] + 0.2).contains(&far) && soon(n)).filter(|_| p.ground.is_some()) {
@@ -701,20 +757,23 @@ fn steer(w: &World, i: usize) -> Option<Input> {
     // 배가 곁에 멎어 있으면 나란히 서서 탄다. 난간길로 가는 사람은 쏟아진 물에서만 함께 탄다.
     let mine = !walks || works.flood > 0;
     let beside = (shore_at(works.gone) - p.pos).with_y(0.0).length() < 1.2 || p.ground.is_none() && near < 4.3;
-    (mine && beside && works.speed < 0.1).then(|| Input { jump: b.hop(true), ..b.walk(at) })
+    if mine && beside && works.speed < 0.1 {
+        return Some(Input { jump: b.hop(true), ..b.walk(at) });
+    }
+    comes.then(|| b.walk(shore_at(LAST)))
 }
 
 /// 앞만 누르는 사람이 여기서 장치를 기다리는지. 난간길은 물탑의 창 앞까지 이어져 있고, 창이 깨져 물문이 열리면 끝까지 이어진다.
 #[cfg(test)]
 pub(crate) fn waits(w: &World, i: usize) -> bool {
     let Some(p) = &w.players[i] else { return false };
-    w.level.floor.as_ref().is_some_and(|f| f.glass.flume.flood <= SURGE + 60) && (74.0..WEIR + 1.0).contains(&beside_water(p.pos))
+    w.level.floor.as_ref().is_some_and(|f| f.glass.flume.flood <= EBB + 60) && (74.0..WEIR + 1.0).contains(&beside_water(p.pos))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::glass::tests::{run, run_room, wake};
+    use crate::glass::tests::{ALL, run, run_room, wake};
     use crate::glass::{CASCADE, forward};
     use glam::Vec2;
 
@@ -749,6 +808,25 @@ mod tests {
 
     fn there(w: &World, i: usize) -> f32 {
         beside_water(w.players[i].as_ref().unwrap().pos)
+    }
+
+    /// 물에 빠져 방울에 싸인 사람은 `World::falls`에 세지 않으므로 따로 본다.
+    fn dry(w: &World) -> bool {
+        assert!(w.players.iter().flatten().all(Player::active), "물에 빠졌다 {:?}", [0, 1].map(|i| w.players[i].as_ref().map(|p| p.pos)));
+        true
+    }
+
+    /// 혼자서도 둘이서도 봇은 물에 한 번도 빠지지 않고, 둘이면 쏟아진 물을 한 배로 탄다.
+    #[test]
+    fn everyone_rides_the_flood_dry() {
+        for camp in [3, 4] {
+            for who in ALL {
+                let mut w = wake(who, camp, 0.0);
+                assert!(run(&mut w, 60 * 60, |w, i| if dry(w) { w.bot(i) } else { Input::IDLE }, |w| works(w).ashore > 0), "{camp} {who:?} {:?}", works(&w));
+                assert!(who.iter().all(|&i| aboard(w.players[i].as_ref().unwrap(), quay())), "{camp} {who:?}");
+                assert!(run(&mut w, 60 * 10, |w, i| if dry(w) { w.bot(i) } else { Input::IDLE }, |w| w.room() == Some(CASCADE)), "{camp} {who:?}");
+            }
+        }
     }
 
     /// 초속 7로 굽은 물길 80을 가고 쏟아지는 물까지 타는 동안, 가만히 서 있든 걷고 구르든 제자리에서 뛰든 두 사람이 난간 안에 있다.
@@ -847,7 +925,7 @@ mod tests {
     fn the_walkway_alone_reaches_the_end() {
         for camp in [3, 4] {
             let mut w = wake(&[0], camp, 0.0);
-            let press = |w: &World, i: usize| if i > 0 { Input::IDLE } else { Input { dash: w.players[0].as_ref().unwrap().pos.distance(sluice().0) < 2.4 && w.tick.is_multiple_of(50), ..forward(w, 0) } };
+            let press = |w: &World, i: usize| if i > 0 { Input::IDLE } else { Input { dash: dry(w) && works(w).flood == 0 && w.players[0].as_ref().unwrap().pos.distance(sluice().0) < 2.4 && w.tick.is_multiple_of(50), ..forward(w, 0) } };
             assert!(run(&mut w, 60 * 40, press, |w| w.room() == Some(CASCADE)), "{camp} {}", there(&w, 0));
             assert_eq!(w.falls, 0);
         }
@@ -911,6 +989,43 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// 둘째 굽이의 난간길에서 물탑 뒤로 뛰고 달려들어도, 닫힌 물문 너머에는 서지 못한다.
+    #[test]
+    fn nobody_leaps_behind_the_tower() {
+        // 물탑 위에 올라섰다가 다시 뛰는 것까지 본다.
+        let leap = |w: &mut World, way: Vec3, second: u32, dash: u32| {
+            for t in 0..150 {
+                let heading = w.cameras[0].heading;
+                let stick = Vec2::new(way.dot(heading.cross(Vec3::Y)), way.dot(heading));
+                w.step([Input { stick, jump: t < 20 || (second..second + 20).contains(&t) || t > 100, dash: t == dash, ..Input::IDLE }, Input::IDLE]);
+                let p = w.players[0].as_ref().unwrap();
+                if !p.active() || works(w).flood > 0 {
+                    return None;
+                }
+                if p.ground.is_some() && there(w, 0) > WEIR + 0.8 {
+                    return Some(p.pos);
+                }
+            }
+            None
+        };
+        let over: Vec<_> = std::thread::scope(|all| {
+            let parts: Vec<_> = (0..3).map(|part| all.spawn(move || {
+                let mut over = vec![];
+                for (from, turn) in (32 + 2 * part..=68).step_by(6).flat_map(|from| (0..24).map(move |turn| (from, turn))) {
+                    let way = Quat::from_rotation_y(turn as f32 * std::f32::consts::TAU / 24.0) * Vec3::X;
+                    for (second, dash) in [(26, 8), (26, 24), (30, 34), (34, 20), (34, 42)] {
+                        let mut w = wake(&[0], 4, 0.0);
+                        w.players[0].as_mut().unwrap().seat(shore_at(from as f32) + Vec3::Y * RADIUS, way);
+                        over.extend(leap(&mut w, way, second, dash).map(|at| (from, turn, second, dash, at)));
+                    }
+                }
+                over
+            })).collect();
+            parts.into_iter().flat_map(|part| part.join().unwrap()).collect()
+        });
+        assert!(over.is_empty(), "{} {over:?}", over.len());
     }
 
     /// 끊긴 데에 어떻게 서 있거나 뛰는 중이어도, 누운 널다리 속에 갇히지 않는다.
