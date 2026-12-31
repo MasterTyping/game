@@ -3,6 +3,7 @@
 use super::*;
 use glam::Vec2;
 use crate::rpg::Skill;
+use crate::story::Scene;
 
 pub(crate) const ALL: [&[usize]; 3] = [&[0], &[1], &[0, 1]];
 const CAMPS: usize = 12;
@@ -394,4 +395,39 @@ fn the_shadow_walks_across_the_shaft() {
     w.join(1);
     w.step([Input::IDLE; 2]);
     assert!(w.shade().is_none());
+}
+
+/// 이야기가 있는 채로 이정표 `camp`부터 봇으로 간다. 나온 장면을 차례대로 돌려준다.
+fn told(players: &[usize], camp: usize) -> (World, Vec<Scene>) {
+    let mut w = wake(players, camp, 0.0);
+    w.story = true;
+    let mut seen = vec![];
+    for tick in 0..60 * 200u32 {
+        if w.room() == Some(FOOT) {
+            break;
+        }
+        if let Some(t) = &w.talk && seen.last() != Some(&t.scene) {
+            seen.push(t.scene);
+        }
+        // 이름은 눈금 앞에서 밝혀진 다음에만 나온다.
+        assert!(!w.named() || w.told.contains(&Scene::Cellar(0)));
+        assert!(!w.swapped() || w.named());
+        let push = tick % 8 == 0;
+        let press = |w: &World, i: usize| if w.talk.is_some() { Input { jump: push, ..Input::IDLE } } else { w.bot(i) };
+        w.step([press(&w, 0), press(&w, 1)]);
+    }
+    assert_eq!(w.room(), Some(FOOT), "{players:?} {seen:?} {:?}", places(&w));
+    (w, seen)
+}
+
+/// 지하실의 네 토막은 혼자서나 둘이서나 한 번씩만 나오고, 눈금이 먼저, 등이 다음이다. 나올 때는 이름을 알고 등을 바꿔 찼다.
+#[test]
+fn the_cellar_is_told_once() {
+    for players in ALL {
+        let (w, seen) = told(players, 9);
+        let own: Vec<_> = seen.iter().filter(|s| matches!(s, Scene::Cellar(_))).collect();
+        assert!(own.len() == 4 && own[..2] == [&Scene::Cellar(0), &Scene::Cellar(1)], "{players:?} {seen:?}");
+        assert!((0..4).all(|n| own.contains(&&Scene::Cellar(n))), "{seen:?}");
+        assert!(w.named() && w.swapped(), "{players:?}");
+    }
 }

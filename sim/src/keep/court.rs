@@ -116,8 +116,8 @@ pub(crate) fn level(l: &mut Level) {
     stairs(l, COURT, &LINES, SHOT);
     // 갱 맨 밑의 등을 보고, 건너편 문을 보고, 등 뒤로 온다.
     let (at, out) = door();
-    let (eye, goal) = (at + v(0.0, 8.0, 0.0), self::out().0 + v(0.0, 2.0, 0.0));
-    l.floor_mut().reveals.push((COURT, View::Rail { run: [Vec3::ZERO; 2], eye: [eye + out * 19.0, at - out * 4.0 + v(0.0, 4.4, 0.0)], look: [c, goal], lens: 62.0 }));
+    let (eye, goal) = (spot(COURT, 13.0, 330.0, 76.0), self::out().0 + v(0.0, 2.0, 0.0));
+    l.floor_mut().reveals.push((COURT, View::Rail { run: [Vec3::ZERO; 2], eye: [eye, at - out * 4.0 + v(0.0, 4.4, 0.0)], look: [c + v(0.0, 3.4, 0.0), goal], lens: 62.0 }));
 }
 
 pub(crate) fn step(w: &mut World) {

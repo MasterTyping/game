@@ -88,7 +88,7 @@ pub fn mood(_: &World, _: f32, _: &mut Mood, _: &mut Vec<Lamp>) {}
 /// 방의 구역 밖에 보이는 것. `decor`와 달리 방의 자리에서 잘리지 않는다. 아성의 벽과 갱과 밧줄은 `keep::surround`가 이미 그린다.
 pub fn beyond(out: &mut Vec<Instance>) {
     // 깔린 돌판 밑의 다진 흙. 계단 밑과 굴의 어귀에서 허공이 보이지 않게 한다.
-    put(out, VilYard, AXIS[CELLAR] + WELL - Vec3::Y * 0.12, Quat::IDENTITY, Vec3::new(1.2, 1.0, 1.2));
+    put(out, VilYard, AXIS[CELLAR] + WELL - Vec3::Y * 0.7, Quat::IDENTITY, Vec3::new(1.2, 1.0, 1.2));
 }
 
 /// `Event::Cue(8 * 4 + n)`의 소리.

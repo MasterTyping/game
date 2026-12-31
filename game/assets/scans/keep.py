@@ -61,10 +61,12 @@ def seat(path, s, y, off):
     return np.stack([x, y, z], -1)
 
 
-def backing(path, low, high, holes=()):
-    """돌 사이로 보이는 어두운 속. 줄눈이 벽 너머로 뚫리지 않게 한다."""
+def backing(path, low, high, holes=(), fine=()):
+    """돌 사이로 보이는 어두운 속. 줄눈이 벽 너머로 뚫리지 않게 한다. `fine`은 구멍의 테를 따라가게 잘게 나눌 가로와 세로의 자리다."""
     total = g.run(path)[-1]
     s, y = np.linspace(0, total, max(3, round(total / 1.4))), np.linspace(low, high, max(3, round((high - low) / 1.4)))
+    if len(fine):
+        s, y = (np.array(sorted({0.0 + a for a in line if not cut[0] <= a <= cut[-1]} | set(cut))) for line, cut in zip((s, y), fine))
     p = seat(path, s[:, None], y[None], -0.10)
     middle = lambda i, j: ((s[i] + s[i + 1]) / 2, (y[j] + y[j + 1]) / 2)
     open_ = lambda i, j: any(abs(middle(i, j)[0] - c) < half(middle(i, j)[1]) + 0.2 and lo < middle(i, j)[1] < up for c, half, lo, up in holes)
@@ -248,7 +250,7 @@ def gate(r=WALL, inward=True):
     middle, (wide, spring) = g.run(path)[-1] / 2, DOOR
     round_ = lambda more: lambda y: wide + more if y < spring else math.sqrt(max((wide + more) ** 2 - (y - spring) ** 2, 0))
     m = ashlar(path, -2.0, TALL, seed, 0.10, [(middle, round_(0.42), 0.0, spring + wide + 0.46)])
-    m[0] = backing(path, -2.0, TALL, [(middle, round_(0.15), 0.0, spring + wide + 0.2)])
+    m[0] = backing(path, -2.0, TALL, [(middle, round_(0.0), 0.0, spring + wide + 0.2)], (np.arange(middle - 3.0, middle + 3.01, 0.2), np.arange(0.0, spring + wide + 0.7, 0.2))).tint(2.1)  # 홍예 곁의 귀는 막돌로 메웠다
     near = lambda s, y: abs(s - middle) > 3.3 or not -1.0 < y < 5.4
     m += tears(path, -1.5, TALL - 0.3, 15, near) + ledge(path, 5.9)
     m.append(hung(framed(well.flat_path(6), 6, 0, wide, spring, 110), 0, 0, r - 0.06 * (1 if inward else -1), inward))

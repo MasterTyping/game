@@ -99,7 +99,12 @@ pub fn mood(world: &World, t: f32, mood: &mut hall::Mood, glows: &mut Vec<hall::
     if matches!(room, MODEL | CELLAR | FOOT) {
         // 하늘이 없는 방이다. 벌어진 줄눈 뒤는 어둠뿐이고 구름바다도 없다.
         (mood.weather, mood.shut) = (None, 1.0);
-        mood.mist *= if room == FOOT { 0.55 } else { 0.28 };
+        mood.mist *= if room == FOOT { 0.55 } else { 0.16 };
+        if room == CELLAR {
+            // 등이 드문 굴이라 고루 도는 빛을 조금 더 준다. 어둠 속에서도 사람의 얼굴이 보인다.
+            mood.low *= 1.7;
+            mood.high *= 1.7;
+        }
     }
     [court::mood, attic::mood, ring::mood, model::mood, cellar::mood, foot::mood][room](world, t, mood, glows);
 }
@@ -311,6 +316,27 @@ const BAY: f32 = 20.0;
 /// 바닥이 꺼져 가장자리만 남은 옛 마루의 높이. 위의 것이 고리 방의 천장이다.
 const FLOORS: [f32; 2] = [51.0, 23.0];
 
+/// 아성의 바깥벽 가운데 천장 위에서 보이는 쪽. 두 문이 뚫렸다.
+fn outer(out: &mut Vec<Instance>, room: usize) {
+    let (low, high) = (36.0, 78.0);
+    let [upper, lower] = [GATES[1], GATES[2]];
+    let step = (lower[0] - upper[0] - BAY) / 3.0;
+    let between = (0..3).map(|k| upper[0] + BAY / 2.0 + step * (k as f32 + 0.5));
+    let ends = (0..3).flat_map(|k| { let far = BAY * (k as f32 + 1.0); [upper[0] - far, lower[0] + far] });
+    let mut column = |a: f32, mut y: f32, to: f32| while y < to - 1.0 {
+        put(out, KeeOuter, AXIS[room] + Vec3::Y * y, turn(a), Vec3::ONE);
+        y += TALL;
+    };
+    between.chain(ends).for_each(|a| column(a, low, high));
+    for [a, y] in [upper, lower] {
+        column(a, y - 2.0 - TALL * ((y - 2.0 - low) / TALL).ceil(), y - 2.0);
+        column(a, y + TALL, high);
+    }
+    for [a, y] in [upper, lower] {
+        put(out, KeeOuterGate, AXIS[room] + Vec3::Y * y, turn(a), Vec3::ONE);
+    }
+}
+
 /// 아성의 벽을 `low`부터 `high`까지 세운다. 어느 방에서 보아도 같은 벽이다.
 fn shell(out: &mut Vec<Instance>, room: usize, [low, high]: [f32; 2]) {
     let base = AXIS[room];
@@ -415,20 +441,13 @@ pub fn surround(out: &mut Vec<Instance>, room: usize) {
             ledge(out, at + Vec3::Y * FLOORS[0], 1.0);
         }
         FOOT => ledge(out, at + Vec3::Y * FLOORS[0], 1.0),
-        ATTIC => {
-            for k in 0..9 {
-                let a = 120.0 + 20.0 * k as f32;
-                for n in 0..3 {
-                    put(out, KeeOuter, at + Vec3::Y * (36.0 + TALL * n as f32), turn(a), Vec3::ONE);
-                }
-            }
-        }
+        ATTIC => outer(out, room),
         _ => {}
     }
     if matches!(room, COURT | RING | FOOT) {
         shaft(out, room);
         hoist(out, room);
-        pool(out, at - Vec3::Y * 4.0, if room == FOOT { 64.0 } else { 16.0 });
+        pool(out, at - Vec3::Y * 4.0, if room == FOOT { 64.0 } else { 36.0 });
     }
     [court::beyond, attic::beyond, ring::beyond, model::beyond, cellar::beyond, foot::beyond][room](out);
     if matches!(room, COURT | ATTIC | RING) {

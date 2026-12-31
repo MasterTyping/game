@@ -8,7 +8,7 @@ use sim::keep::{ATTIC, AXIS, spot, turn};
 use sim::level::Switch;
 
 use super::{blocks, clad, paved};
-use crate::glass::{beam, props};
+use crate::glass::{along, beam};
 use crate::hall::{Lamp, Mood};
 use crate::render::Instance;
 use crate::roof::put;
@@ -24,7 +24,14 @@ const GROUND: f32 = 36.0;
 pub fn decor(out: &mut Vec<Instance>) {
     for (road, half) in [(&UPPER[..], HALF[0]), (&LOWER[10..], HALF[2])] {
         paved(out, road, half);
-        props(out, road, half, 4.6, GROUND);
+        for (at, dir) in along(road, 4.6).into_iter().filter(|(p, _)| p.y > GROUND + 0.8) {
+            let side = dir.with_y(0.0).normalize().cross(Vec3::Y) * (half - 0.35);
+            let tops = [at + side, at - side].map(|p| p - Vec3::Y * 0.40);
+            beam(out, tops[0] + (tops[0] - tops[1]) * 0.12, tops[1] + (tops[1] - tops[0]) * 0.12, 0.9);
+            // 밑의 길을 뚫거나 그 앞을 가리는 기둥은 세우지 않는다.
+            let over = |p: Vec3| p.y > LOWER[10].y + 4.0 && LOWER[10..].iter().any(|q| (*q - p).with_y(0.0).length() < HALF[2] + 1.0);
+            tops.iter().filter(|p| !over(**p)).for_each(|p| beam(out, p.with_y(GROUND), *p, 1.0));
+        }
     }
 }
 
