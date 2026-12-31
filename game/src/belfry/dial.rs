@@ -35,3 +35,9 @@ pub fn tower(out: &mut Vec<Instance>) {
 
 /// 매 프레임 그리는 장치.
 pub fn scene(_: &mut Vec<Instance>, _: &World, _: f32, _: f32) {}
+
+/// `Event::Cue(8 * 방 + n)`의 소리.
+pub const SOUNDS: [super::Sound; 8] = [super::QUIET; 8];
+
+/// `Event::Cue(8 * 방 + n)`이 난 자리에 피는 빛. `n`은 0에서 7까지다.
+pub fn cue(_: &mut Vec<Instance>, _: Vec3, _: u8, _: f32, _: u32) {}

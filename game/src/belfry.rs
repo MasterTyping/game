@@ -23,6 +23,7 @@ use crate::models::{hex, instance, random};
 use crate::render::{GLOW, Instance};
 use crate::roof::{FLAME, RIDGES, put};
 use crate::shapes::Shape::{self, *};
+use crate::sound::Note;
 use crate::works::Works;
 use crate::{fx, worn};
 
@@ -66,7 +67,19 @@ pub const FILES: &[(&[u8], &[(Shape, &str)])] = &[
 ];
 
 /// 모형은 `FILES`에 있어 `kits`는 비었다. 알림의 번호는 방마다 다르게 쓴다: 방 n은 8n부터 여덟 개다.
-pub const WORKS: Works = Works { kits: &[], standing: &[], plain: &[], jutting: &[], scene, cue: |_, _, _, _, _| {}, sounds: &[] };
+pub const WORKS: Works = Works { kits: &[], standing: &[], plain: &[], jutting: &[], scene, cue, sounds: SOUNDS.as_flattened() };
+
+/// 가장 큰 값과 음표.
+type Sound = (f32, &'static [Note]);
+const QUIET: Sound = (0.0, &[]);
+static SOUNDS: [[Sound; 8]; 6] = [porch::SOUNDS, scale::SOUNDS, drum::SOUNDS, lodge::SOUNDS, peal::SOUNDS, dial::SOUNDS];
+
+fn cue(out: &mut Vec<Instance>, at: Vec3, n: u8, age: f32, seed: u32) {
+    let rooms = [porch::cue, scale::cue, drum::cue, lodge::cue, peal::cue, dial::cue];
+    if let Some(own) = rooms.get(usize::from(n / 8)) {
+        own(out, at, n % 8, age, seed);
+    }
+}
 
 /// 벽에 난 문의 각과 바닥의 높이. 맨 앞은 둑길에서 드는 데다.
 const DOORS: [[f32; 2]; 7] = [BRIDGES[0], GATE, BRIDGES[1], BRIDGES[2], BRIDGES[3], BRIDGES[4], UPPER];
