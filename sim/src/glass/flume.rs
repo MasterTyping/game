@@ -249,7 +249,7 @@ pub(crate) fn lamps() -> Vec<Vec3> {
 }
 
 /// `far`에서 물길의 왼손.
-fn left(far: f32) -> Vec3 {
+pub fn left(far: f32) -> Vec3 {
     -along(far).1.cross(Vec3::Y)
 }
 
@@ -298,6 +298,13 @@ fn beside_water(p: Vec3) -> f32 {
     dist[(0..road.len()).min_by(|a, b| near(a).total_cmp(&near(b))).unwrap_or(0)]
 }
 
+/// 난간길의 바깥 난간이 선 줄. 물탑의 창 앞은 트였고, 그 앞은 물탑의 벽까지 꺾어 막았다.
+pub fn rails() -> [Vec<Vec3>; 3] {
+    let edge = |from: f32, to: f32| (0..=((to - from) / 1.1) as usize).map(|n| from + n as f32 * 1.1).chain([to]).map(|f| shore_at(f) + left(f) * WALK[2]).collect::<Vec<_>>();
+    let end = shore_at(SIGHT - OPEN) + left(SIGHT - OPEN) * WALK[2];
+    [edge(5.0, SIGHT - OPEN), vec![end, tower() + (end - tower()).normalize() * (TOWER - 0.2)], edge(WEIR, long()[1])]
+}
+
 /// 물막이가 가로막은 데에서 배의 가운데가 멎는 자리.
 fn berth(n: usize) -> f32 {
     ARMS[n] - HOLD
@@ -330,12 +337,7 @@ pub(crate) fn level(l: &mut Level) {
         let bank: Vec<Vec3> = road.iter().map(|f| off_course(*f, side * (HALF + BANK[0] / 2.0), BANK[1])).collect();
         lane(l, &bank, BANK[0] / 2.0);
     }
-    // 난간길의 바깥쪽 난간. 물탑의 창 앞은 트였다.
-    let edge = |from: f32, to: f32| (0..=((to - from) / 1.1) as usize).map(|n| from + n as f32 * 1.1).chain([to]).map(|f| shore_at(f) + left(f) * WALK[2]).collect::<Vec<_>>();
-    rail(l, &edge(5.0, SIGHT - OPEN), 0.95);
-    let end = edge(5.0, SIGHT - OPEN)[..].last().copied().expect("난간에는 점이 있다");
-    rail(l, &[end, tower() + (end - tower()).normalize() * (TOWER - 0.2)], 0.95);
-    rail(l, &edge(WEIR, long()[1]), 0.95);
+    rails().iter().for_each(|edge| rail(l, edge, 0.95));
     let (door, inward) = out();
     l.disc(door + inward * 2.4, 4.6, 0.0, 1.0);
     stop(l, out(), 4.0);

@@ -1531,6 +1531,27 @@ pub enum Shape {
     // 방0 높은 회랑 (Gal)
     // 방1 조각 맞추는 방 (Puz)
     // 방2 빗물 물길 (Flu)
+    FluTrough,
+    FluTroughB,
+    FluTrestle,
+    FluTie,
+    FluArm,
+    FluYoke,
+    FluLatch,
+    FluHook,
+    FluWedge,
+    FluPaddle,
+    FluStake,
+    FluLeafA,
+    FluLeafB,
+    FluHull,
+    FluBow,
+    FluGate,
+    FluWall,
+    FluWallB,
+    FluJamb,
+    FluCistern,
+    FluRim,
     // 방3 계단 폭포 (Cas)
     // 방4 장미창 다리 (Ros)
 }

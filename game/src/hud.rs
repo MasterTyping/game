@@ -1096,6 +1096,7 @@ fn offer(ui: &mut Ui, world: &World, i: usize, device: Option<Device>, pad: &Bin
                     Deed::Special => &b.special,
                     Deed::Spell => &b.spell,
                     Deed::Next => &b.next,
+                    Deed::Dash => &b.dash,
                     _ => &b.other,
                 };
                 // 짝의 몫이면 장치 위의 표만 남긴다. 고른 원소가 다르면 바꾸는 버튼부터 보인다.
@@ -1164,6 +1165,10 @@ fn handy(world: &World, i: usize) -> Vec<Deed> {
     }
     if p.ground.is_none() {
         return vec![];
+    }
+    if let Some(call) = sim::glass::flume::call(world, i) {
+        use sim::glass::flume::Call;
+        return vec![match call { Call::Strike => Deed::Attack, Call::Dash => Deed::Dash, Call::Hop => Deed::Jump }];
     }
     // 거울 앞에서 바로 얼릴 수도 있다.
     let grip = floor.crystal.lamps.iter().any(|l| light::within(l, p.pos));
