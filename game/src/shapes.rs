@@ -1406,6 +1406,17 @@ pub enum Shape {
     PorBankIn,
     PorSill,
     // 저울 우물
+    ScaPan,
+    ScaRack,
+    ScaScreen,
+    ScaSill,
+    ScaLadle,
+    ScaMelt,
+    ScaArm,
+    ScaArmB,
+    ScaFurnace,
+    ScaGutter,
+    ScaMoulds,
     // 돌 켜는 통
     // 당직 숙소
     // 종탑과 내리막

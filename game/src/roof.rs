@@ -37,7 +37,7 @@ pub(crate) const RIDGES: [Shape; 8] = [VilRidge0, VilRidge1, VilRidge2, VilRidge
 pub const SHADELESS: &[Shape] = &[VilGrassA, VilGrassB, VilGrassC, VilRidge0, VilRidge1, VilRidge2, VilRidge3, VilRidge4, VilRidge5, VilRidge6, VilRidge7, VilCastle, VilCastleCrag, GutFoot, CastleSouth, CastleNorth, CastleNave, CastleCrane];
 
 /// 가늘거나 낮아 사람을 가리지 않으므로 비우지 않는 것. 반만 비우면 불만 허공에 남는다.
-pub const WHOLLY: &[Shape] = &[VilLamp, VilLampGlass, VilShrine];
+pub const WHOLLY: &[Shape] = &[VilLamp, VilLampGlass, VilShrine, ScaLadle, ScaMelt, ScaArm, ScaArmB];
 
 const KIT: &[(Shape, &str)] = &[
     (VilHouse, "VilHouse"),
@@ -133,7 +133,7 @@ pub const WORKS: Works = Works {
 pub fn form(shape: Shape) -> Option<u32> {
     let n = shape as u32;
     match shape {
-        VilLampGlass | VilCastleLights | CastleLights | WellPanes => None,
+        VilLampGlass | VilCastleLights | CastleLights | WellPanes | ScaMelt => None,
         LoftScreen | LoftSides | LoftNetHalf | LoftBale | LoftFloor => Some(NET),
         _ if (GutShellLow as u32..=RidgeTube as u32).contains(&n) || (WellWall0 as u32..=WellBar as u32).contains(&n) => Some(SCAN),
         _ if (VilRidge0 as u32..=VilYard as u32).contains(&n) => Some(EARTH),

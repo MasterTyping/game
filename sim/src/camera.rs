@@ -1184,6 +1184,10 @@ impl World {
             // 길을 따라 스스로 도는 화면은 구역마다 방향이 같아 지킬 것이 없다. 종탑에서는 미끄러지는 화면도 길이 가는 쪽을 본다.
             camera.held &= camera.free.is_none() && self.place() != Place::Belfry && !matches!(own, Some(View::Chase { way: Way::Road(_) | Way::Stairs(_), .. }));
             camera.heading = if !camera.held { dir } else if turned { camera.heading } else { Quat::from_rotation_y(turn(was, camera.dir)) * camera.heading };
+            // 종탑의 멎은 화면에서는 저마다 화면이 바라보는 곳의 벽 쪽이 앞이다. 앞만 눌러도 길의 끝에 닿는다.
+            if let (Place::Belfry, Some(View::Fixed(pose))) = (self.place(), own) {
+                camera.heading = (pose.target + pose.flat() * 11.0 - p.pos).with_y(0.0).normalize_or(dir);
+            }
             // 조금 돌린 동안에는 여전히 좌우로 걷는다.
             if let Some((side, _)) = askew.filter(|(_, by)| *by < ASKEW[1]) {
                 camera.heading = side;
