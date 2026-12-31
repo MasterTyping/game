@@ -54,6 +54,8 @@ const ORB: usize = 40;
 pub const BARS: [f32; 2] = [336.0, 492.0];
 /// 두 창살의 높이와, 첫 창살의 양옆을 막은 격자의 높이. 첫 것은 뒤따르는 눈이 그 밑으로 지날 만큼 높다.
 pub const HIGH: [f32; 3] = [6.4, 5.0, 7.0];
+/// 두 창살과 격자와 문의 집 위로 사람을 막는 높이. 벽을 차며 올라도 그 위에 서지 못한다.
+const SKY: f32 = 15.0;
 /// 허물어진 바깥벽의 안쪽 반지름과 두 끝의 각과 꼭대기.
 pub const WALL: f32 = 21.84;
 pub const WALLED: [f32; 2] = [258.75, 427.5];
@@ -76,15 +78,20 @@ const SPENT: f32 = 0.6;
 const DRAIN: f32 = 180.0;
 /// 쏟아지는 물의 바람이 끊긴 가장자리에서 걷는 사람을 붙드는 거리.
 const GUST: f32 = 2.4;
+/// 물소리를 겹쳐 잇는 틱과, 물소리가 들리는 거리.
+const SURGE: u32 = 72;
+const EARSHOT: f32 = 30.0;
 /// 남은 사람의 길이 다시 어는 틱.
 const KEEP: u32 = 90;
 
-/// `Event::Cue`의 번호: 쓸린 몸, 닫힌 물문, 가라앉은 물통, 멎은 물.
+/// `Event::Cue`의 번호: 쓸린 몸, 닫힌 물문, 가라앉은 물통, 멎은 물, 쏟아지는 물.
 pub mod cue {
     pub const SPLASH: u8 = 32;
     pub const SHUT: u8 = 33;
     pub const TUB: u8 = 34;
     pub const HUSH: u8 = 35;
+    /// 쏟아지는 물의 소리. 여기부터 넷이고 뒤로 갈수록 멀다.
+    pub const ROAR: u8 = 36;
 }
 
 const SHOT: Shot = Shot { back: 8.5, up: 3.8, ahead: 5.0, aim: 1.0, lens: 62.0, solid: true };
@@ -215,13 +222,14 @@ pub(crate) fn level(l: &mut Level) {
     for (n, (a, y)) in [(BARS[0], LOW), (BARS[1], TOP)].into_iter().enumerate() {
         let foot = spot(CASCADE, ROAD_AT, a, y);
         grate(l, LOCKS[n], foot, a, HALF, HIGH[n]);
-        l.blocks.push(Block { center: foot + Vec3::Y * (HIGH[n] + 2.0), half: Vec3::new(HALF, 2.0, 0.35), rot: turn(a), look: Look::Barrier });
+        l.blocks.push(Block { center: foot + Vec3::Y * (HIGH[n] + SKY / 2.0), half: Vec3::new(HALF + 0.5, SKY / 2.0, 0.35), rot: turn(a), look: Look::Barrier });
     }
     for [r0, r1] in LATTICES {
-        across(l, spot(CASCADE, (r0 + r1) / 2.0, BARS[0], LOW - 1.0), BARS[0], (r1 - r0) / 2.0, HIGH[2] + 1.0, Look::Barrier);
+        across(l, spot(CASCADE, (r0 + r1) / 2.0, BARS[0], LOW - 1.0), BARS[0], (r1 - r0) / 2.0, HIGH[2] + SKY, Look::Barrier);
     }
+    let a = (BARS[1] + BEYOND) / 2.0;
+    l.blocks.push(Block { center: spot(CASCADE, ROAD_AT, a, TOP + 7.0 + SKY / 2.0), half: Vec3::new(3.2, SKY / 2.0, 3.2), rot: turn(a), look: Look::Barrier });
     for r in HOUSE {
-        let a = (BARS[1] + BEYOND) / 2.0;
         l.blocks.push(Block { center: spot(CASCADE, r, a, TOP + 3.0), half: Vec3::new(0.2, 4.0, 3.0), rot: turn(a), look: Look::Stage });
     }
     stop(l, out(), HALF);
@@ -293,6 +301,17 @@ fn soaked(w: &World, p: Vec3) -> Option<usize> {
     })
 }
 
+/// 가장 가까운 사람에게 들리는 물소리(0이 가장 크다). 마르는 폭포는 그만큼 멀어진다.
+fn roar(w: &World) -> Option<u8> {
+    let heard = |n: usize| {
+        let left = if n == 0 { 1.0 - w.level.floor.as_ref().map_or(0.0, |f| f.glass.cascade.ebb) } else { 1.0 };
+        let far = w.players.iter().flatten().map(|p| (p.pos - beam(n, TROUGHS[n][0], 0.0)).with_y(0.0).length()).fold(EARSHOT, f32::min);
+        left * (1.0 - far / EARSHOT)
+    };
+    let loud = heard(0).max(heard(1));
+    (loud > 0.0).then_some(((1.0 - loud) * 4.0) as u8)
+}
+
 /// 물보라의 바람이 부는 가장자리에 걸어 온 사람: 가장자리까지의 거리와 물 쪽.
 fn blown(w: &World, p: &Player) -> Option<(f32, Vec3)> {
     let [r, _] = polar(CASCADE, p.pos);
@@ -317,6 +336,11 @@ pub(crate) fn step(w: &mut World) {
     let tick = w.tick;
     let mut cues = vec![];
     let [shut, open] = LOCKS.map(|g| w.level.group_on(g, tick));
+    // 이어 하는 사람에게는 이미 마른 물이다. 다 열린 창살은 저장되므로 물보다 먼저 열려 있으면 되살린 것이다.
+    if shut && w.level.floor_mut().glass.cascade.ebb == 0.0 && w.level.gates.iter().any(|g| g.group == LOCKS[0] && g.t >= 1.0) {
+        let works = &mut w.level.floor_mut().glass.cascade;
+        (works.ebb, works.shown) = (1.0, true);
+    }
     let was = w.level.floor_mut().glass.cascade.ebb;
     if shut && was < 1.0 {
         let now = (was + 1.0 / DRAIN).min(1.0);
@@ -356,6 +380,10 @@ pub(crate) fn step(w: &mut World) {
         }
     }
     cues.extend(w.level.gates.iter().filter(|g| g.group == TUB && g.t > 0.0 && g.t < 0.05).map(|_| (cue::TUB, tub())));
+
+    if tick.is_multiple_of(SURGE) {
+        cues.extend(roar(w).map(|n| (cue::ROAR + n, beam(1, TROUGHS[1][0], 0.0))));
+    }
 
     let wet: [Option<usize>; 2] = std::array::from_fn(|i| soaked(w, w.players[i].as_ref().filter(|p| p.active())?.pos));
     let gust: [Option<(f32, Vec3)>; 2] = std::array::from_fn(|i| blown(w, w.players[i].as_ref().filter(|p| p.active())?));
@@ -470,6 +498,7 @@ mod tests {
     use super::super::tests::{ALL, run, run_room, wake};
     use super::*;
     use crate::RADIUS;
+    use crate::castle::Place;
 
     /// 두 폭포 앞까지 배울 것을 다 배운 사람을 `at`에 세운다.
     fn stand(who: &[usize], at: Vec3, to: Vec3) -> World {
@@ -548,6 +577,57 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// 창살 곁의 벽을 차며 올라도 그 위에 설 데가 없다. 씨앗은 전에 올라섰던 것들이다.
+    #[test]
+    fn nobody_stands_on_the_gates() {
+        for n in [99u32, 258, 390, 505, 565, 569, 662, 722] {
+            let mut seed = n.wrapping_mul(7919) + 91;
+            let mut next = move || { seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223); (seed >> 16) as f32 / 65536.0 };
+            let mut w = wake(&[0], 5, 0.0);
+            w.party.learn(Skill::Water);
+            let exit = n % 2 == 1;
+            let (a, y) = if exit { (486.0, TOP) } else { (331.0, LOW) };
+            w.players[0].as_mut().unwrap().seat(spot(CASCADE, 14.0 + 4.0 * next(), a, y + 0.3) + Vec3::Y * RADIUS, Vec3::X);
+            let lane = if exit { 19.5 } else { 9.5 + 12.0 * next() };
+            let mut now = Input::IDLE;
+            for t in 0..1200u32 {
+                if t % 6 == 0 {
+                    let goal = spot(CASCADE, lane + 2.0 * (next() - 0.5), a + 5.0 + 3.0 * next(), 12.0);
+                    now = Input { jump: next() < 0.6, dash: next() < 0.15, ..Bot::new(&w, 0, w.players[0].as_ref().unwrap()).walk(goal) };
+                }
+                w.step([now, Input::IDLE]);
+                let p = w.players[0].as_ref().unwrap();
+                if p.active() && p.ground.is_some() && p.pos.y > 9.0 {
+                    panic!("{n} t{t} a{:.1} r{:.1} y{:.1}", angle(p.pos), polar(CASCADE, p.pos)[0], p.pos.y);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn dry_stays_dry_when_resumed() {
+        let mut w = wake(&[0], 5, 0.0);
+        w.party.cleared.extend([Place::Roof, Place::Belfry]);
+        let dry = |w: &World| w.level.floor.as_ref().unwrap().glass.cascade.ebb;
+        assert!(run(&mut w, 60 * 40, |w, i| w.bot(i), |w| dry(w) >= 1.0));
+        let mut again = World::new(Level::of(Place::Hub));
+        assert!(again.restore(&w.save()));
+        again.story = false;
+        again.join(0);
+        run(&mut again, 3, |_, _| Input::IDLE, |_| false);
+        assert!(dry(&again) == 1.0 && again.reveal.is_none());
+    }
+
+    #[test]
+    fn the_roar_fades_with_the_water() {
+        let mut w = stand(&[0], spot(CASCADE, ROAD_AT, 324.0, LOW), mirror(1));
+        let near = roar(&w).unwrap();
+        w.level.floor_mut().glass.cascade.ebb = 1.0;
+        assert!(near < roar(&w).unwrap(), "{near}");
+        w.players[0].as_mut().unwrap().seat(spot(CASCADE, ROAD_AT, 380.0, TOP + RADIUS), Vec3::X);
+        assert!(roar(&w).unwrap() <= near);
     }
 
     #[test]

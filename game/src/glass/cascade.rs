@@ -17,7 +17,7 @@ use crate::models::{hex, instance, random};
 use crate::render::{GLOW, Instance, LUCENT, PLAIN, RUNNING};
 use crate::roof::{gutter, put};
 use crate::shapes::Shape::{self, *};
-use crate::sound::{BLOOP, IRON, Note, TAIKO, WIND, WOOD};
+use crate::sound::{BLOOP, IRON, Note, TAIKO, TORRENT, WIND, WOOD};
 use crate::{devices, fx};
 
 /// 이 방의 모형. 차례는 `Shape`의 제 칸과 같다.
@@ -163,9 +163,20 @@ fn armed(rot: Quat) -> Quat {
 
 /// 눈앞의 물은 걷힌다. 폭포를 지나는 화면이 하얗게 막히지 않는다.
 fn clear(world: &World, p: Vec3, wide: f32) -> f32 {
-    world.players.iter().zip(&world.cameras).filter(|(p, _)| p.is_some()).map(|(_, c)| c.pose().eye).map(|eye| {
-        let off = eye - p;
-        ((off.with_y(0.0).length() - wide) / 3.5).clamp(0.0, 1.0)
+    eyes(world).map(|(eye, _)| (((eye - p).with_y(0.0).length() - wide) / 3.5).clamp(0.0, 1.0)).fold(1.0, f32::min)
+}
+
+/// 함께하는 사람마다의 눈과 그 사람의 자리.
+fn eyes(world: &World) -> impl Iterator<Item = (Vec3, Vec3)> {
+    world.players.iter().zip(&world.cameras).filter_map(|(p, c)| Some((c.pose().eye, p.as_ref()?.pos)))
+}
+
+/// `n`번 폭포에서 `z`에 드리운 물막이 남는 정도. 눈이 물막에 다가서면 그 앞의 것이 통째로 걷혀, 물속의 눈도 건너편을 본다. 등 뒤의 것은 짝에게 보이게 남는다.
+fn veil(world: &World, n: usize, z: f32) -> f32 {
+    let back = turn(TROUGHS[n][0]).inverse();
+    eyes(world).map(|(eye, body)| (back * (eye - AXIS[CASCADE]), back * (body - AXIS[CASCADE]))).filter(|(eye, _)| (5.0..SHEET[1] + 3.0).contains(&eye.x)).map(|(eye, body)| {
+        let ahead = (z - eye.z) * (body.z - eye.z).signum();
+        (if ahead > 0.0 { (ahead - 2.6) / 3.0 } else { -ahead - 0.6 }).clamp(0.0, 1.0)
     }).fold(1.0, f32::min)
 }
 
@@ -181,29 +192,33 @@ fn falls(out: &mut Vec<Instance>, world: &World, n: usize, ebb: f32, ice: Option
     }
     let middle = chord(n, a, 0.0);
     let cross = (middle - AXIS[CASCADE]).with_y(0.0).length();
-    let cuts = [9.3, 11.2, cross - 1.8, cross + 1.8, 19.2, 21.8];
+    let cuts = [9.3, 11.2, cross - 1.8, cross - 0.7, cross + 0.7, cross + 1.8, 19.2, 21.8];
+    let veils = [-1.0, 1.0].map(|side| veil(world, n, side * 2.1));
     // 마르는 물은 위가 먼저 끊겨 그 끝이 떨어져 내린다.
     let top = y + 0.72 - (y + 0.72 - level) * ((ebb - 0.25) / 0.75).max(0.0).powi(2);
     for (k, pair) in cuts.windows(2).enumerate() {
         let (r, wide) = ((pair[0] + pair[1]) / 2.0, pair[1] - pair[0] + 0.25);
-        let foot = if k == 2 && ice.is_some() { middle.y + 4.3 } else { level };
+        // 얼음 지붕에 떨어지는 물은 둥근 등마루에서 끝난다.
+        let crest = 1.0 - ((r - cross) / 2.0).powi(2);
+        let foot = if crest > 0.0 && ice.is_some() { middle.y + 4.25 * crest.powf(0.4) - 0.1 } else { level };
         for side in [-1.0, 1.0] {
             let seed = k as u32 * 7 + n as u32 * 31 + u32::from(side > 0.0) * 3;
             // 끊긴 물의 끝은 자락마다 어긋난다.
             let top = top - 2.6 * random(seed + 5) * (ebb * std::f32::consts::PI).sin();
-            let thin = (1.0 - 0.55 * ebb) * (0.86 + 0.14 * random(seed));
+            // 다 떨어져 가는 자락은 옅어지며 사라진다.
+            let thin = ((top - foot) / 4.0).clamp(0.0, 1.0) * (1.0 - 0.55 * ebb) * veils[usize::from(side > 0.0)] * (0.86 + 0.14 * random(seed));
             for (layer, (off, share)) in [(1.86, 0.62), (2.12, 0.46), (2.42, 0.26)].into_iter().enumerate() {
                 let z = side * (off + 0.10 * random(seed + layer as u32));
-                let near = clear(world, on(r, 0.0, z), 1.2);
-                gutter::fall(out, on(r, top - 0.05 * layer as f32, z), rot * Vec3::Z * side, [wide * (1.0 - 0.10 * layer as f32), top - foot], layer as f32 * 37.0 + 11.0 * random(seed), share * thin * near);
+                gutter::fall(out, on(r, top - 0.05 * layer as f32, z), rot * Vec3::Z * side, [wide * (1.0 - 0.10 * layer as f32), top - foot], layer as f32 * 37.0 + 11.0 * random(seed), share * thin);
             }
         }
         // 부서진 물보라. 못과, 물이 스치는 단의 높이에서 인다.
         for m in 0..5u32 {
             let seed = 900 + n as u32 * 100 + k as u32 * 10 + m;
             let part = (time * (0.35 + 0.2 * random(seed)) + random(seed + 1)).fract();
-            let at = on(pair[0] + (pair[1] - pair[0]) * random(seed + 2), GROUND + 0.4 + 2.6 * part, (random(seed + 3) - 0.5) * 6.4);
-            gutter::mist(out, at, 3.2, 0.34 * (1.0 - ebb) * clear(world, at, 1.0), (seed, part));
+            let z = (random(seed + 3) - 0.5) * 6.4;
+            let at = on(pair[0] + (pair[1] - pair[0]) * random(seed + 2), GROUND + 0.4 + 2.6 * part, z);
+            gutter::mist(out, at, 3.2, 0.34 * (1.0 - ebb) * clear(world, at, 1.0) * veils[usize::from(z > 0.0)], (seed, part));
         }
     }
     if let Some(ice) = ice {
@@ -211,12 +226,14 @@ fn falls(out: &mut Vec<Instance>, world: &World, n: usize, ebb: f32, ice: Option
         for side in [-1.0, 1.0] {
             for end in [-1.0, 1.0] {
                 let r = cross + end * 2.0;
-                gutter::fall(out, on(r, middle.y + 3.4, side * 1.9), rot * Vec3::X * end, [1.6, middle.y + 3.4 - level], 19.0, 0.5 * clear(world, on(r, 0.0, side * 1.9), 1.0));
+                gutter::fall(out, on(r, middle.y + 3.4, side * 1.9), rot * Vec3::X * end, [1.6, middle.y + 3.4 - level], 19.0, 0.5 * veils[usize::from(side > 0.0)]);
             }
         }
         let grown = ((world.tick.saturating_sub(ice.born)) as f32 / 24.0).clamp(0.05, 1.0);
         let way = (ice.to - ice.from).with_y(0.0).normalize();
-        out.push(Instance { form: LUCENT, ..instance(CasHood, middle, Quat::from_rotation_y((-way.z).atan2(way.x)), Vec3::new(1.0, grown, 1.0), Vec4::new(0.40, 0.56, 0.64, 0.62), PLAIN) });
+        // 뒤따르는 눈이 지붕에 들 때는 지붕도 비쳐, 내려설 단이 보인다.
+        let near = eyes(world).map(|(eye, _)| ((eye - middle).with_y(0.0).length() - 4.0) / 5.0).fold(1.0, f32::min).max(0.12);
+        out.push(Instance { form: LUCENT, ..instance(CasHood, middle, Quat::from_rotation_y((-way.z).atan2(way.x)), Vec3::new(1.0, grown, 1.0), Vec4::new(0.40, 0.56, 0.64, 0.62 * near), PLAIN) });
     }
     // 물에 젖어 드러난 둘레의 물결
     for m in 0..4u32 {
@@ -334,17 +351,18 @@ pub fn beyond(out: &mut Vec<Instance>) {
     (1..6).for_each(|k| feed(out, k));
 }
 
-/// `Event::Cue(8 * (방 + 1) + n)`의 소리: 쓸린 몸, 내려앉은 물문, 가라앉은 물통, 멎은 물.
+/// `Event::Cue(8 * (방 + 1) + n)`의 소리: 쓸린 몸, 내려앉은 물문, 가라앉은 물통, 멎은 물, 거리마다의 물소리 넷.
 pub const SOUNDS: [super::Sound; 8] = [
     (0.5, &[Note::new(&WIND, 0.0, 0.5, 1500.0, 380.0, 0.8), Note::new(&BLOOP, 0.05, 0.25, 320.0, 130.0, 0.5)]),
     // 핀이 튀고, 널이 홈을 긁고 내려와 문턱을 친다.
     (0.65, &[Note::new(&IRON, 0.0, 0.12, 1100.0, 800.0, 0.5), Note::new(&WOOD, 0.10, 0.3, 160.0, 120.0, 0.4), Note::new(&TAIKO, 0.48, 0.7, 70.0, 42.0, 0.9), Note::new(&WOOD, 0.48, 0.25, 190.0, 140.0, 0.6), Note::new(&WIND, 0.5, 1.9, 900.0, 160.0, 0.6)]),
     (0.5, &[Note::new(&WOOD, 0.0, 0.2, 230.0, 170.0, 0.6), Note::new(&BLOOP, 0.05, 0.3, 240.0, 110.0, 0.5), Note::new(&WOOD, 0.35, 0.2, 260.0, 210.0, 0.5)]),
     (0.4, &[Note::new(&BLOOP, 0.0, 0.15, 620.0, 380.0, 0.4), Note::new(&BLOOP, 0.35, 0.15, 740.0, 430.0, 0.3), Note::new(&BLOOP, 0.9, 0.15, 560.0, 350.0, 0.25)]),
-    super::QUIET,
-    super::QUIET,
-    super::QUIET,
-    super::QUIET,
+    // 쏟아지는 물. 멀수록 작고 낮다.
+    (0.55, &[Note::new(&TORRENT, 0.0, 1.2, 2600.0, 2500.0, 1.0)]),
+    (0.42, &[Note::new(&TORRENT, 0.0, 1.2, 1900.0, 1850.0, 1.0)]),
+    (0.26, &[Note::new(&TORRENT, 0.0, 1.2, 1150.0, 1100.0, 1.0)]),
+    (0.2, &[Note::new(&TORRENT, 0.0, 1.2, 700.0, 680.0, 1.0)]),
 ];
 
 /// `Event::Cue(8 * (방 + 1) + n)`이 난 자리에 피는 빛. `n`은 0에서 7까지다.
