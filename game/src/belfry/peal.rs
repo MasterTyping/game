@@ -7,7 +7,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use glam::{Quat, Vec3};
 use sim::World;
-use sim::belfry::peal::{ARM, BELLS, DRAWN, HATCH, KEYS, LEDGE, MOUTH, PIVOT, SADDLE, TONGUE, angle, docked, lean, pivot, seat};
+use sim::belfry::peal::{BELLS, DRAWN, HATCH, KEYS, LEDGE, MOUTH, PIVOT, SADDLE, TONGUE, angle, docked, lean, pivot, seat};
 use sim::belfry::slope::{self, ARCH, CRASH, GAPS, GLASS, Great, LEAF, PLATE, SHUTTER, SILLS, SKY, at, lie, way};
 use sim::belfry::{AXIS, CROWN, OUTER, PEAL, SHAFT, WALL, WIDE, polar, spot, turn};
 
@@ -99,7 +99,7 @@ pub fn decor(out: &mut Vec<Instance>) {
     for k in 0..6 {
         let s = SKY[0] + 0.6 + (SKY[1] - SKY[0] - 0.6) * (k as f32 + 0.5) / 6.0;
         put(out, SloGlass, at(s, 0.0), lie(way(s)), Vec3::ONE);
-        let warm = hex(0xffa850) * (0.42 + 0.22 * random(k + 18300));
+        let warm = hex(0xffc488) * (3.6 + 1.6 * random(k + 18300));
         out.push(instance(SloPane, at(s, 0.0), lie(way(s)), Vec3::ONE, warm.extend(1.0), GLOW));
     }
     for lane in [-1.0, 1.0] {
@@ -114,7 +114,7 @@ fn flat(s: f32) -> Quat {
 
 /// 길의 옆에 선 널다리의 기둥의 발치.
 fn mast(lane: f32) -> Vec3 {
-    at(LEAF[0], lane * 4.75)
+    at(LEAF[0], lane * 4.62)
 }
 
 fn pier(out: &mut Vec<Instance>, s: f32, side: f32, below: f32) {
@@ -186,9 +186,15 @@ fn keys(out: &mut Vec<Instance>, room: usize, wound: f32) {
         let face = turn(a) * Quat::from_rotation_y(if n == 0 { 0.0 } else { FRAC_PI_2 });
         put(out, BelKey, foot, face, Vec3::ONE);
         put(out, BelCrank, foot + Vec3::Y, face * Quat::from_rotation_z(wound), Vec3::ONE);
-        // 사슬은 마당 밑의 큰 바퀴와 큰 종의 틀로 간다.
-        let to = if n == 0 { spot(room, 1.8, a, WHEEL[0] - PULLEY) } else { spot(room, 0.0, 0.0, CROWN + 10.3) + turn(SHUTTER) * Vec3::new(0.6, 0.0, -4.4) };
-        cord(out, CordChain, foot + Vec3::Y * 1.12, to, 0.9);
+        // 다리의 사슬은 마루 밑으로 내려가 굴대에 감기고, 마당의 사슬은 큰 종의 틀로 간다.
+        let drum = foot + Vec3::Y * 1.12;
+        if n == 0 {
+            let under = drum - Vec3::Y * 2.1;
+            cord(out, CordChain, drum, under, 0.9);
+            cord(out, CordChain, under, spot(room, 0.6, a, under.y), 0.9);
+        } else {
+            cord(out, CordChain, drum, spot(room, 0.0, 0.0, CROWN + 10.3) + turn(slope::FACE) * Vec3::new(0.6, 0.0, -4.4), 0.9);
+        }
     }
 }
 
@@ -196,7 +202,7 @@ fn keys(out: &mut Vec<Instance>, room: usize, wound: f32) {
 fn great(out: &mut Vec<Instance>, room: usize, state: Great, drawn: f32, time: f32) {
     let off = AXIS[room] - AXIS[PEAL];
     let (middle, spun) = slope::center(state);
-    let face = turn(SHUTTER);
+    let face = turn(slope::FACE);
     let rot = match state {
         Great::Hung => face * Quat::from_rotation_x(0.012 * drawn * (time * 23.0).sin()),
         // 한쪽이 먼저 빠져 기울었다가 바로 떨어진다.
@@ -220,7 +226,7 @@ fn great(out: &mut Vec<Instance>, room: usize, state: Great, drawn: f32, time: f
     for (shape, side) in [(PeaYoke, 1.0), (PeaYokeB, -1.0)] {
         // 틀에 걸린 바깥 끝을 축으로 처진다.
         let hold = top + face * Vec3::Z * side * 4.6;
-        let rot = face * Quat::from_rotation_x(side * sag);
+        let rot = face * Quat::from_rotation_x(-side * sag);
         put(out, shape, hold - rot * Vec3::Z * side * 4.6, rot, Vec3::ONE);
     }
     // 종의 고리를 멍에에 동인 밧줄과, 멍에에서 덧문 기둥을 넘어 덧문의 귀를 문 밧줄
@@ -229,14 +235,15 @@ fn great(out: &mut Vec<Instance>, room: usize, state: Great, drawn: f32, time: f
             cord(out, CordRope, middle + off + rot * Vec3::new(0.0, RING - 0.3, z), top + face * Vec3::new(0.0, -0.2 - 4.4 * (sag - 0.02).max(0.0), z), 2.2);
         }
     }
-    let post = |side: f32| spot(room, 22.0, SHUTTER, CROWN) + face * Vec3::new(0.0, JAMB[0], side * JAMB[1]);
+    let gate = turn(SHUTTER);
+    let post = |side: f32| spot(room, 22.0, SHUTTER, CROWN) + gate * Vec3::new(0.0, JAMB[0], side * JAMB[1]);
     for side in [-1.0, 1.0] {
         let from = top + face * Vec3::new(0.3, -0.1 - 3.0 * broken, side * 2.6);
         if broken < 1.0 {
             cord(out, CordRope, from, post(side), 1.6);
         }
-        let wheel = post(side) + face * Vec3::new(0.0, -0.1, -side * 0.35);
-        put(out, BelWheel, wheel, face * Quat::from_rotation_z(broken * 9.0), Vec3::new(0.34, 0.34, 0.8));
+        let wheel = post(side) + gate * Vec3::new(0.0, -0.1, -side * 0.35);
+        put(out, BelWheel, wheel, gate * Quat::from_rotation_z(broken * 9.0), Vec3::new(0.34, 0.34, 0.8));
     }
 }
 
@@ -278,13 +285,13 @@ pub fn still(out: &mut Vec<Instance>, room: usize) {
         let face = turn(a) * Quat::from_rotation_y(-FRAC_PI_2);
         let at = spot(room, WALL - 0.12, a, y);
         put(out, PeaLouvre, at, face, Vec3::ONE);
-        out.push(instance(Box, at + Vec3::Y * 1.95 + turn(a) * Vec3::X * 0.10, face, Vec3::new(2.4, 3.8, 0.02), (hex(0xaebfcc) * 0.75).extend(1.0), GLOW));
+        out.push(instance(Box, at + Vec3::Y * 1.95 + turn(a) * Vec3::X * 0.10, face, Vec3::new(2.4, 3.8, 0.02), (hex(0xc4d2dc) * 1.05).extend(1.0), GLOW));
     }
     // 마당에 올라서는 아귀의 난간
     ring(out, PeaPale, room, MOUTH[1] + 0.2, HATCH, CROWN);
     ring(out, PeaPale, room, MOUTH[0] - 0.2, HATCH, CROWN);
-    spoke(out, PeaPale, room, MOUTH, HATCH[0] - 1.0, CROWN);
-    put(out, PeaFrame, spot(room, 0.0, 0.0, CROWN), turn(SHUTTER), Vec3::ONE);
+    spoke(out, PeaRail, room, MOUTH, HATCH[0] - 1.0, CROWN);
+    put(out, PeaFrame, spot(room, 0.0, 0.0, CROWN), turn(slope::FACE), Vec3::ONE);
     for side in [-1.0, 1.0] {
         put(out, PeaJamb, spot(room, 22.0, SHUTTER, CROWN) + turn(SHUTTER) * Vec3::Z * side * JAMB[1], turn(SHUTTER), Vec3::ONE);
     }
@@ -321,15 +328,15 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         let [_, end] = hinged(out, world, SloLeaf, works.leaves[lane]);
         let arm = mast(side) + Vec3::Y * MAST + flat(LEAF[0]) * Vec3::NEG_Z * side * 0.75;
         put(out, BelWheel, arm, flat(LEAF[0]) * Quat::from_rotation_z(floor.sets[works.leaves[lane]].value * 8.0), Vec3::new(0.30, 0.30, 0.8));
-        cord(out, CordRope, arm, end, 1.4);
+        cord(out, CordRope, arm, end, 0.8);
         // 발판을 밟으면 줄이 천창을 건너 짝의 널다리를 놓아준다.
         let spot = at(PLATE, side * slope::LANE[0]);
         let down = if works.pressed[lane] { 0.11 } else { 0.0 };
         put(out, SloPlate, spot - Vec3::Y * down, lie(way(PLATE)), Vec3::ONE);
         let eye = at(PLATE, side * (GLASS[0] + 0.12)) + Vec3::Y * (GLASS[1] + 0.25);
         let other = mast(-side) + Vec3::Y * MAST + flat(LEAF[0]) * Vec3::Z * side * 0.75;
-        cord(out, CordRope, spot + flat(PLATE) * Vec3::NEG_Z * side * 0.72 - Vec3::Y * down, eye, 1.0);
-        cord(out, CordRope, eye - Vec3::Y * down, other, 1.0);
+        cord(out, CordRope, spot + flat(PLATE) * Vec3::NEG_Z * side * 0.72 - Vec3::Y * down, eye, 0.6);
+        cord(out, CordRope, eye - Vec3::Y * down, other, 0.6);
     }
     // 구르는 종에 튄 돌이 달리는 사람을 앞지른다. 등 뒤의 종이 얼마나 가까운지 알린다.
     if let Great::Rolling(s) = works.great {
@@ -354,10 +361,10 @@ pub const SOUNDS: [super::Sound; 8] = [
     (0.32, &[Note::new(&IRON, 0.0, 0.05, 420.0, 380.0, 0.5), Note::new(&WOOD, 0.01, 0.06, 180.0, 150.0, 0.7), Note::new(&IRON, 0.09, 0.04, 500.0, 450.0, 0.3)]),
     (0.6, &[Note::new(&IRON, 0.0, 0.10, 260.0, 230.0, 0.8), Note::new(&WOOD, 0.0, 0.10, 140.0, 95.0, 1.2), Note::new(&WOOD, 0.13, 0.08, 220.0, 170.0, 0.6)]),
     (0.55, &[Note::new(&WOOD, 0.0, 0.09, 95.0, 130.0, 1.0), Note::new(&WOOD, 0.10, 0.09, 120.0, 165.0, 0.9), Note::new(&HISS, 0.04, 0.22, 700.0, 1100.0, 0.30), Note::new(&WOOD, 0.22, 0.09, 140.0, 190.0, 0.8)]),
-    (0.95, &[Note::new(&WOOD, 0.0, 0.16, 300.0, 70.0, 1.5), Note::new(&HISS, 0.0, 0.20, 2600.0, 500.0, 0.9), Note::new(&WOOD, 0.07, 0.12, 210.0, 60.0, 1.2), Note::new(&IRON, 0.12, 0.20, 210.0, 170.0, 0.5)]),
-    (1.0, &[Note::new(&TAIKO, 0.0, 0.8, 62.0, 34.0, 1.5), Note::new(&IRON, 0.0, 0.5, 118.0, 104.0, 0.8), Note::new(&HISS, 0.0, 0.5, 1200.0, 200.0, 0.7), Note::new(&WOOD, 0.05, 0.14, 130.0, 60.0, 1.0)]),
+    (0.7, &[Note::new(&WOOD, 0.0, 0.16, 300.0, 70.0, 1.5), Note::new(&HISS, 0.0, 0.20, 2600.0, 500.0, 0.9), Note::new(&WOOD, 0.07, 0.12, 210.0, 60.0, 1.2), Note::new(&IRON, 0.12, 0.20, 210.0, 170.0, 0.5)]),
+    (0.7, &[Note::new(&TAIKO, 0.0, 0.8, 62.0, 34.0, 1.5), Note::new(&IRON, 0.0, 0.5, 118.0, 104.0, 0.8), Note::new(&HISS, 0.0, 0.5, 1200.0, 200.0, 0.7), Note::new(&WOOD, 0.05, 0.14, 130.0, 60.0, 1.0)]),
     (0.55, &[Note::new(&TAIKO, 0.0, 0.35, 48.0, 40.0, 1.0), Note::new(&HISS, 0.02, 0.30, 500.0, 280.0, 0.5), Note::new(&IRON, 0.14, 0.12, 130.0, 112.0, 0.3)]),
-    (0.8, &[Note::new(&TAIKO, 0.0, 0.35, 90.0, 50.0, 1.1), Note::new(&WOOD, 0.0, 0.14, 170.0, 80.0, 1.3), Note::new(&HISS, 0.01, 0.25, 1500.0, 400.0, 0.5)]),
+    (0.62, &[Note::new(&TAIKO, 0.0, 0.35, 90.0, 50.0, 1.1), Note::new(&WOOD, 0.0, 0.14, 170.0, 80.0, 1.3), Note::new(&HISS, 0.01, 0.25, 1500.0, 400.0, 0.5)]),
     (0.55, &[Note::new(&IRON, 0.0, 0.12, 300.0, 240.0, 0.9), Note::new(&WOOD, 0.02, 0.08, 150.0, 110.0, 0.8), Note::new(&HISS, 0.08, 0.35, 900.0, 1700.0, 0.35)]),
 ];
 
@@ -401,6 +408,7 @@ pub fn bare(p: Vec3) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sim::belfry::peal::ARM;
 
     /// 모형의 지렛대 끝이 규칙의 안장을 받치고, 사슬은 늘 도르래 밑에 있다.
     #[test]

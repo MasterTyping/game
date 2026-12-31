@@ -269,7 +269,7 @@ def pane():
     for k in range(4):
         x = -long / 2 + long / 4 * (k + 0.5)
         for size, at in (((long / 4 - 0.08, 0.02, 2 * GLASS - 0.16), (x, TALL - 0.05, 0)), ((long / 4 - 0.08, 0.98, 0.02), (x, 0.74, GLASS - 0.06)), ((long / 4 - 0.08, 0.98, 0.02), (x, 0.74, -GLASS + 0.06))):
-            m.append(v.refine(v.block(*size, "Brass"), 0.35).move(*at).tint(g.dice.uniform(0.45, 1.0)))
+            m.append(v.refine(v.block(*size, "Slate"), 0.35).move(*at).tint(g.dice.uniform(0.45, 1.0)))
     m = join(m)
     g.blend(m, b.ease(-0.3, 0.9, g.solid_noise(m.p, 1.6, 77)), (0.45, 0.42, 0.40))
     return m
@@ -285,9 +285,10 @@ def leaf():
 
 
 def mast():
-    """널다리의 줄이 넘어가는 기둥. 길의 바깥쪽에 서고 밑이 y 0이다. 도르래는 y 4.7에 +z 쪽으로 0.5 나와 걸린다."""
+    """널다리의 줄이 넘어가는 기둥. 길의 바깥쪽에 서고 밑은 지붕 밑에서 뻗어 나온 두 들보에 끼웠고 y 0이 지붕이다. 도르래는 y 4.7에 +z 쪽으로 0.5 나와 걸린다."""
     m = [beam((0, -0.8, 0), (0, 5.2, 0), 0.30, 0.32, "Oak", (1, 0, 0), 2), beam((0, 5.0, -0.3), (0, 5.0, 1.1), 0.22, 0.22, "Oak", detail=1), beam((0, 3.9, 0.05), (0, 4.9, 0.85), 0.14, 0.16, "Dark", (1, 0, 0), 1)]
-    m += [block(0.38, 0.12, 0.40, "Iron").move(0, y, 0) for y in (0.3, 3.8)] + [stone(0.7, 0.4, 0.7, 70, 0.04, 0.14, 7).move(0, 0.02, 0)]
+    m += [block(0.38, 0.12, 0.40, "Iron").move(0, y, 0) for y in (0.3, 3.8)]
+    m += [beam((x, -0.26, -0.45), (x, -0.26, 2.2), 0.22, 0.26, "Oak", detail=1) for x in (-0.28, 0.28)] + [beam((0, 1.3, 0.02), (0, -0.1, 0.85), 0.16, 0.16, "Dark", (1, 0, 0), 1), block(0.86, 0.10, 0.34, "Iron").move(0, -0.10, 0)]
     return g.aged(v.refine(join(m), 0.8), 2540, moss=0.3, far=0.6, rays=12, dark=0.3)
 
 
@@ -315,9 +316,9 @@ def arch():
         q = math.pi * (k + 0.5) / count
         long, r = math.pi * (half + 0.45) / count, half + 0.46
         tall = 1.05 if k == count // 2 else 0.90
-        m.append(stone(1.78 + 0.16 * (k % 2), tall, long * 1.02, 110, 0.04, 0.15, 9, "Mossy" if g.dice.random() < 0.3 else "Hewn").spin(math.degrees(math.pi / 2 - q), "x").move(0, spring + r * math.sin(q), -r * math.cos(q)))
-    for row in range(8):  # 홍예 위의 막돌과 갓돌
-        y = spring + 0.3 + 0.62 * row
+        m.append(stone(1.78 + 0.16 * (k % 2), tall, long * 1.02, 110, 0.04, 0.15, 9, "Mossy" if g.dice.random() < 0.3 else "Hewn").spin(math.degrees(q - math.pi / 2), "x").move(0, spring + r * math.sin(q), -r * math.cos(q)))
+    for row in range(9):  # 홍예 위의 막돌과 갓돌
+        y = spring + 0.3 + 0.585 * row
         for s in (-1, 1):
             inner = math.sqrt(max((half + 0.92) ** 2 - (y - spring) ** 2, 0)) - 0.12
             if 5.3 - inner > 0.25:

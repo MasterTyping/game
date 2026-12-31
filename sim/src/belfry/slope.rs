@@ -48,7 +48,9 @@ const TOPPLE: u32 = 60;
 
 /// 구를 때의 반지름과, 매달렸다 떨어진 자리(길에서 잰 거리. 마당의 한가운데다).
 pub const ROUND: f32 = 4.0;
-pub const LANDS: f32 = -17.0;
+pub const LANDS: f32 = -28.85;
+/// 큰 종의 틀이 트인 쪽. 오르는 아귀가 덧문과 큰 종 사이에 뚫려 있어, 종은 이쪽으로 나와 마당을 돌아 덧문으로 간다.
+pub const FACE: f32 = -46.0;
 /// 멍에가 부러져 부딪칠 때까지와, 구르기 시작할 수 있을 때까지의 틱.
 pub const CRASH: u32 = 74;
 pub const FALL: u32 = 150;
@@ -110,6 +112,9 @@ pub static LINE: LazyLock<Vec<Vec3>> = LazyLock::new(|| {
     line
 });
 
+/// 큰 종이 마당의 한가운데에서 아귀를 비켜 덧문까지 구르는 길. 뒤의 것이 `LINE`의 처음이다.
+static COURT: LazyLock<Vec<Vec3>> = LazyLock::new(|| curve(&[[0.0, FACE], [6.0, FACE], [12.0, -43.0], [16.2, -31.0], [17.2, -16.0], [16.6, -3.0], [17.0, SHUTTER]].map(|[r, a]| spot(PEAL, r, a, CROWN)), 12));
+
 /// 길의 점마다 처음에서 잰 거리.
 static FAR: LazyLock<Vec<f32>> = LazyLock::new(|| {
     let mut far = 0.0;
@@ -120,18 +125,33 @@ pub fn length() -> f32 {
     FAR[FAR.len() - 1]
 }
 
-/// 길에서 잰 거리 `s`의 앞쪽. 비탈을 따라 기운다.
-pub fn way(s: f32) -> Vec3 {
+/// 길에서 잰 거리 `s`의 자리와 앞쪽. 0보다 작으면 종이 구르는 마당의 길이다.
+fn on(s: f32) -> (Vec3, Vec3) {
+    if s < 0.0 {
+        let mut left = -s;
+        for p in COURT.windows(2).rev() {
+            let long = p[0].distance(p[1]);
+            if left <= long {
+                return (p[1].lerp(p[0], left / long), (p[1] - p[0]).normalize());
+            }
+            left -= long;
+        }
+        return (COURT[0], (COURT[1] - COURT[0]).normalize());
+    }
     let n = FAR.partition_point(|f| *f <= s).clamp(1, LINE.len() - 1);
-    (LINE[n] - LINE[n - 1]).normalize()
+    let ahead = (LINE[n] - LINE[n - 1]).normalize();
+    (LINE[n - 1] + ahead * (s - FAR[n - 1]).min(FAR[n] - FAR[n - 1]), ahead)
 }
 
-/// 길에서 잰 거리 `s`에서 오른쪽으로 `side`만큼 비킨 자리. 0보다 작으면 마당의 가운데 쪽이다.
+/// 길에서 잰 거리 `s`의 앞쪽. 비탈을 따라 기운다.
+pub fn way(s: f32) -> Vec3 {
+    on(s).1
+}
+
+/// 길에서 잰 거리 `s`에서 오른쪽으로 `side`만큼 비킨 자리.
 pub fn at(s: f32, side: f32) -> Vec3 {
-    let n = FAR.partition_point(|f| *f <= s).clamp(1, LINE.len() - 1);
-    let ahead = way(s);
-    let on = if s < 0.0 { LINE[0] + ahead.with_y(0.0).normalize() * s } else { LINE[n - 1] + ahead * (s - FAR[n - 1]).min(FAR[n] - FAR[n - 1]) };
-    on + ahead.with_y(0.0).normalize().cross(Vec3::Y) * side
+    let (p, ahead) = on(s);
+    p + ahead.with_y(0.0).normalize().cross(Vec3::Y) * side
 }
 
 /// `p`가 길의 어디쯤인지: 처음에서 잰 거리와 오른쪽으로 비킨 만큼.
@@ -459,6 +479,24 @@ mod tests {
             assert!(bend < 1.0 / 6.0 && ahead.y > -0.4, "{s} {bend} {}", ahead.y);
             let [back, side] = along(at(s, 2.0));
             assert!((back - s).abs() < 0.8 && (side - 2.0).abs() < 0.2, "{s} {back} {side}");
+        }
+    }
+
+    /// 떨어진 종은 마당의 한가운데에서 나와, 오르는 아귀에 빠지지도 틀의 다리에 걸리지도 않고 덧문에 이른다.
+    #[test]
+    fn the_bell_rolls_round_the_hatch() {
+        use super::super::peal::{HATCH, MOUTH, posts};
+        let long: f32 = COURT.windows(2).map(|p| p[0].distance(p[1])).sum();
+        assert!((long + LANDS).abs() < 0.3 && COURT[COURT.len() - 1].distance(LINE[0]) < 0.1, "{long}");
+        for s in (0..=28).map(|s| -s as f32) {
+            // 누운 종은 옆으로 길다. 바닥에 닿는 것은 그 가운데의 줄이다.
+            for side in [-2.8, 0.0, 2.8] {
+                let p = at(s, side);
+                let [r, a] = polar(PEAL, p);
+                let hole = (MOUTH[0]..MOUTH[1]).contains(&r) && (HATCH[0]..HATCH[1]).contains(&((a + 180.0).rem_euclid(360.0) - 180.0));
+                assert!(!hole && r < 21.0, "{s} {side} {r} {a}");
+                assert!(posts().iter().all(|q| q.with_y(0.0).distance(p.with_y(0.0)) > 0.6), "{s} {side}");
+            }
         }
     }
 
