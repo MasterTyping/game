@@ -301,7 +301,7 @@ pub(crate) fn step(w: &mut World) {
 }
 
 /// 홍예 안에서 홀의 끝을 본다. 처음에는 꺼져 있다.
-const GAZE: View = View::glide([Vec3::new(-335.6, 24.9, 0.6), Vec3::new(-335.0, 24.7, 0.3)], [Vec3::new(-320.0, 22.8, 0.4), Vec3::new(-320.0, 23.0, 0.3)]);
+const GAZE: View = View::glide([Vec3::new(-338.0, 25.0, 0.6), Vec3::new(-337.0, 24.8, 0.3)], [Vec3::new(-320.0, 22.8, 0.4), Vec3::new(-320.0, 23.0, 0.3)]);
 
 /// 돌아온 사람이 안쪽에 있으면 빗장이 들리고, 다 들리면 창살이 오른다. 처음의 회랑으로 가는 지름길이다.
 fn unbar(w: &mut World) {
