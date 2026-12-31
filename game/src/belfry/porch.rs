@@ -4,7 +4,7 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 
 use glam::{Quat, Vec3};
 use sim::World;
-use sim::belfry::porch::{BANKS, BELL, BROAD, FLIGHTS, HANGS, KEYS, LANES, RACK, RING, SHAFT_AT, SLIP, STAND, lifts, stand};
+use sim::belfry::porch::{BANKS, BELL, BROAD, FLIGHTS, HANGS, KEYS, LANES, LOOSE, RACK, RING, SHAFT_AT, SLIP, STAND, lifts, stand};
 use sim::belfry::{AXIS, FLIGHT, GATE, PORCH, STOREY, UPPER, WALL, mirror, spot, turn};
 #[cfg(test)]
 use sim::belfry::{between, polar};
@@ -64,6 +64,7 @@ pub fn decor(out: &mut Vec<Instance>) {
     let way = (BANKS[0][1] - BANKS[0][0]).normalize();
     put(out, VilArch, BANKS[0][0] + way * 0.2, Quat::from_rotation_y((-way.x).atan2(-way.z)), Vec3::ONE);
     put(out, PorRack, spot(PORCH, RACK[0], RACK[1], 0.0), turn(RACK[1]), Vec3::ONE);
+    out.last_mut().unwrap().color *= Vec3::splat(2.2).extend(1.0);
     // 천장의 두 들보와 거기에 매단 등
     put(out, PorGantry, axis, Quat::IDENTITY, Vec3::ONE);
     for at in HUNG {
@@ -134,6 +135,8 @@ fn bell(out: &mut Vec<Instance>, room: usize, sunk: f32, sway: f32) -> Vec3 {
     // 앉으며 조금 기운다.
     let lean = ((sunk - 0.97) / 0.03).clamp(0.0, 1.0) * 0.035;
     put(out, BelBell, top, Quat::from_rotation_z(lean) * Quat::from_rotation_x(sway) * Quat::from_rotation_y(0.6), Vec3::splat(BELL));
+    // 오래 묵은 청동이라 새 놋쇠처럼 번쩍이지 않는다.
+    out.last_mut().unwrap().color *= Vec3::new(0.60, 0.56, 0.50).extend(1.0);
     top
 }
 
@@ -250,7 +253,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     devices::cord(out, CordChain, ring, spot(PORCH, r, a, y - 0.1), 1.5);
     let topple = ((since - SLIP as f32 + 10.0) / 22.0).clamp(0.0, 1.0).powi(2) * 1.42;
     let foot = spot(PORCH, r - 0.55, a + 0.0, STOREY);
-    let up = turn(a) * Quat::from_rotation_x(-0.05 - topple) * Vec3::Y * (LOAD[0] - 1.33 - STOREY);
+    let up = turn(a) * Quat::from_rotation_x(-0.05 - 0.09 * (since / LOOSE as f32).min(1.0) - topple) * Vec3::Y * (LOAD[0] - 1.33 - STOREY);
     beam(out, foot, foot + up, 0.42);
     // 큰 문의 틈으로 새는 불빛. 문이 들리면 밝아진다.
     for (k, z) in [-1.1, 0.0, 1.1].into_iter().enumerate() {
@@ -275,13 +278,15 @@ pub fn glow(world: &World, t: f32, mood: &mut Mood, lamps: &mut Vec<Lamp>) {
     let axis = AXIS[PORCH];
     // 둑길에서 드는 데와 두 창으로 안개 낀 낮빛이 번진다.
     let inside = world.players.iter().flatten().map(|p| ((24.0 - p.pos.with_y(0.0).distance(axis)) / 6.0).clamp(0.0, 1.0)).fold(0.0, f32::max);
-    mood.low *= 1.0 + 0.6 * inside;
-    mood.high *= 1.0 + 0.8 * inside;
+    mood.low *= 1.0 + 1.0 * inside;
+    mood.high *= 1.0 + 1.3 * inside;
     let warm = Vec3::new(1.0, 0.68, 0.36);
     let mut light = |at: Vec3, radius: f32, color: Vec3| lamps.push(Lamp { at, radius, color, seed: at.x + at.z });
     for at in HUNG {
         light(axis + at - Vec3::Y * 0.8, 19.0, warm * 60.0);
     }
+    // 종 앞의 등은 놋쇠에 되비쳐 통의 한가운데를 넓게 비춘다.
+    light(axis + Vec3::new(-7.0, 6.4, 0.0), 32.0, warm * 120.0);
     for a in DOORWAY {
         light(spot(PORCH, 19.4, a, STOREY + 3.0), 13.0, warm * 26.0);
     }

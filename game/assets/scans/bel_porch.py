@@ -107,6 +107,13 @@ def sill():
             cut = g.split(3.8, 0.8, 1.5) - 1.9
             m += [b.hung(stone(x1 - x0 - 0.014, h - 0.012, r1 - r0 - 0.014, 90, 0.04, 0.15, 8, "Mossy" if g.dice.random() < 0.15 else "Hewn").move((x0 + x1) / 2, y + h / 2, 0), 0, 0, (r0 + r1) / 2) for x0, x1 in zip(cut, cut[1:])]
         y += h
+    for k in range(5):  # 옆에 붙은 다섯 단. 벽을 따라 +z로 내려간다
+        top = 1.8 - 0.4 * k
+        n = math.ceil(top / 0.65)
+        cut = 18.2 + g.split(3.2, 0.8, 1.4)
+        m += [stone(x1 - x0 - 0.012, top / n - 0.010, 0.74, 90, 0.04, 0.12, 8, "Mossy" if g.dice.random() < 0.2 else "Hewn").move((x0 + x1) / 2, top / n * (c + 0.5), 1.9 + 0.72 * (k + 0.5)) for c in range(n) for x0, x1 in zip(cut, cut[1:])]
+    # 돌은 뒤가 비었다. 턱보다 넓은 단의 뒤를 막는다
+    m.append(skinned(v.refine(v.block(3.1, 1.74, 0.3), 0.7), "Rubble").move(19.8, 0.87, 2.06))
     m.append(b.hung(skinned(v.refine(v.block(3.7, 1.9, 2.3), 0.7), "Rubble").tint(0.4).move(0, 0.95, 0), 0, 0, 20.2))
     return b.finish(m, 2180)
 
