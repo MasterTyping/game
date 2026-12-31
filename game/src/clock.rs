@@ -53,6 +53,10 @@ fn lone(world: &World, room: usize, on: bool) -> [bool; 2] {
 /// `i`가 지금 선 자리에서 감을 태엽. 짝의 것은 누구도 대신 감지 않아 뒤는 늘 꺼져 있다.
 pub fn springs(world: &World, i: usize) -> [bool; 2] {
     use sim::clock as rules;
+    // 새 종탑에서는 방의 규칙이 저마다 적어 준다.
+    if let Some(floor) = world.level.floor.as_ref().filter(|f| f.place == Place::Belfry) {
+        return [floor.belfry.keys[i], false];
+    }
     let (Some(floor), Some(p)) = (world.level.floor.as_ref().filter(|f| f.place == Place::Clock), &world.players[i]) else { return [false; 2] };
     let room = floor.room(p.pos);
     let (works, x, y) = (&floor.clock, p.pos.x - SPANS[room][0], p.pos.y - RADIUS);
