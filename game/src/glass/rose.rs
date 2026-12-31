@@ -87,7 +87,7 @@ fn pier(out: &mut Vec<Instance>, top: Vec3, r: f32, seed: u32) {
     let lay = |k: u32| turn(45.0 * k as f32 + 22.5 * (seed % 2) as f32);
     for n in 0..((top.y - GROUND) / 5.6).ceil() as u32 {
         for k in 0..8 {
-            let worn = random(seed * 91 + n * 8 + k) < 0.4;
+            let worn = random(seed * 91 + n * 8 + k) < 0.22;
             put(out, if worn { RosPier1 } else { RosPier0 }, top - Vec3::Y * (0.30 + 5.6 * (n + 1) as f32), lay(k), Vec3::new(wide, 1.0, wide));
         }
     }

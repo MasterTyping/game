@@ -76,7 +76,7 @@ def pier(kind):
     """본당 기둥의 겉 45도, 반지름 5에 높이 5.6. 가운데에 가는 기둥이 붙었다. 1은 가는 기둥이 떨어져 나간 데다."""
     seed = 7000 + 40 * kind
     p, w = g.arc(5.0, -22.6, 22.6)
-    m = wall((p, w), 0.0, lambda s: 5.62, seed, worn(seed + 3, (0.62, 0.40)[kind]))
+    m = wall((p, w), 0.0, lambda s: 5.62, seed, worn(seed + 3, (1.5, 0.45)[kind]))
     # 층이 바뀌는 자리의 띠돌
     m += [b.hung(stone(1.30, 0.30, 0.44, 40, 0.03, 0.10, 6), -15 + 15 * k, 5.52, 4.97) for k in range(3)]
     y = 0.0
@@ -87,7 +87,9 @@ def pier(kind):
         if kind == 0 or g.dice.random() < 0.35:
             m.append(drum([(0, 0.44), (h - 0.015, 0.44)], 12, "Hewn").move(5.02 + g.dice.uniform(-0.02, 0.02), y, 0).tint(g.dice.uniform(0.7, 0.95)))
         y += h
-    return finish([well.stained(join(m), seed + 5, -30)], seed + 7, 1.0, moss=0.35, soot=0.12)
+    out = finish([well.stained(join(m), seed + 5, -30)], seed + 7, 1.0, moss=0.35, soot=0.12)
+    out.c = np.clip(out.c * 1.35, 0, 1)  # 달을 등진 겉이라 밝은 돌로 짓는다
+    return out
 
 
 def head():

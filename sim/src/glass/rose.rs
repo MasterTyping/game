@@ -126,7 +126,7 @@ pub static LINES: LazyLock<Vec<[Vec<Vec3>; 2]>> = LazyLock::new(|| {
     // 두 거울을 왼쪽으로 비켜 간다.
     let aside = onward(1).cross(Vec3::Y);
     road.extend([b - aside * 1.2, b + onward(1) * 2.6 - aside * 1.6, b + onward(1) * (PILLARS[1].1 - 0.2) - aside * 0.5, c - onward(1) * (PILLARS[2].1 - 0.2) - aside * 0.9]);
-    road.extend(curve(&[front(0.9, 3.4, c.y), front(2.6, 1.7, c.y), front(4.4, 0.5, c.y), front(6.6, 0.0, c.y), front(9.4, 0.3, c.y), front(10.4, 2.2, c.y), front(10.4, 4.6, c.y), front(10.5, 6.7, c.y), front(11.3, 8.0, c.y), front(DOOR[3], DOOR[0], c.y)], 4));
+    road.extend(curve(&[front(0.9, 3.4, c.y), front(2.6, 1.7, c.y), front(4.4, 0.3, c.y), front(6.6, -0.5, c.y), front(8.8, -0.6, c.y), front(10.3, 0.4, c.y), front(10.7, 2.4, c.y), front(10.5, 4.6, c.y), front(10.5, 6.7, c.y), front(11.3, 8.0, c.y), front(DOOR[3], DOOR[0], c.y)], 4));
     vec![line(road)]
 });
 pub static ROAD: LazyLock<&'static [Vec3]> = LazyLock::new(|| &LINES[0][0]);
@@ -170,7 +170,7 @@ pub(crate) fn lanterns() -> Vec<Vec3> {
 
 pub(crate) fn lamps() -> Vec<Vec3> {
     let top = PILLARS.map(|p| p.0.y);
-    vec![super::beside(&STEPS, 1.25)[10], from(0, 4.2, 120.0, top[0]), from(1, 3.9, 95.0, top[1]), front(3.4, -3.3, top[2]), front(11.4, -2.9, top[2]), front(11.5, 10.1, top[2])]
+    vec![super::beside(&STEPS, 1.25)[10], from(0, 4.3, 84.0, top[0]), from(1, 3.9, 95.0, top[1]), front(3.4, -3.3, top[2]), front(11.4, -2.9, top[2]), front(11.5, 10.1, top[2])]
 }
 
 /// 창과 나란한 상자. 셋 다 두 끝이다.
@@ -459,6 +459,9 @@ pub(crate) fn bot(w: &World, i: usize) -> Option<Input> {
         } else if n > 4.6 {
             // 창 앞까지 먼저 갔으면 다리로 되돌아온다.
             Some(b.walk(front(if left.abs() > 1.2 { 10.0 } else { 3.6 }, 0.0, 0.0)))
+        } else if !lamps[1].grips[i] && (p.pos - PILLARS[2].0).with_y(0.0).length() > 4.3 {
+            // 언 빛의 끝을 딛고는 거울을 잡지 못한다.
+            Some(b.walk(front(-0.7, 1.6, 0.0)))
         } else if i == 0 || !mate {
             Some(swing(&b, &lamps[1], center()))
         } else {
@@ -489,6 +492,7 @@ mod tests {
     use super::super::tests::{ALL, run, wake};
     use super::*;
     use crate::RADIUS;
+    use crate::castle::Place;
 
     fn feet(w: &World, i: usize) -> Vec3 {
         w.players[i].as_ref().unwrap().pos - Vec3::Y * RADIUS
@@ -530,11 +534,17 @@ mod tests {
     #[test]
     fn water_at_my_own_feet_lifts_the_stone() {
         let mut w = wake(&[0], 7, 0.0);
-        put(&mut w, 0, stone(STONE[1]), PILLARS[1].0);
         w.step([Input::IDLE; 2]);
+        // 기둥의 가장자리에서부터 누를 버튼이 뜨고, 물을 머금은 뒤에는 뜨지 않는다.
+        put(&mut w, 0, PILLARS[0].0 + onward(0) * 4.2, stone(0.0));
+        (0..8).for_each(|_| w.step([Input::IDLE; 2]));
+        assert!(thirsty(&w, 0));
+        put(&mut w, 0, stone(STONE[1]), PILLARS[1].0);
+        (0..8).for_each(|_| w.step([Input::IDLE; 2]));
+        assert!(thirsty(&w, 0));
         assert!(root(&w).is_some_and(|(y, fed)| !fed && (y - STONE[1]).abs() < 0.1));
         assert!(run(&mut w, 60 * 4, |_, i| Input { spell: i == 0, ..Input::IDLE }, |w| root(w).unwrap().0 > STONE[2] - 0.1), "{:?} {}", root(&w), feet(&w, 0));
-        assert!((feet(&w, 0).y - STONE[2]).abs() < 0.3);
+        assert!((feet(&w, 0).y - STONE[2]).abs() < 0.3 && !thirsty(&w, 0));
         // 물이 마르면 도로 내려와 뒤에 온 사람을 기다린다.
         assert!(run(&mut w, 60 * 20, |_, _| Input::IDLE, |w| root(w).unwrap().0 < STONE[1] + 0.1));
     }
@@ -573,7 +583,23 @@ mod tests {
         assert_eq!(w.falls, 0);
     }
 
-    /// 켜진 창은 이어 해도 켜져 있고, 두 사람은 한 줄로 서서 겹친 뒤에 문으로 나간다.
+    /// 켜고 떠난 창은 이어 해도 켜져 있고, 문이 열려 있고, 남은 길도 얼어 있다.
+    #[test]
+    fn a_lit_window_stays_lit() {
+        let mut w = wake(&[0], 9, 0.0);
+        assert!(run(&mut w, 60 * 60, |w, i| w.bot(i), |w| w.level.gates.iter().any(|g| g.group == WAKE && g.t >= 1.0)));
+        w.party.cleared.extend([Place::Roof, Place::Belfry]);
+        let mut again = World::new(Level::of(Place::Hub));
+        assert!(again.restore(&w.save()));
+        again.story = false;
+        again.join(0);
+        (0..3).for_each(|_| again.step([Input::IDLE; 2]));
+        assert!(again.level.floor.as_ref().unwrap().glass.rose.lit.is_some_and(|t| t > 1000));
+        assert!(light::of(&again, ROSE).1[0].ice.as_ref().is_some_and(|ice| ice.until == u32::MAX));
+        assert!(run(&mut again, 60 * 30, |w, i| w.bot(i), |w| w.room() != Some(ROSE)));
+    }
+
+    /// 두 사람은 한 줄로 서서 겹친 뒤에, 난간에 걸리지 않고 곧장 문으로 나간다.
     #[test]
     fn two_shadows_become_one() {
         for players in ALL {
@@ -584,7 +610,7 @@ mod tests {
             for (at, mark) in spots.iter().zip(MARKS) {
                 assert!((at[0] - mark).abs() < 0.2 && at[1].abs() < 0.2, "{players:?} {spots:?}");
             }
-            assert!(run(&mut w, 60 * 20, |w, i| w.bot(i), |w| w.room() != Some(ROSE)), "{players:?}");
+            assert!(run(&mut w, 60 * 4, |w, i| w.bot(i), |w| w.room() != Some(ROSE)), "{players:?}");
             assert_eq!(w.falls, 0);
         }
     }
