@@ -1,4 +1,4 @@
-//! 다섯째 방 "용마루 달리기". 너새의 탑을 한 바퀴 감은 성벽 회랑의 지붕 위로, 기와를 나르던 세 가닥 썰매길을 타고 내려갔다가 다시 솟아 탑의 문에 닿는다.
+//! 다섯째 방 "용마루 달리기". 너새의 탑을 한 바퀴 감은 성벽 회랑의 지붕 위로, 기와를 나르던 세 가닥 썰매길을 타고 내려갔다가 다시 솟아 탑의 문에 닿는다. 문으로 들어가 탑 속을 오르면 그 지붕이 너새의 무대다.
 //!
 //! 목표는 처음 선 자리에서 마주 보이는 탑의 켜진 문이고, 달리는 내내 왼쪽에 있다. 장치의 규칙은 하나다: 바람바퀴를 불면 밧줄이 짝 앞의 창살을 든다.
 //! 타는 규칙은 모두 `garden/rail.rs`의 것이다. 각은 들머리에서 탑을 보고 왼쪽에서 오른쪽으로 도는 쪽으로 잰다.
@@ -30,7 +30,7 @@ pub const GOODS: [[f32; 2]; 2] = [[93.6, -2.75], [101.0, -2.75]];
 pub const DEEP: f32 = -12.0;
 /// 탑의 꼭대기가 탑 앞의 뜰에서 솟은 높이.
 const TALL: f32 = 20.0;
-/// 탑 앞의 문. 이 층의 다섯 방이 여기서 끝난다.
+/// 탑 앞의 문. 탑의 지붕인 너새의 무대로 간다.
 const DOOR: usize = 23;
 
 /// 레일이 지나는 (반지름, 들머리에서 잰 각, 높이). 반지름은 네 번 굽이치며 78에서 47로 준다.
@@ -131,16 +131,16 @@ pub(super) fn level(l: &mut Level) {
     let start = spot(97.0, 0.0, YARD[3]);
     l.passage([(flyer::spot(10.0, flyer::side(0), flyer::ROOF), flyer::ways(0)[0]), (start, ways()[0])], None, Some(flyer::DOOR));
     l.floor_mut().camps.push(camp(start));
-    l.floor_mut().last = Some(DOOR);
+    l.passage([(spot(PORCH[1], 0.0, PORCH[3]), -ways()[0]), (crate::garden::nest::START, Vec3::X)], None, Some(DOOR));
 
     let hall = Shot { back: 10.0, up: 4.0, aim: 2.0, ..SHOT };
     // 타는 동안의 한 화면이 내려선 뒤에도 갈라지지 않는다.
     l.both(v(SPANS[4][0] - 5.0, 0.0, -110.0), v(SPANS[4][1] + 5.0, 130.0, 110.0), road(hall));
     [flyer::DOOR, DOOR].into_iter().for_each(|group| l.beat(group, 0, road(hall)));
     let play = road(hall).pose(start + Vec3::Y * RADIUS, ways()[0]);
-    // 탑의 문 앞에서 돌아 나와, 감긴 지붕을 훑고 두 사람의 등 뒤에 선다.
+    // 너새가 사는 탑의 꼭대기와 그 밑의 문에서 돌아 나와, 감긴 지붕을 훑고 두 사람의 등 뒤에 선다.
     let eye = spot(70.0, -14.0, 44.0);
-    l.floor_mut().reveals.push((4, View::Rail { run: [Vec3::ZERO; 2], eye: [eye, play.eye], look: [spot(9.0, 0.0, PORCH[3] + 2.0), play.target], lens: play.lens }));
+    l.floor_mut().reveals.push((4, View::Rail { run: [Vec3::ZERO; 2], eye: [eye, play.eye], look: [spot(9.0, 0.0, PORCH[3] + 10.0), play.target], lens: play.lens }));
 }
 
 /// 모두 레일 앞에 서면 함께 떠난다. 앞만 누르고 있으면 된다.
@@ -153,10 +153,11 @@ pub(super) fn step(w: &mut World) {
     if w.trip().is_none() && w.fade.is_none() && w.players.iter().flatten().all(|p| p.active() && p.ground.is_some() && ready(p.pos)) {
         w.embark(&COURSE, spot(YARD[1], 0.0, YARD[3]));
     }
-    // 모두 탑의 문 앞에 닿으면 층을 마친다. 뛰어 벽을 짚고 있어도 된다.
+    // 모두 탑의 문 앞에 닿으면 함께 들어간다. 뛰어 벽을 짚고 있어도 된다.
     let door = spot(PORCH[1], 0.0, PORCH[3]);
     if w.players.iter().flatten().all(|p| p.active() && p.grind.is_none() && (p.pos - door).with_y(0.0).length() < 4.0 && (0.0..9.0).contains(&(p.pos.y - door.y))) {
         w.level.switches.iter_mut().filter(|s| s.group == DOOR).for_each(|s| s.on_until = u32::MAX);
+        w.go(crate::shop::Way::Passage(4, 1), door, -ways()[0]);
     }
 }
 
@@ -209,9 +210,9 @@ mod tests {
                 assert!(p.active() && p.ground.is_some() && p.grind.is_none() && (p.pos.y - AXIS.y - PORCH[3] - RADIUS).abs() < 0.1, "{}", p.pos - AXIS);
             }
             assert!(w.trip().is_none() && w.falls == 0);
-            // 앞만 누르면 문에 닿아 층을 마친다.
-            (0..240).for_each(|_| w.step([0, 1].map(|i| bot(&w, i).unwrap_or(Input::IDLE))));
-            assert!(w.finished.is_some());
+            // 앞만 누르면 문에 닿아 모두 너새의 무대로 올라간다.
+            (0..370).for_each(|_| w.step([0, 1].map(|i| bot(&w, i).unwrap_or(Input::IDLE))));
+            assert!(w.room() == Some(5) && w.finished.is_none());
         }
     }
 

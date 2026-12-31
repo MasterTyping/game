@@ -1408,12 +1408,11 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
     heard
 }
 
-/// 성 1층에서 시작한다. `--place=Roof`에 `--boss=1`을 더하면 마을 대신 너새의 무대를 연다. `--course`를 붙이면 앞서 만든 시험 코스를, `--place=Clock`처럼 붙이면 그 층을, `--place=Shop --keep=Garden`처럼 붙이면 그 층의 가게를, `--rooms`를 붙이면 정원의 새 방만 따로 연다.
+/// 성 1층에서 시작한다. `--course`를 붙이면 앞서 만든 시험 코스를, `--place=Clock`처럼 붙이면 그 층을, `--place=Shop --keep=Garden`처럼 붙이면 그 층의 가게를, `--rooms`를 붙이면 정원의 새 방만 따로 연다.
 fn level() -> Level {
     let rooms = std::env::args().any(|a| a == "--rooms");
     let place = if rooms { Place::Rooms } else { asked("--place=").unwrap_or(Place::Garden) };
-    let fight = place == Place::Roof && std::env::args().any(|a| a == "--boss" || a.starts_with("--boss="));
-    if std::env::args().any(|a| a == "--course") { Level::greybox() } else if fight { sim::garden::nest::level() } else if place == Place::Shop { Level::shop(asked("--keep=").unwrap_or(Place::Hub)) } else { Level::of(place) }
+    if std::env::args().any(|a| a == "--course") { Level::greybox() } else if place == Place::Shop { Level::shop(asked("--keep=").unwrap_or(Place::Hub)) } else { Level::of(place) }
 }
 
 fn asked(option: &str) -> Option<Place> {

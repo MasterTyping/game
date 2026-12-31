@@ -114,7 +114,7 @@ pub fn gate_dust(out: &mut Vec<Instance>, g: &Gate, half: Vec3) {
 /// 그물에 얹힌 바람을 타고 천천히 내려앉는 잎. 사람 곁에서만 보인다.
 pub fn leaves(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
     // 너새의 무대에서는 그물을 엮은 줄째로 그린다.
-    if let Some(boss) = &floor.boss {
+    if let Some(boss) = floor.boss.as_ref().filter(|_| sim::garden::nest::here(world)) {
         return crate::garden::nest::scene(out, world, floor, boss, time);
     }
     const STEP: f32 = 4.0;

@@ -652,9 +652,7 @@ impl World {
             // 빗장 안내가 나오지 않게 새 방을 끝낸 것으로 친다.
             self.party.clear(Place::Rooms);
         }
-        // 너새의 무대까지는 다섯 방에서 나머지를 배우고 온다. 마을의 두 방에는 아직 없다.
-        let more: &[Skill] = if garden::nest::here(self) { &[Skill::DoubleJump, Skill::Beast] } else { &[] };
-        for &skill in place.skills().iter().chain(more) {
+        for &skill in place.skills() {
             if !self.can(skill) {
                 self.party.skills.push(skill);
             }
@@ -1216,14 +1214,9 @@ pub(crate) mod tests {
     use crate::level::Level;
     use crate::State;
 
-    /// 보스가 있는 층. 너새의 무대는 아직 마을과 이어지지 않았다.
-    fn ground(place: Place) -> Level {
-        if place == Place::Roof { garden::nest::level() } else { Level::of(place) }
-    }
-
     /// 보스 방에서 시작하는 세상. `who`는 들어올 사람이다.
     pub(crate) fn arena(place: Place, phase: usize, who: &[usize]) -> World {
-        let mut w = World::new(ground(place));
+        let mut w = World::new(Level::of(place));
         w.story = false;
         w.face_boss(phase);
         who.iter().for_each(|&i| w.join(i));
@@ -1351,7 +1344,7 @@ pub(crate) mod tests {
         const CELL: f32 = 0.5;
         let (mut trapped, mut done) = (vec![], 0);
         // 무대를 덮는 칸의 수. 땅이 없는 칸은 늘 막혀 있다.
-        let floor = ground(place).floor.unwrap();
+        let floor = Level::of(place).floor.unwrap();
         let [low, high] = floor.span(floor.room(floor.boss.as_ref().unwrap().home));
         let hall = floor.stage.hall;
         let (mut columns, mut rows, north) = if hall { (((high - low) / CELL) as usize, 52, -13.0) } else if floor.stage.center.is_some() { (((high - low) / CELL) as usize, ((high - low) / CELL) as usize, (low - high) / 2.0) } else { (53, 25, -6.0) };

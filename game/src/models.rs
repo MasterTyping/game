@@ -743,7 +743,7 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
     let ground = floor.boss.as_ref().filter(|b| b.kind == Place::Crystal).map_or(floor.stage.ground(), sim::crystal::ballroom::ground);
     // 진 뒤에도 할 말이 남아 있으면 서 있다. 원소 도둑은 그 자리에 남고, 아리는 출구까지 함께 있다가 엔딩의 자리로 간다.
     let staying = floor.place == Place::Heart || floor.place == Place::Throne && world.finished.is_none() || world.falling().is_some() || world.talk.as_ref().is_some_and(|t| matches!(t.scene, Scene::Won(_)));
-    let standing = floor.boss.as_ref().filter(|b| b.hp > 0.0 || staying);
+    let standing = floor.boss.as_ref().filter(|b| (b.hp > 0.0 || staying) && (floor.place != Place::Roof || sim::garden::nest::here(world)));
     // 빛은 깊이를 남기지 않는다. 보스의 표시와 먹구름, 바닥을 훑는 것, 날아오는 것의 차례로 그려야 맞는 것이 덮이지 않는다.
     if let Some(boss) = standing {
         let at = boss.prev_pos.lerp(boss.pos, t);
@@ -1325,7 +1325,8 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
         Place::Shop => shops::scene(out, floor, time),
         _ => {}
     }
-    for wind in &floor.winds {
+    // 새 1층의 바람기둥은 너새의 무대에만 있다. 앞의 방에서는 그리지 않는다.
+    for wind in floor.winds.iter().filter(|_| !old || sim::garden::nest::here(world)) {
         prop(out, Vent, wind.pos, Quat::IDENTITY, wind.radius / 2.0);
         let mut rig = Rig::new(out, wind.pos, Quat::IDENTITY);
         devices::inlay(&mut rig, SealRune, Vec3::Y * 0.05, Quat::IDENTITY, Vec3::new(1.2, 1.0, 1.2), wind.group.map_or(hex(0x76ccba), group_color), if wind.on { 1.0 } else { 0.9 });

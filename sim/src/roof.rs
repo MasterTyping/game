@@ -1,4 +1,4 @@
-//! 새 1층 "너새의 지붕". 설계는 `docs/REMAKE.md` 7장이고, 다른 층이 다 될 때까지 `--place=Roof`로만 연다. 지금은 네 방이고, 둘째 방은 `gutter`에, 셋째 방은 `loft`에, 넷째 방은 `flyer`에 있다.
+//! 새 1층 "너새의 지붕". 설계는 `docs/REMAKE.md` 7장이고, 다른 층이 다 될 때까지 `--place=Roof`로만 연다. 여섯 방이고, 둘째 방은 `gutter`에, 셋째 방은 `loft`에, 넷째 방은 `flyer`에, 다섯째 방은 `ridge`에, 너새의 무대는 `garden::nest`에 있다.
 //!
 //! 산골 마을과 종탑: 비 갠 저녁, 우물가에서 깨어 돌담 사이의 굽은 길을 지난다. 골목 끝의 벽을 차고 올라 비계에 서고, 집들의 지붕을 밟으며 교회를 감아 올라 종루로 넘는다.
 //! 처음부터 보이는 것은 종탑 꼭대기에 선 도개교와 그 너머의 성이다. 탑의 문은 막혔으니 지붕을 돌아 올라가 다리를 내려야 한다. 장치의 규칙은 하나다: 밧줄에 매단 돌판에 몸을 실으면 줄이 이어진 다리가 움직인다.
@@ -21,7 +21,7 @@ pub mod gutter;
 pub mod loft;
 pub mod ridge;
 
-pub const SPANS: [[f32; 2]; 5] = [[0.0, 48.0], [90.0, 150.0], [192.0, 264.0], [306.0, 402.0], [444.0, 660.0]];
+pub const SPANS: [[f32; 2]; 6] = [[0.0, 48.0], [90.0, 150.0], [192.0, 264.0], [306.0, 402.0], [444.0, 660.0], [702.0, 758.0]];
 /// 교회 마당의 가운데와, 숲이 시작되어 더 나갈 수 없는 반지름.
 pub const AXIS: Vec3 = Vec3::new(24.0, 0.0, 0.0);
 pub const WALL: f32 = 26.0;
@@ -360,7 +360,7 @@ fn camp(at: Vec3) -> Vec3 {
 }
 
 pub(crate) fn level() -> Level {
-    let mut l = Level::rooms(Place::Roof, &SPANS, SPANS[4][1]);
+    let mut l = Level::rooms(Place::Roof, &SPANS, SPANS[5][1]);
     let v = Vec3::new;
     let ([gate, tower], [f, r], [g, s]) = (walls(), ways(START), ways(END));
     let deck = tower.with_y(BELFRY);
@@ -461,6 +461,8 @@ pub(crate) fn level() -> Level {
     loft::level(&mut l);
     flyer::level(&mut l);
     ridge::level(&mut l);
+    // 보스의 이정표는 층의 마지막 것이라야 한다.
+    crate::garden::nest::build(&mut l);
     l
 }
 
@@ -592,8 +594,13 @@ pub(crate) mod tests {
         w
     }
 
+    /// 다섯 방을 모두 지나 너새의 무대에 올라섰는지. 싸움은 `garden::nest`가 시험한다.
+    fn up(w: &World) -> bool {
+        w.room() == Some(5)
+    }
+
     /// 이정표 `camp` 옆에서 옆으로 `off`만큼 비켜 시작한다.
-    pub(super) fn wake(who: usize, camp: usize, off: f32, calm: bool) -> World {
+    pub(crate) fn wake(who: usize, camp: usize, off: f32, calm: bool) -> World {
         let mut w = World::new(Level::of(Place::Roof));
         (w.story, w.calm) = (false, calm);
         w.level.floor_mut().camp = Some(camp);
@@ -638,9 +645,9 @@ pub(crate) mod tests {
         Input { stick, jump, ..spells(w, i) }
     }
 
-    /// 앞만 누르고 뛰기만 해도(둘째 방에서는 바람 네 번을 더해) 어느 이정표에서든, 옆으로 비켜 서 있었어도 떨어지지 않고 끝난다. 그동안 화면은 부드럽게 돌고 몸은 가리지 않는다.
+    /// 앞만 누르고 뛰기만 해도(둘째 방에서는 바람 네 번을 더해) 어느 이정표에서든, 옆으로 비켜 서 있었어도 떨어지지 않고 너새의 무대에 닿는다. 그동안 화면은 부드럽게 돌고 몸은 가리지 않는다.
     #[test]
-    fn forward_alone_finishes_the_floor() {
+    fn forward_alone_reaches_the_boss() {
         std::thread::scope(|all| [(0, false), (1, false), (0, true), (1, true)].into_iter().flat_map(|who| [who; 3].into_iter().zip([0..4, 4..9, 9..14])).for_each(|((who, calm), camps)| drop(all.spawn(move || {
             for (camp, off) in camps.flat_map(|camp| [0.0, -1.5, 1.5].map(|off| (camp, off))) {
                 let mut w = wake(who, camp, off, calm);
@@ -650,10 +657,7 @@ pub(crate) mod tests {
                 }
                 let what = format!("{who} {calm} 이정표 {camp} {off}");
                 let (mut all, mut hidden, mut run, mut turned, mut moved, mut wide) = (0, 0, 0, 0f32, 0f32, 0f32);
-                // 다 온 뒤에도 3초를 더 누른다.
-                let mut after = 0;
-                while after < 180 {
-                    after += u32::from(w.finished.is_some());
+                while !up(&w) {
                     let opening = w.reveal.is_some();
                     let input = press(&w, who);
                     w.step([0, 1].map(|n| if n == who { input } else { Input::IDLE }));
@@ -671,17 +675,15 @@ pub(crate) mod tests {
                     }
                     turned = turned.max((new.target - new.eye).angle_between(old.target - old.eye));
                     moved = moved.max(new.eye.distance(old.eye));
-                    // 다 와서 제자리에서 뛰는 동안에는 처마에 잠깐씩 가리므로, 얼마나 이어지는지만 본다.
-                    let going = u32::from(after == 0);
-                    all += going;
+                    all += 1;
                     if let Some(at) = hides(&w, who) {
-                        (hidden, run) = (hidden + going, run + 1);
+                        (hidden, run) = (hidden + 1, run + 1);
                         assert!(run <= 20, "{what} {}틱 {} 눈 {} {}에 가렸다", w.tick, p.pos - AXIS, new.eye - AXIS, at - AXIS);
                     } else {
                         run = 0;
                     }
                 }
-                println!("{what}: {}초, 가림 {hidden}/{all}, 돎 {turned:.3}, 눈 {moved:.2}, 벗어남 {wide:.1}", w.finished.unwrap() / 60);
+                println!("{what}: {}초, 가림 {hidden}/{all}, 돎 {turned:.3}, 눈 {moved:.2}, 벗어남 {wide:.1}", w.time() / 60);
                 assert_eq!(w.falls, 0, "{what}");
                 assert!(turned < 0.08 && moved < 1.5, "{what} {turned} {moved}");
                 assert!(hidden * 100 <= all * 3, "{what} {hidden}/{all}");
@@ -689,13 +691,13 @@ pub(crate) mod tests {
         }))));
     }
 
-    /// 둘 다 앞만 눌러도 끝난다. 손을 놓는 것은 짝의 다리를 붙들 때뿐이다.
+    /// 둘 다 앞만 눌러도 너새의 무대에 닿는다. 손을 놓는 것은 짝의 다리를 붙들 때뿐이다.
     #[test]
     fn two_hold_forward_but_for_the_plate() {
         for calm in [false, true] {
             let mut w = enter(&[0, 1]);
             w.calm = calm;
-            while w.finished.is_none() {
+            while !up(&w) {
                 let inputs = [0, 1].map(|i| {
                     let p = w.players[i].as_ref().unwrap();
                     let near = spot(WALK, STONE, height(STONE));
@@ -712,17 +714,17 @@ pub(crate) mod tests {
         }
     }
 
-    /// 혼자서도(누구로든), 둘이서도 끝까지 간다.
+    /// 혼자서도(누구로든), 둘이서도 너새의 무대까지 간다.
     #[test]
     fn every_party_reaches_the_castle_door() {
         for players in [&[0][..], &[1], &[0, 1]] {
             let mut w = enter(players);
-            while w.finished.is_none() {
+            while !up(&w) {
                 let spots: Vec<_> = w.players.iter().flatten().map(|p| p.pos).collect();
                 assert!(w.time() < 60 * 300, "{players:?} {spots:?}");
                 w.step([w.bot(0), w.bot(1)]);
             }
-            println!("{players:?} {}초, 떨어짐 {}", w.finished.unwrap() / 60, w.falls);
+            println!("{players:?} {}초, 떨어짐 {}", w.time() / 60, w.falls);
             assert_eq!(w.falls, 0, "{players:?}");
         }
     }
@@ -958,7 +960,7 @@ pub(crate) mod tests {
         for p in ROAD.iter() {
             out += &format!("road {}\n", list(*p));
         }
-        while w.finished.is_none_or(|t| w.tick < t + 60) {
+        while !up(&w) {
             for b in w.level.blocks.iter().filter(|_| w.tick == 400) {
                 out += &format!("block {:?} {} {} [{:.4},{:.4},{:.4},{:.4}]\n", b.look, list(b.center), list(b.half), b.rot.x, b.rot.y, b.rot.z, b.rot.w).replace("Gate(1)", "Row").replace("Gate(2)", "Row");
             }
@@ -970,12 +972,12 @@ pub(crate) mod tests {
         std::fs::write(std::env::var("LAYOUT").unwrap(), out).unwrap();
     }
 
-    /// 모든 이정표에서 다시 시작해도 끝까지 간다.
+    /// 앞의 다섯 방의 모든 이정표에서 다시 시작해도 너새의 무대까지 간다. 무대의 이정표는 `garden::nest`가 시험한다.
     #[test]
     fn every_camp_leads_on() {
-        for camp in 0..Level::of(Place::Roof).floor_mut().camps.len() {
+        for camp in 0..Level::of(Place::Roof).floor_mut().camps.len() - 1 {
             let mut w = wake(0, camp, 0.0, false);
-            while w.finished.is_none() {
+            while !up(&w) {
                 assert!(w.time() < 60 * 300, "{camp} {:?}", w.players[0].as_ref().map(|p| p.pos));
                 w.step([w.bot(0), Input::IDLE]);
             }

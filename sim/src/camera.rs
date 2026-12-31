@@ -961,7 +961,9 @@ impl World {
         let pair = self.players.each_ref().map(|p| p.as_ref().map(spot));
         // 보스와 싸우는 동안에는 둘이 한 화면을 본다. 소개하는 장면이 이미 한 화면이라 이어진다.
         // 너새의 무대에서는 혼자여도 너새와 처진 줄을 함께 담는다. 둘러보기는 그대로다.
-        let duo = match (floor.zip(floor.and_then(Floor::fighting)), pair) {
+        // 그 무대에 막 올라섰을 때와 이긴 뒤에도 한 화면이라, 싸움 앞뒤로 갈라졌다 합쳐지지 않는다.
+        let rivals = floor.and_then(|f| f.fighting().or(f.boss.as_ref().filter(|_| f.place == Place::Roof)));
+        let duo = match (floor.zip(rivals), pair) {
             (Some((f, boss)), [Some(a), Some(b)]) if shared.is_none() => [a, b].iter().all(|p| f.room(*p) == f.room(boss.home)).then_some([a, b]),
             (Some(_), [Some(a), None] | [None, Some(a)]) if nest => Some([a, a]),
             _ => None,
@@ -1351,7 +1353,8 @@ mod tests {
                 w.reveal = None;
                 let [west, east] = w.level.floor_mut().span(room);
                 let floor = w.level.floor_mut();
-                let one = floor.shared.iter().any(|s| s.0 == room);
+                // 너새의 무대는 방 전체가 한 화면이다.
+                let one = floor.shared.iter().any(|s| s.0 == room) || place == Place::Roof && room == crate::garden::nest::ROOM;
                 let joint: Vec<Zone> = floor.zones.iter().filter(|z| z.act == Act::Both).copied().collect();
                 for apart in [0.0, 0.1, 0.5, 1.0, 0.0] {
                     put(&mut w, 0, west + 1.0, 1.0, 0.0);
@@ -1796,17 +1799,17 @@ mod tests {
         }
     }
 
-    /// 마을의 방을 끝까지 지나는 동안 늘 구역의 화면을 쓴다. 보스 무대의 화면은 너새와 싸울 때만 나온다.
+    /// 다섯 방을 지나는 동안 늘 구역의 화면을 쓴다. 보스 무대의 화면은 너새의 무대에서만 나온다.
     #[test]
     fn the_village_never_borrows_the_duel() {
         let mut w = World::new(Level::of(Place::Roof));
         (0..2).for_each(|i| w.join(i));
         let mut done = false;
-        for t in 0..60 * 300 {
+        for t in 0..60 * 600 {
             w.step([w.bot(0), w.bot(1)]);
             done |= w.place() == Place::Roof && w.level.floor.as_ref().unwrap().visited.iter().all(|v| *v) && w.finished.is_some();
             // 활주는 한 화면을 제 눈으로 비춘다.
-            assert!(w.trip().is_some() || w.place() != Place::Roof || w.cameras.iter().all(|c| c.view.is_some()), "{t} {} {}", at(&w, 0), at(&w, 1));
+            assert!(w.trip().is_some() || w.place() != Place::Roof || crate::garden::nest::here(&w) || w.cameras.iter().all(|c| c.view.is_some()), "{t} {} {}", at(&w, 0), at(&w, 1));
         }
         assert!(done, "끝까지 가지 못했다");
     }

@@ -55,11 +55,9 @@ pub fn belly(out: &mut Vec<Instance>, at: Vec3, size: Vec3) {
 
 /// 성 안으로 닫힌 방에서는 밑만 남기고, 조금 트인 방에서는 멀리 선 성만 보인다.
 pub fn surround(out: &mut Vec<Instance>, level: &Level, room: Option<usize>, hall: Option<&Hall>) {
-    if level.floor.as_ref().is_some_and(|f| f.place == Place::Roof && f.boss.is_some()) {
-        return crate::garden::nest::decor(out, level);
-    }
     if level.floor.as_ref().is_some_and(|f| f.place == Place::Roof) {
-        return crate::roof::surround(out, room);
+        // 너새의 무대가 선 탑과 골짜기는 방의 폭보다 넓어 `only`가 지나간 뒤에 놓는다.
+        return if room == Some(sim::garden::nest::ROOM) { crate::garden::nest::decor(out, level) } else { crate::roof::surround(out, room) };
     }
     let shut = hall.map_or(0.0, |h| h.shut);
     let ends = level.floor.as_ref().zip(room).map(|(f, n)| f.span(n));

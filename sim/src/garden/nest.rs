@@ -12,14 +12,14 @@ use crate::boss::{Arena, Beat, Boss, HazardKind, PropKind, Touch};
 use crate::castle::Place;
 use crate::level::{Level, Look};
 use crate::rooms::Bot;
-use crate::rpg::Element;
+use crate::roof::SPANS;
 use crate::{Input, World};
 
-/// 무대가 놓이는 방과 그 번호. 층에 붙일 때 이 둘만 바꾼다.
-pub const SPAN: [f32; 2] = [300.0, 300.0 + hill::WIDE];
-pub(crate) const ROOM: usize = 0;
-/// 나가는 자리가 가운데에서 떨어진 거리. 바깥 지붕이 없어도 닿는다.
-const EXIT: f32 = 12.5;
+/// 무대가 놓이는 방과 그 번호.
+pub const SPAN: [f32; 2] = SPANS[ROOM];
+pub const ROOM: usize = 5;
+/// 탑 속의 계단을 다 올라 나오는 자리. 바깥 지붕의 서쪽 끝이다.
+pub(crate) const START: Vec3 = Vec3::new(SPAN[0] + 4.6, 0.0, 0.0);
 
 /// 떨어지는 뭉치와 거기서 남는 더미, 낱장의 크기. 그림도 이것으로 가려낸다.
 pub const HEAP: f32 = 1.11;
@@ -65,19 +65,24 @@ pub(crate) const PHASES: [&[Beat]; 10] = [
 ];
 
 pub fn level() -> Level {
-    let middle = (SPAN[0] + SPAN[1]) / 2.0;
-    let mut l = Level::rooms(Place::Roof, &[SPAN], middle + EXIT);
-    hill::build(&mut l, SPAN[0], BODY);
+    Level::of(Place::Roof)
+}
+
+/// 층의 마지막 방으로 무대를 놓는다. 앞의 방들이 놓은 것은 건드리지 않는다.
+pub(crate) fn build(l: &mut Level) {
+    let (blocks, anchors, fruits, reveals) = (l.blocks.len(), l.anchors.len(), l.fruits.len(), l.floor_mut().reveals.len());
+    hill::build(l, SPAN[0], BODY);
     l.casting(ROOM);
-    l.anchors.clear();
-    l.fruits.clear();
+    l.anchors.truncate(anchors);
+    l.fruits.truncate(fruits);
     // `Roof`에서는 반높이가 25를 넘는 보이지 않는 벽이 카메라를 막는다.
-    for b in l.blocks.iter_mut().filter(|b| b.look == Look::Unseen && b.half.y > 25.0) {
+    for b in l.blocks[blocks..].iter_mut().filter(|b| b.look == Look::Unseen && b.half.y > 25.0) {
         (b.half.y, b.center.y) = (24.0, 18.0);
     }
     let floor = l.floor_mut();
-    floor.only = Some(Element::Wind);
-    floor.reveals.clear();
+    floor.reveals.truncate(reveals);
+    // 켤 것이 없는 무리라 늘 켜져 있다. 이기고 등롱의 상을 읽으면 층이 끝난다.
+    floor.last = Some(usize::MAX);
     // 이긴 뒤에도 바깥 지붕은 되살아나지 않는다.
     floor.stage.rest = 9;
     // 부벽의 다리가 땅까지 내려가므로 날개는 돌지 않고 틈에 내려앉는다.
@@ -87,13 +92,11 @@ pub fn level() -> Level {
     if let Some(b) = &mut floor.boss {
         b.kind = Place::Roof;
     }
-    l
 }
 
-/// 너새의 무대인지. 마을에는 보스가 없다.
-// shortcut: 층에 보스방을 붙이면 1~5번 방의 장치까지 멎는다, 그때는 사람이 `ROOM`에 있는지를 본다
+/// 사람들이 너새의 무대에 있는지. 앞의 다섯 방에서는 너새가 잠들어 있고 방의 장치가 돈다.
 pub fn here(w: &World) -> bool {
-    w.place() == Place::Roof && w.level.floor.as_ref().is_some_and(|f| f.boss.is_some())
+    w.place() == Place::Roof && w.room() == Some(ROOM)
 }
 
 /// 바람기둥 셋의 밑동.
@@ -170,17 +173,13 @@ pub(crate) fn aid(w: &World, i: usize, boss: &Boss) -> Option<(Vec3, bool)> {
     None
 }
 
-/// 싸우기 전에는 가운데로 다가가고, 이긴 뒤에는 탑을 돌아 나간다.
+/// 싸우기 전에는 가운데로 다가가고, 이긴 뒤에는 그 자리에서 층이 끝나기를 기다린다.
 pub(crate) fn bot(w: &World, i: usize) -> Input {
     let (Some(p), Some(floor)) = (&w.players[i], &w.level.floor) else { return Input::default() };
-    let bot = Bot::new(w, i, p);
-    let middle = (SPAN[0] + SPAN[1]) / 2.0;
-    let out = (p.pos - Vec3::X * middle).with_y(0.0);
-    if p.pos.x > SPAN[0] + 6.0 && out.length() > hill::CORE {
-        // 돌단에서 옆으로 돌면 틈으로 떨어지기를 되풀이한다. 먼저 안쪽 지붕으로 내려선다.
-        return bot.walk(p.pos - out);
+    if floor.boss.as_ref().is_some_and(|b| b.hp <= 0.0) {
+        return Input::IDLE;
     }
-    bot.walk(floor.stage.circle(p.pos, Vec3::new(middle + EXIT + 1.0, 0.0, bot.lane), 3.0))
+    Bot::new(w, i, p).walk(p.pos.with_x(SPAN[0].midpoint(SPAN[1])))
 }
 
 #[cfg(test)]
@@ -192,7 +191,8 @@ mod tests {
     use super::*;
     use crate::boss::Prop;
     use crate::boss::tests::{arena, leaves_a_way_out};
-    use crate::rpg::{ELEMENTS, Event, Skill};
+    use crate::rpg::{ELEMENTS, Element, Event, Skill};
+    use crate::roof::{ridge, tests::wake};
     use crate::{RADIUS, State};
 
     /// `phase`단계에서 너새가 막 `act`를 시작한 싸움. 사람들은 다치지 않는다.
@@ -491,19 +491,122 @@ mod tests {
         }
     }
 
-    /// 마을만 열면 옛날 그대로다. 싸움을 열면 능력이 갖춰진다.
+    /// 앞의 다섯 방에서는 너새가 잠들어 있고, 무대에 서면 싸움이 열리며 능력이 갖춰진다.
     #[test]
-    fn the_village_has_no_boss() {
-        let w = World::new(Level::of(Place::Roof));
-        assert!(!here(&w) && w.level.floor.as_ref().unwrap().boss.is_none());
+    fn she_sleeps_until_they_come() {
+        for camp in 0..Level::of(Place::Roof).floor_mut().camps.len() - 1 {
+            let mut w = wake(0, camp, 0.0, false);
+            (0..30).for_each(|_| w.step([Input::IDLE; 2]));
+            assert!(!here(&w) && !boss(&mut w).awake, "{camp}");
+        }
         let w = arena(Place::Roof, 0, &[0]);
         assert!(here(&w) && [Skill::DoubleJump, Skill::Beast, Skill::Wind].iter().all(|s| w.party.skills.contains(s)));
         assert!(w.elements(0).eq([Element::Wind]));
     }
 
-    /// 스킬이 없어도 이기고, 이긴 뒤에는 바깥 지붕이 없어도 걸어 나간다. 바람을 배웠으면 줄도 끊는다.
+    /// 무대를 놓아도 앞의 방의 것은 그대로다. 마을을 두른 울은 여전히 카메라를 막는 높이다.
     #[test]
-    fn bots_win_and_leave() {
+    fn the_stage_touches_only_its_own_room() {
+        let mut l = Level::of(Place::Roof);
+        assert_eq!(l.blocks.iter().filter(|b| b.look == Look::Unseen && b.half.y == 32.0).count(), 24);
+        let inside = |p: Vec3| (SPAN[0] - 2.0..SPAN[1] + 2.0).contains(&p.x);
+        assert!(l.blocks.iter().filter(|b| inside(b.center)).all(|b| b.look != Look::Unseen || b.half.y < 25.0));
+        assert!(!l.anchors.iter().any(|a| inside(a.pos)) && !l.fruits.iter().any(|f| inside(f.pos)));
+        let floor = l.floor_mut();
+        assert!(floor.winds.iter().filter(|w| inside(w.pos)).count() == 3 && inside(floor.boss.as_ref().unwrap().home));
+        assert!(floor.camps.iter().position(|c| inside(*c)) == Some(floor.camps.len() - 1));
+        assert!(floor.reveals.iter().all(|r| r.0 != ROOM) && floor.reveals.len() == ROOM);
+    }
+
+    /// 마지막 이정표에서 탑의 문을 지나 지붕으로 올라가 이기면 층이 끝난다. 싸우는 동안에는 끝나지 않는다.
+    #[test]
+    fn the_door_leads_to_her_roof_and_winning_ends_the_floor() {
+        std::thread::scope(|all| [&[0][..], &[1], &[0, 1]].into_iter().for_each(|who| drop(all.spawn(move || {
+            let mut w = wake(who[0], 13, 0.0, false);
+            who[1..].iter().for_each(|&i| w.join(i));
+            let mut came = 0;
+            while w.finished.is_none() {
+                let before = w.room();
+                w.step([w.bot(0), w.bot(1)]);
+                assert!(w.time() < 60 * 600, "{who:?}");
+                if before != w.room() {
+                    came += 1;
+                    assert_eq!((before, w.room()), (Some(4), Some(ROOM)), "{who:?}");
+                    assert!(w.players.iter().flatten().all(|p| p.active() && p.pos.distance(START) < 2.0), "{who:?}");
+                }
+                assert!(w.finished.is_none() || boss(&mut w).hp <= 0.0 && w.level.floor.as_ref().unwrap().signed, "{who:?}");
+            }
+            println!("{who:?} {}초", w.finished.unwrap() / 60);
+            assert!(came == 1 && w.level.floor.as_ref().unwrap().camp == Some(14), "{who:?}");
+            // 층을 마치면 깬 것으로 남는다.
+            while w.place() == Place::Roof {
+                w.step([Input::IDLE; 2]);
+                assert!(w.tick < 60 * 700);
+            }
+            assert!(w.party.cleared.contains(&Place::Roof), "{who:?}");
+        }))));
+    }
+
+    /// 싸우다 저장하면 그 이정표에서 다시 싸우고, 이긴 뒤에 저장하면 상을 두 번 받지 않고 층이 끝난다.
+    #[test]
+    fn her_camp_starts_the_fight_again() {
+        let load = |w: &World| {
+            let mut again = World::new(Level::of(Place::Roof));
+            let text = serde_json::to_string(&w.save()).unwrap();
+            assert!(again.restore(&serde_json::from_str(&text).unwrap()));
+            again.join(0);
+            again
+        };
+        let mut w = arena(Place::Roof, 0, &[0]);
+        while boss(&mut w).phase < 2 {
+            w.step([w.bot(0), Input::IDLE]);
+            assert!(w.tick < 60 * 200);
+        }
+        let mut w = load(&w);
+        assert!(here(&w) && boss(&mut w).hp == boss(&mut w).max && w.level.floor_mut().camp == Some(14));
+        while !w.level.floor_mut().signed {
+            w.step([w.bot(0), Input::IDLE]);
+            assert!(w.time() < 60 * 400);
+        }
+        assert!(w.finished.is_none());
+        let mut w = load(&w);
+        let (purse, start) = (w.party.purse, w.tick);
+        while w.finished.is_none() {
+            w.step([Input::IDLE; 2]);
+            assert!(w.tick - start < 60 * 10);
+        }
+        assert!(here(&w) && w.party.purse == purse && w.level.floor_mut().sign.is_none());
+    }
+
+    /// 짝은 레일에서 내려선 뜰에서도, 문을 지나는 동안에도, 싸우는 동안에도, 바깥 지붕이 없어진 뒤에도 함께할 수 있다.
+    #[test]
+    fn a_partner_may_join_anywhere_on_the_way() {
+        type Spot = fn(&mut World) -> bool;
+        let spots: [(&str, Spot); 4] = [
+            ("내려선 뜰", |w| w.trip().is_none() && w.players.iter().flatten().any(|p| p.pos.distance(ridge::spot(ridge::PORCH[1], 0.0, ridge::PORCH[3])) < 8.0)),
+            ("문을 지나는 동안", |w| w.fade.is_some() && here(w)),
+            ("싸우는 동안", |w| boss(w).awake),
+            ("바깥 지붕이 없어진 뒤", |w| w.level.floor_mut().stage.pieces.iter().filter(|p| p.phases.start == 0).all(|p| p.part >= 1.0)),
+        ];
+        for (first, (name, ready)) in [0, 1].into_iter().flat_map(|i| spots.map(|s| (i, s))) {
+            let mut w = wake(first, 13, 0.0, false);
+            while !ready(&mut w) {
+                w.step([w.bot(0), w.bot(1)]);
+                assert!(w.tick < 60 * 400, "{name} {first}");
+            }
+            w.join(1 - first);
+            for _ in 0..60 * 5 {
+                w.step([w.bot(0), w.bot(1)]);
+                w.heroes.iter_mut().for_each(|h| h.hp = h.max_hp());
+            }
+            let floor = w.level.floor.as_ref().unwrap();
+            assert!(w.players.iter().flatten().filter(|p| floor.room(p.pos) == ROOM).count() == 2, "{name} {first} {:?}", w.players.each_ref().map(|p| p.as_ref().map(|p| p.pos)));
+        }
+    }
+
+    /// 스킬이 없어도 이기고, 걸어 나가지 않아도 층이 끝난다. 바람을 배웠으면 줄도 끊는다.
+    #[test]
+    fn bots_win_and_the_floor_ends() {
         for (who, wind) in [(&[0][..], true), (&[1], true), (&[0, 1], true), (&[0], false), (&[1], false), (&[0, 1], false)] {
             let mut w = arena(Place::Roof, 0, who);
             if !wind {
@@ -521,7 +624,7 @@ mod tests {
             assert!(cuts > 0, "{who:?} {wind}");
             let done = w.tick;
             while w.finished.is_none() {
-                assert!(w.tick - done < 60 * 30, "{who:?}: 나가지 못했다");
+                assert!(w.tick - done < 60 * 30, "{who:?}: 끝나지 않았다");
                 w.step([w.bot(0), w.bot(1)]);
             }
             let parts: Vec<f32> = w.level.floor.as_ref().unwrap().stage.pieces.iter().filter(|p| p.phases.start == 0).map(|p| p.part).collect();
