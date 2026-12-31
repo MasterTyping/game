@@ -528,7 +528,7 @@ impl View {
     }
 
     /// `spots`가 모두 담기는 화면의 가운데와, 그 가운데에서 눈까지의 거리. `dir`을 향해 이 화면의 각도로 내려다본다.
-    fn embrace(self, dir: Vec3, spots: &[Vec3]) -> (Vec3, f32) {
+    pub(crate) fn embrace(self, dir: Vec3, spots: &[Vec3]) -> (Vec3, f32) {
         let shot = self.shot().unwrap_or(FOLLOW);
         let (up, back) = shot.pitch().sin_cos();
         let look = dir * back - Vec3::Y * up;
@@ -779,6 +779,10 @@ impl Camera {
         // 둘이 보던 화면이 갈라질 때 옛 가운데에서 끌려오면, 도는 화면이 그만큼 튄다.
         self.anchor += (head - self.anchor) * if snap { Vec3::ONE } else { slide };
         let mut pose = view.pose(self.focus, dir);
+        // 조각 맞추는 방의 멎은 화면에서는 눈이 사람을 따라 저 스스로 다가가고 물러난다.
+        if let (Some(own), View::Fixed(whole)) = (level.floor.as_ref().and_then(|f| f.glass.puzzle.eye), view) && whole == crate::glass::puzzle::whole() {
+            pose = own;
+        }
         if let View::Rail { .. } = view {
             pose = pose.hold(self.focus, wide);
         }

@@ -148,7 +148,8 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     for b in world.level.blocks.iter().filter(|b| b.look == Look::Crystal && b.half.y > 0.0) {
         pane(out, b.center - Vec3::Y * b.half.y, b.rot, [b.half.x, b.half.y * 2.0], beams.1);
     }
-    for lamp in beams.1 {
+    // 조각 방의 거울은 판과 함께 물에 잠긴다.
+    for lamp in beams.1.iter().filter(|l| room != PUZZLE || l.foot.y > puzzle::WATER) {
         mirror(out, world, lamp, lamp.feed.map(|k| beams.1[k - beams.0].glass()), time);
     }
     match room {

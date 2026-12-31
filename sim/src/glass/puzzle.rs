@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 use glam::Vec3;
 
 use super::{AXIS, PUZZLE, SPANS, flume, line, lock, polar, shell, spot, turn};
-use crate::camera::View;
+use crate::camera::{LENS, Pose, Shot, View, Way, smooth};
 use crate::crystal::falls::swing;
 use crate::crystal::light::{self, Lamp};
 use crate::level::{Block, Level, Look};
@@ -27,6 +27,10 @@ pub struct Works {
     turned: u32,
     /// 떨어질 때 여는 화면의 구역.
     view: usize,
+    /// 함께 보는 화면(`whole`) 대신 비출 눈. 흔들림이 적은 설정에서는 없다.
+    pub(crate) eye: Option<Pose>,
+    /// 이 방에 든 첫 틱을 지났는지.
+    begun: bool,
     /// 사슬마다 풀린 틱.
     pub chains: [Option<u32>; 4],
     /// 네 사슬이 다 풀린 틱.
@@ -73,8 +77,11 @@ const PAUSE: u32 = 40;
 const START: f32 = 172.0;
 /// 북동쪽 벽이 무너진 데로 달빛이 드는 쪽. `weather::MOON`의 달과 같다.
 pub const MOON: Vec3 = Vec3::new(0.52, 0.56, -0.64);
-/// 사슬이 풀리고 덮개가 갈라지기까지 서로 쳐다볼 틈.
-pub const HUSH: u32 = 40;
+/// 빛추가 켜진 뒤 추가 걸쇠를 당기기까지와, 놓인 사슬이 마루에 다 쏟아지기까지의 틱. 그림과 소리도 여기에 맞춘다.
+pub const PULL: u32 = 20;
+pub const SPILL: u32 = PULL + 37;
+/// 넷째 빛추가 켜지고 덮개가 갈라지기까지. 사슬이 다 쏟아진 다음 덮개가 울고, 서로 쳐다볼 틈이 있다.
+pub const HUSH: u32 = SPILL + 40;
 /// 이보다 낮아지면 물집으로 넘어간다. 모두가 앞의 높이를 지나거나, 한 사람이라도 뒤의 높이에 닿았을 때다.
 const UNDER: [f32; 2] = [7.0, 4.0];
 
@@ -97,9 +104,54 @@ pub fn awake(w: &World, n: usize) -> bool {
     w.level.switches.iter().any(|s| s.on_until == u32::MAX && s.pos.distance(eye(n)) < 0.1)
 }
 
-/// 덮개가 갈라진 뒤 `t`초에 가운데의 판이 떨어진 깊이.
+/// 문에서 방을 통째로 보는 화면. 서쪽 벽 안의 높은 데서 동쪽을 내려다본다. 네 사슬이 모두 상태판 밑과 사이로 보이고, 앞이 곧 길의 앞이다.
+pub(crate) fn whole() -> Pose {
+    let middle = AXIS[PUZZLE] + Vec3::Y * FLOOR;
+    Pose::new(middle + Vec3::new(-15.5, 40.5, 0.0), middle + Vec3::X * 0.4)
+}
+
+/// 지금 비출 눈. 두 사람과, 고리의 거울 곁에 사람이 있으면 다음에 켤 빛추까지 담을 만큼만 가까이 선다. 눈은 늘 둥근 벽 안에 있어 벽이 사람을 가리지 않는다.
+fn eyes(w: &World) -> Pose {
+    const CLOSE: Shot = Shot { back: 11.0, up: 10.5, ahead: 0.0, aim: 0.0, lens: LENS, solid: false };
+    let middle = AXIS[PUZZLE] + Vec3::Y * FLOOR;
+    let people: Vec<Vec3> = w.players.iter().flatten().map(|p| if p.active() { p.pos } else { p.safe }).collect();
+    let mut spots = people.clone();
+    if let [_, rider] = light::of(w, PUZZLE).1 && people.iter().any(|p| (*p - rider.foot).with_y(0.0).length() < 3.0) {
+        spots.extend(next(w, rider.foot).map(|n| eye(n) - Vec3::X * 1.5));
+    }
+    // 멀리 떨어진 둘을 담을 때는 위의 상태판이 덮는 만큼 비워 둔다.
+    if let [a, b] = people[..] {
+        spots.extend([a, b].map(|p| p + Vec3::X * 0.35 * (a.distance(b) - 10.0).max(0.0)));
+    }
+    let (center, far) = View::Chase { way: Way::Line(Vec3::X), shot: CLOSE }.embrace(Vec3::X, &spots);
+    // 벽 앞의 사람은 가운데에서 바라보고, 그만큼 더 물러선다. 위에는 상태판이 있어 사람을 조금 밑에 둔다.
+    let off = (center - middle).with_y(0.0);
+    let far = far + 1.5 * (off.length() - 11.0).max(0.0);
+    let target = middle + off.clamp_length_max(11.0) + Vec3::new((0.09 * far).min(2.0), 1.0, 0.0);
+    let mut eye = target - Vec3::X * far * CLOSE.back / CLOSE.back.hypot(CLOSE.up);
+    eye.x = eye.x.max(AXIS[PUZZLE].x - (240.0 - (eye.z - AXIS[PUZZLE].z).powi(2)).max(0.0).sqrt());
+    eye.y += (far * far - (eye.x - target.x).powi(2)).sqrt();
+    // 문간에서는 방을 통째로 보이고, 고리로 다가가는 만큼 내려온다.
+    Pose::new(eye, target).lerp(whole(), smooth(((-8.0 - off.x) / 5.0).clamp(0.0, 1.0)))
+}
+
+/// 고리의 거울에서 앞의 시렁에 가리지 않은, 아직 꺼진 빛추 가운데 가장 가까운 것.
+fn next(w: &World, foot: Vec3) -> Option<usize> {
+    (0..4).filter(|&n| !awake(w, n) && sees(foot, n)).min_by(|&a, &b| eye(a).distance(foot).total_cmp(&eye(b).distance(foot)))
+}
+
+/// 물집의 물 높이.
+pub const WATER: f32 = 2.0;
+
+/// 덮개가 갈라지고 가운데의 판이 물에 닿기까지의 초.
+pub fn plunge() -> f32 {
+    (2.0 * (FLOOR - WATER) / GRAVITY).sqrt()
+}
+
+/// 덮개가 갈라진 뒤 `t`초에 가운데의 판이 떨어진 깊이. 나무라서 물을 치면 물낯에 걸려 찰랑이다 천천히 가라앉는다.
 pub fn sunk(t: f32) -> f32 {
-    GRAVITY * t * t / 2.0
+    let wet = t - plunge();
+    if wet < 0.0 { GRAVITY * t * t / 2.0 } else { FLOOR - WATER + 0.5 * wet }
 }
 
 pub static LINES: LazyLock<Vec<[Vec<Vec3>; 2]>> = LazyLock::new(|| vec![line(vec![spot(PUZZLE, 15.4, 180.0, FLOOR + SILL), spot(PUZZLE, 13.3, 180.0, FLOOR + SILL), spot(PUZZLE, 10.6, 180.0, FLOOR), spot(PUZZLE, 1.2, 180.0, FLOOR)])]);
@@ -163,11 +215,11 @@ pub(crate) fn level(l: &mut Level) {
     let (low, high) = (v(west - 6.0, -20.0, -30.0), v(east + 6.0, 60.0, 30.0));
     // 떨어지는 사람을 따라 눈도 우물 속으로 내려간다. `step`이 둘에게 한꺼번에 열어, 하나만 먼저 떨어져도 화면이 갈리지 않는다.
     l.floor_mut().glass.puzzle.view = l.floor_mut().zones.len();
-    l.both(low, high.with_y(low.y), View::fixed(middle + v(0.0, 17.0, 9.0), middle + v(0.0, -11.0, -0.8)));
-    // 한 화면으로 판을 통째로 내려다본다. 북쪽 벽 밑이 상태판 뒤로 들어가지 않게 조금 북쪽을 본다. 들어설 때 눈이 문 앞에서 천장까지 오르며 네 사슬을 보인다.
-    let above = [middle + v(0.0, 29.0, 21.0), middle + v(0.0, 0.0, -1.6)];
-    l.both(low, high, View::fixed(above[0], above[1]));
-    l.floor_mut().reveals.push((PUZZLE, View::glide([middle + v(-9.0, 7.5, 12.5), above[0]], [middle + v(1.0, 1.5, -5.0), above[1]])));
+    l.both(low, high.with_y(low.y), View::fixed(middle + v(-8.0, 15.0, 0.0), middle + v(0.8, -11.0, 0.0)));
+    // 둘이 한 화면을 본다. 가까이 다가가는 눈은 `eyes`가 정한다. 들어설 때 눈이 문 앞에서 천장까지 오르며 네 사슬을 보인다.
+    let above = whole();
+    l.both(low, high, View::Fixed(above));
+    l.floor_mut().reveals.push((PUZZLE, View::glide([middle + v(-13.0, 6.5, 1.5), above.eye], [middle + v(2.0, 1.5, -0.5), above.target])));
 }
 
 /// 가운데의 거울과, 고리의 가장 가까운 조각에 실려 가는 거울.
@@ -197,6 +249,12 @@ pub(crate) fn open(w: &World) -> bool {
 pub(crate) fn step(w: &mut World) {
     let tick = w.tick;
     let mut works = std::mem::take(&mut w.level.floor_mut().glass.puzzle);
+    if !std::mem::replace(&mut works.begun, true) {
+        // 켜 둔 채 저장한 빛추의 사슬은 이미 누워 있다.
+        for n in (0..4).filter(|&n| awake(w, n)) {
+            works.chains[n] = Some(tick.wrapping_sub(600));
+        }
+    }
     for n in 0..4 {
         if works.chains[n].is_none() && awake(w, n) {
             let count = works.chains.iter().flatten().count() as u8;
@@ -207,6 +265,8 @@ pub(crate) fn step(w: &mut World) {
     let count = works.chains.iter().flatten().count();
     if count == 4 && works.loosed.is_none() {
         works.loosed = Some(tick);
+    }
+    if works.loosed.is_some_and(|t| tick == t + SPILL) {
         w.notify(Event::Cue(cue::GROAN), AXIS[PUZZLE] + Vec3::Y * FLOOR);
     }
     if works.loosed.is_none() {
@@ -227,6 +287,8 @@ pub(crate) fn step(w: &mut World) {
             p.safe = flume::camps()[0] + Vec3::new(side, RADIUS, 0.0);
         }
     }
+    let to = eyes(w);
+    works.eye = (!w.calm).then(|| works.eye.map_or(to, |now| now.lerp(to, 0.07)));
     let open = works.fell.is_some();
     w.level.floor_mut().glass.puzzle = works;
     if !open {
@@ -239,12 +301,17 @@ pub(crate) fn step(w: &mut World) {
         let floor = w.level.floor_mut();
         floor.zones[floor.glass.puzzle.view].high.y = 60.0;
     }
+    // 물이 솟는 것까지 보고 어두워진다.
+    let wet = w.level.floor_mut().glass.puzzle.fell.is_some_and(|t| t as f32 * DT > plunge() + 0.2);
+    if !wet {
+        return;
+    }
     if feet.last().is_some_and(|y| *y < UNDER[0]) || feet.first().is_some_and(|y| *y < UNDER[1]) {
         w.go(crate::shop::Way::Passage(PUZZLE, 1), Vec3::INFINITY, Vec3::X);
     }
 }
 
-/// 두 거울은 판에 선 채 함께 진다.
+/// 두 거울은 판에 선 채 함께 지고, 사람도 판과 함께 물에 걸린다.
 fn sink(w: &mut World) {
     let floor = w.level.floor_mut();
     let fell = floor.glass.puzzle.fell.map_or(0, |t| t + 1);
@@ -253,6 +320,10 @@ fn sink(w: &mut World) {
     for lamp in floor.crystal.lamps.iter_mut().filter(|l| (west..east).contains(&l.foot.x)) {
         lamp.ride = None;
         lamp.foot.y = FLOOR + LIFT - sunk(fell as f32 * DT);
+    }
+    let deck = FLOOR - sunk(fell as f32 * DT) + RADIUS;
+    for p in w.players.iter_mut().flatten().filter(|p| fell as f32 * DT > plunge() && p.pos.y < deck) {
+        (p.pos.y, p.vel.y) = (deck, 0.0);
     }
 }
 
@@ -291,9 +362,7 @@ pub(crate) fn bot(w: &World, i: usize) -> Option<Input> {
     if (p.pos - rider.foot).with_y(0.0).length() > 2.2 {
         return Some(if (RING[0]..RING[1]).contains(&far) && p.ground.is_some() { b.walk(rider.foot) } else { go(&b, rider.foot.with_y(FLOOR)) });
     }
-    // 앞의 시렁에 가리지 않은 빛추 가운데 가장 가까운 것
-    let best = (0..4).filter(|&n| !awake(w, n) && sees(rider.foot, n)).min_by(|&a, &b| eye(a).distance(rider.foot).total_cmp(&eye(b).distance(rider.foot)));
-    Some(best.map_or(Input::default(), |n| swing(&b, rider, eye(n))))
+    Some(next(w, rider.foot).map_or(Input::default(), |n| swing(&b, rider, eye(n))))
 }
 
 /// 고리의 거울에서 `n`번째 빛추까지 시렁에 막히지 않는지.
@@ -305,10 +374,10 @@ fn sees(foot: Vec3, n: usize) -> bool {
     })
 }
 
-/// 앞만 누르는 사람이 여기서 장치를 기다리는지. 멎은 화면이라 앞이 길이 아니므로 방 전체가 장치다.
+/// 앞만 누르는 사람이 여기서 장치를 기다리는지. 고리에 닿거나 가운데를 지나면 장치 앞이다.
 #[cfg(test)]
-pub(crate) fn waits(_: &World, _: usize) -> bool {
-    true
+pub(crate) fn waits(w: &World, i: usize) -> bool {
+    w.players[i].as_ref().is_some_and(|p| polar(PUZZLE, p.pos)[0] < RIM + 1.0 || p.pos.x > AXIS[PUZZLE].x)
 }
 
 #[cfg(test)]
@@ -371,6 +440,108 @@ mod tests {
                 assert!(toward < 0.9995 || end.distance(shelf) < 1.5, "{a} {n} 시렁에 멎지 않는다 {end}");
             }
         }
+    }
+
+    /// 화면에서 1280x720으로 친 자리.
+    fn on_screen(Pose { eye, target, lens, .. }: Pose, at: Vec3) -> [f32; 2] {
+        let ahead = (target - eye).normalize();
+        let right = ahead.cross(Vec3::Y).normalize();
+        let part = 360.0 / ((at - eye).dot(ahead) * (lens / 2.0).to_radians().tan());
+        [640.0 + (at - eye).dot(right) * part, 360.0 - (at - eye).dot(right.cross(ahead)) * part]
+    }
+
+    /// 두 상태판과 가운데의 지도에 가리지 않는 자리.
+    fn clear([x, y]: [f32; 2]) -> bool {
+        (8.0..1272.0).contains(&x) && y < 712.0 && y > if (440.0..840.0).contains(&x) { 148.0 } else if (384.0..896.0).contains(&x) { 8.0 } else { 127.0 }
+    }
+
+    /// 문에서 보는 화면에는 네 사슬이 까치발부터 고리까지, 네 빛추와 함께 상태판에 가리지 않고 담긴다. 처음부터 봐도, 여는 화면을 건너뛰어도 같다.
+    #[test]
+    fn four_chains_are_seen_from_the_door() {
+        for who in ALL {
+            let mut w = wake(who, 2, 0.0);
+            w.reveal = None;
+            w.cut_cameras();
+            w.reveal = None;
+            (0..30).for_each(|_| w.step([Input::IDLE; 2]));
+            for n in 0..4 {
+                for at in [eye(n), spot(PUZZLE, 12.6, CHAINS[n], FLOOR + 0.3), spot(PUZZLE, 16.5, CHAINS[n], FLOOR + 6.3)] {
+                    let seen = on_screen(w.cameras[who[0]].pose(), at);
+                    assert!(clear(seen), "{who:?} {n} {seen:?}");
+                }
+            }
+        }
+    }
+
+    /// 판과 단과 문턱의 어디에 누가 서 있어도 온몸이 화면에 담기고, 눈은 둥근 벽을 벗어나지 않는다. 흔들림이 적은 설정에서도 같다.
+    #[test]
+    fn everyone_is_on_screen_wherever_they_stand() {
+        let mut spots = vec![AXIS[PUZZLE] + Vec3::Y * FLOOR];
+        for r in [3.0, 6.7, 9.0, 12.4, 14.4, 16.6] {
+            spots.extend((0..18).map(|k| { let a = 20.0 * k as f32; spot(PUZZLE, r, a, FLOOR + if a == 180.0 && r > 13.0 { SILL } else if r > TIER { STEP } else { 0.0 }) }));
+        }
+        for calm in [false, true] {
+            let mut w = wake(&[0, 1], 2, 0.0);
+            (w.calm, w.reveal) = (calm, None);
+            for (n, a) in spots.iter().enumerate() {
+                for b in spots.iter().skip(n % 5).step_by(5) {
+                    for (p, at) in w.players.iter_mut().flatten().zip([a, b]) {
+                        p.pos = *at + Vec3::Y * RADIUS;
+                    }
+                    w.level.floor_mut().glass.puzzle.eye = (!calm).then(|| eyes(&w));
+                    w.cut_cameras();
+                    let pose = w.cameras[0].pose();
+                    assert!((pose.eye - AXIS[PUZZLE]).with_y(0.0).length() < WALL - 1.0, "{pose:?}");
+                    for body in [a, b] {
+                        for tall in [0.0, 1.7] {
+                            let seen = on_screen(pose, *body + Vec3::Y * tall);
+                            assert!((8.0..1272.0).contains(&seen[0]) && (118.0..712.0).contains(&seen[1]), "{calm} {:?} {:?} {seen:?}", polar(PUZZLE, *a), polar(PUZZLE, *b));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// 봇이 방을 푸는 동안 사람은 늘 화면 안에 있고, 거울을 잡았을 때는 겨눌 빛추도 보인다. 가운데와 고리에서는 사람이 전체를 보는 화면보다 두 배쯤 크다.
+    #[test]
+    fn the_eye_keeps_up_with_the_work() {
+        for who in ALL {
+            let mut w = wake(who, 2, 0.0);
+            w.reveal = None;
+            let (mut tall, mut held, mut missed) = (vec![], 0, 0);
+            while w.level.floor_mut().glass.puzzle.fell.is_none() {
+                w.step([w.bot(0), w.bot(1)]);
+                let pose = w.cameras[who[0]].pose();
+                for &i in who {
+                    let p = w.players[i].as_ref().unwrap().pos;
+                    let [feet, head] = [-0.5, 1.2].map(|y| on_screen(pose, p + Vec3::Y * y));
+                    assert!((8.0..1272.0).contains(&feet[0]) && head[1] > 60.0 && feet[1] < 716.0, "{who:?} {} {feet:?} {head:?}", w.tick);
+                    tall.push(feet[1] - head[1]);
+                }
+                let [_, rider] = light::of(&w, PUZZLE).1 else { panic!() };
+                if rider.grips.contains(&true) && let Some(n) = next(&w, rider.foot) {
+                    held += 1;
+                    missed += u32::from(!clear(on_screen(pose, eye(n))));
+                }
+            }
+            tall.sort_by(f32::total_cmp);
+            println!("{who:?} 키 {:.0} {:.0} {:.0}, 겨눈 틱 {held} 안 보인 틱 {missed}", tall[tall.len() / 10], tall[tall.len() / 2], tall[tall.len() * 9 / 10]);
+            assert!(tall[tall.len() / 2] > 32.0 && missed * 6 < held, "{who:?}");
+        }
+    }
+
+    /// 빛추를 켜 둔 채 이어 하면 그 사슬은 처음부터 누워 있고 다시 소리 내지 않는다.
+    #[test]
+    fn chains_loosed_before_a_save_lie_still() {
+        let mut w = wake(&[0], 2, 0.0);
+        let works = &mut w.level.floor_mut().glass.puzzle;
+        works.begun = false;
+        w.level.switches.iter_mut().filter(|s| s.pos.distance(eye(1)) < 0.1).for_each(|s| s.on_until = u32::MAX);
+        w.step([Input::IDLE; 2]);
+        let tick = w.tick;
+        assert!(!w.notices.iter().any(|e| matches!(e.event, Event::Cue(cue::LOOSE..=cue::FALL))));
+        assert!(tick.wrapping_sub(w.level.floor_mut().glass.puzzle.chains[1].unwrap()) > SPILL);
     }
 
     /// 어떤 차례로 켜도 하나에 사슬 하나가 풀리고, 넷째 뒤에만 덮개가 갈라진다. 스친 빛에는 풀리지 않는다.

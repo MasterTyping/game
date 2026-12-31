@@ -18,6 +18,7 @@ import belfry as b  # noqa: E402
 import glass  # noqa: E402
 import gutter as g  # noqa: E402
 import village as v  # noqa: E402
+import well  # noqa: E402
 from glass import OLD, finish, glazed, leaded, rose, stained  # noqa: E402
 from gutter import spot as at  # noqa: E402
 from village import beam, block, ease, join, quads  # noqa: E402
@@ -185,37 +186,114 @@ def shard(size, sides=None):
     return p - (0, p[:, 1].min())
 
 
+def cut(poly, color, slant=0.35):
+    """곧게 자른 판유리 한 장. 앞뒤가 납작하고, 비스듬한 띠 하나가 달을 되비추고, 잘린 모서리만 밝다."""
+    poly = np.asarray(poly, float)
+    way = np.array((math.cos(slant), math.sin(slant)))
+    far = poly @ way
+    low, high = far.min(), far.max()
+    p, c = [], []
+    for a, b_, tone in ((0.0, 0.42, 0.62), (0.42, 0.62, 1.55), (0.62, 1.0, 0.80)):
+        lo, hi = low + (high - low) * a, low + (high - low) * b_
+        side, big = np.array((-way[1], way[0])) * 5, 5.0
+        strip = np.array([way * lo - side, way * hi - side, way * hi + side, way * lo + side])
+        part = glass.trimmed(poly, strip)
+        for tri in fan(part) if len(part) > 2 else []:
+            for z, order in ((0.006, (0, 1, 2)), (-0.006, (0, 2, 1))):
+                p.append([(*tri[k], z) for k in order])
+                c.append([color * tone] * 3)
+    for a, b_ in zip(poly, np.roll(poly, -1, 0)):
+        for tri in (((*a, -0.006), (*b_, -0.006), (*b_, 0.006)), ((*a, -0.006), (*b_, 0.006), (*a, 0.006))):
+            p.append(tri)
+            c.append([color * 0.5 + 0.45] * 3)
+    p = np.array(p, float)
+    n = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
+    n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+    return v.Mesh(p, np.repeat(n[:, None], 3, 1), np.zeros((len(p), 3, 2)), glass.BARE, np.clip(np.array(c), 0, 1))
+
+
+SLOT = (0.16, 1.10, 2.02, 2.90)  # 시렁의 칸
+
+
+def racked():
+    """시렁에 세워 꽂은 판유리의 꼴과 놓인 자리. 나무와 네 빛깔의 유리가 같은 것을 쓰므로 주사위를 따로 굴린다."""
+    dice = np.random.default_rng(4107)
+    out = []
+    for n, y in enumerate(SLOT):
+        for side in (-1, 1):
+            z = -SHELF[2] / 2 + 0.16
+            while z < SHELF[2] / 2 - 0.34:
+                w, h = dice.uniform(0.24, 0.52), dice.uniform(0.42, 0.74)
+                corner = dice.uniform(-0.12, 0.12, 2)
+                poly = [(0, 0), (w, 0), (w + corner[0] * 0.4, h * dice.uniform(0.72, 1.0)), (corner[1] * 0.4, h * dice.uniform(0.80, 1.0))]
+                if dice.random() < 0.3:
+                    poly = poly[:3] if dice.random() < 0.5 else [poly[0], poly[1], poly[2], (w * 0.45, h), poly[3]]
+                if dice.random() > 0.08:
+                    lean, deep, twist = dice.uniform(9, 17), dice.uniform(0.0, 0.10), dice.normal(0, 5)
+                    out.append((np.array(poly) - (w / 2, 0), lambda m, side=side, y=y, z=z + w / 2, lean=lean, deep=deep, twist=twist: m.spin(-lean, "x").spin(90 * side + twist).move(side * (SHELF[0] / 2 - 0.17 - deep), y + 0.012, z)))
+                z += w * dice.uniform(0.62, 0.95)
+    return out
+
+
 def shelf(hue=None):
-    """빛깔별로 나눈 조각을 꽂은 큰 시렁. x가 두께이고 두 낯에 다 꽂았다. 짐이 무거워 널이 처졌다."""
+    """빛깔별로 나눈 판유리를 세워 꽂은 큰 시렁. x가 두께이고 두 낯에 다 꽂았다. 짐이 무거워 널이 처졌다. 창에서 떼어 낸 판에는 납줄이 아직 붙어 있다."""
     deep, high, wide = SHELF
-    floors = (0.16, 1.10, 2.02, 2.90)
     if hue is None:
         m = [beam((x * (deep / 2 - 0.06), 0, z * (wide / 2 - 0.06)), (x * (deep / 2 - 0.06), high, z * (wide / 2 - 0.06)), 0.12, 0.12, "Oak", (0, 0, 1), 1) for x in (-1, 1) for z in (-1, 1)]
-        for y in floors:
+        for y in SLOT:
             m += [beam((x, y - 0.03, -wide / 2 + 0.02), (x, y - 0.035, wide / 2 - 0.02), 0.255, 0.05, "Dark" if g.dice.random() < 0.4 else "Oak", detail=0).tint(g.dice.uniform(0.65, 0.95)) for x in (-0.40, -0.135, 0.135, 0.40)]
-            m += [beam((x * (deep / 2 - 0.02), y + 0.10, -wide / 2), (x * (deep / 2 - 0.02), y + 0.10, wide / 2), 0.03, 0.09, "Oak", detail=0) for x in (-1, 1)]
+            m += [beam((x * (deep / 2 - 0.02), y + 0.05, -wide / 2), (x * (deep / 2 - 0.02), y + 0.05, wide / 2), 0.03, 0.09, "Oak", detail=0) for x in (-1, 1)]
         m += [beam((x * (deep / 2 - 0.06), high - 0.06, -wide / 2 + 0.05), (x * (deep / 2 - 0.06), high - 0.06, wide / 2 - 0.05), 0.10, 0.10, "Oak", detail=1) for x in (-1, 1)]
         m += [beam((-deep / 2 + 0.05, y, z * (wide / 2 - 0.03)), (deep / 2 - 0.05, y + 0.8, z * (wide / 2 - 0.03)), 0.05, 0.08, "Dark", detail=0) for z in (-1, 1) for y in (0.2, 2.0)]
-        m += [beam((0, y + 0.42, -wide / 2 + 0.1), (0, y + 0.42, wide / 2 - 0.1), 0.04, 0.05, "Dark", detail=0) for y in floors]
-        return finish(m, 3050, 0.6, 10, soot=0.25)
+        m += [beam((0, y + 0.50, -wide / 2 + 0.1), (0, y + 0.50, wide / 2 - 0.1), 0.04, 0.05, "Dark", detail=0) for y in SLOT]
+        lead = join([put(leaded([poly], 0.030)) for n, (poly, put) in enumerate(racked()) if n % 3 != 1])
+        return join([finish(m, 3050, 0.6, 10, soot=0.25), lead])
     out = []
-    color = HUES[hue]
-    for n, y in enumerate(floors):
-        for side in (-1, 1):
-            z = -wide / 2 + 0.22
-            while z < wide / 2 - 0.16:
-                size = g.dice.uniform(0.20, 0.42) * (1.12 - 0.10 * n)
-                if g.dice.random() > 0.10:
-                    tone = 0.80 * color * g.dice.uniform(0.6, 1.2) + 0.20 * OLD[g.dice.integers(len(OLD))]
-                    lean = g.dice.uniform(12, 24)
-                    piece = glazed([shard(size)], n, 0.8, lambda k: tone).spin(-lean, "x").spin(90 * side + g.dice.normal(0, 8))
-                    out.append(piece.move(side * (deep / 2 - 0.16 - g.dice.uniform(0, 0.12)), y + 0.01, z))
-                z += size * g.dice.uniform(0.55, 0.95)
-    # 맨 위 칸에는 큰 판을 눕혀 포갰다. 위에서 내려다보면 이 빛깔이 먼저 보인다
-    for k in range(7):
-        tone = 0.85 * color * g.dice.uniform(0.7, 1.25) + 0.15 * OLD[2]
-        out.append(glazed([shard(g.dice.uniform(0.34, 0.52)) - (0, 0.3)], k, 0.6, lambda _: tone).spin(-90, "x").spin(g.dice.uniform(-14, 14), "z").spin(g.dice.uniform(0, 360)).move(g.dice.normal(0, 0.10), 3.70 + 0.03 * k, -0.72 + 0.24 * k))
+    for poly, put in racked():
+        tone = 0.88 * HUES[hue] * g.dice.uniform(0.75, 1.35) + 0.12 * OLD[g.dice.integers(len(OLD))]
+        out.append(put(cut(poly, tone, g.dice.uniform(0.2, 0.9))))
     return join(out)
+
+
+# --- 벽의 윗단 --------------------------------------------------------------------
+
+PLATE = 10.4  # 벽머리 도리의 밑
+
+
+def lime(seed):
+    """벽의 윗단에 남은 회칠. 비가 새는 도리 밑과 가장자리부터 떨어져 막돌이 드러났다. 원점은 `GlaBay`와 같다."""
+    a, y = np.meshgrid(np.linspace(-7.4, 7.4, 30), np.linspace(7.2, PLATE, 22), indexing="ij")
+    q = at(glass.FACE, a, y)
+    f = 0.16 + 1.15 * g.solid_noise(q, 0.34, seed) + 0.5 * g.solid_noise(q, 1.5, seed + 1) - 0.45 * ease(0.9, 0.0, PLATE - y)
+    r = glass.FACE + 0.09 - 0.08 * ease(0.0, 0.4, f)
+    p = at(1, a, 0) * r[..., None]
+    p[..., 1] = y
+    return well.stained(well.limed(p, a, f, glass.FACE, True), seed + 2, -4)
+
+
+def boarded():
+    """윗단의 무너진 돌을 가린 널. 길이가 저마다이고 몇 장은 떨어졌다."""
+    cuts = np.linspace(-7.2, 7.2, 13)
+    m = []
+    for k, (a0, a1) in enumerate(zip(cuts, cuts[1:])):
+        if k in (4, 9):
+            continue
+        low = 7.3 - g.dice.uniform(0, 0.7)
+        m.append(b.hung(beam((0, low, 0), (g.dice.normal(0, 0.05), PLATE - g.dice.uniform(0, 0.3), 0), math.radians(a1 - a0) * glass.FACE - 0.02, 0.05, "Dark" if g.dice.random() < 0.35 else "Oak", (0, 0, 1), 0).tint(g.dice.uniform(0.5, 1.0)), (a0 + a1) / 2, 0, glass.FACE - 0.05))
+    for h in (7.9, 9.7):
+        m += [beam(at(glass.FACE - 0.11, a0, h), at(glass.FACE - 0.11, a0 + 5.0, h), 0.12, 0.07, "Oak", (0, 1, 0), 1) for a0 in (-7.4, -2.5, 2.4)]
+    return finish(m, 3105, 0.7, 8, soot=0.4)
+
+
+def drape():
+    """비를 막으려고 도리에 못질해 늘어뜨린 기름 먹인 천. 한 귀가 떨어져 처졌고 아랫단은 삭아 뜯겼다."""
+    s, t = np.meshgrid(np.linspace(-1, 1, 26), np.linspace(0, 1, 20), indexing="ij")
+    long = 3.7 + 0.9 * np.sin(s * 2.1 + 0.6) + 0.35 * np.sin(s * 13.0) + 0.2 * np.sin(s * 29.0)
+    fold = 0.10 * np.sin(s * 15 + 1.4 * t) * (0.3 + t) + 0.05 * np.sin(s * 34 + 3 * t)
+    top = PLATE + 0.05 - 0.10 * np.abs(np.sin(s * 9.4)) - 1.5 * ease(0.62, 1.0, s)
+    p = at(1, -s * 6.7, 0) * (glass.FACE - 0.30 - fold)[..., None]
+    p[..., 1] = top - long * t
+    return join(well.cloth(p, np.stack([s * 1.9, long * t], -1), (0.60, 0.54, 0.42), 3108))
 
 
 def bench(part):
@@ -287,7 +365,7 @@ def crate(part):
             tone = 0.6 * HUES[g.dice.integers(4)] + 0.3 * OLD[g.dice.integers(len(OLD))]
             half = g.dice.uniform(0.30, 0.46)
             poly = np.array([(-half, 0), (half * 0.9, 0), (half, g.dice.uniform(0.62, 0.95)), (-half * g.dice.uniform(0.5, 1), g.dice.uniform(0.70, 1.0))])
-            out.append(glazed([poly], k, 0.8, lambda _: tone * g.dice.uniform(0.8, 1.2)).spin(g.dice.uniform(-9, 6), "x").move(g.dice.normal(0, 0.03), 0.08, -0.28 + 0.08 * k))
+            out.append(cut(poly, tone * g.dice.uniform(0.8, 1.2), 0.6).spin(g.dice.uniform(-9, 6), "x").move(g.dice.normal(0, 0.03), 0.08, -0.28 + 0.08 * k))
         return join(out)
     m = [beam((-w / 2, y, s * d / 2), (w / 2, y, s * d / 2), 0.045, 0.20, "Oak" if g.dice.random() < 0.6 else "Dark", detail=0).tint(g.dice.uniform(0.6, 0.95)) for y in (0.12, 0.35, 0.58) for s in (-1, 1)]
     m += [beam((s * w / 2, y, -d / 2), (s * w / 2, y, d / 2), 0.045, 0.20, "Oak", detail=0).tint(g.dice.uniform(0.6, 0.95)) for y in (0.12, 0.35, 0.58) for s in (-1, 1)]
@@ -342,6 +420,7 @@ MODELS = {
     "PuzAnchor": anchor, "PuzShelf": shelf, **{f"PuzShards{k}": (lambda k=k: shelf(k)) for k in range(4)},
     "PuzBench": lambda: bench("wood"), "PuzBenchGlass": lambda: bench("glass"), "PuzPicture": lambda: picture("wood"), "PuzPictureGlass": lambda: picture("glass"),
     "PuzCrate": lambda: crate("wood"), "PuzCrateGlass": lambda: crate("glass"), "PuzWheel": wheel, "PuzSlot": slot, "PuzSpout": spout,
+    "PuzLime0": lambda: lime(3101), "PuzLime1": lambda: lime(3131), "PuzBoarded": boarded, "PuzDrape": drape,
 }
 
 if __name__ == "__main__":

@@ -1549,6 +1549,10 @@ pub enum Shape {
     PuzWheel,
     PuzSlot,
     PuzSpout,
+    PuzLime0,
+    PuzLime1,
+    PuzBoarded,
+    PuzDrape,
     // 방2 빗물 물길 (Flu)
     // 방3 계단 폭포 (Cas)
     // 방4 장미창 다리 (Ros)

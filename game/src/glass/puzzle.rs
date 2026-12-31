@@ -5,12 +5,13 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 use glam::{Quat, Vec3};
 use sim::World;
 use sim::crystal::light;
-use sim::glass::puzzle::{CHAINS, EYE, EYES, FLOOR, GOODS, RIM, RING, SHELF, SILL, STEP, TIER, WALL, Works, awake, eye, sunk};
+use sim::glass::puzzle::{CHAINS, EYE, EYES, FLOOR, GOODS, MOON, PULL, RIM, RING, SHELF, SILL, STEP, TIER, WALL, Works, awake, eye, plunge, sunk};
+pub(super) use sim::glass::puzzle::WATER;
 use sim::glass::{AXIS, PUZZLE, lamps, polar, spot, turn};
 use sim::level::Switch;
 
 use super::{FACE, beam, facing, glass, pool, round, tangent};
-use crate::crystal::light::MOONLIGHT;
+use crate::crystal::light::{MOONLIGHT, ray};
 use crate::devices;
 use crate::fx;
 use crate::hall::{Lamp, Mood};
@@ -41,13 +42,15 @@ pub const PARTS: &[(Shape, &str)] = &[
     (PuzWheel, "PuzWheel"),
     (PuzSlot, "PuzSlot"),
     (PuzSpout, "PuzSpout"),
+    (PuzLime0, "PuzLime0"),
+    (PuzLime1, "PuzLime1"),
+    (PuzBoarded, "PuzBoarded"),
+    (PuzDrape, "PuzDrape"),
 ];
 
 /// 사슬을 문 까치발의 거리와 높이, 덮개에 박힌 고리의 거리.
 const ARM: [f32; 2] = [16.7, 6.2];
 const HOLD: f32 = 12.6;
-/// 켜진 뒤 추가 떨어져 걸쇠를 당기기까지의 틱.
-const PULL: f32 = 20.0;
 /// 물바퀴의 굴대 높이와 반지름.
 const AXLE: f32 = FLOOR + STEP - 0.95;
 /// 덮개 밑에서 올라오는 물빛.
@@ -71,9 +74,26 @@ pub fn decor(out: &mut Vec<Instance>) {
         round(out, axis, WALL, |_| FLOOR + STEP - 12.0 * n as f32, |_| Some(1));
     }
     pool(out, axis + Vec3::Y * 2.0, WALL + 0.8);
-    // 무너진 지붕의 서까래. 북쪽 벽에만 남았다.
+    // 벽의 윗단은 칸마다 다르게 낡았다: 남은 회칠, 무너진 돌을 가린 널, 비를 막던 천, 틈에 내린 담쟁이.
+    for k in 0..24u32 {
+        let a = 7.5 + 15.0 * k as f32;
+        let Some(kind @ 0..2) = kind(a) else { continue };
+        let worn: &[Shape] = [&[PuzLime0][..], &[PuzBoarded], &[PuzLime1, PuzDrape], &[PuzLime0], &[PuzLime1], &[PuzBoarded, PuzDrape], &[PuzLime1]][(k * 5 % 7) as usize];
+        for &shape in worn.iter().filter(|s| kind == 1 || **s != PuzDrape) {
+            put(out, shape, axis + Vec3::Y * (FLOOR + STEP), turn(a), Vec3::new(WALL / FACE, 1.0, WALL / FACE * if k % 2 == 0 { 1.0 } else { -1.0 }));
+        }
+    }
+    // 무너진 데의 둘레와 비가 새는 두 칸에 담쟁이가 벽머리에서 늘어지고 바닥에서 기어오른다.
+    for (n, (a, high)) in [(43.0, 5.2), (46.5, 3.0), (61.5, 6.0), (64.0, 2.6), (99.0, 6.8), (102.5, 4.4), (238.0, 4.6), (241.0, 2.4), (287.0, 4.8), (290.0, 2.2), (351.0, 7.0), (353.5, 5.0), (355.0, 2.4)].into_iter().enumerate() {
+        let luck = |k: u32| random(n as u32 * 37 + k + 900);
+        for step in 0..(high / 1.5) as u32 {
+            let size = 1.0 + 0.6 * luck(step + 3);
+            put(out, VilIvy, spot(PUZZLE, WALL - 0.12, a + 2.4 * (luck(step) - 0.5), FLOOR + STEP + 1.4 * step as f32), facing(turn(a) * Vec3::NEG_X) * Quat::from_rotation_z((luck(step + 9) - 0.5) * 0.7), Vec3::new(size, size, 1.0));
+        }
+    }
+    // 무너진 지붕의 서까래. 서쪽의 높은 눈 앞을 가로지르지 않게 그쪽 것은 짧다.
     for (n, a) in [15.0, 34.0, 75.0, 90.0, 105.0, 135.0, 150.0].into_iter().enumerate() {
-        let long = [2.6, 1.6, 3.4, 5.2, 2.4, 4.4, 1.8][n];
+        let long = [2.6, 1.6, 3.4, 4.6, 1.4, 0.8, 0.6][n];
         beam(out, spot(PUZZLE, WALL + 0.2, a, FLOOR + 11.5), spot(PUZZLE, WALL - long, a, FLOOR + 11.5 + long * 0.5), 1.0);
     }
     // 덮개가 꺼져도 벽에 남는 것의 받침: 빛추와 등과 물바퀴의 굴대
@@ -181,7 +201,7 @@ pub(super) fn lid(out: &mut Vec<Instance>, fell: f32) {
 
 /// 사슬마다 풀린 뒤의 초. 추가 다 떨어져 걸쇠를 당긴 때부터 잰다.
 fn loose(works: &Works, tick: u32, t: f32) -> [Option<f32>; 4] {
-    works.chains.map(|at| at.map(|at| ((tick - at) as f32 + t - PULL) / 60.0))
+    works.chains.map(|at| at.map(|at| (tick.wrapping_sub(at) as f32 + t - PULL as f32) / 60.0))
 }
 
 /// 풀린 사슬 쪽이 내려앉은 만큼. 툭 꺼졌다가 조금 되올라 멎는다.
@@ -290,17 +310,36 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         // 떨어져 나간 널 조각
         for k in 0..34u32 {
             let luck = |n: u32| random(k * 23 + n + 700);
-            let at = spot(PUZZLE, 9.6 * luck(0).sqrt(), 360.0 * luck(1), FLOOR - 0.2 - sunk((fell - 0.12 * luck(2)).max(0.0)));
-            put(out, if k % 2 == 0 { GlaPlank0 } else { GlaPlank1 }, at, Quat::from_scaled_axis(Vec3::new(luck(3) - 0.5, luck(4) * 2.0, luck(5) - 0.5) * (3.0 + 5.0 * fell)), Vec3::new(0.7 + 1.6 * luck(6), 1.0, 0.7));
+            // 물에 닿은 조각은 판 둘레로 밀려나 떠 있다.
+            let wet = (fell - plunge()).max(0.0);
+            let at = spot(PUZZLE, 9.6 * luck(0).sqrt() + 9.0 * wet.min(0.5) * luck(3), 360.0 * luck(1), (FLOOR - 0.2 - sunk((fell - 0.12 * luck(2)).max(0.0))).max(WATER - 0.05));
+            put(out, if k % 2 == 0 { GlaPlank0 } else { GlaPlank1 }, at, Quat::from_scaled_axis(Vec3::new(luck(3) - 0.5, luck(4) * 2.0, luck(5) - 0.5) * (3.0 + 5.0 * fell.min(plunge()))), Vec3::new(0.7 + 1.6 * luck(6), 1.0, 0.7));
         }
-        // 판이 물에 닿는 0.93초에 둘레를 따라 물이 솟는다.
-        for k in 0..26u32 {
-            let at = spot(PUZZLE, 7.4 + 3.2 * random(k + 40), 13.8 * k as f32 + 24.0 * random(k + 80), 2.1);
-            let p = (fell - 0.93 - 0.10 * random(k + 60)) / 0.7;
-            if p > 0.0 {
-                fx::splash(out, at, 3.0 + 5.0 * random(k + 120).powi(2), (k, p));
-                gutter::mist(out, at + Vec3::Y * 0.8, 4.5, 0.4 * (1.0 - p).max(0.0), (k, p.min(1.0)));
+        // 판이 물을 치면 둘레로 물이 벽처럼 솟고, 고리의 틈으로도 뿜고, 흰 거품이 벽까지 밀려간다.
+        let wet = fell - plunge();
+        for k in (0..54u32).filter(|_| wet > 0.0) {
+            let luck = |n: u32| random(k * 19 + n + 40);
+            let (r, late, size) = if k < 46 { (9.1 + 1.6 * luck(0), 0.08, 3.0 + 4.4 * luck(1).powi(2)) } else { (4.6, 0.15, 1.2 + 1.2 * luck(1)) };
+            let at = spot(PUZZLE, r, 360.0 / 46.0 * k as f32 + 9.0 * luck(2), WATER + 0.02);
+            let p = (wet - late * luck(3)) / (0.55 + 0.25 * luck(4));
+            if (0.0..1.0).contains(&p) {
+                fx::splash(out, at, size, (k, p));
+                gutter::mist(out, at + Vec3::Y * 0.3, size * 0.9, 0.8, (k, p));
+                gutter::mist(out, at + Vec3::Y * (0.5 + size * 0.35 * p), size * 1.1, 0.5, (k, p));
             }
+        }
+        for k in (0..72u32).filter(|_| wet > 0.0) {
+            let luck = |n: u32| random(k * 11 + n + 3000);
+            let p = (wet / 0.9).min(1.0);
+            let at = spot(PUZZLE, (9.2 + (4.0 + 4.5 * luck(0)) * (1.0 - (1.0 - p).powi(2))).min(WALL - 0.6), 5.0 * k as f32 + 5.0 * luck(1), WATER + 0.12);
+            gutter::mist(out, at, 1.6 + 1.4 * luck(2), 0.75, (k, 0.9 * p));
+        }
+        // 거울이 잠기면 달빛은 물낯에 떨어진다.
+        let [hub, _] = light::of(world, PUZZLE).1 else { return };
+        if hub.foot.y <= WATER {
+            let at = AXIS[PUZZLE] + Vec3::Y * WATER;
+            ray(out, at + MOON.normalize() * 60.0, at, 0.17, 0.5, time);
+            fx::sprite(out, at + Vec3::Y * 0.3, 3.2, (MOONLIGHT, 0.5), (0, 0.0, 0.0));
         }
     }
 }
@@ -333,7 +372,7 @@ pub fn gear(out: &mut Vec<Instance>, _: &World, s: &Switch, age: Option<f32>, wh
     let (size, glow) = if age.is_some() { (4.2, 0.75) } else { (1.7, 0.30 + 0.07 * (time * 1.4 + n as f32 * 1.7).sin()) };
     fx::sprite(out, s.pos + turn(EYES[n]) * Vec3::NEG_X * 0.35, size, (MOONLIGHT, glow), (0, 0.0, 0.0));
     // 걸쇠는 갈고리 하나다. 당기면 밑으로 젖혀진다.
-    let open = age.map_or(0.0, |a| ((a - PULL + 4.0) / 5.0).clamp(0.0, 1.0));
+    let open = age.map_or(0.0, |a| ((a - PULL as f32 + 4.0) / 5.0).clamp(0.0, 1.0));
     put(out, GlaLatch, pin, turn(CHAINS[n]) * Quat::from_rotation_z(1.2 - 1.9 * open), Vec3::new(0.6, 1.4, 1.6));
 }
 
@@ -351,8 +390,35 @@ pub fn mood(world: &World, _: f32, mood: &mut Mood, glows: &mut Vec<Lamp>) {
     glows.push(Lamp { at: hub.glass() + Vec3::Y * 1.6, radius: 13.0, color: MOONLIGHT * 7.0, seed: 0.0 });
 }
 
-/// 방 밖에 보이는 것. `decor`와 달리 방의 자리에서 잘리지 않는다.
-pub fn beyond(_: &mut Vec<Instance>) {}
+/// 방 밖에 보이는 것. 이 탑은 긴 홀의 서쪽 머리에 붙었다: 동쪽에 홀의 지붕이 잇닿고, 남쪽에 낮은 곁채가, 북쪽에 물탑이 섰다. `decor`와 달리 방의 자리에서 잘리지 않는다.
+pub fn beyond(out: &mut Vec<Instance>) {
+    let on = |x: f32, y: f32, z: f32| AXIS[PUZZLE] + Vec3::new(x, FLOOR + y, z);
+    // 모형의 용마루는 0, 밑은 -13이고 z로 -12.7에서 9.3까지다. 서쪽 끝이 탑의 벽 속에 든다.
+    let halls = [(on(43.5, 14.0, 0.0), FRAC_PI_2 * 3.0, Vec3::new(2.0, 3.3, 2.6)), (on(-4.0, -13.0, 41.0), 0.12, Vec3::new(1.3, 1.6, 1.7)), (on(27.0, -14.0, -27.0), FRAC_PI_2 * 3.0 - 0.1, Vec3::new(1.0, 1.4, 1.6))];
+    for (at, way, size) in halls {
+        put(out, CastleNave, at, Quat::from_rotation_y(way), size);
+    }
+    let tower = on(-9.0, -1.0, -36.0);
+    super::pillar(out, tower, 7.0, 30.0);
+    pool(out, tower + Vec3::Y * 0.02, 5.4);
+    // 물탑에서 이 탑의 물바퀴로 오는 나무 홈통과 그 다리
+    let (from, to) = (tower + Vec3::new(3.0, -0.2, 6.0), spot(PUZZLE, WALL + 0.6, 60.0, FLOOR - 4.0));
+    super::props(out, &[from, to], 0.8, 5.0, FLOOR - 29.0);
+    super::boards(out, &[from, to], 0.8);
+    // 처마 밑까지 우거진 나무와 버려진 바깥채
+    for (n, (shape, x, z)) in [(VilHouse, -38.0, -20.0), (VilBarn, -36.0, 24.0), (VilCottage, 24.0, 40.0), (VilStable, 6.0, -52.0)].into_iter().enumerate() {
+        put(out, shape, on(x, -29.0, z), Quat::from_rotation_y(n as f32 * 1.9 + 0.4), Vec3::splat(1.2));
+    }
+    for n in 0..46u32 {
+        let luck = |k: u32| random(n * 41 + k + 5200);
+        let (a, r) = (360.0 * luck(0), 22.0 + 26.0 * luck(1));
+        let at = spot(PUZZLE, r, a, FLOOR - 29.2);
+        let clear = halls.iter().all(|(h, way, size)| { let off = Quat::from_rotation_y(-way) * (at - *h).with_y(0.0); off.x.abs() > 6.0 * size.x + 3.0 || off.z.abs() > 12.7 * size.z + 3.0 });
+        if clear && at.with_y(0.0).distance(tower.with_y(0.0)) > 10.0 {
+            put(out, [VilTree, VilTreeB, VilDeadTree, VilSapling][n as usize % 4], at, Quat::from_rotation_y(luck(2) * TAU), Vec3::splat(1.5 + 0.9 * luck(3)));
+        }
+    }
+}
 
 /// `Event::Cue(8 * (방 + 1) + n)`의 소리.
 pub const SOUNDS: [super::Sound; 8] = [
@@ -361,7 +427,7 @@ pub const SOUNDS: [super::Sound; 8] = [
     loosed(&[Note::new(&BELL, 0.0, 0.9, 988.0, 988.0, 0.5), RUN[0], RUN[1], RUN[2], RUN[3], RUN[4]]),
     loosed(&[Note::new(&BELL, 0.0, 0.9, 1175.0, 1175.0, 0.5), RUN[0], RUN[1], RUN[2], RUN[3], RUN[4]]),
     loosed(&[Note::new(&BELL, 0.0, 1.2, 1319.0, 1319.0, 0.5), RUN[0], RUN[1], RUN[2], RUN[3], RUN[4]]),
-    // 덮개가 운다. 갈라지기 앞의 열두 틱은 고요하다.
+    // 사슬이 다 쏟아진 뒤에 덮개가 운다. 그 뒤로 갈라지기까지 열두 틱 넘게 고요하다.
     (0.55, &[Note::new(&WOOD, 0.0, 0.25, 130.0, 96.0, 0.6), Note::new(&WOOD, 0.14, 0.25, 104.0, 82.0, 0.5), Note::new(&IRON, 0.05, 0.3, 210.0, 170.0, 0.3)]),
     // 돌쩌귀가 꺾이고, 널이 벽을 치고, 가운데의 판이 물에 떨어진다.
     (0.65, &[Note::new(&TAIKO, 0.0, 0.7, 74.0, 38.0, 0.9), Note::new(&WOOD, 0.0, 0.2, 190.0, 120.0, 0.7), Note::new(&WOOD, 0.09, 0.2, 240.0, 150.0, 0.5), Note::new(&IRON, 0.05, 0.3, 380.0, 240.0, 0.4), Note::new(&WOOD, 0.46, 0.3, 120.0, 80.0, 0.8), Note::new(&WOOD, 0.55, 0.25, 150.0, 100.0, 0.5), Note::new(&TAIKO, 0.95, 0.8, 60.0, 34.0, 0.7), Note::new(&HISS, 0.95, 1.0, 900.0, 300.0, 0.7)]),
@@ -369,8 +435,8 @@ pub const SOUNDS: [super::Sound; 8] = [
     super::QUIET,
 ];
 
-/// 풀린 사슬이 달리고 마루에 떨어지는 소리.
-const RUN: [Note; 5] = [Note::new(&IRON, 0.34, 0.09, 520.0, 500.0, 0.35), Note::new(&IRON, 0.43, 0.09, 600.0, 560.0, 0.35), Note::new(&IRON, 0.52, 0.09, 480.0, 460.0, 0.35), Note::new(&IRON, 0.74, 0.2, 260.0, 200.0, 0.5), Note::new(&WOOD, 0.74, 0.25, 110.0, 78.0, 0.7)];
+/// 풀린 사슬이 달리고 마루에 떨어지는 소리. `PULL`에 놓이고 `SPILL`에 다 쏟아진다.
+const RUN: [Note; 5] = [Note::new(&IRON, 0.34, 0.09, 520.0, 500.0, 0.35), Note::new(&IRON, 0.48, 0.09, 600.0, 560.0, 0.35), Note::new(&IRON, 0.62, 0.09, 480.0, 460.0, 0.35), Note::new(&IRON, 0.86, 0.2, 260.0, 200.0, 0.5), Note::new(&WOOD, 0.88, 0.25, 110.0, 78.0, 0.7)];
 
 const fn loosed(notes: &'static [Note]) -> super::Sound {
     (0.6, notes)
