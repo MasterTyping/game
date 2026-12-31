@@ -296,7 +296,8 @@ pub fn edges() -> Vec<Vec<Vec3>> {
         arc(GALLERY, STRIP, [low, high - 4.0], [21.0; 2]),
         arc(GALLERY, BALCONY[1], [high + 1.0, NORTH + 1.0], [21.0; 2]),
         beside(&STAIR[2..], STEP + 0.05),
-        beside(&STAIR[2..], -STEP - 0.05),
+        // 좁은 바닥 밑으로 들어온 다음에 시작한다. 더 일찍 서면 바닥 위로 솟은 토막에 발이 걸린다.
+        beside(&STAIR[3..], -STEP - 0.05),
     ]
 }
 
@@ -637,7 +638,9 @@ mod tests {
     fn every_place_leads_down_after_the_return() {
         let balcony = [60.0, 50.0, 46.0, 42.0, 36.0, 26.0, 18.0, 10.0, 0.0, -10.0, -24.0].map(|a| spot(GALLERY, 18.2, a, 21.5));
         let ramps = [(1.0, 175.0), (1.0, 120.0), (1.0, 60.0), (1.0, 5.0), (-1.0, 160.0), (-1.0, 90.0)].map(|(side, phi)| at(side, phi, RAMP, crate::RADIUS));
-        for from in balcony.into_iter().chain(ramps) {
+        // 층계 옆의 좁은 바닥에서 바깥 난간에 붙어 선 사람.
+        let strip = [33.0, 37.0, 41.0, 41.5, 43.0].map(|a| spot(GALLERY, 18.4, a, 21.5));
+        for from in balcony.into_iter().chain(ramps).chain(strip) {
             for auto in [false, true] {
                 let mut w = wake(&[0], crate::glass::RETURN, 0.0);
                 assert!(run(&mut w, 600, |_, _| Input::IDLE, |w| w.level.gates.iter().all(|g| g.group != INNER || g.t >= 1.0)));
