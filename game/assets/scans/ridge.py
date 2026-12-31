@@ -1,7 +1,7 @@
 """새 1층의 다섯째 방, 용마루 달리기의 지붕과 탑. 너새의 탑을 감은 성벽 회랑의 긴 기와지붕과, 그 용마루에 깔린 세 가닥 썰매길을 짓는다.
 
 blender -t 6 --background --factory-startup --python-exit-code 1 --python game/assets/scans/ridge.py -- \\
-    elderbloom_hollow.glb glb_abandoned_mountain_surrounded_village_blend.glb game/assets/scans/ridge.glb [이름,이름]
+    game/assets/scans/ridge.glb [이름,이름]
 
 - 돌을 다듬는 연장은 `gutter.py`, 지붕을 이는 연장은 `village.py`의 것이다. 그림은 먼저 지은 `gutter.glb`와 `village.glb`에서 꺼내 써서 스캔 원본이 없어도 짓는다.
 - 길의 가운데 선은 `ridge.txt`다. `sim::roof::ridge::tests::chart`가 규칙에서 적는다. 길이 바뀌면 그것부터 다시 뜬다.
@@ -334,8 +334,13 @@ def terrace(dims, seed, face):
     return aged(join(out), seed + 2, far=1.2, rays=20, streak=0.75)
 
 
+def around(m, r, a, y):
+    """+x가 밖을 보는 것을 탑의 가운데에서 `r`만큼 떨어진 각 `a`(라디안)에 놓는다."""
+    return m.spin(math.degrees(a)).move(r * math.cos(a), y, -r * math.sin(a))
+
+
 def keep():
-    """너새의 탑. 원점은 탑의 가운데의 뜰 높이이고 +x가 들머리를 본다. 문과 그 위의 창에 불이 켜졌고, 꼭대기는 밖으로 내쌓은 둥근 지붕의 뜰이다."""
+    """너새의 탑. 원점은 탑의 가운데의 뜰 높이이고 +x가 들머리를 본다. 문과 그 위의 창에 불이 켜졌다. 꼭대기의 바닥부터는 너새의 무대라 `game/src/roof/crown.rs`가 얹는다."""
     radius, top = PORCH[1], 20.0
     path = arc(radius, -180, 180)
     long = run(path)[-1]
@@ -358,45 +363,20 @@ def keep():
             frames.append(framed(path, s, y, half, high, 34))
     clear = lambda s, y: all(not (h[0] - 0.55 - 0.5 * (h[4] == 0) < s < h[1] + 0.55 + 0.5 * (h[4] == 0) and h[2] - 0.35 < y < h[3] + 0.45 + 0.5 * (h[4] == 0)) for h in holes)
     base = DEEP - PORCH[3] - 1
-    out = [core(path, -14, lambda s: top, 700, 1.0, 4, holes)]
-    out.append(facing(path, -13.8, lambda s: top, patchy(701, 0.72), lambda s, y: False, clear, course=(0.36, 0.74), long=(0.6, 1.7)))
+    out = [core(path, -14, lambda s: top - 0.6, 700, 1.0, 4, holes)]
+    out.append(facing(path, -13.8, lambda s: top - 0.6, patchy(701, 0.72), lambda s, y: False, clear, course=(0.36, 0.74), long=(0.6, 1.7)))
     out += frames
     ring = np.linspace(0, 2 * math.pi, 41)
     points = [(radius * 0.99 * math.cos(a), y, -radius * 0.99 * math.sin(a)) for y in (base, -7 + base / 2, -13.6) for a in ring]
     k = np.arange(len(points)).reshape(3, 41)
     faces = [(k[i, j], k[i, j + 1], k[i + 1, j + 1], k[i + 1, j]) for i in range(2) for j in range(40)]
     out.append(quads(points, faces, "Rubble", [(a * radius / 3, -y / 3) for y in (base, -7 + base / 2, -13.6) for a in ring]).tint(0.85))
-    around = lambda m, r, a, y: m.spin(math.degrees(a)).move(r * math.cos(a), y, -r * math.sin(a))
     for y, r, n in ((-1.0, radius + 0.05, 62), (5.2, radius + 0.05, 62), (12.2, radius + 0.05, 62)):  # 돌림띠
         for i in range(n):
             a = 2 * math.pi * i / n
             if y < 0 and abs(math.remainder(a, 2 * math.pi)) * radius < 4.6 or abs(math.remainder(a, 2 * math.pi)) * radius < 2.2 and y < 5:
                 continue
             out.append(around(stone(0.5, 0.30, 2 * math.pi * r / n - 0.012, 40), r, a, y))
-    for i in range(40):  # 내쌓은 까치발 위에 둥근 바닥이 얹혔다
-        a = 2 * math.pi * (i + 0.5) / 40
-        for j, (w, h) in enumerate(((0.7, 0.45), (1.2, 0.45), (1.75, 0.45))):
-            out.append(around(stone(w, h - 0.01, 0.62, 44), radius + w / 2 - 0.1, a, top - 1.6 + 0.45 * j))
-    for r, w, y, h, n in ((radius + 1.05, 1.7, top - 0.02, 0.34, 58), (radius + 1.75, 0.55, top + 0.32, 0.36, 60)):
-        for i in range(n):
-            out.append(around(stone(w, h, 2 * math.pi * r / n - 0.014, 54), r, 2 * math.pi * i / n + g.dice.normal(0, 0.002), y))
-    for i in range(24):  # 이가 빠진 성가퀴
-        if g.dice.random() < 0.80:
-            out.append(around(stone(0.5, g.dice.uniform(0.7, 1.25), 1.55, 70, 0.04, 0.15, 8), radius + 1.72, 2 * math.pi * i / 24 + 0.05, top + 0.95))
-    n, rows = 72, 9  # 꼭대기의 낮은 너와 지붕. 너새가 이 위에 산다
-    for i in range(rows):
-        r0, r1 = (radius + 1.4) * (1 - i / rows), (radius + 1.4) * (1 - (i + 1) / rows)
-        m_ = max(10, round(2 * math.pi * r0 / 0.95))
-        for j in range(m_):
-            if g.dice.random() < 0.06:
-                continue
-            a = 2 * math.pi * (j + 0.5 * (i % 2)) / m_
-            w = 2 * math.pi * r0 / m_
-            slab = stone(r0 - r1 + 0.25, 0.10, w - 0.02, 20, 0.02, 0.08, 4)
-            slab.p[..., 2] *= 1 + np.clip(slab.p[..., 0], -1, 1) / max(r0, 1.5)
-            out.append(around(slab.spin(-24, "z"), (r0 + r1) / 2, a, top + 0.45 + (radius + 1.4 - (r0 + r1) / 2) * 0.44))
-    cone = [((radius + 1.4) * q * math.cos(a), top + 0.30 + (radius + 1.4) * (1 - q) * 0.44, -(radius + 1.4) * q * math.sin(a)) for q in (1, 0.02) for a in ring]
-    out.append(quads(cone, [(j, j + 1, j + 42, j + 41) for j in range(40)], "Dark", [(a * 4, q) for q in (0, 8) for a in ring]).tint(0.4))
     for x, z0, z1 in ((6.0, -1.5, 1.5),):  # 문 안의 막다른 방이 불빛을 받는다
         q = [(x, 0, z1), (x, 0, z0), (x, 4.6, z0), (x, 4.6, z1)]
         out.append(quads(q, [(0, 1, 2, 3)], "Rubble", [(z / 3, -y / 3) for _, y, z in q]))
@@ -446,10 +426,152 @@ def sled():
     return aged(v.refine(join(out), 0.5), 712, moss=0.4, far=0.4, dark=0.4)
 
 
+# --- 탑의 꼭대기 -----------------------------------------------------------------------
+# 원점은 탑의 가운데의 지붕 바닥이고 +x가 밖이다. 여섯째 방에서는 1.5배로 커진다(`game/src/roof/crown.rs`).
+
+EDGE_AT, FLUE = 16.67, 12.67  # 바깥 지붕의 끝과, 굴뚝과 돌단이 선 거리
+
+
+def eave():
+    """탑의 벽 밖으로 내민 바깥 지붕의 여덟째 토막. 벽에 박은 버팀목이 들보를 받치고, 들보 위의 널에 돌을 깔았다."""
+    out = []
+    for q in (-11.25, 11.25):  # 토막의 가는 두 번 꺾인다
+        half = lambda r: r * math.tan(math.radians(11.25))
+        cut = []
+        for r0, r1 in zip(c := np.linspace(9.9, EDGE_AT, 8), c[1:]):
+            z = g.split(2 * half(r1), 0.8, 1.5) - half(r1)
+            for a, b in zip(z, z[1:]):
+                m = stone(r1 - r0 - 0.014, 0.26, b - a - 0.014, 30, 0.03, 0.12, 6, slot="Mossy" if g.dice.random() < 0.3 else "Hewn")
+                cut.append(m.move((r0 + r1) / 2, -0.20 + g.dice.uniform(-0.02, 0.0), (a + b) / 2))
+        for r in np.arange(10.1, EDGE_AT, 0.36):
+            cut.append(v.wood(block(0.345, 0.07, 2 * half(r) + 0.05, "Dark"), "Dark", "z").tint(g.dice.uniform(0.6, 1)).move(r, -0.37 + g.dice.uniform(-0.01, 0.01), 0))
+        for r in (12.6, 15.6):  # 버팀목의 머리를 잇는 도리
+            cut.append(beam((r, -0.95, -half(r) - 0.1), (r, -0.95, half(r) + 0.1), 0.26, 0.28, "Oak", (1, 0, 0), 1))
+        out += [m.spin(q) for m in cut]
+    for q in (-17, 0, 17):
+        rib = [beam((9.6, -0.60, 0), (16.75, -0.60, 0), 0.30, 0.38, "Oak", detail=2)]
+        rib.append(beam((9.8, -6.4, 0), (15.5, -0.95, 0), 0.34, 0.36, "Oak", detail=2))
+        rib.append(beam((9.8, -3.6, 0), (12.5, -0.95, 0), 0.24, 0.26, "Oak", detail=1))
+        rib += [stone(1.0, 0.5, 0.8, 60).move(10.15, y, 0) for y in (-6.75, -3.95)]
+        rib.append(block(0.06, 0.5, 0.42, "Iron").spin(-44, "z").move(14.6, -1.75, 0))
+        out += [m.spin(q) for m in rib]
+    return aged(v.refine(join(out), 1.2), 740, moss=0.6, far=1.0, rays=16, dark=0.3)
+
+
+def kerb():
+    """지붕의 끝에 선 난간돌의 한 칸. 원점은 난간의 가운데의 바닥이고 z가 난간을 따른다. 이가 빠졌다."""
+    out = [stone(0.52, 0.42, 1.30, 90).move(0, 0.02, 0)]
+    out += [stone(0.44, h, w - 0.02, 80, 0.04, 0.15, 8, slot=k).move(0.02, 0.22 + h / 2, z) for z, w, h, k in ((-0.36, 0.58, 0.34, "Mossy"), (0.27, 0.66, 0.24, "Hewn"))]
+    return aged(join(out), 741, far=0.5)
+
+
+def corbelled(low, bend, outline, high, long, seed, lid):
+    """탑의 벽에서 내쌓아 올린 돌몸. `outline(k)`는 벽에서 나온 만큼(0..1)의 둘레를 도는 점들과 밖의 방향이다. 탑 속에 드는 돌은 뺀다. `lid`는 꼭대기를 막은 것이다."""
+    out, y = lid, low
+    ys = np.linspace(low + 0.1, -0.3, 16)  # 돌 틈으로 하늘이 비치지 않게 막돌로 속을 채운다
+    rings = [(p - w * 0.42, h) for h in ys for p, w in [outline(min(1.0, (h - low) / (bend - low)))]]
+    n = len(rings[0][0])
+    points = [(x, h, z) for ring, h in rings for x, z in ring]
+    out.append(quads(points, [(i * n + j, i * n + j + 1, i * n + n + j + 1, i * n + n + j) for i in range(15) for j in range(n - 1)], "Rubble", [(j * 0.2, -h / 3) for _, h in rings for j in range(n)]).tint(0.6))
+    while y < -0.12:
+        h = min(g.dice.uniform(*high), -0.08 - y)
+        path = outline(min(1.0, (y + h - low) / (bend - low)))
+        at = run(path)
+        cuts = g.split(at[-1], *long) + g.dice.uniform(0, 0.5)
+        for a, b in zip(cuts, cuts[1:]):
+            s = (a + b) / 2 % at[-1]
+            c, w = (np.array([np.interp(s, at, q[:, k]) for k in (0, 1)]) for q in path)
+            w = w / np.linalg.norm(w)
+            if math.hypot(*c) < 9.8:
+                continue
+            m = stone(b - a - 0.012, h - 0.012, 0.62, 38, 0.03, 0.12, 6, slot="Mossy" if g.dice.random() < 0.3 else "Hewn")
+            out.append(set_(m, (c[0] - w[0] * 0.27, y + h / 2, c[1] - w[1] * 0.27), np.cross((0, 1, 0), (w[0], 0, w[1]))))
+        y += h
+    return aged(join(out), seed, far=1.2, rays=16, streak=0.8)
+
+
+def flue():
+    """바람이 솟는 둥근 굴뚝. 탑의 벽에서 내쌓아 지붕까지 올렸다."""
+    def outline(k):
+        a = np.linspace(0, 2 * math.pi, 49)
+        way = np.stack([np.cos(a), -np.sin(a)], 1)
+        return way * (0.35 + 0.92 * k) + (9.75 + (FLUE - 9.75) * k, 0), way
+
+    ring = [(FLUE + 0.95 * math.cos(a), -1.6, -0.95 * math.sin(a)) for a in np.linspace(0, 2 * math.pi, 16, endpoint=False)]
+    throat = quads([(FLUE, -1.6, 0), *ring], [(0, k + 1, (k + 1) % 16 + 1) for k in range(16)], "Dark", [(0, 0)] * 17).tint(0.12)  # 굴뚝의 목은 어둡다
+    return corbelled(-9.6, -4.2, outline, (0.36, 0.50), (0.5, 0.85), 742, [throat])
+
+
+def pier():
+    """돌단을 인 네모난 부벽. 굴뚝처럼 벽에서 내쌓았다."""
+    def outline(k):
+        far, half = 10.0 + (FLUE + 1.73 - 10.0) * k, 1.25 + 0.48 * k
+        near = 9.6
+        p, w = [], []
+        for a, b, n in (((near, half), (far, half), (0, 1)), ((far, half), (far, -half), (1, 0)), ((far, -half), (near, -half), (0, -1))):
+            for t in np.linspace(0.02, 0.98, 9):
+                p.append(np.array(a) + (np.array(b) - a) * t)
+                w.append(n)
+        return np.array(p), np.array(w, float)
+
+    lid = pavement(FLUE - 1.6, FLUE + 1.6, -1.6, 1.6, 30)
+    return corbelled(-9.4, -3.4, outline, (0.42, 0.62), (0.7, 1.2), 743, lid)
+
+
+def stair():
+    """탑 속에서 올라온 층계의 머리. 벽을 뚫고 나온 널집 층계가 지붕의 끝까지 비스듬히 오르고, 끝에서 돌아서면 낮은 문이 지붕의 안쪽을 본다."""
+    out, front, back, wide = [], 16.35, 19.4, 1.38
+    lid = lambda x: 2.62 - (x - front) * 0.34  # 지붕이 밖으로 낮아진다
+    for s in (-1, 1):
+        y = -0.55
+        while y < 2.2:  # 문설주와 두 벽
+            h = g.dice.uniform(0.32, 0.46)
+            x = front
+            while x < back - 0.15:
+                w = min(g.dice.uniform(0.55, 1.0), back - x)
+                top = min(y + h, lid(x + w / 2) - 0.08)
+                if top - y > 0.10:
+                    out.append(stone(w - 0.012, top - y - 0.012, 0.42, 46).move(x + w / 2, (y + top) / 2, s * wide))
+                x += w
+            y += h
+    y = -0.55
+    while y < lid(back) - 0.15:  # 뒷벽
+        h = min(g.dice.uniform(0.34, 0.5), lid(back) - 0.08 - y)
+        for a, b in zip(z := g.split(2 * wide + 0.4, 0.6, 1.1) - wide - 0.2, z[1:]):
+            out.append(stone(0.42, h - 0.012, b - a - 0.012, 46).move(back - 0.12, y + h / 2, (a + b) / 2))
+        y += h
+    out.append(beam((front + 0.12, 2.32, -wide - 0.35), (front + 0.12, 2.32, wide + 0.35), 0.30, 0.26, "Oak", (1, 0, 0), 1))
+    long = (back - front + 0.65) / math.cos(math.atan(0.34))
+    roof = [v.slope("Slate", 2 * wide + 0.8, long, [])]
+    roof += [block(0.10, 0.12, long, "Dark").move(x, -0.10, long / 2) for x in np.linspace(-wide, wide, 5)]
+    out.append(join(roof).turn(v.fall(0.34, 1)).spin(90).move(front - 0.25, lid(front - 0.25) + 0.06, 0))
+    for i in range(6):  # 어둠 속으로 내려가는 디딤돌
+        out.append(stone(0.46, 0.26, 2.3, 40).move(front + 0.42 + 0.42 * i, -0.18 - 0.26 * i, 0).tint(0.85 - 0.12 * i))
+    out.append(quads([(back - 0.36, -1.9, -1.2), (back - 0.36, -1.9, 1.2), (back - 0.36, 2.0, 1.2), (back - 0.36, 2.0, -1.2)], [(0, 1, 2, 3)], "Dark", [(0, 0), (1, 0), (1, 1), (0, 1)]).tint(0.16))
+    # 벽에서 나와 비스듬히 오르는 널집
+    a, b = np.array((9.7, -7.4)), np.array((back - 0.1, -1.9))
+    way = (b - a) / np.linalg.norm(b - a)
+    for s in (-1, 1):
+        for k in np.arange(0.1, np.linalg.norm(b - a), 0.33):
+            x, y = a + way * k
+            high = min(y + 2.75, -0.55) - y
+            out.append(v.wood(block(0.32, high, 0.06, "Dark"), "Dark", "y").tint(g.dice.uniform(0.6, 1)).move(x, y + high / 2, s * (wide + g.dice.uniform(-0.01, 0.02))))
+        out.append(beam((*a, s * wide), (*b, s * wide), 0.28, 0.30, "Oak", detail=2))
+        out.append(beam((9.8, -4.9, s * (wide + 0.06)), (14.6, -0.8, s * (wide + 0.06)), 0.18, 0.12, "Oak", detail=1))
+        out.append(stone(1.1, 0.6, 0.7, 60).move(10.2, -7.75, s * wide))
+        out.append(beam((back - 0.2, -2.1, s * wide), (back - 0.2, -0.5, s * wide), 0.26, 0.26, "Oak", (1, 0, 0), 1))
+    for k in np.arange(0.2, np.linalg.norm(b - a), 0.36):
+        x, y = a + way * k
+        out.append(v.wood(block(0.35, 0.06, 2 * wide, "Dark"), "Dark", "z").tint(g.dice.uniform(0.6, 1)).spin(math.degrees(math.atan2(way[1], way[0])), "z").move(x, y - 0.12, 0))
+    out += [v.wood(block(0.06, 0.33, 2 * wide, "Dark"), "Dark", "z").tint(g.dice.uniform(0.6, 1)).move(back - 0.08, y, 0) for y in np.arange(-1.9, -0.5, 0.34)]
+    return aged(v.refine(join(out), 1.0), 744, moss=0.6, far=0.8, rays=18, dark=0.25)
+
+
 MODELS = {
     **{f"RidgeRun{n}": (lambda n=n: stretch(n)) for n in range(RUNS)},
     "RidgeHeapA": lambda: chimney(0), "RidgeHeapB": lambda: chimney(1), "RidgeBeam": fallen, "RidgeGantry": gantry, "RidgeLeaf": leaf, "RidgeStand": stand,
     "RidgeYard": lambda: terrace((YARD[0] + GATE, *YARD[1:]), 720, 0).move(-YARD[0], 0, 0), "RidgePorch": lambda: terrace(PORCH, 730, 1).move(-PORCH[0], 0, 0), "RidgeKeep": keep, "RidgePile": lambda: pile(0), "RidgeSled": sled,
+    "RidgeEave": eave, "RidgeKerb": kerb, "RidgeFlue": flue, "RidgePier": pier, "RidgeStair": stair,
 }
 
 

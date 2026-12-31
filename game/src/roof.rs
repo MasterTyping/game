@@ -1,6 +1,7 @@
 //! 새 1층 "너새의 지붕"의 모습. 자리와 부딪히는 것은 `sim::roof`가, 모형의 크기는 `assets/scans/village.py`가 정한다.
 //! 바위산이 두른 버려진 마을이다. 풀과 숲과 산처럼 닿지 않는 것만 여기서 더한다.
 
+pub mod crown;
 pub mod flyer;
 pub mod gutter;
 pub mod loft;
@@ -134,7 +135,7 @@ pub fn form(shape: Shape) -> Option<u32> {
     match shape {
         VilLampGlass | VilCastleLights => None,
         LoftScreen | LoftSides | LoftNetHalf | LoftBale | LoftFloor => Some(NET),
-        _ if (GutShellLow as u32..=RidgeSled as u32).contains(&n) => Some(SCAN),
+        _ if (GutShellLow as u32..=RidgeStair as u32).contains(&n) => Some(SCAN),
         _ if (VilRidge0 as u32..=VilYard as u32).contains(&n) => Some(EARTH),
         _ if (VilTree as u32..VilRidge0 as u32).contains(&n) => Some(LEAF),
         _ if (VilHouse as u32..VilTree as u32).contains(&n) => Some(SCAN),

@@ -1283,7 +1283,12 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
         // 방금 켜진 뒤 지난 틱. 이어 하는 판에서는 다 켜져 있다.
         let age = || world.notices.iter().rev().find(|n| n.event == Event::Saved && n.pos.distance(at + Vec3::Y * 2.0) < 0.5).map_or(60.0, |n| (world.tick - n.tick) as f32 + t);
         if old {
-            worn::shrine(out, roof::shrine(i, at), (floor.camp == Some(i)).then(age), time, i as u32 * 7 + 3);
+            let at = roof::shrine(i, at);
+            // 너새의 무대의 등롱은 딛고 선 지붕과 함께 떨어진다.
+            let down = if floor.room(at) == sim::garden::nest::ROOM { roof::crown::west(world) } else { Some(0.0) };
+            if let Some(down) = down {
+                worn::shrine(out, at + Vec3::Y * down, (floor.camp == Some(i)).then(age), time, i as u32 * 7 + 3);
+            }
             continue;
         }
         let first = out.len();

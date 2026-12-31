@@ -802,12 +802,17 @@ fn swell(p: vec2f, level: f32) -> f32 {
     return broad * 0.72 + small * 0.28;
 }
 
+// 구름바다의 높이. 날씨표를 따르는 층에서는 방이 정한다.
+fn sea_level() -> f32 {
+    return select(SEA, scene.misc.x, skied());
+}
+
 // 눈 아래로 펼쳐진 구름바다. 높낮이를 따라가며 시선이 닿는 봉우리를 찾는다.
 fn sea(dir: vec3f) -> vec3f {
     let a = air();
     let ahead = normalize(a.light.xz);
     let down = min(dir.y, -0.002);
-    let top = (SEA + SWELL * 0.5 - scene.eye.y) / down;
+    let top = (sea_level() + SWELL * 0.5 - scene.eye.y) / down;
     let deep = min(SWELL / -down, 170.0);
     // 화면의 점 하나가 덮는 넓이에 맞춰 흐린 그림을 읽는다.
     // 한 걸음보다 잔 물결은 건너뛰어 끊긴 줄무늬가 되므로 걸음에도 맞춘다.
@@ -818,7 +823,7 @@ fn sea(dir: vec3f) -> vec3f {
     for (var i = 1; i <= 14; i++) {
         let along = f32(i) / 14.0;
         let p = scene.eye.xyz + dir * (top + deep * along);
-        let over = (p.y - SEA) / SWELL + 0.5 - swell(p.xz, level);
+        let over = (p.y - sea_level()) / SWELL + 0.5 - swell(p.xz, level);
         if (over < 0.0) {
             far = top + deep * mix(before, along, gap / (gap - over));
             break;
@@ -856,10 +861,10 @@ fn sunken(color: vec3f, at: vec3f, view: vec3f) -> vec3f {
         // 벽이 끝난 자리의 `outside`와 같은 빛깔이라야 구덩이의 바닥이 판처럼 보이지 않는다.
         return mix(color, gloom(view) * 0.4, smoothstep(scene.misc.x, scene.misc.x - 19.0, at.y));
     }
-    if (scene.sun.w > 0.0 || at.y > SEA + SWELL || view.y >= 0.0) {
+    if (scene.sun.w > 0.0 || at.y > sea_level() + SWELL || view.y >= 0.0) {
         return color;
     }
-    let over = at.y - SEA - (swell(at.xz, 2.0) - 0.5) * SWELL;
+    let over = at.y - sea_level() - (swell(at.xz, 2.0) - 0.5) * SWELL;
     return mix(color, sea(view), smoothstep(7.0, -0.5, over));
 }
 

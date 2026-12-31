@@ -2,9 +2,11 @@
 
 use super::*;
 
-pub const HALLS: [Hall; 6] = [OPEN, OPEN, LOFT, OPEN, OPEN, OPEN];
+pub const HALLS: [Hall; 6] = [OPEN, OPEN, LOFT, OPEN, OPEN, CROWN];
 
 // 물러난 거리는 `models::only`가 방의 끝 너머로 남기는 폭이기도 하다.
-const OPEN: Hall = Hall { sections: &[section(0.0, END, 70.0, 80.0, 1, Kind::Open)], step: 10.0, out: [30.0; 4], bare: [true; 4], moon: Moon::Open, shut: 0.0, pit: -40.0, lights: 0.0, glass: [0.0; 4], ..HALL };
+const OPEN: Hall = Hall { sections: &[section(0.0, END, 70.0, 80.0, 1, Kind::Open)], step: 10.0, out: [30.0; 4], bare: [true; 4], moon: Moon::Open, shut: 0.0, pit: -25.0, lights: 0.0, glass: [0.0; 4], ..HALL };
 // 볕은 문으로만 들고 비도 들이치지 않아 마른 나무다.
 const LOFT: Hall = Hall { dim: 0.78, ..OPEN };
+// 달려온 골짜기가 1.5배로 멀어져 발밑에 있으니(`roof::crown`) 구름바다도 그만큼 내려간다: (-25 - 81) * 1.5.
+const CROWN: Hall = Hall { pit: -159.0, ..OPEN };

@@ -8,7 +8,7 @@ use sim::{DT, World};
 use sim::boss::{Boss, Prop, PropKind, STEPS};
 use sim::castle::Floor;
 use sim::garden::hill::{self, CORE, DECK, DECKS, DRAFT, RIM, SAIL, TOWER, spot, toward};
-use sim::garden::nest::{ARM, FALL, HEAP, SLACK, STACK, TIGHTEN, TILE, WHEEL, columns};
+use sim::garden::nest::{ARM, FALL, HEAP, SLACK, STACK, TIGHTEN, TILE, WHEEL};
 use sim::garden::{LANE_HALF, lane, rushed};
 use sim::level::Level;
 
@@ -18,6 +18,7 @@ use crate::dressing::gothic;
 use crate::fx;
 use crate::models::{Rig, hex, instance, random};
 use crate::render::{Instance, PLAIN, STONE, WHOLE};
+use crate::roof::crown;
 use crate::shapes::Shape::{self, *};
 use crate::theatre::stone;
 
@@ -30,8 +31,6 @@ const ROOF: u32 = 0x3e464f;
 const HEMP: Vec3 = Vec3::new(2.6, 2.3, 1.8);
 /// 매듭에 묶은 천의 빛. 붉지 않고 돌바닥보다 밝다.
 const CLOTH: Vec3 = Vec3::new(1.15, 0.95, 0.66);
-/// 탑이 마을 바닥에서 솟은 높이.
-const HIGH: f32 = 45.0;
 /// 줄이 탑을 떠나는 거리와, 그물의 안팎 둘레.
 const RIMMED: f32 = TOWER[0] + 0.7;
 const NET: [f32; 2] = [CORE + 0.6, RIM + 2.8];
@@ -81,21 +80,18 @@ fn wheel(out: &mut Vec<Instance>, at: Vec3, turn: f32, size: f32) {
     out.push(instance(VilWheel, at - Vec3::Y * 0.74 * size * 2.0, Quat::from_rotation_y(turn), Vec3::splat(size), Vec3::ONE.extend(1.0), PLAIN));
 }
 
-/// 움직이지 않는 것: 탑과 안쪽 지붕, 부벽 끝의 돌단과 줄을 받친 팔, 저 아래 떠나온 마을.
+/// 움직이지 않는 것: 탑의 꼭대기와, 그 밑에 펼쳐진 떠나온 골짜기.
 pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     let Some(center) = center(level) else { return };
+    shell(out, center);
+    crown::under(out, center);
+}
+
+/// 탑의 안쪽 지붕과 가운데 탑, 돌단과 줄을 받친 팔. 다섯째 방의 탑 위에도 이대로 올린다.
+pub fn shell(out: &mut Vec<Instance>, center: Vec3) {
     let mut rig = Rig { material: STONE, ..Rig::new(out, center, Quat::IDENTITY) };
     let wide = CORE * 2.02;
     rig.part(Cylinder, [0.0, -0.45, 0.0], [wide, 0.9, wide], PAVE);
-    // 마을까지 내려가는 탑의 몸.
-    for (y, tall, thin, color) in [(-1.3, 0.8, 0.985, TRIM), (-HIGH / 2.0 - 1.0, HIGH - 1.0, 0.95, WALL), (-9.0, 0.7, 0.97, TRIM), (-19.0, 0.7, 0.97, TRIM)] {
-        rig.part(Cylinder, [0.0, y, 0.0], [wide * thin, tall, wide * thin], color);
-    }
-    // 바람이 솟는 굴뚝. 바깥 지붕이 떨어지면 드러난다.
-    for foot in columns(center) {
-        rig.part(Cylinder, (foot - center - Vec3::Y * (HIGH / 2.0 + 0.15)).to_array(), [3.8, HIGH, 3.8], WALL);
-        rig.part(Cylinder, (foot - center - Vec3::Y * 1.4).to_array(), [4.2, 0.5, 4.2], TRIM);
-    }
     let [thick, high] = TOWER;
     rig.part(Cylinder, [0.0, high / 2.0, 0.0], [thick * 2.0, high, thick * 2.0], WALL);
     for (y, grow) in [(0.3, 0.7), (6.6, 0.3), (high, 0.8)] {
@@ -113,10 +109,10 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     for (n, turn) in DECKS.into_iter().enumerate() {
         let at = center + spot(turn, far) + Vec3::Y * top;
         stone(out, HillDeck, at, Quat::IDENTITY, Vec3::new(half / 2.6, 1.0, half / 2.6));
-        // 밑에서 올라온 부벽의 네 모서리. 바깥 지붕이 떨어져도 돌단은 여기에 선다.
+        // 탑에서 내쌓은 부벽(`RidgePier`)에 선 네 다리. 바깥 지붕이 떨어져도 돌단은 여기에 선다.
         let mut rig = Rig { material: STONE, ..Rig::new(out, at, Quat::IDENTITY) };
         for (x, z) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
-            rig.part(Box, [x * (half - 0.35), -(top + HIGH) / 2.0 - 0.3, z * (half - 0.35)], [0.6, top + HIGH, 0.6], WALL);
+            rig.part(Box, [x * (half - 0.35), -top / 2.0 - 0.3, z * (half - 0.35)], [0.6, top, 0.6], WALL);
         }
         let [reel, tip] = ends(center, n);
         // 돌단에 선 장대가 바람기둥 바깥으로 팔을 뻗어 줄을 받친다.
@@ -132,19 +128,13 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
         pole(out, VilPost, center + spot(turn + DRAFT, thick - 0.3) + Vec3::Y * (WHEEL - 0.3), center + spot(turn + DRAFT, RIMMED + 0.3) + Vec3::Y * (WHEEL - 0.3), 1.3);
         wheel(out, reel, turn + DRAFT, 0.45);
     }
-
-    // 떠나온 마을이 탑의 발치에 펼쳐진다.
-    let first = out.len();
-    crate::roof::decor(out, level);
-    crate::roof::surround(out, Some(0));
-    let away = Mat4::from_translation(center - Vec3::Y * HIGH - sim::roof::AXIS.with_y(0.0));
-    out[first..].iter_mut().for_each(|i| i.model = away * i.model);
 }
 
 /// 매 프레임 바뀌는 것: 떨어지는 지붕과 내려오는 부채, 줄과 그물, 달려올 길의 두 가장자리.
 pub fn scene(out: &mut Vec<Instance>, world: &World, floor: &Floor, boss: &Boss, time: f32) {
     let Some(center) = center(&world.level) else { return };
     ring(out, world, center, time, false);
+    crown::eaves(out, world, center, time);
     let [_, long, half] = SAIL;
     for b in floor.stage.pieces.iter().filter(|p| p.phases.start > 0).flat_map(|p| p.boxes(&world.level).map(move |b| (b, p.part))) {
         // 사람을 가리지 않게 탑에 접혀 서 있다가, 버팀줄이 묶인 바깥 지붕이 떨어지면 제 무게로 펴지며 눕는다.

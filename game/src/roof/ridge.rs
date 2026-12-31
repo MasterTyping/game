@@ -10,7 +10,7 @@ use sim::garden::rail::Snag;
 use sim::rpg::Element;
 use sim::roof::ridge::{AXIS, COURSE, DEEP, FACE, GOODS, PORCH, YARD, spot, ways};
 
-use super::{FLAME, along, put};
+use super::{FLAME, along, crown, put};
 use crate::models::{hex, instance, random};
 use crate::render::{GLOW, Instance, PLAIN};
 use crate::shapes::Shape::{self, *};
@@ -41,9 +41,14 @@ pub const PARTS: &[(Shape, &str)] = &[
     (RidgeKeep, "RidgeKeep"),
     (RidgePile, "RidgePile"),
     (RidgeSled, "RidgeSled"),
+    (RidgeEave, "RidgeEave"),
+    (RidgeKerb, "RidgeKerb"),
+    (RidgeFlue, "RidgeFlue"),
+    (RidgePier, "RidgePier"),
+    (RidgeStair, "RidgeStair"),
 ];
 const RUNS: [Shape; 12] = [RidgeRun0, RidgeRun1, RidgeRun2, RidgeRun3, RidgeRun4, RidgeRun5, RidgeRun6, RidgeRun7, RidgeRun8, RidgeRun9, RidgeRun10, RidgeRun11];
-const _: () = assert!(RidgeSled as usize - RidgeRun0 as usize + 1 == PARTS.len());
+const _: () = assert!(RidgeStair as usize - RidgeRun0 as usize + 1 == PARTS.len());
 
 /// 레일의 가운데에서 바람바퀴의 굴대까지: 옆과 위.
 const HUB: [f32; 2] = [3.95, 2.0];
@@ -68,6 +73,12 @@ fn ahead(far: f32) -> Quat {
 }
 
 pub fn decor(out: &mut Vec<Instance>) {
+    road(out);
+    crown::on_keep(out);
+}
+
+/// 탑의 꼭대기를 뺀 방의 것. 꼭대기의 무대에서 내려다볼 때도 그린다.
+pub fn road(out: &mut Vec<Instance>) {
     let long = COURSE.length();
     for (n, shape) in RUNS.into_iter().enumerate() {
         put(out, shape, COURSE.at(long * (n as f32 + 0.5) / RUNS.len() as f32, 0.0), Quat::IDENTITY, Vec3::ONE);

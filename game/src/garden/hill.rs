@@ -143,12 +143,17 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32) {
     }
 }
 
+/// 곧 떨어질 조각이 떠는 만큼.
+pub fn shaken(piece: &Piece, n: usize, time: f32) -> Vec3 {
+    if piece.shakes() { Vec3::new((time * 71.0 + n as f32).sin(), (time * 93.0).sin(), (time * 83.0).cos()) * 0.07 } else { Vec3::ZERO }
+}
+
 /// 여덟 조각으로 떨어지는 바깥 고리. 너새의 무대도 같이 쓰며 그 밑에는 바위가 없다. 가장 많이 떨어진 조각의 정도(0~1)를 돌려준다.
 pub fn ring(out: &mut Vec<Instance>, world: &World, center: Vec3, time: f32, rocks: bool) -> f32 {
     let ring: Vec<&Piece> = world.level.floor.iter().flat_map(|f| &f.stage.pieces).filter(|p| p.phases.start == 0).collect();
     for (n, piece) in ring.iter().enumerate().filter(|(_, p)| p.part < 1.0) {
         // 떨어지기 전에 떨고, 떨어지며 기운다.
-        let shake = if piece.shakes() { Vec3::new((time * 71.0 + n as f32).sin(), (time * 93.0).sin(), (time * 83.0).cos()) * 0.07 } else { Vec3::ZERO };
+        let shake = shaken(piece, n, time);
         for (k, b) in piece.boxes(&world.level).enumerate() {
             let mut rig = Rig { material: STONE, ..Rig::new(out, b.center + Vec3::Y * b.half.y + shake, b.rot * Quat::from_rotation_z(piece.part * 0.5)) };
             let size = b.half * 2.0;
@@ -157,8 +162,8 @@ pub fn ring(out: &mut Vec<Instance>, world: &World, center: Vec3, time: f32, roc
             if rocks {
                 rig.turned(Rock, Vec3::new(-0.5, -4.0, 0.0), Quat::from_rotation_y((n * 2 + k) as f32), Vec3::new(size.x * 0.9, 6.0, size.z * 0.8), hex(ROCKS[k % 2]));
             }
-            // 땅의 끝을 알리는 낮은 돌담
-            for i in 0..5 {
+            // 땅의 끝을 알리는 낮은 돌담. 너새의 탑에는 `roof::crown`이 난간돌을 세운다.
+            for i in 0..if rocks { 5 } else { 0 } {
                 let z = (i as f32 - 2.0) * size.z / 5.0;
                 let tall = 0.5 + ((n * 3 + i * 5 + k) % 4) as f32 * 0.14;
                 rig.part(Box, [b.half.x + 0.15, tall / 2.0 - 0.1, z], [0.7, tall, size.z / 5.0 - 0.15], WALL);
