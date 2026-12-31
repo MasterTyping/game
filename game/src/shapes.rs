@@ -1417,6 +1417,7 @@ pub enum Shape {
     ScaFurnace,
     ScaGutter,
     ScaMoulds,
+    ScaWindow,
     // 돌 켜는 통
     // 당직 숙소
     // 종탑과 내리막

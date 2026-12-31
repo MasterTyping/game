@@ -4,12 +4,14 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 
 use glam::{Quat, Vec2, Vec3};
 use sim::World;
+use sim::castle::Place;
 #[cfg(test)]
 use sim::belfry::{LANE, between, polar};
 use sim::belfry::scale::{ARM, DEEP, HINGE, KEY, LADLES, LANES, LOW, Ladle, PANS, TOP, at, reach};
 use sim::belfry::{AXIS, PORCH, SCALE, mirror, spot, turn};
 
 use super::{beam, lanes};
+use crate::hall::Lamp;
 use crate::models::{hex, instance, random};
 use crate::render::{BURNING, GLOW, Instance};
 use crate::roof::put;
@@ -30,6 +32,7 @@ pub const PARTS: &[(Shape, &str)] = &[
     (ScaFurnace, "ScaFurnace"),
     (ScaGutter, "ScaGutter"),
     (ScaMoulds, "ScaMoulds"),
+    (ScaWindow, "ScaWindow"),
 ];
 
 /// 가마에서 벽을 따라 돌아 옛 주물간의 구멍으로 드는 홈통: 반지름, 두 끝의 각, 두 끝의 높이.
@@ -41,6 +44,11 @@ const SHEAVE: Vec3 = Vec3::new(2.62, 0.85, 19.75);
 
 /// 막이의 기둥에 건 등의 높이. 바가지의 두 팔 사이를 비킨다.
 const LAMPS: [f32; 2] = [9.6, 12.1];
+
+/// 안개 낀 낮빛이 드는 창의 각과 턱의 높이. 가마의 양옆과 두 회랑의 가운데다.
+const WINDOWS: [[f32; 2]; 4] = [[162.5, 9.95], [-162.5, 9.95], [97.5, 9.3], [-97.5, 9.3]];
+/// 접시의 등판에서 덮개 밑으로 매단 등의 고리. 태엽 손잡이의 위다.
+const HANGS: Vec3 = Vec3::new(1.55, 2.66, 0.0);
 
 /// 움직이지 않는 것.
 pub fn decor(out: &mut Vec<Instance>) {
@@ -149,9 +157,25 @@ fn frame(out: &mut Vec<Instance>, room: usize) {
         set(out, ScaSill, room, n, Vec2::ZERO.with_y(-2.6), LOW + 0.03);
         set(out, ScaSill, room, n, Vec2::ZERO.with_y(2.6), TOP + 0.03);
     }
+    // 목표 문의 홍예 양옆에 건 등
+    for a in [172.0, 188.0] {
+        let hook = spot(room, 20.1, a, TOP + 3.55);
+        beam(out, spot(room, 21.2, a, TOP + 3.6), hook + Vec3::Y * 0.05, 0.2);
+        lantern(out, hook, turn(a));
+    }
+    for (k, [a, y]) in WINDOWS.into_iter().enumerate() {
+        let at = |z: f32, up: f32| spot(room, 20.86, a, y + up) + turn(a) * Vec3::Z * z;
+        put(out, ScaWindow, at(0.0, 0.0), turn(a), Vec3::ONE);
+        for n in 0..8u32 {
+            // 칸마다 때가 낀 만큼 다르게 밝다.
+            let light = 0.45 + 0.6 * random(n * 7 + k as u32 * 31 + 1201);
+            let pane = at((n % 2) as f32 * 0.57 - 0.285, 0.33 + 0.58 * (n / 2) as f32);
+            out.push(instance(Box, pane, turn(a), Vec3::new(0.02, 0.56, 0.55), (hex(0xa9bccb) * light).extend(1.0), GLOW));
+        }
+    }
     put(out, ScaFurnace, AXIS[room], turn(180.0), Vec3::ONE);
     // 가마 속의 벌건 벽
-    hot(out, ScaMelt, AXIS[room] + Vec3::new(-17.95, 9.2, 0.0), Quat::from_rotation_z(-FRAC_PI_2), Vec3::new(1.05, 1.0, 0.78), 0.72);
+    hot(out, Cylinder, AXIS[room] + Vec3::new(-17.95, 9.2, 0.0), Quat::from_rotation_z(-FRAC_PI_2), Vec3::new(2.1, 0.01, 1.56), 0.72);
 }
 
 /// 움직이는 것: 접시와 손잡이와 두 사슬과 네 바가지. `wound`는 두 태엽이 감은 만큼(m)이다.
@@ -159,12 +183,18 @@ fn machine(out: &mut Vec<Instance>, room: usize, pans: [f32; 2], wound: [f32; 2]
     for n in 0..2 {
         let (y, base) = (pans[n], turn(PANS[n]));
         set(out, ScaPan, room, n, Vec2::ZERO, y);
-        set(out, BelKey, room, n, Vec2::X * KEY, y);
-        put(out, BelCrank, at(room, n, Vec2::X * KEY, y + 1.0), base * Quat::from_rotation_z(-wound[n] * 5.0), Vec3::ONE);
+        lantern(out, at(room, n, HANGS.truncate().with_y(0.0), y + HANGS.y), base);
+        // 손잡이는 축을 보고 돌아, 멎은 화면에서 감는 것이 원으로 보인다. 뒤의 톱니가 함께 돈다.
+        let wind = base * Quat::from_rotation_y(FRAC_PI_2);
+        put(out, BelKey, at(room, n, Vec2::X * KEY, y), wind, Vec3::ONE);
+        put(out, BelWheel, at(room, n, Vec2::X * (KEY + 0.34), y + 1.0), wind * Quat::from_rotation_z(-wound[n] * 5.0), Vec3::splat(0.5));
+        put(out, BelCrank, at(room, n, Vec2::X * KEY, y + 1.0), wind * Quat::from_rotation_z(-wound[n] * 5.0), Vec3::ONE);
+        // 늘 쥐던 데라 놋쇠와 쇠가 닳아 빛난다.
+        out.iter_mut().rev().take(2).for_each(|i| i.color *= Vec3::splat(1.8).extend(1.0));
         // 내 손잡이의 사슬은 등판을 지나 올라 문 위를 건너 짝의 접시로 간다.
         let sheave = |n: usize, tang: f32| at(room, n, Vec2::new(SHEAVE.x, tang * SHEAVE.y), SHEAVE.z);
         let (near, far) = (sheave(n, -1.0), sheave(1 - n, 1.0));
-        let drum = at(room, n, Vec2::new(KEY, -0.1), y + 1.14);
+        let drum = at(room, n, Vec2::new(KEY + 0.34, -0.5), y + 1.0);
         let through = at(room, n, Vec2::new(SHEAVE.x, -0.85), y + 1.3);
         devices::cord(out, CordChain, drum, through, 1.5);
         devices::cord(out, CordChain, through, near, 1.5);
@@ -235,11 +265,30 @@ pub fn still(out: &mut Vec<Instance>, room: usize) {
     }
 }
 
+/// 그린 때의 두 접시 높이.
+fn heights(world: &World, t: f32) -> Option<[f32; 2]> {
+    let floor = world.level.floor.as_ref().filter(|_| world.place() == Place::Belfry && world.room() == Some(SCALE))?;
+    Some(floor.belfry.scale.pans.map(|n| floor.sets.get(n).map_or(LOW, |s| LOW + (TOP - LOW) * (s.was + (s.value - s.was) * t))))
+}
+
+/// 이 방에 매단 등의 빛. 화면이 가까운 열 개만 켜므로 붙어 있는 등은 하나로 친다. 접시의 것은 함께 오르내린다.
+pub fn lights(world: &World, t: f32) -> impl Iterator<Item = Lamp> {
+    let glow = |at: Vec3, radius: f32, power: f32| Lamp { at, radius, color: Vec3::new(1.0, 0.68, 0.36) * power, seed: at.x + at.z };
+    heights(world, t).into_iter().flat_map(move |pans| {
+        let own = [0, 1].into_iter().flat_map(move |n| [
+            glow(at(SCALE, n, Vec2::X * 0.9, pans[n] + 1.9), 10.0, 30.0),
+            glow(at(SCALE, n, Vec2::new(-2.95, 1.6), 10.9), 11.0, 18.0),
+            glow(at(SCALE, n, Vec2::new(3.4, 0.0), 13.0), 14.0, 24.0),
+        ]);
+        own.chain([glow(spot(SCALE, 18.6, 180.0, TOP + 3.2), 14.0, 44.0)])
+    })
+}
+
 /// 매 프레임 그리는 장치.
 pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     let Some(floor) = &world.level.floor else { return };
     let works = &floor.belfry.scale;
-    let pans = works.pans.map(|n| floor.sets.get(n).map_or(LOW, |s| LOW + (TOP - LOW) * (s.was + (s.value - s.was) * t)));
+    let Some(pans) = heights(world, t) else { return };
     machine(out, SCALE, pans, works.wound, works.ladles.map(|both| both.map(|l| (l, t))));
     streams(out, SCALE, time, false);
     // 가마의 불
@@ -262,6 +311,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
                 pour(out, lip, mid, 0.11, time);
                 pour(out, mid, rest, 0.09, time);
             }
+            drips(out, n, k, ladle, past, pans[n]);
             if ladle.pours() {
                 let off = reach(k, 1.0);
                 let lip = off + (HINGE - off).normalize() * 0.42;
@@ -269,11 +319,6 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
                 pour(out, at(SCALE, n, lip, LADLES[k] - 0.05), foot, 0.12, time);
                 let spread = ((past - (sim::belfry::scale::FILL + sim::belfry::scale::SWING) as f32) / 14.0).clamp(0.0, 1.0);
                 pool(out, foot, spread.sqrt(), 0.85);
-                // 널 틈으로 새는 줄기
-                for j in 0..4 {
-                    let leak = at(SCALE, n, lip + Vec2::from_angle(j as f32 * 1.7) * 0.6, pans[n] - 0.35);
-                    pour(out, leak, leak - Vec3::Y * 2.2 * spread, 0.04, time + j as f32);
-                }
             } else if ladle.out && past >= (sim::belfry::scale::FILL + sim::belfry::scale::SWING) as f32 {
                 // 널에 남아 식는 얼룩
                 let cool = 1.0 - (past - (sim::belfry::scale::FILL + sim::belfry::scale::SWING + sim::belfry::scale::POUR) as f32) / sim::belfry::scale::SWING as f32;
@@ -287,6 +332,32 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
                 fx::floor(out, at(SCALE, n, off, pans[n] + 0.03), 2.6, (hex(0xff5a1c), 0.55 * ladle.part(t)), (0, 0.0));
             }
         }
+    }
+}
+
+/// 널 틈으로 새어 우물 바닥까지 떨어지는 쇳물 방울. 떨어지며 잘아지고 검붉게 식는다.
+fn drips(out: &mut Vec<Instance>, n: usize, k: usize, ladle: &Ladle, past: f32, pan: f32) {
+    use sim::belfry::scale::{FILL, POUR, SWING};
+    let since = past - (FILL + SWING) as f32;
+    if !ladle.out || since < 0.0 {
+        return;
+    }
+    let off = reach(k, 1.0);
+    let foot = off + (HINGE - off).normalize() * 0.42;
+    for j in 0..46u32 {
+        let luck = |i: u32| random(j * 13 + i + n as u32 * 700 + k as u32 * 300 + 4400);
+        let age = (since - 3.0 - (POUR as f32 + 8.0) * luck(0)) / 60.0;
+        let fall = 4.9 * age * age;
+        let y = pan - 0.32 - fall;
+        if age < 0.0 || y < 0.05 {
+            continue;
+        }
+        // 널 사이의 틈은 회랑을 가로질러 났다.
+        let gap = (luck(1) * 4.0).floor() * 0.36 - 0.54;
+        let at = at(SCALE, n, foot + Vec2::new((luck(2) - 0.5) * 1.5, gap + (luck(3) - 0.5) * 0.05), y);
+        let part = (age / 1.2).min(1.0);
+        let wide = (0.030 + 0.045 * luck(4) * luck(4)) * (1.0 - 0.6 * part);
+        hot(out, Ball, at, Quat::IDENTITY, Vec3::new(wide, wide * (1.3 + 5.0 * age), wide), 0.95 * (1.0 - part).powf(0.8) + 0.05);
     }
 }
 

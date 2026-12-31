@@ -227,10 +227,32 @@ def moulds():
     return join([wood] + lunch)
 
 
+def window():
+    """벽에 덧댄 창틀. 살 뒤의 뿌연 유리는 게임이 빛으로 그린다. 원점은 창턱의 가운데이고 x가 벽 쪽이다. 안목은 폭 1.24에 높이 2.4다."""
+    m = []
+    for s in (-1, 1):
+        y = 0.0
+        while y < 2.35:
+            h = min(g.dice.uniform(0.34, 0.62), 2.4 - y)
+            wide = g.dice.uniform(0.34, 0.62)
+            m.append(stone(0.62, h - 0.012, wide, 70, 0.04, 0.14, 8, "Rubble" if g.dice.random() < 0.3 else "Hewn").move(-0.02, y + h / 2, s * (0.62 + wide / 2)))
+            y += h
+    m += [stone(0.86, 0.26, b_ - a - 0.014, 80, 0.05, 0.16, 8, "Hewn").move(-0.10, -0.13, (a + b_) / 2) for a, b_ in ((-1.15, -0.2), (-0.2, 1.1))]
+    m += [stone(0.66, 0.44, b_ - a - 0.012, 80, 0.04, 0.15, 8, "Hewn").move(-0.02, 2.40 + 0.22 + (0.05 if k == 1 else 0), (a + b_) / 2) for k, (a, b_) in enumerate(((-1.15, -0.32), (-0.32, 0.34), (0.34, 1.12)))]
+    body = b.sooty(b.aged(join(m), 2500, moss=0.25, far=0.8, rays=14, dark=0.3), 2501, strength=0.35)
+    w = [beam((-0.04, 0, z), (-0.04, 2.42, z), 0.09, 0.10, "Dark", (1, 0, 0), 1) for z in (-0.57, 0.0, 0.57)]
+    w += [beam((-0.05, y, -0.62), (-0.05, y, 0.62), 0.07, 0.07, "Dark", detail=1) for y in (0.04, 0.62, 1.20, 1.78, 2.36)]
+    # 떨어져 비스듬히 걸린 덧문 한 짝
+    for k in range(4):
+        w.append(block(0.05, 2.1 + g.dice.uniform(-0.1, 0.1), 0.17, "Dark").tint(g.dice.uniform(0.6, 0.95)).move(0, 0, -0.27 + 0.18 * k).spin(-7, "x").move(-0.40, 1.02, 1.06))
+    w += [block(0.05, 0.10, 0.78, "Oak").spin(-7, "x").move(-0.46, y, 1.06 + (1.02 - y) * 0.12) for y in (0.35, 1.75)]
+    return join([body, wooden(w, 2502, 0.5)])
+
+
 MODELS = {
     "ScaPan": pan, "ScaRack": rack, "ScaScreen": screen, "ScaSill": sill, "ScaLadle": ladle, "ScaMelt": melt,
     "ScaArm": lambda: arm(math.hypot(2.2, 3.35)), "ScaArmB": lambda: arm(math.hypot(2.2, 1.55)),
-    "ScaFurnace": furnace, "ScaGutter": gutter, "ScaMoulds": moulds,
+    "ScaFurnace": furnace, "ScaGutter": gutter, "ScaMoulds": moulds, "ScaWindow": window,
 }
 
 if __name__ == "__main__":

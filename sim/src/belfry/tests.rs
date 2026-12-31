@@ -214,7 +214,7 @@ fn arrivals_look_ahead() {
 /// 짝이 어느 방에서 들어오든 떠나든 길이 막히지 않는다.
 #[test]
 fn partner_may_join_or_leave() {
-    for camp in [1, 3, 6, 8, 12] {
+    for camp in [1, 2, 3, 6, 8, 12] {
         for first in [0, 1] {
             let mut w = wake(&[first], camp, 0.0);
             (0..120).for_each(|_| w.step([w.bot(0), w.bot(1)]));

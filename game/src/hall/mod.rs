@@ -817,7 +817,8 @@ pub fn lamps(scenery: &[Instance], tint: Vec3) -> Vec<Lamp> {
                 // 종탑의 가마 입과, 홈통에 고인 쇳물
                 s if s == ScaFurnace as u32 => (v(15.2, 9.6, 0.0), 19.0, 26.0),
                 s if s == ScaMelt as u32 => (v(0.0, 0.7, 0.0), 7.0, 4.0),
-                s if s == LampRoundPane as u32 => (v(0.0, -0.1, 0.0), 11.0, 15.0),
+                // 저울 우물의 창으로 드는 안개 낀 낮빛
+                s if s == ScaWindow as u32 => (v(-3.0, 1.2, 0.0), 17.0, 26.0),
                 // 거꾸로 선 성의 샹들리에, 모형 성의 서재와 거인의 촛불
                 s if s == FlipTree as u32 => (v(0.0, 3.0, 0.0), 12.0, 9.0),
                 s if s == StudyBooks as u32 => (v(0.0, 9.5, 0.0), 22.0, 60.0),
@@ -829,6 +830,7 @@ pub fn lamps(scenery: &[Instance], tint: Vec3) -> Vec<Lamp> {
                 s if s == Orchestra as u32 => v(0.56, 0.70, 0.95),
                 s if s == LoftDoor as u32 || s == LoftWall2 as u32 || s == WellWindow as u32 => v(1.0, 0.80, 0.58),
                 s if s == ScaFurnace as u32 || s == ScaMelt as u32 => v(1.0, 0.50, 0.20),
+                s if s == ScaWindow as u32 => v(0.80, 0.80, 0.74),
                 _ => tint,
             };
             let at = i.model.transform_point3(at);

@@ -321,7 +321,10 @@ fn leap(w: &World, i: usize, heading: Vec3) -> bool {
     let hole = |at: Vec3| w.level.ground_below(at).is_none_or(|g| g.dist > RADIUS + 1.2);
     let face = w.level.blocks.iter().any(|b| matches!(b.look, Look::Stage | Look::Tray) && b.ray(p.pos + Vec3::Y * 0.2, heading).is_some_and(|(far, n)| far < 1.4 && n.y < 0.5) && (b.center + b.rot * Vec3::Y * b.half.y).y < p.pos.y + 6.0);
     if p.ground.is_some() {
-        !p.held.jump && (face || hole(p.pos + heading * (0.35 + p.speed() * 0.05)))
+        // 앞을 막은 벽 너머의 허공은 뛸 데가 아니다.
+        let near = 0.35 + p.speed() * 0.05;
+        let wall = || w.level.blocks.iter().any(|b| b.solid() && b.ray(p.pos + Vec3::Y * 0.2, heading).is_some_and(|(far, _)| far < near));
+        !p.held.jump && (face || hole(p.pos + heading * near) && !wall())
     } else if p.air_jump && p.vel.y < 2.0 && (face || w.level.ground_below(p.pos + heading * 0.6).is_none_or(|g| g.dist > 4.0)) {
         !p.held.jump
     } else {

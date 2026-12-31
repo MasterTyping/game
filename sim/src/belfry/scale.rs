@@ -1,6 +1,7 @@
 //! 방2 "쇳물 저울 우물"(구역 1, y 7 → 14). 긴 반 바퀴를 따로 돌아, 목표 문의 양옆에 나란히 걸린 접시로 오른다.
 //!
-//! 내 태엽은 짝의 접시만 올린다. 두 사슬이 문 위에서 엇갈려 맞은편 접시로 간다. 멈춤쇠 때문에 짝보다 `LEAD`만큼만 앞설 수 있다.
+//! 내 태엽은 짝의 접시만 올린다. 두 사슬이 문 위에서 엇갈려 맞은편 접시로 간다. 멈춤쇠 때문에 짝보다 `LEAD`만큼만 앞설 수 있다. 둘 다 접시에 올라야 돈다.
+//! 둘이 한 접시에 타도 태엽은 그대로 하나씩이라, 빈 접시를 번갈아 끌어 올려야 오른다. 회랑의 끝에서 누가 기다리면 떠 있던 접시가 내려와 태운다.
 //! 오르는 길에는 쇳물 바가지가 접시로 들어와 붓는다. 바가지는 접시의 바닥과 덮개 사이로만 드나들므로, 올리는 사람은 때를 맞추고 탄 사람은 빈 쪽으로 비킨다.
 //! 맞으면 다치고 접시가 `SINK`만큼 내려앉을 뿐 떨어지지는 않는다. 혼자면 제 태엽이 딛고 선 접시를 올리고 빈 접시가 따라 온다.
 
@@ -9,7 +10,7 @@ use std::sync::LazyLock;
 
 use glam::{Vec2, Vec3};
 
-use super::{HALF, IN, LANE, SCALE, SHAFT, STOREY, WALL, arc, bridge, cross, deck, lanes, line, meet, polar, shell, spot, stairs, turn};
+use super::{AXIS, HALF, IN, LANE, SCALE, SHAFT, STOREY, WALL, arc, bridge, cross, deck, lanes, line, meet, polar, shell, spot, stairs, turn};
 use crate::camera::{Pose, View};
 use crate::clock::arbor::{self, Arbor, Lone, Turn};
 use crate::level::{Block, Level, Look};
@@ -22,8 +23,8 @@ use crate::{Input, RADIUS, World};
 /// 회랑(각, 각, 높이). 70도에서 한 조각이 내려앉았다. 오른쪽 나선의 것이다.
 pub const LANES: [[f32; 3]; 3] = [[4.2, 64.2, STOREY], [76.3, 136.3, STOREY], [155.7, 170.7, TOP]];
 
-/// 접시가 걸린 각. 0번이 오른쪽 나선, 곧 1P의 것이다.
-pub const PANS: [f32; 2] = [146.0, -146.0];
+/// 접시가 걸린 각. 0번이 1P의 것이다. 문을 보고 선 화면에서 왼쪽에 와서, 상태 판과 버튼이 제 사람과 같은 쪽에 뜬다.
+pub const PANS: [f32; 2] = [-146.0, 146.0];
 /// 접시의 절반: 바깥쪽, 두께, 오르는 쪽.
 pub const PAN: Vec3 = Vec3::new(2.2, 0.15, 2.0);
 /// 접시 윗면의 가장 낮은 높이와 높은 높이.
@@ -134,9 +135,12 @@ fn span(k: usize) -> [f32; 2] {
     [LADLES[k] + ARM - HOOD, LADLES[k] - DEEP]
 }
 
-/// 혼자면 오른쪽으로 간다.
+/// 접시 앞에서부터 멎어 있는 화면.
+const SIGHT: Pose = Pose { eye: Vec3::new(AXIS[SCALE].x - 0.8, 11.9, 0.0), target: Vec3::new(AXIS[SCALE].x - 14.0, 12.2, 0.0), lens: 60.0, roll: 0.0 };
+
+/// 혼자면 1P의 접시가 있는 왼쪽으로 간다.
 pub static LINES: LazyLock<Vec<[Vec<Vec3>; 2]>> = LazyLock::new(|| {
-    [1.0, -1.0].map(|side| {
+    PANS.map(f32::signum).map(|side| {
         let mut road = vec![spot(SCALE, WALL, 0.0, LOW), spot(SCALE, 18.6, 0.0, LOW)];
         road.extend(arc(SCALE, LANE, [side * 8.0, side * 140.0], [LOW; 2]));
         road.extend(arc(SCALE, LANE, [side * 143.0, side * 155.0], [LOW, TOP]));
@@ -157,7 +161,7 @@ pub(crate) fn lanterns() -> Vec<Vec3> {
 
 pub(crate) fn lamps() -> Vec<Vec3> {
     let road = [30.0, 60.0, 80.5, 107.0, 131.5].into_iter().flat_map(|a| [a, -a]).map(|a| spot(SCALE, 17.9, a, LOW));
-    road.chain([spot(SCALE, 20.3, -10.5, LOW), spot(SCALE, 20.3, 170.5, TOP), spot(SCALE, 20.3, 189.5, TOP)]).collect()
+    road.chain([spot(SCALE, 20.3, -10.5, LOW)]).collect()
 }
 
 /// `n`번 접시와 나란한 상자. `middle`은 가운데의 자리와 높이이고 `lean`은 오르는 쪽으로 기운 라디안이다.
@@ -192,11 +196,12 @@ pub(crate) fn level(l: &mut Level) {
         // 태엽 손잡이의 기둥
         blocks.push(bar(l, n, (Vec2::X * KEY, LOW + 0.75), Vec3::new(0.4, 0.75, 0.5), 0.0));
         // 회랑의 끝은 축을 보고 접시의 옆은 곧으므로 그 사이의 쐐기를 문지방이 메운다.
-        for (tang, y) in [(-2.6, LOW), (2.6, TOP)] {
-            bar(l, n, (Vec2::ZERO.with_y(tang), y + 0.02 - THICK / 2.0), Vec3::new(HALF, THICK / 2.0, 0.52), 0.0);
+        // 접시와의 사이가 벌어지면 앞만 누르는 사람이 틈으로 보고 뛴다.
+        for (tang, y) in [(-2.565, LOW), (2.565, TOP)] {
+            bar(l, n, (Vec2::ZERO.with_y(tang), y + 0.02 - THICK / 2.0), Vec3::new(HALF, THICK / 2.0, 0.565), 0.0);
         }
         // 위 회랑 밑을 막은 판. 앞만 누르는 사람이 접시에서 걸어 나가지 않고, 쇳물이 문 쪽으로 튀지 않는다.
-        bar(l, n, (Vec2::ZERO.with_y(2.28), 9.87), Vec3::new(2.5, 3.68, 0.09), 0.0);
+        bar(l, n, (Vec2::ZERO.with_y(2.185), 9.87), Vec3::new(2.5, 3.68, 0.185), 0.0);
         // 접시가 타고 오르는 톱니 기둥
         bar(l, n, (Vec2::new(3.1, 0.0), 13.0), Vec3::new(0.3, 7.0, 0.35), 0.0);
         l.turning(&blocks, Motion::Slide(Vec3::Y * (TOP - LOW)), at(SCALE, n, Vec2::new(0.0, -4.5), LOW))
@@ -206,11 +211,11 @@ pub(crate) fn level(l: &mut Level) {
     // 네 바가지가 한꺼번에 들어오지 않는다.
     works.ladles = [0, 1].map(|n| [0, 1].map(|k| Ladle { phase: n * 45 + k * 88, out: false }));
     meet(l, SCALE, 2);
-    // 접시 앞에서부터는 문과 두 접시와 네 바가지를 한 화면에 담는다.
+    // 접시 앞에서부터는 문과 두 접시와 네 바가지를 한 화면에 담는다. 눈은 통의 밑보다 낮고, 문 앞 마루의 끝 너머로 문이 보일 만큼 높다.
     let axis = spot(SCALE, 0.0, 0.0, 0.0);
-    l.both(axis + Vec3::new(-23.0, 4.0, -11.6), axis + Vec3::new(-9.8, 20.0, 11.6), View::Fixed(Pose { lens: 45.0, ..Pose::new(axis + Vec3::new(5.0, 10.3, 0.0), axis + Vec3::new(-14.0, 12.1, 0.0)) }));
-    // 들어서면 목표 문과 그 밑의 가마와 두 접시를 먼저 비춘다. 문에 이르는 혀 마루가 가리지 않게 옆에서 본다.
-    l.floor_mut().reveals.push((SCALE, View::track([axis + Vec3::new(2.0, 11.6, -9.6), axis + Vec3::new(1.0, 12.1, -7.4)], [axis + Vec3::new(-19.0, 11.6, -1.0), axis + Vec3::new(-19.0, 13.0, 0.0)])));
+    l.both(axis + Vec3::new(-23.0, 4.0, -14.6), axis + Vec3::new(-8.8, 20.0, 14.6), View::Fixed(SIGHT));
+    // 들어서면 목표 문을 먼저 비추고, 물러서며 그 밑의 가마와 두 접시를 보인다.
+    l.floor_mut().reveals.push((SCALE, View::track([axis + Vec3::new(-5.0, 12.6, -5.0), SIGHT.eye], [axis + Vec3::new(-20.0, 15.2, 0.0), SIGHT.target])));
     stairs(l, SCALE, &LINES, IN);
 }
 
@@ -228,12 +233,23 @@ impl World {
         })
     }
 
-    /// `n`번 접시의 윗면을 `goal`까지 옮긴다. 들어와 있는 바가지에 바닥이나 덮개가 닿거나 누가 끼면 거기서 버틴다. 움직였으면 `true`.
-    fn weigh(&mut self, n: usize, goal: f32) -> bool {
-        let (was, works) = (self.scales()[n], &self.level.floor_mut().belfry.scale);
-        let set = works.pans[n];
+    /// `i`가 저울 방의 접시에 탔거나 이미 위 회랑에 올랐는지.
+    fn lifted(&self, i: usize) -> bool {
+        self.weighs(0, i) || self.weighs(1, i) || self.players[i].as_ref().is_some_and(|p| p.active() && p.pos.y > TOP)
+    }
+
+    /// `n`번 접시가 `goal`로 가다 멎는 높이. 들어와 있는 바가지에 바닥이나 덮개가 닿으면 거기서 버틴다.
+    fn halt(&self, n: usize, goal: f32) -> f32 {
+        let Some(works) = self.level.floor.as_ref().map(|f| &f.belfry.scale) else { return goal };
+        let was = self.scales()[n];
         let [low, high] = (0..2).filter(|&k| works.ladles[n][k].out).fold([LOW, TOP], |[a, b], k| [a.max(span(k)[0]), b.min(span(k)[1])]);
-        let goal = goal.clamp(low.min(was), high.max(was));
+        goal.clamp(low.min(was), high.max(was))
+    }
+
+    /// `n`번 접시의 윗면을 `goal`까지 옮긴다. 누가 끼어도 버틴다. 움직였으면 `true`.
+    fn weigh(&mut self, n: usize, goal: f32) -> bool {
+        let (was, goal) = (self.scales()[n], self.halt(n, goal));
+        let set = self.level.floor_mut().belfry.scale.pans[n];
         goal != was && self.turn(set, (goal - LOW) / (TOP - LOW))
     }
 }
@@ -242,6 +258,25 @@ impl World {
 fn rider(w: &World, n: usize) -> usize {
     let on = |k: usize| w.weighs(0, k) || w.weighs(1, 1 - k);
     if w.solo() { usize::from(w.players[0].is_none()) } else if on(1) && !on(0) { 1 - n } else { n }
+}
+
+/// `i`의 태엽이 올리는 접시. 혼자면 딛고 선 것, 둘이면 짝의 것이다.
+fn hauled(w: &World, i: usize) -> Option<usize> {
+    (0..2).find(|&n| if w.solo() { w.weighs(n, i) } else { rider(w, n) != i })
+}
+
+/// `n`번 접시가 지금 오를 수 있는 가장 높은 데. 둘이면 둘 다 올라야 하고 짝의 접시보다 `LEAD`만 앞선다.
+fn most(w: &World, n: usize) -> f32 {
+    let pans = w.scales();
+    if w.solo() { TOP } else if (0..2).all(|i| w.lifted(i)) { TOP.min(pans[1 - n] + LEAD).max(pans[n]) } else { pans[n] }
+}
+
+/// 떠 있는 `n`번 접시를 회랑의 끝에서 누가 기다리는지.
+fn awaited(w: &World, n: usize) -> bool {
+    w.players.iter().flatten().filter(|p| p.active() && p.ground.is_some() && p.pos.y < LOW + 1.5).any(|p| {
+        let off = local(n, p.pos);
+        off.x.abs() < HALF + 0.5 && (-5.6..-PAN.z - 0.2).contains(&off.y)
+    })
 }
 
 pub(crate) fn step(w: &mut World) {
@@ -256,20 +291,19 @@ pub(crate) fn step(w: &mut World) {
     let taut = works.arbor.taut;
     let spin = works.arbor.read(hands, solo.then_some(Lone { slack: 0.0, cock: false }), HOIST);
     works.hauls = None;
-    // 혼자면 접시에 타야 태엽이 듣고, 둘이면 접시 앞에서부터 짝을 올린다.
-    w.level.floor_mut().belfry.keys = std::array::from_fn(|i| !done && hands[i].is_some() && (!solo || on[0][i] || on[1][i]));
+    // 쥐면 정말로 접시가 오를 때만 버튼을 띄운다.
+    let goals = [0, 1].map(|n| most(w, n));
+    w.level.floor_mut().belfry.keys = std::array::from_fn(|i| hands[i].is_some() && hauled(w, i).is_some_and(|n| w.halt(n, goals[n]) > was[n] + 1e-3));
     if taut == 0 && w.level.floor_mut().belfry.scale.arbor.taut == 1 && !done {
         // 둘이 함께 쥐면 두 사슬이 서로 버틴다.
         [0, 1].into_iter().for_each(|n| w.notify(Event::Cue(CLICK + 6), at(SCALE, n, Vec2::X * 1.6, was[n] + 1.0)));
     }
     if let Turn::By(by) = spin {
         let hand = if solo { riders[0] } else { usize::from(by < 0.0) };
-        let n = if solo { (0..2).find(|&n| on[n][hand]) } else { (0..2).find(|&n| riders[n] != hand) };
-        if let Some(n) = n.filter(|&n| was[n] < TOP) {
-            let most = if solo { TOP } else { TOP.min(was[1 - n] + LEAD) };
-            let goal = (was[n] + (TOP - LOW) * by.abs()).min(most.max(was[n]));
-            // 짝이 아직 타지 않은 접시는 오르지 않는다.
-            if on[n][riders[n]] && w.weigh(n, goal) {
+        if let Some(n) = hauled(w, hand).filter(|&n| was[n] < TOP) {
+            let most = goals[n];
+            let goal = (was[n] + (TOP - LOW) * by.abs()).min(most);
+            if w.weigh(n, goal) {
                 let now = w.scales()[n];
                 let works = &mut w.level.floor_mut().belfry.scale;
                 works.hauls = Some(n);
@@ -293,11 +327,12 @@ pub(crate) fn step(w: &mut World) {
         if sink > 0.0 {
             w.weigh(n, was[n] - sink);
         }
-        // 혼자 탄 접시의 짝은 나란히 따라 오른다. 그 밖의 빈 접시는 탈 사람이 선 회랑으로 돌아온다.
+        // 혼자 탄 접시의 짝은 나란히 따라 오른다. 둘이 한 접시에 탔으면 빈 접시도 태엽으로만 움직인다. 그 밖의 빈 접시는 탈 사람이 선 회랑으로 돌아온다.
         let Some(p) = w.players[riders[n]].as_ref().filter(|p| p.active() && p.ground.is_some()) else { continue };
         let beside = on[1 - n][riders[n]];
-        let goal = if beside { w.scales()[1 - n] } else if p.pos.y > TOP { TOP } else { LOW };
-        if empty > IDLE || empty > 0 && beside && solo {
+        let waits = !solo && awaited(w, n);
+        let goal = if waits { LOW } else if beside { w.scales()[1 - n] } else if p.pos.y > TOP { TOP } else { LOW };
+        if waits || empty > IDLE && (solo || !beside) || empty > 0 && beside && solo {
             let pace = (TOP - LOW) / HOIST as f32 * 2.0;
             w.weigh(n, was[n] + (goal - was[n]).clamp(-pace, pace));
         }
@@ -355,21 +390,23 @@ pub(crate) fn bot(w: &World, i: usize) -> Option<Input> {
     let p = w.players[i].as_ref()?;
     let (pans, solo) = (w.scales(), w.solo());
     let mine = (0..2).find(|&n| w.weighs(n, i));
-    let own = mine.unwrap_or_else(|| (0..2).find(|&n| rider(w, n) == i && (!solo || (p.pos.z > 0.0) == (n == 1))).unwrap_or(i));
+    // 어느 회랑으로 왔든 그 끝의 접시에 탄다.
+    let own = mine.unwrap_or(usize::from((p.pos.z > 0.0) != (PANS[0] < 0.0)));
+    let up = hauled(w, i).unwrap_or(own);
     let far = polar(SCALE, p.pos)[1];
-    if p.pos.y > TOP && mine.is_none() || !(120.0..240.0).contains(&far) {
+    if !(120.0..240.0).contains(&far) || pans[own] >= TOP && (solo || pans[1 - own] >= TOP) {
         return None;
     }
-    if pans[own] >= TOP && (solo || pans[1 - own] >= TOP) {
-        return None;
+    if p.pos.y > TOP && mine.is_none() {
+        // 먼저 오른 사람은 짝을 마저 올린다.
+        return (!solo && pans[up] < TOP).then_some(Input { spell: true, ..Input::IDLE });
     }
     let b = Bot::new(w, i, p);
     // 다음에 만날 바가지가 붓지 않는 쪽에 선다. 접시가 아직 없으면 회랑의 끝에서 기다린다.
     let k = usize::from(pans[own] > span(0)[1] - 0.1);
     let tang = if mine.is_none() && (pans[own] - LOW).abs() > 0.1 { -4.2 } else { -POURS[k].y.signum() * 1.55 };
-    let other = pans[1 - own];
     // 1P의 태엽은 느리므로 세 틱에 두 틱을 쥔다.
-    let turn = if other >= TOP { false } else if pans[own] >= TOP { true } else { (w.tick % 90 < 60) == (i == 0) };
+    let turn = if pans[up] >= TOP { false } else if pans[1 - up] >= TOP { true } else { (w.tick % 90 < 60) == (i == 0) };
     let spell = if solo { mine.is_some() } else { turn };
     Some(Input { spell, ..b.walk(at(SCALE, own, Vec2::new(0.3, tang), p.pos.y)) })
 }
@@ -426,6 +463,90 @@ mod tests {
             assert_eq!(w.scales(), was);
             (0..160).for_each(|_| { dry(&mut w); w.step(only(1 - i)) });
             assert!(w.scales()[i] > was[1 - i], "{:?}", w.scales());
+        }
+    }
+
+    /// 둘이 한 접시에 타도 한 사람의 태엽만으로는 `LEAD` 넘게 오르지 못하고, 번갈아 감으면 끝까지 오른다.
+    #[test]
+    fn one_pan_still_takes_two_keys() {
+        for n in 0..2 {
+            let both = || {
+                let mut w = aboard(&[0, 1], Vec2::ZERO);
+                w.players[1 - n].as_mut().unwrap().seat(at(SCALE, n, Vec2::Y, LOW + RADIUS), Vec3::NEG_X);
+                w.step([Input::IDLE; 2]);
+                w
+            };
+            for i in 0..2 {
+                let mut w = both();
+                for _ in 0..400 {
+                    dry(&mut w);
+                    w.step(std::array::from_fn(|k| if k == i { HOLD } else { Input::IDLE }));
+                }
+                assert!(w.scales()[0].max(w.scales()[1]) <= LOW + LEAD + 1e-3, "{n} {i} {:?}", w.scales());
+                assert!(!w.level.floor_mut().belfry.keys[i] && w.level.floor_mut().belfry.keys[1 - i]);
+            }
+            let mut w = both();
+            assert!(run(&mut w, 60 * 60, |w, i| w.bot(i), |w| w.room() != Some(SCALE)), "{n} {:?}", w.scales());
+        }
+    }
+
+    /// 짝이 아직 접시에 오르지 않았으면 태엽이 돌지 않고 버튼도 뜨지 않는다.
+    #[test]
+    fn nothing_rises_before_both_are_aboard() {
+        let mut w = wake(&[0, 1], 2, 0.0);
+        w.players[0].as_mut().unwrap().seat(at(SCALE, 0, Vec2::ZERO, LOW + RADIUS), Vec3::NEG_X);
+        w.players[1].as_mut().unwrap().seat(at(SCALE, 1, Vec2::new(0.0, -4.0), LOW + RADIUS), Vec3::NEG_X);
+        for _ in 0..60 {
+            w.step([HOLD, HOLD]);
+            w.step([Input::IDLE, HOLD]);
+        }
+        assert_eq!((w.scales(), w.level.floor_mut().belfry.keys), ([LOW; 2], [false; 2]));
+    }
+
+    /// 떠 있는 접시 밑의 회랑에서 짝이 기다리면 접시가 내려와 태운다.
+    #[test]
+    fn a_risen_pan_comes_down_for_the_one_left_behind() {
+        for n in 0..2 {
+            let mut w = aboard(&[0, 1], Vec2::ZERO);
+            for _ in 0..400 {
+                dry(&mut w);
+                w.step([w.bot(0), w.bot(1)]);
+                if w.scales()[n] > LOW + 1.5 { break }
+            }
+            assert!(w.scales()[n] > LOW + 1.5);
+            w.players[1 - n].as_mut().unwrap().seat(at(SCALE, n, Vec2::new(0.0, -4.2), LOW + RADIUS), Vec3::NEG_X);
+            (0..120).for_each(|_| { dry(&mut w); w.step([Input::IDLE; 2]) });
+            assert!(w.scales()[n] == LOW && w.weighs(n, n), "{:?}", w.scales());
+            assert!(run(&mut w, 60 * 60, |w, i| w.bot(i), |w| w.room() != Some(SCALE)));
+        }
+    }
+
+    /// 짝이 어느 때에 들어와 어느 회랑에 서든, 먼저 오른 사람이 있는데 하나가 회랑으로 되돌아갔든, 둘이 함께 나간다.
+    #[test]
+    fn no_one_is_left_below() {
+        let finish = |w: &mut World| run(w, 60 * 60, |w, i| w.bot(i), |w| w.room() != Some(SCALE));
+        for (first, tick) in [0, 1].into_iter().flat_map(|i| [30, 120, 180, 300].map(|t| (i, t))) {
+            let mut w = wake(&[first], 2, 0.0);
+            (0..tick).for_each(|_| w.step([w.bot(0), w.bot(1)]));
+            w.join(1 - first);
+            assert!(finish(&mut w), "{first} {tick} {:?}", w.scales());
+        }
+        for i in 0..2 {
+            let mut w = wake(&[0, 1], 2, 0.0);
+            assert!(run(&mut w, 60 * 60, |w, i| w.bot(i), |w| w.scales() == [TOP; 2]));
+            w.players[i].as_mut().unwrap().seat(at(SCALE, i, Vec2::new(0.0, -5.0), LOW + RADIUS), Vec3::NEG_X);
+            assert!(finish(&mut w), "{i} {:?}", w.scales());
+        }
+    }
+
+    /// 멎은 화면의 눈에서 문이 보인다.
+    #[test]
+    fn the_door_is_in_sight() {
+        let w = wake(&[0], 2, 0.0);
+        for (side, y) in [-1.2, 0.0, 1.2].into_iter().flat_map(|z| [15.4, 16.2, 17.0].map(|y| (z, y))) {
+            let way = spot(SCALE, WALL - 0.3, 180.0, y) + Vec3::Z * side - SIGHT.eye;
+            let hit = w.level.blocks.iter().filter_map(|b| b.ray(SIGHT.eye, way.normalize())).map(|h| h.0).fold(f32::MAX, f32::min);
+            assert!(hit > way.length(), "{side} {y} {hit}");
         }
     }
 
