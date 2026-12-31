@@ -19,6 +19,7 @@ CAST = {
     'neosae': ('neosae.glb', (-.008, .20, 1.517), .80, .52, .22),
     'seogi': ('seogi.glb', (-.026, .07, .868), .33, .50, .25),
     'jangyeo': ('jangyeo.glb', (.002, .07, .804), .33, .52, .25),
+    'dangmok': ('dangmok.glb', (.09, .3, 2.03), 1.12, .50, .22),
 }
 # 표정: 고개 숙임, 기울임, 눈꺼풀(도), 앞빛의 세기와 색, 아래에서 비추는지. 두 눈은 늘 같은 자리에 두고 화면이 두 그림을 섞는다.
 WARM = (1, .94, .86)
@@ -149,7 +150,7 @@ def shoot(name):
     neck, base = world @ head.head, head.matrix.copy()
     way = Vector((yaw, 1, .02)).normalized()
     # 청록 비늘은 빛을 먹어 작은 그림에서 어둡다.
-    gain = 1.6 if name == 'neosae' else 1
+    gain = 1.6 if name == 'neosae' else 1.25 if name == 'dangmok' else 1
     for mood, (pitch, roll, lid, key, tone, under) in MOODS.items():
         if mood == '_hurt' and not name.endswith('_new'):
             continue

@@ -36,14 +36,14 @@ macro_rules! faces {
 
 /// 머그샷. 앞의 백 장은 사람마다 원소 다섯(없음, 흙, 바람, 불, 물)에 표정 열(`Mood`와 아픔)이고,
 /// 동물 둘은 저마다 보통 얼굴과 아픈 얼굴, 그 뒤로는 사람마다 `Mood`의 차례다.
-/// 끝의 다섯은 새 층의 사람들로, `assets/faces.py`로 모형을 찍은 밑그림에 먹선과 색을 입혔다. 표정은 얼굴 안쪽만 다르다. 앞의 둘은 두 주인공이라 아픈 얼굴도 있다.
-const FACES: [&[&[u8]]; 30] = faces!(
+/// 끝의 여섯은 새 층의 사람들로, `assets/faces.py`로 모형을 찍은 밑그림에 먹선과 색을 입혔다. 표정은 얼굴 안쪽만 다르다. 앞의 둘은 두 주인공이라 아픈 얼굴도 있다.
+const FACES: [&[&[u8]]; 31] = faces!(
     "one" "one_earth" "one_wind" "one_fire" "one_water"
     "two" "two_earth" "two_wind" "two_fire" "two_water";
     "cat" "bird";
     "shadow" "princess" "keeper" "palang" "jekkak" "golem" "cloud" "ari" "dallae" "hangyeol" "seori" "geumeum" "maru";
     "one_new" "two_new";
-    "neosae" "seogi" "jangyeo"
+    "neosae" "seogi" "jangyeo" "dangmok"
 );
 
 pub fn pictures() -> Vec<&'static [u8]> {
@@ -73,6 +73,7 @@ const TWO_NEW: usize = ONE_NEW + HURT + 1;
 const NEOSAE: usize = TWO_NEW + HURT + 1;
 const SEOGI: usize = NEOSAE + MOODS;
 const JANGYEO: usize = SEOGI + MOODS;
+const DANGMOK: usize = JANGYEO + MOODS;
 
 /// 감정 색상환. 대화할 때 머그샷 뒤에 깔리는 색이고, 차분하면 그 사람의 색이다.
 fn tint(mood: Mood, own: u32) -> u32 {
@@ -184,7 +185,8 @@ fn eyes(picture: usize) -> ([f32; 4], f32) {
         TWO_NEW..NEOSAE => ([0.360, 0.602, 0.504, 0.582], 0.2),
         NEOSAE..SEOGI => ([0.381, 0.506, 0.635, 0.506], 0.2),
         SEOGI..JANGYEO => ([0.371, 0.494, 0.564, 0.491], 0.2),
-        JANGYEO.. => ([0.413, 0.539, 0.594, 0.513], 0.2),
+        JANGYEO..DANGMOK => ([0.413, 0.539, 0.594, 0.513], 0.2),
+        DANGMOK.. => ([0.413, 0.405, 0.558, 0.405], 0.2),
         PALANG..JEKKAK => ([0.433, 0.6, 0.642, 0.603], 0.45),
         JEKKAK..GOLEM => ([0.388, 0.505, 0.56, 0.505], 0.2),
         // 외눈이라 두 번째 눈은 금테의 끝에 둔다.
@@ -1250,6 +1252,7 @@ fn person(world: &World, worn: [Option<Element>; 2], who: Speaker, mood: usize) 
         Speaker::Seogi => ("서기", (SEOGI + mood, 0xc8a878)),
         Speaker::Gatekeeper => ("문지기", (JANGYEO + mood, 0x9aa88c)),
         Speaker::Boss(Place::Roof) => ("너새", (NEOSAE + mood, 0x5fa8a0)),
+        Speaker::Boss(Place::Belfry) => ("당목", (DANGMOK + mood, 0xc08a4a)),
         Speaker::Boss(Place::Garden) => ("팔랑", (PALANG + mood, forms::color(Some(Element::Wind)))),
         Speaker::Boss(Place::Clock) => ("째깍", (JEKKAK + mood, forms::color(Some(Element::Fire)))),
         Speaker::Boss(Place::Crystal) => ("반짝", (GOLEM + mood, forms::color(Some(Element::Water)))),
@@ -1577,7 +1580,7 @@ mod tests {
                 (0..=HURT).for_each(|mood| assert!(seen.insert(face(Place::Garden, WEAPONS[weapon].bubble.element, i, mood).0)));
             }
         }
-        assert_eq!((seen.len(), seen.iter().max(), pictures().len()), (CAT, Some(&(CAT - 1)), JANGYEO + MOODS));
+        assert_eq!((seen.len(), seen.iter().max(), pictures().len()), (CAT, Some(&(CAT - 1)), DANGMOK + MOODS));
         for png in pictures() {
             assert_eq!(image::load_from_memory(png).unwrap().into_rgba8().dimensions(), (384, 384));
         }
