@@ -548,9 +548,3 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         }
     }
 }
-
-/// 이정표가 선 자리. 다시 시작한 사람의 등 뒤가 아니라 길의 안쪽 옆에 세워 카메라를 막지 않는다.
-pub fn shrine(n: usize, at: Vec3) -> Vec3 {
-    let village = [Vec3::new(9.9, 0.0, -5.1), spot(14.6, 305.0, at.y), spot(14.6, 434.0, at.y), spot(14.6, 546.0, at.y)];
-    village.into_iter().chain(sim::roof::gutter::lanterns()).chain(sim::roof::loft::lanterns()).chain(sim::roof::flyer::lanterns()).chain(sim::roof::ridge::lanterns()).nth(n).unwrap_or(at)
-}

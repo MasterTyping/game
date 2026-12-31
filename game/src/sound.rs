@@ -59,6 +59,8 @@ pub enum Effect {
     Hook,
     /// 고리에 닿아 튀어 오른다.
     Unhook,
+    /// 팽팽하던 줄이 끊긴다.
+    Snap,
     Transform,
     /// 원소의 옷으로 갈아입는다. 원소를 벗으면 `None`이다.
     Element(Option<sim::rpg::Element>),
@@ -115,13 +117,13 @@ use sim::spell::Spell;
 
 use crate::works::LANES;
 
-const EFFECTS: [Effect; 112] = [
+const EFFECTS: [Effect; 113] = [
     Cast(Spell::Gust), Cast(Spell::Whirl), Cast(Spell::Pillar), Cast(Spell::Vine), Cast(Spell::Jet), Cast(Spell::Frost), Cast(Spell::Oil), Cast(Spell::Ember),
     Fizzle, Blast, Shatter, Clang, Sunder, Quake, Slain, Unseal(Wind), Unseal(Water), Unseal(Fire), Thud, Spray, Pick(None), Pick(Some(Wind)), Pick(Some(Water)), Pick(Some(Earth)), Pick(Some(Fire)),
     Jump, DoubleJump, Kick, Slip, Locked, Lull, Boot, Rumble, Wobble, Dash, Pop, Hit,
     Shoot(0, 0), Shoot(0, 1), Shoot(0, 2), Shoot(0, 3), Shoot(0, 4), Shoot(0, 5), Shoot(0, 6), Shoot(0, 7),
     Shoot(1, 0), Shoot(1, 1), Shoot(1, 2), Shoot(1, 3), Shoot(1, 4), Shoot(1, 5), Shoot(1, 6), Shoot(1, 7), Spent(0), Spent(1),
-    Weak, Hurt, Heal, Coin(0), Coin(1), Coin(2), Coin(3), Coin(4), Key, Buy, Save, LevelUp, Switch, Gate, Hook, Unhook, Transform, Land(0), Land(1), Land(2), Slam, Bounce(0), Bounce(1), Bounce(2), Creak, Thunder, Talk(0), Talk(1), Talk(2),
+    Weak, Hurt, Heal, Coin(0), Coin(1), Coin(2), Coin(3), Coin(4), Key, Buy, Save, LevelUp, Switch, Gate, Hook, Unhook, Snap, Transform, Land(0), Land(1), Land(2), Slam, Bounce(0), Bounce(1), Bounce(2), Creak, Thunder, Talk(0), Talk(1), Talk(2),
     Talk(3), Talk(4), Talk(5), Talk(6), Talk(7), Talk(8), Talk(9), Talk(10), Select, BossAppear, Fanfare, Faint, Portal, Element(None), Element(Some(Earth)),
     Element(Some(Wind)), Element(Some(Fire)), Element(Some(Water)), Whistle,
     Knock(0), Knock(1), Knock(2), Knock(3), Knock(4), Knock(5), Knock(6), Knock(7), Knock(8),
@@ -981,6 +983,11 @@ fn recipe(effect: Effect) -> (f32, Vec<Note>) {
             n(&WIND, 0.0, 0.12, 1500.0, 5000.0, 0.7), n(&IRON, 0.13, 0.1, 560.0, 540.0, 0.9),
         ]),
         Unhook => (0.34, vec![n(&IRON, 0.0, 0.08, 880.0, 840.0, 0.8), n(&IRON, 0.05, 0.05, 620.0, 600.0, 0.4), n(&WIND, 0.0, 0.16, 1200.0, 4200.0, 0.9)]),
+        // 섬유가 뜯기다 툭 끊기고, 남은 줄이 휙 풀려 나간다.
+        Snap => (0.55, vec![
+            n(&HISS, 0.0, 0.05, 2600.0, 1800.0, 0.4), n(&HISS, 0.09, 0.05, 3000.0, 2000.0, 0.5), n(&WOOD, 0.17, 0.05, 520.0, 260.0, 1.3),
+            n(&TAIKO, 0.17, 0.22, 150.0, 62.0, 1.1), n(&HISS, 0.18, 0.3, 4200.0, 700.0, 0.9),
+        ]),
         Transform => {
             let mut notes = tune(&CHOIR, 0.12, 0.6, "d4 f4 a4 - -");
             notes.extend(tune(&BELL, 0.06, 0.3, "d5 f5 a5 c#6 d6 -"));

@@ -25,20 +25,25 @@ use crate::ui::{Align, Change, Icon, Style, Ui, project};
 
 macro_rules! faces {
     (@ $name:literal $($mood:literal)*) => { [$(include_bytes!(concat!("../assets/portraits/", $name, $mood, ".png")) as &[u8]),*] };
-    ($($hero:literal)*; $($beast:literal)*; $($other:literal)*) => { [
+    ($($hero:literal)*; $($beast:literal)*; $($other:literal)*; $($new:literal)*; $($folk:literal)*) => { [
         $(&faces!(@ $hero "" "_happy" "_sad" "_angry" "_shy" "_sly" "_mad" "_lost" "_eased" "_hurt"),)*
         $(&faces!(@ $beast "" "_hurt"),)*
         $(&faces!(@ $other "" "_happy" "_sad" "_angry" "_shy" "_sly" "_mad" "_lost" "_eased"),)*
+        $(&faces!(@ $new "" "_happy" "_sad" "_angry" "_shy" "_sly" "_mad" "_lost" "_eased" "_hurt"),)*
+        $(&faces!(@ $folk "" "_happy" "_sad" "_angry" "_shy" "_sly" "_mad" "_lost" "_eased"),)*
     ] };
 }
 
 /// 머그샷. 앞의 백 장은 사람마다 원소 다섯(없음, 흙, 바람, 불, 물)에 표정 열(`Mood`와 아픔)이고,
 /// 동물 둘은 저마다 보통 얼굴과 아픈 얼굴, 그 뒤로는 사람마다 `Mood`의 차례다.
-const FACES: [&[&[u8]]; 25] = faces!(
+/// 끝의 다섯은 새 층의 사람들로, 게임에 든 모형을 `assets/faces.py`로 찍었다. 앞의 둘은 두 주인공이라 아픈 얼굴도 있다.
+const FACES: [&[&[u8]]; 30] = faces!(
     "one" "one_earth" "one_wind" "one_fire" "one_water"
     "two" "two_earth" "two_wind" "two_fire" "two_water";
     "cat" "bird";
-    "shadow" "princess" "keeper" "palang" "jekkak" "golem" "cloud" "ari" "dallae" "hangyeol" "seori" "geumeum" "maru"
+    "shadow" "princess" "keeper" "palang" "jekkak" "golem" "cloud" "ari" "dallae" "hangyeol" "seori" "geumeum" "maru";
+    "one_new" "two_new";
+    "neosae" "seogi" "jangyeo"
 );
 
 pub fn pictures() -> Vec<&'static [u8]> {
@@ -63,6 +68,11 @@ const HANGYEOL: usize = DALLAE + MOODS;
 const SEORI: usize = HANGYEOL + MOODS;
 const GEUMEUM: usize = SEORI + MOODS;
 const MARU: usize = GEUMEUM + MOODS;
+const ONE_NEW: usize = MARU + MOODS;
+const TWO_NEW: usize = ONE_NEW + HURT + 1;
+const NEOSAE: usize = TWO_NEW + HURT + 1;
+const SEOGI: usize = NEOSAE + MOODS;
+const JANGYEO: usize = SEOGI + MOODS;
 
 /// 감정 색상환. 대화할 때 머그샷 뒤에 깔리는 색이고, 차분하면 그 사람의 색이다.
 fn tint(mood: Mood, own: u32) -> u32 {
@@ -150,8 +160,11 @@ pub(crate) fn prompts(ui: &mut Ui, all: &[(&str, &str)], at: Vec2, size: f32, wi
     }
 }
 
-/// 원소의 옷을 입은 얼굴과 그 원소의 색. `mood`는 `Mood`의 번호이거나 `HURT`다.
-fn face(element: Option<Element>, i: usize, mood: usize) -> (usize, u32) {
+/// 원소의 옷을 입은 얼굴과 그 원소의 색. `mood`는 `Mood`의 번호이거나 `HURT`다. 새 층에서는 원소의 옷을 입지 않는다.
+fn face(place: Place, element: Option<Element>, i: usize, mood: usize) -> (usize, u32) {
+    if place == Place::Roof {
+        return ([ONE_NEW, TWO_NEW][i] + mood, [0xb08a4c, 0x4c7ca8][i]);
+    }
     ((i * 5 + element.map_or(0, |e| e as usize + 1)) * (HURT + 1) + mood, forms::color(element))
 }
 
@@ -166,7 +179,12 @@ fn eyes(picture: usize) -> ([f32; 4], f32) {
         KEEPER..PALANG => ([0.298, 0.450, 0.479, 0.454], 0.23),
         DALLAE..HANGYEOL => ([0.252, 0.543, 0.392, 0.545], 0.3),
         HANGYEOL..SEORI => ([0.203, 0.547, 0.375, 0.545], 0.3),
-        SEORI.. => ([0.300, 0.536, 0.431, 0.540], 0.3),
+        SEORI..ONE_NEW => ([0.300, 0.536, 0.431, 0.540], 0.3),
+        ONE_NEW..TWO_NEW => ([0.300, 0.525, 0.470, 0.475], 0.2),
+        TWO_NEW..NEOSAE => ([0.340, 0.655, 0.475, 0.625], 0.2),
+        NEOSAE..SEOGI => ([0.381, 0.510, 0.639, 0.510], 0.2),
+        SEOGI..JANGYEO => ([0.375, 0.489, 0.570, 0.489], 0.25),
+        JANGYEO.. => ([0.400, 0.542, 0.589, 0.522], 0.2),
         PALANG..JEKKAK => ([0.433, 0.6, 0.642, 0.603], 0.45),
         JEKKAK..GOLEM => ([0.388, 0.505, 0.56, 0.505], 0.2),
         // 외눈이라 두 번째 눈은 금테의 끝에 둔다.
@@ -273,7 +291,7 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t:
         for (n, &(pose, rect)) in views.iter().enumerate() {
             // 제 화면에는 동료만, 함께 보는 화면에는 밖으로 나간 사람만 띄운다.
             for (i, p) in [a, b].into_iter().enumerate().filter(|&(i, _)| views.len() == 1 || i != n) {
-                partner(ui, i, app.worn[i], (p.prev_pos.lerp(p.pos, t), a.pos.distance(b.pos)), pose, rect, (views.len() == 1, world.place() == Place::Roof), k);
+                partner(ui, i, app.worn[i], (p.prev_pos.lerp(p.pos, t), a.pos.distance(b.pos)), pose, rect, (views.len() == 1, world.place()), k);
             }
         }
     }
@@ -354,7 +372,8 @@ const BESIDE: f32 = 5.0;
 
 /// 떨어진 동료가 어디에 얼마나 멀리 있는지. 화면 밖이면 가장자리에서 그쪽을 가리킨다.
 #[allow(clippy::too_many_arguments)]
-fn partner(ui: &mut Ui, i: usize, worn: Option<Element>, (at, far): (Vec3, f32), pose: Pose, rect: Rect, (shared, aside): (bool, bool), k: f32) {
+fn partner(ui: &mut Ui, i: usize, worn: Option<Element>, (at, far): (Vec3, f32), pose: Pose, rect: Rect, (shared, place): (bool, Place), k: f32) {
+    let aside = place == Place::Roof;
     // 함께 보는 화면에서 지도의 밑으로 몸이 보이면, 상태판의 높이에 있어도 밖으로 나간 것이 아니다.
     let past = match project(pose, rect, at).filter(|_| shared) {
         Some(p) => (rect.0 + Vec2::Y * 138.0 * k - p).max(p - rect.0 - rect.1).max_element() / (30.0 * k),
@@ -379,7 +398,7 @@ fn partner(ui: &mut Ui, i: usize, worn: Option<Element>, (at, far): (Vec3, f32),
     // 다가오거나 화면에 들어오는 만큼 옅어진다.
     let shown = past.min((far - BESIDE) / 1.5).min(((far - APART) / 1.5).max(1.0 - inner)).clamp(0.0, 1.0);
     let size = (25.0 - 8.0 * inner) * k;
-    let (picture, back) = face(worn, i, Mood::Calm as usize);
+    let (picture, back) = face(place, worn, i, Mood::Calm as usize);
     let middle = spot - Vec2::Y * size * 1.5 * inner;
     let corner = middle - size * 0.86;
     ui.rect(corner, Vec2::splat(size * 1.72), (rgba(back, 1.0) * 0.34).with_w(shown), size);
@@ -689,9 +708,9 @@ fn status(ui: &mut Ui, world: &World, i: usize, worn: Option<Element>, beast: bo
     ui.frame(Style::Slab, place(8.0, 8.0, 380.0), Vec2::new(380.0, high) * k, k, Vec4::ONE);
     let part = hero.hp / hero.max_hp();
     let hurt = part <= 0.25 || blow.is_some();
-    let (picture, back) = face(worn, i, if hurt { HURT } else { Mood::Calm as usize });
+    let (picture, back) = face(world.place(), worn, i, if hurt { HURT } else { Mood::Calm as usize });
     // 동물 그림에는 원소의 옷이 없으므로 옷을 입었으면 얼굴을 그대로 둔다.
-    portrait(ui, (if beast && worn.is_none() { CAT + i * 2 + usize::from(hurt) } else { picture }, back), None, face_at, 76.0 * k, k);
+    portrait(ui, (if beast && worn.is_none() && world.place() != Place::Roof { CAT + i * 2 + usize::from(hurt) } else { picture }, back), None, face_at, 76.0 * k, k);
 
     outlined(ui, &format!("{}P", i + 1), left + Vec2::new(2.0, 13.0) * k, 20.0 * k, rgba(DYES[i], 1.0), Align::Left);
     outlined(ui, &format!("Lv {}", world.party.level), left + Vec2::new(36.0, 15.0) * k, 17.0 * k, rgba(QUILL, 1.0), Align::Left);
@@ -1201,8 +1220,8 @@ pub(crate) fn title(ui: &mut Ui, text: &str, at: Vec2, size: f32, wide: f32, k: 
 /// 말하는 이의 이름과 머그샷.
 fn person(world: &World, worn: [Option<Element>; 2], who: Speaker, mood: usize) -> (&'static str, (usize, u32)) {
     match who {
-        Speaker::One => ("1P", face(worn[0], 0, mood)),
-        Speaker::Two => ("2P", face(worn[1], 1, mood)),
+        Speaker::One => ("1P", face(world.place(), worn[0], 0, mood)),
+        Speaker::Two => ("2P", face(world.place(), worn[1], 1, mood)),
         Speaker::Keeper => ("모리", (KEEPER + mood, 0xf0a878)),
         Speaker::Peddler(Place::Clock) => ("한결", (HANGYEOL + mood, 0xc8a45c)),
         Speaker::Peddler(Place::Crystal) => ("서리", (SEORI + mood, 0x8cc4e0)),
@@ -1211,6 +1230,9 @@ fn person(world: &World, worn: [Option<Element>; 2], who: Speaker, mood: usize) 
         Speaker::Peddler(_) => ("달래", (DALLAE + mood, 0x9cc07a)),
         Speaker::Shadow => ("???", (SHADOW + mood, 0x8f86c8)),
         Speaker::Princess => ("아리 공주", (PRINCESS + mood, 0xa8dcff)),
+        Speaker::Seogi => ("서기", (SEOGI + mood, 0xc8a878)),
+        Speaker::Gatekeeper => ("문지기", (JANGYEO + mood, 0x9aa88c)),
+        Speaker::Boss(Place::Roof) => ("너새", (NEOSAE + mood, 0x5fa8a0)),
         Speaker::Boss(Place::Garden) => ("팔랑", (PALANG + mood, forms::color(Some(Element::Wind)))),
         Speaker::Boss(Place::Clock) => ("째깍", (JEKKAK + mood, forms::color(Some(Element::Fire)))),
         Speaker::Boss(Place::Crystal) => ("반짝", (GOLEM + mood, forms::color(Some(Element::Water)))),
@@ -1235,6 +1257,10 @@ fn talk(ui: &mut Ui, world: &World, worn: [Option<Element>; 2], devices: [Option
     ui.frame(Style::Slab, at, size, 1.2 * k, Vec4::ONE);
     // 머그샷은 상자보다 조금 크게 두어 튀어나와 보인다.
     portrait(ui, picture, turn, at + Vec2::new(36.0, -34.0) * k, 200.0 * k, 1.5 * k);
+    if matches!((line.who, &world.players), (Speaker::One, [None, _]) | (Speaker::Two, [_, None])) {
+        // 자리에 없는 짝은 제 얼굴이 아니라 허리의 등에 비친 그림자로 말한다.
+        ui.rect(at + Vec2::new(36.0, -34.0) * k, Vec2::splat(200.0 * k), rgba(0x2a1c10, 0.55), 0.0);
+    }
     let text = at + Vec2::new(270.0, 0.0) * k;
     let used = headline(ui, name, text + Vec2::new(0.0, 26.0) * k, 25.0 * k, 1.0, Align::Left);
     let line_at = text + Vec2::new(used + 16.0 * k, 41.0 * k);
@@ -1263,7 +1289,7 @@ fn menu(ui: &mut Ui, world: &World, devices: [Option<Device>; 2], settings: &Set
         let hero = &world.heroes[i];
         let at = Vec2::new(left + (size.x + gap) * n as f32, (ui.size.y - size.y) / 2.0);
         ui.frame(Style::Slab, at, size, 1.2 * k, Vec4::ONE);
-        portrait(ui, face(world.worn(i), i, if hero.points > 0 { Mood::Happy } else { Mood::Calm } as usize), None, at + Vec2::new(42.0, 36.0) * k, 80.0 * k, k);
+        portrait(ui, face(world.place(), world.worn(i), i, if hero.points > 0 { Mood::Happy } else { Mood::Calm } as usize), None, at + Vec2::new(42.0, 36.0) * k, 80.0 * k, k);
         let b = buttons(devices[i], pad);
         let bagged = world.bag[i].filter(|_| world.sheet);
         if world.sheet {
@@ -1528,13 +1554,36 @@ mod tests {
         let mut seen = std::collections::HashSet::new();
         for i in 0..2 {
             for weapon in [0, sim::rpg::BOULDER, sim::rpg::GUST, sim::rpg::FLAME, sim::rpg::TIDE] {
-                (0..=HURT).for_each(|mood| assert!(seen.insert(face(WEAPONS[weapon].bubble.element, i, mood).0)));
+                (0..=HURT).for_each(|mood| assert!(seen.insert(face(Place::Garden, WEAPONS[weapon].bubble.element, i, mood).0)));
             }
         }
-        assert_eq!((seen.len(), seen.iter().max(), pictures().len()), (CAT, Some(&(CAT - 1)), MARU + MOODS));
+        assert_eq!((seen.len(), seen.iter().max(), pictures().len()), (CAT, Some(&(CAT - 1)), JANGYEO + MOODS));
         for png in pictures() {
             assert_eq!(image::load_from_memory(png).unwrap().into_rgba8().dimensions(), (384, 384));
         }
+    }
+
+    /// 새 1층의 모든 대사는 혼자든 둘이든 말하는 사람의 새 얼굴로 나온다.
+    #[test]
+    fn every_line_on_the_new_floor_has_a_new_face() {
+        use sim::story::{Scene, Talk};
+        let mut world = World::new(sim::level::Level::of(Place::Roof));
+        for players in [&[0][..], &[1], &[0, 1]] {
+            world.players = [None, None];
+            players.iter().for_each(|&i| world.join(i));
+            for scene in [Scene::Enter(Place::Roof), Scene::Boss(Place::Roof), Scene::Won(Place::Roof)].into_iter().chain((0..4).map(|n| Scene::Sight(Place::Roof, n))) {
+                let mut talk = Talk::new(scene, world.solo());
+                loop {
+                    let (name, (picture, _)) = person(&world, [None; 2], talk.line().who, talk.line().mood as usize);
+                    let own = match name { "1P" => ONE_NEW, "2P" => TWO_NEW, "너새" => NEOSAE, "서기" => SEOGI, _ => panic!("{scene:?} {name}") };
+                    assert_eq!(picture, own + talk.line().mood as usize, "{scene:?}");
+                    if !talk.advance() {
+                        break;
+                    }
+                }
+            }
+        }
+        assert_eq!(person(&world, [None; 2], Speaker::Gatekeeper, 0), ("문지기", (JANGYEO, 0x9aa88c)));
     }
 
     /// 능력마다 누를 버튼이 있고, 잠긴 문은 모자란 원소만 보여 준다.

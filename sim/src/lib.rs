@@ -26,6 +26,7 @@ pub mod sign;
 mod solo;
 pub mod spell;
 pub mod story;
+pub mod tale;
 pub mod tips;
 pub mod turn;
 pub mod works;
@@ -946,6 +947,11 @@ impl World {
             let trove = &self.party.trove;
             self.level.floor_mut().coins.retain(|c| !trove.contains(&c.round().as_ivec3().to_array()));
         }
+        if from == Place::Roof && place != Place::Roof {
+            // 옛 층의 이야기는 새 층의 사람들 것이 아니다.
+            self.story = false;
+        }
+        self.folk.clear();
         self.shots.clear();
         self.notices.clear();
         self.finished = None;
@@ -1094,6 +1100,9 @@ impl World {
         }
         if skip || next && !talk.advance() {
             self.talk = None;
+        }
+        if self.talk.as_ref().is_some_and(|t| t.hush() == Some(0)) {
+            self.gather();
         }
         self.hold(inputs);
         self.roll(1);
@@ -1872,7 +1881,9 @@ impl World {
             self.tell(Scene::Earth);
         }
         // 이미 두 번 뛰는 사람은 새 방에서 몸이 무겁다고 하지 않는다.
-        if place != Place::Rooms || !self.can(Skill::DoubleJump) {
+        if place == Place::Roof {
+            tale::step(self);
+        } else if place != Place::Rooms || !self.can(Skill::DoubleJump) {
             self.tell(match place {
                 Place::Garden => Scene::Start,
                 _ => Scene::Enter(place),

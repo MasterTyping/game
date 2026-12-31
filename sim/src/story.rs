@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::castle::Place;
-use crate::{chat, clock, crystal, heart, rooms, throne};
+use crate::{chat, clock, crystal, heart, rooms, tale, throne};
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Debug)]
 pub enum Speaker {
@@ -19,6 +19,10 @@ pub enum Speaker {
     Boss(Place),
     /// 그 층에서 가게를 여는, 모리의 동기. 정원에는 바람 장수 달래가 있다.
     Peddler(Place),
+    /// 두 사람을 깨운, 품삯을 셈하는 사람.
+    Seogi,
+    /// 문지기. 이름은 4층에서 밝힌다.
+    Gatekeeper,
 }
 
 /// 말할 때의 표정. 색상환을 돌듯 감정마다 하나씩이고, 순서는 머그샷의 순서다.
@@ -71,6 +75,8 @@ pub enum Scene {
     Deal(Place, usize),
     /// 그 층의 보스를 이긴 뒤에야 가게 주인을 처음 만났다.
     Late(Place),
+    /// 새 층의 길에서 눈에 띈 것과 그 번호.
+    Sight(Place, usize),
 }
 
 /// 글자 하나가 나타나는 틱.
@@ -117,6 +123,11 @@ pub(crate) const fn ease(who: Speaker, text: &'static str) -> Line {
 }
 
 impl Scene {
+    /// 혼자여도 짝이 등의 그림자로 나와 말하는지. 새 층의 대사는 둘의 것 한 벌뿐이다.
+    pub fn both(self) -> bool {
+        matches!(self, Scene::Enter(Place::Roof) | Scene::Boss(Place::Roof) | Scene::Won(Place::Roof) | Scene::Sight(..))
+    }
+
     /// 이 장면에서 말하는, 플레이어가 아닌 이들.
     pub(crate) fn guests(self) -> impl Iterator<Item = Speaker> {
         self.lines().iter().map(|l| l.who).filter(|who| !matches!(who, Speaker::One | Speaker::Two))
@@ -205,6 +216,7 @@ impl Scene {
                 Place::Heart => heart::ENTER,
                 Place::Throne => throne::ENTER,
                 Place::Rooms => rooms::ENTER,
+                Place::Roof => tale::ENTER,
                 _ => &[],
             },
             Scene::Boss(place) => match place {
@@ -212,6 +224,7 @@ impl Scene {
                 Place::Crystal => crystal::BOSS,
                 Place::Heart => heart::BOSS,
                 Place::Throne => throne::BOSS,
+                Place::Roof => tale::BOSS,
                 _ => &[],
             },
             Scene::Won(place) => match place {
@@ -219,6 +232,7 @@ impl Scene {
                 Place::Crystal => crystal::WON,
                 Place::Heart => heart::WON,
                 Place::Throne => throne::WON,
+                Place::Roof => tale::WON,
                 _ => &[],
             },
             Scene::Ending => throne::ENDING,
@@ -227,6 +241,7 @@ impl Scene {
             Scene::Meet(place) => chat::meet(place),
             Scene::Deal(place, n) => chat::deal(place, n),
             Scene::Late(place) => chat::late(place),
+            Scene::Sight(_, n) => tale::SIGHTS[n],
             Scene::Exit => const {
                 &[
                     say(One, "성 안쪽에서 톱니 도는 소리가 들리는구나."),
@@ -248,14 +263,14 @@ pub struct Talk {
     pub ticks: u32,
     /// 이 대사가 시작된 뒤 흐른 틱. `ticks`와 달리 글자를 한꺼번에 띄워도 건너뛰지 않는다.
     pub age: u32,
-    /// 혼자면 2P의 대사를 건너뛴다.
+    /// 혼자면 2P의 대사를 건너뛴다. 둘 다 말하는 장면(`Scene::both`)에서는 늘 꺼져 있다.
     solo: bool,
 }
 
 impl Talk {
     pub fn new(scene: Scene, solo: bool) -> Self {
         let fall = if matches!(scene, Scene::Won(_)) { FALL } else { 0 };
-        Self { scene, line: 0, wait: fall + Self::dress(scene), ticks: 0, age: 0, solo }
+        Self { scene, line: 0, wait: fall + Self::dress(scene), ticks: 0, age: 0, solo: solo && !scene.both() }
     }
 
     /// 갈아입는 모습을 비추는 틱.
@@ -265,8 +280,18 @@ impl Talk {
 
     /// 진 보스를 비추는 동안이면 쓰러진 뒤의 틱.
     pub(crate) fn fallen(&self) -> Option<u32> {
-        let left = self.wait.checked_sub(Self::dress(self.scene)).filter(|&left| left > 0)?;
+        let left = if self.opening() { self.wait } else { 0 }.checked_sub(Self::dress(self.scene)).filter(|&left| left > 0)?;
         Some(FALL - left)
+    }
+
+    /// 아직 첫 대사인지.
+    pub(crate) fn opening(&self) -> bool {
+        self.line == 0
+    }
+
+    /// 너새가 말을 끊은 뒤 흐른 틱. 마지막 한마디를 하는 동안에도 이어서 센다.
+    pub fn hush(&self) -> Option<u32> {
+        (self.scene == Scene::Won(Place::Roof) && self.line == tale::HUSH).then(|| tale::BEAT - self.wait + self.age)
     }
 
     /// 할 말이 있는 장면인지.
@@ -307,6 +332,7 @@ impl Talk {
         self.line += 1;
         self.ticks = 0;
         self.age = 0;
+        self.wait = if self.hush().is_some() { tale::BEAT } else { 0 };
         self.line < self.spoken().count()
     }
 }

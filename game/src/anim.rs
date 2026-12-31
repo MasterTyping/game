@@ -467,6 +467,21 @@ impl Skeleton {
         self.reach(&pose, "R", Vec3::new(0.42, 0.36, 0.22), Quat::from_rotation_arc(Vec3::X, up * Vec3::X))
     }
 
+    /// 한 무릎이 꺾여 주저앉은 자세. 고개를 떨구고 왼손은 세운 무릎을, 오른손은 허리의 등을 짚는다.
+    fn sagging(&self) -> Pose {
+        let mut pose = self.still(Clip::Idle, 0.0);
+        for (name, turn) in [("Hips", -0.10), ("Spine", -0.18), ("Chest", -0.12), ("Head", -0.18)] {
+            let i = self.joint(name);
+            pose.turns[i] = Quat::from_rotation_x(turn) * self.joints[i].turn;
+        }
+        pose.hips = Vec3::new(0.0, self.seat(-0.20), 0.10);
+        self.step(&mut pose, "L", self.sole(Vec3::new(-0.13, -0.41, -0.26)));
+        self.step(&mut pose, "R", self.sole(Vec3::new(0.14, -0.36, 0.30)));
+        let palm = Quat::from_mat3(&Mat3::from_cols(Vec3::Y, Vec3::NEG_X, Vec3::Z));
+        let pose = self.reach(&pose, "L", Vec3::new(-0.13, -0.15, -0.24), palm);
+        self.reach(&pose, "R", Vec3::new(0.13, -0.14, -0.08), Quat::from_rotation_x(-0.6) * Quat::from_rotation_y(0.6))
+    }
+
     /// 한 다리로 땅을 박차고 몸을 던진 자세. 오른손은 뒤로 끈다.
     fn darting(&self) -> Pose {
         let pose = self.still(Clip::Whirl, 22.0);
@@ -659,6 +674,8 @@ enum State {
     Land,
     /// 높은 곳에서 떨어져 한 손을 짚었다.
     Crash,
+    /// 무릎이 꺾여 한 손으로 땅을 짚었다.
+    Sag,
     /// 달리던 쪽을 거슬러 발을 버틴다.
     Skid,
     Dash,
@@ -889,6 +906,8 @@ pub struct Animator {
     ball: Vec3,
     /// 다시 만드는 층에서는 구르거나 날 때도 사람의 모습 그대로다.
     pub human: bool,
+    /// 등이 가물거려 무릎이 꺾였다.
+    pub sag: bool,
     /// 변신을 유지할 남은 틱.
     wild: u32,
     /// 고양이가 뛰어오른 정도.
@@ -956,6 +975,7 @@ impl Animator {
             brace: 0.0,
             ball: Vec3::NEG_Z,
             human: false,
+            sag: false,
             wild: 0,
             leap: 0.0,
             airborne: 0,
@@ -1076,6 +1096,8 @@ impl Animator {
             State::Crash
         } else if skidding || braking {
             State::Skid
+        } else if self.sag {
+            State::Sag
         } else if speed < 1.0 && landing {
             State::Land
         } else if speed < 1.0 && won {
@@ -1121,6 +1143,7 @@ impl Animator {
                 let up = ease((self.clock * 60.0 - 11.0) / (CRASH_TICKS - 11.0));
                 skeleton.kneeling().mix(&skeleton.looped(Clip::Idle, 0.0), up)
             }
+            State::Sag => skeleton.sagging(),
             State::Skid => skeleton.still(Clip::Skid, 1.0 + (self.clock * 14.0).min(3.0)),
             State::Dash => skeleton.darting(),
             // 앞에서 맞으면 뒤로 젖혀지고, 뒤에서 맞으면 앞으로 엎어진다.
@@ -1226,7 +1249,7 @@ impl Animator {
         let ready = matches!(state, State::Move | State::Land) && still > 0.5 && !won;
         // 1P는 벽에서도 오른팔로 뽑아 벤다.
         let cutting = who == 0 && matches!(state, State::Slide | State::Kick) && self.blown < self.late + WHIP + 3.0;
-        let busy = carrying || p.hook.is_some() || self.roar.is_some() || !cutting && matches!(state, State::Slide | State::Kick | State::Glide | State::Hurt | State::Pound | State::Crash | State::Dash);
+        let busy = carrying || p.hook.is_some() || self.roar.is_some() || !cutting && matches!(state, State::Slide | State::Kick | State::Glide | State::Hurt | State::Pound | State::Crash | State::Sag | State::Dash);
         let over = busy || stowed || self.blown > self.beat + if ready && self.brace < 0.1 { READY } else { 8.0 };
         let sheathing = self.away > 0.0 && self.away < 1.0;
         if stowed {

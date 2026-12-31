@@ -138,7 +138,7 @@ pub fn ways(s: f32) -> [Vec3; 2] {
 }
 
 /// 발이 `p`인 사람에게 가장 가까운 `s`와, 길 가운데에서 옆으로 벗어난 거리.
-fn along(p: Vec3) -> (f32, f32) {
+pub(crate) fn along(p: Vec3) -> (f32, f32) {
     let near = LINE.iter().min_by(|a, b| a.1.distance_squared(p).total_cmp(&b.1.distance_squared(p))).expect("비지 않았다");
     (near.0, (near.1 - p).with_y(0.0).length())
 }

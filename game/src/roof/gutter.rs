@@ -53,7 +53,7 @@ const LIFT: f32 = 1.0;
 /// 이무깃돌의 입과 물이 나가는 쪽.
 const MOUTHS: [(Vec3, Vec3); 2] = [(Vec3::new(35.3, 22.0, 6.0), Vec3::X), (Vec3::new(-23.3, 33.4, 3.6), Vec3::NEG_X)];
 /// 켜진 등의 발. 첫 바퀴 곁의 돌턱과 성문 안의 두 옆이다.
-const LAMPS: [Vec3; 3] = [Vec3::new(27.42, 22.6, 5.2), Vec3::new(-15.45, 30.0, 8.6), Vec3::new(-12.55, 30.0, 8.6)];
+const LAMPS: [Vec3; 3] = [sim::roof::gutter::LAMP, Vec3::new(-15.45, 30.0, 8.6), Vec3::new(-12.55, 30.0, 8.6)];
 /// 물의 겉에서 길까지.
 const DEEP: f32 = 0.19;
 
