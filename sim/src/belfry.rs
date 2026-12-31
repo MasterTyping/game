@@ -75,6 +75,8 @@ pub struct Works {
     pub lodge: lodge::Works,
     pub peal: peal::Works,
     pub dial: dial::Works,
+    /// 저마다 지금 쥐어서 무엇이 도는 태엽이 곁에 있는지. 방의 `step`이 매 틱 적으면 화면에 그 버튼이 뜬다.
+    pub keys: [bool; 2],
     /// 당목이 처음 종 기둥에 박혀 이 층의 첫 종소리가 났다. 그 전에는 어떤 종도 울리지 않는다.
     pub rung: bool,
 }
@@ -298,6 +300,7 @@ pub(crate) fn step(w: &mut World) {
             p.catch(solo);
         }
     }
+    w.level.floor_mut().belfry.keys = [false; 2];
     match w.room() {
         Some(PORCH) => porch::step(w),
         Some(SCALE) => scale::step(w),

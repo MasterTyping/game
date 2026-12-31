@@ -259,6 +259,11 @@ fn walking_surfaces() {
             for k in 0..parts {
                 let at = pair[0].lerp(pair[1], k as f32 / parts as f32);
                 far += pair[0].distance(pair[1]) / parts as f32;
+                // 현관의 접히는 계단은 하나씩만 서므로 제 시험이 잰다.
+                if porch::folds(at) {
+                    gap = 0.0;
+                    continue;
+                }
                 match w.level.ground_below(at + Vec3::Y * 0.6).map(|g| g.dist - 0.6) {
                     Some(d) if d.abs() < 0.35 => gap = 0.0,
                     // 윗문의 턱에서는 둘을 내려선다.
