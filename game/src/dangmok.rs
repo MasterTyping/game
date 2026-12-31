@@ -18,9 +18,12 @@ const BODY: [Shape; 6] = [DangmokHead, Dangmok, DangmokGear, DangmokHammer, Dang
 pub const HIGH: f32 = 1.4;
 
 /// `assets/folk/dangmok-*.txt`의 자세. 새 자세는 여기에 이름과 함께 더한다.
-const STANCES: [(&str, &str); 7] = [
+/// `count`는 망치를 세워 짚고 빈손을 펴 하나씩 세는 순간, `down`은 그 손바닥으로 아래를 눌러 "내려가라"고 하는 순간이다. 둘을 오가면 손짓이 된다.
+const STANCES: [(&str, &str); 9] = [
     ("charge", include_str!("../assets/folk/dangmok-charge.txt")),
     ("clap", include_str!("../assets/folk/dangmok-clap.txt")),
+    ("count", include_str!("../assets/folk/dangmok-count.txt")),
+    ("down", include_str!("../assets/folk/dangmok-down.txt")),
     ("kneel", include_str!("../assets/folk/dangmok-kneel.txt")),
     ("lift", include_str!("../assets/folk/dangmok-lift.txt")),
     ("look", include_str!("../assets/folk/dangmok-look.txt")),
