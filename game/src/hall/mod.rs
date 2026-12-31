@@ -763,7 +763,8 @@ fn shine(level: &Level, floor: &Floor, room: usize, hall: &Hall) -> Mood {
     // 보스 무대의 젖은 바닥은 붉은 예고를 흐린다.
     let arena = floor.boss.as_ref().is_some_and(|b| floor.room(b.home) == room);
     // 팔랑의 무대는 바깥 고리가 무너지면 밑이 허공이라, 밝혀야 높이와 발밑이 보인다.
-    let lift = if arena && floor.place == Place::Garden { 1.5 } else { hall.dim };
+    // 당목의 무대도 트인 하늘 밑이라, 안개 속에서도 짙은 갈색 몸이 읽히게 밝힌다.
+    let lift = if arena && matches!(floor.place, Place::Garden | Place::Belfry) { 1.5 } else { hall.dim };
     Mood {
         low: Vec3::from(tone.low) * lift,
         high: Vec3::from(tone.high) * lift,

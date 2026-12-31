@@ -894,6 +894,10 @@ impl App {
         if first == 1 && views.len() == 1 {
             heroes.swap(0, 1);
         }
+        if belfry::dial::bursting(&self.world) {
+            // 종이 터지는 순간에는 기둥을 비우지 않는다.
+            heroes.iter_mut().for_each(|h| h.w = 0.0);
+        }
         // 연출이 이어지는 동안에는 두 틱 사이도 흐른다.
         let idle = (self.idle as f32 + if self.world.menu.is_none() { between - t } else { 0.0 }) * DT;
         let time = (self.world.tick as f32 + t) * DT + idle;
@@ -912,6 +916,7 @@ impl App {
         }
         let mut lamps = self.lamps.clone();
         lamps.extend(self.folk.lights(t));
+        lamps.extend(belfry::dial::lights(&self.world, t));
         if self.folk.ready[shapes::LAMPS] {
             lamps.extend(lantern::lights(&self.lanterns, t, self.world.lamp()));
         }
@@ -1327,6 +1332,8 @@ fn track(world: &World) -> Track {
         _ if world.players.iter().all(Option::is_none) => Track::Title,
         Place::Throne if world.finished.is_some() => Track::Ending,
         Place::Heart | Place::Throne if fighting => Track::Finale,
+        // 첫 종이 울린 뒤로는 음악에도 종이 든다. 주제가 종과 함께 돌아오는 곡이다.
+        Place::Belfry if fighting && world.level.floor.as_ref().is_some_and(|f| f.belfry.rung) => Track::Finale,
         _ if fighting => Track::Boss,
         Place::Hub | Place::Shop => Track::Hub,
         Place::Garden | Place::Rooms | Place::Roof | Place::Well | Place::Belfry => Track::Garden,

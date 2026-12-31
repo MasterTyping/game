@@ -131,7 +131,7 @@ impl Field {
 #[derive(Clone, Debug)]
 pub struct Piece {
     /// 번호와 처음 자리.
-    blocks: Vec<(usize, Vec3, Quat)>,
+    pub(crate) blocks: Vec<(usize, Vec3, Quat)>,
     pub phases: Range<u32>,
     away: Vec3,
     pub(crate) turn: f32,
@@ -181,8 +181,9 @@ impl Piece {
         if self.shakes() { (self.ticks as f32 / (self.late + SHAKE) as f32).min(1.0) } else { 0.0 }
     }
 
-    /// 한 틱 움직인다. `snap`이면 제 단계의 자리로 바로 간다.
-    fn step(&mut self, phase: u32, snap: bool) {
+    /// 한 틱 움직인다. `snap`이면 제 단계의 자리로 바로 가고, `still`이면 돌지 않는다.
+    fn step(&mut self, phase: u32, snap: bool, still: bool) {
+        let turn = if still { 0.0 } else { self.turn * DT };
         let here = self.phases.contains(&phase);
         self.ticks = if here == self.here { self.ticks.saturating_add(1) } else { 1 };
         self.here = here;
@@ -193,7 +194,7 @@ impl Piece {
             _ => (since.saturating_sub(SHAKE) as f32 / SINK as f32).min(1.0).powi(2),
         };
         self.part = if here { self.part.min(goal) } else { self.part.max(goal) };
-        self.angle = (self.angle + self.turn * DT) % TAU;
+        self.angle = (self.angle + turn) % TAU;
         let mut goal = self.rise.as_ref().filter(|r| r.0.contains(&phase)).map_or(0.0, |r| r.1);
         let mut step = LIFT;
         if let Some((_, down)) = &mut self.post {
@@ -203,7 +204,7 @@ impl Piece {
             }
         }
         let up = if snap { goal } else { self.up + (goal - self.up).clamp(-step, step) };
-        self.moved = (self.turn * DT, up - self.up);
+        self.moved = (turn, up - self.up);
         self.up = up;
     }
 }
@@ -240,6 +241,8 @@ pub struct Stage {
     pub water: Option<f32>,
     /// 단계마다 옮겨 다니는 무대의 자리들.
     pub fields: Vec<Field>,
+    /// 조각이 돌지 않고 멎어 있는지. 당목이 세는 동안과 이긴 뒤다.
+    pub still: bool,
     /// 이긴 뒤의 단계.
     pub rest: u32,
     /// 자리의 바닥에서 보스가 떠 있는 높이.
@@ -469,7 +472,7 @@ impl World {
         for piece in &mut stage.pieces {
             let center = piece.hub.unwrap_or(center);
             let (was, off) = piece.place();
-            piece.step(phase, snap);
+            piece.step(phase, snap, stage.still);
             let (turn, to) = piece.place();
             let spin = turn * was.inverse();
             let riders = self.players.iter_mut().flatten().filter(|p| p.active() && p.ground.is_some());

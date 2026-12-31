@@ -7,6 +7,7 @@ use crate::castle::{Floor, Place};
 use crate::level::SwitchKind;
 use crate::rpg::{Element, Event, Skill};
 use crate::story::Scene;
+use crate::belfry::dial;
 use crate::{DT, Input, Player, RADIUS, Special, World, clock, crystal, garden, heart, throne};
 
 /// 몸으로 부딪친 피해. 방울보다 세지만 한 번에 쓰러지지는 않는다.
@@ -87,7 +88,7 @@ pub struct Boss {
     pub grip_max: f32,
     /// 지금 동작이 노리는 자리. 그림이 미리 알린다.
     pub mark: Vec3,
-    /// 이 단계의 새 동작을 보인 정도. 보이다가 끊기면 1이고, 다 보였거나 두 번 끊기면 2다. 너새는 2가 되어야 다음 단계로 넘어간다.
+    /// 이 단계의 새 동작을 보인 정도. 보이다가 끊기면 1이고, 다 보였거나 두 번 끊기면 2다. 너새와 당목은 2가 되어야 다음 단계로 넘어간다.
     pub shown: u32,
     /// 지금까지 그물을 던진 수. 겨눌 사람을 번갈아 고른다.
     pub nets: u32,
@@ -231,7 +232,7 @@ pub enum HazardKind {
     Wave,
     /// 떠도는 회오리. `wait`틱 동안 제자리에서 자란 뒤 `way`로 간다. 뛰어서는 넘지 못한다.
     Twister,
-    /// `pos`를 가운데로 반쪽이 `size`인 네모난 바닥이 달아오르다가 `wait`틱 뒤에 탄다. 뛰어서 넘을 수 있다.
+    /// `pos`를 가운데로 반쪽이 `size`인 네모난 바닥이 달아오르다가 `wait`틱 뒤에 탄다. 뛰어서 넘을 수 있다. `way`가 있으면 그쪽으로 `way`만큼 뻗은 60도 쪽이고 `size`는 비워 둔 가운데의 반지름이다.
     Flame,
 }
 
@@ -307,8 +308,15 @@ impl Hazard {
 
     /// 타는 바닥의 가장자리에서 `p`까지. 안에 있으면 0보다 작다.
     pub(crate) fn tile(&self, p: Vec3) -> f32 {
-        let to = (p - self.pos).abs();
-        to.x.max(to.z) - self.size
+        let to = (p - self.pos).with_y(0.0);
+        if self.way != Vec3::ZERO {
+            // 쪽의 옆 모서리는 가운데 선에서 30도 벗어난 데다.
+            let (long, far) = (self.way.length(), to.length());
+            let along = to.dot(self.way) / long;
+            let side = (to - self.way / long * along).length();
+            return (side * 0.866 - along * 0.5).max(far - long).max(self.size - far);
+        }
+        to.x.abs().max(to.z.abs()) - self.size
     }
 
     /// 빛줄기나 물결의 가장 가까운 곳에서 `p`까지.
@@ -441,6 +449,14 @@ impl Arena<'_> {
         }
     }
 
+    /// `at`에서 `way`만큼 뻗은 60도 쪽이 `wait`틱 뒤에 타기 시작해 `life`틱에 꺼진다. 가운데의 `hole`은 비운다.
+    pub fn sector(&mut self, at: Vec3, way: Vec3, hole: f32, wait: u32, life: u32) {
+        self.flame(at, hole, wait, life);
+        if let Some(h) = self.hazards.last_mut() {
+            h.way = way;
+        }
+    }
+
     /// 싸우는 사람이 모두 지금 자리에 올라섰는지.
     pub fn gathered(&self) -> bool {
         self.prey.iter().all(|&p| p.y.abs() < 4.0 && self.stage.holds(p, 0.5))
@@ -489,10 +505,15 @@ impl Boss {
         &[0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1]
     }
 
-    /// 이번 단계에서 깎일 수 있는 데까지의 체력. 새 동작을 아직 보이지 않은 너새는 다음 단계의 몫까지 깎인다. 막아 두면 때려도 0만 뜬다.
+    /// 단계의 새 동작을 다 보여야 다음 단계로 넘어가는 보스인지.
+    fn shows(&self) -> bool {
+        matches!(self.kind, Place::Roof | Place::Belfry)
+    }
+
+    /// 이번 단계에서 깎일 수 있는 데까지의 체력. 새 동작을 아직 보이지 않은 너새와 당목은 다음 단계의 몫까지 깎인다. 막아 두면 때려도 0만 뜬다.
     fn floor_hp(&self) -> f32 {
         let (turns, next) = (self.turns(), self.phase as usize);
-        let next = if self.kind == Place::Roof && self.shown < 2 && next + 1 < turns.len() { next + 1 } else { next };
+        let next = if self.shows() && self.shown < 2 && next + 1 < turns.len() { next + 1 } else { next };
         turns.get(next).map_or(0.0, |t| self.max * t)
     }
 
@@ -515,7 +536,7 @@ impl Boss {
     pub fn rank(&self) -> u32 {
         let before = match self.kind {
             Place::Garden | Place::Roof => 0,
-            Place::Clock => 1,
+            Place::Clock | Place::Belfry => 1,
             Place::Crystal => 2,
             Place::Throne => 4,
             _ => 3,
@@ -532,7 +553,7 @@ impl Boss {
     pub fn harm(&self) -> f32 {
         match self.kind {
             Place::Garden | Place::Roof => 15.0,
-            Place::Clock => 18.0,
+            Place::Clock | Place::Belfry => 18.0,
             Place::Crystal => 20.0,
             Place::Throne => 24.0,
             _ => 22.0,
@@ -577,8 +598,9 @@ impl Boss {
             Place::Throne => "무지개 공주 아리",
             Place::Clock => "불꽃 시계 째깍",
             Place::Crystal => "수정 골렘 반짝",
-            Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Well | Place::Belfry => "원소 방랑자 사락",
+            Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Well => "원소 방랑자 사락",
             Place::Roof => "지붕장이 너새",
+            Place::Belfry => "종지기 당목",
         }
     }
 
@@ -586,15 +608,15 @@ impl Boss {
         match self.kind {
             Place::Throne => throne::weakness(self),
             Place::Garden | Place::Roof => Element::Water,
-            Place::Clock => Element::Wind,
+            Place::Clock | Place::Belfry => Element::Wind,
             Place::Crystal => Element::Fire,
-            Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Well | Place::Belfry => heart::weakness(self),
+            Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Well => heart::weakness(self),
         }
     }
 
     /// 무엇으로 맞혀도 약점인 때. 태엽이 풀려 어지러운 동안도 그렇다.
     pub fn open(&self) -> bool {
-        !self.guard && (self.dazed > 0 || self.kind == Place::Clock && self.act == clock::act::DIZZY)
+        !self.guard && (self.dazed > 0 || matches!(self.kind, Place::Clock | Place::Belfry) && self.act == clock::act::DIZZY)
     }
 
     /// 체력이 절반 아래면 공격이 빨라진다.
@@ -685,7 +707,7 @@ impl World {
         let [west, east] = floor.span(room);
         let active = || self.players.iter().enumerate().filter_map(|(i, p)| Some((i, p.as_ref().filter(|p| p.active())?)));
         // 문에서 떨어진 다음에 시작한다. 시작한 뒤에는 문 앞도 안전하지 않다.
-        let door = if boss.awake { 0.0 } else if floor.stage.center.is_some() { 6.0 } else { 2.0 };
+        let door = if boss.awake { 0.0 } else if boss.kind == Place::Belfry { crate::belfry::dial::WAKE } else if floor.stage.center.is_some() { 6.0 } else { 2.0 };
         let first = floor.stage.field(boss.phase).filter(|_| !boss.awake);
         // 옮겨 다니는 무대에서는 첫 자리에 올라서야 시작한다.
         let prey: Vec<Vec3> = active().map(|(_, p)| p.pos).filter(|&p| first.map_or(p.x > west + door && p.x < east, |f| f.holds(p))).collect();
@@ -709,11 +731,11 @@ impl World {
             boss.shield = boss.shield.saturating_sub(1);
             boss.flash = boss.flash.saturating_sub(1);
             let below = boss.turns().iter().filter(|&&t| boss.hp <= boss.max * t).count() as u32;
-            // 너새는 새 동작을 보이는 동안에도 깎이므로 두 단계의 몫이 깎였을 수 있다. 그래도 한 단계씩 간다.
-            let below = if boss.kind == Place::Roof { below.min(boss.phase + 1) } else { below };
+            // 이들은 새 동작을 보이는 동안에도 깎이므로 두 단계의 몫이 깎였을 수 있다. 그래도 한 단계씩 간다.
+            let below = if boss.shows() { below.min(boss.phase + 1) } else { below };
             // 새 동작이 한 번 끊긴 채 두 단계의 몫이 다 깎이면 되풀이하지 않는다.
             let ready = boss.shown > 1 || boss.shown > 0 && boss.hp <= boss.floor_hp();
-            if below > boss.phase && (boss.kind != Place::Roof || ready) {
+            if below > boss.phase && (!boss.shows() || ready) {
                 let form = boss.form();
                 // 자리를 옮길 때도 앞의 것을 치운다.
                 let moved = floor.stage.field(below).is_some_and(|f| !f.phases.contains(&boss.phase));
@@ -731,7 +753,7 @@ impl World {
                     changed = boss.form() > form;
                 }
             }
-            if boss.beat == 0 || boss.kind == Place::Roof && boss.shown < 2 && boss.hp <= boss.floor_hp() {
+            if boss.beat == 0 || boss.shows() && boss.shown < 2 && boss.hp <= boss.floor_hp() {
                 // 단계의 새 동작을 보이기 전에는 오래 비틀거리지 않는다.
                 boss.dazed = boss.dazed.min(GET_UP);
             }
@@ -768,12 +790,14 @@ impl World {
                 Place::Crystal if dazed > 0 => crystal::slump(&mut boss, &mut arena),
                 Place::Heart | Place::Hub | Place::Rooms | Place::Shop if dazed > 0 => heart::slump(&mut boss),
                 Place::Roof if dazed > 0 => garden::nest::slump(&mut boss, &mut arena),
+                Place::Belfry if dazed > 0 => dial::slump(&mut boss, &mut arena),
                 Place::Throne => throne::attack(&mut boss, &mut arena),
                 Place::Garden => garden::attack(&mut boss, &mut arena),
                 Place::Clock => clock::attack(&mut boss, &mut arena),
                 Place::Crystal => crystal::attack(&mut boss, &mut arena),
-                Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Well | Place::Belfry => heart::attack(&mut boss, &mut arena),
+                Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Well => heart::attack(&mut boss, &mut arena),
                 Place::Roof => garden::nest::attack(&mut boss, &mut arena),
+                Place::Belfry => dial::attack(&mut boss, &mut arena),
             }
             if boss.kind == Place::Garden {
                 garden::hill::crash(&mut boss, &mut floor.spells);
@@ -789,7 +813,10 @@ impl World {
             landed = boss.dazed > 0 && sinking > SINK && boss.prev_pos.y - boss.pos.y <= SINK;
             if broke {
                 boss.flash();
-                floor.stage.fell(boss.pos, boss.radius + 0.4);
+                // 종 기둥은 들이받혀도 박혀 내려가지 않는다. 당목이 거기에 매달려 있다.
+                if boss.kind != Place::Belfry {
+                    floor.stage.fell(boss.pos, boss.radius + 0.4);
+                }
             }
             for (i, p) in active().filter(|(_, p)| p.pos.distance(boss.pos) < boss.radius + RADIUS) {
                 if p.dash > 0 && p.special == Special::Glide {
@@ -979,9 +1006,9 @@ impl World {
         let hurts = match boss.kind {
             Place::Throne => throne::touch(&mut boss, &mut arena, n, how, who),
             Place::Garden => garden::touch(&mut boss, &mut arena, n, how, who),
-            Place::Clock => clock::touch(&mut boss, &mut arena, n, how, who),
+            Place::Clock | Place::Belfry => clock::touch(&mut boss, &mut arena, n, how, who),
             Place::Crystal => crystal::touch(&mut boss, &mut arena, n, how, who),
-            Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Well | Place::Belfry => heart::touch(&mut boss, &mut arena, n, how, who),
+            Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Well => heart::touch(&mut boss, &mut arena, n, how, who),
             Place::Roof => garden::nest::touch(&mut boss, &mut arena, n, how, who),
         };
         // 너새는 지키는 장치 없이 줄이 끊겨 넘어진다.
@@ -1185,8 +1212,9 @@ pub(crate) fn fight(w: &World, i: usize, boss: &Boss) -> Option<Input> {
         Place::Garden => garden::aid(w, i, boss),
         Place::Clock => clock::aid(w, i, boss),
         Place::Crystal => crystal::aid(w, i, boss),
-        Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Well | Place::Belfry => heart::aid(w, i, boss),
+        Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Well => heart::aid(w, i, boss),
         Place::Roof => garden::nest::aid(w, i, boss),
+        Place::Belfry => dial::aid(w, i, boss),
     };
     let mut aim = ahead;
     if let Some((goal, shoot)) = helped {
@@ -1354,6 +1382,11 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn belfry_can_be_beaten_by_anyone() {
+        beaten_by_anyone(Place::Belfry);
+    }
+
+    #[test]
     fn crystal_can_be_beaten_by_anyone() {
         beaten_by_anyone(Place::Crystal);
     }
@@ -1435,12 +1468,12 @@ pub(crate) mod tests {
                 w.step([w.bot(0), Input::default()]);
                 let floor = w.level.floor.as_ref().unwrap();
                 let b = floor.boss.as_ref().unwrap();
-                // 골렘이 돌리는 낮은 빛도 뛰어넘는 것이다.
-                let spun = place == Place::Crystal && b.act == crystal::act::CAROUSEL;
+                // 골렘이 돌리는 낮은 빛도, 당목이 낮게 후리는 밧줄도 뛰어넘는 것이다. 당목은 도는 고리에 실려 가서 밧줄의 밑동이 한 틱 늦게 따라온다.
+                let spun = place == Place::Crystal && b.act == crystal::act::CAROUSEL || place == Place::Belfry && b.act == clock::act::TONGUE;
                 let hot: Vec<bool> = (0..cells).map(|n| {
                     let body = rams(b) && (b.pos - at(n, base)).length() < b.radius + RADIUS;
                     let void = floor.stage.center.is_some() && (!floor.stage.holds(at(n, base), 0.3) || hall && (floor.stage.land(at(n, base), 0.0).y - base).abs() > 0.5);
-                    body || void || floor.hazards.iter().any(|h| !matches!(h.kind, HazardKind::Wave | HazardKind::Ring) && !(spun && h.pos.with_y(b.pos.y) == b.pos) && h.touches(at(n, base)))
+                    body || void || floor.hazards.iter().any(|h| !matches!(h.kind, HazardKind::Wave | HazardKind::Ring) && !(spun && h.kind == HazardKind::Beam && h.pos.with_y(b.pos.y).distance(b.pos) < 0.1) && h.touches(at(n, base)))
                 }).collect();
                 runs.retain_mut(|(born, cells)| {
                     // 멈춰 있다가 초당 10으로 빨라져 6m/s로 달린다.

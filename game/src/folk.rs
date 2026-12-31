@@ -477,7 +477,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(read_all, 28);
+        assert_eq!(read_all, 32);
     }
 
     /// 정점마다 (도형, 딛는 발의 뼈를 따르는지, 지금 자리).

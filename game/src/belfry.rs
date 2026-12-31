@@ -249,7 +249,7 @@ pub fn surround(out: &mut Vec<Instance>, room: usize) {
     let (ground, near) = match room {
         PORCH => (-11.6, 27.0),
         PEAL => (-13.0, 46.0),
-        DIAL => (-2.6, 34.0),
+        DIAL => (-5.2, 40.0),
         _ => return,
     };
     if room == DIAL {

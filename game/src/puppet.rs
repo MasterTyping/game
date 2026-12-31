@@ -654,6 +654,12 @@ impl Puppet {
         Some(look.grip("HandR", neosae_moves::TILE).w_axis.truncate())
     }
 
+    /// 당목이 밧줄을 감아쥔 왼손의 자리.
+    pub fn fist(&self, troupe: &Troupe, b: &Boss, t: f32) -> Option<Vec3> {
+        let (_, look) = self.look(troupe, b, t).filter(|l| l.0.role == Role::Dangmok)?;
+        Some(look.grip("CurlL", Vec3::ZERO).w_axis.truncate())
+    }
+
     /// 두 틱 사이의 `t`에서 그린다.
     pub fn draw(&self, troupe: &Troupe, s: &mut Stage, b: &Boss, t: f32, time: f32) {
         let at = b.prev_pos.lerp(b.pos, t);
@@ -761,6 +767,12 @@ mod tests {
     #[test]
     fn jekkak_moves_smoothly() {
         smooth(Place::Clock, 0..12, 0.7);
+    }
+
+    #[test]
+    fn dangmok_moves_smoothly() {
+        // 긴 망치의 끝이 멀리 간다.
+        smooth(Place::Belfry, 0..12, 1.3);
     }
 
     #[test]

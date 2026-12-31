@@ -224,18 +224,24 @@ fn duel(place: Place) -> Shot {
         // 넓은 언덕의 건너편과 굽은 길, 높이 나는 몸이 함께 보이게 물러선다.
         Place::Garden => Shot { back: 14.5, up: 8.0, ahead: 6.0, aim: 1.6, lens: 64.0, ..shot },
         // 도는 고리와 길게 뻗는 바늘을 지도처럼 높은 데서 내려다본다.
-        Place::Clock | Place::Belfry => Shot { back: 14.0, up: 14.5, ahead: 4.5, aim: 0.0, lens: 58.0, ..shot },
+        Place::Clock => Shot { back: 14.0, up: 14.5, ahead: 4.5, aim: 0.0, lens: 58.0, ..shot },
         // 빛줄기와 바닥의 꽃이 어디로 뻗는지 내려다본다.
         Place::Crystal => Shot { up: 8.5, aim: 0.0, ..shot },
         // 도는 섬의 바람기둥과 꽃무늬 뜰의 건너편까지 멀찍이 본다.
         Place::Heart | Place::Throne => Shot { back: 16.0, up: 8.0, ahead: 6.0, lens: 66.0, ..shot },
         // 너새의 손과 거기서 늘어진 줄이 위쪽 상태판 밑으로 내려오게 몸보다 위를 비추고, 돌단에 가리지 않게 내려다본다. 둘을 함께 담을 때 적은 높이를 지키는 것은 `ahead`가 0보다 작은 화면뿐이다.
-        Place::Roof => Shot { back: 13.2, up: 9.0, ahead: -0.1, aim: 2.5, lens: 66.0, ..shot },
+        // 당목도 크고 무거운 몸이 옆모습으로 서야 하므로 같은 화면이다. 짝이 밟을 사슬 발판이 매듭의 자리에 든다.
+        Place::Roof | Place::Belfry => Shot { back: 13.2, up: 9.0, ahead: -0.1, aim: 2.5, lens: 66.0, ..shot },
         _ => shot,
     }
 }
 
-/// 흔들림이 적은 설정에서 너새의 무대를 보는 화면. 돌지 않아도 손과 처진 줄과 바람기둥이 옆모습으로 보이게 다른 둥근 무대보다 눕힌다.
+/// 싸우는 동안 보스와 사람을, 떠 있으면 매듭이나 발판까지 한 화면에 담는 층.
+fn embraced(place: Place) -> bool {
+    matches!(place, Place::Roof | Place::Belfry)
+}
+
+/// 흔들림이 적은 설정에서 너새와 당목의 무대를 보는 화면. 돌지 않아도 손과 처진 줄과 바람기둥이 옆모습으로 보이게 다른 둥근 무대보다 눕힌다.
 const NEST: Shot = Shot { back: 20.0, up: 13.7, ahead: -0.1, aim: 2.0, lens: LENS, solid: false };
 
 /// 화면이 향하는 쪽. 스틱을 위로 기울이면 가는 쪽이다.
@@ -985,7 +991,7 @@ impl World {
         // 버블에 싸인 사람은 돌아갈 자리에 있는 것으로 본다.
         let spot = |p: &Player| if p.active() { p.pos } else { p.safe };
         let floor = self.level.floor.as_ref();
-        let nest = rival.is_some() && floor.is_some_and(|f| f.place == Place::Roof);
+        let nest = rival.is_some() && floor.is_some_and(|f| embraced(f.place));
         // 사람에게 가장 가까운 처진 줄. 막 끊긴 줄도 두 끝이 튕기는 1초 동안은 비춘다.
         let sagging = |people: &[Vec3], tied: Option<Vec3>| {
             let knots = floor.filter(|_| nest)?.props.iter().filter(|p| p.kind == PropKind::Plate && (p.hp > 0.0 || p.ticks < 60)).map(|p| p.pos);
@@ -1082,7 +1088,7 @@ impl World {
             let mut body = (spot(p) + lean, lead(p), moving);
             let ahead = self.level.view(self.level.progress(here));
             let stage = match floor {
-                Some(f) if self.calm && f.stage.center.is_some() && f.place == Place::Roof => View::line(spoil.map_or(ahead, |s| s.view), NEST),
+                Some(f) if self.calm && f.stage.center.is_some() && embraced(f.place) => View::line(spoil.map_or(ahead, |s| s.view), NEST),
                 // 둥근 무대는 돌지 않으면 등 뒤의 보스가 안 보이므로 높이 올라간다.
                 Some(f) if self.calm && f.stage.center.is_some() => View::tilted(ahead),
                 // 흔들림이 적은 설정에서는 돌지 않는다.
@@ -1091,9 +1097,12 @@ impl World {
                     View::line(ahead, Shot { back: shot.back * 1.25, up: shot.up * 1.25, lens: LENS, ..shot })
                 }
                 Some(f) => {
+                    let beside = f.boss.as_ref().filter(|_| f.place == Place::Belfry).and_then(|b| crate::belfry::dial::beside(b, &f.stage, camera.dir));
                     let way = match f.stage.center.filter(|_| f.boss.as_ref().is_some_and(|b| f.room(b.home) == f.room(p.pos))) {
                         // 싸우기 전과 뒤에는 들어온 쪽에서 홀의 끝을 본다.
                         Some(hub) if f.stage.hall => Way::Hall(rival.unwrap_or(hub.with_x(hub.x + 100.0))),
+                        // 당목이 종 기둥으로 달려가 박혀 있는 동안에는 그 줄의 옆으로 돌아, 터진 종과 매달린 몸이 나란히 보인다.
+                        Some(_) if nest && beside.is_some() => Way::Hub(here + beside.unwrap_or_default() * 100.0),
                         // 너새는 사람의 바깥쪽에 서서 당긴다. 화면의 가운데에서 재면 그 등 뒤에서 보게 되므로 사람에게서 잰 쪽을 멀리 적는다.
                         Some(hub) if nest => Way::Hub(rival.map_or(hub, |foe| here + (hub.lerp(foe, NEST_LEAN) - here) * 100.0)),
                         Some(hub) => Way::Hub(rival.map_or(hub, |foe| hub.lerp(foe, HUB_LEAN))),
