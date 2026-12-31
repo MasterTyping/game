@@ -156,7 +156,7 @@ def cloth(seed):
         return at(CLOTH - fold, q[i], t * CLOTH_HIGH + sag + fray)
     points = [on(i, j) for j in range(len(y)) for i in range(len(q))]
     n = len(q)
-    uv = [(q[i] * 0.05, y[j] * 1.2) for j in range(len(y)) for i in range(n)]
+    uv = [(q[i] * 0.22, y[j] * 5.4) for j in range(len(y)) for i in range(n)]
     faces = [(j * n + i, j * n + i + 1, (j + 1) * n + i + 1, (j + 1) * n + i) for j in range(len(y) - 1) for i in range(n - 1)]
     face = v.smooth(v.quads(points, faces, "Hewn", uv), 60).tint(0.92, 0.78, 0.55)
     back = v.Mesh(face.p[:, ::-1] + 0, -face.n[:, ::-1], face.u[:, ::-1], face.m, face.c[:, ::-1])

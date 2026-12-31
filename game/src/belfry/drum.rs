@@ -59,7 +59,7 @@ const EAVES: [f32; 6] = [158.0, 202.0, 238.0, 298.0, 330.0, 20.0];
 const HUNG: [usize; 5] = [1, 3, 5, 7, 9];
 const DUST: u32 = 0x8a7f6c;
 /// 벽의 창(`BelWall2`) 가운데 이 방에서 보이는 것의 각과 높이. 맨 앞은 문의 위, 나머지는 통의 둘레다. 안개 낀 낮빛이 든다.
-const WINDOWS: [[f32; 2]; 5] = [[0.0, 31.6], [135.0, 17.6], [225.0, 17.6], [315.0, 17.6], [45.0, 17.6]];
+const WINDOWS: [[f32; 2]; 5] = [[0.0, 31.7], [135.0, 17.7], [225.0, 17.7], [315.0, 17.7], [45.0, 17.7]];
 const DAY: u32 = 0xc4d2dc;
 
 /// 움직이지 않는 것.
@@ -79,7 +79,7 @@ pub fn decor(out: &mut Vec<Instance>) {
         put(out, DruLantern, eave(a) + Vec3::Y * 0.52, turn(a), Vec3::splat(1.3));
     }
     for [a, y] in WINDOWS {
-        out.push(instance(Box, at(WALL + 0.2, a, y), turn(a) * Quat::from_rotation_y(PI / 2.0), Vec3::new(1.2, 2.5, 0.02), (hex(DAY) * 1.1).extend(1.0), GLOW));
+        out.push(instance(Box, at(WALL + 0.2, a, y), turn(a) * Quat::from_rotation_y(PI / 2.0), Vec3::new(1.2, 2.1, 0.02), (hex(DAY) * 1.1).extend(1.0), GLOW));
     }
     for [r, a, y] in KEYS {
         put(out, BelKey, at(r, a, y), turn(a) * Quat::from_rotation_y(PI / 2.0), Vec3::ONE);
