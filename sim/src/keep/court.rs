@@ -330,6 +330,22 @@ fn at_room(w: &World, p: &Player) -> bool {
     !ramped(w) && off.z < -16.0 && (-9.0..14.0).contains(&off.x)
 }
 
+/// `i`번이 지금 뛰어 찍을 자리에 있는지: 널다리의 들린 끝과, 매달린 방의 동쪽 끝. 화면이 버튼을 띄운다.
+pub fn strikes(w: &World, i: usize) -> bool {
+    let court = w.place() == crate::castle::Place::Keep && w.room() == Some(COURT);
+    let Some(p) = w.players[i].as_ref().filter(|p| court && p.active()) else { return false };
+    let (at, flat, long) = pivot();
+    let off = p.pos - AXIS[COURT];
+    let cradle = &w.level.floor.as_ref().expect("층 안이다").heart.cradles[0];
+    at_plank(w, p) && (at - flat * Vec3::X * (long - 1.6) - p.pos).with_y(0.0).length() < 3.4
+        || at_room(w, p) && (i == 0 || cradle.help) && cradle.speed == 0.0 && off.x > 4.5 && off.z < AXLE.z + slam::DEEP[1]
+}
+
+/// 2P가 줄을 맬 때가 아닌지: 방이 이미 물렸거나, 혼자라 그림자가 대신 맨다. 화면이 덩굴의 표를 거둔다.
+pub fn tied(w: &World) -> bool {
+    w.place() == crate::castle::Place::Keep && w.room() == Some(COURT) && (w.solo() || ramped(w))
+}
+
 /// 그 자리에서 뛰어 바닥을 찍는다. 2P는 두 번 뛰어 무게로 밟는다.
 fn thump(b: &Bot) -> Input {
     let (p, press) = (b.p, b.w.tick % 4 < 2);
@@ -433,6 +449,24 @@ mod tests {
     fn strike(w: &mut World, i: usize) {
         let from = cradle(w).angle;
         assert!(run(w, 300, |w, n| if n == i { thump(&Bot::new(w, n, w.players[n].as_ref().unwrap())) } else { Input::IDLE }, |w| cradle(w).speed.abs() > 0.004), "{from}");
+    }
+
+    /// 찍을 자리에 선 사람에게만 버튼을 알리고, 장치를 다 풀면 거둔다.
+    #[test]
+    fn the_strike_is_shown_where_it_works() {
+        let mut w = wake(&[0, 1], 0, 0.0);
+        let (hub, flat, long) = pivot();
+        let end = hub - flat * Vec3::X * (long - 1.6) + Vec3::Y * 3.0;
+        let floor = AXIS[COURT] + Vec3::new(8.6, BANK + 1.0, -25.2);
+        let put = |w: &mut World, at: Vec3| {
+            w.players.iter_mut().flatten().for_each(|p| p.pos = at);
+            [0, 1].map(|i| strikes(w, i))
+        };
+        assert_eq!([put(&mut w, end), put(&mut w, floor), put(&mut w, floor - Vec3::X * 9.0)], [[true, true], [true, false], [false, false]]);
+        assert!(!tied(&w));
+        solve(&mut w.level);
+        assert_eq!([put(&mut w, end), put(&mut w, floor)], [[false; 2]; 2]);
+        assert!(tied(&w));
     }
 
     /// 들린 끝을 내려찍어야 널이 눕고, 다 누운 다음에 창살이 오른다. 낮은 끝을 찍거나 살살 밟으면 출렁이고 만다.

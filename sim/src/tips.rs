@@ -72,7 +72,7 @@ fn devices(w: &World) -> Vec<Tip> {
     for pool in floor.pools.iter().filter(|p| p.full() && !p.frozen(w.tick)) {
         tips.push(Tip { at: pool.top, spell: Some(Spell::Frost) });
     }
-    for a in level.anchors.iter().filter(|a| a.group.is_none_or(on)) {
+    for a in level.anchors.iter().filter(|a| a.group.is_none_or(on) && !crate::keep::court::tied(w)) {
         tips.push(Tip { at: a.pos, spell: Some(Spell::Vine) });
     }
     for c in floor.currents.iter().filter(|c| !c.flight && c.relay.is_none() && c.stop.is_none() && c.wakes.is_none_or(on) && !c.arrive.is_some_and(on)) {

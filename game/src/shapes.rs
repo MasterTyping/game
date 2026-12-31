@@ -1704,6 +1704,19 @@ pub enum Shape {
     KeeGrate,
     KeeVault,
     // 방0 먹줄 마당 (Cou)
+    CouCross,
+    CouLeaf,
+    CouTrip,
+    CouWeight,
+    CouFace0,
+    CouFace1,
+    CouBack,
+    CouCradle,
+    CouRoller,
+    CouHall,
+    CouFrame,
+    CouPawl,
+    CouChalk,
     // 방1 천장 위 (Att)
     // 방2 갈라진 고리 (Rin)
     // 방3 모형 성 (Mod)

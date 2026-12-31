@@ -1177,6 +1177,10 @@ fn handy(world: &World, i: usize) -> Vec<Deed> {
     if springs != [false; 2] {
         return [Deed::Spell, Deed::Other].into_iter().zip(springs).filter_map(|(d, on)| on.then_some(d)).collect();
     }
+    // 옛 성의 널다리와 매달린 방은 뛰어 찍는다. 2P는 뛰어내린 무게로 밟는다.
+    if sim::keep::court::strikes(world, i) {
+        return if i == 0 { vec![Deed::Jump, Deed::Special] } else { vec![Deed::Jump] };
+    }
     if p.ground.is_none() {
         return vec![];
     }

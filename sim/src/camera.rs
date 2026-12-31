@@ -340,7 +340,7 @@ fn on(lines: &[[Vec<Vec3>; 2]], p: Vec3) -> Option<(&[Vec<Vec3>; 2], usize, Vec3
 }
 
 /// 꺾은 길에서 `p`에 가장 가까운 마디의 번호와 그 위의 점.
-pub(crate) fn nearest(points: &[Vec3], p: Vec3) -> (usize, Vec3) {
+pub fn nearest(points: &[Vec3], p: Vec3) -> (usize, Vec3) {
     closest(points, p, 1.0)
 }
 

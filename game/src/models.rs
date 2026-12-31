@@ -1695,7 +1695,7 @@ pub(crate) fn blocks(out: &mut Vec<Instance>, world: &World, links: &Links) {
                 devices::seal(&mut rig, element, b.half, world.tick as f32 * DT)
             }
             Look::Sealed(Element::Water) => devices::lotus(&mut rig, world.tick as f32 * DT),
-            Look::Barrier if world.place() != Place::Roof && !glass::ours(world) && world.level.gates.iter().any(|g| g.block == n) => rooms::lattice(out, b),
+            Look::Barrier if world.place() != Place::Roof && !(world.place() == Place::Keep && world.room() == Some(sim::keep::COURT)) && !glass::ours(world) && world.level.gates.iter().any(|g| g.block == n) => rooms::lattice(out, b),
             Look::Sealed(Element::Earth) | Look::Barrier | Look::Unseen | Look::Stage | Look::Tray | Look::Ghost | Look::Ball(_) => {}
         }
         if outer(b) {
