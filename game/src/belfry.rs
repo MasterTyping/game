@@ -185,9 +185,9 @@ fn tower(out: &mut Vec<Instance>, room: usize) {
     at(BelDeckMid, 0.0, CROWN);
     for k in 0..24 {
         let a = k as f32 * 15.0;
-        // 덧문이 넘어진 데는 벽머리만 남았다.
+        // 덧문이 선 데는 마당과 나란한 벽머리만 있다.
         let open = sim::belfry::slope::OPEN - 3.0 > ((a - sim::belfry::slope::SHUTTER + 180.0).rem_euclid(360.0) - 180.0).abs();
-        put(out, BelParapet, AXIS[room] + Vec3::Y * if open { TOP - 0.25 } else { TOP }, turn(a), if open { Vec3::new(1.0, 0.10, 1.0) } else { Vec3::ONE });
+        put(out, BelParapet, AXIS[room] + Vec3::Y * TOP, turn(a), if open { Vec3::new(1.0, 0.618, 1.0) } else { Vec3::ONE });
     }
     put(out, WellFloor, AXIS[room] + Vec3::Y * 0.0, Quat::IDENTITY, Vec3::new(1.24, 1.0, 1.24));
 
