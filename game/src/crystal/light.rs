@@ -165,7 +165,7 @@ pub fn mirror(out: &mut Vec<Instance>, world: &World, lamp: &Lamp, fed: Option<V
 }
 
 /// 언 빛의 서리. 얼음의 가장자리에서 고드름이 거울 쪽부터 차례로 자라고, 녹을 때가 되면 물이 듣는다. 딛는 면 위로는 나오지 않는다.
-fn rime(out: &mut Vec<Instance>, world: &World, ice: &light::Ice, time: f32) {
+pub fn rime(out: &mut Vec<Instance>, world: &World, ice: &light::Ice, time: f32) {
     let line = ice.to - ice.from;
     let (long, dir) = (line.length(), line.normalize_or(Vec3::X));
     let turn = Quat::from_rotation_y(f32::atan2(-dir.z, dir.x)) * Quat::from_rotation_z(dir.y.asin());
@@ -197,7 +197,7 @@ fn rime(out: &mut Vec<Instance>, world: &World, ice: &light::Ice, time: f32) {
 }
 
 /// 달빛 한 줄기. 푸른 안개 속의 가는 심지다. 밝은 물결과 티끌이 떠 가 어디로 가는 빛인지 보인다.
-fn ray(out: &mut Vec<Instance>, from: Vec3, to: Vec3, radius: f32, strength: f32, time: f32) {
+pub fn ray(out: &mut Vec<Instance>, from: Vec3, to: Vec3, radius: f32, strength: f32, time: f32) {
     let long = from.distance(to);
     let turn = Quat::from_rotation_arc(Vec3::X, (to - from).normalize_or(Vec3::X));
     // 겹친 심지가 흰 막대로 뭉치지 않게 넓은 안개는 옅게, 심지는 가늘게 둔다.

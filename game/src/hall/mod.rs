@@ -209,7 +209,8 @@ fn tone(place: Place) -> &'static Tone {
         Place::Garden | Place::Rooms => &Tone { low: [0.062, 0.074, 0.082], high: [0.150, 0.178, 0.198], key: [1.45, 1.90, 2.30], mist: [0.036, 0.052, 0.060], density: 0.009, wet: 0.4 },
         Place::Roof | Place::Well | Place::Belfry => unreachable!("날씨표를 따른다"),
         Place::Clock => &Tone { low: [0.064, 0.071, 0.092], high: [0.145, 0.165, 0.215], key: [1.45, 1.80, 2.60], mist: [0.036, 0.050, 0.080], density: 0.009, wet: 0.35 },
-        Place::Crystal => &Tone { low: [0.058, 0.078, 0.086], high: [0.150, 0.203, 0.225], key: [1.25, 1.95, 2.10], mist: [0.030, 0.054, 0.062], density: 0.009, wet: 0.5 },
+        // 새 3층에서는 무대만 이 표를 쓴다.
+        Place::Crystal | Place::Glass => &Tone { low: [0.058, 0.078, 0.086], high: [0.150, 0.203, 0.225], key: [1.25, 1.95, 2.10], mist: [0.030, 0.054, 0.062], density: 0.009, wet: 0.5 },
         Place::Heart => &Tone { low: [0.068, 0.064, 0.096], high: [0.155, 0.146, 0.225], key: [1.30, 1.28, 1.95], mist: [0.043, 0.041, 0.078], density: 0.009, wet: 0.4 },
         Place::Throne => &Tone { low: [0.070, 0.065, 0.080], high: [0.155, 0.150, 0.185], key: [1.25, 1.35, 1.80], mist: [0.088, 0.070, 0.110], density: 0.009, wet: 0.35 },
     }
@@ -230,6 +231,7 @@ fn halls(floor: &Floor) -> &'static [Hall] {
         Place::Roof => &roof::HALLS,
         Place::Well => &roof::WELL,
         Place::Belfry => &roof::BELFRY,
+        Place::Glass => &roof::GLASS,
         Place::Clock => &clock::HALLS,
         Place::Crystal => &crystal::HALLS,
         Place::Heart => &heart::HALLS,
@@ -718,9 +720,14 @@ pub fn mood(level: &Level, room: Option<usize>) -> Mood {
     shine(level, floor, room, hall)
 }
 
+/// 방의 날씨표. 새 3층의 무대는 옛 온실의 것을 그대로 옮겨 와 날씨를 따르지 않는다.
+pub fn sky(floor: &Floor, room: usize) -> Option<&'static Weather> {
+    weather::of(floor.place).filter(|_| floor.place != Place::Glass || room != sim::glass::STAGE)
+}
+
 fn shine(level: &Level, floor: &Floor, room: usize, hall: &Hall) -> Mood {
     // 서리와 그믐의 가게에는 제 층의 빛이 든다.
-    let weather = weather::of(floor.place);
+    let weather = sky(floor, room);
     let tone = weather.map_or_else(|| tone(if matches!(floor.keep, Place::Crystal | Place::Heart) { floor.keep } else { floor.place }), |w| &w.tone);
     let [low, _] = edges(level, room);
     let spring = hall.sections.iter().map(|s| s.spring).fold(0.0, f32::max);
@@ -846,7 +853,7 @@ mod tests {
 
     /// 층의 모든 방을 `see`에 차례로 보여 준다.
     fn rooms(mut see: impl FnMut(&Level, &Floor, usize, &Hall)) {
-        let floors = [Place::Hub, Place::Shop, Place::Garden, Place::Rooms, Place::Clock, Place::Crystal, Place::Heart, Place::Throne, Place::Roof, Place::Well, Place::Belfry].map(Level::of);
+        let floors = [Place::Hub, Place::Shop, Place::Garden, Place::Rooms, Place::Clock, Place::Crystal, Place::Heart, Place::Throne, Place::Roof, Place::Well, Place::Belfry, Place::Glass].map(Level::of);
         for level in floors.into_iter().chain([Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne].map(Level::shop)) {
             let floor = level.floor.as_ref().unwrap();
             assert_eq!(halls(floor).len(), floor.visited.len(), "{:?}의 방마다 모양이 있어야 한다", floor.place);

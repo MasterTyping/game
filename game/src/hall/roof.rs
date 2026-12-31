@@ -18,3 +18,8 @@ const INSIDE: Hall = Hall { dim: 0.7, ..OPEN };
 
 /// 우물 마당. 볕은 열린 덮개와 창으로만 든다.
 pub const WELL: [Hall; 1] = [Hall { dim: 0.95, ..OPEN }];
+
+/// 반짝의 유리홀. 앞의 다섯 방은 `glass`가 모형으로 세우고, 무대는 옛 온실의 무도회장이다.
+pub const GLASS: [Hall; 6] = [GALLERY, OPEN, OPEN, OPEN, OPEN, crystal::HALLS[8]];
+// 발코니에서 동쪽의 긴 홀과 그 끝의 장미창이 보인다.
+const GALLERY: Hall = Hall { out: [30.0, 130.0, 30.0, 30.0], ..OPEN };

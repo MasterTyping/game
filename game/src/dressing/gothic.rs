@@ -33,7 +33,7 @@ pub fn style(place: Place) -> &'static Style {
         Place::Hub => &Style { stone: 0xeef2f6, panes: [0x5f86c8, 0x5478b8], lamp: 0xffb052, clustered: true, step: 7.0, bays: &[Lancet, Loops], feature: &[Niche, Rose], cloths: [0x4a5f9c, 0x8c3a34] },
         Place::Garden | Place::Rooms | Place::Shop | Place::Roof | Place::Well | Place::Belfry => &Style { stone: 0xf2f6f4, panes: [0x90b4c8, 0x82a4b8], lamp: 0xffb868, clustered: true, step: 7.0, bays: &[Lancet, Loops], feature: &[Niche, Rose], cloths: [0x4a5f9c, 0x8c3a34] },
         Place::Clock => &Style { stone: 0xeceef2, panes: [0x86a4dc, 0x7892c8], lamp: 0xffc98c, clustered: true, step: 7.0, bays: &[Lancet], feature: &[Rose, Niche], cloths: [0x7c3428, 0x2f6a68] },
-        Place::Crystal => &Style { stone: 0xe8eef0, panes: [0x62b0bc, 0x549eac], lamp: 0xffc98c, clustered: true, step: 7.0, bays: &[Lancet], feature: &[Rose, Niche], cloths: [0x2c5a60, 0x453a66] },
+        Place::Crystal | Place::Glass => &Style { stone: 0xe8eef0, panes: [0x62b0bc, 0x549eac], lamp: 0xffc98c, clustered: true, step: 7.0, bays: &[Lancet], feature: &[Rose, Niche], cloths: [0x2c5a60, 0x453a66] },
         Place::Heart => &Style { stone: 0xe8e6f0, panes: [0x9c86dc, 0x8c76c8], lamp: 0xffb868, clustered: true, step: 7.0, bays: &[Lancet, Niche, Loops], feature: &[Rose, Niche], cloths: [0x4c3c94, 0x7c2c5c] },
         Place::Throne => &Style { stone: 0xeeecf0, panes: [0xb08aa8, 0xa07a98], lamp: 0xffd4a4, clustered: true, step: 14.0, bays: &[Lancet], feature: &[Rose], cloths: [0x7a3a8c, 0xa8404c] },
     }

@@ -11,7 +11,7 @@ use sim::level::{Ball as Orb, Block, Bramble, Enemy, Hook, Level, Look, SwitchKi
 use sim::{DASH_TICKS, DT, FLIP_TICKS, Player, RADIUS, State, STOMP_HIT, STOMP_TICKS, World};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::{belfry, clock, crystal, devices, dressing, forms, fx, garden, golem, hall, heart, hub, roof, rooms, shops, spells, punch, theatre, throne, weather, well, works, worn};
+use crate::{belfry, clock, crystal, devices, dressing, forms, fx, garden, glass, golem, hall, heart, hub, roof, rooms, shops, spells, punch, theatre, throne, weather, well, works, worn};
 use crate::fx::{Bulk, Style};
 use crate::anim::{self, Animator, Cast, FILM, FILM_RISE, RING};
 use crate::critters::Critters;
@@ -151,9 +151,9 @@ fn only(out: &mut Vec<Instance>, level: &Level, room: Option<usize>) {
 }
 
 /// 층마다 바뀌는 방 바깥의 날씨.
-pub fn sky(level: &Level, calm: bool) -> Sky {
+pub fn sky(level: &Level, room: Option<usize>, calm: bool) -> Sky {
     match level.floor.as_ref().map(|f| f.place) {
-        Some(place) if weather::of(place).is_some() => Sky::Weather,
+        Some(place) if weather::of(place).is_some() && level.floor.as_ref().zip(room).is_none_or(|(f, n)| hall::sky(f, n).is_some()) => Sky::Weather,
         Some(Place::Heart) => if calm { Sky::Hush } else { Sky::Violet },
         Some(Place::Throne) => Sky::Dawn,
         _ => Sky::Evening,
@@ -260,6 +260,7 @@ pub fn scenery(level: &Level, room: Option<usize>) -> Vec<Instance> {
             Place::Roof => roof::decor(&mut out, level),
             Place::Well => well::decor(&mut out),
             Place::Belfry => belfry::decor(&mut out),
+            Place::Glass => glass::decor(&mut out, level),
             Place::Shop => shops::decor(&mut out, floor.keep),
         }
     } else {
@@ -321,7 +322,7 @@ pub(crate) fn theme(place: Place) -> &'static Theme {
     match place {
         Place::Hub | Place::Garden | Place::Rooms | Place::Shop => &garden::THEME,
         Place::Clock => &clock::THEME,
-        Place::Crystal => &crystal::THEME,
+        Place::Crystal | Place::Glass => &crystal::THEME,
         Place::Heart => &heart::THEME,
         Place::Throne => &throne::THEME,
         Place::Roof | Place::Well | Place::Belfry => &roof::THEME,
@@ -554,7 +555,7 @@ fn doorway(out: &mut Vec<Instance>, world: &World, foot: Vec3, turn: Quat, color
 /// 방과 방을 잇는 문. 스위치로 여는 문은 스위치와 같은 색이다.
 fn passages(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t: f32) {
     // 바위 문 사이는 저절로 건너므로 빛나는 문을 세우지 않는다.
-    if matches!(floor.place, Place::Roof | Place::Belfry) {
+    if matches!(floor.place, Place::Roof | Place::Belfry | Place::Glass) {
         return;
     }
     for door in &floor.passages {
@@ -701,7 +702,8 @@ fn gate_dust(out: &mut Vec<Instance>, world: &World) {
 fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&Troupe, &Puppet), world: &World, floor: &Floor, t: f32, time: f32) {
     rooms::drops(out, &floor.drops, world.tick, t, time);
     crystal::whale::scene(out, world, time, t);
-    for m in floor.movers.iter().filter(|m| floor.place.remade() || m.group.is_some_and(|g| world.level.group_on(g, world.tick))) {
+    // 새 3층의 움직이는 돌은 `glass::rose`가 그린다.
+    for m in floor.movers.iter().filter(|m| floor.place != Place::Glass && (floor.place.remade() || m.group.is_some_and(|g| world.level.group_on(g, world.tick)))) {
         let b = &world.level.blocks[m.block];
         if floor.place.remade() {
             worn::bucket(out, VilBucket, b);
@@ -751,7 +753,7 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
     let ground = floor.boss.as_ref().filter(|b| b.kind == Place::Crystal).map_or(floor.stage.ground(), sim::crystal::ballroom::ground);
     // 진 뒤에도 할 말이 남아 있으면 서 있다. 원소 도둑과 너새와 당목은 그 자리에 남고, 아리는 출구까지 함께 있다가 엔딩의 자리로 간다.
     let staying = matches!(floor.place, Place::Heart | Place::Roof | Place::Belfry) || floor.place == Place::Throne && world.finished.is_none() || world.falling().is_some() || world.talk.as_ref().is_some_and(|t| matches!(t.scene, Scene::Won(_)));
-    let standing = floor.boss.as_ref().filter(|b| (b.hp > 0.0 || staying) && (floor.place != Place::Roof || sim::garden::nest::here(world)) && (floor.place != Place::Belfry || world.room() == Some(sim::belfry::DIAL)));
+    let standing = floor.boss.as_ref().filter(|b| (b.hp > 0.0 || staying) && (floor.place != Place::Roof || sim::garden::nest::here(world)) && (floor.place != Place::Belfry || world.room() == Some(sim::belfry::DIAL)) && !glass::ours(world));
     // 빛은 깊이를 남기지 않는다. 보스의 표시와 먹구름, 바닥을 훑는 것, 날아오는 것의 차례로 그려야 맞는 것이 덮이지 않는다.
     if let Some(boss) = standing {
         let at = boss.prev_pos.lerp(boss.pos, t);
@@ -1324,7 +1326,7 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
         // 방금 켜진 뒤 지난 틱. 이어 하는 판에서는 다 켜져 있다.
         let age = || world.notices.iter().rev().find(|n| n.event == Event::Saved && n.pos.distance(at + Vec3::Y * 2.0) < 0.5).map_or(60.0, |n| (world.tick - n.tick) as f32 + t);
         if old {
-            let at = match floor.place { Place::Well => well::shrine(i, at), Place::Belfry => sim::belfry::shrine(i, at), _ => sim::roof::shrine(i, at) };
+            let at = match floor.place { Place::Well => well::shrine(i, at), Place::Belfry => sim::belfry::shrine(i, at), Place::Glass => sim::glass::shrine(i, at), _ => sim::roof::shrine(i, at) };
             // 너새의 무대의 등롱은 딛고 선 지붕과 함께 떨어진다.
             let down = if floor.place == Place::Roof && floor.room(at) == sim::garden::nest::ROOM { roof::crown::west(world) } else { Some(0.0) };
             if let Some(down) = down {
@@ -1362,7 +1364,7 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
         Place::Clock => {
             clock::face::scene(out, world, time);
         }
-        Place::Crystal => crystal::ballroom::scene(out, world, time),
+        Place::Crystal | Place::Glass => crystal::ballroom::scene(out, world, time),
         Place::Heart => {
             heart::isles::scene(out, world, time);
             heart::drum::scene(out, world, time);
@@ -1372,7 +1374,7 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
         _ => {}
     }
     // 새 1층의 바람기둥은 너새의 무대에만 있다. 앞의 방에서는 그리지 않는다.
-    for wind in floor.winds.iter().filter(|_| !old || sim::garden::nest::here(world)) {
+    for wind in floor.winds.iter().filter(|_| !old || floor.place == Place::Glass || sim::garden::nest::here(world)) {
         prop(out, Vent, wind.pos, Quat::IDENTITY, wind.radius / 2.0);
         let mut rig = Rig::new(out, wind.pos, Quat::IDENTITY);
         devices::inlay(&mut rig, SealRune, Vec3::Y * 0.05, Quat::IDENTITY, Vec3::new(1.2, 1.0, 1.2), wind.group.map_or(hex(0x76ccba), group_color), if wind.on { 1.0 } else { 0.9 });
@@ -1544,10 +1546,10 @@ pub fn actors(
         let size = 2.3 * (1.0 - rest.powi(3) * 0.3 + 0.25 * (rest * PI).sin());
         out.push(instance(Globe, p.prev_pos.lerp(p.pos, t), Quat::IDENTITY, Vec3::splat(size), color, BUBBLE));
     }
-    for s in world.level.switches.iter().filter(|s| matches!(s.kind, SwitchKind::Orb(_)) && s.on_until == 0 && !matches!(world.place(), Place::Roof | Place::Belfry)) {
+    for s in world.level.switches.iter().filter(|s| matches!(s.kind, SwitchKind::Orb(_)) && s.on_until == 0 && !matches!(world.place(), Place::Roof | Place::Belfry | Place::Glass)) {
         rooms::orb_film(&mut out, s.pos, time);
     }
-    for b in world.level.blocks.iter().filter(|b| b.look == Look::Barrier && world.place() != Place::Roof) {
+    for b in world.level.blocks.iter().filter(|b| b.look == Look::Barrier && world.place() != Place::Roof && !glass::ours(world)) {
         // 유리는 창살보다 얇아야 쇠가 뿌옇게 묻히지 않는다.
         let (turn, [wide, tall, _]) = devices::flat(b.half);
         out.push(Instance { form: PANE, ..instance(Box, b.center, b.rot * turn, Vec3::new(wide, tall, 0.04), Vec4::new(0.55, 0.78, 0.92, 0.09), GLOW) });
@@ -1587,6 +1589,8 @@ pub(crate) fn blocks(out: &mut Vec<Instance>, world: &World, links: &Links) {
                 rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, size, hex(0x6e7276));
                 (-2..=2).for_each(|i| rooms::lamp(rig.out, b.center + b.rot * Vec3::new(i as f32 * 4.0, -1.5, 0.0), b.rot, 0.5));
             }
+            // 유리막은 `glass`가 납틀 창으로 그린다.
+            Look::Crystal if glass::ours(world) => {}
             Look::Crystal => devices::ice(&mut rig, b.half, FROZEN),
             // 언 회오리도 돌기둥처럼 솟지만 얼음이다.
             Look::Pillar(_) if world.level.floor.as_ref().and_then(|f| f.spells.ice.as_ref()).is_some_and(|p| (p.foot - b.center).with_y(0.0).length() < 0.01) => devices::ice(&mut rig, b.half, SOLID),
@@ -1656,7 +1660,7 @@ pub(crate) fn blocks(out: &mut Vec<Instance>, world: &World, links: &Links) {
                 devices::seal(&mut rig, element, b.half, world.tick as f32 * DT)
             }
             Look::Sealed(Element::Water) => devices::lotus(&mut rig, world.tick as f32 * DT),
-            Look::Barrier if world.place() != Place::Roof && world.level.gates.iter().any(|g| g.block == n) => rooms::lattice(out, b),
+            Look::Barrier if world.place() != Place::Roof && !glass::ours(world) && world.level.gates.iter().any(|g| g.block == n) => rooms::lattice(out, b),
             Look::Sealed(Element::Earth) | Look::Barrier | Look::Unseen | Look::Stage | Look::Tray | Look::Ghost | Look::Ball(_) => {}
         }
         if outer(b) {
@@ -1692,6 +1696,7 @@ fn switches(out: &mut Vec<Instance>, world: &World, links: &Links, (t, time): (f
                 // 둘째 방의 바퀴와 셋째 방의 발걸이는 `roof::gutter`와 `roof::loft`가 그린다.
                 SwitchKind::Orb(_) | SwitchKind::Vane if world.place() == Place::Roof && s.group >= sim::roof::gutter::WIND => {}
                 SwitchKind::Orb(_) if world.place() == Place::Roof => roof::gear(rig.out, at, on, time),
+                _ if glass::ours(world) => glass::gear(rig.out, world, s, (on, links.age(n, t)), time),
                 SwitchKind::Orb(_) | SwitchKind::Touch if world.place() == Place::Belfry => belfry::gear(rig.out, s, on, time),
                 SwitchKind::Touch => garden::lock(rig.out, s.group, at, on, time),
                 SwitchKind::Orb(skill) => {

@@ -128,7 +128,7 @@ impl Lamp {
     }
 
     /// 앞의 거울 `from`이 보낸 빛을 눈 `to`로 올려 보내는 거울.
-    pub(super) fn relay(foot: Vec3, arc: [f32; 2], start: f32, from: usize, eyes: &[(usize, Vec3)]) -> Self {
+    pub(crate) fn relay(foot: Vec3, arc: [f32; 2], start: f32, from: usize, eyes: &[(usize, Vec3)]) -> Self {
         let mut lamp = Self::new(foot, foot, arc, start);
         (lamp.feed, lamp.lit, lamp.tilts, lamp.road) = (Some(from), false, true, false);
         (lamp.rests, lamp.eyes) = (eyes.iter().map(|e| e.1).collect(), eyes.into());
@@ -142,7 +142,7 @@ impl Lamp {
     }
 
     /// 앞의 거울 `from`이 보낸 빛을 곧장 이어 보내는 붙박이 거울.
-    pub(super) fn onward(foot: Vec3, angle: f32, from: usize) -> Self {
+    pub(crate) fn onward(foot: Vec3, angle: f32, from: usize) -> Self {
         Self { feed: Some(from), lit: false, ..Self::new(foot, foot, [angle; 2], angle) }
     }
 
@@ -238,7 +238,7 @@ impl Lamp {
     }
 
     /// 첫 자리를 비춘 채 다시는 녹지 않게 얼린다. 먼저 깨야 제 얼음을 발밑의 돌로 알지 않는다.
-    pub(super) fn keep(&mut self, level: &mut Level, tick: u32) {
+    pub(crate) fn keep(&mut self, level: &mut Level, tick: u32) {
         self.thaw(level);
         self.angle = self.toward(self.rests[0]);
         self.incline();
@@ -251,7 +251,7 @@ impl Lamp {
         self.freeze(level, 0, until);
     }
 
-    pub(super) fn thaw(&mut self, level: &mut Level) -> Option<Vec3> {
+    pub(crate) fn thaw(&mut self, level: &mut Level) -> Option<Vec3> {
         let ice = self.ice.take()?;
         level.blocks[self.block?].remove();
         Some(ice.from.midpoint(ice.to))

@@ -38,6 +38,7 @@ impl World {
             Place::Roof => crate::roof::step(self),
             Place::Well => crate::well::step(self),
             Place::Belfry => crate::belfry::step(self),
+            Place::Glass => crate::glass::step(self),
         }
     }
 
@@ -45,7 +46,7 @@ impl World {
         match self.place() {
             Place::Garden | Place::Rooms => garden::works::deed(self, i, deed),
             Place::Clock => clock::works::deed(self, i, deed),
-            Place::Crystal => crystal::works::deed(self, i, deed),
+            Place::Crystal | Place::Glass => crystal::works::deed(self, i, deed),
             Place::Heart => heart::works::deed(self, i, deed),
             Place::Throne => throne::works::deed(self, i, deed),
             Place::Hub => hub::works::deed(self, i, deed),

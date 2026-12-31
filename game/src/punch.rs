@@ -118,7 +118,7 @@ fn cued(place: Place, n: u8) -> Option<Blow> {
             sway::RUNG => blow(5, 0.7, 0.85, 36),
             _ => None,
         },
-        Place::Crystal => match n {
+        Place::Crystal | Place::Glass => match n {
             light::cue::FREEZE => blow(0, 0.09, 0.4, 10),
             light::cue::SHATTER => blow(0, 0.14, 0.45, 8),
             light::cue::EYE => blow(0, 0.14, 0.5, 18),

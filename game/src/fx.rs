@@ -901,14 +901,14 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: &[(u32, u32)], t: f
             }
             Event::Learned(Skill::Wind | Skill::Beast) if world.place() == Place::Roof => crate::worn::breeze(out, at, age, seed),
             Event::Learned(Skill::DoubleJump) if world.place() == Place::Roof => crate::roof::loft::learned(out, at, age, seed),
-            Event::Learned(_) if matches!(world.place(), Place::Roof | Place::Belfry) => crate::worn::kindle(out, at, age, seed),
+            Event::Learned(_) if matches!(world.place(), Place::Roof | Place::Belfry | Place::Glass) => crate::worn::kindle(out, at, age, seed),
             Event::Learned(_) => {
                 glory(out, at - Vec3::Y * 0.8, 0xfff0a8, run(80.0), seed);
                 ring(out, at, 7.0, 0xfff0a8, run(36.0));
             }
             Event::Fanfare => {
                 // 골렘과 공주는 져서 땅으로 내려앉으므로 터지는 자리도 따라 내려간다.
-                let sinks = matches!(world.place(), Place::Crystal | Place::Throne);
+                let sinks = matches!(world.place(), Place::Crystal | Place::Throne | Place::Glass);
                 let deep = world.level.ground_below(at).filter(|_| sinks).map_or(0.0, |g| (g.dist - 1.6).max(0.0));
                 for (n, beat) in CHAIN.into_iter().enumerate().filter(|c| age >= c.1 as f32) {
                     // 몸의 이쪽저쪽에서 터지다가 가운데에서 가장 크게 터진다.

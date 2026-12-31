@@ -312,7 +312,7 @@ impl Role {
         match b.kind {
             Place::Garden => Role::Palang,
             Place::Clock => Role::Jekkak,
-            Place::Crystal => Role::Golem,
+            Place::Crystal | Place::Glass => Role::Golem,
             Place::Throne => Role::Ari,
             Place::Roof => Role::Neosae,
             Place::Belfry => Role::Dangmok,

@@ -834,7 +834,7 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, aside: bool, k: f32) {
     let ground = match floor.place {
         Place::Hub | Place::Garden | Place::Rooms | Place::Shop | Place::Roof | Place::Well | Place::Belfry => 0x8f9660,
         Place::Clock => 0xa8784a,
-        Place::Crystal => 0x7d9a98,
+        Place::Crystal | Place::Glass => 0x7d9a98,
         Place::Heart => 0x86779a,
         Place::Throne => 0x9a7788,
     };
@@ -1379,7 +1379,7 @@ fn menu(ui: &mut Ui, world: &World, devices: [Option<Device>; 2], settings: &Set
         let about = match world.rows()[rows[i]] {
             Choice::Home if world.place() == Place::Well => "이미 우물 마당에 있다",
             Choice::Home if !world.can_go_home() => "안뜰에 가 본 뒤부터 쓸 수 있다",
-            Choice::Home if matches!(world.place(), Place::Roof | Place::Belfry) && !world.sure[i] => "층을 그만두고 우물 마당의 문 앞으로 돌아간다",
+            Choice::Home if matches!(world.place(), Place::Roof | Place::Belfry | Place::Glass) && !world.sure[i] => "층을 그만두고 우물 마당의 문 앞으로 돌아간다",
             Choice::Home if world.place() == Place::Rooms && world.sure[i] => "한 번 더 누르면 정원으로 돌아간다",
             Choice::Home if world.place() == Place::Garden && world.sure[i] => "한 번 더 누르면 돌아간다. 정원과 새 방에서 한 일은 사라진다",
             Choice::Home if world.sure[i] => "한 번 더 누르면 돌아간다. 이 층에서 한 일은 사라진다",

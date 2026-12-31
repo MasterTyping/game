@@ -15,8 +15,8 @@ use crate::level::{Level, Look};
 
 /// 홀의 가운데와 층이 끝나는 x.
 pub const CENTER: Vec3 = Vec3::new(187.0, 0.0, 0.0);
-pub(super) const SPAN: [f32; 2] = [150.0, 224.0];
-pub(super) const EXIT: f32 = CENTER.x + 31.0;
+pub(crate) const SPAN: [f32; 2] = [150.0, 224.0];
+pub(crate) const EXIT: f32 = CENTER.x + 31.0;
 /// 홀의 반쪽 길이와 반쪽 폭.
 pub const HALF: [f32; 2] = [35.0, 13.0];
 /// 발코니의 안쪽 끝, 높이, 반쪽 길이.
@@ -37,11 +37,12 @@ pub const PAD: f32 = 2.3;
 /// 발코니로 띄우는 분수의 자리.
 pub const JETS: [[f32; 2]; 4] = [[-15.0, 7.0], [-15.0, -7.0], [15.0, 7.0], [15.0, -7.0]];
 
-pub(super) fn door() -> Vec3 {
+pub(crate) fn door() -> Vec3 {
     CENTER + Vec3::new(-32.0, 0.0, -10.5)
 }
 
-pub(super) fn build(l: &mut Level) {
+/// `room`은 이 층에서 무대의 번호다.
+pub(crate) fn build(l: &mut Level, room: usize) {
     let c = CENTER;
     let [long, wide] = HALF;
     l.stage_mut().center = Some(c);
@@ -70,7 +71,7 @@ pub(super) fn build(l: &mut Level) {
     let floor = l.floor_mut();
     floor.camps.push(c + Vec3::new(-31.0, 0.0, 3.0));
     floor.boss = Some(Boss::new(Place::Crystal, c + Vec3::new(-14.0, 1.7, 0.0), 1.4, 2700.0));
-    floor.reveals.push((super::floor::STAGE, View::fixed(c + Vec3::new(-50.0, 11.0, 7.0), c + Vec3::new(5.0, 3.0, 0.0))));
+    floor.reveals.push((room, View::fixed(c + Vec3::new(-50.0, 11.0, 7.0), c + Vec3::new(5.0, 3.0, 0.0))));
 }
 
 /// 골렘이 지금 싸우는 바닥의 높이.

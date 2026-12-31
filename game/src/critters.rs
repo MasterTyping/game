@@ -54,7 +54,7 @@ pub fn pick(place: Place, kind: EnemyKind, nth: usize) -> Species {
     let floor = match place {
         Place::Hub | Place::Garden | Place::Rooms | Place::Shop | Place::Roof | Place::Well | Place::Belfry => 0,
         Place::Clock => 1,
-        Place::Crystal => 2,
+        Place::Crystal | Place::Glass => 2,
         Place::Heart | Place::Throne => 3,
     };
     ALL[floor * 4 + usize::from(kind == EnemyKind::Spiky) * 2 + nth % 2]
