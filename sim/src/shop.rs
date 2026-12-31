@@ -831,6 +831,7 @@ impl World {
         }
         if ticks < beats.swap {
             self.coast();
+            crate::glass::puzzle::coast(self);
         }
         if ticks == beats.swap {
             let paused = self.menu;

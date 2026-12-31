@@ -21,8 +21,8 @@ fn every_road_is_drawn_underfoot() {
             let mut floor = level.floor.clone().unwrap();
             floor.visited[ROSE] = back;
             for (p, _) in roads(&floor, room).iter().flat_map(|line| along(&line[0], 0.9)) {
-                // 널 사이의 틈으로 빠지지 않게 세 자리에서 잰다.
-                let under = [Vec3::ZERO, Vec3::new(0.11, 0.0, 0.07), Vec3::new(-0.09, 0.0, 0.15)].into_iter().any(|off| near.iter().filter(|i| i.model.w_axis.truncate().distance(p) < 8.0).any(|i| {
+                // 널 사이의 틈으로 빠지지 않게 세 자리에서 잰다. 조각 방의 고리와 쪽은 원점이 방의 가운데에 있어 멀리까지 찾는다.
+                let under = [Vec3::ZERO, Vec3::new(0.11, 0.0, 0.07), Vec3::new(-0.09, 0.0, 0.15)].into_iter().any(|off| near.iter().filter(|i| i.model.w_axis.truncate().distance(p) < 18.0).any(|i| {
                     let to = i.model.inverse();
                     let (from, way) = (to.transform_point3(p + off + Vec3::Y * 0.6), to.transform_vector3(Vec3::NEG_Y));
                     let range = models.ranges[crate::shapes::packed(i.shape).unwrap().1].clone();

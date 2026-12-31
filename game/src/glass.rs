@@ -148,7 +148,8 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     for b in world.level.blocks.iter().filter(|b| b.look == Look::Crystal && b.half.y > 0.0) {
         pane(out, b.center - Vec3::Y * b.half.y, b.rot, [b.half.x, b.half.y * 2.0], beams.1);
     }
-    for lamp in beams.1 {
+    // 조각 방의 거울은 판과 함께 물에 잠긴다.
+    for lamp in beams.1.iter().filter(|l| room != PUZZLE || l.foot.y > puzzle::WATER) {
         mirror(out, world, lamp, lamp.feed.map(|k| beams.1[k - beams.0].glass()), time);
     }
     match room {
@@ -224,14 +225,15 @@ pub fn heap(out: &mut Vec<Instance>, kind: usize, at: Vec3, rot: Quat) {
     glass(out, bits, at, rot, Vec3::ONE, 0.5, 0.95);
 }
 
-/// 거울 하나와 거기로 드는 달빛, 거기서 나가는 빛. 되던지는 거울은 삼발이 없이 작다.
+/// 거울 하나와 거기로 드는 달빛, 거기서 나가는 빛. 붙박이로 되던지는 거울은 삼발이 없이 작다.
 fn mirror(out: &mut Vec<Instance>, world: &World, lamp: &Lamp, fed: Option<Vec3>, time: f32) {
     let (ahead, at) = (lamp.ray(), lamp.glass());
     let toward = (fed.unwrap_or(lamp.source) - at).normalize_or(Vec3::X);
     let normal = (ahead + toward).normalize_or(ahead);
     let rot = Quat::from_rotation_y(normal.x.atan2(normal.z)) * Quat::from_rotation_x(-normal.y.asin());
-    let size = if fed.is_some() { 0.55 } else { 1.0 };
-    if fed.is_none() {
+    let small = fed.is_some() && lamp.fixed();
+    let size = if small { 0.55 } else { 1.0 };
+    if !small {
         put(out, GlaStand, at, Quat::from_rotation_y(normal.x.atan2(normal.z)), Vec3::ONE);
     }
     put(out, GlaMirror, at, rot, Vec3::splat(size));
