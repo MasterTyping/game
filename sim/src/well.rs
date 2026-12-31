@@ -60,6 +60,8 @@ pub const STALL: [f32; 2] = [13.4, 210.0];
 pub const WINDOW: [f32; 4] = [-90.0, 13.5, 20.0, 4.2];
 /// 덮개가 풀려 다 떨어질 때까지의 틱.
 pub const FALL: u32 = 46;
+/// 해의 맞은편 각. 덮개는 이쪽부터 열린다.
+pub const SUN: f32 = 24.2;
 /// 나무 덮개 한 장의 폭. 첫 장은 해의 맞은편, 벽 위쪽에만 볕을 들인다.
 pub const LEAF: f32 = WALL * 2.0 / 5.0;
 
@@ -75,7 +77,7 @@ pub struct Works {
     /// 막 이기고 돌아왔다.
     came: bool,
     /// 비추는 차례: 1은 창, 2는 덮개.
-    scene: u8,
+    pub(crate) scene: u8,
     /// 두레박이 움직인 틱과, 끝에서 더 서 있을 틱. 처음 도는 틱에 시계를 맞춘다.
     gone: Option<u32>,
     rest: u32,
@@ -121,16 +123,17 @@ static LINES: LazyLock<[[Vec<Vec3>; 2]; 4]> = LazyLock::new(|| {
 });
 
 const SHOT: Shot = Shot { back: 6.5, up: 3.4, ahead: 5.0, aim: 1.0, lens: 64.0, solid: true };
-/// 이기고 돌아온 발코니에서는 우물 건너와 두레박의 밧줄을 내다본다.
-const ACROSS: Shot = Shot { back: 3.6, up: 3.0, ahead: 6.0, aim: -0.6, lens: 64.0, solid: true };
 
-/// 큰 창. 이길 때마다 늘 이 화면 하나다.
-const PANE: View = View::Rail { run: [Vec3::ZERO; 2], eye: [Vec3::new(24.0, 15.6, -10.2), Vec3::new(24.0, 15.6, -10.6)], look: [Vec3::new(24.0, 24.0, -60.0); 2], lens: 50.0 };
+/// 이기고 돌아온 문 위에서 우물 건너와 두레박의 밧줄을 내다본다. 등 뒤가 벽이라 눈은 문 위에 머물고 사람 쪽으로 고개를 돌린다.
+const ACROSS: View = View::Rail { run: [Vec3::new(12.0, 16.0, -4.0), Vec3::new(12.0, 16.0, 4.0)], eye: [Vec3::new(7.2, 20.2, -2.0), Vec3::new(7.2, 20.2, 2.0)], look: [Vec3::new(17.0, 16.0, -2.0), Vec3::new(17.0, 16.0, 2.0)], lens: 68.0 };
+
+/// 큰 창. 이길 때마다 늘 이 화면 하나다. 둘 다 멈춘 화면이라 흔들림을 줄인 설정에서도 비춘다.
+const PANE: View = View::Rail { run: [Vec3::ZERO; 2], eye: [Vec3::new(24.0, 15.6, -10.4); 2], look: [Vec3::new(24.0, 19.0, -60.0); 2], lens: 50.0 };
 /// 떨어지는 덮개에서 그 밧줄에 매인 두레박까지.
-const DROP: View = View::Rail { run: [Vec3::ZERO; 2], eye: [Vec3::new(20.0, 17.6, 4.0); 2], look: [Vec3::new(34.0, 47.0, 4.0), Vec3::new(31.0, 40.0, 4.0)], lens: 62.0 };
+const DROP: View = View::Rail { run: [Vec3::ZERO; 2], eye: [Vec3::new(20.0, 17.6, 4.0); 2], look: [Vec3::new(32.5, 43.0, 4.0); 2], lens: 62.0 };
 
 /// 이정표마다 옆에서 깨어나는 자리: 땅, 첫 문 앞, 돌아오는 문 앞.
-const CAMPS: [Vec3; 3] = [Vec3::new(11.5, 0.0, 0.6), Vec3::new(37.6, STOREY, 0.0), Vec3::new(10.6, STOREY * 2.0, -2.2)];
+const CAMPS: [Vec3; 3] = [Vec3::new(13.0, 0.0, 0.7), Vec3::new(37.6, STOREY, 0.0), Vec3::new(10.6, STOREY * 2.0, -2.2)];
 
 pub(crate) fn level() -> Level {
     let v = Vec3::new;
@@ -205,7 +208,7 @@ pub(crate) fn level() -> Level {
     let block = l.floor_mut().movers[0].block;
     (l.blocks[block].rot, l.blocks[block].center) = (turn(a), spot(r, a, high - 0.35));
 
-    l.shot(v(6.0, STOREY * 2.0 - 0.5, -4.2), v(14.8, STOREY * 3.0 - 1.0, 4.2), View::Chase { way: Way::Line(Vec3::X), shot: ACROSS });
+    l.shot(v(6.0, STOREY * 2.0 - 0.5, -4.2), v(14.8, STOREY * 3.0 - 1.0, 4.2), ACROSS);
     let walk = View::Chase { way: Way::Stairs(&*LINES), shot: SHOT };
     l.shot(v(0.0, -3.0, -24.0), v(48.0, 60.0, 24.0), walk);
     let wake = CAMPS[0] + Vec3::Y * RADIUS;
@@ -233,18 +236,16 @@ pub(crate) fn arrive(l: &mut Level, from: Place, won: bool) {
 pub(crate) fn step(w: &mut World) {
     stand(w);
     let open = w.party.cleared.contains(&Place::Roof);
-    let (tick, calm) = (w.tick, w.calm);
+    let tick = w.tick;
     let works = &mut w.level.floor_mut().well;
     let won = std::mem::take(&mut works.came) && open;
     let (scene, over) = (works.scene, w.reveal.is_none());
     if won {
-        works.fell = Some(if calm { tick } else { u32::MAX });
-        if !calm {
-            // 창에서 성과 마을을 먼저 보고, 이어서 풀려 떨어지는 덮개를 본다.
-            works.scene = 1;
-            w.reveal = Some((PANE, 0, [100, 120]));
-            w.cameras.iter_mut().for_each(|c| c.cut = true);
-        }
+        // 창에서 성과 마을을 먼저 보고, 이어서 풀려 떨어지는 덮개를 본다.
+        works.fell = Some(u32::MAX);
+        works.scene = 1;
+        w.reveal = Some((PANE, 0, [100, 120]));
+        w.cameras.iter_mut().for_each(|c| c.cut = true);
     } else if scene > 0 && over {
         works.scene = (scene + 1) % 3;
         if scene == 1 {
@@ -274,7 +275,7 @@ pub(crate) fn step(w: &mut World) {
         }
     }
     if landed == Some(tick) {
-        w.notify(Event::Cue(SLAM), spot(WALL - 3.0, 0.0, CROWN));
+        w.notify(Event::Cue(SLAM), spot(WALL - LEAF, SUN, CROWN - LEAF));
         w.notify(Event::Cue(LOOSE), spot(BUCKET[1], BUCKET[0], BUCKET[4]));
     }
 }
@@ -394,10 +395,21 @@ mod tests {
     fn every_camp_leads_to_the_door_and_the_ground() {
         for (players, camp, won) in [vec![0], vec![1], vec![0, 1]].into_iter().flat_map(|p| [0, 1, 2].map(|c| (p.clone(), c))).flat_map(|(p, c)| [false, true].map(|w| (p.clone(), c, w))) {
             let mut w = wake(&players, camp, 0.0, won);
+            let mut lost = [0; 2];
             let there = |w: &World| players.iter().all(|&i| if won { at(w, i).y < 1.0 } else { at(w, i).distance(door()) < DOOR_REACH });
             while !there(&w) && w.fade.is_none() {
                 w.step([w.bot(0), w.bot(1)]);
                 assert!(w.time() < 60 * 40, "{players:?} {camp} {won} {}", at(&w, players[0]));
+                for &i in &players {
+                    // 가슴이 화면의 가장자리에서 떨어져 담긴다. 갈라진 화면은 폭이 좁다.
+                    let (pose, wide) = (w.cameras[i].pose(), if players.len() == 2 { 1.1 } else { 16.0 / 9.0 });
+                    let (to, look) = (w.players[i].as_ref().unwrap().pos - pose.eye, (pose.target - pose.eye).normalize());
+                    let right = look.cross(Vec3::Y).normalize();
+                    let half = to.dot(look) * (pose.lens / 2.0).to_radians().tan() * 0.92;
+                    let seen = w.reveal.is_some() || to.dot(right).abs() < half * wide && to.dot(right.cross(look)).abs() < half;
+                    lost[i] = if seen { 0 } else { lost[i] + 1 };
+                    assert!(lost[i] < 10, "{players:?} {camp} {won} {} 화면 밖", at(&w, i));
+                }
             }
             assert_eq!(w.falls, 0);
         }
@@ -502,7 +514,7 @@ mod tests {
         }
     }
 
-    /// 이기고 돌아오면 늘 같은 창을 2초 비추고, 이어서 덮개가 떨어지는 것을 비춘다. 흔들림이 적은 설정에서는 비추지 않아도 덮개는 열려 있다.
+    /// 이기고 돌아오면 늘 같은 창을 2초 비추고, 이어서 덮개가 떨어지는 것을 비춘다. 흔들림이 적은 설정에서도 같다.
     #[test]
     fn a_win_opens_one_leaf() {
         let mut first = None;
@@ -524,7 +536,7 @@ mod tests {
                     assert!(*first.get_or_insert(pose) == pose && w.one_screen == (players == 2));
                 }
             }
-            assert!(if calm { pane + drop == 0 } else { (100..=121).contains(&pane) && (100..=131).contains(&drop) }, "{pane} {drop}");
+            assert!((100..=121).contains(&pane) && (100..=131).contains(&drop), "{pane} {drop}");
             assert!(w.reveal.is_none() && w.level.floor.as_ref().unwrap().well.fell.unwrap() < w.tick);
         }
     }

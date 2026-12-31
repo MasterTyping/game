@@ -941,7 +941,7 @@ impl World {
     /// 처음 들어선 방이면 그 방을 보여 주는 화면을 켠다.
     pub(crate) fn reveal(&mut self, room: usize) {
         let new = self.level.floor.as_ref().filter(|f| !f.visited[room]);
-        self.reveal = new.and_then(|f| f.reveals.iter().find(|r| r.0 == room)).map(|r| (r.1, 0, if self.place() == Place::Roof { DESCENT } else { REVEAL }));
+        self.reveal = new.and_then(|f| f.reveals.iter().find(|r| r.0 == room)).map(|r| (r.1, 0, if self.place().remade() { DESCENT } else { REVEAL }));
     }
 
     /// 놀이를 멈추지 않고 `ticks`동안 `view`를 비춘다. 싸우거나 회오리 밖에서 떠 있거나 적이 가까워 눈을 떼면 안 될 때와, 누군가 그 화면에 담기지 않을 때와, 흔들림이 적은 설정에서는 비추지 않고 `false`다.
@@ -1015,7 +1015,9 @@ impl World {
         // 멈춰 서서 둘러보지 않으면 곧 제 화면으로 돌아간다.
         let moving = self.players.iter().flatten().any(|p| p.held.stick.length() > TILT);
         let opening = self.reveal.is_some_and(|r| r.2 == DESCENT && r.1 + 1 < DESCENT[1]);
-        self.reveal = self.reveal.map(|(view, ticks, most)| (view, ticks + 1, most)).filter(|&(_, ticks, most)| !self.calm && ticks < most[usize::from(!moving)]);
+        // 우물 마당의 이긴 장면은 화면이 멈춰 있다.
+        let held = self.level.floor.as_ref().is_some_and(|f| f.well.scene > 0);
+        self.reveal = self.reveal.map(|(view, ticks, most)| (view, ticks + 1, most)).filter(|&(_, ticks, most)| (!self.calm || held) && ticks < most[usize::from(!moving)]);
         // 종루에서 내려오다 말고 걷기 시작하면, 지붕을 뚫고 미끄러지지 않고 바로 등 뒤로 바뀐다.
         if opening && self.reveal.is_none() {
             self.cameras.iter_mut().for_each(|c| c.cut = true);
