@@ -359,6 +359,8 @@ pub struct Grind {
     pub on: bool,
     pub duck: bool,
     pub lean: f32,
+    /// 옆 가닥으로 넘어가는 공중제비에서 지난 틱과 이번 틱에 남은 바퀴. 오른쪽이 +다.
+    pub flip: [f32; 2],
 }
 
 impl Player {

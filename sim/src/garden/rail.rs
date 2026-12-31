@@ -101,6 +101,9 @@ const BEHIND: Vec3 = Vec3::new(0.0, 4.3, 8.4);
 /// 뛰는 빠르기와 떨어지는 가속. 빠르기 15에서 12m를 난다.
 const HOP: f32 = 10.4;
 const FALL: f32 = 26.0;
+/// 옆 가닥으로 공중제비를 돌아 넘어가는 틱과, 그동안 몸을 끌어내리는 가속. 70cm쯤 뜬다.
+const SWAP: u32 = 24;
+const TUCK: f32 = 36.0;
 /// 내려서기 직전에 누른 점프를 기억하는 틱과, 끊긴 끝에서 눈감아 주는 거리.
 const BUFFER: u32 = 9;
 const MERCY: f32 = 0.7;
@@ -119,6 +122,10 @@ pub struct Rider {
     pub side: f32,
     pub high: f32,
     up: f32,
+    /// 가닥을 넘어가는 데 남은 틱과 바퀴, 그동안 뜬 높이와 빠르기.
+    swap: u32,
+    flip: f32,
+    hover: [f32; 2],
     pub duck: bool,
     jump: u32,
     pub lost: u32,
@@ -308,6 +315,7 @@ impl World {
         let press = |f: fn(&Input) -> bool| ready && f(&input) && !f(&before);
         let turn = if ready && tilt(input.stick.x) != tilt(before.stick.x) { tilt(input.stick.x) } else { 0 };
         r.grace = r.grace.saturating_sub(1);
+        let mut spun = 0.0;
         if r.lost > 0 {
             r.lost -= 1;
             r.up -= FALL * DT;
@@ -318,22 +326,56 @@ impl World {
                 p.prev_pos = p.pos;
             }
         } else {
-            r.lane = (r.lane + turn).clamp(0, 2);
-            let off = r.lane as f32 - 1.0 - r.side;
-            r.side += off * 0.2;
+            let low = input.roll || input.stick.y < -0.5;
             let stands = r.high <= 0.0;
+            let to = (r.lane + turn).clamp(0, 2);
+            if to != r.lane {
+                (r.lane, r.swap) = (to, SWAP);
+                // 숙인 채로는 돌지 않고 미끄러져 넘어간다. 도는 중에 또 누르면 남은 바퀴에 더한다.
+                if !low {
+                    r.flip += turn as f32;
+                    if stands {
+                        let time = SWAP as f32 * DT;
+                        r.hover[1] = TUCK * time / 2.0 - r.hover[0] / time;
+                    }
+                    cue = Some(6);
+                }
+            }
+            spun = r.flip;
+            let off = r.lane as f32 - 1.0 - r.side;
+            if r.swap > 0 {
+                // 넘어가는 것은 앞에서 빠르고, 도는 것은 고르다.
+                r.side += off * (2.0 / r.swap as f32).min(1.0);
+                r.flip -= r.flip / r.swap as f32;
+                r.swap -= 1;
+            } else {
+                r.side += off;
+            }
+            let hung = r.hover[0] > 0.0 || r.hover[1] > 0.0;
+            if hung {
+                r.hover[1] -= TUCK * DT;
+                r.hover[0] += r.hover[1] * DT;
+                if r.hover[0] <= 0.0 || r.swap == 0 {
+                    r.hover = [0.0; 2];
+                    cue = Some(12);
+                }
+            }
             r.jump = if press(|i| i.jump) { BUFFER } else { r.jump.saturating_sub(1) };
             if stands && r.jump > 0 {
-                (r.up, r.jump) = (HOP, 0);
+                // 도는 중에 뛰면 뜬 데서 이어 뛴다.
+                (r.up, r.jump, r.high, r.hover) = (HOP, 0, r.hover[0], [0.0; 2]);
                 cue = Some(6);
             }
-            let low = input.roll || input.stick.y < -0.5;
             // 떠서 숙이면 얼른 내려온다.
             r.up -= FALL * if low && !stands && r.up < HOP * 0.6 { 2.4 } else { 1.0 } * DT;
             r.high += r.up * DT;
             if r.high <= 0.0 {
                 (r.high, r.up) = (0.0, 0.0);
                 cue = cue.or((!stands).then_some(12));
+                if !stands && r.flip != 0.0 {
+                    // 다 돌기 전에 레일에 닿으면 튀어 올라 마저 돈다.
+                    r.hover[1] = TUCK * r.swap as f32 * DT / 2.0;
+                }
             }
             r.duck = low && r.high < 0.6;
             let lane = (r.side.round() + 1.0) as usize;
@@ -346,24 +388,25 @@ impl World {
                 cue = Some(7);
             }
             let hit = course.snags.iter().any(|(from, lanes, snag)| lanes[lane] && match snag {
-                Snag::Gap(long) => r.high <= 0.0 && (from + MERCY..from + long - MERCY).contains(&far),
+                Snag::Gap(long) => r.high <= 0.0 && r.hover[0] <= 0.0 && (from + MERCY..from + long - MERCY).contains(&far),
                 Snag::Thorn => (far - from).abs() < 0.7,
                 Snag::Beam => (far - from).abs() < 0.5 && !r.duck,
                 Snag::Grille => (far - from).abs() < 0.4 && !open[course.grille(*from)][lane / 2],
             });
             if hit && r.grace == 0 && ready {
                 (r.lost, r.up, r.duck) = (LOST, 5.0, false);
+                (r.high, r.hover, r.flip, spun) = (r.high + r.hover[0], [0.0; 2], 0.0, 0.0);
                 r.slips += 1;
                 cue = Some(8);
             }
         }
-        let rail = course.at(far, r.side) + Vec3::Y * (RADIUS + r.high);
+        let rail = course.at(far, r.side) + Vec3::Y * (RADIUS + r.high + r.hover[0]);
         let part = (r.age as f32 / LEAP as f32).min(1.0);
         p.pos = if part < 1.0 { r.from.lerp(rail, part) + Vec3::Y * 2.6 * 4.0 * part * (1.0 - part) } else { rail };
         p.vel = (p.pos - p.prev_pos) / DT;
         p.facing = course.way(far).with_y(0.0).normalize();
-        let on = part >= 1.0 && r.high <= 0.0 && r.lost == 0;
-        p.grind = Some(crate::Grind { on, duck: r.duck, lean: (r.lane as f32 - 1.0 - r.side).clamp(-1.0, 1.0) });
+        let on = part >= 1.0 && r.high <= 0.0 && r.hover == [0.0; 2] && r.lost == 0;
+        p.grind = Some(crate::Grind { on, duck: r.duck, lean: (r.lane as f32 - 1.0 - r.side).clamp(-1.0, 1.0), flip: [spun, r.flip] });
         if r.lost > 0 || r.grace > 0 {
             p.invulnerable = p.invulnerable.max(2 + r.grace);
         }
@@ -495,6 +538,27 @@ pub(super) mod tests {
             }
             assert!(w.fade.is_none() && w.level.floor.as_ref().unwrap().passages[2].used);
             assert!(w.falls == 0 && w.faints == 0);
+        }
+    }
+
+    /// 옆 가닥으로는 공중제비를 한 바퀴 돌아 넘어가 다시 레일을 탄다. 숙인 채로는 돌지 않는다.
+    #[test]
+    fn a_rider_flips_to_the_next_rail() {
+        for low in [false, true] {
+            let mut w = go(&[0]);
+            (0..LEAP + 6).for_each(|_| w.step([Input { roll: low, ..Input::IDLE }, Input::IDLE]));
+            let was = w.trip().unwrap().riders[0].lane;
+            let by = if was == 2 { -1 } else { 1 };
+            let (mut top, mut spun) = (0.0f32, 0.0);
+            for _ in 0..SWAP + 2 {
+                w.step([Input { stick: glam::Vec2::X * by as f32, roll: low, ..Input::IDLE }, Input::IDLE]);
+                let g = w.players[0].as_ref().unwrap().grind.unwrap();
+                spun += g.flip[0] - g.flip[1];
+                top = top.max(w.trip().unwrap().riders[0].hover[0]);
+            }
+            let (r, g) = (w.trip().unwrap().riders[0], w.players[0].as_ref().unwrap().grind.unwrap());
+            assert!(r.lane == was + by && (r.side - r.lane as f32 + 1.0).abs() < 1e-3 && g.on && g.flip == [0.0; 2]);
+            assert!(if low { spun == 0.0 && top == 0.0 } else { (spun - by as f32).abs() < 1e-3 && (0.5..0.9).contains(&top) }, "{low} {spun} {top}");
         }
     }
 

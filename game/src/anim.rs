@@ -1051,7 +1051,7 @@ impl Animator {
 
         self.crouch += (f32::from(u8::from(p.grind.is_some_and(|g| g.duck))) - self.crouch) * 0.3;
         let state = if let Some(g) = p.grind {
-            if g.on { State::Grind } else { State::Air }
+            if g.flip != [0.0; 2] { State::Curl } else if g.on { State::Grind } else { State::Air }
         } else if p.sliding.is_some() {
             State::Slide
         } else if p.kicking() {

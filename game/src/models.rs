@@ -1808,10 +1808,10 @@ fn player(
     let cat = look.beast && i == 0;
     if cat {
         // 네 발로 달리므로 구르거나 기울지 않는다.
-    } else if let Some(g) = p.grind.filter(|g| g.on) {
-        // 비탈을 따라 눕고, 옮겨 가는 쪽으로 기울며 옆으로 선다.
-        let slope = p.vel.y.atan2(p.vel.with_y(0.0).length()).clamp(-0.8, 0.8);
-        rot *= Quat::from_rotation_x(slope) * Quat::from_rotation_z(-0.4 * g.lean) * Quat::from_rotation_y(0.85);
+    } else if let Some(g) = p.grind.filter(|g| g.on || g.flip != [0.0; 2]) {
+        // 비탈을 따라 눕고 옆으로 선다. 옆 가닥으로는 그쪽으로 한 바퀴 돌며 넘어간다.
+        let slope = world.trip().map_or(0.0, |t| t.course.way(t.far).y.asin()).clamp(-0.8, 0.8);
+        rot *= Quat::from_rotation_x(slope) * Quat::from_rotation_z(-0.4 * g.lean + TAU * (g.flip[0] + (g.flip[1] - g.flip[0]) * t)) * Quat::from_rotation_y(0.85);
     } else if p.sliding.is_some() {
         // 손과 발이 벽에 닿아 있다.
     } else if p.kicking() {
@@ -1846,7 +1846,7 @@ fn player(
     let busy = look.beast || look.palms || p.hook.is_some() || (i == 0 && world.level.crates.iter().any(|c| c.held));
     let held = (!busy || i == 0 && !look.beast).then(|| model * skeleton.weapon(&look));
     // 몸이 도는 동안에는 공격이 무기를 따라 돌지 않게 몸 가운데서 나온다.
-    let spinning = p.rolling || p.flip > 0;
+    let spinning = p.rolling || p.flip > 0 || p.grind.is_some_and(|g| g.flip != [0.0; 2]);
     let ring = held.filter(|_| !spinning && !busy).map_or(pos, |held| animator.mouth().map_or(held.transform_point3(RING), |at| pos + face * at));
     // 맞은 순간에는 붉게 달아오르고, 그 뒤 무적인 동안 깜박인다.
     let paused = world.paused();
