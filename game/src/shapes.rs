@@ -1427,6 +1427,7 @@ pub enum Shape {
     DruStool,
     DruStoolNew,
     DruChips,
+    DruLantern,
     // 당직 숙소
     // 종탑과 내리막
     SloRoof,

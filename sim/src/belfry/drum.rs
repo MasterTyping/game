@@ -10,7 +10,7 @@ use std::sync::LazyLock;
 
 use glam::Vec3;
 
-use super::{DRUM, IN, RADIUS, SHAFT, WALL, between, bridge, cross, deck, leap, line, meet, polar, shell, spot, turn};
+use super::{DRUM, IN, RADIUS, SHAFT, WALL, between, bridge, cross, deck, leap, line, polar, shell, spot, turn};
 use crate::camera::{Shot, View, Way};
 use crate::clock::arbor::{self, Arbor, COCKED, Lone, Turn};
 use crate::level::{Block, Level, Look, SwitchKind};
@@ -54,7 +54,7 @@ const TRAVEL: f32 = RISE * (TEETH - 1) as f32 + LIFT;
 pub const FLOOR: f32 = 21.0;
 pub const CLOTH: (f32, [f32; 2], [f32; 2]) = (13.65, [20.2, 24.4], [90.0, 270.0]);
 /// 벽에 붙은 등 자리의 각과 높이.
-pub const PERCHES: [[f32; 2]; 5] = [[218.0, 16.2], [252.0, 17.0], [306.0, 17.6], [338.0, 17.6], [128.0, 16.6]];
+pub const PERCHES: [[f32; 2]; 5] = [[216.0, 16.4], [250.0, 17.2], [292.0, 17.8], [326.0, 17.8], [128.0, 16.6]];
 
 /// 문을 누르는 돌의 가운데 반지름, 반쪽의 절반 크기, 갈라지며 벌어지는 거리.
 pub const STONE: (f32, Vec3, f32) = (19.6, Vec3::new(0.75, 1.0, 0.62), 1.3);
@@ -265,8 +265,9 @@ pub(crate) fn level(l: &mut Level) {
     let works = &mut l.floor_mut().belfry.drum;
     (works.set, works.combs, works.halves) = (set, combs, halves);
 
-    meet(l, DRUM, 3);
     let v = |x: f32, y: f32, z: f32| spot(DRUM, 0.0, 0.0, 0.0) + Vec3::new(x, y, z);
+    // 돌 앞에서는 둘이 한 화면으로 돌과 두 메를 본다.
+    l.both(v(12.8, 20.5, -6.0), v(22.0, 26.0, 6.0), View::Chase { way: Way::Hub(spot(DRUM, 25.0, 0.0, FLOOR)), shot: Shot { back: 9.0, up: 2.6, ahead: 10.0, aim: 4.1, ..IN } });
     // 숙소의 마루에서는 문을, 다리에서는 통을, 통에서는 이가 감아 오르는 쪽을 본다. 이에서 뛰어도 화면이 돌지 않게 마루의 상자는 이가 닿는 원을 비켜 간다.
     for [x0, z0, x1, z1] in [[13.3, -21.0, 21.0, 21.0], [0.5, -21.0, 13.3, -13.3], [0.5, 13.3, 13.3, 21.0], [9.6, -13.3, 13.3, -9.6], [9.6, 9.6, 13.3, 13.3]] {
         l.shot(v(x0, 19.3, z0), v(x1, 28.4, z1), View::Chase { way: Way::Hub(spot(DRUM, 24.0, 0.0, FLOOR)), shot: SHOT });
@@ -363,7 +364,7 @@ pub(crate) fn step(w: &mut World) {
         let drum = &mut w.level.floor_mut().belfry.drum;
         drum.split += 1;
         // 당목의 분신이 위에서 나무를 두드린다.
-        if drum.split == 80 {
+        if drum.split == 45 {
             tell(w, ABOVE, spot(DRUM, 12.0, 60.0, 29.0));
         }
         cross(w, DRUM);

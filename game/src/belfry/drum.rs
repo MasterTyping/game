@@ -43,6 +43,7 @@ pub const PARTS: &[(Shape, &str)] = &[
     (DruStool, "DruStool"),
     (DruStoolNew, "DruStoolNew"),
     (DruChips, "DruChips"),
+    (DruLantern, "DruLantern"),
 ];
 
 /// 태엽의 기둥 넷. 앞의 둘은 다리에, 뒤의 둘은 돌 옆에 있고 둘씩 1P와 2P의 것이다. (반지름, 각, 높이)
@@ -52,6 +53,8 @@ const PIVOT: f32 = 2.95;
 const SWING: [f32; 2] = [0.95, -0.02];
 /// 이웃 방에서 본 통이 멎은 자리.
 const IDLE: f32 = 0.17;
+/// 등을 매단 이.
+const HUNG: [usize; 5] = [1, 3, 5, 7, 9];
 const DUST: u32 = 0x8a7f6c;
 
 /// 움직이지 않는 것.
@@ -122,11 +125,11 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     let combs = works.combs.map(|n| LOW + CLEAR + slide(n) * travel);
     machine(out, DRUM, value, combs);
 
-    // 등을 단 이. 낮은 데에서 올려다보아도 이가 감아 오르는 줄이 보인다.
-    for n in [1, 4, 7, 9] {
+    // 이의 밑에 매단 등. 낮은 데에서 올려다보아도 이가 감아 오르는 줄이 보인다.
+    for n in HUNG {
         let at = lantern(n, value);
-        put(out, VilLampGlass, at - Vec3::Y * 1.75, turn(angle(n, value)), Vec3::ONE);
-        worn::fire(out, at, 0.17, 1.0, time, n as u32 * 5 + 90);
+        put(out, DruLantern, at + Vec3::Y * 0.52, turn(angle(n, value)), Vec3::ONE);
+        worn::fire(out, at - Vec3::Y * 0.04, 0.13, 1.0, time, n as u32 * 5 + 90);
     }
     // 긁개가 이를 훑는 동안 살의 끝에서 돌가루가 흘러내린다.
     for (k, (a, tip)) in COMBS.into_iter().zip(combs).enumerate() {
@@ -209,9 +212,9 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     }
 }
 
-/// `n`번 이의 바깥 귀에 매단 등.
+/// `n`번 이의 바깥 귀 밑에 매단 등의 불. 이 위는 긁개가 훑고 지나므로 밑에 달았다.
 fn lantern(n: usize, value: f32) -> Vec3 {
-    spot(DRUM, 12.7, angle(n, value) + 10.5, height(n) + 0.35)
+    spot(DRUM, 12.3, angle(n, value) + 8.0, height(n) - 0.9)
 }
 
 /// 이 방의 떠도는 빛. 도는 등과, 문 위의 창에서 돌로 내리는 안개 낀 볕이다.
@@ -220,9 +223,11 @@ pub fn glow(world: &World, t: f32, lamps: &mut Vec<Lamp>) {
     let set = &floor.sets[floor.belfry.drum.set];
     let value = set.was + (set.value - set.was) * t;
     let warm = Vec3::new(1.0, 0.66, 0.32);
-    lamps.extend([1, 4, 7, 9].map(|n| Lamp { at: lantern(n, value) + Vec3::Y * 0.3, radius: 8.0, color: warm * 5.0, seed: n as f32 }));
+    lamps.extend(HUNG.map(|n| Lamp { at: lantern(n, value) - Vec3::Y * 0.2, radius: 11.0, color: warm * 11.0, seed: n as f32 }));
+    // 벽의 턱에 세운 등은 통을 비추라고 심지를 돋운 것이라 멀리까지 닿는다.
+    lamps.extend(PERCHES.into_iter().chain([[169.5, 14.0]]).map(|[a, y]| Lamp { at: spot(DRUM, 18.6, a, y + 2.2), radius: 17.0, color: warm * 26.0, seed: a }));
     let day = Vec3::new(0.80, 0.90, 1.0);
-    lamps.push(Lamp { at: spot(DRUM, 16.5, 0.0, FLOOR + 6.0), radius: 17.0, color: day * 26.0, seed: 0.0 });
+    lamps.push(Lamp { at: spot(DRUM, 16.5, 0.0, FLOOR + 6.0), radius: 19.0, color: day * 42.0, seed: 0.0 });
 }
 
 const fn note(voice: &'static crate::sound::Voice, at: f32, len: f32, from: f32, to: f32, gain: f32) -> Note {

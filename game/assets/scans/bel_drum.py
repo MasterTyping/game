@@ -34,6 +34,12 @@ def dusty(m, seed, low=0.2, high=0.9):
     return m
 
 
+def scoured(m, much=1.7):
+    """돌가루에 문질려 벗겨진 나무. 등불에 결이 드러나게 밝다."""
+    m.c = np.clip(m.c * (much, much * 0.97, much * 0.90), 0, 1)
+    return m
+
+
 def hoop(y, r=RADIUS, tall=0.20, thick=0.06):
     return turned([(y - tall / 2, r - 0.04), (y - tall / 2, r + thick), (y + tall / 2, r + thick), (y + tall / 2, r - 0.04)], "Iron", 48)
 
@@ -67,7 +73,7 @@ def barrel():
         r, y = foot[0] + (tip[0] - foot[0]) * f, foot[1] + (tip[1] - foot[1]) * f
         m.append(turned([(y + 0.02, r + 0.10), (y + 0.10, r + 0.10), (y + 0.18, r - 0.10), (y + 0.06, r - 0.06)], "Iron", 40))
     m.append(turned([(tip[1] - 0.1, 1.0), (tip[1] + 0.30, 0.92), (tip[1] + 0.42, 0.62), (tip[1] + 0.42, 0.3)], "Brass", 32))
-    return dusty(b.finish(v_refined(m, 1.7), 2300), 2301, 0.3, 1.0)
+    return scoured(dusty(b.finish(v_refined(m, 1.7), 2300), 2301, 0.3, 1.0), 1.9)
 
 
 def v_refined(m, size):
@@ -87,7 +93,7 @@ def tread(a0, a1, seed):
     for q in (a0, a1):
         m.append(beam(at(r0 + 0.3, q, -0.05), at(r1 + 0.02, q, -0.05), 0.12, 0.16, "Iron", detail=1))
     m += [beam(at(r1 + 0.03, x, -0.13), at(r1 + 0.03, y, -0.13), 0.07, 0.30, "Iron", detail=0) for x, y in zip(np.arange(a0, a1 - 0.1, 6), np.arange(a0 + 6, a1 + 0.1, 6))]
-    m = b.wooden(m, seed, 0.42)
+    m = scoured(b.wooden(m, seed, 0.42))
     # 긁개의 살이 지나간 골. 살 사이에는 가루가 남는다.
     r = np.hypot(m.p[..., 0], m.p[..., 2])
     up = b.ease(0.6, 0.9, m.n[..., 1])
@@ -188,6 +194,9 @@ def half_stone(side):
     # 정 자국과, 들어 옮기던 쇠고리
     extra = [hung(v.hoop(0.16, 0.055), 0, 0, 0).move(-0.25, 0, 0).spin(90).move(-0.83, 1.35, side * 0.12), block(0.10, 0.18, 0.18, "Iron").move(-0.82, 1.52, side * 0.12)]
     m = b.finish([m] + extra, 2362)
+    line = b.ease(0.05, 0.0, np.abs(np.abs(m.p[..., 2]) - 0.36)) + b.ease(0.05, 0.0, np.abs(m.p[..., 1] - 1.55))
+    m = m.tint(1.32, 1.20, 0.98)
+    g.blend(m, np.clip(line, 0, 1) * 0.55 * (np.abs(m.n[..., 0]) > 0.5), (0.70, 0.34, 0.22))  # 켤 자리를 그은 붉은 먹줄
     g.blend(m, b.ease(0.8, 1.0, cut_of(m, side, d)) * 0.85, (1.5, 1.44, 1.32))
     m.c = np.clip(m.c, 0, 1)
     return m
@@ -277,11 +286,20 @@ def chips():
     return dusty(b.finish(m, 2440), 2441, 0.1, 0.8)
 
 
+def lantern():
+    """이의 밑에 매단 등. 고리가 원점이고 불은 y -0.52에 앉는다."""
+    m = [v.bar((0, 0.06, 0), (0, -0.16, 0), 0.03, "Iron"), v.hoop(0.05, 0.02).move(0, -0.18, 0)]
+    m += [turned([(-0.32, 0.17), (-0.22, 0.03), (-0.20, 0.0)], "Iron", 10), turned([(-0.34, 0.0), (-0.34, 0.18), (-0.31, 0.18)], "Iron", 10)]
+    m += [v.bar(at(0.14, q, -0.33), at(0.12, q, -0.72), 0.022, "Iron") for q in range(0, 360, 60)]
+    m += [turned([(-0.78, 0.0), (-0.78, 0.12), (-0.72, 0.15), (-0.69, 0.15), (-0.69, 0.0)], "Iron", 10), turned([(-0.69, 0.0), (-0.69, 0.05), (-0.58, 0.045), (-0.57, 0.0)], "Oak", 8).tint(1.5, 1.4, 1.1)]
+    return b.oiled(join(m), 2450, 0.3)
+
+
 MODELS = {
     "DruBarrel": barrel, "DruTooth": lambda: tread(-SPREAD, SPREAD, 2310), "DruToothB": lambda: tread(-SPREAD, SPREAD, 2314), "DruShelf": lambda: tread(*SHELF, 2317),
     "DruComb": comb, "DruRail": rail, "DruWeight": weight, "DruCloth": lambda: cloth(2345), "DruClothB": lambda: cloth(2348), "DruSill": sill,
     "DruStoneL": lambda: half_stone(-1), "DruStoneR": lambda: half_stone(1), "DruChisel": chisel, "DruMaul": maul, "DruPost": post, "DruShutter": shutter, "DruTrack": track,
-    "DruStool": lambda: stool(False, 2420), "DruStoolNew": lambda: stool(True, 2430), "DruChips": chips,
+    "DruStool": lambda: stool(False, 2420), "DruStoolNew": lambda: stool(True, 2430), "DruChips": chips, "DruLantern": lantern,
 }
 
 if __name__ == "__main__":
