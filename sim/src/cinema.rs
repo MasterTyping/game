@@ -600,7 +600,12 @@ impl World {
             };
             take([Vec3::new(side * turn, 0.10, far * 1.12), Vec3::new(side * turn * 0.8, 0.06, far * 0.94)], [48.0, 45.0], 420)
         };
-        Some(self.place_eye(take, None, true, &around(take, &[0.0, 0.35, 0.8, 1.4])))
+        let shot = self.place_eye(take, None, true, &around(take, &[0.0, 0.35, 0.8, 1.4]));
+        if person && self.place().remade() && shot.eye[1].z < 1.2 {
+            // 곁에 선 짝과 물건에 다 막히면 얼굴에 파묻히지 않고 물러나 둘을 함께 담는다.
+            return Some(self.heroes_shot(body, 420, |t| t));
+        }
+        Some(shot)
     }
 
     /// 앞에 적은 자리부터 벽에 막히지 않는 첫 자리. 다 막히면 가장 트인 자리에서 다가간다.

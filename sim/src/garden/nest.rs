@@ -391,7 +391,7 @@ mod tests {
     use crate::boss::Prop;
     use crate::boss::tests::{arena, leaves_a_way_out};
     use crate::roof::{ridge, tests::wake};
-    use crate::rpg::{ELEMENTS, Skill};
+    use crate::rpg::{ELEMENTS, Element, Skill};
     use crate::{RADIUS, State};
 
     /// `phase`단계에서 너새가 막 `act`를 시작한 싸움. 사람들은 다치지 않는다.
