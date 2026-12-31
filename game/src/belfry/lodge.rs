@@ -192,7 +192,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
 /// 매단 등의 빛. 화면이 가까운 열 개만 켜므로 놋쇠 자리와 문과 당목의 놋쇠 곁에 하나씩만 둔다.
 pub fn lights(world: &World) -> impl Iterator<Item = Lamp> {
     let here = world.place() == Place::Belfry && world.room() == Some(LODGE);
-    let all = [(16.4, 153.0, UP - 1.6, 11.0, 22.0), (16.4, -153.0, UP - 1.6, 11.0, 22.0), (18.6, 180.0, UP + 3.0, 14.0, 40.0), (14.3, -9.0, FLOOR + 2.6, 9.0, 8.0)];
+    let all = [(16.0, 152.0, UP - 2.2, 14.0, 52.0), (16.0, -152.0, UP - 2.2, 14.0, 52.0), (18.6, 180.0, UP + 3.0, 14.0, 40.0), (14.3, -9.0, FLOOR + 2.6, 9.0, 8.0)];
     all.into_iter().filter(move |_| here).map(|(r, a, y, radius, power)| {
         let at = spot(LODGE, r, a, y);
         Lamp { at, radius, color: Vec3::new(1.0, 0.68, 0.36) * power, seed: at.x + at.z }
