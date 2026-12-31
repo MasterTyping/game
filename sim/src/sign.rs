@@ -48,6 +48,8 @@ pub struct Sign {
     pub hit_at: u32,
     last: Option<usize>,
     relay: u32,
+    /// 떨어질 때 돌지 않는 화면이 볼 쪽. 가운데에 선 것이 사람과 상을 가리지 않는다.
+    pub(crate) view: Vec3,
 }
 
 impl World {
@@ -106,6 +108,7 @@ impl World {
         let west = floor.span(floor.room(home))[0];
         let near = |p: &Vec3| p.with_y(0.0).distance_squared(home.with_y(0.0));
         let from = self.players.iter().flatten().filter(|p| p.active() && p.pos.x > west + 1.0).map(|p| p.pos).min_by(|a, b| near(a).total_cmp(&near(b)))?;
+        let floor_center = floor.stage.center;
         // 진 보스가 아직 서 있으면 화면에서 옆으로 비켜 떨어져야 가려지지 않는다.
         let clear = |spot: &Vec3| (spot.x - boss.pos.x).abs() > boss.radius + 2.5;
         // 위에 다른 단이 있으면 밑에서 칠 수 없다.
@@ -115,7 +118,9 @@ impl World {
         };
         // 뛰거나 날면서 이겼어도 발밑의 바닥과 견준다.
         let floor_y = foot(from)?.y;
-        let flat = |spot: &Vec3| (spot.y - floor_y).abs() < 0.5 && spot.x > west + 1.5 && self.level.firm(*spot);
+        // 너새의 무대에서는 가운데의 돌 밑동에 걸치지 않는다.
+        let bare = |spot: &Vec3| floor.place != crate::castle::Place::Roof || floor.stage.posts.iter().all(|(c, r)| (*spot - *c).with_y(0.0).length() > r + 1.5);
+        let flat = |spot: &Vec3| bare(spot) && (spot.y - floor_y).abs() < 0.5 && spot.x > west + 1.5 && self.level.firm(*spot);
         let around = |reach: f32| {
             let spots = (0..8).filter_map(|n| foot(from + glam::Quat::from_rotation_y(n as f32 * std::f32::consts::FRAC_PI_4) * Vec3::X * reach));
             spots.filter(flat).filter(clear).min_by(|a, b| near(a).total_cmp(&near(b)))
@@ -123,8 +128,26 @@ impl World {
         let spot = around(3.0).or_else(|| around(6.0)).or_else(|| foot(home)).or_else(|| foot(from))?;
         let pos = spot + Vec3::Y * HIGH;
         self.notify(Event::Whistle, pos);
-        Some(Sign { pos, prev_pos: pos, foot: spot.y, rise: 0.0, ticks: 0, hits: 0, prize: self.prize(0), hit_at: 0, last: None, relay: 0 })
+        let spots: Vec<Vec3> = self.players.iter().flatten().map(|p| p.pos).chain([spot]).collect();
+        let view = floor_center.map_or(Vec3::X, |c| clearest(c, &spots));
+        Some(Sign { view, pos, prev_pos: pos, foot: spot.y, rise: 0.0, ticks: 0, hits: 0, prize: self.prize(0), hit_at: 0, last: None, relay: 0 })
     }
+}
+
+/// 둥근 무대의 가운데 `c`에 선 것이 `spots`를 가장 덜 가리는 쪽. 비슷하면 늘 보던 동쪽에 가깝다.
+fn clearest(c: Vec3, spots: &[Vec3]) -> Vec3 {
+    let cost = |dir: Vec3| {
+        let hidden = spots.iter().map(|&p| {
+            let to = (c - p).with_y(0.0);
+            let near = to.dot(-dir).max(0.0);
+            (6.0 - (to + dir * near).length()).max(0.0)
+        });
+        // 멀리 떨어진 둘은 앞뒤가 아니라 옆으로 벌려 본다.
+        let deep = spots.iter().map(|p| p.dot(dir));
+        let spread = deep.clone().fold(f32::MIN, f32::max) - deep.fold(f32::MAX, f32::min);
+        hidden.sum::<f32>() + 0.15 * spread + 0.3 * dir.angle_between(Vec3::X)
+    };
+    (0..24).map(|n| glam::Quat::from_rotation_y(n as f32 * std::f32::consts::TAU / 24.0) * Vec3::X).min_by(|a, b| cost(*a).total_cmp(&cost(*b))).unwrap()
 }
 
 #[cfg(test)]

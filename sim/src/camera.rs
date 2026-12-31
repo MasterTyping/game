@@ -1002,6 +1002,11 @@ impl World {
         let slow = if self.calm { CALM } else { 1.0 };
         // `render.rs`에서 그리는 화면의 비율. 좁거나 납작하면 시야를 맞춰 넓히고 좁힌다.
         let wide = if self.solo() || self.one_screen { 16.0 / 9.0 } else if self.stacked() { 2.2 } else { 1.1 };
+        // 너새를 이기고 떨어지는 상. 돌지 않는 화면은 그때 한 번, 가운데의 권양대가 가리지 않는 쪽으로 바꾼다.
+        let spoil = floor.filter(|f| f.place == Place::Roof).and_then(|f| f.sign.as_ref());
+        if self.calm && spoil.is_some_and(|s| s.ticks == 1) {
+            self.cameras.iter_mut().for_each(|c| c.cut = true);
+        }
         for i in 0..2 {
             let Some(p) = &self.players[i] else { continue };
             // 옮겨 다니는 무대에서는 자리마다 화면이 다르다. 건너가는 동안에는 가야 할 자리를 보는 보통 화면이다.
@@ -1034,7 +1039,7 @@ impl World {
             let mut body = (spot(p) + lean, lead(p), moving);
             let ahead = self.level.view(self.level.progress(here));
             let stage = match floor {
-                Some(f) if self.calm && f.stage.center.is_some() && f.place == Place::Roof => View::line(ahead, NEST),
+                Some(f) if self.calm && f.stage.center.is_some() && f.place == Place::Roof => View::line(spoil.map_or(ahead, |s| s.view), NEST),
                 // 둥근 무대는 돌지 않으면 등 뒤의 보스가 안 보이므로 높이 올라간다.
                 Some(f) if self.calm && f.stage.center.is_some() => View::tilted(ahead),
                 // 흔들림이 적은 설정에서는 돌지 않는다.
@@ -1054,7 +1059,8 @@ impl World {
                 None => View::line(ahead, STAGE),
             };
             // 흔들림이 적은 설정에서는 제 화면을 지키는 구역을 드나들 때 섞지 않고 자른다. 잡고 있던 스틱의 방향은 그대로다.
-            let sharp = self.calm && turned && kept.contains(&true);
+            // 새 1층에서 레일을 내려설 때는 활주의 화면에서 이어지므로 섞는다.
+            let sharp = self.calm && turned && kept.contains(&true) && !(camera.view.is_none() && self.place() == Place::Roof);
             let slow = if sharp { 0.0 } else { slow };
             let mut shown = view.unwrap_or(stage);
             if let Some((_, ticks, [_, most])) = self.reveal {
@@ -1078,8 +1084,9 @@ impl World {
             let around = |camera: &Camera, at: Vec3| if turned || camera.cut { shown.turn(at, camera.dir) } else { camera.dir };
             let fit = if let Some([a, b]) = duo {
                 let middle = a.midpoint(b);
-                // 보스가 순간이동해도 화면은 미끄러져 간다.
-                let goal = rival.map_or(Vec3::ZERO, |foe| (foe - middle).clamp_length_max(REACH));
+                // 보스가 순간이동해도 화면은 미끄러져 간다. 너새를 이긴 뒤에는 떨어지는 상까지 셋을 담는다.
+                let spoil = spoil.map(|s| s.pos.with_y(s.foot + crate::sign::TALL));
+                let goal = rival.or(spoil).map_or(Vec3::ZERO, |foe| (foe - middle).clamp_length_max(REACH));
                 camera.lean = if fresh { goal } else { was_lean + (goal - was_lean) * 0.07 };
                 let foe = middle + camera.lean;
                 // 너새의 무대에서는 사람에게 가장 가까운 처진 매듭까지 담는다. 매듭이 생기거나 바뀌거나 되감겨도 용수철처럼 천천히 떠나 천천히 멎는다.
@@ -1186,7 +1193,7 @@ impl Level {
 mod tests {
     use super::*;
     use crate::castle::PLACES;
-    use crate::garden::nest::columns;
+    use crate::garden::{hill::TOWER, nest::columns};
     use crate::rpg::Skill;
     use crate::{Input, RADIUS};
 
@@ -1745,6 +1752,70 @@ mod tests {
             // 매듭은 막 떨어질 때 화면 밖에 있어, 미끄러져 가는 동안은 보이지 않는다.
             assert!(boss < if calm { 0.1 } else { 0.05 } && people < 0.05 && knot < 0.2 && any < 0.15, "{calm} {who:?} {phase}");
             assert!(tall > if phase == 0 { 50.0 } else { 30.0 } && step < 1.2 && jolt < 0.6, "{calm} {who:?} {phase}: {tall} {step} {jolt}");
+        }
+    }
+
+    /// 너새의 무대의 가운데에 선 돌 밑동이 `eye`에서 `head`를 가리는지. `c`는 무대의 가운데다.
+    fn drum_hides(c: Vec3, head: Vec3, eye: Vec3) -> bool {
+        let (wide, high) = (TOWER[0], crate::garden::nest::DRUM);
+        let (from, way) = ((head - c).with_y(0.0), (eye - head).with_y(0.0));
+        let part = (-from.dot(way) / way.length_squared().max(1e-6)).clamp(0.0, 1.0);
+        (from + way * part).length() < wide && head.y + (eye.y - head.y) * part < c.y + high
+    }
+
+    /// 자동 입력으로 이길 때까지 싸우고 층이 끝나기를 기다리는 동안, 가운데의 돌 밑동이 누군가의 가슴을 가린 틱의 몫. 싸울 때와 이긴 뒤다.
+    fn behind_the_drum(calm: bool, who: &[usize]) -> [f32; 2] {
+        let mut w = crate::boss::tests::arena(Place::Roof, 0, who);
+        w.calm = calm;
+        let c = w.level.floor.as_ref().unwrap().stage.center.unwrap();
+        let (mut all, mut hid) = ([0; 2], [0; 2]);
+        while w.finished.is_none_or(|t| w.since(t) < 2.0) {
+            w.step([w.bot(0), w.bot(1)]);
+            assert!(w.tick < 60 * 400);
+            if w.paused() {
+                continue;
+            }
+            let won = usize::from(w.level.floor.as_ref().unwrap().fighting().is_none());
+            let eye = w.cameras[who[0]].eye();
+            all[won] += 1;
+            hid[won] += u32::from(who.iter().any(|&i| drum_hides(c, at(&w, i) + Vec3::Y * 0.3, eye)));
+        }
+        std::array::from_fn(|n| hid[n] as f32 / all[n] as f32)
+    }
+
+    #[test]
+    fn the_middle_never_hides_people_for_long() {
+        for (calm, who) in [false, true].into_iter().flat_map(|c| [&[0][..], &[1], &[0, 1]].map(|w| (c, w))) {
+            let [fight, won] = behind_the_drum(calm, who);
+            println!("적은 흔들림 {calm} {who:?} 밑동에 가린 때: 싸우는 동안 {:.1}%, 이긴 뒤 {:.1}%", fight * 100.0, won * 100.0);
+            assert!(fight < 0.05 && won < 0.05, "{calm} {who:?}");
+        }
+    }
+
+    /// 돌지 않는 화면에서도, 어디서 이기든 두 사람과 떨어지는 상이 가운데의 권양대에 가리지 않고 화면에 든다.
+    #[test]
+    fn a_calm_win_shows_both_and_the_prize() {
+        for n in 0..12 {
+            let mut w = crate::boss::tests::arena(Place::Roof, 9, &[0, 1]);
+            w.calm = true;
+            let c = w.level.floor.as_ref().unwrap().stage.center.unwrap();
+            let round = |k: f32, r: f32| c + Quat::from_rotation_y(k * std::f32::consts::TAU / 12.0) * Vec3::X * r;
+            let [a, b] = [round(n as f32, 9.0), round(n as f32 + 2.0, 6.0)];
+            put(&mut w, 0, a.x, 0.0, a.z);
+            put(&mut w, 1, b.x, 0.0, b.z);
+            w.level.floor_mut().boss.as_mut().unwrap().hp = 0.0;
+            while w.level.floor.as_ref().unwrap().sign.as_ref().is_none_or(|s| s.ticks < 60) {
+                w.step([IDLE; 2]);
+                assert!(w.tick < 1200);
+            }
+            let sign = w.level.floor.as_ref().unwrap().sign.as_ref().unwrap();
+            let pose = w.cameras[0].pose();
+            for spot in [at(&w, 0), at(&w, 1), sign.pos.with_y(sign.foot + 1.0)] {
+                assert!(pose.frames(spot), "{n} 화면 밖 {}", spot - c);
+                let (from, to) = ((pose.eye - c).with_y(0.0), (spot - pose.eye).with_y(0.0));
+                let near = (-from.dot(to) / to.length_squared()).clamp(0.0, 1.0);
+                assert!((from + to * near).length() > TOWER[0], "{n} 권양대에 가렸다 {}", spot - c);
+            }
         }
     }
 

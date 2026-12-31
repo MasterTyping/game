@@ -491,7 +491,8 @@ fn notices(ui: &mut Ui, world: &World, t: f32, k: f32, spot: impl Fn(Vec3) -> Op
                     Prize::Xp(xp) => fill("경험치 {0}", &[&xp]),
                     Prize::Point => tr("성장 +1").into(),
                 };
-                (prize + &extra, GOLD, 34.0)
+                let tube = if world.place() == Place::Roof { format!("{}  ", tr("바람 대롱")) } else { String::new() };
+                (tube + &prize + &extra, GOLD, 34.0)
             }
             Event::Locked(_) => (String::new(), CREAM, 24.0),
         };
@@ -1490,7 +1491,7 @@ fn banner(ui: &mut Ui, world: &World, players: &[usize], devices: [Option<Device
     let y = if world.place() == Place::Roof { 160.0 * k } else { ui.size.y - size.y - 84.0 * k };
     let at = Vec2::new(middle - size.x / 2.0, y);
     ui.frame(Style::Slab, at, size, k, Vec4::ONE);
-    title(ui, &text, Vec2::new(middle, at.y + 26.0 * k), 48.0 * k, 520.0 * k, k);
+    title(ui, &text, Vec2::new(middle, at.y + if world.place() == Place::Roof { 40.0 } else { 26.0 } * k), 48.0 * k, 520.0 * k, k);
     // 층이 없는 시험 코스는 스스로 넘어가지 않는다.
     if world.level.floor.is_none() {
         prompts(ui, &[("R", ""), ("Start", "")], Vec2::new(middle, at.y + 102.0 * k), 18.0 * k, ui.size.x, rgba(QUILL, 1.0), Align::Center);

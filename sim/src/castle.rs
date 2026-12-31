@@ -71,10 +71,10 @@ impl Place {
     /// 보스를 이기면 얻는 무기.
     pub fn prize(self) -> Option<usize> {
         match self {
-            Place::Garden => Some(GUST),
+            Place::Garden | Place::Roof => Some(GUST),
             Place::Clock => Some(FLAME),
             Place::Crystal => Some(TIDE),
-            Place::Hub | Place::Heart | Place::Rooms | Place::Shop | Place::Throne | Place::Roof => None,
+            Place::Hub | Place::Heart | Place::Rooms | Place::Shop | Place::Throne => None,
         }
     }
 

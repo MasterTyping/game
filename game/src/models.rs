@@ -1143,6 +1143,20 @@ fn spoils(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t: f
         devices::cord(out, CordChain, at + Vec3::Y * 1.6, at + Vec3::new((time * 5.0).sin() * 0.25, 3.0, 0.0), 1.4);
     }
     lucent(out, CageLamp, at, turn, Vec3::ONE);
+    if floor.place == Place::Roof {
+        // 너새가 내놓은 바람 대롱. 등롱에 실려 와, 박히면 떠올라 두 사람에게 바람을 보낸다.
+        let age = world.notices.iter().rev().find(|n| matches!(n.event, Event::Prize(..))).map_or(if floor.signed { 90.0 } else { 0.0 }, |n| (world.tick - n.tick) as f32 + t);
+        let up = 1.0 - (1.0 - (age / 30.0).min(1.0)).powi(3);
+        let tube = at + Vec3::Y * (1.9 * up);
+        let lean = Quat::from_rotation_y(time * 1.4) * Quat::from_rotation_z(0.45);
+        out.push(instance(RidgeTube, tube, lean, Vec3::splat(0.85 + 1.15 * up), Vec3::splat(1.0 + 1.6 * up).extend(1.0), PLAIN));
+        if floor.signed {
+            fx::swirl(out, tube - Vec3::Y * 0.7, Quat::IDENTITY, 1.1 * up, 1.6, 0.6);
+            fx::sprite(out, tube, 3.4, (hex(0xbfe8ee), 0.30 * up), (0, 0.0, 0.0));
+        }
+        fx::sprite(out, at, 3.0, (hex(0xffc46b), 0.35), (0, 0.0, 0.0));
+        return;
+    }
     let hoard = hoard(sign.prize);
     // 별은 불빛과 색이 겹치지 않게 희게 빛내고, 앞을 가리는 빛을 줄인다.
     let (shape, color, size, glow) = match hoard[0] {
