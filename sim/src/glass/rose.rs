@@ -128,7 +128,8 @@ pub static LINES: LazyLock<Vec<[Vec<Vec3>; 2]>> = LazyLock::new(|| {
     // 두 거울을 왼쪽으로 비켜 간다.
     let aside = onward(1).cross(Vec3::Y);
     road.extend([b - aside * 1.2, b + onward(1) * 2.6 - aside * 1.6, b + onward(1) * (PILLARS[1].1 - 0.2) - aside * 0.5, c - onward(1) * (PILLARS[2].1 - 0.2) - aside * 0.9]);
-    road.extend(curve(&[front(0.9, 3.4, c.y), front(2.6, 1.7, c.y), front(4.4, 0.3, c.y), front(6.6, -0.5, c.y), front(8.8, -0.6, c.y), front(10.3, 0.4, c.y), front(10.7, 2.4, c.y), front(10.3, 4.6, c.y), front(10.7, 6.6, c.y), front(11.4, 8.2, c.y), front(12.4, 9.0, c.y), front(DOOR[3], DOOR[0] + 1.0, c.y)], 4));
+    // 문간에서 늦게 꺾는다. 일찍 꺾으면 창벽에 붙은 사람이 벽만 밀고, 문에서 더 비끼면 화면이 문설주에 걸려 튄다.
+    road.extend(curve(&[front(0.9, 3.4, c.y), front(2.6, 1.7, c.y), front(4.4, 0.3, c.y), front(6.6, -0.5, c.y), front(8.8, -0.6, c.y), front(10.3, 0.4, c.y), front(10.7, 2.4, c.y), front(10.3, 4.6, c.y), front(10.7, 6.6, c.y), front(11.3, 7.9, c.y), front(12.4, 8.5, c.y), front(DOOR[3], DOOR[0] + 0.4, c.y)], 4));
     vec![line(road)]
 });
 pub static ROAD: LazyLock<&'static [Vec3]> = LazyLock::new(|| &LINES[0][0]);
