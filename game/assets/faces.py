@@ -1,5 +1,5 @@
-# 새 인물의 머그샷을 게임에 든 모형 그대로 찍는다. 얼굴은 고치지 않고 고개, 빛, 눈꺼풀만 바꾼다.
-#   blender -b --factory-startup -t 4 --python-exit-code 1 --python game/assets/faces.py -- [나올 폴더] [이름…]
+# 새 인물의 초상에 쓸 밑그림을 게임에 든 모형 그대로 찍는다. 게임에 든 초상은 이 가운데 보통 얼굴 위에 다시 그린 것이다(`CREDITS.md`).
+#   blender -b --factory-startup -t 4 --python-exit-code 1 --python game/assets/faces.py -- 나올_폴더 [이름…]
 # 폭이나 자리를 바꾸면 그림에서 두 눈의 자리를 다시 재어 `game/src/hud.rs`의 `eyes()`에 적는다.
 import math
 import sys
@@ -10,7 +10,8 @@ from mathutils import Matrix, Vector
 
 HERE = Path(__file__).parent
 ARGS = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
-OUT = Path(ARGS[0]) if ARGS else HERE / 'portraits'
+# `portraits`에는 다시 그린 그림이 있으므로 나올 폴더를 꼭 받는다.
+OUT = Path(ARGS[0])
 # 이름: 모형, 두 눈의 가운데, 그림에 담는 폭, 그 가운데가 놓이는 높이(위에서), 비껴 보는 정도
 CAST = {
     'one_new': ('fab/one.glb', (.034, .10, .770), .30, .50, .22),
@@ -124,7 +125,7 @@ def shoot(name):
     s.render.engine, s.cycles.device, s.cycles.samples = 'CYCLES', 'CPU', 32
     s.view_settings.view_transform = 'Standard'
     s.render.film_transparent = True
-    s.render.resolution_x = s.render.resolution_y = 384
+    s.render.resolution_x = s.render.resolution_y = 1024
     s.world = bpy.data.worlds.new('World')
     s.world.use_nodes = True
     s.world.node_tree.nodes['Background'].inputs[0].default_value = (.42, .46, .58, 1)
