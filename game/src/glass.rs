@@ -224,14 +224,15 @@ pub fn heap(out: &mut Vec<Instance>, kind: usize, at: Vec3, rot: Quat) {
     glass(out, bits, at, rot, Vec3::ONE, 0.5, 0.95);
 }
 
-/// 거울 하나와 거기로 드는 달빛, 거기서 나가는 빛. 되던지는 거울은 삼발이 없이 작다.
+/// 거울 하나와 거기로 드는 달빛, 거기서 나가는 빛. 붙박이로 되던지는 거울은 삼발이 없이 작다.
 fn mirror(out: &mut Vec<Instance>, world: &World, lamp: &Lamp, fed: Option<Vec3>, time: f32) {
     let (ahead, at) = (lamp.ray(), lamp.glass());
     let toward = (fed.unwrap_or(lamp.source) - at).normalize_or(Vec3::X);
     let normal = (ahead + toward).normalize_or(ahead);
     let rot = Quat::from_rotation_y(normal.x.atan2(normal.z)) * Quat::from_rotation_x(-normal.y.asin());
-    let size = if fed.is_some() { 0.55 } else { 1.0 };
-    if fed.is_none() {
+    let small = fed.is_some() && lamp.fixed();
+    let size = if small { 0.55 } else { 1.0 };
+    if !small {
         put(out, GlaStand, at, Quat::from_rotation_y(normal.x.atan2(normal.z)), Vec3::ONE);
     }
     put(out, GlaMirror, at, rot, Vec3::splat(size));

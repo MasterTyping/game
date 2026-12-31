@@ -1530,6 +1530,25 @@ pub enum Shape {
     GlaBarge,
     // 방0 높은 회랑 (Gal)
     // 방1 조각 맞추는 방 (Puz)
+    PuzDais,
+    PuzRing,
+    PuzLeafA,
+    PuzLeafB,
+    PuzAnchor,
+    PuzShelf,
+    PuzShards0,
+    PuzShards1,
+    PuzShards2,
+    PuzShards3,
+    PuzBench,
+    PuzBenchGlass,
+    PuzPicture,
+    PuzPictureGlass,
+    PuzCrate,
+    PuzCrateGlass,
+    PuzWheel,
+    PuzSlot,
+    PuzSpout,
     // 방2 빗물 물길 (Flu)
     // 방3 계단 폭포 (Cas)
     // 방4 장미창 다리 (Ros)

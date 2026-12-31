@@ -86,11 +86,11 @@ fn every_party_gets_through() {
         let (mut there, mut falls) = (0, 0);
         while w.finished.is_none() {
             w.step([w.bot(0), w.bot(1)]);
-            // 갈림에서 급히 꺾어도 화면이 가는 쪽을 등지지 않는다.
+            // 갈림에서 급히 꺾어도 화면이 가는 쪽을 등지지 않는다. 멎은 화면이 다 보이는 두 방에는 등질 앞이 없다.
             for &i in players {
                 let p = w.players[i].as_ref().unwrap().pos;
                 let back = w.cameras[i].dir.dot(ahead(w.level.floor.as_ref().unwrap(), p)) < -0.3;
-                faced[i] = if back && w.room() != Some(STAGE) { faced[i] + 1 } else { 0 };
+                faced[i] = if back && !matches!(w.room(), Some(PUZZLE | STAGE)) { faced[i] + 1 } else { 0 };
                 assert!(faced[i] < 30, "{players:?} {i} {:?}", places(&w));
             }
             if w.room().is_some_and(|r| rooms.last() != Some(&r)) {
