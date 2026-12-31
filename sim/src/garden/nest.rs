@@ -23,6 +23,8 @@ pub(crate) const ROOM: usize = 0;
 /// 나가는 자리가 가운데에서 떨어진 거리. 바깥 지붕이 없어도 닿는다.
 const EXIT: f32 = 12.5;
 
+const HP: f32 = 2300.0;
+
 /// 떨어지는 뭉치와 거기서 남는 더미, 낱장의 크기. 그림도 이것으로 가려낸다.
 pub const HEAP: f32 = 1.11;
 pub const STACK: f32 = 0.95;
@@ -73,18 +75,18 @@ pub const FURL: u32 = 14;
 /// 끌려온 사람과 너새의 사이. 부딪치기 전에 멈춘다.
 const REACH: f32 = 3.0;
 
-// 임시: 2~10단계는 보쌈(`BUNDLE`)이 생길 때까지 그 자리를 기와 던지기로 채워 둔다.
+/// 단계마다 처음 보는 동작이 먼저 나온다. 6단계부터는 바깥 지붕이 없어서 큰 그물 위로 끌어낸다.
 pub(crate) const PHASES: [&[Beat]; 10] = [
     &[&[(act::SEEDS, 1)]],
-    &[&[(act::SEEDS, 1)]],
+    &[&[(BUNDLE, 1)]],
     &[&[(act::SWOOP, 1)]],
-    &[&[(act::BOMBER, 1)], &[(act::SEEDS, 1)]],
+    &[&[(act::BOMBER, 1)], &[(BUNDLE, 1)]],
     &[&[(act::GALE, 1)], &[(act::BOMBER, 1)]],
-    &[&[(act::SWOOP, 2)], &[(act::GALE, 1)]],
-    &[&[(act::BOMBER, 1), (act::SEEDS, 1)], &[(act::SWOOP, 2)]],
+    &[&[(BUNDLE, 2)], &[(act::SWOOP, 2)]],
+    &[&[(act::BOMBER, 1), (act::SEEDS, 1)], &[(BUNDLE, 2)]],
     &[&[(act::GALE, 1), (act::SEEDS, 2)], &[(act::BOMBER, 2)]],
-    &[&[(act::GALE, 1), (act::SEEDS, 1)], &[(act::SWOOP, 2), (act::SEEDS, 2)]],
-    &[&[(act::ACE, 1), (act::SEEDS, 1)], &[(act::GALE, 1), (act::SEEDS, 2)]],
+    &[&[(act::SWOOP, 2), (act::SEEDS, 2)], &[(BUNDLE, 2)]],
+    &[&[(act::ACE, 1), (act::SEEDS, 1)], &[(BUNDLE, 2)], &[(act::GALE, 2)]],
 ];
 
 pub fn level() -> Level {
@@ -109,6 +111,8 @@ pub fn level() -> Level {
     }
     if let Some(b) = &mut floor.boss {
         b.kind = Place::Roof;
+        // 그물마다 되돌려 보낼 더미가 남아 틈이 잦다. 새 동작을 다 보기 전에 단계가 끝나지 않을 만큼 버틴다.
+        (b.hp, b.max) = (HP, HP);
     }
     l
 }
@@ -295,7 +299,7 @@ pub(crate) fn aid(w: &World, i: usize, boss: &Boss) -> Option<(Vec3, bool)> {
     if let Some(q) = floor.props.iter().find(|q| net(q) && q.holds.is_some_and(|held| held != i)) {
         return Some((q.pos, true));
     }
-    if let Some(q) = floor.props.iter().find(|q| net(q) && q.holds.is_none() && (q.pos - p.pos).with_y(0.0).length() < NET + 1.35) {
+    if let Some(q) = floor.props.iter().find(|q| net(q) && q.hp > 0.0 && q.holds.is_none() && (q.pos - p.pos).with_y(0.0).length() < NET + 1.35) {
         return Some((p.pos + (p.pos - q.pos).with_y(0.0).normalize_or(Vec3::Z) * 3.0, false));
     }
     let near = |kind: PropKind| {
@@ -826,6 +830,28 @@ mod tests {
         }
     }
 
+    fn holding(w: &World) -> usize {
+        w.level.floor.as_ref().unwrap().props.iter().filter(|p| net(p) && p.holds.is_some()).count()
+    }
+
+    #[test]
+    fn ten_phases_follow_the_curve() {
+        crate::boss::tests::follows_the_curve(&PHASES, |act| if act == BUNDLE { 1.1 } else { super::super::weight(act) }, 0);
+    }
+
+    /// 새 동작이 먼저 나오고, 나는 동작은 단계가 바뀌는 때에도 잇달아 나오지 않는다.
+    #[test]
+    fn flights_never_follow_each_other() {
+        let flies = |b: &Beat| matches!(b[0].0, act::BOMBER | act::ACE);
+        for (n, beats) in PHASES.iter().enumerate() {
+            let next = PHASES.get(n + 1).unwrap_or(&PHASES[0]);
+            for (i, beat) in beats.iter().enumerate().filter(|(_, b)| flies(b)) {
+                assert!(!flies(&beats[(i + 1) % beats.len()]) && !flies(&next[0]), "{}단계 {beat:?}", n + 1);
+            }
+            assert!(PHASES[..n].iter().all(|before| before[0] != beats[0]), "{}단계", n + 1);
+        }
+    }
+
     /// 마을만 열면 옛날 그대로다. 싸움을 열면 능력이 갖춰진다.
     #[test]
     fn the_village_has_no_boss() {
@@ -845,9 +871,25 @@ mod tests {
                 w.party.skills.retain(|s| *s != Skill::Wind);
             }
             let (start, mut cuts, mut was) = (w.tick, 0, 0);
+            let (mut hits, mut downs, mut nets, mut caught, mut spent) = (0, 0, 0, 0, [0; 10]);
+            // 단계마다 처음 시작한 동작. 숨을 고르는 동작은 세지 않는다.
+            let (mut first, mut round) = ([None; 10], 0);
             while boss(&mut w).hp > 0.0 {
                 assert!(w.tick - start < 60 * 300, "{who:?} {wind}");
+                let before = holding(&w);
                 w.step([w.bot(0), w.bot(1)]);
+                let new = |f: fn(&Event) -> bool| w.notices.iter().filter(|n| n.tick == w.tick && f(&n.event)).count();
+                hits += new(|e| matches!(e, Event::Hurt(_)));
+                downs += new(|e| *e == Event::Faint);
+                nets += holding(&w).saturating_sub(before);
+                caught += holding(&w);
+                let b = boss(&mut w);
+                let n = (b.phase as usize).min(9);
+                spent[n] += 1;
+                if b.round != round && b.act != act::DRIFT && first[n].is_none() {
+                    first[n] = Some(b.act);
+                }
+                round = b.round;
                 let now = knots(&w).iter().filter(|k| k.hp <= 0.0).count();
                 cuts += now.saturating_sub(was);
                 was = now;
