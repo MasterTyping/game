@@ -43,6 +43,8 @@ pub(crate) fn level(l: &mut Level) {
     let v = Vec3::new;
     l.disc(axis, RIM, 0.0, 2.0);
     l.wall(axis + v(-39.0, -2.0, -PORCH), axis + v(-28.0, 0.0, PORCH), crate::level::Look::Stage);
+    // 나온 탑. 눈이 그 속으로 물러나지 않게 막는다.
+    l.wall(axis + v(-62.0, -2.0, -23.0), axis + v(-39.0, 45.0, 23.0), crate::level::Look::Stage);
     l.switch(SwitchKind::Touch, END, axis + v(0.0, 0.6, 0.0));
     let floor = l.floor_mut();
     floor.last = Some(END);

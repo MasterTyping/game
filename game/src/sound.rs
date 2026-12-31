@@ -4,7 +4,7 @@ use std::array::from_fn;
 use std::f32::consts::TAU;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, sync_channel};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, LazyLock};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -109,6 +109,8 @@ pub enum Effect {
     Knock(usize),
     /// 층의 장치가 내는 소리. `works::LANES`의 차례와 그 층의 `sounds`의 차례다.
     Cue(usize, usize),
+    /// 종이 하나도 울리지 않는 곳에서 나는 소리. `plain`의 그 차례의 것에서 종을 나무로 바꾼다.
+    Dull(usize),
 }
 
 use Effect::*;
@@ -1164,12 +1166,29 @@ fn recipe(effect: Effect) -> (f32, Vec<Note>) {
             let (peak, notes) = LANES[lane].sounds[n];
             (peak, notes.to_vec())
         }
+        Dull(n) => {
+            let (peak, mut notes) = recipe(plain()[n]);
+            notes.iter_mut().filter(|n| rings(n)).for_each(|n| *n = Note { voice: &WOOD, len: n.len.min(0.06), from: n.from * 0.4, to: n.to * 0.4, ..*n });
+            (peak, notes)
+        }
     }
+}
+
+/// 종의 소리인지. 배음이 같으면 길이만 다른 같은 종이다.
+fn rings(note: &Note) -> bool {
+    [BELL.partials, TOLL.partials].contains(&note.voice.partials)
+}
+
+/// 종소리가 든 효과음이면 그것을 나무로 바꾼 것.
+pub fn dull(effect: Effect) -> Effect {
+    static BELLS: LazyLock<Vec<(Effect, usize)>> = LazyLock::new(|| plain().into_iter().enumerate().filter(|(_, e)| recipe(*e).1.iter().any(rings)).map(|(n, e)| (e, n)).collect());
+    BELLS.iter().find(|b| b.0 == effect).map_or(effect, |b| Dull(b.1))
 }
 
 /// 효과음이 방에 울리는 크기와 시간(초). 자주 나는 소리는 짧게 끝내 서로 뭉개지지 않게 한다.
 fn room(effect: Effect) -> (f32, f32) {
     match effect {
+        Dull(n) => room(plain()[n]),
         BossAppear | Fanfare | Faint | Portal | Key | Save | LevelUp | Element(_) | Creak | Gate | Transform | Heal | Thunder => (0.5, 0.9),
         Weak | Blast | Shatter | Sunder | Slam | Quake | Unseal(_) | Thud | Lull | Switch | Hook | Knock(_) | Cast(_) | Cue(..) => (0.35, 0.5),
         Talk(_) | Rumble | Spray => (0.0, 0.0),
@@ -1180,8 +1199,15 @@ fn room(effect: Effect) -> (f32, f32) {
 /// 가장 긴 효과음(초). 넘치는 울림은 줄이며 끝낸다.
 const LONGEST: f32 = 2.9;
 
-/// 층마다의 것까지 모든 효과음.
+/// 종을 나무로 바꾼 것까지 모든 효과음.
 fn effects() -> Vec<Effect> {
+    let all = plain();
+    let dull = all.iter().map(|&e| dull(e)).filter(|e| matches!(e, Dull(_))).collect::<Vec<_>>();
+    all.into_iter().chain(dull).collect()
+}
+
+/// 층마다의 것까지, 있는 그대로의 효과음.
+fn plain() -> Vec<Effect> {
     let cues = LANES.iter().enumerate().flat_map(|(lane, w)| (0..w.sounds.len()).filter(|&n| !w.sounds[n].1.is_empty()).map(move |n| Cue(lane, n)));
     EFFECTS.into_iter().chain(cues).collect()
 }
@@ -1698,6 +1724,16 @@ use device::Output;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 당목이 처음 종 기둥에 박히기 전에는 2층에서 어떤 신호와 곡에도 종소리가 없다.
+    #[test]
+    fn no_bell_before_he_is_stuck() {
+        let all = plain();
+        assert!(all.iter().any(|e| recipe(*e).1.iter().any(rings)));
+        assert!(all.iter().all(|&e| effects().contains(&dull(e)) && !recipe(dull(e)).1.iter().any(rings)));
+        let song = &SONGS[Track::Garden as usize];
+        assert!([song.lead.0, song.counter.0].into_iter().chain(song.comps.iter().map(|c| c.0)).all(|v| ![BELL.partials, TOLL.partials].contains(&v.partials)));
+    }
 
     const TRACKS: [Track; 9] = [
         Track::Title,

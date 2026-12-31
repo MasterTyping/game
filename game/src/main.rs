@@ -859,7 +859,9 @@ impl App {
         let loud = |level: i32| (level as f32 / settings::STEPS as f32).powi(2);
         sound.volume(loud(self.settings.music), loud(self.settings.effects));
         sound.music(track(&self.world));
-        effects(before, &self.world).into_iter().for_each(|effect| sound.play(effect));
+        // 종탑의 종은 모두 입이 묶였다. 첫 종소리는 당목이 종 기둥에 박힐 때 난다.
+        let dumb = self.world.place() == Place::Belfry && !self.world.level.floor.as_ref().is_some_and(|f| f.belfry.rung);
+        effects(before, &self.world).into_iter().for_each(|effect| sound.play(if dumb { sound::dull(effect) } else { effect }));
     }
 
     /// 그릴 것을 모은다. `t`는 두 틱 사이의 위치다.
