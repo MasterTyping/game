@@ -14,7 +14,10 @@ use crate::{Input, World};
 
 /// 이 방의 장치가 기억하는 것.
 #[derive(Clone, Default, Debug)]
-pub struct Works {}
+pub struct Works {
+    /// 장미창이 켜진 틱.
+    pub lit: Option<u32>,
+}
 
 /// 세 기둥의 가운데와 꼭대기, 반지름.
 pub const PILLARS: [(Vec3, f32); 3] = [(Vec3::new(60.0, 7.4, 8.0), 5.0), (Vec3::new(74.0, 14.2, -6.0), 4.6), (Vec3::new(92.0, 21.0, 4.0), 5.0)];
@@ -131,6 +134,12 @@ pub(crate) fn level(l: &mut Level) {
 }
 
 pub(crate) fn step(w: &mut World) {
+    // shortcut: 셋째 기둥에 사람이 오르면 켜진다, 거울의 빛이 창의 빛추에 닿는 규칙이 서면 그것으로 바꾼다.
+    let (top, r) = PILLARS[2];
+    if w.players.iter().flatten().any(|p| p.active() && p.pos.y > top.y && (p.pos - top).with_y(0.0).length() < r) {
+        let tick = w.tick;
+        w.level.floor_mut().glass.rose.lit.get_or_insert(tick);
+    }
     cross(w, LOOP);
 }
 

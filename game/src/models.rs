@@ -1655,6 +1655,8 @@ pub(crate) fn blocks(out: &mut Vec<Instance>, world: &World, links: &Links) {
                 let hung = world.level.floor.as_ref().is_some_and(|f| f.movers.iter().any(|m| m.block == n && m.group.is_some()));
                 devices::lift(&mut rig, b.half, (!hung).then_some(world.tick as f32 * DT));
             }
+            // 뿌리가 든 돌은 `glass::rose`가 그린다.
+            Look::Sprout if glass::ours(world) => {}
             Look::Sprout => devices::sprout(&mut rig, b.half, b.center.y),
             Look::Sealed(element @ (Element::Wind | Element::Fire)) => {
                 devices::seal(&mut rig, element, b.half, world.tick as f32 * DT)
@@ -1686,6 +1688,7 @@ fn switches(out: &mut Vec<Instance>, world: &World, links: &Links, (t, time): (f
                 continue;
             }
             match s.kind {
+                _ if glass::ours(world) => glass::gear(rig.out, world, s, (on, links.age(n, t)), time),
                 SwitchKind::Target => rooms::bell(rig.out, at, on, color, time, life),
                 // 건너편의 것은 길에 가로지른 줄이라 `roof::machines`가 그린다.
                 SwitchKind::Touch if world.place() == Place::Roof && s.group == sim::roof::FAR => {}
@@ -1696,7 +1699,6 @@ fn switches(out: &mut Vec<Instance>, world: &World, links: &Links, (t, time): (f
                 // 둘째 방의 바퀴와 셋째 방의 발걸이는 `roof::gutter`와 `roof::loft`가 그린다.
                 SwitchKind::Orb(_) | SwitchKind::Vane if world.place() == Place::Roof && s.group >= sim::roof::gutter::WIND => {}
                 SwitchKind::Orb(_) if world.place() == Place::Roof => roof::gear(rig.out, at, on, time),
-                _ if glass::ours(world) => glass::gear(rig.out, world, s, (on, links.age(n, t)), time),
                 SwitchKind::Orb(_) | SwitchKind::Touch if world.place() == Place::Belfry => belfry::gear(rig.out, s, on, time),
                 SwitchKind::Touch => garden::lock(rig.out, s.group, at, on, time),
                 SwitchKind::Orb(skill) => {
@@ -1982,6 +1984,26 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// 유리홀의 쐐기와 물통과 자라는 돌은 방의 파일만 그린다. 옛 종과 연잎이 섞이지 않는다.
+    #[test]
+    fn the_glass_rooms_draw_their_own_devices() {
+        let mut world = World::new(Level::of(Place::Glass));
+        world.join(0);
+        assert!(glass::ours(&world));
+        world.level.switches.truncate(1);
+        for kind in [SwitchKind::Target, SwitchKind::Basin] {
+            world.level.switches[0].kind = kind;
+            let mut out = vec![];
+            switches(&mut out, &world, &Links::default(), (0.0, 0.0));
+            assert!(out.is_empty(), "{kind:?}");
+        }
+        world.level.blocks.truncate(1);
+        world.level.blocks[0].look = Look::Sprout;
+        let mut out = vec![];
+        blocks(&mut out, &world, &Links::default());
+        assert!(out.is_empty());
     }
 
     /// 둥근 방의 벽에 붙은 것은 남고, 다른 방의 것은 보이지 않는다.

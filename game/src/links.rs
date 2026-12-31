@@ -178,7 +178,7 @@ impl Links {
             } else {
                 fx::sparks(out, from, age, (16, 5.0), seed);
             }
-            if s.kind == SwitchKind::Target && age < 22.0 {
+            if s.kind == SwitchKind::Target && age < 22.0 && !crate::glass::ours(world) {
                 // 종을 친 자리에서 울림이 고리로 퍼진다.
                 let p = (age / 22.0).max(0.01);
                 fx::bulk(out, (Bulk::Orbit, Style::Tint(devices::kindled(color))), from, Quat::IDENTITY, Vec3::splat(2.0 + 3.4 * p.sqrt()), 1.0, (seed, p));

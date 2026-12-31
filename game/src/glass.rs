@@ -19,9 +19,10 @@ use sim::level::{Look, Switch, SwitchKind};
 
 use crate::belfry::lamp;
 use crate::crystal::light::{MOONLIGHT, ray, rime};
+use crate::hall;
 use crate::models::{hex, instance, random};
-use crate::render::{GLOW, Instance, LEADED};
-use crate::roof::{FLAME, RIDGES, put};
+use crate::render::{GLOW, Instance, LEADED, RUNNING};
+use crate::roof::{FLAME, RIDGES, gutter, put};
 use crate::shapes::Shape::{self, *};
 use crate::sound::{BELL, IRON, Note, TAIKO, WIND, WOOD};
 use crate::works::Works;
@@ -108,6 +109,14 @@ fn cue(out: &mut Vec<Instance>, at: Vec3, n: u8, age: f32, seed: u32) {
     }
 }
 
+/// 지금 방의 빛을 고친다. 방의 장치가 여닫는 달빛과, 거기서 번지는 빛이다. 무대는 옛 빛 그대로다.
+pub fn mood(world: &World, t: f32, mood: &mut hall::Mood, glows: &mut Vec<hall::Lamp>) {
+    let rooms = [gallery::mood, puzzle::mood, flume::mood, cascade::mood, rose::mood];
+    if let Some(own) = world.room().filter(|_| ours(world)).and_then(|room| rooms.get(room)) {
+        own(world, t, mood, glows);
+    }
+}
+
 /// 새로 그리는 다섯 방인지. 무대에서는 옛 온실의 그림이 그대로 나온다.
 pub fn ours(world: &World) -> bool {
     world.place() == Place::Glass && world.room() != Some(STAGE)
@@ -137,7 +146,7 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     doors(out, world, room);
     let beams = light::of(world, room);
     for b in world.level.blocks.iter().filter(|b| b.look == Look::Crystal && b.half.y > 0.0) {
-        pane(out, b.center - Vec3::Y * b.half.y, b.rot, beams.1);
+        pane(out, b.center - Vec3::Y * b.half.y, b.rot, [b.half.x, b.half.y * 2.0], beams.1);
     }
     for lamp in beams.1 {
         mirror(out, world, lamp, lamp.feed.map(|k| beams.1[k - beams.0].glass()), time);
@@ -182,12 +191,17 @@ pub fn window(out: &mut Vec<Instance>, kind: usize, at: Vec3, rot: Quat, moon: f
     glass(out, pane, at, rot, Vec3::ONE, moon, 0.88);
 }
 
-/// 선 유리막. 빛이 여기서 멎고 있으면 유리 전체가 흐리게 밝다. 때가 앉아 막힌 데서 번진다.
-pub fn pane(out: &mut Vec<Instance>, foot: Vec3, rot: Quat, beams: &[Lamp]) {
+/// 유리막의 모형(반폭, 높이)을 규칙의 크기로 늘이는 배율. `glass.py`의 `LEAF`와 같다.
+fn sized([half, high]: [f32; 2]) -> Vec3 {
+    Vec3::new(half / 2.2, high / 5.0, 1.0)
+}
+
+/// 선 유리막. `size`는 규칙의 `pane`에 준 반폭과 높이다. 빛이 여기서 멎고 있으면 유리 전체가 흐리게 밝다. 때가 앉아 막힌 데서 번진다.
+pub fn pane(out: &mut Vec<Instance>, foot: Vec3, rot: Quat, size: [f32; 2], beams: &[Lamp]) {
     let plane = rot * Vec3::Z;
-    let held = beams.iter().filter(|l| l.lit).map(|l| l.end).find(|end| { let off = *end - foot; off.dot(plane).abs() < 1.0 && off.length() < 5.0 });
-    put(out, GlaLeaf, foot, rot, Vec3::ONE);
-    glass(out, GlaLeafGlass, foot, rot, Vec3::ONE, if held.is_some() { 1.0 } else { 0.45 }, 0.86);
+    let held = beams.iter().filter(|l| l.lit).map(|l| l.end).find(|end| { let off = *end - foot; off.dot(plane).abs() < 1.0 && off.y.abs() < size[1] && (off - plane * off.dot(plane)).with_y(0.0).length() < size[0] });
+    put(out, GlaLeaf, foot, rot, sized(size));
+    glass(out, GlaLeafGlass, foot, rot, sized(size), if held.is_some() { 1.0 } else { 0.45 }, 0.86);
     if let Some(end) = held {
         for (size, strength) in [(5.4, 0.30), (2.6, 0.45), (0.9, 0.7)] {
             fx::sprite(out, end, size, (MOONLIGHT, strength), (0, 0.0, 0.0));
@@ -196,11 +210,11 @@ pub fn pane(out: &mut Vec<Instance>, foot: Vec3, rot: Quat, beams: &[Lamp]) {
 }
 
 /// 깨진 유리막. 틀에는 이 빠진 조각이, 발밑에는 쏟아진 조각이 남는다.
-pub fn wreck(out: &mut Vec<Instance>, foot: Vec3, rot: Quat) {
-    put(out, GlaWreck, foot, rot, Vec3::ONE);
-    glass(out, GlaWreckGlass, foot, rot, Vec3::ONE, 0.6, 0.9);
-    heap(out, 0, foot + rot * Vec3::new(-0.9, 0.0, 0.5), rot);
-    heap(out, 1, foot + rot * Vec3::new(0.8, 0.0, -0.5), rot);
+pub fn wreck(out: &mut Vec<Instance>, foot: Vec3, rot: Quat, size: [f32; 2]) {
+    put(out, GlaWreck, foot, rot, sized(size));
+    glass(out, GlaWreckGlass, foot, rot, sized(size), 0.6, 0.9);
+    heap(out, 0, foot + rot * Vec3::new(-0.41 * size[0], 0.0, 0.5), rot);
+    heap(out, 1, foot + rot * Vec3::new(0.36 * size[0], 0.0, -0.5), rot);
 }
 
 /// 떨어진 조각 더미.
@@ -258,25 +272,27 @@ pub fn lock(out: &mut Vec<Instance>, at: Vec3, to: Vec3, age: Option<f32>, time:
     wheel
 }
 
-/// 스위치의 그림. 빛추와, 집거나 닿는 것이다.
+/// 스위치의 그림. 빛추와, 집거나 닿는 것은 여기서 그리고, 나머지(쐐기, 물통)와 빛추의 추가 당기는 것은 방의 `gear`가 그린다.
 pub fn gear(out: &mut Vec<Instance>, world: &World, s: &Switch, (on, age): (bool, Option<f32>), time: f32) {
+    // 처음부터 켜져 있던 것은 오래전에 켜진 것으로 친다. 추가 이미 바닥에 있다.
+    let age = on.then(|| age.unwrap_or(f32::MAX));
+    let mut wheel = None;
     match s.kind {
         SwitchKind::Landing => {
-            // 처음부터 켜져 있던 것은 추가 이미 바닥에 있다.
-            let age = on.then(|| age.unwrap_or(f32::MAX));
             let lamps = &world.level.floor.as_ref().expect("층 안이다").crystal.lamps;
             let from = lamps.iter().find(|l| l.eyes.iter().any(|e| e.1.distance(s.pos) < 0.1)).map_or(s.pos + Vec3::X, Lamp::glass);
-            let wheel = lock(out, s.pos, from - s.pos, age, time);
-            if world.room() == Some(GALLERY) {
-                gallery::hung(out, s.group, wheel);
-            }
+            wheel = Some(lock(out, s.pos, from - s.pos, age, time));
         }
         SwitchKind::Orb(_) => crate::roof::gear(out, s.pos, on, time),
         SwitchKind::Touch => {
-            let turned = worn::cranked(if on { age.unwrap_or(f32::MAX) } else { 0.0 });
+            let turned = worn::cranked(age.unwrap_or(0.0));
             worn::winch(out, (VilPost, VilWheel), (s.pos - Vec3::Y * 0.5, Quat::IDENTITY), (Vec3::new(0.0, 1.05, 0.26), 0.8), (turned, on), time);
         }
         _ => {}
+    }
+    let rooms = [gallery::gear, puzzle::gear, flume::gear, cascade::gear, rose::gear];
+    if let Some(own) = world.room().and_then(|room| rooms.get(room)) {
+        own(out, world, s, age, wheel, time);
     }
 }
 
@@ -391,16 +407,26 @@ pub fn pillar(out: &mut Vec<Instance>, top: Vec3, r: f32, deep: f32) {
 
 /// 고인 물.
 pub fn pool(out: &mut Vec<Instance>, at: Vec3, r: f32) {
-    out.push(Instance { form: crate::render::RUNNING, ..instance(Cylinder, at, Quat::IDENTITY, Vec3::new(2.0 * r, 0.05, 2.0 * r), hex(WATER).extend(0.92), GLOW) });
+    out.push(Instance { form: RUNNING, ..instance(Cylinder, at, Quat::IDENTITY, Vec3::new(2.0 * r, 0.05, 2.0 * r), hex(WATER).extend(0.92), GLOW) });
 }
+/// 흐르는 물 한 자락. 속이 비치지 않는 물 위에 흐르는 결을 옅게 얹는다. `bend`와 `far`는 `gutter::flow`의 것이고, `quick`은 물살의 세기(0~1)다.
+pub fn stream(out: &mut Vec<Instance>, [from, to]: [Vec3; 2], wide: f32, bend: f32, far: f32, quick: f32) {
+    let ahead = (to - from).normalize();
+    let side = Vec3::Y.cross(ahead).normalize();
+    let rot = Quat::from_mat3(&Mat3::from_cols(side, ahead.cross(side), ahead));
+    // 굽은 데의 바깥쪽이 벌어지지 않을 만큼 길다.
+    let long = from.distance(to) * (1.0 + bend.abs() * wide / 2.0) + 0.02;
+    // 두께가 있으면 옆면의 흰 물거품이 자락마다 금으로 선다.
+    out.push(Instance { form: RUNNING, ..instance(Box, from.midpoint(to) - Vec3::Y * 0.06, rot, Vec3::new(wide, 1e-5, long), hex(WATER).extend(1.0), GLOW) });
+    gutter::flow(out, [from, to], wide, bend, far, (WATER, 0.5 * quick));
+}
+
 /// 물의 빛깔.
 pub const WATER: u32 = 0x1c2f30;
 
 /// 집 바깥의 달밤. 산과 숲이다.
 pub fn surround(out: &mut Vec<Instance>, room: usize) {
-    if room == GALLERY {
-        out.extend(gallery::HALL_BEYOND.iter().cloned());
-    }
+    [gallery::beyond, puzzle::beyond, flume::beyond, cascade::beyond, rose::beyond][room](out);
     let ground = [-14.0, -20.0, -8.0, -9.0, -12.0][room];
     let foot = AXIS[room] + Vec3::Y * ground;
     put(out, VilYard, foot, Quat::IDENTITY, Vec3::new(5.0, 1.0, 5.0));

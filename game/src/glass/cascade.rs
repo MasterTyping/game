@@ -2,10 +2,12 @@
 
 use glam::Vec3;
 use sim::World;
+use sim::level::Switch;
 use sim::glass::cascade::{BRIDGES, HALF, NARROW, ROAD_AT, TERRACES, TOWER};
 use sim::glass::{AXIS, CASCADE, spot};
 
 use super::{boards, pillar, pool, props, rail};
+use crate::hall::{Lamp, Mood};
 use crate::render::Instance;
 use crate::shapes::Shape;
 
@@ -41,6 +43,15 @@ pub fn decor(out: &mut Vec<Instance>) {
 
 /// 매 프레임 그리는 장치.
 pub fn scene(_: &mut Vec<Instance>, _: &World, _: f32, _: f32) {}
+
+/// 스위치 `s`에 딸린 이 방의 그림. 쐐기(`Target`)와 물통(`Basin`)은 통째로 여기서 그린다. `age`는 켜진 뒤의 틱이고 꺼져 있으면 없다. `wheel`은 빛추에서만 오는, 사슬이 나가는 도르래의 자리다.
+pub fn gear(_: &mut Vec<Instance>, _: &World, _: &Switch, _: Option<f32>, _: Option<Vec3>, _: f32) {}
+
+/// 이 방의 장치가 바꾸는 빛. 매 프레임 불리고, 방의 날씨에서 처음 값이 온다.
+pub fn mood(_: &World, _: f32, _: &mut Mood, _: &mut Vec<Lamp>) {}
+
+/// 방 밖에 보이는 것. `decor`와 달리 방의 자리에서 잘리지 않는다.
+pub fn beyond(_: &mut Vec<Instance>) {}
 
 /// `Event::Cue(8 * (방 + 1) + n)`의 소리.
 pub const SOUNDS: [super::Sound; 8] = [super::QUIET; 8];

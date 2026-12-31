@@ -4,11 +4,13 @@ use std::sync::LazyLock;
 
 use glam::Vec3;
 use sim::World;
+use sim::level::Switch;
 use sim::glass::gallery::{ARCH, BACKWARD, BALCONY, BARS, CORNER, HALF, HALL, HIGH, INNER, LATTICE, OPEN, PAIRS, RAMP, WALL, at, group, height, standing};
 use sim::glass::{AXIS, GALLERY, beside, spot, turn};
 
 use super::{bay, beam, boards, heap, pool, props, rail, round, tangent, wreck};
 use crate::devices;
+use crate::hall::{Lamp, Mood};
 use crate::models::random;
 use crate::render::Instance;
 use crate::roof::put;
@@ -135,7 +137,7 @@ pub static HALL_BEYOND: LazyLock<Vec<Instance>> = LazyLock::new(|| {
 });
 
 /// 켜진 빛추 `group`의 도르래에서 격자의 위 테를 타고 창살까지 가는 사슬.
-pub fn hung(out: &mut Vec<Instance>, of: usize, wheel: Vec3) {
+fn hung(out: &mut Vec<Instance>, of: usize, wheel: Vec3) {
     let ends = PAIRS.iter().enumerate().flat_map(|(n, p)| [1.0, -1.0].map(|side| (n, p, side))).find(|&(n, _, side)| group(n, side) == of);
     let Some((_, [_, _, eye, gate], side)) = ends else { return };
     let top = |phi: f32| at(side, phi, LATTICE[0], LATTICE[1] + 0.25);
@@ -154,7 +156,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, _: f32, _: f32) {
     for (n, [glass, _, _, _]) in PAIRS.into_iter().enumerate() {
         for side in [1.0, -1.0] {
             if !standing(world, n, side) {
-                wreck(out, at(side, glass, (LATTICE[0] + WALL[0]) / 2.0, 0.0), turn(180.0 - side * glass));
+                wreck(out, at(side, glass, (LATTICE[0] + WALL[0]) / 2.0, 0.0), turn(180.0 - side * glass), [2.2, HIGH]);
             }
         }
     }
@@ -167,6 +169,21 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, _: f32, _: f32) {
             devices::cord(out, CordChain, spot(GALLERY, 19.0, BARS, 21.0 + HIGH + 4.2), top, 0.8);
         }
     }
+}
+
+/// 스위치 `s`에 딸린 이 방의 그림. 쐐기(`Target`)와 물통(`Basin`)은 통째로 여기서 그린다. `age`는 켜진 뒤의 틱이고 꺼져 있으면 없다. `wheel`은 빛추에서만 오는, 사슬이 나가는 도르래의 자리다.
+pub fn gear(out: &mut Vec<Instance>, _: &World, s: &Switch, _: Option<f32>, wheel: Option<Vec3>, _: f32) {
+    if let Some(wheel) = wheel {
+        hung(out, s.group, wheel);
+    }
+}
+
+/// 이 방의 장치가 바꾸는 빛. 매 프레임 불리고, 방의 날씨에서 처음 값이 온다.
+pub fn mood(_: &World, _: f32, _: &mut Mood, _: &mut Vec<Lamp>) {}
+
+/// 방 밖에 보이는 것. `decor`와 달리 방의 자리에서 잘리지 않는다.
+pub fn beyond(out: &mut Vec<Instance>) {
+    out.extend(HALL_BEYOND.iter().cloned());
 }
 
 /// `Event::Cue(8 * (방 + 1) + n)`의 소리.

@@ -109,11 +109,26 @@ def tone():
     return c * g.dice.uniform(0.55, 1.05)
 
 
-def glazed(pieces, seed, high):
+def stained(k):
+    """장미창의 `k`번째 조각의 빛깔. `rose()`가 꽃잎마다 열여덟 조각을 가운데부터 늘어놓는 차례를 따른다. 해에 바랬어도 옛 채색 유리다."""
+    petal, n = divmod(k, 18)
+    blue, wine, green, gold = (np.array(c) / 255 for c in ((0x2c, 0x55, 0x9c), (0x96, 0x30, 0x3c), (0x3f, 0x82, 0x5c), (0xc6, 0x92, 0x3c)))
+    if n == 0:
+        c = gold
+    elif n < 9:
+        c = (blue, wine)[petal % 2] if n < 7 else gold
+    elif n < 15:
+        c = (green, blue)[petal % 2] if n % 2 else OLD[2]
+    else:
+        c = wine if n == 15 else blue if n == 16 else OLD[1]
+    return (c * 0.85 + OLD[k % len(OLD)] * 0.15) * g.dice.uniform(0.70, 1.15)
+
+
+def glazed(pieces, seed, high, paint=lambda k: tone()):
     """조각마다 빛깔과 기울기가 다른 유리. 납 곁과 창의 아래쪽에 때가 앉았다. 앞뒤가 다 있다."""
     p, n, c = [], [], []
-    for poly in pieces:
-        color, middle = tone(), poly.mean(0)
+    for order, poly in enumerate(pieces):
+        color, middle = paint(order), poly.mean(0)
         lean = g.dice.normal(0, 0.05, 2)
         inner = middle + (poly - middle) * 0.78
         low = lambda q, dim: color * dim * (0.45 + 0.55 * float(ease(0.0, 0.30 * high, q[1] + 0.35 * high * 0.3 * math.sin(q[0] * 5 + seed))))
@@ -604,7 +619,7 @@ MODELS = {
     **{f"GlaWindow{'ABC'[k]}": (lambda k=k: window(k)[0]) for k in range(3)}, **{f"GlaPane{'ABC'[k]}": (lambda k=k: window(k)[1]) for k in range(3)},
     "GlaLeaf": lambda: leaf("whole"), "GlaLeafGlass": lambda: leaf("glass"), "GlaWreck": lambda: leaf("wreck"), "GlaWreckGlass": lambda: leaf("teeth"),
     "GlaHeapA": lambda: shards(51, False), "GlaHeapGlassA": lambda: shards(51, True), "GlaHeapB": lambda: shards(52, False), "GlaHeapGlassB": lambda: shards(52, True),
-    "GlaRose": tracery, "GlaRoseGlass": lambda: glazed(rose()[0], 4, 0.01),
+    "GlaRose": tracery, "GlaRoseGlass": lambda: glazed(rose()[0], 4, 0.01, stained),
     "GlaLock": lock, "GlaLens": lens, "GlaPlate": plate, "GlaLatch": latch, "GlaWeight": weight,
     "GlaStand": stand, "GlaMirror": mirror, "GlaSilver": silver,
     "GlaGrille": grille, "GlaRail": rail, "GlaGrate": grate, "GlaLintel": lintel,

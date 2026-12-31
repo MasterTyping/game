@@ -38,6 +38,28 @@ fn every_road_is_drawn_underfoot() {
     assert!(missing.is_empty(), "{} {missing:?}", missing.len());
 }
 
+/// 그린 배는 사람을 태운 규칙의 배와 같은 자리에 있다. 매여 있을 때도, 물길을 가는 동안에도 그렇다.
+#[test]
+fn the_barge_is_drawn_under_its_rider() {
+    let mut world = World::new(Level::of(Place::Glass));
+    world.join(0);
+    let hull = |w: &World| { let f = &w.level.floor.as_ref().unwrap().glass.flume; (f.gone, w.level.blocks[f.hull[0]].clone()) };
+    let (start, deck) = hull(&world);
+    let p = world.players[0].as_mut().unwrap();
+    (p.pos, p.prev_pos) = (deck.center + Vec3::Y * 1.2, deck.center + Vec3::Y * 1.2);
+    for _ in 0..240 {
+        let (_, deck) = hull(&world);
+        let mut out = vec![];
+        flume::scene(&mut out, &world, 0.0, 0.0);
+        let drawn = out.iter().find(|i| i.shape == GlaBarge as u32).expect("배");
+        let off = drawn.model.w_axis.truncate() - deck.center;
+        assert!(off.with_y(0.0).length() < 0.05 && off.y.abs() < 0.4, "{off}");
+        assert!(drawn.model.x_axis.truncate().dot(deck.rot * Vec3::X) > 0.999);
+        world.step([sim::Input::default(); 2]);
+    }
+    assert!(hull(&world).0 > start + 10.0, "배가 떠나지 않았다");
+}
+
 /// 무대는 옛 온실의 빛과 그림 그대로다.
 #[test]
 fn the_stage_looks_as_it_did() {
