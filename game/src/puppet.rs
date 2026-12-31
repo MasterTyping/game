@@ -657,6 +657,8 @@ impl Puppet {
             // 넘어지면 손의 얼레도 몸을 따라 눕는다.
             let body = look.frame("Hips").to_scale_rotation_translation().1;
             let slack = a.before.slack + (a.now.slack - a.before.slack) * t;
+            // 말하는 동안에는 줄을 늦춘다. 팽팽한 줄은 얼굴을 가로지른다.
+            let slack = if a.moves.talk { 1.0 } else { slack };
             nest::reel(s.out, b, look.grip("HandL", neosae_moves::GRIP).w_axis.truncate(), body, slack * slack);
             if matches!(a.scene.4, neosae::Way::Tiles | neosae::Way::Drop | neosae::Way::Net) && !a.scene.3 {
                 nest::held(s.out, b, look.grip("HandR", neosae_moves::TILE));

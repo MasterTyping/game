@@ -270,7 +270,7 @@ pub struct Talk {
 impl Talk {
     pub fn new(scene: Scene, solo: bool) -> Self {
         let fall = if matches!(scene, Scene::Won(_)) { FALL } else { 0 };
-        Self { scene, line: 0, wait: fall + Self::dress(scene), ticks: 0, age: 0, solo: solo && !scene.both() }
+        Self { scene, line: 0, wait: fall + Self::dress(scene) + Self::glance(scene, 0), ticks: 0, age: 0, solo: solo && !scene.both() }
     }
 
     /// 갈아입는 모습을 비추는 틱.
@@ -335,6 +335,11 @@ impl Talk {
     }
 
     /// 글자가 나오는 중이면 모두 보여 주고, 다 나왔으면 다음 대사로 넘어간다. 끝났으면 `false`.
+    /// 눈에 띈 것을 두고 하는 말이면 그것을 말없이 먼저 보는 틱. 말이 나오면 말하는 이를 비춘다.
+    fn glance(scene: Scene, line: usize) -> u32 {
+        if tale::look(scene, line).is_some() { tale::GLANCE } else { 0 }
+    }
+
     pub fn advance(&mut self) -> bool {
         if !self.typed() {
             self.ticks = self.line().text.chars().count() as u32 * TYPE_TICKS;
@@ -344,7 +349,7 @@ impl Talk {
         self.ticks = 0;
         self.age = 0;
         let last = self.scene == Scene::Won(Place::Roof) && self.line == self.spoken().count();
-        self.wait = if self.hush().is_some() { tale::BEAT } else if last { tale::AFTER } else { 0 };
+        self.wait = if self.hush().is_some() { tale::BEAT } else if last { tale::AFTER } else { Self::glance(self.scene, self.line) };
         self.wait > 0 || !self.over()
     }
 }

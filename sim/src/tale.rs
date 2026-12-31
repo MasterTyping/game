@@ -27,7 +27,7 @@ pub(crate) const HUSH: usize = 3;
 pub(crate) const BEAT: u32 = 150;
 /// 마지막 말이 끝나고 둘이 말없이 마주 보는 틱.
 pub(crate) const AFTER: u32 = 100;
-/// 본 것을 비춘 다음 말하는 이를 비추기까지의 틱.
+/// 말을 꺼내기 전에 눈에 띈 것을 말없이 비추는 틱.
 pub(crate) const GLANCE: u32 = 50;
 /// 진 너새가 지붕에 내려서는 데 걸리는 틱. 화면이 쓰러지는 너새를 비추는 동안 끝난다.
 const LAND: f32 = 60.0;
