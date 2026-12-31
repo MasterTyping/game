@@ -337,7 +337,7 @@ pub fn beam(out: &mut Vec<Instance>, from: Vec3, to: Vec3, thick: f32) {
 /// 굽은 길에 가로로 깐 널과 그 밑의 두 도리. 윗면이 길의 점들을 지난다.
 pub fn boards(out: &mut Vec<Instance>, road: &[Vec3], half: f32) {
     for (n, (at, dir)) in along(road, 0.46).into_iter().enumerate() {
-        let luck = |k: u32| random(n as u32 * 31 + k + (at.x * 3.0) as i32 as u32);
+        let luck = |k: u32| random(n as u32 * 31 + k + (at.x * 3.0).abs() as u32);
         let side = Vec3::Y.cross(dir).normalize_or(Vec3::X);
         let rot = Quat::from_mat3(&Mat3::from_cols(side, dir.cross(side), dir)) * Quat::from_rotation_y((luck(0) - 0.5) * 0.05);
         // 낡아 끝이 들쭉날쭉하고, 몇 장은 조금 내려앉았다.
@@ -383,7 +383,10 @@ pub fn pillar(out: &mut Vec<Instance>, top: Vec3, r: f32, deep: f32) {
             put(out, GlaTower, top - Vec3::Y * (0.06 + HIGH * (n + 1) as f32), turn(45.0 * k as f32 + 17.0 * n as f32), Vec3::new(r / 9.0, 1.0, r / 9.0));
         }
     }
-    put(out, GlaCap, top, turn(top.x * 7.0), Vec3::new(r / 1.02, 1.6, r / 1.02));
+    // 한 겹 밑에 돌려 깐 돌이 벌어진 줄눈을 메운다.
+    for (down, a) in [(0.0, 0.0), (0.04, 11.0)] {
+        put(out, GlaCap, top - Vec3::Y * down, turn(top.x * 7.0 + a), Vec3::new(r / 1.02, 1.6, r / 1.02));
+    }
 }
 
 /// 고인 물.

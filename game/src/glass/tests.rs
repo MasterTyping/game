@@ -10,6 +10,8 @@ fn every_road_is_drawn_underfoot() {
     let level = Level::of(Place::Glass);
     let mut out = vec![];
     decor(&mut out);
+    // 덮개는 떨어지기 전까지 바닥이다.
+    puzzle::lid(&mut out, 0.0);
     let floors: Vec<u32> = [&[GlaPlank0, GlaPlank1, GlaCap][..], gallery::FLOORS, puzzle::FLOORS, flume::FLOORS, cascade::FLOORS, rose::FLOORS].concat().into_iter().map(|s| s as u32).collect();
     let models = crate::shapes::pack(crate::shapes::GLASS);
     let mut missing = vec![];

@@ -8,6 +8,8 @@ use sim::glass::rose::{PILLARS, STEPS, WIND, WINDOW, bridge, from};
 use sim::glass::beside;
 
 use super::{boards, facing, glass, pillar, props, rail};
+use crate::crystal::light::MOONLIGHT;
+use crate::fx;
 use crate::render::Instance;
 use crate::roof::put;
 use crate::shapes::Shape::{self, *};
@@ -31,8 +33,6 @@ pub fn decor(out: &mut Vec<Instance>) {
     boards(out, &bridge(), 1.5);
     props(out, &bridge(), 1.5, 3.4, GROUND);
     pillar(out, from(2, 10.2, 60.0, PILLARS[2].0.y), 3.0, 14.0);
-    // 장미창. 켜진 모습은 방을 짓는 사람이 `window`의 빛을 1로 올린다.
-    window(out, 0.18);
 }
 
 /// 꺼졌거나(0.18) 켜진(1) 장미창.
@@ -52,6 +52,14 @@ pub fn window(out: &mut Vec<Instance>, moon: f32) {
 
 /// 매 프레임 그리는 장치.
 pub fn scene(out: &mut Vec<Instance>, world: &World, _: f32, _: f32) {
+    // shortcut: 셋째 기둥에 사람이 서 있는 동안 켜진다, 거울의 빛이 창에 닿는 규칙이 서면 그것으로 바꾼다.
+    let lit = world.players.iter().flatten().any(|p| p.pos.y > PILLARS[2].0.y - 0.5 && p.pos.with_y(0.0).distance(PILLARS[2].0.with_y(0.0)) < 14.0);
+    window(out, if lit { 1.0 } else { 0.18 });
+    if lit {
+        let [a, r, y, _] = WINDOW;
+        fx::sprite(out, from(2, r, a, y), 13.0, (MOONLIGHT, 0.22), (0, 0.0, 0.0));
+        fx::sprite(out, from(2, r, a, y), 3.0, (MOONLIGHT, 0.6), (0, 0.0, 0.0));
+    }
     // 뿌리가 든 돌. 네모난 규칙의 돌을 헌 돌바닥으로 덮는다.
     for m in world.level.floor.iter().flat_map(|f| &f.movers) {
         let b = &world.level.blocks[m.block];

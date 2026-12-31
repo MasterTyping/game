@@ -67,8 +67,8 @@ pub fn decor(out: &mut Vec<Instance>) {
                 let post = at(side, OPEN + (176.0 - OPEN) * k as f32 / count as f32, LATTICE[0], 0.0);
                 beam(out, post - Vec3::Y * 0.5, post + Vec3::Y * (LATTICE[1] + 0.2), 0.8);
             }
-            if k % 4 == 1 {
-                // 담쟁이가 밑에서 감아 오른다.
+            if k % 4 == 1 && PAIRS.iter().all(|p| (p[2] - phi).abs() > 14.0) {
+                // 담쟁이가 밑에서 감아 오른다. 빛추 앞은 비운다.
                 put(out, VilIvy, at(side, phi, LATTICE[0] - 0.05, 0.1), tangent(180.0 - side * phi), Vec3::splat(0.9 + 0.5 * random(k + 9)));
             }
         }

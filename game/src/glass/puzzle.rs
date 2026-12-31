@@ -30,7 +30,7 @@ pub fn decor(out: &mut Vec<Instance>) {
 }
 
 /// 둥근 덮개의 널. 가운데가 낮고 둘레가 한 단 높다. 서쪽에는 문턱에서 내려오는 단이 있다. 떨어지는 동안에는 저마다 돌며 진다.
-fn lid(out: &mut Vec<Instance>, fell: f32) {
+pub(super) fn lid(out: &mut Vec<Instance>, fell: f32) {
     let axis = AXIS[PUZZLE] + Vec3::Y * FLOOR;
     let mut plank = |n: u32, at: Vec3, rot: Quat, long: f32| {
         let luck = |k: u32| random(n * 17 + k + 900);
@@ -83,8 +83,8 @@ pub fn cue(_: &mut Vec<Instance>, _: Vec3, _: u8, _: f32, _: u32) {}
 #[cfg(test)]
 pub const FLOORS: &[Shape] = &[];
 
-/// 덮개는 `scene`이 그린다. 길이 지나지만 `decor`에 발판이 없는 자리. 일부러 끊은 데와 `scene`이 그리는 움직이는 발판이다.
+/// 길이 지나지만 `decor`에 발판이 없는 자리. 일부러 끊은 데와 `scene`이 그리는 움직이는 발판이다.
 #[cfg(test)]
 pub fn bare(_: Vec3) -> bool {
-    true
+    false
 }

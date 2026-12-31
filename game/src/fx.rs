@@ -1038,14 +1038,18 @@ fn shatter(out: &mut Vec<Instance>, world: &World, at: Vec3, pane: (Vec3, Vec3, 
     let count = (pane.1.max_element() * 7.0).clamp(30.0, 40.0) as u32;
     shards(world, at, pane, way, age, count, seed, |i, spot, turn, size| {
         let luck = random(seed.wrapping_add(i * 5));
-        if i % 2 == 0 {
+        if crate::glass::ours(world) {
+            // 납틀에서 빠진 납작한 유리 조각들
+            let shape = if i % 2 == 0 { GlaHeapGlassA } else { GlaHeapGlassB };
+            crate::glass::glass(out, shape, spot, turn, Vec3::splat(size * (0.5 + 0.5 * luck)), 0.9, 0.9);
+        } else if i % 2 == 0 {
             // 판에서 떨어져 나온 넓고 얇은 덩어리
             out.push(instance(Rock, spot, turn, Vec3::new(size * (1.3 + luck), size * (2.0 - luck), 0.10 + 0.25 * size), hex([0x5f9ab4, 0x86bdd2][(i / 2 % 2) as usize]).extend(1.0), CRYSTAL));
         } else {
             out.push(instance(Splinter, spot, turn, Vec3::new(size * 0.5, size * (1.0 + 0.5 * luck), size * 0.4), Vec3::new(0.95, 0.85, 0.66).extend(1.0), CRYSTAL));
         }
     });
-    veil(out, pane, way * 2.6, (12, 1.9), hex(0xb9d2de), age / 38.0, seed);
+    veil(out, pane, way * 2.6, (12, 1.9), if crate::glass::ours(world) { hex(0x8f8a80) } else { hex(0xb9d2de) }, age / 38.0, seed);
     // 뚫고 지나는 몸을 덮지 않게 섬광은 짧고 옅다.
     sprite(out, at, 4.0, (hex(0x8fd0ee), 0.8 * (1.0 - age / 9.0)), (10, random(seed), (age / 9.0).min(1.0)));
     ring(out, at - Vec3::Y * 0.4, 5.0, 0x8fd0ee, Some(age / 24.0).filter(|p| *p < 1.0));
