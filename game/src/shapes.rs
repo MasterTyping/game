@@ -1532,6 +1532,21 @@ pub enum Shape {
     // 방1 조각 맞추는 방 (Puz)
     // 방2 빗물 물길 (Flu)
     // 방3 계단 폭포 (Cas)
+    CasTrough,
+    CasPier,
+    CasMouth,
+    CasSluice,
+    CasStub,
+    CasTub,
+    CasShutter,
+    CasFrame,
+    CasPlinth,
+    CasCrown0,
+    CasCrown1,
+    CasHouse,
+    CasPanes,
+    CasRim,
+    CasHood,
     // 방4 장미창 다리 (Ros)
 }
 

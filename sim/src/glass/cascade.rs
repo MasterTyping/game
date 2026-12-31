@@ -43,7 +43,7 @@ pub const TROUGHS: [[f32; 2]; 2] = [[292.5, 11.2], [407.5, 12.6]];
 /// 물이 떨어지는 반지름과 홈통의 가운데에서 잰 반폭.
 pub const SHEET: [f32; 3] = [9.0, 21.7, 2.8];
 /// 네 거울의 반지름과 각. 앞의 둘과 뒤의 둘이 폭포를 사이에 두고 마주 선다.
-const MIRROR_AT: f32 = 17.6;
+pub const MIRROR_AT: f32 = 17.6;
 pub const MIRRORS: [f32; 4] = [259.0, 324.0, 371.0, 437.0];
 /// 두 빛추. 첫 것은 물문을 닫으며 둘째 단의 창살을 들고, 다음 것은 나가는 창살을 든다.
 pub const LOCKS: [usize; 2] = [41, 43];
@@ -184,7 +184,7 @@ pub(crate) fn lamps() -> Vec<Vec3> {
 
 /// 빛을 내보내는 붙박이 거울. 물탑 꼭대기의 거울이 달빛을 받아 내려보낸다.
 pub fn source(n: usize) -> Vec3 {
-    spot(CASCADE, 8.5, [251.0, 379.0][n], TOWER[1] + 1.1)
+    spot(CASCADE, 8.5, [251.0, 379.0][n], TOWER[1] + 2.4)
 }
 
 pub(crate) fn level(l: &mut Level) {
