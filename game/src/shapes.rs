@@ -1532,6 +1532,11 @@ pub enum Shape {
     GalArch,
     GalBar,
     GalHooks,
+    GalBack0,
+    GalBack1,
+    GalFoot,
+    GalFront,
+    GalBase,
     // 방1 조각 맞추는 방 (Puz)
     // 방2 빗물 물길 (Flu)
     // 방3 계단 폭포 (Cas)

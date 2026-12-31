@@ -1014,8 +1014,8 @@ impl World {
         if self.step_fade(inputs) || self.step_talk(inputs) || self.step_reel(inputs) || self.step_menu(inputs) {
             return;
         }
-        // 우물 마당의 이긴 장면을 보는 동안에는 화면에 없는 몸이 걷지 않는다.
-        let inputs = if self.level.floor.as_ref().is_some_and(|f| f.well.holds()) { [Input::IDLE; 2] } else { inputs };
+        // 우물 마당의 이긴 장면이나 유리홀의 장미창을 보는 동안에는 화면에 없는 몸이 걷지 않는다.
+        let inputs = if self.level.floor.as_ref().is_some_and(|f| f.well.holds() || f.glass.gallery.holds()) { [Input::IDLE; 2] } else { inputs };
         self.unfilm();
         self.tick += 1;
         self.fly_home();

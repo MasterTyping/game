@@ -149,11 +149,13 @@ fn forward_alone_reaches_the_next_machine() {
             let (mut turned, mut moved) = ((0f32, vec![]), (0f32, vec![]));
             let mut waited = 0;
             while w.room() == home && w.finished.is_none() && waited < 60 {
+                // 사람을 세우고 다른 데를 비추는 화면은 재지 않는다. 끝나면 등 뒤로 자른다.
+                let shown = w.revealing();
                 waited = if waits(&w, 0) { waited + 1 } else { 0 };
                 w.step([forward(&w, 0), Input::IDLE]);
                 let p = w.players[0].as_ref().unwrap();
                 assert!(p.active() && w.time() < 60 * 60, "{what} {:?}", places(&w));
-                if w.paused() || w.fade.is_some() {
+                if w.paused() || w.fade.is_some() || shown || w.revealing() {
                     continue;
                 }
                 let (new, old) = (w.cameras[0].pose(), w.prev_cameras[0].pose());

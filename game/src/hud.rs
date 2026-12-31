@@ -1002,6 +1002,9 @@ fn offer(ui: &mut Ui, world: &World, i: usize, device: Option<Device>, pad: &Bin
         };
         return show(ui, &[], hint.as_slice());
     }
+    if sim::glass::gallery::before_glass(world, i) {
+        return show(ui, &[], &[&buttons(device, pad).dash]);
+    }
     if let Some(bout) = world.bout().filter(|b| !b.over()) {
         return show(ui, &[], (bout.age < READY).then_some(attack.as_str()).as_slice());
     }

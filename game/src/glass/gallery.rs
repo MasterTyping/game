@@ -13,19 +13,20 @@ use crate::crystal::light::{MOONLIGHT, ray};
 use crate::devices;
 use crate::fx;
 use crate::hall::{Lamp, Mood};
-use crate::models::{hex, random};
-use crate::render::Instance;
+use crate::models::{hex, instance, random};
+use crate::render::{Instance, STONE};
 use crate::roof::put;
 use crate::shapes::Shape::{self, *};
 use crate::sound::{HISS, IRON, Note, TAIKO, WOOD};
 
 /// 이 방의 모형. 차례는 `Shape`의 제 칸과 같다.
-pub const PARTS: &[(Shape, &str)] = &[(GalArch, "GalArch"), (GalBar, "GalBar"), (GalHooks, "GalHooks")];
+pub const PARTS: &[(Shape, &str)] = &[(GalArch, "GalArch"), (GalBar, "GalBar"), (GalHooks, "GalHooks"), (GalBack0, "GalBack0"), (GalBack1, "GalBack1"), (GalFoot, "GalFoot"), (GalFront, "GalFront"), (GalBase, "GalBase")];
 
 /// 홀의 끝에 선 장미창의 가운데와 반지름. 장미창 방의 것과 같은 창을 안쪽에서 본다.
 const WINDOW: (Vec3, f32) = (Vec3::new(-236.9, 28.0, 0.0), 7.5);
-/// 홀의 바닥.
+/// 홀의 바닥과 서쪽 끝.
 const NAVE: f32 = 16.0;
+const WEST: f32 = -322.4;
 /// 그 창을 지난 달빛이 물드는 빛깔: 푸른 유리, 포도줏빛, 풀빛, 금빛.
 const STAIN: [u32; 4] = [0x3d6fd0, 0xb0485a, 0x4fa07a, 0xd0a04a];
 
@@ -100,9 +101,20 @@ pub fn decor(out: &mut Vec<Instance>) {
     }
     let low = ring(LATTICE[0], [180.0 - OPEN, 180.0 + OPEN], 18.0);
     rail(out, &low);
-    // 물이 마른 빛우물. 비탈 밑으로 벽이 이어지고 바닥에 빗물이 고였다.
+    // 물이 마른 빛우물. 벽이 비탈의 널 바로 밑에서 시작해 바닥까지 이어지고 바닥에 빗물이 고였다.
     for n in 0..2 {
-        round(out, axis, LATTICE[0] + 0.3, |_| 6.4 - 11.0 * n as f32, |a| Some(usize::from((a as u32 / 15 + n) % 4 != 0)));
+        round(out, axis, LATTICE[0] + 0.3, |a| height((180.0 - a).abs()) - 11.3 - 11.0 * n as f32, |a| Some(usize::from((a as u32 / 15 + n) % 4 != 0)));
+    }
+    // 밖에서 보이는 겉낯. 안쪽의 창과 같은 칸에 창이 나 있고, 밑동은 땅까지 내려간다.
+    for k in 0..24 {
+        let a = 15.0 * k as f32 - 172.5;
+        let from = height((180.0 - a.rem_euclid(360.0)).abs());
+        for n in 0..3 {
+            put(out, GalFoot, axis.with_y(from - 11.6 * n as f32), turn(a), Vec3::ONE);
+        }
+        if let Some(kind @ 0..=1) = kind(a.rem_euclid(360.0)) {
+            put(out, [GalBack0, GalBack1][kind], axis.with_y(from), turn(a), Vec3::ONE);
+        }
     }
     pool(out, axis - Vec3::Y * 4.0, LATTICE[0] + 0.5);
     // 유리막과 창살 위를 막은 돌
@@ -158,6 +170,24 @@ pub static HALL_BEYOND: LazyLock<Vec<Instance>> = LazyLock::new(|| {
     // 창은 켜지고 꺼지므로 `rose`가 그린다. 여기에는 돌살만 남긴다.
     let old = |i: &Instance| [Rose as u32, RoseGlass as u32].contains(&i.shape);
     all.retain(|i| i.model.w_axis.x > -324.0 && !old(i));
+    // 홀의 길이만 한 들보는 우물의 하늘까지 뻗으므로 서쪽 벽에서 자른다.
+    for i in all.iter_mut().filter(|i| i.shape == Box as u32) {
+        let (half, x) = (i.model.x_axis.x / 2.0, i.model.w_axis.x);
+        if x - half < WEST {
+            i.model.x_axis.x = x + half - WEST;
+            i.model.w_axis.x = (x + half + WEST) / 2.0;
+        }
+    }
+    // 홀의 바닥과 그 밑의 돌더미, 문이 난 서쪽 벽. 가운데가 허물어져 홀이 들여다보인다.
+    put(&mut all, GalFront, Vec3::new(WEST - 0.6, NAVE, 0.0), facing(Vec3::NEG_X), Vec3::ONE);
+    let long = -WEST - 236.0;
+    all.push(instance(Box, Vec3::new(WEST + long / 2.0, NAVE - 15.03, 0.0), Quat::IDENTITY, Vec3::new(long, 30.0, 27.4), hex(0x9ea6a8).extend(1.0), STONE));
+    for k in 0..10 {
+        put(&mut all, GalBase, Vec3::new(WEST + 4.2 + 8.4 * k as f32, NAVE - 0.05, -14.0), facing(Vec3::NEG_Z), Vec3::ONE);
+    }
+    for k in 0..4 {
+        put(&mut all, GalBase, Vec3::new(WEST - 0.4, NAVE - 0.05, -10.8 + 7.2 * k as f32), facing(Vec3::NEG_X), Vec3::new(7.2 / 8.4, 1.0, 1.0));
+    }
     put(&mut all, GlaRose, WINDOW.0, facing(Vec3::NEG_X), Vec3::new(WINDOW.1, WINDOW.1, 4.0));
     // 장미창에서 홀의 북쪽 바깥벽을 따라와 발코니의 북문에 닿는 널다리
     let back = |a: f32, r: f32| spot(GALLERY, r, a, 21.0);
