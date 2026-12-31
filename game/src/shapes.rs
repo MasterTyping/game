@@ -1529,6 +1529,9 @@ pub enum Shape {
     GlaTimber,
     GlaBarge,
     // 방0 높은 회랑 (Gal)
+    GalArch,
+    GalBar,
+    GalHooks,
     // 방1 조각 맞추는 방 (Puz)
     // 방2 빗물 물길 (Flu)
     // 방3 계단 폭포 (Cas)

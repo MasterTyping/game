@@ -5,12 +5,13 @@
 
 use std::sync::LazyLock;
 
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 
 use super::{CATCH, GALLERY, IN, LAST, ROSE, arc, beside, cross, curve, deck, fixed, grate, lane, line, lock, pane, polar, rail, shell, spot, stairs, stop, turn};
+use crate::camera::View;
 use crate::level::{Level, Look, SwitchKind};
 use crate::rooms::Bot;
-use crate::rpg::Skill;
+use crate::rpg::{Event, Skill};
 use crate::{Input, World};
 
 /// 이 방의 장치가 기억하는 것.
@@ -18,6 +19,12 @@ use crate::{Input, World};
 pub struct Works {
     /// 되던지는 거울 넷이 `Floor::crystal::lamps`에서 시작하는 차례.
     pub first: usize,
+    /// 홀의 끝에 꺼진 장미창을 비췄다.
+    gazed: bool,
+    /// 돌아온 사람이 안쪽 창살의 빗장을 들어 올린 틱.
+    pub bar: u32,
+    /// 다 올라간 창살들.
+    up: Vec<Vec3>,
 }
 
 /// 비탈의 가운데 반지름과 반폭, 우물 쪽 격자의 반지름과 높이, 바깥벽의 안팎.
@@ -38,13 +45,30 @@ pub const EYE: [f32; 2] = [11.6, 1.7];
 /// 빛추와 창살의 번호. `LOCKS + 2 * 짝 + (남쪽이면 1)`이다.
 pub const LOCKS: usize = 10;
 const ORB: usize = 20;
+/// `Event::Cue`의 번호: 빗장이 들린다, 안쪽 창살의 추가 떨어진다, 창살이 끝까지 올라 걸린다.
+const CUES: u8 = 8 * (GALLERY as u8 + 1);
+pub const BOLT: u8 = CUES;
+pub const HOIST: u8 = CUES + 1;
+pub const HELD: u8 = CUES + 2;
 /// 돌아온 쪽에서만 열리는 창살의 번호와 각.
 pub const INNER: usize = 21;
-pub const BARS: f32 = 10.8;
+pub const BARS: f32 = 7.2;
+/// 돌아온 층계의 반폭.
+pub const STEP: f32 = 1.5;
+/// 빗장이 다 들리는 틱. 그다음에 창살이 오른다.
+pub const LIFT: u32 = 40;
+/// 돌아온 사람이 나오는 문의 각. 홀의 바깥벽을 따라온 널다리의 끝이다.
+pub const NORTH: f32 = 68.0;
+/// 층계로 넓은 바닥이 끊긴 각과, 그동안 벽을 따라 남은 좁은 바닥의 바깥 반지름.
+pub const CUT: [f32; 2] = [30.0, 47.0];
+pub const STRIP: f32 = 19.0;
+/// 발코니의 바깥 격자가 높은 데의 끝. 창살을 바깥으로 돌아가지 못할 만큼이고, 그 뒤로는 홀이 보이게 낮다.
+pub const TALL: f32 = 14.0;
 /// 발코니의 안팎 반지름과 남북 끝의 각.
 pub const BALCONY: [f32; 2] = [17.0, 21.0];
-/// 돌아온 층계의 두 끝의 각.
-pub const RETURN: [f32; 2] = [19.0, 62.0];
+/// 돌아온 층계의 밑과 그 앞의 문. 무대의 문과 같은 자리다.
+pub const FOOT: Vec3 = Vec3::new(-323.4, 16.0, -10.5);
+const DOWN: Vec3 = Vec3::new(-322.0, 16.0, -10.5);
 
 /// 비탈의 높이. 갈래에서는 회랑과, 홍예 앞에서는 발코니와 같은 높이로 편평하다. 비탈의 옆모서리가 턱이 되면 몸이 걸린다.
 pub fn height(phi: f32) -> f32 {
@@ -79,17 +103,33 @@ pub static LINES: LazyLock<Vec<[Vec<Vec3>; 2]>> = LazyLock::new(|| {
         line(road)
     }).into()
 });
+/// 발코니에서 홀의 끝에 켜진 장미창을 마주 보고 내려가는 층계.
+pub static STAIR: LazyLock<Vec<Vec3>> = LazyLock::new(|| {
+    let mut road = curve(&[spot(GALLERY, 20.2, CUT[1], 21.0), Vec3::new(-329.9, 21.0, -12.2), Vec3::new(-327.0, 21.0, -10.9), FOOT.with_y(21.0)], 5);
+    let long: f32 = road.windows(2).map(|p| p[0].distance(p[1])).sum();
+    let (mut far, mut last) = (0.0, road[0]);
+    for p in &mut road {
+        far += p.distance(last);
+        last = *p;
+        p.y -= 5.0 * far / long;
+    }
+    road
+});
+/// 점들을 매끄럽게 이은 길. 그림의 널다리가 쓴다.
+pub fn walk(points: &[Vec3]) -> Vec<Vec3> {
+    curve(points, 6)
+}
 /// 북문으로 돌아와 층계를 내려가 무대까지.
 pub static BACKWARD: LazyLock<Vec<[Vec<Vec3>; 2]>> = LazyLock::new(|| {
-    let mut road = arc(GALLERY, 19.0, [12.0, RETURN[0]], [21.0; 2]);
-    road.extend(arc(GALLERY, 19.0, RETURN, [21.0, 16.0]).into_iter().skip(1));
-    road.push(spot(GALLERY, 19.0, 68.0, 16.0));
+    let mut road = arc(GALLERY, 19.0, [66.0, 52.0], [21.0; 2]);
+    road.push(spot(GALLERY, 19.7, 49.0, 21.0));
+    road.extend(STAIR.iter().copied().chain([DOWN]));
     vec![line(road)]
 });
 pub static ROAD: LazyLock<&'static [Vec3]> = LazyLock::new(|| &LINES[0][0]);
 
-/// 동쪽 홍예: 걸어 지나는 데의 반각과 트인 데의 반각. 그 사이는 창살이 막아 화면은 넓고 돌아온 쪽으로 새지는 못한다.
-pub const ARCH: [f32; 2] = [10.8, 20.0];
+/// 동쪽 홍예: 걸어 지나는 데의 반각과 트인 데의 반각. 북쪽은 그 사이를 창살이 막아 돌아온 쪽으로 새지 못한다.
+pub const ARCH: [f32; 2] = [7.0, 20.0];
 
 /// 갈래의 남쪽 귀퉁이를 메운 바닥의 반지름과 각.
 pub const CORNER: [[f32; 2]; 2] = [[15.4, 18.4], [178.0, 196.0]];
@@ -108,24 +148,25 @@ pub(super) fn out() -> (Vec3, Vec3) {
     (spot(GALLERY, 19.0, -26.0, 21.0), along(-26.0))
 }
 pub(super) fn back() -> (Vec3, Vec3) {
-    (spot(GALLERY, 19.0, 13.0, 21.0), along(13.0))
+    (spot(GALLERY, 19.0, NORTH, 21.0), -along(NORTH))
 }
 pub(super) fn down() -> (Vec3, Vec3) {
-    (spot(GALLERY, 19.0, 68.0, 16.0), -along(68.0))
+    (DOWN, Vec3::NEG_X)
 }
 
 pub(crate) fn camps() -> Vec<Vec3> {
-    vec![Vec3::new(-379.0, 18.0, 10.4), at(1.0, 166.0, RAMP, 0.0), spot(GALLERY, 19.0, 17.0, 21.0)]
+    // 이정표는 깊이를 보지 않으므로, 돌아온 것은 둘째 것과 x로 떨어뜨린다.
+    vec![Vec3::new(-379.0, 18.0, 10.4), at(1.0, 166.0, RAMP, 0.0), spot(GALLERY, 19.0, 63.0, 21.0)]
 }
 
 pub(crate) fn lanterns() -> Vec<Vec3> {
-    vec![Vec3::new(-376.4, 18.0, 12.2), at(1.0, 170.0, 15.8, 0.0), spot(GALLERY, 17.9, 13.5, 21.0)]
+    vec![Vec3::new(-376.4, 18.0, 12.2), at(1.0, 170.0, 15.8, 0.0), spot(GALLERY, 17.9, 57.0, 21.0)]
 }
 
 pub(crate) fn lamps() -> Vec<Vec3> {
     // 북쪽 비탈의 끝은 이정표의 등이 밝힌다. 이정표는 두 비탈의 같은 데서 함께 켜진다.
     let ramps = [(1.0, 80.0), (-1.0, 80.0), (-1.0, 164.0)].map(|(side, phi)| at(side, phi, 15.8, 0.0)).into_iter();
-    ramps.chain([Vec3::new(-362.6, 18.0, 2.7), spot(GALLERY, 20.5, -20.0, 21.0), spot(GALLERY, 20.5, 66.0, 16.0)]).collect()
+    ramps.chain([Vec3::new(-362.6, 18.0, 2.7), spot(GALLERY, 20.5, -20.0, 21.0), FOOT + Vec3::new(0.9, 0.0, 1.9), spot(GALLERY, 15.5, 9.0, 21.0)]).collect()
 }
 
 pub(crate) fn level(l: &mut Level) {
@@ -153,21 +194,28 @@ pub(crate) fn level(l: &mut Level) {
     rail(l, &arc(GALLERY, LATTICE[0], [180.0 - OPEN, 180.0 + OPEN], [18.0; 2]), 0.95);
     rail(l, &arc(GALLERY, LATTICE[0], [-5.0, 5.0], [21.0; 2]), LATTICE[1]);
     deck(l, GALLERY, [12.0, 17.2], [-8.0, 8.0], 21.0);
-    deck(l, GALLERY, [16.9, BALCONY[1]], [-32.0, 20.0], 21.0);
+    let [low, high] = CUT;
+    deck(l, GALLERY, [16.9, BALCONY[1]], [-32.0, low], 21.0);
+    deck(l, GALLERY, [16.9, STRIP], [low, high], 21.0);
+    deck(l, GALLERY, [16.9, BALCONY[1]], [high, NORTH + 5.0], 21.0);
     // 낮추면 두 번 뛰고 대시해서 바깥으로 창살을 돌아 층을 건너뛴다.
-    rail(l, &arc(GALLERY, BALCONY[1], [-32.0, 19.0], [21.0; 2]), LATTICE[1]);
+    rail(l, &arc(GALLERY, BALCONY[1], [-32.0, TALL], [21.0; 2]), LATTICE[1]);
+    for low in edges() {
+        rail(l, &low, 1.0);
+    }
     for side in [1.0, -1.0] {
         // 홍예의 문턱. 비탈과 발코니 사이가 비지 않게 비탈을 따라 오른다.
         lane(l, &ramp(side, 16.5, [180.0 - ARCH[1], 180.0]), 0.6);
-        rail(l, &arc(GALLERY, (WALL[0] + WALL[1]) / 2.0, ARCH.map(|a| a * side), [21.0; 2]), 5.0);
+        // 남쪽은 홍예의 돌기둥만 막는다. 나가는 길이 그리로 꺾인다.
+        let from = if side > 0.0 { ARCH[0] } else { 12.5 };
+        rail(l, &arc(GALLERY, (WALL[0] + WALL[1]) / 2.0, [from, ARCH[1]].map(|a| a * side), [21.0; 2]), 5.0);
     }
-    let flight = arc(GALLERY, 19.0, RETURN, [21.0, 16.0]);
-    lane(l, &flight, 1.7);
-    rail(l, &beside(&flight, -1.8), 1.1);
-    deck(l, GALLERY, [17.2, BALCONY[1]], [61.0, 74.0], 16.0);
-
+    lane(l, &STAIR, STEP);
+    deck_at(l, FOOT + Vec3::X * 0.8, Vec2::new(4.0, 5.0));
     stop(l, out(), 2.0);
     stop(l, down(), 2.0);
+    // 북문의 뒤. 눈은 지나 물러선다.
+    rail(l, &[spot(GALLERY, 16.9, NORTH + 2.0, 21.0), spot(GALLERY, BALCONY[1], NORTH + 2.0, 21.0)], LATTICE[1]);
 
     let base = l.floor_mut().crystal.lamps.len();
     let (mut mirrors, mut returns) = (vec![], vec![]);
@@ -193,12 +241,35 @@ pub(crate) fn level(l: &mut Level) {
     l.floor_mut().glass.gallery.first = first;
     l.floor_mut().crystal.lamps.extend(mirrors.into_iter().chain(returns));
 
-    // 둘 다 배워야 하므로 갈래에 들기 앞의 좁은 데에 둔다.
-    l.switch(SwitchKind::Orb(Skill::Dash), ORB, HALL[HALL.len() - 8] + Vec3::Y * 1.2);
+    // 둘 다 배워야 하므로 갈래에 들기 앞에 둔다. 더 안쪽의 좁은 회랑에서는 배우는 사람을 비추는 눈이 벽에 막힌다.
+    l.switch(SwitchKind::Orb(Skill::Dash), ORB, HALL[HALL.len() - 5] + Vec3::Y * 1.2);
     grate(l, INNER, spot(GALLERY, 19.0, BARS, 21.0), BARS, 2.0, HIGH);
     over(l, spot(GALLERY, 19.0, BARS, 21.0 + HIGH), BARS, 2.0);
-    l.switch(SwitchKind::Touch, INNER, spot(GALLERY, 19.0, 22.5, 21.2));
+    // 빗장은 `unbar`가 켠다. 닿으면 켜지는 것(`Touch`)은 창살 너머에서도 손이 닿는다.
+    l.switch(SwitchKind::Wedge, INNER, spot(GALLERY, 19.0, BARS + 0.6, 22.3));
     stairs(l, GALLERY, &LINES, IN);
+    // 빈 우물과 홍예 너머의 홀, 그 끝의 꺼진 장미창을 먼저 보고 회랑을 거슬러 등 뒤로 내려온다.
+    l.floor_mut().reveals.push((GALLERY, View::glide([v(-350.0, 26.6, 0.8), v(-383.6, 22.4, 11.2)], [v(-300.0, 25.0, 0.0), v(-370.0, 18.6, 6.6)])));
+}
+
+/// 돌아온 발코니와 층계의 허리 높이 난간들.
+pub fn edges() -> Vec<Vec<Vec3>> {
+    let [low, high] = CUT;
+    let corner = |a: f32| vec![spot(GALLERY, STRIP, a, 21.0), spot(GALLERY, BALCONY[1], a, 21.0)];
+    vec![
+        arc(GALLERY, BALCONY[1], [TALL, low], [21.0; 2]),
+        corner(low),
+        arc(GALLERY, STRIP, [low, high - 4.0], [21.0; 2]),
+        arc(GALLERY, BALCONY[1], [high + 1.0, NORTH + 1.0], [21.0; 2]),
+        beside(&STAIR[2..], STEP + 0.05),
+        beside(&STAIR[2..], -STEP - 0.05),
+    ]
+}
+
+/// 윗면의 가운데가 `top`인 네모난 바닥.
+fn deck_at(l: &mut Level, top: Vec3, wide: Vec2) {
+    let half = Vec3::new(wide.x / 2.0, super::THICK / 2.0, wide.y / 2.0);
+    l.blocks.push(crate::level::Block { center: top - Vec3::Y * half.y, half, rot: glam::Quat::IDENTITY, look: Look::Stage });
 }
 
 /// 유리와 창살 위를 막은 홍예의 돌. 두 번 뛰어도 넘어가지 못한다.
@@ -206,21 +277,48 @@ fn over(l: &mut Level, foot: Vec3, a: f32, half: f32) {
     l.blocks.push(crate::level::Block { center: foot + Vec3::Y * 2.0, half: Vec3::new(half, 2.0, 0.35), rot: turn(a), look: Look::Stage });
 }
 
-/// 거울에 달빛을 주는 바깥벽의 높은 창.
+/// 거울에 달빛을 주는 바깥벽의 높은 창. 벽의 칸은 15도마다라 창의 가운데는 거울과 조금 어긋난다.
 pub fn moon(pair: usize, side: f32) -> Vec3 {
-    at(side, PAIRS[pair][1], WALL[0], 4.6)
+    at(side, [37.5, 97.5][pair], WALL[0] + 0.3, 4.9)
 }
 
 pub(crate) fn step(w: &mut World) {
     aim(w);
+    settle(w);
     if !w.level.floor_mut().visited[ROSE] {
+        let out = w.players.iter().flatten().any(|p| polar(GALLERY, p.pos)[0] > BALCONY[0]);
+        if out && !w.level.floor_mut().glass.gallery.gazed && w.moment(GAZE, 110) {
+            w.level.floor_mut().glass.gallery.gazed = true;
+        }
         return cross(w, GALLERY);
     }
     turn_back(w);
+    unbar(w);
     // 앞쪽의 이정표를 다시 스쳐도 돌아온 자리에서 이어 한다.
     let camp = &mut w.level.floor_mut().camp;
     *camp = (*camp).max(Some(super::RETURN));
     cross(w, LAST);
+}
+
+/// 홍예 안에서 홀의 끝을 본다. 처음에는 꺼져 있다.
+const GAZE: View = View::glide([Vec3::new(-335.6, 24.9, 0.6), Vec3::new(-335.0, 24.7, 0.3)], [Vec3::new(-320.0, 22.8, 0.4), Vec3::new(-320.0, 23.0, 0.3)]);
+
+/// 돌아온 사람이 안쪽에 있으면 빗장이 들리고, 다 들리면 창살이 오른다. 처음의 회랑으로 가는 지름길이다.
+fn unbar(w: &mut World) {
+    let inside = |p: &crate::Player| { let [r, a] = polar(GALLERY, p.pos); p.active() && r > BALCONY[0] && (BARS..NORTH).contains(&a) };
+    if w.level.group_on(INNER, w.tick) || w.revealing() || !w.players.iter().flatten().any(inside) {
+        return;
+    }
+    let works = &mut w.level.floor_mut().glass.gallery;
+    works.bar += 1;
+    let (bar, at) = (works.bar, spot(GALLERY, 19.0, BARS, 22.3));
+    if bar == 1 {
+        w.notify(Event::Cue(BOLT), at);
+    }
+    if bar == LIFT {
+        w.level.switches.iter_mut().filter(|s| s.group == INNER).for_each(|s| s.on_until = u32::MAX);
+        w.notify(Event::Cue(HOIST), at);
+    }
 }
 
 /// 장미창 방에 들어선 다음부터 이 방의 화면은 돌아오는 길을 본다. 문을 지나는 순간에 이미 바뀌어 있어야 등지고 서지 않는다.
@@ -235,6 +333,14 @@ pub(crate) fn turn_back(w: &mut World) {
     w.level.floor_mut().zones.rotate_right(1);
     debug_assert_eq!(w.level.floor_mut().zones.len(), count + 1);
     w.cameras.iter_mut().for_each(|c| (c.zone, c.cut) = (None, true));
+}
+
+/// 창살이 막 다 올라가 걸리는 소리.
+fn settle(w: &mut World) {
+    let ours = |at: Vec3| w.level.floor.as_ref().is_some_and(|f| f.room(at) == GALLERY);
+    let up: Vec<Vec3> = w.level.gates.iter().filter(|g| g.t >= 1.0 && ours(g.closed)).map(|g| g.open).collect();
+    let was = std::mem::replace(&mut w.level.floor_mut().glass.gallery.up, up.clone());
+    up.into_iter().filter(|at| !was.contains(at)).for_each(|at| w.notify(Event::Cue(HELD), at));
 }
 
 /// 혼자이거나 둘이 같은 비탈로 올랐으면 되던지는 거울이 고개를 든다. 갈라지면 다시 눕는다.
@@ -268,6 +374,10 @@ pub(crate) fn bot(w: &World, i: usize) -> Option<Input> {
     // 돌아온 뒤에 처음의 비탈로 들어섰으면 홍예로 되돌아 나온다.
     if w.level.floor.as_ref().is_some_and(|f| f.visited[ROSE]) {
         return Some(b.walk(if phi < 170.0 { at(side, phi + 10.0, RAMP, 0.0) } else { spot(GALLERY, 19.0, 2.0, 21.0) }));
+    }
+    // 홍예의 옆 창살에 걸렸으면 한가운데로 비켜선다.
+    if (170.0..175.0).contains(&phi) && polar(GALLERY, p.pos)[0] > 16.0 {
+        return Some(b.walk(spot(GALLERY, RAMP, 0.0, 21.0)));
     }
     for (n, [glass, _, _, gate]) in PAIRS.into_iter().enumerate() {
         if (0.0..14.0).contains(&(glass - phi)) && standing(w, n, side) {
@@ -340,7 +450,7 @@ mod tests {
         }
     }
 
-    /// 돌아올 길의 창살은 앞에서 닿을 수 없고, 돌아온 쪽에서는 열린다.
+    /// 돌아올 길의 창살은 앞에서 열 수 없고, 돌아온 사람이 안쪽에 서면 빗장이 들린 다음에 열린다.
     #[test]
     fn the_inner_bars_open_from_behind_only() {
         let mut w = wake(&[0], 0, 0.0);
@@ -349,7 +459,46 @@ mod tests {
         let p = w.players[0].as_ref().unwrap().pos;
         let a = (polar(GALLERY, p)[1] + 180.0) % 360.0 - 180.0;
         assert!(!w.level.group_on(INNER, w.tick) && a < BARS, "{a} {p}");
-        w.players[0].as_mut().unwrap().seat(spot(GALLERY, 19.0, 22.5, 21.5), Vec3::X);
-        assert!(run(&mut w, 10, |_, _| Input::IDLE, |w| w.level.group_on(INNER, w.tick)));
+        let mut w = wake(&[0], crate::glass::RETURN, 0.0);
+        assert!(!run(&mut w, LIFT / 2, |_, _| Input::IDLE, |w| w.level.group_on(INNER, w.tick)), "빗장보다 창살이 먼저 열렸다");
+        assert!(run(&mut w, 240, |_, _| Input::IDLE, |w| w.level.group_on(INNER, w.tick)));
+        let open = |w: &World| w.level.gates.iter().find(|g| g.group == INNER).unwrap().t >= 1.0;
+        assert!(run(&mut w, 300, |_, _| Input::IDLE, open));
+        assert!(run(&mut w, 400, |w, i| if i > 0 { Input::IDLE } else { let p = w.players[i].as_ref().unwrap(); let a = polar(GALLERY, p.pos)[1]; Bot::new(w, i, p).walk(if a > CUT[0] - 2.0 { spot(GALLERY, 18.2, a - 8.0, 21.0) } else { spot(GALLERY, 19.0, 1.0, 21.0) }) }, |w| w.players[0].as_ref().unwrap().pos.distance(spot(GALLERY, 19.0, 1.0, 21.5)) < 1.5), "열린 창살을 지나지 못했다");
+    }
+
+    /// 홍예를 나선 사람이 꺼진 장미창을 비추는 화면에 담긴다. 눈은 벽 속에 서지 않는다.
+    #[test]
+    fn the_dark_window_is_shown_once() {
+        let mut w = wake(&[0], 0, 0.0);
+        w.reveal = None;
+        w.players[0].as_mut().unwrap().seat(spot(GALLERY, 18.2, -2.0, 21.0 + crate::RADIUS), Vec3::X);
+        let gazed = |w: &World| w.level.floor.as_ref().unwrap().glass.gallery.gazed;
+        assert!(run(&mut w, 5, |_, _| Input::IDLE, gazed));
+        let View::Rail { eye, .. } = GAZE else { unreachable!() };
+        assert!(eye.iter().all(|e| !w.level.blocks.iter().any(|b| b.solid() && b.look == Look::Stage && b.push_out(*e, 0.3).is_some())));
+    }
+
+    /// 유리와 창살은 어느 데서 뛰고, 두 번 뛰고, 대시해도 넘지 못한다. 우물로도 건너편 비탈로도 새지 않는다.
+    #[test]
+    fn no_leap_passes_a_pane_or_a_grille() {
+        for (from, to, wall) in [(16, 30, PAIRS[0][0]), (32, 66, PAIRS[0][3]), (70, 104, PAIRS[1][0]), (108, 150, PAIRS[1][3])] {
+            for (k, phi) in (from..to).step_by(5).enumerate() {
+                for goal in 0..3 {
+                    let mut w = wake(&[0], 1, 0.0);
+                    stand(&mut w, 0, 1.0, phi as f32);
+                    let dash = PAIRS.iter().all(|p| p[0] != wall);
+                    for t in 0..150u32 {
+                        let p = w.players[0].as_ref().unwrap();
+                        let to = [at(1.0, wall + 8.0, 12.3, 0.0), at(1.0, wall + 8.0, 16.2, 0.0), at(-1.0, wall, RAMP, 0.0)][goal];
+                        let input = Input { jump: t % 24 < 12 || (30..50).contains(&t), dash: dash && (t + k as u32 * 3) % 40 < 3, roll: t % 50 > 44, ..Bot::new(&w, 0, p).walk(to) };
+                        w.step([input, Input::IDLE]);
+                        let p = w.players[0].as_ref().unwrap().pos;
+                        let [r, a] = polar(GALLERY, p);
+                        assert!(r > LATTICE[0] - 0.2 && a > 180.0 - wall - 1.0 && a < 211.0, "{phi} {goal} {t} {r} {a}");
+                    }
+                }
+            }
+        }
     }
 }
