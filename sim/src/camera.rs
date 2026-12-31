@@ -804,6 +804,8 @@ impl Camera {
         if solid {
             // 뛰어오른 속도는 곧 사라진다. 제자리에서 오락가락하는 몸에 화면이 흔들리지 않게 천천히 따른다.
             self.going += (vel.with_y(vel.y.min(0.0)) - self.going) * ease(0.08);
+            // 내려선 뒤에도 떨어지던 속도를 믿으면 바닥 밑을 내다보고 눈을 당긴다.
+            self.going.y = self.going.y.max(vel.y.min(0.0));
             let spots = SOON.map(|t| {
                 let way = self.going * t;
                 head + way * level.sight(head, head + way)

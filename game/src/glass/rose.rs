@@ -392,12 +392,12 @@ pub const SOUNDS: [super::Sound; 8] = [
 /// `Event::Cue(8 * (방 + 1) + n)`이 난 자리에 피는 빛. `n`은 0에서 7까지다.
 pub fn cue(out: &mut Vec<Instance>, at: Vec3, n: u8, age: f32, seed: u32) {
     // 덧창에서 털리는 묵은 먼지
-    if n == 2 && age < 70.0 {
+    if n == 2 && age < 60.0 {
         for k in 0..14 {
             let luck = |n: u32| random(seed + k * 7 + n);
             let (a, r) = (TAU * luck(0), 4.0 * luck(1).sqrt());
             let spot = at + facade() * (Vec3::new(a.cos() * r, a.sin() * r, 0.7 + age * 0.012) - Vec3::Y * age * 0.02 * luck(2));
-            crate::roof::gutter::mist(out, spot, 1.6, 0.35, (seed + k, age / 70.0));
+            crate::roof::gutter::mist(out, spot, 1.6, 0.35, (seed + k, age / 60.0));
         }
     }
 }

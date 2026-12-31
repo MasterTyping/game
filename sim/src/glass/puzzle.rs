@@ -31,6 +31,8 @@ pub struct Works {
     pub(crate) eye: Option<Pose>,
     /// 이 방에 든 첫 틱을 지났는지.
     begun: bool,
+    /// 가운데 거울을 아무도 쥐지 않은 틱.
+    wait: u32,
     /// 사슬마다 풀린 틱.
     pub chains: [Option<u32>; 4],
     /// 네 사슬이 다 풀린 틱.
@@ -39,6 +41,8 @@ pub struct Works {
     pub fell: Option<u32>,
 }
 
+/// 가운데 거울이 이만큼 놓여 있으면 스스로 고리를 쫓는다.
+const PATIENCE: u32 = 180;
 /// 네 빛추가 함께 푸는 번호.
 pub const KEY: usize = 30;
 /// 바닥의 높이.
@@ -287,6 +291,14 @@ pub(crate) fn step(w: &mut World) {
             p.safe = flume::camps()[0] + Vec3::new(side, RADIUS, 0.0);
         }
     }
+    // 짝이 오래 거들지 않으면 가운데 거울이 혼자일 때처럼 고리를 쫓는다. 남은 사람이 고리에서 끝낼 수 있다.
+    let first = light::of(w, PUZZLE).0;
+    if let Some(hub) = w.level.floor_mut().crystal.lamps.get_mut(first) {
+        works.wait = if hub.grips.contains(&true) { 0 } else { works.wait + 1 };
+        if works.wait > PATIENCE && let Some(&rider) = hub.rests.first() {
+            hub.angle += hub.off(rider).clamp(-0.03, 0.03);
+        }
+    }
     let to = eyes(w);
     works.eye = (!w.calm).then(|| works.eye.map_or(to, |now| now.lerp(to, 0.07)));
     let open = works.fell.is_some();
@@ -402,6 +414,16 @@ mod tests {
             }
             println!("조각 방 {who:?} {:.1}초, 가장 길게 선 틱 {most}", w.time() as f32 / 60.0);
             assert!(most < 300 && w.falls == 0, "{who:?} {most} {}", w.falls);
+        }
+    }
+
+    /// 짝이 문간에 서서 아무것도 안 해도 고리의 사람이 네 빛추를 켠다.
+    #[test]
+    fn an_idle_partner_holds_nobody() {
+        let mut w = wake(&[0, 1], 2, 0.0);
+        while w.level.floor.as_ref().unwrap().glass.puzzle.loosed.is_none() {
+            w.step([Input::default(), w.bot(1)]);
+            assert!(w.time() < 60 * 60);
         }
     }
 
