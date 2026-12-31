@@ -75,6 +75,13 @@ pub fn under(out: &mut Vec<Instance>, center: Vec3) {
     ridge::road(out);
     ridge::surround(out);
     let large = Mat4::from_translation(center) * Mat4::from_scale(Vec3::splat(SCALE)) * Mat4::from_translation(-TOP);
+    let mut seen = 0;
+    // 백 미터 아래라 길에 놓인 것은 보이지 않고, 나무는 절반이면 된다.
+    let far = |i: &Instance| (RidgeHeapA as u32..=RidgeStand as u32).contains(&i.shape) || (VilTree as u32..VilRidge0 as u32).contains(&i.shape) && (i.model.w_axis.x * 7.0) as i32 % 2 == 0;
+    out.retain(|i| {
+        seen += 1;
+        seen <= first || !far(i)
+    });
     out[first..].iter_mut().for_each(|i| i.model = large * i.model);
 }
 
