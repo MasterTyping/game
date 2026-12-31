@@ -489,6 +489,13 @@ impl Boss {
         &[0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1]
     }
 
+    /// 이번 단계에서 깎일 수 있는 데까지의 체력. 새 동작을 아직 보이지 않은 너새는 다음 단계의 몫까지 깎인다. 막아 두면 때려도 0만 뜬다.
+    fn floor_hp(&self) -> f32 {
+        let (turns, next) = (self.turns(), self.phase as usize);
+        let next = if self.kind == Place::Roof && self.shown < 2 && next + 1 < turns.len() { next + 1 } else { next };
+        turns.get(next).map_or(0.0, |t| self.max * t)
+    }
+
     /// 크게 모습을 바꾸는 단계들. 이때는 숨을 고르고 무대를 치운다.
     pub fn changes(&self) -> &'static [u32] {
         match self.kind {
@@ -704,7 +711,11 @@ impl World {
             boss.shield = boss.shield.saturating_sub(1);
             boss.flash = boss.flash.saturating_sub(1);
             let below = boss.turns().iter().filter(|&&t| boss.hp <= boss.max * t).count() as u32;
-            if below > boss.phase && (boss.kind != Place::Roof || boss.shown > 1) {
+            // 너새는 새 동작을 보이는 동안에도 깎이므로 두 단계의 몫이 깎였을 수 있다. 그래도 한 단계씩 간다.
+            let below = if boss.kind == Place::Roof { below.min(boss.phase + 1) } else { below };
+            // 새 동작이 한 번 끊긴 채 두 단계의 몫이 다 깎이면 되풀이하지 않는다.
+            let ready = boss.shown > 1 || boss.shown > 0 && boss.hp <= boss.floor_hp();
+            if below > boss.phase && (boss.kind != Place::Roof || ready) {
                 let form = boss.form();
                 // 자리를 옮길 때도 앞의 것을 치운다.
                 let moved = floor.stage.field(below).is_some_and(|f| !f.phases.contains(&boss.phase));
@@ -722,7 +733,7 @@ impl World {
                     changed = boss.form() > form;
                 }
             }
-            if boss.beat == 0 {
+            if boss.beat == 0 || boss.kind == Place::Roof && boss.shown < 2 && boss.hp <= boss.floor_hp() {
                 // 단계의 새 동작을 보이기 전에는 오래 비틀거리지 않는다.
                 boss.dazed = boss.dazed.min(GET_UP);
             }
@@ -1045,7 +1056,7 @@ impl World {
         let weak = element == Some(boss.weakness()) || boss.open();
         let guarded = boss.guard;
         // 한 방에 단계를 건너뛰지 않게 다음 단계의 문턱에서 멈춘다.
-        let floor_hp = boss.turns().get(boss.phase as usize).map_or(0.0, |t| boss.max * t);
+        let floor_hp = boss.floor_hp();
         let scale = if guarded { GUARDED } else if weak { WEAK } else { 1.0 };
         let dealt = (damage * scale).min((boss.hp - floor_hp).max(0.0) * share);
         boss.hp -= dealt / share;

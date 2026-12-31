@@ -132,7 +132,7 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
     // 일어났으니 끊긴 줄을 다시 건다.
     a.props.retain(|p| p.kind != PropKind::Plate || p.hp > 0.0);
     drop_nets(a, false);
-    if b.act != act::DRIFT && b.ticks > if b.act == BUNDLE { AIM + BITE } else { SHOWN } {
+    if b.beat > 0 && b.act != act::DRIFT && b.ticks > if b.act == BUNDLE { AIM + BITE } else { SHOWN } {
         b.shown = 2;
     }
     if b.act == BUNDLE {
@@ -990,7 +990,7 @@ mod tests {
                 w.party.skills.retain(|s| *s != Skill::Wind);
             }
             let (start, mut cuts, mut was) = (w.tick, 0, 0);
-            let (mut hits, mut downs, mut nets, mut caught, mut spent) = (0, 0, 0, 0, [0; 10]);
+            let (mut hits, mut downs, mut nets, mut caught, mut deaf, mut spent) = (0, 0, 0, 0, 0, [0; 10]);
             // 단계마다 처음 시작한 동작. 숨을 고르는 동작은 세지 않는다.
             let (mut first, mut round) = ([None; 10], 0);
             while boss(&mut w).hp > 0.0 {
@@ -1005,8 +1005,9 @@ mod tests {
                 caught += holding(&w);
                 let b = boss(&mut w);
                 let n = (b.phase as usize).min(9);
-                assert!(b.phase == phase || shown == 2, "{who:?} {wind}: 새 동작을 보이기 전에 {}단계가 끝났다", phase + 1);
+                assert!(b.phase == phase || shown > 0, "{who:?} {wind}: 새 동작을 보이기 전에 {}단계가 끝났다", phase + 1);
                 spent[n] += 1;
+                deaf += u32::from(b.shown < 2 && n < 8 && b.hp <= b.max * b.turns()[n + 1] + 0.01);
                 if b.round != round && b.act != act::DRIFT && first[n].is_none() {
                     first[n] = Some(b.act);
                 }
@@ -1015,11 +1016,12 @@ mod tests {
                 cuts += now.saturating_sub(was);
                 was = now;
             }
-            println!("{who:?} 바람 {wind}: {}초, 줄 {cuts}번, 맞음 {hits}, 쓰러짐 {downs}, 그물 {nets}번 {caught}틱, 단계마다 {:?}초", (w.tick - start) / 60, spent.map(|t| t / 60));
+            println!("{who:?} 바람 {wind}: {}초, 줄 {cuts}번, 맞음 {hits}, 쓰러짐 {downs}, 그물 {nets}번 {caught}틱, 안 깎임 {deaf}틱, 단계마다 {:?}초", (w.tick - start) / 60, spent.map(|t| t / 60));
             for (n, beats) in PHASES.iter().enumerate() {
                 assert_eq!(first[n], Some(beats[0][0].0), "{who:?} {}단계", n + 1);
             }
-            assert!(cuts > 0 && boss(&mut w).shown == 2, "{who:?} {wind}");
+            // 때려도 0만 뜨는 동안은 짧다.
+            assert!(cuts > 0 && deaf < 60 * 2, "{who:?} {wind} {deaf}");
             let done = w.tick;
             while w.finished.is_none() {
                 assert!(w.tick - done < 60 * 30, "{who:?}: 나가지 못했다");
