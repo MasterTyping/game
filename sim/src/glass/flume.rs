@@ -1,6 +1,6 @@
 //! 방 2 "빗물 물길"(h 11 → 0). 한 사람은 짐배를 타고 물 위로, 한 사람은 난간길로 나란히 내려간다.
 //!
-//! 규칙은 하나다: 앞이 열려야 배가 간다. 웅덩이마다 물막이가 물길을 막았고, 난간길에서 쐐기를 쳐야 들린다. 배의 뱃머리는 물 위의 고리를 밀어 난간길의 널다리를 눕힌다.
+//! 규칙은 하나다: 앞이 열려야 배가 간다. 웅덩이마다 물막이가 물길을 막았고, 난간길에서 쐐기를 쳐야 물속으로 떨어진다. 배의 뱃머리는 물 위의 고리를 밀어 난간길의 널다리를 눕힌다.
 //! 마지막 웅덩이 곁의 물탑에는 빗물이 찬 큰 창이 있다. 깨면 쏟아진 물이 물문을 밀어 열고, 모두 탄 배가 그 물을 타고 끝까지 내려간다.
 //! 자리는 모두 물길을 따라 온 거리(`far`)와 거기서 가는 쪽의 왼손으로 잰 거리로 적는다.
 
@@ -28,7 +28,7 @@ pub struct Works {
     pub laden: u32,
     /// 아무도 타지 않은 배가 앞서간 사람을 따라 떠내려가는 중인지.
     pub adrift: bool,
-    /// 물막이마다 들린 정도(0~1).
+    /// 물막이마다 물속으로 가라앉은 정도(0~1).
     pub arms: [f32; 3],
     /// 널다리의 상자와, 고리가 밀린 뒤로 흐른 틱. 0이면 아직 서 있다.
     pub leaves: [usize; 2],
@@ -63,8 +63,8 @@ pub const ARMS: [f32; 3] = [7.7, 33.0, 57.0];
 const HOLD: f32 = 2.4;
 /// 배가 처음 매인 자리.
 pub const BERTH: f32 = ARMS[0] - HOLD;
-/// 물막이가 다 들리기까지의 틱.
-pub const LIFT: f32 = 36.0;
+/// 물막이가 다 가라앉기까지의 틱.
+pub const SINK: f32 = 30.0;
 /// 뱃머리가 미는 고리 둘과, 그 고리가 눕히는 널다리가 놓일 끊긴 데.
 pub const RINGS: [f32; 2] = [11.0, 30.6];
 pub const GAPS: [[f32; 2]; 2] = [[25.4, 30.0], [45.6, 50.0]];
@@ -87,7 +87,7 @@ pub const END: f32 = BARGE[2];
 /// 쐐기의 번호.
 pub const WEDGES: usize = 50;
 
-/// `Event::Cue`의 번호: 쐐기가 튀고 추가 떨어진다, 물막이가 걸린다, 고리가 밀린다, 널다리가 눕는다, 물탑이 터진다, 물문이 열린다, 배가 뭍에 닿는다, 덮개에 맞고 튄다.
+/// `Event::Cue`의 번호: 쐐기가 튀고 걸쇠가 꺾인다, 물막이가 홈에 박힌다, 고리가 밀린다, 널다리가 눕는다, 물탑이 터진다, 물문이 열린다, 배가 뭍에 닿는다, 덮개에 맞고 튄다.
 pub mod cue {
     pub const WEDGE: u8 = 0;
     pub const LOCKED: u8 = 1;
@@ -243,9 +243,9 @@ pub(crate) fn lanterns() -> Vec<Vec3> {
 }
 
 pub(crate) fn lamps() -> Vec<Vec3> {
-    // 물막이 둘(첫 것은 이정표의 등이 밝힌다), 널다리 둘의 앞, 셋째 굽이, 물탑의 창 앞, 끝.
+    // 물막이 둘(첫 것은 이정표의 등이 밝힌다), 널다리 둘의 앞, 셋째 굽이, 물탑의 창으로 꺾는 데, 끝.
     let quay = out().0 + out().1.cross(Vec3::Y) * 2.6;
-    [23.6, 34.6, 58.6, 68.0, 75.0].map(lit).into_iter().chain([quay]).collect()
+    [23.6, 34.6, 58.6, 65.6, 72.4].map(lit).into_iter().chain([quay]).collect()
 }
 
 /// `far`에서 물길의 왼손.
@@ -474,13 +474,13 @@ fn machines(w: &mut World) {
             ring_out(w, cue::CLANK, wedge(n));
             continue;
         }
-        let now = (was + 1.0 / LIFT).min(1.0);
+        let now = (was + 1.0 / SINK).min(1.0);
         w.level.floor_mut().glass.flume.arms[n] = now;
         if was == 0.0 {
             ring_out(w, cue::WEDGE, wedge(n));
         }
         if now >= 1.0 {
-            ring_out(w, cue::LOCKED, off_course(ARMS[n], -HALF, 1.0));
+            ring_out(w, cue::LOCKED, off_course(ARMS[n], 0.0, 0.0));
         }
     }
     for n in 0..2 {
@@ -512,7 +512,12 @@ fn machines(w: &mut World) {
     }
     w.level.floor_mut().glass.flume.flood = flood.saturating_add(1);
     if flood == 0 {
-        ring_out(w, cue::BURST, sluice().0 + Vec3::Y * 1.6);
+        // 깬 사람은 쏟아진 물에 두어 걸음 밀릴 뿐이다. 달려들던 힘으로 벽에 튕기면 물길에 빠진다.
+        let (foot, face) = sluice();
+        for p in w.players.iter_mut().flatten().filter(|p| p.pos.distance(foot) < 4.0) {
+            (p.dash, p.vel) = (0, face * 4.0);
+        }
+        ring_out(w, cue::BURST, foot + Vec3::Y * 1.6);
     }
     if flood == SURGE {
         bars.into_iter().for_each(|n| w.level.blocks[n].remove());
@@ -529,7 +534,7 @@ fn machines(w: &mut World) {
 
 /// 배가 앞으로 갈 수 있는 데까지. 닫힌 물막이 앞에서 멎고, 물문이 열려도 모두 타기 전에는 매여 있다.
 fn limit(works: &Works, ready: bool) -> f32 {
-    let arm = (0..3).find(|&n| works.arms[n] < 0.75 && works.gone < berth(n) + 0.05).map(berth);
+    let arm = (0..3).find(|&n| works.arms[n] < 0.95 && works.gone < berth(n) + 0.05).map(berth);
     arm.or((!ready && works.gone < LAST + 0.05).then_some(LAST)).unwrap_or(quay())
 }
 
@@ -718,7 +723,7 @@ mod tests {
         rot.inverse() * (w.players[i].as_ref().unwrap().pos - at)
     }
 
-    /// 물막이가 모두 들린 채 배에 탄 사람들.
+    /// 물막이가 모두 가라앉은 채 배에 탄 사람들.
     fn embark(who: &[usize]) -> World {
         let mut w = wake(who, 3, 0.0);
         w.level.floor_mut().glass.flume.arms = [1.0; 3];
@@ -841,6 +846,24 @@ mod tests {
             let press = |w: &World, i: usize| if i > 0 { Input::IDLE } else { Input { dash: w.players[0].as_ref().unwrap().pos.distance(sluice().0) < 2.4 && w.tick.is_multiple_of(50), ..forward(w, 0) } };
             assert!(run(&mut w, 60 * 40, press, |w| w.room() == Some(CASCADE)), "{camp} {}", there(&w, 0));
             assert_eq!(w.falls, 0);
+        }
+    }
+
+    /// 어느 쪽에서 달려들어 창을 깨도 물길로 튕겨 나가지 않는다.
+    #[test]
+    fn the_burst_spares_the_breaker() {
+        for turn in [-0.6f32, -0.3, 0.0, 0.3, 0.6] {
+            for far in [1.6, 2.6] {
+                let mut w = wake(&[0], 4, 0.0);
+                let (foot, face) = sluice();
+                let way = Quat::from_rotation_y(turn) * -face;
+                w.players[0].as_mut().unwrap().seat(foot - way * far + Vec3::Y * RADIUS, way);
+                for t in 0..180 {
+                    w.step([Input { dash: t == 8, ..Input::IDLE }, Input::IDLE]);
+                }
+                let p = w.players[0].as_ref().unwrap();
+                assert!(works(&w).flood > 0 && w.falls == 0 && p.active() && p.ground.is_some() && p.pos.y > shore_at(SIGHT).y, "{turn} {far} {} {}", works(&w).flood, p.pos);
+            }
         }
     }
 

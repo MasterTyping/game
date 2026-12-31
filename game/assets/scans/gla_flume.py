@@ -21,7 +21,6 @@ HALF, BANK, TOP = 2.4, 0.5, 0.35  # 물길의 반폭, 둑의 두께와 높이
 SHORE = (3.0, 5.6, 0.6)  # 난간길의 두 모서리와 높이
 TOWER, SIGHT = 3.7, (1.7, 3.8)  # 물탑의 반지름과 창
 TALL = 8.2  # 물문의 높이
-AXLE = (3.35, 1.35)  # 물막이의 굴대가 물의 가운데에서 떨어진 거리와 높이
 shade = lambda lo=0.6, hi=1.0: g.dice.uniform(lo, hi)
 wood = lambda dark=0.35: "Dark" if g.dice.random() < dark else "Oak"
 
@@ -82,64 +81,57 @@ def tie():
 
 # --- 물막이 ----------------------------------------------------------------------
 
-def arm():
-    """물막이의 팔. 원점이 굴대이고 x가 물 건너의 걸쇠를 본다. 짧은 끝에는 돌을 채운 궤가 무겁게 달렸다. 앞의 널이 물길을 막는다."""
-    tip, deep = AXLE[0] + 3.0, -AXLE[1] - 0.30
-    m = [beam((-1.85, 0, 0), (tip, 0, 0), 0.24, 0.30, "Oak", detail=2)]
-    m += [block(0.07, 0.36, 0.30, "Iron").move(x, 0, 0) for x in (-0.35, 0.35, 1.2, tip - 0.25)]
-    m.append(b.turned([(-0.62, 0.0), (-0.62, 0.06), (0.62, 0.06), (0.62, 0.0)], "Iron", 12).spin(90, "x"))
-    # 물에 잠긴 널문
-    x0, x1 = AXLE[0] - HALF + 0.10, AXLE[0] + HALF - 0.10
-    cut = np.linspace(x0, x1, 10)
-    m += [beam(((a + c) / 2, deep - 0.10 * g.dice.random(), 0.17), ((a + c) / 2, 0.24 + 0.10 * g.dice.random(), 0.17), c - a - 0.03, 0.07, wood(), (0, 0, 1), 1).tint(shade(0.6, 1.0)) for a, c in zip(cut, cut[1:])]
-    m += [beam((x0 - 0.05, y, 0.24), (x1 + 0.05, y, 0.24), 0.08, 0.16, "Oak", detail=1) for y in (-0.55, -1.25)]
-    m.append(beam((x0, -1.25, 0.245), (x1, -0.50, 0.245), 0.06, 0.13, "Dark", detail=1))
-    m += [block(0.09, 0.05, 0.05, "Iron").move(x, y, 0.30) for x in cut[1::2] for y in (-0.55, -1.25)]
-    # 돌을 채운 궤
-    for z in (-0.42, 0.42):
-        m += [beam((-1.95, y, z), (-0.75, y, z), 0.06, 0.24, wood(), detail=1).tint(shade()) for y in (-0.36, -0.11, 0.14)]
-    m += [beam((x, y, -0.42), (x, y, 0.42), 0.06, 0.24, wood(), detail=0).tint(shade()) for x in (-1.93, -0.77) for y in (-0.36, -0.11, 0.14)]
-    m += [beam((-1.95, -0.50, z), (-0.75, -0.50, z), 0.26, 0.05, "Dark", detail=0) for z in (-0.28, 0.0, 0.28)]
-    m += [ring(-0.46, 0.46, 0.0, 0.02).move(0, 0, 0)]
-    m += [stone(g.dice.uniform(0.28, 0.40), g.dice.uniform(0.24, 0.34), g.dice.uniform(0.28, 0.40), 40).spin(g.dice.uniform(0, 90)).move(x, 0.22 + g.dice.uniform(0, 0.10), z) for x in (-1.72, -1.36, -1.0) for z in (-0.22, 0.20)]
-    m += [block(1.26, 0.05, 0.03, "Iron").move(-1.35, y, z) for y in (-0.30, 0.10) for z in (-0.465, 0.465)]
-    return finish(m, 3020, 0.45, 10, moss=0.10)
+def stop():
+    """물막이 널판. 원점이 닫혔을 때의 물낯 가운데다. 밑의 무쇠 덩이에 끌려 물속의 홈으로 떨어진다."""
+    half, low, high = HALF - 0.06, -0.62, 1.38
+    cut = np.linspace(-half, half, 11)
+    m = [beam(((a + c) / 2, low, 0), ((a + c) / 2, high - 0.12 * g.dice.random(), 0), c - a - 0.02, 0.08, wood(), (0, 0, 1), 1).tint(shade(0.65, 1.05)) for a, c in zip(cut, cut[1:])]
+    m += [beam((-half, y, z), (half, y, z), 0.09, 0.19, "Oak", detail=2).tint(0.9) for y in (0.42, 1.12) for z in (-0.09, 0.09)]
+    m += [beam((s * (half - 0.05), 0.42, -0.14), (s * 0.1, 1.12, -0.14), 0.06, 0.13, "Dark", detail=1) for s in (-1, 1)]
+    m += [block(0.09, 0.05, 0.05, "Iron").move(x, y, z) for x in cut[1::2] for y in (0.42, 1.12) for z in (-0.155, 0.155)]
+    m.append(block(2 * half, 0.26, 0.24, "Iron").move(0, low + 0.10, 0))
+    m += [block(0.12, 1.9, 0.03, "Iron").move(s * (half - 0.08), 0.35, -0.15) for s in (-1, 1)]
+    m.append(block(0.34, 0.07, 0.14, "Iron").move(half - 0.02, 1.26, 0))  # 걸쇠가 무는 턱
+    return finish(m, 3020, 0.45, 10, moss=0.20)
 
 
-def yoke():
-    """굴대를 문 두 기둥. 원점이 굴대이고 받침의 가로대에 서 있다."""
-    low = -AXLE[1] - 1.45
-    m = [beam((0, low, z), (0, 0.32, z), 0.26, 0.20, "Oak", (0, 0, 1), 2) for z in (-0.68, 0.68)]
-    m += [beam((-0.95, low + 0.05, z), (-0.05, -0.55, z), 0.16, 0.16, "Dark", (0, 0, 1), 1) for z in (-0.68, 0.68)]
-    m += [beam((x, low + 0.05, -0.95), (x, low + 0.05, 0.95), 0.24, 0.24, "Oak", detail=1) for x in (-0.9, 0.0)]
-    m += [beam((-1.05, low + 0.25, z), (0.6, low + 0.25, z), 0.20, 0.22, "Oak", detail=1) for z in (-0.68, 0.68)]
-    m += [block(0.30, 0.30, 0.05, "Iron").move(0, 0, z) for z in (-0.79, 0.79)]
-    return finish(m, 3021, 0.5, 8, moss=0.12)
+def guide():
+    """물막이가 미끄러지는 두 기둥과, 물길 밑에 매달린 널 궤. 떨어진 널판이 그 속에 든다. 원점이 물낯의 가운데다."""
+    m = []
+    for s in (-1, 1):
+        x = s * (HALF + 0.08)
+        m += [beam((x + s * 0.02, -2.75, z), (x + s * 0.02, 1.72, z), 0.20, 0.16, "Oak", (0, 0, 1), 2) for z in (-0.17, 0.17)]
+        m += [block(0.26, 0.10, 0.54, "Iron").move(x, y, 0) for y in (0.55, 1.62)]
+    m += [beam((-HALF - 0.2, y, z), (HALF + 0.2, y, z), 0.07, 0.30, wood(0.6), detail=1).tint(shade(0.5, 0.8)) for y in (-1.25, -1.56, -1.87, -2.18, -2.49) for z in (-0.28, 0.28)]
+    m += [beam((x, -0.95, z * 1.2), (x, -2.72, z * 1.2), 0.14, 0.10, "Dark", (0, 0, 1), 0) for x in (-1.5, 0, 1.5) for z in (-0.28, 0.28)]
+    m += [beam((-HALF - 0.3, -2.70, 0), (HALF + 0.3, -2.70, 0), 0.62, 0.12, "Oak", detail=1)]
+    m += [block(2 * HALF + 0.5, 0.06, 0.68, "Iron").move(0, y, 0) for y in (-1.42, -2.36)]
+    return finish(m, 3021, 0.6, 8, moss=0.30)
 
 
 def latch():
-    """걸쇠 기둥. 원점이 난간길 쪽 둑 위(왼손으로 3.0)의 물낯이다. 팔의 끝을 두 쇠판이 물고, 물 쪽은 쇠 덮개가 가렸다."""
+    """걸쇠 기둥. 원점이 난간길 쪽 둑 위(왼손으로 3.0)의 물낯이다. 쐐기의 물 쪽은 쇠 덮개가 가렸다."""
     m = [beam((0, -0.35, 0), (0, 2.25, 0), 0.24, 0.26, "Oak", (0, 0, 1), 2)]
     m += [beam((0.02, -0.1, z), (0.0, 0.95, z * 0.2), 0.12, 0.12, "Dark", (1, 0, 0), 1) for z in (-0.75, 0.75)]
-    m += [block(0.42, 0.40, 0.03, "Iron").move(-0.18, AXLE[1] - 0.02, z) for z in (-0.19, 0.19)]
-    m.append(block(0.34, 0.05, 0.40, "Iron").move(-0.16, AXLE[1] - 0.20, 0))
+    m += [block(0.16, 0.34, 0.03, "Iron").move(-0.16, 1.24, z) for z in (-0.09, 0.09)]
     # 쐐기를 가린 덮개: 물 쪽의 판과 옆의 두 판과 지붕
-    m += [block(0.03, 0.62, 0.66, "Iron").move(-0.17, 1.80, 0), block(0.44, 0.04, 0.74, "Iron").spin(-14, "z").move(0.03, 2.16, 0)]
-    m += [block(0.26, 0.56, 0.03, "Iron").move(-0.03, 1.80, z) for z in (-0.33, 0.33)]
+    hood = [block(0.03, 0.62, 0.66, "Iron").move(-0.17, 1.80, 0), block(0.44, 0.04, 0.74, "Iron").spin(-24, "z").move(0.03, 2.18, 0)]
+    hood += [block(0.26, 0.56, 0.03, "Iron").move(-0.03, 1.80, z) for z in (-0.33, 0.33)]
+    m += [k.tint(0.42, 0.36, 0.30) for k in hood]
     return finish(m, 3022, 0.35, 8, moss=0.08)
 
 
 def hook():
-    """팔의 끝을 누른 갈고리. 원점이 위의 못이다. 쐐기가 빠지면 물 쪽으로 넘어간다."""
-    m = [v.bar(np.array((0, 0.05, 0)), np.array((0, -0.42, 0)), 0.06, "Iron"), v.bar(np.array((0.02, -0.40, 0)), np.array((-0.20, -0.36, 0)), 0.06, "Iron"), ring(-0.07, 0.07, 0.0, 0.05)]
+    """물막이를 받친 걸쇠. 원점이 기둥에 박힌 못이고 물 쪽(-x)의 턱 밑을 괸다. 쐐기가 빠지면 밑으로 꺾인다."""
+    m = [block(0.62, 0.12, 0.07, "Iron").move(-0.22, 0, 0), block(0.10, 0.16, 0.10, "Iron").move(-0.50, 0.02, 0), v.bar(np.array((0.08, 0, 0)), np.array((0.08, 0.42, 0)), 0.05, "Iron"), ring(-0.10, 0.10, 0.0, 0.05)]
     return b.oiled(v.refine(join(m), 0.15), 3023)
 
 
 def wedge():
     """쐐기. 원점이 가운데이고 난간길(x)로 굵은 대가리가 나왔다. 새로 깎아 끼운 것이라 빛깔이 밝다."""
     p = [(-0.30, -0.05, -0.11), (0.20, -0.14, -0.13), (0.20, 0.14, -0.13), (-0.30, 0.03, -0.11), (-0.30, -0.05, 0.11), (0.20, -0.14, 0.13), (0.20, 0.14, 0.13), (-0.30, 0.03, 0.11)]
-    m = v.wood(v.quads(p, [(4, 5, 6, 7), (1, 0, 3, 2), (5, 1, 2, 6), (0, 4, 7, 3), (3, 7, 6, 2), (0, 1, 5, 4)], "Oak"), "Oak", "x").tint(1.75, 1.6, 1.3)
-    return b.sooty(v.refine(join([m, block(0.06, 0.32, 0.30, "Iron").move(0.13, 0, 0)]), 0.12), 3024, 0.0, 0.1)
+    m = v.wood(v.quads(p, [(4, 5, 6, 7), (1, 0, 3, 2), (5, 1, 2, 6), (0, 4, 7, 3), (3, 7, 6, 2), (0, 1, 5, 4)], "Oak"), "Oak", "x").tint(2.6, 2.3, 1.7)
+    return b.sooty(v.refine(join([m, block(0.05, 0.27, 0.27, "Iron").move(0.05, 0, 0)]), 0.12), 3024, 0.0, 0.1)
 
 
 # --- 고리와 널다리 ----------------------------------------------------------------
@@ -197,10 +189,12 @@ def hull():
     m.append(beam((-long + 0.02, top + high, -wide), (-long + 0.02, top + high, wide), 0.11, 0.09, "Oak", detail=1))
     for x, rake in ((-long, -0.30), (long, 0.26)):  # 물을 가르는 비스듬한 앞뒤
         m += [beam((x + rake * k, 0.24 - 0.20 * k * 1.1, -wide - 0.02), (x + rake * k, 0.24 - 0.20 * k * 1.1, wide + 0.02), 0.10, 0.20, "Dark" if k else "Oak", detail=1).tint(0.7) for k in (0.0, 0.6)]
-    m += [g.rod((-long - 0.16, 0.30, 0.6), (-long - 0.16, 1.62, 0.6), 0.022), g.rod((-long - 0.16, 1.60, 0.6), (-long + 0.02, 1.70, 0.6), 0.018)]
+    m += [g.rod((-long - 0.12, 0.20, 0.6), (-long - 0.12, 1.86, 0.6), 0.024), g.rod((-long - 0.12, 1.84, 0.6), (-long - 0.42, 1.84, 0.6), 0.018)]
+    m += [g.rod((-long - 0.40 + x, 1.38, 0.6 + z), (-long - 0.40 + x, 1.70, 0.6 + z), 0.010) for x in (-0.09, 0.09) for z in (-0.09, 0.09)]
+    m += [block(0.24, 0.03, 0.24, "Iron").move(-long - 0.40, 1.37, 0.6), g.lathe([(1.70, 0.0), (1.70, 0.17), (1.82, 0.02), (1.82, 0.0)], "Iron", 10).spin(-90, "x").move(-long - 0.40, 0, 0.6)]
     m.append(v.rope([(-long + 0.17 + 0.17 * math.cos(q), top + 0.03 + 0.008 * q, -wide + 0.34 + 0.17 * math.sin(q)) for q in np.linspace(0, 6 * math.pi, 60)], 0.022))
     m.append(ring(-0.02, 0.02, 0.05, 0.08).spin(90).move(long + 0.12, 0.22, 0.7))
-    return finish(m, 3040, 0.45, 12, moss=0.12)
+    return finish(m, 3040, 0.8, 12, moss=0.12)
 
 
 def bow():
@@ -225,7 +219,7 @@ def gate():
     m += [block(wide * 0.92, 0.11, 0.03, "Iron").move(wide * 0.46, y, z) for y in rows for z in (-0.215, 0.075)]
     m += [g.lathe([(y - 0.16, 0), (y - 0.16, 0.08), (y + 0.16, 0.08), (y + 0.16, 0)], "Iron", 12).spin(-90, "x") for y in rows]
     m += [block(0.07, 0.07, 0.05, "Iron").spin(45, "z").move(x, y, -0.24) for x in np.linspace(0.3, wide - 0.2, 5) for y in rows]
-    return finish(m, 3050, 0.7, 10, moss=0.10)
+    return finish(m, 3050, 1.0, 10, moss=0.10)
 
 
 def wall(wide, seed, broken):
@@ -237,7 +231,7 @@ def wall(wide, seed, broken):
         path = (np.stack([np.linspace(-wide / 2, wide / 2, 16), np.full(16, 0.42)], 1), np.tile((0.0, 1.0), (16, 1)))
         rise = (lambda s: top(s)) if turn == 0 else (lambda s: top(wide - s))
         v.STONE, v.COURSE = 0.72, 0.56
-        m.append(loft.clad(path, low, rise, lambda p: 0.5 + 0.9 * g.solid_noise(p + turn, 0.4, seed), (), (0.36, 0.70), (0.6, 1.5), (0.0, 0.08)).spin(turn))
+        m.append(loft.clad(path, low, rise, lambda p: 0.5 + 0.9 * g.solid_noise(p + turn, 0.4, seed), (), (0.48, 0.84), (0.7, 1.7), (0.0, 0.08)).spin(turn))
     m.append(skinned(v.refine(block(wide - 0.1, TALL - low - 1.6, 0.66), 0.8), "Rubble").tint(0.55).move(0, (TALL + low - 1.4) / 2, 0))
     y = low
     while y < TALL - broken * 0.5:  # 끝을 번갈아 문 귀돌
@@ -291,7 +285,7 @@ def cistern():
         m.append(beam(out(TOWER - 0.05, 6.1), out(TOWER + 1.25, 8.0), 0.13, 0.15, "Dark", (0, 1, 0), 1))
         c = math.radians(30 * k + 40)
         m.append(beam(out(TOWER + 1.25, 8.02), ((TOWER + 1.25) * math.cos(c), 8.02, (TOWER + 1.25) * math.sin(c)), 0.12, 0.14, "Oak", detail=1))
-    return glass.well.stained(finish(m, 3070, 0.8, 8, moss=0.2, soot=0.2), 3073, 0)
+    return glass.well.stained(finish(m, 3070, 1.4, 8, moss=0.2, soot=0.2), 3073, 0)
 
 
 def rim():
@@ -307,7 +301,7 @@ def rim():
 
 MODELS = {
     "FluTrough": lambda: trough(11.0), "FluTroughB": lambda: trough(10.0), "FluTrestle": trestle, "FluTie": tie,
-    "FluArm": arm, "FluYoke": yoke, "FluLatch": latch, "FluHook": hook, "FluWedge": wedge,
+    "FluStop": stop, "FluGuide": guide, "FluLatch": latch, "FluHook": hook, "FluWedge": wedge,
     "FluPaddle": paddle, "FluStake": stake, "FluLeafA": lambda: leaf(LEAVES[0], 3032), "FluLeafB": lambda: leaf(LEAVES[1], 3033),
     "FluHull": hull, "FluBow": bow,
     "FluGate": gate, "FluWall": lambda: wall(5.6, 3051, 1.0), "FluWallB": lambda: wall(2.3, 3053, 0.0), "FluJamb": jamb, "FluCistern": cistern, "FluRim": rim,

@@ -4,7 +4,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use glam::{Mat3, Quat, Vec3};
 use sim::World;
-use sim::glass::flume::{ARMS, BARGE, BASIN, END, FALL, GAPS, GLASS, HALF, POOL, RAIL, RINGS, ROOM, SURGE, TALL, TOWER, WALK, WEDGES, WEIR, Works, afloat, along, cue, leaf, left, long, rails, shore_at, sluice, tower};
+use sim::glass::flume::{ARMS, BANK, BARGE, BASIN, END, FALL, GAPS, GLASS, HALF, POOL, RAIL, RINGS, ROOM, SURGE, TALL, TOWER, WALK, WEDGES, WEIR, Works, afloat, along, cue, leaf, left, long, rails, shore_at, sluice, tower};
 #[cfg(test)]
 use sim::glass::{flume::gap, polar};
 use sim::glass::{AXIS, turn};
@@ -14,7 +14,7 @@ use super::{bay, beam, boards, facing, pillar, rail, stream};
 use crate::hall::{Lamp, Mood};
 use crate::models::{hex, instance, random};
 use crate::render::{GLOW, Instance, RUNNING};
-use crate::roof::{FLAME, gutter, put};
+use crate::roof::{gutter, put};
 use crate::shapes::Shape::{self, *};
 use crate::sound::{BELL, IRON, Note, TAIKO, WIND, WOOD};
 use crate::worn::fire;
@@ -26,8 +26,8 @@ pub const PARTS: &[(Shape, &str)] = &[
     (FluTroughB, "FluTroughB"),
     (FluTrestle, "FluTrestle"),
     (FluTie, "FluTie"),
-    (FluArm, "FluArm"),
-    (FluYoke, "FluYoke"),
+    (FluStop, "FluStop"),
+    (FluGuide, "FluGuide"),
     (FluLatch, "FluLatch"),
     (FluHook, "FluHook"),
     (FluWedge, "FluWedge"),
@@ -47,8 +47,8 @@ pub const PARTS: &[(Shape, &str)] = &[
 
 /// 물길이 딛고 선 땅.
 const GROUND: f32 = -8.0;
-/// 물막이의 굴대가 물의 가운데에서 떨어진 거리와 높이. `gla_flume.py`의 `AXLE`과 같다.
-const AXLE: [f32; 2] = [3.35, 1.35];
+/// 물막이가 물속으로 떨어지는 깊이.
+const SUNK: f32 = 1.85;
 /// 사슬을 건 말뚝이 선 자리(왼손으로)와 도르래의 높이.
 const STAKE: [f32; 2] = [2.65, 1.50];
 
@@ -85,7 +85,15 @@ pub fn decor(out: &mut Vec<Instance>) {
     boards(out, road, WALK[2]);
     let whole = |p: &[Vec3]| !(0..2).any(|n| { let [a, b] = leaf(n); p[0].midpoint(p[1]).distance(a.midpoint(b)) < a.distance(b) / 2.0 + 0.8 });
     for edge in rails() {
-        edge.windows(2).filter(|p| whole(p)).for_each(|p| rail(out, p));
+        // 널다리의 틀이 선 데는 비운다.
+        let kept: Vec<bool> = edge.windows(2).map(&whole).collect();
+        let mut from = 0;
+        for run in kept.chunk_by(|a, b| a == b) {
+            if run[0] {
+                rail(out, &edge[from..=from + run.len()]);
+            }
+            from += run.len();
+        }
     }
     for (k, (far, right, steep)) in troughs().enumerate().skip(1) {
         let (at, rot) = tilted(far);
@@ -102,7 +110,7 @@ pub fn decor(out: &mut Vec<Instance>) {
         }
     }
     pillar(out, axis + Vec3::Y * POOL, BASIN + 0.35, POOL - GROUND);
-    put(out, FluRim, axis + Vec3::Y * (POOL + 0.3), turn(70.0), Vec3::ONE);
+    put(out, FluRim, axis + Vec3::Y * (POOL + 0.3), Quat::from_rotation_arc(Vec3::X, (along(4.5).0 - axis).with_y(0.0).normalize()), Vec3::ONE);
     // 물집의 벽은 떨어진 데의 뒤만 남았다. 그 너머 지붕에 모인 빗물이 나무 홈통으로 웅덩이에 떨어진다.
     for (n, a) in [120.0f32, 145.0, 170.0, 195.0, 220.0].into_iter().enumerate() {
         let away = turn(a) * Vec3::X;
@@ -121,7 +129,7 @@ pub fn decor(out: &mut Vec<Instance>) {
     beam(out, rest - side * 2.0, rest + side * 2.0, 0.7);
     for n in 0..3 {
         let (at, rot) = frame(ARMS[n]);
-        put(out, FluYoke, at + rot * Vec3::new(-AXLE[0], AXLE[1], 0.0), rot, Vec3::ONE);
+        put(out, FluGuide, at, rot, Vec3::ONE);
         put(out, FluLatch, at + rot * Vec3::X * 3.0, rot, Vec3::ONE);
     }
     for n in 0..2 {
@@ -194,12 +202,16 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, _: f32) {
     let Some(works) = world.level.floor.as_ref().map(|f| &f.glass.flume) else { return };
     let flood = works.flood as f32;
     water(out, works, time);
-    // 물막이. 추가 떨어지면 팔이 들리고, 다 들리면 한 번 튄다.
+    // 물막이. 걸쇠가 꺾이면 제 무게로 물속의 홈에 떨어진다.
     for (n, &part) in works.arms.iter().enumerate() {
         let (at, rot) = frame(ARMS[n]);
-        let angle = 1.40 * part * part * (3.0 - 2.0 * part);
-        put(out, FluArm, at + rot * Vec3::new(-AXLE[0], AXLE[1], 0.0), rot * Quat::from_rotation_z(angle), Vec3::ONE);
-        put(out, FluHook, at + rot * Vec3::new(2.98, AXLE[1] + 0.47, 0.0), rot * Quat::from_rotation_z(-1.5 * (part * 6.0).min(1.0)), Vec3::ONE);
+        put(out, FluStop, at - Vec3::Y * SUNK * part * part, rot, Vec3::ONE);
+        put(out, FluHook, at + rot * Vec3::X * 2.86 + Vec3::Y * 1.18, rot * Quat::from_rotation_z(1.35 * (part * 5.0).min(1.0)), Vec3::ONE);
+        if part > 0.0 && part < 1.0 {
+            for k in 0..6u32 {
+                fx::splash(out, at + rot * Vec3::X * (k as f32 * 0.85 - 2.1), 1.1, (k, part));
+            }
+        }
         if part < 1.0 {
             // 물막이에 걸려 부푸는 물.
             for k in 0..4u32 {
@@ -244,8 +256,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, _: f32) {
     let down = (works.ashore as f32 / 16.0).min(1.0);
     put(out, FluBow, at + bob + rot * Vec3::new(BARGE[0], BARGE[2], 0.0), rot * Quat::from_rotation_z(-1.55 * down * down), Vec3::ONE);
     let hung = at + bob + rot * LANTERN;
-    put(out, VilLampGlass, hung - FLAME * 0.7, rot, Vec3::splat(0.7));
-    fire(out, hung, 0.16, 1.0, time, 77);
+    fire(out, hung - Vec3::Y * 0.06, 0.16, 1.0, time, 77);
     if works.speed > 1.0 {
         // 뱃머리가 가르는 물.
         for k in 0..6u32 {
@@ -266,7 +277,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, _: f32) {
 }
 
 /// 배의 고물에 건 등의 불꽃 자리.
-const LANTERN: Vec3 = Vec3::new(-1.48, 1.38, 0.6);
+const LANTERN: Vec3 = Vec3::new(-1.90, 1.46, 0.6);
 
 /// 물길의 물. 닫힌 물막이의 앞에서는 고여 있고, 열리면 빨라진다. 쏟아지는 데는 물문이 열려야 찬다.
 fn water(out: &mut Vec<Instance>, works: &Works, time: f32) {
@@ -301,7 +312,7 @@ fn water(out: &mut Vec<Instance>, works: &Works, time: f32) {
         let open = ARMS.iter().position(|arm| far < *arm).map_or(if front > WEIR { 1.0 } else { 0.0 }, |n| works.arms[n]);
         let (low, quick) = if far < WEIR { (0.0, 0.18 + 0.42 * open) } else { (0.55 * ((far + 2.0 - front) / 3.0).clamp(0.0, 1.0), if front > far { 1.0 } else { 0.10 }) };
         let down = Vec3::Y * low;
-        stream(out, [a - down, b - down], HALF * 2.0 + 0.1, bend, time * -(1.0 + 3.0 * open) + far, quick);
+        stream(out, [a - down, b - down], 2.0 * (HALF + BANK[0]), bend, time * -(1.0 + 3.0 * open) + far, quick);
         if front > WEIR && k % 3 == 0 && far > calm - 3.0 && far < front {
             let p = (time * 1.4 + k as f32 * 0.37).fract();
             gutter::mist(out, a + left(far) * (random(k) - 0.5) * 4.0 + Vec3::Y * 0.1, 1.3, 0.30, (k, p));
@@ -326,7 +337,7 @@ fn tank(out: &mut Vec<Instance>, works: &Works, time: f32) {
         // 유리 뒤에 찬 물. 위쪽일수록 달빛이 스며 밝다.
         for k in 0..4 {
             let y = high * (k as f32 + 0.5) / 4.0;
-            out.push(instance(Box, foot - face * deep + Vec3::Y * y, Quat::from_rotation_arc(Vec3::Z, face), Vec3::new(3.5, high / 4.0, 0.02), (hex(0x1d4a4c) * (0.45 + 0.28 * k as f32)).extend(1.0), GLOW));
+            out.push(instance(Box, foot - face * deep + Vec3::Y * y, Quat::from_rotation_arc(Vec3::Z, face), Vec3::new(3.5, high / 4.0, 0.02), (hex(0x26393b) * (0.30 + 0.18 * k as f32)).extend(1.0), GLOW));
         }
     };
     if age == 0.0 {
@@ -343,17 +354,22 @@ fn tank(out: &mut Vec<Instance>, works: &Works, time: f32) {
     }
     super::wreck(out, foot, facing(face), GLASS);
     // 처음에는 창을 가득 채워 쏟아지고, 차츰 줄어 가는 물줄기로 남는다.
-    let power = (age / 6.0).min(1.0) * (0.30 + 0.70 * (-((age - 150.0).max(0.0)) / 160.0).exp());
+    let power = (age / 6.0).min(1.0) * (0.45 + 0.55 * (-((age - 150.0).max(0.0)) / 160.0).exp());
     let tall = GLASS[1] * power * 0.85;
     sheet(out, tall, 0.5);
     let reach = (age / 14.0).min(1.0);
     let ground = 0.06;
-    let point = |s: f32, top: f32| foot + face * (4.6 * s) + Vec3::Y * ((top * (1.0 - s * 1.5).max(0.0)).max(ground) - if s > 0.80 { (s - 0.80) * 3.0 } else { 0.0 });
-    for (layer, share) in [1.0f32, 0.62, 0.3].into_iter().enumerate() {
+    let point = |s: f32, top: f32| foot + face * (4.6 * s) + Vec3::Y * ((top * (1.0 - s * 1.5).max(0.0)).max(ground) - if s > 0.86 { (s - 0.86) * 4.0 } else { 0.0 });
+    // 굵기와 높이가 저마다 다른 물줄기를 겹쳐, 한 장의 천으로 보이지 않게 한다.
+    for n in 0..11u32 {
+        let luck = |k: u32| random(n * 13 + k + 400);
+        let (by, share, wide) = ((n as f32 / 10.0 - 0.5) * 2.7, 1.0 - 0.75 * luck(0), 0.55 + 0.55 * luck(1));
+        let beat = 1.0 + 0.07 * (time * (5.0 + 4.0 * luck(2)) + n as f32).sin();
         for k in 0..12 {
             let (a, b) = (k as f32 / 12.0, (k + 1) as f32 / 12.0);
-            if a < reach {
-                gutter::flow(out, [point(a, tall * share), point(b, tall * share)], 3.0 + 0.8 * a, 0.0, time * -7.0 + a * 4.6 + layer as f32 * 1.7, (0x8d9a9f, 0.85 * power.sqrt()));
+            if a < reach * (0.8 + 0.2 * luck(3)) {
+                let at = |s: f32| point(s, tall * share * beat) + side * by * (1.0 + 0.35 * s) + Vec3::Y * 0.02 * n as f32 * (1.0 - s);
+                gutter::flow(out, [at(a), at(b)], wide * (1.0 + 0.5 * a), 0.0, time * -7.0 + a * 4.6 + n as f32 * 1.7, (0x8d9a9f, 0.95 * power.sqrt()));
             }
         }
     }
@@ -371,16 +387,16 @@ pub fn gear(out: &mut Vec<Instance>, _: &World, s: &Switch, age: Option<f32>, _:
     let Some(n) = s.group.checked_sub(WEDGES).filter(|n| *n < 3) else { return };
     let (_, rot) = frame(ARMS[n]);
     let Some(age) = age else {
-        put(out, FluWedge, s.pos, rot, Vec3::ONE);
+        put(out, FluWedge, s.pos, rot, Vec3::splat(1.3));
         // 갓 깎은 낯이 등불에 이따금 빛난다.
-        let shine = ((time * 0.45 + n as f32 * 0.3).fract() * 9.0 - 8.0).max(0.0);
-        fx::sprite(out, s.pos + rot * Vec3::X * 0.22, 0.9, (hex(0xffe0a8), 0.5 * (shine * PI).sin()), (0, 0.0, 0.0));
+        let shine = ((time * 0.5 + n as f32 * 0.3).fract() * 4.0 - 3.0).max(0.0);
+        fx::sprite(out, s.pos + rot * Vec3::X * 0.22, 1.1, (hex(0xffe0a8), 0.8 * (shine * PI).sin()), (0, 0.0, 0.0));
         return;
     };
     let t = (age / 60.0).min(0.62);
     let high = (s.pos.y + 2.6 * t - 9.8 * t * t).max(s.pos.y - 1.0);
     let at = (s.pos + rot * Vec3::new(2.4 * t, 0.0, -1.3 * t)).with_y(high);
-    put(out, FluWedge, at, rot * Quat::from_rotation_y(t * 7.0) * Quat::from_rotation_z(t * PI / 0.62 * 2.0), Vec3::ONE);
+    put(out, FluWedge, at, rot * Quat::from_rotation_y(t * 7.0) * Quat::from_rotation_z(t * PI / 0.62 * 2.0), Vec3::splat(1.3));
 }
 
 /// 배의 등이 배와 함께 가고, 창 앞은 물에 스민 달빛으로 밝다. 골짜기의 달이 물길을 비춘다.
@@ -407,10 +423,27 @@ pub fn beyond(out: &mut Vec<Instance>) {
         put(out, shape, at, way, Vec3::splat(2.4));
     }
     out.push(instance(CastleLights, at, way, Vec3::splat(2.4), (hex(0xffb878) * 1.0).extend(1.0), GLOW));
-    for n in 0..14u32 {
+    // 물길의 굽이 사이와 그 둘레에 우거진 나무. 물길이 지나는 데는 비웠다.
+    let clear = |p: Vec3, by: f32| (0..100).all(|far| along(far as f32).0.with_y(0.0).distance(p.with_y(0.0)) > by) && tower().with_y(0.0).distance(p.with_y(0.0)) > by + 1.0;
+    let home = |n: u32| {
         let luck = |k: u32| random(n * 23 + k + 26700);
         let (a, r) = (luck(0) * TAU, 24.0 + 20.0 * luck(1));
-        let at = foot + Vec3::new(r * a.cos() * 1.5, -0.2, r * a.sin());
+        foot + Vec3::new(r * a.cos() * 1.5, -0.2, r * a.sin())
+    };
+    for n in 0..150u32 {
+        let luck = |k: u32| random(n * 31 + k + 27900);
+        let at = foot + Vec3::new(100.0 * luck(0) - 56.0, -0.3, 76.0 * luck(1) - 38.0);
+        let (shape, size, by) = [(VilTree, 1.0, 8.5), (VilTreeB, 1.0, 8.5), (VilSapling, 1.4, 5.0), (VilBoulder, 1.0, 5.0), (VilDeadTree, 1.1, 8.5), (VilHydrangea, 2.2, 5.0)][n as usize % 6];
+        if clear(at, by) && (0..14).all(|n| home(n).distance(at) > 9.0) {
+            put(out, shape, at, Quat::from_rotation_y(luck(2) * TAU), Vec3::splat(size * (0.7 + 0.5 * luck(3))));
+        }
+    }
+    for n in 0..14u32 {
+        let luck = |k: u32| random(n * 23 + k + 26700);
+        let at = home(n);
+        if !clear(at, 9.0) {
+            continue;
+        }
         put(out, [VilHouse, VilCottage, VilBarn, VilStable][n as usize % 4], at, Quat::from_rotation_y(luck(2) * TAU), Vec3::ONE);
         if n % 3 == 0 {
             let lamp = at + Vec3::new(3.6, 0.0, 3.6);
@@ -444,7 +477,7 @@ pub fn cue(out: &mut Vec<Instance>, at: Vec3, n: u8, age: f32, seed: u32) {
         cue::CLANK | cue::RING => fx::sparks(out, at, age, (12, 3.4), seed),
         cue::LOCKED | cue::ASHORE => (0..5).for_each(|k| fx::splash(out, at + Vec3::new((k as f32 * 2.4).cos(), -1.0, (k as f32 * 2.4).sin()), 1.0, (seed + k, part))),
         cue::LEAF => (0..8).for_each(|k| fx::puff(out, at + Vec3::new(2.0 * (k as f32 * 0.8).cos(), 0.1, 2.0 * (k as f32 * 0.8).sin()), 1.1, hex(0x4a453f), (seed + k, part.min(1.0)))),
-        cue::BURST | cue::BARS => (0..7).for_each(|k| fx::splash(out, at + Vec3::new(1.4 * (k as f32 * 0.9).cos(), 0.3 * k as f32 - 1.0, 1.4 * (k as f32 * 0.9).sin()), 2.4, (seed + k, part))),
+        cue::BURST | cue::BARS => (0..10).for_each(|k| gutter::mist(out, at + Vec3::new(1.5 * (k as f32 * 0.9).cos(), 0.35 * k as f32 - 2.0, 1.5 * (k as f32 * 0.9).sin()), 2.6, 0.7, (seed + k, part.min(1.0)))),
         _ => {}
     }
 }
