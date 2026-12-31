@@ -262,6 +262,8 @@ fn walking_surfaces() {
                 far += pair[0].distance(pair[1]) / parts as f32;
                 match w.level.ground_below(at + Vec3::Y * 0.6).map(|g| g.dist - 0.6) {
                     Some(d) if d.abs() < 0.35 => gap = 0.0,
+                    // 종탑의 허공은 움직이는 종이 잇는다. 그 차례는 `peal`의 시험이 잰다.
+                    _ if floor.room(at) == PEAL && polar(PEAL, at)[0] < 9.6 && at.y > 27.9 && at.y < CROWN => gap = 0.0,
                     // 윗문의 턱에서는 둘을 내려선다.
                     _ if polar(PORCH, at)[0] > 18.8 && between(polar(PORCH, at)[1], UPPER[0]) < 8.0 => {}
                     _ => gap += pair[0].distance(pair[1]) / parts as f32,

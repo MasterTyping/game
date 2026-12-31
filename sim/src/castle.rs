@@ -468,7 +468,8 @@ impl Floor {
     /// 다른 이정표에 막 닿아 불이 옮겨 붙었으면 그 자리. `touched`는 그 사람이 지난 틱에 닿아 있던 이정표다.
     pub(crate) fn light(&mut self, p: Vec3, touched: &mut Option<usize>) -> Option<Vec3> {
         // 새 방은 길이 넓어 이정표 옆을 그냥 지나치기 쉬우므로, 방의 깊이는 따지지 않는다.
-        let deep = if self.tall { 0.0 } else { 1.0 };
+        // 종탑은 한 탑을 감고 돌아, 깊이를 아주 버리면 탑의 다른 쪽을 지나면서도 켜진다.
+        let deep = if self.place == Place::Belfry { 0.2 } else if self.tall { 0.0 } else { 1.0 };
         let near = self.camps.iter().position(|&c| ((p - c) * Vec3::new(1.0, 1.0, deep)).length() < CAMP_REACH);
         // 두 이정표에 따로 선 둘이 불을 서로 빼앗지 않게, 새로 닿을 때만 켠다.
         if std::mem::replace(touched, near) == near {

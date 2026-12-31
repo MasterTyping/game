@@ -815,6 +815,8 @@ pub fn lamps(scenery: &[Instance], tint: Vec3) -> Vec<Lamp> {
                 // 우물 마당의 솥불과, 큰 창으로 든 저녁 하늘빛
                 s if s == WellTable as u32 => (crate::well::HEARTH, 13.0, 15.0),
                 s if s == WellWindow as u32 => (v(0.0, 0.5, -14.0), 17.0, 22.0),
+                // 종탑의 살창으로 드는 안개 낀 낮빛
+                s if s == PeaLouvre as u32 => (v(0.0, 1.6, 3.4), 25.0, 78.0),
                 // 거꾸로 선 성의 샹들리에, 모형 성의 서재와 거인의 촛불
                 s if s == FlipTree as u32 => (v(0.0, 3.0, 0.0), 12.0, 9.0),
                 s if s == StudyBooks as u32 => (v(0.0, 9.5, 0.0), 22.0, 60.0),
@@ -824,6 +826,7 @@ pub fn lamps(scenery: &[Instance], tint: Vec3) -> Vec<Lamp> {
             let tint = match i.shape {
                 s if s == StoneBeast as u32 => v(0.30, 0.95, 0.78),
                 s if s == Orchestra as u32 => v(0.56, 0.70, 0.95),
+                s if s == PeaLouvre as u32 => v(0.66, 0.76, 0.86),
                 s if s == LoftDoor as u32 || s == LoftWall2 as u32 || s == WellWindow as u32 => v(1.0, 0.80, 0.58),
                 _ => tint,
             };

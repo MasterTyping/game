@@ -1562,7 +1562,7 @@ pub fn actors(
     for s in world.level.switches.iter().filter(|s| matches!(s.kind, SwitchKind::Orb(_)) && s.on_until == 0 && !matches!(world.place(), Place::Roof | Place::Belfry)) {
         rooms::orb_film(&mut out, s.pos, time);
     }
-    for b in world.level.blocks.iter().filter(|b| b.look == Look::Barrier && world.place() != Place::Roof) {
+    for b in world.level.blocks.iter().filter(|b| b.look == Look::Barrier && !matches!(world.place(), Place::Roof | Place::Belfry)) {
         // 유리는 창살보다 얇아야 쇠가 뿌옇게 묻히지 않는다.
         let (turn, [wide, tall, _]) = devices::flat(b.half);
         out.push(Instance { form: PANE, ..instance(Box, b.center, b.rot * turn, Vec3::new(wide, tall, 0.04), Vec4::new(0.55, 0.78, 0.92, 0.09), GLOW) });
