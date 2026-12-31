@@ -178,6 +178,10 @@ def house():
             m += [post(-2.9, 5.12, 2.9, 5.12, 0.36), post(-1.95, 6.9, 1.95, 6.9, 0.22), post(0, 7.0, 0, 9.2, 0.2)]
             m += [post(c * 2.6, 5.3, c * 1.1, 6.8, 0.17) for c in (-1, 1)] + [post(c * 0.95, 5.3, c * 0.95, 6.9, 0.17) for c in (-1, 1)]
             m += [post(-0.95, 5.55, 0.95, 5.55, 0.12)]
+        else:
+            for y in (1.35, 5.55):
+                m += [post(-1.1, y, 1.1, y, 0.13), post(-1.1, y + 1.3, 1.1, y + 1.3, 0.16)] + [post(c * 0.93, y, c * 0.93, y + 1.3, 0.14) for c in (-1, 1)]
+            m += [post(-2.9, 3.9, 2.9, 3.9, 0.26)] + [post(c * 2.7, 0.0, c * 1.3, 3.8, 0.17) for c in (-1, 1)]
     for s in (-1, 1):
         side = [skinned(v.refine(block(0.22, 5.9, 2 * long), 0.5), "Plaster", 2.6).tint(0.72).move(s * (half - 0.02), 2.75, 0)]
         m += side + [beam((s * (half + 0.10), y, -long), (s * (half + 0.10), y, long), 0.20, 0.26, "Oak", (0, 1, 0), 1) for y in (-0.2, 2.9, eave - 0.1)]
@@ -221,19 +225,21 @@ def rim():
 
 def hood():
     """물을 가른 언 물막. 밑의 가운데가 원점이고 x로 길을 따른다. 게임이 비치게 그린다. 겉은 흘러내리다 언 골이고 밑단은 고드름이다."""
-    na, nx = 40, 15
+    na, nx = 84, 13
     q, x = np.meshgrid(np.linspace(0, math.pi, na), np.linspace(-1, 1, nx), indexing="ij")
-    flute = 1 + 0.035 * np.sin(q * 23 + 2 * np.sin(x * 3)) + 0.025 * np.sin(q * 41 + x * 5)
-    flare = 1 + 0.10 * np.abs(x) ** 3
+    flute = 1 + 0.045 * np.abs(np.sin(q * 15 + 1.5 * np.sin(x * 3))) + 0.02 * np.sin(q * 31 + x * 5)
+    flare = 1 + 0.12 * np.abs(x) ** 3
     y = 4.25 * np.sin(q) ** 0.8 * flute * flare
     z = -1.95 * np.cos(q) * flute * flare
-    drop = 0.9 * np.abs(np.sin(q * 9 + x * 2)) * (np.sin(q) < 0.25)
-    p = np.stack([x * (2.5 + 0.25 * np.sin(q * 13)), y - drop, z], -1)
+    drop = 0.8 * np.abs(np.sin(q * 26 + x * 3)) * v.ease(0.45, 0.0, np.sin(q))
+    p = np.stack([x * (2.4 + 0.10 * np.sin(q * 9) + 0.05 * np.sin(q * 23)), y - drop, z], -1)
     faces = [(i * nx + j, i * nx + j + 1, (i + 1) * nx + j + 1, (i + 1) * nx + j) for i in range(na - 1) for j in range(nx - 1)]
-    m = v.smooth(v.quads(p.reshape(-1, 3), faces, "Oak"), 70)
+    # 두 테에 맺힌 고드름
+    rows = [g.lathe([(0, 0.075), (g.dice.uniform(0.25, 0.85), 0.0)], "Oak", 5).spin(90, "x").move(*(p[k, e] + (0, 0.05, 0))) for e in (0, nx - 1) for k in range(4, na - 4, 2)]
+    m = join([v.smooth(v.quads(p.reshape(-1, 3), faces, "Oak"), 70), *rows])
     m.m[:] = BARE
     tone = 0.62 + 0.38 * (0.5 + 0.5 * np.sin(m.p[..., 1] * 2 + m.p[..., 2] * 7))[..., None]
-    m.c = np.clip(np.array((0.72, 0.90, 1.0)) * tone, 0, 1)
+    m.c = np.clip(np.array((0.55, 0.80, 0.95)) * tone, 0, 1)
     m.u[:] = 0
     back = v.Mesh(m.p[:, ::-1] - m.n[:, ::-1] * 0.04, -m.n[:, ::-1], m.u, m.m, m.c[:, ::-1])
     return join([m, back])

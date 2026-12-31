@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 
 use glam::{Quat, Vec3};
 
-use super::{AXIS, CASCADE, across, arc, cross, curve, deck, grate, lane, line, lock, polar, rail, shell, spot, stairs, stop, turn};
+use super::{AXIS, CASCADE, across, arc, cross, curve, grate, lane, line, lock, polar, rail, shell, spot, stairs, stop, turn};
 use crate::camera::{Shot, View};
 use crate::crystal::falls::{breathe, swing};
 use crate::crystal::light::{self, Lamp, SKIM};
@@ -66,9 +66,8 @@ const SUNK: f32 = 0.4;
 const AHEAD: f32 = 1.5;
 pub const SHUTTER: Vec3 = Vec3::new(0.7, 0.8, 0.08);
 pub const LIFT: f32 = 1.35;
-/// 어귀와 나가는 문의 각, 어귀의 반지름.
-const DOORS: [f32; 2] = [211.0, 500.0];
-const FAR: f32 = 29.0;
+/// 어귀와 나가는 문의 각.
+const DOORS: [f32; 2] = [223.0, 501.5];
 const BEYOND: f32 = 512.0;
 
 /// 폭포에 쓸리는 빠르기(m/s)와, 이만큼 마르면 더는 쓸지 않는 정도, 다 마르는 틱.
@@ -129,7 +128,7 @@ pub fn tub() -> Vec3 {
 
 /// 어귀의 다리와 끊긴 세 단의 가운데 줄.
 pub static ROADS: LazyLock<[Vec<Vec3>; 3]> = LazyLock::new(|| {
-    let mut first = curve(&[[FAR, DOORS[0], 0.0], [24.6, 214.0, 0.7], [20.2, 219.5, 1.4], [17.2, 228.0, 2.1], [ROAD_AT, 239.0, 2.75], [ROAD_AT, 250.0, LOW], [ROAD_AT, 256.0, LOW]].map(|[r, a, y]| spot(CASCADE, r, a, y)), 5);
+    let mut first = curve(&[[30.1, DOORS[0], 0.0], [26.4, 217.0, 0.4], [22.4, 213.5, 0.9], [18.7, 217.5, 1.5], [16.6, 228.5, 2.2], [ROAD_AT, 239.0, 2.75], [ROAD_AT, 250.0, LOW], [ROAD_AT, 256.0, LOW]].map(|[r, a, y]| spot(CASCADE, r, a, y)), 5);
     let ring = |a: [f32; 2], y: [f32; 2]| arc(CASCADE, ROAD_AT, a, y).into_iter();
     first.extend(ring([256.0, GAPS[0][0]], [LOW; 2]).skip(1));
     let second = ring([GAPS[0][1], 338.0], [LOW; 2]).chain(ring([338.0, 367.0], [LOW, TOP]).skip(1)).chain(ring([367.0, GAPS[1][0]], [TOP; 2]).skip(1)).collect();
@@ -151,7 +150,7 @@ pub static LINES: LazyLock<Vec<[Vec<Vec3>; 2]>> = LazyLock::new(|| {
     road.extend([(15.5, 367.0), (14.9, 372.0), (14.7, 377.0), (15.1, 381.5)].map(|(r, a)| at(r, a, TOP)));
     road.extend(over(1));
     road.extend([(15.7, 435.0), (15.5, 440.0), (15.8, 445.0)].map(|(r, a)| at(r, a, TOP)));
-    road.extend(inside(third, [448.0, 507.0]));
+    road.extend(inside(third, [448.0, 505.0]));
     vec![line(road)]
 });
 pub static ROAD: LazyLock<&'static [Vec3]> = LazyLock::new(|| &LINES[0][0]);
@@ -161,13 +160,19 @@ fn along(a: f32) -> Vec3 {
     turn(a) * Vec3::NEG_Z
 }
 
+/// 들어온 문 앞의 곧은 토막.
+pub fn porch() -> [Vec3; 2] {
+    let (at, inward) = enter();
+    [at - inward * 3.0, at]
+}
+
 pub(super) fn enter() -> (Vec3, Vec3) {
     let road = &ROADS[0];
     (road[0], (road[3] - road[0]).with_y(0.0).normalize())
 }
 
 pub(super) fn out() -> (Vec3, Vec3) {
-    (spot(CASCADE, ROAD_AT, DOORS[1] + 4.0, TOP), -along(DOORS[1] + 4.0))
+    (spot(CASCADE, ROAD_AT, DOORS[1], TOP), -along(DOORS[1]))
 }
 
 pub(crate) fn camps() -> Vec<Vec3> {
@@ -175,7 +180,7 @@ pub(crate) fn camps() -> Vec<Vec3> {
 }
 
 pub(crate) fn lanterns() -> Vec<Vec3> {
-    vec![spot(CASCADE, 24.2, 219.5, 0.67), spot(CASCADE, 14.0, 329.0, LOW)]
+    vec![super::beside(&ROADS[0], 0.5 - HALF)[5], spot(CASCADE, 14.0, 329.0, LOW)]
 }
 
 pub(crate) fn lamps() -> Vec<Vec3> {
@@ -193,8 +198,7 @@ pub(crate) fn level(l: &mut Level) {
         lane(l, road, HALF);
         rail(l, &super::beside(road, 0.12 - HALF), 0.9);
     }
-    // 어귀의 등 뒤
-    deck(l, CASCADE, [FAR - 0.4, FAR + 3.0], [204.0, 218.0], 0.0);
+    lane(l, &porch(), HALF);
     // 바깥벽. 그 위와 끝 너머는 사람만 막는다. 틔우면 폭포를 밖으로 돌아 날아간다.
     let middle = (WALLED[0] + WALLED[1]) / 2.0 + 180.0;
     shell(l, CASCADE, [WALL, WALL + 0.8], [-4.0, CREST], &[[middle, 180.0 - (WALLED[1] - WALLED[0]) / 2.0, CREST]]);
@@ -302,6 +306,12 @@ fn blown(w: &World, p: &Player) -> Option<(f32, Vec3)> {
     })
 }
 
+/// 물문이 내려오고 다리가 드러나는 것을 비추는 눈. 길이 가는 쪽을 보아 들리는 창살과, 거울을 쥔 사람과 건너편에 남은 짝이 함께 담긴다.
+fn drained() -> View {
+    let at = |r: f32, a: f32, y: f32| spot(CASCADE, r, a, y);
+    View::glide([at(28.0, 241.0, 14.0), at(28.0, 243.0, 12.0)], [at(14.0, 294.0, 5.5), at(14.0, 295.0, 4.0)])
+}
+
 pub(crate) fn step(w: &mut World) {
     let tick = w.tick;
     let mut cues = vec![];
@@ -315,7 +325,7 @@ pub(crate) fn step(w: &mut World) {
     }
     // 물문이 내려오고 물이 위에서부터 마르고 다리가 드러나는 것을, 남은 짝과 함께 바깥에서 본다.
     if shut && was < 0.3 && !w.level.floor_mut().glass.cascade.shown {
-        let view = View::glide([spot(CASCADE, 20.6, 330.0, 10.4), spot(CASCADE, 20.4, 326.0, 8.6)], [spot(CASCADE, 11.0, 300.0, 6.6), spot(CASCADE, 13.0, 292.0, 4.4)]);
+        let view = drained();
         w.level.floor_mut().glass.cascade.shown = w.moment(view, 170);
     }
     let first = light::of(w, CASCADE).0;
@@ -413,6 +423,9 @@ pub(crate) fn bot(w: &World, i: usize) -> Option<Input> {
     }
     if a < GAPS[1][0] {
         let here = |f: f32| (GAPS[0][1]..GAPS[1][0]).contains(&f);
+        if w.revealing() {
+            return idle;
+        }
         if !b.on(LOCKS[0]) {
             return if solo || i == 0 || !friend.is_some_and(here) { Some(swing(&b, &lamps[1], eye(0))) } else { idle };
         }
@@ -572,9 +585,12 @@ mod tests {
     }
 
     #[test]
-    fn every_party_climbs() {
+    fn every_party_sees_the_water_stop() {
         for who in ALL {
-            println!("{who:?} {}s", run_room(CASCADE, who) / 60);
+            assert!(run_room(CASCADE, who) > 60 * 10);
+            let mut w = wake(who, 5, 0.0);
+            assert!(run(&mut w, 60 * 40, |w, i| w.bot(i), |w| w.level.floor.as_ref().unwrap().glass.cascade.shown), "{who:?}");
+            assert!(w.reveal.is_some());
         }
     }
 }

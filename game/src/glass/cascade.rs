@@ -6,7 +6,7 @@ use glam::{Quat, Vec3, Vec4};
 use sim::World;
 use sim::crystal::light::{self, Ice};
 use sim::level::{Switch, SwitchKind};
-use sim::glass::cascade::{BARS, CREST, HALF, HIGH, LATTICES, LOCKS, LOW, MIRRORS, ROADS, SHEET, SHUTTER, TOP, TOWER, TROUGHS, TUB, WALL, WALLED, beam as chord, cue as calls, eye, mirror, shutter, source, stubs, tub};
+use sim::glass::cascade::{BARS, CREST, HALF, HIGH, LATTICES, LOCKS, LOW, MIRRORS, ROADS, SHEET, SHUTTER, TOP, TOWER, TROUGHS, TUB, WALL, WALLED, beam as chord, cue as calls, eye, mirror, porch, shutter, source, stubs, tub};
 use sim::glass::{AXIS, CASCADE, beside, spot, turn};
 use sim::spell::BASIN;
 
@@ -45,7 +45,7 @@ const BASE: f32 = 29.0;
 /// 산에서 물을 끌어오는 홈통의 각과 밑면의 높이, 이어 놓은 한 채의 길이.
 const FEED: [f32; 2] = [468.0, 14.9];
 const REACH: f32 = 13.2;
-/// 문의 집의 가운데 각과, 앞 낯의 두 창.
+/// 문의 집의 가운데 각.
 const HOUSE: f32 = 502.0;
 
 /// 물탑의 각 `a`에서 안쪽으로부터 `r`, 높이 `y`.
@@ -71,6 +71,11 @@ pub fn decor(out: &mut Vec<Instance>) {
         props(out, road, HALF, 4.5, GROUND);
         rail(out, &beside(road, 0.12 - HALF));
     }
+    boards(out, &porch(), HALF);
+    // 급히 굽은 데의 바깥쪽에서 널이 부챗살로 벌어진 틈을 한 겹 밑의 널이 메운다.
+    let bend: Vec<Vec3> = beside(&[&porch()[..1], &ROADS[0][..26]].concat(), 1.5).into_iter().map(|p| p - Vec3::Y * 0.05).collect();
+    boards(out, &bend, 0.95);
+    props(out, &porch(), HALF, 2.0, GROUND);
     for [a, y] in TROUGHS {
         round(out, CasTrough, a, y);
         round(out, CasPier, a, y);
@@ -180,6 +185,8 @@ fn falls(out: &mut Vec<Instance>, world: &World, n: usize, ebb: f32, ice: Option
         let foot = if k == 2 && ice.is_some() { middle.y + 4.3 } else { level };
         for side in [-1.0, 1.0] {
             let seed = k as u32 * 7 + n as u32 * 31 + u32::from(side > 0.0) * 3;
+            // 끊긴 물의 끝은 자락마다 어긋난다.
+            let top = top - 2.6 * random(seed + 5) * (ebb * std::f32::consts::PI).sin();
             let thin = (1.0 - 0.55 * ebb) * (0.86 + 0.14 * random(seed));
             for (layer, (off, share)) in [(1.86, 0.62), (2.12, 0.46), (2.42, 0.26)].into_iter().enumerate() {
                 let z = side * (off + 0.10 * random(seed + layer as u32));
@@ -205,7 +212,7 @@ fn falls(out: &mut Vec<Instance>, world: &World, n: usize, ebb: f32, ice: Option
         }
         let grown = ((world.tick.saturating_sub(ice.born)) as f32 / 24.0).clamp(0.05, 1.0);
         let way = (ice.to - ice.from).with_y(0.0).normalize();
-        out.push(Instance { form: LUCENT, ..instance(CasHood, middle, Quat::from_rotation_y((-way.z).atan2(way.x)), Vec3::new(1.0, grown, 1.0), Vec4::ONE, PLAIN) });
+        out.push(Instance { form: LUCENT, ..instance(CasHood, middle, Quat::from_rotation_y((-way.z).atan2(way.x)), Vec3::new(1.0, grown, 1.0), Vec4::new(0.40, 0.56, 0.64, 0.62), PLAIN) });
     }
     // 물에 젖어 드러난 둘레의 물결
     for m in 0..4u32 {
@@ -253,10 +260,13 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, _: f32) {
     for (n, p) in around[2..5].iter().enumerate() {
         beam(out, at(8.8, [334.0, 322.0, 310.0][n], p.y + 0.12), *p + (*p - AXIS[CASCADE]).with_y(0.0).normalize() * 0.15 + Vec3::Y * 0.12, 0.5);
     }
-    // 문의 집 앞 낯에 켜진 창
-    let front = at(16.0, HOUSE, TOP) + turn(HOUSE) * Vec3::new(0.0, 5.6, 3.16);
-    out.push(instance(CasPanes, front, turn(HOUSE), Vec3::ONE, Vec3::splat(1.5).extend(1.0), GLOW));
-    fx::sprite(out, front + Vec3::Y * 0.6 + turn(HOUSE) * Vec3::Z * 0.3, 4.6, (hex(0xffa850), 0.35 + 0.03 * (time * 2.3).sin()), (0, 0.0, 0.0));
+    // 문의 집에 켜진 창. 뒤의 것은 어귀에서 보인다.
+    let half = Quat::from_rotation_y(std::f32::consts::PI);
+    for (y, face) in [(5.6, turn(HOUSE)), (5.6, turn(HOUSE) * half), (1.4, turn(HOUSE) * half)] {
+        let foot = at(16.0, HOUSE, TOP) + face * Vec3::Z * 3.16 + Vec3::Y * y;
+        out.push(instance(CasPanes, foot, face, Vec3::ONE, Vec3::splat(1.5).extend(1.0), GLOW));
+        fx::sprite(out, foot + Vec3::Y * 0.6 + face * Vec3::Z * 0.3, 4.6, (hex(0xffa850), 0.35 + 0.03 * (time * 2.3).sin()), (0, 0.0, 0.0));
+    }
     drips(out, world, time);
 }
 
@@ -290,6 +300,9 @@ pub fn gear(out: &mut Vec<Instance>, world: &World, s: &Switch, _: Option<f32>, 
     // 추는 물문의 핀을 뽑거나, 처마 밑의 도르래를 돌아 나가는 창살을 든다.
     let road = if s.group == LOCKS[0] {
         vec![wheel, at(9.95, 303.0, 12.2), at(9.95, 295.6, TROUGHS[0][1] + 1.9)]
+    } else if s.group != LOCKS[1] {
+        // 다른 방의 빛추
+        return;
     } else {
         let top = at(16.0, BARS[1], TOP + HIGH[0] + 0.2);
         vec![wheel, wheel.with_y(top.y + 0.2), top + Vec3::Y * 0.2, top - Vec3::Y * 0.2]
@@ -321,7 +334,7 @@ pub fn beyond(out: &mut Vec<Instance>) {
 pub const SOUNDS: [super::Sound; 8] = [
     (0.5, &[Note::new(&WIND, 0.0, 0.5, 1500.0, 380.0, 0.8), Note::new(&BLOOP, 0.05, 0.25, 320.0, 130.0, 0.5)]),
     // 핀이 튀고, 널이 홈을 긁고 내려와 문턱을 친다.
-    (0.8, &[Note::new(&IRON, 0.0, 0.12, 1100.0, 800.0, 0.5), Note::new(&WOOD, 0.10, 0.3, 160.0, 120.0, 0.4), Note::new(&TAIKO, 0.48, 0.7, 70.0, 42.0, 0.9), Note::new(&WOOD, 0.48, 0.25, 190.0, 140.0, 0.6), Note::new(&WIND, 0.5, 2.2, 900.0, 160.0, 0.6)]),
+    (0.65, &[Note::new(&IRON, 0.0, 0.12, 1100.0, 800.0, 0.5), Note::new(&WOOD, 0.10, 0.3, 160.0, 120.0, 0.4), Note::new(&TAIKO, 0.48, 0.7, 70.0, 42.0, 0.9), Note::new(&WOOD, 0.48, 0.25, 190.0, 140.0, 0.6), Note::new(&WIND, 0.5, 1.9, 900.0, 160.0, 0.6)]),
     (0.5, &[Note::new(&WOOD, 0.0, 0.2, 230.0, 170.0, 0.6), Note::new(&BLOOP, 0.05, 0.3, 240.0, 110.0, 0.5), Note::new(&WOOD, 0.35, 0.2, 260.0, 210.0, 0.5)]),
     (0.4, &[Note::new(&BLOOP, 0.0, 0.15, 620.0, 380.0, 0.4), Note::new(&BLOOP, 0.35, 0.15, 740.0, 430.0, 0.3), Note::new(&BLOOP, 0.9, 0.15, 560.0, 350.0, 0.25)]),
     super::QUIET,
