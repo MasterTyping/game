@@ -125,7 +125,7 @@ pub(crate) const fn ease(who: Speaker, text: &'static str) -> Line {
 impl Scene {
     /// 혼자여도 짝이 등의 그림자로 나와 말하는지. 새 층의 대사는 둘의 것 한 벌뿐이다.
     pub fn both(self) -> bool {
-        matches!(self, Scene::Enter(Place::Roof) | Scene::Boss(Place::Roof) | Scene::Won(Place::Roof) | Scene::Sight(..))
+        matches!(self, Scene::Enter(Place::Roof) | Scene::Boss(Place::Roof) | Scene::Won(Place::Roof) | Scene::Sight(..) | Scene::Chat(Speaker::Boss(Place::Roof), _))
     }
 
     /// 이 장면에서 말하는, 플레이어가 아닌 이들.
@@ -270,7 +270,7 @@ pub struct Talk {
 impl Talk {
     pub fn new(scene: Scene, solo: bool) -> Self {
         let fall = if matches!(scene, Scene::Won(_)) { FALL } else { 0 };
-        Self { scene, line: 0, wait: fall + Self::dress(scene), ticks: 0, age: 0, solo: solo && !scene.both() }
+        Self { scene, line: 0, wait: fall + Self::dress(scene) + Self::glance(scene, 0), ticks: 0, age: 0, solo: solo && !scene.both() }
     }
 
     /// 갈아입는 모습을 비추는 틱.
@@ -280,12 +280,12 @@ impl Talk {
 
     /// 진 보스를 비추는 동안이면 쓰러진 뒤의 틱.
     pub(crate) fn fallen(&self) -> Option<u32> {
-        let left = if self.opening() { self.wait } else { 0 }.checked_sub(Self::dress(self.scene)).filter(|&left| left > 0)?;
+        let left = if self.opening() && matches!(self.scene, Scene::Won(_)) { self.wait } else { 0 }.checked_sub(Self::dress(self.scene)).filter(|&left| left > 0)?;
         Some(FALL - left)
     }
 
     /// 몇째 대사인지.
-    pub(crate) fn at(&self) -> usize {
+    pub fn at(&self) -> usize {
         self.line
     }
 
@@ -295,13 +295,18 @@ impl Talk {
     }
 
     /// 말이 다 끝나고 남은 침묵을 비추는 중인지.
-    pub(crate) fn over(&self) -> bool {
+    pub fn over(&self) -> bool {
         self.line >= self.spoken().count()
     }
 
     /// 너새가 말을 끊은 뒤 흐른 틱. 마지막 한마디를 하는 동안에도 이어서 센다.
     pub fn hush(&self) -> Option<u32> {
         (self.scene == Scene::Won(Place::Roof) && self.line == tale::HUSH).then(|| tale::BEAT - self.wait + self.age)
+    }
+
+    /// 말을 마친 너새가 날아오르는 것을 배웅하는 중이면 그 틱.
+    pub fn leaving(&self) -> Option<u32> {
+        (self.scene == Scene::Won(Place::Roof) && self.over()).then(|| tale::LEAVE.checked_sub(self.wait)).flatten()
     }
 
     /// 할 말이 있는 장면인지.
@@ -334,6 +339,11 @@ impl Talk {
         self.shown() >= self.line().text.chars().count()
     }
 
+    /// 눈에 띈 것을 두고 하는 말이면 그것을 말없이 먼저 보는 틱. 말이 나오면 말하는 이를 비춘다.
+    fn glance(scene: Scene, line: usize) -> u32 {
+        if tale::look(scene, line).is_some() { tale::GLANCE } else { 0 }
+    }
+
     /// 글자가 나오는 중이면 모두 보여 주고, 다 나왔으면 다음 대사로 넘어간다. 끝났으면 `false`.
     pub fn advance(&mut self) -> bool {
         if !self.typed() {
@@ -344,7 +354,7 @@ impl Talk {
         self.ticks = 0;
         self.age = 0;
         let last = self.scene == Scene::Won(Place::Roof) && self.line == self.spoken().count();
-        self.wait = if self.hush().is_some() { tale::BEAT } else if last { tale::AFTER } else { 0 };
+        self.wait = if self.hush().is_some() { tale::BEAT } else if last { tale::AFTER + tale::LEAVE } else { Self::glance(self.scene, self.line) };
         self.wait > 0 || !self.over()
     }
 }

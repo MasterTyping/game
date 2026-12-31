@@ -343,8 +343,8 @@ fn vs(vertex: Vertex, in: Instance) -> Varying {
     }
     out.depth = (0.5 - vertex.position.y) * sqrt(scale.y);
     out.material = in.material;
-    // 땅은 UV를 쓰지 않으므로 그 자리에 정점의 초록, 맨바위가 드러난 정도를 싣는다.
-    out.uv = select(vertex.uv, vec2f(vertex.color.g, 0.0), in.material == PLAIN && in.form == SOIL);
+    // 땅은 UV를 쓰지 않으므로 그 자리에 정점의 초록, 맨바위가 드러난 정도를 싣는다. 색의 알파가 2면 바위도 흙도 아닌 고인 물이다.
+    out.uv = select(vertex.uv, vec2f(vertex.color.g * (2.0 - in.color.a), in.color.a - 1.0), in.material == PLAIN && in.form == SOIL);
     out.layer = vertex.layer;
     out.local = vertex.position * sqrt(scale);
     out.side = vertex.normal / sqrt(scale);
@@ -3448,10 +3448,15 @@ fn soil(in: Varying, s: Surface, flat: vec3f, far: f32) -> Skin {
             let base = mix(vec3f(0.125, 0.094, 0.067), vec3f(0.200, 0.158, 0.116), blot) * grit;
             let low = stain(s.world + 17.0, 2.4) + (0.5 - dirt.mark) * 0.12 + (0.5 - g.mark) * 0.10;
             let sunk = smoothstep(0.35, 0.66, low);
-            let pool = smoothstep(0.72, 0.78, low) * smoothstep(0.955, 0.985, flat.y) * step(0.01, scene.misc.y);
+            let seep = smoothstep(0.72, 0.78, low) * smoothstep(0.955, 0.985, flat.y) * step(0.01, scene.misc.y);
+            let pool = max(seep, clamp(in.uv.y, 0.0, 1.0));
             var still = flat;
             if (skied() && scene.air[3].w > 0.0 && pool > 0.0) {
                 still = normalize(flat + drops(s.world.xz) * smoothstep(40.0, 8.0, far) * scene.air[3].w);
+            }
+            if (in.uv.y > 0.5) {
+                // 높은 덮개의 틈에서 드문드문 떨어지는 물방울이 넓은 동그라미를 낸다.
+                still = normalize(flat + drops(s.world.xz * 0.22) * 0.16);
             }
             let normal = normalize(mix(normalize(dirt.normal + (g.normal - flat) * 0.9), still, pool));
             out = Skin(mix(out.base, base * mix(1.0, 0.72, sunk), mud), normalize(mix(out.normal, normal, mud)), mix(out.rough, mix(0.75, 0.50, sunk), mud), pool * mud, mix(out.sheen, 0.60, mud));
@@ -3516,7 +3521,7 @@ fn photo(in: Varying, s: Surface, at: Slopes, picture: vec3f, round: vec3f, view
     // 인물의 매끈한 눈알에서는 해가 흰 점으로 부서지므로 더 무디게 둔다.
     rough = clamp(mix(rough, max(rough, 0.75), smoothstep(12.0, 60.0, far)), select(select(0.12, 0.45, in.form == DRY), 0.38, leaf), 1.0);
     rough = mix(rough, 0.05, skin.pool);
-    base *= mix(1.0, 0.45, skin.pool);
+    base *= mix(1.0, 0.45, skin.pool) * select(1.0, 0.25, in.form == SOIL && in.uv.y > 0.5);
     let normal = skin.normal;
     var direct = dot(normal, scene.sun.xyz);
     if (in.form == SOIL) {
@@ -3558,6 +3563,12 @@ fn photo(in: Varying, s: Surface, at: Slopes, picture: vec3f, round: vec3f, view
     var above = sky(vec3f(mirror.x, max(mirror.y, 0.0), mirror.z)) * smoothstep(-0.25, 0.25, mirror.y);
     if (skin.pool > 0.0) {
         above = mix(above, outside(normalize(vec3f(mirror.x, max(mirror.y, 0.02), mirror.z))), skin.pool);
+    }
+    if (in.form == SOIL && in.uv.y > 0.5) {
+        // 덮개의 틈으로 드는 푸른 저녁빛이 비친다. 널 사이로 들어 결이 졌다.
+        let slats = noise(vec3f((in.world.xz + mirror.xz * 2.0) * vec2f(0.9, 0.35), 7.0));
+        above = vec3f(0.36, 0.43, 0.50) * mix(0.35, 1.2, smoothstep(0.25, 0.75, slats));
+        color += above * 0.12 + candle.spark * 0.8;
     }
     color += above * edge * mix(0.55 * skin.sheen, 1.0, skin.pool);
     if (in.form == DRY) {

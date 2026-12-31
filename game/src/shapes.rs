@@ -1328,6 +1328,18 @@ pub enum Shape {
     CastleNave,
     CastleCrane,
     CastleLights,
+    WellLife0,
+    WellLife1,
+    WellLife2,
+    WellLife3,
+    WellPanes,
+    WellCoat,
+    WellWashA,
+    WellWashB,
+    WellBunk,
+    WellBench,
+    WellPool,
+    WellWeight,
     // 칸은 여기까지다.
     // 여기부터는 `PACKS`에 담아 부를 때만 올린다. 늘 맨 끝이어야 한다.
     SeogiHead,

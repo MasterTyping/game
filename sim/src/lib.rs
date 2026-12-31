@@ -1007,6 +1007,7 @@ impl World {
         let inputs = if self.level.floor.as_ref().is_some_and(|f| f.well.holds()) { [Input::IDLE; 2] } else { inputs };
         self.unfilm();
         self.tick += 1;
+        self.fly_home();
         self.notices.retain(|n| self.tick - n.tick < n.event.ticks());
         self.level.spring = if self.party.has(Ware::Boots) { 1.2 } else { 1.0 };
         self.step_devices();
@@ -1098,8 +1099,12 @@ impl World {
             let relit = talk.scene == Scene::Sight(Place::Roof, 0);
             talk.wait -= 1;
             let landed = talk.scene == Scene::Won(Place::Roof) && talk.wait == 0 && talk.opening();
-            if talk.wait == 0 && talk.over() {
+            let leaving = talk.leaving().is_some();
+            if talk.over() && (talk.wait == 0 || leaving && cinema::pressed(&self.players, inputs)) {
                 self.talk = None;
+            }
+            if leaving {
+                self.fly_home();
             }
             if landed {
                 // 내려서는 것을 멀리서 보았으니, 말하는 얼굴은 다가가서 본다.

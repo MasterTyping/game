@@ -493,7 +493,7 @@ pub(crate) fn lucent(out: &mut Vec<Instance>, shape: Shape, at: Vec3, rot: Quat,
     out.push(Instance { form: LUCENT, ..instance(shape, at, rot, size, Vec4::ONE, PLAIN) });
 }
 
-/// 연출의 눈이 비켜 갈 배경. 홀로 서서 뒤의 것을 가리는 바람개비와 언덕의 깃발, 다락의 기둥이다.
+/// 연출의 눈이 비켜 갈 배경. 홀로 서서 뒤의 것을 가리는 바람개비와 언덕의 깃발, 다락의 기둥, 너새의 돌단의 다리다.
 pub fn clutter(scenery: &[Instance]) -> Vec<Block> {
     let kinds = [(Pinwheel, Vec3::ZERO, Vec3::new(1.0, 1.0, 0.2)), (HillPennon, Vec3::new(1.6, 2.6, 2.25), Vec3::new(0.7, 0.5, 0.15))];
     let block = |i: &Instance| {
@@ -502,7 +502,11 @@ pub fn clutter(scenery: &[Instance]) -> Vec<Block> {
         Some(Block { center: i.model.transform_point3(at), half: half * size, rot, look: Look::Prop })
     };
     let posts = scenery.iter().filter(|i| i.shape == LoftFrame as u32).flat_map(|_| roof::loft::clutter());
-    scenery.iter().filter_map(block).chain(posts).collect()
+    let legs = scenery.iter().filter(|i| i.shape == RidgeTable as u32).flat_map(|i| {
+        let (size, rot, _) = i.model.to_scale_rotation_translation();
+        [[-1.0, -1.0], [-1.0, 1.0], [1.0, -1.0], [1.0, 1.0]].map(|[x, z]| Block { center: i.model.transform_point3(Vec3::new(x * 1.45, -1.9, z * 1.45)), half: Vec3::new(0.3, 1.6, 0.3) * size, rot, look: Look::Prop })
+    });
+    scenery.iter().filter_map(block).chain(posts).chain(legs).collect()
 }
 
 /// 돌문틀과 두 문짝. `angle`만큼 앞으로 열린다. 문틀의 원점은 바닥에서 1.95 위다.
@@ -1196,7 +1200,7 @@ fn friends(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, troupe: &Troupe, worl
     for folk in &floor.folks {
         let first = out.len();
         // 체력이 없는 보스는 화내지 않고, 반짝은 금빛 왕관도 없다.
-        let calm = |place, height: f32| Boss { facing: Vec3::Z, ..Boss::new(place, folk.pos + Vec3::Y * height, 1.0, 0.0) };
+        let calm = |place, height: f32| Boss { facing: world.gaze(folk), ..Boss::new(place, folk.pos + Vec3::Y * height, 1.0, 0.0) };
         match folk.who {
             Speaker::Boss(Place::Garden) => {
                 let b = calm(Place::Garden, 1.8);
@@ -1210,11 +1214,15 @@ fn friends(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, troupe: &Troupe, worl
                 let b = calm(Place::Crystal, 1.7);
                 troupe.still(&mut Stage { out, bones }, &b, b.pos, time);
             }
+            Speaker::Boss(Place::Roof) => {
+                let b = calm(Place::Roof, 1.8);
+                troupe.still(&mut Stage { out, bones }, &b, b.pos, time);
+            }
             Speaker::Boss(_) => heart::friend(&mut Stage { out, bones }, troupe, folk.pos + Vec3::Y * 2.2, 0.85, time, true),
             Speaker::Princess => heart::freed(&mut Stage { out, bones }, troupe, folk.pos, time, true),
             _ => continue,
         }
-        let small = Mat4::from_translation(folk.pos) * Mat4::from_scale(Vec3::splat(if folk.who == Speaker::Princess { 1.0 } else { 0.7 })) * Mat4::from_translation(-folk.pos);
+        let small = Mat4::from_translation(folk.pos) * Mat4::from_scale(Vec3::splat(match folk.who { Speaker::Princess => 1.0, Speaker::Boss(Place::Roof) => 0.62, _ => 0.7 })) * Mat4::from_translation(-folk.pos);
         out[first..].iter_mut().for_each(|i| i.model = small * i.model);
         shadow(out, world, folk.pos + Vec3::Y * 0.1, 1.6);
     }

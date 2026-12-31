@@ -844,7 +844,9 @@ impl World {
             }
         }
         if woke {
-            self.tell(Scene::Boss(self.place()));
+            if self.tell(Scene::Boss(self.place())) && self.place() == Place::Roof {
+                self.meet();
+            }
         }
         for (i, smash) in touched {
             if smash {

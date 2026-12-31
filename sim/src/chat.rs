@@ -8,13 +8,14 @@ use crate::level::{Level, Look};
 use crate::rpg::{Bubble, Event, WEAPONS};
 use crate::shop::{GALES, Gale};
 use crate::story::Speaker::{self, Boss, Keeper, One, Peddler, Princess, Two};
-use crate::story::{Line, Scene, blush, cry, ease, say, smile, tease, wonder};
+use crate::story::{Line, Scene, blush, cry, ease, say, shout, smile, tease, wonder};
 
 pub(crate) const CHAT_REACH: f32 = 2.4;
 /// 부탁을 들어주면 받는 동전.
 const GIFT: u32 = 10;
 
 const PALANG: Speaker = Boss(Place::Garden);
+const NEOSAE: Speaker = Boss(Place::Roof);
 const JEKKAK: Speaker = Boss(Place::Clock);
 const GOLEM: Speaker = Boss(Place::Crystal);
 const CLOUD: Speaker = Boss(Place::Heart);
@@ -94,9 +95,32 @@ pub(crate) fn chats(who: Speaker) -> &'static [Chat] {
         SEORI => ECHO,
         GEUMEUM => TERMS,
         MARU => VIGIL,
+        NEOSAE => SUPPER,
         _ => &[],
     }
 }
+
+/// 지붕에서 내려와 우물 마당의 상머리에 선 너새.
+const SUPPER: &[Chat] = &[
+    Chat {
+        when: |_| true,
+        lines: &[
+            say(NEOSAE, "왔냐. 앉아서 한술 떠."),
+            wonder(Two, "이 두 그릇은 아무도 손대지 않았습니다."),
+            cry(NEOSAE, "...너희 거다. 아무리 두어도 식지를 않아."),
+            say(One, "그럼 잘 먹겠습니다."),
+        ],
+    },
+    Chat {
+        when: |_| true,
+        lines: &[
+            say(Two, "지붕은 비워 두셨습니까?"),
+            say(NEOSAE, "해 지면 도로 올라간다. 줄이 성한지 봐야 할 그물이 있어."),
+            tease(One, "또 칩니까. 지붕보다 그물이 넓겠습니다."),
+            shout(NEOSAE, "모자란 것보다 나아. 등이나 잘 차고 다녀."),
+        ],
+    },
+];
 
 const MORI: &[Chat] = &[
     Chat {
@@ -874,6 +898,15 @@ impl World {
     pub fn neighbor(&self, p: Vec3) -> Option<&Folk> {
         let floor = self.level.floor.as_ref().filter(|f| self.story && self.level.door(p).is_none() && f.offer(p, &self.party).is_none())?;
         floor.folks.iter().filter(|f| f.pos.distance(p) < CHAT_REACH).min_by(|a, b| a.pos.distance(p).total_cmp(&b.pos.distance(p)))
+    }
+
+    /// 이웃이 보는 쪽. 우물 마당의 너새만 다가온 사람에게 천천히 돌아선다.
+    pub fn gaze(&self, folk: &Folk) -> Vec3 {
+        let ways = self.players.iter().flatten().map(|p| (p.pos - folk.pos).with_y(0.0));
+        match ways.min_by(|a, b| a.length().total_cmp(&b.length())).filter(|_| folk.who == NEOSAE) {
+            Some(way) => Vec3::Z.lerp(way.normalize_or(Vec3::Z), ((6.0 - way.length()) / 2.5).clamp(0.0, 1.0)).normalize_or(Vec3::Z),
+            None => Vec3::Z,
+        }
     }
 
     /// 다음에 할 이야기의 번호. 다 들었으면 마지막 이야기를 되풀이한다.

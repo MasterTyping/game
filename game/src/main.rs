@@ -927,7 +927,7 @@ impl App {
         if let Some(console) = &self.console {
             pads::draw(&mut ui, console, &self.settings.pad, &self.connected(), true, self.started.elapsed().as_secs_f32());
         }
-        let (mut mood, mut lamps) = (self.mood.at(time, self.settings.calm, self.world.menu.is_some()), self.lamps.clone());
+        let mut mood = self.mood.at(time, self.settings.calm, self.world.menu.is_some());
         well::daylight(&self.world, t, &mut mood, &mut lamps);
         Frame { veil, under, views, heroes, instances, bones, ui: ui.quads, time, sky: models::sky(&self.world.level, self.settings.calm), mood, lamps }
     }
@@ -1006,6 +1006,9 @@ impl App {
         let near = option("--near=").map(|p| -> [f32; 4] { p.split(',').map(|v| v.parse().ok()).collect::<Option<Vec<_>>>().and_then(|v| v.try_into().ok()).expect("--near에는 누구,각도,거리,높이를 적어 주세요") });
         let mut renderer = Renderer::new(None, size[0], size[1], &hud::pictures(), self.settings.graphics);
         let mut passed = 0u32;
+        // 확인용. `--shot=talk`: 층을 떠날 때까지 말마다 막 꺼냈을 때와 다 말했을 때를, 말이 없는 동안에는 45틱마다 찍는다.
+        let (chat, here) = (ticks == "talk", self.world.place());
+        let ticks = if chat { "1-30000" } else { ticks };
         let all = ticks.split(',').flat_map(|t| { let (from, to) = t.split_once('-').unwrap_or((t, t)); number(from)..=number(to) });
         for tick in all {
             // 대화 중에는 `world.tick`이 멈추므로 여기서 따로 센다.
@@ -1023,6 +1026,13 @@ impl App {
                 }
                 self.tick();
                 passed += 1;
+            }
+            if chat {
+                if self.world.place() != here {
+                    return;
+                }
+                let Some(talk) = self.world.talk.as_ref().filter(|t| if t.wait > 0 { t.wait % 45 == 20 } else { t.age == 12 || t.typed() && !t.over() && t.ticks < t.line().text.chars().count() as u32 * 2 + 1 }) else { continue };
+                println!("{tick}: {:?} {}째 {:?}", talk.scene, talk.at(), talk.line().who);
             }
             // 배경의 시각도 틱을 따라야 같은 틱이 같은 그림이 된다.
             self.started = Instant::now() - Duration::from_secs_f32(tick as f32 * DT);
@@ -1363,6 +1373,10 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
         Some(t) if t == SNAP + 14 => Some(Effect::Land(1)),
         _ => None,
     });
+    // 떠나는 너새의 날갯짓. 천천히 차고 올라 빨라진다.
+    if world.talk.as_ref().and_then(|t| t.leaving()).is_some_and(|t| matches!(t, 1 | 45 | 75 | 100)) {
+        heard.push(Effect::Cast(sim::spell::Spell::Gust));
+    }
     if (now.menu, now.sheet, now.bag) != (before.menu, before.sheet, before.bag) {
         heard.push(Effect::Select);
     }
@@ -1599,8 +1613,9 @@ fn main() {
         app.console = Some(Console::default());
     }
     if demo {
-        app.world.join(0);
-        app.world.join(1);
+        // 확인용. `--alone=2`: 2P 혼자 달린다.
+        let alone = std::env::args().find_map(|a| a.strip_prefix("--alone=")?.parse::<usize>().ok());
+        (0..2).filter(|i| alone.is_none_or(|n| n == i + 1)).for_each(|i| app.world.join(i));
         // 화면에 키보드 버튼을 보여 준다. 입력은 자동이라 쓰이지 않는다.
         app.devices = [Some(Device::Keyboard(0)), Some(Device::Keyboard(1))];
     }

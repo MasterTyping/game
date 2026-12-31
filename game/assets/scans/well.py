@@ -22,7 +22,7 @@ from gutter import aged, framed, patchy, set_, skinned, stone  # noqa: E402
 from ridge import hewn, kept  # noqa: E402
 from village import TAU, bar, beam, block, ease, join, noise, quads, smooth  # noqa: E402
 
-v.SLOTS[:] = ["Hewn", "Mossy", "Rubble", "Oak", "Dark", "Iron", "Slate"]
+v.SLOTS[:] = ["Hewn", "Mossy", "Rubble", "Oak", "Dark", "Iron", "Slate", "Plaster", "Canvas", "Bark"]
 WAYS = ((0, 8), (189, 16))  # 길이 이어지는 두 문. 1층으로 나가는 문과, 이기고 돌아오는 문이다
 GLOW = len(v.SLOTS)  # 그림이 없는 칸. 불 켜진 창이 쓴다
 
@@ -320,7 +320,7 @@ def flight(side):
     for q in (r - half + 0.12, r + half - 0.12):
         for k, (h, w) in enumerate(((0.35, 0.62), (0.98, 0.56), (1.32, 0.74))):
             out.append(hung(stone(w, 0.68 if k < 2 else 0.22, w, 90, 0.04, 0.14, 8), side * (FOOT + 1.2), h, q))
-    return aged(join(out), 940 + side, moss=0.7, far=0.9, rays=12, streak=0.7).move(0, -4, 0)
+    return join([aged(join(out), 940 + side, moss=0.7, far=0.9, rays=12, streak=0.7), skirt(side, True), skirt(side, False)]).move(0, -4, 0)
 
 
 def walk(side):
@@ -548,6 +548,348 @@ def stack():
     return aged(v.refine(join(out), 0.6), 988, moss=0.3, far=0.4, dark=0.35)
 
 
+# --- 살림 ------------------------------------------------------------------------
+
+# 벽 뒤의 방들이 안마당으로 내민 나무 방(각, 바닥, 폭)과, 덧문을 단 불 켜진 창(`BLIND`의 것)과, 처마 밑의 말림 회랑(각, 바닥)
+ORIELS = ((37, 15.6, 3.6), (-46, 16.6, 3.0), (128, 21.4, 3.4), (-124, 20.2, 3.8), (62, 26.6, 3.2), (-50, 27.4, 3.6))
+WARM = ((75, 21), (110, 27), (-130, 25), (28, 4.5), (-28, 4.5), (152, 4.5), (-150, 5), (-35, 34))
+LOFTS = ((31, 24), (-31, 24), (150, 32), (-150, 32))
+PIPES = (60, -64, 118, -112, 163)  # 덮개에 떨어진 빗물을 땅의 물통까지 내리는 홈통
+# 회를 바른 데: 각의 처음과 끝, 높이의 처음과 끝. 사람이 자고 일하는 데의 벽은 습기를 막느라 발랐다. 맨 위의 것은 첫 도편수 때 바르고 다시 손대지 않았다
+COATS = ((18, 126, -0.5, 6.4), (-126, -18, -0.5, 5.6), (124, 174, -0.5, 7.0), (186, 236, -0.5, 6.6), (-19, 19, -0.5, 7.4), (-24, 22, 7.8, 14.6), (24, 62, 10.5, 15.5), (-72, -26, 11.0, 16.0), (160, 210, 15.0, 22.0), (50, 98, 16.5, 26.0), (98, 150, 17.5, 23.0), (100, 130, 24.0, 31.5), (-148, -110, 17.5, 30.0), (-68, -24, 21.5, 26.5), (-40, 40, 23.4, 30.0), (138, 222, 31.4, 37.5),
+         (-27, 21, 15.6, 22.6), (44, 128, 33.0, 38.5), (-150, -58, 31.5, 37.0), (-52, 30, 33.0, 38.0), (30, 118, 40.5, 46.0), (128, 206, 39.5, 45.5), (-140, -66, 39.5, 46.0), (-60, 18, 41.0, 46.5))
+
+
+def coat():
+    """돌벽에 바른 헌 회. 가장자리는 벽 속으로 잦아들어 돌이 고르지 않게 드러난다."""
+    da, dy = 1.0, 0.32
+    a, y = np.meshgrid(np.arange(0, 360 + da / 2, da), np.arange(-0.3, 47, dy), indexing="ij")
+    off = lambda q: (a - q + 180) % 360 - 180
+    p = at(WALL, a, y)
+    f = np.full(a.shape, -9.0)
+    for a0, a1, y0, y1 in COATS + tuple((q - 9.5, q + 9.5, h - 1.6, h + 4.4) for q, h, _ in ORIELS):
+        edge = (a1 - a0) / 2 - np.abs(off((a0 + a1) / 2))
+        f = np.maximum(f, np.minimum(edge * WALL / 57.3, np.minimum(y - y0, y1 - y)))
+    f = np.minimum(f, 1.4) + 1.5 * g.solid_noise(p, 0.42, 990) + 0.7 * g.solid_noise(p, 1.3, 991) + 0.05
+    hole = lambda q, h, half, high: np.maximum(np.abs(off(q)) * WALL / 57.3 - half, np.maximum(h - y, y - h - high))
+    for q, h, half, spring in DOORS:
+        f = np.minimum(f, 3 * (hole(q, h - 0.3, half + 0.45, spring + half + 0.9) - 0.15))
+    for q, h in BLIND:
+        f = np.minimum(f, 3 * (hole(q, h - 0.3, 1.0, 3.0) - 0.15))
+    f = np.minimum(f, 3 * (hole(-90, 12.6, 5.2, 8.4) - 0.15))
+    k = ease(0.0, 0.45, f)
+    r = WALL + 0.10 - 0.24 * k - 0.025 * g.solid_noise(p, 0.9, 992)
+    p = at(1, a, 0) * r[..., None]
+    p[..., 1] = y
+    return limed(p, a, f, WALL).move(0, -24, 0)
+
+
+def skirt(side, inner):
+    """돌계단의 옆에 바른 회. 마당을 보는 벽이라 함께 발랐다. 디딤돌 밑까지만 오른다."""
+    a, y = np.meshgrid(np.linspace(WIDE - 1, FOOT + 1, 90), np.arange(-0.3, STOREY, 0.32), indexing="ij")
+    way, r = (-1, INNER[0] - INNER[1]) if inner else (1, INNER[0] + INNER[1])
+    up = STOREY * (FOOT - a) / (FOOT - WIDE)
+    p = at(r, side * a, y)
+    f = np.minimum(np.minimum((a - WIDE + 1) * r / 57.3, y + 0.9), up - y - 0.1)
+    f = np.minimum(f, 1.2) + 1.3 * g.solid_noise(p, 0.42, 981) + 0.6 * g.solid_noise(p, 1.3, 982) + 0.05
+    f = np.minimum(f, 3 * (up - y - 0.25))
+    p = at(1, side * a, 0) * (r + way * (0.24 * ease(0.0, 0.45, f) - 0.10))[..., None]
+    p[..., 1] = y
+    return limed(p, side * a, f, r, inner)
+
+
+def limed(p, a, f, r, inward=True):
+    """각 `a`와 높이로 짠 그물 `p`에서 `f`가 0보다 큰 데에 바른 헌 회. 얼룩과 물때와 밑의 이끼가 들었다."""
+    y = p[..., 1]
+    n, m_ = a.shape
+    k = lambda i, j: i * m_ + j
+    show = np.maximum.reduce([f[:-1, :-1], f[1:, :-1], f[:-1, 1:], f[1:, 1:]]) > -0.05
+    uv = np.stack([a * r / 57.3 / 5.2 + 0.06 * noise(a * 0.11, y * 0.35 + 9, 997), -y / 5.2 + 0.06 * noise(a * 0.11 + 7, y * 0.35, 998)], -1).reshape(-1, 2)
+    m = smooth(quads(p.reshape(-1, 3), [(k(i, j), k(i + 1, j), k(i + 1, j + 1), k(i, j + 1)) for i, j in zip(*np.nonzero(show))], "Plaster", uv), 80)
+    if ((m.n[:, 0] * m.p[:, 0] * (1, 0, 1)).sum() > 0) == inward:  # 겉이 가운데를 보거나 등진다
+        m = v.Mesh(m.p[:, ::-1], -m.n[:, ::-1], m.u[:, ::-1], m.m, m.c[:, ::-1])
+    h = m.p[..., 1]
+    wide, some = g.solid_noise(m.p, 0.12, 993), g.solid_noise(m.p, 0.5, 994)
+    g.blend(m, 0.5 + 1.2 * wide, (0.96, 0.86, 0.70))
+    run = g.solid_noise(m.p * (1, 0.06, 1), 1.0, 995) + 0.6 * g.solid_noise(m.p * (1, 0.05, 1), 2.6, 996)
+    g.blend(m, ease(0.15, 0.8, run) * 0.6, (0.58, 0.54, 0.46))
+    q = np.degrees(np.arctan2(m.p[..., 2], m.p[..., 0]))
+    for a_ in PIPES:  # 새는 이음새 밑의 물때
+        d = np.abs((q - a_ + 180) % 360 - 180) * WALL / 57.3
+        g.blend(m, ease(1.1, 0.1, d + 0.5 * some) * 0.8, (0.42, 0.46, 0.33))
+    g.blend(m, ease(1.6, 0.0, h + 1.3 * some) * 0.8, (0.52, 0.58, 0.36))
+    m.c = np.clip(m.c, 0, 1)
+    return m
+
+
+def sheet(x0, x1, y0, y1, tone=(1, 1, 1), z=0.0, size=0.7):
+    """z를 보는 회벽 한 칸."""
+    m = v.refine(quads([(x0, y0, z), (x1, y0, z), (x1, y1, z), (x0, y1, z)], [(0, 1, 2, 3)], "Plaster", [(x / 2.6 + y0, -y / 2.6) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]), size)
+    return m.tint(*tone)
+
+
+def shutter(w, h, x, y, z, lean):
+    """돌쩌귀에서 `lean`도 열린 널 덧문. 돌쩌귀가 x에 있고 부호가 여는 쪽이다."""
+    s = 1 if lean > 0 else -1
+    m = [beam((s * (k + 0.5) * w / 3, 0, 0), (s * (k + 0.5) * w / 3, h, 0), w / 3 - 0.012, 0.045, "Dark" if k % 2 else "Oak", (0, 0, 1), 0).tint(g.dice.uniform(0.7, 1)) for k in range(3)]
+    m += [block(w - 0.06, 0.09, 0.03, "Oak").move(s * w / 2, q * h, 0.035) for q in (0.2, 0.8)]
+    return join(m).spin(-lean).move(x, y, z)
+
+
+GLASS = []  # 불 켜진 창유리. `panes`가 모은다
+
+
+def lit(x, y, w, h, z, put):
+    """불 켜진 창 하나: 유리와 그 앞의 창살과 테. 유리는 따로 모아 밝게 그린다."""
+    q = [(x - w / 2, y, z), (x + w / 2, y, z), (x + w / 2, y + h, z), (x - w / 2, y + h, z)]
+    pane = v.refine(quads(q, [(0, 1, 2, 3)], "Plaster", [(0, 1), (1, 1), (1, 0), (0, 0)]), 0.3)
+    pane.m[:] = GLOW
+    # 등이 방 안쪽 아래에 있어 위와 가장자리가 어둡고, 그을음이 앉았다
+    dx, dy = (pane.p[..., 0] - x) / w, (pane.p[..., 1] - y) / h
+    k = np.exp(-((dx * 1.5) ** 2 + (dy - 0.32) ** 2 * 2.2))
+    pane.c = np.stack([k, k * (0.60 + 0.18 * k), k * (0.24 + 0.22 * k)], -1)
+    GLASS.append(put(pane))
+    out = [block(0.035, h, 0.04, "Dark").move(x + d * w, y + h / 2, z + 0.03) for d in (-1 / 6, 1 / 6)]
+    out += [block(w, 0.03, 0.035, "Dark").move(x, y + d * h, z + 0.03) for d in (0.25, 0.5, 0.75)]
+    out += [beam((x + s * (w / 2 + 0.04), y - 0.08, z + 0.05), (x + s * (w / 2 + 0.04), y + h + 0.08, z + 0.05), 0.10, 0.12, "Oak", (0, 0, 1), 0) for s in (-1, 1)]
+    out += [beam((x - w / 2 - 0.16, y + d, z + 0.06), (x + w / 2 + 0.16, y + d, z + 0.06), 0.16 if d < 0 else 0.12, 0.10, "Oak", detail=0) for d in (-0.07, h + 0.05)]
+    return out
+
+
+def shingled(x0, x1, y0, z0, y1, z1):
+    """너와를 얹은 외쪽지붕. (y0, z0)이 벽 쪽 위, (y1, z1)이 처마다."""
+    long = math.hypot(y1 - y0, z1 - z0)
+    top = v.refine(quads([(x0, y1, z1), (x1, y1, z1), (x1, y0, z0), (x0, y0, z0)], [(0, 1, 2, 3)], "Slate", [(x0 / 2, long / 2), (x1 / 2, long / 2), (x1 / 2, 0), (x0 / 2, 0)]), 0.8).tint(0.95, 0.90, 0.82)
+    out = [top, v.Mesh(top.p[:, ::-1] - (0, 0.07, 0), -top.n[:, ::-1], top.u[:, ::-1], np.full_like(top.m, v.SLOTS.index("Dark")), top.c[:, ::-1] * 0.5)]
+    for k, x in enumerate(np.arange(x0 + 0.14, x1, 0.28)):  # 처마 끝에서 들쭉날쭉한 너와의 마구리
+        out.append(block(0.26, 0.045, 0.24 + g.dice.uniform(0, 0.10), "Dark").tint(g.dice.uniform(0.6, 1)).spin(math.degrees(math.atan2(y0 - y1, z1 - z0)), "x").move(x, y1 + 0.01, z1))
+    out += [beam((x, y0 - 0.12, z0), (x, y1 - 0.10, z1 + 0.04), 0.09, 0.11, "Oak", detail=0) for x in np.linspace(x0 + 0.15, x1 - 0.15, max(3, round((x1 - x0) / 0.8)))]
+    return out
+
+
+def oriel(a, y, w):
+    """벽 뒤의 방이 안마당으로 내민 나무 방. 들보와 버팀목이 받치고, 가운데 창에 불이 켜졌다. 원점은 벽면의 바닥이다."""
+    d, h, x = 1.10, 2.55, w / 2
+    put = lambda m: hung(m, a, y)
+    out = [beam((q, -0.13, -0.5), (q, -0.13, d + 0.16), 0.20, 0.22, "Oak", detail=1) for q in np.linspace(-x + 0.12, x - 0.12, 5)]
+    for q in (-x + 0.12, 0, x - 0.12):
+        out += [beam((q, -1.55, 0.02), (q, -0.22, d - 0.08), 0.17, 0.18, "Oak", detail=1), beam((q, -1.75, 0.10), (q, -0.2, 0.10), 0.18, 0.16, "Oak", (0, 0, 1), 1), stone(0.44, 0.34, 0.62, 60, 0.04, 0.14, 7).move(q, -1.86, 0.08)]
+    out += [beam((q, -0.02, 0.0), (q, -0.02, d + 0.02), (2 * x - 0.02) / 9, 0.06, "Dark", detail=0) for q in np.linspace(-x + x / 9, x - x / 9, 9)]
+    # 앞의 틀
+    posts = (-x + 0.08, -x * 0.36, x * 0.36, x - 0.08)
+    out += [beam((q, 0, d), (q, h, d), 0.17, 0.16, "Oak", (0, 0, 1), 1) for q in posts]
+    out += [beam((-x - 0.05, k, d + 0.01), (x + 0.05, k, d + 0.01), 0.18, 0.18, "Oak", detail=1) for k in (0.06, h - 0.02)]
+    out += [beam((p, 0.86, d), (q, 0.86, d), 0.13, 0.12, "Oak", detail=0) for p, q in zip(posts, posts[1:])]
+    out += [beam((s * (x - 0.16), 0.95, d), (s * x * 0.42, h - 0.12, d), 0.12, 0.11, "Oak", (0, 0, 1), 0) for s in (-1, 1)]
+    tone = np.array((1.0, 0.93, 0.80)) * g.dice.uniform(0.86, 1.0)
+    out += [sheet(-x + 0.08, x - 0.08, 0.05, 0.86, tone, d - 0.03)] + [sheet(min(s * x * 0.36, s * (x - 0.08)), max(s * x * 0.36, s * (x - 0.08)), 0.86, h, tone, d - 0.03) for s in (-1, 1)] + [sheet(-x * 0.36, x * 0.36, 2.02, h, tone, d - 0.03)]
+    out += lit(0, 0.96, x * 0.72 - 0.18, 1.04, d - 0.05, put)
+    out += [shutter(x * 0.36, 1.10, s * (x * 0.36 + 0.02), 0.93, d + 0.10, s * (14 + g.dice.uniform(0, 16))) for s in (-1, 1)]
+    for s in (-1, 1):  # 옆
+        side = [sheet(-d - 0.05, 0.08, 0, h + 0.55, tone * 0.9), *[beam((-d, k, 0.03), (0.05, k, 0.03), 0.13, 0.12, "Oak", detail=0) for k in (0.06, 0.86, h)], beam((-0.02, 0.9, 0.03), (-d + 0.05, h - 0.1, 0.03), 0.11, 0.10, "Oak", (0, 0, 1), 0)]
+        m = join(side)
+        out.append((m if s > 0 else v.Mesh((m.p * (-1, 1, 1))[:, ::-1], (m.n * (-1, 1, 1))[:, ::-1], m.u[:, ::-1], m.m, m.c[:, ::-1])).spin(s * 90).move(s * (x - 0.06), 0, 0))
+    out += shingled(-x - 0.28, x + 0.28, h + 1.15, -0.05, h + 0.02, d + 0.46)
+    return put(aged(join(out), 1000 + int(a) % 97, moss=0.25, far=0.8, rays=12, dark=0.3, streak=0.4))
+
+
+def loft_(a, y):
+    """널을 깐 말림 회랑. 비를 맞지 않는 처마 밑에 그물과 이불을 넌다. 벽을 따라 휜다."""
+    w, d, h, out = 7.4, 1.35, 2.35, []
+    x = w / 2
+    for q in np.linspace(-x + 0.15, x - 0.15, 7):
+        out += [beam((q, -0.18, -0.5), (q, -0.18, d + 0.14), 0.18, 0.20, "Oak", detail=1), beam((q, -1.35, 0.04), (q, -0.26, d - 0.15), 0.15, 0.16, "Oak", detail=1)]
+    for z in np.linspace(0.12, d - 0.04, 6):
+        cut = g.split(w, 1.1, 1.9) - x
+        out += [beam((p + 0.005, -0.05, z), (q - 0.005, -0.05, z), 0.235, 0.06, "Dark" if g.dice.random() < 0.5 else "Oak", detail=0).tint(g.dice.uniform(0.6, 1)) for p, q in zip(cut, cut[1:])]
+    grid = np.linspace(-x + 0.10, x - 0.10, 5)
+    out += [beam((q, -0.3, d), (q, h, d), 0.14, 0.14, "Oak", (0, 0, 1), 1) for q in grid]
+    for p, q in zip(grid, grid[1:]):
+        out += [beam((p, k, d), (q, k, d), 0.11, 0.09, "Oak", detail=0) for k in (0.50, 0.98)] + [beam((p - 0.05, h, d), (q + 0.05, h, d), 0.15, 0.16, "Oak", detail=0)]
+        out += [beam((e, h - 0.55, d), (e + s * 0.5, h - 0.05, d), 0.10, 0.10, "Oak", (0, 0, 1), 0) for e, s in ((p, 1), (q, -1))]
+    for p, q, z, long, c in ((-3.2, -2.1, d, 0.85, (0.62, 0.70, 0.86)), (-1.5, -0.2, d, 0.75, (1.0, 0.94, 0.80)), (2.1, 3.3, d, 0.95, (0.88, 0.70, 0.46))):  # 난간에 걸친 이불
+        out += drape(p, q, 1.04, z, long, c)
+    cut = np.linspace(-x - 0.2, x + 0.2, 6)
+    for p, q in zip(cut, cut[1:]):
+        out += shingled(p, q, h + 1.0, -0.05, h + 0.04, d + 0.42)
+    m = v.refine(join(out), 0.9)
+    return bent(aged(m, 1100 + int(a) % 97, moss=0.2, far=0.8, rays=12, dark=0.3, streak=0.3), WALL, a, y)
+
+
+def cloth(p, uv, color, seed):
+    """점의 격자 `p`(가로, 세로, 3)로 짠 두 겹의 천."""
+    nx, ny = p.shape[0] - 1, p.shape[1] - 1
+    k = lambda i, j: i * (ny + 1) + j
+    m = smooth(quads(p.reshape(-1, 3), [(k(i, j), k(i, j + 1), k(i + 1, j + 1), k(i + 1, j)) for i in range(nx) for j in range(ny)], "Canvas", uv.reshape(-1, 2)), 85).tint(*color)
+    g.blend(m, 0.5 + noise(m.p[..., 0] * 3 + 5, m.p[..., 1] * 1.3 + 5, seed), (0.72, 0.70, 0.66))
+    return [m, v.Mesh(m.p[:, ::-1] - m.n[:, ::-1] * 0.008, -m.n[:, ::-1], m.u[:, ::-1], m.m, m.c[:, ::-1])]
+
+
+def drape(x0, x1, y, z, long, color):
+    """가로대에 걸쳐 앞뒤로 늘어진 이불."""
+    s, q = np.meshgrid(np.linspace(0, 1, 12), np.linspace(-0.4, long, 14), indexing="ij")
+    seed = int(g.dice.integers(1 << 20))
+    x = x0 + (x1 - x0) * s + 0.02 * noise(s * 3, q * 2 + 5, seed)
+    fold = 0.035 * np.sin(s * 17 + 2 * noise(s * 2, q + 3, seed + 1)) * ease(0.05, 0.6, np.abs(q))
+    front = np.where(q > 0, 1, -1) * 0.075 * ease(0, 0.10, np.abs(q))
+    down = -np.maximum(np.abs(q) - 0.05, 0) + 0.03 * (np.abs(q) < 0.05)
+    return cloth(np.stack([x, y + down, z + front + fold], -1), np.stack([s, q], -1), color, seed)
+
+
+def pipe(a):
+    """덮개의 빗물을 받아 땅의 통까지 내리는 홈통. 이음새마다 쇠띠가 벽을 문다."""
+    out, y = [], CROWN - 1.2
+    out.append(beam((0, y + 0.5, -0.1), (0, y + 0.1, 0.30), 0.34, 0.30, "Oak", detail=0))
+    while y > 1.35:
+        z = max(y - g.dice.uniform(2.6, 3.4), 1.3)
+        z = 1.3 if z < 2.4 else z
+        out += [g.rod((g.dice.normal(0, 0.012), z, 0.20), (0, y, 0.20), 0.075).tint(g.dice.uniform(0.8, 1)), g.rod((0, y - 0.10, 0.20), (0, y + 0.02, 0.20), 0.10), block(0.34, 0.06, 0.03, "Iron").move(0, y - 0.2, 0.10)]
+        y = z
+    out.append(g.rod((0, 1.36, 0.18), (0, 1.12, 0.52), 0.075))
+    return hung(aged(v.refine(join(out), 1.0), 1200 + a % 97, moss=0.2, far=0.4, rays=8), a, 0)
+
+
+def life(middle):
+    """벽의 한 쪽에 붙은 살림. 벽과 같은 쪽을 나누어 보이지 않으면 함께 그리지 않는다."""
+    near = lambda a: -45 <= (a - middle + 180) % 360 - 180 < 45
+    out = [oriel(a, y, w) for a, y, w in ORIELS if near(a)] + [loft_(a, y) for a, y in LOFTS if near(a)] + [pipe(a) for a in PIPES if near(a)]
+    for a, y in WARM:
+        if near(a):
+            put = lambda m, a=a, y=y: hung(m, a, y)
+            m = lit(0, 0.05, 0.98, 1.72, -0.16, put) + [shutter(0.52, 1.75, s * 0.60, 0.02, 0.14, s * 24) for s in (-1, 1)]
+            m += [beam((-0.75, -0.02, 0.22), (0.75, -0.02, 0.22), 0.34, 0.07, "Oak", detail=0)] + shingled(-0.95, 0.95, 2.75, -0.05, 2.32, 0.62)
+            m += [beam((s * 0.72, 1.85, 0.05), (s * 0.72, 2.30, 0.50), 0.08, 0.09, "Oak", detail=0) for s in (-1, 1)]
+            out.append(hung(aged(join(m), 1250, moss=0.2, far=0.5, rays=8), a, y))
+    return join(out).move(0, -24, 0)
+
+
+def panes():
+    if not GLASS:
+        [life(90 * n) for n in range(4)]
+    return join(GLASS).move(0, -24, 0)
+
+
+def shirt(t):
+    """저고리의 반폭. t는 어깨에서 밑단까지 0~1이다."""
+    return np.where(t < 0.30, 0.50 - 0.25 * t, 0.25 + 0.05 * t)
+
+
+def wash(kind):
+    """버팀목 사이의 빨랫줄 하나. 줄의 가운데가 원점이고 x로 4.4 m다. 옷은 작업복이고 이불은 침상에서 걷은 것이다."""
+    q = np.linspace(-2.2, 2.2, 13)
+    sag = lambda x: -0.16 * (1 - (x / 2.2) ** 2)
+    out = [v.rope(np.stack([q, sag(q), 0 * q], 1), 0.013)]
+    linen, blue, ochre, moss, brown = (1.0, 0.95, 0.83), (0.52, 0.62, 0.82), (0.96, 0.74, 0.44), (0.62, 0.70, 0.46), (0.66, 0.50, 0.38)
+    wears = (("coat", -1.65, blue), ("legs", -0.80, brown), ("coat", 0.10, linen), ("rag", 0.80, ochre), ("coat", 1.55, moss)) if kind == 0 else (("bed", -1.30, linen), ("rag", -0.20, blue), ("rag", 0.25, linen), ("bed", 1.25, ochre))
+    for n, (what, x0, color) in enumerate(wears):
+        high = {"coat": 0.92, "legs": 0.98, "rag": 0.52, "bed": 1.45}[what]
+        seed = 1300 + 10 * kind + n
+        def piece(left, right, count=9):
+            s, t = np.meshgrid(np.linspace(0, 1, count), np.linspace(0, 1, 13), indexing="ij")
+            x = left(t) + (right(t) - left(t)) * s
+            fold = 0.045 * np.sin(x * 21 + 2.5 * noise(x * 3 + 9, t * 2 + 5, seed)) * ease(0, 0.7, t) + 0.05 * noise(x * 2 + 5, t * 2 + 9, seed + 1) * t
+            hem = 0.05 * noise(x * 4 + 5, t * 0 + 1, seed + 2) * t
+            return cloth(np.stack([x0 + x, sag(x0 + x) - high * t + hem, fold], -1), np.stack([x, t * high], -1), color, seed)
+        if what == "coat":
+            out += piece(lambda t: -shirt(t), lambda t: shirt(t), 13)
+        elif what == "legs":
+            out += piece(lambda t: -0.24 - 0.03 * t, lambda t: 0.02 - 0.05 * ease(0.2, 1, t), 6) + piece(lambda t: 0.0 + 0.05 * ease(0.2, 1, t), lambda t: 0.24 + 0.03 * t, 6)
+        else:
+            half = 0.27 if what == "rag" else 0.72
+            out += piece(lambda t: 0 * t - half, lambda t: 0 * t + half, 8 if what == "rag" else 15)
+        half = {"coat": 0.4, "legs": 0.2, "rag": 0.2, "bed": 0.6}[what]
+        out += [block(0.03, 0.10, 0.035, "Oak").move(x0 + s * half, sag(x0 + s * half) + 0.01, 0) for s in (-1, 1)]  # 집게
+    return join(out)
+
+
+def bunk():
+    """걸음 계단 밑의 잠자리 셋. 아래위 두 층이고, 반쯤 걷은 돛천이 바람을 막는다. 벽을 따라 휜다. 원점은 벽 밑이다."""
+    out, x, d = [], 3.15, 1.02
+    grid = (-x, -1.05, 1.05, x)
+    for q in grid:
+        out += [beam((q, 0, z), (q, 2.62, z), 0.13, 0.13, "Oak", (0, 0, 1), 1) for z in (0.10, d)]
+        out += [beam((q, k, 0.08), (q, k, d + 0.02), 0.10, 0.12, "Oak", detail=0) for k in (0.42, 1.52, 2.58)]
+    for p, q in zip(grid, grid[1:]):
+        for k in (0.42, 1.52, 2.60):
+            out += [beam((p, k, z), (q, k, z), 0.07, 0.16, "Oak", detail=0) for z in (0.10, d)]
+            out += [beam((p + 0.05, k + 0.02, z), (q - 0.05, k + 0.02, z), 0.16, 0.04, "Dark", detail=0) for z in np.linspace(0.18, d - 0.08, 5)]
+        for k in (0.42, 1.52):  # 짚을 넣은 자루와 이불과 베개
+            s, t = np.meshgrid(np.linspace(0, 1, 12), np.linspace(0, 1, 8), indexing="ij")
+            seed = int(g.dice.integers(1 << 20))
+            puff = lambda e: ease(0, 0.12, np.minimum(s, 1 - s)) ** 0.5 * ease(0, 0.2, np.minimum(t, 1 - t)) ** 0.5 * e
+            xs, zs = p + 0.12 + (q - p - 0.24) * s, 0.14 + (d - 0.22) * t
+            out += cloth(np.stack([xs, k + 0.06 + puff(0.14) + 0.03 * noise(xs * 3 + 5, zs * 4 + 5, seed), zs], -1)[:, ::-1], np.stack([s * 2, t], -1), (0.92, 0.84, 0.66), seed)
+            color = ((0.55, 0.64, 0.82), (0.86, 0.68, 0.44), (0.62, 0.68, 0.48), (0.95, 0.90, 0.78))[g.dice.integers(4)]
+            wide = 0.62
+            out += cloth(np.stack([p + 0.10 + (q - p - 0.2) * wide * s, k + 0.09 + puff(0.17) - 0.34 * ease(0.86, 1, t) + 0.03 * noise(xs * 4 + 9, zs * 4 + 5, seed + 1), 0.12 + (d + 0.03) * t], -1)[:, ::-1], np.stack([s * 1.4, t], -1), color, seed + 3)
+            s2, t2 = np.meshgrid(np.linspace(0, 1, 7), np.linspace(0, 1, 7), indexing="ij")
+            lump = np.sqrt(np.maximum(1 - (2 * s2 - 1) ** 4, 0) * np.maximum(1 - (2 * t2 - 1) ** 4, 0))
+            out += cloth(np.stack([q - 0.52 + 0.38 * s2, k + 0.12 + 0.18 * lump, 0.24 + 0.58 * t2], -1)[:, ::-1], np.stack([s2, t2], -1), (1.0, 0.95, 0.84), seed + 5)
+    out += [beam((q, 2.56, d), (q, 2.56, d + 0.26), 0.07, 0.08, "Oak", detail=0) for q in grid]
+    out += [g.rod((-x, 2.50, d + 0.22), (x, 2.50, d + 0.22), 0.016)]
+    for x0, x1, color in ((-3.1, -2.2, (0.86, 0.80, 0.66)), (-0.95, -0.35, (0.70, 0.72, 0.62)), (1.2, 2.75, (0.86, 0.80, 0.66))):  # 한쪽으로 걷은 돛천
+        s, t = np.meshgrid(np.linspace(0, 1, 26), np.linspace(0, 1, 12), indexing="ij")
+        tight = 0.055 if x1 - x0 < 1 else 0.035
+        out += cloth(np.stack([x0 + (x1 - x0) * s, 2.50 - 2.2 * t, d + 0.23 + tight * np.sin(s * (x1 - x0) * 26 + 1.2 * noise(s * 4 + 5, t * 2 + 5, 1400))], -1), np.stack([s * 1.6, t * 1.4], -1), color, 1401)
+    out += [beam((0.55, 0, d + 0.42), (0.55, 1.75, d + 0.06), 0.06, 0.05, "Oak", (0, 0, 1), 0), beam((0.95, 0, d + 0.42), (0.95, 1.75, d + 0.06), 0.06, 0.05, "Oak", (0, 0, 1), 0)] + [beam((0.55, h, d + 0.42 - 0.36 * h / 1.75), (0.95, h, d + 0.42 - 0.36 * h / 1.75), 0.05, 0.04, "Oak", detail=0) for h in (0.35, 0.70, 1.05, 1.40)]  # 사다리
+    m = aged(join(out), 1410, moss=0.0, far=0.7, rays=12, dark=0.28, streak=0.1)
+    return bent(m, WALL, 0, 0)
+
+
+def bench():
+    """벽에 붙인 연장 시렁과 그 앞의 톱질 모탕. 원점은 벽 밑이고 z가 가운데 쪽이다."""
+    out = [beam((-1.9, y, 0.05), (1.9, y, 0.05), 0.16, 0.06, "Oak", (0, 1, 0), 1) for y in (1.05, 1.75)]
+    out += [beam((x, 0.9, 0.03), (x, 1.95, 0.03), 0.12, 0.05, "Dark", (0, 0, 1), 0) for x in (-1.6, 0, 1.6)]
+    out += [g.rod((x, y, 0.06), (x, y + 0.04, 0.17), 0.012) for y in (1.05, 1.75) for x in np.linspace(-1.75, 1.75, 11)]
+    def hand(x, y, long, r=0.016):
+        return [beam((x, y - long, 0.13), (x + g.dice.normal(0, 0.02), y, 0.12), 2 * r, 2 * r, "Oak", (0, 0, 1), 0)]
+    for x in (-1.75, -1.40):  # 자귀와 망치
+        out += hand(x, 1.80, 0.62) + [block(0.22, 0.09, 0.07, "Iron").move(x, 1.82, 0.14)]
+    out += hand(-1.05, 1.82, 0.70) + [block(0.26, 0.15, 0.15, "Oak").move(-1.05, 1.86, 0.15)]
+    # 틀톱
+    out += [beam((-0.65, 1.12, 0.14), (-0.65, 1.78, 0.14), 0.04, 0.03, "Oak", (0, 0, 1), 0), beam((0.45, 1.12, 0.14), (0.45, 1.78, 0.14), 0.04, 0.03, "Oak", (0, 0, 1), 0), beam((-0.65, 1.46, 0.14), (0.45, 1.46, 0.14), 0.04, 0.03, "Oak", detail=0), block(1.12, 0.09, 0.008, "Iron").tint(1.0).move(-0.1, 1.15, 0.14), g.rod((-0.65, 1.75, 0.14), (0.45, 1.75, 0.14), 0.007)]
+    # 삽 둘과 흙손
+    for x in (0.85, 1.15):
+        out += hand(x, 1.80, 1.22, 0.018) + [block(0.23, 0.32, 0.02, "Iron").tint(0.9).move(x, 0.46, 0.14)]
+    for q, x in enumerate((1.50, 1.74)):  # 감아 건 밧줄
+        t = np.linspace(0, 3 * TAU, 70)
+        out.append(v.rope(np.stack([x + (0.10 + 0.004 * t) * np.cos(t), 1.42 + 0.30 * np.sin(t) - 0.05 * q, 0.13 + 0.006 * t], 1), 0.016))
+    # 모탕 둘과 켜다 만 들보, 그 밑의 톱밥과 토막
+    for x in (-1.0, 0.7):
+        for z in (0.75, 1.35):
+            out += [beam((x - 0.10, 0, z), (x + 0.16, 0.86, 2.10 - z), 0.08, 0.08, "Oak", (1, 0, 0), 0)]
+        out.append(beam((x + 0.03, 0.55, 0.72), (x + 0.03, 0.55, 1.38), 0.07, 0.07, "Oak", detail=0))
+    out += [beam((-1.75, 0.80, 1.05), (1.45, 0.80, 1.05), 0.24, 0.20, "Oak", detail=1), block(0.012, 0.22, 0.25, "Iron").tint(0.1).move(0.98, 0.83, 1.05)]
+    out += [block(0.9, 0.11, 0.010, "Iron").spin(90).move(0.98, 0.93, 1.25), beam((0.98, 0.86, 1.68), (0.98, 1.06, 1.72), 0.04, 0.05, "Oak", (0, 0, 1), 0)]
+    for _ in range(9):
+        out.append(beam(p := np.array((g.dice.uniform(0.4, 1.7), 0.06, g.dice.uniform(0.6, 1.6))), p + (g.dice.uniform(-0.25, 0.25), 0, g.dice.uniform(0.1, 0.3)), 0.13, 0.10, "Oak", detail=0).tint(1.0, 0.88, 0.70))
+    # 벽에 기대 말리는 널
+    for k, x in enumerate(np.linspace(2.25, 3.35, 5)):
+        out.append(beam((x, 0, 0.62 + 0.05 * (k % 2)), (x + 0.12, 3.2 + g.dice.uniform(-0.4, 0.5), 0.10 + 0.05 * (k % 2)), 0.25, 0.05, "Dark" if k % 2 else "Oak", (0, 0, 1), 1))
+    return aged(v.refine(join(out), 0.7), 1420, moss=0.1, far=0.5, rays=12, dark=0.3, streak=0.2)
+
+
+def pool():
+    """통에서 넘쳐 고인 물 한 장. 물가는 들쭉날쭉하고 돌 틈으로 잦아든다."""
+    n, rings = 56, (0.0, 0.5, 0.86, 1.0)
+    q = np.arange(n) * TAU / n
+    shore = 1 + 0.40 * noise(np.cos(q) * 1.1 + 3, np.sin(q) * 1.1, 985) + 0.12 * noise(np.cos(q) * 3.4, np.sin(q) * 3.4 + 5, 986)
+    p = np.array([(1.75 * k * s * math.cos(t), -0.07 * (k == 1.0), 0.95 * k * s * math.sin(t)) for k in rings for t, s in zip(q, shore)])
+    faces = [(i * n + j, i * n + (j + 1) % n, (i + 1) * n + (j + 1) % n, (i + 1) * n + j) for i in range(len(rings) - 1) for j in range(n)]
+    return smooth(quads(p, faces, "Rubble", p[:, [0, 2]]), 60)
+
+
+def weight():
+    """두레박의 추. 널받침에 얹은 막돌 네 덩이를 쇠고리에 맸다. 원점은 고리다."""
+    out = [v.hoop(0.14, 0.04).move(0, 0, 0)]
+    for x, z in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+        out += [v.rope([(0, -0.12, 0), (x * 0.46, -0.95, z * 0.46), (x * 0.50, -1.78, z * 0.50)], 0.020)]
+    out += [beam((-0.62, -1.84, z), (0.62, -1.84, z), 0.20, 0.08, "Oak", detail=0) for z in (-0.44, -0.15, 0.15, 0.44)] + [beam((x, -1.93, -0.55), (x, -1.93, 0.55), 0.12, 0.10, "Oak", detail=0) for x in (-0.4, 0.4)]
+    for x, y, z, w, h, d in ((-0.24, -1.60, -0.22, 0.44, 0.40, 0.46), (0.24, -1.62, -0.20, 0.46, 0.36, 0.50), (0.0, -1.62, 0.27, 0.86, 0.36, 0.42), (-0.02, -1.26, 0.02, 0.66, 0.32, 0.56)):
+        out.append(stone(w, h, d, 130, 0.05, 0.18, 9).spin(g.dice.uniform(-8, 8)).move(x, y, z))
+    return aged(v.refine(join(out), 0.5), 1430, moss=0.3, far=0.5, rays=12)
+
+
 # --- 창밖의 성 -------------------------------------------------------------------
 
 BODY, HIGH = 13.4, 4  # 두 탑의 네모난 몸의 높이와 층
@@ -730,7 +1072,30 @@ MODELS = {
     "WellBalconyA": lambda: balcony(RIM, None, 8), "WellBalconyB": lambda: balcony(RIM, (BUCKET[0] - 180, BUCKET[1] - 180), 16, (-1, 1)), "WellGallery": lambda: balcony(SHALLOW, None, 0),
     "WellCrown": crown, "WellCover": leaf, "WellTable": table, "WellBowl": bowl, "WellFull": lambda: bowl(True), "WellStall": stall, "WellStack": stack,
     "CastleSouth": lambda: far(turret(2.6, False), 81), "CastleNorth": lambda: far(turret(-2.6, True), 82), "CastleNave": lambda: far(nave(), 83), "CastleCrane": crane, "CastleLights": lights,
+    **{f"WellLife{n}": (lambda a=90 * n: life(a)) for n in range(4)},
+    "WellPanes": panes, "WellCoat": coat, "WellWashA": lambda: wash(0), "WellWashB": lambda: wash(1), "WellBunk": bunk, "WellBench": bench, "WellPool": pool, "WellWeight": weight,
 }
+
+
+def plain(sheets):
+    """회벽 그림의 벗겨진 데와 등의 유리가 빌려 쓰는 흰 칸을 같은 그림의 성한 회로 메운다. 그대로 깔면 벽 가득 같은 얼룩이 되풀이된다. 벗겨진 데는 `coat`가 벽마다 다르게 낸다."""
+    size = len(sheets[0])
+    soft = lambda q, n: np.mean([np.roll(q, (i * n // 4, j * n // 4), (0, 1)) for i in range(-4, 5) for j in range(-4, 5)], axis=0)
+    c = sheets[0][..., :3]
+    worn = (soft(c.mean(-1), size // 200) < 0.385) | (c.max(-1) - c.min(-1) > 0.16)
+    worn[: size * 9 // 100, : size * 9 // 100] = True
+    worn = soft(worn.astype(np.float32), size // 40) > 0.12
+    k = np.clip(soft(worn.astype(np.float32), size // 80)[..., None] * 2 - 1, 0, 1)
+    fresh, left = [s.copy() for s in sheets], worn.copy()
+    for shift in ((0.5, 0), (0.5, 0.3), (0.35, 0.55), (0.62, 0.8), (0.25, 0.1), (0.4, 0.7), (0.15, 0.45), (0.7, 0.2), (0.3, 0.9)):
+        step = tuple(round(q * size) for q in shift)
+        fine = left & ~np.roll(worn, step, (0, 1))
+        for f, s in zip(fresh, sheets):
+            f[fine] = np.roll(s, step, (0, 1))[fine]
+        left &= ~fine
+    print("성한 회를 찾지 못한 넓이", left.mean())
+    for f, s in zip(fresh, sheets):
+        s[:] = s * (1 - k) + f * k
 
 
 def main(path, only=""):
@@ -749,7 +1114,9 @@ def main(path, only=""):
         assert np.isfinite(m.p).all() and np.isfinite(m.u).all(), name
         assert max(-lo.min(), hi.max()) < 33, name
         print(f"{name:12} {len(m.p):6} {lo.round(2).tolist()} {hi.round(2).tolist()}", flush=True)
-    v.write(path, meshes, kept(here / "gutter.glb") | {"Slate": kept(here / "village.glb")["Slate"]})
+    village = kept(here / "village.glb")
+    plain(village["Plaster"])
+    v.write(path, meshes, kept(here / "gutter.glb") | {k: village[k] for k in ("Slate", "Plaster")} | {"Canvas": kept(here / "flyer.glb")["Canvas"]})
     print("삼각형", total, "크기", round(Path(path).stat().st_size / 1e6, 1), "MB")
 
 

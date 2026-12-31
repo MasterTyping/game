@@ -6,6 +6,7 @@ use crate::camera::smooth;
 use crate::castle::Place;
 use crate::folk::{Pose, Stand, Who};
 use crate::roof::{AXIS, gutter, loft, ridge};
+use crate::rpg::Event;
 use crate::story::Speaker::{Boss, One, Seogi, Two};
 use crate::story::{Line, Scene, cry, say, shout, tease, wonder};
 use crate::garden::hill;
@@ -26,10 +27,16 @@ pub(crate) const HUSH: usize = 3;
 pub(crate) const BEAT: u32 = 150;
 /// 마지막 말이 끝나고 둘이 말없이 마주 보는 틱.
 pub(crate) const AFTER: u32 = 100;
+/// 떠나는 너새를 배웅하는 틱.
+pub(crate) const LEAVE: u32 = 130;
+/// 말을 꺼내기 전에 눈에 띈 것을 말없이 비추는 틱.
+pub(crate) const GLANCE: u32 = 50;
 /// 진 너새가 지붕에 내려서는 데 걸리는 틱. 화면이 쓰러지는 너새를 비추는 동안 끝난다.
 const LAND: f32 = 60.0;
 /// 둘이 진 너새에게서 떨어져 서는 거리와 둘의 사이.
 const AWAY: [f32; 2] = [4.6, 1.5];
+/// 싸우기 전에 둘이 말하러 나와 서는 자리. 너새가 떠 있는 데에서 잰다. 층계 곁의 돌단과 바람기둥과 짝에게 막히지 않고 저마다 앞에서 비칠 만큼 벌려 선다.
+const FRONT: [Vec3; 2] = [Vec3::new(-2.87, 0.0, 6.06), Vec3::new(-0.55, 0.0, 6.69)];
 /// 침묵 속에서 두 등이 가물거리는 때. 1초 사이를 두어 눈이 부신 깜박임이 되지 않게 한다.
 const DIPS: [f32; 2] = [46.0, 106.0];
 
@@ -86,17 +93,17 @@ pub(crate) const WON: &[Line] = &[
 /// 비출 것이 있는 자리와, 다가가 비출 거리와 사람 쪽에서 옆과 위로 돈 각. 없으면 사람의 어깨 너머로 멀리 본다.
 pub(crate) type Look = (Vec3, Option<[f32; 3]>);
 
-/// `line`째 대사에서 얼굴 대신 비출 것.
+/// `line`째 대사에서 얼굴 대신 비출 것. 그다음 말부터는 말하는 이를 본다.
 pub(crate) fn look(scene: Scene, line: usize) -> Option<Look> {
     Some(match (scene, line) {
         (Scene::Enter(Place::Roof), 0) => (HEARTH + Vec3::Y * 0.4, Some([3.4, 0.6, 0.45])),
-        (Scene::Enter(Place::Roof), WEAR) => (LAMPS[0].midpoint(LAMPS[1]) + Vec3::Y * 0.2, Some([2.0, 1.2, 0.4])),
-        (Scene::Sight(_, 0), _) => (lamp() + Vec3::Y * 2.0, Some([3.2, -0.5, 0.02])),
-        (Scene::Sight(_, 1), _) => (loft::at(8.5, 0.0, loft::SLACK), None),
-        (Scene::Sight(_, 2), _) => (loft::at(loft::RAIL[0], 0.4, loft::RAIL[1] - 0.5), Some([4.5, 0.0, 0.02])),
+        (Scene::Enter(Place::Roof), WEAR) => (LAMPS[0].midpoint(LAMPS[1]) + Vec3::Y * 0.2, Some([1.25, 1.2, 0.4])),
+        (Scene::Sight(_, 0), 0) => (lamp() + Vec3::Y * 2.0, Some([3.2, -0.5, 0.02])),
+        (Scene::Sight(_, 1), 0) => (loft::at(8.5, 0.0, loft::SLACK), None),
+        (Scene::Sight(_, 2), 0) => (loft::at(loft::RAIL[0], 0.4, loft::RAIL[1] - 0.5), Some([4.5, 0.0, 0.02])),
         // 새 기와 더미를 본 다음 고개를 들어 탑을 본다.
-        (Scene::Sight(..), 0) => (ridge::spot(ridge::GOODS[1][0], 0.0, ridge::YARD[3]) + ridge::ways()[1] * ridge::GOODS[1][1] + Vec3::Y * 0.5, Some([3.0, -1.0, 0.4])),
-        (Scene::Sight(..), _) => (ridge::spot(10.0, 0.0, 22.0), None),
+        (Scene::Sight(_, 3), 0) => (ridge::spot(ridge::GOODS[1][0], 0.0, ridge::YARD[3]) + ridge::ways()[1] * ridge::GOODS[1][1] + Vec3::Y * 0.5, Some([3.0, -1.0, 0.4])),
+        (Scene::Sight(_, 3), 1) => (ridge::spot(10.0, 0.0, 32.0), None),
         _ => return None,
     })
 }
@@ -168,19 +175,40 @@ impl World {
         // 지붕의 고리를 따라 옆으로 비켜 선 두 자리. 사람이 있던 쪽을 고른다.
         let [left, right] = [1.0, -1.0].map(|side| [AWAY[0], AWAY[0] + AWAY[1]].map(|far| c + Quat::from_rotation_y(side * far / out.length()) * out));
         let feet = if left[0].distance(near) < right[0].distance(near) { left } else { right };
-        for i in 0..2 {
+        self.line_up(feet, at);
+        if let Some(b) = self.level.floor.as_mut().and_then(|f| f.boss.as_mut()) {
+            b.facing = (feet[0].midpoint(feet[1]) - at).normalize();
+        }
+        self.shots.clear();
+        // 멈춘 세상에서는 숫자도 늙지 않아, 말이 다 끝난 뒤에 마지막 한 방이 도로 떠오른다.
+        self.notices.retain(|n| !matches!(n.event, Event::Damage(_) | Event::Weak(_)));
+        self.film_fall();
+    }
+
+    /// 너새가 깨어나 말을 걸면, 층계 위에 겹쳐 선 둘을 그 앞으로 나와 세운다.
+    pub(crate) fn meet(&mut self) {
+        let Some(b) = self.level.floor.as_mut().and_then(|f| f.boss.as_mut()) else { return };
+        let at = b.pos.with_y(hill::center(b).y);
+        let feet = FRONT.map(|off| at + off);
+        b.facing = (feet[0] - at).normalize();
+        self.line_up(feet, at);
+        // 한 틱이라도 놀던 화면이 끼지 않게 곧바로 비춘다.
+        self.film_fall();
+    }
+
+    /// 두 사람을 `feet`에 세워 `at`을 보게 하고, 화면도 그 등 뒤로 자른다. 방울에 싸인 사람은 꺼낸다.
+    fn line_up(&mut self, feet: [Vec3; 2], at: Vec3) {
+        for (i, foot) in feet.into_iter().enumerate() {
             let Some(p) = &mut self.players[i] else { continue };
             if !p.active() {
                 p.leave_bubble();
                 self.heroes[i].recover();
             }
-            p.seat(feet[i] + Vec3::Y * RADIUS, (at - feet[i]).normalize());
+            p.seat(foot + Vec3::Y * RADIUS, (at - foot).normalize());
             p.ground = Some(Vec3::Y);
         }
-        self.shots.clear();
         self.cut_cameras();
         self.unfilm();
-        self.film_fall();
     }
 
     /// 진 너새는 매달리거나 떠 있지 않고, 화면이 비추는 동안 날개로 지붕에 내려선다.
@@ -190,6 +218,19 @@ impl World {
         let [now, next] = [0.0, 1.0].map(|by| smooth(((n as f32 + by) / LAND).min(1.0)));
         b.prev_pos = b.pos;
         b.pos = if next < 1.0 { b.pos.lerp(landing(b), (next - now) / (1.0 - now)) } else { landing(b) };
+    }
+
+    /// 말을 마친 너새는 날개를 펴고 지붕을 떠난다. 천천히 떠올라 바깥으로 돌아서며 점점 빨라진다.
+    pub(crate) fn fly_home(&mut self) {
+        let Some(b) = self.level.floor.as_mut().filter(|f| f.place == Place::Roof).and_then(|f| f.boss.as_mut()).filter(|b| b.hp <= 0.0) else { return };
+        (b.prev_pos, b.dazed) = (b.pos, 0);
+        let high = b.pos.y - b.home.y;
+        if high > 70.0 {
+            return;
+        }
+        let out = (b.pos - hill::center(b)).with_y(0.0).normalize_or(b.facing);
+        b.pos += Vec3::Y * (0.004 + high * 0.04).min(0.17) + out * (high * 0.02).min(0.32);
+        b.facing = (b.facing + out * 0.08 * high.min(1.0)).normalize_or(out);
     }
 
     /// 처음 깨어나 아직 허리에 차지 않은 두 등이 놓인 자리. 그동안 둘은 불가에 무릎을 꿇고 있다.
@@ -218,7 +259,7 @@ mod tests {
     const JUMP: Input = Input { jump: true, ..Input::IDLE };
 
     fn scenes() -> impl Iterator<Item = Scene> {
-        [Scene::Enter(Place::Roof), Scene::Boss(Place::Roof), Scene::Won(Place::Roof)].into_iter().chain((0..SIGHTS.len()).map(|n| Scene::Sight(Place::Roof, n)))
+        [Scene::Enter(Place::Roof), Scene::Boss(Place::Roof), Scene::Won(Place::Roof)].into_iter().chain((0..SIGHTS.len()).map(|n| Scene::Sight(Place::Roof, n))).chain((0..2).map(|n| Scene::Chat(Boss(Place::Roof), n)))
     }
 
     fn world(level: Level, players: &[usize], ready: impl Fn(&mut World)) -> World {
@@ -337,8 +378,14 @@ mod tests {
                     assert!(b.pos == b.prev_pos && b.pos.y == 1.8 && far > hill::TOWER[0] + 2.0 && far < hill::CORE - 2.0, "{players:?} {:?}", b.pos - c);
                     let level = &w.level;
                     assert!(w.players.iter().flatten().all(|p| p.active() && p.ground.is_some() && level.firm(p.pos - Vec3::Y * RADIUS) && (4.0..7.0).contains(&(p.pos - b.pos).with_y(0.0).length())));
+                    assert!(!w.notices.iter().any(|n| matches!(n.event, Event::Damage(_) | Event::Weak(_))));
                     assert!(w.shots.is_empty() && w.heroes.iter().all(|h| h.hp > 0.0));
                     after += u32::from(talk.over());
+                    // 진 너새는 처음부터 앞모습으로 말한다.
+                    if talk.wait == 0 && talk.age > 1 && talk.line().who == Speaker::Boss(Place::Roof) {
+                        let way = (w.cinema(1.0).unwrap().eye - b.pos).with_y(0.0);
+                        assert!(way.normalize().angle_between(b.facing) < 0.9 && way.length() > 3.0, "{players:?} {from} {way}");
+                    }
                 }
                 if talk.wait > 0 && let Some(t) = talk.hush() {
                     hush.push(t);
@@ -352,9 +399,20 @@ mod tests {
             }
             assert!(w.talk.is_none() && w.lamp() == 1.0);
             assert_eq!(last.map(|l| (l.who, l.text)), Some((Speaker::Boss(Place::Roof), "그물은 그 뒤에 쳤어.")));
-            assert_eq!((fell, hush, after), (FALL, (0..BEAT).collect(), AFTER));
+            // 배웅은 버튼으로 넘길 수 있다.
+            assert!((AFTER..AFTER + 3).contains(&after), "{after}");
+            assert_eq!((fell, hush), (FALL, (0..BEAT).collect()));
             let dips = lights.windows(3).filter(|l| l[1] < 0.2 && l[1] < l[0] && l[1] <= l[2]).count();
             assert_eq!((dips, lights[0], lights[BEAT as usize - 1]), (2, 1.0, 1.0));
+            // 말을 마치면 사라지지 않고 날개로 떠난다.
+            let up = |w: &World| w.level.floor.as_ref().unwrap().boss.as_ref().unwrap().pos.y;
+            let from = up(&w);
+            (0..240).for_each(|_| {
+                let last = up(&w);
+                w.step([Input::IDLE; 2]);
+                assert!((0.0..0.2).contains(&(up(&w) - last)));
+            });
+            assert!(up(&w) > from + 15.0, "{}", up(&w));
         }
     }
 }
