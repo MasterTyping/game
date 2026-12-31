@@ -77,6 +77,8 @@ const FOE: [f32; 2] = [12.0, 8.0];
 const FOE_TURN: [f32; 2] = [0.04, 0.016];
 /// 둥근 무대에서 가운데보다 보스를 보는 정도.
 const HUB_LEAN: f32 = 0.6;
+/// 너새의 무대에서 그만큼. 그물에 걸린 사람이 너새의 몸에 가리지 않는 값이다.
+const NEST_LEAN: f32 = 0.75;
 /// 긴 홀에서 보스가 이만큼(m) 뒤로 가야 돌아보고, 옆으로는 앞의 거리(m)에 견주어 이만큼까지만 튼다. 눈이 옆벽을 넘지 않게 한다.
 const HALL: [f32; 3] = [4.0, 12.0, 4.0];
 /// 긴 홀에서 눈을 옆벽에서 이만큼(m) 띄운다. 벽을 따라 싸워도 화면의 한쪽이 벽으로 차지 않는다.
@@ -1051,6 +1053,8 @@ impl World {
                     let way = match f.stage.center.filter(|_| f.boss.as_ref().is_some_and(|b| f.room(b.home) == f.room(p.pos))) {
                         // 싸우기 전과 뒤에는 들어온 쪽에서 홀의 끝을 본다.
                         Some(hub) if f.stage.hall => Way::Hall(rival.unwrap_or(hub.with_x(hub.x + 100.0))),
+                        // 너새는 사람의 바깥쪽에 서서 당긴다. 화면의 가운데에서 재면 그 등 뒤에서 보게 되므로 사람에게서 잰 쪽을 멀리 적는다.
+                        Some(hub) if nest => Way::Hub(rival.map_or(hub, |foe| here + (hub.lerp(foe, NEST_LEAN) - here) * 100.0)),
                         Some(hub) => Way::Hub(rival.map_or(hub, |foe| hub.lerp(foe, HUB_LEAN))),
                         None => rival.map_or(Way::Line(ahead), Way::Foe),
                     };
@@ -1098,8 +1102,9 @@ impl World {
                 if fresh {
                     camera.knot = [goal, Vec3::ZERO];
                 }
-                let spots = [a, b, foe, middle + camera.knot[0]];
-                Some(shown.embrace(around(&camera, middle), &spots[..if nest { 4 } else { 3 }]))
+                // 너새는 키가 커서 가운데만 담으면 머리나 발이 판에 가린다.
+                let spots = [a, b, foe, middle + camera.knot[0], foe + Vec3::Y * 1.6, foe - Vec3::Y * 1.6];
+                Some(shown.embrace(around(&camera, middle), &spots[..if nest { 6 } else { 3 }]))
             } else if let ([Some(a), Some(b)], true, View::Chase { .. } | View::Side { .. }) = (pair, joint, shown) {
                 let middle = a.midpoint(b);
                 Some((middle, shown.wide(around(&camera, middle), b - a)))

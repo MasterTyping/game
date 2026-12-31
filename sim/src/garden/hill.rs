@@ -192,10 +192,13 @@ impl World {
     }
 }
 
-/// 건초를 보스에게 날린다.
+/// 건초를 보스에게 날린다. 너새의 그물은 벗겨 낸다.
 fn fling(p: &mut Prop, power: f32) {
     if p.kind == PropKind::Bale && p.flung.is_none() {
         (p.flung, p.life) = (Some(power), p.ticks + 180);
+    } else if super::nest::net(p) && p.hp > 0.0 {
+        // 너새의 그물은 바람에 걷혀 매단 더미만 남는다.
+        p.life = p.ticks + 1;
     }
 }
 

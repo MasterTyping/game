@@ -771,13 +771,24 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
             (Place::Throne, _) if h.turn == 0.0 => (Bulk::Beam, Style::Rainbow),
             _ => (Bulk::Beam, look.style(color)),
         };
-        fx::hazard(out, h, at, hex(color), ray, ground);
+        if floor.place == Place::Roof && h.kind == HazardKind::Rock {
+            // 너새의 기와는 손에서 떠나는 것이 보이므로 붉은 자락 없이 자리만 알린다.
+            fx::mark(out, at, h.size * 2.4, (h.ticks as f32 / h.life as f32).min(1.0));
+        } else {
+            fx::hazard(out, h, at, hex(color), ray, ground);
+        }
         if h.kind == HazardKind::Ring {
             // 고리가 처음 퍼진 자리. 보스가 땅을 구른 곳이다.
             let form = floor.boss.as_ref().map_or(0, |b| b.form());
             fx::crash(out, at, 0.9, (floor.place, form), h.ticks as f32 + t, (at.x * 7.0 + at.z * 13.0) as i32 as u32);
         }
         match h.kind {
+            HazardKind::Orb if floor.place == Place::Roof => {
+                // 보스의 가운데가 아니라 던진 손에서 떠난다.
+                let hand = floor.boss.as_ref().filter(|b| b.act == sim::garden::act::ACE).and_then(|b| puppet.hand(troupe, b, t));
+                let at = hand.map_or(at, |hand| hand.lerp(at, ((h.ticks as f32 + t) / 14.0).min(1.0)));
+                garden::nest::slate(out, at, h.vel, (h.vel.x * 5.0 + h.vel.z * 7.0) as i32 as u32 % 997, time);
+            }
             HazardKind::Orb => orb(out, h, at, look, color, time),
             HazardKind::Ring => wave(out, h, at, look, color, &floor.stage),
             // 빛줄기는 `fx::hazard`가 그린다.
@@ -795,7 +806,7 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
                         let first = out.len();
                         made(out, &seed, seed.pos + high, time, middle);
                         if let Some(hand) = puppet.threw(h.ticks) {
-                            garden::nest::thrown(&mut out[first..], hand, seed.pos + high, h.ticks as f32 + t);
+                            garden::nest::thrown(&mut out[first..], hand, (h, seed.pos + high), t);
                         }
                     }
                     None => debris(out, h, at + high, look, color, time),
@@ -808,6 +819,9 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
         shadow(out, world, at, prop.size * 1.6);
         if prop.kind == PropKind::Double {
             golem::double(&mut Stage { out, bones }, troupe, floor.boss.as_ref(), prop, at, time);
+        } else if sim::garden::nest::net(prop) && let Some(boss) = &floor.boss {
+            let hand = puppet.hand(troupe, boss, t).unwrap_or(boss.pos);
+            garden::nest::bundle(out, prop, at, (boss, hand), &floor.stage, t);
         } else {
             made(out, prop, at, time, middle);
         }

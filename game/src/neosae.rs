@@ -4,8 +4,8 @@ use glam::Vec3;
 use sim::DT;
 use sim::boss::Boss;
 use sim::castle::Place;
-use sim::garden::act;
-use sim::garden::nest::{CUT, FELL};
+use sim::garden::{CLIMB, SWEEP, act};
+use sim::garden::nest::{BUNDLE, CUT, FELL};
 
 use crate::neosae_moves::{self as moves, act as strike};
 use crate::puppet::{Hands, Look, Moves, Stage};
@@ -32,6 +32,18 @@ pub enum Way {
     Tiles,
     Daze,
     Fall,
+    /// 그물을 던지고 당긴다.
+    Net,
+    /// 두 날개로 바람을 일으킨다.
+    Wind,
+    /// 높은 데로 떠오르거나 자리를 잡는다.
+    Hover,
+    /// 엎드려 낮게 가로지른다.
+    Swoop,
+    /// 높이 가로지르며 기와를 던진다.
+    Drop,
+    /// 높이 떠서 노려 던진다.
+    Pelt,
 }
 
 pub fn way(b: &Boss) -> Way {
@@ -42,6 +54,13 @@ pub fn way(b: &Boss) -> Way {
         act::SEEDS => Way::Tiles,
         act::DRIFT if b.dazed > 0 => Way::Daze,
         act::DRIFT => Way::Stand,
+        BUNDLE => Way::Net,
+        act::GALE => Way::Wind,
+        act::SWOOP if b.ticks <= 30 => Way::Hover,
+        act::SWOOP => Way::Swoop,
+        act::BOMBER | act::ACE if b.ticks < CLIMB => Way::Hover,
+        act::BOMBER => Way::Drop,
+        act::ACE => Way::Pelt,
         _ => Way::Calm,
     }
 }
@@ -78,8 +97,24 @@ pub fn pose(b: &Boss, m: &Moves, h: &mut Hands) {
         }
         Way::Tiles => {
             strike(h, [0.0; 3], |late| moves::tiles(b.ticks as f32 - late, 22.0, b.level * 2 + 1));
-            soar(b, m, h, |bone| ["Wing", "Elbow", "Wrist", "Ray", "Bow", "Tip"].iter().any(|w| bone.starts_with(w)));
+            soar(b, m, h, wing);
         }
+        Way::Net => {
+            strike(h, [0.0; 3], |late| moves::net(b.ticks as f32 - late));
+            // 큰 그물 위에 떠서 던질 때는 날개가 몸을 떠받치고 다리는 늘어진다.
+            let over = b.form() > 0;
+            soar(b, m, h, |bone| !over || wing(bone) || leg(bone));
+        }
+        Way::Wind => {
+            strike(h, [0.0; 3], |late| moves::wind(b.ticks as f32 - late));
+            let blows = b.ticks >= 60;
+            soar(b, m, h, |bone| !blows || leg(bone));
+        }
+        Way::Hover => strike(h, [0.0; 3], |late| moves::hover(clock - late)),
+        // `SWEEP`은 1틱부터 센다.
+        Way::Swoop => strike(h, [0.0; 3], |late| moves::swoop(b.ticks as f32 - 1.0 - late, SWEEP as f32)),
+        Way::Drop => strike(h, [0.0; 3], |late| moves::drop(b.ticks as f32 - late)),
+        Way::Pelt => strike(h, [0.0; 3], |late| moves::pelt(b.ticks as f32 - CLIMB as f32 - late)),
         Way::Daze => strike(h, [0.0; 3], |late| moves::daze(now - late, now + b.dazed as f32)),
         Way::Fall => {
             // 동작은 1.25 뒤에 주저앉지만 맞는 자리는 그대로라, 때린 것이 헛나가 보이지 않게 앞으로 당긴다.
@@ -94,14 +129,20 @@ pub fn pose(b: &Boss, m: &Moves, h: &mut Hands) {
     }
 }
 
+fn wing(bone: &str) -> bool {
+    ["Wing", "Elbow", "Wrist", "Ray", "Bow", "Tip"].iter().any(|w| bone.starts_with(w))
+}
+
+fn leg(bone: &str) -> bool {
+    ["Seat", "Thigh", "Knee", "Shin", "Foot", "Toes"].iter().any(|w| bone.starts_with(w))
+}
+
 /// 높이 떠서 옮겨 다닐 때는 `part`인 뼈를 날개를 편 자세로 섞는다.
 fn soar(b: &Boss, m: &Moves, h: &mut Hands, part: impl Fn(&str) -> bool) {
     let high = ((b.pos.y - b.home.y - 0.3) / 1.2).clamp(0.0, 1.0);
     if high > 0.0 {
         let mut fly = Hands { bones: h.bones, pose: h.bones.rest(), rates: h.rates };
-        calm(m, &mut fly);
-        // 떠 있는 몸은 날개가 떠받친다.
-        fly.turn("Wing*", 0.0, 0.0, (m.clock * 9.0).sin() * 14.0);
+        strike(&mut fly, [0.0; 3], |late| moves::hover(m.clock / DT - late));
         h.pose = h.pose.mix_by(&fly.pose, |i| if part(&h.bones.names[i]) { high * high * (3.0 - 2.0 * high) } else { 0.0 });
     }
 }
@@ -215,11 +256,11 @@ mod tests {
         }
     }
 
-    /// 손으로 던진 기와는 손에서 떠나고, 날면서 떨군 것은 던진 것으로 치지 않는다.
+    /// 손으로 던진 기와는 서서든 날면서든 모두 손에서 떠난다.
     #[test]
     fn only_thrown_tiles_leave_her_hand() {
         let troupe = Troupe::load();
-        for (act, thrown) in [(act::SEEDS, 3), (act::BOMBER, 0)] {
+        for act in [act::SEEDS, act::BOMBER] {
             let mut w = sim::World::new(sim::garden::nest::level());
             w.story = false;
             w.face_boss(0);
@@ -244,8 +285,51 @@ mod tests {
                     }
                 }
             }
-            assert!(seen > 0 && left == thrown, "{act}: {seen} {left}");
+            assert!(seen >= 3 && left == seen, "{act}: {seen} {left}");
         }
+    }
+
+    /// 어느 동작에서도 발과 날개와 꼬리가 지붕에 묻히지 않는다.
+    #[test]
+    fn she_never_sinks_into_the_roof() {
+        let Meshes { vertices, ranges, .. } = build();
+        let troupe = Troupe::load();
+        let mut sunk = vec![];
+        for (act, long) in [(act::SEEDS, 120), (BUNDLE, 200), (act::GALE, 262), (act::SWOOP, 300), (act::BOMBER, 200), (act::ACE, 200)] {
+            let mut w = sim::World::new(sim::garden::nest::level());
+            w.story = false;
+            w.face_boss(0);
+            w.join(0);
+            let mut puppet = Puppet::default();
+            for t in 0..100 + long {
+                let b = w.level.floor.as_mut().and_then(|f| f.boss.as_mut()).expect("보스");
+                if t == 100 {
+                    (b.act, b.ticks, b.level, b.beat, b.dazed) = (act, 0, if act == act::SWOOP { 2 } else { 1 }, 1, 0);
+                    b.over.clear();
+                }
+                w.step([sim::Input::IDLE; 2]);
+                let b = w.level.floor.as_ref().and_then(|f| f.boss.as_ref()).expect("보스");
+                puppet.tick(&troupe, Some(b), (false, false));
+                if t < 100 || t % 5 > 0 || b.act != act {
+                    continue;
+                }
+                let (mut out, mut bones) = (vec![], vec![]);
+                puppet.draw(&troupe, &mut Stage { out: &mut out, bones: &mut bones }, b, 1.0, 0.0);
+                let floor = b.home.y - 1.8;
+                let low = out.iter().filter(|i| i.bones > 0).flat_map(|i| {
+                    let range = &ranges[i.shape as usize];
+                    let bones = &bones;
+                    vertices[range.start as usize..range.end as usize].iter().step_by(3).map(move |v| {
+                        let at: Vec3 = v.joints.iter().zip(v.weights).map(|(&j, w)| bones[i.bones as usize - 1 + usize::from(j)].transform_point3(v.position) * f32::from(w) / 255.0).sum();
+                        i.model.transform_point3(at).y - floor
+                    })
+                }).fold(f32::MAX, f32::min);
+                if low < -0.1 {
+                    sunk.push(format!("동작 {act} 틱 {}: {low:.2}", b.ticks));
+                }
+            }
+        }
+        assert!(sunk.is_empty(), "{}", sunk.join("\n"));
     }
 
     /// 숨을 쉬는 내내 그려질 정점이 깨지지 않고, 두 발은 땅에 있고, 키와 날개의 폭이 그럴듯하다.

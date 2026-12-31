@@ -87,6 +87,10 @@ pub struct Boss {
     pub grip_max: f32,
     /// 지금 동작이 노리는 자리. 그림이 미리 알린다.
     pub mark: Vec3,
+    /// 이 단계의 새 동작을 보인 정도. 보이다가 끊기면 1이고, 다 보였거나 두 번 끊기면 2다. 너새는 2가 되어야 다음 단계로 넘어간다.
+    pub shown: u32,
+    /// 지금까지 그물을 던진 수. 겨눌 사람을 번갈아 고른다.
+    pub nets: u32,
 }
 
 /// 보스마다 거치는 단계의 수. 성 전체로는 다섯 보스가 1부터 50까지 이어진다.
@@ -255,6 +259,11 @@ impl Hazard {
     /// 떨어지는 것이 바닥에서 떠 있는 높이.
     pub fn height(&self) -> f32 {
         ROCK_HEIGHT - self.ticks.saturating_sub(self.life) as f32 * DT * ROCK_SPEED
+    }
+
+    /// 떨어지는 것이 생겨서 바닥에 닿을 때까지 지난 몫(0~1). `t`는 두 틱 사이다.
+    pub fn sunk(&self, t: f32) -> f32 {
+        ((self.ticks as f32 + t) / (self.life as f32 + ROCK_HEIGHT / ROCK_SPEED / DT)).min(1.0)
     }
 
     /// 이번 틱에 바닥에 닿는다.
@@ -470,12 +479,21 @@ impl Boss {
             grip: 0.0,
             grip_max: 0.0,
             mark: home,
+            shown: 0,
+            nets: 0,
         }
     }
 
     /// 단계가 바뀌는 체력의 비율.
     pub fn turns(&self) -> &'static [f32] {
         &[0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1]
+    }
+
+    /// 이번 단계에서 깎일 수 있는 데까지의 체력. 새 동작을 아직 보이지 않은 너새는 다음 단계의 몫까지 깎인다. 막아 두면 때려도 0만 뜬다.
+    fn floor_hp(&self) -> f32 {
+        let (turns, next) = (self.turns(), self.phase as usize);
+        let next = if self.kind == Place::Roof && self.shown < 2 && next + 1 < turns.len() { next + 1 } else { next };
+        turns.get(next).map_or(0.0, |t| self.max * t)
     }
 
     /// 크게 모습을 바꾸는 단계들. 이때는 숨을 고르고 무대를 치운다.
@@ -679,6 +697,7 @@ impl World {
         let mut landed = false;
         let mut changed = false;
         let mut push = Vec3::ZERO;
+        let mut cues = vec![];
         if boss.hp > 0.0 && !prey.is_empty() {
             if !boss.awake {
                 woke = true;
@@ -690,11 +709,15 @@ impl World {
             boss.shield = boss.shield.saturating_sub(1);
             boss.flash = boss.flash.saturating_sub(1);
             let below = boss.turns().iter().filter(|&&t| boss.hp <= boss.max * t).count() as u32;
-            if below > boss.phase {
+            // 너새는 새 동작을 보이는 동안에도 깎이므로 두 단계의 몫이 깎였을 수 있다. 그래도 한 단계씩 간다.
+            let below = if boss.kind == Place::Roof { below.min(boss.phase + 1) } else { below };
+            // 새 동작이 한 번 끊긴 채 두 단계의 몫이 다 깎이면 되풀이하지 않는다.
+            let ready = boss.shown > 1 || boss.shown > 0 && boss.hp <= boss.floor_hp();
+            if below > boss.phase && (boss.kind != Place::Roof || ready) {
                 let form = boss.form();
                 // 자리를 옮길 때도 앞의 것을 치운다.
                 let moved = floor.stage.field(below).is_some_and(|f| !f.phases.contains(&boss.phase));
-                (boss.phase, boss.beat) = (below, 0);
+                (boss.phase, boss.beat, boss.shown) = (below, 0, 0);
                 if boss.form() > form || moved {
                     // 앞에서 만든 것을 치우고 새로 시작한다.
                     (boss.guard, boss.dazed, boss.shield) = (false, 0, TURN_TICKS);
@@ -708,7 +731,7 @@ impl World {
                     changed = boss.form() > form;
                 }
             }
-            if boss.beat == 0 {
+            if boss.beat == 0 || boss.kind == Place::Roof && boss.shown < 2 && boss.hp <= boss.floor_hp() {
                 // 단계의 새 동작을 보이기 전에는 오래 비틀거리지 않는다.
                 boss.dazed = boss.dazed.min(GET_UP);
             }
@@ -757,6 +780,9 @@ impl World {
             }
             broke = boss.dazed > dazed;
             push = arena.push;
+            if boss.kind == Place::Roof {
+                cues = garden::nest::cues(&boss, arena.props);
+            }
             if let Some((mid, rot, _)) = &field {
                 shift(&mut boss, floor, |p| *mid + *rot * p, |v| *rot * v);
             }
@@ -800,6 +826,9 @@ impl World {
         }
         if broke {
             self.notify(Event::Broken, at + Vec3::Y);
+        }
+        for (event, at) in cues {
+            self.notify(event, at);
         }
         if landed && let Some(g) = self.level.ground_below(at) {
             self.notify(Event::Crash(SLAM), at - Vec3::Y * g.dist);
@@ -866,22 +895,30 @@ impl World {
             // 나갔다가 다른 자리로 들어온 사람은 붙들지 않는다.
             let near = |p: &&mut Player| p.active() && (p.pos - q.pos).with_y(0.0).length() < q.size + 1.0;
             let Some(p) = self.players[i].as_mut().filter(near) else {
-                q.life = 0;
+                // 너새의 그물은 사람이 지붕에서 떨어지면 빈 채로 손에 걷힌다.
+                if garden::nest::net(q) { garden::nest::furl(q) } else { q.life = 0 }
                 continue;
             };
             p.stun = p.stun.max(2);
             p.invulnerable = p.invulnerable.max(HELD_GRACE);
-            (p.vel.x, p.vel.z) = (0.0, 0.0);
-            // 곁에 선 동료가 아니라 붙들린 사람을 감싼다.
-            q.pos = p.pos.with_y(q.pos.y);
-            q.prev_pos = q.pos;
+            // 너새의 그물은 사람을 끌고 가며 턱에서도 함께 내려간다. 수정 덫은 움직이지 않는다.
+            (p.vel.x, p.vel.z) = (q.vel.x, q.vel.z);
+            // 곁에 선 동료가 아니라 붙들린 사람을 감싼다. 너새의 그물은 튀지 않고 끌려오며 오므라든다.
+            if garden::nest::net(q) {
+                q.pos = q.prev_pos.move_towards(p.pos, 0.12);
+            } else {
+                q.pos = p.pos.with_y(q.pos.y);
+                q.prev_pos = q.pos;
+            }
         }
         for p in self.players.iter_mut().flatten().filter(|p| p.active() && p.dash == 0 && p.hook.is_none()) {
             for q in floor.props.iter().filter(|q| q.kind.solid() && q.flung.is_none()) {
                 let to = p.pos - q.pos;
-                let deep = q.size * 0.6 + RADIUS - to.with_y(0.0).length();
+                // 기와 더미는 네모나서 건초보다 넓게 밀어낸다. 쓰러진 사람 위에 떨어져도 몸이 끼어 있지 않다.
+                let tiles = q.size == garden::nest::STACK;
+                let deep = q.size * if tiles { 0.9 } else { 0.6 } + RADIUS - to.with_y(0.0).length();
                 if deep > 0.0 && to.y < q.size + RADIUS {
-                    p.pos += to.with_y(0.0).normalize_or(-p.facing) * deep;
+                    p.pos += to.with_y(0.0).normalize_or(-p.facing) * if tiles { deep.min(0.2) } else { deep };
                 }
             }
         }
@@ -934,6 +971,7 @@ impl World {
             return;
         };
         let before = (boss.guard, boss.dazed);
+        let held = floor.props[n].holds.is_some();
         let prey = self.players.iter().flatten().filter(|p| p.active()).map(|p| p.pos).collect();
         let mut arena = Arena { prey, hazards: &mut floor.hazards, props: &mut floor.props, solo, push: Vec3::ZERO, west, east, stage: &floor.stage };
         let hurts = match boss.kind {
@@ -946,7 +984,7 @@ impl World {
         };
         // 너새는 지키는 장치 없이 줄이 끊겨 넘어진다.
         let broke = (before.0 && !boss.guard || boss.kind == Place::Roof) && boss.dazed > before.1;
-        let gone = arena.props[n].life == 0;
+        let gone = arena.props[n].life == 0 || held && arena.props[n].holds.is_none();
         if how != Touch::Bump {
             arena.props[n].rest = PROP_REST;
         }
@@ -1016,7 +1054,7 @@ impl World {
         let weak = element == Some(boss.weakness()) || boss.open();
         let guarded = boss.guard;
         // 한 방에 단계를 건너뛰지 않게 다음 단계의 문턱에서 멈춘다.
-        let floor_hp = boss.turns().get(boss.phase as usize).map_or(0.0, |t| boss.max * t);
+        let floor_hp = boss.floor_hp();
         let scale = if guarded { GUARDED } else if weak { WEAK } else { 1.0 };
         let dealt = (damage * scale).min((boss.hp - floor_hp).max(0.0) * share);
         boss.hp -= dealt / share;
