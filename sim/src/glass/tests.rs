@@ -19,7 +19,7 @@ pub(crate) fn wake(players: &[usize], camp: usize, off: f32) -> World {
     if camp > 0 {
         w.party.learn(Skill::Dash);
     }
-    if room > CASCADE || camp >= RETURN {
+    if room > CASCADE || camp == 6 || camp >= RETURN {
         w.party.learn(Skill::Water);
     }
     players.iter().for_each(|&i| w.join(i));
@@ -275,8 +275,8 @@ fn walking_surfaces() {
                     Some(d) if d.abs() < 0.45 => gap = 0.0,
                     _ => gap += pair[0].distance(pair[1]) / parts as f32,
                 }
-                // 뿌리가 든 돌의 틈과 오름, 물길의 널다리가 누울 데만 넓다.
-                if gap > 1.0 && !flume::gap(at) && (at - rose::stone(at.y)).with_y(0.0).length() > 5.4 {
+                // 뿌리가 든 돌의 틈과 오름, 물길의 널다리가 누울 데, 폭포의 끊은 데만 넓다.
+                if gap > 1.0 && !flume::gap(at) && !cascade::bare(at) && (at - rose::stone(at.y)).with_y(0.0).length() > 5.4 {
                     holes.push((n, far, at));
                 }
                 let hit = w.level.blocks.iter().find(|b| b.solid() && b.look == Look::Stage && b.push_out(at + Vec3::Y * 1.0, 0.45).is_some_and(|(n, _)| n.y.abs() < 0.9));

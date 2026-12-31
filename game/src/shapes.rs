@@ -1596,6 +1596,21 @@ pub enum Shape {
     FluCistern,
     FluRim,
     // 방3 계단 폭포 (Cas)
+    CasTrough,
+    CasPier,
+    CasMouth,
+    CasSluice,
+    CasStub,
+    CasTub,
+    CasShutter,
+    CasFrame,
+    CasPlinth,
+    CasCrown0,
+    CasCrown1,
+    CasHouse,
+    CasPanes,
+    CasRim,
+    CasHood,
     // 방4 장미창 다리 (Ros)
 }
 
