@@ -2,7 +2,7 @@
 //!
 //! 두 탑 사이의 둥근 우물이다. 두 계단이 벽을 반대로 감아 오르다 발코니에서 만난다. 1층은 첫 발코니의 문으로 나가고, 이기면 둘째 발코니로 돌아온다. 2층은 둘째 발코니의 문으로 나가고, 이기면 셋째로 돌아온다.
 //! 이긴 식구가 밧줄을 놓으면 덮개가 하나 열려 빛이 한 층 더 내려오고, 같은 밧줄에 매였던 두레박이 풀려 바닥까지 내려가는 지름길이 된다.
-//! 둘째 덮개의 밧줄에는 둘째 발코니의 건널판 둘도 매여 있다. 덮개가 떨어지면 건널판이 내려와 셋째 발코니까지의 계단이 이어진다.
+//! 둘째 덮개의 밧줄에는 셋째 계단 둘도 매달려 있다. 제자리에는 벽에 박은 들보만 남았고, 덮개가 떨어지면 계단이 그 위로 내려앉아 셋째 발코니까지 이어진다.
 //! 두레박의 규칙은 하나다: 사람이 타면 내려가고, 비면 추에 끌려 도로 올라온다. 줄이 팽팽한 동안에만 난간의 줄도 팽팽해 사람을 붙든다.
 //! 자리는 가운데 `AXIS`에서 잰다. 각은 동쪽이 0도이고 남쪽(+z)으로 잰다. 남쪽을 도는 계단이 오른쪽 계단이다.
 
@@ -38,8 +38,8 @@ pub const FOOT: f32 = 120.0;
 pub const LANDING: f32 = 162.0;
 /// 계단 한 토막의 각.
 pub const STEP: f32 = 6.0;
-/// 셋째 계단의 맨 아래 두 토막은 둘째 발코니의 끝에 돌쩌귀로 단 건널판이다. 서 있는 동안에는 난간 노릇을 한다.
-pub const SPAN: usize = 2;
+/// 셋째 계단이 매달려 있는 높이. 두 번 뛰어 닿는 5.99보다 높아야 자물쇠가 된다.
+pub const LIFT: f32 = 7.0;
 /// 첫 두 발코니를 받친 돌기둥의 반지름과 각과 반폭. 문에서 나와 도는 화면을 가리지 않게 안쪽 끝에서 물러섰다.
 pub const PIER: [f32; 3] = [13.2, 17.0, 0.45];
 /// 난간의 높이. 돌난간과 나무 난간이 같다.
@@ -91,10 +91,10 @@ pub const LEAF: f32 = WALL * 2.0 / 5.0;
 
 /// 이기면 차례로 덮개를 여는 층.
 pub const LEAVES: [Place; 2] = [Place::Roof, Place::Belfry];
-/// 밧줄이 풀린 건널판이 넘어가 걸칠 때까지의 틱.
-pub const SWING: u32 = 34;
+/// 밧줄이 풀린 셋째 계단이 내려앉을 때까지의 틱.
+pub const SINK: u32 = 76;
 
-/// 떨어지는 덮개가 멎는 소리와, 풀린 두레박이 움직이는 소리와, 건널판이 걸치는 소리의 `Event::Cue`.
+/// 떨어지는 덮개가 멎는 소리와, 풀린 두레박이 움직이는 소리와, 셋째 계단이 내려앉는 소리의 `Event::Cue`.
 pub const SLAM: u8 = 0;
 pub const LOOSE: u8 = 1;
 pub const LAID: u8 = 2;
@@ -105,11 +105,11 @@ pub struct Works {
     /// 막 이긴 층의 덮개의 밧줄이 풀린 틱과, 그것이 몇째 덮개인지. 이번에 막 이기고 온 것이 아니면 없다.
     pub fell: Option<u32>,
     pub leaf: usize,
-    /// 건널판의 밧줄이 풀린 틱. 이번에 막 풀린 것이 아니면 없다.
+    /// 셋째 계단의 밧줄이 풀린 틱. 이번에 막 풀린 것이 아니면 없다.
     pub freed: Option<u32>,
     /// 막 이기고 돌아왔다. 장면이 시작될 때까지다.
     came: bool,
-    /// 비추는 차례: 1은 창, 2는 덮개, 3은 건널판.
+    /// 비추는 차례: 1은 창, 2는 덮개, 3은 셋째 계단.
     pub(crate) scene: u8,
     /// 두레박에 사람이 탔는지와, 움직이기까지 더 서 있을 틱과, 지금 빠르기.
     laden: bool,
@@ -117,10 +117,12 @@ pub struct Works {
     speed: f32,
     /// 두레박의 네 난간과, 발코니의 틈을 막는 난간의 상자.
     rails: Vec<usize>,
-    /// 서 있는 건널판 둘과, 걸친 뒤에 밟는 널과 난간. 앞의 것과 뒤의 것 가운데 하나만 제자리에 있다.
+    /// 둘째 발코니의 두 끝을 막은 줄과, 내려앉은 뒤에 밟는 셋째 계단. 앞의 것과 뒤의 것 가운데 하나만 제자리에 있다.
     gates: Vec<usize>,
-    planks: Vec<usize>,
+    stairs: Vec<usize>,
     laid: bool,
+    /// 화면이 셋째 계단으로도 안내한다. 둘째 발코니에서 깨어난 사람이 거기를 떠날 때까지는 두레박 쪽만 본다.
+    guided: bool,
 }
 
 pub fn spot(r: f32, a: f32, y: f32) -> Vec3 {
@@ -152,7 +154,7 @@ pub fn flights(side: f32) -> [Vec<Vec3>; 2] {
     [run(INNER[0], FOOT, WIDE, 0.0), run(OUTER[0], WIDE, LANDING, STOREY)]
 }
 
-/// `side` 쪽 셋째 계단의 토막마다의 끝점. 둘째 발코니에서 셋째 발코니까지고, 앞의 `SPAN` 토막이 건널판이다.
+/// `side` 쪽 셋째 계단의 토막마다의 끝점. 둘째 발코니에서 셋째 발코니까지다.
 pub fn climb(side: f32) -> Vec<Vec3> {
     let count = ((LANDING - WIDE) / STEP).round() as usize;
     (0..=count).map(|k| { let t = k as f32 / count as f32; spot(INNER[0], side * (LANDING + (WIDE - LANDING) * t), STOREY * (2.0 + t)) }).collect()
@@ -177,7 +179,7 @@ static LINES: LazyLock<[[Vec<Vec3>; 2]; 6]> = LazyLock::new(|| {
     [first, second, high, over, right, wrong]
 });
 
-/// 건널판의 발치에서 난간의 틈을 지나 두레박까지.
+/// 셋째 계단의 발치에서 난간의 틈을 지나 두레박까지.
 fn gate(side: f32) -> Vec<Vec3> {
     let near = if side > 0.0 { [-10.9, 0.6] } else { [-10.9, -2.4] };
     [climb(side)[0] - AXIS, Vec3::new(near[0], STOREY * 2.0, near[1]), Vec3::new(-10.4, STOREY * 2.0, -1.5), Vec3::new(-8.3, STOREY * 2.0, -1.45)].map(|p| AXIS + p).into()
@@ -201,9 +203,11 @@ const DROP: [View; 2] = [
     View::Rail { run: [Vec3::ZERO; 2], eye: [Vec3::new(32.0, 25.4, -1.0); 2], look: [Vec3::new(36.0, 44.0, 5.0); 2], lens: 72.0 },
     View::Rail { run: [Vec3::ZERO; 2], eye: [Vec3::new(25.0, 25.4, -2.0); 2], look: [Vec3::new(30.0, 44.0, 3.0); 2], lens: 72.0 },
 ];
-/// 건널판 둘이 넘어가는 것을 우물 건너에서 본다.
-const BRIDGES: View = View::Rail { run: [Vec3::ZERO; 2], eye: [Vec3::new(25.5, 21.5, 0.0); 2], look: [Vec3::new(12.0, 16.6, 0.0); 2], lens: 58.0 };
+/// 매달렸던 두 계단이 들보 위로 내려앉는 것을 우물 건너에서 본다.
+const STAIRS: View = View::Rail { run: [Vec3::ZERO; 2], eye: [Vec3::new(25.5, 21.5, 0.0); 2], look: [Vec3::new(12.0, 16.6, 0.0); 2], lens: 58.0 };
 
+/// `lamps`의 이 번호부터는 셋째 계단의 들보에 선 등이다.
+const BEAMS: usize = 17;
 /// 켜진 등의 발. 첫 문의 양옆, 두 계단의 발치, 상의 끝, 좌판, 돌아오는 문의 옆, 벽을 감고 오르는 널길, 첫 문 안의 층계참, 연장 시렁의 옆, 두 돌계단의 뒤, 셋째 발코니의 돌아오는 문 옆, 셋째 계단의 바깥 들보다.
 pub fn lamps() -> [Vec3; 23] {
     let [r, a] = STALL;
@@ -255,13 +259,10 @@ pub(crate) fn level() -> Level {
             }
         }
     }
-    // 셋째 계단. 건널판은 밧줄이 풀릴 때까지 땅속에 두고, 그 자리에는 서 있는 판을 세운다.
-    let (mut gates, mut planks) = (vec![], vec![]);
+    // 셋째 계단은 밧줄이 풀릴 때까지 땅속에 두고, 발코니의 두 끝에는 줄을 친다.
+    let (mut gates, first) = (vec![], l.blocks.len());
     for side in [1.0, -1.0] {
-        let line = climb(side);
-        let legs = [[line[0], line[SPAN]]].into_iter().chain(line[SPAN..].windows(2).map(|w| [w[0], w[1]]));
-        for (n, ends) in legs.enumerate() {
-            let first = l.blocks.len();
+        for ends in climb(side).windows(2).map(|w| [w[0], w[1]]) {
             board(&mut l, ends, INNER[1], 0.0, Look::Stage);
             for r in [INNER[0] - INNER[1] + 0.1, INNER[0] + INNER[1] - 0.1] {
                 let out = |p: Vec3| p - inward(p) * (r - (p - AXIS).with_y(0.0).length()) + Vec3::Y * PARAPET;
@@ -269,15 +270,12 @@ pub(crate) fn level() -> Level {
                 let b = &mut l.blocks[rail];
                 (b.center, b.half.y) = (b.center - Vec3::Y * (PARAPET - THICK) / 2.0, PARAPET / 2.0);
             }
-            if n == 0 {
-                planks.extend(first..l.blocks.len());
-            }
         }
-        let long = line[0].distance(line[SPAN]) / 2.0;
-        gates.push(put(&mut l, spot(INNER[0], side * LANDING, STOREY * 2.0 + long), v(INNER[1], long, 0.13), side * LANDING, Look::Unseen));
     }
-    planks.iter().for_each(|&n| l.blocks[n].center.y -= 1000.0);
-    (l.floor_mut().well.gates, l.floor_mut().well.planks) = (gates, planks);
+    let mut stairs: Vec<usize> = (first..l.blocks.len()).collect();
+    for a in [LANDING, -LANDING] {
+        gates.push(put(&mut l, spot(INNER[0], a, STOREY * 2.0 + PARAPET / 2.0), v(INNER[1], PARAPET / 2.0, 0.13), a, Look::Unseen));
+    }
     for n in 0..5 {
         let [a, y, rim] = balcony(n);
         let count = (WIDE * 2.0 / STEP) as usize;
@@ -332,9 +330,15 @@ pub(crate) fn level() -> Level {
     l.floor_mut().well.rails = rails;
 
     // 등의 기둥과 덮개의 밧줄을 맨 말뚝은 몸이 뚫고 지나가지 않는다.
-    for at in lamps() {
+    for (n, at) in lamps().into_iter().enumerate() {
         l.wall(at - v(0.1, 0.0, 0.1), at + v(0.1, 2.2, 0.1), Look::Unseen);
+        // 셋째 계단의 들보에 선 등은 그 계단이 내려앉기 전에는 디딜 것이 되지 않는다.
+        if n >= BEAMS {
+            stairs.push(l.blocks.len() - 1);
+        }
     }
+    stairs.iter().for_each(|&n| l.blocks[n].center.y -= 1000.0);
+    (l.floor_mut().well.gates, l.floor_mut().well.stairs) = (gates, stairs);
     for n in 0..3 {
         put(&mut l, spot(WALL - 0.3, peg(n), balcony(n)[1] + 0.6), v(0.45, 0.6, 0.15), peg(n), Look::Unseen);
     }
@@ -365,14 +369,18 @@ pub fn arrive(l: &mut Level, from: Place, won: bool) {
     (floor.well.came, floor.well.leaf) = (won, leaf);
 }
 
-/// 건널판이 걸쳐 셋째 발코니까지 길이 이어진다. 화면도 그 길을 안다.
+/// 셋째 계단이 내려앉아 셋째 발코니까지 길이 이어진다.
 fn lay(l: &mut Level) {
     let works = std::mem::take(&mut l.floor_mut().well);
     works.gates.iter().for_each(|&n| l.blocks[n].center.y -= 1000.0);
-    works.planks.iter().for_each(|&n| l.blocks[n].center.y += 1000.0);
-    let floor = l.floor_mut();
-    floor.well = Works { laid: true, ..works };
-    // 난간의 틈 앞에서는 두레박으로, 거기까지는 이어진 계단을 따라 안내한다. 올라와 건널판으로 도는 사람은 틈 앞의 바깥으로 지난다.
+    works.stairs.iter().for_each(|&n| l.blocks[n].center.y += 1000.0);
+    l.floor_mut().well = Works { laid: true, ..works };
+}
+
+/// 화면도 이어진 길을 안다.
+fn guide(floor: &mut crate::castle::Floor) {
+    floor.well.guided = true;
+    // 난간의 틈 앞에서는 두레박으로, 거기까지는 이어진 계단을 따라 안내한다. 올라와 셋째 계단으로 도는 사람은 틈 앞의 바깥으로 지난다.
     let shot = |lines| View::Chase { way: Way::Stairs(lines), shot: SHOT };
     let near = &mut floor.zones[1];
     (near.low, near.high, near.view) = (Vec3::new(12.2, STOREY * 2.0 - 0.5, -2.2), Vec3::new(14.8, STOREY * 3.0 - 1.0, 2.2), shot(&*GATE));
@@ -409,8 +417,8 @@ pub(crate) fn step(w: &mut World) {
             works.fell = Some(tick + 20);
             w.reveal = Some((DROP[leaf], 0, [100, 130]));
         } else if works.scene == 3 {
-            works.freed = Some(tick + 24);
-            w.reveal = Some((BRIDGES, 0, [90, 110]));
+            works.freed = Some(tick + 16);
+            w.reveal = Some((STAIRS, 0, [110, 130]));
         } else if leaf == 1 {
             // 문을 등지고 우물 쪽을 보며 시작한다.
             w.cameras.iter_mut().for_each(|c| (c.dir, c.heading) = (Vec3::NEG_X, Vec3::NEG_X));
@@ -419,7 +427,7 @@ pub(crate) fn step(w: &mut World) {
     }
 
     let works = &w.level.floor_mut().well;
-    let (landed, laid) = (works.fell.map(|t| t.saturating_add(FALL)), works.freed.map(|t| t.saturating_add(SWING)));
+    let (landed, laid) = (works.fell.map(|t| t.saturating_add(FALL)), works.freed.map(|t| t.saturating_add(SINK)));
     let (first, bridged, came) = (leaf == 0, works.laid, works.came);
     if w.party.cleared.contains(&Place::Roof) && (!first || landed.is_none_or(|t| tick >= t)) {
         ride(w);
@@ -433,8 +441,14 @@ pub(crate) fn step(w: &mut World) {
     if !bridged && !came && w.party.cleared.contains(&Place::Belfry) && laid.is_none_or(|t| tick >= t) {
         lay(&mut w.level);
         if laid.is_some() {
-            [1.0, -1.0].into_iter().for_each(|side| w.notify(Event::Cue(LAID), climb(side)[SPAN]));
+            [1.0, -1.0].into_iter().for_each(|side| w.notify(Event::Cue(LAID), climb(side)[1]));
         }
+    }
+    let floor = w.level.floor_mut();
+    let near = &floor.zones[1];
+    let mut people = w.players.iter().flatten().peekable();
+    if floor.well.laid && !floor.well.guided && people.peek().is_some() && people.all(|p| !(p.pos.cmpge(near.low).all() && p.pos.cmple(near.high).all())) {
+        guide(floor);
     }
 }
 
@@ -686,6 +700,15 @@ mod tests {
                 again.join(0);
                 assert!((at(&again, 0).y - RADIUS - HOME[1]).abs() < 0.1);
             }
+            if won {
+                // 1층을 다시 이기고 저장하면 2층이 아니라 1층에서 돌아온 자리다.
+                let mut roof = World::new(Level::of(Place::Roof));
+                (roof.party.cleared, roof.finished) = (LEAVES.to_vec(), Some(0));
+                let mut again = World::new(Level::of(Place::Garden));
+                assert!(again.restore(&roof.save()));
+                again.join(0);
+                assert!((at(&again, 0).y - RADIUS - BACK[1]).abs() < 0.1);
+            }
             assert!(w.can_go_home());
             w.go(crate::shop::Way::Floor(Place::Well), Vec3::INFINITY, Vec3::Z);
             (0..700).for_each(|_| w.step([Input::IDLE; 2]));
@@ -756,7 +779,7 @@ mod tests {
         }
     }
 
-    /// 2층을 이긴 뒤 첫 발코니에서 앞만 누르면, 둘째 발코니에서 건널판으로 돌아 셋째 발코니의 문까지 오른다. 이기기 전에는 서 있는 판이 막는다.
+    /// 2층을 이긴 뒤 첫 발코니에서 앞만 누르면, 둘째 발코니에서 돌아 셋째 발코니의 문까지 오른다. 이기기 전에는 계단이 없어 발코니의 끝에 선다.
     #[test]
     fn forward_climbs_past_the_laid_bridge() {
         for (i, side, won) in [(0, 1.0, true), (1, -1.0, true), (0, 1.0, false), (1, -1.0, false)] {
@@ -775,6 +798,44 @@ mod tests {
                 if at(&w, i).y > STOREY * 3.0 && at(&w, i).x > 12.0 { break; }
             }
             assert!((at(&w, i).y > STOREY * 3.0) == won && w.falls == 0, "{i} {won} {}", at(&w, i));
+        }
+    }
+
+    /// 1층만 이겼으면 발코니에서든 벽의 계단에서든 두 번 뛰어도 매달린 셋째 계단이나 셋째 발코니에 닿지 못한다.
+    #[test]
+    fn the_hoisted_stairs_cannot_be_jumped() {
+        for (from, side, late) in [172.0f32, 160.0, 152.0, 144.0, 132.0, 110.0].into_iter().flat_map(|a| [1.0f32, -1.0].map(|s| (a, s))).flat_map(|(a, s)| [0, 25, 50].map(|t| (a, s, t))) {
+            let mut w = wake(&[0], 2, 0.0, true);
+            w.party.clear(Place::Roof);
+            let (r, y) = if from > LANDING { (INNER[0], STOREY * 2.0) } else { (OUTER[0], STOREY * (1.0 + (from - WIDE) / (LANDING - WIDE))) };
+            w.players[0].as_mut().unwrap().seat(spot(r, side * from, y + RADIUS + 0.1), Vec3::X);
+            for t in 0..300 {
+                // 셋째 계단이 놓일 길을 따라 오르며 두 번 뛴다.
+                let p = at(&w, 0);
+                let to = (spot(INNER[0], side * (p.z.atan2(p.x).to_degrees().abs() - 8.0), 0.0) - AXIS - p).with_y(0.0).normalize();
+                let ahead = w.cameras[0].heading.with_y(0.0).normalize();
+                let jump = (20 + late..36 + late).contains(&t) || (40 + late..60 + late).contains(&t);
+                w.step([Input { stick: Vec2::new(to.dot(ahead.cross(Vec3::Y)), to.dot(ahead)), jump, ..Input::IDLE }, Input::IDLE]);
+                let p = w.players[0].as_ref().unwrap();
+                assert!(p.ground.is_none() || at(&w, 0).y < STOREY * 2.0 + 2.5, "{from} {side} {late} {}", at(&w, 0));
+            }
+            assert!(at(&w, 0).y < STOREY * 2.0 + 2.5, "{from} {side} {late} {}", at(&w, 0));
+        }
+    }
+
+    /// 두 층을 다 이긴 뒤 둘째 발코니에서 이어 해도, 1층을 다시 이기고 와도 앞만 누르면 둘 다 두레박을 타고 바닥에 내려선다.
+    #[test]
+    fn forward_from_the_second_balcony_still_rides_down() {
+        for (players, came) in [vec![0], vec![1], vec![0, 1]].into_iter().flat_map(|p| [false, true].map(|c| (p.clone(), c))) {
+            let mut w = wake(&[], 2, 0.0, true);
+            w.party.cleared.push(Place::Belfry);
+            w.level.floor_mut().well.came = came;
+            players.iter().for_each(|&i| w.join(i));
+            while players.iter().any(|&i| at(&w, i).y > 1.0) {
+                w.step([UP; 2]);
+                assert!(w.time() < 60 * 30, "{players:?} {came} {} {}", at(&w, players[0]), at(&w, players[players.len() - 1]));
+            }
+            assert_eq!(w.falls, 0);
         }
     }
 
@@ -908,10 +969,10 @@ mod tests {
             (w.level.floor_mut().well.came, w.level.floor_mut().well.leaf) = (true, leaf);
             (0..players).for_each(|i| w.join(i));
             let (mut pane, mut drop, mut bridge) = (0, 0, 0);
-            for _ in 0..500 {
+            for _ in 0..520 {
                 w.step([Input::IDLE; 2]);
                 let works = &w.level.floor.as_ref().unwrap().well;
-                assert!(!works.laid || works.freed.is_some_and(|t| w.tick >= t + SWING));
+                assert!(!works.laid || works.freed.is_some_and(|t| w.tick >= t + SINK));
                 match works.scene {
                     1 => pane += 1,
                     2 => drop += 1,
@@ -923,8 +984,8 @@ mod tests {
                     assert!(*first.get_or_insert(pose) == pose && w.one_screen == (players == 2));
                 }
             }
-            assert!((100..=121).contains(&pane) && (100..=131).contains(&drop) && (leaf == 0 && bridge == 0 || (90..=111).contains(&bridge)), "{pane} {drop} {bridge}");
-            // 건널판은 비추는 사이에 다 넘어간다.
+            assert!((100..=121).contains(&pane) && (100..=131).contains(&drop) && (leaf == 0 && bridge == 0 || (110..=131).contains(&bridge)), "{pane} {drop} {bridge}");
+            // 셋째 계단은 비추는 사이에 다 내려앉는다.
             assert!(w.level.floor.as_ref().unwrap().well.laid == (leaf == 1));
             assert!(w.reveal.is_none() && w.level.floor.as_ref().unwrap().well.fell.unwrap() < w.tick);
         }

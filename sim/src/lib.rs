@@ -1100,6 +1100,7 @@ impl World {
 
     /// 대화 중이면 `true`. 점프나 공격으로 넘기고 대시로 건너뛴다.
     fn step_talk(&mut self, inputs: [Input; 2]) -> bool {
+        self.hand_over();
         let Some(talk) = &mut self.talk else { return false };
         // 변신하다 말이 시작되면 말이 끝난 뒤까지 묶어 두지 않는다.
         self.players.iter_mut().flatten().for_each(|p| p.morph = 0);

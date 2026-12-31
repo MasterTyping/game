@@ -267,7 +267,7 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t:
         let inside = |p: &Vec2| (at.x..at.x + size.x).contains(&p.x) && (at.y..at.y + size.y).contains(&p.y);
         over_enemies(ui, world, t, k, |p| spot(p).filter(inside));
         if world.talk.is_none() && world.menu.is_none() {
-            over_folks(ui, world, k, |p| spot(p).filter(inside));
+            over_folks(ui, world, k, pose.eye.y, |p| spot(p).filter(inside));
             caught(ui, world, devices, pad, (t, k), |p| spot(p).filter(inside));
         }
         notices(ui, world, t, k, |p| spot(p).filter(inside));
@@ -477,8 +477,10 @@ fn over_enemies(ui: &mut Ui, world: &World, t: f32, k: f32, spot: impl Fn(Vec3) 
 }
 
 /// 아직 안 들은 이야기가 있는 이웃의 머리 위에 느낌표를 띄운다.
-fn over_folks(ui: &mut Ui, world: &World, k: f32, spot: impl Fn(Vec3) -> Option<Vec2>) {
-    for folk in world.level.floor.iter().flat_map(|f| &f.folks).filter(|f| world.has_news(f.who)) {
+fn over_folks(ui: &mut Ui, world: &World, k: f32, eye: f32, spot: impl Fn(Vec3) -> Option<Vec2>) {
+    // 우물 마당의 발코니에서는 바닥에 선 이웃의 것이 바닥돌을 뚫고 엉뚱한 자리에 뜬다.
+    let near = |y: f32| world.place() != Place::Well || eye - y < 9.0;
+    for folk in world.level.floor.iter().flat_map(|f| &f.folks).filter(|f| world.has_news(f.who) && near(f.pos.y)) {
         // 째깍은 키가 크고 머리 위로 불이 솟는다.
         let high = match folk.who { Speaker::Boss(Place::Clock) => 4.6, Speaker::Boss(Place::Roof) => 2.8, Speaker::Boss(Place::Belfry) => 2.3, _ => 3.6 };
         if let Some(p) = spot(folk.pos + Vec3::Y * high) {

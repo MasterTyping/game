@@ -78,7 +78,13 @@ impl World {
         let mut heroes = self.heroes.clone();
         // 체력은 쉴 새 없이 바뀐다. 이어서 할 때는 가득 찬 채로 시작한다.
         heroes.iter_mut().for_each(|h| h.hp = h.max_hp());
-        let progress = Progress { party: self.party.clone(), heroes, drain: self.drain, faints: self.faints, told: self.told.clone(), place, floor, away };
+        // 막 마친 층을 맨 뒤에 적어, 되살릴 때 어느 문으로 돌아오는지 안다.
+        let mut party = self.party.clone();
+        if self.finished.is_some() && let Some(n) = party.cleared.iter().position(|&p| p == self.place()) {
+            let last = party.cleared.remove(n);
+            party.cleared.push(last);
+        }
+        let progress = Progress { party, heroes, drain: self.drain, faints: self.faints, told: self.told.clone(), place, floor, away };
         Save { version: VERSION, tick: self.tick, progress }
     }
 
@@ -113,8 +119,8 @@ impl World {
         self.level = build(*place, saved.as_ref(), self.away.is_some(), &self.party, &self.told);
         // 층을 마치자마자 저장한 기록은 마당의 상태가 없다. 이기고 돌아온 자리에서 창과 덮개부터 본다.
         if *place == Place::Well && saved.is_none() {
-            let from = if self.party.cleared.contains(&Place::Belfry) { Place::Belfry } else { Place::Roof };
-            crate::well::arrive(&mut self.level, from, true);
+            let from = self.party.cleared.iter().rev().find(|p| crate::well::LEAVES.contains(p));
+            crate::well::arrive(&mut self.level, from.copied().unwrap_or(Place::Roof), true);
         }
         (self.tick, self.entered, self.finished) = (save.tick, save.tick, None);
         (self.away_time, self.outside) = (0, None);

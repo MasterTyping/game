@@ -119,7 +119,12 @@ pub(crate) const TALLY: &[Line] = &[
     ease(Boss(Place::Belfry), "종추다. 마당에 걸어 두어라. 때가 되면 다시 단다."),
 ];
 const AVERT: usize = 2;
-const SHAME: u32 = 100;
+/// 허리에 찬 종추를 알아보는 말과, 그것을 떼어 내미는 말.
+const BELT: usize = 1;
+const GIVE: usize = 3;
+/// 종추를 내미는 당목의 `Boss::act`. 진 뒤에만 쓰고 `Boss::ticks`가 함께 흐른다.
+pub const HANDS: u32 = 900;
+pub(crate) const SHAME: u32 = 100;
 
 /// 새로 갠 침상의 자리: 반지름과 각과 높이. 왼쪽 것은 거울이다. `belfry::lodge`의 침상과 같다.
 const MADE: [f32; 3] = [19.6, 128.0, 21.7];
@@ -127,7 +132,7 @@ const MADE: [f32; 3] = [19.6, 128.0, 21.7];
 /// 비출 것이 있는 자리와, 다가가 비출 거리와 사람 쪽에서 옆과 위로 돈 각. 없으면 사람의 어깨 너머로 멀리 본다.
 pub(crate) type Look = (Vec3, Option<[f32; 3]>);
 
-/// `line`째 대사에서 얼굴 대신 비출 것. 그다음 말부터는 말하는 이를 본다.
+/// `line`째 대사에서 얼굴 대신 비출 것. 그다음 말부터는 말하는 이를 본다. 당목과 마주 선 장면의 자리는 그의 발에서 오른쪽, 위, 앞으로 잰다.
 pub(crate) fn look(scene: Scene, line: usize) -> Option<Look> {
     Some(match (scene, line) {
         (Scene::Enter(Place::Roof), 0) => (HEARTH + Vec3::Y * 0.4, Some([3.4, 0.6, 0.45])),
@@ -136,11 +141,18 @@ pub(crate) fn look(scene: Scene, line: usize) -> Option<Look> {
         (Scene::Sight(Place::Roof, 1), 0) => (loft::at(8.5, 0.0, loft::SLACK), None),
         (Scene::Sight(Place::Roof, 2), 0) => (loft::at(loft::RAIL[0], 0.4, loft::RAIL[1] - 0.5), Some([4.5, 0.0, 0.02])),
         (Scene::Sight(Place::Belfry, 0), 0) => (bed(1.0), Some([4.2, 0.5, 0.3])),
+        (Scene::Boss(Place::Belfry), BELT) => (Vec3::new(-0.34, 1.95, 0.35), Some([2.3, 0.35, 0.05])),
+        (Scene::Won(Place::Belfry), GIVE) => (Vec3::new(-0.25, 1.75, 0.7), Some([4.0, 0.6, 0.08])),
         // 새 기와 더미를 본 다음 고개를 들어 탑을 본다.
         (Scene::Sight(Place::Roof, 3), 0) => (ridge::spot(ridge::GOODS[1][0], 0.0, ridge::YARD[3]) + ridge::ways()[1] * ridge::GOODS[1][1] + Vec3::Y * 0.5, Some([3.0, -1.0, 0.4])),
         (Scene::Sight(Place::Roof, 3), 1) => (ridge::spot(10.0, 0.0, 32.0), None),
         _ => return None,
     })
+}
+
+/// 비출 것을 그 말이 끝날 때까지 놓지 않는지. 내민 종추와 당목의 얼굴이 한 화면에 든다.
+pub(crate) fn stays(scene: Scene, line: usize) -> bool {
+    scene == Scene::Won(Place::Belfry) && line == GIVE
 }
 
 /// 대사 앞에 사람을 말없이 비추는 틱.
@@ -290,6 +302,15 @@ impl World {
         if let Some(p) = &mut self.players[1] {
             let to = away.map_or(p.facing.cross(Vec3::Y), |at| p.pos - at).with_y(0.0).normalize_or(p.facing);
             p.facing = p.facing.lerp(to, 0.035).normalize_or(to);
+        }
+    }
+
+    /// 당목이 허리의 종추를 떼어 내민다. 말이 넘어가도 손은 내린 적이 없다.
+    pub(crate) fn hand_over(&mut self) {
+        let giving = self.talk.as_ref().is_some_and(|t| stays(t.scene, t.at()));
+        if let Some(b) = self.level.floor.as_mut().and_then(|f| f.boss.as_mut()).filter(|_| giving) {
+            b.ticks = if b.act == HANDS { b.ticks + 1 } else { 0 };
+            b.act = HANDS;
         }
     }
 
