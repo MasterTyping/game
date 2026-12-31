@@ -70,8 +70,16 @@ fn every_party_gets_through() {
     for players in ALL {
         let mut w = wake(players, 0, 0.0);
         let mut rooms = vec![0];
+        let mut faced = [0; 2];
         while w.finished.is_none() {
             w.step([w.bot(0), w.bot(1)]);
+            // 갈림에서 급히 꺾어도 화면이 가는 쪽을 등지지 않는다.
+            for &i in players {
+                let p = w.players[i].as_ref().unwrap().pos;
+                let back = w.cameras[i].dir.dot(ahead(w.level.floor.as_ref().unwrap(), p)) < -0.3;
+                faced[i] = if back { faced[i] + 1 } else { 0 };
+                assert!(faced[i] < 30, "{players:?} {i} {:?}", places(&w));
+            }
             if w.room().is_some_and(|r| rooms.last() != Some(&r)) {
                 rooms.push(w.room().unwrap());
             }

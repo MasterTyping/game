@@ -15,8 +15,10 @@ use std::f32::consts::TAU;
 use glam::{Quat, Vec3};
 use sim::World;
 use sim::belfry::{AXIS, BRIDGES, CROWN, DIAL, GATE, OUTER, PEAL, PORCH, SHAFT, STOREY, UPPER, WALL, lamps, mirror, spot, turn};
+use sim::castle::Place;
 use sim::level::{Switch, SwitchKind};
 
+use crate::hall::Mood;
 use crate::models::{hex, instance, random};
 use crate::render::{GLOW, Instance};
 use crate::roof::{FLAME, RIDGES, put};
@@ -234,6 +236,29 @@ pub fn surround(out: &mut Vec<Instance>, room: usize) {
         let (shape, size) = [(VilTree, 1.3), (VilDeadTree, 1.4), (VilTreeB, 1.3), (VilBoulder, 1.6), (VilDeadTree, 1.1), (VilTree, 1.6)][n as usize % 6];
         put(out, shape, at, Quat::from_rotation_y(luck(2) * TAU), Vec3::splat(size * (0.8 + 0.6 * luck(3))));
     }
+}
+
+/// 탑 속은 등불과 놋쇠의 빛이고 안개가 들지 않는다. 문과 꼭대기 마당을 지나며 차츰 바뀐다.
+pub fn gloom(world: &World, t: f32, mood: &mut Mood) {
+    let Some(room) = world.room().filter(|_| world.place() == Place::Belfry) else { return };
+    let deep = |p: Vec3| {
+        let r = p.with_y(0.0).distance(AXIS[room]);
+        let part = match room {
+            DIAL => 0.0,
+            PORCH => (24.0 - r) / 6.0,
+            PEAL => ((CROWN - p.y) / 3.0).min(WALL + 1.0 - r),
+            _ => 1.0,
+        }
+        .clamp(0.0, 1.0);
+        part * part * (3.0 - 2.0 * part)
+    };
+    let (sum, count) = world.players.iter().flatten().filter(|p| p.active()).fold((0.0, 0.0), |(s, n), p| (s + deep(p.prev_pos.lerp(p.pos, t)), n + 1.0));
+    let deep = if count > 0.0 { sum / count } else { 0.0 };
+    let toward = |from: Vec3, to: [f32; 3]| from.lerp(Vec3::from(to), deep);
+    mood.low = toward(mood.low, [0.150, 0.126, 0.104]);
+    mood.high = toward(mood.high, [0.215, 0.200, 0.186]);
+    mood.mist = toward(mood.mist, [0.052, 0.040, 0.030]);
+    mood.key *= 1.0 - 0.4 * deep;
 }
 
 fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {

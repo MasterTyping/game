@@ -930,6 +930,7 @@ impl App {
         }
         let (mut mood, mut lamps) = (self.mood.at(time, self.settings.calm, self.world.menu.is_some()), self.lamps.clone());
         well::daylight(&self.world, t, &mut mood, &mut lamps);
+        belfry::gloom(&self.world, t, &mut mood);
         Frame { veil, under, views, heroes, instances, bones, ui: ui.quads, time, sky: models::sky(&self.world.level, self.settings.calm), mood, lamps }
     }
 

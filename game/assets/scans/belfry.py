@@ -432,12 +432,12 @@ def brass(iron):
     light = base[..., :3].mean(2)
     light = (light - light.mean()) / max(light.std(), 1e-6)
     y, x = np.mgrid[0:size, 0:size] / size * 64  # 잡음의 주기가 64칸이라 이어진다
-    wide = v.noise(x / 8 * 1, y / 8, 41) * 0.6 + v.noise(x / 2, y / 2, 42) * 0.4
-    fine = v.noise(x, y, 43)
-    tone = np.clip(0.5 + 0.20 * light + 0.25 * wide + 0.10 * fine, 0, 1)[..., None]
-    rgb = np.array((0.20, 0.135, 0.07)) * (1 - tone) + np.array((0.74, 0.55, 0.27)) * tone
-    green = (ease(0.35, 0.9, -light * 0.5 + wide * 0.9 + 0.2 * fine) * 0.55)[..., None]
-    rgb = rgb * (1 - green) + np.array((0.24, 0.36, 0.29)) * green
+    wide = v.noise(x / 4, y / 4, 41) * 0.5 + v.noise(x, y, 42) * 0.5
+    fine = v.noise(x * 4, y * 4, 43)
+    tone = np.clip(0.46 + 0.22 * light + 0.14 * wide + 0.12 * fine, 0, 1)[..., None]
+    rgb = np.array((0.105, 0.075, 0.045)) * (1 - tone) + np.array((0.52, 0.385, 0.20)) * tone
+    green = (ease(0.45, 1.0, -light * 0.4 + wide * 0.7 + 0.3 * fine) * 0.45)[..., None]
+    rgb = rgb * (1 - green) + np.array((0.17, 0.235, 0.19)) * green
     return np.dstack([rgb, np.ones((size, size))]), skin
 
 

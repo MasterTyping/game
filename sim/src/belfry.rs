@@ -126,10 +126,9 @@ pub(crate) fn curve(points: &[Vec3], count: usize) -> Vec<Vec3> {
     (0..last).flat_map(|n| (0..count).map(move |k| (n, k as f32 / count as f32))).map(|(n, t)| part(n, t)).chain([points[last]]).collect()
 }
 
-/// `Way::Stairs`가 쓰는 길: 가는 차례와 돌아오는 차례.
+/// `Way::Stairs`가 쓰는 길: 화면이 앞이나 뒤를 볼 때의 차례. 이 층은 늘 앞으로만 가므로 둘이 같다. 다르게 두면 급히 꺾는 갈림에서 화면이 거꾸로 돌아 사람과 마주 본다.
 pub(crate) fn line(points: Vec<Vec3>) -> [Vec<Vec3>; 2] {
-    let back = points.iter().rev().copied().collect();
-    [points, back]
+    [points.clone(), points]
 }
 
 /// 축을 지나는 남북으로 뒤집은 각. 오른쪽 나선 `R`의 각을 왼쪽 나선 `L`의 각으로 바꾼다.
