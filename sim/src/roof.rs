@@ -234,7 +234,7 @@ pub fn things() -> Vec<Thing> {
         put(StoneWall, on(x, z), face(Vec3::new(-0.788, 0.0, 0.616)));
     }
     put(StoneEnd, on(-5.1, 10.2), 0.0);
-    for (x, z) in [(-20.9, 3.6), (-9.6, -2.8), (-4.6, 13.4)] {
+    for (x, z) in [(-20.9, 3.6), (-9.6, -2.8), (-4.6, 13.4), (-17.9, -5.7)] {
         put(Lamp, on(x, z), 0.0);
     }
     put(Lamp, gate - f * 0.5 + r * 2.95, 0.0);

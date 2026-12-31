@@ -460,9 +460,8 @@ impl World {
         let Some(talk) = &self.talk else { return self.unfilm() };
         let (scene, waiting) = (talk.scene, talk.wait > 0);
         // 새 옷을 갈아입는 동안에는 입는 사람을 비춘다.
-        // 본 것을 두고 하는 말은 말하는 이의 어깨 너머로 보다가 그것으로 다가간다. 말없이 볼 때는 곧바로 다가가 있다.
-        let close = |_: &[f32; 3]| waiting || talk.age >= tale::GLANCE && scene != Scene::Sight(Place::Roof, 0);
-        let look = tale::look(scene, talk.at()).map(|(at, near)| (at, near.filter(close)));
+        // 본 것을 두고 하는 말은 그것을 먼저 보고 나서 말하는 이를 본다.
+        let look = tale::look(scene, talk.at()).filter(|_| waiting || talk.age < tale::GLANCE);
         let who = match scene {
             Scene::Won(place) if talk.fallen().is_some() => Some(Speaker::Boss(place)),
             _ if look.is_some() => None,
@@ -501,6 +500,8 @@ impl World {
         // 옆으로 많이 돌면 말하는 이가 화면을 벗어난다.
         let places: Vec<Take> = [0.0, 0.1, 0.25, 0.4].iter().flat_map(|up| [shoulder.aside(0.0, *up), shoulder.mirrored().aside(0.0, *up)]).collect();
         let shoulder = self.place_eye(shoulder, None, true, &places);
+        // 어깨에 바짝 붙어야 하면 등이 화면을 다 가린다. 그때는 말하는 이의 눈앞에서 본다.
+        let shoulder = if shoulder.eye[1].z < 2.0 { Take { eye: [Vec3::new(0.0, 0.0, -0.9); 2], ..shoulder } } else { shoulder };
         let Some([close, turn, up]) = near else { return shoulder };
         let look = [thing - Vec3::Y * close * 0.08; 2];
         let take = Take { pivot: thing, front, eye: [Vec3::new(turn * 1.5, up, close * 1.15), Vec3::new(turn, up, close)], look, lens: [48.0, 45.0], low: body.foot.y + LOW, wait: 0, all: 300 };
@@ -583,7 +584,10 @@ impl World {
         let from = self.players.iter().position(Option::is_some).map_or(Vec3::ZERO, |i| self.cameras[i].eye());
         let front = gap.try_normalize().filter(|_| person || !boss).unwrap_or(body.front);
         // 둘이 나란히 서서 말하면 얼굴이 있는 쪽에 선다.
-        let toward = if alone { body.front } else { from - body.foot };
+        // 너새의 왼손에서 탑으로 건너간 밧줄이 얼굴을 가로지르지 않게 탑의 바깥쪽에 선다.
+        let rope = |b: &&crate::boss::Boss| who == Speaker::Boss(Place::Roof) && b.hp > 0.0;
+        let tower = self.level.floor.as_ref().and_then(|f| f.boss.as_ref()).filter(rope).map(crate::garden::hill::center);
+        let toward = if alone { body.front } else { tower.map_or(from - body.foot, |c| body.foot - c) };
         let side = 1f32.copysign(toward.dot(Vec3::Y.cross(front)));
         // 덩치 큰 보스는 어깨 너머가 아니라 옆에서 피해 듣는 사람을 본다.
         let blocked = boss && person;

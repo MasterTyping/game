@@ -1046,6 +1046,27 @@ MODELS = {
 }
 
 
+def plain(sheets):
+    """회벽 그림의 벗겨진 데와 등의 유리가 빌려 쓰는 흰 칸을 같은 그림의 성한 회로 메운다. 그대로 깔면 벽 가득 같은 얼룩이 되풀이된다. 벗겨진 데는 `coat`가 벽마다 다르게 낸다."""
+    size = len(sheets[0])
+    soft = lambda q, n: np.mean([np.roll(q, (i * n // 4, j * n // 4), (0, 1)) for i in range(-4, 5) for j in range(-4, 5)], axis=0)
+    c = sheets[0][..., :3]
+    worn = (soft(c.mean(-1), size // 200) < 0.385) | (c.max(-1) - c.min(-1) > 0.16)
+    worn[: size * 9 // 100, : size * 9 // 100] = True
+    worn = soft(worn.astype(np.float32), size // 40) > 0.12
+    k = np.clip(soft(worn.astype(np.float32), size // 80)[..., None] * 2 - 1, 0, 1)
+    fresh, left = [s.copy() for s in sheets], worn.copy()
+    for shift in ((0.5, 0), (0.5, 0.3), (0.35, 0.55), (0.62, 0.8), (0.25, 0.1), (0.4, 0.7), (0.15, 0.45), (0.7, 0.2), (0.3, 0.9)):
+        step = tuple(round(q * size) for q in shift)
+        fine = left & ~np.roll(worn, step, (0, 1))
+        for f, s in zip(fresh, sheets):
+            f[fine] = np.roll(s, step, (0, 1))[fine]
+        left &= ~fine
+    print("성한 회를 찾지 못한 넓이", left.mean())
+    for f, s in zip(fresh, sheets):
+        s[:] = s * (1 - k) + f * k
+
+
 def main(path, only=""):
     v.bpy.ops.wm.read_factory_settings(use_empty=True)
     here = Path(__file__).parent
@@ -1063,9 +1084,7 @@ def main(path, only=""):
         assert max(-lo.min(), hi.max()) < 33, name
         print(f"{name:12} {len(m.p):6} {lo.round(2).tolist()} {hi.round(2).tolist()}", flush=True)
     village = kept(here / "village.glb")
-    x0, y0, x1, y1 = (round(q * v.SIZE) + d for q, d in zip(v.CLEAR, (-6, -6, 6, 6)))
-    for sheet_ in village["Plaster"]:  # 등의 유리가 빌려 쓰는 흰 칸을 바로 옆의 회로 덮는다
-        sheet_[y0:y1, x0:x1] = sheet_[y0:y1, x1:2 * x1 - x0]
+    plain(village["Plaster"])
     v.write(path, meshes, kept(here / "gutter.glb") | {k: village[k] for k in ("Slate", "Plaster")} | {"Canvas": kept(here / "flyer.glb")["Canvas"]})
     print("삼각형", total, "크기", round(Path(path).stat().st_size / 1e6, 1), "MB")
 
