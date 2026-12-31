@@ -271,9 +271,10 @@ pub fn daylight(world: &World, t: f32, mood: &mut Mood, lamps: &mut Vec<Lamp>) {
     }
 }
 
-/// 종추를 내준 당목의 몸과, 편 왼손의 손바닥 위. 자리는 기본 자세의 모형 좌표다.
+/// 종추를 내준 당목의 몸과, 편 왼손의 손바닥 위와, 허리에 찬 종추의 가운데. 자리는 기본 자세의 모형 좌표다.
 const UNARMED: [Shape; 5] = [DangmokHead, Dangmok, DangmokGear, DangmokHammer, DangmokPlates];
-const PALM: Vec3 = Vec3::new(-1.03, 0.66, 0.18);
+const PALM: Vec3 = Vec3::new(-0.80, 0.70, 0.24);
+const CLAPPER: Vec3 = Vec3::new(-0.33, 0.51, -0.34);
 
 /// 진 뒤 종추를 내미는 손이 다 나온 정도. 내밀지 않으면 없다.
 fn giving(b: &Boss) -> Option<f32> {
@@ -296,11 +297,9 @@ pub fn hand_over(s: &mut Stage, b: &Boss, look: &Look, first: usize) {
     }
     let body = s.out.split_off(first);
     s.out.extend(body.into_iter().filter(|i| i.shape != DangmokClapper as u32));
-    let palm = look.spot("HandL", PALM);
-    let across = b.facing.cross(Vec3::Y).normalize_or(Vec3::X);
-    // 모형의 추는 못에서 아래로 늘어진다. 가운데가 손바닥에 놓이게 눕힌다.
-    let lay = Quat::from_rotation_arc(Vec3::NEG_Y, across);
-    s.out.push(instance(WellClapper, palm - lay * Vec3::new(0.0, -1.15, 0.14), lay, Vec3::ONE, Vec3::ONE.extend(1.0), PLAIN));
+    // 두 자 넘는 추의 가운데를 손바닥에 놓고 눕힌다. 뼈를 따르지 않게 기본 자세의 모형을 그대로 옮긴다.
+    let lay = Mat4::from_rotation_translation(Quat::from_rotation_arc(Vec3::NEG_Y, b.facing.cross(Vec3::Y).normalize_or(Vec3::X)), look.spot("HandL", PALM));
+    s.out.push(Instance { model: lay * Mat4::from_translation(-CLAPPER), ..instance(DangmokClapper, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::ONE.extend(1.0), PLAIN) });
 }
 
 /// 이긴 뒤 상 뒤에 무릎을 꿇고 앉은 당목. 종추는 내주고 없다. 가까이 온 사람 쪽으로 고개를 돌린다.

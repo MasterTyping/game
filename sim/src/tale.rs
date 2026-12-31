@@ -142,7 +142,7 @@ pub(crate) fn look(scene: Scene, line: usize) -> Option<Look> {
         (Scene::Sight(Place::Roof, 2), 0) => (loft::at(loft::RAIL[0], 0.4, loft::RAIL[1] - 0.5), Some([4.5, 0.0, 0.02])),
         (Scene::Sight(Place::Belfry, 0), 0) => (bed(1.0), Some([4.2, 0.5, 0.3])),
         (Scene::Boss(Place::Belfry), BELT) => (Vec3::new(-0.34, 1.95, 0.35), Some([2.3, 0.35, 0.05])),
-        (Scene::Won(Place::Belfry), GIVE) => (Vec3::new(-0.25, 1.75, 0.7), Some([4.0, 0.6, 0.08])),
+        (Scene::Won(Place::Belfry), GIVE) => (Vec3::new(-0.35, 1.85, 0.5), Some([3.6, 0.45, 0.10])),
         // 새 기와 더미를 본 다음 고개를 들어 탑을 본다.
         (Scene::Sight(Place::Roof, 3), 0) => (ridge::spot(ridge::GOODS[1][0], 0.0, ridge::YARD[3]) + ridge::ways()[1] * ridge::GOODS[1][1] + Vec3::Y * 0.5, Some([3.0, -1.0, 0.4])),
         (Scene::Sight(Place::Roof, 3), 1) => (ridge::spot(10.0, 0.0, 32.0), None),
