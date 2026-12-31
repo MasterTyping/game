@@ -152,7 +152,7 @@ pub fn net(p: &Prop) -> bool {
 /// 그물을 던질 때 서는 자리. 사람의 바깥쪽이라 당기면 사람이 지붕 끝으로 끌려온다. 바깥 지붕이 떨어진 뒤에는 큰 그물 위에 떠 있다.
 fn stand(center: Vec3, prey: Vec3, form: u32) -> Vec3 {
     let around = (prey - center).with_y(0.0).length();
-    let far = if form > 0 { hill::CORE + 3.0 } else { (around + 8.0).min(23.0) };
+    let far = if form > 0 { hill::CORE + 2.0 } else { (around + 8.0).min(23.0) };
     let turn = hill::toward(prey - center);
     let off = |turn: f32, from: f32| (turn - from + PI).rem_euclid(TAU) - PI;
     // 돌단과 바람기둥에 몸이 묻히지 않고 사람과 겹치지도 않는, 가장 가까운 쪽을 고른다. 내려앉은 날개 위로는 사람을 그물까지 끌지 못한다.
