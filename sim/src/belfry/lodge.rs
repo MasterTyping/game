@@ -2,7 +2,7 @@
 //!
 //! 규칙은 하나다. 태엽을 쥐었다 놓으면 쥔 동안 한 일을 놋쇠가 되풀이한다. 제자리에서 쥐었다 놓으면 그대로 선 놋쇠이고, 걸으며 적었으면 한 분의 앞 절반은 끝에 서고 뒤 절반은 처음 자리로 돌아간다.
 //! 끝에 선 놋쇠는 쟁반을 머리에 이고, 그 밖의 때는 내려 든다. 바닥에서는 두 번 뛰어도 윗마루에 못 닿고 쟁반에서는 닿는다.
-//! 위에서는 발판이 우리의 건너편 문을 든다. 둘이면 서로의 문을 들고, 혼자면 제 발판이 든 건너편 문으로 돌아 들어간다.
+//! 위에서는 발판이 우리의 문을 든다. 둘이면 서로의 문을 들고, 혼자면 사슬이 제 쪽 문에 걸려 있다. 사람은 가벼워 발판이 조금만 내려가고 문도 무릎까지만 들린다. 놋쇠의 무게라야 다 들린다.
 //! 놋쇠는 사람마다 하나뿐이고 언제든 다시 남긴다. 혼자면 마지막에 남긴 둘이 남는다. 그래서 어디에서도 갇히지 않는다.
 
 use std::sync::LazyLock;
@@ -30,6 +30,10 @@ pub const PLATE: [f32; 2] = [2.2, 1.15];
 /// 윗마루의 발판이 놓인 반지름과 각, 눌리는 거리.
 const PAD: [f32; 2] = [19.0, 162.5];
 const REACH: f32 = 1.3;
+/// 사람이 올라선 발판이 내려가는 만큼. 문은 몸이 지나지 못할 만큼만 들린다.
+const LIGHT: f32 = 0.25;
+/// 놋쇠 자리의 저편에 쌓아 둔 빈 쟁반: 높이와, 자리에서 문 쪽으로, 벽 쪽으로 떨어진 거리. 앞으로만 가던 사람이 여기에 막혀 놋쇠 자리에 선다.
+const STACK: [f32; 3] = [0.52, 2.1, 0.75];
 /// 문을 두른 쇠살 우리: 안쪽 반지름, 두 문의 각, 지붕의 윗면, 문의 높이와 들리는 만큼.
 pub const CAGE: f32 = 16.5;
 pub const BARS: f32 = 170.5;
@@ -44,8 +48,11 @@ pub const BEDS: [f32; 3] = [128.0, 113.0, 98.0];
 /// 길 안쪽의 난로와 옷장: 반지름과 각.
 pub const STOVE: [f32; 2] = [14.9, -42.0];
 pub const LOCKERS: [[f32; 2]; 2] = [[14.7, 42.0], [14.7, -80.0]];
-/// 당목의 놋쇠가 선 자리.
-pub const BRASS: [f32; 2] = [14.5, 0.0];
+/// 당목의 놋쇠가 선 자리와, 그 앞을 막은 난간의 반지름, 각의 반폭, 높이.
+pub const BRASS: [f32; 2] = [15.0, 0.0];
+pub const RAIL: [f32; 3] = [14.0, 16.0, 1.05];
+/// 아래 마루의 화면. 건너편 위의 문이 상태판 밑에 들어오게 고개를 조금 든다.
+const LOW: Shot = Shot { up: 3.0, aim: 2.4, ..IN };
 
 /// 한 분과, 그 가운데 놋쇠가 끝자리에 서 있는 앞부분.
 pub const MINUTE: u32 = 240;
@@ -109,6 +116,8 @@ pub struct Works {
     pub notes: [Option<Vec<(Vec3, bool)>>; 2],
     /// 이번 분이 시작한 지 흐른 틱.
     minute: u32,
+    /// 이 방에 든 지 흐른 틱. 당목의 손짓이 처음부터 보인다.
+    pub beat: u32,
     /// 발판마다 누가 누르고 있는지와, 내려간 만큼.
     pub pressed: [bool; 2],
     pub sunk: [f32; 2],
@@ -128,6 +137,22 @@ pub fn stand(k: usize) -> Vec3 {
 
 pub fn pad(k: usize) -> Vec3 {
     spot(LODGE, PAD[0], SIDES[k] * PAD[1], UP)
+}
+
+/// 문 쪽. 놋쇠 자리와 윗마루의 화면이 이 점을 본다.
+fn hub(y: f32) -> Vec3 {
+    spot(LODGE, 26.0, 180.0, y)
+}
+
+/// `k`번 놋쇠 자리 저편에 쌓인 쟁반의 발치와 도는 각. 한 면이 다가오는 사람을 마주 본다.
+pub fn stack(k: usize) -> (Vec3, Quat) {
+    let way = (hub(FLOOR) - stand(k)).normalize();
+    (stand(k) + way * STACK[1] + way.cross(Vec3::Y) * SIDES[k] * STACK[2], Quat::from_rotation_y((-way.z).atan2(way.x)))
+}
+
+/// `k`번 발판의 사슬이 걸린 문.
+pub fn hauls(solo: bool, k: usize) -> usize {
+    if solo { k } else { 1 - k }
 }
 
 /// 발이 `feet`에 있는 것이 `k`번 발판을 누르는지.
@@ -151,17 +176,17 @@ pub static LINES: LazyLock<Vec<[Vec<Vec3>; 2]>> = LazyLock::new(|| {
 });
 pub static ROAD: LazyLock<&'static [Vec3]> = LazyLock::new(|| &LINES[0][0]);
 
-/// 5는 M3, 6은 두 길이 다시 만나는 다리 밑이다.
+/// 5는 M3, 6은 침상을 지나 놋쇠 자리로 가는 길이다. 이정표는 깊이를 따지지 않으므로 건너편 길로 온 사람도 켠다.
 pub(crate) fn camps() -> Vec<Vec3> {
-    vec![spot(LODGE, 16.8, 0.0, FLOOR), spot(LODGE, 16.0, 180.0, FLOOR)]
+    vec![spot(LODGE, 16.8, 0.0, FLOOR), spot(LODGE, 14.6, 126.0, FLOOR)]
 }
 
 pub(crate) fn lanterns() -> Vec<Vec3> {
-    vec![spot(LODGE, 20.0, 10.5, FLOOR), spot(LODGE, 19.4, 180.0, FLOOR)]
+    vec![spot(LODGE, 20.0, 10.5, FLOOR), spot(LODGE, 19.6, 137.0, FLOOR)]
 }
 
 pub(crate) fn lamps() -> Vec<Vec3> {
-    [(20.3, -10.5, FLOOR), (20.3, 62.0, FLOOR), (20.3, -62.0, FLOOR), (20.4, 105.5, FLOOR), (20.4, -105.5, FLOOR), (20.3, 149.0, UP), (20.3, -149.0, UP), (14.7, -11.5, FLOOR), (20.3, 173.2, UP), (20.3, -173.2, UP)].map(|(r, a, y)| spot(LODGE, r, a, y)).into()
+    [(20.3, -10.5, FLOOR), (20.3, 27.0, FLOOR), (20.3, -27.0, FLOOR), (20.3, 62.0, FLOOR), (20.3, -62.0, FLOOR), (20.4, 105.5, FLOOR), (20.4, -105.5, FLOOR), (20.3, 149.0, UP), (20.3, -149.0, UP), (14.7, -11.5, FLOOR), (20.3, 173.2, UP), (20.3, -173.2, UP)].map(|(r, a, y)| spot(LODGE, r, a, y)).into()
 }
 
 pub(crate) fn level(l: &mut Level) {
@@ -184,6 +209,13 @@ pub(crate) fn level(l: &mut Level) {
     for at in LOCKERS {
         boxed(l, at, [FLOOR, FLOOR + 1.9], [0.35, 1.1], Look::Unseen);
     }
+    for k in 0..2 {
+        let (at, rot) = stack(k);
+        l.blocks.push(Block { center: at + Vec3::Y * STACK[0] / 2.0, half: Vec3::new(PLATE[1], STACK[0] / 2.0, PLATE[1]), rot, look: Look::Unseen });
+    }
+    for k in 0..4 {
+        boxed(l, [RAIL[0], RAIL[1] * (k as f32 / 2.0 - 0.75)], [FLOOR, FLOOR + RAIL[2]], [0.06, RAIL[0] * (RAIL[1] / 4.0).to_radians().tan()], Look::Unseen);
+    }
     // 우리의 안쪽 살과 지붕. 살 사이로 저편이 보이므로 화면을 가리지 않는다.
     for a in [173.0, 180.0, 187.0] {
         boxed(l, [CAGE, a], [UP, ROOF], [0.08, CAGE * 3.6f32.to_radians().tan()], Look::Unseen);
@@ -202,19 +234,19 @@ pub(crate) fn level(l: &mut Level) {
     let works = &mut l.floor_mut().belfry.lodge;
     (works.gates, works.plates) = (gates, plates);
 
-    let hub = |y: f32| spot(LODGE, 26.0, 180.0, y);
     let v = |x: f32, y: f32, z: f32| spot(LODGE, 0.0, 0.0, 0.0) + Vec3::new(x, y, z);
     // 놋쇠 자리와 윗마루에서는 둘이 한 화면으로 문을 본다. 눈은 빈 통 위에 뜬다.
     l.both(v(-22.0, UP - 1.2, -13.0), v(-10.0, UP + 9.0, 13.0), View::Chase { way: Way::Hub(hub(UP)), shot: Shot { back: 9.6, up: 3.6, ahead: 5.0, aim: 1.4, ..IN } });
-    l.both(v(-22.0, FLOOR - 1.0, -13.0), v(-10.0, UP - 1.2, 13.0), View::Chase { way: Way::Hub(hub(FLOOR)), shot: Shot { back: 9.6, up: 3.0, ahead: 6.0, aim: 3.4, lens: 66.0, solid: true } });
-    stairs(l, LODGE, &LINES, IN);
+    // 아래에서는 다리의 마루와 눈높이를 맞춘다. 낮으면 다리가 문을 가리고, 높으면 다리가 짝을 가린다.
+    l.both(v(-22.0, FLOOR - 1.0, -13.0), v(-12.4, UP - 1.2, 13.0), View::Chase { way: Way::Hub(hub(FLOOR)), shot: Shot { back: 11.0, up: 7.1, ahead: 1.0, aim: 4.8, lens: 66.0, solid: true } });
+    stairs(l, LODGE, &LINES, LOW);
 
-    // 문과 갠 두 침상에서 물러나며, 난간에 선 당목의 놋쇠를 지나 들어선 사람의 등 뒤에 선다.
+    // 문에서 북쪽 마루 위로 물러나며 갠 침상과 난간의 놋쇠를 지나 들어선 사람의 등 뒤에 선다. 한가운데에는 기둥과 종이 있어 비켜 간다.
     let wake = camps()[0] + Vec3::Y * RADIUS;
-    let play = View::Chase { way: Way::Stairs(&LINES), shot: IN };
+    let play = View::Chase { way: Way::Stairs(&LINES), shot: LOW };
     let mut end = play.pose(wake, play.dir(wake));
     end.eye.x = end.eye.x.min(super::AXIS[LODGE].x + WALL - 0.6);
-    l.floor_mut().reveals.push((LODGE, View::Rail { run: [Vec3::ZERO; 2], eye: [spot(LODGE, 8.0, 180.0, 32.4), end.eye], look: [spot(LODGE, 21.0, 180.0, 29.9), end.target], lens: end.lens }));
+    l.floor_mut().reveals.push((LODGE, View::Rail { run: [Vec3::ZERO; 2], eye: [spot(LODGE, 17.6, 84.0, 29.6), end.eye], look: [spot(LODGE, 23.8, 144.5, 28.8), end.target], lens: end.lens }));
 }
 
 /// 쓰지 않는 쟁반을 치워 두는 자리.
@@ -230,6 +262,7 @@ pub(crate) fn step(w: &mut World) {
     record(w);
     let works = &mut w.level.floor_mut().belfry.lodge;
     works.minute = (works.minute + 1) % MINUTE;
+    works.beat += 1;
     (0..2).for_each(|n| follow(w, n));
     weigh(w);
     let keys = [0, 1].map(|i| calls(w, i));
@@ -280,7 +313,7 @@ fn record(w: &mut World) {
         // 다치거나 옮겨진 사람이 적던 것은 버린다.
         let leaps = lodge.notes[i].as_ref().and_then(|notes| notes.last()).is_some_and(|s| s.0.distance(feet) > 1.5);
         let here = p.active() && !leaps;
-        let firm = p.ground.is_some() && clear(feet) && w.level.ground_below(p.pos).is_some_and(|g| g.look == Look::Stage && g.normal.y > 0.95);
+        let firm = p.ground.is_some() && clear(feet) && w.level.ground_below(p.pos).is_some_and(|g| g.look == Look::Stage && g.normal.y > 0.95 && g.dist < RADIUS + 0.2);
         let keeps = p.held.spell && (on || lodge.open[i]) && here && lodge.notes[i].as_ref().is_none_or(|notes| notes.len() < LONG);
         let (facing, tick, open) = (p.facing, w.tick, !p.held.spell);
         // 혼자면 새로 적을 때 먼저 남긴 것을 짝의 자리로 넘긴다. 쟁반도 함께 넘어가 그 위에 선 사람은 그대로다.
@@ -338,9 +371,11 @@ fn follow(w: &mut World, n: usize) {
     // 정각에 끝자리에 닿도록 돌아오는 데 걸리는 만큼 먼저 나선다. 길이 길면 처음 자리까지 못 가고 돌아선다.
     let left = f.path[f.at as usize..].windows(2).map(|p| p[0].distance(p[1])).sum::<f32>() / PACE;
     let goal = if ridden || minute < HELD || minute as f32 + left + 2.0 >= MINUTE as f32 { end } else { 0.0 };
+    // 윗마루에서는 이지 않는다. 딛고 우리를 넘지 못하고, 발판에는 무게만 싣는다.
+    let bears = goal == end && f.last().y < UP - 1.0;
     // 쟁반을 내려 든 다음에 걷는다.
     if f.at == goal || f.raised > 0.0 && goal != end {
-        f.raised = (f.raised + if goal == end { 0.08 } else { -0.08 }).clamp(0.0, 1.0);
+        f.raised = (f.raised + if bears { 0.08 } else { -0.08 }).clamp(0.0, 1.0);
     } else {
         let from = f.feet();
         let far = from.distance(f.spot((f.at + (goal - f.at).signum()).clamp(0.0, end)));
@@ -351,23 +386,25 @@ fn follow(w: &mut World, n: usize) {
     lay(w, n, held);
 }
 
-/// 발판을 읽고 저마다 건너편 문을 움직인다.
+/// 발판을 읽고 사슬이 걸린 문을 움직인다.
 fn weigh(w: &mut World) {
+    let solo = w.solo();
     let feet: Vec<_> = w.players.iter().flatten().filter(|p| p.active() && p.ground.is_some()).map(|p| p.pos - Vec3::Y * RADIUS).collect();
     let figures: Vec<_> = works(w).figures.iter().flatten().map(Figure::feet).collect();
     for k in 0..2 {
-        let on = feet.iter().chain(&figures).any(|p| weighs(k, *p));
+        let press = if figures.iter().any(|p| weighs(k, *p)) { 1.0 } else if feet.iter().any(|p| weighs(k, *p)) { LIGHT } else { 0.0 };
+        let on = press > 0.0;
         let lodge = &mut w.level.floor_mut().belfry.lodge;
         let was = std::mem::replace(&mut lodge.pressed[k], on);
-        lodge.sunk[k] += (f32::from(on) - lodge.sunk[k]).clamp(-0.1, 0.1);
-        let gate = lodge.gates[1 - k];
+        lodge.sunk[k] += (press - lodge.sunk[k]).clamp(-0.1, 0.1);
+        let gate = lodge.gates[hauls(solo, k)];
         if on != was {
             tell(w, if on { PRESS } else { FREE }, pad(k));
         }
         let old = w.level.floor_mut().sets[gate].value;
-        let done = w.turn_to(gate, f32::from(on), if on { OPEN } else { SHUT });
-        if done && old != f32::from(on) {
-            tell(w, if on { RAISED } else { SHUTS }, spot(LODGE, 18.7, SIDES[1 - k] * BARS, UP + 1.0));
+        let done = w.turn_to(gate, press, if press > old { OPEN } else { SHUT });
+        if done && old != press && press != LIGHT {
+            tell(w, if on { RAISED } else { SHUTS }, spot(LODGE, 18.7, SIDES[hauls(solo, k)] * BARS, UP + 1.0));
         }
     }
 }
@@ -383,9 +420,17 @@ pub(crate) fn bot(w: &World, i: usize) -> Option<Input> {
     let leave = |at: Vec3| {
         let near = (at - b.feet()).with_y(0.0).length() < 0.5 && p.ground.is_some();
         let held = lodge.notes[i].as_ref().map_or(0, Vec::len);
-        Input { spell: near && held < 6 && p.speed() < 2.0, ..if near { Input::default() } else { b.walk(at) } }
+        // 쌓인 쟁반과 통 사이로 돌아간다.
+        let far = between(a, polar(LODGE, at)[1]) > 14.0;
+        let to = if !up(p) && far { spot(LODGE, 14.6, a + if a < polar(LODGE, at)[1] { 9.0 } else { -9.0 }, FLOOR) } else { at };
+        Input { spell: near && held < 6 && p.speed() < 2.0, ..if near { Input::default() } else { b.walk(to) } }
     };
     let on = |f: &Option<Figure>, at: Vec3| f.as_ref().is_some_and(|f| f.last().distance(at) < REACH);
+    // 놋쇠 자리가 아닌 데서 쟁반에 올라섰으면 놋쇠가 움직일 수 있게 내려선다.
+    let perch = lodge.figures.iter().flatten().any(|f| (p.stood - f.last().y - PLATE[0]).abs() < 0.3 && f.last().distance(p.pos.with_y(f.last().y)) < 2.0 && (0..2).all(|k| f.last().distance(stand(k)) > REACH));
+    if perch && p.ground.is_some() {
+        return Some(b.walk(spot(LODGE, 16.0, a + if a < 180.0 { 14.0 } else { -14.0 }, FLOOR)));
+    }
     if !up(p) {
         if between(a, 180.0) > 40.0 {
             return None;
@@ -463,10 +508,10 @@ pub(crate) fn bot(w: &World, i: usize) -> Option<Input> {
     Some(b.walk(target))
 }
 
-/// 앞만 누르는 사람이 여기서 장치를 기다리는지. 놋쇠 자리부터 우리에 들 때까지다.
+/// 앞만 누르는 사람이 여기서 장치를 기다리는지. 태엽 버튼이 뜬 자리에 선 때부터, 놋쇠를 남기고 우리에 들 때까지다.
 #[cfg(test)]
 pub(crate) fn waits(w: &World, i: usize) -> bool {
-    w.players[i].as_ref().is_some_and(|p| between(polar(LODGE, p.pos)[1], 180.0) < 36.0 && !caged(p.pos))
+    w.players[i].as_ref().is_some_and(|p| calls(w, i) || works(w).figures.iter().any(Option::is_some) && between(polar(LODGE, p.pos)[1], 180.0) < 40.0 && !caged(p.pos))
 }
 
 #[cfg(test)]
@@ -526,6 +571,9 @@ mod tests {
         for a in BEDS {
             assert!(!climbs(&mut w, spot(LODGE, 19.4, a, FLOOR + 0.4)), "침상 {a}");
         }
+        for k in 0..2 {
+            assert!(!climbs(&mut w, stack(k).0 + Vec3::Y * STACK[0]), "쌓인 쟁반 {k}");
+        }
         cast(&mut w, 0, stand(0));
         assert!(climbs(&mut w, stand(0) + Vec3::Y * PLATE[0]));
     }
@@ -550,18 +598,14 @@ mod tests {
                 }
             }
         }
-        // 제 몸으로 누르고 달려가면 이미 닫혔다.
+        // 제 몸으로 누르고 곧장 문으로 돌진해도 무릎 높이라 못 지난다.
         let mut w = wake(&[0], 5, 0.0);
         seat(&mut w, 0, pad(0));
         (0..60).for_each(|_| w.step(IDLE));
         assert!(works(&w).pressed[0]);
-        let round = [(15.0, 168.0), (15.0, 180.0), (15.0, 192.0), (19.0, 193.0), (19.0, 180.0)].map(|(r, a)| spot(LODGE, r, a, UP));
-        for goal in round {
-            for t in 0..90 {
-                let p = w.players[0].as_ref().unwrap();
-                if (goal - p.pos).with_y(0.0).length() < 0.8 { break }
-                w.step([Input { dash: t % 20 == 0, ..Bot::new(&w, 0, p).walk(goal) }, Input::IDLE]);
-            }
+        for t in 0..90 {
+            let p = w.players[0].as_ref().unwrap();
+            w.step([Input { dash: t % 20 == 0, ..Bot::new(&w, 0, p).walk(spot(LODGE, 19.0, 180.0, UP)) }, Input::IDLE]);
         }
         assert!(!caged(w.players[0].as_ref().unwrap().pos));
     }
@@ -584,6 +628,72 @@ mod tests {
         seat(&mut w, 1, spot(LODGE, 18.7, 200.0, UP));
         (0..60).for_each(|_| w.step(IDLE));
         assert_eq!(value(&w, 1), 0.0);
+    }
+
+    /// 혼자면 제 발판에 남긴 놋쇠가 곁의 문을 들고, 윗마루의 놋쇠는 쟁반을 이지 않는다.
+    #[test]
+    fn alone_the_near_gate_rises() {
+        let mut w = wake(&[0], 5, 0.0);
+        cast(&mut w, 0, pad(0));
+        (0..60).for_each(|_| w.step(IDLE));
+        let floor = w.level.floor.as_ref().unwrap();
+        assert_eq!(works(&w).gates.map(|n| floor.sets[n].value), [1.0, 0.0]);
+        assert_eq!(works(&w).figures[0].as_ref().unwrap().raised, 0.0);
+    }
+
+    /// 쟁반의 가장자리에 걸친 사람은 허공에 놋쇠를 남기지 못한다.
+    #[test]
+    fn no_echo_stands_on_air() {
+        for off in [0.0, 0.6, 1.0, 1.15, 1.2, 1.3, 1.4, 1.6] {
+            let mut w = wake(&[0, 1], 5, 0.0);
+            cast(&mut w, 1, stand(0));
+            cast(&mut w, 0, stand(0) + Vec3::new(off, PLATE[0], 0.0));
+            assert!(works(&w).figures[0].as_ref().is_none_or(|f| (f.last().y - FLOOR).abs() < 0.1), "{off}");
+        }
+    }
+
+    /// 앞만 누르면 놋쇠 자리에서 멈추고 태엽 버튼이 뜬다. 거기서 쥐었다 놓은 놋쇠를 딛고 오를 수 있다.
+    #[test]
+    fn forward_alone_stops_at_the_stand() {
+        for (camp, off) in [(5, 0.0), (5, 1.5), (6, -1.5), (6, 0.0), (6, 1.5)] {
+            let mut w = wake(&[0], camp, off);
+            w.reveal = None;
+            (0..900).for_each(|_| w.step([super::super::forward(&w, 0), Input::IDLE]));
+            let at = feet(&w, 0);
+            assert!(calls(&w, 0) && at.distance(stand(0)) < 1.3, "{camp} {off} {:?}", polar(LODGE, at));
+            cast(&mut w, 0, at);
+            assert!(climbs(&mut w, at + Vec3::Y * PLATE[0]), "{camp} {off}");
+        }
+    }
+
+    /// 여는 화면의 눈은 한가운데의 기둥과 종을 비켜 간다.
+    #[test]
+    fn the_opening_goes_around_the_axis() {
+        let w = wake(&[0], 5, 0.0);
+        let Some((_, View::Rail { eye, .. })) = w.level.floor.as_ref().unwrap().reveals.iter().find(|r| r.0 == LODGE) else { panic!("여는 화면") };
+        assert!((0..=60).all(|k| polar(LODGE, eye[0].lerp(eye[1], k as f32 / 60.0))[0] > 10.5));
+    }
+
+    /// 태엽까지 마구 눌러 아무 데나 놋쇠를 남긴 다음에도 끝까지 간다.
+    #[test]
+    fn mashing_the_spring_strands_no_one() {
+        for (seed, players) in (0..30u32).flat_map(|n| ALL.map(|p| (n, p))) {
+            let mut w = wake(players, 5 + (seed % 2) as usize, 0.0);
+            let mut dice = seed * 7919 + 1;
+            let mut now = IDLE;
+            for t in 0..420 {
+                if t % 14 == 0 {
+                    now = [0, 1].map(|_| {
+                        dice = dice.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                        let n = dice >> 16;
+                        Input { stick: glam::Vec2::from_angle(n as f32), jump: n & 1 > 0, spell: n & 6 > 0, dash: n & 8 > 0, ..Input::IDLE }
+                    });
+                }
+                w.step(now);
+            }
+            let out = |w: &World| w.room() != Some(LODGE);
+            assert!(run(&mut w, 60 * 60, |w, i| w.bot(i), out), "{seed} {players:?} {:?}", w.players.iter().flatten().map(|p| (polar(LODGE, p.pos), p.pos.y)).collect::<Vec<_>>());
+        }
     }
 
     /// 걸으며 적으면 끝에 서서 쟁반을 이었다가 내려 들고 처음 자리로 다녀온다. 쟁반에 사람이 서 있으면 떠나지 않는다.

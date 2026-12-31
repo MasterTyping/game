@@ -3672,13 +3672,18 @@ fn paint(in: Varying, at: Slopes) -> vec4f {
                 // 옷과 살갗의 빛깔은 지우고 주름의 명암만 남긴다. 내민 데는 닳아 빛나고 나머지는 그을렸다.
                 let tone = smoothstep(0.0, 0.50, grey(in.color.rgb * picture));
                 let soot = smoothstep(0.25, 0.70, 0.45 * noise(in.local * 2.5) + 0.30 * noise(in.local * 9.0) + 0.25 * noise(in.local * 31.0));
-                base = mix(vec3f(0.12, 0.072, 0.030), vec3f(0.46, 0.275, 0.095), tone) * mix(1.0, 0.42, soot);
-                shine = 0.85 - 0.7 * soot;
+                base = mix(vec3f(0.070, 0.046, 0.023), vec3f(0.42, 0.265, 0.10), tone) * mix(1.0, 0.45, soot);
+                // 손이 닿지 않는 골에는 푸른 녹이 앉았다.
+                base = mix(base, vec3f(0.066, 0.078, 0.056), 0.30 * soot * (1.0 - tone));
+                // 부어 낸 살결은 잘게 거칠어 빛이 번들거리지 않고 부서진다.
+                let grain = vec3f(noise(in.local * 90.0), noise(in.local * 90.0 + 7.3), noise(in.local * 90.0 + 19.1)) - 0.5;
+                ground.normal = normalize(normal + grain * 0.22);
+                shine = 0.34 - 0.30 * soot;
             }
             // 하늘을 등진 윤곽은 캐릭터처럼 밝게 선다.
             rim_light = 0.10 + 0.30 * smoothstep(-0.2, 0.7, normal.y);
             // 잎은 장마다 가장자리로 잡혀 서리가 내린 듯 허옇게 뜬다.
-            rim_light *= 1.0 - 0.9 * leaf;
+            rim_light *= (1.0 - 0.9 * leaf) * select(1.0, 0.6, in.form == CAST);
             ground.base = base;
             ground.gloss = (0.14 + 0.5 * shine) * (1.0 - leaf);
         }

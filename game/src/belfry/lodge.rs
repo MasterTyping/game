@@ -1,17 +1,20 @@
 //! 방4 "당직 숙소"의 모습. 자리와 규칙은 `sim::belfry::lodge`, 모형은 `assets/scans/bel_lodge.py`가 정한다.
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
+use std::sync::LazyLock;
 
 use glam::{Mat4, Quat, Vec3};
 use sim::World;
-use sim::belfry::lodge::{BARS, BEDS, BRASS, ENDS, FLOOR, Figure, LIFT, LOCKERS, SIDES, STOVE, TALL, UP, pad, stand};
+use sim::belfry::lodge::{BARS, BEDS, BRASS, ENDS, FLOOR, Figure, LIFT, LOCKERS, RAIL, SIDES, STOVE, TALL, UP, hauls, pad, stack, stand};
 #[cfg(test)]
 use sim::belfry::{SHAFT, polar};
 use sim::belfry::{DRUM, LODGE, PEAL, WALL, spot, turn};
 use sim::castle::Place;
+use sim::folk::Who;
 
 use super::beam;
 use crate::anim::Cast;
+use crate::folk::{kit, read};
 use crate::hall::Lamp;
 use crate::models::{hex, instance, random, shadow};
 use crate::puppet::Stage;
@@ -80,6 +83,19 @@ fn home(out: &mut Vec<Instance>, room: usize) {
     lit(LodChair, spot(room, 19.0, 122.6, FLOOR), turn(122.6 - 74.0));
     put(out, LodStove, spot(room, STOVE[0], STOVE[1], FLOOR), turn(STOVE[1]), Vec3::ONE);
     put(out, LodShelf, spot(room, WALL - 0.02, 34.0, FLOOR + 1.65), turn(34.0), Vec3::ONE);
+    // 당목의 놋쇠가 내려다보는 난간. 가운데의 아랫대 하나는 빠지고 없다.
+    let rail = |a: f32, y: f32| spot(room, RAIL[0], a, FLOOR + y);
+    for k in 0..5 {
+        let a = RAIL[1] * (k as f32 / 2.0 - 1.0);
+        beam(out, rail(a, -0.3), rail(a, RAIL[2]), 0.5);
+        if k < 4 {
+            let next = a + RAIL[1] / 2.0;
+            beam(out, rail(a - 0.4, RAIL[2] - 0.05), rail(next + 0.4, RAIL[2] - 0.05 + 0.03 * (k % 2) as f32), 0.42);
+            if k != 2 {
+                beam(out, rail(a, 0.52), rail(next, 0.48), 0.32);
+            }
+        }
+    }
     for [r, a] in LOCKERS {
         put(out, LodLocker, spot(room, r, a, FLOOR), turn(a), Vec3::ONE);
     }
@@ -96,6 +112,13 @@ pub fn still(out: &mut Vec<Instance>, room: usize) {
         let foot = stand(k) - sim::belfry::AXIS[LODGE] + sim::belfry::AXIS[room];
         let [_, a] = sim::belfry::polar(room, foot);
         put(out, LodFoot, foot, turn(a), Vec3::ONE);
+        // 놋쇠가 집어 드는 빈 쟁반이 자리 곁에 쌓여 있다.
+        let (at, rot) = stack(k);
+        for n in 0..3 {
+            let slip = Quat::from_rotation_y(0.16 * (random(n * 5 + k as u32 + 1400) - 0.5));
+            let tray = instance(LodTray, at - sim::belfry::AXIS[LODGE] + sim::belfry::AXIS[room] + Vec3::Y * (0.21 + 0.155 * n as f32), rot * slip, Vec3::ONE, Vec3::splat(0.62).extend(1.0), PLAIN);
+            out.push(Instance { form: crate::render::SCAN, ..tray });
+        }
         // 부러져 떨어진 사다리는 벽 밑에 누워 있다.
         put(out, LodLadder, spot(room, 19.9, side * 153.0, FLOOR), turn(side * 153.0 + 6.0 * side), Vec3::ONE);
         let pad = pad(k) - sim::belfry::AXIS[LODGE] + sim::belfry::AXIS[room];
@@ -112,12 +135,12 @@ pub fn still(out: &mut Vec<Instance>, room: usize) {
     for (k, [a, y]) in WINDOWS.into_iter().enumerate() {
         put(out, LodWindow, spot(room, 0.0, 0.0, y), turn(a), Vec3::ONE);
         let at = |z: f32, up: f32| spot(room, 20.93, a, y + up) + turn(a) * Vec3::Z * z;
-        for n in 0..8u32 {
+        for n in 0..12u32 {
             // 칸마다 때가 낀 만큼 다르게 밝다.
             let light = 0.5 + 0.55 * random(n * 7 + k as u32 * 31 + 1301);
-            let (z, up) = ((n % 4) as f32 * 0.31 - 0.465, if n < 4 { 0.52 } else { 1.30 + if n % 4 == 0 || n % 4 == 3 { 0.16 } else { 0.36 } });
-            let tall = if n < 4 { 1.02 } else if n % 4 == 0 || n % 4 == 3 { 0.86 } else { 1.26 };
-            out.push(instance(Box, at(z, up), turn(a), Vec3::new(0.02, tall, 0.305), (hex(0xa9bccb) * light).extend(1.0), GLOW));
+            // 위의 여덟은 홍예를 따라 키가 다르다. 모서리는 돌틀 뒤에 숨는다.
+            let (z, low, top, wide) = if n < 4 { (n as f32 * 0.31 - 0.465, 0.01, 1.03, 0.305) } else { let z = (n - 4) as f32 * 0.155 - 0.5425; (z, 1.03, 1.55 + (0.62f32 * 0.62 - z * z).sqrt(), 0.156) };
+            out.push(instance(Box, at(z, (low + top) / 2.0), turn(a), Vec3::new(0.02, top - low, wide), (hex(0xa9bccb) * light).extend(1.0), GLOW));
         }
     }
     put(out, LodCage, up, turn(180.0), Vec3::ONE);
@@ -127,27 +150,32 @@ pub fn still(out: &mut Vec<Instance>, room: usize) {
     let open = if room == PEAL { TALL } else { 0.0 };
     put(out, LodGrate, up + Vec3::Y * open, turn(180.0), Vec3::ONE);
     if room != LODGE {
-        machine(out, room, [if room == PEAL { LIFT } else { 0.0 }; 2], [0.0; 2]);
+        machine(out, room, [if room == PEAL { LIFT } else { 0.0 }; 2], [0.0; 2], false);
     }
 }
 
-/// 두 문과 두 발판과 그 사이의 사슬. 발판이 잠기면 사슬이 기둥을 타고 올라, 우리를 가로질러 건너편 문을 든다.
-fn machine(out: &mut Vec<Instance>, room: usize, lift: [f32; 2], sunk: [f32; 2]) {
+/// 두 문과 두 발판과 그 사이의 사슬. 발판이 잠기면 사슬이 기둥을 타고 올라, 우리를 가로질러 건너편 문을 든다. 혼자면 곁의 문에 걸려 있다.
+fn machine(out: &mut Vec<Instance>, room: usize, lift: [f32; 2], sunk: [f32; 2], solo: bool) {
     for (k, side) in SIDES.into_iter().enumerate() {
         put(out, LodGate, spot(room, 0.0, 0.0, UP + lift[k]), turn(side * BARS), Vec3::ONE);
         let at = pad(k) - sim::belfry::AXIS[LODGE] + sim::belfry::AXIS[room];
         let [_, a] = sim::belfry::polar(room, at);
         put(out, LodPad, at - Vec3::Y * 0.075 * sunk[k], turn(a), Vec3::ONE);
-        // 사슬은 오른쪽에서 온 것이 위로 지난다.
-        let over = Vec3::Y * 0.14 * (1 - k) as f32;
-        let (near, far) = (spot(room, SHEAVE[0], a, UP + SHEAVE[1]), spot(room, HEAD[0], -side * BARS, UP + HEAD[1]));
+        // 오른쪽의 사슬은 도르래의 위로, 왼쪽의 것은 밑으로 지나 둘이 엉켜 보이지 않는다.
+        let over = Vec3::Y * 0.24 * side;
+        let gate = hauls(solo, k);
+        let bars = SIDES[gate] * BARS;
+        let (near, far) = (spot(room, SHEAVE[0], a, UP + SHEAVE[1]), spot(room, HEAD[0], bars, UP + HEAD[1]));
+        let first = out.len();
         devices::cord(out, CordChain, spot(room, SHEAVE[0], a, UP + 0.02), near, 1.5);
         devices::cord(out, CordChain, near + over, far + over, 1.5);
-        devices::cord(out, CordChain, spot(room, HEAD[0], -side * BARS, UP + TALL + 0.1 + lift[1 - k]), far, 1.5);
+        devices::cord(out, CordChain, spot(room, HEAD[0], bars, UP + TALL + 0.1 + lift[gate]), far, 1.5);
+        // 둘레의 쇠처럼 녹슬었다.
+        out[first..].iter_mut().for_each(|i| i.color *= Vec3::new(1.15, 0.72, 0.44).extend(1.0));
         let across = (far - near).with_y(0.0);
         let facing = Quat::from_rotation_y((-across.z).atan2(across.x));
         for at in [near, far] {
-            put(out, BelWheel, at, facing * Quat::from_rotation_z(-lift[1 - k] / 0.24), Vec3::splat(0.24));
+            put(out, BelWheel, at, facing * Quat::from_rotation_z(-lift[gate] / 0.24), Vec3::splat(0.24));
         }
     }
 }
@@ -156,7 +184,7 @@ fn machine(out: &mut Vec<Instance>, room: usize, lift: [f32; 2], sunk: [f32; 2])
 pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     let Some(floor) = &world.level.floor else { return };
     let works = &floor.belfry.lodge;
-    machine(out, LODGE, works.gates.map(|n| floor.sets.get(n).map_or(0.0, |s| LIFT * (s.was + (s.value - s.was) * t))), works.sunk);
+    machine(out, LODGE, works.gates.map(|n| floor.sets.get(n).map_or(0.0, |s| LIFT * (s.was + (s.value - s.was) * t))), works.sunk, world.solo());
     // 난로의 불과, 연통 틈의 연기
     let mouth = spot(LODGE, STOVE[0], STOVE[1], FLOOR) + turn(STOVE[1]) * Vec3::new(0.30, 0.44, 0.0);
     (0..3).for_each(|k| worn::fire(out, mouth + turn(STOVE[1]) * Vec3::Z * (0.10 * k as f32 - 0.10), 0.30, 1.0, time, 301 + k * 11));
@@ -189,24 +217,29 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     }
 }
 
-/// 매단 등의 빛. 화면이 가까운 열 개만 켜므로 놋쇠 자리와 문과 당목의 놋쇠 곁에 하나씩만 둔다.
+/// 매단 등의 빛. 화면이 가까운 열 개만 켜므로 놋쇠 자리와 문에 하나씩만 둔다.
 pub fn lights(world: &World) -> impl Iterator<Item = Lamp> {
     let here = world.place() == Place::Belfry && world.room() == Some(LODGE);
-    let all = [(16.0, 152.0, UP - 2.2, 14.0, 52.0), (16.0, -152.0, UP - 2.2, 14.0, 52.0), (18.6, 180.0, UP + 3.0, 14.0, 40.0), (14.3, -9.0, FLOOR + 2.6, 9.0, 8.0)];
+    let all = [(16.0, 152.0, UP - 2.2, 14.0, 52.0), (16.0, -152.0, UP - 2.2, 14.0, 52.0), (18.6, 180.0, UP + 3.0, 14.0, 40.0)];
     all.into_iter().filter(move |_| here).map(|(r, a, y, radius, power)| {
         let at = spot(LODGE, r, a, y);
         Lamp { at, radius, color: Vec3::new(1.0, 0.68, 0.36) * power, seed: at.x + at.z }
     })
 }
 
-/// 당목의 손짓이 `beat`틱째에 있는 자세. 밑을 보고, 손바닥으로 두 번 누르고, 손을 들어 넷을 세고 멎는다.
+/// 난간 너머로 숙여 빈 통을 내려다보는 자세와, 세는 손을 쥔 자세.
+const BOW: &str = concat!(include_str!("../../assets/folk/dangmok-count.txt"), "Spine -7.0 0.0 0.0\nChest -8.0 0.0 0.0\nNeck -10.0 -4.0 0.0\nHead -14.0 -8.0 0.0\nArmL -26.0 0.0 0.0\nClavL -26.0 0.0 0.0");
+const FIST: &str = concat!(include_str!("../../assets/folk/dangmok-count.txt"), "Neck -8.0 -4.0 0.0\nHead -10.0 -8.0 0.0\nFingL 0.0 0.0 55.0\nCurlL 0.0 0.0 75.0");
+
+/// 당목의 손짓이 `beat`틱째에 있는 자세. 손바닥으로 밑을 두 번 누르고, 손을 들어 넷을 꼽고 멎었다가, 다시 밑을 본다.
 fn gesture(beat: f32) -> crate::puppet::Pose {
-    let [look, count, down] = ["look", "count", "down"].map(dangmok::stance);
+    static MADE: LazyLock<[crate::puppet::Pose; 2]> = LazyLock::new(|| [BOW, FIST].map(|text| read(&kit(Who::Dangmok).bones, text, |joint, by| Some((joint.to_owned(), by)))));
+    let ([bow, fist], [count, down]) = (&*MADE, ["count", "down"].map(dangmok::stance));
     let ease = |from: f32, long: f32| { let x = ((beat - from) / long).clamp(0.0, 1.0); x * x * (3.0 - 2.0 * x) };
-    let press = (ease(75.0, 14.0) - ease(100.0, 16.0)) + (ease(122.0, 14.0) - ease(150.0, 18.0));
-    // 넷을 셀 때마다 손이 조금씩 내려왔다 올라온다.
-    let tick: f32 = (0..4).map(|k| { let x = (beat - 182.0 - 17.0 * k as f32) / 14.0; if (0.0..1.0).contains(&x) { (x * PI).sin() } else { 0.0 } }).sum();
-    look.mix(count, ease(45.0, 26.0) - ease(268.0, 30.0)).mix(down, press + 0.16 * tick)
+    let press = (ease(8.0, 14.0) - ease(30.0, 12.0)) + (ease(46.0, 14.0) - ease(70.0, 16.0));
+    // 넷을 셀 때마다 손을 폈다 쥔다.
+    let open: f32 = (0..4).map(|k| ease(104.0 + 26.0 * k as f32, 8.0) - ease(118.0 + 26.0 * k as f32, 8.0)).sum();
+    bow.mix(&fist.mix(count, open), ease(84.0, 16.0) - ease(228.0, 26.0)).mix(down, press)
 }
 
 /// 방금 넣은 몸을 그을린 놋쇠로 바꾼다.
@@ -219,7 +252,7 @@ pub fn figures(s: &mut Stage, world: &World, casts: &[Cast; 2], t: f32) {
     let first = s.out.len();
     let tick = world.tick as f32 + t;
     // 빈 통을 내려다본다. 누구에게도 닿지 않고 아무것도 누르지 않는다.
-    dangmok::figure(s, &gesture(tick % LOOP), spot(LODGE, BRASS[0], BRASS[1], FLOOR), FRAC_PI_2, Vec3::ONE);
+    dangmok::figure(s, &gesture((world.level.floor.as_ref().map_or(0, |f| f.belfry.lodge.beat) as f32 + t) % LOOP), spot(LODGE, BRASS[0], BRASS[1], FLOOR), FRAC_PI_2, Vec3::ONE);
     cast(&mut s.out[first..]);
     shadow(s.out, world, spot(LODGE, BRASS[0], BRASS[1], FLOOR + 0.4), 3.4);
     let Some(floor) = &world.level.floor else { return };
