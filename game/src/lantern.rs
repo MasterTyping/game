@@ -1,161 +1,176 @@
-//! 두 사람이 허리에 찬 등(`assets/scans/lamps.py`). 규칙에는 없고, 몸이 움직이는 대로 진자처럼 흔들리며 둘레를 비춘다.
+//! 두 사람이 허리에 찬 등(`assets/scans/lamps.py`). 규칙에는 없고, 허리띠에 박은 쇠걸이 끝에서 몸이 움직이는 대로 흔들리며 둘레를 비춘다.
+//! 혼자면 짝의 등까지 함께 차고, 짝이 들어오면 돌려준다.
+
+use std::collections::HashSet;
+use std::sync::OnceLock;
 
 use glam::{Mat3, Mat4, Quat, Vec3};
-use sim::DT;
 use sim::castle::Place;
+use sim::{DT, World};
 
-use crate::anim::Skeleton;
+use crate::anim::{Look, Skeleton};
 use crate::hall::Lamp;
 use crate::models::hex;
 use crate::render::{DRY, GLOW, Instance, PLAIN};
-use crate::shapes::Shape;
+use crate::shapes::{ONE, Shape, TWO};
 
 /// 등을 차는 곳.
 pub fn worn(place: Place) -> bool {
     place == Place::Roof
 }
 
-/// 엉덩이 관절에서 잰 매단 자리. 외투 바깥의 허리띠에서 1P는 칼집이 없는 오른쪽, 2P는 지팡이가 없는 왼쪽이다. +z가 뒤다.
-pub const HIP: [Vec3; 2] = [Vec3::new(0.18, 0.015, 0.10), Vec3::new(-0.175, 0.015, 0.09)];
-/// 등 뒤로 늘어진 외투 옆자락의 겉을 엉덩이 관절에서 잰 위와 아래.
-const COAT: [[Vec3; 2]; 2] = [
-    [Vec3::new(0.145, 0.0, 0.10), Vec3::new(0.290, -0.2, 0.10)],
-    [Vec3::new(-0.146, 0.0, 0.07), Vec3::new(-0.244, -0.2, 0.07)],
+/// 쇠걸이를 박은 허리띠의 자리(엉덩이 관절에서 잰 것, +z가 뒤)와, 걸이가 뒤에서 오른쪽으로 돌아간 각도(라디안).
+/// 사람마다 제 등과, 혼자일 때 맡은 짝의 등이다. 1P는 칼집이, 2P는 지팡이가 없는 쪽이고, 옷자락과 팔이 가장 덜 지나는 데를 재어 골랐다.
+const PEGS: [[(Vec3, f32); 2]; 2] = [
+    [(Vec3::new(0.125, 0.01, 0.075), 0.52), (Vec3::new(-0.03, 0.01, 0.110), -0.15)],
+    [(Vec3::new(-0.105, 0.0, 0.095), -0.70), (Vec3::new(0.105, 0.0, 0.095), 0.70)],
 ];
-/// 등이 늘어질 수 있는 원뿔. 엉덩이의 아래쪽에서 바깥으로 `LEAN`만큼 기운 축에서 `WIDE`까지라, 다리 쪽으로는 거의 들지 않는다(라디안).
-const LEAN: f32 = 0.49;
-const WIDE: f32 = 0.58;
-/// 진자의 길이(m), 아래로 당기는 힘과 잦아드는 힘, 몸이 빨라지고 느려질 때 뒤처지는 정도.
-const LONG: f32 = 0.12;
-const STIFF: f32 = 80.0;
-const DAMP: f32 = 3.5;
+/// 걸이의 뿌리에서 고리를 거는 데까지. `lamps.py`의 `HOOK`과 같다.
+const HOOK: Vec3 = Vec3::new(0.0, 0.0325, 0.110);
+/// 진자의 길이(m), 아래로 당기는 힘과 잦아드는 힘, 몸이 빨라지고 느려질 때 뒤처지는 정도와 그 한계.
+const LONG: f32 = 0.10;
+const STIFF: f32 = 90.0;
+const DAMP: f32 = 3.0;
 const DRAG: f32 = 0.35;
-/// 등의 가운데 줄기가 다리뼈에서 떨어지는 거리. 허벅지의 반지름에 등의 반지름을 더했다(m).
-const CLEAR: f32 = 0.12;
-/// 옆자락에서 떨어지는 거리. 등의 반지름이다(m).
-const THICK: f32 = 0.045;
+const PUSH: f32 = 6.0;
+/// 등의 몸통이 고리에서 시작하고 끝나는 데와, 옷에서 떨어지는 반지름(m).
+const BODY: [f32; 2] = [0.03, 0.137];
+const THICK: f32 = 0.042;
 /// 한 틱에 이보다 멀리 가면 옮겨 간 것이다(m).
 const JUMP: f32 = 2.0;
-/// 고리에서 불꽃까지.
-const FLAME: Vec3 = Vec3::new(0.0, -0.124, 0.0);
+/// 고리에서 불꽃까지(m).
+const FLAME: f32 = 0.10;
 
 #[derive(Default)]
 pub struct Lantern {
-    /// 매단 자리와 그 빠르기.
+    /// 차고 있는 사람. 바뀌면 새로 건다.
+    wearer: Option<usize>,
+    /// 고리의 자리와 그 빠르기.
     at: Vec3,
     speed: Vec3,
-    /// 매단 자리에서 등의 끝까지와 그 빠르기, 지난 틱의 것.
+    /// 고리에서 등이 늘어진 쪽과 그 빠르기, 지난 틱의 것.
     tip: Vec3,
     swing: Vec3,
     before: Vec3,
+    /// 지난 틱과 이번 틱의 불꽃. 맞은 몸이 깜박여도 둘레를 비추는 빛은 그대로다.
+    flames: Option<[Vec3; 2]>,
+}
+
+/// `k`번째 등을 찬 사람. 짝이 없으면 남은 사람이 맡는다.
+pub fn wearer(world: &World, k: usize) -> Option<usize> {
+    [k, 1 - k].into_iter().find(|&i| world.players[i].is_some())
+}
+
+/// `i`번째 사람의 몸에서 `k`번째 등을 거는 쇠걸이의 틀.
+fn peg(kid: &Skeleton, bones: &[Mat4], (i, k): (usize, usize)) -> Mat4 {
+    let (at, turn) = PEGS[i][usize::from(i != k)];
+    kid.belt(bones, at) * Mat4::from_rotation_y(turn)
 }
 
 impl Lantern {
-    /// `belt`는 매단 자리의 틀(`Skeleton::belt`)이고 `near`는 등이 닿을 것들이다.
-    pub fn tick(&mut self, i: usize, belt: Mat4, near: &Near) {
-        let at = belt.w_axis.truncate();
-        let moved = at - self.at;
-        let far = self.tip == Vec3::ZERO || moved.length() > JUMP;
-        self.at = at;
-        if far {
-            (self.speed, self.swing, self.tip) = (Vec3::ZERO, Vec3::ZERO, clear(i, belt, Vec3::NEG_Y, near) * LONG);
-            self.before = self.tip;
+    /// `who`는 찬 사람과 몇 번째 등인지고, `model`은 몸을 세운 행렬이다.
+    pub fn tick(&mut self, who: (usize, usize), kid: &Skeleton, model: Mat4, look: &Look) {
+        if look.beast {
+            // 동물의 뼈대에는 허리띠가 없다.
+            *self = Self::default();
             return;
         }
-        let speed = moved / DT;
-        // 착지의 충격에 등이 튀어 오르지 않게 눌러 둔다.
-        let push = ((speed - self.speed) / DT * DRAG).clamp_length_max(14.0);
-        self.speed = speed;
+        let arm = model * peg(kid, &look.bones, who);
+        let at = arm.transform_point3(HOOK);
+        let near = body(who.0, kid).near(model, &look.bones, at);
+        let far = self.wearer != Some(who.0) || at.distance(self.at) > JUMP;
+        let speed = (at - self.at) / DT;
         self.before = self.tip;
-        self.swing += ((Vec3::NEG_Y * LONG - self.tip) * STIFF - self.swing * DAMP - push) * DT;
-        let free = self.tip + self.swing * DT;
-        self.tip = clear(i, belt, free, near) * LONG;
-        // 몸에 부딪치면 그쪽으로 가던 힘을 잃는다.
-        self.swing = (self.tip - self.before) / DT;
+        if far {
+            *self = Self { wearer: Some(who.0), at, tip: clear(arm, Vec3::NEG_Y, &near) * LONG, ..Self::default() };
+            self.before = self.tip;
+        } else {
+            // 착지의 충격에 등이 튀어 오르지 않게 눌러 둔다.
+            let push = ((speed - self.speed) / DT * DRAG).clamp_length_max(PUSH);
+            (self.at, self.speed) = (at, speed);
+            self.swing += ((Vec3::NEG_Y * LONG - self.tip) * STIFF - self.swing * DAMP - push) * DT;
+            let free = self.tip + self.swing * DT;
+            self.tip = clear(arm, free.normalize_or(Vec3::NEG_Y), &near) * LONG;
+            // 옷에 닿으면 그쪽으로 가던 힘을 잃고 기댄다.
+            let back = (self.tip - free).normalize_or_zero();
+            self.swing -= back * self.swing.dot(back).min(0.0);
+        }
+        let flame = at + self.tip.normalize_or(Vec3::NEG_Y) * FLAME;
+        let last = self.flames.filter(|_| !far).map_or(flame, |f| f[1]);
+        self.flames = (look.change == 0.0).then_some([last, flame]);
     }
 
-    /// 두 틱 사이의 `t`에서 그린다. 변신한 만큼(`change`) 몸이 바뀌는 동안에는 차지 않는다.
-    pub fn draw(&self, out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (i, place): (usize, Place), belt: Mat4, (change, t): (f32, f32)) {
-        if !worn(place) || change > 0.0 || self.tip == Vec3::ZERO {
+    /// 두 틱 사이의 `t`에서 그린다. 변신한 몸은 차지 않는다.
+    pub fn draw(&self, out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, who: (usize, usize), kid: &Skeleton, model: Mat4, (look, t): (&Look, f32)) {
+        if self.flames.is_none() || look.change > 0.0 || self.wearer != Some(who.0) {
             return;
         }
-        let model = hung(i, belt, self.before.lerp(self.tip, t).normalize_or(Vec3::NEG_Y));
+        let arm = model * peg(kid, &look.bones, who);
+        let lamp = hung(arm, self.before.lerp(self.tip, t).normalize_or(Vec3::NEG_Y));
         // 뼈에 매단 것은 눈앞을 가려도 비워지지 않는다.
         bones.push(Mat4::IDENTITY);
-        let part = |shape, color: Vec3, material, form| Instance { model, color: color.extend(1.0), material, bones: bones.len() as u32, form, shape: shape as u32 };
-        let [body, pane] = [[Shape::LampRound, Shape::LampRoundPane], [Shape::LampSquare, Shape::LampSquarePane]][i];
-        out.push(part(body, Vec3::ONE, PLAIN, DRY));
-        out.push(part(pane, hex(0xffb060) * 1.6, GLOW, 0));
+        let [body, pane] = [[Shape::LampRound, Shape::LampRoundPane], [Shape::LampSquare, Shape::LampSquarePane]][who.1];
+        for (shape, model, material, form) in [(Shape::LampArm, arm, PLAIN, DRY), (body, lamp, PLAIN, DRY), (pane, lamp, GLOW, 0)] {
+            out.push(Instance { model, color: Vec3::ONE.extend(1.0), material, bones: bones.len() as u32, form, shape: shape as u32 });
+        }
     }
 }
 
-/// 등이 닿을 것들. 그쪽 다리의 엉덩이, 무릎, 발목과 외투 옆자락의 위와 아래.
-pub struct Near {
-    leg: [Vec3; 3],
-    coat: [Vec3; 2],
-}
+/// 등이 기댈 몸과 옷자락의 겉을 성기게 고른 점. 팔은 스쳐 지나가므로 뺀다.
+struct Body(Vec<(Vec3, [u8; 4], [f32; 4])>);
 
-/// 몸을 세운 `model`에서 등을 매단 자리의 틀과 그 둘레.
-pub fn hold(kid: &Skeleton, i: usize, model: Mat4, bones: &[Mat4]) -> (Mat4, Near) {
-    let side = if HIP[i].x > 0.0 { "R" } else { "L" };
-    let [top, low] = COAT[i];
-    let near = Near {
-        leg: ["Thigh", "Shin", "Foot"].map(|n| model.transform_point3(kid.stood(bones, &format!("{n}{side}")))),
-        coat: [model * kid.belt(bones, top), model * kid.follow(bones, &format!("Coat{side}1"), low)].map(|m| m.w_axis.truncate()),
-    };
-    (model * kid.belt(bones, HIP[i]), near)
-}
-
-/// 엉덩이의 바깥쪽과 아래쪽.
-fn sides(i: usize, belt: Mat4) -> (Vec3, Vec3) {
-    (belt.transform_vector3(HIP[i].with_y(0.0)).normalize_or(Vec3::X), belt.transform_vector3(Vec3::NEG_Y).normalize_or(Vec3::NEG_Y))
-}
-
-/// `way`를 늘어질 수 있는 쪽으로 고친다.
-fn held(i: usize, belt: Mat4, way: Vec3) -> Vec3 {
-    let (out, down) = sides(i, belt);
-    let (axis, way) = (down * LEAN.cos() + out * LEAN.sin(), way.normalize_or(down));
-    let (turn, angle) = Quat::from_rotation_arc(axis, way).to_axis_angle();
-    if angle <= WIDE { way } else { Quat::from_axis_angle(turn, WIDE) * axis }
-}
-
-/// 다리나 옆자락이 밀면 `held`에서 바깥으로 더 밀려난다.
-fn clear(i: usize, belt: Mat4, way: Vec3, near: &Near) -> Vec3 {
-    let (way, out) = (held(i, belt, way), sides(i, belt).0);
-    let push = Quat::from_rotation_arc(way, out);
-    let [top, low] = near.coat;
-    let face = belt.transform_vector3(Vec3::Z).cross(top - low).normalize_or(out);
-    let face = face * face.dot(out).signum();
-    let free = |w: &Vec3| {
-        let stem = stem(belt, *w);
-        stem.iter().all(|p| (p - top).dot(face) > THICK) && near.leg.windows(2).all(|bone| gap(stem, [bone[0], bone[1]]) > CLEAR)
-    };
-    (0..=20).map(|n| Quat::IDENTITY.slerp(push, n as f32 / 20.0) * way).find(free).unwrap_or(out)
-}
-
-/// 늘어진 등의 가운데 줄기.
-fn stem(belt: Mat4, way: Vec3) -> [Vec3; 2] {
-    [0.09, 0.16].map(|far| belt.w_axis.truncate() + way * far)
-}
-
-/// 두 토막 사이의 가장 짧은 거리. 촘촘한 점으로 어림한다.
-fn gap(a: [Vec3; 2], b: [Vec3; 2]) -> f32 {
-    let at = |s: [Vec3; 2], k: i32| s[0].lerp(s[1], k as f32 / 12.0);
-    (0..=12).flat_map(|i| (0..=12).map(move |j| (i, j))).map(|(i, j)| at(a, i).distance(at(b, j))).fold(f32::MAX, f32::min)
-}
-
-/// 고리를 허리띠에 걸고 몸을 `way`로 늘어뜨린 등. 덮개는 앞쪽을 비스듬히 가리고, 옆과 뒤로는 빛이 보인다.
-fn hung(i: usize, belt: Mat4, way: Vec3) -> Mat4 {
-    let y = -way;
-    let x = y.cross(sides(i, belt).0).normalize_or(Vec3::X);
-    Mat4::from_mat3_translation(Mat3::from_cols(x, y, x.cross(y)), belt.w_axis.truncate()) * Mat4::from_rotation_y(1.2 * HIP[i].x.signum())
-}
-
-/// 그려진 허리등이 내는 빛.
-pub fn lights(instances: &[Instance]) -> impl Iterator<Item = Lamp> + '_ {
-    [Shape::LampRoundPane, Shape::LampSquarePane].into_iter().enumerate().flat_map(move |(i, shape)| {
-        instances.iter().filter(move |p| p.shape == shape as u32).map(move |p| Lamp { at: p.model.transform_point3(FLAME), radius: 4.5, color: hex(0xffb060) * 1.4, seed: i as f32 * 2.3 })
+fn body(i: usize, kid: &Skeleton) -> &'static Body {
+    static BODIES: [OnceLock<Body>; 2] = [const { OnceLock::new() }; 2];
+    BODIES[i].get_or_init(|| {
+        const GRAIN: f32 = 0.014;
+        let still = kid.belt(&kid.upright(), Vec3::ZERO).inverse();
+        let limbs: Vec<usize> = ["ArmL", "ForeL", "HandL", "ArmR", "ForeR", "HandR", "Head"].map(|n| kid.joint(n)).into();
+        let mut seen = HashSet::new();
+        let mut points = crate::shapes::skin([ONE, TWO][i]);
+        points.retain(|(p, joints, weights)| {
+            let most = (0..4).max_by(|&a, &b| weights[a].total_cmp(&weights[b])).unwrap_or(0);
+            let p = still.transform_point3(*p);
+            !limbs.contains(&usize::from(joints[most])) && p.length() < 0.62 && seen.insert((p / GRAIN).floor().as_ivec3())
+        });
+        Body(points)
     })
+}
+
+impl Body {
+    /// 고리 둘레에 온 점들을 고리에서 잰 자리.
+    fn near(&self, model: Mat4, bones: &[Mat4], at: Vec3) -> Vec<Vec3> {
+        let bones: Vec<Mat4> = bones.iter().map(|b| model * *b).collect();
+        let stood = |(p, joints, weights): &(Vec3, [u8; 4], [f32; 4])| (0..4).map(|k| bones[usize::from(joints[k])].transform_point3(*p) * weights[k]).sum::<Vec3>() - at;
+        self.0.iter().map(stood).filter(|p| p.length() < BODY[1] + THICK).collect()
+    }
+}
+
+/// `way`로 늘어진 등의 가운데 줄기에서 가장 가까운 옷까지의 거리.
+fn gap(way: Vec3, near: &[Vec3]) -> f32 {
+    near.iter().map(|p| (p - way * p.dot(way), p.dot(way))).filter(|(_, along)| (BODY[0]..BODY[1]).contains(along)).map(|(off, _)| off.length()).fold(f32::MAX, f32::min)
+}
+
+/// 늘어진 쪽 `way`가 옷에 묻히면, 바깥의 세 쪽 가운데 가장 덜 밀리는 쪽으로 옷의 겉까지 민다.
+/// 뒤집힌 옷자락이 걸이까지 덮었으면 가장 트인 쪽으로 둔다.
+fn clear(arm: Mat4, way: Vec3, near: &[Vec3]) -> Vec3 {
+    if gap(way, near) > THICK {
+        return way;
+    }
+    let sides = [0.0, 0.9, -0.9].map(|a: f32| way.cross(arm.transform_vector3(Vec3::new(a.sin(), 0.0, a.cos()))).normalize_or(Vec3::X));
+    let ways = || (1..=90).flat_map(|n| sides.map(|axis| Quat::from_axis_angle(axis, n as f32 * 0.02) * way));
+    ways().find(|w| gap(*w, near) > THICK).unwrap_or_else(|| ways().max_by(|a, b| gap(*a, near).total_cmp(&gap(*b, near))).unwrap_or(way))
+}
+
+/// 고리를 걸이 끝에 걸고 몸을 `way`로 늘어뜨린 등. 덮개는 몸 쪽을 가리고 바깥과 뒤로는 빛이 보인다.
+fn hung(arm: Mat4, way: Vec3) -> Mat4 {
+    let y = -way;
+    let x = y.cross(arm.transform_vector3(Vec3::Z)).normalize_or(Vec3::X);
+    Mat4::from_mat3_translation(Mat3::from_cols(x, y, x.cross(y)), arm.transform_point3(HOOK))
+}
+
+/// 허리등이 두 틱 사이의 `t`에서 내는 빛.
+pub fn lights(lanterns: &[Lantern; 2], t: f32) -> impl Iterator<Item = Lamp> + '_ {
+    lanterns.iter().enumerate().filter_map(move |(k, l)| l.flames.map(|[a, b]| Lamp { at: a.lerp(b, t), radius: 3.6, color: hex(0xffb060) * 0.75, seed: k as f32 * 2.3 }))
 }
 
 #[cfg(test)]
@@ -166,26 +181,27 @@ mod tests {
     use sim::level::Level;
     use sim::World;
 
-    /// 자동 조종으로 다섯 방을 지나고, 벽을 타는 동안에도 등은 다리에 박히지 않는다.
+    /// 자동 조종으로 다섯 방을 지나고, 구르는 동안에도 등은 옷에 묻히지 않고, 서 있을 때는 곧게 늘어진다.
+    /// 혼자일 때 맡은 짝의 등도 같다.
     #[test]
-    fn the_lamp_stays_off_the_legs() {
+    fn the_lamps_hang_down_clear_of_the_clothes() {
         let casts = [(ONE, CAT), (TWO, BIRD)].map(|(kid, beast)| Cast::new([kid, beast].map(Skeleton::load)));
-        let all = crate::shapes::build();
-        let skins = [Shape::One, Shape::Two].map(|s| { let r = &all.ranges[s as usize]; &all.vertices[r.start as usize..r.end as usize] });
-        let arms = [0, 1].map(|i: usize| ["ArmL", "ForeL", "HandL", "ArmR", "ForeR", "HandR"].map(|n| casts[i].kid.joint(n)));
-        let mut seen = std::collections::BTreeMap::new();
-        for room in 0..5 {
+        let mut seen = std::collections::BTreeMap::<(usize, usize, &str), [f32; 4]>::new();
+        for (room, alone) in (0..5).flat_map(|room| [None, Some(0), Some(1)].map(|alone| (room, alone))) {
             let mut world = World::new(Level::of(Place::Roof));
             world.start_in(room);
-            (0..2).for_each(|i| world.join(i));
+            (0..2).filter(|i| alone.is_none_or(|a| a == *i)).for_each(|i| world.join(i));
             world.story = false;
             let mut animators: [Animator; 2] = std::array::from_fn(|i| Animator::new(&casts[i]));
             let mut lanterns: [Lantern; 2] = Default::default();
-            for tick in 0..2400 {
-                world.step(std::array::from_fn(|i| world.bot(i)));
+            for tick in 0..1500 {
+                let mut inputs: [_; 2] = std::array::from_fn(|i| world.bot(i));
+                // 봇은 구르지 않으므로 뒤의 절반에는 구르기를 쥐여 준다.
+                inputs.iter_mut().for_each(|n| n.roll |= tick > 750 && tick % 180 > 60);
+                world.step(inputs);
                 for i in 0..2 {
-                    // 봇은 벽을 타지 않으므로 마지막 1초는 붙어 있는 것으로 친다.
-                    if let Some(p) = world.players[i].as_mut().filter(|_| tick >= 2340) {
+                    // 벽도 타지 않으므로 마지막 1초는 붙어 있는 것으로 친다.
+                    if let Some(p) = world.players[i].as_mut().filter(|_| tick >= 1440) {
                         (p.ground, p.grind, p.sliding, p.vel) = (None, None, Some(Vec3::X), Vec3::NEG_Y * 2.0);
                     }
                     let Some(p) = &world.players[i] else { continue };
@@ -193,39 +209,52 @@ mod tests {
                     animators[i].tick(&casts[i], p, false, false);
                     let look = animators[i].look(&casts[i], 1.0);
                     let model = crate::models::posture(&world, (i, p), 1.0, &look);
-                    let (belt, around) = hold(&casts[i].kid, i, model, &look.bones);
-                    lanterns[i].tick(i, belt, &around);
-                    if look.change > 0.0 || !p.active() {
-                        continue;
-                    }
-                    let body = stem(belt, lanterns[i].tip / LONG);
-                    let near = around.leg.windows(2).map(|b| gap(body, [b[0], b[1]])).fold(f32::MAX, f32::min);
-                    let deed = if p.grind.is_some_and(|g| g.on) { "레일" } else if p.sliding.is_some() { "벽" } else if p.ground.is_none() { "공중" } else { "달리기" };
-                    let e = seen.entry((i, deed)).or_insert((f32::MAX, 0, 0, 0));
-                    e.0 = near.min(e.0);
-                    if tick % 5 == 0 {
-                        // 옷과 다리의 정점이 등의 몸통 안에 드는지도 본다.
-                        let back = hung(i, belt, lanterns[i].tip / LONG).inverse() * model;
-                        let inside: std::collections::BTreeSet<_> = skins[i].iter().filter(|v| {
-                            let at = (0..4).map(|k| back.transform_point3(look.bones[v.joints[k] as usize].transform_point3(v.position)) * f32::from(v.weights[k]) / 255.0).sum::<Vec3>();
-                            (-0.168..-0.045).contains(&at.y) && at.with_y(0.0).length() < 0.034
-                        }).map(|v| arms[i].contains(&(v.joints[0] as usize))).collect();
-                        e.1 += 1;
-                        e.2 += u32::from(inside.contains(&false));
-                        e.3 += u32::from(inside.contains(&true));
+                    for k in (0..2).filter(|&k| wearer(&world, k) == Some(i)) {
+                        lanterns[k].tick((i, k), &casts[i].kid, model, &look);
+                        if look.change > 0.0 || !p.active() {
+                            continue;
+                        }
+                        let l = &lanterns[k];
+                        let way = l.tip.normalize();
+                        let deed = if p.grind.is_some_and(|g| g.on) { "레일" } else if p.sliding.is_some() { "벽" } else if p.rolling { "구르기" } else if p.ground.is_none() { "공중" } else if p.vel.with_y(0.0).length() < 0.3 { "서기" } else { "달리기" };
+                        let e = seen.entry((i, k, deed)).or_default();
+                        let lean = way.angle_between(Vec3::NEG_Y).to_degrees();
+                        e[0] += 1.0;
+                        e[1] += lean;
+                        e[2] = e[2].max(lean);
+                        e[3] += f32::from(u8::from(gap(way, &body(i, &casts[i].kid).near(model, &look.bones, l.at)) < THICK * 0.95));
                     }
                 }
             }
         }
-        println!("{seen:?}");
-        for i in 0..2 {
-            for deed in ["레일", "벽", "공중", "달리기"] {
-                let (near, all, cloth, arm) = *seen.get(&(i, deed)).unwrap_or_else(|| panic!("{i}: {deed}을 보지 못했다"));
-                assert!(near > 0.10, "{i} {deed}: 등이 다리에 {near}까지 다가온다");
-                assert_eq!(cloth, 0, "{i} {deed}: 등이 옷에 묻힌다");
-                // 흔드는 손이 스치는 것은 봐준다.
-                assert!(arm * 25 < all, "{i} {deed}: {all}번 가운데 {arm}번 팔에 묻힌다");
-            }
+        for (key, [all, lean, most, sunk]) in &seen {
+            println!("{key:?}: {all}틱, 기울기 평균 {:.0}도 최대 {most:.0}도, 묻힘 {:.1}%", lean / all, sunk * 100.0 / all);
         }
+        for (key @ (_, _, deed), [all, lean, _, sunk]) in seen {
+            // 벽에 붙어 미끄러질 때는 뒤집혀 올라온 옷자락이 걸이까지 덮기도 한다.
+            assert!(deed == "벽" || sunk * 100.0 <= all, "{key:?}: 등이 옷에 묻힌다");
+            assert!(deed != "서기" || lean / all < 12.0, "{key:?}: 서 있는데 등이 {}도 기운다", lean / all);
+        }
+    }
+
+    /// 맞아서 몸이 깜박이는 동안에도 불빛은 꺼지지 않고, 혼자면 등 둘을 다 찬다.
+    #[test]
+    fn the_light_never_blinks_and_one_hero_wears_both() {
+        let cast = Cast::new([ONE, CAT].map(Skeleton::load));
+        let mut world = World::new(Level::of(Place::Roof));
+        world.join(0);
+        assert_eq!([0, 1].map(|k| wearer(&world, k)), [Some(0); 2]);
+        let animator = Animator::new(&cast);
+        let mut lanterns: [Lantern; 2] = Default::default();
+        for tick in 0..sim::INVULNERABLE_TICKS {
+            let p = world.players[0].as_mut().unwrap();
+            p.invulnerable = sim::INVULNERABLE_TICKS - tick;
+            let (p, look) = (world.players[0].as_ref().unwrap(), animator.look(&cast, 1.0));
+            let model = crate::models::posture(&world, (0, p), 1.0, &look);
+            lanterns.iter_mut().enumerate().for_each(|(k, l)| l.tick((0, k), &cast.kid, model, &look));
+            assert_eq!(lights(&lanterns, 0.5).count(), 2);
+        }
+        world.join(1);
+        assert_eq!([0, 1].map(|k| wearer(&world, k)), [Some(0), Some(1)]);
     }
 }

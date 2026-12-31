@@ -15,6 +15,7 @@ use std::f32::consts::TAU;
 
 use crate::critters::step;
 use crate::fx;
+use crate::hall::Lamp;
 use crate::lantern;
 use crate::models::{hex, shadow};
 use crate::neosae_moves::bend;
@@ -381,19 +382,18 @@ impl Actor {
         Look::new(&kit(who).bones, &a.pose.mix(&b.pose, t), [0.0; 2], Mat4::from_rotation_translation(Quat::from_rotation_y(a.yaw + (b.yaw - a.yaw) * t), at))
     }
 
+    /// 볕뉘가 든 자에 매단 등불의 불꽃.
+    fn flame(&self, t: f32) -> Vec3 {
+        let look = self.look(Who::Byeotnwi, t);
+        (look.model * look.skin[kit(Who::Byeotnwi).bones.find("Lamp")]).transform_point3(Vec3::new(1.237, 1.505, -0.502))
+    }
+
     fn draw(&self, who: Who, s: &mut Stage, t: f32) {
         let shapes: Vec<Shape> = PACKS[who as usize].1.iter().map(|p| p.0).collect();
         let look = self.look(who, t);
         look.coat(s, &shapes, Vec3::ONE, (PLAIN, DRY));
-        if who == Who::Seogi {
-            // 늘 들고 다니는 잔에서 김이 오른다.
-            let mug = look.model * look.skin[kit(who).bones.find("Mug")];
-            let rim = mug.transform_point3(Vec3::new(0.19, 0.76, -0.2));
-            for n in 0..3 {
-                let part = ((self.clock + t * DT) * 0.35 + n as f32 / 3.0).fract();
-                let sway = Vec3::new((part * 5.0 + n as f32).sin() * 0.012, part * 0.17, (part * 4.0 + n as f32 * 2.0).cos() * 0.012);
-                fx::sprite(s.out, rim + sway, 0.05 + 0.08 * part, (hex(0xd8dde0), 0.10 * (part * TAU / 2.0).sin()), (0, 0.0, 0.0));
-            }
+        if who == Who::Byeotnwi {
+            fx::sprite(s.out, self.flame(t), 0.42, (hex(0xffb060), 0.55), (0, 0.0, 0.0));
         }
     }
 }
@@ -428,6 +428,12 @@ impl Folk {
             let speaking = s.pose == Act::Talk && world.talk.as_ref().is_none_or(|t| t.wait == 0 && !t.typed());
             slot.get_or_insert_with(|| Actor::new(s)).step(s, face, speaking);
         }
+    }
+
+    /// 식구가 든 등불이 내는 빛.
+    pub fn lights(&self, t: f32) -> impl Iterator<Item = Lamp> + '_ {
+        let who = Who::Byeotnwi;
+        self.actors[who as usize].iter().filter(move |_| self.ready[who as usize]).map(move |a| Lamp { at: a.flame(t), radius: 4.5, color: hex(0xffb060) * 1.2, seed: 5.1 })
     }
 
     pub fn draw(&self, s: &mut Stage, world: &World, t: f32) {

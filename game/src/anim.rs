@@ -599,19 +599,13 @@ impl Skeleton {
 
     /// 엉덩이 관절에서 `at`만큼 떨어진 허리띠의 틀. `bones`는 `Look::bones`다.
     pub fn belt(&self, bones: &[Mat4], at: Vec3) -> Mat4 {
-        self.follow(bones, "Hips", at)
+        let hips = self.joint("Hips");
+        bones[hips] * self.bound(hips) * Mat4::from_translation(self.rest("Hips") + at)
     }
 
-    /// 곧게 섰을 때 엉덩이 관절에서 `at`만큼 떨어진 자리가 `joint`를 따라간 틀.
-    pub fn follow(&self, bones: &[Mat4], joint: &str, at: Vec3) -> Mat4 {
-        let joint = self.joint(joint);
-        bones[joint] * self.bound(joint) * Mat4::from_translation(self.rest("Hips") + at)
-    }
-
-    /// 움직인 관절의 자리.
-    pub fn stood(&self, bones: &[Mat4], name: &str) -> Vec3 {
-        let n = self.joint(name);
-        (bones[n] * self.bound(n)).transform_point3(self.rest(name))
+    /// 곧게 섰을 때의 `Look::bones`.
+    pub fn upright(&self) -> Vec<Mat4> {
+        self.joints.iter().map(|j| j.rest * j.inverse_bind).collect()
     }
 
     /// 오른손에 쥔 무기의 자리. `bones`는 `Look::bones`다.

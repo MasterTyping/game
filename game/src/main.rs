@@ -803,13 +803,15 @@ impl App {
                 animator.tick(&self.casts[i], p, carrying, won);
             }
         }
-        if self.world.menu.is_none() && lantern::worn(self.world.place()) {
-            for (i, lantern) in self.lanterns.iter_mut().enumerate() {
-                if let Some(p) = &self.world.players[i] {
-                    let look = self.animators[i].look(&self.casts[i], 1.0);
-                    let (belt, near) = lantern::hold(&self.casts[i].kid, i, models::posture(&self.world, (i, p), 1.0, &look), &look.bones);
-                    lantern.tick(i, belt, &near);
-                }
+        if self.world.menu.is_none() {
+            for (k, lantern) in self.lanterns.iter_mut().enumerate() {
+                let who = lantern::wearer(&self.world, k).filter(|_| lantern::worn(self.world.place()));
+                let Some((i, p)) = who.and_then(|i| Some((i, self.world.players[i].as_ref()?))) else {
+                    *lantern = lantern::Lantern::default();
+                    continue;
+                };
+                let look = self.animators[i].look(&self.casts[i], 1.0);
+                lantern.tick((i, k), &self.casts[i].kid, models::posture(&self.world, (i, p), 1.0, &look), &look);
             }
         }
     }
@@ -896,8 +898,9 @@ impl App {
             instances.clear();
         }
         let mut lamps = self.lamps.clone();
+        lamps.extend(self.folk.lights(t));
         if self.folk.ready[shapes::LAMPS] {
-            lamps.extend(lantern::lights(&instances));
+            lamps.extend(lantern::lights(&self.lanterns, t));
         }
         // 반투명한 것은 순서를 지켜 맨 뒤에, 나머지는 도형끼리 모아서 그린다.
         instances.sort_by_key(Instance::order);

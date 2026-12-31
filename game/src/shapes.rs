@@ -1317,7 +1317,8 @@ pub enum Shape {
     ByeotnwiStaff,
     ByeotnwiLamp,
     ByeotnwiRing,
-    // 두 사람의 허리등
+    // 두 사람의 허리등과 그것을 거는 쇠걸이
+    LampArm,
     LampRound,
     LampRoundPane,
     LampSquare,
@@ -1440,6 +1441,7 @@ pub static PACKS: [(&[u8], &[(Shape, &str)]); 5] = [
         (Shape::ByeotnwiRing, "ByeotnwiRing"),
     ]),
     (include_bytes!("../assets/scans/lamps.glb"), &[
+        (Shape::LampArm, "LampArm"),
         (Shape::LampRound, "LampRound"),
         (Shape::LampRoundPane, "LampRoundPane"),
         (Shape::LampSquare, "LampSquare"),
@@ -1961,6 +1963,18 @@ fn decode(bytes: &[u8]) -> RgbaImage {
     let picture = image::load_from_memory(bytes).expect("텍스처를 읽을 수 없습니다").into_rgba8();
     assert_eq!(picture.dimensions(), (TEXTURE_SIZE, TEXTURE_SIZE), "텍스처 크기가 다릅니다");
     picture
+}
+
+/// 모형의 정점마다 자리와 따르는 뼈와 그 몫만 읽는다.
+pub fn skin(glb: &[u8]) -> Vec<(Vec3, [u8; 4], [f32; 4])> {
+    let file = gltf::Gltf::from_slice(glb).expect("GLB를 읽을 수 없습니다");
+    let mut out = vec![];
+    for primitive in file.meshes().flat_map(|m| m.primitives()) {
+        let reader = primitive.reader(|_| file.blob.as_deref());
+        let (Some(at), Some(joints), Some(weights)) = (reader.read_positions(), reader.read_joints(0), reader.read_weights(0)) else { continue };
+        out.extend(at.zip(joints.into_u16()).zip(weights.into_f32()).map(|((p, j), w)| (p.into(), j.map(|j| j as u8), w)));
+    }
+    out
 }
 
 /// 뼈를 따르는 비율을 합이 꼭 255인 바이트로 바꾼다. 하나라도 모자라면 정점이 원점 쪽으로 끌려가 표면이 갈라진다.

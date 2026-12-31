@@ -2,9 +2,10 @@
 
 blender -t 4 --background --factory-startup --python-exit-code 1 --python game/assets/scans/lamps.py -- game/assets/scans/lamps.glb
 
-- 쇠와 나무의 그림은 먼저 지은 `village.glb`에서 꺼내 쓴다. 가죽은 나무 그림을 어둡게 눌러 쓴다.
-- 원점은 매다는 고리의 꼭대기고, 몸은 -y로 늘어지고, 덮개는 +z(몸의 바깥쪽)를 가린다. 크기는 m다.
-- `*Pane`은 게임이 `GLOW`로 그린다. 정점 색이 불꽃에서 먼 데를 어둡게 한다.
+- 쇠와 가죽의 빛깔은 먼저 지은 `village.glb`의 녹슨 쇠 사진(`Yard`)에서 꺼내고, 두드린 자국과 가죽의 결은 여기서 새긴다.
+- 등의 원점은 매다는 고리의 꼭대기고, 몸은 -y로 늘어진다. +z가 찬 사람의 바깥쪽이다. 크기는 m다.
+- `LampArm`은 허리띠에 박은 쇠걸이다. 원점이 허리띠의 겉이고 +z로 뻗으며, `HOOK`에 등의 원점이 걸린다(`lantern.rs`의 `HOOK`).
+- `*Pane`은 게임이 `GLOW`로 그린다. 정점 색이 불꽃 가까이의 뿔을 밝히고 먼 데를 그을린다.
 """
 
 import math
@@ -18,7 +19,7 @@ import village as v  # noqa: E402
 from ridge import kept  # noqa: E402
 from village import join, quads, smooth  # noqa: E402
 
-v.SLOTS[:] = ["Iron", "Oak"]
+v.SLOTS[:] = ["Iron", "Hide"]
 v.CUT = ()
 TAU = math.tau
 dice = np.random.default_rng(41)
@@ -26,6 +27,44 @@ FINE = 0.16  # 작은 물건이라 그림을 줄여 입힌다. 그림 한 장이
 
 LOW, HIGH = -0.154, -0.088  # 뿔을 끼운 창의 아래와 위
 FLAME = np.array((0.0, -0.128, 0.0))
+HOOK = (0.0, 0.0325, 0.110)
+SMALL = 0.8  # 위의 치수로 지은 등을 허리에 맞게 줄인다
+
+
+def sheets(yard):
+    """두드려 편 쇠와 무두질한 가죽. 뒤집어 이어 붙여 이음매가 없다."""
+    fold = lambda a: np.concatenate([np.concatenate([a, a[:, ::-1]], 1), np.concatenate([a, a[:, ::-1]], 1)[::-1]], 0)
+    n = v.SIZE // 2
+    grid = (np.arange(n) + 0.5) / n
+    x, y = np.meshgrid(grid, grid)
+    # 쇠 사진에서 고른 데만 잘라 얼룩으로 쓴다
+    cut = yard[912:1012, 120:220, :3]
+    low, part = np.divmod(grid * 98, 1)
+    low, blend = low.astype(int), lambda a, t: a[low] * (1 - t) + a[low + 1] * t
+    photo = blend(blend(cut, part[:, None, None]).swapaxes(0, 1), part[:, None, None]).swapaxes(0, 1)
+    photo = photo / photo.mean((0, 1))
+
+    def dents(count, seed):
+        """망치가 닿은 자리마다 우묵한 겉. 가장 가까운 자리까지의 거리로 판다."""
+        spots = np.random.default_rng(seed).uniform(0, 1, (count, 2))
+        return np.min([(x - a) ** 2 + (y - b) ** 2 for a, b in spots], axis=0) * count
+
+    def skin(h, rough):
+        h = fold(h)
+        down, across = ((np.roll(h, -1, k) - np.roll(h, 1, k)) / 2 for k in (0, 1))
+        return np.dstack([0.5 - across / 2, 0.5 + down / 2, fold(rough)])
+
+    fine = v.noise(x * 60, y * 60, 3)
+    patch = v.ease(0.25, 0.7, v.noise(x * 5, y * 5, 8) + 0.35 * v.noise(x * 17, y * 17, 9))
+    hammer = dents(46, 5)
+    iron = photo ** 0.8 * np.array((0.062, 0.064, 0.071)) * (0.80 + 0.5 * np.clip(hammer, 0, 0.8))[..., None]
+    iron = iron * (1 - patch[..., None] * 0.6) + photo * np.array((0.075, 0.034, 0.018)) * patch[..., None] * 0.6
+    hide = photo ** 0.5 * np.array((0.044, 0.023, 0.014)) * (0.9 + 0.12 * fine)[..., None]
+    grey = lambda c: np.dstack([v.encode(np.clip(fold(c), 0, 1)), np.ones((v.SIZE, v.SIZE))])
+    return {
+        "Iron": (grey(iron), skin(hammer * 9 + fine * 0.10, 0.44 + 0.30 * patch + 0.05 * fine)),
+        "Hide": (grey(hide), skin(np.sqrt(dents(900, 6)) * 0.9, 0.66 + 0.06 * fine)),
+    }
 
 
 def lathe(profile, sides, slot="Iron", turn=0.0, angle=35, dent=0.0008):
@@ -44,6 +83,9 @@ def lathe(profile, sides, slot="Iron", turn=0.0, angle=35, dent=0.0008):
         for k in range(sides):
             faces.append((i * row + k, i * row + k + 1, (i + 1) * row + k + 1, (i + 1) * row + k))
     m = quads(points, faces, slot, uv)
+    # 위나 아래를 보는 면은 위에서 바로 입힌다. 돌려 입히면 나이테처럼 말린다
+    flat = np.abs(m.n[:, 0, 1]) > 0.75
+    m.u[flat] = m.p[flat][..., [0, 2]] / FINE + 0.4
     return smooth(outward(m), angle)
 
 
@@ -122,31 +164,47 @@ def aged(m):
 
 
 def hanger(half, foot):
-    """손잡이 고리와 그 꼭대기의 매다는 고리, 허리띠에 꿰는 가죽 고리."""
+    """손잡이 고리와, 그 꼭대기에서 쇠걸이에 거는 고리."""
     turn = np.linspace(0, math.pi, 13)
     bail = [(half * math.cos(a), foot + (-0.021 - foot) * math.sin(a) ** 0.8, 0) for a in turn]
     ring = [(0.0085 * math.sin(a), -0.0105 + 0.0105 * math.cos(a), 0) for a in np.linspace(0, TAU, 14, endpoint=False)]
-    hook = [(0, 0.012, -0.004), (0, 0.004, -0.0065), (0, -0.004, -0.004), (0, -0.0052, 0.001), (0, -0.002, 0.005)]
     knobs = [tube([(s * (half + 0.003), foot, 0), (s * (half - 0.004), foot, 0)], 0.0034, 6) for s in (-1, 1)]
-    iron = join([tube(bail, 0.0015), tube(ring, 0.0017, closed=True), tube(hook, 0.0019)] + knobs)
-    # 두 겹으로 접은 가죽 끈. 허리띠를 감고 내려와 쇠고리를 문다.
-    path = [(0, 0.006, -0.0055), (0, 0.018, -0.0065), (0, 0.030, -0.0050), (0, 0.0335, 0.0), (0, 0.030, 0.0050), (0, 0.018, 0.0055), (0, 0.006, 0.0040), (0, 0.003, -0.001)]
-    strap = tube(path, 0.0085, 6, closed=True, slot="Oak").tint(0.34, 0.22, 0.15)
-    # 둥근 것을 눌러 납작한 띠로 만든다. 폭은 그대로 두고 두께만 줄인다.
-    centre = np.asarray(path)
-    near = np.argmin(np.linalg.norm(strap.p[..., None, 1:] - centre[None, None, :, 1:], axis=-1), -1)
-    strap.p[..., 1:] = centre[near][..., 1:] + (strap.p[..., 1:] - centre[near][..., 1:]) * 0.22
-    return join([iron, smooth(strap, 40)])
+    return join([tube(bail, 0.0015), tube(ring, 0.0017, closed=True)] + knobs)
+
+
+def arm():
+    """허리띠에 덧댄 가죽과 쇠판, 거기서 뻗어 등을 옷자락 바깥으로 내미는 벼린 쇠걸이."""
+    hide = [plate(0.034, 0.056, 0.005, "Hide").move(0, -0.028, 0.0015)]
+    back = plate(0.021, 0.044, 0.0028).move(0, -0.022, 0.0054)
+    rivets = [tube([(x, y, 0.005), (x, y, 0.0082)], 0.0026, 8) for x, y in ((-0.0065, 0.016), (0.0065, 0.016), (-0.0065, -0.016), (0.0065, -0.016))]
+
+    def bow(points, steps):
+        """몇 점을 지나는 부드러운 길."""
+        p = np.array(points, float)
+        p = np.vstack([2 * p[0] - p[1], p, 2 * p[-1] - p[-2]])
+        out = []
+        for i in range(1, len(p) - 2):
+            for t in np.arange(steps) / steps:
+                out.append(0.5 * (2 * p[i] + (p[i + 1] - p[i - 1]) * t + (2 * p[i - 1] - 5 * p[i] + 4 * p[i + 1] - p[i + 2]) * t**2 + (3 * p[i] - p[i - 1] - 3 * p[i + 1] + p[i + 2]) * t**3))
+        return np.array(out + [p[-2]])
+    low = HOOK[1] - 0.0040  # 고리가 얹히는 우묵한 데
+    rod = tube(bow([(0, 0.004, 0.006), (0, 0.016, 0.020), (0, 0.033, 0.050), (0, 0.040, 0.082), (0, 0.034, 0.100), (0, low, HOOK[2]), (0, 0.033, 0.119), (0, 0.045, 0.122)], 4), 0.0029, 7)
+    brace = tube(bow([(0, -0.012, 0.006), (0, -0.006, 0.026), (0, 0.012, 0.050), (0, 0.034, 0.064)], 4), 0.0021, 6)
+    return join(hide + [back] + rivets + [rod, brace])
 
 
 def lit(m):
-    """불꽃 가까이가 가장 밝고, 뿔의 결을 따라 얼룩진다."""
-    far = np.linalg.norm((m.p - FLAME) * (1, 0.8, 1), axis=2)
-    glow = np.clip(1.12 - (far - 0.032) / 0.032, 0.25, 1)
-    grain = 0.90 + 0.10 * np.sin(m.p[..., 0] * 420 + m.p[..., 2] * 380 + 4 * np.sin(m.p[..., 1] * 90))
-    g = (glow * grain)[..., None]
-    # 어두운 데일수록 붉다.
-    m.c = np.clip(np.concatenate([g, g * (0.62 + 0.38 * g), g * (0.38 + 0.62 * g)], 2), 0, 1)
+    """불꽃 높이의 뿔이 가장 밝고, 위는 그을음으로 어둡다. 뿔의 결은 세로로 흐르고 두께가 고르지 않다. 어두운 데일수록 붉다."""
+    x, y, z = m.p[..., 0], m.p[..., 1], m.p[..., 2]
+    turn = np.arctan2(x, z)
+    up = (y - FLAME[1]) / np.where(y > FLAME[1], 0.034, 0.020)
+    # 네모난 창은 모서리로 갈수록 불꽃에서 멀다
+    wide = (np.hypot(x, z) - 0.0335) / 0.0139
+    heat = np.exp(-up * up * 1.1) * (1 - 0.45 * np.clip(wide, 0, 1))
+    grain = 0.10 * np.sin(turn * 23 + 3 * np.sin(y * 70)) + 0.07 * np.sin(turn * 41 + 1.7 + 2 * np.sin(y * 110)) + 0.10 * np.sin(turn * 3 + y * 60)
+    heat = np.clip(heat * (0.92 + grain) + 0.04, 0, 1)[..., None]
+    dark, warm, core = np.array((0.16, 0.035, 0.006)), np.array((0.80, 0.27, 0.045)), np.array((1.0, 0.74, 0.34))
+    m.c = np.where(heat < 0.55, dark + (warm - dark) * heat / 0.55, warm + (core - warm) * (heat - 0.55) / 0.45)
     m.m[:] = len(v.SLOTS)  # 그림이 없는 재질. 쇠 그림을 곱하면 빛이 죽는다
     return m
 
@@ -157,12 +215,12 @@ def round_():
     cap = lathe([(0.030, -0.091), (0.0435, -0.090), (0.0455, -0.086), (0.0440, -0.082), (0.036, -0.071), (0.025, -0.063), (0.0175, -0.060), (0.0165, -0.052), (0.0215, -0.050), (0.0205, -0.047), (0.011, -0.042), (0.0, -0.041)], 20)
     stays = [tube([(r * math.sin(a), -0.158, r * math.cos(a)), (r * math.sin(a), -0.084, r * math.cos(a))], 0.0019, 5) for a in np.radians((62, 118, 180, 242, 298))]
     hoop = tube([(r * math.sin(a), -0.122, r * math.cos(a)) for a in np.linspace(0, TAU, 20, endpoint=False)], 0.0013, 5, closed=True)
-    # 바깥을 가린 둥근 덮개. 틀을 따라 돌려 여닫는다.
-    cover = plate(math.radians(104) * 0.0440, 0.060, 0.0014, bend=0.0440).move(0, -0.151, 0)
-    knob = tube([(0.030, -0.121, 0.0315), (0.036, -0.121, 0.0385)], 0.0030, 6)
+    # 몸 쪽을 가린 둥근 덮개. 틀을 따라 돌려 여닫는다.
+    cover = plate(math.radians(104) * 0.0440, 0.060, 0.0014, bend=0.0440).move(0, -0.151, 0).spin(150)
+    knob = tube([(0.030, -0.121, 0.0315), (0.036, -0.121, 0.0385)], 0.0030, 6).spin(150)
     iron = aged(join([base, cap, hoop, cover, knob] + stays))
-    pane = [(0.0350, y) for y in np.linspace(LOW, HIGH, 7)]
-    return join([iron, hanger(0.0425, -0.083)]), lit(lathe(pane, 16, dent=0))
+    pane = [(0.0350, y) for y in np.linspace(LOW, HIGH, 15)]
+    return join([iron, hanger(0.0425, -0.083)]), lit(lathe(pane, 40, dent=0))
 
 
 def square():
@@ -174,24 +232,25 @@ def square():
     # 한쪽에 경첩을 단 네모난 덮개. 꼭 닫히지 않아 틈으로 빛이 샌다.
     cover = plate(0.066, 0.060, 0.0016).move(0.033, 0, 0).spin(-15).move(-0.034, -0.151, 0.0385)
     hinge = [tube([(-0.0345, y, 0.0395), (-0.0345, y + 0.013, 0.0395)], 0.0024, 6) for y in (-0.146, -0.108)]
-    iron = aged(join([base, cap, cover] + posts + bars + hinge))
-    across, up, half = np.linspace(-0.0335, 0.0335, 6), np.linspace(LOW, HIGH, 7), 0.0335
-    sheet = quads([(x, y, half) for y in up for x in across], [(j * 6 + i, j * 6 + i + 1, j * 6 + i + 7, j * 6 + i + 6) for j in range(6) for i in range(5)], "Iron")
+    iron = aged(join([base, cap, cover] + posts + bars + hinge).spin(180))
+    cols, rows, half = 10, 14, 0.0335
+    across, up = np.linspace(-half, half, cols + 1), np.linspace(LOW, HIGH, rows + 1)
+    at = lambda i, j: j * (cols + 1) + i
+    sheet = quads([(x, y, half) for y in up for x in across], [(at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)) for j in range(rows) for i in range(cols)], "Iron")
     return join([iron, hanger(0.0390, -0.084)]), lit(join([sheet.spin(90 * n) for n in range(4)]))
 
 
 def main(path):
     v.bpy.ops.wm.read_factory_settings(use_empty=True)
-    meshes = {}
+    meshes = {"LampArm": arm()}
     for name, make in (("LampRound", round_), ("LampSquare", square)):
-        meshes[name], meshes[name + "Pane"] = make()
+        meshes[name], meshes[name + "Pane"] = (m.scale(SMALL, SMALL, SMALL) for m in make())
     for name, m in meshes.items():
         lo, hi = m.bounds()
-        assert np.isfinite(m.p).all() and len(m.p) < 3600, (name, len(m.p))
-        assert lo[1] > -0.18 and hi[1] < 0.04 and np.abs(np.r_[lo[[0, 2]], hi[[0, 2]]]).max() < 0.06, (name, lo, hi)
+        assert np.isfinite(m.p).all() and len(m.p) < 4000, (name, len(m.p))
+        assert lo[1] > -0.18 and hi[1] < 0.05 and np.abs(np.r_[lo[[0, 2]], hi[[0, 2]]]).max() < 0.13, (name, lo, hi)
         print(f"{name:16} {len(m.p):5} {lo.round(3).tolist()} {hi.round(3).tolist()}", flush=True)
-    sheets = kept(Path(__file__).with_name("village.glb"))
-    v.write(path, meshes, {slot: sheets[slot] for slot in v.SLOTS})
+    v.write(path, meshes, sheets(v.decode(kept(Path(__file__).with_name("village.glb"))["Yard"][0])))
     print("크기", round(Path(path).stat().st_size / 1e6, 2), "MB")
 
 

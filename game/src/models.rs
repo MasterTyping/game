@@ -1474,7 +1474,7 @@ pub fn actors(
     let mut rings = [None; 2];
     for (i, p) in players() {
         let first = out.len();
-        rings[i] = Some((player(&mut out, &mut bones, world, (i, p), t, &casts[i], (&animators[i], &forms[i], &lanterns[i])), animators[i].wait()));
+        rings[i] = Some((player(&mut out, &mut bones, world, (i, p), t, &casts[i], (&animators[i], &forms[i], lanterns)), animators[i].wait()));
         crate::heart::model::echo(&mut out, first, world, p);
     }
     // 반투명한 것은 불투명한 것을 모두 그린 뒤에 그린다. 막은 버블보다 나중이다.
@@ -1799,7 +1799,7 @@ fn player(
     (i, p): (usize, &Player),
     t: f32,
     cast: &Cast,
-    (animator, form, lantern): (&Animator, &Form, &Lantern),
+    (animator, form, lanterns): (&Animator, &Form, &[Lantern; 2]),
 ) -> Vec3 {
     let pos = p.prev_pos.lerp(p.pos, t);
     let time = (world.tick as f32 + t) * DT;
@@ -1869,7 +1869,9 @@ fn player(
     }
     let first = out.len();
     body.wear(out);
-    lantern.draw(out, bones, (i, world.place()), model * skeleton.belt(&look.bones, lantern::HIP[i]), (look.change, t));
+    for (k, lantern) in lanterns.iter().enumerate().filter(|&(k, _)| lantern::wearer(world, k) == Some(i)) {
+        lantern.draw(out, bones, (i, k), &cast.kid, model, (&look, t));
+    }
     if struck {
         out[first..].iter_mut().filter(|i| i.material == HERO).for_each(|i| i.color = Vec4::new(9.0, 0.6, 0.45, 1.0));
     }
