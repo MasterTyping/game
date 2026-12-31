@@ -31,6 +31,7 @@
 | `scans/loft.glb`의 들보와 통나무, 돌과 나무의 그림 | [ElderBoom Hollow Massive Medieval Village Environment](https://www.fab.com/listings/e12de9d5-be28-40df-a387-42ae6f84e05c) | karaman | Fab 스탠다드. 돌과 그물과 밧줄의 모양은 새로 지었다(`scans/loft.py`) |
 | `scans/flyer.glb`의 들보와 통나무, 돌과 나무의 그림 | [ElderBoom Hollow Massive Medieval Village Environment](https://www.fab.com/listings/e12de9d5-be28-40df-a387-42ae6f84e05c) | karaman | Fab 스탠다드. 돌의 모양과 돛은 새로 지었다(`scans/flyer.py`) |
 | `scans/ridge.glb`의 돌과 나무와 쇠와 슬레이트의 그림 | [ElderBoom Hollow Massive Medieval Village Environment](https://www.fab.com/listings/e12de9d5-be28-40df-a387-42ae6f84e05c) | karaman | Fab 스탠다드. 그림은 `gutter.glb`와 `village.glb`에 담긴 것을 옮겼고 모양은 모두 새로 지었다(`scans/ridge.py`) |
+| `scans/well.glb`의 돌과 나무와 쇠와 슬레이트의 그림 | [ElderBoom Hollow Massive Medieval Village Environment](https://www.fab.com/listings/e12de9d5-be28-40df-a387-42ae6f84e05c) | karaman | Fab 스탠다드. 그림은 `gutter.glb`와 `village.glb`에 담긴 것을 옮겼고 모양은 모두 새로 지었다(`scans/well.py`) |
 | `scans/yard.glb` | 직접 만듦 | 이 저장소의 것 | `scans/yard.py`로 짓는다 |
 | `skin.png` | `skin.py`로 그림 | 직접 제작 | |
 
