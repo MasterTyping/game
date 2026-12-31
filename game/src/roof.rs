@@ -21,7 +21,7 @@ use crate::models::{Rig, Theme, hex, instance, random};
 use crate::render::{EARTH, GLOW, Instance, LEAF, NET, PLAIN, SCAN, STONE};
 use crate::shapes::Shape::{self, *};
 use crate::works::Works;
-use crate::{roof_air, worn};
+use crate::{roof_air, rooms, worn};
 
 pub const THEME: Theme = Theme {
     floor: (STONE, 0x9ea2a4),
@@ -533,6 +533,10 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     for (n, at) in flames.iter().enumerate() {
         worn::fire(out, *at - Vec3::Y * 0.05, 0.22, 1.0, time, n as u32 * 7);
     }
+    // 깨어난 두 사람의 머리맡에 놓인 등. 허리에 차고 나면 없다.
+    for (n, at) in world.bedside().into_iter().flatten().enumerate() {
+        rooms::lamp(out, at + Vec3::Y * 0.167, Quat::from_rotation_y(0.5 + n as f32), 0.11);
+    }
     roof_air::air(out, world, time, t, &[], &flames);
     roof_air::drips(out, world, time, &EAVES);
     for (n, (m, (_, top, _))) in floor.movers.iter().zip(hoists()).enumerate() {
@@ -551,10 +555,4 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
             devices::cord(out, CordRope, ring.with_y(top + 3.7), crank.pos + Vec3::Y * 0.15, 1.0);
         }
     }
-}
-
-/// 이정표가 선 자리. 다시 시작한 사람의 등 뒤가 아니라 길의 안쪽 옆에 세워 카메라를 막지 않는다.
-pub fn shrine(n: usize, at: Vec3) -> Vec3 {
-    let village = [Vec3::new(9.9, 0.0, -5.1), spot(14.6, 305.0, at.y), spot(14.6, 434.0, at.y), spot(14.6, 546.0, at.y)];
-    village.into_iter().chain(sim::roof::gutter::lanterns()).chain(sim::roof::loft::lanterns()).chain(sim::roof::flyer::lanterns()).chain(sim::roof::ridge::lanterns()).chain([at + Vec3::new(-3.0, 0.0, 3.4)]).nth(n).unwrap_or(at)
 }

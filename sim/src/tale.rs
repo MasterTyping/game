@@ -1,0 +1,360 @@
+//! 새 1층의 이야기. 누가 무슨 말을 하는지와, 길에서 언제 말을 꺼내는지를 적는다. 말하는 법은 `docs/REMAKE.md`의 3장을 따른다.
+
+use glam::{Quat, Vec3};
+
+use crate::camera::smooth;
+use crate::castle::Place;
+use crate::folk::{Pose, Stand, Who};
+use crate::roof::{AXIS, gutter, loft, ridge};
+use crate::story::Speaker::{Boss, One, Seogi, Two};
+use crate::story::{Line, Scene, cry, say, shout, tease, wonder};
+use crate::garden::hill;
+use crate::{GATE_TICKS, RADIUS, World};
+
+/// 두 사람이 깨어나는 우물가와, 서기가 잔을 들고 선 장작더미 앞. 처음 비추는 화면의 왼쪽이고 길을 막지 않는다.
+pub const WAKE: Vec3 = Vec3::new(AXIS.x - 16.0, 0.0, -3.6);
+const STAND: Vec3 = Vec3::new(AXIS.x - 18.6, 0.0, -4.2);
+/// 풀이 돋은 모닥불과, 그 곁의 머리맡에 놓인 두 등. 등은 이 대사까지 땅에 있고, 둘은 그때까지 무릎을 꿇고 있다.
+const HEARTH: Vec3 = Vec3::new(AXIS.x - 11.2, 0.0, -5.6);
+const LAMPS: [Vec3; 2] = [Vec3::new(AXIS.x - 12.5, 0.0, -5.9), Vec3::new(AXIS.x - 12.3, 0.0, -6.5)];
+const WEAR: usize = 3;
+/// 둘이 이보다 떨어져 있으면 함께 보고 하는 말을 꺼내지 않는다.
+const APART: f32 = 12.0;
+
+/// 진 너새의 말이 끊기는 자리와 그 뒤의 침묵(틱).
+pub(crate) const HUSH: usize = 3;
+pub(crate) const BEAT: u32 = 150;
+/// 마지막 말이 끝나고 둘이 말없이 마주 보는 틱.
+pub(crate) const AFTER: u32 = 100;
+/// 진 너새가 지붕에 내려서는 데 걸리는 틱. 화면이 쓰러지는 너새를 비추는 동안 끝난다.
+const LAND: f32 = 60.0;
+/// 둘이 진 너새에게서 떨어져 서는 거리와 둘의 사이.
+const AWAY: [f32; 2] = [4.6, 1.5];
+/// 침묵 속에서 두 등이 가물거리는 때. 1초 사이를 두어 눈이 부신 깜박임이 되지 않게 한다.
+const DIPS: [f32; 2] = [46.0, 106.0];
+
+pub(crate) const ENTER: &[Line] = &[
+    wonder(Two, "하룻밤에 장작을 이만큼 땠나."),
+    say(One, "밤새 지켰나 보지. ...들켰군."),
+    tease(One, "돌을 찾아 올려놓으면 할 말이 없을 거다."),
+    say(Two, "머리맡에 등이 둘 있다. 하나씩 차자."),
+    say(Seogi, "다들 마감돌을 올리지 못하게 해요. 문도 잠갔고요."),
+    say(Two, "어제 일입니까?"),
+    say(Seogi, "아니요. 좀 됐어요. 자세한 건 식구들한테 들으세요."),
+    wonder(One, "며칠 앓아누웠나 보군. 쫓겨나기 전에 올리자."),
+];
+
+/// 길에서 눈에 띈 것. 꺼졌다 붙은 등, 그물, 장갑, 새 기와의 차례다.
+pub(crate) const SIGHTS: [&[Line]; 4] = [
+    &[
+        wonder(Two, "등이 바람에 꺼졌다가 도로 붙었다."),
+        say(One, "심지가 좋은가 보지."),
+        say(Two, "손댄 사람이 없다."),
+    ],
+    &[
+        wonder(One, "어디를 봐도 그물이다."),
+        say(Two, "우리가 돌을 지고 오를 때는 하나도 없었다."),
+        say(One, "너새 솜씨군. 손도 빠르다."),
+    ],
+    &[
+        say(Two, "장갑이 일곱 켤레다. 왼쪽 것은 색이 다 빠졌다."),
+        say(One, "맨 끝 것은 아직 새까맣다."),
+    ],
+    &[
+        wonder(One, "기와를 새로 져다 놓았다. 아직도 고치는 중이군."),
+        say(Two, "탑에 불이 켜져 있다. 너새는 저기 있다."),
+        tease(One, "썰매길로 가면 금방이다. 눈 감고도 탄다."),
+    ],
+];
+
+pub(crate) const BOSS: &[Line] = &[
+    shout(Boss(Place::Roof), "내려가. 오늘 지붕은 닫았어."),
+    say(Boss(Place::Roof), "...밥은 먹었냐."),
+    say(One, "돌만 올리고 내려가겠습니다."),
+    shout(Boss(Place::Roof), "돌 소리 하지 마. 허리의 등, 이리 내."),
+    wonder(Two, "등은 왜 달라고 하십니까?"),
+    shout(Boss(Place::Roof), "알 것 없어. 안 주면 내가 뗀다."),
+];
+
+pub(crate) const WON: &[Line] = &[
+    cry(Boss(Place::Roof), "...됐다. 그만하자. 다친 데는 없냐."),
+    say(Two, "다들 말을 안 해 줍니다. 무슨 일이 있었습니까?"),
+    cry(Boss(Place::Roof), "너희는 그날..."),
+    cry(Boss(Place::Roof), "그물은 그 뒤에 쳤어."),
+];
+
+/// 비출 것이 있는 자리와, 다가가 비출 거리와 사람 쪽에서 옆과 위로 돈 각. 없으면 사람의 어깨 너머로 멀리 본다.
+pub(crate) type Look = (Vec3, Option<[f32; 3]>);
+
+/// `line`째 대사에서 얼굴 대신 비출 것.
+pub(crate) fn look(scene: Scene, line: usize) -> Option<Look> {
+    Some(match (scene, line) {
+        (Scene::Enter(Place::Roof), 0) => (HEARTH + Vec3::Y * 0.4, Some([3.4, 0.6, 0.45])),
+        (Scene::Enter(Place::Roof), WEAR) => (LAMPS[0].midpoint(LAMPS[1]) + Vec3::Y * 0.2, Some([2.0, 1.2, 0.4])),
+        (Scene::Sight(_, 0), _) => (lamp() + Vec3::Y * 2.0, Some([3.2, -0.5, 0.02])),
+        (Scene::Sight(_, 1), _) => (loft::at(8.5, 0.0, loft::SLACK), None),
+        (Scene::Sight(_, 2), _) => (loft::at(loft::RAIL[0], 0.4, loft::RAIL[1] - 0.5), Some([4.5, 0.0, 0.02])),
+        // 새 기와 더미를 본 다음 고개를 들어 탑을 본다.
+        (Scene::Sight(..), 0) => (ridge::spot(ridge::GOODS[1][0], 0.0, ridge::YARD[3]) + ridge::ways()[1] * ridge::GOODS[1][1] + Vec3::Y * 0.5, Some([3.0, -1.0, 0.4])),
+        (Scene::Sight(..), _) => (ridge::spot(10.0, 0.0, 22.0), None),
+        _ => return None,
+    })
+}
+
+/// 진 너새의 원점이 내려설 자리. 탑에 붙거나 지붕 밖에 떠서 졌으면 안쪽 지붕의 고리로 옮긴다.
+pub(crate) fn landing(b: &crate::boss::Boss) -> Vec3 {
+    let c = hill::center(b);
+    let out = (b.pos - c).with_y(0.0);
+    (c + out.normalize_or(b.facing) * out.length().clamp(5.5, 12.5)).with_y(b.home.y)
+}
+
+fn lamp() -> Vec3 {
+    gutter::AXIS + gutter::LAMP
+}
+
+/// 발이 `feet`인 사람 앞에 `SIGHTS[n]`의 것이 보이는지.
+fn seen(w: &World, n: usize, feet: Vec3) -> bool {
+    let inside = loft::local(feet);
+    match n {
+        0 => w.room() == Some(1) && gutter::dry(&w.level, gutter::LOW) >= 0.4 && feet.distance(lamp()) < 9.0,
+        1 => w.room() == Some(2) && (38.0..58.0).contains(&loft::along(feet).0),
+        2 => w.room() == Some(2) && (4.0..11.0).contains(&inside.z) && (inside.y - loft::SLACK).abs() < 1.5 && loft::tight(&w.level) < 0.01,
+        _ => w.room() == Some(4) && (91.0..110.0).contains(&(feet - ridge::AXIS).with_y(0.0).length()),
+    }
+}
+
+/// 서기를 우물가에 세우고, 모두 땅에 모여 섰을 때 말을 꺼낸다. 말하는 동안 세상이 멈추므로 아무도 공중에 매달지 않는다.
+pub(crate) fn step(w: &mut World) {
+    let here = w.room() == Some(0) && w.players.iter().flatten().any(|p| p.pos.distance(WAKE) < 60.0);
+    w.folk.retain(|_| here);
+    if here && w.folk.is_empty() {
+        w.folk.push(Stand { who: Who::Seogi, feet: STAND, facing: (WAKE - STAND).normalize(), pose: Pose::Rest, since: w.tick });
+    }
+    for s in w.folk.iter_mut().filter(|s| s.pose != Pose::Rest) {
+        (s.pose, s.since) = (Pose::Rest, w.tick);
+    }
+    let new = |w: &World, n: usize| w.story && !w.told.contains(&Scene::Sight(Place::Roof, n));
+    let dark = 1.0 - gutter::dry(&w.level, gutter::LOW);
+    // 등은 잠깐만 꺼져 있다. 뛰던 사람은 화면이 등으로 간 사이에 디디던 자리에 세운다.
+    if dark > 0.3 && w.reveal.is_none() && new(w, 0) && w.players.iter().flatten().all(|p| p.active() && p.grind.is_none() && seen(w, 0, p.pos) && seen(w, 0, p.safe)) {
+        for p in w.players.iter_mut().flatten().filter(|p| p.ground.is_none()) {
+            p.seat(p.safe, p.facing);
+            p.ground = Some(Vec3::Y);
+        }
+    }
+    let feet: Vec<Vec3> = w.players.iter().flatten().filter(|p| p.active() && p.ground.is_some() && p.grind.is_none()).map(|p| p.pos - Vec3::Y * RADIUS).collect();
+    let all = feet.len() == w.players.iter().flatten().count();
+    if w.reveal.is_some() || !all || feet.iter().any(|f| f.distance(feet[0]) > APART) {
+        return;
+    }
+    if here && feet[0].distance(WAKE) < APART && w.tell(Scene::Enter(Place::Roof)) {
+        w.folk.iter_mut().for_each(|s| (s.pose, s.since) = (Pose::Talk, w.tick));
+        w.players.iter_mut().flatten().for_each(|p| p.facing = (STAND - p.pos).with_y(0.0).normalize_or(p.facing));
+    }
+    if let Some(n) = (0..SIGHTS.len()).find(|&n| new(w, n) && seen(w, n, feet[0])) && w.tell(Scene::Sight(Place::Roof, n)) && n == 0 && dark > 0.0
+        && let Some(talk) = &mut w.talk
+    {
+        // 꺼진 등이 도로 붙는 것을 보고 나서 말한다.
+        talk.wait = (dark * GATE_TICKS * 3.0) as u32 + 30;
+    }
+}
+
+impl World {
+    /// 진 너새의 말을 듣도록, 싸우느라 흩어진 둘을 화면이 쓰러지는 너새를 비추는 사이에 그 앞에 나란히 세운다. 방울에 싸인 사람은 꺼내고, 멈춘 세상에 걸려 있던 탄도 거둔다.
+    pub(crate) fn gather(&mut self) {
+        let Some(b) = self.level.floor.as_ref().and_then(|f| f.boss.as_ref()) else { return };
+        let (at, c) = (landing(b).with_y(hill::center(b).y), hill::center(b));
+        let (out, near) = (at - c, self.players.iter().flatten().map(|p| p.pos).next().unwrap_or(at));
+        // 지붕의 고리를 따라 옆으로 비켜 선 두 자리. 사람이 있던 쪽을 고른다.
+        let [left, right] = [1.0, -1.0].map(|side| [AWAY[0], AWAY[0] + AWAY[1]].map(|far| c + Quat::from_rotation_y(side * far / out.length()) * out));
+        let feet = if left[0].distance(near) < right[0].distance(near) { left } else { right };
+        for i in 0..2 {
+            let Some(p) = &mut self.players[i] else { continue };
+            if !p.active() {
+                p.leave_bubble();
+                self.heroes[i].recover();
+            }
+            p.seat(feet[i] + Vec3::Y * RADIUS, (at - feet[i]).normalize());
+            p.ground = Some(Vec3::Y);
+        }
+        self.shots.clear();
+        self.cut_cameras();
+        self.unfilm();
+        self.film_fall();
+    }
+
+    /// 진 너새는 매달리거나 떠 있지 않고, 화면이 비추는 동안 날개로 지붕에 내려선다.
+    pub(crate) fn land(&mut self) {
+        let Some(n) = self.falling().filter(|_| self.place() == Place::Roof) else { return };
+        let Some(b) = self.level.floor.as_mut().and_then(|f| f.boss.as_mut()) else { return };
+        let [now, next] = [0.0, 1.0].map(|by| smooth(((n as f32 + by) / LAND).min(1.0)));
+        b.prev_pos = b.pos;
+        b.pos = if next < 1.0 { b.pos.lerp(landing(b), (next - now) / (1.0 - now)) } else { landing(b) };
+    }
+
+    /// 처음 깨어나 아직 허리에 차지 않은 두 등이 놓인 자리. 그동안 둘은 불가에 무릎을 꿇고 있다.
+    pub fn bedside(&self) -> Option<[Vec3; 2]> {
+        let waking = match &self.talk {
+            Some(t) => t.scene == Scene::Enter(Place::Roof) && t.at() <= WEAR,
+            None => self.story && self.place() == Place::Roof && self.room() == Some(0) && self.reveal.is_some() && !self.told.contains(&Scene::Enter(Place::Roof)),
+        };
+        waking.then_some(LAMPS)
+    }
+
+    /// 허리의 등 둘의 밝기. 너새가 그날의 말을 꺼내다 멈추면 두 번 꺼질 듯 가물거린다. 등의 불빛에 곱해서 그린다.
+    pub fn lamp(&self) -> f32 {
+        let Some(t) = self.talk.as_ref().and_then(|t| t.hush()) else { return 1.0 };
+        let near = |at: f32| { let off = t as f32 - at; (1.0 - off.abs() / if off < 0.0 { 12.0 } else { 30.0 }).max(0.0) };
+        1.0 - 0.9 * DIPS.map(near).into_iter().sum::<f32>()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::story::{FALL, Speaker, Talk};
+    use crate::{Input, Level};
+
+    const JUMP: Input = Input { jump: true, ..Input::IDLE };
+
+    fn scenes() -> impl Iterator<Item = Scene> {
+        [Scene::Enter(Place::Roof), Scene::Boss(Place::Roof), Scene::Won(Place::Roof)].into_iter().chain((0..SIGHTS.len()).map(|n| Scene::Sight(Place::Roof, n)))
+    }
+
+    fn world(level: Level, players: &[usize], ready: impl Fn(&mut World)) -> World {
+        let mut w = World::new(level);
+        w.story = true;
+        ready(&mut w);
+        players.iter().for_each(|&i| w.join(i));
+        w.cut_cameras();
+        w
+    }
+
+    /// 짝이 없어도 같은 말을 하고, 상자에 들어가며, 아직 밝히지 않은 이름과 세월을 입 밖에 내지 않는다.
+    #[test]
+    fn one_alone_hears_the_same_words() {
+        let spoken = |scene, solo| {
+            let mut talk = Talk::new(scene, solo);
+            let mut all = vec![talk.line().text];
+            while talk.advance() {
+                if all.last() != Some(&talk.line().text) {
+                    all.push(talk.line().text);
+                }
+            }
+            all
+        };
+        for scene in scenes() {
+            let lines = spoken(scene, true);
+            assert_eq!(lines, spoken(scene, false));
+            assert!(lines.len() > 1 && lines.iter().all(|l| l.chars().count() <= 70), "{scene:?}");
+            for word in ["버팀", "매듭", "장여", "서기", "년", "해째", "일곱 해"] {
+                assert!(lines.iter().all(|l| !l.contains(word)), "{scene:?} {word}");
+            }
+        }
+    }
+
+    /// 혼자든 둘이든 처음부터 끝까지 가면 깨어난 말부터 차례로 한 번씩만 나오고, 서기는 첫 방에만 서 있다.
+    #[test]
+    fn the_road_tells_its_story_once_and_in_order() {
+        let order: Vec<Scene> = [Scene::Enter(Place::Roof)].into_iter().chain((0..SIGHTS.len()).map(|n| Scene::Sight(Place::Roof, n))).collect();
+        std::thread::scope(|s| {
+            for players in [&[0][..], &[1], &[0, 1]] {
+                let order = &order;
+                s.spawn(move || {
+                    let mut w = world(Level::of(Place::Roof), players, |_| {});
+                    let mut dark = false;
+                    while w.finished.is_none() {
+                        assert!(w.time() < 60 * 300, "{players:?} {:?}", w.told);
+                        let tick = w.tick;
+                        w.step([w.bot(0), w.bot(1)]);
+                        // 문을 지나느라 멈춘 동안에는 떠나는 방의 사람이 남아 있다.
+                        assert!(w.tick == tick || w.folk.len() == usize::from(w.room() == Some(0)), "{players:?}");
+                        if let Some(talk) = &w.talk {
+                            // 등은 꺼진 것을 비추다가, 도로 붙은 다음에 말한다.
+                            let dry = gutter::dry(&w.level, gutter::LOW);
+                            assert!(talk.scene != order[1] || if talk.wait > 0 { talk.wait < 120 } else { dry == 1.0 }, "{players:?} {dry}");
+                            dark |= talk.scene == order[1] && (0.2..0.7).contains(&dry);
+                            assert!(w.players.iter().flatten().all(|p| p.active() && p.ground.is_some()), "{players:?} {:?}", talk.scene);
+                            assert!(talk.scene != order[0] || w.folk[0].pose == Pose::Talk);
+                        }
+                    }
+                    assert_eq!(&w.told, order, "{players:?}");
+                    assert!(dark, "{players:?}: 꺼진 등을 보지 못했다");
+                    assert_eq!(w.falls, 0, "{players:?}");
+                });
+            }
+        });
+    }
+
+    /// 다른 이정표에서 이어 하면 깨어나는 말을 하지 않고, 이 층을 떠나면 옛 층의 이야기가 나오지 않는다.
+    #[test]
+    fn the_first_scene_stays_at_the_well() {
+        for mut w in [world(crate::garden::nest::level(), &[0, 1], |w| w.face_boss(0)), world(Level::of(Place::Roof), &[0, 1], |w| assert!(w.start_in(2)))] {
+            (0..600).for_each(|_| w.step([Input::IDLE; 2]));
+            assert!(!w.told.contains(&Scene::Enter(Place::Roof)) && w.folk.is_empty());
+            w.talk = None;
+            w.enter(Place::Hub);
+            (0..120).for_each(|_| w.step([Input::IDLE; 2]));
+            assert!(!w.story && w.talk.is_none());
+        }
+    }
+
+    /// 너새는 깨자마자 말을 걸고, 지면 한 번만 무너진다. 말을 끊은 사이에 두 등이 두 번 가물거리고 나서 마지막 말이 온다.
+    /// 어디에 떠서 졌든 첫마디 전에 지붕에 내려서고, 방울에 싸였거나 그 밑에 있던 사람도 그 앞에 나란히 선다.
+    #[test]
+    fn the_lamps_dip_twice_before_the_last_words() {
+        for (players, from, down) in [(&[0][..], Vec3::new(-12.0, 0.0, 0.0), None), (&[1], Vec3::new(3.6, 8.0, 0.0), Some(1)), (&[0, 1], Vec3::new(14.0, 6.0, 17.0), Some(0)), (&[0, 1], Vec3::new(-8.0, 9.0, 2.0), Some(1))] {
+            let mut w = world(crate::garden::nest::level(), players, |w| w.face_boss(0));
+            while w.talk.is_none() {
+                assert!(w.tick < 600);
+                w.step([w.bot(0), w.bot(1)]);
+            }
+            assert_eq!(w.told, [Scene::Boss(Place::Roof)]);
+            w.talk = None;
+            let b = w.level.floor_mut().boss.as_mut().unwrap();
+            (b.phase, b.shield, b.hp) = (9, 0, 1.0);
+            let c = hill::center(b);
+            b.pos = c + from + Vec3::Y * 1.8;
+            let at = b.pos;
+            for (i, p) in w.players.iter_mut().enumerate() {
+                let Some(p) = p else { continue };
+                p.seat(landing(w.level.floor.as_ref().unwrap().boss.as_ref().unwrap()).with_y(RADIUS), Vec3::X);
+                if down == Some(i) {
+                    p.enter_bubble();
+                    w.heroes[i].hp = 0.0;
+                }
+            }
+            assert!(w.strike_boss(1e6, None, at));
+            let (mut fell, mut hush, mut lights, mut last, mut after) = (0, vec![], vec![], None, 0);
+            for n in 0..6000 {
+                let Some(talk) = &w.talk else { break };
+                assert_eq!(talk.scene, Scene::Won(Place::Roof));
+                fell += u32::from(w.falling().is_some());
+                assert!(w.falling().is_none() || talk.hush().is_none());
+                if w.falling().is_none() {
+                    let b = w.level.floor.as_ref().unwrap().boss.as_ref().unwrap();
+                    let far = (b.pos - c).with_y(0.0).length();
+                    assert!(b.pos == b.prev_pos && b.pos.y == 1.8 && far > hill::TOWER[0] + 2.0 && far < hill::CORE - 2.0, "{players:?} {:?}", b.pos - c);
+                    let level = &w.level;
+                    assert!(w.players.iter().flatten().all(|p| p.active() && p.ground.is_some() && level.firm(p.pos - Vec3::Y * RADIUS) && (4.0..7.0).contains(&(p.pos - b.pos).with_y(0.0).length())));
+                    assert!(w.shots.is_empty() && w.heroes.iter().all(|h| h.hp > 0.0));
+                    after += u32::from(talk.over());
+                }
+                if talk.wait > 0 && let Some(t) = talk.hush() {
+                    hush.push(t);
+                    // 침묵이 흐르는 동안 둘은 땅에 나란히 있다.
+                    let feet: Vec<Vec3> = w.players.iter().flatten().map(|p| p.pos).collect();
+                    assert!(t == 0 || w.players.iter().flatten().all(|p| p.ground.is_some()) && feet.iter().all(|f| f.distance(feet[0]) < 1.5));
+                    lights.push(w.lamp());
+                }
+                last = (talk.wait == 0).then(|| talk.line()).or(last);
+                w.step([if n % 2 == 0 { JUMP } else { Input::IDLE }; 2]);
+            }
+            assert!(w.talk.is_none() && w.lamp() == 1.0);
+            assert_eq!(last.map(|l| (l.who, l.text)), Some((Speaker::Boss(Place::Roof), "그물은 그 뒤에 쳤어.")));
+            assert_eq!((fell, hush, after), (FALL, (0..BEAT).collect(), AFTER));
+            let dips = lights.windows(3).filter(|l| l[1] < 0.2 && l[1] < l[0] && l[1] <= l[2]).count();
+            assert_eq!((dips, lights[0], lights[BEAT as usize - 1]), (2, 1.0, 1.0));
+        }
+    }
+}

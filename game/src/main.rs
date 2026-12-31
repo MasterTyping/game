@@ -775,7 +775,11 @@ impl App {
         // 문을 지나는 동안에는 규칙이 멈춰도 걷고, 이야기하거나 능력을 배우는 동안에는 땅에 선 채 숨 쉬고 기뻐한다.
         let paused = self.world.paused() && !self.world.strolling();
         let glad = self.world.cheering();
+        // 줄 끊기는 소리에 두 등이 가물거리면 둘 다 무릎이 꺾인다. 막 깨어났을 때에도 아직 일어서지 않았다.
+        let sag = self.world.bedside().is_some() || self.world.talk.as_ref().and_then(|t| t.hush()).is_some_and(|t| t >= SNAP);
         for (i, animator) in self.animators.iter_mut().enumerate() {
+            animator.human = self.world.place() == Place::Roof;
+            animator.sag = sag;
             if let Some(p) = &self.world.players[i] {
                 if self.world.paused() {
                     // 멈추는 동안 막아 둔 쿨타임을 휘두른 것으로 세지 않는다. 문을 지나 걷는 동안에도 막혀 있다.
@@ -792,7 +796,6 @@ impl App {
                 }
                 // 상자는 1P만 든다.
                 let carrying = i == 0 && self.world.level.crates.iter().any(|c| c.held);
-                animator.human = self.world.place() == Place::Roof;
                 animator.tick(&self.casts[i], p, carrying, won);
             }
         }
@@ -1277,6 +1280,9 @@ fn track(world: &World) -> Track {
     }
 }
 
+/// 너새의 말이 끊긴 뒤 줄 끊기는 소리가 들리는 틱.
+const SNAP: u32 = 40;
+
 fn effects(before: &Before, world: &World) -> Vec<Effect> {
     let now = Before::of(world);
     let mut heard = vec![];
@@ -1300,6 +1306,8 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
             Speaker::Shadow | Speaker::Boss(Place::Heart) => 3,
             Speaker::Princess | Speaker::Boss(Place::Throne) => 5,
             Speaker::Boss(_) => 4,
+            Speaker::Seogi => 6,
+            Speaker::Gatekeeper => 7,
             Speaker::Peddler(Place::Clock) => 7,
             Speaker::Peddler(Place::Crystal) => 8,
             Speaker::Peddler(Place::Heart) => 9,
@@ -1307,6 +1315,13 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
             Speaker::Peddler(_) => 6,
         }));
     }
+    // 너새의 말이 끊긴 사이에 바람이 불고, 줄이 끊기고, 두 사람의 무릎이 바닥에 닿는다.
+    heard.extend(match world.talk.as_ref().and_then(|t| t.hush()) {
+        Some(1) => Some(Effect::Cast(sim::spell::Spell::Gust)),
+        Some(SNAP) => Some(Effect::Snap),
+        Some(t) if t == SNAP + 14 => Some(Effect::Land(1)),
+        _ => None,
+    });
     if (now.menu, now.sheet, now.bag) != (before.menu, before.sheet, before.bag) {
         heard.push(Effect::Select);
     }
@@ -1443,8 +1458,8 @@ fn main() {
     #[cfg(feature = "steam")]
     let steam = steamworks::Client::init().inspect_err(|e| eprintln!("Steam 없이 시작합니다: {e}")).ok();
     let mut world = World::new(level());
-    // 시험 방과 새로 짓는 층에는 이야기가 없다.
-    world.story = !matches!(world.place(), Place::Rooms | Place::Roof);
+    // 시험 방에는 이야기가 없다.
+    world.story = world.place() != Place::Rooms;
     if matches!(world.place(), Place::Heart | Place::Throne) {
         // 이 두 층은 바람, 불, 물을 모두 얻은 뒤에만 들어올 수 있다.
         [sim::rpg::GUST, sim::rpg::FLAME, sim::rpg::TIDE].into_iter().for_each(|w| world.party.own(w));

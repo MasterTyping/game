@@ -90,7 +90,15 @@ pub fn fall(b: &Boss, fell: f32) -> f32 {
 pub fn pose(b: &Boss, m: &Moves, h: &mut Hands) {
     let (clock, now) = (m.clock / DT, m.since / DT);
     match way(b) {
-        Way::Calm => calm(m, h),
+        // 말을 거는 동안에는 던지려던 것을 멈추고 선다. 진 다음에는 주저앉은 그대로다.
+        _ if m.talk && b.hp > 0.0 => calm(m, h),
+        Way::Calm => {
+            calm(m, h);
+            if b.hp <= 0.0 {
+                // 공중에서 졌으면 날개로 내려온다.
+                soar(b, m, h, |_| true);
+            }
+        }
         Way::Stand => {
             strike(h, [0.0; 3], |late| moves::stand(clock - late));
             soar(b, m, h, |_| true);

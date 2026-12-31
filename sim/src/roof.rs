@@ -359,6 +359,12 @@ fn camp(at: Vec3) -> Vec3 {
     at - Vec3::new(1.4, 0.0, 1.0)
 }
 
+/// 이정표가 선 자리. 다시 시작한 사람의 등 뒤가 아니라 길의 안쪽 옆에 세워 카메라를 막지 않는다.
+pub fn shrine(n: usize, at: Vec3) -> Vec3 {
+    let village = [Vec3::new(9.9, 0.0, -5.1), spot(14.6, 305.0, at.y), spot(14.6, 434.0, at.y), spot(14.6, 546.0, at.y)];
+    village.into_iter().chain(gutter::lanterns()).chain(loft::lanterns()).chain(flyer::lanterns()).chain(ridge::lanterns()).chain([at + Vec3::new(-3.0, 0.0, 3.4)]).nth(n).unwrap_or(at)
+}
+
 pub(crate) fn level() -> Level {
     let mut l = Level::rooms(Place::Roof, &SPANS, SPANS[5][1]);
     let v = Vec3::new;

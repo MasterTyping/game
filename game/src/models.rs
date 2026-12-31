@@ -741,8 +741,8 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
     let middle = (west + east) / 2.0;
     // 물에 잠긴 무도회장에서는 연잎 위가 바닥이다.
     let ground = floor.boss.as_ref().filter(|b| b.kind == Place::Crystal).map_or(floor.stage.ground(), sim::crystal::ballroom::ground);
-    // 진 뒤에도 할 말이 남아 있으면 서 있다. 원소 도둑은 그 자리에 남고, 아리는 출구까지 함께 있다가 엔딩의 자리로 간다.
-    let staying = floor.place == Place::Heart || floor.place == Place::Throne && world.finished.is_none() || world.falling().is_some() || world.talk.as_ref().is_some_and(|t| matches!(t.scene, Scene::Won(_)));
+    // 진 뒤에도 할 말이 남아 있으면 서 있다. 원소 도둑과 너새는 그 자리에 남고, 아리는 출구까지 함께 있다가 엔딩의 자리로 간다.
+    let staying = matches!(floor.place, Place::Heart | Place::Roof) || floor.place == Place::Throne && world.finished.is_none() || world.falling().is_some() || world.talk.as_ref().is_some_and(|t| matches!(t.scene, Scene::Won(_)));
     let standing = floor.boss.as_ref().filter(|b| (b.hp > 0.0 || staying) && (floor.place != Place::Roof || sim::garden::nest::here(world)));
     // 빛은 깊이를 남기지 않는다. 보스의 표시와 먹구름, 바닥을 훑는 것, 날아오는 것의 차례로 그려야 맞는 것이 덮이지 않는다.
     if let Some(boss) = standing {
@@ -1311,7 +1311,7 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
         // 방금 켜진 뒤 지난 틱. 이어 하는 판에서는 다 켜져 있다.
         let age = || world.notices.iter().rev().find(|n| n.event == Event::Saved && n.pos.distance(at + Vec3::Y * 2.0) < 0.5).map_or(60.0, |n| (world.tick - n.tick) as f32 + t);
         if old {
-            let at = roof::shrine(i, at);
+            let at = sim::roof::shrine(i, at);
             // 너새의 무대의 등롱은 딛고 선 지붕과 함께 떨어진다.
             let down = if floor.room(at) == sim::garden::nest::ROOM { roof::crown::west(world) } else { Some(0.0) };
             if let Some(down) = down {
