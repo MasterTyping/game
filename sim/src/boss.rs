@@ -873,9 +873,10 @@ impl World {
             };
             p.stun = p.stun.max(2);
             p.invulnerable = p.invulnerable.max(HELD_GRACE);
-            (p.vel.x, p.vel.z) = (0.0, 0.0);
+            // 너새의 그물은 사람을 끌고 가며 턱에서도 함께 내려간다. 수정 덫은 움직이지 않는다.
+            (p.vel.x, p.vel.z) = (q.vel.x, q.vel.z);
             // 곁에 선 동료가 아니라 붙들린 사람을 감싼다.
-            q.pos = p.pos.with_y(q.pos.y);
+            q.pos = if q.vel == Vec3::ZERO { p.pos.with_y(q.pos.y) } else { p.pos };
             q.prev_pos = q.pos;
         }
         for p in self.players.iter_mut().flatten().filter(|p| p.active() && p.dash == 0 && p.hook.is_none()) {

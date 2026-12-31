@@ -1489,6 +1489,9 @@ impl World {
         let pressed = input.jump && !p.held.jump;
         p.jump_buffer = if pressed { GRACE_TICKS } else { p.jump_buffer.saturating_sub(1) };
         let control = if p.stun > 0 {
+            if pressed && let Some(floor) = &mut self.level.floor {
+                garden::nest::wriggle(floor, i);
+            }
             p.stun -= 1;
             p.jump_buffer = 0;
             Input::default()
