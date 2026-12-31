@@ -256,7 +256,7 @@ mod tests {
     /// 혼자든 둘이든 처음부터 끝까지 가면 깨어난 말부터 차례로 한 번씩만 나오고, 서기는 첫 방에만 서 있다.
     #[test]
     fn the_road_tells_its_story_once_and_in_order() {
-        let order: Vec<Scene> = [Scene::Enter(Place::Roof)].into_iter().chain((0..SIGHTS.len()).map(|n| Scene::Sight(Place::Roof, n))).collect();
+        let order: Vec<Scene> = [Scene::Enter(Place::Roof)].into_iter().chain((0..SIGHTS.len()).map(|n| Scene::Sight(Place::Roof, n))).chain([Scene::Boss(Place::Roof), Scene::Won(Place::Roof)]).collect();
         std::thread::scope(|s| {
             for players in [&[0][..], &[1], &[0, 1]] {
                 let order = &order;
