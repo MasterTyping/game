@@ -3,16 +3,23 @@
 //! 덮개마다 그 층의 식구가 놓지 않는 밧줄이 매였다. 지면 밧줄을 놓아 덮개가 떨어지고, 첫 덮개의 밧줄은 두레박도 붙들고 있었다.
 
 use std::f32::consts::{PI, TAU};
+use std::sync::LazyLock;
 
 use glam::{Mat4, Quat, Vec3};
 use sim::World;
+use sim::boss::Boss;
 use sim::castle::Place;
+use sim::folk::Who;
+use sim::tale::HANDS;
 use sim::well::{AXIS, BENCH, BUCKET, BUNK, CROWN, FALL, INNER, LANDING, LEAF, LEAVES, LIFT, LOGS, PILE, POT, RIM, SINK, STALL, STOREY, SUN, TABLE, TAUT, WALL, WIDE, balcony, lamps, peg, spot, turn};
 
+use crate::dangmok;
 use crate::devices;
+use crate::folk::{kit, read};
 use crate::hall::{Lamp, Mood};
 use crate::models::{hex, instance, random};
-use crate::render::{EARTH, GLOW, Instance, PLAIN};
+use crate::puppet::{Hands, Look, Pose, Stage};
+use crate::render::{DRY, EARTH, GLOW, Instance, PLAIN};
 use crate::roof::{FLAME, RIDGES, put};
 use crate::shapes::Shape::{self, *};
 use crate::sound::{HISS, Note, TAIKO, WOOD};
@@ -262,6 +269,53 @@ pub fn daylight(world: &World, t: f32, mood: &mut Mood, lamps: &mut Vec<Lamp>) {
         let at = AXIS + Vec3::Y * (CROWN - 14.0 - STOREY * n as f32) + turn(SUN) * Vec3::X * (WALL - LEAF * (n + 1) as f32);
         lamps.push(Lamp { at, radius: 44.0, color: Vec3::new(1.0, 0.86, 0.70) * 190.0 * open, seed: 0.0 });
     }
+}
+
+/// 종추를 내준 당목의 몸과, 편 왼손의 손바닥 위. 자리는 기본 자세의 모형 좌표다.
+const UNARMED: [Shape; 5] = [DangmokHead, Dangmok, DangmokGear, DangmokHammer, DangmokPlates];
+const PALM: Vec3 = Vec3::new(-1.03, 0.66, 0.18);
+
+/// 진 뒤 종추를 내미는 손이 다 나온 정도. 내밀지 않으면 없다.
+fn giving(b: &Boss) -> Option<f32> {
+    (b.act == HANDS && b.hp <= 0.0).then(|| (b.ticks as f32 / 26.0).min(1.0)).map(|x| x * x * (3.0 - 2.0 * x))
+}
+
+/// 무릎을 꿇은 채 왼손을 앞으로 펴고 고개를 든다.
+pub fn offer(b: &Boss, h: &mut Hands) {
+    const REACH: &str = include_str!("../assets/folk/dangmok-give.txt");
+    static GIVE: LazyLock<Pose> = LazyLock::new(|| read(&kit(Who::Dangmok).bones, REACH, |joint, by| Some((joint.to_owned(), by))));
+    if let Some(out) = giving(b) {
+        h.pose = h.pose.mix(&GIVE, out);
+    }
+}
+
+/// `first`부터 그린 몸에서 허리의 종추를 떼고, 펴 든 왼손에 가로로 얹는다.
+pub fn hand_over(s: &mut Stage, b: &Boss, look: &Look, first: usize) {
+    if giving(b).is_none() {
+        return;
+    }
+    let body = s.out.split_off(first);
+    s.out.extend(body.into_iter().filter(|i| i.shape != DangmokClapper as u32));
+    let palm = look.spot("HandL", PALM);
+    let across = b.facing.cross(Vec3::Y).normalize_or(Vec3::X);
+    // 모형의 추는 못에서 아래로 늘어진다. 가운데가 손바닥에 놓이게 눕힌다.
+    let lay = Quat::from_rotation_arc(Vec3::NEG_Y, across);
+    s.out.push(instance(WellClapper, palm - lay * Vec3::new(0.0, -1.15, 0.14), lay, Vec3::ONE, Vec3::ONE.extend(1.0), PLAIN));
+}
+
+/// 이긴 뒤 상 뒤에 무릎을 꿇고 앉은 당목. 종추는 내주고 없다. 가까이 온 사람 쪽으로 고개를 돌린다.
+pub fn seated(s: &mut Stage, feet: Vec3, near: Option<Vec3>, time: f32) {
+    let mut h = Hands { bones: &kit(Who::Dangmok).bones, pose: dangmok::stance("kneel").clone(), rates: [0.0; 2] };
+    let breath = (time * 1.6).sin();
+    h.size("Chest", 1.0 + breath * 0.004, 1.0 + breath * 0.006, 1.0 + breath * 0.008);
+    // 졌을 때와 같은 자세에서 고개를 들고 허리를 폈다. 몸은 +z를 본다.
+    let to = near.map_or(Vec3::Z * 9.0, |p| p - feet);
+    let side = (to.x.atan2(to.z)).clamp(-0.9, 0.9).to_degrees() * ((6.0 - to.length()) / 2.5).clamp(0.0, 1.0);
+    for (joint, up, part) in [("Chest", 7.0 + breath * 0.4, 0.15), ("Neck", 6.0, 0.35), ("Head", 11.0 - breath * 0.4, 0.5)] {
+        h.turn(joint, up, side * part, 0.0);
+    }
+    let at = Mat4::from_rotation_translation(Quat::from_rotation_y(PI), feet + Vec3::Y * dangmok::HIGH);
+    Look::new(h.bones, &h.pose, [0.0; 2], at).coat(s, &UNARMED, Vec3::ONE, (PLAIN, DRY));
 }
 
 /// 처진 밧줄.

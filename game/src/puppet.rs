@@ -359,7 +359,7 @@ impl Role {
             Role::Neosae => neosae::pose(b, m, h),
             Role::Dangmok => {
                 dangmok::pose(b, m, h);
-                dangmok::offer(b, h);
+                crate::well::offer(b, h);
             }
         }
     }
@@ -376,7 +376,7 @@ impl Role {
             Role::Dangmok => {
                 let first = s.out.len();
                 dangmok::draw(s, b, look);
-                dangmok::hand_over(s, b, look, first);
+                crate::well::hand_over(s, b, look, first);
             }
         }
     }

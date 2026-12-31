@@ -1223,7 +1223,7 @@ fn friends(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, troupe: &Troupe, worl
             Speaker::Boss(Place::Belfry) => {
                 let people = world.players.iter().flatten().map(|p| p.pos);
                 let near = people.min_by(|a, b| a.distance(folk.pos).total_cmp(&b.distance(folk.pos)));
-                crate::dangmok::seated(&mut Stage { out, bones }, folk.pos, near, time);
+                crate::well::seated(&mut Stage { out, bones }, folk.pos, near, time);
             }
             Speaker::Boss(_) => heart::friend(&mut Stage { out, bones }, troupe, folk.pos + Vec3::Y * 2.2, 0.85, time, true),
             Speaker::Princess => heart::freed(&mut Stage { out, bones }, troupe, folk.pos, time, true),
