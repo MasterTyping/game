@@ -273,7 +273,7 @@ pub fn daylight(world: &World, t: f32, mood: &mut Mood, lamps: &mut Vec<Lamp>) {
 
 /// 종추를 내준 당목의 몸과, 편 왼손의 손바닥 위와, 허리에 찬 종추의 가운데. 자리는 기본 자세의 모형 좌표다.
 const UNARMED: [Shape; 5] = [DangmokHead, Dangmok, DangmokGear, DangmokHammer, DangmokPlates];
-const PALM: Vec3 = Vec3::new(-0.80, 0.70, 0.24);
+const PALM: Vec3 = Vec3::new(-0.88, 0.70, 0.24);
 const CLAPPER: Vec3 = Vec3::new(-0.33, 0.51, -0.34);
 
 /// 진 뒤 종추를 내미는 손이 다 나온 정도. 내밀지 않으면 없다.
