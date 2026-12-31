@@ -8,7 +8,7 @@ use sim::keep::{AXIS, CELLAR, DOOR, beside, turn};
 use sim::level::Switch;
 
 use super::{bored, panels, paved};
-use crate::glass::{props, rail};
+use crate::glass::{along, beam, rail};
 use crate::hall::{Lamp, Mood};
 use crate::render::Instance;
 use crate::roof::put;
@@ -30,7 +30,7 @@ fn chamber(out: &mut Vec<Instance>, [[west, east], [north, south]]: [[f32; 2]; 2
             put(out, if (n + k) % 2 == 0 { GlaPlank0 } else { GlaPlank1 }, c + Vec3::new(x, high + 0.05, at), Quat::from_rotation_y(std::f32::consts::FRAC_PI_2) * Quat::from_rotation_z(std::f32::consts::PI), Vec3::new((south - north) / 2.0, 1.0, 2.2));
         }
         if n % 3 == 1 {
-            crate::glass::beam(out, c + Vec3::new(x, high - 0.15, north), c + Vec3::new(x, high - 0.15, south), 1.0);
+            beam(out, c + Vec3::new(x, high - 0.15, north), c + Vec3::new(x, high - 0.15, south), 1.0);
         }
     }
 }
@@ -40,7 +40,13 @@ pub fn decor(out: &mut Vec<Instance>) {
     let c = AXIS[CELLAR];
     paved(out, &SPIRAL, HALF[0]);
     rail(out, &beside(&SPIRAL, HALF[0] - 0.1));
-    props(out, &SPIRAL, HALF[0], 3.2, 0.0);
+    // 디딤길은 벽에 박은 짧은 도리에 얹혔다. 기둥을 세우면 밑의 바퀴를 뚫고 내려온다.
+    for (at, _) in along(&SPIRAL, 2.2).into_iter().filter(|(p, _)| p.y > 1.0) {
+        let outward = (at - c - WELL).with_y(0.0).normalize();
+        let under = at - Vec3::Y * 0.5;
+        beam(out, under - outward * (HALF[0] - 0.1), under + outward * 2.2, 1.0);
+        beam(out, under - outward * 0.5, under + outward * 1.9 - Vec3::Y * 1.6, 0.7);
+    }
     for n in 0..4 {
         for k in 0..8 {
             let (a, y) = (45.0 * k as f32, 10.0 * n as f32);
@@ -80,7 +86,10 @@ pub fn gear(_: &mut Vec<Instance>, _: &World, _: &Switch, _: Option<f32>, _: f32
 pub fn mood(_: &World, _: f32, _: &mut Mood, _: &mut Vec<Lamp>) {}
 
 /// 방의 구역 밖에 보이는 것. `decor`와 달리 방의 자리에서 잘리지 않는다. 아성의 벽과 갱과 밧줄은 `keep::surround`가 이미 그린다.
-pub fn beyond(_: &mut Vec<Instance>) {}
+pub fn beyond(out: &mut Vec<Instance>) {
+    // 깔린 돌판 밑의 다진 흙. 계단 밑과 굴의 어귀에서 허공이 보이지 않게 한다.
+    put(out, VilYard, AXIS[CELLAR] + WELL - Vec3::Y * 0.12, Quat::IDENTITY, Vec3::new(1.2, 1.0, 1.2));
+}
 
 /// `Event::Cue(8 * 4 + n)`의 소리.
 pub const SOUNDS: [super::Sound; 8] = [super::QUIET; 8];

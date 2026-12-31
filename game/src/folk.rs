@@ -422,6 +422,7 @@ impl Folk {
             self.wanted[KEEP] = world.place() == Place::Keep;
             // 당목은 종탑의 보스이고, 숙소의 놋쇠도 그 몸이다.
             self.wanted[Who::Dangmok as usize] = world.place() == Place::Belfry;
+            self.wanted[Who::Greng as usize] = world.place() == Place::Keep;
         }
         for (kin, slot) in CAST.iter().zip(&mut self.actors) {
             let Some(s) = world.folk.iter().find(|s| s.who == kin.who) else {

@@ -1552,7 +1552,7 @@ pub fn actors(
         (ghost.dash, ghost.launched, ghost.pounding, ghost.sliding, ghost.hook) = (0, 0, false, None, None);
         let first = out.len();
         player(&mut out, &mut bones, world, (1 - i, &ghost), t, &casts[1 - i], (&animators[1 - i], &forms[1 - i], lanterns));
-        keep::shaded(&mut out[first..], &stand, world.tick);
+        keep::shaded(&mut out, first, &stand, world.tick);
     }
     // 반투명한 것은 불투명한 것을 모두 그린 뒤에 그린다. 막은 버블보다 나중이다.
     shots(&mut out, world, rings, t);

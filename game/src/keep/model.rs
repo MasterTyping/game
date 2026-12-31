@@ -1,15 +1,19 @@
 //! 방3 "모형 성"의 모습. 자리와 규칙은 `sim::keep::model`, 모형은 `assets/scans/kee_model.py`가 정한다.
 // shortcut: 벽도 탁자도 물건도 규칙의 상자를 돌벽과 널로 싼 것이다, D 갈래가 `kee_model`의 모형으로 바꾼다
 
-use glam::Vec3;
+use std::f32::consts::PI;
+
+use glam::{Quat, Vec3};
 use sim::World;
-use sim::keep::MODEL;
+use sim::keep::{MODEL, SPANS, turn};
 use sim::level::{Level, Switch};
 
 use super::{blocks, clad, paved};
 use crate::hall::{Lamp, Mood};
 use crate::render::Instance;
-use crate::shapes::Shape;
+use crate::glass::beam;
+use crate::roof::put;
+use crate::shapes::Shape::{self, *};
 
 /// 이 방의 모형. 차례는 `Shape`의 제 칸과 같다.
 pub const PARTS: &[(Shape, &str)] = &[];
@@ -41,7 +45,39 @@ pub fn gear(_: &mut Vec<Instance>, _: &World, _: &Switch, _: Option<f32>, _: f32
 pub fn mood(_: &World, _: f32, _: &mut Mood, _: &mut Vec<Lamp>) {}
 
 /// 방의 구역 밖에 보이는 것. `decor`와 달리 방의 자리에서 잘리지 않는다. 아성의 벽과 갱과 밧줄은 `keep::surround`가 이미 그린다.
-pub fn beyond(_: &mut Vec<Instance>) {}
+pub fn beyond(out: &mut Vec<Instance>) {
+    // 모형 성이 든 큰 광. 헌 돌벽과 들보, 널 지붕이 방을 덮는다.
+    // shortcut: 네모난 광의 벽에 아성의 둥근 벽 조각을 세웠다, D 갈래가 제 벽으로 바꾼다
+    let [west, east] = [SPANS[MODEL][0] - 6.0, SPANS[MODEL][1] + 6.0];
+    let [north, south] = [-42.0, 42.0];
+    let stand = |out: &mut Vec<Instance>, at: Vec3, a: f32, n: usize| {
+        for tier in 0..2 {
+            let y = Vec3::Y * (14.0 * tier as f32 - 1.0);
+            put(out, [KeeWall0, KeeWall1, KeeWall3, KeeWall2][(n * 3 + tier) % 4], at + y - turn(a) * Vec3::X * 34.0, turn(a), Vec3::ONE);
+        }
+        put(out, KeePier, at - turn(a) * Vec3::X * 34.0 + turn(a + 90.0) * Vec3::X * 5.9 - Vec3::Y, turn(a), Vec3::new(1.0, 2.0, 1.0));
+    };
+    let count = ((east - west) / 11.6).ceil();
+    for n in 0..count as usize {
+        let x = west + (east - west) * (n as f32 + 0.5) / count;
+        stand(out, Vec3::new(x, 0.0, north), 90.0, n);
+        stand(out, Vec3::new(x, 0.0, south), 270.0, n + 2);
+        beam(out, Vec3::new(x + 5.8, 25.6, north), Vec3::new(x + 5.8, 25.6, south), 2.6);
+        for z in [north, south] {
+            beam(out, Vec3::new(x + 5.8, 17.0, z), Vec3::new(x + 5.8, 25.2, z * 0.78), 1.8);
+        }
+        for k in 0..24 {
+            let z = north + (south - north) * (k as f32 + 0.5) / 24.0;
+            put(out, if (n + k) % 2 == 0 { GlaPlank0 } else { GlaPlank1 }, Vec3::new(x, 26.4, z), Quat::from_rotation_z(PI), Vec3::new(11.7, 1.0, 7.8));
+        }
+    }
+    let count = ((south - north) / 11.6).ceil();
+    for n in 0..count as usize {
+        let z = north + (south - north) * (n as f32 + 0.5) / count;
+        stand(out, Vec3::new(west, 0.0, z), 180.0, n);
+        stand(out, Vec3::new(east, 0.0, z), 0.0, n + 1);
+    }
+}
 
 /// `Event::Cue(8 * 3 + n)`의 소리.
 pub const SOUNDS: [super::Sound; 8] = [super::QUIET; 8];

@@ -31,7 +31,7 @@ BARE = len(v.SLOTS)  # 그림이 없는 칸(`Earth`). 등의 유리가 쓴다
 WALL, OUTER, SHAFT, TALL = 34.0, 37.0, 13.0, 14.0  # `sim::keep`의 벽 안쪽과 바깥쪽, 갱, 벽 한 단의 높이
 BAY = 20.0  # 벽 한 칸의 각
 DOOR = (2.45, 1.95)  # 문의 반폭과 홍예가 시작하는 높이. 꼭대기가 `sim::keep::DOOR`(4.4)다
-LIME = (1.62, 1.56, 1.40)
+LIME = (0.80, 0.77, 0.67)
 INK = (0.10, 0.09, 0.09)
 
 
@@ -79,31 +79,34 @@ def backing(path, low, high, holes=()):
 
 
 def tears(path, low, high, count, free=lambda s, y: True):
-    """줄눈에서 배어 나와 흘러내리다 굳은 석회. 위는 줄눈을 따라 번졌고 밑으로 가늘어지며, 굵은 것은 끝에 고드름이 달렸다."""
+    """줄눈에서 배어 나와 흘러내리다 굳은 석회. 한 줄눈에서 손가락 굵기의 가는 물길이 여럿 나란히 흘러 돌에 붙었고, 길이가 저마다 다르며 밑으로 갈수록 가늘고 흐려진다."""
     total, out = g.run(path)[-1], []
     while len(out) < count:
-        s0, top = g.dice.uniform(0.5, total - 0.5), g.dice.uniform(low + 1.5, high)
-        long, wide = min(g.dice.gamma(2.2, 0.75) + 0.5, top - low - 0.2), g.dice.uniform(0.10, 0.34)
-        if not free(s0, top) or not free(s0, top - long):
+        s0, top = g.dice.uniform(0.5, total - 0.5), g.dice.uniform(low + 1.2, high)
+        many, spread = int(g.dice.integers(4, 11)), g.dice.uniform(0.25, 1.1)
+        if any(not free(s0 + d, y) for d in (-spread, 0, spread) for y in (top, top - 2.5)):
             continue
-        seed, n = int(g.dice.integers(1 << 20)), max(5, round(long / 0.22))
-        t = np.linspace(0, 1, n + 1)
-        fat = wide * (0.35 + 1.3 * np.exp(-t * 7) + 0.45 * (1 - t) + 0.20 * noise(t * long * 2.1, t * 0 + 3, seed)) * (1 - ease(0.82, 1.0, t) * 0.85)
-        way = s0 + 0.10 * noise(t * long * 0.8, t * 0 + 7, seed + 1)
-        deep = 0.055 + 0.055 * np.sqrt(np.clip(1 - t, 0, 1)) + 0.02 * noise(t * long * 3, t * 0, seed + 2)
-        cols = np.array((-0.5, -0.22, 0.22, 0.5))
-        bulge = np.array((-0.05, 1.0, 0.9, -0.05))
-        p = seat(path, way[:, None] + cols * fat[:, None], (top - t * long)[:, None] + 0 * cols, bulge * deep[:, None] + 0.015)
-        k = lambda i, j: i * 4 + j
-        uv = np.stack([np.broadcast_to(cols * wide / 0.9 + s0, (n + 1, 4)), np.broadcast_to((t * long / 1.6)[:, None], (n + 1, 4))], -1)
-        m = smooth(quads(p.reshape(-1, 3), [(k(i, j), k(i + 1, j), k(i + 1, j + 1), k(i, j + 1)) for i in range(n) for j in range(3)], "Plaster", uv.reshape(-1, 2)), 80)
-        face = np.array([np.interp(s0, g.run(path), path[1][:, q]) for q in (0, 1)])
-        if m.n[:, 0].mean(0)[[0, 2]] @ face < 0:
-            m = v.Mesh(m.p[:, ::-1], -m.n[:, ::-1], m.u[:, ::-1], m.m, m.c[:, ::-1])
-        old = g.dice.uniform(0.62, 1.0)
-        m = m.tint(*(old * np.array(LIME) * 0.62))
-        g.blend(m, ease(-0.1, 0.7, g.solid_noise(m.p * (1, 0.25, 1), 1.6, seed)) * 0.55, (0.66, 0.60, 0.46))
-        out.append(m)
+        group, tone = [], g.dice.uniform(0.30, 0.48)
+        for _ in range(many):
+            off = np.clip(g.dice.normal(0, 0.5), -1, 1)
+            long = min((g.dice.gamma(2.2, 0.55) + 0.25) * (1.25 - 0.6 * abs(off)), top - low - 0.1, 4.0)
+            wide, seed, n = g.dice.uniform(0.022, 0.070), int(g.dice.integers(1 << 20)), max(5, round(long / 0.22))
+            t = np.linspace(0, 1, n + 1)
+            fat = wide * (0.35 + 0.65 * (1 - t) ** 0.6 + 0.9 * np.exp(-t * long * 9)) * (1 + 0.35 * noise(t * long * 5, t * 0 + 3, seed))
+            way = np.clip(s0 + off * spread + 0.05 * noise(t * long * 1.3, t * 0 + 7, seed + 1), 0.1, total - 0.1)
+            cols, bulge = np.array((-0.5, 0.0, 0.5)), np.array((-0.02, 0.028, -0.02))
+            p = seat(path, way[:, None] + cols * fat[:, None], np.broadcast_to((top - t * long)[:, None], (n + 1, 3)), bulge * (1 - 0.6 * t[:, None]) + 0.012)
+            k = lambda i, j: i * 3 + j
+            m = smooth(quads(p.reshape(-1, 3), [(k(i, j), k(i + 1, j), k(i + 1, j + 1), k(i, j + 1)) for i in range(n) for j in range(2)], "Plaster", np.zeros(((n + 1) * 3, 2))), 80)
+            m.m = np.full(len(m.p), BARE)  # 그림 없이 제 빛깔만 갖는다. 회벽의 그림은 누레서 석회로 읽히지 않는다
+            face = np.array([np.interp(s0, g.run(path), path[1][:, q]) for q in (0, 1)])
+            if m.n[:, 0].mean(0)[[0, 2]] @ face < 0:
+                m = v.Mesh(m.p[:, ::-1], -m.n[:, ::-1], m.u[:, ::-1], m.m, m.c[:, ::-1])
+            m = m.tint(*(tone * g.dice.uniform(0.8, 1.1) * np.array(LIME)))
+            g.blend(m, ease(-0.1, 0.7, g.solid_noise(m.p * (1, 0.4, 1), 4.0, seed + 9)) * 0.6, (0.60, 0.57, 0.46))
+            g.blend(m, ease(0.25, 1.0, (top - m.p[..., 1]) / long) * 0.75, (0.42, 0.42, 0.36))
+            group.append(m)
+        out.append(join(group))
     return out
 
 
@@ -127,13 +130,17 @@ def ashlar(path, low, high, seed, bare=0.0, holes=(), course=(0.62, 0.98), long=
 
 
 def weathered(m, seed, low):
-    """물때와 위아래의 얼룩. 석회가 흐른 데는 밝게, 새는 데는 어둡게 섞였다."""
-    m = well.stained(join(m), seed, low)
+    """물때와 위아래의 얼룩. 석회가 흐른 데는 밝게, 새는 데는 어둡게 섞였다. 굳은 석회는 제 빛깔을 지킨다."""
+    m = join(m)
+    lime = m.m == BARE
+    own = m.c.copy()
+    m = well.stained(m, seed, low)
     warm = g.solid_noise(m.p, 0.21, seed + 5)
     g.blend(m, ease(-0.2, 0.9, warm) * 0.45, (1.10, 0.98, 0.80))
     pale = g.solid_noise(m.p * (1, 0.12, 1), 0.7, seed + 6)
-    g.blend(m, ease(0.35, 0.9, pale) * 0.6, (1.35, 1.30, 1.18))
+    g.blend(m, ease(0.25, 0.8, pale) * 0.7, (1.45, 1.40, 1.26))
     m.c = np.clip(m.c, 0, 1)
+    m.c[lime] = own[lime]
     return m
 
 
@@ -192,7 +199,7 @@ def wall(kind, r=WALL, inward=True):
     total = g.run(path)[-1]
     m = ashlar(path, 0.0, TALL, seed, (0.08, 0.40, 0.26, 0.16)[kind])
     m += ledge(path, 0.0)
-    m += tears(path, 0.5, TALL - 0.3, (44, 26, 32, 40)[kind])
+    m += tears(path, 0.5, TALL - 0.3, (20, 11, 13, 17)[kind])
     if kind == 0:
         m += sockets(path, 6.4, seed, r, inward)
     if kind == 1:
@@ -219,10 +226,14 @@ def wall(kind, r=WALL, inward=True):
             m.append(beam(at(r - s * 0.34, a, 3.7), at(r - s * 0.34, a, 8.9), 0.30, 0.22, "Oak", at(1, a), 2))
             m += [hung(block(0.09, 0.09, 0.05, "Iron").spin(45, "z").move(0, 0, 0.47), a, y, r, inward) for y in (4.2, 6.1, 8.0)]
     if kind == 3:
-        crack = [(x, 1.0 + 1.35 * k) for k, x in enumerate((-2.0, -1.4, -1.9, -0.7, -0.9, 0.3, 0.1, 1.0, 0.7))]
-        for (x0, y0), (x1, y1) in zip(crack, crack[1:]):
-            long = math.hypot(x1 - x0, y1 - y0)
-            m.append(hung(block(0.10, long * 1.04, 0.05, "Iron").tint(0.10).spin(-math.degrees(math.atan2(x1 - x0, y1 - y0)), "z").move((x0 + x1) / 2, (y0 + y1) / 2, 0.085), 0, 0, r, inward))
+        y = np.linspace(0.9, 12.2, 34)
+        x = 0.26 * (y - 6) + 0.55 * noise(y * 0.7, y * 0, seed) + 0.22 * noise(y * 2.9, y * 0 + 4, seed)
+        gap = 0.075 * np.sin(np.linspace(0.12, 3.0, 34)) * (1 + 0.5 * noise(y * 3, y * 0 + 8, seed)) + 0.008
+        for k in range(33):  # 줄눈을 타고 꺾이며 벌어진 틈
+            rows = [(x[i] + side * gap[i], y[i], 0.10) for i in (k, k + 1) for side in (-1, 1)]
+            q = quads(rows, [(0, 1, 3, 2)], "Rubble", np.zeros((4, 2)))
+            m.append(hung(q.tint(0.05), 0, 0, r, inward))
+        crack = list(zip(x[::4], y[::4]))
         for x, y in crack[1:-1:2]:
             m += [hung(block(1.3, 0.11, 0.06, "Iron").move(x, y, 0.13), 0, 0, r, inward)] + [hung(block(0.10, 0.30, 0.08, "Iron").move(x + s * 0.62, y, 0.12), 0, 0, r, inward) for s in (-1, 1)]
         m.append(hung(v.hoop(0.24, 0.055).move(0, -0.26, 0.22), 6.4, 4.6, r, inward))
@@ -239,7 +250,7 @@ def gate(r=WALL, inward=True):
     m = ashlar(path, -2.0, TALL, seed, 0.10, [(middle, round_(0.42), 0.0, spring + wide + 0.46)])
     m[0] = backing(path, -2.0, TALL, [(middle, round_(0.15), 0.0, spring + wide + 0.2)])
     near = lambda s, y: abs(s - middle) > 3.3 or not -1.0 < y < 5.4
-    m += tears(path, -1.5, TALL - 0.3, 34, near) + ledge(path, 5.9)
+    m += tears(path, -1.5, TALL - 0.3, 15, near) + ledge(path, 5.9)
     m.append(hung(framed(well.flat_path(6), 6, 0, wide, spring, 110), 0, 0, r - 0.06 * (1 if inward else -1), inward))
     return b.sooty(weathered(m, seed + 21, -3), seed + 23, 0.0, 0.22)
 
@@ -258,14 +269,14 @@ def pier():
         y, k = y + tall, k + 1
     m.append(b.hung(stone(2.7, 0.5, 1.7, 90, 0.05, 0.16, 8), 0, 0.22, WALL))
     front = (np.array([(WALL - 0.66, -0.85), (WALL - 0.66, 0.85)]), np.array([(-1.0, 0.0), (-1.0, 0.0)]))
-    m += tears(front, 0.4, TALL - 0.4, 5)
+    m += tears(front, 0.4, TALL - 0.4, 3)
     return weathered(m, 7401, -1)
 
 
 def lining():
     """갱의 속벽 45도. 반지름 13, 높이 10. 밧줄에 닳은 골과 오래 흐른 물의 석회."""
     path = curved(SHAFT, 22.7, True)
-    m = ashlar(path, 0.0, 10.0, 7500, 0.18, (), (0.5, 0.8), (0.8, 1.7)) + tears(path, 0.3, 9.8, 26)
+    m = ashlar(path, 0.0, 10.0, 7500, 0.18, (), (0.5, 0.8), (0.8, 1.7)) + tears(path, 0.3, 9.8, 7)
     return b.sooty(weathered(m, 7521, 1), 7523, 0.0, 0.2)
 
 
@@ -330,7 +341,7 @@ def curb(k):
 def panel(kind):
     """곧은 돌벽 한 폭. 폭 4.0, 높이 4.4이고 z를 본다. 굴과 지하실의 벽이다."""
     path = straight(4.08, 0.0)
-    m = ashlar(path, -0.2, 4.4, 7740 + kind, (0.12, 0.42)[kind], (), (0.45, 0.75), (0.7, 1.5)) + tears(path, 0.1, 4.2, (9, 5)[kind])
+    m = ashlar(path, -0.2, 4.4, 7740 + kind, (0.12, 0.42)[kind], (), (0.45, 0.75), (0.7, 1.5)) + tears(path, 0.1, 4.2, (1, 0)[kind])
     if kind:
         m += [beam((x, -0.2, 0.16), (x, 4.4, 0.16), 0.26, 0.24, "Oak", (0, 0, 1), 2) for x in (-1.35,)]
     return b.sooty(weathered(m, 7760 + kind, 0), 7770 + kind, 0.0, 0.3)
@@ -364,7 +375,7 @@ def portal():
     path = straight(8.4, 0.0)
     round_ = lambda y: half + 0.42 if y < spring else math.sqrt(max((half + 0.42) ** 2 - (y - spring) ** 2, 0))
     m = ashlar(path, -0.4, 6.6, 7820, 0.15, [(4.2, round_, 0.0, spring + half + 0.46)], (0.5, 0.85), (0.8, 1.7), lambda s: 6.2 - 0.5 * abs(math.sin(s * 1.7)))
-    m += tears(path, 0.2, 6.0, 12, lambda s, y: abs(s - 4.2) > 3.2 or y > 5.2)
+    m += tears(path, 0.2, 6.0, 5, lambda s, y: abs(s - 4.2) > 3.2 or y > 5.2)
     m.append(framed(well.flat_path(6), 6, 0, half, spring, 90).move(0, 0, 0.06))
     m.append(dark(8.4, 1.6, 0.7, 0, 5.5, -0.46, 0.4))
     m += [dark(1.5, 6.6, 0.7, s * 3.45, 2.9, -0.46, 0.4) for s in (-1, 1)]

@@ -90,9 +90,16 @@ pub fn dry(world: &World) -> bool {
 /// 지금 방의 빛을 고친다.
 pub fn mood(world: &World, t: f32, mood: &mut hall::Mood, glows: &mut Vec<hall::Lamp>) {
     let Some(room) = world.room().filter(|_| world.place() == Place::Keep) else { return };
+    // 갱의 맨 밑까지 보여야 하므로 빗발 속의 안개를 옅게 한다.
+    mood.density *= if room == COURT { 0.42 } else { 0.55 };
     if room != COURT {
         mood.wet = 0.0;
         mood.key *= 0.35;
+    }
+    if matches!(room, MODEL | CELLAR | FOOT) {
+        // 하늘이 없는 방이다. 벌어진 줄눈 뒤는 어둠뿐이고 구름바다도 없다.
+        (mood.weather, mood.shut) = (None, 1.0);
+        mood.mist *= if room == FOOT { 0.55 } else { 0.28 };
     }
     [court::mood, attic::mood, ring::mood, model::mood, cellar::mood, foot::mood][room](world, t, mood, glows);
 }
@@ -189,12 +196,16 @@ pub fn gear(out: &mut Vec<Instance>, world: &World, s: &Switch, age: Option<f32>
     }
 }
 
-/// 혼자일 때 등에서 비친 짝. `out[first..]`에 그려 둔 짝의 몸을 그을음 같은 그늘로 바꾼다.
-pub fn shaded(out: &mut [Instance], stand: &Stand, tick: u32) {
-    let breath = 0.50 + 0.05 * ((tick + stand.feet.x as u32) as f32 * 0.04).sin();
-    for part in out {
+/// 혼자일 때 등에서 비친 짝. `out[first..]`에 그려 둔 짝의 몸을 그을음 같은 그늘로 바꾸고, 허리의 등만 켜 둔다. 갱 건너에서도 그 불로 읽힌다.
+pub fn shaded(out: &mut Vec<Instance>, first: usize, stand: &Stand, tick: u32) {
+    let breath = 0.72 + 0.05 * ((tick + stand.feet.x as u32) as f32 * 0.04).sin();
+    for part in &mut out[first..] {
         part.color = (Vec3::new(0.05, 0.035, 0.03)).extend(part.color.w * breath);
         part.form = LUCENT;
+    }
+    let wick = stand.feet + Vec3::Y * 0.9 + stand.facing.cross(Vec3::Y) * 0.25;
+    for (size, strength) in [(4.2, 0.35), (1.1, 0.9)] {
+        fx::sprite(out, wick, size, (hex(0xffd9a0), strength), (0, 0.0, 0.0));
     }
 }
 
@@ -313,6 +324,7 @@ fn shell(out: &mut Vec<Instance>, room: usize, [low, high]: [f32; 2]) {
             (y, tier) = (y + TALL, tier + 1);
         }
     };
+    let own: &[f32] = match room { COURT => &[66.0, 64.0], RING => &[42.0, 30.0], _ => &[] };
     let mut seams = vec![];
     for (n, [a, y]) in gates.iter().copied().enumerate() {
         let next = gates[(n + 1) % gates.len()][0] + if n + 1 == gates.len() { 360.0 } else { 0.0 };
@@ -329,6 +341,10 @@ fn shell(out: &mut Vec<Instance>, room: usize, [low, high]: [f32; 2]) {
     }
     for [a, y] in gates {
         put(out, KeeGate, base + Vec3::Y * y, turn(a), Vec3::ONE);
+        // 제 방의 문은 `doors`가 그린다. 다른 방의 문은 갱 건너에서 보일 뿐이다.
+        if !own.contains(&y) {
+            put(out, KeeDoor, base + sim::keep::around(WALL[0], a, y), facing(-(turn(a) * Vec3::X)), Vec3::ONE);
+        }
     }
     for a in seams {
         for n in 0..((high - low) / TALL).round() as usize {
@@ -379,7 +395,7 @@ fn shaft(out: &mut Vec<Instance>, room: usize) {
         put(out, KeeRim, at + Vec3::Y * (FLOORS[1] - 0.2), turn(45.0 * k as f32 + 9.0), Vec3::ONE);
     }
     // 고리 방의 바닥. 갱의 테까지 남아 있다.
-    for (size, down) in [(1.0, 0.0), (0.78, 0.06), (0.62, 0.12)] {
+    for (size, down) in [(1.0, 0.0), (0.78, 0.06), (0.62, 0.12), (0.56, 0.34)] {
         ledge(out, at + Vec3::Y * (FLOORS[1] - down), size);
     }
 }

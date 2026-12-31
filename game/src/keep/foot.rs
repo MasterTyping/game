@@ -93,3 +93,13 @@ pub fn cue(_: &mut Vec<Instance>, _: Vec3, _: u8, _: f32, _: u32) {}
 pub const DUEL: [super::Sound; 8] = [super::QUIET; 8];
 
 pub fn struck(_: &mut Vec<Instance>, _: Vec3, _: u8, _: f32, _: u32) {}
+
+/// 사람이 디디는 이 방의 모형. 발밑에 그림이 있는지 재는 시험이 읽는다.
+#[cfg(test)]
+pub const FLOORS: &[Shape] = &[];
+
+/// 길이 지나지만 `decor`에 발판이 없는 자리. 일부러 끊은 데와 `scene`이 그리는 움직이는 발판이다.
+#[cfg(test)]
+pub fn bare(_: Vec3) -> bool {
+    false
+}

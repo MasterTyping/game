@@ -82,12 +82,12 @@ pub(crate) fn camps() -> Vec<Vec3> {
 }
 
 pub(crate) fn lanterns() -> Vec<Vec3> {
-    vec![spot(COURT, 31.6, 319.5, 65.7), spot(COURT, 28.9, 152.0, BANK)]
+    vec![spot(COURT, 31.1, 319.5, 65.7), spot(COURT, 28.9, 152.0, BANK)]
 }
 
 pub(crate) fn lamps() -> Vec<Vec3> {
     let [way, walk, high] = [part(0), part(1), part(3)];
-    [along(way, 8.6, 2.6), along(walk, 8.6, -1.4), along(high, 8.6, -1.3)].concat()
+    [along(way, 8.6, 2.25), along(walk, 8.6, -1.4), along(high, 8.6, -1.3)].concat()
 }
 
 const SHOT: Shot = Shot { back: 9.0, up: 4.4, ahead: 5.0, aim: 1.0, lens: 62.0, solid: true };
@@ -116,8 +116,8 @@ pub(crate) fn level(l: &mut Level) {
     stairs(l, COURT, &LINES, SHOT);
     // 갱 맨 밑의 등을 보고, 건너편 문을 보고, 등 뒤로 온다.
     let (at, out) = door();
-    let (eye, goal) = (at + out * 5.0 + v(0.0, 5.0, 0.0), self::out().0 + v(0.0, 2.0, 0.0));
-    l.floor_mut().reveals.push((COURT, View::Rail { run: [Vec3::ZERO; 2], eye: [eye + out * 13.0 + v(0.0, 4.0, 0.0), at - out * 4.0 + v(0.0, 4.4, 0.0)], look: [c + v(0.0, 40.0, 0.0), goal], lens: 62.0 }));
+    let (eye, goal) = (at + v(0.0, 8.0, 0.0), self::out().0 + v(0.0, 2.0, 0.0));
+    l.floor_mut().reveals.push((COURT, View::Rail { run: [Vec3::ZERO; 2], eye: [eye + out * 19.0, at - out * 4.0 + v(0.0, 4.4, 0.0)], look: [c, goal], lens: 62.0 }));
 }
 
 pub(crate) fn step(w: &mut World) {

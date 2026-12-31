@@ -43,7 +43,7 @@ pub(crate) fn lanterns() -> Vec<Vec3> {
 }
 
 pub(crate) fn lamps() -> Vec<Vec3> {
-    along(&LINES[0][0], 8.6, 1.3)
+    along(&LINES[0][0], 8.6, 2.3)
 }
 
 const SHOT: Shot = Shot { back: 7.0, up: 4.4, ahead: 4.0, aim: 1.0, lens: 62.0, solid: false };

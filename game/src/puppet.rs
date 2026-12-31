@@ -13,7 +13,7 @@ use crate::garden::nest;
 use crate::models::{Rig, glare};
 use crate::render::{GLOW, Instance, PLAIN};
 use crate::shapes::{self, Shape};
-use crate::{ari, dangmok, folk, fx, golem, jekkak, neosae, neosae_moves, palang, thief};
+use crate::{ari, dangmok, folk, fx, golem, greng, jekkak, neosae, neosae_moves, palang, thief};
 
 /// 모형의 원점에서 잰 관절. 모든 관절의 축은 모형의 축과 같아서, 회전을 모형의 x, y, z로 적으면 된다.
 pub struct Bones {
@@ -303,9 +303,10 @@ pub enum Role {
     Ari,
     Neosae,
     Dangmok,
+    Greng,
 }
 
-const ROLES: [Role; 8] = [Role::Palang, Role::Jekkak, Role::Golem, Role::Thief, Role::Cloud, Role::Ari, Role::Neosae, Role::Dangmok];
+const ROLES: [Role; 9] = [Role::Palang, Role::Jekkak, Role::Golem, Role::Thief, Role::Cloud, Role::Ari, Role::Neosae, Role::Dangmok, Role::Greng];
 
 impl Role {
     pub fn of(b: &Boss) -> Self {
@@ -316,6 +317,7 @@ impl Role {
             Place::Throne => Role::Ari,
             Place::Roof => Role::Neosae,
             Place::Belfry => Role::Dangmok,
+            Place::Keep => Role::Greng,
             // 두건이 벗겨지면 꼬마 구름이다.
             _ if b.act >= 20 => Role::Cloud,
             _ => Role::Thief,
@@ -332,6 +334,7 @@ impl Role {
             Role::Ari => shapes::ARI,
             Role::Neosae => shapes::NEOSAE,
             Role::Dangmok => shapes::PACKS[Who::Dangmok as usize][0].0,
+            Role::Greng => shapes::PACKS[Who::Greng as usize][0].0,
         }
     }
 
@@ -345,6 +348,7 @@ impl Role {
             Role::Ari => ari::SWAYS,
             Role::Neosae => neosae_moves::SWAYS,
             Role::Dangmok => folk::DANGMOK,
+            Role::Greng => &[],
         }
     }
 
@@ -358,6 +362,7 @@ impl Role {
             Role::Ari => ari::pose(b, m, h),
             Role::Neosae => neosae::pose(b, m, h),
             Role::Dangmok => dangmok::pose(b, m, h),
+            Role::Greng => greng::pose(b, h),
         }
     }
 
@@ -371,6 +376,7 @@ impl Role {
             Role::Ari => ari::draw(s, b, look, time),
             Role::Neosae => neosae::draw(s, b, look, time),
             Role::Dangmok => dangmok::draw(s, b, look),
+            Role::Greng => greng::draw(s, b, look),
         }
     }
 }
