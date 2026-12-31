@@ -111,13 +111,15 @@ pub(crate) fn level(l: &mut Level) {
     l.switch(SwitchKind::Orb(Skill::Earth), ORBS[1], spot(COURT, 24.0, 160.0, BANK + 1.3));
     // 턱의 밑과 물린 방의 속에서는 낮게 따라간다.
     l.shot(c + v(-21.5, 55.0, -30.0), c + v(5.0, 76.0, -15.5), View::Chase { way: Way::Stairs(&LINES), shot: Shot { back: 4.8, up: 2.2, ahead: 4.0, aim: 1.2, solid: false, ..SHOT } });
-    super::doorway(l, &LINES, door());
+    // 들어온 문은 벽 밖이 하늘이라, 첫 몇 걸음은 눈이 문 안에 들게 바짝 따라간다.
+    let near = Shot { back: 4.4, up: 2.0, ahead: 5.0, aim: 1.2, ..SHOT };
+    l.shot(door().0 - v(8.0, 2.0, 8.0), door().0 + v(8.0, 5.0, 8.0), View::Chase { way: Way::Stairs(&LINES), shot: near });
     super::doorway(l, &LINES, self::out());
     stairs(l, COURT, &LINES, SHOT);
     // 갱 맨 밑의 등을 보고, 건너편 문을 보고, 등 뒤로 온다.
     let (at, out) = door();
-    let (eye, goal) = (spot(COURT, 13.0, 330.0, 76.0), self::out().0 + v(0.0, 2.0, 0.0));
-    l.floor_mut().reveals.push((COURT, View::Rail { run: [Vec3::ZERO; 2], eye: [eye, at - out * 4.0 + v(0.0, 4.4, 0.0)], look: [c + v(0.0, 3.4, 0.0), goal], lens: 62.0 }));
+    let (eye, goal) = (spot(COURT, 13.0, 330.0, 75.0), self::out().0 + v(0.0, 2.0, 0.0));
+    l.floor_mut().reveals.push((COURT, View::Rail { run: [Vec3::ZERO; 2], eye: [eye, at + out * 2.2 + v(0.0, 3.0, 0.0)], look: [c + v(0.0, 3.4, 0.0), goal], lens: 62.0 }));
 }
 
 pub(crate) fn step(w: &mut World) {

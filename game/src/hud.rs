@@ -777,6 +777,11 @@ fn status(ui: &mut Ui, world: &World, i: usize, worn: Option<Element>, beast: bo
 }
 
 /// 배운 원소와 지금 고른 스킬. `at`은 왼쪽 위다.
+/// 옛 성에는 덩굴이 없다. 석공의 밧줄에 널을 끼운 다리다.
+fn spell_name(world: &World, spell: Spell) -> &'static str {
+    if spell == Spell::Vine && world.place() == Place::Keep { "줄다리" } else { spell.name() }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn arts(ui: &mut Ui, world: &World, i: usize, element: Element, b: &Buttons, at: Vec2, wide: f32, k: f32) {
     let mut x = 10.0;
@@ -795,10 +800,10 @@ fn arts(ui: &mut Ui, world: &World, i: usize, element: Element, b: &Buttons, at:
     // 다시 쓸 수 있을 때까지는 흐리다.
     let ready = world.players[i].as_ref().is_some_and(|p| p.spell_wait == 0);
     let name = at + Vec2::new(x + 4.0, 2.0) * k;
-    let used = outlined(ui, spell.name(), name, 18.0 * k, rgba(QUILL, if ready { 1.0 } else { 0.45 }), Align::Left);
+    let used = outlined(ui, spell_name(world, spell), name, 18.0 * k, rgba(QUILL, if ready { 1.0 } else { 0.45 }), Align::Left);
     let end = at + Vec2::new(wide - 2.0 * k, 0.0);
     prompts(ui, &[(&b.spell, "")], end + Vec2::Y * 4.0 * k, 14.0 * k, end.x - name.x - used - 8.0 * k, rgba(FADED, 1.0), Align::Right);
-    let partner = Spell::of(element, 1 - i).name();
+    let partner = spell_name(world, Spell::of(element, 1 - i));
     let mut more: Vec<(&str, &str)> = vec![];
     if world.solo() {
         more.push((&b.other, partner));
@@ -1284,7 +1289,7 @@ fn person(world: &World, worn: [Option<Element>; 2], who: Speaker, mood: usize) 
 fn shout(ui: &mut Ui, world: &World, worn: [Option<Element>; 2], k: f32) {
     let Some((line, age)) = world.call() else { return };
     let (name, (_, own)) = person(world, worn, line.who, line.mood as usize);
-    let shown = (age as f32 / 10.0).min((sim::keep::tale::CALL.saturating_sub(age)) as f32 / 16.0).clamp(0.0, 1.0);
+    let shown = (age as f32 / 10.0).min((sim::keep::tale::dwell(line).saturating_sub(age)) as f32 / 16.0).clamp(0.0, 1.0);
     let size = 26.0 * k;
     let (first, gap) = (ui.width(tr(name), size), 16.0 * k);
     let wide = first + gap + ui.width(tr(line.text), size);
@@ -1323,7 +1328,21 @@ fn talk(ui: &mut Ui, world: &World, worn: [Option<Element>; 2], devices: [Option
     if talk.typed() {
         let blink = 0.75 + 0.25 * (talk.ticks as f32 * 0.12).sin();
         let b = buttons(devices[usize::from(world.players[0].is_none())], pad);
-        prompts(ui, &[(&b.jump, "다음"), (&b.dash, "건너뛰기")], at + Vec2::new(1022.0, 176.0) * k, 16.0 * k, 700.0 * k, rgba(FADED, blink), Align::Right);
+        let right = at + Vec2::new(1022.0, 176.0) * k;
+        if let Some(gave) = talk.offers() {
+            // 등을 건네는 대사는 저마다 제 단추를 누른다. 먼저 누른 사람은 내민 채로 기다린다.
+            let mut left = right.x - ui.width("건너뛰기", 16.0 * k) - 90.0 * k;
+            prompts(ui, &[(&b.dash, "건너뛰기")], right, 16.0 * k, 300.0 * k, rgba(FADED, blink), Align::Right);
+            for i in (0..2).rev().filter(|&i| world.players[i].is_some()) {
+                let own = buttons(devices[i], pad);
+                let row: (&str, &str) = if gave[i] { ("", "등을 내밀었다") } else { (&own.jump, "등을 내민다") };
+                let spot = Vec2::new(left, right.y);
+                prompts(ui, &[row], spot, 16.0 * k, 300.0 * k, rgba(DYES[i], if gave[i] { 1.0 } else { blink }), Align::Right);
+                left -= 250.0 * k;
+            }
+        } else {
+            prompts(ui, &[(&b.jump, "다음"), (&b.dash, "건너뛰기")], right, 16.0 * k, 700.0 * k, rgba(FADED, blink), Align::Right);
+        }
     }
 }
 

@@ -168,7 +168,7 @@ pub(crate) fn shut(l: &mut Level, (at, inward): (Vec3, Vec3), half: f32) {
 
 /// 둥근 벽의 문으로 막 들어선 사람을 문틀 밑으로 들여다보는 화면. `stairs`보다 먼저 부른다.
 pub(crate) fn doorway(l: &mut Level, lines: &'static [[Vec<Vec3>; 2]], (at, _): (Vec3, Vec3)) {
-    let shot = Shot { back: 6.4, up: 2.0, ahead: 5.0, aim: 1.2, lens: 62.0, solid: true };
+    let shot = Shot { back: 7.4, up: 2.0, ahead: 5.0, aim: 1.2, lens: 62.0, solid: true };
     l.shot(at - Vec3::new(3.6, 2.0, 3.6), at + Vec3::new(3.6, 5.0, 3.6), View::Chase { way: Way::Stairs(lines), shot });
 }
 
@@ -183,6 +183,10 @@ pub(crate) fn level() -> Level {
     for ends in [(court::out(), attic::enter()), (attic::out(), ring::enter()), (ring::out(), model::enter()), (model::out(), cellar::enter()), (cellar::out(), foot::enter())] {
         stop(&mut l, ends.0, 3.4);
         shut(&mut l, ends.1, 3.4);
+        // 짝을 기다리며 앞을 누르는 사람과 뒷걸음질한 사람이 문틀 속에서 빠지지 않게, 막힌 데까지 바닥을 잇는다.
+        for (at, inward) in [ends.0, ends.1] {
+            lane(&mut l, &[at + inward * 0.1, at - inward * 1.7], 2.45);
+        }
         l.passage([ends.0, ends.1], None, None);
     }
     court::level(&mut l);
@@ -199,6 +203,20 @@ pub(crate) fn level() -> Level {
     // 무대의 이정표가 층의 마지막 것이라야 한다.
     foot::level(&mut l);
     l
+}
+
+/// 고리의 갈림에서 함께 깨어난 둘은 저마다 제 길의 머리에 선다. 겹쳐 서면 앞만 눌러도 한쪽 길로 함께 간다.
+pub(crate) fn part(w: &mut World) {
+    let fork = ring::camps()[0];
+    if w.players.iter().flatten().filter(|p| p.pos.distance(fork) < 3.0).count() == 2 {
+        for (i, side) in [1.0, -1.0].into_iter().enumerate() {
+            let at = spot(RING, 30.0, ring::DOORS[0] + side * 5.0, ring::TOP);
+            let dir = Way::Road(&ring::LINES[i][0]).dir(at, Vec3::X);
+            w.players[i].as_mut().expect("둘이 있다").seat(at + Vec3::Y * RADIUS, dir);
+            w.cameras[i] = crate::Camera::new(at, dir);
+            w.prev_cameras[i] = w.cameras[i];
+        }
+    }
 }
 
 /// 이정표마다 등이 선 자리. 길을 막지 않게 옆에 세운다.

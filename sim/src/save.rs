@@ -202,6 +202,9 @@ pub(crate) fn build(place: Place, saved: Option<&Floor>, linked: bool, party: &P
 /// 이미 가진 무기는 놓여 있지 않고, 사귄 친구는 안뜰에 와 있다.
 fn floor_ready(level: &mut Level, party: &Party, told: &[Scene]) {
     chat::gather(level, told);
+    if level.floor_mut().place == Place::Keep {
+        crate::keep::cellar::recall(level, told);
+    }
     let floor = level.floor_mut();
     floor.finds.retain(|f| !party.weapons.contains(&f.1));
     // 이미 배운 능력의 구슬은 없다. 새 방의 구슬은 우물의 장치이기도 하다.

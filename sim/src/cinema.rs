@@ -575,7 +575,8 @@ impl World {
             }
         };
         // 혼자면 짝은 등에서 비치는 그림자로 말한다. 두 등을 다 찬 사람을 비춘다.
-        self.hero(i).or_else(|| self.hero(1 - i).filter(|_| self.place().remade()))
+        let shade = || self.shade().filter(|_| self.talk.is_some()).map(|s| Body { foot: s.feet, tall: 1.7, front: s.facing });
+        self.hero(i).or_else(shade).or_else(|| self.hero(1 - i).filter(|_| self.place().remade()))
     }
 
     /// 말하는 이를 듣는 이의 어깨 너머로 본다. 마주 말하는 둘을 잇는 선의 한쪽에만 선다.
@@ -690,8 +691,8 @@ impl World {
             let at = if matches!(s.group, MAZE | MILL) { s.pos.with_z(-3.5) } else { s.pos };
             body(at + Vec3::Y * 0.9, Vec3::new(1.2, 1.9, 0.7))
         });
-        // 풍차의 단은 널이라 밑이 반듯하다.
-        let planks = |b: &Block| floor.is_some_and(|f| f.place == Place::Garden && f.room(b.center) == 4);
+        // 풍차의 단은 널이라 밑이 반듯하다. 옛 성의 천장도 그렇다.
+        let planks = |b: &Block| floor.is_some_and(|f| f.place == Place::Keep || f.place == Place::Garden && f.room(b.center) == 4);
         let aloft = self.level.blocks.iter().filter(|b| b.solid() && !planks(b) && matches!(b.look, Look::Floor | Look::Stage) && (b.center - pivot).length() < b.half.length() + LEAP * 2.0);
         let bellies = aloft.filter_map(|b| {
             let foot = b.center - Vec3::Y * (b.half.y + 0.05);

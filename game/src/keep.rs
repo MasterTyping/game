@@ -54,6 +54,7 @@ const KIT: &[(Shape, &str)] = &[
     (KeeAmberGlass, "KeeAmberGlass"),
     (KeeHook, "KeeHook"),
     (KeeGrate, "KeeGrate"),
+    (KeeVault, "KeeVault"),
 ];
 
 /// `shapes::PACKS`에 드는 옛 성의 묶음. 맨 앞이 그림을 가진 함께 쓰는 GLB이고, 나머지는 그 그림을 재질의 이름으로 빌린다. 차례는 `Shape`의 칸과 같다.
@@ -106,6 +107,10 @@ pub fn mood(world: &World, t: f32, mood: &mut hall::Mood, glows: &mut Vec<hall::
             mood.high *= 1.7;
         }
     }
+    if room == COURT {
+        // 맨 밑의 등이 갱의 속벽과 물을 비춘다. 이 층이 가는 데라 멀리서도 읽혀야 한다.
+        glows.push(hall::Lamp { at: AXIS[room] + BOTTOM + Vec3::Y * 4.0, radius: 34.0, color: hex(EMBER) * 95.0, seed: 3.0 });
+    }
     [court::mood, attic::mood, ring::mood, model::mood, cellar::mood, foot::mood][room](world, t, mood, glows);
 }
 
@@ -116,6 +121,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     model::decor(out, level);
     cellar::decor(out);
     foot::decor(out);
+    work_lamp(out, exit_lamp(), exit_side());
     for room in COURT..=FOOT {
         lamps(room).iter().for_each(|&at| lamp(out, at));
         if let Some((sill, inward)) = amber(room) {
@@ -141,10 +147,14 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     }
     doors(out, world, room);
     [court::scene, attic::scene, ring::scene, model::scene, cellar::scene, foot::scene][room](out, world, time, t);
+    if room == RING {
+        // 고리의 어디서나 갱 건너로 보이는, 나갈 문의 작업등.
+        fx::sprite(out, exit_lamp() + facing(exit_side()) * AMBER, 6.0, (hex(EMBER) * 1.2, 0.8), (0, 0.0, 0.0));
+    }
     if matches!(room, COURT | RING | ATTIC) {
         // 갱의 맨 밑에서 이 층의 처음부터 끝까지 켜져 있는 빛. 멀리서도 한 점으로 읽힌다.
         let at = AXIS[room] + BOTTOM;
-        for (size, strength) in [(9.0, 0.32), (3.6, 0.7), (1.4, 1.0)] {
+        for (size, strength) in [(17.0, 0.34), (6.5, 0.75), (2.6, 1.0)] {
             fx::sprite(out, at, size, (hex(EMBER) * 1.3, strength), (0, 0.0, 0.0));
         }
     }
@@ -156,6 +166,15 @@ pub const EMBER: u32 = 0xff9a3c;
 pub const AMBER: Vec3 = Vec3::new(0.0, -0.58, 0.95);
 /// 갱의 맨 밑에 켜진 작업등의 불꽃. 아성의 가운데에서 잰다.
 pub const BOTTOM: Vec3 = Vec3::new(0.0, 3.4, 0.0);
+
+/// 고리 방의 안쪽에서, 비 치는 다리로 나가는 문 곁에 걸린 작업등과 그 팔이 뻗은 쪽.
+fn exit_lamp() -> Vec3 {
+    spot(RING, WALL[0] + 0.1, GATES[3][0] + 6.4, GATES[3][1] + 4.6)
+}
+
+fn exit_side() -> Vec3 {
+    -(turn(GATES[3][0] + 6.4) * Vec3::X)
+}
 
 /// 벽에 걸린 큰 작업등. `at`은 벽에 박힌 자리이고 `ahead`로 팔이 나온다.
 pub fn work_lamp(out: &mut Vec<Instance>, at: Vec3, ahead: Vec3) {

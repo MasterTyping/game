@@ -7,6 +7,7 @@ use crate::story::Scene;
 
 pub(crate) const ALL: [&[usize]; 3] = [&[0], &[1], &[0, 1]];
 const CAMPS: usize = 12;
+const HEARD: [Scene; 4] = [Scene::Cellar(0), Scene::Cellar(1), Scene::Cellar(2), Scene::Cellar(3)];
 /// 방마다 첫 이정표.
 const FIRST: [usize; 6] = [0, 2, 4, 6, 9, 11];
 
@@ -253,6 +254,7 @@ fn walking_surfaces() {
     let mut w = wake(&[0], 0, 0.0);
     let mut roads: Vec<_> = (0..FOOT).flat_map(|n| roads(w.level.floor_mut(), n)).collect();
     roads.extend(&*cellar::BACK);
+    cellar::recall(&mut w.level, &HEARD);
     let mut holes = vec![];
     for (n, line) in roads.into_iter().enumerate() {
         let (mut far, mut gap) = (0.0, 0.0);
@@ -432,10 +434,171 @@ fn the_cellar_is_told_once() {
     }
 }
 
-/// 길의 어디서 어느 쪽으로 두 번 뛰고 대시해도, 방의 뒤쪽으로 건너뛰지 못하고, 길 밖에 내려서면 걸어서 돌아온다.
+/// 짝이 이정표에 선 동안 문 앞에서 앞만 누르고 있어도 문틀 속으로 빠지지 않는다. 이야기를 덜 들은 사람 앞의 빗장 문도 그렇다.
+#[test]
+fn waiting_at_a_door_is_safe() {
+    for (camp, wait) in [1, 3, 5, 8, 10].into_iter().flat_map(|c| [(c, 0), (c, 1)]) {
+        let mut w = wake(&[0, 1], camp, 0.0);
+        let room = w.room();
+        for tick in 0..1500 {
+            let input = |i: usize| if i == wait { Input::IDLE } else { forward(&w, i) };
+            w.step([input(0), input(1)]);
+            let p = w.players[1 - wait].as_ref().unwrap();
+            assert!(w.room() == room && p.active() && p.hook.is_none(), "{camp} {wait} {tick} {:?}", places(&w));
+        }
+        assert_eq!(w.falls, 0, "{camp}");
+        assert!(run(&mut w, 60 * 120, |w, i| w.bot(i), |w| w.room() != room), "{camp} {:?}", places(&w));
+    }
+    let mut w = wake(&[0], 9, 0.0);
+    w.story = true;
+    w.players[0].as_mut().unwrap().seat(AXIS[CELLAR] + Vec3::new(-47.4, RADIUS, -19.0), Vec3::Z);
+    let press = Input { stick: Vec2::Y, ..Input::IDLE };
+    for tick in 0..900 {
+        w.cameras[0].heading = Vec3::Z;
+        w.step([Input { jump: w.talk.is_some() && tick % 8 == 0 || w.talk.is_none() && tick % 50 < 14, dash: w.talk.is_none() && tick % 70 == 0, ..press }, Input::IDLE]);
+        let p = w.players[0].as_ref().unwrap().pos - AXIS[CELLAR];
+        assert!(w.room() == Some(CELLAR) && p.z < cellar::HALLWAY[1][1] + 0.1 && p.y < DOOR, "{tick} {p}");
+    }
+}
+
+/// 네 토막은 뛰고 대시하며 지나쳐도, 짝이 굴의 앞에서 안 와도 빠지지 않는다. 다 듣기 전에는 빗장 문이 닫혀 있고, 다 들은 기록을 이어 하면 처음부터 열려 있다.
+#[test]
+fn the_cellar_cannot_be_missed() {
+    let hurry = |w: &World, i: usize, tick: u32| if w.talk.is_some() { Input { dash: tick % 8 == 0, ..Input::IDLE } } else { Input { jump: tick % 40 < 14, dash: tick % 45 == 20, ..w.bot(i) } };
+    let whole = |w: &World| HEARD.iter().all(|s| w.told.contains(s)) && w.named() && w.swapped();
+    for i in [0, 1] {
+        let mut w = wake(&[i], 9, 0.0);
+        w.story = true;
+        for tick in 0..60 * 120u32 {
+            if w.room() == Some(FOOT) {
+                break;
+            }
+            let input = hurry(&w, i, tick);
+            w.step([input; 2]);
+        }
+        assert!(w.room() == Some(FOOT) && whole(&w), "{i} {:?} {:?}", w.told, places(&w));
+    }
+    let mut w = wake(&[0, 1], 9, 0.0);
+    w.story = true;
+    let mut called = false;
+    for tick in 0..60 * 160u32 {
+        if w.room() == Some(FOOT) {
+            break;
+        }
+        // 2P는 1P가 한참 둘러본 다음에야 따라온다.
+        let late = tick < 60 * 40;
+        let go = |i: usize| if w.talk.is_some() { hurry(&w, i, tick) } else if i == 1 && late { Input::IDLE } else { w.bot(i) };
+        w.step([go(0), go(1)]);
+        called |= w.call().is_some_and(|c| c.0.text.starts_with("이리 와"));
+        assert!(!late || w.room() == Some(CELLAR) && !w.level.floor_mut().fort.cellar.back);
+    }
+    assert!(called && w.room() == Some(FOOT) && whole(&w), "{called} {:?} {:?}", w.told, places(&w));
+
+    for camp in [9, 10] {
+        let mut w = wake(&[0], camp, 0.0);
+        w.party.cleared.extend([Place::Roof, Place::Belfry, Place::Glass]);
+        w.told = HEARD.to_vec();
+        let mut again = World::new(Level::of(Place::Hub));
+        assert!(again.restore(&w.save()));
+        again.story = true;
+        again.join(0);
+        assert!(again.level.floor_mut().fort.cellar.back, "{camp}");
+        // 앞칸에서 깨어나면 굴로 도로 들어가지 않고 곧장 문을 나선다.
+        let (mut far, mut tick) = (f32::MAX, 0);
+        while again.room() == Some(CELLAR) {
+            tick += 1;
+            assert!(tick < 60 * 60, "{camp} {:?}", places(&again));
+            again.step([again.bot(0), Input::IDLE]);
+            far = far.min(again.players[0].as_ref().unwrap().pos.x - AXIS[CELLAR].x);
+        }
+        assert!(camp == 10 || far > -58.0, "{far}");
+    }
+}
+
+/// 비 치는 다리에서는 눈이 지붕 밑에 있고, 지붕이 사람을 가리지 않는다. 다리에서 말할 때도 그렇다.
+#[test]
+fn the_bridge_is_seen_from_under_its_roof() {
+    for players in ALL {
+        let mut w = wake(players, 4, 0.0);
+        w.story = true;
+        let (mut on, mut talked) = (0, 0);
+        for tick in 0..60 * 60u32 {
+            if w.room() != Some(RING) {
+                break;
+            }
+            let input = |i: usize| if w.talk.is_some() { Input { jump: tick % 90 == 0, ..Input::IDLE } } else { w.bot(i) };
+            w.step([input(0), input(1)]);
+            let bridge = |p: Vec3| nearest(&ring::BRIDGE[ring::EAVES..], p).1;
+            for &i in players {
+                let p = w.players[i].as_ref().unwrap().pos;
+                if w.reveal.is_some() || bridge(p).distance(p) > 2.0 || p.distance(ring::BRIDGE[ring::EAVES]) < 6.0 {
+                    continue;
+                }
+                let eye = match w.cinema(1.0) { Some(pose) => { talked += 1; pose.eye }, None => w.cameras[i].eye() };
+                on += 1;
+                let under = bridge(eye);
+                assert!((eye - under).with_y(0.0).length() > ring::HALF[1] + 0.6 || eye.y < under.y + ring::ROOF, "{players:?} {} {eye}", p - AXIS[RING]);
+                assert!(w.talk.is_some() || hides(&w, i).is_none(), "{players:?} {}", p - AXIS[RING]);
+            }
+        }
+        assert!(on > 60 && talked > 60, "{on} {talked}");
+    }
+}
+
+/// 고리의 갈림에서 함께 깨어난 둘은, 봇이든 앞만 누르는 사람이든 두 쪽으로 갈라져 간다. 외침은 갈라진 둘과 혼자만 듣는다.
+#[test]
+fn the_ring_splits_the_pair() {
+    for walk in [bot, forward] {
+        let mut w = wake(&[0, 1], 4, 0.0);
+        let mut said = vec![];
+        let mut apart = 0;
+        while w.room() == Some(RING) {
+            assert!(w.time() < 60 * 60, "{:?}", places(&w));
+            w.step([walk(&w, 0), walk(&w, 1)]);
+            let on = w.players.iter().flatten().all(|p| p.pos.x < ring::BRIDGE[0].x);
+            if let Some((line, _)) = w.call() && said.last() != Some(&line.text) {
+                said.push(line.text);
+                assert!(said.len() > 3 || on, "{said:?}가 다리에서 나왔다");
+            }
+            let at = [0, 1].map(|i| w.players[i].as_ref().unwrap().pos);
+            apart = apart.max((at[0].distance(at[1]) * 10.0) as i32);
+        }
+        assert!(apart > 400 && said.len() == 4, "{apart} {said:?}");
+    }
+    let mut w = wake(&[0, 1], 4, 0.0);
+    // 둘이 같은 쪽을 걸으면 외치지 않는다.
+    for i in 0..2 {
+        w.players[i].as_mut().unwrap().seat(ring::at(1.0, 0.1 + i as f32 * 0.03) + Vec3::Y * RADIUS, Vec3::X);
+    }
+    (0..300).for_each(|_| { w.step([forward(&w, 0), forward(&w, 1)]); assert!(w.call().is_none()) });
+}
+
+/// 여는 화면은 벽을 뚫지 않고 부드럽게 와서 사람의 등 뒤에서 끝난다.
+#[test]
+fn opening_glides() {
+    for room in [COURT, RING] {
+        let mut w = wake(&[0], FIRST[room], 0.0);
+        w.level.floor_mut().visited[room] = false;
+        w.cut_cameras();
+        w.step([Input::IDLE; 2]);
+        assert!(w.revealing(), "{room}");
+        while w.revealing() {
+            w.step([Input::IDLE; 2]);
+            let (new, old) = (w.cameras[0].pose(), w.prev_cameras[0].pose());
+            let near = w.level.blocks.iter().find(|b| b.look == Look::Stage && b.push_out(new.eye, 0.15).is_some());
+            assert!(near.is_none(), "{room} {} {near:?}", new.eye - AXIS[room]);
+            assert!((new.target - new.eye).angle_between(old.target - old.eye) < 0.08 && new.eye.distance(old.eye) < 1.0, "{room} {}", w.tick);
+        }
+        (0..60).for_each(|_| w.step([Input::IDLE; 2]));
+        assert!(w.cameras[0].eye().distance(w.players[0].as_ref().unwrap().pos) < 12.0);
+    }
+}
+
+/// 길의 어디서 어느 쪽으로 두 번 뛰고 대시해도, 방의 뒤쪽으로 건너뛰지 못하고, 길 밖에 내려서면 걸어서 돌아온다. 다음 방으로 넘어간 것은 길의 끝까지 간 것으로 친다.
 #[test]
 fn leaping_off_the_road_gains_nothing() {
     let mut bad = vec![];
+    let (mut most, mut skipped) = ([0f32; 5], [0f32; 5]);
     for room in COURT..FOOT {
         let start = wake(&[0], FIRST[room], 0.0);
         let floor = start.level.floor.as_ref().unwrap();
@@ -463,11 +626,15 @@ fn leaping_off_the_road_gains_nothing() {
                     w.step([input, Input::IDLE]);
                 }
                 let feet = |w: &World| w.players[0].as_ref().unwrap().pos - Vec3::Y * RADIUS;
-                let landed = feet(&w);
-                if w.room() != Some(room) || w.players[0].as_ref().unwrap().ground.is_none() {
+                run(&mut w, 300, |_, _| Input::IDLE, |w| w.players[0].as_ref().unwrap().ground.is_some());
+                assert!(w.players[0].as_ref().unwrap().ground.is_some(), "{room} {n} {k}: 끝내 내려서지 못했다");
+                if w.room() != Some(room) {
+                    skipped[room] = skipped[room].max(far(line[line.len() - 1]) - begin);
                     continue;
                 }
+                let landed = feet(&w);
                 let gained = far(landed) - begin;
+                most[room] = most[room].max(gained);
                 // 봇은 벽을 돌아가지 못하므로, 사람처럼 여덟 쪽으로 뛰며 벗어난 다음에 맡긴다.
                 let back = near(landed) < 3.0 || run(&mut w, 400, bot, |w| near(feet(w)) < 2.0) || (0..8).any(|k| {
                     let mut w = wake(&[0], FIRST[room], 0.0);
@@ -487,5 +654,8 @@ fn leaping_off_the_road_gains_nothing() {
             }
         }
     }
+    println!("가장 멀리 건너뛴 길 {most:?}, 다음 방으로 넘어가며 건너뛴 길 {skipped:?}");
+    // shortcut: 윗길의 창살이 아직 없어 매달린 방을 건너뛴다, A 갈래가 창살을 세우면 마당도 45로 줄인다
+    assert!(skipped[COURT] < 60.0 && skipped[ATTIC..].iter().all(|&s| s < 45.0), "{skipped:?}");
     assert!(bad.is_empty(), "{} {:?}", bad.len(), &bad[..bad.len().min(40)]);
 }

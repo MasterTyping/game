@@ -138,12 +138,34 @@ def weathered(m, seed, low):
     own = m.c.copy()
     m = well.stained(m, seed, low)
     warm = g.solid_noise(m.p, 0.21, seed + 5)
-    g.blend(m, ease(-0.2, 0.9, warm) * 0.45, (1.10, 0.98, 0.80))
+    rock = (m.m == v.SLOTS.index("Hewn")) | (m.m == v.SLOTS.index("Mossy")) | (m.m == v.SLOTS.index("Rubble"))
+    # 황토가 배어 누렇게 바랜 석회석이다. 회색 돌이 아니다.
+    g.blend(m, rock[:, None] * (0.80 + 0.35 * warm), (1.16, 0.93, 0.66))
     pale = g.solid_noise(m.p * (1, 0.12, 1), 0.7, seed + 6)
     g.blend(m, ease(0.25, 0.8, pale) * 0.7, (1.45, 1.40, 1.26))
     m.c = np.clip(m.c, 0, 1)
     m.c[lime] = own[lime]
     return m
+
+
+def coat(r, half, low, high, seed, much, inward=True, free=lambda a, y: True, grid=(34, 26)):
+    """돌 위에 바른 황토 회벽이 떨어지고 남은 것. `much`가 0이면 절반쯤, 0.4면 거의 다 남았다. 밑과 물길에서 먼저 떨어졌다."""
+    a, y = np.meshgrid(np.linspace(-half, half, grid[0]), np.linspace(low, high, grid[1]), indexing="ij")
+    q = at(r, a, y)
+    f = much + 0.95 * g.solid_noise(q, 0.22, seed + 11) + 0.45 * g.solid_noise(q, 0.9, seed + 12) - 0.5 * ease(1.6, 0.0, y - low) - 0.35 * ease(1.2, 0.0, high - y)
+    f = np.where(np.vectorize(free)(a, y), f, -1.0)
+    rr = r - (0.15 - 0.07 * ease(0.35, 0.0, f)) * (1 if inward else -1)
+    q = at(1, a, 0) * rr[..., None]
+    q[..., 1] = y
+    return well.limed(q, a, f, r, inward)
+
+
+def girt(r, half, y, inward=True, deep=0.34):
+    """벽을 가로지르는 참나무 띠장과 그것을 받친 쇠꺾쇠. 회벽이 여기서 끊긴다."""
+    s = 1 if inward else -1
+    cut = np.linspace(-half, half, max(2, round(half / 2.6)) + 1)
+    m = [beam(at(r - s * 0.14, c - 0.06, y), at(r - s * 0.14, e + 0.06, y), 0.26, deep, "Oak", (0, 1, 0), 1).tint(g.dice.uniform(0.75, 1)) for c, e in zip(cut, cut[1:])]
+    return m + [hung(block(0.16, 0.46, 0.07, "Iron").move(0, 0, 0.31), c, y, r, inward) for c in cut[1:-1]]
 
 
 def hung(m, a, y, r, inward=True):
@@ -203,7 +225,7 @@ def wall(kind, r=WALL, inward=True):
     m += ledge(path, 0.0)
     m += tears(path, 0.5, TALL - 0.3, (20, 11, 13, 17)[kind])
     if kind == 0:
-        m += sockets(path, 6.4, seed, r, inward)
+        m += sockets(path, 6.4, seed, r, inward) + girt(r, half, 9.4, inward) + [coat(r, half, 9.7, TALL - 0.1, seed, 0.30, inward), coat(r, half, 1.4, 5.4, seed + 3, 0.04, inward)]
     if kind == 1:
         a, y = np.meshgrid(np.linspace(-half + 0.4, half - 0.4, 46), np.linspace(3.6, TALL - 0.4, 40), indexing="ij")
         q = at(r, a, y)
@@ -214,6 +236,10 @@ def wall(kind, r=WALL, inward=True):
         m.append(well.limed(q, a, f, r, inward))
         m += ink(path, 3.05, seed)
         m.append(hung(tally(seed), 3.5, 2.30, r - 0.06, inward))
+    if kind == 2:
+        m += girt(r, half, 9.75, inward) + [coat(r, half, 10.0, TALL - 0.1, seed, 0.34, inward), coat(r, half, 0.8, 9.4, seed + 3, 0.10, inward, lambda a, y: not (-6.4 < a < 3.4 and 3.6 < y < 9.2))]
+    if kind == 3:
+        m.append(coat(r, half, 1.0, TALL - 0.1, seed, 0.16, inward, lambda a, y: abs(a - math.degrees((0.26 * (y - 6)) / r)) > 1.7))
     if kind == 2:  # 허물어진 데에 가로 널을 대고 버팀목으로 눌렀다
         for k in range(9):
             a0, a1 = -5.6 + g.dice.uniform(-0.6, 0.6), 2.6 + g.dice.uniform(-0.9, 0.6)
@@ -253,6 +279,7 @@ def gate(r=WALL, inward=True):
     m[0] = backing(path, -2.0, TALL, [(middle, round_(0.0), 0.0, spring + wide + 0.2)], (np.arange(middle - 3.0, middle + 3.01, 0.2), np.arange(0.0, spring + wide + 0.7, 0.2))).tint(2.1)  # 홍예 곁의 귀는 막돌로 메웠다
     near = lambda s, y: abs(s - middle) > 3.3 or not -1.0 < y < 5.4
     m += tears(path, -1.5, TALL - 0.3, 15, near) + ledge(path, 5.9)
+    m += girt(r, half, 7.4, inward) + [coat(r, half, 7.7, TALL - 0.1, seed, 0.34, inward), coat(r, half, 0.7, 5.8, seed + 3, 0.12, inward, lambda a, y: abs(math.radians(a) * r) > 3.5)]
     m.append(hung(framed(well.flat_path(6), 6, 0, wide, spring, 110), 0, 0, r - 0.06 * (1 if inward else -1), inward))
     return b.sooty(weathered(m, seed + 21, -3), seed + 23, 0.0, 0.22)
 
@@ -278,7 +305,10 @@ def pier():
 def lining():
     """갱의 속벽 45도. 반지름 13, 높이 10. 밧줄에 닳은 골과 오래 흐른 물의 석회."""
     path = curved(SHAFT, 22.7, True)
-    m = ashlar(path, 0.0, 10.0, 7500, 0.18, (), (0.5, 0.8), (0.8, 1.7)) + tears(path, 0.3, 9.8, 7)
+    m = ashlar(path, 0.0, 10.0, 7500, 0.18, (), (0.5, 0.8), (0.8, 1.7)) + tears(path, 0.3, 9.8, 12)
+    m += girt(SHAFT, 22.7, 1.0) + girt(SHAFT, 22.7, 5.4) + ink(path, 4.3, 7502)
+    m += [coat(SHAFT, 22.7, 5.7, 9.9, 7504, 0.22, grid=(40, 16)), coat(SHAFT, 22.7, 1.3, 5.1, 7506, 0.10, grid=(40, 16))]
+    m += [b.hung(skinned(block(0.5, 0.5, 0.10), "Rubble").tint(0.05).move(0, 0, 0.12), a, 7.6, SHAFT) for a in (-17, -8, 3, 12)]
     return b.sooty(weathered(m, 7521, 1), 7523, 0.0, 0.2)
 
 
@@ -295,17 +325,23 @@ def rim():
 
 
 def floor():
-    """무너져 가장자리만 남은 옛 마루 45도. 위는 닳은 돌판과 돌 부스러기, 밑은 들보와 널이다. 윗면이 0이고 벽(34)에서 23 안팎까지 남았다."""
+    """무너져 가장자리만 남은 옛 마루 45도. 벽 쪽 한 줄만 돌판이고 나머지는 부러지고 빠진 널이다. 밑은 들보다. 윗면이 0이고 벽(34)에서 23 안팎까지 남았다."""
     m = []
     edge = lambda a: 23.4 + 1.5 * math.sin(math.radians(a) * 8) + 0.9 * math.sin(math.radians(a) * 24 + 1)  # 45도마다 되풀이되어 이웃과 이어진다
     for r0 in np.arange(22.4, 34.4, 1.5):
         n = round(math.radians(45) * (r0 + 0.75) / 2.1)
         for k in range(n):
             a = -22.5 + 45 * (k + 0.5) / n
-            if r0 < edge(a):
+            if r0 < 31.0:
                 continue
             t = stone(math.radians(45) * (r0 + 0.75) / n - 0.03, 0.26, 1.46, 44, 0.03, 0.12, 5)
             m.append(b.hung(t.spin(g.dice.normal(0, 1.2)), a, -0.15 + g.dice.uniform(-0.05, 0.02), r0 + 0.75))
+    for k, r in enumerate(np.arange(23.2, 31.2, 0.52)):  # 둘레를 따라 깐 널. 몇 장은 빠지고 끝이 부러졌다
+        for a in np.arange(-22.5, 22.4, 11.25) + 5.6 * (k % 2) - 2.8:
+            if r < edge(a + 5.6) - 0.3 or g.dice.random() < 0.10:
+                continue
+            short = g.dice.uniform(1.5, 6.0) if r < edge(a + 5.6) + 1.6 and g.dice.random() < 0.6 else 0.1
+            m.append(beam(at(r, max(a, -22.5) + 0.05, -0.05 + g.dice.uniform(-0.04, 0.02)), at(r, min(a + 11.25, 22.5) - short, -0.05 + g.dice.uniform(-0.05, 0.02)), 0.49, 0.10, "Dark" if g.dice.random() < 0.4 else "Oak", (0, 1, 0), 0).tint(*(g.dice.uniform(0.62, 1.0) * np.array((1.0, 0.92, 0.80)))))
     for k in range(26):  # 가장자리에서 부서져 남은 돌
         a = g.dice.uniform(-22, 22)
         s = g.dice.uniform(0.22, 0.7)
@@ -323,12 +359,39 @@ def floor():
 
 # --- 길 --------------------------------------------------------------------------
 
+def vault():
+    """본당 궁륭의 등 한 칸, 8 x 8. 가운데가 1.1 솟고 네 모서리가 골이다. 막돌에 회를 바른 위로 삼백 년 묵은 먼지와 부스러기가 앉았고, 골에는 물이 흐른 자국이 있다. 원점은 골의 높이다."""
+    n = 14
+    x, z = np.meshgrid(np.linspace(-4.02, 4.02, n + 1), np.linspace(-4.02, 4.02, n + 1), indexing="ij")
+    rise = lambda q: np.sqrt(np.clip(1 - (q / 4.02) ** 2, 0, 1))
+    y = 1.1 * np.minimum(rise(x), rise(z)) ** 0.8 * 0.6 + 0.44 * rise(x) * rise(z)
+    p = np.stack([x, y, z], -1)
+    p[..., 1] += 0.05 * g.solid_noise(p, 0.8, 7905)
+    k = lambda i, j: i * (n + 1) + j
+    faces = [(k(i, j), k(i, j + 1), k(i + 1, j + 1), k(i + 1, j)) for i in range(n) for j in range(n)]
+    m = smooth(quads(p.reshape(-1, 3), faces, "Plaster", np.stack([x / 3.4, z / 3.4], -1).reshape(-1, 2)), 60)
+    if m.n[..., 1].mean() < 0:
+        m = v.Mesh(m.p[:, ::-1], -m.n[:, ::-1], m.u[:, ::-1], m.m, m.c[:, ::-1])
+    m = m.tint(0.62, 0.52, 0.40)
+    g.blend(m, 0.6 * ease(-0.3, 0.6, g.solid_noise(m.p, 0.5, 7907)), (0.70, 0.66, 0.60))
+    g.blend(m, ease(0.45, 0.0, m.p[..., 1]) * 0.7, (0.45, 0.44, 0.40))
+    out = [m]
+    for q in (-2.7, 0.0, 2.7):  # 등에 얹힌 띠돌 갈비
+        for s in np.arange(-3.6, 3.7, 0.9):
+            top = 1.1 * float(np.minimum(rise(q), rise(s))) ** 0.8 * 0.6 + 0.44 * float(rise(q) * rise(s))
+            out.append(stone(0.42, 0.26, 0.84, 34, 0.03, 0.10, 4).move(q, top + 0.03, s).tint(1.0, 0.86, 0.66))
+    for _ in range(16):
+        s = g.dice.uniform(0.10, 0.34)
+        out.append(stone(s * 1.3, s * 0.7, s, 12, 0.05, 0.16, 3).spin(g.dice.uniform(0, 360)).move(g.dice.uniform(-3.8, 3.8), 0.75 + 0.2 * s, g.dice.uniform(-3.8, 3.8)))
+    return join(out)
+
+
 def flag(k):
     """길에 까는 닳은 돌판 하나. 1.5 × 1.0에 두께 0.30, 윗면이 원점이다. 가운데가 발에 닳아 얕게 팼다."""
     m = stone(1.49, 0.30, 0.99, 150, 0.03 + 0.01 * k, 0.12 + 0.03 * k, 7, "Hewn")
     x, y, z = np.moveaxis(m.p, 2, 0)
     m.p[..., 1] = y - 0.15 - 0.02 * (y > 0) * np.exp(-(x / 0.5) ** 2 - (z / 0.4) ** 2)
-    return finish([m], 7700 + k, 0.35, 10, moss=0.18, soot=0.15)
+    return finish([m], 7700 + k, 0.35, 10, moss=0.18, soot=0.15).tint(1.0, 0.86, 0.66)
 
 
 def curb(k):
@@ -441,7 +504,7 @@ MODELS = {
     "KeeLining": lining, "KeeRim": rim, "KeeFloor": floor,
     "KeeFlag0": lambda: flag(0), "KeeFlag1": lambda: flag(1), "KeeFlag2": lambda: flag(2), "KeeCurb0": lambda: curb(0), "KeeCurb1": lambda: curb(1),
     "KeePanel0": lambda: panel(0), "KeePanel1": lambda: panel(1),
-    "KeeDoor": door, "KeePortal": portal, "KeeAmber": amber, "KeeAmberGlass": globe, "KeeHook": hook, "KeeGrate": grate,
+    "KeeDoor": door, "KeePortal": portal, "KeeAmber": amber, "KeeAmberGlass": globe, "KeeHook": hook, "KeeGrate": grate, "KeeVault": vault,
 }
 
 

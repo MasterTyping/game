@@ -3,14 +3,17 @@
 
 use glam::{Quat, Vec3};
 use sim::World;
-use sim::keep::cellar::{BORE, BORED, HALF, HALLWAY, HIGH, ROOM, SPIRAL, TOP, WELL, gate};
+use sim::folk::Who;
+use sim::keep::cellar::{BARS, BORE, BORED, EARS, HALF, HALLWAY, HIGH, PORCH, ROOM, SPIRAL, TOP, WELL, gate, porch};
+use sim::keep::tale::MARKS;
 use sim::keep::{AXIS, CELLAR, DOOR, beside, turn};
-use sim::level::Switch;
+use sim::level::{Block, Look, Switch};
 
-use super::{bored, panels, paved};
-use crate::glass::{along, beam, rail};
+use super::{bored, clad, panels, paved};
+use crate::glass::{along, beam, boards, rail};
 use crate::hall::{Lamp, Mood};
-use crate::render::Instance;
+use crate::models::{hex, instance};
+use crate::render::{Instance, PLAIN};
 use crate::roof::put;
 use crate::shapes::Shape::{self, *};
 
@@ -50,19 +53,49 @@ pub fn decor(out: &mut Vec<Instance>) {
     for n in 0..4 {
         for k in 0..8 {
             let (a, y) = (45.0 * k as f32, 10.0 * n as f32);
-            // 앞칸과 이어지는 남쪽의 맨 밑은 트였고, 문이 선 데에는 문틀이 선다.
-            if (n, k) != (0, 6) && (n, k) != (0, 5) && (n, k) != (0, 7) && (n, k) != (3, 1) {
-                put(out, KeeLining, c + WELL + Vec3::Y * y, turn(a), Vec3::new(8.8 / 13.0, 1.0, 8.8 / 13.0));
+            // 어귀의 동쪽 귀까지 막게 한 칸을 돌려 세우고, 어귀는 널 천장 위부터 막는다.
+            let (a, y, tall) = match (n, k) { (0, 7) => (340.0, y, 1.0), (0, 6) => (a, DOOR, 1.0 - DOOR / 10.0), _ => (a, y, 1.0) };
+            if (n, k) != (3, 1) {
+                put(out, KeeLining, c + WELL + Vec3::Y * y, turn(a), Vec3::new(8.8 / 13.0, tall, 8.8 / 13.0));
             }
         }
     }
     assert!(TOP == 30.0);
+    // 윗문의 문간. 네 벽과 널 바닥, 널 천장이 있고, 그 위는 나선의 속벽이 이어진다.
+    let walls = porch();
+    let inside = walls.iter().map(|w| w[0]).sum::<Vec3>() / 4.0;
+    for [from, to] in walls {
+        let ahead = (to - from).cross(Vec3::Y).normalize();
+        panels(out, from, to, if ahead.dot(inside - from) > 0.0 { ahead } else { -ahead }, PORCH);
+    }
+    let [near, far] = [walls[0][0].midpoint(walls[3][1]), walls[2][0].midpoint(walls[2][1])];
+    let (near, far) = (near + (near - far).normalize() * 0.6, far + (far - near).normalize() * 0.2);
+    boards(out, &[near - Vec3::Y * 0.32, far - Vec3::Y * 0.32], 7.0);
+    boards(out, &[near + Vec3::Y * PORCH, far + Vec3::Y * PORCH], 7.0);
+    put(out, KeeLining, c + WELL + Vec3::Y * (TOP + PORCH), turn(45.0), Vec3::new(8.8 / 13.0, 1.0 - PORCH / 10.0, 8.8 / 13.0));
     chamber(out, HALLWAY, DOOR);
     let v = |x: f32, z: f32| c + Vec3::new(x, 0.0, z);
     let [[west, east], [north, south]] = HALLWAY;
     panels(out, v(east, north), v(east, south), Vec3::NEG_X, DOOR);
     panels(out, v(west, -24.2), v(west, -19.8), Vec3::X, DOOR);
     panels(out, v(west + 2.0, south), v(-49.3, south), Vec3::NEG_Z, DOOR);
+    // 어귀의 귀는 두 쪽에서 다 보인다.
+    for ear in EARS {
+        let [from, to] = ear.map(|[x, z]| v(x, z));
+        let ahead = (to - from).cross(Vec3::Y).normalize();
+        panels(out, from, to, ahead, DOOR);
+        panels(out, to, from, -ahead, DOOR);
+    }
+    let lid: Vec<Vec3> = BORED[1..9].iter().map(|p| *p + Vec3::Y * (BORE + 0.2)).collect();
+    boards(out, &lid, 2.9);
+    // 어귀 위의 인방. 앞칸의 천장이 굴보다 높다.
+    beam(out, v(-56.3, -20.4) + Vec3::Y * (BORE + 0.35), v(-54.6, -15.6) + Vec3::Y * (BORE + 0.35), 2.0);
+    // shortcut: 키 눈금은 숯으로 그은 여덟 줄뿐이다, E 갈래가 `kee_cellar`의 벽으로 바꾼다
+    for n in 0..8 {
+        let at = c + MARKS.with_y(1.52 + 0.34 * n as f32 / 7.0) + Vec3::X * 0.02 * (n % 3) as f32;
+        out.push(instance(Box, at, Quat::IDENTITY, Vec3::new(0.42 + 0.05 * (n % 2) as f32, 0.012, 0.012), Vec3::splat(0.015).extend(1.0), PLAIN));
+        out.push(instance(Box, at + Vec3::X * 0.34, Quat::from_rotation_z(0.2), Vec3::new(0.012, 0.03, 0.012), Vec3::splat(0.015).extend(1.0), PLAIN));
+    }
     paved(out, &BORED, HALF[1]);
     bored(out, &BORED[6..], HALF[1], BORE);
     paved(out, &gate(), HALF[2]);
@@ -74,16 +107,38 @@ pub fn decor(out: &mut Vec<Instance>) {
     panels(out, v(west, south), v(east, south), Vec3::NEG_Z, HIGH);
     panels(out, v(east, north), v(east, -28.8), Vec3::NEG_X, HIGH);
     panels(out, v(east, -25.2), v(east, south), Vec3::NEG_X, HIGH);
+    // 굴의 천장이 방보다 낮다. 그 위도 막는다.
+    let lintel = Vec3::Y * (BORE - 0.1);
+    panels(out, v(east, -28.8) + lintel, v(east, -25.2) + lintel, Vec3::NEG_X, HIGH - BORE + 0.1);
 }
 
 /// 매 프레임 그리는 장치.
-pub fn scene(_: &mut Vec<Instance>, _: &World, _: f32, _: f32) {}
+pub fn scene(out: &mut Vec<Instance>, world: &World, _: f32, _: f32) {
+    // 빗장 문. 네 토막을 다 듣기 전에는 닫혀 있고, 열리면 굴 쪽 벽에 붙어 선다.
+    // shortcut: 널로 싼 문짝이 툭 열린다, E 갈래가 묻힌 빗장과 깨는 동작으로 바꾼다
+    let works = &world.level.floor.as_ref().expect("층 안이다").fort.cellar;
+    let [west, east] = BARS;
+    let wide = east - west;
+    let hinge = AXIS[CELLAR] + Vec3::new(west, 0.0, HALLWAY[1][1] + 0.1);
+    let turned = Quat::from_rotation_y(if works.back { -1.22 } else { 0.0 });
+    let leaf = |x: f32, y: f32, z: f32| hinge + turned * Vec3::new(x, y, z);
+    let door = Block { center: leaf(wide / 2.0, DOOR / 2.0, 0.0), half: Vec3::new(wide / 2.0, DOOR / 2.0, 0.08), rot: turned, look: Look::Stage };
+    clad(out, &door, false);
+    for y in [0.7, 2.1, 3.6] {
+        beam(out, leaf(0.1, y, -0.16), leaf(wide - 0.1, y, -0.16), 0.7);
+    }
+}
 
 /// 스위치 `s`에 딸린 이 방의 그림. `age`는 켜진 뒤의 틱이고 꺼져 있으면 없다.
 pub fn gear(_: &mut Vec<Instance>, _: &World, _: &Switch, _: Option<f32>, _: f32) {}
 
 /// 이 방의 장치가 바꾸는 빛. 매 프레임 불리고, 방의 날씨에서 처음 값이 온다.
-pub fn mood(_: &World, _: f32, _: &mut Mood, _: &mut Vec<Lamp>) {}
+pub fn mood(world: &World, _: f32, _: &mut Mood, glows: &mut Vec<Lamp>) {
+    // 마주 선 이들의 허리에 달린 등이 서로의 얼굴을 비춘다.
+    if world.talk.is_some() && let Some(s) = world.folk.iter().find(|s| s.who == Who::Jangyeo) && world.players.iter().flatten().any(|p| p.pos.distance(s.feet) < 12.0) {
+        glows.push(Lamp { at: s.feet + s.facing * 1.7 + Vec3::Y * 1.5, radius: 6.0, color: hex(0xffc98a) * 3.4, seed: 5.0 });
+    }
+}
 
 /// 방의 구역 밖에 보이는 것. `decor`와 달리 방의 자리에서 잘리지 않는다. 아성의 벽과 갱과 밧줄은 `keep::surround`가 이미 그린다.
 pub fn beyond(out: &mut Vec<Instance>) {

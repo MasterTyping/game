@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 use glam::Vec3;
 
 use super::{AXIS, RING, WALL, along, beside, cross, curve, deck, end, lane, line, rail, shell, spot, stairs};
-use crate::camera::Shot;
+use crate::camera::{Shot, View, Way};
 use crate::level::Level;
 use crate::{Input, World};
 
@@ -25,6 +25,9 @@ pub const HALF: [f32; 2] = [3.0, 2.0];
 pub const RAIL: f32 = 0.9;
 /// 돌바닥의 안쪽과 바깥쪽.
 pub const PAVED: [f32; 2] = [22.8, 34.0];
+/// 비 치는 다리의 바닥에서 지붕까지. 지붕은 `BRIDGE`의 이 점부터 덮는다.
+pub const ROOF: f32 = 3.9;
+pub const EAVES: usize = 12;
 /// 비 치는 다리. 아성의 가운데에서 잰 x와 z다.
 pub const COVERED: [[f32; 2]; 7] = [[21.3, -14.9], [29.0, -20.3], [37.0, -23.0], [43.0, -27.5], [44.5, -34.0], [42.0, -40.0], [41.5, -46.0]];
 
@@ -60,7 +63,7 @@ pub(super) fn enter() -> (Vec3, Vec3) {
     (spot(RING, 34.6, a, TOP), super::around(-1.0, a, 0.0))
 }
 
-pub(super) fn out() -> (Vec3, Vec3) {
+pub fn out() -> (Vec3, Vec3) {
     end(&BRIDGE)
 }
 
@@ -100,9 +103,16 @@ pub(crate) fn level(l: &mut Level) {
     for side in [1.0, -1.0] {
         rail(l, &beside(&BRIDGE[12..], side * (HALF[1] - 0.12)), RAIL);
     }
+    // 지붕 밑에서는 낮게 따라간다. 화면이 지붕 위로 나가면 사람이 널에 가린다.
+    lane(l, &BRIDGE[EAVES..].iter().map(|p| *p + Vec3::Y * ROOF).collect::<Vec<_>>(), HALF[1] + 0.5);
     super::doorway(l, &LINES, enter());
-    super::doorway(l, &LINES, out());
+    let shot = Shot { back: 5.4, up: 1.5, ahead: 4.0, aim: 1.1, lens: 66.0, solid: true };
+    l.shot(c + Vec3::new(31.0, LOW - 2.0, -50.0), c + Vec3::new(50.0, LOW + 3.6, -19.0), View::Chase { way: Way::Stairs(&LINES), shot });
     stairs(l, RING, &LINES, SHOT);
+    // 갱 건너의 호박빛 문을 보고 등 뒤로 온다.
+    let (at, inward) = enter();
+    let goal = spot(RING, WALL[0], DOORS[1], LOW + 3.0);
+    l.floor_mut().reveals.push((RING, View::Rail { run: [Vec3::ZERO; 2], eye: [at + inward * 9.0 + Vec3::Y * 5.0, at - inward * 2.4 + Vec3::Y * 2.0], look: [goal, goal], lens: 50.0 }));
 }
 
 pub(crate) fn step(w: &mut World) {

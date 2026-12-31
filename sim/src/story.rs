@@ -283,7 +283,7 @@ pub struct Talk {
     /// 정말 혼자인지. 둘 다 말하는 장면에도 사람 수에 따라 갈리는 말이 있다.
     alone: bool,
     /// 저마다의 단추를 따로 받는 대사에서 누른 사람.
-    pub gave: [bool; 2],
+    gave: [bool; 2],
 }
 
 impl Talk {
@@ -372,6 +372,11 @@ impl Talk {
             self.gave[i] |= presses[i] || !here[i];
         }
         Some(self.gave == [true; 2] || self.age > keep::tale::PATIENCE)
+    }
+
+    /// 저마다 등을 내미는 대사면 누가 이미 내밀었는지.
+    pub fn offers(&self) -> Option<[bool; 2]> {
+        keep::tale::hands(self.scene, self.line).then_some(self.gave)
     }
 
     /// 글자가 나오는 중이면 모두 보여 주고, 다 나왔으면 다음 대사로 넘어간다. 끝났으면 `false`.

@@ -1,5 +1,5 @@
 //! 방 4 "지하실"(y 30 → 0). 나선을 내려와 굴로 마을 밑의 방까지 갔다가 되돌아와, 빗장 문으로 나간다. 놀이는 없다.
-// shortcut: 빗장은 벗겨져 있고 돛천도 들창도 없다, E 갈래가 짓는다. 말은 `tale.rs`가 자리만 보고 꺼낸다
+// shortcut: 빗장 문은 널문 한 짝이라 네 토막을 다 들으면 그냥 열리고, 돛천도 들창도 없다, E 갈래가 짓는다. 말은 `tale.rs`가 자리만 보고 꺼낸다
 
 use std::sync::LazyLock;
 
@@ -7,14 +7,17 @@ use glam::Vec3;
 
 use super::{AXIS, CELLAR, DOOR, along, begin, beside, cross, curve, end, fence, lane, line, rail, shell, stairs};
 use crate::camera::{Shot, View, Way};
-use crate::level::{Level, Look};
+use crate::level::{Block, Level, Look};
+use crate::story::Scene;
 use crate::{Input, World};
 
 /// 이 방의 장치가 기억하는 것.
 #[derive(Clone, Default, Debug)]
 pub struct Works {
-    /// 방의 맨 안까지 다녀와 이제 돌아 나온다.
+    /// 네 토막을 다 듣고 이제 돌아 나온다. 빗장 문도 이때 열린다. `told`에서 되살린다.
     pub back: bool,
+    /// 빗장 문의 상자.
+    pub bar: usize,
 }
 
 /// 나선의 가운데와 반지름, 벽의 안쪽과 바깥쪽.
@@ -32,6 +35,17 @@ pub const HIGH: f32 = 4.4;
 pub const CANVAS: f32 = -103.0;
 /// 빗장 앞칸의 서쪽과 동쪽, 북쪽과 남쪽 끝. 빗장 문은 남쪽 벽의 동쪽 끝에 있다.
 pub const HALLWAY: [[f32; 2]; 2] = [[-56.0, -45.2], [-27.0, -16.0]];
+/// 빗장 문의 서쪽과 동쪽 끝. 앞칸 남쪽 벽에 났다.
+pub const BARS: [f32; 2] = [-49.3, -45.2];
+/// 어귀의 귀를 막은 벽의 두 끝. 그림도 이것을 따라 선다.
+pub const EARS: [[[f32; 2]; 2]; 6] = [
+    [[-57.0, -24.8], [-56.2, -24.0]],
+    [[-47.6, -27.2], [-45.0, -27.0]],
+    [[-56.2, -19.8], [-59.7, -17.2]],
+    [[-54.0, -15.9], [-58.3, -13.9]],
+    [[-49.4, -15.8], [-48.1, -14.0]],
+    [[-45.0, -16.0], [-45.1, -14.9]],
+];
 const TUNNEL: [[f32; 2]; 6] = [[-53.0, -19.0], [-61.0, -15.0], [-70.0, -16.0], [-78.0, -24.0], [-87.0, -28.0], [-97.0, -27.0]];
 /// 방 안에서 눈금 앞을 지나 돛천 너머를 돌아 비계 앞으로 나온다.
 const LOOP: [[f32; 2]; 7] = [[-100.8, -25.2], [-104.6, -23.9], [-108.1, -24.4], [-109.7, -27.2], [-108.5, -30.2], [-104.8, -31.3], [-100.6, -29.2]];
@@ -71,6 +85,17 @@ pub static BACK: LazyLock<Vec<[Vec<Vec3>; 2]>> = LazyLock::new(|| {
     vec![line(road[20..].to_vec())]
 });
 
+/// 나선의 윗문을 두른 문간의 벽 넷과 그 높이. 들어서는 사람의 등 뒤로 물러난 눈도 이 안에 든다.
+pub fn porch() -> [[Vec3; 2]; 4] {
+    let (door, inward) = enter();
+    let side = inward.cross(Vec3::Y);
+    let local = |x: f32, z: f32| door + side * x + inward * z;
+    let edge = |a: f32| AXIS[CELLAR] + WELL + super::around(LINED[0] + 0.2, a, TOP);
+    let ends = [edge(69.5), local(4.4, 0.0), local(4.4, -9.0), local(-5.4, -9.0), edge(20.5)];
+    std::array::from_fn(|k| [ends[k], ends[k + 1]])
+}
+pub const PORCH: f32 = 6.0;
+
 pub(super) fn enter() -> (Vec3, Vec3) {
     begin(&SPIRAL)
 }
@@ -90,7 +115,7 @@ pub(crate) fn lanterns() -> Vec<Vec3> {
 pub(crate) fn lamps() -> Vec<Vec3> {
     // 나선의 등은 벽 쪽에, 굴의 등은 난간의 건너편에 걸린다.
     let bored = along(&BORED, 8.6, 1.4);
-    along(&SPIRAL, 8.6, -1.4).into_iter().chain(bored).chain([at([-46.0, -20.6]), at([-99.0, -31.4]), at([-43.9, -13.0])]).collect()
+    along(&SPIRAL, 8.6, -1.4).into_iter().chain(bored).chain([at([-46.0, -20.6]), at([-99.0, -31.4]), at([-103.4, -19.0]), at([-43.9, -13.0])]).collect()
 }
 
 const SHOT: Shot = Shot { back: 6.0, up: 2.6, ahead: 4.0, aim: 1.0, lens: 66.0, solid: true };
@@ -111,7 +136,11 @@ pub(crate) fn level(l: &mut Level) {
     let c = AXIS[CELLAR];
     lane(l, &SPIRAL, HALF[0]);
     rail(l, &beside(&SPIRAL, HALF[0] - 0.1), 0.9);
-    shell(l, c + WELL, LINED, [-0.4, TOP + 7.0], &[[270.0, 48.0, 0.0], [58.0, 20.0, TOP]]);
+    shell(l, c + WELL, LINED, [-0.4, TOP + 7.0], &[[285.0, 33.0, 0.0], [58.0, 20.0, TOP]]);
+    for [from, to] in porch() {
+        let rot = glam::Quat::from_rotation_arc(Vec3::X, (to - from).normalize());
+        l.blocks.push(Block { center: from.midpoint(to) + Vec3::Y * PORCH / 2.0, half: v(from.distance(to) / 2.0, PORCH / 2.0, 0.2), rot, look: Look::Stage });
+    }
     let [[west, east], [north, south]] = HALLWAY;
     let wall = |l: &mut Level, [a, b]: [f32; 2], [n, s]: [f32; 2], [low, high]: [f32; 2]| l.wall(c + v(a, low, n), c + v(b, high, s), Look::Stage);
     wall(l, [west - 1.0, east], [north, south], [-0.4, 0.0]);
@@ -122,7 +151,22 @@ pub(crate) fn level(l: &mut Level) {
     for side in [HALF[1], -HALF[1]] {
         fence(l, &BORED[6..], side, BORE);
     }
+    // 뛰어넘지 못하게 굴도 방도 천장이 있다.
+    let lid = |l: &mut Level, road: &[Vec3], half: f32| lane(l, &road.iter().map(|p| *p + Vec3::Y * (BORE + 0.35)).collect::<Vec<_>>(), half + 0.3);
+    lid(l, &BORED[2..8], HALF[1] + 0.8);
+    lid(l, &BORED[7..], HALF[1]);
+    wall(l, HALLWAY[0], HALLWAY[1], [DOOR, DOOR + 0.4]);
+    wall(l, ROOM[0], ROOM[1], [HIGH, HIGH + 0.4]);
+    // 나선에서 앞칸으로 나오는 어귀의 두 귀와, 앞칸에서 굴로 드는 어귀의 두 귀.
+    for [from, to] in EARS {
+        let ends = [from, to].map(at);
+        let rot = glam::Quat::from_rotation_arc(Vec3::X, (ends[1] - ends[0]).normalize());
+        l.blocks.push(Block { center: ends[0].midpoint(ends[1]) + Vec3::Y * DOOR / 2.0, half: v(ends[0].distance(ends[1]) / 2.0, DOOR / 2.0, 0.2), rot, look: Look::Stage });
+    }
+    wall(l, [BARS[0], BARS[1]], [south, south + 0.4], [0.0, DOOR]);
+    l.floor_mut().fort.cellar.bar = l.blocks.len() - 1;
     let gate = gate();
+    lid(l, &gate[7..], HALF[2]);
     lane(l, &gate, HALF[2]);
     for side in [HALF[2], -HALF[2]] {
         fence(l, &gate[8..], side, BORE);
@@ -138,15 +182,38 @@ pub(crate) fn level(l: &mut Level) {
     sight(l, &LINES);
 }
 
+/// 네 토막을 다 들었으면 빗장 문이 열리고 길이 돌아선다. 이어 할 때는 층을 짓자마자 부른다.
+pub(crate) fn recall(l: &mut Level, told: &[Scene]) {
+    if (0..4).all(|n| told.contains(&Scene::Cellar(n))) {
+        open(l);
+    }
+}
+
+fn open(l: &mut Level) {
+    let works = &mut l.floor_mut().fort.cellar;
+    if !std::mem::replace(&mut works.back, true) {
+        let bar = works.bar;
+        l.blocks[bar].center.y -= 60.0;
+        sight(l, &BACK);
+    }
+}
+
 pub(crate) fn step(w: &mut World) {
-    let deep = w.players.iter().flatten().any(|p| p.pos.x < at([-107.4, 0.0]).x);
-    let floor = w.level.floor_mut();
-    if deep && !floor.fort.cellar.back {
-        floor.fort.cellar.back = true;
-        sight(&mut w.level, &BACK);
+    recall(&mut w.level, &w.told);
+    // 이야기를 끈 시험에서는 둘이 다 방에 들고 맨 안까지 다녀오면 열린다. 굴에 남은 사람의 화면이 홱 돌지 않는다.
+    let west = |x: f32| move |p: &crate::Player| p.pos.x < at([x, 0.0]).x;
+    if !w.story && w.players.iter().flatten().any(west(-107.4)) && w.players.iter().flatten().all(west(-98.0)) {
+        open(&mut w.level);
     }
     if w.level.floor_mut().fort.cellar.back {
         cross(w, CELLAR);
+    }
+    // 혼자면 등에서 비친 짝이 방 안에서 곁에 선다. 말도 그 그림자가 한다.
+    if let Some(p) = w.players.iter().flatten().next().filter(|p| p.pos.x < at([-98.0, 0.0]).x) {
+        let [low, high] = [at([ROOM[0][0] + 0.9, ROOM[1][0] + 0.9]), at([ROOM[0][1] - 0.9, ROOM[1][1] - 0.9])];
+        let feet = (p.pos - p.facing * 0.5 - p.facing.cross(Vec3::Y) * 1.5).with_y(0.0).clamp(low, high);
+        let (facing, pose) = (p.facing, if p.speed() < 0.5 { crate::folk::Pose::Look } else { crate::folk::Pose::Walk });
+        super::shade(w, feet, facing, pose);
     }
 }
 

@@ -1567,6 +1567,7 @@ pub enum Shape {
     KeeAmberGlass,
     KeeHook,
     KeeGrate,
+    KeeVault,
     // 방0 먹줄 마당 (Cou)
     // 방1 천장 위 (Att)
     // 방2 갈라진 고리 (Rin)

@@ -25,6 +25,8 @@ pub const SAG: f32 = 1.0;
 pub const GAP: f32 = 3.5;
 /// 본당이 내려다보이는 구멍의 각과 반지름.
 pub const HOLE: [f32; 2] = [193.0, 51.0];
+/// 그 구멍으로 보이는 본당 바닥의 높이.
+pub const FLOOR: f32 = 48.0;
 /// 통의 서쪽 끝 바닥의 가운데. 아성의 가운데에서 잰다.
 pub const WEST: Vec3 = Vec3::new(-15.0, LOW, 57.5);
 /// 두 닻의 번호. 이 방은 10..20을 쓴다.

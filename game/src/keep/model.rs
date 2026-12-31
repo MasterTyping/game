@@ -57,6 +57,8 @@ pub fn beyond(out: &mut Vec<Instance>) {
         }
         put(out, KeePier, at - turn(a) * Vec3::X * 34.0 + turn(a + 90.0) * Vec3::X * 5.9 - Vec3::Y, turn(a), Vec3::new(1.0, 2.0, 1.0));
     };
+    // 탁자와 모형 밖의 다진 흙바닥
+    put(out, VilYard, Vec3::new((west + east) / 2.0, -0.75, 0.0), Quat::IDENTITY, Vec3::new((east - west) / 80.0, 1.0, 1.1));
     let count = ((east - west) / 11.6).ceil();
     for n in 0..count as usize {
         let x = west + (east - west) * (n as f32 + 0.5) / count;

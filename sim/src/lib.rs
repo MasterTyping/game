@@ -885,6 +885,9 @@ impl World {
         self.cameras[i] = Camera::new(p.pos, ahead);
         self.prev_cameras[i] = self.cameras[i];
         self.players[i] = Some(p);
+        if self.place() == Place::Keep {
+            keep::part(self);
+        }
         if let Some(room) = self.room() {
             self.reveal(room);
         }
