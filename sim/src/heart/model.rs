@@ -249,7 +249,8 @@ pub(crate) fn build(l: &mut Level, room: usize) {
     l.casting(room);
 }
 
-/// 물건이 모두 비키고 나가는 문이 열린 채로 놓는다. 이미 푼 방을 이정표에서 되살릴 때 쓴다.
+/// 물건이 모두 비키고 나가는 문이 열린 채로 놓는다. 길을 재는 시험이 쓴다.
+#[cfg(test)]
 pub(crate) fn settle(l: &mut Level) {
     let model = &mut l.floor_mut().heart.model;
     model.away = [true; 5];

@@ -1548,6 +1548,9 @@ pub fn actors(
         let first = out.len();
         rings[i] = Some((player(&mut out, &mut bones, world, (i, p), t, &casts[i], (&animators[i], &forms[i], lanterns)), animators[i].wait()));
         crate::heart::model::echo(&mut out, first, world, p);
+        if p.active() {
+            keep::model::echo(&mut out, first, world, p.pos);
+        }
     }
     // 옛 성에서 혼자 걷는 사람 곁의 짝. 등에서 비친 그림자다.
     if let (Some(stand), Some((i, p))) = (world.shade(), players().next()) {
@@ -1558,6 +1561,7 @@ pub fn actors(
         let first = out.len();
         player(&mut out, &mut bones, world, (1 - i, &ghost), t, &casts[1 - i], (&animators[1 - i], &forms[1 - i], lanterns));
         keep::shaded(&mut out, first, &stand, world.tick);
+        keep::model::echo(&mut out, first, world, at);
     }
     // 반투명한 것은 불투명한 것을 모두 그린 뒤에 그린다. 막은 버블보다 나중이다.
     shots(&mut out, world, rings, t);

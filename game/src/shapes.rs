@@ -1707,6 +1707,32 @@ pub enum Shape {
     // 방1 천장 위 (Att)
     // 방2 갈라진 고리 (Rin)
     // 방3 모형 성 (Mod)
+    ModTray,
+    ModWalls,
+    ModCords,
+    ModCentring,
+    ModCart,
+    ModStack,
+    ModTub,
+    ModTemplate,
+    ModChisel,
+    ModOffcut,
+    ModDish,
+    ModWhet,
+    ModCoal,
+    ModCurl0,
+    ModCurl1,
+    ModTower,
+    ModRim,
+    ModStand,
+    ModFloor,
+    ModShelf,
+    ModDrawing,
+    ModTools,
+    ModTent,
+    ModCurtain,
+    ModRuler,
+    ModSide,
     // 방4 지하실 (Cel)
     // 방5 밑둥 (Foo)
 }
