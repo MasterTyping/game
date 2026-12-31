@@ -1158,7 +1158,7 @@ fn handy(world: &World, i: usize) -> Vec<Deed> {
         return vec![Deed::Jump];
     }
     // 태엽은 바늘과 종에 탄 채 뛰면서도 감는다.
-    let springs = crate::clock::springs(world, i);
+    let springs = if world.place() == Place::Belfry { [sim::belfry::drum::calls(world, i), false] } else { crate::clock::springs(world, i) };
     if springs != [false; 2] {
         return [Deed::Spell, Deed::Other].into_iter().zip(springs).filter_map(|(d, on)| on.then_some(d)).collect();
     }

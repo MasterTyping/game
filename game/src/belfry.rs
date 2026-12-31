@@ -15,7 +15,7 @@ use std::sync::LazyLock;
 
 use glam::{Quat, Vec3};
 use sim::World;
-use sim::belfry::{AXIS, BRIDGES, CROWN, DIAL, GATE, OUTER, PEAL, PORCH, SHAFT, STOREY, UPPER, WALL, lamps, mirror, spot, turn};
+use sim::belfry::{AXIS, BRIDGES, CROWN, DIAL, DRUM, GATE, OUTER, PEAL, PORCH, SHAFT, STOREY, UPPER, WALL, lamps, mirror, spot, turn};
 use sim::castle::Place;
 use sim::level::{Switch, SwitchKind};
 
@@ -167,16 +167,15 @@ fn tower(out: &mut Vec<Instance>, room: usize) {
             // 회랑의 끝과 겹치는 데에서 두 겉이 다투지 않게 조금 띄운다.
             at(BelBridge, a, y + 0.02);
         }
-        match n {
-            // 저울 방에서는 이 널이 목표 문을 가린다.
-            2 | 3 if [room, n] != [sim::belfry::SCALE, 2] => at(BelTongue, a, y),
-            4 => at(BelTongueB, a, y),
-            _ => {}
+        // 둘째와 셋째 다리의 안쪽은 도는 통의 이가 지난다.
+        if n == 4 {
+            at(BelTongueB, a, y);
         }
     }
     for k in 0..24 {
         let (shape, a) = (if k % 2 == 0 { BelDeck } else { BelDeckB }, k as f32 * 15.0);
-        at(shape, a, sim::belfry::lodge::FLOOR);
+        // 통의 방에서는 다리에 선 사람의 눈앞을 버팀목이 가로지르지 않게 반 칸 돌려 깐다.
+        at(shape, a + if room == DRUM { 7.5 } else { 0.0 }, sim::belfry::lodge::FLOOR);
         at(shape, a, CROWN);
     }
     // 마당의 안쪽 마루. 올라서는 아귀는 비었다.
