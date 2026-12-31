@@ -166,12 +166,17 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
 }
 
 /// 도는 기둥에 놓인 등이 비추는 빛. 서 있는 등은 `decor`에서 읽는다.
-pub fn lights(world: &World) -> Vec<Lamp> {
+pub fn lights(world: &World, t: f32) -> Vec<Lamp> {
     let Some(floor) = world.level.floor.as_ref().filter(|f| f.place == sim::castle::Place::Belfry) else { return vec![] };
     let posts = floor.stage.pieces.iter().enumerate().filter(|(_, p)| p.post.is_some() && p.part < 1.0);
     // 홈에 고인 쇳물이 되비치는 빛
     let pools = (0..6).map(|k| Lamp { at: AXIS[DIAL] + turn(k as f32 * 60.0) * Vec3::X * 13.0 + Vec3::Y * 1.2, radius: 12.0, color: hex(0xff9444) * 3.0, seed: k as f32 + 310.0 });
-    posts.flat_map(|(n, p)| p.boxes(&world.level).map(move |b| Lamp { at: b.center + Vec3::Y * (1.3 - b.half.y), radius: 11.0, color: hex(0xffb052) * 7.0, seed: n as f32 + 300.0 }).collect::<Vec<_>>()).chain(pools).collect()
+    // 짙은 가죽과 청동을 입은 몸이 바닥에 묻히지 않게, 쇳물의 빛이 그의 둘레에는 더 밝게 되비친다.
+    let keeper = floor.boss.iter().flat_map(|b| {
+        let at = b.prev_pos.lerp(b.pos, t);
+        [Vec3::new(-2.6, 2.2, 2.6), Vec3::new(2.6, 2.2, -2.6)].map(|off| Lamp { at: at + off, radius: 7.0, color: hex(0xffc890) * 7.0, seed: 320.0 + off.x })
+    });
+    posts.flat_map(|(n, p)| p.boxes(&world.level).map(move |b| Lamp { at: b.center + Vec3::Y * (1.3 - b.half.y), radius: 11.0, color: hex(0xffb052) * 7.0, seed: n as f32 + 300.0 }).collect::<Vec<_>>()).chain(pools).chain(keeper).collect()
 }
 
 /// 다음에 놓일 통나무: 쪽(서쪽이면 -1)과 놓이기까지의 정도.
@@ -314,7 +319,7 @@ pub fn cue(out: &mut Vec<Instance>, at: Vec3, n: u8, age: f32, seed: u32) {
     match n {
         0..4 => {
             // 터진 가죽과 묵은 먼지. 종에서 번지는 빛은 처음 잠깐이다.
-            let p = age / 70.0;
+            let p = age / 55.0;
             if p < 1.0 {
                 fx::sprite(out, at, 3.0 + 6.0 * p, (hex(0xffc068), 0.6 * (1.0 - p).powi(2)), (0, 0.0, 0.0));
             }

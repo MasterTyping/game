@@ -151,7 +151,7 @@ const FANS: [&[f32]; 3] = [&[0.0], &[-0.45, 0.0, 0.45], &[-0.8, -0.4, 0.0, 0.4, 
 const LICK: u32 = 24;
 const LASH_WAIT: u32 = 36;
 pub const LASH_ARC: f32 = 1.1;
-const LASH_TURN: [f32; 3] = [2.0, 2.4, 2.8];
+pub const LASH_TURN: [f32; 3] = [2.0, 2.4, 2.8];
 pub const LASH: f32 = 12.5;
 /// 물결의 수, 사이의 틱, 빠르기. 첫 물결은 `TICK`에 서쪽에서 온다. 사이가 한 번 뛰었다 내려서는 54틱보다 짧으면 가운데에서는 피할 수 없다.
 const SWINGS: [(u32, u32, f32); 3] = [(3, 70, 14.0), (4, 60, 15.0), (6, 58, 16.0)];
@@ -242,7 +242,9 @@ fn blocked(stage: &Stage, p: Vec3, way: Vec3) -> bool {
 
 /// 들이받아 멈추는 자리와, 거기서 부딪치는지. 그림도 이것을 본다.
 pub fn lane(b: &Boss, stage: &Stage, from: Vec3) -> (Vec3, bool) {
-    let (mut p, left) = (from, charge(b).1);
+    // 당목은 기둥에 조금 모자라면 마저 내딛는다.
+    let more = if b.kind == Place::Belfry { crate::belfry::dial::STRETCH } else { 0.0 };
+    let (mut p, left) = (from, charge(b).1 + more);
     let steps = (left / 0.5) as u32;
     for _ in 0..steps {
         if blocked(stage, p, b.facing) {

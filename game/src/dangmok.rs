@@ -6,7 +6,7 @@ use glam::{Mat4, Quat, Vec3};
 use sim::arena::Stage as Ground;
 use sim::belfry::dial::{CALL, COUNT, GAP, LAND, LEAP, STOKE, TALLY, tally};
 use sim::boss::{Boss, Hazard};
-use sim::clock::{LASH_ARC, act, charge, licking, swing};
+use sim::clock::{LASH_ARC, LASH_TURN, act, charge, licking, swing};
 use sim::folk::Who;
 
 use crate::folk::{kit, read};
@@ -76,9 +76,6 @@ const LOST: &[Key] = &[(0.0, "", false), (18.0, "count", false), (44.0, "count",
 /// 25틱에 하나씩 되풀이하는 것.
 const TOSS: &[Key] = &[(0.0, "offer", false), (12.0, "count", false), (25.0, "offer", true)];
 const POUND: &[Key] = &[(0.0, "slam", false), (4.0, "slam", false), (15.0, "lift", false), (25.0, "slam", true)];
-
-/// `clock`의 긴 바늘이 초당 도는 각도.
-const LASH_TURN: [f32; 3] = [2.0, 2.4, 2.8];
 
 /// 기둥에 박혀 있는지. 들이받다 비틀거리는 것은 박힌 것이다.
 fn jammed(b: &Boss) -> bool {

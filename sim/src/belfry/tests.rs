@@ -81,8 +81,8 @@ fn every_party_gets_through() {
         let (mut there, mut falls) = (0, 0);
         while w.finished.is_none() {
             w.step([w.bot(0), w.bot(1)]);
-            // 갈림에서 급히 꺾어도 화면이 가는 쪽을 등지지 않는다. 싸우는 동안에는 길이 아니라 보스를 본다.
-            for &i in players.iter().filter(|_| w.level.floor.as_ref().unwrap().fighting().is_none()) {
+            // 갈림에서 급히 꺾어도 화면이 가는 쪽을 등지지 않는다. 싸움이 시작된 뒤에는 길이 아니라 보스를 본다.
+            for &i in players.iter().filter(|_| w.level.floor.as_ref().unwrap().boss.as_ref().is_none_or(|b| !b.awake)) {
                 let p = w.players[i].as_ref().unwrap().pos;
                 let back = w.cameras[i].dir.dot(ahead(w.level.floor.as_ref().unwrap(), p)) < -0.3;
                 faced[i] = if back { faced[i] + 1 } else { 0 };

@@ -1468,12 +1468,12 @@ pub(crate) mod tests {
                 w.step([w.bot(0), Input::default()]);
                 let floor = w.level.floor.as_ref().unwrap();
                 let b = floor.boss.as_ref().unwrap();
-                // 골렘이 돌리는 낮은 빛도, 당목이 낮게 후리는 밧줄도 뛰어넘는 것이다.
+                // 골렘이 돌리는 낮은 빛도, 당목이 낮게 후리는 밧줄도 뛰어넘는 것이다. 당목은 도는 고리에 실려 가서 밧줄의 밑동이 한 틱 늦게 따라온다.
                 let spun = place == Place::Crystal && b.act == crystal::act::CAROUSEL || place == Place::Belfry && b.act == clock::act::TONGUE;
                 let hot: Vec<bool> = (0..cells).map(|n| {
                     let body = rams(b) && (b.pos - at(n, base)).length() < b.radius + RADIUS;
                     let void = floor.stage.center.is_some() && (!floor.stage.holds(at(n, base), 0.3) || hall && (floor.stage.land(at(n, base), 0.0).y - base).abs() > 0.5);
-                    body || void || floor.hazards.iter().any(|h| !matches!(h.kind, HazardKind::Wave | HazardKind::Ring) && !(spun && h.kind == HazardKind::Beam && h.pos.with_y(b.pos.y) == b.pos) && h.touches(at(n, base)))
+                    body || void || floor.hazards.iter().any(|h| !matches!(h.kind, HazardKind::Wave | HazardKind::Ring) && !(spun && h.kind == HazardKind::Beam && h.pos.with_y(b.pos.y).distance(b.pos) < 0.1) && h.touches(at(n, base)))
                 }).collect();
                 runs.retain_mut(|(born, cells)| {
                     // 멈춰 있다가 초당 10으로 빨라져 6m/s로 달린다.

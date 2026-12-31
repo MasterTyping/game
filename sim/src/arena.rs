@@ -131,7 +131,7 @@ impl Field {
 #[derive(Clone, Debug)]
 pub struct Piece {
     /// 번호와 처음 자리.
-    blocks: Vec<(usize, Vec3, Quat)>,
+    pub(crate) blocks: Vec<(usize, Vec3, Quat)>,
     pub phases: Range<u32>,
     away: Vec3,
     pub(crate) turn: f32,

@@ -182,18 +182,39 @@ fn ride(b: &mut Boss, a: &Arena) {
     b.facing = turn * b.facing;
 }
 
+/// 들이받으려던 기둥에 모자랄 때 더 내딛는 거리.
+pub(crate) const STRETCH: f32 = 2.5;
+/// 첫 단계에서 기둥 쪽으로 고개를 돌리는 한계(코사인). 35도다.
+const LEANING: f32 = 0.82;
+
 /// 기둥은 고리에 실려 돈다. 길이 기둥에 닿는다고 금빛으로 알렸으면, 기둥이 간 만큼 고개를 돌려 그 말을 지킨다.
 fn steer(b: &mut Boss, a: &Arena) {
     let (ready, left) = clock::charge(b);
     let (end, crash) = clock::lane(b, a.stage, b.pos);
-    if ready == 0.0 || left == 0.0 || !crash {
+    if ready == 0.0 || left == 0.0 {
+        return;
+    }
+    let way = |p: Vec3| (p - b.pos).with_y(0.0).normalize_or(b.facing);
+    // 한 뼘 모자라게 멎을 기둥이면 마저 내딛는다. 달리는 동안 기둥이 물러나도 금빛 길은 끝까지 맞다.
+    let short = |p: Vec3| (p - b.pos).with_y(0.0).length() - face::PILLAR[1] - 1.8 - left;
+    let ahead = |p: &&(Vec3, f32)| way(p.0).dot(b.facing) > 0.9 && b.facing.cross(p.0 - b.pos).y.abs() < p.1 + 1.5 && short(p.0) < STRETCH;
+    if let Some(post) = a.stage.posts.iter().find(ahead).filter(|_| ready == 1.0) {
+        b.ticks -= u32::from(short(post.0) > 0.0);
+        b.facing = way(post.0);
+        return;
+    }
+    if !crash {
+        // 첫 단계에서는 가까운 기둥 쪽으로 치우쳐 겨눈다. 들이받으면 박힌다는 것을 일찍 한 번 본다.
+        let near = a.stage.posts.iter().filter(|p| short(p.0) < STRETCH).map(|p| way(p.0)).max_by(|x, y| x.dot(b.facing).total_cmp(&y.dot(b.facing)));
+        if let Some(near) = near.filter(|n| b.phase == 0 && ready < 1.0 && n.dot(b.facing) > LEANING) {
+            b.facing = b.facing.lerp(near, 0.15).normalize();
+        }
         return;
     }
     let center = a.stage.center.unwrap_or_default();
     if let Some(n) = a.stage.post(end + b.facing * 0.5, 1.5) {
         let post = a.stage.posts[n].0;
         let was = center + glam::Quat::from_rotation_y(-face::TURN[1] * crate::DT) * (post - center);
-        let way = |p: Vec3| (p - b.pos).with_y(0.0).normalize_or(b.facing);
         b.facing = glam::Quat::from_rotation_arc(way(was), way(post)) * b.facing;
     }
 }
@@ -529,9 +550,11 @@ mod tests {
     #[test]
     fn winning_ends_the_floor() {
         let mut w = wake(&[0], 13, 0.0);
-        w.step(IDLE);
+        // 이정표에서는 아직 등을 돌리고 있다. 판에 올라서야 싸움이 시작된다.
+        (0..60).for_each(|_| w.step(IDLE));
+        assert!(!boss(&mut w).awake);
         for _ in 0..60 * 5 {
-            w.step(IDLE);
+            w.step([w.bot(0), Input::IDLE]);
         }
         let b = boss(&mut w);
         assert!(b.awake);
