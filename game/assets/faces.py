@@ -1,0 +1,135 @@
+# 새 인물의 머그샷을 게임에 든 모형 그대로 찍는다. 얼굴은 고치지 않고 고개, 빛, 눈꺼풀만 바꾼다.
+#   blender -b --factory-startup -t 4 --python-exit-code 1 --python game/assets/faces.py -- [나올 폴더] [이름…]
+# 폭이나 자리를 바꾸면 그림에서 두 눈의 자리를 다시 재어 `game/src/hud.rs`의 `eyes()`에 적는다.
+import math
+import sys
+from pathlib import Path
+
+import bpy
+from mathutils import Matrix, Vector
+
+HERE = Path(__file__).parent
+ARGS = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
+OUT = Path(ARGS[0]) if ARGS else HERE / 'portraits'
+# 이름: 모형, 두 눈의 가운데, 그림에 담는 폭, 그 가운데가 놓이는 높이(위에서), 비껴 보는 정도
+CAST = {
+    'one_new': ('fab/one.glb', (.034, .10, .770), .30, .50, .22),
+    'two_new': ('fab/two.glb', (.010, .10, .776), .36, .60, .25),
+    'neosae': ('neosae.glb', (-.008, .20, 1.517), .80, .52, .22),
+    'seogi': ('seogi.glb', (-.026, .07, .868), .33, .50, .25),
+    'jangyeo': ('jangyeo.glb', (.002, .07, .804), .33, .52, .25),
+}
+# 표정: 고개 숙임, 기울임, 눈꺼풀(도), 앞빛의 세기와 색, 아래에서 비추는지. 두 눈은 늘 같은 자리에 두고 화면이 두 그림을 섞는다.
+WARM = (1, .94, .86)
+MOODS = {
+    '': (0, 0, 0, 1.0, WARM, False),
+    '_happy': (-4, 3, 8, 1.25, (1, .92, .8), False),
+    '_sad': (6, -3, 14, .6, (.72, .82, 1), False),
+    '_angry': (6, 0, 4, .9, (1, .76, .64), False),
+    '_shy': (5, 3, 10, 1.0, (1, .84, .84), False),
+    '_sly': (2, -3, 6, 1.0, WARM, False),
+    '_mad': (4, 0, 0, .8, (.86, 1, .8), True),
+    '_lost': (-3, 3, 0, .8, (1, 1, 1), False),
+    '_eased': (-3, 2, 18, 1.1, (1, .92, .8), False),
+    '_hurt': (6, -3, 0, .7, (1, .66, .58), False),
+}
+
+
+def materials():
+    """`…Skin` 그림은 R, G가 결이고 B가 거칠기다. 블렌더는 B까지 결로 읽어 눈이 까맣게 죽는다."""
+    for m in bpy.data.materials:
+        if not m.node_tree:
+            continue
+        nodes, links = m.node_tree.nodes, m.node_tree.links
+        shader = next(n for n in nodes if n.type == 'BSDF_PRINCIPLED')
+        for n in [n for n in nodes if n.type == 'NORMAL_MAP']:
+            image = n.inputs['Color'].links[0].from_node
+            split, join = nodes.new('ShaderNodeSeparateColor'), nodes.new('ShaderNodeCombineColor')
+            join.inputs[2].default_value = 1.0
+            links.new(image.outputs['Color'], split.inputs[0])
+            links.new(split.outputs[0], join.inputs[0])
+            links.new(split.outputs[1], join.inputs[1])
+            links.new(split.outputs[2], shader.inputs['Roughness'])
+            links.new(join.outputs[0], n.inputs['Color'])
+            # 서기의 얼굴은 좌우를 뒤집어 이은 자리에서 결이 어긋나 턱에 자국이 난다.
+            if m.name.startswith('SeogiHead'):
+                n.inputs['Strength'].default_value = 0.0
+
+
+def sun(way, power, color):
+    o = bpy.data.objects.new('Sun', bpy.data.lights.new('Sun', 'SUN'))
+    (o.data.energy, o.data.color, o.data.angle) = (power, color, .3)
+    o.rotation_euler = (-Vector(way)).to_track_quat('-Z', 'Y').to_euler()
+    bpy.context.scene.collection.objects.link(o)
+    return o
+
+
+def shoot(name):
+    glb, middle, wide, row, yaw = CAST[name]
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=str(HERE / glb))
+    s = bpy.context.scene
+    # 블렌더가 뼈 대신 그리려고 들여오는 공.
+    if ball := bpy.data.objects.get('Icosphere'):
+        bpy.data.objects.remove(ball)
+    materials()
+    arm = next(o for o in s.objects if o.type == 'ARMATURE')
+    if arm.animation_data:
+        arm.animation_data_clear()
+    for b in arm.pose.bones:
+        b.rotation_mode, b.matrix_basis = 'QUATERNION', Matrix()
+    s.render.engine, s.cycles.device, s.cycles.samples = 'CYCLES', 'CPU', 32
+    s.view_settings.view_transform = 'Standard'
+    s.render.film_transparent = True
+    s.render.resolution_x = s.render.resolution_y = 384
+    s.world = bpy.data.worlds.new('World')
+    s.world.use_nodes = True
+    s.world.node_tree.nodes['Background'].inputs[0].default_value = (.42, .46, .58, 1)
+    front, side = sun((-.35, 1, .25), 2.2, WARM), sun((-.9, .4, .9), 1.8, WARM)
+    low = sun((-.2, 1, -.9), 2.2, WARM)
+    sun((.9, -.6, .6), 3, (.6, .85, 1))
+    eye = bpy.data.objects.new('Eye', bpy.data.cameras.new('Eye'))
+    s.collection.objects.link(eye)
+    (s.camera, eye.data.type, eye.data.ortho_scale) = (eye, 'ORTHO', wide)
+    world, back = arm.matrix_world, arm.matrix_world.inverted()
+    bpy.context.view_layer.update()
+    head = arm.pose.bones['Head']
+    lids = [b for b in map(arm.pose.bones.get, ('LidL', 'LidR')) if b]
+    patch = None
+    if name == 'two_new':
+        # 앞머리 가르마 밑에 모형이 뚫려 머리 안쪽이 까맣게 보이는 자리를 머리색으로 막는다.
+        bpy.ops.mesh.primitive_plane_add(size=.032, location=(.043, .060, .832), rotation=(math.radians(-90), 0, 0))
+        patch = bpy.context.object
+        patch.data.materials.append(hair := bpy.data.materials.new('Patch'))
+        hair.use_nodes = True
+        hair.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (.20, .07, .025, 1)
+        bpy.context.view_layer.update()
+        still = patch.matrix_world.copy()
+    neck, base = world @ head.head, head.matrix.copy()
+    way = Vector((yaw, 1, .02)).normalized()
+    # 청록 비늘은 빛을 먹어 작은 그림에서 어둡다.
+    gain = 1.6 if name == 'neosae' else 1
+    for mood, (pitch, roll, lid, key, tone, under) in MOODS.items():
+        if mood == '_hurt' and not name.endswith('_new'):
+            continue
+        turn = Matrix.Rotation(math.radians(roll), 4, 'Y') @ Matrix.Rotation(math.radians(-pitch), 4, 'X')
+        turn = Matrix.Translation(neck) @ turn @ Matrix.Translation(-neck)
+        head.matrix = back @ turn @ world @ base
+        if patch:
+            patch.matrix_world = turn @ still
+        bpy.context.view_layer.update()
+        for b in lids:
+            b.matrix_basis = Matrix()
+            bpy.context.view_layer.update()
+            at, was = world @ b.head, b.matrix.copy()
+            b.matrix = back @ Matrix.Translation(at) @ Matrix.Rotation(math.radians(-lid), 4, 'X') @ Matrix.Translation(-at) @ world @ was
+        for o, power in ((front, 0 if under else 2.2), (side, .5 if under else 1.8), (low, 2.2 if under else 0)):
+            (o.data.energy, o.data.color) = (power * key * gain, tone)
+        eye.location = turn @ Vector(middle) + way * 8 + Vector((0, 0, (row - .5) * wide))
+        eye.rotation_euler = (-way).to_track_quat('-Z', 'Y').to_euler()
+        s.render.filepath = str(OUT / f'{name}{mood}.png')
+        bpy.ops.render.render(write_still=True)
+
+
+for name in ARGS[1:] or CAST:
+    shoot(name)
