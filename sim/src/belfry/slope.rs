@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 use glam::{Mat3, Quat, Vec3};
 
 use super::peal::TOLL;
-use super::{CROWN, IN, LOOP, PEAL, SPANS, UPPER, cross, curve, polar, spot, turn};
+use super::{CROWN, IN, LOOP, PEAL, SPANS, UPPER, between, cross, curve, polar, spot, turn};
 use crate::camera::{Shot, View, nearest};
 use crate::level::{Block, Level, Look};
 use crate::roof::board;
@@ -161,9 +161,10 @@ pub fn along(p: Vec3) -> [f32; 2] {
     [FAR[n] + LINE[n].distance(on), (p - on).dot(right)]
 }
 
-/// 탑의 벽을 넘어 지붕 길에 나선 사람이 선 `along`. 마당과 탑 속에 있으면 없다.
+/// 탑의 벽을 넘어 지붕 길에 나선 사람이 선 `along`. 마당과 탑 속과, 길에서 까마득히 높은 허공에 있으면 없다.
 pub(crate) fn outside(p: Vec3) -> Option<[f32; 2]> {
-    under(p).map(|_| along(p))
+    let [r, _] = polar(PEAL, p);
+    (r > 23.0 && r < 60.0 && p.x > SPANS[PEAL][0] - 1.0 && p.y - nearest(&LINE, p).1.y < 14.0).then(|| along(p))
 }
 
 /// `lane`(왼쪽이 0) 길이 거리 `s`에서 가운데에서 비킨 만큼. 천창에서 가장 벌어진다.
@@ -196,11 +197,15 @@ pub fn boards() -> Vec<([Vec3; 2], f32)> {
     all
 }
 
-/// 탑 바깥의 지붕 위에 있는 사람 밑의 길 높이.
-pub(crate) fn under(p: Vec3) -> Option<f32> {
-    let [r, _] = polar(PEAL, p);
-    (r > 23.0 && r < 60.0 && p.x > SPANS[PEAL][0] - 1.0).then(|| nearest(&LINE, p).1.y)
+/// 지붕 위에 있는 사람 밑의 길 높이. 마당에서 덧문 아닌 데로 흉벽을 넘은 사람에게는 없다.
+pub(crate) fn under(p: &crate::Player) -> Option<f32> {
+    let over = p.stood > CROWN - 0.2 && between(polar(PEAL, p.pos)[1], SHUTTER) > 35.0;
+    outside(p.pos).filter(|_| !over).map(|_| nearest(&LINE, p.pos).1.y)
 }
+
+/// 화면이 종의 뒤로 물러나는 굽이와, 그때 몸에서 눈까지.
+const BEND: [f32; 2] = [107.0, 134.0];
+const FAR_BACK: f32 = 27.0;
 
 pub(crate) const SHOT: Shot = Shot { back: 10.0, up: 5.2, ahead: 7.0, aim: 0.8, lens: 66.0, ..IN };
 
@@ -262,7 +267,8 @@ pub(crate) fn level(l: &mut Level) {
         l.blocks.push(Block { center: foot + Vec3::Y * long / 2.0 + flat * 0.1, half: Vec3::new(0.1, long / 2.0, LANE[1]), rot: lie(flat), look: Look::Stage });
         let n = l.blocks.len() - 1;
         leaves[lane] = l.turning(&[n], Motion::Turn { at: foot, axis: Vec3::Y.cross(flat), angle: FRAC_PI_2 - ahead.y.asin() }, at(PLATE - 4.0, middle));
-        locks[lane] = across(l, [LEAF[0] - 0.1, middle, 5.0], Vec3::new(0.1, 6.0, LANE[1] + 0.2), Look::Barrier);
+        // 유리 위로도 기둥 밖으로도 돌아가지 못한다.
+        locks[lane] = across(l, [LEAF[0] - 0.1, middle.signum() * 3.3, 5.0], Vec3::new(0.1, 6.0, 3.3), Look::Barrier);
     }
     // 홍예의 두 기둥과 이마돌
     let [s, half, high] = ARCH;
@@ -305,12 +311,14 @@ pub(crate) fn step(w: &mut World) {
     if w.room() != Some(PEAL) {
         return;
     }
-    // 벌써 지붕에 나선 사람이 있으면 종은 떨어졌다. 이정표에서 다시 선 때다.
-    let out = w.players.iter().flatten().any(|p| outside(p.pos).is_some());
-    if out && !w.level.group_on(TOLL, w.tick) {
+    // 지붕의 이정표에서 다시 섰으면 종은 벌써 떨어졌다.
+    if w.level.floor_mut().camp.is_some_and(|n| (9..=11).contains(&n)) {
         w.level.switches.iter_mut().filter(|s| s.group == TOLL).for_each(|s| s.on_until = u32::MAX);
     }
     if !w.level.group_on(TOLL, w.tick) {
+        // 덧문이 서 있는 동안 흉벽을 넘은 사람은 밑의 지붕에 닿기 전에 마당으로 돌아온다.
+        let solo = w.solo();
+        w.players.iter_mut().flatten().filter(|p| p.active() && p.pos.y < CROWN - 1.0 && polar(PEAL, p.pos)[0] > 23.0).for_each(|p| p.catch(solo));
         return;
     }
     topple(w);
@@ -339,13 +347,16 @@ fn topple(w: &mut World) {
 
 /// 발판을 밟으면 천창 건너 짝의 널다리가 눕는다. 건너편 길에 아무도 없으면 제 것이 눕는다.
 fn bridges(w: &mut World) {
-    let on: Vec<(usize, f32, bool)> = w.players.iter().flatten().filter(|p| p.active()).filter_map(|p| {
+    let on: Vec<(usize, bool)> = w.players.iter().flatten().filter(|p| p.active()).filter_map(|p| {
         let [s, side] = outside(p.pos)?;
-        (SKY[0] - 8.0..SKY[1]).contains(&s).then_some((usize::from(side > 0.0), s, p.ground.is_some()))
+        let plate = at(PLATE, LANE[0].copysign(side));
+        // 천창의 유리 위에 선 사람은 발판보다 높다.
+        let treads = p.ground.is_some() && (s - PLATE).abs() < 1.0 && (side.abs() - LANE[0]).abs() < LANE[1] && p.stood - plate.y < 0.6;
+        (SKY[0] - 8.0..SKY[1]).contains(&s).then_some((usize::from(side > 0.0), treads))
     }).collect();
-    for &(lane, s, grounded) in &on {
+    for &(lane, treads) in &on {
         let works = &mut w.level.floor_mut().belfry.peal;
-        if !grounded || (s - PLATE).abs() > 1.0 || s < SKY[0] || works.pressed[lane] {
+        if !treads || works.pressed[lane] {
             continue;
         }
         works.pressed[lane] = true;
@@ -376,8 +387,8 @@ fn roll(w: &mut World) {
     let moving = w.players.iter().flatten().any(|p| p.speed() > 2.0);
     let next = match works.great {
         Great::Stuck => return,
-        // 다시 이은 층이다. 뒤에 멎어 있다가 누가 걷기 시작하면 온다.
-        Great::Hung if slow < AWAY => return,
+        // 다시 이은 층이다. 마당이면 떨어진 채 있고, 지붕이면 뒤에 멎어 있다가 누가 걷기 시작하면 온다.
+        Great::Hung if slow < AWAY => Great::Falling(FALL),
         Great::Hung if slow > ARCH[0] => Great::Stuck,
         Great::Hung => Great::Rolling((slow - BEHIND).max(LANDS)),
         Great::Falling(t) if t < FALL => Great::Falling(t + 1),
@@ -430,12 +441,15 @@ fn follow(w: &mut World) {
     let works = &floor.belfry.peal;
     let slow = w.players.iter().flatten().filter_map(|p| outside(p.pos)).map(|o| o[0]).fold(f32::MAX, f32::min);
     let want = match works.great {
+        // 끊긴 데가 없는 너른 굽이에서는 종의 뒤까지 물러나, 쫓는 종과 달리는 사람과 탑을 함께 담는다.
+        Great::Rolling(_) if (BEND[0]..BEND[1]).contains(&slow) => FAR_BACK,
         Great::Rolling(s) if slow < f32::MAX => (slow - s - ROUND - 1.5).clamp(4.5, SHOT.back),
         _ => SHOT.back,
     };
     let zone = works.zone;
     if let View::Chase { shot, .. } = &mut w.level.floor_mut().zones[zone].view {
-        let back = shot.back + (want - shot.back).clamp(-0.1, 0.1);
+        let pace = if shot.back.max(want) > SHOT.back { 0.35 } else { 0.1 };
+        let back = shot.back + (want - shot.back).clamp(-pace, pace);
         (shot.back, shot.up) = (back, SHOT.up * (0.4 + 0.6 * back / SHOT.back));
     }
 }
@@ -541,6 +555,76 @@ mod tests {
             }
             println!("{players:?} {slow} {pace}: {}초, 받아 옮김 {hits}", w.time() / 60);
             assert!(run(&mut w, 60 * 40, |w, i| w.bot(i), |w| w.room() != Some(PEAL)), "{players:?} {pace}");
+        }
+    }
+
+    /// 마당의 흉벽을 어디서 뛰어넘어도, 종을 떨어뜨리기 전에도 뒤에도 지붕 길의 아래쪽에 내려서지 못한다.
+    #[test]
+    fn nobody_leaps_the_parapet() {
+        for tolled in [false, true] {
+            for a in (0..24).map(|k| 7.5 + 15.0 * k as f32) {
+                let mut w = wake(&[0, 1], 8, 0.0);
+                if tolled {
+                    w.level.switches.iter_mut().filter(|s| s.group == TOLL).for_each(|s| s.on_until = u32::MAX);
+                }
+                w.players[0].as_mut().unwrap().seat(spot(PEAL, 18.5, a, CROWN + RADIUS), turn(a) * Vec3::X);
+                for _ in 0..400 {
+                    let p = w.players[0].as_ref().unwrap();
+                    let jump = polar(PEAL, p.pos)[0] > 19.0 && (p.ground.is_some() || p.vel.y > 0.0 || p.air_jump && !p.held.jump);
+                    let input = Input { jump, ..crate::rooms::Bot::new(&w, 0, p).walk(spot(PEAL, 50.0, a, CROWN)) };
+                    w.step([input, Input::IDLE]);
+                    let p = w.players[0].as_ref().unwrap();
+                    let far = outside(p.pos).filter(|_| p.ground.is_some()).map_or(0.0, |o| o[0]);
+                    assert!(far < if tolled { 48.0 } else { PLANK[0] }, "{tolled} {a} {far}");
+                }
+                assert_eq!(w.level.group_on(TOLL, w.tick), tolled, "{a}");
+            }
+        }
+    }
+
+    /// 지붕을 내려가는 동안 이정표는 앞으로만 옮는다.
+    #[test]
+    fn camps_never_go_back() {
+        for players in ALL {
+            let mut w = wake(players, 7, 0.0);
+            let mut seen = vec![7];
+            while w.room() == Some(PEAL) {
+                w.step([w.bot(0), w.bot(1)]);
+                let camp = w.level.floor.as_ref().unwrap().camp.unwrap();
+                if seen.last() != Some(&camp) {
+                    seen.push(camp);
+                }
+                assert!(w.time() < 60 * 90, "{players:?} {seen:?}");
+            }
+            assert!(seen.starts_with(&[7, 8, 9, 10]) && seen.is_sorted(), "{players:?} {seen:?}");
+        }
+    }
+
+    /// 종이 떨어진 뒤에 저장하고 마당에서 이으면 종은 매달려 있지 않고 떨어져 있다.
+    #[test]
+    fn the_bell_stays_down_after_a_rest() {
+        let mut w = wake(&[0], 8, 0.0);
+        w.level.switches.iter_mut().filter(|s| s.group == TOLL).for_each(|s| s.on_until = u32::MAX);
+        w.step([Input::IDLE; 2]);
+        assert_eq!(great(&w), Great::Falling(FALL));
+        assert!(run(&mut w, 60 * 60, |w, i| w.bot(i), |w| w.room() != Some(PEAL)));
+    }
+
+    /// 유리 위로 걸어서는 발판이 눌리지도 널다리를 비켜 가지도 못한다.
+    #[test]
+    fn the_glass_is_no_way_round() {
+        for hop in [62.0, 64.5, 65.5, 66.5, 71.0] {
+            let mut w = wake(&[0, 1], 9, 0.0);
+            w.players[0].as_mut().unwrap().seat(at(64.0, 0.0) + Vec3::Y * (GLASS[1] + RADIUS), way(64.0));
+            for _ in 0..400 {
+                let p = w.players[0].as_ref().unwrap();
+                let s = along(p.pos)[0];
+                let jump = s > hop && (p.ground.is_some() || p.vel.y > 0.0 || p.air_jump && !p.held.jump);
+                let input = Input { jump, ..crate::rooms::Bot::new(&w, 0, p).walk(at(s + 4.0, 0.0)) };
+                w.step([input, Input::IDLE]);
+                let p = w.players[0].as_ref().unwrap();
+                assert!(along(p.pos)[0] < LEAF[0] && w.level.floor.as_ref().unwrap().belfry.peal.pressed == [false; 2], "{hop} {:?}", along(p.pos));
+            }
         }
     }
 

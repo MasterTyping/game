@@ -293,7 +293,7 @@ pub(crate) fn step(w: &mut World) {
     let solo = w.solo();
     for p in w.players.iter_mut().flatten().filter(|p| p.active() && p.ground.is_none() && p.hook.is_none()) {
         // 가파른 지붕을 뛰어 내려가는 사람은 디뎠던 데가 아니라 그 밑의 지붕에서 잰다.
-        let from = slope::under(p.pos).map_or(p.stood, |y| y.min(p.stood));
+        let from = slope::under(p).map_or(p.stood, |y| y.min(p.stood));
         // 계단 꼭대기에서 달려 내려가다 뜬 사람은 곧 발이 닿는다.
         let near = w.level.ground_below(p.pos).is_some_and(|g| g.dist < 3.0);
         if p.pos.y - RADIUS < from - CATCH && !near {

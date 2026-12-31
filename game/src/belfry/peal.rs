@@ -7,11 +7,11 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use glam::{Quat, Vec3};
 use sim::World;
-use sim::belfry::peal::{BELLS, DRAWN, HATCH, KEYS, LEDGE, MOUTH, PIVOT, SADDLE, TONGUE, angle, docked, lean, pivot, seat};
+use sim::belfry::peal::{BELLS, DRAWN, EDGE, HATCH, KEYS, LIP, MOUTH, PIVOT, SADDLE, TONGUE, angle, bracket, docked, lean, pivot, seat};
 use sim::belfry::slope::{self, ARCH, CRASH, GAPS, GLASS, Great, LEAF, PLATE, SHUTTER, SILLS, SKY, at, lie, way};
 use sim::belfry::{AXIS, CROWN, OUTER, PEAL, SHAFT, WALL, WIDE, polar, spot, turn};
 
-use super::beam;
+use super::{beam, lamp};
 use crate::devices::cord;
 use crate::models::{hex, instance, random};
 use crate::render::{GLOW, Instance, PLAIN};
@@ -171,6 +171,20 @@ fn bells(out: &mut Vec<Instance>, room: usize, swing: f32) {
     put(out, BelWheel, spot(room, 0.0, 0.0, WHEEL[0] - PULLEY), Quat::from_rotation_y(swing * 2.0) * Quat::from_rotation_x(FRAC_PI_2), Vec3::new(1.75, 1.75, 1.5));
 }
 
+/// 벽에 까치발로 내건 등의 각과 높이. 오르는 사람의 맞은편 벽을 차례로 밝힌다.
+const SCONCES: [(f32, f32); 12] = [(214.0, 29.6), (238.0, 31.4), (258.0, 33.0), (284.0, 33.6), (302.0, 35.6), (328.0, 35.4), (344.0, 37.6), (14.0, 38.2), (32.0, 39.4), (58.0, 38.4), (76.0, 39.8), (106.0, 38.6)];
+
+/// 디딜 수 없는 데 걸린 등: 지렛대의 받침과 벽이다.
+fn hung(room: usize) -> impl Iterator<Item = Vec3> {
+    (0..BELLS).map(move |k| bracket(k) + AXIS[room] - AXIS[PEAL]).chain(SCONCES.map(|(a, y)| spot(room, WALL - 1.1, a, y)))
+}
+
+/// 마지막 종이 닿아야 허공 쪽으로 열리는, 마당에 오르는 문.
+fn landing(out: &mut Vec<Instance>, room: usize, open: f32) {
+    let hinge = spot(room, MOUTH[1], LIP, CROWN) + turn(LIP) * Vec3::Z * EDGE;
+    put(out, PeaGate, hinge, turn(LIP) * Quat::from_rotation_y(PI - open * 1.75), Vec3::ONE);
+}
+
 /// 첫 종으로 나가는 문. 종이 내려와 닿으면 허공 쪽으로 열린다.
 fn gate(out: &mut Vec<Instance>, room: usize, open: f32) {
     let a = 180.0 + WIDE + 0.9;
@@ -272,16 +286,17 @@ pub fn still(out: &mut Vec<Instance>, room: usize) {
     ring(out, PeaRail, room, TONGUE + 0.1, [180.0 - WIDE, 180.0 + WIDE], 28.0);
     spoke(out, PeaRail, room, [TONGUE, SHAFT], 180.0 - WIDE + 0.6, 28.0);
     spoke(out, PeaRail, room, [10.2, SHAFT], 180.0 + WIDE + 0.9, 28.0);
-    // 종지기가 쉬던 벽의 단
-    let ([near, far], [from, to], y) = LEDGE;
-    for k in 0..2 {
-        put(out, if k == 0 { BelDeck } else { BelDeckB }, spot(room, 0.0, 0.0, y), turn(from.midpoint(to) + 15.0 * (k as f32 - 0.5)), Vec3::ONE);
+    for at in hung(room) {
+        lamp(out, at);
     }
-    for a in [from + 1.0, to - 1.0] {
-        spoke(out, PeaRail, room, [near + 0.4, far - 0.6], a, y);
+    // 벽의 등을 인 까치발
+    for (a, y) in SCONCES {
+        let foot = spot(room, WALL - 1.1, a, y);
+        beam(out, spot(room, WALL + 0.2, a, y - 0.1), foot - turn(a) * Vec3::X * 0.35 - Vec3::Y * 0.1, 0.42);
+        beam(out, spot(room, WALL + 0.1, a, y - 1.4), foot - Vec3::Y * 0.2, 0.34);
     }
     // 소리가 나가던 살창. 바깥의 안개 낀 낮빛이 든다.
-    for (a, y) in [(225.0, 30.2), (270.0, 31.4), (315.0, 38.4), (0.0, 35.0), (45.0, 37.2), (90.0, 37.8), (135.0, 32.0)] {
+    for (a, y) in [(225.0, 30.2), (270.0, 31.4), (315.0, 38.4), (0.0, 35.0), (45.0, 37.2), (90.0, 37.8), (135.0, 32.0), (315.0, 30.2), (0.0, 29.0), (45.0, 30.6)] {
         let face = turn(a) * Quat::from_rotation_y(-FRAC_PI_2);
         let at = spot(room, WALL - 0.12, a, y);
         put(out, PeaLouvre, at, face, Vec3::ONE);
@@ -299,6 +314,7 @@ pub fn still(out: &mut Vec<Instance>, room: usize) {
     if room != PEAL {
         bells(out, room, 0.0);
         gate(out, room, 1.0);
+        landing(out, room, 1.0);
         keys(out, room, 0.4);
         great(out, room, Great::Hung, 0.0, 0.0);
         put(out, PeaShutter, spot(room, OUTER + 0.1, SHUTTER, CROWN - 0.2), turn(SHUTTER), Vec3::ONE);
@@ -313,6 +329,10 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     let drawn = works.drawn as f32 / DRAWN as f32;
     bells(out, PEAL, swing);
     gate(out, PEAL, ((1.5 - (seat(0, swing).y - 28.0)) / 1.1).clamp(0.0, 1.0) * if docked(swing) { 1.0 } else { 0.96 });
+    landing(out, PEAL, ((1.5 - (CROWN - seat(BELLS - 1, swing).y)) / 1.1).clamp(0.0, 1.0));
+    for (n, at) in hung(PEAL).enumerate() {
+        crate::worn::fire(out, at + crate::roof::FLAME - Vec3::Y * 0.05, 0.22, 1.0, time, n as u32 * 7 + 400);
+    }
     keys(out, PEAL, swing * 14.0 + drawn * 5.0);
     great(out, PEAL, works.great, drawn, time);
     let [foot, end] = hinged(out, world, PeaShutter, works.shutter);

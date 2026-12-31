@@ -300,11 +300,11 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t:
             }
         }
     }
-    if let Some(sim::clock::belfry::Great::Rolling(_)) = world.level.floor.as_ref().filter(|_| world.room() == Some(sim::clock::BELFRY) && world.place() == Place::Clock).map(|f| f.clock.peal.great)
+    if let Some(bell) = rolling(world)
         && !world.paused()
     {
         for (n, &(pose, rect)) in views.iter().enumerate() {
-            chaser(ui, world, pose, rect, players.get(n).copied().filter(|_| views.len() > 1), k);
+            chaser(ui, world, bell, pose, rect, players.get(n).copied().filter(|_| views.len() > 1), k);
         }
     }
     // 메뉴의 종이가 덮는 동안에는 상태판과 지도가 그 뒤로 비어져 나오지 않게 한다.
@@ -427,12 +427,24 @@ fn settle(spot: Vec2, out: Option<f32>, (low, high): (Vec2, Vec2), k: f32) -> (f
     (inner, edge + ((FRAC_PI_2 - edge + PI).rem_euclid(TAU) - PI) * inner)
 }
 
+/// 지금 사람을 뒤쫓아 구르는 큰 종의 가운데.
+fn rolling(world: &World) -> Option<Vec3> {
+    use sim::{belfry, clock};
+    let floor = world.level.floor.as_ref()?;
+    match (world.place(), world.room()?, floor.clock.peal.great, floor.belfry.peal.great) {
+        (Place::Clock, clock::BELFRY, great @ clock::belfry::Great::Rolling(_), _) => Some(clock::belfry::center(great)),
+        (Place::Belfry, belfry::PEAL, _, great @ belfry::slope::Great::Rolling(_)) => Some(belfry::slope::center(great).0),
+        _ => None,
+    }
+}
+
 /// 뒤쫓는 큰 종이 화면 밖이면 가장자리에서 그쪽을 가리키고, 가까울수록 커진다. `who`가 없으면 가장 뒤처진 사람에게서 잰다.
-fn chaser(ui: &mut Ui, world: &World, pose: Pose, rect: Rect, who: Option<usize>, k: f32) {
-    let Some(floor) = &world.level.floor else { return };
-    let bell = sim::clock::belfry::center(floor.clock.peal.great);
+#[allow(clippy::too_many_arguments)]
+fn chaser(ui: &mut Ui, world: &World, bell: Vec3, pose: Pose, rect: Rect, who: Option<usize>, k: f32) {
     let near = world.players.iter().enumerate().filter(|(i, _)| who.is_none_or(|w| w == *i)).filter_map(|(_, p)| p.as_ref().filter(|p| p.active()));
-    let Some(far) = near.map(|p| p.pos.x - bell.x - sim::clock::belfry::ROUND).filter(|far| *far > 0.0).min_by(f32::total_cmp) else { return };
+    // 옛 탑의 종은 동쪽으로만 구르고, 새 종탑의 종은 탑을 감아 돈다.
+    let gap = |p: Vec3| if world.place() == Place::Belfry { p.distance(bell) } else { p.x - bell.x };
+    let Some(far) = near.map(|p| gap(p.pos) - sim::clock::belfry::ROUND).filter(|far| *far > 0.0).min_by(f32::total_cmp) else { return };
     let (spot, Some(angle)) = beacon(pose, rect, bell, (rect.0 + Vec2::new(60.0, 212.0) * k, rect.0 + rect.1 - Vec2::new(60.0, 62.0) * k)) else { return };
     // 가까울수록 크고 밝다.
     let near = 1.0 - (far / 16.0).clamp(0.0, 1.0);

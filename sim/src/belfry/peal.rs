@@ -10,7 +10,7 @@ use glam::Vec3;
 
 use super::slope::{self, Great, SHUTTER, SNAP};
 use super::{BRIDGES, CROWN, HALF, IN, PEAL, SHAFT, WALL, WIDE, between, bridge, curve, deck, line, polar, shell, spot, stairs, turn};
-use crate::camera::{Shot, View, Way};
+use crate::camera::{Shot, View, Way, nearest};
 use crate::clock::arbor::{self, Arbor, Lone, Turn};
 use crate::level::{Block, Level, Look, SwitchKind};
 use crate::rooms::Bot;
@@ -50,8 +50,9 @@ pub const TOLL: usize = 8 * PEAL;
 pub const HATCH: [f32; 2] = [-14.0, 108.0];
 /// 마당의 바닥이 비어 있는 안팎의 반지름.
 pub const MOUTH: [f32; 2] = [5.6, 13.2];
-/// 종지기가 쉬던 벽의 단: 안팎의 반지름, 각, 높이. 셋째 종 곁이다.
-pub const LEDGE: ([f32; 2], [f32; 2], f32) = ([13.4, WALL + 0.2], [317.0, 347.0], 36.0);
+/// 아귀에서 마당에 올라서는 첫 널의 각과, 그 가운데에서 문이 선 널의 가장자리까지.
+pub const LIP: f32 = HATCH[1] + 4.95;
+pub const EDGE: f32 = 0.76;
 /// 태엽 손잡이가 선 자리: 다리의 끝과 덧문 곁이다.
 pub const KEYS: [[f32; 3]; 2] = [[12.4, 189.0, 28.0], [17.6, 29.0, CROWN]];
 
@@ -59,9 +60,9 @@ pub const KEYS: [[f32; 3]; 2] = [[12.4, 189.0, 28.0], [17.6, 29.0, CROWN]];
 #[derive(Clone, Default, Debug)]
 pub struct Works {
     pub arbor: Arbor,
-    /// 안장마다의 벌과, 그 앞의 가로대. 마지막 가로대는 첫 종 앞의 문이다.
+    /// 안장마다의 벌과, 그 앞의 가로대. 뒤의 둘은 첫 종 앞의 문과 마당에 오르는 문이다.
     pub sets: [usize; BELLS],
-    bars: [usize; BELLS + 1],
+    bars: [usize; BELLS + 2],
     /// 축이 간 만큼과 지난 틱의 것. 1이면 홀수째 종이, 0이면 짝수째 종이 다 올라와 있다.
     pub swing: f32,
     pub was: f32,
@@ -117,6 +118,9 @@ pub fn docked(swing: f32) -> bool {
     seat(0, swing).y - FOOT < LEVEL
 }
 
+/// 큰 종을 왼쪽에 두고 마당을 돌아 덧문으로 나가는 길. 도는 쪽이 오르던 쪽과 같다.
+static ROUNDS: LazyLock<Vec<Vec3>> = LazyLock::new(|| curve(&[[8.8, 116.0], [10.2, 150.0], [11.0, 190.0], [11.4, 230.0], [12.0, 270.0], [13.4, 302.0], [14.9, 330.0], [15.6, 346.0], [16.0, 357.0]].map(|[r, a]| spot(PEAL, r, a, CROWN)), 5));
+
 /// 종탑을 올라 마당을 돌고 지붕 길을 내려와 윗문까지. 천창에서만 두 길로 갈라진다.
 pub static LINES: LazyLock<Vec<[Vec<Vec3>; 2]>> = LazyLock::new(|| {
     let mut road = vec![spot(PEAL, WALL, 180.0, 28.0), spot(PEAL, 12.4, 180.0, 28.0), spot(PEAL, 9.4, 186.0, 28.0)];
@@ -126,8 +130,7 @@ pub static LINES: LazyLock<Vec<[Vec<Vec3>; 2]>> = LazyLock::new(|| {
         let t = n as f32 / count as f32;
         spot(PEAL, 8.1, 198.0 + (468.0 - 198.0) * t, (FOOT + PITCH * BELLS as f32 * (t * 1.06 - 0.03) + 0.4).clamp(FOOT, CROWN))
     }));
-    // 큰 종을 왼쪽에 두고 돌아 덧문으로 나간다. 도는 쪽이 오르던 쪽과 같다.
-    road.extend(curve(&[[8.8, 116.0], [10.2, 150.0], [11.0, 190.0], [11.4, 230.0], [12.0, 270.0], [13.4, 302.0], [14.9, 330.0], [15.6, 346.0], [16.0, 357.0]].map(|[r, a]| spot(PEAL, r, a, CROWN)), 5));
+    road.extend(&*ROUNDS);
     (0..2).map(|lane| line([&road[..], &slope::road(lane)].concat())).collect()
 });
 pub static ROAD: LazyLock<&'static [Vec3]> = LazyLock::new(|| &LINES[0][0]);
@@ -144,14 +147,13 @@ pub(crate) fn lanterns() -> Vec<Vec3> {
     [spot(PEAL, 20.0, 190.5, 28.0), spot(PEAL, 18.4, 322.0, CROWN)].into_iter().chain(slope::lanterns()).collect()
 }
 
-/// 지렛대의 받침 위에 세운 등의 발치. 종을 갈아타는 사람의 발밑을 비춘다.
-fn bracket(k: usize) -> Vec3 {
+/// 지렛대의 받침 위에 세운 등의 발치. 종을 갈아타는 사람의 발밑을 비춘다. 딛고 오르지 못하게 상자가 없다.
+pub fn bracket(k: usize) -> Vec3 {
     pivot(k) + turn(angle(k)) * Vec3::new(-1.5, -0.55, 0.52)
 }
 
 pub(crate) fn lamps() -> Vec<Vec3> {
-    let ([_, r], [from, to], y) = LEDGE;
-    [(20.3, 169.5, 28.0), (13.1, 193.0, 28.0), (13.1, 167.5, 28.0), (r - 0.9, from + 3.0, y), (r - 0.9, to - 3.0, y), (13.9, 112.0, CROWN), (19.2, 36.5, CROWN), (19.6, 150.0, CROWN), (19.6, 262.0, CROWN), (20.3, 336.0, CROWN)].map(|(r, a, y)| spot(PEAL, r, a, y)).into_iter().chain((0..BELLS).map(bracket)).collect()
+    [(20.3, 169.5, 28.0), (13.1, 193.0, 28.0), (13.1, 167.5, 28.0), (13.9, 112.0, CROWN), (19.2, 36.5, CROWN), (19.6, 150.0, CROWN), (19.6, 262.0, CROWN), (20.3, 336.0, CROWN)].map(|(r, a, y)| spot(PEAL, r, a, y)).into()
 }
 
 /// 둘레를 따라 두른 낮은 난간. `high`까지는 눈에 보이지 않는 막이다.
@@ -188,23 +190,19 @@ pub(crate) fn level(l: &mut Level) {
         l.blocks.push(Block { center: Vec3::ZERO, half: Vec3::new(SADDLE[0], BAR / 2.0, 0.06), rot: turn(angle(k)), look: Look::Unseen });
         works.bars[k] = l.blocks.len() - 1;
     }
-    for k in 0..BELLS {
-        l.blocks.push(Block { center: bracket(k) - Vec3::Y * 0.1, half: Vec3::new(0.15, 0.1, 0.15), rot: turn(angle(k)), look: Look::Tray });
-    }
     // 다리에서 나온 마루의 난간. 첫 종 쪽은 종이 내려와야 열린다.
     let [a, y] = BRIDGES[4];
     works.bars[BELLS] = spoke(l, [TONGUE, SHAFT + 2.0 * HALF], a + WIDE + 3.2, y, 7.0);
     spoke(l, [10.2, SHAFT], a + WIDE + 3.2, y, BAR);
     spoke(l, [TONGUE, SHAFT], a - WIDE - 2.0, y, BAR);
     rail(l, TONGUE, [a - WIDE - 2.0, a + WIDE], y, BAR);
-    let (r, [from, to], y) = LEDGE;
-    deck(l, PEAL, r, [from, to], y);
-
     deck(l, PEAL, [0.0, MOUTH[0]], [0.0, 360.0], CROWN);
     deck(l, PEAL, [MOUTH[1], WALL + 0.5], [0.0, 360.0], CROWN);
     // 네모난 널의 안쪽 귀가 비탈 위로 나오지 않게 조금 물린다.
     deck(l, PEAL, MOUTH, [HATCH[1] + 2.0, HATCH[0] + 360.0], CROWN);
-    // 아귀의 난간. 넷째 종에서 마지막 종을 건너뛰지 못하게 높이 막는다.
+    // 아귀의 난간과, 마지막 종이 닿아야 열리는 문. 넷째 종에서 마지막 종을 건너뛰지 못하게 높이 막는다.
+    works.bars[BELLS + 1] = spoke(l, MOUTH, LIP, CROWN, 7.0);
+    l.blocks[works.bars[BELLS + 1]].center += turn(LIP) * Vec3::Z * EDGE;
     rail(l, MOUTH[1] + 0.2, HATCH, CROWN, 7.0);
     rail(l, MOUTH[0] - 0.2, HATCH, CROWN, 7.0);
     spoke(l, MOUTH, HATCH[0] - 1.0, CROWN, 7.0);
@@ -220,6 +218,8 @@ pub(crate) fn level(l: &mut Level) {
     l.shot(hub + Vec3::new(0.0, 36.5, -12.0), hub + Vec3::new(14.0, CROWN - 0.3, 8.0), View::Chase { way: Way::Stairs(&LINES), shot: Shot { back: 6.0, up: 1.6, ..SHOT } });
     // 마당부터는 바깥이라 화면이 물러선다. 마당의 바닥 밑에서는 종탑의 화면이다.
     l.shot(Vec3::new(west - 6.0, 27.0, -SHAFT), Vec3::new(east + 6.0, CROWN - 1.2, SHAFT).min(spot(PEAL, SHAFT, 0.0, CROWN - 1.2).with_z(SHAFT)), View::Chase { way: Way::Stairs(&LINES), shot: SHOT });
+    // 덧문 앞에서는 큰 종의 틀이 눈과 사람 사이에 들지 않게 바짝 선다.
+    l.shot(hub + Vec3::new(11.0, CROWN - 1.0, -12.0), hub + Vec3::new(WALL + 1.0, CROWN + 8.0, 8.0), View::Chase { way: Way::Stairs(&LINES), shot: Shot { back: 6.8, up: 4.2, ..slope::SHOT } });
     works.zone = l.floor_mut().zones.len();
     stairs(l, PEAL, &LINES, slope::SHOT);
     // 떨어지는 종과 넘어지는 덧문과 그 앞의 사람을 옆에서 함께 본다.
@@ -228,6 +228,11 @@ pub(crate) fn level(l: &mut Level) {
     let floor = l.floor_mut();
     // 내리막의 것은 `slope::level`이 채운다.
     floor.belfry.peal = works;
+    // 하늘에 걸린 큰 종과 멍에에서, 통을 따라 다리에 선 사람의 등 뒤로 내려온다.
+    let wake = camps()[0] + Vec3::Y * RADIUS;
+    let play = View::Chase { way: Way::Stairs(&LINES), shot: SHOT };
+    let play = play.pose(wake, play.dir(wake));
+    floor.reveals.push((PEAL, View::Rail { run: [Vec3::ZERO; 2], eye: [spot(PEAL, 12.4, 101.0, 41.6), play.eye], look: [spot(PEAL, 0.0, 0.0, CROWN + 6.0), play.target], lens: play.lens }));
     bars(l);
 }
 
@@ -243,7 +248,9 @@ fn bars(l: &mut Level) {
         let open = if ready(k, works.swing) { 100.0 } else { 0.0 };
         l.blocks[works.bars[k]].center = seat(k, works.swing) + turn(angle(k)) * Vec3::new(0.0, BAR / 2.0 - open, -SADDLE[1] - 0.06);
     }
-    l.blocks[works.bars[BELLS]].center.y = 28.0 + 3.5 - if docked(works.swing) { 100.0 } else { 0.0 };
+    for (gate, y, open) in [(BELLS, 28.0, docked(works.swing)), (BELLS + 1, CROWN, ready(BELLS - 1, works.swing))] {
+        l.blocks[works.bars[gate]].center.y = y + 3.5 - if open { 100.0 } else { 0.0 };
+    }
 }
 
 /// `i`가 탄 종. 그 위에서 뛰는 동안에도 탄 것이다.
@@ -321,6 +328,8 @@ pub(crate) fn step(w: &mut World) {
             p.safe = seat(k, now) + turn(angle(k)) * Vec3::new(0.0, RADIUS, if i == 0 { 0.7 } else { -0.7 });
         }
     }
+    let keys = [0, 1].map(|i| calls(w, i));
+    w.level.floor_mut().belfry.keys = keys;
 }
 
 /// 알림: 사슬이 감김, 멈춤쇠가 걸림, 멍에가 휨. 뒤의 다섯은 `slope`에 있다.
@@ -340,6 +349,20 @@ fn wish(w: &World) -> Option<f32> {
     })
 }
 
+/// `i`가 지금 태엽을 쥐어야 하는지. 화면에 버튼이 뜨고 봇이 누른다.
+fn calls(w: &World, i: usize) -> bool {
+    let (Some(p), Some(floor)) = (&w.players[i], &w.level.floor) else { return false };
+    let works = &floor.belfry.peal;
+    if !p.active() || slope::outside(p.pos).is_some() {
+        return false;
+    }
+    if !w.level.group_on(TOLL, w.tick) && w.players.iter().flatten().all(before) {
+        return works.drawn < DRAWN;
+    }
+    // 혼자면 쥐어 감고 놓아 푼다. 둘이면 1P가 감고 2P가 푼다.
+    wish(w).is_some_and(|to| if arbor::alone(w, area()) { to == 1.0 } else if i == 0 { to == 1.0 && works.swing < 1.0 } else { to == 0.0 && works.swing > 0.0 })
+}
+
 pub(crate) fn bot(w: &World, i: usize) -> Option<Input> {
     let p = w.players[i].as_ref()?;
     if slope::outside(p.pos).is_some() {
@@ -348,21 +371,19 @@ pub(crate) fn bot(w: &World, i: usize) -> Option<Input> {
     let floor = w.level.floor.as_ref()?;
     let works = &floor.belfry.peal;
     let (b, swing) = (Bot::new(w, i, p), works.swing);
-    // 혼자면 쥐어 감고 놓아 푼다. 둘이면 1P가 감고 2P가 푼다.
-    let spell = wish(w).is_some_and(|to| if arbor::alone(w, area()) { to == 1.0 } else if i == 0 { to == 1.0 && swing < 1.0 } else { to == 0.0 && swing > 0.0 });
+    let spell = calls(w, i);
     let go = |goal: Vec3, jump: bool| Some(Input { jump, spell, ..b.walk(goal) });
     let [r, a] = polar(PEAL, p.pos);
     if p.stood > CROWN - 0.2 && p.ground.is_some() || p.pos.y > CROWN + 0.2 && between(a, 90.0) > 16.0 {
         if r > 12.8 && between(a, SHUTTER) < 24.0 {
             let open = floor.sets[works.shutter].value >= 1.0;
-            let all = w.players.iter().flatten().all(before);
             let stand = spot(PEAL, 17.0, SHUTTER - b.lane * 5.0, CROWN);
-            let mut input = b.walk(stand);
-            input.spell = if all { !w.level.group_on(TOLL, w.tick) && works.drawn < DRAWN } else { spell };
-            return (!open).then_some(input);
+            return (!open).then(|| Input { spell, ..b.walk(stand) });
         }
-        let dir = Way::Road(&ROAD).dir(b.feet(), p.facing);
-        return Some(Input { spell, ..b.walk(p.pos + dir * 8.0) });
+        // 큰 종의 틀 안쪽으로 든 사람은 아귀를 비켜 도는 길로 먼저 나온다.
+        let (_, near) = nearest(&ROUNDS, b.feet());
+        let ahead = if near.distance(b.feet()) > 3.0 { near } else { p.pos + Way::Road(&ROAD).dir(b.feet(), p.facing) * 8.0 };
+        return Some(Input { spell, ..b.walk(ahead) });
     }
     // 허공에서는 앞의 안장으로 몸을 끌고 간다.
     let round = (a - 180.0).rem_euclid(360.0) + 180.0;
@@ -383,9 +404,7 @@ pub(crate) fn bot(w: &World, i: usize) -> Option<Input> {
         // 뒤로 물러나 달릴 자리를 남긴다.
         Some(k) => go(seat(k, swing) + turn(angle(k)) * (Vec3::Z * 0.9 + Vec3::X * b.lane * 0.6) + side, false),
         None if docked(swing) && p.stood < 30.0 && between(a, 180.0) < 20.0 && r < 12.0 => go(seat(0, swing), false),
-        None if p.stood < 30.0 => go(spot(PEAL, 8.6 + 0.8 * b.lane, if r > 11.0 { 182.0 } else { 188.0 }, 28.0), false),
-        // 벽의 단에서는 셋째 종이 곁에 올 때 건너뛴다.
-        None => { let near = (seat(2, swing).y - p.stood).abs() < 1.0; go(if near { seat(2, swing) } else { spot(PEAL, 15.0, angle(2), LEDGE.2) }, near && r < 14.4 && !p.held.jump) }
+        None => go(spot(PEAL, 8.6 + 0.8 * b.lane, if r > 11.0 { 182.0 } else { 188.0 }, 28.0), false),
     }
 }
 
@@ -467,8 +486,56 @@ mod tests {
                 assert!((2.0..5.0).contains(&gap), "{k} {gap}");
             }
         }
-        // 벽의 단에서도 넷째 종 다음은 닿지 않는다.
-        assert!(seat(4, 1.0).y - LEDGE.2 > 4.0 && CROWN - LEDGE.2 > 6.5);
+        // 다리와 마당 사이에 종 말고는 디딜 것이 없다.
+        let l = Level::of(crate::castle::Place::Belfry);
+        let floor = l.floor.as_ref().unwrap();
+        let works = &floor.belfry.peal;
+        let moving = [&works.sets.map(|n| floor.sets[n].blocks[0].0)[..], &works.bars].concat();
+        for (n, b) in l.blocks.iter().enumerate().filter(|(n, b)| b.solid() && !moving.contains(n) && b.look != Look::Barrier) {
+            let top = b.center.y + b.half.y;
+            let [r, _] = polar(PEAL, b.center);
+            assert!(r > WALL || !(29.5..CROWN - 0.1).contains(&top), "{n} {r} {top}");
+        }
+    }
+
+    /// 가장 높이 오른 넷째 종에서 두 번 뛰어도 마지막 종을 거치지 않고는 마당에 오르지 못한다.
+    #[test]
+    fn the_last_bell_cannot_be_leapt() {
+        for goal in [[7.0, 112.0], [9.0, 118.0], [12.0, 125.0]] {
+            for again in [6.0f32, 3.0, 1.0, 0.0, -2.0, -4.0, -6.0] {
+                let mut w = sit(0, 3, 1.0);
+                let edge = seat(3, 1.0) + turn(angle(3)) * Vec3::new(0.0, RADIUS, -1.6);
+                w.players[0].as_mut().unwrap().seat(edge, Vec3::X);
+                let (mut twice, mut turned) = (false, false);
+                for t in 0..150 {
+                    let p = w.players[0].as_ref().unwrap();
+                    turned |= polar(PEAL, p.pos)[1] > 62.0;
+                    let to = if turned { spot(PEAL, goal[0], goal[1], CROWN) } else { spot(PEAL, goal[0], 72.0, CROWN) };
+                    let jump = t < 1 || p.vel.y > again.max(0.0) || twice && p.vel.y > 0.0 || !twice && t > 3 && p.vel.y < again && !p.held.jump;
+                    twice |= t > 3 && p.vel.y < again && jump;
+                    let input = Input { jump, spell: true, ..Bot::new(&w, 0, p).walk(to) };
+                    w.step([input, Input::IDLE]);
+                    let p = w.players[0].as_ref().unwrap();
+                    assert!(p.ground.is_none() || p.stood < CROWN - 0.2, "{goal:?} {again} {:?}", polar(PEAL, p.pos));
+                }
+            }
+        }
+    }
+
+    /// 버튼은 쥐어서 무엇이 되는 사람에게만 뜬다: 첫 종 앞의 문에서는 1P, 덧문 앞에서는 둘 다다.
+    #[test]
+    fn the_button_shows_where_it_works() {
+        let keys = |w: &World| w.level.floor.as_ref().unwrap().belfry.keys;
+        let mut w = wake(&[0, 1], 7, 0.0);
+        w.step([Input::IDLE; 2]);
+        assert_eq!(keys(&w), [true, false]);
+        for (i, a) in [3.0, 12.0].into_iter().enumerate() {
+            w.players[i].as_mut().unwrap().seat(spot(PEAL, 17.0, a, CROWN + RADIUS), Vec3::X);
+        }
+        w.step([Input::IDLE; 2]);
+        assert_eq!(keys(&w), [true, true]);
+        (0..DRAWN + 2).for_each(|_| w.step([SPELL; 2]));
+        assert_eq!(keys(&w), [false, false]);
     }
 
     /// 다섯 종을 하나도 건너뛰지 않고 차례로 타고, 서서 기다리는 때가 5초를 넘지 않는다.
