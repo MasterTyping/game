@@ -15,6 +15,7 @@ use crate::{clock, crystal, devices, dressing, forms, fx, garden, golem, hall, h
 use crate::fx::{Bulk, Style};
 use crate::anim::{self, Animator, Cast, FILM, FILM_RISE, RING};
 use crate::critters::Critters;
+use crate::folk::Folk;
 use crate::forms::{Body, Form};
 use crate::lang::tr;
 use crate::links::{self, Links};
@@ -1419,7 +1420,7 @@ pub fn actors(
     animators: &[Animator; 2],
     forms: &[Form; 2],
     (troupe, puppet): (&Troupe, &Puppet),
-    (critters, links): (&Critters, &Links),
+    (critters, folk, links): (&Critters, &Folk, &Links),
     (held, idle): (&[(u32, u32)], f32),
 ) -> (Vec<Instance>, Vec<Mat4>) {
     let mut out = vec![];
@@ -1462,6 +1463,7 @@ pub fn actors(
     }
     fruits(&mut out, world, time, t);
     critters.draw(&mut Stage { out: &mut out, bones: &mut bones }, world, t);
+    folk.draw(&mut Stage { out: &mut out, bones: &mut bones }, world, t);
     for e in world.level.enemies.iter().filter(|e| e.nest) {
         // 다시 나오는 적의 둥지
         Rig::new(&mut out, e.home - Vec3::Y * 0.6, Quat::from_rotation_y(e.home.x)).lucent(Nest, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);

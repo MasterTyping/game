@@ -39,7 +39,7 @@ impl Bones {
         bones
     }
 
-    fn find(&self, name: &str) -> usize {
+    pub fn find(&self, name: &str) -> usize {
         self.names.iter().position(|n| n == name).unwrap_or_else(|| panic!("{name} 뼈가 없습니다"))
     }
 

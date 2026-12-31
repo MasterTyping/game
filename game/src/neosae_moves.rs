@@ -124,7 +124,7 @@ fn frame(along: Vec3, front: Vec3) -> Quat {
 }
 
 /// `end`가 `to`에 닿게 두 마디를 굽힌다. `bones`는 반쪽 관절, 팔이나 허벅지, 반쪽 관절, 아래팔이나 정강이다. 반쪽끼리 똑같이 나누어 돌아야 옷이 접히지 않는다.
-fn bend(h: &mut Hands, up: &str, bones: [&str; 4], end: &str, to: Vec3, front: Vec3, way: f32) {
+pub fn bend(h: &mut Hands, up: &str, bones: [&str; 4], end: &str, to: Vec3, front: Vec3, way: f32) {
     let body = h.place(up).inverse();
     let at = |bone: &str| body.transform_point3(h.place(bone).w_axis.truncate());
     let (root, mid, tip) = (at(bones[1]), at(bones[3]), at(end));

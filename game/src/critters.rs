@@ -202,7 +202,7 @@ impl Mood {
 
 /// 걷는 발의 앞뒤 자리(m, 앞이 -)와 든 높이(0~1). `phase`가 `contact`보다 작은 동안은 바닥에 붙어, 몸이 나아가는 만큼 뒤로 밀린다.
 /// `length`는 `Mood::cycle`에 준 것과 같아야 한다.
-fn step(phase: f32, contact: f32, length: f32) -> (f32, f32) {
+pub fn step(phase: f32, contact: f32, length: f32) -> (f32, f32) {
     let (p, half) = (phase.rem_euclid(1.0), contact * length / 2.0);
     if p < contact {
         return (half * (2.0 * p / contact - 1.0), 0.0);
@@ -446,8 +446,8 @@ fn smooth(t: f32) -> f32 {
 const FAR: f32 = 60.0;
 /// 쫓아오는 적이 집에서 사람을 보는 거리. sim의 `ENEMY_SIGHT`와 같다.
 const SIGHT: f32 = 10.0;
-/// 사람과 보스의 뼈가 쓸 자리를 남긴다.
-const SPARE: usize = 256;
+/// 사람과 보스와 식구들의 뼈가 쓸 자리를 남긴다.
+const SPARE: usize = 512;
 
 /// 층에 있는 적 모두의 동작.
 pub struct Critters {

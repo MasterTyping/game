@@ -11,6 +11,7 @@ mod door;
 mod dressing;
 mod forms;
 mod front;
+mod folk;
 mod fx;
 mod garden;
 mod golem;
@@ -196,6 +197,7 @@ struct App {
     troupe: Troupe,
     puppet: Puppet,
     critters: Critters,
+    folk: folk::Folk,
     links: links::Links,
     /// 두 사람이 입은 원소의 옷.
     forms: [Form; 2],
@@ -607,7 +609,9 @@ impl App {
         self.stats.sim += now.elapsed();
 
         let t = self.pending / DT;
-        let Some(size) = self.renderer.as_ref().map(Renderer::size) else { return };
+        let Some(screen) = &mut self.renderer else { return };
+        self.folk.ready = screen.fetch(self.folk.wanted, false);
+        let size = screen.size();
         let frame = self.scene(t, size);
         if let Some(renderer) = &mut self.renderer
             && !renderer.draw(&frame)
@@ -770,6 +774,7 @@ impl App {
         if self.world.menu.is_none() {
             // 문을 지나는 어두운 사이에 다음 방의 적을 세워 둔다.
             self.critters.tick(&self.world);
+            self.folk.tick(&self.world);
             self.links.tick(&self.world);
         }
         // 문을 지나는 동안에는 규칙이 멈춰도 걷고, 이야기하거나 능력을 배우는 동안에는 땅에 선 채 숨 쉬고 기뻐한다.
@@ -867,7 +872,7 @@ impl App {
         let idle = (self.idle as f32 + if self.world.menu.is_none() { between - t } else { 0.0 }) * DT;
         let time = (self.world.tick as f32 + t) * DT + idle;
         let mut instances = self.scenery.clone();
-        let (actors, mut bones) = models::actors(&self.world, t, &self.casts, &self.animators, &self.forms, (&self.troupe, &self.puppet), (&self.critters, &self.links), (&self.held, idle));
+        let (actors, mut bones) = models::actors(&self.world, t, &self.casts, &self.animators, &self.forms, (&self.troupe, &self.puppet), (&self.critters, &self.folk, &self.links), (&self.held, idle));
         instances.extend(actors);
         if self.rescued() {
             // 대화로 규칙이 멈춰도 둘은 움직인다. 웃는 말이 오갈 때와 대화가 끝난 뒤에만 웃으며 손을 흔든다.
@@ -969,7 +974,7 @@ impl App {
         let go = option("--go=");
         // 확인용. `--puppet=2,0,-14,240,30,9,0.2`: 지금 층의 보스를 발자리(x,y,z)에 세워 몸을 왼쪽으로 돌리고(도), 앞에서 그의 오른쪽으로 돈 각도와 거리와 원점에서 잰 높이에서 본다.
         let puppet = option("--puppet=").map(|p| -> [f32; 7] { p.split(',').map(|v| v.parse().ok()).collect::<Option<Vec<_>>>().and_then(|v| v.try_into().ok()).expect("--puppet에는 x,y,z,몸,눈,거리,높이를 적어 주세요") });
-        let renderer = Renderer::new(None, size[0], size[1], &hud::pictures(), self.settings.graphics);
+        let mut renderer = Renderer::new(None, size[0], size[1], &hud::pictures(), self.settings.graphics);
         let mut passed = 0u32;
         let all = ticks.split(',').flat_map(|t| { let (from, to) = t.split_once('-').unwrap_or((t, t)); number(from)..=number(to) });
         for tick in all {
@@ -991,6 +996,7 @@ impl App {
             }
             // 배경의 시각도 틱을 따라야 같은 틱이 같은 그림이 된다.
             self.started = Instant::now() - Duration::from_secs_f32(tick as f32 * DT);
+            self.folk.ready = renderer.fetch(self.folk.wanted, true);
             let mut frame = self.scene(1.0, renderer.size());
             if let Some([x, y, z, body, side, far, high]) = puppet {
                 let turn = Quat::from_rotation_y(body.to_radians());
@@ -1020,7 +1026,7 @@ impl App {
     fn film(&mut self, count: usize) {
         const CELL: [u32; 2] = [640, 360];
         const COLUMNS: u32 = 4;
-        let renderer = Renderer::new(None, 1280, 720, &hud::pictures(), self.settings.graphics);
+        let mut renderer = Renderer::new(None, 1280, 720, &hud::pictures(), self.settings.graphics);
         let start = (self.world.place(), self.world.room());
         let (mut shots, mut every): (Vec<(u32, image::RgbaImage)>, u32) = (vec![], 16);
         // 길을 잃은 봇은 5분에서 그친다.
@@ -1034,6 +1040,7 @@ impl App {
                 continue;
             }
             self.started = Instant::now() - Duration::from_secs_f32(tick as f32 * DT);
+            self.folk.ready = renderer.fetch(self.folk.wanted, true);
             let picture = renderer.capture(&self.scene(1.0, renderer.size()));
             shots.push((tick + 1, image::imageops::thumbnail(&picture, CELL[0], CELL[1])));
             if shots.len() > count * 4 {
@@ -1478,6 +1485,7 @@ fn main() {
         troupe: Troupe::load(),
         puppet: Puppet::default(),
         critters: Critters::load(),
+        folk: Default::default(),
         links: links::Links::default(),
         casts,
         // `--wand`로 시작하면 갈아입는 모습부터 보여 준다.
