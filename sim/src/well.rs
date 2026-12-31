@@ -618,6 +618,8 @@ mod tests {
             for n in 0..2 {
                 w.step([Input { special: true, ..Input::IDLE }; 2]);
                 assert_eq!(w.talk.as_ref().map(|t| t.scene), Some(crate::story::Scene::Chat(Speaker::Boss(Place::Roof), n)), "{i} {:?}", at(&w, i));
+                let folk = &w.level.floor.as_ref().unwrap().folks[0];
+                assert!(w.gaze(folk).dot((at(&w, i) + AXIS - folk.pos).with_y(0.0).normalize()) > 0.99);
                 let mut t = 0;
                 while w.talk.is_some() {
                     t += 1;

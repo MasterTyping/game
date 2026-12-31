@@ -556,7 +556,7 @@ impl World {
                     Speaker::Boss(Place::Roof) => 2.2,
                     _ => 3.0,
                 };
-                return floor.folks.iter().find(|f| f.who == who).map(|f| Body { foot: f.pos, tall, front: Vec3::Z });
+                return floor.folks.iter().find(|f| f.who == who).map(|f| Body { foot: f.pos, tall, front: self.gaze(f) });
             }
         };
         // 혼자면 짝은 등에서 비치는 그림자로 말한다. 두 등을 다 찬 사람을 비춘다.
@@ -596,7 +596,8 @@ impl World {
             take([Vec3::new(side * 0.95, -0.12, body.tall * 2.9), Vec3::new(side * 0.22, -0.02, body.tall * 1.75)], [58.0, 48.0], 230)
         } else {
             let guest = self.place().remade() && !boss && !person;
-            let far = if guest { 2.0 } else if person && !boss { 3.4 } else if facing { (gap.length() + 2.5).max(body.tall * 1.9) } else { (body.tall * 2.3).max(3.6) };
+            // 날개를 접은 너새는 서기와 장여보다 넓어 더 물러난다.
+            let far = if guest { body.tall * 2.4 - 2.0 } else if person && !boss { 3.4 } else if facing { (gap.length() + 2.5).max(body.tall * 1.9) } else { (body.tall * 2.3).max(3.6) };
             let turn = match blocked {
                 // 품에 파묻혀 있으면 등지고 물러난 쪽에서 본다.
                 true if gap.length() < 3.0 => 2.2,
@@ -652,7 +653,7 @@ impl World {
         let others = floor.iter().flat_map(|f| &f.folks).filter(|_| folks).map(|f| body(f.pos + Vec3::Y * 1.3, Vec3::new(0.9, 1.3, 0.9)));
         let family = self.folk.iter().filter(|_| folks).map(|s| body(s.feet + Vec3::Y * 0.9, Vec3::new(0.5, 0.9, 0.5)));
         // 마을의 돌담과 우물, 이정표의 등롱은 보이지 않는 상자로 막혀 있다. 낮은 눈앞을 가리지만 능력을 배우는 화면은 이미 고른 자리 그대로 둔다.
-        let village = self.level.blocks.iter().filter(|b| self.talk.is_some() && self.place() == Place::Roof && b.look == Look::Unseen && b.half.y < 2.0 && b.solid()).cloned();
+        let village = self.level.blocks.iter().filter(|b| self.talk.is_some() && self.place().remade() && b.look == Look::Unseen && b.half.y < 2.0 && b.solid()).cloned();
         let shrines = floor.filter(|f| self.talk.is_some() && f.place == Place::Roof).into_iter().flat_map(|f| f.camps.iter().enumerate()).map(|(n, at)| body(crate::roof::shrine(n, *at) + Vec3::Y * 0.5, Vec3::new(0.7, 0.55, 0.7)));
         // 다다르면 켜지는 것에는 등불이나 바람개비가 선다. 엉겅퀴밭과 풍차의 끝에서는 문 옆으로 비켜 있다.
         let vanes = self.level.switches.iter().filter(|s| s.kind == SwitchKind::Touch && s.group != HALVES).map(|s| {

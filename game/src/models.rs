@@ -1196,7 +1196,7 @@ fn friends(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, troupe: &Troupe, worl
     for folk in &floor.folks {
         let first = out.len();
         // 체력이 없는 보스는 화내지 않고, 반짝은 금빛 왕관도 없다.
-        let calm = |place, height: f32| Boss { facing: Vec3::Z, ..Boss::new(place, folk.pos + Vec3::Y * height, 1.0, 0.0) };
+        let calm = |place, height: f32| Boss { facing: world.gaze(folk), ..Boss::new(place, folk.pos + Vec3::Y * height, 1.0, 0.0) };
         match folk.who {
             Speaker::Boss(Place::Garden) => {
                 let b = calm(Place::Garden, 1.8);

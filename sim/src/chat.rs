@@ -900,6 +900,15 @@ impl World {
         floor.folks.iter().filter(|f| f.pos.distance(p) < CHAT_REACH).min_by(|a, b| a.pos.distance(p).total_cmp(&b.pos.distance(p)))
     }
 
+    /// 이웃이 보는 쪽. 우물 마당의 너새만 다가온 사람에게 천천히 돌아선다.
+    pub fn gaze(&self, folk: &Folk) -> Vec3 {
+        let ways = self.players.iter().flatten().map(|p| (p.pos - folk.pos).with_y(0.0));
+        match ways.min_by(|a, b| a.length().total_cmp(&b.length())).filter(|_| folk.who == NEOSAE) {
+            Some(way) => Vec3::Z.lerp(way.normalize_or(Vec3::Z), ((6.0 - way.length()) / 2.5).clamp(0.0, 1.0)).normalize_or(Vec3::Z),
+            None => Vec3::Z,
+        }
+    }
+
     /// 다음에 할 이야기의 번호. 다 들었으면 마지막 이야기를 되풀이한다.
     fn topic(&self, who: Speaker) -> Option<usize> {
         let open = || chats(who).iter().enumerate().filter(|(_, c)| (c.when)(&self.told)).map(|(n, _)| n);
