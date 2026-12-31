@@ -109,6 +109,20 @@ pub(crate) fn build(l: &mut Level, west: Vec3, group: usize) {
     l.floor_mut().drum = Some(Drum { at: west, group, blocks, bars, switches: [first, first + 1], turned: 0, ticks: 0 });
 }
 
+/// 두 번 다 구른 채로 놓는다. 이미 푼 방을 이정표에서 되살릴 때 쓴다.
+pub(crate) fn settle(l: &mut Level) {
+    let Some(drum) = l.floor.as_mut().and_then(|f| f.drum.as_mut()) else { return };
+    drum.turned = TURNS;
+    let (axis, turn, d) = (drum.at + Vec3::Y * HALF, Quat::from_rotation_x(drum.angle()), drum.clone());
+    for (n, at, rot) in d.blocks {
+        (l.blocks[n].center, l.blocks[n].rot) = (axis + turn * (at - axis), turn * rot);
+    }
+    l.blocks[d.bars.0].center = d.bars.1 - Vec3::Y * (DOOR[1] + 0.2);
+    for n in d.switches {
+        (l.switches[n].pos, l.switches[n].solo_pos) = (Vec3::NEG_Y * 1000.0, Vec3::NEG_Y * 1000.0);
+    }
+}
+
 impl World {
     /// 두 닻이 함께 눌리면 구르기 시작한다. 바닥에 선 사람은 싣고 가다가, 가팔라지면 미끄러져 다음 바닥으로 간다.
     pub(crate) fn step_drum(&mut self) {

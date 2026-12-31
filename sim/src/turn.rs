@@ -72,6 +72,16 @@ impl Level {
         sets.len() - 1
     }
 
+    /// 놀이가 시작되기 전에 `n`번 벌을 값이 `value`인 자리에 놓는다.
+    pub(crate) fn settle(&mut self, n: usize, value: f32) {
+        let set = &mut self.floor_mut().sets[n];
+        (set.value, set.was) = (value, value);
+        let set = set.clone();
+        for &(b, at, rot) in &set.blocks {
+            (self.blocks[b].center, self.blocks[b].rot) = set.at(value, (at, rot));
+        }
+    }
+
     /// `p`에 선 사람이 움직이는 상자 위에 있는지. 여기는 돌아올 자리도, 스킬로 무엇을 세울 자리도 아니다.
     pub(crate) fn afloat(&self, p: Vec3) -> bool {
         self.floor.iter().flat_map(|f| &f.sets).flat_map(|s| &s.blocks).any(|b| self.blocks[b.0].holds(p))

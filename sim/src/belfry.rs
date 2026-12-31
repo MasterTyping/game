@@ -304,7 +304,7 @@ pub(crate) fn step(w: &mut World) {
 }
 
 /// `heading`으로 가던 사람이 뛸 때인지. 바닥이 끊기거나 턱에 막히면 뛰고, 떠올랐는데 아직 허공이 앞이면 한 번 더 뛴다.
-fn leap(w: &World, i: usize, heading: Vec3) -> bool {
+pub(crate) fn leap(w: &World, i: usize, heading: Vec3) -> bool {
     let Some(p) = &w.players[i] else { return false };
     let hole = |at: Vec3| w.level.ground_below(at).is_none_or(|g| g.dist > RADIUS + 1.2);
     let face = w.level.blocks.iter().any(|b| matches!(b.look, Look::Stage | Look::Tray) && b.ray(p.pos + Vec3::Y * 0.2, heading).is_some_and(|(far, n)| far < 1.4 && n.y < 0.5) && (b.center + b.rot * Vec3::Y * b.half.y).y < p.pos.y + 6.0);

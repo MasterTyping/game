@@ -20,7 +20,7 @@ use crate::models::{hex, shadow};
 use crate::neosae_moves::bend;
 use crate::puppet::{Bones, Hands, JUMP, Key, Look, Pose, SPIN, Stage, Sway, around, k, sample, trail, yaw};
 use crate::render::{DRY, PLAIN};
-use crate::shapes::{BELFRY, GLASS, LAMPS, PACKS, Shape};
+use crate::shapes::{BELFRY, GLASS, KEEP, LAMPS, PACKS, Shape};
 
 /// 사람마다 다른 것. 차례는 `Who`와 같다.
 struct Kin {
@@ -38,7 +38,7 @@ struct Kin {
     acts: &'static [(Act, &'static str)],
 }
 
-static CAST: [Kin; 4] = [
+static CAST: [Kin; 5] = [
     Kin {
         who: Who::Seogi,
         high: 0.5,
@@ -78,6 +78,8 @@ static CAST: [Kin; 4] = [
         sways: BYEOTNWI,
         acts: &[(Act::Walk, include_str!("../assets/folk/byeotnwi-walk.txt")), (Act::Kneel, include_str!("../assets/folk/byeotnwi-kneel.txt"))],
     },
+    // shortcut: 서 있는 자세뿐이고 옷자락이 흔들리지 않는다, G 갈래가 `folk/greng-*.txt`와 흔들리는 관절을 더한다
+    Kin { who: Who::Greng, high: 1.4, shade: 2.6, lids: false, gaze: 0.87, sways: &[], acts: &[] },
 ];
 
 const SEOGI: &[Sway] = &[
@@ -416,7 +418,8 @@ impl Folk {
             self.wanted[Who::Seogi as usize] = world.place().remade();
             self.wanted[LAMPS] = world.place().remade();
             self.wanted[BELFRY] = world.place() == Place::Belfry;
-            self.wanted[GLASS] = world.place() == Place::Glass;
+            self.wanted[GLASS] = matches!(world.place(), Place::Glass | Place::Keep);
+            self.wanted[KEEP] = world.place() == Place::Keep;
             // 당목은 종탑의 보스이고, 숙소의 놋쇠도 그 몸이다.
             self.wanted[Who::Dangmok as usize] = world.place() == Place::Belfry;
         }
@@ -596,10 +599,10 @@ mod tests {
         let mut w = World::new(sim::level::Level::of(Place::Roof));
         let mut folk = Folk::default();
         folk.tick(&w);
-        assert_eq!(folk.wanted[..4], [true, false, false, false]);
+        assert_eq!(folk.wanted[..5], [true, false, false, false, false]);
         w.folk.push(stand(Who::Dangmok, Act::Rest, 0));
         folk.tick(&w);
-        assert_eq!(folk.wanted[..4], [true, false, true, false]);
+        assert_eq!(folk.wanted[..5], [true, false, true, false, false]);
         let draw = |folk: &Folk| {
             let (mut out, mut bones): (Vec<Instance>, _) = (vec![], vec![]);
             folk.draw(&mut Stage { out: &mut out, bones: &mut bones }, &w, 1.0);

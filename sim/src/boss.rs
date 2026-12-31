@@ -8,6 +8,7 @@ use crate::level::SwitchKind;
 use crate::rpg::{Element, Event, Skill};
 use crate::story::Scene;
 use crate::belfry::dial;
+use crate::keep::duel;
 use crate::{DT, Input, Player, RADIUS, Special, World, clock, crystal, garden, heart, throne};
 
 /// 몸으로 부딪친 피해. 방울보다 세지만 한 번에 쓰러지지는 않는다.
@@ -522,7 +523,7 @@ impl Boss {
         match self.kind {
             Place::Garden | Place::Roof => &[5],
             // 마지막 토막은 층의 장치를 모두 섞는 마무리다.
-            Place::Heart | Place::Throne => &[3, 6, 8],
+            Place::Heart | Place::Throne | Place::Keep => &[3, 6, 8],
             _ => &[3, 6],
         }
     }
@@ -601,6 +602,7 @@ impl Boss {
             Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Well | Place::Glass => "원소 방랑자 사락",
             Place::Roof => "지붕장이 너새",
             Place::Belfry => "종지기 당목",
+            Place::Keep => "석공 그렝이",
         }
     }
 
@@ -611,6 +613,7 @@ impl Boss {
             Place::Clock | Place::Belfry => Element::Wind,
             Place::Crystal => Element::Fire,
             Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Well | Place::Glass => heart::weakness(self),
+            Place::Keep => duel::weakness(self),
         }
     }
 
@@ -790,12 +793,14 @@ impl World {
                 Place::Crystal if dazed > 0 => crystal::slump(&mut boss, &mut arena),
                 Place::Heart | Place::Hub | Place::Rooms | Place::Shop if dazed > 0 => heart::slump(&mut boss),
                 Place::Roof if dazed > 0 => garden::nest::slump(&mut boss, &mut arena),
+                Place::Keep if dazed > 0 => duel::slump(&mut boss),
                 Place::Belfry if dazed > 0 => dial::slump(&mut boss, &mut arena),
                 Place::Throne => throne::attack(&mut boss, &mut arena),
                 Place::Garden => garden::attack(&mut boss, &mut arena),
                 Place::Clock => clock::attack(&mut boss, &mut arena),
                 Place::Crystal => crystal::attack(&mut boss, &mut arena),
                 Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Well | Place::Glass => heart::attack(&mut boss, &mut arena),
+                Place::Keep => duel::attack(&mut boss, &mut arena),
                 Place::Roof => garden::nest::attack(&mut boss, &mut arena),
                 Place::Belfry => dial::attack(&mut boss, &mut arena),
             }
@@ -827,7 +832,7 @@ impl World {
                 dived |= dive;
                 let ram = p.pounding || p.hook.is_some() || p.dash > 0 || dive;
                 // 비틀거리는 보스나 떠다니는 도둑과 공주는 스쳐도 다치지 않는다. 둘은 빨라서 덮치거나 찍을 때만 위험하다.
-                if !ram && (boss.dazed > 0 || boss.kind == Place::Heart && !heart::rams(&boss) || boss.kind == Place::Throne && !throne::rams(&boss)) {
+                if !ram && (boss.dazed > 0 || boss.kind == Place::Heart && !heart::rams(&boss) || boss.kind == Place::Keep && !duel::rams(&boss) || boss.kind == Place::Throne && !throne::rams(&boss)) {
                     continue;
                 }
                 smashed |= ram;
@@ -1009,6 +1014,7 @@ impl World {
             Place::Clock | Place::Belfry => clock::touch(&mut boss, &mut arena, n, how, who),
             Place::Crystal => crystal::touch(&mut boss, &mut arena, n, how, who),
             Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Well | Place::Glass => heart::touch(&mut boss, &mut arena, n, how, who),
+            Place::Keep => duel::touch(&mut boss, &mut arena, n, how, who),
             Place::Roof => garden::nest::touch(&mut boss, &mut arena, n, how, who),
         };
         // 너새는 지키는 장치 없이 줄이 끊겨 넘어진다.
@@ -1213,6 +1219,7 @@ pub(crate) fn fight(w: &World, i: usize, boss: &Boss) -> Option<Input> {
         Place::Clock => clock::aid(w, i, boss),
         Place::Crystal => crystal::aid(w, i, boss),
         Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Well | Place::Glass => heart::aid(w, i, boss),
+        Place::Keep => duel::aid(w, i, boss),
         Place::Roof => garden::nest::aid(w, i, boss),
         Place::Belfry => dial::aid(w, i, boss),
     };
@@ -1225,7 +1232,7 @@ pub(crate) fn fight(w: &World, i: usize, boss: &Boss) -> Option<Input> {
     }
     for h in &floor.hazards {
         // 도둑과 공주의 공격은 겹쳐 오므로 옆으로 비킬 것은 `heart::aid`가 한꺼번에 본다. 남은 것과 도는 빛줄기는 뛰어넘는다.
-        if matches!(boss.kind, Place::Heart | Place::Throne) && !matches!(h.kind, HazardKind::Ring | HazardKind::Wave) && h.turn == 0.0 {
+        if matches!(boss.kind, Place::Heart | Place::Throne | Place::Keep) && !matches!(h.kind, HazardKind::Ring | HazardKind::Wave) && h.turn == 0.0 {
             jump |= h.kind == HazardKind::Orb && [0.12, 0.2, 0.28].iter().any(|s| flat(h.pos + h.vel * *s - p.pos - p.vel * *s).length() < h.size + RADIUS);
             continue;
         }
@@ -1266,6 +1273,7 @@ pub(crate) fn fight(w: &World, i: usize, boss: &Boss) -> Option<Input> {
     if floor.stage.center.is_none() && p.pos.z.abs() > 5.5 {
         wish.z = -p.pos.z.signum() * wish.z.abs().max(0.4);
     }
+    jump |= duel::barred(floor, p.pos, wish);
     let camera = w.cameras[i];
     let wish = wish.clamp_length_max(1.0);
     let stick = Vec2::new(wish.dot(camera.right()), wish.dot(camera.heading));

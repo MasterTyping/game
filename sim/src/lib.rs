@@ -15,6 +15,7 @@ pub mod folk;
 pub mod garden;
 pub mod glass;
 pub mod heart;
+pub mod keep;
 pub mod throne;
 pub mod hub;
 pub mod level;
@@ -875,9 +876,10 @@ impl World {
             Place::Well => well::inward(p.pos),
             Place::Belfry => belfry::ahead(self.level.floor_mut(), p.pos),
             Place::Glass => glass::ahead(self.level.floor_mut(), p.pos),
+            Place::Keep => keep::ahead(self.level.floor_mut(), p.pos),
             _ => self.level.view(s),
         };
-        if matches!(self.place(), Place::Belfry | Place::Glass) {
+        if matches!(self.place(), Place::Belfry | Place::Glass | Place::Keep) {
             p.facing = ahead;
         }
         self.cameras[i] = Camera::new(p.pos, ahead);
@@ -1077,7 +1079,7 @@ impl World {
                         Place::Rooms => Place::Garden,
                         // 도둑을 이기면 안뜰에 들르지 않고 옥좌로 올라간다.
                         Place::Heart => Place::Throne,
-                        Place::Roof | Place::Belfry | Place::Glass => Place::Well,
+                        Place::Roof | Place::Belfry | Place::Glass | Place::Keep => Place::Well,
                         _ => Place::Hub,
                     };
                     let end = self.level.length() - 1.0;
@@ -1137,11 +1139,15 @@ impl World {
         talk.ticks += 1;
         talk.age += 1;
         let (mut next, mut skip) = (false, false);
-        for (p, input) in self.players.iter().zip(inputs) {
+        let mut presses = [false; 2];
+        for ((p, input), press) in self.players.iter().zip(inputs).zip(&mut presses) {
             let Some(p) = p else { continue };
-            next |= input.jump && !p.held.jump || input.attack && !p.held.attack;
+            *press = input.jump && !p.held.jump || input.attack && !p.held.attack;
+            next |= *press;
             skip |= input.dash && !p.held.dash;
         }
+        // 서로의 등을 건네는 대사는 저마다 제 단추를 눌러야 넘어간다.
+        next = talk.give(self.players.each_ref().map(Option::is_some), presses).unwrap_or(next);
         if skip || next && !talk.advance() {
             self.talk = None;
         } else if talk.over() && let [Some(a), Some(b)] = &mut self.players {
@@ -1158,7 +1164,7 @@ impl World {
     /// 새 방에서는 정원으로 돌아간다. 안뜰을 찾기 전에는 안뜰로 돌아갈 수 없다.
     pub fn can_go_home(&self) -> bool {
         // 새로 짓는 층은 옛 정원을 끝냈는지와 상관없이 우물 마당으로 돌아간다.
-        matches!(self.place(), Place::Roof | Place::Belfry | Place::Glass) || self.place() == Place::Rooms && !self.trial() || !matches!(self.place(), Place::Rooms | Place::Hub | Place::Shop | Place::Well) && self.level.floor.is_some() && self.party.cleared.contains(&Place::Garden)
+        matches!(self.place(), Place::Roof | Place::Belfry | Place::Glass | Place::Keep) || self.place() == Place::Rooms && !self.trial() || !matches!(self.place(), Place::Rooms | Place::Hub | Place::Shop | Place::Well) && self.level.floor.is_some() && self.party.cleared.contains(&Place::Garden)
     }
 
     /// 메뉴나 능력치 창이 열려 있으면 `true`.
@@ -1224,7 +1230,7 @@ impl World {
         if home && self.can_go_home() {
             let home = match self.place() {
                 Place::Rooms => Place::Garden,
-                Place::Roof | Place::Belfry | Place::Glass => Place::Well,
+                Place::Roof | Place::Belfry | Place::Glass | Place::Keep => Place::Well,
                 _ => Place::Hub,
             };
             // 문 없이 떠나므로 걸어갈 자리도 없다.

@@ -286,7 +286,7 @@ pub(crate) fn level() -> Level {
 /// 1층에서 돌아왔으면 이겼는지에 따라 둘째나 첫 발코니에, 2층이나 3층에서 돌아왔으면 그 문이 있는 둘째 발코니에 선다.
 // shortcut: 2층을 이겨도 둘째 덮개가 열리지 않고 떠난 문 앞에 선다, 셋째 발코니의 계단을 지을 때 `came`과 함께 넓힌다
 pub(crate) fn arrive(l: &mut Level, from: Place, won: bool) {
-    if matches!(from, Place::Roof | Place::Belfry | Place::Glass) {
+    if matches!(from, Place::Roof | Place::Belfry | Place::Glass | Place::Keep) {
         let floor = l.floor_mut();
         floor.camp = Some(if won || from != Place::Roof { 2 } else { 1 });
         floor.visited[0] = true;
@@ -305,7 +305,8 @@ pub(crate) fn step(w: &mut World) {
     stand(w);
     // shortcut: 셋째 발코니가 없어 2층을 이기면 둘째 문이 3층으로 이어진다, 셋째 문을 지을 때 `level`의 문으로 옮긴다
     if w.party.cleared.contains(&Place::Belfry) {
-        w.level.floor_mut().doors[1].to = Place::Glass;
+        // shortcut: 넷째 발코니가 없어 3층을 이기면 같은 문이 4층으로 이어진다, 그 문을 지을 때 옮긴다
+        w.level.floor_mut().doors[1].to = if w.party.cleared.contains(&Place::Glass) { Place::Keep } else { Place::Glass };
     }
     let open = w.party.cleared.contains(&Place::Roof);
     let tick = w.tick;

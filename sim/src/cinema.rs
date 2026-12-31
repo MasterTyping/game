@@ -543,11 +543,13 @@ impl World {
         let i = match who {
             Speaker::One => 0,
             Speaker::Two => 1,
-            Speaker::Seogi | Speaker::Gatekeeper => {
-                let who = if who == Speaker::Seogi { Who::Seogi } else { Who::Jangyeo };
+            Speaker::Seogi | Speaker::Gatekeeper | Speaker::Greng if who != Speaker::Greng || self.folk.iter().any(|s| s.who == Who::Greng) => {
+                let who = match who { Speaker::Seogi => Who::Seogi, Speaker::Greng => Who::Greng, _ => Who::Jangyeo };
                 return self.folk.iter().find(|s| s.who == who).map(|s| Body { foot: s.feet, tall: 1.7, front: s.facing });
             }
             _ => {
+                // 싸움의 앞뒤에는 식구가 아니라 보스로 서 있다.
+                let who = if who == Speaker::Greng { Speaker::Boss(Place::Keep) } else { who };
                 let floor = self.level.floor.as_ref()?;
                 if let Some(b) = floor.boss.as_ref().filter(|b| who == Speaker::Boss(b.kind)) {
                     let beaten = b.hp <= 0.0;
@@ -724,6 +726,8 @@ fn stature(kind: Place, beaten: bool) -> (f32, f32) {
         Place::Roof => (3.6, 1.8),
         // 당목은 1.4 위다.
         Place::Belfry => (3.9, 1.4),
+        // 그렝이의 원점은 땅에서 몸의 반지름만큼 위다.
+        Place::Keep => (2.6, crate::keep::foot::STANCE),
         _ if beaten => (3.2, 1.6),
         _ => (4.6, 2.3),
     }

@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::castle::Place;
-use crate::{chat, clock, crystal, heart, rooms, tale, throne};
+use crate::{chat, clock, crystal, heart, keep, rooms, tale, throne};
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Debug)]
 pub enum Speaker {
@@ -23,6 +23,10 @@ pub enum Speaker {
     Seogi,
     /// 문지기. 이름은 4층에서 밝힌다.
     Gatekeeper,
+    /// 옛 성의 석공. 싸우는 동안에도 이 이름으로 말한다.
+    Greng,
+    /// 허리의 등에서 나오는 목소리. 몸이 없다.
+    Lamp,
 }
 
 /// 말할 때의 표정. 색상환을 돌듯 감정마다 하나씩이고, 순서는 머그샷의 순서다.
@@ -44,6 +48,7 @@ pub enum Mood {
     Eased,
 }
 
+#[derive(Debug)]
 pub struct Line {
     pub who: Speaker,
     pub mood: Mood,
@@ -77,6 +82,10 @@ pub enum Scene {
     Late(Place),
     /// 새 층의 길에서 눈에 띈 것과 그 번호.
     Sight(Place, usize),
+    /// 옛 성의 지하실에서 듣는 이야기의 토막. 이름과 등의 주인을 이것으로 되살린다(`World::named`, `World::swapped`).
+    Cellar(u8),
+    /// 4층을 이기고 돌아온 마당의 밥상.
+    Supper,
 }
 
 /// 글자 하나가 나타나는 틱.
@@ -125,7 +134,7 @@ pub(crate) const fn ease(who: Speaker, text: &'static str) -> Line {
 impl Scene {
     /// 혼자여도 짝이 등의 그림자로 나와 말하는지. 새 층의 대사는 둘의 것 한 벌뿐이다.
     pub fn both(self) -> bool {
-        matches!(self, Scene::Enter(Place::Roof) | Scene::Boss(Place::Roof) | Scene::Won(Place::Roof) | Scene::Sight(..) | Scene::Chat(Speaker::Boss(Place::Roof), _))
+        matches!(self, Scene::Enter(Place::Roof) | Scene::Boss(Place::Roof) | Scene::Won(Place::Roof) | Scene::Enter(Place::Keep) | Scene::Boss(Place::Keep) | Scene::Won(Place::Keep) | Scene::Cellar(_) | Scene::Supper | Scene::Sight(..) | Scene::Chat(Speaker::Boss(Place::Roof), _))
     }
 
     /// 이 장면에서 말하는, 플레이어가 아닌 이들.
@@ -217,6 +226,7 @@ impl Scene {
                 Place::Throne => throne::ENTER,
                 Place::Rooms => rooms::ENTER,
                 Place::Roof => tale::ENTER,
+                Place::Keep => keep::tale::ENTER,
                 _ => &[],
             },
             Scene::Boss(place) => match place {
@@ -225,6 +235,7 @@ impl Scene {
                 Place::Heart => heart::BOSS,
                 Place::Throne => throne::BOSS,
                 Place::Roof => tale::BOSS,
+                Place::Keep => keep::tale::BOSS,
                 _ => &[],
             },
             Scene::Won(place) => match place {
@@ -233,6 +244,7 @@ impl Scene {
                 Place::Heart => heart::WON,
                 Place::Throne => throne::WON,
                 Place::Roof => tale::WON,
+                Place::Keep => keep::tale::WON,
                 _ => &[],
             },
             Scene::Ending => throne::ENDING,
@@ -241,7 +253,10 @@ impl Scene {
             Scene::Meet(place) => chat::meet(place),
             Scene::Deal(place, n) => chat::deal(place, n),
             Scene::Late(place) => chat::late(place),
+            Scene::Sight(Place::Keep, n) => keep::tale::SIGHTS[n],
             Scene::Sight(_, n) => tale::SIGHTS[n],
+            Scene::Cellar(n) => keep::tale::CELLARS[n as usize],
+            Scene::Supper => keep::supper::SUPPER,
             Scene::Exit => const {
                 &[
                     say(One, "성 안쪽에서 톱니 도는 소리가 들리는구나."),
@@ -265,12 +280,16 @@ pub struct Talk {
     pub age: u32,
     /// 혼자면 2P의 대사를 건너뛴다. 둘 다 말하는 장면(`Scene::both`)에서는 늘 꺼져 있다.
     solo: bool,
+    /// 정말 혼자인지. 둘 다 말하는 장면에도 사람 수에 따라 갈리는 말이 있다.
+    alone: bool,
+    /// 저마다의 단추를 따로 받는 대사에서 누른 사람.
+    pub gave: [bool; 2],
 }
 
 impl Talk {
     pub fn new(scene: Scene, solo: bool) -> Self {
         let fall = if matches!(scene, Scene::Won(_)) { FALL } else { 0 };
-        Self { scene, line: 0, wait: fall + Self::dress(scene) + Self::glance(scene, 0), ticks: 0, age: 0, solo: solo && !scene.both() }
+        Self { scene, line: 0, wait: fall + Self::dress(scene) + Self::glance(scene, 0), ticks: 0, age: 0, solo: solo && !scene.both(), alone: solo, gave: [false; 2] }
     }
 
     /// 갈아입는 모습을 비추는 틱.
@@ -326,8 +345,8 @@ impl Talk {
     }
 
     fn spoken(&self) -> impl Iterator<Item = &'static Line> + use<> {
-        let solo = self.solo;
-        self.scene.lines().iter().filter(move |l| !solo || l.who != Speaker::Two)
+        let (scene, solo, alone) = (self.scene, self.solo, self.alone);
+        scene.lines().iter().enumerate().filter(move |(n, l)| (!solo || l.who != Speaker::Two) && keep::tale::fits(scene, *n, alone)).map(|l| l.1)
     }
 
     /// 지금까지 나타난 글자 수.
@@ -344,17 +363,29 @@ impl Talk {
         if tale::look(scene, line).is_some() { tale::GLANCE } else { 0 }
     }
 
+    /// 저마다 등을 내밀어야 넘어가는 대사면, 이번에 `presses`를 누른 사람까지 다 내밀었는지. 아니면 `None`이다. 없는 사람은 스스로 내민다.
+    pub(crate) fn give(&mut self, here: [bool; 2], presses: [bool; 2]) -> Option<bool> {
+        if !keep::tale::hands(self.scene, self.line) || !self.typed() {
+            return None;
+        }
+        for i in 0..2 {
+            self.gave[i] |= presses[i] || !here[i];
+        }
+        Some(self.gave == [true; 2] || self.age > keep::tale::PATIENCE)
+    }
+
     /// 글자가 나오는 중이면 모두 보여 주고, 다 나왔으면 다음 대사로 넘어간다. 끝났으면 `false`.
     pub fn advance(&mut self) -> bool {
         if !self.typed() {
             self.ticks = self.line().text.chars().count() as u32 * TYPE_TICKS;
             return true;
         }
+        let handed = keep::tale::hands(self.scene, self.line);
         self.line += 1;
         self.ticks = 0;
         self.age = 0;
         let last = self.scene == Scene::Won(Place::Roof) && self.line == self.spoken().count();
-        self.wait = if self.hush().is_some() { tale::BEAT } else if last { tale::AFTER + tale::LEAVE } else { Self::glance(self.scene, self.line) };
+        self.wait = if self.hush().is_some() { tale::BEAT } else if last { tale::AFTER + tale::LEAVE } else if handed { keep::tale::HUSH } else { Self::glance(self.scene, self.line) };
         self.wait > 0 || !self.over()
     }
 }

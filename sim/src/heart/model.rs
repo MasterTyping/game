@@ -249,6 +249,14 @@ pub(crate) fn build(l: &mut Level, room: usize) {
     l.casting(room);
 }
 
+/// 물건이 모두 비키고 나가는 문이 열린 채로 놓는다. 이미 푼 방을 이정표에서 되살릴 때 쓴다.
+pub(crate) fn settle(l: &mut Level) {
+    let model = &mut l.floor_mut().heart.model;
+    model.away = [true; 5];
+    model.sets.into_iter().for_each(|n| l.settle(n, 1.0));
+    l.switches.iter_mut().filter(|s| s.group == ACROSS).for_each(|s| s.on_until = u32::MAX);
+}
+
 /// 서재와 모형을 잇는 두 길의 북서쪽과 남동쪽 귀퉁이. 문틈과 너비가 같다.
 pub const HALLWAYS: [([f32; 2], [f32; 2]); 2] = [([28.6, -GAP], [33.7, GAP]), ([88.3, 8.5 - GAP], [100.6, 8.5 + GAP])];
 
@@ -274,7 +282,7 @@ fn cameras(l: &mut Level, room: usize, west: f32) {
     l.beat(ACROSS, 75, View::Fixed(Pose { lens: 60.0, ..Pose::new(v(110.0, 7.5, 9.0), v(110.0, 2.6, -12.0)) }));
 }
 
-pub(super) fn step(w: &mut World) {
+pub(crate) fn step(w: &mut World) {
     let room = w.level.floor_mut().heart.model.room;
     if room.is_none() || w.room() != room {
         return;

@@ -8,6 +8,7 @@ pub enum Who {
     Jangyeo,
     Dangmok,
     Byeotnwi,
+    Greng,
 }
 
 /// 이름은 모형의 자세 표(`rig.py`의 POSES)와 같다. 그 사람에게 없는 자세면 `Rest`로 선다.
@@ -21,6 +22,11 @@ pub enum Pose {
     Offer,
     Bow,
     Kneel,
+    /// 그렝이의 자세: 곱자로 잰다, 다진다, 밧줄을 당긴다, 걸터앉는다.
+    Measure,
+    Stamp,
+    Pull,
+    Sit,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]

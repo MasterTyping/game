@@ -95,6 +95,9 @@ pub(crate) type Look = (Vec3, Option<[f32; 3]>);
 
 /// `line`째 대사에서 얼굴 대신 비출 것. 그다음 말부터는 말하는 이를 본다.
 pub(crate) fn look(scene: Scene, line: usize) -> Option<Look> {
+    if matches!(scene, Scene::Sight(Place::Keep, _) | Scene::Enter(Place::Keep) | Scene::Cellar(_) | Scene::Supper) {
+        return crate::keep::tale::look(scene, line);
+    }
     Some(match (scene, line) {
         (Scene::Enter(Place::Roof), 0) => (HEARTH + Vec3::Y * 0.4, Some([3.4, 0.6, 0.45])),
         (Scene::Enter(Place::Roof), WEAR) => (LAMPS[0].midpoint(LAMPS[1]) + Vec3::Y * 0.2, Some([1.25, 1.2, 0.4])),

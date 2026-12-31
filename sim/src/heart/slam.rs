@@ -202,7 +202,7 @@ fn flat(a: f32, way: f32) -> f32 {
     ((a * way / FRAC_PI_2 + 0.03).floor() + 1.0) * FRAC_PI_2 * way
 }
 
-pub(super) fn hang(l: &mut Level, hang: Hang) {
+pub(crate) fn hang(l: &mut Level, hang: Hang) {
     let v = Vec3::new;
     let Hang { at, half, kind, open, group, ledge, refuge } = hang;
     let (out, wide, round) = (half * 1.1, half * 0.72, half * 1.36);
@@ -233,6 +233,16 @@ pub(super) fn hang(l: &mut Level, hang: Hang) {
     l.floor_mut().heart.cradles.push(cradle);
 }
 
+/// `n`번 방을 서쪽이 들린 톱니에 물려 굳은 채로 놓는다. 이미 푼 방을 이정표에서 되살릴 때 쓴다.
+pub(crate) fn catch(l: &mut Level, n: usize) {
+    let c = &mut l.floor_mut().heart.cradles[n];
+    (c.angle, c.goal, c.hold) = (-FRAC_PI_6, -FRAC_PI_6, Hold::Pawl);
+    let c = c.clone();
+    l.settle(c.set, c.value());
+    c.rings().enumerate().for_each(|(i, r)| l.anchors[r].pos = c.hung(i));
+    c.lamps.into_iter().flatten().for_each(|s| l.switches[s].on_until = u32::MAX);
+}
+
 /// `n`번 방이, 들어설 때는 아직 돌고 있다. 두 번 더 구르고 멎는다.
 pub(super) fn wind(l: &mut Level, n: usize) {
     let floor = l.floor_mut();
@@ -242,7 +252,7 @@ pub(super) fn wind(l: &mut Level, n: usize) {
     (set.value, set.was) = (c.value(), c.value());
 }
 
-pub(super) fn step(w: &mut World) {
+pub(crate) fn step(w: &mut World) {
     let mut bank = [0.0f32; 2];
     for n in 0..w.level.floor_mut().heart.cradles.len() {
         let mut c = w.level.floor_mut().heart.cradles[n].clone();
@@ -339,7 +349,7 @@ fn roll(w: &mut World, c: &mut Cradle) {
 }
 
 /// `i`번이 방 안의 바닥을 밟았다. 세게 밟으면 구르고, 살살 밟으면 삐걱거린다.
-pub(super) fn deed(w: &mut World, i: usize, deed: Deed) {
+pub(crate) fn deed(w: &mut World, i: usize, deed: Deed) {
     let force = match deed {
         Deed::Pound => THUD,
         // 1P에게는 내려찍기가 있으므로 뛰어내린 것으로는 굴리지 않는다.

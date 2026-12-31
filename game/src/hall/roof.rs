@@ -24,3 +24,8 @@ pub const GLASS: [Hall; 6] = [MOONLIT, MOONLIT, MOONLIT, MOONLIT, MOONLIT, cryst
 // 달밤이라 온 빛이 약하다. 사람과 벽의 결이 읽힐 만큼 올린다.
 // 옆방의 등은 보이지 않게 방 밖의 것은 바싹 자른다.
 const MOONLIT: Hall = Hall { dim: 1.9, out: [2.0, 2.0, 30.0, 30.0], ..OPEN };
+
+/// 그렝이의 옛 성. 벽은 `keep`이 모형으로 세운다. 마당만 하늘이 트였고, 지하실에는 두 사람의 등 말고는 빛이 거의 없다.
+pub const KEEP: [Hall; 6] = [WALLED, WALLED, WALLED, WALLED, DEEP, WALLED];
+const WALLED: Hall = Hall { dim: 1.6, ..OPEN };
+const DEEP: Hall = Hall { dim: 1.1, ..OPEN };

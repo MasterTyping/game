@@ -327,7 +327,7 @@ pub(crate) fn ahead(floor: &Floor, p: Vec3) -> Vec3 {
 }
 
 /// `p`에서 가장 가까운 길 위의 점과 거기까지의 거리. 높이의 차는 네 배로 친다.
-fn on_level(road: &[Vec3], p: Vec3) -> (f32, Vec3) {
+pub(crate) fn on_level(road: &[Vec3], p: Vec3) -> (f32, Vec3) {
     let tall = Vec3::new(1.0, 4.0, 1.0);
     let far = |q: Vec3| ((q - p) * tall).length();
     let at = |leg: &[Vec3]| {

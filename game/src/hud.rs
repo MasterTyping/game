@@ -357,6 +357,7 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t:
         credits(ui, world, world.since(time), k);
     } else if app.bars == 0.0 {
         banner(ui, world, &players, devices, k);
+        shout(ui, world, app.worn, k);
     }
     let under = ui.quads.len();
     let Some(c) = world.curtain().filter(|c| !c.room) else { return under };
@@ -844,7 +845,7 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, aside: bool, k: f32) {
         ui.frame(Style::Blot, spot(p) - wide * k / 2.0, Vec2::splat(wide * k), k, rgba(color, 1.0));
     };
     let ground = match floor.place {
-        Place::Hub | Place::Garden | Place::Rooms | Place::Shop | Place::Roof | Place::Well | Place::Belfry => 0x8f9660,
+        Place::Hub | Place::Garden | Place::Rooms | Place::Shop | Place::Roof | Place::Well | Place::Belfry | Place::Keep => 0x8f9660,
         Place::Clock => 0xa8784a,
         Place::Crystal | Place::Glass => 0x7d9a98,
         Place::Heart => 0x86779a,
@@ -1251,8 +1252,9 @@ pub(crate) fn title(ui: &mut Ui, text: &str, at: Vec2, size: f32, wide: f32, k: 
 /// 말하는 이의 이름과 머그샷.
 fn person(world: &World, worn: [Option<Element>; 2], who: Speaker, mood: usize) -> (&'static str, (usize, u32)) {
     match who {
-        Speaker::One => ("1P", face(world.place(), worn[0], 0, mood)),
-        Speaker::Two => ("2P", face(world.place(), worn[1], 1, mood)),
+        // 지하실에서 키 눈금을 본 뒤로 두 사람은 제 이름으로 불린다.
+        Speaker::One => (if world.named() { "버팀" } else { "1P" }, face(world.place(), worn[0], 0, mood)),
+        Speaker::Two => (if world.named() { "매듭" } else { "2P" }, face(world.place(), worn[1], 1, mood)),
         Speaker::Keeper => ("모리", (KEEPER + mood, 0xf0a878)),
         Speaker::Peddler(Place::Clock) => ("한결", (HANGYEOL + mood, 0xc8a45c)),
         Speaker::Peddler(Place::Crystal) => ("서리", (SEORI + mood, 0x8cc4e0)),
@@ -1262,7 +1264,10 @@ fn person(world: &World, worn: [Option<Element>; 2], who: Speaker, mood: usize) 
         Speaker::Shadow => ("???", (SHADOW + mood, 0x8f86c8)),
         Speaker::Princess => ("아리 공주", (PRINCESS + mood, 0xa8dcff)),
         Speaker::Seogi => ("서기", (SEOGI + mood, 0xc8a878)),
-        Speaker::Gatekeeper => ("문지기", (JANGYEO + mood, 0x9aa88c)),
+        Speaker::Gatekeeper => (if world.named() { "장여" } else { "문지기" }, (JANGYEO + mood, 0x9aa88c)),
+        // shortcut: 그늘진 두건의 초상을 빌린다, `FACES`에 그렝이와 등의 칸이 생기면 그것으로 바꾼다
+        Speaker::Greng | Speaker::Boss(Place::Keep) => ("그렝이", (SHADOW + mood, 0xb8a888)),
+        Speaker::Lamp => ("등", (SHADOW + mood, 0xffb060)),
         Speaker::Boss(Place::Roof) => ("너새", (NEOSAE + mood, 0x5fa8a0)),
         Speaker::Boss(Place::Belfry) => ("당목", (DANGMOK + mood, 0xc08a4a)),
         Speaker::Boss(Place::Garden) => ("팔랑", (PALANG + mood, forms::color(Some(Element::Wind)))),
@@ -1273,6 +1278,20 @@ fn person(world: &World, worn: [Option<Element>; 2], who: Speaker, mood: usize) 
         Speaker::Boss(_) if world.level.floor.as_ref().and_then(|f| f.boss.as_ref()).is_some_and(|b| b.kind == Place::Heart && b.hp > 0.0) => ("사락", (SHADOW + mood, 0x8f86c8)),
         Speaker::Boss(_) => ("꼬마 구름", (CLOUD + mood, 0x8fb4f0)),
     }
+}
+
+/// 놀이를 멈추지 않고 화면 밑에 잠깐 뜨는 외침. 이름은 그 사람의 빛깔이다.
+fn shout(ui: &mut Ui, world: &World, worn: [Option<Element>; 2], k: f32) {
+    let Some((line, age)) = world.call() else { return };
+    let (name, (_, own)) = person(world, worn, line.who, line.mood as usize);
+    let shown = (age as f32 / 10.0).min((sim::keep::tale::CALL.saturating_sub(age)) as f32 / 16.0).clamp(0.0, 1.0);
+    let size = 26.0 * k;
+    let (first, gap) = (ui.width(tr(name), size), 16.0 * k);
+    let wide = first + gap + ui.width(tr(line.text), size);
+    let at = Vec2::new((ui.size.x - wide) / 2.0, ui.size.y - 118.0 * k);
+    ui.rect(at - Vec2::new(24.0, 11.0) * k, Vec2::new(wide + 48.0 * k, size * 1.35 + 22.0 * k), rgba(0x15100c, 0.62 * shown), 0.0);
+    ui.text(name, at, size, rgba(own, shown), Align::Left);
+    ui.text(line.text, at + Vec2::X * (first + gap), size, rgba(0xf4ead6, shown), Align::Left);
 }
 
 /// 놀던 화면 위에 빈 상자가 먼저 뜨지 않게, 화면이 말하는 이에게 간 다음에 그린다.
@@ -1391,7 +1410,7 @@ fn menu(ui: &mut Ui, world: &World, devices: [Option<Device>; 2], settings: &Set
         let about = match world.rows()[rows[i]] {
             Choice::Home if world.place() == Place::Well => "이미 우물 마당에 있다",
             Choice::Home if !world.can_go_home() => "안뜰에 가 본 뒤부터 쓸 수 있다",
-            Choice::Home if matches!(world.place(), Place::Roof | Place::Belfry | Place::Glass) && !world.sure[i] => "층을 그만두고 우물 마당의 문 앞으로 돌아간다",
+            Choice::Home if matches!(world.place(), Place::Roof | Place::Belfry | Place::Glass | Place::Keep) && !world.sure[i] => "층을 그만두고 우물 마당의 문 앞으로 돌아간다",
             Choice::Home if world.place() == Place::Rooms && world.sure[i] => "한 번 더 누르면 정원으로 돌아간다",
             Choice::Home if world.place() == Place::Garden && world.sure[i] => "한 번 더 누르면 돌아간다. 정원과 새 방에서 한 일은 사라진다",
             Choice::Home if world.sure[i] => "한 번 더 누르면 돌아간다. 이 층에서 한 일은 사라진다",

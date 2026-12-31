@@ -901,7 +901,7 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: &[(u32, u32)], t: f
             }
             Event::Learned(Skill::Wind | Skill::Beast) if world.place() == Place::Roof => crate::worn::breeze(out, at, age, seed),
             Event::Learned(Skill::DoubleJump) if world.place() == Place::Roof => crate::roof::loft::learned(out, at, age, seed),
-            Event::Learned(_) if matches!(world.place(), Place::Roof | Place::Belfry | Place::Glass) => crate::worn::kindle(out, at, age, seed),
+            Event::Learned(_) if matches!(world.place(), Place::Roof | Place::Belfry | Place::Glass | Place::Keep) => crate::worn::kindle(out, at, age, seed),
             Event::Learned(_) => {
                 glory(out, at - Vec3::Y * 0.8, 0xfff0a8, run(80.0), seed);
                 ring(out, at, 7.0, 0xfff0a8, run(36.0));
@@ -1136,7 +1136,8 @@ pub fn crash(out: &mut Vec<Instance>, at: Vec3, size: f32, (place, form): (Place
         (Place::Crystal, _) | (Place::Throne, 2) if age < golem::BURST => golem::burst(out, ground, age, 10, seed),
         _ => {}
     }
-    if !matches!(place, Place::Clock | Place::Belfry) {
+    // 돌로 다지는 옛 성에서는 불티 없이 먼지만 인다.
+    if !matches!(place, Place::Clock | Place::Belfry | Place::Keep) {
         sparks(out, ground, age, (10, 6.0), seed ^ 5);
     }
     // 먼지가 가라앉은 뒤에도 그을음이 낮게 남아 스러진다.

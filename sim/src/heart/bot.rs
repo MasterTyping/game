@@ -335,8 +335,8 @@ impl Heart<'_> {
     pub(super) fn drum(&self) -> Input {
         let drum = self.floor.drum.as_ref().expect("구르는 방이 있다");
         if drum.turned == super::drum::TURNS && drum.ticks == 0 {
-            let at = through(self.b.p.pos, super::drum::WEST - 0.7, 0.0, Vec3::new(INVERT + 130.0, 0.0, self.lane()));
-            return self.b.go(at.x, 0.0, at.z);
+            let at = through(self.b.p.pos, drum.at.x - 0.7, drum.at.z, drum.at + Vec3::new(-7.0, 0.0, self.lane()));
+            return self.b.go(at.x, drum.at.y, at.z);
         }
         let Some(spots) = drum.anchors() else { return Input::default() };
         let held = |at: Vec3| self.b.w.level.switches.iter().any(|s| s.pos.distance(at) < 0.1 && s.on_until > self.b.w.tick + 60);
@@ -344,14 +344,14 @@ impl Heart<'_> {
         let (mut goal, feet) = (spots[mine], self.b.feet());
         // 높은 옷장에는 안쪽에 붙은 디딤돌로 오른다. 옷장 뒤에 있으면 비어 있는 가운데로 돌아 나온다.
         if goal.y > feet.y + 2.5 {
-            let middle = super::drum::WEST + super::drum::LONG / 2.0;
-            if self.b.p.ground.is_some() && feet.z.abs() > 3.0 {
-                return self.b.walk(Vec3::new(middle, 0.0, if (feet.x - middle).abs() > 1.5 { feet.z.signum() * 10.0 } else { 0.0 }));
+            let middle = drum.at.x + super::drum::LONG / 2.0;
+            if self.b.p.ground.is_some() && (feet.z - drum.at.z).abs() > 3.0 {
+                return self.b.walk(Vec3::new(middle, drum.at.y, drum.at.z + if (feet.x - middle).abs() > 1.5 { (feet.z - drum.at.z).signum() * 10.0 } else { 0.0 }));
             }
-            goal += Vec3::new((middle - goal.x).signum() * 4.3, 1.9 - goal.y, 0.0);
+            goal += Vec3::new((middle - goal.x).signum() * 4.3, drum.at.y + 1.9 - goal.y, 0.0);
         }
         // 윗문에서 떨어질 때는 날개를 펴지 않고 곧장 내려간다.
-        if feet.distance(goal) < 0.8 || feet.y > goal.y + 4.0 { self.b.walk(goal) } else if (goal - feet).with_y(0.0).length() > 5.0 && feet.y < 1.0 { self.b.go(goal.x, goal.y, goal.z) } else { self.leap(goal) }
+        if feet.distance(goal) < 0.8 || feet.y > goal.y + 4.0 { self.b.walk(goal) } else if (goal - feet).with_y(0.0).length() > 5.0 && feet.y < drum.at.y + 1.0 { self.b.go(goal.x, goal.y, goal.z) } else { self.leap(goal) }
     }
 
     /// 저마다 제 쪽으로 반 바퀴를 돈다. 혼자면 서쪽으로 간다.
@@ -459,4 +459,21 @@ impl Heart<'_> {
         let waits = mate.is_some_and(|m| (m.pos.x - at.x).abs() > 6.0 || m.pos.z < 2.4 || (m.pos.y - y).abs() > 2.0);
         self.thump(c.speed == 0.0 && !waits && !(c.caught() && c.westward() == (want > 0.0)))
     }
+}
+
+/// 다른 층에 놓은 구르는 방과 모형 성을 푸는 자동 입력. 옛 성의 두 방(B, D 갈래)이 장치를 켤 때 부른다.
+#[allow(dead_code)]
+pub(crate) fn drum(w: &World, i: usize) -> Input {
+    with(w, i, |b| b.drum())
+}
+
+#[allow(dead_code)]
+pub(crate) fn model(w: &World, i: usize) -> Input {
+    with(w, i, |b| b.model())
+}
+
+#[allow(dead_code)]
+fn with(w: &World, i: usize, play: impl Fn(&Heart) -> Input) -> Input {
+    let (Some(p), Some(floor)) = (&w.players[i], &w.level.floor) else { return Input::default() };
+    play(&Heart { b: Bot::new(w, i, p), floor })
 }

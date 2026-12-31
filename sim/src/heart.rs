@@ -7,13 +7,14 @@ use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 
 use crate::boss::{Arena, Beat, Boss, Hazard, HazardKind, Prop, PropKind, Touch};
 use crate::castle::Place;
+use crate::keep::duel;
 use crate::rpg::Element;
 use crate::story::Speaker::{self, Keeper, One, Princess, Shadow, Two};
 use crate::story::{Line, blush, cry, rave, say, shout, tease, wonder};
 use crate::{DT, RADIUS, World, clock, crystal, garden};
 
 pub mod arms;
-mod bot;
+pub(crate) mod bot;
 pub mod court;
 pub mod drum;
 pub mod eye;
@@ -341,7 +342,7 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
                 fan(a, b.pos, prey, 3, 8.0);
             }
             if t > b.pause() && b.over.is_empty() {
-                b.begin(PHASES[b.phase as usize]);
+                b.begin(if b.kind == Place::Keep { &duel::PHASES } else { &PHASES }[b.phase as usize]);
                 if b.form() == 1 {
                     stoke(b, a);
                 }
@@ -383,7 +384,7 @@ pub(crate) fn taunt(b: &Boss, a: &mut Arena) {
 }
 
 /// 바닥의 칸들이 달아오른다. 셋에 하나씩 빗금으로 타고, 다음에는 옆 칸이 탄다.
-fn stoke(b: &Boss, a: &mut Arena) {
+pub(crate) fn stoke(b: &Boss, a: &mut Arena) {
     let half = isles::TILE;
     let count = (a.east / half) as i32;
     let slant = if b.beat.is_multiple_of(2) { 1 } else { -1 };
@@ -423,7 +424,7 @@ pub(crate) fn blink(b: &mut Boss, a: &mut Arena, prey: Vec3) -> bool {
 }
 
 /// 끝으로 물러나 움찔거리며 속인 뒤, 길을 보이고 돌진한다. 가장 세면 벽을 차고 한 번 더 온다. 끝났으면 `true`.
-fn rush(b: &mut Boss, a: &mut Arena, prey: Vec3) -> bool {
+pub(crate) fn rush(b: &mut Boss, a: &mut Arena, prey: Vec3) -> bool {
     let (t, ready) = (b.ticks, wind_up(b));
     if t <= act::RETREAT {
         let far = if prey.x > 0.0 { a.west } else { a.east };
@@ -462,7 +463,7 @@ fn rush(b: &mut Boss, a: &mut Arena, prey: Vec3) -> bool {
 }
 
 /// 날아간 지 0.5초 안에 사람에게 닿을 것은 쏘지 않는다.
-fn toss(a: &mut Arena, from: Vec3, vel: Vec3) {
+pub(crate) fn toss(a: &mut Arena, from: Vec3, vel: Vec3) {
     let sudden = |p: &Vec3| {
         let to = (*p - from).with_y(0.0);
         (to - vel * (to.dot(vel) / vel.length_squared()).clamp(0.0, 0.5)).length() < 1.0
@@ -481,7 +482,7 @@ pub(crate) fn cross(a: &mut Arena) {
 }
 
 /// `x`에 선 세로줄. 땅이 뻗은 데까지만 긋는다.
-fn column(a: &Arena, x: f32) -> (Vec3, Vec3) {
+pub(crate) fn column(a: &Arena, x: f32) -> (Vec3, Vec3) {
     let deep = a.stage.deep(x);
     (Vec3::new(x, 0.0, -deep), Vec3::Z * deep * 2.0)
 }
@@ -499,7 +500,7 @@ pub(crate) fn line(a: &mut Arena, at: Vec3, way: Vec3) {
 }
 
 /// 유리구슬은 부서질 때까지 제 원소를 뿜는다. 바람은 겨누고, 불은 네 갈래로 튀고, 물은 머리 위로 떨어진다.
-fn marbles(a: &mut Arena) {
+pub(crate) fn marbles(a: &mut Arena) {
     for (_, element) in MARBLES {
         let kind = PropKind::Orbit(element);
         a.land(kind, 3, MARBLE_LIFE);
@@ -638,6 +639,8 @@ pub(crate) fn perform(b: &Boss, a: &mut Arena, act: u32, level: u32, t: u32) -> 
             }
             t > 80 * level + 40
         }
+        // 턱은 `duel::step`이 세운다.
+        duel::SILL => t > duel::LINED + 40,
         _ => {
             // 하나씩 걸러 구슬이 되고 나머지는 부서진다. 사람마다 돌아가며 머리 위로 던진다.
             let marble = MARBLES[stage(b) as usize].0;
@@ -682,7 +685,7 @@ pub(crate) fn aid(w: &World, i: usize, boss: &Boss) -> Option<(Vec3, bool)> {
 }
 
 /// 그대로 있으면 곧 맞을 때 가장 오래 안전한 쪽. 여럿이 겹쳐 오므로 하나씩 피해서는 모자란다. 뛰어넘을 것은 보지 않는다.
-fn dodge(w: &World, i: usize, boss: &Boss) -> Option<Vec3> {
+pub(crate) fn dodge(w: &World, i: usize, boss: &Boss) -> Option<Vec3> {
     let (p, floor) = (w.players[i].as_ref()?, w.level.floor.as_ref()?);
     let hits = |h: &Hazard, at: Vec3, soon: f32| {
         let left = |tick: u32| (tick as f32 - h.ticks as f32) * DT - soon;
@@ -699,7 +702,7 @@ fn dodge(w: &World, i: usize, boss: &Boss) -> Option<Vec3> {
     // 덮치거나 돌진하는 몸이 `at`을 지나는 때와 겹치는지. 방향을 굳힌 다음부터 본다.
     let charge = match boss.act {
         // 아리 공주도 이 함수를 쓰는데 동작의 번호가 다르다.
-        _ if boss.kind != Place::Heart => None,
+        _ if !matches!(boss.kind, Place::Heart | Place::Keep) => None,
         act::DIVE => (boss.ticks % act::LUNGE >= act::AIMED).then(|| (act::CROUCH as f32 - (boss.ticks % act::LUNGE) as f32, 0.36)),
         act::RUSH => Some((wind_up(boss) + act::WIND_UP) as f32 - boss.ticks as f32).filter(|&left| left <= act::LOCK as f32).map(|left| (left, 0.55)),
         _ => None,

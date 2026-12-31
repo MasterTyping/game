@@ -1366,6 +1366,14 @@ pub enum Shape {
     ByeotnwiStaff,
     ByeotnwiLamp,
     ByeotnwiRing,
+    GrengHead,
+    Greng,
+    GrengGear,
+    GrengSquare,
+    GrengLoad,
+    GrengLamp,
+    GrengLampGlow,
+    GrengPulley,
     // 두 사람의 허리등과 그것을 거는 쇠걸이
     LampArm,
     LampRound,
@@ -1533,6 +1541,38 @@ pub enum Shape {
     // 방2 빗물 물길 (Flu)
     // 방3 계단 폭포 (Cas)
     // 방4 장미창 다리 (Ros)
+    // 새 4층의 옛 성. 방마다 제 칸의 끝에만 더한다. 차례는 `keep`의 그 방의 `PARTS`와 같아야 한다.
+    // 모든 방이 함께 쓰는 것
+    KeeWall0,
+    KeeWall1,
+    KeeWall2,
+    KeeWall3,
+    KeeGate,
+    KeeOuter,
+    KeeOuterGate,
+    KeePier,
+    KeeLining,
+    KeeRim,
+    KeeFloor,
+    KeeFlag0,
+    KeeFlag1,
+    KeeFlag2,
+    KeeCurb0,
+    KeeCurb1,
+    KeePanel0,
+    KeePanel1,
+    KeeDoor,
+    KeePortal,
+    KeeAmber,
+    KeeAmberGlass,
+    KeeHook,
+    KeeGrate,
+    // 방0 먹줄 마당 (Cou)
+    // 방1 천장 위 (Att)
+    // 방2 갈라진 고리 (Rin)
+    // 방3 모형 성 (Mod)
+    // 방4 지하실 (Cel)
+    // 방5 밑둥 (Foo)
 }
 
 /// 앞에서만 보이는 벽과 천장. `ROOF`는 그 가운데 천장이다.
@@ -1617,9 +1657,9 @@ pub const THIEF: &[u8] = include_bytes!("../assets/thief.glb");
 pub const CLOUD: &[u8] = include_bytes!("../assets/cloud.glb");
 pub const ARI: &[u8] = include_bytes!("../assets/ari.glb");
 pub const NEOSAE: &[u8] = include_bytes!("../assets/neosae.glb");
-/// 부를 때만 따로 올리는 묶음. 앞의 넷은 `sim::folk::Who`의 차례고, 끝의 것은 허리등이다. 안에서는 `Shape`의 차례와 같다.
+/// 부를 때만 따로 올리는 묶음. 앞의 다섯은 `sim::folk::Who`의 차례고, 그다음은 허리등과 층마다의 벌이다. 안에서는 `Shape`의 차례와 같다.
 type Files = &'static [(&'static [u8], &'static [(Shape, &'static str)])];
-pub static PACKS: [Files; 7] = [
+pub static PACKS: [Files; 9] = [
     &[(include_bytes!("../assets/seogi.glb"), &[
         (Shape::SeogiHead, "SeogiHead"),
         (Shape::Seogi, "Seogi"),
@@ -1651,6 +1691,16 @@ pub static PACKS: [Files; 7] = [
         (Shape::ByeotnwiLamp, "ByeotnwiLamp"),
         (Shape::ByeotnwiRing, "ByeotnwiRing"),
     ])],
+    &[(include_bytes!("../assets/greng.glb"), &[
+        (Shape::GrengHead, "GrengHead"),
+        (Shape::Greng, "Greng"),
+        (Shape::GrengGear, "GrengGear"),
+        (Shape::GrengSquare, "GrengSquare"),
+        (Shape::GrengLoad, "GrengLoad"),
+        (Shape::GrengLamp, "GrengLamp"),
+        (Shape::GrengLampGlow, "GrengLampGlow"),
+        (Shape::GrengPulley, "GrengPulley"),
+    ])],
     &[(include_bytes!("../assets/scans/lamps.glb"), &[
         (Shape::LampArm, "LampArm"),
         (Shape::LampRound, "LampRound"),
@@ -1660,13 +1710,16 @@ pub static PACKS: [Files; 7] = [
     ])],
     crate::belfry::FILES,
     crate::glass::FILES,
+    crate::keep::FILES,
 ];
 /// `PACKS`에서 허리등의 자리.
-pub const LAMPS: usize = 4;
+pub const LAMPS: usize = 5;
 /// `PACKS`에서 종탑의 자리.
-pub const BELFRY: usize = 5;
+pub const BELFRY: usize = 6;
 /// `PACKS`에서 유리홀의 자리.
-pub const GLASS: usize = 6;
+pub const GLASS: usize = 7;
+/// `PACKS`에서 옛 성의 자리.
+pub const KEEP: usize = 8;
 /// 늘 올려 두는 도형의 수. 뒤의 것은 모두 `PACKS`에 있다.
 pub const COMMON: usize = Shape::SeogiHead as usize;
 

@@ -192,6 +192,7 @@ pub fn of(place: Place) -> Option<&'static Weather> {
         Place::Belfry => &FOG,
         // 무대만은 옛 온실의 빛을 쓴다(`hall::sky`).
         Place::Glass => &MOON,
+        Place::Keep => &STORM,
         _ => return None,
     };
     Some(ASKED.unwrap_or(own))
@@ -231,7 +232,7 @@ impl Weather {
 /// 눈을 둘러싼 네 겹의 빗줄기와, 사람 둘레의 땅에서 튀는 물. 비가 없는 날씨에는 아무것도 넣지 않는다.
 // shortcut: 빗줄기는 지붕 밑에 선 눈앞에도 내린다, 들어가는 집이 생기면 눈 위가 막혔는지 재어 거둔다
 pub fn rain(out: &mut Vec<Instance>, world: &World, weather: &Weather, time: f32) {
-    if weather.rain == 0.0 {
+    if weather.rain == 0.0 || crate::keep::dry(world) {
         return;
     }
     let splash = (Vec3::from(weather.tone.high) * 1.7 + Vec3::from(weather.tone.key) * 0.3).min(Vec3::ONE);
@@ -284,7 +285,7 @@ mod tests {
             assert!(w.rim.iter().sum::<f32>() > 0.8, "{name}");
         }
         assert!([Place::Hub, Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Rooms, Place::Shop, Place::Throne].into_iter().all(|p| of(p).is_none()));
-        assert!(of(Place::Roof) == Some(&DUSK) && of(Place::Well) == Some(&WELL) && of(Place::Belfry) == Some(&FOG) && of(Place::Glass) == Some(&MOON));
+        assert!(of(Place::Roof) == Some(&DUSK) && of(Place::Well) == Some(&WELL) && of(Place::Belfry) == Some(&FOG) && of(Place::Glass) == Some(&MOON) && of(Place::Keep) == Some(&STORM));
     }
 
     #[test]
