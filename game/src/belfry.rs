@@ -168,7 +168,8 @@ fn tower(out: &mut Vec<Instance>, room: usize) {
             at(BelBridge, a, y + 0.02);
         }
         match n {
-            2 | 3 => at(BelTongue, a, y),
+            // 저울 방에서는 이 널이 목표 문을 가린다.
+            2 | 3 if [room, n] != [sim::belfry::SCALE, 2] => at(BelTongue, a, y),
             4 => at(BelTongueB, a, y),
             _ => {}
         }
@@ -191,9 +192,9 @@ fn tower(out: &mut Vec<Instance>, room: usize) {
     }
     put(out, WellFloor, AXIS[room] + Vec3::Y * 0.0, Quat::IDENTITY, Vec3::new(1.24, 1.0, 1.24));
 
-    // 탑의 축과, 벽에서 벽까지 걸려 그것을 인 두 들보
+    // 탑의 축과, 벽에서 벽까지 걸려 그것을 인 두 들보. 저울 방에서 문을 보는 눈앞을 지나지 않게 비스듬히 건다.
     (2..6).for_each(|n| put(out, BelAxle, AXIS[room] + Vec3::Y * STOREY * n as f32, Quat::from_rotation_y(n as f32 * 1.3), Vec3::ONE));
-    for (a, y) in [(0.0, 13.55), (90.0, 13.05), (135.0, CROWN - 1.05)] {
+    for (a, y) in [(60.0, 13.55), (120.0, 13.05), (135.0, CROWN - 1.05)] {
         beam(out, spot(room, WALL + 0.5, a, y), spot(room, WALL + 0.5, a + 180.0, y), 1.5);
     }
     for still in [porch::still, scale::still, drum::still, lodge::still, peal::still] {

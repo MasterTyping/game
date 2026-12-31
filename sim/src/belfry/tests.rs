@@ -215,7 +215,7 @@ fn arrivals_look_ahead() {
 /// 짝이 어느 방에서 들어오든 떠나든 길이 막히지 않는다.
 #[test]
 fn partner_may_join_or_leave() {
-    for camp in [1, 3, 6, 8, 12] {
+    for camp in [1, 2, 3, 6, 8, 12] {
         for first in [0, 1] {
             let mut w = wake(&[first], camp, 0.0);
             (0..120).for_each(|_| w.step([w.bot(0), w.bot(1)]));
@@ -260,6 +260,11 @@ fn walking_surfaces() {
             for k in 0..parts {
                 let at = pair[0].lerp(pair[1], k as f32 / parts as f32);
                 far += pair[0].distance(pair[1]) / parts as f32;
+                // 저울 방의 접시는 사람을 싣고 오르므로 제 시험이 잰다.
+                if scale::lifts(at) {
+                    gap = 0.0;
+                    continue;
+                }
                 match w.level.ground_below(at + Vec3::Y * 0.6).map(|g| g.dist - 0.6) {
                     Some(d) if d.abs() < 0.35 => gap = 0.0,
                     // 종탑의 허공은 움직이는 종이 잇는다. 그 차례는 `peal`의 시험이 잰다.
