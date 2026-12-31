@@ -4,7 +4,7 @@
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use glam::Vec3;
+use glam::{Quat, Vec3};
 
 use super::hill::{self, DECK, DECKS, DRAFT, LOST, spot};
 use super::{BALE_HP, BODY, GLIDE, HIGH, LAST_SEED, act, fly};
@@ -14,7 +14,7 @@ use crate::castle::{Floor, Place};
 use crate::crystal::{BITE, WILT};
 use crate::level::{Level, Look};
 use crate::rooms::Bot;
-use crate::rpg::Element;
+use crate::rpg::{Element, Event};
 use crate::{DT, Input, World};
 
 /// 무대가 놓이는 방과 그 번호. 층에 붙일 때 이 둘만 바꾼다.
@@ -22,8 +22,6 @@ pub const SPAN: [f32; 2] = [300.0, 300.0 + hill::WIDE];
 pub(crate) const ROOM: usize = 0;
 /// 나가는 자리가 가운데에서 떨어진 거리. 바깥 지붕이 없어도 닿는다.
 const EXIT: f32 = 12.5;
-
-const HP: f32 = 2300.0;
 
 /// 떨어지는 뭉치와 거기서 남는 더미, 낱장의 크기. 그림도 이것으로 가려낸다.
 pub const HEAP: f32 = 1.11;
@@ -68,12 +66,15 @@ const HAUL_SOLO: u32 = 96;
 const WRIGGLE: u32 = 10;
 /// 끌어당기는 빠르기. 땅에서는 끌리느라 이보다 느리다.
 const PULL: f32 = 3.0;
-/// 매단 더미가 그물의 가운데에서 너새 쪽으로 떨어진 거리.
-const AWAY: f32 = 1.6;
+/// 매단 더미가 그물의 가운데에서 옆으로 떨어진 거리.
+const AWAY: f32 = 1.9;
 /// 열린 그물을 손으로 걷어 들이는 틱.
 pub const FURL: u32 = 14;
 /// 끌려온 사람과 너새의 사이. 부딪치기 전에 멈춘다.
 const REACH: f32 = 3.0;
+
+/// 단계의 새 동작이 여기까지 가면 무엇을 하는지 다 보인 것이다. 바람이 불고 있고, 낮게 달려오고 있다. 그물은 다물면 보인 것이다.
+const SHOWN: u32 = 120;
 
 /// 단계마다 처음 보는 동작이 먼저 나온다. 6단계부터는 바깥 지붕이 없어서 큰 그물 위로 끌어낸다.
 pub(crate) const PHASES: [&[Beat]; 10] = [
@@ -111,8 +112,6 @@ pub fn level() -> Level {
     }
     if let Some(b) = &mut floor.boss {
         b.kind = Place::Roof;
-        // 그물마다 되돌려 보낼 더미가 남아 틈이 잦다. 새 동작을 다 보기 전에 단계가 끝나지 않을 만큼 버틴다.
-        (b.hp, b.max) = (HP, HP);
     }
     l
 }
@@ -132,7 +131,10 @@ pub fn columns(center: Vec3) -> [Vec3; 3] {
 pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
     // 일어났으니 끊긴 줄을 다시 건다.
     a.props.retain(|p| p.kind != PropKind::Plate || p.hp > 0.0);
-    drop_nets(b, a, false);
+    drop_nets(a, false);
+    if b.act != act::DRIFT && b.ticks > if b.act == BUNDLE { AIM + BITE } else { SHOWN } {
+        b.shown = 2;
+    }
     if b.act == BUNDLE {
         super::linger(a);
         bundle(b, a);
@@ -149,24 +151,33 @@ pub fn net(p: &Prop) -> bool {
     p.kind == PropKind::Bud && p.size == NET
 }
 
-/// 그물을 던질 때 서는 자리. 사람의 바깥쪽이라 당기면 사람이 지붕 끝으로 끌려온다. 바깥 지붕이 떨어진 뒤에는 큰 그물 위에 떠 있다.
-fn stand(center: Vec3, prey: Vec3, form: u32) -> Vec3 {
+/// 그물을 던질 때 서는 자리. 사람의 바깥쪽이라 당기면 사람이 지붕 끝으로 끌려온다. 화면에서 사람과 겹치지 않게 `side`(1이나 -1) 쪽으로 비켜선다. 바깥 지붕이 떨어진 뒤에는 큰 그물 위에 떠 있다.
+fn stand(center: Vec3, prey: Vec3, side: f32, form: u32) -> Vec3 {
     let around = (prey - center).with_y(0.0).length();
     let far = if form > 0 { hill::CORE + 2.0 } else { (around + 8.0).min(23.0) };
-    let turn = hill::toward(prey - center);
+    let turn = hill::toward(prey - center) + side * if form > 0 { 4.0 } else { 7.0 } / far;
     let off = |turn: f32, from: f32| (turn - from + PI).rem_euclid(TAU) - PI;
     // 돌단과 바람기둥에 몸이 묻히지 않고 사람과 겹치지도 않는, 가장 가까운 쪽을 고른다. 내려앉은 날개 위로는 사람을 그물까지 끌지 못한다.
     let clear = |turn: f32| {
         DECKS.iter().all(|&deck| !(-0.36..DRAFT + 0.24).contains(&off(turn, deck))) && (form == 0 || SAILS.iter().all(|&sail| off(turn, sail).abs() > 0.3))
     };
-    let mut spots = (0..25).map(|n: i32| turn + 0.15 * (n + 1).div_euclid(2) as f32 * if n % 2 == 0 { 1.0 } else { -1.0 }).filter(|&t| clear(t)).map(|t| center + spot(t, far));
+    let spots = (0..25).map(|n: i32| turn + 0.15 * side * (n + 1).div_euclid(2) as f32 * if n % 2 == 0 { -1.0 } else { 1.0 }).filter(|&t| clear(t)).map(|t| center + spot(t, far));
     let near = if form > 0 { 3.9 } else { 5.5 };
-    spots.find(|at| at.distance(prey.with_y(center.y)) > near).unwrap_or(center + spot(turn, far))
+    let mut spots = spots.filter(|at| at.distance(prey.with_y(center.y)) > near);
+    let first = spots.clone().next();
+    // 흔들림이 적은 화면은 늘 북쪽을 보므로, 사람의 바로 남쪽에 서면 등으로 가린다.
+    spots.find(|at| (at.z - prey.z) < 0.75 * (at - prey).with_y(0.0).length()).or(first).unwrap_or(center + spot(turn, far))
 }
 
-/// 그물에 매단 더미가 놓이는 바닥. 그림도 여기에 그려서 남는 더미와 어긋나지 않는다.
+/// 그물에 매단 더미가 떨어지는 바닥. 사람을 끌고 가는 길을 막거나 화면에서 가리지 않게 그물의 옆이다. 그림도 여기에 그려서 남는 더미와 어긋나지 않는다.
 pub fn ballast(stage: &Stage, net: Vec3, thrower: Vec3) -> Vec3 {
-    stage.land(net + (thrower - net).with_y(0.0).normalize_or(Vec3::X) * AWAY, 1.5)
+    let way = (thrower - net).with_y(0.0).normalize_or(Vec3::X) * AWAY;
+    // 되도록 북쪽이다. 흔들림이 적은 화면은 남쪽에서 본다.
+    let north = 1f32.copysign(way.x);
+    let spots = [FRAC_PI_2, -FRAC_PI_2, 2.4, -2.4].map(|turn| stage.land(net + Quat::from_rotation_y(turn * north) * way, 1.5));
+    // 지붕의 끝이나 탑에 밀려 그물과 겹치는 쪽은 비킨다.
+    let far = |at: &Vec3| (at - net).with_y(0.0).length();
+    spots.into_iter().find(|at| far(at) > AWAY - 0.2).unwrap_or(spots[0])
 }
 
 /// 세기만큼 거듭 던진다. 그때마다 겨누는 사람이 바뀌고 예고도 처음부터 다시 한다.
@@ -174,11 +185,15 @@ fn bundle(b: &mut Boss, a: &mut Arena) {
     b.radius = BODY;
     let center = hill::center(b);
     if b.ticks < AIM {
-        b.mark = a.prey[b.round as usize % a.prey.len()];
+        b.mark = a.prey[b.nets as usize % a.prey.len()];
     }
     if b.ticks == AIM {
         b.mark = a.stage.land(b.mark, 0.0);
         a.prop(PropKind::Bud, b.mark + Vec3::Y * 0.5, NET, 1.0, WILT);
+        b.nets += 1;
+    }
+    if let Some(n) = a.props.iter().position(|q| net(q) && q.hp > 0.0 && q.ticks == BITE) {
+        heap(b, a, a.props[n].pos);
     }
     let form = b.form();
     if let Some(n) = a.props.iter().position(|q| net(q) && q.holds.is_some()) {
@@ -193,7 +208,9 @@ fn bundle(b: &mut Boss, a: &mut Arena) {
         }
     } else if b.ticks < AIM + WILT {
         b.face(b.mark);
-        let goal = stand(center, b.mark, form);
+        // 가까운 쪽으로 비켜선다. 사람이 움직여도 가던 쪽을 지킨다.
+        let side = 1f32.copysign((hill::toward(b.pos - center) - hill::toward(b.mark - center)).sin());
+        let goal = stand(center, b.mark, side, form);
         let y = b.home.y + if form > 0 { 1.2 } else { 0.0 };
         let far = (goal - b.pos).with_y(0.0).length() > 4.0;
         fly(b, a, goal, if far { b.home.y + HIGH } else { y }, GLIDE);
@@ -206,20 +223,23 @@ fn bundle(b: &mut Boss, a: &mut Arena) {
 }
 
 /// 다한 그물을 연다. `all`이면 아직 붙들고 있는 것도 놓는다.
-fn drop_nets(b: &Boss, a: &mut Arena, all: bool) {
+fn drop_nets(a: &mut Arena, all: bool) {
     for n in 0..a.props.len() {
         let q = &a.props[n];
         if net(q) && q.hp > 0.0 && (all || q.ticks + 1 >= q.life) {
-            open(b, a, n);
+            furl(&mut a.props[n]);
         }
     }
 }
 
-/// 그물 하나를 연다. 빈 그물은 너새의 손으로 돌아가고 매달았던 더미는 남는다.
-fn open(b: &Boss, a: &mut Arena, n: usize) {
-    let q = &mut a.props[n];
+/// 그물을 연다. 빈 그물은 너새의 손으로 돌아간다. 다물기 전에 걷히면 매단 더미도 함께 돌아가, 던질 때마다 넘어뜨리기를 되풀이하지 못한다.
+pub(crate) fn furl(q: &mut Prop) {
     (q.holds, q.hp, q.vel, q.life) = (None, 0.0, Vec3::ZERO, q.ticks + FURL);
-    let at = ballast(a.stage, q.pos, b.pos);
+}
+
+/// 그물에 매달려 온 더미가 지붕에 놓인다.
+fn heap(b: &Boss, a: &mut Arena, net: Vec3) {
+    let at = ballast(a.stage, net, b.pos);
     if a.count(PropKind::Bale) >= 2
         && let Some(old) = a.props.iter_mut().find(|p| p.kind == PropKind::Bale && p.flung.is_none())
     {
@@ -238,9 +258,24 @@ pub(crate) fn wriggle(floor: &mut Floor, i: usize) {
     }
 }
 
+/// 이번 틱에 그물에서 난 일. 던지는 손, 부딪치는 더미, 저절로 열린 그물이 소리를 낸다. 짝이 연 것은 `World::touch`가 알린다.
+pub(crate) fn cues(b: &Boss, props: &[Prop]) -> Vec<(Event, Vec3)> {
+    let mut cues = vec![];
+    for q in props.iter().filter(|q| net(q)) {
+        if q.hp <= 0.0 && q.ticks + FURL == q.life {
+            cues.push((Event::Pop(1.0), q.pos));
+        } else if q.hp > 0.0 && q.ticks == THROW - AIM {
+            cues.push((Event::Heave, b.pos));
+        } else if q.hp > 0.0 && q.ticks == BITE {
+            cues.push((Event::Thud(6.0), q.pos.with_y(q.pos.y - 0.5)));
+        }
+    }
+    cues
+}
+
 /// 비틀거리면 줄 셋이 바람기둥 속으로 처진다. 끊긴 줄은 일어나 `attack`을 할 때까지 남아 있어, 그 때문에 넘어진 동안에는 또 늘어지지 않는다.
 pub(crate) fn slump(b: &mut Boss, a: &mut Arena) {
-    drop_nets(b, a, true);
+    drop_nets(a, true);
     super::slump(b, a);
     if a.count(PropKind::Plate) == 0 {
         // 끊긴 줄이 없으니 새로 흔들린 것이다. 앞서 넘어진 표시가 남아 있으면 선 채로 휘청이지 않는다.
@@ -252,14 +287,20 @@ pub(crate) fn slump(b: &mut Boss, a: &mut Arena) {
     }
 }
 
+/// 싸우는 사람들 가운데 `who`가 `at`에 가장 가까운지. 혼자 남으면 늘 그렇다.
+fn nearest(prey: &[Vec3], who: usize, at: Vec3) -> bool {
+    prey.len() < 2 || prey[who].distance(at) <= prey[1 - who].distance(at)
+}
+
 /// 처진 줄은 몸이 닿으면 끊긴다. 되감으려고 당기던 너새는 제 힘에 나동그라진다.
 pub(crate) fn touch(b: &mut Boss, a: &mut Arena, n: usize, how: Touch, who: usize) -> bool {
     if net(&a.props[n]) {
         let (q, shot) = (&a.props[n], matches!(how, Touch::Bubble(..)));
         match q.holds {
             // 짝이 쏘거나 달려들면 열린다. 붙어 서 있던 짝이 걸리자마자 저절로 풀어 주지는 않는다.
-            Some(held) if held != who && (shot || q.ticks > WILT + 10) => open(b, a, n),
-            None if q.hp > 0.0 && !shot && how != Touch::Pound && q.ticks >= BITE => {
+            Some(held) if held != who && (shot || q.ticks > WILT + 10) => furl(&mut a.props[n]),
+            // 둘이 함께 들어 있으면 가운데에 가까운 사람이 걸린다.
+            None if q.hp > 0.0 && !shot && how != Touch::Pound && q.ticks >= BITE && nearest(&a.prey, who, q.pos) => {
                 let q = &mut a.props[n];
                 (q.holds, q.life) = (Some(who), q.ticks + if a.solo { HAUL_SOLO } else { HAUL });
             }
@@ -339,7 +380,7 @@ mod tests {
     use super::*;
     use crate::boss::Prop;
     use crate::boss::tests::{arena, leaves_a_way_out};
-    use crate::rpg::{ELEMENTS, Event, Skill};
+    use crate::rpg::{ELEMENTS, Skill};
     use crate::{RADIUS, State};
 
     /// `phase`단계에서 너새가 막 `act`를 시작한 싸움. 사람들은 다치지 않는다.
@@ -351,6 +392,7 @@ mod tests {
         w.step([Input::IDLE; 2]);
         let b = boss(&mut w);
         (b.phase, b.hp, b.shield, b.beat) = (phase, b.max * (0.96 - phase as f32 / 10.0), 0, 1);
+        b.shown = 2;
         (b.pos, b.facing) = (c + Vec3::new(0.0, 1.8, 8.0), Vec3::NEG_X);
         b.act(act);
         w
@@ -653,7 +695,7 @@ mod tests {
         let b = boss(&mut w);
         b.act(BUNDLE);
         // 짝이 있으면 `who[0]`의 차례에 맞춘다.
-        b.round = b.round / n * n + who[0] as u32 % n;
+        b.nets = who[0] as u32 % n;
         while !w.level.floor_mut().props.iter().any(net) {
             w.step([Input::IDLE; 2]);
         }
@@ -739,7 +781,7 @@ mod tests {
                 put(&mut w, by, there + Vec3::X * 1.5 - Vec3::Y * RADIUS);
             }
             w.step([Input::IDLE; 2]);
-            assert_eq!((held(&w).is_none(), heaps(&w)), (free, usize::from(free)), "{shot} {by}");
+            assert_eq!((held(&w).is_none(), heaps(&w)), (free, 1), "{shot} {by}");
         }
     }
 
@@ -789,10 +831,87 @@ mod tests {
         }
         let mut w = duel(&[0], 0, act::DRIFT);
         for _ in 0..4 {
-            (0..60).for_each(|_| { boss(&mut w).act(act::DRIFT); w.step([Input::IDLE; 2]) });
-            w.level.floor_mut().props.push(Prop::new(PropKind::Bud, Vec3::new(SPAN[0] + 38.0, 0.5, 0.0), NET, 1.0, 1));
+            boss(&mut w).act(BUNDLE);
+            while boss(&mut w).act == BUNDLE {
+                w.step([Input::IDLE; 2]);
+                assert!(heaps(&w) <= 3);
+            }
         }
-        assert!((2..=3).contains(&heaps(&w)), "{}", heaps(&w));
+        assert_eq!(heaps(&w), 2);
+    }
+
+    /// 다물기 전에 흔들리면 더미까지 거두어 간다. 그 더미로 또 넘어뜨리기를 되풀이하지 못한다.
+    #[test]
+    fn a_net_that_never_lands_leaves_nothing() {
+        for gust in [true, false] {
+            let mut w = cast(&[0], 0, 2.0, 9.0);
+            (0..40).for_each(|_| w.step([Input::IDLE; 2]));
+            if gust { w.return_seeds(&[], &[0]) } else { boss(&mut w).daze(70) }
+            (0..60).for_each(|_| w.step([Input::IDLE; 2]));
+            assert!(heaps(&w) == 0 && held(&w).is_none(), "{gust}");
+        }
+    }
+
+    /// 어디에 서 있다 걸려도 던져서 끌고 가는 내내 그물이 너새의 몸에 가리지 않는다.
+    #[test]
+    fn she_never_hides_the_net_from_the_camera() {
+        let ways = (0..64).map(|n| (n & 1 > 0, [1, 5][n >> 1 & 1], [&[0][..], &[0, 1]][n >> 2 & 1], n >> 3));
+        for (far, (calm, phase, who, n)) in [7.0, 11.0, 15.0].into_iter().flat_map(|r| ways.clone().map(move |w| (r, w))) {
+            let mut w = duel(who, phase, act::DRIFT);
+            w.calm = calm;
+            let c = hill::center(boss(&mut w));
+            let (mut all, mut hidden) = (0, 0);
+            for t in 0..400 {
+                if t < 150 {
+                    who.iter().for_each(|&i| put(&mut w, i, c + spot(n as f32 * PI / 4.0, far) + Vec3::X * i as f32 * 1.2));
+                    boss(&mut w).ticks = 1;
+                } else if t == 150 {
+                    boss(&mut w).act(BUNDLE);
+                }
+                w.step([Input::IDLE; 2]);
+                let (eye, body) = (w.cameras[who[0]].pose().eye, boss(&mut w).pos);
+                let Some(q) = w.level.floor_mut().props.iter().find(|q| net(q)) else { continue };
+                let (to, off) = (q.pos - eye, body - eye);
+                let part = off.with_y(0.0).dot(to.with_y(0.0)) / to.with_y(0.0).length_squared();
+                let gap = off - to * part;
+                all += 1;
+                hidden += u32::from(part < 1.0 && gap.with_y(0.0).length() < 1.6 && gap.y.abs() < 2.8);
+            }
+            assert!(all > 60 && hidden * 20 < all, "{calm} {phase} {n} {far} {who:?}: {hidden}/{all}");
+        }
+    }
+
+    /// 둘이 한 그물 안에 있으면 가운데에 가까운 사람이 걸리고, 그물은 한 틱에 멀리 튀지 않는다. 다음 그물은 다른 사람을 노린다.
+    #[test]
+    fn the_net_takes_whom_it_was_thrown_at() {
+        for (aimed, other) in [(0, 1), (1, 0)] {
+            let mut w = cast(&[aimed, other], 0, 2.0, 9.0);
+            let mark = boss(&mut w).mark;
+            put(&mut w, other, mark + Vec3::X * 1.4);
+            let mut last = None;
+            for _ in 0..BITE + 40 {
+                w.step([Input::IDLE; 2]);
+                let net = w.level.floor_mut().props.iter().find(|q| net(q)).map(|q| q.pos);
+                assert!(last.zip(net).is_none_or(|(a, b): (Vec3, Vec3)| a.distance(b) < 0.2));
+                last = net;
+            }
+            assert_eq!(held(&w), Some(aimed));
+        }
+        // 숨 고르기와 번갈아 하는 단계에서도 차례가 돈다.
+        let mut w = duel(&[0, 1], 1, act::DRIFT);
+        let c = hill::center(boss(&mut w));
+        let (mut seen, mut was) = ([0; 2], 0);
+        while seen[0] + seen[1] < 6 {
+            [0, 1].iter().for_each(|&i| put(&mut w, i, c + spot(2.0 + 0.8 * i as f32, 9.0)));
+            boss(&mut w).hp = 9999.0;
+            w.step([Input::IDLE; 2]);
+            let (mark, nets) = (boss(&mut w).mark, boss(&mut w).nets);
+            if nets > was {
+                seen[usize::from((mark - at(&w, 1)).with_y(0.0).length() < 0.5)] += 1;
+                was = nets;
+            }
+        }
+        assert_eq!(seen, [3, 3]);
     }
 
     /// 너새는 사람을 지붕 끝으로 끌어당긴다. 바깥 지붕이 떨어진 뒤에는 그 너머 그물까지 데려가지만 다치지 않고 돌아온다.
@@ -816,15 +935,15 @@ mod tests {
             println!("{phase}단계 {far}에서 {ticks}틱에 {:.1}m", most - from);
             assert!(most - from > 1.5 && fell == (phase >= LOST), "{phase} {who}: {from} {most} {fell}");
             assert!(w.players[who].as_ref().unwrap().state == State::Active && out(&w) < hill::RIM && w.heroes[who].hp == hp);
-            assert!(fell || left == 1);
+            assert_eq!(left, 1);
         }
     }
 
     /// 어디에 선 사람을 노려도 돌단과 바람기둥을 비켜 서고, 사람과 겹치지 않는다.
     #[test]
     fn she_never_stands_in_stone() {
-        for (form, turn, far) in (0..2).flat_map(|form| (0..64).flat_map(move |n| (5..24).map(move |far| (form, n as f32 * TAU / 64.0, far as f32)))) {
-            let (prey, at) = (spot(turn, far), stand(Vec3::ZERO, spot(turn, far), form));
+        for (form, turn, far, side) in (0..2).flat_map(|form| (0..64).flat_map(move |n| (5..24).flat_map(move |far| [1.0, -1.0].map(|side| (form, n as f32 * TAU / 64.0, far as f32, side))))) {
+            let (prey, at) = (spot(turn, far), stand(Vec3::ZERO, spot(turn, far), side, form));
             assert!(at.distance(prey) > if form > 0 { 3.8 } else { 5.0 }, "{form} {turn} {far}: {}", at.distance(prey));
             assert!(at.length() < hill::RIM - 1.5 && DECKS.iter().all(|&t| at.distance(spot(t, DECK[0])) > DECK[2] + 1.0 && at.distance(spot(t + DRAFT, DECK[0])) > 3.0), "{form} {turn} {far}");
         }
@@ -876,6 +995,7 @@ mod tests {
             let (mut first, mut round) = ([None; 10], 0);
             while boss(&mut w).hp > 0.0 {
                 assert!(w.tick - start < 60 * 300, "{who:?} {wind}");
+                let (phase, shown) = (boss(&mut w).phase, boss(&mut w).shown);
                 let before = holding(&w);
                 w.step([w.bot(0), w.bot(1)]);
                 let new = |f: fn(&Event) -> bool| w.notices.iter().filter(|n| n.tick == w.tick && f(&n.event)).count();
@@ -885,6 +1005,7 @@ mod tests {
                 caught += holding(&w);
                 let b = boss(&mut w);
                 let n = (b.phase as usize).min(9);
+                assert!(b.phase == phase || shown == 2, "{who:?} {wind}: 새 동작을 보이기 전에 {}단계가 끝났다", phase + 1);
                 spent[n] += 1;
                 if b.round != round && b.act != act::DRIFT && first[n].is_none() {
                     first[n] = Some(b.act);
@@ -898,7 +1019,7 @@ mod tests {
             for (n, beats) in PHASES.iter().enumerate() {
                 assert_eq!(first[n], Some(beats[0][0].0), "{who:?} {}단계", n + 1);
             }
-            assert!(cuts > 0, "{who:?} {wind}");
+            assert!(cuts > 0 && boss(&mut w).shown == 2, "{who:?} {wind}");
             let done = w.tick;
             while w.finished.is_none() {
                 assert!(w.tick - done < 60 * 30, "{who:?}: 나가지 못했다");

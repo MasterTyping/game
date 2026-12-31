@@ -8,7 +8,7 @@ struct Scene {
     // 이 화면의 왼쪽 위와 크기(픽셀).
     rect: vec4f,
     // 가려지면 안 되는 사람. w가 0이면 없고, 1보다 크면 벽이 가린 만큼 넓게 비운다.
-    heroes: array<vec4f, 2>,
+    heroes: array<vec4f, 3>,
     // 방의 빛깔. render.rs의 `Scene`과 같다. w는 차례로 홍예가 시작하는 높이, 하늘이 막힌 정도, 창의 종류, 안개의 짙기다.
     low: vec4f,
     high: vec4f,
@@ -3164,7 +3164,7 @@ fn opened(in: Varying) -> bool {
         open = smoothstep(9.0, 6.0, distance(in.world, scene.eye.xyz));
     }
     // 가는 등불은 사람을 가리지 않는다. 기둥만 비우면 지붕이 허공에 남는다.
-    for (var i = select(0, 2, whole); i < 2; i++) {
+    for (var i = select(0, 3, whole); i < 3; i++) {
         let hero = scene.heroes[i];
         let to = hero.xyz - scene.eye.xyz;
         let far = length(to);

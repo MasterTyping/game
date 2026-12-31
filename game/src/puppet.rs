@@ -545,7 +545,7 @@ impl Puppet {
         }
         if role == Role::Neosae && !talk {
             a.thrown.iter_mut().for_each(|h| h.1 += 1);
-            a.thrown.retain(|h| h.1 <= nest::SOAR);
+            a.thrown.retain(|h| h.1 <= nest::ALOFT);
             if matches!(scene.4, neosae::Way::Tiles | neosae::Way::Drop) && nest::throws(b) {
                 // 지난 틱에 쥐고 있던 자리에서 떠나야 손에서 튀지 않는다.
                 let look = Look::new(bones, &a.now.pose, a.now.spin, Mat4::from_rotation_translation(Quat::from_rotation_y(a.now.yaw), a.at));

@@ -192,7 +192,7 @@ struct Scene {
     /// 이 화면의 왼쪽 위와 크기(픽셀).
     rect: Vec4,
     /// 이 화면에서 가려지면 안 되는 사람. w가 0이면 없다.
-    heroes: [Vec4; 2],
+    heroes: [Vec4; 3],
     // `hall::Mood`. w는 차례로 홍예가 시작하는 높이, 하늘이 막힌 정도, 창의 종류, 안개의 짙기다.
     low: Vec4,
     high: Vec4,
@@ -235,7 +235,7 @@ pub struct Frame {
     /// 화면마다 눈과 바라보는 곳, 왼쪽 위와 크기(픽셀).
     pub views: Vec<(Pose, Rect)>,
     /// 두 사람의 자리. 앞을 가린 벽을 뚫어 보인다. w가 0이면 없고, 1보다 크면 그만큼 넓게 뚫는다.
-    pub heroes: [Vec4; 2],
+    pub heroes: [Vec4; 3],
     /// 같은 도형이 이어져 있을수록 빠르고, 반투명한 것은 맨 뒤에 있어야 한다.
     pub instances: Vec<Instance>,
     pub bones: Vec<Mat4>,
@@ -649,7 +649,7 @@ impl Renderer {
         let sun = if *sky == Sky::Night { NIGHT } else { mood.sun }.normalize();
         let shadow_size = SHADOWS[self.graphics.shadow as usize];
         // 나눠 볼 때는 제 사람만, 함께 보면 둘 다다.
-        let own = |n: usize| -> [Vec4; 2] { std::array::from_fn(|i| if shots.len() == 1 || i == n { heroes[i] } else { Vec4::ZERO }) };
+        let own = |n: usize| -> [Vec4; 3] { std::array::from_fn(|i| if shots.len() == 1 || i == n || i == 2 { heroes[i] } else { Vec4::ZERO }) };
         // 날씨가 있는 새 층에서는 기술의 빛이 돌을 네온빛으로 물들이지 않게 빛깔과 세기를 누른다.
         let calm = |l: Lamp| if mood.weather.is_some() { Lamp { color: l.color.lerp(Vec3::splat(l.color.element_sum() / 3.0), 0.8) * 0.3, ..l } } else { l };
         let flares: Vec<Lamp> = instances.iter().filter_map(crate::fx::lamp).map(calm).collect();
@@ -888,7 +888,7 @@ struct Gaps {
     balls: Vec<Vec4>,
 }
 
-fn gaps(eye: Vec3, heroes: [Vec4; 2]) -> Gaps {
+fn gaps<const N: usize>(eye: Vec3, heroes: [Vec4; N]) -> Gaps {
     const STEPS: usize = 8;
     let mut balls = vec![eye.extend(5.0)];
     for hero in heroes.into_iter().filter(|h| h.w > 0.0) {

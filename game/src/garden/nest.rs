@@ -5,7 +5,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use glam::{Mat4, Quat, Vec3, Vec4};
 use sim::{DT, World};
-use sim::boss::{Boss, Prop, PropKind, STEPS};
+use sim::boss::{Boss, Hazard, Prop, PropKind, STEPS};
 use sim::castle::Floor;
 use sim::garden::hill::{self, CORE, DECK, DECKS, DRAFT, RIM, SAIL, TOWER, spot, toward};
 use sim::arena::Stage;
@@ -39,7 +39,9 @@ const RIMMED: f32 = TOWER[0] + 0.7;
 const NET: [f32; 2] = [CORE + 0.6, RIM + 2.8];
 /// 손에 쥔 기와의 배율과, 손을 떠나 하늘까지 솟는 틱.
 const GRASP: f32 = 0.55;
-pub const SOAR: u32 = 30;
+const SOAR: u32 = 30;
+/// 기와가 손을 떠나 바닥에 닿을 때까지보다 긴 틱.
+pub const ALOFT: u32 = 90;
 /// 끊긴 매듭이 다 풀리는 틱.
 const UNTIE: f32 = 20.0;
 /// 처져 있을 때와, 바깥 지붕이 떨어진 뒤 끌어올린 그물의 높이.
@@ -247,6 +249,10 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, floor: &Floor, boss: &Boss,
     }
     if let Some(path) = lane(boss) {
         // 달려올 길은 다 칠하지 않고 두 가장자리만 가늘게 알린다.
+        // 다 지나온 끝에서 짧은 토막이 몸 밑에 남지 않게 한다.
+        if rushed(boss) > 0.9 {
+            return;
+        }
         let from = path.from + (path.to - path.from) * rushed(boss);
         for side in [-LANE_HALF, LANE_HALF] {
             fx::bend(out, path.center, (path.radius + side, 0.09), [from, path.to], false);
@@ -419,6 +425,10 @@ pub fn bundle(out: &mut Vec<Instance>, net: &Prop, at: Vec3, (boss, hand): (&Bos
         let wide = rule::NET * (1.0 - 0.75 * s);
         mesh(out, foot, Vec3::ZERO, |r| (0.1 + wide * r, 0.5 * (1.0 - r)), 1.0);
         hang(out, foot + Vec3::Y * 0.5, hand, 0.3 * (1.0 - s), 1.6);
+        if net.life - FURL < BITE && s < 1.0 {
+            // 내려앉기 전에 걷힌 그물은 매단 뭉치까지 끌고 돌아간다.
+            tiles(out, (STACK, false), foot - Vec3::Y * 0.2, GRASP * (1.0 - s * s), 0.0);
+        }
         return;
     }
     if ticks < gone {
@@ -434,8 +444,11 @@ pub fn bundle(out: &mut Vec<Instance>, net: &Prop, at: Vec3, (boss, hand): (&Bos
         let (wide, tall) = (0.3 + (rule::NET - 0.3) * open, 0.5 + 1.5 * open * (1.0 - flat));
         mesh(out, foot, Vec3::ZERO, |r| (0.08 + wide * r.sqrt() * r.sqrt(), 0.05 + tall * (1.0 - r * r) * (1.0 - 0.85 * flat)), 1.0);
         let weight = hand.lerp(load, s) + high;
-        tiles(out, (STACK, false), weight, GRASP + (1.0 - GRASP) * s, 0.0);
-        hang(out, foot + toward * wide + Vec3::Y * 0.05, weight, 0.1, 1.5);
+        // 지붕에 닿으면 `Bale`이 이어받는다.
+        if net.ticks <= BITE {
+            tiles(out, (STACK, false), weight, GRASP + (1.0 - GRASP) * s, 0.0);
+            hang(out, foot + (load - at).with_y(0.0).normalize_or(Vec3::X) * wide + Vec3::Y * 0.05, weight, 0.1, 0.9);
+        }
         hang(out, foot + Vec3::Y * tall, hand, 0.9 * (s * PI).sin().max(0.35), 1.8);
         return;
     }
@@ -451,8 +464,6 @@ pub fn bundle(out: &mut Vec<Instance>, net: &Prop, at: Vec3, (boss, hand): (&Bos
         let ring = |k: f32| top - Vec3::Y * (0.1 + 0.05 * n as f32) + spot(k * TAU / 6.0, 0.13);
         (0..6).for_each(|k| rope(out, ring(k as f32), ring(k as f32 + 1.0), (1.4, 1.0), HEMP));
     }
-    tiles(out, (STACK, false), load, 1.0, 0.0);
-    hang(out, ground + toward * 0.7 + Vec3::Y * 0.1, load - Vec3::Y * 0.3, 0.05, 1.5);
     hang(out, top, hand, 0.06 + 0.5 * (1.0 - grip), 1.8);
 }
 
@@ -469,10 +480,13 @@ pub fn slate(out: &mut Vec<Instance>, at: Vec3, vel: Vec3, seed: u32, time: f32)
 }
 
 /// 막 던진 기와를 너새의 `hand`에서 떨어질 자리의 하늘까지 솟게 옮긴다. `parts`는 하늘에 그린 모습이다. 겹친 동작으로 던진 것은 하늘에서 생긴다.
-pub fn thrown(parts: &mut [Instance], hand: Vec3, sky: Vec3, ticks: f32) {
+pub fn thrown(parts: &mut [Instance], hand: Vec3, (rock, sky): (&Hazard, Vec3), t: f32) {
     // 규칙은 던진 틱에 벌써 1까지 센다.
-    let s = ((ticks - 1.0) / SOAR as f32).min(1.0);
-    let away = Mat4::from_translation(hand.lerp(sky, s)) * Mat4::from_scale(Vec3::splat(GRASP + (1.0 - GRASP) * s)) * Mat4::from_translation(-sky);
+    let s = ((rock.ticks as f32 + t - 1.0) / SOAR as f32).min(1.0);
+    // 높이 날면서 던진 것은 솟지 않고 손에서 자리까지 곧장 떨어진다.
+    let part = rock.sunk(t);
+    let at = if hand.y > rock.pos.y + 5.0 { hand.lerp(rock.pos, part).with_y(hand.y + (rock.pos.y + 0.5 - hand.y) * part * part) } else { hand.lerp(sky, s) };
+    let away = Mat4::from_translation(at) * Mat4::from_scale(Vec3::splat(GRASP + (1.0 - GRASP) * s)) * Mat4::from_translation(-sky);
     parts.iter_mut().for_each(|i| i.model = away * i.model);
 }
 
@@ -503,6 +517,7 @@ fn web(out: &mut Vec<Instance>, center: Vec3, y: f32, time: f32) {
 
 /// 던진 기와와 거기서 남은 더미. `turning`이면 날면서 돈다. 너새의 것이 아니면 `false`.
 pub(super) fn tiles(out: &mut Vec<Instance>, (big, turning): (f32, bool), at: Vec3, grown: f32, time: f32) -> bool {
+    let first = out.len();
     let turn = if turning { Quat::from_rotation_y(time * 5.0) * Quat::from_rotation_x(time * 9.0) } else { Quat::from_rotation_y((at.x * 3.0).floor()) };
     let mut rig = Rig { material: STONE, ..Rig::new(out, at, turn) };
     if big == TILE {
@@ -520,12 +535,16 @@ pub(super) fn tiles(out: &mut Vec<Instance>, (big, turning): (f32, bool), at: Ve
         let luck = |k: u32| random(n * 13 + k) - 0.5;
         let y = -big + 0.1 + n as f32 * 0.17;
         let wide = 1.5 - 0.045 * n as f32;
-        rig.turned(Box, Vec3::new(luck(0) * 0.2, y, luck(1) * 0.2) * grown, Quat::from_rotation_y(luck(2) * 0.6), Vec3::new(wide, 0.13, wide * 0.8) * grown, hex(SLATE[n as usize % 3]));
+        rig.turned(Box, Vec3::new(luck(0) * 0.1, y, luck(1) * 0.1) * grown, Quat::from_rotation_y(luck(2) * 0.24), Vec3::new(wide, 0.13, wide * 0.8) * grown, hex(SLATE[n as usize % 3]));
     }
-    // 새끼줄은 앞뒤와 양옆에서 더미를 넘어간다.
-    for (side, wide) in [(Vec3::X, 1.0), (Vec3::Z, 0.82)] {
-        let path = [(-0.82, -0.9), (-0.64, 0.8), (0.64, 0.8), (0.82, -0.9)].map(|(x, y)| at + turn * (side * x * wide + Vec3::Y * y) * grown);
-        path.windows(2).for_each(|p| rope(out, p[0], p[1], (2.0 * grown, 1.0), HEMP));
+    // 가는 새끼줄 두 줄씩이 앞뒤와 양옆에서 더미를 감아 바닥으로 돈다.
+    for (side, across, wide) in [(Vec3::X, Vec3::Z, 1.0), (Vec3::Z, Vec3::X, 0.82)] {
+        for off in [-0.06, 0.06] {
+            let path = [(-0.78, -0.93), (-0.58, 0.75), (0.58, 0.75), (0.78, -0.93), (-0.78, -0.93)].map(|(x, y)| at + turn * (side * x * wide + across * off + Vec3::Y * y) * grown);
+            path.windows(2).for_each(|p| rope(out, p[0], p[1], (0.75 * grown, 4.0), HEMP));
+        }
     }
+    // 기와와 줄은 눈앞에서 함께 비운다. 기와만 점점이 비우면 줄로 된 문틀이 남는다.
+    out[first..].iter_mut().for_each(|i| i.form = WHOLE);
     true
 }

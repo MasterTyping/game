@@ -246,6 +246,7 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t:
         over_enemies(ui, world, t, k, |p| spot(p).filter(inside));
         if world.talk.is_none() && world.menu.is_none() {
             over_folks(ui, world, k, |p| spot(p).filter(inside));
+            caught(ui, world, devices, pad, (t, k), |p| spot(p).filter(inside));
         }
         notices(ui, world, t, k, |p| spot(p).filter(inside));
         // 한 화면이면 두 사람의 안내를 모두 여기에 띄운다.
@@ -460,6 +461,17 @@ fn over_folks(ui: &mut Ui, world: &World, k: f32, spot: impl Fn(Vec3) -> Option<
         if let Some(p) = spot(folk.pos + Vec3::Y * high) {
             ui.medal(p + Vec2::Y * 20.0 * k, 40.0 * k, k, Vec4::ONE);
             ui.text("!", p + Vec2::Y * 6.0 * k, 25.0 * k, rgba(RUST, 1.0), Align::Center);
+        }
+    }
+}
+
+/// 너새의 그물에 걸린 사람의 머리 위에서 뛰기 버튼이 눌렸다 떼였다 한다. 누를 때마다 그물이 헐거워진다.
+fn caught(ui: &mut Ui, world: &World, devices: [Option<Device>; 2], pad: &Binds, (t, k): (f32, f32), spot: impl Fn(Vec3) -> Option<Vec2>) {
+    let nets = world.level.floor.iter().flat_map(|f| &f.props).filter(|p| sim::garden::nest::net(p));
+    for (i, p) in nets.filter_map(|q| Some((q.holds?, world.players[q.holds?].as_ref()?))) {
+        if let Some(at) = spot(p.prev_pos.lerp(p.pos, t) + Vec3::Y * 2.7) {
+            let down = if (world.tick / 8).is_multiple_of(2) { 0.0 } else { 6.0 };
+            glyphs(ui, &[], &[&buttons(devices[i], pad).jump], at + Vec2::Y * (down - 40.0) * k, 22.0 * k, 1.0);
         }
     }
 }

@@ -208,6 +208,11 @@ pub(crate) fn slump(b: &mut Boss, a: &mut Arena) {
         b.act(act::DRIFT);
     }
     if b.dazed == 1 {
+        if b.kind == Place::Roof && b.shown < 2 && b.beat > 0 {
+            // 새 동작을 보이다 만 너새는 그것부터 한 번 더 한다.
+            b.shown += 1;
+            b.beat = b.shown - 1;
+        }
         // 실컷 맞았으니 숨을 고르지 않고 바로 다음 동작을 한다. 동작마다 예고는 따로 있다.
         b.begin(phases(b));
     }

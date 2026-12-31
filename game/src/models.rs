@@ -771,7 +771,12 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
             (Place::Throne, _) if h.turn == 0.0 => (Bulk::Beam, Style::Rainbow),
             _ => (Bulk::Beam, look.style(color)),
         };
-        fx::hazard(out, h, at, hex(color), ray, ground);
+        if floor.place == Place::Roof && h.kind == HazardKind::Rock {
+            // 너새의 기와는 손에서 떠나는 것이 보이므로 붉은 자락 없이 자리만 알린다.
+            fx::mark(out, at, h.size * 2.4, (h.ticks as f32 / h.life as f32).min(1.0));
+        } else {
+            fx::hazard(out, h, at, hex(color), ray, ground);
+        }
         if h.kind == HazardKind::Ring {
             // 고리가 처음 퍼진 자리. 보스가 땅을 구른 곳이다.
             let form = floor.boss.as_ref().map_or(0, |b| b.form());
@@ -801,7 +806,7 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
                         let first = out.len();
                         made(out, &seed, seed.pos + high, time, middle);
                         if let Some(hand) = puppet.threw(h.ticks) {
-                            garden::nest::thrown(&mut out[first..], hand, seed.pos + high, h.ticks as f32 + t);
+                            garden::nest::thrown(&mut out[first..], hand, (h, seed.pos + high), t);
                         }
                     }
                     None => debris(out, h, at + high, look, color, time),

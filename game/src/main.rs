@@ -859,7 +859,12 @@ impl App {
         let views: Vec<_> = poses.into_iter().zip(rects).map(|(pose, rect)| (if split.stacked { flatten(pose, rect.1) } else { pose }, rect)).collect();
         // 연출의 눈은 가리는 것을 비켜 서므로 벽을 비우지 않는다. 음수면 그 정도다.
         let seen = |i: usize, p: &sim::Player| (p.prev_pos.lerp(p.pos, t) + Vec3::Y * 0.2).extend(if self.stage == 0.0 { 1.0 + self.world.cameras[i].veil() } else { -self.bars });
-        let mut heroes = std::array::from_fn(|i| self.world.players[i].as_ref().map_or(Vec4::ZERO, |p| seen(i, p)));
+        // 셋째는 너새다. 돌단과 탑이 던지는 손을 가리지 않게 사람보다 넓게 비운다.
+        let rival = self.world.level.floor.as_ref().and_then(|f| f.fighting()).filter(|b| b.kind == Place::Roof && self.stage == 0.0);
+        let mut heroes: [Vec4; 3] = std::array::from_fn(|i| match self.world.players.get(i) {
+            Some(p) => p.as_ref().map_or(Vec4::ZERO, |p| seen(i, p)),
+            None => rival.map_or(Vec4::ZERO, |b| b.prev_pos.lerp(b.pos, t).extend(1.6)),
+        });
         if first == 1 && views.len() == 1 {
             heroes.swap(0, 1);
         }
@@ -939,7 +944,7 @@ impl App {
         }
         ui.fade(1.0 - flown.map_or(0.0, |now| (now / 14.0).min(1.0)));
         let bones = title::storm(flown.zip(self.flight).map_or(time, |(now, f)| title::struck(f.2, now, calm)));
-        Frame { veil: self.veil(t), under: ui.quads.len(), views, heroes: [Vec4::ZERO; 2], instances, bones, ui: ui.quads, time, sky: Sky::Night, mood: hall::Mood::OPEN, lamps: vec![] }
+        Frame { veil: self.veil(t), under: ui.quads.len(), views, heroes: [Vec4::ZERO; 3], instances, bones, ui: ui.quads, time, sky: Sky::Night, mood: hall::Mood::OPEN, lamps: vec![] }
     }
 
     /// 시험 방에서 이정표에 처음 닿거나 끝냈을 때 터미널에 한 줄을 남긴다. 시험 플레이의 기록이다.
@@ -1000,7 +1005,7 @@ impl App {
                 let target = b.pos + Vec3::Y * high;
                 let eye = target + turn * Quat::from_rotation_y(-side.to_radians()) * Vec3::NEG_Z * far;
                 frame.views = vec![(Pose::new(eye, target), (Vec2::ZERO, renderer.size()))];
-                (frame.heroes, frame.under) = ([Vec4::ZERO; 2], 0);
+                (frame.heroes, frame.under) = ([Vec4::ZERO; 3], 0);
                 frame.ui.clear();
             }
             if let Some(times) = bench {
