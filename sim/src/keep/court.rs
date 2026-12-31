@@ -227,8 +227,8 @@ pub(crate) fn level(l: &mut Level) {
     l.shot(door().0 - v(8.0, 2.0, 8.0), door().0 + v(8.0, 5.0, 8.0), chase(near));
     super::doorway(l, &LINES, self::out());
     stairs(l, COURT, &LINES, SHOT);
-    // 방의 테가 걸쇠를 치고 회랑의 창살이 오르는 것을 비춘다.
-    l.beat(HUNG, 80, View::fixed(c + v(-6.0, 70.5, -7.0), c + v(-16.0, 67.0, -20.0)));
+    // 회랑의 창살은 구르는 방에서 보이지 않는 데 있다. `grate`가 적은 0틱을 걷어, 오르는 동안 놀이를 멈추고 비춘다.
+    l.floor_mut().beats.retain(|b| b.0 != HUNG);
     // 갱 맨 밑의 등을 보고, 건너편 문을 보고, 등 뒤로 온다.
     let (at, out) = door();
     let (eye, goal) = (spot(COURT, 13.0, 330.0, 75.0), self::out().0 + v(0.0, 2.0, 0.0));
