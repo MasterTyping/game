@@ -203,9 +203,16 @@ pub(crate) fn under(p: &crate::Player) -> Option<f32> {
     outside(p.pos).filter(|_| !over).map(|_| nearest(&LINE, p.pos).1.y)
 }
 
-/// 화면이 종의 뒤로 물러나는 굽이와, 그때 몸에서 눈까지.
+/// 화면이 종의 뒤로 물러나는 굽이. 눈은 몸이 아니라 몸과 종 사이를 본다.
 const BEND: [f32; 2] = [107.0, 134.0];
-const FAR_BACK: f32 = 27.0;
+pub(crate) const CHASED: Shot = Shot { back: 27.0, up: 12.0, ahead: -6.0, ..SHOT };
+
+/// 그 굽이를 품은 상자. 마당의 바닥보다 낮다.
+pub(crate) fn bend() -> (Vec3, Vec3) {
+    let ends = (BEND[0] as u32..=BEND[1] as u32).map(|s| at(s as f32, 0.0));
+    let (low, high) = ends.fold((Vec3::MAX, Vec3::MIN), |(low, high), p| (low.min(p), high.max(p)));
+    (low - Vec3::new(1.0, 3.0, 1.0), high + Vec3::new(1.0, 8.0, 1.0))
+}
 
 pub(crate) const SHOT: Shot = Shot { back: 10.0, up: 5.2, ahead: 7.0, aim: 0.8, lens: 66.0, ..IN };
 
@@ -441,15 +448,14 @@ fn follow(w: &mut World) {
     let works = &floor.belfry.peal;
     let slow = w.players.iter().flatten().filter_map(|p| outside(p.pos)).map(|o| o[0]).fold(f32::MAX, f32::min);
     let want = match works.great {
-        // 끊긴 데가 없는 너른 굽이에서는 종의 뒤까지 물러나, 쫓는 종과 달리는 사람과 탑을 함께 담는다.
-        Great::Rolling(_) if (BEND[0]..BEND[1]).contains(&slow) => FAR_BACK,
         Great::Rolling(s) if slow < f32::MAX => (slow - s - ROUND - 1.5).clamp(4.5, SHOT.back),
         _ => SHOT.back,
     };
-    let zone = works.zone;
-    if let View::Chase { shot, .. } = &mut w.level.floor_mut().zones[zone].view {
-        let pace = if shot.back.max(want) > SHOT.back { 0.35 } else { 0.1 };
-        let back = shot.back + (want - shot.back).clamp(-pace, pace);
+    // 이 방의 마지막 구역이 지붕 길의 화면이다. 돌아오는 화면이 앞에 끼어들므로 번호로 적어 두지 않는다.
+    let [west, east] = SPANS[PEAL];
+    let zone = w.level.floor_mut().zones.iter_mut().rfind(|z| z.low.x > west - 7.0 && z.high.x < east + 7.0);
+    if let Some(View::Chase { shot, .. }) = zone.map(|z| &mut z.view) {
+        let back = shot.back + (want - shot.back).clamp(-0.1, 0.1);
         (shot.back, shot.up) = (back, SHOT.up * (0.4 + 0.6 * back / SHOT.back));
     }
 }

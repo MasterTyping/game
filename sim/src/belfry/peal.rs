@@ -10,7 +10,7 @@ use glam::Vec3;
 
 use super::slope::{self, Great, SHUTTER, SNAP};
 use super::{BRIDGES, CROWN, HALF, IN, PEAL, SHAFT, WALL, WIDE, between, bridge, curve, deck, line, polar, shell, spot, stairs, turn};
-use crate::camera::{Shot, View, Way, nearest};
+use crate::camera::{Act, Shot, View, Way, Zone, nearest};
 use crate::clock::arbor::{self, Arbor, Lone, Turn};
 use crate::level::{Block, Level, Look, SwitchKind};
 use crate::rooms::Bot;
@@ -82,8 +82,6 @@ pub struct Works {
     pub(super) locks: [usize; 2],
     pub pressed: [bool; 2],
     pub(super) sent: [usize; 2],
-    /// 내리막의 화면
-    pub(super) zone: usize,
 }
 
 /// `k`번 종이 매달린 각.
@@ -220,10 +218,12 @@ pub(crate) fn level(l: &mut Level) {
     l.shot(Vec3::new(west - 6.0, 27.0, -SHAFT), Vec3::new(east + 6.0, CROWN - 1.2, SHAFT).min(spot(PEAL, SHAFT, 0.0, CROWN - 1.2).with_z(SHAFT)), View::Chase { way: Way::Stairs(&LINES), shot: SHOT });
     // 덧문 앞에서는 큰 종의 틀이 눈과 사람 사이에 들지 않게 바짝 선다.
     l.shot(hub + Vec3::new(11.0, CROWN - 1.0, -12.0), hub + Vec3::new(WALL + 1.0, CROWN + 8.0, 8.0), View::Chase { way: Way::Stairs(&LINES), shot: Shot { back: 6.8, up: 4.2, ..slope::SHOT } });
-    works.zone = l.floor_mut().zones.len();
+    // 끊긴 데가 없는 너른 굽이에서는 종의 뒤까지 물러나, 쫓는 종과 달리는 사람과 탑을 함께 담는다.
+    let (low, high) = slope::bend();
+    l.floor_mut().zones.push(Zone { low, high, view: View::Chase { way: Way::Stairs(&LINES), shot: slope::CHASED }, act: Act::Keep });
     stairs(l, PEAL, &LINES, slope::SHOT);
     // 떨어지는 종과 넘어지는 덧문과 그 앞의 사람을 옆에서 함께 본다.
-    let beat = View::track([spot(PEAL, 24.0, 102.0, 54.0), spot(PEAL, 22.5, 94.0, 52.0)], [spot(PEAL, 7.0, 6.0, 46.0), spot(PEAL, 12.0, 8.0, 45.0)]);
+    let beat = View::track([spot(PEAL, 28.0, 83.0, 55.0), spot(PEAL, 25.5, 80.0, 53.0)], [spot(PEAL, 14.5, 4.0, 46.0), spot(PEAL, 15.0, 6.0, 45.0)]);
     l.beat(TOLL, slope::FALL - 20, beat);
     let floor = l.floor_mut();
     // 내리막의 것은 `slope::level`이 채운다.
@@ -232,7 +232,7 @@ pub(crate) fn level(l: &mut Level) {
     let wake = camps()[0] + Vec3::Y * RADIUS;
     let play = View::Chase { way: Way::Stairs(&LINES), shot: SHOT };
     let play = play.pose(wake, play.dir(wake));
-    floor.reveals.push((PEAL, View::Rail { run: [Vec3::ZERO; 2], eye: [spot(PEAL, 12.4, 101.0, 41.6), play.eye], look: [spot(PEAL, 0.0, 0.0, CROWN + 6.0), play.target], lens: play.lens }));
+    floor.reveals.push((PEAL, View::Rail { run: [Vec3::ZERO; 2], eye: [spot(PEAL, 13.0, 71.0, 41.4), play.eye], look: [spot(PEAL, 4.0, 10.0, CROWN + 6.0), play.target], lens: play.lens }));
     bars(l);
 }
 
