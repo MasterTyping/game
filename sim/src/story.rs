@@ -125,7 +125,7 @@ pub(crate) const fn ease(who: Speaker, text: &'static str) -> Line {
 impl Scene {
     /// 혼자여도 짝이 등의 그림자로 나와 말하는지. 새 층의 대사는 둘의 것 한 벌뿐이다.
     pub fn both(self) -> bool {
-        matches!(self, Scene::Enter(Place::Roof) | Scene::Boss(Place::Roof) | Scene::Won(Place::Roof) | Scene::Sight(..))
+        matches!(self, Scene::Enter(Place::Roof) | Scene::Boss(Place::Roof) | Scene::Won(Place::Roof) | Scene::Sight(..) | Scene::Chat(Speaker::Boss(Place::Roof), _))
     }
 
     /// 이 장면에서 말하는, 플레이어가 아닌 이들.
@@ -280,12 +280,12 @@ impl Talk {
 
     /// 진 보스를 비추는 동안이면 쓰러진 뒤의 틱.
     pub(crate) fn fallen(&self) -> Option<u32> {
-        let left = if self.opening() { self.wait } else { 0 }.checked_sub(Self::dress(self.scene)).filter(|&left| left > 0)?;
+        let left = if self.opening() && matches!(self.scene, Scene::Won(_)) { self.wait } else { 0 }.checked_sub(Self::dress(self.scene)).filter(|&left| left > 0)?;
         Some(FALL - left)
     }
 
     /// 몇째 대사인지.
-    pub(crate) fn at(&self) -> usize {
+    pub fn at(&self) -> usize {
         self.line
     }
 
@@ -295,7 +295,7 @@ impl Talk {
     }
 
     /// 말이 다 끝나고 남은 침묵을 비추는 중인지.
-    pub(crate) fn over(&self) -> bool {
+    pub fn over(&self) -> bool {
         self.line >= self.spoken().count()
     }
 

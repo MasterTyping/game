@@ -460,8 +460,9 @@ impl World {
         let Some(talk) = &self.talk else { return self.unfilm() };
         let (scene, waiting) = (talk.scene, talk.wait > 0);
         // 새 옷을 갈아입는 동안에는 입는 사람을 비춘다.
-        // 본 것을 두고 하는 말은 얼굴이 아니라 그것을 비춘다.
-        let look = tale::look(scene, talk.at());
+        // 본 것을 두고 하는 말은 말하는 이의 어깨 너머로 보다가 그것으로 다가간다. 말없이 볼 때는 곧바로 다가가 있다.
+        let close = |_: &[f32; 3]| waiting || talk.age >= tale::GLANCE && scene != Scene::Sight(Place::Roof, 0);
+        let look = tale::look(scene, talk.at()).map(|(at, near)| (at, near.filter(close)));
         let who = match scene {
             Scene::Won(place) if talk.fallen().is_some() => Some(Speaker::Boss(place)),
             _ if look.is_some() => None,
@@ -475,10 +476,11 @@ impl World {
             let near = self.players.iter().flatten().map(|p| p.pos).min_by(|p, q| p.distance(b.pos).total_cmp(&q.distance(b.pos)));
             b.face(near.unwrap_or(b.pos));
         }
+        let teller = talk.line().who;
         let (hush, over) = (talk.hush().is_some(), talk.over());
         self.cinema.framed = Some((scene, who, look));
         let take = who.map_or_else(|| self.learner().map(|b| match look {
-            Some(look) => self.sight_take(b, look),
+            Some(look) => self.sight_take(self.body(teller).unwrap_or(b), look),
             // 말이 다 끝나고 마주 보는 둘을 옆에서 본다.
             None if over => self.heroes_shot(Body { front: self.apart().unwrap_or(b.front), ..b }, tale::AFTER, |t| Take { eye: [Vec3::new(0.25, 0.06, 4.6), Vec3::new(0.05, 0.04, 4.2)], ..t }),
             // 말이 끊긴 침묵. 주저앉는 둘과 허리의 등을 낮고 가까이서 본다.
@@ -491,15 +493,18 @@ impl World {
         }
     }
 
-    /// 눈에 띈 것을 본다. `near`가 있으면 그 거리와 옆과 위로 돈 각에서, 없으면 사람의 어깨 너머로 멀리 본다.
+    /// 눈에 띈 것을 말하는 이의 어깨 너머로 본다. `near`가 있으면 거기서 다가가, 그 거리와 옆과 위로 돈 각에서 멎는다.
     fn sight_take(&self, body: Body, (thing, near): tale::Look) -> Take {
-        let front = (body.foot - thing).with_y(0.0).normalize_or(-body.front);
-        if let Some([far, turn, up]) = near {
-            let look = [thing - Vec3::Y * far * 0.08; 2];
-            let take = Take { pivot: thing, front, eye: [Vec3::new(turn * 1.5, up, far * 1.15), Vec3::new(turn, up, far)], look, lens: [48.0, 45.0], low: body.foot.y + LOW, wait: 0, all: 300 };
-            return self.place_eye(take, None, true, &around(take, &[0.0, 0.35, 0.8, 1.4]));
-        }
-        self.heroes_shot(Body { front, ..body }, 400, |t| Take { look: [0.35, 0.55].map(|part| t.pivot.lerp(thing, part)), ..t })
+        let front = (body.foot - thing).with_y(0.0);
+        let (far, front) = (front.length(), front.normalize_or(-body.front));
+        let shoulder = Take { pivot: body.head(), front, eye: [Vec3::new(0.42, 0.12, 2.9), Vec3::new(0.38, 0.10, 2.7)], look: [thing - Vec3::Y * far * 0.13; 2], lens: [48.0, 46.0], low: body.foot.y + LOW, wait: 0, all: 420 };
+        // 옆으로 많이 돌면 말하는 이가 화면을 벗어난다.
+        let places: Vec<Take> = [0.0, 0.1, 0.25, 0.4].iter().flat_map(|up| [shoulder.aside(0.0, *up), shoulder.mirrored().aside(0.0, *up)]).collect();
+        let shoulder = self.place_eye(shoulder, None, true, &places);
+        let Some([close, turn, up]) = near else { return shoulder };
+        let look = [thing - Vec3::Y * close * 0.08; 2];
+        let take = Take { pivot: thing, front, eye: [Vec3::new(turn * 1.5, up, close * 1.15), Vec3::new(turn, up, close)], look, lens: [48.0, 45.0], low: body.foot.y + LOW, wait: 0, all: 300 };
+        self.place_eye(take, None, true, &around(take, &[0.0, 0.35, 0.8, 1.4]))
     }
 
     /// 나란히 선 둘을 잇는 선에 수직인 쪽. 진 보스가 있는 쪽이다. 혼자면 `None`이다.
@@ -548,12 +553,14 @@ impl World {
                 let tall = match who {
                     Speaker::Keeper | Speaker::Peddler(_) => 2.6,
                     Speaker::Princess => 2.4,
+                    Speaker::Boss(Place::Roof) => 2.2,
                     _ => 3.0,
                 };
                 return floor.folks.iter().find(|f| f.who == who).map(|f| Body { foot: f.pos, tall, front: Vec3::Z });
             }
         };
-        self.hero(i)
+        // 혼자면 짝은 등에서 비치는 그림자로 말한다. 두 등을 다 찬 사람을 비춘다.
+        self.hero(i).or_else(|| self.hero(1 - i).filter(|_| self.place().remade()))
     }
 
     /// 말하는 이를 듣는 이의 어깨 너머로 본다. 마주 말하는 둘을 잇는 선의 한쪽에만 선다.
@@ -588,7 +595,8 @@ impl World {
             // 보스를 처음 보일 때는 발밑에서 올려다보며 크게 돌아 다가간다.
             take([Vec3::new(side * 0.95, -0.12, body.tall * 2.9), Vec3::new(side * 0.22, -0.02, body.tall * 1.75)], [58.0, 48.0], 230)
         } else {
-            let far = if person && !boss { 3.4 } else if facing { (gap.length() + 2.5).max(body.tall * 1.9) } else { (body.tall * 2.3).max(3.6) };
+            let guest = self.place().remade() && !boss && !person;
+            let far = if guest { 2.5 } else if person && !boss { 3.4 } else if facing { (gap.length() + 2.5).max(body.tall * 1.9) } else { (body.tall * 2.3).max(3.6) };
             let turn = match blocked {
                 // 품에 파묻혀 있으면 등지고 물러난 쪽에서 본다.
                 true if gap.length() < 3.0 => 2.2,
@@ -603,7 +611,8 @@ impl World {
         let shot = self.place_eye(take, None, true, &around(take, &[0.0, 0.35, 0.8, 1.4]));
         if person && self.place().remade() && shot.eye[1].z < 1.2 {
             // 곁에 선 짝과 물건에 다 막히면 얼굴에 파묻히지 않고 물러나 둘을 함께 담는다.
-            return Some(self.heroes_shot(body, 420, |t| t));
+            let low = |t: Take| t.look.map(|l| l - Vec3::Y * t.eye[1].z * 0.1);
+            return Some(self.heroes_shot(body, 420, |t| Take { look: low(t), ..t.closer(0.8) }));
         }
         Some(shot)
     }

@@ -16,6 +16,7 @@ use crate::level::{Block, Level, Look};
 use crate::roof::{THICK, board};
 use crate::rooms::Bot;
 use crate::rpg::Event;
+use crate::story::Speaker;
 use crate::{Input, RADIUS, World};
 
 pub const AXIS: Vec3 = Vec3::new(24.0, 0.0, 0.0);
@@ -61,6 +62,9 @@ pub const SEAT: f32 = 1.05;
 /// 솥이 걸린 불의 자리와, 서기의 좌판.
 pub const POT: Vec3 = Vec3::new(20.8, 0.0, -3.9);
 pub const STALL: [f32; 2] = [13.4, 210.0];
+
+/// 이긴 뒤에 너새가 서는 상머리.
+const SUPPER: Vec3 = Vec3::new(21.7, 0.0, -2.0);
 
 /// 창이 난 각과, 창문턱과 꼭대기의 높이와 반폭.
 pub const WINDOW: [f32; 4] = [-90.0, 13.5, 20.0, 4.2];
@@ -351,8 +355,12 @@ fn ride(w: &mut World) {
     }
 }
 
-/// 좌판의 서기와 첫 문 옆의 장여. 가까이 온 사람을 돌아본다. 다른 장면이 자세를 바꿔 두었으면 그대로 둔다.
+/// 좌판의 서기와 첫 문 옆의 장여와, 이긴 뒤 상으로 돌아온 너새. 앞의 둘은 가까이 온 사람을 돌아본다. 다른 장면이 자세를 바꿔 두었으면 그대로 둔다.
 fn stand(w: &mut World) {
+    if w.party.cleared.contains(&Place::Roof) && w.level.floor_mut().folks.is_empty() {
+        w.level.wall(SUPPER - Vec3::new(0.4, 0.0, 0.4), SUPPER + Vec3::new(0.4, 2.0, 0.4), Look::Unseen);
+        w.level.floor_mut().folks.push(crate::chat::Folk { who: Speaker::Boss(Place::Roof), pos: SUPPER });
+    }
     let [r, a] = STALL;
     for (who, feet, rest) in [(Who::Seogi, spot(r, a, 0.0), Pose::Write), (Who::Jangyeo, spot(15.6, -11.0, STOREY), Pose::Rest)] {
         let near = w.players.iter().flatten().any(|p| p.pos.distance(feet) < 4.0);

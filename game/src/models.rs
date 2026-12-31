@@ -1210,11 +1210,15 @@ fn friends(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, troupe: &Troupe, worl
                 let b = calm(Place::Crystal, 1.7);
                 troupe.still(&mut Stage { out, bones }, &b, b.pos, time);
             }
+            Speaker::Boss(Place::Roof) => {
+                let b = calm(Place::Roof, 1.8);
+                troupe.still(&mut Stage { out, bones }, &b, b.pos, time);
+            }
             Speaker::Boss(_) => heart::friend(&mut Stage { out, bones }, troupe, folk.pos + Vec3::Y * 2.2, 0.85, time, true),
             Speaker::Princess => heart::freed(&mut Stage { out, bones }, troupe, folk.pos, time, true),
             _ => continue,
         }
-        let small = Mat4::from_translation(folk.pos) * Mat4::from_scale(Vec3::splat(if folk.who == Speaker::Princess { 1.0 } else { 0.7 })) * Mat4::from_translation(-folk.pos);
+        let small = Mat4::from_translation(folk.pos) * Mat4::from_scale(Vec3::splat(match folk.who { Speaker::Princess => 1.0, Speaker::Boss(Place::Roof) => 0.62, _ => 0.7 })) * Mat4::from_translation(-folk.pos);
         out[first..].iter_mut().for_each(|i| i.model = small * i.model);
         shadow(out, world, folk.pos + Vec3::Y * 0.1, 1.6);
     }

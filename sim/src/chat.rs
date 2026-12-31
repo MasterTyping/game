@@ -8,13 +8,14 @@ use crate::level::{Level, Look};
 use crate::rpg::{Bubble, Event, WEAPONS};
 use crate::shop::{GALES, Gale};
 use crate::story::Speaker::{self, Boss, Keeper, One, Peddler, Princess, Two};
-use crate::story::{Line, Scene, blush, cry, ease, say, smile, tease, wonder};
+use crate::story::{Line, Scene, blush, cry, ease, say, shout, smile, tease, wonder};
 
 pub(crate) const CHAT_REACH: f32 = 2.4;
 /// 부탁을 들어주면 받는 동전.
 const GIFT: u32 = 10;
 
 const PALANG: Speaker = Boss(Place::Garden);
+const NEOSAE: Speaker = Boss(Place::Roof);
 const JEKKAK: Speaker = Boss(Place::Clock);
 const GOLEM: Speaker = Boss(Place::Crystal);
 const CLOUD: Speaker = Boss(Place::Heart);
@@ -94,9 +95,32 @@ pub(crate) fn chats(who: Speaker) -> &'static [Chat] {
         SEORI => ECHO,
         GEUMEUM => TERMS,
         MARU => VIGIL,
+        NEOSAE => SUPPER,
         _ => &[],
     }
 }
+
+/// 지붕에서 내려와 우물 마당의 상머리에 선 너새.
+const SUPPER: &[Chat] = &[
+    Chat {
+        when: |_| true,
+        lines: &[
+            say(NEOSAE, "왔냐. 앉아서 한술 떠."),
+            wonder(Two, "이 두 그릇은 아무도 손대지 않았습니다."),
+            cry(NEOSAE, "...너희 거다. 아무리 두어도 식지를 않아."),
+            say(One, "그럼 잘 먹겠습니다."),
+        ],
+    },
+    Chat {
+        when: |_| true,
+        lines: &[
+            say(Two, "지붕은 비워 두셨습니까?"),
+            say(NEOSAE, "해 지면 도로 올라간다. 줄이 성한지 봐야 할 그물이 있어."),
+            tease(One, "또 칩니까. 지붕보다 그물이 넓겠습니다."),
+            shout(NEOSAE, "모자란 것보다 나아. 등이나 잘 차고 다녀."),
+        ],
+    },
+];
 
 const MORI: &[Chat] = &[
     Chat {
