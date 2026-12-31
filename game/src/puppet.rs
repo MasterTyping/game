@@ -546,7 +546,7 @@ impl Puppet {
         if role == Role::Neosae && !talk {
             a.thrown.iter_mut().for_each(|h| h.1 += 1);
             a.thrown.retain(|h| h.1 <= nest::SOAR);
-            if scene.4 == neosae::Way::Tiles && nest::throws(b) {
+            if matches!(scene.4, neosae::Way::Tiles | neosae::Way::Drop) && nest::throws(b) {
                 // 지난 틱에 쥐고 있던 자리에서 떠나야 손에서 튀지 않는다.
                 let look = Look::new(bones, &a.now.pose, a.now.spin, Mat4::from_rotation_translation(Quat::from_rotation_y(a.now.yaw), a.at));
                 a.thrown.push((look.grip("HandR", neosae_moves::TILE).w_axis.truncate(), 1));
@@ -627,26 +627,38 @@ impl Puppet {
         self.acting.as_ref()?.thrown.iter().find(|h| h.1 == ticks).map(|h| h.0)
     }
 
-    /// 두 틱 사이의 `t`에서 그린다.
-    pub fn draw(&self, troupe: &Troupe, s: &mut Stage, b: &Boss, t: f32, time: f32) {
-        let at = b.prev_pos.lerp(b.pos, t);
-        let Some(a) = self.acting.as_ref().filter(|a| a.role == Role::of(b)) else {
-            return troupe.still(s, b, at, time);
-        };
+    /// 두 틱 사이의 `t`에서의 모습.
+    fn look<'a>(&self, troupe: &'a Troupe, b: &Boss, t: f32) -> Option<(&Acting, Look<'a>)> {
+        let a = self.acting.as_ref().filter(|a| a.role == Role::of(b))?;
         let pose = a.before.pose.mix(&a.now.pose, t);
         let spin = std::array::from_fn(|i| a.before.spin[i] + (a.now.spin[i] - a.before.spin[i]) * t);
         let heading = a.before.yaw + (a.now.yaw - a.before.yaw) * t;
         // 어느 동작을 하던 중이든 몸이 통째로 뒤로 밀리며 젖혀진다.
         let lean = a.before.lean + (a.now.lean - a.before.lean) * t;
         let turn = Quat::from_rotation_y(heading);
-        let look = Look::new(troupe.of(a.role), &pose, spin, Mat4::from_rotation_translation(turn * Quat::from_rotation_x(lean * 0.16), at + turn * Vec3::Z * lean * 0.22));
+        let at = b.prev_pos.lerp(b.pos, t) + turn * Vec3::Z * lean * 0.22;
+        Some((a, Look::new(troupe.of(a.role), &pose, spin, Mat4::from_rotation_translation(turn * Quat::from_rotation_x(lean * 0.16), at))))
+    }
+
+    /// 너새의 오른손이 지금 있는 자리. 그물 줄과 던진 기와가 여기서 나온다.
+    pub fn hand(&self, troupe: &Troupe, b: &Boss, t: f32) -> Option<Vec3> {
+        let (_, look) = self.look(troupe, b, t).filter(|l| l.0.role == Role::Neosae)?;
+        Some(look.grip("HandR", neosae_moves::TILE).w_axis.truncate())
+    }
+
+    /// 두 틱 사이의 `t`에서 그린다.
+    pub fn draw(&self, troupe: &Troupe, s: &mut Stage, b: &Boss, t: f32, time: f32) {
+        let at = b.prev_pos.lerp(b.pos, t);
+        let Some((a, look)) = self.look(troupe, b, t) else {
+            return troupe.still(s, b, at, time);
+        };
         a.role.draw(s, b, &look, time);
         if a.role == Role::Neosae {
             // 넘어지면 손의 얼레도 몸을 따라 눕는다.
             let body = look.frame("Hips").to_scale_rotation_translation().1;
             let slack = a.before.slack + (a.now.slack - a.before.slack) * t;
             nest::reel(s.out, b, look.grip("HandL", neosae_moves::GRIP).w_axis.truncate(), body, slack * slack);
-            if a.scene.4 == neosae::Way::Tiles {
+            if matches!(a.scene.4, neosae::Way::Tiles | neosae::Way::Drop | neosae::Way::Net) {
                 nest::held(s.out, b, look.grip("HandR", neosae_moves::TILE));
             }
             // 엉덩방아를 찧은 자리에서 먼지가 낮게 인다.
@@ -695,7 +707,8 @@ mod tests {
     /// 어느 세기의 어느 동작에서도 자세가 깨지지 않고, 한 틱 사이에 `most`보다 멀리 튀지 않는다.
     fn smooth(place: Place, acts: std::ops::Range<u32>, most: f32) {
         let troupe = Troupe::load();
-        let world = World::new(Level::of(place));
+        // 마을에는 너새가 없어서 무대를 따로 연다.
+        let world = World::new(if place == Place::Roof { sim::garden::nest::level() } else { Level::of(place) });
         let start = world.level.floor.as_ref().and_then(|f| f.boss.clone()).expect("보스");
         let mut jumps = vec![];
         for (act, level) in acts.flat_map(|act| (1..=3).map(move |level| (act, level))) {
@@ -727,6 +740,12 @@ mod tests {
     #[test]
     fn palang_moves_smoothly() {
         smooth(Place::Garden, 0..11, 0.7);
+    }
+
+    #[test]
+    fn neosae_moves_smoothly() {
+        // 날개가 다른 보스보다 길어 끝이 멀리 간다.
+        smooth(Place::Roof, 0..11, 1.1);
     }
 
     #[test]

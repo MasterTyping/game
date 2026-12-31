@@ -778,6 +778,12 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
             fx::crash(out, at, 0.9, (floor.place, form), h.ticks as f32 + t, (at.x * 7.0 + at.z * 13.0) as i32 as u32);
         }
         match h.kind {
+            HazardKind::Orb if floor.place == Place::Roof => {
+                // 보스의 가운데가 아니라 던진 손에서 떠난다.
+                let hand = floor.boss.as_ref().filter(|b| b.act == sim::garden::act::ACE).and_then(|b| puppet.hand(troupe, b, t));
+                let at = hand.map_or(at, |hand| hand.lerp(at, ((h.ticks as f32 + t) / 14.0).min(1.0)));
+                garden::nest::slate(out, at, h.vel, (h.vel.x * 5.0 + h.vel.z * 7.0) as i32 as u32 % 997, time);
+            }
             HazardKind::Orb => orb(out, h, at, look, color, time),
             HazardKind::Ring => wave(out, h, at, look, color, &floor.stage),
             // 빛줄기는 `fx::hazard`가 그린다.
@@ -808,6 +814,9 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
         shadow(out, world, at, prop.size * 1.6);
         if prop.kind == PropKind::Double {
             golem::double(&mut Stage { out, bones }, troupe, floor.boss.as_ref(), prop, at, time);
+        } else if sim::garden::nest::net(prop) && let Some(boss) = &floor.boss {
+            let hand = puppet.hand(troupe, boss, t).unwrap_or(boss.pos);
+            garden::nest::bundle(out, prop, at, (boss, hand), &floor.stage, t);
         } else {
             made(out, prop, at, time, middle);
         }

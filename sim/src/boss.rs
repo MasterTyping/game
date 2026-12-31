@@ -937,6 +937,7 @@ impl World {
             return;
         };
         let before = (boss.guard, boss.dazed);
+        let held = floor.props[n].holds.is_some();
         let prey = self.players.iter().flatten().filter(|p| p.active()).map(|p| p.pos).collect();
         let mut arena = Arena { prey, hazards: &mut floor.hazards, props: &mut floor.props, solo, push: Vec3::ZERO, west, east, stage: &floor.stage };
         let hurts = match boss.kind {
@@ -949,7 +950,7 @@ impl World {
         };
         // 너새는 지키는 장치 없이 줄이 끊겨 넘어진다.
         let broke = (before.0 && !boss.guard || boss.kind == Place::Roof) && boss.dazed > before.1;
-        let gone = arena.props[n].life == 0;
+        let gone = arena.props[n].life == 0 || held && arena.props[n].holds.is_none();
         if how != Touch::Bump {
             arena.props[n].rest = PROP_REST;
         }

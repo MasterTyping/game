@@ -139,7 +139,7 @@ pub const BLOW: std::ops::Range<u32> = 90..240;
 /// 바람이 미는 빠르기. 거슬러 달리면 제자리에서 버틴다.
 const BLOW_SPEED: f32 = 3.5;
 /// `SWOOP`에서 한 번 가로지르는 데 걸리는 틱과, 그중 길이 보이는 틱과 달리는 틱.
-const SWEEP: u32 = 150;
+pub const SWEEP: u32 = 150;
 const LANE: std::ops::Range<u32> = 40..SWEEP;
 const RUSH: u32 = 90;
 /// 노린 사람의 앞뒤로 달려오는 거리. 가운데 가까이에서는 탑을 이만큼(라디안)까지만 돈다.
@@ -154,8 +154,8 @@ const TUCKED: f32 = 1.1;
 /// 뛰어도 닿지 않는, 쏘아서 떨어뜨리는 높이. 돌단에서 뛰면 덮칠 수 있다.
 const SKY: f32 = 8.0;
 /// `BOMBER`가 자리를 잡는 틱과 한 번 가로지르는 틱, 틱마다 가는 거리.
-const CLIMB: u32 = 45;
-const PASS: u32 = 240;
+pub const CLIMB: u32 = 45;
+pub const PASS: u32 = 240;
 const CRUISE: f32 = 0.11;
 /// 씨앗이 팔랑의 높이를 지날 때 팔랑도 그 위에 오도록 앞서 놓는 거리.
 const LEAD: f32 = 7.0;

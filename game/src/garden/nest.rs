@@ -8,8 +8,10 @@ use sim::{DT, World};
 use sim::boss::{Boss, Prop, PropKind, STEPS};
 use sim::castle::Floor;
 use sim::garden::hill::{self, CORE, DECK, DECKS, DRAFT, RIM, SAIL, TOWER, spot, toward};
-use sim::garden::nest::{ARM, FALL, HEAP, SLACK, STACK, TIGHTEN, TILE, WHEEL, columns};
-use sim::garden::{LANE_HALF, lane, rushed};
+use sim::arena::Stage;
+use sim::crystal::BITE;
+use sim::garden::nest::{self as rule, AIM, ARM, BUNDLE, FALL, FURL, HEAP, SLACK, STACK, THROW, TIGHTEN, TILE, WHEEL, ballast, columns};
+use sim::garden::{BLOW, CLIMB, LANE_HALF, PASS, act, lane, rushed};
 use sim::level::Level;
 
 use super::hill::ring;
@@ -240,6 +242,9 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, floor: &Floor, boss: &Boss,
         let at = |n: i32| center + spot(n as f32 * TAU / 20.0, RIMMED) + Vec3::Y * WHEEL;
         rope(out, at(n), at(n + 1), (1.8, 1.4), HEMP);
     }
+    if boss.act == act::GALE && (20..BLOW.end).contains(&boss.ticks) && boss.dazed == 0 {
+        super::gale(out, boss, time);
+    }
     if let Some(path) = lane(boss) {
         // 달려올 길은 다 칠하지 않고 두 가장자리만 가늘게 알린다.
         let from = path.from + (path.to - path.from) * rushed(boss);
@@ -328,22 +333,139 @@ pub fn reel(out: &mut Vec<Instance>, boss: &Boss, hand: Vec3, body: Quat, slack:
     hang(out, at(left as f32), post, 0.25 + 3.0 * slack, 1.8);
 }
 
-/// 오른손에 쥔 기와. 허리에서 꺼내 어깨 너머로 던질 때까지 쥐고 있다. 손을 떠난 다음은 `thrown`이 잇는다.
+/// 날면서 던지는 기와가 손을 떠나는 틱에서 지난 틱(0~19)과 그 기와의 크기. 던질 것이 없으면 `None`.
+fn dropping(boss: &Boss) -> Option<(u32, f32)> {
+    let t = (boss.ticks + 19).checked_sub(CLIMB + 1)?;
+    let (row, since) = (t / 20 * 20 % PASS, t % 20);
+    // `since`가 19이면 손을 떠난다. 처음 가로지를 때의 넷째가 뭉치다.
+    (row < PASS - 45).then_some(((since + 1) % 20, if t < PASS && row == 60 { STACK } else { TILE }))
+}
+
+/// 오른손에 쥔 기와나 그물 뭉치. 허리에서 꺼내 던질 때까지 쥐고 있다. 손을 떠난 다음은 `thrown`과 `bundle`이 잇는다.
 pub fn held(out: &mut Vec<Instance>, boss: &Boss, hand: Mat4) {
-    let (n, since) = (boss.ticks / 22, boss.ticks % 22);
-    let count = boss.level * 2 + 1;
-    if n >= count || since < 9 {
-        return;
-    }
-    let size = if n + 1 == count { STACK } else { TILE };
     let first = out.len();
-    tiles(out, (size, false), Vec3::ZERO, GRASP * ((since - 8) as f32 / 4.0).min(1.0), 0.0);
+    let (size, grown) = match boss.act {
+        BUNDLE => {
+            if boss.ticks >= THROW {
+                return;
+            }
+            let grown = (boss.ticks as f32 / 14.0).min(1.0);
+            // 접은 그물이 뭉치를 감싸고 밑으로 늘어진다.
+            mesh(out, Vec3::Y * 0.1, Vec3::ZERO, |s| (0.1 + 0.5 * (s * PI).sin(), 0.62 - 1.75 * s), grown);
+            (STACK, grown)
+        }
+        act::BOMBER => match dropping(boss) {
+            Some((since, size)) if since >= 11 => (size, ((since - 10) as f32 / 4.0).min(1.0)),
+            _ => return,
+        },
+        _ => {
+            let (n, since) = (boss.ticks / 22, boss.ticks % 22);
+            let count = boss.level * 2 + 1;
+            if n >= count || since < 9 {
+                return;
+            }
+            (if n + 1 == count { STACK } else { TILE }, ((since - 8) as f32 / 4.0).min(1.0))
+        }
+    };
+    tiles(out, (size, false), Vec3::ZERO, GRASP * grown, 0.0);
     out[first..].iter_mut().for_each(|i| i.model = hand * i.model);
 }
 
 /// 이번 틱에 기와가 너새의 손을 떠난다.
 pub fn throws(boss: &Boss) -> bool {
+    if boss.act == act::BOMBER {
+        return dropping(boss).is_some_and(|d| d.0 == 0);
+    }
     boss.ticks % 22 == 0 && (1..=boss.level * 2 + 1).contains(&(boss.ticks / 22))
+}
+
+/// 둥글게 엮은 그물. `shape`는 꼭대기(0)에서 가장자리(1)까지의 반지름과 높이이고, 꼭대기가 `lean`만큼 끌려가 기운다.
+fn mesh(out: &mut Vec<Instance>, foot: Vec3, lean: Vec3, shape: impl Fn(f32) -> (f32, f32), scale: f32) {
+    const RAYS: usize = 12;
+    const RINGS: usize = 5;
+    let at = |ray: usize, ring: usize| {
+        let s = ring as f32 / (RINGS - 1) as f32;
+        let (wide, high) = shape(s);
+        let turn = (ray as f32 + if ring % 2 == 1 { 0.5 } else { 0.0 }) * TAU / RAYS as f32;
+        foot + (spot(turn, wide) + Vec3::Y * high + lean * (1.0 - s).powi(2)) * scale
+    };
+    for ray in 0..RAYS {
+        for ring in 0..RINGS - 1 {
+            let odd = ring % 2 == 1;
+            for to in [ray + usize::from(odd), if odd { ray } else { ray + RAYS - 1 }] {
+                rope(out, at(ray, ring), at(to, ring + 1), (0.42, 4.0), HEMP);
+            }
+        }
+        // 가장자리는 굵은 줄로 돌린다.
+        rope(out, at(ray, RINGS - 1), at(ray + 1, RINGS - 1), (0.8, 4.0), HEMP);
+    }
+}
+
+/// 너새가 던진 그물. 손에서 펴지며 날아가 사람을 덮고, 팽팽한 줄에 끌려오고, 열리면 빈 채로 손에 돌아온다.
+pub fn bundle(out: &mut Vec<Instance>, net: &Prop, at: Vec3, (boss, hand): (&Boss, Vec3), stage: &Stage, t: f32) {
+    let ticks = net.ticks as f32 + t;
+    let ground = at - Vec3::Y * 0.5;
+    let near = |x: f32| x.clamp(0.0, 1.0).powi(2) * (3.0 - 2.0 * x.clamp(0.0, 1.0));
+    if net.holds.is_none() && net.hp > 0.0 && net.ticks <= BITE {
+        fx::mark(out, ground, (rule::NET + 0.5) * 2.0, ticks / BITE as f32);
+    }
+    let load = ballast(stage, at, boss.pos) + Vec3::Y * STACK;
+    let toward = (boss.pos - at).with_y(0.0).normalize_or(Vec3::X);
+    let gone = (THROW - AIM) as f32;
+    if net.hp <= 0.0 {
+        // 빈 그물은 오므라들며 손으로 끌려간다.
+        let s = near((FURL as f32 - (net.life as f32 - ticks)) / FURL as f32);
+        let foot = ground.lerp(hand, s) + Vec3::Y * (s * PI).sin() * 0.8;
+        let wide = rule::NET * (1.0 - 0.75 * s);
+        mesh(out, foot, Vec3::ZERO, |r| (0.1 + wide * r, 0.5 * (1.0 - r)), 1.0);
+        hang(out, foot + Vec3::Y * 0.5, hand, 0.3 * (1.0 - s), 1.6);
+        return;
+    }
+    if ticks < gone {
+        return;
+    }
+    if net.holds.is_none() {
+        let s = ((ticks - gone) / (BITE as f32 - gone)).min(1.0);
+        // 뭉치가 앞장서고 그물은 뒤에서 펴지다가 사람의 머리 위로 내려앉는다.
+        let high = Vec3::Y * (s * PI).sin() * 2.4;
+        let open = near((s - 0.25) / 0.65);
+        let flat = near((ticks - BITE as f32) / 7.0);
+        let foot = hand.lerp(ground, s) + high + Vec3::Y * 1.3 * near(s * 2.0) * (1.0 - near((s - 0.7) / 0.3));
+        let (wide, tall) = (0.3 + (rule::NET - 0.3) * open, 0.5 + 1.5 * open * (1.0 - flat));
+        mesh(out, foot, Vec3::ZERO, |r| (0.08 + wide * r.sqrt() * r.sqrt(), 0.05 + tall * (1.0 - r * r) * (1.0 - 0.85 * flat)), 1.0);
+        let weight = hand.lerp(load, s) + high;
+        tiles(out, (STACK, false), weight, GRASP + (1.0 - GRASP) * s, 0.0);
+        hang(out, foot + toward * wide + Vec3::Y * 0.05, weight, 0.1, 1.5);
+        hang(out, foot + Vec3::Y * tall, hand, 0.9 * (s * PI).sin().max(0.35), 1.8);
+        return;
+    }
+    // 걸린 사람 위로 자루처럼 오므라든다. 몸부림치면 들썩인다.
+    let shake = net.down as f32 / 8.0 * (ticks * 2.4).sin();
+    let grip = near((ticks - BITE as f32) / 10.0);
+    let lean = toward * (0.45 * grip + 0.12 * shake) + Vec3::Y * 0.08 * shake;
+    let belly = 0.72 + 0.08 * shake;
+    mesh(out, ground, lean, |r| (0.06 + belly * (r * PI * 0.62).sin() * (1.0 + 0.35 * (1.0 - grip) * r), 2.15 * (1.0 - r).powf(0.8) + 0.05), 1.0);
+    let top = ground + lean + Vec3::Y * 2.2;
+    for n in 0..4 {
+        // 목을 조인 줄 몇 바퀴.
+        let ring = |k: f32| top - Vec3::Y * (0.1 + 0.05 * n as f32) + spot(k * TAU / 6.0, 0.13);
+        (0..6).for_each(|k| rope(out, ring(k as f32), ring(k as f32 + 1.0), (1.4, 1.0), HEMP));
+    }
+    tiles(out, (STACK, false), load, 1.0, 0.0);
+    hang(out, ground + toward * 0.7 + Vec3::Y * 0.1, load - Vec3::Y * 0.3, 0.05, 1.5);
+    hang(out, top, hand, 0.06 + 0.5 * (1.0 - grip), 1.8);
+}
+
+/// 바람에 실어 던진 낱장. 돌며 날고 뒤에 바람 자락이 남는다. 맞는 크기를 다 덮는다.
+pub fn slate(out: &mut Vec<Instance>, at: Vec3, vel: Vec3, seed: u32, time: f32) {
+    let turn = Quat::from_rotation_arc(Vec3::X, vel.normalize_or(Vec3::X)) * Quat::from_rotation_x(0.5 + random(seed)) * Quat::from_rotation_y(time * 16.0);
+    let mut rig = Rig { material: STONE, ..Rig::new(out, at, turn) };
+    rig.turned(Box, Vec3::ZERO, Quat::IDENTITY, Vec3::new(1.02, 0.09, 0.9), hex(SLATE[seed as usize % 3]));
+    rig.turned(Box, Vec3::new(0.12, 0.09, 0.0), Quat::from_rotation_y(0.4), Vec3::new(0.7, 0.07, 0.6), hex(SLATE[(seed as usize + 1) % 3]));
+    for n in 0..3 {
+        let side = spot(n as f32 * TAU / 3.0 + time * 6.0, 0.35);
+        fx::trail(out, at + side.with_y(side.x * 0.8), vel, (0.26, 2.6), (hex(0xdff6ff), 0.8), seed + n * 31);
+    }
 }
 
 /// 막 던진 기와를 너새의 `hand`에서 떨어질 자리의 하늘까지 솟게 옮긴다. `parts`는 하늘에 그린 모습이다. 겹친 동작으로 던진 것은 하늘에서 생긴다.

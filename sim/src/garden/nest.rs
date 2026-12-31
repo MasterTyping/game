@@ -68,6 +68,8 @@ const WRIGGLE: u32 = 10;
 const PULL: f32 = 3.0;
 /// 매단 더미가 그물의 가운데에서 너새 쪽으로 떨어진 거리.
 const AWAY: f32 = 1.6;
+/// 열린 그물을 손으로 걷어 들이는 틱.
+pub const FURL: u32 = 14;
 /// 끌려온 사람과 너새의 사이. 부딪치기 전에 멈춘다.
 const REACH: f32 = 3.0;
 
@@ -192,32 +194,36 @@ fn bundle(b: &mut Boss, a: &mut Arena) {
         let far = (goal - b.pos).with_y(0.0).length() > 4.0;
         fly(b, a, goal, if far { b.home.y + HIGH } else { y }, GLIDE);
     } else if b.ticks >= AIM + WILT + 10 && !a.props.iter().any(net) {
-        let left = b.level - 1;
+        // 그 사이에 단계가 바뀌었으면 새 동작부터 보인다.
+        let left = if b.beat > 0 { b.level - 1 } else { 0 };
         b.act(if left > 0 { BUNDLE } else { act::DRIFT });
         b.level = left.max(1);
     }
 }
 
-/// 다한 그물을 걷고 매달았던 더미를 남긴다. `all`이면 아직 붙들고 있는 것도 놓는다.
+/// 다한 그물을 연다. `all`이면 아직 붙들고 있는 것도 놓는다.
 fn drop_nets(b: &Boss, a: &mut Arena, all: bool) {
     for n in 0..a.props.len() {
         let q = &a.props[n];
-        if net(q) && q.life > 0 && (all || q.ticks + 1 >= q.life) {
+        if net(q) && q.hp > 0.0 && (all || q.ticks + 1 >= q.life) {
             open(b, a, n);
         }
     }
 }
 
-/// 그물 하나를 연다.
+/// 그물 하나를 연다. 빈 그물은 너새의 손으로 돌아가고 매달았던 더미는 남는다.
 fn open(b: &Boss, a: &mut Arena, n: usize) {
-    a.props[n].life = 0;
-    let at = ballast(a.stage, a.props[n].pos, b.pos);
+    let q = &mut a.props[n];
+    (q.holds, q.hp, q.vel, q.life) = (None, 0.0, Vec3::ZERO, q.ticks + FURL);
+    let at = ballast(a.stage, q.pos, b.pos);
     if a.count(PropKind::Bale) >= 2
         && let Some(old) = a.props.iter_mut().find(|p| p.kind == PropKind::Bale && p.flung.is_none())
     {
         old.life = old.life.min(old.ticks + 40);
     }
-    a.prop(PropKind::Bale, at + Vec3::Y * STACK, STACK, STACK_HP, 720);
+    // 벌써 놓여 있던 더미라 그림이 새로 자라지 않게 한다.
+    a.prop(PropKind::Bale, at + Vec3::Y * STACK, STACK, STACK_HP, 735);
+    a.props.iter_mut().last().expect("방금 놓은 더미").ticks = 15;
 }
 
 /// 그물에 걸린 `i`가 뛰기를 한 번 눌렀다. 누를 때마다 그물이 들썩이고 헐거워진다.
@@ -249,7 +255,7 @@ pub(crate) fn touch(b: &mut Boss, a: &mut Arena, n: usize, how: Touch, who: usiz
         match q.holds {
             // 짝이 쏘거나 달려들면 열린다. 붙어 서 있던 짝이 걸리자마자 저절로 풀어 주지는 않는다.
             Some(held) if held != who && (shot || q.ticks > WILT + 10) => open(b, a, n),
-            None if !shot && how != Touch::Pound && q.ticks >= BITE => {
+            None if q.hp > 0.0 && !shot && how != Touch::Pound && q.ticks >= BITE => {
                 let q = &mut a.props[n];
                 (q.holds, q.life) = (Some(who), q.ticks + if a.solo { HAUL_SOLO } else { HAUL });
             }
@@ -846,7 +852,10 @@ mod tests {
                 cuts += now.saturating_sub(was);
                 was = now;
             }
-            println!("{who:?} 바람 {wind}: {}초, 줄 {cuts}번", (w.tick - start) / 60);
+            println!("{who:?} 바람 {wind}: {}초, 줄 {cuts}번, 맞음 {hits}, 쓰러짐 {downs}, 그물 {nets}번 {caught}틱, 단계마다 {:?}초", (w.tick - start) / 60, spent.map(|t| t / 60));
+            for (n, beats) in PHASES.iter().enumerate() {
+                assert_eq!(first[n], Some(beats[0][0].0), "{who:?} {}단계", n + 1);
+            }
             assert!(cuts > 0, "{who:?} {wind}");
             let done = w.tick;
             while w.finished.is_none() {

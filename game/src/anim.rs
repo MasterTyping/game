@@ -1076,6 +1076,9 @@ impl Animator {
             State::Crash
         } else if skidding || braking {
             State::Skid
+        } else if p.stun > 0 && p.ground.is_some() && speed > 1.0 {
+            // 그물에 끌려간다. 발로 버티며 미끄러진다.
+            State::Skid
         } else if speed < 1.0 && landing {
             State::Land
         } else if speed < 1.0 && won {
