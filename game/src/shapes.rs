@@ -1572,6 +1572,14 @@ pub enum Shape {
     GlaTimber,
     GlaBarge,
     // 방0 높은 회랑 (Gal)
+    GalArch,
+    GalBar,
+    GalHooks,
+    GalBack0,
+    GalBack1,
+    GalFoot,
+    GalFront,
+    GalBase,
     // 방1 조각 맞추는 방 (Puz)
     PuzDais,
     PuzRing,

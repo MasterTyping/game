@@ -373,6 +373,8 @@ impl World {
                 let low = turns.iter().flat_map(|&turn| [take.aside(turn, -0.24), take.mirrored().aside(-turn, -0.24)]);
                 Some(self.place_eye(take, Some(group), true, &around(take, turns).into_iter().chain(low).collect::<Vec<_>>()))
             }
+            // 좁은 회랑에서는 옆으로 돌 데가 없어 거의 정면에서 물러서지 않고 본다.
+            Cue::Learned if floor.place == Place::Glass && self.room() == Some(crate::glass::GALLERY) => Some(self.heroes_shot(self.learner()?, all, |t| Take { eye: [Vec3::new(0.40, 0.12, t.eye[1].z * 1.15), Vec3::new(0.18, 0.16, t.eye[1].z)], ..t })),
             Cue::Learned => Some(self.heroes_take(self.learner()?, all)),
             Cue::Fallen => self.fall_take(floor.place),
             Cue::Secret(at) => {

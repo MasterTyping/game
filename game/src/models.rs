@@ -1575,6 +1575,8 @@ pub fn actors(
         out.push(Instance { form: PANE, ..instance(Box, b.center, b.rot * turn, Vec3::new(wide, tall, 0.04), Vec4::new(0.55, 0.78, 0.92, 0.09), GLOW) });
     }
     only(&mut out, &world.level, world.room());
+    // 회랑에서 내다보는 홀의 끝은 방보다 멀다.
+    glass::gallery::rose(&mut out, world, alive);
     (out, bones)
 }
 
