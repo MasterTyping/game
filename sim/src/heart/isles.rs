@@ -11,7 +11,7 @@ use super::layout::ARENA;
 use crate::arena::{Field, Shape};
 use crate::boss::Boss;
 use crate::camera::{Shot, View, Way};
-use crate::castle::{Place, Wind};
+use crate::castle::Wind;
 use crate::level::{Level, Look};
 
 pub const WIDE: f32 = 96.0;
@@ -56,12 +56,13 @@ pub fn menhirs() -> impl Iterator<Item = Vec3> {
     (0..4).map(|n| Quat::from_rotation_y((n as f32 + 0.5) * std::f32::consts::FRAC_PI_2) * Vec3::X * MENHIR[0])
 }
 
-pub(super) const EXIT: f32 = CENTER.x + 20.0;
+pub(crate) const EXIT: f32 = CENTER.x + 20.0;
 /// 들어오는 문.
 pub(super) const DOOR: Vec3 = Vec3::new(ARENA + 2.6, 0.0, 2.0);
 
-pub(super) fn build(l: &mut Level) {
-    let (c, v) = (CENTER, Vec3::new);
+/// `c`는 구슬의 밑이고, 지키는 이는 놓은 층의 보스다. `hover`는 그가 떠 있는 높이다.
+pub(crate) fn build(l: &mut Level, c: Vec3, hover: f32) {
+    let v = Vec3::new;
     let down = Vec3::NEG_Y * 60.0;
     let ground = |l: &mut Level, mid: Vec3, half: Vec3| l.wall(c + mid - half - Vec3::Y * 2.0, c + mid + half, Look::Stage);
     ground(l, SHORE[0], SHORE[1]);
@@ -133,15 +134,16 @@ pub(super) fn build(l: &mut Level) {
     l.field(field(PEACE..PEACE + 1, v(21.5, 0.0, 0.0), Shape::Box(Vec2::new(2.4, 3.5)), None, vec![arc(1.0), arc(-1.0)]));
 
     l.floor_mut().winds.push(Wind { pos: c + WIND, radius: 3.2, height: 5.0, group: None, on: true, anyone: true });
-    l.net([ARENA, ARENA + WIDE], [-46.0, 46.0], -3.9);
+    l.net([c.x - 48.0, c.x - 48.0 + WIDE], [-46.0, 46.0], -3.9);
     for at in [SHORE[0] + v(-3.0, 0.8, -4.0), WIND + v(0.0, 0.8, -11.0), FIRE + v(9.0, 0.8, 9.0), WATER + v(-18.0, 0.8, -5.0)] {
         l.add_fruit(c + at, true);
     }
     let floor = l.floor_mut();
     floor.camps.push(c + SHORE[0] + v(-2.5, 0.0, 2.0));
-    floor.boss = Some(Boss::new(Place::Heart, c + WIND + Vec3::Y * 1.9, 1.5, 3700.0));
-    (floor.stage.hover, floor.stage.rest, floor.stage.center) = (1.9, PEACE, Some(c + WIND));
+    floor.boss = Some(Boss::new(floor.place, c + WIND + Vec3::Y * hover, 1.5, 3700.0));
+    (floor.stage.hover, floor.stage.rest, floor.stage.center) = (hover, PEACE, Some(c + WIND));
     floor.stage.gate = Some(c + GATE[0] + v(1.5, 0.0, 0.0));
     // 들어서면 구슬을 둘러싼 섬들이 모두 보인다.
-    floor.reveals.push((8, View::fixed(c + v(-66.0, 38.0, 44.0), c + v(4.0, -2.0, 0.0))));
+    let room = floor.room(c);
+    floor.reveals.push((room, View::fixed(c + v(-66.0, 38.0, 44.0), c + v(4.0, -2.0, 0.0))));
 }

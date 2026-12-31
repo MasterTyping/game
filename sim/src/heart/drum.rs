@@ -7,7 +7,7 @@ use std::f32::consts::FRAC_PI_2;
 
 use glam::{Quat, Vec3};
 
-use super::layout::{EAVES, INVERT, SPIN};
+use super::layout::{EAVES, INVERT};
 use crate::{RADIUS, World};
 use crate::level::{Level, Look, SwitchKind};
 
@@ -34,6 +34,10 @@ const ANCHORS: [[usize; 2]; TURNS as usize] = [[0, 1], [0, 2]];
 
 #[derive(Clone, Debug)]
 pub struct Drum {
+    /// 서쪽 끝 바닥의 가운데. 굴대는 이보다 `HALF` 높다.
+    pub at: Vec3,
+    /// 두 닻의 번호.
+    pub group: usize,
     /// 함께 구르는 상자와 처음 자리.
     blocks: Vec<(usize, Vec3, Quat)>,
     /// 아래쪽 문을 막은 창살과 처음 자리.
@@ -53,7 +57,7 @@ impl Drum {
 
     /// 지금 두 닻이 놓인 자리. 구르는 중이거나 다 굴렸으면 없다.
     pub(crate) fn anchors(&self) -> Option<[Vec3; 2]> {
-        (self.ticks == 0 && self.turned < TURNS).then(|| spots(self.turned))
+        (self.ticks == 0 && self.turned < TURNS).then(|| spots(self.at, self.turned))
     }
 }
 
@@ -62,24 +66,26 @@ pub fn lay(face: usize) -> Quat {
     Quat::from_rotation_x(face as f32 * -FRAC_PI_2)
 }
 
-fn spots(turn: u32) -> [Vec3; 2] {
+fn spots(west: Vec3, turn: u32) -> [Vec3; 2] {
     ANCHORS[turn as usize].map(|n| {
         let (x, z, size) = FURNITURE[turn as usize][n];
-        Vec3::new(WEST + x, size.y, z)
+        west + Vec3::new(x, size.y, z)
     })
 }
 
-pub(super) fn build(l: &mut Level) {
-    let v = |x: f32, y: f32, z: f32| Vec3::new(WEST + x, y, z);
+/// `west`는 서쪽 끝 바닥의 가운데, `group`은 두 닻의 번호다. 윗문은 바닥에서 `EAVES`만큼 높다.
+pub(crate) fn build(l: &mut Level, west: Vec3, group: usize) {
+    let v = |x: f32, y: f32, z: f32| west + Vec3::new(x, y, z);
+    let axis = west + Vec3::Y * HALF;
     let mut blocks = vec![];
     for (face, items) in FURNITURE.into_iter().enumerate() {
         let rot = lay(face);
         let floor = (Vec3::new(LONG / 2.0, -HALF - 0.5, 0.0), Vec3::new(LONG / 2.0, 0.5, HALF + 1.0));
         let items = items.iter().map(|&(x, z, size)| (Vec3::new(x, size.y / 2.0 - HALF, z), size / 2.0));
         for (at, half) in [floor].into_iter().chain(items) {
-            let n = l.wall(AXIS + at - half, AXIS + at + half, Look::Stage);
+            let n = l.wall(axis + at - half, axis + at + half, Look::Stage);
             let block = &mut l.blocks[n];
-            (block.center, block.rot) = (AXIS + rot * at, rot);
+            (block.center, block.rot) = (axis + rot * at, rot);
             blocks.push((n, block.center, rot));
         }
     }
@@ -99,16 +105,17 @@ pub(super) fn build(l: &mut Level) {
     let bars = l.wall(v(-1.4, 0.0, -door), v(-1.0, high, door), Look::Stage);
     let bars = (bars, l.blocks[bars].center);
     let first = l.switches.len();
-    spots(0).into_iter().for_each(|at| l.switch(SwitchKind::Plate, SPIN, at));
-    l.floor_mut().drum = Some(Drum { blocks, bars, switches: [first, first + 1], turned: 0, ticks: 0 });
+    spots(west, 0).into_iter().for_each(|at| l.switch(SwitchKind::Plate, group, at));
+    l.floor_mut().drum = Some(Drum { at: west, group, blocks, bars, switches: [first, first + 1], turned: 0, ticks: 0 });
 }
 
 impl World {
     /// 두 닻이 함께 눌리면 구르기 시작한다. 바닥에 선 사람은 싣고 가다가, 가팔라지면 미끄러져 다음 바닥으로 간다.
     pub(crate) fn step_drum(&mut self) {
-        let on = self.level.group_on(SPIN, self.tick);
-        let Some(floor) = &mut self.level.floor else { return };
-        let Some(drum) = &mut floor.drum else { return };
+        let Some(group) = self.level.floor.as_ref().and_then(|f| f.drum.as_ref()).map(|d| d.group) else { return };
+        let on = self.level.group_on(group, self.tick);
+        let Some(drum) = self.level.floor.as_mut().and_then(|f| f.drum.as_mut()) else { return };
+        let (west, axis) = (drum.at, drum.at + Vec3::Y * HALF);
         if drum.ticks == 0 && !(on && drum.turned < TURNS) {
             return;
         }
@@ -127,19 +134,19 @@ impl World {
         let (turn, step) = (Quat::from_rotation_x(now), Quat::from_rotation_x(now - was));
         for p in self.players.iter_mut().flatten().filter(|p| p.active() && p.ground.is_some()) {
             if drum.blocks.iter().any(|b| self.level.blocks[b.0].holds(p.pos)) {
-                p.pos = AXIS + step * (p.pos - AXIS);
+                p.pos = axis + step * (p.pos - axis);
             }
         }
         for &(n, at, rot) in &drum.blocks {
             let block = &mut self.level.blocks[n];
-            (block.center, block.rot) = (AXIS + turn * (at - AXIS), turn * rot);
+            (block.center, block.rot) = (axis + turn * (at - axis), turn * rot);
         }
         // 창살은 마지막에 구를 때만 내려간다. 반만 내리면 뛰어넘는다.
         let open = (now / FRAC_PI_2 - (TURNS - 1) as f32).max(0.0);
         self.level.blocks[drum.bars.0].center = drum.bars.1 - Vec3::Y * (DOOR[1] + 0.2) * open;
         // 방울에 든 사람이 돌아갈 자리는 어느 면에도 가구가 없는 문 앞이다.
-        for p in self.players.iter_mut().flatten().filter(|p| !p.active() && (WEST..WEST + LONG).contains(&p.safe.x)) {
-            p.safe = Vec3::new(WEST + 2.2, RADIUS, 0.0);
+        for p in self.players.iter_mut().flatten().filter(|p| !p.active() && (west.x..west.x + LONG).contains(&p.safe.x)) {
+            p.safe = west + Vec3::new(2.2, RADIUS, 0.0);
         }
     }
 }

@@ -3,7 +3,7 @@
 
 use glam::{EulerRot, Quat, Vec2, Vec3};
 
-use super::layout::{EAVES, INVERT, PIT, SKY, WINDOW, blade, coins, curtain, hook, stone, unseen};
+use super::layout::{EAVES, INVERT, PIT, SKY, SPIN, WINDOW, blade, coins, curtain, hook, stone, unseen};
 use super::drum;
 use crate::camera::{BEHIND, Pose, Shot, View, Way};
 use crate::level::{Block, EnemyKind, Level, Look};
@@ -106,7 +106,7 @@ pub(super) fn build(l: &mut Level) {
     // 두 문이 난 서쪽의 벽. 위는 뒤집힌 회랑이고 밑은 서쪽 홀이다.
     l.wall(v(0.0, y, -6.6), v(14.0, y + 7.5, -6.0), Look::Stage);
     l.wall(v(0.0, 0.0, -6.6), v(33.0, 14.0, -6.0), Look::Stage);
-    drum::build(l);
+    drum::build(l, drum::AXIS.with_y(0.0), SPIN);
     for x in [47.5, 56.0] {
         hook(l, v(x, y + 6.2, 0.0), None);
     }

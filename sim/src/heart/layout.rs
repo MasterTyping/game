@@ -79,10 +79,10 @@ pub(crate) fn level() -> Level {
     tumble::build(&mut l);
     upside::build(&mut l);
     well::build(&mut l);
-    model::build(&mut l);
+    model::build(&mut l, 5);
     eye::build(&mut l);
     way::build(&mut l);
-    isles::build(&mut l);
+    isles::build(&mut l, isles::CENTER, 1.9);
     for (from, to, group) in [
         ((v(COURT + 29.0, TERRACE, -6.9), Vec3::Z), (v(HALL + 70.5, 0.0, -9.0), Vec3::Z), Some(YARD)),
         ((v(HALL + 53.5, 0.0, -9.0), Vec3::Z), (v(SHAFT + 5.0, 0.0, -5.4), Vec3::Z), Some(LAMPS)),
