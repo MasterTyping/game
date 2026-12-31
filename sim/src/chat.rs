@@ -129,8 +129,8 @@ const TALLY: &[Chat] = &[
     Chat {
         when: |_| true,
         lines: &[
-            say(DANGMOK, "그릇, 여섯. 맞다. 앉은 사람, 다섯. 하나는 아직 위에 있다."),
-            say(Two, "종추를 기둥에 걸어 두었습니다."),
+            say(DANGMOK, "그릇, 여섯. 맞다. 사람, 다섯. 하나는 아직 위에 있다."),
+            say(Two, "종추를 벽에 걸어 두었습니다."),
             say(DANGMOK, "보았다. 녹은 닦아 두겠다."),
             tease(One, "언제 답니까? 저라면 오늘 답니다."),
             ease(DANGMOK, "재촉하지 않는다. 먹고 해라."),
@@ -922,7 +922,9 @@ impl World {
     /// 말을 걸 수 있는 이웃. 물건이나 문 앞에서는 그쪽이 먼저다.
     pub fn neighbor(&self, p: Vec3) -> Option<&Folk> {
         let floor = self.level.floor.as_ref().filter(|f| self.story && self.level.door(p).is_none() && f.offer(p, &self.party).is_none())?;
-        floor.folks.iter().filter(|f| f.pos.distance(p) < CHAT_REACH).min_by(|a, b| a.pos.distance(p).total_cmp(&b.pos.distance(p)))
+        // 당목은 상 뒤에 앉아 있어 상 건너에서도 말을 건다.
+        let reach = |f: &&Folk| f.pos.distance(p) < if f.who == DANGMOK { 3.6 } else { CHAT_REACH };
+        floor.folks.iter().filter(reach).min_by(|a, b| a.pos.distance(p).total_cmp(&b.pos.distance(p)))
     }
 
     /// 이웃이 보는 쪽. 우물 마당의 너새만 다가온 사람에게 천천히 돌아선다.

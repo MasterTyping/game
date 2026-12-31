@@ -154,9 +154,9 @@ fn bed(side: f32) -> Vec3 {
     belfry::spot(belfry::LODGE, r, side * a, y)
 }
 
-/// 2층의 길에서 말을 꺼낸다. 두 길이 갈라져 있으므로 누구든 갠 침상을 지날 때이고, 둘 다 숙소의 땅에 서 있을 때다.
+/// 2층의 길에서 말을 꺼낸다. 두 길이 갈라져 있으므로 누구든 갠 침상을 지날 때이고, 둘 다 숙소의 땅에 서 있을 때다. 길은 침상에서 5쯤 안쪽으로 지난다.
 pub(crate) fn watch(w: &mut World) {
-    let near = |p: &crate::Player| [1.0, -1.0].iter().any(|&side| (p.pos - bed(side)).with_y(0.0).length() < 4.4 && p.pos.y < MADE[2] + 3.0);
+    let near = |p: &crate::Player| [1.0, -1.0].iter().any(|&side| (p.pos - bed(side)).with_y(0.0).length() < 6.0 && p.pos.y < MADE[2] + 3.0);
     let mut people = w.players.iter().flatten().peekable();
     let ready = people.peek().is_some() && w.reveal.is_none() && w.room() == Some(belfry::LODGE) && w.players.iter().flatten().any(near) && people.all(|p| p.active() && p.ground.is_some());
     if ready {
@@ -572,7 +572,7 @@ mod tests {
             watch(&mut w);
             assert!(w.talk.is_none());
             let at = bed(side);
-            let over = belfry::spot(belfry::LODGE, 16.6, side * MADE[1], MADE[2]) + Vec3::Y * 1.0;
+            let over = belfry::spot(belfry::LODGE, 14.6, side * MADE[1], MADE[2]) + Vec3::Y * 1.0;
             let ground = w.level.ground_below(over).unwrap_or_else(|| panic!("{at}"));
             w.players[i].as_mut().unwrap().seat(over - Vec3::Y * (ground.dist - crate::RADIUS), Vec3::X);
             for _ in 0..400 {

@@ -7,7 +7,7 @@ use std::f32::consts::{PI, TAU};
 use glam::{Mat4, Quat, Vec3};
 use sim::World;
 use sim::castle::Place;
-use sim::well::{AXIS, BENCH, BUCKET, BUNK, CROWN, FALL, INNER, LANDING, LEAF, LEAVES, LOGS, PARAPET, PIER, PILE, POT, RIM, SPAN, STALL, STOREY, SUN, SWING, TABLE, TAUT, WALL, WIDE, balcony, climb, lamps, peg, spot, turn};
+use sim::well::{AXIS, BENCH, BUCKET, BUNK, CROWN, FALL, INNER, LANDING, LEAF, LEAVES, LOGS, PARAPET, PILE, POT, RIM, SPAN, STALL, STOREY, SUN, SWING, TABLE, TAUT, WALL, WIDE, balcony, climb, lamps, peg, spot, turn};
 
 use crate::devices;
 use crate::hall::{Lamp, Mood};
@@ -418,9 +418,9 @@ fn bridges(out: &mut Vec<Instance>, world: &World, t: f32) {
         devices::cord(out, CordRope, wheels[0], post, 1.0);
     }
     if world.party.cleared.contains(&Place::Belfry) {
-        // 이기고 받은 종추. 상에서 보이는 첫 발코니의 돌기둥에 걸었다.
-        let [r, a, half] = PIER;
-        put(out, WellClapper, spot(r, -a, 3.1) - turn(-a) * Vec3::X * (half + 0.10), turn(-a) * Quat::from_rotation_y(-PI / 2.0), Vec3::ONE);
+        // 이기고 받은 종추. 상에서 보이는 첫 돌계단의 회벽에 걸었다.
+        let a = -27.0;
+        put(out, WellClapper, spot(INNER[0] - INNER[1] - 0.05, a, 2.7), turn(a) * Quat::from_rotation_y(-PI / 2.0), Vec3::ONE);
     }
 }
 

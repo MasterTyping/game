@@ -781,7 +781,7 @@ mod tests {
     /// 이긴 뒤에는 너새가 상머리에 서 있고 당목이 상 뒤에 앉아 있다. 다가가 특수 동작을 누르면 이야기를 두 가지 한다.
     #[test]
     fn the_family_talks_at_the_table() {
-        for (i, (n, (at_table, off))) in [(SUPPER, Vec3::new(1.2, 0.0, -1.2)), (KNEEL, Vec3::new(0.0, 0.0, -1.6))].into_iter().enumerate().flat_map(|k| [(0, k), (1, k)]) {
+        for (i, (n, (at_table, off))) in [(SUPPER, Vec3::new(1.2, 0.0, -1.2)), (KNEEL, Vec3::new(0.0, 0.0, 3.2))].into_iter().enumerate().flat_map(|k| [(0, k), (1, k)]) {
             let mut w = wake(&[i], 1, 0.0, true);
             w.party.cleared.push(Place::Belfry);
             let who = Speaker::Boss(LEAVES[n]);
