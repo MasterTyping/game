@@ -606,6 +606,28 @@ mod tests {
         }
     }
 
+    /// 이긴 뒤에는 너새가 상머리에 서 있고, 다가가 특수 동작을 누르면 이야기를 두 가지 한다.
+    #[test]
+    fn neosae_talks_at_the_table() {
+        for i in 0..2 {
+            let mut w = wake(&[i], 1, 0.0, true);
+            w.party.cleared.push(Place::Roof);
+            w.stand(SUPPER + Vec3::new(1.2, 0.0, -1.2));
+            w.story = true;
+            (0..30).for_each(|_| w.step([Input::IDLE; 2]));
+            for n in 0..2 {
+                w.step([Input { special: true, ..Input::IDLE }; 2]);
+                assert_eq!(w.talk.as_ref().map(|t| t.scene), Some(crate::story::Scene::Chat(Speaker::Boss(Place::Roof), n)), "{i} {:?}", at(&w, i));
+                let mut t = 0;
+                while w.talk.is_some() {
+                    t += 1;
+                    w.step([Input { jump: t % 90 == 0, ..Input::IDLE }; 2]);
+                }
+                (0..30).for_each(|_| w.step([Input::IDLE; 2]));
+            }
+        }
+    }
+
     /// 이긴 뒤에는 층을 마치기 전에 메뉴로 나오거나, 저장했다가 이어 하거나, 장면 도중에 짝이 들어와도 창과 덮개를 다 본다.
     #[test]
     fn the_win_scene_is_never_lost() {
