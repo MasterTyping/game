@@ -12,7 +12,7 @@ use sim::well::{AXIS, BENCH, BUCKET, BUNK, FOOT, INNER, LANDING, LOGS, PILE, WID
 use crate::devices;
 use crate::hall::{Lamp, Mood};
 use crate::models::{hex, instance, random};
-use crate::render::{GLOW, Instance, PLAIN};
+use crate::render::{EARTH, GLOW, Instance, PLAIN};
 use crate::roof::{FLAME, RIDGES, put};
 use crate::shapes::Shape::{self, *};
 use crate::sound::{HISS, Note, TAIKO, WOOD};
@@ -142,6 +142,8 @@ fn lived(out: &mut Vec<Instance>) {
     put(out, WellBench, spot(WALL - 0.12, BENCH, 0.0), inward(BENCH), Vec3::ONE);
     put(out, RidgePile, spot(PILE[0], PILE[1], 0.0), inward(PILE[1]), Vec3::ONE);
     put(out, VilWoodpile, spot(LOGS[0], LOGS[1], 0.0), turn(LOGS[1]) * Quat::from_rotation_y(PI / 2.0), Vec3::ONE);
+    // 돌이 빠져 흙이 드러난 데마다 물이 고였다. 한 장을 흙보다 조금 높이 깔아 돌보다 낮은 데에만 비친다.
+    out.push(Instance { form: EARTH, ..instance(Cylinder, AXIS - Vec3::Y * 0.086, Quat::IDENTITY, Vec3::new(2.0 * WALL, 0.07, 2.0 * WALL), Vec3::ONE.extend(2.0), PLAIN) });
     // 널길의 안쪽 들보에 걸어 말리는 그물
     for a in [66.0, -72.0] {
         out.push(instance(LoftScreen, spot(13.35, a, walk(a) - 0.62), inward(a), Vec3::new(1.0, 0.85, 1.0), Vec3::splat(1.35).extend(1.0), PLAIN));

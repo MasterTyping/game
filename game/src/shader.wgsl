@@ -343,8 +343,8 @@ fn vs(vertex: Vertex, in: Instance) -> Varying {
     }
     out.depth = (0.5 - vertex.position.y) * sqrt(scale.y);
     out.material = in.material;
-    // 땅은 UV를 쓰지 않으므로 그 자리에 정점의 초록, 맨바위가 드러난 정도를 싣는다.
-    out.uv = select(vertex.uv, vec2f(vertex.color.g, 0.0), in.material == PLAIN && in.form == SOIL);
+    // 땅은 UV를 쓰지 않으므로 그 자리에 정점의 초록, 맨바위가 드러난 정도를 싣는다. 색의 알파가 2면 바위도 흙도 아닌 고인 물이다.
+    out.uv = select(vertex.uv, vec2f(vertex.color.g * (2.0 - in.color.a), in.color.a - 1.0), in.material == PLAIN && in.form == SOIL);
     out.layer = vertex.layer;
     out.local = vertex.position * sqrt(scale);
     out.side = vertex.normal / sqrt(scale);
@@ -3448,7 +3448,8 @@ fn soil(in: Varying, s: Surface, flat: vec3f, far: f32) -> Skin {
             let base = mix(vec3f(0.125, 0.094, 0.067), vec3f(0.200, 0.158, 0.116), blot) * grit;
             let low = stain(s.world + 17.0, 2.4) + (0.5 - dirt.mark) * 0.12 + (0.5 - g.mark) * 0.10;
             let sunk = smoothstep(0.35, 0.66, low);
-            let pool = smoothstep(0.72, 0.78, low) * smoothstep(0.955, 0.985, flat.y) * step(0.01, scene.misc.y);
+            let seep = smoothstep(0.72, 0.78, low) * smoothstep(0.955, 0.985, flat.y) * step(0.01, scene.misc.y);
+            let pool = max(seep, clamp(in.uv.y, 0.0, 1.0));
             var still = flat;
             if (skied() && scene.air[3].w > 0.0 && pool > 0.0) {
                 still = normalize(flat + drops(s.world.xz) * smoothstep(40.0, 8.0, far) * scene.air[3].w);

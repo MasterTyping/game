@@ -61,7 +61,7 @@ pub const POUR: u32 = 5;
 pub const SCAN: u32 = 14;
 /// `PLAIN`의 `Instance::form`: `SCAN`과 같지만 바탕의 알파로 오려 내고 바람에 흔들리는 잎.
 pub const LEAF: u32 = 15;
-/// `PLAIN`의 `Instance::form`: 비탈이면 바위, 평평하면 젖은 풀인 땅. 정점 색의 빨강이 1이면 진흙 길이고 0이면 풀이며, 초록이 1이면 턱과 금과 돌무더기가 드러난 맨바위산이다. 셰이더의 이름은 `SOIL`이다.
+/// `PLAIN`의 `Instance::form`: 비탈이면 바위, 평평하면 젖은 풀인 땅. 정점 색의 빨강이 1이면 진흙 길이고 0이면 풀이며, 초록이 1이면 턱과 금과 돌무더기가 드러난 맨바위산이다. 색의 알파가 2면 다 고인 물이다. 셰이더의 이름은 `SOIL`이다.
 pub const EARTH: u32 = 16;
 /// `PLAIN`의 `Instance::form`: `SCAN`과 같지만 비에 젖지 않는 인물.
 pub const DRY: u32 = 17;
