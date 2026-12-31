@@ -125,7 +125,7 @@ def pieces():
 
 
 def walls():
-    """허리 높이에서 자른 성의 벽. 속은 나무이고 겉에 돌의 줄눈을 새겨 회를 입혔다. 자른 낯은 도면처럼 붉은 분으로 칠하고 빗금을 그었다."""
+    """허리 높이에서 자른 성의 벽. 속은 나무이고 겉에 돌의 줄눈을 새겨 회를 입혔다. 자른 낯에는 도면처럼 붉은 분을 칠하고 빗금을 그었다. 분은 거의 닳았다."""
     m = []
     for p, q, k, ends in pieces():
         long = np.linalg.norm(q - p)
@@ -151,8 +151,8 @@ def walls():
                 f = out_ * s
                 m.append(big(block(1.0 if k == 0 else 0.5, 0.12, 0.5 if k == 0 else 1.0, "Plaster")).tint(*CREAM).move(e[0] - f[0] * 0.12, 1.0, e[1] - f[1] * 0.12))
         cap = block(long + (0 if any(ends) else THICK), 0.05, THICK + 0.02, "Oak") if k == 0 else block(THICK + 0.02, 0.05, long + (0 if any(ends) else THICK), "Oak")
-        cap = v.refine(big(cap, 2), 1.2).tint(0.86, 0.42, 0.30)
-        g.blend(cap, ease(0.1, 0.8, g.solid_noise(cap.p + (mid[0], 0, mid[1]), 0.8, 9010)) * 0.6, (1.12, 1.55, 1.7))  # 분이 닳아 나무가 비친 데
+        cap = v.refine(big(cap, 2), 1.2).tint(1.0, 0.74, 0.52)
+        g.blend(cap, ease(0.1, 0.8, g.solid_noise(cap.p + (mid[0], 0, mid[1]), 0.8, 9010)) * 0.7, (0.80, 0.42, 0.32))  # 분이 짙게 남은 데
         m.append(cap.move(mid[0], CUT + 0.0, mid[1]))
         for t in np.arange(0.3, long - 0.2, 0.42):  # 자른 낯의 빗금
             c = p + way * t
@@ -393,7 +393,7 @@ def curl(seed):
 
 
 def tower():
-    """남쪽 벽 밖에 선, 짓다 만 남탑. 비계가 세 단이고 단마다 붉은 실을 감았다. 원점은 탑의 가운데이고 북쪽(-z)이 성이다."""
+    """남쪽 벽 밖에 선, 짓다 만 남탑. 비계의 세 단이 다 부러졌고 단마다 감은 붉은 실도 끊겼다. 원점은 탑의 가운데이고 북쪽(-z)이 성이다."""
     r, m = 2.15, []
     path = g.arc(r, 0, 360)
     top = lambda s: 12.6 - 3.4 * ease(3.0, 9.0, s) + 0.8 * math.sin(s * 1.1)
@@ -409,15 +409,19 @@ def tower():
     corners = [(-3.1, -2.6), (3.1, -2.6), (3.1, 2.9), (-3.1, 2.9)]
     for x, z in corners:
         m.append(big(beam((x, 0, z), (x + g.dice.normal(0, 0.1), 16.2, z), 0.26, 0.26, "Oak", detail=1), 1.5))
-    for y in TIERS:
-        for (x0, z0), (x1, z1) in zip(corners, corners[1:] + corners[:1]):
+    for n, y in enumerate(TIERS):  # 단마다 한쪽이 부러져 내려앉았다
+        for k, ((x0, z0), (x1, z1)) in enumerate(zip(corners, corners[1:] + corners[:1])):
             d = np.array((x1 - x0, z1 - z0)) / math.hypot(x1 - x0, z1 - z0) * 0.5
+            inner = np.array((x0 + x1, z0 + z1)) * -0.055
+            if k == (n * 2 + 1) % 4:
+                for (xa, za), s_, far in (((x0, z0), 1, 0.42), ((x1, z1), -1, 0.30)):  # 부러진 도리와 널
+                    e = (xa + s_ * (x1 - x0) * far, y - 1.1 - 0.5 * far, za + s_ * (z1 - z0) * far)
+                    m += [big(beam((xa, y - 0.15, za), e, 0.20, 0.20, "Oak", detail=0), 1.5), big(beam((xa + inner[0], y, za + inner[1]), (e[0] + inner[0], e[1] + 0.3, e[2] + inner[1]), 0.40, 0.08, "Oak", detail=0), 2)]
+                continue
             m.append(big(beam((x0 - d[0], y - 0.15, z0 - d[1]), (x1 + d[0], y - 0.15, z1 + d[1]), 0.20, 0.20, "Oak", detail=0), 1.5))
             m.append(big(beam((x0, y - 3.9, z0), (x1, y - 0.3, z1), 0.14, 0.14, "Dark", detail=0), 1.5))
-        for z in (-2.45, 2.45, 2.85):
-            m.append(big(beam((-3.4, y, z), (3.4, y, z), 0.40, 0.08, "Oak", detail=0), 2))
-        m += [big(beam((x, y, -2.6), (x, y, 2.9), 0.40, 0.08, "Oak", detail=0), 2) for x in (-2.75, 2.75)]
-        # 단마다 한 바퀴 감아 매듭지은 실. 늘어진 끝이 밑의 단에 닿는다.
+            m += [big(beam((x0 + inner[0] * q, y, z0 + inner[1] * q), (x1 + inner[0] * q, y, z1 + inner[1] * q), 0.40, 0.08, "Oak", detail=0), 2) for q in (0.3, 1.4)]
+        # 단마다 한 바퀴 감아 매듭지은 실. 끊긴 끝이 늘어졌다.
         for k in range(5):
             m.append(loft.cord([(x * 1.05, y + 0.35 + 0.09 * k + 0.05 * math.sin(3 * i + k), z * 1.05) for i, (x, z) in enumerate(corners)], 0.045, True, 0.6).tint(1.0, 0.16, 0.10))
         x, z = corners[0]
@@ -433,7 +437,7 @@ def rim():
     m = []
     for k, r in enumerate((4.35, 5.25, 6.15)):
         for a in (-7.5, 7.5):
-            m.append(beam(keep.at(r, a - 7.4 / math.cos(0.13), -0.055), keep.at(r, a + 7.4 / math.cos(0.13), -0.055), 0.88, 0.11, "Dark" if (k + a > 8) else "Oak", (0, 1, 0), 1).tint(g.dice.uniform(0.75, 1.0)))
+            m.append(beam(keep.at(r, a - 7.4 / math.cos(0.13), -0.055), keep.at(r, a + 7.4 / math.cos(0.13), -0.055), 0.88, 0.11, "Oak", (0, 1, 0), 1).tint(*(g.dice.uniform(0.80, 1.0) * np.array((1.0, 0.88, 0.70)))))
     for r in (3.92, 6.60):
         q = np.linspace(-15, 15, 7)
         for a, c in zip(q, q[1:]):

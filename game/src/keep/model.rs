@@ -65,16 +65,18 @@ struct Frame {
     at: Vec3,
     rot: Quat,
     size: f32,
+    /// 작은 것은 거인의 눈에 한눈에 읽히게 조금 더 밝다.
+    tone: Vec3,
 }
 
-const WHOLE: Frame = Frame { at: HEART, rot: Quat::IDENTITY, size: 1.0 };
+const WHOLE: Frame = Frame { at: HEART, rot: Quat::IDENTITY, size: 1.0, tone: Vec3::new(1.25, 1.15, 1.0) };
 
 /// `n`번 탁자에 놓인 작은 성.
 fn mini(world: &World, n: usize, t: f32) -> Frame {
     let model = &world.level.floor.as_ref().expect("층 안이다").heart.model;
     let tilt = model.was.lerp(model.tilt, t);
     let rot = Quat::from_scaled_axis(Vec3::Y.cross(Vec3::new(tilt.x, 0.0, tilt.y)) * LEAN);
-    Frame { at: STUDIES[n] + Vec3::Y * PLINTH, rot, size: 1.0 / SCALE }
+    Frame { at: STUDIES[n] + Vec3::Y * PLINTH, rot, size: 1.0 / SCALE, tone: Vec3::new(1.9, 1.7, 1.4) }
 }
 
 impl Frame {
@@ -84,7 +86,7 @@ impl Frame {
     }
 
     fn put(&self, out: &mut Vec<Instance>, shape: Shape, at: Vec3, a: f32, size: Vec3) {
-        put(out, shape, self.spot(at), self.rot * Quat::from_rotation_y(a), size * self.size);
+        out.push(instance(shape, self.spot(at), self.rot * Quat::from_rotation_y(a), size * self.size, self.tone.extend(1.0), PLAIN));
     }
 }
 
@@ -111,7 +113,7 @@ fn castle(out: &mut Vec<Instance>, f: &Frame) {
 /// 대팻밥이 쌓인 자리. 방의 서쪽 끝에서 잰 x와 z다.
 const CURLS: [[f32; 2]; 9] = [[36.0, 15.8], [47.0, -15.6], [35.8, -10.6], [54.2, 15.6], [67.8, 14.4], [54.0, -15.8], [72.2, -15.8], [85.6, -14.8], [71.8, 9.6]];
 
-/// 도면실 한 벌: 바닥과 저울 마루, 받침, `gap`(각과 반폭)에 문이 난 둥근 벽, 천막.
+/// 도면실 한 벌: 바닥과 저울 마루, 받침, `gap`(각과 반각)에 문이 난 둥근 벽, 천막.
 fn room(out: &mut Vec<Instance>, at: Vec3, size: f32, gap: [f32; 2]) {
     let whole = Vec3::splat(size);
     for shape in [ModFloor, ModStand, ModTent] {
@@ -126,8 +128,8 @@ fn room(out: &mut Vec<Instance>, at: Vec3, size: f32, gap: [f32; 2]) {
         let shape = if north { ModDrawing } else { [ModShelf, ModDrawing, ModShelf, ModTools, ModShelf][k % 5] };
         put(out, shape, at, turn(a), whole);
     }
-    for s in [-1.0, 1.0] {
-        put(out, ModCurtain, at + turn(gap[0] + s * (gap[1] + 0.6)) * Vec3::X * 14.3 * size, turn(40.0 * s), whole);
+    for s in if gap[1] > 0.0 { &[-1.0, 1.0][..] } else { &[] } {
+        put(out, ModCurtain, at + turn(gap[0] + s * (gap[1] + 2.2)) * Vec3::X * 13.6 * size, turn(40.0 * s), whole * Vec3::new(0.8, 1.0, 0.8));
     }
 }
 
@@ -173,7 +175,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         }
     }
     slides(out, world);
-    marks(out, world, time);
+    marks(out, world, &frames, time);
     // 다 건너면 오르는 창살과, 그것을 끄는 사슬과 돌 추
     let (sill, inward) = exit();
     let up = floor_gate(world);
@@ -221,7 +223,7 @@ fn slides(out: &mut Vec<Instance>, world: &World) {
 }
 
 /// 무게를 실을 자리. 지금 막힌 문을 여는 데에만 옅은 빛이 숨 쉰다. 거인에게는 탁자의 테에, 혼자 모형 속에 선 사람에게는 바닥에 뜬다.
-fn marks(out: &mut Vec<Instance>, world: &World, time: f32) {
+fn marks(out: &mut Vec<Instance>, world: &World, frames: &[Frame], time: f32) {
     let floor = world.level.floor.as_ref().expect("층 안이다");
     let pulse = 0.55 + 0.25 * (time * 3.0).sin();
     for (i, p) in world.players.iter().enumerate() {
@@ -237,13 +239,21 @@ fn marks(out: &mut Vec<Instance>, world: &World, time: f32) {
             out.push(instance(Footmark, at + Vec3::new(side * 0.13 * wide, 0.05, side * 0.05 * wide), Quat::from_rotation_x(-FRAC_PI_2), size, Vec3::new(0.22, 0.13, 0.07).extend(1.0), PLAIN));
         }
         fx::floor(out, at + Vec3::Y * 0.06, wide, (hex(EMBER), pulse), (3, 0.0));
-        // 그 자리에서 막힌 물건으로, 비킬 쪽을 따라 톱밥이 흐른다.
+        // 막힌 물건이 비킬 쪽을 따라 톱밥이 흐른다. 탁자의 작은 성에서도 같다.
         let (from, way, _) = slider(k);
         for n in 0..6 {
             let part = (time * 0.45 + n as f32 / 6.0).fract();
-            fx::sprite(out, from + way * part + way.normalize() * 2.4 + Vec3::Y * 0.12, 0.35, (hex(SAW), 0.7 * (part * PI).sin()), (0, 0.0, 0.0));
+            let at = from + way * part + way.normalize() * 2.4 + Vec3::Y * 0.12;
+            // 작은 성에서는 멀리서도 보이게 크기만큼 줄이지 않는다.
+            frames.iter().for_each(|f| fx::sprite(out, f.spot(at), 0.35 * f.size.sqrt(), (hex(SAW), 0.7 * (part * PI).sin()), (0, 0.0, 0.0)));
         }
     }
+}
+
+/// `n`번 탁자 곁의 `at`에 선 사람을 거인으로 그려도 되는지. 문 곁에 섰거나 테의 동쪽과 서쪽 끝에 선 거인은 두 도면실의 천막에 묻힌다.
+fn towers(n: usize, at: Vec3) -> bool {
+    let tall = grown(n, at);
+    (at - STUDIES[n]).with_y(0.0).length() < 7.6 && STUDIES.iter().all(|s| (tall - *s).with_y(0.0).length() > 20.0)
 }
 
 /// `out[first..]`에 그린 `at`의 사람을 다른 크기로 한 번 더 그린다. 탁자의 테를 밟은 사람은 모형을 굽어보는 거인으로, 모형 속의 사람은 탁자 위의 작은 사람으로.
@@ -258,8 +268,7 @@ pub fn echo(out: &mut Vec<Instance>, first: usize, world: &World, at: Vec3) {
         }
     };
     if let Some(n) = study(at) {
-        // 문 곁에 선 사람까지 거인으로 그리면 도면실의 천막에 묻힌다.
-        if (at - STUDIES[n]).with_y(0.0).length() < 7.6 && world.players.iter().flatten().any(|p| tiny(p.pos)) {
+        if towers(n, at) && world.players.iter().flatten().any(|p| tiny(p.pos)) {
             copy(Mat4::from_scale_rotation_translation(Vec3::splat(SCALE), Quat::IDENTITY, grown(n, Vec3::ZERO)));
         }
     } else if tiny(at) {
@@ -286,21 +295,22 @@ pub fn mood(world: &World, _: f32, mood: &mut Mood, glows: &mut Vec<Lamp>) {
     mood.high *= Vec3::new(1.9, 1.7, 1.45);
     // 탁자마다 천막의 들보에 걸린 큰 등
     for (n, mid) in STUDIES.into_iter().enumerate() {
-        glows.push(Lamp { at: mid + Vec3::new(1.5, 7.5, 2.0), radius: 20.0, color: hex(0xffc58a) * 34.0, seed: n as f32 });
+        glows.push(Lamp { at: mid + Vec3::new(1.5, 7.5, 2.0), radius: 20.0, color: hex(0xffc58a) * 40.0, seed: n as f32 });
+        glows.push(Lamp { at: mid + Vec3::new(-0.6, 3.4, 2.4), radius: 8.0, color: hex(0xffd2a0) * 12.0, seed: 2.0 + n as f32 });
     }
     glows.push(Lamp { at: goal() + Vec3::new(-1.4, 0.2, 0.0), radius: 15.0, color: hex(EMBER) * 20.0, seed: 4.0 });
     // 모형 속은 거인의 방의 등과, 거인이 허리에 찬 등이 비춘다. 거인이 돌면 빛도 따라 돈다.
-    glows.push(Lamp { at: HEART + Vec3::new(-6.0, 30.0, 10.0), radius: 80.0, color: hex(0xffc58a) * 260.0, seed: 5.0 });
+    glows.push(Lamp { at: HEART + Vec3::new(-6.0, 30.0, 10.0), radius: 80.0, color: hex(0xffc58a) * 900.0, seed: 5.0 });
     for at in world.players.iter().flatten().map(|p| p.pos).chain(world.shade().map(|s| s.feet)) {
-        if let Some(n) = study(at) {
-            glows.push(Lamp { at: grown(n, at.with_y(0.9)), radius: 60.0, color: hex(0xffd9a0) * 130.0, seed: 6.0 });
+        if let Some(n) = study(at).filter(|&n| towers(n, at)) {
+            glows.push(Lamp { at: grown(n, at.with_y(0.9)), radius: 60.0, color: hex(0xffd9a0) * 200.0, seed: 6.0 });
         }
     }
 }
 
 /// 방의 구역 밖에 보이는 것. `decor`와 달리 방의 자리에서 잘리지 않는다. 모형을 두른 거인의 도면실이다.
 pub fn beyond(out: &mut Vec<Instance>) {
-    room(out, HEART - Vec3::Y * PLINTH * SCALE, SCALE, GAPS[0]);
+    room(out, HEART - Vec3::Y * PLINTH * SCALE, SCALE, [0.0; 2]);
 }
 
 /// `Event::Cue(8 * 3 + n)`의 소리.
@@ -383,7 +393,7 @@ mod tests {
     /// 탁자 위의 작은 사람과 물건은 큰 것과 같은 자리에 있고, 거인은 제가 밟은 쪽에 선다.
     #[test]
     fn both_sizes_agree() {
-        let f = Frame { at: STUDIES[0] + Vec3::Y * PLINTH, rot: Quat::IDENTITY, size: 1.0 / SCALE };
+        let f = Frame { at: STUDIES[0] + Vec3::Y * PLINTH, rot: Quat::IDENTITY, size: 1.0 / SCALE, tone: Vec3::ONE };
         for k in 0..5 {
             let (at, ..) = slider(k);
             assert!(grown(0, f.spot(at)).distance(at) < 0.01, "{k}");
