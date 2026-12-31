@@ -1407,6 +1407,26 @@ pub enum Shape {
     PorSill,
     // 저울 우물
     // 돌 켜는 통
+    DruBarrel,
+    DruTooth,
+    DruToothB,
+    DruShelf,
+    DruComb,
+    DruRail,
+    DruWeight,
+    DruCloth,
+    DruClothB,
+    DruSill,
+    DruStoneL,
+    DruStoneR,
+    DruChisel,
+    DruMaul,
+    DruPost,
+    DruShutter,
+    DruTrack,
+    DruStool,
+    DruStoolNew,
+    DruChips,
     // 당직 숙소
     // 종탑과 내리막
     SloRoof,

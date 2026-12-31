@@ -167,10 +167,9 @@ fn tower(out: &mut Vec<Instance>, room: usize) {
             // 회랑의 끝과 겹치는 데에서 두 겉이 다투지 않게 조금 띄운다.
             at(BelBridge, a, y + 0.02);
         }
-        match n {
-            2 | 3 => at(BelTongue, a, y),
-            4 => at(BelTongueB, a, y),
-            _ => {}
+        // 둘째와 셋째 다리의 안쪽은 도는 통의 이가 지난다.
+        if n == 4 {
+            at(BelTongueB, a, y);
         }
     }
     for k in 0..24 {
