@@ -3454,6 +3454,10 @@ fn soil(in: Varying, s: Surface, flat: vec3f, far: f32) -> Skin {
             if (skied() && scene.air[3].w > 0.0 && pool > 0.0) {
                 still = normalize(flat + drops(s.world.xz) * smoothstep(40.0, 8.0, far) * scene.air[3].w);
             }
+            if (in.uv.y > 0.5) {
+                // 높은 덮개의 틈에서 드문드문 떨어지는 물방울이 넓은 동그라미를 낸다.
+                still = normalize(flat + drops(s.world.xz * 0.22) * 0.16);
+            }
             let normal = normalize(mix(normalize(dirt.normal + (g.normal - flat) * 0.9), still, pool));
             out = Skin(mix(out.base, base * mix(1.0, 0.72, sunk), mud), normalize(mix(out.normal, normal, mud)), mix(out.rough, mix(0.75, 0.50, sunk), mud), pool * mud, mix(out.sheen, 0.60, mud));
         }
@@ -3517,7 +3521,7 @@ fn photo(in: Varying, s: Surface, at: Slopes, picture: vec3f, round: vec3f, view
     // 인물의 매끈한 눈알에서는 해가 흰 점으로 부서지므로 더 무디게 둔다.
     rough = clamp(mix(rough, max(rough, 0.75), smoothstep(12.0, 60.0, far)), select(select(0.12, 0.45, in.form == DRY), 0.38, leaf), 1.0);
     rough = mix(rough, 0.05, skin.pool);
-    base *= mix(1.0, 0.45, skin.pool);
+    base *= mix(1.0, 0.45, skin.pool) * select(1.0, 0.25, in.form == SOIL && in.uv.y > 0.5);
     let normal = skin.normal;
     var direct = dot(normal, scene.sun.xyz);
     if (in.form == SOIL) {
@@ -3559,6 +3563,12 @@ fn photo(in: Varying, s: Surface, at: Slopes, picture: vec3f, round: vec3f, view
     var above = sky(vec3f(mirror.x, max(mirror.y, 0.0), mirror.z)) * smoothstep(-0.25, 0.25, mirror.y);
     if (skin.pool > 0.0) {
         above = mix(above, outside(normalize(vec3f(mirror.x, max(mirror.y, 0.02), mirror.z))), skin.pool);
+    }
+    if (in.form == SOIL && in.uv.y > 0.5) {
+        // 덮개의 틈으로 드는 푸른 저녁빛이 비친다. 널 사이로 들어 결이 졌다.
+        let slats = noise(vec3f((in.world.xz + mirror.xz * 2.0) * vec2f(0.9, 0.35), 7.0));
+        above = vec3f(0.36, 0.43, 0.50) * mix(0.35, 1.2, smoothstep(0.25, 0.75, slats));
+        color += above * 0.12 + candle.spark * 0.8;
     }
     color += above * edge * mix(0.55 * skin.sheen, 1.0, skin.pool);
     if (in.form == DRY) {

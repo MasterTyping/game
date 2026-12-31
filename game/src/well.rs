@@ -7,7 +7,7 @@ use std::f32::consts::{PI, TAU};
 use glam::{Mat4, Quat, Vec3};
 use sim::World;
 use sim::castle::Place;
-use sim::well::{AXIS, BENCH, BUCKET, BUNK, FOOT, INNER, LANDING, LOGS, PILE, WIDE, CROWN, FALL, LEAF, POT, STALL, STOREY, RIM, SUN, TABLE, TAUT, WALL, balcony, lamps, peg, spot, turn};
+use sim::well::{AXIS, BENCH, BUCKET, BUNK, INNER, LANDING, LOGS, PILE, WIDE, CROWN, FALL, LEAF, POT, STALL, STOREY, RIM, SUN, TABLE, TAUT, WALL, balcony, lamps, peg, spot, turn};
 
 use crate::devices;
 use crate::hall::{Lamp, Mood};
@@ -55,6 +55,7 @@ const PARTS: &[(Shape, &str)] = &[
     (WellWashB, "WellWashB"),
     (WellBunk, "WellBunk"),
     (WellBench, "WellBench"),
+    (WellPool, "WellPool"),
     (WellWeight, "WellWeight"),
 ];
 const _: () = assert!(WellWeight as usize - WellWall0 as usize + 1 == PARTS.len());
@@ -142,14 +143,14 @@ fn lived(out: &mut Vec<Instance>) {
     put(out, WellBench, spot(WALL - 0.12, BENCH, 0.0), inward(BENCH), Vec3::ONE);
     put(out, RidgePile, spot(PILE[0], PILE[1], 0.0), inward(PILE[1]), Vec3::ONE);
     put(out, VilWoodpile, spot(LOGS[0], LOGS[1], 0.0), turn(LOGS[1]) * Quat::from_rotation_y(PI / 2.0), Vec3::ONE);
-    // 돌이 빠져 흙이 드러난 데마다 물이 고였다. 한 장을 흙보다 조금 높이 깔아 돌보다 낮은 데에만 비친다.
-    out.push(Instance { form: EARTH, ..instance(Cylinder, AXIS - Vec3::Y * 0.086, Quat::IDENTITY, Vec3::new(2.0 * WALL, 0.07, 2.0 * WALL), Vec3::ONE.extend(2.0), PLAIN) });
     // 널길의 안쪽 들보에 걸어 말리는 그물
     for a in [66.0, -72.0] {
         out.push(instance(LoftScreen, spot(13.35, a, walk(a) - 0.62), inward(a), Vec3::new(1.0, 0.85, 1.0), Vec3::splat(1.35).extend(1.0), PLAIN));
     }
     for (n, a) in SPOUTS.into_iter().enumerate() {
         put(out, VilBarrel, spot(16.8, a, 0.0), Quat::from_rotation_y(n as f32 * 1.7), Vec3::ONE);
+        // 통이 넘쳐 앞의 바닥에 고인 물. 높은 돌은 물 위로 드러난다.
+        out.push(Instance { form: EARTH, ..instance(WellPool, spot(15.2, a, 0.05), inward(a + 180.0 * (n % 2) as f32), Vec3::new(1.0 + 0.12 * n as f32, 1.0, 1.0), Vec3::ONE.extend(2.0), PLAIN) });
         // 홈통이 새는 둘레는 늘 젖어 담쟁이와 고사리가 벽을 탄다.
         for k in 0..7u32 {
             let luck = |m: u32| random(n as u32 * 61 + k * 13 + m + 16100);
@@ -161,13 +162,16 @@ fn lived(out: &mut Vec<Instance>) {
             put(out, VilWeeds, spot(17.1 - 0.5 * luck(0), a + 11.0 * (luck(1) - 0.5), 0.0), Quat::from_rotation_y(luck(2) * TAU), Vec3::splat(0.40 + 0.35 * luck(3)));
         }
     }
-    // 돌계단의 옆도 비에 젖는다. 디딤돌보다 낮은 데까지만 오른다.
-    for k in 0..22u32 {
-        let luck = |m: u32| random(k * 17 + m + 17300);
-        let a = 26.0 + 80.0 * luck(0);
-        let size = (0.9 + 1.1 * luck(1)).min((FOOT - a) / (FOOT - WIDE) * STOREY * 0.42);
-        let a = if k % 2 == 0 { a } else { -a };
-        put(out, VilIvy, spot(INNER[0] - INNER[1] - 0.10, a, 0.0), inward(a), Vec3::new(size, size, 1.0));
+    // 돌계단 옆의 담쟁이 두 그루. 볕이 드는 두 데에서만 뿌리에서 벌어져 디딤돌 밑까지 타고 오른다.
+    for (root, tall, n) in [(39.0f32, 4.6, 8u32), (-67.0, 2.6, 5)] {
+        for k in 0..n {
+            let luck = |m: u32| random(root.to_bits() % 97 * 31 + k * 17 + m + 17300);
+            let high = k as f32 / n as f32;
+            let size = 1.15 - 0.45 * high + 0.35 * luck(0);
+            let a = root + (3.0 + 17.0 * high) * (luck(1) - 0.35);
+            let lean = Quat::from_rotation_z((luck(2) - 0.5) * 1.1);
+            put(out, VilIvy, spot(INNER[0] - INNER[1] - 0.16 - 0.03 * luck(3), a, tall * high * (0.75 + 0.25 * luck(4))), inward(a) * lean, Vec3::new(if k % 2 == 0 { size } else { -size }, size, 1.0));
+        }
     }
 }
 

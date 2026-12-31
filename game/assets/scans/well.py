@@ -320,7 +320,7 @@ def flight(side):
     for q in (r - half + 0.12, r + half - 0.12):
         for k, (h, w) in enumerate(((0.35, 0.62), (0.98, 0.56), (1.32, 0.74))):
             out.append(hung(stone(w, 0.68 if k < 2 else 0.22, w, 90, 0.04, 0.14, 8), side * (FOOT + 1.2), h, q))
-    return aged(join(out), 940 + side, moss=0.7, far=0.9, rays=12, streak=0.7).move(0, -4, 0)
+    return join([aged(join(out), 940 + side, moss=0.7, far=0.9, rays=12, streak=0.7), skirt(side, True), skirt(side, False)]).move(0, -4, 0)
 
 
 def walk(side):
@@ -555,14 +555,15 @@ ORIELS = ((37, 15.6, 3.6), (-46, 16.6, 3.0), (128, 21.4, 3.4), (-124, 20.2, 3.8)
 WARM = ((75, 21), (110, 27), (-130, 25), (28, 4.5), (-28, 4.5), (152, 4.5), (-150, 5), (-35, 34))
 LOFTS = ((31, 24), (-31, 24), (150, 32), (-150, 32))
 PIPES = (60, -64, 118, -112, 163)  # 덮개에 떨어진 빗물을 땅의 물통까지 내리는 홈통
-# 회를 바른 데: 각의 처음과 끝, 높이의 처음과 끝. 사람이 자고 일하는 데의 벽은 습기를 막느라 발랐다
-COATS = ((18, 126, -0.5, 6.4), (-126, -18, -0.5, 5.6), (124, 174, -0.5, 7.0), (186, 236, -0.5, 6.6), (-19, 19, -0.5, 7.4), (-24, 22, 7.8, 14.6), (24, 62, 10.5, 15.5), (-72, -26, 11.0, 16.0), (160, 210, 15.0, 22.0), (50, 98, 16.5, 26.0), (98, 150, 17.5, 23.0), (100, 130, 24.0, 31.5), (-148, -110, 17.5, 30.0), (-68, -24, 21.5, 26.5), (-40, 40, 23.4, 30.0), (138, 222, 31.4, 37.5))
+# 회를 바른 데: 각의 처음과 끝, 높이의 처음과 끝. 사람이 자고 일하는 데의 벽은 습기를 막느라 발랐다. 맨 위의 것은 첫 도편수 때 바르고 다시 손대지 않았다
+COATS = ((18, 126, -0.5, 6.4), (-126, -18, -0.5, 5.6), (124, 174, -0.5, 7.0), (186, 236, -0.5, 6.6), (-19, 19, -0.5, 7.4), (-24, 22, 7.8, 14.6), (24, 62, 10.5, 15.5), (-72, -26, 11.0, 16.0), (160, 210, 15.0, 22.0), (50, 98, 16.5, 26.0), (98, 150, 17.5, 23.0), (100, 130, 24.0, 31.5), (-148, -110, 17.5, 30.0), (-68, -24, 21.5, 26.5), (-40, 40, 23.4, 30.0), (138, 222, 31.4, 37.5),
+         (-27, 21, 15.6, 22.6), (44, 128, 33.0, 38.5), (-150, -58, 31.5, 37.0), (-52, 30, 33.0, 38.0), (30, 118, 40.5, 46.0), (128, 206, 39.5, 45.5), (-140, -66, 39.5, 46.0), (-60, 18, 41.0, 46.5))
 
 
 def coat():
     """돌벽에 바른 헌 회. 가장자리는 벽 속으로 잦아들어 돌이 고르지 않게 드러난다."""
     da, dy = 1.0, 0.32
-    a, y = np.meshgrid(np.arange(0, 360 + da / 2, da), np.arange(-0.3, 40, dy), indexing="ij")
+    a, y = np.meshgrid(np.arange(0, 360 + da / 2, da), np.arange(-0.3, 47, dy), indexing="ij")
     off = lambda q: (a - q + 180) % 360 - 180
     p = at(WALL, a, y)
     f = np.full(a.shape, -9.0)
@@ -580,12 +581,32 @@ def coat():
     r = WALL + 0.10 - 0.24 * k - 0.025 * g.solid_noise(p, 0.9, 992)
     p = at(1, a, 0) * r[..., None]
     p[..., 1] = y
+    return limed(p, a, f, WALL).move(0, -24, 0)
+
+
+def skirt(side, inner):
+    """돌계단의 옆에 바른 회. 마당을 보는 벽이라 함께 발랐다. 디딤돌 밑까지만 오른다."""
+    a, y = np.meshgrid(np.linspace(WIDE - 1, FOOT + 1, 90), np.arange(-0.3, STOREY, 0.32), indexing="ij")
+    way, r = (-1, INNER[0] - INNER[1]) if inner else (1, INNER[0] + INNER[1])
+    up = STOREY * (FOOT - a) / (FOOT - WIDE)
+    p = at(r, side * a, y)
+    f = np.minimum(np.minimum((a - WIDE + 1) * r / 57.3, y + 0.9), up - y - 0.1)
+    f = np.minimum(f, 1.2) + 1.3 * g.solid_noise(p, 0.42, 981) + 0.6 * g.solid_noise(p, 1.3, 982) + 0.05
+    f = np.minimum(f, 3 * (up - y - 0.25))
+    p = at(1, side * a, 0) * (r + way * (0.24 * ease(0.0, 0.45, f) - 0.10))[..., None]
+    p[..., 1] = y
+    return limed(p, side * a, f, r, inner)
+
+
+def limed(p, a, f, r, inward=True):
+    """각 `a`와 높이로 짠 그물 `p`에서 `f`가 0보다 큰 데에 바른 헌 회. 얼룩과 물때와 밑의 이끼가 들었다."""
+    y = p[..., 1]
     n, m_ = a.shape
     k = lambda i, j: i * m_ + j
     show = np.maximum.reduce([f[:-1, :-1], f[1:, :-1], f[:-1, 1:], f[1:, 1:]]) > -0.05
-    uv = np.stack([a * WALL / 57.3 / 5.2 + 0.06 * noise(a * 0.11, y * 0.35 + 9, 997), -y / 5.2 + 0.06 * noise(a * 0.11 + 7, y * 0.35, 998)], -1).reshape(-1, 2)
+    uv = np.stack([a * r / 57.3 / 5.2 + 0.06 * noise(a * 0.11, y * 0.35 + 9, 997), -y / 5.2 + 0.06 * noise(a * 0.11 + 7, y * 0.35, 998)], -1).reshape(-1, 2)
     m = smooth(quads(p.reshape(-1, 3), [(k(i, j), k(i + 1, j), k(i + 1, j + 1), k(i, j + 1)) for i, j in zip(*np.nonzero(show))], "Plaster", uv), 80)
-    if (m.n[:, 0] * m.p[:, 0] * (1, 0, 1)).sum() > 0:  # 겉이 가운데를 본다
+    if ((m.n[:, 0] * m.p[:, 0] * (1, 0, 1)).sum() > 0) == inward:  # 겉이 가운데를 보거나 등진다
         m = v.Mesh(m.p[:, ::-1], -m.n[:, ::-1], m.u[:, ::-1], m.m, m.c[:, ::-1])
     h = m.p[..., 1]
     wide, some = g.solid_noise(m.p, 0.12, 993), g.solid_noise(m.p, 0.5, 994)
@@ -598,7 +619,7 @@ def coat():
         g.blend(m, ease(1.1, 0.1, d + 0.5 * some) * 0.8, (0.42, 0.46, 0.33))
     g.blend(m, ease(1.6, 0.0, h + 1.3 * some) * 0.8, (0.52, 0.58, 0.36))
     m.c = np.clip(m.c, 0, 1)
-    return m.move(0, -24, 0)
+    return m
 
 
 def sheet(x0, x1, y0, y1, tone=(1, 1, 1), z=0.0, size=0.7):
@@ -848,6 +869,16 @@ def bench():
     return aged(v.refine(join(out), 0.7), 1420, moss=0.1, far=0.5, rays=12, dark=0.3, streak=0.2)
 
 
+def pool():
+    """통에서 넘쳐 고인 물 한 장. 물가는 들쭉날쭉하고 돌 틈으로 잦아든다."""
+    n, rings = 56, (0.0, 0.5, 0.86, 1.0)
+    q = np.arange(n) * TAU / n
+    shore = 1 + 0.40 * noise(np.cos(q) * 1.1 + 3, np.sin(q) * 1.1, 985) + 0.12 * noise(np.cos(q) * 3.4, np.sin(q) * 3.4 + 5, 986)
+    p = np.array([(1.75 * k * s * math.cos(t), -0.07 * (k == 1.0), 0.95 * k * s * math.sin(t)) for k in rings for t, s in zip(q, shore)])
+    faces = [(i * n + j, i * n + (j + 1) % n, (i + 1) * n + (j + 1) % n, (i + 1) * n + j) for i in range(len(rings) - 1) for j in range(n)]
+    return smooth(quads(p, faces, "Rubble", p[:, [0, 2]]), 60)
+
+
 def weight():
     """두레박의 추. 널받침에 얹은 막돌 네 덩이를 쇠고리에 맸다. 원점은 고리다."""
     out = [v.hoop(0.14, 0.04).move(0, 0, 0)]
@@ -1042,7 +1073,7 @@ MODELS = {
     "WellCrown": crown, "WellCover": leaf, "WellTable": table, "WellBowl": bowl, "WellFull": lambda: bowl(True), "WellStall": stall, "WellStack": stack,
     "CastleSouth": lambda: far(turret(2.6, False), 81), "CastleNorth": lambda: far(turret(-2.6, True), 82), "CastleNave": lambda: far(nave(), 83), "CastleCrane": crane, "CastleLights": lights,
     **{f"WellLife{n}": (lambda a=90 * n: life(a)) for n in range(4)},
-    "WellPanes": panes, "WellCoat": coat, "WellWashA": lambda: wash(0), "WellWashB": lambda: wash(1), "WellBunk": bunk, "WellBench": bench, "WellWeight": weight,
+    "WellPanes": panes, "WellCoat": coat, "WellWashA": lambda: wash(0), "WellWashB": lambda: wash(1), "WellBunk": bunk, "WellBench": bench, "WellPool": pool, "WellWeight": weight,
 }
 
 
