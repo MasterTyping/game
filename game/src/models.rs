@@ -824,7 +824,7 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
                 match h.seed() {
                     Some(seed) => {
                         let first = out.len();
-                        if floor.place != Place::Belfry || !belfry::dial::prop(out, &seed, seed.pos + high, time) {
+                        if floor.place != Place::Belfry || !belfry::dial::prop(out, &seed, seed.pos + high, time, false) {
                             made(out, &seed, seed.pos + high, time, middle);
                         }
                         if let Some(hand) = puppet.threw(h.ticks) {
@@ -844,7 +844,7 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
         } else if sim::garden::nest::net(prop) && let Some(boss) = &floor.boss {
             let hand = puppet.hand(troupe, boss, t).unwrap_or(boss.pos);
             garden::nest::bundle(out, prop, at, (boss, hand), &floor.stage, t);
-        } else if floor.place != Place::Belfry || !belfry::dial::prop(out, prop, at, time) {
+        } else if floor.place != Place::Belfry || !belfry::dial::prop(out, prop, at, time, floor.boss.as_ref().is_some_and(|b| b.dazed > 0)) {
             made(out, prop, at, time, middle);
         }
     }

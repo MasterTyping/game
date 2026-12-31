@@ -894,6 +894,10 @@ impl App {
         if first == 1 && views.len() == 1 {
             heroes.swap(0, 1);
         }
+        if belfry::dial::bursting(&self.world) {
+            // 종이 터지는 순간에는 기둥을 비우지 않는다.
+            heroes.iter_mut().for_each(|h| h.w = 0.0);
+        }
         // 연출이 이어지는 동안에는 두 틱 사이도 흐른다.
         let idle = (self.idle as f32 + if self.world.menu.is_none() { between - t } else { 0.0 }) * DT;
         let time = (self.world.tick as f32 + t) * DT + idle;

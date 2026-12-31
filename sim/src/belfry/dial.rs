@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 use glam::Vec3;
 
 use super::{AXIS, DIAL, IN, SPANS, line, turn};
+use crate::arena::Stage;
 use crate::boss::{Arena, Beat, Boss, HazardKind, PropKind};
 use crate::camera::{Shot, View, Way};
 use crate::castle::Place;
@@ -51,16 +52,16 @@ pub const TALLY: u32 = CALL + GAP * 3 + STOKE + BURN + 24;
 /// 당목이 선 한가운데. 타지 않지만 그의 몸이 있다.
 pub const HOLE: f32 = 1.6;
 
-/// 단계마다 하는 동작들. 새로 보이는 것이 맨 앞이다. 판을 조인 다음은 늘 들이받기라, 기둥에 박으면 짝이 판을 뜯을 틈이 난다.
+/// 단계마다 하는 동작들. 새로 보이는 것이 맨 앞이다. 판을 조인 다음은 늘 들이받기라, 기둥에 박으면 짝이 판을 뜯을 틈이 난다. 놓쳐도 한 동작 걸러 다시 들이받는다.
 pub(crate) const PHASES: [&[Beat]; 10] = [
     &[&[(act::CHARGE, 1)], &[(act::HOP, 1)], &[(act::CHARGE, 2)], &[(act::SPIT, 1)], &[(act::HOP, 1)], &[(act::DIZZY, 1)]],
     &[&[(act::TONGUE, 1)], &[(act::CHARGE, 2)], &[(act::HOP, 1)], &[(act::TONGUE, 2)], &[(act::SPIT, 1)], &[(act::DIZZY, 1)]],
     &[&[(act::BOMBS, 1)], &[(act::CHARGE, 2)], &[(act::HOP, 2)], &[(act::TONGUE, 1)], &[(act::BOMBS, 1)], &[(act::DIZZY, 1)]],
     &[&[(act::CLAD, 1)], &[(act::CHARGE, 2)], &[(act::SPIT, 2)], &[(act::CHARGE, 2)], &[(act::TONGUE, 2)], &[(act::DIZZY, 1)]],
-    &[&[(act::PENDULUM, 1)], &[(act::SPIT, 1), (act::PENDULUM, 1)], &[(act::CLAD, 1)], &[(act::CHARGE, 2)], &[(act::HOP, 2)], &[(act::BOMBS, 1)]],
+    &[&[(act::PENDULUM, 1)], &[(act::SPIT, 1), (act::PENDULUM, 1)], &[(act::CLAD, 1)], &[(act::CHARGE, 2)], &[(act::HOP, 2)], &[(act::CHARGE, 2)]],
     &[&[(act::CHARGE, 2), (act::BOMBS, 1)], &[(act::BOMBS, 1), (act::PENDULUM, 1)], &[(act::CLAD, 1)], &[(act::CHARGE, 2)], &[(act::DIZZY, 1)]],
     // 바깥 네 조각이 떨어지고 바늘이 다리가 된다.
-    &[&[(act::GEARS, 1)], &[(act::TONGUE, 1), (act::GEARS, 1)], &[(act::HOP, 2)], &[(act::CLAD, 1)], &[(act::CHARGE, 2)], &[(act::BOMBS, 2)], &[(act::DIZZY, 1)]],
+    &[&[(act::GEARS, 1)], &[(act::TONGUE, 1), (act::GEARS, 1)], &[(act::HOP, 2)], &[(act::CLAD, 1)], &[(act::CHARGE, 2)], &[(act::BOMBS, 1)], &[(act::CHARGE, 2)]],
     &[&[(COUNT, 1)], &[(act::CHARGE, 3)], &[(act::SPIT, 2)], &[(act::HOP, 2)], &[(act::GEARS, 1)], &[(COUNT, 1)], &[(act::TONGUE, 2)]],
     &[&[(act::CHARGE, 2), (act::PENDULUM, 1)], &[(act::CLAD, 1)], &[(act::CHARGE, 2)], &[(COUNT, 1)], &[(act::BOMBS, 2)], &[(act::TONGUE, 2)]],
     // 두 번째로 세다가 다섯에서 말이 끊긴다.
@@ -168,20 +169,6 @@ fn count(b: &mut Boss, a: &mut Arena) {
     }
 }
 
-/// 디딘 고리가 도는 만큼 실려 간다. 박힌 기둥과 발밑의 돌에서 미끄러지지 않는다.
-fn ride(b: &mut Boss, a: &Arena) {
-    let center = a.stage.center.unwrap_or_default();
-    let out = (b.pos - center).with_y(0.0);
-    let turn = match out.length() {
-        r if r > face::INNER => face::TURN[1],
-        r if r > face::HUB => face::TURN[0],
-        _ => return,
-    };
-    let turn = glam::Quat::from_rotation_y(turn * crate::DT);
-    b.pos = (center + turn * out).with_y(b.pos.y);
-    b.facing = turn * b.facing;
-}
-
 /// 들이받으려던 기둥에 모자랄 때 더 내딛는 거리.
 pub(crate) const STRETCH: f32 = 2.5;
 /// 첫 단계에서 기둥 쪽으로 고개를 돌리는 한계(코사인). 35도다.
@@ -199,8 +186,9 @@ fn steer(b: &mut Boss, a: &Arena) {
     let short = |p: Vec3| (p - b.pos).with_y(0.0).length() - face::PILLAR[1] - 1.8 - left;
     let ahead = |p: &&(Vec3, f32)| way(p.0).dot(b.facing) > 0.9 && b.facing.cross(p.0 - b.pos).y.abs() < p.1 + 1.5 && short(p.0) < STRETCH;
     if let Some(post) = a.stage.posts.iter().find(ahead).filter(|_| ready == 1.0) {
-        b.ticks -= u32::from(short(post.0) > 0.0);
         b.facing = way(post.0);
+        // 이미 달리고 있고 닿을 길이 있을 때만 내딛는다. 땅이 끊겨 못 가는데 때를 늦추면 끝에서 헛걸음만 한다.
+        b.ticks -= u32::from(left < clock::RUN && short(post.0) > 0.0 && clock::lane(b, a.stage, b.pos).1);
         return;
     }
     if !crash {
@@ -216,6 +204,39 @@ fn steer(b: &mut Boss, a: &Arena) {
         let post = a.stage.posts[n].0;
         let was = center + glam::Quat::from_rotation_y(-face::TURN[1] * crate::DT) * (post - center);
         b.facing = glam::Quat::from_rotation_arc(way(was), way(post)) * b.facing;
+    }
+}
+
+/// 솟은 고리에 둘러싸인 가운데 판에 있는지.
+fn sunk(b: &Boss, a: &Arena) -> bool {
+    face::RAISED.contains(&a.stage.phase) && (b.pos - a.stage.center.unwrap_or_default()).with_y(0.0).length() < face::HUB
+}
+
+/// 앞이 턱이나 낭떠러지면 달리기를 그치고 발을 버틴다. 박히는 것은 종 기둥뿐이다.
+fn brake(b: &mut Boss, a: &Arena) {
+    let (ready, left) = clock::charge(b);
+    let next = b.pos + b.facing * 0.5;
+    if ready < 1.0 || left == 0.0 || a.stage.post(next, 1.5).is_some() || !clock::blocked(a.stage, b.pos, b.facing) && a.stage.inside(next, 1.5) {
+        return;
+    }
+    while clock::charge(b).1 > 0.0 {
+        b.ticks += 1;
+    }
+}
+
+/// 뛰어 내릴 자리를 고친다. 가운데에서는 솟은 고리 위로 오르되 사람을 비키고, 종 기둥에는 겹쳐 내리지 않는다.
+fn perch(b: &mut Boss, a: &Arena) {
+    if sunk(b, a) {
+        let center = a.stage.center.unwrap_or_default();
+        let way = (a.nearest(b.pos) - center).with_y(0.0).normalize_or(b.facing);
+        let spots = [0.0, 40.0, -40.0, 80.0, -80.0, 120.0].map(|by| center + turn(by) * way * 12.5);
+        let free = |at: &Vec3| a.prey.iter().all(|p| (p - at).with_y(0.0).length() > 4.5);
+        let at = spots.into_iter().find(free).unwrap_or(spots[5]);
+        b.mark = a.stage.land(at + Vec3::Y * 4.0, 2.0);
+    }
+    if let Some(n) = a.stage.post(b.mark, 1.5) {
+        let post = a.stage.posts[n].0;
+        b.mark = a.stage.land(post.with_y(b.pos.y) + (b.pos - post).with_y(0.0).normalize_or(b.facing) * 5.0, 2.0);
     }
 }
 
@@ -241,14 +262,29 @@ fn perform(b: &mut Boss, a: &mut Arena) {
         }
         return;
     }
-    if !matches!(b.act, act::HOP | act::CHARGE | act::TONGUE) {
-        ride(b, a);
-    }
     if b.act == act::CHARGE && b.dazed == 0 {
-        steer(b, a);
+        if b.ticks == 1 && b.chain.is_none() && sunk(b, a) {
+            // 솟은 고리에 둘러싸여 있으면 고리 위로 먼저 뛰어올라, 기둥이 보이는 데서 들이받는다.
+            b.act(act::HOP);
+            b.over.clear();
+            (b.level, b.beat) = (1, b.beat.saturating_sub(1));
+        } else {
+            steer(b, a);
+            brake(b, a);
+        }
     }
     let from = b.pos;
+    // 판을 조인 동안에는 종을 지키느라 종 곁의 사람부터 쫓는다. 하나가 기둥에서 꾀고 하나가 발판을 맡을 수 있다.
+    let bell = |p: &Vec3| a.stage.post(*p, 4.0).is_some();
+    let ringer = a.prey.iter().copied().find(bell).filter(|_| b.guard && matches!(b.act, act::SIT | act::CHARGE | act::HOP));
+    let prey = ringer.map(|p| std::mem::replace(&mut a.prey, vec![p]));
     clock::attack(b, a);
+    if let Some(prey) = prey {
+        a.prey = prey;
+    }
+    if b.act == act::HOP && b.ticks < act::LEAP {
+        perch(b, a);
+    }
     if b.act == act::SIT {
         // 큰 몸은 미끄러지지 않는다. 뛰던 틱의 반쯤만 나아가고 발은 땅에 둔다.
         let ground = a.stage.land(b.pos, 0.0).y + clock::SIT;
@@ -265,8 +301,15 @@ pub(crate) fn slump(b: &mut Boss, a: &mut Arena) {
         b.shown += 1;
         b.beat = b.shown - 1;
     }
-    ride(b, a);
+    // 기둥에 박힌 동안은 들이받던 채다. 그림이 이것을 보고 매달린 자세로 그린다.
+    let hung = b.act == act::CHARGE && b.dazed > 1 && a.stage.post(b.pos, NEAR - face::PILLAR[1]).is_some();
+    if hung {
+        b.act = act::SIT;
+    }
     clock::slump(b, a);
+    if hung {
+        b.act = act::CHARGE;
+    }
     a.hazards.retain(|h| h.kind != HazardKind::Flame);
     if stuck && a.count(PropKind::Plate) > 0 {
         if a.props.iter().any(|p| p.kind == PropKind::Plate && p.down > 0) {
@@ -274,6 +317,13 @@ pub(crate) fn slump(b: &mut Boss, a: &mut Arena) {
         }
         clock::armor(b, a);
     }
+}
+
+/// 종 기둥으로 달리거나 박혀 있으면, 그 줄을 옆에서 보는 쪽. `now`에서 덜 도는 쪽이다.
+pub(crate) fn beside(b: &Boss, stage: &Stage, now: Vec3) -> Option<Vec3> {
+    let hits = b.act == act::CHARGE && (b.dazed > 0 || clock::charge(b).0 > 0.0 && clock::charge(b).1 > 0.0 && clock::lane(b, stage, b.pos).1);
+    let side = b.facing.cross(Vec3::Y);
+    hits.then(|| if side.dot(now) < 0.0 { -side } else { side })
 }
 
 /// 자동 입력이 싸우며 할 일. 부른 쪽에서 나와 부르지 못한 쪽으로 간다.
@@ -286,6 +336,14 @@ pub(crate) fn aid(w: &World, i: usize, boss: &Boss) -> Option<(Vec3, bool)> {
         let free = (0..72).map(|k| center + turn(k as f32 * 5.0) * Vec3::X * far).filter(|&at| !hot(at) && [4, 5].iter().any(|&n| super::between(sextant(boss, n), super::polar(DIAL, at)[1]) < 18.0));
         return free.min_by(|a, b| a.distance(p.pos).total_cmp(&b.distance(p.pos))).map(|at| (at.with_y(p.pos.y), false)).filter(|(at, _)| hot(p.pos) || (*at - p.pos).with_y(0.0).length() > 3.0);
     }
+    // 청동판을 조였으면 기둥 뒤에 서서 들이받기를 기다린다. 둘이면 2P가 꾄다.
+    if boss.guard && boss.dazed == 0 && !matches!(boss.act, act::CHARGE | act::GEARS) && (w.solo() || i == 1) && !floor.props.iter().any(|q| q.kind == PropKind::Gear) {
+        let near = floor.stage.posts.iter().map(|t| t.0).min_by(|a, b| a.distance(p.pos).total_cmp(&b.distance(p.pos)))?;
+        let at = near + (near - boss.pos).with_y(0.0).normalize_or(Vec3::X) * 3.0;
+        if (at - p.pos).with_y(0.0).length() > 1.5 {
+            return Some((at, false));
+        }
+    }
     clock::aid(w, i, boss)
 }
 
@@ -294,6 +352,16 @@ pub(crate) fn step(w: &mut World) {
     let tick = w.tick;
     let floor = w.level.floor_mut();
     let Some(b) = floor.boss.clone() else { return };
+    // 망치로 판을 치며 세는 동안에는 판이 멎는다. 고른 쪽에 서 있으면 실려 나가지 않는다. 이기면 일이 끝나 멎는다.
+    floor.stage.still = b.hp <= 0.0 || b.awake && b.dazed == 0 && b.act == COUNT && b.ticks >= CALL;
+    if b.hp <= 0.0 && let Some(center) = floor.stage.center {
+        // 홈에 걸쳐 무릎을 꿇지 않게 가까운 바닥으로 옮긴다.
+        let out = (b.pos - center).with_y(0.0);
+        let edge = [face::HUB, face::INNER].into_iter().map(|e| out.length() - e).find(|by| by.abs() < 2.0);
+        if let (Some(by), Some(b)) = (edge, &mut floor.boss) {
+            b.pos += out.normalize_or(Vec3::X) * (2.0 - by.abs()).min(0.05) * by.signum();
+        }
+    }
     let (stage, works) = (&floor.stage, &mut floor.belfry.dial);
     let mut cues: Vec<(u8, Vec3)> = vec![];
     if !b.awake {
@@ -404,7 +472,7 @@ mod tests {
     fn every_phase_shows_its_new_move_and_the_first_bell_rings_early() {
         for who in ALL {
             let mut w = arena(Place::Belfry, 0, who);
-            let (mut seen, mut ticks, mut hits, mut torn, mut rung) = (vec![vec![]; 10], [0; 10], [0; 10], 0, None);
+            let (mut seen, mut ticks, mut hits, mut torn, mut rung) = (vec![vec![]; 10], [0; 10], [0; 10], [0; 2], None);
             while boss(&mut w).hp > 0.0 {
                 let b = boss(&mut w).clone();
                 let phase = b.phase as usize;
@@ -413,17 +481,17 @@ mod tests {
                 let hp = w.heroes.each_ref().map(|h| h.hp);
                 w.step([w.bot(0), w.bot(1)]);
                 hits[phase] += (0..2).filter(|&i| w.heroes[i].hp < hp[i] - 5.0).count();
-                torn += w.notices.iter().filter(|n| n.tick + 1 == w.tick && n.event == Event::Cue(47)).count();
+                torn[usize::from(b.dazed > 0)] += w.notices.iter().filter(|n| n.tick + 1 == w.tick && n.event == Event::Cue(47)).count();
                 if w.level.floor_mut().belfry.rung && rung.is_none() {
                     rung = Some(phase);
                 }
                 assert!(w.tick < FIGHT, "{who:?} {phase}");
             }
-            println!("{who:?} 단계마다 {:?}초, 맞음 {hits:?}, 뜯은 판 {torn}, 첫 종 {rung:?}단계", ticks.map(|t| t / 60));
+            println!("{who:?} 단계마다 {:?}초, 맞음 {hits:?}, 뜯은 판(그냥, 박힌 동안) {torn:?}, 첫 종 {rung:?}단계", ticks.map(|t| t / 60));
             for (n, beats) in PHASES.iter().enumerate() {
                 assert!(seen[n].contains(&beats[0][0].0), "{who:?} {n}");
             }
-            assert!(rung <= Some(1) && rung.is_some() && torn > 0, "{who:?} {rung:?} {torn}");
+            assert!(rung <= Some(1) && rung.is_some() && torn[1] > 0, "{who:?} {rung:?} {torn:?}");
         }
     }
 
@@ -460,6 +528,26 @@ mod tests {
             assert!(torn.is_some() && boss(&mut w).open(), "{who:?}");
             assert!(w.notices.iter().any(|n| n.event == Event::Cue(47)));
         }
+    }
+
+    /// 판을 조였으면 가까운 짝을 두고 종 곁에 선 사람에게 들이받는다.
+    #[test]
+    fn clad_he_goes_for_the_one_by_the_bell() {
+        let mut w = duel(&[0, 1], 3, act::CLAD);
+        (0..80).for_each(|_| w.step(IDLE));
+        let post = w.level.floor_mut().stage.posts[0].0;
+        let way = (post - AXIS[DIAL]).with_y(0.0).normalize();
+        boss(&mut w).pos = w.level.floor_mut().stage.land(post - way * 10.0 + Vec3::Y * 3.0, 1.0) + Vec3::Y * clock::SIT;
+        boss(&mut w).act(act::CHARGE);
+        for _ in 0..30 {
+            let (at, post) = (boss(&mut w).pos, w.level.floor_mut().stage.posts[0].0);
+            let near = w.level.floor_mut().stage.land(at - way * 4.0, 1.0);
+            put(&mut w, 0, near);
+            put(&mut w, 1, post + way * 3.0);
+            w.step(IDLE);
+        }
+        let b = boss(&mut w).clone();
+        assert!(b.guard && b.act == act::CHARGE && b.facing.dot(way) > 0.9, "{}", b.facing);
     }
 
     /// 장치를 하나도 쓰지 않고 맞히기만 해도 청동판은 언젠가 깨진다.
@@ -523,10 +611,100 @@ mod tests {
         assert!(gap > 2.5 && w.heroes[0].hp >= hp - 0.1, "{gap}");
     }
 
+    /// 땅이 끊겨도, 턱이 막아도 제자리에서 달리지 않는다. 금빛으로 알린 길의 끝에는 늘 종 기둥이 있다.
+    #[test]
+    fn a_charge_never_runs_on_the_spot() {
+        for phase in [0, 3, 6, 7, 9] {
+            let (mut posts, mut gold) = (0, 0);
+            for k in 0..48 {
+                let mut w = duel(&[0], phase, act::SIT);
+                (0..260 + k * 11).for_each(|_| {
+                    boss(&mut w).act(act::SIT);
+                    w.step(IDLE);
+                });
+                let post = w.level.floor_mut().stage.posts[k % 4].0;
+                let inward = (AXIS[DIAL] - post).with_y(0.0).normalize();
+                let from = post + turn((k * 37 % 120) as f32 - 60.0) * inward * (5.0 + (k * 7 % 12) as f32);
+                let from = w.level.floor_mut().stage.land(from + Vec3::Y * 3.0, 1.5);
+                let b = boss(&mut w);
+                (b.pos, b.beat, b.shown) = (from + Vec3::Y * clock::SIT, 1, 2);
+                b.act(act::CHARGE);
+                b.level = 1;
+                put(&mut w, 0, post - inward * 3.0);
+                let (mut still, mut total, mut told) = (0, 0, false);
+                while boss(&mut w).act == act::CHARGE && boss(&mut w).dazed == 0 {
+                    w.heroes[0].hp = 100.0;
+                    let was = boss(&mut w).pos;
+                    w.step(IDLE);
+                    let b = boss(&mut w).clone();
+                    let (ready, left) = clock::charge(&b);
+                    let run = ready == 1.0 && left > 0.0 && b.dazed == 0;
+                    if run {
+                        told = clock::lane(&b, &w.level.floor_mut().stage, b.pos).1;
+                    }
+                    still = if run && (b.pos - was).with_y(0.0).length() < 0.03 { still + 1 } else { 0 };
+                    total += 1;
+                    assert!(still < 3 && total < 240, "{phase} {k} {still} {total}");
+                }
+                let hit = boss(&mut w).dazed > 0;
+                w.step(IDLE);
+                assert!(!hit || w.level.floor_mut().belfry.rung, "{phase} {k}");
+                (posts, gold) = (posts + u32::from(hit), gold + u32::from(told && !hit));
+            }
+            println!("{phase}: 박힘 {posts}/48, 빗나간 금빛 {gold}");
+            assert!(posts > 12 && gold == 0, "{phase} {posts} {gold}");
+        }
+    }
+
+    /// 안쪽 고리가 솟은 동안 가운데에 있으면 고리 위로 뛰어오른 다음 들이받는다. 거기서는 기둥에 닿는다.
+    #[test]
+    fn he_climbs_the_ring_before_he_charges() {
+        let mut w = duel(&[0], 3, act::SIT);
+        let post = |w: &mut World| w.level.floor_mut().stage.posts[1].0;
+        // 고리가 다 솟을 때까지 기다린다.
+        (0..200).for_each(|_| {
+            boss(&mut w).act(act::SIT);
+            w.step(IDLE);
+        });
+        boss(&mut w).pos = AXIS[DIAL] + Vec3::Y * clock::SIT;
+        boss(&mut w).act(act::CHARGE);
+        let (mut leapt, mut t) = (false, 0);
+        while boss(&mut w).dazed == 0 {
+            let at = post(&mut w);
+            if clock::charge(boss(&mut w)).0 == 0.0 || boss(&mut w).act != act::CHARGE {
+                put(&mut w, 0, at + (at - AXIS[DIAL]).with_y(0.0).normalize() * 3.0);
+            }
+            w.heroes[0].hp = 100.0;
+            w.step(IDLE);
+            leapt |= boss(&mut w).act == act::HOP;
+            t += 1;
+            assert!(t < 900);
+        }
+        w.step(IDLE);
+        assert!(leapt && w.level.floor_mut().belfry.rung);
+    }
+
+    /// 넷을 부르는 동안 판이 멎어, 빈 쪽에 한 번 들어선 사람은 가만히 서 있어도 타지 않는다.
+    #[test]
+    fn standing_still_in_an_uncalled_part_is_safe() {
+        for (n, far, off) in [4, 5].into_iter().flat_map(|n| [7.0, 12.0, 16.0].into_iter().flat_map(move |far| [-24.0, 0.0, 24.0].map(|off| (n, far, off)))) {
+            let mut w = duel(&[0], 7, COUNT);
+            (0..CALL + 1).for_each(|_| w.step(IDLE));
+            let at = AXIS[DIAL] + turn(sextant(boss(&mut w), n) + off) * Vec3::X * far;
+            put(&mut w, 0, at);
+            let hp = w.heroes[0].hp;
+            while boss(&mut w).act == COUNT {
+                w.step(IDLE);
+            }
+            assert!(w.heroes[0].hp >= hp - 5.0, "{n} {far} {off}");
+        }
+    }
+
     /// 들이받힌 기둥은 그대로 서 있고, 그 종은 그때부터 운다. 첫 종이 층의 종소리를 푼다.
     #[test]
     fn a_rammed_post_stays_and_its_bell_wakes() {
         let mut w = duel(&[0], 0, act::CHARGE);
+        let mut hung = 0;
         for _ in 0..400 {
             let post = w.level.floor_mut().stage.posts[0].0;
             let from = boss(&mut w).pos;
@@ -540,10 +718,16 @@ mod tests {
                 break;
             }
         }
+        assert!(w.notices.iter().any(|n| n.event == Event::Cue(40)));
+        // 풀려날 때까지 박힌 채이고, 풀려나면 곧바로 또 달리지 않는다.
+        while boss(&mut w).dazed > 0 {
+            hung += u32::from(boss(&mut w).act == act::CHARGE);
+            w.step(IDLE);
+        }
+        assert!(hung > CRASH - 5 && boss(&mut w).act == act::SIT, "{hung}");
         let floor = w.level.floor_mut();
         assert!(floor.belfry.rung && floor.belfry.dial.burst[0].is_some() && floor.belfry.dial.burst[1..].iter().all(Option::is_none));
         assert!(floor.stage.posts[0].0.length() < 1e4);
-        assert!(w.notices.iter().any(|n| n.event == Event::Cue(40)));
     }
 
     /// 이기면 층이 끝나고 무대의 문으로 다시 들어서도 층이 끝난 채다.
@@ -559,6 +743,8 @@ mod tests {
         let b = boss(&mut w);
         assert!(b.awake);
         (b.phase, b.hp, b.shield) = (9, 1.0, 0);
+        // 홈에 걸친 채 이겨도 바닥 위로 옮겨 무릎을 꿇는다.
+        b.pos = AXIS[DIAL] + Vec3::new(face::HUB + 0.3, clock::SIT, 0.0);
         let at = b.pos;
         w.strike_boss(1e6, None, at);
         for _ in 0..60 * 60 {
@@ -567,6 +753,8 @@ mod tests {
                 break;
             }
         }
+        let gap = (boss(&mut w).pos - AXIS[DIAL]).with_y(0.0).length() - face::HUB;
+        assert!(gap.abs() > 1.9, "{gap}");
         assert!(w.finished.is_some() && w.party.cleared.contains(&Place::Belfry));
     }
 }

@@ -1097,9 +1097,12 @@ impl World {
                     View::line(ahead, Shot { back: shot.back * 1.25, up: shot.up * 1.25, lens: LENS, ..shot })
                 }
                 Some(f) => {
+                    let beside = f.boss.as_ref().filter(|_| f.place == Place::Belfry).and_then(|b| crate::belfry::dial::beside(b, &f.stage, camera.dir));
                     let way = match f.stage.center.filter(|_| f.boss.as_ref().is_some_and(|b| f.room(b.home) == f.room(p.pos))) {
                         // 싸우기 전과 뒤에는 들어온 쪽에서 홀의 끝을 본다.
                         Some(hub) if f.stage.hall => Way::Hall(rival.unwrap_or(hub.with_x(hub.x + 100.0))),
+                        // 당목이 종 기둥으로 달려가 박혀 있는 동안에는 그 줄의 옆으로 돌아, 터진 종과 매달린 몸이 나란히 보인다.
+                        Some(_) if nest && beside.is_some() => Way::Hub(here + beside.unwrap_or_default() * 100.0),
                         // 너새는 사람의 바깥쪽에 서서 당긴다. 화면의 가운데에서 재면 그 등 뒤에서 보게 되므로 사람에게서 잰 쪽을 멀리 적는다.
                         Some(hub) if nest => Way::Hub(rival.map_or(hub, |foe| here + (hub.lerp(foe, NEST_LEAN) - here) * 100.0)),
                         Some(hub) => Way::Hub(rival.map_or(hub, |foe| hub.lerp(foe, HUB_LEAN))),

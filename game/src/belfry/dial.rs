@@ -9,7 +9,7 @@ use sim::belfry::dial::{HOLE, RIM};
 use sim::belfry::{AXIS, DIAL, OUTER, STOREY, turn};
 use sim::boss::{Boss, Hazard, Prop, PropKind};
 use sim::clock::face::{GROOVE, HUB, INNER, LAP};
-use sim::clock::{FUSE, act, swing};
+use sim::clock::{FUSE, REV, TRACK, act, swing, waits};
 
 use crate::hall::Lamp;
 use crate::models::{hex, instance, random};
@@ -35,6 +35,11 @@ pub const PARTS: &[(Shape, &str)] = &[
     (DiaLog, "DiaLog"),
     (DiaWeight, "DiaWeight"),
     (DiaTread, "DiaTread"),
+    (DiaLamp, "DiaLamp"),
+    (DiaHour3, "DiaHour3"),
+    (DiaHour6, "DiaHour6"),
+    (DiaHour9, "DiaHour9"),
+    (DiaHour12, "DiaHour12"),
 ];
 
 /// 구덩이의 바닥. `bel_dial.py`의 `PIT`과 같다.
@@ -52,9 +57,9 @@ fn pier(a: f32) -> Vec3 {
 /// 통나무를 매단 틀. 가운데에서의 거리, 들보의 높이, 내렸을 때와 감아 올렸을 때의 밧줄의 길이, 뒤로 당겨 둔 각.
 /// 쉬는 동안에는 들보 밑까지 감아 올려 두어 드나드는 사람과 화면을 막지 않고, 놓기 전에 스르르 내린다.
 const FRAME: f32 = RIM + 3.0;
-const HIGH: f32 = 9.5;
-const ROPE: [f32; 2] = [8.35, 1.5];
-const HOIST: f32 = 0.42;
+/// 서쪽(앞)은 길 위라 싸우는 화면의 눈보다 높이 탑에서 내민 팔에 매달고, 동쪽(뒤)은 낮은 틀에 매단다. 땅에서 1.15 위에 내려온다.
+const HIGH: [f32; 2] = [25.0, 9.5];
+const HOIST: [f32; 2] = [0.14, 0.42];
 
 /// 움직이지 않는 것.
 pub fn decor(out: &mut Vec<Instance>) {
@@ -72,12 +77,12 @@ pub fn decor(out: &mut Vec<Instance>) {
     // 동쪽 통나무의 틀. 서쪽은 길 위라 기둥을 세우지 않고 탑에서 내민 팔에 매달았다.
     let at = axis + Vec3::X * FRAME;
     for z in [-3.0, 3.0] {
-        super::beam(out, at + Vec3::new(0.0, PIT - 0.6, z * 1.04), at + Vec3::new(0.0, HIGH + 0.5, z), 1.3);
-        super::beam(out, at + Vec3::new(3.2, PIT - 0.6, z * 1.1), at + Vec3::new(0.0, HIGH - 2.2, z), 0.9);
+        super::beam(out, at + Vec3::new(0.0, PIT - 0.6, z * 1.04), at + Vec3::new(0.0, HIGH[1] + 0.5, z), 1.3);
+        super::beam(out, at + Vec3::new(3.2, PIT - 0.6, z * 1.1), at + Vec3::new(0.0, HIGH[1] - 2.2, z), 0.9);
     }
-    super::beam(out, at + Vec3::new(0.0, HIGH + 0.1, -3.7), at + Vec3::new(0.0, HIGH + 0.1, 3.7), 1.3);
-    super::beam(out, axis + Vec3::new(-39.6, HIGH + 0.1, 0.0), axis + Vec3::new(1.6 - FRAME, HIGH + 0.1, 0.0), 1.2);
-    super::beam(out, axis + Vec3::new(-39.4, HIGH + 3.6, 0.0), axis + Vec3::new(0.4 - FRAME, HIGH + 0.3, 0.0), 0.7);
+    super::beam(out, at + Vec3::new(0.0, HIGH[1] + 0.1, -3.7), at + Vec3::new(0.0, HIGH[1] + 0.1, 3.7), 1.3);
+    super::beam(out, axis + Vec3::new(-39.6, HIGH[0] + 0.1, 0.0), axis + Vec3::new(1.6 - FRAME, HIGH[0] + 0.1, 0.0), 1.2);
+    super::beam(out, axis + Vec3::new(-39.4, HIGH[0] + 3.6, 0.0), axis + Vec3::new(0.4 - FRAME, HIGH[0] + 0.3, 0.0), 0.7);
     // 동쪽 통나무를 뒤로 당겨 둔 말뚝. 서쪽은 탑의 벽에 매었다.
     super::beam(out, axis + Vec3::new(FRAME + 8.0, PIT - 0.6, 0.0), axis + Vec3::new(FRAME + 7.4, 8.2, 0.0), 1.2);
 }
@@ -113,14 +118,21 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     }
     // 구덩이에 누워 판을 돌리는 톱니
     for (n, (far, wide)) in [(13.0, 5.9), (24.2, 5.7)].into_iter().cycle().take(12).enumerate() {
-        let way = if n % 2 == 0 { 1.0 } else { -1.0 };
-        let spin = Quat::from_rotation_y(time * way * 0.5 / wide + n as f32) * Quat::from_rotation_x(-FRAC_PI_2);
+        // 위의 고리와 물려 돈다. 당목이 세는 동안 판이 멎으면 이것도 멎는다. 곱하는 수가 정수라 한 바퀴를 넘겨도 튀지 않는다.
+        let ring = floor.stage.pieces.iter().filter(|p| p.phases == sim::arena::ALWAYS && p.post.is_none()).nth(n % 2).map_or(0.0, |p| p.angle);
+        let spin = Quat::from_rotation_y([-2.0, -4.0][n % 2] * ring + n as f32) * Quat::from_rotation_x(-FRAC_PI_2);
         put(out, BelWheel, axis + turn(n as f32 * 30.0 + 8.0) * Vec3::X * far + Vec3::Y * (PIT + 0.55), spin, Vec3::new(wide, wide, 4.0));
     }
     let mut hour = 0;
-    for (n, piece) in floor.stage.pieces.iter().enumerate().filter(|(_, p)| p.part < 1.0) {
+    for (n, piece) in floor.stage.pieces.iter().enumerate() {
+        let first = hour;
+        // 바깥 고리의 토막마다 상자가 둘이다. 떨어진 것도 세어야 남은 숫자가 바뀌지 않는다.
+        hour += if n > 0 && piece.post.is_none() && piece.phases.start == 0 { 2 } else { 0 };
+        if piece.part >= 1.0 {
+            continue;
+        }
         let shake = if piece.shakes() { Vec3::new((time * 71.0 + n as f32).sin(), (time * 93.0).sin(), (time * 83.0).cos()) * 0.07 } else { Vec3::ZERO };
-        for mut b in piece.boxes(&world.level) {
+        for (k, mut b) in piece.boxes(&world.level).enumerate() {
             if let Some((post, _)) = piece.post {
                 let foot = b.center - Vec3::Y * b.half.y;
                 put(out, DiaPost, foot, b.rot, Vec3::ONE);
@@ -139,8 +151,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
                 b.center += b.rot * Vec3::X * cut / 2.0;
             }
             let (at, rot) = (b.center + Vec3::Y * b.half.y + shake, b.rot * Quat::from_rotation_z(piece.part * 0.4));
-            hour += 1;
-            put(out, match () { _ if n == 0 => DiaInner, _ if piece.phases.start > 0 => DiaHand, _ if hour % 2 == 0 => DiaOuter, _ => DiaOuterB }, at, rot, Vec3::ONE);
+            put(out, match () { _ if n == 0 => DiaInner, _ if piece.phases.start > 0 => DiaHand, _ if (first + k) % 4 == 0 => [DiaHour12, DiaHour9, DiaHour6, DiaHour3][(first + k) / 4 % 4], _ if (first + k) % 2 == 0 => DiaOuter, _ => DiaOuterB }, at, rot, Vec3::ONE);
             if piece.shakes() {
                 fx::doom(out, at, rot, b.half, (b.center - axis).with_y(0.0).length());
             }
@@ -153,16 +164,21 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         let ready = swings.filter(|s| s.0 == side).map_or(0.0, |s| s.1);
         let lean = match struck {
             // 치고 조금 튀었다가 도로 뒤로 끌려간다.
-            Some(age) if ready == 0.0 => HOIST * (0.18 * (age / 9.0).min(1.0) * (1.0 - age / 60.0) + (age / 60.0).powi(2)),
-            _ => HOIST * (1.0 - ((ready - 0.55) / 0.45).max(0.0).powi(2)),
+            Some(age) if ready == 0.0 => HOIST[n] * (0.18 * (age / 9.0).min(1.0) * (1.0 - age / 60.0) + (age / 60.0).powi(2)),
+            _ => HOIST[n] * (1.0 - ((ready - 0.55) / 0.45).max(0.0).powi(2)),
         };
         let down = match struck {
             Some(age) => (1.0 - (age - 12.0).max(0.0) / 48.0).max(ready * 2.0),
             None => ready * 2.0,
         };
         let down = down.min(1.0);
-        log(out, side, (lean, ROPE[1] + (ROPE[0] - ROPE[1]) * down * down * (3.0 - 2.0 * down)), struck.is_none() && ready < 0.55);
+        log(out, side, (lean, 1.5 + (HIGH[n] - 1.15 - 1.5) * down * down * (3.0 - 2.0 * down)), struck.is_none() && ready < 0.55);
     }
+}
+
+/// 들이받힌 종이 막 흔들리는 중인지.
+pub fn bursting(world: &World) -> bool {
+    world.level.floor.as_ref().is_some_and(|f| f.belfry.dial.struck.iter().flatten().any(|&n| world.tick - n < 100))
 }
 
 /// 도는 기둥에 놓인 등이 비추는 빛. 서 있는 등은 `decor`에서 읽는다.
@@ -171,12 +187,14 @@ pub fn lights(world: &World, t: f32) -> Vec<Lamp> {
     let posts = floor.stage.pieces.iter().enumerate().filter(|(_, p)| p.post.is_some() && p.part < 1.0);
     // 홈에 고인 쇳물이 되비치는 빛
     let pools = (0..6).map(|k| Lamp { at: AXIS[DIAL] + turn(k as f32 * 60.0) * Vec3::X * 13.0 + Vec3::Y * 1.2, radius: 12.0, color: hex(0xff9444) * 3.0, seed: k as f32 + 310.0 });
-    // 짙은 가죽과 청동을 입은 몸이 바닥에 묻히지 않게, 쇳물의 빛이 그의 둘레에는 더 밝게 되비친다.
-    let keeper = floor.boss.iter().flat_map(|b| {
-        let at = b.prev_pos.lerp(b.pos, t);
-        [Vec3::new(-2.6, 2.2, 2.6), Vec3::new(2.6, 2.2, -2.6)].map(|off| Lamp { at: at + off, radius: 7.0, color: hex(0xffc890) * 7.0, seed: 320.0 + off.x })
+    // 당목이 허리에 찬 등. 몸의 앞과 옆까지 비추도록 조금 떨어져 있다.
+    let belt = floor.boss.iter().map(|b| {
+        let left = Vec3::Y.cross(b.facing);
+        Lamp { at: b.prev_pos.lerp(b.pos, t) + left * 1.7 + b.facing * 0.9 + Vec3::Y * 0.5, radius: 9.0, color: hex(0xffb868) * if b.awake { 10.0 } else { 26.0 }, seed: 320.0 }
     });
-    posts.flat_map(|(n, p)| p.boxes(&world.level).map(move |b| Lamp { at: b.center + Vec3::Y * (1.3 - b.half.y), radius: 11.0, color: hex(0xffb052) * 7.0, seed: n as f32 + 300.0 }).collect::<Vec<_>>()).chain(pools).chain(keeper).collect()
+    // 청동판을 조였으면 꾀어 박을 기둥의 등이 더 밝다.
+    let bright = if floor.boss.as_ref().is_some_and(|b| b.guard) { 14.0 } else { 7.0 };
+    posts.flat_map(|(n, p)| p.boxes(&world.level).map(move |b| Lamp { at: b.center + Vec3::Y * (1.3 - b.half.y), radius: 11.0, color: hex(0xffb052) * bright, seed: n as f32 + 300.0 }).collect::<Vec<_>>()).chain(pools).chain(belt).collect()
 }
 
 /// 다음에 놓일 통나무: 쪽(서쪽이면 -1)과 놓이기까지의 정도.
@@ -186,7 +204,7 @@ fn pendulum(b: &Boss) -> Option<(f32, f32)> {
 
 /// 매단 통나무. 밧줄 두 가닥이 들보에서 내려오고, 놓기 전에는 뒤의 밧줄이 당기고 있다.
 fn log(out: &mut Vec<Instance>, side: f32, (lean, rope): (f32, f32), tied: bool) {
-    let top = AXIS[DIAL] + Vec3::new(side * FRAME, HIGH, 0.0);
+    let top = AXIS[DIAL] + Vec3::new(side * FRAME, HIGH[usize::from(side > 0.0)], 0.0);
     let (sin, cos) = lean.sin_cos();
     let at = top + Vec3::new(side * sin, -cos, 0.0) * rope;
     // 밧줄이 둘이라 기울지 않고 나란히 흔들린다. +x 끝이 판을 친다.
@@ -198,16 +216,17 @@ fn log(out: &mut Vec<Instance>, side: f32, (lean, rope): (f32, f32), tied: bool)
     }
     if tied {
         let tail = at - rot * Vec3::X * 1.7;
-        let stake = AXIS[DIAL] + if side > 0.0 { Vec3::new(FRAME + 7.4, 8.0, 0.0) } else { Vec3::new(-39.2, 8.4, 0.0) };
+        let stake = AXIS[DIAL] + if side > 0.0 { Vec3::new(FRAME + 7.4, 8.0, 0.0) } else { Vec3::new(-39.2, HIGH[0] - 1.1, 0.0) };
         devices::cord(out, CordRope, tail, stake, 1.2);
     }
 }
 
-/// 당목이 만든 것. 달군 추와 사슬 발판이고, 구르는 톱니는 옛것을 쓴다. 제 것이 아니면 `false`.
-pub fn prop(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32) -> bool {
+/// 당목이 만든 것. 달군 추와 사슬 발판과, 판의 테에서 빠져 구르는 톱니다. 제 것이 아니면 `false`.
+pub fn prop(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32, stuck: bool) -> bool {
     match p.kind {
         PropKind::Bomb => weight(out, p, at, time),
-        PropKind::Plate => tread(out, p, at),
+        PropKind::Plate => tread(out, p, at, stuck),
+        PropKind::Gear => cog(out, p, at, time),
         _ => return false,
     }
     true
@@ -237,15 +256,38 @@ fn weight(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32) {
     }
 }
 
-/// 사슬 발판. 솟아오르고, 밟으면 내려앉아 고리에 불이 든다.
-fn tread(out: &mut Vec<Instance>, p: &Prop, at: Vec3) {
+/// 판의 테에서 빠져나와 구르는 무쇠 톱니. 제자리에서 헛돌며 구를 길을 알린다.
+fn cog(out: &mut Vec<Instance>, p: &Prop, at: Vec3, time: f32) {
+    let (way, part) = (p.vel.normalize_or(Vec3::X), (p.ticks as f32 / REV as f32).min(1.0));
+    let grown = (p.ticks as f32 / 12.0).min(1.0);
+    if waits(p) {
+        fx::lane(out, at - Vec3::Y * p.size, way, (TRACK * part, 0.82), (hex(fx::DANGER), 0.95), part);
+    }
+    let spin = Quat::from_rotation_z(if waits(p) { -time * 14.0 } else { -at.dot(way) / p.size });
+    // 두 겹이라 두툼하고, 닳은 이가 엇갈려 문다.
+    let face = Quat::from_rotation_arc(Vec3::X, way);
+    for side in [-1.0, 1.0] {
+        out.push(instance(BelWheel, at + face * Vec3::Z * side * 0.13, face * spin * Quat::from_rotation_z(side * 0.065), Vec3::new(1.0, 1.0, 1.8) * p.size * grown, Vec3::new(1.05, 0.86, 0.72).extend(1.0), PLAIN));
+    }
+    fx::sprite(out, at, 2.2, (hex(fx::DANGER), 0.25), (0, 0.0, 0.0));
+    if grown >= 1.0 {
+        let beat = (time * 60.0) as u32;
+        fx::sparks(out, at - Vec3::Y * p.size * 0.9 - way * 0.3, (beat % 16) as f32, (6, 4.0), beat / 16);
+    }
+}
+
+/// 사슬 발판. 솟아오르고, 밟으면 내려앉아 고리에 불이 든다. 당목이 기둥에 박힌(`stuck`) 동안에만 환히 달아올라, 그때 밟으라고 부른다.
+fn tread(out: &mut Vec<Instance>, p: &Prop, at: Vec3, stuck: bool) {
     let rise = (p.ticks as f32 / 30.0).min(1.0);
     let held = p.down > 0;
     let foot = at - Vec3::Y * (1.0 - rise) * 0.5;
     put(out, DiaTread, foot + Vec3::Y * if held { 0.05 } else { 0.22 }, Quat::IDENTITY, Vec3::ONE);
     let left = if held { (p.down as f32 / 45.0).min(1.0) } else { 0.55 };
-    fx::floor(out, at + Vec3::Y * 0.36, 2.6 + 2.2 * left, (hex(0xffb84a), if held { 1.0 } else { 0.55 }), (3, 0.0));
-    fx::sprite(out, at + Vec3::Y * 0.5, 2.4, (hex(0xffb84a), if held { 0.5 } else { 0.28 }), (0, 0.0, 0.0));
+    fx::floor(out, at + Vec3::Y * 0.36, 2.6 + 2.2 * left, (hex(0xffb84a), if held || stuck { 1.0 } else { 0.3 }), (3, 0.0));
+    fx::sprite(out, at + Vec3::Y * 0.5, if stuck { 4.2 } else { 2.4 }, (hex(0xffb84a), if held || stuck { 0.6 } else { 0.12 }), (0, 0.0, 0.0));
+    if stuck && !held {
+        fx::embers(out, at + Vec3::Y * 0.2, 2.6, 1.0, true);
+    }
     if rise < 1.0 {
         for k in 0..6u32 {
             let way = Quat::from_rotation_y(k as f32 * TAU / 6.0) * Vec3::X;

@@ -1428,6 +1428,11 @@ pub enum Shape {
     DiaLog,
     DiaWeight,
     DiaTread,
+    DiaLamp,
+    DiaHour3,
+    DiaHour6,
+    DiaHour9,
+    DiaHour12,
 }
 
 /// 앞에서만 보이는 벽과 천장. `ROOF`는 그 가운데 천장이다.

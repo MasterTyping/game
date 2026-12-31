@@ -11,12 +11,14 @@ use sim::folk::Who;
 
 use crate::folk::{kit, read};
 use crate::models::{hex, instance};
-use crate::puppet::{Hands, Look, Moves, Pose, Stage};
+use crate::puppet::{Hands, Look, Moves, Pose, Stage, yaw};
 use crate::render::{DRY, Instance, PLAIN};
 use crate::shapes::Shape::{self, *};
 use crate::{devices, fx};
 
 const BODY: [Shape; 6] = [DangmokHead, Dangmok, DangmokGear, DangmokHammer, DangmokClapper, DangmokPlates];
+/// 당직의 등을 찬 왼쪽 허리. 기본 자세의 모형 좌표다.
+const BELT: Vec3 = Vec3::new(-0.52, -0.02, -0.16);
 /// 발바닥에서 원점까지.
 pub const HIGH: f32 = 1.4;
 
@@ -137,6 +139,10 @@ pub fn pose(b: &Boss, m: &Moves, h: &mut Hands) {
         }
         _ => h.bones.rest(),
     };
+    if jammed(b) && b.hp > 0.0 {
+        // 규칙의 몸은 기둥에서 한 뼘 떨어져 멎는다. 어깨가 기둥에 닿게 앞으로 옮긴다.
+        h.shift("Hips", 0.0, 0.0, -0.75 * (b.dazed as f32 / 18.0).min(1.0));
+    }
     let breath = (m.clock * 1.6).sin();
     h.size("Chest", 1.0 + breath * 0.004, 1.0 + breath * 0.006, 1.0 + breath * 0.008);
     h.turn("Chest", breath * 0.4, 0.0, 0.0);
@@ -177,6 +183,14 @@ fn stride(h: &mut Hands, m: &Moves, running: bool) {
 }
 
 pub fn draw(s: &mut Stage, b: &Boss, look: &Look) {
+    // 등은 허리가 기울어도 곧게 매달린다.
+    let ring = look.spot("Hips", BELT);
+    s.out.push(instance(DiaLamp, ring, Quat::from_rotation_y(yaw(b.facing)), Vec3::splat(1.25), Vec3::ONE.extend(1.0), PLAIN));
+    let wick = ring - Vec3::Y * 0.45;
+    fx::flame(s.out, wick - Vec3::Y * 0.10, 0.34, 1.0, 97);
+    // 아직 등을 돌리고 세는 동안에는 안개 속에서도 불이 번져, 어디로 가야 하는지 보인다.
+    let (wide, strong) = if b.awake { (1.5, 0.55) } else { (5.0, 0.95) };
+    fx::sprite(s.out, wick, wide, (hex(0xffb052), strong), (0, 0.0, 0.0));
     if let Some(from) = b.chain.filter(|_| b.hp > 0.0) {
         // 짝이 밟은 발판에서 그의 청동판까지 팽팽하게 당겨진 사슬
         let belt = look.spot("Spine", Vec3::new(0.0, -0.30, 0.0));

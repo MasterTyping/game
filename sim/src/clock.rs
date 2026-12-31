@@ -134,7 +134,7 @@ const LOCK: [u32; 3] = [50, 44, 40];
 const RUSH: [f32; 3] = [22.4, 25.6, 28.8];
 const SKID: u32 = 22;
 /// 한 번에 달리는 거리. 길에 기둥이나 솟은 고리의 턱이 있으면 부딪친다.
-const RUN: f32 = 16.0;
+pub(crate) const RUN: f32 = 16.0;
 /// 부딪쳐 비틀거리는 틱.
 pub const CRASH: u32 = 160;
 /// 고리의 빠르기. 뒤의 것이 늘 더 느려서 다시 뛸 틈이 있다.
@@ -235,7 +235,7 @@ pub fn swing(level: u32, ticks: u32) -> Option<(f32, f32)> {
 }
 
 /// `p`에서 `way`로 한 걸음 가면 부딪치는지. 기둥과 솟은 고리의 턱이 막는다.
-fn blocked(stage: &Stage, p: Vec3, way: Vec3) -> bool {
+pub(crate) fn blocked(stage: &Stage, p: Vec3, way: Vec3) -> bool {
     let next = p + way * 0.5;
     stage.post(next, 1.5).is_some() || stage.land(next.with_y(p.y + 1.0) + way, 0.0).y > p.y - SIT + 1.0
 }
@@ -248,7 +248,8 @@ pub fn lane(b: &Boss, stage: &Stage, from: Vec3) -> (Vec3, bool) {
     let steps = (left / 0.5) as u32;
     for _ in 0..steps {
         if blocked(stage, p, b.facing) {
-            return (p, true);
+            // 당목은 솟은 고리의 턱 앞에서는 멎기만 한다. 금빛 길은 늘 종 기둥으로 간다.
+            return (p, b.kind != Place::Belfry || stage.post(p + b.facing * 0.5, 1.5).is_some());
         }
         if !stage.inside(p + b.facing * 0.5, 1.5) {
             return (p, false);
@@ -276,7 +277,9 @@ pub(crate) fn slump(b: &mut Boss, a: &mut Arena) {
 
 /// 발밑의 땅으로 내려앉는다. 땅이 꺼진 자리면 남은 땅으로 옮긴다.
 fn settle(b: &mut Boss, a: &Arena) {
-    let ground = a.stage.land(b.pos, 1.0);
+    // 솟은 고리에서 달려 내려오는 당목은 가장자리로 도로 끌려가지 않는다.
+    let margin = if b.kind == Place::Belfry && b.act == act::CHARGE { 0.0 } else { 1.0 };
+    let ground = a.stage.land(b.pos, margin);
     b.pos = b.pos.move_towards(ground.with_y(b.pos.y), 0.3);
     b.pos.y = (b.pos.y - 0.25).max(ground.y + SIT);
 }
