@@ -125,7 +125,7 @@ pub(crate) const fn ease(who: Speaker, text: &'static str) -> Line {
 impl Scene {
     /// 혼자여도 짝이 등의 그림자로 나와 말하는지. 새 층의 대사는 둘의 것 한 벌뿐이다.
     pub fn both(self) -> bool {
-        matches!(self, Scene::Enter(Place::Roof) | Scene::Boss(Place::Roof) | Scene::Won(Place::Roof) | Scene::Sight(..) | Scene::Chat(Speaker::Boss(Place::Roof), _))
+        matches!(self, Scene::Enter(Place::Roof) | Scene::Boss(Place::Roof) | Scene::Won(Place::Roof) | Scene::Boss(Place::Belfry) | Scene::Won(Place::Belfry) | Scene::Sight(..) | Scene::Chat(Speaker::Boss(Place::Roof | Place::Belfry), _))
     }
 
     /// 이 장면에서 말하는, 플레이어가 아닌 이들.
@@ -225,6 +225,7 @@ impl Scene {
                 Place::Heart => heart::BOSS,
                 Place::Throne => throne::BOSS,
                 Place::Roof => tale::BOSS,
+                Place::Belfry => tale::COUNT,
                 _ => &[],
             },
             Scene::Won(place) => match place {
@@ -233,6 +234,7 @@ impl Scene {
                 Place::Heart => heart::WON,
                 Place::Throne => throne::WON,
                 Place::Roof => tale::WON,
+                Place::Belfry => tale::TALLY,
                 _ => &[],
             },
             Scene::Ending => throne::ENDING,
@@ -241,6 +243,7 @@ impl Scene {
             Scene::Meet(place) => chat::meet(place),
             Scene::Deal(place, n) => chat::deal(place, n),
             Scene::Late(place) => chat::late(place),
+            Scene::Sight(Place::Belfry, _) => tale::BEDS,
             Scene::Sight(_, n) => tale::SIGHTS[n],
             Scene::Exit => const {
                 &[
@@ -341,7 +344,7 @@ impl Talk {
 
     /// 눈에 띈 것을 두고 하는 말이면 그것을 말없이 먼저 보는 틱. 말이 나오면 말하는 이를 비춘다.
     fn glance(scene: Scene, line: usize) -> u32 {
-        if tale::look(scene, line).is_some() { tale::GLANCE } else { 0 }
+        if tale::look(scene, line).is_some() { tale::GLANCE } else { tale::pause(scene, line) }
     }
 
     /// 글자가 나오는 중이면 모두 보여 주고, 다 나왔으면 다음 대사로 넘어간다. 끝났으면 `false`.

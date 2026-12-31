@@ -43,6 +43,22 @@ pub fn figure(s: &mut Stage, pose: &Pose, feet: Vec3, turn: f32, tint: Vec3) {
     Look::new(&kit(Who::Dangmok).bones, pose, [0.0; 2], at).coat(s, &BODY, tint, (PLAIN, DRY));
 }
 
+/// 이긴 뒤 상 뒤에 무릎을 꿇고 앉은 당목. 종추는 내주고 없다. 가까이 온 사람 쪽으로 고개를 돌린다.
+pub fn seated(s: &mut Stage, feet: Vec3, near: Option<Vec3>, time: f32) {
+    let mut h = Hands { bones: &kit(Who::Dangmok).bones, pose: stance("kneel").clone(), rates: [0.0; 2] };
+    let breath = (time * 1.6).sin();
+    h.size("Chest", 1.0 + breath * 0.004, 1.0 + breath * 0.006, 1.0 + breath * 0.008);
+    // 졌을 때와 같은 자세에서 고개를 들고 허리를 폈다. 몸은 +z를 본다.
+    let to = near.map_or(Vec3::Z * 9.0, |p| p - feet);
+    let side = (to.x.atan2(to.z)).clamp(-0.9, 0.9).to_degrees() * ((6.0 - to.length()) / 2.5).clamp(0.0, 1.0);
+    for (joint, up, part) in [("Chest", 7.0 + breath * 0.4, 0.15), ("Neck", 6.0, 0.35), ("Head", 11.0 - breath * 0.4, 0.5)] {
+        h.turn(joint, up, side * part, 0.0);
+    }
+    let at = Mat4::from_rotation_translation(Quat::from_rotation_y(std::f32::consts::PI), feet + Vec3::Y * HIGH);
+    let body: Vec<Shape> = BODY.into_iter().filter(|b| *b != DangmokClapper).collect();
+    Look::new(h.bones, &h.pose, [0.0; 2], at).coat(s, &body, Vec3::ONE, (PLAIN, DRY));
+}
+
 pub fn pose(_: &Boss, m: &Moves, h: &mut Hands) {
     let breath = (m.clock * 1.6).sin();
     h.size("Chest", 1.0 + breath * 0.004, 1.0 + breath * 0.006, 1.0 + breath * 0.008);

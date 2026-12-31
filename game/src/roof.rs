@@ -135,7 +135,7 @@ pub fn form(shape: Shape) -> Option<u32> {
     match shape {
         VilLampGlass | VilCastleLights | CastleLights | WellPanes => None,
         LoftScreen | LoftSides | LoftNetHalf | LoftBale | LoftFloor => Some(NET),
-        _ if (GutShellLow as u32..=RidgeTube as u32).contains(&n) || (WellWall0 as u32..=WellBar as u32).contains(&n) => Some(SCAN),
+        _ if (GutShellLow as u32..=RidgeTube as u32).contains(&n) || (WellWall0 as u32..=WellClapper as u32).contains(&n) => Some(SCAN),
         _ if (VilRidge0 as u32..=VilYard as u32).contains(&n) => Some(EARTH),
         _ if (VilTree as u32..VilRidge0 as u32).contains(&n) => Some(LEAF),
         // 종탑의 것은 모두 뜬 그림을 입었다. 빛나는 것을 더하면 위에 적는다.

@@ -1529,6 +1529,11 @@ fn main() {
         // 이 두 층은 바람, 불, 물을 모두 얻은 뒤에만 들어올 수 있다.
         [sim::rpg::GUST, sim::rpg::FLAME, sim::rpg::TIDE].into_iter().for_each(|w| world.party.own(w));
     }
+    // 확인용. `--place=Well --won=Belfry`: 그 층을 막 이기고 우물 마당으로 돌아온다. 앞의 층도 이긴 것으로 친다.
+    if let Some(n) = asked("--won=").and_then(|p| sim::well::LEAVES.iter().position(|q| *q == p)) {
+        world.party.cleared.extend(&sim::well::LEAVES[..=n]);
+        sim::well::arrive(&mut world.level, sim::well::LEAVES[n], true);
+    }
     // 확인용. `--wand=6`: 모든 무기를 가지고 그 번호를 든 채로 시작한다.
     let wand = std::env::args().find_map(|a| a.strip_prefix("--wand=")?.parse().ok()).filter(|w| *w < sim::rpg::WEAPONS.len());
     if let Some(wand) = wand {

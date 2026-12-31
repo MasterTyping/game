@@ -16,6 +16,7 @@ const GIFT: u32 = 10;
 
 const PALANG: Speaker = Boss(Place::Garden);
 const NEOSAE: Speaker = Boss(Place::Roof);
+const DANGMOK: Speaker = Boss(Place::Belfry);
 const JEKKAK: Speaker = Boss(Place::Clock);
 const GOLEM: Speaker = Boss(Place::Crystal);
 const CLOUD: Speaker = Boss(Place::Heart);
@@ -96,6 +97,7 @@ pub(crate) fn chats(who: Speaker) -> &'static [Chat] {
         GEUMEUM => TERMS,
         MARU => VIGIL,
         NEOSAE => SUPPER,
+        DANGMOK => TALLY,
         _ => &[],
     }
 }
@@ -118,6 +120,29 @@ const SUPPER: &[Chat] = &[
             say(NEOSAE, "해 지면 도로 올라간다. 줄이 성한지 봐야 할 그물이 있어."),
             tease(One, "또 칩니까. 지붕보다 그물이 넓겠습니다."),
             shout(NEOSAE, "모자란 것보다 나아. 등이나 잘 차고 다녀."),
+        ],
+    },
+];
+
+/// 종탑에서 내려와 상 뒤에 무릎을 꿇고 앉은 당목. 무엇이든 세어서 보고한다.
+const TALLY: &[Chat] = &[
+    Chat {
+        when: |_| true,
+        lines: &[
+            say(DANGMOK, "그릇, 여섯. 맞다. 앉은 사람, 다섯. 하나는 아직 위에 있다."),
+            say(Two, "종추를 기둥에 걸어 두었습니다."),
+            say(DANGMOK, "보았다. 녹은 닦아 두겠다."),
+            tease(One, "언제 답니까? 저라면 오늘 답니다."),
+            ease(DANGMOK, "재촉하지 않는다. 먹고 해라."),
+        ],
+    },
+    Chat {
+        when: |_| true,
+        lines: &[
+            say(Two, "빈 침상 둘은 날마다 새로 개십니까?"),
+            say(DANGMOK, "둘. 날마다. 자는 사람이 없어도 갠다."),
+            tease(One, "그럼 오늘은 저희가 눕겠습니다."),
+            cry(DANGMOK, "...그래. 둘. 비워 두겠다."),
         ],
     },
 ];

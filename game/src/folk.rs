@@ -417,7 +417,7 @@ impl Folk {
             self.wanted[LAMPS] = world.place().remade();
             self.wanted[BELFRY] = world.place() == Place::Belfry;
             // 당목은 종탑의 보스이고, 숙소의 놋쇠도 그 몸이다.
-            self.wanted[Who::Dangmok as usize] = world.place() == Place::Belfry;
+            self.wanted[Who::Dangmok as usize] = world.place() == Place::Belfry || world.place() == Place::Well && world.party.cleared.contains(&Place::Belfry);
         }
         for (kin, slot) in CAST.iter().zip(&mut self.actors) {
             let Some(s) = world.folk.iter().find(|s| s.who == kin.who) else {
