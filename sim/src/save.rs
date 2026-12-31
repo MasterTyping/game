@@ -66,12 +66,13 @@ pub(crate) struct Floor {
 
 impl World {
     pub fn save(&self) -> Save {
-        // 새 방을 끝냈으면 정원에서, 심장을 깼으면 옥좌에서, 다른 층을 깼으면 안뜰에서 이어 한다.
+        // 새 방을 끝냈으면 정원에서, 심장을 깼으면 옥좌에서, 새로 짓는 층을 깼으면 우물 마당에서, 다른 층을 깼으면 안뜰에서 이어 한다.
         let (place, floor, away) = match self.finished {
             // 상점에서는 멈춰 있는 바깥 층을 저장한다.
             None => (self.main_level().floor.as_ref().map_or(Place::Hub, |f| f.place), Floor::of(self.main_level()), self.away.clone()),
             Some(_) if self.place() == Place::Rooms => (Place::Garden, self.away.clone(), None),
             Some(_) if self.place() == Place::Heart => (Place::Throne, None, None),
+            Some(_) if self.place() == Place::Roof => (Place::Well, None, None),
             Some(_) => (Place::Hub, None, None),
         };
         let mut heroes = self.heroes.clone();
@@ -110,6 +111,10 @@ impl World {
         let old = party.cleared.contains(&Place::Heart) && !party.cleared.contains(&Place::Throne);
         self.told = told.iter().copied().filter(|s| !(old && matches!(s, Scene::Ending | Scene::Chat(Speaker::Princess, _)))).collect();
         self.level = build(*place, saved.as_ref(), self.away.is_some(), &self.party, &self.told);
+        // 층을 마치자마자 저장한 기록은 마당의 상태가 없다. 이기고 돌아온 자리에서 창과 덮개부터 본다.
+        if *place == Place::Well && saved.is_none() {
+            crate::well::arrive(&mut self.level, Place::Roof, true);
+        }
         (self.tick, self.entered, self.finished) = (save.tick, save.tick, None);
         (self.away_time, self.outside) = (0, None);
         (self.drain, self.faints) = (*drain, *faints);

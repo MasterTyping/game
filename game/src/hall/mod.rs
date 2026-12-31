@@ -207,7 +207,7 @@ fn tone(place: Place) -> &'static Tone {
     match place {
         Place::Hub | Place::Shop => &Tone { low: [0.076, 0.085, 0.112], high: [0.190, 0.218, 0.285], key: [1.45, 1.80, 2.60], mist: [0.036, 0.050, 0.080], density: 0.008, wet: 0.5 },
         Place::Garden | Place::Rooms => &Tone { low: [0.062, 0.074, 0.082], high: [0.150, 0.178, 0.198], key: [1.45, 1.90, 2.30], mist: [0.036, 0.052, 0.060], density: 0.009, wet: 0.4 },
-        Place::Roof => unreachable!("날씨표를 따른다"),
+        Place::Roof | Place::Well => unreachable!("날씨표를 따른다"),
         Place::Clock => &Tone { low: [0.064, 0.071, 0.092], high: [0.145, 0.165, 0.215], key: [1.45, 1.80, 2.60], mist: [0.036, 0.050, 0.080], density: 0.009, wet: 0.35 },
         Place::Crystal => &Tone { low: [0.058, 0.078, 0.086], high: [0.150, 0.203, 0.225], key: [1.25, 1.95, 2.10], mist: [0.030, 0.054, 0.062], density: 0.009, wet: 0.5 },
         Place::Heart => &Tone { low: [0.068, 0.064, 0.096], high: [0.155, 0.146, 0.225], key: [1.30, 1.28, 1.95], mist: [0.043, 0.041, 0.078], density: 0.009, wet: 0.4 },
@@ -228,6 +228,7 @@ fn halls(floor: &Floor) -> &'static [Hall] {
         Place::Garden => &garden::HALLS,
         Place::Rooms => &garden::ROOMS,
         Place::Roof => &roof::HALLS,
+        Place::Well => &roof::WELL,
         Place::Clock => &clock::HALLS,
         Place::Crystal => &crystal::HALLS,
         Place::Heart => &heart::HALLS,
@@ -809,6 +810,9 @@ pub fn lamps(scenery: &[Instance], tint: Vec3) -> Vec<Lamp> {
                 s if s == LoftDoor as u32 => (v(0.0, 8.0, -14.0), 62.0, 520.0),
                 // 창으로 든 볕이 그물 밑의 마루에서 되비친다.
                 s if s == LoftWall2 as u32 => (v(-12.0, -5.5, -12.0), 16.0, 26.0),
+                // 우물 마당의 솥불과, 큰 창으로 든 저녁 하늘빛
+                s if s == WellTable as u32 => (crate::well::HEARTH, 13.0, 15.0),
+                s if s == WellWindow as u32 => (v(0.0, 0.5, -14.0), 17.0, 22.0),
                 // 거꾸로 선 성의 샹들리에, 모형 성의 서재와 거인의 촛불
                 s if s == FlipTree as u32 => (v(0.0, 3.0, 0.0), 12.0, 9.0),
                 s if s == StudyBooks as u32 => (v(0.0, 9.5, 0.0), 22.0, 60.0),
@@ -818,7 +822,7 @@ pub fn lamps(scenery: &[Instance], tint: Vec3) -> Vec<Lamp> {
             let tint = match i.shape {
                 s if s == StoneBeast as u32 => v(0.30, 0.95, 0.78),
                 s if s == Orchestra as u32 => v(0.56, 0.70, 0.95),
-                s if s == LoftDoor as u32 || s == LoftWall2 as u32 => v(1.0, 0.80, 0.58),
+                s if s == LoftDoor as u32 || s == LoftWall2 as u32 || s == WellWindow as u32 => v(1.0, 0.80, 0.58),
                 _ => tint,
             };
             let at = i.model.transform_point3(at);
@@ -841,7 +845,7 @@ mod tests {
 
     /// 층의 모든 방을 `see`에 차례로 보여 준다.
     fn rooms(mut see: impl FnMut(&Level, &Floor, usize, &Hall)) {
-        let floors = [Place::Hub, Place::Shop, Place::Garden, Place::Rooms, Place::Clock, Place::Crystal, Place::Heart, Place::Throne, Place::Roof].map(Level::of);
+        let floors = [Place::Hub, Place::Shop, Place::Garden, Place::Rooms, Place::Clock, Place::Crystal, Place::Heart, Place::Throne, Place::Roof, Place::Well].map(Level::of);
         for level in floors.into_iter().chain([Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne].map(Level::shop)) {
             let floor = level.floor.as_ref().unwrap();
             assert_eq!(halls(floor).len(), floor.visited.len(), "{:?}의 방마다 모양이 있어야 한다", floor.place);

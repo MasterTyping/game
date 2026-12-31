@@ -21,7 +21,7 @@ use crate::models::{Rig, Theme, hex, instance, random};
 use crate::render::{EARTH, GLOW, Instance, LEAF, NET, PLAIN, SCAN, STONE};
 use crate::shapes::Shape::{self, *};
 use crate::works::Works;
-use crate::{roof_air, rooms, worn};
+use crate::{roof_air, worn};
 
 pub const THEME: Theme = Theme {
     floor: (STONE, 0x9ea2a4),
@@ -32,9 +32,9 @@ pub const THEME: Theme = Theme {
     green: false,
 };
 
-const RIDGES: [Shape; 8] = [VilRidge0, VilRidge1, VilRidge2, VilRidge3, VilRidge4, VilRidge5, VilRidge6, VilRidge7];
+pub(crate) const RIDGES: [Shape; 8] = [VilRidge0, VilRidge1, VilRidge2, VilRidge3, VilRidge4, VilRidge5, VilRidge6, VilRidge7];
 /// 멀리 두른 산. 그림자의 범위에 걸치면 마을을 통째로 가리므로 그림자를 드리우지 않는다. 낮은 풀의 그림자는 보이지 않으면서 비싸다.
-pub const SHADELESS: &[Shape] = &[VilGrassA, VilGrassB, VilGrassC, VilRidge0, VilRidge1, VilRidge2, VilRidge3, VilRidge4, VilRidge5, VilRidge6, VilRidge7, VilCastle, VilCastleCrag, GutFoot];
+pub const SHADELESS: &[Shape] = &[VilGrassA, VilGrassB, VilGrassC, VilRidge0, VilRidge1, VilRidge2, VilRidge3, VilRidge4, VilRidge5, VilRidge6, VilRidge7, VilCastle, VilCastleCrag, GutFoot, CastleSouth, CastleNorth, CastleNave, CastleCrane];
 
 /// 가늘거나 낮아 사람을 가리지 않으므로 비우지 않는 것. 반만 비우면 불만 허공에 남는다.
 pub const WHOLLY: &[Shape] = &[VilLamp, VilLampGlass, VilShrine];
@@ -133,9 +133,9 @@ pub const WORKS: Works = Works {
 pub fn form(shape: Shape) -> Option<u32> {
     let n = shape as u32;
     match shape {
-        VilLampGlass | VilCastleLights => None,
+        VilLampGlass | VilCastleLights | CastleLights => None,
         LoftScreen | LoftSides | LoftNetHalf | LoftBale | LoftFloor => Some(NET),
-        _ if (GutShellLow as u32..=RidgeTube as u32).contains(&n) => Some(SCAN),
+        _ if (GutShellLow as u32..=RidgeTube as u32).contains(&n) || (WellWall0 as u32..CastleLights as u32).contains(&n) => Some(SCAN),
         _ if (VilRidge0 as u32..=VilYard as u32).contains(&n) => Some(EARTH),
         _ if (VilTree as u32..VilRidge0 as u32).contains(&n) => Some(LEAF),
         _ if (VilHouse as u32..VilTree as u32).contains(&n) => Some(SCAN),
@@ -143,7 +143,7 @@ pub fn form(shape: Shape) -> Option<u32> {
     }
 }
 
-fn put(out: &mut Vec<Instance>, shape: Shape, at: Vec3, turn: Quat, size: Vec3) {
+pub(crate) fn put(out: &mut Vec<Instance>, shape: Shape, at: Vec3, turn: Quat, size: Vec3) {
     out.push(instance(shape, at, turn, size, Vec3::ONE.extend(1.0), PLAIN));
 }
 
@@ -535,7 +535,7 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     }
     // 깨어난 두 사람의 머리맡에 놓인 등. 허리에 차고 나면 없다.
     for (n, at) in world.bedside().into_iter().flatten().enumerate() {
-        rooms::lamp(out, at + Vec3::Y * 0.167, Quat::from_rotation_y(0.5 + n as f32), 0.11);
+        crate::lantern::laid(out, n, at, 0.5 + n as f32);
     }
     roof_air::air(out, world, time, t, &[], &flames);
     roof_air::drips(out, world, time, &EAVES);

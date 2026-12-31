@@ -59,6 +59,9 @@ pub fn surround(out: &mut Vec<Instance>, level: &Level, room: Option<usize>, hal
         // 너새의 무대가 선 탑과 골짜기는 방의 폭보다 넓어 `only`가 지나간 뒤에 놓는다.
         return if room == Some(sim::garden::nest::ROOM) { crate::garden::nest::decor(out, level) } else { crate::roof::surround(out, room) };
     }
+    if level.floor.as_ref().is_some_and(|f| f.place == Place::Well) {
+        return crate::well::surround(out);
+    }
     let shut = hall.map_or(0.0, |h| h.shut);
     let ends = level.floor.as_ref().zip(room).map(|(f, n)| f.span(n));
     let inside = |b: &&Block| ends.is_none_or(|[west, east]| (west - 1.5..east + 1.5).contains(&b.center.x));

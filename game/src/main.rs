@@ -49,6 +49,7 @@ mod throne;
 mod title;
 mod ui;
 mod weather;
+mod well;
 mod works;
 mod worn;
 
@@ -785,7 +786,7 @@ impl App {
         // 줄 끊기는 소리에 두 등이 가물거리면 둘 다 무릎이 꺾인다. 막 깨어났을 때에도 아직 일어서지 않았다.
         let sag = self.world.bedside().is_some() || self.world.talk.as_ref().and_then(|t| t.hush()).is_some_and(|t| t >= SNAP);
         for (i, animator) in self.animators.iter_mut().enumerate() {
-            animator.human = self.world.place() == Place::Roof;
+            animator.human = self.world.place().remade();
             animator.sag = sag;
             if let Some(p) = &self.world.players[i] {
                 if self.world.paused() {
@@ -808,7 +809,7 @@ impl App {
         }
         if self.world.menu.is_none() {
             for (k, lantern) in self.lanterns.iter_mut().enumerate() {
-                let who = lantern::wearer(&self.world, k).filter(|_| lantern::worn(self.world.place()));
+                let who = lantern::wearer(&self.world, k).filter(|_| lantern::worn(&self.world));
                 let Some((i, p)) = who.and_then(|i| Some((i, self.world.players[i].as_ref()?))) else {
                     *lantern = lantern::Lantern::default();
                     continue;
@@ -908,7 +909,7 @@ impl App {
         let mut lamps = self.lamps.clone();
         lamps.extend(self.folk.lights(t));
         if self.folk.ready[shapes::LAMPS] {
-            lamps.extend(lantern::lights(&self.lanterns, t));
+            lamps.extend(lantern::lights(&self.lanterns, t, self.world.lamp()));
         }
         // 반투명한 것은 순서를 지켜 맨 뒤에, 나머지는 도형끼리 모아서 그린다.
         instances.sort_by_key(Instance::order);
@@ -926,7 +927,8 @@ impl App {
         if let Some(console) = &self.console {
             pads::draw(&mut ui, console, &self.settings.pad, &self.connected(), true, self.started.elapsed().as_secs_f32());
         }
-        let mood = self.mood.at(time, self.settings.calm, self.world.menu.is_some());
+        let (mut mood, mut lamps) = (self.mood.at(time, self.settings.calm, self.world.menu.is_some()), self.lamps.clone());
+        well::daylight(&self.world, t, &mut mood, &mut lamps);
         Frame { veil, under, views, heroes, instances, bones, ui: ui.quads, time, sky: models::sky(&self.world.level, self.settings.calm), mood, lamps }
     }
 
@@ -1312,7 +1314,7 @@ fn track(world: &World) -> Track {
         Place::Heart | Place::Throne if fighting => Track::Finale,
         _ if fighting => Track::Boss,
         Place::Hub | Place::Shop => Track::Hub,
-        Place::Garden | Place::Rooms | Place::Roof => Track::Garden,
+        Place::Garden | Place::Rooms | Place::Roof | Place::Well => Track::Garden,
         Place::Clock => Track::Clock,
         Place::Crystal => Track::Crystal,
         Place::Heart | Place::Throne => Track::Heart,
@@ -1476,7 +1478,7 @@ fn level() -> Level {
 
 fn asked(option: &str) -> Option<Place> {
     let name = std::env::args().find_map(|a| a.strip_prefix(option).map(str::to_owned))?;
-    PLACES.into_iter().chain([Place::Rooms, Place::Shop, Place::Roof]).find(|p| format!("{p:?}") == name)
+    PLACES.into_iter().chain([Place::Rooms, Place::Shop, Place::Roof, Place::Well]).find(|p| format!("{p:?}") == name)
 }
 
 fn main() {

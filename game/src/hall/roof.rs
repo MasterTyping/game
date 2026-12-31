@@ -10,3 +10,6 @@ const OPEN: Hall = Hall { sections: &[section(0.0, END, 70.0, 80.0, 1, Kind::Ope
 const LOFT: Hall = Hall { dim: 0.78, ..OPEN };
 // 달려온 골짜기가 1.5배로 멀어져 발밑에 있으니(`roof::crown`) 구름바다도 그만큼 내려간다: (-25 - 81) * 1.5.
 const CROWN: Hall = Hall { pit: -159.0, ..OPEN };
+
+/// 우물 마당. 볕은 열린 덮개와 창으로만 든다.
+pub const WELL: [Hall; 1] = [Hall { dim: 0.95, ..OPEN }];

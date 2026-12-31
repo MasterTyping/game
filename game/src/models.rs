@@ -11,7 +11,7 @@ use sim::level::{Ball as Orb, Block, Bramble, Enemy, Hook, Level, Look, SwitchKi
 use sim::{DASH_TICKS, DT, FLIP_TICKS, Player, RADIUS, State, STOMP_HIT, STOMP_TICKS, World};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::{clock, crystal, devices, dressing, forms, fx, garden, golem, hall, heart, hub, roof, rooms, shops, spells, punch, theatre, throne, weather, works, worn};
+use crate::{clock, crystal, devices, dressing, forms, fx, garden, golem, hall, heart, hub, roof, rooms, shops, spells, punch, theatre, throne, weather, well, works, worn};
 use crate::fx::{Bulk, Style};
 use crate::anim::{self, Animator, Cast, FILM, FILM_RISE, RING};
 use crate::critters::Critters;
@@ -258,6 +258,7 @@ pub fn scenery(level: &Level, room: Option<usize>) -> Vec<Instance> {
             Place::Throne => throne::decor(&mut out, level),
             Place::Rooms => rooms::decor(&mut out, level),
             Place::Roof => roof::decor(&mut out, level),
+            Place::Well => well::decor(&mut out),
             Place::Shop => shops::decor(&mut out, floor.keep),
         }
     } else {
@@ -322,7 +323,7 @@ pub(crate) fn theme(place: Place) -> &'static Theme {
         Place::Crystal => &crystal::THEME,
         Place::Heart => &heart::THEME,
         Place::Throne => &throne::THEME,
-        Place::Roof => &roof::THEME,
+        Place::Roof | Place::Well => &roof::THEME,
     }
 }
 
@@ -695,9 +696,9 @@ fn gate_dust(out: &mut Vec<Instance>, world: &World) {
 fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&Troupe, &Puppet), world: &World, floor: &Floor, t: f32, time: f32) {
     rooms::drops(out, &floor.drops, world.tick, t, time);
     crystal::whale::scene(out, world, time, t);
-    for m in floor.movers.iter().filter(|m| floor.place == Place::Roof || m.group.is_some_and(|g| world.level.group_on(g, world.tick))) {
+    for m in floor.movers.iter().filter(|m| floor.place.remade() || m.group.is_some_and(|g| world.level.group_on(g, world.tick))) {
         let b = &world.level.blocks[m.block];
-        if floor.place == Place::Roof {
+        if floor.place.remade() {
             worn::bucket(out, VilBucket, b);
         } else {
             rooms::bucket(out, b.center, b.half);
@@ -1223,7 +1224,7 @@ fn friends(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, troupe: &Troupe, worl
 fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t: f32) {
     let spin = Quat::from_rotation_y(time * 2.5);
     let coin = |out: &mut Vec<Instance>, at: Vec3, size: f32| lucent(out, Coin, at, spin, Vec3::splat(size / 0.7));
-    let old = floor.place == Place::Roof;
+    let old = floor.place.remade();
     for &at in floor.coins.iter().filter(|_| old) {
         worn::coin(out, at, time);
     }
@@ -1313,9 +1314,9 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
         // 방금 켜진 뒤 지난 틱. 이어 하는 판에서는 다 켜져 있다.
         let age = || world.notices.iter().rev().find(|n| n.event == Event::Saved && n.pos.distance(at + Vec3::Y * 2.0) < 0.5).map_or(60.0, |n| (world.tick - n.tick) as f32 + t);
         if old {
-            let at = sim::roof::shrine(i, at);
+            let at = if floor.place == Place::Well { well::shrine(i, at) } else { sim::roof::shrine(i, at) };
             // 너새의 무대의 등롱은 딛고 선 지붕과 함께 떨어진다.
-            let down = if floor.room(at) == sim::garden::nest::ROOM { roof::crown::west(world) } else { Some(0.0) };
+            let down = if floor.place == Place::Roof && floor.room(at) == sim::garden::nest::ROOM { roof::crown::west(world) } else { Some(0.0) };
             if let Some(down) = down {
                 worn::shrine(out, at + Vec3::Y * down, (floor.camp == Some(i)).then(age), time, i as u32 * 7 + 3);
             }
@@ -1380,12 +1381,13 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
         }
     }
     // 보스를 이겨야 열리는 출구
-    if !matches!(floor.place, Place::Hub | Place::Shop) && floor.last.is_none() && floor.boss.as_ref().is_none_or(|b| b.hp <= 0.0) {
+    if !matches!(floor.place, Place::Hub | Place::Shop | Place::Well) && floor.last.is_none() && floor.boss.as_ref().is_none_or(|b| b.hp <= 0.0) {
         // 옮겨 다니는 무대는 마지막 자리에 문이 선다. 가운데에서 바깥을 보고 들어간다.
         let (foot, turn) = floor.stage.gate.map_or((world.level.at(world.level.length() - 1.0), Quat::IDENTITY), |at| (at, facing(Vec3::X)));
         doorway(out, world, foot, turn, hex(0xfff2a0), time, t);
     }
-    for door in floor.doors.iter().filter(|d| world.level.shown(d)) {
+    // 우물 마당의 문은 벽에 뚫린 돌문이라 `well`이 그린다.
+    for door in floor.doors.iter().filter(|d| floor.place != Place::Well && world.level.shown(d)) {
         let open = door.to.open(&world.party);
         let color = if door.to == Place::Shop { 0xf2b632 } else if open { theme(door.to).cloths[1] } else { 0x3a3548 };
         let foot = door.pos - Vec3::Z * 0.8;
@@ -1630,7 +1632,7 @@ pub(crate) fn blocks(out: &mut Vec<Instance>, world: &World, links: &Links) {
                 rig.turned(BlindDoor, Vec3::new(0.0, -b.half.y, b.half.z), Quat::IDENTITY, Vec3::new(size.x / 3.4, size.y / 3.95, 1.0), Vec3::splat(0.85));
             }
             // 두레박은 `dangers`가 그린다.
-            Look::Mover if world.place() == Place::Roof => {}
+            Look::Mover if world.place().remade() => {}
             Look::Mover => {
                 // 매달린 두레박에는 태엽이 없다.
                 let hung = world.level.floor.as_ref().is_some_and(|f| f.movers.iter().any(|m| m.block == n && m.group.is_some()));
@@ -1904,7 +1906,7 @@ fn player(
     let first = out.len();
     body.wear(out);
     for (k, lantern) in lanterns.iter().enumerate().filter(|&(k, _)| lantern::wearer(world, k) == Some(i)) {
-        lantern.draw(out, bones, (i, k), &cast.kid, model, (&look, t));
+        lantern.draw(out, bones, (i, k), &cast.kid, model, (&look, t, world.lamp()));
     }
     if struck {
         out[first..].iter_mut().filter(|i| i.material == HERO).for_each(|i| i.color = Vec4::new(9.0, 0.6, 0.45, 1.0));

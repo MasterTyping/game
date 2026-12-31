@@ -156,7 +156,7 @@ connect 주소
 
 | 옵션 | 하는 일 |
 |---|---|
-| `--place=Garden` | 그 층에서 시작합니다. `Garden`, `Clock`, `Crystal`, `Heart`, `Throne` |
+| `--place=Garden` | 그 층에서 시작합니다. `Garden`, `Clock`, `Crystal`, `Heart`, `Throne`, 다시 만드는 `Roof`와 `Well` |
 | `--boss=1` ~ `--boss=10` | 그 층의 보스를 해당 단계부터 싸웁니다 |
 | `--room=3` | 그 층의 해당 방에서 시작합니다. 방은 서쪽부터 0번입니다 |
 | `--folk=Seogi,Talk,8,0,-3.6,190` | 식구 한 사람(`Seogi`, `Jangyeo`, `Dangmok`, `Byeotnwi`)을 그 자세로 그 발자리에 세우고 왼쪽으로 돌립니다(도). 여러 번 적을 수 있습니다 |

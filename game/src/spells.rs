@@ -208,7 +208,7 @@ pub fn draw(out: &mut Vec<Instance>, world: &World, t: f32, time: f32) {
         let (wide, tall) = (WHIRL_RADIUS * 2.5 * grown, WHIRL_HEIGHT * (0.3 + 0.7 * grown));
         let at = w.wind.pos;
         let color = hex(forms::color(Some(Element::Wind)));
-        if world.place() != sim::castle::Place::Roof {
+        if !world.place().remade() {
             fx::floor(out, at + Vec3::Y * 0.06, WHIRL_RADIUS * 2.6 * grown, (color, 0.55), (3, 0.0));
         }
         fx::bulk(out, (Bulk::Twister, Style::Of(Element::Wind)), at + Vec3::Y * (tall / 2.0 + 0.03), Quat::IDENTITY, Vec3::new(wide, tall, wide), 0.75, (w.born, 0.0));

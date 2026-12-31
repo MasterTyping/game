@@ -16,7 +16,6 @@ use std::f32::consts::TAU;
 use crate::critters::step;
 use crate::fx;
 use crate::hall::Lamp;
-use crate::lantern;
 use crate::models::{hex, shadow};
 use crate::neosae_moves::bend;
 use crate::puppet::{Bones, Hands, JUMP, Key, Look, Pose, SPIN, Stage, Sway, around, k, sample, trail, yaw};
@@ -414,8 +413,8 @@ impl Folk {
         if self.place != Some(world.place()) {
             *self = Self { place: Some(world.place()), ..Self::default() };
             // 이 층의 첫 장면에 서 있는 사람은 층에 들어서며 미리 부른다.
-            self.wanted[Who::Seogi as usize] = world.place() == Place::Roof;
-            self.wanted[LAMPS] = lantern::worn(world.place());
+            self.wanted[Who::Seogi as usize] = world.place().remade();
+            self.wanted[LAMPS] = world.place().remade();
         }
         for (kin, slot) in CAST.iter().zip(&mut self.actors) {
             let Some(s) = world.folk.iter().find(|s| s.who == kin.who) else {

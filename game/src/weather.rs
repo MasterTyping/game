@@ -62,6 +62,25 @@ pub static DUSK: Weather = Weather {
     bolts: false,
 };
 
+/// 우물 마당의 저녁. `DUSK`보다 하늘이 붉고 어두워 마을의 등이 보이고, 해는 높다. 위에서 드는 볕이 이길 때마다 한 층씩 더 깊이 내려간다.
+pub static WELL: Weather = Weather {
+    tone: Tone { low: [0.435, 0.385, 0.340], high: [0.700, 0.670, 0.675], key: [3.30, 2.25, 1.36], mist: [0.40, 0.31, 0.25], density: 0.0030, wet: 0.75 },
+    sun: [-0.60, 0.743, -0.27],
+    far: 900.0,
+    horizon: [0.56, 0.39, 0.27],
+    zenith: [0.080, 0.110, 0.180],
+    shade: [0.120, 0.115, 0.150],
+    crest: [0.58, 0.38, 0.27],
+    glow: [0.42, 0.23, 0.08],
+    disc: [0.98, 0.80, 0.56, 1.0],
+    rim: [0.30, 0.27, 0.25],
+    stars: 0.0,
+    cover: 0.58,
+    wind: 1.0,
+    rain: 0.0,
+    bolts: false,
+};
+
 /// 구름이 낮게 깔린 아침. 산이 켜켜이 안개에 녹는다.
 pub static FOG: Weather = Weather {
     tone: Tone { low: [0.300, 0.310, 0.320], high: [0.620, 0.650, 0.680], key: [0.42, 0.41, 0.38], mist: [0.50, 0.53, 0.55], density: 0.0100, wet: 0.65 },
@@ -169,6 +188,7 @@ static ASKED: LazyLock<Option<&Weather>> = LazyLock::new(|| {
 pub fn of(place: Place) -> Option<&'static Weather> {
     let own = match place {
         Place::Roof => &DUSK,
+        Place::Well => &WELL,
         _ => return None,
     };
     Some(ASKED.unwrap_or(own))
@@ -261,7 +281,7 @@ mod tests {
             assert!(w.rim.iter().sum::<f32>() > 0.8, "{name}");
         }
         assert!([Place::Hub, Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Rooms, Place::Shop, Place::Throne].into_iter().all(|p| of(p).is_none()));
-        assert!(of(Place::Roof) == Some(&DUSK));
+        assert!(of(Place::Roof) == Some(&DUSK) && of(Place::Well) == Some(&WELL));
     }
 
     #[test]

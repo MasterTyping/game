@@ -48,6 +48,8 @@ pub enum Place {
     Throne,
     /// 새로 짓는 1층. 다 될 때까지 실행 인자로만 연다.
     Roof,
+    /// 새 층들을 잇는 우물 마당. 이것도 실행 인자로만 연다.
+    Well,
 }
 
 /// 안뜰에서 오갈 수 있는 층과 안뜰.
@@ -65,6 +67,7 @@ impl Place {
             Place::Shop => "모리의 상점",
             Place::Throne => "무지개 옥좌",
             Place::Roof => "너새의 지붕",
+            Place::Well => "우물 마당",
         }
     }
 
@@ -74,7 +77,7 @@ impl Place {
             Place::Garden | Place::Roof => Some(GUST),
             Place::Clock => Some(FLAME),
             Place::Crystal => Some(TIDE),
-            Place::Hub | Place::Heart | Place::Rooms | Place::Shop | Place::Throne => None,
+            Place::Hub | Place::Heart | Place::Rooms | Place::Shop | Place::Throne | Place::Well => None,
         }
     }
 
@@ -86,18 +89,23 @@ impl Place {
             Place::Roof => &[Skill::WallKick, Skill::Wind, Skill::DoubleJump, Skill::Beast],
             Place::Clock => &[Skill::Pound, Skill::Hook],
             Place::Crystal => &[Skill::Hook, Skill::Dash],
-            Place::Hub | Place::Heart | Place::Shop | Place::Throne => &[],
+            Place::Hub | Place::Heart | Place::Shop | Place::Throne | Place::Well => &[],
         }
     }
 
     /// 이곳에 처음 올 때까지 끝낸 층.
     pub(crate) fn before(self) -> &'static [Place] {
         match self {
-            Place::Garden | Place::Rooms | Place::Shop | Place::Roof => &[],
+            Place::Garden | Place::Rooms | Place::Shop | Place::Roof | Place::Well => &[],
             Place::Hub | Place::Clock | Place::Crystal => &[Place::Garden],
             Place::Heart => &[Place::Garden, Place::Clock, Place::Crystal],
             Place::Throne => &[Place::Garden, Place::Clock, Place::Crystal, Place::Heart],
         }
+    }
+
+    /// 처음부터 다시 만드는 곳인지. 옛 층의 색유리와 원소의 옷 대신 돌과 나무와 사람의 모습 그대로다.
+    pub fn remade(self) -> bool {
+        matches!(self, Place::Roof | Place::Well)
     }
 
     /// 이곳에 처음 올 때 가진 능력. 그 층에서 바로 시작할 때 쓴다.
@@ -216,6 +224,7 @@ pub struct Floor {
     pub heart: heart::works::Works,
     pub throne: throne::works::Works,
     pub hub: hub::works::Works,
+    pub well: crate::well::Works,
 }
 
 #[derive(Clone, Debug)]
@@ -516,6 +525,7 @@ impl Level {
             Place::Throne => throne::level(),
             Place::Rooms => rooms::level(),
             Place::Roof => crate::roof::level(),
+            Place::Well => crate::well::level(),
             Place::Shop => shop::level(Place::Hub, &[]),
         };
         let floor = level.floor_mut();
@@ -773,6 +783,7 @@ impl Level {
             heart: Default::default(),
             throne: Default::default(),
             hub: Default::default(),
+            well: Default::default(),
         });
         l
     }
@@ -864,6 +875,7 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
         Place::Rooms => rooms::bot(w, i),
         Place::Roof if garden::nest::here(w) => garden::nest::bot(w, i),
         Place::Roof => crate::roof::bot(w, i),
+        Place::Well => crate::well::bot(w, i),
         Place::Shop => crate::shop::bot(w, i),
     }
 }

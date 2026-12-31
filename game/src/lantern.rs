@@ -5,7 +5,6 @@ use std::collections::HashSet;
 use std::sync::OnceLock;
 
 use glam::{Mat3, Mat4, Quat, Vec3};
-use sim::castle::Place;
 use sim::{DT, World};
 
 use crate::anim::{Look, Skeleton};
@@ -14,9 +13,9 @@ use crate::models::hex;
 use crate::render::{DRY, GLOW, Instance, PLAIN};
 use crate::shapes::{ONE, Shape, TWO};
 
-/// 등을 차는 곳.
-pub fn worn(place: Place) -> bool {
-    place == Place::Roof
+/// 등을 찬 때. 처음 깨어나 집어 들기 전에는 머리맡에 놓여 있다.
+pub fn worn(world: &World) -> bool {
+    world.place().remade() && world.bedside().is_none()
 }
 
 /// 쇠걸이를 박은 허리띠의 자리(엉덩이 관절에서 잰 것, +z가 뒤)와, 걸이가 뒤에서 오른쪽으로 돌아간 각도(라디안).
@@ -33,6 +32,8 @@ const STIFF: f32 = 90.0;
 const DAMP: f32 = 3.0;
 const DRAG: f32 = 0.35;
 const PUSH: f32 = 6.0;
+/// 1P의 둥근 등과 2P의 모난 등. 몸통과 빛이 드는 뿔이다.
+const SHAPES: [[Shape; 2]; 2] = [[Shape::LampRound, Shape::LampRoundPane], [Shape::LampSquare, Shape::LampSquarePane]];
 /// 등의 몸통이 고리에서 시작하고 끝나는 데와, 옷에서 떨어지는 반지름(m).
 const BODY: [f32; 2] = [0.03, 0.137];
 const THICK: f32 = 0.042;
@@ -101,7 +102,7 @@ impl Lantern {
     }
 
     /// 두 틱 사이의 `t`에서 그린다. 변신한 몸은 차지 않는다.
-    pub fn draw(&self, out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, who: (usize, usize), kid: &Skeleton, model: Mat4, (look, t): (&Look, f32)) {
+    pub fn draw(&self, out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, who: (usize, usize), kid: &Skeleton, model: Mat4, (look, t, glow): (&Look, f32, f32)) {
         if self.flames.is_none() || look.change > 0.0 || self.wearer != Some(who.0) {
             return;
         }
@@ -109,9 +110,9 @@ impl Lantern {
         let lamp = hung(arm, self.before.lerp(self.tip, t).normalize_or(Vec3::NEG_Y));
         // 뼈에 매단 것은 눈앞을 가려도 비워지지 않는다.
         bones.push(Mat4::IDENTITY);
-        let [body, pane] = [[Shape::LampRound, Shape::LampRoundPane], [Shape::LampSquare, Shape::LampSquarePane]][who.1];
-        for (shape, model, material, form) in [(Shape::LampArm, arm, PLAIN, DRY), (body, lamp, PLAIN, DRY), (pane, lamp, GLOW, 0)] {
-            out.push(Instance { model, color: Vec3::ONE.extend(1.0), material, bones: bones.len() as u32, form, shape: shape as u32 });
+        let [body, pane] = SHAPES[who.1];
+        for (shape, model, material, form, lit) in [(Shape::LampArm, arm, PLAIN, DRY, 1.0), (body, lamp, PLAIN, DRY, 1.0), (pane, lamp, GLOW, 0, glow)] {
+            out.push(Instance { model, color: (Vec3::ONE * lit).extend(1.0), material, bones: bones.len() as u32, form, shape: shape as u32 });
         }
     }
 }
@@ -168,9 +169,19 @@ fn hung(arm: Mat4, way: Vec3) -> Mat4 {
     Mat4::from_mat3_translation(Mat3::from_cols(x, y, x.cross(y)), arm.transform_point3(HOOK))
 }
 
+/// 아직 차지 않아 `foot`의 바닥에 놓인 `k`번째 등.
+pub fn laid(out: &mut Vec<Instance>, k: usize, foot: Vec3, turn: f32) {
+    let model = Mat4::from_rotation_translation(Quat::from_rotation_y(turn), foot + Vec3::Y * BODY[1]);
+    let [body, pane] = SHAPES[k];
+    for (shape, material, form) in [(body, PLAIN, DRY), (pane, GLOW, 0)] {
+        out.push(Instance { model, color: Vec3::ONE.extend(1.0), material, bones: 0, form, shape: shape as u32 });
+    }
+}
+
 /// 허리등이 두 틱 사이의 `t`에서 내는 빛.
-pub fn lights(lanterns: &[Lantern; 2], t: f32) -> impl Iterator<Item = Lamp> + '_ {
-    lanterns.iter().enumerate().filter_map(move |(k, l)| l.flames.map(|[a, b]| Lamp { at: a.lerp(b, t), radius: 3.6, color: hex(0xffb060) * 0.75, seed: k as f32 * 2.3 }))
+/// `glow`는 두 등의 밝기다(`World::lamp`).
+pub fn lights(lanterns: &[Lantern; 2], t: f32, glow: f32) -> impl Iterator<Item = Lamp> + '_ {
+    lanterns.iter().enumerate().filter_map(move |(k, l)| l.flames.map(|[a, b]| Lamp { at: a.lerp(b, t), radius: 3.6, color: hex(0xffb060) * 0.75 * glow, seed: k as f32 * 2.3 }))
 }
 
 #[cfg(test)]
@@ -178,6 +189,7 @@ mod tests {
     use super::*;
     use crate::anim::{Animator, Cast};
     use crate::shapes::{BIRD, CAT, ONE, TWO};
+    use sim::castle::Place;
     use sim::level::Level;
     use sim::World;
 
@@ -252,7 +264,7 @@ mod tests {
             let (p, look) = (world.players[0].as_ref().unwrap(), animator.look(&cast, 1.0));
             let model = crate::models::posture(&world, (0, p), 1.0, &look);
             lanterns.iter_mut().enumerate().for_each(|(k, l)| l.tick((0, k), &cast.kid, model, &look));
-            assert_eq!(lights(&lanterns, 0.5).count(), 2);
+            assert_eq!(lights(&lanterns, 0.5, 1.0).count(), 2);
         }
         world.join(1);
         assert_eq!([0, 1].map(|k| wearer(&world, k)), [Some(0), Some(1)]);

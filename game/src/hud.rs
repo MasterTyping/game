@@ -162,7 +162,7 @@ pub(crate) fn prompts(ui: &mut Ui, all: &[(&str, &str)], at: Vec2, size: f32, wi
 
 /// 원소의 옷을 입은 얼굴과 그 원소의 색. `mood`는 `Mood`의 번호이거나 `HURT`다. 새 층에서는 원소의 옷을 입지 않는다.
 fn face(place: Place, element: Option<Element>, i: usize, mood: usize) -> (usize, u32) {
-    if place == Place::Roof {
+    if place.remade() {
         return ([ONE_NEW, TWO_NEW][i] + mood, [0xb08a4c, 0x4c7ca8][i]);
     }
     ((i * 5 + element.map_or(0, |e| e as usize + 1)) * (HURT + 1) + mood, forms::color(element))
@@ -378,7 +378,7 @@ const BESIDE: f32 = 5.0;
 /// 떨어진 동료가 어디에 얼마나 멀리 있는지. 화면 밖이면 가장자리에서 그쪽을 가리킨다.
 #[allow(clippy::too_many_arguments)]
 fn partner(ui: &mut Ui, i: usize, worn: Option<Element>, (at, far): (Vec3, f32), pose: Pose, rect: Rect, (shared, place): (bool, Place), k: f32) {
-    let aside = place == Place::Roof;
+    let aside = place.remade();
     // 함께 보는 화면에서 지도의 밑으로 몸이 보이면, 상태판의 높이에 있어도 밖으로 나간 것이 아니다.
     let past = match project(pose, rect, at).filter(|_| shared) {
         Some(p) => (rect.0 + Vec2::Y * 138.0 * k - p).max(p - rect.0 - rect.1).max_element() / (30.0 * k),
@@ -727,7 +727,7 @@ fn status(ui: &mut Ui, world: &World, i: usize, worn: Option<Element>, beast: bo
     let hurt = part <= 0.25 || blow.is_some();
     let (picture, back) = face(world.place(), worn, i, if hurt { HURT } else { Mood::Calm as usize });
     // 동물 그림에는 원소의 옷이 없으므로 옷을 입었으면 얼굴을 그대로 둔다.
-    portrait(ui, (if beast && worn.is_none() && world.place() != Place::Roof { CAT + i * 2 + usize::from(hurt) } else { picture }, back), None, face_at, 76.0 * k, k);
+    portrait(ui, (if beast && worn.is_none() && !world.place().remade() { CAT + i * 2 + usize::from(hurt) } else { picture }, back), None, face_at, 76.0 * k, k);
 
     outlined(ui, &format!("{}P", i + 1), left + Vec2::new(2.0, 13.0) * k, 20.0 * k, rgba(DYES[i], 1.0), Align::Left);
     outlined(ui, &format!("Lv {}", world.party.level), left + Vec2::new(36.0, 15.0) * k, 17.0 * k, rgba(QUILL, 1.0), Align::Left);
@@ -830,7 +830,7 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, aside: bool, k: f32) {
         ui.frame(Style::Blot, spot(p) - wide * k / 2.0, Vec2::splat(wide * k), k, rgba(color, 1.0));
     };
     let ground = match floor.place {
-        Place::Hub | Place::Garden | Place::Rooms | Place::Shop | Place::Roof => 0x8f9660,
+        Place::Hub | Place::Garden | Place::Rooms | Place::Shop | Place::Roof | Place::Well => 0x8f9660,
         Place::Clock => 0xa8784a,
         Place::Crystal => 0x7d9a98,
         Place::Heart => 0x86779a,
@@ -853,7 +853,7 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, aside: bool, k: f32) {
     let foes = world.level.enemies.iter().filter(|e| e.alive).map(|e| e.pos);
     let mark = |ui: &mut Ui, icon: Icon, p: Vec3, tint: Vec4| ui.icon(icon, spot(p) - small / 2.0, small, tint);
     let exit = world.level.at(world.level.length() - 1.0);
-    if floor.place != Place::Hub && floor.last.is_none() && seen(&exit) {
+    if !matches!(floor.place, Place::Hub | Place::Well) && floor.last.is_none() && seen(&exit) {
         mark(ui, Icon::Door, exit, Vec4::ONE);
     }
     for door in floor.doors.iter().filter(|d| world.level.shown(d) && (!floor.tall || seen(&d.pos))) {
@@ -1374,7 +1374,9 @@ fn menu(ui: &mut Ui, world: &World, devices: [Option<Device>; 2], settings: &Set
         }
         // 고른 줄의 설명만 보여 주어 글이 많아 보이지 않게 한다.
         let about = match world.rows()[rows[i]] {
+            Choice::Home if world.place() == Place::Well => "이미 우물 마당에 있다",
             Choice::Home if !world.can_go_home() => "안뜰에 가 본 뒤부터 쓸 수 있다",
+            Choice::Home if world.place() == Place::Roof && !world.sure[i] => "층을 그만두고 우물 마당의 문 앞으로 돌아간다",
             Choice::Home if world.place() == Place::Rooms && world.sure[i] => "한 번 더 누르면 정원으로 돌아간다",
             Choice::Home if world.place() == Place::Garden && world.sure[i] => "한 번 더 누르면 돌아간다. 정원과 새 방에서 한 일은 사라진다",
             Choice::Home if world.sure[i] => "한 번 더 누르면 돌아간다. 이 층에서 한 일은 사라진다",
@@ -1454,7 +1456,7 @@ fn row(world: &World, settings: &Settings, i: usize, choice: Choice) -> (Icon, &
             (icon, STATS[stat as usize].1, format!("+{}", world.heroes[i].stat(stat)))
         }
         Choice::Drain => (Icon::Clock, "체력이 저절로 줄기", on(world.drain)),
-        Choice::Home => (Icon::Home, if world.place() == Place::Rooms && !world.trial() { "정원으로 돌아가기" } else { "안뜰로 돌아가기" }, String::new()),
+        Choice::Home => (Icon::Home, if world.place().remade() { "우물 마당으로 돌아가기" } else if world.place() == Place::Rooms && !world.trial() { "정원으로 돌아가기" } else { "안뜰로 돌아가기" }, String::new()),
         Choice::Pads => (Icon::Gear, "조작", String::new()),
         Choice::Quit => (Icon::Exit, "저장하고 끝내기", String::new()),
         _ => setting(settings, choice),

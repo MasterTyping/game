@@ -83,5 +83,5 @@ fn frame(level: &Level, who: Who, &(act, turn, near, more): &Shot, late: u32, ce
     let (target, far, lens) = if near { (head + Vec3::Y * tall * 0.05, tall * 0.62, 30.0) } else { (s.feet + Vec3::Y * tall * 0.48, tall * 2.3, 30.0) };
     let eye = target + Quat::from_rotation_y(-turn.to_radians()) * Vec3::new(0.0, 0.03, -1.0) * far;
     instances.sort_by_key(Instance::order);
-    Frame { views: vec![(Pose { lens, ..Pose::new(eye, target) }, (Vec2::ZERO, Vec2::splat(cell)))], heroes: [Vec4::ZERO; 2], instances, bones, ui: vec![], veil: None, under: 0, time: actor.clock, sky: sky(level, false), mood: crate::hall::mood(level, Some(0)), lamps: vec![] }
+    Frame { views: vec![(Pose { lens, ..Pose::new(eye, target) }, (Vec2::ZERO, Vec2::splat(cell)))], heroes: [Vec4::ZERO; 3], instances, bones, ui: vec![], veil: None, under: 0, time: actor.clock, sky: sky(level, false), mood: crate::hall::mood(level, Some(0)), lamps: vec![] }
 }
