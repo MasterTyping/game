@@ -1533,6 +1533,29 @@ pub enum Shape {
     // 방2 빗물 물길 (Flu)
     // 방3 계단 폭포 (Cas)
     // 방4 장미창 다리 (Ros)
+    RosPier0,
+    RosPier1,
+    RosHead,
+    RosTop,
+    RosTread,
+    RosPlinth,
+    RosSlab,
+    RosRoot0,
+    RosRoot1,
+    RosCreep,
+    RosGable,
+    RosLedge,
+    RosBridge,
+    RosLancet,
+    RosArcade,
+    RosHeap,
+    RosPanes0,
+    RosPanes1,
+    RosPanes2,
+    RosPanes3,
+    RosPanes4,
+    RosLeafL,
+    RosLeafR,
 }
 
 /// 앞에서만 보이는 벽과 천장. `ROOF`는 그 가운데 천장이다.

@@ -1165,6 +1165,10 @@ fn handy(world: &World, i: usize) -> Vec<Deed> {
     if p.ground.is_none() {
         return vec![];
     }
+    // 뿌리가 든 돌에 뿌릴 물
+    if sim::glass::rose::thirsty(world, i) {
+        return vec![match world.spell(i) { Some(Spell::Jet) => Deed::Spell, Some(Spell::Frost) => Deed::Other, _ => Deed::Next }];
+    }
     // 거울 앞에서 바로 얼릴 수도 있다.
     let grip = floor.crystal.lamps.iter().any(|l| light::within(l, p.pos));
     let frost = light::freezable(world, i).map(|_| match world.spell(i) {
