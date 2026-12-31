@@ -482,13 +482,14 @@ impl World {
         let (hush, over, shame) = (talk.hush().is_some(), talk.over(), waiting && tale::pause(scene, talk.at()) > 0);
         self.cinema.framed = Some((scene, who, look));
         let take = who.map_or_else(|| self.learner().map(|b| match look {
-            Some(look) => self.sight_take(self.body(teller).unwrap_or(b), look),
+            // 말하는 이가 제 손에 든 것은 듣는 이가 선 쪽에서 본다.
+            Some(look) => self.sight_take(self.body(teller).filter(|_| !tale::stays(scene, talk.at())).unwrap_or(b), look),
             // 말이 다 끝나고 마주 보는 둘을 옆에서 본다.
             None if over => self.heroes_shot(Body { front: self.apart().unwrap_or(b.front), ..b }, tale::AFTER, |t| Take { eye: [Vec3::new(0.25, 0.06, 4.6), Vec3::new(0.05, 0.04, 4.2)], ..t }),
             // 말이 끊긴 침묵. 주저앉는 둘과 허리의 등을 낮고 가까이서 본다.
             _ if hush => self.heroes_shot(b, tale::BEAT, |t| Take { eye: [Vec3::new(0.75, -0.02, 4.4), Vec3::new(0.55, 0.0, 3.5)], look: [t.pivot - Vec3::Y * 0.25; 2], ..t }),
             // 거짓말 뒤의 침묵. 혼자면 고개를 돌릴 짝이 없어, 짝의 등까지 찬 허리에 다가가 가물거리는 불을 본다.
-            _ if shame && self.solo() => self.heroes_shot(b, tale::SHAME, |t| Take { eye: [Vec3::new(0.35, 0.0, 2.3), Vec3::new(0.25, 0.0, 1.7)], look: [t.pivot - Vec3::Y * 0.30; 2], ..t }),
+            _ if shame && self.solo() => self.heroes_shot(b, tale::SHAME, |t| Take { eye: [Vec3::new(1.55, 0.05, 1.9), Vec3::new(1.75, 0.02, 1.35)], look: [t.pivot - Vec3::Y * 0.22; 2], ..t }),
             _ if shame => self.heroes_shot(b, tale::SHAME, |t| Take { eye: [Vec3::new(0.45, 0.0, 4.0), Vec3::new(0.30, 0.0, 3.3)], look: [t.pivot - Vec3::Y * 0.15; 2], ..t }),
             _ => self.heroes_take(b, 100),
         }), |who| if leaving { self.leave_take() } else if talk.wait > 0 { self.fall_take(self.place()) } else { self.speak(scene, who, first) });

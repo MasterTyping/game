@@ -204,7 +204,7 @@ const DROP: [View; 2] = [
     View::Rail { run: [Vec3::ZERO; 2], eye: [Vec3::new(25.0, 25.4, -2.0); 2], look: [Vec3::new(30.0, 44.0, 3.0); 2], lens: 72.0 },
 ];
 /// 매달렸던 두 계단이 들보 위로 내려앉는 것을 우물 건너에서 본다.
-const STAIRS: View = View::Rail { run: [Vec3::ZERO; 2], eye: [Vec3::new(25.5, 21.5, 0.0); 2], look: [Vec3::new(12.0, 16.6, 0.0); 2], lens: 58.0 };
+const STAIRS: View = View::Rail { run: [Vec3::ZERO; 2], eye: [Vec3::new(27.0, 21.5, 0.0); 2], look: [Vec3::new(12.0, 19.4, 0.0); 2], lens: 64.0 };
 
 /// `lamps`의 이 번호부터는 셋째 계단의 들보에 선 등이다.
 const BEAMS: usize = 17;

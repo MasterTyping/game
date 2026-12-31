@@ -464,19 +464,20 @@ fn stairs(out: &mut Vec<Instance>, world: &World, t: f32) {
             let (tip, wall, knot) = (spot(INNER[0], a, high), spot(WALL - 0.35, a, high), spot(INNER[0], a, foot + up + KNOT));
             wheel(out, tip, a + 90.0, up * 1.4, 0.36);
             wheel(out, wall, a, up * 1.4, 0.30);
-            devices::cord(out, CordRope, tip, knot, 1.3);
+            devices::cord(out, CordRope, tip, knot, 1.0);
             for s in [-1.0, 1.0] {
-                devices::cord(out, CordRope, knot, spot(INNER[0] + s * (INNER[1] + 0.15), a, foot + up), 1.0);
+                devices::cord(out, CordRope, knot, spot(INNER[0] + s * (INNER[1] + 0.15), a, foot + up), 0.6);
             }
             line(out, tip, wall);
             line(out, last, wall);
             last = wall;
         }
-        // 매달려 있는 동안 발코니의 끝을 막은 줄. 계단이 내려앉으면 늘어진다.
+        // 매달려 있는 동안 발코니의 끝을 막은 줄. 계단이 내려앉으면 풀려 바깥 기둥에 늘어진다.
         let gate = [-1.0, 1.0].map(|s| spot(INNER[0] + s * (INNER[1] - 0.10), side * (LANDING + 0.3), STOREY * 2.0));
         gate.iter().for_each(|&at| put(out, VilPost, at, turn(side * LANDING), Vec3::new(0.6, 0.34, 0.6)));
         for high in [0.92, 0.50] {
-            slack(out, gate[0] + Vec3::Y * high, gate[1] + Vec3::Y * high, if up < 0.5 { high - 0.03 } else { 0.05 });
+            let [near, far] = gate.map(|at| at + Vec3::Y * high);
+            if up < 0.5 { devices::cord(out, CordRope, far, far.with_y(gate[1].y + 0.04), 0.8) } else { slack(out, near, far, 0.05) }
         }
     }
     line(out, ends[0], ends[1]);

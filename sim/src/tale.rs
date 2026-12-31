@@ -365,7 +365,7 @@ impl World {
         let near = |t: u32, at: f32| { let off = t as f32 - at; (1.0 - off.abs() / if off < 0.0 { 12.0 } else { 30.0 }).max(0.0) };
         // 거짓말 뒤의 침묵에서는 한 번 가물거린다.
         if let Some(t) = self.talk.as_ref().filter(|t| t.wait > 0 && pause(t.scene, t.at()) > 0) {
-            return 1.0 - 0.8 * near(SHAME - t.wait, DIPS[0]);
+            return 1.0 - 0.95 * near(SHAME - t.wait, DIPS[0]);
         }
         let Some(t) = self.talk.as_ref().and_then(|t| t.hush()) else { return 1.0 };
         1.0 - 0.9 * DIPS.map(|at| near(t, at)).into_iter().sum::<f32>()
