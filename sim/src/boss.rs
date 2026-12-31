@@ -876,7 +876,7 @@ impl World {
             }
         }
         if woke {
-            if self.tell(Scene::Boss(self.place())) && self.place() == Place::Roof {
+            if self.tell(Scene::Boss(self.place())) && self.place().remade() {
                 self.meet();
             }
         }

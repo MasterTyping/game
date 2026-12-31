@@ -14,7 +14,7 @@ use crate::camera::{Shot, View, Way, nearest};
 use crate::castle::{Floor, Place};
 use crate::level::{Block, Level, Look};
 use crate::rooms::Bot;
-use crate::roof::{THICK, board};
+use crate::roof::THICK;
 use crate::{Input, RADIUS, World};
 
 pub mod dial;
@@ -168,20 +168,6 @@ pub fn sill([foot, top]: [Vec3; 2]) -> [Vec3; 2] {
     [foot - along.with_y(0.0).normalize() * 1.1, foot + along * 1.1]
 }
 
-/// 두 나선의 계단 한 짝. 발치와 꼭대기의 쐐기 틈은 층계참이 덮는다.
-pub(crate) fn flights(l: &mut Level, room: usize, [from, low]: [f32; 2]) {
-    for side in [1.0, -1.0] {
-        let ends = flight(room, side, from, low);
-        board(l, ends, STAIR, 0.0, Look::Stage);
-        board(l, sill(ends), STAIR, 0.0, Look::Stage);
-        for (a, y) in [(from, low), (from + FLIGHT, low + STOREY)] {
-            let ends = if y == low { [a - 8.0, a + 2.0] } else { [a - 2.0, a + 8.0] };
-            let ends = if side > 0.0 { ends } else { [mirror(ends[1]), mirror(ends[0])] };
-            deck(l, room, [LANE - HALF - 0.6, LANE + HALF + 0.6], ends, y);
-        }
-    }
-}
-
 /// 다리 `n`의 바닥. 안쪽 끝은 `inner`까지다.
 pub(crate) fn bridge(l: &mut Level, room: usize, n: usize, inner: f32) {
     let [a, y] = BRIDGES[n];
@@ -301,6 +287,7 @@ pub(crate) fn step(w: &mut World) {
         }
         _ => dial::step(w),
     }
+    crate::tale::watch(w);
 }
 
 /// `heading`으로 가던 사람이 뛸 때인지. 바닥이 끊기거나 턱에 막히면 뛰고, 떠올랐는데 아직 허공이 앞이면 한 번 더 뛴다.

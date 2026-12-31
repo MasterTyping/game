@@ -1238,11 +1238,16 @@ fn friends(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, troupe: &Troupe, worl
                 let b = calm(Place::Roof, 1.8);
                 troupe.still(&mut Stage { out, bones }, &b, b.pos, time);
             }
+            Speaker::Boss(Place::Belfry) => {
+                let people = world.players.iter().flatten().map(|p| p.pos);
+                let near = people.min_by(|a, b| a.distance(folk.pos).total_cmp(&b.distance(folk.pos)));
+                crate::well::seated(&mut Stage { out, bones }, folk.pos, near, time);
+            }
             Speaker::Boss(_) => heart::friend(&mut Stage { out, bones }, troupe, folk.pos + Vec3::Y * 2.2, 0.85, time, true),
             Speaker::Princess => heart::freed(&mut Stage { out, bones }, troupe, folk.pos, time, true),
             _ => continue,
         }
-        let small = Mat4::from_translation(folk.pos) * Mat4::from_scale(Vec3::splat(match folk.who { Speaker::Princess => 1.0, Speaker::Boss(Place::Roof) => 0.62, _ => 0.7 })) * Mat4::from_translation(-folk.pos);
+        let small = Mat4::from_translation(folk.pos) * Mat4::from_scale(Vec3::splat(match folk.who { Speaker::Princess => 1.0, Speaker::Boss(Place::Roof | Place::Belfry) => 0.62, _ => 0.7 })) * Mat4::from_translation(-folk.pos);
         out[first..].iter_mut().for_each(|i| i.model = small * i.model);
         shadow(out, world, folk.pos + Vec3::Y * 0.1, 1.6);
     }
@@ -1522,7 +1527,7 @@ pub fn actors(
             roof::machines(&mut out, &mut bones, world, links, t, time);
         }
         if floor.place == Place::Belfry && world.room() == Some(sim::belfry::LODGE) {
-            belfry::lodge::figures(&mut Stage { out: &mut out, bones: &mut bones }, world, t);
+            belfry::lodge::figures(&mut Stage { out: &mut out, bones: &mut bones }, world, casts, t);
         }
         hints(&mut out, world, world.party.has(Ware::Lens), time);
     }
@@ -1581,6 +1586,8 @@ pub fn actors(
         out.push(Instance { form: PANE, ..instance(Box, b.center, b.rot * turn, Vec3::new(wide, tall, 0.04), Vec4::new(0.55, 0.78, 0.92, 0.09), GLOW) });
     }
     only(&mut out, &world.level, world.room());
+    // 회랑에서 내다보는 홀의 끝은 방보다 멀다.
+    glass::gallery::rose(&mut out, world, alive);
     (out, bones)
 }
 

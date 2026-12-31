@@ -260,8 +260,8 @@ fn walking_surfaces() {
             for k in 0..parts {
                 let at = pair[0].lerp(pair[1], k as f32 / parts as f32);
                 far += pair[0].distance(pair[1]) / parts as f32;
-                // 저울 방의 접시는 사람을 싣고 오르므로 제 시험이 잰다.
-                if scale::lifts(at) {
+                // 저울 방의 접시는 사람을 싣고 오르고 현관의 접히는 계단은 하나씩만 서므로 제 시험이 잰다.
+                if scale::lifts(at) || porch::folds(at) {
                     gap = 0.0;
                     continue;
                 }

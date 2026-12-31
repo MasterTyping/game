@@ -134,7 +134,7 @@ pub(crate) const fn ease(who: Speaker, text: &'static str) -> Line {
 impl Scene {
     /// 혼자여도 짝이 등의 그림자로 나와 말하는지. 새 층의 대사는 둘의 것 한 벌뿐이다.
     pub fn both(self) -> bool {
-        matches!(self, Scene::Enter(Place::Roof) | Scene::Boss(Place::Roof) | Scene::Won(Place::Roof) | Scene::Enter(Place::Keep) | Scene::Boss(Place::Keep) | Scene::Won(Place::Keep) | Scene::Cellar(_) | Scene::Supper | Scene::Sight(..) | Scene::Chat(Speaker::Boss(Place::Roof), _))
+        matches!(self, Scene::Enter(Place::Roof) | Scene::Boss(Place::Roof) | Scene::Won(Place::Roof) | Scene::Enter(Place::Keep) | Scene::Boss(Place::Keep) | Scene::Won(Place::Keep) | Scene::Cellar(_) | Scene::Supper | Scene::Boss(Place::Belfry) | Scene::Won(Place::Belfry) | Scene::Sight(..) | Scene::Chat(Speaker::Boss(Place::Roof | Place::Belfry), _))
     }
 
     /// 이 장면에서 말하는, 플레이어가 아닌 이들.
@@ -235,6 +235,7 @@ impl Scene {
                 Place::Heart => heart::BOSS,
                 Place::Throne => throne::BOSS,
                 Place::Roof => tale::BOSS,
+                Place::Belfry => tale::COUNT,
                 Place::Keep => keep::tale::BOSS,
                 _ => &[],
             },
@@ -244,6 +245,7 @@ impl Scene {
                 Place::Heart => heart::WON,
                 Place::Throne => throne::WON,
                 Place::Roof => tale::WON,
+                Place::Belfry => tale::TALLY,
                 Place::Keep => keep::tale::WON,
                 _ => &[],
             },
@@ -253,6 +255,7 @@ impl Scene {
             Scene::Meet(place) => chat::meet(place),
             Scene::Deal(place, n) => chat::deal(place, n),
             Scene::Late(place) => chat::late(place),
+            Scene::Sight(Place::Belfry, _) => tale::BEDS,
             Scene::Sight(Place::Keep, n) => keep::tale::SIGHTS[n],
             Scene::Sight(_, n) => tale::SIGHTS[n],
             Scene::Cellar(n) => keep::tale::CELLARS[n as usize],
@@ -360,7 +363,7 @@ impl Talk {
 
     /// 눈에 띈 것을 두고 하는 말이면 그것을 말없이 먼저 보는 틱. 말이 나오면 말하는 이를 비춘다.
     fn glance(scene: Scene, line: usize) -> u32 {
-        if tale::look(scene, line).is_some() { tale::GLANCE } else { 0 }
+        if tale::look(scene, line).is_some() { tale::GLANCE } else { tale::pause(scene, line) }
     }
 
     /// 저마다 등을 내밀어야 넘어가는 대사면, 이번에 `presses`를 누른 사람까지 다 내밀었는지. 아니면 `None`이다. 없는 사람은 스스로 내민다.

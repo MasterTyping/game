@@ -192,7 +192,8 @@ impl Lamp {
             let far = ((at - from).dot(ray) / ray.length_squared().max(0.01)).clamp(0.0, 1.0);
             (at - from - ray * far).xz().length()
         };
-        spots.min_by(|&a, &b| near(a).total_cmp(&near(b))).filter(|&at| near(at) < CHILL && (at.y - from.y).abs() < 4.0)
+        // 오르는 빛과 나란히 서서 불면 어디나 똑같이 가까우므로, 손이 닿는 높이에서만 고른다.
+        spots.filter(|at| (at.y - from.y).abs() < 4.0).min_by(|&a, &b| near(a).total_cmp(&near(b))).filter(|&at| near(at) < CHILL)
     }
 
     /// 빛이 닿는 데까지. 유리와 얼음은 지나고 돌과 돌기둥에는 막힌다. 길목의 거울 `mirrors`가 받으면 그 차례를 돌려준다.

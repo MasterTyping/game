@@ -213,14 +213,6 @@ pub fn lanes(out: &mut Vec<Instance>, room: usize, all: &[[f32; 3]]) {
     }
 }
 
-/// `sim::belfry::flights`가 놓은 두 나선의 곧은 계단.
-pub fn flights(out: &mut Vec<Instance>, room: usize, all: &[[f32; 2]]) {
-    for &[from, low] in all {
-        put(out, BelFlight, spot(room, 0.0, 0.0, low), turn(from), Vec3::ONE);
-        put(out, BelFlightB, spot(room, 0.0, 0.0, low), turn(mirror(from)), Vec3::ONE);
-    }
-}
-
 /// 두 점 사이의 들보. `thick`이 1이면 폭이 0.42다.
 pub fn beam(out: &mut Vec<Instance>, from: Vec3, to: Vec3, thick: f32) {
     put(out, BelBeam, from, Quat::from_rotation_arc(Vec3::Y, (to - from).normalize()), Vec3::new(thick, from.distance(to), thick));

@@ -361,7 +361,10 @@ impl Role {
             Role::Cloud => thief::cloud(b, m, h),
             Role::Ari => ari::pose(b, m, h),
             Role::Neosae => neosae::pose(b, m, h),
-            Role::Dangmok => dangmok::pose(b, m, h),
+            Role::Dangmok => {
+                dangmok::pose(b, m, h);
+                crate::well::offer(b, h);
+            }
             Role::Greng => greng::pose(b, h),
         }
     }
@@ -375,7 +378,11 @@ impl Role {
             Role::Cloud => thief::draw_cloud(s, b, look, time),
             Role::Ari => ari::draw(s, b, look, time),
             Role::Neosae => neosae::draw(s, b, look, time),
-            Role::Dangmok => dangmok::draw(s, b, look),
+            Role::Dangmok => {
+                let first = s.out.len();
+                dangmok::draw(s, b, look);
+                crate::well::hand_over(s, b, look, first);
+            }
             Role::Greng => greng::draw(s, b, look),
         }
     }

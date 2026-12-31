@@ -69,6 +69,8 @@ pub const EARTH: u32 = 16;
 pub const DRY: u32 = 17;
 /// `PLAIN`의 `Instance::form`: `SCAN`과 같지만 바탕의 알파로 오려 내는 그물. `LEAF`와 달리 흔들리지도 비쳐 빛나지도 않는다.
 pub const NET: u32 = 18;
+/// `PLAIN`의 `Instance::form`: 그을린 놋쇠로 부은 몸. 그림의 빛깔은 버리고 주름의 명암만 쓴다.
+pub const CAST: u32 = 19;
 /// `STONE`의 `Instance::form`: 그림자를 드리우지 않는 바깥벽. 달빛이 창으로 드는 자리는 셰이더의 `panes`가 정한다.
 pub const UNCAST: u32 = 10;
 /// 시작 화면의 성을 그린 판. `GLOW`와 함께 쓴다.

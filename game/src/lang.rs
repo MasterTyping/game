@@ -31,7 +31,7 @@ pub const LANGS: &[Lang] = &[
         include_str!("../assets/lang/en/throne.json"),
         include_str!("../assets/lang/en/hub.json"),
         include_str!("../assets/lang/en/shops.json"),
-        include_str!("../assets/lang/en/roof.json"),
+        include_str!("../assets/lang/en/belfry.json"), include_str!("../assets/lang/en/roof.json"),
         include_str!("../assets/lang/en/keep.json"),
     ] },
 ];

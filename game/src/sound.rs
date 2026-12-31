@@ -204,6 +204,8 @@ pub const WOOD: Voice = Voice { partials: &[(1.0, 0.7), (2.6, 0.3)], decay: 0.02
 pub const IRON: Voice = Voice { partials: &[(1.0, 0.5), (1.47, 0.4), (2.09, 0.35), (2.56, 0.25), (3.39, 0.2)], attack: 0.001, decay: 0.14, sustain: 0.0, release: 0.3, tone: 7000.0, pan: 0.3, spread: 0.3, ..SINE };
 pub const HISS: Voice = Voice { shape: Shape::Noise, attack: 0.002, decay: 0.06, sustain: 0.0, release: 0.04, tone: 7000.0, pan: 0.15, ..SINE };
 pub const WIND: Voice = Voice { shape: Shape::Noise, attack: 0.06, decay: 0.4, release: 0.18, tone: 3500.0, ..SINE };
+/// 쏟아지는 물. 서서히 커졌다 잦아들어, 같은 것을 반씩 겹쳐 틀면 끊기지 않고 이어진다.
+pub const TORRENT: Voice = Voice { shape: Shape::Noise, partials: &[(1.0, 0.7), (0.37, 0.8), (2.3, 0.35)], attack: 1.2, decay: 9.0, sustain: 1.0, release: 1.2, tone: 4200.0, spread: 0.7, ..SINE };
 /// 틈새로 우는 바람과 숨.
 pub const MOAN: Voice = Voice { shape: Shape::Noise, partials: &[(1.0, 0.6), (0.7, 0.6)], attack: 0.12, decay: 0.8, sustain: 0.7, release: 0.35, tone: 5000.0, formants: &[(420.0, 1.0), (880.0, 0.6)], spread: 0.6, ..SINE };
 /// 지팡이의 수정. 연달아 쏘아도 뭉치지 않게 종보다 빨리 잦아든다.

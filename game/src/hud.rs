@@ -36,14 +36,14 @@ macro_rules! faces {
 
 /// 머그샷. 앞의 백 장은 사람마다 원소 다섯(없음, 흙, 바람, 불, 물)에 표정 열(`Mood`와 아픔)이고,
 /// 동물 둘은 저마다 보통 얼굴과 아픈 얼굴, 그 뒤로는 사람마다 `Mood`의 차례다.
-/// 끝의 여섯은 새 층의 사람들로, `assets/faces.py`로 모형을 찍은 밑그림에 먹선과 색을 입혔다. 표정은 얼굴 안쪽만 다르다. 앞의 둘은 두 주인공이라 아픈 얼굴도 있다.
-const FACES: [&[&[u8]]; 31] = faces!(
+/// 끝의 일곱은 새 층의 사람들로, `assets/faces.py`로 모형을 찍은 밑그림에 먹선과 색을 입혔다. 표정은 얼굴 안쪽만 다르다. 앞의 둘은 두 주인공이라 아픈 얼굴도 있다.
+const FACES: [&[&[u8]]; 32] = faces!(
     "one" "one_earth" "one_wind" "one_fire" "one_water"
     "two" "two_earth" "two_wind" "two_fire" "two_water";
     "cat" "bird";
     "shadow" "princess" "keeper" "palang" "jekkak" "golem" "cloud" "ari" "dallae" "hangyeol" "seori" "geumeum" "maru";
     "one_new" "two_new";
-    "neosae" "seogi" "jangyeo" "dangmok"
+    "neosae" "seogi" "jangyeo" "dangmok" "greng"
 );
 
 pub fn pictures() -> Vec<&'static [u8]> {
@@ -74,6 +74,7 @@ const NEOSAE: usize = TWO_NEW + HURT + 1;
 const SEOGI: usize = NEOSAE + MOODS;
 const JANGYEO: usize = SEOGI + MOODS;
 const DANGMOK: usize = JANGYEO + MOODS;
+const GRENG: usize = DANGMOK + MOODS;
 
 /// 감정 색상환. 대화할 때 머그샷 뒤에 깔리는 색이고, 차분하면 그 사람의 색이다.
 fn tint(mood: Mood, own: u32) -> u32 {
@@ -186,7 +187,9 @@ fn eyes(picture: usize) -> ([f32; 4], f32) {
         NEOSAE..SEOGI => ([0.381, 0.506, 0.635, 0.506], 0.2),
         SEOGI..JANGYEO => ([0.371, 0.494, 0.564, 0.491], 0.2),
         JANGYEO..DANGMOK => ([0.413, 0.539, 0.594, 0.513], 0.2),
-        DANGMOK.. => ([0.413, 0.405, 0.558, 0.405], 0.2),
+        DANGMOK..GRENG => ([0.413, 0.405, 0.558, 0.405], 0.2),
+        // 뼈의 눈구멍은 감기지 않는다.
+        GRENG.. => ([0.487, 0.529, 0.635, 0.490], 0.0),
         PALANG..JEKKAK => ([0.433, 0.6, 0.642, 0.603], 0.45),
         JEKKAK..GOLEM => ([0.388, 0.505, 0.56, 0.505], 0.2),
         // 외눈이라 두 번째 눈은 금테의 끝에 둔다.
@@ -269,7 +272,7 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t:
         let inside = |p: &Vec2| (at.x..at.x + size.x).contains(&p.x) && (at.y..at.y + size.y).contains(&p.y);
         over_enemies(ui, world, t, k, |p| spot(p).filter(inside));
         if world.talk.is_none() && world.menu.is_none() {
-            over_folks(ui, world, k, |p| spot(p).filter(inside));
+            over_folks(ui, world, k, pose.eye.y, |p| spot(p).filter(inside));
             caught(ui, world, devices, pad, (t, k), |p| spot(p).filter(inside));
         }
         notices(ui, world, t, k, |p| spot(p).filter(inside));
@@ -492,10 +495,12 @@ fn over_enemies(ui: &mut Ui, world: &World, t: f32, k: f32, spot: impl Fn(Vec3) 
 }
 
 /// 아직 안 들은 이야기가 있는 이웃의 머리 위에 느낌표를 띄운다.
-fn over_folks(ui: &mut Ui, world: &World, k: f32, spot: impl Fn(Vec3) -> Option<Vec2>) {
-    for folk in world.level.floor.iter().flat_map(|f| &f.folks).filter(|f| world.has_news(f.who)) {
+fn over_folks(ui: &mut Ui, world: &World, k: f32, eye: f32, spot: impl Fn(Vec3) -> Option<Vec2>) {
+    // 우물 마당의 발코니에서는 바닥에 선 이웃의 것이 바닥돌을 뚫고 엉뚱한 자리에 뜬다.
+    let near = |y: f32| world.place() != Place::Well || eye - y < 9.0;
+    for folk in world.level.floor.iter().flat_map(|f| &f.folks).filter(|f| world.has_news(f.who) && near(f.pos.y)) {
         // 째깍은 키가 크고 머리 위로 불이 솟는다.
-        let high = match folk.who { Speaker::Boss(Place::Clock) => 4.6, Speaker::Boss(Place::Roof) => 2.8, _ => 3.6 };
+        let high = match folk.who { Speaker::Boss(Place::Clock) => 4.6, Speaker::Boss(Place::Roof) => 2.8, Speaker::Boss(Place::Belfry) => 2.3, _ => 3.6 };
         if let Some(p) = spot(folk.pos + Vec3::Y * high) {
             ui.medal(p + Vec2::Y * 20.0 * k, 40.0 * k, k, Vec4::ONE);
             ui.text("!", p + Vec2::Y * 6.0 * k, 25.0 * k, rgba(RUST, 1.0), Align::Center);
@@ -1008,6 +1013,9 @@ fn offer(ui: &mut Ui, world: &World, i: usize, device: Option<Device>, pad: &Bin
         };
         return show(ui, &[], hint.as_slice());
     }
+    if sim::glass::gallery::before_glass(world, i) {
+        return show(ui, &[], &[&buttons(device, pad).dash]);
+    }
     if let Some(bout) = world.bout().filter(|b| !b.over()) {
         return show(ui, &[], (bout.age < READY).then_some(attack.as_str()).as_slice());
     }
@@ -1102,6 +1110,7 @@ fn offer(ui: &mut Ui, world: &World, i: usize, device: Option<Device>, pad: &Bin
                     Deed::Special => &b.special,
                     Deed::Spell => &b.spell,
                     Deed::Next => &b.next,
+                    Deed::Dash => &b.dash,
                     _ => &b.other,
                 };
                 // 짝의 몫이면 장치 위의 표만 남긴다. 고른 원소가 다르면 바꾸는 버튼부터 보인다.
@@ -1170,6 +1179,14 @@ fn handy(world: &World, i: usize) -> Vec<Deed> {
     }
     if p.ground.is_none() {
         return vec![];
+    }
+    if let Some(call) = sim::glass::flume::call(world, i) {
+        use sim::glass::flume::Call;
+        return vec![match call { Call::Strike => Deed::Attack, Call::Dash => Deed::Dash, Call::Hop => Deed::Jump }];
+    }
+    // 뿌리가 든 돌에 뿌릴 물
+    if sim::glass::rose::thirsty(world, i) {
+        return vec![match world.spell(i) { Some(Spell::Jet) => Deed::Spell, Some(Spell::Frost) => Deed::Other, _ => Deed::Next }];
     }
     // 거울 앞에서 바로 얼릴 수도 있다.
     let grip = floor.crystal.lamps.iter().any(|l| light::within(l, p.pos));
@@ -1270,8 +1287,8 @@ fn person(world: &World, worn: [Option<Element>; 2], who: Speaker, mood: usize) 
         Speaker::Princess => ("아리 공주", (PRINCESS + mood, 0xa8dcff)),
         Speaker::Seogi => ("서기", (SEOGI + mood, 0xc8a878)),
         Speaker::Gatekeeper => (if world.named() { "장여" } else { "문지기" }, (JANGYEO + mood, 0x9aa88c)),
-        // shortcut: 그늘진 두건의 초상을 빌린다, `FACES`에 그렝이와 등의 칸이 생기면 그것으로 바꾼다
-        Speaker::Greng | Speaker::Boss(Place::Keep) => ("그렝이", (SHADOW + mood, 0xb8a888)),
+        Speaker::Greng | Speaker::Boss(Place::Keep) => ("그렝이", (GRENG + mood, 0xb8a888)),
+        // shortcut: 그늘진 두건의 초상을 빌린다, `FACES`에 등의 칸이 생기면 그것으로 바꾼다
         Speaker::Lamp => ("등", (SHADOW + mood, 0xffb060)),
         Speaker::Boss(Place::Roof) => ("너새", (NEOSAE + mood, 0x5fa8a0)),
         Speaker::Boss(Place::Belfry) => ("당목", (DANGMOK + mood, 0xc08a4a)),
@@ -1630,7 +1647,7 @@ mod tests {
                 (0..=HURT).for_each(|mood| assert!(seen.insert(face(Place::Garden, WEAPONS[weapon].bubble.element, i, mood).0)));
             }
         }
-        assert_eq!((seen.len(), seen.iter().max(), pictures().len()), (CAT, Some(&(CAT - 1)), DANGMOK + MOODS));
+        assert_eq!((seen.len(), seen.iter().max(), pictures().len()), (CAT, Some(&(CAT - 1)), GRENG + MOODS));
         for png in pictures() {
             assert_eq!(image::load_from_memory(png).unwrap().into_rgba8().dimensions(), (384, 384));
         }

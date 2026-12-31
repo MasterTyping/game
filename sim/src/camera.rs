@@ -528,7 +528,7 @@ impl View {
     }
 
     /// `spots`가 모두 담기는 화면의 가운데와, 그 가운데에서 눈까지의 거리. `dir`을 향해 이 화면의 각도로 내려다본다.
-    fn embrace(self, dir: Vec3, spots: &[Vec3]) -> (Vec3, f32) {
+    pub(crate) fn embrace(self, dir: Vec3, spots: &[Vec3]) -> (Vec3, f32) {
         let shot = self.shot().unwrap_or(FOLLOW);
         let (up, back) = shot.pitch().sin_cos();
         let look = dir * back - Vec3::Y * up;
@@ -779,6 +779,10 @@ impl Camera {
         // 둘이 보던 화면이 갈라질 때 옛 가운데에서 끌려오면, 도는 화면이 그만큼 튄다.
         self.anchor += (head - self.anchor) * if snap { Vec3::ONE } else { slide };
         let mut pose = view.pose(self.focus, dir);
+        // 조각 맞추는 방의 멎은 화면에서는 눈이 사람을 따라 저 스스로 다가가고 물러난다.
+        if let (Some(own), View::Fixed(whole)) = (level.floor.as_ref().and_then(|f| f.glass.puzzle.eye), view) && whole == crate::glass::puzzle::whole() {
+            pose = own;
+        }
         if let View::Rail { .. } = view {
             pose = pose.hold(self.focus, wide);
         }
@@ -800,6 +804,8 @@ impl Camera {
         if solid {
             // 뛰어오른 속도는 곧 사라진다. 제자리에서 오락가락하는 몸에 화면이 흔들리지 않게 천천히 따른다.
             self.going += (vel.with_y(vel.y.min(0.0)) - self.going) * ease(0.08);
+            // 내려선 뒤에도 떨어지던 속도를 믿으면 바닥 밑을 내다보고 눈을 당긴다.
+            self.going.y = self.going.y.max(vel.y.min(0.0));
             let spots = SOON.map(|t| {
                 let way = self.going * t;
                 head + way * level.sight(head, head + way)
@@ -1061,7 +1067,7 @@ impl World {
             // 옮겨 다니는 무대에서는 자리마다 화면이 다르다. 건너가는 동안에는 가야 할 자리를 보는 보통 화면이다.
             let here = duo.map_or(p.pos, |[a, b]| a.midpoint(b));
             let field = || floor.filter(|f| !self.calm && f.boss.as_ref().is_some_and(|b| f.room(b.home) == f.room(p.pos))).and_then(|f| f.stage.field(f.stage.phase).filter(|f| f.holds(here))?.view);
-            let own = shared.or_else(|| zones[i].filter(|_| duo.is_none()).and_then(|n| self.view(n))).or_else(field);
+            let own = shared.or_else(|| zones[i].filter(|_| duo.is_none()).and_then(|n| self.view(n)).map(|view| crate::belfry::porch::lead(self, i, view))).or_else(field);
             // 제 화면이 없는 자리에서도 놀이 중에 비추는 화면은 보인다.
             let view = own.map(|own| self.reveal.map_or(own, |r| r.0)).or(self.reveal.filter(|r| r.2[0] == r.2[1]).map(|r| r.0));
             let mut camera = self.cameras[i];
