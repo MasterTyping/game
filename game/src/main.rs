@@ -896,8 +896,9 @@ impl App {
         if let Some(console) = &self.console {
             pads::draw(&mut ui, console, &self.settings.pad, &self.connected(), true, self.started.elapsed().as_secs_f32());
         }
-        let mood = self.mood.at(time, self.settings.calm, self.world.menu.is_some());
-        Frame { veil, under, views, heroes, instances, bones, ui: ui.quads, time, sky: models::sky(&self.world.level, self.settings.calm), mood, lamps: self.lamps.clone() }
+        let (mut mood, mut lamps) = (self.mood.at(time, self.settings.calm, self.world.menu.is_some()), self.lamps.clone());
+        well::daylight(&self.world, t, &mut mood, &mut lamps);
+        Frame { veil, under, views, heroes, instances, bones, ui: ui.quads, time, sky: models::sky(&self.world.level, self.settings.calm), mood, lamps }
     }
 
     /// 지금 방의 배경과 빛을 새로 만든다.

@@ -23,6 +23,7 @@ from ridge import hewn, kept  # noqa: E402
 from village import TAU, bar, beam, block, ease, join, noise, quads, smooth  # noqa: E402
 
 v.SLOTS[:] = ["Hewn", "Mossy", "Rubble", "Oak", "Dark", "Iron", "Slate"]
+WAYS = ((0, 8), (189, 16))  # 길이 이어지는 두 문. 1층으로 나가는 문과, 이기고 돌아오는 문이다
 GLOW = len(v.SLOTS)  # 그림이 없는 칸. 불 켜진 창이 쓴다
 
 WALL, CROWN, STOREY = 17.5, 48.0, 8.0
@@ -101,33 +102,50 @@ def shell():
     outer = v.masonry(back, -1.0, solid, 0.4, 0.0, 901, 0, -1.0)
     mid = np.degrees(np.arctan2(outer.p[..., 2].mean(1), outer.p[..., 0].mean(1)))
     h = outer.p[..., 1].mean(1)
-    outer = outer[~((np.abs(mid + 90) < 16) & (h > 12) & (h < 21))]  # 창으로는 밖이 보인다
+    gone = (np.abs(mid + 90) < 16) & (h > 12) & (h < 21)  # 창으로는 밖이 보이고
+    for a, y in WAYS:  # 두 문의 굴은 겉벽을 지나 이어진다
+        gone |= (np.abs((mid - a + 180) % 360 - 180) < 7) & (h > y - 1.2) & (h < y + 5)
+    outer = outer[~gone]
     v.STONE, v.COURSE = 0.72, 0.56
     core.c = np.where(core.c.max((1, 2), keepdims=True) < 0.2, core.c, 0.75)
     keep = lambda p: 0.60 + 0.8 * g.solid_noise(p, 0.15, 903) + 0.4 * g.solid_noise(p, 0.55, 904) + loft.dice.normal(0, 0.05, len(p)) - (loft.dice.random(len(p)) < 0.02)
     return join([core, outer]), loft.clad(path, -0.1, lambda s: CROWN + 2.4, keep, holes, (0.34, 0.86), (0.6, 2.1), (0.0, 0.09), shut=True)
 
 
-def recess(half, high, deep, back=None, tone=0.75):
+def recess(half, high, deep, tone=0.75):
     """문 안의 굴. 옆과 천장과 바닥과 막다른 벽이다."""
     w, out = half + 0.28, []
-    for x0, x1, y0, y1, z0, z1 in ((-w - 0.3, -w, 0, high, -deep, -0.3), (w, w + 0.3, 0, high, -deep, -0.3), (-w - 0.3, w + 0.3, high, high + 0.3, -deep, -0.3), (-w - 0.3, w + 0.3, -0.3, 0, -deep, 0.1), *(((-w - 0.3, w + 0.3, 0, high, -deep - 0.3, -deep),) if back is None else ())):
+    for x0, x1, y0, y1, z0, z1 in ((-w - 0.3, -w, 0, high, -deep, -0.3), (w, w + 0.3, 0, high, -deep, -0.3), (-w - 0.3, w + 0.3, high, high + 0.3, -deep, -0.3), (-w - 0.3, w + 0.3, -0.3, 0, -deep, 0.1), (-w - 0.3, w + 0.3, 0, high, -deep - 0.3, -deep)):
         out.append(skinned(v.refine(block(x1 - x0, y1 - y0, z1 - z0), 0.6), "Rubble").tint(tone).move((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2))
+    return out
+
+
+def passage(half, high):
+    """문 안의 길. 열린 두 문짝 뒤로 계단 넷을 올라 층계참에서 옆으로 꺾인다."""
+    w, top = half + 0.28, high + 0.8
+    side = lambda x0, x1, y0, y1, z0, z1, tone=0.75: skinned(v.refine(block(x1 - x0, y1 - y0, z1 - z0), 0.6), "Rubble").tint(tone).move((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
+    out = [side(w, w + 0.3, -0.3, top, -6.2, -0.3), side(-w - 0.3, -w, -0.3, top, -3.9, -0.3), side(-w - 3.6, w + 0.3, 0.5, top, -6.5, -6.2), side(-w - 3.6, -w, 0.5, top, -3.9, -3.6), side(-w - 3.9, -w - 3.6, 0.5, top, -6.5, -3.6, 0.4),
+           side(-w - 0.3, w + 0.3, high, high + 0.3, -2.2, -0.3), side(-w - 0.3, w + 0.3, high, top + 0.3, -2.5, -2.2), side(-w - 3.9, w + 0.3, top, top + 0.3, -6.5, -2.2), side(-w, w, -0.3, 0, -2.3, 0.1), side(-w - 0.3, w + 0.3, -1.4, -0.24, -2.3, -0.28)]
+    for k in range(4):
+        out += [stone(x1 - x0 - 0.012, 0.24, 0.56, 60, 0.03, 0.12, 7).move((x0 + x1) / 2, 0.08 + 0.2 * k, -2.35 - 0.42 * k) for cut in [g.split(2 * w, 0.9, 1.6) - w] for x0, x1 in zip(cut, cut[1:])]
+    out.append(side(-w, w, -0.3, 0.60, -3.9, -3.5))
+    for z0, z1 in ((-4.75, -3.75), (-5.5, -4.75), (-6.25, -5.5)):
+        cut = g.split(2 * w + 3.6, 0.8, 1.5) - w - 3.6
+        out += [stone(x1 - x0 - 0.012, 0.24, z1 - z0 - 0.012, 44, 0.028, 0.11, 6).move((x0 + x1) / 2, 0.68, (z0 + z1) / 2) for x0, x1 in zip(cut, cut[1:]) if x0 > -w - 0.9 or z1 < -3.7]
+    lean = math.radians(24)
+    for s in (-1, 1):
+        out.append(g.leaf(half - 0.02, high - 0.12).spin(s * (90 - 24) + 180 * (s > 0)).move(s * (half + 0.10 - math.sin(lean) * half / 2), 0.02, -0.62 - math.cos(lean) * half / 2))
     return out
 
 
 def opening(a, y, half, spring):
     out = [framed(flat_path(4), 4, y * 0, half, spring, 60)]
     high = spring + half + 0.15
-    if a == 0 and y == 8:  # 1층의 문. 문짝은 안으로 열려 옆벽에 붙었다
-        out += recess(half, high, 4.2)
-        out.append(g.leaf(2 * half, high - 0.1).spin(100).move(-half - 0.05, 0, -1.7))
+    if (a, y) in WAYS:
+        out += passage(half, high)
     else:
         out += recess(half, high, 0.9)
-        if a != 189:
-            out.append(g.leaf(2 * half + 0.3, high).move(0, 0, 0).spin(180).move(0, 0, -0.62))
-        else:  # 돌아온 문은 열려 있고 안쪽 계단이 어둠으로 오른다
-            out += [stone(2 * half + 0.4, 0.22, 0.5, 40).move(0, 0.12 + 0.22 * k, -0.7 - 0.45 * k).tint(0.8 - 0.12 * k) for k in range(5)]
+        out.append(g.leaf(2 * half + 0.3, high).move(0, 0, 0).spin(180).move(0, 0, -0.62))
     if a != 189 and y > 8:  # 비계목 둘을 엇질러 박아 막았다. 위층의 밧줄이 풀려야 걷힌다
         out.append(beam((-half - 0.75, 0.05, 0.42), (half + 0.35, high - 0.35, 0.10), 0.24, 0.20, "Oak", (0, 0, 1), 1))
         out.append(beam((half + 0.75, 0.05, 0.34), (-half - 0.30, high - 0.75, 0.16), 0.22, 0.20, "Oak", (0, 0, 1), 1))
@@ -184,8 +202,12 @@ def window():
             for h0, h1 in zip((q := g.split(PANE[1] + 0.9, 0.4, 0.7) - 0.1), q[1:]):
                 m.append(stone(0.32, h1 - h0 - 0.01, 0.95, 44).move(s * (PANE[0] + 0.12), (h0 + h1) / 2, -0.8))
         m.append(stone(2 * PANE[0] + 0.6, 0.30, 1.4, 90).spin(4, "x").move(0, -0.16, -0.5))
-        m += [g.rod((x, 0, -0.75), (x, PANE[1] + 0.9 - 0.25 * abs(k), -0.75), 0.020) for k, x in ((-1, -0.56), (0, 0), (1, 0.56))]
-        m += [g.rod((-PANE[0], h, -0.75), (PANE[0], h, -0.75), 0.022) for h in (0.9, 2.1, 3.3, 4.5)]
+        if a == -90:  # 가운데 칸의 살은 삭아 떨어지고 밑동과 끝만 남았다. 성이 가리지 않고 보인다
+            m += [g.rod((x, 0, -0.75), (x + d, h, -0.75), 0.020) for x, d, h in ((-0.56, 0.02, 0.42), (0, -0.05, 0.22), (0.56, 0.01, 0.55))]
+            m += [g.rod((x, PANE[1] + 0.9 - h, -0.75), (x, PANE[1] + 0.9, -0.75), 0.020) for x, h in ((-0.56, 0.5), (0.56, 0.35))]
+        else:
+            m += [g.rod((x, 0, -0.75), (x, PANE[1] + 0.9 - 0.25 * abs(k), -0.75), 0.020) for k, x in ((-1, -0.56), (0, 0), (1, 0.56))]
+            m += [g.rod((-PANE[0], h, -0.75), (PANE[0], h, -0.75), 0.022) for h in (0.9, 2.1, 3.3, 4.5)]
         out.append(hung(join(m), a, y))
     for a in (-94.6, -85.4):  # 칸 사이의 벽을 뒤에서 메운다
         out.append(hung(skinned(v.refine(block(0.62, 7.0, 1.1), 0.7), "Rubble").tint(0.7).move(0, 3.3, -0.8), a, 13.6))
@@ -454,7 +476,7 @@ def table():
         out += [beam((-3.2, 0.425, z + d), (3.2, 0.425, z + d + g.dice.uniform(-0.01, 0.01)), 0.17, 0.07, "Oak", detail=2) for d in (-0.09, 0.09)]
         for x in (-2.6, 0, 2.6):
             out += [beam((x + q * 0.12, 0, z + 0.02 * q), (x, 0.40, z), 0.11, 0.24, "Oak", (0, 0, 1), 1) for q in (-1, 1)]
-    out += [m.move(2.2, 0.78, 0.1) for m in (lathed([(0, 0), (0, 0.10), (0.05, 0.13), (0.22, 0.12), (0.27, 0.08), (0.30, 0.09)], "Dark"),)]
+    out += [m.move(1.05, 0.78, 0.12) for m in (lathed([(0, 0), (0, 0.10), (0.05, 0.13), (0.22, 0.12), (0.27, 0.08), (0.30, 0.09)], "Dark"),)]
     out += [skinned(v.refine(block(0.30, 0.13, 0.17), 0.05), "Hewn").tint(0.9, 0.68, 0.42).spin(20).move(0.55, 0.85, -0.02), beam((0.15, 0.80, 0.16), (0.42, 0.80, 0.22), 0.03, 0.012, "Iron")]
     return aged(v.refine(join(out), 0.5), 980, moss=0.0, far=0.4, dark=0.35, streak=0.2)
 
@@ -463,10 +485,21 @@ def lathed(profile, slot, sides=20):
     return g.lathe(profile, slot, sides).spin(-90, "x")
 
 
-def bowl():
-    """나무 그릇. 원점은 밑이다. 속에는 국이 담겼다."""
-    skin = lathed([(0.0, 0.0), (0.0, 0.055), (0.015, 0.062), (0.035, 0.095), (0.085, 0.132), (0.090, 0.126), (0.066, 0.108), (0.064, 0.0)], "Oak", 22)
-    return join([skin.tint(0.9, 0.82, 0.72), beam((0.05, 0.075, 0.0), (0.24, 0.13, 0.06), 0.022, 0.012, "Dark")])
+def bowl(full=False):
+    """나무 그릇. 원점은 밑이다. 먹은 그릇에는 숟가락이 걸쳐 있고, 손대지 않은 그릇(`full`)에는 국이 가득하고 숟가락이 옆에 놓였다."""
+    out = [lathed([(0.0, 0.0), (0.0, 0.052), (0.012, 0.060), (0.045, 0.104), (0.100, 0.122), (0.102, 0.112), (0.055, 0.094), (0.028, 0.050), (0.026, 0.0)], "Oak", 24).tint(0.9, 0.82, 0.72)]
+    if full:
+        def pool(r, y, x=0, z=0, n=24):
+            ring = [(x + r * math.cos(TAU * k / n), y, z + r * math.sin(TAU * k / n)) for k in range(n)]
+            m = quads([*ring, (x, y + r * 0.05, z)], [(n, (k + 1) % n, k) for k in range(n)])
+            m.m[:] = GLOW
+            return m
+        out.append(pool(0.105, 0.081).tint(0.115, 0.078, 0.042))
+        out += [pool(q, 0.087, x, z, n).tint(*c) for x, z, q, n, c in ((0.03, 0.045, 0.020, 7, (0.19, 0.095, 0.04)), (-0.05, 0.01, 0.024, 5, (0.20, 0.155, 0.095)), (0.015, -0.05, 0.016, 6, (0.07, 0.10, 0.03)), (0.066, -0.012, 0.017, 7, (0.17, 0.085, 0.04)), (-0.03, -0.055, 0.013, 5, (0.20, 0.155, 0.095)), (-0.055, 0.055, 0.012, 6, (0.07, 0.10, 0.03)))]
+        out += [beam((0.155, 0.012, -0.10), (0.150, 0.012, 0.05), 0.016, 0.010, "Dark"), lathed([(0.004, 0.0), (0.004, 0.018), (0.014, 0.026), (0.016, 0.022), (0.009, 0.0)], "Dark", 12).move(0.149, 0, 0.065)]
+    else:
+        out.append(beam((0.02, 0.036, 0.0), (0.150, 0.128, 0.03), 0.018, 0.012, "Dark"))
+    return join(out)
 
 
 def stall():
@@ -668,13 +701,16 @@ def buttress(s, z):
 
 
 def lights():
-    """성에 켜진 몇 안 되는 불. 남탑과 옆칸의 창이다."""
+    """성에 켜진 몇 안 되는 불. 남탑과 옆칸의 창 다섯이 통째로 밝다."""
     out = []
-    for x, y, z, turn_ in ((3.66, 5.6, 9.72, 0), (4.72, 9.3, 8.62, 90), (4.75, 5.4, 6.55, 90), (-1.55, 9.0, 9.60, 0), (4.36, 2.0, 3.8, 90), (4.36, 2.0, -3.4, 90)):
-        m = quads([(-0.13, -0.32, 0), (0.13, -0.32, 0), (0.13, 0.32, 0), (-0.13, 0.32, 0)], [(0, 1, 2, 3)])
-        m.m[:] = GLOW
-        out.append(m.spin(turn_).move(x, y, z))
-    return join(out).move(0, -13, 0)
+    for k, side, s in ((1, 0, -1), (2, 90, 1), (1, 90, -1)):
+        h, y, q = (4.0, 3.6, 3.2)[k], (0.0, 4.0, 7.6)[k], 2.15 - 0.10 * k
+        out.append(dark(0.42, y + 0.55, y + h - 0.45, 1).move(s * 0.82, 0, q + 0.05).spin(side).move(2.6, 0, 7.6))
+    for z in (3.8, -3.4):
+        out.append(dark(0.44, 1.0, 3.4, 1).spin(90).move(4.35, 0, z))
+    m = join(out)
+    m.m[:] = GLOW
+    return m.move(0, -13, 0)
 
 
 def far(m, seed):
@@ -692,7 +728,7 @@ MODELS = {
     "WellWindow": window, "WellFloor": floor,
     "WellFlight": lambda: flight(1), "WellFlightB": lambda: flight(-1), "WellWalk": lambda: walk(1), "WellWalkB": lambda: walk(-1),
     "WellBalconyA": lambda: balcony(RIM, None, 8), "WellBalconyB": lambda: balcony(RIM, (BUCKET[0] - 180, BUCKET[1] - 180), 16, (-1, 1)), "WellGallery": lambda: balcony(SHALLOW, None, 0),
-    "WellCrown": crown, "WellCover": leaf, "WellTable": table, "WellBowl": bowl, "WellStall": stall, "WellStack": stack,
+    "WellCrown": crown, "WellCover": leaf, "WellTable": table, "WellBowl": bowl, "WellFull": lambda: bowl(True), "WellStall": stall, "WellStack": stack,
     "CastleSouth": lambda: far(turret(2.6, False), 81), "CastleNorth": lambda: far(turret(-2.6, True), 82), "CastleNave": lambda: far(nave(), 83), "CastleCrane": crane, "CastleLights": lights,
 }
 

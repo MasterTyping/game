@@ -134,7 +134,7 @@ impl Pose {
     }
 
     /// `who`가 화면의 가장자리에서 떨어져 담기는지.
-    fn frames(self, who: Vec3) -> bool {
+    pub(crate) fn frames(self, who: Vec3) -> bool {
         self.hold(who, 16.0 / 9.0).target.distance(self.target) < 0.01
     }
 
@@ -738,6 +738,8 @@ impl Camera {
             // 시험 코스의 굽은 길. 마주 보게 되돌아올 때는 아래에서 돌린다.
             View::Chase { way: Way::Line(_), .. } if self.dir.dot(want) > 0.0 => self.dir.lerp(want, 0.06).normalize(),
             View::Chase { way: Way::Foe(_) | Way::Hub(_) | Way::Hall(_), .. } => Quat::from_rotation_y((turn(self.dir, want) * FOE_TURN[0]).clamp(-FOE_TURN[1], FOE_TURN[1])) * self.dir,
+            // 너른 마당에서 다른 길로 옮겨 붙을 때 화면이 휙 돌지 않게 천천히 떠나 천천히 멎는다.
+            View::Chase { way: Way::Stairs(_), .. } => Quat::from_rotation_y((turn(self.dir, want) * 0.12).clamp(-0.06, 0.06)) * self.dir,
             _ => Quat::from_rotation_y(turn(self.dir, want).clamp(-TURN, TURN)) * self.dir,
         };
         let (dir, head) = (self.dir, at + Vec3::Y * 0.5);
@@ -824,6 +826,11 @@ impl Camera {
             let aside = right * ASIDE * if left < 1.0 && right_gap < 1.0 { (right_gap - left) / 2.0 } else { right_gap - left };
             self.aside += (aside - self.aside) * ease(0.1);
             pose.eye += self.aside;
+            if let View::Chase { way: Way::Stairs(_), .. } = view {
+                // 벽에 등을 대면 가장 가까이 다가간 눈도 벽 속이다. 머리 위에서 벽까지만 물러선다.
+                let over = head.with_y(pose.eye.y);
+                pose.eye = over + (pose.eye - over) * level.sight(over, pose.eye);
+            }
         } else {
             if let (View::Chase { way: Way::Hall(_), .. }, Some(f)) = (view, &level.floor) {
                 let hall = &f.stage.plots[0];
@@ -940,6 +947,10 @@ impl World {
 
     /// 처음 들어선 방이면 그 방을 보여 주는 화면을 켠다.
     pub(crate) fn reveal(&mut self, room: usize) {
+        // 이긴 장면을 보는 동안 짝이 들어와도 끊지 않는다.
+        if self.level.floor.as_ref().is_some_and(|f| f.well.scene > 0) {
+            return;
+        }
         let new = self.level.floor.as_ref().filter(|f| !f.visited[room]);
         self.reveal = new.and_then(|f| f.reveals.iter().find(|r| r.0 == room)).map(|r| (r.1, 0, if self.place().remade() { DESCENT } else { REVEAL }));
     }

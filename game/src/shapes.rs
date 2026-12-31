@@ -1310,6 +1310,7 @@ pub enum Shape {
     WellCover,
     WellTable,
     WellBowl,
+    WellFull,
     WellStall,
     WellStack,
     CastleSouth,

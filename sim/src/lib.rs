@@ -867,7 +867,8 @@ impl World {
         }
         // 들어올 때 누른 버튼이 메뉴를 열거나 대사를 넘기지 않게 한다.
         p.held = Input::GRIP;
-        self.cameras[i] = Camera::new(p.pos, self.level.view(s));
+        // 둥근 마당에서는 가운데를 보고 시작해야 길이 가는 쪽으로 돈다.
+        self.cameras[i] = Camera::new(p.pos, if self.place() == Place::Well { well::inward(p.pos) } else { self.level.view(s) });
         self.prev_cameras[i] = self.cameras[i];
         self.players[i] = Some(p);
         if let Some(room) = self.room() {
@@ -940,7 +941,8 @@ impl World {
     }
 
     fn open(&mut self, place: Place, saved: Option<&save::Floor>, linked: bool) {
-        let (from, won) = (self.place(), self.finished.is_some());
+        // 이긴 뒤 층을 마치기 전에 메뉴로 나와도 이긴 것이다.
+        let (from, won) = (self.place(), self.finished.is_some() || self.level.floor.as_ref().and_then(|f| f.boss.as_ref()).is_some_and(|b| b.hp <= 0.0));
         self.level = save::build(place, saved, linked, &self.party, &self.told);
         if place == Place::Hub {
             hub::arrive(&mut self.level, from);
@@ -995,6 +997,8 @@ impl World {
         if self.step_fade(inputs) || self.step_talk(inputs) || self.step_reel(inputs) || self.step_menu(inputs) {
             return;
         }
+        // 우물 마당의 이긴 장면을 보는 동안에는 화면에 없는 몸이 걷지 않는다.
+        let inputs = if self.level.floor.as_ref().is_some_and(|f| f.well.holds()) { [Input::IDLE; 2] } else { inputs };
         self.unfilm();
         self.tick += 1;
         self.notices.retain(|n| self.tick - n.tick < n.event.ticks());

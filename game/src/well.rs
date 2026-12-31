@@ -7,9 +7,10 @@ use std::f32::consts::{PI, TAU};
 use glam::{Quat, Vec3};
 use sim::World;
 use sim::castle::Place;
-use sim::well::{AXIS, BUCKET, CROWN, FALL, FOOT, LANDING, LEAF, POT, SEAT, STALL, STOREY, SUN, TABLE, WALL, WIDE, balcony, spot, turn};
+use sim::well::{AXIS, BUCKET, CROWN, FALL, LEAF, POT, STALL, STOREY, RIM, SUN, TABLE, TAUT, WALL, balcony, lamps, peg, spot, turn};
 
 use crate::devices;
+use crate::hall::{Lamp, Mood};
 use crate::models::{hex, instance, random};
 use crate::render::{GLOW, Instance};
 use crate::roof::{FLAME, RIDGES, put};
@@ -36,6 +37,7 @@ const PARTS: &[(Shape, &str)] = &[
     (WellCover, "WellCover"),
     (WellTable, "WellTable"),
     (WellBowl, "WellBowl"),
+    (WellFull, "WellFull"),
     (WellStall, "WellStall"),
     (WellStack, "WellStack"),
     (CastleSouth, "CastleSouth"),
@@ -59,13 +61,6 @@ pub const WORKS: Works = Works {
         (0.35, &[Note::new(&WOOD, 0.3, 0.07, 280.0, 210.0, 0.6), Note::new(&WOOD, 0.55, 0.07, 300.0, 220.0, 0.6), Note::new(&WOOD, 0.8, 0.07, 290.0, 215.0, 0.6)]),
     ],
 };
-
-/// 켜진 등의 발. 첫 문의 양옆, 두 계단의 발치, 상의 끝, 좌판, 돌아오는 문의 옆, 벽을 감고 오르는 널길이다.
-fn lamps() -> [Vec3; 12] {
-    let [r, a] = STALL;
-    let walk = |a: f32| spot(17.0, a, STOREY * (1.0 + (a.abs() - WIDE) / (LANDING - WIDE)));
-    [walk(52.0), walk(-52.0), walk(118.0), walk(-126.0), spot(16.9, 7.0, STOREY), spot(16.9, -5.2, STOREY), spot(13.7, FOOT + 3.0, 0.0), spot(13.7, -FOOT - 3.0, 0.0), TABLE.0.with_y(0.0) + Vec3::new(4.1, 0.0, 0.5), spot(r - 0.6, a - 9.5, 0.0), spot(16.9, 196.0, STOREY * 2.0), spot(16.6, 166.5, 0.0)]
-}
 
 /// 솥불의 자리. 상에서 잰다.
 pub const HEARTH: Vec3 = Vec3::new(POT.x - TABLE.0.x, 1.2, POT.z - TABLE.0.z);
@@ -91,7 +86,7 @@ pub fn decor(out: &mut Vec<Instance>) {
     let (top, _) = TABLE;
     put(out, WellTable, top.with_y(0.0), Quat::IDENTITY, Vec3::ONE);
     for (n, at) in bowls().into_iter().enumerate() {
-        put(out, WellBowl, at, Quat::from_rotation_y(n as f32 * 2.1), Vec3::splat(1.5));
+        put(out, if n < 2 { WellFull } else { WellBowl }, at, Quat::from_rotation_y(if n % 2 == 0 { 0.4 } else { PI - 0.3 } + 0.35 * n as f32), Vec3::splat(1.5));
     }
     let [r, a] = STALL;
     put(out, WellStall, spot(r - 1.0, a, 0.0), turn(a) * Quat::from_rotation_y(-PI / 2.0), Vec3::ONE);
@@ -109,35 +104,40 @@ pub fn decor(out: &mut Vec<Instance>) {
 
 /// 상에 놓인 여섯 그릇. 앞의 둘은 아무도 손대지 않았는데 늘 따뜻하다.
 fn bowls() -> [Vec3; 6] {
-    std::array::from_fn(|n| TABLE.0 + Vec3::new(-2.5 + 2.3 * (n / 2) as f32, 0.0, if n % 2 == 0 { -0.27 } else { 0.27 } * SEAT))
+    std::array::from_fn(|n| TABLE.0 + Vec3::new(-2.5 + 2.3 * (n / 2) as f32, 0.0, if n % 2 == 0 { -0.29 } else { 0.29 }))
 }
 
 /// 창밖: 기중기가 멈춘 성과, 그 밑 골짜기에 등을 켠 마을과 산. 창턱에 가려 가까운 바닥은 보이지 않는다.
 pub fn surround(out: &mut Vec<Instance>) {
     const LOW: f32 = -14.0;
+    const LAMP: f32 = 1.9;
     let far = |x: f32, y: f32, z: f32| AXIS + Vec3::new(x, y, z);
     put(out, VilYard, far(0.0, LOW, -110.0), Quat::IDENTITY, Vec3::new(4.6, 1.0, 4.6));
     for ridge in RIDGES {
         put(out, ridge, far(0.0, LOW - 4.0, -90.0), Quat::from_rotation_y(2.1), Vec3::new(210.0, 78.0, 210.0));
     }
-    let (at, way, size) = (far(1.0, 35.0, -172.0), Quat::from_rotation_y(-0.42), 2.9);
+    let (at, way, size) = (far(5.0, 35.0, -172.0), Quat::from_rotation_y(-0.42), 2.9);
     for (x, z, s) in [(0.0, 6.0, 3.4), (-24.0, 2.0, 2.6), (24.0, 4.0, 2.8)] {
         put(out, VilCastleCrag, at.with_y(LOW - 2.0) + Vec3::new(x, 0.0, z), Quat::from_rotation_y(x), Vec3::new(s, 1.0, s));
     }
     for shape in [CastleSouth, CastleNorth, CastleNave, CastleCrane] {
         put(out, shape, at, way, Vec3::splat(size));
     }
-    out.push(instance(CastleLights, at, way, Vec3::splat(size), (hex(0xffb060) * 1.7).extend(1.0), GLOW));
+    out.push(instance(CastleLights, at, way, Vec3::splat(size), (hex(0xffb878) * 1.0).extend(1.0), GLOW));
     // 골짜기는 성 쪽으로 오르막이다.
     let slope = |z: f32| LOW + (z - 85.0).max(0.0) * 0.16;
     for n in 0..26u32 {
         let luck = |k: u32| random(n * 19 + k + 14100);
-        let z = 88.0 + 52.0 * luck(2);
+        let z = 72.0 + 52.0 * luck(2);
         let at = far(-62.0 + 4.8 * n as f32 + 3.0 * luck(0), slope(z), -z);
         put(out, [VilHouse, VilCottage, VilBarn, VilCottage, VilStable][n as usize % 5], at, Quat::from_rotation_y(luck(3) * TAU), Vec3::splat(1.1));
-        put(out, VilBoulder, at - Vec3::Y * 2.6, Quat::from_rotation_y(luck(4) * TAU), Vec3::splat(4.6));
+        put(out, VilBoulder, at - Vec3::Y * 4.4, Quat::from_rotation_y(luck(4) * TAU), Vec3::splat(4.6));
         if n % 5 != 3 {
-            fx::sprite(out, at + Vec3::new(0.0, 3.6, 6.0), 5.0, (hex(0xffa448), 1.0), (0, 0.0, 0.0));
+            // 집 앞의 기둥에 건 등이다. 멀어서 크게 세운다.
+            let foot = at + Vec3::new(3.0 * (luck(5) - 0.5), 0.0, 6.5);
+            put(out, VilLamp, foot, Quat::IDENTITY, Vec3::splat(LAMP));
+            out.push(instance(VilLampGlass, foot, Quat::IDENTITY, Vec3::splat(LAMP), (hex(0xffb060) * 2.4).extend(1.0), GLOW));
+            fx::sprite(out, foot + FLAME * LAMP, 2.6, (hex(0xffa448), 0.75), (0, 0.0, 0.0));
         }
     }
     for n in 0..110u32 {
@@ -159,10 +159,21 @@ fn hang(world: &World, t: f32) -> f32 {
     if age < 1.0 { DOWN * age * age } else { DOWN + 0.34 * ((age - 1.0) * 4.2).sin().abs() * (-(age - 1.0) * 1.9).exp() }
 }
 
+/// 이긴 뒤 열린 데로 하늘빛이 든다. 마당 전체가 조금 밝아지고, 열린 자리에서 가까운 위쪽 벽과 발코니일수록 더 밝다.
+pub fn daylight(world: &World, t: f32, mood: &mut Mood, lamps: &mut Vec<Lamp>) {
+    let open = if world.place() == Place::Well { hang(world, t).min(1.0) } else { 0.0 };
+    if open > 0.0 {
+        (mood.low, mood.high) = (mood.low * (1.0 + 0.45 * open), mood.high * (1.0 + 0.45 * open));
+        let at = AXIS + Vec3::Y * (CROWN - 14.0) + turn(SUN) * Vec3::X * (WALL - LEAF);
+        lamps.push(Lamp { at, radius: 44.0, color: Vec3::new(1.0, 0.86, 0.70) * 190.0 * open, seed: 0.0 });
+    }
+}
+
 /// 처진 밧줄.
 fn slack(out: &mut Vec<Instance>, from: Vec3, to: Vec3, deep: f32) {
-    let on = |k: u32| { let s = k as f32 / 14.0; from.lerp(to, s) - Vec3::Y * deep * 4.0 * s * (1.0 - s) };
-    (0..14).for_each(|k| devices::cord(out, CordRope, on(k), on(k + 1), 1.0));
+    let parts = (from.distance(to) / 0.5).ceil() as u32;
+    let on = |k: u32| { let s = k as f32 / parts as f32; from.lerp(to, s) - Vec3::Y * deep * 4.0 * s * (1.0 - s) };
+    (0..parts).for_each(|k| devices::cord(out, CordRope, on(k), on(k + 1), 1.0));
 }
 
 fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
@@ -186,16 +197,32 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
             devices::cord(out, CordRope, block.center + block.rot * Vec3::new(x * block.half.x * 0.9, 0.3, z * block.half.z * 0.9), top, 0.8);
         }
         rope(out, top, ends[0]);
+        // 난간의 줄은 두레박이 매달려 있는 동안에만 팽팽하다. 바닥에 닿으면 넷 모두, 발코니에 닿으면 마주 선 둘이 처져 길을 터 준다.
+        let [a, _, half, low, high] = BUCKET;
+        let deck = block.center.y + block.half.y;
+        let sag = |gap: f32| 0.03 + 0.78 * (1.0 - (gap / TAUT).clamp(0.0, 1.0));
+        let open = world.party.cleared.contains(&Place::Roof) && floor.is_some_and(|f| f.well.fell.is_none_or(|n| world.tick > n.saturating_add(FALL)));
+        let on_deck = |x: f32, z: f32, y: f32| block.center.with_y(deck + y) + block.rot * Vec3::new(x, 0.0, z) * (half - 0.08);
+        let corners = [(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)];
+        for (x, z) in corners {
+            put(out, VilPost, on_deck(x, z, 0.0), block.rot, Vec3::new(0.55, 0.31, 0.55));
+        }
+        let docked = if open { high - deck } else { TAUT };
+        for (n, from) in corners.into_iter().enumerate() {
+            let (to, gap) = (corners[(n + 1) % 4], if n == 3 { (deck - low).min(docked) } else { deck - low });
+            slack(out, on_deck(from.0, from.1, 0.9), on_deck(to.0, to.1, 0.9), sag(gap));
+        }
+        let gate = [a - 5.4, a + 5.4].map(|a| spot(RIM + 0.2, a, high + 0.92));
+        slack(out, gate[0], gate[1], sag(docked));
         ends.iter().for_each(|at| wheel(out, *at, top.y * 1.4));
     }
     slack(out, ends[0], ends[1], 0.35);
     rope(out, ends[1], ring);
     // 층의 식구가 놓지 않는 밧줄. 덮개의 끝에서 그 층의 문 옆 말뚝까지 팽팽하다. 놓은 것은 덮개에 매달려 늘어진다.
     for n in 0..5 {
-        let [a, y, _] = balcony(n);
-        let a = if n == 1 { 171.0 } else { a };
-        let foot = spot(WALL - 0.35, a - 7.5, y + 1.0);
-        let post = foot + turn(a - 7.5) * Vec3::X * 0.4;
+        let [_, y, _] = balcony(n);
+        let foot = spot(WALL - 0.35, peg(n), y + 1.0);
+        let post = foot + turn(peg(n)) * Vec3::X * 0.4;
         put(out, VilPost, post - (post - foot).normalize() * 0.75, Quat::from_rotation_arc(Vec3::Y, (post - foot).normalize()), Vec3::new(0.8, 0.24, 0.8));
         if n == 0 {
             let edge = hinge + swing * Vec3::new(LEAF - 0.6, -0.3, -6.5);
@@ -209,7 +236,11 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     for (n, at) in lamps().into_iter().enumerate() {
         worn::fire(out, at + FLAME - Vec3::Y * 0.05, 0.22, 1.0, time, n as u32 * 7);
     }
-    worn::fire(out, POT + Vec3::Y * 0.25, 0.75, 1.0, time, 90);
+    // 불은 솥 밑의 둘레로만 샌다. 국물 위로 솟지 않는다.
+    for k in 0..7u32 {
+        let q = k as f32 / 7.0 * TAU;
+        worn::fire(out, POT + Vec3::new(0.34 * q.cos(), 0.10, 0.34 * q.sin()), 0.30, 1.0, time, 90 + k * 5);
+    }
     // 솥과, 손대지 않은 두 그릇의 김.
     let steam = |out: &mut Vec<Instance>, at: Vec3, size: f32, seed: u32| {
         for k in 0..5u32 {
@@ -220,11 +251,8 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     };
     bowls().into_iter().take(2).enumerate().for_each(|(n, at)| steam(out, at + Vec3::Y * 0.12, 0.55, n as u32));
     steam(out, POT + Vec3::Y * 1.3, 1.4, 7);
-    // 첫 문의 안쪽은 불이 켜져 있다. 마당에 들어서면 가장 먼저 보이는 목적지다.
-    let glow = hex(0xffa850);
-    for (r, y, size, power) in [(19.0, 1.7, 3.6, 0.55), (17.2, 2.0, 7.0, 0.26)] {
-        fx::sprite(out, spot(r, 0.0, STOREY + y), size, (glow, power * (0.93 + 0.07 * (time * 2.3).sin())), (0, 0.0, 0.0));
-    }
+    // 첫 문 안의 층계참에 등이 켜져 있다. 마당에 들어서면 가장 먼저 보이는 목적지다.
+    fx::sprite(out, lamps()[12] + FLAME, 3.4, (hex(0xffa850), 0.5 * (0.93 + 0.07 * (time * 2.3).sin())), (0, 0.0, 0.0));
     if angle > 0.5 {
         // 열린 데로 드는 볕에 먼지가 떠다닌다. 볕은 벽의 맨 위 한 층까지만 닿는다.
         for k in 0..70u32 {
