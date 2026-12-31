@@ -62,6 +62,11 @@ pub const SEAT: f32 = 1.05;
 /// 솥이 걸린 불의 자리와, 서기의 좌판.
 pub const POT: Vec3 = Vec3::new(20.8, 0.0, -3.9);
 pub const STALL: [f32; 2] = [13.4, 210.0];
+/// 널길 밑의 잠자리와 첫 발코니 밑의 톱질 모탕의 각, 쌓아 둔 기와와 장작의 반지름과 각.
+pub const BUNK: f32 = 140.0;
+pub const BENCH: f32 = -1.0;
+pub const PILE: [f32; 2] = [15.9, -130.0];
+pub const LOGS: [f32; 2] = [16.2, 124.4];
 
 /// 이긴 뒤에 너새가 서는 상머리.
 const SUPPER: Vec3 = Vec3::new(21.7, 0.0, -2.0);
@@ -148,11 +153,11 @@ const PANE: View = View::Rail { run: [Vec3::ZERO; 2], eye: [Vec3::new(24.0, 16.8
 /// 첫 덮개를 바로 밑에서 올려다본다. 널이 이쪽으로 떨어지고 그 뒤로 하늘이 열린다.
 const DROP: View = View::Rail { run: [Vec3::ZERO; 2], eye: [Vec3::new(32.5, 22.0, -1.0); 2], look: [Vec3::new(36.0, 44.0, 5.0); 2], lens: 72.0 };
 
-/// 켜진 등의 발. 첫 문의 양옆, 두 계단의 발치, 상의 끝, 좌판, 돌아오는 문의 옆, 벽을 감고 오르는 널길, 첫 문 안의 층계참이다.
-pub fn lamps() -> [Vec3; 13] {
+/// 켜진 등의 발. 첫 문의 양옆, 두 계단의 발치, 상의 끝, 좌판, 돌아오는 문의 옆, 벽을 감고 오르는 널길, 첫 문 안의 층계참, 연장 시렁의 옆, 두 돌계단의 뒤다.
+pub fn lamps() -> [Vec3; 16] {
     let [r, a] = STALL;
     let walk = |a: f32| spot(17.0, a, STOREY * (1.0 + (a.abs() - WIDE) / (LANDING - WIDE)));
-    [walk(52.0), walk(-52.0), walk(118.0), walk(-126.0), spot(16.9, 7.0, STOREY), spot(16.9, -5.2, STOREY), spot(13.7, FOOT + 3.0, 0.0), spot(13.7, -FOOT - 3.0, 0.0), TABLE.0.with_y(0.0) + Vec3::new(4.1, 0.0, 0.5), spot(r - 0.6, a - 9.5, 0.0), spot(16.9, 196.0, STOREY * 2.0), spot(16.6, 166.5, 0.0), spot(22.7, 2.4, STOREY + 0.8)]
+    [walk(52.0), walk(-52.0), walk(118.0), walk(-126.0), spot(16.9, 7.0, STOREY), spot(16.9, -5.2, STOREY), spot(13.7, FOOT + 3.0, 0.0), spot(13.7, -FOOT - 3.0, 0.0), TABLE.0.with_y(0.0) + Vec3::new(4.1, 0.0, 0.5), spot(r - 0.6, a - 9.5, 0.0), spot(16.9, 196.0, STOREY * 2.0), spot(16.6, 166.5, 0.0), spot(22.7, 2.4, STOREY + 0.8), spot(16.7, -13.5, 0.0), spot(16.9, 90.0, 0.0), spot(16.9, -92.0, 0.0)]
 }
 
 /// `n`번째 덮개의 밧줄을 맨 말뚝의 각. 그 층의 문 옆 벽에 박혔다.
@@ -231,6 +236,14 @@ pub(crate) fn level() -> Level {
     l.wall(POT - v(0.8, 0.0, 0.8), POT + v(0.8, 1.0, 0.8), Look::Unseen);
     let [r, a] = STALL;
     put(&mut l, spot(r - 1.0, a, 0.5), v(0.4, 0.5, 1.3), a, Look::Unseen);
+    // 잠자리는 벽을 따라 휘어 칸마다 상자를 둔다. 사람의 키보다 높아 화면도 막는다.
+    for a in [BUNK - 6.8, BUNK, BUNK + 6.8] {
+        put(&mut l, spot(16.95, a, 1.3), v(0.6, 1.3, 1.05), a, Look::Stage);
+    }
+    // 잠자리의 끝과 벽 사이에 사람이 끼지 않게 장작을 쌓았다.
+    put(&mut l, spot(LOGS[0], LOGS[1], 0.6), v(1.2, 0.6, 1.4), LOGS[1], Look::Unseen);
+    put(&mut l, spot(WALL - 1.2, BENCH, 0.5), v(0.6, 0.5, 1.8), BENCH, Look::Unseen);
+    put(&mut l, spot(PILE[0], PILE[1], 0.3), v(1.0, 0.3, 1.3), PILE[1], Look::Unseen);
     // 큰 솥 곁에 앉은 사람과 좌판 뒤의 서기는 부딪히지 않는다. 자리만 비워 둔다.
     let [a, r, half, _, high] = BUCKET;
     // 자리는 `step`이 정하므로 두 끝을 같은 데에 둔다.

@@ -216,7 +216,7 @@ impl World {
     /// 말을 마친 너새는 날개를 펴고 지붕을 떠난다. 천천히 떠올라 바깥으로 돌아서며 점점 빨라진다.
     pub(crate) fn fly_home(&mut self) {
         let Some(b) = self.level.floor.as_mut().filter(|f| f.place == Place::Roof).and_then(|f| f.boss.as_mut()).filter(|b| b.hp <= 0.0) else { return };
-        b.prev_pos = b.pos;
+        (b.prev_pos, b.dazed) = (b.pos, 0);
         let high = b.pos.y - b.home.y;
         if high > 70.0 {
             return;

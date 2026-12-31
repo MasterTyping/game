@@ -4,15 +4,15 @@
 
 use std::f32::consts::{PI, TAU};
 
-use glam::{Quat, Vec3};
+use glam::{Mat4, Quat, Vec3};
 use sim::World;
 use sim::castle::Place;
-use sim::well::{AXIS, BUCKET, CROWN, FALL, LEAF, POT, STALL, STOREY, RIM, SUN, TABLE, TAUT, WALL, balcony, lamps, peg, spot, turn};
+use sim::well::{AXIS, BENCH, BUCKET, BUNK, FOOT, INNER, LANDING, LOGS, PILE, WIDE, CROWN, FALL, LEAF, POT, STALL, STOREY, RIM, SUN, TABLE, TAUT, WALL, balcony, lamps, peg, spot, turn};
 
 use crate::devices;
 use crate::hall::{Lamp, Mood};
 use crate::models::{hex, instance, random};
-use crate::render::{GLOW, Instance};
+use crate::render::{GLOW, Instance, PLAIN};
 use crate::roof::{FLAME, RIDGES, put};
 use crate::shapes::Shape::{self, *};
 use crate::sound::{HISS, Note, TAIKO, WOOD};
@@ -45,8 +45,19 @@ const PARTS: &[(Shape, &str)] = &[
     (CastleNave, "CastleNave"),
     (CastleCrane, "CastleCrane"),
     (CastleLights, "CastleLights"),
+    (WellLife0, "WellLife0"),
+    (WellLife1, "WellLife1"),
+    (WellLife2, "WellLife2"),
+    (WellLife3, "WellLife3"),
+    (WellPanes, "WellPanes"),
+    (WellCoat, "WellCoat"),
+    (WellWashA, "WellWashA"),
+    (WellWashB, "WellWashB"),
+    (WellBunk, "WellBunk"),
+    (WellBench, "WellBench"),
+    (WellWeight, "WellWeight"),
 ];
-const _: () = assert!(CastleLights as usize - WellWall0 as usize + 1 == PARTS.len());
+const _: () = assert!(WellWeight as usize - WellWall0 as usize + 1 == PARTS.len());
 
 pub const WORKS: Works = Works {
     kits: &[(include_bytes!("../assets/scans/well.glb"), PARTS)],
@@ -64,6 +75,17 @@ pub const WORKS: Works = Works {
 
 /// 솥불의 자리. 상에서 잰다.
 pub const HEARTH: Vec3 = Vec3::new(POT.x - TABLE.0.x, 1.2, POT.z - TABLE.0.z);
+
+/// 바람에 도는 빨랫줄(각과 모형), 두레박의 추가 매달린 각, 불 켜진 나무 방의 창(각과 바닥). 방과 홈통의 자리는 `well.py`의 `ORIELS`, `PIPES`와 같다.
+const WASH: [(f32, Shape); 6] = [(33.0, WellWashA), (-32.0, WellWashB), (-52.0, WellWashA), (87.0, WellWashB), (108.0, WellWashA), (-104.0, WellWashB)];
+const WEIGHT: f32 = 222.0;
+const ROOMS: [[f32; 2]; 6] = [[37.0, 15.6], [-46.0, 16.6], [128.0, 21.4], [-124.0, 20.2], [62.0, 26.6], [-50.0, 27.4]];
+const SPOUTS: [f32; 5] = [60.0, -64.0, 118.0, -112.0, 163.0];
+
+/// 각 `a`에서 널길의 높이.
+fn walk(a: f32) -> f32 {
+    STOREY * (1.0 + (a.abs() - WIDE) / (LANDING - WIDE))
+}
 
 /// 이정표의 등. 다니는 길을 비켜 벽 가까이 세운다.
 pub fn shrine(n: usize, at: Vec3) -> Vec3 {
@@ -83,6 +105,8 @@ pub fn decor(out: &mut Vec<Instance>) {
     put(out, WellCrown, up(CROWN), turn(SUN), Vec3::ONE);
     put(out, WellStack, spot(15.6, 163.8, STOREY * 2.0) + Vec3::Y * 0.02, turn(163.8) * Quat::from_rotation_y(PI / 2.0), Vec3::new(0.55, 1.0, 0.8));
 
+    lived(out);
+
     let (top, _) = TABLE;
     put(out, WellTable, top.with_y(0.0), Quat::IDENTITY, Vec3::ONE);
     for (n, at) in bowls().into_iter().enumerate() {
@@ -99,6 +123,49 @@ pub fn decor(out: &mut Vec<Instance>) {
     for at in lamps() {
         put(out, VilLamp, at, Quat::from_rotation_y(at.x), Vec3::ONE);
         out.push(instance(VilLampGlass, at, Quat::from_rotation_y(at.x), Vec3::ONE, (hex(0xffb060) * 1.8).extend(1.0), GLOW));
+    }
+}
+
+/// 벽에 붙은 것이 가운데를 보게 돌린다. x는 각이 커지는 쪽이다.
+fn inward(a: f32) -> Quat {
+    turn(a) * Quat::from_rotation_y(-PI / 2.0)
+}
+
+/// 여러 해 자고 먹은 살림. 벽에 붙은 것은 `well.py`의 `life`가 자리까지 정하고, 여기서는 땅과 널길 밑의 것을 놓는다.
+fn lived(out: &mut Vec<Instance>) {
+    let up = AXIS + Vec3::Y * 24.0;
+    for shape in [WellLife0, WellLife1, WellLife2, WellLife3, WellCoat] {
+        put(out, shape, up, Quat::IDENTITY, Vec3::ONE);
+    }
+    out.push(instance(WellPanes, up, Quat::IDENTITY, Vec3::ONE, Vec3::splat(1.5).extend(1.0), GLOW));
+    put(out, WellBunk, AXIS, turn(BUNK), Vec3::ONE);
+    put(out, WellBench, spot(WALL - 0.12, BENCH, 0.0), inward(BENCH), Vec3::ONE);
+    put(out, RidgePile, spot(PILE[0], PILE[1], 0.0), inward(PILE[1]), Vec3::ONE);
+    put(out, VilWoodpile, spot(LOGS[0], LOGS[1], 0.0), turn(LOGS[1]) * Quat::from_rotation_y(PI / 2.0), Vec3::ONE);
+    // 널길의 안쪽 들보에 걸어 말리는 그물
+    for a in [66.0, -72.0] {
+        out.push(instance(LoftScreen, spot(13.35, a, walk(a) - 0.62), inward(a), Vec3::new(1.0, 0.85, 1.0), Vec3::splat(1.35).extend(1.0), PLAIN));
+    }
+    for (n, a) in SPOUTS.into_iter().enumerate() {
+        put(out, VilBarrel, spot(16.8, a, 0.0), Quat::from_rotation_y(n as f32 * 1.7), Vec3::ONE);
+        // 홈통이 새는 둘레는 늘 젖어 담쟁이와 고사리가 벽을 탄다.
+        for k in 0..7u32 {
+            let luck = |m: u32| random(n as u32 * 61 + k * 13 + m + 16100);
+            let (at, size) = (a + 13.0 * (luck(0) - 0.5), 1.5 + 0.9 * luck(1));
+            put(out, VilIvy, spot(WALL - 0.13, at, (walk(a) - 0.9 - 2.0 * size) * luck(2) * luck(3)), inward(at), Vec3::new(size, size, 1.0));
+        }
+        for k in 0..5u32 {
+            let luck = |m: u32| random(n as u32 * 47 + k * 11 + m + 16700);
+            put(out, VilWeeds, spot(17.1 - 0.5 * luck(0), a + 11.0 * (luck(1) - 0.5), 0.0), Quat::from_rotation_y(luck(2) * TAU), Vec3::splat(0.40 + 0.35 * luck(3)));
+        }
+    }
+    // 돌계단의 옆도 비에 젖는다. 디딤돌보다 낮은 데까지만 오른다.
+    for k in 0..22u32 {
+        let luck = |m: u32| random(k * 17 + m + 17300);
+        let a = 26.0 + 80.0 * luck(0);
+        let size = (0.9 + 1.1 * luck(1)).min((FOOT - a) / (FOOT - WIDE) * STOREY * 0.42);
+        let a = if k % 2 == 0 { a } else { -a };
+        put(out, VilIvy, spot(INNER[0] - INNER[1] - 0.10, a, 0.0), inward(a), Vec3::new(size, size, 1.0));
     }
 }
 
@@ -162,6 +229,9 @@ fn hang(world: &World, t: f32) -> f32 {
 /// 이긴 뒤 열린 데로 하늘빛이 든다. 마당 전체가 조금 밝아지고, 열린 자리에서 가까운 위쪽 벽과 발코니일수록 더 밝다.
 pub fn daylight(world: &World, t: f32, mood: &mut Mood, lamps: &mut Vec<Lamp>) {
     let open = if world.place() == Place::Well { hang(world, t).min(1.0) } else { 0.0 };
+    if world.place() == Place::Well {
+        lamps.extend(ROOMS.map(|[a, y]| Lamp { at: spot(15.4, a, y + 1.3), radius: 9.0, color: Vec3::new(1.0, 0.66, 0.32) * 7.0, seed: a }));
+    }
     if open > 0.0 {
         (mood.low, mood.high) = (mood.low * (1.0 + 0.45 * open), mood.high * (1.0 + 0.45 * open));
         let at = AXIS + Vec3::Y * (CROWN - 14.0) + turn(SUN) * Vec3::X * (WALL - LEAF);
@@ -215,6 +285,22 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         let gate = [a - 5.4, a + 5.4].map(|a| spot(RIM + 0.2, a, high + 0.92));
         slack(out, gate[0], gate[1], sag(docked));
         ends.iter().for_each(|at| wheel(out, *at, top.y * 1.4));
+    }
+    // 빈 두레박을 도로 끌어 올리는 추. 두레박이 내려간 만큼 올라간다.
+    let hook = spot(BUCKET[1], WEIGHT, CROWN - 0.75);
+    let down = floor.and_then(|f| f.movers.first()).map_or(0.0, |m| BUCKET[4] - world.level.blocks[m.block].center.y - world.level.blocks[m.block].half.y);
+    let load = hook.with_y(4.6 + down);
+    rope(out, ends[0], hook);
+    rope(out, hook, load);
+    wheel(out, hook, -down * 1.4);
+    put(out, WellWeight, load, turn(WEIGHT), Vec3::ONE);
+    // 빨래는 안마당에 도는 바람에 조금 흔들린다. 줄은 널길을 따라 기운다.
+    for (n, (a, shape)) in WASH.into_iter().enumerate() {
+        let rise = Mat4::from_cols_array_2d(&[[1.0, a.signum() * STOREY / ((LANDING - WIDE).to_radians() * 13.4), 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]);
+        let sway = 0.06 * (time * 0.9 + n as f32 * 1.9).sin() + 0.03 * (time * 2.1 + n as f32).sin();
+        let mut line = instance(shape, spot(13.4, a, walk(a) - 0.72), inward(a), Vec3::ONE, Vec3::splat(1.6).extend(1.0), PLAIN);
+        line.model = line.model * rise * Mat4::from_rotation_x(sway);
+        out.push(line);
     }
     slack(out, ends[0], ends[1], 0.35);
     rope(out, ends[1], ring);
