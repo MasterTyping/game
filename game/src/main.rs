@@ -934,6 +934,7 @@ impl App {
         let mut mood = self.mood.at(time, self.settings.calm, self.world.menu.is_some());
         well::daylight(&self.world, t, &mut mood, &mut lamps);
         belfry::gloom(&self.world, t, &mut mood);
+        belfry::porch::glow(&self.world, t, &mut mood, &mut lamps);
         Frame { veil, under, views, heroes, instances, bones, ui: ui.quads, time, sky: models::sky(&self.world.level, self.settings.calm), mood, lamps }
     }
 

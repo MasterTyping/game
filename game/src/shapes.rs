@@ -1405,6 +1405,19 @@ pub enum Shape {
     PorBankOut,
     PorBankIn,
     PorSill,
+    PorFold,
+    PorSole,
+    PorHead,
+    PorHeadB,
+    PorShaft,
+    PorSheave,
+    PorGantry,
+    PorElbow,
+    PorGrille,
+    PorThroat,
+    PorCradle,
+    PorRack,
+    PorWeight,
     // 저울 우물
     // 돌 켜는 통
     // 당직 숙소
