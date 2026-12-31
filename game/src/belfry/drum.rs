@@ -5,17 +5,17 @@ use std::f32::consts::{PI, TAU};
 use glam::{Quat, Vec3};
 use sim::World;
 use sim::belfry::drum::{
-    BARREL, BEAT, CLEAR, CLOTH, COMBS, CRACK, CREAK, FLOOR, HIT, LIFT, LOW, MAST, MAUL, MISS, NOTES, PERCHES, READY, RISE, SPRUNG, STONE, TEETH, angle, crest, due, height, open, tooth,
+    BARREL, BEAT, CLEAR, CLOTH, COMBS, CRACK, CREAK, DECK, FLOOR, HIT, MAST, MAUL, MISS, NOTES, PERCHES, READY, SPRUNG, STONE, TEETH, angle, crest, due, height, open, tip, tooth,
 };
-use sim::belfry::{AXIS, DRUM, spot, turn};
+use sim::belfry::{AXIS, DRUM, WALL, spot, turn};
 #[cfg(test)]
 use sim::belfry::{SHAFT, polar};
 
 use crate::devices;
 use crate::fx;
-use crate::hall::Lamp;
-use crate::models::{hex, random};
-use crate::render::Instance;
+use crate::hall::{Lamp, Mood};
+use crate::models::{hex, instance, random};
+use crate::render::{GLOW, Instance};
 use crate::roof::put;
 use crate::shapes::Shape::{self, *};
 use crate::sound::{HISS, IRON, Note, TAIKO, WOOD};
@@ -47,15 +47,20 @@ pub const PARTS: &[(Shape, &str)] = &[
 ];
 
 /// 태엽의 기둥 넷. 앞의 둘은 다리에, 뒤의 둘은 돌 옆에 있고 둘씩 1P와 2P의 것이다. (반지름, 각, 높이)
-const KEYS: [[f32; 3]; 4] = [[18.6, 189.8, 14.0], [18.6, 170.2, 14.0], [18.6, 13.0, FLOOR], [18.6, -13.0, FLOOR]];
+const KEYS: [[f32; 3]; 4] = [[18.6, 170.2, 14.0], [18.6, 189.8, 14.0], [18.6, 13.0, FLOOR], [18.6, -13.0, FLOOR]];
 /// 메의 굴대가 걸린 높이와, 다 쳐들었을 때와 정에 닿았을 때의 각.
 const PIVOT: f32 = 2.95;
 const SWING: [f32; 2] = [0.95, -0.02];
 /// 이웃 방에서 본 통이 멎은 자리.
 const IDLE: f32 = 0.17;
+/// 숙소 마루의 밑, 구멍의 가장자리를 따라 매단 등의 각. 이와 통의 바깥 낯을 비추며 오르는 길을 따라 돈다.
+const EAVES: [f32; 6] = [158.0, 202.0, 238.0, 298.0, 330.0, 20.0];
 /// 등을 매단 이.
 const HUNG: [usize; 5] = [1, 3, 5, 7, 9];
 const DUST: u32 = 0x8a7f6c;
+/// 벽의 창(`BelWall2`) 가운데 이 방에서 보이는 것의 각과 높이. 맨 앞은 문의 위, 나머지는 통의 둘레다. 안개 낀 낮빛이 든다.
+const WINDOWS: [[f32; 2]; 5] = [[0.0, 31.6], [135.0, 17.6], [225.0, 17.6], [315.0, 17.6], [45.0, 17.6]];
+const DAY: u32 = 0xc4d2dc;
 
 /// 움직이지 않는 것.
 pub fn decor(out: &mut Vec<Instance>) {
@@ -67,12 +72,26 @@ pub fn decor(out: &mut Vec<Instance>) {
     for k in 0..((to - from) / 15.0) as u32 {
         put(out, if k % 2 == 0 { DruCloth } else { DruClothB }, at(0.0, 0.0, low), turn(from + 15.0 * (k as f32 + 0.5)), Vec3::ONE);
     }
+    // 삼베의 마지막 자락을 맨 기둥
+    let last = |y: f32| at(CLOTH.0 + 0.14, to, y);
+    super::beam(out, last(FLOOR - 0.15), last(CLOTH.1[1] + 0.1), 0.38);
+    for a in EAVES {
+        put(out, DruLantern, eave(a) + Vec3::Y * 0.52, turn(a), Vec3::splat(1.3));
+    }
+    for [a, y] in WINDOWS {
+        out.push(instance(Box, at(WALL + 0.2, a, y), turn(a) * Quat::from_rotation_y(PI / 2.0), Vec3::new(1.2, 2.5, 0.02), (hex(DAY) * 1.1).extend(1.0), GLOW));
+    }
     for [r, a, y] in KEYS {
         put(out, BelKey, at(r, a, y), turn(a) * Quat::from_rotation_y(PI / 2.0), Vec3::ONE);
     }
     put(out, DruTrack, at(20.55, 0.0, FLOOR), Quat::IDENTITY, Vec3::ONE);
     for side in [1.0, -1.0] {
-        put(out, DruPost, at(STONE.0, 0.0, FLOOR) + Vec3::Z * side * MAUL, Quat::IDENTITY, Vec3::ONE);
+        let foot = at(STONE.0, 0.0, FLOOR) + Vec3::Z * side * MAUL;
+        put(out, DruPost, foot, Quat::IDENTITY, Vec3::ONE);
+        // 메가 칠 때 밀리지 않게 뒤의 벽에 괸 버팀목
+        for y in [0.9, 2.3] {
+            super::beam(out, foot + Vec3::Y * y, foot + Vec3::new(1.5, y, 0.0), 0.5);
+        }
     }
     // 석공 여섯의 자리. 문에서 먼 넷은 오래 비었고 가까운 둘에는 새 자루가 놓였다.
     for (n, a) in [34.0, 49.0, 66.0, -34.0, -50.0, -68.0].into_iter().enumerate() {
@@ -89,7 +108,7 @@ pub fn decor(out: &mut Vec<Instance>) {
 fn machine(out: &mut Vec<Instance>, room: usize, value: f32, combs: [f32; 2]) {
     let axis = AXIS[room];
     put(out, DruBarrel, axis + Vec3::Y * BARREL.1[0], turn(angle(0, value)), Vec3::ONE);
-    put(out, DruShelf, axis + Vec3::Y * LOW, turn(angle(0, value)), Vec3::ONE);
+    put(out, DruShelf, axis + Vec3::Y * DECK, turn(angle(0, value)), Vec3::ONE);
     for n in 0..TEETH {
         put(out, if n % 2 == 0 { DruTooth } else { DruToothB }, axis + Vec3::Y * height(n), turn(angle(n, value)), Vec3::ONE);
     }
@@ -100,7 +119,7 @@ fn machine(out: &mut Vec<Instance>, room: usize, value: f32, combs: [f32; 2]) {
         // 긁개에서 도르래를 넘어 돌추까지 한 줄이다. 긁개가 오르면 돌추가 내린다.
         let side = turn(a) * Vec3::Z;
         let (pulley, ring) = (spot(room, r, a, top + 0.12) + side * 0.62, spot(room, r, a, tip + 2.9) + side * 0.42);
-        let load = spot(room, r, a, top - 0.9 - (tip - LOW - CLEAR)) + side * 0.86;
+        let load = spot(room, r, a, top - 0.9 - (tip - DECK - CLEAR)) + side * 0.86;
         put(out, BelWheel, pulley, turn(a) * Quat::from_rotation_y(PI / 2.0) * Quat::from_rotation_z(tip / 0.24), Vec3::new(0.24, 0.24, 0.7));
         devices::cord(out, CordChain, ring, pulley - side * 0.2, 0.7);
         devices::cord(out, CordChain, load, pulley + side * 0.24, 0.7);
@@ -121,8 +140,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     let works = &floor.belfry.drum;
     let slide = |n: usize| floor.sets[n].was + (floor.sets[n].value - floor.sets[n].was) * t;
     let value = slide(works.set);
-    let travel = RISE * (TEETH - 1) as f32 + LIFT;
-    let combs = works.combs.map(|n| LOW + CLEAR + slide(n) * travel);
+    let combs = works.combs.map(|n| tip(slide(n)));
     machine(out, DRUM, value, combs);
 
     // 이의 밑에 매단 등. 낮은 데에서 올려다보아도 이가 감아 오르는 줄이 보인다.
@@ -130,6 +148,9 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         let at = lantern(n, value);
         put(out, DruLantern, at + Vec3::Y * 0.52, turn(angle(n, value)), Vec3::ONE);
         worn::fire(out, at - Vec3::Y * 0.04, 0.13, 1.0, time, n as u32 * 5 + 90);
+    }
+    for (n, a) in EAVES.into_iter().enumerate() {
+        worn::fire(out, eave(a) - Vec3::Y * 0.12, 0.17, 1.0, time, n as u32 * 5 + 130);
     }
     // 긁개가 이를 훑는 동안 살의 끝에서 돌가루가 흘러내린다.
     for (k, (a, tip)) in COMBS.into_iter().zip(combs).enumerate() {
@@ -139,6 +160,13 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
             let life = (time * (0.7 + 0.5 * luck(0)) + luck(1)).fract();
             let at = spot(DRUM, 7.8 + 5.2 * luck(2), a - 1.5 - 3.0 * life * works.pace.min(1.5), tip - CLEAR + 0.05 + 0.25 * life - 1.6 * life * life);
             fx::puff(out, at, 0.55 + 0.4 * luck(3), hex(DUST) * 0.55, (n + 31, life));
+        }
+    }
+    // 창에서 비스듬히 내리는 낮빛의 줄기
+    for [a, y] in WINDOWS {
+        for n in 0..12 {
+            let p = n as f32 / 11.0;
+            fx::sprite(out, spot(DRUM, WALL - 0.4 - 7.5 * p, a, y - 6.5 * p), 1.7 + 1.6 * p, (hex(DAY), 0.075 * (1.0 - 0.8 * p)), (0, 0.0, 0.0));
         }
     }
     // 태엽. 앞의 둘은 다리에, 뒤의 둘은 돌 옆에서 돈다.
@@ -194,9 +222,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
             fx::sprite(out, at + Vec3::Y * head, 1.0 + 1.6 * (left as f32 - t).max(0.0) / BEAT as f32, (hex(0xffb868), 0.55), (0, 0.0, 0.0));
         }
     }
-    // 돌이 물고 있던 쇠 혀가 풀리면 내리닫이가 오른다.
-    let rise = (works.split as f32 + if rung { t } else { 0.0 } - 14.0).clamp(0.0, 44.0) / 44.0;
-    put(out, DruShutter, spot(DRUM, 20.6, 0.0, FLOOR + 3.45 * rise * rise * (3.0 - 2.0 * rise)), Quat::IDENTITY, Vec3::ONE);
+    put(out, DruShutter, spot(DRUM, 20.6, 0.0, FLOOR + 3.45 * slide(works.shutter)), Quat::IDENTITY, Vec3::ONE);
 
     // 긁개 밑에 다다른 사람에게는 닿을 살의 끝이 달아올라 보인다.
     for p in world.players.iter().flatten().filter(|p| p.active()) {
@@ -217,17 +243,27 @@ fn lantern(n: usize, value: f32) -> Vec3 {
     spot(DRUM, 12.3, angle(n, value) + 8.0, height(n) - 0.9)
 }
 
+fn eave(a: f32) -> Vec3 {
+    spot(DRUM, 14.25, a, FLOOR - 1.05)
+}
+
 /// 이 방의 떠도는 빛. 도는 등과, 문 위의 창에서 돌로 내리는 안개 낀 볕이다.
-pub fn glow(world: &World, t: f32, lamps: &mut Vec<Lamp>) {
+pub fn glow(world: &World, t: f32, mood: &mut Mood, lamps: &mut Vec<Lamp>) {
     let Some(floor) = world.level.floor.as_ref().filter(|_| world.place() == sim::castle::Place::Belfry && world.room() == Some(DRUM)) else { return };
     let set = &floor.sets[floor.belfry.drum.set];
     let value = set.was + (set.value - set.was) * t;
+    // 창 다섯에서 드는 안개 낀 낮빛에 이웃 방보다 밝다.
+    mood.low *= 1.7;
+    mood.high *= 1.9;
     let warm = Vec3::new(1.0, 0.66, 0.32);
-    lamps.extend(HUNG.map(|n| Lamp { at: lantern(n, value) - Vec3::Y * 0.2, radius: 11.0, color: warm * 11.0, seed: n as f32 }));
+    lamps.extend(HUNG.map(|n| Lamp { at: lantern(n, value) - Vec3::Y * 0.2, radius: 12.0, color: warm * 16.0, seed: n as f32 }));
+    lamps.extend(EAVES.map(|a| Lamp { at: eave(a) - Vec3::Y * 0.3, radius: 15.0, color: warm * 60.0, seed: a }));
     // 벽의 턱에 세운 등은 통을 비추라고 심지를 돋운 것이라 멀리까지 닿는다.
-    lamps.extend(PERCHES.into_iter().chain([[169.5, 14.0]]).map(|[a, y]| Lamp { at: spot(DRUM, 18.6, a, y + 2.2), radius: 17.0, color: warm * 26.0, seed: a }));
-    let day = Vec3::new(0.80, 0.90, 1.0);
-    lamps.push(Lamp { at: spot(DRUM, 16.5, 0.0, FLOOR + 6.0), radius: 19.0, color: day * 42.0, seed: 0.0 });
+    lamps.extend(PERCHES.into_iter().chain([[169.5, 14.0]]).map(|[a, y]| Lamp { at: spot(DRUM, 18.6, a, y + 2.2), radius: 17.0, color: warm * 34.0, seed: a }));
+    // 창의 낮빛. 문 앞에서는 등과 접시의 불이 이보다 세다.
+    let day = Vec3::new(0.86, 0.90, 0.94);
+    lamps.extend(WINDOWS.map(|[a, y]| Lamp { at: spot(DRUM, 17.0, a, y - 1.5), radius: 15.0, color: day * 24.0, seed: 0.0 }));
+    lamps.extend([-1.0, 1.0].map(|side| Lamp { at: spot(DRUM, STONE.0 - 1.4, 0.0, FLOOR + 3.6) + Vec3::Z * side * MAUL, radius: 12.0, color: warm * 26.0, seed: side }));
 }
 
 const fn note(voice: &'static crate::sound::Voice, at: f32, len: f32, from: f32, to: f32, gain: f32) -> Note {

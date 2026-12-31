@@ -20,9 +20,9 @@ import well  # noqa: E402
 from belfry import at, beam, block, g, hung, join, planks, rib, skinned, stone, turned  # noqa: E402
 
 RADIUS, HIGH = 7.0, 6.8
-REACH, SPREAD, SHELF = (6.7, 13.0), 12.0, (-66.0, -12.0)
+REACH, SPREAD, SHELF = (6.7, 13.0), 12.0, (-44.0, -12.0)
 RAKE, TALL, MAST, TOP = (7.6, 13.1), 6.4, 13.36, 12.8
-CLOTH, CLOTH_HIGH = 13.65, 4.2
+CLOTH, CLOTH_HIGH = 13.65, 6.6
 DUST = (1.55, 1.50, 1.38)
 
 
@@ -93,13 +93,13 @@ def tread(a0, a1, seed):
     for q in (a0, a1):
         m.append(beam(at(r0 + 0.3, q, -0.05), at(r1 + 0.02, q, -0.05), 0.12, 0.16, "Iron", detail=1))
     m += [beam(at(r1 + 0.03, x, -0.13), at(r1 + 0.03, y, -0.13), 0.07, 0.30, "Iron", detail=0) for x, y in zip(np.arange(a0, a1 - 0.1, 6), np.arange(a0 + 6, a1 + 0.1, 6))]
-    m = scoured(b.wooden(m, seed, 0.42))
+    m = scoured(b.wooden(m, seed, 0.42), 2.5)
     # 긁개의 살이 지나간 골. 살 사이에는 가루가 남는다.
     r = np.hypot(m.p[..., 0], m.p[..., 2])
     up = b.ease(0.6, 0.9, m.n[..., 1])
     line = np.cos((r - RAKE[0] - 0.2) / 0.51 * 2 * math.pi)
     g.blend(m, up * b.ease(0.55, 1.0, line) * 0.45, (0.62, 0.58, 0.52))
-    g.blend(m, up * b.ease(0.1, 0.9, -line) * 0.55, DUST)
+    g.blend(m, up * b.ease(0.1, 0.9, -line) * 0.75, DUST)
     m.c = np.clip(m.c, 0, 1)
     return m
 
@@ -144,21 +144,21 @@ def weight():
 
 def cloth(seed):
     """돌가루를 막으려고 두른 삼베 15도. 위는 줄에 꿰였고 자락은 해졌다. y 0이 자락이다."""
-    q, y = np.linspace(-7.7, 7.7, 41), np.linspace(0, 1, 13)
+    q, y = np.linspace(-7.7, 7.7, 41), np.linspace(0, 1, 19)
     dice = np.random.default_rng(seed)
     a, b0 = dice.uniform(0, 6, 2)
     def on(i, j):
         t = y[j]
         s = q[i] / 7.5 * math.pi  # 이웃 자락과 끝이 맞는다
         fold = (0.10 * np.cos(5 * s) + 0.05 * np.cos(9 * s + a) * np.cos(s / 2)) * (1.15 - 0.7 * t) + 0.10 * math.sin(math.pi * t)
-        sag = -0.09 * (1 - math.cos(4 * s)) * t ** 6
-        fray = 0.16 * abs(math.sin(7.3 * s + b0)) * (1 - t) ** 8
+        sag = -0.09 * (1 - math.cos(4 * s)) * t ** 9
+        fray = 0.16 * abs(math.sin(7.3 * s + b0)) * (1 - t) ** 12
         return at(CLOTH - fold, q[i], t * CLOTH_HIGH + sag + fray)
     points = [on(i, j) for j in range(len(y)) for i in range(len(q))]
     n = len(q)
-    uv = [(q[i] * 0.12, y[j] * 1.9) for j in range(len(y)) for i in range(n)]
+    uv = [(q[i] * 0.05, y[j] * 1.2) for j in range(len(y)) for i in range(n)]
     faces = [(j * n + i, j * n + i + 1, (j + 1) * n + i + 1, (j + 1) * n + i) for j in range(len(y) - 1) for i in range(n - 1)]
-    face = v.smooth(v.quads(points, faces, "Dark", uv), 60).tint(0.98, 0.90, 0.74)
+    face = v.smooth(v.quads(points, faces, "Hewn", uv), 60).tint(0.92, 0.78, 0.55)
     back = v.Mesh(face.p[:, ::-1] + 0, -face.n[:, ::-1], face.u[:, ::-1], face.m, face.c[:, ::-1])
     m = join([face, back])
     n = 0.5 + 0.5 * g.solid_noise(m.p * (1, 0.3, 1), 0.9, seed)

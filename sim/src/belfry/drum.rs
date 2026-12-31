@@ -8,7 +8,7 @@
 use std::f32::consts::{PI, TAU};
 use std::sync::LazyLock;
 
-use glam::Vec3;
+use glam::{FloatExt, Vec3};
 
 use super::{DRUM, IN, RADIUS, SHAFT, WALL, between, bridge, cross, deck, leap, line, polar, shell, spot, turn};
 use crate::camera::{Shot, View, Way};
@@ -32,27 +32,34 @@ pub const REACH: [f32; 2] = [6.7, 13.0];
 pub const SPREAD: f32 = 12.0;
 /// 통이 선 자리에서 첫 이의 각. 그 뒤의 낮은 마루가 다리 앞에 온다.
 const START: f32 = 210.0;
-/// 첫 이의 뒤로 이어진 낮은 마루의 두 각. 첫 이에서 잰다.
-pub const SHELF: [f32; 2] = [-66.0, -6.5];
+/// 첫 이의 뒤로 이어진 낮은 마루의 두 각과 윗면. 각은 첫 이에서 잰다. 마지막 이보다 6.46 낮아, 뒤로 돌아 두 번 뛰어도 마지막 이에 닿지 못한다.
+pub const SHELF: [f32; 2] = [-44.0, -6.5];
+pub const DECK: f32 = 13.9;
 /// 통이 저절로 한 바퀴 도는 틱과, 재촉하면 빨라지는 배수.
 pub const LAP: u32 = 1200;
 const HURRY: f32 = 2.5;
+/// 아무도 타지 않은 통이 다리 앞으로 돌아오는 빠르기. 쓸려 떨어진 사람이 5초 안에 다시 탄다.
+const EMPTY: f32 = 4.4;
 
-/// 긁개가 선 각과, 긁개의 안팎 반지름과 키(두 번 뛰어도 넘지 못한다), 이의 윗면에서 띄운 틈, 되튀어 들리는 높이, 들려 있는 틱.
+/// 긁개가 선 각과, 긁개의 안팎 반지름과 키(두 번 뛰어도 넘지 못한다), 이의 윗면에서 띄운 틈, 들려 있는 틱.
 pub const COMBS: [f32; 2] = [270.0, 90.0];
 pub const RAKE: [f32; 2] = [7.6, 13.1];
 pub const TALL: f32 = 6.4;
 pub const CLEAR: f32 = 0.15;
-pub const LIFT: f32 = 2.6;
 pub const FOLDED: u32 = 270;
 /// 긁개가 타고 오르내리는 기둥의 반지름과 두 끝의 높이.
 pub const MAST: (f32, [f32; 2]) = (13.36, [13.2, 25.6]);
-/// 긁개가 오르내리는 모두.
-const TRAVEL: f32 = RISE * (TEETH - 1) as f32 + LIFT;
+/// 되튄 긁개의 살 끝이 튀어 오르는 데와, 낮은 마루에서 거기까지. 밑에서 두 번 뛰는 사람과 그 등 뒤의 눈보다 높다.
+const PEAK: f32 = LOW + RISE * (TEETH - 1) as f32 + 2.6;
+const TRAVEL: f32 = PEAK - DECK;
+/// 긁개 벌의 값이 `value`일 때 살의 끝.
+pub fn tip(value: f32) -> f32 {
+    DECK + CLEAR + value * TRAVEL
+}
 
-/// 숙소의 마루와, 돌가루를 막느라 그 구멍에 두른 삼베의 반지름과 두 끝의 높이와 두 각.
+/// 숙소의 마루와, 돌가루를 막느라 그 구멍에 두른 삼베의 반지름과 두 끝의 높이와 두 각. 문 앞만 걷혀 있고, 마지막 이에서 두 번 뛰어도 넘지 못한다.
 pub const FLOOR: f32 = 21.0;
-pub const CLOTH: (f32, [f32; 2], [f32; 2]) = (13.65, [20.2, 24.4], [90.0, 270.0]);
+pub const CLOTH: (f32, [f32; 2], [f32; 2]) = (13.65, [20.2, 26.8], [22.5, 337.5]);
 /// 벽에 붙은 등 자리의 각과 높이.
 pub const PERCHES: [[f32; 2]; 5] = [[216.0, 16.4], [250.0, 17.2], [292.0, 17.8], [326.0, 17.8], [128.0, 16.6]];
 
@@ -96,6 +103,8 @@ pub struct Works {
     pub folded: u32,
     /// 갈라질 돌의 두 쪽과, 갈라진 지 흐른 틱.
     pub halves: [usize; 2],
+    /// 문을 막은 내리닫이의 벌.
+    pub shutter: usize,
     pub split: u32,
     /// 열두 박이 시작한 지 흐른 틱과, 박마다의 맞고 틀림, 지금까지 해 본 수.
     pub beat: u32,
@@ -124,29 +133,28 @@ pub fn height(n: usize) -> f32 {
 pub fn crest(a: f32, turn: f32) -> f32 {
     let x = ((a - START) / STEP + 12.0 * turn).rem_euclid(12.0);
     let last = (TEETH - 1) as f32;
-    let up = if x > last + 0.45 {
-        let t = ((x - last - 0.45) / 2.0).min(1.0);
-        last * (1.0 - t * t * (3.0 - 2.0 * t))
-    } else {
-        (x.floor() + ((x.fract() - 0.455) / 0.09).clamp(0.0, 1.0)).min(last)
-    };
-    LOW + RISE * up
+    if x > last + 0.455 {
+        // 마루에 탄 사람이 밑으로 새지 않게 마루가 오기 전에 다 내려온다.
+        let t = (x - last - 0.455).min(1.0);
+        return height(TEETH - 1).lerp(DECK, t * t * (3.0 - 2.0 * t)) + (LOW - DECK) * ((x - 11.455) / 0.09).clamp(0.0, 1.0);
+    }
+    LOW + RISE * (x.floor() + ((x.fract() - 0.455) / 0.09).clamp(0.0, 1.0)).min(last)
 }
 
 /// `p`에 선 사람이 딛고 있는 이. 낮은 마루도 0번이다.
 pub fn tooth(turn: f32, p: Vec3) -> Option<usize> {
     let [r, a] = polar(DRUM, p);
-    let n = (0..TEETH).find(|&n| (p.y - RADIUS - height(n)).abs() < 0.2)?;
+    let level = |y: f32| (p.y - RADIUS - y).abs() < 0.2;
+    let (n, [from, to]) = if level(DECK) { (0, SHELF) } else { ((0..TEETH).find(|&n| level(height(n)))?, [-SPREAD, SPREAD]) };
     let off = (a - angle(n, turn) + 180.0).rem_euclid(360.0) - 180.0;
-    let from = if n == 0 { SHELF[0] } else { -SPREAD } - 3.0;
-    ((REACH[0]..REACH[1] + RADIUS).contains(&r) && (from..SPREAD + 3.0).contains(&off)).then_some(n)
+    ((REACH[0]..REACH[1] + RADIUS).contains(&r) && (from - 3.0..to + 3.0).contains(&off)).then_some(n)
 }
 
 /// `p`에서 오르는 쪽으로 가까이 내려와 있는 긁개가 길을 막는지.
 fn barred(works: &Works, p: Vec3) -> bool {
     let [r, a] = polar(DRUM, p);
-    let near = |c: f32| (c - a).rem_euclid(360.0).to_radians() * r < 3.4;
-    r < SHAFT - 0.3 && p.y > LOW && p.y < FLOOR && works.lift < 0.8 && COMBS.into_iter().any(near)
+    let near = |c: f32| (c - a).rem_euclid(360.0).to_radians() * r < 4.4;
+    r < SHAFT - 0.3 && p.y > DECK && p.y < FLOOR && works.lift < 0.8 && COMBS.into_iter().any(near)
 }
 
 /// 모두 돌 앞에 섰는지.
@@ -180,7 +188,7 @@ pub fn calls(w: &World, i: usize) -> bool {
 
 /// 통이 선 자리에서 이를 차례로 밟고 0도의 이에서 문으로 오른다.
 pub static LINES: LazyLock<Vec<[Vec<Vec3>; 2]>> = LazyLock::new(|| {
-    let mut road = [(WALL, 180.0, 14.0), (SHAFT + 0.1, 180.0, 14.0), (12.4, 182.0, LOW), (10.4, 190.0, LOW)].map(|(r, a, y)| spot(DRUM, r, a, y)).to_vec();
+    let mut road = [(WALL, 180.0, 14.0), (SHAFT + 0.1, 180.0, 14.0), (12.4, 182.0, DECK), (10.4, 190.0, DECK)].map(|(r, a, y)| spot(DRUM, r, a, y)).to_vec();
     road.extend((0..6).map(|n| spot(DRUM, 10.4, angle(n, 0.0), height(n))));
     road.extend([(12.9, FLOOR + 0.2), (SHAFT + 0.8, FLOOR), (WALL, FLOOR)].map(|(r, y)| spot(DRUM, r, 0.0, y)));
     vec![line(road)]
@@ -188,9 +196,9 @@ pub static LINES: LazyLock<Vec<[Vec<Vec3>; 2]>> = LazyLock::new(|| {
 pub static ROAD: LazyLock<&'static [Vec3]> = LazyLock::new(|| &LINES[0][0]);
 
 /// 숙소의 마루에 뚫린 구멍 안에서 돈다.
-const SHOT: Shot = Shot { back: 7.4, up: 2.6, aim: 1.6, ..IN };
+const SHOT: Shot = Shot { back: 7.4, up: 2.6, aim: 1.5, ..IN };
 /// 다리에서는 낮게 서서 통의 어깨 너머로 내리는 볕을 올려다본다.
-const LOOK_UP: Shot = Shot { up: 2.0, aim: 1.2, ..IN };
+const LOOK_UP: Shot = Shot { up: 2.0, aim: 1.0, ..IN };
 
 /// 3은 M2, 4는 M3의 돌 앞이다.
 pub(crate) fn camps() -> Vec<Vec3> {
@@ -242,7 +250,7 @@ pub(crate) fn level(l: &mut Level) {
         let half = (SHELF[1] - SHELF[0]) / 6.0;
         let a = START + SHELF[0] + half * (2 * k + 1) as f32;
         let r = (REACH[0] + REACH[1]) / 2.0;
-        drum.push(boxed(l, spot(DRUM, r, a, LOW - THICK / 2.0), Vec3::new(r - REACH[0], THICK / 2.0, REACH[1] * half.to_radians().tan()), a, Look::Stage));
+        drum.push(boxed(l, spot(DRUM, r, a, DECK - THICK / 2.0), Vec3::new(r - REACH[0], THICK / 2.0, REACH[1] * half.to_radians().tan()), a, Look::Stage));
     }
     let refuge = spot(DRUM, 16.6, 180.0, 14.0);
     let set = l.turning(&drum, Motion::Turn { at: super::AXIS[DRUM], axis: Vec3::Y, angle: -TAU }, refuge);
@@ -250,20 +258,24 @@ pub(crate) fn level(l: &mut Level) {
         let (r, [low, high]) = MAST;
         boxed(l, spot(DRUM, r, a, (low + high) / 2.0), Vec3::new(0.16, (high - low) / 2.0, 0.16), a, Look::Stage);
         // 살 사이로 저편이 보이므로 화면을 가리지 않는다.
-        let rake = boxed(l, spot(DRUM, (RAKE[0] + RAKE[1]) / 2.0, a, LOW + CLEAR + TALL / 2.0), Vec3::new((RAKE[1] - RAKE[0]) / 2.0, TALL / 2.0, 0.14), a, Look::Unseen);
+        let rake = boxed(l, spot(DRUM, (RAKE[0] + RAKE[1]) / 2.0, a, tip(0.0) + TALL / 2.0), Vec3::new((RAKE[1] - RAKE[0]) / 2.0, TALL / 2.0, 0.14), a, Look::Unseen);
         l.turning(&[rake], Motion::Slide(Vec3::Y * TRAVEL), refuge)
     });
 
     // 문을 누르는 돌의 두 쪽과 그 양옆의 메 기둥
     let (r, half, part) = STONE;
     let halves = [1.0, -1.0].map(|side| {
-        boxed(l, spot(DRUM, r, 0.0, FLOOR + 1.6) + Vec3::Z * side * MAUL, Vec3::new(0.16, 1.6, 0.16), 0.0, Look::Stage);
+        // 기둥은 뒤의 벽에 버팀목으로 물려 있어 그 사이로 지나지 못한다.
+        let deep = (WALL - r + 0.16) / 2.0;
+        boxed(l, spot(DRUM, WALL - deep, 0.0, FLOOR + 1.6) + Vec3::Z * side * MAUL, Vec3::new(deep, 1.6, 0.16), 0.0, Look::Stage);
         let own = boxed(l, spot(DRUM, r, 0.0, FLOOR + half.y) + Vec3::Z * side * half.z, half, 0.0, Look::Stage);
         l.turning(&[own], Motion::Slide(Vec3::Z * side * part), spot(DRUM, 16.6, 0.0, FLOOR))
     });
     l.switch(SwitchKind::Landing, SPLIT, spot(DRUM, r, 0.0, FLOOR + 2.0));
+    let gate = boxed(l, spot(DRUM, 20.6, 0.0, FLOOR + 1.72), Vec3::new(0.1, 1.72, 1.78), 0.0, Look::Stage);
+    let shutter = l.turning(&[gate], Motion::Slide(Vec3::Y * 3.45), spot(DRUM, 16.6, 0.0, FLOOR));
     let works = &mut l.floor_mut().belfry.drum;
-    (works.set, works.combs, works.halves) = (set, combs, halves);
+    (works.set, works.combs, works.halves, works.shutter) = (set, combs, halves, shutter);
 
     let v = |x: f32, y: f32, z: f32| spot(DRUM, 0.0, 0.0, 0.0) + Vec3::new(x, y, z);
     // 돌 앞에서는 둘이 한 화면으로 돌과 두 메를 본다.
@@ -273,15 +285,16 @@ pub(crate) fn level(l: &mut Level) {
         l.shot(v(x0, 19.3, z0), v(x1, 28.4, z1), View::Chase { way: Way::Hub(spot(DRUM, 24.0, 0.0, FLOOR)), shot: SHOT });
     }
     l.shot(v(-24.0, 12.0, -5.0), v(-12.2, 20.9, 5.0), View::Chase { way: Way::Line(Vec3::X), shot: LOOK_UP });
-    // 높은 이에서는 조금 바깥을 보아, 앞만 눌러도 마루로 건너간다.
-    let round = |turn: f32| View::Chase { way: Way::Round { axis: v(0.0, 0.0, 0.0), turn }, shot: SHOT };
-    l.shot(v(0.5, 19.3, -13.3), v(13.3, 28.4, 13.3), round(-0.6 - PI / 2.0));
-    l.shot(v(-32.0, -12.0, -60.0), v(32.0, 90.0, 60.0), round(-PI / 2.0));
+    // 삼베가 걷힌 데 앞에서는 문을 본다. 앞만 눌러도 마루로 건너간다.
+    l.shot(v(7.0, 17.2, -4.0), v(13.3, 28.4, 4.0), View::Chase { way: Way::Hub(spot(DRUM, 24.0, 0.0, FLOOR)), shot: SHOT });
+    l.shot(v(-32.0, -12.0, -60.0), v(32.0, 90.0, 60.0), View::Chase { way: Way::Round { axis: v(0.0, 0.0, 0.0), turn: -PI / 2.0 }, shot: Shot { back: 6.2, ..SHOT } });
 
-    // 문에서 통을 넘어 깨어난 사람의 등 뒤로 내려온다.
+    // 통의 어깨 너머로 문을 보다가, 삼베의 밑으로 빠져 깨어난 사람의 등 뒤로 내려온다.
     let wake = camps()[0] + Vec3::Y * RADIUS;
-    let play = View::Chase { way: Way::Line(Vec3::X), shot: LOOK_UP }.pose(wake, Vec3::X);
-    l.floor_mut().reveals.push((DRUM, View::Rail { run: [Vec3::ZERO; 2], eye: [spot(DRUM, 12.0, 100.0, 25.0), play.eye], look: [spot(DRUM, 19.0, 0.0, 22.5), play.target], lens: play.lens }));
+    let mut play = View::Chase { way: Way::Line(Vec3::X), shot: LOOK_UP }.pose(wake, Vec3::X);
+    // 놀이의 눈은 벽에 닿으면 당겨 선다. 여기서도 벽 앞에서 멎는다.
+    play.eye.x = play.eye.x.max(super::AXIS[DRUM].x - 20.4);
+    l.floor_mut().reveals.push((DRUM, View::Rail { run: [Vec3::ZERO; 2], eye: [spot(DRUM, 9.2, 299.0, 24.6), play.eye], look: [spot(DRUM, 19.0, 0.0, 22.5), play.target], lens: play.lens }));
 }
 
 fn tell(w: &mut World, n: u8, at: Vec3) {
@@ -295,6 +308,7 @@ pub(crate) fn step(w: &mut World) {
     let was = works(w).expect("방 안이다").turn;
     // 첫 이를 넘어선 사람의 무게에 걸쇠가 풀린다. 낮은 마루에 선 사람은 짝을 기다릴 수 있다.
     let climbs = w.players.iter().flatten().any(|p| p.active() && polar(DRUM, p.pos)[0] < REACH[1] + RADIUS && if p.ground.is_some() { tooth(was, p.pos).is_some_and(|n| n > 0) } else { p.stood > LOW + 0.3 && p.stood < FLOOR - 0.3 });
+    let aboard = w.players.iter().flatten().any(|p| p.active() && polar(DRUM, p.pos)[0] < REACH[1] && p.pos.y > DECK && p.stood < FLOOR - 0.3);
     let drum = &mut w.level.floor_mut().belfry.drum;
     let taut = drum.arbor.taut;
     let struck = drum.arbor.read(hands, solo.then_some(Lone { slack: 0.0, cock: true }), LAP) == Turn::Strike && !up;
@@ -304,15 +318,18 @@ pub(crate) fn step(w: &mut World) {
     let seated = lift == 0.0 && drum.lift > 0.0;
     drum.lift = lift;
     let goal = match drum.arbor.keys {
-        [_, true] => 0.0,
-        [true, _] => HURRY,
+        // 돌 앞에서 치는 태엽은 메의 것이다.
+        [_, true] if !up => 0.0,
+        [true, _] if !up => HURRY,
         _ if climbs => 1.0,
         // 빈 통은 낮은 마루를 다리 앞에 대고 선다.
         _ if was == 0.0 => 0.0,
-        _ => HURRY,
+        _ if aboard => HURRY,
+        _ => EMPTY,
     };
     // 무거운 통이라 빠르기가 천천히 바뀐다.
-    drum.pace += (goal - drum.pace).clamp(-0.06, 0.06);
+    let ease = if goal == EMPTY { 0.12 } else { 0.06 };
+    drum.pace += (goal - drum.pace).clamp(-ease, ease);
     let (set, combs, halves) = (drum.set, drum.combs, drum.halves);
     let by = drum.pace / LAP as f32;
     let full = was + by >= 1.0;
@@ -337,8 +354,9 @@ pub(crate) fn step(w: &mut World) {
     // 긁개는 밑을 지나는 이의 윗면을 타고 오르내린다.
     let turned = works(w).expect("방 안이다").turn;
     for (a, set) in COMBS.into_iter().zip(combs) {
-        let (value, goal) = (w.level.floor_mut().sets[set].value, (crest(a, turned) - LOW + lift * LIFT) / TRAVEL);
-        w.turn(set, value + (goal - value).clamp(-0.28 / TRAVEL, 0.28 / TRAVEL));
+        let top = crest(a, turned);
+        let (value, goal) = (w.level.floor_mut().sets[set].value, (top.lerp(PEAK, lift) - DECK) / TRAVEL);
+        w.turn(set, value + (goal - value).clamp(-0.5 / TRAVEL, 0.5 / TRAVEL));
     }
     if struck || cocked || seated {
         tell(w, if struck { SPRUNG } else { CLICK }, spot(DRUM, MAST.0, COMBS[0], 18.0));
@@ -348,7 +366,7 @@ pub(crate) fn step(w: &mut World) {
         for i in 0..2 {
             let swept = |p: &crate::Player| {
                 let [r, a] = polar(DRUM, p.pos);
-                let near = |(c, set): (f32, usize)| (a - c).rem_euclid(360.0).to_radians() * r < RADIUS + 0.22 && LOW + CLEAR + w.level.floor.as_ref().expect("방 안이다").sets[set].value * TRAVEL < p.pos.y + 0.4;
+                let near = |(c, set): (f32, usize)| (a - c).rem_euclid(360.0).to_radians() * r < RADIUS + 0.22 && tip(w.level.floor.as_ref().expect("방 안이다").sets[set].value) < p.pos.y + 0.4;
                 p.active() && p.ground.is_some() && r < REACH[1] && tooth(turned, p.pos).is_some() && COMBS.into_iter().zip(combs).any(near)
             };
             if w.players[i].as_ref().is_some_and(swept) {
@@ -363,10 +381,13 @@ pub(crate) fn step(w: &mut World) {
         halves.into_iter().for_each(|n| _ = w.turn_to(n, 1.0, 16));
         let drum = &mut w.level.floor_mut().belfry.drum;
         drum.split += 1;
+        // 돌이 물고 있던 쇠 혀가 풀리면 내리닫이가 오른다.
+        let (shutter, t) = (drum.shutter, (drum.split.saturating_sub(14) as f32 / 44.0).min(1.0));
         // 당목의 분신이 위에서 나무를 두드린다.
         if drum.split == 45 {
             tell(w, ABOVE, spot(DRUM, 12.0, 60.0, 29.0));
         }
+        w.turn(shutter, t * t * (3.0 - 2.0 * t));
         cross(w, DRUM);
     }
 }
@@ -438,36 +459,55 @@ pub(crate) fn bot(w: &World, i: usize) -> Option<Input> {
     if gathered(w) {
         let (n, left) = due(drum.beat + 1);
         let spell = NOTES[n] == i && (-2..=0).contains(&left) && drum.beat > 60;
-        return Some(Input { spell, ..b.walk(spot(DRUM, 16.6, b.lane * 5.0, FLOOR)) });
+        return Some(Input { spell, ..b.walk(spot(DRUM, 16.6, -b.lane * 5.0, FLOOR)) });
     }
-    // 누가 긁개 앞에 섰으면 함께 쥐었다 놓는다.
-    let stuck = w.players.iter().flatten().any(|p| p.active() && barred(drum, p.pos));
+    // 이 각에서 다음 긁개까지
+    let gap = |a: f32| COMBS.into_iter().map(|c| (c - a).rem_euclid(360.0)).fold(360.0, f32::min);
+    // 누가 긁개 앞에 섰거나 그 바로 앞의 이에 있으면 함께 쥐었다 놓는다.
+    let near = |p: &crate::Player| drum.lift < 0.8 && tooth(drum.turn, p.pos).is_some_and(|n| n > 0) && gap(polar(DRUM, p.pos)[1]) < 45.0;
+    let stuck = w.players.iter().flatten().any(|p| p.active() && (barred(drum, p.pos) || near(p)));
     let spell = stuck && drum.arbor.taut < COCKED;
-    let ready = |later: f32| between(180.0, angle(0, drum.turn + later * drum.pace / LAP as f32) - 28.0) < 30.0;
+    let again = !grounded && p.air_jump && p.vel.y < 0.5 && !p.held.jump;
+    let ready = |later: f32| between(180.0, angle(0, drum.turn + later * drum.pace / LAP as f32) - 25.0) < 12.0;
     let go = if r > SHAFT - 0.3 && feet > FLOOR - 0.3 {
         // 마루를 돌아 돌 앞으로 간다.
         let off = (a + 180.0).rem_euclid(360.0) - 180.0;
-        b.walk(spot(DRUM, 16.6, if off.abs() > 24.0 { off - 14f32.copysign(off) } else { b.lane * 5.0 }, FLOOR))
-    } else if p.stood < LOW - 0.3 {
+        b.walk(spot(DRUM, 16.6, if off.abs() > 24.0 { off - 14f32.copysign(off) } else { -b.lane * 5.0 }, FLOOR))
+    } else if p.stood < LOW - 0.3 && r > REACH[1] {
         if grounded && r > SHAFT - 0.2 && !(ready(0.0) && ready(30.0)) {
             b.walk(spot(DRUM, 15.2, 180.0 + b.lane * 5.0, 14.0))
         } else {
-            let goal = spot(DRUM, 11.0, 180.0 + b.lane * 7.0, LOW);
+            let goal = spot(DRUM, 11.0, 180.0 + b.lane * 5.0, DECK);
             Input { jump: b.hop(r < SHAFT + 0.7), ..b.walk(goal) }
         }
     } else if barred(drum, p.pos) {
         // 긁개에 막히면 바로 앞의 이에 내려 기다린다.
-        let ahead = |n: usize| COMBS.into_iter().map(|c| (c - angle(n, drum.turn)).rem_euclid(360.0)).fold(360.0, f32::min);
+        let ahead = |n: usize| gap(angle(n, drum.turn));
         let rest = (0..TEETH).filter(|&n| ahead(n) > 9.0 && between(a, angle(n, drum.turn)) < 40.0 && height(n) < feet + 0.3).min_by(|&m, &n| ahead(m).total_cmp(&ahead(n)));
         rest.filter(|_| !grounded).map_or(Input::default(), |n| b.walk(spot(DRUM, 10.4 + b.lane * 0.9, angle(n, drum.turn), height(n))))
-    } else if p.stood > FLOOR - 2.3 && !barred(drum, p.pos) && between(a, 0.0) < 84.0 {
-        // 높은 이에서 마루로 뛰어오른다. 마루의 밑을 들이받지 않게 다 솟은 다음에 나간다.
-        let goal = if grounded && r < 11.8 || feet > FLOOR { 15.6 } else { 11.9 };
-        Input { jump: b.hop(r > 11.2), ..b.walk(spot(DRUM, goal, a, FLOOR)) }
+    } else if p.stood > height(4) - 0.1 && between(a, 0.0) < CLOTH.2[0] - 9.0 {
+        // 삼베가 걷힌 데서 마루로 뛰어오른다. 마루의 밑을 들이받지 않게 다 솟은 다음에 나간다.
+        let t = (SHAFT + 0.3 - r).max(0.0) / 7.0;
+        let over = feet - FLOOR + (p.vel.y - crate::GRAVITY / 2.0 * t) * t > 0.0;
+        // 아직이면 가장 가까운 이의 바깥쪽에 내려선다.
+        let near = (0..TEETH).map(|n| angle(n, drum.turn)).min_by(|&m, &n| between(a, m).total_cmp(&between(a, n))).unwrap_or(a);
+        let goal = if !grounded && over { spot(DRUM, 15.6, a, FLOOR) } else { spot(DRUM, 11.9, if grounded { a } else { near }, FLOOR) };
+        Input { jump: b.hop(r > 11.2) || again && feet < FLOOR + 1.0 && !over, ..b.walk(goal) }
+    } else if p.stood > height(TEETH - 2) + 0.1 && a > COMBS[0] + 8.0 {
+        // 긁개를 지나고 보니 마지막 이면 삼베가 걷힌 데까지 한 번에 뛴다.
+        Input { jump: b.hop(true) || again, ..b.walk(spot(DRUM, 12.4, -8.0, FLOOR)) }
+    } else if p.stood > height(4) - 0.1 && (a < 84.0 || p.stood > height(TEETH - 2) + 0.1) && grounded {
+        // 지나쳤거나 더 디딜 이가 없으면 통이 도로 실어다 준다.
+        Input::default()
     } else {
         // 이 하나씩 뛰면 통이 되돌리는 만큼밖에 못 가므로 하나를 건너 딛는다. 처음과 끝에서는 하나씩이다.
-        let next = (0..TEETH).find(|&n| height(n) > p.stood + if p.stood < LOW + 0.1 { 0.2 } else { RISE + 0.2 }).unwrap_or(TEETH - 1);
-        let goal = spot(DRUM, 10.4 + b.lane * 0.9, angle(next, drum.turn + drum.pace * 12.0 / LAP as f32), height(next));
+        let next = (0..TEETH).find(|&n| height(n) > p.stood + if p.stood < LOW + 0.1 { 0.3 } else { RISE + 0.2 }).unwrap_or(TEETH - 1);
+        if grounded && drum.lift < 0.8 && gap(a) < (angle(next, drum.turn) - a).rem_euclid(360.0) + 9.0 {
+            // 다음 이가 아직 긁개의 저편에 있다. 딛고 있는 이의 앞 끝에 서서 기다린다.
+            let edge = tooth(drum.turn, p.pos).map(|n| spot(DRUM, 10.4 + b.lane * 0.9, angle(n, drum.turn) + SPREAD - 3.0, height(n)));
+            return Some(Input { spell, ..edge.filter(|e| e.distance(b.feet()) > 0.5).map_or(Input::default(), |e| b.walk(e)) });
+        }
+        let goal = spot(DRUM, if a > 290.0 { 11.3 } else { 10.4 } + b.lane * 0.9, angle(next, drum.turn + drum.pace * 12.0 / LAP as f32), height(next));
         let dir = (goal - p.pos).with_y(0.0).normalize_or(p.facing);
         Input { jump: b.hop(p.stood > LOW + 0.1) || leap(w, i, dir), ..b.walk(goal) }
     };
@@ -505,7 +545,10 @@ mod tests {
         for (first, late) in (0..2).flat_map(|i| (0..900).step_by(150).map(move |t| (i, t))) {
             let mut w = wake(&[0, 1], 3, 0.0);
             let start = w.tick;
-            assert!(run(&mut w, 60 * 60, |w, i| if i != first && w.tick < start + late { Input::IDLE } else { w.bot(i) }, gathered), "{first} {late}");
+            let up = run(&mut w, 60 * 60, |w, i| if i != first && w.tick < start + late { Input::IDLE } else { w.bot(i) }, gathered);
+            let at = w.players.iter().flatten().map(|p| (polar(DRUM, p.pos), p.pos.y)).collect::<Vec<_>>();
+            println!("{first} {late} 떨어짐 {}", w.falls);
+            assert!(up, "{first} {late} {at:?} {} {:?}", drum(&w).turn, drum(&w).arbor);
         }
     }
 
@@ -521,8 +564,10 @@ mod tests {
                         assert!((-0.001..0.01).contains(&gap), "{turn} {a} {n} {gap}");
                     }
                 }
+                let off = (a - angle(0, turn) + 180.0).rem_euclid(360.0) - 180.0;
+                assert!(!(SHELF[0] - 1.0..-SPREAD - 5.0).contains(&off) || (crest(a, turn) - DECK).abs() < 0.01, "{turn} {a}");
             }
-            assert!((crest(270.0, turn + HURRY / LAP as f32) - crest(270.0, turn)).abs() < 0.28);
+            assert!((crest(270.0, turn + EMPTY / LAP as f32) - crest(270.0, turn)).abs() < 0.5);
         }
     }
 
@@ -589,6 +634,106 @@ mod tests {
             assert_eq!(drum(&w).tries, tries, "{players:?} {skip} {rests}");
             assert!(run(&mut w, 60 * 10, |w, i| w.bot(i), |w| w.room() == Some(super::super::LODGE)));
         }
+    }
+
+    /// 태엽을 쓰지 않으면 아무도 마루에 오르지 못한다. 마루나 다리에서 뒤로 돌아 뛰어도, 긁개 앞에서 이를 갈아타며 끝까지 오른 다음 삼베로 뛰어도, 혼자 재촉하며 실려 가도 그렇다.
+    #[test]
+    fn nobody_gets_up_without_lifting_the_scraper() {
+        let up = |w: &World| w.players.iter().flatten().any(|p| polar(DRUM, p.pos)[0] > SHAFT - 0.3 && p.pos.y > FLOOR);
+        let jump = |w: &World, i: usize, now: bool, late: f32| {
+            let p = w.players[i].as_ref().unwrap();
+            if p.ground.is_some() { now && !p.held.jump } else { p.vel.y > late || p.air_jump && !p.held.jump }
+        };
+        // 두 번째 뛰는 때의 빠르기, 노리는 반지름, 서는 각
+        for (late, r, a) in [-1.0, 0.0, 0.5, 1.0, 2.0].into_iter().flat_map(|l| [7.8, 10.0, 12.4].map(move |r| (l, r))).flat_map(|(l, r)| [168.0, 172.0, 178.0].map(move |a| (l, r, a))) {
+            let mut w = wake(&[0], 3, 0.0);
+            seat(&mut w, 0, spot(DRUM, r, a, DECK));
+            for _ in 0..600 {
+                let b = Bot::new(&w, 0, w.players[0].as_ref().unwrap());
+                let [_, now] = polar(DRUM, b.p.pos);
+                let go = Input { jump: jump(&w, 0, true, late), ..b.walk(spot(DRUM, r, (now - 25.0).max(100.0), 20.0)) };
+                w.step([go, Input::IDLE]);
+                assert!(!up(&w) && low(&w), "{late} {r} {a}");
+            }
+        }
+        for (late, a, high) in [0.0, 0.5, 1.0, 2.0].into_iter().flat_map(|l| [(l, 200.0, 5), (l, 225.0, 7), (l, 245.0, 8), (l, 245.0, 9), (l, 255.0, 9)]) {
+            let mut w = wake(&[0], 3, 0.0);
+            seat(&mut w, 0, spot(DRUM, 10.4, 212.0, height(0)));
+            let mut top = 0;
+            for _ in 0..1500 {
+                let b = Bot::new(&w, 0, w.players[0].as_ref().unwrap());
+                let on = tooth(drum(&w).turn, b.p.pos).unwrap_or(0);
+                top = top.max(on);
+                let leaves = b.p.stood > height(high) - 0.1;
+                let goal = if leaves { spot(DRUM, 16.0, a, FLOOR) } else { spot(DRUM, 10.4, a, 0.0) };
+                w.step([Input { jump: jump(&w, 0, leaves || leap(&w, 0, (goal - b.p.pos).with_y(0.0).normalize_or(Vec3::X)), late), ..b.walk(goal) }, Input::IDLE]);
+                assert!(!up(&w), "{late} {a} {high}");
+            }
+            println!("{late} {a} {high}: 이 {top}");
+        }
+        for n in 0..4 {
+            let mut w = wake(&[0, 1], 3, 0.0);
+            seat(&mut w, 0, if n == 0 { spot(DRUM, 10.4, 180.0, DECK) } else { spot(DRUM, 10.4, angle(n, 0.0), height(n)) });
+            assert!(!run(&mut w, 60 * 40, |_, i| if i == 0 { SPELL } else { Input::IDLE }, |w| up(w) || polar(DRUM, w.players[0].as_ref().unwrap().pos)[1] < 80.0), "{n}");
+        }
+    }
+
+    /// 낮은 마루에서 뒤로 뛴 사람이 높은 이를 딛지 못했는지.
+    fn low(w: &World) -> bool {
+        let p = w.players[0].as_ref().unwrap();
+        p.ground.is_none() || p.pos.y < height(6)
+    }
+
+    /// 들렸던 긁개는 밑에 선 사람을 누르지 않는다. 쓸어 떨어뜨리기만 하고, 그 사람은 다리로 돌아온다.
+    #[test]
+    fn nobody_is_crushed() {
+        for (i, (c, off)) in (0..2).flat_map(|i| COMBS.into_iter().flat_map(|c| [-1.0, 0.0, 1.0, 3.0].map(move |o| (c, o))).map(move |x| (i, x))) {
+            let mut w = wake(&[i], 3, 0.0);
+            (0..COCKED + 5).for_each(|_| w.step([SPELL; 2]));
+            (0..25).for_each(|_| w.step([Input::IDLE; 2]));
+            let n = if c > 180.0 { 2 } else { 8 };
+            seat(&mut w, i, spot(DRUM, 10.4, c + off, height(n)));
+            let hp = w.heroes[i].hp;
+            let mut stuck = 0;
+            for _ in 0..900 {
+                w.step([Input::IDLE; 2]);
+                let p = w.players[i].as_ref().unwrap();
+                stuck = if !p.active() || w.level.blocks.iter().all(|b| !b.solid() || b.push_out(p.pos, 0.2).is_none()) { 0 } else { stuck + 1 };
+                assert!(stuck < 10, "{i} {c} {off} {}", p.pos);
+            }
+            let p = w.players[i].as_ref().unwrap();
+            assert!(p.active() && p.pos.y < LOW && w.heroes[i].hp > hp - 30.0, "{i} {c} {off} {}", p.pos);
+        }
+    }
+
+    /// 쓸려 떨어져 다리에 선 사람은 5초 안에 다시 탈 수 있다.
+    #[test]
+    fn waits_are_short() {
+        for n in 1..TEETH {
+            let mut w = wake(&[0], 3, 0.0);
+            seat(&mut w, 0, spot(DRUM, 10.4, angle(n, 0.0), height(n)));
+            let safe = |w: &World| w.players[0].as_ref().is_some_and(|p| p.active() && p.ground.is_some() && polar(DRUM, p.pos)[0] > SHAFT);
+            assert!(run(&mut w, 1500, |_, _| Input::IDLE, safe), "{n}");
+            assert!(run(&mut w, 300, |_, _| Input::IDLE, |w| drum(w).turn == 0.0), "{n}");
+        }
+    }
+
+    /// 첫 화면은 아무것도 뚫지 않고, 긁개에도 가리지 않고 내려와 놀이의 화면에서 끝난다.
+    #[test]
+    fn the_opening_glides_through_open_air() {
+        let mut w = wake(&[0], 3, 0.0);
+        w.level.floor_mut().visited[DRUM] = false;
+        w.cut_cameras();
+        w.step([Input::IDLE; 2]);
+        assert!(w.revealing());
+        while w.revealing() {
+            w.step([Input::IDLE; 2]);
+            let (new, old) = (w.cameras[0].pose(), w.prev_cameras[0].pose());
+            let near = w.level.blocks.iter().find(|b| b.look == Look::Stage && b.push_out(new.eye, 0.15).is_some());
+            assert!(near.is_none(), "{} {:?} {} {near:?}", w.tick, polar(DRUM, new.eye), new.eye);
+            assert!((new.target - new.eye).angle_between(old.target - old.eye) < 0.08 && new.eye.distance(old.eye) < 0.6, "{}", w.tick);
+        }
+        assert!(w.cameras[0].eye().distance(w.players[0].as_ref().unwrap().pos) < 12.0);
     }
 
     /// 짝이 밑에 있으면 메가 치지 않는다.
