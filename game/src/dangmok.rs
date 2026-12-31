@@ -45,8 +45,6 @@ pub fn stance(name: &str) -> &'static Pose {
     &ALL[STANCES.iter().position(|s| s.0 == name).unwrap_or_else(|| panic!("당목에게 {name} 자세가 없다"))]
 }
 
-// shortcut: 숙소의 놋쇠가 부르기 전에는 쓰는 데가 없다, 방4를 합치면 이 줄을 지운다
-#[allow(dead_code)]
 /// 규칙이 움직이지 않는 당목의 몸. 숙소에 선 놋쇠처럼 발의 자리와 도는 각(라디안)과 빛깔로 세운다.
 pub fn figure(s: &mut Stage, pose: &Pose, feet: Vec3, turn: f32, tint: Vec3) {
     let at = Mat4::from_rotation_translation(Quat::from_rotation_y(turn), feet + Vec3::Y * HIGH);
