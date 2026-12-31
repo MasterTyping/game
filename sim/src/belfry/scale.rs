@@ -20,7 +20,7 @@ use crate::turn::Motion;
 use crate::{Input, RADIUS, World};
 
 /// 회랑(각, 각, 높이). 70도에서 한 조각이 내려앉았다. 오른쪽 나선의 것이다.
-pub const LANES: [[f32; 3]; 3] = [[4.5, 64.5, STOREY], [76.3, 136.3, STOREY], [155.7, 170.7, TOP]];
+pub const LANES: [[f32; 3]; 3] = [[4.2, 64.2, STOREY], [76.3, 136.3, STOREY], [155.7, 170.7, TOP]];
 
 /// 접시가 걸린 각. 0번이 오른쪽 나선, 곧 1P의 것이다.
 pub const PANS: [f32; 2] = [146.0, -146.0];
@@ -208,7 +208,7 @@ pub(crate) fn level(l: &mut Level) {
     meet(l, SCALE, 2);
     // 접시 앞에서부터는 문과 두 접시와 네 바가지를 한 화면에 담는다.
     let axis = spot(SCALE, 0.0, 0.0, 0.0);
-    l.both(axis + Vec3::new(-23.0, 4.0, -11.6), axis + Vec3::new(-9.8, 20.0, 11.6), View::Fixed(Pose { lens: 47.0, ..Pose::new(axis + Vec3::new(5.0, 10.3, 0.0), axis + Vec3::new(-14.0, 11.5, 0.0)) }));
+    l.both(axis + Vec3::new(-23.0, 4.0, -11.6), axis + Vec3::new(-9.8, 20.0, 11.6), View::Fixed(Pose { lens: 45.0, ..Pose::new(axis + Vec3::new(5.0, 10.3, 0.0), axis + Vec3::new(-14.0, 12.1, 0.0)) }));
     // 들어서면 목표 문과 그 밑의 가마와 두 접시를 먼저 비춘다. 문에 이르는 혀 마루가 가리지 않게 옆에서 본다.
     l.floor_mut().reveals.push((SCALE, View::track([axis + Vec3::new(2.0, 11.6, -9.6), axis + Vec3::new(1.0, 12.1, -7.4)], [axis + Vec3::new(-19.0, 11.6, -1.0), axis + Vec3::new(-19.0, 13.0, 0.0)])));
     stairs(l, SCALE, &LINES, IN);
