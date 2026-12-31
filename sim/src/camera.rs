@@ -261,7 +261,7 @@ pub enum Way {
 
 impl Way {
     /// `p`에 선 사람의 방향. 정할 수 없는 자리에서는 `now`를 지킨다.
-    fn dir(self, p: Vec3, now: Vec3) -> Vec3 {
+    pub(crate) fn dir(self, p: Vec3, now: Vec3) -> Vec3 {
         match self {
             Way::Line(dir) => dir,
             Way::Path(points) => {

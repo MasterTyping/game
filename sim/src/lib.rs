@@ -2,6 +2,7 @@
 
 pub mod arena;
 pub mod ball;
+pub mod belfry;
 pub mod boss;
 pub mod camera;
 pub mod castle;
@@ -70,6 +71,8 @@ pub const FLIP_TICKS: u32 = 22;
 const FALL_SPEED: f32 = 30.0;
 const GRACE_TICKS: u32 = 6; // 코요테 타임과 점프 버퍼
 const FLOOR_NORMAL_Y: f32 = 0.7;
+/// 이보다 누운 면은 느린 걸음으로도 오른다. 25도쯤이다.
+const STEEP_NORMAL_Y: f32 = 0.9;
 const SNAP: f32 = 0.4;
 
 // 전투 조절값.
@@ -697,8 +700,15 @@ impl Player {
             && let Some(g) = level.ground_below(self.pos)
             && g.normal.y > FLOOR_NORMAL_Y
             && g.dist <= RADIUS / g.normal.y + snap
-            // 가파른 덩굴에 첫발을 올린 사람을 평지로 도로 붙이면 덩굴에 묻혀 제자리에 갇힌다.
-            && (g.look == Look::Vine || !level.blocks.iter().any(|b| b.look == Look::Vine && b.push_out(self.pos + Vec3::Y * (RADIUS / g.normal.y - g.dist), RADIUS + 0.02).is_some()))
+            // 가파른 덩굴이나 계단에 첫발을 올린 사람을 평지로 도로 붙이면 거기에 묻혀 제자리에 갇힌다.
+            && (g.look == Look::Vine || !level.blocks.iter().any(|b| {
+                let at = self.pos + Vec3::Y * (RADIUS / g.normal.y - g.dist);
+                match b.look {
+                    Look::Vine => b.push_out(at, RADIUS + 0.02).is_some(),
+                    Look::Stage => b.push_out(at, RADIUS - 0.005).is_some_and(|(n, _)| (FLOOR_NORMAL_Y..STEEP_NORMAL_Y).contains(&n.y)),
+                    _ => false,
+                }
+            }))
         {
             self.pos.y += RADIUS / g.normal.y - g.dist;
             self.ground = Some(g.normal);
@@ -868,8 +878,16 @@ impl World {
         }
         // 들어올 때 누른 버튼이 메뉴를 열거나 대사를 넘기지 않게 한다.
         p.held = Input::GRIP;
-        // 둥근 마당에서는 가운데를 보고 시작해야 길이 가는 쪽으로 돈다.
-        self.cameras[i] = Camera::new(p.pos, if self.place() == Place::Well { well::inward(p.pos) } else { self.level.view(s) });
+        // 둥근 마당에서는 가운데를, 감아 오르는 탑에서는 길이 가는 쪽을 보고 시작해야 길이 가는 쪽으로 돈다.
+        let ahead = match self.place() {
+            Place::Well => well::inward(p.pos),
+            Place::Belfry => belfry::ahead(self.level.floor_mut(), p.pos),
+            _ => self.level.view(s),
+        };
+        if self.place() == Place::Belfry {
+            p.facing = ahead;
+        }
+        self.cameras[i] = Camera::new(p.pos, ahead);
         self.prev_cameras[i] = self.cameras[i];
         self.players[i] = Some(p);
         if let Some(room) = self.room() {
@@ -1065,7 +1083,7 @@ impl World {
                         Place::Rooms => Place::Garden,
                         // 도둑을 이기면 안뜰에 들르지 않고 옥좌로 올라간다.
                         Place::Heart => Place::Throne,
-                        Place::Roof => Place::Well,
+                        Place::Roof | Place::Belfry => Place::Well,
                         _ => Place::Hub,
                     };
                     let end = self.level.length() - 1.0;
@@ -1142,7 +1160,7 @@ impl World {
     /// 새 방에서는 정원으로 돌아간다. 안뜰을 찾기 전에는 안뜰로 돌아갈 수 없다.
     pub fn can_go_home(&self) -> bool {
         // 새로 짓는 층은 옛 정원을 끝냈는지와 상관없이 우물 마당으로 돌아간다.
-        self.place() == Place::Roof || self.place() == Place::Rooms && !self.trial() || !matches!(self.place(), Place::Rooms | Place::Hub | Place::Shop | Place::Well) && self.level.floor.is_some() && self.party.cleared.contains(&Place::Garden)
+        matches!(self.place(), Place::Roof | Place::Belfry) || self.place() == Place::Rooms && !self.trial() || !matches!(self.place(), Place::Rooms | Place::Hub | Place::Shop | Place::Well) && self.level.floor.is_some() && self.party.cleared.contains(&Place::Garden)
     }
 
     /// 메뉴나 능력치 창이 열려 있으면 `true`.
@@ -1208,7 +1226,7 @@ impl World {
         if home && self.can_go_home() {
             let home = match self.place() {
                 Place::Rooms => Place::Garden,
-                Place::Roof => Place::Well,
+                Place::Roof | Place::Belfry => Place::Well,
                 _ => Place::Hub,
             };
             // 문 없이 떠나므로 걸어갈 자리도 없다.
