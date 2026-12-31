@@ -212,10 +212,10 @@ pub(crate) fn level(l: &mut Level) {
     works.ladles = [0, 1].map(|n| [0, 1].map(|k| Ladle { phase: n * 45 + k * 88, out: false }));
     // 문 앞에서는 눈이 통의 밑을 지나 다가간다. 위로 솟으면 통의 몸을 뚫는다.
     let near = |x: f32, y: f32| spot(SCALE, 0.0, 0.0, 0.0) + Vec3::new(x, y, 0.0);
-    l.both(near(-WALL - 1.0, TOP - 0.5) - Vec3::Z * 6.0, near(1.0 - SHAFT, TOP + 5.0) + Vec3::Z * 6.0, View::Fixed(Pose { lens: 60.0, ..Pose::new(near(-8.6, 13.75), near(-19.5, 15.0)) }));
+    l.both(near(-WALL - 1.0, TOP - 0.5) - Vec3::Z * 6.0, near(1.0 - SHAFT, TOP + 8.0) + Vec3::Z * 6.0, View::Fixed(Pose { lens: 60.0, ..Pose::new(near(-8.6, 13.75), near(-19.5, 15.0)) }));
     // 접시 앞에서부터는 문과 두 접시와 네 바가지를 한 화면에 담는다. 눈은 통의 밑보다 낮고, 문 앞 마루의 끝 너머로 문이 보일 만큼 높다.
     let axis = spot(SCALE, 0.0, 0.0, 0.0);
-    l.both(axis + Vec3::new(-23.0, 4.0, -14.6), axis + Vec3::new(-8.8, 20.0, 14.6), View::Fixed(SIGHT));
+    l.both(axis + Vec3::new(-23.0, 4.0, -14.6), axis + Vec3::new(-8.8, TOP + 8.0, 14.6), View::Fixed(SIGHT));
     // 들어서면 목표 문을 먼저 비추고, 물러서며 그 밑의 가마와 두 접시를 보인다.
     l.floor_mut().reveals.push((SCALE, View::track([axis + Vec3::new(-5.0, 12.6, -5.0), SIGHT.eye], [axis + Vec3::new(-20.0, 15.2, 0.0), SIGHT.target])));
     stairs(l, SCALE, &LINES, IN);
