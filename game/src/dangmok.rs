@@ -18,9 +18,12 @@ const BODY: [Shape; 6] = [DangmokHead, Dangmok, DangmokGear, DangmokHammer, Dang
 pub const HIGH: f32 = 1.4;
 
 /// `assets/folk/dangmok-*.txt`의 자세. 새 자세는 여기에 이름과 함께 더한다.
-const STANCES: [(&str, &str); 7] = [
+/// `count`는 망치를 세워 짚고 빈손을 펴 하나씩 세는 순간, `down`은 그 손바닥으로 아래를 눌러 "내려가라"고 하는 순간이다. 둘을 오가면 손짓이 된다.
+const STANCES: [(&str, &str); 9] = [
     ("charge", include_str!("../assets/folk/dangmok-charge.txt")),
     ("clap", include_str!("../assets/folk/dangmok-clap.txt")),
+    ("count", include_str!("../assets/folk/dangmok-count.txt")),
+    ("down", include_str!("../assets/folk/dangmok-down.txt")),
     ("kneel", include_str!("../assets/folk/dangmok-kneel.txt")),
     ("lift", include_str!("../assets/folk/dangmok-lift.txt")),
     ("look", include_str!("../assets/folk/dangmok-look.txt")),
@@ -28,15 +31,12 @@ const STANCES: [(&str, &str); 7] = [
     ("stuck", include_str!("../assets/folk/dangmok-stuck.txt")),
 ];
 
-// 숙소의 놋쇠와 싸움이 부르기 전에는 시험만 쓴다.
-#[allow(dead_code)]
 /// 이름으로 찾은 자세. 사이는 `Pose::mix`로 섞는다.
 pub fn stance(name: &str) -> &'static Pose {
     static ALL: LazyLock<Vec<Pose>> = LazyLock::new(|| STANCES.iter().map(|(_, text)| read(&kit(Who::Dangmok).bones, text, |joint, by| Some((joint.to_owned(), by)))).collect());
     &ALL[STANCES.iter().position(|s| s.0 == name).unwrap_or_else(|| panic!("당목에게 {name} 자세가 없다"))]
 }
 
-#[allow(dead_code)]
 /// 규칙이 움직이지 않는 당목의 몸. 숙소에 선 놋쇠처럼 발의 자리와 도는 각(라디안)과 빛깔로 세운다.
 pub fn figure(s: &mut Stage, pose: &Pose, feet: Vec3, turn: f32, tint: Vec3) {
     let at = Mat4::from_rotation_translation(Quat::from_rotation_y(turn), feet + Vec3::Y * HIGH);
