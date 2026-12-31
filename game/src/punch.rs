@@ -79,6 +79,8 @@ fn weigh(event: Event, place: Place) -> Option<Blow> {
 /// 층의 장치가 알린 일의 무게. 번호는 층마다 다르다. 여기 없는 것은 소리와 그림만으로 족하다.
 fn cued(place: Place, n: u8) -> Option<Blow> {
     match place {
+        // 덮개와 두레박은 멀리서 움직인다.
+        Place::Well => None,
         Place::Garden | Place::Rooms | Place::Roof => match n {
             // 갓털에 매달리고, 바람에 떠밀리고, 잔에 들고, 제 바람에 밀린다.
             0 => blow(0, 0.0, 0.2, 5),

@@ -61,6 +61,9 @@ pub fn surround(out: &mut Vec<Instance>, level: &Level, room: Option<usize>, hal
     if level.floor.as_ref().is_some_and(|f| f.place == Place::Roof) {
         return crate::roof::surround(out, room);
     }
+    if level.floor.as_ref().is_some_and(|f| f.place == Place::Well) {
+        return crate::well::surround(out);
+    }
     let shut = hall.map_or(0.0, |h| h.shut);
     let ends = level.floor.as_ref().zip(room).map(|(f, n)| f.span(n));
     let inside = |b: &&Block| ends.is_none_or(|[west, east]| (west - 1.5..east + 1.5).contains(&b.center.x));

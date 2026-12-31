@@ -273,7 +273,7 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t:
         for (n, &(pose, rect)) in views.iter().enumerate() {
             // 제 화면에는 동료만, 함께 보는 화면에는 밖으로 나간 사람만 띄운다.
             for (i, p) in [a, b].into_iter().enumerate().filter(|&(i, _)| views.len() == 1 || i != n) {
-                partner(ui, i, app.worn[i], (p.prev_pos.lerp(p.pos, t), a.pos.distance(b.pos)), pose, rect, (views.len() == 1, world.place() == Place::Roof), k);
+                partner(ui, i, app.worn[i], (p.prev_pos.lerp(p.pos, t), a.pos.distance(b.pos)), pose, rect, (views.len() == 1, world.place().remade()), k);
             }
         }
     }
@@ -794,7 +794,7 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, aside: bool, k: f32) {
         ui.frame(Style::Blot, spot(p) - wide * k / 2.0, Vec2::splat(wide * k), k, rgba(color, 1.0));
     };
     let ground = match floor.place {
-        Place::Hub | Place::Garden | Place::Rooms | Place::Shop | Place::Roof => 0x8f9660,
+        Place::Hub | Place::Garden | Place::Rooms | Place::Shop | Place::Roof | Place::Well => 0x8f9660,
         Place::Clock => 0xa8784a,
         Place::Crystal => 0x7d9a98,
         Place::Heart => 0x86779a,
@@ -817,7 +817,7 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, aside: bool, k: f32) {
     let foes = world.level.enemies.iter().filter(|e| e.alive).map(|e| e.pos);
     let mark = |ui: &mut Ui, icon: Icon, p: Vec3, tint: Vec4| ui.icon(icon, spot(p) - small / 2.0, small, tint);
     let exit = world.level.at(world.level.length() - 1.0);
-    if floor.place != Place::Hub && floor.last.is_none() && seen(&exit) {
+    if !matches!(floor.place, Place::Hub | Place::Well) && floor.last.is_none() && seen(&exit) {
         mark(ui, Icon::Door, exit, Vec4::ONE);
     }
     for door in floor.doors.iter().filter(|d| world.level.shown(d) && (!floor.tall || seen(&d.pos))) {
@@ -1330,7 +1330,9 @@ fn menu(ui: &mut Ui, world: &World, devices: [Option<Device>; 2], settings: &Set
         }
         // 고른 줄의 설명만 보여 주어 글이 많아 보이지 않게 한다.
         let about = match world.rows()[rows[i]] {
+            Choice::Home if world.place() == Place::Well => "이미 우물 마당에 있다",
             Choice::Home if !world.can_go_home() => "안뜰에 가 본 뒤부터 쓸 수 있다",
+            Choice::Home if world.place() == Place::Roof && !world.sure[i] => "층을 그만두고 우물 마당의 문 앞으로 돌아간다",
             Choice::Home if world.place() == Place::Rooms && world.sure[i] => "한 번 더 누르면 정원으로 돌아간다",
             Choice::Home if world.place() == Place::Garden && world.sure[i] => "한 번 더 누르면 돌아간다. 정원과 새 방에서 한 일은 사라진다",
             Choice::Home if world.sure[i] => "한 번 더 누르면 돌아간다. 이 층에서 한 일은 사라진다",
@@ -1410,7 +1412,7 @@ fn row(world: &World, settings: &Settings, i: usize, choice: Choice) -> (Icon, &
             (icon, STATS[stat as usize].1, format!("+{}", world.heroes[i].stat(stat)))
         }
         Choice::Drain => (Icon::Clock, "체력이 저절로 줄기", on(world.drain)),
-        Choice::Home => (Icon::Home, if world.place() == Place::Rooms && !world.trial() { "정원으로 돌아가기" } else { "안뜰로 돌아가기" }, String::new()),
+        Choice::Home => (Icon::Home, if world.place().remade() { "우물 마당으로 돌아가기" } else if world.place() == Place::Rooms && !world.trial() { "정원으로 돌아가기" } else { "안뜰로 돌아가기" }, String::new()),
         Choice::Pads => (Icon::Gear, "조작", String::new()),
         Choice::Quit => (Icon::Exit, "저장하고 끝내기", String::new()),
         _ => setting(settings, choice),

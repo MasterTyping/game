@@ -156,7 +156,7 @@ connect 주소
 
 | 옵션 | 하는 일 |
 |---|---|
-| `--place=Garden` | 그 층에서 시작합니다. `Garden`, `Clock`, `Crystal`, `Heart`, `Throne` |
+| `--place=Garden` | 그 층에서 시작합니다. `Garden`, `Clock`, `Crystal`, `Heart`, `Throne`, 다시 만드는 `Roof`와 `Well` |
 | `--boss=1` ~ `--boss=10` | 그 층의 보스를 해당 단계부터 싸웁니다 |
 | `--room=3` | 그 층의 해당 방에서 시작합니다. 방은 서쪽부터 0번입니다 |
 | `--film=20` | `--demo`와 함께 쓰면 그 방을 지나는 동안의 화면 스무 장을 film.png 한 장에 모으고 끝냅니다 |
